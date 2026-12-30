@@ -75,7 +75,7 @@ theorem prefix_on_transfer {R : Reader} {src : SourceProgram}
   have judged := accepts.states
   unfold stateRejections at judged
   simp only [List.append_eq_nil_iff] at judged
-  obtain ⟨⟨⟨⟨⟨⟨⟨_, subs⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := judged
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨_, subs⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := judged
   have loc : act.place? = some ⟨.root r, front ++ s :: (back ++ more)⟩ := by
     simp only [place, part, List.append_assoc, List.cons_append]
   have cut : path = (front ++ [s]) ++ back := by

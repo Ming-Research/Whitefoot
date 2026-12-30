@@ -74,15 +74,15 @@ theorem dependency_missed {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store} {pri
     (events : d.node.evs = pre ++ e :: post) (cut : d.boundary pre s prior) {p : RPlace Ty} (place : p ∈ e.places)
     {l : Loc Ty} (hl : l ∈ resolve (d.captures pre).input p) {y : Sel}
     (left : RowComparison.Selected d.R.tc (d.R.val d.m d.f) s d.f.act G l y) {q : Place} (hq : q ∈ y.places)
-    {z : Place} {r : Loc Ty} (selects : RowKeySets.Selects d.toRowContext G s z r)
+    {z : Place} {r : Loc Ty} (selects : RowKeySets.Selects d.toRowContext.toInput G s z r)
     (test : overlapsLoc d.R.tc d.context.proves l r = false) : q.covers z = false := by
   obtain ⟨_, w, vals, reads⟩ := selects
   obtain ⟨facts, roots⟩ := d.comparisonAt cut
   have hp : pre <+: d.node.evs := ⟨_, events.symm⟩
   have mem : e ∈ d.node.evs := by rw [events]; simp
   have factsAt : RowComparison.Facts d.R.tc d.context.proves w d.m.store s d.f.act :=
-    ⟨facts.cells, facts.held, RowKeyEdits.answers_under d.toRowContext vals, fun _ _ _ _ ha hx hy =>
-      RowComparison.compared (RowKeyEdits.comparisons_under d.toRowContext w s (StatesApart.at_boundary d.toRowContext cut)) ha
+    ⟨facts.cells, facts.held, RowKeyEdits.answers_under d.toRowContext.toInput vals, fun _ _ _ _ ha hx hy =>
+      RowComparison.compared (RowKeyEdits.comparisons_under d.toRowContext.toInput w s (StatesApart.at_boundary d.toRowContext.toInput cut)) ha
         (hx.comparedAt roots) (hy.comparedAt roots)⟩
   have plain := SelectorIdentities.resolved (RowKeyEdits.prefix_separate d.toRowRun hp)
     (SelectorIdentities.headName_place (RowKeyEdits.node_named d.toRowRun e mem) place) _ hl
@@ -145,7 +145,7 @@ theorem argument_missed
     have stEq := (d.toRowRun.capturePositions pre).2.2.1
     have hl' := hl
     rw [stEq] at hl'
-    rcases boundaries_keyed d.toRowContext shared noBegin pre s prior cut g (List.mem_of_find?_eq_some found) ok held stored z hk
+    rcases boundaries_keyed d.toRowContext.toInput shared noBegin pre s prior cut g (List.mem_of_find?_eq_some found) ok held stored z hk
       with entry | selected
     · exact clear z entry
     · obtain ⟨k, dep, selects⟩ := StateLanding.hasSet_deps hh found selected
@@ -176,7 +176,7 @@ theorem entries_same (d : RowDone C P Ty) : ∀ n,
   d.toRowRun.boundary_invariant
     (Q := fun v => ∀ name, v.root? (.binding d.f.act (entryName name)) =
       d.m.store.root? (.binding d.f.act (entryName name)))
-    (fun _ => rfl) (fun x before name => (RowPrefixReferencesProof.entry_binding d.toRowContext x name).trans (before name))
+    (fun _ => rfl) (fun x before name => (RowPrefixReferencesProof.entry_binding d.toRowContext.toInput x name).trans (before name))
     d.finalBoundary
 
 

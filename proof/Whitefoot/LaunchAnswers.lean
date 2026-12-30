@@ -69,7 +69,11 @@ certificate premises and the reads used in a derivation belong to that state. -/
 structure Describes (src : Source) (p q : SitePlace) (ask : Option (List Stated)) (v : Valuation)
     (st : State (siteStateSetting src)) (fr : RelFrame (siteStateSetting src).toRelSetting)
     (sv : SValuation) : Prop where
-  model : ModelsUnder (siteStateSetting src) st fr sv
+  /-- The same valuation describes the facts at each question, including
+  the OP-17 instances selected by its literals. -/
+  model : ∀ r, (r = falsumRel ∨ ∃ x, questionRel p q x = some r) →
+    ∀ t, rowProblem st (.entails (ask.getD []) (.rel r)) = some t →
+      ModelsUnder (siteStateSetting src) t fr sv
   constants : ConstantsInStore (siteStateSetting src).toRelSetting fr
   steps : ∀ s ∈ ask.getD [], Holds (siteStateSetting src).toRelSetting fr s
   offsets : ∀ i t, offsetTerm p q i = some t →
@@ -77,7 +81,7 @@ structure Describes (src : Source) (p q : SitePlace) (ask : Option (List Stated)
   available : ∀ r, (r = falsumRel ∨ ∃ x, questionRel p q x = some r) →
     let o := Obligation.entails (ask.getD []) (.rel r)
     frameReads (siteStateSetting src) fr o.rootReads = true ∧
-      FrameSources (siteStateSetting src) st sv fr o.readUses
+      ∀ t, rowProblem st o = some t → FrameSources (siteStateSetting src) t sv fr o.readUses
 
 def Described (R : SoloReader src) (ask : Option (List Stated)) (p q : SitePlace) (v : Valuation) : Prop :=
   ∃ choice ∈ (pairStates R ask p q).get, ∀ st, choice = some st →
@@ -97,9 +101,15 @@ private theorem trueAt {R : SoloReader src} {r : Rel} (laws : StateLaws (siteSta
   | some st =>
     obtain ⟨fr, sv, d⟩ := atOrder st rfl
     obtain ⟨read, sources⟩ := d.available r used
-    have sound := ObligationProblem.derives_sound laws st (.entails (ask.getD []) (.rel r)) fr sv
-      yes d.model read sources d.constants
-    exact ⟨fr, d.offsets, sound d.steps⟩
+    let o := Obligation.entails (ask.getD []) (.rel r)
+    change (rowProblem st o).any (fun t => ObligationProblem.derives t o) = true at yes
+    cases selected : rowProblem st o with
+    | none => simp [selected] at yes
+    | some t =>
+      rw [selected] at yes
+      have sound := ObligationProblem.derives_sound laws t o fr sv
+        yes (d.model r used t selected) read (sources t selected) d.constants
+      exact ⟨fr, d.offsets, sound d.steps⟩
 
 theorem answeredAt {R : SoloReader src} (laws : StateLaws (siteStateSetting src))
     (desc : Described R ask p q v) (s : Store) (act : ActId) (x : Query String)

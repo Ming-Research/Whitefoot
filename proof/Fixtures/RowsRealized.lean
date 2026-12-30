@@ -97,7 +97,9 @@ def sourceExpr (s : Source) : Lean.Expr :=
     listExpr (Lean.mkApp2 (Lean.mkConst ``Prod [Lean.Level.zero, Lean.Level.zero]) str variants)
       (s.enums.map fun e => pairExpr str variants (Lean.mkStrLit e.1) (listExpr named (e.2.map namedExpr))),
     listExpr named (s.structs.map namedExpr),
-    listExpr (Lean.mkConst ``Tree) (s.decls.map treeExpr)]
+    listExpr (Lean.mkConst ``Tree) (s.decls.map treeExpr),
+    listExpr (Lean.mkApp2 (Lean.mkConst ``Prod [Lean.Level.zero, Lean.Level.zero]) str
+      (Lean.mkConst ``LinkedDecl)) []]
 
 open Lean Elab Term in
 /-- The source a text derives, as a term: part L2's front end runs on the text when this file is
@@ -826,7 +828,7 @@ def afterRun : Option (Machine SourcePt) := firstAt ⟨"main", [1], 1, none⟩ 2
 
 -- `main` takes the failure arm and ends with `k`.
 #guard match Kernel.run code {} 1000 with
-  | .ended h _ => Fixture.statusOf h == some 7
+  | .ended h _ => Fixture.resultStatus h == some 7
   | _ => false
 
 -- The end of `main`'s body is not defined, for the reason chapter 9's judgments exclude.

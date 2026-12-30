@@ -30,7 +30,7 @@ variable {C P : Type} [Code C P] {c : C} {env : Env} {a b m n u : Machine P} {sr
 theorem terminated_of (reach : Reaches c env (Machine.start c) u) (step : stepAt c env u .terminate = some m) :
     ∃ status, m.trace.toList = u.trace.toList ++ [Event.termination status] ∧ m.shared = u.shared ∧
       m.hostDone = u.hostDone + 1 ∧ m.ends = u.ends + 1 ∧ m.record = u.record ∧ m.objects = u.objects ∧
-      m.ended = some status := by
+      m.ended = some [status] := by
   simp only [stepAt] at step
   split at step
   · exact terminated (counted reach).record step
@@ -194,7 +194,7 @@ theorem movedReach (path : Reaches c env a b) : Reaches c env (Machine.start c) 
 
 /-- The host may terminate a machine at the host effects it has taken. -/
 theorem terminates_here (c : C) (quiet : NoExhaustion env) (live : m.ended = none) (status : Held) :
-    ∃ n, stepAt c (env.terminatedAt m.hostDone status) m .terminate = some n ∧ n.ended = some status := by
+    ∃ n, stepAt c (env.terminatedAt m.hostDone status) m .terminate = some n ∧ n.ended = some [status] := by
   obtain ⟨n, made, ended⟩ := KeptEnds.terminate_of (env := env.terminatedAt m.hostDone status) (m := m)
     rfl (Nat.le_refl _)
   have calm : m.exhausted (env.terminatedAt m.hostDone status) = false := not_exhausted quiet m
@@ -264,7 +264,7 @@ theorem terminatedFollowsInOrder_of (hHost : HostEffectsFollowSharedState) : Ter
   have moved := movedReach (k := m'.hostDone) (status := status) reach' (.refl _) live' (Nat.le_refl _)
   obtain ⟨n, step', ended'⟩ := terminates_here c quiet live' status
   obtain ⟨status', trace', _, _, _, _, _, ended''⟩ := terminated_of moved step'
-  have same : status' = status := Option.some.inj (ended''.symm.trans ended')
+  have same : status' = status := by simpa using (ended''.symm.trans ended')
   subst same
   exact ⟨u, status', env', m', n, late, merged, before, going, step, ended, history_terminated trace, reordering,
     moved, step', ended', history_terminated trace', hlate, merge, admits⟩
