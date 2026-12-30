@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Expressions.RunOrigins
 import Whitefoot.DescribeProof.Expressions.PlacePremises
 import Whitefoot.DescribeProof.HeldReferences.Spots
 
@@ -190,6 +191,43 @@ theorem number_read_of (P : ThroughPremises R src m prior s f fn rd q written)
     cases stored
     exact typedHeld_owned (show typedHeld (R.setting src) (.owned w.value) ty = true from typed)
 
+/-- Dispatch on the actual final act before asking for the origins
+of other producers. The entry evidence belongs to the same transfer. -/
+private theorem starts_at (given : OperandPremises env start received m prior s f K fn rd q written)
+    (starts : SpotStarts R src m prior s f fn rd q written)
+    (cut : GivenCut R src m prior s f fn rd q written p at_ ref after later st c out)
+    (v : SValuation) (holds : out v) (covers : CoversUnder (R.setting src) st c v)
+    (h : Held) (tr ty : (R.setting src).Ty)
+    (content : contentIn (evalAll (R.setting src) v st) (st.canon ref) = some h)
+    (type : st.tyOf (st.canon ref) = some tr) (refers : (R.setting src).referent tr = some ty)
+    (ordinary : at_.path = [] → ∀ w, ¬ NumberRef (R.setting src) st v c.store ref w)
+    (t : RefTarget) (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll (R.setting src) v st)) = [t]) :
+    ∀ x ∈ h.typedPlaces ty, ∃ ver base, st.rootVer t.root = some ver ∧ st.tyOf ver = some base ∧
+      ∃ u ∈ rootSpots (R.setting src) st v c t.root, LedFrom (R.setting src) c.store u.1 u.2 x.1 x.2 := by
+  obtain ⟨name, fuel, init, act, st0, b, held, a, inputs, found, main, _, prefixTaken, edge, wf, formed, last, made, eq⟩ :=
+    cut.producer given holds
+  by_cases direct : StorageInterval act
+  · obtain ⟨x, len, root, path, result, mode, lo, hi, e, rfl⟩ := direct
+    have nameEq : x = ref := Option.some.inj main
+    subst x
+    subst st
+    obtain ⟨_, _, prem⟩ := given.premises
+    have entry : HeldReferences.HasEntry (st0.applyAll init) := by
+      obtain ⟨initial, _, before, tail, _, listed, state, _⟩ := edge
+      rw [List.append_assoc] at listed
+      rw [state]
+      exact HeldReferences.transfer_entry (FormalsApart.runsKnown given.covered given.formed prem) prem.accepts listed
+    obtain ⟨_, _, source⟩ := KnownReferents.FixedSource.interval formed
+    unfold State.tyOf at type
+    rw [source.canon, source.node] at type
+    have resultEq : result = tr := Option.some.inj type
+    subst result
+    obtain ⟨_, selected, _, _, _, origin⟩ :=
+      RunOrigins.direct_taken prem.laws entry formed made covers content refers
+    exact RunOrigins.at_selected selected origin one
+  · exact starts cut ⟨name, fuel, init, act, st0, b, held, a, inputs, found, main, direct,
+      prefixTaken, edge, last, eq⟩ v holds covers h tr ty content type refers ordinary t one
+
 /-- What a reference was found to be where it was given it still is, where storage it refers
 to is still there, or where no step follows it and it is to no number of selected entries. -/
 theorem through_known (given : OperandPremises env start received m prior s f K fn rd q written)
@@ -207,7 +245,7 @@ theorem through_known (given : OperandPremises env start received m prior s f K 
     obtain ⟨selected, kept⟩ := P.live.selected gcut v holds covers h refTy ty content type refers
     exact ⟨P.live.valid cut v holds covers, P.live.typed cut v holds covers h refTy ty content type refers, selected, kept,
       fun _ t one x hx => by
-        obtain ⟨_, _, _, _, path⟩ := P.starts gcut v holds covers h refTy ty content type refers
+        obtain ⟨_, _, _, _, path⟩ := starts_at given P.starts gcut v holds covers h refTy ty content type refers
           (fun _ => nonNumber) t one x hx
         exact path,
       fun _ one other => (whole_target P gcut empty holds covers content type refers nonNumber one other).1⟩
@@ -238,7 +276,7 @@ theorem through_known (given : OperandPremises env start received m prior s f K 
     intro unheld t one x hx
     rw [filter_carried A.carried known has_] at one
     obtain ⟨ver, base, hv, hb, u, hu, led⟩ :=
-      P.starts gcut v1 holds1 covers1 h refTy ty content1 type1 refers
+      starts_at given P.starts gcut v1 holds1 covers1 h refTy ty content1 type1 refers
         (fun nil => absurd nil empty) t one x hx
     have present := spot_present there_ x hx
     obtain ⟨y, hy, link⟩ := P.links (between := between) gcut cut taken v1 v holds1 covers1 holds covers A

@@ -309,26 +309,28 @@ producer. The capture, rather than the first element, identifies the
 physical base. This works also when the slot list is empty. -/
 theorem RunOrigins.direct_taken (laws : StateLaws σ)
     {name len lo hi : String} {path : SPath} {mode : RangeMode} {tr : σ.Ty} {e : Term}
-    {b : RunBase} {es ks : List Place} {w : SValuation}
+    {w : SValuation}
     (entry : HasEntry st)
     (formed : (Act.formRange name len root path tr (.interval mode lo hi none) e).formedIn st = true)
     {c : ArrivalAt σ} {inputs : SValuation → Prop}
     (made : FromAct st (.formRange name len root path tr (.interval mode lo hi none) e) a c inputs w)
     (covered : CoversUnder σ (st.perform (.formRange name len root path tr (.interval mode lo hi none) e)) c w)
     (content : let T := st.perform (.formRange name len root path tr (.interval mode lo hi none) e);
-               contentIn (evalAll σ w T) (T.canon name) = some (.range b es ks))
+               contentIn (evalAll σ w T) (T.canon name) = some h)
     (refers : σ.referent tr = some ty) :
     let T := st.perform (.formRange name len root path tr (.interval mode lo hi none) e)
     ∃ t, (T.targetsOf T.nodes.length name).filter (RefTarget.selected w (evalAll σ w T)) = [t] ∧
       t.root = root ∧ t.path = path.canonical st.canon ∧ T.rootVer t.root = some t.ver ∧
-      RunOrigins T w c t.root (.range b es ks) ty := by
+      RunOrigins T w c t.root h ty := by
   obtain ⟨sameArrival, v, batch, _, before, fresh, taken, after, value⟩ :=
     IntervalInput.formRange laws entry.1 formed made covered content
   subst c
   obtain ⟨_, _, range, slots, _⟩ := taken
   obtain ⟨slots, _, _⟩ := slots (fun _ _ _ _ impossible => by cases impossible)
   rw [value] at slots
-  obtain ⟨base, _, _, _, _, type, _⟩ := id slots
+  obtain ⟨base, _, b, es, ks, type, _, _, shape, _⟩ := id slots
+  have held : h = .range b es ks := Option.some.inj shape
+  subst h
   rw [type] at slots
   obtain ⟨ver, start, current, typed, walk⟩ := versionType_spec type
   obtain ⟨_, ver', _, p, source, q, result, _, current', _, place, src, found, _, val,

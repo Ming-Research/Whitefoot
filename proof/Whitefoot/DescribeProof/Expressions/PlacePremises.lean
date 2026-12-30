@@ -277,11 +277,25 @@ def MeasuredRootsHeld : Prop :=
     at_.through = none → at_.root = some r → at_.InUse st later →
     ∀ v, out v → CoversUnder (R.setting src) st c v → ∃ w, ownedAt c.store (Place.binding f.readAct r) = some w
 
+/-- A storage interval is formed directly from a root, including a
+formal root. Parented intervals need the earlier operand as well. -/
+def StorageInterval {σ : StateSetting} (act : Act σ) : Prop :=
+  ∃ name len root path tr mode lo hi e,
+    act = .formRange name len root path tr (.interval mode lo hi none) e
+
 /-- At production only, the version of the selected root and a typed path
 from one of its spots to each element. GivenCut carries the actual row.
-#2272 supplies run sources and #2259 the other sources. -/
+Storage intervals are proved in the caller. #2272 supplies the remaining
+run sources and #2259 the other sources. -/
 def SpotStarts : Prop :=
   ∀ {p at_ ref after later st c out}, GivenCut R src m prior s f fn rd q written p at_ ref after later st c out →
+    (∃ name fuel init act st0 b held a inputs,
+      placeActs rd name fuel p = some ((init ++ [act]) ++ after, at_) ∧
+      mainName act = some ref ∧ ¬ StorageInterval act ∧
+      ActsTaken (R.setting src) st0 init b a held inputs ∧
+      OnEdge R src m prior s f (act :: (after ++ later)) (st0.applyAll init) a inputs ∧
+      ActsTaken (R.setting src) (st0.applyAll init) [act] a c inputs out ∧
+      st = (st0.applyAll init).perform act) →
     ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ h tr ty,
     contentIn (evalAll (R.setting src) v st) (st.canon ref) = some h →
     st.tyOf (st.canon ref) = some tr → (R.setting src).referent tr = some ty →
@@ -414,6 +428,7 @@ theorem GivenCut.producer (given : OperandPremises env start received m prior s 
       ActsTaken (R.setting src) st0 init b a held inputs ∧
       OnEdge R src m prior s f (act :: (after ++ later)) (st0.applyAll init) a inputs ∧
       (st0.applyAll init).WellFormed = true ∧ act.formedIn (st0.applyAll init) = true ∧
+      ActsTaken (R.setting src) (st0.applyAll init) [act] a c inputs out ∧
       FromAct (st0.applyAll init) act a c inputs w ∧ st = (st0.applyAll init).perform act := by
   obtain ⟨_, _, prem⟩ := given.premises
   obtain ⟨name, fuel, init, act, found, main, st0, b, held, edge, placed, taken, same⟩ := cut.last
@@ -425,7 +440,7 @@ theorem GivenCut.producer (given : OperandPremises env start received m prior s 
   rw [State.actsFormed, Bool.and_eq_true] at formed
   rw [State.applyAll_append] at same
   exact ⟨name, fuel, init, act, st0, b, held, a, inputs, found, main, placed, before, here,
-    wf, formed.1, from_one last w holds, same⟩
+    wf, formed.1, last, from_one last w holds, same⟩
 
 /-- A cut where a place was found is one where the reference it goes through has been given. -/
 theorem FoundCut.through (cut : FoundCut R src m prior s f fn rd q written p at_ later st c out)
