@@ -144,11 +144,19 @@ theorem hostFromCall
     {caller offset target writes ends}
     (found : (R.params src).target caller offset = some target)
     (kind : target.kind = .host fn writes ends)
-    (passed : ∀ sig ty written d, DeclarationAgrees R src target sig ty written d →
-      ∃ params targets, HostPassed (R.setting src) sig args ps params targets ∧
-        HostSlots (R.setting src) child (child.reached dest) ty targets t) :
-    CutOperands R src child f t (.finish (.host fn args false dest ps q)) :=
-  edge.hostOperands lookup frames path decls agree found kind passed
+    {sig ty written d params targets}
+    (declared : R.declaration src target.name = some (sig, ty, written))
+    (state : (R.stateParams src).declared target.name = some d)
+    (passed : HostPassed (R.setting src) sig args ps params targets)
+    (slots : HostSlots (R.setting src) child (child.reached dest) ty targets t) :
+    CutOperands R src child f t (.finish (.host fn args false dest ps q)) := by
+  apply edge.hostOperands lookup frames path decls agree found kind
+  intro sig' ty' written' d' actual actualState _
+  cases Option.some.inj (declared.symm.trans actual)
+  cases Option.some.inj (state.symm.trans actualState)
+  exact ⟨params, targets, passed, slots⟩
+
+#print axioms hostFromCall
 
 end Probe.FirstLaunch
 
