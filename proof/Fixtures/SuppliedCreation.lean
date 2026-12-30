@@ -239,6 +239,7 @@ private def linkedTrial : Bool :=
 
 #guard linkedTrial
 
+#print axioms Kernel.SuppliedCreation.ObjectEntry.fits
 #print axioms Kernel.SuppliedCreation.ObjectEntry.flow
 #print axioms Kernel.CreationFlow.at_source
 #print axioms Kernel.creationResume_waiting

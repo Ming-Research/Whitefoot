@@ -473,6 +473,15 @@ private def sharedBirthAt (candidate : LP) : Option Bool := do
     let .ok _ _ (.create .shared release v dest resume) :=
       execRow st.reach (Code.rowAt c f.point f.act) m.store [] | none
     guard (v == codeV 5 && (release v).isEmpty && dest == resultPlace f.act)
+    let defn ← l.code.definitions[0]?
+    let sel ← defn.selected
+    let [param] := sel.fn.boundary.params | none
+    let arg := (Place.binding f.act param.name).redirectBy st.reach.redirect
+    let missing := m.store.setRoot arg.root none
+    guard (param.type == byte && m.store.get? arg == some (.owned v) &&
+      holdsFitExcept actual m.store param.type arg [] && fitsTy actual param.type v &&
+      !holdsFitExcept actual missing param.type arg [] &&
+      !holdsFitExcept actual m.store (shared byte) arg [])
     let next ← stepBy c p.env m []
     let o := (f.origin, (m.counts f.origin).creations)
     guard (m.obj? o).isNone

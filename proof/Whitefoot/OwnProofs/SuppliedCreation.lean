@@ -215,6 +215,31 @@ private theorem objectArgument {reach : StrandReach} {a : ActId} {param : Bounda
 
 /-- Both reading and consuming the argument must yield the value used by
 the creation control. Neither branch needs the step to have succeeded. -/
+theorem ObjectEntry.argument {store : Store} {events : List RowEvent} {kind : ObjKind}
+    {walk : Owned → List ObjId} {value : Owned} {dest : Place} {next : CallPoint P}
+    (link : ObjectEntry c tc points f.point)
+    (ran : execRow st.reach (Code.rowAt c f.point f.act) m.store [] =
+      .ok store events (.create kind walk value dest next)) :
+    ∃ (i : Nat) (sel : Specialization) (param : BoundaryParam Ty),
+      f.point = .enter i ∧ next = .resume i ∧ (c.definitions[i]?.bind (·.selected)) = some sel ∧
+      sel.fn.boundary.params = [param] ∧ points.creationType prog f.point kind = some param.type ∧
+      walk = releaseWalk tc param.type ∧ dest = resultPlace f.act ∧
+      m.store.get? ((Place.binding f.act param.name).redirectBy st.reach.redirect) = some (.owned value) := by
+  obtain ⟨i, id, sel, name, param, k, pt, node, params, op, _, linked, mark⟩ := link
+  rw [pt] at ran
+  change execRow st.reach (match c.definitions[i]? with
+    | some x => x.first f.act
+    | none => .outside "unknown prelude entry") m.store [] = _ at ran
+  rw [linked] at ran
+  obtain ⟨kindEq, eq, dst, end_, arg⟩ := objectArgument (tc := tc) (param := param)
+    (a := f.act) (k := k) (w := releaseWalk tc param.type) (resume := .resume i) ran
+  refine ⟨i, sel, param, pt, end_, ?_, params, ?_, eq, dst, arg⟩
+  · simp [linked]
+  unfold NodeMap.creationType
+  rw [node, mark, op, kindEq]
+  cases k <;> rfl
+
+/-- Forget the selection only after identifying the parameter read. -/
 theorem ObjectEntry.row {store : Store} {events : List RowEvent} {kind : ObjKind}
     {walk : Owned → List ObjId} {value : Owned} {dest : Place} {next : CallPoint P}
     (link : ObjectEntry c tc points f.point)
@@ -223,18 +248,26 @@ theorem ObjectEntry.row {store : Store} {events : List RowEvent} {kind : ObjKind
     ∃ t, points.creationType prog f.point kind = some t ∧ walk = releaseWalk tc t ∧
       dest = resultPlace f.act ∧ (∃ i, f.point = .enter i ∧ next = .resume i) ∧
       ∃ x, m.store.get? ((Place.binding f.act x).redirectBy st.reach.redirect) = some (.owned value) := by
-  obtain ⟨i, id, sel, name, param, k, pt, node, _, op, _, linked, mark⟩ := link
-  rw [pt] at ran
-  change execRow st.reach (match c.definitions[i]? with
-    | some x => x.first f.act
-    | none => .outside "unknown prelude entry") m.store [] = _ at ran
-  rw [linked] at ran
-  obtain ⟨kindEq, eq, dst, end_, arg⟩ := objectArgument (tc := tc) (param := param)
-    (a := f.act) (k := k) (w := releaseWalk tc param.type) (resume := .resume i) ran
-  refine ⟨param.type, ?_, eq, dst, ⟨i, pt, end_⟩, param.name, arg⟩
-  unfold NodeMap.creationType
-  rw [node, mark, op, kindEq]
-  cases k <;> rfl
+  obtain ⟨i, _, param, pt, resume, _, _, mapped, eq, dst, got⟩ :=
+    link.argument (prog := prog) (m := m) (st := st) (f := f) ran
+  exact ⟨param.type, mapped, eq, dst, ⟨i, pt, resume⟩, param.name, got⟩
+
+/-- The value consumed or copied by a constructor fits the content type
+when the selected parameter is present and typed before the row. -/
+theorem ObjectEntry.fits {store : Store} {events : List RowEvent} {kind : ObjKind}
+    {walk : Owned → List ObjId} {value : Owned} {dest : Place} {next : CallPoint P}
+    (link : ObjectEntry c tc points f.point)
+    (input : ∀ (i : Nat) (sel : Specialization) (param : BoundaryParam Ty), f.point = .enter i →
+      (c.definitions[i]?.bind (·.selected)) = some sel → sel.fn.boundary.params = [param] →
+      holdsFitExcept tc m.store param.type ((Place.binding f.act param.name).redirectBy st.reach.redirect) [] = true)
+    (ran : execRow st.reach (Code.rowAt c f.point f.act) m.store [] =
+      .ok store events (.create kind walk value dest next)) :
+    ∃ ty, points.creationType prog f.point kind = some ty ∧ walk = releaseWalk tc ty ∧
+      fitsTy tc ty value = true := by
+  obtain ⟨i, sel, param, pt, _, selected, params, mapped, eq, _, got⟩ :=
+    link.argument (prog := prog) (m := m) (st := st) (f := f) ran
+  refine ⟨param.type, mapped, eq, ?_⟩
+  simpa [holdsFitExcept, exemptUnder, got, fitsTyExcept, fitsTy] using input i sel param pt selected params
 
 /-- Identify the two rows from the same definition that executed the
 creation. The conclusion also constrains later uses of either row. -/
