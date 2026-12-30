@@ -218,3 +218,18 @@ example {src : Source} (st : SiteState src) (name r a b : String) (ty : (siteSta
     (fun occ h => by rw [read occ h]; exact .inr (.inr (.inr (.inl rfl))))
 
 end QuotientSelection
+
+namespace QuotientSelection
+open Kernel Kernel.QuotientProof
+
+/-- Only the two source operands are supplied. The intermediate shift
+has neither a source binding nor a separately assumed value. -/
+example {src : Source} {fr : RelFrame (siteRelSetting src)} {lay : Layouts}
+    {env : FactEnv} {a b : Term} (t : IntTy)
+    (left : OperandAt fr lay env a (tOpd 0)) (right : OperandAt fr lay env b (tOpd 1)) :
+    evalVal _ fr (quotient a (power t b)) =
+      evalVal _ (factFrame (Inventory.of []) [] lay env)
+        (quotient (tOpd 0) (power t (tOpd 1))) :=
+  quotient_value left (power_operand t right)
+
+end QuotientSelection
