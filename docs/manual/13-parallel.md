@@ -52,7 +52,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 ```
 
-改法有两种：把靠前面迭代才成立的事实换成一次迭代自己就有的（这里是用 `k` 做下标）；或者删掉 `apart`，循环照样能过，只是各次迭代按顺序做。
+改用 `k`，或删掉 `apart` 并顺序迭代。
 
 ## 相邻语句可以在访问互不干扰时重叠
 
@@ -103,7 +103,7 @@ fn count_up(hist: &Ring<u64, 4>, keys: &[u64]) -> result: unit reads(keys), writ
 
 ## 接受了也要看
 
-用 `whitefootc --par-ledger` 查看哪些工作有重叠许可，哪些在构建时实际生成了并行工作。源程序可以通过检查并保持顺序执行。
+用 `whitefootc --par-ledger` 区分重叠许可和实际并行。
 
 ## 怎样选
 

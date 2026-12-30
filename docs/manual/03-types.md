@@ -636,7 +636,7 @@ fn main() -> status: std::process::ExitStatus pure {
 
 ```whitefoot
 fn read(holder: Box<i32>) -> result: i32 pure {
-  return move holder.inner;
+  return holder.inner;
 }
 ```
 

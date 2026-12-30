@@ -92,15 +92,11 @@ struct Below<T> {
 }
 
 const it: Below<u8> = Below<u8>(value: 1_u8, v: 9_u64);
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
 ```
 
 被拒：只把字段改成了超出不变式的值。
 
-```whitefoot reject INV-2
+```whitefoot reject REL-6
 struct Below<T> {
   value: T;
   v: u64;
@@ -108,9 +104,47 @@ struct Below<T> {
 }
 
 const it: Below<u8> = Below<u8>(value: 1_u8, v: 99_u64);
+```
 
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
+## 类型携带的不变式路径有上限
+
+字段分叉会让同一条不变式沿多条路径传递。
+
+能过：
+
+```whitefoot
+struct Leaf {
+  value: u64;
+  invariant small(leaf): leaf.value <= 9_u64;
+}
+
+struct Triple<T> {
+  a: T;
+  b: T;
+  c: T;
+}
+
+fn keep(tree: &Triple<Triple<Triple<Triple<Leaf>>>>) -> result: unit pure {
+  return unit;
+}
+```
+
+被拒：多嵌一层，路径数超过上限。
+
+```whitefoot reject INV-2
+struct Leaf {
+  value: u64;
+  invariant small(leaf): leaf.value <= 9_u64;
+}
+
+struct Triple<T> {
+  a: T;
+  b: T;
+  c: T;
+}
+
+fn keep(tree: &Triple<Triple<Triple<Triple<Triple<Leaf>>>>>) -> result: unit pure {
+  return unit;
 }
 ```
 
@@ -171,7 +205,7 @@ fn mutable_clause(x: i32) -> result: i32 pure contract {
 
 ## 接受了也要看
 
-调用处可以依赖后置条件写下的保证。规格若漏掉调用者真正关心的结果，需要用行为测试核对。
+用行为测试核对契约没写出的结果。
 
 ## 怎样选
 

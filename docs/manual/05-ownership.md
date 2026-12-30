@@ -358,7 +358,8 @@ fn recomputed(current: u64, holder: &Box<Counter>) -> result: u64 writes(holder)
 }
 
 fn update(cell: &Box<Counter>) -> result: unit writes(cell) {
-  let value = recomputed(current: cell^.inner.value, holder: cell);
+  let old = cell^.inner.value;
+  let value = recomputed(current: old, holder: cell);
   set cell^.inner.value = value;
   return unit;
 }

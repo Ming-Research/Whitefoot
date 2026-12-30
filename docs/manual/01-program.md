@@ -405,24 +405,21 @@ fn main() -> status: std::process::ExitStatus pure {
 program no_heap;
 ```
 
-## 语句要用语言已有的形式
-
-块里可以直接写一条返回语句。
+## 函数声明前不写 `service`
 
 能过：
 
 ```whitefoot
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
+fn start() -> result: u64 pure {
+  return 0_u64;
 }
 ```
 
-被拒：加了一条语言没有定义的语句。
+被拒：加了语言没有定义的 `service`。
 
 ```whitefoot reject FORM-1
-fn main() -> status: std::process::ExitStatus pure {
-  gimble x;
-  return std::process::exit_status(code: 0_u8);
+service fn start() -> result: u64 pure {
+  return 0_u64;
 }
 ```
 

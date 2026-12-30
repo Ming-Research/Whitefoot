@@ -1305,7 +1305,12 @@ fn a_multi_file_example_that_states_a_wrong_verdict_fails() {
     let mut problems = Vec::new();
     for (note, text, expected) in rows {
         let report = check_document(path, &text);
-        assert!(report.verified_rejections.is_empty(), "{note}");
+        let expected_rejections = if expected.len() == 2 {
+            BTreeSet::from(["MOD-15".to_owned()])
+        } else {
+            BTreeSet::new()
+        };
+        assert_eq!(report.verified_rejections, expected_rejections, "{note}");
         let failures = report.failures;
         if failures.len() != expected.len() {
             let shown = failures.join("\n\n");
@@ -1343,7 +1348,7 @@ fn coverage_records_the_verified_first_rule_of_a_module_example() {
     );
     let report = check_document(Path::new("fixture.md"), &malformed);
     assert_eq!(report.failures.len(), 1, "{:?}", report.failures);
-    assert!(report.failures[0].contains("../main.wf"));
+    assert!(report.failures[0].contains("part= must name a nonempty relative ASCII path"));
     assert!(report.verified_rejections.is_empty());
 
     let specification = "Rejection: [MOD-5] at the source, payload its location.";
