@@ -99,6 +99,28 @@ theorem taken_after_writes (h : DescribePremises w permits src env start receive
 open StateProof.CallWrites (chosenTargets)
 open StateProof
 
+/-- Only a target outside the declared writes can contribute a residual
+observation. This uses the entire target list, even for a short answer. -/
+def RemainingObservations {σ : StateSetting} (st : State σ) (v : SValuation)
+    (a b : ArrivalAt σ) (written : List (String × Place)) : Prop :=
+  ∀ r ver, (r, ver) ∈ st.roots → ∀ d, st.formal? r = some d →
+    (∃ z, (r, z) ∈ written) → ∀ p c ty,
+    Iterations.FormalParts st d (evalAll σ v st) a.entry a.store r ver p c ty →
+    contentValue (evalAll σ v st) ver ≠ captureContents a.store c →
+    (d.mode.isSome = false → [] ∉ d.regions σ (frozenIndex st a.entry (evalAll σ v st) d) false) →
+    ∀ u ∈ heldPlaces c, (∀ q, (r, q) ∈ written → q.covers u ≠ true) →
+    ∀ part ∈ observed st d (evalAll σ v st) a.entry ty (captureContents b.store c),
+      ∀ z, physicalObservation c part = some z → u.covers z = true →
+        (∀ q, (r, q) ∈ written → q.covers z ≠ true) →
+        CallWrites.Alike (contentValue (evalAll σ v st) ver) (captureContents a.store c) part
+
+theorem host_observations {σ : StateSetting} {st : State σ} {v : SValuation} {a b : ArrivalAt σ}
+    (remaining : RemainingObservations st v a b ws) : Returns.PartialObservations st v a b ws := by
+  intro r ver mem d formal hit p c ty parts diff partial_ part observed z physical off
+  obtain ⟨u, held, above⟩ := FollowsProof.physical_held physical
+  exact remaining r ver mem d formal hit p c ty parts diff partial_ u held
+    (fun q listed over => off q listed (ov_covers_trans over above)) part observed z physical above off
+
 /-- Discharge the store component from the resolution and replacement
 proofs for each covered valuation. In particular, the replacement proof
 receives separation and lookup preservation only after replay. -/
@@ -153,7 +175,7 @@ theorem written_kept (h : DescribePremises w permits src env start received)
       TakenAfter R src (m :: prior) s made earlier g store events (.host fn args waits dest writes next)
         ws a1 a2 params atEnd →
       (∀ z ∈ ws, PlaceApart state a2 z.1 z.2 true) → lookupsKept state a1 a2 ws = true →
-      Returns.PartialObservations state v a1 a2 ws) →
+      RemainingObservations state v a1 a2 ws) →
     StoreKept R src (m :: prior) s made earlier g store events (.host fn args waits dest writes next)
       state info a1 out a2 params result atEnd := by
   intro state a2 resolve observe
@@ -198,7 +220,7 @@ theorem written_kept (h : DescribePremises w permits src env start received)
   have typed := typed_after_host h free covered reachRows led selects so row at_ five well hv cov passed
     (given v hv cov) captures arguments (a2 := a2) (callee.trans agree.name.symm) fit puts
     (order v hv cov) here last lookups
-  have observations := observe v hv cov here last lookups
+  have observations := host_observations (observe v hv cov here last lookups)
   refine Returns.returned apart ready arrived row at_ hv cov ?_ here (checked v) (one v hv cov)
     (Returns.shown_alike h.laws cov (CallWriteApart.formed_roots formed) observations) typed
     (fun x ty z hz => (folds x ty z hz).1) ?_ available
