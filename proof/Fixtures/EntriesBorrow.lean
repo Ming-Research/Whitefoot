@@ -3,6 +3,7 @@ import Fixtures.RowActsInstances
 import Fixtures.MapMeasures
 import Fixtures.NumberChecks
 import Whitefoot.StateReadingProof
+import Whitefoot.ChapterSettingProof.CountWords
 
 /-!
 # Borrowing the length of selected entries [PRE-1, MSR-1, REF-2]
@@ -116,6 +117,108 @@ private theorem walkTyping :
   objects := by decide +kernel
   noOther := by decide +kernel
   single := by decide +kernel
+
+private theorem integerAt {b : Nat} {s : Bool} {z : Int} {t : MT}
+    (h : walkSetting.typed (.int b s z) t = true) :
+    t = .owned (.int b s) ∧ inRange b s z = true := by
+  cases t with
+  | owned ty =>
+    have fit : (ty == Ty.int b s && inRange b s z) = true :=
+      ChapterInput.proper_of_typed (I := ChapterSettingCases.input) (t := ty) (w := .int b s z) h
+    obtain ⟨same, range⟩ := Bool.and_eq_true_iff.mp fit
+    exact ⟨congrArg MT.owned ((Ty.beq_iff _ _).mp same), range⟩
+  | _ => exact (Bool.false_ne_true h).elim
+
+private theorem integerValue {b : Nat} {s : Bool} {w : Owned}
+    (h : walkSetting.typed w (.owned (.int b s)) = true) : ∃ z, w = .int b s z := by
+  cases w with
+  | int _ _ z =>
+    cases (integerAt h).1
+    exact ⟨z, rfl⟩
+  | handle _ =>
+    have bad : ((rowOf ChapterSettingCases.input.inv (.int b s)).release == .handle) = true := h
+    have release : (rowOf ChapterSettingCases.input.inv (.int b s)).release = .no := by
+      unfold rowOf
+      split <;> first | contradiction | rfl
+    rw [release] at bad
+    cases bad
+  | _ => exact (Bool.false_ne_true h).elim
+
+private theorem walkWord {w : Owned} :
+    walkSetting.typed w wordMT = true ↔ mtTyped w wordMT = true := by
+  constructor
+  · intro h
+    obtain ⟨z, rfl⟩ := integerValue h
+    exact mtTyped_u64 (integerAt h).2
+  · intro h
+    obtain ⟨z, rfl⟩ := mtTyped_int h
+    exact ChapterSettingCases.input.count_words.whole z (mtTyped_inRange h)
+
+private theorem walkTypes : TypesRead walkSource walkRows walkParams := by
+  refine TypesRead.of_facts walkTyping (fun _ => rfl) (fun _ h => (List.not_mem_nil h).elim)
+    (fun _ _ h => (Option.noConfusion h)) ?_ ?_ ?_
+  · intro ty h
+    have eq : some (MT.owned .unit) = some ty := h
+    cases eq
+    decide +kernel
+  · intro ty h
+    rw [litTy_word (z := 1) h]
+    exact walkWord.mpr word_one
+  · intro ty w z h hw applied
+    rw [litTy_word (z := 1) h] at hw ⊢
+    exact walkWord.mpr (wordRow_typed rows_add Values.exact2_typed.1 (by decide +kernel)
+      (walkWord.mp hw) word_one (table_applies spelled_add applied))
+
+/-- The only step below a referent in this source is the entries length. -/
+private def walkStep (t : MT) (s : Tree) : Bool :=
+  match s.kids with
+  | [.leaf _, .leaf f] => !pageStep walkSetting t s && f.text == "len" &&
+      (walkSetting.field t f.text).isNone && s.tokens.map (·.text) == [".", "len"]
+  | _ => false
+
+private def walkPlace (f : SourceFn) (x : SPos × Tree) : Bool :=
+  match x.2.kids with
+  | [.node "atom" [p]] => (placeBase? f x.1 p).all fun (b, held, steps) =>
+      (baseTy walkSetting (walkRoot f) b held).any fun t =>
+        match steps with
+        | [] => true
+        | [s] => walkStep t s
+        | _ => false
+  | _ => true
+
+private theorem walkPlaces : PlacesRead walkSource walkRows walkParams := by
+  refine PlacesRead.of_places (rootTy := walkRoot) (fun _ => rfl) PageTypes.none
+    (fun f hf => gives_of_givesB (List.all_eq_true.mp walkTyping.expressions f hf))
+    ?_ (fun _ _ _ => rfl) (by decide +kernel) (by decide +kernel) walkTyping.single
+    ?_ (fun _ _ _ => rfl) (fun _ _ => rfl)
+  · intro f hf x hx p hp b held steps base
+    have all : (walkSource.fns.all fun g => (typedExprs g).all (walkPlace g)) = true := by decide +kernel
+    have one := List.all_eq_true.mp (List.all_eq_true.mp all f hf) x hx
+    unfold walkPlace at one
+    rw [hp] at one
+    simp only [placeExpr, Tree.kids, base, Option.all_some] at one
+    obtain ⟨t, ht, good⟩ := StatementInstances.any_some one
+    refine ⟨t, ht, ?_⟩
+    rcases steps with _ | ⟨s, _ | ⟨_, _⟩⟩
+    · rw [StepsSelect]; trivial
+    · change walkStep t s = true at good
+      unfold walkStep at good
+      split at good
+      · rename_i tok field kids
+        simp only [Bool.and_eq_true, Bool.not_eq_true', Option.isNone_iff_eq_none] at good
+        obtain ⟨⟨⟨plain, _⟩, absent⟩, tokens⟩ := good
+        have measured : walkRows.measure walkSource s = some .entries := if_pos tokens
+        rw [stepsSelect_cons plain]
+        refine ⟨?_, fun _ => by rw [StepsSelect]; trivial, fun _ h => (h rfl).elim⟩
+        simp [StepSelects, kids, measured, absent, MeasureSelects]
+      · cases good
+    · cases good
+  · intro pt
+    refine ⟨fun _ => none, fun _ gone => ?_⟩
+    change [] = gone.filterMap (fun _ => (none : Option (Place × (Owned → List ObjId))))
+    induction gone with
+    | nil => rfl
+    | cons _ _ ih => exact ih
 
 private theorem walkListed : walkSig.ListsRuns := by
   intro x t ty mem _ refers ordinary
