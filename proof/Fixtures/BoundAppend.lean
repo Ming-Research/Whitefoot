@@ -1,3 +1,4 @@
+import Whitefoot.SafetyProof.SupplySite
 import Fixtures.ComparedCalls
 import Whitefoot.DescribeProof.BoundEntry
 
@@ -284,6 +285,32 @@ theorem other_binding (prm : RowParams) (a b : CallTarget)
   rintro ⟨k, at_, found⟩
   rw [first_offset prm k at_] at found
   exact different (congrArg CallTarget.name (Option.some.inj (first.symm.trans found)))
+
+/-- Even the identical instance, arguments and call information cannot
+justify exchanging token offsets or evaluation prefixes. -/
+theorem same_instance (base : RowParams) (entry : SourcePt) (info : CallInfo layout)
+    (named : info.callee = "append#2") :
+    let target : CallTarget :=
+      { name := "append#2", params := [], copy := true, kind := .supplied entry }
+    let prm := { base with target := fun _ k => if k == 10 || k == 40 then some target else none }
+    let later : List (Act layout) := [.read "x" "second" []]
+    let calls := [(SPt.of (point 0), [], info), (SPt.of (point 1), later, info)]
+    let at_ := fun i k acts => SuppliedOrigin.Occurrence prm source calls (point i) k ["join"] target entry acts info
+    at_ 0 10 [] ∧ at_ 1 40 later ∧ ¬ at_ 0 40 [] ∧ ¬ at_ 0 10 later := by
+  intro target prm later calls at_
+  refine ⟨⟨(occurrences prm).1, rfl, rfl, named.symm, List.mem_cons_self⟩,
+    ⟨(occurrences prm).2, rfl, rfl, named.symm, List.mem_cons_of_mem _ List.mem_cons_self⟩, ?_, ?_⟩
+  · intro bad
+    exact (by decide : (40 : Nat) ≠ 10) (first_offset prm 40 bad.token)
+  · intro bad
+    rcases List.mem_cons.mp bad.listed with eq | rest
+    · have nil_ : later = [] := congrArg (fun x => x.2.1) eq
+      cases nil_
+    · have eq := List.mem_singleton.mp rest
+      have pos : [0] = [1] := congrArg (fun x => x.1.pos) eq
+      cases pos
+
+#print axioms SuppliedOrigin.ordinarySite
 
 theorem binding : SuppliedBinding ["join"] "append#2" through appendBoundary joinBoundary :=
   ⟨rfl, refinement⟩
