@@ -999,3 +999,22 @@ def checkedQuotient (factor : String) : List String := Id.run do
     throw <| IO.userError s!"checked quotient obligations for factors 4 and 5: {good}, {bad}"
 
 end SiteCertificates
+
+namespace SiteCertificates
+open Kernel
+
+/-- Use the surviving call at its real input. A missing lookup cannot
+serve as evidence that the arguments meet the contract. -/
+example {src : Source} (m : SoloMember) (fn : String) (c : SrcCode (siteStateSetting src))
+    (atom : SiteWithdrawal.AtomicStarts c) (p : SPt) (inside : m.holds fn p = true) :
+    let w := m.withheld src fn c
+    let code := c.withholding w
+    let derives := siteDerivationFor src code
+    ∀ before info st, (p, before, info) ∈ code.owedCalls → p ∉ w.calls →
+      (siteStatesOf code derives).lookup p = some st →
+      callRejection derives (some (siteActs st before)) [] info = none := by
+  intro w code derives before info st owed retained lookup
+  exact SiteWithdrawal.retained_call (SiteWithdrawal.stable_of_atoms m fn c atom).2
+    inside owed retained lookup
+
+end SiteCertificates
