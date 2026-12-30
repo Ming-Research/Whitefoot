@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.WaysKept.CallActs
 import Whitefoot.DescribeProof.InPlaceStore
 import Whitefoot.DescribeProof.Forms.Names
 import Whitefoot.DescribeProof.ClauseReads.Joined

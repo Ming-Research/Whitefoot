@@ -753,6 +753,26 @@ theorem single_return {R : Reader} {source : SourceProgram} {w : Witness R} {per
   exact single_ends pr covered formed known ex described walks h row mem leaves called empty name
     (single_walk h.at_ row h.fn_ read item shape returns)
 
+/-- Both the original and the rewritten statement run the same return
+continuation once the sole operation has been identified. -/
+theorem single_statement {pi : PosInfo} (phase : pt.phase = 0)
+    (kind : pi.stmt.prod = "return_stmt") (one : pi.stmt.kids.filter (·.prod == "expr") = [expr])
+    (decl : declaredCall? prm sp src pt.fn expr = some dc) (inside : dc.endsRow = false) (act : ActId) :
+    stmtRow (fun q _ => q) prm src posInfo pt act fn pi =
+      withExpr prm src act pi.scope pi.fuel expr fun value => returningRow prm src fn pt act pi.stmt [value] := by
+  obtain ⟨call, object, library⟩ := operation_path decl inside
+  have tail : tailArgs prm src fn expr = none := by
+    rcases declared_cases decl with ⟨_, _, _, _, _, rfl⟩ | ⟨_, _, _, _, _, _, rfl⟩ |
+      ⟨ck, _, _, _, _, _, kids, _, resolved, _, _⟩
+    · cases inside
+    · cases inside
+    simp [tailArgs, kids, resolved]
+  obtain ⟨name, pos, ph, site⟩ := pt
+  obtain rfl : ph = 0 := phase
+  simp only [stmtRow, early0, kind, one, tail, call, object, library,
+    Nat.reduceBEq, Bool.true_or, ↓reduceIte]
+  <;> rfl
+
 /-- A returned operation cannot also be a self-tail call. -/
 theorem single_row {s0 : Tree} (caller : pt.caller = none) (named : src.fn? pt.fn = some fn)
     (stands : stmtAt fn.body pt.pos = some s0) (phase : pt.phase = 0)
@@ -771,20 +791,10 @@ theorem single_row {s0 : Tree} (caller : pt.caller = none) (named : src.fn? pt.f
   · simp [statementRead, info, stmt, scope, listed, moved, fuels]
   have same : fn.name = pt.fn := by simpa using List.find?_some named
   rw [same] at decl
-  obtain ⟨call, object, library⟩ := operation_path decl inside
-  have tail : tailArgs prm src fn expr = none := by
-    rcases declared_cases decl with ⟨_, _, _, _, _, rfl⟩ | ⟨_, _, _, _, _, _, rfl⟩ |
-      ⟨ck, _, _, _, _, _, kids, _, resolved, _, _⟩
-    · cases inside
-    · cases inside
-    simp [tailArgs, kids, resolved]
   unfold sourceRowOf sourceRowWith
   simp only [caller, named, info, stmt, scope, listed, moved]
-  obtain ⟨name, pos, ph, site⟩ := pt
-  obtain rfl : ph = 0 := phase
-  simp only [stmtRow, early0, stmt, kind, one, tail, call, object, library, scope, fuels,
-    Nat.reduceBEq, Bool.true_or, ↓reduceIte]
-  <;> rfl
+  rw [single_statement (pi := pi) phase (by rw [stmt, kind]) (by rw [stmt, one]) decl inside act,
+    stmt, scope, fuels]
 
 /-- Only the immediate branch of the return row can finish with ret.
 The release list has the same roots for every activation. -/
