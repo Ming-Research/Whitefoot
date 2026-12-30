@@ -145,6 +145,7 @@ theorem until_create {walk : Owned → List ObjId}
         obtain ⟨y, hy, k, hk, same⟩ := stays m (n :: later) (shorter.trans (List.suffix_cons _ _))
           (List.suffix_refl _)
         obtain ⟨v, ret⟩ := flow.after _ _ _ _ _ _ done
+        exfalso
         exact (CallProof.left_gone run step live ran (.inl ⟨[v], ret⟩) y hy)
           (CallProof.mem_framed.mpr ⟨k, hk, same.trans act.symm⟩)
       · have started := ran

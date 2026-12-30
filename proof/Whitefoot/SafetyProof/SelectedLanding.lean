@@ -212,10 +212,10 @@ omit [PointReading P] [DecidableEq T] in
 theorem created {o : ObjId} {t : T} (h : (Q.selected ms ss n).CreatedAs u o t) :
     Q.run.CreatedAs u o t := by
   rcases h with start | ⟨a, b, s, st, f, store, es, kind, w, value, d, point,
-    run, result, type, obj, edge, rest⟩
+    run, result, origin, obj, edge, rest⟩
   · exact .inl start
   · exact .inr ⟨a, b, s, st, f, store, es, kind, w, value, d, point,
-      running path run, result, type, obj, actual path edge, passes path rest⟩
+      running path run, result, origin, obj, actual path edge, passes path rest⟩
 
 theorem facts (free : Q.MemberFree) (le : i ≤ n)
     (machine : MachineFacts Q.code Q.env Q.tc Q.pr Q.prog Q.nodeOf (ms i))
