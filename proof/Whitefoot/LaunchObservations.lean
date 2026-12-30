@@ -72,6 +72,34 @@ theorem missingMerge {src : Source} {R : SoloReader src}
   · unfold siteNever neverBoth
     rw [blocked, Bool.and_false]
 
+/-- Ledger updates follow the steps. Replaying them from another
+ledger preserves the visited machines and ordinary observations. The
+resulting ledger, and thus local header values, may differ. -/
+private theorem replaySteps {y : StrandId} {fn : String} {os : List SiteOffset}
+    {start last : Machine SourcePt} {initial final : Ledger} {seen : List (Option Nat)}
+    (path : OffsetsSeen c env y fn os start initial last seen final) (other : Ledger) :
+    ∃ result, OffsetsSeen c env y fn os start other last seen result := by
+  induction path with
+  | start => exact ⟨_, .start⟩
+  | step _ edge ih =>
+    obtain ⟨_, prior⟩ := ih
+    exact ⟨_, .step prior edge⟩
+
+/-- A child reaching a statement before a nested join does not supply
+an enclosing visit. A missing visit excludes every history, even if
+the incoming ledger already contains all fixed offsets. -/
+theorem noVisit {before : Ledger}
+    (unreachable : ¬ Nonempty (SoloOffset.Visit c env m f k p before))
+    (record : Machine SourcePt → Ledger) (values : Valuation) :
+    ¬ SiteValue c env m f k p values record := by
+  intro value
+  obtain ⟨a, _⟩ := SoloOffset.actual value
+  obtain ⟨result, path⟩ := replaySteps a.path
+    (before.step c.code.base.params c.code.base.source m (.strand f.act.1) a.first)
+  exact unreachable ⟨⟨a.strand, a.first, a.last, a.seen, result, a.begins, path, a.here⟩⟩
+
+#print axioms noVisit
+
 /-- A complete visit supplies every required value, including a header
 read in the member's current iteration. -/
 def Complete {before : Ledger} (L : Ledger) (a : SoloOffset.Visit c env m f k p before)
