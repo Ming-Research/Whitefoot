@@ -181,17 +181,20 @@ member's its own, whether or not the site's permission is taken
 each activation that exists one that its identity's origin began; and an end
 of life is owed only for an object that has no handle left and whose life
 has not ended. That no two objects share an identity is `CreationFresh`. -/
+abbrev Machine.WellFormed {P : Type} (m : Machine P) : Prop :=
+  (m.strands.map (·.id)).Nodup ∧ (m.store.roots.map (·.1)).Nodup ∧
+  (m.origins.map (·.1)).Nodup ∧
+  (∀ st ∈ m.strands, st.id = [] ∨
+    ∃ o k, st.id = o ++ [k] ∧ k < (m.counts o).started) ∧
+  (∀ (o : ObjId) (ob : Obj), (o, ob) ∈ m.objects → o.2 < (m.counts o.1).creations) ∧
+  (∀ a ∈ m.store.acts, a.2 < (m.counts a.1).acts) ∧
+  (∀ st ∈ m.strands, ∀ (o : ObjId) (r : Option Place), Pending.endOfLife o r ∈ st.pending →
+    ∃ ob, m.obj? o = some ob ∧ ob.handles = 0 ∧ ob.live = true)
+
+/-- Every machine an execution reaches is well formed (`Machine.WellFormed`). -/
 def ReachableWellFormed : Prop :=
   ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m : Machine P),
-    Reaches c env (Machine.start c) m →
-      (m.strands.map (·.id)).Nodup ∧ (m.store.roots.map (·.1)).Nodup ∧
-      (m.origins.map (·.1)).Nodup ∧
-      (∀ st ∈ m.strands, st.id = [] ∨
-        ∃ o k, st.id = o ++ [k] ∧ k < (m.counts o).started) ∧
-      (∀ (o : ObjId) (ob : Obj), (o, ob) ∈ m.objects → o.2 < (m.counts o.1).creations) ∧
-      (∀ a ∈ m.store.acts, a.2 < (m.counts a.1).acts) ∧
-      (∀ st ∈ m.strands, ∀ (o : ObjId) (r : Option Place), Pending.endOfLife o r ∈ st.pending →
-        ∃ ob, m.obj? o = some ob ∧ ob.handles = 0 ∧ ob.live = true)
+    Reaches c env (Machine.start c) m → m.WellFormed
 
 /-- Steps respect `Machine.Same`: a step of a source from a good machine is a
 step of the same source from every good machine that holds the same state,
@@ -399,12 +402,6 @@ theorem Machine.Same.cover {env : Env} {m n : Machine P} (h : Machine.Same m n)
   · rw [← h.shared]; exact h1
   · rw [← h.hostDone]; exact h2
   · rw [← h.ends]; exact h3
-
-theorem Reaches.tail [Code C P] {c : C} {env : Env} {m m' m'' : Machine P} {s : StepSource}
-    (r : Reaches c env m m') : stepAt c env m' s = some m'' → Reaches c env m m'' := by
-  induction r with
-  | refl m => intro h; exact Reaches.step m m'' m'' s h (Reaches.refl m'')
-  | step m m₁ m₂ t h₁ _ ih => intro h; exact Reaches.step m m₁ m'' t h₁ (ih h)
 
 theorem good_step (hOpen : OpenOrdersAllowEveryStep) [Code C P] {c : C} {env : Env}
     {m n : Machine P} {s : StepSource} (g : Good c env m) (h : stepAt c env m s = some n) :

@@ -83,7 +83,7 @@ static void finish_park(void) {
     /* The test watchdog fails a lost wake/cancellation; no test timeout is
      * passed as the operation's deadline, so it cannot make a broken fire pass. */
     while (wf_context_root.record != NULL) {
-        wf_driver_reap(&wf_driver_root);
+        wf_driver_reap(&wf_driver_root, WF_REAP_WITH_FILE_WORK);
         if (wf_context_root.record == NULL) break;
         uint64_t epoch = wf_completion_wake_epoch(wf_driver_root.runtime);
         if (!wf_driver_find_cancelled(&wf_driver_root)
@@ -610,7 +610,7 @@ int main(void) {
     wf__body_receive_next_finish(&result, &receive, &destination, 0, 1, NULL, &watch, operation());
     stopped_result(&result, byte, WF_IO_CANCELLED);
     fire_elsewhere(&shared);
-    wf_driver_reap(&wf_driver_root);
+    wf_driver_reap(&wf_driver_root, WF_REAP_WITH_FILE_WORK);
     CHECK(wf_run_take(&wf_driver_root) == NULL);
 
     /* A watch already fired before submission answers without touching the
@@ -649,7 +649,7 @@ int main(void) {
     wf__body_receive_next_finish(&result, &receive, &destination, 0, 1, NULL, &watch, operation());
     CHECK(result.tag == 0 && byte == 'R');
     fire_elsewhere(&source);
-    wf_driver_reap(&wf_driver_root);
+    wf_driver_reap(&wf_driver_root, WF_REAP_WITH_FILE_WORK);
     CHECK(wf_run_take(&wf_driver_root) == NULL);
     wf__body_close_cancel_watch(&watch);
     wf__body_close_cancel_source(&source);

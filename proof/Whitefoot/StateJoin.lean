@@ -717,7 +717,7 @@ def measurePlace {σ : StateSetting} (j : String) (fork : State σ) (remaining :
     let name := acc.1.unused (joinedVer j r ++ SPath.key pm.1 ++ " value")
     let st := acc.1.readInto name r pm.1
     let measured := st.unused (name ++ "." ++ pm.2)
-    let st := st.measureRead measured name pm.2
+    let st := st.measureRead measured name pm.2 false
     (st, acc.2.1 ++ [({ x0, v := st.canon measured, ends := measureEnds remaining r pm.1 pm.2 } : Bounded)], acc.2.2)
   else (acc.1, acc.2.1, acc.2.2 ++ x0.toList)
 
@@ -1299,16 +1299,6 @@ when the write list also records the rebinding. -/
 def HeaderInfo.overlayRoots (h : HeaderInfo) : List String :=
   (h.writes.map (·.1)).eraseDups.filter fun r => !h.summaries.any (·.1 == r)
 
-/-- The step a run's selection adds to a location's shape. A formal's run
-starts at its own referent root, and a saved reference's shape is its
-header's (`HeaderInfo.locOf`). -/
-def Capture.steps : Capture → List RangeStep
-  | .interval .. => [.range]
-  | .page .. => [.page]
-  | .segment .. => [.segment]
-  | .all => [.segAll]
-  | .formal _ | .plain | .element .. | .saved _ => []
-
 /-- REF-1 keys an opaque subscript by the shape above it.
 Field and payload steps distinguish positions, subscripts do not. -/
 def HeaderInfo.indexPath (h : HeaderInfo) (r root : String) (path : SPath) : SPath :=
@@ -1337,9 +1327,11 @@ def HeaderInfo.target {σ : StateSetting} (h : HeaderInfo) (bases : State σ) (r
     root := l.root
     ver := (bases.rootVer l.root).getD ""
     path := h.indexPath r l.root l.path
-    capture := if l.plain then .plain else .saved l.mode
+    capture := if l.plain then .plain else .saved l
     projection := bases.projectionOf l.root
-    choice := some (h.choiceName r l.root) }
+    choice := some (h.choiceName r l.root)
+    entriesLength := l.entriesLength
+    lengths := l.lengths }
 
 def HeaderInfo.targets {σ : StateSetting} (h : HeaderInfo) (bases : State σ)
     (r : String) (ls : List HeaderLoc) : List RefTarget :=
@@ -1530,18 +1522,15 @@ def HeaderInfo.formedIn {σ : StateSetting} (h : HeaderInfo) (entering : State �
           | _, _ => false)
 
 -- spec STATE-5 3f713fde3b9ba3ad
-/-- The judgment of a loop's invariants, in its order: their names and
-formation first [REL-5], which `formed` gives, then the base batch, then
-each next-header input's batch in source order, every member derived in
+/-- The judgment of the batches of a loop's invariants, in its order: the base
+batch, then each next-header input's in source order, every member derived in
 that input's state and none adding a fact for another member or input; an
-instance not derived rejects [REL-6]. -/
+instance not derived rejects [REL-6]. That the invariants are formed [REL-5]
+is `formationRejections`' to judge. -/
 def headerRejection {σ : StateSetting} (derives : State σ → Obligation → Bool) (h : HeaderInfo)
-    (formed : Option Failure) (entering : State σ) (nexts : List (State σ)) : Option (Failure ⊕ Rejection6) :=
-  match formed with
-  | some f => some (.inl f)
-  | none =>
-    let D := stateDerivation σ derives
-    let batches := (baseBatchState entering h) :: nexts.map fun s => nextBatchState s h
-    batches.findSome? fun s => (rejectAt D s h.name h.batch).map Sum.inr
+    (entering : State σ) (nexts : List (State σ)) : Option Rejection6 :=
+  let D := stateDerivation σ derives
+  let batches := (baseBatchState entering h) :: nexts.map fun s => nextBatchState s h
+  batches.findSome? fun s => rejectAt D s h.name h.batch
 
 end Kernel

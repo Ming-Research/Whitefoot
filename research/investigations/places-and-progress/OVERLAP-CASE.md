@@ -455,7 +455,7 @@ does not show that the kernel finishes a walk.
 | `OverlapCasePermitted` | `OverlapCasePermitted L14 proved overlapCasePermitted` | #1227, proved | the kernel evaluates the judgment of the run; a guard that the views are exactly one write of `left` and one of `right` |
 | `OverlapCaseSameBindingRefused` | `OverlapCaseSameBindingRefused L14 proved overlapCaseSameBindingRefused` | #1227, proved | the kernel evaluates `sitesOf` of the control; a guard that a site forced onto it does not end as the source in order does |
 | `OverlapCaseOperandReadRefused` | `OverlapCaseOperandReadRefused L14 proved overlapCaseOperandReadRefused` | #1227, proved | the kernel evaluates `sitesOf` of the control; guards that the later call's views are exactly a write of `left` and a read of `right`, and that a site forced onto it ends with 0 in `left`, where the source in order leaves 1 |
-| `OverlapCaseSeparationSound` | `OverlapCaseSeparationSound L14 proved overlapCaseSeparationSound` | #1227, proved | for every code with sites from a source (`siteCode_separationSound`, `SourceSitesProof.lean`): every view is a run, the judgment separates no place from itself, and two bindings of different names do not overlap |
+| `OverlapCaseSeparationSound` | `OverlapCaseSeparationSound L14 proved overlapCaseSeparationSound` | #1227, proved | for every code with sites from a source (`siteCode_separationSound`, `SourceSitesProof.lean`): the judgment separates no binding from itself where the statement that is the member accesses it at once (`SitePlace.direct`), and two bindings of different names do not overlap |
 | `OverlapCasePermittedChoice` | `OverlapCasePermittedChoice L14 proved overlapCasePermittedChoice` | #1227, proved | from its form for every code with sites (`siteCode_permittedChoice`), given each site's view is permitted, which the kernel evaluates for the case's one site |
 | `OverlapCaseSafe` | `OverlapCaseSafe L14 proved overlapCaseSafe` | #1228, proved | the two walks: no strand stuck and no race at any machine, every interleaving ends within 20 steps; by the kernel, the walk under each choice with `walk_safe_choice`'s test (`overlapCase_walk_inOrder`, `overlapCase_walk_taken`), and from the two, for every environment, that no reachable machine has a stuck strand (`overlapCase_never_stuck`, a part of the statement) |
 | `OverlapCaseEnds` | `OverlapCaseEnds L14 proved overlapCaseEnds` | #1228, proved; of executions the host did not end since #494 | the two walks: every final machine has ended with status 0 |
@@ -767,11 +767,11 @@ also reach finals with incomplete members.
 | `NoExhaustion` | an environment whose trusted base reports none, the default | by definition |
 | `Final`, `MembersComplete` at finals | executions the host did not terminate | With every order open, `overlapCaseEnds` and `overlapCaseMembersReturn` (#1228) prove status 0 and completion. With any orders and no exhaustion, `overlapCaseTakenFinals` and `overlapCaseInOrderFinals` (#1259) prove the corresponding completion and return clauses. |
 | `OrdersCover` | no final under orders all open: the end is a host effect, which an empty order does not name; finals under `endsIn` | proved under orders that name one host effect and one end (#1259: `overlapCaseOrdersCover`) |
-| `StepsFaithful` (`CoveredIn`, `SitesFaithfulIn`, `RowsStayLocalIn`, `HandlesCountedIn`, `FirstFrameTailsIn`, `CopiesUnnamedIn`), `¬ Race` | every reached machine | `overlapCaseStepsFaithful` and `overlapCaseSafe` supply these facts to `overlapCaseTakenFaithful`, which also requires `NoExhaustion`, `OrdersCover` and `¬ HostTerminated`. |
+| `StepsFaithful` (`CoveredIn`, `PositionReadsApart`, `SitesFaithfulIn`, `RowsStayLocalIn`, `HandlesCountedIn`, `FirstFrameTailsIn`, `CopiesUnnamedIn`), `¬ Race` | every reached machine | `overlapCaseStepsFaithful` and `overlapCaseSafe` supply these facts to `overlapCaseTakenFaithful`, which also requires `NoExhaustion`, `OrdersCover` and `¬ HostTerminated`. |
 | `ChoiceFaithful` | every execution under a choice that takes no more sites, whatever its orders | proved with `NoExhaustion` (`overlapCaseChoiceFaithful`): the members' facts from `overlapCaseMemberFacts`, and that no strand is stuck from `overlapCaseSafe` by `safeRunsUnderEnv`; both hold under every such environment |
 | `Machine.Settled` | every final the host did not terminate | proved with `NoExhaustion` (`overlapCaseSettled`) |
 | `ObligationsSound`, `MemberFacts` (`sites`, `resources`) | run at every machine and every isolated run from a taken member's start | proved under every environment (#1259: `overlapCaseObligationsSound`, `overlapCaseMemberFacts`), with no walk of a member's runs alone |
-| `CellsLawfulIn`, `CellsAccumulate` | no site lists a cell | proved for every `SiteCode` by `siteCode_cellsLawfulIn` and `siteCode_cellsAccumulate` in [SourceRowsProof.lean](../../../proof/Whitefoot/SourceRowsProof.lean). Only [`siteRow`](../../../proof/Whitefoot/SourceSites.lean) produces an overlap control. `siteRow_finishes` proves that its cell list is empty. |
+| `CellsLawfulIn`, `CellsAccumulate` | no site lists a cell | `CellsLawfulIn` is proved of the case (`overlapCaseCellsLawful`), and no statement here takes `CellsAccumulate`. Of a source whose sites list a cell, #2186 owes them ([2115.md](../spec-redesign/LEAN-L12/2115.md#for-the-proof-about-runs-2186)). |
 | `StartArgsAreValues` | no row of the case starts a call | proved for every `SiteCode` by `siteCode_startArgsAreValues`, including programs with `spawn`. The starting row checks that each argument is an owned value [WAIT-3]. The proof covers all points and stores, including those outside the walks. |
 | `Rearranged`, `MemberHistory`, `MemberPosition` and the other interface premises | decided above | each is another statement's conclusion; proving it on the case is proving that statement there |
 
@@ -871,9 +871,8 @@ the statement, `NoExhaustion env` and, where the statement takes it,
 `OrdersCover env m` and an execution the host did not terminate
 (`¬ HostTerminated m`, [below](#the-hosts-termination-of-the-premises-494)),
 and nothing else of the case. #1260 merged during the
-work, so `StartArgsAreValues` and `CellsAccumulate` come from
-`siteCode_startArgsAreValues` and `siteCode_cellsAccumulate` instead of
-hypotheses.
+work, so `StartArgsAreValues` comes from `siteCode_startArgsAreValues` instead
+of a hypothesis.
 
 ### The route
 

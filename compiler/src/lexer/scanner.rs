@@ -548,7 +548,7 @@ fn raw_issue(source: &SourceBundle, source_id: SourceId, issue: RawIssue) -> Lex
             span,
             kind: issue.kind,
             mechanical_fix: source.file(source_id).and_then(|file| {
-                super::repairs::raw_fix(source.rule_set(), file.bytes(), issue.start, issue.kind)
+                super::repairs::raw_fix(file.bytes(), issue.start, issue.kind)
             }),
         }),
         Err(failure) => LexOutcome::CompilerFailure(failure),

@@ -27,64 +27,20 @@ open StoreEdits RowKept RowHeldFit
 section Names
 variable {Ty : Type} [DecidableEq Ty] {s t : Store} {b : Body Ty} {act : ActId}
 
-/-- The stores agree on the entry copies and argument temporaries of `act`. -/
+/-- The stores agree on the bindings of `act` the machine names: its entry copies. -/
 def SameMachine (s t : Store) (act : ActId) : Prop :=
   ∀ n, machineName n = true → t.root? (.binding act n) = s.root? (.binding act n)
 
-private theorem SameMachine.at (h : SameMachine s t act) {n : String}
-    (hn : (∃ y, n = entryName y) ∨ ∃ i, n = tempName "arg" i) :
-    t.root? (.binding act n) = s.root? (.binding act n) := by
-  rcases hn with ⟨y, rfl⟩ | ⟨i, rfl⟩
-  · exact h _ (Creation.entry_machine y)
-  · exact h _ (Creation.argument_machine i)
+private theorem SameMachine.at (h : SameMachine s t act) (y : String) :
+    t.root? (.binding act (entryName y)) = s.root? (.binding act (entryName y)) := h _ (Creation.entry_machine y)
 
 omit [DecidableEq Ty] in
 theorem rows_same (h : SameMachine s t act) : rowsApartHeld t b act = rowsApartHeld s b act := by
-  simp only [rowsApartHeld]
-  apply own_all_congr
-  intro e _
-  congr 1
-  apply own_all_congr
-  intro e' _
-  congr 1
-  apply own_all_congr
-  rintro ⟨n1, n2⟩ hp
-  have hp' := List.of_mem_zip hp
-  have h1 := h.at (StrandLocal.mem_roots_name hp'.1)
-  have h2 := h.at (StrandLocal.mem_roots_name hp'.2)
-  simp only [h1, h2]
+  simp only [rowsApartHeld, h.at]
 
 omit [DecidableEq Ty] in
 theorem writes_same (h : SameMachine s t act) : writeEntryPlaces t b act = writeEntryPlaces s b act := by
-  unfold writeEntryPlaces
-  congr 1
-  funext e
-  split
-  · apply StrandLocal.flatMap_congr_mem
-    intro x hx
-    show heldRowPlaces e.path (t.root? (.binding act x)) = heldRowPlaces e.path (s.root? (.binding act x))
-    rw [h.at (StrandLocal.mem_roots_name hx)]
-  · rfl
-
-omit [DecidableEq Ty] in
-theorem unprepared_same (h : SameMachine s t act) (nd : (t.roots.map (·.1)).Nodup)
-    (empty : noPreparedRefs s act = true) : noPreparedRefs t act = true := by
-  unfold noPreparedRefs at empty ⊢
-  apply List.all_eq_true.mpr
-  rintro ⟨r, v⟩ mem
-  cases r with
-  | binding a n =>
-    by_cases ha : a = act
-    · subst ha
-      cases arg : isArgName n with
-      | false => simp [arg]
-      | true =>
-        have root := h n (Creation.arg_reserved arg)
-        rw [Store.root?_of_mem nd mem] at root
-        have old := List.all_eq_true.mp empty _ (ov_root?_mem root.symm)
-        simpa [arg] using old
-    · simp [ha]
-  | _ => rfl
+  simp only [writeEntryPlaces, h.at]
 
 omit [DecidableEq Ty] in
 theorem passed_same (h : SameMachine s t act) (nd : (t.roots.map (·.1)).Nodup)
@@ -98,8 +54,7 @@ theorem passed_same (h : SameMachine s t act) (nd : (t.roots.map (·.1)).Nodup)
     · subst ha
       cases special : machineName n with
       | false =>
-        obtain ⟨entry, arg⟩ := RowPrefixReferencesProof.name_not_special special
-        simp [passedOutside, entry, arg]
+        simp [passedOutside, RowPrefixReferencesProof.name_not_special special]
       | true =>
         have root := h n special
         rw [Store.root?_of_mem nd mem] at root
@@ -162,7 +117,7 @@ theorem still_read (still : ∀ x, ReferenceNames.MayHoldRef b x → k.still (.b
     simp only [lr, readThrough, List.mem_cons, List.not_mem_nil, or_false] at hn
     rcases hn with rfl | rfl
     · exact here
-    · exact still _ (.inr (.inl ⟨x, rfl⟩))
+    · exact still _ (.inr ⟨x, rfl⟩)
   | state x =>
     simp only [lr, readThrough, List.mem_cons, List.not_mem_nil, or_false] at hn
     rcases hn with rfl | rfl
@@ -192,7 +147,6 @@ structure Carries (k : Limits) (tc : TypeCells Ty) (val : Valuation) (rt rt' : R
   chain : Chain k tc rt s t
   nd : (t.roots.map (·.1)).Nodup
   ranges : rangesWellFormed t = true
-  unprepared : noPreparedRefs s act = true
   own : ∀ x ∈ a.live, ∃ u, b.decl? x = some (u, .own)
   machine : ∀ x, machineName x = true → x ∉ a.live
   declared : ∀ x u, b.decl? x = some (u, .own) → rt (.binding act x) = some u
@@ -214,8 +168,6 @@ structure Carries (k : Limits) (tc : TypeCells Ty) (val : Valuation) (rt rt' : R
     holdsFitExcept tc t u z L' = true
   word : ∀ z u, k.kept z → wordTyped tc s rt u z = true → holdsFitExcept tc s u z L = true →
     holdsFitExcept tc t u z L' = true
-  temps : ∀ n u, isArgName n = true → holdsFitExcept tc s u (Place.binding act n) L = true →
-    holdsFitExcept tc s u (Place.binding act n) L' = true
   quiet : ∀ q ∈ L', ∀ x, q.root = .binding act x → ∀ v, t.get? q = some v → v.releaseWork = false
 
 namespace Carries
@@ -224,13 +176,12 @@ variable (h : Carries k tc val rt rt' s t tr tr' b act a L L')
 include h
 
 theorem ref_dead {x : String} (ref : ReferenceNames.MayHoldRef b x) : x ∉ a.live := by
-  rcases ref with ⟨u, decl⟩ | ⟨y, rfl⟩ | ⟨i, rfl⟩
+  rcases ref with ⟨u, decl⟩ | ⟨y, rfl⟩
   · intro live
     obtain ⟨v, own⟩ := h.own _ live
     rw [decl] at own
     cases own
   · exact h.machine _ (Creation.entry_machine y)
-  · exact h.machine _ (Creation.argument_machine i)
 
 theorem same {x : String} (dead : x ∉ a.live) : t.root? (.binding act x) = s.root? (.binding act x) :=
   h.chain.root (h.still x dead)
@@ -292,12 +243,12 @@ private theorem binding_word {x : String} {u : Ty} (dead : x ∉ a.live)
   exact bindingWord_iff.mpr ⟨q, ks, (h.same dead).trans root,
     (wordTyped_congr same rfl).trans (h.chain.word keptQ word)⟩
 
-/-- The live bindings, entry targets and argument temporaries keep their shapes. -/
+/-- The live bindings and entry targets keep their shapes. -/
 private theorem fits (entries : entriesTyped tc s rt b act = true) (old : fitsIn tc s b act L a = true) :
     fitsIn tc t b act L' a = true := by
   simp only [fitsIn, Bool.and_eq_true] at old ⊢
-  obtain ⟨⟨live, passed⟩, temps⟩ := old
-  refine ⟨⟨?_, ?_⟩, ?_⟩
+  obtain ⟨live, passed⟩ := old
+  refine ⟨?_, ?_⟩
   · refine List.all_eq_true.mpr fun x hx => ?_
     have was := List.all_eq_true.mp live x hx
     obtain ⟨u, decl⟩ := h.own x hx
@@ -330,48 +281,10 @@ private theorem fits (entries : entriesTyped tc s rt b act = true) (old : fitsIn
           have was : selFitsExcept tc s L u v.sel? = true := by simpa using was
           obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp mem
           have one := List.all_eq_true.mp entries i (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hi).1)
-          simp only [hi, row, Bool.not_true, Bool.false_or, Bool.and_eq_true] at one
-          rw [h.sel_fits root ((Bool.or_eq_true_iff.mp one.1).imp id fun word => (Bool.and_eq_true_iff.mp word).2) (h.entries x row v root) was, Bool.or_true]
-  · refine List.all_eq_true.mpr fun x hx => ?_
-    obtain ⟨n, rfl, present⟩ := (StrandLocal.SameOn.mem_activationRoots _ _ _).mp hx
-    cases arg : isArgName n with
-    | false => simp [arg]
-    | true =>
-      have same := h.sameMachine n (Creation.arg_reserved arg)
-      rw [same] at present
-      have was := List.all_eq_true.mp temps _
-        ((StrandLocal.SameOn.mem_activationRoots _ _ _).mpr ⟨n, rfl, present⟩)
-      obtain ⟨v, root⟩ := Option.isSome_iff_exists.mp present
-      cases found : (List.range b.params.length).find? (tempName "arg" · == n) with
-      | none => simp [arg, found, root] at was
-      | some i =>
-        cases v with
-        | owned v =>
-          cases param : b.params[i]? with
-          | none => simp [arg, found, root, param] at was
-          | some pr =>
-            obtain ⟨x, u, mode⟩ := pr
-            cases mode with
-            | ref => simp [arg, found, root, param] at was
-            | own =>
-              have value : holdsFitExcept tc s u (Place.binding act n) L = true := by
-                simpa [arg, found, root, param] using was
-              have value' : holdsFitExcept tc t u (Place.binding act n) L' = true := by
-                have now := h.temps n u arg value
-                have get : t.get? (Place.binding act n) = s.get? (Place.binding act n) := by
-                  simp only [Store.get?, Place.binding, same]
-                unfold holdsFitExcept at now ⊢
-                rw [get]
-                exact now
-              simpa [arg, found, same, root, param] using value'
-        | ref q =>
-          have ok := List.all_eq_true.mp h.unprepared _ (ov_root?_mem root)
-          simp [Held.targets, arg] at ok
-        | range o es =>
-          have ok := List.all_eq_true.mp h.unprepared _ (ov_root?_mem root)
-          simp [Held.targets, arg] at ok
+          simp only [hi, row, Bool.not_true, Bool.false_or] at one
+          rw [h.sel_fits root ((Bool.or_eq_true_iff.mp one).imp id fun word => (Bool.and_eq_true_iff.mp word).2) (h.entries x row v root) was, Bool.or_true]
 
-/-- Only live bindings and argument temporaries hold release work, and no
+/-- Only live bindings hold release work, and no
 place written later does. -/
 private theorem owners (old : ownersLive s b act L [] a = true) : ownersLive t b act L' [] a = true := by
   refine RowOwners.owners_of ?_ h.quiet
@@ -393,17 +306,14 @@ private theorem references (old : refsTyped tc s rt b act a = true) : refsTyped 
       cases mode with
       | own => rfl
       | ref =>
-        have temp : argTyped tc t rt' b act x u (tempName "arg" i) = true :=
-          Bool.or_eq_true_iff.mpr (.inl (EntriesTyped.temp_unprepared (tc := tc) (rt := rt') (t := u) (k := i)
-            (unprepared_same h.sameMachine h.nd h.unprepared)))
         cases row : b.inRow x with
-        | false => simp [row, temp]
+        | false => simp [row]
         | true =>
-          simp only [param, row, Bool.not_true, Bool.false_or, Bool.and_eq_true] at was ⊢
+          simp only [param, row, Bool.not_true, Bool.false_or] at was ⊢
           have each := fun v root q hq =>
             And.intro (h.entries x row v root q hq) (h.entryTypes i x u param v root q hq)
-          refine ⟨Bool.or_eq_true_iff.mpr ((Bool.or_eq_true_iff.mp was.1).imp
-            (h.binding_typed (h.machine _ (Creation.entry_machine x)) each) fun word => ?_), temp⟩
+          refine Bool.or_eq_true_iff.mpr ((Bool.or_eq_true_iff.mp was).imp
+            (h.binding_typed (h.machine _ (Creation.entry_machine x)) each) fun word => ?_)
           obtain ⟨unwritten, word⟩ := Bool.and_eq_true_iff.mp word
           exact Bool.and_eq_true_iff.mpr
             ⟨unwritten, h.binding_word (h.machine _ (Creation.entry_machine x)) each word⟩

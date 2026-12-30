@@ -41,11 +41,13 @@ theorem serialRows : SerialRows := by
       simp [serialKind, look, idle, mode] at kind
     | true =>
       obtain ⟨n₁, e, raw⟩ := stepBy_next (show stepBy c (env.below (L + 1)) n z = some n' from step)
-      obtain ⟨os, o, x, later, y, run, rfl, frames, _⟩ :=
-        SerialMemberEffect.runs_member faithful pair level early raw
+      obtain rfl := ReplaySteps.commitOf step raw
+      refine LevelRelated.of_each_over n₁.touches fun ps sub => ?_
+      obtain ⟨os, o, x, later, y, run, rfl, frames, _, held⟩ :=
+        SerialMemberEffect.runs_member faithful pair level early raw ps
       obtain ⟨_, _, h⟩ := SerialMember.runner faithful run
       cases owes : x.pending with
-      | nil => exact member_row faithful run frames early owes kind step
+      | nil => exact member_row faithful run frames early owes kind step raw held sub
       | cons q rest => simp [serialKind, h.look, owes] at kind
 
 end Kernel

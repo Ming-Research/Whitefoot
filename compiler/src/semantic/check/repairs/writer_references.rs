@@ -18,7 +18,33 @@ pub(in crate::semantic::check) fn array_range_argument(place: &str) -> String {
 
 /// [TYPE-7] the reference variable `name` stands where its referent is read.
 pub(in crate::semantic::check) fn dereference(name: &str) -> String {
-    format!("write `{name}^`")
+    dereference_before(name, "")
+}
+
+/// [TYPE-7] the reference variable at the base `base` of a place stands where
+/// its referent is read, before the `steps` after that base.
+pub(in crate::semantic::check) fn dereference_before(base: &str, steps: &str) -> String {
+    let (name, inside) = base.split_at(base.find(['.', '[']).unwrap_or(base.len()));
+    format!("write `{name}^{inside}{steps}`")
+}
+
+/// The referent of the reference at the base `base` of a place, whose `^`
+/// stands after the base or, in an entry former, may stand inside it [MSR-3].
+pub(in crate::semantic::check) fn referent(base: &str) -> String {
+    match base.split_once('^') {
+        Some((name, _)) => format!("{name}^)"),
+        None => format!("{base}^"),
+    }
+}
+
+/// [TYPE-7] a relation reads the run `run` whole.
+pub(in crate::semantic::check) fn run_in_relation(run: &str) -> String {
+    format!("read one element of the run, such as `{run}[i]`, or its length `{run}.len`")
+}
+
+/// [TYPE-7] a relation reads the pages `pages` of a paged window whole.
+pub(in crate::semantic::check) fn pages_in_relation(pages: &str) -> String {
+    format!("read one element of a page, such as `{pages}[k][i]`, or the number of pages `{pages}.len`")
 }
 
 /// [TYPE-7] `move name` stands where a copy of the referent is required.

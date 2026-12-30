@@ -145,7 +145,7 @@ theorem mapLeg_inv (hl : StateLaws σ) {st0 st : State σ} {m : ReadMap} (h : Ma
   · exact ⟨h, Quiet.refl st, some_has href⟩
   split
   · have hk := unused_apart st ("observation " ++ name) []
-    have hs := addNode_wf w (name := st.unused ("observation " ++ name)) (k := .val .own)
+    have hs := addVal_wf w (name := st.unused ("observation " ++ name)) (v := .own)
       (ty := if t.capture.isRun = true then σ.projectionTy target else target)
       fun _ => nodeOk_unused hl st [] (plain_pre (pre := "observation ") ⟨by decide, by decide⟩ name)
         (fun y hy => by cases hy) rfl
@@ -153,8 +153,8 @@ theorem mapLeg_inv (hl : StateLaws σ) {st0 st : State σ} {m : ReadMap} (h : Ma
       some_has (addNode_has st _ _ _)⟩
   next h3 =>
   split
-  · have hs := addNode_wf w (name := st.unused ("projection " ++ name))
-      (k := .val (.projection ver (st.rangeSource t.root ref)))
+  · have hs := addVal_wf w (name := st.unused ("projection " ++ name))
+      (v := .projection ver (st.rangeSource t.root ref))
       (ty := σ.projectionTy target)
       fun _ => nodeOk_unused hl st [] (plain_pre (pre := "projection ") ⟨by decide, by decide⟩ name)
         (fun y hy => by
@@ -167,8 +167,8 @@ theorem mapLeg_inv (hl : StateLaws σ) {st0 st : State σ} {m : ReadMap} (h : Ma
   next h4 =>
   have hrun : t.capture.isRun = false := by simpa using h4
   split
-  · have hs := addNode_wf w (name := st.unused ("slot " ++ name))
-      (k := .val (.slot ver (st.rangeSource t.root (t.capture.source ref)) t.capture.below))
+  · have hs := addVal_wf w (name := st.unused ("slot " ++ name))
+      (v := .slot ver (st.rangeSource t.root (t.capture.source ref)) t.capture.below)
       (ty := target)
       fun _ => nodeOk_unused hl st [] (plain_pre (pre := "slot ") ⟨by decide, by decide⟩ name)
         (fun y hy => by
@@ -209,8 +209,8 @@ theorem mapLeg_inv (hl : StateLaws σ) {st0 st : State σ} {m : ReadMap} (h : Ma
   split
   · next base hbase =>
     have hb := has_of_isVal (projectionOf_isVal w hbase)
-    have hs := addNode_wf w (name := st.unused ("slot " ++ name))
-      (k := .val (.slot ver (st.rangeSource t.root base) t.path))
+    have hs := addVal_wf w (name := st.unused ("slot " ++ name))
+      (v := .slot ver (st.rangeSource t.root base) t.path)
       (ty := target)
       fun _ => nodeOk_unused hl st [] (plain_pre (pre := "slot ") ⟨by decide, by decide⟩ name)
         (fun y hy => by
@@ -227,7 +227,7 @@ theorem mapLeg_inv (hl : StateLaws σ) {st0 st : State σ} {m : ReadMap} (h : Ma
           · exact ht.path y hy') rfl
     exact ⟨h.step hs rfl, hs.1, some_has (addNode_has st _ _ _)⟩
   split
-  · have hs := addNode_wf w (name := st.unused ("selection " ++ name)) (k := .val (.read ver t.path))
+  · have hs := addVal_wf w (name := st.unused ("selection " ++ name)) (v := .read ver t.path)
       (ty := target)
       fun _ => nodeOk_unused hl st [] (plain_pre (pre := "selection ") ⟨by decide, by decide⟩ name)
         (fun y hy => by
@@ -266,7 +266,7 @@ theorem guardRead_inv (hl : StateLaws σ) {st0 st : State σ} {m : ReadMap} (h :
     cases hb : src.bind st.tyOf with
     | none => exact ⟨h, Quiet.refl st, none_has⟩
     | some ty =>
-      have hs := addNode_wf w (name := st.unused ("guarded " ++ src.getD "")) (k := .val (.guarded (u :: us) src))
+      have hs := addVal_wf w (name := st.unused ("guarded " ++ src.getD "")) (v := .guarded (u :: us) src)
         (ty := ty) fun _ => nodeOk_unused hl st [] (plain_pre (pre := "guarded ") ⟨by decide, by decide⟩ _)
           (fun y hy => by
             have hy' : y ∈ ((u :: us).flatMap fun t => choiceReads t.choice) ++ src.toList := hy
@@ -297,7 +297,7 @@ theorem lengthNode_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {ref : Str
   dsimp only
   split
   · exact ⟨Quiet.refl st, w⟩
-  · exact addNode_wf w fun _ => nodeOk_unused hl st []
+  · exact addVal_wf w fun _ => nodeOk_unused hl st []
       (plain_pre (pre := "length ") ⟨by decide, by decide⟩ ref) (fun y hy => by
         have hy' : y ∈ [st.canon ref] := hy
         rw [List.mem_singleton.1 hy', w.canon href]
@@ -527,7 +527,7 @@ theorem alternativeStep_inv (hl : StateLaws σ) {st0 st s : State σ} {m : ReadM
   have w : WF s := h.wf
   have hk := unused_apart s ("observation " ++ ref) []
   have hs := fun (version : String → Option String) (hc : (ts.all fun u => (version u.root).any st.isVer) = true) =>
-    addNode_wf w (name := s.unused ("observation " ++ ref)) (k := .val (st.alternativeVal ts version ty)) (ty := ty)
+    addVal_wf w (name := s.unused ("observation " ++ ref)) (v := st.alternativeVal ts version ty) (ty := ty)
       fun _ => alternativeVal_ok hl hq hts hc _ (plain_pre (pre := "observation ") ⟨by decide, by decide⟩ ref)
   have one : ∀ (version : String → Option String) (m' : ReadMap),
       (ts.all fun u => (version u.root).any st.isVer) = true →

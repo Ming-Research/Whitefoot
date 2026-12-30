@@ -293,8 +293,8 @@ private theorem calm_begin (h : beginStatement m s o = .ok n) : Calm m n := by
   cases h
   exact (calm_set hb { b with handles := b.handles + 1 } rfl (by simp_all) rfl).trans (calm_emit _ _ _)
 
-private theorem calm_reduce {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
-    (h : reduceCell m s r acts i cl = .ok n) : Calm m n := by
+private theorem calm_reduce {r : StrandReach} {acts : List ActId} {cl : CellPart}
+    (h : reduceCell m s r acts cl = .ok n) : Calm m n := by
   simp only [reduceCell] at h
   split at h
   · split at h
@@ -308,15 +308,9 @@ private theorem calm_reduce {r : StrandReach} {acts : List ActId} {i : Nat} {cl 
       exact calm_emit _ _ _
 
 private theorem calm_reduces {r : StrandReach} {acts : List ActId} {i : Nat} {cs : List Cell}
-    (h : reduceCells m s r acts i cs = .ok n) : Calm m n := by
-  induction cs generalizing m i with
-  | nil => cases h; exact .refl _
-  | cons cl cs ih =>
-    rw [reduceCells] at h
-    split at h
-    · rename_i u hu
-      exact (calm_reduce hu).trans (ih h)
-    · cases h
+    (h : reduceCells m s r acts i cs = .ok n) : Calm m n :=
+  reduceCells_keeps (R := Calm m) h (fun _ _ => calm_emit _ _ _)
+    (fun _ _ _ _ g first => g.trans (calm_reduce first))
 
 private theorem calm_results {r : StrandReach} {ids : List StrandId}
     (h : joinResults m s r ids = .ok n) : Calm m n := by
@@ -737,7 +731,7 @@ private theorem Traced.launch (h : Traced a m) (s y : StrandId) (site : Nat)
                              origin := y ++ [(m.counts y).started] }],
                 member := true, starter := s,
                 redirect := (((List.range cells.length).zip cells).map fun (i, cl) =>
-                  (cl.cell, copyPlace (y ++ [(m.counts y).started], 0) i)) ++ reach.redirect,
+                  (cl.places, copyPlace (y ++ [(m.counts y).started], 0) i)) ++ reach.redirect,
                 within := reach.holding, withinReadOnly := reach.readOnly }, ?_, rfl⟩
       unfold startNext
       rw [Machine.emit_strands]
@@ -961,10 +955,11 @@ theorem Rel.next (h : Rel a n) : Inv n :=
 
 theorem Inv.start (c : C) : Inv (Machine.start c : Machine P) := by
   refine ⟨?_, ?_⟩
-  · intro o b hb
-    simp [Machine.start, Machine.obj?] at hb
+  · intro o b hb dead
+    rw [(Machine.start_obj?_live hb).1] at dead
+    cases dead
   · intro t ht q hq
-    simp only [Machine.start, List.mem_singleton] at ht
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at ht
     subst ht
     simp at hq
 
@@ -983,6 +978,12 @@ theorem Inv.path {c : C} {env : Env} (path : Reaches c env m n) (h : Inv m) : In
   induction path with
   | refl => exact h
   | step _ _ _ _ first _ ih => exact ih (Inv.step h first).next
+
+/-- A step of a run leaves the lives of objects and the steps strands owe as a
+step of the machine does. -/
+theorem Inv.goes {Ty : Type} {R : SeqRun C P Ty} {src : StepSource} (h : Inv m) (step : R.Steps m src n) : Rel m n :=
+  StepWalk.goes (relWalk R.code R.env src.concerns) (relHost src.concerns) h.rel rfl rfl step
+    (fun _ _ k => k.same rfl rfl) fun _ _ _ _ _ _ => h.rel.install fun _ mem => by cases mem
 
 /-- Leading object cleanup is read from the object records. An owed
 release keeps its classification when the strand's write holdings have a
@@ -1131,7 +1132,7 @@ at `n`. -/
 def DeadStays (m n : Machine P) : Prop :=
   ∀ o b, m.obj? o = some b → b.live = false → ∃ b', n.obj? o = some b' ∧ b'.live = false
 
-private theorem Life.deadStays (l : Life m n) : DeadStays m n := by
+theorem Life.deadStays (l : Life m n) : DeadStays m n := by
   intro o b hb d
   have g := l o
   rw [hb] at g
@@ -1170,14 +1171,20 @@ theorem complete_ended {os : List ObjId} {qs : List Pending}
   obtain ⟨calm, ends⟩ := calm_complete h
   exact ⟨calm.life.deadStays, ends.ended⟩
 
+/-- The entries a close queues name only objects whose life has ended. -/
+theorem close_ended {w : List ObjId} {p d : Place} {qs : List Pending}
+    (h : close m s w p d = .ok (n, qs)) :
+    DeadStays m n ∧ ∀ e ∈ qs, EndedEntry n e := by
+  obtain ⟨calm, ends⟩ := calm_close h
+  exact ⟨calm.life.deadStays, ends.ended⟩
+
 /-- The entries an end of life that a strand owes queues name only objects
 whose life has ended. -/
-theorem endOfLife_ended (path : Reaches c env (Machine.start c) m) {x : Strand P}
+theorem endOfLife_ended (inv : Inv m) {x : Strand P}
     (hx : x ∈ m.strands) {o : ObjId} {r : Option Place} {rest : List Pending}
     (hp : x.pending = Pending.endOfLife o r :: rest) {qs : List Pending}
     (h : Kernel.endOfLife m s o r = .ok (n, qs)) :
     DeadStays m n ∧ ∀ e ∈ qs, EndedEntry n e := by
-  have inv := Inv.path path (Inv.start c)
   have zero : Zero m o :=
     inv.owes x hx (.endOfLife o r) (by rw [hp]; exact List.mem_cons_self)
   obtain ⟨_, life, ends⟩ := end_life zero h
@@ -1247,7 +1254,7 @@ theorem memberKept {C P : Type} [Code C P] {c : C} {env : Env} {last m next : Ma
     intro running i hi a ha alive zero
     have holding : i ∈ st.reach.holding := by
       unfold Strand.writes StrandReach.writeHolding at hi
-      split at hi <;> first | contradiction | assumption
+      split at hi <;> first | contradiction | exact List.mem_of_mem_take hi
     obtain ⟨z, hz, _, holds⟩ := state.holder (Lineage.lookupSelf current) running i holding
     have counted := counted i a ha alive
     have inFilter : z ∈ m.strands.filter (fun st => st.holding.contains i || st.mode.begun i) :=
@@ -1280,5 +1287,18 @@ theorem memberOtherSteps : MemberOtherSteps := by
   obtain ⟨x, hx, active, _⟩ := (steps m next src before.reached h (.refl _) state).stepping
   exact memberKept before.reached (before.faithful.counted m ⟨before.reached, .refl _⟩) state h hx active mem
     taken (concerns_ne state h still mem taken ne) current
+
+/-! ## At a machine of a run -/
+
+section
+variable {C P Ty : Type} [Code C P] {R : SeqRun C P Ty} {m m' : Machine P}
+
+theorem SeqRun.At.owes (h : R.At m) : OtherStep.Inv m :=
+  h.invariant OtherStep.Inv (OtherStep.Inv.start R.code) fun _ _ _ here old goes => (old.goes (here.steps goes)).next
+
+theorem SeqRun.At.deadStays {src : StepSource} (h : R.At m) (goes : R.Goes m src m') : OtherStep.DeadStays m m' :=
+  (h.owes.goes (h.steps goes)).life.deadStays
+
+end
 
 end Kernel

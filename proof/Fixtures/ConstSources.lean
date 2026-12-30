@@ -897,7 +897,7 @@ private def valueCall := applyCall .constDecl
 private def functionCall := applyCall .func
 
 #guard !(argumentsPass fixtureParams l3Fixture valueCall)
--- PRE-1 declares no named const (spec/next/kernel-appendix.md:7), so the
+-- PRE-1 declares no named const (spec/kernel-appendix.md:7), so the
 -- source value has no prelude class.
 #guard (Kernel.prelClasses fixtureParams l3Fixture "apply").isEmpty
 #guard match resolvePath fixtureParams valueCall Kernel.bundleModule constructedFile .value (here "apply") with
@@ -911,7 +911,7 @@ private def functionCall := applyCall .func
   d.name == "main" && (Kernel.L3.argumentFaults sc).any fun (stage, r) =>
     stage == .resolution && r.rule == "OP-7" && r.site == cat 30 40
 
--- PRE-1 declares no named const (spec/next/kernel-appendix.md:7), and the
+-- PRE-1 declares no named const (spec/kernel-appendix.md:7), and the
 -- fixed inventory advertises no value name. `f::<K>()` with no declaration of
 -- `K` therefore fails CONST-1's lookup, condition 1 in the resolution stage,
 -- and its slot elaborates to nothing. A class here would let `K` stand for a

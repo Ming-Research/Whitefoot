@@ -1,6 +1,8 @@
 import Whitefoot.Realize
 import Whitefoot.OpTable
-import Whitefoot.SourceSites
+import Whitefoot.Rows
+import Whitefoot.Concurrency
+import Whitefoot.MemberRows
 import Whitefoot.ArrayRows
 
 /-!
@@ -93,15 +95,14 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .exact "an atomic statement inside another",
      .exact "an atomic statement on an object every handle of which has ended",
      .exact "an atomic statement on no object",
+     .exact "an atomic statement naming two objects that may change more than once",
      .exact "a guard's word read of a place that is no live one-word cell's word",
      .exact "a guard's test reads a one-word cell at the point",
      .exact "a guard that writes, consumes or claims",
      .exact "a strand with no activation",
      .exact "a member entry without its site",
      .exact "no statement at a member's position",
-     .exact "a member with no call",
      .exact "a member that moves a part of a binding",
-     .exact "a member that is no call of a function of the source",
      .exact "a member that the next does not directly follow",
      .exact "a site in no function of the source",
      .exact "a member with no call of a function of the source",
@@ -132,6 +133,13 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .exact "a length of a place that selects no entries",
      .exact "a length of a value that is no reference to selected entries",
      .exact "a subscript offset that is no u64",
+     .exact "a map subscript needs a map and a byte range",
+     .exact "a key element must be a byte",
+     .exact "a key element must be owned",
+     .exact "entries selected outside a borrow",
+     .exact "an entries selection needs two places",
+     .exact "the selector must name a key set",
+     .exact "the selecting key set is malformed",
      .exact "a run endpoint that is no u64",
      .exact "a construction that does not write each declared field",
      .exact "the exchange takes two references",
@@ -178,9 +186,11 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .exact "a match with no scrutinee",
      .exact "a counted loop without two endpoints",
      .exact "a counted loop without a binding",
+     .exact MemberAt.whyTail,
      .exact "a break outside its loop",
      .exact "a continue outside its loop",
      .exact "an atomic statement whose block goes nowhere",
+     .exact "an atomic statement that names no handle",
      .exact "no row at this point",
      .exact "a call with no callee",
      .exact "an entry place waits for part L4",
@@ -203,9 +213,12 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .exact "a call statement's results with no release",
      .exact "a call statement's releases of another number of results",
      .exact "whether an atomic statement's handle is read-only waits for part L3",
-     -- A statement that names an object beside states that settle once: the
-     -- machine's statement holds one object (#1980).
-     .exact "an atomic statement naming other than one handle",
+     .exact "whether the state an atomic statement's handle names settles once waits for part L3",
+     -- The machine has no row for a handle that can write a settled state
+     -- beside the target. The specification permits such a handle in the
+     -- module declaring the state type. No host module function uses one
+     -- to write a state beside the target.
+     .exact "an atomic statement that may write a settled state beside its target",
      .exact "a generic identity waits for part L3",
      .exact "an arm naming a const waits for part L3",
      .exact "a variant arm waits for part L3",
@@ -213,12 +226,12 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .around "the name " " is not in scope",
      .exact "array_filled's type arguments are outside the provisional rows",
      .exact "array_filled takes an element type and a count, and one value",
-     -- A call in an atomic statement's guard (#1872). The second is also given
+     -- A call in an atomic statement's guard (#2304). The second is also given
      -- where the reader names no instance of the callee (`RowParams.target`).
      .exact "a function call outside a call position",
      .around "no instance of " " at a call position here",
      -- The entry of a definition the build supplies, in a code that links none.
-     -- `LinkedCode` enters it; the reader's code does not link (#1872).
+     -- `LinkedCode` enters it; the reader's code does not link (#2301).
      .exact whyUnlinked,
      -- A result list bound from a function with several results and no source
      -- body whose instance the reader does not name (`RowParams.target`, #762). A

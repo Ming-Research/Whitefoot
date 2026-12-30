@@ -1,5 +1,5 @@
 import Whitefoot.StateProof.Extend.Header
-import Whitefoot.StateProof.Header.Iterations
+import Whitefoot.StateProof.Header.Kept
 import Whitefoot.StateProof.PointReads
 
 /-!
@@ -31,8 +31,8 @@ namespace StateProof
 namespace HeaderBinder
 
 open Growing ValueActs Extend
-open HeaderSummary (version_of_type)
-open Iterations (formal?_known)
+open HeaderSummary (headerArrival_source version_of_type)
+open Iterations (SharesRoots formal?_known fromFirst headerParts_of patterns sharesRoots_of unwritten_held)
 open ReadKey (readKey_free whole_version)
 
 variable {σ : StateSetting}
@@ -457,44 +457,6 @@ theorem not_summarized {st : State σ} {h : HeaderInfo} {v : SValuation} {a : Ar
       | (simp only [Bool.and_false, Bool.false_eq_true] at h1; done)
       | (simp only [Bool.not_false, not_true_eq_false] at *; done)
 
-/-- An iteration keeps the content of an endpoint, whose root no step of the
-loop writes and no summary gives. -/
-theorem endpoint_kept {entering : State σ} {h : HeaderInfo} {prev a : ArrivalAt σ}
-    (hk : UnwrittenKept σ entering h prev a) {r ver : String} {p : Place} {ty : σ.Ty} {w : Owned}
-    (hf : entering.formal? r = none) (hv : entering.rootVer r = some ver) (ht : entering.tyOf ver = some ty)
-    (hs : h.summaries.any (·.1 == r) = false) (hw : ∀ x ∈ h.writes, x.1 ≠ r) (hp : prev.place r = some p)
-    (hg : prev.store.get? p = some (.owned w)) : a.store.get? p = some (.owned w) := by
-  have hrep : h.replacesBinding r = false := by
-    unfold HeaderInfo.replacesBinding
-    rw [hs, Bool.or_false, List.any_eq_false]
-    intro x hx hc
-    rw [Bool.and_eq_true] at hc
-    exact hw x hx (beq_iff_eq.1 hc.1)
-  have hfil : h.writes.filter (·.1 == r) = [] := by
-    rw [List.filter_eq_nil_iff]
-    intro x hx hc
-    exact hw x hx (beq_iff_eq.1 hc)
-  obtain ⟨_, _, _, hr⟩ := hk
-  have h1 := hr (r, ver) (mem_of_lookup _ hv) p hp
-  dsimp only at h1
-  rw [hf] at h1
-  dsimp only at h1
-  rw [hg, ht, hfil, hrep] at h1
-  cases hg' : a.store.get? p with
-  | none =>
-    rw [hg'] at h1
-    dsimp only at h1
-    rcases h1 with h1 | h1 <;> cases h1
-  | some hd =>
-    rw [hg'] at h1
-    cases hd with
-    | owned w' =>
-      have h2 : w = w' := h1.1
-      rw [h2]
-    | _ =>
-      dsimp only at h1
-      rcases h1 with h1 | h1 <;> cases h1
-
 /-- What an arrival's store holds of a counted binder and its endpoints'
 roots `rl` and `ru`: three integers, the binder's no less than the lower and,
 where the endpoints are ordered, at most the upper. The binder holds either
@@ -511,8 +473,10 @@ structure Counts (h : HeaderInfo) (b : Counted) (a : ArrivalAt σ) (rl ru : Stri
     (a.store.get? p = a.store.get? pl ∨
       typedHeld σ (.owned (.int bz sz z)) tl = true ∧ ∀ w ∈ h.writes, w.1 ≠ rl)
 
-theorem headerCounts {derives : State σ → Obligation → Bool} (hd : DerivesSound σ derives) {entering : State σ}
-    {h : HeaderInfo} {nexts : List (State σ)} {b : Counted} (hc : h.counted = some b) {rl ru vl vu : String}
+theorem headerCounts {derives : State σ → Obligation → Bool} (hd : DerivesSound σ derives) (hl : StateLaws σ)
+    {entering : State σ} {h : HeaderInfo} {nexts : List (State σ)} (hwf : entering.WellFormed = true)
+    (hwn : ∀ s ∈ nexts, s.WellFormed = true) (hf : h.formedIn entering nexts = true)
+    (hk : h.keptByNexts entering nexts = true) {b : Counted} (hc : h.counted = some b) {rl ru vl vu : String}
     {tl : σ.Ty} (ok : CountedOk entering nexts h b rl ru vl vu tl) {input : State σ} {a : ArrivalAt σ}
     {v : SValuation} (ha : HeaderArrival σ entering h nexts input a v) :
     Counts h b a rl ru tl (derives entering (orderedEnds b)) := by
@@ -553,7 +517,27 @@ theorem headerCounts {derives : State σ → Obligation → Bool} (hd : DerivesS
       exact name_mem_valueReads ml ok.nameLower ok.verLower
     · rw [List.mem_singleton.1 ht]
       exact name_mem_valueReads mu ok.nameUpper ok.verUpper
-  | next previous prev a st u v _ hst hcov _ hun hb hnb _ _ _ _ _ ih =>
+  | next previous prev a st u v before hst hcov inputs hun hb hnb _ _ _ _ _ ih =>
+    have parts := headerParts_of hl hf
+    have rooted : ∀ e ∈ entering.known, ∀ x ∈ e.2.parameter :: e.2.params, ∃ ver, (x, ver) ∈ entering.roots :=
+      fun e he x hx => (parts.params e he x hx).1
+    obtain ⟨a0, v0, F⟩ := fromFirst rooted before
+    have shares : SharesRoots entering st :=
+      ⟨hwn _ hst, parts.known _ hst, parts.roots _ hst, fun e he x hx => (parts.params e he x hx).2.2 _ hst⟩
+    -- No step of the loop writes an endpoint, so it holds what it held on entering the loop.
+    have endpoint : ∀ {r ver : String} {q : Place}, entering.formal? r = none → entering.rootVer r = some ver →
+        h.summaries.any (·.1 == r) = false → (∀ w ∈ h.writes, w.1 ≠ r) → prev.place r = some q →
+        a.store.get? q = prev.store.get? q := by
+      intro r ver q plain first alone unwritten place
+      have mem := mem_of_lookup _ first
+      have listed : patterns h r = [] := by
+        unfold patterns
+        rw [List.map_eq_nil_iff, List.filter_eq_nil_iff]
+        exact fun w hw is => unwritten w hw (beq_iff_eq.1 is)
+      have place0 : a0.place r = some q := (F.place r ⟨ver, mem⟩).symm.trans place
+      exact (unwritten_held hl hwf hf hk (Or.inr hst) shares hcov (F.next rooted inputs hun) alone listed plain mem
+        place0).trans (unwritten_held hl hwf hf hk (headerArrival_source before) (sharesRoots_of hwf hwn parts before)
+          (headerArrival_covers before) F alone listed plain mem place0).symm
     obtain ⟨sl', su', pl, pu, p, bl, sl, zl, bu, su, zu, bz, sz, z, hpl, hpu, hp, hgl, hgu, hg, hlz, _, _⟩ := ih
     obtain ⟨p', bits, sg, z0, hp', hg0, hg1, ⟨ru', q, bu', su2, zu', hru, hq, hgq, hlt⟩, hnw⟩ := hnb b hc
     have e1 : p = p' := Option.some.inj (hp.symm.trans hp')
@@ -570,21 +554,22 @@ theorem headerCounts {derives : State σ → Obligation → Bool} (hd : DerivesS
     obtain ⟨rfl, rfl, rfl⟩ := e5
     have nl : ∀ w ∈ h.writes, w.1 ≠ rl := fun w hw he => (hnw w hw).1 (by rw [ok.nameLower, he])
     have nu : ∀ w ∈ h.writes, w.1 ≠ ru := fun w hw he => (hnw w hw).2 (by rw [ok.nameUpper, he])
-    have hplace := hun.1
+    have placeB := hun.1 b.root (Or.inr ⟨b, hc, rfl⟩)
+    have placeL := hun.1 rl (Or.inl ⟨vl, mem_of_lookup _ ok.verLower⟩)
+    have placeU := hun.1 ru (Or.inl ⟨vu, mem_of_lookup _ ok.verUpper⟩)
     obtain ⟨p2, q2, hp2, hq2, heq⟩ := hb b hc
     have hq3 : a.place b.next = some q2 := by simpa using hq2
     have e6 : p = p2 := by
-      rw [hplace] at hp2
+      rw [placeB] at hp2
       exact Option.some.inj (hp.symm.trans hp2)
     subst e6
     obtain ⟨hfn, ver, hvn, htn⟩ := ok.next st hst
     obtain ⟨p3, hp3, _, ht3⟩ := plain_agrees hcov hfn hvn
     have e7 : q2 = p3 := Option.some.inj (hq3.symm.trans hp3)
     subst e7
-    refine ⟨sl', su', ⟨pl, pu, p, bl, sl, zl, bu, su, zu, bz, sz, z + 1, by rw [hplace]; exact hpl,
-      by rw [hplace]; exact hpu, by rw [hplace]; exact hp,
-      endpoint_kept hun fl ok.verLower ok.tyLower sl' nl hpl hgl,
-      endpoint_kept hun fu ok.verUpper ok.tyUpper su' nu hpu hgu, hg1, by omega, fun _ => by omega,
+    refine ⟨sl', su', ⟨pl, pu, p, bl, sl, zl, bu, su, zu, bz, sz, z + 1, by rw [placeL]; exact hpl,
+      by rw [placeU]; exact hpu, by rw [placeB]; exact hp,
+      (endpoint fl ok.verLower sl' nl hpl).trans hgl, (endpoint fu ok.verUpper su' nu hpu).trans hgu, hg1, by omega, fun _ => by omega,
       Or.inr ⟨ht3 _ _ (heq.symm.trans hg1) htn, nl⟩⟩⟩
 
 /-! ## The roots of the header's versions and summaries -/
@@ -1013,7 +998,7 @@ open StateProof StateProof.Growing StateProof.ValueActs StateProof.Extend StateP
 
 theorem headerBinderCovered : HeaderBinderCovered := by
   intro σ derives entering h nexts input a v w hd harr _ hcov
-  obtain ⟨hl, hw, _, hf, ha⟩ := harr
+  obtain ⟨hl, hw, hwn, hf, hlist, ha⟩ := harr
   have w0 := wellFormed_iff.1 hw
   have ok := headerOk_of hf
   have hm := headerSummaries_made hl w0 ok
@@ -1029,7 +1014,7 @@ theorem headerBinderCovered : HeaderBinderCovered := by
   | some b =>
     obtain ⟨rl, ru, vl, vu, tl, cok⟩ := countedOk_of hl hf hc
     obtain ⟨_, _, pl, pu, p, bl, sl, zl, bu, su, zu, bz, sz, z, hpl, hpu, hp, hgl, hgu, hg, hlz, hzu, hty⟩ :=
-      headerCounts hd hc cok ha
+      headerCounts hd hl hw hwn hf hlist hc cok ha
     obtain ⟨s, m, lo, hi, svl, svu, terms, hR, u1, hB, m1, k1, m2, k2, htl⟩ :=
       headerValues_counted hl derives hw hf hc cok hcov hpl hpu hgl hgu
     have hsw : WF s := hR.wf

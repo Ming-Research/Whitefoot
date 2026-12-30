@@ -112,7 +112,7 @@ def St.named (st : St) : List Atom :=
   direct ++ (st.reads.filter (fun r => direct.contains r.atom)).flatMap (fun r => pathAtoms r.path)
 
 -- spec DER-2 0064a22f8fb4f7f0
--- spec DER-2 98324f19fef84cb4
+-- spec DER-2 4f141ed97f649734
 /-- DER-2's count of a problem's atoms: its distinct atoms, and for each
 exclusion its expression atom and one atom for each distinct member of its
 set. -/
@@ -343,8 +343,13 @@ def matchAt (s : Schema) (t : Read) (k : Nat) (r : Read) : Option Affine :=
     | _ => none
   else none
 
+-- spec DER-1 2173bf3b155b8056
 /-- The values the reads `reads` select for the bound variable `x` through
-the fact's own reads whose subscript is `x` bare. -/
+the fact's own reads whose subscript is `x` bare. `reads` are those the
+translation of the problem keys. It keys a row's term as one atom without its
+operands' terms (`ObligationProblem.opaqueTerm`), so a read that only such an
+operand comes down to is not among them by this way, and a clause whose row
+term names a bound variable has no translation (#2093). -/
 def triggerValues (s : Schema) (x : Atom) (reads : List Read) : List Affine :=
   s.reads.foldl (fun acc t =>
     acc ++ (List.range t.path.length).foldl (fun acc2 k =>

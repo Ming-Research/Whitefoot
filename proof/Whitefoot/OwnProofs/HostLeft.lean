@@ -8,7 +8,7 @@ at once [HOST-2]. So while the strand waits, the invariant judges the frame by
 the state on entry to that node, which may say less than the state the call's
 node left, where another edge comes to the next node.
 
-`Realized.LeftAtHost` says that the frame agrees with the state the call's node
+`SeqRun.LeftAtHost` says that the frame agrees with the state the call's node
 left, but at the place of the outcome. The row of the call gives it (`called`),
 a step of another source keeps it (`LeftAtHost.others`), and so does the host's
 production (`LeftAtHost.supplied`). When the strand takes the outcome, its frame
@@ -24,7 +24,7 @@ namespace HostLeft
 
 open HostSites HostWrites SharesKept StrandLocal
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' N : Machine P} {s : StrandId}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' N : Machine P} {s : StrandId}
   {x : Strand P} {f g : Frame P} {callers : List (Frame P)} {b : Body Ty} {o : AState Ty} {v : Valuation}
   {objects : List ObjId} {k : Nat} {dest : Place} {writes : List Place} {next : P} {produced : Option Held}
 
@@ -32,7 +32,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m'
 
 /-- The first frame `g` under the valuation `v` its node had, and the frames
 below it under those they have at `m`. -/
-def valued (R : Realized C P Ty) (m : Machine P) (g : Frame P) (v : Valuation) : Frame P → Valuation :=
+def valued (R : SeqRun C P Ty) (m : Machine P) (g : Frame P) (v : Valuation) : Frame P → Valuation :=
   fun h => if h.act = g.act then v else R.val m h
 
 omit [Code C P] [DecidableEq Ty] in
@@ -41,8 +41,9 @@ theorem valued_top : valued R m g v g = v := by simp [valued]
 omit [Code C P] [DecidableEq Ty] in
 theorem valued_low {h : Frame P} (ne : h.act ≠ g.act) : valued R m g v h = R.val m h := by simp [valued, ne]
 
-/-- The frames `g :: callers`, the first at state `o` of body `b`. -/
-abbrev leftFrames (R : Realized C P Ty) (m : Machine P) (objects : List ObjId) (g : Frame P) (callers : List (Frame P))
+/-- The frames `g :: callers`, the first at state `o` of body `b`. Of the storage
+of the entry's caller they say nothing. -/
+abbrev leftFrames (R : SeqRun C P Ty) (m : Machine P) (objects : List ObjId) (g : Frame P) (callers : List (Frame P))
     (b : Body Ty) (o : AState Ty) (v : Valuation) : Frames P Ty where
   f := g
   callers := callers
@@ -50,9 +51,11 @@ abbrev leftFrames (R : Realized C P Ty) (m : Machine P) (objects : List ObjId) (
   a := o
   v := valued R m g v
   objects := objects
+  types := R.StateNamed m
+  top := False
 
 /-- State `o` of body `b` is what the events of frame `f`'s node leave. -/
-structure Leaves (R : Realized C P Ty) (f : Frame P) (b : Body Ty) (o : AState Ty) : Prop where
+structure Leaves (R : SeqRun C P Ty) (f : Frame P) (b : Body Ty) (o : AState Ty) : Prop where
   node : ∃ fn j, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ R.outAt fn j = some o
   own : ∀ n ∈ o.live, ∃ t, b.decl? n = some (t, .own)
   paths : ∀ z ∈ o.holders, ∀ l ∈ z.targets, Joins.Resolved l ∧ l.suffixResolved
@@ -60,7 +63,7 @@ structure Leaves (R : Realized C P Ty) (f : Frame P) (b : Body Ty) (o : AState T
 /-- Frame `g` agrees with state `o` but at the place `dest`, and shares its
 targets as the state says. Of the states of shared objects its references reach
 only those of the objects its strand holds. -/
-structure Holds (R : Realized C P Ty) (m : Machine P) (objects : List ObjId) (g : Frame P) (callers : List (Frame P))
+structure Holds (R : SeqRun C P Ty) (m : Machine P) (objects : List ObjId) (g : Frame P) (callers : List (Frame P))
     (b : Body Ty) (o : AState Ty) (v : Valuation) (dest : Place) : Prop where
   top : frameAgrees R.tc v m.store m.trace (R.rootTy (g :: callers) m.store) b g.act [dest] [] o = true
   shares : ∃ G, frameShared R.tc v m.store (R.rootTy (g :: callers) m.store) b g.act G o
@@ -71,7 +74,7 @@ structure Holds (R : Realized C P Ty) (m : Machine P) (objects : List ObjId) (g 
 /-- The place of the outcome of call `k` of the strand that starts at `origin`
 takes it, and until the host has produced it each place the host writes takes
 its value. -/
-structure Takes (R : Realized C P Ty) (T : Frames P Ty) (u : Store) (origin : StrandId) (k : Nat) (dest : Place)
+structure Takes (R : SeqRun C P Ty) (T : Frames P Ty) (u : Store) (origin : StrandId) (k : Nat) (dest : Place)
     (writes : List Place) (produced : Option Held) : Prop where
   outcome : ∃ td w, R.env.inputs.hostOutcome origin k = .owned w ∧ fitsTy R.tc td w = true ∧ Lands R T u dest td
   ready : produced = none →
@@ -91,7 +94,7 @@ open HostLeft in
 /-- At `m` strand `s` waits in the activation of frame `f` for the host's
 outcome, and its frame agrees with the state the events of the node at `f`'s
 point leave, but at the place of the outcome. -/
-def Realized.LeftAtHost {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P)
+def SeqRun.LeftAtHost {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m : Machine P)
     (s : StrandId) (f : Frame P) : Prop :=
   ∃ x g callers k dest writes next produced b o v, m.strand? s = some x ∧
     x.mode = .host k dest writes next produced ∧ x.frames = g :: callers ∧ g.act = f.act ∧
@@ -103,7 +106,7 @@ namespace HostLeft
 
 open HostSites HostWrites SharesKept StrandLocal
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' N : Machine P} {s : StrandId}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' N : Machine P} {s : StrandId}
   {x : Strand P} {f g : Frame P} {callers : List (Frame P)} {b : Body Ty} {o : AState Ty} {v : Valuation}
   {objects : List ObjId} {k : Nat} {dest : Place} {writes : List Place} {next : P} {produced : Option Held}
 
@@ -111,11 +114,11 @@ omit [Code C P] in
 /-- The frames that wait agree under valuations that are the same for each. -/
 theorem low_vals {V W : Frame P → Valuation} {frames : List (Frame P)} :
     ∀ (gs : List (Frame P)) (holes : List Place) (above : Frame P), (∀ h ∈ gs, W h = V h) →
-      ({ R with val := fun _ h => V h } : Realized C P Ty).SuspendedAgree m frames holes above gs →
-      ({ R with val := fun _ h => W h } : Realized C P Ty).SuspendedAgree m frames holes above gs
+      ({ R with val := fun _ h => V h } : SeqRun C P Ty).SuspendedAgree m frames holes above gs →
+      ({ R with val := fun _ h => W h } : SeqRun C P Ty).SuspendedAgree m frames holes above gs
   | [], _, _, _, _ => trivial
   | h :: gs, holes, above, same, old => by
-    simp only [Realized.SuspendedAgree] at old ⊢
+    simp only [SeqRun.SuspendedAgree] at old ⊢
     obtain ⟨⟨fn, j, c, a, point, body, state, agree⟩, waits, pending, older⟩ := old
     refine ⟨⟨fn, j, c, a, point, body, state, ?_⟩, waits, pending,
       low_vals gs _ h (fun y hy => same y (List.mem_cons_of_mem _ hy)) older⟩
@@ -142,10 +145,8 @@ theorem level (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ended = none
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point')
     exact Option.some.inj (prog.symm.trans prog')
   subst same
-  have bare := (awaits_waiting reach run mem mode g callers b a stands).1
-    (reachableWellFormed C P R.code R.env m reach.2.2.1).2.1
-  have old := level_waiting reach run live mem mode stands bare
-  have order : (g :: callers).Pairwise fun f g => g.act.2 < f.act.2 := (stands.static reach mem).order
+  have old := level_waiting reach run live mem mode stands
+  have order : (g :: callers).Pairwise fun f g => R.order.rank g.act < R.order.rank f.act := (stands.static reach mem).order
   have below : ∀ h ∈ callers, h.act ≠ g.act := fun h hh eq => by
     have lt := (List.pairwise_cons.mp order).1 h hh
     rw [eq] at lt
@@ -155,13 +156,15 @@ theorem level (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ended = none
   refine ⟨{ record := old.record, recorded := old.recorded
             rests :=
               { ranges := old.rests.ranges, nd := old.rests.nd, facts := ?_, names := ?_, shares := ⟨G, ?_⟩
-                keeps := fun h hh => ?_, roots := old.rests.roots, opened := old.rests.opened }
-            top := ?_, low := ?_, fits := old.fits }, order, ⟨fn, r, point, prog⟩, leaves.paths⟩
+                keeps := fun h hh => ?_, roots := old.rests.roots, opened := old.rests.opened
+                lent := old.rests.lent, bottom := old.rests.bottom }
+            top := ?_, low := ?_, fits := old.fits
+            lent := fun (no : False) => no.elim }, order, ⟨fn, r, point, prog⟩, leaves.paths⟩
   · rintro h c e (⟨eh, ec, ee⟩ | ⟨hh, rest⟩)
     · rw [eh, ec, ee]
       show UpdateReturn.Facts R.tc (valued R m g v g) m.store (R.rootTy (g :: callers) m.store) b g.act o
       rw [valued_top]
-      exact facts_of reach order List.mem_cons_self point prog bare leaves.own leaves.paths names shared.1
+      exact facts_of reach order List.mem_cons_self point prog leaves.own leaves.paths names shared.1
     · have facts := old.rests.facts h c e (.inr ⟨hh, rest⟩)
       show UpdateReturn.Facts R.tc (valued R m g v h) m.store (R.rootTy (g :: callers) m.store) c h.act e
       rw [valued_low (below h hh)]
@@ -272,12 +275,12 @@ theorem answered (d : RowDone C P Ty) (h : d.R.StepFrom d.m d.strand d.st m') (s
 /-- A step that leaves the strand's record, the roots it reads and the
 references into them leaves its frame in agreement with the state its node
 left. -/
-theorem _root_.Kernel.Realized.LeftAtHost.others (left : R.LeftAtHost m s f) (reach : R.Reached m)
-    (run : R.AgreedRun m) (after : R.Reached m') (run' : R.AgreedRun m') (live : m.ended = none)
+theorem _root_.Kernel.SeqRun.LeftAtHost.others (left : R.LeftAtHost m s f) (reach : R.Reached m)
+    (run : R.AgreedRun m) (after : R.At m') (run' : R.AgreedRun m') (live : m.ended = none)
     (live' : m'.ended = none) (kept : m'.strand? s = m.strand? s)
-    (same : ∀ x, m.strand? s = some x → x.frames ≠ [] → SameOn (Readable s x.holding) m.store m'.store)
+    (same : ∀ x, m.strand? s = some x → x.frames ≠ [] → SameOn (Readable R.order.home s x.holding) m.store m'.store)
     (events : ∀ x, m.strand? s = some x → x.frames ≠ [] →
-      ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, EvApart (Readable s x.holding) e) :
+      ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, EvApart (Readable R.order.home s x.holding) e) :
     R.LeftAtHost m' s f := by
   obtain ⟨x, g, callers, k, dest, writes, resume, produced, b, o, v, found, mode, frames, act, body, leaves, holds, takes⟩ :=
     left
@@ -292,11 +295,11 @@ theorem _root_.Kernel.Realized.LeftAtHost.others (left : R.LeftAtHost m s f) (re
   have first : g ∈ x.frames := by
     rw [frames]
     exact List.mem_cons_self
-  have ids : ∀ h ∈ g :: callers, h.act.1 = s := fun h hh =>
+  have ids : ∀ h ∈ g :: callers, R.order.home h.act.1 = s := fun h hh =>
     (ExitHistory.frame_ids reach live mem h (by rw [frames]; exact hh)).trans sid
   have own : ∀ h ∈ g :: callers, ∀ n, m'.store.root? (.binding h.act n) = m.store.root? (.binding h.act n) :=
     fun h hh n => same.root (.binding h.act n) (ids h hh)
-  have mine : ∀ n, Readable s x.holding (.binding g.act n) := fun _ => ids g List.mem_cons_self
+  have mine : ∀ n, Readable R.order.home s x.holding (.binding g.act n) := fun _ => ids g List.mem_cons_self
   have types : R.rootTy (g :: callers) m'.store = R.rootTy (g :: callers) m.store := rootTy_same own
   have ranges : rangesWellFormed m.store = true := ranges_at live run.agree found first
   have ranges' : rangesWellFormed m'.store = true := ranges_at live' run'.agree found' first
@@ -308,10 +311,10 @@ theorem _root_.Kernel.Realized.LeftAtHost.others (left : R.LeftAtHost m s f) (re
       exact holds.states z hz valid i ts _ last
   have reads : ∀ {n : String}, ExitFacts.selectionHeld m.store x.holding g.act n → ∀ w ts,
       m.store.root? (.binding g.act n) = some w → w.targets = some ts →
-        ExitFacts.rootsOf ts w.support (Readable s x.holding) := fun inside w ts root targets =>
+        ExitFacts.rootsOf ts w.support (Readable R.order.home s x.holding) := fun inside w ts root targets =>
     rootsOf_and (StackOrder.targetsAt reach root targets) (inside w ts root targets) near
   have named : ∀ {n : String}, ExitFacts.selectionHeld m.store x.holding g.act n →
-      NamedIn (Readable s x.holding) m.store g.act n := fun inside w root =>
+      NamedIn (Readable R.order.home s x.holding) m.store g.act n := fun inside w root =>
     heldIn_of_rootsOf fun ts targets => reads inside w ts root targets
   -- nor do the step's events touch them
   have binds : ∀ z ∈ o.holders, z.invalid = none → ∃ i ts base,
@@ -336,18 +339,15 @@ theorem _root_.Kernel.Realized.LeftAtHost.others (left : R.LeftAtHost m s f) (re
   rw [point] at point'
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point')
   obtain rfl := Option.some.inj (prog.symm.trans prog')
-  have nd := (reachableWellFormed C P R.code R.env m reach.2.2.1).2.1
-  have nd' := (reachableWellFormed C P R.code R.env m' after.2.2.1).2.1
+  have nd := reach.2.2.1.wellFormed.2.1
+  have nd' := after.wellFormed.2.1
   have refs : RefsKept m.store m'.store g.act := .of_same (own g List.mem_cons_self)
   obtain ⟨G, shared⟩ := holds.shares
   refine ⟨x, g, callers, k, dest, writes, resume, produced, b, o, v, found', mode, frames, act, ⟨fn, r, point, prog⟩,
     leaves, ⟨?_, ⟨G, ?_⟩, fun z hz valid i ts base last => ?_⟩, takes.map fun q hq ty lands => ?_⟩
   · rw [types]
     exact frameAgrees_local same nd nd' mine
-      (fun y t param inRow => by
-        obtain ⟨i, at'⟩ := List.getElem?_of_mem param
-        exact named ((params i y t at').1 inRow))
-      (fun i y t param => named (params i y t param).2) (fun z hz valid => named (held z hz valid))
+      (fun y t param inRow => named (params y t param inRow)) (fun z hz valid => named (held z hz valid))
       (ranges'.trans ranges.symm)
       (hloc_of_eq (walkFacts_readable reach s x.holding ranges) same mine fun z hz valid => named (held z hz valid))
       (fun z hz valid _ _ _ _ _ => by
@@ -371,7 +371,7 @@ theorem _root_.Kernel.Realized.LeftAtHost.others (left : R.LeftAtHost m s f) (re
 
 /-- The host's production writes the values of the call, each at a place that
 takes it, and puts no reference into a root. -/
-theorem _root_.Kernel.Realized.LeftAtHost.supplied (left : R.LeftAtHost m s f) (reach : R.Reached m)
+theorem _root_.Kernel.SeqRun.LeftAtHost.supplied (left : R.LeftAtHost m s f) (reach : R.Reached m)
     (run : R.AgreedRun m) (step : stepAt R.code R.env m (.host s) = some m')
     (events : ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, OtherSteps.Unbinding e) :
     R.LeftAtHost m' s f := by
@@ -401,7 +401,7 @@ theorem _root_.Kernel.Realized.LeftAtHost.supplied (left : R.LeftAtHost m s f) (
     exact Lands.valued lands
 
 /-- When the strand has taken the outcome it has left the node. -/
-theorem _root_.Kernel.Realized.LeftAtHost.resumed (left : R.LeftAtHost m s f) (from_ : R.StepFrom m s x m') :
+theorem _root_.Kernel.SeqRun.LeftAtHost.resumed (left : R.LeftAtHost m s f) (from_ : R.StepFrom m s x m') :
     R.LeftOrWaits m' s f := by
   obtain ⟨y, g, callers, k, dest, writes, resume, produced, b, o, v, found, mode, frames, act, body, leaves, holds, takes⟩ :=
     left

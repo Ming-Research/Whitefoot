@@ -24,13 +24,14 @@ def own : List (String × Decl) :=
     ("Never", { kind := .enum })]
 
 def input : ChapterInput where
+  symbolicLayout _ := (1024, 1)
   inv := Inventory.of own
   order := {}
   consts x := if x == "limit" then some (.owned Ty.u64, some 9) else none
   rowPaths _ _ := []
   rowWrites _ := []
   rowOp _ := none
-  rowStored _ _ := none
+  constructed _ _ := none
   rowRefs _ := []
   component f := [f]
   Carried := Unit
@@ -52,7 +53,8 @@ theorem input_lawful : input.Lawful := by
     exact of_decide_eq_true (List.all_eq_true.1 every e (List.mem_of_find?_eq_some he))
   refine ⟨⟨own.map fun (n, d) => (bundleModule, n, d), rfl⟩, fun id d h => (found id d h).1,
     fun id d h => (found id d h).2, fun x h => ?_,
-    fun _ op _ _ _ _ _ _ _ _ _ h => nomatch (show (none : Option String) = some op from h)⟩
+    (fun _ op _ _ _ _ _ _ _ _ _ h => nomatch (show (none : Option String) = some op from h)),
+    (fun _ op _ _ _ _ _ _ _ _ _ h => nomatch (show (none : Option String) = some op from h))⟩
   by_cases name : x = "limit"
   · subst name
     decide +kernel
@@ -137,6 +139,7 @@ def ring : Owned := storage 3 4 2 [some (byte 7), none, some (byte 5), some (byt
 -- Words that say it holds five elements in four slots give it no last one, for
 -- that would be the slot of the first.
 #guard rows ringT (storage 5 4 0 (full [5, 6, 7, 8])) (.window "last") == none
+#guard !typed ringT (storage 5 4 0 (full [5, 6, 7, 8]))
 #guard σ.slot (.owned ringT) (storage 5 4 0 (full [5, 6, 7, 8])) 0 == some 0
 #guard !typed ringT (storage 3 4 1 [some (byte 7), none, some (byte 5), some (byte 6)])
 -- A head past the capacity, though the elements lie where it would put them.
@@ -203,12 +206,26 @@ def paged : Owned := storage 5 8 0 []
   [some [0, 1, 2, 3], some [4], some [], none]
 #guard rows slotsT window (.page "i") (at_ 0) == none
 
+def symbolicPaged : Ty := Ty.prelude "Paged" [Ty.prelude "Array" [Ty.u8] [.param 0]]
+def symbolicWindow (n : Nat) := storage n n 0 (List.replicate n (some array))
+
+def pageCases (i : ChapterInput) (five : Nat) : Bool :=
+  [0, 1, 5].all (fun n =>
+    let w := symbolicWindow n
+    i.typed w (.owned symbolicPaged) &&
+      i.measureNat (.owned symbolicPaged) "pages.len" w == some (if n == 5 then five else n)) &&
+  i.measureNat (.owned pagedT) "pages.len" paged == some 2 &&
+  [0, 1, 2].map (fun k => i.chapterSetting.rowSlots (.owned pagedT) paged (.page "i") (at_ k)) ==
+    [some [0, 1, 2, 3], some [4], some []]
+
+#guard input.cells.pageSize symbolicPaged == 0
+#guard typed symbolicPaged (symbolicWindow 5)
+#guard pageCases { input with symbolicLayout := fun _ => (1024, 1) } 2
+#guard pageCases { input with symbolicLayout := fun _ => (2048, 1) } 3
+
 /-! ## What a state derives of two measures of one value
 
-A cell's bound by a constant capacity is a fact of each state. Its relation to
-another measure of the value is not yet: `limit` marks an obligation the draft
-derives [TYPE-12, STATE-2] and this setting does not
-(`research/investigations/spec-redesign/LEAN-L8/1880.md`). -/
+The bounds of [TYPE-12, STATE-2] relate measures of the same value. -/
 
 def measureOf (m : String) : Term := .measure (.name "w") m
 def number (z : Int) : Term := .lit 64 false z
@@ -219,16 +236,22 @@ def entered (t : Ty) (r : Rel) : State σ :=
       contract := { params := ["w", "i"], result := "result", requires := [.rel r], ensures := [] } }
 def derived (st : State σ) (r : Rel) : Bool :=
   st.WellFormed && ObligationProblem.derives st (.holds .localInvariant 0 (.rel r) none)
-def limit (st : State σ) (r : Rel) : Bool := st.WellFormed && !derived st r
 
 def below (t : Ty) : State σ := entered t (.cmp .lt (.name "i") (measureOf "len"))
 def nonempty : State σ := entered pagedT (.cmp .le (number 1) (measureOf "len"))
 
 #guard derived (below slotsT) (.cmp .lt (.name "i") (measureOf "len"))
 #guard derived (below (Ty.prelude "Slots" [Ty.u8] [.lit 4])) (.cmp .lt (.name "i") (measureOf "cap"))
-#guard limit (below slotsT) (.cmp .lt (.name "i") (measureOf "cap"))
+#guard derived (below slotsT) (.cmp .lt (.name "i") (measureOf "cap"))
+#guard derived (below pagedT) (.cmp .lt (.name "i") (measureOf "cap"))
+#guard derived (entered ringT (.cmp .lt (.name "i") (measureOf "head"))) (.cmp .lt (.name "i") (measureOf "cap"))
+def belowCap : State σ := entered slotsT (.cmp .lt (.name "i") (measureOf "cap"))
+#guard derived belowCap (.cmp .lt (.name "i") (measureOf "cap")) &&
+  !derived belowCap (.cmp .lt (.name "i") (measureOf "len"))
 #guard derived nonempty (.cmp .le (number 0) (measureOf "pages.len"))
-#guard limit nonempty (.cmp .le (number 1) (measureOf "pages.len"))
+#guard derived nonempty (.cmp .le (number 1) (measureOf "pages.len"))
+#guard derived nonempty (.cmp .le (measureOf "pages.len") (measureOf "len"))
+#guard derived (entered pagedT (.cmp .eq (measureOf "len") (number 0))) (.cmp .eq (measureOf "pages.len") (number 0))
 
 /-! ## A struct and an enum -/
 
@@ -264,6 +287,12 @@ def keys : Owned := Prelude.KeySet.owned { capacity := 4, bytes := 64, keys := [
 #guard typed keySetTy keys && measures keySetTy keys == [some 2, none, none, none, some 64]
 #guard ["len", "bytes"].all fun m => σ.measure (.owned keySetTy) m keys == Prelude.KeySet.measure keys m
 
+/-! ## The cells over modes judge a scalar as the type's cells do -/
+
+#guard fitsTy input.cells.overModes (.owned Ty.u8) (byte 5) && !fitsTy input.cells.overModes (.owned Ty.u8) (byte 256)
+#guard !fitsTy input.cells.overModes (.owned Ty.u8) (.int 16 false 5)
+#guard !fitsTy input.cells.overModes (.ref (.one Ty.u8)) (byte 5)
+
 /-! ## Two values that hold the same variants and integers (`equal_values`) -/
 
 /-- Without its premise that the type is an equality type the law fails at a
@@ -289,3 +318,168 @@ theorem array_not_equal :
 #guard σ.constBounds "limit" == some (9, 9) && σ.constBounds "other" == none
 
 end ChapterSettingCases
+
+namespace ChapterSettingCases.Measured
+open Kernel ObligationProblem
+
+def bad := storage 2 1 0 (full [5])
+def place (x : String) : Place := ⟨.binding ([], 0) x, []⟩
+def p := place "p"
+def obj := place "obj"
+def arrival : ArrivalAt σ :=
+  let s : Store := { roots := [(p.root, .ref obj), (obj.root, .owned window)] }
+  { store := s, entry := s, history := [⟨p.root, [obj], ⟨none, []⟩, true⟩], took := fun _ => none,
+    place := fun x => some (if x == "p^" then obj else place x) }
+def vals (w : Owned) : SValuation :=
+  ⟨fun x => some (if x == "cur" then w else window), fun _ => none, fun _ => none, arrival.place⟩
+def byRef (m : String) := Term.measure (.deref (.name "p")) m
+def sig : EntrySig σ :=
+  { fn := "g", params := [("p", .ref (.one slotsT), true)], ctx := {},
+    contract := { params := ["p"], result := "result", requires := [.rel (.cmp .le (number 1) (byRef "len"))], ensures := [] } }
+def current :=
+  ((entryRoots σ sig).addNode "cur" (.ver .base) (.owned slotsT)).setRoot "p^" "cur"
+def reused := current.readMeasured "old" "p^" [] "len"
+def covered (s : State σ) (w : Owned) :=
+  (checkCovers σ s arrival (vals w) fun _ => "").problems.isEmpty
+def step : Act σ := .measureAt "k" "p^" [] "len"
+
+-- A symbolic version can agree on the observed word alone.
+#guard reused.WellFormed && step.formedIn reused && formalValid reused arrival "p^" &&
+  reused.measureKnown "p^" [] "len" && !reused.measureKnown "p^" [] "cap" && covered reused bad
+#guard (reused.perform step).canon (reused.measuredName "k") == "old"
+#guard covered (reused.perform step) window && !covered (reused.perform step) bad
+#guard (plainMeasures (reused.perform step).facts).contains ("old", "cap")
+#guard (plainMeasures (current.perform step).facts).contains (current.measuredName "k", "cap")
+
+-- An explicit extent reads the selected window's length at formation.
+def formed := current.formRef "r" "p^" [] (.ref (.one slotsT)) (some (number 2))
+#guard (plainMeasures formed.facts).contains (formed.canon (current.formationTarget "r"), "cap")
+
+-- A page-count fact alone must enqueue the two other words on the same node.
+def pageReads :=
+  let st := ({} : State σ).addNode "w" (.val .own) (.owned pagedT)
+  (st.addFact "pages" [] (.rel (.paired (measureOf "pages.len") (measureOf "pages.len"))) .call).readMeasures
+#guard (pageReads.measureValue? "w" "pages.len").isSome
+#guard (pageReads.measureValue? "w" "len").isSome && (pageReads.measureValue? "w" "cap").isSome
+
+def raw := ({} : State σ).addNode "w" (.val .own) (.owned slotsT)
+def goal := Rel.cmp .le (measureOf "len") (measureOf "cap")
+def seen := [Rel.paired (measureOf "len") (measureOf "len"), Rel.paired (measureOf "cap") (measureOf "cap")]
+def contradictory :=
+  (raw.addFact "a" [] (.rel (.cmp .eq (measureOf "len") (number 2))) .call).addFact "b" []
+    (.rel (.cmp .eq (measureOf "cap") (number 1))) .call
+
+#guard !typed slotsT bad && raw.WellFormed && contradictory.WellFormed
+#guard !derivesValues raw [] (seen.map Stated.rel) (.rel goal) [] ["w"]
+#guard derivesValues raw ["w"] (seen.map Stated.rel) (.rel goal)
+#guard !derivesValues contradictory [] [] (.rel (.cmp .eq (number 0) (number 1))) [] ["w"]
+
+def pages := entryRoots σ
+  { fn := "pages", params := [("p", .ref (.one pagedT), true), ("q", .ref (.one pagedT), true)], ctx := {},
+    contract := { params := ["p", "q"], result := "result", requires := [], ensures := [] } }
+def pageBound (x : String) := Stated.rel (.cmp .le (byRef "pages.len") (.measure (.deref (.name x)) "cap"))
+#guard pages.WellFormed && !derivesHeld pages [] (pageBound "q")
+#guard derivesHeld pages [] (pageBound "p")
+
+def scopedBound (entry : Bool) (x : String) : Stated :=
+  let base := fun y => Term.deref (if entry then .entry (.name y) else .name y)
+  .range {
+    name := "pages", binders := [], guards := [.cmp .eq (number 0) (number 0)],
+    concl := [.cmp .le (.measure (base "p") "pages.len") (.measure (base x) "cap")] }
+
+def scopedReads (entry : Bool) :=
+  let g := scopedBound entry "p"
+  let us := g.readUses
+  let hs := heldIn pages us (fun _ _ _ => false) [] g
+  let base := Term.deref (if entry then .entry (.name "p") else .name "p")
+  let reads := hs.flatMap Stated.readUses
+  reads.all (sourced pages us) && reads.any (fun u => u.term.beq (.measure base "len")) &&
+    !reads.any (fun u => u.term.beq base)
+
+#guard scopedReads false && scopedReads true
+#guard derivesHeld pages [] (scopedBound false "p") && !derivesHeld pages [] (scopedBound false "q")
+#guard derivesHeld pages [] (scopedBound true "p") && !derivesHeld pages [] (scopedBound true "q")
+
+-- Exercise the walk directly with duplicate seeds. The index's page count
+-- is discovered only when the outer page relation repeats its base.
+def indexedWork : Bool :=
+  let outer := Term.index (.deref (.name "a")) (byRef "pages.len")
+  let todo := [(outer, "pages.len"), (outer, "pages.len")]
+  let base := fun _ : Term => some (MT.owned pagedT)
+  let n := measureWork σ base todo
+  match measureClosure (heldMeasureVisit σ base) n [] todo with
+  | .error _ => false
+  | .ok visits =>
+    let reached := fun t => ["pages.len", "len", "cap"].all fun m =>
+      visits.any fun item => item.1.1.beq t && item.1.2 == m
+    decide (todo.length + (visits.flatMap fun item => item.2.next).length ≤ n) &&
+      visits.length == 6 && reached outer && reached (.deref (.name "p"))
+
+#guard indexedWork
+
+-- A missing version must be requested. Revisiting the same read does not
+-- duplicate its relations. A made-only base does not enqueue capacity.
+def walk (typedNames : List String) : Bool :=
+  let env : Env σ := { st := raw, typed := typedNames, made := ["w"] }
+  let todo := [ (Term.name "w", "len"), (Term.name "w", "len") ]
+  let tr := fun e => allMeasures e { needs := true } todo
+  match tr env, tr (settle tr 64 env) with
+  | .error (.ver _), .ok visits =>
+    visits.map (fun v => v.1.2) == (if typedNames.isEmpty then ["len"] else ["len", "cap"])
+  | _, _ => false
+
+#guard walk [] && walk ["w"]
+#guard (neededMeasures [Term.index (.name "w") (number 0)]).map Prod.snd == ["len"]
+
+-- The joined version reads only the chosen input. Repeat the read through
+-- the same reference so the second source has to be the first one's node.
+def joinedRead (links : Bool) (choice : Nat) (inactive : Option Owned) : Bool :=
+  let cfg : StateSetting := { σ with measureLink := if links then σ.measureLink else fun _ _ => .none }
+  let start : State cfg := { joins := [([], "J", [0, 1])] }
+  let left := start.addNode "left" (.ver .base) (.owned slotsT)
+  let both := left.addNode "right" (.ver .base) (.owned slotsT)
+  let joined := (both.addNode "now" (.ver (.joined "J" ["left", "right"])) (.owned slotsT)).setRoot "w" "now"
+  let ref := joined.formRef "r" "w" [] (.ref (.one slotsT)) none
+  let once := ref.perform (.measureThrough "one" "r" [] "len")
+  let twice := once.perform (.measureThrough "two" "r" [] "len")
+  let selected := if choice == 0 then "left" else "right"
+  let v : SValuation := {
+    base := fun x => if x == selected then some window else inactive,
+    own := fun _ => none, took := fun _ => some choice, place := fun x => some (place x) }
+  let src := ref.measuredName "one"
+  let memo := evalAll cfg v twice
+  twice.WellFormed && twice.canon (once.measuredName "two") == src &&
+    contentValue memo src == some window && contentValue memo (twice.canon "two") == some (.int 64 false 2) &&
+    (plainMeasures twice.facts).contains (src, "cap") == links
+
+#guard [0, 1].all fun choice => [none, some (byte 7)].all fun inactive =>
+  joinedRead false choice inactive && joinedRead true choice inactive
+
+end ChapterSettingCases.Measured
+
+namespace ChapterSettingCases.PageImplications
+open Kernel ObligationProblem
+
+-- TYPE-12 gives both directions of emptiness. OP-13's physical page
+-- length supplies no exact page count to the derivation at length five.
+def counted (n : Int) := entered pagedT (.cmp .eq (measureOf "pages.len") (number n))
+#guard derived (counted 0) (.cmp .eq (measureOf "len") (number 0))
+#guard derived (counted 1) (.cmp .le (number 1) (measureOf "len"))
+#guard (counted 1).WellFormed && !derived (counted 1) (.cmp .eq (measureOf "len") (number 1))
+#guard !derived (entered pagedT (.cmp .eq (measureOf "len") (number 5)))
+  (.cmp .eq (measureOf "pages.len") (number 2))
+
+-- REL-4 requires the tag of this exact referent for its payload.
+def choiceInput := { input with inv := Inventory.of [
+  ("Choice", { kind := .enum, variants := [{ name := "Empty" },
+    { name := "Full", fields := [{ name := "items", ty := pagedT }] }] })] }
+def choices := entryRoots choiceInput.chapterSetting
+  { fn := "choices", params := ["p", "q"].map (fun x => (x, .ref (.one (ownTy "Choice")), true)),
+    ctx := {}, contract := { params := ["p", "q"], result := "result", requires := [], ensures := [] } }
+def tag (x : String) := Stated.rel (.isV (.deref (.name x)) false "Full")
+def items := Term.payload (.deref (.name "p")) "Full" "items"
+def bound := Stated.rel (.cmp .le (.measure items "pages.len") (.measure items "cap"))
+#guard choices.WellFormed && derivesHeld choices [tag "p"] bound
+#guard !derivesHeld choices [tag "q"] bound && !derivesHeld choices [] bound
+
+end ChapterSettingCases.PageImplications

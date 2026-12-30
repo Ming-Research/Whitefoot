@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
-"""Hold tests/conformance/reference-table.jsonl to the draft and to the cases.
+"""Hold tests/conformance/reference-table.jsonl to the specification and to the cases.
 
 The table says which conformance case covers each way an event can end a
 reference [REF-2]; its head comment states what it divides the events by and
 defines its lines. This check names every construct, type form, column value and
-writing prelude function of the draft that the table does not place, every cell
+writing prelude function of the specification that the table does not place, every cell
 without a case, and every named case whose verdict is not what its cell promises.
-It is Python because it compares text with text: the draft, the manifest, the
-verdict ledger and the table. It runs no compiler. The draft's tables and the
-ledger are read by check-spec-next.py's own functions.
+It reads the specification's tables through check-spec-form.py and uses
+the conformance runner's manifest.
 
 `--self-test` requires the check to pass on the repository and to fail, naming
 the fault, on each fault it protects against.
@@ -22,15 +21,14 @@ import sys
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.dont_write_bytecode = True
-_spec = importlib.util.spec_from_file_location("check_spec_next", ROOT / ".github/check-spec-next.py")
-draft = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(draft)
+_spec = importlib.util.spec_from_file_location("check_spec_form", ROOT / ".github/check-spec-form.py")
+spec = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(spec)
 
 TABLE = Path("tests/conformance/reference-table.jsonl")
-# The specification the table is held to, the draft until it becomes the active one.
-CORE, APPENDIX = draft.CORE, draft.APPENDIX
+CORE, APPENDIX = spec.CORE, spec.APPENDIX
 COLUMNS = ("Parts", "Subscript", "Reference origin")
-# What the draft lists, by the name of the table's lines that place it.
+# What the specification lists, by the name of the table's lines that place it.
 PLACED = {"construct": "construct row", "type": "type form", "value": "column value",
           "prelude": "writing prelude function"}
 AXES = {
@@ -46,22 +44,22 @@ def plain(cell):
     return cell.replace("`", "").strip()
 
 
-def draft_items(core, appendix):
-    """What the draft lists that the table must place: {(kind, name)}."""
-    items, tables = set(), draft.tables_of(core) + draft.tables_of(appendix)
+def spec_items(core, appendix):
+    """What the specification lists that the table must place: {(kind, name)}."""
+    items, tables = set(), spec.tables_of(core) + spec.tables_of(appendix)
     for header, rows in tables:
         if header[0] == "Construct":
-            keys = [draft.SPAN.findall(cells[0])[0] for _, cells in rows]
+            keys = [spec.SPAN.findall(cells[0])[0] for _, cells in rows]
             # A form with several rows is named by the whole cell, which says what selects each.
             items |= {("construct", key if keys.count(key) == 1 else plain(cells[0]))
                       for key, (_, cells) in zip(keys, rows)}
-        elif header == draft.PROPERTY_HEADER:
+        elif header == spec.PROPERTY_HEADER:
             parts = header.index("Parts")
             items |= {("type", plain(cells[0])) for _, cells in rows if cells[parts] != "none"}
-        elif header == draft.VALUES_HEADER:
+        elif header == spec.VALUES_HEADER:
             items |= {("value", f"{column}: {plain(cells[1])}") for _, cells in rows for column in COLUMNS
                       if cells[0].split(" (")[0] == column}
-    for fence in draft.numbered_fences(draft.numbered_parts(appendix).get(draft.PRELUDE, [])):
+    for fence in spec.numbered_fences(spec.numbered_parts(appendix).get(spec.PRELUDE, [])):
         items |= {("prelude", name) for name in re.findall(r"^fn (\w+)\b.*\bwrites\(", fence, re.M)}
     return items
 
@@ -87,28 +85,22 @@ def said(value):
     return isinstance(value, str) and bool(value.strip())
 
 
-def case_errors(name, case, wanted, manifest, ledger):
-    """Whether a named case's verdict, in both places it is stated, is the promised one:
-    the rule `wanted`, or acceptance for None."""
-    if case not in manifest and case not in ledger:
-        return [f"{name}: names the case {case}, which neither the manifest nor the ledger holds"]
-    errors = []
-    stated = [("manifest", manifest[case].get("expect"))] if case in manifest else []
-    if case in ledger:
-        stated.append(("ledger", ledger[case][1].get("target")))
-    for where, verdict in stated:
-        verdict = verdict or {"kind": "none: the entry is removed"}
-        if wanted is None:
-            right = verdict["kind"] in ("accept", "run")
-        else:
-            right = verdict["kind"] == "reject" and verdict.get("rule") == wanted
-        if not right:
-            errors.append(f"{name}: the {where} gives {case} the verdict {verdict.get('rule') or verdict['kind']}, "
-                          f"and the cell promises {wanted or 'acceptance'}")
-    return errors
+def case_errors(name, case, wanted, manifest):
+    """A cell promises either acceptance or a rejection by the named rule."""
+    if case not in manifest:
+        return [f"{name}: names the case {case}, which the manifest lacks"]
+    verdict = manifest[case]["expect"]
+    if wanted is None:
+        right = verdict["kind"] in ("accept", "run")
+    else:
+        right = verdict["kind"] == "reject" and verdict.get("rule") == wanted
+    if right:
+        return []
+    return [f"{name}: the manifest gives {case} the verdict {verdict.get('rule') or verdict['kind']}, "
+            f"and the cell promises {wanted or 'acceptance'}"]
 
 
-def cell_errors(line, manifest, ledger):
+def cell_errors(line, manifest):
     name, fields = line["cell"], set(line) - {"cell"}
     if fields == {"cannot"}:
         return [] if said(line["cannot"]) else [f"{name}: gives no reason why no program can be written"]
@@ -120,14 +112,14 @@ def cell_errors(line, manifest, ledger):
     errors = [f"{name}: names no case it {'refuses' if side == 'refuse' else 'accepts'}"
               for side in ("refuse", "accept") if not line[side]]
     for case in line["refuse"]:
-        errors += case_errors(name, case, line.get("rule", RULE), manifest, ledger)
+        errors += case_errors(name, case, line.get("rule", RULE), manifest)
     for case in line["accept"]:
-        errors += case_errors(name, case, None, manifest, ledger)
+        errors += case_errors(name, case, None, manifest)
     return errors
 
 
-def table_errors(core, appendix, lines, manifest, ledger):
-    """Every fault of the table's `lines` against the draft, the manifest and the ledger."""
+def table_errors(core, appendix, lines, manifest):
+    """Every fault of the table's `lines` against the specification and the manifest."""
     errors, placed, cells = [], {}, {}
     for line in lines:
         if any(axis in line for axis in AXES):
@@ -156,19 +148,19 @@ def table_errors(core, appendix, lines, manifest, ledger):
             if line["cell"] in cells:
                 errors.append(f"{line['cell']}: has two lines")
             cells[line["cell"]] = line
-            errors += cell_errors(line, manifest, ledger)
+            errors += cell_errors(line, manifest)
         elif "open" in line:
             if set(line) != {"open", "judged", "why"} or not said(line["open"]) or not said(line["why"]):
                 errors.append("an open line needs `open`, `judged` and `why`")
             else:
-                errors += [f"open line: neither the manifest nor the ledger holds {case}" for case in line["judged"]
-                           if case not in manifest and case not in ledger]
+                errors += [f"open line: the manifest lacks {case}" for case in line["judged"]
+                           if case not in manifest]
         elif not any(axis in line for axis in AXES):
             errors.append(f"a line of no known kind: {json.dumps(line)[:80]}")
-    items = draft_items(core, appendix)
+    items = spec_items(core, appendix)
     errors += [f"{CORE}: the {PLACED[kind]} '{name}' has no line in {TABLE}"
                for kind, name in sorted(items - set(placed))]
-    errors += [f"{TABLE}: the draft has no {PLACED[kind]} '{name}'" for kind, name in sorted(set(placed) - items)]
+    errors += [f"{TABLE}: the specification has no {PLACED[kind]} '{name}'" for kind, name in sorted(set(placed) - items)]
     errors += [f"{TABLE}: no line for the cell {cell}" for cell in sorted(required - set(cells))]
     errors += [f"{TABLE}: the cell {cell} is on no axis" for cell in sorted(set(cells) - required)]
     return errors
@@ -177,21 +169,18 @@ def table_errors(core, appendix, lines, manifest, ledger):
 def read():
     lines = [json.loads(line) for line in (ROOT / TABLE).read_text().splitlines()
              if line.strip() and not line.startswith("#")]
-    cases, _ = draft.load_manifest(ROOT / draft.MANIFEST)
-    ledger, faults = draft.read_ledger(ROOT)
-    if faults:
-        raise SystemExit("reference-table: the verdict ledger does not read; see make spec-next")
+    cases, _ = spec.runner.load_manifest()
     return ((ROOT / CORE).read_text(), (ROOT / APPENDIX).read_text(), lines,
-            {case["id"]: case for case in cases}, ledger)
+            {case["id"]: case for case in cases})
 
 
 def self_test():
-    core, appendix, lines, manifest, ledger = read()
+    core, appendix, lines, manifest = read()
 
     def row_after(text, header, change):
         """`text` with a copy of the first row of the table under `header`, its cells changed."""
         at = text.index("\n", text.index("\n| ---", text.index("\n" + header)) + 1) + 1
-        cells = change(draft.table_cells(text[at:text.index("\n", at)]))
+        cells = change(spec.table_cells(text[at:text.index("\n", at)]))
         return text[:at] + "| " + " | ".join(cells) + " |\n" + text[at:]
 
     def with_cells(change):
@@ -201,8 +190,8 @@ def self_test():
     accepted = next(line["accept"][0] for line in lines if line.get("accept"))
     impossible = next(line for line in lines if "cannot" in line)["cell"]
     parts = "Parts: elements owned"
-    typed = "| " + " | ".join(draft.PROPERTY_HEADER) + " |"
-    header = draft.VALUES_HEADER
+    typed = "| " + " | ".join(spec.PROPERTY_HEADER) + " |"
+    header = spec.VALUES_HEADER
     faults = [
         ("a new construct row", "construct row 'probe_stmt' has no line",
          (row_after(core, "| Construct |", lambda cells: ["`probe_stmt`"] + cells[1:]), appendix, lines)),
@@ -225,9 +214,9 @@ def self_test():
         ("an empty reason", f"{impossible}: gives no reason",
          (core, appendix, with_cells(lambda line: line | {"cannot": " "} if line["cell"] == impossible else line))),
     ]
-    failures = [f"the table fails as it is: {error}" for error in table_errors(core, appendix, lines, manifest, ledger)]
+    failures = [f"the table fails as it is: {error}" for error in table_errors(core, appendix, lines, manifest)]
     for fault, message, (new_core, new_appendix, new_lines) in faults:
-        errors = table_errors(new_core, new_appendix, new_lines, manifest, ledger)
+        errors = table_errors(new_core, new_appendix, new_lines, manifest)
         if not any(message in error for error in errors):
             failures.append(f"{fault}: expected a failure naming '{message}', got {errors[:3]}")
     for failure in failures:
@@ -243,15 +232,15 @@ def main():
         return
     if sys.argv[1:]:
         raise SystemExit("usage: check-reference-table.py [--self-test]")
-    core, appendix, lines, manifest, ledger = read()
-    errors = table_errors(core, appendix, lines, manifest, ledger)
+    core, appendix, lines, manifest = read()
+    errors = table_errors(core, appendix, lines, manifest)
     for error in errors:
         print(f"reference-table: {error}", file=sys.stderr)
     if errors:
         raise SystemExit(1)
     cells = [line for line in lines if "cell" in line]
     print(f"reference-table: {len(cells)} cells, {sum('cannot' in line for line in cells)} of them no program can "
-          f"fill; {sum(any(kind in line for kind in PLACED) for line in lines)} items of the draft placed")
+          f"fill; {sum(any(kind in line for kind in PLACED) for line in lines)} items of the specification placed")
 
 
 if __name__ == "__main__":

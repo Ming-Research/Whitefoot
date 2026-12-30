@@ -79,7 +79,7 @@ def overlapCaseNode (e : Env) (m : Machine SourcePt) : Bool :=
 
 /-- The test where no strand of the case's code has a step. -/
 def overlapCaseLeaf (_ : Unit) (m : Machine SourcePt) : Bool :=
-  decide (m.ended = some (.owned (exitStatusValue 0))) && !racesE m.trace.toList &&
+  decide (m.ended = some [(.owned (exitStatusValue 0))]) && !racesE m.trace.toList &&
     endsAlike overlapCaseInOrderEnd m && membersCompleteTest m
 
 /-- The test at each machine of the source executed in order. -/
@@ -89,7 +89,7 @@ def overlapCasePlainNode (m : Machine SourcePt) : Bool :=
 
 /-- The test where no strand of the source executed in order has a step. -/
 def overlapCasePlainLeaf (_ : Unit) (m : Machine SourcePt) : Bool :=
-  decide (m.ended = some (.owned (exitStatusValue 0))) && endsAlike overlapCaseInOrderEnd m
+  decide (m.ended = some [(.owned (exitStatusValue 0))]) && endsAlike overlapCaseInOrderEnd m
 
 /-- The walks include each member's call row and its return from the
 member frame. Each walk checks that its fuel covers every execution. -/
@@ -155,7 +155,7 @@ theorem overlapCaseHistoryAlike_none {m : Machine SourcePt} (h : overlapCaseHist
 
 /-- What the test where no strand of the case's code has a step gives. -/
 theorem overlapCaseLeaf_parts {a : Unit} {m : Machine SourcePt} (h : overlapCaseLeaf a m = true) :
-    m.ended = some (.owned (exitStatusValue 0)) ∧ racesE m.trace.toList = false ∧
+    m.ended = some [(.owned (exitStatusValue 0))] ∧ racesE m.trace.toList = false ∧
       endsAlike overlapCaseInOrderEnd m = true ∧ membersCompleteTest m = true := by
   simp only [overlapCaseLeaf, Bool.and_eq_true, decide_eq_true_eq] at h
   refine ⟨h.1.1.1, ?_, h.1.2, h.2⟩
@@ -195,7 +195,7 @@ theorem overlapCasePlainNode_not_rightBeforeLeft {m : Machine SourcePt}
 
 /-- What the test where no strand of the source in order has a step gives. -/
 theorem overlapCasePlainLeaf_parts {a : Unit} {m : Machine SourcePt} (h : overlapCasePlainLeaf a m = true) :
-    m.ended = some (.owned (exitStatusValue 0)) ∧ endsAlike overlapCaseInOrderEnd m = true := by
+    m.ended = some [(.owned (exitStatusValue 0))] ∧ endsAlike overlapCaseInOrderEnd m = true := by
   simp only [overlapCasePlainLeaf, Bool.and_eq_true, decide_eq_true_eq] at h
   exact h
 
