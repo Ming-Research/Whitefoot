@@ -171,6 +171,29 @@ theorem stepsAtEntry {R : SoloReader src} {j : StepJudge} {b : Bool}
     obtain ⟨given, facts⟩ := inputs formed eq s mem (by simpa using active)
     exact stepAt laws ints model constants given facts
 
+/-- A selected ordinary step needs no independent interpretation of its
+instances. Held and scaled steps still use their own inputs at entry. -/
+theorem stepsAtPublishedEntry {R : SoloReader src} {j : StepJudge} {b : Bool}
+    {steps : List ProofUse} {rels : List Stated}
+    (reader : R (l.pair.key false) = some r) (entry : l.stateWith prm src r = some st)
+    (judge : l.judge prm src R = some j) (ok : judgeProofSteps j b steps = .ok rels)
+    (laws : StateLaws (siteStateSetting src))
+    (ints : (siteStateSetting src).toRelSetting.IntsHaveNoParts)
+    (model : ModelsUnder (siteStateSetting src) st f w)
+    (constants : ConstantsInStore (siteStateSetting src).toRelSetting f)
+    (published : QuotientProof.Published st.facts)
+    (inputs : ∀ formed, formSteps (l.settingWith prm src r) (l.scope prm src) steps = .ok formed →
+      ∀ s ∈ formed, inactiveStep src (SiteTypes.read src) (l.scope prm src) s = false →
+        StepInputs l prm r st f w s) :
+    ∀ q ∈ rels, Holds (siteStateSetting src).toRelSetting f q := by
+  refine stepsAtEntry reader entry judge ok laws ints model constants ?_
+  intro formed eq s mem active
+  refine ⟨inputs formed eq s mem active, ?_⟩
+  intro _ t selected _
+  exact QuotientProof.selected_hold selected published model.2.2.2.2.2.2
+
+#print axioms stepsAtPublishedEntry
+
 /-- The access frame may add names. Only names used by a step have
 to keep their bindings in the same stores and history. -/
 theorem stepsAtAccess {σ : RelSetting} (entry : RelFrame σ) (roots : List (RootEntry σ))
