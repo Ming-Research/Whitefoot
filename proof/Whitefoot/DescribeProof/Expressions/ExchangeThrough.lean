@@ -1,3 +1,5 @@
+import Whitefoot.DescribeProof.SavedPlaces.Written
+import Whitefoot.DescribeProof.HeldReferences.WriteTyped
 import Whitefoot.DescribeProof.Expressions.ThroughFound
 import Whitefoot.DescribeProof.Expressions.StaysFound
 import Whitefoot.DescribeProof.Expressions.ReadsFound
@@ -111,5 +113,125 @@ theorem exchange_selected (laws : StateLaws σ) (al : Aligned σ s A) {tp : σ.T
     exact type
   · rw [canon, selectedPlace_congr fun x hx => carry.index (indices x hx)]
     exact source_kept laws al led put sel (fun _ x hx _ => settled.places x hx) safe (fun h => nomatch h)
+
+/-- Use the physical array type of the original capture. A projection
+can retain a subset of its slots without retaining their ordinals. -/
+theorem exchange_run_spares (laws : StateLaws σ) (al : Aligned σ s A)
+    {tp array : σ.Ty} (led : HeldReferences.Reached σ s A p tp)
+    {b : RunBase} {es ks original keys : List Place} {tr : σ.Ty}
+    (base : HeldReferences.Reached σ s A b.toPlace array)
+    (slots : TakesSlots σ (some array) (some tr) (some (.range b original keys)))
+    (subset : ∀ e ∈ es, e ∈ original)
+    (settled : Settled σ S v s A tg (.range b es ks) ty)
+    {idx : String → Option Int} {path : SPath}
+    (sel : selectedPlace σ s idx ty (.range b es ks) path = some q)
+    (safe : p.covers q = true → p = q) (y : Held) :
+    Spares p (some y) (some (.range b es ks)) := by
+  obtain ⟨arr, el, base', xs, ks', ha, element, _, eq, each⟩ := slots
+  cases ha
+  cases eq
+  refine exchange_spares settled sel safe ?_ y
+  rintro _ _ _ eq below proper x mem over
+  cases eq
+  obtain ⟨k, rfl⟩ := each x (subset x mem)
+  exact exchange_slot laws al led base (by rw [element]; rfl) below proper k over
+
+/-- The support of a keyed selection also contains the key places.
+The slot argument alone protects only the targets and the run base. -/
+theorem exchange_not_ended {y : Held} (spared : Spares p (some y) (some g))
+    (keys : ∀ x ∈ g.selectors, p.covers x = false) : g.endedBy (.write p) = false := by
+  have protect : ∀ x ∈ heldPlaces g, invalidates machineRel (.write p) x = false := by
+    intro x mem
+    refine Bool.eq_false_iff.2 fun bad => ?_
+    simp only [invalidates, machineRel, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq,
+      List.isPrefixOf_iff_prefix] at bad
+    have eq := spared.held g rfl x mem (covers_iff.2 ⟨bad.1.1.symm, bad.2⟩)
+    exact (Nat.ne_of_lt bad.1.2) (congrArg (fun z : Place => z.path.length) eq)
+  unfold Held.endedBy
+  refine Bool.or_eq_false_iff.2 ⟨?_, ?_⟩
+  · refine Bool.eq_false_iff.2 fun bad => ?_
+    obtain ⟨x, hx, hit⟩ := List.any_eq_true.1 bad
+    exact absurd hit (Bool.eq_false_iff.1 (protect x (by cases g <;> exact hx)))
+  · change g.support.places.any (rangePathEnds (.write p)) = false
+    refine Bool.eq_false_iff.2 fun bad => ?_
+    obtain ⟨x, hx, hit⟩ := List.any_eq_true.1 bad
+    change p.covers x = true at hit
+    rcases List.mem_append.1 hx with base | key
+    · cases g with
+      | range b es ks =>
+        have same : x = b.toPlace := List.mem_singleton.1 base
+        rw [same, spared.run b es ks rfl] at hit
+        cases hit
+      | _ => cases base
+    · exact absurd hit (Bool.eq_false_iff.1 (keys x key))
+
+/-- For an unchanged holder use the actual history of the first
+write, including the selectors of the second operand. -/
+theorem exchange_holder {a b : ArrivalAt σ} {r ver ref : String} {y : Held}
+    (history : historyAfter S a b p (some y) (.write p) = true)
+    (mem : (r, ver) ∈ S.roots) (loc : a.place r = some q) (off : q ≠ p)
+    (held : a.store.get? q = some g) (targets : g.targets.isSome = true)
+    (valid : σ.refValid a.history q.root = true)
+    (spared : Spares p (some y) (some g)) (keys : ∀ x ∈ g.selectors, p.covers x = false)
+    (holder : (r, ver) ∈ T.holdersOf ref) (same : b.place = a.place)
+    (stored : b.store.get? q = some g) (content : contentIn (evalAll σ w T) (T.canon ref) = some g) :
+    referenceValid T b w ref = true := by
+  have test := List.all_eq_true.1 (Bool.and_eq_true_iff.1 history).1 (r, ver) mem
+  have present : g.targets.isNone = false := by
+    cases h : g.targets with
+    | none => rw [h] at targets; cases targets
+    | some _ => rfl
+  have now : σ.refValid b.history q.root = true := by
+    simpa [loc, off, held, present, valid, exchange_not_ended spared keys] using test
+  have live : (T.holdersOf ref).isEmpty = false := by
+    cases hs : T.holdersOf ref with
+    | nil => rw [hs] at holder; cases holder
+    | cons => rfl
+  refine Bool.or_eq_true_iff.2 (.inl ?_)
+  unfold heldReferenceValid validReferenceSource
+  dsimp only
+  simp only [live, Bool.false_eq_true, ite_false]
+  refine List.any_eq_true.2 ⟨(r, ver), holder, ?_⟩
+  simp [same, loc, now, stored, content, sameHeld_self]
+
+open SavedPlaces
+
+/-- Carry the saved name itself. No lookup in the list of names made
+since the last write is available at the second write. -/
+theorem exchange_named (laws : StateLaws σ) {a b : ArrivalAt σ} {ref root old : String}
+    {base : σ.Ty} {start : Place} {steps : Path} {y : Held}
+    (wf : S.WellFormed = true) (write : Writes.Wrote S T a w root old base start p steps (some y))
+    (keeps : KeepsInputs S v w) (same : w.place = v.place)
+    (cover : CoversUnder σ S a w) (after : CoversUnder σ T b w)
+    (caps : Captured S v a) (capsT : Captured T w b)
+    (put : a.store.put p (some y) = some b.store) (has_ : S.has (S.canon ref) = true)
+    (spared : Spares p (some y) (some g)) (there : ReferentThere σ b.store ty g)
+    (named : NamedReference S v a (S.canon ref) tg.root g (S.locationsOf tg (S.canon ref)))
+    (content : contentIn (evalAll σ w T) (T.canon ref) = some g) (ordinary : tg.entriesLength = false) :
+    heldWithin σ T w tg ref = true := by
+  have saved := (named.quiet wf wf (.refl S) keeps same has_).wrote wf write cover after
+    (caps.quiet wf wf (.refl S) keeps) capsT put has_ spared there
+  have next : NamedReference T w b (T.canon ref) tg.root g (T.locationsOf tg (T.canon ref)) := by
+    rw [write.rooted.canon]
+    exact saved
+  exact next.heldWithin laws content ordinary
+
+/-- Recover the value clause of a temporary from the post-write
+referent, for every typed place including all the slots of a run. -/
+theorem exchange_temporary {b : ArrivalAt σ} {ref : String} {tr : σ.Ty}
+    (content : contentIn (evalAll σ w T) (T.canon ref) = some g)
+    (typed : T.tyOf (T.canon ref) = some tr) (refer : σ.referent tr = some ty)
+    (one : (T.targetsOf T.nodes.length ref).filter (RefTarget.selected w (evalAll σ w T)) = [tg])
+    (settled : Settled σ T w b.store A tg g ty) (kept : InputsKept T tg.cond)
+    (there : ReferentThere σ b.store ty g)
+    (paths : ∀ x ∈ g.typedPlaces ty, ∃ u ∈ rootSpots σ T w b tg.root, LedFrom σ b.store u.1 u.2 x.1 x.2) :
+    TemporaryResolves σ T w b ref := by
+  intro _ h t el value type refers
+  cases Option.some.inj (value.symm.trans content)
+  cases Option.some.inj (type.symm.trans typed)
+  cases Option.some.inj (refers.symm.trans refer)
+  refine ⟨tg, one, settled.at_, kept, fun x mem => ⟨?_, paths x mem⟩⟩
+  obtain ⟨value, got, _⟩ := there_value there x mem
+  exact Option.isSome_iff_exists.2 ⟨value, got⟩
 
 end Kernel.DescribeProof
