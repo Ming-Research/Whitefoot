@@ -108,17 +108,21 @@ variable {x : MemberCtx} {p : SPos} {t atom : Tree}
 
 /-- Preserve the exact operand and state chosen by the analysis.
 Both orders of the binary operation require independence of the other atom. -/
-theorem independent_of_operand (mem : atom ∈ x.operandsAt p t) :
-    ∃ i σ entry, i < x.cells.length ∧ x.stateAt i p = some σ ∧
-      x.accumulatesCell p t i = some entry ∧ x.independent i σ p atom = true := by
+theorem operand_source (mem : atom ∈ x.operandsAt p t) :
+    ∃ i σ entry r e over z, i < x.cells.length ∧ x.stateAt i p = some σ ∧
+      x.accumulatesCell p t i = some entry ∧ x.assigned? p t = some (r, e) ∧
+      x.rowOver? i σ p e = some over ∧ binaryRow? x.prm x.src e = some z ∧
+      x.independent i σ p atom = true := by
   obtain ⟨i, bound, found⟩ := List.mem_filterMap.mp mem
   obtain ⟨entry, how, next⟩ := Option.bind_eq_some_iff.mp found
   obtain ⟨σ, state, next⟩ := Option.bind_eq_some_iff.mp next
-  obtain ⟨⟨root, e⟩, _, next⟩ := Option.bind_eq_some_iff.mp next
+  obtain ⟨⟨root, e⟩, dest, next⟩ := Option.bind_eq_some_iff.mp next
   obtain ⟨over, row, rfl⟩ := Option.map_eq_some_iff.mp next
-  refine ⟨i, σ, entry, List.mem_range.mp bound, state, how, ?_⟩
+  have original := row
   unfold MemberCtx.rowOver? at row
-  obtain ⟨⟨op, a, b⟩, _, result⟩ := Option.bind_eq_some_iff.mp row
+  obtain ⟨⟨op, a, b⟩, binary, result⟩ := Option.bind_eq_some_iff.mp row
+  refine ⟨i, σ, entry, root, e, over, _, List.mem_range.mp bound, state, how, dest,
+    original, binary, ?_⟩
   dsimp only at result
   split at result
   · split at result
@@ -133,6 +137,12 @@ theorem independent_of_operand (mem : atom ∈ x.operandsAt p t) :
           exact (Bool.and_eq_true_iff.mp right).2
         · cases result
   · cases result
+
+theorem independent_of_operand (mem : atom ∈ x.operandsAt p t) :
+    ∃ i σ entry, i < x.cells.length ∧ x.stateAt i p = some σ ∧
+      x.accumulatesCell p t i = some entry ∧ x.independent i σ p atom = true := by
+  obtain ⟨i, σ, entry, _, _, _, _, bound, state, acc, _, _, _, clean⟩ := operand_source mem
+  exact ⟨i, σ, entry, bound, state, acc, clean⟩
 
 /-- Independence checks every evaluated place of the atom, including
 the places used to compute its subscripts. Preserve the cell index. -/
@@ -225,6 +235,99 @@ theorem other_independent {i j : Nat} {σ : HeldState} {r : SRoot} {e : Tree} {h
 
 #print axioms no_misuse
 #print axioms other_independent
+
+/-- A binary operation spelled as a call is still evaluated as a
+whole expression. Only function calls switch to the argument list. -/
+private theorem binary_excludes {i : Nat} {σ : HeldState} {e node : Tree}
+    {d : ResolvedPlace} {z : String × Tree × Tree}
+    (binary : binaryRow? x.prm x.src e = some z)
+    (clean : x.independent i σ p e = true)
+    (atNode : node ∈ ownNodes true ((e.tokens.length + 1) * 128) e)
+    (place : node.prod = "place") (target : some d ∈ x.placesAt p node true) :
+    x.cellOf d ≠ some i := by
+  have whole : (match e with
+      | .node "expr" [.node "call" ck] =>
+        match resolveCall x.prm x.src (.node "call" ck) with
+        | .function _ => x.evaluatedKids p ck
+        | _ => [e]
+      | _ => [e]) = [e] := by
+    split
+    · rename_i ck eq
+      split
+      · rename_i _ call
+        rw [eq] at binary
+        simp only [binaryRow?, Tree.kids, call] at binary
+        cases binary
+      · rfl
+    · rfl
+  unfold MemberCtx.independent at clean
+  rw [whole] at clean
+  have test := List.all_eq_true.mp clean e List.mem_cons_self
+  have hit := List.all_eq_true.mp (Bool.and_eq_true_iff.mp test).2 node atNode
+  simp only [place, bne_self_eq_false, Bool.false_or] at hit
+  have checked := List.all_eq_true.mp (Bool.and_eq_true_iff.mp hit).2 (some d) target
+  intro cell
+  have same : x.isCell d.place.root = some i := cell
+  simp [MemberCtx.heldBy, same] at checked
+
+/-- A selected binary row cannot have been recognized as a mark or
+as a copy of a single atom. The result branch therefore applies to
+temporaries as well as direct assignments. -/
+private theorem row_result {i : Nat} {σ : HeldState} {r : SRoot} {e : Tree}
+    {over : MemberCtx.RowOver} {entry : MemberCtx.Accumulation} {z : String × Tree × Tree}
+    (state : x.stateAt i p = some σ) (dest : x.assigned? p t = some (r, e))
+    (acc : x.accumulatesCell p t i = some entry)
+    (binary : binaryRow? x.prm x.src e = some z) (row : x.rowOver? i σ p e = some over) :
+    x.valueAt i σ p e = some (.result over.how) := by
+  unfold MemberCtx.valueAt
+  split
+  · rename_i independent
+    have value : x.valueAt i σ p e = some .clean := by simp [MemberCtx.valueAt, independent]
+    cases r <;> simp [MemberCtx.accumulatesCell, state, dest,
+      Varied.constant_of_binary binary, value] at acc
+  · split
+    · rename_i kids
+      simp [binaryRow?, kids] at binary
+    · rw [row]; rfl
+
+/-- The same evaluated place is checked in the operand and in the
+right side containing it. No step, overlap choice or row success is
+required to exclude every listed cell. -/
+theorem member_noncell {prm : RowParams} {src : Source} {s : SourceSite}
+    (site : s ∈ sitesOf prm src) {f : SourceFn} (fn : src.fn? s.fn = some f)
+    {m : SoloMember} (member : m ∈ s.solo) (pos : p ∈ m.positions f)
+    (ctx : x = s.ctx prm src f m) (stmt : x.stmt? p = some t)
+    {kids : List Tree} {node : Tree} {d : ResolvedPlace}
+    (mem : Tree.node "atom" kids ∈ x.operandsAt p t)
+    (atNode : node ∈ ownNodes true (((Tree.node "atom" kids).tokens.length + 1) * 128) (.node "atom" kids))
+    (inExpr : ∀ r e, x.assigned? p t = some (r, e) →
+      node ∈ ownNodes true ((e.tokens.length + 1) * 128) e)
+    (place : node.prod = "place") (target : some d ∈ x.placesAt p node true) :
+    x.cellOf d = none := by
+  obtain ⟨i, σ, entry, r, e, over, z, bound, state, acc, dest, row, binary, independent⟩ :=
+    operand_source mem
+  cases cell : x.cellOf d with
+  | none => rfl
+  | some j =>
+    by_cases same : j = i
+    · subst j
+      exact (excludes_cell independent atNode place target cell).elim
+    have bindings : x.through = false := by rw [ctx]; rfl
+    have lt : j < x.cells.length := by
+      unfold MemberCtx.cellOf at cell
+      rw [bindings] at cell
+      split at cell
+      · rename_i name _
+        have h : x.cells.findIdx? (· == name) = some j := cell
+        exact (List.findIdx?_eq_some_iff_getElem.mp h).1
+      · cases cell
+      · cases cell
+    have proper := no_misuse site fn member pos ctx stmt bound
+    have result := row_result state dest acc binary row
+    obtain ⟨τ, _, clean⟩ := other_independent binary proper state dest result lt same
+    exact (binary_excludes binary clean (inExpr r e dest) place target cell).elim
+
+#print axioms member_noncell
 
 /-- A body is read once per reference parameter. In that reading
 there is only one cell to exclude. -/
