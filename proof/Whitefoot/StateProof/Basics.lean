@@ -4731,11 +4731,10 @@ theorem addMapped_nodes_eq (st : State σ) (id : String) (s : Stated) (m : ReadM
   | none => rfl
   | some body => exact addRead_nodes_eq st id [] body src route
 
-theorem coversUnder_addFact {st : State σ} {a : ArrivalAt σ} {v : SValuation}
-    {id : String} {c : Cond} {s : Stated} {src : FactSource} {route : Option (String × String)}
-    (hc : CoversUnder σ st a v) (hnew : NewFactHolds σ st a v { id, cond := c, stated := s, source := src, route }) :
-    CoversUnder σ (st.addFact id c s src route) a v := by
-  unfold State.addFact
+theorem coversUnder_publishFact {st : State σ} {a : ArrivalAt σ} {v : SValuation} {f : Fact}
+    (hc : CoversUnder σ st a v) (hnew : NewFactHolds σ st a v f) :
+    CoversUnder σ (st.publishFact f) a v := by
+  unfold State.publishFact State.addFact
   split
   · exact hc
   · obtain ⟨ht, hp, hch, hr, hf⟩ := hc
@@ -4746,6 +4745,12 @@ theorem coversUnder_addFact {st : State σ} {a : ArrivalAt σ} {v : SValuation}
     · rw [List.mem_singleton] at hm
       subst hm
       exact hnew ha
+
+theorem coversUnder_addFact {st : State σ} {a : ArrivalAt σ} {v : SValuation}
+    {id : String} {c : Cond} {s : Stated} {src : FactSource} {route : Option (String × String)}
+    (hc : CoversUnder σ st a v) (hnew : NewFactHolds σ st a v { id, cond := c, stated := s, source := src, route }) :
+    CoversUnder σ (st.addFact id c s src route) a v :=
+  coversUnder_publishFact hc hnew
 
 theorem coversUnder_addRead {st : State σ} {a : ArrivalAt σ} {v : SValuation}
     {id : String} {c : Cond} {s : Stated} {src : FactSource} {route : Option (String × String)}

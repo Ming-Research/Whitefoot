@@ -217,9 +217,17 @@ def setRoot (st : State σ) (r ver : String) : State σ :=
 
 /-- The state with a fact, unless a fact of that name is in it already. -/
 def addFact (st : State σ) (id : String) (c : Cond) (s : Stated) (src : FactSource)
-    (route : Option (String × String) := none) : State σ :=
+    (route : Option (String × String) := none) (backExit : Option BackExit := none)
+    (exitClause : ∀ d, backExit = some d → src = .call ∧ route = none ∧ s = d.lengthClause := by
+      intro d h
+      cases h) : State σ :=
   if st.facts.any (·.id == id) then st
-  else { st with facts := st.facts ++ [{ id, cond := c, stated := s, source := src, route }] }
+  else { st with facts := st.facts ++
+    [{ id, cond := c, stated := s, source := src, route, backExit, exitClause }] }
+
+/-- Publish an already constructed fact under the same first-id rule. -/
+def publishFact (st : State σ) (f : Fact) : State σ :=
+  st.addFact f.id f.cond f.stated f.source f.route f.backExit f.exitClause
 
 /-- The state with a form a join carries, unless a form of that name is in
 it already. -/

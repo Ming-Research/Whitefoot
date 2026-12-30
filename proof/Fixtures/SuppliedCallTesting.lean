@@ -168,6 +168,17 @@ private def guardedTake : Fact :=
   exitClause := by intro _ h; cases h; exact ⟨rfl, rfl, rfl⟩ }
 #guard !guardedTake.same { guardedTake with backExit := none, exitClause := by intro _ h; cases h }
 
+-- Neither a duplicate return nor a later ordinary fact may change the
+-- interpretation of the id already recorded.
+private def firstExit (protectedFirst : Bool) : List (Option BackExit) :=
+  let plain := { guardedTake with backExit := none, exitClause := by intro _ h; cases h }
+  let st : Kernel.State cycle.setting := {}
+  let facts := if protectedFirst then [guardedTake, plain] else [plain, guardedTake]
+  (facts.foldl Kernel.State.publishFact st).facts.map (·.backExit)
+
+#guard firstExit false == [none]
+#guard firstExit true == [some (backDescription false)]
+
 private def arm (i : Nat) : SValuation :=
   ⟨fun _ => none, fun _ => none, fun _ => some i, fun _ => none⟩
 

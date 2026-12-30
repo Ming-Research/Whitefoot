@@ -539,26 +539,33 @@ theorem factsWF_foldl {α : Type} {g : State σ → α → State σ} {st : State
 
 /-! ## Adding a fact -/
 
-theorem addFact_facts (st : State σ) (id : String) (c : Cond) (s : Stated) (src : FactSource)
-    (route : Option (String × String)) : Facts st (st.addFact id c s src route) := by
-  unfold State.addFact
+theorem publishFact_facts (st : State σ) (f : Fact) : Facts st (st.publishFact f) := by
+  unfold State.publishFact State.addFact
   split
   · exact Facts.refl st
-  · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun f h => List.mem_append_left _ h⟩
+  · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ h => List.mem_append_left _ h⟩
+
+theorem publishFact_wf {st : State σ} (w : WF st) {f : Fact} (h : FactOk st f) :
+    FactsWF st (st.publishFact f) := by
+  have hm := publishFact_facts st f
+  refine ⟨hm, hm.wf w fun g hg => ?_⟩
+  unfold State.publishFact State.addFact at hg
+  split at hg
+  · exact w.facts g hg
+  · rcases List.mem_append.1 hg with hg | hg
+    · exact w.facts g hg
+    · rw [List.mem_singleton.1 hg]
+      exact h
+
+theorem addFact_facts (st : State σ) (id : String) (c : Cond) (s : Stated) (src : FactSource)
+    (route : Option (String × String)) : Facts st (st.addFact id c s src route) :=
+  publishFact_facts st { id, cond := c, stated := s, source := src, route }
 
 theorem addFact_wf {st : State σ} (w : WF st) (id : String) (c : Cond) (s : Stated) (src : FactSource)
     (route : Option (String × String))
     (h : FactOk st { id, cond := c, stated := s, source := src, route }) :
-    FactsWF st (st.addFact id c s src route) := by
-  have hm := addFact_facts st id c s src route
-  refine ⟨hm, hm.wf w fun f hf => ?_⟩
-  unfold State.addFact at hf
-  split at hf
-  · exact w.facts f hf
-  · rcases List.mem_append.1 hf with hf | hf
-    · exact w.facts f hf
-    · rw [List.mem_singleton.1 hf]
-      exact h
+    FactsWF st (st.addFact id c s src route) :=
+  publishFact_wf w h
 
 theorem routeTest_names {x v y : String} (h : y ∈ (routeTest x v).names) : y = x := by
   simp only [routeTest, Stated.names, Rel.names, List.mem_eraseDups, List.mem_filterMap] at h
