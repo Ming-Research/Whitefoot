@@ -572,12 +572,15 @@ private def readKeys {σ : StateSetting} (E : Env σ) : List String :=
 
 open Kernel.ObligationProblem in
 private def lengthProblem {σ : StateSetting} (st : State σ) (root : String)
-    (goal : Stated) (prepare : Bool := false) : Option (Bool × Nat × Nat) := do
+    (goal : Stated) (prepare : Bool := false) (direct : Bool := false) : Option (Bool × Nat × Nat) := do
   let us := goal.readUses
   let (t, m) := st.valuesFor (us.map (·.root)) (entryVersion st) (some us)
   let g ← goal.checkedValues σ m []
   let typed := mappedTyped st t m us
-  let (t, bs) := if prepare then ContractMeasures.prepare t m (entryVersion st) us else (t, [])
+  let (t, bs) := if direct then (t, [])
+    else if prepare then ContractMeasures.prepare t m (entryVersion st) us
+    else pointMeasures st t m us
+  guard t.WellFormed
   let g := ContractMeasures.stated bs g
   let made := mappedMade m us ++ ContractMeasures.suppliedNames t bs
   let p ← problemOf t typed [] true g [] made
@@ -602,7 +605,7 @@ private def takeProblems (p : SuppliedCallStates.Prog) (prepare : Bool := false)
   let (view, args) := callArgView st info
   let [.holds _ _ direct _] := info.owed [.name d.parameter] | none
   let [.holds _ _ forwarded _] := info.owed args | none
-  return (← lengthProblem view root direct, ← lengthProblem view root forwarded prepare)
+  return (← lengthProblem view root direct (direct := true), ← lengthProblem view root forwarded prepare)
 
 #eval show IO Unit from do
   for p in [takingWhole, takingStates] do

@@ -85,6 +85,11 @@ def derivesChecked (t : State σ) (bs : List ContractMeasures.Binding)
   derivesValues t typed (ps.map rewriteBody) (rewriteBody goal) (held.map rewriteBody)
     (made ++ ContractMeasures.suppliedNames t bs)
 
+/-- Resolve numerical occurrences after the original values and inputs
+have been fixed. Entry reads still use the source state's entry versions. -/
+def pointMeasures (st t : State σ) (m : ReadMap) (us : List ReadUse) :=
+  ContractMeasures.prepare t m (entryVersion st) us
+
 /-- Whether a clause, under clauses that hold with their reads defined and
 premises, is derived in a state: the state is formed, no read is of a name in
 scope that a constant has too, each read of the clauses has a value there, and
@@ -96,7 +101,9 @@ def derivesStated (st : State σ) (hs ps : List Stated) (g : Stated) : Bool :=
     (hs ++ ps ++ [g]).all statedShapedB &&
     match hs.mapM (Stated.checkedValues σ m · []), ps.mapM (Stated.checkedValues σ m · []),
         g.checkedValues σ m [] with
-    | some hs', some ps', some g' => derivesValues t (mappedTyped st t m us) ps' g' hs' (mappedMade m us)
+    | some hs', some ps', some g' =>
+      let (out, bs) := pointMeasures st t m us
+      out.WellFormed && derivesChecked out bs (mappedTyped st t m us) ps' g' hs' (mappedMade m us)
     | _, _, _ => false
 
 /-- Whether a read is the whole of a range the state resolves a reference to.
