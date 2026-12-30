@@ -1,4 +1,5 @@
 import Whitefoot.ConcurrencyProof.SerialRowStore
+import Whitefoot.ConcurrencyProof.StorePut
 import Whitefoot.DescribeProof.Moments
 import Whitefoot.OwnProofs.HostCalls
 import Whitefoot.OwnProofs.RowNext
@@ -477,6 +478,24 @@ theorem puts_readback : ∀ (ps : List Place) (vs : List Held) {a b : Store},
     · intro q mem
       have tail : q ∈ ps.drop vs.length := mem
       exact (kept q tail).trans (StateProof.get?_put_apart put (first q (List.mem_of_mem_drop tail)))
+
+/-- Replay just the returned prefix in the argument store. Agreement
+includes whether a destination is a map entry, so each put succeeds
+even though hostWritten itself defaults to the old store on failure. -/
+theorem replay_prefix : ∀ (ps : List Place) (vs : List Held) {a u v : Store},
+    Puts u (ps.zip vs) v → (∀ p ∈ ps, StorePut.Agrees a u p) →
+    Puts a (ps.zip vs) (hostWritten a (ps.zip vs))
+  | [], _, _, _, _, _, _ => rfl
+  | _ :: _, [], _, _, _, _, _ => rfl
+  | p :: ps, x :: xs, a, _, _, ⟨t, live, put, rest⟩, same => by
+    have here := same p List.mem_cons_self
+    have exists_ := here.1.1.trans live
+    obtain ⟨b, written⟩ := here.putDefined live put
+    have next : hostWritten a ((p :: ps).zip (x :: xs)) = hostWritten b (ps.zip xs) := by
+      simp only [hostWritten, List.zip_cons_cons, List.foldl_cons, written, Option.getD_some]
+    rw [next]
+    exact ⟨b, exists_, written, replay_prefix ps xs (a := b) rest fun q hq =>
+      (same q (List.mem_cons_of_mem _ hq)).put written put exists_ live⟩
 
 /-- Two executions of the same prefix agree at every listed destination
 if they agreed there initially. The suffix may include a whole range. -/

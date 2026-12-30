@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Returns.Restore
 import Whitefoot.DescribeProof.WaysKept.HostTargets
 import Whitefoot.OwnProofs.OtherRoots
 import Whitefoot.DescribeProof.HostInputs
@@ -70,6 +71,33 @@ theorem read_only_kept {ms earlier : List (Machine SourcePt)} {s : StrandId}
     simp [callPlaces, empty] at mem
 
 open StrandLocal
+
+/-- Clearing an update destination and waiting for the host both preserve
+the information needed for a put beside the hole. Only the latter step
+requires the root to be readable. -/
+theorem writable_before {a store before : Store} {dest p : Place} {Z : Root → Prop}
+    (initial : BodyStoresAgree a store [dest])
+    (away : store.get? dest = none → dest.overlaps p = false)
+    (kept : SameOn Z store before) (read : Z p.root) : StorePut.Agrees a before p := by
+  let holes := [dest].filter (fun d => (store.get? d).isNone)
+  have cleared : SameOn Z store (a.emptied holes) :=
+    Returns.emptied_same (fun d hd => Option.isNone_iff_eq_none.mp (List.mem_filter.mp hd).2)
+      (fun q _ off => initial.2.2 q fun d hd gone =>
+        Bool.eq_false_iff.mp (off d (List.mem_filter.mpr ⟨hd, by rw [gone]; rfl⟩)))
+      (fun x _ _ => by rw [initial.2.1])
+  have first := Returns.beside p holes a (by
+    intro d hd
+    obtain ⟨mem, empty⟩ := List.mem_filter.mp hd
+    obtain rfl := List.mem_singleton.mp mem
+    exact away (Option.isNone_iff_eq_none.mp empty))
+  have same : SameOn Z before (a.emptied holes) :=
+    ⟨fun r hr => (cleared.root r hr).trans (kept.root r hr).symm,
+      fun x n hn => (cleared.act x n hn).trans (kept.act x n hn).symm⟩
+  refine first.compose ⟨⟨same.placeExists p.path read, ?_⟩, ?_⟩
+  · intro q below
+    exact get?_same same (q := q) (by rw [(ov_covers_iff.mp below).1]; exact read)
+  · unfold Store.selectsEntry
+    rw [same.get? p.path.dropLast read]
 
 /-- Every destination in the row, even one beyond a short answer, still
 holds the argument arrival's value when the host starts writing. -/
