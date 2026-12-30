@@ -282,3 +282,17 @@ example {src : Source} (st : SiteState src) (sv : SValuation) (wf : st.WellForme
   representative wf sv lhs rhs rep actual
 
 end SharedOffsets
+
+namespace SharedOffsets
+open Kernel SiteProductProof
+
+/-- The selected node need only have content. Its integer value must
+follow from the stored operation and the two actual operand values. -/
+example {src : Source} (st : SiteState src) (sv : SValuation) (wf : st.WellFormed = true)
+    (x y v r : String) (ty : (siteStateSetting src).Ty) (key : (rowKeyParts r).1 = "*")
+    (node : ⟨v, .val (.row r [x,y]), ty⟩ ∈ st.nodes)
+    (present : ∃ w, contentValue (evalAll _ sv st) v = some w) :
+    ValidProducts (contentIndex (evalAll _ sv st)) [(x,y,v)] :=
+  defined_product wf sv key node present
+
+end SharedOffsets
