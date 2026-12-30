@@ -133,6 +133,34 @@ private def nine : Owned := .int 8 false 9
 -- All logical elements are present, with an extra occupied physical slot.
 #guard ((WindowLayout.machine true).view (physical 2 3 2 [some nine, some nine, some seven])).isNone
 
+private def backDescription (put : Bool) : BackExit :=
+    { target := { target := { cond := [], root := "w", ver := "old", path := [] }
+                  src := { root := "w", ref := "reference", projection := none }, before := "old" }
+      postVersion := "new", entryName := "before", exitName := "after", result := "result"
+      placed := if put then some "placed" else none }
+
+private def guardedTake : Fact :=
+  let d := backDescription false
+  { id := "return", cond := [{ join := "choice", input := 0 }], source := .call
+    stated := d.lengthClause, backExit := some d }
+
+-- An identical clause identifier and length equation cannot make the
+-- output check for another version available on this input.
+#guard guardedTake.same guardedTake
+#guard !guardedTake.same { guardedTake with
+  backExit := some { (backDescription false) with postVersion := "other" } }
+#guard !guardedTake.same { guardedTake with backExit := none }
+
+private def arm (i : Nat) : SValuation :=
+  ⟨fun _ => none, fun _ => none, fun _ => some i, fun _ => none⟩
+
+-- Missing capture. Even a frame satisfying the equation cannot hide
+-- this error on the selected arm. The other arm has no such obligation.
+example (σ : StateSetting) (fr : RelFrame σ.toRelSetting) :
+    (factProblems σ {} (arm 0) [] fr guardedTake).isEmpty = false ∧
+    factProblems σ {} (arm 1) [] fr guardedTake = [] := by
+  exact ⟨rfl, rfl⟩
+
 /-- The two ordinary measures in the back-row contracts. Keep the
 descriptor words fixed when substituting a different byte. -/
 private def backMeasures (put : Bool) (byte : Owned) (captured := true) :
@@ -157,11 +185,7 @@ private def backMeasures (put : Bool) (byte : Owned) (captured := true) :
     let ty ← types x
     let w ← contentValue memo x
     cycle.setting.measure ty "len" w
-  let d : BackExit :=
-    { target := { target := { cond := [], root := "w", ver := "old", path := [] }
-                  src := { root := "w", ref := "reference", projection := none }, before := "old" }
-      postVersion := "new", entryName := "before", exitName := "after", result := "result"
-      placed := if put then some "placed" else none }
+  let d := backDescription put
   (measure "before", measure "after", d.read cycle.setting (contentIn memo) types)
 
 #guard backMeasures true seven == (some 0, some 1, some 1)
