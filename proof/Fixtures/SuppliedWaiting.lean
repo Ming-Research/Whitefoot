@@ -23,11 +23,11 @@ callee's owned argument. Checking both lists includes newly added roots. -/
 private def fixed (act upper : ActId) (r : Root) : Bool :=
   r != .binding act (binderName "w" [0]) && r != .binding upper "value"
 
-private def footprint (s t : Store) (act upper : ActId) :=
-  (s.roots ++ t.roots).all fun (r, _) => !fixed act upper r || t.root? r == s.root? r
+private def footprint (s t : Store) (keep : Root → Bool) :=
+  (s.roots ++ t.roots).all fun (r, _) => !keep r || t.root? r == s.root? r
 
-private theorem footprintSound {s t : Store} {act upper : ActId} (ok : footprint s t act upper = true) :
-    ∀ r, fixed act upper r = true → t.root? r = s.root? r := by
+private theorem footprintSound {s t : Store} {keepRoot : Root → Bool} (ok : footprint s t keepRoot = true) :
+    ∀ r, keepRoot r = true → t.root? r = s.root? r := by
   intro r keep
   have present : ∀ v, (r, v) ∈ s.roots ++ t.roots → t.root? r = s.root? r := by
     intro v mem
@@ -62,6 +62,35 @@ private def savedKept (s t : Store) (upper : ActId) (b : Body Ty) :=
   b.row.all fun e => e.cat != .writes ||
     t.root? (.binding upper (entryName e.path.param)) == s.root? (.binding upper (entryName e.path.param))
 
+/-- Carry the same edge through a row by checking only the roots used by
+the preservation lemma. No waiting test is run on the output store. -/
+def keepWait {C P : Type} {R : SeqRun C P Ty} {m : Machine P} {g f : Frame P}
+    {edge : Option WaitEdge} (n : Machine P) (old : R.WaitsHeldAt m g f edge) :
+    Option (PLift (R.WaitsHeldAt n g f edge)) :=
+  let keep : Root → Bool := fun
+    | .binding act x => act == g.act && machineName x
+    | _ => false
+  match point : R.nodeOf g.point, target : R.nodeOf.functionAt f.point with
+  | some (fn, r), some fa =>
+    match body : R.prog[fn]?, above : R.prog[fa]? with
+    | some b, some ba =>
+      match state : (analyzeBody R.tc (R.pr fn) b).pass.ins[r]? with
+      | some (some a) =>
+        if h : footprint m.store n.store keep then
+          if hh : holdersKept m.store n.store g.act a then
+            if hs : savedKept m.store n.store f.act ba then
+              some ⟨Kernel.SuppliedWaiting.waitsAt (R := R) (m := m) (n := n) (g := g) (f := f)
+                point target body above state
+                (fun x named => footprintSound h _ (by simp [keep, named]))
+                (fun z mem valid => by simpa [valid] using List.all_eq_true.mp hh z mem)
+                (fun e mem written => by simpa [written] using List.all_eq_true.mp hs e mem) old⟩
+            else none
+          else none
+        else none
+      | _ => none
+    | _, _ => none
+  | _, _ => none
+
 private def noProof : Nat → Nat → Query Ty → Bool := fun _ _ _ => false
 
 /-- The caller fragment ends at the discard continuation. Position zero
@@ -82,7 +111,7 @@ private def proveWait (tc : TypeCells Ty) (s t : Store) (act upper : ActId) (des
     (state : (analyzeBody tc (noProof 0) b).pass.ins[2]? = some (some a)) :
     Option (PLift (waitsHeld tc [b, ba] noProof t 0 2 act 1 upper dests = true)) :=
   if names : sourceNames then
-    if hm : footprint s t act upper then
+    if hm : footprint s t (fixed act upper) then
       if hh : a.holders.all (fun z => z.invalid.isSome || fixed act upper (.binding act z.name)) then
         if hs : ba.row.all (fun e => e.cat != .writes || fixed act upper (.binding upper (entryName e.path.param))) then
           if old : waitsHeld tc [b, ba] noProof s 0 2 act 1 upper dests then

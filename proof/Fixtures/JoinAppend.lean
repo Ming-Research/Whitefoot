@@ -3,6 +3,7 @@ import Whitefoot.OwnProofs.SuppliedWaiting
 import Whitefoot.OwnProofs.WholeRuns
 import Fixtures.CalleeNames
 import Fixtures.SuppliedCallStates
+import Fixtures.SuppliedWaiting
 
 /-! # One call through a formal with renamed reference parameters
 
@@ -86,6 +87,9 @@ private def waitingChecks (p : Prog) (direct : Bool) (name : String)
     reading.run
   let held := fun store upper (origin : Option WaitEdge) =>
     waitsHeld p.input.cells prog (fun _ _ _ => false) store 0 2 g.act upper f.act f.dests origin
+  let some old := checkedWait (run 2) before g f edge | return false
+  let kept := fun (n : Machine Pt) => (_root_.SuppliedWaiting.keepWait n old.down).isSome
+  let missing := fun param => { after with store := t.setRoot (.binding f.act (entryName param)) none }
   let expected := [a, a.below [Layout.len], b, b.below [Layout.len]]
   return callerPt.pos == [4] && callerPt.phase == 15 && f.dests == [Place.binding g.act d] &&
     sig.row == [⟨.writes, "destination", [.part .free], false⟩,
@@ -94,7 +98,8 @@ private def waitingChecks (p : Prog) (direct : Bool) (name : String)
     writesFromRows prog && !writesFromRows (graph (if direct then whole else expanded)) &&
     !writesFromRows (graph [wholeOf x]) &&
     writeEntryPlaces s actual f.act == expected && writeEntryPlaces t actual f.act == expected &&
-    (checkedWait (run 2) before g f edge).isSome && (checkedWait (run 2) after g f edge).isSome &&
+    kept after && !kept (missing "destination") && !kept (missing "source") &&
+    (checkedWait (run 2) after g f edge).isSome &&
     (checkedWait (run 3) before g f edge).isNone && (checkedWait (run 3) after g f edge).isNone &&
     held s 2 (some edge) && held t 2 (some edge) && (held s 2 none == direct) &&
     !held s 3 (some edge) && !held s 2 (some { edge with node := 0 }) &&
@@ -156,6 +161,7 @@ private def inspect (direct : Bool) : Option Bool := do
 #guard (inspect false).isSome
 #guard inspect false == some true
 
+#print axioms Kernel.SuppliedWaiting.waitsAt
 #print axioms Kernel.DescribeProof.Returns.Supplied.Run.references
 
 end JoinAppend

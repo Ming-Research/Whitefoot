@@ -68,6 +68,26 @@ theorem waits {fixed : Root → Prop} {dests : List Place}
     (fun z mem valid => footprint _ (refs z mem valid))
     (fun e mem hw => footprint _ (entries e mem hw)) old
 
+/-- Transport a waiting edge across a private row using the declaration
+of the actual upper frame. The node and both declarations are fixed by
+the input frames, including for an indirect call. -/
+theorem waitsAt {C P : Type} {R : SeqRun C P T} {m n : Machine P} {g f : Frame P}
+    {fn r fa : Nat} {edge : Option WaitEdge}
+    (point : R.nodeOf g.point = some (fn, r)) (target : R.nodeOf.functionAt f.point = some fa)
+    (body : R.prog[fn]? = some b) (above : R.prog[fa]? = some ba)
+    (state : (analyzeBody R.tc (R.pr fn) b).pass.ins[r]? = some (some a))
+    (same : SameMachine m.store n.store g.act)
+    (holders : ∀ z ∈ a.holders, z.invalid = none →
+      n.store.root? (.binding g.act z.name) = m.store.root? (.binding g.act z.name))
+    (saved : ∀ e ∈ ba.row, e.cat = .writes →
+      n.store.root? (.binding f.act (entryName e.path.param)) =
+        m.store.root? (.binding f.act (entryName e.path.param)))
+    (old : R.WaitsHeldAt m g f edge) : R.WaitsHeldAt n g f edge := by
+  obtain ⟨fn', r', fa', atCaller, atUpper, held⟩ := old
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans atCaller))
+  obtain rfl := Option.some.inj (target.symm.trans atUpper)
+  exact ⟨_, _, _, point, target, CalleeNames.waits_of_saved body above state same holders saved held⟩
+
 /-- Transport the caller conditions through ordered edits. The incoming
 frame facts describe selections and ownership. Only written parameters
 of the upper declaration need protected entry copies. -/
