@@ -40,8 +40,8 @@ private def resolveSteps (path : CodePath) : Option (List (StepR Ty)) :=
     | _ => none
 
 def viewFor (p : SuppliedCallStates.Prog) : OverlapAt Ty :=
-  { LinkedRegions.view p.input with resolve := fun path =>
-      (resolveSteps path).map fun steps => .path ⟨path.root, steps⟩ }
+  { LinkedRegions.view p.input with
+    resolve := fun path => (resolveSteps path).map fun steps => .path ⟨path.root, steps⟩ }
 
 def callerAt (p : SuppliedCallStates.Prog) : Realization Ty Nat :=
   { callerView p with states := fun _ _ => viewFor p }
@@ -99,7 +99,7 @@ private def inputs (p : SuppliedCallStates.Prog) (sig : EntrySig p.setting) (b :
   sig.params.all fun (x, ty, _) =>
     (sig.ranges.lookup x).isNone &&
     ((rs.find? (fun e => e.name == x)).any fun e =>
-      decide ((e.ty : MT) = ty) &&
+      decide (@Eq MT e.ty ty) &&
       (p.setting.referent ty).any fun t => captureTyped p.setting t (sig.ranges.lookup x) s (place x) e.held) &&
     b.params.all fun a => a.name != x ||
       (decide (RowEdit.addressTy (viewFor p).tc s rootType (place x) = some a.type) &&
@@ -110,7 +110,8 @@ private theorem held_at {x : String} {e : RootEntry p.setting.toRelSetting}
     e.held = .ref (place x) := by
   have eq := of_decide_eq_true (List.all_eq_true.mp (Bool.and_eq_true_iff.mp h).1 e
     (List.mem_of_find?_eq_some found))
-  rwa [show e.name = x from eq_of_beq (List.find?_some found)] at eq
+  have named := List.find?_some found
+  rwa [eq_of_beq named] at eq
 
 private theorem captured (h : inputs p sig b m.store rs = true) : Captures sig m.store rs := by
   intro x ty mem t ref
@@ -120,7 +121,7 @@ private theorem captured (h : inputs p sig b m.store rs = true) : Captures sig m
   | none => rw [eq] at found; cases found
   | some e =>
     simp only [eq, Option.any_some, ref, Bool.and_eq_true, decide_eq_true_eq] at found
-    exact ⟨e, .one (place x), place x, eq, found.1, found.2, by rw [held_at h eq]; rfl⟩
+    exact ⟨e, .one (place x), place x, rfl, found.1, found.2, by rw [held_at h eq]; rfl⟩
 
 private theorem operand_types (h : inputs p sig b m.store rs = true) :
     OperandTypes sig MT.owned b (viewFor p) rootType m.store rs := by
@@ -200,8 +201,9 @@ private def suffixes (o : OverlapAt Ty) (b : Boundary Ty RelClause) (site : Call
     (pathChoices b (selfArgs b) rd.others).all fun own =>
       let x := rd.read.param
       suffixCheck o x (rd.stepsAt true b (selfArgs b) ((x, ⟨.refParam x, []⟩) :: own))
-        { choose x with steps := (choose x).steps ++
-          rd.stepsAt false b site.args ((x, choose x) :: b.chosenPaths site.args choose rd.others) }
+        { choose x with
+          steps := (choose x).steps ++ rd.stepsAt false b site.args
+            ((x, choose x) :: b.chosenPaths site.args choose rd.others) }
 
 private theorem cuts {o : OverlapAt Ty} {q : CodePath} {x : String} {ts : List (StepR Ty)}
     (len : ts.length ≤ 1) (full : o.resolve q = some ((baseLoc x).extend ts))
@@ -224,7 +226,8 @@ private theorem target {x : String} {u : Sel} (h : inputs p sig b m.store rs = t
     u = .one (place x) ∧ ∃ e ∈ rs, e.name = x := by
   obtain ⟨e, found, sel⟩ := Option.bind_eq_some_iff.mp eq
   rw [held_at h found] at sel
-  exact ⟨(Option.some.inj sel).symm, e, List.mem_of_find?_eq_some found, eq_of_beq (List.find?_some found)⟩
+  have named := List.find?_some found
+  exact ⟨(Option.some.inj sel).symm, e, List.mem_of_find?_eq_some found, eq_of_beq named⟩
 
 private theorem directPaths (h : inputs p sig b m.store rs = true)
     (args : pathsCheck (p := p) b site rs = true) (suffix : suffixes (viewFor p) b site = true) :
@@ -299,7 +302,8 @@ private theorem covered (h : inputs p sig b m.store rs = true)
   simp only [eq_of_beq named, idx, cov, beq_self_eq_true, Bool.true_and, ↓reduceIte] at hit
   rcases Bool.or_eq_true_iff.mp hit with short | full
   · rw [of_decide_eq_true short]
-    refine ⟨0, rfl, fun _ => ⟨0, rfl⟩, ?_⟩
+    refine ⟨0, rfl, fun k => ⟨0, ?_⟩, ?_⟩
+    · cases k <;> rfl
     intro _ base es stand
     have impossible := stand.2
     change some (Sel.one (place name)) = some (.elems base es) at impossible
