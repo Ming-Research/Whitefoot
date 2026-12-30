@@ -2413,6 +2413,7 @@ import Whitefoot.DescribeProof.Returns.WindowEntry
 import Whitefoot.DescribeProof.Returns.WindowResults
 import Whitefoot.DescribeProof.Returns.WindowResultReads
 import Whitefoot.DescribeProof.Returns.WindowStorage
+import Whitefoot.DescribeProof.Returns.WindowShapes
 import Whitefoot.DescribeProof.Returns.WindowOrigins
 import Whitefoot.DescribeProof.Returns.WindowOutputs
 import Whitefoot.DescribeProof.Returns.WindowLevels
