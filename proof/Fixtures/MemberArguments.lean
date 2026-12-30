@@ -90,3 +90,27 @@ example {r : StrandReach} {prm : RowParams} {src : Source} {act own : ActId}
   memberCallCut path
 
 end Probe.MemberArguments
+
+namespace Probe.MemberArguments
+open Kernel Kernel.MemberEntry
+
+/-- An argument after earlier reads or consumptions retains its own
+index when the member relocates the reference and adds entry aliases. -/
+example {c : MemberCtx} {p : SPos} {r : StrandReach} {own : ActId}
+    {fuel j : Nat} {ck : List Tree} {g : SourceFn} {param root : String}
+    {s t : Store} {events : List RowEvent} {w : MemberAt} {resume : SourcePt}
+    {mk : SourcePt → List Passed → SourcePt} {dests : List Place} {ctl : Control SourcePt}
+    {a op : Tree} {token : Tok}
+    (arg : (namedArgs g ck)[j]? = some (param,a))
+    (borrow : a.kids = [.node "borrow_expr" [op, .node "place" [.node "pbase" [.leaf token]]]])
+    (scope : List.lookup token.text (scopeAt c.f p) = some root)
+    (path : RowPrefix r (w.row own (callRow mk c.prm c.src own (scopeAt c.f p) (fuel+3)
+      g (namedArgs g ck) dests (some resume))) s (.finish ctl) t events) :
+    (∀ entry, c.referredPlaces p entry a =
+      [some {place := ⟨.binding root, []⟩, ty := c.tys.lookup root}]) ∧
+    ∃ bindings, ctl = .call (mk (entryWith g).1 (entryWith g).2) bindings
+      (dests.map (w.place own)) (w.next resume) ∧
+      bindings[j]? = some (param, .ref (Place.binding (w.home own root) root) []) :=
+  borrowedArgument arg borrow scope path
+
+end Probe.MemberArguments
