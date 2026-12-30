@@ -77,7 +77,7 @@ structure ArrivalRules (B : ReaderCalls w src start received) (permits : HostPer
   effects : ∀ ms ss n, LandsOn w permits src env start received ms ss n →
     StepStaysCovered → DescribedSoFar (R := R) src env start received (ms n) (prior ms n) →
     PartsAt R src env start received (ms n) (prior ms n) →
-    SelectedEffects R src env start (ms n) (prior ms n)
+    SelectedEffects R src env (ms n) (prior ms n)
 
 theorem describe (h : StaticPremises w permits src env start received)
     (ranges : RangesCounted (R.started src start received) env)
@@ -121,9 +121,9 @@ theorem describe (h : StaticPremises w permits src env start received)
   have onReturn := resume land covered so calls reads windows
     (writesAtReturn transfer.writesBefore transfer.writesAfter) transfer.callee transfer.delivery
   have fields := transfer.partsAt (noLaunchAt land) onReturn (fun u ys sub => (earlier u ys sub).outgoing.2.1) localRows
-  have here := selectedLocal land fields (fun u ys sub => (earlier u ys sub).outgoing.2.2.1.others)
-    (arrival.effects ms ss n land covered so fields)
   have facts := programFacts h covered
+  have here := selectedLocal land covered facts fields (fun u ys sub => (earlier u ys sub).outgoing.2.2.1.others)
+    (arrival.effects ms ss n land covered so fields)
   exact ⟨prefix_description facts so calls here _ (List.suffix_refl _), members,
     fun rows => prefix_pieces facts so calls here (fun _ _ => rows), transfer.edges members⟩
 
