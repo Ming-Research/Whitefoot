@@ -164,3 +164,98 @@ theorem header_source {c : Started SiteCode} {env : Env} {ms : Nat → Machine S
 #print axioms header_source
 
 end Kernel.SoloOffset.Visit
+
+namespace Kernel.RefFlow
+
+variable (w : RefFlow) {L : Ledger} {f : Frame SourcePt} {st : Store}
+    {r : String} {i z : Nat}
+
+theorem leaves_source {n : FlowNode} {act : ActId}
+    (hit : (w.leaves n (L.now w.reads act) r).values[i]?.join = some z) :
+    ∃ e, L.refs act r = some e ∧ e.values[i]?.join = some z := by
+  unfold leaves at hit
+  dsimp only at hit
+  rw [List.getElem?_take] at hit
+  split at hit
+  · cases old : L.refs act r with
+    | none => simp [now, old] at hit
+    | some e => exact ⟨e, rfl, by simpa [now, old] using hit⟩
+  · cases hit
+
+/-- The newly evaluated suffix starts immediately after the prefix
+retained through the incoming holder. Its indices still refer to the
+whole resolved place. -/
+def EvaluatedOffset (L : Ledger) (f : Frame SourcePt) (st : Store)
+    (r : String) (i z : Nat) : Prop :=
+  let n := w.nodeAt f.point
+  let step := w.reads.stepAt w.names n
+  let base := step.through.map (w.leaves n (L.now w.reads f.act))
+  ∃ t q, step.forms = some (r, some t) ∧
+    w.reads.readFrom n.1 t (base.bind (·.target.place)) = some q ∧
+    ((base.map (·.values)).getD []).length ≤ i ∧
+    (q.offsets[i]? = some (.lit z) ∨ ∃ root here v,
+      q.offsets[i]? = some (.value root here) ∧
+      st.get? (memberBinding f root) = some (.owned (.int 64 false v)) ∧ v.toNat = z)
+
+theorem binding_source
+    (hit : (w.binds (w.nodeAt f.point) st f (L.now w.reads f.act) r).values[i]?.join = some z) :
+    (∃ x, (x = r ∨ (w.reads.stepAt w.names (w.nodeAt f.point)).through = some x) ∧
+      ∃ e, L.refs f.act x = some e ∧ e.values[i]?.join = some z) ∨
+    w.EvaluatedOffset L f st r i z := by
+  let n := w.nodeAt f.point
+  let step := w.reads.stepAt w.names n
+  let base := step.through.map (w.leaves n (L.now w.reads f.act))
+  let kept := (base.map (·.values)).getD []
+  have unchanged (h : (w.leaves n (L.now w.reads f.act) r).values[i]?.join = some z) :=
+    w.leaves_source h
+  cases forms : step.forms with
+  | none =>
+    simp only [binds, show (w.reads.stepAt w.names (w.nodeAt f.point)).forms = none from forms] at hit
+    exact .inl ⟨r, .inl rfl, unchanged hit⟩
+  | some pair =>
+    obtain ⟨x, t⟩ := pair
+    simp only [binds, show (w.reads.stepAt w.names (w.nodeAt f.point)).forms = some (x, t) from forms] at hit
+    by_cases same : x = r
+    · subst x
+      simp only [ite_eq_left rfl] at hit
+      rcases Nat.lt_or_ge i kept.length with short | suffix
+      · rw [List.getElem?_append_left short] at hit
+        change kept[i]?.join = some z at hit
+        cases through : step.through with
+        | none => simp [kept, base, through] at hit
+        | some src =>
+          refine .inl ⟨src, .inr through, ?_⟩
+          apply w.leaves_source (n := n)
+          simpa only [kept, base, through, Option.map_some, Option.getD_some] using hit
+      · rw [List.getElem?_append_right suffix, List.getElem?_map] at hit
+        cases t with
+        | none => simp at hit
+        | some tree =>
+          let selected := w.reads.readFrom n.1 tree (base.bind (·.target.place))
+          change (((((selected.map (·.offsets.drop kept.length)).getD [])[i - kept.length]?).map
+            (fun | .lit v => some v | .value root _ => countIn st f root | _ => none))).join = some z at hit
+          cases found : selected with
+          | none => simp [found] at hit
+          | some q =>
+            refine .inr ⟨tree, q, forms, found, suffix, ?_⟩
+            rw [found, Option.map_some, Option.getD_some, List.getElem?_drop, Nat.add_sub_of_le suffix] at hit
+            cases offset : q.offsets[i]? with
+            | none => simp [offset] at hit
+            | some o =>
+              rw [offset, Option.map_some] at hit
+              cases o with
+              | lit v =>
+                have eq : v = z := Option.some.inj hit
+                exact .inl (by rw [eq])
+              | value root here =>
+                change countIn st f root = some z at hit
+                unfold countIn at hit
+                split at hit
+                · rename_i v stored
+                  exact .inr ⟨root, here, v, rfl, stored, Option.some.inj hit⟩
+                · cases hit
+              | captured | header => cases hit
+    · simp only [ite_eq_right same] at hit
+      exact .inl ⟨r, .inl rfl, unchanged hit⟩
+
+end Kernel.RefFlow
