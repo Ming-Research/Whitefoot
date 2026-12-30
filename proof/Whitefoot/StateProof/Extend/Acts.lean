@@ -251,11 +251,10 @@ structure RefReadOk (st : State σ) (ty : σ.Ty) (r : RefRead) : Prop where
   choice : ∀ y ∈ choiceReads r.target.choice, st.has y = true
   source : ∀ y ∈ r.source.toList.flatMap RangeSource.operands, st.has y = true
 
-theorem refReadAt_ok (hl : StateLaws σ) {st : State σ} (w : WF st) {ty : σ.Ty} {ref origin : String} {suffix : SPath}
+theorem refReadVersion_ok (hl : StateLaws σ) {st : State σ} (w : WF st) {ty : σ.Ty} {ref origin version : String} {suffix : SPath}
     {target : RefTarget} {r : RefRead} {m : Option String} (hok : TargetOk st target) (href : st.has (st.canon ref) = true)
-    (he : st.refReadAt ty ref suffix origin target m = some r) : RefReadOk st ty r := by
-  unfold State.refReadAt State.refReadVersion at he
-  obtain ⟨version, _, e2⟩ := Option.bind_eq_some_iff.1 he
+    (e2 : st.refReadVersion version ty ref suffix origin target m = some r) : RefReadOk st ty r := by
+  unfold State.refReadVersion at e2
   split at e2
   · obtain ⟨_, _, e2⟩ := Option.bind_eq_some_iff.1 e2
     obtain ⟨_, g1, e3⟩ := Option.bind_eq_some_iff.1 e2
@@ -283,6 +282,13 @@ theorem refReadAt_ok (hl : StateLaws σ) {st : State σ} (w : WF st) {ty : σ.Ty
     simp only [Bool.and_eq_true] at g1'
     refine ⟨g1'.1.1.2, fun i hi => has_of_isVal (List.all_eq_true.1 g1'.1.2 i hi), rfl, choice_has hok, fun y hy => ?_⟩
     exact rangeSource_has w target.root (hok.source w href) y (by simpa [RangeSource.operands] using hy)
+
+theorem refReadAt_ok (hl : StateLaws σ) {st : State σ} (w : WF st) {ty : σ.Ty} {ref origin : String} {suffix : SPath}
+    {target : RefTarget} {r : RefRead} {m : Option String} (hok : TargetOk st target) (href : st.has (st.canon ref) = true)
+    (he : st.refReadAt ty ref suffix origin target m = some r) : RefReadOk st ty r := by
+  unfold State.refReadAt at he
+  obtain ⟨version, _, made⟩ := Option.bind_eq_some_iff.1 he
+  exact refReadVersion_ok hl w hok href made
 
 theorem refReads_ok (hl : StateLaws σ) {st : State σ} (w : WF st) {ref : String} {path : SPath} {ty : σ.Ty}
     {sel : RefSelection} {reads : List RefRead} {m : Option String} (h : st.refReads ref path m = some (ty, sel, reads)) :

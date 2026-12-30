@@ -1,5 +1,5 @@
 import Whitefoot.StateProof.CallReadInputs
-import Whitefoot.StateProof.Extend.Acts
+import Whitefoot.StateProof.Extend.Checked
 
 /-!
 # A call's continuation keeps a state well formed: `CallExtends`
