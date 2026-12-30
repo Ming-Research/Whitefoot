@@ -388,6 +388,13 @@ example : ¬ SameShape (sparseStore (.nil false)) (sparseStore (.nil true)) pare
   intro eq
   cases eq
 
+/-- The physical comparison and independently obtained typing must recover
+the entire executable check, including the typing of lookup observations. -/
+example {σ : StateSetting} {st : State σ} {a : ArrivalAt σ} {root : String} {p : Place}
+    (typed : StoreTyped σ st a) (physical : StateProof.CallWrites.PhysicalApart st a root p) :
+    PlaceApart st a root p true :=
+  physical.place typed
+
 end Beside
 
 /-! The spelling of a suffix alone cannot recover the write. A field

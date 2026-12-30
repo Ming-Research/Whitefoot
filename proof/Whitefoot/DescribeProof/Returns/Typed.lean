@@ -353,8 +353,8 @@ theorem restored_typed (h : DescribePremises w permits src env start received) (
       exact FollowsProof.physical_held physical
   obtain ⟨_, on, _, _, _, _, _, _, _, _, K⟩ := facts_at_call h frames reach covered free so row at_
   have changed := changed_at_return taken.outside taken.around
-  refine store_typed laws cov well once rooted restored.same changed (quiet_shape changed) separate lookups apart
-    (fun z hz => ?_) fun z hz d c ty hd cap hty => ?_
+  refine store_typed laws cov well once rooted restored.same changed (quiet_shape changed) separate lookups
+    (fun z hz => PhysicalApart.of_place (apart z hz)) (fun z hz => ?_) fun z hz d c ty hd cap hty => ?_
   · obtain ⟨c, rty, ⟨p, hp, over⟩, there, parts, leads, _⟩ := source z hz
     obtain ⟨el, mem⟩ := (named_typed there).1 p hp
     exact ⟨(p, el), over, parts _ mem, leads _ mem⟩
