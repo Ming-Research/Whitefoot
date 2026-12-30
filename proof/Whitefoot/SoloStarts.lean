@@ -1,5 +1,5 @@
 import Whitefoot.SiteWithdrawal
-import Whitefoot.StateCallsAgree
+import Whitefoot.DescribeProof.Returns.Signature
 import Whitefoot.DescribeProof.CallEdges
 import Whitefoot.DescribeProof.StartEdges
 import Whitefoot.DescribeProof.Forms.Coded
@@ -184,6 +184,126 @@ theorem retained_regions {σ : StateSetting} (info : CallInfo σ) (x : String)
 
 #print axioms retained_regions
 
+private def Retained (a b : Option (List ComparedPart)) : Prop :=
+  ∀ refs, b = some refs → ∃ kept, a = some kept ∧ kept.Sublist refs
+
+private theorem same_input {α : Type} {input : Option α}
+    {f g : α → Option (List ComparedPart)}
+    (next : ∀ x, Retained (f x) (g x)) :
+    Retained (input >>= f) (input >>= g) := by
+  cases input with
+  | none => intro refs h; cases h
+  | some x => exact next x
+
+private theorem groups_retained {α β : Type} (xs : List α)
+    (f g : α → β) (l r : β → Option (List ComparedPart))
+    (one : ∀ x, Retained (l (f x)) (r (g x))) :
+    ∀ groups, (xs.map g).mapM r = some groups →
+      ∃ kept, (xs.map f).mapM l = some kept ∧ kept.flatten.Sublist groups.flatten := by
+  induction xs with
+  | nil =>
+    intro groups h
+    cases h
+    exact ⟨[], rfl, List.Sublist.refl _⟩
+  | cons x xs ih =>
+    intro groups h
+    rw [List.map_cons, List.mapM_cons] at h
+    obtain ⟨a, ha, h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨as, has, h⟩ := Option.bind_eq_some_iff.mp h
+    cases h
+    obtain ⟨b, hb, sub⟩ := one x a ha
+    obtain ⟨bs, hbs, rest⟩ := ih as has
+    refine ⟨b :: bs, ?_, ?_⟩
+    · rw [List.map_cons, List.mapM_cons, hb, hbs]
+      rfl
+    · rw [List.flatten_cons, List.flatten_cons]
+      exact sub.append rest
+
+private theorem resolve_groups {α β : Type} (xs : List α)
+    (f g : α → β) (l r : β → Option (List ComparedPart))
+    (one : ∀ x, Retained (l (f x)) (r (g x))) :
+    Retained (do let gs ← (xs.map f).mapM l; return gs.flatten)
+      (do let gs ← (xs.map g).mapM r; return gs.flatten) := by
+  intro refs found
+  obtain ⟨groups, made, eq⟩ := Option.bind_eq_some_iff.mp found
+  cases eq
+  obtain ⟨kept, hk, sub⟩ := groups_retained xs f g l r one groups made
+  exact ⟨kept.flatten, Option.bind_eq_some_iff.mpr ⟨kept, hk, rfl⟩, sub⟩
+
+private theorem paths_retained (rows : List (List ComparedPart))
+    (locate : ObservationPath → Option (List ComparedPart))
+    {xs ys : List ObservationPath} (order : xs.Sublist ys) :
+    Retained (do let cs ← xs.mapM locate; return (rows ++ cs).flatten)
+      (do let cs ← ys.mapM locate; return (rows ++ cs).flatten) := by
+  have walk : ∀ cs, ys.mapM locate = some cs →
+      ∃ ds, xs.mapM locate = some ds ∧ ds.flatten.Sublist cs.flatten := by
+    induction order with
+    | slnil =>
+      intro cs h
+      exact ⟨cs, h, List.Sublist.refl _⟩
+    | cons x _ ih =>
+      intro cs h
+      rw [List.mapM_cons] at h
+      obtain ⟨a, _, h⟩ := Option.bind_eq_some_iff.mp h
+      obtain ⟨as, has, h⟩ := Option.bind_eq_some_iff.mp h
+      cases h
+      obtain ⟨ds, hd, sub⟩ := ih as has
+      refine ⟨ds, hd, ?_⟩
+      rw [List.flatten_cons]
+      exact sub.trans (List.sublist_append_right _ _)
+    | cons₂ x _ ih =>
+      intro cs h
+      rw [List.mapM_cons] at h
+      obtain ⟨a, ha, h⟩ := Option.bind_eq_some_iff.mp h
+      obtain ⟨as, has, h⟩ := Option.bind_eq_some_iff.mp h
+      cases h
+      obtain ⟨ds, hd, sub⟩ := ih as has
+      refine ⟨a :: ds, ?_, ?_⟩
+      · rw [List.mapM_cons, ha, hd]
+        rfl
+      · rw [List.flatten_cons, List.flatten_cons]
+        exact (List.Sublist.refl _).append sub
+  intro refs found
+  obtain ⟨cs, hc, eq⟩ := Option.bind_eq_some_iff.mp found
+  cases eq
+  obtain ⟨ds, hd, sub⟩ := walk cs hc
+  refine ⟨(rows ++ ds).flatten, ?_, ?_⟩
+  · rw [hd]
+    rfl
+  · rw [List.flatten_append, List.flatten_append]
+    exact (List.Sublist.refl _).append sub
+
+/-- Resolve both comparisons in the store of the passed arguments.
+Each formal loses only its trailing contract observations. -/
+theorem retained_parts {σ : StateSetting} (info : CallInfo σ) {decl : EntrySig σ}
+    (formed : decl.formed = true) (same : info.sig.params = decl.params)
+    (s : Store) (args : List (RootEntry σ.toRelSetting)) :
+    ∀ refs, comparisonParts σ info.sig s args = some refs →
+      ∃ kept, comparisonParts σ info.withoutPosts.sig s args = some kept ∧ kept.Sublist refs := by
+  obtain ⟨old, left⟩ := DescribeProof.Returns.comparison_inputs formed same
+  obtain ⟨new, right⟩ := DescribeProof.Returns.comparison_inputs
+    (other := info.withoutPosts.sig) formed same
+  change Retained (comparisonParts σ info.withoutPosts.sig s args)
+    (comparisonParts σ info.sig s args)
+  unfold comparisonParts
+  dsimp only
+  rw [old.known, new.known, left, right]
+  apply resolve_groups
+  intro p
+  dsimp only
+  rw [retained_formal]
+  apply same_input
+  intro e
+  apply same_input
+  intro ty
+  apply same_input
+  intro rows
+  apply paths_retained
+  simp only [FormalReads.regions, List.filter_nil, List.map_nil, List.append_nil]
+  exact List.sublist_append_left _ _
+
+#print axioms retained_parts
+
 /-- Keep the order of the comparison, including the entire suffix of
 by-value accesses. No symmetry of compatibility is needed. -/
 theorem separated_retained {small large : List ComparedPart}
@@ -209,12 +329,11 @@ theorem compared_without_posts {σ : StateSetting} {st : State σ} {info : CallI
       (placeUnder σ st v e.root e.path).map fun p =>
         ({ argument := e.argument, place := p, writes := e.consumes } : ComparedPart)) = some values)
     (checked : comparedApart σ info.sig s params values = true)
-    (retain : ∀ refs, comparisonParts σ info.sig s params = some refs →
-      ∃ kept, comparisonParts σ info.withoutPosts.sig s params = some kept ∧ kept.Sublist refs) :
+    {decl : EntrySig σ} (formed : decl.formed = true) (same : info.sig.params = decl.params) :
     callCompared σ st info.withoutPosts v s params = true := by
   unfold comparedApart at checked
   obtain ⟨refs, found, apart⟩ := (Option.any_eq_true _ _).mp checked
-  obtain ⟨kept, resolved, order⟩ := retain refs found
+  obtain ⟨kept, resolved, order⟩ := retained_parts info formed same s params refs found
   unfold callCompared
   apply (Option.any_eq_true _ _).mpr
   refine ⟨values, places, ?_⟩

@@ -37,6 +37,23 @@ private theorem node_types (ps : List (String × σ.Ty × Bool)) (x : String) :
       simp only [List.flatMap_cons, paramNodes, h, List.cons_append, List.nil_append, List.find?_cons]
     all_goals repeat' first | exact ih | rfl | split
 
+/-- The same declared parameter list fixes the formal bindings and the
+types read by position evaluation even when a call omits guarantees. -/
+theorem comparison_inputs (formed : sig.formed = true) (same : other.params = sig.params) :
+    EntryShape σ other sig.params (entryRoots σ other) ∧
+    frozenIndex (entryRoots σ other) = frozenIndex (entryRoots σ sig) := by
+  have entry := entryRoots_shape formed
+  have call := shape_for formed same
+  have types : (entryRoots σ other).tyOf = (entryRoots σ sig).tyOf := by
+    funext x
+    unfold State.tyOf State.node?
+    rw [call.nodes, entry.nodes]
+    exact node_types _ x
+  refine ⟨call, ?_⟩
+  funext store memo reads t
+  unfold frozenIndex
+  rw [types]
+
 private theorem map_groups {α β γ : Type} (xs : List α) (f g : α → β) (l r : β → Option γ)
     (same : ∀ x ∈ xs, l (f x) = r (g x)) :
     (xs.map f).mapM l = (xs.map g).mapM r := by
@@ -56,12 +73,7 @@ theorem comparison_signature (formed : sig.formed = true) (same : other.params =
     (s : Store) (params : List (RootEntry σ.toRelSetting)) :
     comparisonParts σ other s params = comparisonParts σ sig s params := by
   have entry := entryRoots_shape formed
-  have call := shape_for formed same
-  have types : (entryRoots σ other).tyOf = (entryRoots σ sig).tyOf := by
-    funext x
-    unfold State.tyOf State.node?
-    rw [call.nodes, entry.nodes]
-    exact node_types _ x
+  obtain ⟨call, eval⟩ := comparison_inputs formed same
   unfold comparisonParts
   dsimp only
   congr 1
@@ -90,11 +102,6 @@ theorem comparison_signature (formed : sig.formed = true) (same : other.params =
     exact base
   dsimp only
   rw [d]
-  -- Regions also receive the evaluator as a function, without a term.
-  have eval : frozenIndex (entryRoots σ other) = frozenIndex (entryRoots σ sig) := by
-    funext store memo reads t
-    unfold frozenIndex
-    rw [types]
   rw [eval]
   rfl
 
