@@ -1,86 +1,79 @@
-import Whitefoot.ReadProgram.Plain
+import Whitefoot.ReadProgram.CallableLaws
+import Whitefoot.ReadProgram.RecordOrigins
+import Whitefoot.ReadProgram.BindingNames
+import Whitefoot.TypeProof.Calls
+import Whitefoot.DescribeProof.Forms.Params
 
-namespace Kernel.ReadProgram
-attribute [local irreducible] project
-local instance namedSigEq : DecidableEq Ty := Ty.decEq
-variable {g : Given} {std : Modules.DirId} {p : SourceProgram}
+namespace Kernel.ReadProgram.Declarations
+open Header
 
-theorem function_parameters (ok : (reader g std).Accepts p)
-    {f : Fn Ty RelClause} (mem : f ∈ (project g p).calls.functions) :
-    (f.boundary.params.map (·.name)).Nodup ∧
-    (f.boundary.params.map (·.name)).all plainParam = true := by
-  rw [(functions_read (calls_read ok)).1] at mem
-  rcases List.mem_append.mp mem with own | app
-  · obtain ⟨c,listed,got⟩ := List.mem_filterMap.mp own
-    have unique := callable_names ok listed
-    have plain := callable_plain ok listed
-    unfold Built.hostFn at got
-    split at got <;> obtain ⟨_,bd,rfl⟩ := Option.map_eq_some_iff.mp got <;>
-      rw [(boundary_parameters bd).1,List.map_map] at unique plain <;> exact ⟨unique,plain⟩
-  · obtain ⟨⟨a,s⟩,used,rfl⟩ := List.mem_map.mp app
-    rw [(parallelSource (projected ok).1).2.1] at used
-    obtain ⟨names,plain,_⟩ := applied_params (outer_application used)
-    exact ⟨names,plain⟩
+theorem pieceWords {s : Spread} {k : Nat} {u : Piece} {d : Tree} (h : u.tree s k = some d) :
+    d.tokens.map token = u.out.toks.map token := by
+  unfold Piece.tree at h
+  split at h
+  · rename_i known got
+    split at h
+    · cases h
+      rw [((recognitionExact _ _).1 known _ got).2]
+      conv => rhs; rw [← indexed_second u.out.toks]
+      rw [List.map_map,List.map_map]
+      rfl
+    · cases h
+  · cases h
 
-theorem signatures_agree (ok : (reader g std).Accepts p) :
-    let r := project g p
-    signaturesAgree r.calls.points.bodies.prog r.calls.functions r.mapping = true := by
-  apply List.all_eq_true.mpr
-  intro i _
-  dsimp only
-  split
-  · rename_i b f get fn
-    obtain ⟨params,results⟩ := signature_at ok get fn
-    have nd := (function_parameters ok (List.mem_of_find?_eq_some fn)).1
-    exact Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr
-      ⟨decide_eq_true nd,decide_eq_true params⟩,decide_eq_true results.symm⟩
-  · rfl
+private theorem fromPiece {b : Parts} {i : Modules.Inst} {m : Modules.ModId} {file : Modules.FileId}
+    {d : Modules.DeclView} {s : Spread} {k : Nat} {t : Tree} {ks : List Tree}
+    (node : declarationNode b.trees file d = some (.node "fn_decl" ks))
+    (sh : Shapes (.ref "fn_decl") [.node "fn_decl" ks])
+    (tree : (pieceOf b i m file d).tree s k = some t) :
+    ∃ mode, stream (some mode) (.node "fn_decl" ks) = stream none t := by
+  have valid := (piece_tree tree).2.1
+  rw [(piece_tree tree).1] at valid
+  have eq := pieceWords tree
+  unfold pieceOf at valid eq
+  dsimp only at valid eq
+  split at valid
+  · rename_i n σ ρ φ found args fns
+    have same := Option.some.inj (found.symm.trans node)
+    subst n
+    rw [node,args,fns] at eq
+    obtain ⟨a,b',gs,l,ps,r,ar,rs,es,tail,rfl,ha,hb,_⟩ := openFn sh
+    have witness : ∃ mode : Header.Mode, t.tokens.map token =
+        (named mode.setting (.node "fn_decl" (.leaf a :: .leaf b' ::
+          (gs ++ .leaf l :: (ps ++ .leaf r :: .leaf ar :: (rs ++ .node "effects" es :: tail)))))
+          .ident (.lower,b.name i)).toks.map token := by
+      exact ⟨⟨_, b, rfl, rfl⟩, eq⟩
+    obtain ⟨mode,out⟩ := witness
+    refine ⟨mode,?_⟩
+    rw [stream,stream,out]
+    rw [namedStream mode a b' _ _ ha hb,namedStream mode a b' _ _ ha hb]
+  · exact absurd rfl valid
 
-theorem target_names (ok : (reader g std).Accepts p) {caller : String} {off : Nat} {t : CallTarget}
-    (found : ((reader g std).params p).target caller off = some t) :
-    (t.params.map Prod.fst).Nodup ∧ (t.params.map Prod.fst).all plainParam = true := by
-  cases kind : t.kind with
-  | supplied =>
-    obtain ⟨_,_,_,_,_,params,applied⟩ := supplied_lookup ok found kind
-    rw [params,List.map_map]
-    exact ⟨(applied_params applied).1,(applied_params applied).2.1⟩
-  | host =>
-    obtain ⟨c,atName,_,_,_,_,_,bd,h,params,_⟩ := host_lookup ok found kind
-    have plain := callable_plain ok (List.mem_of_find?_eq_some atName)
-    rw [(boundary_parameters h).1,List.map_map] at plain
-    refine ⟨host_names ok found kind,?_⟩
-    rw [params,List.map_map]
-    exact plain
+theorem names {g : Given} {p : SourceProgram} (t : Tree) (mem : t ∈ (builtOf g p).source.decls)
+    (fn : t.prod = "fn_decl") (c : Callable) (found : (builtOf g p).callable? (readFn t).name = some c) :
+    c.params.map Prod.fst = (readFn t).params ∧ c.results.map Prod.fst = (readFn t).results := by
+  obtain ⟨c',hc,_,_,_,m,file,d,k,defn,tree,ps,rs⟩ := callable mem fn
+  cases Option.some.inj (hc.symm.trans found)
+  have info : d ∈ ((ReadRecords.readProgram p).view file).decls ∧ d.kind = .func := by
+    cases e : c.inst.fn with
+    | prel => rw [e] at defn; contradiction
+    | decl =>
+      rw [e] at defn
+      obtain ⟨_,_,hd,_,kind,_⟩ := L3.definitionRecord defn
+      exact ⟨hd,kind⟩
+  obtain ⟨n,origin,good,_,_,data⟩ := recordOrigin info.1
+  obtain ⟨prod,w,outer,params,results⟩ := data info.2
+  obtain ⟨ks,rfl⟩ := FormsProof.node_of_prod (by decide) prod
+  obtain ⟨ls,rfl⟩ := FormsProof.node_of_prod (by decide) fn
+  obtain ⟨mode,eq⟩ := fromPiece (b := (builtOf g p).parts) origin good.shapes tree
+  have valid : Valid (.node "fn_decl" ks) := fun t ht => Bool.or_eq_true_iff.mpr (.inl (good.tokens t ht))
+  obtain ⟨start,_,input⟩ := analyze (some mode) w valid good.shapes (by intro h; cases h)
+  have ready := derived g p _ mem
+  obtain ⟨_,_,output⟩ := analyze none w ready.tokens ready.shapes (by rw [← eq]; exact fun _ => start)
+  rw [eq,output] at input
+  have equal := separate _ _ _ _ input.symm
+  have projection := (analyze (some mode) w valid good.shapes (by intro h; cases h)).2.1
+  rw [ps,rs,params,results]
+  exact ⟨(congrArg Prod.fst projection).trans equal.1,(congrArg Prod.snd projection).trans equal.2⟩
 
-theorem declaration_plain (ok : (reader g std).Accepts p) {caller : String} {off : Nat} {t : CallTarget}
-    (found : ((reader g std).params p).target caller off = some t) :
-    ∀ x ∈ t.params.map (·.1), referentBinding x = none ∧ declaredInBody x = false ∧ isEntryName x = false := by
-  intro x hx
-  have h := List.all_eq_true.mp (target_names ok found).2 x hx
-  simp only [plainParam,Bool.and_eq_true,Option.isNone_iff_eq_none,Bool.not_eq_true'] at h
-  exact ⟨h.1.1.1,h.1.1.2,h.1.2⟩
-
-theorem closes_by_value (ok : (reader g std).Accepts p) {caller : String} {off : Nat} {t : CallTarget}
-    {sig : EntrySig ((reader g std).setting p)} {ty : ((reader g std).setting p).Ty}
-    {written : List ((reader g std).setting p).Ty}
-    (found : ((reader g std).params p).target caller off = some t)
-    (read : (reader g std).declaration p t.name = some (sig,ty,written)) (close : t.closes = true) :
-    ∀ q ∈ sig.params, q.2.2 = false := by
-  cases kind : t.kind with
-  | host =>
-    obtain ⟨_,_,_,_,_,_,no,_⟩ := host_lookup ok found kind
-    rw [no] at close
-    contradiction
-  | supplied =>
-    obtain ⟨a,s,_,_,which,params,applied⟩ := supplied_lookup ok found kind
-    have all := (applied_params applied).2.2 (eq_of_beq (which.symm.trans close))
-    intro q hq
-    have mode := List.mem_map_of_mem (f := fun x => x.2.2) hq
-    rw [(selected_modes ok found read).2,params,List.map_map] at mode
-    obtain ⟨x,mem,eq⟩ := List.mem_map.mp mode
-    rw [← eq]
-    change (x.mode != .owned) = false
-    rw [all x mem]
-    rfl
-
-end Kernel.ReadProgram
+end Kernel.ReadProgram.Declarations

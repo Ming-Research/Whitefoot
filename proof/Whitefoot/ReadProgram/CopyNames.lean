@@ -1,5 +1,5 @@
 import Whitefoot.ReadProgram.Remaining
-import Whitefoot.ReadProgram.BindingNames
+import Whitefoot.ReadProgram.AcceptedBindings
 import Whitefoot.SourceCopies
 
 namespace Kernel.ReadProgram

@@ -1,4 +1,4 @@
-import Whitefoot.ReadProgram.BindingNames
+import Whitefoot.ReadProgram.AcceptedBindings
 
 namespace Kernel.ReadProgram
 attribute [local irreducible] project

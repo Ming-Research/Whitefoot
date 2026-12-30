@@ -834,29 +834,43 @@ atomic binding. -/
 def referentPlaceAt (f : SourceFn) (pos : SPos) (r : String) : Option ReferentPlace :=
   referentWithin f (fnPositions f) ((fnPositions f).length + 1) pos r
 
-/-- Follow copies of a reference back to the selector that formed it.
-A match payload or a further projection takes a different place. -/
-def bindingSelector (storage : Tree → Option SelectorCells) (f : SourceFn) : Nat → String → Option RunSelector
-  | 0, _ => none
-  | n+1, r => do
-    let (pos, p, []) ← referenceSource f (fnPositions f) r | none
-    if let some d := descriptorBorrow? storage p then return d.selector
-    let [.node "pbase" [.leaf y], step] := p.kids | none
-    guard (isReferentStep step)
-    bindingSelector storage f n (← (scopeAt f pos).lookup y.text)
+/-- Correct the owner at each binding in turn. The suffix below a
+dereference belongs to the current formation. Only the preceding path
+comes from the earlier reference. Intervals contribute no wildcard step. -/
+def bindingOwner (storage : Tree → Option SelectorCells) (f : SourceFn) :
+    Nat → String → (path : SPath) → Option ({p : SPath // p ⊆ path} × Bool)
+  | 0, _, _ => none
+  | n+1, r, path => do
+    let (pos, p, payload) ← referenceSource f (fnPositions f) r
+    let .node "pbase" [.leaf y] :: steps := p.kids | none
+    let through := steps.head?.any isReferentStep
+    let below := if through then steps.drop 1 else steps
+    let suffix ← wildPath below
+    let split := path.length - (suffix.length + payload.length)
+    let prior := if through then
+        ((scopeAt f pos).lookup y.text).bind fun base => bindingOwner storage f n base (path.take split)
+      else none
+    let d := descriptorBorrow? storage p
+    guard (prior.isSome || d.isSome)
+    let head := prior.map Prod.fst |>.getD ⟨path.take split, fun _ h => h⟩
+    let tail : {t : SPath // t ⊆ path.drop split} := match d.map DescriptorBorrow.selector with
+      | none => ⟨_,fun _ h => h⟩
+      | some (.page _) => ⟨_,List.Subset.trans (List.dropLast_subset _) (List.dropLast_subset _)⟩
+      | some _ => ⟨_,List.dropLast_subset _⟩
+    let ends := below.getLast?.any fun s => hasNode s.kids "range_tail"
+    let elements := payload.isEmpty && (d.isSome || ends || (below.isEmpty && prior.any Prod.snd))
+    return (⟨head.val ++ tail.val, by
+      intro x mem
+      rw [← List.take_append_drop split path]
+      exact List.mem_append.mpr ((List.mem_append.mp mem).imp (fun h => head.property h) (fun h => tail.property h))⟩, elements)
 
-/-- Remove the descriptor suffix from the wildcard path. The reference
-selects elements of this owner, just as a bracketed interval does. -/
+/-- Use the stable root and retain every ordinary step along its path. -/
 def selectedReferent (storage : Tree → Option SelectorCells) (f : SourceFn) (pos : SPos) (r : String) :
     Option ReferentPlace :=
   (referentPlaceAt f pos r).map fun rp =>
-    match bindingSelector storage f (fnPositions f).length r with
+    match bindingOwner storage f (fnPositions f).length r rp.path with
     | none => rp
-    | some sel =>
-      let path := match sel with
-        | .page _ => rp.path.dropLast.dropLast
-        | _ => rp.path.dropLast
-      { rp with path, run := true, elements := true }
+    | some (path,elements) => { rp with path := path.val, run := true, elements }
 
 theorem selectedReferent_source {storage : Tree → Option SelectorCells} {f : SourceFn} {pos : SPos}
     {r : String} {rp : ReferentPlace} (h : selectedReferent storage f pos r = some rp) :
@@ -865,13 +879,9 @@ theorem selectedReferent_source {storage : Tree → Option SelectorCells} {f : S
   refine ⟨old, hit, ?_⟩
   split at eq
   · cases eq; exact ⟨rfl, fun _ mem => mem⟩
-  · rename_i sel _
+  · rename_i path elements _
     cases eq
-    refine ⟨rfl, ?_⟩
-    cases sel
-    · exact List.dropLast_subset _
-    · exact List.dropLast_subset _
-    · exact List.Subset.trans (List.dropLast_subset _) (List.dropLast_subset _)
+    exact ⟨rfl,path.property⟩
 
 /-- The root the reference binding `r` refers to at a position, where it
 refers to the whole of one: a path below the reference is then the same path

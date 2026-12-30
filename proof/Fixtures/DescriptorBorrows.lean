@@ -36,7 +36,7 @@ def walk (prm : RowParams) (a : Tree) (tape : Tape MT) : Option (Kind MT) :=
   let types : SourceTypes MT :=
     { literal := fun _ => some word, truth := word, row := fun _ _ _ => none,
       construction := fun _ => none, runs := fun _ _ => none }
-  match StateT.run (Walk.atom types cells prm default names 32 a) tape with
+  match Walk.run (Walk.atom types cells prm default names 32 a) tape with
   | .ok (k, []) => some k
   | _ => none
 
