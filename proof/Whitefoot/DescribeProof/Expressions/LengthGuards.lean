@@ -12,7 +12,7 @@ a plain reference, so neither act adds a range.
 
 namespace Kernel.DescribeProof
 
-open FormsProof Formed StateProof StateProof.Growing
+open FormsProof Formed StateProof StateProof.Growing StateProof.ValueActs StateProof.Extend
 
 variable {σ : StateSetting} {st : State σ} {root ver name site : String} {ty : σ.Ty}
 
@@ -42,18 +42,61 @@ theorem KeepsCounts.atomic (laws : StateLaws σ) (well : st.WellFormed = true)
     trivial
   · exact counts ⟨r, []⟩ h ((off ⟨r, []⟩ eq).symm.trans got)
 
-theorem OperandCount.plain (laws : StateLaws σ) (well : st.WellFormed = true)
-    (formed : (Act.form name root [] ty none).formedIn st = true) :
-    OperandCount st [.form name root [] ty none] name := by
+theorem OperandCount.plain {path : SPath} (laws : StateLaws σ) (well : st.WellFormed = true)
+    (formed : (Act.form name root path ty none).formedIn st = true) :
+    OperandCount st [.form name root path ty none] name := by
   intro a b prior out _ _ w _ _ h value
   obtain ⟨t, canon, node, _, _, cond, choice, plain⟩ := KnownReferents.formed_ref formed
   have after := ((transfersExtend σ (fun _ _ => false) laws).2.1 st _ well formed).2
-  change contentIn (evalAll σ w (st.perform (.form name root [] ty none)))
-    ((st.perform (.form name root [] ty none)).canon name) = some h at value
+  change contentIn (evalAll σ w (st.perform (.form name root path ty none)))
+    ((st.perform (.form name root path ty none)).canon name) = some h at value
   rw [canon] at value
   cases h with
   | owned | ref => trivial
   | range => exact False.elim (KnownReferents.plain_not_range after node cond choice plain value _ _ _ rfl)
+
+theorem OperandCount.projected {ref : String} {path : SPath} (laws : StateLaws σ)
+    (well : st.WellFormed = true) (formed : (Act.refPart name ref path ty).formedIn st = true) :
+    OperandCount st [.refPart name ref path ty] name := by
+  intro a b prior out _ _ w _ _ h value
+  let T := st.perform (.refPart name ref path ty)
+  let ts := (st.targetsOf st.nodes.length ref).filterMap (st.partTarget (st.canon ref) (path.canonical st.canon))
+  have after : T.WellFormed = true := (RootTypes.perform_wf laws (wellFormed_iff.1 well) formed).wellFormed
+  simp only [Act.formedIn, Bool.and_eq_true] at formed
+  have fresh := fresh_name formed.1.1.1.1.1
+  have node : T.node? name = some ⟨name, .val (.ref ts), ty⟩ := by
+    change (st.addValue name (.ref ts) ty).node? name = _
+    unfold State.node?
+    rw [addValue_nodes]
+    exact addNode_node?_self st name _ ty fresh.new
+  change contentIn (evalAll σ w T) (T.canon name) = some h at value
+  rw [KnownReferents.node_alias (wellFormed_iff.1 after) node] at value
+  cases h with
+  | owned | ref => trivial
+  | range =>
+    have got := val_content after (node?_mem node).1 rfl value
+    unfold nodeContent at got
+    dsimp only at got
+    split at got
+    · next t selected =>
+      apply False.elim
+      refine KnownReferents.projection_not_range (st := T) ?_ got
+      obtain ⟨parent, _, eq⟩ := List.mem_filterMap.1 (List.mem_of_find?_eq_some selected)
+      unfold State.partTarget at eq
+      obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 eq
+      cases parent.capture <;> first | exact .inl rfl | exact .inr ⟨_, _, rfl⟩
+    · cases got
+
+theorem OperandCount.forming (laws : StateLaws σ) (well : st.WellFormed = true)
+    {q : PlaceAt} {how : Option (Tree × MeasureRead)} {act : Act σ}
+    (made : q.forming name ty how = some act) (formed : act.formedIn st = true) :
+    OperandCount st [act] name := by
+  unfold PlaceAt.forming at made
+  split at made
+  · cases made
+    exact .plain laws well formed
+  · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 made
+    exact .projected laws well formed
 
 /-- All object bindings precede the guard. Each triple acts on the
 state left by the earlier handles, including aliases of one object. -/

@@ -67,6 +67,29 @@ theorem Holds.kept {st T : State σ} (k : NodesKept st T) {ver R : String} (h : 
   obtain ⟨x, t, ty, h1, h2, h3⟩ := h
   exact ⟨x, t, ty, k _ _ h1, k _ _ h2, h3⟩
 
+/-- Projecting through an existing range produces a location. An entries
+length is also a location, even when the selection itself is empty. -/
+theorem projection_not_range {t : RefTarget} {st : State σ} {w : SValuation} {name : String}
+    (kind : t.capture = .plain ∨ ∃ ref path, t.capture = .element ref path)
+    {rb es ks} (got : t.given σ w (evalAll σ w st) st.tyOf name = some (.range rb es ks)) : False := by
+  rcases kind with plain | ⟨ref, path, part⟩
+  · simp only [RefTarget.given, plain, Capture.isRun, Capture.mode?, Option.isSome_none,
+      Capture.isSaved, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte] at got
+    split at got
+    · obtain ⟨_, _, bad⟩ := Option.map_eq_some_iff.1 got
+      cases bad
+    · split at got
+      · obtain ⟨_, _, bad⟩ := Option.map_eq_some_iff.1 got
+        cases bad
+      · cases got
+  · have ne : (Capture.element ref path != .plain) = true := by simp
+    have off : (Capture.element ref path).isRun = false := rfl
+    simp only [RefTarget.given, part, off, ne, Capture.isSaved, Bool.false_eq_true, ↓reduceIte] at got
+    split at got
+    · cases got
+    · obtain ⟨_, _, bad⟩ := Option.map_eq_some_iff.1 got
+      cases bad
+
 /-- A single unconditional plain target cannot supply a range, even an empty one. -/
 theorem plain_not_range {st : State σ} (well : st.WellFormed = true)
     {name : String} {t : RefTarget} {ty : σ.Ty}
@@ -81,16 +104,8 @@ theorem plain_not_range {st : State σ} (well : st.WellFormed = true)
     unfold RefTarget.selected
     rw [cond, choice]
     rfl
-  simp only [nodeContent, List.find?_cons_of_pos selected, RefTarget.given, plain,
-    Capture.isRun, Capture.mode?, Option.isSome_none, Capture.isSaved, bne_self_eq_false,
-    Bool.false_eq_true, ↓reduceIte] at got
-  split at got
-  · obtain ⟨_, _, bad⟩ := Option.map_eq_some_iff.1 got
-    cases bad
-  · split at got
-    · obtain ⟨_, _, bad⟩ := Option.map_eq_some_iff.1 got
-      cases bad
-    · cases got
+  simp only [nodeContent, List.find?_cons_of_pos selected] at got
+  exact projection_not_range (st := st) (.inl plain) got
 
 /-- The state says of the bindings what the source does, and no reference is to
 one of them. -/
@@ -371,10 +386,10 @@ theorem declare_holds {st : State σ} {x r v ver y : String} {ts : List RefTarge
   rw [shape]
   exact ⟨setRoot_rootVer_self _ _ _, addNode_node?_self st ver _ ty fresh, addNode_kept st ver _ ty _ _ node⟩
 
-theorem formed_ref {st : State σ} {v R : String} {ty : σ.Ty} (hf : (Act.form v R [] ty none).formedIn st = true) :
-    ∃ t : RefTarget, (st.perform (.form v R [] ty none)).canon v = v ∧
-      (st.perform (.form v R [] ty none)).node? v = some ⟨v, .val (.ref [t]), ty⟩ ∧
-      t.root = R ∧ t.path = [] ∧ t.cond = [] ∧ t.choice = none ∧ t.capture = .plain := by
+theorem formed_ref {st : State σ} {v R : String} {ty : σ.Ty} {path : SPath} (hf : (Act.form v R path ty none).formedIn st = true) :
+    ∃ t : RefTarget, (st.perform (.form v R path ty none)).canon v = v ∧
+      (st.perform (.form v R path ty none)).node? v = some ⟨v, .val (.ref [t]), ty⟩ ∧
+      t.root = R ∧ t.path = path.canonical st.canon ∧ t.cond = [] ∧ t.choice = none ∧ t.capture = .plain := by
   simp only [Act.formedIn, Bool.and_eq_true] at hf
   have N := fresh_name hf.1.1
   cases hR : st.rootVer R with
@@ -382,9 +397,9 @@ theorem formed_ref {st : State σ} {v R : String} {ty : σ.Ty} (hf : (Act.form v
     have path := hf.1.2
     simp [State.referencePath, State.versionType, hR] at path
   | some vR =>
-    let t : RefTarget := { cond := [], root := R, ver := vR, path := [], projection := st.projectionOf R }
-    have made : st.perform (.form v R [] ty none) = st.addValue v (.ref [t]) ty := by
-      show st.formRef v R [] ty none = _
+    let t : RefTarget := { cond := [], root := R, ver := vR, path := path.canonical st.canon, projection := st.projectionOf R }
+    have made : st.perform (.form v R path ty none) = st.addValue v (.ref [t]) ty := by
+      show st.formRef v R path ty none = _
       unfold State.formRef
       rw [hR]
       rfl
