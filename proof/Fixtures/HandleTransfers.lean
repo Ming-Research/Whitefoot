@@ -39,10 +39,19 @@ private def transfer (text : String) : Option (Bool × Bool × Bool × Bool) := 
   let edges := symEdgesOf firstCaseParams params src f pt
   let code := srcCode firstCaseParams params src
   let here := (code.transfers firstCaseDerives).filter fun (q, _, _) => q == SPt.of pt
+  -- A stable parameter still has a reference operand. Read it before
+  -- reading the handle at its referent and opening the state [SHARE-2].
+  if text == "cell^" then
+    guard (here.any fun (_, st, acts) =>
+      st.isSome && match acts with
+        | .read _ "cell" [] :: .read _ root [] :: .atomic state .. :: .form _ formed [] _ none ::
+            .declare "value" binder .. :: _ =>
+          root == referentName "cell" && state == referentName binder && formed == state
+        | _ => false)
   return (path.through.isSome, !edges.isEmpty, !here.isEmpty, here.any fun (_, st, acts) =>
     st.isSome && acts.any fun | .read _ "k" [] => true | _ => false)
 
-#guard transfer "cell^" == some (true, false, false, false)
+#guard transfer "cell^" == some (true, true, true, false)
 #guard transfer "table[k^]" == some (false, true, true, true)
 
 open OwnFixture OwnCounter

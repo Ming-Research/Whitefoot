@@ -75,6 +75,8 @@ def siteOwing (src : Source) : Owing SourcePt (SPos × String) where
   owes pt := (sourceOwing src).owes pt.starter
   whole pt := (sourceOwing src).whole pt.starter
   place := (sourceOwing src).place
+  launches := (sourceOwing src).launches
+  joins := (sourceOwing src).joins
   starts := (sourceOwing src).starts
   near := (sourceOwing src).near
 
@@ -209,8 +211,8 @@ theorem lift {ctl : Control SourcePt} (plain : pt.caller = none) (h : Onward src
       rw [whole_plain h.2.2.1]
       exact whole
     | some _ =>
-      obtain ⟨entry, here, k, eq, new, more, whole⟩ := h.1
-      refine ⟨clear h.2.1.1 entry, here, k, eq, ?_, fun k' => ?_, ?_⟩
+      obtain ⟨entry, here, k, eq, new, more, whole, launch, near⟩ := h.1
+      refine ⟨clear h.2.1.1 entry, here, k, eq, ?_, fun k' => ?_, ?_, launch, near⟩
       · rw [owes_plain plain]
         exact new
       · rw [owes_plain plain, owes_plain h.2.2.1]
@@ -219,8 +221,8 @@ theorem lift {ctl : Control SourcePt} (plain : pt.caller = none) (h : Onward src
         exact whole
   | join n => exact ⟨clear h.2.1 h.1.1, h.1.2⟩
   | joinOne _ n =>
-    obtain ⟨here, k, eq, old, rest, whole⟩ := h.1
-    refine ⟨here, k, eq, ?_, fun k' => ?_, ?_⟩
+    obtain ⟨here, k, eq, old, rest, whole, near, join⟩ := h.1
+    refine ⟨here, k, eq, ?_, fun k' => ?_, ?_, near, join⟩
     · rw [owes_plain plain]
       exact old
     · rw [owes_plain plain, owes_plain h.2.1]
