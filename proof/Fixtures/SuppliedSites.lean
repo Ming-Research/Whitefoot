@@ -1,4 +1,5 @@
 import Whitefoot.Walk
+import Whitefoot.FrameHistory
 import Whitefoot.SiteLaunches
 import Fixtures.CallForms
 import Fixtures.ReadPrograms
@@ -305,9 +306,9 @@ private def sourceExecution (takeSite : Bool) : Option Bool := do
 /-- Follow the scheduled lifetime step itself. No other strand can
 supply the result, even when the close runs on a child. -/
 private def watchClose (c : LinkedSites) (env : Env) (started : Bool) :
-    Nat → Option Owned → Machine SourcePt → Option Owned
-  | 0, _, _ => none
-  | n + 1, seen, m => do
+    Nat → Option Owned → List (Machine SourcePt) → Machine SourcePt → Option Owned
+  | 0, _, _, _ => none
+  | n + 1, seen, prior, m => do
     match m.strands.find? (fun st => match st.pending with
       | .endOfLife _ (some _) :: _ => true
       | _ => false) with
@@ -324,10 +325,16 @@ private def watchClose (c : LinkedSites) (env : Env) (started : Bool) :
       let next ← stepAt c env m (.strand st.id)
       guard ((next.store.get? root).isNone &&
         next.store.get? dest == some (.owned (.agg false 1 (.full v .nil))))
-      watchClose c env started n (some v) next
+      let slot : FrameSlot := ⟨st.id, st.frames.tail.length, f.act⟩
+      let birth ← slot.born? (m :: prior)
+      let entered ← prior.reverse[birth]?
+      let first ← slot.frame? entered
+      guard (first.act == f.act && suppliedPoint? first.point == some (1, true) &&
+        slot.born? (next :: m :: prior) == some birth)
+      watchClose c env started n (some v) (m :: prior) next
     | none =>
       match (nextMachines c env m).head? with
-      | some next => watchClose c env started n seen next
+      | some next => watchClose c env started n seen (m :: prior) next
       | none =>
         let v ← seen
         guard (m.ended == some [.owned (Fixture.statusV 5)] &&
@@ -338,11 +345,28 @@ private def closeExecution (started : Bool) : Option Owned := do
   let env := CallForms.answering [(([], 0), Fixture.statusV 5)]
   let text := if started then CallForms.startedClose else CallForms.startedClose.replace "spawn " ""
   let c ← sourceProgram (text, CallForms.closePicks) env
-  watchClose c env started 200 none (Machine.start c)
+  watchClose c env started 200 none [] (Machine.start c)
 
 #guard [false, true].all fun started =>
   let result := closeExecution started
   result == some (CallForms.codeV 5) && result != some (CallForms.codeV 6)
+
+/-- Synthetic histories exercise the slot lookup alone. A suspended
+caller survives a push. Replacement and retirement both break the
+interval even if the old frame is subsequently installed verbatim. -/
+private def repeatedNumber : Bool :=
+  let f : Frame Nat := { point := 1, act := ([], 1), origin := [] }
+  let g := { f with act := ([], 2) }
+  let atStack := fun fs => ({ record := false, strands := [{ id := [], frames := fs }] } : Machine Nat)
+  let slot : FrameSlot := ⟨[], 0, f.act⟩
+  let first := atStack [f]
+  slot.born? [first] == some 0 &&
+    slot.born? [first, atStack [g, f], first] == some 0 &&
+    slot.born? [first, atStack [], first] == some 2 &&
+    slot.born? [first, atStack [g], first] == some 2 &&
+    slot.born? [atStack [], first] == none
+
+#guard repeatedNumber
 
 /-- Inspect the parent immediately before it launches the append. With no
 offsets or current targets the valuation and header lookup are unused. -/
