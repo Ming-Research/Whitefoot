@@ -628,7 +628,10 @@ for status in 404 410; do
         grep -q 'batch check record query failed' "$work/err" || fail 'wrong error for check-runs listing'
     ) || review_failed=1
 done
-for completed in null '"bad date"' '"2026-10-12T10:00:05Z"' '"2026-10-12T10:00:06Z"'; do
+jq '.[0].check_runs[0].completed_at = "2026-10-12T10:00:05Z"' "$work/unique-record" > "$FAKE_LOT/check-runs"
+decides 'published in the push second' push refs/heads/main "$main_push" '[]'
+expect 'published in the push second' false 'verified batch check'
+for completed in null '"bad date"' '"2026-10-12T10:00:06Z"'; do
     jq --argjson completed "$completed" '.[0].check_runs[0].completed_at = $completed' \
         "$work/unique-record" > "$FAKE_LOT/check-runs"
     (
@@ -701,7 +704,7 @@ decides 'only the earlier attempt has an artifact' push refs/heads/main "$main_p
 expect 'only the earlier attempt has an artifact' true 'without a verified batch check record'
 
 # A batch publishes even with publication off for lots. A hosted fallback
-# keeps version 1. Only the machine proof needs a hosted cache fill.
+# keeps version 1. Both kinds of proof need a hosted cache lookup.
 cp "$work/both-attempts" "$artifacts"
 cat > "$work/project/wf-agents.toml" <<'EOF'
 [pull_request]
@@ -717,7 +720,8 @@ jq '.[0].check_runs[0].output.text |= (fromjson |
     .runs = [.runs[0], {workflow:"proof.yml",run:104,attempt:1},
              {workflow:"design-readiness.yml",run:105,attempt:1}, .runs[1]] | tojson)' \
     "$work/unique-record" > "$work/hosted"
-jq '.[0].check_runs[0].output.text |= (fromjson | .version = 2 |
+jq '.[0].check_runs[0].completed_at = "2026-10-12T10:00:05.999Z" |
+    .[0].check_runs[0].output.text |= (fromjson | .version = 2 |
     .runs[1] = {workflow:"proof.yml",machine:"builder",call:"40c082383c485ac1948bc6dc56ed8356"} | tojson)' \
     "$work/hosted" > "$work/mixed"
 action_is() {
@@ -728,7 +732,7 @@ action_is() {
 cp "$work/hosted" "$FAKE_LOT/check-runs"
 decides 'hosted batch' push refs/heads/main "$main_push" '[]'
 expect 'hosted batch' false 'verified batch check'
-action_is proof.yml skip
+action_is proof.yml build
 cp "$work/mixed" "$FAKE_LOT/check-runs"
 decides 'machine proof with hosted checks' push refs/heads/main "$main_push" '[]'
 expect 'machine proof with hosted checks' false 'verified batch check'

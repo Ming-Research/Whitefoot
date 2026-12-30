@@ -266,9 +266,10 @@ program execution.
   [guide's convention](docs/guide/README.md#writing-examples). `make check-groups`
   lists the groups. On a push to `main`, `.github/lot-check.py` verifies the
   successful `wf-agents check` the App identified by `WF_AGENTS_APP_ID`
-  completed before the push. Lots publish it with `ci.full.publish_runs`
-  enabled and batches always publish it. Both use the manifest's first-parent
-  chain through the exact tip, including mends. Reuse requires the push base
+  completed in the same second as the push or earlier. Lots publish it with
+  `ci.full.publish_runs` enabled and batches always publish it. Each landing has the preceding
+  commit and the recorded work head as its parents. A batch can end with
+  one mend whose head and sole parent are the last landing. Reuse requires the push base
   and tip, manifest digest, ordered full workflow list and every hosted
   attempt's receipt to agree. Version 1 is all hosted. In version 2 only
   `proof.yml` may run on a machine, when declared in `ci.full.whole.workflows`
@@ -382,10 +383,10 @@ program execution.
   failed one; a newer one deletes those of the same work that it supersedes.
   `proof.yml` keeps a passed build of a run on main's ref, the check of a commit
   to merge included, but not a check before its turn. Formal checks start only
-  from builds `proof.yml` kept. A verified hosted check already ran on main's
-  ref. After a verified machine check, a push selected by `proof.yml` fills
-  a missing hosted build on one runner with only `lake build --wfail` and
-  keeps the build and module timings. Machine promotion is separate.
+  from builds `proof.yml` kept. After a verified hosted or machine check,
+  a push selected by `proof.yml` fills a missing hosted build on one runner
+  with only `lake build --wfail` and keeps the build and module timings.
+  A hosted save can fail with only a warning. Machine promotion is separate.
   A formal Lean check whose build is estimated at 300 s or more on one machine
   builds on eight; one last job puts their products together, runs the whole
   build and every other stage, and is the check's verdict. In a run the engine

@@ -127,7 +127,7 @@ The design tree's older change log is frozen in `archive/design-log.md`, and `ma
 - rejected: an agent proposed leaving the file in place and correcting only the comments and header; the architect rejected it for the owner, because the file would stay where agents write and nothing would notice an entry added again.
 
 ### decision branch-checks-share-one-merge-base
-The gate pins the shared base (merge base of origin/main and HEAD for branches, verified manifest base for lots and batches), checking the specification at each first-parent step to the tip.
+The gate pins the shared base (merge base of origin/main and HEAD for branches, verified manifest base for lots and batches) and checks the specification at each merge landing and any final mend.
 - replaced: Requiring every entry to have its recorded head as a second parent was on main; the overseer changed it for the owner, because a batch mend has one parent and still needs its own specification comparison.
 - replaced: Taking the specification archives' and the README translation's merge base with the local branch main was on main; the owner changed it, because a stale local main charged a branch that had merged newer origin/main with archives and log entries it never added.
 - replaced: Comparing the specification's readiness with origin/main's latest commit was on main; the owner changed it, because main's later changes then read as the branch's own and asked it for log entries it did not owe.
@@ -230,6 +230,7 @@ Gate and I/O hosts check a ready pull request's openings, reopenings and pushes,
 
 ### decision main-pushes-reuse-verified-batch-checks
 Main verifies the App's push record, digest, full workflow order and hosted receipts before reuse and accepts a machine result only for declared `proof.yml` on the configured SSH alias.
+- replaced: Requiring publication in an earlier second was on main; the owner changed it, because the engine publishes and pushes in succession and the record still has to match the exact base and tip.
 - replaced: Repeating design readiness on every push was on main; the overseer changed it for the owner, because the verified record already covers the exact tip, including mends.
 - replaced: Recognizing engine merges by a two-parent commit that kept its second parent's tree and a merged work-branch pull request was on main; the architect changed it for the owner, because the App's record ties the push's base and head to the successful workflow attempts used.
 - replaced: Running Gate and I/O hosts for every push to main was on main; the owner changed it, because the engine had already checked the merged commit by hand, and the push repeated the whole check for the same tree.
@@ -336,8 +337,8 @@ The backend tests of indexed marks and fields and the conformance walk's accept 
 The organization and Whitefoot limit the Actions cache to 60 GB with a monthly budget of 5 USD.
 - replaced: A 30 GB limit was on main; the owner changed it, because a divided Lean check could lose its starting build before the last job restored it and spend about 50 minutes rebuilding modules (data: `research/investigations/lean-cache-size/README.md`).
 
-### decision machine-proof-passes-fill-the-hosted-cache
-After a verified machine proof, a main push selected by `proof.yml` uses one hosted runner to build and keep the model and timings only when the matching formal build is missing.
+### decision verified-proofs-fill-the-hosted-cache
+After a verified hosted or machine proof, a main push selected by `proof.yml` uses one hosted runner to build and keep the model and timings only when the matching formal build is missing.
 - replaced: Running every proof stage and the cleanup test again on a push was on main; the overseer changed it for the owner, because the machine already judged the tip but its build is unavailable to hosted checks.
 
 ### decision lake-traces-files-read-during-elaboration

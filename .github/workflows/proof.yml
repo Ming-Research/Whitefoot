@@ -15,9 +15,9 @@
 # the specification, the model, the conformance cases, the bound context
 # example, this workflow or its scripts runs it on every
 # push, drafts included, so a covered rule or a compared case cannot change
-# without the model changing in the same work. On main a verified hosted run
-# already kept its build. A verified machine run left no GitHub cache, so one
-# runner builds and keeps the model if needed, without repeating the checks.
+# without the model changing in the same work. A machine run leaves no GitHub
+# cache and a hosted save can fail with only a warning. After either verified
+# result, main fills a missing build on one runner without repeating the checks.
 #
 # The Lake build directory, `proof/.lake`, is kept between runs under a name
 # that holds the Lean toolchain and lakefile and the Git tree of `proof/`. A run
@@ -204,10 +204,9 @@ jobs:
         run: |
           if [[ $GITHUB_EVENT_NAME == push && $GITHUB_REF == refs/heads/main ]]; then
             action=$(python3 -B .github/lot-check.py proof.yml)
-            case "$action" in
-              skip) echo "run=false" >> "$GITHUB_OUTPUT"; exit 0 ;;
-              build) echo "build_only=true" >> "$GITHUB_OUTPUT" ;;
-            esac
+            if [[ $action == build ]]; then
+              echo "build_only=true" >> "$GITHUB_OUTPUT"
+            fi
           fi
           if [ "${COMPARED:-true}" != true ]; then
             echo "This event is checked without a comparison."

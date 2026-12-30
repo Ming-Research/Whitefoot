@@ -253,9 +253,8 @@ PY
         cat "$work/push-$1-$2"
     }
     [ "$(push_scope push '')" = run=true ] || fail "an unverified push was not checked"
-    [ "$(push_scope push skip)" = run=false ] || fail "a hosted check was repeated"
     [ "$(push_scope push build)" = "build_only=true
-run=true" ] || fail "a machine pass did not request just a cache fill"
+run=true" ] || fail "a verified pass did not request just a cache fill"
     [ "$(push_scope workflow_dispatch build)" = run=true ] || fail "a manual check reused a record"
 )
 

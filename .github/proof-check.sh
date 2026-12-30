@@ -161,7 +161,7 @@
 # the last machine puts the products together, records what they hold and runs
 # the five stages over all of them.
 #
-# After a verified machine check, proof.yml sets WHITEFOOT_PROOF_BUILD_ONLY
+# After a verified check, proof.yml sets WHITEFOOT_PROOF_BUILD_ONLY
 # to true to populate the hosted cache with a complete build and its timings.
 #
 # .github/proof-sources.pl holds the reading of sources, imports and timings,
