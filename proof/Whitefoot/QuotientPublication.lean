@@ -1,3 +1,4 @@
+import Whitefoot.StateProof.Growing
 import Whitefoot.QuotientProof
 import Whitefoot.OpMeaning
 
@@ -427,5 +428,69 @@ theorem row_bounds {src : Source} (st : SiteState src) (name r : String) (args :
 
 #print axioms row_origin
 #print axioms row_bounds
+
+end Kernel.QuotientProof
+
+namespace Kernel.QuotientProof
+
+variable {σ : StateSetting} {f : Fact}
+
+private theorem before_value (st : State σ) (name : String) (v : SVal) (ty : σ.Ty)
+    (source : f.source = .row) (hit : f ∈ (st.addValue name v ty).facts) : f ∈ st.facts := by
+  rcases StateProof.Growing.addValue_facts_mem st name v ty hit with old | typed
+  · exact old
+  · cases source.symm.trans typed.2.1
+
+private theorem before_relations (name : String) (rels : List (Rel × Nat)) (st : State σ)
+    {c : RangeClause} (shape : f.stated = .range c)
+    (hit : f ∈ (rels.foldl (fun s (rel, i) =>
+      s.addFact s!"{name}:row{i}" [] (.rel rel) .row) st).facts) : f ∈ st.facts := by
+  induction rels generalizing st with
+  | nil => exact hit
+  | cons x xs ih =>
+    obtain ⟨rel, i⟩ := x
+    have prev := ih (st.addFact s!"{name}:row{i}" [] (.rel rel) .row) hit
+    rcases added prev with old | eq
+    · exact old
+    · rw [eq] at shape
+      cases shape
+
+/-- Ordinary application publishes type facts and relations. Reusing a
+prior application changes only aliases. -/
+theorem before_applyRow (st : State σ) (name r : String) (args : List String) (ty : σ.Ty)
+    {c : RangeClause} (source : f.source = .row) (shape : f.stated = .range c)
+    (hit : f ∈ (st.applyRow name r args ty).facts) : f ∈ st.facts := by
+  unfold State.applyRow at hit
+  split at hit
+  · rwa [StateProof.alias_facts] at hit
+  · exact before_value st name (.row r (args.map st.canon)) ty source
+      (before_relations name _ _ shape hit)
+
+theorem row_introduced {src : Source} (st : SiteState src) (name r : String) (args : List String)
+    (ty : (siteStateSetting src).Ty) (f : Fact) (c : RangeClause)
+    (source : f.source = .row) (shape : f.stated = .range c)
+    (hit : f ∈ (siteAct st (.row name r args ty)).facts) (newFact : f ∉ st.facts) :
+    ∃ occ row result,
+      readOccurrence (σ := siteStateSetting src) MT.ownedTy? st r args = some occ ∧
+      occ.op.select? (Inventory.of []) [] occ.targs occ.tys = some (row, result) ∧
+      f ∉ (st.perform (.row name r args ty)).facts ∧
+      f ∉ (st.perform (.own name (.owned result))).facts := by
+  have fresh : f ∉ (st.perform (.row name r args ty)).facts :=
+    fun mem => newFact (before_applyRow st name r args ty source shape mem)
+  cases read : readOccurrence (σ := siteStateSetting src) MT.ownedTy? st r args with
+  | none =>
+    simp only [siteAct, read] at hit
+    exact False.elim (fresh hit)
+  | some occ =>
+    cases selected : occ.op.select? (Inventory.of []) [] occ.targs occ.tys with
+    | none =>
+      simp only [siteAct, read, selected] at hit
+      exact False.elim (fresh hit)
+    | some pair =>
+      obtain ⟨row, result⟩ := pair
+      exact ⟨occ, row, result, rfl, selected, fresh,
+        fun mem => newFact (before_value st name .own (.owned result) source mem)⟩
+
+#print axioms row_introduced
 
 end Kernel.QuotientProof
