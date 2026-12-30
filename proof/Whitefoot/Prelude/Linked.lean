@@ -612,6 +612,53 @@ theorem linkDefinitions_at {inv : Inventory} {inputs : Inputs} {apps : List Appl
   obtain ⟨d', built, made⟩ := Option.bind_eq_some_iff.mp made
   exact ⟨app, selected, d', index, chose, built, (Option.some.inj made).symm⟩
 
+/-- A successful link has one definition per request, including requests
+that differ only in a type absent from the function boundary. -/
+theorem linkDefinitions_length {inv : Inventory} {inputs : Inputs} {apps : List Application}
+    {enter resume : Nat → P} {defs : List (Definition P)}
+    (h : linkDefinitions inv inputs apps enter resume = some defs) :
+    defs.length = apps.length := by
+  have count : ∀ (f : Application × Nat → Option (Definition P)) (xs : List (Application × Nat))
+      (ys : List (Definition P)), xs.mapM f = some ys → ys.length = xs.length := by
+    intro f xs
+    induction xs with
+    | nil =>
+      intro ys eq
+      cases Option.some.inj eq
+      rfl
+    | cons x xs ih =>
+      intro ys eq
+      rw [List.mapM_cons] at eq
+      obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.mp eq
+      obtain ⟨zs, rest, eq⟩ := Option.bind_eq_some_iff.mp eq
+      cases Option.some.inj eq
+      exact congrArg Nat.succ (ih zs rest)
+  unfold linkDefinitions at h
+  obtain ⟨_, _, linked⟩ := Option.bind_eq_some_iff.mp h
+  simpa using count _ apps.zipIdx defs linked
+
+/-- The execution inputs may change the rows and their release walks,
+but not which declaration a given index executes or where it starts. -/
+theorem linkDefinitions_same_instance {inv : Inventory} {left right : Inputs} {apps : List Application}
+    {enter resume : Nat → P} {ds es : List (Definition P)}
+    (l : linkDefinitions inv left apps enter resume = some ds)
+    (r : linkDefinitions inv right apps enter resume = some es)
+    {i : Nat} {d : Definition P} (hd : ds[i]? = some d) :
+    ∃ e, es[i]? = some e ∧ d.fn = e.fn ∧ d.entry = enter i ∧ e.entry = enter i := by
+  have bound : i < es.length := by
+    rw [linkDefinitions_length r, ← linkDefinitions_length l]
+    exact List.getElem?_eq_some_iff.mp hd |>.choose
+  have he := List.getElem?_eq_getElem bound
+  refine ⟨_, he, ?_⟩
+  obtain ⟨app, sel, orig, ha, hs, built, rfl⟩ := linkDefinitions_at l hd
+  obtain ⟨app', sel', orig', ha', hs', built', eq⟩ := linkDefinitions_at r he
+  cases Option.some.inj (ha.symm.trans ha')
+  cases Option.some.inj (hs.symm.trans hs')
+  rw [eq]
+  refine ⟨?_, (supply_stays built).at_, (supply_stays built').at_⟩
+  show { orig.fn with name := app.id } = { orig'.fn with name := app.id }
+  rw [(supply_stays built).same, (supply_stays built').same]
+
 /-- Recover the selected declaration and the row builder before the
 linker renamed the definition. The index is the one in the call point. -/
 theorem linkedDefinition {inv : Inventory} {inputs : Inputs} {start : P} {apps : List Application}
