@@ -264,7 +264,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- A place that fits type `T` and is a part of that type or a descriptor
 word [REF-1]. -/
-def Whole (d : RowContext C P Ty) (u : Store) (T : Ty) (Z : Place) : Prop :=
+def Whole (d : RowInput C P Ty) (u : Store) (T : Ty) (Z : Place) : Prop :=
   holdsFitExcept d.R.tc u T Z [] = true ∧ RowFormedStep.PlaceAt d.R.tc u (RowKept.startTy d) T Z
 
 /-- A placed position outside a constant is a part of a type or a word. -/
@@ -275,7 +275,7 @@ theorem placeAt_of_typed {tc : TypeCells Ty} {s : Store} {rt : Root → Option T
   · exact .inl (CallFill.address_of_typed nc typed)
   · exact .inr ⟨wordTyped_ty word, wordPos_of_typed nc word⟩
 
-variable {d : RowContext C P Ty}
+variable {d : RowInput C P Ty}
 
 theorem Whole.same {s u : Store} {T : Ty} {Z : Place} (r : u.root? Z.root = s.root? Z.root) (h : Whole d s T Z) :
     Whole d u T Z := by
@@ -374,7 +374,7 @@ theorem safe_of_protected {p q : Place} (h : RowKept.Protected p q) (c : p.cover
 
 /-- What holds at the boundary before an event of a node that begins no
 statement. -/
-structure Here (d : RowContext C P Ty) (pre : List (Ev Ty)) (e : Ev Ty) (post : List (Ev Ty)) (s : Store)
+structure Here (d : RowInput C P Ty) (pre : List (Ev Ty)) (e : Ev Ty) (post : List (Ev Ty)) (s : Store)
     (prior : List RowEvent) : Prop where
   split : d.node.evs = pre ++ e :: post
   cut : d.boundary pre s prior
@@ -446,7 +446,7 @@ theorem Here.reads_keep (H : Here d pre e post s prior) {u : Store} :
 /-- The state and the store after some operands of the event. Every root is
 as the boundary left it but those of own-mode bindings no longer live and of
 the names the body does not declare, an event's temporaries among them. -/
-structure Mid (d : RowContext C P Ty) (pre : List (Ev Ty)) (s : Store) (a : AState Ty) (u : Store) : Prop where
+structure Mid (d : RowInput C P Ty) (pre : List (Ev Ty)) (s : Store) (a : AState Ty) (u : Store) : Prop where
   restricts : FirstEvent.Restricts (d.captures pre).input a
   inv : RowOwners.RInv d.context a
   nodup : a.live.Nodup
@@ -508,7 +508,7 @@ theorem access_lookup (x : RowAccess d.toRowRun) {name : String} {sel : Sel}
   exact RowBinding.prefix_newest x.path (RowShares.access_claims x) d.f.act name get
 
 /-- The body's reference variables hold in `u` what they held in `s`. -/
-def RefsSame (d : RowContext C P Ty) (s u : Store) : Prop :=
+def RefsSame (d : RowInput C P Ty) (s u : Store) : Prop :=
   ∀ (n : String) (t : Ty), d.b.decl? n = some (t, .ref) →
     u.root? (.binding d.f.act n) = s.root? (.binding d.f.act n)
 
@@ -619,7 +619,7 @@ theorem source_stored {x : RowAccess d.toRowRun} {sa : SAccess Ty} (ev : x.atEve
 bindings `names` are live: a live binding, a named constant, a reached entry
 target or the open statement's state, or what the valid reference `p` goes
 through selects. -/
-inductive Near (d : RowContext C P Ty) (pre : List (Ev Ty)) (s : Store) (p : RPlace Ty) (names : List String) :
+inductive Near (d : RowInput C P Ty) (pre : List (Ev Ty)) (s : Store) (p : RPlace Ty) (names : List String) :
     Place → Prop where
   | live {n : String} (mem : n ∈ names) : Near d pre s p names (Place.binding d.f.act n)
   | constant (c : String) : Near d pre s p names ⟨.constant c, []⟩
@@ -631,7 +631,7 @@ inductive Near (d : RowContext C P Ty) (pre : List (Ev Ty)) (s : Store) (p : RPl
 
 /-- A root that is no binding of the activation, or a declared one that is
 live where the binding owns its value. -/
-def RootLive (d : RowContext C P Ty) (names : List String) (R : Root) : Prop :=
+def RootLive (d : RowInput C P Ty) (names : List String) (R : Root) : Prop :=
   ∀ n, R = .binding d.f.act n → (d.b.decl? n).isSome = true ∧ (d.b.isOwn n = true → n ∈ names)
 
 theorem RootLive.outside {names : List String} {q : Place} (h : outsideAct d.f.act q = true) :
@@ -891,7 +891,7 @@ theorem Here.value_at (H : Here d pre e post s prior) {a : AState Ty} {u : Store
 
 /-- What the value of an operand is: a literal's own, and at a place of type
 `t` one that fits `t`. -/
-def LeafGood (d : RowContext C P Ty) (l : Leaf Ty) (h : Option Held) : Prop :=
+def LeafGood (d : RowInput C P Ty) (l : Leaf Ty) (h : Option Held) : Prop :=
   (∀ v, l = .lit v → h = some (.owned v)) ∧
   ∀ w t, h = some w → leafTyped d.R.tc d.b t l = true → ∃ v m, w = .owned v ∧ fitsF d.R.tc m t v [] = true
 

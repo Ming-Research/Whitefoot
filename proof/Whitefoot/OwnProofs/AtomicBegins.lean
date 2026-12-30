@@ -42,7 +42,7 @@ theorem declared (reach : R.run.Reached m) (agreed : R.run.AgreedRun m) (run : R
   have only' : d.node.evs = [.atomicBegin x h gd] := only
   obtain ⟨ac, mem, nonread, place⟩ := written
   obtain ⟨y, rfl⟩ := SelectionKept.access_of d.toRowRun (show ac ∈ RowEvent.accesses d.toRowRun.events from mem)
-  obtain ⟨z, begun, written, _⟩ := (RowShares.begin_write d.toRowContext only' y nonread).1
+  obtain ⟨z, begun, written, _⟩ := (RowShares.begin_write d.toRowContext.toInput only' y nonread).1
   obtain ⟨i, held, bound⟩ := names.each z begun
   have capture : beginCapture R.code m st = some (f, store, hd.held o) := by
     have ran : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok store evs (.atomicBegin o hd n) := res
@@ -87,7 +87,7 @@ theorem written_for (reach : R.run.Reached m) (agreed : R.run.AgreedRun m) (run 
   obtain ⟨z, begun, bound⟩ := names.all i held
   let d : RowDone C P Ty := SharesKept.contextOf reach agreed runs stack res at'
   have only : d.node.evs = [.atomicBegin x h gd] := StepShares.single_of at'.formed last rfl
-  obtain ⟨v, _, place, ts, base, record⟩ := RowBegins.begin_access (d := d.toRowContext) only begun
+  obtain ⟨v, _, place, ts, base, record⟩ := RowBegins.begin_access (d := d.toRowContext.toInput) only begun
   refine ⟨v.access, List.mem_of_getElem? v.access_get, (v.advance.binding_write record).1, ?_⟩
   rw [place]
   exact bound

@@ -85,7 +85,7 @@ private theorem old_memo (wf : WF st) (v : SValuation)
     rw [evalNode_congr (tyOf' := st.tyOf) (memo' := foldMemo σ v st.tyOf ns) v n
       (fun _ _ => rfl) (fun y hy => same y (wf.reads (sub n List.mem_cons_self) y hy))]
 
-private theorem call_keeps (laws : StateLaws σ) (wf : st.WellFormed = true)
+theorem call_keeps (laws : StateLaws σ) (wf : st.WellFormed = true)
     (formed : info.formedIn st = true) (place : w.place = v.place) (took : w.took = v.took)
     (keeps : KeepsInputs st v w) (inputs : CallInputs st info b w) :
     KeepsInputs (callValued σ st info)
