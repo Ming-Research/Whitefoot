@@ -5,6 +5,7 @@ import Whitefoot.DescribeProof.ReferentVersions.ReturnedRuns
 import Whitefoot.DescribeProof.ReferentVersions.ReturnedPaths
 import Whitefoot.DescribeProof.ReferentVersions.ChangedPaths
 import Whitefoot.DescribeProof.ReferentVersions.ChangedRanges
+import Whitefoot.DescribeProof.ReferentVersions.OrdinaryReturns
 
 /-! # A call's writes under the caller's typed cuts (#2263) -/
 
