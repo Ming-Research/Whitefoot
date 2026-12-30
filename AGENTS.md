@@ -491,3 +491,5 @@ the specification, gate wiring, the design tree or agent guidance, and
 groups A, D and V when only research records or other prose changed. The released archives
 `spec/kernel-spec-v*.md` are mechanically checked copies left out of the
 reviewed diff.
+
+Review changes to Lean definitions more closely than changes to proofs. For each change, compare the old and new definitions, quantifiers, acceptance conditions, trusted assumptions, reachable executions and conclusions with the specification. Give positive and negative examples that distinguish the two versions. Never weaken a definition, narrow its scope or make its assumptions impossible to satisfy just to complete a proof. Passing compilation and axiom checks cannot replace this review.
