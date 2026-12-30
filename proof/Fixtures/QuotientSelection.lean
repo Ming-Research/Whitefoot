@@ -263,3 +263,24 @@ example {src : Source} {fr : RelFrame (siteRelSetting src)} {lay : Layouts}
   shifted_at run ha hb left right mem bound
 
 end QuotientSelection
+
+namespace QuotientSelection
+open Kernel Kernel.QuotientProof
+
+/-- The checked result is read through its payload in the same frame
+that supplied the operands. -/
+example {src : Source} {fr : RelFrame (siteRelSetting src)} {lay : Layouts}
+    {ctx : FactCtx} {vs : List Owned} {rt : Ty} {z : Owned} {a b : Term}
+    {occ : Occurrence} {v : String} {c : RangeClause} {route : Option (String × String)}
+    (run : Application .divChecked rowCheckedDiv ctx vs rt (okValue z))
+    (ha : Argument a) (hb : Argument b) (fresh : v ≠ "%quotient bound")
+    (left : OperandAt fr lay (okEnv (appEnv ctx.tys vs rt (okValue z)) z) a (tOpd 0))
+    (right : OperandAt fr lay (okEnv (appEnv ctx.tys vs rt (okValue z)) z) b (tOpd 1))
+    (result : evalVal _ fr (.payload (.name v) "Ok" "value") =
+      evalVal _ (factFrame (Inventory.of []) [] lay (okEnv (appEnv ctx.tys vs rt (okValue z)) z)) tR)
+    (mem : (Stated.range c, route) ∈ (rowCheckedDiv.stepFacts .divChecked ctx).flatMap
+      (resultClauses occ v [a, b] [] false)) (bound : c.binders ≠ []) :
+    route = some (v, "Ok") ∧ holdsRange _ fr c :=
+  checked_division_at run ha hb fresh left right result mem bound
+
+end QuotientSelection
