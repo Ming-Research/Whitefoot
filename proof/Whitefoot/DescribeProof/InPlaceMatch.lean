@@ -78,31 +78,33 @@ theorem match_call_edges (kind : testKind? stmt = some "match_stmt")
 /-- The selected ordinal supplies the entire ordered payload walk and
 the roots established by that same arm. The target includes any phase
 needed to leave scopes. -/
-theorem selected_call_arm (kind : testKind? stmt = some "match_stmt")
+theorem selected_call_arm {pt : SourcePt} (phase : pt.phase = 0) (kind : testKind? stmt = some "match_stmt")
     (expr : ((valueForm? stmt).getD stmt).kids.find? (·.prod == "expr") = some cond)
     (decl : declaredCall? prm sp src fn.name cond = some dc) (here : dc.endsRow = false)
     (self : stmt.stmt = stmt) (loops : stmt.prod ≠ "for_stmt") (holds : stmt.prod ≠ "atomic_stmt")
-    (existsEdge : stmtEdges prm sp src fn ⟨name, pos, 0, caller⟩ stmt rd fuel ≠ [])
+    (existsEdge : stmtEdges prm sp src fn pt stmt rd fuel ≠ [])
     {k : Nat} {w : Owned} (fits : SelectsArm σ prm src (armsOf stmt) dc.decl.resultTy w)
     (selected : selectArm prm src (armsOf stmt) w = .ok k) {q : Arrival}
-    (stays : leavesAtomic fn.body pos pos (leavePhase k) = false)
-    (quiet : leavingRootsBy posInfo fn pos 0 pos (leavePhase k) ((boundIn stmt k (pos ++ [k])).map (·.2)) = [])
-    (chosen : testTarget posInfo fn pos 0 ((boundIn stmt k (pos ++ [k])).map (·.2)) stmt k
-      (testEdge fn.body pos stmt (followingWith fn.body pos) k) = some q) :
-    let pt : SourcePt := ⟨name, pos, 0, caller⟩
-    let established := (boundIn stmt k (pos ++ [k])).map (·.2)
+    (stays : leavesAtomic fn.body pt.pos pt.pos (leavePhase k) = false)
+    (quiet : leavingRootsBy posInfo fn pt.pos pt.phase pt.pos (leavePhase k) ((boundIn stmt k (pt.pos ++ [k])).map (·.2)) = [])
+    (chosen : testTarget posInfo fn pt.pos pt.phase ((boundIn stmt k (pt.pos ++ [k])).map (·.2)) stmt k
+      (testEdge fn.body pt.pos stmt (followingWith fn.body pt.pos) k) = some q) :
+    let established := (boundIn stmt k (pt.pos ++ [k])).map (·.2)
     ∃ (info : CallInfo σ) pats arm (steps : List (Act σ)) hold drop zs,
       info.resultTy = dc.decl.resultTy ∧ (armsOf stmt).mapM (patternOf prm src) = some pats ∧
       (armsOf stmt)[k]? = some arm ∧
-      ArmAdds stmt pos (fun tag => s!"{pos}.{0} {tag}") [] info.result
-        (some (.value (binderName "%scrutinee" pos) info.result)) pats arm k hold drop zs (steps, established) ∧
+      ArmAdds stmt pt.pos (fun tag => s!"{pt.pos}.{0} {tag}") [] info.result
+        (some (.value (binderName "%scrutinee" pt.pos) info.result)) pats arm k hold drop zs (steps, established) ∧
       ∃ e ∈ stmtEdges prm sp src fn pt stmt rd fuel,
-        e.dst = { fn := name, pos := q.1.1, phase := q.1.2 } ∧
+        e.dst = { fn := pt.fn, pos := q.1.1, phase := q.1.2 } ∧
         e.call = some { info, after := steps, applies := dc.applies } ∧ e.exit = none ∧
         ∃ before, e ∈ mkEdge fn pt established k
-          (testTarget posInfo fn pos 0 established stmt k (testEdge fn.body pos stmt (followingWith fn.body pos) k))
+          (testTarget posInfo fn pt.pos pt.phase established stmt k (testEdge fn.body pt.pos stmt (followingWith fn.body pt.pos) k))
           before (some { info, after := steps, applies := dc.applies }) [] := by
-  intro pt established
+  obtain ⟨name, pos, ph, caller⟩ := pt
+  obtain rfl : ph = 0 := phase
+  let pt : SourcePt := ⟨name, pos, 0, caller⟩
+  intro established
   obtain ⟨acts, info, typed, table⟩ := match_call_edges kind expr decl here existsEdge
   have nonempty : operationArms (σ := σ) prm src stmt pos info.result ≠ [] := by
     intro empty
@@ -649,5 +651,165 @@ theorem arm_receives {R : Reader} {source : SourceProgram}
   refine ⟨first, [o], steps, ?_⟩
   exact operation_arm_binds (tail := taken) (site := site) (target := target) h known plain here others writes stays quiet
     kids table add.binders member fresh declares pattern variants index read typed held each arg origin stood
+
+/-- At the first phase a match on an operation uses the ordinary
+expression continuation, with no saved result or reference path. -/
+theorem operation_match_row {pt : SourcePt} (caller : pt.caller = none) (named : src.fn? pt.fn = some fn)
+    (stands : stmtAt fn.body pt.pos = some stmt) (phase : pt.phase = 0)
+    (moved : partMove? (scopeAt fn pt.pos) stmt.stmt = none)
+    (is : Matches stmt.stmt cond) (decl : declaredCall? prm sp src fn.name cond = some dc)
+    (inside : dc.endsRow = false) (act : ActId) :
+    ∃ rd fuel, symEdgesOf prm sp src fn pt = stmtEdges prm sp src fn pt stmt.stmt rd fuel ∧
+      statementRead prm src fn pt = some (stmt.stmt, scopeAt fn pt.pos, fuel) ∧
+      sourceRowOf prm src posInfo pt act =
+        withExpr prm src act (scopeAt fn pt.pos) fuel cond
+          (dispatched prm src act fn pt stmt.stmt [] (followingWith fn.body pt.pos) none) := by
+  have notReturn : stmt.stmt.prod ≠ "return_stmt" := by
+    rcases is with ⟨kind, _⟩ | ⟨kind, _⟩ <;> simp [kind]
+  have listed : listStage? prm src pt.fn stmt.stmt pt.phase = none := by simp [listStage?, notReturn]
+  obtain ⟨pi, same, read⟩ := statement_row_exact (sp := sp) caller named stands listed moved
+  have edges := read.edges
+  rw [same] at edges
+  refine ⟨_, _, edges, ?_, ?_⟩
+  · obtain ⟨p, info, at_, scope, fuels, _⟩ := position_info stands
+    simp [statementRead, info, at_, scope, listed, moved, fuels]
+  have name : fn.name = pt.fn := by simpa using List.find?_some named
+  rw [name] at decl
+  obtain ⟨call, object, library⟩ := operation_path decl inside
+  have test : Matches pi.stmt cond := by rw [same]; exact is
+  have scope : pi.scope = scopeAt fn pt.pos := read.scope
+  rw [read.row]
+  obtain ⟨n, p, ph, site⟩ := pt
+  obtain rfl : ph = 0 := phase
+  rw [test.row (call_not_through decl) call object library, same, scope, read.fuels, read.next]
+
+/-- The executed dispatch identifies both the selected arm and the
+destination, even when several arms lead to the same successor. -/
+theorem operation_match_target {pt : SourcePt} {act : ActId} {r : Owned}
+    {reach : StrandReach} {u store : Store} {own events : List RowEvent} {ctl : Control SourcePt}
+    (ran : execRow reach (dispatched prm src act fn pt stmt [] (followingWith fn.body pt.pos) none (.owned r))
+      u own = .ok store events ctl) :
+    ∃ k q, selectArm prm src (armsOf stmt) r = .ok k ∧
+      testTarget posInfo fn pt.pos pt.phase ((boundIn stmt k (pt.pos ++ [k])).map (·.2)) stmt k
+        (testEdge fn.body pt.pos stmt (followingWith fn.body pt.pos) k) = some q ∧
+      ctl = .goto { fn := pt.fn, pos := q.1.1, phase := q.1.2 } := by
+  unfold dispatched at ran
+  cases choice : selectArm prm src (armsOf stmt) r with
+  | error why => simp [choice, execRow] at ran
+  | ok k =>
+    simp only [choice, List.append_nil] at ran
+    cases target : testTarget posInfo fn pt.pos pt.phase ((boundIn stmt k (pt.pos ++ [k])).map (·.2)) stmt k
+        (testEdge fn.body pt.pos stmt (followingWith fn.body pt.pos) k) with
+    | none =>
+      rw [target] at ran
+      exact (own_execRow_finishes reach (Q := fun _ => False)
+        (RowFinishes.of_writeAll (.outside whyNormalExit)) ran).elim
+    | some q =>
+      rw [target] at ran
+      refine ⟨k, q, rfl, target, ?_⟩
+      exact own_execRow_finishes reach (Q := fun c =>
+        c = .goto { fn := pt.fn, pos := q.1.1, phase := q.1.2 })
+        (RowFinishes.of_writeAll (.finish _ rfl)) ran
+
+/-- A match without a preceding part move continues by the selected
+operation edge, including when the arm computes an initializer. -/
+theorem match_returns {R : Reader} {source : SourceProgram}
+    {w : Witness R} {permits : HostPermits} {env : Env} {start : EntryStart} {received : start.Formed}
+    {m later : Machine SourcePt} {prior past : List (Machine SourcePt)} {sid : StrandId}
+    {f g : Frame SourcePt} {strand : Strand SourcePt} {initial : State (R.setting source)}
+    {inputs : SValuation → Prop}
+    (h : DescribePremises w permits source env start received)
+    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (free : RaceFreeRuns (R.started source start received) env)
+    (known : CodeKnown R source) (parts : ∀ p q, PartsFollow (R.symbolic source) (R.derives source) p q)
+    (so : DescribedSoFar (R := R) source env start received later past)
+    (reads : ReadsThere R source later past)
+    (ready : Ready later sid g) (arrives : Reader.Arrives (later :: past) sid g)
+    {store : Store} {events : List RowEvent} {ctl : Control SourcePt}
+    (row : CallRow R source past sid g.readAct m prior f strand store events ctl)
+    (here : Here R source m prior sid f strand fn stmt initial inputs)
+    (plain : m.Plain) (others : OthersKeep R source env m prior)
+    (writes : WritesTake R source env start m prior)
+    (phase : f.point.phase = 0) (moved : partMove? (scopeAt fn f.point.pos) stmt.stmt = none)
+    (is : Matches stmt.stmt cond) (item : (rowExprs stmt.stmt).head? = some cond)
+    (passed : propagated? stmt.stmt = none)
+    {dc : DeclaredCall (R.setting source)}
+    (decl : declaredCall? (R.params source) (R.stateParams source) (R.source source) fn.name cond = some dc)
+    (inside : dc.endsRow = false)
+    {ts : List String} {u : Store} {own : List RowEvent} {r : Owned}
+    (op : CalledInPlace R source m sid f dc.callee ts u own r)
+    (typed : (R.setting source).typed r dc.decl.resultTy = true)
+    (ordinary : ∀ q, ctl = .goto q → q.caller = none) :
+    OperationReturns R source later past sid g m prior f store events ctl := by
+  obtain ⟨rd, depth, edges, statement, rowOf⟩ :=
+    operation_match_row here.caller here.fn_ here.stands phase moved is decl inside f.readAct
+  have startRow : Code.rowAt (R.code source) f.point f.act =
+      sourceRowOf (R.params source) (R.source source) posInfo f.point f.readAct := by
+    rw [here.own]
+    exact (here.row row.row ordinary).resolve_right (by simp [phase])
+  have actual := startRow.trans rowOf
+  have ran := operation_continuation here.at_ row.row here.fn_ statement item actual op
+  obtain ⟨k, q, sel, target, rfl⟩ := operation_match_target ran
+  obtain ⟨listed, _, atPos⟩ := here.listed h.accepts h.reads
+  rw [edges] at listed
+  obtain ⟨kind, arms, fits⟩ := operation_arm_table h.reads h.laws here.mem atPos here.stands is decl
+  obtain ⟨loops, holds⟩ := is.kind
+  have ordinaryKind : stmt.stmt.prod ≠ "give_stmt" ∧ stmt.stmt.prod ≠ "return_stmt" := by
+    rcases is with ⟨name, _⟩ | ⟨name, _⟩ <;> simp [name]
+  have stays := Formed.own_stays here.stands (leavePhase k)
+  have quiet := arm_quiet here.stands loops (choice_quiet here.stands loops ordinaryKind.1 k)
+  rw [← phase] at quiet
+  obtain ⟨info, pats, arm, steps, hold, drop, zs, ty, patterns, atArm, add,
+    ed, mem, dst, call, exit, before, built⟩ :=
+    selected_call_arm phase kind is.expr decl inside is.self loops holds listed (fits r typed) sel stays quiet target
+  rw [← edges] at mem
+  obtain ⟨hf, from_, live⟩ := Formed.edge_live h.accepts h.reads here.caller here.state here.fn_ mem exit
+  have into := (Formed.call_route h.accepts h.reads hf live call).1
+  rw [from_] at into
+  have closed : (R.symbolic source).opens (PointReading.statement f.point) = [] := by
+    rw [(SourcePt.reading_plain here.caller).2.1]
+    apply Opening.opens_away h.reads hf here.named
+    intro atomic _
+    simp only [Formed.prodAt, here.stands, Option.map_some, Option.some.injEq] at atomic
+    exact holds atomic
+  have landed : Landed fn f.point ed := by
+    rw [Landed, dst]
+    exact ⟨rfl, rfl, target_lands here.stands phase target⟩
+  have caller : ({ fn := f.point.fn, pos := q.1.1, phase := q.1.2 } : SourcePt).caller = f.point.caller :=
+    here.caller.symm
+  have frame := (ListCalls.goto_arrival h free so.execution ready arrives row caller).1
+  have same : ed.dst = g.point := by rw [frame]; exact dst
+  have empty := plain_slots h.reads hf here.fn_ here.stands
+    (fun _ => ⟨ordinaryKind.2, passed, moved⟩) landed g.act
+  have finalCaller := landed.2.1
+  rw [same] at empty finalCaller
+  have readAct : g.readAct = g.act := (SourcePt.reading_plain finalCaller).1 _
+  have fresh : ∀ x ∈ armBinders arm, binderName x.2 (f.point.pos ++ [k]) ≠ scrutineeName f.point.pos := by
+    intro x member eq
+    have word : RootTypes.Word x.2 := by
+      refine RootTypes.in_word h.reads hf here.stands (k := k) x.2 ?_
+      have sameBinds : bindsIn stmt k = bindsIn stmt.stmt k := by
+        unfold bindsIn armsOf
+        simp only [is.self]
+      rw [sameBinds, arm_binds is.self loops holds, atArm]
+      exact List.mem_map.2 ⟨x, member, rfl⟩
+    have name : x.2 = "%scrutinee" := RootTypes.binder_name eq
+    exact word.2 (by rw [name]; decide)
+  refine ⟨rfl, _, _, _, _, into, ?_⟩
+  intro state domain a args at_ versions slots given
+  have stateIs := Option.some.inj (here.state.symm.trans at_.state)
+  subst state
+  have current := here_at_arguments h covered formed here at_ versions slots
+  refine operation_goes_on h covered formed free known parts so reads ready arrives row
+    (fun _ _ _ _ eq => by cases eq) (fun _ _ eq => by cases eq) (fun _ _ _ _ _ _ eq => by cases eq)
+    closed hf live from_ same call at_ versions given ?_
+  refine arm_receives h known plain free so.execution ready arrives row current others writes statement item actual
+    op ?_ patterns ?_ sel atArm add fresh stays quiet live built call at_ (by rw [readAct]; exact empty)
+  · change ArmsRead _ _ _ _ info.resultTy
+    rw [ty]
+    exact arms
+  · change SelectsArm _ _ _ _ info.resultTy r
+    rw [ty]
+    exact fits r typed
 
 end Kernel.DescribeProof.InPlaceCalls
