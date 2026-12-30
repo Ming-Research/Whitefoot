@@ -23,6 +23,45 @@ open FormsProof Arrivals _root_.Kernel.DescribeProof.Formed
 variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env}
   {start : EntryStart} {received : start.Formed} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
 
+/-- The selected edge and the returning host row use the declaration
+of the same target at the same token. Phase five only joins a start. -/
+theorem host_declaration (h : DescribePremises w permits src env start received)
+    {s : StrandId} {act : ActId} {made : Machine SourcePt} {earlier : List (Machine SourcePt)}
+    {g : Frame SourcePt} {strand : Strand SourcePt} {store : Store} {events : List RowEvent}
+    {host : HostFn} {owned : List Owned} {waits : Bool} {dest : Place} {writes : List Place} {next : SourcePt}
+    (row : CallRow R src prior s act made earlier g strand store events (.host host owned waits dest writes next))
+    {fn : SourceFn} {stmt : Tree} {e : SymEdge (R.setting src)} {c : SymCall (R.setting src)}
+    (land : CallLanding.Delivered (R.params src) (R.stateParams src) (R.source src) fn g.point stmt g.act
+      [dest] (.host host owned waits dest writes next) next e c)
+    {st : State (R.setting src)} {inputs args : SValuation → Prop} {a1 : ArrivalAt (R.setting src)}
+    (here : Here R src made earlier s g strand fn stmt st inputs)
+    (at_ : ArgumentsAt R src made earlier s g e.callPoint e.acts c.info (walkLeaves e c.after).2 st inputs a1 args) :
+    (SPt.of g.point).phase ≠ 5 ∧
+    ∃ offset t names sig ty written d,
+      (R.params src).target g.point.fn offset = some t ∧ t.kind = .host host names false ∧
+      t.waits = waits ∧ host = t.name ∧ c.info.callee = t.name ∧
+      R.declaration src t.name = some (sig, ty, written) ∧ (R.stateParams src).declared t.name = some d ∧
+      DeclarationAgrees R src t sig ty written d ∧
+      c.info.contract = d.contract ∧ c.info.ctx = d.ctx ∧ c.info.resultTy = ty := by
+  have five : (SPt.of g.point).phase ≠ 5 := by
+    rw [SPt.of_plain here.caller]
+    intro phase
+    have ran := row.row
+    rw [here.source_of_non_goto ran (fun _ eq => by cases eq)] at ran
+    unfold sourceRowOf at ran
+    obtain ⟨_, _, eq⟩ := InPlaceCalls.sourceRow_joins (pt := g.point) phase ran
+    cases eq
+  obtain ⟨offset, t, names, found, kind, name, waits_⟩ := land.1
+  rw [← here.named] at found
+  obtain ⟨sig, ty, written, d, declared, symbolic, agree⟩ := h.declarations _ _ _ found
+  have given := (InPlaceCalls.continuation_given h.accepts h.reads at_.into five).1
+  obtain ⟨other, lookup, contract, ctx, result⟩ := given.contract
+  rw [← name] at lookup
+  obtain rfl := Option.some.inj (lookup.symm.trans symbolic)
+  exact ⟨five, offset, t, names, sig, ty, written, _, found, kind, waits_,
+    (agree.host host names false kind).1, name.symm, declared, symbolic, agree, contract, ctx,
+    result.trans agree.result.1⟩
+
 /-- A host with no declared writes can still receive references. Keep
 the caller's entire argument store, including any saved update target,
 until the result write. The host's end supplies the new history. -/

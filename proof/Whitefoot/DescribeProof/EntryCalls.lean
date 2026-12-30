@@ -456,12 +456,21 @@ theorem declared_unmarked {ck : List Tree} (kids : e.kids = [.node "call" ck]) {
 /-- The original list element names a declared call even when the row
 uses temporary bindings for moved operands. -/
 theorem listed_declared {scope : List (String × String)} {s : Tree} {i : Nat} {second : Bool}
-    {entry : SourcePt} {args : List (String × Held)} {dc : DeclaredCall σ}
+    {dc : DeclaredCall σ}
     (listed : listedExpr scope (s.kids.filter (·.prod == "expr")) i second = some e)
-    (enters : Enters prm src caller false e entry args)
+    (resolved : (∃ entry args, Enters prm src caller false e entry args) ∨
+      ∃ fn, CallsHost prm src caller e fn)
     (decl : declaredCall? prm sp src caller e = some dc) :
     ∃ x, (s.kids.filter (·.prod == "expr"))[i]? = some x ∧ (declaredCall? prm sp src caller x).isSome = true := by
-  obtain ⟨ck, kids, spawn, resolved⟩ := enters
+  obtain ⟨ck, kids, spawn, source⟩ : ∃ ck, e.kids = [.node "call" ck] ∧ hasLeaf ck "spawn" = false ∧
+      ((∃ n g, resolveCall prm src (.node "call" ck) = .function n ∧ src.fn? n = some g) ∨
+       ∃ n t, resolveCall prm src (.node "call" ck) = .external n ∧ instanceAt prm caller (.node "call" ck) = some t) := by
+    rcases resolved with ⟨_, _, ck, kids, mark, origin⟩ | ⟨_, ck, n, t, _, _, kids, mark, callee, target, _⟩
+    · refine ⟨ck, kids, mark, ?_⟩
+      rcases origin with ⟨n, g, callee, found, _⟩ | ⟨n, t, callee, inst, _⟩
+      · exact .inl ⟨n, g, callee, found⟩
+      · exact .inr ⟨n, t, callee, inst⟩
+    · exact ⟨ck, kids, mark, .inr ⟨n, t, callee, target⟩⟩
   obtain ⟨x, ck0, there, original, same, tail⟩ := listed_original listed kids
   refine ⟨x, there, ?_⟩
   have ordinary := tail.symm.trans (declared_unmarked kids decl)
@@ -469,7 +478,7 @@ theorem listed_declared {scope : List (String × String)} {s : Tree} {i : Nat} {
   have path : resolveCall prm src (.node "call" ck0) = resolveCall prm src (.node "call" ck) := by
     simp only [resolveCall, Tree.kids, same.2]
   have declared := declared_of decl
-  rcases resolved with ⟨n, g, callee, found, _⟩ | ⟨n, t, callee, inst, _⟩
+  rcases source with ⟨n, g, callee, found⟩ | ⟨n, t, callee, inst⟩
   · have names : Names prm src caller false e n := ⟨ck, kids, spawn, .inl callee⟩
     have named : g.name = n := by simpa using List.find?_some found
     rw [(names_declared names decl).2] at declared
