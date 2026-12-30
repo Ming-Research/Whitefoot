@@ -97,4 +97,21 @@ example {ms : Nat → Machine SourcePt} {j t h n : Nat} {y z : StrandId}
     ¬ FreshIn ms j t n y a :=
   fun fresh => writers.exclude fresh after (.inr ⟨rfl, before⟩) made writes covers
 
+example {C P : Type} [Code C P] {c : C} {env : Env} {ms : Nat → Machine P}
+    {p t i : Nat} {e : Event} {a : Access} (run : RunTo c env ms p) (lt : t < p)
+    (turn : AtTurn ms t i e) (kind : e.kind = .access a)
+    (program : (ms p).objectReleaseAt i = false) :
+    (ms (t+1)).objectReleaseAt i = false ∧
+    ∃ st x, (ms t).strand? e.strand = some st ∧ st.actor = some x ∧ st.origin = e.origin ∧
+      Cause c (ms t) st (accessOrdinal (ms t) (ms (t+1)) i) a := by
+  obtain ⟨flag, st, x, lookup, actor, origin, _, why⟩ := turn.indexed_cause run lt kind
+  exact ⟨flag.trans program, st, x, lookup, actor, origin, why⟩
+
+example {P : Type} (st : Strand P) (q : Place) (v w : Held) (ne : v ≠ w) :
+    ∃ target, [q, q][1]? = some target ∧ [v, w][1]? = some w ∧
+      st.reached target = st.reached q ∧ [v, w][0]? ≠ some w := by
+  obtain ⟨target, pos, value, equal⟩ := destination_at
+    (ds := [q, q]) (vs := [v, w]) (i := 1) (st := st) (d := st.reached q) (v := w) rfl
+  exact ⟨target, pos, value, equal, fun h => ne (Option.some.inj h)⟩
+
 end WriteOccurrences
