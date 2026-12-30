@@ -6,6 +6,7 @@ import Whitefoot.OwnProofs.RowPart
 import Whitefoot.ConcurrencyProof.MemberComposition
 import Whitefoot.ConcurrencyProof.RedirectAttempt
 import Whitefoot.SafetyProof.MemberAttempt
+import Whitefoot.SafetyProof.GuardAttempt
 
 /-! Machine controls for the scope of isolated replay and the location of a failed attempt. -/
 
@@ -354,3 +355,35 @@ example (σ : StateSetting) :
 
 #print axioms DescribeProof.cutDefined
 end OverlapAttempts.Offsets
+
+namespace OverlapAttempts.GuardHomes
+open Kernel Kernel.AttemptReplay Probe
+
+def own : ActId := ([1],0)
+def member : MemberAt :=
+  ⟨"f", [], ([],0), [("x", ([],0))], ["y"], [("x", ([],0)), ("y", ([],0))], []⟩
+
+def row : Row Bool := .read (v own "x") fun _ =>
+  .read (v own "y") fun _ => .outside Targets.why
+
+def store : Store :=
+  { acts := [([],0), own], roots := [(Targets.x.root, .owned (u8 7)),
+    ((v own "y").root, .owned (u8 7)), (Targets.y.root, .owned (u8 7))] }
+
+theorem reached : Guard [] store Targets.why (member.test own (rowTest row))
+    [(Targets.x, .owned (u8 7)), (v own "y", .owned (u8 7))] :=
+  .read (fun _ h => by cases h) rfl rfl (.read (fun _ h => by cases h) rfl rfl .stop)
+
+example : RowPrefix {} (guardRow member own row) store (.outside Targets.why) store
+    [Targets.event Targets.x, Targets.event (v own "y")] := by
+  have path := reached
+  rw [memberTest] at path
+  exact Guard.toRow (row := guardRow member own row) Targets.sameFailure.2.2 path
+
+example : ¬ Guard [] store Targets.why (member.test own (rowTest row))
+    [(Targets.x, .owned (u8 7)), (Targets.y, .owned (u8 7))] := by
+  intro path
+  have eq := congrArg (fun xs : List (Place × Held) => xs.map Prod.fst) (reached.unique path)
+  exact (by decide +kernel : [Targets.x, v own "y"] ≠ [Targets.x, Targets.y]) eq
+
+end OverlapAttempts.GuardHomes
