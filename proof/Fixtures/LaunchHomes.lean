@@ -1,4 +1,4 @@
-import Whitefoot.CalleeSteps
+import Whitefoot.SafetyProof.LaunchHomes
 import Whitefoot.SafetyProof.SourceFirst
 
 /-! The enclosing homes at a launch and the two object finishes that use them. -/
@@ -37,14 +37,14 @@ theorem objects (w : Witness R) (accepted : R.Accepts src)
     (run : RunTo (R.started src start received) env ms p)
     (L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k)
     (batch : SourceBatch (R.started src start received) (ms j) (ms (j+1)) st g es cs q)
-    (layers : MemberEntry.Layers (R.started src start received) env (R.judges src) (R.views src) ms p j y)
+    (_layers : MemberEntry.Layers (R.started src start received) env (R.judges src) (R.views src) ms p j y)
     (lookup : (ms (j+1)).strand? y = some child) (frames : child.frames = [f])
     {ctl : Control SourcePt}
     (path : RowPrefix child.reach (Code.rowAt (R.started src start received) f.point f.act)
       (ms (j+1)).store (.finish ctl) t events)
     (object : match ctl with | .create .. | .share .. => True | _ => False) :
     CutOperands R src child f t (.finish ctl) := by
-  have homes := MemberEntry.launchHomes (CalleeRows.inputs rows accepted.contexts formed) run L layers
+  have homes := MemberEntry.launchHomes (CalleeRows.inputs rows accepted.contexts formed) run L
   apply sourceCut (R := R) (src := src) L batch formed lookup frames path
   cases ctl <;> first | exact homes | cases object
 
