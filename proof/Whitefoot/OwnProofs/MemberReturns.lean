@@ -71,7 +71,7 @@ theorem same_ret (results : List Owned) (here : f.readAct = f.act) :
   · rfl
   apply project_if
   · have emit := project_emit clock n
-      { m with ended := some (.owned (results.head?.getD .unit)) } st.id [.ended]
+      { m with ended := some (results.map Held.owned) } st.id [.ended]
     exact congrArg (fun u => StrandStep.next u (eff ++ [.host, .ending])) emit
   apply project_if
   · rfl

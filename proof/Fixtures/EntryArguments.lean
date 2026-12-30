@@ -799,7 +799,7 @@ def labelRepeatedProblems (text : String) : List String :=
     let m : Machine SourcePt := startWith code start
     let bound := ["args", "again"].all fun x => m.store.root? (.binding start.act x) == some (.owned noParts)
     let status := match (runTo code 200 m).ended with
-      | some (.owned (.agg _ _ (.full (.int _ _ n) .nil))) => some n
+      | some [(.owned (.agg _ _ (.full (.int _ _ n) .nil)))] => some n
       | _ => none
     (if bound then [] else ["reject-sysentry-label-repeated: a parameter holds no value at the start"]) ++
       (if status == some 0 then [] else ["reject-sysentry-label-repeated: the run does not end with status 0"])

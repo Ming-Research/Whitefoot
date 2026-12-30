@@ -314,7 +314,7 @@ private theorem end_step {env : Env} {st : Strand P} {f : Frame P} {callers : Li
   · cases hc
     refine ⟨?_, emit_silent (by rfl) _ _ (by simp)⟩
     intro live
-    change (({ m with ended := some status } : Machine P).emit _ _).ended = none at live
+    change (({ m with ended := some [status] } : Machine P).emit _ _).ended = none at live
     unfold Machine.emit at live
     split at live <;> cases live
 

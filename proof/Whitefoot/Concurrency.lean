@@ -33,6 +33,21 @@ that showed each one needed.
 
 namespace Kernel
 
+/-- Every handle delivered at execution end, once per occurrence in result order. -/
+def returnedHandles (ending : Option (List Held)) : List ObjId :=
+  (ending.getD []).flatMap Held.handleList
+
+@[simp] theorem returnedHandles_none : returnedHandles none = [] := rfl
+
+theorem returnedHandles_owned (vs : List Owned) :
+    returnedHandles (some (vs.map Held.owned)) = vs.flatMap Owned.handles := by
+  induction vs with
+  | nil => rfl
+  | cons v vs ih =>
+    simp only [returnedHandles, Option.getD_some, List.map_cons, List.flatMap_cons,
+      Held.handleList] at ih ⊢
+    rw [ih]
+
 /-- The environment that overlaps nothing, with everything else of `env`. -/
 def Env.inOrder (env : Env) : Env :=
   { env with overlap := fun _ _ => false }
@@ -421,7 +436,7 @@ def Machine.handlesConfined {P : Type} (m : Machine P) (y : StrandId) (os : List
       | .constant _ => false) &&
     (m.strands.all fun st => y.isPrefixOf st.id ||
       !(st.reach.holding.contains o || st.mode.begun o || st.result.any fun h => h.handleList.contains o)) &&
-    (m.endedByHost || !(m.ended.any fun h => h.handleList.contains o))
+    (m.endedByHost || !(m.ended.any fun hs => (hs.flatMap Held.handleList).contains o))
 
 /-- A callee can decide a fresh cell without a cell in its signature.
 The creating origin alone does not confine a handle in shared state:
@@ -797,14 +812,14 @@ def Machine.joinsLater {P : Type} (m : Machine P) (s : StrandId) : Bool :=
   m.strands.any fun x => x.mode.joins s || x.frames.any fun f => f.children.contains s
 
 /-- The machine holds the handles of `o` in its store, in unjoined results
-and in the status a context delivers. Each unfinished atomic statement on
+and in all results a context delivers. Each unfinished atomic statement on
 `o` also holds one [EXEC-2]. A host termination supplies an external status
 [HOST-2] and leaves all these holders in place. -/
 def handlesHeld {P : Type} (m : Machine P) (o : ObjId) : Nat :=
   (m.store.roots.flatMap fun x => x.2.handleList).count o +
     ((m.strands.filter fun st => m.joinsLater st.id).flatMap fun st =>
       st.result.toList.flatMap Held.handleList).count o +
-    (if m.endedByHost then 0 else (m.ended.toList.flatMap Held.handleList).count o) +
+    (if m.endedByHost then 0 else (returnedHandles m.ended).count o) +
     (m.strands.filter fun st => st.holding.contains o || st.mode.begun o).length
 
 /-- Each live object's count of handles is the handles of it the machine
@@ -1853,11 +1868,11 @@ def TerminatedFollowsInOrder : Prop :=
     HostTerminated m →
     ∃ (u : Machine P) (status : Held) (env' : Env) (m' n : Machine P) (late merged : List Event),
       Reaches c env (Machine.start c) u ∧ ¬ HostTerminated u ∧ stepAt c env u .terminate = some m ∧
-      m.ended = some status ∧ history m.trace = history u.trace ++ [Event.termination status] ∧
+      m.ended = some [status] ∧ history m.trace = history u.trace ++ [Event.termination status] ∧
       MemberReordering u env env' ∧
       Reaches c (env'.inOrder.terminatedAt m'.hostDone status) (Machine.start c) m' ∧
       stepAt c (env'.inOrder.terminatedAt m'.hostDone status) m' .terminate = some n ∧
-      n.ended = some status ∧ history n.trace = history m'.trace ++ [Event.termination status] ∧
+      n.ended = some [status] ∧ history n.trace = history m'.trace ++ [Event.termination status] ∧
       (∀ e ∈ late, AfterIncomplete u e.origin) ∧ Merge (history m'.trace) late merged ∧
       HostOrderAdmits u merged (history u.trace)
 
