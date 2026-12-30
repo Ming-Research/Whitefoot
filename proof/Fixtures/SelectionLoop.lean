@@ -4,6 +4,7 @@ import Fixtures.ChapterSetting
 import Fixtures.DeclaredPlaces
 import Fixtures.MapMeasures
 import Fixtures.StatePlacesTesting
+import Whitefoot.RowActsStatements.Common
 import Whitefoot.Safety
 import Whitefoot.StateTypesProof
 

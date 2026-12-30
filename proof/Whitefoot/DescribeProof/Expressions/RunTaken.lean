@@ -65,7 +65,10 @@ theorem counted_of_extent (laws : StateLaws σ) {st : State σ} {act : Act σ} {
     cases length
     have limit : 0 ≤ Int.ofNat es.length ∧ Int.ofNat es.length < (2 : Int) ^ 64 := of_decide_eq_true bound
     change es.length < 2 ^ 64
-    omega
+    apply Int.ofNat_lt.mp
+    change (es.length : Int) < ((2 ^ 64 : Nat) : Int)
+    rw [Int.natCast_pow]
+    exact limit.2
 
 theorem counted_slice (laws : StateLaws σ) {st : State σ} {a b : ArrivalAt σ} {v : SValuation}
     {name len ref lo hi : String} {mode : RangeMode} {ty : σ.Ty} {e : Term}

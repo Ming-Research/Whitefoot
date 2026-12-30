@@ -118,6 +118,7 @@ private theorem RunOrigins.subrange {b : RunBase} {whole es ks : List Place} {l 
     (bound : u ≤ Int.ofNat whole.length)
     (slots : es = (whole.drop l.toNat).take (u.toNat - l.toNat)) :
     RunOrigins st v a root (.range b es ks) ty := by
+  change u ≤ (whole.length : Int) at bound
   have made : RunMade none a.store l u (.range b whole ks) (.range b es ks) :=
     ⟨by omega, congrArg (fun xs => Held.range b xs ks) slots⟩
   exact (from_.part made).2
