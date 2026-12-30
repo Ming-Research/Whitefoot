@@ -432,7 +432,7 @@ end SelectorSlot
 -- An empty range still needs both the declaration and the installed value.
 private def rangeConstant := storageConstant (bodyOf (readsAt 0))
 #guard constantCheck rangeConstant (constantRange [])
-#guard !constantCheck { rangeConstant with consts := [] } (constantRange [])
+#guard !constantCheck { prog := rangeConstant.prog } (constantRange [])
 #guard !constantCheck { rangeConstant with prog := [(bodyOf (readsAt 0))] } (constantRange [])
 
 namespace InitialObjects
