@@ -359,6 +359,13 @@ private def clearOwners : Bool := Id.run do
 
 #guard clearOwners
 
+example {tys : List Ty} {vs : List Owned} {out : WinResult}
+    (admits : (winClear.admits tys).isSome = true)
+    (ev : winClear.eval Layouts.machine tys vs = some out) :
+    out.result = .unit ∧ ∃ ty w L v, tys = [ty] ∧ vs = [w] ∧
+      viewOf Layouts.machine ty w = some (L, v) ∧ out.released = v.elems.filter Owned.releaseWork :=
+  clear_result admits ev
+
 private def freeAtSource : Bool := Id.run do
   let app : Prelude.Application := { id := "dispose", name := "free_empty", types := [slots1] }
   let some c := LinkedSites.ofSource (Inventory.of []) {} (CallForms.params [])
