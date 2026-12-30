@@ -46,7 +46,7 @@ use super::super::places::{
 };
 #[cfg(test)]
 use super::super::places::Listing;
-use super::effect_set::{EffectPaths, EffectRow, EffectStep, GrowingPaths, effect_path_covers};
+use super::effect_set::{EffectPaths, EffectRow, EffectSet, EffectStep, GrowingPaths, effect_path_covers};
 use super::separations::{EventSite, OpenPairs, OpenRule, Preservation, PreservationRule};
 use super::{AccessRole, CheckStop, Checker, LocalBinding, PlaceAccess, TypedExpression};
 
@@ -2465,16 +2465,23 @@ impl<'unit> Checker<'_, 'unit> {
             .then_some(local.declaration)
     }
 
-    /// A measure reads the selected run's descriptor storage and no slot
-    /// [STATE-1, WIN-2].
-    pub(super) fn effect_paths_for_descriptor(
+    /// Use the same descriptor word for the enclosing row and the access
+    /// that participates in call-site separation [OP-15, EFF-5].
+    pub(super) fn descriptor_read(
         &self,
         places: &Places,
         bindings: &HashMap<DeclarationId, LocalBinding>,
         measure: CheckedMeasure,
-    ) -> Vec<EffectPaths> {
-        let descriptor = places.below([PlaceStep::Measure(measure.support_word())]);
-        self.effect_paths_for_place(&descriptor, bindings)
+        effects: &mut EffectSet,
+    ) -> PlaceAccess {
+        let place = places.below([PlaceStep::Measure(measure.support_word())]);
+        for path in self.effect_paths_for_place(&place, bindings) {
+            effects.add_read(path);
+        }
+        PlaceAccess {
+            place,
+            role: AccessRole::Selected,
+        }
     }
 
     /// [REF-2] the bindings one scope exit ends, which are the bindings of

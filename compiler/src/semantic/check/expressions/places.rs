@@ -329,13 +329,8 @@ impl<'unit> Checker<'_, 'unit> {
         // value itself.
         if let Some(measure) = place.measure {
             let mut effects = EffectSet::NONE;
-            for path in self.effect_paths_for_descriptor(
-                &place.resolved.members,
-                bindings,
-                measure,
-            ) {
-                effects.add_read(path);
-            }
+            let access =
+                self.descriptor_read(&place.resolved.members, bindings, measure, &mut effects);
             let (binding, path, proof_base) = self
                 .types
                 .declarations
@@ -363,10 +358,7 @@ impl<'unit> Checker<'_, 'unit> {
                     reference: None,
                     reference_value: false,
                     effects,
-                    accesses: vec![PlaceAccess {
-                        place: place.resolved.members,
-                        role: AccessRole::Selected,
-                    }],
+                    accesses: vec![access],
                 });
             }
             return Ok(TypedExpression {
@@ -383,10 +375,7 @@ impl<'unit> Checker<'_, 'unit> {
                 reference: None,
                 reference_value: false,
                 effects,
-                accesses: vec![PlaceAccess {
-                    place: place.resolved.members,
-                    role: AccessRole::Selected,
-                }],
+                accesses: vec![access],
             });
         }
         if copy {

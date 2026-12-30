@@ -509,13 +509,7 @@ impl<'unit> Checker<'_, 'unit> {
             let mut accesses = range.offsets.accesses;
             let places = range.resolved.members;
             self.check_commit_read(&places, use_node)?;
-            for path in self.effect_paths_for_descriptor(&places, bindings, measure) {
-                effects.add_read(path);
-            }
-            accesses.push(PlaceAccess {
-                place: places,
-                role: AccessRole::Selected,
-            });
+            accesses.push(self.descriptor_read(&places, bindings, measure, &mut effects));
             return Ok(TypedExpression {
                 expression: CheckedExpression::RangeMeasure {
                     measure,
@@ -605,19 +599,13 @@ impl<'unit> Checker<'_, 'unit> {
                 }
                 self.check_commit_read(&resolved.members, use_node)?;
                 let mut effects = range.offsets.effects.union(carried.effects);
-                for path in self.effect_paths_for_descriptor(&resolved.members, bindings, measure) {
-                    effects.add_read(path);
-                }
                 let mut accesses = carried
                     .accesses
                     .into_iter()
                     .chain(range.offsets.accesses)
                     .map(PlaceAccess::operand)
                     .collect::<Vec<_>>();
-                accesses.push(PlaceAccess {
-                    place: resolved.members,
-                    role: AccessRole::Selected,
-                });
+                accesses.push(self.descriptor_read(&resolved.members, bindings, measure, &mut effects));
                 return Ok(TypedExpression {
                     expression: CheckedExpression::RangeElementMeasure {
                         carrier: self.types.declarations.tree.path(use_node)?.clone(),
@@ -718,19 +706,13 @@ impl<'unit> Checker<'_, 'unit> {
         let places = container.resolved.members;
         self.check_commit_read(&places, use_node)?;
         let mut effects = container.offsets.effects;
-        for path in self.effect_paths_for_descriptor(&places, bindings, measure) {
-            effects.add_read(path);
-        }
         let mut accesses = container
             .offsets
             .accesses
             .into_iter()
             .map(PlaceAccess::operand)
             .collect::<Vec<_>>();
-        accesses.push(PlaceAccess {
-            place: places,
-            role: AccessRole::Selected,
-        });
+        accesses.push(self.descriptor_read(&places, bindings, measure, &mut effects));
         let expression = CheckedExpression::ContainerMeasure {
             measure,
             root: container.root,
