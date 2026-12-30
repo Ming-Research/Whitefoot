@@ -142,6 +142,15 @@ example {row : WindowRow} {ts : List Ty} {vs : List Owned} {out : WinResult}
     input.selectableWindows row ts = true :=
   ChapterInput.selectable_of_eval member admitted evaluated legal
 
+-- Include a consumption before another argument. The theorem must
+-- recover the values in the initial store, even for redirected reads.
+example {tc : TypeCells Ty} {act : ActId} {r : StrandReach} {s u : Store}
+    {ps : List (BoundaryParam Ty)} {hs : List Held} {es : List RowEvent}
+    (taken : Prelude.ArgumentSteps tc act r s ps hs es u)
+    (apart : placesApart (ps.map fun p => (Place.binding act p.name).redirectBy r.redirect) = true) :
+    (ps.map fun p => s.get? ((Place.binding act p.name).redirectBy r.redirect)) = hs.map some :=
+  (ChapterInput.argument_reads taken apart).1
+
 -- The types come from the same roots as the saved operands. In
 -- particular a reference contributes its referent type in its own slot.
 example {sig : EntrySig input.chapterSetting} {a : ArrivalAt input.chapterSetting}
