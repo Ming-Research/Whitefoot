@@ -20,18 +20,18 @@ open CallAccess (callActuals)
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
-/-- A binding of the caller that is empty in the store the row of a host call
-leaves ends, consumed, no reference the call passes. -/
-theorem host_spares (d : RowDone C P Ty) {dest : Place} {writes : List Place}
-    (h : HostPlaces.HostCall d dest writes) {u : Held} (passed : u ∈ h.hs) {y : String}
-    (none_ : d.store.root? (.binding d.f.act y) = none) :
-    u.endedBy (.consume (Place.binding d.f.act y)) = false := by
+/-- An empty binding spares the reference. If the row emptied a field
+or slot for an update, that destination also lies off its targets. -/
+theorem host_spares_and_off (d : RowDone C P Ty) {dest : Place} {writes : List Place}
+    (h : HostPlaces.HostCall d dest writes) {u : Held} (passed : u ∈ h.hs) :
+    (∀ y, d.store.root? (.binding d.f.act y) = none → u.endedBy (.consume (Place.binding d.f.act y)) = false) ∧
+    ∀ p ∈ heldPlaces u, d.store.get? dest = none → dest.overlaps p = false := by
   obtain ⟨e, f, ws, cb, hs, last, callee, body, _, check, length, ⟨_, _, _, _, ctl⟩, _, _, _, _, kind, _⟩ := h
   have passed : u ∈ hs := passed
   cases isRef : u.targets with
   | none =>
     cases u with
-    | owned => rfl
+    | owned => exact ⟨fun _ _ => rfl, fun _ mem => by cases mem⟩
     | ref | range => cases isRef
   | some ts =>
     obtain ⟨k, hk⟩ := List.getElem?_of_mem passed
@@ -50,26 +50,49 @@ theorem host_spares (d : RowDone C P Ty) {dest : Place} {writes : List Place}
     | ref =>
       obtain ⟨i, a, eq, actual, typed, arg, _⟩ := check.atIndex param value fun _ => by rw [isRef]; rfl
       subst eq
-      obtain ⟨_, before, prior, _, cut, good, _⟩ := d.sharedBeforeLast last
-      have selectors : selectorRootsLive d.store u = true :=
-        check.argumentKeysLive (d := d) last callee body cut (fun g hg hv => by
-          obtain ⟨w, sel, _, _, live⟩ := (rowBoundarySelected C P Ty d _ _ _ cut).2 g hg hv
-          exact ⟨w, sel, live⟩) good actual typed arg
-      refine unrooted_spares (fun q within root => ?_) selectors none_
-      refine argument_present d last callee check actual typed arg within root (fun _ _ _ _ is => ?_) none_
-      have alone : d.ctl.pendingDest = [dest] := by
-        rw [ctl]
-        rfl
-      refine ⟨dest, alone, fun gone => ?_⟩
-      rcases kind with ⟨_, _, same, _⟩ | ⟨p', eargs, old, same, selected, matched, _⟩
-      · cases same.symm.trans is
-      · subst same
-        have clear := CallWrites.argument_target_apart d last body check param actual typed arg isRef alone selected
-          matched gone
-        rcases within with mem | ⟨b, hb, rfl⟩
-        · rw [isRef] at mem
-          exact (Bool.or_eq_false_iff.mp (clear.1 q mem)).1
-        · exact clear.2 b hb
+      constructor
+      · intro y none_
+        obtain ⟨_, before, prior, _, cut, good, _⟩ := d.sharedBeforeLast last
+        have selectors : selectorRootsLive d.store u = true :=
+          check.argumentKeysLive (d := d) last callee body cut (fun g hg hv => by
+            obtain ⟨w, sel, _, _, live⟩ := (rowBoundarySelected C P Ty d _ _ _ cut).2 g hg hv
+            exact ⟨w, sel, live⟩) good actual typed arg
+        refine unrooted_spares (fun q within root => ?_) selectors none_
+        refine argument_present d last callee check actual typed arg within root (fun _ _ _ _ is => ?_) none_
+        have alone : d.ctl.pendingDest = [dest] := by
+          rw [ctl]
+          rfl
+        refine ⟨dest, alone, fun gone => ?_⟩
+        rcases kind with ⟨_, _, same, _⟩ | ⟨p', eargs, old, same, selected, matched, _⟩
+        · cases same.symm.trans is
+        · subst same
+          have clear := CallWrites.argument_target_apart d last body check param actual typed arg isRef alone selected
+            matched gone
+          rcases within with mem | ⟨b, hb, rfl⟩
+          · rw [isRef] at mem
+            exact (Bool.or_eq_false_iff.mp (clear.1 q mem)).1
+          · exact clear.2 b hb
+
+      · intro p mem empty
+        have within : p ∈ u.targets.getD [] := by cases u <;> exact mem
+        rcases kind with ⟨_, y, same, rfl⟩ | ⟨place, actuals, old, same, selected, matched, _⟩
+        · apply ov_overlaps_of_root
+          intro root
+          exact argument_present d last callee check actual typed arg (q := p) (y := y)
+            (.inl within) root.symm (fun _ _ _ _ is => by cases same.symm.trans is) empty
+        · subst same
+          have alone : d.ctl.pendingDest = [dest] := by rw [ctl]; rfl
+          rw [isRef] at within
+          exact (CallWrites.argument_target_apart d last body check param actual typed arg isRef alone selected
+            matched empty).1 p within
+
+/-- A binding of the caller that is empty in the store the row of a host call
+leaves ends, consumed, no reference the call passes. -/
+theorem host_spares (d : RowDone C P Ty) {dest : Place} {writes : List Place}
+    (h : HostPlaces.HostCall d dest writes) {u : Held} (passed : u ∈ h.hs) {y : String}
+    (none_ : d.store.root? (.binding d.f.act y) = none) :
+    u.endedBy (.consume (Place.binding d.f.act y)) = false :=
+  (host_spares_and_off d h passed).1 y none_
 
 #print axioms host_spares
 

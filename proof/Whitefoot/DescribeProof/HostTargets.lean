@@ -1,3 +1,5 @@
+import Whitefoot.RowActsStatements.HostReferences
+import Whitefoot.DescribeProof.PassedHost
 import Whitefoot.DescribeProof.PassedCapture
 import Whitefoot.DescribeProof.HeldReferences.ArgumentsHeld
 import Whitefoot.DescribeProof.HostParts
@@ -9,6 +11,24 @@ import Whitefoot.DescribeProof.EntryArguments
 namespace Kernel.DescribeProof.HostCalls
 
 open StateProof StateProof.CallWrites
+
+/-- Transfer the typed captures to the arrival before the result
+destination was emptied. The control's write list omits read-only operands. -/
+theorem captures_at_host {C P T : Type} [Code C P] [DecidableEq T]
+    {σ : StateSetting} {sig : EntrySig σ} {params : List (RootEntry σ.toRelSetting)}
+    (d : RowDone C P T) {dest : Place} {writes : List Place} (call : HostPlaces.HostCall d dest writes)
+    {s : Store} (same : BodyStoresAgree s d.store [dest])
+    (matches_ : HostReferencesIn params call.hs) (captured : EntryArguments.Captures sig d.store params) :
+    EntryArguments.Captures sig s params := by
+  intro x ty mem t ref
+  obtain ⟨e, y, q, found, tp, cap, sel⟩ := captured x ty mem t ref
+  have actual := matches_ e (List.mem_of_find?_eq_some found) (by
+    cases eq : e.held with
+    | owned => rw [eq] at sel; cases sel
+    | ref | range => rfl)
+  refine ⟨e, y, q, found, tp, EntryFrame.captured_agree ?_ cap, sel⟩
+  intro z hz
+  exact (same.single_read z ((host_spares_and_off d call actual).2 z hz)).symm
 
 /-- Index the actual operand list by the declaration, including
 read-only references and ranges that selected no slots. -/
