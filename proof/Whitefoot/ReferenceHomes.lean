@@ -93,40 +93,6 @@ variable {roots : List String} {c : Started SiteCode} {env : Env} {m n : Machine
   {L : Ledger} {t : Strand SourcePt} {f : Frame SourcePt} {fs : List (Frame SourcePt)}
   {store : Store} {evs : List RowEvent} {ctl : Control SourcePt}
 
-theorem site {s : SourceSite} (ok : ReferenceRun c.code)
-    (checked : sharedNames c.code roots = true) (before : Homes roots f.act f.point)
-    (run : Launch.Running c env m t f fs store evs ctl) (here : c.code.siteAt f.point = some s) :
-    StandingFrames.LeadsAt (Homes roots) f (m.counts f.origin) m.store.acts
-      (n.members.drop m.members.length) ctl := by
-  have mem := List.mem_of_find?_eq_some here
-  have form := eq_of_beq (Bool.and_eq_true_iff.mp (List.all_eq_true.mp ok.rows s mem)).1
-  have row := run.row
-  change execRow t.reach (c.code.rowAt f.point f.act) m.store [] = .ok store evs ctl at row
-  cases found : c.code.base.source.fn? s.fn with
-  | none =>
-    simp only [SiteCode.rowAt, here, siteRow, found, execRow] at row
-    cases row
-  | some fn =>
-    cases ready : s.ready fn f.point with
-    | false =>
-      simp only [SiteCode.rowAt, here, siteRow, found, form, ready, Bool.false_eq_true, ↓reduceIte] at row
-      refine own_execRow_finishes t.reach ?_ row
-      exact readRefs_finishes (homeIn f.point.inside f.act)
-        (k := fun refs => .finish (.goto { f.point with caller := some (.launch none refs f.point.inside) }))
-        (fun _ => .finish _ before) (usedRefs fn s.positions) []
-    | true =>
-      simp only [SiteCode.rowAt, here, siteRow, found, form, ready, ↓reduceIte] at row
-      split at row
-      · cases row
-      · rename_i members made
-        split at row
-        · cases row
-        · simp only [execRow] at row
-          cases row
-          refine ⟨before.back rfl, ?_⟩
-          intro j e actual _ _ _
-          exact entry ok checked before mem found form made actual _
-
 /-- A non-site control continuing in its own activation preserves the
 enclosing member, also when the original edge leaves the region. -/
 theorem sameInside (ok : ReferenceRun c.code) (past : Followed c env m L)
@@ -162,85 +128,7 @@ theorem sameInside (ok : ReferenceRun c.code) (past : Followed c env m L)
         rw [plain]
         split <;> rfl
 
-#print axioms site
 #print axioms sameInside
-
-end Kernel.ReferenceRoots.Homes
-
-namespace Kernel.ReferenceRoots.Homes
-
-variable {roots : List String} {c : Started SiteCode} {env : Env} {m : Machine SourcePt}
-  {L : Ledger} {t : Strand SourcePt} {f : Frame SourcePt} {fs : List (Frame SourcePt)}
-  {store : Store} {evs : List RowEvent} {ctl : Control SourcePt}
-
-def LocalControl (k : Control SourcePt) : Prop :=
-  (∃ q, k = .goto q) ∨ (∃ ends rel q, k = .scopeExit ends rel q) ∨ ∃ results, k = .ret results
-
-/-- Only the outer frame needs a separate control proof. The member's
-source checks already exclude calls and identify its hidden return. -/
-def Outer (c : Started SiteCode) (env : Env) : Prop :=
-  ∀ {u R x g rest out events k}, Followed c env u R →
-    Launch.Running c env u x g rest out events k → c.code.siteAt g.point = none →
-    g.point.caller = none → LocalControl k
-
-theorem control (ok : ReferenceRun c.code) (tested : ReferenceControls.checked c.code = true)
-    (outer : Outer c env) (past : Followed c env m L)
-    (run : Launch.Running c env m t f fs store evs ctl) (away : c.code.siteAt f.point = none) :
-    LocalControl ctl := by
-  have actual := ok.running past run
-  rcases actual.2.1 away with plain | ⟨v, role⟩
-  · exact outer past run away plain
-  by_cases last : f.point.phase = memberReturnPhase
-  · have inside : f.point.inside = some v := by simp [SourcePt.inside, role]
-    have member := (actual.1 v inside).1.hasMember ok.rows
-    have row := run.row
-    change execRow t.reach (c.code.rowAt f.point f.act) m.store [] = .ok store evs ctl at row
-    simp only [SiteCode.rowAt, away, role, member, last, beq_self_eq_true, ↓reduceIte] at row
-    exact own_execRow_finishes (Q := LocalControl) t.reach
-      (v.handBack_finishes f.act (.inr (.inr ⟨[], rfl⟩))) row
-  rcases ReferenceControls.goes ok tested past run away role last with go | leave
-  · exact .inl go
-  · exact .inr (.inl leave)
-
-theorem reached (ok : ReferenceRun c.code) (tested : ReferenceControls.checked c.code = true)
-    (checked : sharedNames c.code roots = true) (outer : Outer c env)
-    (past : Followed c env m L) (live : m.ended = none) :
-    StandingFrames.On (Homes roots) m := by
-  induction past with
-  | start =>
-    intro y hy
-    rw [List.mem_singleton.mp hy]
-    refine StandingFrames.at_run rfl fun g hg => ?_
-    rw [List.mem_singleton.mp hg]
-    show Homes roots c.start.act (Code.entry c.code)
-    intro r _
-    simp [SourcePt.inside, c.code.entry_caller, homeIn, EntryStart.act]
-  | @step u n R src past move ih =>
-    have active : u.ended = none := by
-      cases ended : u.ended with
-      | none => rfl
-      | some value =>
-        exfalso
-        cases src <;> simp [stepAt, stepBy, stepStrand, Machine.hostMay, ended] at move
-    refine (StandingFrames.stepAtFrame (K' := Homes roots) past.reached move (ih active)
-      (fun _ _ _ h => h) (fun _ _ _ _ _ _ h => h) ?_).resolve_left (fun bad => bad live)
-    intro g frame _ prior id which st lookup out events k row
-    subst src
-    obtain ⟨key, rest, run⟩ := RefersAsListed.runningRow (c := c) (env := env) (id := id)
-      (n := n) move frame lookup row
-    subst id
-    cases here : c.code.siteAt g.point with
-    | some s => exact site (n := n) ok checked prior run here
-    | none =>
-      have same := sameInside ok past run here
-      have keep : ∀ q : SourcePt, q.inside = g.point.inside → Homes roots g.act q := by
-        intro q eq r hr
-        rw [eq]
-        exact prior r hr
-      rcases control ok tested outer past run here with ⟨q, rfl⟩ | ⟨_, _, q, rfl⟩ | ⟨_, rfl⟩
-      · exact keep q same
-      · exact keep q same
-      · trivial
 
 /-- At a direct borrow, member relocation changes the activation and
 leaves the selected path intact. -/
@@ -260,7 +148,6 @@ theorem borrow {pt : SourcePt} {a : ActId} {r : String} (before : Homes roots a 
   rw [List.mem_singleton.mp hp] at eq
   exact (Root.binding.inj eq).1 ▸ before r mem
 
-#print axioms reached
 #print axioms borrow
 
 end Kernel.ReferenceRoots.Homes

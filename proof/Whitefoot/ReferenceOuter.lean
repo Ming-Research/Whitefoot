@@ -247,3 +247,258 @@ theorem plainRow (rows : code.hasRunRows = true) (checked : outerChecked code ro
 
 end OuterRow
 end Kernel.ReferenceRoots
+
+namespace Kernel.ReferenceRoots
+
+def Located (code : SiteCode) (roots : List String) (a : ActId) (pt : SourcePt) : Prop :=
+  Homes roots a pt ∧ (pt.caller = none → ReferenceControls.Allowed code pt ∨ pt.phase = 4)
+
+namespace Located
+
+variable {code : SiteCode} {roots : List String} {a : ActId} {pt q : SourcePt}
+  {c : Started SiteCode} {env : Env} {m n : Machine SourcePt}
+  {L : Ledger} {t : Strand SourcePt} {f : Frame SourcePt} {fs : List (Frame SourcePt)}
+  {store : Store} {evs : List RowEvent} {ctl : Control SourcePt}
+
+theorem back (before : Located code roots a pt) (plain : q.caller = none)
+    (valid : ReferenceControls.Allowed code q) :
+    Located code roots a (backTo pt.inside q) := by
+  refine ⟨before.1.back plain, ?_⟩
+  cases pt.inside with
+  | none => exact fun _ => .inl valid
+  | some w =>
+    simp only [backTo, MemberAt.next, plain]
+    split <;> intro impossible <;> cases impossible
+
+theorem site {s : SourceSite} (ok : ReferenceRun c.code)
+    (tested : ReferenceControls.checked c.code = true) (checked : sharedNames c.code roots = true)
+    (before : Located c.code roots f.act f.point)
+    (run : Launch.Running c env m t f fs store evs ctl) (here : c.code.siteAt f.point = some s) :
+    StandingFrames.LeadsAt (Located c.code roots) f (m.counts f.origin) m.store.acts
+      (n.members.drop m.members.length) ctl := by
+  have mem := List.mem_of_find?_eq_some here
+  have form := eq_of_beq (Bool.and_eq_true_iff.mp (List.all_eq_true.mp ok.rows s mem)).1
+  have row := run.row
+  change execRow t.reach (c.code.rowAt f.point f.act) m.store [] = .ok store evs ctl at row
+  cases found : c.code.base.source.fn? s.fn with
+  | none =>
+    simp only [SiteCode.rowAt, here, siteRow, found, execRow] at row
+    cases row
+  | some fn =>
+    cases ready : s.ready fn f.point with
+    | false =>
+      simp only [SiteCode.rowAt, here, siteRow, found, form, ready, Bool.false_eq_true, ↓reduceIte] at row
+      refine own_execRow_finishes t.reach ?_ row
+      exact readRefs_finishes (homeIn f.point.inside f.act)
+        (k := fun refs => .finish (.goto { f.point with caller := some (.launch none refs f.point.inside) }))
+        (fun _ => .finish _ ⟨before.1, by intro impossible; cases impossible⟩) (usedRefs fn s.positions) []
+    | true =>
+      simp only [SiteCode.rowAt, here, siteRow, found, form, ready, ↓reduceIte] at row
+      split at row
+      · cases row
+      · rename_i members made
+        split at row
+        · cases row
+        · rename_i last target endsAt
+          simp only [execRow] at row
+          cases row
+          constructor
+          · have test := List.all_eq_true.mp tested s mem
+            rw [found, Option.any_some] at test
+            have valid := (Bool.and_eq_true_iff.mp test).1
+            unfold ReferenceControls.resume at valid
+            rw [endsAt, Option.all_some] at valid
+            apply back before rfl
+            rcases Bool.or_eq_true_iff.mp valid with ordinary | leave
+            · exact .inl ordinary
+            · obtain ⟨stage, group⟩ := Bool.and_eq_true_iff.mp leave
+              exact .inr ⟨eq_of_beq stage, group⟩
+          · intro j e actual _ _ _
+            refine ⟨Homes.entry ok checked before.1 mem found form made actual _, ?_⟩
+            obtain ⟨p, _, created⟩ :=
+              (ReferenceChecks.runEntries (c := c.code) (pt := f.point) form made).2 j e actual
+            obtain ⟨_, _, ⟨_, _, called⟩ | own⟩ := RowReasons.siteMember_entry created
+            · rw [called]
+              intro impossible
+              cases impossible
+            · rw [own]
+              unfold MemberAt.next
+              split <;> intro impossible <;> cases impossible
+
+theorem away (ok : ReferenceRun c.code) (tested : ReferenceControls.checked c.code = true)
+    (checked : outerChecked c.code roots = true) (past : Followed c env m L)
+    (before : Located c.code roots f.act f.point) (run : Launch.Running c env m t f fs store evs ctl)
+    (noSite : c.code.siteAt f.point = none) :
+    StandingFrames.LeadsAt (Located c.code roots) f (m.counts f.origin) m.store.acts
+      (n.members.drop m.members.length) ctl := by
+  have same := Homes.sameInside ok past run noSite
+  have keep : ∀ q : SourcePt, q.inside = f.point.inside → Homes roots f.act q := by
+    intro q eq r hr
+    rw [eq]
+    exact before.1 r hr
+  have row := run.row
+  change execRow t.reach (c.code.rowAt f.point f.act) m.store [] = .ok store evs ctl at row
+  have actual := ok.running past run
+  rcases actual.2.1 noSite with plain | ⟨v, role⟩
+  · simp only [SiteCode.rowAt, noSite, plain] at row
+    have go : outerGo ctl := own_execRow_finishes t.reach
+      (OuterRow.plainRow ok.rows checked before.1 plain (before.2 plain)).2 row
+    rcases go with (⟨q, rfl, valid⟩ | ⟨_, _, q, rfl, valid⟩) | ⟨q, _, _, rfl, last⟩ | ⟨_, rfl⟩
+    · exact ⟨keep q same, fun _ => .inl (.inl valid)⟩
+    · exact ⟨keep q same, fun _ => .inl (.inl valid)⟩
+    · exact ⟨keep q same, fun _ => .inr last⟩
+    · trivial
+  · have inside : f.point.inside = some v := by simp [SourcePt.inside, role]
+    by_cases last : f.point.phase = memberReturnPhase
+    · have member := (actual.1 v inside).1.hasMember ok.rows
+      simp only [SiteCode.rowAt, noSite, role, member, last, beq_self_eq_true, ↓reduceIte] at row
+      apply StandingFrames.leadsAt_of_leadsTo
+      exact own_execRow_finishes t.reach (v.handBack_finishes f.act trivial) row
+    have next : ∀ q : SourcePt, q.inside = f.point.inside → Located c.code roots f.act q := by
+      intro q eq
+      refine ⟨keep q eq, ?_⟩
+      intro plain
+      simp [inside, SourcePt.inside, plain, role] at eq
+    rcases ReferenceControls.goes ok tested past run noSite role last with
+      ⟨q, rfl⟩ | ⟨_, _, q, rfl⟩ <;> exact next q same
+
+theorem reached (ok : ReferenceRun c.code) (tested : ReferenceControls.checked c.code = true)
+    (shared : sharedNames c.code roots = true) (checked : outerChecked c.code roots = true)
+    (past : Followed c env m L) (live : m.ended = none) :
+    StandingFrames.On (Located c.code roots) m := by
+  induction past with
+  | start =>
+    intro y hy
+    rw [List.mem_singleton.mp hy]
+    refine StandingFrames.at_run rfl fun g hg => ?_
+    rw [List.mem_singleton.mp hg]
+    show Located c.code roots c.start.act (Code.entry c.code)
+    constructor
+    · intro r _
+      simp [SourcePt.inside, c.code.entry_caller, homeIn, EntryStart.act]
+    · intro _
+      refine .inl (.inl ?_)
+      change ReferenceControls.phase c.code.base.source.entryPt.phase = true
+      unfold Source.entryPt
+      split
+      · unfold entryOf entryWith
+        split <;> rfl
+      · rfl
+  | @step u z R src past move ih =>
+    have active : u.ended = none := by
+      cases ended : u.ended with
+      | none => rfl
+      | some value =>
+        exfalso
+        cases src <;> simp [stepAt, stepBy, stepStrand, Machine.hostMay, ended] at move
+    refine (StandingFrames.stepAtFrame (K' := Located c.code roots) past.reached move (ih active)
+      (fun _ _ _ h => h) (fun _ _ _ _ _ _ h => h) ?_).resolve_left (fun bad => bad live)
+    intro g frame _ prior id which st lookup out events k row
+    subst src
+    obtain ⟨key, rest, run⟩ := RefersAsListed.runningRow (c := c) (env := env) (id := id)
+      (n := z) move frame lookup row
+    subst id
+    cases here : c.code.siteAt g.point with
+    | some s => exact site (n := z) ok tested shared prior run here
+    | none => exact away (n := z) ok tested checked past prior run here
+
+#print axioms reached
+
+end Located
+
+structure CheckedRoots (code : SiteCode) (roots : List String) : Prop where
+  run : ReferenceRun code
+  controls : ReferenceControls.checked code = true
+  visible : code.visibleResume = true
+  names : sourceNames code = true
+  shared : sharedNames code roots = true
+  members : memberWrites code roots = true
+  outer : outerChecked code roots = true
+
+namespace CheckedRoots
+
+variable {c : Started SiteCode} {env : Env} {roots : List String}
+
+theorem ordinary (ok : CheckedRoots c.code roots) : Ordinary c env := by
+  intro m L t f fs store evs ctl past before run away active
+  have facing : f ∈ t.facing := by
+    unfold Strand.facing
+    rw [run.mode, run.frames]
+    exact List.mem_cons_self
+  have mem := List.mem_of_find?_eq_some run.lookup
+  have located := Located.reached ok.run ok.controls ok.shared ok.outer past run.live t mem f facing
+  rcases (ok.run.running past run).2.1 away with plain | ⟨v, role⟩
+  · have row := run.row
+    change execRow t.reach (c.code.rowAt f.point f.act) m.store [] = .ok store evs ctl at row
+    simp only [SiteCode.rowAt, away, plain] at row
+    have direct : t.reach.redirect = [] := by
+      rw [ReplayPlaces.redirectOf]
+      exact SiteCode.noAccumulations.redirects ok.run.direct past.reached t mem
+    obtain ⟨keep, controls⟩ :=
+      OuterRow.plainRow ok.run.rows ok.outer located.1 plain (located.2 plain)
+    refine ⟨keep (acc := []) (evs := evs) (ctl := ctl) direct before row, ?_⟩
+    have go : outerGo ctl := own_execRow_finishes t.reach controls row
+    rcases go with (⟨q, eq, _⟩ | ⟨ends, rel, q, eq, _⟩) | ⟨q, ends, rel, eq, _⟩ | ret
+    · exact .inl ⟨q, eq⟩
+    · exact .inr (.inl ⟨ends, rel, q, eq⟩)
+    · exact .inr (.inl ⟨ends, rel, q, eq⟩)
+    · exact .inr (.inr ret)
+  · refine ⟨before.member ok.run ok.controls ok.members located.1 past run away role (active v role), ?_⟩
+    rcases ReferenceControls.goes ok.run ok.controls past run away role (active v role) with go | leave
+    · exact .inl go
+    · exact .inr (.inl leave)
+
+theorem listing {m : Machine SourcePt} {L : Ledger} (ok : CheckedRoots c.code roots)
+    (past : Followed c env m L) (live : m.ended = none) : RefersAsListed c env m L :=
+  listed ok.run ok.controls ok.visible ok.names ok.ordinary past live
+
+#print axioms ordinary
+#print axioms listing
+
+end CheckedRoots
+end Kernel.ReferenceRoots
+
+namespace Kernel.ReferenceRoots
+
+/-- The code supplies all checks. The history supplies the actual
+initial activation, execution environment and ledger. -/
+def Listings (code : SiteCode) : Prop :=
+  ∀ {start : EntryStart} {formed : start.Formed} {env : Env} {m : Machine SourcePt} {L : Ledger},
+    let c : Started SiteCode := ⟨code, start, formed⟩
+    Followed c env m L → m.ended = none → RefersAsListed c env m L
+
+theorem CheckedRoots.listings {code : SiteCode} {roots : List String}
+    (ok : CheckedRoots code roots) : Listings code := by
+  intro start formed env m L past live
+  exact CheckedRoots.listing (c := ⟨code, start, formed⟩) ok past live
+
+namespace Listings
+
+variable {c : Started SiteCode} {env : Env} {m : Machine SourcePt} {L : Ledger}
+  {g : Frame SourcePt} {s : SourceSite} {x : String × List (Option ResolvedPlace)}
+
+theorem launch (checked : Listings c.code) (past : Followed c env m L)
+    (actual : LaunchingAt c env m g) (site : c.code.siteAt g.point = some s)
+    (mem : x ∈ c.code.outerReferences s) :
+    ∃ w, flowOf c.code.base.params c.code.base.source g.point = some w ∧
+      (none ∈ x.2 ∨ ∃ q : ResolvedPlace, some q ∈ x.2 ∧ some q.toTargetPlace =
+        ((L.atLaunch c.code.base.params c.code.base.source g).now w.reads g.act x.1).target.place) := by
+  obtain ⟨u, prefixHistory, live, atSite⟩ := past.launchPrefix actual
+  have listed := checked (start := c.start) (formed := c.formed) prefixHistory live
+  obtain ⟨rooted, input⟩ := listed.launchInput atSite site mem
+  exact Ledger.outerListed site rooted mem input
+
+theorem atLedger (checked : Listings c.code)
+    (actual : LaunchingAt c env m g) (site : c.code.siteAt g.point = some s)
+    (mem : x ∈ c.code.outerReferences s) :
+    ∃ w, flowOf c.code.base.params c.code.base.source g.point = some w ∧
+      (none ∈ x.2 ∨ ∃ q : ResolvedPlace, some q ∈ x.2 ∧ some q.toTargetPlace =
+        (((ledgerAt c env m).atLaunch c.code.base.params c.code.base.source g).now
+          w.reads g.act x.1).target.place) :=
+  launch checked (ledgerAt_followed actual.reached) actual site mem
+
+#print axioms launch
+#print axioms atLedger
+
+end Listings
+end Kernel.ReferenceRoots

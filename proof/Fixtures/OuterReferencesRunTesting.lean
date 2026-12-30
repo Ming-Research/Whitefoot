@@ -456,6 +456,45 @@ theorem indexedHistories : ReferenceRun.Histories indexed.code :=
 
 #print axioms indexedHistories
 
+set_option maxRecDepth 16384 in
+theorem reboundFourOuter : ReferenceRoots.outerChecked (rebound 4).code reboundRoots = true :=
+  by decide +kernel
+
+theorem reboundFourCheckedRoots : ReferenceRoots.CheckedRoots (rebound 4).code reboundRoots :=
+  ⟨reboundFourRun, reboundFourControls, reboundFourResume, reboundFourSourceNames,
+    reboundFourHomes, reboundFourWrites, reboundFourOuter⟩
+
+theorem reboundFourListings : ReferenceRoots.Listings (rebound 4).code :=
+  reboundFourCheckedRoots.listings
+
+#print axioms reboundFourListings
+
+set_option maxRecDepth 16384 in
+theorem reboundFiveOuter : ReferenceRoots.outerChecked (rebound 5).code reboundRoots = true :=
+  by decide +kernel
+
+theorem reboundFiveCheckedRoots : ReferenceRoots.CheckedRoots (rebound 5).code reboundRoots :=
+  ⟨reboundFiveRun, reboundFiveControls, reboundFiveResume, reboundFiveSourceNames,
+    reboundFiveHomes, reboundFiveWrites, reboundFiveOuter⟩
+
+theorem reboundFiveListings : ReferenceRoots.Listings (rebound 5).code :=
+  reboundFiveCheckedRoots.listings
+
+#print axioms reboundFiveListings
+
+set_option maxRecDepth 16384 in
+theorem indexedOuter : ReferenceRoots.outerChecked indexed.code indexedRoots = true :=
+  by decide +kernel
+
+theorem indexedCheckedRoots : ReferenceRoots.CheckedRoots indexed.code indexedRoots :=
+  ⟨indexedRun, indexedControls, indexedResume, indexedSourceNames,
+    indexedHomes, indexedWrites, indexedOuter⟩
+
+theorem indexedListings : ReferenceRoots.Listings indexed.code :=
+  indexedCheckedRoots.listings
+
+#print axioms indexedListings
+
 theorem reboundFourSteps : ReferenceChecks.RunSteps (rebound 4).code :=
   reboundFourChecks.runSteps (by decide +kernel)
 
