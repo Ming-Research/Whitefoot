@@ -1680,6 +1680,7 @@ private theorem writes_owned {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat}
         revert hk
         cases targetConsumed c p <;> simp
     · exact absurd hk (noWrites_args c a args sa h)
+  | prepareRef _ => obtain rfl := List.mem_singleton.mp hsa; cases hk
   | read p =>
     rcases List.mem_append.mp hsa with h | h
     · exact absurd hk (noWrites_resolve c a p sa h)

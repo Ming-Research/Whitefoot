@@ -45,7 +45,7 @@ def launchRun (f : SourceFn) (s : SourceSite) (ds : Drafts Ty) : Drafts Ty :=
   let start : BodyPt := (s.first, if reads then runReadPoint else runLaunchPoint)
   let launch : Drafts Ty := [((s.first, runLaunchPoint), [{ next := [.point s.first 0] }])]
   let prepare : Draft Ty := {
-    evs := (usedRefs f s.positions).map fun x => .read ⟨.binding x, []⟩
+    evs := (usedRefs f s.positions).map Ev.prepareRef
     next := [.point s.first runLaunchPoint] }
   let new := if reads then (start, [prepare]) :: launch else launch
   (redirect (fun p => if p == first then start else p) ds).flatMap fun x => if x.1 == first then new ++ [x] else [x]

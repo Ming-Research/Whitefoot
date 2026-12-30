@@ -355,11 +355,15 @@ private def callCopies (param : Bool) : Except String Unit := do
     unless b.matchesPreparation expected nd.evs do throw "wrong preparation role"
     if let some names := expected then
       let [x] := names | throw "expected one preparation name"
-      let ordinary : List (Ev Ty) := [.read ⟨.binding x, [.deref]⟩]
+      let .ok (_, made) := (spend (Ty := Ty) (.ref ⟨.binding x, [.deref]⟩)).run {} |
+        throw "ordinary operand generation"
+      let ordinary := made.evs
+      let [.read ⟨.binding actual, []⟩] := ordinary | throw "expected ordinary bare read"
+      unless actual == x do throw "wrong ordinary holder"
       unless b.matchesPreparation none ordinary &&
           !b.matchesPreparation expected ordinary && !b.matchesPreparation none nd.evs &&
           !b.matchesPreparation expected [] && !b.matchesPreparation expected (nd.evs ++ nd.evs) &&
-          !b.matchesPreparation expected [.read ⟨.binding (x ++ "!"), []⟩] do
+          !b.matchesPreparation expected [.prepareRef (x ++ "!")] do
         throw "preparation role or name control"
     let res := execRow st.reach (Code.rowAt c pt f.act) m.store []
     let ok := frameRealizes inp.tc (fun _ => 0) r.prog nodes inRange fn j m.store

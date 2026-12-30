@@ -108,6 +108,7 @@ theorem consumed_operand {k : Nat} {e : Ev Ty} {s : SAccess Ty} (mem : s ∈ evA
       obtain ⟨p, rfl, locs⟩ := leaf l h
       exact ⟨p, List.mem_filterMap.mpr ⟨_, hy, rfl⟩, locs⟩
   | pop b x => exact absurd rfl (nopop b x)
+  | prepareRef _ => obtain rfl := List.mem_singleton.mp mem; cases kind
   | read p =>
     simp only [evAccesses, List.mem_append] at mem
     exact (mem.elim res val).elim
