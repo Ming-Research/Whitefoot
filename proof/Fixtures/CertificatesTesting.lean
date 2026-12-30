@@ -653,4 +653,26 @@ example : ¬ FoldInputs productSetting productTable (productFrame 7) "words" (v 
 
 end Product
 
+section Selection
+
+variable {σ : StateSetting} {st : State σ} {f : RelFrame σ.toRelSetting}
+  {skip use later : LaunchRange} {arg : Term} {args : List Term} {out : Stated}
+  {pick : LaunchRange → Option Stated}
+
+/-- Neither an earlier miss nor a later duplicate needs any sources. -/
+example (miss : pick skip = none) (hit : pick use = some out)
+    (inputs : LaunchRange.RangeInputs st f arg args use) :
+    LaunchRange.SelectedInputs st f arg args [skip, use, later] pick := by
+  intro h chosen
+  simp [List.find?, miss, hit] at chosen
+  cases chosen
+  exact inputs
+
+example (hit : pick use = some out) (missing : ¬ LaunchRange.BoundReads σ f use) :
+    ¬ LaunchRange.SelectedInputs st f arg args [use, later] pick := by
+  intro inputs
+  exact missing (inputs use (by simp [List.find?, hit])).1
+
+end Selection
+
 end CertTesting
