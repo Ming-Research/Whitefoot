@@ -1,3 +1,4 @@
+import Fixtures.EntryStartTesting
 import Whitefoot.CallProof.CopyDeclarations
 
 namespace MemberProbe.CopyDeclarations
@@ -15,5 +16,47 @@ example {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
       cs[n]? = some cl ∧ cell = cl.places ∧ dst = copyPlace (y,0) n ∧
       (ms (i+1)).store.root? dst.root = cl.family.initialCopy := by
   exact numberedOrigin run steps le look hit batches
+
+
+open OwnFixture.EntryStartTesting
+local instance : DecidableEq Ty := Ty.decEq
+
+private def act : ActId := ([1], 0)
+private def binding := Place.binding ([], 0) "total"
+private def mark : Cell := { cell := binding, family := .mark (.int 64 false 1) }
+private def first := (newCopies [mark, mark] act).find? (fun e => e.1.covers binding)
+
+example : first.map Prod.snd = some (copyPlace act 0) := by decide +kernel
+example : first.map Prod.snd ≠ some (copyPlace act 1) := by decide +kernel
+example : first.map Prod.snd ≠ some (copyPlace ([2],0) 0) := by decide +kernel
+
+private def slotTy := Ty.prelude "Slots" [.u64]
+private def recordTy := Ty.prelude "Option" [.u64]
+private def table : TypeCells Ty :=
+  { actual with primitive := fun _ => false, handle := fun _ => false,
+    elem := fun t => if t = slotTy then some Ty.u64 else none,
+    variants := fun _ => [[slotTy], []] }
+private def vacant : Owned := .agg false 0 (.vacant .nil)
+private def storage : Owned :=
+  .agg false 0 (.vacant (.vacant (.vacant (.full (.agg false 0 (.vacant .nil)) .nil))))
+private def atCopy (v : Owned) : Store :=
+  { acts := [act], roots := [((copyPlace act 0).root, .owned v)] }
+private def part (path : Path) : Place := ⟨(copyPlace act 0).root, path⟩
+
+example : DescriptorWordAt table recordTy vacant [0,0] :=
+  ⟨[0], 0, slotTy, rfl, by decide, by decide +kernel, by decide +kernel, rfl⟩
+example : typeAtPath table slotTy storage [Layout.slots,1] = some Ty.u64 := by decide +kernel
+
+example : ¬ CopySelection table (atCopy vacant) (part [0,0]) (some recordTy) (some table.word) :=
+  fun h => Bool.false_ne_true (by simpa only [show (atCopy vacant).placeExists (part [0,0]) = false
+    from by decide +kernel] using h.1)
+example : ¬ CopySelection table (atCopy storage) (part [Layout.slots,1]) (some slotTy) (some Ty.u64) :=
+  fun h => Bool.false_ne_true (by simpa only [show (atCopy storage).placeExists (part [Layout.slots,1]) = false
+    from by decide +kernel] using h.1)
+example : CopySelection table (atCopy vacant) (part [0]) (some recordTy) (some slotTy) :=
+  ⟨by decide +kernel, recordTy, slotTy, rfl, rfl, .inr ⟨vacant, by decide +kernel, .inl (by decide +kernel)⟩⟩
+example : ¬ CopySelection table (atCopy vacant) (part []) none none := by
+  rintro ⟨_, _, _, eq, _⟩
+  cases eq
 
 end MemberProbe.CopyDeclarations
