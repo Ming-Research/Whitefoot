@@ -114,8 +114,9 @@ theorem variantComparison (pt : AtPoint st a u) (formation : Formation b j st a 
   | none => simp [hp, variantObligation] at tr
   | some pair =>
     obtain ⟨t, ot⟩ := pair
-    obtain ⟨rfl, read, selected⟩ := Base.read pt.cover formation keys visit hp
-    cases hv : σ.variants ot with
+    obtain ⟨sameType, read, selected⟩ := Base.read pt.cover formation keys visit hp
+    subst ot
+    cases hv : σ.variants ty with
     | none => simp [hp, variantObligation, hv] at tr
     | some vs =>
       cases hn : vs[k]? with
