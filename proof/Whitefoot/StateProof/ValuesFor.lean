@@ -416,7 +416,7 @@ theorem position_good (hl : StateLaws σ) (hw : st.WellFormed = true) (D : Frame
     {d : FormalReads} {req : Bool} {u : ReadUse} {l : List (String × Int)}
     (hb : ∀ x, (u.scope.any fun b => b.var == x) = false → List.lookup x l = none) {i : Term}
     (hk : u.keepPosition σ d req i = true) (hd : ∀ dep ∈ i.readUses u.scope, st.depKept d dep = true) :
-    Good (envAt a rs l) (argFrame st a.entry (evalAll σ v st) d.params) u.scope i.norm i.norm := by
+    Frozen.Good (envAt a rs l) (argFrame st a.entry (evalAll σ v st) d.params) u.scope i.norm i.norm := by
   refine ⟨RelSubst.normal_normAt false i, fun x hx => ?_, fun dep hdep hsel => ref_good hl hw D (hd dep hdep) hsel l⟩
   have hocc : x ∈ Frames.occ i := by
     have h := hx
@@ -523,7 +523,7 @@ theorem use_same (hl : StateLaws σ) (hw : st.WellFormed = true) (D : FrameOf st
     {l : List (String × Int)} (hbound : ∀ x, (u.scope.any fun b => b.var == x) = false → List.lookup x l = none)
     {idx : String → Option Int} {ty : σ.Ty} {w w' : Option Owned} {projected : Bool}
     (hobs : ∀ o ∈ d.regions σ (frozenIndex st a.entry (evalAll σ v st) d) false,
-      Listed σ idx o [] ty w w' projected) :
+      Frozen.Listed σ idx o [] ty w w' projected) :
     Same σ (u.term.observation (posE (envAt a rs l))) [] ty w w' projected := by
   have h := hobs _ (region_mem hb hsel)
   rw [region_eq] at h
@@ -865,7 +865,7 @@ theorem own_ok (hl : StateLaws σ) (C : AroundPoint st s v a) (D : FrameOf st a 
   have hfrozen : frozenIndex s a.entry (evalAll σ v s) d = frozenIndex st a.entry (evalAll σ v st) d :=
     frozenIndex_eq a.entry fun y _ => entry_same C C.grow (Grow.refl s) y
   have hregions : ∀ o ∈ d.regions σ (frozenIndex st a.entry (evalAll σ v st) d) false,
-      Listed σ (fun x => frozenIndex s a.entry (evalAll σ v s) d (.name x)) o [] baseTy
+      Frozen.Listed σ (fun x => frozenIndex s a.entry (evalAll σ v s) d (.name x)) o [] baseTy
         (captureContents a.store h) (contentValue (evalAll σ v s) tv) d.mode.isSome := by
     intro o ho
     rw [← hfrozen] at ho

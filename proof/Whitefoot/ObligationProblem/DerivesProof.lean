@@ -485,14 +485,25 @@ theorem derivesStated_sound (laws : StateLaws σ) {st : State σ} {hs ps : List 
     exact List.mem_flatMap.2 ⟨s, hs, hu⟩
   have hform : ∀ s ∈ hs ++ ps ++ [g], StatedShaped s := fun s hs => statedShaped_of (List.all_eq_true.1 hshape s hs)
   have hgm : g ∈ hs ++ ps ++ [g] := List.mem_append_right _ (List.mem_singleton.2 rfl)
-  generalize preparedEq : pointMeasures st t m us = result at hder
+  let requests := ((ps ++ [g]).filter Stated.isRel).flatMap Stated.readUses
+  have subset : requests ⊆ us := by
+    intro u hu
+    obtain ⟨s, mem, used⟩ := List.mem_flatMap.1 hu
+    have included := (List.mem_filter.1 mem).1
+    refine hsub s ?_ used
+    rw [List.append_assoc]
+    exact List.mem_append_right _ included
+  generalize preparedEq : pointMeasures st t m (((ps ++ [g]).filter Stated.isRel).flatMap Stated.readUses) = result at hder
   obtain ⟨out, bs⟩ := result
   change (out.WellFormed && derivesChecked out bs (mappedTyped st t m us) ps' g' hs'
     (mappedMade m us)) = true at hder
   obtain ⟨later, derived⟩ := Bool.and_eq_true_iff.1 hder
   have prepared : ContractMeasures.Prepared t m (entryVersion st) us (out, bs) := by
     rw [← preparedEq]
-    exact ContractMeasures.prepare_spec laws t m (entryVersion st) us
+    obtain ⟨growth, unchanged, witnesses⟩ := ContractMeasures.prepare_spec laws t m (entryVersion st) requests
+    refine ⟨growth, unchanged, fun b hb => ?_⟩
+    obtain ⟨u, hu, witness⟩ := witnesses b hb
+    exact ⟨u, subset hu, witness⟩
   have grow : Grow t out := prepared.1
   obtain ⟨choices, facts, kept⟩ := prepared.keeps (a := a) hwt later hch hfacts
   have bindings := ContractMeasures.point_bindings laws hw hev frame present hsrc'

@@ -102,7 +102,11 @@ def derivesStated (st : State σ) (hs ps : List Stated) (g : Stated) : Bool :=
     match hs.mapM (Stated.checkedValues σ m · []), ps.mapM (Stated.checkedValues σ m · []),
         g.checkedValues σ m [] with
     | some hs', some ps', some g' =>
-      let (out, bs) := pointMeasures st t m us
+      -- Only relations request a numerical rewrite. The supporting
+      -- typed observations in hs follow those requests and cannot
+      -- introduce a second identity for an unchanged range clause.
+      let requests := ((ps ++ [g]).filter Stated.isRel).flatMap Stated.readUses
+      let (out, bs) := pointMeasures st t m requests
       out.WellFormed && derivesChecked out bs (mappedTyped st t m us) ps' g' hs' (mappedMade m us)
     | _, _, _ => false
 

@@ -59,8 +59,7 @@ theorem privateOperand_older {st t : State σ} {hint : String} {sv : SVal} {ty :
     obtain ⟨_, hm, rfl⟩ := readsOlder_mem st.nodes prior old mem y read
     exact has_of_mem hm
   · have fresh : st.has (st.unused hint) = false := (unused_apart st hint []).2.1
-    unfold State.addNode at prior
-    rw [fresh, if_neg Bool.false_ne_true] at prior
+    simp only [State.addNode, fresh, Bool.false_eq_true, ↓reduceIte] at prior
     have read : y ∈ (⟨st.unused hint, .val sv, ty⟩ : SNode σ).reads := hy
     obtain ⟨_, hm, rfl⟩ := (readsOlder_cons prior).1 y read
     exact has_of_mem hm
