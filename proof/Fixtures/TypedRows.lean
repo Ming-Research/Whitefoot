@@ -109,7 +109,7 @@ theorem member_typed : Reached calls overlapTaken.unordered memberPt ∧
     types.Sound cells calls.base.params calls.base.source ∧
     ∀ act, (codeWalk types cells calls memberPt act).sound [] = true ∧ TypedRowEnds types cells calls memberPt act [] :=
   ⟨member_reached, sound _,
-    fun act => ⟨by kernel_rfl, typed_ends (member_ends act) (by kernel_rfl) (by kernel_rfl)⟩⟩
+    fun act => ⟨by kernel_rfl, typed_ends (member_ends act) (by kernel_rfl) (by decide +kernel) (by kernel_rfl)⟩⟩
 
 /-- `TypedRowsEnd` at the header that reads a `u64` endpoint. -/
 theorem header_typed : Reached loops ({} : Env).unordered headerPt ∧
@@ -117,14 +117,14 @@ theorem header_typed : Reached loops ({} : Env).unordered headerPt ∧
     ∀ act, (codeWalk types cells loops headerPt act).sound words = true ∧
       TypedRowEnds types cells loops headerPt act words :=
   ⟨header_reached, sound _,
-    fun act => ⟨by kernel_rfl, typed_ends (header_ends act) (by kernel_rfl) (by kernel_rfl)⟩⟩
+    fun act => ⟨by kernel_rfl, typed_ends (header_ends act) (by kernel_rfl) (by decide +kernel) (by kernel_rfl)⟩⟩
 
 /-- `TypedRowsEnd` at a row that applies an operation. -/
 theorem return_typed : Reached calls ({} : Env).unordered returnPt ∧
     types.Sound cells calls.base.params calls.base.source ∧
     ∀ act, (codeWalk types cells calls returnPt act).sound [] = true ∧ TypedRowEnds types cells calls returnPt act [] :=
   ⟨return_reached, sound _,
-    fun act => ⟨by kernel_rfl, typed_ends (return_ends act) (by kernel_rfl) (by kernel_rfl)⟩⟩
+    fun act => ⟨by kernel_rfl, typed_ends (return_ends act) (by kernel_rfl) (by decide +kernel) (by kernel_rfl)⟩⟩
 
 -- The walk is no formality: an endpoint of another type is a fault.
 #guard (codeWalk types cells loops headerPt ([], 0)).sound [some (.value .word), some (.value .byte)] != true

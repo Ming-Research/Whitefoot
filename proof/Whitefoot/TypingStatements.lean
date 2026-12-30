@@ -333,37 +333,118 @@ structure SourceTyped {T K : Type} [DecidableEq T] (x : SourceTypes T) (code : S
     (pr : Nat → Nat → Query T → Bool) (bodies : OwnProgram T) (nodeOf : SourcePt → Option (Nat × Nat))
     (fns : Prog T K) (site : SourcePt → Option (String × Nat)) : Prop where
   sound : x.Sound tc code.base.params code.base.source
-  rows : ∀ (pt : SourcePt) (act : ActId) (fn j : Nat) (c : Ctx T) (a : AState T) (node : Node T) (kw : KeyWidths),
+  rows : ∀ (pt : SourcePt) (act : ActId) (fn j : Nat) (c : Ctx T) (a : AState T) (node : Node T),
     nodeOf pt = some (fn, j) → nodeAt? tc bodies pr fn j = some (c, a, node) →
-    (codeWalk x tc code pt act).sound (nodeTape kw c (x.runs fn) a node) = true
-  guards : ∀ (pt : SourcePt) (fn j : Nat) (c : Ctx T) (a : AState T) (node : Node T) (kw : KeyWidths),
+    (codeWalk x tc code pt act).sound (nodeTape sourceWidths c (x.runs fn) a node) = true
+  guards : ∀ (pt : SourcePt) (fn j : Nat) (c : Ctx T) (a : AState T) (node : Node T),
     nodeOf pt = some (fn, j) → nodeAt? tc bodies pr fn j = some (c, a, node) → node.beginsAtomic = true →
-    (headerWalk x tc code pt).sound (guardTape kw c (x.runs fn) a node) = true
-  operands : ∀ (pt : SourcePt) (fn j : Nat) (c : Ctx T) (a : AState T) (node : Node T) (kw : KeyWidths)
+    (headerWalk x tc code pt).sound (guardTape sourceWidths c (x.runs fn) a node) = true
+  operands : ∀ (pt : SourcePt) (fn j : Nat) (c : Ctx T) (a : AState T) (node : Node T)
     (name : String) (i : Nat) (f : Fn T K) (b : BodyView T) (t : T),
     nodeOf pt = some (fn, j) → nodeAt? tc bodies pr fn j = some (c, a, node) →
     site pt = some (name, i) → fns.fn? name = some f → f.body = some b → i ≠ b.normalExit → i ≠ b.returnSink →
     operandType (b.node i) = some t →
-    match Walk.run (operandWalk x tc code pt) (nodeTape kw c (x.runs fn) a node) with
+    match Walk.run (operandWalk x tc code pt) (nodeTape sourceWidths c (x.runs fn) a node) with
     | .ok (κ, _) => κ = .value t
     | .error e => e = .stops
 
-/-- What `TypedRowsEnd` says of the row at one point, over one tape: where its
-walk finds no fault it is stuck for no reason of chapter 6's (`Goes`), nor,
-where its guard's walk finds none, is the guard of an atomic statement it
-begins; and the operand it dispatches on (`sourceOperand`) is handed on as a
-value of the kind its walk gives. -/
+/-- The answers actually supplied before the row stops or finishes. Writes
+advance the store but take no place on the typing tape. -/
+def Row.keyInputs {P : Type} (r : StrandReach) : Row P → Store → List (Access × Held)
+  | .read p k, s =>
+    let a : Access := { kind := .read, place := p.redirectBy r.redirect }
+    match a.defined s r.holding, s.get? a.place with
+    | true, some h => (a, h) :: keyInputs r (k h) s
+    | _, _ => []
+  | .consume p k u, s =>
+    let a : Access := { kind := .consume, place := p.redirectBy r.redirect, updateTarget := u }
+    match a.defined s r.writeHolding, s.get? a.place, s.put a.place none with
+    | true, some h, some t => (a, h) :: keyInputs r (k h) t
+    | _, _, _ => []
+  | .write p v n, s =>
+    let a : Access := { kind := .write, place := p.redirectBy r.redirect }
+    match a.defined s r.writeHolding, s.put a.place (some v) with
+    | true, some t => keyInputs r n t
+    | _, _ => []
+  | _, _ => []
+
+/-- The same projection for a test. A word is refused before it supplies
+an answer, as in `evalTest`. -/
+def Test.keyInputs (holding : List ObjId) : Test → Store → List (Access × Held)
+  | .read p k, s =>
+    let a : Access := { kind := .read, place := p }
+    match p.root, a.defined s holding, s.get? p with
+    | .word _, _, _ => []
+    | _, true, some h => (a, h) :: keyInputs holding (k h) s
+    | _, _, _ => []
+  | _, _ => []
+
+/-- Expand each block once. Missing or surplus widths have no expansion,
+including when the missing width would have been zero. -/
+def expandBlocks {T : Type} : Tape T → List Nat → Option (Tape T)
+  | [], [] => some []
+  | [], _ :: _ => none
+  | some .keyByte :: _, [] => none
+  | some .keyByte :: tape, n :: ns =>
+    (expandBlocks tape ns).map (List.replicate n (some .keyByte) ++ ·)
+  | κ :: tape, ns => (expandBlocks tape ns).map (κ :: ·)
+
+/-- The projection needed for typing. Widths of unreached keys carry no
+condition on an operand. Each reached width comes from that operand alone. -/
+structure KeyExpansion {T : Type} (pt : SourcePt) (act : ActId) (sites : List KeySite)
+    (inputs : List (Access × Held)) (tape flat : Tape T) (widths : List Nat) : Prop where
+  expands : expandBlocks tape widths = some flat
+  reached : ∀ n block, (n, block) ∈ KeySite.formations pt act (inputs.map Prod.snd) sites [] →
+    widths[block.ordinal]? = some block.places.length
+
+theorem KeyExpansion.plain {T : Type} {pt : SourcePt} {act : ActId} {sites : List KeySite}
+    {inputs : List (Access × Held)} {tape flat : Tape T} {widths : List Nat}
+    (exp : KeyExpansion pt act sites inputs tape flat widths) (noKeys : some .keyByte ∉ tape) :
+    flat = tape := by
+  have eq := exp.expands
+  clear exp
+  induction tape generalizing flat with
+  | nil => cases widths <;> simp_all [expandBlocks]
+  | cons κ tape ih =>
+    have ne : κ ≠ some .keyByte := fun e => noKeys (List.mem_cons.mpr (.inl e.symm))
+    have step : expandBlocks (κ :: tape) widths = (expandBlocks tape widths).map (κ :: ·) := by
+      cases κ with
+      | none => rfl
+      | some k => cases k <;> first | rfl | exact absurd rfl ne
+    rw [step] at eq
+    obtain ⟨tail, h, rfl⟩ := Option.map_eq_some_iff.mp eq
+    exact congrArg (κ :: ·) (ih (fun m => noKeys (List.mem_cons_of_mem _ m)) h)
+
+/-- The typing contract is per execution prefix. In particular an admitted
+range of a different length in another store induces another expansion. -/
 def TypedRowEnds {T : Type} [DecidableEq T] (x : SourceTypes T) (tc : TypeCells T) (code : SiteCode)
     (pt : SourcePt) (act : ActId) (tape : Tape T) : Prop :=
-  ((codeWalk x tc code pt act).sound tape = true → Goes tc tape (code.rowAt pt act)) ∧
+  ((codeWalk x tc code pt act).sound tape = true →
+    ∀ r s flat widths,
+      KeyExpansion pt act (Walk.sites (codeWalk x tc code pt act) tape)
+        (Row.keyInputs r (code.rowAt pt act) s) tape flat widths →
+      RowAnswers tc r (code.rowAt pt act) flat s →
+      ∀ acc why, execRow r (code.rowAt pt act) s acc = .stuck why → stuckOwner why ≠ some .typing) ∧
   ((headerWalk x tc code pt).sound tape = true →
     ∀ (o : ObjId) (h : Atomic) (n : SourcePt) (seen : List Held),
-      (code.rowAt pt act).MayFinish (.atomicBegin o h n) → TestGoes tc tape (h.test seen)) ∧
+      (code.rowAt pt act).MayFinish (.atomicBegin o h n) →
+      ∀ s flat widths,
+        KeyExpansion pt act (Walk.sites (headerWalk x tc code pt) tape)
+          (Test.keyInputs (h.held o) (h.test seen) s) tape flat widths →
+        TestAnswers tc (h.held o) (h.test seen) flat s →
+        ∀ acc why, evalTest (h.held o) (h.test seen) s acc = .error why → stuckOwner why ≠ some .typing) ∧
   ∀ κ : Kind T,
     (match Walk.run (operandWalk x tc code pt) tape with
       | .ok (κ', _) => κ' = κ
       | .error e => e = .stops) →
-    Hands tc (fun a => κ.admits tc a.2) tape (sourceOperand code pt act)
+    let ev := sourceOperand code pt act
+    ∀ k₀ r s flat widths,
+      KeyExpansion pt act (Walk.sites (operandWalk x tc code pt) tape)
+        (Row.keyInputs r (ev k₀) s) tape flat widths →
+      RowAnswers tc r (ev k₀) flat s →
+      ∀ acc, (∃ a : Option Place × Held, κ.admits tc a.2 ∧ ∃ middle events, ∀ k,
+        execRow r (ev k) s acc = execRow r (k a) middle events) ∨
+        ∃ why, ∀ k, execRow r (ev k) s acc = .stuck why
 
 /-- TYPE rules: over reads that give what its walk takes them to, each row of a
 source's code goes on by its types (`TypedRowEnds`), at an ordinary point, at a
@@ -376,19 +457,87 @@ def TypedRowsEnd : Prop :=
 /-- Every read of a row an execution reaches, and of the guard a strand
 evaluates once no other holds an object it names, gives a value of the kind chapter
 7's view gives its place (`readsTyped_of`). -/
-def ReadsTyped {T C P : Type} [DecidableEq T] [Code C P] (c : C) (env : Env) (tc : TypeCells T)
+def FlatReadsTyped {T C P : Type} [DecidableEq T] [Code C P] (c : C) (env : Env) (tc : TypeCells T)
     (pr : Nat → Nat → Query T → Bool) (bodies : OwnProgram T) (nodeOf : P → Option (Nat × Nat))
-    (runs : Nat → String → Option Bool) : Prop :=
+    (runs : Nat → String → Option Bool) (val : Machine P → Frame P → Valuation) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (x : Strand P) (f : Frame P) (fs : List (Frame P)),
     Reaches c env (Machine.start c) m → m.ended = none → m.strand? s = some x → x.completed = false → x.pending = [] →
     x.frames = f :: fs →
-    (x.mode = .run → ∃ fn j cx a node kw, nodeOf f.point = some (fn, j) ∧
+    (x.mode = .run → ∃ fn j cx a node, nodeOf f.point = some (fn, j) ∧
       nodeAt? tc bodies pr fn j = some (cx, a, node) ∧
-      RowAnswers tc x.reach (Code.rowAt c f.point f.act) (nodeTape kw cx (runs fn) a node) m.store) ∧
+      RowAnswers tc x.reach (Code.rowAt c f.point f.act) (nodeTape (keyWidths (val m f)).key cx (runs fn) a node) m.store) ∧
     ∀ o h seen next, x.mode = .atomic o h seen next → h.words.length ≤ seen.length →
       (h.held o).any (fun i => m.strands.any fun y => y.id != x.id && y.holding.contains i) = false →
-      ∃ fn j cx a node kw, nodeOf f.point = some (fn, j) ∧ nodeAt? tc bodies pr fn j = some (cx, a, node) ∧
-        node.beginsAtomic = true ∧ TestAnswers tc (h.held o) (h.test (seen.map (·.1))) (guardTape kw cx (runs fn) a node) m.store
+      ∃ fn j cx a node, nodeOf f.point = some (fn, j) ∧ nodeAt? tc bodies pr fn j = some (cx, a, node) ∧
+        node.beginsAtomic = true ∧ TestAnswers tc (h.held o) (h.test (seen.map (·.1))) (guardTape (keyWidths (val m f)).key cx (runs fn) a node) m.store
+
+
+/-- Chapter 7's source captures per function, and their resolution at a
+reached read offset (in the row or in the guard). -/
+structure KeyOrigins where
+  captures : Nat → List (Sym × SPos × Nat × Tree)
+  rangeAt : Machine SourcePt → Frame SourcePt → Bool → Nat → Sym → Option Held
+
+/-- The symbols at the block positions of the source list. -/
+def keySymbols {T : Type} (accesses : List (SAccess T)) : List Sym :=
+  accesses.filterMap fun a =>
+    match a.subject with
+    | some (.key ⟨_, i, some _⟩) => some i
+    | _ => none
+
+/-- Correspondence at every reached formation. The byte suffix is fixed even
+when the machine stops before reading all of it. Only the reached accesses
+are compared with the machine. No condition on the values' types is used. -/
+structure KeysAligned {T : Type} [DecidableEq T] (origins : KeyOrigins)
+    (m : Machine SourcePt) (f : Frame SourcePt) (fn : Nat) (guarded : Bool) (r : StrandReach)
+    (c : Ctx T) (runs : String → Option Bool) (kw : KeyWidths)
+    (source actual : List (SAccess T)) (sites : List KeySite) (inputs : List (Access × Held)) : Prop where
+  expansion : KeyExpansion f.point f.act sites inputs (tapeOf c runs source) (tapeOf c runs actual)
+    ((keySymbols source).map kw)
+  matchesCapture : ∀ n block, (n, block) ∈ KeySite.formations f.point f.act (inputs.map Prod.snd) sites [] →
+    let syms := keySymbols source
+    let captures := (origins.captures fn).filter fun e => syms.contains e.1
+    block.aligned captures (origins.rangeAt m f guarded n) kw ∧
+    block.prefixReads r (((inputs.drop n).take block.places.length).map Prod.fst) ∧
+    ∃ i x locs tail, syms[block.ordinal]? = some i ∧
+      captures[block.ordinal]? = some (i, block.point.pos, block.point.phase, block.operand) ∧
+      ((actual.filter (·.kind != .write)).drop n) = block.expansion x i locs ++ tail
+
+/-- The construct table's L2 obligation at reached frames, with the same
+valuation as the ordinary attempted accesses. A dispatch uses the prefix
+of its enclosing row up to the selected continuation. -/
+def KeysFollowTheirNode {T : Type} [DecidableEq T] (b : Started SiteCode) (env : Env)
+    (tc : TypeCells T) (pr : Nat → Nat → Query T → Bool) (bodies : OwnProgram T)
+    (nodeOf : SourcePt → Option (Nat × Nat)) (types : SourceTypes T)
+    (val : Machine SourcePt → Frame SourcePt → Valuation) (origins : KeyOrigins) : Prop :=
+  ∀ (m : Machine SourcePt) s (x : Strand SourcePt) (f : Frame SourcePt) fs fn j c a node,
+    Reaches b env (Machine.start b) m → m.ended = none → m.strand? s = some x → x.completed = false → x.pending = [] →
+    x.frames = f :: fs → nodeOf f.point = some (fn, j) → nodeAt? tc bodies pr fn j = some (c, a, node) →
+    let widths := keyWidths (val m f)
+    let runs := types.runs fn
+    (x.mode = .run →
+      let source := nodeAccesses ⟨sourceWidths, false⟩ c a node.evs
+      let actual := nodeAccesses widths c a node.evs
+      let tape := tapeOf c runs source
+      let row := b.code.rowAt f.point f.act
+      let check := KeysAligned origins m f fn false x.reach c runs widths.key source actual
+      check (Walk.sites (codeWalk types tc b.code f.point f.act) tape) (Row.keyInputs x.reach row m.store) ∧
+      ∀ k, row = sourceOperand b.code f.point f.act k →
+        check (Walk.sites (operandWalk types tc b.code f.point) tape) (Row.keyInputs x.reach row m.store)) ∧
+    ∀ o h seen next, x.mode = .atomic o h seen next → h.words.length ≤ seen.length →
+      (h.held o).any (fun i => m.strands.any fun y => y.id != x.id && y.holding.contains i) = false →
+      let source := guardReads ⟨sourceWidths, false⟩ c a node
+      KeysAligned origins m f fn true { holding := h.held o } c runs widths.key source
+        (guardReads widths c a node) (Walk.sites (headerWalk types tc b.code f.point) (tapeOf c runs source))
+        (Test.keyInputs (h.held o) (h.test (seen.map (·.1))) m.store)
+
+/-- The ownership answers and key correspondence use the very same
+valuation, even when different widths give the same flat tape. -/
+def ReadsTyped {T : Type} [DecidableEq T] (b : Started SiteCode) (env : Env) (tc : TypeCells T)
+    (pr : Nat → Nat → Query T → Bool) (bodies : OwnProgram T) (nodeOf : SourcePt → Option (Nat × Nat))
+    (types : SourceTypes T) : Prop :=
+  ∃ val origins, FlatReadsTyped b env tc pr bodies nodeOf types.runs val ∧
+    KeysFollowTheirNode b env tc pr bodies nodeOf types val origins
 
 /-! ## The form of rows -/
 

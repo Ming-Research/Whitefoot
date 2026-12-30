@@ -213,6 +213,22 @@ example (pt : SourcePt) (a : Tree) (p q : Place) (apart : p ≠ q) :
   · intro eq
     exact (by decide : ¬ 3 ≤ 2) (KeyFormation.prefix_bound eq)
 
+/-- The flat sequence alone cannot distinguish these schedules. Replaying
+the two operands rejects the swapped widths before the following read. -/
+example (pt : SourcePt) (a : Tree) (p : Place) :
+    let sites : List KeySite :=
+      [⟨a, 0, 0, fun _ => .finish (.goto (.range p.run []))⟩,
+       ⟨a, 1, 1, fun _ => .finish (.goto (.range p.run [p]))⟩]
+    let tape : Tape OwnFixture.T := [some .keyByte, some .keyByte, some .ref]
+    let flat : Tape OwnFixture.T := [some .keyByte, some .ref]
+    expandBlocks tape [0, 1] = some flat ∧ expandBlocks tape [1, 0] = some flat ∧
+      expandBlocks tape [1] = none ∧ expandBlocks tape [0, 1, 0] = none ∧
+      ¬ KeyExpansion pt act sites [] tape flat [1, 0] := by
+  refine ⟨rfl, rfl, rfl, rfl, ?_⟩
+  intro exp
+  have width := exp.reached 0 ⟨pt, 0, a, p.run, [], []⟩ List.mem_cons_self
+  cases width
+
 /-- The two separate judgments for reads and row ends do not by themselves
 check that an empty key was assigned zero reads. -/
 theorem empty_with_surplus (r : StrandReach) (s : Store) :
