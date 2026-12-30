@@ -308,9 +308,12 @@ private def slotChecks (text fn : String) (pos : SPos) (phase : Nat) (expected :
   changes.mapM fun (name, ty, original, replacement) => do
     guard (σ.typed original ty && σ.typed replacement ty)
     let p := Place.binding g.act name
-    guard (slots.any fun x => x.1 == name)
+    let target := slots.filter fun x => x.1 == name
+    let others := slots.filter fun x => x.1 != name
+    guard (!target.isEmpty)
     guard (sameHeld (a.store.get? p) (some (.owned original)))
     let changed := { a with store := a.store.setRoot p.root (some (.owned replacement)) }
+    guard (slotsAgree σ st v changed g.act others && !slotsAgree σ st v changed g.act target)
     return (coversB st a v, coversB st changed v,
       slotsAgree σ st v a g.act slots, slotsAgree σ st v changed g.act slots)
 
@@ -330,15 +333,37 @@ private def delayed (exampleName fn : String) (ty : Whitefoot.Ty) (expected repl
   (delayed "failure, with a release" "attempt" (.named ["Sum"]) (errValue (tagValue 0)) (okValue (.int 64 false 0)))
   (some (true, true, true, false))
 
+private def listProgram (firstItem : String) : String :=
+  program ("fn first(n: u64) -> r: u64 pure {\n  return n;\n}\n\n" ++
+    "fn both(n: u64) -> (x: u64, y: u64) pure {\n  return " ++ firstItem ++
+    ", wrapped(a: n, b: 1_u64);\n}\n\n") ["  let (a, b) = both(n: 4_u64);"]
+
+private def stagedProgram := listProgram "first(n: n)"
+
+-- An operation alone does not split a return list into stages.
+private def staged (text : String) : Option Bool := do
+  let tree ← treeOf text
+  let src := readSource tree
+  let fn ← src.fn? "both"
+  let stmt ← stmtAt fn.body [0]
+  return (listStage? InPlaceResults.params src fn.name stmt.stmt 0).isSome
+
+#guard staged (listProgram "n") == some false
+#guard staged stagedProgram == some true
+
 -- The first call runs a body. Only the second stage evaluates an operation
 -- in place, and its edge must give the witness that same operation.
 private def listed : Option (List (String × Option String)) := do
-  let tree ← treeOf (program ("fn first(n: u64) -> r: u64 pure {\n  return n;\n}\n\n" ++
-    "fn both(n: u64) -> (x: u64, y: u64) pure {\n  return first(n: n), wrapped(a: n, b: 1_u64);\n}\n\n") [])
+  let tree ← treeOf stagedProgram
   let src := readSource tree
   let fn ← src.fn? "both"
   let sp := InPlaceResults.reading tree
   let prm := InPlaceResults.params
+  let code : SourceCode := { source := src, params := prm }
+  let frames := (DeclaredPlaces.machines code).filterMap atPoint
+  let caller ← frames.find? fun f => f.point.fn == "both" && f.point.pos == [0] && f.point.phase == 0
+  guard (frames.any fun f => f.point.fn == "first" && f.act != caller.act)
+  guard (frames.any fun f => f.point.fn == "both" && f.act == caller.act && f.point.phase == afterListed 2 0)
   [0, afterListed 2 0].mapM fun phase => do
     let pt : SourcePt := { fn := fn.name, pos := [0], phase }
     let (stmt, _, _) ← statementRead prm src fn pt
@@ -352,8 +377,7 @@ private def listed : Option (List (String × Option String)) := do
 -- In the last stage the two substitutions are independent. Both must
 -- leave ordinary coverage intact and fail the hidden-slot comparison.
 private def listedChecks : Option (List (Bool × Bool × Bool × Bool)) :=
-  let text := program ("fn both(n: u64) -> (x: u64, y: u64) pure {\n" ++
-    "  return n, wrapped(a: n, b: 1_u64);\n}\n\n") ["  let (a, b) = both(n: 4_u64);"]
+  let text := stagedProgram
   let route := fun (ctl : Control SourcePt) (pt : SourcePt) => match ctl with
     | .goto next => pt == next && pt.phase == afterListed 2 1
     | _ => false
