@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.Expressions.LaterReads
 import Whitefoot.DescribeProof.Expressions.PlaceReads
+import Whitefoot.DescribeProof.PassedLive
 import Whitefoot.DescribeProof.Returns.SavedSelection
 
 /-!
@@ -197,6 +198,30 @@ theorem first_selected_from_arguments (accepts : R.Accepts src) (reads : R.Reads
   rw [State.actsFormed, Bool.and_eq_true] at write
   obtain ⟨read, walk⟩ := operand c mid prefixTaken w hw earlierCover
   exact first_selected (carried.trans kept) read through write.1 walk selected
+
+/-- Identify the operand from its holder at the first read. The
+remaining arguments and the continuation need only keep its name
+and content, not the holder or the store. -/
+theorem read_operand {σ : StateSetting} {S T : State σ} {a c : ArrivalAt σ}
+    {ref root : String} {holder : Place} {h : Held} {prior mid : SValuation → Prop} {w u : SValuation}
+    (laws : StateLaws σ) (wf : S.WellFormed = true)
+    (formed : (Act.read (σ := σ) ref root []).formedIn S = true) (plain : S.formal? root = none)
+    (placed : a.place root = some holder) (stored : a.store.get? holder = some h)
+    (one : ActsTaken σ S [.read ref root []] a c prior mid) (hw : mid w)
+    (kept : OperandKept (S.perform (.read ref root [])) T w u) :
+    contentIn (evalAll σ u T) (T.canon ref) = some h := by
+  obtain ⟨_, _, _, _, _, taken, _⟩ := from_one one w hw
+  obtain ⟨rfl, _, _, valid, _⟩ := taken
+  obtain ⟨ver, _, version, _⟩ := PassedLive.read_version formed
+  have named := (named_after (a := a) (prior := prior) fun _ _ covers =>
+    whole_named laws wf formed plain version covers placed stored valid).2
+  have value := (named w (from_one one w hw)).1
+  have known : (S.perform (.read ref root [])).has ((S.perform (.read ref root [])).canon ref) = true := by
+    obtain ⟨_, mem, name⟩ := node_of_content value
+    rw [← name]
+    exact has_of_mem mem
+  rw [kept.names.canon (known_of_content value), kept.content known]
+  exact value
 
 /-- A bare dereference selects the saved place even if the result
 part is vacant and the original holder has since been consumed. -/
