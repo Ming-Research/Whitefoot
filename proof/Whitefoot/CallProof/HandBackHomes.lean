@@ -107,6 +107,7 @@ private def From (src : Source) (g : Frame SourcePt) (q : SourcePt) (args : Laun
   ∀ w, q.inside = some w → Bound src w ∧ ∃ outer seen,
     w.outer = outerNames g.point.inside g.act outer ∧
     w.seen = seenNames g.point.inside g.act seen ∧
+    (∃ prior, args = prior ++ (w.inputs ++ g.point.refs)) ∧
     ∀ key ∈ outer, ∀ v, (key, v) ∈ args → ∃ z, v.sel? = some z
 
 private theorem child (h : Homes c env ms t g.act g.point) (good : c.code.Good q)
@@ -118,7 +119,7 @@ private theorem child (h : Homes c env ms t g.act g.point) (good : c.code.Good q
     Homes c env ms t a q := by
   refine ⟨good, ?_⟩
   intro w inside
-  obtain ⟨bound, outer, seen, out, view, selected⟩ := from_ w inside
+  obtain ⟨bound, outer, seen, out, view, _, selected⟩ := from_ w inside
   refine ⟨bound, ⟨j, early, _, _, _, begins, ?_⟩, ?_⟩
   · intro key other plainName v get
     exact selected key (outer_mem (g := g) out other) v (installedArg ((installed key plainName).symm.trans get))
@@ -183,7 +184,7 @@ private theorem siteControl (prm : RowParams) (src : Source) (s : SourceSite) (g
       intro w inside
       rw [next_inside] at inside
       cases inside
-      exact ⟨⟨body, pi.here, fn, rfl⟩, pi.here, namesOutside body p pi.here, rfl, rfl,
+      exact ⟨⟨body, pi.here, fn, rfl⟩, pi.here, namesOutside body p pi.here, rfl, rfl, ⟨[], rfl⟩,
         fun _ _ _ mem => selectedArg (pt := g.point) mem⟩
   · split
     · refine .finish _ ⟨back _ rfl, ?_⟩
@@ -193,12 +194,64 @@ private theorem siteControl (prm : RowParams) (src : Source) (s : SourceSite) (g
       rw [next_inside] at inside
       cases inside
       unfold loopMember
-      refine ⟨⟨body, _, fn, rfl⟩, _, _, rfl, rfl, ?_⟩
+      refine ⟨⟨body, _, fn, rfl⟩, _, _, rfl, rfl, ⟨[_], rfl⟩, ?_⟩
       intro key outside v mem
       rcases List.mem_cons.mp mem with eq | rest
       · exact ((bne_iff_ne.mp (List.mem_filter.mp outside).2) (Prod.mk.inj eq).1).elim
       · exact selectedArg (pt := g.point) rest
     · exact .outside _
+
+/-- An ordinary member reads through the home named by its starter.
+The starter may itself be a member. Retain the argument list and its
+index for both launch schedules. Captures need only avoid this slot. -/
+theorem ordinaryInput {m n : Machine SourcePt} {st : Strand SourcePt}
+    {entries : Launch.Entries SourcePt} {cells : List Cell} {next : SourcePt}
+    {taken : Bool} {extra : Launch.Args} {store : Store} {i : Nat}
+    {entry : SourcePt × Launch.Args} {w : MemberAt} {name : String} {d : ActId}
+    (site : AtSite c m st g entries cells next)
+    (batch : Launch.Installed m n g.origin taken entries extra store)
+    (index : entries[i]? = some entry) (inside : entry.1.inside = some w)
+    (outer : (name, d) ∈ w.outer)
+    (fresh : ∀ arg ∈ g.point.refs, arg.1 ≠ "%arg." ++ name) :
+    let child := (g.origin ++ [(m.counts g.origin).started + i], 0)
+    let slot := Root.binding child ("%arg." ++ name)
+    d = homeIn g.point.inside g.act name ∧ w.owner child name = d ∧
+    (bindArgs {} child entry.2).root? slot = some (.ref (Place.binding d name)) ∧
+    n.store.root? slot = some (.ref (Place.binding d name)) := by
+  intro child slot
+  obtain ⟨_, _, _, _, _, _, row⟩ := site
+  obtain ⟨s, found, _⟩ := SiteCode.launch_row (c := c.code) row
+  have control : SiteControl c.code.base.source g (.overlap entries cells next) := by
+    change execRow st.reach (c.code.rowAt g.point g.act) _ [] = _ at row
+    simp only [SiteCode.rowAt, found] at row
+    exact own_execRow_finishes _ (siteControl _ _ s g) row
+  obtain ⟨_, names, _, table, _, ⟨prior, args⟩, _⟩ :=
+    control.2 entry (List.mem_of_getElem? index) w inside
+  have home : ∀ x b, (x, b) ∈ w.outer → x ∈ names ∧ b = homeIn g.point.inside g.act x := by
+    intro x b mem
+    rw [table] at mem
+    obtain ⟨k, hk, eq⟩ := List.mem_map.mp mem
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
+    exact ⟨hk, rfl⟩
+  obtain ⟨mem, atHome⟩ := home name d outer
+  have bound : (bindArgs {} child entry.2).root? slot = some (.ref (Place.binding d name)) := by
+    rw [args]
+    refine Launch.bindSuffix _ _ _ _ _ _ (List.mem_append_left _
+      (List.mem_map.mpr ⟨(name, d), outer, rfl⟩)) ?_
+    intro arg ha key
+    rcases List.mem_append.mp ha with input | captured
+    · obtain ⟨⟨x, b⟩, hx, rfl⟩ := List.mem_map.mp input
+      have same : x = name := (String.append_right_inj "%arg.").mp key
+      subst x
+      have eq := (home name b hx).2.trans atHome.symm
+      subst b
+      rfl
+    · exact (fresh arg captured key).elim
+  have plainName := plainName_append (w := "%arg.") (by decide +kernel) (by decide +kernel) name
+  exact ⟨atHome, (DescribeProof.Loop.outer_owner (own := child) table mem).trans atHome.symm,
+    bound, ((batch.entry i entry index).2.2.2 _ plainName).trans bound⟩
+
+#print axioms ordinaryInput
 
 private theorem launch {st : Strand SourcePt} {fs : List (Frame SourcePt)}
     {store evs entries cells next}
