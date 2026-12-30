@@ -508,6 +508,43 @@ theorem indexedSteps : ReferenceChecks.RunSteps indexed.code :=
 #print axioms reboundFiveSteps
 #print axioms indexedSteps
 
+namespace InputCases
+
+def prior : BoundTarget := { place := none, formed := some [2] }
+def listed : BoundTarget := { place := none, formed := some [5] }
+def targets (r : String) : List BoundTarget := if r = "r" then [listed] else []
+def direct : FlowStep := { forms := some ("r", none) }
+def via (r : String) : FlowStep := { direct with through := some r }
+
+-- The destination is reachable, even though the private copy is stale.
+example (reads : FnReads) :
+    reads.after [5] direct targets (fun _ => prior) "r" ∈
+      reads.allAfter [5] direct targets targets "r" := by
+  apply reads.after_mem_of_inputs
+  refine ⟨rfl, ?_, ?_⟩
+  · intro absent
+    exact (absent none rfl).elim
+  · intro _ _ _ source
+    cases source
+
+example : ¬ (via "other").Inputs targets (fun _ => prior) "r" := by
+  intro ok
+  have missing := ok.through none rfl "other" rfl
+  change prior ∈ ([] : List BoundTarget) at missing
+  cases missing
+
+example : ¬ (via "r").Inputs targets (fun _ => prior) "r" := by
+  intro ok
+  have stale := List.mem_singleton.mp (show prior ∈ [listed] from ok.through none rfl "r" rfl)
+  cases stale
+
+example : ¬ direct.Inputs (fun _ => []) (fun _ => prior) "r" := by
+  intro ok
+  have impossible := ok.present
+  cases impossible
+
+end InputCases
+
 /-- Control groups differ only in the sibling beside the assignment. -/
 def siblingControl (stmt : String) : SiteCode :=
   ⟨MemberProbe.codeOf (mainOf (oneTwo ++ ["  let r = &x;", "  set r = &y;", stmt])),
