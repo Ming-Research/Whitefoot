@@ -700,6 +700,66 @@ def turns : Nat → Machine SourcePt → List Turn
       (steps.filter (pendingAt steps)).length == 2 do
     throw <| IO.userError s!"expected both pending calls {details code steps last.post}"
 
+/-- Isolate name lookup with explicit sites. The outer caller has a
+parameter of the same spelling with a third target. The body rebinds
+a to b before either site. This is a machine control, independent of
+whether the permission checker derives these sites. -/
+def rebound : Program :=
+  { name := "saved, current and outer a in a nested member"
+    source := programOf (putFn ++ [
+      "fn change(a: &Array<u64, 2>, b: &Array<u64, 2>, c: &Array<u64, 2>) -> result: unit writes(b), writes(c) {",
+      "  set a = b;"] ++ times 2 ["    put(s: &a^[i], v: i);", "    set c^[i] = 7_u64;"] ++
+      ["  return unit;", "}",
+       "fn outer(a: &Array<u64, 2>, x: &Array<u64, 2>, y: &Array<u64, 2>) -> result: unit writes(a), writes(y) {",
+       "  change(a: x, b: y, c: a);", "  return unit;", "}",
+       "fn main() -> result: u64 pure {", array "x" 2, array "y" 2, array "z" 2,
+       "  outer(a: &z, x: &x, y: &y);", "  return 0_u64;", "}"])
+    watch := [("x", [0], cells [0, 0]), ("y", [1], cells [0, 1]), ("z", [2], cells [7, 7])]
+    sites := some [{ fn := "change", first := [1], form := .loop },
+      { fn := "change", first := [1, 0, 0], count := 2, outer := [.iteration [1]] }] }
+
+def reboundEntry (m : Machine SourcePt) (g : Frame SourcePt) (slot : Place) : Bool := Id.run do
+  let some root := m.strand? [] | return false
+  let some outer := root.frames.find? (fun f => f.point.fn == "outer") | return false
+  let some owner := root.frames.find? (fun f => f.point.fn == "change") | return false
+  let names := FrameNames.ofFrame g
+  let saved := entryName "a"
+  let x := Place.binding ([], 0) (binderName "x" [0])
+  let y := Place.binding ([], 0) (binderName "y" [1])
+  let z := Place.binding ([], 0) (binderName "z" [2])
+  let viewed := names.store m.store
+  let some (.one atEntry) := rootSel viewed names.act (.refParam "a") | return false
+  let some (.ref current _) := viewed.root? (.binding names.act "a") | return false
+  let some (.one wrong) := rootSel m.store outer.act (.refParam "a") | return false
+  return names.home saved == owner.act && names.home "a" == g.act &&
+    (m.store.root? (.binding g.act saved)).isNone &&
+    atEntry.renamed names.exchange == x && current.renamed names.exchange == y &&
+    wrong == z && wrong != x && x != y && slot.root == y.root &&
+    [0, 1].any fun i =>
+      (names.select siteCells (fun _ => i) viewed (fun _ => none) (.path (element "b"))).any fun
+        | .one q => q == slot
+        | _ => false
+
+def reboundCalls (c : Started SiteCode) (env : Env) : Nat → Machine SourcePt → Nat → Bool
+  | 0, _, _ => false
+  | n + 1, m, count => Id.run do
+    let some (s, u) := (strandSteps c env m).head? | return m.ended.isSome && count == 2
+    if !waiting m s && waiting u s then
+      let some caller := m.strand? s | return false
+      let some g := caller.frames.head? | return false
+      let some callee := u.strand? s | return false
+      let some f := callee.frames.head? | return false
+      let some (.one slot) := rootSel u.store f.act (.refParam "s") | return false
+      if !reboundEntry m g slot then return false
+      return reboundCalls c env n u (count + 1)
+    return reboundCalls c env n u count
+
+#eval show IO Unit from do
+  let c : Started SiteCode := ⟨rebound.code, {}, EntryStart.formed_empty⟩
+  for env in [({} : Env).unordered, taking.unordered] do
+    unless reboundCalls c env fuel (Machine.start c) 0 do
+      throw <| IO.userError "saved a, current a and outer a must name three distinct arrays"
+
 end Pending
 
 end MemberProbe.CopyCases
