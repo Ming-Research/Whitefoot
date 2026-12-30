@@ -1,3 +1,4 @@
+import Whitefoot.ReadProgram.Parallel
 import Whitefoot.SafetyProof.SourceBirth
 import Whitefoot.SafetyProof.MemberLayers
 
@@ -63,6 +64,28 @@ example (formed : SitesFormed code.code) (read : ViewsHaveTheirMembers code.code
   have a := layerJudgment run layers inner.begins.lt outer (Nat.le_of_lt earlier) below formed read
   have b := layerJudgment run layers inner.begins.lt inner (Nat.le_refl _) (by exact ⟨[], by simp⟩) formed read
   exact ⟨a.1, b.2⟩
+
+open Kernel.ReadProgram in
+include run outer inner earlier below in
+example {given : Given} {src : SourceProgram} {r : Parallel}
+    (read : readParallel given src = .ok r) (complete : r.unread = [])
+    (same : code.code = r.code) (layers : Layers code env r.judges r.views ms p j y) :
+    (∃ site fn m, Indexed r.code f.point site l.index fn m ∧
+      (context r.code site fn m).proved = true) ∧
+    ∃ site fn m xs, Indexed r.code g.point site k.index fn m ∧
+      (context r.code site fn m).proved = true ∧ r.accesses site k.index = some xs ∧
+      ∀ a ∈ xs, a.foot.use.writes = true →
+        ∃ b ∈ ((viewsAt code r.views (ms p) k.origin k.site).member k.index).accesses,
+          nodeKey r.calls fn.name a = some (viewKey b) ∧
+          ∃ pos ∈ m.positions fn, b ∈ (context r.code site fn m).statementAccesses pos := by
+  obtain ⟨s, fn, m, _, idx, proved, _⟩ :=
+    layerSource read complete same run layers inner.begins.lt outer (Nat.le_of_lt earlier) below
+  obtain ⟨t, body, n, xs, here, ok, got, each⟩ :=
+    layerSource read complete same run layers inner.begins.lt inner (Nat.le_refl _) ⟨[], by simp⟩
+  refine ⟨⟨s, fn, m, idx, proved⟩, t, body, n, xs, here, ok, got, ?_⟩
+  intro a mem write
+  obtain ⟨b, listed, key, origin⟩ := each a mem
+  exact ⟨b, listed, key, origin write⟩
 
 /- Reject either missing permission at its actual frame, with both
 launches and the other site's permission still present. -/
