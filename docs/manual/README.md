@@ -18,8 +18,8 @@
 | [`06-references.md`](06-references.md) | 引用和区间：怎样形成、什么让它失效、为什么不能存进值里 | 已写 |
 | [`07-operations.md`](07-operations.md) | 运算和转换：整数的几种模式、浮点、位运算、`cvt` | 已写 |
 | [`08-functions.md`](08-functions.md) | 函数边界：效果行、调用处实参不能重叠、递归和尾调用 | 已写 |
-| `09-contracts.md` | 契约：`requires`、`ensures`、类型不变式 | 待写 |
-| `10-proof.md` | 证明：自动得到的事实、循环不变式、`use` 证书、整段区间的事实、多余的测试 | 待写 |
+| [`09-contracts.md`](09-contracts.md) | 契约：`requires`、`ensures`、类型不变式 | 待写 |
+| [`10-proof.md`](10-proof.md) | 证明：自动得到的事实、循环不变式、`use` 证书、整段区间的事实、多余的测试 | 待写 |
 | [`11-modules.md`](11-modules.md) | 模块和包：模块图、可见性、别名、包、标准库在哪查 | 已写 |
 | [`12-concurrency.md`](12-concurrency.md) | 并发：`spawn`、`waits`、共享对象和 `atomic`、守卫、冻结对象、并发表、子上下文在哪汇合 | 已开始 |
 | [`13-parallel.md`](13-parallel.md) | 并行（`--par`）：相邻语句、计数循环、归约、`apart` | 已开始 |

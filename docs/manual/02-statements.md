@@ -190,6 +190,70 @@ fn pick(code: u8) -> result: u8 pure {
 }
 ```
 
+## 语句的 `if` 不重复已经知晓结果的判断
+
+条件处的基本事实已经决定分支时，直接写会执行的那一边。
+
+能过：
+
+```whitefoot
+fn classify(x: u64) -> result: u64 pure contract {
+  requires x < 8_u64;
+} {
+  if x < 3_u64 {
+    return 1_u64;
+  }
+  return 2_u64;
+}
+```
+
+被拒：入口已知 `x < 8_u64`，把条件换成 `x < 9_u64` 后一定走第一边。
+
+```whitefoot reject OP-5
+fn classify(x: u64) -> result: u64 pure contract {
+  requires x < 8_u64;
+} {
+  if x < 9_u64 {
+    return 1_u64;
+  }
+  return 2_u64;
+}
+```
+
+## 取值的 `if` 也要求结果未定
+
+条件已知时，直接用对应分支交出的值初始化。
+
+能过：
+
+```whitefoot
+fn classify(x: u64) -> result: u64 pure contract {
+  requires x < 8_u64;
+} {
+  let got = if x < 3_u64 {
+    give 1_u64;
+  } else {
+    give 2_u64;
+  }
+  return got;
+}
+```
+
+被拒：入口已知 `x < 8_u64`，这个条件总是成立。
+
+```whitefoot reject OP-5
+fn classify(x: u64) -> result: u64 pure contract {
+  requires x < 8_u64;
+} {
+  let got = if x < 9_u64 {
+    give 1_u64;
+  } else {
+    give 2_u64;
+  }
+  return got;
+}
+```
+
 ## `for` 走半开区间，它的计数名只能由编译器改
 
 `for (i in 低..高)` 的两端是任意的 `u64` 值，元素和字段也行，各算一次，访问 `低` 到 `高 - 1`；`低` 不小于 `高` 就一圈也不跑。`i` 是 `u64`，循环体里不能 `set` 它。
