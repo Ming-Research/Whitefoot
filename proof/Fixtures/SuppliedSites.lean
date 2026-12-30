@@ -44,7 +44,13 @@ private def constructorContexts : Option Bool := do
   let exchange ← read.declared "shared_new"
   let large ← read.declared "swap"
   let small ← read.declared "small"
+  let some selected := (c.definitions[1]?).bind (·.selected) | none
+  let original ← selected.declared (siteStateSetting c.sites.base.source) some
+  let erased := { original.ctx with supplied := false }
   return exchange.ctx.exchange && !large.ctx.exchange && !small.ctx.exchange &&
+    original.ctx.supplied && large.ctx.supplied && small.ctx.supplied &&
+    original.ctx.params == large.ctx.params && original.ctx.results == large.ctx.results &&
+    erased.params == large.ctx.params && erased.supplied != large.ctx.supplied &&
     large.ctx.params == [("value", MT.owned Ty.u64)] &&
     small.ctx.params == [("value", MT.owned byte)] &&
     small.ctx.params != large.ctx.params
