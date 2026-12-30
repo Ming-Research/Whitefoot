@@ -1798,6 +1798,19 @@ private def transferRun (skip moved : Bool) : Option Bool := do
     unless transferRun skip moved == some true do
       throw (IO.userError s!"ordered transfer failed with skip={skip}, moved={moved}")
 
+/-- Omitting a type can expose an older declaration of the same
+spelling. With the selected type present the alias reads the inner root. -/
+private def filteredAlias (present : Bool) : Bool :=
+  let scope := [("r", "inner"), ("r", "outer")]
+  let prior := [("outer", MT.owned Ty.u64)]
+  let acc := if present then ("inner", MT.ref (.one .u64)) :: prior else prior
+  let env := scope.filterMap fun (k, b) => (acc.lookup b).map (k, ·)
+  scope.lookup "r" == some "inner" &&
+    (env.lookup "r").any (·.same (if present then .ref (.one .u64) else .owned .u64))
+
+#guard filteredAlias false
+#guard filteredAlias true
+
 /-- The struct makes the site reader resolve signatures. The small
 parameter reader alone does not resolve this two-argument Result. -/
 private def payloadMode (through deliver : Bool) : Option Bool := do

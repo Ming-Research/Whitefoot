@@ -205,6 +205,25 @@ theorem runMember_bound_source {fn : String} {f : SourceFn} {inside : Option Mem
 
 #print axioms runMember_bound_source
 
+/-- The executable function and the fallback parameter reader select
+the same declaration, even before checking for duplicate declarations. -/
+theorem readSource_selectedDeclaration (tree : Tree) (name : String) :
+    (readSource tree).fn? name = (secondCaseDecl (readSource tree) name).map readFn := by
+  change ((((readSource tree).decls.filter (·.prod == "fn_decl")).map readFn).find?
+    (·.name == name)) = (((readSource tree).decls.find? fun d =>
+      d.prod == "fn_decl" && (readFn d).name == name).map readFn)
+  induction (readSource tree).decls with
+  | nil => rfl
+  | cons d ds ih =>
+    cases isFn : (d.prod == "fn_decl") with
+    | false => simpa [isFn] using ih
+    | true =>
+      cases hit : ((readFn d).name == name) with
+      | false => simpa [isFn, hit] using ih
+      | true => simp [isFn, hit]
+
+#print axioms readSource_selectedDeclaration
+
 private theorem typeLookupMember {y : String} {t : MT} :
     ∀ {xs : List (String × MT)}, xs.lookup y = some t → (y, t) ∈ xs
   | [], h => by cases h
