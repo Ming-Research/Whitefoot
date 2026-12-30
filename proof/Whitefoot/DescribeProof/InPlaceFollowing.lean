@@ -99,7 +99,11 @@ theorem following_returns {w : Witness R} {permits : HostPermits} {env : Env}
         (Code.rowAt (R.code src) f.point f.act) f.point f.readAct = [] →
       Receives R src m prior s f made earlier g ed c st a args) :
     OperationReturns R src m prior s f made earlier g store events ctl := by
-  obtain ⟨hf, source, live⟩ := edge_live h.accepts h.reads here.caller here.state here.fn_ mem (continues_mk ed built)
+  have noExit : ed.exit = none := by
+    cases eq : ed.exit with
+    | none => rfl
+    | some x => cases continues_mk (allowed := none) ed built x eq
+  obtain ⟨hf, source, live⟩ := edge_live h.accepts h.reads here.caller here.state here.fn_ mem noExit
   have into := (call_route h.accepts h.reads hf live called).1
   rw [source] at into
   have landed : Landed fn g.point ed := by
@@ -121,7 +125,9 @@ theorem following_returns {w : Witness R} {permits : HostPermits} {env : Env}
     simp only [Formed.prodAt, here.stands, Option.map_some, Option.some.injEq] at atomic
     exact plain atomic
   refine ⟨?_, _, _, _, _, into, ?_⟩
-  · rcases next with rfl | ⟨_, _, rfl⟩ <;> rfl
+  · rcases next with rfl | ⟨_, _, rfl⟩
+    · simp only [Control.evaluatesArguments, landed.2.1]
+    · rfl
   intro state domain a args at_ initial _ given
   obtain rfl := Option.some.inj (here.state.symm.trans at_.state)
   refine operation_goes_on h covered formed free known parts so reads ready arrives row ?_ ?_ ?_
