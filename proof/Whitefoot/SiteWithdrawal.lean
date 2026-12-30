@@ -363,19 +363,26 @@ private theorem failures (s : HeaderWalkState src) (point : SPt) :
     dsimp only
     split <;> rfl
 
+/-- A round only appends failures, even when a transfer has no state. -/
+private theorem appended (xs : List SPt) (s : HeaderWalkState src) :
+    ∃ extra, (xs.foldl (headerWalker src fn m c) s).2.2 = s.2.2 ++ extra := by
+  induction xs generalizing s with
+  | nil => exact ⟨[], (List.append_nil _).symm⟩
+  | cons x xs ih =>
+    obtain ⟨tail, eq⟩ := ih (headerWalker src fn m c s x)
+    rw [List.foldl_cons, eq, failures]
+    cases SymCode.into c x <;> simp only [headerBase] <;> try exact ⟨tail, rfl⟩
+    split
+    · exact ⟨tail, rfl⟩
+    · rw [List.partition_eq_filter_filter]
+      exact ⟨_, List.append_assoc _ _ _⟩
+
 private theorem persist (xs : List SPt) (s : HeaderWalkState src) :
     s.2.2 ⊆ (xs.foldl (headerWalker src fn m c) s).2.2 := by
-  induction xs generalizing s with
-  | nil => exact List.Subset.refl _
-  | cons x xs ih =>
-    intro index mem
-    apply ih (headerWalker src fn m c s x)
-    rw [failures]
-    cases SymCode.into c x <;> simp only [headerBase] <;> try exact mem
-    split
-    · exact mem
-    · rw [List.partition_eq_filter_filter]
-      exact List.mem_append_left _ mem
+  obtain ⟨_, eq⟩ := appended (fn := fn) (m := m) (c := c) xs s
+  rw [eq]
+  intro x mem
+  exact List.mem_append_left _ mem
 
 private theorem nonempty (candidate : (inv, k) ∈ h.invariants.zipIdx) :
     h.invariants.isEmpty = false := by
@@ -450,5 +457,69 @@ theorem next_checked (listed : (p, Into.header e acts h) ∈ c.table)
 
 #print axioms base_checked
 #print axioms next_checked
+
+end Kernel.SiteWithdrawal
+
+namespace Kernel.SiteWithdrawal
+
+variable {src : Source} {fn : String} {m : SoloMember} {c : SrcCode (siteStateSetting src)}
+  {dropped : List (SPt × Nat)}
+
+private theorem round_append (src : Source) (fn : String) (m : SoloMember)
+    (c : SrcCode (siteStateSetting src)) (dropped : List (SPt × Nat)) :
+    ∃ extra, underived src fn m c dropped = dropped ++ extra := by
+  obtain ⟨lost, eq⟩ := appended (fn := fn) (m := m) (c := c) c.order ([], [], dropped)
+  change (headerWalk src fn m c dropped c.order).2.2 = dropped ++ lost at eq
+  simp only [underived, eq, List.append_assoc]
+  exact ⟨_, rfl⟩
+
+/-- Recover the input of the last executed round. This also holds for
+a truncated walk and makes no assertion of stability at zero fuel. -/
+theorem last_round (src : Source) (fn : String) (m : SoloMember)
+    (c : SrcCode (siteStateSetting src)) (fuel : Nat) (dropped : List (SPt × Nat)) :
+    ∃ prior, dropped ⊆ prior ∧
+      underived src fn m c prior = undrawn src fn m c (fuel + 1) dropped := by
+  induction fuel using Nat.strongRecOn generalizing dropped with
+  | _ fuel ih =>
+    rw [undrawn]
+    dsimp only
+    obtain ⟨extra, eq⟩ := round_append src fn m c dropped
+    split
+    · rename_i same
+      rw [eq, List.length_append] at same
+      have empty : extra = [] := List.length_eq_zero_iff.mp (by omega)
+      exact ⟨dropped, List.Subset.refl _, by simp [eq, empty]⟩
+    · cases fuel with
+      | zero => exact ⟨dropped, List.Subset.refl _, rfl⟩
+      | succ n =>
+        obtain ⟨prior, sub, last⟩ := ih n (Nat.lt_succ_self n) (underived src fn m c dropped)
+        refine ⟨prior, ?_, last⟩
+        intro x mem
+        apply sub
+        rw [eq]
+        exact List.mem_append_left _ mem
+
+theorem last_batches {before after : List SPt} {p e : SPt} {fuel k : Nat}
+    {acts : List (Act (siteStateSetting src))} {h : HeaderInfo} {inv : HeaderInvariant}
+    (order : c.order = before ++ p :: after)
+    (edge : SymCode.into c p = .header e acts h)
+    (listed : (p, Into.header e acts h) ∈ c.table)
+    (mine : m.holds fn p = true) (candidate : (inv, k) ∈ h.invariants.zipIdx)
+    (kept : (p, k) ∉ undrawn src fn m c (fuel + 1) dropped) :
+    ∃ prior, dropped ⊆ prior ∧
+      underived src fn m c prior = undrawn src fn m c (fuel + 1) dropped ∧
+      (∃ st, (headerWalk src fn m c prior before).1.lookup e = some st ∧
+        ({ h with invariants := [inv] } : HeaderInfo).batch.all
+          (siteDerivationFor src c (baseBatchState (siteActs st acts) h)) = true) ∧
+      ∀ q back, (q, back) ∈ (c.nexts.lookup p).getD [] →
+        ∃ st, (headerWalk src fn m c prior c.order).1.lookup q = some st ∧
+          ({ h with invariants := [inv] } : HeaderInfo).batch.all
+            (siteDerivationFor src c (nextBatchState (siteActs st back) h)) = true := by
+  obtain ⟨prior, sub, eq⟩ := last_round src fn m c fuel dropped
+  rw [← eq] at kept
+  exact ⟨prior, sub, eq, base_checked order edge mine candidate kept,
+    fun _ _ next => next_checked listed mine candidate kept next⟩
+
+#print axioms last_batches
 
 end Kernel.SiteWithdrawal

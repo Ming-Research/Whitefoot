@@ -1130,8 +1130,7 @@ example {src : Source} {fn : String} {m : SoloMember} {c : SrcCode (siteStateSet
     ((headerWalk src fn m c dropped c.order).1.lookup q).isSome = true := by
   obtain ⟨_, base, _⟩ := SiteWithdrawal.base_checked order edge mine candidate kept
   obtain ⟨_, step, _⟩ := SiteWithdrawal.next_checked listed mine candidate kept next
-  rw [base, step]
-  exact ⟨rfl, rfl⟩
+  simp [base, step]
 
 end SiteCertificates
 
@@ -1155,9 +1154,9 @@ example {src : Source} {fn : String} {m : SoloMember} {c : SrcCode (siteStateSet
         ((headerWalk src fn m c prior c.order).1.lookup pair.1).isSome = true := by
   obtain ⟨prior, subset, last, ⟨_, base, _⟩, backs⟩ :=
     SiteWithdrawal.last_batches order edge listed mine candidate kept
-  refine ⟨prior, subset, last, by rw [base]; rfl, ?_⟩
+  refine ⟨prior, subset, last, by simp [base], ?_⟩
   rintro ⟨q, back⟩ next
   obtain ⟨_, found, _⟩ := backs q back next
-  exact Option.isSome_of_eq_some found
+  simp [found]
 
 end SiteCertificates
