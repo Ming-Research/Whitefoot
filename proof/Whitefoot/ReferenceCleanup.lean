@@ -156,7 +156,7 @@ theorem Stored.returned {v : MemberAt} (ok : ReferenceRun c.code)
     (run : Launch.Running c env m x f fs store evs ctl)
     (step : stepBy c env m x.id = some n) (away : c.code.siteAt f.point = none)
     (role : f.point.caller = some (.member v)) (last : f.point.phase = memberReturnPhase) :
-    Stored c.code n.store := by
+    Stored c.code n.store ∧ ctl = .ret [] := by
   have inside : f.point.inside = some v := by simp [SourcePt.inside, role]
   have member := ((ok.running past run).1 v inside).1.hasMember ok.rows
   have row := run.row
@@ -166,7 +166,7 @@ theorem Stored.returned {v : MemberAt} (ok : ReferenceRun c.code)
     (v.handBack_finishes f.act (Q := fun k => k = .ret []) rfl) row
   have direct := SiteCode.noAccumulations.direct ok.direct past run.lookup v f.act
     (v.bound.filter fun r => (Place.binding f.act r).outsideCopies)
-  exact (before.handBack direct row).finish run step (.inr (.inr ⟨[], ret⟩))
+  exact ⟨(before.handBack direct row).finish run step (.inr (.inr ⟨[], ret⟩)), ret⟩
 
 #print axioms Stored.finish
 #print axioms Stored.returned
@@ -354,5 +354,64 @@ theorem Stored.step {src : StepSource}
           localSteps.join live lookup active room owes mode raw⟩
 
 #print axioms Stored.step
+
+end Kernel.ReferenceRoots
+
+namespace Kernel.ReferenceRoots
+
+variable {c : Started SiteCode} {env : Env} {m : Machine SourcePt} {L : Ledger}
+
+/-- An intermediate obligation on ordinary source rows. The conclusion
+concerns the store produced by the row, before applying its control.
+Launch, preparation, and hand-back are handled separately. -/
+def Ordinary (c : Started SiteCode) (env : Env) : Prop :=
+  ∀ {u R x f fs store evs ctl}, Followed c env u R →
+    Stored c.code u.store → Launch.Running c env u x f fs store evs ctl →
+    c.code.siteAt f.point = none →
+    (∀ v, f.point.caller = some (.member v) → f.point.phase ≠ memberReturnPhase) →
+    Stored c.code store ∧ ((∃ q, ctl = .goto q) ∨ (∃ ends rel q, ctl = .scopeExit ends rel q) ∨
+      ∃ results, ctl = .ret results)
+
+theorem reached (ok : ReferenceRun c.code) (names : sourceNames c.code = true)
+    (ordinary : Ordinary c env) (past : Followed c env m L) (live : m.ended = none) :
+    Stored c.code m.store ∧ LocalSteps m ∧ StandingFrames.On (Prepared c.code) m := by
+  induction past with
+  | start =>
+    refine ⟨Stored.start c, LocalSteps.start c, ?_⟩
+    intro y hy
+    rw [List.mem_singleton.mp hy]
+    refine StandingFrames.at_run rfl fun g hg => ?_
+    rw [List.mem_singleton.mp hg]
+    exact Prepared.plain c.code.entry_caller
+  | @step u n R src past move ih =>
+    have active : u.ended = none := by
+      cases ended : u.ended with
+      | none => rfl
+      | some value =>
+        exfalso
+        cases src <;> simp [stepAt, stepBy, stepStrand, Machine.hostMay, ended] at move
+    obtain ⟨stored, steps, prepared⟩ := ih active
+    have after : Stored c.code n.store ∧ LocalSteps n := by
+      refine Stored.step ok names past stored prepared steps move ?_
+      intro x f fs store evs ctl run step away
+      by_cases returning : ∃ v, f.point.caller = some (.member v) ∧ f.point.phase = memberReturnPhase
+      · obtain ⟨v, role, last⟩ := returning
+        obtain ⟨kept, ret⟩ := Stored.returned ok past stored run step away role last
+        exact ⟨kept, steps.finish run step (.inr (.inr ⟨[], ret⟩))⟩
+      · obtain ⟨kept, kind⟩ := ordinary past stored run away
+          (fun v role last => returning ⟨v, role, last⟩)
+        exact ⟨kept.finish run step kind, steps.finish run step kind⟩
+    exact ⟨after.1, after.2, Prepared.step ok names past stored prepared move live⟩
+
+theorem listed (ok : ReferenceRun c.code) (tested : ReferenceControls.checked c.code = true)
+    (visible : c.code.visibleResume = true) (names : sourceNames c.code = true)
+    (ordinary : Ordinary c env) (past : Followed c env m L) (live : m.ended = none) :
+    RefersAsListed c env m L := by
+  have safe := safeReturns (env := env) ok tested
+    (fun history active => (reached ok names ordinary history active).1)
+  exact (ok.listedAndExits tested visible safe past live).1
+
+#print axioms reached
+#print axioms listed
 
 end Kernel.ReferenceRoots
