@@ -54,13 +54,22 @@ def UnusedAt (c : Started SiteCode) (env : Env) (m : Machine SourcePt) (L : Ledg
   ∃ member v input, InheritedReference c env r m L a member input ∧
     pt.inside = some v ∧ v.keeps r = false ∧ pt.pos ∈ member.positions w.reads.f ∧
     w.reads.untouched c.code.sites member r = true ∧ w.reads.copyStable member r = true ∧
-    ∀ site, c.code.siteAt pt = some site → site.form ≠ .run
+    pt.caller = some (.member v) ∧ v.region = pt.pos
+
+theorem UnusedAt.noRun (unused : UnusedAt c env m L a pt w r)
+    (here : c.code.siteAt pt = some s) (form : s.form = .run) : False := by
+  obtain ⟨_, v, _, _, _, _, _, _, _, role, region⟩ := unused
+  have data := List.find?_some here
+  simp only [form, role, Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at data
+  exact data.2.2 (region.trans data.1.2.symm)
 
 theorem UnusedAt.excludes (unused : UnusedAt c env m L a pt w r) :
     r ∉ usedRefs w.reads.f [pt.pos] ∧ (w.reads.stepAt w.names (w.nodeAt pt)).through ≠ some r ∧
     (∀ v, pt.inside = some v → r ∉ v.bound) ∧
     (∀ site, c.code.siteAt pt = some site → r ∉ usedRefs w.reads.f site.positions) := by
-  obtain ⟨member, v, _, _, inside, keeps, pos, safe, _, guard⟩ := unused
+  have guard : ∀ site, c.code.siteAt pt = some site → site.form ≠ .run :=
+    fun _ here form => unused.noRun here form
+  obtain ⟨member, v, _, _, inside, keeps, pos, safe, _⟩ := unused
   obtain ⟨use, through, nested⟩ := FnReads.untouched.at_position safe pos
   refine ⟨use, through w.names (w.nodeAt pt).2, ?_, ?_⟩
   · intro y role mem
@@ -608,12 +617,8 @@ theorem memberFrame {c : Started SiteCode} {env : Env} {m n : Machine SourcePt} 
       rw [readEq] at safe
       have kept : v.keeps r = false :=
         (FnReads.untouched.in_member safe agrees info s.fn inside f.act given).1
-      refine ⟨member, v, _, .entry past run step live entry here found indexed,
-        rfl, kept, pos, unused, stable, ?_⟩
-      intro site atPoint isRun
-      have data := List.find?_some atPoint
-      simp only [isRun, Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at data
-      exact data.2.2 data.1.2.symm
+      exact ⟨member, v, _, .entry past run step live entry here found indexed,
+        rfl, kept, pos, unused, stable, rfl, rfl⟩
 
 #print axioms memberFrame
 
@@ -846,8 +851,7 @@ theorem preparation {s : SourceSite} {refs : List (String × Held)}
     unfold Ledger.now
     rw [kept]
     exact ok
-  · obtain ⟨_, _, _, _, _, _, _, _, _, guard⟩ := unused
-    exact (guard s here form).elim
+  · exact (unused.noRun here form).elim
 
 #print axioms preparation
 #print axioms continuation
@@ -904,8 +908,7 @@ theorem launchRun {c : Started SiteCode} {env : Env} {m n : Machine SourcePt} {L
     intro r
     rw [← node]
     apply (listed.running past run calls ends initial closed r).resolve_right
-    rintro ⟨_, _, _, _, _, _, _, _, _, guard⟩
-    exact guard s here form
+    exact fun unused => unused.noRun here form
   have same : ∀ v, f.point.inside = some v → v.fn = s.fn :=
     fun v h => (rooted.1 v h).trans name.symm
   refine listed.continuation past run step live ends (.inr (.inl ⟨_, _, _, rfl⟩)) ?_

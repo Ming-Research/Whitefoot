@@ -361,7 +361,7 @@ theorem UnusedAt.ordinary {c : Started SiteCode} {env : Env} {m : Machine Source
   obtain ⟨member, _, _, inherited, _, _, pos, _, stable, _⟩ := unused
   obtain ⟨x, eq, size⟩ := inherited.captured
   have record := inherited.record.trans eq
-  have quiet := stable.step pos w.names (w.nodeAt f.point).2
+  have quiet := FnReads.copyStable.step stable pos w.names (w.nodeAt f.point).2
   have unchanged : w.binds (w.nodeAt f.point) m.store f (L.now w.reads f.act) r =
       w.leaves (w.nodeAt f.point) (L.now w.reads f.act) r := by
     unfold RefFlow.binds
@@ -375,8 +375,11 @@ theorem UnusedAt.ordinary {c : Started SiteCode} {env : Env} {m : Machine Source
         exact quiet.1 value formed
       simp [other]
   have header : (w.reads.stepAt w.names (w.nodeAt f.point)).header = none := quiet.2
-  simp only [Ledger.ordinary, ↓reduceIte, unchanged, RefFlow.leaves, FlowStep.passed,
-    header, Ledger.now, record, Option.getD_some, List.take_of_length_le size]
+  change (if f.act = f.act then some (w.binds (w.nodeAt f.point) m.store f (L.now w.reads f.act) r)
+    else L.refs f.act r) = _
+  rw [ite_eq_left rfl, unchanged]
+  have now : L.now w.reads f.act r = x := by simp [Ledger.now, record]
+  simp only [RefFlow.leaves, FlowStep.passed, header, now, record, List.take_of_length_le size]
 
 #print axioms InheritedReference.captured
 #print axioms UnusedAt.ordinary
@@ -401,8 +404,7 @@ theorem memberEdge {c : Started SiteCode} {env : Env} {m n : Machine SourcePt}
       w.nodeAt q ∈ w.reads.flowEdges (w.nodeAt f.point))
     (within : ∀ w, flowOf c.code.base.params c.code.base.source f.point = some w →
       ∀ r, UnusedAt c env m L f.act f.point w r →
-        q.pos = f.point.pos ∧ q.inside = f.point.inside ∧
-        ∀ site, c.code.siteAt q = some site → site.form ≠ .run) :
+        q.pos = f.point.pos ∧ q.caller = f.point.caller) :
     ListedFrame c env n (L.step c.code m (.strand t.id) n) f.act q := by
   refine ⟨rooted, ?_⟩
   intro _ _ w found closed r
@@ -419,11 +421,12 @@ theorem memberEdge {c : Started SiteCode} {env : Env} {m n : Machine SourcePt}
       (L.ordinary w f m.store).refs f.act r := by
     simp [Ledger.step, Ledger.stepIn, live, frame, flow, alive, Ledger.row, away, role, ordinary]
   by_cases unused : UnusedAt c env m L f.act f.point w r
-  · obtain ⟨pos, inside, guard⟩ := within w flow r unused
+  · obtain ⟨pos, caller⟩ := within w flow r unused
     have kept := record.trans (UnusedAt.ordinary (f := f) unused)
-    obtain ⟨member, holder, input, copy, holds, keeps, mem, safe, stable, _⟩ := unused
+    have inside : q.inside = f.point.inside := by simp [SourcePt.inside, caller]
+    obtain ⟨member, holder, input, copy, holds, keeps, mem, safe, stable, tag, region⟩ := unused
     exact .inr (.inr ⟨member, holder, input, copy.keep (src := .strand t.id) step kept,
-      inside.trans holds, keeps, pos.symm ▸ mem, safe, stable, guard⟩)
+      inside.trans holds, keeps, pos.symm ▸ mem, safe, stable, caller.trans tag, region.trans pos.symm⟩)
   have calls : ∀ b, f.point.caller ≠ some (.call b) := by simp [role]
   have ends : ∀ x, f.point.caller = some (.member x) → f.point.phase ≠ memberReturnPhase :=
     fun _ _ => ordinary
