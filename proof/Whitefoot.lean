@@ -1813,6 +1813,7 @@ import Whitefoot.SafetyProof.SourceFirst
 import Whitefoot.SafetyProof.HostBindings
 import Whitefoot.SafetyProof.HostRelocation
 import Whitefoot.SafetyProof.HostDestinations
+import Whitefoot.SafetyProof.HostCut
 import Whitefoot.SafetyProof.HostInstance
 import Whitefoot.SafetyProof.HostEntry
 import Whitefoot.SafetyProof.FirstReturn
