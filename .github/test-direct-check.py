@@ -88,8 +88,10 @@ class Direct(unittest.TestCase):
         sandbox = direct["sandbox"]
         tree = SCRIPT.resolve().parents[1]
         with patch.dict(sandbox.__globals__, {"MAIN": tree}):
-            for reach, weight, memory in ((False, 100, 10), (True, 20, 28)):
-                args = sandbox(tree, tree, 3, reach)
+            # A whole check lands everyone's work: at a tenth of a direct check's weight one got a single core.
+            for kind, weight, memory in (({}, 100, 10), (dict(reach=True), 20, 28), (dict(whole=True), 100, 28),
+                                         (dict(warm=True), 2, 28)):
+                args = sandbox(tree, tree, 3, **kind)
                 self.assertIn(f"CPUWeight={weight}", args)
                 self.assertIn(f"MemoryMax={memory}G", args)
                 self.assertIn("MemorySwapMax=0", args)
@@ -454,18 +456,119 @@ print('b'*50000)"""
             finally:
                 os.chdir(before)
 
-    def test_the_lists_of_modules_are_read_and_left_to_the_whole_build(self):
+    def small_proof(self, files, kept, **replace):
+        """Runs `proof` over sources of the given text, of which `kept` were built as they stand in it."""
         proof = direct["proof"]
-        graph = {"Whitefoot": {"Whitefoot.A", "Whitefoot.B"}, "Whitefoot.A": set(), "Whitefoot.B": {"Whitefoot.A"}}
-        files = "proof/Whitefoot.lean\0proof/Whitefoot/A.lean\0proof/Whitefoot/B.lean"
-        stage, state = Mock(return_value="built"), dict(pending=[])
-        with patch.dict(proof.__globals__, git=Mock(side_effect=["proof/Whitefoot.lean\0proof/Whitefoot/B.lean", files]),
-                        command=Mock(), stage=stage, axioms=Mock(), imports=Mock(return_value=graph)):
-            proof(dict(since=REQUEST["base"], reach=False, pending=[]), state)
+        graph = {"Whitefoot": {"Whitefoot.A", "Whitefoot.B", "Whitefoot.C"}, "Whitefoot.A": {"Init"},
+                 "Whitefoot.B": {"Whitefoot.A"}, "Whitefoot.C": {"Whitefoot.B"}}
+        path = lambda name: name.replace(".", "/") + ".lean"
+        sha = lambda text: direct["hashlib"].sha1(text.encode()).hexdigest()
+        state, before = dict(pending=[]), os.getcwd()
+        with tempfile.TemporaryDirectory() as tmp:
+            os.chdir(tmp)
+            try:
+                for name in graph:
+                    Path("proof", path(name)).parent.mkdir(parents=True, exist_ok=True)
+                    Path("proof", path(name)).write_text(files.get(name, name))
+                Path("proof/.lake").mkdir()
+                record = Path("proof/.lake/whitefoot-sources")
+                record.write_text("".join(f"{sha(text)} {path(name)}\n" for name, text in kept.items()))
+                changed = "\0".join("proof/" + path(name) for name in files)
+                every = "\0".join("proof/" + path(name) for name in graph)
+                try:
+                    with patch.dict(proof.__globals__, git=Mock(side_effect=[changed, every]), command=Mock(),
+                                    axioms=Mock(), imports=Mock(return_value=graph), **replace):
+                        proof(dict(since=REQUEST["base"], reach=False, pending=[]), state)
+                finally:
+                    built = {line.split(" ")[1]: line.split(" ")[0] for line in record.read_text().splitlines()}
+                    self.left = {name for name in graph
+                                 if built.get(path(name)) != sha(files.get(name, name))}
+            finally:
+                os.chdir(before)
+        return state
+
+    def warmed(self, during=lambda work: None):
+        """Prepares one work's build and says what `warm_one` said and what its tree then holds."""
+        warm_one = direct["warm_one"]
+        with tempfile.TemporaryDirectory() as tmp:
+            root, repo = Path(tmp) / "root", Path(tmp) / "repo"
+            work = root / "works/i/7"
+            for path in (root / "main", repo, work / "tree", work / "git"):
+                path.mkdir(parents=True)
+            (root / "main/.wf-revision").write_text("m1\n")
+            (work / "seed").write_text("m1")
+            (work / "tree/old").touch()
+
+            def build(q, args, fd):
+                self.assertEqual(q["seed"], "m1")
+                (root / "warming/tree/built").touch()
+                during(work)
+                return ET.fromstring("<testsuites/>")
+
+            real = subprocess.run
+            copy = lambda args, **kwargs: real([a for a in args if not str(a).startswith("--reflink")], **kwargs)
+            with patch.dict(warm_one.__globals__, ROOT=root, MAIN=root / "main", sandbox=Mock(), sandboxed=build,
+                            location=Mock(return_value=(repo, work, ""))), patch("subprocess.run", copy):
+                said = warm_one(dict(REQUEST, work=7, warm=True))
+            return said, sorted(p.name for p in (work / "tree").glob("*")), (root / "warming").exists()
+
+    def test_a_build_prepared_takes_the_place_of_the_works_tree(self):
+        self.assertEqual(self.warmed(), ("built", ["built", "old"], False))
+
+    def test_a_build_prepared_for_a_work_that_began_anew_is_not_used(self):
+        said, held, _ = self.warmed(lambda work: (work / "seed").write_text("m2"))
+        self.assertIn("begun anew", said)
+        self.assertEqual(held, ["old"])
+
+    def test_the_lists_of_modules_are_read_and_left_to_the_whole_build(self):
+        stage = Mock(return_value="\u2714 [1/2] Built Whitefoot.B (3s)\n")
+        every = {name: name for name in ("Whitefoot", "Whitefoot.A", "Whitefoot.B", "Whitefoot.C")}
+        state = self.small_proof({"Whitefoot": "new", "Whitefoot.B": "new"}, every, stage=stage)
         self.assertEqual(stage.call_args.args[0][-1:], ["+Whitefoot.B"])
-        self.assertEqual(state["pending"], ["Whitefoot"])
+        self.assertEqual(state["pending"], ["Whitefoot", "Whitefoot.C"])
+        # C is out of date though its own text is not new, so it must not be recorded as built.
+        self.assertEqual(self.left, {"Whitefoot", "Whitefoot.C"})
         with self.assertRaisesRegex(ValueError, "imports Whitefoot.C, which has no file"):
             direct["plan"]({"Whitefoot": {"Whitefoot.C"}}, set(), set())
+
+    def test_a_build_too_wide_is_handed_over_before_it_starts(self):
+        every = {name: name for name in ("Whitefoot", "Whitefoot.A", "Whitefoot.B", "Whitefoot.C")}
+        stage = Mock(return_value="")
+        # A changed and C with it, so B between them is built too: three modules without a known time.
+        busy, idle = patch("os.getloadavg", return_value=(99, 0, 0)), patch("os.getloadavg", return_value=(0, 0, 0))
+        with busy, patch("os.cpu_count", return_value=32), \
+                self.assertRaisesRegex(direct["TooWide"], "3 modules would be built, some 30 module seconds, 30 of them one"):
+            self.small_proof({"Whitefoot.A": "new", "Whitefoot.C": "new"}, every, stage=stage, WORK_LIMIT=29)
+        stage.assert_not_called()
+        with idle:
+            self.small_proof({"Whitefoot.A": "new", "Whitefoot.C": "new"}, every, stage=stage, WORK_LIMIT=29)
+        stage.assert_called_once()
+        stage.reset_mock()
+        self.small_proof({"Whitefoot.A": "new"}, every, stage=stage, WORK_LIMIT=29)
+        stage.assert_called_once()
+
+    def test_a_failed_build_records_what_it_finished(self):
+        stage = Mock(side_effect=RuntimeError("lake exited 1\n\u2714 [1/3] Built Whitefoot.A (3s)\nerror: Whitefoot/B.lean:1:1: no"))
+        every = {name: name for name in ("Whitefoot", "Whitefoot.A", "Whitefoot.B", "Whitefoot.C")}
+        with self.assertRaises(RuntimeError):
+            self.small_proof({"Whitefoot.A": "new", "Whitefoot.B": "new"}, every, stage=stage)
+        self.assertEqual(self.left, {"Whitefoot", "Whitefoot.B", "Whitefoot.C"})
+
+    def test_a_request_handed_over_has_its_own_status_and_is_replayed(self):
+        run = direct["run"]
+        build = Mock(return_value=ET.fromstring(
+            '<testsuites hand-over="too wide" advance="1"><pending>["Whitefoot.A"]</pending></testsuites>'))
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(run.__globals__, build=build):
+            ask = Mock()
+            with patch.dict(run.__globals__, ask_warm=ask):
+                first = run(dict(REQUEST, checks=["static", "proof"]), None, Path(tmp))
+            ask.assert_called_once()
+            self.assertEqual(first[0], 75)
+            self.assertEqual(first, run(REQUEST, None, Path(tmp)))
+            build.assert_called_once()
+            # The next request builds what changed from here on, and still owes what this one did not build.
+            self.assertEqual(json.loads((Path(tmp) / "proof").read_text()),
+                             {"since": REQUEST["commit"], "pending": ["Whitefoot.A"]})
 
     def test_space_check_refuses_a_new_tree(self):
         run = direct["run"]

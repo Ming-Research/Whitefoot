@@ -129,6 +129,8 @@ import Fixtures.SiteStates
 import Fixtures.MemberQuotients
 import Fixtures.MemberResultCases
 import Fixtures.MemberResults
+import Fixtures.MemberClauseChecks
+import Fixtures.MemberClauseCases
 import Fixtures.MemberClauses
 import Fixtures.DerivedSites
 import Fixtures.NestedSites
@@ -413,6 +415,7 @@ import Fixtures.HeaderChanges
 import Fixtures.HeaderIdentities
 import Fixtures.ArrivalValues
 import Fixtures.QueryAnswers
+import Fixtures.QueryOrigins
 import Fixtures.ChangedParts
 import Fixtures.CallValues
 import Fixtures.HeaderPartsGrown
