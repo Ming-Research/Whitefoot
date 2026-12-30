@@ -1,3 +1,43 @@
+name: MemberClauses case timings
+
+on:
+  push:
+    branches: ['wf-try/**']
+
+permissions:
+  contents: read
+
+jobs:
+  timings:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    defaults:
+      run:
+        working-directory: proof
+    steps:
+      - uses: actions/checkout@v7
+        with: {fetch-depth: 3}
+      - name: Install pinned Lean and record host
+        run: |
+          git rev-parse HEAD
+          git rev-parse HEAD:proof/Fixtures/MemberClauses.lean
+          lscpu
+          nproc
+          sudo sysctl -w kernel.core_pattern=core
+          curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
+      - name: Prepare original imports from an empty Lake cache
+        run: |
+          export WHITEFOOT_CHECK_TIMEOUT=3600
+          perl ../.github/run-check.pl proof-build-unestimated lake build --wfail Fixtures.MemberResultCases
+      - name: Build the original fixture
+        run: |
+          git show HEAD~2:proof/Fixtures/MemberClauses.lean > Fixtures/MemberClauses.lean
+          test ! -e .lake/build/lib/lean/Fixtures/MemberClauses.olean
+          export WHITEFOOT_CHECK_TIMEOUT=3600
+          perl ../.github/run-check.pl proof-build-unestimated lake build --wfail Fixtures.MemberClauses
       - name: Build both independent modules
         run: |
           git restore Fixtures/MemberClauses.lean
