@@ -319,6 +319,32 @@ private def replayKey (text : String) (input : Tape OwnFixture.T) (answers : Lis
     replayKey "t^[&names[0_u64..0_u64]]" [some .keyByte] []])
   [none, some (2, 0, 0), some (2, 0, 2), none, some (2, 0, 0), some (2, 0, 2), some (1, 0, 0)]
 
+/-- A successful read of the run is not yet a successful subscript.
+The direct empty key takes no more inputs, so the count of answers alone
+cannot tell whether the first subscript reached its continuation. -/
+private def afterIndex (ps : List Place) : Option (Bool × Nat × Nat) := do
+  let (src, atom) ← atomOf "maps^[0_u64][&names[0_u64..0_u64]]"
+  let [p] := atom.kids | none
+  let scope := [("maps", "maps"), ("names", "names")]
+  let x := { types with literal := fun _ => some OwnFixture.cells.word }
+  let tape : Tape OwnFixture.T := [some (.run false), some .keyByte]
+  let walk := Walk.place x OwnFixture.cells params src scope 60 p
+  let .ok (_, []) := Walk.run walk tape | none
+  let sites := Walk.sites walk tape
+  let s := (store {}).setRoot (at_ "maps").root (some (.range (at_ "table").run ps))
+  let row : Row Unit := withPlace params src act scope 60 p fun _ => .finish (.goto ())
+  let reached ← match execRow {} row s [] with
+    | .ok .. => some true
+    | .stuck "a subscript past the elements of a range reference" => some false
+    | _ => none
+  let answers := (Row.keyInputs {} row s).map Prod.snd
+  let blocks := KeySite.formations { fn := "main", pos := [0] } act answers sites []
+  return (reached, answers.length, blocks.length)
+
+#eval OwnFixture.expectEq "a stopped index does not reach the next empty key"
+  [afterIndex [], afterIndex [at_ "table"]]
+  [some (false, 1, 0), some (true, 1, 1)]
+
 private def ran (set : Prelude.KeySet) (text : String) : Option (Row Unit × RowResult Unit) := do
   let (src, atom) ← atomOf text
   let row := withAtom paired src act names_ 60 atom keep
