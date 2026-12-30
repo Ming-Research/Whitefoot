@@ -359,7 +359,8 @@ theorem Routed.away (prior : Routed c.code m L f.act f.point)
       exact v.handBack_finishes f.act trivial
     · have same : ∀ p, (v.next p).inside = f.point.inside := by
         intro p
-        simp only [MemberAt.next, SourcePt.inside, role]
+        rw [show f.point.inside = some v by simp [SourcePt.inside, role]]
+        unfold MemberAt.next
         split
         · split <;> rfl
         · rfl
@@ -417,3 +418,82 @@ theorem Routed.reached (ok : ReferenceRun c.code) (tested : ReferenceControls.ch
 
 end ReferenceDelivery
 end Kernel
+
+namespace Kernel.ReferenceDelivery
+
+variable {c : Started SiteCode} {env : Env} {m n : Machine SourcePt} {L : Ledger}
+  {t : Strand SourcePt} {f : Frame SourcePt} {fs : List (Frame SourcePt)}
+  {store : Store} {evs : List RowEvent} {v : MemberAt} {q : SourcePt}
+  {ctl : Control SourcePt}
+
+/-- Once the original edge has been hidden, keep its result at the
+point of the actual recipient until the hand-back row executes. -/
+def Finished (code : SiteCode) (m : Machine SourcePt) (L : Ledger) (a : ActId) : Prop :=
+  ∀ d, L.owed a = some d → ∃ p, Receiver m a d p ∧
+    ∀ r ∈ d.names, RefersAsListed.Fits L a code p r
+
+theorem Routed.exit (ok : ReferenceRun c.code) (tested : ReferenceControls.checked c.code = true)
+    (listed : RefersAsListed c env m L) (past : Followed c env m L)
+    (run : Launch.Running c env m t f fs store evs ctl)
+    (step : stepBy c env m t.id = some n) (live : n.ended = none)
+    (away : c.code.siteAt f.point = none) (role : f.point.caller = some (.member v))
+    (ordinary : f.point.phase ≠ memberReturnPhase)
+    (goes : Continues ctl)
+    (edge : ∀ w, flowOf c.code.base.params c.code.base.source f.point = some w →
+      w.nodeAt q ∈ w.reads.flowEdges (w.nodeAt f.point))
+    (leaves : v.region.isPrefixOf q.pos = false) :
+    Finished c.code n (L.step c.code m (.strand t.id) n) f.act := by
+  intro d due
+  have facing : f ∈ t.facing := by
+    unfold Strand.facing
+    rw [run.mode, run.frames]
+    exact List.mem_cons_self
+  have route := Routed.reached ok tested past run.live t (List.mem_of_find?_eq_some run.lookup) f facing
+  have alive : f.act ∈ m.store.acts := by
+    apply (FrameReach.struct_reaches past.reached).alive t (List.mem_of_find?_eq_some run.lookup)
+    apply List.mem_append_left
+    simp only [FrameReach.keys, run.frames, List.map_cons, FrameReach.key]
+    exact List.mem_cons_self
+  have prior := Ledger.owedBefore alive due
+  have inside : f.point.inside = some v := by simp [SourcePt.inside, role]
+  obtain ⟨x, actual, s, mem, same, member, index, region, fn, found, names, p, wait, dest⟩ :=
+    route d prior
+  cases Option.some.inj (inside.symm.trans actual)
+  have before := ok.running past run
+  obtain ⟨_, name, within, _⟩ := before.1 v inside
+  obtain ⟨y, here, owner⟩ := before.2.2 d prior
+  cases Option.some.inj (inside.symm.trans here)
+  let w := RefFlow.of (.of c.code.base.params c.code.base.source fn)
+  have flow : flowOf c.code.base.params c.code.base.source f.point = some w := by
+    unfold flowOf
+    rw [← name, ← same, found]
+    rfl
+  have checks := List.all_eq_true.mp ok.checks.transfers s mem
+  rw [found, Option.any_some] at checks
+  have closed : w.closed = true := (Bool.and_eq_true_iff.mp checks).1
+  have trans : w.transfers s = true := (Bool.and_eq_true_iff.mp checks).2
+  have start : member.region.isPrefixOf (w.nodeAt f.point).1 = true := by
+    rw [region]
+    exact List.isPrefixOf_iff_prefix.mpr within
+  have stop : member.region.isPrefixOf (w.nodeAt q).1 = false := by
+    rw [region]
+    exact leaves
+  refine ⟨p, wait.own past run step live goes, ?_⟩
+  intro r out
+  have writes : r ∈ w.reads.outputs member := by
+    unfold w
+    rw [RefFlow.of_reads, ← names]
+    exact out
+  obtain ⟨_, node, resume, record, target, _⟩ := listed.exitRecord past run step live away role
+    ordinary flow closed trans (List.mem_of_getElem? index) writes (owner.2.1.symm ▸ out)
+    start (edge w flow) stop
+  intro _ stays table lookup _
+  cases Option.some.inj (lookup.symm.trans dest.1)
+  have eq : node = w.nodeAt p := Option.some.inj (resume.symm.trans (dest.2 stays))
+  unfold Ledger.now
+  rw [record, ← eq]
+  exact target
+
+#print axioms Routed.exit
+
+end Kernel.ReferenceDelivery
