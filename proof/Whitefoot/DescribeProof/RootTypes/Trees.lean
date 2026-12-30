@@ -504,7 +504,7 @@ theorem first_within {p w : Tree} (within : runWithin? p = some w) : w ∈ runsW
   exact mem_runsWithin.2 ⟨k, List.mem_range.1 (List.mem_of_find?_eq_some found), here, rfl⟩
 
 /-- What a statement types is fit where the statement is. -/
-theorem trees_fit {s : Tree} (h : Each Fit s) : ∀ e ∈ typedTrees s, Each Fit e := by
+theorem source_trees_fit {s : Tree} (h : Each Fit s) : ∀ e ∈ sourceTrees s, Each Fit e := by
   have own : ∀ {x}, x ∈ ownNodes true ((s.tokens.length + 1) * 128) s → Each Fit x := fun hx => h.below (own_desc hx)
   have atoms : ∀ a ∈ ((ownNodes true ((s.tokens.length + 1) * 128) s).filter fun n =>
       n.prod == "atom" || n.prod == "call").map atomExpr, Each Fit a := fun a ha => by
@@ -550,7 +550,7 @@ theorem trees_fit {s : Tree} (h : Each Fit s) : ∀ e ∈ typedTrees s, Each Fit
       all_goals simp [Tree.prod]
     · cases hr
   intro e he
-  unfold typedTrees at he
+  unfold sourceTrees statementParts at he
   dsimp only at he
   simp only [List.mem_append] at he
   rcases he with (((he | he) | he) | he) | he
@@ -570,6 +570,14 @@ theorem trees_fit {s : Tree} (h : Each Fit s) : ∀ e ∈ typedTrees s, Each Fit
     rcases List.mem_append.1 ha with ha | ha
     · exact base (atoms a ha) hrun
     · exact base (formed a ha) hrun
+
+theorem trees_fit {s : Tree} (h : Each Fit s) : ∀ e ∈ typedTrees s, Each Fit e := by
+  intro e he
+  rcases typedTrees_cases he with he | ⟨p, rfl, is, _, hp⟩
+  · exact source_trees_fit h e he
+  · have fit := source_trees_fit h _ hp
+    have fp : Each Fit p := (fit.kid (k := .node "atom" [p]) List.mem_cons_self).kid List.mem_cons_self
+    exact fit_borrow fp (by rw [is]; decide) (by rw [is]; decide)
 
 /-! ## The run a place forms -/
 
@@ -648,9 +656,11 @@ theorem run_typed {s p w : Tree} {x : Tok} {steps : List Tree} (fit : Each Fit s
     List.mem_map.2 ⟨w, List.mem_flatMap.2 ⟨_, hq, hw⟩, rfl⟩
   suffices h : borrowOf w ∈ ((((ownNodes true ((s.tokens.length + 1) * 128) s).filter
       (·.prod == "place")).flatMap runsWithin).map borrowOf) by
-    unfold typedTrees
-    dsimp only
-    refine ⟨List.mem_append_left _ (List.mem_append_right _ h), fun run hr => List.mem_append_right _ ?_⟩
+    refine ⟨source_typed ?_, fun run hr => source_typed ?_⟩
+    · unfold sourceTrees statementParts
+      exact List.mem_append_left _ (List.mem_append_right _ h)
+    unfold sourceTrees statementParts
+    apply List.mem_append_right
     refine List.mem_filterMap.2 ⟨_, List.mem_append_right _ h, ?_⟩
     have e : borrowedRun (borrowOf w) = some run := hr
     rw [e]
@@ -670,7 +680,13 @@ theorem run_typed {s p w : Tree} {x : Tok} {steps : List Tree} (fit : Each Fit s
       injection e with e _
       exact e.symm
     · cases h
-  unfold typedTrees at typed
+  rcases typedTrees_cases typed with typed | extra
+  case inr =>
+    obtain ⟨basePlace, eq, _, _, _⟩ := extra
+    have e : p = .node "borrow_expr" [wordLeaf "&", basePlace] := by simpa [placeExpr, borrowOf] using eq
+    rw [e] at hk
+    cases hk
+  unfold sourceTrees statementParts at typed
   dsimp only at typed
   simp only [List.mem_append] at typed
   rcases typed with (((he | he) | he) | he) | he

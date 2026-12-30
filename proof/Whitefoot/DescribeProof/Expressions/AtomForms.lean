@@ -38,7 +38,11 @@ theorem desc_tokens {u g : Tree} (h : Desc u g) : ∀ {t : Tok}, t ∈ u.tokens 
 theorem literal_desc {t : Tok} {g : Tree} (mem : Tree.node "expr" [.node "atom" [.leaf t]] ∈ typedTrees g) :
     Desc (.leaf t) g := by
   have inner : Desc (.leaf t) (.node "atom" [.leaf t]) := .kid List.mem_cons_self (.refl _)
-  unfold typedTrees at mem
+  rcases typedTrees_cases mem with mem | extra
+  case inr =>
+    obtain ⟨_, eq, _, _, _⟩ := extra
+    cases eq
+  unfold sourceTrees statementParts at mem
   dsimp only at mem
   simp only [List.mem_append] at mem
   rcases mem with (((h | h) | h) | h) | h

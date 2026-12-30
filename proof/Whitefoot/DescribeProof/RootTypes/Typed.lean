@@ -735,7 +735,11 @@ theorem move_place {word x : Tok} {p : Tree} {steps : List Tree}
     injection e with e _
     injection e with _ e
     cases e
-  unfold typedTrees at he
+  rcases typedTrees_cases he with he | extra
+  case inr =>
+    obtain ⟨_, eq, _, _, _⟩ := extra
+    cases eq
+  unfold sourceTrees statementParts at he
   dsimp only at he
   simp only [List.mem_append] at he
   rcases he with (((he | he) | he) | he) | he
@@ -870,7 +874,11 @@ omit reads laws hf map w in
 theorem typed_prod : ∀ x ∈ typedExprs f, x.2.prod = "expr" := by
   intro x hx
   have trees : ∀ s, ∀ e ∈ typedTrees s, e.prod = "expr" := fun s e he => by
-    unfold typedTrees at he
+    rcases typedTrees_cases he with he | extra
+    case inr =>
+      obtain ⟨_, eq, _, _, _⟩ := extra
+      rw [eq]; rfl
+    unfold sourceTrees statementParts at he
     dsimp only at he
     simp only [List.mem_append] at he
     rcases he with (((he | he) | he) | he) | he
