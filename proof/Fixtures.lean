@@ -339,6 +339,7 @@ import Fixtures.AppendNested
 import Fixtures.SoloPrefixes
 import Fixtures.MemberEntry
 import Fixtures.LaunchValues
+import Fixtures.LaunchHomes
 import Fixtures.LaunchRows
 import Fixtures.MemberLaunch
 import Fixtures.JoinOrderParts
