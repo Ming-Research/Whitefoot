@@ -182,7 +182,7 @@ theorem others_lowers (faithful : ChoiceFaithful (P := P) c env J T) (pair : Lev
 /-- `n` once the host has terminated the execution with `status`. -/
 def terminated (n : Machine P) (status : Held) : Machine P :=
   commit { n with
-    ended := some status
+    ended := some [status]
     endedByHost := true
     trace := if n.record then n.trace.push
       { strand := [], kind := .hostTermination status, origin := [], byHost := true } else n.trace }

@@ -1,4 +1,5 @@
 import Whitefoot.Arrivals
+import Whitefoot.MemberKinds
 import Whitefoot.StateCode
 
 /-!

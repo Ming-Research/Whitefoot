@@ -25,7 +25,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
 
 /-- From the machine `x` to a later one before which strand `s` came to no row
 of its activation `act`, no binding of the activation gets a reference. -/
-theorem waiting_quiet (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n → R.Reached n)
+theorem waiting_quiet (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n → R.run.Reached n)
     {x : Machine P} {later : List (Machine P)} {s : StrandId} {act : ActId} (strand : act.1 = s)
     (old : FrameStep.Allocated x act) :
     ∀ (before : List (Machine P)) (y : Machine P), Execution R.code R.env (y :: before) →
@@ -94,7 +94,7 @@ theorem called_quiet (h : DescribePremises w permits src env start received)
     (row : CallRow R src prior s act made earlier g strand store events c) {n : Machine SourcePt}
     {later : List (Machine SourcePt)} (before : (n :: later) <:+ prior) (after : earlier.length < later.length) :
     Quiet act made.trace n.trace ∧ FrameStep.Allocated made act := by
-  have good : ∀ n, Reaches (R.started src start received) env (Machine.start (R.started src start received)) n → (w.realized src env start received).Reached n :=
+  have good : ∀ n, Reaches (R.started src start received) env (Machine.start (R.started src start received)) n → (w.realized src env start received).run.Reached n :=
     fun n reach => (h.runsAt free reach).owned.1
   have within := before.trans sub
   have exn := execution_suffix ms n later ex within
@@ -116,9 +116,7 @@ theorem called_quiet (h : DescribePremises w permits src env start received)
     exact List.mem_cons_self
   have allocated : FrameStep.Allocated made act := by
     rw [← own]
-    refine ⟨StackOrder.counted reached mem top, ?_⟩
-    rw [← StackOrder.frameOrigin reached mem g top]
-    exact (FrameStep.inv_reaches reach (FrameStep.inv_start (R.started src start received))).frames strand mem g top
+    exact reached.2.2.1.allocated mem top
   have on : act.1 = s := by
     rw [← own]
     exact (ExitHistory.frame_ids reached live mem g top).trans (ExitOthers.strand_id found)
@@ -132,9 +130,9 @@ theorem called_quiet (h : DescribePremises w permits src env start received)
   have first : Quiet act made.trace n1.trace := by
     by_cases mine : from_ = .strand s
     · subst mine
-      exact (row_unbound (R := w.realized src env start received) reached s (calls_bind_none calls row.row) act).trans
-        (control_after (R := w.realized src env start received) reached run row.row step allocated)
-    · refine source_quiet (R := w.realized src env start received) reached step allocated fun t st' f from' run' done' own' => ?_
+      exact (row_unbound (R := (w.realized src env start received).run) reached s (calls_bind_none calls row.row) act).trans
+        (control_after (R := (w.realized src env start received).run) reached (Realized.run_running.mpr run) row.row step allocated)
+    · refine source_quiet (R := (w.realized src env start received).run) reached step allocated fun t st' f from' run' done' own' => ?_
       obtain ⟨_, live', found', _, _, rest, frames'⟩ := run'
       refine mine ?_
       rw [from', ← on, ← own']

@@ -3,6 +3,7 @@ import Whitefoot.OwnProofs.HostStops
 import Whitefoot.OwnProofs.ReleaseOwners
 import Whitefoot.OwnProofs.ReturnWrites
 import Whitefoot.OwnProofs.RowAgrees
+import Whitefoot.OwnProofs.RunStops
 
 /-!
 # No strand is stuck at a release or at the write of a result (part L4)
@@ -333,7 +334,7 @@ end Machines
 
 /-! ## The rows' controls -/
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P}
   {s : StrandId} {st : Strand P} {f g : Frame P} {callers fs : List (Frame P)} {store : Store} {evs : List RowEvent}
   {ctl : Control P} {fn j : Nat} {b : Body Ty} {node : Node Ty} {a : AState Ty} {why : String}
 
@@ -368,7 +369,7 @@ theorem share_dest {o : ObjId} {dest : Place} {n : P}
 
 /-- A function that returns values declares as many results, whose types the
 values fit. -/
-theorem declares {r : List Owned} (reach : R.Reached m) (running : RunningFrame R.code R.env m s st f)
+theorem declares {r : List Owned} (reach : R.Reached m) (running : R.Running m s st f)
     (received : resultsReceived R.tc R.prog = true) (res : R.result m st f = .ok store evs (.ret r)) (some_ : r ≠ []) :
     ∃ fn j b, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ b.results ≠ [] ∧
       r.length = b.results.length ∧ ∀ x ∈ r.zip b.results, fitsTy R.tc x.2 x.1 = true := by
@@ -399,7 +400,7 @@ theorem declares {r : List Owned} (reach : R.Reached m) (running : RunningFrame 
 
 /-- Results a call has no destination for own nothing: the callee's signature
 declares none or ones of primitive types. -/
-theorem unreceived {r : List Owned} (reach : R.Reached m) (running : RunningFrame R.code R.env m s st f)
+theorem unreceived {r : List Owned} (reach : R.Reached m) (running : R.Running m s st f)
     (stack : st.frames = f :: g :: fs) (received : resultsReceived R.tc R.prog = true) (none_ : f.dests = [])
     (res : R.result m st f = .ok store evs (.ret r)) : r.any Owned.releaseWork = false := by
   by_cases empty : r = []
@@ -445,8 +446,8 @@ theorem unreceived {r : List Owned} (reach : R.Reached m) (running : RunningFram
 
 /-- A return that saved destinations can write its results there. -/
 theorem results_written {r : List Owned} (reach : R.Reached m) (run : R.AgreedRun m)
-    (running : RunningFrame R.code R.env m s st f) (stack : st.frames = f :: g :: fs)
-    (readOnly : readOnlyStatesKept R.tc R.pr R.prog = true) (headers : HeadersMatchTheirStatements R)
+    (running : R.Running m s st f) (stack : st.frames = f :: g :: fs)
+    (readOnly : readOnlyStatesKept R.tc R.pr R.prog = true) (headers : R.HeadersMatchTheirStatements)
     (res : R.result m st f = .ok store evs (.ret r)) :
     (f.dests.zip (r.map Held.owned)).Pairwise (fun p q => p.1.root ≠ q.1.root) ∧
       ∀ p ∈ f.dests.zip (r.map Held.owned),
@@ -460,7 +461,7 @@ theorem results_written {r : List Owned} (reach : R.Reached m) (run : R.AgreedRu
   let d : RowDone C P Ty := StepRowContext.done
     { R, m, strand := s, st, f, fn, j, b, node, input := a, output, store, events := evs, ctl := .ret r
       reached := reach, running, point, body, atNode, state, out, result := res, agrees
-      shared := Realized.shares_of_running run.share running point body state, history := run }
+      shared := SeqRun.shares_of_running run.share running point body state, history := run }
   refine ⟨pairwise_zip _ _ (ReturnWrites.dests_distinct (d := d) waiting), fun p hp => ?_⟩
   obtain ⟨i, hi⟩ := List.getElem?_of_mem hp
   obtain ⟨hd, hv⟩ := List.getElem?_zip_eq_some.mp hi
@@ -470,21 +471,21 @@ theorem results_written {r : List Owned} (reach : R.Reached m) (run : R.AgreedRu
   exact ReturnWrites.result_ready (d := d) readOnly headers stack rfl hd hv
 
 /-- What a row's control needs of the machine and of the program. -/
-structure Setting (R : Realized C P Ty) (m : Machine P) (st : Strand P) : Prop where
+structure Setting (R : SeqRun C P Ty) (m : Machine P) (st : Strand P) : Prop where
   reach : R.Reached m
   run : R.AgreedRun m
   joins : StrandJoins.Joins R m.strands
   found : m.strand? st.id = some st
   going : st.completed = false
-  headers : HeadersMatchTheirStatements R
+  headers : R.HeadersMatchTheirStatements
   readOnly : readOnlyStatesKept R.tc R.pr R.prog = true
   received : resultsReceived R.tc R.prog = true
   graph : programReleasesOwners R.tc R.pr R.prog = true
-  copies : ReturnedCopiesOwnNothing R
+  copies : R.ReturnedCopiesOwnNothing
 
 /-- The control of a completed row is not stuck for a reason of the group of
 releases. -/
-theorem control_excluded (S : Setting R m st) (running : RunningFrame R.code R.env m st.id st f)
+theorem control_excluded (S : Setting R m st) (running : R.Running m st.id st f)
     (stack : st.frames = f :: callers) (res : R.result m st f = .ok store evs ctl) {accs : List Access}
     {eff : List Effect}
     (step : applyControl R.env (m.afterRow st.id store evs)
@@ -506,7 +507,7 @@ theorem control_excluded (S : Setting R m st) (running : RunningFrame R.code R.e
     exact (PlaceFrame.rowFrame exec).1
   have there : f.act ∈ (m.afterRow st.id store evs).store.acts := by
     rw [made, acts]
-    exact frameActivationsExist C P R.code R.env m st.id st S.reach.2.2.1 S.found f
+    exact S.reach.2.2.1.frameLive (f := f) S.found
       (by rw [stack]; exact List.mem_cons_self)
   cases ctl
   case ret r =>
@@ -523,8 +524,8 @@ theorem control_excluded (S : Setting R m st) (running : RunningFrame R.code R.e
     have unique : Unique store := by
       have exec := res
       unfold Realized.result at exec
-      exact (Reachability.Clean.row _ ⟨(reachableWellFormed C P R.code R.env m S.reach.2.2.1).2.1,
-        activationIds_nodup S.reach.2.2.1⟩ exec).1
+      exact (Reachability.Clean.row _ ⟨S.reach.2.2.1.wellFormed.2.1,
+        S.reach.2.2.1.activationIds_nodup⟩ exec).1
     have idle : ((m.afterRow st.id store evs).store.held f.act (x.redirect.map (·.2))).any Held.releaseWork =
         false := by
       rw [made]
@@ -545,8 +546,7 @@ theorem control_excluded (S : Setting R m st) (running : RunningFrame R.code R.e
               Bool.and_self] at step
             cases step
         · refine last_return_stops (by rw [id]; exact root) idle there
-            ((ExitHistory.frame_ids S.reach running.2.1 mem f (by rw [stack]; exact List.mem_cons_self)).trans
-              id.symm) (fun to work => ?_) step
+            ((((reached_kept S.reach.1 S.reach.2.2.1).2 st mem).2 f (by rw [stack]; rfl)).trans id.symm) (fun to work => ?_) step
           obtain ⟨fn, j, b, point, body, declared, _⟩ := declares S.reach running S.received res fun none_ => by
             rw [none_] at work
             cases work
@@ -629,7 +629,7 @@ theorem join_stops (reach : R.Reached m) (found : m.strand? st.id = some st) (re
       cases step
       rfl
     | some v =>
-      have there := frameActivationsExist C P R.code R.env m st.id st reach.2.2.1 found g
+      have there := reach.2.2.1.frameLive (f := g) found
         (by rw [frames]; exact List.mem_cons_self)
       obtain ⟨M, wrote⟩ := whole_written (M := m.emit st.id ([i].map EvKind.join)) (s := st.id)
         (hs := st.reach.writeHolding) (a := g.act) (y := name) (v := v) (by rw [Machine.emit_store]; exact there)
@@ -642,22 +642,22 @@ end ReleaseStops
 
 open ReleaseStops StrandCount
 
-theorem releaseStopsExcluded : ReleaseStopsExcluded := by
+theorem SeqRun.releaseStopsExcluded : SeqRun.ReleaseStopsExcluded := by
   intro C P Ty _ _ R m s why premises _ headers readOnly received keeps quiet exits starts inputs graph copies
     ⟨step, owned, site, hsite, group⟩
-  have reach := Realized.reached_of_premises premises
+  have reach := SeqRun.reached_of_premises premises
   have run : R.AgreedRun m := allAgree_of_agreeing returnAgrees R m reach
   obtain ⟨live, st, found, open_, more⟩ := Stops.stuck_at step
   obtain rfl : st.id = s := ExitOthers.strand_id found
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some found
   have shape := (reached_strands reach.1 reach.2.2.1).2.2 st mem
   have edged : Edged R m := by
-    refine ⟨framesAgree_of_agreeing returnAgrees, inputs, premises.2.2.2.2.1, ?_⟩
+    refine ⟨framesAgree, inputs, premises.2.2.2.2.1, ?_⟩
     intro m' held x f fn j ⟨_, ⟨_, running⟩, point⟩ store evs ctl result
     exact rowReleases
       (rowEventsAgree_of_shared rowEventsAgreeShared fun _ _ _ _ _ R => allAgree_of_agreeing returnAgrees R)
       (fun m' reach' => (allAgree_of_agreeing returnAgrees R m' reach').agree) graph copies
-      (Realized.reached_of_premises held) running point result
+      (SeqRun.reached_of_premises held) running point result
   have count : Count R (fun _ => 0) m := by
     rcases CountSteps.counted keeps quiet exits starts reach run with count | ⟨ended, _⟩
     · exact count
@@ -684,7 +684,7 @@ theorem releaseStopsExcluded : ReleaseStopsExcluded := by
     | drop a =>
       have ready := (count.queue st mem).ready
       rw [due] at ready
-      have idle := activation_idle (reachableWellFormed C P R.code R.env m reach.2.2.1).2.1 (ready.2.1 edged)
+      have idle := activation_idle reach.2.2.1.wellFormed.2.1 (ready.2.1 edged)
       simp only [pendingStep, idle, Bool.false_eq_true, ↓reduceIte] at step
       cases step
   | nil =>
@@ -705,8 +705,8 @@ theorem releaseStopsExcluded : ReleaseStopsExcluded := by
           cases group
         | ok store evs ctl =>
           simp only [ran] at hsite
-          have running : RunningFrame R.code R.env m st.id st f :=
-            ⟨reach.2.2.1, live, found, due, mode, callers, frames⟩
+          have running : R.Running m st.id st f :=
+            ⟨⟨reach.2.2.1, reach.2.2.1.busy_row ran, reach.2.2.1.calm more⟩, live, found, due, mode, callers, frames⟩
           have reach_ : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
           unfold rowStep at step
           rw [reach_] at step
@@ -733,23 +733,23 @@ theorem releaseStopsExcluded : ReleaseStopsExcluded := by
 open Stops in
 /-- Chapter 7 excludes its reasons where the rows exclude theirs, which
 `rowStopsExcluded` (`RowStops.lean`) proves. -/
-theorem ownershipStepsProgress_of (rows : RowStopsExcluded) : OwnershipStepsProgress := by
+theorem SeqRun.ownershipStepsProgress_of (rows : SeqRun.RowStopsExcluded) : SeqRun.OwnershipStepsProgress := by
   intro C P Ty _ _ R real holds consts free attempt headers named states results keep quiet walks
     starts edges owners copies waiting contents types literals
     m s why path step owned
-  have premises : R.premises m := premises_of_realizes real holds consts keep quiet walks starts waiting contents types
-    literals m path (free m path)
+  have premises : R.premises m := SeqRun.premises_of_realizes real holds consts keep quiet walks starts waiting contents
+    types literals m path (free m path)
   obtain ⟨site, hsite⟩ := site_of_stop step owned
   have stop : ∀ g, siteGroup site why = g → StopsAt R.code R.env m s why g := fun g hg =>
     ⟨step, owned, site, hsite, hg⟩
   cases hg : siteGroup site why with
   | rows => exact rows C P Ty R m s why premises attempt headers named states (stop _ hg)
-  | handles => exact handleStopsExcluded C P Ty R m s why premises keep quiet walks starts (stop _ hg)
+  | handles => exact SeqRun.handleStopsExcluded C P Ty R m s why premises keep quiet walks starts (stop _ hg)
   | releases =>
-    exact releaseStopsExcluded C P Ty R m s why premises attempt headers states results keep quiet walks starts edges
+    exact SeqRun.releaseStopsExcluded C P Ty R m s why premises attempt headers states results keep quiet walks starts edges
       owners copies (stop _ hg)
-  | hosts => exact (hostStopsExcluded C P Ty R m s premises headers states).1 why (stop _ hg)
-  | machine => exact machineStopsExcluded C P R.code R.env m s why path (stop _ hg)
-  | unadmitted => exact unadmittedStopsExcluded C P Ty R m s why premises (stop _ hg)
+  | hosts => exact (SeqRun.hostStopsExcluded C P Ty R m s premises headers states).1 why (stop _ hg)
+  | machine => exact Stops.machine_excluded path.wellFormed path.keyed (stop _ hg)
+  | unadmitted => exact SeqRun.unadmittedStopsExcluded C P Ty R m s why premises (stop _ hg)
 
 end Kernel

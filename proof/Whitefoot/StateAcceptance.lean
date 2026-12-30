@@ -34,7 +34,7 @@ the point that has its operand's value, needs the edge of a success, and that
 of a failure where the return the failure makes goes on (`leavesVia`) [ERR-3]. A return needs its edge where
 it goes on too, or where its expression enters a function or makes an object
 first, one expression of a result list at a time (`listStage?`), as does the
-join of the calls its activation started (phase 9). Where
+join of the calls its activation started (phase 14). Where
 one of these ends the activation, and at the release that ends one (phase 4),
 the end is needed. -/
 def neededEdges (prm : RowParams) (src : Source) (f : SourceFn) (s : Tree) (p : SourcePt) :
@@ -49,6 +49,7 @@ def neededEdges (prm : RowParams) (src : Source) (f : SourceFn) (s : Tree) (p : 
     (takenAt prm src p.fn f.body stmt p.pos own)).isSome
   match (testKind? stmt).getD stmt.prod, p.phase with
   | _, 4 => some ([], [0])
+  | _, 14 => some ([0], [])
   | _, 9 => some (if goesOn then ([0], []) else ([], [0]))
   | "for_stmt", 2 => some ([0, 1], [])
   | "if_stmt", _ => if tests then some ([0, 1], []) else none
