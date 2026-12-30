@@ -9,7 +9,8 @@ A reference variable may be rebound, and a join keeps every incoming target, wit
 - rejected: an agent proposed taking one rebound reference used by two parallel members as one target; the architect rejected it for the owner, because the parallel judgment and the call check should use one standard, and a stricter rule can be loosened later without refusing programs.
 
 ### decision loop-carried-location-summaries
-A loop-carried reference has one static shape per root, or else a containing prefix with an unknown tail.
+A loop-carried reference has one static shape per root, or a containing prefix whose unknown tail covers descendants including values reached recursively through frozen handles.
+- rejected: an agent proposed refusing iterative descent through frozen links; the owner rejected it, because a cursor needs to traverse chains of unknown depth just as it does for owned links.
 - replaced: keeping every entering shape while no other joins was on main; the overseer changed it for the owner, because the shapes double at each two-way choice before the loop, and comparing two such sets exactly cannot avoid that growth.
 - rejected: an agent proposed keeping up to 64 entering shapes of a root; the overseer rejected it for the owner, because it puts an arbitrary number in the rule and could not be lowered later without refusing accepted programs (data: `research/investigations/loop-header-paths/README.md`).
 - replaced: Refusing every path that extends itself around a loop, and so every iterative descent, was on main; the owner changed it, because recursion and indexed pools do not give the iterative cursor edits that owned lists and trees need.
