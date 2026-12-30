@@ -705,7 +705,7 @@ theorem claimed_word (reach : Reaches c env (Machine.start c) m) (step : stepAt 
     obtain rfl : x = x' := Option.some.inj (look.symm.trans look')
     rw [ran.owes] at owes
     cases owes
-  have same := ObjectPlaces.rowLeaves ok (Lineage.lookupSelf look) ran.frames raw
+  have same := ObjectPlaces.rowLeaves (c := c) ok (Lineage.lookupSelf look) ran.frames raw
     (by simp [ObjectPlaces.life, found])
     (by
       have here : u.obj? w = n.obj? w := by rw [done]; rfl

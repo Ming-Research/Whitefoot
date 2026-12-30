@@ -2045,21 +2045,25 @@ private theorem rowMove [Code C P] {c : C} {env : Env} {t : Strand P} {f : Frame
 
 /-- The control of a row leaves what the row stored at the root of an object
 that had a record, unless the step leaves the object dead. -/
-theorem rowLeaves {env : Env} {t : Strand P} {f : Frame P} {fs : List (Frame P)} {store : Store}
+theorem rowLeaves [Code C P] {c : C} {env : Env} {t : Strand P} {f : Frame P} {fs : List (Frame P)} {store : Store}
     {evs : List RowEvent} {ctl : Control P} {accs : List Access} {eff e : List Effect} (ok : Valid o r m)
     (lookup : m.strand? t.id = some t) (frames : t.frames = f :: fs)
-    (move : applyControl env (m.afterRow t.id store evs) {t with steps := t.steps + 1}
+    (move : applyControl env (m.afterStampedRow t.id store evs (rowStamp c m.store store t f fs ctl))
+      (windowStrand {t with steps := t.steps + 1} fs ctl (windowBoundary c m.store store t f fs ctl))
       f fs ctl accs eff = .next n e) (there : life m o ≠ none) (alive : life n o ≠ some false) :
     n.store.root? r = store.root? r := by
-  obtain ⟨valid, live, root, _, orig, _⟩ := rowState ok.toValidAny t.id store evs ⟨none, []⟩
-  change life (m.afterRow t.id store evs) o = life m o at live
+  let stamp := rowStamp c m.store store t f fs ctl
+  let running := windowStrand {t with steps := t.steps + 1} fs ctl (windowBoundary c m.store store t f fs ctl)
+  let u := m.afterStampedRow t.id store evs stamp
+  obtain ⟨valid, live, root, _, orig, _⟩ := rowState ok.toValidAny t.id store evs stamp
   have origin : m.originOf t.id = f.origin := by
     simp [Machine.originOf, lookup, Strand.origin, frames]
   have good := ok.threads t (List.mem_of_find?_eq_some lookup)
-  have thread : Thread r (life (m.afterRow t.id store evs) o) {t with steps := t.steps + 1} := by
+  have thread : Thread r (life u o) running := by
+    unfold u
     rw [live]; exact good
-  have a : Action o r f.origin (m.afterRow t.id store evs) n :=
-    control (t := {t with steps := t.steps + 1}) valid
+  have a : Action o r f.origin u n :=
+    control (t := running) valid
       (fun x hx => live.trans (Target.abs ok.target x hx)) (orig.trans origin) thread frames move
   refine Classical.byContradiction fun diff => ?_
   rcases a.changed (fun eq => diff (eq.symm.trans root)) with ⟨absent, _⟩ | dead

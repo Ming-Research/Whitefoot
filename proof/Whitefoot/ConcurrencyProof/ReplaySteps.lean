@@ -1,3 +1,4 @@
+import Whitefoot.StampedRow
 import Whitefoot.ConcurrencyProof.FrameStep
 import Whitefoot.ConcurrencyProof.OwnStep
 import Whitefoot.ConcurrencyProof.StepWalk
@@ -366,6 +367,19 @@ theorem rowMachine_strands (x : Machine P) (s : StrandId) (store : Store) (evs :
   unfold rowMachine
   (rw [Machine.noteClaims_strands, Machine.emit_strands]) <;> rfl
 
+/-- Attribution changes the trace. Claims still come from the physical accesses. -/
+theorem stamped_store (x : Machine P) (s : StrandId) (store : Store) (evs : List RowEvent) (w : WindowStamp) :
+    (x.afterStampedRow s store evs w).store = store := by
+  (rw [Machine.afterStampedRow_eq, Machine.noteClaims_store, Machine.emit_store]) <;> rfl
+
+theorem stamped_counts (x : Machine P) (s : StrandId) (store : Store) (evs : List RowEvent)
+    (w : WindowStamp) (o : StrandId) : (x.afterStampedRow s store evs w).counts o = x.counts o := by
+  (rw [Machine.afterStampedRow_eq, Strands.noteClaims_counts, StepWalk.counts_emit]) <;> rfl
+
+theorem stamped_strands (x : Machine P) (s : StrandId) (store : Store) (evs : List RowEvent) (w : WindowStamp) :
+    (x.afterStampedRow s store evs w).strands = x.strands := by
+  (rw [Machine.afterStampedRow_eq, Machine.noteClaims_strands, Machine.emit_strands]) <;> rfl
+
 /-- A step is its strand's step, committed. -/
 theorem commitOf [Code C P] {c : C} {env : Env} {x x' n : Machine P} {s : StrandId} {e : List Effect}
     (step : stepBy c env x s = some x') (raw : stepStrand c env x s = .next n e) : x' = commit n e := by
@@ -381,7 +395,9 @@ theorem rowRaw [Code C P] {c : C} {env : Env} {x n : Machine P} {s : StrandId} {
     (look : x.strand? s = some st) (empty : st.pending = []) (mode : st.mode = .run)
     (frames : st.frames = f :: fs) :
     ∃ store evs ctl, execRow st.reach (Code.rowAt c f.point f.act) x.store [] = .ok store evs ctl ∧
-      applyControl env (rowMachine x st.id store evs) { st with steps := st.steps + 1 } f fs ctl
+      applyControl env (x.afterStampedRow st.id store evs (rowStamp c x.store store st f fs ctl))
+        (windowStrand { st with steps := st.steps + 1 } fs ctl (windowBoundary c x.store store st f fs ctl))
+        f fs ctl
         (RowEvent.accesses evs) (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) =
         .next n e := by
   obtain ⟨hend, ⟨t₀, look₀, active⟩, room⟩ := stepStrand_next_shape raw
@@ -398,7 +414,9 @@ theorem rowRaw [Code C P] {c : C} {env : Env} {x n : Machine P} {s : StrandId} {
     split at raw
     · cases raw
     · rename_i store evs ctl row
-      exact ⟨store, evs, ctl, row, raw⟩
+      refine ⟨store, evs, ctl, row, ?_⟩
+      rw [Machine.afterStampedRow_eq]
+      exact raw
 
 /-- A step of a strand that owes nothing and runs rows: its row, then its
 control, committed. -/
@@ -407,7 +425,9 @@ theorem rowNext [Code C P] {c : C} {env : Env} {x x' : Machine P} {s : StrandId}
     (look : x.strand? s = some st) (empty : st.pending = []) (mode : st.mode = .run)
     (frames : st.frames = f :: fs) :
     ∃ store evs ctl m₂ e, execRow st.reach (Code.rowAt c f.point f.act) x.store [] = .ok store evs ctl ∧
-      applyControl env (rowMachine x st.id store evs) { st with steps := st.steps + 1 } f fs ctl
+      applyControl env (x.afterStampedRow st.id store evs (rowStamp c x.store store st f fs ctl))
+        (windowStrand { st with steps := st.steps + 1 } fs ctl (windowBoundary c x.store store st f fs ctl))
+        f fs ctl
         (RowEvent.accesses evs) (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) =
         .next m₂ e ∧ x' = commit m₂ e := by
   obtain ⟨n', e, raw⟩ := stepBy_next step
@@ -420,7 +440,9 @@ theorem rowNextOf [Code C P] {c : C} {env : Env} {x x' : Machine P} {s : StrandI
     (step : stepBy c env x s = some x') (look : x.strand? s = some st) (empty : st.pending = [])
     (mode : st.mode = .run) (frames : st.frames = f :: fs)
     (row : execRow st.reach (Code.rowAt c f.point f.act) x.store [] = .ok store evs ctl) :
-    ∃ m₂ e, applyControl env (rowMachine x st.id store evs) { st with steps := st.steps + 1 } f fs ctl
+    ∃ m₂ e, applyControl env (x.afterStampedRow st.id store evs (rowStamp c x.store store st f fs ctl))
+        (windowStrand { st with steps := st.steps + 1 } fs ctl (windowBoundary c x.store store st f fs ctl))
+        f fs ctl
         (RowEvent.accesses evs) (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) =
         .next m₂ e ∧ x' = commit m₂ e := by
   obtain ⟨store', evs', ctl', m₂, e, row', ctlStep, done⟩ := rowNext step look empty mode frames
