@@ -57,7 +57,11 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
       ((∀ d, T.formal? t.root = some d → ¬ EmptyCapture a d →
         (d.writes ≠ [] ∧ formalValid T a t.root = true ∧ T.passedKept t.root = true) ∨
         (WholeCopy T a d t g ty ∧ ((heldReferenceValid T a v ref = true ∧ T.holdersOf ref ≠ []) ∨
-          T.canon ref ∈ madeAfter S [] pre)) ∨
+          T.canon ref ∈ madeAfter S [] pre ∨
+          ∃ before since, pre = before ++ since ∧ T.canon ref ∈ madeAfter S [] before ∧
+            (∀ z ∈ since, z.quiet = true ∨ ∃ r ver, z = .write r [] .consumed ver) ∧
+            ∀ r ver p, Act.write r [] .consumed ver ∈ since → a.place r = some p →
+              g.endedBy (.consume p) = false)) ∨
         (d.writes ≠ [] ∧ CaptureHolder T v a d)) →
       (∀ x ∈ g.typedPlaces ty, ∃ u ∈ rootPlaces T a t.root,
         LedFrom (R.setting src) a.store u.1 u.2 x.1 x.2) ∧
@@ -101,9 +105,26 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
     rcases casesAt d formal nonempty with retained | ⟨whole, source⟩ | ⟨writes, holder⟩
     · exact .inl retained
     · have typedName : TypedName (S.applyAll pre) v a.store ((S.applyAll pre).canon ref) := by
-        rcases source with ⟨valid, held⟩ | new
+        rcases source with ⟨valid, held⟩ | new | ⟨before, since, eq, early, operands, spare⟩
         · exact typed_holder h.laws entry.1 cover al was valid held
         · exact names.2 _ (madeAfter_mono pre S (List.nil_subset made) new)
+        · have taken := at_.taken
+          have listedEarly := transfer
+          have cut := cover
+          have value := content
+          generalize (S.applyAll pre).canon ref = x at early value ⊢
+          rw [eq] at taken listedEarly ok
+          rw [eq, State.applyAll_append] at cut value ⊢
+          obtain ⟨_, _, first, rest⟩ := FormsProof.taken_split before taken
+          obtain ⟨left, right⟩ := actsKept_append (xs := before) ok
+          obtain ⟨initial, _, _, typedEarly⟩ := prefix_with_names know h.accepts plain types
+            (pre := before) (post := since) listedEarly wf first (points S at_.state)
+          refine typed_operands h.laws rest (kept_wf h.laws wf left) right
+            (acts_alive h.laws first wf left init) ?_ operands spare v given cut value
+          intro u hu cu
+          obtain ⟨⟨_, _, follows⟩, named⟩ := typedEarly u hu cu
+          have mem := madeAfter_mono before S (List.nil_subset initial) early
+          exact ⟨(follows x mem).1.1, fun _ _ => (named trivial).2 x mem⟩
       refine .inr (.inl ⟨whole, typedName g tr ty content type refers ?_⟩)
       unfold State.placesKnown
       rw [known_canon _ _ canon]
