@@ -279,6 +279,34 @@ theorem skips_excludes_value {c : Started SiteCode} {env : Env} {m : Machine Sou
 
 #print axioms skips_excludes_value
 
+/-- Check every possible birth, including another strand with the same
+top point. The test intentionally needs no equality of whole machines. -/
+private def skipsAll (c : Started SiteCode) (env : Env) (m : Machine SourcePt)
+    (g : Frame SourcePt) (k : Nat) (q : SitePlace) (limit : Nat) : Bool :=
+  (strandSteps c env m).all fun (s, start) =>
+    if ((m.strand? s).bind fun st => st.frames.head?).map (·.point) = some g.point then
+      start.members.all fun (y, key) =>
+        if (y, key) ∉ m.members ∧ key.taken = true ∧ key.index = k then
+          skips c env y q limit start
+        else true
+    else true
+
+theorem no_value_of_skipsAll {c : Started SiteCode} {env : Env} {m : Machine SourcePt}
+    {g : Frame SourcePt} {k limit : Nat} {q : SitePlace}
+    (ok : skipsAll c env m g k q limit = true) (v : Valuation) :
+    ¬ SiteValue c env m g k q v := by
+  refine skips_excludes_value ?_ v
+  intro y start born
+  obtain ⟨st, found, top, step⟩ := born.launch
+  obtain ⟨key, mem, fresh, taken, index⟩ := born.member
+  unfold skipsAll at ok
+  have checked := List.all_eq_true.mp ok _ (mem_strandSteps step)
+  simp only [found, Option.bind_some, top, Option.map_some, ↓reduceIte] at checked
+  have child := List.all_eq_true.mp checked _ mem
+  exact ⟨limit, by simpa [fresh, taken, index] using child⟩
+
+#print axioms no_value_of_skipsAll
+
 def joinWrites (c : Started SiteCode) (env : Env) (steps : List Turn) :
     List (Bool × Bool × List (SPos × Bool × Bool × Bool)) :=
   steps.flatMap fun t => (stepAccesses t.pre t.post).filterMap fun (s, a) => do
@@ -293,7 +321,7 @@ def joinWrites (c : Started SiteCode) (env : Env) (steps : List Turn) :
       let q ← u.place
       let (last, _) := CopyCases.alone c env.unordered s q fuel launch.post []
       return (q.here, standsAt s q.fn q.here last, (stepBy c env.unordered.solo last s).isNone,
-        skips c env.unordered s q fuel launch.post)
+        skipsAll c env.unordered launch.pre g k.index q fuel)
     let exactCell := original.place == Place.binding ([], 0) (binderName "s" [0]) &&
       a.place == original.place.redirectBy st.redirect && k.taken && !races t.pre.trace &&
       writes.length == positions.length
@@ -328,6 +356,54 @@ private def choices (c : SiteCode) (m : Machine SourcePt) :=
       if (k.origin, k.site) == key then some (y, k.index, k.taken) else none
     (key, pt.pos, pt.phase, (c.launchView pt).permits c.judges, taken)
 
+/-- A launch key counts sites in an origin, including sites run in order.
+Discover the inner keys again after choosing the outer mode. -/
+private def loopKeys (c : SiteCode) (m : Machine SourcePt) (pos : SPos) :=
+  m.launches.filterMap fun (key, pt) => do
+    let site ← c.siteAt pt
+    guard (site.fn == "main" && site.first == pos && site.form == .loop)
+    return key
+
+private def loopModes (p : Program) (c : Started SiteCode) (ref : Machine SourcePt)
+    (pick : Nat → Nat → Nat) (schedule : Nat) : IO (List String) := do
+  let [outer, inner] := p.among | throw <| IO.userError "expected two loop positions"
+  let start := Machine.start c
+  let some ordered := traceWith c {} pick fuel start | throw <| IO.userError "ordered trace exhausted"
+  let some base := ordered.getLast? | throw <| IO.userError "empty ordered trace"
+  let outerKeys := loopKeys c.code base.post outer.1
+  let mut failures := []
+  for takeOuter in [false, true] do
+    let first : Env := { overlap := fun o i => takeOuter && outerKeys.contains (o, i) }
+    let some prefixRun := traceWith c first pick fuel start | throw <| IO.userError "outer trace exhausted"
+    let some before := prefixRun.getLast? | throw <| IO.userError "empty outer trace"
+    let innerKeys := loopKeys c.code before.post inner.1
+    for takeInner in [false, true] do
+      let env : Env := { overlap := fun o i =>
+        first.overlap o i || (takeInner && innerKeys.contains (o, i)) }
+      let some steps := traceWith c env pick fuel start | throw <| IO.userError "loop trace exhausted"
+      let some stop := steps.getLast? | throw <| IO.userError "empty loop trace"
+      let m := stop.post
+      let ps := p.watching
+      let seen := steps.foldl (fun vs t => last ps vs t.post) (last ps ps.none start)
+      let correct := seen.values == p.watch.map (fun (_, _, v) => some v) && endsAlike (some ref) m
+      let visits := fun pos keys count take =>
+        let actual := loopKeys c.code m pos
+        actual.length == count && actual.eraseDups.length == count &&
+          actual.all fun key =>
+            let indices := m.members.filterMap fun (_, k) =>
+              if (k.origin, k.site) == key && k.taken == take then some k.index else none
+            List.contains keys key && indices.length == 2 && indices.contains 0 && indices.contains 1
+      let launched := visits outer.1 outerKeys 1 takeOuter && visits inner.1 innerKeys 2 takeInner &&
+        p.among.all (launchedAs c.code m env) && m.launches.all fun (key, pt) =>
+          (!env.overlap key.1 key.2 || (c.code.launchView pt).permits c.code.judges) &&
+            (c.code.siteAt pt).any fun site => site.form == .loop || !env.overlap key.1 key.2
+      let label := s!"{p.name} schedule {schedule}, outer {takeOuter}, inner {takeInner}"
+      let report := s!"{label}, launched {launched}, ended {m.ended.isSome}, result {shown seen}, race {races m.trace}"
+      IO.println s!"{report}, choices {reprStr (choices c.code m)}, joins {reprStr (joinWrites c env steps)}"
+      unless launched && m.ended.isSome && correct && !races m.trace do
+        failures := s!"{report}, first {reprStr (racePairs m.trace).head?}, events {reprStr (sumEvents steps)}" :: failures
+  return failures
+
 /-- Change only the choice for the enclosing run, if one was launched. -/
 private def orderedRun (p : Program) (c : Started SiteCode) (m : Machine SourcePt) : String := Id.run do
   let some (key, pt) := m.launches.find? (fun (_, pt) =>
@@ -351,6 +427,8 @@ private def orderedRun (p : Program) (c : Started SiteCode) (m : Machine SourceP
     let seen := joinWrites c taking steps
     let some lastStep := steps.getLast? | throw <| IO.userError "no last turn"
     let some (_, ref) := reference p | throw <| IO.userError "no reference"
+    for (pick, i) in picks.zipIdx do
+      failures := (← loopModes p c ref pick i) ++ failures
     let m := lastStep.post
     let rows := steps.all fun t => staysLocal c taking.unordered t.pre
     let launches := p.among.map (launchedAs p.code m taking)
