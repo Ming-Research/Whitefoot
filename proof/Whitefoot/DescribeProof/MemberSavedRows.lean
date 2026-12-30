@@ -37,6 +37,16 @@ private theorem movedEmpty (w : MemberAt) (a : ActId) (d : Control SourcePt)
     intro q eq
     simp [EmptyRefs, SourcePt.refs, eq]
   cases d <;> simp only [MemberAt.control, Control.Settled] at h ⊢
+  case atomicBegin _ header _ =>
+    obtain ⟨⟨words, tests⟩, after⟩ := h
+    refine ⟨⟨by simp [MemberAt.atomic, words], ?_⟩, emptyNext w after⟩
+    have fine : ∀ t : Test, t.Fine → (w.test a t).Fine := by
+      intro t
+      induction t with
+      | read _ _ ih => exact fun h v => ih v (h v)
+      | result _ => exact fun _ => True.intro
+      | outside _ => exact fun h => h
+    exact fun vs => fine _ (tests vs)
   case overlap =>
     refine ⟨?_, emptyNext w h.2⟩
     intro e he
@@ -60,7 +70,6 @@ private theorem headerSaves {fn : SourceFn} {inside : Option MemberAt}
   obtain ⟨_, _, _, more⟩ := Loop.read_ok ran
   rw [Loop.readIn] at more
   obtain ⟨_, _, _, last⟩ := Loop.read_ok more
-  simp only at last
   split at last
   · rename_i lo hi _ _
     split at last
@@ -139,7 +148,7 @@ private theorem siteSaves {site : SourceSite} {prm : RowParams} {src : Source}
     · obtain ⟨rfl, refs, rfl, _, values⟩ := Loop.prepared
         (k := fun refs => {pt with caller := some (.launch none refs pt.inside)}) ran
       rw [plain] at values
-      have saved : Saved t (homeIn pt.inside a) refs :=
+      have saved : Saved u (homeIn pt.inside a) refs :=
         fun x hx => (values x hx).resolve_left List.not_mem_nil
       exact .inr ⟨_, rfl, saved.launch pt none pt.inside⟩
     split at ran
