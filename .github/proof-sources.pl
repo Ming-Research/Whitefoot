@@ -60,6 +60,7 @@
 #                       `blocked PATH BY` where it imports the failed module BY,
 #                       `library PATH BY` where it waits for the library, which BY
 #                       kept from being built, or `unreached PATH`.
+#   main-keys CONFIG    Formal builds in main history order for a fast join.
 #   select CONFIG USE   Chooses the entries of the repository's cache to start
 #                       from and writes `key`, `restore_keys`, `kept` and `cost`
 #                       to $GITHUB_OUTPUT. `kept` says whether the cache holds a
@@ -137,12 +138,12 @@ use Time::HiRes ();
 my $record = 'proof/.lake/whitefoot-sources';
 my $times = 'proof/whitefoot-times';
 my %arguments = (record => 0, classify => 1, cold => 1, partial => 4, joined => 1, failed => 4, select => 2, split => 3, 'formal-split' => 3,
-    keep => 5, supersede => 2);
+    keep => 5, supersede => 2, 'main-keys' => 1);
 my $mode = shift @ARGV // '';
 defined $arguments{$mode} && @ARGV == $arguments{$mode}
     or die "usage: proof-sources.pl record | classify PLAN | cold PLAN | partial CHECK BUILD PLAN LOG | joined PLAN"
         . " | failed BEGAN PLAN LAKE PARTS"
-        . " | select CONFIG USE | (split|formal-split) KEY MACHINES SECONDS | keep LOGS CONFIG USE KEPT MATCHED | supersede KEY COMMIT\n";
+        . " | main-keys CONFIG | select CONFIG USE | (split|formal-split) KEY MACHINES SECONDS | keep LOGS CONFIG USE KEPT MATCHED | supersede KEY COMMIT\n";
 
 my %sha;
 sub read_sources {
@@ -160,10 +161,14 @@ sub read_sources {
 }
 
 # When Lake last began a module (its setup file) and finished it (its trace).
-sub stamps {
+sub product_paths {
     my ($name) = @_;
     (my $stem = $name) =~ s/\.lean$//;
-    return map { (Time::HiRes::stat("proof/.lake/build/$_"))[9] } "ir/$stem.setup.json", "lib/lean/$stem.trace";
+    return (".lake/build/ir/$stem.setup.json", ".lake/build/lib/lean/$stem.trace");
+}
+
+sub stamps {
+    return map { (Time::HiRes::stat("proof/$_"))[9] } product_paths(@_);
 }
 
 # The milliseconds each module took in the build that made the directory.
@@ -433,17 +438,55 @@ sub read_plan {
     return %planned;
 }
 
+# A main build restored after a miss may be newer than the parts. Read
+# GNU tar's C-locale escaped paths in extraction order, retaining the last
+# writer of each file. Zero denotes the restored base.
+my %writer;
+sub read_overlay {
+    return unless defined $ENV{WHITEFOOT_JOIN_LISTS};
+    my $count = $ENV{WHITEFOOT_JOIN_LISTS};
+    $count =~ /^\d+$/ or die "invalid extraction count\n";
+    my %escape = (a => "\a", b => "\b", f => "\f", n => "\n", r => "\r", t => "\t", v => "\013", "\\" => "\\");
+    for my $index (1 .. $count) {
+        my $list = "$ENV{RUNNER_TEMP}/extracted-$index";
+        open my $in, '<:raw', $list or die "read $list: $!\n";
+        while (my $path = <$in>) {
+            chomp $path;
+            $path =~ s/\\([0-7]{3}|.)/exists $escape{$1} ? $escape{$1} : chr(oct($1))/ge;
+            $writer{$path} = $index if $path =~ /\.(?:setup\.json|trace)\z/;
+        }
+        close $in or die "close $list: $!\n";
+    }
+    # Readers prefer the on-disk interval to prior timings. Remove positive
+    # intervals spanning builds before the directory can be saved.
+    for my $name (keys %sha) {
+        my ($setup, $trace) = product_paths($name);
+        next if ($writer{$setup} // 0) == ($writer{$trace} // 0);
+        my ($a, $b) = stamps($name);
+        next unless defined $a && defined $b && $b > $a;
+        system('touch', '-m', '-r', "proof/$trace", "proof/$setup") == 0
+            or die "cannot discard mixed timing for $name\n";
+        ($a, $b) = stamps($name);
+        defined $a && defined $b && $a == $b or die "mixed timing remains for $name\n";
+    }
+}
+
 # Whether the files of a module say that it was made since the check began, or
 # that the check neither had to make it nor began to.
 sub finished_since {
     my ($name, $check, $planned) = @_;
     my ($setup, $trace) = stamps($name);
+    if (defined $ENV{WHITEFOOT_JOIN_LISTS}) {
+        my ($start, $end) = product_paths($name);
+        return defined $trace && ($writer{$end} || !exists $planned->{$name} && !$writer{$start});
+    }
     return defined $trace && ($trace >= $check || !exists $planned->{$name} && !(defined $setup && $setup >= $check));
 }
 
 sub partial {
     my ($check, $build, $plan, $log) = @_;
     read_sources();
+    read_overlay();
     my %planned = read_plan($plan);
     my %failed = failed_modules($log);
     my (@unfinished, @compiling);
@@ -491,6 +534,7 @@ sub out_of_date {
 sub failed {
     my ($began, $plan, $lake, $parts) = @_;
     read_sources();
+    read_overlay();
     read_imports();
     my %planned = read_plan($plan);
     my %failed = map { failed_modules($_) } glob("\Q$parts\E/*/logs/proof-build*.log");
@@ -548,7 +592,7 @@ sub parse_key {
 }
 
 sub list_entries {
-    my ($config, $use) = @_;
+    my ($config, $use, $only_ref) = @_;
     require JSON::PP;
     my %entries;
     for my $space ('proof-lake-v2', $use eq 'fast' ? 'fast-proof-v3' : ()) {
@@ -562,6 +606,7 @@ sub list_entries {
         for my $page (@$pages) {
             return (undef, 'the list has no actions_caches') unless ref $page eq 'HASH' && ref $page->{actions_caches} eq 'ARRAY';
             for my $listed (@{ $page->{actions_caches} }) {
+                next if defined $only_ref && $listed->{ref} ne $only_ref;
                 # A run can restore only its own ref's entries and main's.
                 next unless $listed->{ref} eq 'refs/heads/main' || $listed->{ref} eq $ENV{GITHUB_REF};
                 my $entry = parse_key($listed->{key}, $config, $use) or next;
@@ -630,6 +675,24 @@ sub write_outputs {
 sub check_use {
     my ($use) = @_;
     $use eq 'formal' || $use eq 'fast' or die "a check is formal or fast, not '$use'\n";
+}
+
+# A formal build saved on the main ref can still be awaiting merge.
+sub main_keys {
+    my ($config) = @_;
+    my @keys;
+    eval {
+        fetch_history();
+        git_lines('rev-parse', '--verify', 'refs/remotes/origin/main');
+        my ($trees) = history('refs/remotes/origin/main');
+        my ($entries, $failure) = list_entries($config, 'formal', 'refs/heads/main');
+        die "$failure\n" if defined $failure;
+        my %available = map { $_->{tree} => $_->{key} } @$entries;
+        @keys = @available{grep { exists $available{$_} } @$trees};
+        1;
+    } or print "Could not establish main builds: $@";
+    my $first = shift @keys // '';
+    write_outputs(key => $first, restore_keys => join("\n", @keys));
 }
 
 sub choose {
@@ -1039,6 +1102,8 @@ if ($mode eq 'record') {
     joined(@ARGV);
 } elsif ($mode eq 'failed') {
     failed(@ARGV);
+} elsif ($mode eq 'main-keys') {
+    main_keys(@ARGV);
 } elsif ($mode eq 'select') {
     choose(@ARGV);
 } elsif ($mode eq 'split' || $mode eq 'formal-split') {

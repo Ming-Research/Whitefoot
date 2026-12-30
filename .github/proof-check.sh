@@ -81,6 +81,8 @@
 # A build with nothing restored and no estimate may take as long as a whole
 # model takes, so its stage is given at least 2400 s whatever the workflow's
 # limit (research/investigations/test-economy/ci-check-reporting.md).
+# WHITEFOOT_PROOF_UNESTIMATED_TIMEOUT raises the minimum for any build
+# without an estimate, including restores. The job deadline still applies.
 #
 # The build stage's label, and the row of the budget table it is held to,
 # follow what the build starts from; how much of the model a restored build

@@ -946,7 +946,7 @@ jobs:
           restore-keys: |
             proof-times-${{ runner.os }}-
 
-      # The build the job `proof-start` chose, which every part started from too.
+      # A divided join needs the selected base, not a second work build.
       - name: Restore the kept Lake build directory
         id: lake-cache
         if: ${{ needs.proof-start.outputs.key != '' }}
@@ -954,15 +954,41 @@ jobs:
         with:
           path: proof/.lake
           key: ${{ needs.proof-start.outputs.key }}
-          restore-keys: ${{ needs.proof-start.outputs.restore_keys }}
+          restore-keys: ${{ needs.proof-start.outputs.parts == '[]' && needs.proof-start.outputs.restore_keys || '' }}
+
+      - name: Find main builds after a join cache miss
+        id: fallback
+        if: ${{ needs.proof-start.outputs.parts != '[]' && needs.proof-start.outputs.key != '' && steps.lake-cache.outputs.cache-matched-key == '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SELECTED: ${{ needs.proof-start.outputs.key }}
+          CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
+        run: |
+          echo "Join cache miss for $SELECTED. Looking for a build in main history."
+          perl "$RUNNER_TEMP/proof-start.pl" main-keys "$CONFIG"
+
+      - name: Restore the latest available main build
+        id: main-cache
+        if: ${{ steps.fallback.outputs.key != '' }}
+        uses: actions/cache/restore@v6
+        with:
+          path: proof/.lake
+          key: ${{ steps.fallback.outputs.key }}
+          restore-keys: ${{ steps.fallback.outputs.restore_keys }}
 
       - name: Name the kept build directory
-        if: ${{ steps.lake-cache.outputs.cache-matched-key != '' }}
+        id: base
         env:
-          MATCHED: ${{ steps.lake-cache.outputs.cache-matched-key }}
+          MATCHED: ${{ steps.lake-cache.outputs.cache-matched-key || steps.main-cache.outputs.cache-matched-key }}
+          FALLBACK: ${{ steps.fallback.outcome }}
         run: |
-          echo "Restored $MATCHED"
-          echo "WHITEFOOT_PROOF_CACHE=restored" >> "$GITHUB_ENV"
+          echo "matched=$MATCHED" >> "$GITHUB_OUTPUT"
+          if [ -n "$MATCHED" ]; then
+            echo "Restored $MATCHED"
+            echo "WHITEFOOT_PROOF_CACHE=restored" >> "$GITHUB_ENV"
+          elif [ "$FALLBACK" = success ]; then
+            echo "No main build restored. Joining the parts without a cached base."
+          fi
 
       - name: Put the parts' products together
         id: join
@@ -971,9 +997,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PARTS: ${{ needs.proof-start.outputs.parts }}
           BEGAN: ${{ needs.proof-start.outputs.began }}
-          PLANNED: ${{ steps.lake-cache.outputs.cache-matched-key != '' && 'classify' || 'cold' }}
-          START: ${{ steps.lake-cache.outputs.cache-matched-key == needs.proof-start.outputs.key && 'chosen' || 'other' }}
-          FAILED: ${{ (needs.proof-part.result == 'failure' || needs.proof-part.result == 'cancelled') && 'true' || '' }}
+          PLANNED: ${{ steps.base.outputs.matched != '' && 'classify' || 'cold' }}
+          START: ${{ steps.base.outputs.matched == needs.proof-start.outputs.key && 'chosen' || 'other' }}
+          FAST_FALLBACK: ${{ steps.main-cache.outputs.cache-matched-key != '' && '1' || '' }}
+          FAILED: ${{ needs.proof-part.result != 'success' && 'true' || '' }}
         run: bash "$RUNNER_TEMP/proof-join.sh"
 
       - name: Report what the parts found
@@ -996,7 +1023,7 @@ jobs:
       # pass; the parts are skipped where the build was not divided.
       - name: proof
         id: stage
-        if: ${{ needs.proof-part.result == 'success' || needs.proof-part.result == 'skipped' }}
+        if: ${{ needs.proof-part.result == 'success' || (needs.proof-part.result == 'skipped' && steps.join.outcome == 'skipped') }}
         env:
           WHITEFOOT_CHECK_TIMEOUT: 900
           # Older checked drivers may only know the estimated build minimum.
@@ -1030,8 +1057,8 @@ jobs:
         if: ${{ !cancelled() && (steps.stage.outcome == 'success' || steps.stage.outcome == 'failure' || (steps.stage.outcome == 'skipped' && steps.join.outcome == 'success')) }}
         env:
           CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
-          KEPT: ${{ needs.proof-start.outputs.kept }}
-          MATCHED: ${{ steps.lake-cache.outputs.cache-matched-key }}
+          KEPT: ${{ steps.fallback.outcome == 'success' && 'none' || needs.proof-start.outputs.kept }}
+          MATCHED: ${{ steps.base.outputs.matched }}
         run: |
           echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           perl "$RUNNER_TEMP/proof-start.pl" keep "$RUNNER_TEMP/proof-logs" "$CONFIG" fast "$KEPT" "$MATCHED"
@@ -1103,11 +1130,11 @@ jobs:
         run: |
           if [ -f "$RUNNER_TEMP/parts-report" ]; then cat "$RUNNER_TEMP/parts-report"; fi
           said=
-          if [ "$RESULT" != success ]; then
-            ended=
-            if [ -f "$RUNNER_TEMP/parts.txt" ]; then
-              ended=$(awk '$2 != "success" { printf "%s%s ended in %s", sep, $1, $2; sep = ", " }' "$RUNNER_TEMP/parts.txt")
-            fi
+          ended=
+          if [ -f "$RUNNER_TEMP/parts.txt" ]; then
+            ended=$(awk '$2 != "success" { printf "%s%s ended in %s", sep, $1, $2; sep = ", " }' "$RUNNER_TEMP/parts.txt")
+          fi
+          if [ "$RESULT" != success ] || [ -n "$ended" ]; then
             said="not every Lean part passed: ${ended:-the parts together ended in $RESULT}"
           fi
           if [ -s "$RUNNER_TEMP/parts-missing" ]; then

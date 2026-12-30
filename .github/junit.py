@@ -2615,12 +2615,13 @@ class Tests(unittest.TestCase):
             return eval(asked, {"__builtins__": {}})
 
         for part in ("success", "skipped"):
-            self.assertTrue(runs("proof", part), part)
+            self.assertTrue(runs("proof", part, join="skipped"), part)
             self.assertFalse(runs("Report what the parts found", part), part)
+        self.assertFalse(runs("proof", "skipped", join="success"))
         self.assertFalse(runs("Require every part", "skipped", join="skipped"))
         self.assertFalse(runs("Name the build to keep", "skipped", stage="skipped", join="skipped"))
         for part in ("failure", "cancelled"):
-            self.assertFalse(runs("proof", part), part)
+            self.assertFalse(runs("proof", part, join="success"), part)
             self.assertTrue(runs("Report what the parts found", part), part)
             self.assertTrue(runs("Name the build to keep", part, stage="skipped", join="success"), part)
             self.assertFalse(runs("Name the build to keep", part, stage="skipped", join="failure"), part)
