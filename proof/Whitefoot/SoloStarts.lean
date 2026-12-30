@@ -36,8 +36,9 @@ private theorem built {σ : StateSetting} (prm : RowParams) (sp : SourceStatePar
   unfold callInfoOf at made
   exact (call_evaluates (atoms_evaluate rd fuel) made).1
 
-theorem atomic_site (prm : RowParams) (src : Source) (f : SourceFn) :
-    AtomicStarts (siteSym prm src f) := by
+private theorem site_arguments (prm : RowParams) (src : Source) (f : SourceFn)
+    {p : SPt} {acts : List (Act (siteStateSetting src))} {info : CallInfo (siteStateSetting src)}
+    (listed : (p, acts, info) ∈ (siteSym prm src f).starts) : ArgumentActs acts := by
   let sp := siteStateParams src prm
   have same : ∃ hs, (siteSym prm src f).starts = (buildFn prm sp src f hs).starts := by
     change ∃ hs, (settledFn prm sp src (stepBound f) f).starts = (buildFn prm sp src f hs).starts
@@ -49,9 +50,13 @@ theorem atomic_site (prm : RowParams) (src : Source) (f : SourceFn) :
       · exact ⟨_, rfl⟩
       · exact ⟨[], rfl⟩
   obtain ⟨hs, eq⟩ := same
-  intro p acts info listed n r args ty mem
   rw [eq] at listed
-  have impossible : false = true := built prm sp src f hs listed (.row n r args ty) mem
+  exact built prm sp src f hs listed
+
+theorem atomic_site (prm : RowParams) (src : Source) (f : SourceFn) :
+    AtomicStarts (siteSym prm src f) := by
+  intro p acts info listed n r args ty mem
+  have impossible : false = true := site_arguments prm src f listed (.row n r args ty) mem
   cases impossible
 
 private theorem enter_starts {src : Source} (fn : String) (c : SrcCode (siteStateSetting src))
@@ -66,15 +71,19 @@ private theorem enter_starts {src : Source} (fn : String) (c : SrcCode (siteStat
   · unfold SrcCode.without
     split <;> exact original
 
-theorem atomic_solo (prm : RowParams) (src : Source) (f : SourceFn) (path : List SoloMember) :
-    AtomicStarts (soloCode prm src f path) := by
+private theorem solo_starts (prm : RowParams) (src : Source) (f : SourceFn) (path : List SoloMember) :
+    (soloCode prm src f path).starts = (siteSym prm src f).starts := by
   have keep (ms : List SoloMember) (c : SrcCode (siteStateSetting src)) :
       (ms.foldl (enterAlone src f.name) c).starts = c.starts := by
     induction ms generalizing c with
     | nil => rfl
     | cons m rest ih => rw [List.foldl_cons, ih, enter_starts]
-  unfold AtomicStarts soloCode
-  rw [keep]
+  exact keep path (siteSym prm src f)
+
+theorem atomic_solo (prm : RowParams) (src : Source) (f : SourceFn) (path : List SoloMember) :
+    AtomicStarts (soloCode prm src f path) := by
+  unfold AtomicStarts
+  rw [solo_starts]
   exact atomic_site prm src f
 
 theorem stable_solo (prm : RowParams) (src : Source) (f : SourceFn) (path : List SoloMember)
@@ -543,14 +552,46 @@ theorem arguments_rows {src : Source} {acts : List (Act (siteStateSetting src))}
     exact (argument_rows s a (eval a List.mem_cons_self)).trans
       (ih (siteAct s a) (fun b hb => eval b (List.mem_cons_of_mem _ hb)))
 
+theorem start_rows (prm : RowParams) (src : Source) (f : SourceFn) (path : List SoloMember)
+    (w : Withheld) (p : SPt) (st : SiteState src)
+    {before : List (Act (siteStateSetting src))} {info : CallInfo (siteStateSetting src)}
+    (start : (p, before, info) ∈ (withheldCode prm src f path w).starts) :
+    QuotientProof.RowsFrom st (siteActs st before) := by
+  unfold withheldCode at start
+  rw [starts_eq, solo_starts] at start
+  exact arguments_rows st (site_arguments prm src f start)
+
+private theorem transfer_publication {σ : StateSetting} {st t : State σ}
+    (rows : QuotientProof.RowsFrom st t) (published : QuotientProof.Published st.facts) :
+    QuotientProof.Published t.facts := by
+  intro g mem c x q found
+  exact published g (rows g mem (QuotientProof.recognized found).1) c x q found
+
+/-- The obligation belongs to the start, even when delivery is at a join.
+Use its lookup for both the check and the bounds on inherited families. -/
+theorem retained_start (prm : RowParams) (src : Source) (f : SourceFn) (path : List SoloMember)
+    (m : SoloMember) {p : SPt} (inside : m.holds f.name p = true)
+    {before : List (Act (siteStateSetting src))} {info : CallInfo (siteStateSetting src)} {st : SiteState src} :
+    let w := m.withheld src f.name (soloCode prm src f path)
+    let code := withheldCode prm src f path w
+    (p, before, info) ∈ code.starts → p ∉ w.calls →
+    (siteStatesOf code (siteDerivationFor src code)).lookup p = some st →
+    QuotientProof.Published st.facts →
+    callRejection (siteDerivationFor src code) (some (siteActs st before)) [] info = none ∧
+      QuotientProof.Published (siteActs st before).facts := by
+  intro w code start kept lookup published
+  have owed : (p, before, info) ∈ code.owedCalls := List.mem_append.mpr (.inr start)
+  exact ⟨solo_call_checked prm src f path m inside owed kept lookup,
+    transfer_publication (start_rows prm src f path w p st start) published⟩
+
+#print axioms retained_start
+
 theorem published_arguments {src : Source} {prm : RowParams} {st : SiteState src}
     {before : List (Act (siteStateSetting src))} {info : CallInfo (siteStateSetting src)}
     (given : DescribeProof.CallEdges.Given (siteStateParams src prm) before info)
     (published : QuotientProof.Published st.facts) :
-    QuotientProof.Published (siteActs st before).facts := by
-  intro g mem c x q found
-  have prior := arguments_rows st given.evaluated.1 g mem (QuotientProof.recognized found).1
-  exact published g prior c x q found
+    QuotientProof.Published (siteActs st before).facts :=
+  transfer_publication (arguments_rows st given.evaluated.1) published
 
 #print axioms published_arguments
 

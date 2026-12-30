@@ -95,7 +95,7 @@ private theorem body_map (c : SrcCode σ) (w : Withheld) :
     rcases x with ⟨p, inputs⟩
     simp [List.flatMap_map, List.map_flatMap, Function.comp_def]
 
-private theorem starts_eq (c : SrcCode σ) (w : Withheld) :
+theorem starts_eq (c : SrcCode σ) (w : Withheld) :
     (c.withholding w).starts = c.starts := by
   unfold SrcCode.withholding SrcCode.without
   split <;> first | rfl | split <;> rfl
