@@ -352,13 +352,13 @@ theorem selected_after (fit : Fit s) (hk : p.kids = .node "pbase" [.leaf x] :: (
 /-- The type of the borrow of a run that a place goes on from is a reference's. -/
 theorem run_refers (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) (typed : (q, placeExpr p) ∈ typedExprs f)
     (hk : p.kids = .node "pbase" [.leaf x] :: (above ++ s :: rest))
-    (no : ∀ a ∈ above, hasNode a.kids "range_tail" = false) (range : hasNode s.kids "range_tail" = true)
+    (range : hasNode s.kids "range_tail" = true)
     {run : RunBorrow} (forms : runBorrow? (.node p.prod (.node "pbase" [.leaf x] :: (above ++ [s]))) = some run)
     {ty : σ.Ty}
     (borrow : sp.exprTy f q (borrowOf (.node p.prod (.node "pbase" [.leaf x] :: (above ++ [s])))) = some ty) :
     (σ.referent ty).isSome = true := by
   obtain ⟨_, fit, le, he, all⟩ := typed_root reads hf _ typed
-  obtain ⟨t1, _⟩ := run_typed fit le he hk (first_within (run_within hk no range))
+  obtain ⟨t1, _⟩ := run_typed fit le he hk (run_at_step (front := .node "pbase" [.leaf x] :: above) hk range)
   obtain ⟨_, _, h1, _⟩ := reads.types.runs f hf _ (all _ t1) run ty forms borrow
   rw [h1]
   rfl

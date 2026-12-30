@@ -44,7 +44,8 @@ theorem local_target (s : EvaluationSources f rd) {p : Tree} {q : PlaceAt} {root
       obtain ⟨r, named, got⟩ := Option.bind_eq_some_iff.1 got
       dsimp only at got
       split at got
-      · obtain ⟨_, _, got⟩ := Option.bind_eq_some_iff.1 got
+      · obtain ⟨⟨_, _⟩, _, got⟩ := Option.bind_eq_some_iff.1 got
+        obtain ⟨_, _, got⟩ := Option.bind_eq_some_iff.1 got
         obtain ⟨⟨_, _⟩, _, got⟩ := Option.bind_eq_some_iff.1 got
         obtain ⟨⟨_, _⟩, _, got⟩ := Option.bind_eq_some_iff.1 got
         cases got

@@ -522,6 +522,59 @@ theorem run_below {rd : ActReads σ} {name : String} {fuel : Nat} {run : RunBorr
               rfl
       · cases h
 
+theorem take_while_front {P : Tree → Bool} {above rest : List Tree} {s : Tree} (each : ∀ x ∈ above, P x = true)
+    (stop : P s = false) : (above ++ s :: rest).takeWhile P = above := by
+  induction above with
+  | nil => rw [List.nil_append, List.takeWhile_cons, stop] <;> rfl
+  | cons x xs ih =>
+    rw [List.cons_append, List.takeWhile_cons, each x List.mem_cons_self]
+    exact congrArg (x :: ·) (ih fun y hy => each y (List.mem_cons_of_mem _ hy))
+
+/-- Even when the outermost actions use a later range, their evaluation of
+the base visits the first range and walks its ordinary prefix. -/
+theorem place_initial {rd : ActReads σ} {name : String} {fuel : Nat} {p : Tree}
+    {res : List (Act σ) × PlaceAt} {x : Tok} {above rest : List Tree} {s : Tree}
+    (made : placeActs rd name fuel p = some res)
+    (kids : p.kids = .node "pbase" [.leaf x] :: (above ++ s :: rest))
+    (no : ∀ a ∈ above, hasNode a.kids "range_tail" = false)
+    (range : hasNode s.kids "range_tail" = true) :
+    ∃ run held path, runBorrow? (.node p.prod ((.node "pbase" [.leaf x] :: above) ++ [s])) = some run ∧
+      Below above held path := by
+  induction fuel using Nat.strongRecOn generalizing name p res rest with
+  | ind fuel ih =>
+    cases fuel with
+    | zero => unfold placeActs at made; cases made
+    | succ fuel =>
+      unfold placeActs at made
+      rw [kids] at made
+      obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
+      have first : (above ++ s :: rest).takeWhile (fun a => !hasNode a.kids "range_tail") = above :=
+        take_while_front (fun a ha => by simp [no a ha]) (by simp [range])
+      dsimp only at made
+      rw [first, List.drop_left] at made
+      obtain ⟨⟨last, tail⟩, selected, made⟩ := Option.bind_eq_some_iff.1 made
+      obtain ⟨rb, borrow, made⟩ := Option.bind_eq_some_iff.1 made
+      obtain ⟨_, ran, _⟩ := Option.bind_eq_some_iff.1 made
+      obtain ⟨mid, t, eq, rfl, _⟩ := runSuffix_parts selected
+      have base := run_base borrow
+      rw [Tree.prod, Tree.kids, List.dropLast_concat] at base
+      rw [List.take_succ_cons, take_own, List.cons_append] at base borrow
+      cases mid with
+      | nil =>
+        obtain ⟨rfl, _⟩ := List.cons.inj eq
+        simp only [List.append_nil] at base borrow
+        obtain ⟨held, path, reach⟩ := run_below ran base no
+        exact ⟨rb, held, path, borrow, reach⟩
+      | cons a mid =>
+        obtain ⟨rfl, _⟩ := List.cons.inj eq
+        cases fuel with
+        | zero => unfold runActs at ran; cases ran
+        | succ fuel =>
+          unfold runActs at ran
+          obtain ⟨_, placed, _⟩ := Option.bind_eq_some_iff.1 ran
+          rw [base] at placed
+          exact ih fuel (by omega) placed rfl
+
 theorem pathTy_append : ∀ (t : σ.Ty) (a b : SPath), pathTy σ t (a ++ b) = (pathTy σ t a).bind fun u => pathTy σ u b
   | _, [], _ => rfl
   | t, s :: a, b => by

@@ -18,14 +18,6 @@ open FormsProof StateProof StateProof.Growing StateProof.ValueActs
 
 /-! ## Shapes -/
 
-theorem take_while_front {P : Tree → Bool} {above rest : List Tree} {s : Tree} (each : ∀ x ∈ above, P x = true)
-    (stop : P s = false) : (above ++ s :: rest).takeWhile P = above := by
-  induction above with
-  | nil => rw [List.nil_append, List.takeWhile_cons, stop] <;> rfl
-  | cons x xs ih =>
-    rw [List.cons_append, List.takeWhile_cons, each x List.mem_cons_self]
-    exact congrArg (x :: ·) (ih fun y hy => each y (List.mem_cons_of_mem _ hy))
-
 /-- The steps of a place below its binding, below the reference a first referent step
 reads, or below the run its last range step forms. -/
 def reachedSteps (steps : List Tree) : List Tree :=
@@ -42,7 +34,7 @@ theorem reached_ranged {above rest : List Tree} {s : Tree} (range : hasNode s.ki
   have rev : (above ++ s :: rest).reverse = rest.reverse ++ s :: above.reverse := by
     simp only [List.reverse_append, List.reverse_cons, List.append_assoc, List.singleton_append]
   unfold reachedSteps
-  rw [ite_eq_left present, rev, take_while_front
+  rw [ite_eq_left present, rev, RootTypes.take_while_front
     (fun x hx => by rw [(each x (List.mem_reverse.1 hx)).plain] <;> rfl)
     (by rw [range] <;> rfl), List.reverse_reverse]
 

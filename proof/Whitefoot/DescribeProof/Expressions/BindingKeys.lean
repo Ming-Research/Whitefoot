@@ -211,7 +211,8 @@ private theorem shape {rd : ActReads σ} {name : String} {fuel : Nat} {p : Tree}
       refine ⟨x.text, r, scope, ?_⟩
       dsimp only at found
       split at found
-      · obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
+      · obtain ⟨⟨_, _⟩, _, found⟩ := Option.bind_eq_some_iff.1 found
+        obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
         obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
         obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
         cases found

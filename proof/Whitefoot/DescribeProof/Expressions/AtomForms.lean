@@ -215,7 +215,8 @@ theorem moved_name {fuel : Nat} {name x : String} {o : Tok} {p : Tree} {acts : L
             obtain ⟨r, scope, found⟩ := Option.bind_eq_some_iff.1 found
             dsimp only at found
             split at found
-            · obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
+            · obtain ⟨⟨_, _⟩, _, found⟩ := Option.bind_eq_some_iff.1 found
+              obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
               obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
               obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
               cases found

@@ -244,7 +244,7 @@ theorem reached_as {σ : StateSetting} {rd : ActReads σ} {name : String} {fuel 
     cases gives
   | succ fuel =>
     obtain ⟨x, r, steps, kids, _, ⟨_, walk, _⟩ | ⟨t, s1, rest, as, rfl, word, walk, _⟩ |
-      ⟨above, s1, rest, run, as, made, bs, rfl, each, range, _, _, walk, _⟩⟩ := place_cases gives
+      ⟨above, s1, rest, run, as, made, bs, rfl, _, range, _, _, walk, _⟩⟩ := place_cases gives
     all_goals
       have as_ := steps_as _ _ _ _ _ walk
       rw [kids]
@@ -696,13 +696,11 @@ theorem _root_.Kernel.OnEdge.ref_selects (accepts : R.Accepts src) (reads : R.Re
           exact (range_written atoms (isAbove k0 mem0)).trans (each k0 mem0)
       refine ⟨ty, has.1, .inr ?_, .inr has, fun t el i tail refers element path => ?_⟩
       · refine run_refers reads hf typed (x := x) (above := above.map mv.written) (s := mv.written s1)
-          (rest := (rest ++ more).map mv.written) (run := run') ?_ (fun k' mem => ?_)
+          (rest := (rest ++ more).map mv.written) (run := run') ?_
           ((range_written atoms isRun).trans range) (by rw [prod']; exact forms') (by rw [prod']; exact type)
         · rw [shape]
           show Tree.node "pbase" [.leaf x] :: ((above ++ s1 :: rest) ++ more).map mv.written = _
           simp only [List.map_append, List.map_cons, List.append_assoc, List.cons_append]
-        · obtain ⟨k0, mem0, rfl⟩ := List.mem_map.1 mem
-          exact (range_written atoms (isAbove k0 mem0)).trans (each k0 mem0)
       · rw [path] at as_
         obtain ⟨k, rest', split_, step⟩ := steps_indexed as_
         obtain ⟨t', el', refers', element', _, selects⟩ := goes_on split_ step

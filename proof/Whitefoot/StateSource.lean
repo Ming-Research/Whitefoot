@@ -285,6 +285,44 @@ def runSuffix? (first : Tree) (rest : List Tree) : Option (Tree × List Tree) :=
   if rest.any (fun s => hasNode s.kids "range_tail") then laterRun? first rest
   else some (first, rest)
 
+/-- The chosen borrow is a prefix of the same place, ending at a range.
+The remaining steps have neither been skipped nor copied. -/
+theorem runSuffix_parts {pr : String} {prefix rest tail : List Tree} {s last : Tree}
+    (cut : runSuffix? (.node pr (prefix ++ [s])) rest = some (last, tail)) :
+    ∃ mid t, s :: rest = mid ++ t :: tail ∧ last = .node pr ((prefix ++ mid) ++ [t]) ∧
+      (hasNode s.kids "range_tail" = true → hasNode t.kids "range_tail" = true) := by
+  unfold runSuffix? at cut
+  split at cut
+  · unfold laterRun? at cut
+    obtain ⟨i, found, cut⟩ := Option.bind_eq_some_iff.1 cut
+    obtain ⟨t, atI, ranged⟩ := (Option.any_eq_true _ _).mp (List.find?_some found)
+    obtain ⟨lt, get⟩ := List.getElem?_eq_some_iff.mp atI
+    obtain ⟨_, _, cut⟩ := Option.bind_eq_some_iff.1 cut
+    obtain ⟨_, _, cut⟩ := Option.bind_eq_some_iff.1 cut
+    cases cut
+    refine ⟨s :: rest.take i, t, ?_, ?_, fun _ => ranged⟩
+    · have whole := List.take_append_drop i rest
+      rw [List.drop_eq_getElem_cons lt, get] at whole
+      exact congrArg (s :: ·) whole.symm
+    · simp only [Tree.prod, Tree.kids, List.take_add_one, atI, Option.toList_some,
+        List.append_assoc, List.singleton_append]
+  · cases cut
+    exact ⟨[], s, rfl, by rw [List.append_nil], id⟩
+
+/-- Put the split back in the coordinates of the original place. -/
+theorem placeSuffix_parts {p s last : Tree} {x : Tok} {steps rest tail : List Tree} {f : Tree → Bool}
+    (kids : p.kids = .node "pbase" [.leaf x] :: steps)
+    (after : steps.drop (steps.takeWhile f).length = s :: rest)
+    (cut : runSuffix? (.node p.prod (p.kids.take ((steps.takeWhile f).length + 1) ++ [s])) rest =
+      some (last, tail)) :
+    ∃ above t, steps = above ++ t :: tail ∧
+      last = .node p.prod ((.node "pbase" [.leaf x] :: above) ++ [t]) ∧
+      (hasNode s.kids "range_tail" = true → hasNode t.kids "range_tail" = true) := by
+  obtain ⟨mid, t, eq, shape, ranged⟩ := runSuffix_parts cut
+  refine ⟨steps.take (steps.takeWhile f).length ++ mid, t, ?_, ?_, ranged⟩
+  · rw [List.append_assoc, ← eq, ← after, List.take_append_drop]
+  · rw [shape, kids, List.take_succ_cons, List.cons_append]
+
 /-- The expression that borrows a place: the source's types give its type, a
 reference to the place or to the run of elements it ends in. -/
 def borrowOf (p : Tree) : Tree := .node "expr" [.node "atom" [.node "borrow_expr" [wordLeaf "&", p]]]
@@ -403,9 +441,9 @@ def measureActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat →
 
 /-- The acts that evaluate a place's steps, with the place they reach: its
 base binding's root, or the read of the reference binding and its root
-when known; then its subscript offsets. The steps after a range step are
-reached through the run it forms, a reference value no name of the source
-stands for [OP-4, REF-4]. -/
+when known; then its subscript offsets. The last range forms a reference
+through which the remaining steps are reached. Its base is evaluated by
+`runActs` before either endpoint, including any earlier runs [OP-4, REF-4]. -/
 def placeActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → Tree → Option (List (Act σ) × PlaceAt)
   | 0, _ => none
   | fuel + 1, p =>
@@ -415,10 +453,11 @@ def placeActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → T
         let above := steps.takeWhile fun s => !hasNode s.kids "range_tail"
         match steps.drop above.length with
         | s :: rest => do
-          let formed := Tree.node p.prod (p.kids.take (above.length + 1) ++ [s])
+          let first := Tree.node p.prod (p.kids.take (above.length + 1) ++ [s])
+          let (formed, tail) ← runSuffix? first rest
           let run := name ++ " run"
           let (as, src) ← runActs rd run fuel (← runBorrow? formed) (borrowOf formed)
-          let (bs, path) ← stepsActs rd name fuel steps.length rest
+          let (bs, path) ← stepsActs rd name fuel steps.length tail
           return (as ++ bs, { root := none, path, through := some run,
                               referent := src.place.map fun (root, path) => { root, path, run := true, elements := true } })
         | [] =>
