@@ -561,10 +561,11 @@ def each (hi : Term) : Obligation := .scopedDefined .localInvariant 0 [{ var := 
 def after (reqs : List Rel) : State runs := through ((parameter reqs).applyAll [.read "rv" "v" []]) "setSecond" "q" "rv"
 def below : List Rel := [lt (n "i") (len (deref "v")), le item (lit 5)]
 #guard defined (after below) item
-#guard !derived (after below) (.rel (le item (lit 5)))
--- Two reads of one range are two copies of its elements, which nothing equates,
--- so a requirement on an element is not known of a later read.
-#guard limit (parameter below) (.rel (le item (lit 5)))
+#guard limit (after below) (.rel (le item (lit 5)))
+-- The entry observation and a second read select the same element [STATE-3].
+#guard derived (parameter below) (.rel (le item (lit 5)))
+#guard limit (parameter below) (.rel (le item (lit 4)))
+#guard limit parameter (.rel (le item (lit 5)))
 
 end Run
 
