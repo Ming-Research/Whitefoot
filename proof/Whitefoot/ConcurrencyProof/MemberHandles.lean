@@ -76,6 +76,27 @@ variable {C P Q : Type} [Code C P] {c : C} {env : Env}
   {m start n : Machine P} {y : StrandId} {k : MemberKey} {st t : Strand P}
   {f : Frame P} {o : ObjId}
 
+/-- Count the handle at the agreed occurrence, even if the member
+inherited the reference without reading the holder in this row. -/
+theorem handleOfAgreement (pos : MemberPosition c env m y k st start n)
+    (facts : MemberFacts c env J V den T m) {p : Place} {h : Held} {obj : ObjId}
+    (same : PlaceAgrees m.store n.store p) (get : n.store.get? p = some h)
+    (has : obj ∈ h.handleList) :
+    ∃ ob, m.obj? obj = some ob ∧ ob.live = true ∧ 0 < ob.handles := by
+  obtain ⟨_, _, control, _⟩ := pos.control
+  obtain ⟨_, _, _, _, _, _, _, _, member, _⟩ := control
+  have pass : PassesThrough c env m m := ⟨facts.reached, .refl _⟩
+  have resources := facts.resources m pass st (List.mem_of_find?_eq_some pos.strand) member
+  have eq := same.2 p (by simp [Place.covers, List.isPrefixOf_iff_prefix])
+  obtain ⟨w, stored, holds⟩ := Store.handleAtRoot (eq.trans get) has
+  obtain ⟨ob, found, live⟩ := resources.1 (p.root, w) stored obj holds
+  refine ⟨ob, found, live, ?_⟩
+  have count : 0 < (m.store.roots.flatMap fun r => r.2.handleList).count obj :=
+    List.count_pos_iff.mpr (List.mem_flatMap.mpr ⟨(p.root, w), stored, holds⟩)
+  rw [facts.faithful.counted m pass obj ob found live]
+  unfold handlesHeld
+  omega
+
 /-- Ordinary agreement starts the induction. For a frozen field the
 preceding read supplies actual liveness before protection is needed. -/
 theorem selectedHandleOfReads (pos : MemberPosition c env m y k st start n)
@@ -89,32 +110,16 @@ theorem selectedHandleOfReads (pos : MemberPosition c env m y k st start n)
       OutsidePreserves c env start m y p)
     (selected : SelectsHandle n.store t f (ReadIn prior) o) :
     ∃ ob, m.obj? o = some ob ∧ ob.live = true ∧ 0 < ob.handles := by
-  obtain ⟨u, lookup, control, agree⟩ := pos.control
+  obtain ⟨u, lookup, _, agree⟩ := pos.control
   have same : u = t := Option.some.inj (lookup.symm.trans here)
   subst u
-  obtain ⟨_, _, _, _, _, _, _, _, member, _⟩ := control
-  have pass : PassesThrough c env m m := ⟨facts.reached, .refl _⟩
-  have resources := facts.resources m pass st (List.mem_of_find?_eq_some pos.strand) member
-  have transfer : ∀ {p h obj}, PlaceAgrees m.store n.store p →
-      n.store.get? p = some h → obj ∈ h.handleList →
-      ∃ ob, m.obj? obj = some ob ∧ ob.live = true ∧ 0 < ob.handles := by
-    intro p h obj same get has
-    have eq := same.2 p (by simp [Place.covers, List.isPrefixOf_iff_prefix])
-    obtain ⟨w, stored, holds⟩ := Store.handleAtRoot (eq.trans get) has
-    obtain ⟨ob, found, live⟩ := resources.1 (p.root, w) stored obj holds
-    refine ⟨ob, found, live, ?_⟩
-    have count : 0 < (m.store.roots.flatMap fun r => r.2.handleList).count obj :=
-      List.count_pos_iff.mpr (List.mem_flatMap.mpr ⟨(p.root, w), stored, holds⟩)
-    rw [facts.faithful.counted m pass obj ob found live]
-    unfold handlesHeld
-    omega
   induction selected with
   | @selected p h obj read _ get has root =>
     have base : OrdinaryRoot p.root ∧ MemberStorage n t p := by
       rcases root with ⟨a, name, hr⟩ | ⟨i, hr, held⟩
       · simp [OrdinaryRoot, MemberStorage, hr]
       · simp [OrdinaryRoot, MemberStorage, hr, held]
-    exact transfer (ordinary p read base.2 base.1) get has
+    exact pos.handleOfAgreement facts (ordinary p read base.2 base.1) get has
   | @frozen obj p h o _ read root get has ih =>
     have mem : ReadIn reads p := earlier read
     obtain ⟨before, rest, splitAt⟩ := List.append_of_mem mem
@@ -125,7 +130,7 @@ theorem selectedHandleOfReads (pos : MemberPosition c env m y k st start n)
       obtain ⟨ob, lookup, alive, _⟩ := ih
       simp [lookup, alive]
     have outside := frozen p read obj root source.2 live
-    refine transfer (agree p ?_ outside) get has
+    refine pos.handleOfAgreement facts (agree p ?_ outside) get has
     simpa only [MemberRetained, root] using ObjectRetained.of_handle ih source.2
 
 /-- Only the sources of the selection need protection. Each can be a

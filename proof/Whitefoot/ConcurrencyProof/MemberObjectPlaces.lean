@@ -2541,6 +2541,31 @@ private theorem fresh (law : StepLaw c) (facts : MemberFacts c env J V den T m)
   rw [← target.ofObject root]
   simp [ObjectRetained, absent, good.absent index]
 
+/-- Protection of a frozen field depends on the two lifetimes.
+It does not require a read of the containing handle. -/
+theorem frozenOutside (law : StepLaw c) (facts : MemberFacts c env J V den T m)
+    (hist : MemberHistory c env start m y k st)
+    (pos : MemberPosition c env m y k st start n) {p : Place} {obj : ObjId}
+    (root : p.root = .frozen obj) (live : n.liveRoot obj (.frozen obj) = true)
+    (alive : (m.obj? obj).map Obj.live = some true) :
+    OutsidePreserves c env start m y p := by
+  have target : Target obj p.root := .inl root
+  have fromStart := (solo law (launchValid law hist target) pos.alone).2 (present live)
+  exact protect law facts hist target fromStart (by unfold life; rw [alive]; simp)
+    (fun w => by rw [root] at w; contradiction)
+
+theorem frozenAgreement (facts : MemberFacts c env J V den T m)
+    (hist : MemberHistory c env start m y k st)
+    (pos : MemberPosition c env m y k st start n) {p : Place} {obj : ObjId}
+    (root : p.root = .frozen obj) (live : n.liveRoot obj (.frozen obj) = true)
+    (actual : ∃ ob, m.obj? obj = some ob ∧ ob.live = true ∧ 0 < ob.handles) :
+    PlaceAgrees m.store n.store p := by
+  obtain ⟨_, _, _, agree⟩ := pos.control
+  refine agree p ?_ (frozenOutside (stepLaw c) facts hist pos root live ?_)
+  · simpa only [MemberRetained, root] using ObjectRetained.of_handle actual live
+  · obtain ⟨ob, lookup, alive, _⟩ := actual
+    simp [lookup, alive]
+
 /-- A handle the isolated row selects through what it read is live and
 counted in the actual machine. -/
 theorem coverReads (law : StepLaw c) (facts : MemberFacts c env J V den T m)
@@ -2559,10 +2584,7 @@ theorem coverReads (law : StepLaw c) (facts : MemberFacts c env J V den T m)
   · intro p src storage kind
     exact base p (needed p src storage) kind
   · intro p _ obj root live alive
-    have target : Target obj p.root := .inl root
-    have fromStart := (solo law (launchValid law hist target) pos.alone).2 (present live)
-    exact protect law facts hist target fromStart (by unfold life; rw [alive]; simp)
-      (fun w => by rw [root] at w; contradiction)
+    exact frozenOutside law facts hist pos root live alive
 
 private theorem wordOrigin {p : Place} (pos : MemberPosition c env m y k st start n)
     (need : MemberNeeds c env n y p) (root : p.root = .word o) : y <+: o.1 := by
