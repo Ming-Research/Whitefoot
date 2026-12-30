@@ -14,7 +14,7 @@ def relocated (inside : Option MemberAt) (a : ActId) (row : Row SourcePt) : Row 
   | some v => v.row a row
 
 def Keeps (code : SiteCode) (inside : Option MemberAt) (a : ActId) (row : Row SourcePt) : Prop :=
-  ∀ {reach : StrandReach} {s t : Store} {acc evs : List RowEvent} {ctl : Control SourcePt},
+  ∀ ⦃reach : StrandReach⦄ ⦃s t : Store⦄ ⦃acc evs : List RowEvent⦄ ⦃ctl : Control SourcePt⦄,
     reach.redirect = [] → Stored code s →
     execRow reach (relocated inside a row) s acc = .ok t evs ctl → Stored code t
 
@@ -74,7 +74,7 @@ theorem write {r : String} {h : Held} {next : Row SourcePt}
     change Root.binding (homeIn inside a r) r = .binding b name at eq
     cases eq
     cases same
-    exact safe out
+    cases inside <;> exact safe out
   · cases row
 
 private theorem operands : OperandRelation (fun (row _ : Row SourcePt) => Keeps code inside a row) where
@@ -181,7 +181,8 @@ theorem borrow {e : Tree} {k : Held → Row SourcePt}
       cases fuel with
       | zero => simp only [withExpr, shape, withAtom]; exact outside _
       | succ fuel =>
-        simp only [withExpr, shape, withAtom, Tree.kids, plain.1, plain.2]
+        simp only [withExpr, shape]
+        simp only [withAtom, Tree.kids, plain.1, plain.2]
         apply direct resolved
         exact rest
     · cases resolved
@@ -389,7 +390,9 @@ theorem zero (homes : Homes roots a owner)
     simp only [writesChecked, kind, ↓reduceIte, found, Option.any_some, atExpr] at checked
     simp only [stmtRow, start, low, ↓reduceIte, kind, form, init, found, other,
       Bool.false_eq_true, atExpr, call, spawn, object, instance_, fork]
-    exact value homes checked fun _ safe => write safe edgeKeeps
+    apply value homes checked
+    intro h safe
+    exact write safe edgeKeeps
   · obtain ⟨e, atExpr, plain⟩ := (Option.any_eq_true _ _).mp expr
     simp only [ReferenceControls.expression, Bool.and_eq_true, Option.isNone_iff_eq_none] at plain
     obtain ⟨⟨⟨⟨call, object⟩, instance_⟩, _⟩, _⟩ := plain
@@ -403,7 +406,9 @@ theorem zero (homes : Homes roots a owner)
     apply value homes test
     intro h safe
     apply whole name
-    exact assign temp safe fun _ => edgeKeeps
+    exact assign (old := prm.displaced src pt a)
+      (go := fun rel => edge (fun q _ => q) prm posInfo fn a pt.pos 0 [] pi.next rel)
+      temp safe fun _ => edgeKeeps
   · obtain ⟨e, atExpr, plain⟩ := (Option.any_eq_true _ _).mp expr
     simp only [ReferenceControls.expression, Bool.and_eq_true, Option.isNone_iff_eq_none] at plain
     obtain ⟨⟨⟨⟨call, object⟩, instance_⟩, _⟩, _⟩ := plain
