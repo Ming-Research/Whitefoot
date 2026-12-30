@@ -354,6 +354,15 @@ def exprTyWith (prm : RowParams) (src : Source) (field : MT → String → Optio
     | _ => none
   | _ => none
 
+/-- A delivery supplies a type only until the receiving declaration
+has one. Its expression is read in the delivering arm's scope. -/
+def deliveryTypes (f : SourceFn) (pos : SPos) (s : Tree) (acc : List (String × MT))
+    (read : Tree → Option MT) : List (String × MT) :=
+  match enclosingInit f.body pos, (s.kids.find? (·.prod == "expr")).bind read with
+  | some (q, x), some t =>
+    if (acc.lookup (binderName x q)).isSome then acc else (binderName x q, t) :: acc
+  | _, _ => acc
+
 /-- The type of each binding of a function, by its root: its parameters,
 then, statement by statement, each `let`'s initializer's type, or that of the
 first expression delivered to it, and a counted loop's binder and captures the
@@ -386,9 +395,7 @@ def bindingsWith (f : SourceFn) (params : List (String × MT)) (field : MT → S
           | none => acc
         | _, _ => acc
       else if s.prod == "give_stmt" then
-        match enclosingInit f.body pos, (s.kids.find? (·.prod == "expr")).bind (expr env) with
-        | some (q, x), some t => if (List.lookup (binderName x q) acc).isSome then acc else (binderName x q, t) :: acc
-        | _, _ => acc
+        deliveryTypes f pos s acc (expr env)
       else if s.prod == "for_stmt" then
         match (s.kids.find? (·.prod == "for_binding")).map fun (b : Tree) => b.kids.filter (·.prod == "atom") with
         | some (lo :: _) =>

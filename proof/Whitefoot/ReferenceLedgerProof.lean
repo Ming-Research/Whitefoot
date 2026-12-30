@@ -205,6 +205,38 @@ theorem runMember_bound_source {fn : String} {f : SourceFn} {inside : Option Mem
 
 #print axioms runMember_bound_source
 
+/-- Invert a new entry in the give branch of bindingsWith. Both
+the formation and the type read belong to this delivery, even when
+several arms deliver to the same declaration. -/
+theorem deliveryTypes_origin {f : SourceFn} {pos : SPos} {stmt : Tree}
+    {acc : List (String × MT)} {read : Tree → Option MT} {name : String} {t : MT}
+    (listed : pos ∈ fnPositions f) (atPos : stmtAt f.body pos = some stmt)
+    (give : stmt.stmt.prod = "give_stmt") (missing : acc.lookup name = none)
+    (after : (deliveryTypes f pos stmt.stmt acc read).lookup name = some t) :
+    ∃ q x e, enclosingInit f.body pos = some (q, x) ∧ name = binderName x q ∧
+      sourceBindingAt f pos = some ⟨name, some q, some e⟩ ∧
+      (pos, some e) ∈ initialValues f name ∧ read e = some t := by
+  have unchanged : acc.lookup name ≠ some t := by rw [missing]; nofun
+  unfold deliveryTypes at after
+  split at after
+  · rename_i q x u receiver value
+    split at after
+    · exact False.elim (unchanged after)
+    rw [List.lookup_cons] at after
+    split at after
+    · rename_i key
+      have same : name = binderName x q := eq_of_beq key
+      have typed : u = t := Option.some.inj after
+      obtain ⟨e, expr, result⟩ := Option.bind_eq_some_iff.mp value
+      have binding : sourceBindingAt f pos = some ⟨name, some q, some e⟩ := by
+        simp [sourceBindingAt, atPos, give, receiver, expr, same]
+      refine ⟨q, x, e, receiver, same, binding, ?_, result.trans (congrArg some typed)⟩
+      exact List.mem_filterMap.mpr ⟨pos, listed, by simp [binding]⟩
+    · exact False.elim (unchanged after)
+  · exact False.elim (unchanged after)
+
+#print axioms deliveryTypes_origin
+
 /-- The executable function and the fallback parameter reader select
 the same declaration, even before checking for duplicate declarations. -/
 theorem readSource_selectedDeclaration (tree : Tree) (name : String) :

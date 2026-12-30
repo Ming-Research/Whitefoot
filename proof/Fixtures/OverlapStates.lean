@@ -1819,7 +1819,8 @@ private def payloadMode (through deliver : Bool) : Option Bool := do
     if through then "  match r^ {" else "  match r {"
   let finish := if deliver then
     ["      give q;", "    }", "    Err(error: other) => {", "      give other;", "    }",
-     "  }", "  let n = x^;"]
+     "  }", "  let y = if 0_u64 == 0_u64 {", "    give x;", "  } else {",
+     "    give x;", "  }", "  let n = y^;"]
     else [if through then "      let n = q^;" else "      let n = q;",
       "    }", "    Err(..) => {", "    }", "  }"]
   let tree ← DeclaredPlaces.treeOf (text (["struct Marker {", "  number: u64;", "}",
@@ -1841,8 +1842,22 @@ private def payloadMode (through deliver : Bool) : Option Bool := do
     (((view.formsAt [0, 0, 0]).map Prod.fst == some q) == through))
   if deliver then
     let b ← sourceBindingAt f [0, 0, 1]
-    guard (b.declaration == some [0] && b.name == binderName "x" [0] &&
-      b.name != q && exactType b.name && (scopeAt f [0, 0, 1]).lookup "q" == some q)
+    let other ← sourceBindingAt f [1, 0, 0]
+    let receiver := fun (binding : SourceBinding) =>
+      binding.declaration == some [0] && binding.name == binderName "x" [0]
+    guard (receiver b && !receiver other && other.declaration == some [1] &&
+      other.name == binderName "y" [1] && exactType b.name && exactType other.name &&
+      (scopeAt f [0, 0, 1]).lookup "q" == some q)
+    let first ← stmtAt f.body [0, 0, 1]
+    let prior := [(q, mode .u64)]
+    let d := SiteTypes.read src
+    let inserted := deliveryTypes f [0, 0, 1] first.stmt prior
+      (d.expr DeclaredPlaces.params src f.name [("q", mode .u64)])
+    guard ((inserted.lookup b.name).any (·.same (mode .u64)) &&
+      (inserted.lookup other.name).isNone)
+    let later ← stmtAt f.body [0, 1, 0]
+    let kept := deliveryTypes f [0, 1, 0] later.stmt inserted (fun _ => some (.owned .u64))
+    guard ((kept.lookup b.name).any (·.same (mode .u64)))
   return true
 
 #eval show IO Unit from do
