@@ -226,7 +226,7 @@ theorem read_passed {m : Machine SourcePt} (h : LandsAt w permits src env start 
     have mode : ((R.setting src).referent ty).isSome = (p.mode != .owned) := agree.modes _ inSig p hp pname.symm
     rw [refers] at mode
     exact bne_iff_ne.1 mode.symm
-  obtain ⟨rd, hrd, at_root⟩ :=
+  obtain ⟨rd, hrd, at_root, _⟩ :=
     return_read_named h.laws plain shape agree contract ctx hs hu selects hp pmode pname
   -- The parameter's position, and the reference bound there.
   obtain ⟨n, hn⟩ := List.mem_iff_getElem?.1 hp

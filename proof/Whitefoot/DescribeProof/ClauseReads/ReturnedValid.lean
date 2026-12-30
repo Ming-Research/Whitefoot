@@ -49,13 +49,15 @@ theorem owed_read_named (h : StaticPremises w permits src env start received)
   obtain rfl := Option.some.inj (entered.symm.trans entered')
   rcases owed with ⟨ex, variantOf, owed⟩ | ⟨q, pt, before, info, after, into, callee, _, owed⟩
   · obtain ⟨u, read, root⟩ := ClauseRoots.owed_read_used owed ht through apart
-    have path : (ReadUse.tokens (R.setting src) (formalReads (R.setting src) sig x) false u) ∈
-        sig.contractPaths x := by
+    have path : (u.term.directLength?.isSome && boundary.captures x,
+        ReadUse.tokens (R.setting src) (formalReads (R.setting src) sig x) false u) ∈
+        sig.contractPaths x (boundary.captures x) := by
       unfold EntrySig.contractPaths
       exact List.mem_append_right _ (List.mem_map.2 ⟨u, read, rfl⟩)
     have path := agree.contract p hp mode _ (by rw [named]; exact path)
     rw [named] at path
-    exact contract_named path
+    obtain ⟨rd, hrd, namedRead, _⟩ := contract_named path
+    exact ⟨rd, hrd, namedRead⟩
   · obtain ⟨c, hs, u, hu, root, selects⟩ := ClauseRoots.owed_invariant_used owed ht through
     obtain ⟨decl, declared, contract, ctx, -⟩ := continuation_declared h.reads into
     obtain ⟨sig', entered', fn, _⟩ := h.reads.entry f hf
@@ -67,7 +69,7 @@ theorem owed_read_named (h : StaticPremises w permits src env start received)
       (table_fed R src h.accepts h.reads _ listed pt (List.mem_singleton.2 rfl))
     have plain : ∀ x ty k, (R.setting src).constant x = some (ty, k) → (R.setting src).referent ty = none :=
       fun x ty k h' => (h.reads.constants x ty k h').1
-    obtain ⟨rd, hrd, at_⟩ := return_read_named h.laws plain
+    obtain ⟨rd, hrd, at_, _⟩ := return_read_named h.laws plain
       (returnShape_of (continuation_formed code into state))
       (agreed decl declared (entry_formed h.reads code hf entered)) contract ctx hs hu selects hp mode
       (named.trans root.symm)

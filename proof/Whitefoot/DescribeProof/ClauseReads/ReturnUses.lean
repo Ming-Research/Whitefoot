@@ -301,15 +301,14 @@ theorem return_reads (laws : StateLaws σ)
 
 /-- A read chapter 9's boundary has of a contract through a parameter is one of
 its contract reads. -/
-theorem contract_named {T K : Type} [TypeSys T] [ContractReads K] {b : Boundary T K} {x : String} {path : List String}
+theorem contract_named {T K : Type} [TypeSys T] [ContractReads K] {b : Boundary T K} {x : String} {path : Bool × List String}
     (mem : path ∈ b.contractPaths x) :
-    ∃ rd ∈ b.contractReads, rd.read.param = x := by
-  unfold Boundary.contractPaths Boundary.contractSteps at mem
-  obtain ⟨steps, mem, _⟩ := List.mem_map.1 mem
-  obtain ⟨rd, hrd, kept⟩ := List.mem_filterMap.1 mem
+    ∃ rd ∈ b.contractReads, rd.read.param = x ∧ rd.read.isCapturedLength b.params = path.1 := by
+  obtain ⟨rd, hrd, kept⟩ := List.mem_filterMap.mp mem
   split at kept
   · rename_i is
-    exact ⟨rd, hrd, beq_iff_eq.1 is⟩
+    cases kept
+    exact ⟨rd, hrd, beq_iff_eq.mp is, rfl⟩
   · cases kept
 
 /-- Such a read is one of the contract reads of chapter 9's boundary through the
@@ -321,10 +320,12 @@ theorem return_read_named (laws : StateLaws σ)
     {s : Stated} {tag : Option String} (hs : (s, tag) ∈ info.returnClauses) {u : ReadUse} (hu : u ∈ s.readUses)
     (selects : u.selection.isSome = true) {p : BoundaryParam T} (hp : p ∈ b.params) (mode : p.mode ≠ .owned)
     (named : p.name = u.root) :
-    ∃ rd ∈ b.contractReads, rd.read.param = u.root := by
+    ∃ rd ∈ b.contractReads, rd.read.param = u.root ∧
+      rd.read.isCapturedLength b.params = (u.term.directLength?.isSome && b.captures u.root) := by
   have read := return_reads laws plain shape hs hu selects
   rw [contract, ctx] at read
-  have path : (ReadUse.tokens σ (formalReads σ sig u.root) false u) ∈ sig.contractPaths u.root := by
+  have path : (u.term.directLength?.isSome && b.captures u.root,
+      ReadUse.tokens σ (formalReads σ sig u.root) false u) ∈ sig.contractPaths u.root (b.captures u.root) := by
     unfold EntrySig.contractPaths
     exact List.mem_append_right _ (List.mem_map.2 ⟨u, read, rfl⟩)
   have path := agree.contract p hp mode _ (by rw [named]; exact path)
