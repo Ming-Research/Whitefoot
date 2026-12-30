@@ -170,11 +170,14 @@ theorem Base.defs_pass (B : Base E v entry now hist) {f : RelFrame σ.toRelSetti
 theorem Base.originDefs_pass (B : Base E v entry now hist) {f : RelFrame σ.toRelSetting} {J : Interp}
     (hJ : Below E f v (evalAll σ v E.st) J) : ∀ d ∈ E.originDefs, Passes J d := by
   intro d hd
+  unfold Env.originDefs at hd
   obtain ⟨n, hn, h⟩ := List.mem_flatMap.1 hd
   rcases List.mem_append.1 h with frame | ordinary
   · obtain ⟨_, ok, mem⟩ := orNone_mem frame
     exact B.slot_pass hJ (reached_mem hn) ok d mem
-  · exact B.defs_pass hJ d (List.mem_flatMap.2 ⟨n, hn, ordinary⟩)
+  · apply B.defs_pass hJ d
+    unfold Env.defs
+    exact List.mem_flatMap.2 ⟨n, hn, ordinary⟩
 
 /-- What a problem states of the parts versions left as they were holds. -/
 theorem Base.left_facts (B : Base E v entry now hist) {f : RelFrame σ.toRelSetting} {J : Interp}

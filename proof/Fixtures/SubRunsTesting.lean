@@ -78,9 +78,11 @@ private def replaced {σ : StateSetting} (st : State σ) (root : String) : Bool 
   let some ty := ((st.rootVer root).bind st.tyOf).bind (fun t => pathTy σ t [.field "side"]) | return false
   let bare := st.unused "bare"
   let changed := st.applyAll [.construct bare 0 [] ty, .write root [.field "side"] (.value bare) (st.unused "replace")]
+  let unknown := st.write root [.field "side"] .effect (st.unused "unknown side")
   let j := "replacement control"
   return selectsHeld st root true && selectsHeld changed root false &&
-    [[st, changed], [changed, st]].all fun inputs =>
+    selectsHeld unknown root false &&
+    [[st, changed], [changed, st], [st, unknown], [unknown, st]].all fun inputs =>
       joinFormed j st inputs && (joinRemaining σ inputs).length == 2 &&
         selectsHeld (join σ j st inputs) root false
 
