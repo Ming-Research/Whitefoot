@@ -1195,6 +1195,7 @@ import Whitefoot.CallProof.HandBackVisit
 import Whitefoot.CallProof.HandBackRetention
 import Whitefoot.CallProof.HandBackPrivate
 import Whitefoot.CallProof.WrapperInput
+import Whitefoot.CallProof.WrapperLaunch
 import Whitefoot.CallProof.HandBackHomes
 import Whitefoot.CallProof.HandBackStarter
 import Whitefoot.CallProof.RowClimb
