@@ -195,5 +195,68 @@ structure RunAsks (sub? : Option Subscript) (st : State σ) (form : List (Act σ
   past : ∀ b es keys, base = .range b es keys → z.toNat ≤ u.toNat → es.length < u.toNat → FormStops st form a held
   formed : ∀ run, z.toNat ≤ u.toNat → RunMade sub? a.store z u base run → RunFormed st form name run a held
 
+section Formation
+
+variable {rd : ActReads σ} {name lo hi : String} {run : RunBorrow} {made : RunSource}
+  {ty : σ.Ty} {form : List (Act σ)} {st : State σ} {a : ArrivalAt σ} {held : SValuation → Prop}
+
+/-- A projection and the interval that follows it introduce names only. -/
+theorem RunForm.roots (forms : RunForm rd name run made lo hi ty form) (s : State σ) :
+    (s.applyAll form).roots = s.roots := by
+  cases forms with
+  | known root path =>
+    simp only [State.applyAll, List.foldl_cons, List.foldl_nil, State.perform, State.formRange]
+    split
+    · rfl
+    · simp only [addFact_roots, addValue_roots]
+  | part =>
+    simp only [State.applyAll, List.foldl_cons, List.foldl_nil, State.perform, State.slice,
+      addFact_roots, addValue_roots]
+  | below =>
+    simp only [State.applyAll, List.foldl_cons, List.foldl_nil, State.perform, State.refPart, State.slice,
+      addFact_roots, addValue_roots]
+
+/-- Use the last act's name in the state reached after the optional projection. -/
+theorem RunForm.finish (forms : RunForm rd name run made lo hi ty form)
+    {pre : List (Act σ)} {last : Act σ} {mid : SValuation → Prop} {result : Held}
+    (split_ : form = pre ++ [last]) (taken : ActsTaken σ st pre a a held mid)
+    (named : RunNamed (st.applyAll pre) last name result a mid) :
+    RunFormed st form name result a held := by
+  obtain ⟨out, step, says⟩ := named
+  refine ⟨forms.roots st, out, ?_, ?_⟩
+  · rw [split_]
+    exact taken.append step
+  · rw [split_, State.applyAll_append]
+    exact fun w hw _ => says w hw
+
+/-- An act cannot introduce compatible outputs when no input is covered.
+The empty prefix still has its original constraint. -/
+private theorem uncovered_acts (acts : List (Act σ))
+    (empty : ¬ ∃ v, held v ∧ CoversUnder σ st a v) :
+    ∃ out, ActsTaken σ st acts a a held out ∧ ¬ ∃ w, out w ∧ CoversUnder σ (st.applyAll acts) a w := by
+  induction acts generalizing st held with
+  | nil => exact ⟨held, .nil _ _ _, empty⟩
+  | cons act rest ih =>
+    have noNext : ¬ ∃ w, FromAct st act a a held w ∧ CoversUnder σ (st.perform act) a w := by
+      rintro ⟨_, ⟨v, _, hv, cv, _⟩, _⟩
+      exact empty ⟨v, hv, cv⟩
+    obtain ⟨out, taken, none_⟩ := ih noNext
+    exact ⟨out, .cons st act rest a a a held out (fun v hv cv => (empty ⟨v, hv, cv⟩).elim) taken, none_⟩
+
+/-- At a cut without a compatible valuation the walk needs no claim
+about which parent the base holds. Every formation has a first act. -/
+theorem RunForm.uncovered (forms : RunForm rd name run made lo hi ty form)
+    (empty : ¬ ∃ v, held v ∧ CoversUnder σ st a v) (sub : Option Subscript) (base : Held) (z u : Int) :
+    RunAsks sub st form name a held base z u := by
+  have stop : FormStops st form a held := by
+    obtain ⟨head, tail, eq⟩ : ∃ head tail, form = head :: tail := by
+      cases forms <;> exact ⟨_, _, rfl⟩
+    exact ⟨[], head, tail, a, held, eq, .nil _ _ _, fun v hv cv => (empty ⟨v, hv, cv⟩).elim⟩
+  obtain ⟨out, taken, none_⟩ := uncovered_acts form empty
+  exact ⟨fun _ => stop, fun _ _ _ _ _ _ => stop, fun _ _ _ =>
+    ⟨forms.roots st, out, taken, fun w hw cw => (none_ ⟨w, hw, cw⟩).elim⟩⟩
+
+end Formation
+
 end DescribeProof
 end Kernel
