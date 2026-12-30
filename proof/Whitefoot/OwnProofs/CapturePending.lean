@@ -134,4 +134,106 @@ theorem Landing.pending (account : Account R.toRealized m g.act prior rs v)
         exact named_ne (ConsumeKeeps.rootUnheld_replaced (p := ⟨.binding a y, []⟩)
           exitStackOrigins reach live look due rep own owed rfl) look was named
 
+/-- A close consumes the object's state and fills the owned receiver.
+Use the clearance recorded at the close for the top frame and stack
+order for callers. Neither change needs a new path choice. -/
+theorem Landing.delivery {o : ObjId} {d : Place} {tail : List Pending}
+    (account : Account R.toRealized m g.act prior rs v)
+    (free : R.toRealized.MemberFree) (before : Reaches R.code R.env (Machine.start R.code) m)
+    (reach : R.Reached m) (start : R.Arrival m) (live : m.ended = none)
+    (step : stepBy R.code R.env m s = some n)
+    (look : m.strand? s = some st) (found : n.strand? s = some dest)
+    (hp : st.pending = .endOfLife o (some d) :: tail) (mem : g ∈ dest.frames) :
+    Landing R.toRealized m n (.strand s) g.act v prior rs v prior := by
+  have origin : ExitFacts.lifeReceiver R st.frames (some d) tail :=
+    pendingHeadOrigin C P Ty R m s st _ _ reach live look hp
+  rcases origin with none_ | ⟨f, callers, _, to, frames, rfl, x, tx, _, fn, j, b, rfl, point, body, decl, _⟩
+  · cases none_
+  cases to
+  obtain ⟨u, pend, ends, eq⟩ := ConsumeKeeps.endOfLife_step_shape step look hp
+  obtain ⟨ob, value, _, _, _, _, put, rfl⟩ := life_put ends
+  have stack := stack_of_replace look found
+    (x := { st with steps := st.steps + 1, pending := [] }) (ExitOthers.strand_id look) rfl
+    (endOfLife_strands ends) eq
+  have was : g ∈ st.frames := stack ▸ mem
+  have member := List.mem_of_find?_eq_some look
+  obtain ⟨_, empty, clears⟩ := Receivers.delivery_held reach start.agreed st member o _
+    (by rw [hp]; exact List.mem_cons_self)
+  change m.store.root? (.binding f.act x) = some (.owned (.agg false 0 .nil)) at empty
+  have strands : n.strands = Strands.setL m.strands { st with steps := st.steps + 1, pending := [] } := by
+    rw [eq, ← endOfLife_strands ends]
+    rfl
+  have later : n.statementsLive :=
+    HeldLive.All.step (c := R.code) (env := R.env) (src := .strand s) start.live reach.2.2.1.owes start.counted step
+  have unheld : o ∉ st.holding :=
+    ConsumeKeeps.life_unheld later ends (by rw [eq]; rfl) strands (fun _ => ⟨rfl, rfl⟩) member
+  let mid := m.store.setRoot (ob.kind.root o) none
+  have released : ConsumeKeeps.Released (ob.kind.root o) m.store mid := .of_setRoot_none _ _
+  have binding (act : ActId) (z : String) : mid.root? (.binding act z) = m.store.root? (.binding act z) :=
+    released.root _ (by cases ob.kind <;> intro bad <;> cases bad)
+  have write : mid.put (Place.binding f.act x) (some value.received) = some n.store := by
+    rw [eq]
+    exact put
+  have typesMid : R.rootTy st.frames mid = R.rootTy st.frames m.store :=
+    rootTy_same fun h _ z => binding h.act z
+  have types : R.rootTy dest.frames n.store = R.rootTy st.frames mid := by
+    rw [stack]
+    exact WaitingCreate.landed_types reach member frames rfl point body (by simp [Body.isOwn, decl]) write
+  obtain ⟨i, l, c, a, _, site, code, state, _⟩ := start.agreed.share live s st look g was
+  obtain ⟨G, paths⟩ := account.at_frame (R := R) free before look was site code state
+  have wf := ranges_at live start.agreed.agree look was
+  have well := released_ranges released wf
+  have between : Paths prior R.tc v mid (R.rootTy st.frames mid) g.act G c a := by
+    refine paths.kept wf (.of_same (binding g.act)) ?_ (fun _ _ _ r _ _ => congrFun typesMid r)
+    rintro h hx valid r ⟨w, ts, root, targets, sel⟩
+    have named : Named R m.store g r :=
+      ⟨h.name, w, ts, root, targets, sel, i, l, c, a, site, code, state, h, hx, valid, rfl⟩
+    obtain ⟨acc, held⟩ := named_at reach live look was named
+    apply released.root
+    intro same
+    subst r
+    cases k : ob.kind with
+    | shared => rw [k] at held; exact unheld held
+    | frozen | word => rw [k] at acc; exact acc
+  have result : Paths prior R.tc v n.store (R.rootTy dest.frames n.store) g.act G c a := by
+    rw [types]
+    have pos := was
+    rw [frames] at pos
+    rcases List.mem_cons.mp pos with rfl | below
+    · have law : LawfulCells R.tc := by
+        obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := reach.1
+        exact law
+      have typed : R.rootTy st.frames mid (.binding g.act x) = some tx := by
+        rw [frames]
+        simp [SeqRun.rootTy, stackRootTy, point, body, decl]
+      have place : typedAt R.tc mid (R.rootTy st.frames mid) tx (Place.binding g.act x) = true := by
+        simp [typedAt, Place.binding, typed, typeUnder, Place.covers]
+      refine between.put law well write (fun _ eq => by cases eq) place ?_ ?_
+      · intro h hx valid w root
+        exact (clears g callers frames i l a site state h hx valid w ((binding _ _).symm.trans root)).1
+      · intro z w ts root targets same
+        rw [binding, ← (Root.binding.inj same).2, empty] at root
+        cases root
+        cases targets
+    · have order := StackOrder.activationOrder reach member
+      rw [frames] at order
+      have older := ((List.pairwise_cons.mp order).1 g below).2
+      have same (r) (acc : ExitFacts.accessible R.order g.act r) : n.store.root? r = mid.root? r := by
+        have set := write
+        rw [Place.binding, Store.put_root] at set
+        rw [← Option.some.inj set]
+        refine Store.root?_setRoot_other _ _ ?_
+        rintro rfl
+        exact Nat.lt_irrefl _ (Nat.lt_of_lt_of_le older (ExitFacts.accessible.le acc))
+      refine between.kept well (.of_same fun _ => same _ ExitFacts.accessible.self) ?_
+        (fun _ _ _ _ _ _ => rfl)
+      rintro h hx valid r ⟨w, ts, root, targets, sel⟩
+      have named : Named R m.store g r :=
+        ⟨h.name, w, ts, (binding _ _).symm.trans root, targets, sel, i, l, c, a,
+          site, code, state, h, hx, valid, rfl⟩
+      exact same r (named_at reach live look was named).1
+  have both := Paths.account (R := R) (m := m) (old := v) result free (before.tail (s := .strand s) step)
+    found mem site code state account.operands (.inl rfl)
+  exact ⟨both.1, both.2, fun _ _ => rfl, .kept⟩
+
 end Kernel.CaptureArrival
