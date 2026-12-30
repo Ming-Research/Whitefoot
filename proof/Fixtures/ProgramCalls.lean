@@ -984,28 +984,6 @@ def joinedEntries := bundle
    "  if pick { set entries = &m^[second^]; }\n  return fill(entries: entries, keys: second);\n}\n" ++
    "fn main() -> result: unit pure { return unit; }\n")
 
-private def selectorDetails : String := Id.run do
-  let b := builtOf given joinedEntries
-  let o := outerOf b
-  let report := match readCallsChecked b o [] with
-    | .ok _ => "read"
-    | .error us => reprStr us
-  let some ps := readPoints b o [] | return report
-  let some f := b.source.fns.find? (·.params == ["m", "first", "second", "pick"]) | return report ++ " no caller"
-  let some r := recordBody b f | return report ++ " no records"
-  let some self := b.boundary? r.caller | return report ++ " no boundary"
-  let some use := ps.callUse r o {fn := f.name, pos := [2]} | return report ++ " no state"
-  let some (i, stmt) := r.statement [2] | return report ++ " no statement"
-  let prog := functionsOf b o (fun _ => none)
-  let some [(_, site)] := r.callsAt o prog use.places i stmt | return report ++ " no site"
-  let some callee := boundaryOf prog site.callee | return report ++ " no callee"
-  letI : DecidableEq Ty := Ty.decEq
-  letI := b.typeSys
-  return report ++ reprStr site ++ reprStr (eff5Check (use.node.withRow self) callee site) ++
-    reprStr (eff5Check (use.node.withRow self) callee {site with selectors := []})
-
-#eval selectorDetails
-
 #guard (atRecordedCall joinedEntries ["m", "first", "second", "pick"] [2] fun b data self node site st _ => Id.run do
   let some callee := boundaryOf data.functions site.callee | return false
   let args : List (Arg Ty) := [.ref ⟨.binding (binderName "entries" [0]), [.deref]⟩,
