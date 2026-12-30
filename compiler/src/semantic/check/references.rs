@@ -1322,28 +1322,28 @@ impl<'unit> Checker<'_, 'unit> {
                 },
             );
         }
+        let length_prefix = if let Some((&last, prefix)) = written_suffixes.split_last()
+            && self.types.declarations.tree.source_spelling(last)? == ".len"
+        {
+            Some(prefix)
+        } else {
+            None
+        };
+        // A terminal range can supply its length. Every earlier range still
+        // needs a valid projection before the measure's base is classified.
+        self.check_range_suffix_uses(length_prefix.unwrap_or(written_suffixes), true)?;
         // [MSR-1] `pages` is admitted in a page-count read, not in a
         // borrow of that derived observation. Judge its containing type so
         // an ordinary source struct's fields named `pages` and `len` keep
         // their ordinary [REF-1] meaning.
-        if suffixes.len() >= 2
-            && self
-                .types
-                .declarations
-                .tree
-                .source_spelling(suffixes[suffixes.len() - 2])?
-                == ".pages"
-            && self
-                .types
-                .declarations
-                .tree
-                .source_spelling(suffixes[suffixes.len() - 1])?
-                == ".len"
+        if let Some(prefix) = length_prefix
+            && let Some((&pages, base)) = prefix.split_last()
+            && self.types.declarations.tree.source_spelling(pages)? == ".pages"
         {
             let selected = match self.selected_place_shape(
                 context,
                 place_node,
-                &written_suffixes[..written_suffixes.len() - 2],
+                base,
                 bindings,
                 root_role,
             )? {
@@ -1352,7 +1352,7 @@ impl<'unit> Checker<'_, 'unit> {
                 None => {
                     let (_, selected, _) = self.resolve_storage_path(
                         context,
-                        &suffixes[..suffixes.len() - 2],
+                        &base[usize::from(written_deref)..],
                         root_type,
                         bindings,
                         loop_depth,
@@ -1373,15 +1373,13 @@ impl<'unit> Checker<'_, 'unit> {
         // [MSR-1] a range holder and a selected run expose a length
         // observation without a field declaration. Classify the prefix by
         // its declared shape so an element's declared len remains borrowable.
-        if let Some((last, prefix)) = written_suffixes.split_last()
-            && self.types.declarations.tree.source_spelling(*last)? == ".len"
+        if let Some(prefix) = length_prefix
             && self
                 .selected_place_shape(context, place_node, prefix, bindings, root_role)?
                 .is_some_and(|shape| shape.run)
         {
             return self.derived_measure_borrow(place_node);
         }
-        self.check_range_suffix_uses(written_suffixes, true)?;
         // A final range suffix forms a range reference. An earlier range
         // suffix supplies a run to the ordinary element projection below.
         if let Some(&last) = suffixes.last()
