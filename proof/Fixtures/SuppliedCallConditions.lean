@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.OrdinarySupply
 import Fixtures.LinkedRegions
 import Fixtures.SuppliedCallStates
 import Whitefoot.SuppliedConditions
@@ -17,6 +18,42 @@ is linked with.
 namespace SuppliedCallConditions
 
 open Kernel Kernel.Prelude Fixture CallForms CallFormsTesting SuppliedCallStates
+
+/-- Freeze the original judgment for ordinary starts. In particular
+the access and result conclusions use the original entry machine. -/
+private def numberedSupply {C P : Type} [Code C P] [PointReading P] (σ : StateSetting) (hist : Array Event → σ.History)
+    (declaration : String → Option (EntrySig σ × σ.Ty × List σ.Ty)) (l : PointLayout P) (c : C) (env : Env)
+    (start : Machine P) : Prop :=
+  ∀ (m₀ m : Machine P) (s₀ s : StrandId) (st₀ st : Strand P) (f₀ f : Frame P) (fn : String)
+    (sig : EntrySig σ) (ty : σ.Ty) (written : List σ.Ty),
+    RunningFrom c env start m₀ s₀ st₀ f₀ → l.entry fn = some f₀.point → l.supplied f₀.point = some fn →
+    Reaches c env m₀ m → RunningFrom c env start m s st f → f.act = f₀.act → l.supplied f.point = some fn →
+    declaration fn = some (sig, ty, written) →
+    EntryMeets σ sig (arrivalRead σ hist referentBinding none s₀ f₀ m₀) →
+    let params := (entryFrame σ sig (arrivalRead σ hist referentBinding none s₀ f₀ m₀)).roots
+    (∀ why, stepStrand c env m s ≠ .stop (.stuck why)) ∧
+    ∀ (store : Store) (evs : List RowEvent) (ctl : Control P),
+      execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl →
+      (∀ a ∈ RowEvent.accesses evs, PassedIn [] m.store f.act a.place →
+        ∃ parts, comparisonParts σ sig m₀.store params = some parts ∧
+          ∃ p ∈ parts, (a.writes = true → p.writes = true) ∧ p.place.covers a.place = true) ∧
+      ∀ rs, ctl = .ret rs → ∃ v, rs = [v] ∧
+        ResultMeets σ sig ty params (.binding f.act sig.contract.result) m₀.store store (hist m.trace) (.owned v)
+
+example {R : Reader} (src : SourceProgram) (env : Env) (start : EntryStart) (formed : start.Formed) :
+    SuppliedMeets (R.setting src) (R.history src) (R.declaration src) (R.layout src)
+      (R.code src) env (R.startOf src start) ↔
+    numberedSupply (R.setting src) (R.history src) (R.declaration src) (R.layout src)
+      (R.code src) env (R.startOf src start) := by
+  constructor
+  · intro tracked m₀ m s₀ s x y f g fn sig ty written began entry first since runs eq point decl met
+    have run := SuppliedRuns.of_number (R := R) (src := src) (start := start) (env := env)
+      formed began entry first since runs eq point decl met
+    exact tracked m₀ m s₀ s x y f g fn sig ty written began entry first since runs
+      run.invocation point decl met
+  · intro numbered m₀ m s₀ s x y f g fn sig ty written began entry first since runs invocation
+    obtain ⟨_, _, _, same⟩ := invocation
+    exact numbered m₀ m s₀ s x y f g fn sig ty written began entry first since runs same.number
 
 private def u8 : Ty := .int 8 false
 private def owned (xs : List String) (t : Ty) : List (String × MT) := xs.map (·, .owned t)
