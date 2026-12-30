@@ -178,6 +178,51 @@ theorem operation_store (h : DescribePremises w permits src env start received)
 
 open _root_.Kernel.DescribeProof.Formed (liveEdges walkLeaves)
 
+/-- At a listed operation the destination is the next stage of this
+activation. The operation walk fixes the value, and the shared stage rule
+carries its name and the earlier names through the remaining acts. -/
+theorem operation_list_slots (h : DescribePremises w permits src env start received)
+    (known : CodeKnown R src) (free : RaceFreeRuns (R.started src start received) env)
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    {xs : List Tree} {i : Nat} {second : Bool}
+    (stage : listStage? (R.params src) (R.source src) fn.name s0.stmt g.point.phase = some (xs, i, second))
+    (row : CallRow R src prior s f.readAct made earlier g strand store events
+      (.goto { g.point with phase := afterListed xs.length i }))
+    (here : Here R src made earlier s g strand fn s0 initial inputs)
+    {stmt e : Tree} {scope : List (String × String)} {fuel : Nat}
+    (read : statementRead (R.params src) (R.source src) fn g.point = some (stmt, scope, fuel))
+    (item : (rowExprs stmt).head? = some e)
+    (shape : Code.rowAt (R.code src) g.point g.act =
+      withExpr (R.params src) (R.source src) g.readAct scope fuel e fun value =>
+        .write (listSlot f.readAct i) value (.finish (.goto { g.point with phase := afterListed xs.length i })))
+    (straight : strand.redirect = []) (sc : ScopePlain scope)
+    {c : SymCall (R.setting src)}
+    (live : d ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) fn) (source : d.src = g.point)
+    (listed : CallLanding.ListName (R.params src) (R.stateParams src) (R.source src) fn g.point xs i d c)
+    {a1 a2 : ArrivalAt (R.setting src)}
+    (at_ : ArgumentsAt R src made earlier s g d.callPoint d.acts c.info (walkLeaves d c.after).2 initial inputs a1 args)
+    {targs : List String} {own : List RowEvent} {r : Owned}
+    (called : CalledInPlace R src made s g c.info.callee targs a1.store own r)
+    {result : RootEntry (R.setting src).toRelSetting}
+    (typed : ResultEntry (R.setting src) c.info result) (value : result.held = .owned r)
+    (taken : ActsTaken (R.setting src) (callContinuation (R.setting src) (initial.applyAll d.acts) c.info)
+      (walkLeaves d c.after).2 a2 b (FromCall (initial.applyAll d.acts) c.info a1 a2 (.owned r) args) out)
+    {v : SValuation} (admitted : out v) :
+    slotsAgree (R.setting src)
+      ((callContinuation (R.setting src) (initial.applyAll d.acts) c.info).applyAll
+        (walkLeaves d c.after).2).readMeasures v (R.reading src m prior s f) f.readAct
+      (hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
+        (Code.rowAt (R.code src) f.point f.act) f.point f.readAct) = true := by
+  have point : f.point = { g.point with phase := afterListed xs.length i } :=
+    congrArg Frame.point (ListCalls.goto_arrival h free ex ready arrives row rfl).1
+  obtain ⟨old, written⟩ := ListCalls.in_place_written h free ex ready arrives row rfl
+    here.fn_ read item shape straight called sc
+  refine delivered_list_slots (prior := prior) (a2 := a2) (b := b) h known row.own stage point live source
+    listed at_ typed here old (written.trans (congrArg some value.symm)) ?_ admitted
+  rw [value]
+  exact taken
+
 /-- Finish the acts of a statement that resumes after an operation, with
 the slot comparison for its destination. The edge used for the row proof and
 the original call edge share a destination and the same scope ends. -/

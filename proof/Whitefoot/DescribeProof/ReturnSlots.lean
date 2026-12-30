@@ -239,6 +239,53 @@ private theorem call_keeps_slot (laws : StateLaws σ) {st : State σ} {info : Ca
   rw [ov_overlaps_of_root (show q.root ≠ (listSlot act j).root by rw [same]; exact away)]
   exact Bool.false_ne_true
 
+/-- The stage determines the same symbolic slot names for an operation
+and a body call. Only the proof of the concrete writes differs. -/
+theorem delivered_list_slots {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
+    {env : Env} {start : EntryStart} {received : start.Formed}
+    (h : DescribePremises w permits src env start received) (known : CodeKnown R src)
+    {m made : Machine SourcePt} {prior earlier : List (Machine SourcePt)}
+    {s : StrandId} {f g : Frame SourcePt} {strand : Strand SourcePt}
+    (own : g.readAct = f.readAct)
+    {fn : SourceFn} {t : Tree} {xs : List Tree} {i : Nat} {second : Bool}
+    (stage : listStage? (R.params src) (R.source src) fn.name t.stmt g.point.phase = some (xs, i, second))
+    (point : f.point = { g.point with phase := afterListed xs.length i })
+    {q : SPt} {before after : List (Act (R.setting src))} {c : SymCall (R.setting src)}
+    {ed : SymEdge (R.setting src)}
+    (live : ed ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) fn) (source : ed.src = g.point)
+    (listed : CallLanding.ListName (R.params src) (R.stateParams src) (R.source src) fn g.point xs i ed c)
+    {st : State (R.setting src)} {inputs args out : SValuation → Prop} {a1 a2 b : ArrivalAt (R.setting src)}
+    (at_ : ArgumentsAt R src made earlier s g q before c.info after st inputs a1 args)
+    {result : RootEntry (R.setting src).toRelSetting}
+    (typed : ResultEntry (R.setting src) c.info result)
+    (here : Here R src made earlier s g strand fn t st inputs)
+    (old : ∀ j < i, m.store.get? (listSlot f.readAct j) = made.store.get? (listSlot f.readAct j))
+    (written : m.store.get? (listSlot f.readAct i) = some result.held)
+    (taken : ActsTaken (R.setting src) (callContinuation (R.setting src) (st.applyAll before) c.info) after a2 b
+      (FromCall (st.applyAll before) c.info a1 a2 result.held args) out)
+    {v : SValuation} (admitted : out v) :
+    slotsAgree (R.setting src) ((callContinuation (R.setting src) (st.applyAll before) c.info).applyAll after).readMeasures
+      v (R.reading src m prior s f) f.readAct
+      (hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
+        (Code.rowAt (R.code src) f.point f.act) f.point f.readAct) = true := by
+  obtain ⟨_, pre, formed, afterOk⟩ := Arrivals.continuation_formed h.accepts h.reads known at_
+  have name := listed live source
+  have bound := (List.getElem?_eq_some_iff.1 name).1
+  simp only [listedValues, List.length_map, List.length_zipIdx] at bound
+  have begins : FirstReads.Begins (fun r => r ≠ .binding f.readAct (hiddenName "result" g.point.pos))
+      (Code.rowAt (R.code src) f.point f.act) := by
+    rw [point]
+    rw [show f.readAct = f.act from (SourcePt.reading_plain (show f.point.caller = none by rw [point]; exact here.caller)).1 _]
+    exact after_list_begins h.reads here.caller here.fn_ here.stands stage _
+  obtain ⟨mem, next⟩ := list_slot_names (sp := R.stateParams src) (c := R.symbolic src)
+    (row := Code.rowAt (R.code src) g.point g.act) here.fn_ here.stands stage bound begins
+  rw [← point] at next
+  rw [next]
+  have earlierSlots := here.slots st at_.state
+  rw [own] at earlierSlots
+  exact listed_slots (now := R.reading src m prior s f) h.laws (known.states _ _ at_.state) pre formed afterOk at_.taken typed taken
+    earlierSlots mem name old written admitted
+
 /-- Read the old slots under the same inputs as the argument acts.
 The interval through the callee ends at `atEnd`. The one remaining
 step writes the new slot and resumes the caller. -/
@@ -278,7 +325,7 @@ theorem body_list_slots {R : Reader} {w : Witness R} {permits : HostPermits} {sr
       v (R.reading src m prior s f) f.readAct
       (hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
         (Code.rowAt (R.code src) f.point f.act) f.point f.readAct) = true := by
-  obtain ⟨_, pre, formed, afterOk⟩ := Arrivals.continuation_formed h.accepts h.reads known at_
+  obtain ⟨_, pre, _, _⟩ := Arrivals.continuation_formed h.accepts h.reads known at_
   obtain ⟨written, same⟩ := returned_list_slot h free ex ready arrives here.caller row kept.ends
   obtain ⟨frame, higher, _, _, _, under, _, running, _⟩ := returned_writes h free ex ready arrives row kept.ends
   have mine : g.act.1 = s := by
@@ -312,22 +359,8 @@ theorem body_list_slots {R : Reader} {w : Witness R} {permits : HostPermits} {sr
         (ListStage.slot_unplaced h others here j)
     rw [own] at initial
     rw [same j lt, ← row.own, own, interval j lt, initial]
-  have name := listed live source
-  have bound := (List.getElem?_eq_some_iff.1 name).1
-  simp only [listedValues, List.length_map, List.length_zipIdx] at bound
-  have begins : FirstReads.Begins (fun r => r ≠ .binding f.readAct (hiddenName "result" g.point.pos))
-      (Code.rowAt (R.code src) f.point f.act) := by
-    rw [point]
-    rw [show f.readAct = f.act from (SourcePt.reading_plain (show f.point.caller = none by rw [point]; exact here.caller)).1 _]
-    exact after_list_begins h.reads here.caller here.fn_ here.stands stage _
-  obtain ⟨mem, next⟩ := list_slot_names (sp := R.stateParams src) (c := R.symbolic src)
-    (row := Code.rowAt (R.code src) g.point g.act) here.fn_ here.stands stage bound begins
-  rw [← point] at next
-  rw [next]
-  have earlierSlots := here.slots st at_.state
-  rw [row.own] at earlierSlots
-  exact listed_slots (now := R.reading src m prior s f) h.laws (known.states _ _ at_.state) pre formed afterOk at_.taken post.typed taken
-    earlierSlots mem name old (written.trans (congrArg some kept.returned.symm)) admitted
+  exact delivered_list_slots h known row.own stage point live source listed at_ post.typed here old
+    (written.trans (congrArg some kept.returned.symm)) taken admitted
 
 /-- The argument acts can change versions, but every root of the
 continuation was already placed at the call. -/
