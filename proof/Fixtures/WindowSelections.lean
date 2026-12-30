@@ -1,6 +1,6 @@
 import Fixtures.ReferentVersions
 
-/-! # Empty slot selections and the two operands of append (#2263) -/
+/-! # Window operands and a read-only range (#2263) -/
 
 namespace WindowSelections
 
@@ -140,5 +140,77 @@ private def inspect (p : SuppliedCallStates.Prog) (two : Bool)
   let .error root := inspect nested false field []
     | throw (IO.userError "the enclosing root was not distinguished")
   unless root == "wrong argument or capture for window" do throw (IO.userError root)
+
+/-- The lengths are slots 1 and 2. The constructor reads both, and
+the operation table must not treat either one as a window operand. -/
+private def segments : SuppliedCallStates.Prog :=
+  let word := Kernel.Ty.u64
+  { what := "construct segments from an interior range"
+    text := FirstCaseCorners.textOf [
+      "fn main() -> status: std::process::ExitStatus pure {",
+      "  let sizes = box_array_filled::<u64>(count: 3_u64, value: 2_u64);",
+      "  let built = box_segments_filled::<u64>(lengths: &sizes.inner[1_u64..3_u64], value: 7_u64);",
+      "  return std::process::exit_status(code: 7_u8);", "}"]
+    picks := [("box_array_filled", [word], []), ("box_segments_filled", [word], [])]
+    tys := [("sizes", .owned (SuppliedCallStates.boxed (.prelude "Array" [word]))),
+      ("built", .owned (SuppliedCallStates.boxed (.prelude "Segments" [word])))]
+    env := SuppliedCallStates.ends 0 7 }
+
+#eval FirstCaseCorners.expectNone segments.what <|
+  CallForms.check (segments.linked.map (·.code)) segments.env 7
+    [("std::process::exit_status", [CallForms.codeV 7])]
+
+#eval SuppliedCallStates.report "read-only lengths" [segments]
+
+private def inspectLengths (p : SuppliedCallStates.Prog) : Except String Unit := do
+  let some l := p.linked | throw "missing link"
+  let some decl := l.src.fn? "main" | throw "missing main"
+  let c := p.sym l
+  let ks := p.carried_ l c (p.run l)
+  let read := fun (k : FactsCarry) (f : Frame SourcePt) =>
+    let a := arrivalRead p.setting ValidityDigest.ofTrace referentBinding (some k.records) [] f k.prev
+    (a, witnessValuation l.src a f.act f.point ((k.wits.lookup f.act).getD { last := f.point }))
+  for (k, i) in ks.zipIdx do
+    let some f := atPoint k.prev | continue
+    if f.point.fn != "main" then continue
+    let rest := ks.drop (i + 1)
+    let some (later, g, j) := rest.zipIdx.findSome? (fun (next, j) =>
+      (atPoint next.prev).bind fun g => if g.act == f.act then some (next, g, j) else none) | continue
+    let [edge] := (symEdgesOf l.prm (p.stateParams l) l.src decl f.point).filter
+        (fun e => e.dst == g.point) | throw "missing main edge"
+    let some call := edge.call | continue
+    let some linked := l.src.linked.lookup call.info.callee | continue
+    let some op := linked.operation | continue
+    if op != "box_segments_filled" then continue
+    let some (param, .rangeRef, .run false ty) := linked.params.head? | throw "wrong range mode"
+    unless param == "lengths" && ty == Kernel.Ty.u64 &&
+        linked.effects == [(false, "lengths", { path := [] })] do
+      throw "expected a read of the lengths alone"
+    let some st := Kernel.stateAt c p.derives (SPt.of f.point) | throw "missing main state"
+    let (a, v) := read k f
+    let (_, before, b, w) ← ReferentVersions.cuts (recordedWith (σ := p.setting) ValidityDigest.step)
+      "main" (read later g).2 st a v edge.acts
+    let memo := evalAll p.setting w before
+    let some ref := call.info.refs.lookup "lengths" | throw "missing reference argument"
+    let [t] := (tableCall before call.info op).targets | throw "missing range target"
+    let some (.range _ es _) := contentIn memo (before.canon ref) | throw "missing evaluated range"
+    let some base := w.place t.src.root | throw "missing array owner"
+    let cells := [1, 2].map fun i => base.below ([0] ++ Layout.slotPath i)
+    unless es == cells && t.src.ref == before.canon ref && t.target.selected w memo &&
+        (t.place w memo).isNone && (callPlaces p.setting before call.info w b.store).isEmpty do
+      throw "wrong slots, window operand or writes"
+    let some (last, callee) := (rest.take j).reverse.findSome? (fun h => (atPoint h.prev).map (h.prev, ·))
+      | throw "missing constructor frame"
+    let some (.ok store _ (.ret [built])) := SuppliedCallStates.rowOf l last [] callee
+      | throw "missing constructor result"
+    let expected := rebox (.fullArray (List.replicate 3 (u64V 2)))
+    unless b.store.get? base == some (.owned expected) &&
+        built == rebox (L3.segmentsMake [2, 2] (.int 64 false 7)) &&
+        store.get? base == b.store.get? base do throw "wrong segments or modified lengths"
+    return ()
+  throw "missing segment construction"
+
+#eval show IO Unit from do
+  if let .error why := inspectLengths segments then throw (IO.userError why)
 
 end WindowSelections
