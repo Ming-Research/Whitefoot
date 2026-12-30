@@ -1729,6 +1729,7 @@ import Whitefoot.Safety
 import Whitefoot.FrameSlot
 import Whitefoot.FrameHistory
 import Whitefoot.FrameRetirement
+import Whitefoot.ReturningFrame
 import Whitefoot.GuardAllocation
 import Whitefoot.GuardDispatch
 import Whitefoot.SafetyMachine
