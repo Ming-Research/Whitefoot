@@ -1,5 +1,6 @@
 import Whitefoot.CallProof.CopyOrigins
 import Whitefoot.CallProof.PhysicalLaunch
+import Whitefoot.CallProof.MemberHistory
 
 /-! # The image of the listed ancestor in an inherited copy [PAR-4, WAIT-2] -/
 
@@ -130,6 +131,28 @@ theorem selected_ancestor {Q : Type} {views : SourcePt → SiteView Q}
   obtain ⟨q, actual, above, path⟩ := listed_image whole image
   exact ⟨original, q, at_, ⟨original, at_, actual⟩, ov_covers_trans above cover, path, actual⟩
 
+theorem LayerRecord.write_selection {Q T : Type} [DecidableEq T]
+    {view : LaunchReading SourcePt Q T} {end_ now : Machine SourcePt}
+    {st : Strand SourcePt} {g : Frame SourcePt} {members cells next}
+    {y s : StrandId} {k : MemberKey} {a : Access}
+    (record : LayerRecord c env view end_ m now g y s k a)
+    (reach : Reaches c env (Machine.start c) m) (site : AtSite c m st g members cells next)
+    (write : a.writes = true) (out : ¬ OwnRoot y a.place.root) :
+    ∃ u ∈ ((view.views g.point).member k.index).accesses, u.own = false ∧ u.use.writes = true ∧
+      (u.place = none ∨ ∃ key original q, u.place = some key ∧
+        launchDenotes view m g k.index key original ∧
+        physical c view.views (launchDenotes view) m g k.index key q ∧ q.covers a.place = true ∧
+        q.path = original.path ∧
+        Physical.Image st.redirect (Physical.Ordinary (view.views g.point) cells.length k.index key) original q) := by
+  obtain ⟨_, u, mem, own, writes, hit⟩ := (record.actual.ofWrite write).resolve_left out
+  refine ⟨u, mem, own, writes write, ?_⟩
+  rcases hit with unknown | ⟨key, p, place, selected, cover⟩
+  · exact .inl unknown
+  obtain ⟨original, q, data⟩ := selected_ancestor (views := view.views) (den := launchDenotes view)
+    reach site selected cover
+  exact .inr ⟨key, original, q, place, data⟩
+
+#print axioms LayerRecord.write_selection
 #print axioms selected_ancestor
 #print axioms whole_redirects
 #print axioms listed_image

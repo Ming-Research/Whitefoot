@@ -144,6 +144,28 @@ theorem prior_edits {c : Started SiteCode} {env : Env} {p : Nat} {r : Root}
       subst u
       exact .refl
 
+/-- A put below an empty binding cannot initialize it. Only a
+whole-root write in a completed turn can invalidate emptiness. -/
+theorem empty_before_definition {r : Root} {S : Store}
+    (edits : FrameStep.Edits (PriorPut ms j t) r S (ms t).store)
+    (empty : S.root? r = none)
+    (first : ∀ i h v b e, j < i → i < t → MadeAt ms i h v b e → e.writes = true →
+      e.place.root = r → e.place.path ≠ []) : (ms t).store.root? r = none := by
+  suffices kept : ∀ U, FrameStep.Edits (PriorPut ms j t) r S U → U.root? r = none from
+    kept _ edits
+  intro U changes
+  induction changes with
+  | refl => exact empty
+  | same _ eq ih => exact eq.trans ih
+  | @put _ _ q _ _ prior root put ih =>
+    obtain ⟨i, h, v, b, e, after, lt, made, writes, place⟩ := prior
+    cases path : q.path with
+    | nil => exact (first i h v b e after lt made writes (by rw [place, root]) (by rw [place, path])).elim
+    | cons i rest =>
+      obtain ⟨_, _, _, held, _⟩ := FrameStep.put_cons path put
+      rw [root, ih] at held
+      cases held
+
 variable {T : Type} {tc : TypeCells T} {ty : T} {p : Place} {S U : Store}
 
 /-- The path of a descriptor stops at the storage before reading the
@@ -184,6 +206,7 @@ theorem protected_type {A : Place → Option Held → Prop} {v v' : Owned} {want
     have keeps := same q rfl (fun _ h => Protected.above (l := [i]) (eq ▸ h))
     exact .inr ⟨word, base, i, storage, path, bound, keeps.symm.trans at_, elem, plain⟩
 
+#print axioms empty_before_definition
 #print axioms shortest_write
 #print axioms shortest_protects
 #print axioms live_type_along
