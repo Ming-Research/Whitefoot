@@ -370,10 +370,12 @@ namespace Keeps
 variable {code : SiteCode} {roots : List String} {prm : RowParams} {src : Source}
   {pt : SourcePt} {a : ActId} {fn : SourceFn} {pi : PosInfo}
 
-theorem zero (homes : Homes roots a pt)
+variable {owner : SourcePt}
+
+theorem zero (homes : Homes roots a owner)
     (ok : ReferenceControls.statement prm src pt.fn fn pt.pos pi = true)
     (checked : writesChecked code roots prm src pt.pos pi = true) (start : pt.phase = 0) :
-    Keeps code pt.inside a (stmtRow (fun q _ => q) prm src posInfo pt a fn pi) := by
+    Keeps code owner.inside a (stmtRow (fun q _ => q) prm src posInfo pt a fn pi) := by
   unfold ReferenceControls.statement at ok
   simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, Option.isNone_iff_eq_none] at ok
   have low : ¬ leavePhase 0 ≤ 0 := by decide
@@ -413,11 +415,11 @@ theorem zero (homes : Homes roots a pt)
     intro h
     repeat' first | exact outside _ | exact finish _ | split
 
-theorem ordinary (homes : Homes roots a pt)
+theorem ordinary (homes : Homes roots a owner)
     (ok : ReferenceControls.statement prm src pt.fn fn pt.pos pi = true)
     (checked : writesChecked code roots prm src pt.pos pi = true)
     (stage : ReferenceControls.phase pt.phase = true) :
-    Keeps code pt.inside a (stmtRow (fun q _ => q) prm src posInfo pt a fn pi) := by
+    Keeps code owner.inside a (stmtRow (fun q _ => q) prm src posInfo pt a fn pi) := by
   simp only [ReferenceControls.phase, Bool.or_eq_true, beq_iff_eq] at stage
   rcases stage with (start | first) | second
   · exact zero homes ok checked start
@@ -427,8 +429,117 @@ theorem ordinary (homes : Homes roots a pt)
       show leavePhase 1 - leavePhase 0 = 1 from rfl]
     exact edgeKeeps
 
+theorem source (homes : Homes roots a owner)
+    (ok : ReferenceControls.statement prm src pt.fn fn pt.pos pi = true)
+    (checked : writesChecked code roots prm src pt.pos pi = true)
+    (known : src.fn? pt.fn = some fn) (info : posInfo fn pt.pos = some pi)
+    (plain : pt.caller = none) (stage : ReferenceControls.phase pt.phase = true) :
+    Keeps code owner.inside a (sourceRowOf prm src posInfo pt a) := by
+  have conditions := ok
+  simp only [ReferenceControls.statement, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq,
+    Option.isNone_iff_eq_none] at conditions
+  have moves := conditions.1.1.1.1.1
+  have kind : pi.stmt.prod ≠ "return_stmt" := by
+    rcases conditions.2 with (bind | set) | test
+    · rw [bind.1.1.1]; decide
+    · rw [set.1.1.1]; decide
+    · rw [test.1.1.1]; decide
+  have list : listStage? prm src pt.fn pi.stmt pt.phase = none := by
+    simp [listStage?, kind]
+  simp only [sourceRowOf, sourceRowWith, plain, known, info, list, moves]
+  exact ordinary homes ok checked stage
+
+#print axioms source
 #print axioms zero
 #print axioms ordinary
 
 end Keeps
+end Kernel.ReferenceRoots
+
+namespace Kernel.ReferenceRoots
+
+def memberWrites (code : SiteCode) (roots : List String) : Bool :=
+  code.sites.all fun s => (code.base.source.fn? s.fn).any fun fn =>
+    s.solo.all fun member => (member.positions fn).all fun p =>
+      (posInfo fn p).all (writesChecked code roots code.marking.base.params code.base.source p)
+
+namespace Keeps
+
+variable {code : SiteCode} {roots : List String} {pt : SourcePt} {v : MemberAt}
+  {a : ActId} {fn : SourceFn}
+
+theorem memberRow (rows : code.hasRunRows = true)
+    (tested : ReferenceControls.checked code = true) (checked : memberWrites code roots = true)
+    (homes : Homes roots a pt) (point : pt.RunPoint code) (inside : pt.inside = some v)
+    (known : code.base.source.fn? pt.fn = some fn) (stage : ReferenceControls.Allowed code pt) :
+    Keeps code pt.inside a (code.marking.plainRow {pt with caller := none} a) := by
+  have noLoop : code.marking.isLoop pt.fn pt.pos = false := by
+    cases h : code.marking.isLoop pt.fn pt.pos with
+    | false => rfl
+    | true =>
+      obtain ⟨s, mem, test⟩ := List.any_eq_true.mp h
+      have form := eq_of_beq (Bool.and_eq_true_iff.mp (List.all_eq_true.mp rows s mem)).1
+      simp [form] at test
+  have found : code.marking.base.source.fn? pt.fn = some fn := known
+  unfold SiteCode.plainRow
+  simp only [found, noLoop, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+  split
+  · exact edgeKeeps
+  · rename_i notLeave
+    cases info : posInfo fn pt.pos with
+    | none =>
+      simp only [sourceRowOf, sourceRowWith, found, info]
+      exact outside _
+    | some pi =>
+      have ok := ReferenceControls.atMember tested point inside known info
+      obtain ⟨⟨s, mem, name, member, here, region, _⟩, same, within, _⟩ := point v inside
+      have check := List.all_eq_true.mp checked s mem
+      rw [name, same, known, Option.any_some] at check
+      have pos : pt.pos ∈ member.positions fn := by
+        apply List.mem_filter.mpr
+        exact ⟨mem_bodyPositions_of_info info, List.isPrefixOf_iff_prefix.mpr (by rw [region]; exact within)⟩
+      have actual := List.all_eq_true.mp (List.all_eq_true.mp check member here) pt.pos pos
+      rw [info, Option.all_some] at actual
+      apply source (pt := {pt with caller := none}) homes ok actual known info rfl
+      rcases stage with ordinary | ⟨leave, group⟩
+      · exact ordinary
+      · exact (notLeave (Bool.and_eq_true_iff.mpr ⟨beq_iff_eq.mpr leave, group⟩)).elim
+
+end Keeps
+
+theorem Stored.member {c : Started SiteCode} {env : Env} {m : Machine SourcePt} {L : Ledger}
+    {t : Strand SourcePt} {f : Frame SourcePt} {fs : List (Frame SourcePt)} {store : Store}
+    {evs : List RowEvent} {ctl : Control SourcePt} {roots : List String} {v : MemberAt}
+    (ok : ReferenceRun c.code) (tested : ReferenceControls.checked c.code = true)
+    (checked : memberWrites c.code roots = true) (homes : Homes roots f.act f.point)
+    (past : Followed c env m L) (before : Stored c.code m.store)
+    (run : Launch.Running c env m t f fs store evs ctl)
+    (away : c.code.siteAt f.point = none) (role : f.point.caller = some (.member v))
+    (ordinary : f.point.phase ≠ memberReturnPhase) : Stored c.code store := by
+  have facing : f ∈ t.facing := by
+    unfold Strand.facing
+    rw [run.mode, run.frames]
+    exact List.mem_cons_self
+  have mem := List.mem_of_find?_eq_some run.lookup
+  have stage := ReferenceControls.reached ok tested past run.live t mem f facing
+  have inside : f.point.inside = some v := by simp [SourcePt.inside, role]
+  have point := (ok.running past run).1
+  obtain ⟨origin, same, _⟩ := point v inside
+  have member := origin.hasMember ok.rows
+  obtain ⟨_, _, _, _, _, _, fn, found, _⟩ := origin
+  rw [same] at found
+  have keep := Keeps.memberRow ok.rows tested checked homes point inside found (stage v role ordinary)
+  have direct : t.reach.redirect = [] := by
+    rw [ReplayPlaces.redirectOf]
+    exact SiteCode.noAccumulations.redirects ok.direct past.reached t mem
+  have row := run.row
+  change execRow t.reach (c.code.rowAt f.point f.act) m.store [] = .ok store evs ctl at row
+  simp [SiteCode.rowAt, away, role, member, ordinary] at row
+  apply keep (acc := []) (evs := evs) (ctl := ctl) direct before
+  rw [relocated, inside]
+  exact row
+
+#print axioms Keeps.memberRow
+#print axioms Stored.member
+
 end Kernel.ReferenceRoots

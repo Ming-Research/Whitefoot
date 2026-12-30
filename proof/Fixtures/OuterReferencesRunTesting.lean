@@ -411,6 +411,27 @@ def borrowAt (code : SiteCode) (pos : SPos) : Option String := do
 #print axioms reboundFiveHomes
 #print axioms indexedHomes
 
+set_option maxRecDepth 16384 in
+theorem reboundFourWrites : ReferenceRoots.memberWrites (rebound 4).code reboundRoots = true :=
+  by decide +kernel
+
+set_option maxRecDepth 16384 in
+theorem reboundFiveWrites : ReferenceRoots.memberWrites (rebound 5).code reboundRoots = true :=
+  by decide +kernel
+
+set_option maxRecDepth 16384 in
+theorem indexedWrites : ReferenceRoots.memberWrites indexed.code indexedRoots = true :=
+  by decide +kernel
+
+-- Omitting the root of the new binding must reject the assignment,
+-- including when the write is nested under a conditional.
+#guard !(ReferenceRoots.memberWrites (rebound 5).code [binderName "x" [0]])
+#guard !(ReferenceRoots.memberWrites indexed.code [binderName "i" [1]])
+
+#print axioms reboundFourWrites
+#print axioms reboundFiveWrites
+#print axioms indexedWrites
+
 theorem reboundFourRun : ReferenceRun (rebound 4).code :=
   ⟨reboundFourChecks, reboundFourRows, reboundFourNested, reboundFourLocal, reboundFourDirect, entries (rebound 4)⟩
 
