@@ -72,9 +72,10 @@ theorem unmade_last (h : R.run.Reached m) (absent : m.obj? o = none) {r : Root} 
       cases k with
       | shared | word => exact admits.elim
       | frozen =>
-        obtain ⟨i, y, _, get, kind⟩ := admits
-        rw [((StartState.realized h.1).objects i y get).1] at kind
-        cases kind
+        obtain ⟨j, y, eq, get, _⟩ := admits
+        have missing := absent_before (Realized.run_at.mp h.2.2.1) (.refl _) absent
+        rw [eq, Machine.start_obj?_of_get get] at missing
+        cases missing
     exact ⟨fun q mem => apart q (.inl mem), fun q mem => apart q (.inr mem)⟩
   intro x y src reach _ before step r i ts b last
   by_cases strand : ∃ id, src = .strand id
