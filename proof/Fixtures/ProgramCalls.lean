@@ -1015,6 +1015,8 @@ namespace Kernel.ReadProgram.Fixtures
 
 def directEntries := bundle
   ("fn fill(entries: &Entries<u8>, keys: &KeySet) -> result: u64 reads(entries), writes(keys) {\n" ++
+   "  let names = array_filled::<u8, 2>(value: 97_u8);\n" ++
+   "  key_set_insert(keys: keys, key: &names[0_u64..1_u64]);\n" ++
    "  return entries^.len;\n}\n" ++
    "fn call(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: u64 reads(m), writes(keys) {\n" ++
    "  return fill(entries: &m^[keys^], keys: keys);\n}\n" ++
@@ -1059,7 +1061,10 @@ def directSelection (src : SourceProgram) (tail : Bool) : Option Bool := do
     eff5Check atCall callee site == (if tail then none else some ⟨⟨false, keys⟩, ⟨true, keys⟩⟩)
 
 #guard directSelection directEntries false == some true
-#guard callVerdicts directEntries == some ["EFF-5 fill(entries: &m^[keys^], keys: keys);"]
+#eval Kernel.Modules.Fixtures.Forms.demand <|
+  let got := callVerdicts directEntries
+  if got == some ["EFF-5 fill(entries: &m^[keys^], keys: keys);"] then []
+  else [s!"direct entries: {reprStr got}, unread {reprStr (unreadIn directEntries)}"]
 #guard directSelection incomingEntries true == some true
 #guard callVerdicts incomingEntries == some []
 
