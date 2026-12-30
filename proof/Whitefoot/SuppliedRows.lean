@@ -28,9 +28,11 @@ def eventRowPresent (bodies : OwnProgram T) (e : Ev T) : Bool :=
 The selected implementation can have another number. -/
 def suppliedEvent [TypeSys T] (tc : TypeCells T) (bodies : OwnProgram T) (prog : Prog T K)
     (states : String → Nat → OverlapAt T) (vm : ViewMap) (fn : Nat)
-    (c : Ctx T) (st : AState T) (e : Ev T) : Bool :=
-  bodies[fn]? == some c.body && ((c.body.nodes[c.node]?).bind (·.evs.getLast?)) == some e &&
-  eventRowPresent bodies e &&
+    (pr : Nat → Query T → Bool) (j : Nat) (st : AState T) : Bool := Id.run do
+  let some body := bodies[fn]? | return false
+  let some e := (body.nodes[j]?).bind (·.evs.getLast?) | return false
+  let c : Ctx T := { tc, pr, body, node := j }
+  return eventRowPresent bodies e &&
   (match e with
    | .start k .. => (boundaryOf prog (vm.name k)).any fun b =>
        b.params.all (·.mode == .owned) && (eff1Check b.params b.row).isNone

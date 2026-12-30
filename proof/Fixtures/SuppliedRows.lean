@@ -103,7 +103,7 @@ private def staticCall (p : SuppliedCallStates.Prog) (site : CallSite) (formal :
   let states := (callerView p).states
   let c : Ctx Ty := { tc := p.input.cells, pr := fun _ _ => false, body := caller, node := 0 }
   suppliedRowsAgree [caller, callee] fs states names (fun _ => LinkedRegions.view p.input) &&
-    suppliedEvent c.tc [caller, callee] fs states names 0 c { live := locals.map Prod.fst } event
+    suppliedEvent c.tc [caller, callee] fs states names 0 c.pr c.node { live := locals.map Prod.fst }
 
 private def appendBody (b : Boundary Ty RelClause) : Body Ty :=
   { params := b.bodyParams, results := b.results
