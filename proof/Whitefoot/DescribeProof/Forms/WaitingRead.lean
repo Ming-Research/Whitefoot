@@ -22,6 +22,20 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
   {original inputs : SValuation → Prop} {callers : List (Frame SourcePt)}
   {o : ObjId} {hd : Atomic} {next : SourcePt}
 
+private theorem valid_after_handle {σ : StateSetting} {act : ActId}
+    {before after : State σ} {a b : ArrivalAt σ} {events : List RowEvent} {p : Place}
+    (quiet : ∀ e ∈ events, e.IsRead)
+    (left : ValidOn m s act [] (events ++ [.access {kind := .read, place := p} none]) before a after b)
+    (valid : ValidAs m s act [] before a) : ValidAs m s act [] after b := by
+  have reads : ∀ e ∈ events ++ [RowEvent.access {kind := .read, place := p} none], e.IsRead := by
+    intro e he
+    rcases List.mem_append.mp he with h | h
+    · exact quiet e h
+    · rw [List.mem_singleton.mp h]
+      rfl
+  exact (validAs_reads (acc := []) reads).mp (left.2 valid)
+
+set_option maxHeartbeats 1000000 in
 /-- The acts that read the handles still to come are taken one handle after
 another, each from an arrival with the machine's store. -/
 private theorem reads_taken (h : DescribePremises w permits src env start received)
@@ -82,13 +96,7 @@ private theorem reads_taken (h : DescribePremises w permits src env start receiv
       refine ih (n + 1) (fun t there => inside t (List.mem_cons_of_mem _ there)) rest
         (along.step taken (places_stay taken rootless)) (same.trans store) ?_ edge
       rw [State.applyAll_append]
-      refine (validAs_reads (acc := []) (evs := events ++
-        [.access {kind := .read, place := place.place.redirectBy st.reach.redirect} none]) ?_).mp (left.2 valid)
-      intro e he
-      rcases List.mem_append.mp he with h1 | h2
-      · exact quiet e h1
-      · rw [List.mem_singleton.mp h2]
-        rfl
+      exact valid_after_handle quiet left valid
     · cases read
 
 /-- The reads of all the handles. -/
