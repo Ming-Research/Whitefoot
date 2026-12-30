@@ -1,4 +1,5 @@
 import Fixtures.MemberProbe
+import Whitefoot.CallProof.FrameNames
 import Whitefoot.CallProof.MemberFrozen
 import Whitefoot.SiteLaunches
 
