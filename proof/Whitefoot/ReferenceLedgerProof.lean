@@ -205,6 +205,52 @@ theorem runMember_bound_source {fn : String} {f : SourceFn} {inside : Option Mem
 
 #print axioms runMember_bound_source
 
+/-- At a let or give, trace an owned type back through the two
+initializer forms admitted by isReference. A borrow cannot produce it.
+An alias must have read that very owned type in the earlier environment. -/
+theorem SiteTypes.ownedReferenceInput {d : SiteTypes} {prm : RowParams} {src : Source}
+    {caller : String} {env : List (String × MT)} {f : SourceFn} {q : SPos}
+    {fuel : Nat} {e : Tree} {ty : Ty}
+    (input : (match e.kids with
+      | [.node "atom" [.node "borrow_expr" _]] => true
+      | [.node "atom" [.node "place" [.node "pbase" [.leaf y]]]] =>
+        ((scopeAt f q).lookup y.text).any fun n => isReference f fuel n
+      | _ => false) = true)
+    (owned : d.expr prm src caller env e = some (.owned ty)) :
+    ∃ y n, (scopeAt f q).lookup y = some n ∧ isReference f fuel n = true ∧
+      env.lookup y = some (.owned ty) := by
+  have atom : ∀ ks, e.kids = [.node "atom" ks] →
+      atomTyWith d.base.field env (.node "atom" ks) = some (.owned ty) := by
+    intro ks shape
+    simpa only [SiteTypes.expr, instanceOf?, shape, exprTyWith] using owned
+  split at input
+  · rename_i args shape
+    have read := atom _ shape
+    cases args with
+    | nil => cases read
+    | cons a rest =>
+      cases rest with
+      | nil => cases read
+      | cons place tail =>
+        cases tail with
+        | nil =>
+          change ((placeTyWith d.base.field env place).bind fun t =>
+            match t with
+            | .owned u => some (MT.ref (RefKind.ofReferent u))
+            | .ref _ | .unread _ => none) = some (.owned ty) at read
+          cases h : placeTyWith d.base.field env place with
+          | none => rw [h] at read; cases read
+          | some t => rw [h] at read; cases t <;> cases read
+        | cons b more => cases read
+  · rename_i y shape
+    cases atName : (scopeAt f q).lookup y.text with
+    | none => simp [atName] at input
+    | some n =>
+      exact ⟨y.text, n, atName, by simpa [atName] using input, atom _ shape⟩
+  · contradiction
+
+#print axioms SiteTypes.ownedReferenceInput
+
 /-- A name on a permitted member's hand-back list that is not
 declared inside must have been classified as owned by the site table.
 This isolates the remaining type agreement obligation. -/
