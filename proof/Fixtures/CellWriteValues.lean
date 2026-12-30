@@ -1,4 +1,5 @@
-import Whitefoot.ConcurrencyProof.CellWriteValues
+import Whitefoot.ConcurrencyProof.CellDelivery
+import Whitefoot.ConcurrencyProof.CellWriteback
 
 /-! # Access records and the contents left by a row [EXEC-3, PAR-4] -/
 
@@ -45,5 +46,50 @@ theorem noEdit (w : Option Held) :
     ¬ Kernel.CellWriteValues.Installs unchanged initial { access with claim := true } w := by
   rintro ⟨_, _, _, impossible, _⟩
   cases impossible
+
+theorem directMark :
+    CellDelivery.Exact target [record] ∧ (after 7).get? target = some (value 7) :=
+  CellDelivery.mark (r := {}) (p := target) (s := initial) (finish := Control.goto (0 : Nat))
+    (ctl := .goto 0) (v := .int 64 false 7) rfl rfl
+
+def child : Access := { access with place := ⟨target.root, [0]⟩ }
+def takeOld : Access := { access with kind := .consume }
+
+theorem childOnly : ¬ CellDelivery.Exact target [.access child none] := by
+  intro exact_
+  have eq := (exact_ child (List.mem_singleton_self _) rfl rfl).1
+  cases congrArg Place.path eq
+
+theorem consumed : ¬ CellDelivery.Exact target [.access takeOld none] := by
+  intro exact_
+  exact (exact_ takeOld (List.mem_singleton_self _) rfl rfl).2 rfl
+
+def marked : CellPart := ⟨0, [], target, .mark (.int 64 false 7)⟩
+def childAct : ActId := ([1], 0)
+def waiting : Machine Nat := { store := { initial with acts := [([], 0), childAct] } }
+
+def written : Machine Nat :=
+  { waiting with store := waiting.store.setRoot (marked.copy childAct).root (some (value 7)) }
+
+theorem writeback {n : Machine Nat} (run : reduceCell written [] {} [childAct] marked = .ok n) :
+    written.store.put target (some (value 7)) = some n.store := by
+  rcases Kernel.CellWriteValues.reduced (T := fun _ v => v = .int 64 false 7) rfl run with
+    ⟨_, absent, _⟩ | ⟨v, rfl, put⟩
+  · change true = false at absent
+    cases absent
+  · exact put
+
+#guard (match reduceCell written [] {} [childAct] marked with
+  | .ok n => n.store.get? target
+  | .error _ => none) == some (value 7)
+
+#guard (match reduceCell waiting [] {} [childAct] marked with
+  | .ok n => n.store.get? target
+  | .error _ => none) == some (value 0)
+
+theorem wrongWidth :
+    ¬ Kernel.CellWriteValues.Inputs (fun _ v => v = .int 8 false 7) {} [childAct] waiting.store marked := by
+  change ¬ (Owned.int 64 false 7 = .int 8 false 7)
+  decide
 
 end CellWriteValues
