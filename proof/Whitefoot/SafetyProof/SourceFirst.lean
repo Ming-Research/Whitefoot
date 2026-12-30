@@ -1,3 +1,4 @@
+import Whitefoot.SuppliedConditions
 import Whitefoot.SafetyProof.FirstCopies
 import Whitefoot.SafetyProof.FirstDestination
 import Whitefoot.SafetyProof.FirstScope
@@ -41,6 +42,31 @@ def CutOperands (R : Reader) (src : SourceProgram)
 variable {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
   {env : Env} {permits : HostPermits} {m u b : Machine SourcePt} {s y : StrandId} {k : MemberKey}
   {child : Strand SourcePt} {f : Frame SourcePt}
+
+/-- Use the declaration of the resolved call and compare its passed
+references with the reader at the store left by this very prefix. -/
+theorem Edge.hostOperands
+    (edge : Edge (R.started src start received) env (R.judges src) (R.views src) m u b s y k)
+    (lookup : b.strand? y = some child) (frames : child.frames = [f])
+    {fn args dest ps q t events}
+    (path : RowPrefix child.reach (Code.rowAt (R.started src start received) f.point f.act) b.store
+      (.finish (.host fn args false dest ps q)) t events)
+    (decls : DeclarationsAgree R src) (agree : HostArgumentsAgree R src env start)
+    {caller offset target writes ends}
+    (found : (R.params src).target caller offset = some target)
+    (kind : target.kind = .host fn writes ends)
+    (passed : ∀ sig ty written d, DeclarationAgrees R src target sig ty written d →
+      ∃ params targets, HostPassed (R.setting src) sig args ps params targets ∧
+        HostSlots (R.setting src) child (child.reached dest) ty targets t) :
+    CutOperands R src child f t (.finish (.host fn args false dest ps q)) := by
+  obtain ⟨sig, ty, written, d, declared, _, agreement⟩ := decls caller offset target found
+  have name := (agreement.host fn writes ends kind).1
+  rw [← name] at declared
+  obtain ⟨params, targets, actual, slots⟩ := passed sig ty written d agreement
+  have selected := (agree b y child f t events fn args false dest ps q sig ty written
+    (edge.runningFrom lookup frames) ((CutRow.path_runs path).trans (by rw [execRow]))
+    declared params targets actual).2
+  exact ⟨sig, ty, written, targets, declared, selected, actual.2.2.2.2, slots⟩
 
 private theorem Edge.handleWrite
     (edge : Edge (R.started src start received) env (R.judges src) (R.views src) m u b s y k)
@@ -187,7 +213,8 @@ def FirstInputs (w : Witness R) (src : SourceProgram) (start : EntryStart) (rece
     SourceBatch (R.started src start received) (ms j) b st g es cs q →
     Layers (R.started src start received) env (R.judges src) (R.views src) ms p j y →
     LaunchInputs w src start received run L ∧
-    (BirthValues w src start received run L →
+    (Edge (R.started src start received) env (R.judges src) (R.views src) m (ms j) b st.id y k →
+      BirthValues w src start received run L →
       (R.judges src).obligations
         ((viewsAt (R.started src start received) (R.views src) m k.origin k.site).member k.index) = .proved →
       ∀ child f, b.strand? y = some child → child.frames = [f] →
@@ -218,12 +245,13 @@ theorem sourceFirst (w : Witness R) (accepted : R.Accepts src) (base : R.Trusted
   obtain ⟨ms,p,j,run,last,lt,cut,post⟩ := edge.history
   subst u
   have app := edge.firstAt run last lt rfl post proved
-  have done := app fun st g es cs q _ L batch layers answer child f lookup frames => by
+  have done := app fun st g es cs q starter L batch layers answer child f lookup frames => by
     obtain ⟨init, localCuts⟩ := inputs ms p j run last post st g es cs q L batch layers
     have values := launchValues w accepted base run L init
     apply edge.frameInputs base roots checks tells formed members lookup frames
     intro row t events path
-    have operands := localCuts values answer child f lookup frames row t events path
+    have operands := localCuts (by rw [starter]; exact edge) values answer child f lookup frames
+      row t events path
     subst b
     exact sourceCut L batch formed lookup frames path operands
   obtain ⟨layers,st,g,es,cs,q,child,f,n,_,L,batch,look,frames,act,point,runFirst⟩ := done
@@ -233,6 +261,7 @@ theorem sourceFirst (w : Witness R) (accepted : R.Accepts src) (base : R.Trusted
 
 end Kernel.MemberEntry
 
+#print axioms Kernel.MemberEntry.Edge.hostOperands
 #print axioms Kernel.MemberEntry.sourceCut
 #print axioms Kernel.MemberEntry.sourceFirst
 

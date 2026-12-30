@@ -38,7 +38,7 @@ variable {R : Reader} {src : SourceProgram} {start : EntryStart} {received : sta
   {env : Env} {permits : HostPermits} {m u b : Machine SourcePt} {s y : StrandId} {k : MemberKey}
   {child : Strand SourcePt} {f : Frame SourcePt}
 
-private theorem Edge.runningFrom
+theorem Edge.runningFrom
     (edge : Edge (R.started src start received) env (R.judges src) (R.views src) m u b s y k)
     (lookup : b.strand? y = some child) (frames : child.frames = [f]) :
     RunningFrom (R.code src) env (R.startOf src start) b y child f := by
