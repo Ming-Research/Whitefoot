@@ -875,6 +875,7 @@ import Whitefoot.OwnProofs.CaptureDelayed
 import Whitefoot.OwnProofs.CaptureHostEdits
 import Whitefoot.OwnProofs.CaptureHostNow
 import Whitefoot.OwnProofs.CaptureHostTurns
+import Whitefoot.OwnProofs.CaptureImmediate
 import Whitefoot.OwnProofs.CaptureJoinResults
 import Whitefoot.OwnProofs.CaptureLocal
 import Whitefoot.OwnProofs.Continuing
