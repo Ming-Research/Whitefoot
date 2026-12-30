@@ -37,6 +37,11 @@ difference could be runner noise, repeat the pair in reverse order before
 claiming a saving. A faster fixture path alone does not establish a
 shorter full proof run.
 
+If one indivisible case accounts for nearly all elapsed time, test isolation
+only for its distinct benefit. After building both shards, an edit to the
+other cases should rebuild their shard without reevaluating the outlier.
+Report that edit separately from a rebuild of both shards.
+
 ## Prior evidence
 
 [The counterexample-file study](lean-counterexample-files.md) found that
@@ -44,3 +49,56 @@ shorter full proof run.
 the normal build time. Use Lake build targets here. The older MemberClauses
 durations supplied with the item are leads. This comparison uses fresh
 GitHub readings and reports the actual CPU beside each result.
+
+## Original build and case readings
+
+[Run 52748858482](https://github.com/Ming-Research/Whitefoot/actions/runs/52748858482)
+tested `e2e8131890231a5e8960a0ff07fc019fd2ca90e8` on a hosted Intel Xeon
+Platinum 8573C with four logical CPUs, Lean 4.35.0. No Lake cache was
+restored. Preparing the imports took 337.46 s. The original fixture took
+1,610 s in Lake and 1,611.41 s for the build command, including 0.32 s
+reported separately for the immediate import's native object and library.
+The instrumented module took 1,673 s in Lake and 1,673.65 s for the command,
+with the imports already built. Both commands exited 0. The job lasted
+3,659 s. Queue duration is unavailable in the returned job log.
+
+| Case | Source (ms) | Solo code (ms) | Outstanding obligations (ms) | Total (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| shiftQuotient true | 1 | 14 | 174 | 189 |
+| quotientChain true | 1 | 9 | 54 | 64 |
+| unary iabs true | 1 | 7 | 45 | 53 |
+| unary ineg true | 1 | 7 | 18 | 26 |
+| guardCases true | 1 | 6 | 77 | 84 |
+| remainder true | 1 | 9 | 215 | 225 |
+| power true false | 1 | 9 | 61 | 71 |
+| power true true | 1 | 9 | 66 | 76 |
+| shiftQuotient false | 1 | 13 | 392 | 406 |
+| quotientChain false | 1 | 8 | 125 | 134 |
+| unary iabs false | 1 | 7 | 35 | 43 |
+| unary ineg false | 1 | 6 | 26 | 33 |
+| guardCases false | 1 | 7 | 79 | 87 |
+| remainder false | 1 | 10 | 1669360 | 1669371 |
+| power false false | 1 | 9 | 97 | 107 |
+| power false true | 1 | 9 | 94 | 104 |
+| checkedDomain 0 | 1 | 7 | 33 | 41 |
+| checkedDomain 1 | 1 | 7 | 45 | 53 |
+| checkedDomain 2 | 1 | 6 | 56 | 63 |
+| third family round | 1 | 11 | 458 | 470 |
+| division domain | 1 | 3 | 7 | 11 |
+| index bound | 1 | 6 | 31 | 40 |
+
+The 22 measured calls total 1,671.751 s, of which the 21 others total
+2.380 s. The 62.24 s command difference between builds is much larger than
+the full cost of those 21 cases. It does not affect identification of the
+outlier, but limits any claim of a small gain across rebuilds. Independent
+modules can overlap at most 2.380 s of measured case work in a build that
+reevaluates the outlier. More shards offer no meaningful gain for that
+build. Isolating the outlier can help when only the other cases change.
+
+The detected cost is in the Lean model's obligation check. The paired
+fixture divides by three in the accepted case and two in the rejected
+case, while both take the remainder modulo three. A focused attribution
+run uses the original cases and the same ordered fault computation, with
+separate clocks around state propagation, site obligations, non-call
+reporting, and call requirements. The accepted case is a nearby control.
+The rejected case must still report its original requirement fault.
