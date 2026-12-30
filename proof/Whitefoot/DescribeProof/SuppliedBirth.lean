@@ -104,12 +104,8 @@ variable {C P T : Type} [Code C P] [DecidableEq T] {A : Realized C P T}
 
 /-- Up to the creation the strand still has the argument it received. After
 creation its only remaining row returns, ending the activation. -/
-theorem until_create
-    (create : ∀ a reach store out events ctl,
-      execRow reach (Code.rowAt A.code first.point a) store [] = .ok out events ctl →
-      ∃ k walk v d, ctl = .create k walk v d next)
-    (returns : ∀ a reach store out events ctl,
-      execRow reach (Code.rowAt A.code next a) store [] = .ok out events ctl → ∃ vs, ctl = .ret vs)
+theorem until_create {walk : Owned → List ObjId}
+    (flow : CreationFlow A.code first.point next .shared walk)
     {st : Strand P} (began : RunningFrame A.code A.env initial sid st first)
     (x : String) (prior : List (Machine P)) (m : Machine P)
     (ex : Execution A.code A.env (m :: prior)) (lands : A.Landed m)
@@ -139,7 +135,8 @@ theorem until_create
     · subst src
       have from_ := RootsLive.step_from lands reach found step
       obtain ⟨h, rest, out, events, ctl, stack, row⟩ := row_of_stepFrom from_ pending mode
-      obtain ⟨rfl, rfl⟩ := List.cons.inj (stack.symm.trans frames)
+      have eq := (List.cons.inj (stack.symm.trans frames)).1
+      subst h
       have ran : execRow z.reach (Code.rowAt A.code g.point g.act) n.store [] =
           .ok out events ctl := row
       rcases atPoint with resumed | ⟨entry, _⟩
@@ -147,11 +144,12 @@ theorem until_create
         rw [resumed] at done
         obtain ⟨y, hy, k, hk, same⟩ := stays m (n :: later) (shorter.trans (List.suffix_cons _ _))
           (List.suffix_refl _)
-        exact absurd (CallProof.mem_framed.mpr ⟨k, hk, same.trans act.symm⟩)
-          (CallProof.left_gone run step live ran (.inl (returns _ _ _ _ _ _ done)) y hy)
+        obtain ⟨v, ret⟩ := flow.after _ _ _ _ _ _ done
+        exact (CallProof.left_gone run step live ran (.inl ⟨[v], ret⟩) y hy)
+          (CallProof.mem_framed.mpr ⟨k, hk, same.trans act.symm⟩)
       · have started := ran
         rw [entry] at started
-        obtain ⟨k, walk, v, d, rfl⟩ := create _ _ _ _ _ _ started
+        obtain ⟨v, rfl⟩ := flow.first _ _ _ _ _ _ started
         have made := WaitingCreate.step_of from_ (Realized.run_running.mpr run) frames row
         exact ⟨_, { g with point := next }, ⟨now, live, made.strand, pending, mode, callers, rfl⟩,
           act, .inl rfl⟩
@@ -166,7 +164,7 @@ theorem until_create
         rw [← act]
         exact (ExitHistory.frame_ids reached alive (List.mem_of_find?_eq_some found) g
           (by rw [frames]; exact List.mem_cons_self)).trans (ExitOthers.strand_id found)
-      exact .inr ⟨entry, (kept.root _ owner).trans value⟩
+      exact .inr ⟨entry, (kept.root (.binding first.act x) owner).trans value⟩
 
 end Prefix
 
@@ -188,12 +186,7 @@ theorem received_value (h : RunsAt w permits src env start received m)
     (positions : ∀ c ∈ (R.setting src).carries t,
       (x, c, PlaceKind.requirement) ∈ invariantPositions (R.setting src).toRelSetting signature.ctx)
     (get : m.store.get? ((Place.binding f.act x).redirectBy st.reach.redirect) = some (.owned v))
-    (distinct : f.point ≠ next)
-    (create : ∀ act reach store out events ctl,
-      execRow reach (Code.rowAt (R.code src) f.point act) store [] = .ok out events ctl →
-      ∃ k walk value d, ctl = .create k walk value d next)
-    (returns : ∀ act reach store out events ctl,
-      execRow reach (Code.rowAt (R.code src) next act) store [] = .ok out events ctl → ∃ vs, ctl = .ret vs)
+    {walk : Owned → List ObjId} (flow : CreationFlow (R.code src) f.point next .shared walk)
     (reach' : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m')
     (id : ObjId) :
     typedHeld (R.setting src) (.owned v) t = true ∧
@@ -209,7 +202,8 @@ theorem received_value (h : RunsAt w permits src env start received m)
   have began : RunningFrame (R.started src start received) env initial sid z g :=
     ⟨atStart.reaches, lib.run.began.2⟩
   obtain ⟨y, k, now, same, phase⟩ := until_create (A := w.realized src env start received)
-    (next := next) (by rw [pt]; exact create) returns began x prior m ex h.landed lib.within run.2.1 lib.stays
+    (first := g) (next := next) (walk := walk) (by rw [pt]; exact ⟨flow.distinct, flow.first, flow.after⟩)
+    began x prior m ex h.landed lib.within run.2.1 lib.stays
   have owner : ∀ (i : StrandId) (u : Strand SourcePt) (j : Frame SourcePt),
       RunningFrame (R.started src start received) env m i u j → j.act.1 = i := by
     rintro i u j ⟨_, live, found, _, _, fs, stack⟩
@@ -218,11 +212,13 @@ theorem received_value (h : RunsAt w permits src env start received m)
   have strand : sid = s := (owner _ _ _ now).symm.trans
     ((congrArg Prod.fst (same.trans lib.run.act.symm)).trans (owner _ _ _ run))
   subst sid
-  obtain rfl := Option.some.inj (now.2.2.1.symm.trans run.2.2.1)
+  have yz := Option.some.inj (now.2.2.1.symm.trans run.2.2.1)
+  subst y
   obtain ⟨_, stack⟩ := now.2.2.2.2.2
   obtain ⟨_, top⟩ := run.2.2.2.2.2
-  obtain rfl := (List.cons.inj (stack.symm.trans top)).1
-  have value := (phase.resolve_left distinct).2
+  have kf := (List.cons.inj (stack.symm.trans top)).1
+  subst k
+  have value := (phase.resolve_left flow.distinct).2
   have straight := (exitStackOrigins _ _ _ (w.realized src env start received).run m s st h.source
     run.2.1 run.2.2.1).1
   change m.store.get? (st.reached (Place.binding f.act x)) = _ at get
@@ -237,5 +233,31 @@ theorem received_value (h : RunsAt w permits src env start received m)
   change placesAt initial.store [] g.readAct referentBinding x = _
   rw [read]
   simp [placesAt, ordinary]
+
+/-- The successful step installs the same owned value the linked
+constructor read. No description of the successor is used. -/
+theorem _root_.Kernel.DescribeProof.ObjectPrefix.Birth.supplied_meets
+    (birth : ObjectPrefix.Birth R src env m m' s f o)
+    (h : LandsAt w permits src env start received m') (_covered : StepStaysCovered)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (entered : LibraryEntered R src env start m prior)
+    (_described : R.Described src env start (m :: prior)) (_expressions : ExpressionsTake R src env start m prior)
+    {t : (R.setting src).Ty} {own : R.BodyTy} (created : R.SuppliedShare src m s f o t own) :
+    R.StateMeets src m' o t := by
+  obtain ⟨name, signature, result, written, arg, st, store, events, v, dest, next, entry, marked,
+    decl, _, params, positions, _, found, id, get, row, _, flow⟩ := created
+  have reach := newest_reached so.execution
+  have step := (stepBy_started (R.started src start received) env m s).trans birth.step
+  have ran := h.from_ (by_ := .strand s) reach step
+  obtain ⟨z, _, _, _, _, _, _, _, run, _⟩ := birth.row ran
+  have eq := Option.some.inj (run.2.2.1.symm.trans found)
+  subst z
+  have from_ := RootsLive.step_from (R := w.realized src env start received) h.landed reach found step
+  have root := (CreatedStates.installed from_ run row).2
+  change m'.store.get? ⟨.state (f.origin, (m.counts f.origin).creations), []⟩ = some (.owned v) at root
+  rw [← id] at root
+  refine fun _ => ⟨fun _ _ _ _ => ⟨v, root⟩, fun u held => ?_⟩
+  cases root.symm.trans held
+  exact received_value ran so.execution entered run entry marked decl params positions get flow h.reaches o
 
 end Kernel.DescribeProof.SuppliedBirth
