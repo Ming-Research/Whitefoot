@@ -1,6 +1,7 @@
 import Whitefoot.ConcurrencyProof.CopiesUnnamed
 import Whitefoot.ConcurrencyProof.OwnStep
 import Whitefoot.Determinism
+import Whitefoot.EntryHandleTypes
 import Whitefoot.OwnProofs.HostCalls
 import Whitefoot.SafetyProof.PrefixInduction
 import Whitefoot.SourceCopies
@@ -17,14 +18,6 @@ namespace Kernel.RowPlaces
 open ReadyArrivalsProof
 
 variable {C P Ty : Type} [Code C P] {env : Env} {z : Machine P}
-
-/-- The initial word is supplied by the row itself [SHARE-3]. -/
-def WordStarts (c : C) (env : Env) (z : Machine P) : Prop :=
-  ∀ (u : Machine P) (st : Strand P) (f : Frame P) callers store es walk value dest next,
-    StepTaken c env z u st.id → st ∈ u.strands → st.mode = .run → st.pending = [] →
-    st.frames = f :: callers →
-    execRow st.reach (Code.rowAt c f.point f.act) u.store [] =
-      .ok store es (.create .word walk value dest next) → value.handles.isEmpty = true
 
 omit [Code C P] in
 private theorem receives {u : Machine P} {origin : StrandId} {ctl : Control P}
@@ -53,8 +46,49 @@ def RealizedBefore (R : SeqRun C P Ty) (z : Machine P) : Prop :=
   PrefixInduction.Before R.code R.env
     (fun u => R.At u ∧ R.RealizesOn (R.UpTo u) (R.Crossed u)) z
 
+variable {table : TypeTable} {number : Ty → Nat} {valid : Ty → Prop} {decision : Ty}
+
+/-- The control identifies the object kind and checks the initial
+value. The last sharing event identifies the content type of that
+same declaration [SHARE-3]. -/
+private theorem wordInitial {R : SeqRun C P Ty} {m : Machine P} {s : StrandId}
+    {st : Strand P} {f : Frame P} {store : Store} {es : List RowEvent}
+    {walk : Owned → List ObjId} {value : Owned} {dest : Place} {next : P}
+    (agree : HandleTypeAgreement R.tc table number valid decision)
+    (real : R.RealizesOn (R.UpTo m) (R.Crossed m)) (running : R.Running m s st f)
+    (row : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] =
+      .ok store es (.create .word walk value dest next)) : value.handles.isEmpty = true := by
+  obtain ⟨fn, j, _, hz⟩ := realizes_at real running (fun _ => .inr ⟨trivial, rfl⟩)
+  rw [row] at hz
+  obtain ⟨cx, a, node, atNode, acts, _⟩ := stepRealizes_ok hz
+  obtain ⟨b, body, _, found, rfl⟩ := nodeAt?_some atNode
+  have ctl := (Bool.and_eq_true_iff.mp acts).2
+  unfold controlMatches at ctl
+  generalize nodeReleases _ a node.evs = pair at ctl
+  obtain ⟨rels, ends⟩ := pair
+  have creation := (Bool.and_eq_true_iff.mp ctl).2
+  split at creation
+  · rename_i x src t lastEvent
+    simp only [Bool.and_eq_true, beq_iff_eq] at creation
+    obtain ⟨⟨tx, mode⟩, named, kind⟩ := HostCalls.option_any creation.1.1.1.1
+    obtain ⟨⟨k, content⟩, obj, isWord⟩ := HostCalls.option_any kind
+    change b.decl? x = some (tx, mode) at named
+    change R.tc.object tx = some (k, content) at obj
+    have same : k = .word := beq_iff_eq.mp isWord
+    subst k
+    have typed := (callsTyped_at real.2.2.2.1 body (List.mem_of_getElem? found)
+      (Ev.mem_of_getLast? lastEvent)).1
+    simp only [evTyped, named, obj, Option.map_some, Bool.and_eq_true, beq_iff_eq,
+      Option.some.injEq] at typed
+    have fit : fitsTy R.tc t value = true := creation.1.1.2
+    have contentType : content = t := typed.2.1
+    rw [← contentType, agree.word _ _ obj] at fit
+    rw [HandleOrigin.decision_empty agree fit]
+    rfl
+  · contradiction
+
 theorem deliveries {R : SeqRun C P Ty} (past : RealizedBefore R z)
-    (words : WordStarts R.code R.env z) : CopiesUnnamed.Deliveries R.code R.env z := by
+    (agree : HandleTypeAgreement R.tc table number valid decision) : CopiesUnnamed.Deliveries R.code R.env z := by
   constructor
   · intro u st f callers store es ctl taken mem mode pending frames row
     obtain ⟨reach, v, step, rest⟩ := taken
@@ -72,7 +106,7 @@ theorem deliveries {R : SeqRun C P Ty} (past : RealizedBefore R z)
         look, pending, mode, callers, frames⟩
     refine receives (HostCalls.supplied_at real running live row (fun _ => .inr ⟨trivial, rfl⟩)) ?_
     rintro walk value dest next rfl
-    exact words u st f callers store es walk value dest next ⟨reach, v, step, rest⟩ mem mode pending frames row
+    exact wordInitial agree real running row
   · intro u v st k dest writes next reach move rest look mode
     obtain ⟨here, real⟩ := past u v _ reach move rest
     exact (HostCalls.supplied_waiting real here (List.mem_of_find?_eq_some look) mode
@@ -83,7 +117,7 @@ the frozen sources or the coverage of any member there. -/
 theorem copiesBeforeLocality {R : SeqRun (Started SiteCode) SourcePt Ty} {m : Machine SourcePt}
     (names : ReaderNames R.code.code.base.params R.code.code.base.source)
     (caller : R.code.start.CallerPlain) (past : RealizedBefore R m)
-    (words : WordStarts R.code R.env m) : CopiesUnnamedIn R.code R.env m :=
-  siteCode_copies_of_deliveries (c := R.code) names caller (deliveries past words)
+    (agree : HandleTypeAgreement R.tc table number valid decision) : CopiesUnnamedIn R.code R.env m :=
+  siteCode_copies_of_deliveries (c := R.code) names caller (deliveries past agree)
 
 end Kernel.RowPlaces
