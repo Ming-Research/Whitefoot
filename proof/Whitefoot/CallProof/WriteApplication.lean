@@ -7,6 +7,31 @@ import Whitefoot.CallProof.WriteVisits
 
 namespace Kernel.CallProof
 
+/-- A missed visit excludes the physical application only if all
+external writing candidates are resolved and lack a valuation at this
+launch. Copy redirection cannot supply the missing source visit. -/
+theorem skipped_member_excludes_write
+    {c : Started SiteCode} {env : Env} {start now : Machine SourcePt}
+    {g : Frame SourcePt} {k : MemberKey} {a : Access} {typeOf : SitePlace → Option String}
+    {ty : String}
+    (skip : ∀ u ∈ ((c.code.launchView g.point).member k.index).accesses,
+      u.own = false → u.use.writes = true →
+      ∃ q, u.place = some q ∧ ∀ v, ¬ SiteValue c env start g k.index q v) :
+    ¬ WriteAtLaunch c.code.launchView
+      (physical c c.code.launchView (launchDenotes (siteReading c env))) siteCells typeOf
+      start now g k a ty := by
+  rintro ⟨u, mem, owner, write, _, selected⟩
+  obtain ⟨q, key, missed⟩ := skip u mem owner write
+  rcases selected with absent | ⟨r, _, listed, den, _⟩
+  · rw [key] at absent
+    contradiction
+  · cases Option.some.inj (key.symm.trans listed)
+    obtain ⟨_, original, _⟩ := den
+    obtain ⟨_, _, v, _, value, _⟩ := original
+    exact missed v value
+
+#print axioms skipped_member_excludes_write
+
 variable {T : Type} {tc : TypeCells T} {ty : T}
 
 theorem PositionTyped.owned_path {S : Store} {q : Place} {want : Option T} {v : Owned}
