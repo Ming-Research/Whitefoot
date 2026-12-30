@@ -176,6 +176,39 @@ private theorem from_checked {op : Op} {ctx : FactCtx} {f : ResultFact}
 
 variable {c : RangeClause} {route : Option (String × String)}
 
+theorem division_source (occ : Occurrence) (ctx : FactCtx) (v : String) (a b : Term)
+    (mem : (Stated.range c, route) ∈ (rowDiv.stepFacts .div ctx).flatMap
+      (resultClauses occ v [a, b] [] false)) (bound : c.binders ≠ []) :
+    .family division ∈ rowDiv.stepFacts .div ctx ∧
+      c = clause a b (.name v) ∧ route = none := by
+  obtain ⟨f, hf, yes, hit⟩ := original mem bound
+  rw [from_div (ctx := ctx) hf yes] at hit hf
+  change (Stated.range c, route) ∈ [(Stated.range (clause a b (.name v)), none)] at hit
+  exact ⟨List.mem_append_left _ hf, by simpa using List.mem_singleton.mp hit⟩
+
+theorem remainder_source (occ : Occurrence) (ctx : FactCtx) (v : String) (a b : Term)
+    (mem : (Stated.range c, route) ∈ (rowRem.stepFacts .rem ctx).flatMap
+      (resultClauses occ v [a, b] [] false)) (bound : c.binders ≠ []) :
+    remFamily ∈ rowRem.stepFacts .rem ctx ∧
+      c = clause a b (quotient a b) ∧ route = none := by
+  obtain ⟨f, hf, yes, hit⟩ := original mem bound
+  rw [from_rem (ctx := ctx) hf yes] at hit hf
+  unfold remFamily at hit
+  rw [remainder_clauses] at hit
+  exact ⟨List.mem_append_left _ hf, by simpa using List.mem_singleton.mp hit⟩
+
+theorem checked_division_source (occ : Occurrence) (ctx : FactCtx) (v : String) (a b : Term)
+    (mem : (Stated.range c, route) ∈ (rowCheckedDiv.stepFacts .divChecked ctx).flatMap
+      (resultClauses occ v [a, b] [] false)) (bound : c.binders ≠ []) :
+    .onOk (.family division) ∈ rowCheckedDiv.stepFacts .divChecked ctx ∧
+      c = clause a b (.payload (.name v) "Ok" "value") ∧ route = some (v, "Ok") := by
+  obtain ⟨f, hf, yes, hit⟩ := original mem bound
+  obtain ⟨g, hg, flag, rfl⟩ := from_checked (op := .divChecked) (ctx := ctx) hf yes
+  rw [from_div (ctx := ctx) hg flag] at hit hf
+  change (Stated.range c, route) ∈
+    [(Stated.range (clause a b (.payload (.name v) "Ok" "value")), some (v, "Ok"))] at hit
+  exact ⟨List.mem_append_left _ hf, by simpa using List.mem_singleton.mp hit⟩
+
 theorem checked_remainder_source (occ : Occurrence) (ctx : FactCtx) (v : String) (a b : Term)
     (mem : (Stated.range c, route) ∈ (rowCheckedDiv.stepFacts .remChecked ctx).flatMap
       (resultClauses occ v [a, b] [] false)) (bound : c.binders ≠ []) :
@@ -249,27 +282,15 @@ private theorem shapes (op : Op) (occ : Occurrence) (ctx : FactCtx) (v : String)
     ∃ d q, Argument d ∧ Argument q ∧ c = clause a d q := by
   rcases kind with rfl | rfl | rfl | rfl | rfl
   · rw [one_row (expected := rowDiv) selected rfl] at mem
-    obtain ⟨f, hf, yes, hit⟩ := original mem bound
-    rw [from_div (ctx := ctx) hf yes] at hit
-    change (Stated.range c, route) ∈ [(Stated.range (clause a b (.name v)), none)] at hit
-    exact ⟨b, .name v, hb, .named fresh, Stated.range.inj (Prod.mk.inj (List.mem_singleton.mp hit)).1⟩
+    exact ⟨b, .name v, hb, .named fresh, (division_source occ ctx v a b mem bound).2.1⟩
   · rw [one_row (expected := rowRem) selected rfl] at mem
-    obtain ⟨f, hf, yes, hit⟩ := original mem bound
-    rw [from_rem (ctx := ctx) hf yes] at hit
-    unfold remFamily at hit
-    rw [remainder_clauses] at hit
-    exact ⟨b, quotient a b, hb, .binary ha hb, Stated.range.inj (Prod.mk.inj (List.mem_singleton.mp hit)).1⟩
+    exact ⟨b, quotient a b, hb, .binary ha hb, (remainder_source occ ctx v a b mem bound).2.1⟩
   · rw [one_row (expected := rowIshr) selected rfl] at mem
     obtain ⟨t, _, _, eq, _⟩ := shifted occ ctx v a b mem bound
     have p : Argument (power t b) := .binary (.literal _ _ _) hb
     exact ⟨power t b, quotient a (power t b), p, .binary ha p, eq⟩
   · rw [one_row (expected := rowCheckedDiv) selected rfl] at mem
-    obtain ⟨f, hf, yes, hit⟩ := original mem bound
-    obtain ⟨g, hg, flag, rfl⟩ := from_checked (op := .divChecked) (ctx := ctx) hf yes
-    rw [from_div (ctx := ctx) hg flag] at hit
-    change (Stated.range c, route) ∈
-      [(Stated.range (clause a b (.payload (.name v) "Ok" "value")), some (v, "Ok"))] at hit
-    exact ⟨b, _, hb, .payload fresh, Stated.range.inj (Prod.mk.inj (List.mem_singleton.mp hit)).1⟩
+    exact ⟨b, _, hb, .payload fresh, (checked_division_source occ ctx v a b mem bound).2.1⟩
   · rw [one_row (expected := rowCheckedDiv) selected rfl] at mem
     exact ⟨b, quotient a b, hb, .binary ha hb, (checked_remainder occ ctx v a b mem bound).1⟩
 
