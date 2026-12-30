@@ -69,6 +69,38 @@ def leaving : List (String × List (String × String)) := [
     let got := listed (headText ++ text ++ mainText) inp
     if got == forms then none else some s!"{text}: {got}\n"
 
+/-- Check the range step emitted for this expression. A missing body, a
+different capture order or a missing final measure fails even a negative case. -/
+private def inlineLength (lo hi : Nat) (ordered bounded : Bool) (result : Option Nat) : Bool := Id.run do
+  let lower := s!"{lo}_u64"
+  let upper := s!"{hi}_u64"
+  let some inp := inputsOf ("fn f(p: &Array<u64, 2>) -> result: u64 pure { return p^[" ++
+    lower ++ ".." ++ upper ++ "].len; }") | return false
+  let .ok r := readBodies inp | return false
+  let some (some b) := r.parts.lookup "f" | return false
+  let [(i, _, _, a), (j, _, _, z)] := b.captures | return false
+  if i == j || a.tokens.map (·.text) != [lower] || z.tokens.map (·.text) != [upper] then return false
+  let base : Place := ⟨.constant "array", []⟩
+  let st : Store := { roots := [(base.root, .owned (.fullArray [u64V 7, u64V 8]))] }
+  let val := fun (s : Sym) => if s == i then lo else hi
+  return b.body.nodes.any fun n => n.evs.any fun ev =>
+    match ev with
+    | .ret [.leaf (.use p .bare)] _ | .init _ (.leaf (.use p .bare)) =>
+      match p.steps with
+      | [.deref, step@(.range _ x y), .measure m] =>
+        let sel := Sel.one base
+        x == i && y == j && m == Layout.len &&
+          sel.stepShaped inp.tc val st step == ordered &&
+          sel.stepBound inp.tc val st step == bounded &&
+          ((formationStep inp.tc val st sel step).bind fun s => s.len? st) == result
+      | _ => false
+    | _ => false
+
+#guard inlineLength 1 2 true true (some 1)
+#guard inlineLength 2 2 true true (some 0)
+#guard inlineLength 2 1 false true none
+#guard inlineLength 1 3 true false none
+
 /-! ## Forms the records leave without types
 
 The record holds no atomic statement, so the types of this program are written
