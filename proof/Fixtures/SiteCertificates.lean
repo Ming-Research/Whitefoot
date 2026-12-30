@@ -1213,6 +1213,13 @@ end SiteCertificates
 namespace SiteCertificates
 open Kernel
 
+/-- A retained path uses the same evaluated positions even when
+the parameter carries type invariants of its own. -/
+example {σ : StateSetting} (info : CallInfo σ) (x : String) (eval : Term → Option Int) :
+    ((formalReads σ info.withoutPosts.sig x).regions σ eval true).Sublist
+      ((formalReads σ info.sig x).regions σ eval true) :=
+  SiteWithdrawal.retained_regions info x eval true
+
 /-- Dropping the middle contract observation keeps both surrounding
 parts and the by-value argument. -/
 example (r dropped w arg : ComparedPart)
