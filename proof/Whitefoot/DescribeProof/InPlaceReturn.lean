@@ -107,7 +107,9 @@ theorem deferred_delivery {act : ActId} {reach : StrandReach} {u store : Store}
   · rw [execRow] at ran
     cases ran
   next count =>
-    have one : fn.results.length = 1 := by simpa [eq_comm] using count
+    have one : fn.results.length = 1 := by
+      simp only [List.length_map, List.length_range, bne_iff_ne, ne_eq, not_not] at count
+      exact count.symm
     have single : ((List.range 1).map (returnedSlot act pt.pos)).zip [Held.owned v] =
         [(returnedSlot act pt.pos 0, .owned v)] := rfl
     rw [one, single, routeReturn] at ran
@@ -123,13 +125,13 @@ theorem deferred_delivery {act : ActId} {reach : StrandReach} {u store : Store}
         rw [dest] at ran
         dsimp only at ran
         split at ran <;> obtain ⟨put, log, _⟩ := write _ ran <;>
-          exact ⟨put, log, fun h => nomatch h, fun h => nomatch h⟩
+          exact ⟨put, log, (fun h => nomatch h), fun h => nomatch h⟩
     · rename_i atomic
       split at ran
       · rename_i starts
         obtain ⟨put, log, dest⟩ := write _ ran
         exact ⟨14, by simp only [leavesVia, phase, routeReturn, atomic, starts, Bool.false_eq_true, ↓reduceIte],
-          put, log, fun h => nomatch h, fun _ => dest⟩
+          put, log, (fun h => nomatch h), fun _ => dest⟩
       · rename_i starts
         split at ran
         · change execRow reach (.finish (.ret [v])) u own = .ok store events ctl at ran
@@ -399,7 +401,9 @@ theorem deferred_slots {R : Reader} {w : Witness R} {permits : HostPermits} {sou
     unfold returningRow at ran
     split at ran
     · cases ran
-    next count => simpa [eq_comm] using count
+    next count =>
+      simp only [List.length_map, List.length_range, bne_iff_ne, ne_eq, not_not] at count
+      exact count.symm
   have dest : f.point = { fn := g.point.fn, pos := g.point.pos, phase := p } := by
     simp only [mkEdge, Option.map_some, Formed.stays_here here.stands, Option.toList_some,
       List.map_cons, List.map_nil, List.mem_singleton] at built
@@ -415,7 +419,11 @@ theorem deferred_slots {R : Reader} {w : Witness R} {permits : HostPermits} {sou
     · exact .inr (.inr (.inr fourteen))
   have begins := return_begins (pt := f.point) (s0 := s0) h.reads (by rw [dest]) foundFn here.mem
     (by rw [pos]; exact here.stands) target f.readAct
-  refine SlotsAfterLeaves.returned h.laws wf formed foundFn one (ReturnTarget.late target) begins ?_ ?_
+  have caller : f.point.caller = none := by rw [dest]
+  have ownAct : f.readAct = f.act := (SourcePt.reading_plain caller).1 _
+  refine SlotsAfterLeaves.returned h.laws wf formed foundFn one (ReturnTarget.late target) ?_ ?_ ?_
+  · rw [← ownAct]
+    exact begins
   · rw [pos]
     exact written
   · rw [name, pos]
@@ -596,7 +604,7 @@ theorem deferred_consumptions {R : Reader} {source : SourceProgram} {env : Env} 
     obtain ⟨_, _, rfl⟩ := List.mem_map.1 mem
     cases eq
   refine ⟨b, out, taken, by rw [mapped]; exact store, {
-    acts := by simp only [shape, List.nil_append, List.map_nil, List.append_nil]
+    acts := by simp only [shape, List.map_nil, List.append_nil]
     early := fun root mem => ?_
     leaves := fun pre root post eq => ?_
     bound := fun _ h => by cases h
