@@ -44,8 +44,9 @@ example (prm : RowParams) (src : Source) (f : SourceFn) (path : List SoloMember)
     g ∈ st.facts :=
   SiteWithdrawal.start_rows prm src f path w p st start g mem row
 
-/-- A recognized family after a start traces to the same clause and
-binder on the producing prefix of this particular withheld table. -/
+/-- A family recognized after argument evaluation matches a FirstRow
+in the withheld table with the same clause and binder. The transfer
+witness need not belong to the start's dependency path. -/
 example (prm : RowParams) (src : Source) (f : SourceFn) (path : List SoloMember)
     (w : Withheld) (p : SPt) (st : SiteState src)
     {before : List (Act (siteStateSetting src))} {info : CallInfo (siteStateSetting src)}

@@ -726,9 +726,10 @@ def EarlierRow (pre : List SPt) (point : SPt) (fact : Fact) : Prop :=
     (SoloTable.prefixTable code derive pre).lookup d = some s ∧
       ∃ g ∈ s.facts, ∃ extra : Cond, fact = { g with cond := extra ++ g.cond }
 
-/-- A row at the raw output of a particular transfer, with no matching
-row at any of its inputs. The prefix identifies the lookup even when
-the same point occurs more than once. -/
+/-- Some transfer in the table outputs this row before reading measures
+and has no matching input row. Its prefix distinguishes repeated points.
+The witness ranges over the entire order, independently of any later
+lookup or execution path. -/
 def FirstRow (fact : Fact) : Prop :=
   fact.source = .row ∧ ∃ pre point rest, code.order = pre ++ point :: rest ∧
     ∃ raw, siteTransferRule derive (fun d => (SoloTable.prefixTable code derive pre).lookup d)
@@ -754,8 +755,9 @@ theorem table_origin {p : SPt} {st : SiteState src}
     exact ⟨initial, extra ++ suffix, first, by simp only [List.append_assoc]⟩
   · exact ⟨g, [], ⟨source, pre, point, rest, order, raw, produced, prior, earlier⟩, rfl⟩
 
-/-- Trace an actual selection back through the table and any intervening
-reads that preserve row records. The original has the same recognizer output. -/
+/-- A recognized family has a table witness with the same recognizer
+output, up to additional conditions on the record. The conclusion retains
+neither a dependency path to the lookup nor evidence of an active arm. -/
 theorem family_origin {p : SPt} {st t : SiteState src} {c : RangeClause} {x : String} {q : Term}
     (hit : (siteStatesOf code derive).lookup p = some st) (rows : RowsFrom st t)
     (mem : f ∈ t.facts) (family : rowFamily f = some (c, x, q)) :

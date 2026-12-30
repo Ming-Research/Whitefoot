@@ -82,8 +82,8 @@ example {src : Source} (st : SiteState src) (name r : String) (args : List Strin
     c.binders = [⟨x, tK 0, tK (2^64)⟩] ∧ f.cond = [] :=
   (QuotientProof.new_family st name r args ty hit fresh selected).imp_right And.left
 
-/-- A launch slice and a full table both expose an actual producing
-prefix, with the same identifier, route and clause as the selected row. -/
+/-- A lookup in the launch slice yields a matching FirstRow somewhere
+in the full table, preserving the identifier, route and clause. -/
 example {src : Source} (c : SrcCode (siteStateSetting src)) (p : SPt) (st : SiteState src)
     (f : Fact) (cl : RangeClause) (x : String) (q : Term)
     (hit : siteStateAt c (siteDerivationFor src c) p = some st)

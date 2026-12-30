@@ -567,8 +567,11 @@ private theorem transfer_publication {σ : StateSetting} {st t : State σ}
   intro g mem c x q found
   exact published g (rows g mem (QuotientProof.recognized found).1) c x q found
 
-/-- Require admissibility only for actual producers of families recognized
-after the argument list, retaining the exact lookup and accumulated conditions. -/
+/-- The premise `initial` covers every FirstRow in the whole table whose
+record occurs after argument evaluation with extra conditions prepended.
+A matching transfer can lie outside this lookup's dependencies. This
+proves substitution admissibility. Identifying the publication and branch
+taken on a visit still requires the execution proof. -/
 private theorem call_publication {src : Source} (code : SrcCode (siteStateSetting src))
     {p : SPt} {st t : SiteState src}
     (lookup : (siteStatesOf code (siteDerivationFor src code)).lookup p = some st)
