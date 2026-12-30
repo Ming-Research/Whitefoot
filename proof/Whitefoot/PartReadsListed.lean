@@ -164,6 +164,85 @@ theorem NamedPart.names_positions (same : String → Term → Bool) (n : NamedPa
     rw [meets_positions same, ← Bool.and_assoc]
     exact guarded _ _ _ rfl
 
+/-- A choice is between whole paths. A conjunction never spans paths. -/
+inductive PositionTest where
+  | equal (offset : String) (entry : Term)
+  | combine (both : Bool) (left right : PositionTest)
+
+namespace PositionTest
+
+def join (both : Bool) : List PositionTest → Option PositionTest
+  | [] => none
+  | x :: xs => some (match join both xs with
+    | none => x
+    | some y => .combine both x y)
+
+def paths (parts : List NamedPart) (front : SPath) (s : SStep) : Option PositionTest :=
+  join false (parts.filterMap fun n => (n.positions front s).bind fun ps =>
+    join true (ps.map fun p => .equal p.1 p.2))
+
+def holds (same : String → Term → Bool) : PositionTest → Bool
+  | .equal x t => same x t
+  | .combine both l r =>
+    if both then l.holds same && r.holds same else l.holds same || r.holds same
+
+/-- All leaves bind in a single growing view. Only reads already reached
+at this step are eligible as offsets. -/
+def relation (d : FormalReads) (offsets : List String) : PositionTest → State σ → Option (State σ × Rel)
+  | .equal x t, st => do
+    guard (offsets.contains x)
+    let (V, p) ← t.atEntry d st
+    let (U, q) := V.bindOperand "the offset" "the offset's version" x
+    return (U, .cmp .eq q p)
+  | .combine both l r, st => do
+    let (V, p) ← l.relation d offsets st
+    let (U, q) ← r.relation d offsets V
+    return (U, .truth2 (if both then .band else .bor) p q)
+
+def covered (st : State σ) (derives : State σ → Obligation → Bool) (d : FormalReads)
+    (front : SPath) (s : SStep) : Bool :=
+  match (paths (d.namedParts σ) front s).bind (fun test => test.relation d (front ++ [s]).subscripts st) with
+  | some (view, goal) => (askRel derives view goal).isEmpty
+  | none => false
+
+private theorem join_holds (same : String → Term → Bool) (both : Bool) (xs : List PositionTest)
+    {p : PositionTest} (made : join both xs = some p) :
+    p.holds same = (if both then xs.all (holds same) else xs.any (holds same)) := by
+  induction xs generalizing p with
+  | nil => cases made
+  | cons x xs ih =>
+    rw [join] at made
+    cases tail : join both xs with
+    | none =>
+      have empty : xs = [] := by
+        cases xs with
+        | nil => rfl
+        | cons => cases tail
+      subst xs
+      simp only [tail, Option.some.injEq] at made
+      subst p
+      cases both <;> simp
+    | some y =>
+      simp only [tail, Option.some.injEq] at made
+      subst p
+      have rest := ih tail
+      cases both <;> simp [holds, rest]
+
+theorem path_witness (same : String → Term → Bool) {parts : List NamedPart} {front : SPath}
+    {s : SStep} {p : PositionTest} (made : paths parts front s = some p) (ok : p.holds same = true) :
+    ∃ n ∈ parts, n.names same front s = true := by
+  unfold paths at made
+  rw [join_holds same false _ made] at ok
+  obtain ⟨q, mem, yes⟩ := List.any_eq_true.1 ok
+  obtain ⟨n, inside, built⟩ := List.mem_filterMap.1 mem
+  obtain ⟨ps, positions, joined⟩ := Option.bind_eq_some_iff.1 built
+  refine ⟨n, inside, ?_⟩
+  rw [NamedPart.names_positions, positions, Option.any_some]
+  rw [join_holds same true _ joined] at yes
+  simpa [List.all_map, Function.comp_def, holds] using yes
+
+end PositionTest
+
 /-! ## The premise -/
 
 /-- Whether what the step `s` selects in a value of the type `ty` depends on more of the
