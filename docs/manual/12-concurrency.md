@@ -39,13 +39,22 @@ fn main() -> status: std::process::ExitStatus pure waits {
 }
 ```
 
-## 关闭共享句柄要移交它，只有最后一个句柄能取回状态
-
-`shared_close` 消耗一个 `Shared<T>`。还有别的句柄时返回 `None`，正在访问对象的 `atomic` 也算一个句柄。关闭最后一个句柄时返回 `Some`，里面的值归调用者，对象的共享期已经结束。
+## 通过共享句柄能读取消状态，不能直接写它
 
 在声明模块外，即使只点名一个 `Shared<CancelState>`，也只能读它的状态。以前能通过的直接赋值现在会被拒绝。换个名字、替换整个状态、交换、移走或让函数代写也一样。要触发取消，在 `atomic` 外对取消源调用 `std::time::cancel_fire`。
 
-被拒：写入公开字段 `fired`。
+能过：通过共享句柄读取公开字段 `fired`。
+
+```whitefoot
+fn main(h: Shared<std::time::CancelState>) -> result: unit pure waits {
+  atomic s = &h {
+    let seen = s^.fired;
+  }
+  return unit;
+}
+```
+
+被拒：把读取改成给同一字段赋值。
 
 ```whitefoot reject SHARE-2
 fn main(h: Shared<std::time::CancelState>) -> result: unit pure waits {
@@ -55,6 +64,10 @@ fn main(h: Shared<std::time::CancelState>) -> result: unit pure waits {
   return unit;
 }
 ```
+
+## 关闭共享句柄要移交它，只有最后一个句柄能取回状态
+
+`shared_close` 消耗一个 `Shared<T>`。还有别的句柄时返回 `None`，正在访问对象的 `atomic` 也算一个句柄。关闭最后一个句柄时返回 `Some`，里面的值归调用者，对象的共享期已经结束。
 
 能过：假如入口收到的是唯一的句柄，下面先分出一个句柄，关掉它得到 `None`，再关闭原来的句柄，取回取消状态。关闭本身不会触发取消。
 
