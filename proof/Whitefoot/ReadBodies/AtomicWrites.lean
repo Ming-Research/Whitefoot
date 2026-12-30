@@ -128,6 +128,27 @@ def ReadBody.pointOf? (b : ReadBody Ty) (j : Nat) : Option BodyPt := do
   let (p, _) ← b.points.reverse.find? fun item => decide (item.2 ≤ j)
   return p
 
+private def locateWrites {α : Type} (whereAt : α → Option SourcePt) (ws : List α) :
+    Option (List (SourcePt × α)) :=
+  ws.mapM fun w => do
+    let pt ← whereAt w
+    return (pt, w)
+
+private theorem locateWrites_keeps {α : Type} {whereAt : α → Option SourcePt}
+    {ws : List α} {located : List (SourcePt × α)} (read : locateWrites whereAt ws = some located) :
+    located.map Prod.snd = ws := by
+  unfold locateWrites at read
+  induction ws generalizing located with
+  | nil =>
+    simp only [List.mapM_nil, Option.pure_def, Option.some.injEq] at read
+    subst located
+    rfl
+  | cons w ws ih =>
+    simp only [List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
+      Option.some.injEq] at read
+    obtain ⟨_, ⟨pt, _, rfl⟩, tail, rest, rfl⟩ := read
+    exact congrArg (w :: ·) (ih rest)
+
 /-- Locate each write in the same numbered body that supplied its event.
 Both plain and launched bodies record points after placement. -/
 def ReadBodies.locatedAtomicWrites (r : ReadBodies Ty) (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool)
@@ -137,10 +158,25 @@ def ReadBodies.locatedAtomicWrites (r : ReadBodies Ty) (tc : TypeCells Ty) (pr :
   let (i, _) ← r.nodeAt fn (pos, 0)
   let b ← (r.parts[i]?).bind (·.2)
   let f ← src.fn? fn
-  ws.mapM fun w => do
+  locateWrites (fun (w : BindingWrite Ty) => do
     let (q, phase) ← b.pointOf? w.node
     guard (stmtAt f.body q).isSome
-    return ({ fn, pos := q, phase }, w)
+    return { fn, pos := q, phase }) ws
+
+/-- Adding source positions cannot discard a write, change its root, or
+turn a missing projection into a successful empty list. -/
+theorem ReadBodies.locatedAtomicWrites_keeps {r : ReadBodies Ty} {tc : TypeCells Ty}
+    {pr : Nat → Nat → Query Ty → Bool} {src : Source} {fn : String} {pos : SPos} {ordinal : Nat}
+    {located : List (SourcePt × BindingWrite Ty)}
+    (read : r.locatedAtomicWrites tc pr src fn pos ordinal = some located) :
+    r.atomicWrites tc pr src fn pos ordinal = some (located.map Prod.snd) := by
+  unfold ReadBodies.locatedAtomicWrites at read
+  obtain ⟨ws, written, rest⟩ := Option.bind_eq_some_iff.mp read
+  obtain ⟨⟨i, j⟩, _, rest⟩ := Option.bind_eq_some_iff.mp rest
+  obtain ⟨b, _, rest⟩ := Option.bind_eq_some_iff.mp rest
+  obtain ⟨f, _, found⟩ := Option.bind_eq_some_iff.mp rest
+  rw [locateWrites_keeps found]
+  exact written
 
 omit [DecidableEq Ty] in
 theorem writesThrough_iff {ws : List (BindingWrite Ty)} {name : String} {w : BindingWrite Ty} :
