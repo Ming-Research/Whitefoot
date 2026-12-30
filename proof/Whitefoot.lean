@@ -1784,6 +1784,7 @@ import Whitefoot.StateProof.SuppliedComparison
 import Whitefoot.ViewsProof.Overlap
 import Whitefoot.ViewsProof.Targets
 import Whitefoot.ViewsAgree
+import Whitefoot.SuppliedRows
 import Whitefoot.Unlaunched
 import Whitefoot.WrittenPaths
 import Whitefoot.ViewsProof.Order
@@ -2186,6 +2187,7 @@ import Whitefoot.DescribeProof.InPlaceReturns
 import Whitefoot.StateProof.FramesAlike
 import Whitefoot.StateProof.StoresAlike
 import Whitefoot.StateProof.ViewTargets
+import Whitefoot.DescribeProof.EntrySelections
 import Whitefoot.DescribeProof.EntryArguments
 import Whitefoot.DescribeProof.BoundEntry
 import Whitefoot.DescribeProof.BodyKept
