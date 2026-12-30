@@ -184,6 +184,23 @@ theorem firstCreation {R : Reader} {src : SourceProgram} {start : EntryStart}
   · simp [outer]
   · simp [plain]
 
+/-- With an enclosing member, only the homes of its visible names
+are supplied here. The active starter's inherited copies are live. -/
+theorem nestedShare {R : Reader} {src : SourceProgram} {start : EntryStart}
+    {received : start.Formed} {t : Store} {events : List RowEvent}
+    {o : ObjId} {dest : Place} {next : SourcePt}
+    (L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k)
+    (batch : SourceBatch (R.started src start received) (ms j) (ms (j+1)) st g es cs q)
+    (formed : SitesFormed (R.code src))
+    (outer : ∀ w, g.point.inside = some w → ∀ n, w.home g.act n ∈ (ms j).store.acts)
+    (lookup : (ms (j+1)).strand? y = some child) (frames : child.frames = [f])
+    (path : RowPrefix child.reach (Code.rowAt (R.started src start received) f.point f.act)
+      (ms (j+1)).store (.finish (.share o dest next)) t events) :
+    CutOperands R src child f t (.finish (.share o dest next)) := by
+  obtain ⟨_, _, _, ready⟩ := L.running
+  exact MemberEntry.launchDestination L batch formed lookup frames path (objectTarget path) outer
+    (MemberEntry.liveRedirects L.begins.begins.running.1 ready.lookup ready.active)
+
 theorem creationAtFinish {R : Reader} {src : SourceProgram} {start : EntryStart}
     {received : start.Formed} {t : Store} {events : List RowEvent}
     {kind : ObjKind} {walk : Owned → List ObjId} {value : Owned} {dest : Place} {next : SourcePt}
