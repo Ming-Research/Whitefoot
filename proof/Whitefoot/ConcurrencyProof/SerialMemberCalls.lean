@@ -863,8 +863,12 @@ theorem member_called (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Ru
     rw [countsM] at found
     rw [← idY]
     exact found
-  · -- The frames and pending releases follow the varied control. The
-    -- remaining window equality needs the site invariant at this cut.
+  · refine ⟨?_, fun current prior => by
+      obtain ⟨inside, apart⟩ := window_frames h run.first
+      exact called_windows c m.store below
+        (later.flatMap (·.frames) ++ (Strand.goto o.site.starter o.site.next).frames)
+        (n.counts f.origin).acts prior frames inside apart calls' last'⟩
+    -- The frames and pending releases follow the varied control.
     have pend : owing nextM f ctl' =
         (owing nextN f ctl').map (Pending.onStack o.site x.id) :=
       owing_stack (t := nextN) (t' := nextM) empty emptyY

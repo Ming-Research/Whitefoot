@@ -830,10 +830,10 @@ theorem stacked_cons (o : LevelSite P) (st : Strand P) {z : Strand P} (later : L
 
 theorem Stepped.starter_bare (S : Stepped c env J T L m n m' n' os o x x' st later k a₁ v₁ a v log)
     {y y' : Strand P} (look : m.strand? o.site.starter.id = some y)
-    (now : y'.bare = ({ y with
-      frames := x'.frames ++ later.flatMap (·.frames) ++ (Strand.goto o.site.starter o.site.next).frames
-      pending := x'.pending.map (Pending.onStack o.site x.id) } : Strand P).bare) :
-    y'.bare = (stacked (went o a v) st (x' :: later)).bare := by
+    (now : MemberAdvance o later x x' y y') :
+    y'.bare = ({ (stacked (went o a v) st (x' :: later)) with windows := y'.windows } : Strand P).bare ∧
+    (ReplayPlaces.WindowStack x.id st y x → ReplayPlaces.WindowStack x'.id st y' x') := by
+  refine ⟨?_, by rw [S.id']; exact now.carry st⟩
   obtain ⟨w, look', bare, _⟩ := S.between.starter S.mem S.run.waiter S.run.known
   rw [S.run.waiter.id, look] at look'
   obtain rfl : y = w := Option.some.inj look'
@@ -846,18 +846,18 @@ theorem Stepped.starter_bare (S : Stepped c env J T L m n m' n' os o x x' st lat
   have stack := goto_frames (p := { st' with mode := .run }) (q := o.site.starter) frames o.site.next
   have edited := congrArg (fun w : Strand P => ({ w with
       frames := x'.frames ++ later.flatMap (·.frames) ++ (Strand.goto { st' with mode := .run } o.site.next).frames
-      pending := x'.pending.map (Pending.onStack o.site x.id) } : Strand P)) bare
-  rw [← stack] at now
-  exact now.trans edited
+      pending := x'.pending.map (Pending.onStack o.site x.id)
+      windows := y'.windows } : Strand P)) bare
+  have shape := now.shape
+  rw [← stack] at shape
+  exact shape.trans edited
 
 /-! ## The machines related again -/
 
 theorem Stepped.level (S : Stepped c env J T L m n m' n' os o x x' st later k a₁ v₁ a v log)
     {y y' : Strand P} (look : m.strand? o.site.starter.id = some y)
     (look' : m'.strand? o.site.starter.id = some y')
-    (now : y'.bare = ({ y with
-      frames := x'.frames ++ later.flatMap (·.frames) ++ (Strand.goto o.site.starter o.site.next).frames
-      pending := x'.pending.map (Pending.onStack o.site x.id) } : Strand P).bare)
+    (now : MemberAdvance o later x x' y y')
     (others : ∀ s, s ≠ o.site.starter.id → m'.strand? s = m.strand? s)
     (members : ∀ z, z ∈ m'.members ↔
       z ∈ n'.members.map fun (w, key) => (w, { key with taken := key.taken && key.origin.length != L })) :

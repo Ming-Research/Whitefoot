@@ -24,6 +24,16 @@ open FrameSample (afterRow afterRow_strand afterRow_counts)
 section shapes
 variable {C P : Type} [Code C P] {c : C} {env : Env} {m m₁ m₂ : Machine P} {s : StrandId} {st : Strand P}
 
+/-- Launching members leaves the pending windows on the starter unchanged. -/
+theorem rowStep_launch {f : Frame P} {fs : List (Frame P)} {t : Store} {evs : List RowEvent}
+    {es : List (P × List (String × Held))} {cells : List Cell} {next : P}
+    (frames : st.frames = f :: fs)
+    (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok t evs (.overlap es cells next)) :
+    rowStep c env m st = applyControl env (afterRow m st.id t evs) st f fs (.overlap es cells next)
+      (RowEvent.accesses evs) (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) := by
+  simp only [rowStep, frames, row, windowBoundary, windowStamp, WindowStamp.kinds_none]
+  rfl
+
 theorem rowStep_of {f : Frame P} {fs : List (Frame P)} {t : Store} {evs : List RowEvent} {ctl : Control P}
     (frames : st.frames = f :: fs)
     (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok t evs ctl) :
