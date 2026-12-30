@@ -28,20 +28,15 @@ omit [DecidableEq Ty] in
 theorem no_extra {u : Machine P} {s t f rest store events ctl}
     (runs : RunningFrame R.code R.env u s t f) (frames : t.frames = f :: rest)
     (ran : R.result u t f = .ok store events ctl)
-    {b : Body Ty} {fn k node seen}
-    (read : MemberControl.read b fn R.nodeOf f rest k node ctl = some seen)
-    (single : ∀ ms cells next, ctl ≠ .overlap ms cells next) :
+    (read : SingleControl R.nodeOf f rest ctl) :
     extraSteps R.code u t = 0 := by
   obtain ⟨_, _, _, empty, md, _⟩ := runs
   unfold Realized.result at ran
   simp only [extraSteps, empty, md, frames, ran]
   cases ctl with
-  | overlap ms cells next => exact (single ms cells next rfl).elim
+  | overlap => exact False.elim read
   | ret results =>
-    have eq : f.readAct = f.act := by
-      apply Classical.byContradiction
-      intro diff
-      simp [MemberControl.read, beq_eq_false_iff_ne.mpr diff] at read
+    have eq : f.readAct = f.act := read
     cases results <;> simp [eq]
   | _ => rfl
 
@@ -129,10 +124,11 @@ theorem simulateGroups (limit : NoneTaken last)
     · have single : ∀ ms cells next, ctl ≠ .overlap ms cells next :=
         fun ms cells next eq => group ⟨ms, cells, next, eq⟩
       obtain ⟨entry, continues⟩ := points store events ctl ran
-      have one := no_extra R runs frames ran read single
+      have checked := SingleControl.of_read read single
+      have one := no_extra R runs frames ran checked
       refine .one (Or.inl ⟨u, v, start, timed, finish, rfl, rfl, ?_⟩)
       apply row_scheduled R.nodeOf timed runs frames active ready top ran one
-      exact same_checked _ _ _ _ _ _ _ _ _ top read single entry continues
+      exact same_checked _ _ _ _ _ _ _ _ _ top checked entry continues
   · have endRow := (MemberControl.handover ends).1
     unfold Realized.result at ran
     rw [endRow] at ran

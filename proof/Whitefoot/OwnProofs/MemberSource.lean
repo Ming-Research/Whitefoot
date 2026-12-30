@@ -211,16 +211,18 @@ theorem Ordered.speaks_at (h : Ordered R sizes last) (p : Passed R sizes last u)
 
 end
 
-/-- A creation executes in a speaking frame. The silent member return cannot create. -/
-theorem Ordered.creation_speaks (h : Ordered R sizes last) {u : Machine P} {s : StrandId} {st : Strand P}
+/-- A creation reads its own activation. A member can only call or hand back control. -/
+theorem Ordered.creation_own (h : Ordered R sizes last) {u : Machine P} {s : StrandId} {st : Strand P}
     {f : Frame P} {rest : List (Frame P)} {store : Store} {es : List RowEvent} {kind : ObjKind}
     {w : Owned → List ObjId} {x : Owned} {d : Place} {q : P}
     (p : Passed R sizes last u) (running : RunningFrame R.code R.env u s st f) (frames : st.frames = f :: rest)
     (row : execRow st.reach (Code.rowAt R.code f.point f.act) u.store [] = .ok store es (.create kind w x d q)) :
-    speaks R.nodeOf f rest := by
+    f.readAct = f.act := by
   rcases h.rows u p.reach p.finish (h.untaken p) s st f rest running frames with
-    ⟨_, _, _, _, _, at_, _⟩ | ⟨_, _, _, ends⟩
-  · exact h.speaks_at p running frames (by rw [at_]; simp)
+    ⟨_, _, _, _, _, _, _, ok⟩ | ⟨_, _, _, ends⟩
+  · rw [show R.result u st f = .ok store es (.create kind w x d q) from row] at ok
+    obtain ⟨_, read, _⟩ := checked_control ok
+    exact SingleControl.of_read read (fun _ _ _ e => by cases e)
   · rw [(MemberControl.handover ends).1] at row
     cases row
 

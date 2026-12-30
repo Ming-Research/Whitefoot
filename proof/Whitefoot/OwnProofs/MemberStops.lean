@@ -227,7 +227,7 @@ theorem Ordered.stops (h : Ordered R sizes last)
                 have same := same_checked (ofExtra sizes) R.nodeOf R.env (last.afterRow st.id store evs)
                   { st with steps := st.steps + 1 } f rest (RowEvent.accesses evs)
                   (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared)
-                  top read single entry continues g' gs' ((congrArg (stack R.nodeOf) frames).symm.trans shape)
+                  top (SingleControl.of_read read single) entry continues g' gs' ((congrArg (stack R.nodeOf) frames).symm.trans shape)
                 exact goes (projected.trans (same.trans (congrArg (projectStep (ofExtra sizes) R.nodeOf) here)))
           · refine (site_row (code := codeV) look work' md' k.reads).trans
               (Eq.trans ?_ (site_row found work md frames).symm)
