@@ -266,13 +266,11 @@ theorem recorded_position (d : RowInput C P Ty) {pre post : List (Ev Ty)} {e : E
     (picked : recordSel ts support.base = some z) (root : z.storage.root = .frozen o) :
     ∃ s p T, d.snapshot (d.captures pre).accesses = some s ∧
       e.formedPlace d.context name = some p ∧ d.b.decl? name = some (T, .ref) ∧
-      ∃ q ∈ RowEdit.writtenHeads d.context (d.R.val d.m d.f) d.m.store s d.f.act
-        (d.captures pre).refs (d.captures pre).selectors p,
-      ∃ k t, RowEdit.handleHead d.R.tc s (d.R.rootTy d.st.frames s) q = some (k, t) ∧
-        ∀ u rt', Anchors.Along q s u → RowEdit.handleHead d.R.tc u rt' q = some (k, t) →
-          EntriesTyped.SupportedPosition d.R.tc u rt' T z := by
+      ∃ q k t, (q ∈ support.selectors ∨
+        RowEdit.inheritedFrozen s d.f.act (d.captures pre).refs p = true ∧ q ∈ RowEdit.callerPaths s) ∧
+        EntriesTyped.PositionAt d.R.tc s (d.R.rootTy d.st.frames s) q k t T z := by
   obtain ⟨s, prior, cut⟩ := d.toRowRun.boundary_exists pre ⟨e :: post, split.symm⟩
-  obtain ⟨_, _, _, s', z', reads, snap, capture, pick, _⟩ := source
+  obtain ⟨_, _, _, s', z', reads, snap, capture, pick, keys⟩ := source
   have atCut := (d.toRowRun.position_of_boundary pre s prior cut).2.2.2.1
   have eq := Option.some.inj (snap.symm.trans atCut)
   subst s'
@@ -284,7 +282,22 @@ theorem recorded_position (d : RowInput C P Ty) {pre post : List (Ev Ty)} {e : E
     (Option.some.inj (captured.symm.trans capture))
   subst sel
   obtain ⟨_, path, _⟩ := cut.2.2
-  exact ⟨s, p, T, snap, place, decl, replay_position (d.contents path) (placed_of_source typed) root⟩
+  obtain ⟨q, mem, k, t, head, replay⟩ :=
+    replay_position (hs := RowEdit.writtenHeads d.context (d.R.val d.m d.f) d.m.store s d.f.act
+      (d.captures pre).refs (d.captures pre).selectors p) (d.contents path) (placed_of_source typed) root
+  refine ⟨s, p, T, snap, place, decl, q, k, t, ?_, head, replay⟩
+  obtain ⟨p', place', resolved⟩ := capture_selection_place capture
+  obtain rfl := Option.some.inj (place.symm.trans place')
+  have bound : name ∈ d.node.evs.flatMap Ev.boundRefs :=
+    List.mem_flatMap.mpr ⟨e, by simp [split], List.mem_of_getElem? slot⟩
+  rw [d.toRowRun.formation_heads cut bound resolved] at mem
+  rcases List.mem_append.mp mem with ordinary | caller
+  · left
+    rw [keys]
+    exact StateLanding.captureSelectors_supports place capture (List.mem_append.mp ordinary)
+  · split at caller
+    · exact .inr ⟨by assumption, caller⟩
+    · cases caller
 
 theorem waiting_none (d : RowRun C P Ty) (noBegin : d.node.beginsAtomic = false) :
     d.ctl.waitingBinder d.node = [] := by
@@ -975,6 +988,53 @@ theorem record_event (d : RowInput C P Ty) {name : String} (mem : name ∈ d.nod
     simp [Ev.boundRefs] at mem
   · obtain rfl := (Root.binding.inj hroot).2
     exact ⟨pre, e, post, i, split, slot, source⟩
+
+/-- Recover a binding's type from its own record. A later store must
+retain the head used at formation or independently supply the position
+for an inherited selection. A caller path alone grants no permission. -/
+theorem recorded_binding (d : RowInput C P Ty) {name : String} {T : Ty}
+    (mem : name ∈ d.node.evs.flatMap Ev.boundRefs) (decl : d.b.decl? name = some (T, .ref))
+    (x : RowAccess d.toRowRun) {ts : List Place} {held : Held} {z : Sel}
+    (record : .refBind (.binding d.f.act name) ts held.support ∈ x.added)
+    (targets : held.targets = some ts) (selected : held.sel? = some z) (shape : z.wellFormed = true)
+    {u : Store} {rt : Root → Option Ty} (get : u.root? (.binding d.f.act name) = some held)
+    (keep : ∀ pre e i, x.sourceAt pre e i name ts held.support →
+      ∀ s, d.snapshot (d.captures pre).accesses = some s →
+      ∀ q ∈ held.selectors, ∀ k t, RowEdit.handleHead d.R.tc s (d.R.rootTy d.st.frames s) q = some (k, t) →
+        Anchors.Along q s u ∧ RowEdit.handleHead d.R.tc u rt q = some (k, t))
+    (inherited : ∀ pre e i, x.sourceAt pre e i name ts held.support →
+      ∀ s, d.snapshot (d.captures pre).accesses = some s →
+      ∀ p, e.formedPlace d.context name = some p →
+        RowEdit.inheritedFrozen s d.f.act (d.captures pre).refs p = true →
+        ∀ q ∈ RowEdit.callerPaths s, q ∉ held.selectors → ∀ k t,
+        EntriesTyped.PositionAt d.R.tc s (d.R.rootTy d.st.frames s) q k t T z →
+        ∃ b original, d.R.prog[0]? = some b ∧
+          EntryAnchors.TypedSelection d.R.tc b (Code.entryStart d.R.code) original u rt T z) :
+    EntriesTyped.FrozenBinding d.R.tc u rt d.f.act name T := by
+  refine EntriesTyped.FrozenBinding.of_selection get selected shape ?_
+  intro frozen
+  have root : ∃ o, z.storage.root = .frozen o := by
+    change z.storage.root.isFrozen = true at frozen
+    cases eq : z.storage.root with
+    | frozen o => exact ⟨o, rfl⟩
+    | _ => rw [eq] at frozen; cases frozen
+  obtain ⟨o, root⟩ := root
+  have picked : recordSel ts held.support.base = some z := by
+    cases held with
+    | owned => cases selected
+    | ref => cases targets; exact selected
+    | range => cases targets; exact selected
+  obtain ⟨pre, e, post, i, split, slot, source⟩ := record_event d mem x record
+  obtain ⟨s, p, _, snap, place, ty, q, k, t, origin, position⟩ :=
+    recorded_position d split slot source picked root
+  obtain rfl := (Prod.mk.inj (Option.some.inj (ty.symm.trans decl))).1
+  by_cases ordinary : q ∈ held.selectors
+  · obtain ⟨along, current⟩ := keep pre e i source s snap q ordinary k t position.head
+    exact position.replay u rt along current
+  · obtain ⟨external, listed⟩ := origin.resolve_left ordinary
+    obtain ⟨_, _, _, typed⟩ := inherited pre e i source s snap p place external q listed ordinary k t position
+    obtain ⟨_, _, _, _, _, current⟩ := typed frozen
+    exact current.current
 
 /-- An event that does not bind a reference variable of the node leaves the
 reference it holds: what it holds after the event it held before. -/

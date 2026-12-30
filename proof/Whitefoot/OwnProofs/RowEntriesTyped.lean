@@ -285,6 +285,23 @@ theorem PositionAt.moved (h : PositionAt tc s rt q k a t z) (kept : Anchors.Valu
   ⟨typed, fun v types next => h.replay v types ((Anchors.Along.of_kept (q := q) kept).trans same next)⟩
 
 omit [DecidableEq Ty] in
+/-- A sibling edit can change the root value. Protect the selected handle
+and its address through the edit, then replay the nested path from it. -/
+theorem PositionAt.edited {p : Place} (h : PositionAt tc s rt q k a t z)
+    (kept : Anchors.ValuesKept s u) (edit : RowKept.Edit s u p)
+    (clear : p.covers q ≠ true) (decl : rt' q.root = rt q.root) :
+    u.get? q = s.get? q ∧ PositionAt tc u rt' q k a t z := by
+  have same : u.get? q = s.get? q := by
+    have head := h.head
+    unfold RowEdit.handleHead at head
+    split at head
+    · rename_i x v get addr
+      exact ((edit.head clear).handle get).trans get.symm
+    · cases head
+  have safe := RowKept.protect (p := p) (q := q) (fun hit => (clear hit).elim)
+  exact ⟨same, h.moved kept same ((RowEdit.handleHead_kept same (edit.address safe decl)).trans h.head)⟩
+
+omit [DecidableEq Ty] in
 theorem PositionAt.kept_root (h : PositionAt tc s rt q k a t z) (kept : Anchors.ValuesKept s u)
     (root : u.root? q.root = s.root? q.root) (decl : rt' q.root = rt q.root) :
     PositionAt tc u rt' q k a t z :=

@@ -1229,18 +1229,18 @@ theorem row_selection (d : RowInput C P Ty) {b : Body Ty} {name : String} {ty : 
   rcases RowKept.edit_of_advance x.advance with same | ⟨wr, edit, _⟩
   · rw [← same]
     exact before
-  refine before.used read (.of_roots (RowEdit.advance_frozen x.advance)) ?_ ?_
-  · intro a i src held
-    exact (edit.head (q := a) (by rw [row_source_clear d scope x wr src]; exact Bool.false_ne_true)).handle held
-  · intro a i origin
-    apply edit.address
-    · apply RowKept.protect
-      intro hit
-      rw [row_source_clear d scope x wr origin.source] at hit
-      cases hit
-    · obtain ⟨y, v, _, root, _⟩ := origin.source.caller
-      rw [root]
-      rfl
+  intro frozen
+  obtain ⟨q, k, a, source, live, position⟩ := before frozen
+  have used := source
+  rw [if_pos read] at used
+  have kept := Anchors.ValuesKept.of_roots (RowEdit.advance_frozen x.advance)
+  have clear := row_source_clear d scope x wr used
+  have decl : d.R.rootTy d.st.frames x.after q.root = d.R.rootTy d.st.frames x.before q.root := by
+    obtain ⟨y, v, _, root, _⟩ := used.caller
+    rw [root]
+    rfl
+  obtain ⟨same, current⟩ := position.edited kept edit (by rw [clear]; exact Bool.false_ne_true) decl
+  exact ⟨q, k, a, source, live.moved kept same, current⟩
 
 /-- A used external selection keeps its original source in a callee's
 row, even when that callee has a different name for the selection. -/

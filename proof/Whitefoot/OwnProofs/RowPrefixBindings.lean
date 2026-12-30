@@ -1809,11 +1809,11 @@ theorem RowRun.cut_entry_reference (d : RowRun C P Ty) {pre : List (Ev Ty)} {s :
 
 /-- A reference parameter's entry binding that still holds a reference at a
 cut is the one the row started with. -/
-theorem RowRun.entry_root_agrees (d : RowRun C P Ty) {pre : List (Ev Ty)} {s : Store}
+theorem RowRun.entry_binding_agrees (d : RowRun C P Ty) {pre : List (Ev Ty)} {s : Store}
     {prior : List RowEvent} (boundary : d.boundary pre s prior)
     {source : String} (hs : source ∈ d.node.evs.flatMap Ev.boundRefs) {name : String}
     (present : rootSel s d.f.act (.refParam name) ≠ none) :
-    rootSel d.m.store d.f.act (.refParam name) = rootSel s d.f.act (.refParam name) := by
+    d.m.store.root? (.binding d.f.act (entryName name)) = s.root? (.binding d.f.act (entryName name)) := by
   cases saved : s.root? (.binding d.f.act (entryName name)) with
   | none => simp [rootSel, saved] at present
   | some held =>
@@ -1821,10 +1821,42 @@ theorem RowRun.entry_root_agrees (d : RowRun C P Ty) {pre : List (Ev Ty)} {s : S
     | owned => simp [rootSel, saved] at present
     | ref q ks =>
       have before := d.cut_entry_reference boundary hs saved (show (Held.ref q ks).targets = some [q] from rfl)
-      simp [rootSel, before, saved]
+      exact before
     | range b es ks =>
       have before := d.cut_entry_reference boundary hs saved (show (Held.range b es ks).targets = some es from rfl)
-      simp [rootSel, before, saved]
+      exact before
+
+/-- A reference parameter's entry binding that still holds a reference at a
+cut is the one the row started with. -/
+theorem RowRun.entry_root_agrees (d : RowRun C P Ty) {pre : List (Ev Ty)} {s : Store}
+    {prior : List RowEvent} (boundary : d.boundary pre s prior)
+    {source : String} (hs : source ∈ d.node.evs.flatMap Ev.boundRefs) {name : String}
+    (present : rootSel s d.f.act (.refParam name) ≠ none) :
+    rootSel d.m.store d.f.act (.refParam name) = rootSel s d.f.act (.refParam name) := by
+  simp only [rootSel, d.entry_binding_agrees boundary hs present]
+
+private theorem RowRun.formation_binding (d : RowRun C P Ty)
+    {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent} (boundary : d.boundary pre s prior)
+    {source : String} (hs : source ∈ d.node.evs.flatMap Ev.boundRefs)
+    {p : RPlace Ty} {sel : Sel} {refs : List (String × Option Sel)}
+    (formed : resolveFormation d.context (d.R.val d.m d.f) s d.f.act refs p = some sel) :
+    ∀ x, p.root = .refParam x →
+      d.m.store.root? (.binding d.f.act (entryName x)) = s.root? (.binding d.f.act (entryName x)) := by
+  rintro x eq
+  rcases p with ⟨r, steps⟩
+  change r = .refParam x at eq
+  subst r
+  apply d.entry_binding_agrees boundary hs
+  let walk := fun (o : Option Sel) step =>
+    o.bind fun z => formationStep d.R.tc (d.R.val d.m d.f) s z step
+  change steps.foldl walk (rootSel s d.f.act (.refParam x)) = some sel at formed
+  intro empty
+  have none (ss : List (StepR Ty)) : ss.foldl walk none = none := by
+    induction ss with
+    | nil => rfl
+    | cons a ss ih => exact ih
+  rw [empty, none] at formed
+  contradiction
 
 private theorem RowRun.formation_entry_agrees (d : RowRun C P Ty)
     {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent} (boundary : d.boundary pre s prior)
@@ -1833,35 +1865,32 @@ private theorem RowRun.formation_entry_agrees (d : RowRun C P Ty)
     (formed : resolveFormation d.context (d.R.val d.m d.f) s d.f.act refs p = some sel) :
     resolvePlaceWith (formationStep d.R.tc (d.R.val d.m d.f) s) d.b
       (formationStore d.m.store s d.f.act p.root) d.f.act refs p = some sel := by
+  have same := d.formation_binding boundary hs formed
   rcases p with ⟨r, steps⟩
   cases r with
   | refParam name =>
-    let walk := fun (o : Option Sel) step =>
-      o.bind fun z => formationStep d.R.tc (d.R.val d.m d.f) s z step
-    change steps.foldl walk (rootSel s d.f.act (.refParam name)) = some sel at formed
-    change steps.foldl walk
-      (rootSel (formationStore d.m.store s d.f.act (.refParam name)) d.f.act (.refParam name)) = some sel
-    have root : rootSel s d.f.act (.refParam name) ≠ none := by
-      intro empty
-      rw [empty] at formed
-      have none (ss : List (StepR Ty)) : ss.foldl walk none = none := by
-        induction ss with
-        | nil => rfl
-        | cons a ss ih => exact ih
-      rw [none steps] at formed
-      contradiction
-    cases saved : s.root? (.binding d.f.act (entryName name)) with
-    | none => simp [rootSel, saved] at root
-    | some held =>
-      cases held with
-      | owned => simp [rootSel, saved] at root
-      | ref q ks =>
-        have before := d.cut_entry_reference boundary hs saved (show (Held.ref q ks).targets = some [q] from rfl)
-        simpa [formationStore, rootSel, Store.root?_setRoot_self, before, saved] using formed
-      | range b es ks =>
-        have before := d.cut_entry_reference boundary hs saved (show (Held.range b es ks).targets = some es from rfl)
-        simpa [formationStore, rootSel, Store.root?_setRoot_self, before, saved] using formed
+    simpa only [resolveFormation, resolvePlaceWith, formationStore, rootSel,
+      Store.root?_setRoot_self, same name rfl] using formed
   | _ => exact formed
+
+/-- Restoring a saved parameter for the type check preserves the entire
+list of candidate handles, including selectors on the saved copy. -/
+theorem RowRun.formation_heads (d : RowRun C P Ty)
+    {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent} (boundary : d.boundary pre s prior)
+    {source : String} (hs : source ∈ d.node.evs.flatMap Ev.boundRefs)
+    {p : RPlace Ty} {sel : Sel} {refs : List (String × Option Sel)}
+    (formed : resolveFormation d.context (d.R.val d.m d.f) s d.f.act refs p = some sel) :
+    ∀ priorKeys, RowEdit.writtenHeads d.context (d.R.val d.m d.f) d.m.store s d.f.act refs priorKeys p =
+      pathSelectors s d.f.act priorKeys p ++ crossedHandle d.context.tc d.context.body (d.R.val d.m d.f) s s d.f.act refs p ++
+        (if RowEdit.inheritedFrozen s d.f.act refs p then RowEdit.callerPaths s else []) := by
+  intro priorKeys
+  have same := d.formation_binding boundary hs formed
+  rcases p with ⟨r, steps⟩
+  cases r with
+  | refParam name =>
+    simp only [RowEdit.writtenHeads, formationStore, pathSelectors, crossedHandle,
+      resolvePlaceWith, RowEdit.inheritedFrozen, rootSel, Store.root?_setRoot_self, same name rfl]
+  | _ => rfl
 
 omit [DecidableEq Ty] in
 private theorem resolve_lookup_congr {step : Sel → StepR Ty → Option Sel} {b : Body Ty} {s : Store}
