@@ -69,8 +69,9 @@ theorem waiting_resolution {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqR
       intro q hq
       simp only [Bool.and_eq_true, List.all_eq_true] at checked
       obtain ⟨⟨⟨⟨nested, roots⟩, captured⟩, _⟩, _⟩ := checked
-      rcases List.mem_cons.mp hq with rfl | inner
-      · refine ⟨?_, ok, keysTyped_at reach.1.2.2.2.1 body (List.mem_of_getElem? atNode)
+      rcases List.mem_cons.mp hq with eq | inner
+      · subst q
+        refine ⟨?_, ok, keysTyped_at reach.1.2.2.2.1 body (List.mem_of_getElem? atNode)
           (show Ev.atomicBegin x target guard ∈ node.evs by rw [only]; exact List.mem_singleton_self _)
           (List.mem_append_left _ member), ?_⟩
         · have root := roots p (List.mem_append_left _ member)
