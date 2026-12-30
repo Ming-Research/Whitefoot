@@ -67,6 +67,91 @@ theorem resolved_writes {R : Reader} {src : SourceProgram}
     (written_ordinary formed hx only) only content type here
   exact ⟨t, qs, only, resolved⟩
 
+/-- Both kinds of body give one set of edits for all valuations. The
+source case reads the parameters at the first callee turn. The supplied
+case uses its local edit proof at the same resolution of every write. -/
+theorem listed_edits {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
+    {env : Env} {start : EntryStart} {received : start.Formed} {m made : Machine SourcePt}
+    {prior earlier : List (Machine SourcePt)} {s : StrandId} {act : ActId} {g k : Frame SourcePt}
+    {strand under : Strand SourcePt} {store : Store} {events : List RowEvent}
+    {entry resume : SourcePt} {passed : List (String × Held)} {dests : List Place}
+    {q : SPt} {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    {st : State (R.setting src)} {rs : List Owned} {atEnd : Machine SourcePt}
+    {inputs args : SValuation → Prop} {a1 : ArrivalAt (R.setting src)}
+    (h : DescribePremises w permits src env start received)
+    (rowsPass : RowsPassArguments) (covered : StepStaysCovered) (codeFormed : AcceptedCodeFormed)
+    (rootsTyped : SourceRootsTyped) (others : OthersAndAtomic) (rowsTake : RowTakesActs)
+    (ways : EveryDescribed KeepsWays) (references : ReferencesSelect)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (row : CallRow R src prior s act made earlier g strand store events (.call entry passed dests resume))
+    (at_ : ArgumentsAt R src made earlier s g q before info after st inputs a1 args)
+    (given : ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events
+      (.call entry passed dests resume) a1 args)
+    (declared : CallEdges.Given (R.stateParams src) before info)
+    (gives : ArgumentsPassed R src st before info (R.reading src made earlier s g) inputs store entry passed a1 args)
+    (origin : (∃ fn ∈ (R.source src).fns, entry = entryOf fn ∧ info.callee = fn.name) ∨
+      SuppliedAt R src g.point entry)
+    (site : ∃ name i, (w.realization src).site k.point = some (name, i))
+    (interval : ∃ y n later next z f, FrameReturns R src prior s y n later k rs atEnd ∧
+      CallInterval R src env start received s made earlier strand store entry passed n later k next z f)
+    (well : (st.applyAll before).WellFormed = true)
+    (formed : info.formedIn (st.applyAll before) = true)
+    (values : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+      ReturnArgs (R.setting src) (st.applyAll before) info v (parameters k.act info passed))
+    (one : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+      ∀ x ∈ callWrites (R.setting src) info (st.applyAll before).canon,
+      ∃ t qs, chosenTargets (st.applyAll before) v x = [t] ∧
+        rowPlaces (R.setting src) (st.applyAll before) v a1.store x.1 t x.2 = some qs)
+    {last : Nat}
+    (source : letI := R.bodyTypes src
+      let ms := turn m prior
+      (∃ fn i, (w.realization src).site k.point = some (fn, i)) →
+        SourceInterval w src env start received ms prior.length earlier.length last s under k
+          info.callee store passed ∧
+        CallProof.KeptOutside (KeptRoot s under.holding k.act)
+          (fun d => (StandsUnderRow (R.started src start received) env (R.functions src) (w.realization src)
+            (ms (earlier.length + 1)) k.act d ∧
+            ParentsThere (ms (earlier.length + 1)).store d) ∧
+            KeptRoot s under.holding k.act d.root ∧ ∀ x, d.root ≠ .constant x)
+          (a1.store.emptied ((Control.call entry passed dests resume).vacated store)) atEnd.store)
+    (suppliedEdits : SuppliedAt R src g.point entry →
+      ∃ D : Place → Prop, (∀ d, D d → KeptRoot s under.holding k.act d.root) ∧
+        (∀ d, D d → ∀ x, d.root ≠ .constant x) ∧
+        CallProof.KeptOutside (KeptRoot s under.holding k.act) D
+          (a1.store.emptied ((Control.call entry passed dests resume).vacated store)) atEnd.store ∧
+        ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+          (∀ x ∈ callWrites (R.setting src) info (st.applyAll before).canon,
+            ∃ t qs, chosenTargets (st.applyAll before) v x = [t] ∧
+              rowPlaces (R.setting src) (st.applyAll before) v a1.store x.1 t x.2 = some qs) →
+          ListedAt D (st.applyAll before) info a1 v) :
+    ∃ D : Place → Prop, (∀ d, D d → KeptRoot s under.holding k.act d.root) ∧
+      (∀ d, D d → ∀ x, d.root ≠ .constant x) ∧
+      CallProof.KeptOutside (KeptRoot s under.holding k.act) D
+        (a1.store.emptied ((Control.call entry passed dests resume).vacated store)) atEnd.store ∧
+      ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+        ListedAt D (st.applyAll before) info a1 v := by
+  letI := R.bodyTypes src
+  rcases origin with ⟨fn, mem, point, callee⟩ | inst
+  · obtain ⟨I, edits⟩ := source site
+    obtain ⟨entrySig, found, _⟩ := h.reads.entry fn mem
+    refine ⟨_, ?_, ?_, edits, ?_⟩
+    · exact fun _ hd => hd.2.1
+    · exact fun _ hd => hd.2.2
+    intro v hv cov
+    have reads : EntryReadings (R.started src start received) env (R.functions src) (w.realization src)
+        (turn m prior (earlier.length + 1)) k.act entrySig (parameters k.act info passed) := by
+      obtain ⟨_, n, later, next, _, _, ret, actual⟩ := interval
+      have eq : turn m prior (earlier.length + 1) = next :=
+        turn_eq ((actual.prefixOfReturn.trans ret.before).trans (List.suffix_cons m prior))
+      rw [eq]
+      exact entry_readings rowsPass covered codeFormed rootsTyped others rowsTake ways references h free so row at_
+        given ret.before actual mem point callee found
+    exact I.listed h mem point callee found declared gives well formed hv cov
+      (values v hv cov) (one v hv cov) reads
+  obtain ⟨D, inside, mutableRoot, edits, listed⟩ := suppliedEdits inst
+  exact ⟨D, inside, mutableRoot, edits, fun v hv cov => listed v hv cov (one v hv cov)⟩
+
 theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
     {env : Env} {start : EntryStart} {received : start.Formed} {m made : Machine SourcePt}
     {prior earlier : List (Machine SourcePt)} {s : StrandId} {f g k : Frame SourcePt}
