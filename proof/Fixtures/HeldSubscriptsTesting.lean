@@ -1,4 +1,6 @@
 import Fixtures.DeclaredPlaces
+import Fixtures.Calls
+import Whitefoot.StateReading
 
 /-!
 # A run of a run beside a part that the statement moves (#2161)
@@ -62,6 +64,54 @@ private def captured (offset : String) : Option (List String × List String) := 
     a == b && left == ["s . lo", "s . hi", "s . k", "move s . token"] &&
       right == ["s . lo", "s . hi", "s . token . number", "move s . token"]
   | _, _ => false
+
+section
+open Probe.Calls
+
+/-- The saved atoms in this pair name fields of a local record.
+Reject any other kind of step instead of dropping it. -/
+private def localFields (atom : Tree) : Option CodePath := do
+  let some p := atom.kids.getLast? | none
+  let .node "pbase" [.leaf root] :: steps := p.kids | none
+  let fields ← steps.mapM fun step => do
+    let some (.field field) := wildStep step | none
+    return RStep.field field
+  return loc root.text fields
+
+/-- Restore this occurrence before resolving the paths. The selected
+target is held fixed so that only the original reads can distinguish
+the calls. Failure to recover the call is distinct from acceptance. -/
+private def compared (offset : String) : Option (List (Nat × CodePath) × Option Eff5Fail) := do
+  let tree ← treeOf (beside offset)
+  let src := readSource tree
+  let f ← src.fn? "main"
+  let original ← stmtAt f.body [3]
+  let [m] := heldMoves DeclaredPlaces.params src f [3] afterPartMove | none
+  let restored := m.written m.stmt
+  guard (restored.same original.stmt)
+  let [e] := rowExprs restored | none
+  let (g, args) ← callOf DeclaredPlaces.params src e
+  guard (g.name == "look" && args.map Prod.fst == g.params)
+  let [("at", _), ("token", moved)] := args | none
+  guard (movedPart? moved == some "s")
+  let consumed ← localFields moved
+  guard (consumed == loc "s" [.field "token"])
+  let reads ← (borrowOccurrences (args.map Prod.snd)).mapM fun (i, a) => do
+    return (i, ← localFields a)
+  let site : CallSite :=
+    { callee := g.name, args := [.ref [loc "v" [.range "lo" "hi", .index "k"]],
+        .byValue true (some consumed) [] "token"], borrowOffsets := reads }
+  let boundary := bnd [refP "at", valP "token" .record] [ent .reads "at" []]
+  return (reads, eff5Check (overlapAt []) boundary site)
+
+#guard
+  let ends := [(0, loc "s" [.field "lo"]), (0, loc "s" [.field "hi"])]
+  let inner := loc "s" [.field "token", .field "number"]
+  compared "s.k" == some (ends ++ [(0, loc "s" [.field "k"])], none) &&
+    compared "s.token.number" == some (ends ++ [(0, inner)],
+      some ⟨{ write := false, path := inner }, { write := true, path := loc "s" [.field "token"] }⟩)
+
+end
 
 def cases : List (String × (Bool × Bool × Bool × Nat × Nat × Nat)) := [
   ("take(x: v[s.lo..s.hi][s.k], token: move s.token)", (true, true, true, 0, 0, 0)),

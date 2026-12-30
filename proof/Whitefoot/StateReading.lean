@@ -293,6 +293,24 @@ def offsetsOf (a : Tree) : List Tree :=
       | _ => []
   | _ => []
 
+/-- Number the original arguments before extracting the offset atoms.
+Range endpoints and later subscripts keep the same supplier. -/
+def borrowOccurrences (args : List Tree) : List (Nat × Tree) :=
+  args.zipIdx.flatMap fun (a, i) => (offsetsOf a).map (i, ·)
+
+theorem mem_borrowOccurrences {args : List Tree} {i : Nat} {t : Tree} :
+    (i, t) ∈ borrowOccurrences args ↔ ∃ a, args[i]? = some a ∧ t ∈ offsetsOf a := by
+  unfold borrowOccurrences
+  constructor
+  · intro h
+    obtain ⟨⟨a, j⟩, arg, inside⟩ := List.mem_flatMap.mp h
+    obtain ⟨u, mem, eq⟩ := List.mem_map.mp inside
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
+    exact ⟨a, List.mk_mem_zipIdx_iff_getElem?.mp arg, mem⟩
+  · rintro ⟨a, arg, mem⟩
+    exact List.mem_flatMap.mpr ⟨(a, i), List.mk_mem_zipIdx_iff_getElem?.mpr arg,
+      List.mem_map.mpr ⟨t, mem, rfl⟩⟩
+
 /-- No subscript of the place an operand borrows moves a part of a binding, and
 where the operand moves one itself, its place has no range step. -/
 def directPart (a : Tree) : Bool :=
