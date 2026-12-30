@@ -1,4 +1,5 @@
-import Whitefoot.OpProof.Common
+import Whitefoot.OpProof.FactsExact
+import Whitefoot.StateProof.Growing
 import Whitefoot.CertProofs
 import Whitefoot.SiteStates
 
@@ -202,5 +203,49 @@ theorem continuation_valid {p : SPt} {before after : List (Act (siteStateSetting
 
 #print axioms after_valid
 #print axioms continuation_valid
+
+end Kernel.SiteProductProof
+
+namespace Kernel.SiteProductProof
+
+variable {src : Source} {st : SiteState src} {ty : (siteStateSetting src).Ty}
+    {x y first taken r s : String} {ts : List String}
+
+private theorem multiply (key : rowKeyParts r = ("*", ts)) (a b : Owned) :
+    (siteStateSetting src).apply r [a, b] = (tableOperation "*" ts [a, b]).toOption := by
+  change (let (op, args) := rowKeyParts r
+          (secondCaseParams.operation op args [a, b]).toOption) = _
+  rw [key]
+  rfl
+
+private theorem pair_eval (key : rowKeyParts r = ("*", ts)) (operand : String → Option Owned) :
+    ([x, y].mapM operand).bind ((siteStateSetting src).apply r) =
+      (operand x).bind fun a => (operand y).bind fun b => (tableOperation "*" ts [a, b]).toOption := by
+  simp only [List.mapM_cons, List.mapM_nil]
+  cases operand x <;> cases operand y <;> first | rfl | exact multiply (src := src) key _ _
+
+/-- Both nodes are interpreted in the joined state, including the
+operand filters and the result's type check. No interpretation of a
+different arm's local store enters this equality. -/
+theorem representative (wf : st.WellFormed = true) (sv : SValuation)
+    (lhs : rowKeyParts r = ("*", ts)) (rhs : rowKeyParts s = ("*", ts))
+    (rep : ⟨first, .val (.row r [x,y]), ty⟩ ∈ st.nodes)
+    (actual : ⟨taken, .val (.row s [y,x]), ty⟩ ∈ st.nodes) :
+    contentIndex (evalAll _ sv st) first = contentIndex (evalAll _ sv st) taken := by
+  let operand := operandValue (siteStateSetting src) (evalAll _ sv st) st.tyOf
+  have eq : ([x,y].mapM operand).bind ((siteStateSetting src).apply r) =
+      ([y,x].mapM operand).bind ((siteStateSetting src).apply s) := by
+    rw [pair_eval (src := src) lhs, pair_eval (src := src) rhs]
+    cases operand x <;> cases operand y <;>
+      first | rfl | exact (FactsExact.tableOperation_mul_comm ts _ _).symm
+  have same : contentIn (evalAll _ sv st) first = contentIn (evalAll _ sv st) taken := by
+    rw [StateProof.Growing.node_content wf sv rep, StateProof.Growing.node_content wf sv actual]
+    simp only [evalNode, nodeContent]
+    unfold operand at eq
+    rw [eq]
+  unfold contentIndex contentValue
+  rw [same]
+
+#print axioms representative
 
 end Kernel.SiteProductProof
