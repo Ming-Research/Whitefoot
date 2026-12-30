@@ -98,19 +98,25 @@ theorem endpoints {fuel : Nat} (atoms : AtomWords Q r prm src act rd fuel)
   have upperWords := atoms _ _ _ _ _ two _ _ _ _ high ⟨h, rfl⟩
   exact ⟨u, run, more, lowerWords.append upperWords, ran⟩
 
+/-- The continuation can perform further moves, including the two
+exchange writes. Stop accounting at its input store. -/
+def ReachedAt (act : ActId) (as : List (Act σ)) (r : StrandReach) (s t : Store)
+    (evs : List RowEvent) (c : Control Q) (k : KeyedPlace → Row Q) : Prop :=
+  ∃ u p more, ExchangeWords act s u as ∧ execRow r (k p) u more = .ok t evs c
+
 theorem steps (keys : rd.key = prm.key src) {n : Nat}
     (atoms : ∀ m < n, AtomWords Q r prm src act rd m) :
     ∀ fuel ≤ n, ∀ depth name j rest as path, stepsActs rd name depth j rest = some (as, path) →
-      ∀ base s acc, execRow r (withSteps prm src act rd.names fuel base rest
-        (fun _ => .finish (.ret []))) s acc = .ok t evs c → ExchangeWords act s t as := by
+      ∀ base s acc k, execRow r (withSteps prm src act rd.names fuel base rest k) s acc = .ok t evs c →
+        ReachedAt act as r s t evs c k := by
   intro fuel
   induction fuel with
   | zero =>
-    intro _ _ _ _ _ _ _ _ _ _ _ ok
+    intro _ _ _ _ _ _ _ _ _ _ _ _ ok
     rw [withSteps, execRow] at ok
     cases ok
   | succ fuel ih =>
-    intro le depth name j rest as path made base start before ok
+    intro le depth name j rest as path made base start before k ok
     cases depth with
     | zero => rw [stepsActs] at made; cases made
     | succ depth =>
@@ -118,9 +124,8 @@ theorem steps (keys : rd.key = prm.key src) {n : Nat}
       | nil =>
         rw [stepsActs] at made
         cases made
-        rw [withSteps, execRow] at ok
-        cases ok
-        exact ⟨Emptied.refl _, fun _ _ mem => by cases mem⟩
+        rw [withSteps] at ok
+        exact ⟨start, base, before, ⟨Emptied.refl _, fun _ _ mem => by cases mem⟩, ok⟩
       | cons step tail =>
         rcases steps_cons made with
           ⟨o, ak, more, left, x, right, suffix, kids, _, plain, key, one, two, rfl, rfl⟩ |
@@ -134,12 +139,13 @@ theorem steps (keys : rd.key = prm.key src) {n : Nat}
           dsimp only at later
           split at later
           · obtain ⟨_, _, ran⟩ := slot_ran later
-            exact first.append (ih (Nat.le_of_succ_le le) _ _ _ _ _ _ two _ _ _ ran)
+            obtain ⟨v, p, more, second, done⟩ := ih (Nat.le_of_succ_le le) _ _ _ _ _ _ two _ _ _ _ ran
+            exact ⟨v, p, more, first.append second, done⟩
           · cases later
         · rcases withSteps_part (Q := Q) (prm := prm) (source := src) (act := act) (names := rd.names)
             (fuel := fuel) (rest := tail) wild other base with ⟨_, _, eq⟩ | ⟨_, _, eq⟩
           · rw [eq] at ok
-            exact ih (Nat.le_of_succ_le le) _ _ _ _ _ _ next _ _ _ ok
+            exact ih (Nat.le_of_succ_le le) _ _ _ _ _ _ next _ _ _ _ ok
           · rw [eq, execRow] at ok
             cases ok
 
@@ -148,9 +154,9 @@ resumes ordinary steps in the store left by that subscript. -/
 theorem element (keys : rd.key = prm.key src) {fuel : Nat}
     (atoms : ∀ m ≤ fuel, AtomWords Q r prm src act rd m)
     {depth j : Nat} {name : String} {rest : List Tree} {as : List (Act σ)} {path : SPath}
-    (made : stepsActs rd name depth j rest = some (as, path)) {run : Held}
-    (ok : execRow r (withElement prm src act rd.names (fuel + 1) run rest
-      (fun _ => .finish (.ret []))) s acc = .ok t evs c) : ExchangeWords act s t as := by
+    (made : stepsActs rd name depth j rest = some (as, path)) {run : Held} {k : KeyedPlace → Row Q}
+    (ok : execRow r (withElement prm src act rd.names (fuel + 1) run rest k) s acc = .ok t evs c) :
+    ReachedAt act as r s t evs c k := by
   cases depth with
   | zero => rw [stepsActs] at made; cases made
   | succ depth =>
@@ -167,8 +173,9 @@ theorem element (keys : rd.key = prm.key src) {fuel : Nat}
         unfold afterElement at later
         dsimp only at later
         split at later
-        · exact first.append (steps keys (n := fuel) (fun m lt => atoms m (Nat.le_of_lt lt))
-            fuel (Nat.le_refl _) _ _ _ _ _ _ two _ _ _ later)
+        · obtain ⟨v, p, more, second, done⟩ := steps keys (n := fuel) (fun m lt => atoms m (Nat.le_of_lt lt))
+            fuel (Nat.le_refl _) _ _ _ _ _ _ two _ _ _ _ later
+          exact ⟨v, p, more, first.append second, done⟩
         · cases later
       · rw [withElement_other wild other, execRow] at ok
         cases ok
