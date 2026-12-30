@@ -153,6 +153,30 @@ inductive Copies (code : Started SiteCode) (env : Env) (ms : Nat → Machine Sou
       (current : lastBind (ms n).trace (.binding act x) = some (d,ts,v.support)) :
       Copies code env ms root x v ts i bound n (.binding act x)
 
+/-- Every index in the ordered batch, including a waiting frame,
+has fresh storage with the last argument of this name installed. -/
+theorem orderedArgument {fs : List (Frame SourcePt)} {index : Nat} {entry : SourcePt}
+    {args prior rest : List (String × Held)} {x : String} {v : Held}
+    (running : Launch.Running code env (ms j) st g fs (ms j).store [] (.overlap es cs q))
+    (choice : env.overlap g.origin ((ms j).counts g.origin).sites = false)
+    (step : stepBy code env (ms j) st.id = some (ms (j+1)))
+    (reach : Reaches code env (Machine.start code) (ms j))
+    (member : es[index]? = some (entry, args ++ g.point.refs))
+    (saved : g.point.refs = prior ++ (x,v)::rest) (last : x ∉ rest.map Prod.fst) :
+    let act : ActId := (g.origin ++ [((ms j).counts g.origin).started + index], 0)
+    act ∉ (ms j).store.acts ∧ act ∈ (ms (j+1)).store.acts ∧
+      (ms (j+1)).store.root? (.binding act x) = some v := by
+  have batch := (Launch.orderedLaunch (Launch.reachedValid reach) running choice step).1
+  have atIndex := batch.entry index _ member
+  refine ⟨atIndex.2.1, atIndex.2.2.1, ?_⟩
+  have get := batch.argsAll index _ member x (by simp)
+  rw [get]
+  change (bindArgs {} _ (args ++ g.point.refs)).root? _ = _
+  rw [saved, ← List.append_assoc]
+  exact lastArgument _ _ _ _ _ _ last
+
+#print axioms orderedArgument
+
 /-- Construct the copy edge at the instant the ordered member is installed.
 The index counts emitted records, including those of preceding frames. -/
 theorem Copies.installOrdered {fs : List (Frame SourcePt)} {index : Nat} {entry : SourcePt}
@@ -161,16 +185,16 @@ theorem Copies.installOrdered {fs : List (Frame SourcePt)} {index : Nat} {entry 
     (running : Launch.Running code env (ms j) st g fs (ms j).store [] (.overlap es cs q))
     (choice : env.overlap g.origin ((ms j).counts g.origin).sites = false)
     (step : stepBy code env (ms j) st.id = some (ms (j+1)))
-    (on_ : (ms j).record = true)
+    (reach : Reaches code env (Machine.start code) (ms j))
     (member : es[index]? = some (entry, args ++ g.point.refs))
     (saved : g.point.refs = prior ++ (x,v)::rest) (last : x ∉ rest.map Prod.fst)
     (read : ReadAt code env ms j st g x v fromN physical)
     (source : Copies code env ms root x v ts i bound fromN physical)
-    (targets : v.targets = some ts)
-    (installed : (ms (j+1)).store.root?
-      (.binding (g.origin ++ [((ms j).counts g.origin).started + index], 0) x) = some v) :
+    (targets : v.targets = some ts) :
     Copies code env ms root x v ts i bound (j+1)
       (.binding (g.origin ++ [((ms j).counts g.origin).started + index], 0) x) := by
+  have installed := (orderedArgument (ms := ms) (j := j) running choice step reach member saved last).2.2
+  have on_ := (FrameReach.struct_reaches reach).inv.record
   obtain ⟨origin, history⟩ := Launch.orderedHistory running choice step on_
   obtain ⟨before, after, split, quiet⟩ :=
     orderedSplit g.origin ((ms j).counts g.origin).started index es entry _ x member
