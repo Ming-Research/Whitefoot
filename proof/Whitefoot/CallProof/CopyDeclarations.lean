@@ -108,4 +108,45 @@ theorem LayerRecord.numberedWrite {Q T : Type} {view : LaunchReading SourcePt Q 
 #print axioms numberedOrigin
 #print axioms LayerRecord.numberedWrite
 
+
+/-- Physical existence checks the last index and every strict prefix,
+including the base of a descriptor. The leaf itself may be empty. -/
+def CopySelection {T : Type} (tc : TypeCells T) (store : Store) (q : Place)
+    (root selected : Option T) : Prop :=
+  store.placeExists q = true ∧ ∃ ty u, root = some ty ∧ selected = some u ∧
+    ((q.path = [] ∧ u = ty) ∨ ∃ v, store.root? q.root = some (.owned v) ∧
+      (typeAtPath tc ty v q.path = some u ∨ (u = tc.word ∧ DescriptorWordAt tc ty v q.path)))
+
+/-- Installation preserves the entire current root, not just the value at
+the selected leaf. This also transports a selection of a vacant field. -/
+theorem copyMissSelection {T : Type} {tc : TypeCells T} {root selected : Option T}
+    {st : Strand SourcePt} {g : Frame SourcePt} {es : Entries} {cs : List Cell}
+    {pc : SourcePt} {y : StrandId} {k : MemberKey}
+    (L : MemberLaunch c env ms p t st g es cs pc y k)
+    (miss : (newCopies cs (y,0)).find? (fun e => e.1.covers d) = none)
+    (before : CopySelection tc (ms t).store (st.reached d) root selected) :
+    ∃ child, (ms (t+1)).strand? y = some child ∧ child.reached d = st.reached d ∧
+      (ms (t+1)).store.get? (child.reached d) = (ms t).store.get? (st.reached d) ∧
+      CopySelection tc (ms (t+1)).store (child.reached d) root selected := by
+  have live := (Bool.and_eq_true.mp (Bool.and_eq_true.mp before.1).1).1
+  obtain ⟨child, look, same, get⟩ := copyMiss L d miss live
+  have inv := FrameStep.inv_reaches L.begins.begins.running.1 (FrameStep.inv_start c)
+  have away (i : Nat) (_ : i < es.length) (name : String) :
+      (st.reached d).root ≠ .binding (g.origin ++ [((ms t).counts g.origin).started + i], 0) name := by
+    intro eq
+    rw [eq, Store.rootExists, List.contains_iff_mem] at live
+    have used := (inv.acts _ live).2 g.origin (((ms t).counts g.origin).started + i) (List.prefix_refl _)
+    omega
+  have existsEq := (L.installed.agrees (st.reached d) away).1
+  let base : Place := ⟨(st.reached d).root, []⟩
+  have roots : (ms t).store.root? (st.reached d).root = (ms (t+1)).store.root? (st.reached d).root :=
+    (L.installed.agrees base away).2 base (ov_covers_refl _)
+  refine ⟨child, look, same, get, ?_⟩
+  rw [same]
+  unfold CopySelection at before ⊢
+  rw [← existsEq, ← roots]
+  exact before
+
+#print axioms copyMissSelection
+
 end Kernel.CallProof
