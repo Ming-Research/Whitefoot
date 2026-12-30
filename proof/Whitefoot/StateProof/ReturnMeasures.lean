@@ -1,3 +1,4 @@
+import Whitefoot.StateProof.CheckedTyping
 import Whitefoot.StateProof.MappedMeasures
 
 /-! # Returning calls and their postconditions -/
