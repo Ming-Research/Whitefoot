@@ -6,12 +6,13 @@ import Whitefoot.DescribeProof.SiteWays
 /-!
 # The way of the symbolic code along an edge (part L8, #2026)
 
-An edge of a machine's point that makes no call has its acts at one transfer
+An edge of a machine's point has its acts at one transfer
 of the code or spread over several: an invariant statement on the way takes
 the acts before it, and leaves the roots still in its scope to the transfers
 after it (`Spread`). `Route` is such a way with the acts still to take, and
 `edge_route` says that the code has one from the source of each edge that leaves
-a point with a state (`edge_live`) to where the edge goes.
+a point with a state (`edge_live`) to where the edge goes. The way of an edge
+that makes a call begins at the call's continuation (`call_route`).
 -/
 
 namespace Kernel
@@ -310,14 +311,19 @@ theorem nextInputs_listed (reads : R.Reads src) {H : SPt} {ins : List (SPt × Li
   rw [keyed _ nodup h]
   rfl
 
-/-- The code has a way with the edge's acts along each edge without a call that
-a function reaches. It enters a header where the edge passes one, and takes the
-join's input that the machine records. -/
-theorem edge_route (accepts : R.Accepts src) (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source src).fns)
+/-- A route starts at the source or at the continuation of a call.
+Only invariant slots contribute reads. The initial continuation, if
+present, is retained when assigning shared slots. -/
+theorem chain_onward (accepts : R.Accepts src) (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source src).fns)
     {e : SymEdge (R.setting src)} (he : e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) f)
-    (called : e.call = none) :
+    (start : SPt × List (Act (R.setting src))) (pts : List (SPt × Into (R.setting src) SPt))
+    (plain : tagClass start.1.tag ≠ 3) (empty : pts.filterMap readSlot = [])
+    (shape : chainOf f ((R.stateParams src).localInvariant f) e =
+      (e, passChain f ((R.stateParams src).localInvariant f) (SPt.of e.src) s!"edge {e.k}" start e.passed 0 pts)) :
+    (∀ x ∈ fnPointsOnEdges (R.params src) (R.stateParams src) (R.source src) f,
+      SymCode.into (R.symbolic src) x.1 = x.2) ∧
     Route (R.symbolic src) f ((headerOf e.passed).isSome = true) (RecordsInput (R.symbolic src) e.src e.dst)
-      (SPt.of e.src) e.acts (SPt.of e.dst) := by
+      start.1 start.2 (SPt.of e.dst) := by
   obtain ⟨settled, table, _, nexts⟩ := part_nexts R src f
   obtain ⟨sig, entry, _⟩ := reads.entry f hf
   have whole : ∀ x ∈ (buildFn (R.params src) (R.stateParams src) (R.source src) f settled).table,
@@ -340,23 +346,19 @@ theorem edge_route (accepts : R.Accepts src) (reads : R.Reads src) {f : SourceFn
     change chosenInputs (log ++ choice.toList.map (fun (j, n) => EdgeEvent.choose j n)) =
       chosenInputs log ++ choice.toList
     cases choice <;> simp [chosenInputs]
-  have first : output rs (SPt.of e.src) = SPt.of e.src := output_untagged _ _ _ _ (by
-    rw [SPt.of_plain (live_at _ _ _ f he).2.2, tagClass_empty]; decide)
+  have chainIn : ∀ x ∈ fnPointsOnEdges (R.params src) (R.stateParams src) (R.source src) f,
+      SymCode.into (R.symbolic src) x.1 = x.2 := by
+    intro x hx
+    refine whole x ?_
+    rw [listed]
+    exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ hx)))
+  refine ⟨chainIn, ?_⟩
   suffices rest : Route (R.symbolic src) f ((headerOf e.passed).isSome = true) End last.1 last.2 (SPt.of e.dst) by
-    have chainIn : ∀ x ∈ fnPointsOnEdges (R.params src) (R.stateParams src) (R.source src) f,
-        SymCode.into (R.symbolic src) x.1 = x.2 := by
-      intro x hx
-      refine whole x ?_
-      rw [listed]
-      exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ hx)))
-    let walk := passChain f ((R.stateParams src).localInvariant f) (SPt.of e.src) s!"edge {e.k}"
-      (SPt.of e.src, e.acts) e.passed 0 []
-    have shape : chainOf f ((R.stateParams src).localInvariant f) e = (e, walk) := by
-      unfold chainOf
-      rw [called]
+    let walk := passChain f ((R.stateParams src).localInvariant f) (SPt.of e.src) s!"edge {e.k}" start e.passed 0 pts
+    have first : output rs start.1 = start.1 := output_untagged _ _ _ _ plain
     rw [← first]
-    refine staged_route entry chainIn e _ _ e.passed (SPt.of e.src, e.acts) 0 [] (walk.1.filterMap readSlot)
-      _ rfl ?_ ?_
+    refine staged_route entry chainIn e _ _ e.passed start 0 pts (walk.1.filterMap readSlot)
+      _ (by rw [empty]; rfl) ?_ ?_
     · intro a ha
       apply visit_mem he
       unfold visits
@@ -439,7 +441,9 @@ theorem edge_route (accepts : R.Accepts src) (reads : R.Reads src) {f : SourceFn
       · unfold last edgeEnd EdgeLayout.finish
         rw [own_end he own passes] at ht ⊢
         change TransfersInto _ (output rs (SPt.of e.src)) e.acts _
-        rw [first]
+        unfold rs
+        rw [output_untagged (R.params src) (R.stateParams src) (R.source src) f
+          (p := SPt.of e.src) (by rw [SPt.of_plain (live_at _ _ _ f he).2.2, tagClass_empty]; decide)]
         exact .headerEnter info' (partIn _ ht)
       · exact back taken
   · -- The walk ends at the edge's destination.
@@ -458,6 +462,66 @@ theorem edge_route (accepts : R.Accepts src) (reads : R.Reads src) {f : SourceFn
       have join := into.trans (value.symm.trans join)
       exact .last _ _ _ (some (j, k)) (.join j fork ins k join at') (fun _ _ _ eq => by rw [join] at eq; cases eq)
         ⟨fork, ins, join, at'⟩ recorded
+
+/-- The code has a way with the edge's acts along each edge without a call that
+a function reaches. It enters a header where the edge passes one, and takes the
+join's input that the machine records. -/
+theorem edge_route (accepts : R.Accepts src) (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source src).fns)
+    {e : SymEdge (R.setting src)} (he : e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) f)
+    (called : e.call = none) :
+    Route (R.symbolic src) f ((headerOf e.passed).isSome = true) (RecordsInput (R.symbolic src) e.src e.dst)
+      (SPt.of e.src) e.acts (SPt.of e.dst) := by
+  have shape : chainOf f ((R.stateParams src).localInvariant f) e =
+      (e, passChain f ((R.stateParams src).localInvariant f) (SPt.of e.src) s!"edge {e.k}" (SPt.of e.src, e.acts)
+        e.passed 0 []) := by
+    unfold chainOf
+    rw [called]
+  exact (chain_onward accepts reads hf he (SPt.of e.src, e.acts) [] (by
+    change tagClass (SPt.of e.src).tag ≠ 3
+    rw [SPt.of_plain (live_at _ _ _ f he).2.2, tagClass_empty]
+    decide) rfl shape).2
+
+/-- The acts of a call's edge after its return that the call's continuation
+leaves to the edge's walk: the roots that leave scope, where the walk passes an
+invariant statement or a header. -/
+def walkLeaves (e : SymEdge σ) (acts : List (Act σ)) : List (Act σ) × List (Act σ) :=
+  acts.partition fun
+    | .leave _ => !e.passed.isEmpty
+    | _ => false
+
+/-- The code has a way along each edge with a call that a function reaches, from
+the call's continuation: it takes there the acts after the call, but for the
+leavings the walk takes (`walkLeaves`). -/
+theorem call_route (accepts : R.Accepts src) (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source src).fns)
+    {e : SymEdge (R.setting src)} (he : e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) f)
+    {c : SymCall (R.setting src)} (called : e.call = some c) :
+    SymCode.into (R.symbolic src) e.callPoint =
+        .continuation (SPt.of e.src) e.acts c.info (walkLeaves e c.after).2 ∧
+      Route (R.symbolic src) f ((headerOf e.passed).isSome = true) (RecordsInput (R.symbolic src) e.src e.dst)
+        e.callPoint (walkLeaves e c.after).1 (SPt.of e.dst) := by
+  have shape : chainOf f ((R.stateParams src).localInvariant f) e =
+      (e, passChain f ((R.stateParams src).localInvariant f) (SPt.of e.src) s!"edge {e.k}"
+        (e.callPoint, (walkLeaves e c.after).1) e.passed 0
+        [(e.callPoint, .continuation (SPt.of e.src) e.acts c.info (walkLeaves e c.after).2)]) := by
+    unfold chainOf
+    rw [called]
+    rfl
+  obtain ⟨chainIn, route⟩ := chain_onward accepts reads hf he
+    (e.callPoint, (walkLeaves e c.after).1)
+    [(e.callPoint, .continuation (SPt.of e.src) e.acts c.info (walkLeaves e c.after).2)]
+    (by change tagClass e.callPoint.tag ≠ 3; rw [SymEdge.callPoint, tagClass_call]; decide) rfl shape
+  refine ⟨chainIn (e.callPoint, .continuation (SPt.of e.src) e.acts c.info (walkLeaves e c.after).2) ?_, route⟩
+  obtain ⟨new, list, _⟩ := passChain_facts f ((R.stateParams src).localInvariant f) (SPt.of e.src) s!"edge {e.k}"
+    e.passed (e.callPoint, (walkLeaves e c.after).1) 0
+    [(e.callPoint, .continuation (SPt.of e.src) e.acts c.info (walkLeaves e c.after).2)]
+  unfold fnPointsOnEdges EdgeLayout.chainPoints fnChains
+  refine List.mem_filterMap.mpr ⟨(e.callPoint, Into.continuation (SPt.of e.src) e.acts c.info
+    (walkLeaves e c.after).2), List.mem_flatMap.mpr
+    ⟨chainOf f ((R.stateParams src).localInvariant f) e, List.mem_map.mpr ⟨e, he, rfl⟩, ?_⟩, rfl⟩
+  rw [shape]
+  dsimp only
+  rw [list]
+  exact List.mem_append_left _ List.mem_cons_self
 
 end Source
 

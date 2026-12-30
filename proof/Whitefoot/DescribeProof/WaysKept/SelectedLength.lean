@@ -17,7 +17,8 @@ theorem target_moves_with_tables {st : State σ} {v : SValuation} {s t : Store} 
     (owned : ∀ b : Place, LiesAlong h b → (ownedAt s b).isSome = true → (ownedAt t b).isSome = true)
     (at_ : targetAt σ st v s r h ty = true) : targetAt σ st v t r h ty = true := by
   cases length : r.entriesLength with
-  | false => exact target_moves_from selected owned length at_
+  | false => exact target_moves_from (fun u g path q source found above =>
+      selected u g path q source found above.along) (fun b above => owned b above.along) length at_
   | true =>
   cases h with
   | owned _ => rw [StateProof.HeaderBinder.targetAt_owned] at at_; cases at_
@@ -27,7 +28,8 @@ theorem target_moves_with_tables {st : State σ} {v : SValuation} {s t : Store} 
       intro S
       simp [targetAt]
     rw [eq] at at_ ⊢
-    refine target_moves_from (fun u g path q source => selected u g path q ?_) owned rfl at_
+    refine target_moves_from (fun u g path q source found above =>
+      selected u g path q ?_ found above.along) (fun b above => owned b above.along) rfl at_
     cases source with
     | root _ _ _ _ a b c d e => exact .root _ _ _ _ a b c d e
     | element _ _ _ _ a b c => exact .element _ _ _ _ a b c
