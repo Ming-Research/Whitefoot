@@ -122,19 +122,32 @@ variable {start : SPt} {before after : List (Act (R.setting src))}
   {result : RootEntry (R.setting src).toRelSetting}
 
 
+/-- The suffix selected at the call includes the writes and may leave
+the final cleanup for the walk. Symbolic temporaries precede machine
+scope ends in either ordering. -/
+theorem split_call_leaves {σ : StateSetting} {e : SymEdge σ}
+    {first : List (Act σ)} (within_ : Formed.Within first) (gone : List String) :
+    ∃ taken late, Formed.walkLeaves e (first ++ gone.map Act.leave) = (late, first ++ taken) ∧
+      taken ++ late = gone.map Act.leave := by
+  refine walkLeaves_split (fun _ member root eq => within_.leaves (root := root) (eq ▸ member)) ?_
+  intro act member
+  obtain ⟨x, _, eq⟩ := List.mem_map.1 member
+  exact ⟨x, eq.symm⟩
+
 /-- The row that resumed after the operation took exactly the acts
 before the scope ends of the original call edge. -/
-theorem resumed_walk {fn : SourceFn} {k : Nat} {target : Option Arrival}
+theorem resumed_walk {fn : SourceFn} {names extra : List String} {first : List (Act (R.setting src))}
+    {k : Nat} {target : Option Arrival}
     {r : StrandReach} {t : Store} {events : List RowEvent} {ctl : Control SourcePt}
     {e : SymEdge (R.setting src)} {c actual : SymCall (R.setting src)}
-    (mem : e ∈ mkEdge fn f.point [] k target before (some c) [])
+    (mem : e ∈ mkEdge fn f.point names k target before (some c) [])
     (called : e.call = some actual)
     (went : WentBy R src m prior s f st inputs (some a) r
-      (mkEdge fn f.point [] k target c.after none []) c.after [] [] t events ctl) :
+      (mkEdge fn f.point names k target c.after none []) first [] extra t events ctl) :
     ∃ (d : SymEdge (R.setting src)) (roots : List String), ∃ aside b out,
       d.dst = e.dst ∧ d.passed = e.passed ∧
-      actual.after = c.after ++ roots.map Act.leave ∧
-      GoingFrom R src m prior s f st inputs (some a) r d t events ctl c.after [] [] roots aside b out := by
+      actual.after = first ++ (extra ++ roots).map Act.leave ∧
+      GoingFrom R src m prior s f st inputs (some a) r d t events ctl first [] extra roots aside b out := by
   obtain ⟨gone, shape, d, _, dst, passed, acts, unique⟩ := resumed_edge mem
   obtain ⟨other, member, _, _, _, own, roots, aside, b, out, empty, going⟩ := went
   obtain rfl := unique other member
@@ -153,9 +166,7 @@ theorem write_keeps {env : Env} {entryStart : EntryStart} {d : ArrivalAt (R.sett
     (follow : ∀ v, inputs v → CoversUnder (R.setting src) st a v → versionsFollow (R.setting src) st v a = true)
     (along : AlongFrom R src m prior s f st inputs (some a) after d out)
     (edge : FormsProof.OnEdge R src f st after) (inside : Formed.Within after)
-    (effects : ∀ act ∈ after, Formed.writesEffect act = false)
-    (bindings : ∀ act ∈ after, ∀ root, FormsProof.placed act = some root →
-      referentBinding root = none ∧ a.place root = (R.reading src m prior s f).place root) :
+    (closed : Opening.Closed after) (placed : a.place = (R.reading src m prior s f).place) :
     a.sameBut d ∧ ∀ v, out v → CoversUnder (R.setting src) (st.applyAll after) d v →
       versionsFollow (R.setting src) (st.applyAll after) v d = true := by
   have all := transfers_formed R src accepts reads (SPt.of f.point) st
@@ -168,11 +179,23 @@ theorem write_keeps {env : Env} {entryStart : EntryStart} {d : ArrivalAt (R.sett
     funext root
     by_cases new : ∃ act ∈ after, FormsProof.placed act = some root
     · obtain ⟨act, mem, eq⟩ := new
-      obtain ⟨own, old⟩ := bindings act mem root eq
+      have own : referentBinding root = none := by
+        have shut := closed act mem
+        cases act with
+        | declare =>
+          cases Option.some.inj eq
+          exact Option.isSome_eq_false_iff.1 shut
+        | atomic => cases shut
+        | _ => cases eq
+      have old := congrFun placed root
       obtain ⟨v, hv, cov⟩ := covered
       exact ((along.placed v hv cov root).resolve_right (fun h => h.1 own)).trans old.symm
     exact place root (fun act mem eq => new ⟨act, mem, eq⟩)
   refine ⟨⟨entry, same, took, Headers.acts_constants along.taken covered⟩, ?_⟩
+  have effects : ∀ act ∈ after, Formed.writesEffect act = false := by
+    intro act mem
+    have shut := closed act mem
+    cases act <;> first | rfl | exact shut
   refine after_follows laws writes ready wf all follow along ⟨rest, listed⟩ effects ?_ ?_
   · intro act mem cross
     rw [inside act mem] at cross
@@ -233,12 +256,7 @@ theorem assignment_walk {env : Env} {entryStart : EntryStart} {strand : Strand S
   obtain ⟨gone, shape, _⟩ := resumed_edge mem
   have suffix : actual.after = after ++ gone.map Act.leave :=
     congrArg SymCall.after (Option.some.inj (call.symm.trans shape))
-  have all : Formed.AllLeave (σ := R.setting src) (gone.map Act.leave) := by
-    intro act member
-    obtain ⟨x, _, eq⟩ := List.mem_map.1 member
-    exact ⟨x, eq.symm⟩
-  obtain ⟨taken, late, split, whole⟩ := walkLeaves_split (e := edge) (first := after)
-    (fun _ member root eq => rootless.within.leaves (root := root) (eq ▸ member)) all
+  obtain ⟨taken, late, split, whole⟩ := split_call_leaves (e := edge) rootless.within gone
   rw [← suffix] at split
   rw [split] at at_
   change ArgumentsAt R src m prior s f start before info (after ++ taken) st inputs a args at at_
@@ -284,13 +302,8 @@ theorem assignment_walk {env : Env} {entryStart : EntryStart} {strand : Strand S
   have onEdge : FormsProof.OnEdge R src f S after := ⟨taken, after_listed at_⟩
   refine ⟨d, roots, taken, late, aside, last, vs, dst, passed, split, ?_, going, ?_⟩
   · exact whole.trans (List.append_cancel_left (suffix.symm.trans ends))
-  · refine write_keeps h.accepts h.reads h.laws writeActs here.ready wf admits follow going.along onEdge
-      rootless.within ?_ ?_
-    · intro act mem
-      have no := rootless act mem
-      cases act <;> first | rfl | exact no
-    · intro act mem root eq
-      exact (FormsProof.unplaced rootless root act mem eq).elim
+  · exact write_keeps h.accepts h.reads h.laws writeActs here.ready wf admits follow going.along onEdge
+      rootless.within (Opening.closed_rootless rootless) at_.place
 
 /-- Take the assignment from the operation result through any displaced
 owner's release and the scope ends up to the next arrival. -/

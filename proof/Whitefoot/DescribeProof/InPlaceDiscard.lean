@@ -141,12 +141,7 @@ theorem discard_returns {w : Witness R} {permits : HostPermits} {env : Env}
   obtain ⟨d, roots, aside, last, out, dst, _, ends, going⟩ := resumed_walk madeEdge call (went _ _ _ ran)
   have nil : ActsTaken (R.setting src) S [] b last vs out := going.along.taken
   cases nil
-  have all : Formed.AllLeave (σ := R.setting src) (roots.map Act.leave) := by
-    intro act member
-    obtain ⟨x, _, eq⟩ := List.mem_map.1 member
-    exact ⟨x, eq.symm⟩
-  obtain ⟨taken, late, split, whole⟩ := walkLeaves_split (e := ed) (first := [])
-    (fun _ member => by cases member) all
+  obtain ⟨taken, late, split, whole⟩ := split_call_leaves (e := ed) Formed.within_nil roots
   rw [← ends] at split
   have source : ed.src = g.point ∧ ed.dst.caller = none := by
     obtain ⟨⟨⟨pos, ph⟩, passed⟩, _, eq⟩ := List.mem_map.mp madeEdge

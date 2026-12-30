@@ -44,6 +44,27 @@ def succeeding (pos : SPos) (phase : Nat) (x v : String) : List (Act σ) :=
     .declare x (binderName x pos) s!"{pos}.{phase} {"payload"}" s!"{pos}.{phase} {"version"}",
     .leave (outcomeName pos)]
 
+/-- The arm, temporary, payload read and binding always occur at the
+call. The walk may take the temporary's leave at a later header. -/
+def successPrefix (pos : SPos) (phase : Nat) (x v : String) : List (Act σ) :=
+  (succeeding pos phase x v).dropLast
+
+theorem succeeding_split (pos : SPos) (phase : Nat) (x v : String) :
+    succeeding (σ := σ) pos phase x v =
+      successPrefix pos phase x v ++ [.leave (outcomeName pos)] := rfl
+
+theorem success_within (pos : SPos) (x v : String) :
+    Within (successPrefix (σ := σ) pos 0 x v) := by
+  intro act member
+  rcases List.mem_cons.1 member with rfl | rest
+  · rfl
+  rcases List.mem_cons.1 rest with rfl | rest
+  · rfl
+  rcases List.mem_cons.1 rest with rfl | rest
+  · rfl
+  rw [List.mem_singleton.1 rest]
+  rfl
+
 /-- The type a function returns and its failure's tag, where it has one. -/
 def failureOf (sp : SourceStateParams σ) (fn : SourceFn) : Option (σ.Ty × Nat) := do
   let ty ← (sp.declared fn.name).map (·.resultTy)
@@ -257,7 +278,7 @@ theorem success_after_call (accepts : R.Accepts src) (reads : R.Reads src)
     (writes : WritesTake R src env entryStart m prior) (ready : Ready m s f) (running : m.strand? s = some strand)
     (history : ReadsTrace (R.setting src) (R.history src)) (plain : strand.reach.redirect = [])
     {x : String} {next : Row SourcePt} {Post : Store → List RowEvent → Control SourcePt → Prop}
-    (edge : OnEdge R src f st0 (succeeding pos phase x v))
+    (edge : OnEdge R src f st0 (successPrefix pos phase x v))
     (along : AlongFrom R src m prior s f st0 inputs (some a) [] a inputs)
     (typed : st0.tyOf (st0.canon v) = some ty)
     (variants : (R.setting src).variants ty = some names) (index : indexIn "Ok" names = some tag)
@@ -269,26 +290,26 @@ theorem success_after_call (accepts : R.Accepts src) (reads : R.Reads src)
     (spares : Spares st0 f.readAct a (outcomeName pos)) (valid : ValidAs m s f.readAct acc st0 a)
     (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
       (.write (Place.binding f.readAct (binderName x pos)) (.owned y) next) a.store acc)
-    (rest : ∀ acts b out t es, succeeding (σ := R.setting src) pos phase x v = acts ++ [.leave (outcomeName pos)] →
-      AlongFrom R src m prior s f st0 inputs (some a) acts b out →
-      Beside f.readAct [outcomeName pos] b.store t → b.place = a.place →
-      ValidAs m s f.readAct es (st0.applyAll acts) b → Does strand.reach Post True next t es) :
+    (rest : ∀ b out t es,
+      AlongFrom R src m prior s f st0 inputs (some a) (successPrefix pos phase x v) b out →
+      b.place = a.place →
+      RowLeaves m s f.readAct es t (st0.applyAll (successPrefix pos phase x v)) b
+        [outcomeName pos] [outcomeName pos] [] → Does strand.reach Post True next t es) :
     Does strand.reach Post True
       (.write (Place.binding f.readAct (binderName x pos)) (.owned y) next) a.store acc := by
   have full : OnEdge R src f st0 ([] ++
       [.arm v [.variant "Ok", .variant "Err"] 0 s!"{pos}.{phase} {"success"}"] ++
       [.declare (outcomeName pos) (outcomeName pos) v s!"{pos}.{phase} {"outcome"}"] ++
       [.read s!"{pos}.{phase} {"payload"}" (outcomeName pos) [.payload "Ok" "value"]] ++
-      [.declare x (binderName x pos) s!"{pos}.{phase} {"payload"}" s!"{pos}.{phase} {"version"}"] ++
-      [.leave (outcomeName pos)]) := edge
+      [.declare x (binderName x pos) s!"{pos}.{phase} {"payload"}" s!"{pos}.{phase} {"version"}"]) := edge
   obtain ⟨b, out, read, placed, store, past, _, says⟩ :=
     outcome_read_from (fun _ on => on.formed_prefix accepts reads) laws wf writes ready running history
       (heap := false)
-      full.before.before along rfl typed variants index field part value fits (binder_own _ _) at_ spares valid
+      full.before along rfl typed variants index field part value fits (binder_own _ _) at_ spares valid
   have beside : Beside f.readAct [outcomeName pos] b.store a.store := by
     rw [store]
     exact beside_set (aside := []) ⟨fun _ _ => rfl, fun _ _ _ => Iff.rfl⟩ _ _
-  refine does_declare_from writes ready running plain read full.before (binder_own _ _) says path beside
+  refine does_declare_from writes ready running plain read full (binder_own _ _) says path beside
     ?_ ?_ ?_
   · intro z mem
     right
@@ -299,9 +320,19 @@ theorem success_after_call (accepts : R.Accepts src) (reads : R.Reads src)
   · intro r _
     rw [past]
     exact (history _ _).1
-  · intro c last t es more _ _ same kept _ good
-    refine rest _ c last t es ?_ more same (kept.trans placed) good
-    rfl
+  · intro c last t es more _ _ same kept written good
+    refine rest c last t es more (kept.trans placed) ⟨by rw [List.append_nil]; exact good, same, ?_, ?_⟩
+    · intro z mem
+      exact .inl ⟨⟨pos, .inr (.inl (List.mem_singleton.1 mem))⟩, mem⟩
+    · intro z _ mem h got
+      rw [List.mem_singleton.1 mem, written] at got
+      by_cases eq : Root.binding f.readAct (outcomeName pos) = .binding f.readAct (binderName x pos)
+      · rw [eq, Store.root?_setRoot_self] at got
+        cases got
+        rfl
+      · rw [Store.root?_setRoot_other _ _ eq, store, Store.root?_setRoot_self] at got
+        cases got
+        rfl
 
 end Payload
 
@@ -379,6 +410,25 @@ theorem success_edge (phase : pt.phase = 0) (kind : s.prod = "let_stmt") (form :
   subst info
   subst acts
   exact ⟨ed, List.mem_append_left _ mem, c, call, typed, live, mem⟩
+
+/-- Split the selected success edge before replaying its argument
+witness. The outcome is the first symbolic leave, even if the walk
+takes all the leaves after crossing the header. -/
+theorem success_leaves {ed : SymEdge σ} {c : SymCall σ} {x : String}
+    (mem : ed ∈ mkEdge fn pt [] 0 (followingWith fn.body pt.pos) ed.acts
+      (some { info := c.info, after := succeeding pt.pos 0 x c.info.result, applies := dc.applies }) [])
+    (call : ed.call = some c) :
+    ∃ (gone : List String) taken late,
+      c.after = successPrefix pt.pos 0 x c.info.result ++ (outcomeName pt.pos :: gone).map Act.leave ∧
+      Formed.walkLeaves ed c.after = (late, successPrefix pt.pos 0 x c.info.result ++ taken) ∧
+      taken ++ late = (outcomeName pt.pos :: gone).map Act.leave := by
+  obtain ⟨gone, shape, _⟩ := resumed_edge mem
+  have suffix : c.after = succeeding pt.pos 0 x c.info.result ++ gone.map Act.leave :=
+    congrArg SymCall.after (Option.some.inj (call.symm.trans shape))
+  rw [suffix, succeeding_split, List.append_assoc]
+  obtain ⟨taken, late, split, whole⟩ :=
+    split_call_leaves (e := ed) (success_within (σ := σ) pt.pos x c.info.result) (outcomeName pt.pos :: gone)
+  exact ⟨gone, taken, late, rfl, split, whole⟩
 
 /-- The propagated exit uses the enclosing result type and its Err tag.
 The payload acts are the entire continuation when no cleanup is due. -/
@@ -1075,30 +1125,98 @@ theorem operation_success (h : DescribePremises w permits source env start recei
       (((R.stateParams source).declared fn.name).map (·.resultTy)) r)
     (decoded : (R.params source).outcome (R.source source) r = .ok (true, value))
     (at_ : ArgumentsAt R source m prior sid f q before info
-      (succeeding f.point.pos 0 x info.result ++ tail) initial inputs a args)
+      (successPrefix f.point.pos 0 x info.result ++ tail) initial inputs a args)
     (operands : Formed.OperandActs before) (typed : ResultEntry (R.setting source) info entry)
-    (held : entry.held = .owned r) {next : Row SourcePt} {Post : Store → List RowEvent → Control SourcePt → Prop} :
+    (held : entry.held = .owned r) {pi : PosInfo} {rd : ActReads (R.setting source)}
+    (point : AtPoint R source m sid f initial strand fn f.point pi rd fuel) :
     let b := { a with history := R.history source (m.afterRow sid a.store own).trace }
     let S := callContinuation (R.setting source) (initial.applyAll before) info
     let vs := FromCall (initial.applyAll before) info a b (.owned r) args
     let dest := Place.binding f.readAct (binderName x f.point.pos)
-    let o := outcomeName f.point.pos
+    let target := followingWith fn.body f.point.pos
+    let next := edge (fun q _ => q) (R.params source) posInfo fn f.readAct f.point.pos f.point.phase [] target
+    let first := successPrefix (σ := R.setting source) f.point.pos 0 x info.result
+    let es := mkEdge fn f.point [] 0 target (succeeding (σ := R.setting source) f.point.pos 0 x info.result) none []
     EdgeFrom R source m prior sid f S b vs →
     Stood R source m sid f S strand (.write dest (.owned value) next) own [] b →
-    (∀ acts d out t es, succeeding (σ := R.setting source) f.point.pos 0 x info.result = acts ++ [.leave o] →
-      AlongFrom R source m prior sid f S vs (some b) acts d out →
-      Beside f.readAct [o] d.store t → d.place = b.place →
-      ValidAs m sid f.readAct es (S.applyAll acts) d → Does strand.reach Post True next t es) →
-    Does strand.reach Post True (.write dest (.owned value) next) b.store own := by
-  intro b S vs dest o origin stood rest
+    Does strand.reach (WentBy R source m prior sid f S vs (some b) strand.reach es first [] [outcomeName f.point.pos])
+      True (.write dest (.owned value) next) b.store own := by
+  intro b S vs dest target next first es origin stood
   obtain ⟨wf, along, ty, content, fits, loc, spare⟩ :=
     temporary_at_call (tmp := "%outcome") (by decide +kernel) h known plain here others at_ operands typed held origin stood
   obtain ⟨_, _, _, _, variants, shape, index, field, part⟩ := decoded_success read decoded
   obtain ⟨⟨i, el⟩, found, rfl⟩ := Option.map_eq_some_iff.1 field
   subst r
-  have edge : FormsProof.OnEdge R source f S (succeeding f.point.pos 0 x info.result) := ⟨tail, after_listed at_⟩
-  exact success_after_call h.accepts h.reads h.laws wf writes here.ready here.at_ h.validity here.reach_plain
-    edge along ty variants index found part (fun v hv _ => content v hv) fits loc spare stood.valid stood.path rest
+  have edge : FormsProof.OnEdge R source f S (successPrefix f.point.pos 0 x info.result) := ⟨tail, after_listed at_⟩
+  refine success_after_call h.accepts h.reads h.laws wf writes here.ready here.at_ h.validity here.reach_plain
+    edge along ty variants index found part (fun v hv _ => content v hv) fits loc spare stood.valid stood.path ?_
+  intro d out t acc more placed left
+  refine does_edge (pt := f.point) (k := 0) (owns := []) (hidden := []) (established := [])
+    (extra := [outcomeName f.point.pos]) (first := []) (target := target) point.named rfl point.released
+    (fun _ mem => by cases mem) (fun _ mem => by cases mem)
+    (fun q ph z mem => (point.bindings q ph z mem).1)
+    (fun z mem => ⟨f.point.pos, .inr (.inl (List.mem_singleton.1 mem))⟩)
+    (success_within _ _ _) (congrFun (placed.trans at_.place)) more left ?_
+  intro ed mem
+  exact mem
+
+/-- The success walk keeps the scope ends of the actual control separate
+from the outcome, which exists only in the symbolic state. -/
+theorem success_walk (h : DescribePremises w permits source env start received)
+    (known : CodeKnown R source) (plain : m.Plain)
+    (here : Here R source m prior sid f strand fn stmt initial inputs)
+    (others : OthersKeep R source env m prior) (writes : WritesTake R source env start m prior)
+    {ed : SymEdge (R.setting source)} {c : SymCall (R.setting source)} {x : String}
+    {dc : DeclaredCall (R.setting source)} {value : Owned}
+    (mem : ed ∈ mkEdge fn f.point [] 0 (followingWith fn.body f.point.pos) ed.acts
+      (some { info := c.info, after := succeeding f.point.pos 0 x c.info.result, applies := dc.applies }) [])
+    (call : ed.call = some c)
+    (read : OutcomeRead (R.setting source) (R.params source) (R.source source) c.info.resultTy
+      (((R.stateParams source).declared fn.name).map (·.resultTy)) r)
+    (decoded : (R.params source).outcome (R.source source) r = .ok (true, value))
+    (at_ : ArgumentsAt R source m prior sid f ed.callPoint ed.acts c.info
+      (Formed.walkLeaves ed c.after).2 initial inputs a args)
+    (operands : Formed.OperandActs ed.acts) (typed : ResultEntry (R.setting source) c.info entry)
+    (held : entry.held = .owned r) {pi : PosInfo} {rd : ActReads (R.setting source)}
+    (point : AtPoint R source m sid f initial strand fn f.point pi rd fuel)
+    {store : Store} {events : List RowEvent} {ctl : Control SourcePt} :
+    let b := { a with history := R.history source (m.afterRow sid a.store own).trace }
+    let S := callContinuation (R.setting source) (initial.applyAll ed.acts) c.info
+    let vs := FromCall (initial.applyAll ed.acts) c.info a b (.owned r) args
+    let next := edge (fun q _ => q) (R.params source) posInfo fn f.readAct f.point.pos f.point.phase []
+      (followingWith fn.body f.point.pos)
+    let row := Row.write (Place.binding f.readAct (binderName x f.point.pos)) (.owned value) next
+    let first := successPrefix (σ := R.setting source) f.point.pos 0 x c.info.result
+    EdgeFrom R source m prior sid f S b vs →
+    Stood R source m sid f S strand row own [] b →
+    execRow strand.reach row b.store own = .ok store events ctl →
+    (∃ v, vs v ∧ CoversUnder (R.setting source) S b v) →
+    (∀ v, vs v → CoversUnder (R.setting source) S b v → versionsFollow (R.setting source) S v b = true) →
+    Opening.Closed first ∧ ∃ (d : SymEdge (R.setting source)) roots taken late aside last out,
+      d.dst = ed.dst ∧ d.passed = ed.passed ∧
+      Formed.walkLeaves ed c.after = (late, first ++ taken) ∧
+      taken ++ late = (outcomeName f.point.pos :: roots).map Act.leave ∧
+      GoingFrom R source m prior sid f S vs (some b) strand.reach d store events ctl
+        first [] [outcomeName f.point.pos] roots aside last out ∧
+      b.sameBut last ∧ ∀ v, out v → CoversUnder (R.setting source) (S.applyAll first) last v →
+        versionsFollow (R.setting source) (S.applyAll first) v last = true := by
+  intro b S vs next row first origin stood ran admits follow
+  obtain ⟨gone, taken, late, suffix, split, whole⟩ := success_leaves (dc := dc) mem call
+  have arg := at_
+  rw [split] at arg
+  change ArgumentsAt R source m prior sid f ed.callPoint ed.acts c.info (first ++ taken) initial inputs a args at arg
+  have went := (operation_success (x := x) h known plain here others writes read decoded arg operands typed held
+    point origin stood).1 _ _ _ ran
+  obtain ⟨d, roots, aside, last, out, dst, passed, ends, going⟩ := resumed_walk mem call went
+  have closed : Opening.Closed first :=
+    Opening.closed_cons rfl (Opening.closed_cons (Opening.opening_binder _ _ _ _ _)
+      (Opening.closed_cons rfl (Opening.closed_cons (Opening.opening_binder _ _ _ _ _) Opening.closed_nil)))
+  have onEdge : FormsProof.OnEdge R source f S first := ⟨taken, after_listed arg⟩
+  obtain ⟨_, _, _, wf, _⟩ := call_continues_of_reads h.accepts h.reads h.laws arg.into arg.state
+  exact ⟨closed, d, roots, taken, late, aside, last, out, dst, passed, split,
+    whole.trans (List.append_cancel_left (suffix.symm.trans ends)), going,
+    write_keeps h.accepts h.reads h.laws writes here.ready wf admits follow going.along onEdge
+      (success_within _ _ _) closed at_.place⟩
 
 end OperationOutcome
 

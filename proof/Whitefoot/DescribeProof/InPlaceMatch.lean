@@ -98,7 +98,10 @@ theorem selected_call_arm (kind : testKind? stmt = some "match_stmt")
         (some (.value (binderName "%scrutinee" pos) info.result)) pats arm k hold drop zs (steps, established) ∧
       ∃ e ∈ stmtEdges prm sp src fn pt stmt rd fuel,
         e.dst = { fn := name, pos := q.1.1, phase := q.1.2 } ∧
-        e.call = some { info, after := steps, applies := dc.applies } ∧ e.exit = none := by
+        e.call = some { info, after := steps, applies := dc.applies } ∧ e.exit = none ∧
+        ∃ before, e ∈ mkEdge fn pt established k
+          (testTarget posInfo fn pos 0 established stmt k (testEdge fn.body pos stmt (followingWith fn.body pos) k))
+          before (some { info, after := steps, applies := dc.applies }) [] := by
   intro pt established
   obtain ⟨acts, info, typed, table⟩ := match_call_edges kind expr decl here existsEdge
   have nonempty : operationArms (σ := σ) prm src stmt pos info.result ≠ [] := by
@@ -117,7 +120,7 @@ theorem selected_call_arm (kind : testKind? stmt = some "match_stmt")
   obtain ⟨e, mem, dst, call, exit⟩ := test_edge (fn := fn) (pt := pt) (stmt := stmt) (k := k)
     (established := established) (target := testEdge fn.body pos stmt (followingWith fn.body pos) k)
     (acts := acts) (c := { info, after := steps, applies := dc.applies }) stays quiet chosen
-  refine ⟨info, pats, arm, steps, hold, drop, zs, typed, patterns, atArm, adds, e, ?_, dst, call, exit⟩
+  refine ⟨info, pats, arm, steps, hold, drop, zs, typed, patterns, atArm, adds, e, ?_, dst, call, exit, acts, mem⟩
   rw [table]
   exact List.mem_flatMap.2 ⟨((steps, established), k), List.mk_mem_zipIdx_iff_getElem?.2 at_, mem⟩
 

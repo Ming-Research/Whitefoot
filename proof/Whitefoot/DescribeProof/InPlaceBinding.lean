@@ -284,13 +284,8 @@ theorem binding_returns {w : Witness R} {permits : HostPermits} {env : Env}
     (by rcases binds.kind with kind | kind <;> simp [kind]) passed moved mem call madeEdge next ?_
   intro live domain a args at_ empty own r targs called b S vs T origin result typed held admits follow
   let first : List (Act (R.setting src)) := [.declare x (binderName x dest) info.result ver]
-  have all : Formed.AllLeave (σ := R.setting src) (gone.map Act.leave) := by
-    intro act member
-    obtain ⟨y, _, eq⟩ := List.mem_map.1 member
-    exact ⟨y, eq.symm⟩
   have within_ : Formed.Within first := Formed.within_one rfl
-  obtain ⟨taken, late, split, whole⟩ := walkLeaves_split (e := ed) (first := first)
-    (fun _ member root eq => within_.leaves (root := root) (eq ▸ member)) all
+  obtain ⟨taken, late, split, whole⟩ := split_call_leaves (e := ed) within_ gone
   have atWrite : ArgumentsAt R src made earlier s g ed.callPoint ed.acts info (first ++ taken) st domain a args := by
     have arg : ArgumentsAt R src made earlier s g ed.callPoint ed.acts info
         (Formed.walkLeaves ed (first ++ gone.map Act.leave)).2 st domain a args := at_
@@ -317,17 +312,9 @@ theorem binding_returns {w : Witness R} {permits : HostPermits} {env : Env}
   have leaves := whole.trans (List.append_cancel_left endEq)
   have onEdge : FormsProof.OnEdge R src g S first := ⟨taken, after_listed atWrite⟩
   obtain ⟨_, _, _, wf, _⟩ := call_continues_of_reads h.accepts h.reads h.laws atWrite.into atWrite.state
-  have effects : ∀ act ∈ first, Formed.writesEffect act = false := by
-    intro act mem
-    rw [List.mem_singleton.1 mem]
-    rfl
-  obtain ⟨same, follows⟩ := write_keeps h.accepts h.reads h.laws writes here.ready wf admits follow
-    going.along onEdge within_ effects (by
-      intro act mem root eq
-      rw [List.mem_singleton.1 mem] at eq
-      cases Option.some.inj eq
-      exact ⟨binder_own _ _, congrFun at_.place _⟩)
   have closed : Opening.Closed first := Opening.closed_cons (Opening.opening_binder _ _ _ _ _) Opening.closed_nil
+  obtain ⟨same, follows⟩ := write_keeps h.accepts h.reads h.laws writes here.ready wf admits follow
+    going.along onEdge within_ closed at_.place
   have source : ed.src = g.point ∧ ed.dst.caller = none := by
     obtain ⟨⟨⟨pos, ph⟩, passed⟩, _, eq⟩ := List.mem_map.mp madeEdge
     rw [← eq]
