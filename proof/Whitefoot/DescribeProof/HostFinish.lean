@@ -482,7 +482,6 @@ theorem written_delivery {R : Reader} {src : SourceProgram} {env : Env} {start :
     {targets : List (Place × (R.setting src).Ty)}
     (passed : HostPassed (R.setting src) sig args writes params targets)
     (clauses : ParameterClausesAgree sig d)
-    (places : writes = ((R.setting src).rowWrites c.info.callee).flatMap fun p => selectedBy params p.1)
     (returned : ∀ v, out v → CoversUnder (R.setting src) (st.applyAll e.acts) a1 v →
       ReturnArgs (R.setting src) (st.applyAll e.acts) c.info v params)
     (indexed : ∀ r : RowDone (Started SiteCode) SourcePt R.BodyTy,
@@ -521,15 +520,21 @@ theorem written_delivery {R : Reader} {src : SourceProgram} {env : Env} {start :
   have transfer := EntryRows.owed_transfer h.reads owed at_.state
   obtain ⟨_, _, v, hv, cov⟩ := transfer_covers covered R src h.accepts h.reads h.laws h.sound
     (post := []) (by rw [List.append_nil]; exact transfer) at_.state (traced_run at_.traced) at_.taken
+  have ret := returned v hv cov
+  obtain ⟨_, found, selected⟩ := targets_of_arguments agree.formed (agree.name.trans callee.symm)
+    (by rw [ctx]; exact agree.types) (by rw [callee]; exact written_parameters agree)
+    (EntryRows.owed_formed h.accepts owed at_.state) ret passed.2.1
+  have sameTargets := Option.some.inj (found.symm.trans passed.2.2.2.1)
+  rw [sameTargets, passed.2.2.2.2] at selected
   obtain ⟨captures, compared⟩ := host_row_compared h free so row at_ five agree kind callee contract
-    ctx clauses hv (returned v hv cov) passed given.2.2.2.2.1 indexed read
+    ctx clauses hv ret passed given.2.2.2.2.1 indexed read
   have checked : ∀ u, callCompared (R.setting src) (st.applyAll e.acts) c.info u a1.store params = true := by
     intro u
     unfold callCompared
     rw [InPlaceCalls.accesses_none (R := R) (src := src) call, List.mapM_nil]
     exact compared
   have kept := written_kept h covered free reachRows led selects so apart ready arrives row at_ five
-    given ended first puts kind agree callee contract ctx passed fit captures places returned checked result resolve
+    given ended first puts kind agree callee contract ctx passed fit captures selected returned checked result resolve
   have point : e.dst = f.point := dst.trans (congrArg Frame.point frame).symm
   refine ⟨_, result, atEnd, kept, ?_⟩
   refine host_goes_on h covered accepted free known parts so reads ready arrives row closed moment
