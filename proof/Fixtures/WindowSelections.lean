@@ -33,6 +33,33 @@ private def program (two : Bool) : SuppliedCallStates.Prog :=
       measure := fun _ s => if s.tokens.any (·.text == "len") then some (.word [Layout.len]) else none }
     env := SuppliedCallStates.ends 0 7 }
 
+/-- An empty clear still selects the window inside the parameter.
+The sibling count remains visible to the caller. -/
+private def nested : SuppliedCallStates.Prog :=
+  let elem := Kernel.Ty.int 64 false
+  let win := Kernel.Ty.prelude "Slots" [elem] [.lit 4]
+  let stack := SuppliedCallStates.ownTy "Stack"
+  { what := "clear through a saved field reference"
+    text := FirstCaseCorners.textOf [
+      "struct Stack {", "  slots: Slots<u64, 4>;", "  count: u64;", "}", "",
+      "fn combine(p: &Stack) -> made: u64 writes(p.slots) {",
+      "  let saved = &p^.slots;", "  clear(window: saved);",
+      "  let n = saved^.len;", "  return n;", "}", "",
+      "fn main() -> status: std::process::ExitStatus pure {",
+      "  let w = slots_new::<u64, 4>();",
+      "  let s = Stack(slots: move w, count: 7_u64);",
+      "  let x = combine(p: &s);",
+      "  if x == 0_u64 {", "    if s.count == 7_u64 {",
+      "      return std::process::exit_status(code: 7_u8);", "    }", "  }",
+      "  return std::process::exit_status(code: 1_u8);", "}"]
+    picks := [("clear", [win, elem], []), ("slots_new", [elem], [.lit 4])]
+    own := [("Stack", SuppliedCallStates.record [("slots", win), ("count", elem)])]
+    tys := [("w", .owned win), ("s", .owned stack), ("p", .ref (.one stack)),
+      ("saved", .ref (.one win)), ("n", .owned elem), ("x", .owned elem)]
+    parts := [("combine", [("p", { path := [.field "slots"] })])]
+    typed := (program false).typed
+    env := SuppliedCallStates.ends 0 7 }
+
 local instance (p : SuppliedCallStates.Prog) : DecidableEq p.setting.Ty :=
   inferInstanceAs (DecidableEq MT)
 
@@ -93,5 +120,14 @@ private def inspect (p : SuppliedCallStates.Prog) (two : Bool) : Except String U
     FirstCaseCorners.expectNone p.what <| CallForms.check (p.linked.map (·.code)) p.env 7
       [("std::process::exit_status", [CallForms.codeV 7])]
     if let .error why := inspect p two then throw (IO.userError s!"{p.what}: {why}")
+
+#eval SuppliedCallStates.report "nested window" [nested]
+
+#eval FirstCaseCorners.expectNone nested.what <|
+  CallForms.check (nested.linked.map (·.code)) nested.env 7
+    [("std::process::exit_status", [CallForms.codeV 7])]
+
+#eval show IO Unit from do
+  if let .error why := inspect nested false then throw (IO.userError s!"{nested.what}: {why}")
 
 end WindowSelections
