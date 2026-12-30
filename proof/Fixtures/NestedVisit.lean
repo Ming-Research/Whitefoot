@@ -118,6 +118,141 @@ theorem closed_of_launches
 
 #print axioms closed_of_launches
 
+/-- A finite initial segment on which every successful source of a
+step has the indicated successor. This includes host and stop steps.
+Only the prefix up to the outer launch needs this property. -/
+inductive Forced (c : Started SiteCode) (env : Env) : Machine SourcePt → Machine SourcePt → Prop where
+  | done (b) : Forced c env b b
+  | next {u v b} (step : ∃ src, stepAt c env u src = some v)
+      (only : ∀ src w, stepAt c env u src = some w → w = v)
+      (rest : Forced c env v b) : Forced c env u b
+
+theorem Forced.reached {u b : Machine SourcePt} (path : Forced c env u b) :
+    Reaches c env u b := by
+  induction path with
+  | done => exact .refl _
+  | next step _ _ ih =>
+    obtain ⟨src, edge⟩ := step
+    exact .step _ _ _ src edge ih
+
+/-- Stop on the first growing member table. Zero or several successful
+step sources at an earlier machine leave the check inconclusive. -/
+def firstBatch (c : Started SiteCode) (env : Env) :
+    Nat → Machine SourcePt → Option (Machine SourcePt × Machine SourcePt)
+  | 0, _ => none
+  | fuel + 1, u =>
+    match nextMachines c env u with
+    | [v] => if u.members.length < v.members.length then some (u, v) else firstBatch c env fuel v
+    | _ => none
+
+theorem firstBatch_sound {fuel : Nat} {u b after : Machine SourcePt}
+    (check : firstBatch c env fuel u = some (b, after)) :
+    Forced c env u b ∧ (∃ src, stepAt c env b src = some after) ∧
+      (∀ src w, stepAt c env b src = some w → w = after) ∧ b.members.length < after.members.length := by
+  induction fuel generalizing u with
+  | zero => cases check
+  | succ fuel ih =>
+    rw [firstBatch] at check
+    split at check
+    · rename_i v one
+      have step : ∃ src, stepAt c env u src = some v := by
+        have mem : v ∈ nextMachines c env u := by rw [one]; exact List.mem_cons_self
+        obtain ⟨src, _, edge⟩ := List.mem_filterMap.mp mem
+        exact ⟨src, edge⟩
+      have only : ∀ src w, stepAt c env u src = some w → w = v := by
+        intro src w edge
+        have mem := mem_nextMachines edge
+        rw [one] at mem
+        exact List.mem_singleton.mp mem
+      split at check
+      · rename_i grew
+        obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj check)
+        exact ⟨.done _, step, only, grew⟩
+      · obtain ⟨rest, result⟩ := ih check
+        exact ⟨.next step only rest, result⟩
+    · cases check
+
+#print axioms firstBatch_sound
+
+#eval show IO Unit from do
+  for returns in [true, false] do
+    let machine := code returns
+    let chosen := MemberProbe.taking.unordered
+    let some (before, after) := firstBatch machine chosen 32 (Machine.start machine)
+      | throw <| IO.userError s!"outer prefix not established, returns={returns}"
+    unless (rowFrame? before (.strand [])).any (fun f => f.point.fn == "main" && f.point.pos == [1]) do
+      throw <| IO.userError "the forced prefix reached a different batch"
+    let ready := strandSteps machine chosen after
+    unless [0, 1].all (fun i => after.members.any fun (y, k) =>
+        k.taken && k.origin == [] && k.index == i && ready.any (fun (z, _) => z == y)) do
+      throw <| IO.userError "the two iterations did not both get a turn choice"
+
+/-- If another path reaches a step before the end of the forced
+prefix, even its successor lies on the prefix. -/
+theorem Forced.compare {u b d v : Machine SourcePt} {src : StepSource}
+    (path : Forced c env u b) (reach : Reaches c env u d)
+    (edge : stepAt c env d src = some v) :
+    Reaches c env v b ∨ Reaches c env b d := by
+  induction path with
+  | done => exact .inr reach
+  | next step only rest ih =>
+    cases reach with
+    | refl =>
+      rw [only _ _ edge]
+      exact .inl rest.reached
+    | step _ w _ source first tail =>
+      have same := only source w first
+      subst w
+      exact ih tail
+
+/-- Pin the outer batch on *any* history leading to either endpoint.
+After the launch other strands can interleave freely. -/
+theorem unique_outer {b after d : Machine SourcePt} {st : Strand SourcePt}
+    {f g : Frame SourcePt} {entries cells next}
+    (prefix : Forced c env (Machine.start c) b)
+    (site : AtSite c b st f entries cells next)
+    (edge : stepAt c env b (.strand st.id) = some after)
+    (only : ∀ src w, stepAt c env b src = some w → w = after)
+    (origin : f.origin = k.origin) (count : (b.counts k.origin).sites = k.site)
+    (launch : Launched c env last k.origin k.site d g) : d = b ∧ g = f := by
+  obtain ⟨actor, _, _, _, post, there, issued, _⟩ := launch.passed
+  rcases prefix.compare launch.reached issued with before | laterPath
+  · have le := CallProof.sites_rise before k.origin
+    rw [(LaunchViews.launch_recorded there issued).sites, launch.origin, if_pos rfl,
+      launch.count, count] at le
+    omega
+  · cases laterPath with
+    | refl =>
+      exact ⟨rfl, (LaunchViews.atSite_unique prefix.reached there site
+        (launch.origin.trans origin.symm)).2⟩
+    | step _ u _ src first tail =>
+      have le := CallProof.sites_rise tail k.origin
+      rw [only src u first, (LaunchViews.launch_recorded site edge).sites, origin,
+        if_pos rfl, count, launch.count] at le
+      omega
+
+/-- The projection check can now run at one actual birth. The
+conclusion still excludes all eligible launches and all ledgers. -/
+theorem closed_of_outer {b after : Machine SourcePt} {st : Strand SourcePt}
+    {f : Frame SourcePt} {entries cells next}
+    (prefix : Forced c env (Machine.start c) b)
+    (site : AtSite c b st f entries cells next)
+    (edge : stepAt c env b (.strand st.id) = some after)
+    (only : ∀ src w, stepAt c env b src = some w → w = after)
+    (origin : f.origin = k.origin) (count : (b.counts k.origin).sites = k.site)
+    {fuel hdr walk}
+    (probe : soloProbe c env (f.origin ++ [(b.counts f.origin).started + k.index]) fuel after = some false)
+    (restore : ∀ u, Reaches c env.solo after u → u.fixUp hdr walk = u) :
+    ClosedBeforePut c env last k := by
+  apply closed_of_launches
+  intro d g launch actor _ _ _ post _ issued
+  obtain ⟨rfl, rfl⟩ := unique_outer (k := k) prefix site edge only origin count launch
+  rw [only _ _ issued]
+  exact ⟨fuel, hdr, walk, probe, restore⟩
+
+#print axioms unique_outer
+#print axioms closed_of_outer
+
 /-- Observations of one write, including every external writing entry of
 the actual statement. The ordinal counts events added by the step. -/
 structure ChildWrite (c : Started SiteCode) (m post : Machine SourcePt)
