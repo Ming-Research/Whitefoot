@@ -99,7 +99,7 @@ private def inputs (p : SuppliedCallStates.Prog) (sig : EntrySig p.setting) (b :
   sig.params.all fun (x, ty, _) =>
     (sig.ranges.lookup x).isNone &&
     ((rs.find? (fun e => e.name == x)).any fun e =>
-      decide (@Eq MT e.ty ty) &&
+      MT.same e.ty ty &&
       (p.setting.referent ty).any fun t => captureTyped p.setting t (sig.ranges.lookup x) s (place x) e.held) &&
     b.params.all fun a => a.name != x ||
       (decide (RowEdit.addressTy (viewFor p).tc s rootType (place x) = some a.type) &&
@@ -120,7 +120,7 @@ private theorem captured (h : inputs p sig b m.store rs = true) : Captures sig m
   cases eq : rs.find? (fun e => e.name == x) with
   | none => rw [eq] at found; cases found
   | some e =>
-    simp only [eq, Option.any_some, ref, Bool.and_eq_true, decide_eq_true_eq] at found
+    simp only [eq, Option.any_some, ref, Bool.and_eq_true, MT.same_iff] at found
     exact ⟨e, .one (place x), place x, rfl, found.1, found.2, by rw [held_at h eq]; rfl⟩
 
 private theorem operand_types (h : inputs p sig b m.store rs = true) :
