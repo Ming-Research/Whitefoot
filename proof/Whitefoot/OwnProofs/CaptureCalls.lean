@@ -309,6 +309,16 @@ private theorem waiting_site (d : RowDone C P Ty) {callers : List (Frame P)}
         (fun p entry => (structural p entry).down waits (fun w hw => (waits.structural w hw).1) here.order)
         writes older x hx
 
+/-- Locate the checked waiting site of any caller before this row. -/
+theorem waiting_at (d : RowDone C P Ty) {callers : List (Frame P)} {g : Frame P}
+    (stack : d.st.frames = d.f :: callers) (mem : g ∈ callers) :
+    ∃ upper tail fn j b a, WaitingKept.Here d callers upper g tail fn j b a := by
+  have old := (agrees_top d.history.agree d.running stack d.point d.body d.state).2
+  exact waiting_site d stack callers [] d.f ⟨[], stack.symm⟩
+    (fun _ entry => .inl (WaitingWrites.entry_writes (view := id) entry))
+    (fun _ entry => .inl (WaitingWrites.entry_writes (view := WaitingWrites.parts d.R) entry))
+    (WaitingWrites.entry_not_constant d stack old) old g mem
+
 open RowShares in
 /-- Keep the original selection, its suffix and its formation history
 through the row above a suspended caller. -/
@@ -320,11 +330,7 @@ theorem Paths.through_row (d : RowDone C P Ty) {callers : List (Frame P)}
     (state : d.R.stateAt fn j = some a)
     (paths : Paths tracks d.R.tc (d.R.val d.m g) d.m.store (d.R.rootTy d.st.frames d.m.store) g.act G b a) :
     Paths tracks d.R.tc (d.R.val d.m g) d.store (d.R.rootTy d.st.frames d.store) g.act G b a := by
-  have old := (agrees_top d.history.agree d.running stack d.point d.body d.state).2
-  obtain ⟨upper, tail, i, k, c, input, h⟩ := waiting_site d stack callers [] d.f ⟨[], stack.symm⟩
-    (fun _ entry => .inl (WaitingWrites.entry_writes (view := id) entry))
-    (fun _ entry => .inl (WaitingWrites.entry_writes (view := WaitingWrites.parts d.R) entry))
-    (WaitingWrites.entry_not_constant d stack old) old g mem
+  obtain ⟨upper, tail, i, k, c, input, h⟩ := waiting_at d stack mem
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans h.waits.point))
   obtain rfl := Option.some.inj (body.symm.trans h.waits.body)
   obtain rfl := Option.some.inj (state.symm.trans h.waits.state)

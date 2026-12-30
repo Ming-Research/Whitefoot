@@ -165,6 +165,53 @@ inductive Continued (d : RowDone C P Ty) (n : Machine P) (dest : Strand P)
       (act : callee.act = (d.f.origin, (d.m.counts d.f.origin).acts))
       (store : n.store = bindArgs d.store callee.act args)
 
+omit [PointReading P] in
+/-- A continuation changes the top point and may push a callee.
+Transfer each older selection through that same change of stack. -/
+theorem Continued.transfer {d : RowDone C P Ty} {dest : Strand P} {p : P}
+    {rest : List (Frame P)} {g : Frame P} {k : Nat} (move : Continued d n dest p rest)
+    (step : d.R.Goes d.m (.strand d.strand) n) (stack : d.st.frames = d.f :: rest)
+    (found : n.strand? d.strand = some dest) (point : d.R.nodeOf p = some (d.fn, k))
+    (mem : g ∈ d.st.frames)
+    (paths : Paths tracks d.R.tc v d.store (d.R.rootTy d.st.frames d.store) g.act G b a) :
+    Paths tracks d.R.tc v n.store (d.R.rootTy dest.frames n.store) g.act G b a := by
+  cases move with
+  | moved frames store =>
+    rw [frames, store]
+    unfold SeqRun.rootTy
+    rw [stackRootTy_point d.point point, ← stack]
+    exact paths
+  | called _ frames act store =>
+    exact Paths.pushed d stack step (List.mem_of_find?_eq_some found) frames act store point mem paths
+
+/-- Every older caller keeps the complete function. Its waiting site
+and the permissions of intervening calls come from source agreement. -/
+theorem Account.suspended (d : RowDone C P Ty) {rest : List (Frame P)}
+    {dest : Strand P} {p : P} {g : Frame P}
+    (account : Account d.R.toRealized d.m g.act tracks reads (d.R.val d.m g))
+    (free : d.R.toRealized.MemberFree)
+    (before : Reaches d.R.code d.R.env (Machine.start d.R.code) d.m)
+    (after : Reaches d.R.code d.R.env (Machine.start d.R.code) n)
+    (step : d.R.Goes d.m (.strand d.strand) n)
+    (stack : d.st.frames = d.f :: rest) (found : n.strand? d.strand = some dest)
+    (move : Continued d n dest p rest) (goes : Strands.EdgeTo d.R.nodeOf d.fn d.node p)
+    (mem : g ∈ rest) :
+    Account d.R.toRealized n g.act tracks [] (d.R.val d.m g) ∧
+      Advances d.R.toRealized d.m n g.act (d.R.val d.m g) (d.R.val d.m g) := by
+  obtain ⟨_, _, _, _, _, _, site⟩ := waiting_at d stack mem
+  have was : g ∈ d.st.frames := by rw [stack]; exact List.mem_cons_of_mem _ mem
+  obtain ⟨G, paths⟩ := account.at_frame (R := d.R) free before d.running.2.2.1 was
+    site.waits.point site.waits.body site.waits.state
+  have out := Paths.through_row d stack mem site.waits.point site.waits.body site.waits.state paths
+  obtain ⟨k, point, _⟩ := goes
+  have landed := move.transfer step stack found point was out
+  have member : g ∈ dest.frames := by
+    cases move with
+    | moved frames _ => rw [frames]; exact List.mem_cons_of_mem _ mem
+    | called _ frames _ _ => rw [frames]; exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ mem)
+  exact Paths.account (R := d.R) landed free after found member site.waits.point site.waits.body
+    site.waits.state (by simp) (.inl rfl)
+
 /-- Supply the actual incoming choices to the row, then transfer the
 very same converted paths to the continuation's stack. In the call
 case the caller is already at its resume point when waiting starts. -/
@@ -190,21 +237,13 @@ theorem Account.continue_row (d : RowDone C P Ty) {rest : List (Frame P)}
   obtain ⟨next, frame, _, _, operands, out⟩ :=
     selected_row_values d edge state shape (fresh k point) same paths.choices
   let caller := { d.f with point := p }
-  have landed : caller ∈ dest.frames ∧
-      Paths (Arrived d k G tracks next) d.R.tc next n.store (d.R.rootTy dest.frames n.store)
-        d.f.act (TargetIdentities.renew k d.store d.f.act G) d.b a := by
+  have landed := move.transfer (g := d.f) step stack found point top out
+  have member : caller ∈ dest.frames := by
     cases move with
-    | moved frames store =>
-      rw [frames, store]
-      refine ⟨List.mem_cons_self, ?_⟩
-      unfold SeqRun.rootTy
-      rw [stackRootTy_point d.point point, ← stack]
-      exact out
-    | called _ frames act store =>
-      exact ⟨by rw [frames]; exact List.mem_cons_of_mem _ List.mem_cons_self,
-        Paths.pushed d stack step (List.mem_of_find?_eq_some found) frames act store point top out⟩
-  have both := Paths.account (R := d.R) (m := d.m) (f := caller) landed.2 free after found
-    landed.1 point d.body state operands frame.update
+    | moved frames _ => rw [frames]; exact List.mem_cons_self
+    | called _ frames _ _ => rw [frames]; exact List.mem_cons_of_mem _ List.mem_cons_self
+  have both := Paths.account (R := d.R) (m := d.m) (f := caller) landed free after found
+    member point d.body state operands frame.update
   have active := running_active (R := d.R) free before d.running.2.2.1 d.running.2.2.2.2.1 stack
   exact ⟨k, G, next, point, both.1, both.2, fun wait => (active wait).elim⟩
 
