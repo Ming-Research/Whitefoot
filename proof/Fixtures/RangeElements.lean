@@ -219,15 +219,18 @@ private def nestedReading (fn place : String) (alter : List (String × Option Wh
   let typed := eqs.all fun (x, y) => x.isSome && same x y
   let bases := (runsWithin p).all fun w =>
     (runBorrow? w).any fun r =>
-      (sp.exprTy f pos (borrowOf w)).isSome && (sp.exprTy f pos (placeExpr r.base)).isSome
-  let intermediate := xs.any fun x => x.1 == pos && read x.2 == "&" ++ innerBase &&
-    (sp.exprTy f pos x.2).bind referentTy == some (.array .u64 3)
+      let elems := (sp.exprTy f pos (borrowOf w)).bind referentTy |>.bind elementTy
+      elems.isSome && elems == (sp.exprTy f pos (placeExpr r.base)).bind elementTy
+  let intermediate := xs.any fun x => x.1 == pos && read x.2 == ("&" ++ innerBase) &&
+    (borrowedOutright x.2).any fun base =>
+      let selected := sp.exprTy f pos (placeExpr base)
+      selected == some (.array .u64 3) && (sp.exprTy f pos x.2).bind referentTy == selected
   return (typed && bases, intermediate, (placeActs rd "picked" (p.tokens.length * 4 + 8) p).isSome)
 
 #guard nestedReading "pick" picked == some (true, true, true)
 #guard nestedReading "pick" picked [("&" ++ innerBase, none)] == some (true, false, false)
 #guard (nestedReading "pick" picked [("&" ++ innerBase, refTy (.int .u64))]).any fun r => !r.2.1
-#guard (nestedReading "pick" picked [(picked, some .bool)]).any fun r => !r.1
+#guard (nestedReading "pick" picked [(picked, some .bool), ("x", some .bool)]).any fun r => !r.1
 #guard nestedReading "adjacent" adjacent == some (true, false, false)
 
 end RangeElements
