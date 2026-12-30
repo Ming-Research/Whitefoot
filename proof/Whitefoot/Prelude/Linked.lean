@@ -530,7 +530,7 @@ private theorem mapM_at {α β : Type} {g : α → Option β} : ∀ {xs : List �
 linker renamed the definition. The index is the one in the call point. -/
 theorem linkedDefinition {inv : Inventory} {inputs : Inputs} {start : P} {apps : List Application}
     {source : List (Definition (CallPoint P)) → P → ActId → Row (CallPoint P)} {code : LinkedCode P}
-    (h : LinkedCode.ofInstances inv inputs start apps source = some code)
+    {indirect : P → Bool} (h : LinkedCode.ofInstances inv inputs start apps source indirect = some code)
     {i : Nat} {d : Definition (CallPoint P)} (hd : code.definitions[i]? = some d) :
     ∃ (app : Application) (selected : Specialization) (orig : Definition (CallPoint P)),
       apps[i]? = some app ∧ specializationOf app.name app.types app.consts inv = some selected ∧
@@ -554,7 +554,7 @@ theorem linkedDefinition {inv : Inventory} {inputs : Inputs} {start : P} {apps :
 
 private theorem linked_stays {inv : Inventory} {inputs : Inputs} {start : P} {apps : List Application}
     {source : List (Definition (CallPoint P)) → P → ActId → Row (CallPoint P)} {code : LinkedCode P}
-    (h : LinkedCode.ofInstances inv inputs start apps source = some code) :
+    {indirect : P → Bool} (h : LinkedCode.ofInstances inv inputs start apps source indirect = some code) :
     ∀ i d, code.definitions[i]? = some d → Stays d d.fn (CallPoint.enter i) (CallPoint.resume i) := by
   intro i d hd
   obtain ⟨_, selected, d', _, _, built, rfl⟩ := linkedDefinition h hd
@@ -563,7 +563,7 @@ private theorem linked_stays {inv : Inventory} {inputs : Inputs} {start : P} {ap
     s.first, s.after⟩
 
 theorem linkedEntriesConfined : LinkedEntriesConfined := by
-  intro P inv inputs start apps source code src val linked
+  intro P inv inputs start apps source indirect code src val linked
   have stays := linked_stays linked
   constructor
   · intro pt h

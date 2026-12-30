@@ -380,14 +380,13 @@ private def recorded (result : Option (Owned × Machine PC)) (op : WinOp) (names
 -- The caller's first slot stays in bounds when only the second is taken.
 private def takeAtSite (indirect : Bool) : Option (Bool × Bool) := do
   let w := here "w"
-  let c ← LinkedCode.ofInstances (Inventory.of []) {} 0
+  let code ← LinkedCode.ofInstances (indirect := fun q => indirect && q == 2) (Inventory.of []) {} 0
       [{ id := "chosen", name := "take_back", types := [slotsTy 2, u8] }] fun ds i _ =>
     match ds, i with
     | _, 0 => .write w (.owned (window 2 0 (bytes [1, 2]))) <|
         .write (here "first") (.ref (slotAt "w" 0)) (.finish (.goto (.source 1)))
     | [d], 1 => d.invoke [borrow "w"] (here "result") (.source 2)
     | _, _ => returned (here "result")
-  let code := { c with indirect := fun q => indirect && q == 2 }
   let .ended [(.owned v)] m := run code {} 10 | none
   guard (v == byte 2 && m.store.get? w == own (window 2 0 [byte 1]))
   let [b] := boundaries m.trace | none

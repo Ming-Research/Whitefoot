@@ -90,9 +90,9 @@ calls, and exactly the declared number of returned values. -/
 def LinkedEntriesConfined : Prop :=
   ∀ (P : Type) (inv : Inventory) (inputs : Inputs) (start : P) (apps : List Application)
     (source : List (Definition (CallPoint P)) → P → ActId → Row (CallPoint P))
-    (code : LinkedCode P) (src : Realization Ty P) (val : Machine (CallPoint P) →
+    (indirect : P → Bool) (code : LinkedCode P) (src : Realization Ty P) (val : Machine (CallPoint P) →
       Frame (CallPoint P) → Valuation),
-    LinkedCode.ofInstances inv inputs start apps source = some code →
+    LinkedCode.ofInstances inv inputs start apps source indirect = some code →
     SuppliedCodeConfined code (code.definitions.map (·.fn)) (code.realization src val)
 
 end Kernel.Prelude
