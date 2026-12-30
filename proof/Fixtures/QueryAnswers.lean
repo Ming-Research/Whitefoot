@@ -18,6 +18,21 @@ def state : State setting :=
     nodes := [⟨"iv", .ver .base, RelProbe.u64⟩, ⟨"xv", .ver .base, RelProbe.T.wordStorage⟩] }
 
 def base : RPlace String := ⟨.binding "xs", []⟩
+
+/-- The parameter's variant comes from a requirement at entry. -/
+private def tagState := stateAtEntry StateCounter.cx
+  (StateCounter.sigOf [("op", RelProbe.T.insn, false)] [.rel (.isV (.name "op") false "Branch")])
+
+private def tagBody : Body String := { params := [("op", "Insn", .own)], nodes := [] }
+private def tagPlace : RPlace String := ⟨.binding "op", []⟩
+
+private def tagAnswer (k : Nat) : Bool :=
+  prOfStates ObligationProblem.derives noHeads [tagBody] (fun _ _ => some tagState) 0 0 (.variant tagPlace k)
+
+#guard tagAnswer 1
+#guard !tagAnswer 0
+#guard ((Query.variant tagPlace 3).toObligation tagBody 0 tagState).isNone
+#guard ((Query.variant { tagPlace with steps := [.index "Insn" 0] } 1).toObligation tagBody 0 tagState).isNone
 def page : RPlace String := ⟨.binding "xs", [.page "small" 0]⟩
 def body : Body String :=
   { locals := [("xs", "small", .own), ("i", "u64", .own), ("r", "range", .ref)],
