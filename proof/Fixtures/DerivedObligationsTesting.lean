@@ -258,6 +258,8 @@ private def conditionalTruth (reverse : Bool) (input : Nat) : Bool :=
   let E := ObligationProblem.envOf st [] [] st.facts [] false goal
   -- Checking only b on the bypass would miss an unconditional link on x5.
   let guarded := (st.node? "x5").any fun node =>
+    let defs := ObligationProblem.orNone (ObligationProblem.truthTr E node)
+    (ObligationProblem.distinctTruths defs).length == 1 &&
     match ObligationProblem.tagTr E node with
     | .error _ => false
     | .ok links =>

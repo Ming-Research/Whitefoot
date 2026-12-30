@@ -382,9 +382,12 @@ theorem Base.model (B : Base E v entry now hist) {J : Interp}
   truths := by
     intro t ht
     obtain ⟨n, _, h⟩ := List.mem_flatMap.1
-      (show t ∈ E.reached.flatMap (fun n => orNone (truthTr E n)) from ht)
-    obtain ⟨ts, ho, h⟩ := orNone_mem h
-    exact B.truth_holds hJ ho t h
+      (show t ∈ E.reached.flatMap (fun n => distinctTruths (orNone (truthTr E n))) from ht)
+    unfold distinctTruths at h
+    obtain ⟨pair, hp, rfl⟩ := List.mem_map.mp h
+    obtain ⟨u, hu, rfl⟩ := List.mem_map.mp (List.mem_eraseDups.mp hp)
+    obtain ⟨ts, ho, h⟩ := orNone_mem hu
+    exact B.truth_holds hJ ho u h
   joins := by
     intro jn hj
     obtain ⟨⟨k, i⟩, hm, h1⟩ := List.mem_filterMap.1

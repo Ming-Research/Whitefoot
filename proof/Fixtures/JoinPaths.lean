@@ -74,6 +74,28 @@ private def paths : Except String Bool := do
 #eval expectRun "nested arrivals" id paths
 
 
+/-- Check the facts before each of the two adjacent inequalities.
+The first receives the join directly. Only the second can use low. -/
+private def sequenceFacts : Bool := Id.run do
+  let some tree := treeOf equal | return false
+  let c := symOf tree none (paramsFor [])
+  let rows := c.table.filterMap fun (q, into) =>
+    match into with
+    | .invariant p acts _ site => some (site, q, p, acts)
+    | _ => none
+  let some (low, first, fork, []) := rows.find? (·.1 == "invariant [2]") | return false
+  let some (high, second, prior, acts) := rows.find? (·.1 == "invariant [3]") | return false
+  let some (.join _ _ [_, _]) := c.table.lookup fork | return false
+  let some before := stateAt c srcDerives fork | return false
+  let some mid := stateAt c srcDerives prior | return false
+  let some final := stateAt c srcDerives second | return false
+  let targets := fun (s : State (sourceStateSettingOf (typeDeclsOf tree))) =>
+    (s.facts.filter (·.source == .invariant)).map (·.id)
+  return prior == first && targets before == [] && targets (mid.applyAll acts) == [low] &&
+    targets final == [low, high]
+
+#guard sequenceFacts
+
 private def chosen := include_str "JoinPaths/chosen.wf"
 
 /-- Supply the prelude variants to the fragment reader in both trials.

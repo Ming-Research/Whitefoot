@@ -140,9 +140,18 @@ private def fieldRead (text field other : String) (expected : Int) : Except Stri
   let targets := st.targetsOf st.nodes.length ver
   let selected := st.selectedReadTargets ver v memo
   let right := fun (t : RefTarget) => t.root == binderName "s" [0] && t.path == [.field field]
+  -- Isolate target guards from the independent origin test. Store both
+  -- targets under one origin and erase just one literal on the wrong one.
+  let some ty := st.tyOf ver | .error "missing reference type"
+  let [actual] := selected | .error "expected one selected field"
+  let pick := fun (t : RefTarget) =>
+    let copy := st.addNode "field control" (.val (.ref [actual, t])) ty
+    copy.selectedReadTargets "field control" v memo
   let wrong := targets.any fun t =>
     t.root == binderName "s" [0] && t.path == [.field other] && !t.selected v memo &&
-      t.cond.any fun w => ({ t with cond := t.cond.erase w } : RefTarget).selected v memo
+      (pick t).length == 1 && (pick t).all right && t.cond.any fun w =>
+        let loose := { t with cond := t.cond.erase w }
+        loose.selected v memo && (pick loose).any (fun u => u.root == t.root && u.path == t.path)
   return selected.length == 1 && selected.all right && wrong &&
     (versions st (run.read k f) v).contains (binderName "q" [1], ver, true) && endHolds text "e" [6] expected
 

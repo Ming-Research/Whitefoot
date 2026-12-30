@@ -1913,6 +1913,11 @@ def truthTr (E : Env σ) (n : SNode σ) : Tr σ (List TruthDef) :=
     let tag ← E.key (.holds r.lit)
     return { tag, stated := r.lit.neg }
 
+/-- Different guards can translate to the same atom and relation. Keep
+one definition in that case. Each tag link still needs its own guard. -/
+def distinctTruths (ts : List TruthDef) : List TruthDef :=
+  ((ts.map fun t => (t.tag, t.stated)).eraseDups).map fun (tag, stated) => ⟨tag, stated⟩
+
 /-- A computed truth value has the tag of its relation's atom wherever it was computed. -/
 def tagTr (E : Env σ) (n : SNode σ) : Tr σ (List (List Lit × Lit)) :=
   (E.openedAt n).mapM fun c => do
@@ -2409,7 +2414,7 @@ def Env.problem (E : Env σ) (facts : List Fact) (held : List Stated) (asked : S
       | .read v p => some ⟨i, v, p⟩
       | _ => none,
     vers := ds,
-    truths := ns.flatMap fun n => orNone (truthTr E n),
+    truths := ns.flatMap fun n => distinctTruths (orNone (truthTr E n)),
     joins := E.keys.zipIdx.filterMap fun (k, i) => ((joinTr E named fs i k).toOption).join,
     goal := originGoal ds goal, next := localBase + 4096 }
 
