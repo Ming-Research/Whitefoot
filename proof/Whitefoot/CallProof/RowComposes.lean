@@ -207,6 +207,43 @@ theorem written_named [PointReading P] {prog : Prog T K} {r : Realization T P} {
         exact List.mem_append_right _ (List.mem_map.mpr ⟨y, hy, rfl⟩)
   | _ => cases hd
 
+/-- A control with a destination or a host write came from a call node.
+Identifying the node does not require the destination to be passed in. -/
+theorem node_of_control_write {c : C} {prog : Prog T K} {r : Realization T P}
+    (accepts : Accepted prog r.states) (nodesReal : CallNodesRealized c prog r)
+    {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T}
+    {reach : StrandReach} {before store : Store} {evs : List RowEvent} {ctl : Control P}
+    (site : r.site fr.point = some (fn, i)) (hf : prog.fn? fn = some f) (hb : f.body = some b)
+    (result : execRow reach (Code.rowAt c fr.point fr.act) before [] = .ok store evs ctl) {d : Place}
+    (hd : d ∈ ctl.callWrites) :
+    ∃ site' x callee, b.node i = .call site' x ∧ prog.fn? site'.callee = some callee ∧
+      ((callee.host = true ∧ hostCallEnds callee ctl) ∨
+        (callee.host = false ∧ sourceCallEnds r callee site' ctl)) := by
+  obtain ⟨_, nodes⟩ := accepted_body accepts hf hb
+  have realized := nodesReal fr.point fr.act fn i f b site hf hb
+  have ni : i ≠ b.normalExit := by
+    intro e
+    unfold NodeRealized at realized
+    simp only [ite_eq_left e] at realized
+    rw [realized] at result
+    have result : (RowResult.stuck whyNormalExit : RowResult P) = .ok store evs ctl := result
+    cases result
+  have ends := (node_ends realized ni fun mode t node => by
+    have ok := nodes i
+    rw [node] at ok
+    exact forwards_one ok).exec result
+  rcases ends with call | ⟨_, _, _, _, _, _, tail, _⟩ | ⟨_, ret, _⟩ | ⟨owned, _⟩
+  · exact call
+  · rw [tail] at hd
+    cases hd
+  · rw [ret] at hd
+    cases hd
+  · cases ctl with
+    | call => exact False.elim owned
+    | start => exact False.elim owned
+    | host => exact False.elim owned
+    | _ => cases hd
+
 /-- A place a call's control writes after its row, of those the frame's
 activation was passed, lies under each cut of a path that the call's node
 contributes as written, up to an unknown descendant [EFF-2, OP-12, HOST-3]. -/
@@ -222,33 +259,7 @@ theorem written_by_node [PointReading P] {c : C} {env : Env} {prog : Prog T K} {
     i < b.nodes.length ∧ ∃ y ∈ nodeContributes prog b i, y.write = true ∧ (∃ x, y.path.root = .refParam x) ∧
       d ∈ r.placesAt m fr fn i y.path ∧
       ∀ n ≤ (anchorSteps y.path.steps).length, ∃ q ∈ r.placesAt m fr fn i (y.path.upTo n), q.covers d = true := by
-  obtain ⟨_, nodes⟩ := accepted_body accepts hf hb
-  have realized := nodesReal fr.point fr.act fn i f b site hf hb
-  have ni : i ≠ b.normalExit := by
-    intro e
-    unfold NodeRealized at realized
-    simp only [ite_eq_left e] at realized
-    rw [realized] at result
-    have result : (RowResult.stuck whyNormalExit : RowResult P) = .ok store evs ctl := result
-    cases result
-  have ends := (node_ends realized ni fun mode t node => by
-    have ok := nodes i
-    rw [node] at ok
-    exact forwards_one ok).exec result
-  have call : ∃ site' x callee, b.node i = .call site' x ∧ prog.fn? site'.callee = some callee ∧
-      ((callee.host = true ∧ hostCallEnds callee ctl) ∨
-        (callee.host = false ∧ sourceCallEnds r callee site' ctl)) := by
-    rcases ends with call | ⟨_, _, _, _, _, _, tail, _⟩ | ⟨_, ret, _⟩ | ⟨owned, _⟩
-    · exact call
-    · rw [tail] at hd
-      cases hd
-    · rw [ret] at hd
-      cases hd
-    · cases ctl with
-      | call => exact False.elim owned
-      | start => exact False.elim owned
-      | host => exact False.elim owned
-      | _ => cases hd
+  have call := node_of_control_write (fr := fr) accepts nodesReal site hf hb result hd
   obtain ⟨site', x, callee, node, found, kind⟩ := call
   have places := dests s st fr fn i f b store evs ctl run site hf hb result
   rw [node] at places
