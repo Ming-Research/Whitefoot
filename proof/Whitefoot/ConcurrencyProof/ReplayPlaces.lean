@@ -371,6 +371,26 @@ private theorem windowReceiver {C : Type} [Code C P] {c : C} {before after : Sto
       cases ctl <;> simp [windowBoundary, same, guard, entry] at recorded <;> subst b <;> rfl
   · cases ctl <;> simp [windowBoundary, same, guard] at recorded
 
+/-- A pending change belongs to a frame waiting for a call of its own
+origin. Adjacent in-order members do not form such a pair. -/
+inductive WaitingWindow (a : ActId) : List (Frame P) → Prop
+  | here {f g : Frame P} {gs : List (Frame P)} (same : f.origin = g.origin)
+      (receiver : a = g.act) : WaitingWindow a (f :: g :: gs)
+  | below {f : Frame P} {fs : List (Frame P)} (waiting : WaitingWindow a fs) :
+      WaitingWindow a (f :: fs)
+
+theorem WaitingWindow.pop {a : ActId} {f g : Frame P} {gs : List (Frame P)}
+    (waiting : WaitingWindow a (f :: g :: gs)) (gone : f.origin = g.origin → a ≠ g.act) :
+    WaitingWindow a (g :: gs) := by
+  cases waiting with
+  | here same receiver => exact (gone same receiver).elim
+  | below tail => exact tail
+
+theorem WaitingWindow.single {a : ActId} {f : Frame P}
+    (waiting : WaitingWindow a [f]) : False := by
+  cases waiting with
+  | below tail => cases tail
+
 /-- A return within one origin removes all entries owed to the receiver.
 The only possible insertion is for its own caller. This also covers a
 supplied final row following an earlier operation in the same call. -/
@@ -429,6 +449,33 @@ theorem windowBoundary_other {C : Type} [Code C P] (c : C) (before after : Store
   cases recorded : windowBoundary c before after s f (g :: gs) ctl with
   | none => rfl
   | some b => exact (apart (windowReceiver recorded).1).elim
+
+/-- Pop one member frame. A return to a sibling leaves the pending list
+alone. Within the same origin, a newly propagated entry must have a
+waiting frame in the member stack, since the suffix lies outside it. -/
+theorem waitingWindowReturn {C : Type} [Code C P] {z : StrandId} (c : C)
+    (before after : Store) (s : Strand P) (f g : Frame P) (gs rest : List (Frame P))
+    (results : List Owned) (inside : z <+: g.origin)
+    (apart : ∀ p ∈ rest, ¬ z <+: p.origin)
+    (prior : ∀ x ∈ s.windows, z <+: x.1.1 → WaitingWindow x.1 (f :: g :: gs))
+    (x : ActId × List WindowExtent)
+    (mem : x ∈ (windowStrand { s with steps := s.steps + 1 } (g :: (gs ++ rest)) (.ret results)
+      (windowBoundary c before after s f (g :: (gs ++ rest)) (.ret results))).windows)
+    (localKey : z <+: x.1.1) : WaitingWindow x.1 (g :: gs) := by
+  by_cases same : f.origin = g.origin
+  · rcases returnWindowKey c before after s f g (gs ++ rest) results same x mem with
+      ⟨old, diff⟩ | ⟨p, ps, tail, joined, key⟩
+    · exact (prior x old localKey).pop (fun _ => diff)
+    · cases gs with
+      | nil =>
+        have hp : p ∈ rest := by rw [List.nil_append] at tail; rw [tail]; exact List.mem_cons_self
+        exact (apart p hp (joined ▸ inside)).elim
+      | cons h hs =>
+        have eq : h = p := (List.cons.inj tail).1
+        subst p
+        exact .here joined key
+  · rw [windowBoundary_other _ _ _ _ _ _ _ _ same] at mem
+    exact (prior x mem localKey).pop (fun eq => (same eq).elim)
 
 /-- Apply the separation result to the boundary actually produced by the
 row. Only frames sharing the executing frame's origin need to belong to
