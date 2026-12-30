@@ -118,18 +118,48 @@ whole in appendix B [HOST-3]. -/
 def hostTarget (tc : TypeCells Ty) (fn : Fn Ty RelClause) (ends : Bool) : CallTarget :=
   boundaryTarget tc fn (.host fn.name ((fn.boundary.row.filter (·.cat == .writes)).map (·.root)) ends)
 
-/-- The rows' parameters with the target of each call of a source. -/
+/-- Resolve an index against the current execution's table. -/
+def targetAtIndex (tc : TypeCells Ty) (apps : List Application) (fns : List (Fn Ty RelClause))
+    (i : Nat) : Option CallTarget := do
+  let app ← apps[i]?
+  let fn ← fns[i]?
+  guard (app.id = fn.name)
+  return suppliedTarget tc app i fn
+
+theorem targetAtIndex_origin {tc : TypeCells Ty} {apps : List Application} {fns : List (Fn Ty RelClause)}
+    {i : Nat} {t : CallTarget} (found : targetAtIndex tc apps fns i = some t) :
+    ∃ app fn, apps[i]? = some app ∧ fns[i]? = some fn ∧ app.id = fn.name ∧
+      t = suppliedTarget tc app i fn := by
+  unfold targetAtIndex at found
+  obtain ⟨app, ha, found⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨fn, hf, found⟩ := Option.bind_eq_some_iff.mp found
+  by_cases eq : app.id = fn.name
+  · exact ⟨app, fn, ha, hf, eq, by simpa [guard, eq] using found.symm⟩
+  · simp [guard, eq] at found
+
+/-- Keep the reader's host boundary. For an inherited supplied call
+rebuild its walks with this execution's cells and check the selected
+instance still occupies the given entry. -/
+def inheritedTarget (tc : TypeCells Ty) (apps : List Application) (fns : List (Fn Ty RelClause))
+    (old : CallTarget) : Option CallTarget := do
+  match old.kind with
+  | .host .. => return old
+  | .supplied pt =>
+    let some (i, true) := suppliedPoint? pt | none
+    let t ← targetAtIndex tc apps fns i
+    guard (t.name = old.name)
+    return t
+
+/-- A choice at this caller and token takes precedence even if it
+fails to link. Other calls keep their reader resolution. -/
 def linkedParams (prm : RowParams) (tc : TypeCells Ty) (apps : List Application) (fns : List (Fn Ty RelClause))
     (calls : List ((String × Nat) × CallName)) : RowParams :=
   { prm with
     target := fun caller at_ =>
       match calls.lookup (caller, at_) with
-      | some (.supplied i) =>
-        match apps[i]?, fns[i]? with
-        | some app, some fn => some (suppliedTarget tc app i fn)
-        | _, _ => none
+      | some (.supplied i) => targetAtIndex tc apps fns i
       | some (.host fn ends) => some (hostTarget tc fn ends)
-      | none => none }
+      | none => (prm.target caller at_).bind (inheritedTarget tc apps fns) }
 
 /-- A source's rows linked with the supplied definitions its calls name. -/
 def LinkedCode.ofSource (inv : Inventory) (inputs : Inputs) (prm : RowParams) (src : Source) (info : PosLookup)
