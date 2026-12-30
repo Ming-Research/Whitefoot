@@ -46,7 +46,15 @@ def checked {r : StrandReach} {pt : SourcePt} {act : ActId} {s t : Store}
   let law := SourceDomains.lawful (c := code) row part
   ⟨cell.part 0, part, law, Segments.legal_initial law⟩
 
-def launch (env : Env) : Nat → Machine SourcePt → Except String (Place × Nat)
+def probe (post : Machine SourcePt) (x : CellPart) (bits : Nat) : Except String Nat := do
+  let value := some (Held.owned (.int bits false 1))
+  let some changed := post.store.put x.cell value | throw "replacement failed"
+  let some (.owned v) := changed.get? x.cell | throw "replacement missing"
+  unless changed.get? x.cell == value do throw "replacement changed"
+  let .int width false := Varied.cellTypeOf v | throw "expected unsigned value"
+  return width
+
+def launch (env : Env) : Nat → Machine SourcePt → Except String (Place × Nat × Nat)
   | 0, _ => .error "no launch within the fixture"
   | fuel + 1, m => do
     let some st := m.strand? [] | throw "no root strand"
@@ -66,16 +74,31 @@ def launch (env : Env) : Nat → Machine SourcePt → Except String (Place × Na
           f.act == ([], 1) && cell.cell == Place.binding f.act (binderName "s" [0]) &&
           store.get? cell.cell == zero && x.family.initialCopy == zero do
         throw s!"wrong launch in {f.point.fn} at {reprStr f.act}"
-      return (cell.cell, bits)
+      let some active := post.strand? [] | throw "missing starter"
+      let first :: second :: _ := active.frames | throw "missing member frames"
+      let [a, b] := ms | throw "expected two entries"
+      let count := m.counts f.origin
+      let child := fun (i : Nat) => f.origin ++ [count.started + i]
+      let key := fun (i : Nat) => (child i, (⟨f.origin, count.sites, i, false⟩ : MemberKey))
+      unless post.members == m.members ++ [key 0, key 1] &&
+          first.origin == child 0 && first.act == (child 0, 0) && first.point == a.1 &&
+          second.origin == child 1 && second.act == (child 1, 0) && second.point == b.1 &&
+          active.pending.isEmpty && post.store.get? x.cell == zero && m.store.get? x.cell == zero do
+        throw "wrong ordered entry"
+      let width ← probe post x (if bits == 8 then 64 else 8)
+      return (cell.cell, bits, width)
     | _ => launch env fuel post
 
 #eval show IO Unit from do
-  let .ok (p, a) := launch (input 0) 80 (Machine.start code)
+  let .ok (p, a, left) := launch (input 0) 80 (Machine.start code)
     | throw <| IO.userError s!"small: {reprStr (launch (input 0) 80 (Machine.start code))}"
-  let .ok (q, b) := launch (input 1) 80 (Machine.start code)
+  let .ok (q, b, right) := launch (input 1) 80 (Machine.start code)
     | throw <| IO.userError s!"large: {reprStr (launch (input 1) 80 (Machine.start code))}"
   unless p == q && a == 8 && b == 64 do
     throw <| IO.userError s!"expected one address at u8 and u64, got {reprStr (p, a, q, b)}"
+
+  unless left == a && right == b do
+    throw <| IO.userError s!"wrong start widths: u{left} for u{a}, u{right} for u{b}"
 
 theorem no_common_domain (p : Place) (T : Place → Owned → Prop)
     (small : T p = Varied.CellTy.Values (.int 8 false))
