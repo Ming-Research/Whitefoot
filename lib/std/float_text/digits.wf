@@ -51,7 +51,8 @@ fn digits_binary_decimal(mantissa: u64, exponent: i64) -> result: Decimal pure c
     } else if 0_i64 < remaining {
       let amount = imin(remaining, 60_i64);
       let shift = cvt::<i64, u32>(amount);
-      decimal_left(decimal: &decimal, shift: shift);
+      let multiplier = ishl(1_u64, shift);
+      decimal_left(decimal: &decimal, multiplier: multiplier);
       set remaining = remaining - amount;
     }
   }

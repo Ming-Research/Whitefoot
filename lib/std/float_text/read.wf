@@ -207,7 +207,7 @@ const read_decimal_shifts: Array<u32, 19> =[0_u32, 3_u32, 6_u32, 9_u32, 13_u32, 
 
 fn read_decimal_shift(power: i64) -> result: u32 pure contract {
   requires 1_i64 <= power;
-  ensures 1_u32 <= result;
+  ensures 3_u32 <= result;
   ensures result <= 60_u32;
 } {
   doc "Selects a power of two below ten to the given positive power, capped at 60 bits so the schoolbook digit products fit in u64.";
@@ -218,13 +218,32 @@ fn read_decimal_shift(power: i64) -> result: u32 pure contract {
   return 60_u32;
 }
 
+fn read_decimal_scale(depth: i64) -> (shift: u32, multiplier: u64) pure contract {
+  requires 1_i64 <= depth;
+  ensures 3_u32 <= shift;
+  ensures shift <= 60_u32;
+  ensures 2_u64 <= multiplier;
+  ensures multiplier <= 1152921504606846976_u64;
+  ensures bor(3_i64 < depth, multiplier <= 1000_u64);
+  ensures bor(6_i64 < depth, multiplier <= 1000000_u64);
+  ensures bor(9_i64 < depth, multiplier <= 1000000000_u64);
+  ensures bor(12_i64 < depth, multiplier <= 1000000000000_u64);
+  ensures bor(15_i64 < depth, multiplier <= 1000000000000000_u64);
+  ensures bor(18_i64 < depth, multiplier <= 1000000000000000000_u64);
+} {
+  doc "For depths up to eighteen the selected power of two fits in ten to the depth. Grouping depths in threes bounds the new point by two.";
+  let amount = read_decimal_shift(power: depth);
+  let factor = ishl(1_u64, amount);
+  return amount, factor;
+}
+
 fn decimal_binary_bits(decimal: &Decimal) -> result: u64 writes(decimal) contract {
   requires 1_u64 <= decimal^.count;
   requires 1_u8 <= decimal^.digits[0_u64];
   requires -1000000000000000_i64 <= decimal^.point;
   requires decimal^.point <= 1000000000000000_i64;
 } {
-  doc "Simple Decimal Conversion: normalize the exact decimal into [1/2,1), tracking its binary exponent, then round its 53-bit significand once with ties to even. A subnormal first shifts to the common exponent -1022. Infinity and zero are returned as magnitude bit patterns for the caller to classify.";
+  doc "Simple Decimal Conversion: normalize the exact decimal into [1/2,1), tracking its binary exponent, then round its 53-bit significand once with ties to even. Each shift changes the exponent by at most 60 and moves the point or, at the same point, the first digit. The rank 10 times point plus first digit moves by at least one, so 60 times its change bounds the exponent step. A subnormal first shifts to the common exponent -1022. Infinity and zero are returned as magnitude bit patterns for the caller to classify.";
   if decimal^.point < -324_i64 {
     return 0_u64;
   }
@@ -234,7 +253,8 @@ fn decimal_binary_bits(decimal: &Decimal) -> result: u64 writes(decimal) contrac
   let exponent = 0_i64;
   loop @down (
     invariant exponent_floor: 0_i64 <= exponent,
-    invariant exponent_ceiling: exponent <= 1080_i64,
+    invariant exponent_ceiling: exponent <= 400000_i64,
+    invariant downward: exponent + 600_i64 * decimal^.point + 60_i64 * decimal^.digits[0_u64] <= 186000_i64,
     invariant point_floor: -324_i64 <= decimal^.point,
     invariant point_ceiling: decimal^.point <= 309_i64,
     invariant nonempty: 1_u64 <= decimal^.count,
@@ -250,40 +270,44 @@ fn decimal_binary_bits(decimal: &Decimal) -> result: u64 writes(decimal) contrac
     set exponent = exponent + change;
   }
   loop @up (
-    invariant exponent_floor: -1136_i64 <= exponent,
-    invariant exponent_ceiling: exponent <= 1080_i64,
+    invariant exponent_floor: -200000_i64 <= exponent,
+    invariant exponent_ceiling: exponent <= 400000_i64,
+    invariant upward: -194400_i64 <= exponent + 600_i64 * decimal^.point + 60_i64 * decimal^.digits[0_u64],
     invariant point_floor: -324_i64 <= decimal^.point,
-    invariant point_ceiling: decimal^.point <= 19_i64,
+    invariant point_ceiling: decimal^.point <= 2_i64,
     invariant nonempty: 1_u64 <= decimal^.count,
     invariant forall leading_nonzero(k in 0_u64..1_u64): 1_u8 <= decimal^.digits[k]
   ) {
     if 0_i64 < decimal^.point {
       break @up;
     }
-    let shift = 0_u32;
     if decimal^.point == 0_i64 {
-      let first = decimal_digit(decimal: decimal, index: 0_u64);
+      let first = decimal^.digits[0_u64];
       if 5_u8 <= first {
         break @up;
       }
-      set shift = 1_u32;
       if first <= 1_u8 {
-        set shift = 2_u32;
+        decimal_left(decimal: decimal, multiplier: 4_u64);
+        set exponent = exponent - 2_i64;
+      } else {
+        decimal_left(decimal: decimal, multiplier: 2_u64);
+        set exponent = exponent - 1_i64;
       }
     } else {
       let depth = 0_i64 - decimal^.point;
-      set shift = read_decimal_shift(power: depth);
+      let (shift, factor) = read_decimal_scale(depth: depth);
+      decimal_left(decimal: decimal, multiplier: factor);
+      let change = cvt::<u32, i64>(shift);
+      set exponent = exponent - change;
     }
-    decimal_left(decimal: decimal, shift: shift);
-    let change = cvt::<u32, i64>(shift);
-    set exponent = exponent - change;
   }
   set exponent = exponent - 1_i64;
   loop @subnormal (
-    invariant exponent_floor: -1137_i64 <= exponent,
-    invariant exponent_ceiling: exponent <= 1079_i64,
-    invariant point_floor: -400_i64 <= decimal^.point,
-    invariant point_ceiling: decimal^.point <= 19_i64,
+    invariant exponent_floor: -200001_i64 <= exponent,
+    invariant exponent_ceiling: exponent <= 399999_i64,
+    invariant full_steps: bor(-1022_i64 <= exponent, -200001_i64 <= decimal^.point + exponent),
+    invariant point_floor: -200020_i64 <= decimal^.point,
+    invariant point_ceiling: decimal^.point <= 2_i64,
     invariant nonempty: 1_u64 <= decimal^.count,
     invariant forall leading_nonzero(k in 0_u64..1_u64): 1_u8 <= decimal^.digits[k]
   ) {
@@ -300,7 +324,7 @@ fn decimal_binary_bits(decimal: &Decimal) -> result: u64 writes(decimal) contrac
   if 1024_i64 <= exponent {
     return 9218868437227405312_u64;
   }
-  decimal_left(decimal: decimal, shift: 53_u32);
+  decimal_left(decimal: decimal, multiplier: 9007199254740992_u64);
   invariant scaled_point: decimal^.point <= 18_i64;
   let mantissa = decimal_round_integer(decimal: decimal);
   if 9007199254740992_u64 <= mantissa {
