@@ -40,6 +40,14 @@ private theorem window_builder {tc : TypeCells Ty} {inputs : Inputs} {fn : Fn Ty
       exact built
   · cases built
 
+private theorem admitted {ty : Option Ty} {results : List Ty}
+    (one : results.length = 1) (eq : (ty == results.head?) = true) : ty.isSome = true := by
+  cases results with
+  | nil => cases one
+  | cons t ts => cases ty with
+    | none => cases eq
+    | some => rfl
+
 /-- A selected operation that retains the window enters through takeArgs.
 A present result is required independently of the comparison of two
 optional types in supplyWindow. -/
@@ -55,14 +63,8 @@ private theorem retained_first {tc : TypeCells Ty} {fn : Fn Ty RelClause} {types
   split at built
   · rename_i ok
     simp only [Bool.and_eq_true] at ok
-    have eq := ok.1
     constructor
-    · cases results : fn.boundary.results with
-      | nil => simp [results] at one
-      | cons t ts =>
-        cases admits : row.admits (fn.boundary.params.map (·.type)) with
-        | none => rw [admits, results] at eq; cases eq
-        | some => rfl
+    · exact admitted one ok.1
     · simp only [kept, Bool.false_eq_true, ↓reduceIte] at built
       split at built <;> cases built <;> intro a <;> rfl
   · cases built
@@ -97,5 +99,56 @@ theorem LinkedSites.window_entry {c : LinkedSites} {inv : Inventory} {inputs : I
   obtain ⟨hs, es, u, args, body⟩ := takeArgs_ran ran
   obtain ⟨vs, ws, reads, out, got, evaluated, count, exit⟩ := window_evaluated body
   exact ⟨admits, hs, es, u, vs, ws, reads, out, args, got, evaluated, count, exit⟩
+
+/-- The consuming operation reads its owner before the pending release.
+The continuation belongs to the same instance. No claim is made here
+that a machine reaches it in a fixed number of steps. -/
+theorem LinkedSites.free_entry {c : LinkedSites} {inv : Inventory} {inputs : Inputs}
+    {apps : List Application} {i : Nat} {app : Application} {sel : Specialization}
+    (linked : sourceDefinitions inv inputs apps = some c.definitions)
+    (index : apps[i]? = some app)
+    (chosen : specializationOf app.name app.types app.consts inv = some sel)
+    (name : sel.fn.name = "free_empty")
+    {a : ActId} {reach : StrandReach} {s t : Store} {events : List RowEvent} {ctl : Control SourcePt}
+    (ran : execRow reach (Code.rowAt c (suppliedPt i) a) s [] = .ok t events ctl) :
+    ∃ p v, sel.fn.boundary.params = [p] ∧
+      (winFreeEmpty.admits [p.type]).isSome = true ∧
+      s.get? ((Place.binding a p.name).redirectBy reach.redirect) = some (.owned v) ∧
+      winFreeEmpty.eval Layouts.machine [p.type] [v] = some { windows := [], result := .unit } ∧
+      t = s ∧ ctl = .scopeExit [p.name]
+        [(Place.binding a p.name, releaseWalk (executionCells inv inputs) p.type)] (resumePt i) ∧
+      ∀ b, Code.rowAt c (resumePt i) b = .finish (.ret [.unit]) := by
+  obtain ⟨orig, built, hd⟩ := linkDefinitions_selected linked index chosen
+  have lookup : windowRows.find? (·.op.spelling == sel.fn.name) = some winFreeEmpty := by
+    rw [name]
+    rfl
+  have one := (sourceDefinition_boundary linked hd).2
+  change orig.fn.boundary.results.length = 1 at one
+  rw [supply_declaration built] at one
+  have made := window_builder lookup built
+  unfold supplyWindow at made
+  dsimp only at made
+  split at made
+  · rename_i ok
+    simp only [Bool.and_eq_true] at ok
+    have consumes : winFreeEmpty.consumes = true := rfl
+    simp only [consumes, ↓reduceIte] at made
+    split at made
+    · rename_i p ps
+      obtain rfl := Option.some.inj made
+      have admits := admitted one ok.1
+      rw [ps, List.map_cons, List.map_nil] at admits
+      change execRow reach (linkedRow c.definitions c.sites.rowAt (suppliedPt i) a) s [] = _ at ran
+      rw [linkedRow, suppliedRow?_entry, hd] at ran
+      have body : execRow reach (freeEmpty (executionCells inv inputs) p.type a p.name (resumePt i))
+          s [] = .ok t events ctl := ran
+      obtain ⟨v, got, evaluated, same, exit⟩ := freeEmpty_evaluated body
+      refine ⟨p, v, ps, admits, got, evaluated, same, exit, ?_⟩
+      intro b
+      change linkedRow c.definitions c.sites.rowAt (resumePt i) b = _
+      rw [linkedRow, suppliedRow?_resume, hd]
+      rfl
+    · cases made
+  · cases made
 
 end Kernel.Prelude
