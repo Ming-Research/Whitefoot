@@ -238,6 +238,22 @@ example : EveryRun fun R src s id fn row known used history =>
     CallsUnderCuts R src s id fn row known used history :=
   calls_of_occupied
 
+-- Read-only parameters in the same call supply neither a whole
+-- declaration nor any occupancy witness.
+example : EveryRun fun R src s id fn row known used history =>
+    ReturnsWith (fun σ entries alive st info v a _ last =>
+      ∀ r d h, st.formal? r = some d → Tracked entries alive r d → a.capture d = some h →
+        (d.reads ≠ [] ∧ d.writes = []) ∨
+        (({ path := [] } : RowRegion) ∈ d.writes ∨
+          (∃ base es keys, h = .range base es keys ∧
+            ∀ region ∈ d.writes, ∃ x, region = { path := [.index x] })) ∧
+        ∀ z ∈ heldPlaces h, (r, z) ∈ callPlaces σ st info v a.store → (ownedAt last z).isSome = true)
+      R src s id fn row known used history →
+    CallsUnderCuts R src s id fn row known used history :=
+  calls_with_reads
+
+#print axioms Kernel.ReferentVersions.calls_with_reads
+#print axioms Kernel.ReferentVersions.RowStart.stores_with_reads
 #print axioms Kernel.ReferentVersions.RowStart.stores_of_occupied
 #print axioms Kernel.ReferentVersions.calls_of_occupied
 #print axioms Kernel.ReferentVersions.calls_of_stores
