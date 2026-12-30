@@ -258,6 +258,24 @@ theorem return_operation {w : Witness R} {permits : HostPermits} {env : Env}
     direct_arguments pr covered formed ex described walks h row into
   exact operation_read h op typed
 
+/-- An exit places the suffix on a step from the call point. Formation
+there uses the state recorded at that point, including readMeasures.
+The continuation itself has an empty suffix. -/
+theorem exit_suffix_formed (accepts : R.Accepts src) (reads : R.Reads src)
+    {q p : SPt} {acts : List (Act (R.setting src))} {state : State (R.setting src)}
+    (step : SymCode.into (R.symbolic src) p = .step q acts)
+    (atCall : R.stateAt src q = some state) :
+    state.actsFormed acts = true := by
+  by_cases empty : acts = []
+  · subst acts
+    rfl
+  have mem := HeaderCounters.into_mem step (fun eq => empty (Into.step.inj eq).2)
+  have listed := listed_transfer (R.symbolic src) (R.derives src) (p := q) (acts := acts)
+    (.inl ⟨_, mem, List.mem_singleton.2 rfl⟩)
+  have found : (statesOf (R.symbolic src) (R.derives src)).lookup q = some state := atCall
+  rw [found] at listed
+  exact transfers_formed R src accepts reads q state acts listed
+
 /-- The operation and the remaining acts share a row. The continuation
 receives the prefix history, while the exit reads the whole row. -/
 theorem direct_ends (h : Here R src m prior s f strand fn s0 st inputs)
@@ -273,7 +291,7 @@ theorem direct_ends (h : Here R src m prior s f strand fn s0 st inputs)
     {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
     (held : result.held = .owned r)
     {state : State (R.setting src)} (atCall : R.stateAt src e.callPoint = some state)
-    (wf : state.WellFormed = true) (formed : state.actsFormed c.after = true) :
+    (wf : state.WellFormed = true) :
     let a2 := { a1 with history := R.history src (m.afterRow s a1.store own).trace }
     ResultGiven R src c.info a1 a2 params result →
     (∀ v, args v → CoversUnder (R.setting src) (st.applyAll e.acts) a1 v →
@@ -302,6 +320,7 @@ theorem direct_ends (h : Here R src m prior s f strand fn s0 st inputs)
     rw [atCall] at made
     obtain rfl : (state.applyAll c.after).readMeasures = final := Option.some.inj made
     rw [same]
+    have formed := exit_suffix_formed accepts reads step atCall
     have good := (StateProof.Identities.acts_ok laws c.after state wf formed).2
     exact (Grows.measures laws good).holds (fun _ _ => rfl)
       (value v holds (StateProof.Extend.measured_covers laws good covers))
@@ -379,7 +398,7 @@ theorem single_ends {w : Witness R} {permits : HostPermits} {env : Env}
   let a2 := { a1 with history := R.history src (m.afterRow s a1.store own).trace }
   let vs := FromCall (st.applyAll e.acts) c.info a1 a2 (.owned r) args
   refine direct_ends h pr.laws pr.accepts pr.reads row mem leaves called at_.taken op held state more.two
-    (by rw [empty]; rfl) (last := a2) (out := vs) post returned ?_ ?_ ?_
+    (last := a2) (out := vs) post returned ?_ ?_ ?_
   · rw [empty]
     exact .nil _ _ _
   · refine ⟨at_.entry, fun _ _ _ _ x _ => ⟨congrFun at_.place x, fun _ _ _ _ _ => ⟨?_, rfl⟩⟩⟩
