@@ -1,4 +1,5 @@
 import Whitefoot.Determinism
+import Whitefoot.FrameHistory
 import Whitefoot.PremiseForms
 import Fixtures.Orders
 
@@ -993,5 +994,24 @@ private def dispatchedParity (helpers : Nat) (record : Bool) : Option (Nat × In
   dispatchedParity 1 record == some (2, 0) &&
   dispatchedParity 2 record == some (3, 1) &&
   dispatchedParity 3 record == some (4, 0)
+
+/-- Tail transfer to the same point changes the installation before
+the pending drop runs. There is no intermediate empty stack. -/
+private def tailBirth (record : Bool) : Option Bool := do
+  let c : Script := ⟨[[fun _ => .finish (.tail (0, 0) [] [])]]⟩
+  let env : Env := { inputs := {} }
+  let m := Machine.start c record
+  let n ← stepBy c env m []
+  let done ← stepBy c env n []
+  let old : FrameSlot := ⟨[], 0, ([], 0)⟩
+  let fresh : FrameSlot := ⟨[], 0, ([], 1)⟩
+  let st ← n.strand? []
+  let top ← fresh.frame? n
+  return top.point == (0, 0) && !st.pending.isEmpty &&
+    old.born? [m] == some 0 && (old.born? [n, m]).isNone &&
+    fresh.born? [n, m] == some 1 && fresh.born? [done, n, m] == some 1 &&
+    (old.born? [done, n, m]).isNone
+
+#guard [false, true].all fun record => tailBirth record == some true
 
 end Probe.Determinism
