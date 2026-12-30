@@ -291,7 +291,7 @@ theorem chapters (covered : StepStaysCovered) (s : i.Static d) (h : i.Local d i.
         subst m
         have now := ordered _ xs ex limit
         exact t.ordered.origins run limit (by rw [hist]; exact now)
-      realizes := fun free never => ⟨h.initial.program, h.initial.names, ⟨h.initial.entry, f.activation⟩, ⟨h.initial.received.realized h.initial.stack, f.returns⟩,
+      realizes := fun free never => ⟨h.initial.program, h.initial.names, ⟨h.initial.entry, f.activation⟩, ⟨h.initial.received.realized h.initial.program h.initial.stack, f.returns⟩,
         rows never, f.cuts free, ⟨f.creations free, f.host free⟩, f.captures free, h.initial.cells⟩
       holds := fun _ => answers
       afterOverlap := a.afterOverlap

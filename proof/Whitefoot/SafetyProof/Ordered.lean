@@ -305,8 +305,17 @@ structure ReceivedArgs (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty)
   values : ArgumentValues tc s rt b args
   apart : rowsApartHeld s b act = true
   keys : entryKeysApart s b act
-  constants : ∀ q ∈ writeEntryPlaces s b act, ∀ x, q.root ≠ .constant x
-  unfrozen : ∀ q ∈ writeEntryPlaces s b act, ∀ o, q.root ≠ .frozen o
+
+/-- The physical observation and the row must refer to the same
+entry signature. Keep the direct proofs available for readers whose
+comparison does not expose the observation. -/
+def EntryWrites (b : Body R.BodyTy) : Prop :=
+  (∀ sig, R.entrySig i.src = some sig →
+    ∀ q ∈ startWrites b i.start, EntryWriteObserved (R.setting i.src) sig
+      (arrivalRead (R.setting i.src) (R.history i.src) referentBinding none []
+        (R.entryFrame i.src i.start) (R.startOf i.src i.start)) q) ∨
+  (∀ q ∈ writeEntryPlaces (Machine.start i.code).store b i.start.act,
+    (∀ x, q.root ≠ .constant x) ∧ ∀ o, q.root ≠ .frozen o)
 
 /-- The witness must read a single admissible choice of caller and
 object declarations. Merely knowing that some typing exists does not
@@ -318,6 +327,7 @@ structure Received : Prop where
       (R.startOf i.src i.start).store i.start ot ∧
     (∀ x v, (x, v) ∈ i.start.caller → d.nodes.caller x = some (ct x)) ∧
     (∀ k x, i.start.objects[k]? = some x → d.nodes.object k = some (ot k))
+  writes : ∀ b, (R.bodies i.src)[0]? = some b → i.EntryWrites b
   args : ∀ b, (R.bodies i.src)[0]? = some b → ReceivedArgs (R.cells i.src) (Machine.start i.code).store
     (stackRootTy (R.bodies i.src) d.nodes [] (Machine.start i.code).store) b i.start.act i.start.args
 
@@ -376,6 +386,7 @@ theorem Received.frozen_selection {i : Input R} {d : Reading R} (e : i.Received 
 
 /-- Both consumers take the same root evidence for the actual arguments. -/
 theorem Received.realized {i : Input R} {d : Reading R} (e : i.Received d)
+    (formed : programFormed (R.cells i.src) (R.answers i.src) (R.bodies i.src) = true)
     (stack : EntryStackRoots i.start) :
     EntryRealized i.code (R.cells i.src) (R.bodies i.src) d.nodes := by
   obtain ⟨ct, ot, typed, _, caller, _⟩ := e.declarations
@@ -384,7 +395,17 @@ theorem Received.realized {i : Input R} {d : Reading R} (e : i.Received d)
   · exact fun x v mem => (typed.caller x v mem).2.1
   intro b found
   have a := e.args b found
-  exact ⟨a.names, a.copies, a.selections, a.values, a.apart, a.keys, a.constants, a.unfrozen⟩
+  have safe : ∀ q ∈ writeEntryPlaces (Machine.start i.code).store b i.start.act,
+      (∀ x, q.root ≠ .constant x) ∧ ∀ o, q.root ≠ .frozen o := by
+    rcases e.writes b found with observed | direct
+    · obtain ⟨sig, named, _, meets, readonly⟩ := i.base.entry.1
+      have rows : rowsOnRefParams (R.bodies i.src) = true :=
+        (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp formed).2).1
+      exact fun _ written => entry_writes_readonly (c := i.code) rows found a.names a.copies
+        meets readonly (observed sig named) written
+    · exact direct
+  exact ⟨a.names, a.copies, a.selections, a.values, a.apart, a.keys,
+    fun q written => (safe q written).1, fun q written => (safe q written).2⟩
 
 end Entry
 
@@ -404,7 +425,7 @@ open InOrder.Numbering
 theorem Initial.checks {i : Input R} {d : Reading R} (h : i.Initial d)
     (sizes : Extra) (last : Event) : (InOrder.inOrder (i.real d) sizes last).EntryChecks :=
   ⟨⟨i.accepts.ownership, h.program, h.names⟩, h.entry,
-    InOrder.entry_read (R := i.real d) (h.received.realized h.stack), h.first⟩
+    InOrder.entry_read (R := i.real d) (h.received.realized h.program h.stack), h.first⟩
 
 /-- A reading follows exactly these machines in reverse chronological
 order. Each incoming edge uses the same step source for the clock and
