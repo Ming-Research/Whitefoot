@@ -1,4 +1,4 @@
-import Whitefoot.ReadProgram.Parallel
+import Fixtures.ParallelLaws
 import Whitefoot.StateProof.JudgedViews
 import Whitefoot.QueryAnswers
 import Fixtures.ProgramSource
@@ -7,29 +7,11 @@ namespace ReadingExample
 open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures
 local instance : DecidableEq Ty := Ty.decEq
 
-def pair := bundle "fn main() -> result: unit pure {\n  let x = 1_u64;\n  let y = 2_u64;\n  return unit;\n}\n"
-def times := bundle "fn main() -> result: unit pure {\n  for (\n    i in 2_u64..4_u64\n  ) {\n    let x = i * i;\n    let y = i;\n  }\n  return unit;\n}\n"
-def echo := bundle "fn echo(x: u64) -> result: u64 pure {\n  return x;\n}\n\nfn main() -> result: unit pure {\n  let a = 1_u64;\n  let b = echo(x: a);\n  let c = echo(x: a);\n  return unit;\n}\n"
-
-def enriched (r : Parallel) : Bool := Id.run do
-  let code := r.symbolic
-  let states := statesOf code ObligationProblem.derives
-  for (_, i) in code.table do
-    for (p, acts) in i.edges do
-      if let some st := states.lookup p then
-        for (a, k) in acts.zipIdx do
-          if let .row _ op args _ := a then
-            let before := st.applyAll (acts.take k)
-            if let some (.occurrence _ _ occ) := r.params.rowReading before op args then
-              if occ.op == .mul && occ.ctx.itvs.all Option.isSome && occ.consts.all Option.isNone && args.length == 2 then
-                return true
-  return false
-def alternateState (r : Parallel) : Bool :=
-  let s := ({} : State r.input.chapterSetting).addNode "x" (.val .own) (.owned Ty.u64)
-  match r.params.rowReading s "*" ["x","x"] with
-  | some (.occurrence _ _ o) =>
-    s.WellFormed && o.consts == [none,none] && o.ctx.itvs.length == 2 && o.ctx.itvs.all Option.isSome
-  | _ => false
+abbrev pair := ParallelLaws.pair
+abbrev echo := ParallelLaws.echo
+abbrev times := ParallelLaws.times
+abbrev enriched := ParallelLaws.enriched
+abbrev alternateState := ParallelLaws.alternateState
 #guard [pair,echo,times].all fun src => (readParallel given src).toOption.any alternateState
 #guard (readParallel given times).toOption.any enriched
 

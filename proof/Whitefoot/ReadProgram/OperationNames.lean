@@ -118,7 +118,7 @@ private theorem apartDeclared (b : Built) (o : Outer) (p : RowParams) (I : Chapt
     rw [← name, eq] at hop
     exact notRow _ i op hop
 
-private theorem rowSpelling (b : Built) (o : Outer) (sel : Selected) (path : List String) (row : String)
+theorem rowSpelling (b : Built) (o : Outer) (sel : Selected) (path : List String) (row : String)
     (h : (rowInputs b o sel).callee b.source path = .operation row) :
     ∃ op, OpFamily.ofSpelling? row = some (.op op) :=
   spelling (hosts := (b.callables.filter (fun c : Callable => !c.bodied)).map Callable.name)

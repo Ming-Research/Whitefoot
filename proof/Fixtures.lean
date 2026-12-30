@@ -1,5 +1,8 @@
 import Fixtures.Review2427
 import Fixtures.Review2427Laws
+import Fixtures.ReadingLaws
+import Fixtures.ReadingProbe
+import Fixtures.ReadingAdmission
 import Fixtures.ReadingAfter
 import Fixtures.ReadingEdges
 import Fixtures.ReadingRows

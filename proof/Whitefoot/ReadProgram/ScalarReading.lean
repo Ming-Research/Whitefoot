@@ -169,3 +169,26 @@ theorem ReaderTexts.operation (row : String) (ts : List String) (ws : List Owned
     exact suffixText " names no row of the operation table" row (by decide +kernel) (by decide +kernel)
 
 end Kernel.ReadProgram.Laws
+
+namespace Kernel.ReadProgram.Laws
+
+private theorem scopeReason (name : String) :
+    stuckOwner ("the name " ++ name ++ " is not in scope") ≠ none ∧
+    stuckOwner ("the name " ++ name ++ " is not in scope") ≠ some .contexts :=
+  other_of_around (b := "the name ") (a := " is not in scope")
+    (by decide +kernel) (by decide +kernel) (matches_around _ name _)
+
+private theorem unresolved (hosts : List String) (src : Source) (path : List String) (why : String)
+    (h : calleeAt hosts src path = .unresolved why) :
+    stuckOwner why ≠ none ∧ stuckOwner why ≠ some .contexts := by
+  unfold calleeAt at h
+  repeat' first | contradiction | split at h
+  all_goals cases h
+  all_goals first | exact scopeReason _ | exact scopeReason (String.intercalate "::" path)
+
+theorem ReaderTexts.callee (b : Built) (o : Outer) (sel : Selected) (path : List String) (why : String)
+    (h : (rowInputs b o sel).callee b.source path = .unresolved why) :
+    stuckOwner why ≠ none ∧ stuckOwner why ≠ some .contexts :=
+  unresolved ((b.callables.filter (fun c : Callable => !c.bodied)).map Callable.name) b.source path why h
+
+end Kernel.ReadProgram.Laws

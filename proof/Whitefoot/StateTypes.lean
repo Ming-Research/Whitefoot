@@ -368,8 +368,9 @@ def calledDecl (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (cal
   | _ => none
 
 /-- The type the source fixes of an expression at a position, `rootTy` giving
-each binding's and `pageTy` a page's: a comparison's and a truth row's is `Bool`; any other infix
-row's its left operand's [OP-17]; a call's its callee's declared result
+each binding's and `pageTy` a page's: a comparison, domain query or truth row gives `Bool`.
+A checked infix has its result determined by the row like a checked call.
+Other infix arithmetic gives the left operand's type [OP-17]; a call's its callee's declared result
 [CALL-6]; an exchange's `unit`; a literal's its spelling's; a measure's `u64`
 [OP-15]; and any other place's what it reaches (`sourcePlaceTy`), a page count
 that the rows give no reading of, an element of a run and an entry of a map
@@ -386,7 +387,13 @@ known, a word that is no literal, and a place `selectedTy` does not read. -/
 def fixedType (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (rootTy : String → Option σ.Ty)
     (pageTy : σ.Ty → Option σ.Ty) (f : SourceFn) (pos : SPos) (e : Tree) : Option (Option σ.Ty) :=
   match e.kids with
-  | [a, .node "infix_tail" (op :: _)] => some (if op.prod == "compare_op" then some σ.truth else operandTy sp f pos a)
+  | [a, .node "infix_tail" (op :: _)] =>
+    if op.prod == "compare_op" then some (some σ.truth)
+    else match OpFamily.ofSpelling? (String.join (op.tokens.map (·.text))) with
+      | some (.op o) =>
+        if o.isQuery then some (some σ.truth)
+        else if o.isChecked then none else some (operandTy sp f pos a)
+      | _ => some (operandTy sp f pos a)
   | [.node "truth_apply" _] => some (some σ.truth)
   | [.node "call" ck] =>
     match resolveCall prm src (.node "call" ck) with

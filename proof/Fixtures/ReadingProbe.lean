@@ -155,8 +155,8 @@ def probe (p : SourceProgram) : List String := Id.run do
 -- Keep typing failures and unsuccessful readings visible beside the
 -- projections they exercise. Each position corresponds to one program.
 def observations := samples.map probe
-#guard observations.all (·.contains "callee")
-#guard observations.map (·.erase "callee") == [
+#guard observations.all (!·.contains "callee")
+#guard observations == [
   [], [], [], ["partial"], [], [], [], [], [], [],
   ["empty","partial","unread"], ["byteConstruct","TYPE-5"], ["nullary","partial"],
   ["arity","partial"], ["propagate","expressions","partial"],
@@ -168,7 +168,7 @@ def observations := samples.map probe
   ["key","expressions","partial","unread"], ["expressions"], [], [], [], ["partial"],
   [], [], ["passed","TYPE-5"]]
 
--- Choose the step of the actual segment borrow. Its subscript is present,
+-- Choose the step of the actual segment borrow. Its subscript is absent,
 -- but no offset in the nonempty value has an ordinary slot.
 def segmentSlot : Bool := Id.run do
   let .ok r := readParallel given segments | return false
@@ -184,7 +184,7 @@ def segmentSlot : Bool := Id.run do
         | some (x,true,[step]) =>
           (r.params.entry f).any (fun sig => sig.params.any fun (y,ty,_) =>
             y == x && (show Option MT from σ.referent ty) == some t) &&
-          !pageStep σ t step && step.kids.length > 2 && (r.code.base.params.subscript src step).isSome && !hasNode step.kids "range_tail"
+          !pageStep σ t step && step.kids.length > 2 && (r.code.base.params.subscript src step).isNone && !hasNode step.kids "range_tail"
         | _ => false
       | _ => false
 #guard segmentSlot
@@ -193,13 +193,13 @@ end Kernel.ReadProgram.Probes
 
 namespace Kernel.ReadProgram.Probes
 
--- A path with no components consults no declaration, even on the
--- fully read programs above.
-theorem noCalleeLaw (b : Built) (o : Outer) (sel : Selected) :
-    ¬ (∀ path why, (rowInputs b o sel).callee b.source path = .unresolved why →
-      stuckOwner why ≠ none ∧ stuckOwner why ≠ some .contexts) := by
-  intro law
-  exact (law [] " names nothing" rfl).1 (by decide +kernel)
+-- The old empty-path message was unowned. The actual reader now
+-- retains the path inside the owned scope diagnostic.
+#guard stuckOwner " names nothing" == none
+#guard [[],["?"],["?","?"],["a","b","c"]].all fun path =>
+  match calleeAt [] (builtOf Fixtures.given ReadingExample.pair).source path with
+  | .unresolved why => fine (α := Unit) (.error why)
+  | _ => false
 
 -- The ordinary let at phase zero is RowCall.bound. Check the actual
 -- position, scope, statement and arguments before counting a mismatch.

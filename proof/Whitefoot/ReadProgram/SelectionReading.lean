@@ -35,7 +35,7 @@ private theorem stepApart {b : Built} {fn : String} {bt : BodyTypes Ty} (h : b.t
   split at hm <;> try contradiction
   · rename_i _ x eq
     exact apart h t x.text how hm
-  · split at hm <;> cases hm
+  · split at hm <;> first | contradiction | split at hm <;> contradiction
 
 private theorem placeApart {b : Built} {fn : String} {bt : BodyTypes Ty} (h : b.types fn = some bt)
     {pos : SPos} {p n : Tree} {r : StepRead}

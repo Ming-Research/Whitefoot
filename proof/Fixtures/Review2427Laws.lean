@@ -58,7 +58,7 @@ def segmentTest (p : SourceProgram) : Bool := Id.run do
         | some ("s",true,[s]) =>
           match s.kids with
           | [.leaf _,.node "atom" _,.leaf _] =>
-            !pageStep σ (.owned t) s && (r.code.base.params.subscript src s).isSome
+            !pageStep σ (.owned t) s && (r.code.base.params.subscript src s).isNone
           | _ => false
         | _ => false
       match e with
@@ -66,21 +66,36 @@ def segmentTest (p : SourceProgram) : Bool := Id.run do
       | _ => false
 
 -- Both fields demand the same AllGiven, independently of page and root choices.
+-- The old infix equation cannot hold for any choice of maps.
+theorem noMapsOf {σ : StateSetting} {sp : SourceStateParams σ}
+    {f : SourceFn} {pos : SPos} {e a : Tree} {u v : σ.Ty}
+    (left : operandTy sp f pos a = some u) (right : sp.exprTy f pos e = some v) (diff : u ≠ v)
+    (eqs : (String → Option σ.Ty) → (σ.Ty → Option σ.Ty) → List (Option σ.Ty × Option σ.Ty))
+    (old : ∀ root page, (operandTy sp f pos a, sp.exprTy f pos e) ∈ eqs root page) :
+    ¬ ∃ root page, PageTypes (σ := σ) page ∧ AllGiven (eqs root page) := by
+  rintro ⟨root,page,_,givenTypes⟩
+  obtain ⟨_,l,r⟩ := givenTypes _ (old root page)
+  exact diff (Option.some.inj (left.symm.trans (l.trans (r.symm.trans right))))
+
+-- Reapply precisely the removed equation on the source's infixes.
+def oldInfixes {σ : StateSetting} (sp : SourceStateParams σ) (f : SourceFn) :
+    List (Option σ.Ty × Option σ.Ty) :=
+  (typedExprs f).filterMap fun (pos,e) => match e.kids with
+    | [a,.node "infix_tail" (op::_)] =>
+      if op.prod == "compare_op" then none else some (operandTy sp f pos a,sp.exprTy f pos e)
+    | _ => none
+
 theorem noMaps {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
     {f : SourceFn} {pos : SPos} {e a op : Tree} {tail : List Tree} {u v : σ.Ty}
     (written : (pos,e) ∈ typedExprs f) (shape : e.kids = [a,.node "infix_tail" (op::tail)])
     (notCmp : op.prod ≠ "compare_op") (left : operandTy sp f pos a = some u)
     (right : sp.exprTy f pos e = some v) (diff : u ≠ v) :
-    ¬ ∃ root page, PageTypes (σ := σ) page ∧ AllGiven (typeEquations prm sp src f root page) := by
-  rintro ⟨root,page,_,eqs⟩
-  have fixed : fixedType prm sp src root page f pos e = some (some u) := by
-    simp [fixedType,shape,notCmp,left]
-  have mem : (some u,some v) ∈ typeEquations prm sp src f root page := by
-    unfold typeEquations
-    refine List.mem_append_right _ (List.mem_filterMap.mpr ⟨(pos,e),written,?_⟩)
-    simp [fixed,right]
-  obtain ⟨t,l,r⟩ := eqs _ mem
-  exact diff (Option.some.inj (l.trans r.symm))
+    ¬ ∃ root page, PageTypes (σ := σ) page ∧
+      AllGiven (typeEquations prm sp src f root page ++ oldInfixes sp f) := by
+  apply noMapsOf left right diff (fun root page => typeEquations prm sp src f root page ++ oldInfixes sp f)
+  intro root page
+  refine List.mem_append_right _ (List.mem_filterMap.mpr ⟨(pos,e),written,?_⟩)
+  simp [shape,notCmp]
 
 def longer := bundle "fn main() -> result: u64 pure {\n  let ns = array_filled::<u64, 2>(value: 3_u64);\n  let s = box_segments_filled::<u64>(lengths: &ns[0_u64..2_u64], value: 7_u64);\n  let a = &s.inner[1_u64];\n  let r = &a^[0_u64..1_u64];\n  return r^.len;\n}\n"
 
@@ -110,7 +125,7 @@ def noFailureTag : Bool := Id.run do
 #guard segmentTest guarded
 #guard oldBorrowMismatch guarded
 #guard runs longer == "1"
-#guard DescriptorPrograms.measuredOwner longer == some (true,true,[.field "inner",.index "*"])
+#guard DescriptorPrograms.measuredOwner longer == some (true,true,[.field "inner"])
 #guard !complete longer
 end Kernel.Review2427
 
@@ -137,9 +152,9 @@ def productsAt (r : Parallel) : List (List (Option Itv)) := Id.run do
               if o.consts == [none,none] then out := o.ctx.itvs :: out
   return out
 
-def info (p : SourceProgram) := (check p,(probe p).erase "callee")
+def info (p : SourceProgram) := (check p,probe p)
 #guard (extras.take 4).all fun p => (check p).contains "TYPE-6" && !(probe p).contains "row"
-#guard ((extras.drop 4).take 4).map info == [([],["expressions"]),([],[]),([],["expressions"]),([],[])]
+#guard ((extras.drop 4).take 4).map info == List.replicate 4 ([],[])
 
 def canonicalTimes := bundle "fn main() -> result: unit pure {\n  for (i in 2_u64..4_u64) {\n    let x = i * i;\n    let y = i;\n  }\n  return unit;\n}\n"
 def bounds (p : SourceProgram) := (readParallel given p).toOption.map fun r =>

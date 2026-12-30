@@ -63,7 +63,7 @@ private theorem values {ts : List MT} {ws : List Owned} (typed : TypedAs σ ts w
       rfl
     | _ => cases h
 
-theorem TypesRead.rows (row : Lookup) (sound : ResultsFit row I)
+theorem TypesRead.rows_of_lookup (row : Lookup) (sound : ResultsFit row I)
     (same : (b.source.fns.all fun f => (typedExprs f).all (agrees b o p I row f)) = true) :
     ∀ f ∈ b.source.fns, ∀ x ∈ typedExprs f, ∀ (r : String) (args : List Tree) (ty : MT)
       (ts : List MT) (ws : List Owned) (w : Owned),

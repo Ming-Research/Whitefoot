@@ -15,7 +15,7 @@ def afters := [afterArm,afterSplit,afterDup,
   afterReturn "let x = False(value: 1_u64);",
   afterReturn "let x = 1_u8 + 1_u64;",
   afterReturn "let x = 1_u8;\n  let y = Ok<u64, Overflow>(value: &x);"]
-#guard afters.map (fun p => (probe p).erase "callee") == [
+#guard afters.map (fun p => probe p) == [
   ["arm","expressions","TYPE-5"], ["destructure","expressions"],
   ["split","construct","fields","TYPE-6"], ["propagate","expressions"],
   ["plain","expressions","TYPE-5"], ["arity"], ["nullary"], ["expressions"], ["plain","TYPE-5"]]
