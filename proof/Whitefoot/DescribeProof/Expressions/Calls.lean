@@ -35,7 +35,7 @@ private theorem not_updated {prm : RowParams} {src : Source} {who : String} {s :
 variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
   {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
 
-theorem calls_take (borrows : HostArgumentBorrowsPresent) (H : Known w permits src env start received m prior) :
+theorem calls_take (borrows : HostArgumentBorrowsPresent) (matchHost : HostReferencesMatch) (H : Known w permits src env start received m prior) :
     CallsTake R src env start m prior where
   calls := by
     intro described s f strand ready found q before info after st inputs into state traced store events c ran evaluates
@@ -52,14 +52,14 @@ theorem calls_take (borrows : HostArgumentBorrowsPresent) (H : Known w permits s
     · subst acts given
       obtain ⟨rd, fuel, written, e, dc, call⟩ := CallPoints.stage_call H.base.reads caller mem stage is
       exact ⟨by rw [statement_plain H ready]; exact call.opens,
-        stage_taken borrows H described ready found mem call state stands listed ran evaluates⟩
+        stage_taken borrows matchHost H described ready found mem call state stands listed ran evaluates⟩
     · refine ⟨call_opens H ready at_ call declared, ?_⟩
       rcases read with ⟨plain, nm, result, site, read⟩ | ⟨u, nm, result, site, ver, put, kind, update, read, names⟩
       · rcases declared_cases declared with ⟨g, as, _, is, _⟩ | ⟨t, ts, _, _, inst, _⟩ |
             ⟨ck, op, d, as, _, _, _, _, _, _, eq⟩
         · exact entered_given H ready found at_ state stands listed call declared is
             (fun kind => (not_updated (plain kind)).1) read ran evaluates
-        · refine instance_given borrows H described ready found at_ state stands listed call declared inst
+        · refine instance_given borrows matchHost H described ready found at_ state stands listed call declared inst
             (fun kind => ?_) read ran evaluates
           cases target : targetUpdateOf? (R.params src) (R.source src) fn.name tree with
           | none => rfl
@@ -82,7 +82,7 @@ theorem calls_take (borrows : HostArgumentBorrowsPresent) (H : Known w permits s
           rw [source] at update
           obtain ⟨v, target, update⟩ := Option.bind_eq_some_iff.1 update
           obtain ⟨p, first, rfl⟩ := Option.map_eq_some_iff.1 update
-          exact instance_updated borrows H described ready found at_ state stands listed call declared kind source
+          exact instance_updated borrows matchHost H described ready found at_ state stands listed call declared kind source
             target (param := p.1) (by rw [first]; rfl) read names ran evaluates
   starts := by
     intro _ s f strand ready found before info st inputs listed state traced store events entry args dest next walk ran
@@ -94,16 +94,17 @@ end CallTaken
 the place step for the induction on the argument expressions (from #2200's
 conditional step), the formation of references (from `references_form_of`) and
 that of the length of selected entries. #2231 gives the targets of the direct
-borrows passed to a host. -/
+borrows passed to a host. `HostReferencesMatch` connects the evaluated
+references to the final event of the same host call. -/
 theorem callsTake_of_places (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
     (selections : SelectionForm) (whole : SelectingSetsWhole)
-    (borrows : HostArgumentBorrowsPresent)
+    (borrows : HostArgumentBorrowsPresent) (matchHost : HostReferencesMatch)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (references : ReferencesSelect) (referents : ReferentsTyped)
     (known : ReferentsKnown) (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys)
     (writes : EveryDescribed WritesTake) (others : OthersAndAtomic) : EveryDescribed CallsTake := by
   intro R w permits src env start received h free m prior so
-  exact CallTaken.calls_take (w := w) (permits := permits) (received := received) borrows
+  exact CallTaken.calls_take (w := w) (permits := permits) (received := received) borrows matchHost
     (CallTaken.Known.of_walks places forms entries selections whole covered formed typed ways references referents known led keys writes others
       h free so)
 
