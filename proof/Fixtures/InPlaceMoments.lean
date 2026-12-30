@@ -196,7 +196,8 @@ def seen (text : String) (change : Owned → Owned := id) : List ((String × SPo
 def Moment.agrees (x : Moment) : Bool :=
   x.evaluated && x.given && x.first && x.reads.all (·.2.1) && x.left == some 0 && x.leaves
 
-/-- Another result of the same type. -/
+/-- Change the result before comparing it with the operation's answer.
+Flipping a tag need not preserve the payload type. -/
 def other : Owned → Owned
   | .int bits signed z => .int bits signed (z + 1)
   | .agg k t ps => .agg k (1 - t) ps
@@ -239,6 +240,52 @@ def expect {α : Type} [BEq α] [Repr α] (what : String) (got want : α) : IO U
 -- The row does nothing after the call, so the machine in which the call ended is
 -- the one after the row, which `EndReads` reads the result in.
 #eval expect "a returned call" ((seen (InPlaceResults.returned [])).map fun x => (x.1, x.2.agrees, x.2.more)) [(("total", [0]), true, 0)]
+
+/-- Hold the operation, control and valuation fixed. Only the return slot
+in the store seen after cleanup changes. A missing slot would satisfy
+`slotsAgree` vacuously, so check its original value as well. -/
+private def delayed (exampleName fn : String) (ty : Whitefoot.Ty) (expected replacement : Owned) :
+    Option (Bool × Bool × Bool × Bool) := do
+  let text ← InPlaceResults.programs.lookup exampleName
+  let tree ← treeOf text
+  let σ := sourceStateSettingOf (typeDeclsOf tree)
+  guard (σ.typed expected ty && σ.typed replacement ty)
+  let src := readSource tree
+  let prm := InPlaceResults.params
+  let sp := InPlaceResults.reading tree
+  let code : SourceCode := { source := src, params := prm }
+  let facts : FactsSpec σ :=
+    { src, sym := Kernel.srcCode prm sp src, derives := srcDerives, hist := fun _ => ()
+      referent := referentBinding }
+  let ks := (RowActsInstances.Destructuring.carried code facts).filter fun k => (atPoint k.prev).isSome
+  let (k, later) ← (ks.zip ks.tail).find? fun (k, _) =>
+    (atPoint k.prev).any fun f => f.point.fn == fn && f.point.pos == [1] && f.point.phase == 0
+  let f ← atPoint k.prev
+  let strand ← k.prev.strand? []
+  let (_, _, result, _) ← evaluated code sp k.prev strand f
+  guard (sameHeld (some (.owned result)) (some (.owned expected)))
+  let .ok _ _ (.scopeExit _ releases next) :=
+    execRow strand.reach (Code.rowAt code f.point f.act) k.prev.store [] | none
+  let g ← atPoint later.prev
+  guard (!releases.isEmpty && g.act == f.act && g.point == next && next.phase == 4)
+  let st ← stateAt facts.sym facts.derives (SPt.of g.point)
+  let a := arrivalRead σ facts.hist facts.referent (some later.records) [] g later.prev
+  let v := witnessValuation src a g.act g.point ((later.wits.lookup g.act).getD { last := g.point })
+  let name := hiddenName "ret0" f.point.pos
+  let p := Place.binding g.act name
+  let slots := hiddenSlots prm sp src facts.sym (Code.rowAt code g.point g.act) g.point g.act
+  guard (slots.any fun x => x.1 == name)
+  guard (sameHeld (a.store.get? p) (some (.owned expected)))
+  let changed := { a with store := a.store.setRoot p.root (some (.owned replacement)) }
+  return (coversB st a v, coversB st changed v,
+    slotsAgree σ st v a g.act slots, slotsAgree σ st v changed g.act slots)
+
+#eval expect "return after cleanup, only ret0 changed"
+  (delayed "returned, with a release" "total" (.int .u64) (.int 64 false 5) (.int 64 false 6))
+  (some (true, true, true, false))
+#eval expect "propagated failure after cleanup, only ret0 changed"
+  (delayed "failure, with a release" "attempt" (.named ["Sum"]) (errValue (tagValue 0)) (okValue (.int 64 false 0)))
+  (some (true, true, true, false))
 
 -- The first call runs a body. Only the second stage evaluates an operation
 -- in place, and its edge must give the witness that same operation.
