@@ -1,3 +1,5 @@
+import Whitefoot.CallProof.MemberLayer
+import Whitefoot.SourceNames
 import Whitefoot.CallProof.MemberStart
 import Whitefoot.CallProof.Removals
 import Whitefoot.CallProof.RowClimb
@@ -229,6 +231,129 @@ theorem uncheckedCut {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
 
 #print axioms uncheckedCut
 #print axioms needsCover
+end
+
+section
+variable {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt} {p j : Nat}
+  {st : Strand SourcePt} {g : Frame SourcePt} {entries : Launch.Entries SourcePt}
+  {cells : List Cell} {next : SourcePt} {y : StrandId} {k : MemberKey}
+
+/-- Captured references are appended after the private inputs. Only
+the appended list needs to be checked for a saved formal name. -/
+theorem noFormals (L : MemberLaunch c env ms p j st g entries cells next y k)
+    {pi : PosInfo}
+    (argsAt : (entries[k.index]'L.index).2 = memberBindings g.act pi ++ g.point.refs)
+    (fresh : ∀ arg ∈ g.point.refs, ∀ name, arg.1 ≠ entryName name) :
+    ∀ name, (ms (j + 1)).store.root? (.binding (y, 0) (entryName name)) = none := by
+  intro name
+  have apart : ∀ arg ∈ Launch.copies cells, arg.1 ≠ entryName name := by
+    intro arg h eq
+    have reserved := Launch.copyNames cells arg h
+    rw [eq, SourceNames.entry name] at reserved
+    contradiction
+  rw [L.argument _ apart, argsAt]
+  refine (Launch.bindAbsent {} (y, 0) (entryName name) (memberBindings g.act pi ++ g.point.refs) ?_).trans rfl
+  intro arg mem
+  rcases List.mem_append.mp mem with input | cap
+  · unfold memberBindings at input
+    obtain ⟨n, _, rfl⟩ := List.mem_map.mp input
+    intro eq
+    change "%arg." ++ n = "$in" ++ name at eq
+    have chars := congrArg String.toList eq
+    rw [String.toList_append, String.toList_append] at chars
+    have bad : some '%' = some '$' := congrArg List.head? chars
+    exact (by decide : some '%' ≠ some '$') bad
+  · exact fresh arg cap name
+
+/-- At a direct read, recover the caller from the value installed by
+this launch. The empty path selects the binding in the launch store.
+The launch reading must independently list this same operand. -/
+theorem direct {T Q : Type} [DecidableEq T] {view : LaunchReading SourcePt Q T}
+    {tc : TypeCells T} {val : Valuation} {targets : Nat × String → Option Sel}
+    (L : MemberLaunch c env ms p j st g entries cells next y k)
+    (ok : checks (entries[k.index]'L.index).1 (entries[k.index]'L.index).2
+      (ms (j + 1)).store (y, 0) g.act key fr now a = true)
+    (listed : ContributionReading view (ms j) g k.index tc val targets
+      (.path ⟨.binding key, []⟩) false) :
+    WrapperRoute view ms j g y k.index (entries[k.index]'L.index) cells a := by
+  obtain ⟨_, _, role, _, read, place, _, bound, _⟩ := checked ok
+  have saved : (entries[k.index]'L.index).1.caller = some (.call g.act) := by
+    unfold SourcePt.callAct? at role
+    split at role
+    · rename_i d h
+      exact h.trans (congrArg (fun v => some (SiteCaller.call v)) (Option.some.inj role))
+    · cases role
+  have apart : ∀ arg ∈ Launch.copies cells, arg.1 ≠ "%arg." ++ key := by
+    intro arg h eq
+    have reserved := Launch.copyNames cells arg h
+    have plain := plainName_append (w := "%arg.") (by decide +kernel) (by decide +kernel) key
+    rw [eq, plain] at reserved
+    contradiction
+  rw [place] at bound
+  have mode : a.writes = false := by simp [Access.writes, read]
+  refine ⟨saved, ?_, ?_, key, tc, val, targets, [], .path ⟨.binding key, []⟩, apart,
+    (L.argument _ apart).symm.trans bound, mode.symm ▸ listed, .inl rfl, ?_⟩
+  · intro d name root
+    rw [place] at root
+    exact (Root.binding.inj root).1 ▸ running_allocated L.begins.begins.running
+  · intro o root
+    rw [place] at root
+    cases root
+  · intro d installedAt
+    have same : g.act = d := by
+      have eq := bound.symm.trans installedAt
+      simp only [Option.some.injEq, Held.ref.injEq, Place.binding, Place.mk.injEq,
+        Root.binding.injEq] at eq
+      exact eq.1.1.1
+    subst d
+    rw [mode, place]
+    exact ⟨.one (Place.binding g.act key), rfl, _, List.mem_singleton.mpr rfl, ov_covers_refl _⟩
+
+/-- An indexed row occurrence supplies both the physical access and
+the two consumers of the direct route. The prefix store is the one
+returned by the executing row, even if other strands ran first. -/
+theorem atRead {T Q : Type} [DecidableEq T] {view : LaunchReading SourcePt Q T}
+    {r : Realization T SourcePt} {tc : TypeCells T} {val : Valuation}
+    {targets : Nat × String → Option Sel} {site : SourceSite} {t n : Nat}
+    {z : Strand SourcePt} {fs : List (Frame SourcePt)} {store : Store}
+    {evs : List RowEvent} {ctl : Control SourcePt}
+    (L : MemberLaunch c env ms p j st g entries cells next y k)
+    (run : RunTo c env ms p) (early : j < t) (lt : t < p)
+    (found : c.code.siteAt g.point = some site) (form : site.form = .run)
+    (fresh : ∀ arg ∈ g.point.refs, ∀ name, arg.1 ≠ entryName name)
+    (step : stepBy c env (ms t) y = some (ms (t + 1)))
+    (look : (ms t).strand? y = some z) (ran : StepUses.Ran c (ms t) z fr fs store evs ctl)
+    (here : (RowEvent.accesses evs)[n]? = some a)
+    (ok : rowStoreBefore c (ms t) z fr n = some now ∧
+      checks (entries[k.index]'L.index).1 (entries[k.index]'L.index).2
+      (ms (j + 1)).store (y, 0) g.act key fr now a = true)
+    (listed : ContributionReading view (ms j) g k.index tc val targets
+      (.path ⟨.binding key, []⟩) false) :
+    rowStoreBefore c (ms t) z fr n = some now ∧ MadeAt ms t n y (y, 0) a ∧
+    (∀ opened, PassedIn opened now fr.act a.place) ∧
+    PassedTo c env r ms p (y, 0) t a.place ∧
+    WrapperLayer c r env ms j st g (y, 0) t n y (y, 0) a ∧
+    ListedAt view.views (launchDenotes view) (ms p) (ms j) g y k a := by
+  obtain ⟨act, _, role, _, read, place, _, _, _, external, plain⟩ := checked ok.2
+  obtain ⟨_, _, _, _, _, _, _, _, argsAt⟩ := arguments L.site found form L.index role
+  have route := direct L ok.2 listed
+  have passed : PassedTo c env r ms p (y, 0) t a.place :=
+    ⟨plain, .inl ⟨g.act, key, congrArg Place.root place, fun below =>
+      begun_after run L.begins.begins L.begins.lt below (running_allocated L.begins.begins.running)⟩⟩
+  have ordinary : ¬ PassedHandBack c r env ms t n y (y, 0) a := by
+    rintro ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, write, _⟩
+    rw [write] at read
+    cases read
+  have mutable : a.place.root.immutableB = false := by rw [place]; rfl
+  refine ⟨ok.1, ⟨row_listed (run.started (Nat.le_of_lt lt)) step look ran here, z, look, ?_⟩,
+    external, passed, L.wrapper_layer run early lt ordinary (noFormals L argsAt fresh) route,
+    L.wrapper_listed run mutable passed route⟩
+  rw [Strand.actor, ran.owes, ran.frames]
+  exact congrArg some act
+
+#print axioms atRead
+#print axioms noFormals
+#print axioms direct
 end
 
 #print axioms checked
