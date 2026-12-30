@@ -1,3 +1,5 @@
+import Whitefoot.DescribeProof.Forms.Returning.Aside
+import Whitefoot.DescribeProof.Forms.Returning.Packing
 import Whitefoot.DescribeProof.InPlaceReturn
 
 /-!
@@ -195,6 +197,53 @@ theorem read_own_from (laws : StateLaws (R.setting src)) (wf0 : st0.WellFormed =
     exact (Bool.and_eq_true_iff.1 reads).1
   rw [State.applyAll_append]
   exact ((Extend.perform_quiet laws (Extend.wellFormed_iff.1 wf) _ reads rfl).1.formal? x).trans plain
+
+/-- The binding only the acts have leaves, and what was read from it makes a
+value. -/
+theorem outcome_failed_from {origin : Option (ArrivalAt (R.setting src))}
+    (laws : StateLaws (R.setting src)) (wf0 : st0.WellFormed = true)
+    {o pay failed : String} {k : Nat} {step : SStep} {ty : (R.setting src).Ty} {y : Owned}
+    (formed : st0.actsFormed (done ++ [.leave o] ++ [.construct failed k [(step, pay)] ty]) = true)
+    (along : AlongFrom R src m prior s f st0 inputs origin done a held)
+    (at_ : a.place o = some (Place.binding f.readAct o)) (spares : Spares (st0.applyAll done) f.readAct a o)
+    (typed : (R.setting src).typed (.agg false k (Parts.ofList [some y])) ty = true)
+    (value : ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll done) a w →
+      contentIn (evalAll (R.setting src) w (st0.applyAll done)) ((st0.applyAll done).canon pay) = some (.owned y)) :
+    ∃ out, AlongFrom R src m prior s f st0 inputs origin (done ++ [.leave o] ++ [.construct failed k [(step, pay)] ty]) a out ∧
+      ∀ w, out w →
+        contentIn (evalAll (R.setting src) w
+            (st0.applyAll (done ++ [.leave o] ++ [.construct failed k [(step, pay)] ty])))
+          ((st0.applyAll (done ++ [.leave o] ++ [.construct failed k [(step, pay)] ty])).canon failed) =
+            some (.owned (.agg false k (Parts.ofList [some y]))) := by
+  rw [actsFormed_append, Bool.and_eq_true] at formed
+  obtain ⟨before, constructs⟩ := formed
+  have before' := before
+  rw [actsFormed_append, Bool.and_eq_true] at before'
+  have wf := acts_wellFormed laws wf0 before'.1
+  have wf' := acts_wellFormed laws wf0 before
+  unfold State.actsFormed at constructs
+  have constructs := (Bool.and_eq_true_iff.1 constructs).1
+  have left := leave_aside at_ spares held
+  have along1 := along.step left fun _ => rfl
+  have value1 : ∀ w, FromAct (st0.applyAll done) (.leave o) a a held w →
+      CoversUnder (R.setting src) (st0.applyAll (done ++ [.leave o])) a w →
+        contentIn (evalAll (R.setting src) w (st0.applyAll (done ++ [.leave o])))
+          ((st0.applyAll (done ++ [.leave o])).canon pay) = some (.owned y) := by
+    rw [State.applyAll_append]
+    refine FormsProof.value_kept laws left wf before'.2 (fun act mem => ?_) value
+    rw [List.mem_singleton.1 mem]
+    rfl
+  obtain ⟨taken, content⟩ := construct_taken (a := a) (prior := FromAct (st0.applyAll done) (.leave o) a a held)
+    (ws := [y]) laws wf' constructs typed fun w holds covers => by
+      have here := contentValue_of (value1 w holds covers)
+      simp only [List.map_cons, List.map_nil, List.mapM_cons, List.mapM_nil, here] <;> rfl
+  refine ⟨_, along1.step taken fun _ => rfl, fun w from_ => ?_⟩
+  have last : st0.applyAll (done ++ [.leave o] ++ [.construct failed k [(step, pay)] ty]) =
+      (st0.applyAll (done ++ [.leave o])).perform (.construct failed k [(step, pay)] ty) := by
+    rw [State.applyAll_append]
+    rfl
+  rw [last]
+  exact content w from_
 
 end Payload
 
