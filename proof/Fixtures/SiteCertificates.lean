@@ -1213,6 +1213,27 @@ end SiteCertificates
 namespace SiteCertificates
 open Kernel
 
+/-- A value-only row without a table operation needs neither an
+argument comparison nor a return-clause read from the caller. -/
+example {R : Reader} {src : SourceProgram} {st : State (R.setting src)}
+    {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    {a : ArrivalAt (R.setting src)} {v : SValuation} {params : List (RootEntry (R.setting src).toRelSetting)}
+    {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt} {events : List RowEvent}
+    {targs : List String} {ws : List Owned} {r : Owned}
+    (reads : R.Reads src) (laws : StateLaws (R.setting src)) (wf : st.WellFormed = true)
+    (cover : CoversUnder (R.setting src) st a v) (folds : StoresFold a)
+    (formed : info.formedIn st = true) (given : DescribeProof.CallEdges.Given (R.stateParams src) before info)
+    (args : ReturnArgs (R.setting src) st info v params) (helds : params.map (·.held) = ws.map Held.owned)
+    (here : CalledInPlace R src m s f info.callee targs a.store events r)
+    (ran : (R.params src).operation info.callee targs ws = .ok r)
+    (plain : (R.setting src).rowOp info.callee = none) :
+    let b := { a with history := R.history src (m.afterRow s a.store events).trace }
+    ∃ w, CoversUnder (R.setting src) (callContinuation (R.setting src) st info.withoutPosts) b w ∧
+      FromCall st info.withoutPosts a b (.owned r) (· = v) w := by
+  obtain ⟨w, covered, fromCall, _⟩ := SiteWithdrawal.in_place_without_posts reads laws wf cover folds
+    formed given args helds here ran (by simp only [rowExecuted, plain, Option.all_none])
+  exact ⟨w, covered, fromCall⟩
+
 /-- Only the callee's installed observations have been checked. The
 projected call must compare the caller's arguments in its own store. -/
 example {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) (reads : R.Reads src)
