@@ -329,18 +329,6 @@ def returnFrame (σ : StateSetting) (params : List (RootEntry σ.toRelSetting))
     (result : RootEntry σ.toRelSetting) (before after : Store) (history : σ.History) : RelFrame σ.toRelSetting :=
   { entry := before, now := after, history, roots := result :: params }
 
--- spec CALL-6 0ab100b868d21ffc
-/-- The postconditions of a call's callee hold at the exit it returned from.
-At a call to a member of the caller's component of the call graph, the type
-invariants REL-3 gives as postconditions among them, this is the induction
-hypothesis on the order in which the component's calls return: each holds
-at delivery as at any call, and holds for the program only when
-every instance of every member derives them at each exit its route selects
-[REL-6]. This is partial correctness: a call that never returns hands back
-nothing, and so has no continuation arrival. -/
-def PostconditionsAtReturn (σ : StateSetting) (info : CallInfo σ) (f : RelFrame σ.toRelSetting) : Prop :=
-  ∀ e ∈ info.contract.ensures, ExitHolds σ.toRelSetting f info.contract.result (e.atResult info.contract.result)
-
 /-- Whether a call's callee is a member of the caller's component of the call
 graph, where its postconditions are induction hypotheses. -/
 def sameComponent (σ : StateSetting) (caller callee : String) : Bool :=
@@ -561,6 +549,25 @@ def Stated.withCounts (counts : ArgumentCounts) : Stated → Stated
     let inside := ArgumentCounts.under counts c.binders
     .range { c with binders := bindersWithCounts counts c.binders,
       guards := c.guards.map (·.withCounts inside), concl := c.concl.map (·.withCounts inside) }
+
+/-- Route selection still inspects the actual result. Only the clause
+body reads the captured argument counts. -/
+def returnClause (σ : StateSetting) (c : Contract) (f : RelFrame σ.toRelSetting)
+    (p : Stated × Option String) : Stated × Option String :=
+  (p.1.withCounts (contractCount σ c f), p.2)
+
+-- spec CALL-6 0ab100b868d21ffc
+/-- The postconditions of a call's callee hold at the exit it returned from.
+At a call to a member of the caller's component of the call graph, the type
+invariants REL-3 gives as postconditions among them, this is the induction
+hypothesis on the order in which the component's calls return: each holds
+at delivery as at any call, and holds for the program only when
+every instance of every member derives them at each exit its route selects
+[REL-6]. This is partial correctness: a call that never returns hands back
+nothing, and so has no continuation arrival. -/
+def PostconditionsAtReturn (σ : StateSetting) (info : CallInfo σ) (f : RelFrame σ.toRelSetting) : Prop :=
+  ∀ e ∈ info.contract.ensures, ExitHolds σ.toRelSetting f info.contract.result
+    (returnClause σ info.contract f (e.atResult info.contract.result))
 
 /-- Interpret the standalone prefix at the same occurrence as its measure.
 Without a retained count the original domain check is still required. -/

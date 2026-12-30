@@ -1815,6 +1815,12 @@ def ReturnReadSource (σ : StateSetting) (st : State σ) (info : CallInfo σ)
       ∃ e ty, f.lookup u.root = some e ∧ σ.referent e.ty = some ty ∧
         SelectedSource σ st v f.entry r e.held ty)
 
+/-- Evidence obtained from the actual arguments at call entry. This
+is independent of the validity of those arguments at the return. -/
+def ReturnCounts (σ : StateSetting) (info : CallInfo σ) (f : RelFrame σ.toRelSetting) : Prop :=
+  ∀ s tag, (s, tag) ∈ info.returnClauses → ∀ u ∈ s.readUses, info.capturedCount u = true →
+    u.root ∈ info.contract.params ∧ u.CountAvailable σ f
+
 /-- What the clauses of a concrete return read. The continuation reads the
 referents of every clause, with their types' facts, before any route is
 known, so what each reads is available and has a source whichever variant
@@ -2075,7 +2081,7 @@ the exit (`CallInfo.carriedPosts`). Each exit of the callee owes them
 (`invariantsOwedAtExit`), and `ExitDerivedGivesInvariants` gives this from
 its derived obligations. -/
 def InvariantsAtReturn (σ : StateSetting) (info : CallInfo σ) (f : RelFrame σ.toRelSetting) : Prop :=
-  ∀ s ∈ info.carriedPosts, Holds σ.toRelSetting f s
+  ∀ s ∈ info.carriedPosts, Holds σ.toRelSetting f (s.withCounts (contractCount σ info.contract f))
 
 /-- Whether a loop may give a root another binding: a change of the whole
 root, or a reference root's summary. A change below the root keeps the

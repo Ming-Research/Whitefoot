@@ -71,6 +71,8 @@ theorem source_result (covered : StepStaysCovered) (accepts : R.Accepts src) (re
           (R.setting src).refValid (R.history src atEnd.trace) (.binding h.act (entryName e.name)) →
         HeldAgree initial a1.store e.held → HeldAgree final atEnd.store e.held →
         ∀ early, PassedThere (R.setting src) initial final hist early e)
+    (counts : ReturnCounts (R.setting src) info
+      (returnFrame (R.setting src) params result a1.store a2.store a2.history))
     (firstSame : ConstantsKept (R.setting src).toRelSetting first.store a1.store)
     (kept : ConstantsKept (R.setting src).toRelSetting a1.store a2.store)
     (old : ∀ e ∈ params, HeldAgree first.store a1.store e.held)
@@ -130,7 +132,7 @@ theorem source_result (covered : StepStaysCovered) (accepts : R.Accepts src) (re
     refine there e he through ref a.entry a.store a.history ?_ earlier
       (fun y hy => (later y hy).trans (now e he through y hy))
     rw [valid, history e he ref, atEntry e he ((parameter_held formed args he).2 ref)]
-  refine result_of_exit (a := a) laws reads shape args named ⟨_, value⟩ hasType firstSame same agree ?_
+  refine result_of_exit (a := a) laws reads shape args named ⟨_, value⟩ hasType firstSame same agree counts ?_
   refine derived laws sound entered.formed shape contract entered.params.symm apart
     (fun y t k hk => (reads.constants y t k hk).1) record read cover saved fold ?_ frame' atEntry named.2
     ⟨_, value⟩ (fun _ he => (parameter_held formed args he).1) available

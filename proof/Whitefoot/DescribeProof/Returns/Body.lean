@@ -243,30 +243,13 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     refine given.2.2.2.2.1.1 d ?_
     intro x hx gone
     exact off x (List.mem_filter.mpr ⟨hx, by rw [gone]; rfl⟩)
-  refine { same := restored.same
-           given := values
-           call := ?_
-           ended := (taken u hu cu).ended
-           history := restored.history
-           reads := reads_of_emptied (info := info) (params := parameters k.act info passed) (kept under running)
-             fun e he read p hp => ⟨(places e he read).1 p (List.mem_append_left _ hp), (places e he read).2.1 p hp⟩
-           written := fun v hv cov => (taken v hv cov).taken
-           ends := ends
-           returned := rfl
-           named := ⟨rfl, rfl⟩
-           kept := kept }
-  intro v hv cov available
-  have checked : callCompared (R.setting src) (st.applyAll before) info v a1.store
-      (parameters k.act info passed) = true := by
-    unfold callCompared
-    rw [accesses]
-    exact (sameComparison _).trans compared
-  refine returned apart ready arrived row at_ hv cov (table v hv cov) (taken v hv cov)
-    checked (one v hv cov) (shown_alike h.laws cov (CallWriteApart.formed_roots formed) (shown a2 restored v hv cov)) typed
-    (fun x ty z hz => (folds x ty z hz).1) ?_
-  intro cl tag hc use mem
-  cases physical : info.capturedCount use with
-  | true =>
+  let frame := returnFrame (R.setting src) (parameters k.act info passed) (bodyResult info k.act rs)
+    a1.store a2.store a2.history
+  have countSource : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+      ∀ cl tag, (cl, tag) ∈ info.returnClauses → ∀ use ∈ cl.readUses, info.capturedCount use = true →
+        ReturnReadSource (R.setting src) (st.applyAll before) info v frame use ∧
+          use.root ∈ info.contract.params ∧ use.CountAvailable (R.setting src) frame := by
+    intro v hv cov cl tag hc use mem physical
     have plain : ∀ x ty z, (R.setting src).constant x = some (ty, z) → (R.setting src).referent ty = none :=
       fun x ty z hz => (h.reads.constants x ty z hz).1
     have actualArgs := values v hv cov
@@ -293,6 +276,31 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
       ((Store.get?_root _ _).trans atStart)
     rw [eq] at fits
     exact ClauseReads.count_held h.reads.counts h.laws fits
+  refine { same := restored.same
+           given := values
+           call := ?_
+           ended := (taken u hu cu).ended
+           history := restored.history
+           reads := reads_of_emptied (info := info) (params := parameters k.act info passed) (kept under running)
+             fun e he read p hp => ⟨(places e he read).1 p (List.mem_append_left _ hp), (places e he read).2.1 p hp⟩
+           written := fun v hv cov => (taken v hv cov).taken
+           counts := fun cl tag hc use mem yes => (countSource u hu cu cl tag hc use mem yes).2
+           ends := ends
+           returned := rfl
+           named := ⟨rfl, rfl⟩
+           kept := kept }
+  intro v hv cov available
+  have checked : callCompared (R.setting src) (st.applyAll before) info v a1.store
+      (parameters k.act info passed) = true := by
+    unfold callCompared
+    rw [accesses]
+    exact (sameComparison _).trans compared
+  refine returned apart ready arrived row at_ hv cov (table v hv cov) (taken v hv cov)
+    checked (one v hv cov) (shown_alike h.laws cov (CallWriteApart.formed_roots formed) (shown a2 restored v hv cov)) typed
+    (fun x ty z hz => (folds x ty z hz).1) ?_
+  intro cl tag hc use mem
+  cases physical : info.capturedCount use with
+  | true => exact (countSource v hv cov cl tag hc use mem physical).1
   | false =>
   refine Or.inl ⟨available cl tag hc use mem physical, ?_⟩
   refine selection (a := a1) (b := a2) (result := bodyResult info k.act rs) (value := packResults rs) rfl (initial v hv cov) ?_ hc mem physical (available cl tag hc use mem physical)

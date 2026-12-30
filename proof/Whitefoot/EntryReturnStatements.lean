@@ -188,6 +188,7 @@ structure BodyKept (R : Reader) (src : SourceProgram) (ms : List (Machine Source
     (result : RootEntry (R.setting src).toRelSetting) (atEnd : Machine SourcePt) (h : Frame SourcePt)
     (rs : List Owned) : Prop
     extends StoreKept R src ms s made earlier g store events c st info a1 args a2 params result atEnd where
+  counts : ReturnCounts (R.setting src) info (returnFrame (R.setting src) params result a1.store a2.store a2.history)
   ends : CalleeEnds R src ms.tail s g.act earlier h rs atEnd
   returned : result.held = .owned (packResults rs)
   named : result.name = info.contract.result ∧ result.ty = info.resultTy

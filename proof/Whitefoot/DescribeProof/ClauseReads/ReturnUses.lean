@@ -432,7 +432,7 @@ theorem return_count_source (laws : StateLaws σ)
         inTypeRange σ (.owned (.int 64 false (Int.ofNat es.length))) (σ.int 64 false) = true) ∧
       ∀ r, info.refs.lookup e.name = some r → st'.readsTarget r = true → SelectedSource σ st' v before r e.held ty) :
     let f := returnFrame σ params result before after history
-    ReturnReadSource σ st' info v f u := by
+    ReturnReadSource σ st' info v f u ∧ u.root ∈ info.contract.params ∧ u.CountAvailable σ f := by
   obtain ⟨direct, kind⟩ := Bool.and_eq_true_iff.mp count
   have loc := located_uses (return_rooted laws plain shape hs) u hu
   obtain ⟨early, sel, length⟩ := loc.direct direct
@@ -458,8 +458,8 @@ theorem return_count_source (laws : StateLaws σ)
   have found : (returnFrame σ params result before after history).lookup u.root = some e := by
     rw [← same]
     exact CallReads.lookup_named whole (List.mem_cons_of_mem _ he)
-  refine Or.inr ⟨param, rfl, loc.2.1,
-    ReadUse.countAvailable_of_capture sel length found ref ordinary typed counted, ?_⟩
+  have available := ReadUse.countAvailable_of_capture sel length found ref ordinary typed counted
+  refine ⟨Or.inr ⟨param, rfl, loc.2.1, available, ?_⟩, param, available⟩
   rw [same] at picked
   exact fun r hr used => ⟨e, ty, found, ref, picked r hr used⟩
 
