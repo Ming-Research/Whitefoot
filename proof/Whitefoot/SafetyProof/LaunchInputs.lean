@@ -557,6 +557,31 @@ theorem memberInputs {prm : RowParams} {src : Source} {f : SourceFn} {site : Sou
 #print axioms PreparedReads.run
 #print axioms PreparedReads.not_stuck
 
+/-- Recover the spelling and the declaration root from the very site
+selected at this cut, without using a completed preparation. -/
+def PreparationName (c : SiteCode) (pt : SourcePt) (x : String) : Prop :=
+  ∃ site fn p rest spelling, c.siteAt pt = some site ∧ site.form = .run ∧
+    c.base.source.fn? site.fn = some fn ∧ site.positions = p :: rest ∧
+    (scopeAt fn p).lookup spelling = some x ∧
+    isReference fn ((fnPositions fn).length + 1) x = true
+
+theorem preparationName_of {c : SiteCode} {pt : SourcePt} {x : String}
+    (selected : c.preparationNames pt = some names) (listed : x ∈ names) :
+    PreparationName c pt x := by
+  cases atSite : c.siteAt pt with
+  | none => simp [SiteCode.preparationNames, atSite] at selected
+  | some site =>
+    cases found : c.base.source.fn? site.fn with
+    | none => simp [SiteCode.preparationNames, atSite, found] at selected
+    | some fn =>
+      cases form : site.form <;> cases ready : site.ready fn pt <;>
+        simp [SiteCode.preparationNames, atSite, found, form, ready] at selected
+      subst names
+      obtain ⟨p, rest, spelling, ps, scope, ref⟩ := SourceCopies.usedRefs_scope listed
+      exact ⟨site, fn, p, rest, spelling, atSite, form, found, ps, scope, ref⟩
+
+#print axioms preparationName_of
+
 /-- Index the physical execution ending immediately before this attempt.
 No sequential ownership edge is required of an earlier physical launch. -/
 theorem preparationsOfPrefixes {R : Reader} {src : SourceProgram} {env : Env}
@@ -573,7 +598,7 @@ theorem preparationsOfPrefixes {R : Reader} {src : SourceProgram} {env : Env}
       RunTo (R.started src start received) env ms n →
       OrderedFrame (R.started src start received) env (ms n) s st f →
       (R.code src).preparationNames f.point = some names →
-      ∀ x ∈ names,
+      ∀ x ∈ names, PreparationName (R.code src) f.point x →
         (∃ g ∈ st.frames, g.act = homeIn f.point.inside f.act x) ∧
         viewNames (ms n).running (.binding (homeIn f.point.inside f.act x) x) = .binding f.readAct x ∧
         ∃ v, (ms n).asSource.store.root? (.binding f.readAct x) = some v ∧ v.targets.isSome = true) :
@@ -588,7 +613,8 @@ theorem preparationsOfPrefixes {R : Reader} {src : SourceProgram} {env : Env}
     obtain ⟨prior, execution⟩ := ReadyArrivalsProof.execution_of_reaches frame.1.1
     obtain ⟨ms, run, eq, _⟩ := PrefixInduction.indexed execution
     subst m
-    have atName := inputs ms prior.length s st f names run frame prep
+    have atName := fun x (hx : x ∈ names) =>
+      inputs ms prior.length s st f names run frame prep x hx (preparationName_of prep hx)
     obtain ⟨_, reads, _⟩ := PreparedReads.atSource (names := names) run frame (straight _)
       (fun x hx => (atName x hx).1) (fun x hx => (atName x hx).2.1)
       (fun x hx => (atName x hx).2.2)
