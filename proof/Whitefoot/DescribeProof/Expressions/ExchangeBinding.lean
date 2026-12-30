@@ -100,10 +100,11 @@ theorem exchange_other_version {l : PlaceAt} {y fresh r : String} {op : Act σ}
     rw [via] at made
     obtain ⟨root, found, rfl⟩ := Option.map_eq_some_iff.1 made
     have ne : r ≠ root := by rintro rfl; exact direct via found
-    unfold State.perform State.write
+    rw [State.perform]
+    unfold State.write
     split
     · split
-      · rw [setRoot_rootVer_ne _ _ ne, addNode_rootVer]
+      · exact (setRoot_rootVer_ne _ _ ne).trans (addNode_rootVer _ _ _ _ _)
       · rfl
     · rfl
   | some ref =>
