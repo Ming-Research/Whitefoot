@@ -1289,6 +1289,7 @@ import Whitefoot.ObligationProblem.SameProof
 import Whitefoot.ObligationProblem.FactProof
 import Whitefoot.ObligationProblem.LeftProof
 import Whitefoot.ObligationProblem.ClauseProof
+import Whitefoot.ObligationProblem.SlotProof
 import Whitefoot.ObligationProblem.ValuesProof
 import Whitefoot.ObligationProblem.Derives
 import Whitefoot.ObligationProblem.HeldProof
