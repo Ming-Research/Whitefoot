@@ -177,12 +177,12 @@ private theorem Spares.of_access {e : Event} {a : Access} (kind : e.kind = .acce
 
 /-- A place the call's strand has a host call at `m` name, for its outcome or for
 a value the host gives: the running row makes the call, or the strand waits on
-it. -/
+it. After production only the outcome remains to be written. -/
 def HostNames (w : Ongoing R) (m : Machine P) (q : Place) : Prop :=
   ∃ st, m.strand? w.call.strand = some st ∧
     ((∃ f callers store evs name args waits d ws next, R.Calm m ∧ st.pending = [] ∧ st.mode = .run ∧ st.frames = f :: callers ∧
       R.result m st f = .ok store evs (.host name args waits d ws next) ∧ q ∈ d :: ws) ∨
-      ∃ k d ws p v, st.mode = .host k d ws p v ∧ q ∈ d :: ws)
+      ∃ k d ws p v, st.mode = .host k d ws p v ∧ q ∈ d :: ws ∧ (v = none ∨ q = d))
 
 /-- The call's strand waits on the host for a value that it writes at the
 place. -/
@@ -466,7 +466,7 @@ private theorem ordinary_changes (d : RowDone C P Ty) (w : Ongoing d.R) (stack :
       (a.kind = .consume → a.updateTarget = false → c.path.length < a.place.path.length) := by
   obtain ⟨x, rfl⟩ := SelectionKept.access_of d.toRowRun mem
   by_cases take : x.access.kind = .consume ∧ x.access.updateTarget = false
-  · rcases WriteSource.consume_origin d.toRowContext x take.1 take.2 with
+  · rcases WriteSource.consume_origin d.toRowContext.toInput x take.1 take.2 with
       ⟨y, root⟩ | ⟨pre, op, dest, post, s, prior, events, boundary, k, i, place⟩
     · obtain ⟨c, hc, over⟩ := origin_allowed d w stack front body within (.own y root) old
       rw [root] at old
@@ -474,7 +474,7 @@ private theorem ordinary_changes (d : RowDone C P Ty) (w : Ongoing d.R) (stack :
       rw [stack] at order
       exact (Ongoing.young (by rw [← front.act]; exact (front_order front.shape order.acts).2.2.1) old).elim
     · have window := origin_allowed d w stack front body within
-        (WriteSource.take_origin d.toRowContext events boundary k)
+        (WriteSource.take_origin d.toRowContext.toInput events boundary k)
       rw [place] at old ⊢
       obtain ⟨c, hc, over⟩ := window old
       obtain ⟨root, path⟩ := ov_covers_iff.mp over
@@ -483,7 +483,7 @@ private theorem ordinary_changes (d : RowDone C P Ty) (w : Ongoing d.R) (stack :
       simp only [Place.below, List.length_append, List.length_cons, List.length_nil]
       omega
   · obtain ⟨c, hc, over⟩ := origin_allowed d w stack front body within
-      (WriteSource.write_origin d.toRowContext x (by simpa [Access.writes] using ne)
+      (WriteSource.write_origin d.toRowContext.toInput x (by simpa [Access.writes] using ne)
         (Access.off_word fun _ eq => by rw [eq] at old; exact old)) old
     exact ⟨c, hc, over, fun kind mark => (take ⟨kind, mark⟩).elim⟩
 
@@ -1336,9 +1336,14 @@ private theorem own_spares (at' : w.At m) (h : R.StepFrom m w.call.strand st m')
         cases out
         exact (HostCalls.host_pairs (at' := st.reached) vals).1
     obtain ⟨new, after, all⟩ :=
-      (OtherStrands.Quiet.Adds.resumed (Z := w.Kept) (writes := writes) recording shape.redirect plain wrote).events
-    exact ⟨new, by rw [eq]; exact after, fun e he => .only (all e he) (at'.hosts found host) fun q hq =>
-      ⟨st, found, .inr ⟨_, _, _, _, _, host, hq⟩⟩⟩
+      (OtherStrands.Quiet.Adds.resumed (Z := w.Kept) (writes := []) recording shape.redirect plain wrote).events
+    refine ⟨new, by rw [eq]; exact after, fun e he => .only (all e he) ?_ ?_⟩
+    · intro q hq
+      obtain rfl := List.mem_singleton.mp hq
+      exact at'.hosts found host _ List.mem_cons_self
+    · intro q hq
+      obtain rfl := List.mem_singleton.mp hq
+      exact ⟨st, found, .inr ⟨_, _, _, _, _, host, List.mem_cons_self, .inr rfl⟩⟩
 
 /-! ## From the call to its return -/
 
@@ -1436,7 +1441,7 @@ theorem Ongoing.At.production (at' : w.At m) (reach : R.Reached m)
       obtain ⟨new, after, all⟩ := (OtherStrands.Quiet.Adds.produced (Z := w.Kept) (dest := dest') recording straight
         (HostCalls.host_pairs vals).2 made).events
       exact ⟨new, after, fun e he => .only (all e he) (at'.hosts found mode') fun q hq =>
-        ⟨st, found, .inr ⟨_, _, _, _, _, mode', hq⟩⟩⟩
+        ⟨st, found, .inr ⟨_, _, _, _, _, mode', hq, .inl rfl⟩⟩⟩
     · obtain ⟨new, grows, apart⟩ := (OtherStrands.production_quiet reach recording step same there).events
       refine ⟨new, grows, fun e he => .of_apart ?_⟩
       obtain ⟨binds, changes, ends, completes, windows⟩ := (apart e he).1

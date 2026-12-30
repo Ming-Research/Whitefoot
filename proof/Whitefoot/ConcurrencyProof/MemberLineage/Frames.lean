@@ -177,7 +177,7 @@ theorem Executing.tail {entry : P} {args : List (String × Held)}
 theorem Turn.notEnded (d : Turn c env last m n st) (openEnd : last.ended = none) :
     n.ended = none := openOfReaches d.after openEnd
 
-theorem endedImpossible {value : Held} {s : StrandId} {ks : List EvKind}
+theorem endedImpossible {value : List Held} {s : StrandId} {ks : List EvKind}
     (openEnd : n.ended = none)
     (run : n = commit (({ u with ended := some value } : Machine P).emit s ks) eff) : False := by
   rw [run] at openEnd

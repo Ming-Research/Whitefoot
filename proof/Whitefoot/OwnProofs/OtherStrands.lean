@@ -782,9 +782,9 @@ theorem control (h : Quiet Z a m) {ctl : Control P} (kind : (ctl.realizable || c
     split at ok
     · cases ok
     · cases ok
-      refine Quiet.same (m := ({ m with ended := some status } : Machine P).emit st.id
+      refine Quiet.same (m := ({ m with ended := some [status] } : Machine P).emit st.id
         [.hostCall name args (m.counts f.origin).hostCalls, .ended]) ?_ rfl rfl rfl
-      refine Quiet.emit (m := { m with ended := some status }) (h.same rfl rfl rfl) _ _ fun k hk => ?_
+      refine Quiet.emit (m := { m with ended := some [status] }) (h.same rfl rfl rfl) _ _ fun k hk => ?_
       rcases List.mem_cons.mp hk with rfl | hk
       · exact plain_kind (by simp) (by simp) (by simp)
       · rw [List.mem_singleton.mp hk]
@@ -1022,7 +1022,7 @@ theorem row_keeps (hfrom : R.StepFrom m s st m') (run : R.Running m s st f)
     | ref _ => rfl
   · intro a mem takes mark o whole
     obtain ⟨x, rfl⟩ := SelectionKept.access_of d.toRowRun mem
-    rcases WriteSource.consume_origin d.toRowContext x takes mark with
+    rcases WriteSource.consume_origin d.toRowContext.toInput x takes mark with
       ⟨y, root⟩ | ⟨_, _, _, _, _, _, _, _, k, i, place⟩
     · rw [whole] at root
       cases root

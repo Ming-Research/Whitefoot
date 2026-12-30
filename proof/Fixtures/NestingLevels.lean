@@ -111,7 +111,7 @@ def levelSharedB (m n : Machine P) : Bool :=
       m.obj? o == n.obj? o && (m.walk? o).map (· twoHandles) == (n.walk? o).map (· twoHandles)) &&
     ((m.origins ++ n.origins).map (·.1)).all (fun o => Probe.Determinism.countsSame (m.counts o) (n.counts o)) &&
     (history m.trace).map Event.proj == (history n.trace).map Event.proj &&
-    heldSame m.ended n.ended && m.endedByHost == n.endedByHost &&
+    (m.ended == n.ended) && m.endedByHost == n.endedByHost &&
     m.shared == n.shared && m.hostDone == n.hostDone && m.ends == n.ends && m.record == n.record
 
 /-- `Merged` decided, by a comparison `same`. -/
@@ -297,8 +297,8 @@ def carriedRead : Script := ⟨[
       | _, _, _ => .outside "not a value" ]
 ]⟩
 
-#guard (finals carriedRead takeAll).map (·.ended) == [some (renderHeld (status 14))]
-#guard (finals carriedRead {}).map (·.ended) == [some (renderHeld (status 14))]
+#guard (finals carriedRead takeAll).map (·.ended) == [some [renderHeld (status 14)]]
+#guard (finals carriedRead {}).map (·.ended) == [some [renderHeld (status 14)]]
 
 /-- A site with no member, before one with members. -/
 def emptySite : Script := ⟨[
@@ -336,7 +336,7 @@ def contextBesideSite : Script := ⟨[
     fun _ => .finish (.ret [u8 2]) ]
 ]⟩
 
-#guard (finals contextBesideSite MemberOrigins.valueWrite).map (·.ended) == [some (renderHeld (status 14))]
+#guard (finals contextBesideSite MemberOrigins.valueWrite).map (·.ended) == [some [renderHeld (status 14)]]
 
 /-- `valueWrite`, the host terminating the execution once `n` host effects
 have taken effect. -/
@@ -440,8 +440,8 @@ def twoContexts : Script :=
       | _, _ => .outside "not a reference" ]
 ]⟩
 
-#guard (finals twoContexts takeAll).map (·.ended) == [some (renderHeld (status 36))]
-#guard (finals twoContexts {}).map (·.ended) == [some (renderHeld (status 36))]
+#guard (finals twoContexts takeAll).map (·.ended) == [some [renderHeld (status 36)]]
+#guard (finals twoContexts {}).map (·.ended) == [some [renderHeld (status 36)]]
 
 /-- Two contexts that go on for ever. -/
 def twoLoops : Script := ⟨[
@@ -596,9 +596,9 @@ def contributed (c : Script) (x : Owned) (steps : Nat := 2) : Option (List Event
     (contributed c (u8 0)).map (·.2) == some (true, some (renderHeld (.owned (u8 1)))) &&
     (contributed c (u8 5)).map (·.2) == some (true, some (renderHeld (.owned (u8 6))))
 -- The results of `takenCell` agree; those of `refInCell` do not.
-#guard (finals takenCell takeAll).map (·.ended) == [some (renderHeld (status 6))]
-#guard (finals takenCell {}).map (·.ended) == [some (renderHeld (status 6))]
-#guard (finals refInCell takeAll).map (·.ended) == [some (renderHeld (status 6))]
+#guard (finals takenCell takeAll).map (·.ended) == [some [renderHeld (status 6)]]
+#guard (finals takenCell {}).map (·.ended) == [some [renderHeld (status 6)]]
+#guard (finals refInCell takeAll).map (·.ended) == [some [renderHeld (status 6)]]
 #guard (finals refInCell {}).map (·.ended) == [none]
 #guard partsHold takenCell takeAll 0 [.rows, .calls, .launch, .join]
 -- No strand is stuck under either choice of `takenCell`. In order the row of

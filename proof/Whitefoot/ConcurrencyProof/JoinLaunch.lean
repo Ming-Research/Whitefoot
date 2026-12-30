@@ -979,7 +979,7 @@ private theorem Keeps.control (h : Keeps m n) : ControlFacts env m n t f ctl := 
   · rw [h.members]; exact fun _ hp => hp
   · rw [h.members]; exact fun _ _ hp absent => (absent hp).elim
 
-private theorem stopped (ok : Valid m) (status : Held)
+private theorem stopped (ok : Valid m) (status : List Held)
     (why : t.id = [] ∨ ctl.waits = true) :
     ControlFacts env m (({m with ended := some status} : Machine P).emit t.id [.ended]) t f ctl := by
   have valid : Valid ({m with ended := some status} : Machine P) :=
@@ -994,7 +994,7 @@ private theorem stopped (ok : Valid m) (status : Held)
     · rw [no] at waits; contradiction
 
 /-- A waiting step that ends the execution registers no member. -/
-private theorem endFacts {status : Held} (k : Keeps ({ m with ended := some status } : Machine P) n)
+private theorem endFacts {status : List Held} (k : Keeps ({ m with ended := some status } : Machine P) n)
     (waits : ctl.waits = true) : ControlFacts env m n t f ctl := by
   refine ⟨k.valid, ?_, ?_, ?_, fun _ => k.log⟩
   · intro p hp
@@ -1147,7 +1147,7 @@ private theorem control (ok : Valid m) (ht : Thread m t) (frames : t.frames = f 
     split at step
     · contradiction
     · cases step
-      have valid : Valid ({ m with ended := some status } : Machine P) :=
+      have valid : Valid ({ m with ended := some [status] } : Machine P) :=
         ⟨ok.record, ok.roots, ok.acts, ok.strands⟩
       refine endFacts (((Keeps.refl valid).emit t.id _).count f.origin _ ?_) rfl
       rw [emitCounts]
@@ -1288,7 +1288,7 @@ private theorem afterRow {row : Row P} {r : StrandReach} {store : Store} {evs : 
 /-! ## Recovering the enclosing launch from the supplied birth -/
 
 variable [Code C P] {c : C} {y : StrandId} {key : MemberKey} {start : Machine P}
-  {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop}
+  {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : CellDomain}
 
 structure StepFacts (c : C) (env : Env) (m n : Machine P) (s : StrandId) : Prop where
   valid : Valid n

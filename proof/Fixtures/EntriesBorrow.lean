@@ -186,6 +186,37 @@ private def lengthOf (x ref name : String) : List (Act setting) :=
 
 private def start : State setting := stateAtEntry setting signature
 
+/-- Direct slot lookup at zero misses the first projected entry. The capture
+selects that entry and its position in the version. -/
+private def projectedEntry : Bool := Id.run do
+  let v := values MapMeasures.twoKeys MapMeasures.oneKey
+  let some version := v.base (entryVerName "es^") | return false
+  let some capture := v.own "&es" | return false
+  let some ty := setting.referent entriesTy | return false
+  let some p := (places MapMeasures.twoKeys).head? | return false
+  let source := start.rangeSource "es^" "&es"
+  return signature.formed && (setting.entryElement ty).isSome && version.partCount == 2 &&
+    (setting.slot ty version 0).map (setting.toRelSetting.slotPath ty) != some [0] &&
+    source.projection == some "&es" &&
+    source.address setting (fun _ => some 0) (some m) (some capture) (some capture)
+      (some entriesTy) (some version) [.index "zero"] == some (p, [0])
+
+#guard projectedEntry
+
+theorem entries_listed : signature.ListsRuns := by
+  intro x t ty mem _ refers ordinary
+  change (x, t, true) ∈ [("es", entriesTy, true), ("fs", entriesTy, true)] at mem
+  have same : t = entriesTy := by
+    rcases List.mem_cons.mp mem with first | second
+    · exact congrArg (fun a => a.2.1) first
+    · exact congrArg (fun a => a.2.1) (List.mem_singleton.mp second)
+  subst t
+  have view : some (MT.owned (Ty.prelude "Entries" [Ty.u8])) = some ty := refers
+  cases view
+  have selected : (setting.entryElement (.owned (Ty.prelude "Entries" [Ty.u8]))).isSome = true := by decide +kernel
+  rw [ordinary] at selected
+  cases selected
+
 /-! ### The borrow -/
 
 private def before (x : String) : State setting := start.applyAll [.read "base" x []]
@@ -294,6 +325,37 @@ private def temporary (ks : Prelude.KeySet) : Bool :=
   (st.holdersOf "held").isEmpty && readable st (arrival ks twoOthers []) (values ks twoOthers) (word ks ones)
 
 #guard sets.all temporary
+
+/-- `DescribeProof.TargetsNumbers` of the reference `held` with no step below it, decided:
+none where it does not hold the number `w` or its target is plain. -/
+private def numbered (st : State setting) (v : SValuation) (s : Store) (w : EntriesWord) : Option Bool := do
+  guard (contentIn (evalAll setting v st) (st.canon "held") == some w.held && (ownedAt s w.map).any w.inMap)
+  let t ← NumberChecks.target st v "held"
+  guard (t.capture != .plain)
+  let source := t.capture.source (st.canon "held")
+  return (heldWithin setting st v t source &&
+      (rangeAddress setting st v (st.rangeSource t.root source) t.capture.below).map Prod.fst == some w.place) ||
+    (!t.writable && (t.capture.isRun || t.capture.isSaved || decide (t.projection = st.projectionOf t.root)) &&
+      (st.rootVer t.root).any fun ver => NumberChecks.at_ st v s "held" t [] ver w)
+
+/-- The state where no target says that it may be such a number. -/
+private def unmarked (st : State setting) : State setting :=
+  let bare := fun (t : RefTarget) => { t with entriesLength := false, lengths := false }
+  { st with nodes := st.nodes.map fun n => match n.kind with
+    | .val (.ref ts) => { n with kind := .val (.ref (ts.map bare)) }
+    | _ => n }
+
+/-- A saved and a temporary reference to the number meet it. Without the mark the reference
+holds the same number and its target names it in neither way. -/
+private def numbers (ks : Prelude.KeySet) : List (Option Bool) :=
+  let v := values ks twoOthers
+  let w := word ks ones
+  let s := (arrival ks twoOthers [("r", w.held), ("s", w.held)]).store
+  let temporary := start.applyAll (lengthOf "es" "base" "held")
+  [numbered (afterRead saved "r") v s w, numbered temporary v s w, numbered (unmarked (afterRead saved "r")) v s w,
+    numbered (unmarked temporary) v s w]
+
+#guard sets.all fun ks => numbers ks == [some true, some true, some false, some false]
 
 /-- No write goes through the reference to the number. One to an ordinary word is written. -/
 private def writes : Bool × Bool :=

@@ -139,13 +139,13 @@ theorem cover_write {c : CodePath} (h : (true, c) ∈ comparedCovers callee) :
 /-- The path a call compares for a cover is the path of one effect of the
 argument at the cover's parameter: an access of the call, or a read of the
 callee's contract. -/
-theorem compared_effect {w : Bool} {c q : CodePath} {x : String} {paths : List CodePath}
+theorem declared_effect {w : Bool} {c q : CodePath} {x : String} {paths : List CodePath}
     (h : ComparedAs callee args ch w c q) (root : c.root = .refParam x)
     (arg : callee.argument args x = some (.ref paths))
     (mem : ∀ y paths, callee.argument args y = some (.ref paths) → ch y ∈ paths) :
     ∃ e : CallEffect, e.access.path = q ∧ e.access.write = w ∧
       callee.params.findIdx? (·.name == x) = some e.arg ∧
-      (e ∈ callAccesses callee args ∨ (w = false ∧ e ∈ footprint callee args)) := by
+      (e ∈ callee.substRow args ∨ (w = false ∧ e ∈ footprint callee args)) := by
   have here := mem x paths arg
   unfold Boundary.argument at arg
   obtain ⟨i, found, supplied⟩ := Option.bind_eq_some_iff.mp arg
@@ -158,8 +158,8 @@ theorem compared_effect {w : Bool} {c q : CodePath} {x : String} {paths : List C
                           path := { ch e.root with
                             steps := (ch e.root).steps ++ e.steps.map (substStep callee args) } } },
       rfl, rfl, found, .inl ?_⟩
-    unfold callAccesses Boundary.substRow
-    refine List.mem_append_left _ (List.mem_flatMap.mpr ⟨e, he, ?_⟩)
+    unfold Boundary.substRow
+    refine List.mem_flatMap.mpr ⟨e, he, ?_⟩
     simp only [found, supplied]
     exact List.mem_map.mpr ⟨ch e.root, here, rfl⟩
   | read rd own hr hc _ =>
@@ -171,6 +171,16 @@ theorem compared_effect {w : Bool} {c q : CodePath} {x : String} {paths : List C
     refine List.mem_flatMap.mpr ⟨rd, List.mem_filter.mpr ⟨hr, by simp [hc]⟩, ?_⟩
     simp only [found, supplied]
     exact List.mem_flatMap.mpr ⟨ch rd.read.param, here, List.mem_map.mpr ⟨_, chosen_choice mem rd.others, rfl⟩⟩
+
+theorem compared_effect {w : Bool} {c q : CodePath} {x : String} {paths : List CodePath}
+    (h : ComparedAs callee args ch w c q) (root : c.root = .refParam x)
+    (arg : callee.argument args x = some (.ref paths))
+    (mem : ∀ y paths, callee.argument args y = some (.ref paths) → ch y ∈ paths) :
+    ∃ e : CallEffect, e.access.path = q ∧ e.access.write = w ∧
+      callee.params.findIdx? (·.name == x) = some e.arg ∧
+      (e ∈ callAccesses callee args ∨ (w = false ∧ e ∈ footprint callee args)) := by
+  obtain ⟨e, path, write, idx, member⟩ := declared_effect h root arg mem
+  exact ⟨e, path, write, idx, member.imp_left (List.mem_append_left _)⟩
 
 omit [TypeSys T] [ContractReads K] in
 /-- What a call shows for an entry of the callee's row, at a path the call
@@ -992,22 +1002,17 @@ structure Shown (og : OverlapAt T) (vg : Valuation) (S : Store) (ga : ActId) (tg
     ∃ c z', c.CutOf l ∧ LocStands og.tc vg S ga tg c z' ∧ z.storage = z'.storage
 
 omit [TypeSys T] in
-/-- What a beginning of steps from a parameter's referent selects is selected,
-or begun, by the same beginning of steps read alike from the argument's
-location. -/
-theorem linked_along {x : String} {ts us : List (StepR T)} {u u' : Sel} {l : Loc T} (cells : o.tc = og.tc)
+/-- Read a prefix from the argument before a callee binding is available. -/
+theorem argument_along {ts us : List (StepR T)} {u u' : Sel} {l : Loc T} (cells : o.tc = og.tc)
     (roots : u.RootsIn fun R => s.root? R = S.root? R) (nd : .deref ∉ ts) (shapes : SameFrom l.endsMany ts us)
-    (vals : SamePositions v vg ts us) (hu : rootSel s a (.refParam x) = some u)
+    (vals : SamePositions v vg ts us)
     (held : l.heldAt og.tc vg S ga tg = true) (target : l.targetHeld og.tc vg S ga tg = true)
     (sel : l.select og.tc vg S ga tg = some u') (pre : u.IsPrefix u') (n : Nat) (X : Sel)
-    (hX : (⟨.refParam x, ts.take n⟩ : RPlace T).Stands o.tc v s a X) :
+    (st : stepsFrom o.tc v s u (ts.take n) = some X) :
     ∃ X', (l.extend (us.take n)).heldAt og.tc vg S ga tg = true ∧
       (l.extend (us.take n)).targetHeld og.tc vg S ga tg = true ∧
       (l.extend (us.take n)).select og.tc vg S ga tg = some X' ∧ X.IsPrefix X' := by
   have nd' : .deref ∉ us := from_deref shapes nd
-  obtain ⟨_, z, hz, st⟩ := steps_of_stands hX
-  have same : u = z := Option.some.inj (hu.symm.trans hz)
-  subst same
   have cut : .deref ∉ us.take n := fun m => nd' (List.mem_of_mem_take m)
   -- An argument that ends in a range is a range, and so is the parameter's referent.
   have elems : l.endsMany = true → ∃ b es, u = .elems b es := fun many => by
@@ -1021,6 +1026,24 @@ theorem linked_along {x : String} {ts us : List (StepR T)} {u u' : Sel} {l : Loc
   obtain ⟨X', sX, pX⟩ := steps_prefix pre cut st'
   obtain ⟨held', sel'⟩ := location_extend held sel cut sX
   exact ⟨X', held', (ViewsProof.targetHeld_extend l _).trans target, sel', pX⟩
+
+omit [TypeSys T] in
+/-- What a beginning of steps from a parameter's referent selects is selected,
+or begun, by the same beginning of steps read alike from the argument's
+location. -/
+theorem linked_along {x : String} {ts us : List (StepR T)} {u u' : Sel} {l : Loc T} (cells : o.tc = og.tc)
+    (roots : u.RootsIn fun R => s.root? R = S.root? R) (nd : .deref ∉ ts) (shapes : SameFrom l.endsMany ts us)
+    (vals : SamePositions v vg ts us) (hu : rootSel s a (.refParam x) = some u)
+    (held : l.heldAt og.tc vg S ga tg = true) (target : l.targetHeld og.tc vg S ga tg = true)
+    (sel : l.select og.tc vg S ga tg = some u') (pre : u.IsPrefix u') (n : Nat) (X : Sel)
+    (hX : (⟨.refParam x, ts.take n⟩ : RPlace T).Stands o.tc v s a X) :
+    ∃ X', (l.extend (us.take n)).heldAt og.tc vg S ga tg = true ∧
+      (l.extend (us.take n)).targetHeld og.tc vg S ga tg = true ∧
+      (l.extend (us.take n)).select og.tc vg S ga tg = some X' ∧ X.IsPrefix X' := by
+  obtain ⟨_, z, hz, st⟩ := steps_of_stands hX
+  have same : u = z := Option.some.inj (hu.symm.trans hz)
+  subst same
+  exact argument_along cells roots nd shapes vals held target sel pre n X st
 
 omit [DecidableEq T] [TypeSys T] in
 theorem extend_append (l : Loc T) (as bs : List (StepR T)) : (l.extend as).extend bs = l.extend (as ++ bs) := by

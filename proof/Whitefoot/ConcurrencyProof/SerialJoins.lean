@@ -400,7 +400,7 @@ end own
 
 section
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q} {den : Denotes Q}
-  {T : Place → Owned → Prop} {a m n last : Machine P} {s : StrandId} {st : Strand P}
+  {T : CellDomain} {a m n last : Machine P} {s : StrandId} {st : Strand P}
 
 theorem preserves (facts : MemberFacts c env J V den T last) (unended : last.ended = none) :
     Lineage.Preserves c env last := by

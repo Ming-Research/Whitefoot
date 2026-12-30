@@ -294,7 +294,7 @@ theorem stepsAlone_strand {env' : Env} {s s' : StrandId} {inside : Machine P →
 
 section Join
 
-variable {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop}
+variable {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : CellDomain}
   {m : Machine P} {y : StrandId} {k : MemberKey} {st : Strand P} {b : MemberSite P}
   {ids : List StrandId} {n start after next : Machine P} {t : Strand P}
 

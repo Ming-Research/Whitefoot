@@ -201,6 +201,6 @@ about 52 minutes.
 
 ## Room
 
-Files pass between jobs as artifacts, outside the 30 GB of the cache. The eight
+Files pass between jobs as artifacts, outside the cache, then 30 GB. The eight
 uploaded 208 to 260 MB each in the first trial. From 2026-12-23 to 2026-12-25 at most 81
 hosted jobs that the engine recorded ran at once, of the 120 allowed.

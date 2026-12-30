@@ -283,7 +283,7 @@ def Classified (c : C) (env : Env) (z : StrandId) (start u : Machine P) : Prop :
 
 section Run
 
-variable {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop}
+variable {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : CellDomain}
   {env : Env} {m : Machine P} {b : MemberSite P} {z : StrandId} {key : MemberKey}
 
 /-- Every machine of the run is classified. -/

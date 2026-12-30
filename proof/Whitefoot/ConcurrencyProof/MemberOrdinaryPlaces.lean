@@ -12,7 +12,7 @@ of activation needs only the sibling's private-root exclusion.
 namespace Kernel.Ordinary
 
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q}
-  {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop}
+  {V : Views Q} {den : Denotes Q} {T : CellDomain}
 
 /-- A run compares different positions. Both loops compare the iteration
 with itself, under the certified relations exactly in the third case. Each

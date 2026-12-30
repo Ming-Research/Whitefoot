@@ -80,7 +80,7 @@ theorem joinsAndEntries : JoinsAndEntries := by
       (led.enters s f ready arrives q p acts i st a a' inputs out into state taken way v hv covers)
       (named.enters s f ready arrives q p acts i st a a' inputs out into state taken way v hv covers)
   · intro s f ready arrives q p e acts eacts i st est a a' inputs out into next stateE state taken way previous earlier
-      run unwritten v hv covers ⟨u, admits, _, keeps⟩
+      run unwritten v hv covers ⟨u, admits, coversU, keeps⟩
     obtain ⟨nexts, listed, wf, formedIn, _, _, listing⟩ := RootsLive.header_formed h.static into stateE
     have mem := listed p acts st next state
     have parts := headerParts_of h.laws formedIn
@@ -108,7 +108,7 @@ theorem joinsAndEntries : JoinsAndEntries := by
       (input_selects select types transfer state way.1 taken hv covers)
       (led.goesOn s f ready arrives q p e acts eacts i st est a a' inputs out into next stateE state taken way v hv covers)
       (named.goesOn s f ready arrives q p e acts eacts i st est a a' inputs out into next stateE state taken way v hv
-        covers)
+        covers previous earlier run unwritten ⟨u, admits, coversU, keeps⟩)
 
 /-- `JoinsAndHeaders` from what the parts leave open. -/
 theorem joinsAndHeaders_of (ways : WaysKept) (references : ReferencesSelect) (referents : ReferentsTyped)

@@ -8,8 +8,8 @@ import Whitefoot.OwnProofs.RowBegins
 A statement begins only where its strand holds no state. So a reference
 parameter names no state that a statement of the function opens, whether or
 not the row reaches the parameter. A step of an activation that was passed a
-state begins no statement (`RowContext.no_begin_of_state`), and names that state
-through no binding of its own when it starts (`RowContext.apart`). An access of
+state begins no statement (`RowInput.no_begin_of_state`), and names that state
+through no binding of its own when it starts (`RowInput.apart`). An access of
 such a step binds no statement binding (`binder_kept`), so the same is true in
 the store before each access (`at_access`) and at each event boundary
 (`at_boundary`), the last one included.
@@ -68,7 +68,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- In a row that begins no statement, an access leaves in a statement's
 binding only a reference that was there before it. -/
-theorem binder_kept (d : RowContext C P Ty) (noBegin : d.node.beginsAtomic = false)
+theorem binder_kept (d : RowInput C P Ty) (noBegin : d.node.beginsAtomic = false)
     (x : RowAccess d.toRowRun) {y : String} (hy : y ∈ d.b.atomicBinders) {q : Place}
     {ks : List Place} (after : x.after.root? (.binding d.f.act y) = some (.ref q ks)) :
     x.before.root? (.binding d.f.act y) = some (.ref q ks) := by
@@ -79,7 +79,7 @@ theorem binder_kept (d : RowContext C P Ty) (noBegin : d.node.beginsAtomic = fal
   · exact old
   exfalso
   rw [← same] at record
-  rcases (rowPrefixBindings C P Ty d).1.2 x _ _ _ record with atomic | source
+  rcases d.toRowRun.source_records.2 x _ _ _ record with atomic | source
   · obtain ⟨_, _, last, begun, _⟩ := atomicBindMatches_root atomic
     obtain ⟨_, _, _, _, rfl, _⟩ := Ev.begin_of_begun begun
     exact List.any_eq_false.mp noBegin _ (Ev.mem_of_getLast? last) rfl
@@ -91,7 +91,7 @@ theorem binder_kept (d : RowContext C P Ty) (noBegin : d.node.beginsAtomic = fal
 /-- The states' bindings of the store `now` name a state only where the store
 on entry does, or the step begins a statement, whose bindings hold at each
 cut what they held on entry or hold at the row's end. -/
-private theorem opened_of (d : RowContext C P Ty) {now : Store} {i : Nat}
+private theorem opened_of (d : RowInput C P Ty) {now : Store} {i : Nat}
     (le : i ≤ (RowEvent.accesses d.events).length) (cut : d.snapshot i = some now)
     (kept : d.node.beginsAtomic = false → ∀ y ∈ d.b.atomicBinders, ∀ q ks,
       now.root? (.binding d.f.act y) = some (.ref q ks) → d.m.store.root? (.binding d.f.act y) = some (.ref q ks)) :
@@ -116,7 +116,7 @@ private theorem opened_of (d : RowContext C P Ty) {now : Store} {i : Nat}
     simp [before] at no
 
 /-- In the store before each access of a step. -/
-theorem at_access (d : RowContext C P Ty) (x : RowAccess d.toRowRun) :
+theorem at_access (d : RowInput C P Ty) (x : RowAccess d.toRowRun) :
     StatesOpened d.context.body d.m.store x.before d.f.act := by
   have count : (RowEvent.accesses x.prior).length ≤ (RowEvent.accesses d.events).length :=
     Nat.le_of_lt (RowBegins.access_lt x)
@@ -129,7 +129,7 @@ theorem at_access (d : RowContext C P Ty) (x : RowAccess d.toRowRun) :
     _ count x.path rfl
 
 /-- At each event boundary of a step. -/
-theorem at_boundary (d : RowContext C P Ty) {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent}
+theorem at_boundary (d : RowInput C P Ty) {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent}
     (cut : d.boundary pre s prior) : StatesOpened d.context.body d.m.store s d.f.act := by
   have le : (d.captures pre).accesses ≤ (RowEvent.accesses d.events).length := by
     obtain ⟨tail, ht⟩ := cut.1

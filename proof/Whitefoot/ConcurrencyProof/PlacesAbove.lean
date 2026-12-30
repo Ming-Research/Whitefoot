@@ -394,7 +394,7 @@ theorem tail {entry : P} {args : List (String × Held)} {rel : List (Place × (O
   · rw [alone] at hi
     exact List.mem_append_left _ hi
 
-theorem ends (r : Row N env m u st f fs ctl) {value : Held} {s : StrandId}
+theorem ends (r : Row N env m u st f fs ctl) {value : List Held} {s : StrandId}
     (eq : n = commit (({ u with ended := some value } : Machine P).emit s [.ended]) eff) :
     Left N f.origin m n st := by
   subst eq
@@ -815,7 +815,7 @@ theorem control (r : Row N env m u st f fs ctl) (run : Yields n (applyControl en
     · cases run
     · simp only [Yields] at run
       subst run
-      have first : Soft N f.origin [] u ({ u with ended := some status } : Machine P) := ⟨rfl, .same rfl, id⟩
+      have first : Soft N f.origin [] u ({ u with ended := some [status] } : Machine P) := ⟨rfl, .same rfl, id⟩
       have all := (Soft.quiet r.quiet).trans ((first.trans (.quiet (.emit _ st.id
         [.hostCall fn args (u.counts f.origin).hostCalls, .ended] (by simp [Kind])))).trans
           (.counts _ f.origin { u.counts f.origin with hostCalls := (u.counts f.origin).hostCalls + 1 }))

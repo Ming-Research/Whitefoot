@@ -1,4 +1,5 @@
 import Whitefoot.WalkRealizes
+import Whitefoot.RootNames
 import Fixtures.OwnershipTesting
 import Fixtures.OwnershipHeaderTesting
 import Fixtures.OwnershipProbes
@@ -1212,6 +1213,58 @@ private def pageAccesses : Option (List (Bool × Bool)) := do
 #eval expectEq "page accesses, fresh, past the count, held and past the capture"
   pageAccesses (some [(true, true), (false, false), (true, true), (true, false)])
 
+-- Both reads are under the same cover. Only slot four is in the
+-- captured page. A later failed binding must also hide the good one.
+private def memberPage : Option (List (Bool × Bool)) := do
+  let (s, own, c, _) ← afterPageAppend
+  let base : ActId := ([7], 0)
+  let g := swapOwner base (fun _ => own)
+  let t := s.renamed g
+  let w := Place.binding own "w"
+  let x := w.below [Layout.slots, 4]
+  let y := w.below [Layout.slots, 5]
+  let p := via "s" [.index "Range<u64>" 0]
+  let sa : SAccess T := ⟨.read, [.cover (B "w") (2, "cur") [] false], false, some p, none⟩
+  let check := fun (q : Place) (prior : List RowEvent) =>
+    let a : Access := { kind := .read, place := q.renamed g }
+    (accessMatches cells Sym.own t t base [] a sa,
+      accessHeld c Sym.own t t (pageWindowType base) base (prior.map (RowEvent.renamed g)) a sa)
+  let old := RowEvent.refBind (.binding own "s") [x] ⟨some w.run, []⟩
+  let new_ := RowEvent.refBind (.binding own "s") [y] ⟨some w.run, []⟩
+  let bad := RowEvent.refBind (.binding own "s") [] ⟨none, []⟩
+  return [check x [], check y [], check y [old, new_], check x [old, new_], check x [old, bad]]
+
+#eval expectEq "renamed cover, captured slot, replacement and failed last binding"
+  memberPage (some [(true, true), (true, false), (true, true), (true, false), (true, false)])
+
+private def memberCuts : List Bool :=
+  let own : ActId := ([9], 0)
+  let base : ActId := ([], 0)
+  let g := swapOwner base (fun _ => own)
+  let x := Place.binding own "x"
+  let slot := x.below [Layout.slots, 0]
+  let p : RPlace T := ⟨.refParam "p", []⟩
+  let q : RPlace T := ⟨.refParam "q", []⟩
+  let len := q.extend [.measure Layout.len]
+  let missing := q.extend [.index "Range<u64>" 1]
+  let store := fun (left : Place) (right : Held) =>
+    let st : Store := { roots := [(.binding own (entryName "p"), .ref left),
+      (.binding own (entryName "q"), right)] }
+    st.renamed g
+  let empty := store x (.range x.run [])
+  let keyed := store (x.below [Layout.slots]) (.range ⟨x, true⟩ [slot])
+  let separate := store (Place.binding own "y") (.range ⟨x, true⟩ [slot])
+  [ (Query.apart p missing).answerHolds cells Sym.own empty base,
+    coveringPathsApart cells Sym.own empty base p missing,
+    coveringPathsApart cells Sym.own empty base p q,
+    (Query.apart p len).holds cells Sym.own keyed base,
+    clearOfLength cells Sym.own keyed base p len, clearOfLength cells Sym.own keyed base len p,
+    coveringPathsApart cells Sym.own keyed base p len, coveringPathsApart cells Sym.own keyed base len p,
+    coveringPathsApart cells Sym.own separate base p len, coveringPathsApart cells Sym.own separate base len p ]
+
+#eval expectEq "missing selection, empty base and both directions of length protection"
+  memberCuts [true, false, false, true, false, true, false, false, true, true]
+
 -- For a newly written page, supply just the indicated OP-4 fact and
 -- check independently that it holds at the source of the formation.
 private def provedPage (st : Store) (act : ActId) (x : String) (k : Nat) : Bool :=
@@ -1708,7 +1761,7 @@ example {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowContext C P Ty}
     (valid : h.invalid = none)
     (selected : (s.root? (.binding d.f.act h.name)).bind Held.sel? = some y) :
     (∃ i < Layout.slots, y = .one (k.window.below [i])) ∨ RowComparison.NoProper (.one k.window) y :=
-  RowPop.window_noProper k events boundary shared member survives valid selected
+  RowPop.window_noProper (d := d.toInput) k events boundary shared member survives valid selected
 
 /-! ## A take through a ring [OP-10]
 

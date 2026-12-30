@@ -22,7 +22,7 @@ def ValuesTake (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
     ∀ fn, (R.source src).fn? f.point.fn = some fn →
     ∀ tree rd fuel q w,
       (tree, rd, fuel, q, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point →
-    ∀ e, (q, w e) ∈ typedExprs fn → ∀ name acts x,
+    ∀ e, (q, w e) ∈ typedExprs fn → RowOrigin R src f fn rd q w e → ∀ name acts x,
       exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel name e = some (acts, x) →
     ∀ st a held acc, InRow R src m prior s f acc acts st a held →
     TypedAfter rd st acts e x ∧
@@ -34,7 +34,8 @@ def ValuesTake (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
           (fun _ v h => StandsFor rd (st.applyAll acts) e x v h) [] fin)
 
 /-- The test of the guard at a waiting frame. It can be checked again
-at this same point after another strand has changed the object. -/
+at this same point after another strand has changed the object. A guard only
+reads, so its acts leave the arrival what it was. -/
 def GuardsTake (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
   m.ended = none →
@@ -51,7 +52,7 @@ def GuardsTake (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
     ((∀ r, a.store.root? r = m.store.root? r) → (∀ i, i ∈ a.store.acts ↔ i ∈ m.store.acts) →
       ∀ fin : WalkEnd Held, TestWalks (header.held o) a.store
           (withExpr (R.params src) (R.source src) f.readAct rd.names fuel g) fin →
-        WalkTaken st acts a held (fun _ _ => True) (fun _ v h => StandsFor rd (st.applyAll acts) g x v h) [] fin)
+        WalkTaken st acts a held (fun _ a1 => a1 = a) (fun _ v h => StandsFor rd (st.applyAll acts) g x v h) [] fin)
 
 /-- Resolution of a handle while the strand waits. The object can still
 be held by another strand. -/
@@ -116,7 +117,7 @@ structure ExpressionsTake (R : Reader) (src : SourceProgram) (env : Env) (start 
     ∀ fn, (R.source src).fn? f.point.fn = some fn →
     ∀ tree rd fuel q w,
       (tree, rd, fuel, q, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point →
-    ∀ n ≤ fuel, ∀ p, p.prod = "place" → Walked fn q w p →
+    ∀ n ≤ fuel, ∀ p, p.prod = "place" → Walked fn q w p → RowOrigin R src f fn rd q w p →
     ∀ name acts at_, placeActs rd name n p = some (acts, at_) →
     ∀ later st a held acc, InRow R src m prior s f acc (acts ++ later) st a held →
     (∃ k s0, RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store

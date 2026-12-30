@@ -1431,7 +1431,7 @@ theorem selection_holes (d : RowContext C P Ty) (name : String) {z : Place}
 
 /-- The entry targets, and the open statement's state, lie outside the
 activation. -/
-theorem entry_outside (d : RowContext C P Ty) {z : Place}
+theorem entry_outside (d : RowInput C P Ty) {z : Place}
     (hz : z ∈ rowEntryTargets d.m.store d.b d.f.act d.j) : outsideAct d.f.act z = true := by
   unfold rowEntryTargets rowHoles at hz
   simp only [List.nil_append, List.mem_append] at hz
@@ -1596,7 +1596,7 @@ theorem open_target (d : RowDone C P Ty) (openTyped : OpenStateRootTyped) {x : P
 /-- A named constant holds a value of its declared type's shape in a store
 with the constants of the one the row starts from: it did when the run
 started, and no step writes one. -/
-theorem constant_fit_of (d : RowContext C P Ty) {s : Store} (same : ConstantsKept.ConstsSame d.m.store s) {c : String} {T : Ty}
+theorem constant_fit_of (d : RowInput C P Ty) {s : Store} (same : ConstantsKept.ConstsSame d.m.store s) {c : String} {T : Ty}
     (hT : d.R.rootTy d.st.frames s (.constant c) = some T) :
     holdsFitExcept d.R.tc s T ⟨.constant c, []⟩ [] = true :=
   constantsHeld_fit (constantsHeld_same same (d.reached.2.2.1.constantsHeld d.reached.2.2.2.1)) hT
@@ -1606,11 +1606,11 @@ end. -/
 theorem constant_fit (d : RowDone C P Ty) {c : String} {T : Ty}
     (hT : d.R.rootTy d.st.frames d.store (.constant c) = some T) :
     holdsFitExcept d.R.tc d.store T ⟨.constant c, []⟩ [] = true :=
-  constant_fit_of d.toRowContext (ConstantsKept.execRow_consts d.st.reach _ d.result) hT
+  constant_fit_of d.toRowContext.toInput (ConstantsKept.execRow_consts d.st.reach _ d.result) hT
 
 /-- A binding of the running activation the stack's declarations give a type is
 an own-mode binding of the body, declared with that type. -/
-theorem own_of_typed (d : RowContext C P Ty) {s : Store} {x : String} {T : Ty}
+theorem own_of_typed (d : RowInput C P Ty) {s : Store} {x : String} {T : Ty}
     (hT : d.R.rootTy d.st.frames s (.binding d.f.act x) = some T) : d.b.decl? x = some (T, .own) := by
   simp only [SeqRun.rootTy, stackRootTy] at hT
   cases hf : d.st.frames.find? (·.act == d.f.act) with
@@ -1693,7 +1693,7 @@ theorem place_fit (selected : RowSelectedOccupied) (outer : RowOuterEntryOccupie
       | _ => simp [hr] at hout
     obtain ⟨T, hT⟩ := root_typed tq
     rw [hroot] at hT
-    have declT := own_of_typed d.toRowContext hT
+    have declT := own_of_typed d.toRowContext.toInput hT
     have hown : d.b.isOwn x = true := by simp [Body.isOwn, declT]
     have hloc := hs.member
     obtain ⟨_, pass⟩ := Joins.final_pass d.reached.1.1 d.reached.1.2.1 d.body
@@ -1717,7 +1717,7 @@ theorem place_fit (selected : RowSelectedOccupied) (outer : RowOuterEntryOccupie
       simp [RowEdit.addressTy, Place.binding, hT, RowEdit.route]
     have cov : (Place.binding d.f.act x).covers q = true := ov_covers_iff.mpr ⟨hroot, List.nil_prefix⟩
     have occ := selected C P Ty d h w hm hv hs hfit q hq (.inl hout)
-      (fun hmem => by rw [entry_outside d.toRowContext hmem] at hout; contradiction) freeD
+      (fun hmem => by rw [entry_outside d.toRowContext.toInput hmem] at hout; contradiction) freeD
     exact toH (project law bf ta tq cov pre occ)
   | true =>
     -- outside the activation: the store holds a value at `q` or counts it filled
@@ -1912,7 +1912,7 @@ theorem word_place_fit (typed : RowEntriesTyped) (openTyped : OpenStateRootTyped
       | _ => simp [hr] at hout
     obtain ⟨T, hT⟩ := root_typed tz
     rw [hroot] at hT
-    have declT := own_of_typed d.toRowContext hT
+    have declT := own_of_typed d.toRowContext.toInput hT
     have hown : d.b.isOwn x = true := by simp [Body.isOwn, declT]
     have hloc := hs.member
     obtain ⟨_, pass⟩ := Joins.final_pass d.reached.1.1 d.reached.1.2.1 d.body

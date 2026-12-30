@@ -1,3 +1,4 @@
+import Whitefoot.RootNames
 import Fixtures.OwnershipCounterexamples
 import Fixtures.OwnershipTesting
 import Fixtures.OwnershipStuckRows
@@ -271,6 +272,23 @@ private def byteHeld (place : Place) (n : Nat) (key : List (Fin 256) := [97, 255
   return accessHeld c (fun s => if s == 5 then Sparse.index key else s.own) m.store now
     (stackRootTy L.prog { node := some } st.frames now) f.act [] { kind := .read, place }
     ⟨.read, [], false, none, some (.key ⟨"k", 5, some n⟩)⟩
+
+private def renamedBytes : Option (List Bool) := do
+  let L := keyed .form 1 3
+  let (m, f, _) ← stepAt L (0, 4)
+  let (st, _) ← rootFrame m
+  let (c, _, _) ← nodeAt? cells L.prog L.pr 0 4
+  let base : ActId := ([7], 0)
+  let g := swapOwner base (fun _ => f.act)
+  let t := m.store.renamed g
+  let types := stackRootTy L.prog { node := some } st.frames m.store
+  let v : Valuation := fun s => if s == 5 then Sparse.index [97, 255] else s.own
+  return [element 1, element 2, element 1].zipIdx.map fun (p, i) =>
+    accessHeld c v t t (types ∘ g) base [] { kind := .read, place := p.renamed g }
+      ⟨.read, [], false, none, some (.key ⟨"k", 5, some (min i 1)⟩)⟩
+
+#eval expectEq "renamed key, first and second byte, first place reused for second"
+  renamedBytes (some [true, true, false])
 
 #eval expectEq "a byte read at its place" [byteHeld (element 1) 0, byteHeld (element 2) 1] [some true, some true]
 -- The comparison is of the place alone where it holds no value.

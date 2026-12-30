@@ -261,14 +261,14 @@ def Event.hostRename (r : Renaming) (e : Event) : Event :=
 /-- Whether an execution with trace `t'` and end `e'` is observed as the one
 with trace `t` and end `e` is, up to one renaming: the same host execution
 events in the same order, each of the renamed strand, and the same end. -/
-def SameObserved (r : Renaming) (t t' : Array Event) (e e' : Option Held) : Prop :=
+def SameObserved (r : Renaming) (t t' : Array Event) (e e' : Option (List Held)) : Prop :=
   (history t').map (Event.hostRename Renaming.refl) = (history t).map (Event.hostRename r) ∧
-    e' = e.map (Held.rename r)
+    e' = e.map (List.map (Held.rename r))
 
-instance (r : Renaming) (t t' : Array Event) (e e' : Option Held) :
+instance (r : Renaming) (t t' : Array Event) (e e' : Option (List Held)) :
     Decidable (SameObserved r t t' e e') :=
   inferInstanceAs (Decidable
     ((history t').map (Event.hostRename Renaming.refl) = (history t).map (Event.hostRename r) ∧
-      e' = e.map (Held.rename r)))
+      e' = e.map (List.map (Held.rename r))))
 
 end Kernel

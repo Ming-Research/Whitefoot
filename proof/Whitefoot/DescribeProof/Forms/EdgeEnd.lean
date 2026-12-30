@@ -24,12 +24,12 @@ open DescribeProof
 /-! ## The roots that leave, one by one -/
 
 /-- Each of these acts lets a binding leave whose end the row has on this way, or
-which the trace refers to nowhere. So all are taken, in the order given. -/
+of which no valid reference of the trace selects a place. So all are taken, in the order given. -/
 theorem leaves_chain {σ : StateSetting} {act : ActId} {t : History} {ends : List Root} {hist : Array Event → σ.History}
     (reads : ReadsTrace σ hist) : ∀ (gone : List (Act σ)) {st : State σ} {a : ArrivalAt σ},
     Reader.validAt st act t ends a = true → RefsLast st act t a →
     (∀ x ∈ gone, ∃ root, x = .leave root ∧ a.place root = some (.binding act root) ∧
-      (Root.binding act root ∈ ends ∨ Unreferred t (.binding act root))) →
+      (Root.binding act root ∈ ends ∨ Unselected t (.binding act root))) →
     ∃ b, LeavesIn act t ends st gone a b
   | [], st, a, valid, _, _ => ⟨a, .nil st a valid⟩
   | x :: gone, st, a, valid, refs, each => by
@@ -56,6 +56,17 @@ abbrev rowTrace (owed : List RowEvent) : History := (m.afterRow s t (events ++ o
 variable (t) in
 /-- The row's store once those consumptions are made. -/
 abbrev rowStore (owed : List RowEvent) : Store := t.emptied ((RowEvent.accesses owed).map (·.place))
+
+/-- The successor reads its slots after the outstanding releases. The
+valuation covers the arrival just before the trailing scope exits, as
+in the last comparison of `Reader.EdgeTakenBy`. -/
+def EdgeSlots (R : Reader) (src : SourceProgram) (s : StrandId) (f : Frame SourcePt)
+    (st0 : State (R.setting src)) (out : SValuation → Prop) (e : SymEdge (R.setting src))
+    (made : List (Act (R.setting src))) (a : ArrivalAt (R.setting src)) (m1 : Machine SourcePt) : Prop :=
+  ∀ st1, m1.strand? s = some st1 → ∀ v, out v → CoversUnder (R.setting src) (st0.applyAll made) a v →
+    slotsAgree (R.setting src) (st0.applyAll e.acts) v { a with store := m1.store.emptied st1.owedPlaces } f.readAct
+      (hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) e.dst f.act) e.dst
+        f.readAct) = true
 
 variable (R src m s f st0 t events e made own extra roots aside a out) in
 /-- What the end of an edge asks besides the row and the acts before the roots
@@ -91,10 +102,7 @@ structure Closes (m1 : Machine SourcePt) (owed : List RowEvent) : Prop where
   follows : ∀ v, out v → CoversUnder (R.setting src) (st0.applyAll made) a v →
     versionsFollow (R.setting src) (st0.applyAll made) v a = true
   next : ∃ T, R.stateAt src (SPt.of e.dst) = some T ∧ ∀ x ∈ T.roots, ∃ y ∈ (st0.applyAll e.acts).roots, y.1 = x.1
-  slots : ∀ st1, m1.strand? s = some st1 → ∀ v, out v →
-    slotsAgree (R.setting src) (st0.applyAll e.acts) v { a with store := m1.store.emptied st1.owedPlaces } f.readAct
-      (hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) e.dst f.act) e.dst
-        f.readAct) = true
+  slots : EdgeSlots R src s f st0 out e made a m1
   gives : R.StartGives src m s f (st0.applyAll e.acts) out
 
 variable {fn : SourceFn}
@@ -140,13 +148,13 @@ theorem going_taken (reads : ReadsTrace (R.setting src) (R.history src)) (record
   have ofGone : ∀ x ∈ (extra ++ roots).map (Act.leave (σ := R.setting src)), ∃ root, x = .leave root ∧
       a.place root = some (.binding f.readAct root) ∧ (Root.binding f.readAct root ∈
         (own ++ roots).map (Root.binding f.readAct) ∨
-          Unreferred (rowTrace m s t events (leftOwed strand.reach (st0.applyAll e.acts) f.readAct c))
+          Unselected (rowTrace m s t events (leftOwed strand.reach (st0.applyAll e.acts) f.readAct c))
             (.binding f.readAct root)) := by
     intro x mem
     obtain ⟨root, hr, rfl⟩ := List.mem_map.1 mem
     refine ⟨root, rfl, (going.places root).trans (reading_place (going.bound root hr)), ?_⟩
     rcases List.mem_append.1 hr with hr | hr
-    · exact .inr (closes.extras root hr)
+    · exact .inr (closes.extras root hr).unselected
     · exact .inl (List.mem_map_of_mem (List.mem_append_right _ hr))
   unfold Reader.EdgeTakenBy
   rw [near, dst, same]
@@ -177,7 +185,7 @@ theorem going_taken (reads : ReadsTrace (R.setting src) (R.history src)) (record
   · have kept := end_follows covers (closes.follows v holds covers) beside
       (fun x mem => List.mem_append_left roots mem) left.apart ended closes.places closes.formal
     rw [← eq] at kept
-    exact ⟨kept, closes.slots _ found v holds⟩
+    exact ⟨kept, closes.slots _ found v holds covers⟩
 
 /-- The consumptions the state at the next point says the strand owes
 (`Reader.leftView`) are those the state after the edge does. -/

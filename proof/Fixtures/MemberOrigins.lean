@@ -1217,13 +1217,13 @@ theorem storedLive_iff (m : Machine Pt) : storedLive m = true ↔ StoredHandlesL
 /-- Both facts at an arbitrary isolated prefix of an actual member, through
 its cleanup and its return. -/
 example {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
-    {den : Denotes Q} {T : Place → Owned → Prop} {m : Machine P} (facts : MemberFacts c env J V den T m)
+    {den : Denotes Q} {T : CellDomain} {m : Machine P} (facts : MemberFacts c env J V den T m)
     {y : StrandId} {k : MemberKey} {start n : Machine P} (birth : MemberStart c env m y k start)
     (path : StepsAlone c env.solo y (fun _ => True) start n) : StoredHandlesLive n :=
   (facts.soloHandles y k start birth n path).1
 
 example {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
-    {den : Denotes Q} {T : Place → Owned → Prop} {m : Machine P} (facts : MemberFacts c env J V den T m)
+    {den : Denotes Q} {T : CellDomain} {m : Machine P} (facts : MemberFacts c env J V den T m)
     {y : StrandId} {k : MemberKey} {start n : Machine P} (birth : MemberStart c env m y k start)
     (path : StepsAlone c env.solo y (fun _ => True) start n) : HandlesCountedIn n :=
   (facts.soloHandles y k start birth n path).2
@@ -1231,7 +1231,7 @@ example {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views 
 /-- A prefix that stores a dead object's handle has no `MemberFacts` at any
 machine an execution passes on to from the member's birth. -/
 example {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
-    {den : Denotes Q} {T : Place → Owned → Prop} {m : Machine P}
+    {den : Denotes Q} {T : CellDomain} {m : Machine P}
     {y : StrandId} {k : MemberKey} {start n : Machine P} (birth : MemberStart c env m y k start)
     (path : StepsAlone c env.solo y (fun _ => True) start n) (dead : ¬ StoredHandlesLive n) :
     ¬ MemberFacts c env J V den T m :=

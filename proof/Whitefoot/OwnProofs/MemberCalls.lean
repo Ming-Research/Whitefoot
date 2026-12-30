@@ -218,7 +218,7 @@ theorem same_endExecution (fn : HostFn) (args : List Owned) (status : Held) (des
   cases st.member with
   | true => rfl
   | false =>
-    have emit := project_emit clock n { m with ended := some status } st.id
+    have emit := project_emit clock n { m with ended := some [status] } st.id
       [.hostCall fn args (m.counts f.origin).hostCalls, .ended]
     simp only [Bool.false_eq_true, ↓reduceIte, projectStep, project_counts]
     rw [← emit]

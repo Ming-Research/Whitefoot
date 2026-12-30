@@ -280,7 +280,7 @@ structure Congr (s : StrandId) (R : Machine P → Machine P → Prop) (T : Store
   ends : ∀ {a b : Machine P}, R a b → a.ends = b.ends
   withStore : ∀ {a b : Machine P} {t u : Store}, R a b → T t u →
     R { a with store := t } { b with store := u }
-  finish : ∀ {a b : Machine P}, R a b → ∀ v : Held, R { a with ended := some v } { b with ended := some v }
+  finish : ∀ {a b : Machine P}, R a b → ∀ v : List Held, R { a with ended := some v } { b with ended := some v }
   setObj : ∀ {a b : Machine P}, R a b → ∀ {o : ObjId} {old : Obj}, b.obj? o = some old → ∀ v : Obj,
     old.ended ≤ v.ended → R (a.setObj o v) (b.setObj o v)
   newObj : ∀ {a b : Machine P}, R a b → ∀ (o : ObjId) (v : Obj) (w : Owned → List ObjId),

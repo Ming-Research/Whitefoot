@@ -301,7 +301,7 @@ cells use the identity slot map or addition modulo capacity, injective on
 offsets below length at most capacity, and give no segment extent. -/
 
 def traceChecks (L : Lowered) (r : Report) : Bool :=
-  entryHasNoParameter L.prog && entryReturnsOne L.prog && L.prog.all (·.syms.isEmpty) &&
+  entryHasNoParameter L.prog && L.prog.all (·.syms.isEmpty) &&
     r.exit == some 0 && r.machine.record && !races r.machine.trace &&
     (r.of "CapturesKept").isEmpty
 

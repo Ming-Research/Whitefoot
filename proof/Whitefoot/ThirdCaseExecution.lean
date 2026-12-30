@@ -127,15 +127,15 @@ def ThirdCaseStatus : Prop :=
       (∀ r ∈ replies m, r = (exitFn.name, [.int 8 false 12], 0, env.inputs.hostOutcome [] 0, [])) ∧
       (m.ended.isSome → m.endedByHost = false →
         replies m = [(exitFn.name, [.int 8 false 12], 0, env.inputs.hostOutcome [] 0, [])] ∧
-        m.ended = some (env.inputs.hostOutcome [] 0) ∧
-        (StatusHistory m → m.ended = some (.owned (exitStatusValue 12))))
+        m.ended = some [env.inputs.hostOutcome [] 0] ∧
+        (StatusHistory m → m.ended = some [(.owned (exitStatusValue 12))]))
 
 def ThirdCaseNormal : Prop :=
   let env := normal 12
   InputsAllowed env ∧ ∃ l, link thirdCaseSource env.inputs = some l ∧
     (∀ m, Reaches l.code env (startWith l.code {}) m → StatusHistory m) ∧
     ∃ m tail, ExecutionFrom l.code env (startWith l.code {}) (m :: tail) ∧
-      m.ended = some (.owned (exitStatusValue 12)) ∧ m.endedByHost = false ∧
+      m.ended = some [(.owned (exitStatusValue 12))] ∧ m.endedByHost = false ∧
       ownership (fromStart (m :: tail)) = true ∧
       replies m = [(exitFn.name, [.int 8 false 12], 0, .owned (exitStatusValue 12), [])]
 

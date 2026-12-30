@@ -1529,7 +1529,7 @@ private theorem Thread.goto {t : Strand P} {l : Option Bool} (good : Thread r l 
     · exact fun g hg => good.1 g (by rw [eq]; exact List.mem_cons_of_mem _ hg)
   | nil => simpa only [Strand.goto, eq] using good
 
-private theorem Quiet.endRun (status : Held) (s : StrandId) :
+private theorem Quiet.endRun (status : List Held) (s : StrandId) :
     Quiet o r m (({m with ended := some status} : Machine P).emit s [.ended]) := by
   refine Quiet.trans ?_ (Quiet.emit s (by simp [NoWrite]))
   exact ⟨rfl, rfl, rfl, rfl, ⟨[], by simp, by simp⟩, fun _ h => h, fun _ h => .inl h⟩
@@ -2276,7 +2276,7 @@ private theorem present (live : m.liveRoot o r = true) : life m o ≠ none := by
   cases h : m.obj? o <;> simp [life, Machine.liveRoot, h] at *
 
 variable [Code C P] {c : C} {env : Env} {start : Machine P} {k : MemberKey} {st : Strand P}
-  {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop}
+  {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : CellDomain}
 
 private theorem unbarred (facts : MemberFacts c env J V den T m)
     (hist : MemberHistory c env start m y k st) :
@@ -2767,7 +2767,7 @@ theorem frozenNeverChanges : FrozenNeverChanges := by
 private word, whatever path of it the need names. Neither execution has
 retired the identity of a needed frozen place or word. -/
 theorem memberObjectRoots {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q}
-    {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop} {start m n : Machine P}
+    {V : Views Q} {den : Denotes Q} {T : CellDomain} {start m n : Machine P}
     {y : StrandId} {k : MemberKey} {st : Strand P} (facts : MemberFacts c env J V den T m)
     (hist : MemberHistory c env start m y k st) (pos : MemberPosition c env m y k st start n)
     (src : MemberSources c env V den start m n y) (base : OrdinaryNeedsAgree c env m n y)

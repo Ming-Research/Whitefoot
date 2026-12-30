@@ -536,7 +536,7 @@ theorem linkedDefinition {inv : Inventory} {inputs : Inputs} {start : P} {apps :
       apps[i]? = some app ∧ specializationOf app.name app.types app.consts inv = some selected ∧
       supply { L3.actualCells inv L3.segmentsLengths with entryOrder := inputs.maps.releases }
         inputs selected.fn app.types selected.consts (.enter i) (.resume i) = some orig ∧
-      d = { orig with fn := { orig.fn with name := app.id } } := by
+      d = { orig with fn := { orig.fn with name := app.id }, selected := some selected } := by
   unfold LinkedCode.ofInstances at h
   obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
   obtain ⟨ds, linked, h⟩ := Option.bind_eq_some_iff.mp h

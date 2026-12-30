@@ -1621,7 +1621,7 @@ theorem Progress.mark (h : Progress b m) : Progress b (m.markHost b.trace.size) 
 
 /-- The host's termination appends its event and changes no store. -/
 theorem Progress.hostEnded (h : Progress b m) (v : Held) :
-    Progress b { m with ended := some v, endedByHost := true,
+    Progress b { m with ended := some [v], endedByHost := true,
                         trace := if m.record then m.trace.push
                           { strand := [], kind := .hostTermination v, origin := [], byHost := true }
                           else m.trace } := by
