@@ -197,6 +197,31 @@ theorem ProjectedPaths.of_whole_write {σ : StateSetting} {T : State σ} {u : SV
   cases Option.some.inj (parts.capture.symm.trans content)
   exact capture_from_whole_write laws parts.held atCut mem cat param whole
 
+/-- A non-measure write on a projected parameter names its entire
+captured run in the ownership row, even for a single child update. -/
+theorem ProjectedPaths.of_range_write {σ : StateSetting} {T : State σ} {u : SValuation}
+    {b : ArrivalAt σ} {t : RefTarget} {g : Held} {ty : σ.Ty}
+    (paths : ProjectedPaths T u b t g ty) (laws : StateLaws σ) (cover : CoversUnder σ T b u)
+    (rooted : T.formalsRooted = true) {row : List RowEntry} {alive : String → Prop}
+    (values : ReferentVersions.AtFormals T u (ReferentVersions.ValueAt σ row alive b.store))
+    (selected : ReferentVersions.RowsSelected σ T row)
+    {d : FormalReads} (formal : T.formal? t.root = some d) (child : t.path ≠ [])
+    {r : RowRegion} (member : r ∈ d.writes) (plain : r.measured = false)
+    {run : RunBase} {es keys : List Place} (cap : b.capture d = some (.range run es keys))
+    {base : σ.Ty} (type : (T.rootVer t.root).bind T.tyOf = some base) :
+    (∀ x ∈ g.typedPlaces ty, ∃ y ∈ rootPlaces T b t.root, LedFrom σ b.store y.1 y.2 x.1 x.2) ∧
+    ReferentThere σ b.store base (.range run es keys) := by
+  obtain ⟨ver, hr, ht⟩ := Option.bind_eq_some_iff.mp type
+  obtain ⟨p, c, _, actual, entered⟩ := entry_capture_typed laws cover rooted formal hr ht
+  cases Option.some.inj (actual.symm.trans cap)
+  obtain ⟨e, mem, cat, param, direct, _⟩ :=
+    selected _ _ _ _ formal hr ht r member _ p _ entered (fun _ => none)
+  change e.path.steps = [] ∨ ∃ m rest, r.region (fun _ => none) = .measure m :: rest at direct
+  rcases direct with whole | ⟨m, rest, eq⟩
+  · have result := paths.of_whole_write laws cover rooted values formal child mem cat param whole
+    exact ⟨result.1, result.2 _ _ cap type⟩
+  · exact (plain_region_head plain m rest eq).elim
+
 theorem projected_at_cut {σ : StateSetting} {T : State σ} {u : SValuation} {b : ArrivalAt σ}
     {A : Place → σ.Ty → Prop} {t : RefTarget} {g : Held} {ty : σ.Ty}
     (laws : StateLaws σ) (cover : CoversUnder σ T b u) (al : Alive σ T u b A)
