@@ -2743,6 +2743,7 @@ import Whitefoot.DescribeProof.ListCallTypes
 import Whitefoot.DescribeProof.ListCallsFill
 import Whitefoot.DescribeProof.HostPassed
 import Whitefoot.DescribeProof.HostInputs
+import Whitefoot.DescribeProof.HostComparison
 import Whitefoot.DescribeProof.WaysKept.Waiting
 
 /-!
