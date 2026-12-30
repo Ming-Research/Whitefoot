@@ -662,12 +662,9 @@ theorem _root_.Kernel.OnEdge.ref_selects (accepts : R.Accepts src) (reads : R.Re
         suffix s1 (List.mem_append_left _ (List.mem_append_right _ List.mem_cons_self))
       have isRest : ∀ k ∈ rest, k.prod = "psuffix" := fun k mem =>
         suffix k (List.mem_append_left _ (List.mem_append_right _ (List.mem_cons_of_mem _ mem)))
-      rw [prod] at forms runs type
-      have base : run.base = .node "place" (.node "pbase" [.leaf x] :: above) := by
-        rw [run_base forms]
-        show Tree.node "place" ((Tree.node "pbase" [.leaf x] :: above) ++ [s1]).dropLast = _
-        rw [List.dropLast_concat]
-      obtain ⟨held', path', reach⟩ := run_below runs base each
+      have start := RunStart.of_place gives kids each
+      have prefix := run_path runs forms start range
+      rw [prod] at forms type
       obtain ⟨run', forms'⟩ := RootTypes.run_written (q' := "place") atoms isRun forms
       have made_ : mv.written (.node "place" (.node "pbase" [.leaf x] :: (above ++ [s1]))) =
           .node "place" (.node "pbase" [.leaf x] :: (above.map mv.written ++ [mv.written s1])) := by
@@ -685,15 +682,12 @@ theorem _root_.Kernel.OnEdge.ref_selects (accepts : R.Accepts src) (reads : R.Re
         intro i k rest' split_ step
         subst split_
         refine run_steps reads laws hf map typed (x := x) (above := above.map mv.written) (s := mv.written s1)
-          (next := mv.written k) (path := path') (run := run') (i := i) ?_ here ?_ ((range_written atoms isRun).trans range)
-          (reach.written atoms isAbove) (by rw [prod']; exact forms')
+          (next := mv.written k) (run := run') (i := i) ?_ here (prefix.written atoms isAbove)
+          ((range_written atoms isRun).trans range) (by rw [prod']; exact forms')
           (step.written atoms (isRest k List.mem_cons_self)) (by rw [prod']; exact type)
         · rw [shape]
           show Tree.node "pbase" [.leaf x] :: ((above ++ s1 :: k :: rest') ++ more).map mv.written = _
           simp only [List.map_append, List.map_cons, List.append_assoc, List.cons_append]
-        · intro k' mem
-          obtain ⟨k0, mem0, rfl⟩ := List.mem_map.1 mem
-          exact (range_written atoms (isAbove k0 mem0)).trans (each k0 mem0)
       refine ⟨ty, has.1, .inr ?_, .inr has, fun t el i tail refers element path => ?_⟩
       · refine run_refers reads hf typed (x := x) (above := above.map mv.written) (s := mv.written s1)
           (rest := (rest ++ more).map mv.written) (run := run') ?_

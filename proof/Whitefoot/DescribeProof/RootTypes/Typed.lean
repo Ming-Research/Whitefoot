@@ -358,6 +358,25 @@ theorem RunStart.written {pr pr' : String} {m : PartMove} (atoms : HeldAtoms m.h
   · simpa only [List.map_cons, written_base, List.map_append, List.map_nil] using
       runSuffix_written (pr' := pr') atoms after cut
 
+theorem RunPath.written {pr pr' : String} {m : PartMove} (atoms : HeldAtoms m.held)
+    (is : ∀ a ∈ above, a.prod = "psuffix") (walk : RunPath pr x above) :
+    RunPath pr' x (above.map m.written) := by
+  induction walk with
+  | plain no reach =>
+    refine .plain ?_ (reach.written atoms is)
+    intro a ha
+    obtain ⟨b, hb, rfl⟩ := List.mem_map.1 ha
+    exact (range_written atoms (is b hb)).trans (no b hb)
+  | @part front first next more run i path prior start range forms index steps ih =>
+    have here := is first (List.mem_append_right _ List.mem_cons_self)
+    have rest : ∀ a ∈ next :: more, a.prod = "psuffix" :=
+      fun a ha => is a (List.mem_append_right _ (List.mem_cons_of_mem _ ha))
+    obtain ⟨_, forms'⟩ := run_written (q' := pr') atoms here forms
+    rw [List.map_append, List.map_cons, List.map_cons]
+    exact .part (ih fun a ha => is a (List.mem_append_left _ ha)) (start.written atoms is)
+      ((range_written atoms here).trans range) forms' (index.written atoms (rest next List.mem_cons_self))
+      (steps.written atoms fun a ha => rest a (List.mem_cons_of_mem _ ha))
+
 theorem selected_after (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
     (typed : (q, placeExpr p) ∈ typedExprs f)
     (hk : p.kids = .node "pbase" [.leaf x] :: (above ++ s :: rest))
@@ -393,13 +412,12 @@ place that goes on from the run, after the next subscript, from an element of it
 theorem run_steps (reads : StateReading src prm sp bound) (laws : StateLaws σ) (hf : f ∈ src.fns)
     (map : MapRead prm sp src f rootTy pageTy) (typed : (q, placeExpr p) ∈ typedExprs f) {next : Tree} {more : List Tree}
     (hk : p.kids = .node "pbase" [.leaf x] :: (above ++ s :: next :: more)) (hb : (scopeAt f q).lookup x.text = some b)
-    (no : ∀ a ∈ above, hasNode a.kids "range_tail" = false) (range : hasNode s.kids "range_tail" = true)
-    {held : Bool} {path : SPath} (reach : Below above held path) {run : RunBorrow}
+    (walk : RunPath p.prod x above) (range : hasNode s.kids "range_tail" = true) {run : RunBorrow}
     (forms : runBorrow? (.node p.prod (.node "pbase" [.leaf x] :: (above ++ [s]))) = some run) {i : String}
     (sub : StepAs next (.index i)) {ty : σ.Ty}
     (borrow : sp.exprTy f q (borrowOf (.node p.prod (.node "pbase" [.leaf x] :: (above ++ [s])))) = some ty) :
     ∃ t el, σ.referent ty = some t ∧ σ.element t = some el ∧ prm.key src next = none ∧ StepsSelect prm src σ el more := by
-  have within := run_within hk no range
+  have within := run_at_step (front := .node "pbase" [.leaf x] :: above) (rest := next :: more) hk range
   obtain ⟨s0, fit, le, he, all⟩ := typed_root reads hf _ typed
   have fp : Each Fit p :=
     ((trees_fit fit _ he).kid (k := .node "atom" [p]) List.mem_cons_self).kid List.mem_cons_self
@@ -407,7 +425,7 @@ theorem run_steps (reads : StateReading src prm sp bound) (laws : StateLaws σ) 
     rw [hk]
     exact List.mem_cons_of_mem _ (List.mem_append_right _ List.mem_cons_self))).self
   obtain ⟨_, notRef⟩ := range_many fs range
-  obtain ⟨t1, t2⟩ := run_typed fit le he hk (first_within within)
+  obtain ⟨t1, t2⟩ := run_typed fit le he hk within
   have borrowed := all _ t1
   have based := all _ (t2 run forms)
   have base : run.base = .node p.prod (.node "pbase" [.leaf x] :: above) := by
@@ -416,15 +434,9 @@ theorem run_steps (reads : StateReading src prm sp bound) (laws : StateLaws σ) 
     rw [List.dropLast_concat]
   obtain ⟨target, baseTy_, h1, h2, h3, h4⟩ := reads.types.runs f hf _ borrowed run ty forms borrow
   rw [base] at h2 based
-  have parts : placeParts f q (.node p.prod (.node "pbase" [.leaf x] :: above)) = some (b, held, anyOffset path) :=
-    parts_below rfl hb reach
-  -- The place's steps, below the referent its first one selects.
-  obtain ⟨first, steps⟩ := cut_steps (rest := next :: more) notRef reach
-  have placed := base_steps (f := f) (q := q) hk hb
-  rw [first, steps] at placed
-  obtain ⟨t0, ht0, sel⟩ := map.selects _ typed p rfl _ _ _ placed
-  have ht0 : startTy (rootTy b) held = some t0 := ht0
-  have reached : reachedPath pageTy t0 (anyOffset path) = some baseTy_ := by
+  have agrees : ∀ v, selectedTy sp rootTy pageTy f q (.node p.prod (.node "pbase" [.leaf x] :: above)) =
+      some v → v = some baseTy_ := by
+    intro v selected
     have fixed := fixed_place (prm := prm) (sp := sp) (src := src) (rootTy := rootTy) (pageTy := pageTy) (f := f) q
       p.prod (.node "pbase" [.leaf x] :: above)
     cases hm : (measured? prm src (.node p.prod (.node "pbase" [.leaf x] :: above))).isSome with
@@ -448,16 +460,45 @@ theorem run_steps (reads : StateReading src prm sp bound) (laws : StateLaws σ) 
           refine absurd key (reads.places.sets f hf _ typed p rfl init m s (next :: more) ?_)
           rw [hk, ← List.cons_append, cut, List.append_assoc] <;> rfl
       rw [sourcePlaceTy_plain single] at fixed
-      unfold selectedTy at fixed
-      rw [parts] at fixed
-      obtain ⟨v, e, h⟩ := map.expr based fixed
+      obtain ⟨_, e, h⟩ := map.expr based (fixed.trans selected)
       rw [h2] at h
       cases h
-      unfold reachedTy at e
-      rwa [ht0, Option.bind_some] at e
-  have after := after_range map.pages range sub _ path t0 baseTy_ sel reach.2 reached
+      exact e
+  have after : AfterElement prm src σ baseTy_ next more := by
+    cases walk with
+    | @plain _ held path _ reach =>
+      have parts : placeParts f q (.node p.prod (.node "pbase" [.leaf x] :: above)) = some (b, held, anyOffset path) :=
+        parts_below rfl hb reach
+      -- The place's steps, below the referent its first one selects.
+      obtain ⟨first, steps⟩ := cut_steps (rest := next :: more) notRef reach
+      have placed := base_steps (f := f) (q := q) hk hb
+      rw [first, steps] at placed
+      obtain ⟨t0, ht0, sel⟩ := map.selects _ typed p rfl _ _ _ placed
+      have ht0 : startTy (rootTy b) held = some t0 := ht0
+      have reached := agrees _ (by unfold selectedTy; rw [parts])
+      unfold reachedTy at reached
+      rw [ht0, Option.bind_some] at reached
+      exact after_range map.pages range sub _ path t0 baseTy_ sel reach.2 reached
+    | @part front first k mid rb j path prior start ranged initial index steps =>
+      have selected := selected_after reads hf based rfl hb start initial
+        (path' := .index j :: path) ⟨index, steps⟩
+      have reached := agrees _ selected
+      unfold reachedTy startTy at reached
+      rw [ite_eq_left rfl] at reached
+      obtain ⟨t, ht, reached⟩ := Option.bind_eq_some_iff.1 reached
+      obtain ⟨prevTy, previous, refers⟩ := Option.bind_eq_some_iff.1 ht
+      have full : p.kids = .node "pbase" [.leaf x] :: (front ++ first :: k :: (mid ++ s :: next :: more)) := by
+        rw [hk, List.append_assoc] <;> rfl
+      obtain ⟨t', el', ref', element, _, sel⟩ :=
+        run_steps reads laws hf map typed full hb prior ranged initial index previous
+      rw [refers] at ref'
+      cases ref'
+      rw [reached_index pageTy element] at reached
+      exact after_range map.pages range sub mid path el' baseTy_ sel steps reached
   obtain ⟨el, hel⟩ := Option.isSome_iff_exists.1 h3
   exact ⟨target, el, h1, hel, after el (h4.symm.trans hel)⟩
+termination_by above.length
+decreasing_by simp [List.length_append]
 
 /-- Below a run, the steps after the next subscript start from an element of what
 the run's borrow refers to, and the path after its first offset reaches there the
@@ -465,7 +506,7 @@ type the whole path does. -/
 theorem run_element (reads : StateReading src prm sp bound) (laws : StateLaws σ) (hf : f ∈ src.fns)
     (map : MapRead prm sp src f rootTy pageTy) (typed : (q, placeExpr p) ∈ typedExprs f)
     (hk : p.kids = .node "pbase" [.leaf x] :: (above ++ s :: rest)) (hb : (scopeAt f q).lookup x.text = some b)
-    (start : RunStart p.prod x above s rest) (range : hasNode s.kids "range_tail" = true)
+    (walk : RunPath p.prod x above) (range : hasNode s.kids "range_tail" = true)
     {path' : SPath} {run : RunBorrow}
     (forms : runBorrow? (.node p.prod (.node "pbase" [.leaf x] :: (above ++ [s]))) = some run)
     (as : StepsAs rest path') (offset : State.startsAtOffset path' = true) {ty t u : σ.Ty}
@@ -485,7 +526,7 @@ theorem run_element (reads : StateReading src prm sp bound) (laws : StateLaws σ
     | nil => exact False.elim as
     | cons next rest2 =>
       obtain ⟨sub, as2⟩ := as
-      obtain ⟨target, el, h1, hel, key, after⟩ := run_steps reads laws hf map typed hk hb start range forms sub borrow
+      obtain ⟨target, el, h1, hel, key, after⟩ := run_steps reads laws hf map typed hk hb walk range forms sub borrow
       rw [refers] at h1
       cases h1
       have below : pathTy σ el path2 = some u := by
@@ -506,7 +547,7 @@ set. -/
 theorem selected_run (reads : StateReading src prm sp bound) (laws : StateLaws σ) (hf : f ∈ src.fns)
     (map : MapRead prm sp src f rootTy pageTy) (typed : (q, placeExpr p) ∈ typedExprs f)
     (hk : p.kids = .node "pbase" [.leaf x] :: (above ++ s :: rest)) (hb : (scopeAt f q).lookup x.text = some b)
-    (start : RunStart p.prod x above s rest) (range : hasNode s.kids "range_tail" = true)
+    (start : RunStart p.prod x above s rest) (walk : RunPath p.prod x above) (range : hasNode s.kids "range_tail" = true)
     {path' : SPath} {run : RunBorrow}
     (forms : runBorrow? (.node p.prod (.node "pbase" [.leaf x] :: (above ++ [s]))) = some run)
     (as : StepsAs rest path') (offset : State.startsAtOffset path' = true) {ty t u : σ.Ty}
@@ -514,7 +555,7 @@ theorem selected_run (reads : StateReading src prm sp bound) (laws : StateLaws �
     (refers : σ.referent ty = some t) (hu : pathTy σ t path' = some u) :
     entriesBorrow? (prm.key src) p = none ∧ selectedTy sp rootTy pageTy f q p = some (some u) := by
   obtain ⟨_, next, more, i, path2, el, rfl, rfl, sub, as2, hel, key, sel, below⟩ :=
-    run_element reads laws hf map typed hk hb start range forms as offset borrow refers hu
+    run_element reads laws hf map typed hk hb walk range forms as offset borrow refers hu
   refine ⟨?_, ?_⟩
   · cases chosen : entriesBorrow? (prm.key src) p with
     | none => rfl
@@ -566,13 +607,13 @@ theorem measured_place (reads : StateReading src prm sp bound) (laws : StateLaws
       have last := last_below hk below last (fun t h => by rw [kids] at h; cases h)
       rw [below.1] at last
       exact measured_untyped kids word sel below.2 last hu
-  · intro x above s rest run path' ty t u hk start range named forms as offset borrow refers hu
+  · intro x above s rest run path' ty t u hk _ walk range named forms as offset borrow refers hu
     exfalso
     rw [scope] at named
     obtain ⟨b, hb⟩ := Option.isSome_iff_exists.1 named
     rw [types] at borrow
     obtain ⟨_, next, more, i, path2, el, rfl, rfl, sub, as2, _, _, sel, below⟩ :=
-      run_element reads laws hf map typed hk hb start range forms as offset borrow refers hu
+      run_element reads laws hf map typed hk hb walk range forms as offset borrow refers hu
     refine measured_untyped kids word sel as2 ?_ below
     rw [hk] at last
     cases more with
@@ -712,7 +753,7 @@ theorem place_typed {p e : Tree} (mem : (q, e) ∈ typedExprs f)
       rw [hb] at ht
       exact selected_below (map.selects _ (own x steps hk) _ rfl) (by rw [shape] <;> rfl) hb
         (below.written w.atoms is) ht hu
-  · intro x above s rest run path' ty t u hk start range named forms as offset borrow refers hu
+  · intro x above s rest run path' ty t u hk start walk range named forms as offset borrow refers hu
     obtain ⟨whole, is, shape, word⟩ := place_shape w.atoms (fit _ _ hk) hk
     have free := not_held w.atoms word
     rw [w.scope free] at named
@@ -729,10 +770,11 @@ theorem place_typed {p e : Tree} (mem : (q, e) ∈ typedExprs f)
         .node "place" (.node "pbase" [.leaf x] :: (above.map m.written ++ [m.written s])) := by
       rw [written_node (p := "place") (by decide) (by decide), List.map_cons, written_base, List.map_append] <;> rfl
     refine selected_run reads laws hf map (own _ _ hk) (s := m.written s) (rest := rest.map m.written)
-      (above := above.map m.written) (by rw [shape, List.map_append] <;> rfl) hb ?_
+      (above := above.map m.written) (by rw [shape, List.map_append] <;> rfl) hb ?_ ?_
       ((range_written w.atoms isRun).trans range) (by rw [prod']; exact forms')
       (StepsAs.written w.atoms isRest as) offset ?_ refers hu
     · exact start.written w.atoms is
+    · exact walk.written w.atoms (fun a ha => is a (List.mem_append_left _ ha))
     · rw [w.exprs, written_borrow, formed] at borrow
       rw [prod']
       exact borrow
