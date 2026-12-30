@@ -46,7 +46,8 @@ Common offsets already fixed at the launch need no symbolic description. -/
 def Numbered (R : SoloReader src) (p q : SitePlace) (v w : Valuation) : Prop :=
   ∃ value : Nat → Nat, ∀ i j n, (numbers R p q).1[i]? = some (some n) →
     (numbers R p q).2[j]? = some (some n) →
-    (∃ o, p.offsets[i]? = some o ∧ q.offsets[j]? = some o ∧ o.isRead = false) ∨
+    (∃ o, p.offsets[i]? = some o ∧ q.offsets[j]? = some o ∧
+      p.localOffset o = false ∧ q.localOffset o = false) ∨
       (v (.at i) = value n ∧ w (.at j) = value n)
 
 variable {c : Started SiteCode} {env : Env} {m : Machine SourcePt} {f : Frame SourcePt}

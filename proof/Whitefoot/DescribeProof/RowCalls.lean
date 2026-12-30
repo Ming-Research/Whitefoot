@@ -1,4 +1,4 @@
-import Whitefoot.RowExpressions
+import Whitefoot.SuppliedSites
 import Whitefoot.ConcurrencyProof.OwedRows
 import Whitefoot.DescribeProof.DeclaredCalls
 

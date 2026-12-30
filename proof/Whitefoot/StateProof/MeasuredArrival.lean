@@ -85,33 +85,36 @@ theorem afterActs (h : Measured s a prior v) (laws : StateLaws σ) (cells : Sour
     (shape : ∀ act ∈ acts, EdgeShape act) :
     ∃ w, Measured (s.applyAll acts) b out w ∧ ActInputs σ s acts a b v w ∧
       ActValues s acts a b prior v w := by
-  induction taken generalizing v with
-  | nil => exact ⟨v,h,.nil _ _ _,fun start _ => start⟩
-  | cons t act rest a b c prior out here tail ih =>
+  induction acts generalizing s a prior v with
+  | nil =>
+    cases taken
+    exact ⟨v,h,.nil _ _ _,fun start _ => start⟩
+  | cons act rest ih =>
+    obtain ⟨mid, inputs, step, tail⟩ := FormsProof.taken_split [act] (ys := rest) taken
     simp only [State.actsFormed,Bool.and_eq_true] at ok
-    obtain ⟨batch,fresh,one⟩ := here v h.input h.covered
-    have cov := coversUnder_supply batch fresh h.covered
-    obtain ⟨u,raw,output⟩ := FormsProof.act_covered laws h.wf.wellFormed ok.1 cov one
-    obtain ⟨sub,wf⟩ := Identities.perform_ok laws h.wf.wellFormed ok.1
-    have first : ActInputs σ t [act] a b v u := .cons fresh one output raw (.nil _ _ _)
-    have formed : t.actsFormed [act] = true := by simp [State.actsFormed,ok.1]
+    have formed : s.actsFormed [act] = true := by simp [State.actsFormed,ok.1]
+    obtain ⟨u, origin, keeps, ⟨wf, raw⟩, first⟩ :=
+      acts_inputs laws step h.wf.wellFormed formed h.input h.covered
+    obtain ⟨sub, _⟩ := Identities.perform_ok laws h.wf.wellFormed ok.1
     have typed := first.measures laws h.wf.wellFormed formed h.covered h.typed
       (fun x mem => edge_demands laws cells (shape x (List.mem_cons.mpr (.inl (List.mem_singleton.mp mem)))))
-    have keeps : KeepsInputs t v u := by
-      intro n hn
-      have eq := output.1 n hn
-      rw [evalAll_supply v t batch fresh] at eq
-      exact eq
-    have origin : FromAct t act a b prior u := ⟨v,batch,h.input,h.covered,fresh,one,output⟩
+    obtain ⟨batch, fresh, one, output⟩ : ∃ batch : List (String × Option Held),
+        (∀ n ∈ s.nodes, batch.lookup n.name = none) ∧ ActTaken σ s (v.supply batch) a mid act ∧
+        ActOutput s act (v.supply batch) u := by
+      cases first with
+      | cons fresh one output _ done =>
+        cases done
+        exact ⟨_, fresh, one, output⟩
+    have cov := coversUnder_supply batch fresh h.covered
     have constants := act_keepsConstants one
-    have mid := h.advance (wellFormed_iff.mp wf) sub (acts_carried laws h.wf formed) keeps
+    have measured := h.advance (wellFormed_iff.mp wf) sub (acts_carried laws h.wf formed) keeps
       constants.1 constants.2 origin raw typed
-    obtain ⟨w,result,trace,values⟩ := ih mid ok.2 (fun x mem => shape x (List.mem_cons_of_mem _ mem))
+    obtain ⟨w,result,trace,values⟩ := ih measured tail ok.2 (fun x mem => shape x (List.mem_cons_of_mem _ mem))
     refine ⟨w,result,.cons fresh one output raw trace,?_⟩
     rintro row alive id start ⟨sep,α,body,saved,rfl,apart,edits⟩
-    have supplied : AtFormals t (v.supply batch) (ValueAt σ body.row alive a.store) := by
+    have supplied : AtFormals s (v.supply batch) (ValueAt σ body.row alive a.store) := by
       unfold AtFormals
-      rw [evalAll_supply v t batch fresh]
+      rw [evalAll_supply v s batch fresh]
       exact start
     refine values (id := id) ?_ ⟨DescribeProof.FormalsApart.act_apart laws h.wf.wellFormed ok.1 one sep,
       α,body,saved,rfl,apart,?_⟩
@@ -123,10 +126,10 @@ theorem afterActs (h : Measured s a prior v) (laws : StateLaws σ) (cells : Sour
         exact supplied.kept h.wf.wellFormed wf q.adds.nodes q.roots q.known output.1
       | false =>
         exact values_change laws h.wf.wellFormed sep apart ok.1 quiet cov supplied one output raw fun edit =>
-          edits [] act rest rfl edit a b prior (.nil t a prior) v batch h.input fresh cov u one output raw
+          edits [] act rest rfl edit a mid prior (.nil s a prior) v batch h.input fresh cov u one output raw
     · intro pre next post eq edit d e inputs earlier
       exact edits (act :: pre) next post (congrArg (List.cons act) eq) edit d e inputs
-        (.cons t act pre a b d prior inputs here earlier)
+        (step.append earlier)
 
 theorem joined (h : Measured s a prior v) (laws : StateLaws σ) (cells : SourceCells σ)
     (theory : σ.theorySup = ObligationProblem.sup σ.toRelSetting)
