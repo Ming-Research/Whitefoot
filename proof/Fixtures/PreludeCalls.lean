@@ -359,6 +359,37 @@ private def scanProgram (reported : Nat) : Option Bool := do
 #guard scanProgram 11 == some true
 #guard (scanProgram 10).isNone
 
+/-- Both scans start at zero on the same untouched empty map. Each
+reads its own input, including the mathematical endpoint past u64. -/
+private def emptyScans (firstExtent secondExtent : Nat) : Option (Owned × Owned) := do
+  let env : Env := { inputs := { inputValue := fun _ i =>
+    match i with
+    | 0 => .owned (word 0)
+    | 1 => .owned (.int 65 false (Int.ofNat firstExtent))
+    | 2 => .owned (.int 65 false (Int.ofNat secondExtent))
+    | _ => .owned .unit } }
+  let c ← link [("key_set_new", []), ("map_scan", [u8]), ("release", [keySetTy]),
+      ("release", [Ty.prelude "ConcurrentHashMap" [u8]])] (fun defs i a =>
+    let p := Place.binding a
+    let args := [borrow a "table", value (word 0), value (word 1), borrow a "keys"]
+    match defs, i with
+    | [mk, _, _, _], 0 => .write (p "table") (.owned (.emptyMap 0))
+        (mk.invoke [value (word 1)] (p "keys") (.source 1))
+    | [_, scan, _, _], 1 => scan.invoke args (p "left") (.source 2)
+    | [_, scan, _, _], 2 => scan.invoke args (p "right") (.source 3)
+    | [_, _, drop, _], 3 => drop.invoke [moved a "keys"] (p "done") (.source 4)
+    | [_, _, _, drop], 4 => drop.invoke [moved a "table"] (p "closed") (.source 5)
+    | _, _ => returned (p "right")) env
+  let .ended [.owned right] m := run c env 40 | none
+  guard ((m.counts []).inputs == 3 && m.store.acts == [([], 0)])
+  let some (.owned left) := m.store.get? (here "left") | none
+  return (left, right)
+
+#guard emptyScans 1 (2^64) == some (word 1, word 0)
+#guard emptyScans (2^64) 1 == some (word 0, word 1)
+#guard (emptyScans 0 1).isNone
+#guard (emptyScans 1 (2^64 + 1)).isNone
+
 /-- A read-only share and a share of it keep the same identity. Test
 the handle retained from begin through the point, before completion. -/
 private def readers : Option Bool := do
