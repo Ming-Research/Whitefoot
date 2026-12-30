@@ -300,6 +300,40 @@ private theorem scopedTypeLookup {acc : List (String × MT)} {y n : String} {t :
       · exact Or.inl eq
       · exact Or.inr ⟨missing, m, List.mem_cons_of_mem _ mem, ne, eq⟩
 
+/-- A typed declaration stays first in the filtered expression
+environment even if an older binding has the same spelling. -/
+private theorem scopedTypePresent {acc : List (String × MT)} {y n : String} {t : MT}
+    {scope : List (String × String)} (found : scope.lookup y = some n)
+    (present : acc.lookup n = some t) :
+    (scope.filterMap fun (k, b) => (acc.lookup b).map (k, ·)).lookup y = some t := by
+  induction scope with
+  | nil => cases found
+  | cons pair tail ih =>
+    obtain ⟨k, b⟩ := pair
+    by_cases key : y = k
+    · subst k
+      simp at found
+      subst b
+      simp [present]
+    · have rest : tail.lookup y = some n := by simpa [key] using found
+      cases entry : acc.lookup b <;> simpa [entry, key] using ih rest
+
+/-- A direct alias in an initializer or delivery inherits the selected
+root's type in the fold prefix. This also covers a reference payload
+inserted by the enclosing match. -/
+theorem SiteTypes.aliasAtBinding {d : SiteTypes} {prm : RowParams} {src : Source}
+    {f : SourceFn} {pos : SPos} {acc : List (String × MT)} {y : Tok}
+    {e : Tree} {n : String} {t : MT}
+    (shape : e.kids = [.node "atom" [.node "place" [.node "pbase" [.leaf y]]]])
+    (found : (scopeAt f pos).lookup y.text = some n)
+    (present : acc.lookup n = some t) :
+    d.expr prm src f.name
+      ((scopeAt f pos).filterMap fun (k, b) => (acc.lookup b).map (k, ·)) e = some t := by
+  simp only [SiteTypes.expr, instanceOf?, shape, exprTyWith]
+  exact scopedTypePresent found present
+
+#print axioms SiteTypes.aliasAtBinding
+
 /-- At a let or give, trace an owned type back through the two
 initializer forms admitted by isReference. A borrow cannot produce it.
 An alias must have read that very owned type in the earlier environment. -/
