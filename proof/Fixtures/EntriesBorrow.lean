@@ -72,8 +72,10 @@ private def walkSig : EntrySig walkSetting :=
 
 private def walkParams : SourceStateParams walkSetting where
   entry f := if f.name == "walk" then some walkSig else none
-  declared x := if x == "walk" then some { params := ["before"], resultTy := .owned Ty.u64,
-    ctx := walkSig.ctx, contract := walkSig.contract } else none
+  declared x :=
+    if x == "walk" then
+      some { params := ["before"], resultTy := .owned Ty.u64, ctx := walkSig.ctx, contract := walkSig.contract }
+    else none
   litTy := firstCaseLitTy
   exprTy _ _ e := match e.tokens.map (·.text) with
     | ["&", "before", "^", ".", "len"] | ["length"] => some scalar
@@ -142,7 +144,7 @@ private theorem walkWord {w : Owned} :
 
 private theorem walkTypes : TypesRead walkSource walkRows walkParams := by
   refine TypesRead.of_facts walkTyping (fun _ => rfl) (fun _ h => (List.not_mem_nil h).elim)
-    (fun _ _ h => (Option.noConfusion h)) ?_ ?_ ?_
+    (fun _ u h => by change none = some u at h; cases h) ?_ ?_ ?_
   · intro ty h
     have eq : some (MT.owned .unit) = some ty := h
     cases eq
@@ -172,6 +174,10 @@ private def walkPlace (f : SourceFn) (x : SPos × Tree) : Bool :=
         | _ => false
   | _ => true
 
+private theorem noSteps (σ : StateSetting) (t : σ.Ty) : StepsSelect walkRows walkSource σ t [] := by
+  rw [StepsSelect]
+  trivial
+
 private theorem walkPlaces : PlacesRead walkSource walkRows walkParams := by
   refine PlacesRead.of_places (rootTy := walkRoot) (fun _ => rfl) PageTypes.none
     (fun f hf => gives_of_givesB (List.all_eq_true.mp walkTyping.expressions f hf))
@@ -186,16 +192,16 @@ private theorem walkPlaces : PlacesRead walkSource walkRows walkParams := by
     obtain ⟨t, ht, good⟩ := StatementInstances.any_some one
     refine ⟨t, ht, ?_⟩
     rcases steps with _ | ⟨s, _ | ⟨_, _⟩⟩
-    · rw [StepsSelect]; trivial
+    · exact noSteps walkSetting t
     · change walkStep t s = true at good
       unfold walkStep at good
       split at good
       · rename_i tok field kids
         simp only [Bool.and_eq_true, Bool.not_eq_true', Option.isNone_iff_eq_none] at good
         obtain ⟨⟨⟨plain, _⟩, absent⟩, tokens⟩ := good
-        have measured : walkRows.measure walkSource s = some .entries := if_pos tokens
+        have measured : walkRows.measure walkSource s = some .entries := ite_eq_left tokens
         rw [stepsSelect_cons plain]
-        refine ⟨?_, fun _ => by rw [StepsSelect]; trivial, fun _ h => (h rfl).elim⟩
+        refine ⟨?_, fun _ => noSteps walkSetting t, fun _ h => (h rfl).elim⟩
         simp [StepSelects, kids, measured, absent, MeasureSelects]
       · cases good
     · cases good
@@ -225,6 +231,10 @@ private theorem enteredWalk {f : SourceFn} {sig : EntrySig walkSetting}
     exact ⟨eq_of_beq eq, (Option.some.inj h).symm⟩
   · cases h
 
+private theorem noSubscripts (σ : StateSetting) (t : σ.Ty) : SubscriptsElements σ t [] := by
+  rw [SubscriptsElements]
+  trivial
+
 private theorem walkRowFacts :
     RowReadFacts walkSource walkRows walkParams ["before"] ["walk"] where
   writes := by decide +kernel
@@ -242,13 +252,11 @@ private theorem walkRowFacts :
     let view := MT.owned (Ty.prelude "Entries" [Ty.u8])
     refine ⟨("before", entriesTy, true), List.mem_cons_self, rfl, rfl, view, rfl,
       by decide +kernel, ?_⟩
-    refine ⟨by rw [SubscriptsElements]; trivial, fun base hb => ?_⟩
+    refine ⟨noSubscripts walkSetting view, fun base hb => ?_⟩
     have same : some view = some base := hb
     cases same
-    exact ⟨by change walkSetting.field view "len" = none; decide +kernel, by
-      change SubscriptsElements walkSetting view []
-      rw [SubscriptsElements]
-      trivial⟩
+    exact ⟨by change walkSetting.field view "len" = none; decide +kernel,
+      noSubscripts walkSetting view⟩
   ranges := by decide +kernel
   operands := by decide +kernel
   calls := by decide +kernel
@@ -260,7 +268,7 @@ private theorem walkRowsRead : RowsRead walkSource walkRows walkParams := by
     change (if fn == "walk" && x == "before" then _ else _) = _
     simp [ne]
   · intro name d hd _
-    change (if name == "walk" then some _ else none) = some d at hd
+    simp only [walkParams] at hd
     split at hd <;> cases hd
     rfl
   · intro call row d resolved
