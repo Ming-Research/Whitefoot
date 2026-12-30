@@ -58,6 +58,30 @@ theorem saved_selection (carried : Carried S T v w)
   have atReturn := selected_after_update carried held type saved walk
   exact Option.some.inj ((selected_through atReturn.1 atReturn.2.1 selected).symm.trans atReturn.2.2)
 
+/-- EFF-2 shortens the node's contribution to the declared prefix.
+The root survives both cuts, including an empty static prefix. -/
+theorem declared_result {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
+    {prog : Prog T K} {self : Boundary T K} {view : BodyView T} {n : Nat}
+    {p : CodePath} {param : String} {places : CodePath → List Place} {dest : Place}
+    (eff : eff2Check prog self view = none) (bound : n < view.nodes.length)
+    (written : p ∈ view.written n) (root : p.root = .refParam param)
+    (cuts : ∀ k ≤ (anchorSteps p.steps).length, ∃ z ∈ places (p.upTo k), z.covers dest = true) :
+    ∃ e ∈ self.row, e.cat = .writes ∧ e.root = param ∧
+      ∃ z ∈ places ⟨.refParam e.root, e.steps⟩, z.covers dest = true := by
+  unfold BodyView.written at written
+  obtain ⟨y, member, rfl⟩ := List.mem_map.mp written
+  obtain ⟨own, write⟩ := List.mem_filter.mp member
+  have hy : y ∈ nodeContributes prog view n := List.mem_append_left _ own
+  obtain ⟨shown, listed, same, shorter⟩ := ViewsProof.exhibited_cut (self := self) bound hy root
+  obtain ⟨e, mem, cat, len, path⟩ := ViewsProof.entry_states eff listed
+  obtain ⟨anchored, cut⟩ := shorter e.steps.length len
+  have roots : SRoot.refParam e.root = .refParam param :=
+    (congrArg CodePath.root (path.symm.trans cut)).trans root
+  refine ⟨e, mem, cat (same.trans write), ?_, ?_⟩
+  · injection roots
+  · rw [← path, cut]
+    exact cuts _ anchored
+
 /-- The saved result lies under an entry of this parameter at the
 calling turn. The standing of the entry in the returned store is separate. -/
 theorem selected_result_entry {R : Reader} {w : Witness R} {permits : HostPermits}
@@ -104,6 +128,7 @@ theorem selected_result_entry {R : Reader} {w : Witness R} {permits : HostPermit
     selected_result_cuts h free so row single node at_ cut atCut only formal
   refine ⟨eq, ?_⟩
   rw [eq]
-  exact declared_result node.eff2 node.bound written root cuts
+  exact declared_result (places := (w.realization src).placesAt made g (w.views.name i) n)
+    node.eff2 node.bound written root cuts
 
 end Kernel.DescribeProof.Returns
