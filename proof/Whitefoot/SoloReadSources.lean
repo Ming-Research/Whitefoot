@@ -414,3 +414,38 @@ theorem extend_records {st es cs next ka kb}
 #print axioms extend_records
 
 end Kernel.SoloOffset.Visit
+
+namespace Kernel.SoloOffset.Visit
+
+/-- Identify the extension with any replay of the selected steps. The
+old recurrence stops before the launch. At the new turn use the source
+of the extension, with no constraint on the old source there. -/
+theorem records_agree {c : Started SiteCode} {ms path : Nat → Machine SourcePt}
+    {ss choices : Nat → StepSource} {j : Nat} {history later : Machine SourcePt → Ledger}
+    (old : ∀ i ≤ j, path i = ms i) (selected : ∀ i < j, choices i = ss i)
+    (initial : history (ms 0) = {})
+    (prior : ∀ i < j, history (ms (i+1)) = (history (ms i)).step
+      c.code.base.params c.code.base.source (ms i) (ss i) (ms (i+1)))
+    (kept : ∀ i ≤ j, later (path i) = history (ms i))
+    (added : later (path (j+1)) = (history (ms j)).step c.code.base.params c.code.base.source
+      (ms j) (choices j) (path (j+1)))
+    (records : Nat → Ledger) (zero : records 0 = {})
+    (step : ∀ i < j+1, records (i+1) = (records i).step c.code.base.params c.code.base.source
+      (path i) (choices i) (path (i+1))) :
+    ∀ i ≤ j+1, later (path i) = records i := by
+  intro i le
+  induction i with
+  | zero => exact (kept 0 (Nat.zero_le _)).trans (initial.trans zero.symm)
+  | succ i ih =>
+    have bound := Nat.le_of_succ_le_succ le
+    rw [step i le, ← ih (Nat.le_succ_of_le bound), kept i bound]
+    rcases Nat.lt_or_eq_of_le bound with earlier | last
+    · rw [kept (i+1) earlier, old i bound, selected i earlier, old (i+1) earlier]
+      exact prior i earlier
+    · subst i
+      rw [old j (Nat.le_refl _)]
+      exact added
+
+#print axioms records_agree
+
+end Kernel.SoloOffset.Visit
