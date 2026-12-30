@@ -367,8 +367,8 @@ private theorem once_stays {tc : TypeCells Ty} {fn : Fn Ty RelClause} (one : fn.
 
 private theorem two_stays {fn : Fn Ty RelClause} (one : fn.boundary.results.length = 1)
     {first after : ActId → Row P} (entry next : P) (h : ∀ a, Fine (Ends next True) (first a))
-    (k : ∀ a, Fine (Ends next True) (after a)) :
-    Stays { fn, entry, first, after := some after } fn entry next :=
+    (k : ∀ a, Fine (Ends next True) (after a)) (windowOp : Option WinOp := none) :
+    Stays { fn, entry, first, after := some after, windowOp } fn entry next :=
   ⟨rfl, rfl, one, fun a => RowEnds.weaken (by
       rintro c (⟨x, y, z⟩ | r)
       · exact .inl ⟨x, y, fun n hn => ⟨(z n hn).1, rfl⟩⟩
@@ -405,12 +405,12 @@ private theorem window_supply {tc : TypeCells Ty} {fn : Fn Ty RelClause} {types 
   · split at h
     · split at h
       · obtain rfl := Option.some.inj h
-        exact two_stays one _ _ (fun _ => freeEmpty_ends trivial _ _ _ _) leave_ends
+        exact two_stays one _ _ (fun _ => freeEmpty_ends trivial _ _ _ _) leave_ends (some row.op)
       · cases h
     · split at h
       · obtain rfl := Option.some.inj h
         exact two_stays one _ _ (fun _ => takeArgs_ends _ _ _ _ fun _ => window_ends _ _ _ _ _ fun _ => trivial)
-          leave_ends
+          leave_ends (some row.op)
       · rename_i other
         obtain rfl := Option.some.inj h
         exact ⟨rfl, rfl, one, fun _ => takeArgs_ends _ _ _ _ fun _ =>

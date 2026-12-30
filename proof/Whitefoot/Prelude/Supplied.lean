@@ -32,6 +32,7 @@ structure Definition (P : Type) where
   entry : P
   first : ActId → Row P
   after : Option (ActId → Row P) := none
+  windowOp : Option WinOp := none
 
 def Definition.site (d : Definition P) (xs : List (Actual P)) (starts : Bool) : CallSite :=
   { callee := d.fn.name, args := xs.map (·.arg), starts }
@@ -72,9 +73,24 @@ structure LinkedCode (P : Type) where
   start : P
   source : P → ActId → Row (CallPoint P)
   definitions : List (Definition (CallPoint P))
+  /-- Indirect sites are classified at the calling continuation, independently
+  of the instance name selected by the function argument. -/
+  indirect : P → Bool := fun _ => false
 
 instance : Code (LinkedCode P) (CallPoint P) where
   entry c := .source c.start
+  windowEntry c pt resume := do
+    let .enter i := pt | none
+    let d ← c.definitions[i]?
+    let .enter j := d.entry | none
+    guard (i == j)
+    let op ← d.windowOp
+    let names := d.fn.boundary.params.filterMap fun p =>
+      if p.mode == .ref || op == .freeEmpty then some p.name else none
+    let direct := match resume with
+      | .source q => !c.indirect q
+      | _ => false
+    return (op, names, direct)
   rowAt c pt a :=
     match pt with
     | .source s => c.source s a
@@ -289,11 +305,12 @@ def supplyWindow (tc : TypeCells Ty) (fn : Fn Ty RelClause) (types : List Ty) (r
   if row.admits tys == fn.boundary.results.head? && operandTypes fn.name tys == some types then
     if row.consumes then
       match ps with
-      | [p] => some (leaving fn entry fun a => freeEmpty tc p.type a p.name next)
+      | [p] => some { (leaving fn entry fun a => freeEmpty tc p.type a p.name next) with windowOp := some row.op }
       | _ => none
     else
       let first := fun a => takeArgs tc a ps fun args => window tc row tys a args next
-      if row.op == .clear then some (leaving fn entry first) else some { fn, entry, first }
+      if row.op == .clear then some { (leaving fn entry first) with windowOp := some row.op }
+      else some { fn, entry, first, windowOp := some row.op }
   else none
 
 /-- The other supplied functions, each by its name. -/

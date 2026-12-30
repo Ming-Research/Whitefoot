@@ -16,7 +16,7 @@ def linkedAt (q : SourcePt) : CallPoint SourcePt :=
   if q.fn == suppliedFn then (if q.phase == 0 then .enter (q.pos.headD 0) else .resume (q.pos.headD 0)) else .source q
 
 def frameOf (f : Frame (CallPoint SourcePt)) : Frame SourcePt :=
-  { point := pointOf f.point, act := f.act, dests := f.dests, children := f.children, origin := f.origin }
+  { point := pointOf f.point, act := f.act, dests := f.dests, children := f.children, origin := f.origin, windows := f.windows }
 
 def modeOf : Mode (CallPoint SourcePt) → Mode SourcePt
   | .run => .run

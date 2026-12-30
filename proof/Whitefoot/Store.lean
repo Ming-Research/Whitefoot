@@ -393,6 +393,9 @@ structure Access where
   place : Place
   claim : Bool := false
   updateTarget : Bool := false
+  /-- On a window slot consumption, only these waiting holders defer
+  the loss of the exact slot until their own call returns. -/
+  deferred : List Root := []
   deriving DecidableEq, Repr
 
 namespace Access

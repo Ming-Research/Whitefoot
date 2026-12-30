@@ -331,6 +331,25 @@ private def resizeAt (x : String) := (AccessKind.write, (here x).below [Layout.l
   operandTrace ["w"] result == some [(.read, here "w"), (.write, here "w")]
 #guard operandTrace ["b"] (grown 3) == some [(.read, here "b"), (.write, here "b")]
 
+private def boundaries (t : History) : List WindowBoundary :=
+  t.toList.filterMap fun e => match e.kind with
+    | .window b => some b
+    | _ => none
+
+private def recorded (result : Option (Owned × Machine PC)) (op : WinOp) (names : List String) : Bool :=
+  result.any fun (_, m) => match boundaries m.trace with
+    | [b] => b.operation == some op && b.operands == names.map here && b.direct &&
+        b.caller == ([], 0) && m.trace.all fun e => match e.kind with
+          | .window _ => !e.host && !e.shared && !e.ending
+          | _ => true
+    | _ => false
+
+#guard recorded (appended 4) .append ["d", "s"]
+#guard recorded (split 1) .splitOff ["s", "d"]
+#guard recorded (selectedBefore "clear") .clear ["w"]
+#guard !recorded (appended 4) .splitOff ["d", "s"]
+#guard !recorded (split 1) .splitOff ["d", "s"]
+
 /-- Check the digest at every event, including intermediate consumptions
 and the retained captures of references no longer valid. -/
 private def prefixAnswers (trace : History) (roots : List Root) : Bool :=
@@ -433,6 +452,12 @@ private def nestedTake (restore : Bool) : Option (Bool × Bool × Bool) := do
   let consumed ← cut.trace.toList.findIdx? fun e => match e.kind with
     | .access a => a.kind == .consume && a.place == first
     | _ => false
+  let [take] := boundaries cut.trace | none
+  guard (take.operation == some .takeBack && take.direct && take.caller == ([], 2) &&
+    take.operands == [w] && take.changes == [⟨w, 0, 0, 2⟩])
+  let returns := (boundaries full.trace).filter fun b => b.operation.isNone
+  guard (returns.map (·.caller) == [([], 1), ([], 0)])
+  guard (returns.map (·.changes) == [[⟨w, 0, 0, 2⟩], [⟨w, if restore then 1 else 0, 0, 2⟩]])
   let during := cut.trace.extract 0 (consumed + 1)
   guard (!refValid during (root 2) && !refValid cut.trace (root 2))
   return (refValid during (root 0) && refValid cut.trace (root 1),

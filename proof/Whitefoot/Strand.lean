@@ -80,6 +80,8 @@ structure Frame (P : Type) where
   dests : List Place := []
   children : List StrandId := []
   origin : StrandId
+  /-- Final descriptors still owed to the caller, independent of tracing. -/
+  windows : List WindowExtent := []
 
 /-- What one origin has used so far: the activations it began, its first
 counting as one; the strands it started, members included; the objects it
