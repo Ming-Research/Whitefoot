@@ -77,4 +77,46 @@ example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : star
   launchedBinder values atSite loop found hl hw hw' added fresh val ver localRoot noEntry low high
     lv uv prior free counts counter apart typed caller
 
+/-- The final member of [7,10) gets 9, even though the sequential base
+would supply 7. Prior roots need only exist at the starter. -/
+example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
+    {env : Env} {ms : Nat → Machine SourcePt} {p j : Nat} {st : Strand SourcePt}
+    {g : Frame SourcePt} {es : Entries} {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+    {witness : Witness R} {run : RunTo (R.started src start received) env ms p}
+    {L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k}
+    (values : BirthValues witness src start received run L)
+    {site : SourceSite} (atSite : (R.code src).siteAt g.point = some site) (loop : site.form ≠ .run)
+    {fn : SourceFn} (found : (R.code src).base.source.fn? site.fn = some fn)
+    {σ : StateSetting} (hl : StateLaws σ) {s T : State σ}
+    {a : ArrivalAt σ} {w : SValuation} {b : Counted} {lo hi : String}
+    {terms : String → Term} {ordered : Bool} (hw : s.WellFormed = true)
+    (hw' : T.WellFormed = true) (added : BinderAdded s b (σ.int 64 false) terms (BinderFact b terms lo hi ordered) T)
+    (fresh : s.has b.value = false) (val : ∀ x, b.value ≠ entryVerName x)
+    (ver : ∀ x, b.ver ≠ entryVerName x) (localRoot : ∀ e ∈ s.known, e.1 ≠ b.root)
+    (noEntry : s.has (entryVerName b.root) = false) {l u : SVal}
+    (low : (⟨lo, .val l, σ.int 64 false⟩ : SNode σ) ∈ s.nodes) (high : (⟨hi, .val u, σ.int 64 false⟩ : SNode σ) ∈ s.nodes)
+    (lv : contentIn (evalAll σ w s) lo = some (.owned (.int 64 false 7)))
+    (uv : contentIn (evalAll σ w s) hi = some (.owned (.int 64 false 10)))
+    (prior : CoversUnder σ s a w) (free : ∀ n ∈ s.nodes, b.root ∉ n.placeRoots)
+    {h : HeaderInfo} (counts : DescribeProof.RootTypes.Counts fn site.first h)
+    (counter : h.counted = some b) (index : k.index = 2)
+    (live : ∀ r ∈ s.roots, ∀ d, a.place r.1 = some d → (ms j).store.rootExists d.root = true)
+    (typed : ∀ z : Int, 0 ≤ z → z < 2^64 → typedHeld σ (.owned (.int 64 false z)) (σ.int 64 false) = true)
+    {refs inside} (caller : g.point.caller = some (.launch (some (7,10)) refs inside)) :
+    ∃ model : ArrivalAt σ,
+      (b.root, b.ver) ∈ T.roots ∧ model.place b.root = some (.binding (y,0) b.root) ∧
+      model.store.root? (.binding (y,0) b.root) = some (.owned (.int 64 false 9)) ∧
+      (ms (j+1)).store.root? (.binding (y,0) b.root) ≠ some (.owned (.int 64 false 7)) ∧
+      (∀ x, x ≠ b.root → model.place x = a.place x) ∧
+      (∀ r, r ≠ Root.binding (y,0) b.root → model.store.root? r = a.store.root? r) ∧
+      ReadsKept s (evalAll σ w s) a model (fun _ => false) ∧
+      CoversUnder σ T model (({w with place := model.place} : SValuation).supply
+        [(b.value, some (.owned (.int 64 false 9)))]) := by
+  obtain ⟨model, version, home, installed, actual, places, roots, reads, covers⟩ :=
+    indexedBinder values atSite loop found hl hw hw' added fresh val ver localRoot noEntry low high
+      lv uv prior free counts counter live typed caller
+  have last : (7 : Int) + k.index = 9 := by rw [index]; decide
+  rw [last] at installed actual covers
+  exact ⟨model, version, home, installed, by rw [actual]; simp, places, roots, reads, covers⟩
+
 end Probe.MemberBinder
