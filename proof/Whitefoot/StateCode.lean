@@ -1415,6 +1415,37 @@ def ComparedPart.compatible (a b : ComparedPart) : Bool :=
   else if b.support then !a.place.covers b.place
   else !a.place.overlaps b.place
 
+/-- The physical words of this step, before descending to its suffix.
+For an index the typed slot support supplies the subscript's read flag.
+A page uses the same subscript, even though its group comparison lists
+additional words. See StepR.positionWords. -/
+def positionDependency (σ : StateSetting) (ty : σ.Ty) (a : Owned) (q : LayoutQuery)
+    (last : Bool) (p : Path) : Bool :=
+  let ring := p == [Layout.head] || p == [Layout.cap]
+  match q with
+  | .slot _ => ring
+  | .rowSlots (.page _) => ring && (σ.layoutSupport ty a (.slot 0)).contains p
+  | .rowSlots (.window _) => ring
+  | .rowSlots .all => p == [Layout.cap]
+  | .segment _ | .rowSlots (.segment _) => p == [Layout.bounds]
+  | .measure m => last && m == "len" && p == [Layout.cap]
+  | _ => false
+
+/-- Resolve the same path with just the position words of each typed
+step. Removing comparison dependencies does not change slot resolution.
+RowRegion paths have at most one measure, at the selection. -/
+def positionPaths (σ : StateSetting) (idx : String → Option Int) (path : ObservationPath)
+    (ty : σ.Ty) (data : Option Owned) (projected : Bool) : List Path :=
+  let last := match path.getLast? with
+    | some (.measure _) => true
+    | _ => false
+  let positions := { σ with
+    measurePath := fun _ _ _ => none
+    layoutSupport := fun t a q =>
+      (σ.layoutSupport t a q).filter (positionDependency σ t a q last) }
+  (observePath positions idx path [] ty data projected).filterMap fun part =>
+    if part.descriptor then some part.path else none
+
 /-- Row paths and the separate contract footprint, including entry
 reads. Widening is confined to the physical comparison. Resolution
 uses the actual pre-call arguments, even for a postcondition. -/
@@ -1432,10 +1463,11 @@ def comparisonParts (σ : StateSetting) (sig : EntrySig σ) (store : Store)
         Option (List ComparedPart) := do
       let parts := observePath σ (fun x => eval (.name x)) path [] ty data projected
       guard (parts.all (·.typed))
+      let words := if row.isSome then positionPaths σ (fun x => eval (.name x)) path ty data projected else []
       return parts.filterMap fun part =>
         (physicalObservation e.held part).map fun p =>
           ({ argument := d.parameter, place := p, writes := writes && !part.support,
-             support := part.prefixOnly, descriptor := part.descriptor, positionWord := part.positionWord,
+             support := part.prefixOnly, descriptor := part.descriptor, positionWord := part.descriptor && words.contains part.path,
              contractRead := row.isNone,
              declared := row } : ComparedPart)
     let rows ← d.rows.mapM fun row => locate (row.region eval) (some row) (d.writes.contains row)
