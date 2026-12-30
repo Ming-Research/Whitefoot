@@ -193,7 +193,7 @@ structure Reading (E : Env σ) (C : Ctx) (f : RelFrame σ.toRelSetting) (I : Int
       inTypeRange σ (.owned w) ty = true ∧ (typed = true → σ.typed w ty = true) ∧
         ∀ v, E.nameVer k = .ok v → Sub σ E.labels I v.1 (v.2.map (Der.Step.val I.val)) w ty
   here : ∀ {x k ty typed}, C.bound.lookup x = none → E.nameAt C x = some (k, ty, typed) →
-    typed = true ∨ (defaultHeld σ ty).isSome = true ∨ x ∈ C.read ∨
+    typed = true ∨ (defaultHeld σ ty).isSome = true ∨ x ∈ C.read ∨ x ∈ E.made ∨
       (∃ a, E.exAt x = .ok a ∧ 1 ≤ I.val a) → ∃ e w, f.lookup x = some e ∧ e.held = .owned w
   ex : ∀ {x k ty typed a}, C.bound.lookup x = none → E.nameAt C x = some (k, ty, typed) → defaultHeld σ ty = none →
     E.exAt x = .ok a → ∀ e w, f.lookup x = some e → e.held = .owned w → 1 ≤ I.val a
@@ -723,12 +723,13 @@ theorem name_den (R : Reading E C f I) {x : String} {r : Res σ}
           · next hc =>
             simp only [Bool.or_eq_true, hns, Bool.not_true, Bool.false_eq_true, or_false,
               List.contains_iff_mem] at hc
-            rcases hc with (hc | hc) | hc
+            rcases hc with ((hc | hc) | hc) | hc
             · exact Or.inl hc
             · exact Or.inr (Or.inl hc)
             · exact Or.inr (Or.inr (Or.inl hc))
+            · exact Or.inr (Or.inr (Or.inr (Or.inl (List.contains_iff_mem.1 (Bool.and_eq_true_iff.1 hc).1))))
           · obtain ⟨a, ha, rfl⟩ := map_ok hneed
-            exact Or.inr (Or.inr (Or.inr ⟨a, ha, holds_exists.1 (hh _ (List.mem_singleton.2 rfl))⟩))
+            exact Or.inr (Or.inr (Or.inr (Or.inr ⟨a, ha, holds_exists.1 (hh _ (List.mem_singleton.2 rfl))⟩)))
         obtain ⟨e, w, h1, h2⟩ := hex
         obtain ⟨h3, h4⟩ := hname e h1
         exact ⟨.held e.root e.held, false, w, by rw [hrd, h1, ← h3]; rfl, by rw [h2]; rfl, (h4 w h2).1⟩
@@ -837,10 +838,17 @@ theorem measure_den (laws : StateLaws σ) (R : Reading E C f I) {t : Term} {m : 
           exact ⟨z, by rw [hm c e w h1 h2, hz]; rfl⟩
         · cases hds
       · split at hneed
-        · next checked =>
-          cases hneed
-          obtain ⟨c, e, w, h1, h2, _⟩ := A.need hn ds hds hh
-          obtain ⟨x, hx⟩ := Option.isSome_iff_exists.1 checked
+        · next x hx =>
+          have base : ∃ ds', r.need = some ds' ∧ ∀ d ∈ ds', d.holds I := by
+            split at hneed
+            · obtain ⟨o, _, h⟩ := bind_ok hneed
+              obtain ⟨_, _, rfl⟩ := map_ok h
+              obtain ⟨ds', h1, rfl⟩ := Option.map_eq_some_iff.1 hds
+              exact ⟨ds', h1, fun d hd => hh d (List.mem_append_left _ hd)⟩
+            · cases hneed
+              exact ⟨ds, hds, hh⟩
+          obtain ⟨ds', hd, held⟩ := base
+          obtain ⟨c, e, w, h1, h2, _⟩ := A.need hn ds' hd held
           obtain ⟨rfl, ne⟩ := checkedSource_some hx
           obtain ⟨_, z, hz, _⟩ := R.selected ne h1 h2
           exact ⟨z, by rw [hm c e w h1 h2, hz]; rfl⟩

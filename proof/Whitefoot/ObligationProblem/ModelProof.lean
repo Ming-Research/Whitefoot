@@ -706,7 +706,7 @@ theorem reading_of (B : Base E v entry now hist) {C : Ctx} {g : RelFrame σ.toRe
       intro w hw
       unfold frameHeld
       rw [Growing.contentValue_some hw]
-    rcases hor with h1 | h1 | h1 | ⟨a, h1, h2⟩
+    rcases hor with h1 | h1 | h1 | h1 | ⟨a, h1, h2⟩
     · rw [ht] at h1
       obtain ⟨w, hw, _⟩ := B.typed n.name (by simpa using h1) n (node?_of_mem B.names hn) ⟨sv, hk⟩
       exact give w (content w hw)
@@ -719,6 +719,8 @@ theorem reading_of (B : Base E v entry now hist) {C : Ctx} {g : RelFrame σ.toRe
       obtain ⟨w, rfl⟩ := owned_of_default h1 (B.held_inRange hn hk h3)
       exact give w h3
     · exact U.read _ h1 (B.no_const hn)
+    · obtain ⟨w, hw⟩ := B.made n.name h1
+      exact give w (content w hw)
     · rw [B.ex_val U.toBelow h1] at h2
       cases hw : contentValue (evalAll σ v E.st) n.name with
       | none => rw [hw] at h2; exact absurd h2 (by decide)

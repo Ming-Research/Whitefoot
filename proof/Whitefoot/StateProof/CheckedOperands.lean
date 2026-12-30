@@ -119,6 +119,19 @@ theorem privateContent_grow {st s : State σ} (v : SValuation) (well : st.WellFo
   obtain ⟨p, mem, rfl⟩ := node_of_has (older y hy)
   exact content_sub v well later grow.mem p mem
 
+theorem measureSource_declared {st : State σ} {versions : String → Option String}
+    {ref m : String} {suffix : SPath} {ty : σ.Ty} {sv : SVal}
+    (source : st.measureSource versions ref suffix m = some (ty, sv)) :
+    σ.hasMeasure ty m = true := by
+    unfold State.measureSource at source
+    obtain ⟨_, _, source⟩ := Option.bind_eq_some_iff.1 source
+    obtain ⟨_, guardOk, source⟩ := Option.bind_eq_some_iff.1 source
+    obtain ⟨⟨_, _⟩, _, source⟩ := Option.bind_eq_some_iff.1 source
+    obtain ⟨_, _, source⟩ := Option.bind_eq_some_iff.1 source
+    obtain ⟨_, _, source⟩ := Option.bind_eq_some_iff.1 source
+    rw [← (Prod.mk.inj (Option.some.inj source)).1]
+    exact of_guard_some guardOk
+
 /-- Once the version read has been justified at its moment, the private
 nodes preserve the actual field, including its type, in any extension
 with the given observation and walk. -/
@@ -142,15 +155,7 @@ theorem checkedBase_keeps (laws : StateLaws σ) {st s t : State σ} {versions : 
   subst base'
   have samePart := Option.some.inj (path.symm.trans (Writes.walk_type walk))
   subst ty'
-  have declared : σ.hasMeasure ty m = true := by
-    unfold State.measureSource at source
-    obtain ⟨_, _, source⟩ := Option.bind_eq_some_iff.1 source
-    obtain ⟨_, guardOk, source⟩ := Option.bind_eq_some_iff.1 source
-    obtain ⟨⟨_, _⟩, _, source⟩ := Option.bind_eq_some_iff.1 source
-    obtain ⟨_, _, source⟩ := Option.bind_eq_some_iff.1 source
-    obtain ⟨_, _, source⟩ := Option.bind_eq_some_iff.1 source
-    rw [← (Prod.mk.inj (Option.some.inj source)).1]
-    exact of_guard_some guardOk
+  have declared := measureSource_declared source
   obtain ⟨got, fits⟩ := (obs.grow more).content laws later actualValue typed walk part
   obtain ⟨z, value, _⟩ := laws.measure_present ty m u fits declared
   obtain ⟨older, numbers⟩ := selected sv source ⟨y, .val sv, ty⟩ rfl rfl

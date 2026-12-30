@@ -110,6 +110,25 @@ open StateProof StateProof.Growing
 
 variable {σ : StateSetting}
 
+/-- The checked name has the actual part's type whenever the numerical
+read succeeds. For an unprojected input this holds unconditionally. -/
+def Realized (t : State σ) (v : SValuation) (f : RelFrame σ.toRelSetting) (b : Binding) : Prop :=
+  evalVal σ.toRelSetting f (.measure (.name b.checked) b.label) =
+    evalVal σ.toRelSetting f (.measure b.base b.label) ∧
+  ((∃ x, b.base = .name x) ∨ (evalVal σ.toRelSetting f (.measure b.base b.label)).isSome = true →
+    ∃ W ty, Holds1 t v b.checked W ty ∧ σ.typed W ty = true)
+
+theorem realized_list {t : State σ} {v : SValuation} {f : RelFrame σ.toRelSetting}
+    {bs : List Binding} (ok : ∀ b ∈ bs, Realized t v f b) :
+    Agrees f bs ∧ ∀ x ∈ suppliedNames bs, ∃ W, contentValue (evalAll σ v t) x = some W := by
+  refine ⟨fun b hb => (ok b hb).1, ?_⟩
+  intro x hx
+  obtain ⟨b, hb, found⟩ := List.mem_filterMap.1 hx
+  cases h : b.base <;> rw [h] at found <;> try contradiction
+  cases found
+  obtain ⟨W, _, held, _⟩ := (ok b hb).2 (.inl ⟨_, h⟩)
+  exact ⟨W, contentValue_of held.content⟩
+
 /-- Agreement in the supplied frame includes the case of an undefined
 field. In that case a successful check would contradict the original
 read, without needing any facts about inactive routes. -/
@@ -132,26 +151,41 @@ theorem Chosen.agrees (laws : StateLaws σ) {st s t : State σ} {v : SValuation}
     (chooses : v.choosesIn st) (stored : ownedAt store q = some W)
     (older : ∀ sv, st.measureSource versions ref suffix b.label = some (ty, sv) →
       ∀ n : SNode σ, n.kind = .val sv → n.ty = ty → ∀ y ∈ n.reads, st.has y = true) :
-    evalVal σ.toRelSetting (frameOf σ t (evalAll σ v t) entry now history)
-        (.measure (.name b.checked) b.label) =
-      evalVal σ.toRelSetting (frameOf σ t (evalAll σ v t) entry now history)
-        (.measure b.base b.label) := by
+    Realized t v (frameOf σ t (evalAll σ v t) entry now history) b := by
+  unfold Realized
   cases original : evalVal σ.toRelSetting (frameOf σ t (evalAll σ v t) entry now history)
       (.measure b.base b.label) with
   | none =>
-    cases done : evalVal σ.toRelSetting (frameOf σ t (evalAll σ v t) entry now history)
-        (.measure (.name b.checked) b.label) with
-    | none => rfl
-    | some z =>
-      have someValue := checked_original laws made found well later more named indices typeOf partType absent done
-      rw [original] at someValue
-      contradiction
+    refine ⟨?_, ?_⟩
+    · cases done : evalVal σ.toRelSetting (frameOf σ t (evalAll σ v t) entry now history)
+          (.measure (.name b.checked) b.label) with
+      | none => rfl
+      | some z =>
+        have someValue := checked_original laws made found well later more named indices typeOf partType absent done
+        rw [original] at someValue
+        contradiction
+    · rintro (⟨x, hx⟩ | impossible)
+      · rw [hx, pathFrom] at found
+        split at found
+        · next same =>
+          cases found
+          rw [hx, ← eq_of_beq same, held_number later held] at original
+          obtain ⟨_, _, base', ty', sv, _, _, source, a, p, _⟩ := checkedBase_spec laws made
+          cases Option.some.inj (a.symm.trans typeOf)
+          change some _ = some ty' at p
+          cases Option.some.inj p
+          obtain ⟨z, hz, _⟩ := laws.measure_present _ _ _ typed (measureSource_declared source)
+          rw [hz] at original
+          contradiction
+        · contradiction
+      · contradiction
   | some z =>
     obtain ⟨first, leads⟩ := choice.plain laws capture plain
-    obtain ⟨u, actualPart, _, number⟩ := plain_occurrence laws well later more made found indices
+    obtain ⟨u, actualPart, fits, number⟩ := plain_occurrence laws well later more made found indices
       positions typeOf partType absent held typed (Option.isSome_iff_exists.2 ⟨z, original⟩)
       chooses choice.one choice.version capture plain first leads stored older
-    exact (held_number later actualPart entry now history b.label).trans (number.symm.trans original)
+    exact ⟨(held_number later actualPart entry now history b.label).trans (number.symm.trans original),
+      fun _ => ⟨u, ty, actualPart, fits⟩⟩
 
 end Kernel.ContractMeasures
 

@@ -334,10 +334,17 @@ def Res.step (E : Env σ) (C : Ctx) (r : Res σ) (v : Nat) (p : List Der.Step) (
     let a ← E.endAt C v p .present
     return ⟨.at v p ty, sure, false, (both r.need inner).map (· ++ [isOne a]), r.facts⟩
 
+/-- The point supplied the checked observation itself. This does not
+give the selected version the type or content of that observation. -/
+def Env.madeChecked (E : Env σ) (x : String) : Bool :=
+  E.made.contains x && match E.st.node? x with
+    | some ⟨_, .val (.checkedMeasure ..), _⟩ => true
+    | _ => false
+
 /-- What a name needs to have a value: nothing where it is known to have one or
 its type gives it a stand-in, and otherwise that its node holds one. -/
 def nameNeed (E : Env σ) (C : Ctx) (x : String) (ty : σ.Ty) (typed : Bool) : Tr σ (List Lit) :=
-  if typed || (defaultHeld σ ty).isSome || C.read.contains x || !C.needs then .ok []
+  if typed || (defaultHeld σ ty).isSome || C.read.contains x || E.madeChecked x || !C.needs then .ok []
   else (E.exAt x).map fun a => [exists_ a]
 
 /-- The observation's presence and the matched measure's presence
@@ -351,9 +358,14 @@ def measureNeed (E : Env σ) (C : Ctx) (t : Term) (r : Res σ) (v : Nat) (p : Li
     Tr σ (Option (List Lit)) :=
   if !C.needs then .ok none
   else if r.typed then .ok (if σ.hasMeasure ty m then r.need else none)
-  -- A checked base exists only when the two observations have this
-  -- measure. Its own existence is still required.
-  else if (E.checkedSource m t).isSome then .ok r.need
+  -- A supplied check already witnesses existence. Use the same
+  -- availability atom as the direct read. Otherwise keep the check's
+  -- own existence condition, including for partial projections.
+  else if let some x := E.checkedSource m t then
+    if E.madeChecked x then do
+      let o ← E.nameVer (.node (E.st.scalarBase x m))
+      (E.endAt C o.1 o.2 (.measured m)).map fun b => r.need.map (· ++ [isOne b])
+    else .ok r.need
   else (E.endAt C v p (.measured m)).map fun b => r.need.map (· ++ [isOne b])
 
 /-- A term no part of which has another translation, as one atom; a term

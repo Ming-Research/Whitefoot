@@ -71,6 +71,13 @@ def prepare (st : State σ) (m : ReadMap) (entry : String → Option String)
     (uses : List ReadUse) : State σ × List Binding :=
   uses.foldl (step m entry) (st, [])
 
+/-- Only unprojected observations are supplied unconditionally.
+A projected part can be absent even when its base is present. -/
+def suppliedNames (bs : List Binding) : List String :=
+  bs.filterMap fun b => match b.base with
+    | .name _ => some b.checked
+    | _ => none
+
 def lookup (bs : List Binding) (base : Term) (label : String) : Option String :=
   (bs.find? fun b => b.label == label && b.base.beq base).map (·.checked)
 

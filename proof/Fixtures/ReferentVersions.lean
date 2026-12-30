@@ -546,9 +546,7 @@ private def lengthProblem {σ : StateSetting} (st : State σ) (root : String)
   let g := match g with
     | .rel r => Stated.rel (ContractMeasures.relation bs r)
     | other => other
-  let made := mappedMade m us ++ bs.filterMap fun b => match b.base with
-    | .name _ => some b.checked
-    | _ => none
+  let made := mappedMade m us ++ ContractMeasures.suppliedNames bs
   let p ← problemOf t typed [] true g [] made
   let E := envOf t typed made t.facts [] true g
   let ver ← st.rootVer root
@@ -558,10 +556,6 @@ private def lengthProblem {σ : StateSetting} (st : State σ) (root : String)
   let eqs := p.facts.filter fun f => match f.2 with
     | .eq _ => true
     | _ => false
-  let sources := E.reached.filterMap fun n =>
-    let ls := ((nodeFacts E n).toOption.getD []).map (·.atoms)
-    if ls.isEmpty then none else some (n.name, ls)
-  dbg_trace "point keys {repr (readKeys E)}, typed {repr typed}, made {repr made}, equations {repr (eqs.map fun e => e.2.atoms)}, node facts {repr sources}, left {repr (E.leftFacts.map (·.atoms))}"
   return (lit.atoms.contains a, eqs.length, (Der.complete p .negated).1.atomCount)
 
 /-- A forwarded first read must use the length already named by the
