@@ -541,7 +541,7 @@ theorem Stored.member {c : Started SiteCode} {env : Env} {m : Machine SourcePt} 
   change execRow t.reach (c.code.rowAt f.point f.act) m.store [] = .ok store evs ctl at row
   simp [SiteCode.rowAt, away, role, member, ordinary] at row
   apply keep (acc := []) (evs := evs) (ctl := ctl) direct before
-  rw [relocated, inside]
+  rw [inside, relocated]
   exact row
 
 #print axioms Keeps.memberRow
