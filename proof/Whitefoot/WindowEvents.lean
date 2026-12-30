@@ -85,6 +85,9 @@ structure WindowBoundary where
   /-- A member is inside an ordinary call. Its starter waits for the same
   return as the member, including through a temporary slot consumption. -/
   waitingStarter : Option ActId := none
+  /-- Ordinary receiving activations above the member launch. -/
+  receivers : List ActId := []
+  delivered : Bool := false
   deriving DecidableEq, Repr
 
 def WindowBoundary.endsAt (b : WindowBoundary) (p : Place) : Bool :=

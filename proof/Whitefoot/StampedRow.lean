@@ -7,9 +7,9 @@ namespace Kernel
 
 variable {P : Type}
 
-theorem WindowStamp.kinds_none (waiting : List Root) (evs : List RowEvent) :
-    (WindowStamp.mk none waiting).kinds evs = evs.map RowEvent.toEvKind := by
-  have same : (WindowStamp.mk none waiting).kind = RowEvent.toEvKind := by
+theorem WindowStamp.kinds_none (waiting : List Root) (raw : Option WindowBoundary) (evs : List RowEvent) :
+    (WindowStamp.mk none waiting raw).kinds evs = evs.map RowEvent.toEvKind := by
+  have same : (WindowStamp.mk none waiting raw).kind = RowEvent.toEvKind := by
     funext e
     cases e with
     | refBind => rfl
@@ -17,6 +17,16 @@ theorem WindowStamp.kinds_none (waiting : List Root) (evs : List RowEvent) :
       obtain ⟨kind, place, claim, update, deferred⟩ := a
       cases kind <;> rfl
   simp [WindowStamp.kinds, same]
+
+theorem rowStamp_overlap {C : Type} [Code C P] (c : C) (m : Machine P) (store : Store)
+    (st : Strand P) (f : Frame P) (fs : List (Frame P)) (es : List (P × List (String × Held)))
+    (cells : List Cell) (next : P) :
+    rowStamp c m store st f fs (.overlap es cells next) = ⟨none, [], none⟩ := rfl
+
+theorem rowStamp_create {C : Type} [Code C P] (c : C) (m : Machine P) (store : Store)
+    (st : Strand P) (f : Frame P) (fs : List (Frame P)) (kind : ObjKind)
+    (walk : Owned → List ObjId) (v : Owned) (dest : Place) (next : P) :
+    rowStamp c m store st f fs (.create kind walk v dest next) = ⟨none, [], none⟩ := rfl
 
 /-- The control receives the row's physical claims and its attributed events.
 For a row without a boundary this reduces to the ordinary row machine. -/
@@ -30,7 +40,7 @@ theorem Machine.afterStampedRow_eq (m : Machine P) (s : StrandId) (store : Store
     (evs : List RowEvent) (w : WindowStamp) :
     m.afterStampedRow s store evs w =
       (({ m with store } : Machine P).emit s (w.kinds evs)).noteClaims (RowEvent.accesses evs) := by
-  obtain ⟨boundary, waiting⟩ := w
+  obtain ⟨boundary, waiting, raw⟩ := w
   cases boundary with
   | some => rfl
   | none => rw [WindowStamp.kinds_none]; rfl

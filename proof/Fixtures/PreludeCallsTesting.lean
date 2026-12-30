@@ -551,6 +551,8 @@ private def nestedMember (overlap : Bool) : Option Bool := do
   guard (first.caller == ([], 1) && first.operands == [prior] && second.caller == ([0], 1) &&
     second.operands == [target] && delivered.caller == member && delivered.operation.isNone &&
     delivered.changes == [⟨target, 1, 0, 2⟩])
+  -- A redirected private copy is never a debt of the outer caller.
+  guard (back.memberWindows == if overlap then [] else [(([], 0), w)])
   let finished ← stepBy c env back strand
   let outer ← finished.strand? []
   return outer.windows == starter.windows && boundaries finished.trace == boundaries back.trace
@@ -649,9 +651,6 @@ private def replaceLast (wrapped : Bool) (xs : List Nat) : Option Bool := do
 
 private def cells := L3.actualCells (Inventory.of []) (fun _ => none)
 
--- The inner function returns short. The middle function can restore the
--- slot for its caller but cannot revive its own binding. Stop inside the
--- inner call and resume from both a full trace and the external history.
 /-- A member performs the only removal inside an ordinary wrapper. Its
 caller must survive the temporary hole. The empty end range distinguishes
 an unrecovered bound from immediate consumption of the occupied slot. -/
@@ -684,12 +683,14 @@ private def wrappedMember (parallel nested restore split : Bool) : Option (Bool 
     | _, _ => .finish (.ret [.unit])
   let .outOfFuel cut := run c env (if nested then 5 else 4) | none
   let [op] := boundaries cut.trace | none
+  guard (op.receivers == [([], 0)] && cut.memberWindows.contains (([], 0), w) &&
+    cut.memberWindows.contains (([], 0), d) == split)
   guard (op.operation == some (if split then .splitOff else .takeBack) &&
     cut.store.get? w == own (window 2 0 []) &&
     cut.store.get? d == own (window 2 0 (if split then [byte 9] else [])))
   let .ended [(.owned .unit)] final := runFrom c env 32 cut | none
   let .ended [(.owned .unit)] reduced := runFrom c env 32 cut.dropTrace | none
-  guard (final.dropTrace.sameKeyB reduced.dropTrace &&
+  guard (final.memberWindows.isEmpty && final.dropTrace.sameKeyB reduced.dropTrace &&
     final.trace.toList.drop cut.trace.size == reduced.trace.toList.drop cut.dropTrace.trace.size &&
     final.store.get? w == own (window 2 0 (if restore then [byte 7] else [])) &&
     prefixAnswers final.trace [first.root, edge.root])
@@ -701,6 +702,9 @@ private def wrappedMember (parallel nested restore split : Bool) : Option (Bool 
 #guard [false, true].all fun parallel => [false, true].all fun nested =>
   wrappedMember parallel nested false true == some (true, false, false)
 
+-- The inner function returns short. The middle function can restore the
+-- slot for its caller but cannot revive its own binding. Stop inside the
+-- inner call and resume from both a full trace and the external history.
 private def nestedTake (restore : Bool) : Option (Bool × Bool × Bool) := do
   let w := here "w"
   let first := slotAt "w" 0

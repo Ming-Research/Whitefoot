@@ -61,6 +61,9 @@ structure Machine (P : Type) where
   origin that reached it and how many sites that origin reached before. No
   step reads it. -/
   launches : List ((StrandId × Nat) × P) := []
+  /-- Original window places changed by members while an ordinary caller
+  waits. Discharged at its return, independently of trace recording. -/
+  memberWindows : List (ActId × Place) := []
 
 /-- No parallel group's permission was taken in the execution up to the
 machine: each member ran in order on the strand that reached its group, or no
@@ -130,9 +133,24 @@ def noteBindingEvent (ended : List Root) : EvKind → List Root
   | .refBind r _ _ => ended.filter (· != r)
   | _ => ended
 
+/-- Remember one key per waiting activation and physical window. A
+member's private roots disappear with it and never name caller storage. -/
+def noteMemberWindow (pending : List (ActId × Place)) : EvKind → List (ActId × Place)
+  | .window b =>
+    let kept := if b.delivered then pending.filter (·.1 != b.caller) else pending
+    let updated := b.receivers.foldl (fun acc a => b.changes.foldl (fun seen w =>
+      let shared := match w.base.root with
+        | .binding act _ => act.1.isPrefixOf a.1
+        | _ => true
+      if !shared || seen.contains (a, w.base) then seen else (a, w.base) :: seen) acc) kept
+    -- Sibling members may announce distinct bases in either order.
+    updated.mergeSort (fun x y => compare x y != .gt)
+  | _ => pending
+
 /-- Keep binding lifetimes even when tracing is disabled. -/
 def noteBindings (m : Machine P) (ks : List EvKind) : Machine P :=
-  { m with endedBindings := ks.foldl noteBindingEvent m.endedBindings }
+  { m with endedBindings := ks.foldl noteBindingEvent m.endedBindings
+           memberWindows := ks.foldl noteMemberWindow m.memberWindows }
 
 @[simp] theorem noteBindings_trace (m : Machine P) (ks : List EvKind) :
     (m.noteBindings ks).trace = m.trace := rfl
@@ -144,7 +162,8 @@ def emit (m : Machine P) (s : StrandId) (ks : List EvKind) : Machine P :=
     let o := m.originOf s
     { m with
       trace := m.trace ++ (ks.map fun k => ({ strand := s, kind := k, origin := o } : Event)).toArray
-      endedBindings := (m.noteBindings ks).endedBindings }
+      endedBindings := (m.noteBindings ks).endedBindings
+      memberWindows := (m.noteBindings ks).memberWindows }
   else m.noteBindings ks
 
 /-- The machine with the events of its trace from index `n` on marked as

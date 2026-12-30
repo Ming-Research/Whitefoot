@@ -955,22 +955,16 @@ def windowBoundary [Code C P] (c : C) (before after : Store) (st : Strand P)
       let final := match prior with
         | none => changes
         | some old => mergeExtents old changes
-      return ⟨g.act, holders, some op, direct, operands, final, waiting⟩
+      return ⟨g.act, holders, some op, direct, operands, final, waiting, [], false⟩
     | none =>
       let changes ← prior
-      return ⟨g.act, holders, none, false, [], changes, waiting⟩
+      return ⟨g.act, holders, none, false, [], changes, waiting, [], false⟩
   | _ => none
 
 structure WindowStamp where
   boundary : Option WindowBoundary
   waiting : List Root
-
-def windowStamp (before : Store) (callers : List (Frame P)) (b : Option WindowBoundary) : WindowStamp :=
-  let waiting := callers.tail.takeWhile fun f => callers.head?.any fun g => g.origin == f.origin
-  ⟨b, if b.isSome then
-    (waiting.flatMap fun f => before.windowHolders f.act) ++
-      (b.bind (·.waitingStarter)).toList.flatMap before.windowHolders
-    else []⟩
+  localBoundary : Option WindowBoundary
 
 /-- Mark only the actual slot consumptions of an application. Preserve all
 physical access fields, including the independent in-place update mark. -/
@@ -1010,9 +1004,66 @@ theorem WindowStamp.of_raw (w : WindowStamp) {a : Access} {evs : List RowEvent}
   cases e <;> cases eq
   exact List.mem_append_left _ (List.mem_map.mpr ⟨_, he, rfl⟩)
 
-def rowStamp [Code C P] (c : C) (before after : Store) (st : Strand P)
+/-- Follow only recorded member launches. A start also extends the origin
+but begins an independent context. Within an origin the live activations
+are numbered in call order, possibly with gaps after tail transfers. -/
+def launchCallers (member : StrandId → Bool) (live : StrandId → List ActId) :
+    Nat → StrandId → List ActId × List ActId × List ActId
+  | 0, _ => ([], [], [])
+  | fuel + 1, o =>
+    if !member o then ([], [], []) else
+    let parent := o.dropLast
+    let (same, outer, receivers) := launchCallers member live fuel parent
+    match live parent with
+    | [] => ([], [], [])
+    | a :: [] => (a :: same, outer, receivers)
+    | a :: rest => ([a], rest ++ same ++ outer, rest ++ receivers)
+
+def Store.liveWindows (s : Store) (o : StrandId) : List ActId :=
+  let top := s.acts.foldr (fun a n => if a.1 == o then max a.2 n else n) 0
+  ((List.range (top + 1)).reverse.map fun i => (o, i)).filter s.acts.contains
+
+def Machine.windowMember (m : Machine P) (o : StrandId) : Bool :=
+  m.members.any fun x => x.1 == o
+
+/-- The local stack still carries only ordinary calls of this origin.
+Across a launch the machine remembers the affected physical bases.
+At each receiving return read the final descriptor, so later placement
+wins over a temporary hole and a later split wins over an earlier length. -/
+def publishedWindow (member : StrandId → Bool) (live : StrandId → List ActId)
+    (holders : ActId → List Root) (pending : List (ActId × Place))
+    (extent : Place → Option WindowExtent) (origin : StrandId) (fs : List (Frame P))
+    (ctl : Control P) (localEvent : Option WindowBoundary) : WindowStamp :=
+  let waiting := fs.tail.takeWhile fun f => fs.head?.any fun g => g.origin == f.origin
+  let plain : WindowStamp := ⟨none, [], localEvent⟩
+  if localEvent.isNone && !ctl.returnsWindow then plain else
+  match fs with
+  | [] => plain
+  | g :: _ =>
+    if origin != g.origin then plain else
+    let due := if ctl.returnsWindow then
+        pending.filterMap fun (a, p) => if a == g.act then some p else none
+      else []
+    if localEvent.isNone && due.isEmpty then plain else
+    let b := localEvent.getD { caller := g.act, holders := [], operation := none,
+      direct := false, operands := [], changes := [] }
+    let (same, outer, receivers) := launchCallers member live origin.length origin
+    let now := if waiting.isEmpty then same else []
+    let later := (if waiting.isEmpty then [] else same) ++ outer
+    let changes := mergeExtents b.changes (due.filterMap extent)
+    let event := { b with
+      holders := (g.act :: now).flatMap holders
+      changes
+      receivers := if waiting.isEmpty then receivers else []
+      delivered := !due.isEmpty }
+    ⟨some event, (waiting.map (·.act) ++ later).flatMap holders, localEvent⟩
+
+def rowStamp [Code C P] (c : C) (m : Machine P) (after : Store) (st : Strand P)
     (f : Frame P) (fs : List (Frame P)) (ctl : Control P) : WindowStamp :=
-  windowStamp before fs (windowBoundary c before after st f fs ctl)
+  let raw := windowBoundary c m.store after st f fs ctl
+  let event := publishedWindow m.windowMember m.store.liveWindows m.store.windowHolders m.memberWindows
+    (windowChange after st) f.origin fs ctl raw
+  { event with localBoundary := raw }
 
 /-- An operation contributes to the next outer return. Every
 return discharges its own entry before passing the final extents on. -/
@@ -1041,7 +1092,7 @@ def rowStep [Code C P] (c : C) (env : Env) (m : Machine P) (st : Strand P) : Str
     | .ok store evs ctl =>
       let accs := RowEvent.accesses evs
       let boundary := windowBoundary c m.store store st f callers ctl
-      let kinds := (windowStamp m.store callers boundary).kinds evs
+      let kinds := (rowStamp c m store st f callers ctl).kinds evs
       let m1 := (({ m with store } : Machine P).emit st.id kinds).noteClaims accs
       applyControl env m1 (windowStrand st callers ctl boundary) f callers ctl accs ((accs.filter Access.shared).map fun _ => Effect.shared)
 

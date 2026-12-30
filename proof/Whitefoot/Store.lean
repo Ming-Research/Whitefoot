@@ -25,7 +25,7 @@ inductive Root where
   | constant (name : String)
   | frozen (o : ObjId)
   | word (o : ObjId)
-  deriving DecidableEq, Repr
+  deriving DecidableEq, Repr, Ord
 
 /-- The three kinds of object [EXEC-2]. -/
 inductive ObjKind where
@@ -46,7 +46,7 @@ def ObjKind.root : ObjKind → ObjId → Root
 structure Place where
   root : Root
   path : Path
-  deriving DecidableEq, Repr
+  deriving DecidableEq, Repr, Ord
 
 namespace Place
 
