@@ -198,6 +198,33 @@ theorem first_selected_from_arguments (accepts : R.Accepts src) (reads : R.Reads
   obtain ⟨read, walk⟩ := operand c mid prefixTaken w hw earlierCover
   exact first_selected (carried.trans kept) read through write.1 walk selected
 
+/-- A bare dereference selects the saved place even if the result
+part is vacant and the original holder has since been consumed. -/
+theorem bare_result (accepts : R.Accepts src) (reads : R.Reads src)
+    (laws : StateLaws (R.setting src)) {ref root : String}
+    (at_ : ArgumentsAt R src made earlier s g q (.read ref root [] :: tail) info after initial inputs a1 args)
+    (cut : after = first ++ rest)
+    (taken : ActsTaken (R.setting src) (callContinuation (R.setting src)
+      (initial.applyAll (.read ref root [] :: tail)) info)
+      first a2 b (FromCall (initial.applyAll (.read ref root [] :: tail)) info a1 a2 returned args) out)
+    (admitted : out u) (plain : initial.formal? root = none) {holder dest p : Place} {ks : List Place}
+    (placed : (R.reading src made earlier s g).place root = some holder)
+    (stored : (R.reading src made earlier s g).store.get? holder = some (.ref dest ks))
+    {t : RefTarget} (selected : throughPlace (R.setting src)
+      ((callContinuation (R.setting src) (initial.applyAll (.read ref root [] :: tail)) info).applyAll first)
+      u b.store ref t [] = some p) : p = dest := by
+  obtain ⟨v, hv, covers, kept⟩ := continuation_operand accepts reads laws at_ cut taken admitted
+  obtain ⟨c, mid, one, w, hw, _, earlierKept⟩ :=
+    argument_operand (acts := [.read ref root []]) (tail := tail) accepts reads laws at_ hv covers
+  have transfer := (CallWriteApart.call_formed accepts reads at_.into at_.state).2
+  have ok := transfers_formed R src accepts reads _ _ _ transfer
+  rw [State.actsFormed, Bool.and_eq_true] at ok
+  have wf := Formed.accepted_wellFormed R src accepts reads laws _ _ at_.state
+  have content := read_operand laws wf ok.1 plain placed stored one hw (earlierKept.trans kept)
+  obtain ⟨_, ty, _, type⟩ := through_held selected
+  have same : some dest = some p := selected_through content type selected
+  exact (Option.some.inj same).symm
+
 end Actual
 
 end Kernel.DescribeProof.Returns
