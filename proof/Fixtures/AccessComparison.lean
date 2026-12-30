@@ -219,4 +219,20 @@ theorem localOccurrence {ms : Nat → Machine SourcePt} {p t n j : Nat}
     exact edges i hi
   · exact ⟨by rw [same, final]; exact made.listed, by rw [same]; exact made.actor⟩
 
+/-- The same event cut survives another turn of this strand, even
+when the interval since the cut already contains multiple accesses. -/
+theorem moreOnLastStrand {before : Array Event} {src : StepSource} {v : Machine SourcePt}
+    (run : Reaches c env (Machine.start c) m) (cut : TraceCut m before src.concerns)
+    (edge : stepAt c env m src = some v) : TraceCut v before src.concerns := by
+  have pre := prefix_of_reaches run (.step _ _ _ _ edge (.refl _))
+  refine ⟨cut.free, cut.initial.trans pre, ?_⟩
+  intro i e a low seen kind
+  by_cases old : i < m.trace.size
+  · exact cut.suffix i e a low ((getElem?_of_prefix pre old).symm.trans seen) kind
+  · obtain ⟨_, listed⟩ := event_access (StrandTrace.mem_events (Nat.le_of_not_gt old) seen) kind
+    exact (cause run edge listed).1.symm
+
+#print axioms localOccurrence
+#print axioms moreOnLastStrand
+
 end Probe.LocalHistory
