@@ -185,7 +185,7 @@ theorem emit (h : Before s x a m) (ks : List EvKind) (ok : ∀ k ∈ ks, Fits s 
 theorem store (h : Before s x a m) (t : Store) : Before s x a { m with store := t } :=
   h.same rfl rfl rfl
 
-theorem ended (h : Before s x a m) (v : Option Held) : Before s x a { m with ended := v } :=
+theorem ended (h : Before s x a m) (v : Option (List Held)) : Before s x a { m with ended := v } :=
   h.same rfl rfl rfl
 
 theorem setObj (h : Before s x a m) (o : ObjId) (ob : Obj) : Before s x a (m.setObj o ob) :=
