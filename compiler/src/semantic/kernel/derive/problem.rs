@@ -132,6 +132,14 @@ struct JoinCases {
 }
 
 impl JoinCases {
+    fn selectors(&self, start: (usize, usize), arms: usize, omitted: &[usize], out: &mut Vec<Literal>) {
+        for arm in 0..arms {
+            if !omitted.contains(&arm) {
+                self.visit(arm, start, |literal| out.push(literal.clone()));
+            }
+        }
+    }
+
     /// The input literals are selectors even before bypasses assembles the
     /// final choice. Visiting one never asserts that its arm was taken.
     fn visit(&self, arm: usize, (values, facts): (usize, usize), mut take: impl FnMut(&Literal)) {
@@ -1002,11 +1010,7 @@ impl<'s, 'f> Former<'s, 'f> {
             let end = (cases.values.len(), cases.facts.len());
             if *start != end {
                 let join = IrBlockId(key.1);
-                for arm in 0..self.state.arm_sources(join).len() {
-                    if !self.state.left_out(join).contains(&arm) {
-                        cases.visit(arm, *start, |literal| inputs.push(literal.clone()));
-                    }
-                }
+                cases.selectors(*start, self.state.arm_sources(join).len(), self.state.left_out(join), &mut inputs);
                 *start = end;
             }
         }
@@ -1661,4 +1665,23 @@ fn compared_bounds(value: &Lin, literal: &Literal) -> Vec<Num> {
             .unwrap_or_default(),
         _ => Vec::new(),
     }
+}
+
+/// [DER-1] Only retained join inputs select bounds. An equality opened
+/// after round one selects both adjacent bounds, a varying offset neither.
+#[test]
+fn join_selectors_follow_the_round_and_the_retained_inputs() {
+    let k = Lin::atom(0);
+    let one = Lin::constant(Num::ONE);
+    let offset = Lin::atom(1).plus_constant(&Num::from(16));
+    let mut cases = JoinCases::default();
+    cases.facts.push((vec![0], vec![Literal::below(&one, &k)]));
+    let mut literals = Vec::new();
+    cases.selectors((0, 0), 2, &[0], &mut literals);
+    assert!(literals.is_empty());
+    cases.values.push((k.clone(), vec![one, offset]));
+    cases.selectors((0, 1), 2, &[], &mut literals);
+    assert_eq!(literals.len(), 2);
+    assert_eq!(compared_bounds(&k, &literals[0]), vec![Num::ONE, Num::ZERO]);
+    assert!(compared_bounds(&k, &literals[1]).is_empty());
 }

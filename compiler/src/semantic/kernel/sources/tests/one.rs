@@ -185,7 +185,7 @@ fn a_family_bounds_the_quotient_at_the_compared_value() {
 
 /// The family of `/` over `a` and `b` with result `r`: for each j >= 0,
 /// `r <= j` where `a - (j + 1) * b <= -1`.
-fn quotient_family(a: ValueId, b: ValueId, r: ValueId) -> Fact {
+pub(super) fn quotient_family(a: ValueId, b: ValueId, r: ValueId) -> Fact {
     Fact::Family {
         when: FamilySum {
             terms: vec![(a, 1, 0), (b, -1, -1)],
@@ -775,4 +775,32 @@ fn join_input_selects_a_second_quotient_bound() {
         assert!(!problem.given.iter().any(|g| g.literal == guard || g.literal == Literal::below(&Lin::constant(Num::ONE), &outer)));
         assert_eq!(former.over_instances, count == 254);
     }
+}
+
+/// [DER-1] Both polarities need the same two instances. Selecting the
+/// inner bound must not discharge its own premise.
+#[test]
+fn nested_quotient_goals_use_both_polarities() {
+    with_row_state(|state, [a, b, _, _, _, _], [unsigned, _]| {
+        let two = state.constant(IntegerType::U64, 2).unwrap().unwrap();
+        let q = quotient_of(state, a, b, unsigned);
+        let k = quotient_of(state, q, two, unsigned);
+        for factor in [4, 5] {
+            let facts = [
+                quotient_family(q, two, k),
+                quotient_family(a, b, q),
+                Fact::Relation(atom(&[(a, 1)], Written::Less, &[(b, factor)], 0)),
+                Fact::Relation(atom(&[(b, 1)], Written::GreaterEqual, &[], 1)),
+            ];
+            for (op, expected) in [(Written::LessEqual, Outcome::Proved), (Written::Greater, Outcome::Refuted)] {
+                let goal = atom(&[(k, 1)], op, &[], 1);
+                let result = derive::judge_with(state, super::point(0, 0), &facts, &goal, Shortcuts::Off).unwrap();
+                if factor == 4 {
+                    assert_eq!(result.outcome, expected);
+                } else {
+                    assert!(matches!(result.outcome, Outcome::Open { .. }), "{result:?}");
+                }
+            }
+        }
+    });
 }

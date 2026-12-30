@@ -3670,6 +3670,17 @@ fn main() -> status: std::process::ExitStatus pure {
   return unit;
 }}
 ");
+            if *bound == "4_u64 * d" {
+                probes.push((checked.replace("match z {", "let copy = z;\n    match copy {"), "probe", "OP-4"));
+            } else if !valid {
+                // With n = 0 and d = 1 the second iteration reads 4.
+                // The first input's Ok facts cannot bound the second.
+                let routed = checked.replace("5_u64 * d", "4_u64 * d").replace(
+                    "match z {",
+                    "if i == 1_u64 {\n      set z = 4_u64 /checked d;\n    }\n    match z {",
+                );
+                probes.push((routed, "probe", "OP-4"));
+            }
             probes.push((checked, "probe", "OP-4"));
         }
         for (source, name, rule) in probes {
