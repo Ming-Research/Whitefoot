@@ -1,3 +1,4 @@
+import Whitefoot.SafetyProof.LaunchBatch
 import Whitefoot.SafetyProof.LaunchCopies
 import Whitefoot.ConcurrencyProof.MemberLineage.Paths
 import Whitefoot.CallProof.CopyOrigins
