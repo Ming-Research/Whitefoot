@@ -182,9 +182,60 @@ theorem returned_observed_edit {base : RunBase} {es keys : List Place} {el : σ.
   obtain ⟨w, found⟩ := Option.isSome_iff_exists.mp occupied
   exact ⟨w, found, returned_observed_slot ret formal cap root type mode whole elem hz found⟩
 
+/-- A write attributed to a projected parameter starts at or below
+one of its original slots. If it covers a slot, disjointness forces
+that same ordinal and the two places coincide. -/
+theorem covering_slot_eq {base : RunBase} {es keys : List Place} {z q : Place}
+    (laws : StateLaws σ) (formed : info.formedIn st = true)
+    (cover : CoversUnder σ st a v) (ret : CallReturned σ st info v a b params result)
+    (formal : st.formal? r = some d) (cap : a.capture d = some (.range base es keys))
+    (root : st.rootVer r = some old) (type : st.tyOf old = some ty)
+    (hz : z ∈ es) (listed : (r, q) ∈ callPlaces σ st info v a.store) (over : q.covers z = true) :
+    q = z := by
+  obtain ⟨w, mem, t, chosen, eq, found⟩ := mem_callPlaces.mp listed
+  have returned := returned_of (u := v) rfl rfl rfl ret
+  obtain ⟨target, ps, one, places⟩ := returned.one w mem
+  rw [one, List.mem_singleton] at chosen
+  subst t
+  rw [places] at found
+  have attr := returned.attributed w mem target ps one places q found
+  rw [eq] at attr
+  obtain ⟨_, _, _, _, _, _, y, physical, above⟩ := attributed_selection formal cap root type attr
+  obtain ⟨x, hx, below⟩ := FollowsProof.physical_held physical
+  have under := ov_covers_trans below above
+  obtain ⟨c, captured, fixed⟩ := root_capture laws cover (call_rooted formed) ret.1 (mem_of_lookup _ root)
+  have same := Option.some.inj ((fixed d formal).symm.trans cap)
+  subst c
+  obtain ⟨i, left⟩ := List.mem_iff_getElem?.mp (show x ∈ es from hx)
+  obtain ⟨j, right⟩ := List.mem_iff_getElem?.mp hz
+  have ordinal := placesApart_index (captured.apart base es keys rfl) left right
+    (ov_covers_trans under over) (covers_self z)
+  subst j
+  have slot := Option.some.inj (left.symm.trans right)
+  subst x
+  exact Kernel.covers_antisymm over under
+
+/-- Agreement with the end store is needed only at the selected
+place. No equality of the two stores on an enclosing array is used. -/
+theorem returned_slot_from_end {base : RunBase} {es keys : List Place} {last : Store}
+    (laws : StateLaws σ) (formed : info.formedIn st = true)
+    (cover : CoversUnder σ st a v) (ret : CallReturned σ st info v a b params result)
+    (formal : st.formal? r = some d) (cap : a.capture d = some (.range base es keys))
+    (root : st.rootVer r = some old) (type : st.tyOf old = some ty)
+    (atEnd : ∀ w ∈ callPlaces σ st info v a.store, b.store.get? w.2 = last.get? w.2)
+    (stored : ∀ z ∈ es, (r, z) ∈ callPlaces σ st info v a.store → (ownedAt last z).isSome = true) :
+    ∀ z ∈ es, ∀ q, (r, q) ∈ callPlaces σ st info v a.store → q.covers z = true →
+      (ownedAt b.store z).isSome = true := by
+  intro z hz q listed over
+  have same := covering_slot_eq laws formed cover ret formal cap root type hz listed over
+  subst q
+  have eq : b.store.get? z = last.get? z := atEnd (r, z) listed
+  rw [ownedAt_eq, eq, ← ownedAt_eq]
+  exact stored z hz listed
+
 /-- Apply the whole observation to the changed version. Only writes
 covering a slot need a separate occupancy argument. -/
-theorem RowStart.returned_observed_range {base : RunBase} {es keys : List Place} {alive : String → Prop}
+theorem RowStart.returned_observed_range {last : Store} {base : RunBase} {es keys : List Place} {alive : String → Prop}
     (S : RowStart known body act st a) (laws : StateLaws σ)
     (selected : RowsSelected σ st body.row) (formed : info.formedIn st = true)
     (cover : CoversUnder σ st a v) (ret : CallReturned σ st info v a b params result)
@@ -195,9 +246,10 @@ theorem RowStart.returned_observed_range {base : RunBase} {es keys : List Place}
     (changed : contentIn (evalAll σ (v.supply (newInputs st (callWritten σ st info) (rootContent st b)))
       (callWritten σ st info)) new ≠ contentIn (evalAll σ v st) old)
     (mode : d.mode.isSome = true) (whole : [] ∈ d.regions σ (frozenIndex st a.entry (a.inputs d) d) false)
-    (covered : ∀ z ∈ es, ∀ q, (r, q) ∈ callPlaces σ st info v a.store → q.covers z = true →
-      (ownedAt b.store z).isSome = true) :
+    (atEnd : ∀ w ∈ callPlaces σ st info v a.store, b.store.get? w.2 = last.get? w.2)
+    (stored : ∀ z ∈ es, (r, z) ∈ callPlaces σ st info v a.store → (ownedAt last z).isSome = true) :
     ReferentThere σ b.store ty (.range base es keys) := by
+  have covered := returned_slot_from_end laws formed cover ret formal cap root type atEnd stored
   refine S.returned_range laws selected formed cover ret before formal cap root type next changed ?_
   intro el elem z hz p listed hit
   exact returned_observed_edit ret formal cap root type mode whole elem hz listed hit (covered z hz)
