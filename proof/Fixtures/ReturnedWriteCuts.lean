@@ -152,6 +152,28 @@ example {σ : StateSetting} {st : State σ} {a b : ArrivalAt σ} {v : SValuation
 
 #print axioms Kernel.ReferentVersions.RowStart.returned_observed_parameter
 
+-- A call can write a field below a whole read alongside an indexed
+-- range or a read-only parameter. Keep the same end store for all three.
+example {σ : StateSetting} {st : State σ} {a b : ArrivalAt σ} {v : SValuation}
+    {info : CallInfo σ}
+    {α : Type} {body : Body α} {act : ActId} {known : List (String × FormalReads)}
+    {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
+    {last : Store} {alive : String → Prop}
+    (S : RowStart known body act st a) (laws : StateLaws σ)
+    (selected : RowsSelected σ st body.row) (formed : info.formedIn st = true)
+    (cover : CoversUnder σ st a v) (ret : CallReturned σ st info v a b params result)
+    (before : AtFormals st v (ValueAt σ body.row alive a.store))
+    (windows : WindowCuts body.row st info v a)
+    (atEnd : ∀ w ∈ callPlaces σ st info v a.store, b.store.get? w.2 = last.get? w.2)
+    (kept : MeasuresKeptAtReturn body.row st info v a last)
+    (facts : ∀ r d h, st.formal? r = some d → Tracked body.row alive r d → a.capture d = some h →
+      (d.reads ≠ [] ∧ d.writes = []) ∨ OccupiedCapture st info v a last r d h ∨
+      ((∃ z keys, h = .ref z keys) ∧ ({ path := [] } : RowRegion) ∈ d.reads ∧
+        ({ path := [] } : RowRegion) ∉ d.writes)) :
+    ReturnWrites body.row alive st info v a b := by
+  have stores := S.stores_with_measures laws selected formed cover ret before atEnd kept facts
+  exact S.return_writes laws selected formed cover ret before windows atEnd stores.measures stores.present
+
 -- With strict ordinary writes, no selected root or slot needs an
 -- occupancy witness. Exclude measure entries in this application.
 example {σ : StateSetting} {st : State σ} {a b : ArrivalAt σ} {v : SValuation}
@@ -393,6 +415,9 @@ namespace ReturnedWriteCuts
 
 open Kernel Kernel.ReferentVersions Kernel.DescribeProof
 
+private def nonWriting {σ : StateSetting} (acts : List (Act σ)) : Prop :=
+  ∀ op ∈ acts, match op with | .write .. | .through .. => False | _ => True
+
 -- No artificial edit list. Use the actual CallEnds witness, including
 -- its own arguments, for the selected comparison at the machine endpoint.
 example {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermits}
@@ -453,8 +478,8 @@ example {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermit
     (state : R.stateAt src (SPt.of f.point) = some st)
     (initial : RowStart (knownOf R src g) body act st (R.reading src made earlier s f))
     (taken : ActsTaken (R.setting src) st pre (R.reading src made earlier s f) a inputs args)
-    (noWrite : ∀ op ∈ pre, match op with | .write .. | .through .. => False | _ => True)
-    (given : args v) (cover : CoversUnder (R.setting src) (st.applyAll pre) a v)
+    (noWrite : nonWriting pre)
+    (inputValue : args v) (cover : CoversUnder (R.setting src) (st.applyAll pre) a v)
     (windows : ∀ r d z keys, (st.applyAll pre).formal? r = some d → a.capture d = some (.ref z keys) →
       ∀ e ∈ body.row, e.cat = .writes → e.path.param = d.parameter →
       (∃ i, RowStep.measure i ∈ e.path.steps) →
@@ -467,7 +492,7 @@ example {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermit
           ∃ b u, RowEdit.addressTy (R.cells src) a.entry rt c = some b ∧ (R.cells src).elem b = some u)) :
     MeasuresKeptAtReturn body.row (st.applyAll pre) info v a atEnd.store :=
   measures_after_arguments h covered free so row hg name history call ends into formed passed
-    state initial taken noWrite given cover windows
+    state initial taken noWrite inputValue cover windows
 
 #print axioms Kernel.ReferentVersions.measures_after_arguments
 #print axioms Kernel.ReferentVersions.RowStart.measures_at_call
@@ -488,12 +513,12 @@ example {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermit
     (hg : g ∈ (R.source src).fns) (name : p.fn = g.name)
     (listed : (p, some st, acts) ∈ (R.symbolic src).transfers (R.derives src))
     (taken : ActsTaken (R.setting src) st acts a b prior out)
-    (noWrite : ∀ act ∈ acts, match act with | .write .. | .through .. => False | _ => True)
-    (given : out v) (cover : CoversUnder (R.setting src) (st.applyAll acts) b v)
+    (noWrite : nonWriting acts)
+    (inputValue : out v) (cover : CoversUnder (R.setting src) (st.applyAll acts) b v)
     {r : String} {d : FormalReads} {z : Place} {keys : List Place}
     (formal : (st.applyAll acts).formal? r = some d) (cap : b.capture d = some (.ref z keys))
     (path : Path) : ownedAt b.store (z.below path) = ownedAt a.store (z.below path) :=
-  S.argument_contents h hg name listed taken noWrite given cover formal cap path
+  S.argument_contents h hg name listed taken noWrite inputValue cover formal cap path
 
 #print axioms Kernel.ReferentVersions.RowStart.argument_contents
 
