@@ -127,6 +127,16 @@ import Fixtures.SiteLaunches
 import Fixtures.LaunchReferences
 import Fixtures.FormedReferences
 import Fixtures.SharedOffsets
+import Fixtures.ParallelReading
+import Fixtures.ParallelBoundary
+import Fixtures.ParallelEntry
+import Fixtures.ParallelCalls
+import Fixtures.ParallelLaws
+import Fixtures.ParallelRuntime
+import Fixtures.ParallelVariants
+import Fixtures.ParallelExecution
+import Fixtures.ParallelPaths
+import Fixtures.ParallelExact
 import Fixtures.OverlapStall
 import Fixtures.WaitingChild
 import Fixtures.RaceByEvents
