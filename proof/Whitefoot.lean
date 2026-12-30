@@ -2371,6 +2371,7 @@ import Whitefoot.DescribeProof.ReferentVersions.StoredWhole
 import Whitefoot.DescribeProof.ReferentVersions.OverlayCuts
 import Whitefoot.DescribeProof.ReferentVersions.HeaderRuns
 import Whitefoot.DescribeProof.ReferentVersions.HeaderChoices
+import Whitefoot.DescribeProof.ReferentVersions.HeaderContributions
 import Whitefoot.DescribeProof.ReferentVersions.HeaderDeclarations
 import Whitefoot.DescribeProof.ReferentVersions.HeaderInputs
 import Whitefoot.DescribeProof.ReferentVersions.HeaderOrigins
