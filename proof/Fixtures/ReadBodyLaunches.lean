@@ -1,4 +1,5 @@
 import Fixtures.ReadBodyRows
+import Whitefoot.MemberSelections
 import Fixtures.MemberProbe
 import Whitefoot.ReadBodies.Launches
 
@@ -293,5 +294,80 @@ def finds (text why : String) (change : SiteCode → ReadBodies Ty → Placed �
   { p with inMember := fun q => (p.inMember q).map fun _ => "store" }
 #guard finds calls "an entry classified as a member" fun c _ p =>
   { p with inMember := fun q => if q == Code.entry c then some q.fn else p.inMember q }
+
+private theorem callerFixed (xs : List (ActId × MemberAt)) (a : ActId) (x : String)
+    (away : ∀ y ∈ xs, a ≠ y.2.base ∧ a ≠ y.2.home y.1 x) :
+    viewNames xs (.binding a x) = .binding a x := by
+  induction xs with
+  | nil => rfl
+  | cons y ys ih =>
+    obtain ⟨base, other⟩ := away y List.mem_cons_self
+    have same : y.2.exchange y.1 (.binding a x) = .binding a x := by
+      simp [MemberAt.exchange, swapOwner, base, other]
+    change viewNames ys (y.2.exchange y.1 _) = _
+    rw [same]
+    exact ih fun z hz => away z (List.mem_cons_of_mem _ hz)
+
+#print axioms callerFixed
+
+private def directIndex : Except String Unit := do
+  let txt := withMain store ("let a = array_filled::<u64, 2>(value: 7_u64); let r = &a; " ++
+    "let i = 1_u64; let b = 0_u64; let c = 0_u64; " ++
+    "store(slot: &b, value: r^[i]); store(slot: &c, value: r^[i]); let sum = b +wrap c;")
+  let some inp := inputsFrom (headText ++ txt) | throw "no inputs"
+  let .ok plain := readBodies inp | throw "no plain body"
+  let c : SiteCode := ⟨{ source := inp.src, params := plain.params inp.tc inp.prm },
+    [{ fn := "main", first := [5], count := 2 }]⟩
+  let .ok bodies := readLaunched inp c.sites | throw "no launched body"
+  let ms := schedule c {} (fun _ _ => 0) 100 (Machine.start c)
+  let mut seen := []
+  for (m, next) in ms.zip (ms.drop 1) do
+    let some st := m.strand? [] | continue
+    let f :: _ := st.frames | continue
+    let some (.call a) := f.point.caller | continue
+    if f.point.phase != 0 || !st.pending.isEmpty then continue
+    unless f.point.inside.isNone && f.readAct == a && f.act != a do throw "wrong activation"
+    let .ok _ es (.call e args _ _) := execRow st.reach (Code.rowAt c f.point f.act) m.store [] |
+      throw "no call"
+    let some (fn, j) := c.nodeOf bodies f.point | throw "no node"
+    let some body := bodies.prog[fn]? | throw "no body"
+    let some node := body.nodes[j]? | throw "no call node"
+    let some p := (node.evs.flatMap Ev.places).find? (·.steps.length == 2) | throw "no index"
+    let .binding x := p.root | throw "no holder"
+    let [.deref, .index _ i] := p.steps | throw "wrong path"
+    let some k := body.syms.lookup i | throw "no offset"
+    let home := homeIn f.point.inside (f.point.callAct?.getD f.act)
+    unless home x == a && home k == a && x == binderName "r" [1] && k == binderName "i" [2] && !i.keyed do
+      throw s!"wrong names {x} {k}"
+    let some (.owned (.int 64 false n)) := m.store.get? (Place.binding (home k) k) | throw "no index value"
+    let v : Valuation := fun _ => n.toNat
+    let g := viewNames m.running
+    let src := (m.asStatements c).store
+    let same := fun act name => (Place.binding act name).renamed g == Place.binding f.readAct name
+    let wrong := homeIn f.point.inside f.act x
+    unless n == 1 && same (home x) x && same (home k) k && !same wrong x && !same wrong k do
+      throw "bad holder correspondence"
+    let some (.ref original _) := m.store.get? (Place.binding a x) | throw "no original reference"
+    let some (.ref copy _) := m.store.get? (Place.binding wrong x) | throw "no copy"
+    unless original == copy do throw "different copy"
+    let q := Query.ltLen i { p with steps := [.deref] }
+    unless q.holds inp.tc v m.store (home x) && q.answerHolds inp.tc v src f.readAct do throw "no length"
+    let some (.one target) := concretize inp.tc v m.store (home x) p | throw "no actual selection"
+    let some (.one viewed) := concretize inp.tc v src f.readAct p | throw "no source selection"
+    let atRead := fun name => (RowEvent.accesses es).any fun ac => ac.kind == .read && ac.place == name
+    unless target.renamed g == viewed && atRead target && atRead (Place.binding a x) &&
+        atRead (Place.binding a k) && !atRead (Place.binding wrong x) do throw "read mismatch"
+    let some (.owned (.int 64 false value)) := m.store.get? target | throw "no value"
+    let some (.owned (.int 64 false arg)) := args.lookup "value" | throw "no argument"
+    let some child := (next.strand? []).bind (·.frames.head?) | throw "no callee"
+    let some (.owned (.int 64 false got)) := next.store.get? (Place.binding child.act "value") |
+      throw "no passed value"
+    unless e.fn == "store" && child.point.fn == e.fn && value == 7 && value == arg && got == arg do
+      throw "wrong value"
+    seen := seen ++ [f.point.pos]
+  unless seen == [[5], [6]] && (ms.getLast?.bind (·.ended)).isSome do throw s!"incomplete {repr seen}"
+
+#eval show IO Unit from do
+  if let .error why := directIndex then throw (IO.userError why)
 
 end Kernel.ReadBodies.Fixtures
