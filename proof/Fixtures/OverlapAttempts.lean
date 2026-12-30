@@ -1,0 +1,141 @@
+import Fixtures.AppendBirth
+import Whitefoot.Walk
+import Whitefoot.OwnProofs.RowPart
+import Whitefoot.SafetyProof.MemberEntry
+
+/-! Machine controls for the scope of isolated replay and the location of a failed attempt. -/
+
+namespace OverlapAttempts
+open Kernel
+
+example : MemberJoinReplay := MemberComposition.replay
+example : MemberJoinInputs := MemberComposition.inputs
+example : MemberJoinObjects := MemberComposition.objects
+example : MemberJoinOrder := MemberComposition.ordered
+example : MemberJoinTransfers := MemberComposition.joins
+example : TakenMemberStepsDefined := MemberComposition.taken
+
+-- Host termination can preclude an input even with no exhaustion.
+-- This checks the quantifiers on the machine, with no source reader.
+namespace Boundary
+open Probe
+open Probe.MemberEntryCase (go go_ok)
+
+def program : Script := ⟨[
+  [fun _ => .finish (.overlap [((1, 0), []), ((1, 0), [])] [] (0, 1)),
+   fun _ => .finish (.ret [statusOwned 0])],
+  [fun a => .finish (.host "k" [] false (v a "h") [] (1, 1)),
+   fun a => .finish (.input (v a "x") (1, 2)),
+   fun _ => .finish (.ret [])]
+]⟩
+
+def env : Env :=
+  { overlap := fun _ _ => true
+    inputs := { termination := some (0, .owned (statusOwned 0))
+                inputValue := fun _ _ => .ref (v ([], 0) "unused") } }
+
+def start := Machine.start program
+def launched := go program env [] start
+def later := go program env.solo [0] launched
+def key : MemberKey := ⟨[], 0, 0, true⟩
+
+theorem birth : MemberStart program env launched [0] key launched :=
+  ⟨start, [], .refl _, go_ok (by decide +kernel), .refl _, by decide +kernel, by decide +kernel, rfl⟩
+
+def beforeInput (m : Machine Pt) : Bool :=
+  m.strands.all fun t => t.frames.all fun f => f.point != (1, 1)
+
+theorem actual {m : Machine Pt} (reach : Reaches program env start m) : beforeInput m = true := by
+  have h : walk program env beforeInput (fun u _ => u) (fun _ _ => true) 4 () start = true := by
+    decide +kernel
+  exact walk_reaches h reach
+
+theorem alone : StepsAlone program env.solo [0] (fun _ => True) launched later :=
+  .step _ later _ trivial (go_ok (by decide +kernel)) (.refl _)
+
+theorem turn :
+    launched.exhausted env = false ∧
+    (stepBy program env launched [0]).isSome = false ∧
+    (stepBy program { env with inputs := { env.inputs with termination := none } }
+      launched [0]).isSome = true := by decide +kernel
+
+theorem missing : ¬ Reaches program env start later := by
+  intro reach
+  exact Bool.noConfusion ((show beforeInput later = false by decide +kernel).symm.trans (actual reach))
+
+theorem notSoloRow : ¬ SoloRow program env later [0] := by
+  intro h
+  let f : Frame Pt := { point := (1, 1), act := ([0], 0), origin := [0] }
+  let st : Strand Pt := { id := [0], member := true, frames := [f], steps := 1 }
+  have row := h st f [] later.store [] (.input (v f.act "x") (1, 2)) rfl rfl rfl rfl rfl
+  have invalid : false = true := row.2.1.1
+  contradiction
+
+theorem insufficient {Q : Type} (J : Judges Q) (V : Views Q) (den : Denotes Q)
+    (proved : J.obligations ((V [] 0).member 0) = .proved) :
+    ¬ ObligationsSound program J V den env launched :=
+  fun h => notSoloRow (h [0] key launched birth proved later alone).2.1
+
+end Boundary
+
+-- Compare the original and a neighbouring binding with the same contents.
+namespace Targets
+open Probe
+def x := v ([], 0) "x"
+def y := v ([], 0) "y"
+def store : Store :=
+  { acts := [([], 0)], roots := [(x.root, .owned (u8 7)), (y.root, .owned (u8 7))] }
+def why := "a run whose lower endpoint is past its upper one"
+def readAt (p : Place) : Row Pt := .read p fun _ => .outside why
+def event (p : Place) : RowEvent := .access { kind := .read, place := p } none
+
+theorem hit : RowPrefix {} (readAt x) store (.outside why) store [event x] :=
+  .step (a := { kind := .read, place := x }) (added := [event x]) .entry
+    (.read (p := x) (k := fun _ => .outside why) (v := .owned (u8 7)) rfl rfl rfl)
+
+theorem sameFailure :
+    execRow {} (readAt x) store [] = .stuck why ∧
+    execRow {} (readAt y) store [] = .stuck why ∧
+    stuckOwner why = some .operations := ⟨rfl, rfl, by decide +kernel⟩
+
+def checked : Row Pt → Store → List RowEvent → Bool
+  | .outside _, _, es => decide (RowEvent.accesses es = [{ kind := .read, place := x }])
+  | _, _, _ => true
+
+theorem needsAccess {es : List RowEvent}
+    (path : RowPrefix {} (readAt x) store (.outside why) store es) :
+    checked (.outside why) store es = true :=
+  Row.attempts_here (path.attemptsAll (check := checked) rfl)
+
+theorem controls :
+    ¬ RowPrefix {} (readAt x) store (.outside why) store [] ∧
+    ¬ RowPrefix {} (readAt x) store (.outside why) store [event y] :=
+  ⟨fun h => Bool.noConfusion (needsAccess h), fun h => Bool.noConfusion (needsAccess h)⟩
+
+def twice : Row Pt := .read x fun _ => readAt x
+
+theorem repeated : RowPrefix {} twice store (.outside why) store [event x, event x] := by
+  have first : RowPrefix {} twice store (readAt x) store [event x] :=
+    .step (a := { kind := .read, place := x }) (added := [event x]) .entry
+      (.read (p := x) (k := fun _ => readAt x) (v := .owned (u8 7)) rfl rfl rfl)
+  exact .step (a := { kind := .read, place := x }) (added := [event x]) first
+    (.read (p := x) (k := fun _ => .outside why) (v := .owned (u8 7)) rfl rfl rfl)
+
+theorem omitted : ¬ RowPrefix {} twice store (.outside why) store [event x] := by
+  intro path
+  let check : Row Pt → Store → List RowEvent → Bool := fun row _ es =>
+    match row with
+    | .outside _ => decide (es.length = 2)
+    | _ => true
+  exact Bool.noConfusion (show false = true from
+    Row.attempts_here (path.attemptsAll (check := check) rfl))
+
+end Targets
+
+#print axioms Boundary.actual
+#print axioms Boundary.missing
+#print axioms Boundary.turn
+#print axioms Boundary.insufficient
+#print axioms Targets.controls
+#print axioms Targets.omitted
+end OverlapAttempts
