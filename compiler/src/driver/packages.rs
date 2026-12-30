@@ -434,9 +434,9 @@ fn graph_compiler_failure(failure: crate::GraphCompilerFailure) -> CompilationFa
 #[cfg(test)]
 mod formatting_tests {
     use super::{
-        CompilationFailureKind, CompilationStage, CompilerLimits, FormatGrammar,
-        ModuleProgramFailure, SourceInput, canonical_format, form_module_program_graph,
-        format_module_program,
+        CompilationFailureKind, CompilationStage, CompilerLimits, DiscoveryFailure, FormatGrammar,
+        ModuleProgramFailure, ModuleSourceFile, SourceInput, canonical_format,
+        form_module_program_graph, format_module_program, read_module_program,
     };
     use std::path::PathBuf;
 

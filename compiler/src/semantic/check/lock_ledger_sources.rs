@@ -115,15 +115,14 @@ impl DeclarationInventory<'_> {
                     };
                     let mut descendants = vec![node];
                     while let Some(descendant) = descendants.pop() {
-                        if let Ok(path) = self.tree.path(descendant) {
-                            if let Some(site) = self
+                        if let Ok(path) = self.tree.path(descendant)
+                            && let Some(site) = self
                                 .tree
                                 .coordinate(descendant)
                                 .ok()
                                 .and_then(|coordinate| self.lock_ledger_site(coordinate))
-                            {
-                                sources.insert(path.clone(), site);
-                            }
+                        {
+                            sources.insert(path.clone(), site);
                         }
                         if let Ok(children) = self.tree.children(descendant) {
                             descendants.extend(children);

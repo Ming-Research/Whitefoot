@@ -53,54 +53,7 @@ use crate::{
     parse_graph, render_canonical, resolve,
 };
 
-/// Host-compiler optimization arguments for every Whitefoot executable.
-///
-/// One definition serves the driver executable and every test that links an
-/// emitted module, so no path can silently link an unoptimized binary while
-/// another links an optimized one. There is no writer-facing switch: the
-/// optimization level cannot change which programs are accepted, discharge a
-/// static source obligation, or insert a runtime proof fallback,
-/// so no writer decision exists and the default shape is the only shape. The
-/// level is provisional and may move once a measurement asks for it.
-///
-/// `-falign-functions=64` starts every function of the compiler-owned C
-/// runtime on a 64-byte boundary, as the emitter's own definitions do, so a
-/// change elsewhere in the image cannot move the runtime's code within those
-/// lines (design/decisions/compiler/lowering/code-alignment.md). Clang ignores it for the emitted
-/// module, which is LLVM input and carries its alignment in its own text.
-pub const HOST_OPTIMIZATION_ARGUMENTS: &[&str] = &["-O2", "-falign-functions=64"];
-
-/// The host libraries a link of an emitted module names, for the same
-/// one-definition reason.
-///
-/// A Whitefoot module reaches libm without asking for it: the backend lowers a
-/// rounding to `roundevenf` and a fused multiply-add to `fma`, and the host
-/// optimizer is free to turn ordinary float arithmetic into another of that
-/// library's entry points. Darwin serves those from the same library as
-/// `write` and needs nothing said; an ELF host keeps them in `libm` and the
-/// link fails with an undefined symbol. Naming the library on both hosts is
-/// one link path instead of a per-target one, and on Darwin it resolves to a
-/// stub that is already linked.
-///
-/// Every link that builds an executable from an emitted module belongs on this
-/// constant rather than on its own library list — the shipped driver's, the
-/// backend's linked-executable helper, the program-corpus harness, and the
-/// conformance adapter all take it from here. A link that builds only
-/// compiler-owned C units, such as the exhaustion floor fixture, reaches no
-/// entry point the emitter chose and does not need it. A link that should have
-/// named it and did not fails loudly with an undefined symbol on an ELF host;
-/// it never changes a verdict or an outcome, which is why the shipped path is
-/// the one this constant has to reach.
-///
-/// Found by running the program corpus on an x86-64 Linux runner in batch
-/// 0090: `grayscale_pixels` and `feedback_controller` compile there and did
-/// not link, in the shipped driver's own link path.
-#[cfg(not(target_os = "windows"))]
-pub const HOST_LINK_LIBRARIES: &[&str] = &["-lm"];
-
-/// The Windows runtime uses Winsock and the shell's Unicode argument splitter.
-#[cfg(target_os = "windows")]
-pub const HOST_LINK_LIBRARIES: &[&str] = &["-lws2_32", "-lshell32"];
+pub use crate::backend::{HOST_LINK_LIBRARIES, HOST_OPTIMIZATION_ARGUMENTS};
 
 /// Explicit implementation ceilings for one compiler invocation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
