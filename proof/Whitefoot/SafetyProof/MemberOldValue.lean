@@ -225,10 +225,13 @@ private theorem stillPlain {a : FootAccess SitePlace} (kind : a.use = .cellRead 
 private theorem savedTaken (save : c.assigned? p t = some (.binding x,e))
     (other : c.isCell (.binding x) ≠ some i)
     {b : MemberCtx.Accumulation} (mem : b ∈ c.accumulates p t)
-    (same : i = b.cell) (taken : b.taken = true) : c.valueTaken i p = true := by
+    (same : i = b.cell) (taken : b.taken = true) :
+    x ∈ c.kept ∧ c.valueTaken i p = true ∧
+      ∃ σ, c.stateAt i p = some σ ∧
+        (c.valueAt i σ p e = some .old ∨ ∃ how, c.valueAt i σ p e = some (.result how)) := by
   obtain ⟨j, _, found⟩ := List.mem_filterMap.mp mem
   unfold MemberCtx.accumulatesCell at found
-  obtain ⟨σ, _, found⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨σ, state, found⟩ := Option.bind_eq_some_iff.mp found
   simp only [save, Option.bind_some] at found
   split at found
   · rename_i target
@@ -242,18 +245,68 @@ private theorem savedTaken (save : c.assigned? p t = some (.binding x,e))
           rfl
         · contradiction
     exact absurd ((beq_iff_eq.mp target).trans (congrArg some (same.trans eq).symm)) other
-  · split at found
-    · split at found
-      · cases found
-        rw [same]
-        exact taken
-      · contradiction
-    · split at found
-      · cases found
-        rw [same]
-        exact taken
-      · contradiction
-    · contradiction
+  · cases value : c.valueAt j σ p e with
+    | none => simp [value] at found
+    | some v =>
+      cases v with
+      | clean | varied => simp [value] at found
+      | old | result =>
+        simp only [value] at found
+        split at found
+        · rename_i kept
+          cases found
+          change i = j at same
+          subst i
+          refine ⟨List.contains_iff_mem.mp kept, taken, σ, state, ?_⟩
+          simp [value]
+        · contradiction
+
+/-- A raw read cannot disappear unless this same cell's classification
+takes it. Recover the operand test before any subsequent execution. -/
+theorem temporaryUse (here : p ∈ c.member.positions c.f) (stmt : c.stmt? p = some t)
+    (save : c.assigned? p t = some (.binding x,e)) (other : c.isCell (.binding x) ≠ some i)
+    {a : FootAccess SitePlace} (read : a ∈ c.plainAccesses p t) (kind : a.use = .cellRead i false)
+    (all : ∀ b ∈ c.view.accesses, b.use.cell? = some i → b.use.accumulates = true) :
+    x ∈ c.kept ∧ c.valueTaken i p = true ∧
+      ∃ σ, c.stateAt i p = some σ ∧ c.independent i σ p e = false ∧
+        (c.valueAt i σ p e = some .old ∨ ∃ how, c.valueAt i σ p e = some (.result how)) ∧
+        ((∃ ks, e.kids = [.node "atom" ks]) ∨
+          ∃ row, c.rowOver? i σ p e = some row ∧ c.atomHolds i σ p row.value = some .old ∧
+            c.independent i σ p row.operand = true) := by
+  have has : ∃ b ∈ c.accumulates p t, i = b.cell ∧ b.taken = true := by
+    apply Classical.byContradiction
+    intro no
+    have mem : a ∈ c.view.accesses := by
+      refine List.mem_append.mpr (.inl (List.mem_flatMap.mpr ⟨p, here, ?_⟩))
+      rw [MemberCtx.statementAccesses, stmt]
+      exact List.mem_append.mpr (.inl (stillPlain kind _ (fun b hb eq yes =>
+        no ⟨b, hb, eq, yes⟩) read))
+    have ok := all a mem (by rw [kind]; rfl)
+    rw [kind] at ok
+    cases ok
+  obtain ⟨b, mem, same, yes⟩ := has
+  obtain ⟨kept, taken, σ, state, value⟩ := savedTaken save other mem same yes
+  have depends : c.independent i σ p e = false := by
+    apply Bool.eq_false_iff.mpr
+    intro clean
+    simp [MemberCtx.valueAt, clean] at value
+  refine ⟨kept, taken, σ, state, depends, value, ?_⟩
+  by_cases atom : ∃ ks, e.kids = [.node "atom" ks]
+  · exact .inl atom
+  right
+  cases found : c.rowOver? i σ p e with
+  | some row => exact ⟨row, rfl, rowOperands found⟩
+  | none =>
+    have missing : c.valueAt i σ p e = none := by
+      unfold MemberCtx.valueAt
+      rw [ite_eq_right (by simp [depends])]
+      split
+      · rename_i ks eq
+        exact absurd ⟨ks, eq⟩ atom
+      · rw [found]; rfl
+    simp [missing] at value
+
+#print axioms temporaryUse
 
 /-- Preserve the entire origin, including the crossing of an iteration
 edge. A common taking statement must account for every alternative at p. -/
@@ -266,17 +319,7 @@ theorem temporaryOrigins (here : p ∈ c.member.positions c.f) (stmt : c.stmt? p
       ((p,0) ∈ analysis.get.takenLater ∨
         ∃ q ∈ analysis.get.takes, ∃ there, analysis.get.origins.lookup q = some there ∧
           ∀ origin ∈ origins, origin ∈ there) := by
-  have taken : c.valueTaken i p = true := by
-    apply Classical.byContradiction
-    intro no
-    have mem : a ∈ c.view.accesses := by
-      refine List.mem_append.mpr (.inl (List.mem_flatMap.mpr ⟨p, here, ?_⟩))
-      rw [MemberCtx.statementAccesses, stmt]
-      exact List.mem_append.mpr (.inl (stillPlain kind _ (fun _ hb eq yes =>
-        no (savedTaken save other hb eq yes)) read))
-    have ok := all a mem (by rw [kind]; rfl)
-    rw [kind] at ok
-    cases ok
+  obtain ⟨_, taken, _⟩ := temporaryUse here stmt save other read kind all
   unfold MemberCtx.valueTaken at taken
   obtain ⟨analysis, lookup, atRead⟩ := (Option.any_eq_true _ _).mp taken
   obtain ⟨origins, found, proof⟩ := (Option.any_eq_true _ _).mp atRead
