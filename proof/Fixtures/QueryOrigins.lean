@@ -1,5 +1,5 @@
 import Fixtures.HeaderIdentities
-import Whitefoot.QuerySites
+import Whitefoot.QueryOrigins
 
 /-! # Current reads and the origin of value comparisons -/
 
@@ -27,7 +27,7 @@ example {σ : StateSetting} {T P : Type} [DecidableEq T] {tc : TypeCells T}
     (questions : Questions tc prog pr fn j st)
     (rows : ∀ b h, RowReads (questions.sites b h) a f.act val)
     (asked : QueryOrigins.Coverage tc prog heads pr fn j st)
-    (paths : QueryOrigins.Paths tc prog (heads fn) fn j st a u f.act val) :
+    (paths : QueryOrigins.Paths asked a u f.act val) :
     AnswerLaws tc prog derive heads pr m f fn j st a u val := by
   apply lawsAt store pt sound questions rows
   exact QueryOrigins.inputs pt asked paths (fun b h => (rows b h).formation)
