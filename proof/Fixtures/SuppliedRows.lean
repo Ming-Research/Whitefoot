@@ -131,10 +131,12 @@ private def staticCall (p : SuppliedCallStates.Prog) (site : CallSite) (formal :
   let fs := if direct then front else front ++ [{ name := target.name, boundary := actual, body := none }]
   let bs := if direct then [caller, callee] else [caller, callee, projection]
   let states := (callerAt p).states
-  let select := fun (program : Kernel.Prog Ty RelClause) t d => suppliedSelection (σ := p.setting) program site [site.callee] t
+  let selectAt := fun candidate (program : Kernel.Prog Ty RelClause) t d => suppliedSelection (σ := p.setting) program candidate [site.callee] t
     (fun x => if x == target.name then d else none) entry
+  let select := selectAt site
   suppliedRowsAgree bs fs states names (fun _ => viewFor p) &&
     suppliedEvent p.input.cells bs fs states names 0 (fun _ _ => false) 0 { live := locals.map Prod.fst } &&
+    (!direct || !selectAt { site with args := [] } fs (some target) (some sig)) &&
     select fs (some target) (some sig) && !select fs none (some sig) && !select fs (some target) none &&
     !select (fs.filter (·.name != target.name)) (some target) (some sig) &&
     !select (fs.filter (·.name != site.callee)) (some target) (some sig)
