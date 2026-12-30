@@ -1492,12 +1492,38 @@ theorem directKeysOrdered_at {α : Type} {tc : TypeCells Ty} {b : Body Ty}
   | nil =>
     simp only [List.nil_append, directKeysOrdered, Bool.and_eq_true] at ordered
     simp only [List.nil_append, foldKeyOrigins]
-    exact (directKeysOrdered_keeps make _ ordered.2 (List.mem_cons_self ..)).trans (if_pos rfl)
+    let extended := fun j : Sym => if j = i then make env i p else env j
+    have kept := directKeysOrdered_keeps make extended ordered.2 (List.mem_cons_self ..)
+    exact kept.trans (show extended i = make env i p from if_pos rfl)
   | cons pair before ih =>
     obtain ⟨j, q⟩ := pair
     simp only [List.cons_append, directKeysOrdered, Bool.and_eq_true] at ordered
     simp only [List.cons_append, foldKeyOrigins]
     exact ih _ ordered.2
+
+/-- At every direct capture, the available symbols are precisely those
+from before it. In particular, a dependency with no saved binding must
+occur in that prefix. -/
+theorem directKeysOrdered_dependencies {tc : TypeCells Ty} {b : Body Ty}
+    {prior : List Sym} (before after : List (Sym × RPlace Ty)) (i : Sym) (p : RPlace Ty)
+    (ordered : directKeysOrdered tc b prior (before ++ (i, p) :: after) = true)
+    {j : Sym} (dep : .key j ∈ p.steps) (unsaved : b.syms.filter (·.1 == j) = []) :
+    j ∈ prior ∨ j ∈ before.map Prod.fst := by
+  induction before generalizing prior with
+  | nil =>
+    simp only [List.nil_append, directKeysOrdered, Bool.and_eq_true] at ordered
+    have found : keyAvailable tc b prior j = true :=
+      List.all_eq_true.mp ordered.1.2 (.key j) dep
+    simp only [keyAvailable, unsaved, List.contains_iff_mem] at found
+    exact .inl found
+  | cons pair before ih =>
+    obtain ⟨k, q⟩ := pair
+    simp only [List.cons_append, directKeysOrdered, Bool.and_eq_true] at ordered
+    rcases ih ordered.2 with old | later
+    · rcases List.mem_cons.mp old with same | earlier
+      · exact .inr (List.mem_cons.mpr (.inl same))
+      · exact .inl earlier
+    · exact .inr (List.mem_cons_of_mem _ later)
 
 /-- Whether the symbol of each key step a place writes is captured from a
 declared reference to a range of primitive elements, the byte run a map's
