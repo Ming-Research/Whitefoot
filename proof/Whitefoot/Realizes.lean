@@ -2994,6 +2994,45 @@ theorem reachTy_induction {tc : TypeCells Ty} {s : Store} {rt : Root → Option 
     exact first q hq x t u get loc object
   · cases entry
 
+/-- Every finite typed route from a declared handle. Two paths to the same
+object can impose separate fit obligations, even when lookup visits only one. -/
+inductive FrozenOccurrence (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) :
+    ObjId → Ty → Prop where
+  | head {q o t} : handleHead tc s rt q = some (o, t) → FrozenOccurrence tc s rt o t
+  | nested {x t v l y e u} : FrozenOccurrence tc s rt x t →
+      s.root? (.frozen x) = some (.owned v) → v.at? l = some (.handle y) →
+      typeAtPath tc t v l = some e → tc.frozenType e = some u → FrozenOccurrence tc s rt y u
+
+omit [DecidableEq Ty] in
+theorem FrozenOccurrence.of_reachTy {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
+    {hs : List Place} {o : ObjId} {T : Ty}
+    (found : reachTy tc s rt hs (.frozen o) = some T) : FrozenOccurrence tc s rt o T := by
+  refine reachTy_induction (FrozenOccurrence tc s rt) ?_ ?_ found
+  · intro q _ x a w get addr ty
+    exact .head (q := q) (by simp [handleHead, get, addr, ty])
+  · intro _ _ prior _ root _ _ _ _ get addr ty
+    exact .nested prior root get addr ty
+
+omit [DecidableEq Ty] in
+theorem FrozenOccurrence.prove {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
+    {o : ObjId} {T : Ty} (A : ObjId → Ty → Prop)
+    (first : ∀ q x t u, s.get? q = some (.owned (.handle x)) →
+      addressTy tc s rt q = some t → tc.frozenType t = some u → A x u)
+    (next : ∀ x t, A x t → ∀ v, s.root? (.frozen x) = some (.owned v) →
+      ∀ l y e u, v.at? l = some (.handle y) → typeAtPath tc t v l = some e →
+        tc.frozenType e = some u → A y u)
+    (found : FrozenOccurrence tc s rt o T) : A o T := by
+  induction found with
+  | @head q o t h =>
+    unfold handleHead at h
+    split at h
+    · rename_i x u get typed
+      obtain ⟨a, addr, ty⟩ := Option.bind_eq_some_iff.mp typed
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj h)
+      exact first q x a u get addr ty
+    · cases h
+  | nested _ root get addr ty ih => exact next _ _ ih _ root _ _ _ _ get addr ty
+
 /-- Candidate typing paths in the reserved caller activation. The current
 lookup and its declared type are checked by handleHead. This list gives
 neither permission to use a reference nor evidence of its origin. -/
@@ -5581,12 +5620,17 @@ def OutsideState {C P : Type} [Code C P] [PointReading P] (c : C) (env : Env) (t
     rowOutsideState (nodeAt? tc prog pr fn j) (nodeAt? tc prog pr) nodeOf m.store f.readAct
       (readFrames nodeOf st.frames) (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true
 
-/-- In store `s`, whose bindings and states have the types `rt`, the value of
-each frozen object whose type handles give (`reachTy`) is there and fits that
-type, whatever the places of the handles. -/
+/-- Each typed occurrence requires its own content fit [SHARE-1]. -/
 def FrozenFits (tc : TypeCells Ty) (rt : Root → Option Ty) (s : Store) : Prop :=
-  ∀ (hs : List Place) (o : ObjId) (T : Ty), RowEdit.reachTy tc s rt hs (.frozen o) = some T →
+  ∀ (o : ObjId) (T : Ty), RowEdit.FrozenOccurrence tc s rt o T →
     ∃ v, s.root? (.frozen o) = some (.owned v) ∧ fitsTy tc T v = true
+
+omit [DecidableEq Ty] in
+theorem FrozenFits.of_reachTy {tc : TypeCells Ty} {rt : Root → Option Ty} {s : Store}
+    (fit : FrozenFits tc rt s) (hs : List Place) (o : ObjId) (T : Ty)
+    (found : RowEdit.reachTy tc s rt hs (.frozen o) = some T) :
+    ∃ v, s.root? (.frozen o) = some (.owned v) ∧ fitsTy tc T v = true :=
+  fit o T (.of_reachTy found)
 
 /-- In the store of machine `m`, seen from any strand, and between the accesses
 of a row of it, the value of a frozen object fits the type each stored handle of it names [SHARE-1, SHARE-3]: no access writes the value, and an object with a

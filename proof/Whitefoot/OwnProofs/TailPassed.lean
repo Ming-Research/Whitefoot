@@ -655,7 +655,7 @@ theorem RowDone.tailValues (d : RowDone C P Ty) (selected : RowBoundarySelected)
       have ref : ReferenceAt d.R.tc s (d.R.rootTy d.st.frames s) t w := by
         refine frozen_reference (d := d) picked freshBefore (fun o T top => ?_) ?_ side cut (call.formation actual).1
           (fun _ start => (call.origin actual typed arg).starts start) fun g hg hv => ?_
-        · obtain ⟨v, value, fit⟩ := RowDone.contentsAt (d := d) atNow limit _ o T top
+        · obtain ⟨v, value, fit⟩ := (RowDone.contentsAt (d := d) atNow limit).of_reachTy _ o T top
           exact ⟨v, (first _ fun _ _ no => by cases no).trans value, fit⟩
         · rw [RowOperands.placed_congr (u := u) (first _ fun n _ => away n)]
           exact placed

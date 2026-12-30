@@ -429,7 +429,7 @@ theorem content_good (law : LawfulCells tc) (contents : FrozenFits tc rt s) {rt'
     (typed : ∃ T, rt' (.frozen o) = some T) : FormedFit.Good tc s rt' gone ⟨.frozen o, []⟩ := by
   obtain ⟨hs, rfl⟩ := reach
   obtain ⟨T, top⟩ := typed
-  obtain ⟨v, value, fit⟩ := contents hs o T top
+  obtain ⟨v, value, fit⟩ := contents.of_reachTy hs o T top
   exact (FormedFit.Good.within law top value fit rfl (frozen_exists rfl)
     (by simp [Store.holds, Store.get?, value])).weaken
 
@@ -449,7 +449,7 @@ theorem way_reach (law : LawfulCells tc) (contents : FrozenFits tc rt s) {rt' : 
     obtain ⟨there, held⟩ := inside nf
     refine .inl fun ⟨T, top⟩ _ => ⟨held, ?_⟩
     rw [root] at top
-    obtain ⟨v, value, fit⟩ := contents hs o T top
+    obtain ⟨v, value, fit⟩ := contents.of_reachTy hs o T top
     exact (FormedFit.Good.within law top value fit root there held).weaken
   | false =>
     have same : ∀ {q : Place}, q.root = d.root → RowEdit.reachTy tc s rt hs q.root = rt q.root :=

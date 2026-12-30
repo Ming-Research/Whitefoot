@@ -174,7 +174,7 @@ private def overwritten (s : Store) :=
 
 example : ¬ FrozenFits cells declared (temporary unregistered) := by
   intro fit
-  obtain ⟨_, present, _⟩ := fit [Place.binding act "f"] link "ByteLink" (by decide +kernel)
+  obtain ⟨_, present, _⟩ := fit.of_reachTy [Place.binding act "f"] link "ByteLink" (by decide +kernel)
   have missing : (temporary unregistered).root? (.frozen link) = none := by decide +kernel
   rw [missing] at present
   cases present
@@ -247,7 +247,11 @@ private theorem onlyHead {q : Place} {x : ObjId} {t : String}
 
 -- Even quantifying over all lists of initial places cannot expose
 -- the second field as an independent head under the original root types.
-private theorem sampleFits : FrozenFits tc rt sample := by
+private def LookupFits (s : Store) : Prop :=
+  ∀ hs o T, RowEdit.reachTy tc s rt hs (.frozen o) = some T →
+    ∃ v, s.root? (.frozen o) = some (.owned v) ∧ fitsTy tc T v = true
+
+private theorem sampleFits : LookupFits sample := by
   intro hs o T typed
   rw [RowEdit.reachTy, contentTy] at typed
   obtain ⟨_, ⟨x, t⟩, _, parts, hit, _⟩ := List.findSome?_eq_some_iff.mp typed
@@ -278,6 +282,39 @@ example (hs : List Place) : RowEdit.reachTy tc sample rt hs (.frozen child) ≠ 
   have eq : v = u8 7 := Held.owned.inj (Option.some.inj (root.symm.trans actual))
   subst v
   exact absurd fit (by decide +kernel)
+
+private theorem parent : RowEdit.FrozenOccurrence tc sample rt link "Pair" :=
+  .head (q := Place.binding act "f") (by decide +kernel)
+
+example : RowEdit.FrozenOccurrence tc sample rt child "u8" :=
+  .nested (v := pair) (l := [0]) (e := "Frozen<u8>") parent rfl rfl rfl rfl
+
+private theorem secondBytes : RowEdit.FrozenOccurrence tc sample rt child "Bytes" :=
+  .nested (v := pair) (l := [1]) (e := "Frozen<Bytes>") parent rfl rfl rfl rfl
+
+example : LookupFits sample ∧ ¬ FrozenFits tc rt sample := by
+  refine ⟨sampleFits, fun fit => ?_⟩
+  obtain ⟨v, root, ok⟩ := fit child "Bytes" secondBytes
+  have actual : sample.root? (.frozen child) = some (.owned (u8 7)) := by decide +kernel
+  have eq := Held.owned.inj (Option.some.inj (root.symm.trans actual))
+  subst v
+  exact absurd ok (by decide +kernel)
+
+private def reversed : TypeCells String :=
+  { tc with fields := fun t => if t == "Pair" then ["Frozen<Bytes>", "Frozen<u8>"] else [] }
+
+#guard RowEdit.reachTy reversed sample rt [Place.binding act "f"] (.frozen child) == some "Bytes"
+
+example : ¬ FrozenFits reversed rt sample := by
+  intro fit
+  have first : RowEdit.FrozenOccurrence reversed sample rt child "Bytes" :=
+    .nested (x := link) (t := "Pair") (v := pair) (l := [0]) (e := "Frozen<Bytes>")
+      (.head (q := Place.binding act "f") rfl) rfl rfl rfl rfl
+  obtain ⟨v, root, ok⟩ := fit child "Bytes" first
+  have actual : sample.root? (.frozen child) = some (.owned (u8 7)) := by decide +kernel
+  have eq := Held.owned.inj (Option.some.inj (root.symm.trans actual))
+  subst v
+  exact absurd ok (by decide +kernel)
 
 end NestedTypes
 
@@ -501,7 +538,7 @@ private def missingKey := keyStore.setRoot (.frozen child) none
 
 example : ¬ FrozenFits keyCells slotTypes missingKey := by
   intro fit
-  obtain ⟨_, present, _⟩ := fit [firstSlot] child "KeySet" (by decide +kernel)
+  obtain ⟨_, present, _⟩ := fit.of_reachTy [firstSlot] child "KeySet" (by decide +kernel)
   have missing : missingKey.root? (.frozen child) = none := by decide +kernel
   rw [missing] at present
   cases present

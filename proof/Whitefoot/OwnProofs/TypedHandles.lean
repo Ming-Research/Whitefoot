@@ -340,13 +340,13 @@ theorem address_held [DecidableEq Ty] {rt : Root → Option Ty} {q : Place} {ty 
 /-- A frozen root's type is one the list has of its object, where the roots of
 declared types and the listed frozen values hold only handles of the list.
 What holds of each such object a stored handle names holds of this one. -/
-theorem reach_listed [DecidableEq Ty] {H : List (ObjId × ObjKind × Ty)} {rt : Root → Option Ty} {hs : List Place}
+theorem occurrence_listed [DecidableEq Ty] {H : List (ObjId × ObjKind × Ty)} {rt : Root → Option Ty}
     {o : ObjId} {T : Ty} (B : ObjId → Prop) (declared : ∀ r t, rt r = some t → Good tc H s r t)
     (inner : ∀ x t, (x, ObjKind.frozen, t) ∈ H → Good tc H s (.frozen x) t)
     (named : ∀ q x, s.get? q = some (.owned (.handle x)) → B x)
-    (found : RowEdit.reachTy tc s rt hs (.frozen o) = some T) : (o, ObjKind.frozen, T) ∈ H ∧ B o := by
-  refine RowEdit.reachTy_induction (fun x u => (x, ObjKind.frozen, u) ∈ H ∧ B x) ?_ ?_ found
-  · intro q _ x t u get addr names
+    (found : RowEdit.FrozenOccurrence tc s rt o T) : (o, ObjKind.frozen, T) ∈ H ∧ B o := by
+  refine RowEdit.FrozenOccurrence.prove (fun x u => (x, ObjKind.frozen, u) ∈ H ∧ B x) ?_ ?_ found
+  · intro q x t u get addr names
     obtain ⟨object, handle⟩ := frozenType_object names
     obtain ⟨_, root, there⟩ := address_held addr get
     exact ⟨(declared _ _ root).read there get x (.frozen, u)
@@ -360,6 +360,13 @@ theorem reach_listed [DecidableEq Ty] {H : List (ObjId × ObjKind × Ty)} {rt : 
       rfl
     exact ⟨inner x t listed y (.frozen, u) ⟨l, e, get, (walk_owned whole tc t l).trans ty, handle, object⟩,
       named _ y get⟩
+
+theorem reach_listed [DecidableEq Ty] {H : List (ObjId × ObjKind × Ty)} {rt : Root → Option Ty} {hs : List Place}
+    {o : ObjId} {T : Ty} (B : ObjId → Prop) (declared : ∀ r t, rt r = some t → Good tc H s r t)
+    (inner : ∀ x t, (x, ObjKind.frozen, t) ∈ H → Good tc H s (.frozen x) t)
+    (named : ∀ q x, s.get? q = some (.owned (.handle x)) → B x)
+    (found : RowEdit.reachTy tc s rt hs (.frozen o) = some T) : (o, ObjKind.frozen, T) ∈ H ∧ B o := by
+  exact occurrence_listed B declared inner named (.of_reachTy found)
 
 end HandleTypes
 

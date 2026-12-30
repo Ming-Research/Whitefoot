@@ -815,10 +815,10 @@ even at a store between two accesses. -/
 theorem FrozenContentsFit.of_no_handles {env : Env} {m : Machine P}
     (none_ : ∀ t, tc.frozenType t = none) : FrozenContentsFit c env tc prog nodeOf m := by
   have fit : ∀ (rt : Root → Option Ty) (s : Store), FrozenFits tc rt s := by
-    intro rt s hs o T found
+    intro rt s o T found
     exfalso
-    refine RowEdit.reachTy_induction (fun _ _ => False) ?_ (fun _ _ h => h.elim) found
-    intro _ _ _ t _ _ _ object
+    refine RowEdit.FrozenOccurrence.prove (fun _ _ => False) ?_ (fun _ _ h => h.elim) found
+    intro _ _ t _ _ _ object
     rw [none_ t] at object
     cases object
   exact ⟨fun _ _ _ => fit _ _, fun _ _ _ _ _ _ _ => fit _ _⟩

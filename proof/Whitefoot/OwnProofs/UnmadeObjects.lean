@@ -62,7 +62,7 @@ theorem AbsentAt.cut (h : AbsentAt R o m) {sid : StrandId} {st : Strand P} {f : 
     (typed : RowEdit.reachTy R.tc u (R.run.rootTy st.frames u) hs (.frozen x) = some t) : x ≠ o := by
   intro eq
   subst o
-  obtain ⟨_, present, _⟩ := h.facts.frozen.2 sid st f run n u atCut hs x t typed
+  obtain ⟨_, present, _⟩ := (h.facts.frozen.2 sid st f run n u atCut).of_reachTy hs x t typed
   have gone := (h.empty x ((life_none m x).mpr h.missing)).1
   rw [RowEdit.frozen_root (rowStoreBefore_frozen atCut) x, gone] at present
   cases present

@@ -1881,7 +1881,7 @@ theorem CheckedCall.argumentBefore
   refine ⟨_, z, ⟨fun r nf => ?_, held, formed, walk, lengths, fresh, keys, starts, fun o T top => ?_, fun side => ?_⟩⟩
   · rw [← spanTypes (d := d) (callBeginsNothing (d := d) last callee) eval.first]
     exact d.toRowRun.typesIn_of nf
-  · obtain ⟨w, value, fit⟩ := RowDone.contentsAt (d := d) snapshot eval.first.within _ o T top
+  · obtain ⟨w, value, fit⟩ := (RowDone.contentsAt (d := d) snapshot eval.first.within).of_reachTy _ o T top
     exact ⟨w, (RowEdit.frozen_root same o).symm.trans value, fit⟩
   · obtain ⟨o, root⟩ : ∃ o, (RowOperands.anchor z).root = .frozen o := by
       have side : (RowOperands.anchor z).root.isFrozen = true := by cases z <;> exact side

@@ -200,18 +200,16 @@ theorem PrefixHandleOrigins.transfer {C Ty : Type} [Code C P] [DecidableEq Ty]
     (nested : ∀ x t, A x t → ∀ v, m.store.root? (.frozen x) = some (.owned v) →
       ∀ l y e w, v.at? l = some (.handle y) → typeAtPath R.tc t v l = some e →
         R.tc.frozenType e = some w → A y w)
-    {hs : List Place} {o : ObjId} {t : Ty}
-    (found : RowEdit.reachTy R.tc u (stackRootTy R.prog R.nodeOf st.frames u) hs (.frozen o) = some t) : A o t := by
-  refine RowEdit.reachTy_induction A ?_ ?_ found
-  · intro q _ x a w get addr ty
-    have head : RowEdit.handleHead R.tc u (stackRootTy R.prog R.nodeOf st.frames u) q = some (x, w) := by
-      simp [RowEdit.handleHead, get, addr, ty]
+    {o : ObjId} {t : Ty}
+    (found : RowEdit.FrozenOccurrence R.tc u (stackRootTy R.prog R.nodeOf st.frames u) o t) : A o t := by
+  induction found with
+  | @head q x w head =>
     rcases origins s st f run n u cut q x w head with ⟨p, h⟩ | ⟨i, b, root, _, _, named, h⟩
     · exact entry p x w h
     · exact opened i b named q x w root h
-  · intro x a prior v root
+  | nested _ root get addr ty prior =>
     rw [RowEdit.frozen_root (rowStoreBefore_frozen cut)] at root
-    exact nested x a prior v root
+    exact nested _ _ prior _ root _ _ _ _ get addr ty
 
 /-- A binding adds a trace record without consuming a static access. -/
 theorem RowAdvance.one_access {r : StrandReach} {row next : Row P} {s t : Store}

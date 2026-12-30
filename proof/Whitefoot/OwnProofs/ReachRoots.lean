@@ -196,9 +196,9 @@ theorem fits_moved (same : u.frozenRoots = s.frozenRoots)
     (roots : ∀ r, (rt r).isSome = true → u.root? r = s.root? r) (types : rt' = rt) (fits : FrozenFits tc rt s) :
     FrozenFits tc rt' u := by
   subst types
-  intro hs o T top
-  have heads : ∀ q ∈ hs, handleHead tc u rt' q = handleHead tc s rt' q := by
-    intro q _
+  intro o T top
+  have heads : ∀ q, handleHead tc u rt' q = handleHead tc s rt' q := by
+    intro q
     cases typed : rt' q.root with
     | some t => exact handleHead_root (roots _ (by rw [typed]; rfl)) rfl
     | none =>
@@ -208,8 +208,12 @@ theorem fits_moved (same : u.frozenRoots = s.frozenRoots)
         simp only [Option.bind_none]
         split <;> first | rfl | (rename_i h; cases h)
       rw [none_, none_]
-  rw [reachTy_kept same heads fun _ => rfl] at top
-  obtain ⟨v, value, fit⟩ := fits hs o T top
+  have prior : FrozenOccurrence tc s rt' o T := by
+    induction top with
+    | @head q _ _ h => exact .head (q := q) ((heads q).symm.trans h)
+    | nested _ root get addr ty ih =>
+      exact .nested ih ((frozen_root same _).symm.trans root) get addr ty
+  obtain ⟨v, value, fit⟩ := fits o T prior
   exact ⟨v, (frozen_root same o).trans value, fit⟩
 
 variable [DecidableEq Ty] {want : Ty} {q : Place}

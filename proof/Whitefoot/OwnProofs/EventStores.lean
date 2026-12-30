@@ -802,7 +802,7 @@ theorem place_value (En : d.Entered) (H : Holds d a s prior) (U : Judges d.conte
       exact ⟨_, rfl⟩
     obtain ⟨T, top⟩ := written.rooted
     rw [frozen] at top
-    obtain ⟨v, value, fit⟩ := contents nf _ o T top
+    obtain ⟨v, value, fit⟩ := (contents nf).of_reachTy _ o T top
     have whole : u.get? ⟨.frozen o, []⟩ = some (.owned v) := by simp [Store.get?, value]
     exact fits_at law (.inl (at_root top)) (RowHeldFit.holdsFit_mk (k := v.size + 1) whole
       (by simpa [exemptUnder, fitsTy] using fit))
