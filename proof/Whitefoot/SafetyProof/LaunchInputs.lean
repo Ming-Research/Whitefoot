@@ -1,3 +1,5 @@
+import Whitefoot.OwnProofs.FrameKept
+import Whitefoot.OwnProofs.Overlap
 import Whitefoot.MemberSteps
 import Whitefoot.CallProof.Beginnings
 import Whitefoot.ConcurrencyProof.FrameReach
@@ -229,6 +231,50 @@ theorem HolderHistory.lookup {x : String} {act : ActId} {v : Held}
     exact ⟨same.trans h.1, h.2⟩
 
 #print axioms HolderHistory.lookup
+
+namespace HolderHistory
+
+variable {x : String} {act : ActId} {v : Held}
+
+theorem waiting {T : Type} [DecidableEq T] {limits : StoreEdits.Limits} {tc : TypeCells T}
+    {val : Valuation} {rt rt' : Root → Option T} {body : Body T} {a : AState T}
+    {L L' : List Place} (history : HolderHistory code env ms x j act v)
+    (carry : WaitingKept.Carries limits tc val rt rt' (ms j).store (ms (j+1)).store
+      (ms j).trace (ms (j+1)).trace body act a L L')
+    (ref : ReferenceNames.MayHoldRef body x) : HolderHistory code env ms x (j+1) act v :=
+  history.keep (carry.same (carry.ref_dead ref))
+
+theorem retire {other : ActId} (history : HolderHistory code env ms x j act v)
+    (different : act ≠ other) (drop : (ms (j+1)).store = (ms j).store.dropActivation other) :
+    HolderHistory code env ms x (j+1) act v := by
+  apply history.keep
+  rw [drop]
+  exact FrameStep.root?_drop_other _ _ fun _ eq => different (Root.binding.inj eq).1
+
+theorem localStep (history : HolderHistory code env ms x j act v)
+    (same : PlaceAgrees (ms j).store (ms (j+1)).store (Place.binding act x)) :
+    HolderHistory code env ms x (j+1) act v :=
+  history.keep (same.2 _ (ov_covers_refl _)).symm
+
+theorem ordered {fs : List (Frame SourcePt)} (history : HolderHistory code env ms x j act v)
+    (reach : Reaches code env (Machine.start code) (ms j))
+    (live : act ∈ (ms j).store.acts)
+    (running : Launch.Running code env (ms j) st g fs (ms j).store [] (.overlap es cs q))
+    (choice : env.overlap g.origin ((ms j).counts g.origin).sites = false)
+    (step : stepBy code env (ms j) st.id = some (ms (j+1))) :
+    HolderHistory code env ms x (j+1) act v := by
+  have ok := Launch.reachedValid reach
+  apply history.localStep
+  apply (Launch.orderedLaunch ok running choice step).1.agrees
+  intro index _ name
+  exact Launch.Running.apart ok running (r := .binding act x)
+    (by simp [Store.rootExists, live]) (Nat.le_add_right _ index) name
+
+end HolderHistory
+
+#print axioms HolderHistory.waiting
+#print axioms HolderHistory.retire
+#print axioms HolderHistory.ordered
 
 /-- Construct the copy edge at the instant the ordered member is installed.
 The index counts emitted records, including those of preceding frames. -/
