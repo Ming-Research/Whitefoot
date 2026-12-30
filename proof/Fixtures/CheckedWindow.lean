@@ -219,7 +219,7 @@ private theorem at_caller :
     (rt := rt) typed lawful formed listed positions captures operands
   rw [targets] at parts
   exact direct_apart (σ := setting reads) (sig := signature reads) (params := roots reads)
-    (m := machine filled) apart paths parts
+    (m := machine filled) apart.toComparedPathsApart paths parts
 
 theorem direct_entry : comparedApart (setting reads) (signature reads) arrival.entry
     (entryFrame (setting reads) (signature reads) arrival).roots = true := by

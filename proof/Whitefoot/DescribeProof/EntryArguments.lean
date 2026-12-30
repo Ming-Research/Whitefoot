@@ -370,8 +370,7 @@ private theorem direct_effect (paths : DirectPaths r m fr fn i site actual o v c
 
 /-- Compare the actual observations from the caller's judgment without
 requiring an overlap state at the entry of the supplied definition. -/
-theorem direct_apart {passed : List (String × Held)}
-    (judged : ArgumentsApart r m fr fn i site actual passed)
+theorem direct_apart (judged : ComparedPathsApart r m fr fn i site actual)
     (paths : DirectPaths r m fr fn i site actual o v ch targets)
     (parts : ∃ ps, comparisonParts σ sig m.store params = some ps ∧
       ∀ a ∈ ps, EntryApart.ArgumentOrigin actual o v m.store targets a) :
@@ -442,7 +441,7 @@ theorem direct_installed {passed : List (String × Held)} {tyOf : T → σ.Ty}
     comparedApart σ sig arrival.entry (entryFrame σ sig arrival).roots = true := by
   have parts := supplied_parts (σ := σ) (sig := sig) (params := params) (rt := rt)
     (argumentsTyped_of_laws laws) lawful formed regions positions captures operands
-  have result := direct_apart (σ := σ) (sig := sig) (params := params) judged paths parts
+  have result := direct_apart (σ := σ) (sig := sig) (params := params) judged.toComparedPathsApart paths parts
   unfold comparedApart at result ⊢
   rw [← installed, ← moves]
   exact result
