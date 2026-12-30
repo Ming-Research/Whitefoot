@@ -1,3 +1,6 @@
+import Whitefoot.OwnProofs.CallFill
+import Whitefoot.ConcurrencyProof.MemberHandles
+import Whitefoot.OwnProofs.RowEntriesTyped
 import Whitefoot.OwnProofs.Consequences
 import Whitefoot.OwnProofs.ConstantsKept
 
@@ -258,6 +261,102 @@ private theorem single_not_range {p : RPlace Ty}
 variable {val : Valuation} {act : ActId} {b : Body Ty} {p : RPlace Ty}
   {pr : Query Ty → Bool} {n : Nat} {sel out : Sel}
 
+/-- A prefix only needs an address derivation when a handle actually
+lies at or below it. Vacant fields and scalar descriptor words impose
+no obligation. -/
+private def RouteAt (tc : TypeCells Ty) (st : Store) (rt : Root → Option Ty)
+    (t : Ty) (q : Place) : Prop :=
+  ∀ l o, st.get? (q.below l) = some (.owned (.handle o)) →
+    EntriesTyped.SupportedRoute tc st rt q t
+
+private def Routed (tc : TypeCells Ty) (st : Store) (rt : Root → Option Ty)
+    (t : Ty) : Sel → Prop
+  | .one q => RouteAt tc st rt t q
+  | .elems _ es => ∀ e, tc.elem t = some e → ∀ q ∈ es, RouteAt tc st rt e q
+
+variable {rt : Root → Option Ty}
+
+private theorem first_child {i : Nat} {tail : Path} {o : ObjId}
+    (found : st.get? (q.below (i :: tail)) = some (.owned (.handle o))) :
+    ∃ w, st.get? (q.below [i]) = some (.owned w) := by
+  have below : st.get? ((q.below [i]).below tail) = some (.owned (.handle o)) := by
+    simpa [Place.below] using found
+  cases tail with
+  | nil => exact ⟨_, by simpa [Place.below] using below⟩
+  | cons => exact EntriesTyped.get_owned_of_below (by simp) below
+
+private theorem route_child {i : Nat} {tail : Path}
+    (hf : FitsIfPresent tc st t q) (source : RouteAt tc st rt t q)
+    (step : ∀ heap tag ps, st.get? q = some (.owned (.agg heap tag ps)) →
+      tc.primitive t = false → tc.handle t = false →
+      RowEdit.route tc st q t (i :: tail) = some e) :
+    RouteAt tc st rt e (q.below (i :: tail)) := by
+  intro l o found
+  have atParent : st.get? (q.below (i :: (tail ++ l))) = some (.owned (.handle o)) := by
+    simpa only [Place.below, List.append_assoc, List.cons_append] using found
+  obtain ⟨w, read⟩ := first_child atParent
+  obtain ⟨heap, tag, ps, get, _⟩ := parent_of_child hf read
+  obtain ⟨n, fit⟩ := hf _ get
+  cases n with
+  | zero => cases fit
+  | succ n =>
+    simp only [fitsF, show ([] : List Path).contains [] = false from rfl,
+      Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, Bool.not_eq_true'] at fit
+    exact (source _ _ atParent).extend (step heap tag ps get fit.1.1.1 fit.1.1.2)
+
+private theorem route_slots [DecidableEq Ty] {a : StepR Ty}
+    (slot : a.isSlot = true) (he : tc.elem t = some e)
+    (hf : Selected tc st t p.steps.getLast? sel) (source : Routed tc st rt t sel)
+    (next : selStep tc val st sel a = some out) :
+    ∀ z ∈ out.places, RouteAt tc st rt e z := by
+  intro z mem
+  cases sel with
+  | one q =>
+    have member : z ∈ ovPlaces (selStep tc val st (.one q) a) := by rw [next]; exact mem
+    obtain ⟨k, rfl⟩ := ov_one_slot_below slot member
+    apply route_child (tail := [k]) hf.1 source
+    intro heap tag ps _ prim handle
+    simp [RowEdit.route, prim, handle, he]
+  | elems base es =>
+    apply source e he z
+    cases a with
+    | index u i =>
+      simp only [selStep] at next
+      obtain ⟨r, get, eq⟩ := Option.map_eq_some_iff.mp next
+      subst out
+      have eq : z = r := by simpa [Sel.places] using mem
+      exact eq.symm ▸ List.mem_of_getElem? get
+    | range u lo hi =>
+      simp only [selStep] at next
+      split at next
+      · cases next
+      cases next
+      exact List.mem_of_mem_drop (List.mem_of_mem_take mem)
+    | measure | deref | content | field | payload => cases slot
+    | _ => cases next
+
+private theorem route_index [DecidableEq Ty] {a : StepR Ty}
+    (slot : a.isSlot = true) (he : tc.elem t = some e)
+    (hf : Selected tc st t p.steps.getLast? sel) (source : Routed tc st rt t sel)
+    (next : selStep tc val st sel a = some out)
+    (single : ∀ b es, out ≠ .elems b es) : Routed tc st rt e out := by
+  cases out with
+  | one q => exact route_slots slot he hf source next q (by simp [Sel.places])
+  | elems b es => exact (single b es rfl).elim
+
+private theorem route_range [DecidableEq Ty] {a : StepR Ty}
+    (slot : a.isSlot = true) (he : tc.elem t = some e)
+    (hf : Selected tc st t p.steps.getLast? sel) (source : Routed tc st rt t sel)
+    (next : selStep tc val st sel a = some out)
+    (many : ∀ q, out ≠ .one q) : Routed tc st rt t out := by
+  cases out with
+  | one q => exact (many q rfl).elim
+  | elems b es =>
+    intro u eq
+    rw [he] at eq
+    cases eq
+    exact route_slots slot he hf source next
+
 /-- Only a single storage place uses the type carried on the step.
 Already selected elements can be indexed or sliced with any such tag. -/
 private theorem slot_type [DecidableEq Ty] {s : StepR Ty} {u : Ty}
@@ -515,8 +614,9 @@ private theorem advance {s : StepR Ty} {u : Ty} {i : Sym}
     (hp : b.placeTy tc (p.take n) = some t)
     (hc : concretize tc val st act (p.take n) = some sel)
     (hf : Selected tc st t (p.take n).steps.getLast? sel)
+    (frozen : FrozenFits tc rt st) (source : Routed tc st rt t sel)
     (next : selStep tc val st sel s = some out) :
-    ∃ e, stepTy tc t s = some e ∧ Selected tc st e (some s) out := by
+    ∃ e, stepTy tc t s = some e ∧ Selected tc st e (some s) out ∧ Routed tc st rt e out := by
   have hn := List.mem_range.mpr (List.getElem?_eq_some_iff.mp hs).1
   have hb := List.all_eq_true.mp bounds n hn
   have hv := List.all_eq_true.mp variants n hn
@@ -524,22 +624,53 @@ private theorem advance {s : StepR Ty} {u : Ty} {i : Sym}
   cases s with
   | deref => exact absurd rfl nd
   | field j =>
-    apply field_step (p := p.take n) _ hf next
-    simpa only [slotStepTyped, hp, hs] using ht
+    have field : fieldStepTyped tc t (.field j) = true := by
+      simpa only [slotStepTyped, hp, hs] using ht
+    obtain ⟨e, he, fit⟩ := field_step (p := p.take n) field hf next
+    refine ⟨e, he, fit, ?_⟩
+    cases sel with
+    | elems => cases next
+    | one q =>
+      cases next
+      simp [fieldStepTyped] at field
+      apply route_child (tail := []) hf.1 source
+      intro heap tag ps get prim handle
+      change (tc.fields t)[j]? = some e at he
+      simp [RowEdit.route, prim, handle, field.1.1, get, partTy, field.2, he]
   | payload v j =>
-    apply payload_step _ hc hf (sound _ hv) next
-    simpa only [slotStepTyped, hp, hs] using ht
+    have field : fieldStepTyped tc t (.payload v j) = true := by
+      simpa only [slotStepTyped, hp, hs] using ht
+    have active : (Query.variant (p.take n) v).holds tc val st act = true := sound _ hv
+    obtain ⟨e, he, fit⟩ := payload_step field hc hf active next
+    refine ⟨e, he, fit, ?_⟩
+    cases sel with
+    | elems => cases next
+    | one q =>
+      cases next
+      simp [fieldStepTyped] at field
+      apply route_child (tail := []) hf.1 source
+      intro heap tag ps get prim handle
+      have eq : tag = v := by simpa [Query.holds, hc, get] using active
+      subst tag
+      change (tc.variants t)[v]?.bind (fun fs => fs[j]?) = some e at he
+      obtain ⟨fs, fields, atField⟩ := Option.bind_eq_some_iff.mp he
+      cases variants : tc.variants t with
+      | nil => simp [variants] at fields
+      | cons x xs =>
+        rw [variants] at fields
+        simp [RowEdit.route, prim, handle, field.1, get, partTy, variants, fields, atField]
   | key j =>
     cases sel with
     | elems => cases next
     | one q =>
       simp only [slotStepTyped, hp, hs, Bool.and_eq_true] at ht
       obtain ⟨e, he⟩ := Option.isSome_iff_exists.mp ht.1.2
+      have routes := route_slots (a := .key j) (p := p.take n) rfl he hf source next
       simp only [selStep] at next
       split at next <;> try contradiction
       rename_i hg
       cases next
-      exact ⟨e, he, (key_fit hf.1 he ht.1.1 hg (val j)).ifPresent, trivial⟩
+      exact ⟨e, he, ⟨(key_fit hf.1 he ht.1.1 hg (val j)).ifPresent, trivial⟩, routes _ (.head _)⟩
   | keys => simp [slotStepTyped, hp, hs] at ht
   | index a j =>
     obtain ⟨e, he, tag⟩ := slot_type (u := a) ht hs rfl hp hf
@@ -549,7 +680,21 @@ private theorem advance {s : StepR Ty} {u : Ty} {i : Sym}
       cases hseg : tc.segmented t with
       | false => rfl
       | true => simp [slotStepTyped, hp, hs, hr, hseg] at ht
-    exact ⟨e, he, index_step law he tag seg hc hf (sound _ hb) next⟩
+    refine ⟨e, he, index_step law he tag seg hc hf (sound _ hb) next, ?_⟩
+    apply route_index (a := .index a j) (p := p.take n) rfl he hf source next
+    rintro base es rfl
+    cases sel with
+    | elems =>
+      simp only [selStep] at next
+      obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.mp next
+      cases eq
+    | one q =>
+      cases hd : descriptor st q with
+      | none => simp [selStep, hd] at next
+      | some d =>
+        obtain ⟨len, head, cap⟩ := d
+        rw [ov_sel_index hd] at next
+        cases next
   | range a lo hi =>
     obtain ⟨e, he, tag⟩ := slot_type (u := a) ht hs rfl hp hf
     have seg : ∀ q, sel = .one q → tc.segmented t = false := by
@@ -558,7 +703,10 @@ private theorem advance {s : StepR Ty} {u : Ty} {i : Sym}
       cases hseg : tc.segmented t with
       | false => rfl
       | true => simp [slotStepTyped, hp, hs, hr, hseg] at ht
-    exact ⟨t, rfl, range_step law he tag seg hc hf (sound _ hb) next⟩
+    have fit := range_step law he tag seg hc hf (sound _ hb) next
+    refine ⟨t, rfl, fit, route_range (a := .range a lo hi) (p := p.take n) rfl he hf source next ?_⟩
+    rintro q rfl
+    exact fit.2
   | page a k =>
     obtain ⟨e, he, tag⟩ := slot_type (u := a) ht hs rfl hp hf
     have seg : ∀ q, sel = .one q → tc.segmented t = false := by
@@ -566,27 +714,51 @@ private theorem advance {s : StepR Ty} {u : Ty} {i : Sym}
       cases hseg : tc.segmented t with
       | false => rfl
       | true => simp [slotStepTyped, hp, hs, hseg] at ht
-    exact ⟨t, rfl, page_step (p := p.take n) law he tag seg hf next⟩
+    have fit := page_step (p := p.take n) law he tag seg hf next
+    refine ⟨t, rfl, fit, route_range (a := .page a k) (p := p.take n) rfl he hf source next ?_⟩
+    rintro q rfl
+    exact fit.2
   | segAll a =>
     obtain ⟨e, he, tag⟩ := slot_type (u := a) ht hs rfl hp hf
     have seg : tc.segmented t = true := by
       cases hseg : tc.segmented t with
       | true => rfl
       | false => simp [slotStepTyped, hp, hs, hseg] at ht
-    exact ⟨t, rfl, all_step (p := p.take n) law he tag seg hf next⟩
+    have fit := all_step (p := p.take n) law he tag seg hf next
+    refine ⟨t, rfl, fit, route_range (a := .segAll a) (p := p.take n) rfl he hf source next ?_⟩
+    rintro q rfl
+    exact fit.2
   | segment a j =>
     obtain ⟨e, he, tag⟩ := slot_type (u := a) ht hs rfl hp hf
     have seg : tc.segmented t = true := by
       cases hseg : tc.segmented t with
       | false => simp [slotStepTyped, hp, hs, hseg] at ht
       | true => rfl
-    exact ⟨t, rfl, segment_step (p := p.take n) law he tag seg hf next⟩
+    have fit := segment_step (p := p.take n) law he tag seg hf next
+    refine ⟨t, rfl, fit, route_range (a := .segment a j) (p := p.take n) rfl he hf source next ?_⟩
+    rintro q rfl
+    exact fit.2
   | part a w =>
     have bad : namesPart p = true :=
       List.any_eq_true.mpr ⟨.part a w, List.mem_iff_getElem?.mpr ⟨n, hs⟩, rfl⟩
     rw [parts] at bad
     cases bad
-  | content => sorry
+  | content =>
+    cases sel with
+    | elems => cases next
+    | one q =>
+      simp only [slotStepTyped, hp, hs, Bool.and_eq_true] at ht
+      obtain ⟨u, kind⟩ := Option.isSome_iff_exists.mp ht.1
+      have present : ∃ o, st.get? q = some (.owned (.handle o)) := by
+        simp only [selStep] at next
+        split at next
+        · exact ⟨_, by assumption⟩
+        · cases next
+      obtain ⟨o, get⟩ := present
+      have route := source [] o (by simpa [Place.below] using get)
+      obtain ⟨z, v, rfl, child, found, fit⟩ := route.content frozen kind next
+      have held : Fits tc st u z := ⟨v, v.size + 1, found, fit⟩
+      exact ⟨u, kind, ⟨held.ifPresent, trivial⟩, fun _ _ _ => child⟩
   | measure m =>
     have endAt : n + 1 = p.steps.length := by
       simp only [slotStepTyped, hp, hs, measureStepTyped, Bool.and_eq_true] at ht
@@ -597,10 +769,10 @@ private theorem advance {s : StepR Ty} {u : Ty} {i : Sym}
     rw [eq, last_step] at last
     cases last
 
-private def PrefixFits (tc : TypeCells Ty) (b : Body Ty) (val : Valuation)
+private def PrefixFits (tc : TypeCells Ty) (rt : Root → Option Ty) (b : Body Ty) (val : Valuation)
     (st : Store) (act : ActId) (p : RPlace Ty) : Prop :=
   ∀ sel, concretize tc val st act p = some sel →
-    ∃ t, b.placeTy tc p = some t ∧ Selected tc st t p.steps.getLast? sel
+    ∃ t, b.placeTy tc p = some t ∧ Selected tc st t p.steps.getLast? sel ∧ Routed tc st rt t sel
 
 omit [DecidableEq Ty] in
 theorem append_type {s : StepR Ty} (hp : b.placeTy tc p = some t)
@@ -625,10 +797,11 @@ private theorem follow {k : Nat} {u : Ty} {i : Sym}
     (bounds : boundedIn pr p = true) (variants : variantsProved pr p = true)
     (parts : namesPart p = false)
     (typed : ∀ n, n < p.steps.length → slotStepTyped tc b p n = true)
-    (start : PrefixFits tc b val st act (p.take k))
+    (frozen : FrozenFits tc rt st)
+    (start : PrefixFits tc rt b val st act (p.take k))
     (nd : ∀ n, k ≤ n → p.steps[n]? ≠ some .deref)
     (d : Nat) (le : k + d ≤ p.steps.length) :
-    PrefixFits tc b val st act (p.take (k + d)) := by
+    PrefixFits tc rt b val st act (p.take (k + d)) := by
   induction d with
   | zero => exact start
   | succ d ih =>
@@ -644,11 +817,11 @@ private theorem follow {k : Nat} {u : Ty} {i : Sym}
     | none => rw [hp] at hc; cases hc
     | some sel =>
       rw [hp] at hc
-      obtain ⟨t, ht, hf⟩ := ih (Nat.le_of_lt lt) sel hp
+      obtain ⟨t, ht, hf, source⟩ := ih (Nat.le_of_lt lt) sel hp
       have hn : s ≠ .deref := by
         rintro rfl
         exact nd _ (Nat.le_add_right _ _) hs
-      obtain ⟨e, he, fit⟩ := advance law sound last bounds variants parts (typed _ lt) hs hn ht hp hf
+      obtain ⟨e, he, fit⟩ := advance law sound last bounds variants parts (typed _ lt) hs hn ht hp hf frozen source
         (out := out) hc
       refine ⟨e, append_type ht he, ?_⟩
       simp only [RPlace.extend, last_step]
@@ -665,12 +838,163 @@ private theorem deref_root (ht : slotStepTyped tc b p n = true)
     cases hr : p.root <;> simp [slotStepTyped, hs, h, hr] at ht ⊢
     exact ht
 
-private theorem reference_start {x : String} {trace : History} {rootTy : Root → Option Ty}
+/-- The actual saved argument and the current reference binding have
+different names. Their selectors can also be empty at an external entry. -/
+private def BindingRoutes (tc : TypeCells Ty) (st : Store) (rt : Root → Option Ty)
+    (act : ActId) (x : String) (t : Ty) : Prop :=
+  ∀ h, st.root? (.binding act x) = some h →
+    ∀ sel, h.sel? = some sel → Selected tc st t none sel → Routed tc st rt t sel
+
+private structure InitialRoutes (tc : TypeCells Ty) (st : Store) (rt : Root → Option Ty)
+    (b : Body Ty) (act : ActId) (a : AState Ty) : Prop where
+  own : ∀ x u, b.decl? x = some (u, .own) → rt (.binding act x) = some u
+  constant : ∀ x l o, st.get? ((⟨.constant x, []⟩ : Place).below l) ≠ some (.owned (.handle o))
+  holder : ∀ h ∈ a.holders, h.invalid = none → ∀ u, b.decl? h.name = some (u, .ref) →
+    BindingRoutes tc st rt act h.name u
+  entry : ∀ x u, (x, u, BindMode.ref) ∈ b.params → b.inRow x = true →
+    BindingRoutes tc st rt act (entryName x) u
+
+private def StaticBare (s : Store) : Prop :=
+  ∀ x l o, s.get? ((⟨.constant x, []⟩ : Place).below l) ≠ some (.owned (.handle o))
+
+omit [DecidableEq Ty] in
+private theorem static_bare {C P : Type} [Code C P] {R : SeqRun C P Ty}
+    {m : Machine P} (at_ : R.At m) : StaticBare m.store := by
+  intro x l o found
+  obtain ⟨v, root, sub⟩ := rel_get?_owned (r := .constant x) (path := l) found
+  rw [at_.constants x] at root
+  rcases Machine.start_root?_some root with entry | ⟨_, w, mem, _, same⟩
+  · exact entry.ne_constant x rfl
+  · have no := Owned.handles_nil_of_releaseWork (Code.releaseWork_of_mem mem)
+    have eq := Held.owned.inj same
+    subst w
+    have has := path_handles sub (show o ∈ (Owned.handle o).handles from .head _)
+    rw [no] at has
+    cases has
+
+private theorem route_typed (plain : StaticBare st) (typed : typedAt tc st rt t q = true)
+    (external : q.root.isFrozen = true → RouteAt tc st rt t q) :
+    RouteAt tc st rt t q := by
+  cases frozen : q.root.isFrozen with
+  | true => exact external frozen
+  | false =>
+    by_cases nc : ∀ c, q.root ≠ .constant c
+    · have addr := CallFill.address_of_typed nc (RowEdit.typedAt_some nc frozen typed) typed
+      unfold RowEdit.addressTy at addr
+      obtain ⟨u, decl, path⟩ := Option.bind_eq_some_iff.mp addr
+      exact fun _ _ _ => ⟨u, .inl decl, path⟩
+    · obtain ⟨c, eq⟩ := Classical.not_forall.mp nc
+      have root : q.root = .constant c := Classical.byContradiction eq
+      intro l o found
+      apply False.elim
+      apply plain c (q.path ++ l) o
+      obtain ⟨r, path⟩ := q
+      change r = .constant c at root
+      subst r
+      exact found
+
+omit [DecidableEq Ty] in
+private theorem route_word (law : LawfulCells tc) (fit : FitsIfPresent tc st tc.word q) :
+    RouteAt tc st rt tc.word q := by
+  intro l o found
+  obtain ⟨_, _, _, _, _, prim, word, _⟩ := law
+  have no := (prim tc.word word).1
+  cases l with
+  | nil =>
+    have get : st.get? q = some (.owned (.handle o)) := by simpa [Place.below] using found
+    obtain ⟨n, ok⟩ := fit _ get
+    cases n <;> simp [fitsF, no] at ok
+  | cons i tail =>
+    obtain ⟨_, read⟩ := first_child found
+    obtain ⟨_, _, _, get, _⟩ := parent_of_child fit read
+    obtain ⟨n, ok⟩ := fit _ get
+    cases n <;> simp [fitsF, word] at ok
+
+private def FrozenBinding (tc : TypeCells Ty) (st : Store) (rt : Root → Option Ty)
+    (act : ActId) (x : String) (t : Ty) : Prop :=
+  ∀ h, st.root? (.binding act x) = some h →
+    match h with
+    | .ref q _ => q.root.isFrozen = true → EntriesTyped.SupportedPosition tc st rt t (.one q)
+    | .range base es _ => (base.root.isFrozen = true ∨ ∃ q ∈ es, q.root.isFrozen = true) →
+        EntriesTyped.SupportedPosition tc st rt t (.elems base es)
+    | _ => True
+
+private theorem binding_routes {x : String} (law : LawfulCells tc) (plain : StaticBare st)
+    (typed : bindingTyped tc st rt act t x = true ∨ bindingWord tc st rt act t x = true)
+    (external : FrozenBinding tc st rt act x t) : BindingRoutes tc st rt act x t := by
+  intro h get sel matchSel fit
+  have support := external h get
+  cases h with
+  | owned => cases matchSel
+  | ref q ks =>
+    cases matchSel
+    simp only [bindingTyped, bindingWord, get] at typed
+    rcases typed with addr | word
+    · apply route_typed plain addr
+      intro frozen
+      rcases support frozen with route | ⟨word, _⟩
+      · exact fun _ _ _ => route
+      · subst t
+        exact route_word law fit.1
+    · have eq : t = tc.word := beq_iff_eq.mp (Bool.and_eq_true_iff.mp word).1
+      subst t
+      exact route_word law fit.1
+  | range base es ks =>
+    cases matchSel
+    intro u elem q mem
+    have all : es.all (typedAt tc st rt u) = true := by
+      simpa only [bindingTyped, bindingWord, get, elem, Bool.false_eq_true, or_false] using typed
+    apply route_typed plain (List.all_eq_true.mp all q mem)
+    intro frozen
+    obtain ⟨_, e, _, _, decl, routes⟩ := support (.inr ⟨q, mem, frozen⟩)
+    have eq := (EntriesTyped.elem_of_rangeElem decl).symm.trans elem
+    cases eq
+    exact fun _ _ _ => routes q mem
+
+private theorem initial_routes {C P : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P}
+    {strand : Strand P} {f : Frame P} {fn j : Nat} {a : AState Ty}
+    (frames : FramesAgree) (hr : R.runs m strand f fn j) (hb : R.prog[fn]? = some b)
+    (ha : R.stateAt fn j = some a) :
+    InitialRoutes R.tc m.store (R.rootTy strand.frames m.store) b f.act a := by
+  have frame := frameAgrees_running frames hr hb ha
+  have refs : refsTyped R.tc m.store (R.rootTy strand.frames m.store) b f.act a = true := by
+    unfold frameAgrees at frame
+    simp only [Bool.and_eq_true] at frame
+    exact frame.1.2.1.2
+  have plain := static_bare (R := R) hr.1.2.2.1
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := hr.1.1
+  have support : ∀ x u,
+      ((∃ h ∈ a.holders, h.invalid = none ∧ h.name = x ∧ b.decl? x = some (u, .ref)) ∨
+       ∃ y, x = entryName y ∧ (y, u, BindMode.ref) ∈ b.params ∧ b.inRow y = true) →
+      FrozenBinding R.tc m.store (R.rootTy strand.frames m.store) f.act x u := by
+    -- Requires typed support at the specific valid holder or saved argument.
+    sorry
+  unfold refsTyped at refs
+  obtain ⟨entries, holders⟩ := Bool.and_eq_true_iff.mp refs
+  refine ⟨?_, plain, ?_, ?_⟩
+  · intro x u decl
+    obtain ⟨s, run⟩ := hr.2.1
+    obtain ⟨rest, top⟩ := run.2.2.2.2.2
+    simp [SeqRun.rootTy, stackRootTy, top, hr.2.2, hb, decl]
+  · intro h mem valid u decl
+    have typed := List.all_eq_true.mp holders h mem
+    simp [valid, holderTyped, decl] at typed
+    exact binding_routes law plain (typed.imp_right And.right)
+      (support _ _ (.inl ⟨h, mem, valid, rfl, decl⟩))
+  · intro x u mem row
+    obtain ⟨k, get⟩ := List.mem_iff_getElem?.mp mem
+    have typed := List.all_eq_true.mp entries k (List.mem_range.mpr (List.getElem?_eq_some_iff.mp get).1)
+    simp [get, row, argTyped] at typed
+    exact binding_routes law plain (typed.imp_right And.right)
+      (support _ _ (.inr ⟨x, rfl, mem, row⟩))
+
+private theorem reference_start {x : String} {trace : History}
     {a : AState Ty} {j : Nat} {queries : Nat → Query Ty → Bool} {rest : List (StepR Ty)}
-    (frame : frameAgrees tc val st trace rootTy b act [] [] a = true)
+    (routes : InitialRoutes tc st rt b act a)
+    (frame : frameAgrees tc val st trace rt b act [] [] a = true)
     (ref : b.isRef x = true)
     (ready : placeReady (ctxAt tc queries b j) a ⟨.binding x, .deref :: rest⟩) :
-    PrefixFits tc b val st act ⟨.binding x, [.deref]⟩ := by
+    PrefixFits tc rt b val st act ⟨.binding x, [.deref]⟩ := by
   obtain ⟨h, hh, valid⟩ := ready.1 x (by simp [holderOf, ctxAt, ref])
   have eq : h.name = x := by simpa using List.find?_some hh
   obtain ⟨held, ts, hg, targets, _, _, _, fit⟩ :=
@@ -693,14 +1017,17 @@ private theorem reference_start {x : String} {trace : History} {rootTy : Root �
         cases held <;> simp [Held.targets] at targets <;>
           simpa [concretize, rootSel, selStep, read, Held.sel?, Place.binding, Root.isFrozen] using hc
       rw [matchSel] at fit
-      cases sel <;> exact held_selection fit
+      have source := routes.holder h (List.mem_of_find?_eq_some hh) valid
+      rw [eq] at source
+      exact ⟨held_selection fit, source t decl held hg sel matchSel (held_selection fit)⟩
 
 omit [DecidableEq Ty] in
-private theorem entry_start {x : String}
+private theorem entry_start {x : String} {a : AState Ty}
+    (routes : InitialRoutes tc st rt b act a)
     (fit : entryTargetsFit tc st b act [] = true)
     (row : b.inRow x = true)
     (ref : (b.params.find? (·.1 == x)).map (·.2.2) = some .ref) :
-    PrefixFits tc b val st act ⟨.refParam x, []⟩ := by
+    PrefixFits tc rt b val st act ⟨.refParam x, []⟩ := by
   cases h : b.params.find? (·.1 == x) with
   | none => simp [h] at ref
   | some d =>
@@ -713,14 +1040,20 @@ private theorem entry_start {x : String}
     intro sel hc
     change rootSel st act (.refParam x) = some sel at hc
     refine ⟨t, by simp [Body.placeTy, Body.decl?, List.find?_append, h, stepsTy], ?_⟩
-    apply held_selection
-    simpa [row, hc] using he
+    have heldFit : Selected tc st t none sel := held_selection (by simpa [row, hc] using he)
+    refine ⟨heldFit, ?_⟩
+    · cases get : st.root? (.binding act (entryName x)) with
+      | none => simp [rootSel, get] at hc
+      | some held =>
+        refine routes.entry x t (List.mem_of_find?_eq_some h) row held get sel ?_ heldFit
+        cases held <;> simpa [rootSel, get, Held.sel?] using hc
 
 omit [DecidableEq Ty] in
-private theorem constant_start {x : String} {prog : OwnProgram Ty}
+private theorem constant_start {x : String} {prog : OwnProgram Ty} {a : AState Ty}
+    (routes : InitialRoutes tc st rt b act a)
     (fit : constantsHeld tc prog st = true) (hm : b ∈ prog)
     (decl : b.consts.any (·.1 == x) = true) :
-    PrefixFits tc b val st act ⟨.constant x, []⟩ := by
+    PrefixFits tc rt b val st act ⟨.constant x, []⟩ := by
   cases h : b.consts.find? (·.1 == x) with
   | none =>
     obtain ⟨d, hd, hx⟩ := List.any_eq_true.mp decl
@@ -733,18 +1066,20 @@ private theorem constant_start {x : String} {prog : OwnProgram Ty}
     have he := List.all_eq_true.mp (List.all_eq_true.mp fit _ hm) _ (List.mem_of_find?_eq_some h)
     intro sel hc
     cases hc
-    refine ⟨t, by simp [Body.placeTy, h, stepsTy], ?_, trivial⟩
+    refine ⟨t, by simp [Body.placeTy, h, stepsTy], ⟨?_, trivial⟩,
+      fun l o get => (routes.constant x l o get).elim⟩
     intro v hv
     exact ⟨v.size + 1, by simpa [hv, fitsTy] using he⟩
 
-private theorem start {trace : History} {rootTy : Root → Option Ty} {prog : OwnProgram Ty}
+private theorem start {trace : History} {prog : OwnProgram Ty}
     {a : AState Ty} {j : Nat} {queries : Nat → Query Ty → Bool}
-    (frame : frameAgrees tc val st trace rootTy b act [] [] a = true)
+    (routes : InitialRoutes tc st rt b act a)
+    (frame : frameAgrees tc val st trace rt b act [] [] a = true)
     (constants : constantsHeld tc prog st = true) (hm : b ∈ prog)
     (ready : placeReady (ctxAt tc queries b j) a p)
     (root : slotRootTyped b p = true) (nonempty : p.steps ≠ [])
     (typed : ∀ n, n < p.steps.length → slotStepTyped tc b p n = true) :
-    ∃ k, k ≤ p.steps.length ∧ PrefixFits tc b val st act (p.take k) ∧
+    ∃ k, k ≤ p.steps.length ∧ PrefixFits tc rt b val st act (p.take k) ∧
       ∀ n, k ≤ n → p.steps[n]? ≠ some .deref := by
   have deref : ∀ n, p.steps[n]? = some .deref →
       n = 0 ∧ ∃ x, p.root = .binding x ∧ b.isRef x = true :=
@@ -757,12 +1092,12 @@ private theorem start {trace : History} {rootTy : Root → Option Ty} {prog : Ow
   | state x => cases root
   | refParam x =>
     simp only [slotRootTyped, Bool.and_eq_true, beq_iff_eq] at root
-    refine ⟨0, Nat.zero_le _, entry_start fits.2 root.1 root.2, ?_⟩
+    refine ⟨0, Nat.zero_le _, entry_start routes fits.2 root.1 root.2, ?_⟩
     intro n _ h
     obtain ⟨_, x, eq, _⟩ := deref n h
     cases eq
   | constant x =>
-    refine ⟨0, Nat.zero_le _, constant_start constants hm root, ?_⟩
+    refine ⟨0, Nat.zero_le _, constant_start routes constants hm root, ?_⟩
     intro n _ h
     obtain ⟨_, x, eq, _⟩ := deref n h
     cases eq
@@ -795,12 +1130,13 @@ private theorem start {trace : History} {rootTy : Root → Option Ty} {prog : Ow
         subst mode
         simp only [decl] at fit
         exact ⟨t, by simp [Body.placeTy, RPlace.take, decl, stepsTy],
-          (fits_of_no_holes fit).ifPresent, trivial⟩
+          ⟨(fits_of_no_holes fit).ifPresent, trivial⟩,
+          fun _ _ _ => ⟨t, .inl (routes.own x t decl), rfl⟩⟩
     · cases steps with
       | nil => cases hd
       | cons s rest =>
         cases hd
-        refine ⟨1, Nat.succ_le_succ (Nat.zero_le _), reference_start frame ref ready, ?_⟩
+        refine ⟨1, Nat.succ_le_succ (Nat.zero_le _), reference_start routes frame ref ready, ?_⟩
         intro n hn h
         have eq := (deref n h).1
         omega
@@ -808,10 +1144,10 @@ private theorem start {trace : History} {rootTy : Root → Option Ty} {prog : Ow
 omit [DecidableEq Ty] in
 private theorem occupied {u : Ty} {i : Sym}
     (last : p.steps.getLast? = some (.index u i))
-    (h : PrefixFits tc b val st act p)
+    (h : PrefixFits tc rt b val st act p)
     (hc : concretize tc val st act p = some sel) (hq : q ∈ sel.places) :
     st.holds q = true := by
-  obtain ⟨t, _, fit⟩ := h sel hc
+  obtain ⟨t, _, fit, _⟩ := h sel hc
   rw [last] at fit
   cases sel with
   | one r =>
@@ -845,13 +1181,15 @@ theorem noHoleObserved_of_framesAgree (frames : FramesAgree) (ready : FirstEvent
   have ha := Realized.stateAt_of hb ha'
   have frame := frameAgrees_running frames hr hb ha
   have place := ready C P Ty R m st f fn j hr b node a hb hn ha ev hev p hp
+  have routes := initial_routes frames hr hb ha
   obtain ⟨prem, ⟨s, run⟩, point⟩ := hr
-  obtain ⟨real, proves, reached, _, _, constants, _⟩ := prem
+  obtain ⟨real, proves, reached, _, _, constants, passed⟩ := prem
+  have frozen := (passed m reached (.refl m)).frozen.1 run.1.2.2 s st run.2.2.1
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := real
-  obtain ⟨k, le, fit, nderef⟩ := start frame (reached.constantsHeld constants)
+  obtain ⟨k, le, fit, nderef⟩ := start routes frame (reached.constantsHeld constants)
     (List.mem_of_getElem? hb) place root nonempty typed
   have all := follow law (proves m (Or.inr ⟨trivial, rfl⟩) s st f fn j run point _ (KeyVals.refl _)) last bounds variants parts typed
-    fit nderef (p.steps.length - k) (by omega)
+    frozen fit nderef (p.steps.length - k) (by omega)
   rw [Nat.add_sub_of_le le] at all
   have whole : p.take p.steps.length = p := by simp [RPlace.take]
   rw [whole] at all
