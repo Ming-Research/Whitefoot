@@ -497,7 +497,8 @@ theorem written_delivery {R : Reader} {src : SourceProgram} {env : Env} {start :
       actual.waits = waits → Captures sig made.store params →
       ∃ (tyOf : R.BodyTy → (R.setting src).Ty) (o : OverlapAt R.BodyTy), LawfulCells o.tc ∧ SuppliedRegions sig tyOf actual o ∧
         Interpreted (w.realization src) made g fn i site actual sig tyOf o params)
-    (resolve : HostWriteSources (R := R) (src := src) (st.applyAll e.acts) c.info a1 out params) :
+    (resolve : HostWriteSources (R := R) (src := src)
+      st e.acts (R.reading src made earlier s g) inputs c.info a1 out params) :
     ∃ a2 result atEnd,
       StoreKept R src (m :: prior) s made earlier g store events (.host fn args waits dest writes next)
         (st.applyAll e.acts) c.info a1 out a2 params result atEnd ∧

@@ -58,6 +58,19 @@ example {σ : StateSetting} {st : State σ} {v : SValuation} {a : ArrivalAt σ}
   intro _ _ _ other
   exact (other ⟨q, ks, rfl, ordinary, plain, root, empty⟩).elim
 
+-- One selected element supplies a row witness even if the root is dead.
+example {rows : List RowEntry} {d : FormalReads} {h : Held} {q : Place}
+    {root : String} {ks : List Place}
+    (cuts : ∀ p ∈ heldPlaces (.ref q ks), ∃ path, ReferentVersions.BelowCut rows d h p path) :
+    ReferentVersions.Tracked rows (fun _ => False) root d :=
+  HostCalls.tracked_of_places (arg := .ref q ks) (by simp [heldPlaces]) cuts
+
+-- With no elements the very same cut obligation can hold for an empty row.
+example (d : FormalReads) (h : Held) (root : String) (b : RunBase) (ks : List Place) :
+    (∀ p ∈ heldPlaces (.range b [] ks), ∃ path, ReferentVersions.BelowCut [] d h p path) ∧
+      ¬ ReferentVersions.Tracked [] (fun _ => False) root d := by
+  simp [heldPlaces, ReferentVersions.Tracked]
+
 -- An empty range has a base but no element for which to demand a
 -- location. An absent location list also makes the within guard false.
 example {σ : StateSetting} {st : State σ} {v : SValuation} {a : ArrivalAt σ}

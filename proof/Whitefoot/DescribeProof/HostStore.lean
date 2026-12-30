@@ -1,6 +1,7 @@
 import Whitefoot.DescribeProof.CallWriteApart
 import Whitefoot.DescribeProof.HostDelivery
 import Whitefoot.DescribeProof.HostTargets
+import Whitefoot.DescribeProof.Returns.LiveNames
 import Whitefoot.DescribeProof.Returns.NamedWrites
 import Whitefoot.DescribeProof.Returns.WholeWrites
 import Whitefoot.DescribeProof.Returns.ObservationResult
@@ -103,12 +104,34 @@ open StateProof
 
 open ReferentVersions
 
+/-- Each nonempty capture witnesses a write in the caller's row.
+For an empty range no element can supply that witness. -/
+theorem tracked_of_places {rows : List RowEntry} {alive : String → Prop} {root : String}
+    {d : FormalReads} {h arg : Held}
+    (empty : heldPlaces arg = [] → Tracked rows alive root d)
+    (cuts : ∀ q ∈ heldPlaces arg, ∃ path, BelowCut rows d h q path) :
+    Tracked rows alive root d := by
+  cases places : heldPlaces arg with
+  | nil => exact empty places
+  | cons q qs =>
+    obtain ⟨_, e, mem, cat, param, _⟩ := cuts q (by rw [places]; exact List.mem_cons_self)
+    exact tracked_row mem cat param
+
+/-- Facts at the caller's reading, before later moves clear temporary names. -/
+def HostNameStart {σ : StateSetting} (st : State σ) (pre : List (Act σ))
+    (a : ArrivalAt σ) (inputs : SValuation → Prop) : Prop :=
+  HeldReferences.HasEntry st ∧ ∃ made, HeldReferences.ActsKept st made pre ∧
+    ∀ u, inputs u → CoversUnder σ st a u →
+      HeldReferences.Lasts σ st u a made ∧ SavedPlaces.SavedWith st u a made
+
 /-- The caller's names and version cuts at the argument valuation.
 A whole write through a plain ordinary reference with no recorded
 locations needs only its typed path. -/
-def HostWriteSources (state : State (R.setting src)) (info : CallInfo (R.setting src))
+def HostWriteSources (st : State (R.setting src)) (pre : List (Act (R.setting src)))
+    (a : ArrivalAt (R.setting src)) (inputs : SValuation → Prop) (info : CallInfo (R.setting src))
     (a1 : ArrivalAt (R.setting src)) (out : SValuation → Prop)
     (params : List (RootEntry (R.setting src).toRelSetting)) : Prop :=
+  let state := st.applyAll pre
   ∀ v, out v → CoversUnder (R.setting src) state a1 v →
     ∀ e ∈ params, ∀ region, (e.name, region) ∈ (R.setting src).rowWrites info.callee →
     ∀ x, info.actualWrite state.canon (e.name, region) = some x →
@@ -116,10 +139,10 @@ def HostWriteSources (state : State (R.setting src)) (info : CallInfo (R.setting
     ¬ DirectRoot state x.1 t e.held →
     ((state.writeSource (state.locationsOf t) t.root x.1).locs ≠ [] ∨
       (∃ q ∈ heldPlaces e.held, t.capture ≠ .plain ∨ state.formal? t.root ≠ none ∨
-        ∃ b es ks, e.held = .range b es ks) → SavedPlaces.NamedValue state v a1 (state.canon r)) ∧
+        ∃ b es ks, e.held = .range b es ks) → HostNameStart st pre a inputs) ∧
     ∀ d, state.formal? t.root = some d →
       ∃ rows alive, AtFormals state v (ValueAt (R.setting src) rows alive a1.store) ∧
-        Tracked rows alive t.root d ∧
+        (heldPlaces e.held = [] → Tracked rows alive t.root d) ∧
         ∀ h, a1.capture d = some h → ∀ q ∈ heldPlaces e.held, ∃ path, BelowCut rows d h q path
 
 /-- Replay before deriving separation, lookup preservation and formal
@@ -160,7 +183,8 @@ theorem written_kept (h : DescribePremises w permits src env start received)
     (result : RootEntry (R.setting src).toRelSetting) :
     let state := st.applyAll pre
     let a2 := { a1 with store := hostWritten a1.store (writes.zip values), history := R.history src atEnd.trace }
-    HostWriteSources (R := R) (src := src) state info a1 out params →
+    HostWriteSources (R := R) (src := src) st pre (R.reading src made earlier s g) inputs
+      info a1 out params →
     StoreKept R src (m :: prior) s made earlier g store events (.host fn args waits dest writes next)
       state info a1 out a2 params result atEnd := by
   intro state a2 resolve
@@ -181,15 +205,22 @@ theorem written_kept (h : DescribePremises w permits src env start received)
       ∀ x ∈ callWrites (R.setting src) info state.canon, ∃ target ps, chosenTargets state v x = [target] ∧
         rowPlaces (R.setting src) state v a1.store x.1 target x.2 = some ps := by
     intro v hv cov x hx
-    obtain ⟨e, he, region, listed, act, r, ref, _, typed, value,
+    obtain ⟨e, he, region, listed, act, r, ref, canon, typed, value,
         target, ty, p, refers, only, selected, content, type, cap, _, _, current⟩ :=
       target_at_host h free covered led selects so row at_ five well hv cov passed
         (given v hv cov) captures arguments hx
     refine ⟨target, _, only, resolve_whole h.laws formed whole hx cov only selected content type cap ?_⟩
     intro a here bareRow indirect
     obtain ⟨named, formalCuts⟩ := resolve v hv cov e he region listed x act r ref target only indirect
+    have live := host_live h free covered so row at_ hv cov arguments e.name r e.held e.ty ty ref
+      (by rw [← canon]; exact value) (by rw [← canon]; exact typed) refers
+    have call := (InPlaceCalls.continuation_given h.accepts h.reads at_.into five).1
+    have fromStart : HostNameStart st pre (R.reading src made earlier s g) inputs →
+        SavedPlaces.NamedValue state v a1 (state.canon r) := by
+      rintro ⟨entry, madeNames, ok, startNames⟩
+      exact SavedPlaces.live_argument h.laws entry ok call.evaluated.1 startNames at_.taken hv cov live
     have locations := fun need => Returns.named_write (a := a1) h.laws well formed listed act ref
-      typed refers value only (named need)
+      typed refers value only (fromStart (named need))
     have within := fun nonempty => (locations (.inl nonempty)).2
     have locs : ∀ q ∈ heldPlaces e.held, (target.capture ≠ .plain ∨ state.formal? target.root ≠ none ∨
         ∃ b es ks, e.held = .range b es ks) →
@@ -225,7 +256,7 @@ theorem written_kept (h : DescribePremises w permits src env start received)
         (by rw [root, Option.bind_some]; exact parts.verTy)
       have loc : v.place target.root = some base := by rw [cov.2.1]; exact place
       exact Returns.whole_formal (a := a1) (t := target) h.laws bareRow formal root loc capture parts.held
-        contents version tracked content cap here
+        contents version (tracked_of_places tracked (cuts _ saved)) content cap here
         (fun q mem => locs q mem (.inr (.inl (by rw [formal]; simp)))) within (cuts _ saved)
   have order : ∀ v, out v → CoversUnder (R.setting src) state a1 v →
       (callPlaces (R.setting src) state info v a1.store).map Prod.snd = writes :=
