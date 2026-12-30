@@ -64,6 +64,16 @@ release and found 21 bytes in one function. Its two gate images matched.
 
 ## Cache sizes
 
+The earlier [Firn ten-builds measurement](../measure-firn-first-run/README.md)
+in [run 47958571932](https://github.com/Ming-Research/Whitefoot/actions/runs/47958571932)
+reported 208,776,661 bytes in the build cache after one cold build and nine
+constant edits. That workload built without fragments, so it created no
+ThinLTO cache. The older [cache-slot experiment](../cache-slots/README.md)
+measured a different quantity, the whole work state under the old retention
+policy. It grew from 543.9 MB on the first request to 1,084.8 MB after ten
+more requests. Emitted modules grew from 98.0 to 587.8 MB and program objects
+from 10.0 to 60.0 MB. The totals have different scopes and request counts.
+
 [The pinned Firn run](https://github.com/Ming-Research/Whitefoot/actions/runs/52688812328)
 stopped in base preparation with EFF-1 at halo/vm/module.wfm:113:64.
 There is no Firn size result. The wait control above also built a single
@@ -83,3 +93,54 @@ and filesystem overhead:
 
 No composition-verdicts directory appeared in this build workload.
 This sample cannot size a large program or a check-only workload.
+The pinned Firn and Halo revisions need to accept that workload on both sides
+before another comparison can give a ten-builds result. One whole-program
+slot per logical program and mode remains the storage policy. Its full input
+validation handles same-named source bundles sharing a cache. Separate cache
+directories preserve independent histories. The inactive cache directory is
+caller-owned and can be removed as a unit. A size limit or a linker pruning
+policy still needs per-family evidence from the fragmented workload.
+
+## Runtime storage boundaries
+
+The concurrent map retains spare cell arrays only after the last table user
+leaves. Existing sanitizer cases exercise mapped and pooled arrays, keeping
+old readers valid and checking reuse and a report after retirement into the
+spare. Retired tables keep their old readers until `detach_retired_locked`
+detaches them. A detached table is immediately released or its cells become
+the existing spare, so it has no intermediate period to mark separately.
+
+Returned small nodes remain mapped in the map's entry chunks. The return
+happens at removal under the cell lock after readers drain, or during
+exclusive map access. The free-list link remains readable while the returned
+payload is marked. Reuse clears the mark before filling the node, and chunk
+teardown clears shadow state before unmapping. The large-node pool owns its
+own return boundary. The new map test holds and releases a valid entry
+reader, then exercises both the returned payload access and reuse of the
+same slot. It still needs a sanitizer run on the candidate.
+
+Linux io_uring maps its submission, completion and request-entry areas as
+shared kernel mappings. Their teardown releases the mappings rather than
+returning suballocations to a compiler-owned free list. The map's marking
+policy therefore adds no access transition to the ring. The snapshot
+sources `fork_capsule.c` and `snapshot_export.c` are absent from the current
+runtime tree.
+
+## Focused regressions and whole checks
+
+| Original check | Partition or shared evidence |
+| --- | --- |
+| Native conformance and reverse receipt adapter walks | The ordinary source case is selectable as `conformance/<id>`. The reverse walk still tests shared receipts across source paths and the complete population. |
+| State, derivation, permissions, named accumulations, sources and redundancy corpus checks | The full tests consume one shared recording and assert coverage, totals or cross-case properties over it. A plain conformance case exercises its source verdict but does not certify those aggregate properties. |
+| Pinned repairs and rejection-kind coverage | The full tests share actual rejected and repaired programs and compare the set of reached kinds with the compiler's complete enumeration. |
+| Documentation-string differential | The independent cases are named by the edited record or group of string forms. The long mixed code-and-doc walk stays together because each operation reuses or replaces the slot left by the previous operation. |
+| Guarded and invariant chain growth | Each compares runs at multiple lengths to check a growth ratio. A single length cannot establish the bound. |
+| Blocked compute | Prefix and histogram each have sequential and parallel tests that run the same independent oracle. |
+| Directory enumeration | The three malformed record forms, the self/parent batch followed by entries, and the final self/parent batch are separately selectable. |
+| Deterministic I/O | Read failure, clean read, short write and full write are separate. Each keeps its original status and trace assertions. |
+| Container ownership | Owned hash-map pairs and indexed membership have separate tests for each lowering mode. Each keeps its source oracle and allocation ledger. |
+| Documentation examples | README, guide and manual examples have separate discovery checks. A multi-file example is checked as one program. |
+| Receipt coverage and decided conditions | The receipt check compares a reused population over host spellings. The decided-condition scan filters runnable cases by the conditions their compiler actually decides and checks the resulting population. Its focused tests still cover individual edge rules. |
+
+Timing eligibility for the new selections requires a candidate CI run. The
+indivisible checks remain in the full suite.
