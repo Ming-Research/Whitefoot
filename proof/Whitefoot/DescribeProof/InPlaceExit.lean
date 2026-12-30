@@ -1,5 +1,5 @@
 import Whitefoot.DescribeProof.ClauseReads.Joined
-import Whitefoot.DescribeProof.ClauseReads.ParameterNames
+import Whitefoot.DescribeProof.Forms.Params
 import Whitefoot.OwnProofs.CallWaits
 import Whitefoot.DescribeProof.ClauseReads.RootsLeft
 import Whitefoot.DescribeProof.InPlaceWay
@@ -284,7 +284,7 @@ theorem failure_end_reads {w : Witness R} {permits : HostPermits} {env : Env}
   obtain ⟨g, mem, _, declared⟩ := ClauseReads.entry_declared pr.reads into
   obtain ⟨sig', found, _, params, _⟩ := pr.reads.entry g mem
   obtain rfl := Option.some.inj (declared.symm.trans found)
-  have own := ClauseReads.parameter_own pr.reads mem (params ▸ param)
+  have own := (FormsProof.params_own pr.reads mem x (params ▸ param)).1
   rw [places, reading_place own] at loc
   cases loc
   rw [entry] at got

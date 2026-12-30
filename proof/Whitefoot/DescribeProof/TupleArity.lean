@@ -47,7 +47,7 @@ theorem tuple_names {s0 : Tree} (R : Root s0.stmt) (is : s0.stmt.prod = "let_stm
     rw [is, form] <;> rfl
   rw [binds]
   obtain ⟨ks, eq⟩ := node_of is (by decide)
-  have words : ∀ t, Tree.leaf t ∈ ks → t.shaped = true := fun t ht =>
+  have words : ∀ t, Tree.leaf t ∈ ks → Derived (.leaf t) := fun t ht =>
     (R.derived.kid (k := .leaf t) (by rw [eq]; exact ht)).self
   have derived := R.derived.self
   rw [eq] at derived form ⊢
@@ -74,7 +74,7 @@ theorem tuple_names {s0 : Tree} (R : Root s0.stmt) (is : s0.stmt.prod = "let_stm
     obtain ⟨t, rfl, low⟩ := inv_term g1
     have low := lower low
     have paren : t.text ≠ "(" := fun e => by
-      have p := shaped_text paren_formed (words t (by rw [whole]; simp)) e
+      have p := readable_text paren_formed (by decide) (words t (by rw [whole]; simp)) e
       rw [low] at p
       cases p
     rw [whole, List.singleton_append] at form
@@ -102,7 +102,7 @@ theorem tuple_names {s0 : Tree} (R : Root s0.stmt) (is : s0.stmt.prod = "let_stm
     have off : ∀ {t : Tok}, Tree.leaf t ∈ ks → t.shape = .lower → (!(Tree.leaf t).isLeafOf ")") = true := by
       intro t mem low
       have ne : t.text ≠ ")" := fun e => by
-        have p := shaped_text close_formed (words t mem) e
+        have p := readable_text close_formed (by decide) (words t mem) e
         rw [low] at p
         cases p
       show (!(t.text == ")")) = true
@@ -127,7 +127,7 @@ theorem tuple_names {s0 : Tree} (R : Root s0.stmt) (is : s0.stmt.prod = "let_stm
     · obtain ⟨t, rfl, type_⟩ := inv_term g2
       have upper : t.shape = .upper := eq_of_beq type_
       have paren : t.text ≠ "(" := fun e => by
-        have p := shaped_text paren_formed (words t (by rw [whole]; simp)) e
+        have p := readable_text paren_formed (by decide) (words t (by rw [whole]; simp)) e
         rw [upper] at p
         cases p
       rw [whole, List.singleton_append] at form
@@ -214,7 +214,7 @@ theorem tuple_call (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
     have info : x.call.map (·.info) = some y.info := by rw [info, called]; rfl
     obtain ⟨x', cx, is⟩ := Option.map_eq_some_iff.1 info
     rcases sited.1 x' cx with five | ⟨_, dc, making, read⟩
-    · exact absurd five (by decide)
+    · exact absurd five.1 (by decide)
     have given := read.given measure making
     obtain ⟨e, made, declared⟩ := making
     obtain rfl := rowCall_same one made (.tuple kind form call)

@@ -78,13 +78,16 @@ private theorem covered_input (laws : StateLaws σ) {st : State σ} {before : Li
     (taken : ActsTaken σ st before a a1 inputs args) (wf : st.WellFormed = true)
     (formed : st.actsFormed before = true) (given : args u) (cov : CoversUnder σ (st.applyAll before) a1 u) :
     ∃ v, inputs v ∧ CoversUnder σ st a v ∧ KeepsInputs st v u := by
-  cases taken with
-  | nil => exact ⟨u, given, cov, Identities.keeps_refl _ _⟩
-  | cons st act acts a a' a'' prior out here rest =>
+  cases before with
+  | nil =>
+    cases taken
+    exact ⟨u, given, cov, Identities.keeps_refl _ _⟩
+  | cons act acts =>
+    obtain ⟨_, _, firstAct, rest⟩ := taken_cons taken
     simp only [State.actsFormed, Bool.and_eq_true] at formed
     obtain ⟨sub, next⟩ := Identities.perform_ok laws wf formed.1
     obtain ⟨w, from_, keep⟩ := Identities.acts_keep laws rest next formed.2 u given
-    obtain ⟨v, hv, covers, first⟩ := fromAct_keeps from_
+    obtain ⟨v, hv, covers, first⟩ := fromAct_keeps (firstAct w from_)
     exact ⟨v, hv, covers, fun n hn => (first n hn).trans (Identities.keeps_down wf next sub keep n hn)⟩
 
 /-- At expression i the earlier slots still have their old names. The

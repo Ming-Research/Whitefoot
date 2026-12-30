@@ -105,7 +105,7 @@ private theorem host_off (reach : R.run.Reached m) (history : R.run.AgreedRun m)
   let d : RowDone C P Ty := SharesKept.contextOf reach history run stack res here
   obtain ⟨h⟩ := HostPlaces.host_call d (show d.ctl = .host name args waits dest writes next from rfl)
   rcases row_storage d storage word notLen (HostSites.quiet h) with ⟨x, ne, over⟩ | now
-  · exact .inr ⟨x.access, RowKept.access_mem x, ne, over⟩
+  · exact .inr ⟨x.access, RowKept.access_mem (d := d.toRowContext.toInput) x, ne, over⟩
   refine .inl fun eq => ?_
   have typed : ∃ t, RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) q = some t := by
     rcases List.mem_cons.mp hq with rfl | mem
@@ -132,8 +132,8 @@ private theorem row_off (reach : R.run.Reached m) (history : R.run.AgreedRun m) 
   obtain ⟨fn, j, b, node, i', out, here⟩ := SharesKept.at_of reach run res
   let d : RowDone C P Ty := SharesKept.contextOf reach history run stack res here
   obtain ⟨x, rfl⟩ := SelectionKept.access_of d.toRowRun mem
-  obtain ⟨y, nr, over⟩ := written_word d.toRowContext storage word notLen x ne place
-  exact ⟨y.access, RowKept.access_mem (d := d.toRowContext) y, nr, over⟩
+  obtain ⟨y, nr, over⟩ := written_word d.toRowContext.toInput storage word notLen x ne place
+  exact ⟨y.access, RowKept.access_mem (d := d.toRowContext.toInput) y, nr, over⟩
 
 /-! ## One step -/
 
@@ -226,7 +226,7 @@ private theorem WordHeld.off (h : WordHeld w p i T m) (old : w.Old p.root) (nc :
   · obtain ⟨k, d, ws, q', u, mode, hq⟩ := waiting
     rw [kind] at made
     cases made
-    exact h.hosts st found k d ws q' u mode q hq place
+    exact h.hosts st found k d ws q' u mode q hq.1 place
 
 /-- **A step of the call keeps the word**, or one of its events covers the
 storage. -/
@@ -416,7 +416,7 @@ theorem call_word {before : Store} {args : List (String × Held)} {rt : Root →
   let d : RowDone C P Ty := SharesKept.contextOf reach history run stack res here
   rcases row_word d (held.top reach run.2.2.1) word notLen with ⟨x, ne, over⟩ | kept
   · refine .inl ?_
-    have mem : x.access ∈ RowEvent.accesses evs := RowKept.access_mem (d := d.toRowContext) x
+    have mem : x.access ∈ RowEvent.accesses evs := RowKept.access_mem (d := d.toRowContext.toInput) x
     obtain ⟨ev, hev, is⟩ := List.mem_filterMap.mp mem
     have grows := RowKept.trace_after n (ExitHistory.recording reach) w.call.strand store evs
     unfold Creation.appendEvents at grows

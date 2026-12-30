@@ -1,7 +1,7 @@
+import Whitefoot.PlaceTypes
 import Whitefoot.TableOperands
 import Whitefoot.SuppliedSites
 import Whitefoot.StateProof.SuppliedComparison
-import Whitefoot.PlaceTypes
 import Whitefoot.CallRuns
 import Whitefoot.DescribeStatements.SuppliedOperands
 import Whitefoot.Unlaunched

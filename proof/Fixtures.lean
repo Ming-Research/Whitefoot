@@ -62,6 +62,7 @@ import Fixtures.ElementCellsTesting
 import Fixtures.HostSteps
 import Fixtures.BoundContextSchedules
 import Fixtures.Starvation
+import Fixtures.ReadableTokens
 import Fixtures.Walk
 import Fixtures.ConcurrencyCases
 import Fixtures.FirstCase
@@ -470,9 +471,12 @@ import Fixtures.LoopStretches
 import Fixtures.CountedLoops
 import Fixtures.SummaryCover
 import Fixtures.SummaryCoverTesting
+import Fixtures.ParentPlaces
 import Fixtures.WaitingArrivals
 import Fixtures.JoinRootsTesting
 import Fixtures.SelectedReferencesTesting
+import Fixtures.HeaderLookupWindows
+import Fixtures.HeaderLookup
 import Fixtures.SelectedReferences
 import Fixtures.RunSlots
 import Fixtures.SavedPlaces
@@ -555,6 +559,12 @@ import Fixtures.ReadBodies
 import Fixtures.ReadBodyLaunches
 import Fixtures.ReadBodyRows
 import Fixtures.ReadBodyTypes
+import Fixtures.ProgramAccess
+import Fixtures.ProgramCallables
+import Fixtures.ProgramCalls
+import Fixtures.ProgramRows
+import Fixtures.ProgramStates
+import Fixtures.ProgramSource
 import Fixtures.ReadBodyUnread
 import Fixtures.ReadBodyWrites
 import Fixtures.ReadCases
@@ -610,7 +620,6 @@ import Fixtures.PlacePremises
 import Fixtures.PayloadPlaces
 import Fixtures.EndedTemporariesTesting
 import Fixtures.HeldSubscriptsTesting
-import Fixtures.KeptWays
 import Fixtures.OuterReferencesTesting
 import Fixtures.OuterReferencesRunTesting
 import Fixtures.KnownReferents
@@ -630,3 +639,8 @@ import Fixtures.InPlaceExitTrace
 import Fixtures.HostWriteBack
 import Fixtures.ListCalls
 import Fixtures.SelectionCuts
+import Fixtures.ActualPlaces
+import Fixtures.LocalRanges
+import Fixtures.ReadRegions
+import Fixtures.WindowInputs
+import Fixtures.BoundaryWalk

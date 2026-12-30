@@ -243,7 +243,7 @@ theorem Stands.read (laws : StateLaws σ) (S : Stands hist act T b t prior) (pla
       (FollowsProof.versionsFollow_val (evalAll_supply v _ batch off) (S.follow v hv cov)) cover
   · obtain ⟨v, batch, _, cov, off, _, _, gives⟩ := from_
     have cov := coversUnder_supply batch off cov
-    obtain ⟨_, content, value⟩ := took _ cov
+    obtain ⟨_, content, value, _⟩ := took _ cov
     have content := (gives _ value).symm.trans content
     refine ⟨content, fun h g hg ht => ?_⟩
     obtain ⟨t0, u0, top, way, made⟩ := RootTypes.value_read laws (wellFormed_iff.1 S.wf) form
