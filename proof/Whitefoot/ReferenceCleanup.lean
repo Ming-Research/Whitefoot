@@ -1,4 +1,5 @@
 import Whitefoot.ReferenceRoots
+import Whitefoot.OwnProofs.ExitControlSame
 
 /-! # Reference roots between source rows
 
@@ -171,5 +172,66 @@ theorem Stored.step {src : StepSource}
         exact before.join localSteps live lookup active room owes mode raw
 
 #print axioms Stored.step
+
+end Kernel.ReferenceRoots
+
+namespace Kernel.ReferenceRoots
+
+variable {code : SiteCode} {s t : Store} {m n : Machine SourcePt}
+  {c : Started SiteCode} {env : Env} {L : Ledger} {x : Strand SourcePt}
+  {f : Frame SourcePt} {fs : List (Frame SourcePt)} {store : Store}
+  {evs : List RowEvent} {ctl : Control SourcePt}
+
+theorem Stored.plain (before : Stored code s) (writes : StackOrder.Plain s t) :
+    Stored code t := by
+  induction writes with
+  | refl => exact before
+  | put_plain _ write values ih =>
+    apply ih.put write
+    intro _ _ _ _ _ h eq p mem
+    rw [FrameReach.value_places (values h eq)] at mem
+    cases mem
+  | drop _ a ih => exact ih.drop a
+
+/-- A return writes only owned results after the row has performed
+any reference hand-back. A scope exit merely queues its releases. -/
+theorem Stored.finish (before : Stored c.code store)
+    (run : Launch.Running c env m x f fs store evs ctl)
+    (step : stepBy c env m x.id = some n)
+    (kind : (∃ q, ctl = .goto q) ∨ (∃ ends rel q, ctl = .scopeExit ends rel q) ∨
+      ∃ results, ctl = .ret results) : Stored c.code n.store := by
+  obtain ⟨u, e, raw⟩ := stepBy_next step
+  obtain ⟨_, _, _, row, control⟩ := ReplaySteps.rowRaw raw run.lookup run.empty run.mode run.frames
+  cases run.row.symm.trans row
+  rw [ReplaySteps.commitOf step raw]
+  change Stored c.code u.store
+  rcases kind with ⟨_, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, rfl⟩
+  · rw [ControlSame.goto_store control, ReplaySteps.rowMachine_store]
+    exact before
+  · rw [ControlSame.scopeExit_store control, ReplaySteps.rowMachine_store]
+    exact before
+  · have writes := (StackOrder.ret_filled control).plain
+    rw [ReplaySteps.rowMachine_store] at writes
+    exact before.plain writes
+
+theorem Stored.returned {v : MemberAt} (ok : ReferenceRun c.code)
+    (past : Followed c env m L) (before : Stored c.code m.store)
+    (run : Launch.Running c env m x f fs store evs ctl)
+    (step : stepBy c env m x.id = some n) (away : c.code.siteAt f.point = none)
+    (role : f.point.caller = some (.member v)) (last : f.point.phase = memberReturnPhase) :
+    Stored c.code n.store := by
+  have inside : f.point.inside = some v := by simp [SourcePt.inside, role]
+  have member := ((ok.running past run).1 v inside).1.hasMember ok.rows
+  have row := run.row
+  change execRow x.reach (c.code.rowAt f.point f.act) m.store [] = .ok store evs ctl at row
+  simp only [SiteCode.rowAt, away, role, member, last, beq_self_eq_true, ↓reduceIte] at row
+  have ret := own_execRow_finishes x.reach
+    (v.handBack_finishes f.act (Q := fun k => k = .ret []) rfl) row
+  have direct := SiteCode.noAccumulations.direct ok.direct past run.lookup v f.act
+    (v.bound.filter fun r => (Place.binding f.act r).outsideCopies)
+  exact (before.handBack direct row).finish run step (.inr (.inr ⟨[], ret⟩))
+
+#print axioms Stored.finish
+#print axioms Stored.returned
 
 end Kernel.ReferenceRoots
