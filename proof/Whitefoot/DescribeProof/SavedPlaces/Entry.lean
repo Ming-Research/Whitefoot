@@ -132,6 +132,7 @@ theorem entry_named (laws : StateLaws σ) (ha : EntryArrival σ sig a)
   rw [entry_ref_targets ha.1 hp ref] at one
   have eq : [paramTarget σ sig r] = [t] := one
   cases eq
+  apply Or.inl
   exact parameter_named laws ha cover hp at_ held place ref captured
 
 /-- Entry obligation of the shared induction over traced runs. -/

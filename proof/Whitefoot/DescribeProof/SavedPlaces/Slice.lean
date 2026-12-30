@@ -23,7 +23,7 @@ The location witness is requested in the extended state, where the
 name of the new reference already exists. -/
 theorem NamedWith.formed (laws : StateLaws σ) (wf : S.WellFormed = true)
     {act : Act σ} (formed : act.formedIn S = true) (quiet : act.quiet = true)
-    (cover : CoversUnder σ S a v) (lasts : Lasts σ S v a made) (was : NamedWith S v a made)
+    (cover : CoversUnder σ S a v) (lasts : NumberLasts S v a made) (was : NamedWith S v a made)
     (taken : ActTaken σ S v a b act) (output : ActOutput S act v w)
     (after : CoversUnder σ (S.perform act) b w) {name : String} (makes : act.makesReference? = some name)
     {ts : List RefTarget} {ty : σ.Ty} (node : (S.perform act).node? name = some ⟨name, .val (.ref ts), ty⟩)
@@ -52,7 +52,7 @@ theorem NamedWith.formed (laws : StateLaws σ) (wf : S.WellFormed = true)
       (after.1.trans cover.1.symm) (ok y hy)).symm.trans one
   have hit : t ∈ ts.filter (RefTarget.selected v (evalAll σ v S)) := by rw [picked]; exact List.mem_cons_self
   obtain ⟨ht, sel⟩ := List.mem_filter.1 hit
-  exact give t ht sel g (given_of_node wf wt q.adds.nodes mem (output.2 x val).symm ok picked content)
+  exact Or.inl <| give t ht sel g (given_of_node wf wt q.adds.nodes mem (output.2 x val).symm ok picked content)
 
 /-- On a range source the type of the slice is the source type. The
 other branch of slice formation, taking elements of a single place,
@@ -121,7 +121,7 @@ theorem NamedWith.slice (laws : StateLaws σ) (wf : S.WellFormed = true)
     {name len ref lo hi : String} {mode : RangeMode} {ty : σ.Ty} {e : Term}
     (formed : (Act.slice name len ref mode lo hi ty e : Act σ).formedIn S = true)
     (kept : ActKept S made (.slice name len ref mode lo hi ty e))
-    (cover : CoversUnder σ S a v) (lasts : Lasts σ S v a made) (was : NamedWith S v a made)
+    (cover : CoversUnder σ S a v) (lasts : NumberLasts S v a made) (was : NamedWith S v a made)
     (taken : ActTaken σ S v a b (.slice name len ref mode lo hi ty e))
     (output : ActOutput S (.slice name len ref mode lo hi ty e) v w)
     (after : CoversUnder σ (S.perform (.slice name len ref mode lo hi ty e)) b w)
@@ -147,8 +147,9 @@ theorem NamedWith.slice (laws : StateLaws σ) (wf : S.WellFormed = true)
   have valid := sliceAt_valid taken.2.2.1
   have source := was.divided laws wf kept lasts (ref := ref) List.mem_cons_self valid
   obtain ⟨A, al, follows⟩ := lasts
-  have tracked := HeldReferences.divided laws wf kept cover al (fun x hx => (follows x hx).2) (ref := ref) List.mem_cons_self
+  have track := numbers_divided laws wf kept cover al (fun x hx => (follows x hx).2) (ref := ref) List.mem_cons_self
     (referenceValid_held valid)
+  have tracked := number_slice laws taken.2.2.1 track
   refine was.formed laws wf formed rfl cover ⟨A, al, follows⟩ taken output after (name := name) rfl node
     (sliceTarget_ok (wellFormed_iff.1 wf) isRef isLo isHi) ?_
   intro t ht sel g given
@@ -183,6 +184,8 @@ theorem NamedWith.slice (laws : StateLaws σ) (wf : S.WellFormed = true)
         exact known
       rw [← targetsOf_canon _ canon] at one
       have parent := source known' (by rw [typed, Option.bind_some, refers]; rfl) u one _ content
+      rcases parent with parent | ⟨_, _, _, word, eq⟩
+      case inr => cases eq
       obtain ⟨q, wt⟩ := perform_quiet laws (wellFormed_iff.1 wf) _ formed rfl
       obtain ⟨⟨ev, root, names⟩, level, _⟩ := parent.quiet wf wt.wellFormed q output.1
         (after.2.1.trans cover.2.1.symm) has
@@ -194,7 +197,7 @@ theorem NamedWith.slice (laws : StateLaws σ) (wf : S.WellFormed = true)
         taken.2.2.2 fun _ _ _ eq => by rw [old] at eq; cases eq
       obtain ⟨rfl, rfl, rfl⟩ := Held.range.inj (Option.some.inj (own.symm.trans own'))
       obtain ⟨tr, typed, refersBase⟩ := Option.bind_eq_some_iff.1 baseType
-      obtain ⟨tg, _, chosen, _⟩ := tracked_target wf isRef known tracked old typed refersBase
+      obtain ⟨tg, _, chosen, settled⟩ := tracked_target wf isRef known tracked old typed refersBase
       have hit : u ∈ (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) :=
         List.mem_filter.2 ⟨hu, sel⟩
       rw [chosen] at hit
@@ -207,7 +210,7 @@ theorem NamedWith.slice (laws : StateLaws σ) (wf : S.WellFormed = true)
         rw [known_canon S _ canon]
         exact known
       rw [← targetsOf_canon _ canon] at chosen
-      have parent := source known' (by rw [baseType]; rfl) _ chosen _ old
+      have parent := source known' (by rw [baseType]; rfl) _ chosen _ old |>.ordinary settled.fixed.noLength
       obtain ⟨q, wt⟩ := perform_quiet laws (wellFormed_iff.1 wf) _ formed rfl
       obtain ⟨⟨ev, root, names⟩, _⟩ := parent.quiet wf wt.wellFormed q output.1
         (after.2.1.trans cover.2.1.symm) has
@@ -226,7 +229,7 @@ theorem NamedWith.slice_run (laws : StateLaws σ) (wf : S.WellFormed = true)
     {name len ref lo hi : String} {mode : RangeMode} {ty : σ.Ty} {e : Term}
     (formed : (Act.slice name len ref mode lo hi ty e : Act σ).formedIn S = true)
     (kept : ActKept S made (.slice name len ref mode lo hi ty e))
-    (cover : CoversUnder σ S a v) (lasts : Lasts σ S v a made) (was : NamedWith S v a made)
+    (cover : CoversUnder σ S a v) (lasts : NumberLasts S v a made) (was : NamedWith S v a made)
     (taken : ActTaken σ S v a b (.slice name len ref mode lo hi ty e))
     (output : ActOutput S (.slice name len ref mode lo hi ty e) v w)
     (after : CoversUnder σ (S.perform (.slice name len ref mode lo hi ty e)) b w)
