@@ -167,9 +167,9 @@ theorem atomic_kept {m₂ : Machine P} {st : Strand P} {e : List Effect} {o : Ob
         · cases h
 
 /-- A strand's own step: one case split over every kind of step. -/
-theorem own_frames (noTail : ∀ {s st f callers store events entry args rel},
+theorem own_frames_at (noTail : ∀ {st f callers store events entry args rel},
       ¬ RanRow c m s st f callers store events (.tail entry args rel))
-    (noSite : ∀ {s st f callers store events ms cells next},
+    (noSite : ∀ {st f callers store events ms cells next},
       ¬ RanRow c m s st f callers store events (.overlap ms cells next))
     (step : stepBy c env m s = some m') : ∀ y ∈ m'.strands, FramesFrom c m m' y := by
   obtain ⟨m₂, e, raw⟩ := stepBy_next step
@@ -303,6 +303,14 @@ theorem own_frames (noTail : ∀ {s st f callers store events entry args rel},
           · cases raw
             simp only [Strands.setCounts_strands, Machine.emit_strands]
         exact from_same (hs.trans (Machine.afterRow_strands _ _ _ _))
+
+/-- The history-wide hypotheses imply the two exclusions at the chosen strand. -/
+theorem own_frames (noTail : ∀ {s st f callers store events entry args rel},
+      ¬ RanRow c m s st f callers store events (.tail entry args rel))
+    (noSite : ∀ {s st f callers store events ms cells next},
+      ¬ RanRow c m s st f callers store events (.overlap ms cells next))
+    (step : stepBy c env m s = some m') : ∀ y ∈ m'.strands, FramesFrom c m m' y :=
+  own_frames_at (fun h => noTail h) (fun h => noSite h) step
 
 /-- The host's production of an outcome keeps each strand's frames. -/
 theorem host_frames (step : produceStep env m s = some m') : ∀ y ∈ m'.strands, FramesFrom c m m' y := by

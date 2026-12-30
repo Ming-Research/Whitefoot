@@ -116,6 +116,42 @@ theorem first (run : RunTo c env ms p) (laid : Laid prog c r) (paths : PathsReso
   · rw [last]
     exact ⟨lt, ⟨y, z, f, now, rfl⟩, fun _ _ _ _ _ _ => by omega⟩
 
+/-- Recover the actual call or start, its store after binding the arguments
+and the validity of the installed references. Only the issuing strand's
+control is constrained. Reference validity requires recording. The new frame need not have taken a step. -/
+theorem installed {m n : Machine P} {s t : StrandId} {x y : Strand P}
+    {g f : Frame P} {ctl : Control P}
+    (edge : BeginsAt c env m s x g n act) (row : RowAt c env m s x g ctl)
+    (tail : ∀ entry args rel, ctl ≠ .tail entry args rel)
+    (site : ∀ members cells next, ctl ≠ .overlap members cells next)
+    (now : RunningFrame c env n t y f) (same : f.act = act) :
+    DescribeProof.Began c m n t f ∧ Ready n t f ∧
+      ∃ a ∈ stepArrivals m n, a.strand = t ∧ a.frame = f := by
+  have unique : ∀ {z h fs u es other}, DescribeProof.RanRow c m s z h fs u es other → ctl = other := by
+    intro z h fs u es other ran
+    obtain ⟨⟨_, _, look, _, _, callers, frames⟩, _, _, ran'⟩ := row
+    obtain rfl := Option.some.inj (look.symm.trans ran.found)
+    obtain ⟨rfl, rfl⟩ := List.cons.inj (frames.symm.trans ran.frames)
+    have eq := ran'.symm.trans ran.ran
+    cases eq
+    rfl
+  obtain ⟨_, live, found, idle, mode, rest, frames⟩ := now
+  have from_ := DescribeProof.own_frames_at
+    (fun ran => tail _ _ _ (unique ran)) (fun ran => site _ _ _ (unique ran))
+    edge.step y (List.mem_of_find?_eq_some found)
+  rcases from_ with ⟨old, mem, _, kept⟩ | ⟨h, below, top, active, _, _, began, _⟩
+  · have head_ : f ∈ y.frames := by rw [frames]; exact List.mem_cons_self
+    obtain ⟨k, hk, eq⟩ := kept f head_
+    exact (edge.fresh old mem k hk (eq.trans same)).elim
+  · obtain ⟨eq, _⟩ := List.cons.inj (frames.symm.trans top)
+    subst h
+    rw [ReplaySteps.foundId found] at began
+    have ready : Ready n t f := ⟨live, y, found, active, idle, mode, rest, frames⟩
+    refine ⟨began, ready, ReadyArrivalsProof.stepArrives (src := .strand s) edge.running.1 edge.step ready ?_⟩
+    intro unchanged
+    have old : y ∈ m.strands := List.mem_of_find?_eq_some (unchanged.symm.trans found)
+    exact edge.fresh y old f (by rw [frames]; exact List.mem_cons_self) same
+
 /-- An entry established at the issuing turn suffices at a later attempt.
 The original run supplies the suffix, and the activation identifies the
 definition even if other strands have called the same instance. -/
@@ -185,6 +221,9 @@ def Installs (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
       (∀ members cells next, ctl ≠ .overlap members cells next) →
       RunningFrame (R.started src start received) env (history (j + 1)) s₀ st₀ f₀ →
       f₀.act = act →
+      (DescribeProof.Began (R.started src start received) (history j) (history (j + 1)) s₀ f₀ ∧
+        Ready (history (j + 1)) s₀ f₀ ∧
+        ∃ a ∈ stepArrivals (history j) (history (j + 1)), a.strand = s₀ ∧ a.frame = f₀) →
       ∃ fn sig ty written, (R.layout src).entry fn = some f₀.point ∧
         (R.layout src).supplied f₀.point = some fn ∧
         R.declaration src fn = some (sig, ty, written) ∧
@@ -216,6 +255,7 @@ theorem excluded {R : Reader} {w : Witness R} {src : SourceProgram}
   obtain ⟨s₀, st₀, f₀, began, same⟩ := initial.runs
   obtain ⟨_, _, _, _, entry, marked, declared, meets⟩ :=
     install j y z g ctl s₀ st₀ f₀ lt edge row tail site began same
+      (installed edge row tail site began same)
   exact through (w := w) (j := j) run base laid paths placed lt began now same outside
     entry marked declared meets
 
