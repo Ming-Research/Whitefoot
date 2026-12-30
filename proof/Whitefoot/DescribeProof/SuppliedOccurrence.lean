@@ -75,8 +75,8 @@ structure Incoming (w : Witness R) (src : SourceProgram) (env : Env) (start : En
   operands : List Held
   resolver : String → OverlapAt R.BodyTy
   checked : letI := R.bodyTypes src
-            let ctx : Ctx R.BodyTy := { tc := R.cells src, pr := R.answers src k, body := b,
-              node := j, counted := countedAt b j }
+            let ctx : Ctx R.BodyTy :=
+              { tc := R.cells src, pr := R.answers src k, body := b, node := j, counted := countedAt b j }
             let atEvent := n.evs.dropLast.foldl (fun a ev => (evStep ctx a ev).1) initial
             suppliedAt (σ := R.setting src) (R.cells src) (R.bodies src) (R.functions src)
               (R.nodeStates src) w.views resolver k j (R.answers src k) atEvent site (R.params src)
@@ -93,9 +93,11 @@ theorem Incoming.installed (a : Incoming w src env start received m made earlier
   have binds := ok.1.2
   constructor
   · unfold installedArgs at binds
-    split at binds
-    · cases binds
-    · exact ⟨_, by assumption, of_decide_eq_true (Bool.and_eq_true_iff.mp binds).1⟩
+    cases eq : passArgs a.t.params a.operands with
+    | error why => rw [eq] at binds; cases binds
+    | ok xs =>
+      rw [eq] at binds
+      exact ⟨xs, eq, of_decide_eq_true (Bool.and_eq_true_iff.mp binds).1⟩
   · intro x h mem
     rw [a.bound.stored]
     exact bindArgs_lookup a.store f.act a.args a.bound.distinct mem
