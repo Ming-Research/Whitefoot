@@ -353,6 +353,24 @@ private def boundaries (t : History) : List WindowBoundary :=
     | .window b => some b
     | _ => none
 
+-- Notifications for two callers can cross. A notification to the very
+-- caller being resumed cannot be treated as an independent update.
+private def noticeOrder (same : Bool) : Bool :=
+  let caller : ActId := ([], 0)
+  let other : ActId := ([1], 0)
+  let target := if same then caller else other
+  let notify : EvKind := .window { caller := ([0], 0), holders := [], operation := some .takeBack,
+    direct := true, operands := [here "w"], changes := [⟨here "w", 0, 0, 2⟩], receivers := [target] }
+  let resume : EvKind := .window { caller, holders := [], operation := none,
+    direct := false, operands := [], changes := [], delivered := true }
+  let initial := [(caller, here "old")]
+  let left := [notify, resume].foldl Machine.noteMemberWindow initial
+  let right := [resume, notify].foldl Machine.noteMemberWindow initial
+  right == [(target, here "w")] && left == (if same then [] else right)
+
+#guard noticeOrder false
+#guard noticeOrder true
+
 private def recorded (result : Option (Owned × Machine PC)) (op : WinOp) (names : List String) : Bool :=
   result.any fun (_, m) => match boundaries m.trace with
     | [b] => b.operation == some op && b.operands == names.map here && b.direct &&

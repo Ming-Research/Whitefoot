@@ -859,6 +859,41 @@ theorem bindingEnds (A : Side E c env a m ma mb mba) (B : Side E c env b m mb ma
   · rintro ⟨⟨rs, k, mem, _⟩, n⟩
     exact (spA.2 e he).2.2.2.2.2 e' he' rs k r mem n
 
+private def windowAfter (keys : List (ActId × Place)) (e : Event) :=
+  Machine.noteMemberWindow keys e.kind
+
+private theorem windowAfter_alike (keys : List (ActId × Place)) (e e' : Event)
+    (h : Event.Alike e e') : windowAfter keys e = windowAfter keys e' := by
+  rcases h with rfl | ⟨rs, rs', k, k', _⟩
+  · rfl
+  · unfold windowAfter
+    rw [k, k']
+    rfl
+
+private theorem windowsOfStep {x y : Machine P} {src : StepSource}
+    (reach : Reaches c env (Machine.start c) x) (step : stepAt c env x src = some y) :
+    y.memberWindows = (stepEvents x y).foldl windowAfter x.memberWindows := by
+  rw [(stepTold reach step).windows, List.foldl_map]
+  rfl
+
+/-- Reduce the two executions to pairs of actual window boundaries.
+Scope permutations and all other events leave this calculation unchanged. -/
+theorem memberWindows_of_pairs (A : Side E c env a m ma mb mba) (B : Side E c env b m mb ma mab)
+    (pairs : ∀ e ∈ stepEvents m ma, ∀ e' ∈ stepEvents m mb, ∀ u v,
+      e.kind = .window u → e'.kind = .window v → ∀ keys,
+      Machine.noteMemberWindow (Machine.noteMemberWindow keys (.window u)) (.window v) =
+        Machine.noteMemberWindow (Machine.noteMemberWindow keys (.window v)) (.window u)) :
+    mab.memberWindows = mba.memberWindows := by
+  rw [windowsOfStep B.reachN B.stepN, windowsOfStep A.reachN A.stepN,
+      windowsOfStep A.reach A.step, windowsOfStep B.reach B.step,
+      alike_fold windowAfter_alike B.events, alike_fold windowAfter_alike A.events]
+  apply folds
+  intro e he e' he' keys
+  unfold windowAfter
+  cases k : e.kind <;> try rfl
+  cases k' : e'.kind <;> try rfl
+  exact pairs e he e' he' _ _ k k' keys
+
 theorem counts (A : Side E c env a m ma mb mba) (B : Side E c env b m mb ma mab)
     (origins : m.originOf a.concerns ≠ m.originOf b.concerns) (o : StrandId) : mab.counts o = mba.counts o := by
   have fa := (frameRecords C P c _ m ma a A.reach A.step).2.2.1
