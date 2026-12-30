@@ -3311,14 +3311,23 @@ fn the_carried_library_table_is_the_library_graph() {
 /// writing a `std` path that names no library module.
 #[test]
 fn the_library_graph_writes_pkg_and_a_program_names_only_library_modules() {
-    let refused = super::form_graph_record(
-        SourceInput::new("std/modules.wfg", b"pkg::io: [];\npkg::fs: [std::io];\n"),
-        crate::CompilerLimits::default(),
-        crate::Package::Standard,
-        None,
-    )
-    .expect_err("a library graph writing std is refused");
-    assert_eq!(refused.rule_id(), Some("MOD-10"));
+    for (source, line) in [
+        (&b"std::io: [];\n"[..], 1),
+        (&b"pkg::io: [];\npkg::fs: [std::io];\n"[..], 2),
+    ] {
+        let refused = super::form_graph_record(
+            SourceInput::new("std/modules.wfg", source),
+            crate::CompilerLimits::default(),
+            crate::Package::Standard,
+            None,
+        )
+        .expect_err("a library graph writing std is refused");
+        assert_eq!(refused.rule_id(), Some("MOD-10"));
+        assert_eq!(refused.kind_name(), Some("StandardPrefixInLibrary"));
+        let location = refused.location().expect("the rejected library path");
+        assert_eq!(location.path(), "std/modules.wfg");
+        assert_eq!(location.line(), line);
+    }
     let unknown = crate::form_module_graph(
         SourceInput::new("modules.wfg", b"pkg: [std::nothing];\n"),
         crate::CompilerLimits::default(),
