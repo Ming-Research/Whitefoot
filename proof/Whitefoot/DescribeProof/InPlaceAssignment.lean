@@ -184,7 +184,7 @@ theorem write_keeps {env : Env} {entryStart : EntryStart} {d : ArrivalAt (R.sett
         cases act with
         | declare =>
           cases Option.some.inj eq
-          exact Option.isSome_eq_false_iff.1 shut
+          exact Option.isNone_iff_eq_none.mp (Option.isSome_eq_false_iff.mp shut)
         | atomic => cases shut
         | _ => cases eq
       have old := congrFun placed root
