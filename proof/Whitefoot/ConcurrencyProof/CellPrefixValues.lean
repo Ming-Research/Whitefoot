@@ -1,0 +1,125 @@
+import Whitefoot.ConcurrencyProof.CellTransfer
+
+/-! # Type each edit using only the earlier instructions [PAR-4]
+
+An operand is checked against the old value in the store immediately
+before this put. The last value of the row is never used as an input.
+-/
+
+namespace Kernel.CellWriteValues
+
+open Varied FrameStep
+
+variable {P : Type} {r : StrandReach} {start row : Row P} {initial s final : Store}
+  {acc events : List RowEvent} {ctl : Control P}
+  {q : Place} {F : Family} {T : Owned → Prop} {w : Option Held}
+
+/-- The source classification must supply the actual operation and its
+successful evaluation, or identify the declared mark. -/
+def Supplied (F : Family) (T : Owned → Prop) (old w : Option Held) : Prop :=
+  match F with
+  | .mark v => w = some (.owned v)
+  | .op _ op => ∃ u d v left spelling, old = some (.owned u) ∧
+      Combines left (tableOperation spelling []) op T ∧
+      tableOperation spelling [] (pairOf left u d) = .ok v ∧ w = some (.owned v)
+
+def Classifies (r : StrandReach) (start : Row P) (initial : Store)
+    (q : Place) (F : Family) (T : Owned → Prop) : Prop :=
+  ∀ {row s acc a added next t}, RowPrefix r start initial row s acc →
+    RowAdvance r row s a added next t → a.writes = true → a.place.overlaps q = true →
+    a.place = q ∧ a.kind ≠ .consume ∧
+      ∀ w, Installs row s a w → Supplied F T (s.get? q) w
+
+theorem suppliedValue {old : Option Held} (law : F.Lawful T)
+    (mark : ∀ v, F = .mark v → T v) (held : F.Holds T old) (src : Supplied F T old w) :
+    ∃ v, w = some (.owned v) ∧ T v := by
+  cases F with
+  | mark v => exact ⟨v, src, mark v rfl⟩
+  | op e op =>
+    obtain ⟨u, d, v, _, _, rfl, rule, result, eq⟩ := src
+    have td := rule.operand u d v held result
+    cases result.symm.trans (rule.value u d held td)
+    exact ⟨_, eq, law.2.1 u d held td⟩
+
+theorem prefixHolds (law : F.Lawful T) (mark : ∀ v, F = .mark v → T v)
+    (first : F.Holds T (initial.get? q)) (source : Classifies r start initial q F T)
+    (path : RowPrefix r start initial row s acc) : F.Holds T (s.get? q) := by
+  induction path with
+  | entry => exact first
+  | @step row s acc a added next t prior move ih =>
+    rcases effect move with rfl | ⟨w, installed, put, write, _⟩
+    · exact ih
+    cases hit : a.place.overlaps q with
+    | false => rwa [get?_put_apart put hit]
+    | true =>
+      obtain ⟨eq, _, supplied⟩ := source prior move write hit
+      obtain ⟨v, rfl, typed⟩ := suppliedValue law mark ih (supplied w installed)
+      rw [eq] at put
+      rw [StateProof.get?_put_self put]
+      cases F with
+      | mark => exact True.intro
+      | op => exact typed
+
+/-- Retain the occurrence in the step even when other writes have exactly
+the same access record. -/
+theorem At.typed {i : Nat} {trace : List Event}
+    (edit : At r start initial final events ctl i q w)
+    (log : Logged events trace) (law : F.Lawful T) (mark : ∀ v, F = .mark v → T v)
+    (first : F.Holds T (initial.get? q)) (source : Classifies r start initial q F T) :
+    ∃ e a v, trace[i]? = some e ∧ e.kind = .access a ∧ a.place = q ∧
+      a.writes = true ∧ w = some (.owned v) ∧ T v := by
+  obtain ⟨e, a, found, kind, place, write, _⟩ := edit.logged log
+  obtain ⟨_, _, _, b, _, _, _, prior, _, move, _, eq, installed, _, writes, _⟩ := edit
+  have hit : b.place.overlaps q = true := by rw [eq, Place.overlaps, ov_covers_refl]; rfl
+  have held := prefixHolds law mark first source prior
+  obtain ⟨v, value, typed⟩ := suppliedValue law mark held ((source prior move writes hit).2.2 w installed)
+  exact ⟨e, a, v, found, kind, place, write, value, typed⟩
+
+theorem repeatedEdits {trace : List Event}
+    (run : execRow r start initial [] = .ok final events ctl)
+    (log : Logged events trace) (law : F.Lawful T) (mark : ∀ v, F = .mark v → T v)
+    (first : F.Holds T (initial.get? q)) (source : Classifies r start initial q F T) :
+    Edits (fun p w => WrittenAt trace p w ∧ (p = q → ∃ v, w = some (.owned v) ∧ T v))
+      q.root initial final := by
+  apply typedEdits run q T trace log
+  intro i value edit
+  obtain ⟨_, _, v, _, _, _, _, eq, typed⟩ := edit.typed log law mark first source
+  exact ⟨v, eq, typed⟩
+
+/-- Check accesses independently of edits, including a claim which
+recorded a write but did not replace its operand. -/
+theorem exactAccesses (run : execRow r start initial [] = .ok final events ctl)
+    (source : Classifies r start initial q F T) : CellDelivery.Exact q events := by
+  refine execRow_induction r start initial final events ctl run
+    (fun _ es => CellDelivery.Exact q es) (by simp [CellDelivery.Exact, RowEvent.accesses]) ?_
+  intro instr u before access added next t prior move _ ih a mem write hit
+  rw [RowEvent.accesses_append, move.one_access] at mem
+  rcases List.mem_append.mp mem with earlier | last
+  · exact ih a earlier write hit
+  cases List.mem_singleton.mp last
+  obtain ⟨place, kind, _⟩ := source prior move write hit
+  exact ⟨place, kind⟩
+
+theorem repeatedStep {C : Type} [Code C P] {c : C} {env : Env} {m n : Machine P}
+    {y : StrandId} {st : Strand P} {f : Frame P} {fs : List (Frame P)}
+    (reach : Reaches c env (Machine.start c) m)
+    (step : stepBy c env m y = some n) (look : m.strand? y = some st)
+    (idle : st.pending = []) (mode : st.mode = .run) (frames : st.frames = f :: fs)
+    (run : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok final events ctl)
+    (transfer : Transfers ctl) (law : F.Lawful T) (mark : ∀ v, F = .mark v → T v)
+    (first : F.Holds T (m.store.get? q))
+    (source : Classifies st.reach (Code.rowAt c f.point f.act) m.store q F T) :
+    (∀ e ∈ stepEvents m n, ∀ a, e.kind = .access a → a.writes = true →
+      a.place.overlaps q = true → a.place = q ∧ a.kind ≠ .consume) ∧
+    Edits (fun p w => WrittenAt (stepEvents m n) p w ∧
+      (p = q → ∃ u, w = some (.owned u) ∧ T u)) q.root m.store n.store := by
+  obtain ⟨store, log, accesses⟩ := CellDelivery.transferStep reach step look idle mode frames run transfer
+  refine ⟨fun e he a ha => exactAccesses run source a (accesses e he a ha), ?_⟩
+  rw [store]
+  exact repeatedEdits run log law mark first source
+
+#print axioms repeatedStep
+#print axioms At.typed
+#print axioms repeatedEdits
+
+end Kernel.CellWriteValues
