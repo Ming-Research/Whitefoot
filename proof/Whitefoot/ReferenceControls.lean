@@ -471,6 +471,39 @@ end Kernel.ReferenceControls
 
 namespace Kernel.ReferenceRun
 
+theorem listedAway {c : Started SiteCode} {env : Env} {m n : Machine SourcePt} {L : Ledger}
+    {t : Strand SourcePt} {f : Frame SourcePt} {fs : List (Frame SourcePt)}
+    {store : Store} {evs : List RowEvent} {ctl : Control SourcePt}
+    (ok : ReferenceRun c.code) (tested : ReferenceControls.checked c.code = true)
+    (before : Followed c env m L) (listed : RefersAsListed c env m L)
+    (run : Launch.Running c env m t f fs store evs ctl) (step : stepBy c env m t.id = some n)
+    (active : n.ended = none) (away : c.code.siteAt f.point = none)
+    (returns : ∀ {v : MemberAt} {d : ReferenceDelivery}, f.point.caller = some (.member v) →
+      f.point.phase = memberReturnPhase → L.owed f.act = some d →
+      ∀ name ∈ d.names,
+        (∀ value, m.store.root? (.binding f.act name) = some value →
+          ∀ p ∈ value.places, ∀ x, p.root ≠ .binding f.act x) ∧
+        ∀ y ∈ m.strands, ∀ g ∈ y.facing, g.act = d.recipient →
+          RefersAsListed.Fits L f.act c.code g.point name) :
+    RefersAsListed c env n (L.step c.code m (.strand t.id) n) := by
+  have actual := ok.running before run
+  rcases actual.2.1 away with role | ⟨v, role⟩
+  · have outer : f.point.inside = none := by simp [SourcePt.inside, role]
+    exact listed.outerStep before run step active away outer (RunFrame.free (f := f) actual outer) ok.rows ok.texts
+  · have inside : f.point.inside = some v := by simp [SourcePt.inside, role]
+    obtain ⟨origin, same, _⟩ := actual.1 v inside
+    have member := origin.hasMember ok.rows
+    by_cases last : f.point.phase = memberReturnPhase
+    · apply listed.memberReturn before run step active away role member last ok.direct origin
+      intro d due
+      obtain ⟨w, atPoint, owner⟩ := actual.2.2 d due
+      cases Option.some.inj (inside.symm.trans atPoint)
+      exact ⟨owner, returns role last due⟩
+    · obtain ⟨_, _, _, _, _, _, fn, found, _⟩ := origin
+      rw [same] at found
+      exact listed.localMember before run step active away role member last ok.rows ok.texts found
+        (ReferenceControls.goes ok tested before run away role last)
+
 /-- Isolate the two obligations at a successful writer return. Ordinary
 rows, launch, and returns without a debt need no store hypothesis. -/
 theorem listedOfReturns {c : Started SiteCode} {env : Env} {m : Machine SourcePt} {L : Ledger}
@@ -493,23 +526,9 @@ theorem listedOfReturns {c : Started SiteCode} {env : Env} {m : Machine SourcePt
     (Bool.and_eq_true_iff.mp (List.all_eq_true.mp ok.rows s mem)).1)
   apply past.listedOfRows live sites
   intro u n R t f fs store evs ctl before listed run step active away
-  have actual := ok.running before run
-  rcases actual.2.1 away with role | ⟨v, role⟩
-  · have outer : f.point.inside = none := by simp [SourcePt.inside, role]
-    exact listed.outerStep before run step active away outer (RunFrame.free (f := f) actual outer) ok.rows ok.texts
-  · have inside : f.point.inside = some v := by simp [SourcePt.inside, role]
-    obtain ⟨origin, same, _⟩ := actual.1 v inside
-    have member := origin.hasMember ok.rows
-    by_cases last : f.point.phase = memberReturnPhase
-    · apply listed.memberReturn before run step active away role member last ok.direct origin
-      intro d due
-      obtain ⟨w, atPoint, owner⟩ := actual.2.2 d due
-      cases Option.some.inj (inside.symm.trans atPoint)
-      exact ⟨owner, returns before listed run step active away role last due⟩
-    · obtain ⟨_, _, _, _, _, _, fn, found, _⟩ := origin
-      rw [same] at found
-      exact listed.localMember before run step active away role member last ok.rows ok.texts found
-        (ReferenceControls.goes ok tested before run away role last)
+  apply ok.listedAway tested before listed run step active away
+  intro v d role last due
+  exact returns before listed run step active away role last due
 
 #print axioms listedOfReturns
 
