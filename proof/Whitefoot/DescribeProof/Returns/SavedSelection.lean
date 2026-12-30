@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Forms.SlotValues
 import Whitefoot.DescribeProof.Returns.UpdateDestination
 import Whitefoot.DescribeProof.Expressions.TargetReads
 import Whitefoot.DescribeProof.Expressions.StaysFound
@@ -9,10 +10,33 @@ import Whitefoot.DescribeProof.WaysKept.Walks
 
 namespace Kernel.DescribeProof.Returns
 
-open StateProof FormsProof WaysKept
+open StateProof StateProof.Growing StateProof.Extend FormsProof WaysKept
 
 variable {σ : StateSetting} {S T : State σ} {v w : SValuation} {before after : Store}
   {ref : String} {path : SPath} {ty : σ.Ty} {h : Held} {dest q : Place} {target : RefTarget}
+
+/-- The old operand nodes and their names. The call may change
+placements and history unrelated to the saved operand. -/
+structure OperandKept (S T : State σ) (v w : SValuation) : Prop where
+  names : KeepsNames S T
+  content : ∀ {x}, S.has x = true → contentIn (evalAll σ w T) x = contentIn (evalAll σ v S) x
+  type : ∀ {x}, S.has x = true → T.tyOf x = S.tyOf x
+
+theorem OperandKept.index (kept : OperandKept S T v w) {x : String} (known : S.has x = true) :
+    contentIndex (evalAll σ w T) x = contentIndex (evalAll σ v S) x := by
+  unfold contentIndex contentValue
+  rw [kept.content known]
+
+theorem operand_at_cut (laws : StateLaws σ) (wf : WF S) {info : CallInfo σ}
+    (formed : info.formedIn S = true) {first : List (Act σ)} {a b c : ArrivalAt σ}
+    {result : Held} {args out : SValuation → Prop}
+    (taken : ActsTaken σ (callContinuation σ S info) first b c (FromCall S info a b result args) out)
+    (ok : (callContinuation σ S info).actsFormed first = true) (hw : out w) :
+    ∃ v, args v ∧ CoversUnder σ S a v ∧ OperandKept S ((callContinuation σ S info).applyAll first) v w := by
+  have more := callContinuation_wf laws wf formed
+  obtain ⟨u, input, rest⟩ := operand_acts laws more.2 taken ok hw
+  obtain ⟨v, hv, cover, keeps⟩ := input.1
+  exact ⟨v, hv, cover, (operand_step wf more (keepsNames_call S info) keeps).trans rest⟩
 
 /-- Only walks below a reference or a selected range element need
 storage evidence. A moved leaf may still have room in its parent. -/
@@ -25,7 +49,7 @@ def SavedWalk (σ : StateSetting) (before after : Store) (idx : String → Optio
 
 /-- Transport just the reference and the indices actually used by
 the first operand. No assumption relates unused inputs or histories. -/
-theorem selected_after_update (carried : Carried S T v w)
+theorem selected_after_update (carried : OperandKept S T v w)
     (held : contentIn (evalAll σ v S) (S.canon ref) = some h)
     (type : (S.tyOf (S.canon ref)).bind σ.referent = some ty)
     (saved : selectedPlace σ before (contentIndex (evalAll σ v S)) ty h (path.canonical S.canon) = some dest)
@@ -38,9 +62,9 @@ theorem selected_after_update (carried : Carried S T v w)
     rw [← name]
     exact has_of_mem mem
   obtain ⟨names, indices⟩ := known_subscripts (selectedPlace_indexed saved)
-  have sameRef := carried.names ref (known_of_content held)
+  have sameRef := carried.names.canon (known_of_content held)
   have samePath : path.canonical T.canon = path.canonical S.canon :=
-    canonical_alike path fun y mem => carried.names y (names y mem)
+    canonical_alike path fun y mem => carried.names.canon (names y mem)
   rw [sameRef, samePath, carried.content known, carried.type known]
   refine ⟨held, type, ?_⟩
   rw [selectedPlace_congr fun y mem => carried.index (indices y mem)]
@@ -49,7 +73,7 @@ theorem selected_after_update (carried : Carried S T v w)
   obtain ⟨b, there, heads, slots, leaf⟩ := walk p el tp tail a r start here steps eq ne
   exact ⟨b, there, walk_same tail a b el tp r heads slots leaf steps⟩
 
-theorem saved_selection (carried : Carried S T v w)
+theorem saved_selection (carried : OperandKept S T v w)
     (held : contentIn (evalAll σ v S) (S.canon ref) = some h)
     (type : (S.tyOf (S.canon ref)).bind σ.referent = some ty)
     (saved : selectedPlace σ before (contentIndex (evalAll σ v S)) ty h (path.canonical S.canon) = some dest)
@@ -110,7 +134,7 @@ theorem selected_result_entry {R : Reader} {w : Witness R} {permits : HostPermit
     (formal : state.formal? t.root = some d)
     {firstState : State (R.setting src)} {firstVal : SValuation} {fromStore toStore : Store}
     {base : Held} {baseTy : (R.setting src).Ty} {result : Place}
-    (carried : Carried firstState state firstVal u)
+    (carried : OperandKept firstState state firstVal u)
     (held : contentIn (evalAll (R.setting src) firstVal firstState) (firstState.canon ref) = some base)
     (type : (firstState.tyOf (firstState.canon ref)).bind (R.setting src).referent = some baseTy)
     (saved : selectedPlace (R.setting src) fromStore (contentIndex (evalAll (R.setting src) firstVal firstState))
