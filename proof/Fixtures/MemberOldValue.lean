@@ -376,3 +376,27 @@ example {c : MemberCtx} {i : Nat} {p : SPos} {σ : HeldState}
   saved (functionInputsClean checked state assign call evaluated named)
 
 end Probe.MemberOldValue
+
+namespace Probe.MemberOldValue
+open Kernel Kernel.MemberEntry
+
+/-- Substitution of a passed whole cell into a write invalidates a
+previously saved value without requiring the callee to return. -/
+example {c : MemberCtx} {i : Nat} {p q : SPos} {states : HeldStates} {σ : HeldState}
+    {x name : String} {edge : Option (SPos × Nat)} {entry : Bool} {g : SourceFn}
+    {ck : List Tree} {n d a : Tree} {e : EffectEntry} {target : ResolvedPlace} {fuel : Nat}
+    (stmt : c.stmt? p = some n)
+    (inside : c.treeAccesses p (fuel + 1) entry (.node "call" ck) ⊆ c.plainAccesses p n)
+    (call : resolveCall c.prm c.src (.node "call" ck) = .function name)
+    (fn : c.src.fn? name = some g) (decl : c.src.fnDecl? name = some d)
+    (effect : e ∈ rowEntries d) (write : e.writes = true) (whole : e.below = false)
+    (arg : (namedArgs g ck).lookup e.param = some a) (passed : c.passes p a = true)
+    (referred : some target ∈ c.referredPlaces p entry a) (cell : c.cellOf target = some i)
+    (checked : c.holdsAlong i states = true) (atP : states.lookup p = some σ)
+    (temp : x ∈ c.kept) (other : ∀ rhs, (c.stmt? p).bind (c.assigned? p) ≠ some (.binding x,rhs))
+    (go : edge ∈ c.goesTo p) (arrive : c.reaches edge = some (some q)) :
+    ∃ τ, states.lookup q = some τ ∧ τ.held x ≠ .old ∧ ∀ how, τ.held x ≠ .result how := by
+  have written := passedCellWrite stmt inside call fn decl effect write whole arg passed referred cell
+  exact spoiledAtNext checked atP written.2 temp other go arrive
+
+end Probe.MemberOldValue
