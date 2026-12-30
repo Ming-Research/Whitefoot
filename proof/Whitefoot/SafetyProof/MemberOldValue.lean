@@ -558,3 +558,72 @@ theorem sourceMark (top : child.frames = [f]) {v : Owned} (how : x.how = .mark v
 #print axioms sourceMark
 
 end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+
+private theorem marksOnly {prm : RowParams} {src : Source} {serves : Serves}
+    {ms : List MemberCtx} {r : String} {v : Owned}
+    (h : cellHow prm src serves ms r = some (.mark v))
+    {c : MemberCtx} (member : c ∈ ms.map (·.withCells [r])) :
+    (∀ a ∈ c.view.accesses, a.use.cell? = some 0 →
+      ∃ key clean, a.use = .markWrite 0 key clean) ∧
+    ∀ w ∈ c.marksOf r, w = v := by
+  unfold cellHow at h
+  dsimp only at h
+  split at h
+  · obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨_, _, h⟩ := Option.map_eq_some_iff.mp h
+    cases h
+  · split at h
+    · rename_i first rest eq
+      split at h
+      · rename_i checked
+        cases h
+        obtain ⟨only, agree⟩ := (Bool.and_eq_true _ _).mp checked
+        constructor
+        · intro a mem cell
+          have ok := List.all_eq_true.mp only a.use
+            (List.mem_flatMap.mpr ⟨c, member, List.mem_map.mpr ⟨a, mem, rfl⟩⟩)
+          generalize a.use = u at ok cell ⊢
+          cases u with
+          | read | write | consume => cases cell
+          | opWrite .. | cellRead .. | callWrite .. => cases ok
+          | markWrite n key clean =>
+            have same : n = 0 := Option.some.inj cell
+            subst n
+            exact ⟨key, clean, rfl⟩
+        · intro w mem
+          have all : w ∈ (ms.map (·.withCells [r])).flatMap (·.marksOf r) :=
+            List.mem_flatMap.mpr ⟨c, member, mem⟩
+          rw [eq] at all
+          rcases List.mem_cons.mp all with same | later
+          · exact same
+          · exact beq_iff_eq.mp (List.all_eq_true.mp agree w later)
+      · cases h
+    · cases h
+  · cases h
+
+/-- The index in the launch list selects a source declaration. Its
+classification checks that binding alone, so its use number there is zero. -/
+theorem singletonMark {prm : RowParams} {src : Source} {site : SourceSite} {fn : SourceFn}
+    (found : src.fn? site.fn = some fn) {m : SoloMember} (member : m ∈ site.solo)
+    {i : Nat} {x : SiteCell} (listed : (site.cells prm src)[i]? = some x)
+    {v : Owned} (how : x.how = .mark v) :
+    let c := (MemberCtx.of prm src fn site.outer m).withCells [x.root]
+    (∀ a ∈ c.view.accesses, a.use.cell? = some 0 →
+      ∃ key clean, a.use = .markWrite 0 key clean) ∧
+    ∀ w ∈ c.marksOf x.root, w = v := by
+  have mem := List.mem_of_getElem? listed
+  rw [SourceSite.cells, found] at mem
+  change x ∈ cellsOf prm src fn site.outer site.serves site.solo at mem
+  unfold cellsOf at mem
+  dsimp only at mem
+  obtain ⟨_, _, h⟩ := List.mem_filterMap.mp mem
+  obtain ⟨_, atCell, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp h
+  exact marksOnly (atCell.trans (congrArg some how))
+    (List.mem_map.mpr ⟨_, List.mem_map.mpr ⟨m, member, rfl⟩, rfl⟩)
+
+#print axioms singletonMark
+
+end Kernel.MemberEntry
