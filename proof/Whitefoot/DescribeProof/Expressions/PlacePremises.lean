@@ -278,17 +278,27 @@ def MeasuredRootsHeld : Prop :=
     at_.through = none → at_.root = some r → at_.InUse st later →
     ∀ v, out v → CoversUnder (R.setting src) st c v → ∃ w, ownedAt c.store (Place.binding f.readAct r) = some w
 
-/-- Only the target selected at this cut needs a run capture. An
-unselected alternative may be a plain reference. -/
-def SelectedRunAt {σ : StateSetting} (T : State σ) (w : SValuation) (source : String) : Prop :=
-  ∀ t, (T.targetsOf T.nodes.length source).filter (RefTarget.selected w (evalAll σ w T)) = [t] →
-    t.capture.isRun = true
+/-- Only the unique target at this valuation needs the property. -/
+def SelectedAt {σ : StateSetting} (T : State σ) (w : SValuation) (source : String)
+    (P : RefTarget → Prop) : Prop :=
+  ∀ t, (T.targetsOf T.nodes.length source).filter (RefTarget.selected w (evalAll σ w T)) = [t] → P t
+
+/-- For a run the part check types the offset and suffix directly.
+A plain or element target extends an existing path. Its projection must
+agree with the root and the suffix must start at the source type. -/
+def PartSourceFits {σ : StateSetting} (S : State σ) (source : String) (path : SPath)
+    (result : σ.Ty) (t : RefTarget) : Prop :=
+  t.capture.isRun = true ∨
+    t.projection = S.projectionOf t.root ∧
+    ∀ base ty, (S.tyOf (S.canon source)).bind σ.referent = some base →
+      σ.referent result = some ty → pathTy σ base path = some ty
 
 /-- Classify the producer independently of whether its own parent
 has a holder. Each divided operand is checked at the shorter prefix. -/
 def RunPartSource {σ : StateSetting} (S : State σ) (act : Act σ) (w : SValuation) : Prop :=
   ∃ name parent path result, act = .refPart name parent path result ∧
-    HeldReferences.PartOrdinary S parent path ∧ SelectedRunAt (S.perform act) w parent
+    HeldReferences.PartOrdinary S parent path ∧
+    SelectedAt (S.perform act) w parent (PartSourceFits S parent path result)
 
 def IntervalSourceAct {σ : StateSetting} (act : Act σ) (name : String) : Prop :=
   ∃ len root path result mode lo hi parent e,
@@ -348,7 +358,7 @@ def BoundSlice {σ : StateSetting} (S : State σ) (init : List (Act σ))
     act = .slice name len ref mode lo hi tr e ∧
     ((S.applyAll init).holdersOf ref ≠ [] ∨ ¬ PendingParent S init a c inputs ref)
 
-/-- The last act before division projected the storage from a range.
+/-- The last act before division projected the storage from a reference.
 A temporary source is traced in the strictly shorter prefix before
 the projection. This quiet act leaves the arrival unchanged. -/
 def ProjectedSlice {σ : StateSetting} (S : State σ) (init : List (Act σ))
@@ -359,7 +369,7 @@ def ProjectedSlice {σ : StateSetting} (S : State σ) (init : List (Act σ))
     ((S.applyAll pre).holdersOf source ≠ [] ∨
       (ActsMake pre source ∧ ¬ PendingParent S pre a c inputs source)) ∧
     HeldReferences.PartOrdinary (S.applyAll pre) source path ∧
-    SelectedRunAt ((S.applyAll init).perform act) w source
+    SelectedAt ((S.applyAll init).perform act) w source (PartSourceFits (S.applyAll pre) source path partTy)
 
 /-- At production only, the version of the selected root and a typed path
 from one of its spots to each element. GivenCut carries the actual row.

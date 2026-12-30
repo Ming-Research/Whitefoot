@@ -93,12 +93,12 @@ theorem RunOrigins.part_not_range (laws : StateLaws σ) (wf : st.WellFormed = tr
   · cases result
 
 open StateProof.ValueActs in
-theorem RunOrigins.projected_run (laws : StateLaws σ) (wf : st.WellFormed = true)
+theorem RunOrigins.projected_part (laws : StateLaws σ) (wf : st.WellFormed = true)
     {name : String} {path : SPath}
     (formed : (Act.refPart name ref path tr).formedIn st = true)
     (ordinary : PartOrdinary st ref path)
     {c : ArrivalAt σ} {inputs : SValuation → Prop} {w : SValuation}
-    (runs : SelectedRunAt (st.perform (.refPart name ref path tr)) w ref)
+    (fits : SelectedAt (st.perform (.refPart name ref path tr)) w ref (PartSourceFits st ref path tr))
     (made : FromAct st (.refPart name ref path tr) a c inputs w)
     (covered : CoversUnder σ (st.perform (.refPart name ref path tr)) c w)
     (content : let T := st.perform (.refPart name ref path tr)
@@ -174,7 +174,8 @@ theorem RunOrigins.projected_run (laws : StateLaws σ) (wf : st.WellFormed = tru
     rw [filter_changed same, eq, List.filterMap_cons_some isPart]
     rfl
   have kept := filter_later after k (has_of_isVal read)
-  have run := runs parent (kept.trans selected)
+  have fit := fits parent (kept.trans selected)
+  unfold PartSourceFits at fit
   rw [targets_later after k (has_of_isVal read), selected] at kept
   change (T.targetsOf T.nodes.length name).filter (RefTarget.selected w (evalAll σ w T)) = [t] at one
   rw [produced_targets after.after source.node, filtered w _ kept] at one
@@ -191,7 +192,47 @@ theorem RunOrigins.projected_run (laws : StateLaws σ) (wf : st.WellFormed = tru
   have sameVer : ver' = ver := Option.some.inj (hr.symm.trans current)
   subst ver'
   cases cap : parent.capture with
-  | plain | element => rw [cap] at run; cases run
+  | plain =>
+    obtain ⟨own, suffix⟩ := fit.resolve_left (by rw [cap]; intro bad; cases bad)
+    rw [cap] at eq
+    dsimp only at eq
+    subst eq
+    have addr : placeAtPath σ st z parent.root (parent.path ++ path.canonical st.canon) = some p := by
+      rcases at_ with ⟨_, addr⟩ | ⟨bad, _⟩
+      · exact addr
+      · rw [cap] at bad
+        cases bad
+    obtain ⟨ks, rfl⟩ := given_place
+      (t := { parent with ver, path := parent.path ++ path.canonical st.canon, capture := .plain })
+      wf rfl own current addr given
+    have pathType : pathTy σ base (path.canonical st.canon) = some ty := by
+      rw [pathTy_canonical]
+      exact suffix base ty src refers
+    exact (RunOrigins.select laws origin sel pathType).later after
+  | element par below =>
+    obtain ⟨own, suffix⟩ := fit.resolve_left (by rw [cap]; intro bad; cases bad)
+    rw [cap] at eq
+    dsimp only at eq
+    subst eq
+    obtain ⟨r, addr⟩ : ∃ r, rangeAddress σ st z (st.rangeSource parent.root par)
+        (below ++ path.canonical st.canon) = some (p, r) := by
+      rcases at_ with ⟨bad, _⟩ | ⟨_, _, r, addr⟩
+      · rw [cap] at bad
+        cases bad
+      · rw [cap] at addr
+        exact ⟨r, addr⟩
+    have hasPar : st.has par = true :=
+      (targetsOf_ok (wellFormed_iff.mp wf) st.nodes.length ref parent mem).operands par (by
+        unfold RefTarget.operands
+        rw [cap]
+        exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ List.mem_cons_self)))
+    obtain ⟨ks, rfl⟩ := given_part
+      (t := { parent with ver, capture := .element par (below ++ path.canonical st.canon) })
+      rfl own current (canon_of_has wf hasPar) addr given
+    have pathType : pathTy σ base (path.canonical st.canon) = some ty := by
+      rw [pathTy_canonical]
+      exact suffix base ty src refers
+    exact (RunOrigins.select laws origin sel pathType).later after
   | _ =>
     rw [cap] at eq eqRaw
     dsimp only at eq eqRaw
@@ -438,7 +479,8 @@ theorem RunOrigins.slice_output (laws : StateLaws σ) (wf : st.WellFormed = true
       (T.targetsOf T.nodes.length name).filter (RefTarget.selected w (evalAll σ w T)) = [t])
     (earlier : ∀ v, inputs v → CoversUnder σ st a v →
       (∀ source, st.has (st.canon source) = true →
-        SelectedRunAt (st.perform (.slice name len ref mode lo hi tr e)) w source → SelectedRunAt st v source) →
+        ∀ {P : RefTarget → Prop}, SelectedAt (st.perform (.slice name len ref mode lo hi tr e)) w source P →
+        SelectedAt st v source P) →
       PassedLive.ParentValid st a v ref → ∀ parent,
       (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [parent] →
       (∀ b es ks, contentIn (evalAll σ v st) (st.canon ref) = some (.range b es ks) →
@@ -459,11 +501,12 @@ theorem RunOrigins.slice_output (laws : StateLaws σ) (wf : st.WellFormed = true
   obtain ⟨_, type⟩ := tyOf_of_has has_
   have known : Known st ref := RootTypes.known_of_ty (st := st) (x := ref) type
   have back : ∀ source, st.has (st.canon source) = true →
-      SelectedRunAt (st.perform (.slice name len ref mode lo hi tr e)) w source → SelectedRunAt st v source := by
-    intro source present runs target picked
+      ∀ {P : RefTarget → Prop}, SelectedAt (st.perform (.slice name len ref mode lo hi tr e)) w source P →
+        SelectedAt st v source P := by
+    intro source present P fits target picked
     obtain ⟨_, typed⟩ := tyOf_of_has present
     have k : Known st source := RootTypes.known_of_ty (st := st) (x := source) typed
-    exact runs target ((filter_later after k present).trans ((filter_later supplied k present).trans picked))
+    exact fits target ((filter_later after k present).trans ((filter_later supplied k present).trans picked))
   obtain ⟨range, storage⟩ := earlier v admitted before back
     (PassedLive.parent_valid List.mem_cons_self fresh taken) parent
     ((filter_later supplied known has_).symm.trans selected)
@@ -763,7 +806,7 @@ theorem OperandPremises.parent_paths (given : OperandPremises env start received
       exact origin.later later
   · by_cases projected : RunPartSource (S.applyAll pre) producer v
     · rw [split]
-      obtain ⟨x, ref', path, result, rfl, ordinary, runs⟩ := projected
+      obtain ⟨x, ref', path, result, rfl, ordinary, fits⟩ := projected
       have sameName : x = name := Option.some.inj main
       subst x
       have source := (KnownReferents.FixedSource.part stepOk).1
@@ -772,7 +815,7 @@ theorem OperandPremises.parent_paths (given : OperandPremises env start received
       have sameTy : result = tr := Option.some.inj typed
       subst result
       refine RunOrigins.later ?_ later
-      refine RunOrigins.projected_run prem.laws well stepOk ordinary runs produced cv value refers one ?_
+      refine RunOrigins.projected_part prem.laws well stepOk ordinary fits produced cv value refers one ?_
       intro u input cover valid places target _ rootVer g rt base held parentTy reference picked
       exact sourcePaths (source := ref') List.mem_cons_self input cover valid places held parentTy reference picked rootVer
     · by_cases slice : SliceSourceAct producer name

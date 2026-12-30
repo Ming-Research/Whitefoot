@@ -291,7 +291,7 @@ private theorem starts_at (given : OperandPremises env start received m prior s 
           places current admitted before value parentType parentRef selected
     · by_cases projected : ProjectedSlice st0 init b a held act v
       · obtain ⟨pre, parent, source, path, partTy, len, result, mode, lo, hi, resultTy, e,
-          rfl, rfl, available, partOrdinary, runs⟩ := projected
+          rfl, rfl, available, partOrdinary, fits⟩ := projected
         have nameEq : result = ref := Option.some.inj main
         subst result
         subst st
@@ -313,7 +313,7 @@ private theorem starts_at (given : OperandPremises env start received m prior s 
         obtain ⟨_, _, _, _, _, took, _⟩ := id produced
         have sameArrival := HeldReferences.quiet_same rfl took
         subst d
-        rw [RootTypes.applyAll_append] at before selected back runs ⊢
+        rw [RootTypes.applyAll_append] at before selected back fits ⊢
         have checks := partOk
         simp only [Act.formedIn, Bool.and_eq_true] at checks
         have hasSource := has_of_isVal checks.1.1.1.1.2
@@ -322,7 +322,7 @@ private theorem starts_at (given : OperandPremises env start received m prior s 
         have known : Known (st0.applyAll pre) source := RootTypes.known_of_ty (x := source) sourceType
         unfold State.canon at present
         rw [← FormsProof.act_names prem.laws well partOk rfl known] at present
-        have atPart := back source present runs
+        have atPart := back source present fits
         constructor
         · intro base es ks value
           exact False.elim (RunOrigins.part_not_range prem.laws well partOk value)
@@ -335,7 +335,7 @@ private theorem starts_at (given : OperandPremises env start received m prior s 
           rw [node.canon, node.node] at parentType
           have refersPart : (R.setting src).referent partTy = some storage := by
             rw [Option.some.inj parentType, parentRef]
-          refine RunOrigins.projected_run prem.laws well partOk partOrdinary atPart
+          refine RunOrigins.projected_part prem.laws well partOk partOrdinary atPart
             produced before value refersPart selected ?_
           intro z input cover valid places parentTarget _ current g rt baseTy sourceValue sourceTy refer picked
           obtain ⟨_, _, ready, _⟩ := given.run_operands_at earlier input cover
