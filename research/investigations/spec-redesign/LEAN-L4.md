@@ -16070,8 +16070,8 @@ in a step of its own (`discardPhase`), where the parameters give the releases
 - **Several results.** The rows give one value for each declared result, as
   chapter 9 asks. Chapter 7's bodies list the results, and `controlMatches`
   compares a return's values and a call's destinations with them in order
-  ([#1891](LEAN-L4/1891.md)). The entry has at most one (`entryReturnsOne`,
-  #2017).
+  ([#1891](LEAN-L4/1891.md)). The entry delivers the full list in order.
+  [#2017](S5-PREMISES/2017.md) counts handles in every result.
 
 **What stays open.** Every other program (#1225), the executions that take a
 parallel group's permission (#2118), and bodies read off

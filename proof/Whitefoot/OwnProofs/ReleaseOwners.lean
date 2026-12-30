@@ -2387,7 +2387,7 @@ omit [DecidableEq Ty] [Code C P]
 variable {m' : Machine P} {eff e : List Effect} {accs : List Access}
   {env : Env} {callers : List (Frame P)} {before : Store}
 
-private theorem valid_ended {v : Held} :
+private theorem valid_ended {v : List Held} :
     Valid R (({m with ended := some v} : Machine P).emit s [.ended]) := by
   intro he
   unfold Machine.emit at he

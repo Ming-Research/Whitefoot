@@ -142,7 +142,7 @@ def GuardedDivisionSafe : Prop :=
     Reaches guardedDivisionCode env.unordered (Machine.start guardedDivisionCode) m →
       (∀ s why, stepStrand guardedDivisionCode env.unordered m s ≠ .stop (.stuck why)) ∧
       (Final guardedDivisionCode env.unordered m → m.endedByHost = false →
-        m.ended = some (.owned (exitStatusValue 0))) ∧
+        m.ended = some [(.owned (exitStatusValue 0))]) ∧
       ∃ m', Reaches guardedDivisionCode env.unordered m m' ∧ Final guardedDivisionCode env.unordered m'
 
 end Kernel

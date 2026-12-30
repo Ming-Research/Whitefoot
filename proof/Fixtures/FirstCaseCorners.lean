@@ -107,7 +107,7 @@ def rootArrivals (text : String) (prm : RowParams) : List SourcePt :=
 
 /-- A run's end, as text for a failing check. -/
 def shown : Option (Outcome SourcePt) → String
-  | some (.ended h _) => s!"ended with status {reprStr (Fixture.statusOf h)}"
+  | some (.ended h _) => s!"ended with status {reprStr (Fixture.resultStatus h)}"
   | some (.stopped stops _) => s!"stopped with {reprStr stops}"
   | some (.outOfFuel _) => "out of fuel"
   | none => "the text derives no tree"
@@ -115,7 +115,7 @@ def shown : Option (Outcome SourcePt) → String
 /-- Whether a run ended with status `n`. -/
 def endsWith (o : Option (Outcome SourcePt)) (n : Int) : Bool :=
   match o with
-  | some (.ended h _) => Fixture.statusOf h == some n
+  | some (.ended h _) => Fixture.resultStatus h == some n
   | _ => false
 
 /-- The trace of a run that ended. -/

@@ -141,7 +141,7 @@ def secondMachines : List (Machine SourcePt) :=
 -- status 0.
 #guard (secondMachines.zip secondMachines.tail).any fun (m, m') => beginsAtOne? m m'
 #guard !((secondMachines.zip secondMachines.tail).any fun (m, m') => waitsAtZero? firstCaseEnv m m')
-#guard (secondMachines.getLast?.bind (·.ended)) == some (.owned (exitStatusValue 0))
+#guard (secondMachines.getLast?.bind (·.ended)) == some [.owned (exitStatusValue 0)]
 
 /-- What the facts check reads of the first case under a symbolic code `c`,
 `referent` naming the binding that holds the reference a root stands for
