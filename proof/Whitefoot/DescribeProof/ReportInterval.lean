@@ -58,7 +58,7 @@ theorem Through.binding {Ty : Type} [DecidableEq Ty] {R : SeqRun C P Ty}
   obtain ⟨st, found, g, mem, _⟩ := live_frame active
   have kept := DescribeProof.Others.source_keeps reach agreed edge goes other away found
     (List.ne_nil_of_mem mem)
-  apply kept.get?_same
+  refine kept.get? q.path (r := q.root) ?_
   rw [root]
   exact home
 
