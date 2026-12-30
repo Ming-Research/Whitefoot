@@ -35,11 +35,11 @@ private def slot (i : Sym) := StepR.index "Slots<Box<u64>>" i
 /- A possibly equal slot in a by-value operand still has to pass EFF-5.
    Only a reference argument requires chapter 7 to resolve that uncertainty. -/
 #eval expectEq "a by-value offset in the same or an unproved slot"
-  ([0, 1].map fun i => laterRules (at_ "v" [slot 0]) (at_ "v" [slot i, .field 0]))
+  (([0, 1] : List Sym).map fun i => laterRules (at_ "v" [slot 0]) (at_ "v" [slot i, .field 0]))
   [["OWN-17"], []]
 
 #eval expectEq "a reference offset in an unproved or proved different slot"
-  ([[], [.ne 0 1]].map fun facts =>
+  (([[], [.ne 0 1]] : List (List (Query T))).map fun facts =>
     laterRules (at_ "v" [slot 0]) (at_ "v" [slot 1, .field 0]) true facts)
   [["OWN-17"], []]
 
