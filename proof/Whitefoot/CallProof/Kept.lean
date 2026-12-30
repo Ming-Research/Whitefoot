@@ -790,8 +790,8 @@ theorem Given.step_called {n : Nat} (G : Given prog c r J R env e ms (n + 1)) (o
       Store.KeepsStorage (r.states gn k).tc ((ms j).store.recall (ms n).store g.act)
         ((ms j).store.recall (ms (n + 1)).store g.act) w by
     obtain ⟨held', target', x', sel', pre'⟩ :=
-      location_keeps plain (by rw [rootSel_recall, rootSel_recall]) kept held target sel
-    exact ⟨l, x', res, held', target', sel', prefix_trans pre pre'⟩
+      recalled_keeps plain kept held target sel pre
+    exact ⟨l, x', res, held', target', sel', pre'⟩
   intro l' step ts w through reads hw
   -- What the path steps through holds what was passed, and is of no reference.
   obtain ⟨reach₀, _, look₀, _, _, _, frames₀⟩ := id begins.running
@@ -884,8 +884,8 @@ theorem Given.step_entry {n : Nat} (G : Given prog c r J R env e ms (n + 1)) (ol
       Store.KeepsStorage e.state.tc ((Machine.start c : Machine P).store.recall (ms n).store e.act)
         ((Machine.start c : Machine P).store.recall (ms (n + 1)).store e.act) w by
     obtain ⟨held', target', x', sel', pre'⟩ :=
-      location_keeps (M.plain x l res) (by rw [rootSel_recall, rootSel_recall]) kept held target sel
-    exact ⟨l, x', res, held', target', sel', prefix_trans pre pre'⟩
+      recalled_keeps (M.plain x l res) kept held target sel pre
+    exact ⟨l, x', res, held', target', sel', pre'⟩
   intro l' step ts w through reads hw
   have inside : Inside u w := (inside_location (Bool.and_eq_true_iff.mp (formedAt n less usedn)).2 held target sel
     through hw).begins pre

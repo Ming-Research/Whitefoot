@@ -1,4 +1,4 @@
-import Whitefoot.CallProof.Walks
+import Whitefoot.CallProof.KeptPaths
 import Whitefoot.MemberSelections
 import Whitefoot.MemberRowsProof
 import Whitefoot.RowStops
@@ -130,6 +130,58 @@ theorem directParameterPath {T : Type} [DecidableEq T] (tc : TypeCells T) (val :
     · exact fun h => stands_of_steps h.1 (root now) h.2
 
 #print axioms directParameterPath
+
+/-- The exact roots in the call probes need no later storage premise.
+The initial source selection may have come from a waiting copy. -/
+theorem memberRootKept {T : Type} [DecidableEq T] (o : OverlapAt T)
+    (val : Valuation) (targets : Nat × String → Option Sel)
+    (m : Machine SourcePt) (g : Frame SourcePt) (a : CodePath) (r : SRoot)
+    (resolved : o.resolve a = some (.path ⟨r, []⟩))
+    {viewed initial : Sel}
+    (selected : o.selected val (m.store.renamed (viewNames m.running)) g.readAct targets a =
+      some initial) (pre : viewed.IsPrefix initial) (now : Store) :
+    let names := viewNames m.running
+    let s := (m.store.renamed names).recall (now.renamed names) g.readAct
+    ∃ l later, o.resolve a = some l ∧
+      l.heldAt o.tc val s g.readAct targets = true ∧
+      l.targetHeld o.tc val s g.readAct targets = true ∧
+      l.select o.tc val s g.readAct targets = some later ∧ viewed.IsPrefix later := by
+  unfold OverlapAt.selected at selected
+  rw [resolved] at selected
+  change rootSel (m.store.renamed (viewNames m.running)) g.readAct r = some initial at selected
+  refine ⟨_, initial, resolved, rfl, rfl, ?_, pre⟩
+  exact (rootSel_recall (m.store.renamed (viewNames m.running))
+    (now.renamed (viewNames m.running)) g.readAct r).trans selected
+
+#print axioms memberRootKept
+
+/-- Advance the later-selection part of MemberCalls. Both sides use the
+exchange at the call, including after another member has returned. -/
+theorem memberPathStep {T : Type} [DecidableEq T] (o : OverlapAt T)
+    (val : Valuation) (targets : Nat × String → Option Sel)
+    (m : Machine SourcePt) (g : Frame SourcePt) (a : CodePath) (now next : Store)
+    (viewed : Sel) :
+    let names := viewNames m.running
+    let recall := fun s : Store => (m.store.renamed names).recall (s.renamed names) g.readAct
+    let stands := fun s : Store => ∃ l later, o.resolve a = some l ∧
+      l.heldAt o.tc val (recall s) g.readAct targets = true ∧
+      l.targetHeld o.tc val (recall s) g.readAct targets = true ∧
+      l.select o.tc val (recall s) g.readAct targets = some later ∧ viewed.IsPrefix later
+    (∀ l, o.resolve a = some l → PlainSteps l.allSteps) →
+    (∀ l, o.resolve a = some l → ∀ (p : Loc T) (step : StepR T) (ts : List (StepR T)) (w : Place),
+      ((p.extend [step]).extend ts = l ∨ (p.extend [step]).extend ts = .path l.known) →
+      step.readsStorage = true →
+      p.select o.tc val (recall now) g.readAct targets = some (.one w) →
+      Store.KeepsStorage o.tc (recall now) (recall next) w) →
+    stands now → stands next := by
+  intro names recall stands plain kept current
+  obtain ⟨l, x, res, held, target, sel, pre⟩ := current
+  obtain ⟨h, t, y, hy, grows⟩ := recalled_keeps (before := m.store.renamed names)
+    (s := now.renamed names) (u := next.renamed names) (act := g.readAct)
+    (plain l res) (kept l res) held target sel pre
+  exact ⟨l, y, res, h, t, hy, grows⟩
+
+#print axioms memberPathStep
 
 theorem handBackStop (w : MemberAt) (a : ActId) {reach : StrandReach} {s : Store}
     {es : List RowEvent} {why : String} (stop : execRow reach (w.handBack a) s es = .stuck why) :
