@@ -1,5 +1,5 @@
 import Fixtures.SuppliedSites
-import Whitefoot.CallProof.WriteSources
+import Whitefoot.CallProof.WriteCalls
 
 /-! # Keep declared writes distinct at the same supplied parameter [PAR-1] -/
 
@@ -56,9 +56,33 @@ private def appendStep (l : CallForms.Linked) (code : LinkedCode SourcePt)
   guard ((a.place == length && b.place == slot) || (b.place == length && a.place == slot))
   let main ← l.src.fn? "main"
   let ctx := MemberCtx.of l.prm l.src main [] (.statement [2] [2])
-  let [u, v] := ctx.view.accesses.filter (·.use.writes) | none
+  guard (ctx.member.positions main == [[2]])
+  let some (.node "expr_stmt" [.node "call" kids, .leaf _]) := ctx.stmt? [2] | none
+  let call := Tree.node "call" kids
+  let target ← instanceAt l.prm main.name call
+  guard (target.name == d.fn.name)
+  let linked ← ctx.linkedAt? call
+  guard (linked.effects == decl.effects)
+  let (parameter, _, _) ← linked.params[0]?
+  guard (parameter == "window")
+  let (_, actual) ← (callArgs kids)[0]?
+  let [some base] := ctx.referredPlaces [2] true actual | none
+  let lenPlace ← ctx.selectedRegion len base
+  let nextPlace ← ctx.selectedRegion next base
+  let lenIndex := linkedIndex ctx [2] [] kids linked 0 0
+  let nextIndex := linkedIndex ctx [2] [] kids linked 1 0
+  guard (lenIndex < nextIndex)
+  let u ← ctx.view.accesses[lenIndex]?
+  let v ← ctx.view.accesses[nextIndex]?
+  guard (u.use.writes && v.use.writes && (ctx.view.accesses.filter (·.use.writes)).length == 2)
   let p ← u.place
   let q ← v.place
+  guard (p.here == [2] && q.here == [2] && p.place == lenPlace.place && q.place == nextPlace.place)
+  let lhs ← p.loc.select siteCells (fun _ => 0) m.store ([], 0) (fun _ => none)
+  let rhs ← q.loc.select siteCells (fun _ => 0) m.store ([], 0) (fun _ => none)
+  guard (lhs.reach == [length] && rhs.reach == [slot])
+  guard ((lhs.reach.contains a.place && rhs.reach.contains b.place) ||
+    (lhs.reach.contains b.place && rhs.reach.contains a.place))
   return p.place == ⟨.binding (binderName "r" [0]), [.measure Layout.len]⟩ &&
     q.place == ⟨.binding (binderName "r" [0]), [.part "Ring" .next]⟩ &&
     !u.own && !v.own && !u.defines && !v.defines &&
@@ -68,8 +92,11 @@ private def findAppend (l : CallForms.Linked) (code : LinkedCode SourcePt) (env 
     Nat → Machine (CallPoint SourcePt) → Option Bool
   | 0, _ => none
   | fuel + 1, m => do
-    let post ← (nextMachines code env m).head?
-    match m.strands.findSome? (appendStep l code m post) with
+    let (src, post) ← (stepSources m).findSome? fun src =>
+      (stepAt code env m src).map fun post => (src, post)
+    let .strand actor := src | return ← findAppend l code env fuel post
+    let st ← m.strand? actor
+    match appendStep l code m post st with
     | some result => return result
     | none => findAppend l code env fuel post
 
