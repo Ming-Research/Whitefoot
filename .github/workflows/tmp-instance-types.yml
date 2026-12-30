@@ -38,6 +38,14 @@ jobs:
           local instance unused : BEq Bool := ⟨fun _ _ => true⟩
           end
           scoped instance scopedInt : Add Int := ⟨fun a _ => a⟩
+          section
+          local instance hidden : LT String := ⟨fun _ _ => True⟩
+          end
+          def inlineOnly : Nat :=
+            letI : OfNat Nat 1 := ⟨Nat.zero⟩
+            1
+          set_option pp.explicit true in
+          #print inlineOnly
           end Probe
           EOF
           cat >Fixtures.lean <<'EOF'
@@ -47,7 +55,7 @@ jobs:
           def pick : Box := ⟨Nat⟩
           abbrev Alias := pick.carrier
           abbrev Op := Add Alias
-          def indirect : Op := ⟨fun a _ => a⟩
+          abbrev indirect : Op := ⟨fun a _ => a⟩
           section
           attribute [local instance] indirect
           #synth Add Alias
@@ -57,6 +65,9 @@ jobs:
           def wrapped : Wrapped := ⟨⟨fun _ _ => true⟩⟩
           local instance projected : BEq String := wrapped.op
           local instance : BEq (List Nat) := ⟨fun _ _ => true⟩
+          abbrev Equality := DecidableEq Alias
+          local instance viaEq : Equality := inferInstanceAs (DecidableEq Nat)
+          local instance het : HAdd Int Nat Int := ⟨fun a _ => a⟩
           structure Custom where
             n : Nat
           instance (n : Nat) : OfNat Custom n := ⟨⟨n⟩⟩
@@ -81,10 +92,23 @@ jobs:
                 liftTermElabM do
                   forallTelescope ci.type fun _ ty => withTransparency .all do
                     let cls ← whnf ty
-                    unless [``OfNat, ``BEq, ``Add].contains (cls.getAppFn.constName?.getD .anonymous) do return
+                    if n == `Other.viaEq then
+                      logInfo m!"{n}: {ty}, normalized {cls}"
+                    unless [``OfNat, ``BEq, ``Add, ``LT, ``HAdd].contains (cls.getAppFn.constName?.getD .anonymous) do return
                     let carrier ← whnf cls.getAppArgs[0]!
-                    logInfo m!"{root} {n} : {ty} -> {cls.getAppFn} on {carrier}"
+                    logInfo m!"{root} {n} : {ty} -> {cls.getAppFn} on {carrier} active={isInstanceCore env n}"
+          EOF
+          cat >Control.lean <<'EOF'
+          import Whitefoot
+          example : (0 : Nat) = 1 := rfl
           EOF
           for source in Whitefoot Fixtures StandardAxioms Inspect; do
-            perl "$GITHUB_WORKSPACE/.github/run-check.pl" proof-build-unestimated lean -j1 -o "$source.olean" "$source.lean"
+            perl "$GITHUB_WORKSPACE/.github/run-check.pl" proof-build-unestimated lean -j1 -o "$source.olean" "$source.lean" | tee "$source.out"
+            if grep -i 'warning:' "$source.out"; then exit 1; fi
           done
+          if perl "$GITHUB_WORKSPACE/.github/run-check.pl" proof-build-unestimated lean -j1 Control.lean >control.log 2>&1; then
+            cat control.log
+            exit 1
+          fi
+          cat control.log
+          grep -F 'Control.lean:2:' control.log
