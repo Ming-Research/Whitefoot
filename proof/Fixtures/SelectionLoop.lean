@@ -1,3 +1,4 @@
+import Fixtures.StatementInstances
 import Fixtures.CallForms
 import Fixtures.ChapterSetting
 import Fixtures.DeclaredPlaces
@@ -584,5 +585,65 @@ private def elementIs (t u : MT) : Bool := (σ.element t).any fun e => MT.same e
   input.cells.elem viewT == some entryT && input.cells.entryView viewT == some entryT
 #guard (σ.element (.owned Ty.u64)).isNone && (input.cells.rangeElem? Ty.u64).isNone
 #guard elementIs (.owned (.run false Ty.u8)) (.owned Ty.u8)
+
+/-! ## A selected range at the read before borrowing its length (#2272)
+
+Compare the binding and its copy against the actual selection. Keep the
+source's run flag separate from the filtered target's capture mode. -/
+
+private def selectionRead (copy : Bool) : Except String (List String × List String × List Bool) := do
+  let body := ["  let before = &m^[first^];"] ++
+    (if copy then ["  let es = before;", "  let length = &es^.len;"] else ["  let length = &before^.len;"]) ++
+    ["  return length^;"]
+  let some tree := treeOf (program body) | throw "no tree"
+  let src := readSource tree
+  let some fn := src.fn? "main" | throw "no entry"
+  let F := spec src
+  let ms := runOf src
+  let some [h] := ending ms | throw s!"stopped at {reprStr (ms.getLast?.bind at_)}"
+  unless h.same (.owned (.int 64 false 2)) do throw "wrong returned length"
+  let pos : SPos := if copy then [2] else [1]
+  let first :: rest := ms | throw "no initial machine"
+  let code : SourceCode := { source := src, params := rows }
+  let trace := rest.foldl (init := [factsStart F first]) fun ks next =>
+    match ks with
+    | [] => []
+    | k :: _ =>
+      let arrivals := stepArrivals k.prev next
+      factsFrom F k.records (withReturns code F.sym k arrivals) k.problems arrivals next :: ks
+  let k :: next :: _ := trace.reverse.dropWhile (fun k =>
+      !(at_ k.prev).any fun p => p.pos == pos && p.phase == 0) | throw "missing length row"
+  let some f := StatementInstances.atPoint k.prev | throw "missing frame"
+  let some g := StatementInstances.atPoint next.prev | throw "missing successor"
+  let some st := stateAt F.sym F.derives (SPt.of f.point) | throw "missing state"
+  let [edge] := (symEdgesOf rows reading src fn f.point).filter (·.dst == g.point) | throw "missing unique edge"
+  let .read name r [] :: _ := edge.acts | throw "missing whole read"
+  let act : Act σ := .read name r []
+  let (stmt, rd, fuel, _, _) :: _ := rowReads rows reading src fn f.point | throw "missing reading"
+  let some p := stmt.own.find? (·.prod == "place") | throw "missing place"
+  let some (.read ref rootName [] :: _, q) := placeActs rd (name.dropEnd " reference".length).toString fuel p
+    | throw "no reference path"
+  unless ref == name && rootName == r && q.through == some name && q.root.isNone do throw "different read"
+  let some rp := q.referent | throw "no fixed referent"
+  let arrival := fun (k : FactsCarry) (f : Frame SourcePt) =>
+    arrivalRead σ F.hist F.referent (some k.records) [] f k.prev
+  let witness := fun (k : FactsCarry) (f : Frame SourcePt) =>
+    witnessValuation src (arrival k f) f.act f.point ((k.wits.lookup f.act).getD { last := f.point })
+  let a := arrival k f
+  letI : DecidableEq σ.Ty := inferInstanceAs (DecidableEq MT)
+  let some (b, v) := StatementInstances.takeActs (witness next g) st [act] a (witness k f)
+    | throw "read not taken"
+  let T := st.perform act
+  let memo := evalAll σ v T
+  let [t] := (T.targetsOf T.nodes.length ref).filter (RefTarget.selected v memo) | throw "no unique target"
+  let expected := some ((Sel.entries table MapMeasures.twoKeys).capture [lent "two"])
+  return (codeProblems rows src F.sym F.derives, coverProblems code F ms,
+    [act.formedIn st, StatementInstances.coversB T b v, rp.path.contains (.index "*"), rp.run,
+     t.root == rp.root, t.capture.isRun, sameHeld ((a.place r).bind a.store.get?) expected,
+     sameHeld (contentIn memo (T.canon ref)) expected])
+
+#eval [false, true].map fun copy => match selectionRead copy with
+  | .ok result => reprStr (copy, result)
+  | .error reason => reprStr (copy, reason)
 
 end SelectionLoop
