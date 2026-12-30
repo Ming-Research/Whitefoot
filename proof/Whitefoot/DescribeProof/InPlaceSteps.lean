@@ -248,35 +248,29 @@ theorem assignment_typed {strand : Strand SourcePt} {fn : SourceFn} {s0 p e : Tr
 /-- The target and the write share the ordinary assignment rules, including
 the release of a displaced value. Only the final edge remains. -/
 theorem after_assignment {env : Env} {entryStart : EntryStart} {strand : Strand SourcePt}
-    {fn : SourceFn} {pi : PosInfo} {s0 p e : Tree}
+    {fn : SourceFn} {pi : PosInfo} {p : Tree} {pt : SourcePt}
+    {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree} {tag : String}
     {w : Witness R} {permits : HostPermits} {received : entryStart.Formed}
     (h : DescribePremises w permits src env entryStart received)
     (free : RaceFreeRuns (R.started src entryStart received) env)
     (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
-    {reading : SValuation → Prop}
-    (here : Here R src m prior s f strand fn s0 st reading)
     (at_ : ArgumentsAt R src m prior s f start before info (after ++ tail) st inputs a args)
     (edge : EdgeFrom R src m prior s f (callContinuation (R.setting src) (st.applyAll before) info) b
       (FromCall (st.applyAll before) info a b result.held args))
     (places : b.place = a.place) (typed : ResultEntry (R.setting src) info result)
-    (kind : s0.stmt.prod = "set_stmt")
-    (target : s0.stmt.kids.find? (·.prod == "place") = some p)
-    (expr : s0.stmt.kids.find? (·.prod == "expr") = some e)
-    {dc : DeclaredCall (R.setting src)}
-    (decl : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = some dc)
-    {fuel : Nat} {tag resultName site : String} {nm : String → String}
-    (built : callInfoOf (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
-      fuel dc nm resultName site = some (before, info))
-    (writes : targetActs (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
-      fuel tag info.result p = some after)
-    (row : AtRow R src env entryStart m prior s f st strand fn f.point pi
-      (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point) fuel id)
+    (writes : targetActs rd fuel tag info.result p = some after)
+    (row : AtRow R src env entryStart m prior s f st strand fn pt pi rd fuel written)
+    (origin : RowOrigin R src f fn rd f.point.pos written p)
+    (inside : Walked fn f.point.pos written p) (place : p.prod = "place")
+    (slots : SlotsApart (callContinuation (R.setting src) (st.applyAll before) info))
+    (fits : ∀ done act, done ++ [act] = after →
+      act.WritesTyped ((callContinuation (R.setting src) (st.applyAll before) info).applyAll done))
     {acc : List RowEvent} {Post : Store → List RowEvent → Control SourcePt → Prop}
     (go : List (Place × (Owned → List ObjId)) → Row SourcePt) :
     let S := callContinuation (R.setting src) (st.applyAll before) info
     let out := FromCall (st.applyAll before) info a b result.held args
-    let old := (R.params src).displaced (R.source src) f.point f.readAct
-    let walk := withPlace (R.params src) (R.source src) f.readAct (scopeAt fn f.point.pos) fuel p fun q =>
+    let old := (R.params src).displaced (R.source src) pt f.readAct
+    let walk := withPlace (R.params src) (R.source src) f.readAct rd.names fuel p fun q =>
       assignmentRow old f.readAct q.place result.held go
     Stood R src m s f S strand walk acc [] b →
     (∀ d vs es, AlongFrom R src m prior s f S out (some b) after d vs →
@@ -288,11 +282,9 @@ theorem after_assignment {env : Env} {entryStart : EntryStart} {strand : Strand 
       Does strand.reach Post True (go [(Place.binding f.readAct displacedName, release)]) t es) →
     Does strand.reach Post True walk b.store acc := by
   intro S out old walk stood vacant occupied
-  obtain ⟨inside, place, slots, fits⟩ :=
-    assignment_typed here h.accepts h.reads h.laws at_ kind target expr decl built writes
   have spare : Spare R src m f strand := spare_of h.static (machine_plain h.static (fun u src before step => h.contexts.places u _ src before (free u before) step) reach)
   refine after_target (k := fun q => assignmentRow old f.readAct q.place result.held go)
-    row h.accepts h.reads at_ edge places typed .plain inside place writes stood ?_
+    row h.accepts h.reads at_ edge places typed origin inside place writes stood ?_
   intro q act done c held events along atWrite eq writtenAt
   have onEdge : FormsProof.OnEdge R src f S (done ++ [act]) := by
     rw [eq]

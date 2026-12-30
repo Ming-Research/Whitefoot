@@ -283,9 +283,11 @@ theorem assignment_walk {env : Env} {entryStart : EntryStart} {strand : Strand S
       (FormsProof.unplaced rootless x)).trans (congrFun at_.place x)
   let post := WentBy R src m prior s f S out (some b) strand.reach
     (mkEdge fn f.point [] 0 (followingWith fn.body f.point.pos) after none []) after [] []
+  obtain ⟨insideTarget, place, slots, fits⟩ :=
+    assignment_typed here h.accepts h.reads h.laws at_ kind target expr decl built writes
   have went : post store events ctl := by
-    refine (after_assignment (Post := post) h free reach here at_ edgeFrom rfl typed kind target expr decl built writes
-      row go stood ?_ ?_).1 _ _ _ ran
+    refine (after_assignment (Post := post) h free reach at_ edgeFrom rfl typed writes
+      row .plain insideTarget place slots fits go stood ?_ ?_).1 _ _ _ ran
     · intro d vs es more valid
       unfold go assignmentEdge
       rw [← phase]
