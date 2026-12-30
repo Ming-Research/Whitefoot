@@ -104,7 +104,7 @@ theorem certifiedAccess {base : SourceCodeK} {pt : SourcePt} {v : CertifiedLoop 
       ModelsUnder (siteStateSetting base.source) st f w ∧
       ∀ formed, formSteps (l.settingWith base.params base.source reader)
           (l.scope base.params base.source) v.steps = .ok formed →
-        ∀ s ∈ formed, inactiveStep base.source (SiteTypes.read base.source)
+        ∀ s ∈ formed, CertifiedAt.inactiveStep base.source (SiteTypes.read base.source)
           (l.scope base.params base.source) s = false →
           CertifiedAt.StepInputs l base.params reader st f w s ∧
           (s.heldInstance (l.settingWith base.params base.source reader) st = none →
