@@ -5,6 +5,69 @@ import Whitefoot.SafetyProof.HostDestinations
 namespace Kernel.MemberEntry
 open CallProof
 
+section
+variable {σ : StateSetting} {sig : EntrySig σ} {hs : List Held}
+
+/-- The parameter at this ordinal supplies the selected address for a
+write in the actual declaration. Empty ranges contribute no address. -/
+def HostWriteAt (σ : StateSetting) (sig : EntrySig σ) (hs : List Held)
+    (i : Nat) (p : Place) : Prop :=
+  ∃ x ty (h : Held) es, sig.params[i]? = some (x, ty, true) ∧
+    x ∈ (σ.rowWrites sig.fn).map Prod.fst ∧ hs[i]? = some h ∧
+    h.targets = some es ∧ p ∈ es
+
+private theorem writeAt {args ps params targets}
+    (passed : HostPassed σ sig args ps params targets) (actual : params.map (·.held) = hs)
+    {p : Place} (mem : p ∈ ps) : ∃ i, HostWriteAt σ sig hs i p := by
+  obtain ⟨types, _, _, selected, rfl⟩ := passed
+  obtain ⟨⟨q, ty⟩, here, eq⟩ := List.mem_map.mp mem
+  change q = p at eq
+  subst p
+  obtain ⟨_, atIndex⟩ := List.mem_iff_getElem?.mp here
+  obtain ⟨_, x, i, e, es, _, _, row, arg, found, held, elem, _, _⟩ :=
+    hostTargetAt selected atIndex
+  have name : e.name = x := beq_iff_eq.mp (List.find?_some found)
+  refine ⟨i, x, e.ty, e.held, es, ?_, List.mem_iff_getElem?.mpr ⟨_, row⟩, ?_, held,
+    List.mem_iff_getElem?.mpr ⟨_, elem⟩⟩
+  · simp [← types, arg, name, held]
+  · rw [← actual, List.getElem?_map, arg]
+    rfl
+
+private theorem sameArgument {i : Nat} {p q : Place}
+    (a : HostWriteAt σ sig hs i p) (b : HostWriteAt σ sig hs i q)
+    (slots : ∀ base es keys, hs[i]? = some (.range base es keys) → SlotsOf base es)
+    (cover : p.covers q = true) : p = q := by
+  obtain ⟨_, _, h, es, _, _, atA, sel, hp⟩ := a
+  obtain ⟨_, _, g, fs, _, _, atB, other, hq⟩ := b
+  have same := Option.some.inj (atB.symm.trans atA)
+  subst g
+  have equal := Option.some.inj (other.symm.trans sel)
+  subst fs
+  cases h with
+  | owned => cases sel
+  | ref =>
+    cases sel
+    exact (List.mem_singleton.mp hp).trans (List.mem_singleton.mp hq).symm
+  | range base xs keys =>
+    cases sel
+    exact sameRangeCover (slots base xs keys atA) hp hq cover
+
+theorem hostWriteOrder {args ps params targets}
+    (passed : HostPassed σ sig args ps params targets) (actual : params.map (·.held) = hs)
+    (slots : ∀ (i : Nat) base es keys, hs[i]? = some (.range base es keys) → SlotsOf base es)
+    (apart : ∀ i j p q, i ≠ j → HostWriteAt σ sig hs i p → HostWriteAt σ sig hs j q →
+      p.overlaps q = false) :
+    ps.Pairwise fun p q => p.covers q = true → p = q := by
+  refine List.pairwise_iff_getElem.mpr fun _ _ hp hq _ cover => ?_
+  obtain ⟨i, a⟩ := writeAt passed actual (List.getElem_mem hp)
+  obtain ⟨j, b⟩ := writeAt passed actual (List.getElem_mem hq)
+  by_cases eq : i = j
+  · subst j
+    exact sameArgument a b (slots i) cover
+  · rw [(StorePut.not_covers_of_overlaps (apart i j _ _ eq a b)).1] at cover
+    cases cover
+end
+
 /-- The nonwaiting case of the member control after inversion of enterTarget.
 The storage obligations concern the captured operands at the cut. They
 do not depend on equality of any consumed value with a later reading. -/
@@ -39,7 +102,11 @@ theorem Edge.hostFromInstance
       ∀ x ∈ targets, ∀ v, typedHeld (R.setting src) (.owned v) x.2 = true →
         Writable t child.writes (child.reached x.1) (.owned v))
     (keep : ∀ p ∈ ps, p.covers (w.place f.act dest) = true → p = w.place f.act dest)
-    (order : ps.Pairwise fun p r => p.covers r = true → p = r) :
+    (slots : ∀ (i : Nat) base es keys, (hs.map (w.held f.act))[i]? = some (.range base es keys) →
+      SlotsOf base es)
+    (apart : ∀ sig ty written, R.declaration src target.name = some (sig, ty, written) →
+      ∀ i j p r, i ≠ j → HostWriteAt (R.setting src) sig (hs.map (w.held f.act)) i p →
+        HostWriteAt (R.setting src) sig (hs.map (w.held f.act)) j r → p.overlaps r = false) :
     CutOperands R src child f t (.finish (.host fn args false (w.place f.act dest) ps q)) := by
   obtain ⟨offset, found⟩ := DescribeProof.CallTaken.instance_target inst
   apply edge.hostOperands lookup frames path decls agree found kind
@@ -49,8 +116,9 @@ theorem Edge.hostFromInstance
   rw [values, mapped] at moved
   exact ⟨_, _, moved, edge.hostSlots names lookup path moved.2.2.2.2
     (last sig ty written declared) (initial sig ty written d declared state ag _ _ held moved)
-    keep order⟩
+    keep (hostWriteOrder moved held slots (apart sig ty written declared))⟩
 
+#print axioms hostWriteOrder
 #print axioms Edge.hostFromInstance
 
 end Kernel.MemberEntry

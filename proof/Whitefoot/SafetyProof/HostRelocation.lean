@@ -48,7 +48,7 @@ theorem targets {σ : StateSetting} (ps : List (RootEntry σ.toRelSetting)) (nam
   cases ps.find? (·.name == x) with
   | none => rfl
   | some e =>
-    simp only [Option.map_some, Option.bind_some, parameter]
+    simp only [Option.map_some, Option.bind_eq_bind, Option.bind_some, parameter]
     cases σ.referent e.ty with
     | none => rfl
     | some ty =>

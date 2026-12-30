@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.EntryRecords
 import Whitefoot.OwnStatements
+import Whitefoot.StartTyped
 
 namespace Kernel.MemberEntry
 
@@ -49,6 +50,32 @@ theorem entryRanges (c : C) :
       obtain ⟨x, rfl, arg⟩ := Machine.start_reference mem (ts := es) rfl
       exact args x _ arg
 
+/-- Only the constant branch bypasses the storage layout test.
+The same shape applies to the entry alias and the current binding. -/
+theorem startRangeShape {T : Type} [DecidableEq T] {tc : TypeCells T}
+    {start : EntryStart} {caller : String → T} {objects : Nat → T} {b : Body T}
+    {x : String} {ty : T} {base : RunBase} {es keys : List Place}
+    (typed : StartTyped tc (some b) start caller objects)
+    (param : (x, ty, BindMode.ref) ∈ b.params)
+    (arg : (x, Held.range base es keys) ∈ start.args)
+    (ordinary : ∀ n, base.root ≠ .constant n) (r : Root) :
+    rangeHeldOk (r, .range base es keys) = true := by
+  have test := (Bool.and_eq_true_iff.mp (typed.refs b rfl x ty param _ arg)).1
+  have placed : argPlaced tc { roots := start.roots } (startRootTy caller objects)
+      b x ty (.elems base es) = true := by
+    simp only [Held.sel?, Option.any_some] at test
+    cases root : base.root with
+    | constant n => exact False.elim (ordinary n root)
+    | _ => rw [root] at test; exact test
+  have sel : RowEdit.selectionTyped tc { roots := start.roots } (startRootTy caller objects)
+      ty (.elems base es) = true := by
+    rcases Bool.or_eq_true_iff.mp placed with good | read
+    · exact good
+    · have h := (Bool.and_eq_true_iff.mp read).2
+      simpa [RowEdit.selectionPlaced] using h
+  exact (Bool.and_eq_true_iff.mp sel).2
+
+#print axioms startRangeShape
 #print axioms entryPassedOutside
 #print axioms entryRanges
 

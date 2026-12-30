@@ -87,6 +87,25 @@ theorem constantEntry :
 
 #print axioms constantEntry
 
+/-- Even checking the signature and the shared object condition of
+the trusted entry leaves the slot shape unconstrained. -/
+theorem constantEntryStates (own : input.chapterSetting.Ty → Option Ty) :
+    sig.formed = true ∧ Receives sig.params entry.args ∧
+    EntryMeets input.chapterSetting sig arrival ∧ WritesNoFrozen input.chapterSetting sig arrival ∧
+    StartFormed input.cells (some body) entry
+      (StatesMeet (σ := input.chapterSetting) own arrival.history machine.store entry) ∧
+    heldWellFormed machine.store entry.act = false := by
+  obtain ⟨names, meets, writes, formed, outside, ranges⟩ := constantEntry
+  obtain ⟨caller, objects, typed, _⟩ := formed.typed
+  refine ⟨by decide +kernel, names, meets, writes,
+    ⟨formed.formed, formed.kept, caller, objects, typed, ?_⟩, ?_⟩
+  · intro i x get
+    simp [entry] at get
+  · rw [heldWellFormed, outside, ranges]
+    rfl
+
+#print axioms constantEntryStates
+
 private def other (es : List Place) : Store :=
   { roots := [(.binding ([1], 0) "range", .range base.run es [])] }
 

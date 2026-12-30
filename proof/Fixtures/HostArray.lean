@@ -1,5 +1,5 @@
 import Fixtures.HostDestinations
-import Whitefoot.SafetyProof.HostRelocation
+import Whitefoot.SafetyProof.HostInstance
 
 namespace Probe.HostArray
 open Kernel Kernel.MemberEntry Kernel.SafetyControls
@@ -16,6 +16,26 @@ private def fill : CallTarget :=
   { name := "fill", params := [("dest", .rangeRef)], copy := true, kind := .host "fill" ["dest"] false }
 
 private def captured (es : List Place) : Held := .range base.run es []
+
+/-- The two reference arguments name the same slot. Only the second
+parameter occurs in the write row. This tests attribution alone. -/
+private def twoRefs : EntrySig rangeSetting :=
+  { fillSignature with params := ("src", MT.ref (.run false (.int 8 false)), true) ::
+      fillSignature.params }
+
+example :
+    let hs := [captured [slot 0], captured [slot 0]]
+    HostWriteAt rangeSetting twoRefs hs 1 (slot 0) ∧
+    ¬ HostWriteAt rangeSetting twoRefs hs 0 (slot 0) := by
+  dsimp only
+  constructor
+  · exact ⟨"dest", MT.ref (.run false (.int 8 false)), captured [slot 0], [slot 0],
+      rfl, List.mem_cons_self, rfl, rfl, List.mem_cons_self⟩
+  · rintro ⟨x, ty, _, _, pos, written, _⟩
+    change some ("src", MT.ref (.run false (.int 8 false)), true) = some (x, ty, true) at pos
+    cases pos
+    change "src" ∈ ["dest"] at written
+    exact (by decide : "src" ∉ ["dest"]) written
 
 /-- Execute the nonwaiting row on the captured range, then inspect the
 two physical slots and the independent result binding. -/
