@@ -171,6 +171,26 @@ private def guardedTake : Fact :=
   guardedTake.id guardedTake.cond)
 #guard !guardedTake.same { guardedTake with backExit := none, exitClause := by intro _ h; cases h }
 
+-- The row link needs the same intermediate read and version. An
+-- arm-only equation cannot give STATE-3 identity outside its guard.
+private def placedExit : BackExit :=
+  { (backDescription true) with exitName := "middle", result := "unit" }
+
+private def takenExit : BackExit :=
+  let d := backDescription false
+  { d with entryName := "middle", target := { d.target with before := "new" } }
+
+private def linkedSource (put take : BackExit) (left : Cond := []) (right : Cond := []) : Option String :=
+  let st : Kernel.State cycle.setting :=
+    { facts := [take.fact "take" right, put.fact "place" left] }
+  st.backSource "result"
+
+#guard linkedSource placedExit takenExit == some "placed"
+#guard (linkedSource placedExit { takenExit with entryName := "other" }).isNone
+#guard (linkedSource { placedExit with postVersion := "old" } takenExit).isNone
+#guard (linkedSource placedExit takenExit guardedTake.cond []).isNone
+#guard (linkedSource placedExit takenExit [] guardedTake.cond).isNone
+
 -- Neither a duplicate return nor a later ordinary fact may change the
 -- interpretation of the id already recorded.
 private def firstExit (protectedFirst : Bool) : List (Option BackExit) :=
