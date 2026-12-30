@@ -112,7 +112,7 @@ private theorem handle_values (places : PlacesStep) (forms : ReferencesForm) (en
         · cases ran) safe _ _ _ run
     have result := (operands_taken places forms entries selections given (fuel + 1)).1.reads
       _ (Nat.le_refl _) p isPlace typedP _ name _ name made [] st a held [] finish edge (given.namesPlaced row)
-      (by rw [atom]; exact ⟨valid, fun _ mem => by cases mem, row.2.1⟩)
+      (by rw [atom]; exact ⟨valid, (fun _ mem => by cases mem), row.2.1⟩)
     obtain ⟨fin, ran, taken⟩ := (result.resolve_left (fun bad => bad.1 noBorrow)).taken
     have eq := Walks.unique walk ran
     subst fin
