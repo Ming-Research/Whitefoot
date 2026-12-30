@@ -81,23 +81,24 @@ private theorem does_handle (row : Evaluates R src env start m prior s f st stra
     split at stop
     · rename_i value defined got
       have path := (prefix_after stood.path (passes (fun z => .read z.place next))).step (.read rfl defined got)
-      unfold next at stop
-      split at stop
-      · rename_i i eq
-        subst value
-        have full := lookup_walk (i := i) walk defined got
-        obtain ⟨b, out, taken, same, left⟩ := row.expressions.handleValue s f strand row.at_ fn row.fn_ tree rd fuel
-          row.reads measure p place typed name acts q gives act reading _ _ _ acc before
-          (.inl ⟨row.ready, next, stood.path⟩) _ _ _ full
-        have rootless := Formed.rootless_append (Formed.place_rootless gives)
-          (Formed.rootless_cons (Formed.reading_rootless _ _ _ reading) Formed.rootless_nil)
-        have after := along.step taken (places_stay taken rootless)
-        rw [← same] at stop path
-        refine (more i b out _ after ⟨path, ?_⟩).2 why stop owner
-        rw [State.applyAll_append, List.append_assoc]
-        exact left.2 stood.valid
-      · cases stop
-        exact absurd owner (by decide +kernel)
+      obtain ⟨i, rfl⟩ : ∃ i, value = .owned (.handle i) := by
+        cases value with
+        | owned u =>
+          cases u with
+          | handle i => exact ⟨i, rfl⟩
+          | _ => cases stop; exact absurd owner (by decide +kernel)
+        | _ => cases stop; exact absurd owner (by decide +kernel)
+      have full := lookup_walk (i := i) walk defined got
+      obtain ⟨b, out, taken, same, left⟩ := row.expressions.handleValue s f strand row.at_ fn row.fn_ tree rd fuel
+        row.reads measure p place typed name acts q gives act reading _ _ _ acc before
+        (.inl ⟨row.ready, next, stood.path⟩) _ _ _ full
+      have rootless := Formed.rootless_append (Formed.place_rootless gives)
+        (Formed.rootless_cons (Formed.reading_rootless _ _ _ reading) Formed.rootless_nil)
+      have after := along.step taken (places_stay taken rootless)
+      rw [← same] at stop path
+      refine (more i b out _ after ⟨path, ?_⟩).2 why stop owner
+      rw [State.applyAll_append, List.append_assoc]
+      exact left.2 stood.valid
     · cases stop
       exact absurd owner (by decide +kernel)
 
