@@ -1,3 +1,4 @@
+import Whitefoot.ObligationProblem.CursorSteps
 import Whitefoot.ContractMeasures
 import Whitefoot.StateProof.CheckedReads
 
@@ -246,7 +247,7 @@ theorem prepareOne_spec {st s : State σ} {u : ReadUse} {b : Binding}
     obtain ⟨⟨t, k⟩, checked, made⟩ := Option.bind_eq_some_iff.1 made
     cases Option.some.inj made
     exact ⟨moment, ref, actual, path, ty, time, Option.isNone_iff_eq_none.1 (of_guard_some len),
-      of_guard_some input, name, mapped, term, Bool.not_eq_true'.1 (of_guard_some free),
+      of_guard_some input, name, mapped, term, (Bool.not_eq_true' _).mp (of_guard_some free),
       found, of_guard_some indices, typed, Option.isNone_iff_eq_none.1 (of_guard_some absent), checked⟩
   · contradiction
 
@@ -321,5 +322,111 @@ theorem Prepared.agrees {m : ReadMap} {versions : String → Option String}
   obtain ⟨u, hu, before, after, prior, made, later⟩ := prepared.2.2 b hb
   obtain ⟨W, ty, held, value⟩ := occurrence u hu before after b prior made later
   exact (held_number well held entry now hist b.label).trans value.symm
+
+end Kernel.ContractMeasures
+
+namespace Kernel.ContractMeasures
+
+open StateProof ObligationProblem
+
+variable {σ : StateSetting} {idx : String → Option Int} {w : Owned} {base : σ.Ty}
+
+/-- A successful mapped read reaches the same part as the version walk.
+The initial cursor still has its root, subsequent cursors hold parts. -/
+def WalkRead (σ : StateSetting) (idx : String → Option Int) (w : Owned) (base : σ.Ty)
+    (path : SPath) (r : ReadSoFar σ.toRelSetting) : Prop :=
+  Plain r.1 ∧ ∃ q u, walkPath σ idx w base path = some (q, r.2.1) ∧
+    w.at? q = some u ∧ r.1.value? = some u
+
+theorem WalkRead.next {path : SPath} {r r' : ReadSoFar σ.toRelSetting} {a : SStep} {o : ObservationStep}
+    (prior : WalkRead σ idx w base path r)
+    (atStep : Writes.stepAt idx a = some o)
+    (read : stepObs σ.toRelSetting o r = some r') :
+    WalkRead σ idx w base (path ++ [a]) r' := by
+  obtain ⟨c, ty, e⟩ := r
+  obtain ⟨d, el, e'⟩ := r'
+  obtain ⟨plain, q, u, walk, part, val⟩ := prior
+  obtain ⟨x, y, p, hx, hd, hp, hy⟩ := step_some (σ := σ) plain read
+  have same : x = u := Option.some.inj (hx.symm.trans val)
+  subst x
+  subst d
+  have last : walkPath σ idx u ty [a] = some (p, el) := by
+    rw [DescribeProof.ReferencesSelect.walk_cons, atStep, Option.bind_some, hp, Option.bind_some]
+    simp only [hy, walkPath, Option.map_some, List.append_nil]
+  refine ⟨.inr ⟨y, rfl⟩, q ++ p, y, FormsProof.walk_join walk part last, ?_, rfl⟩
+  rw [rel_at?_append, part, Option.bind_some, hy]
+
+/-- Subscript agreement is required only along the given occurrence. -/
+theorem pathFrom_walk {actual : String} {f : RelFrame σ.toRelSetting}
+    (root : ∀ r, readAt σ.toRelSetting f false (.name actual) = some r → WalkRead σ idx w base [] r)
+    (canon : String → String) :
+    ∀ (t : Term) (path : SPath) (r : ReadSoFar σ.toRelSetting),
+      pathFrom actual t = some path →
+      (∀ i ∈ path.subscripts, ∀ z, (evalVal σ.toRelSetting f (.name i)).bind Val.asInt = some z →
+        idx (canon i) = some z) →
+      readAt σ.toRelSetting f false t = some r → WalkRead σ idx w base (path.canonical canon) r
+  | .name y, path, r, found, _, read => by
+    simp only [pathFrom] at found
+    split at found
+    · next h =>
+      cases found
+      rw [← eq_of_beq h] at read
+      exact root r read
+    · contradiction
+  | .field t fl, path, r, found, agree, read => by
+    rw [pathFrom] at found
+    obtain ⟨p, hp, rfl⟩ := rel_map_some found
+    rw [readAt] at read
+    obtain ⟨a, ha, step⟩ := Option.bind_eq_some_iff.1 read
+    have subs : (p ++ [.field fl] : SPath).subscripts = p.subscripts := by
+      rw [SPath.subscripts, List.filterMap_append]
+      exact List.append_nil _
+    rw [subs] at agree
+    have prior := pathFrom_walk root canon t p a hp agree ha
+    rw [SPath.canonical, List.map_append]
+    exact prior.next (a := .field fl) (o := .field fl) rfl step
+  | .payload t vn fl, path, r, found, agree, read => by
+    rw [pathFrom] at found
+    obtain ⟨p, hp, rfl⟩ := rel_map_some found
+    rw [readAt] at read
+    obtain ⟨a, ha, step⟩ := Option.bind_eq_some_iff.1 read
+    have subs : (p ++ [.payload vn fl] : SPath).subscripts = p.subscripts := by
+      rw [SPath.subscripts, List.filterMap_append]
+      exact List.append_nil _
+    rw [subs] at agree
+    have prior := pathFrom_walk root canon t p a hp agree ha
+    rw [SPath.canonical, List.map_append]
+    exact prior.next (a := .payload vn fl) (o := .payload vn fl) rfl step
+  | .index t (.name i), path, r, found, agree, read => by
+    rw [pathFrom] at found
+    obtain ⟨p, hp, rfl⟩ := rel_map_some found
+    rw [readAt] at read
+    split at read
+    · next z hz =>
+      obtain ⟨a, ha, step⟩ := Option.bind_eq_some_iff.1 read
+      have subs : (p ++ [.index i] : SPath).subscripts = p.subscripts ++ [i] := by
+        rw [SPath.subscripts, List.filterMap_append]
+        rfl
+      rw [subs] at agree
+      have prior := pathFrom_walk root canon t p a hp (fun y hy => agree y (List.mem_append_left _ hy)) ha
+      have pos := agree i (List.mem_append_right _ List.mem_cons_self) z hz
+      rw [SPath.canonical, List.map_append]
+      exact prior.next (a := .index (canon i)) (o := .index z) (by simp [Writes.stepAt, pos]) step
+    · contradiction
+  | .index _ (.lit ..), _, _, h, _, _ => by cases h
+  | .index _ (.flt ..), _, _, h, _, _ => by cases h
+  | .index _ (.entry ..), _, _, h, _, _ => by cases h
+  | .index _ (.field ..), _, _, h, _, _ => by cases h
+  | .index _ (.payload ..), _, _, h, _, _ => by cases h
+  | .index _ (.deref ..), _, _, h, _, _ => by cases h
+  | .index _ (.index ..), _, _, h, _, _ => by cases h
+  | .index _ (.measure ..), _, _, h, _, _ => by cases h
+  | .index _ (.row ..), _, _, h, _, _ => by cases h
+  | .index _ (.add ..), _, _, h, _, _ => by cases h
+  | .index _ (.sub ..), _, _, h, _, _ => by cases h
+  | .index _ (.mul ..), _, _, h, _, _ => by cases h
+  | .lit .., _, _, h, _, _ | .flt .., _, _, h, _, _ | .entry .., _, _, h, _, _
+  | .deref .., _, _, h, _, _ | .measure .., _, _, h, _, _ | .add .., _, _, h, _, _
+  | .sub .., _, _, h, _, _ | .mul .., _, _, h, _, _ | .row .., _, _, h, _, _ => by cases h
 
 end Kernel.ContractMeasures
