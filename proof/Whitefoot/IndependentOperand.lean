@@ -149,6 +149,83 @@ theorem excludes_cell {i : Nat} {σ : HeldState} {kids : List Tree} {node : Tree
   have same : x.isCell d.place.root = some i := cell
   simp [MemberCtx.heldBy, same] at checked
 
+/-- A misuse contributes a read which no retelling can mark as an
+old value. This uses the derived site's judgment even in source order. -/
+theorem no_misuse {prm : RowParams} {src : Source} {s : SourceSite}
+    (site : s ∈ sitesOf prm src) {f : SourceFn} (fn : src.fn? s.fn = some f)
+    {m : SoloMember} (member : m ∈ s.solo) (pos : p ∈ m.positions f)
+    (ctx : x = s.ctx prm src f m) (stmt : x.stmt? p = some t)
+    {i : Nat} (bound : i < x.cells.length) : x.misuses p t i = false := by
+  have distinct : x.cells.Nodup := by rw [ctx]; exact s.cells_distinct prm src
+  have bindings : x.through = false := by rw [ctx]; rfl
+  have listed : i < (s.cells prm src).length := by
+    rw [ctx] at bound
+    change i < ((s.cells prm src).map (·.root)).length at bound
+    rwa [List.length_map] at bound
+  have ok := sitesOf_accumulates site fn member listed
+  rw [← ctx] at ok
+  cases bad : x.misuses p t i with
+  | false => rfl
+  | true =>
+    have least : x.cells.findIdx? (· == x.cells[i]) = some i := by
+      refine List.findIdx?_eq_some_iff_getElem.mpr ⟨bound, beq_self_eq_true _, fun j lt => ?_⟩
+      intro same
+      exact List.pairwise_iff_getElem.mp distinct j i _ bound lt (beq_iff_eq.mp same)
+    have cell : x.cellOf (x.cellPlace x.cells[i]) = some i := by
+      unfold MemberCtx.cellOf MemberCtx.cellPlace MemberCtx.cellRoot
+      simp only [bindings, Bool.false_eq_true, ite_false]
+      exact least
+    have use : (x.otherRead x.cells[i]).use = .cellRead i false := by
+      show ((x.cellOf (x.cellPlace x.cells[i])).map fun j => MemberCtx.otherUse j Use.read).getD Use.read = _
+      rw [cell]
+      rfl
+    have atPos : p ∈ x.member.positions x.f := by rw [ctx]; exact pos
+    have read : x.otherRead x.cells[i] ∈ x.statementAccesses p := by
+      unfold MemberCtx.statementAccesses
+      rw [stmt]
+      exact List.mem_append.mpr (.inr (List.mem_map.mpr ⟨(x.cells[i], i),
+        List.mem_filter.mpr ⟨List.mem_zipIdx_iff_getElem?.mpr (List.getElem?_eq_getElem bound), bad⟩, rfl⟩))
+    have acc := ok (x.otherRead x.cells[i])
+      (List.mem_append.mpr (.inl (List.mem_flatMap.mpr ⟨p, atPos, read⟩))) (by rw [use]; rfl)
+    rw [use] at acc
+    cases acc
+
+/-- The result case checks the whole right side against every other
+cell, including when the destination is a temporary. Keep the state
+computed for that cell, which can differ from the first cell's state. -/
+theorem other_independent {i j : Nat} {σ : HeldState} {r : SRoot} {e : Tree} {how : CellBy}
+    {z : String × Tree × Tree} (binary : binaryRow? x.prm x.src e = some z)
+    (proper : x.misuses p t i = false) (state : x.stateAt i p = some σ)
+    (dest : x.assigned? p t = some (r, e)) (result : x.valueAt i σ p e = some (.result how))
+    (bound : j < x.cells.length) (other : j ≠ i) :
+    ∃ τ, x.stateAt j p = some τ ∧ x.independent j τ p e = true := by
+  have clean : (x.accumulatesCell p t i).any (·.clean) = true := by
+    cases h : (x.accumulatesCell p t i).any (·.clean) with
+    | true => rfl
+    | false => simp [MemberCtx.misuses, state, dest, result, h] at proper
+  let test := fun k => k == i || (x.stateAt k p).any fun τ => x.independent k τ p e
+  have all : (List.range x.cells.length).all test = true := by
+    unfold MemberCtx.accumulatesCell at clean
+    simp only [state, Option.bind, dest, result, Varied.constant_of_binary binary] at clean
+    split at clean
+    · split at clean
+      · cases clean
+      · exact clean
+    · cases r with
+      | binding name =>
+        dsimp only at clean
+        split at clean
+        · exact clean
+        · cases clean
+      | refParam | constant | state => cases clean
+  have checked := List.all_eq_true.mp all j (List.mem_range.mpr bound)
+  rcases Bool.or_eq_true_iff.mp checked with same | check
+  · exact (other (beq_iff_eq.mp same)).elim
+  · exact (Option.any_eq_true _ _).mp check
+
+#print axioms no_misuse
+#print axioms other_independent
+
 /-- A body is read once per reference parameter. In that reading
 there is only one cell to exclude. -/
 theorem body_noncell {kids : List Tree} {node : Tree} {d : ResolvedPlace}
