@@ -231,6 +231,83 @@ theorem functionView_at
   obtain ⟨u, at_, place, own, flag, writesAt⟩ := entry_at positions stmt raw
   exact ⟨u, at_, place, own, flag.trans ordinary.nondefining, writesAt.trans mode⟩
 
+/-- Source data before footprint construction. A suffix which the
+callee row cannot resolve has its own route and no guessed place. -/
+inductive WriteSyntax (ctx : MemberCtx) (pos : SPos) : Tree → Option ResolvedPlace → Prop
+  | assignment {s target : Tree} {rest : List Tree} {h : Nat} {q : Option ResolvedPlace}
+      (kind : ownKinds .function (.node "set_stmt" (s :: target :: rest)) = some [.write])
+      (operand : (ctx.placesAt pos target
+        (!callsOut ctx.prm ctx.src (.node "set_stmt" (s :: target :: rest))))[h]? = some q) :
+      WriteSyntax ctx pos (.node "set_stmt" (s :: target :: rest)) q
+  | linked {kids : List Tree} {semi : Tok} {fn : String} {decl : LinkedDecl}
+      {name : String} {r : RowRegion} {number j h : Nat} {arg : Tree} {q : Option ResolvedPlace}
+      {label : Option String} {mode : PassMode} {ty : Ty}
+      (resolve : resolveCall ctx.prm ctx.src (.node "call" kids) = .external fn)
+      (inst : ctx.linkedAt? (.node "call" kids) = some decl)
+      (effect : decl.effects[number]? = some (true, name, r))
+      (names : ((linkedArgs decl (.node "call" kids)).map (·.1)).Nodup)
+      (param : decl.params[j]? = some (name, mode, ty))
+      (actual : (callArgs kids)[j]? = some (label, arg))
+      (operand : (ctx.referredPlaces pos true arg)[h]? = some q) :
+      WriteSyntax ctx pos (.node "expr_stmt" [.node "call" kids, .leaf semi])
+        (q.bind (ctx.selectedRegion r))
+  | ordinary {kids : List Tree} {semi : Tok} {fn : String} {g : SourceFn}
+      {d : Tree} {e : EffectEntry} {number j h : Nat} {param : String} {label : Option String}
+      {arg : Tree} {q : Option ResolvedPlace}
+      (resolve : resolveCall ctx.prm ctx.src (.node "call" kids) = .function fn)
+      (source : ctx.src.fn? fn = some g) (decl : ctx.src.fnDecl? fn = some d)
+      (selected : (rowEntries d)[number]? = some e) (writes : e.writes = true)
+      (whole : e.below = false)
+      (names : ((namedArgs g kids).map (·.1)).Nodup)
+      (formal : g.params[j]? = some param) (actual : (callArgs kids)[j]? = some (label, arg))
+      (name : label.getD param = e.param)
+      (operand : (ctx.referredPlaces pos true arg)[h]? = some q) :
+      WriteSyntax ctx pos (.node "expr_stmt" [.node "call" kids, .leaf semi]) q
+  | unresolved {kids : List Tree} {semi : Tok} {fn : String} {g : SourceFn}
+      {d : Tree} {e : EffectEntry} {number : Nat}
+      (resolve : resolveCall ctx.prm ctx.src (.node "call" kids) = .function fn)
+      (source : ctx.src.fn? fn = some g) (decl : ctx.src.fnDecl? fn = some d)
+      (selected : (rowEntries d)[number]? = some e) (writes : e.writes = true)
+      (below : e.below = true) :
+      WriteSyntax ctx pos (.node "expr_stmt" [.node "call" kids, .leaf semi]) none
+
+private theorem call_fields {q : Option ResolvedPlace} (writes : e.writes = true) :
+    (callTarget c p fn args e q).place = (regionAccess c p .write q).place ∧
+    (callTarget c p fn args e q).own = (regionAccess c p .write q).own := by
+  unfold callTarget
+  rw [writes]
+  cases q with
+  | none => exact ⟨rfl, rfl⟩
+  | some r =>
+    cases cell : c.cellOf r with
+    | none => exact ⟨rfl, rfl⟩
+    | some idx =>
+      dsimp only
+      split <;> exact ⟨rfl, rfl⟩
+
+theorem WriteSyntax.in_view {before after : List SPos} {stmt : Tree} {q : Option ResolvedPlace}
+    (route : WriteSyntax c p stmt q)
+    (positions : c.member.positions c.f = before ++ p :: after)
+    (lookup : c.stmt? p = some stmt) :
+    ∃ index u, c.view.accesses[(before.flatMap c.statementAccesses).length + index]? = some u ∧
+      u.place = (regionAccess c p .write q).place ∧ u.own = (regionAccess c p .write q).own ∧
+      u.defines = false ∧ u.use.writes = true := by
+  cases route with
+  | assignment kind operand => exact ⟨_, set_view_at positions lookup kind operand⟩
+  | linked resolve inst effect names param actual operand =>
+    exact ⟨_, linkedView_at positions lookup resolve inst effect names param actual operand⟩
+  | ordinary resolve source decl selected writes whole names formal actual name operand =>
+    obtain ⟨u, at_, place, owner, flag, mode⟩ :=
+      functionView_at positions lookup resolve source decl selected writes whole names formal actual name operand
+    exact ⟨_, u, at_, place.trans (call_fields writes).1, owner.trans (call_fields writes).2, flag, mode⟩
+  | @unresolved kids semi name g tree effect number resolve source decl selected writes below =>
+    have row := belowWrite_at (p := p) (entry := true) (args := namedArgs g kids) decl selected writes below
+    have raw := callStatement_at (semi := semi) (fun fuel => callTree_at (fuel := fuel) resolve source row)
+    obtain ⟨u, at_, place, owner, flag, mode⟩ := entry_at positions lookup raw
+    exact ⟨_, u, at_, place, owner, flag, mode⟩
+
+#print axioms WriteSyntax.in_view
+
 #print axioms functionView_at
 #print axioms linkedView_at
 

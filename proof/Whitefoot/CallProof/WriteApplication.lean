@@ -1,9 +1,9 @@
 import Whitefoot.CallProof.WriteDefinitions
-import Whitefoot.CallProof.WriteAssignments
+import Whitefoot.CallProof.WriteCalls
 import Whitefoot.CallProof.WriteTransport
 import Whitefoot.CallProof.WriteVisits
 
-/-! # Apply the assignment contribution to a physical write [PAR-1] -/
+/-! # Apply ordinary and defining contributions to a physical write [PAR-1] -/
 
 namespace Kernel.CallProof
 
@@ -128,7 +128,7 @@ theorem MemberLaunch.walk_start (L : MemberLaunch c env ms p j st g members cell
 /-- The selected write may be earlier than the access being typed.
 The physical ancestor has the actual root and the original path, so
 the type inputs apply to just that position. -/
-theorem MemberLaunch.assignment_after [DecidableEq T]
+theorem MemberLaunch.ordinary_after [DecidableEq T]
     (L : MemberLaunch c env ms p j st g members cells next y k)
     (run : RunTo c env ms p) (start : j ≤ d) (lt : t < p)
     (live : LiveRootTypes c env rootTy declared)
@@ -140,13 +140,11 @@ theorem MemberLaunch.assignment_after [DecidableEq T]
     (shortest : ∀ i h z x e, CoveringWrite ms d t n y a i h z x e →
       b.place.path.length ≤ e.place.path.length)
     {ctx : MemberCtx} {pos : SPos} {before after : List SPos}
-    {s target : Tree} {rest : List Tree} {h : Nat} {q : Option ResolvedPlace}
+    {stmt : Tree} {q : Option ResolvedPlace}
     (member : (view.views g.point).member k.index = ctx.view)
     (positions : ctx.member.positions ctx.f = before ++ pos :: after)
-    (stmt : ctx.stmt? pos = some (.node "set_stmt" (s :: target :: rest)))
-    (kind : ownKinds .function (.node "set_stmt" (s :: target :: rest)) = some [.write])
-    (operand : (ctx.placesAt pos target
-      (!callsOut ctx.prm ctx.src (.node "set_stmt" (s :: target :: rest))))[h]? = some q)
+    (lookup : ctx.stmt? pos = some stmt)
+    (source : WriteSyntax ctx pos stmt q)
     (external : ∀ r name, q = some r → r.place.root = .binding name → ctx.inner.contains name = false)
     (names : CellsAtLaunch c env view) (clear : ¬ Race (ms j).trace)
     (resolved : ∀ key, (regionAccess ctx pos .write q).place = some key →
@@ -167,7 +165,7 @@ theorem MemberLaunch.assignment_after [DecidableEq T]
          else PositionBasis rootTy typeOf corresponds (ms (d+1)) key physicalPlace)) :
     WriteAtLaunch view.views (physical c view.views (launchDenotes view)) tc typeOf
       (ms j) (ms t) g k a ty := by
-  obtain ⟨u, atIndex, place, own, flag, mode⟩ := set_view_at positions stmt kind operand
+  obtain ⟨_, u, atIndex, place, own, flag, mode⟩ := source.in_view positions lookup
   have mem : u ∈ ((view.views g.point).member k.index).accesses := by
     rw [member]
     exact List.mem_of_getElem? atIndex
@@ -212,6 +210,6 @@ theorem MemberLaunch.assignment_after [DecidableEq T]
       rwa [← root, ← (ov_covers_iff.mp hit.cover).1]
 
 #print axioms PositionTyped.owned_path
-#print axioms MemberLaunch.assignment_after
+#print axioms MemberLaunch.ordinary_after
 
 end Kernel.CallProof
