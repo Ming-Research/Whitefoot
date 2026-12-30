@@ -621,7 +621,21 @@ theorem entryGap_not_rows {K : Type} [TypeSys String] [ContractReads K]
 
 end
 
-def entryOf (steps : List Turn) (y : StrandId) (act : ActId) (i : Nat) (slot : Place) : Bool := Id.run do
+/-- Reuse the caller's naming and the captured index when the
+assignment has finished. Compare the resulting physical slot. -/
+def selectedSlot (g : Frame SourcePt) (before now : Store) (i : Nat) (slot : Place) : Bool :=
+  let names := FrameNames.ofFrame g
+  let loc := Loc.path (element "a")
+  let val : Valuation := fun _ => i
+  let targets : Nat × String → Option Sel := fun _ => none
+  let viewed := names.recall before now
+  loc.heldAt siteCells val viewed g.act targets &&
+    loc.targetHeld siteCells val viewed g.act targets &&
+    (names.select siteCells val viewed targets loc).any fun
+      | .one q => q == slot
+      | _ => false
+
+def entryOf (steps : List Turn) (now : Store) (y : StrandId) (act : ActId) (i : Nat) (slot : Place) : Bool := Id.run do
   let some beginCall := steps.find? (fun t => t.who == y && !waiting t.pre y && waiting t.post y)
     | return false
   let some caller := beginCall.pre.strand? y | return false
@@ -629,7 +643,10 @@ def entryOf (steps : List Turn) (y : StrandId) (act : ActId) (i : Nat) (slot : P
   let some st := beginCall.post.strand? y | return false
   let some f := st.frames.head? | return false
   let some (.one actual) := rootSel beginCall.post.store f.act (.refParam "s") | return false
-  return f.act == act && actual == slot && g.point.fn == "work" && entryGap beginCall.pre g i slot
+  return f.act == act && actual == slot && g.point.fn == "work" && entryGap beginCall.pre g i slot &&
+    selectedSlot g beginCall.pre.store beginCall.post.store i slot &&
+    selectedSlot g beginCall.pre.store now i slot &&
+    !selectedSlot g beginCall.pre.store now (1 - i) slot
 
 def pendingAt (steps : List Turn) (t : Turn) : Bool := Id.run do
   let m := t.pre
@@ -654,7 +671,7 @@ def pendingAt (steps : List Turn) (t : Turn) : Bool := Id.run do
   let paired := pairOK launch.post y t.who i
   return parent.taken && k.taken && l.taken && k.index != l.index &&
     (code.code.launchView loop.point).permits code.code.judges && view.permits code.code.judges &&
-    entryOf steps y f.act i slot &&
+    entryOf steps t.post.store y f.act i slot &&
     slot.root == .binding ([], 0) (binderName "a" [0]) && waiting t.post y &&
     ((rootSel t.post.store f.act (.refParam "s")).any fun
       | .one q => q == slot
