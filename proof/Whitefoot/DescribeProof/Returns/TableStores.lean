@@ -11,13 +11,6 @@ open StateProof EntryRows
 
 variable {σ : StateSetting} {s t : Store} {params bound : List (RootEntry σ.toRelSetting)}
 
-/-- Entry may change the binding roots. Both the ordered window places
-and the entire list passed to the evaluator remain the same. -/
-structure TableStores (σ : StateSetting) (s t : Store)
-    (params bound : List (RootEntry σ.toRelSetting)) : Prop where
-  places : windowPlaces params = windowPlaces bound
-  operands : params.mapM (storeOperand σ s) = bound.mapM (storeOperand σ t)
-
 theorem table_rebind (root : RootEntry σ.toRelSetting → Root)
     (held : ∀ e ∈ params, FramesAlike.HeldAgree s t e.held) :
     TableStores σ s t params (params.map fun e => {e with root := root e}) := by

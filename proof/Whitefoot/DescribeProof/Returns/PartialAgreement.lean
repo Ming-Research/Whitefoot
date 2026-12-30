@@ -1,3 +1,5 @@
+import Whitefoot.DescribeProof.CallWriteApart
+import Whitefoot.DescribeProof.Returns.TableStores
 import Whitefoot.DescribeProof.Returns.PairedOperands
 import Whitefoot.DescribeProof.Returns.WindowComparison
 import Whitefoot.DescribeProof.Returns.PartialObservations
@@ -35,24 +37,14 @@ private theorem held_positions (formed : info.formedIn st = true)
     (args : ReturnArgs σ st info v params) :
     heldRefs (σ := σ) params 0 = info.ctx.params.zipIdx.filterMap (fun p =>
       if (σ.referent p.1.2).isSome then some (p.1.1, p.2) else none) := by
-  have h := StateProof.CallReads.formed_of formed
   have kind : ∀ e ∈ params, e.held.targets.isSome = (σ.referent e.ty).isSome := by
     intro e mem
-    rcases (args.2.2 e mem).2 with ⟨_, _, val, held, _⟩ | ⟨_, _, _, _, _, refers, casesHeld⟩
-    · have param : (e.name, e.ty) ∈ info.ctx.params := by
-        rw [← args.1]
-        exact List.mem_map.mpr ⟨e, mem, rfl⟩
-      obtain ⟨r, lookup, _⟩ := h.args _ _ param
-      rw [held]
-      cases ref : σ.referent e.ty with
-      | none => rfl
-      | some ty =>
-        rw [ref] at lookup
-        have eq : info.refs.lookup e.name = some r := lookup
-        exact absurd (List.mem_map.mpr ⟨_, StateProof.mem_of_lookup _ eq, rfl⟩)
-          (StateProof.CallReads.nodup_apart h.keys e.name (List.mem_map.mpr ⟨_, StateProof.mem_of_lookup _ val, rfl⟩))
-    · rw [refers]
-      rcases casesHeld with ⟨_, _, eq⟩ | ⟨_, _, _, eq⟩ <;> rw [eq] <;> rfl
+    have facts : info.argumentsFormed st = true := (Bool.and_eq_true_iff.mp formed).1
+    obtain ⟨_, given⟩ := (EntryFrame.given facts args).2 e mem
+    rcases given.kind with ⟨plain, _, held⟩ | ⟨ref, _, casesHeld⟩
+    · simp [plain, held, Held.targets]
+    · rw [ref]
+      rcases casesHeld with ⟨_, _, eq⟩ | ⟨_, _, _, eq⟩ <;> simp [eq, Held.targets]
   rw [← args.1]
   clear args
   unfold heldRefs
@@ -70,17 +62,14 @@ theorem retained_agreement (law : WindowComparisonLaw σ related)
     (found : windowRows.find? (·.op.spelling == op) = some row)
     (whole : σ.changesLess info.callee = true → ∀ t ∈ (tableCall st info op).targets,
       t.target.selected v (evalAll σ v st) = true → WholeSelection σ st v a.store t)
-    (complete : completeWindows σ op a.store params = true)
+    {entry : Store} {bound : List (RootEntry σ.toRelSetting)}
+    (stores : TableStores σ a.store entry params bound)
+    (executed : completeWindows σ op entry bound = true)
     (laws : StateLaws σ) (cov : CoversUnder σ st a v)
-    (rooted : st.formalsRooted = true) (writes : σ.rowWrites info.callee = windowWrites row.op)
+    (writes : σ.rowWrites info.callee = windowWrites row.op)
     (positions : info.ctx.params.zipIdx.filterMap (fun p =>
       if (σ.referent p.1.2).isSome then some (p.1.1, p.2) else none) = windowRefs row.op)
-    (well : st.WellFormed = true) (formed : info.formedIn st = true)
-    (args : ReturnArgs σ st info v params)
-    (initial : ∀ e ∈ params, ∀ r ty, info.refs.lookup e.name = some r → σ.referent e.ty = some ty →
-      SelectedSource σ st v a.store r e.held ty ∧ TargetKept σ st v r)
-    (one : ∀ x ∈ callWrites σ info st.canon, ∃ t qs, StateProof.CallWrites.chosenTargets st v x = [t] ∧
-      rowPlaces σ st v a.store x.1 t x.2 = some qs)
+    (call : TableInputs σ st info v a.store params)
     (inputs : σ.changesLess info.callee = false → ∀ xs ys,
       PairedOperands σ st v a.store (tableCall st info op).operands params xs ys →
       related row.op xs ys)
@@ -98,6 +87,9 @@ theorem retained_agreement (law : WindowComparisonLaw σ related)
     (result : RootEntry σ.toRelSetting)
     (ran : rowExecuted σ info.callee params result a.store a'.store = true) :
     rowAgrees σ st info v a a' params = true := by
+  have complete := (stores.complete op).trans executed
+  obtain ⟨well, formed, args, initial, one⟩ := call
+  have rooted := CallWriteApart.formed_roots formed
   have rows := WindowParameters.of_context formed args writes positions
   have ordered := ordered_operands well formed args initial op
   have bounds := fun k t (mem : (k, t) ∈ (tableCall st info op).windows) =>

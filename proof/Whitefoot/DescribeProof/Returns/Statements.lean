@@ -80,6 +80,26 @@ inductive OrderedOperands (σ : StateSetting) (st : State σ) (v : SValuation) (
       (rest : OrderedOperands σ st v s args params) :
       OrderedOperands σ st v s (.ref ts :: args) (e :: params)
 
+/-- Entry may change the binding roots. Both the ordered window places
+and the entire list passed to the evaluator remain the same. -/
+structure TableStores (σ : StateSetting) (s t : Store)
+    (params bound : List (RootEntry σ.toRelSetting)) : Prop where
+  places : windowPlaces params = windowPlaces bound
+  operands : params.mapM (storeOperand σ s) = bound.mapM (storeOperand σ t)
+
+/-- Facts established before restoration for this valuation. Keep the
+selected sources and resolved writes together, since the reference
+ordinal alone does not determine a physical path in the old version. -/
+structure TableInputs (σ : StateSetting) (st : State σ) (info : CallInfo σ)
+    (v : SValuation) (s : Store) (params : List (RootEntry σ.toRelSetting)) : Prop where
+  well : st.WellFormed = true
+  formed : info.formedIn st = true
+  args : ReturnArgs σ st info v params
+  initial : ∀ e ∈ params, ∀ r ty, info.refs.lookup e.name = some r → σ.referent e.ty = some ty →
+    SelectedSource σ st v s r e.held ty ∧ TargetKept σ st v r
+  resolved : ∀ x ∈ callWrites σ info st.canon, ∃ t qs, chosenTargets st v x = [t] ∧
+    rowPlaces σ st v s x.1 t x.2 = some qs
+
 /-- The remaining version comparison for #2274. The actual entry
 and exit stores come from the supplied run. The caller's stores come
 from evaluating the arguments and replaying the listed writes. -/
@@ -108,13 +128,10 @@ def SuppliedTableTransfer : Prop :=
        rowExecuted (R.setting src) info.callee (R.enteredWith src sig next s f)
         { name := sig.contract.result, root := .binding k.act sig.contract.result, held := .owned (packResults rs), ty }
         next.store atEnd.store = true →
-      storeGives (R.setting src) op a1.store (parameters k.act info passed) =
-        storeGives (R.setting src) op next.store (R.enteredWith src sig next s f) →
-      windowPlaces (parameters k.act info passed) = windowPlaces (R.enteredWith src sig next s f) →
+      TableStores (R.setting src) a1.store next.store (parameters k.act info passed)
+        (R.enteredWith src sig next s f) →
     ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
-      ReturnArgs (R.setting src) (st.applyAll before) info v (parameters k.act info passed) →
-      OrderedOperands (R.setting src) (st.applyAll before) v a1.store
-        (tableCall (st.applyAll before) info op).operands (parameters k.act info passed) →
+      TableInputs (R.setting src) (st.applyAll before) info v a1.store (parameters k.act info passed) →
     ∀ a2, TakenAfter R src (m :: prior) s made earlier g store events (.call entry passed dests resume)
         (callPlaces (R.setting src) (st.applyAll before) info v a1.store) a1 a2 (parameters k.act info passed) atEnd →
       (∀ y, atEnd.strand? s = some y → StrandLocal.SameOn (KeptRoot s y.holding k.act) atEnd.store
