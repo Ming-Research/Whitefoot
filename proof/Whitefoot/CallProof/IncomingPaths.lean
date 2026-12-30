@@ -56,16 +56,19 @@ theorem copies (bound : t.bindsValues values passed = true)
     ∃ v u, n.store.root? (.binding act x) = some v ∧
       n.store.root? (.binding act (entryName x)) = some v ∧ v.sel? = some u := by
   obtain ⟨xs, pass, rfl⟩ := CallTarget.bindsValues_iff.mp bound
-  obtain ⟨⟨y,md⟩, mem, rfl⟩ := List.mem_map.mp ref
+  have listed := ref
+  obtain ⟨⟨y,md⟩, mem, rfl⟩ := List.mem_map.mp listed
   obtain ⟨param, ne⟩ := List.mem_filter.mp mem
   obtain ⟨v, ts, hv, targets⟩ := passArgs_reference pass param (bne_iff_ne.mp ne)
   have copy : (entryName y, v) ∈ boundArgs t.referenceParams xs :=
     List.mem_append_right _ (List.mem_map.mpr ⟨(y,v),
       List.mem_filter.mpr ⟨hv, List.contains_iff_mem.mpr ref⟩, rfl⟩)
   rw [stored]
-  refine ⟨v, ?_, bindArgs_lookup _ _ _ distinct (List.mem_append_left _ hv),
-    bindArgs_lookup _ _ _ distinct copy, ?_⟩
-  cases v <;> first | rfl | cases targets
+  have sel : ∃ u, v.sel? = some u := by
+    cases v <;> first | exact ⟨_, rfl⟩ | cases targets
+  obtain ⟨u, hu⟩ := sel
+  exact ⟨v, u, bindArgs_lookup _ _ _ distinct (List.mem_append_left _ hv),
+    bindArgs_lookup _ _ _ distinct copy, hu⟩
 
 attribute [local instance] PointReading.own
 
@@ -89,6 +92,7 @@ structure Operands (r : Realization T P) (m : Machine P) (g : Frame P) (gn : Str
     LocStands (r.states gn k).tc (r.val m g) m.store g.act (r.targets m g) l y →
     LocStands (r.states gn k).tc (r.val m g) (m.store.recall n.store g.act) g.act (r.targets m g) l y
 
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 private theorem of_saved {x : String} {v : Held}
     (got : n.store.root? (.binding act (entryName x)) = some v) :
     rootSel n.store act (.refParam x) = v.sel? := by

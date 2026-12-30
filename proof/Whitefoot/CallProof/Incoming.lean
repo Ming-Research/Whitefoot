@@ -29,7 +29,7 @@ theorem ordinal {actual formal : Boundary T K} {args : List CallArg} {x : String
     (shape : actual.params.map (fun p => (p.mode, p.type)) = formal.params.map (fun p => (p.mode, p.type)))
     (names : (formal.params.map (·.name)).Nodup)
     (given : actual.argument args x = some arg) :
-    ∃ i a b, actual.params[i]? = some a ∧ formal.params[i]? = some b ∧ a.name = x ∧
+    ∃ (i : Nat) (a b : BoundaryParam T), actual.params[i]? = some a ∧ formal.params[i]? = some b ∧ a.name = x ∧
       (a.mode, a.type) = (b.mode, b.type) ∧ args[i]? = some arg ∧ formal.argument args b.name = some arg := by
   obtain ⟨i, pos, atArg⟩ := Option.bind_eq_some_iff.mp given
   obtain ⟨lt, hit, _⟩ := List.findIdx?_eq_some_iff_getElem.mp pos
@@ -42,11 +42,11 @@ theorem ordinal {actual formal : Boundary T K} {args : List CallArg} {x : String
     refine List.findIdx?_eq_some_iff_getElem.mpr ⟨bound, ?_, ?_⟩
     · rw [(List.getElem?_eq_some_iff.mp found).2]
       exact beq_self_eq_true _
-    · intro j earlier matches
+    · intro j earlier hitName
       have small := Nat.lt_trans earlier bound
       have both : (formal.params.map (·.name))[j]? = (formal.params.map (·.name))[i]? := by
         rw [List.getElem?_map, List.getElem?_map, found, List.getElem?_eq_getElem small]
-        exact congrArg some (eq_of_beq matches)
+        exact congrArg some (eq_of_beq hitName)
       exact Nat.ne_of_lt earlier ((List.Nodup.getElem?_inj (by simpa using small) names).mp both)
   simp [Boundary.argument, first, atArg]
 
@@ -65,7 +65,8 @@ private theorem applied {ctl : Control P} (running : RunningFrame c env m s st g
   obtain ⟨m', e, raw⟩ := stepBy_next step
   have eq := ReplaySteps.commitOf step raw
   obtain ⟨_, ⟨y, look, active⟩, room⟩ := stepStrand_next_shape raw
-  obtain rfl := Option.some.inj (look.symm.trans found)
+  have same : y = st := Option.some.inj (look.symm.trans found)
+  subst y
   rw [stepStrand_row live found active room pending mode] at raw
   unfold rowStep at raw
   have reach : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
