@@ -58,4 +58,42 @@ theorem retired {before later : List (Machine P)} {k : Nat}
   have gone : below.reverse[below.length]? = none := List.getElem?_eq_none (by simp)
   simp [live, frame?, look, frames, gone]
 
+private theorem other_top {g : Frame P} (found : m.strand? s = some st)
+    (stack : st.frames = g :: below) (different : g.act ≠ f.act) :
+    (FrameSlot.mk s below.length f.act).live m = false := by
+  have at_ : (below.reverse ++ [g])[below.length]? = some g := by
+    rw [List.getElem?_append_right (by simp)]
+    simp
+  simp [live, frame?, found, stack, List.reverse_cons, at_, different]
+
+/-- The new frame takes the same depth immediately. The pending drop
+belongs to the old activation, even on a transfer to the same point. -/
+theorem tail_birth {entry : P} {args : List (String × Held)}
+    {rel : List (Place × (Owned → List ObjId))} (before : List (Machine P))
+    (step : stepBy c env m s = some n) (found : m.strand? s = some st)
+    (empty : st.pending = []) (mode : st.mode = .run) (stack : st.frames = f :: below)
+    (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] =
+      .ok out events (.tail entry args rel))
+    (numbered : f.act.2 < (m.counts f.act.1).acts) :
+    let fresh := (f.origin, (m.counts f.origin).acts)
+    (FrameSlot.mk s below.length f.act).live n = false ∧
+      (FrameSlot.mk s below.length fresh).born? (n :: m :: before) = some (m :: before).length := by
+  let a := (f.origin, (m.counts f.origin).acts)
+  let next : Frame P := { point := entry, act := a, dests := f.dests, origin := f.origin }
+  have diff : f.act ≠ a := by
+    intro same
+    rw [same] at numbered
+    exact (Nat.lt_irrefl _ numbered)
+  have absent := other_top (f := next) found stack diff
+  obtain ⟨z, e, control, rfl⟩ := ReplaySteps.rowNextOf step found empty mode stack row
+  have changed := tail_strands control
+  rw [ReplaySteps.rowMachine_strands, ReplaySteps.rowMachine_counts] at changed
+  have after : ∃ x, (commit z e).strand? s = some x ∧ x.frames = next :: below := by
+    rw [ExitOthers.commit_strand?]
+    exact ⟨_, ReplaySteps.found (n := z) found (by exact ExitOthers.strand_id found) changed, rfl⟩
+  obtain ⟨x, lookup, frames⟩ := after
+  refine ⟨other_top (f := f) lookup frames diff.symm, ?_⟩
+  change (FrameSlot.mk s below.length next.act).born? _ = _
+  simp [born?, at_top lookup frames, absent]
+
 end Kernel.FrameSlot
