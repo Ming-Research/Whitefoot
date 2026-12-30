@@ -65,7 +65,7 @@ static void interrupt_wait(void) {
 int poll(struct pollfd *fds, nfds_t count, int timeout) {
     int (*native)(struct pollfd *, nfds_t, int) = dlsym(RTLD_NEXT, "poll");
     assert(native != NULL);
-    if (count != 1 || fds[0].fd != pending || !(fds[0].events & POLLOUT))
+    if (pending < 0 || count != 1 || fds[0].fd != pending || !(fds[0].events & POLLOUT))
         return native(fds, count, timeout);
     if (interrupted) {
         assert(timeout > 0 && timeout <= first_timeout);
