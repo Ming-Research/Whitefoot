@@ -235,10 +235,14 @@ def rowAnswers (src : Source) (m : SitePair.Merged (siteStateSetting src)) (rela
       rEq (.add (.name "rem") (.mul (tK 3) (.name "quot"))) (.name "dividend")
     else rLe (.name "quot") (tK 3)
   let ask := fun (s : SiteState src) => siteDerives src s (.entails [] (.rel goal))
-  -- Remove just the queried side's family or explicit quotient identity.
+  -- The two bounds for division by three also identify its unique
+  -- quotient. Remove the remainder equation that references that row,
+  -- leaving those bounds and the other member's equation intact.
   let without := st.facts.filter fun f =>
     !(f.id.startsWith (sideTag second) && (if related then
-      f.stated matches .rel (.cmp .eq _ (.row "/" ..)) else (rowFamily f).isSome))
+      f.stated matches .rel (.cmp .eq _ (.sub _ (.mul _ (.row "/" ..))))
+      else (rowFamily f).isSome))
+  guard (without.length + 1 == st.facts.length)
   return (ask st, ask { st with facts := without })
 
 #eval show IO Unit from do
