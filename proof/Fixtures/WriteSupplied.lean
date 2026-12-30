@@ -17,4 +17,26 @@ example : writingPart { length with support := true } length.place = false := rf
 example : writingPart { length with declared := none } length.place = false := rfl
 example : writingPart { length with writes := false } length.place = false := rfl
 
+open Kernel.Prelude
+
+example
+    {ctx : MemberCtx} {pos : SPos} {kids : List Tree} {semi : Tok}
+    {externalName : String} {target : CallTarget} {callee : Fn Ty RelClause} {contract : Contract} {operation : String} {consts : List String}
+    {decl : LinkedDecl} {name : String} {region : RowRegion} {number j h : Nat}
+    {arg : Tree} {label : Option String} {q : Option ResolvedPlace}
+    (resolve : resolveCall ctx.prm ctx.src (.node "call" kids) = .external externalName)
+    (dispatch : instanceAt ctx.prm ctx.f.name (.node "call" kids) = some target)
+    (instanceName : target.name = callee.name)
+    (lookup : ctx.src.linked.lookup callee.name = some decl)
+    (valid : (ctx.linkedAt? (.node "call" kids)).isSome = true)
+    (link : linkedDecl callee contract (some operation) consts = some decl)
+    (part : projectedWrite callee.boundary.row number name region = true)
+    (names : ((linkedArgs decl (.node "call" kids)).map (·.1)).Nodup)
+    (formal : (callee.boundary.params[j]?).map (·.name) = some name)
+    (actual : (callArgs kids)[j]? = some (label, arg))
+    (operand : (ctx.referredPlaces pos true arg)[h]? = some q) :
+    WriteSyntax ctx pos (.node "expr_stmt" [.node "call" kids, .leaf semi])
+      (q.bind (ctx.selectedRegion region)) :=
+  supplied_syntax resolve dispatch instanceName lookup valid link part names formal actual operand
+
 end WriteSupplied
