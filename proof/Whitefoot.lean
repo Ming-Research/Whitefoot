@@ -1744,6 +1744,7 @@ import Whitefoot.ConcurrencyProof.FlowRows
 import Whitefoot.ReferenceLedgerProof
 import Whitefoot.StatementCover
 import Whitefoot.CalleeCover
+import Whitefoot.CalleeSelection
 import Whitefoot.CalleeRows
 import Whitefoot.CalleeHistory
 import Whitefoot.CalleeRoles
