@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.HeldReferences.Access
 import Whitefoot.DescribeProof.Expressions.PlaceCuts
 
 /-!
@@ -294,6 +295,14 @@ def BoundSlice {σ : StateSetting} (st : State σ) (a : ArrivalAt σ)
       contentIn (evalAll σ v st) (st.canon ref) = some (.range b es ks) →
         ∃ t ∈ st.targetsOf st.nodes.length ref, t.capture.isRun = true
 
+/-- The last act before division projected the storage from a held range. -/
+def ProjectedSlice {σ : StateSetting} (S : State σ) (init : List (Act σ)) (act : Act σ) : Prop :=
+  ∃ pre parent source path partTy len result mode lo hi resultTy e,
+    init = pre ++ [Act.refPart parent source path partTy] ∧
+    act = .slice result len parent mode lo hi resultTy e ∧
+    (S.applyAll pre).holdersOf source ≠ [] ∧ HeldReferences.PartOrdinary (S.applyAll pre) source path ∧
+    ∀ t ∈ (S.applyAll pre).targetsOf (S.applyAll pre).nodes.length source, t.capture.isRun = true
+
 /-- Slices still awaiting paths must divide a temporary reference. -/
 def SliceRemainder {σ : StateSetting} (st : State σ) (act : Act σ) : Prop :=
   ∀ name len parent mode lo hi ty e, act = .slice name len parent mode lo hi ty e →
@@ -309,7 +318,7 @@ def SpotStarts : Prop :=
       placeActs rd name fuel p = some ((init ++ [act]) ++ after, at_) ∧
       mainName act = some ref ∧ ¬ BoundInterval (st0.applyAll init) act ∧
       ¬ BoundSlice (st0.applyAll init) a inputs act ∧
-      SliceRemainder (st0.applyAll init) act ∧
+      ¬ ProjectedSlice st0 init act ∧ SliceRemainder (st0.applyAll init) act ∧
       ActsTaken (R.setting src) st0 init b a held inputs ∧
       OnEdge R src m prior s f (act :: (after ++ later)) (st0.applyAll init) a inputs ∧
       ActsTaken (R.setting src) (st0.applyAll init) [act] a c inputs out ∧

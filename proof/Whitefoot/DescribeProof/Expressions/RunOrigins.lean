@@ -202,7 +202,7 @@ theorem IntervalInput.slice (laws : StateLaws σ) (wf : st.WellFormed = true)
   obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 part
   rfl
 
-private theorem produced_targets {T : State σ} {name : String} {ts : List RefTarget} {tr : σ.Ty}
+theorem produced_targets {T : State σ} {name : String} {ts : List RefTarget} {tr : σ.Ty}
     (well : T.WellFormed = true) (node : T.node? name = some ⟨name, .val (.ref ts), tr⟩) :
     T.targetsOf T.nodes.length name = ts := by
   have mem := (node?_mem node).1

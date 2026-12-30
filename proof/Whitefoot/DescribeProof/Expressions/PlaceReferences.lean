@@ -280,9 +280,47 @@ private theorem starts_at (given : OperandPremises env start received m prior s 
       · intro base ks storage value typed
         obtain ⟨_, parentType, parentRef⟩ := Option.bind_eq_some_iff.1 typed
         exact RunOrigins.held prem.laws wf ready.plain valid holders checks.1.2 value parentType parentRef selected current
-    · exact starts cut ⟨name, fuel, init, act, st0, b, held, a, inputs, found, main, direct, slice,
-        cut.slice_remainder given runTargets found main full placed prefixTaken slice, prefixTaken, edge, last, eq⟩
-        v holds covers h tr ty content type refers ordinary t one
+    · by_cases projected : ProjectedSlice st0 init act
+      · obtain ⟨pre, parent, source, path, partTy, len, result, mode, lo, hi, resultTy, e,
+          rfl, rfl, holders, partOrdinary, runs⟩ := projected
+        have nameEq : result = ref := Option.some.inj main
+        subst result
+        subst st
+        obtain ⟨_, _, prem⟩ := given.premises
+        have output := KnownReferents.FixedSource.slice formed
+        unfold State.tyOf at type
+        rw [output.canon, output.node] at type
+        have resultEq : resultTy = tr := Option.some.inj type
+        subst resultTy
+        refine RunOrigins.at_selected one ?_ one
+        refine (RunOrigins.slice_output prem.laws wf formed made covers content refers one ?_).2
+        intro u admitted before _ target selected
+        obtain ⟨d, mid, first, step⟩ := taken_split pre prefixTaken
+        have produced := from_one step u admitted
+        rw [List.append_assoc, List.append_assoc] at full
+        have earlier := onEdge_after full first
+        obtain ⟨well, ok⟩ := earlier.formed prem.accepts prem.reads prem.laws
+        have partOk := (RootTypes.formed_cons ok).1
+        obtain ⟨_, _, input, cover, _⟩ := id produced
+        obtain ⟨_, _, ready, _⟩ := given.run_operands_at earlier input cover
+        rw [RootTypes.applyAll_append] at before selected ⊢
+        constructor
+        · intro base es ks value
+          exact False.elim (RunOrigins.part_not_range prem.laws well partOk value)
+        · intro base ks storage value typed
+          obtain ⟨_, parentType, parentRef⟩ := Option.bind_eq_some_iff.1 typed
+          have node := (KnownReferents.FixedSource.part partOk).1
+          change ((st0.applyAll pre).perform (.refPart parent source path partTy)).tyOf
+            (((st0.applyAll pre).perform (.refPart parent source path partTy)).canon parent) = _ at parentType
+          unfold State.tyOf at parentType
+          rw [node.canon, node.node] at parentType
+          have refersPart : (R.setting src).referent partTy = some storage := by
+            rw [Option.some.inj parentType, parentRef]
+          exact RunOrigins.projected_run prem.laws well ready.plain partOk holders partOrdinary runs
+            produced before value refersPart selected
+      · exact starts cut ⟨name, fuel, init, act, st0, b, held, a, inputs, found, main, direct, slice,
+          projected, cut.slice_remainder given runTargets found main full placed prefixTaken slice,
+          prefixTaken, edge, last, eq⟩ v holds covers h tr ty content type refers ordinary t one
 
 /-- What a reference was found to be where it was given it still is, where storage it refers
 to is still there, or where no step follows it and it is to no number of selected entries. -/
