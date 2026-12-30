@@ -24,6 +24,7 @@ open ReadRecords (Unread child? nodeSpan)
 that reading the measure of a clause asks for. -/
 def Built.relationInput (b : Built) : ChapterInput where
   inv := b.inv
+  symbolicLayout _ := (1, 1)
   order := {}
   consts := constantTable b.constants
   rowPaths _ _ := []
