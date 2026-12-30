@@ -72,7 +72,7 @@ which ends the reference to `a[0..2]` [REF-2]. -/
 
 /-- The callee, with a postcondition that reads `r` at `steps`. -/
 def rangeCallee (steps : List FootStep) : Boundary Probe.Calls.FTy Probe.Calls.Clause :=
-  { Probe.Calls.bnd [{ Probe.Calls.refP "r" with mode := .rangeRef }, Probe.Calls.refP "v"]
+  { Probe.Calls.bnd [{ Probe.Calls.refP "r" .run with mode := .rangeRef }, Probe.Calls.refP "v"]
       [Probe.Calls.ent .writes "v" []] with
     ensures := [⟨[⟨"r", steps⟩]⟩] }
 

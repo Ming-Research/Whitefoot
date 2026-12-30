@@ -131,6 +131,7 @@ gives the reads of the invariants a type carries, which are part L11's
       | [[s], [e]] => some (s, e)
       | _ => none
     else none
+  rangeReferent t := t matches .run ..
   step := l3Step inv
   invariantReads := carried
 

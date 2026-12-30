@@ -220,6 +220,7 @@ structure BoundaryRead [TypeSys T] [ContractReads K] (d : Tree) (sig : EntrySig 
   params : b.params.map (·.name) = (readFn d).params
   modes : ∀ p ∈ b.params, (p.mode != .owned) = (readFn d).refParams.contains p.name ∧
     (p.mode == .rangeRef) = (writtenRanges d).any (·.1 == p.name)
+  captures : ∀ p ∈ b.params, p.capturesLength = writtenCapturedLength d p.name
   types : ∀ p ∈ b.params, ∀ q ∈ sig.params, q.1 = p.name →
     (if q.2.2 then σ.referent q.2.1 else some q.2.1) = some (tyOf p.type)
   reads : b.rowEntries .reads = writtenEffects d "reads"
@@ -234,13 +235,14 @@ instance [TypeSys T] [ContractReads K] [DecidableEq σ.Ty] (d : Tree) (sig : Ent
     ((b.params.map (·.name) = (readFn d).params) ∧
       (∀ p ∈ b.params, (p.mode != .owned) = (readFn d).refParams.contains p.name ∧
         (p.mode == .rangeRef) = (writtenRanges d).any (·.1 == p.name)) ∧
+      (∀ p ∈ b.params, p.capturesLength = writtenCapturedLength d p.name) ∧
       (∀ p ∈ b.params, ∀ q ∈ sig.params, q.1 = p.name →
         (if q.2.2 then σ.referent q.2.1 else some q.2.1) = some (tyOf p.type)) ∧
       (b.rowEntries .reads = writtenEffects d "reads") ∧ (b.rowEntries .writes = writtenEffects d "writes") ∧
       (b.regionsRead σ (readFn d).name = true) ∧
       ((readFn d).refParams.all fun x =>
         samePaths ((writtenSig d sig).contractPaths x) (b.contractPaths x)) = true)
-    ⟨fun ⟨a, b, c, d, e, f, g⟩ => ⟨a, b, c, d, e, f, g⟩, fun ⟨a, b, c, d, e, f, g⟩ => ⟨a, b, c, d, e, f, g⟩⟩
+    ⟨fun ⟨a, b, c, d, e, f, g, h⟩ => ⟨a, b, c, d, e, f, g, h⟩, fun ⟨a, b, c, d, e, f, g, h⟩ => ⟨a, b, c, d, e, f, g, h⟩⟩
 
 /-- The boundaries chapter 9 judges a program's calls by are those its source
 writes: each function of the source has one there, read from its declaration

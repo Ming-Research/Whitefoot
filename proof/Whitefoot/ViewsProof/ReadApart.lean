@@ -73,6 +73,7 @@ theorem lengths_named {b : Boundary T K} {rd : ContractRead} (hrd : rd ∈ b.con
   unfold FootRead.isCapturedLength at parts
   obtain ⟨p, hp, both⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp parts).2
   obtain ⟨name, mode⟩ := Bool.and_eq_true_iff.mp both
+  have mode := (Bool.and_eq_true_iff.mp mode).1
   have name : p.name = rd.read.param := beq_iff_eq.mp name
   unfold Boundary.lengthsNamed
   refine List.mem_map.mpr ⟨p, List.mem_filter.mpr ⟨hp, ?_⟩, name⟩
