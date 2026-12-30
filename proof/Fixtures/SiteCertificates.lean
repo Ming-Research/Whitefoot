@@ -63,6 +63,23 @@ example (prm : RowParams) (src : Source) (f : SourceFn) (path : List SoloMember)
   exact QuotientProof.family_origin code _ lookup
     (SiteWithdrawal.start_rows prm src f path w p st start) mem family
 
+/-- The structural path ends at this lookup, including when the table
+visits a point repeatedly. It makes no claim about the active arm. -/
+example (prm : RowParams) (src : Source) (f : SourceFn) (path : List SoloMember)
+    (w : Withheld) (p : SPt) (st : SiteState src)
+    {before : List (Act (siteStateSetting src))} {info : CallInfo (siteStateSetting src)}
+    (g : Fact) (c : RangeClause) (x : String) (q : Term) :
+    let code := withheldCode prm src f path w
+    (p, before, info) ∈ code.starts →
+    (siteStatesOf code (siteDerivationFor src code)).lookup p = some st →
+    g ∈ (siteActs st before).facts → rowFamily g = some (c, x, q) →
+    ∃ original : Fact, ∃ extra : Cond,
+      QuotientProof.RowPath code (siteDerivationFor src code) code.order p st g original extra ∧
+      rowFamily original = some (c, x, q) := by
+  intro code start lookup mem family
+  exact QuotientProof.family_path code _ lookup
+    (SiteWithdrawal.start_rows prm src f path w p st start) mem family
+
 /-- `fill` writes elements of an array from a loop with the steps `steps` in
 its certificate. The lines `first` stand before the loop, `clause` is one more
 line of the contract, `header` are the invariants the loop's header states before
