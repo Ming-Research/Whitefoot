@@ -935,3 +935,79 @@ def swapCaptures : Option Bool := do
 #guard callVerdicts (repeatedSwap "reads(a[i])") == some ["EFF-2"]
 
 end Kernel.ReadProgram.Fixtures
+
+namespace Kernel.ReadProgram.Fixtures
+
+/-- At the same numbered call compare the final view with the state just
+before the ownership event and the answers supplied to its analysis. -/
+private def atRecordedCall (src : SourceProgram) (params : List String) (pos : SPos)
+    (check : Built → CallReading → Boundary Ty RelClause → OverlapAt Ty → CallSite →
+      AState Ty → (Query Ty → Bool) → Bool) : Option Bool := do
+  let b := builtOf given src
+  let o := outerOf b
+  let data ← readCalls b o []
+  let f ← b.source.fns.find? (·.params == params)
+  let r ← recordBody b f
+  let self ← b.boundary? r.caller
+  let pt : SourcePt := { fn := f.name, pos }
+  let (fn, j, prior) ← data.points.callOccurrence pt
+  let (part, _) ← data.points.bodies.nodesOf pt
+  let reading ← data.readings.lookup f.name
+  guard reading.analysis.converged
+  guard (j < reading.states.length)
+  let .call site _ ← reading.view.nodes[j]? | none
+  let I := chapterInput b o data.points.code.base.params
+  let flow := (data.points.inputs b o I r part self fn).flow
+  let st ← flow.atOccurrence j prior
+  return check b data self (data.nodeStates f.name j) site st (flow.answers j)
+
+def joinedCall := bundle
+  ("fn observe(x: &u64) -> result: u64 reads(x) { return x^; }\n" ++
+   "fn choose(a: &u64, b: &u64, pick: Bool) -> result: u64 reads(a), reads(b) {\n" ++
+   "  let x = a;\n  if pick { set x = b; }\n  return observe(x: x);\n}\n" ++
+   "fn main() -> result: unit pure { return unit; }\n")
+
+#guard (atRecordedCall joinedCall ["a", "b", "pick"] [2] fun _ _ _ node site st _ => Id.run do
+  let [.ref paths] := site.args | return false
+  let holder : Arg Ty := .ref ⟨.binding (binderName "x" [0]), [.deref]⟩
+  letI : DecidableEq Ty := Ty.decEq
+  return paths.length == 2 && paths.contains ⟨.refParam "a", []⟩ && paths.contains ⟨.refParam "b", []⟩ &&
+    node.sameArg st holder (.ref paths) && !node.sameArg st holder (.ref (paths.take 1))) == some true
+
+/-- The joined selector case from eff5-neg-key-set-of-one-joined-entries-reference-written.
+Only the callee boundary is needed here, so omit the unrelated global array slice. -/
+def joinedEntries := bundle
+  ("fn fill(entries: &Entries<u8>, keys: &KeySet) -> result: u64 reads(entries), writes(keys) {\n" ++
+   "  return entries^.len;\n}\n" ++
+   "fn call(m: &ConcurrentHashMap<u8>, first: &KeySet, second: &KeySet, pick: Bool) -> result: u64 " ++
+   "reads(m), reads(first), writes(second) {\n  let entries = &m^[first^];\n" ++
+   "  if pick { set entries = &m^[second^]; }\n  return fill(entries: entries, keys: second);\n}\n" ++
+   "fn main() -> result: unit pure { return unit; }\n")
+
+#guard (atRecordedCall joinedEntries ["m", "first", "second", "pick"] [2] fun b data self node site st _ => Id.run do
+  let some callee := boundaryOf data.functions site.callee | return false
+  let args : List (Arg Ty) := [.ref ⟨.binding (binderName "entries" [0]), [.deref]⟩,
+    .ref ⟨.binding "second", [.deref]⟩]
+  let second : CodePath := ⟨.refParam "second", []⟩
+  let dropped := { site with selectors := site.selectors.filter (·.2 != second) }
+  letI : DecidableEq Ty := Ty.decEq
+  letI := b.typeSys
+  let atCall := node.withRow self
+  let some clash := eff5Check atCall callee site | return false
+  let pair := [clash.first, clash.second]
+  return site.selectors.contains (0, ⟨.refParam "first", []⟩) && site.selectors.contains (0, second) &&
+    node.sameSelectors st args site && !node.sameSelectors st args dropped &&
+    pair.contains ⟨true, second⟩ && pair.contains ⟨false, second⟩ && (eff5Check atCall callee dropped).isNone) == some true
+
+#guard (atRecordedCall beforeRebind ["a", "b"] [0] fun b _ self node site st answers => Id.run do
+  let [first, second] := site.args | return false
+  let arg : Arg Ty := .ref ⟨.binding "a", [.deref]⟩
+  letI : DecidableEq Ty := Ty.decEq
+  letI := b.typeSys
+  let agrees := fun (left right : String) (expected : Bool) =>
+    let q := Query.apart (Ty := Ty) ⟨.refParam left, []⟩ ⟨.refParam right, []⟩
+    !node.pr q && answers q == expected && (node.withRow self).pr q == answers q
+  return node.sameArg st arg first && !node.sameArg st arg second &&
+    agrees "a" "b" true && agrees "b" "b" false) == some true
+
+end Kernel.ReadProgram.Fixtures

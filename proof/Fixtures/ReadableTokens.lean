@@ -42,4 +42,47 @@ theorem spans : ascending 0 [⟨.lower, "x", 0, 1⟩, ⟨.lower, "x", 1, 2⟩] =
     ascending 0 [⟨.lower, "x", 0, 1⟩, ⟨.lower, "x", 0, 1⟩] = false ∧ ascending 0 [⟨.lower, "x", 0, 0⟩] = false := by
   decide +kernel
 
+/-- EFF-1 requires exactly one identifier in an epbase. -/
+def baseWord : Tok := ⟨.lower, "x", 0, 1⟩
+
+def baseRule : Production := ⟨"epbase", "EFF-1", .term .ident⟩
+
+theorem base_ok : (Tree.node "epbase" [.leaf baseWord]).Readable := by
+  refine ⟨.ref (p := baseRule) rfl (.term rfl), ?_, rfl, ?_, ?_⟩
+  · intro t h
+    change t ∈ [baseWord] at h
+    obtain rfl := List.mem_singleton.mp h
+    decide +kernel
+  · exact List.nodup_singleton _
+  · intro t h
+    change t ∈ [baseWord] at h
+    obtain rfl := List.mem_singleton.mp h
+    decide
+
+/-- Removing the epbase node leaves the very same token and offset. -/
+def pathRule : Production := ⟨"effect_path", "EFF-1", .seq [.ref "epbase", .star (.ref "epsuffix")]⟩
+
+theorem path_ok : (Tree.node "effect_path" [.node "epbase" [.leaf baseWord]]).Readable := by
+  refine ⟨.ref (p := pathRule) rfl ?_, base_ok.tokens, rfl, base_ok.once, base_ok.wide⟩
+  exact .seqCons (a := [.node "epbase" [.leaf baseWord]]) (b := []) base_ok.shapes
+    (.seqCons (a := []) (b := []) .starNil .seqNil)
+
+private theorem needsBase {ks : List Tree} (h : Shapes pathRule.rhs ks) :
+    ∃ cs rest, ks = Tree.node "epbase" cs :: rest := by
+  change Shapes (.seq [.ref "epbase", .star (.ref "epsuffix")]) ks at h
+  cases h with
+  | seqCons first _ =>
+    cases first
+    exact ⟨_, _, rfl⟩
+
+theorem path_missing_refused : ¬ (Tree.node "effect_path" [.leaf baseWord]).Readable := by
+  intro h
+  obtain ⟨p, hp, kids⟩ := ReadTrees.shapes_kids h.shapes
+  have rule : production? "effect_path" = some pathRule := rfl
+  rw [rule] at hp
+  have eq := Option.some.inj hp
+  subst p
+  obtain ⟨_, _, bad⟩ := needsBase kids
+  cases bad
+
 end Kernel.Fixtures.ReadableTokens

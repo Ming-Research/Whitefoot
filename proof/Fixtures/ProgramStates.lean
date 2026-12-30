@@ -2,6 +2,7 @@ import Fixtures.ProgramSource
 import Whitefoot.ReadProgram.Unread
 import Whitefoot.ReadProgram.Occurrences
 import Whitefoot.StateJudgments
+import Whitefoot.SiteStates
 
 /-!
 # Programs judged by the state chapter on the data read from them
@@ -17,9 +18,21 @@ namespace Kernel.ReadProgram.Fixtures
 
 open Kernel.Modules.Fixtures.Forms (demand)
 
+/-- Only the precise failed REL-6 obligations count in the diagnostic probes.
+The rule is identified by the judgment and the place of its failed clause. -/
+def refusalDetail : Obligation → String
+  | .holds .requirement i (.rel (.cmp .lt (.lit 64 false x) (.lit 64 false y))) none =>
+    s!"REL-6 requirement {i}: {x} < {y}"
+  | .holds .headerInvariant i (.rel (.cmp .le (.name x) (.lit 64 false y))) none =>
+    s!"REL-6 STATE-5 header {i}: {x} <= {y}"
+  | .holds .localInvariant i (.rel (.cmp .le (.name x) (.lit 64 false y))) none =>
+    s!"REL-6 local {i}: {x} <= {y}"
+  | _ => "other obligation"
+
 /-- What the acceptance conditions refuse, each with the site it is written at.
 `change` alters the setting's inputs, for a control. -/
-def refusalsOf (src : SourceProgram) (change : ChapterInput → ChapterInput := id) : List (String × Option Modules.Site) :=
+def refusalsOf (src : SourceProgram) (change : ChapterInput → ChapterInput := id)
+    (detail : Bool := false) : List (String × Option Modules.Site) :=
   let b := builtOf given src
   let o := outerOf b
   let sel := selectedOf b
@@ -41,15 +54,28 @@ def refusalsOf (src : SourceProgram) (change : ChapterInput → ChapterInput := 
       (unformedCalls c states).map (fun (p, _) => ("unformed call", site p.fn p.pos)) ++
       (unformedSteps c derives states).map (fun p => ("unformed step", site p.fn p.pos)) ++
       c.owedCalls.filterMap (fun (p, before, info) =>
-        (callRejection derives (stateAt c derives p) before info).map fun _ => ("requirement", site p.fn p.pos)) ++
+        (callRejection derives (stateAt c derives p) before info).map fun r =>
+          (if detail then refusalDetail r.obligation else "requirement", site p.fn p.pos)) ++
       c.table.filterMap (fun (q, into) =>
         match into with
         | .header e before h => (stateAt c derives e).bind fun st =>
             (headerRejection derives h (st.applyAll before)
               ((SymCode.nextInputs c q).filterMap fun (p, acts) => (stateAt c derives p).map (·.applyAll acts))).map
-                fun _ => ("header", site q.fn q.pos)
+                fun r =>
+                  if !detail then ("header", site q.fn q.pos)
+                  else (refusalDetail r.obligation, do
+                    guard (r.site == s!"L{q.pos}")
+                    let f ← b.source.fn? q.fn
+                    let stmt ← stmtAt f.body q.pos
+                    let .holds .headerInvariant index _ _ := r.obligation | none
+                    let clause ← (stmt.stmt.kids.filter (·.prod == "header_invariant"))[index]?
+                    b.siteOf clause)
         | _ => none) ++
-      (stateRejections sp b.source c derives).map fun r => ("state",
+      (stateRejections sp b.source c derives).map fun r =>
+        let why := if !detail then "state" else match r.fault with
+          | .obligation o => refusalDetail o
+          | _ => "other state fault"
+        (why,
         -- an edge passes an invariant statement, whose own position the entry names
         match c.table.lookup r.point with
         | some (.invariant _ _ _ name) =>
@@ -164,10 +190,57 @@ def routesApart (change : ChapterInput → ChapterInput) : Bool := Id.run do
 
 /-! ## A step that decides nothing at an instance [PRF-1, FN-2] -/
 
-def stepped : SourceProgram := bundle
-  "fn f<const n: u64>(x: u64) -> result: unit pure contract {\n  requires x < n;\n} {\n  invariant below: x <= n {\n    use (x < n);\n  }\n  return unit;\n}\n\nfn main() -> result: unit pure {\n  let u = f::<3>(x: 1_u64);\n  return unit;\n}\n"
+/-- With symbolic n the proof splits the disjunction. With n = 0 the
+unsigned lower bound alone decides the target. The ordinary parameter
+control leaves n symbolic without requiring a generic body judgment. -/
+def stepped (genericBody : Bool) : SourceProgram :=
+  let head := if genericBody then "fn f<const n: u64>(x: u64)" else "fn f(n: u64, x: u64)"
+  let call := if genericBody then "  let u = f::<0>(x: 1_u64);\n" else ""
+  bundle (head ++ " -> result: unit pure contract {\n  requires bor(n < x, n == x);\n} {\n" ++
+    "  invariant below: n <= x {\n    use (n <= x);\n  }\n  return unit;\n}\n\n" ++
+    "fn main() -> result: unit pure {\n" ++ call ++ "  return unit;\n}\n")
 
-#eval judged "a redundant step at an instance" stepped []
+/-- This comparison has no products, named facts or inactive steps. -/
+def comparisonSetting (σ : StateSetting) :
+    CertSetting σ.toRelSetting (stateDerivation σ ObligationProblem.derives) where
+  basis := fun (st : State σ) => basisDecides st
+  outcome := fun _ _ => (.unproved, "")
+  products := fun _ => []
+  same := fun (st : State σ) => sameValue st
+  declared := fun _ => []
+  held := fun _ _ _ => none
+
+def stepVerdict (src : SourceProgram) (forceWritten : Bool) : Option (Bool × Bool × String) := do
+  let b := builtOf given src
+  let o := outerOf b
+  let ps ← readPoints b o []
+  let prm := ps.code.base.params
+  let I := chapterInput b o prm
+  let c := srcCode prm (stateParams b o prm I) b.source
+  let sites := c.table.filter fun row => match row.2 with
+    | .invariant .. => true
+    | _ => false
+  let [(q, .invariant p acts inv name)] := sites | none
+  let some [_] := inv.certificate | none
+  let st := (← stateAt c ObligationProblem.derives p).applyAll acts
+  let target := Stated.rel inv.rel
+  let marked := concreteOf given src q.fn
+  let sc : Scope I.chapterSetting.toRelSetting :=
+    { ctx := st.placeCtx target
+      concrete := if marked && !forceWritten then some (fun _ => false) else none }
+  let result := invariantRejection (comparisonSetting I.chapterSetting) sc st name inv
+  let verdict := match result with
+    | none => "accepted"
+    | some (.inl e) => match e.node, e.condition with
+      | .certificate, .redundant => e.rule ++ " redundant"
+      | _, _ => "other certificate failure"
+    | some (.inr _) => "target failure"
+  return (marked, basisDecides st target, verdict)
+
+#eval judged "a redundant step at an instance" (stepped true) []
+#guard stepVerdict (stepped false) false == some (false, false, "accepted")
+#guard stepVerdict (stepped true) false == some (true, true, "accepted")
+#guard stepVerdict (stepped true) true == some (true, true, "PRF-1 redundant")
 
 /-! ## Requirements and postconditions [REL-3, CALL-6] -/
 
@@ -204,6 +277,25 @@ def relying (through : Bool) : SourceProgram :=
   [("unread " ++ reprStr ReadRecords.Form.boundCall, "op(n: n);")]
 #eval judged "the same caller with a direct call" (relying false) []
 
+def memberCaller : SourceProgram := bundle
+  ("interface Stage {\n  fn op(n: u64) -> r: u64 pure;\n}\n" ++
+   "fn small(n: u64) -> r: u64 pure contract {\n  ensures r < 5_u64;\n} {\n  return 1_u64;\n}\n" ++
+   "binding Acting : Stage {\n  op = small;\n}\n" ++
+   "fn need(n: u64) -> result: unit pure contract {\n  requires n < 5_u64;\n} {\n  return unit;\n}\n" ++
+   "fn apply<interface Stage>(n: u64) -> result: unit pure {\n  let x = Stage::op(n: n);\n" ++
+   "  let y = need(n: x);\n  return unit;\n}\n" ++
+   "fn main() -> result: unit pure {\n  let x = apply::<Acting>(n: 9_u64);\n  return unit;\n}\n")
+
+def exactSite (src : SourceProgram) (snippet : String) : Option Modules.Site := do
+  let [before, _] := (textOf src).splitOn snippet | none
+  return ⟨Kernel.Modules.Fixtures.Forms.mainFile, before.length, before.length + snippet.length⟩
+
+#guard typingRefusals memberCaller == []
+#guard (unreadData given memberCaller).map (fun u => (u.form, some u.site)) ==
+  [(.boundCall, exactSite memberCaller "Stage::op(n: n)")]
+#eval whole "direct call beside the bound member" (relying false)
+#eval whole "same variant through distinct aliases" variantAliases
+
 /-! ## Two types of one spelling, one through an alias [MOD-4, TYPE-5] -/
 
 def sameTypes (second : String) : SourceProgram := modules
@@ -223,6 +315,13 @@ def counting (header after : String) : SourceProgram := bundle
 #eval judged "invariants that hold" (counting "5_u64" "5_u64") []
 #eval judged "a header invariant that fails" (counting "4_u64" "4_u64") [("header", "loop (")]
 #eval judged "a local invariant that fails" (counting "5_u64" "3_u64") [("state", "invariant done: i <= 3_u64;")]
+
+#guard (refusalsOf (requiringApart "9_u64") id true) ==
+  [("REL-6 requirement 0: 9 < 5", some ⟨(["b"], "b.wf"), 129, 152⟩)]
+#guard (refusalsOf (counting "4_u64" "4_u64") id true).eraseDups ==
+  [("REL-6 STATE-5 header 0: i <= 4", exactSite (counting "4_u64" "4_u64") "invariant small: i <= 4_u64")]
+#guard (refusalsOf (counting "5_u64" "3_u64") id true).eraseDups ==
+  [("REL-6 local 0: i <= 3", exactSite (counting "5_u64" "3_u64") "invariant done: i <= 3_u64;")]
 
 /-! ## What is listed as unread, where it is written -/
 

@@ -135,27 +135,8 @@ def someAt : String := instanceName ⟨.decl (bundleModuleOf optional) "some_of"
   ["fn", someAt, "(", "x", ":", "u8", ")", "->", "result", ":", "Option", "<", "u8", ">", "pure", "{", "return", "Some",
     "<", "u8", ">", "(", "value", ":", "x", ")", ";", "}"]
 
-/-- Every token but a name the reader gives and those of `written` leads back to
-its own bytes in the text, and every token to the instance of its function. -/
-def leadsBack (src : SourceProgram) (text : String) (written : List String) : Bool :=
-  let chars := text.toList
-  (sourceOf given src).decls.all fun d =>
-    let own := (readFn d).name
-    d.tokens.all fun t => match originOf given src t.start t.stop with
-      | some (i, site) =>
-        (d.prod != "fn_decl" || i.any fun i => own == "main" || instanceName i == own) &&
-          (t.text.toList.head? == some '@' || written.contains t.text ||
-            charsText ((chars.drop site.start).take (site.stop - site.start)) == t.text)
-      | none => false
-
-/-- What stands in the place of a type, a literal and a construction's name. -/
-def writtenAnew : List String := ["0_u8", "0_u64", "u8", "u64", "<", ">", "::", "First"]
-
 def textOf (src : SourceProgram) : String := (src.records.head?.map fun r => asciiText r.2.2).getD ""
 
-#guard leadsBack generic (textOf generic) writtenAnew
--- the same check of another text fails
-#guard !leadsBack generic (" " ++ textOf generic) writtenAnew
 /-- A type that stands for a parameter and names another twice: its words have
 one place in the text. -/
 def paired : SourceProgram := bundle
@@ -166,7 +147,79 @@ def paired : SourceProgram := bundle
 #guard [generic, paired].all fun src =>
   let starts := (sourceOf given src).decls.flatMap fun d => d.tokens.map (·.start)
   starts.length > 60 && starts.eraseDups.length == starts.length
-#guard leadsBack paired (textOf paired) ["u8", "u64", "<", ">", ","]
+/-- Original byte intervals in token order. Each type or constructor
+replacement takes the interval of the complete written type or callee. -/
+abbrev Spans := List (Nat × Nat)
+
+def genericNominal : Spans :=
+  [(0,4), (5,9), (9,10), (10,11), (11,12), (13,17), (17,18), (19,20), (23,28), (28,29), (29,34), (34,35), (36,37), (37,38), (38,39), (42,48),
+   (48,49), (49,50), (50,51), (52,53)]
+
+def genericInstance : Spans :=
+  [(55,57), (58,62), (70,71), (71,72), (73,75), (76,82), (82,83), (84,91), (84,91), (84,91), (84,91), (92,96),
+   (97,98), (101,104), (105,106), (107,108), (109,112), (112,113), (116,122), (123,137), (123,137), (123,137),
+   (123,137), (123,137), (123,137), (137,138), (138,143), (143,144), (145,146), (146,147), (147,148),
+   (149,150)]
+
+def genericMain : Spans :=
+  [(152,154), (155,159), (159,160), (160,161), (162,164), (165,171), (171,172), (173,177), (178,182),
+   (183,184), (187,190), (191,192), (193,194), (195,199), (205,206), (206,207), (207,208), (211,214),
+   (215,216), (217,218), (219,223), (230,231), (231,232), (232,233), (236,242), (243,247), (247,248),
+   (249,250)]
+
+def pairedNominal : Spans :=
+  [(0,6), (7,10), (10,11), (11,12), (12,13), (14,18), (18,19), (20,21), (21,22), (23,27), (27,28), (29,30),
+   (33,34), (34,35), (36,37), (37,38), (41,42), (42,43), (44,45), (45,46), (47,48)]
+
+def pairedInstance : Spans :=
+  [(50,52), (53,57), (66,67), (67,68), (68,69), (70,71), (71,72), (73,75), (76,82), (82,83), (84,93), (84,93),
+   (84,93), (84,93), (84,93), (84,93), (94,98), (99,100), (103,109), (110,119), (110,119), (110,119),
+   (110,119), (110,119), (110,119), (119,120), (120,121), (121,122), (123,124), (124,125), (126,127),
+   (127,128), (129,130), (130,131), (131,132), (133,134)]
+
+def pairedMain : Spans :=
+  [(136,138), (139,143), (143,144), (144,145), (146,148), (149,155), (155,156), (157,161), (162,166),
+   (167,168), (171,174), (175,176), (177,178), (179,183), (189,190), (190,194), (194,195), (195,196),
+   (199,202), (203,204), (205,206), (207,211), (218,219), (219,224), (224,225), (225,226), (229,235),
+   (236,240), (240,241), (242,243)]
+
+def tokenOrigins (src : SourceProgram) (fn : String) (nom body entry : Spans)
+    (shift : Bool := false) (exchange : Bool := false) : Bool :=
+  let atType := fun ty => Modules.Inst.mk (.decl (bundleModuleOf src) fn) [[.head ty 0]] []
+  let main : Modules.Inst := ⟨.decl (bundleModuleOf src) "main", [], []⟩
+  let ds := (sourceOf given src).decls
+  let check := fun (d : Tree) (owner : Option Modules.Inst) (expected : Spans) =>
+    d.tokens.length == expected.length && (d.tokens.zip expected).all fun (t, lo, hi) =>
+      let start := if shift && t.text == "u8" then lo + 1 else lo
+      originOf given src t.start t.stop == some (owner, ⟨mainFile, start, hi⟩)
+  let forFn := fun name owner spans => ds.any fun d =>
+    d.prod == "fn_decl" && (readFn d).name == name && check d (some owner) spans
+  ds.length == 4 && (ds.any fun d => d.prod != "fn_decl" && check d none nom) &&
+    forFn "main" main entry &&
+    forFn (instanceName (atType "u8")) (atType (if exchange then "u64" else "u8")) body &&
+    forFn (instanceName (atType "u64")) (atType "u64") body
+
+#guard tokenOrigins generic "zero" genericNominal genericInstance genericMain
+#guard tokenOrigins paired "both" pairedNominal pairedInstance pairedMain
+#guard !tokenOrigins generic "zero" genericNominal genericInstance genericMain true
+#guard !tokenOrigins paired "both" pairedNominal pairedInstance pairedMain false true
+
+/-- Both files bind Chosen to a variant called First. -/
+def variantAliases : SourceProgram :=
+  let face := "public enum Pick { First(); Second(); }\n"
+  let file := fun m => "alias Chosen = pkg::" ++ m ++ "::Pick::First;\n" ++
+    "fn get() -> result: Pick pure { return Chosen(); }\n"
+  modules "fn run() -> result: unit pure { return unit; }\n" face (file "a") face (file "b")
+
+def chose (file owner : Modules.ModId) : Bool :=
+  let ty := nominalName (.program file "Pick")
+  let ctor := nominalName (.program owner "Pick")
+  functionText variantAliases (getOf file) == some
+    ["fn", getOf file, "(", ")", "->", "result", ":", ty, "pure", "{", "return", ctor, "::", "First", "(", ")", ";", "}"]
+
+#guard formsOf variantAliases == []
+#guard chose moduleA moduleA && chose moduleB moduleB
+#guard !chose moduleA moduleB && !chose moduleB moduleA
 
 /-! ## What is reported -/
 
