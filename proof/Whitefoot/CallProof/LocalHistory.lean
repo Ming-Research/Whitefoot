@@ -58,6 +58,40 @@ theorem number (h : FollowedRuns c env row (fun _ => True) (Machine.start c) (fu
     | host s => exact push ih (.host s) edge
     | terminate => exact push ih .terminate edge
 
+/-- A launch fixes the physical starter, the successor and the strand
+at a given batch index, even if other member frames are on the stack. -/
+theorem birthAtLaunch {st : Strand SourcePt} {g : Frame SourcePt}
+    {entries cells next} {w : StrandId} {i : Nat} {birth after : Machine SourcePt}
+    (reach : Reaches c env (Machine.start c) m) (site : AtSite c m st g entries cells next)
+    (edge : stepAt c env m (.strand st.id) = some after)
+    (born : MemberStarts c env m g i w birth) :
+    birth = after ∧ w = g.origin ++ [(m.counts g.origin).started + i] := by
+  obtain ⟨other, lookup, head, step⟩ := born.launch
+  obtain ⟨callers, frames⟩ := site.2.2.2.1
+  have top : g ∈ st.frames := by rw [frames]; exact List.mem_cons_self
+  have id := StrandOrigins.originsApart reach lookup site.1 (List.mem_of_mem_head? head) top rfl
+  rw [id] at step
+  have same := Option.some.inj (step.symm.trans (show stepBy c env m st.id = some after from edge))
+  subst birth
+  refine ⟨rfl, ?_⟩
+  obtain ⟨key, mem, fresh, taken, index⟩ := born.member
+  obtain ⟨origin, count⟩ :=
+    ((LaunchViews.launch_recorded site edge).members (w, key) mem).resolve_left fresh
+  change key.origin = g.origin at origin
+  change key.site = (m.counts g.origin).sites at count
+  obtain ⟨xs, p, j, run, done, lt, before, afterStep⟩ :=
+    path_through reach edge (.refl after)
+  have present : (w, key) ∈ (xs p).members := by rw [done]; exact mem
+  obtain ⟨l, v, f, es, ds, r, L⟩ := member_launched run present taken
+  have site' : AtSite c (xs j) st g entries cells next := by rw [before]; exact site
+  have edge' : stepAt c env (xs j) (.strand st.id) = some (xs (j + 1)) := by
+    rw [before, afterStep]; exact edge
+  obtain ⟨turn, frame⟩ := launch_index run lt site' edge' L origin.symm
+    (by rw [before, origin, count])
+  rw [L.id, ← turn, ← frame, before, index]
+
+#print axioms birthAtLaunch
+
 /-- The launch chosen by the endpoint reading and the requested
 run agree on the starter even before the child makes an access. -/
 theorem matchLaunch {c : Started SiteCode} {env : Env} {xs : Nat → Machine SourcePt} {p j : Nat}

@@ -1,3 +1,4 @@
+import Whitefoot.CallProof.LocalHistory
 import Fixtures.StatementCover
 import Whitefoot.SafetyProof.Contexts
 
@@ -97,6 +98,25 @@ theorem closed_of_probes
 
 #print axioms closed_of_probes
 #print axioms probe_closed
+
+/-- One probe per eligible launch suffices. Its strand is computed
+from the launch counter and the requested index, not a list search. -/
+theorem closed_of_launches
+    (checks : ∀ b g, Launched c env last k.origin k.site b g →
+      ∀ st entries cells next after, AtSite c b st g entries cells next →
+        stepAt c env b (.strand st.id) = some after →
+        ∃ fuel hdr walk,
+          soloProbe c env (g.origin ++ [(b.counts g.origin).started + k.index]) fuel after = some false ∧
+          ∀ u, Reaches c env.solo after u → u.fixUp hdr walk = u) :
+    ClosedBeforePut c env last k := by
+  apply closed_of_probes
+  intro b g launched w birth born
+  obtain ⟨st, entries, cells, next, after, site, edge, _⟩ := launched.passed
+  obtain ⟨same, id⟩ := CallProof.LocalHistory.birthAtLaunch launched.reached site edge born
+  rw [same, id]
+  exact checks b g launched st entries cells next after site edge
+
+#print axioms closed_of_launches
 
 /-- Observations of one write, including every external writing entry of
 the actual statement. The ordinal counts events added by the step. -/
