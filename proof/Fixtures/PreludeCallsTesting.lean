@@ -584,6 +584,40 @@ private def splitEmpty : Option (Bool × Bool) := do
 #guard (splitEmpty.map Prod.fst) == some true
 #guard splitEmpty == some (true, false)
 
+/-- Slice [1,2) again at either end and pass the empty capture to an
+ordinary callee. It splits the source and then loops without returning.
+Only its own holder sees the shorter bound at this cut. -/
+private def waitingSlice (offset : Nat) : Option (Bool × Bool) := do
+  let w := here "w"
+  let d := here "d"
+  let c ← LinkedCode.ofInstances (Inventory.of []) {} 0
+      [{ id := "split", name := "split_off", types := [slotsTy 2, slotsTy 2] }] fun ds i act =>
+    match ds, i with
+    | _, 0 => .write w (.owned (window 2 0 (bytes [1, 2]))) <|
+        .write d (.owned (window 2 0 [])) <|
+        withRun (some (cells.subscript (slotsTy 2))) (.ref w) (.owned (word 1)) (.owned (word 2)) fun parent =>
+          withRun none parent (.owned (word offset)) (.owned (word offset)) fun empty =>
+            .write (here "saved") empty <| .read (here "saved") fun copy =>
+              .finish (.call (.source 1) [("copy", copy)] [here "done"] (.source 3))
+    | [splitter], 1 => splitter.invoke [borrow "w", value (word 1), borrow "d"]
+        (Place.binding act "result") (.source 2)
+    | _, 2 => .finish (.goto (.source 2))
+    | _, _ => returned (here "done")
+  let .outOfFuel cut := run c {} 6 | none
+  let saved := here "saved"
+  let copy := Place.binding ([], 1) "copy"
+  let expected := some (Held.range (w.run.advance (1 + offset)) [])
+  guard (cut.store.get? saved == expected && cut.store.get? copy == expected)
+  guard (cut.store.get? w == own (window 2 0 [byte 1]) && cut.store.get? d == own (window 2 0 [byte 2]))
+  let [b] := boundaries cut.trace | none
+  guard (b.operation == some .splitOff && b.caller == ([], 1) && b.operands == [w, d])
+  guard (prefixAnswers cut.trace [saved.root, copy.root])
+  return (refValid cut.trace saved.root, refValid cut.trace copy.root)
+
+#guard waitingSlice 0 == some (true, true)
+#guard waitingSlice 1 == some (true, false)
+#guard (waitingSlice 2).isNone
+
 private def emptyTransfer (append : Bool) : Option Bool := do
   let src := here "s"
   let dst := here "d"
