@@ -151,12 +151,7 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
     HasEntry T ∧ TypedAt T v a ∧ t.entriesLength = false ∧ ProjectedPaths T v a t g ty ∧
       ((∀ d, T.formal? t.root = some d → ¬ EmptyCapture a d →
         (d.writes ≠ [] ∧ formalValid T a t.root = true ∧ T.passedKept t.root = true) ∨
-        (WholeCopy T a d t g ty ∧ ((heldReferenceValid T a v ref = true ∧ T.holdersOf ref ≠ []) ∨
-          T.canon ref ∈ madeAfter S [] pre ∨
-          ∃ before since, pre = before ++ since ∧ T.canon ref ∈ madeAfter S [] before ∧
-            (∀ z ∈ since, z.quiet = true ∨ ∃ r ver, z = .write r [] .consumed ver) ∧
-            ∀ r ver p, Act.write r [] .consumed ver ∈ since → a.place r = some p →
-              g.endedBy (.consume p) = false)) ∨
+        (WholeCopy T a d t g ty ∧ ArgumentSource S pre a v ref g) ∨
         (d.writes ≠ [] ∧ CaptureHolder T v a d)) →
       (∀ x ∈ g.typedPlaces ty, ∃ u ∈ rootPlaces T a t.root,
         LedFrom (R.setting src) a.store u.1 u.2 x.1 x.2) ∧
@@ -200,29 +195,61 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
     rcases casesAt d formal nonempty with retained | ⟨whole, source⟩ | ⟨writes, holder⟩
     · exact .inl retained
     · have typedName : TypedName (S.applyAll pre) v a.store ((S.applyAll pre).canon ref) := by
-        rcases source with ⟨valid, held⟩ | new | ⟨before, since, eq, early, operands, spare⟩
+        rcases source with ⟨valid, held⟩ | new | ⟨before, act, since, eq, gives, old, fresh, operands, spare⟩
         · exact typed_holder h.laws entry.1 cover al was valid held
         · exact names.2 _ (madeAfter_mono pre S (List.nil_subset made) new)
         · have taken := at_.taken
           have listedEarly := transfer
           have cut := cover
           have value := content
-          generalize (S.applyAll pre).canon ref = x at early value ⊢
+          generalize (S.applyAll pre).canon ref = x at old fresh value ⊢
           rw [eq] at taken listedEarly ok
-          have split : S.applyAll pre = (S.applyAll before).applyAll since := by
+          have split : S.applyAll pre = ((S.applyAll before).perform act).applyAll since := by
             rw [eq]
             exact List.foldl_append
           rw [split] at cut value ⊢
           obtain ⟨_, _, first, rest⟩ := FormsProof.taken_split before taken
-          obtain ⟨left, right⟩ := actsKept_append (xs := before) ok
-          obtain ⟨initial, _, _, typedEarly⟩ := prefix_with_names know h.accepts plain types
-            (pre := before) (post := since) listedEarly wf first (points S at_.state)
-          refine typed_operands h.laws rest (kept_wf h.laws wf left) right
-            (acts_alive h.laws first wf left init) ?_ operands spare v given cut value
+          obtain ⟨_, _, origin, tail⟩ := FormsProof.taken_cons rest
+          obtain ⟨left, formedAct, coded, kept, right⟩ := actsKept_append (xs := before) ok
+          have well := kept_wf h.laws wf left
+          have after := (perform_addsWF h.laws (wellFormed_iff.1 well) act formedAct).2.wellFormed
+          obtain ⟨initial, allKept, unknown, begin_⟩ := transfer_kept know h.accepts plain listedEarly
+          obtain ⟨prefixKept, _, _, atAct, _⟩ := actsKept_append (xs := before) allKept
+          have typedEarly := acts_with h.laws TypedWith first wf prefixKept (by
+            intro xs action ys splitAt
+            apply types trivial (SPt.of f.point) S xs action (ys ++ act :: since)
+            rw [splitAt, List.append_assoc, List.cons_append] at listedEarly
+            exact listedEarly) (by
+              intro z hz cz
+              obtain ⟨⟨B, alive⟩, typed⟩ := points S at_.state z hz cz
+              refine ⟨begin_ z _ B alive, typed trivial, ?_⟩
+              intro y hy _ _ _ _ _ _ known
+              rw [unknown y hy] at known
+              cases known)
+          refine typed_operands h.laws tail after right ?_ ?_ operands spare v given cut value
+          · intro u hu cu
+            obtain ⟨z, hz, cz, _, step⟩ := act_follows h.laws well formedAct coded kept (origin u hu) cu
+            obtain ⟨B, alive, follows⟩ := acts_alive h.laws first wf left init z hz cz
+            obtain ⟨C, next, stay, makes, _⟩ := step B alive follows
+            exact ⟨C, next, next_follows follows stay makes⟩
           intro u hu cu
-          obtain ⟨⟨_, _, follows⟩, named⟩ := typedEarly u hu cu
-          have mem := madeAfter_mono before S (List.nil_subset initial) early
-          exact ⟨(follows x mem).1.1, fun _ _ => (named trivial).2 x mem⟩
+          refine ⟨fresh, fun _ _ => ?_⟩
+          obtain ⟨z, batch, hz, cz, unused, step, output⟩ := origin u hu
+          obtain ⟨lasts, named⟩ := typedEarly z hz cz
+          have typedNext := types trivial (SPt.of f.point) S before act since listedEarly (madeAfter S initial before)
+            well formedAct coded atAct
+            _ _ z u cz lasts named ⟨z, batch, rfl, cz, unused, step, output⟩ cu
+          obtain ⟨B, alive, _⟩ := lasts
+          have supply : KeepsInputs (S.applyAll before) z (z.supply batch) :=
+            fun _ _ => by rw [evalAll_supply z _ batch unused]
+          have alive' := alive_same well well (fun _ h => h) rfl (fun _ => rfl) supply rfl rfl cz alive
+          rcases new_reference h.laws well formedAct gives (coversUnder_supply batch unused cz)
+              alive' step output old fresh with ⟨name, makes, rfl⟩ | impossible
+          · apply typedNext.2
+            have quiet : act.mayEnd = false := by cases act <;> first | rfl | cases makes
+            simp [madeNext, quiet, makes]
+          · intro g ty el content type ref known
+            exact (impossible g ty el content type ref known).elim
       refine .inr (.inl ⟨whole, typedName g tr ty content type refers ?_⟩)
       unfold State.placesKnown
       rw [known_canon _ _ canon]
