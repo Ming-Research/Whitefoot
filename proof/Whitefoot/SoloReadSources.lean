@@ -249,3 +249,42 @@ theorem inheritsLedger (L : MemberLaunch c env ms n j st f es cs next y k)
 #print axioms inheritsLedger
 
 end Kernel.CallProof.MemberLaunch
+
+namespace Kernel.SoloOffset.Visit
+open CallProof
+
+/-- The records are indexed by turn. Only the old turn is read from
+the pre-launch assignment. The successor equation is the recurrence of
+the ledger on the extended path. -/
+theorem recorded_path {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {ss : Nat → StepSource} {j : Nat} {st f es cs next key p h k}
+    (a : Visit c env (ms j) f k p h)
+    (L : MemberLaunch c env ms (j+1) j st f es cs next a.strand key)
+    (chosen : ss j = .strand st.id) (first : a.first = ms (j+1))
+    (records : Nat → Ledger) (before : h = records j)
+    (extend : records (j+1) = (records j).step c.code.base.params c.code.base.source
+      (ms j) (ss j) (ms (j+1))) :
+    OffsetsSeen c env a.strand p.fn p.offsets a.first (records (j+1)) a.last a.seen a.ledger := by
+  have post : records (j+1) = h.handoff c.code.base.params c.code.base.source (ms j) f a.first := by
+    rw [extend, chosen, ← before, first, L.handoff_eq]
+  rw [post]
+  exact a.path
+
+end Kernel.SoloOffset.Visit
+
+namespace Kernel.OffsetsSeen
+
+/-- The integer observations ignore the initial ledger. The final
+ledger is existential because a local header can see the difference. -/
+theorem replay_values {c : Started SiteCode} {env : Env} {y : StrandId} {fn : String}
+    {os : List SiteOffset} {start last : Machine SourcePt} {initial final : Ledger}
+    {seen : List (Option Nat)}
+    (path : OffsetsSeen c env y fn os start initial last seen final) (other : Ledger) :
+    ∃ ledger, OffsetsSeen c env y fn os start other last seen ledger := by
+  induction path with
+  | start => exact ⟨_, .start⟩
+  | step _ step ih =>
+    obtain ⟨_, prior⟩ := ih
+    exact ⟨_, .step prior step⟩
+
+end Kernel.OffsetsSeen
