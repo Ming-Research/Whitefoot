@@ -197,6 +197,54 @@ private theorem entry_capture_typed {S : State σ} {v : SValuation} {a : Arrival
   subst ty
   exact ⟨q, c, parts.capture, (capture_held cover rooted mem formal).symm.trans parts.capture, parts.held⟩
 
+def EmptyCapture (a : ArrivalAt σ) (d : FormalReads) : Prop :=
+  ∃ b keys, a.capture d = some (.range b [] keys)
+
+/-- Entry formation fixes the element type even for an empty run. -/
+theorem empty_range_there {entry now : Store} {base : σ.Ty} {mode : Option RangeMode}
+    {p : Place} {b : RunBase} {keys : List Place}
+    (typed : captureTyped σ base mode entry p (.range b [] keys) = true) :
+    ReferentThere σ now base (.range b [] keys) := by
+  simp only [captureTyped, Bool.and_eq_true] at typed
+  obtain ⟨el, he, _⟩ := (Option.any_eq_true _ _).1 typed.2
+  exact ⟨projectRange now [], rfl, List.nodup_nil, by simp, el, he, by simp⟩
+
+/-- An empty parent offers no ancestor to any selected slot. This
+also covers targets which select no slots after a nonempty path. -/
+theorem empty_capture_paths {S : State σ} {v : SValuation} {a : ArrivalAt σ}
+    (laws : StateLaws σ) (cover : CoversUnder σ S a v) (rooted : S.formalsRooted = true)
+    {t : RefTarget} {h : Held} {ty : σ.Ty} (target : targetAt σ S v a.store t h ty = true)
+    (ordinary : t.entriesLength = false) {d : FormalReads} (formal : S.formal? t.root = some d)
+    (empty : EmptyCapture a d) :
+    (∀ x ∈ h.typedPlaces ty, ∃ y ∈ rootPlaces S a t.root, LedFrom σ a.store y.1 y.2 x.1 x.2) ∧
+    ∀ c base, a.capture d = some c → (S.rootVer t.root).bind S.tyOf = some base →
+      ReferentThere σ a.store base c := by
+  obtain ⟨b, keys, cap⟩ := empty
+  obtain ⟨p, ver, base, parent, hp, hr, _, ht, hb, way⟩ := targetAt_open target ordinary
+  obtain ⟨_, c, content, captured, typed⟩ := entry_capture_typed laws cover rooted formal hr ht
+  obtain rfl := Option.some.inj (captured.symm.trans cap)
+  have mode : d.mode.isSome = true := (Writes.capture_mode typed).symm
+  have same : parent = Held.range b [] keys := by
+    rw [projection_of_formal formal, mode] at hb
+    exact Option.some.inj (hb.symm.trans content)
+  subst parent
+  have stand := stand_of cover hp hr ht hb
+  constructor
+  · intro x hx
+    have inside : Inside S t p (.range b [] keys) x.1 := by
+      cases h with
+      | owned _ => cases hx
+      | ref q ks =>
+        rw [List.mem_singleton.1 hx]
+        exact way_inside stand way
+      | range _ _ _ => exact (way.2.each x.1 (places_held hx)).2
+    obtain ⟨_, mem, _⟩ := (inside_iff stand).1 inside
+    cases mem
+  · intro g u hg hu
+    obtain rfl := Option.some.inj (cap.symm.trans hg)
+    obtain rfl := Option.some.inj (stand.typed.symm.trans hu)
+    exact empty_range_there typed
+
 /-- A copy of all the elements, with the same element type. The two
 references may carry different selector keys. -/
 def CopiedRun (S : State σ) (a : ArrivalAt σ) (d : FormalReads) (root : String) (h : Held) (ty : σ.Ty) : Prop :=
