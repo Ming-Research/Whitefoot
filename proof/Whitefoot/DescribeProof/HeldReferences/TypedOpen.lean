@@ -18,11 +18,14 @@ variable {σ : StateSetting} {S T : State σ} {v w : SValuation} {a b : ArrivalA
 
 /-- The entry nodes give the parameter its target and the type of its
 capture. Coverage relates that type to the current referent version. -/
-theorem formal_types_of_entry (laws : StateLaws σ) {sig : EntrySig σ} (hf : sig.formed = true)
+theorem formal_type_at (laws : StateLaws σ) {sig : EntrySig σ} (hf : sig.formed = true)
     (wf : S.WellFormed = true) (cover : CoversUnder σ S a v)
     (sub : ∀ n ∈ (entryRoots σ sig).nodes, n ∈ S.nodes)
-    (known : ∀ e ∈ S.known, e ∈ (entryRoots σ sig).known) : FormalTypes S := by
-  intro r k d ty hv hd ht _
+    (known : ∀ e ∈ S.known, e ∈ (entryRoots σ sig).known) :
+    ∀ r k d ty, S.rootVer r = some k → S.formal? r = some d → S.tyOf k = some ty →
+      S.placesKnown (entryVerName d.parameter) = true ∧
+        (S.tyOf (entryVerName d.parameter)).bind σ.referent = some ty := by
+  intro r k d ty hv hd ht
   obtain ⟨p, _, agree⟩ := cover.2.2.2.1 (r, k) (mem_of_lookup _ hv)
   dsimp only at agree
   unfold RootAgreement at agree
@@ -53,6 +56,13 @@ theorem formal_types_of_entry (laws : StateLaws σ) {sig : EntrySig σ} (hf : si
     change (S.tyOf (entryVerName x)).bind σ.referent = some ty
     rw [typeP]
     exact ref.trans ((tyOf_of_mem nodup base).symm.trans entryTy)
+
+theorem formal_types_of_entry (laws : StateLaws σ) {sig : EntrySig σ} (hf : sig.formed = true)
+    (wf : S.WellFormed = true) (cover : CoversUnder σ S a v)
+    (sub : ∀ n ∈ (entryRoots σ sig).nodes, n ∈ S.nodes)
+    (known : ∀ e ∈ S.known, e ∈ (entryRoots σ sig).known) : FormalTypes S := by
+  intro r k d ty hv hd ht _
+  exact formal_type_at laws hf wf cover sub known r k d ty hv hd ht
 
 /-- Entry versions with known places are exactly the case for which
 the entry arrival gives a typed capture. Reading measures preserves

@@ -238,23 +238,6 @@ theorem OperandCount.through {path : SPath}
   cases same
   exact counts p _ stored
 
-/-- A proper path cannot contain a range binding. The actual read
-checks its canonical node against the type at the end of the path. -/
-theorem OperandCount.part (laws : StateLaws σ) (well : st.WellFormed = true)
-    {path : SPath} (ne : path ≠ []) (formed : (Act.read name root path : Act σ).formedIn st = true)
-    (reads : (st.perform (.read name root path)).readsVal name = true) :
-    OperandCount st [.read name root path] name := by
-  intro a b prior out _ taken w holds _ h value
-  obtain ⟨_, _, _, _, _, step, output⟩ := from_one taken w holds
-  obtain ⟨_, _, _, along, type⟩ := RootTypes.value_read laws (wellFormed_iff.1 well) formed
-  have plain := HeldReferences.path_no_referent laws along ne
-  have typed := step.2.2.2.2.2.2 _ _ ((output.2 _ reads).trans value) type
-  cases h with
-  | owned | ref => trivial
-  | range =>
-    have some_ := (Bool.and_eq_true_iff.1 typed).2
-    simp [plain] at some_
-
 section Prefix
 
 variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {past : List (Machine SourcePt)}
