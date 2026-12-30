@@ -72,6 +72,29 @@ end OrdinaryReturn
 #print axioms Kernel.ReferentVersions.returned_written_root
 #print axioms Kernel.ReferentVersions.returned_below_root
 
+-- Even when other arguments change, an observed parameter with no
+-- selected place keeps its version. No end-store value is supplied.
+example {σ : StateSetting} {st : State σ} {a b : ArrivalAt σ} {v : SValuation}
+    {info : CallInfo σ} {r old new : String} {d : FormalReads} {ty : σ.Ty}
+    {α : Type} {body : Body α} {act : ActId} {known : List (String × FormalReads)}
+    {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
+    {h : Held} {alive : String → Prop}
+    (S : RowStart known body act st a) (laws : StateLaws σ)
+    (selected : RowsSelected σ st body.row) (formed : info.formedIn st = true)
+    (cover : CoversUnder σ st a v) (ret : CallReturned σ st info v a b params result)
+    (before : AtFormals st v (ValueAt σ body.row alive a.store))
+    (formal : st.formal? r = some d) (cap : a.capture d = some h)
+    (root : st.rootVer r = some old) (type : st.tyOf old = some ty)
+    (next : (callWritten σ st info).rootVer r = some new)
+    (tracked : Tracked body.row alive r d)
+    (seen : d.regions σ (frozenIndex st a.entry (evalAll σ v st) d) false ≠ [])
+    (untouched : ∀ p, (r, p) ∉ callPlaces σ st info v a.store) :
+    contentIn (evalAll σ (v.supply (newInputs st (callWritten σ st info) (rootContent st b)))
+      (callWritten σ st info)) new = contentIn (evalAll σ v st) old :=
+  S.unchanged_unselected laws selected formed cover ret before formal cap root type next tracked seen untouched
+
+#print axioms Kernel.ReferentVersions.RowStart.unchanged_unselected
+
 -- Neither a current holder nor a whole observation is given. The
 -- caller declares a whole write, which can be left untouched.
 example {σ : StateSetting} {st : State σ} {a b : ArrivalAt σ} {v : SValuation}
