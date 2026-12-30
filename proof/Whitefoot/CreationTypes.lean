@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.SuppliedCreation
 import Whitefoot.EntryHandleTypes
 import Whitefoot.RetainedHandles
 import Whitefoot.ConcurrencyProof.HandleRows
@@ -189,21 +190,52 @@ variable {C P T : Type} [Code C P] {c : C} {env : Env} {last : Machine P}
   {track : Machine P → CreationList T → Prop} {initial : CreationList T}
   {table : TypeTable} {number : T → Nat} {valid : T → Prop} {decision : T}
 
-/-- The translation gives a creation's node, type, walk and SHARE-1
-instance. Ownership supplies the occurrences carried at this event
-(ordered_creation in the sequential case). -/
+/-- On source rows creationType reads the last share event. A linked
+constructor must identify both phases and justify their controls. -/
+def ActualCreationSite (c : C) (nodes : NodeMap P T) (prog : OwnProgram T)
+    (f : Frame P) (k : ObjKind) (walk : Owned → List ObjId) (d : Place) (next : P) (t : T) : Prop :=
+  nodes.creationType prog f.point k = some t ∧
+    (nodes.node f.point ≠ none ∨
+      ∃ i, nodes.creationResume i f.point next = true ∧ d = Prelude.resultPlace f.act ∧
+        CreationFlow c f.point next k walk)
+
+/-- Use the selected definition and the actual result of the row to
+recover the site. Only the map's correspondence at the two points is
+needed from the caller. -/
+theorem SuppliedCreation.Classified.site {code : Prelude.LinkedCode P} {cells : TypeCells Ty}
+    {points : NodeMap (Prelude.CallPoint P) Ty} {program : OwnProgram Ty}
+    {m : Machine (Prelude.CallPoint P)} {st : Strand (Prelude.CallPoint P)} {f : Frame (Prelude.CallPoint P)}
+    {store : Store} {events : List RowEvent} {k : ObjKind} {walk : Owned → List ObjId}
+    {v : Owned} {d : Place} {next : Prelude.CallPoint P}
+    (classified : SuppliedCreation.Classified code cells points) (absent : points.node f.point = none)
+    (ran : execRow st.reach (Code.rowAt code f.point f.act) m.store [] =
+      .ok store events (.create k walk v d next))
+    (marks : ∀ i, f.point = .enter i → next = .resume i →
+      points.creationResume i f.point next = true) :
+    ∃ t, ActualCreationSite code points program f k walk d next t ∧ walk = releaseWalk cells t := by
+  rcases classified _ _ _ _ _ _ _ _ _ _ _ absent ran with ⟨link, mapped⟩ | object
+  · obtain ⟨_, _, rfl, eq, _, dst, i, pt, resume⟩ :=
+      SuppliedCreation.row (m := m) (st := st) (f := f) link ran
+    refine ⟨SuppliedCreation.content, ⟨mapped.lookup, .inr ⟨i, marks i pt resume, dst, ?_⟩⟩, eq⟩
+    rw [pt] at link
+    rw [pt, resume, eq]
+    exact link.flow
+  obtain ⟨t, lookup, eq, dst, ⟨i, pt, resume⟩, _⟩ :=
+    object.row (prog := program) (m := m) (st := st) (f := f) ran
+  exact ⟨t, ⟨lookup, .inr ⟨i, marks i pt resume, dst, object.flow ran⟩⟩, eq⟩
+
+/-- Both sources of creation must account for the walk, the content
+type, the frozen case and every handle carried by the created value. -/
 def ActualCreationFacts (c : C) (env : Env) (last : Machine P) (tc : TypeCells T)
     (nodes : NodeMap P T) (prog : OwnProgram T) (track : Machine P → CreationList T → Prop)
     (table : TypeTable) (number : T → Nat) (valid : T → Prop) : Prop :=
   OnTakenRows c env last fun m f _ ctl =>
     match ctl with
     | .create k walk v d next =>
-      ∃ fn j b node x src t, nodes f.point = some (fn, j) ∧ prog[fn]? = some b ∧
-        b.nodes[j]? = some node ∧ node.evs.getLast? = some (.share x src t) ∧
+      ∃ t, ActualCreationSite c nodes prog f k walk d next t ∧
         walk = releaseWalk tc t ∧ fitsTy tc t v = true ∧
         (k = .frozen → FrozenTypeCases table number valid t ∧ HandleObjects tc t) ∧
-        ∀ H, track m H → CreationTypesAt m H →
-          ∀ p ∈ handlesCarried tc prog b (.share x src t) (.create k walk v d next), p ∈ H
+        ∀ H, track m H → CreationTypesAt m H → GoodHeld tc H t (.owned v)
     | _ => True
 
 theorem creationsListHandles [DecidableEq T] (law : LawfulCells tc)
@@ -221,7 +253,7 @@ theorem creationsListHandles [DecidableEq T] (law : LawfulCells tc)
   refine ⟨?_, HandleOrigin.chosen_lists law agree formed.formed typed types held checked⟩
   intro m st f fs u es k walk v dest next taken mem mode pending stack result
   have facts := rows m st f fs u es _ taken mem mode pending stack result
-  obtain ⟨_, _, b, _, x, src, t, _, _, _, _, rfl, fit, frozen, passed⟩ := facts
+  obtain ⟨t, _, rfl, fit, frozen, passed⟩ := facts
   have walks := derivedWalksListHandles T tc t
   cases k with
   | shared => trivial
@@ -231,7 +263,7 @@ theorem creationsListHandles [DecidableEq T] (law : LawfulCells tc)
     obtain ⟨reach, n, step, rest⟩ := taken
     obtain ⟨H, recorded, kinds⟩ := history.before (CreationTypesAt.start types) reach
       (.step _ _ _ (.strand st.id) step rest)
-    have good : GoodHeld tc H t (.owned v) := fun o a h => passed H recorded kinds (o, a) h
+    have good : GoodHeld tc H t (.owned v) := passed H recorded kinds
     refine ⟨walks.1 law v fit, HandleOrigin.frozen agree check ?_⟩
     intro o l get shared
     obtain ⟨a, ty, handle⟩ := HandleOrigin.fit_path fit (by intro p h; cases h) get

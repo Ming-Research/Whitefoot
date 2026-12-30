@@ -94,19 +94,38 @@ theorem linked {inv : Inventory} {inputs : Inputs} {start : P} {apps : List Appl
     exact supply
   · cases supply
 
+private theorem Entry.rows {i : Nat} (link : Entry c tc (.enter i)) :
+    (∀ a, Code.rowAt c (.enter i) a = .finish (.create .word (releaseWalk tc content)
+      initial (resultPlace a) (.resume i))) ∧
+    ∀ a, Code.rowAt c (.resume i) a = takeResult a := by
+  obtain ⟨j, inputs, sel, d, name, pt, op, supply, linked⟩ := link
+  have same := CallPoint.enter.inj pt
+  subst j
+  simp only [supplyNamed, op] at supply
+  cases supply
+  constructor
+  · intro a
+    change (match c.definitions[i]? with
+      | some x => x.first a
+      | none => .outside "unknown prelude entry") = _
+    rw [linked]
+    rfl
+  · intro a
+    change (match c.definitions[i]?.bind (·.after) with
+      | some r => r a
+      | none => .outside "unknown prelude continuation") = _
+    rw [linked]
+    rfl
+
 theorem entryRow (link : Entry c tc f.point) (reach : StrandReach) (store : Store) :
     ∃ i, f.point = .enter i ∧
       execRow reach (Code.rowAt c f.point f.act) store [] =
         .ok store [] (.create .word (releaseWalk tc content) initial (resultPlace f.act) (.resume i)) := by
-  obtain ⟨i, inputs, sel, d, name, pt, op, supply, linked⟩ := link
+  have copy := link
+  obtain ⟨i, _, _, _, _, pt, _⟩ := copy
   refine ⟨i, pt, ?_⟩
-  rw [pt]
-  change execRow reach (match c.definitions[i]? with
-    | some x => x.first f.act
-    | none => .outside "unknown prelude entry") store [] = _
-  rw [linked]
-  simp only [supplyNamed, op] at supply
-  cases supply
+  rw [pt] at link ⊢
+  rw [link.rows.1]
   rfl
 
 /-- Row evidence for the walk judgment. There is no step premise. -/
@@ -363,18 +382,8 @@ theorem Classified.resumeRow {out : Store} {events : List RowEvent} {kind : ObjK
     dest = resultPlace f.act ∧ ∀ a, Code.rowAt c next a = takeResult a := by
   rcases classified _ _ _ _ _ _ _ _ _ _ _ absent ran with ⟨link, _⟩ | object
   · obtain ⟨_, _, _, _, _, dst, i, pt, rfl⟩ := row (m := m) (st := st) (f := f) link ran
-    obtain ⟨j, inputs, sel, d, name, entry, op, supply, linked⟩ := link
-    have same := CallPoint.enter.inj (pt.symm.trans entry)
-    subst j
-    refine ⟨dst, ?_⟩
-    intro a
-    change (match c.definitions[i]?.bind (·.after) with
-      | some r => r a
-      | none => .outside "unknown prelude continuation") = _
-    rw [linked]
-    simp only [supplyNamed, op] at supply
-    cases supply
-    rfl
+    rw [pt] at link
+    exact ⟨dst, link.rows.2⟩
   obtain ⟨_, _, _, dst, ⟨i, pt, rfl⟩, _⟩ :=
     object.row (prog := []) (m := m) (st := st) (f := f) ran
   obtain ⟨j, _, _, _, _, _, entry, _, _, _, _, linked, _⟩ := object
@@ -403,6 +412,18 @@ theorem consume_result {a : ActId} {reach : StrandReach} {store out : Store}
     cases h <;> simp only [ret, execRow] at ran <;> cases ran
     exact ⟨_, got, put, rfl, rfl⟩
   · cases ran
+
+theorem Entry.flow {i : Nat} (link : Entry c tc (.enter i)) :
+    CreationFlow c (.enter i) (.resume i) .word (releaseWalk tc content) := by
+  refine ⟨by intro eq; cases eq, ?_, ?_⟩
+  · intro a reach store out events ctl ran
+    rw [link.rows.1, execRow] at ran
+    cases ran
+    exact ⟨initial, rfl⟩
+  · intro a reach store out events ctl ran
+    rw [link.rows.2] at ran
+    obtain ⟨v, _, _, _, eq⟩ := consume_result ran
+    exact ⟨v, eq⟩
 
 /-- Recover the inputs to the handle count from the same private row.
 The cell starts with Open. A shared or frozen value comes from the
