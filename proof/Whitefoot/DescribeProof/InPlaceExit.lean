@@ -135,6 +135,65 @@ theorem direct_arguments {w : Witness R} {permits : HostPermits} {env : Env}
     (ClauseReads.returnShape_of good) good passed post.typed stand ?_
   cases kept.ended <;> assumption
 
+/-- Resolve the expression in the source frame independently of whether
+the operation exits the frame or continues to another row. -/
+private theorem operation_read (h : Here R src m prior s f strand fn s0 st inputs)
+    {callee : String} {targs : List String} {u : Store} {own : List RowEvent} {r : Owned}
+    (op : CalledInPlace R src m s f callee targs u own r)
+    (typedAt : ∃ d, (R.stateParams src).declared callee = some d ∧ (R.setting src).typed r d.resultTy = true) :
+    ∃ stmt scope fuel expr dc targs u own r,
+      statementRead (R.params src) (R.source src) fn f.point = some (stmt, scope, fuel) ∧
+      (rowExprs stmt).head? = some expr ∧
+      declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name expr = some dc ∧
+      dc.endsRow = false ∧ CalledInPlace R src m s f dc.callee targs u own r ∧
+      (R.setting src).typed r dc.decl.resultTy = true := by
+  obtain ⟨d, declared, typed⟩ := typedAt
+  have actual := op
+  obtain ⟨_, _, stmt, scope, fuel, expr, _, _, named, read, item, ⟨dc, decl, inside, same, _⟩, _⟩ := actual
+  cases h.fn_.symm.trans named
+  rw [h.named] at decl
+  rw [← same] at declared op
+  cases declared.symm.trans (CallEdges.declared_of decl)
+  exact ⟨stmt, scope, fuel, expr, dc, targs, u, own, r, read, item, decl, inside, op, typed⟩
+
+/-- Read the actual result before choosing a continuing branch. The
+witness of PassesCall is used only for the arguments. The chosen edge
+will supply its own continuation to operation_goes_on. -/
+theorem continuing_operation {w : Witness R} {permits : HostPermits} {env : Env}
+    {start : EntryStart} {received : start.Formed} (pr : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (expressions : EveryDescribed ExpressionsTake)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt}
+    {store : Store} {events : List RowEvent} {ctl : Control SourcePt}
+    (row : CallRow R src prior s f.readAct made earlier g strand store events ctl)
+    (noCall : ∀ entry given dests resume, ctl ≠ .call entry given dests resume)
+    (noJoin : ∀ dest next, ctl ≠ .joinOne dest next)
+    (noHost : ∀ host args waits dest writes next, ctl ≠ .host host args waits dest writes next)
+    (h : Here R src made earlier s g strand fn s0 st inputs)
+    (call : PassesCall (R.symbolic src) (SPt.of g.point)) :
+    ∃ stmt scope fuel expr dc targs u own r,
+      statementRead (R.params src) (R.source src) fn g.point = some (stmt, scope, fuel) ∧
+      (rowExprs stmt).head? = some expr ∧
+      declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name expr = some dc ∧
+      dc.endsRow = false ∧ CalledInPlace R src made s g dc.callee targs u own r ∧
+      (R.setting src).typed r dc.decl.resultTy = true := by
+  have landed := pr.lands free so.execution
+  obtain ⟨five, evaluates, _⟩ := row_in_place landed covered so ready arrives row noJoin call
+  obtain ⟨q, before, info, after, into⟩ := call
+  obtain ⟨_, _, _, _, _, take⟩ := ListCalls.call_inputs pr free covered formed expressions so row
+  obtain ⟨_, _, at_, given⟩ := take q before info after into evaluates
+  have noEnd := ListCalls.not_ended pr free so.execution ready arrives row
+  obtain ⟨_, _, _, op, _, _, _, _, _, _, held, post⟩ :=
+    returned landed covered so row noCall noJoin noHost noEnd at_ given
+  apply operation_read h op
+  obtain ⟨d, decl, _, _, ty⟩ := (continuation_given pr.accepts pr.reads into five).1.contract
+  obtain ⟨value, isValue, typed⟩ := post.typed.2.2
+  cases held.symm.trans isValue
+  exact ⟨d, decl, ty ▸ typed⟩
+
 /-- Obtain the operation's typed value before choosing an exit edge.
 In particular a propagation can use this value to determine its tag. -/
 theorem return_operation {w : Witness R} {permits : HostPermits} {env : Env}
@@ -153,15 +212,9 @@ theorem return_operation {w : Witness R} {permits : HostPermits} {env : Env}
       dc.endsRow = false ∧ CalledInPlace R src m s f dc.callee targs u own r ∧
       (R.setting src).typed r dc.decl.resultTy = true := by
   obtain ⟨q, before, info, after, into⟩ := call
-  obtain ⟨a1, _, own, r, targs, _, _, _, op, _, _, _, ⟨d, declared, typed⟩, _⟩ :=
+  obtain ⟨_, _, _, _, _, _, _, _, op, _, _, _, typed, _⟩ :=
     direct_arguments pr covered formed ex described walks h row into
-  have actual := op
-  obtain ⟨_, _, stmt, scope, fuel, expr, _, _, named, read, item, ⟨dc, decl, inside, same, _⟩, _⟩ := actual
-  cases h.fn_.symm.trans named
-  rw [h.named] at decl
-  rw [← same] at declared op
-  cases declared.symm.trans (CallEdges.declared_of decl)
-  exact ⟨stmt, scope, fuel, expr, dc, targs, a1.store, own, r, read, item, decl, inside, op, typed⟩
+  exact operation_read h op typed
 
 /-- The operation and the remaining acts share a row. The continuation
 receives the prefix history, while the exit reads the whole row. -/
