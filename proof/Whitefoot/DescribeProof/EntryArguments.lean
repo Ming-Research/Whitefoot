@@ -288,6 +288,7 @@ theorem selection_of_path {a : ComparedPart} {e : CallEffect}
         | elems b' es' => exact ⟨b', es', rfl⟩
       obtain ⟨us', t', lo', hi', rfl, len, elo, ehi, same, kept⟩ :=
         below_alike shapes vals many (fun h => nd (List.mem_append.mpr (.inl h))) roots walk
+          (closed_of_frozen fun _ => rfl)
       obtain ⟨x, hx, sub⟩ := rangeBelow_alike same kept begins cut
       rw [elo, ehi, cells] at hx
       rw [← len, List.take_left] at held target sel

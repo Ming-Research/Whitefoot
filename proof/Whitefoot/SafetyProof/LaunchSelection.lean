@@ -121,7 +121,7 @@ theorem Selected.advance {root : Root} {ts : List Place} {support : RefSupport} 
     rcases fail with ⟨l, hl, bad⟩ | ⟨k, hk, bad⟩
     · rw [spared test testMem l hl] at bad
       contradiction
-    · rw [steps.survive_keys ok mem test testMem k hk] at bad
+    · rw [steps.survive_keys ok mem test testMem k.selector (Holder.selector_supports hk)] at bad
       contradiction
   exact ⟨Bool.eq_false_iff.mpr (fun hit => no (.inl hit)),
     Bool.eq_false_iff.mpr (fun hit => no (.inr hit)), scope⟩

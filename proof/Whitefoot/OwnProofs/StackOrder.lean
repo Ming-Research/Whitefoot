@@ -544,11 +544,11 @@ private theorem inherited_keys [Named] {entry : Store} (hk : KeysClosed ord a en
   | _ => simp [inheritedSelector] at h
 
 /-- So is a handle a location crosses. -/
-private theorem crossed_keys [Named] {entry now : Store} {act : ActId} {q : Place} {l : Loc Ty}
-    (hc : Closed ord a entry) (ha : Le ord act a) (h : selectorCrossed tc val entry now act q l = true) :
+private theorem crossed_keys [Named] {entry : Store} {act : ActId} {q : Place} {l : Loc Ty}
+    (hc : Closed ord a entry) (ha : Le ord act a) (h : selectorCrossed tc val entry entry act q l = true) :
     Before ord a q.root := by
   obtain ⟨k, _, holds⟩ := any_witness h
-  exact (plain_targets hc ha holds).1 q List.mem_cons_self
+  exact (plain_targets (l := k) hc ha holds).1 q List.mem_cons_self
 
 /-- Each key set an argument depends on is inherited from an entry copy or
 selected without a referent step, so it lies at most as new as the
@@ -628,7 +628,7 @@ private theorem resolve_with [Named] {step : Sel → StepR Ty → Option Sel} {b
     intro q
     cases hg : now.root? (.binding act q) with
     | none => trivial
-    | some v => exact h _ _ (ov_root?_mem hg) ha
+    | some v => exact h.2 _ _ (ov_root?_mem hg) ha
   unfold resolvePlaceWith
   try dsimp only
   split

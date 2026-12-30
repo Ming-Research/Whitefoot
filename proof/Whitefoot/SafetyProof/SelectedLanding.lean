@@ -223,7 +223,8 @@ theorem facts (free : Q.MemberFree) (le : i ≤ n)
     (Q.selected ms ss n).SourceFacts (ms i) := by
   have h := run_machineFacts free (run_at.mp (reaches path (atTurn path le))) machine
   refine ⟨⟨h.statementsLive, ?_, ⟨⟨h.contents.guardFit, ?_, h.contents.closeFit⟩, ?_⟩,
-    h.words, ?_⟩, ?_⟩
+    ⟨h.frozen.1, fun s st f r => h.frozen.2 s st f (running path r)⟩,
+    h.handles, (fun s st f r => h.rowHandles s st f (running path r)), h.words, ?_⟩, ?_⟩
   · exact fun s st f fn k r => h.outsideState s st f fn k (running path r)
   · exact fun s st f fn k r => h.contents.openFit s st f fn k (running path r)
   · intro live calm st mem f after os cap o ho

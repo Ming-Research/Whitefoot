@@ -340,7 +340,7 @@ theorem SitePlace.privateSelection {p : SitePlace} {t : CurrentTarget} {v : Valu
     {st : Store} {act : ActId} {targets : Nat × String → Option Sel} {base result : Sel}
     (current : p.current = some t) (inside : p.localHeader t.loop = true)
     (kept : p.place.steps.all isKept = true)
-    (bound : locSelects siteCells v st act (.cover p.place (0, targetName t.loop t.holder) [] false)
+    (bound : locSelects siteCells v st act (.cover p.place (0, targetName t.loop t.holder) [] {})
       base.places base.base? = true)
     (resolved : StepR.deref ∉ t.steps) (walk : stepsFrom siteCells v st base t.steps = some result)
     {x : Place} (selected : x ∈ result.places) :
