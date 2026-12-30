@@ -22,6 +22,15 @@ open OwnFixture (expectEq expectNone)
 
 local instance launchTyDecEq : DecidableEq Ty := Ty.decEq
 
+/-- Two distinct holders must be read in the selected order even
+when both have the same reference kind. -/
+example (b : Body Ty) (x y : String) (first : b.isRef x = true)
+    (second : b.isRef y = true) (different : x ≠ y) :
+    b.matchesPreparation (some [x, y]) [.prepareRef x, .prepareRef y] = true ∧
+    b.matchesPreparation (some [x, y]) [.prepareRef y, .prepareRef x] = false ∧
+    b.matchesPreparation (some [x, y]) [.prepareRef x] = false := by
+  simp [Body.matchesPreparation, Ev.preparedName, first, second, different, Ne.symm different]
+
 /-- The reference-kind table alone cannot type a preparation read.
 This is a store-level control, with no reachability claim. -/
 example (c : Ctx Ty) (runs : String → Option Bool) (s : Store) (act : ActId)
