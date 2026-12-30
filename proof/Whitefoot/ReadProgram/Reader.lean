@@ -12,6 +12,16 @@ namespace Kernel.ReadProgram
 
 local instance : DecidableEq Ty := Ty.decEq
 
+/-- rowByPosition has already replaced parameter names by ordinals.
+Each suffix is one normalized token from readEffect. Retain the entire
+path together with its access and parameter. -/
+def normalizedEffects (row : List Modules.STok) : List (List Modules.STok) :=
+  if row == [.lit "pure"] then [] else
+  let (pending, entries) := row.foldr (init := ([], [])) fun t (tail, entries) =>
+    if t == .lit "reads" || t == .lit "writes" then ([], (t :: tail) :: entries)
+    else (t :: tail, entries)
+  if pending.isEmpty then entries else pending :: entries
+
 def typeInput : L3Params where
   opNames := ((OpFamily.all.map OpFamily.spelling).filter isIdentifier).eraseDups
   opKind n :=
@@ -19,7 +29,7 @@ def typeInput : L3Params where
     else if ["box_new", "array_filled", "slots_new", "ring_new", "slots_from_array", "slots_into_array",
              "box_array_filled", "box_segments_filled", "box_slots_new", "box_ring_new", "box_paged_new"].contains n
     then some .construction else none
-  rowSubset a b := (a.filter (· != .lit "pure")).all b.contains
+  rowSubset a b := (normalizedEffects a).all (normalizedEffects b).contains
 
 /-- Read the inventory before following the heap and part questions. The
 two callbacks of the seed are replaced together by the type rows. -/
@@ -35,7 +45,10 @@ def checks (g : Given) : Modules.InstanceChecks L3.NominalDemand :=
   ⟨fun fuel p => (atProgram p).schedule fuel p, fun p => (atProgram p).inspect p⟩
 
 def complete (g : Given) (p : SourceProgram) : Bool :=
-  (readParallel g p).toOption.any fun r => r.unread.isEmpty
+  -- The instance walk does not check the written generic body under
+  -- symbolic bounds, even when some concrete instance is reached.
+  !(unitFunctions (typedProgram g p)).any (·.2.2.generic) &&
+    (readParallel g p).toOption.any fun r => r.unread.isEmpty
 
 /-- Total projections for the Reader interface. The domain check reads the
 original Except, so the error branch cannot supply an acceptance. -/
@@ -54,8 +67,9 @@ variable (r : Parallel)
 
 def mapping : ViewMap := ⟨fun k => (r.calls.points.bodies.parts[k]?.map Prod.fst).getD "", fun _ j => j⟩
 def heads (i j : Nat) := (r.calls.points.sourcePoint i j).map fun pt => s!"L{pt.pos}"
+def derive := localDerives r.built r.outer r.code.base.params r.input
 def atNode (i j : Nat) := (r.calls.points.sourcePoint i j).bind fun pt =>
-  stateAt (srcCode r.code.base.params r.params r.code.base.source) ObligationProblem.derives (SPt.of pt)
+  stateAt (srcCode r.code.base.params r.params r.code.base.source) r.derive (SPt.of pt)
 
 def proves (i j : Nat) (q : Query Ty) : Bool :=
   letI := r.built.typeSys
@@ -214,7 +228,7 @@ def reader (g : Given) (std : Modules.DirId) : Reader where
   certified p := (project g p).certified
   setting p := (project g p).input.chapterSetting
   stateParams p := (project g p).params
-  derives _ := ObligationProblem.derives
+  derives p := (project g p).derive
   history _ := ValidityDigest.ofTrace
   BodyTy := Ty
   bodyTyEq := Ty.decEq

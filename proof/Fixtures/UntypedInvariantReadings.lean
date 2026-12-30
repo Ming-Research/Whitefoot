@@ -53,13 +53,14 @@ theorem sameHeaders_eq : ∀ {hs ks : List HeaderInvariant}, sameHeaders hs ks =
     rw [sameRel_eq hr, sameHeaders_eq rest]
 
 def sameLocal (i j : LocalInvariant) : Bool :=
-  i.name == j.name && sameRel i.rel j.rel && i.certificate.isNone && j.certificate.isNone
+  i.name == j.name && sameRel i.rel j.rel && i.certificate.isNone && j.certificate.isNone &&
+    i.proofOffset == j.proofOffset
 
 theorem sameLocal_eq {i j : LocalInvariant} (h : sameLocal i j = true) : i = j := by
-  obtain ⟨n, r, c⟩ := i
-  obtain ⟨m, s, d⟩ := j
+  obtain ⟨n, r, c, p⟩ := i
+  obtain ⟨m, s, d, q⟩ := j
   simp only [sameLocal, Bool.and_eq_true, beq_iff_eq, Option.isNone_iff_eq_none] at h
-  obtain ⟨⟨⟨rfl, hr⟩, rfl⟩, rfl⟩ := h
+  obtain ⟨⟨⟨⟨rfl, hr⟩, rfl⟩, rfl⟩, rfl⟩ := h
   rw [sameRel_eq hr]
 
 /-- The invariants the header of the loop `x` writes, none where one does not

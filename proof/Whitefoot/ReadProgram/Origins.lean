@@ -44,7 +44,7 @@ theorem body_index (ok : (reader g std).Accepts p)
       ⟨_,List.getElem?_eq_getElem (length.symm ▸ lt)⟩⟩
 
 def Parallel.symbolicAt (r : Parallel) (i j : Nat) :=
-  (r.calls.points.sourcePoint i j).bind fun pt => stateAt r.symbolic ObligationProblem.derives (SPt.of pt)
+  (r.calls.points.sourcePoint i j).bind fun pt => stateAt r.symbolic r.derive (SPt.of pt)
 
 theorem symbolic_at (ok : (reader g std).Accepts p) :
     (project g p).atNode = (project g p).symbolicAt := by
@@ -81,7 +81,7 @@ def CaptureAt (r : Parallel) (i j : Nat)
 theorem captured_origin (ok : (reader g std).Accepts p) :
     let r := project g p
     ∃ capture, ArrivalValues.AnswerOrigin r.calls.points.bodies.prog r.proves
-      ObligationProblem.derives r.heads r.atNode capture ∧
+      r.derive r.heads r.atNode capture ∧
       ∀ i j, CaptureAt r i j (capture i j) := by
   let r := project g p
   dsimp only
@@ -89,9 +89,9 @@ theorem captured_origin (ok : (reader g std).Accepts p) :
   have select (i j : Nat) :
       ∃ cap : State r.input.chapterSetting → Query Ty → Option Obligation,
         CaptureAt r i j cap ∧ ∀ q, q.isApart = false → r.proves i j q = true →
-        prOfStates ObligationProblem.derives r.heads r.calls.points.bodies.prog r.symbolicAt i j q = true ∨
+        prOfStates r.derive r.heads r.calls.points.bodies.prog r.symbolicAt i j q = true ∨
         ∃ b st o, r.calls.points.bodies.prog[i]? = some b ∧ r.symbolicAt i j = some st ∧
-          cap st q = some o ∧ ObligationProblem.derives st o = true := by
+          cap st q = some o ∧ r.derive st o = true := by
     rcases nodeOrigin (calls_read ok) (r.mapping.name i) j with miss |
       ⟨_,f,recBody,part,self,k,name,record,bd,idx,partAt,_,raw⟩
     · refine ⟨fun _ _ => none,.inl (fun _ _ => rfl),fun q ord yes => ?_⟩
@@ -102,9 +102,9 @@ theorem captured_origin (ok : (reader g std).Accepts p) :
     refine ⟨cap,.inr ⟨f,recBody,part,self,name,record,bd,idx,partAt,fun _ _ => rfl⟩,fun q ord yes => ?_⟩
     have pos := raw_yes ord yes
     rw [raw q] at pos
-    have either : (prOfStates ObligationProblem.derives r.heads r.calls.points.bodies.prog
+    have either : (prOfStates r.derive r.heads r.calls.points.bodies.prog
         r.symbolicAt k j q || (r.symbolicAt k j).any fun st =>
-          (cap st q).any (ObligationProblem.derives st)) = true := (Bool.and_eq_true_iff.mp pos).2
+          (cap st q).any (r.derive st)) = true :=  (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp pos).2).1
     rcases Bool.or_eq_true_iff.mp either with base | used
     · exact .inl base
     · cases state : r.symbolicAt k j with
@@ -123,7 +123,7 @@ theorem captured_origin (ok : (reader g std).Accepts p) :
 theorem answer_origin (ok : (reader g std).Accepts p) :
     let r := project g p
     ∃ capture, ArrivalValues.AnswerOrigin r.calls.points.bodies.prog r.proves
-      ObligationProblem.derives r.heads r.atNode capture := by
+      r.derive r.heads r.atNode capture := by
   obtain ⟨cap,origin,_⟩ := captured_origin ok
   exact ⟨cap,origin⟩
 

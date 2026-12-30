@@ -3,7 +3,7 @@ import Fixtures.EntrySelectors
 
 namespace Review2173
 open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures ProgramReader
-local instance : DecidableEq Ty := Ty.decEq
+local instance runTyEq : DecidableEq Ty := Ty.decEq
 
 def pops := bundle "fn main(v: &u64, w: &Slots<u64, 2>) -> result: u64 reads(v), writes(w.last), writes(w.len) contract {
   requires w^.len == 2_u64;
@@ -54,4 +54,14 @@ def missing (p : SourceProgram) :=
     (x, x.2.2.1.map fun (t : Nat × Nat × Nat × Bool × Bool) => r.proves 0 t.1 (.le (.at 0) (.at 0))))
 #eval (observations pops, domain pops, (callRejections ((R pops).symbolic pops) ((R pops).derives pops)).length,
     [EntrySelectors.Trial.same,.other,.vacant].map keyEntry, library, [ParallelRuntime.flat,ParallelRuntime.inner].map missing)
+end Review2173
+
+namespace Review2173
+open Kernel Kernel.ReadProgram ProgramReader
+#guard (R pops).readable pops && !checksPass (R pops) pops &&
+  (callRejections ((R pops).symbolic pops) ((R pops).derives pops)).length == 2
+#guard [EntrySelectors.Trial.same,.other,.vacant].map keyEntry ==
+  [some (true,true,true),some (true,true,false),some (true,true,false)]
+#guard library == some (true,true,true,true,true,true)
+#guard !(targetModes "Shared<u64>").1 && !(targetModes "SharedRead<u64>").1
 end Review2173

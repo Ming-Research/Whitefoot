@@ -254,7 +254,7 @@ def byName (p : SourceProgram) (fn : String) :=
   ["first","second","third"].map (byName entries),
   ["first","second","third"].map (byName graphProgram)) ==
     ([("[]", true, false), ("[]", true, false), ("[]", true, true)],
-     [(true, false, some 1), (true, false, some 2), (true, false, some 2)],
+     [(false, false, some 1), (false, false, some 2), (false, false, some 2)],
      [(true, true, some 1), (true, true, some 2), (true, true, some 1)])
 end ProgramReader
 

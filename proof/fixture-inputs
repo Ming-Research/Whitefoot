@@ -1,6 +1,11 @@
 ?proof/Whitefoot/open/ChapterMeasureInside ParallelExact
 ?proof/Whitefoot/open/ChapterProjectionRowSlots ParallelExact
-lib/std/process/module.wfm ProgramCalls
+lib/std/fs/module.wfm StandardInterfaces ProgramFiles
+lib/std/io/module.wfm StandardInterfaces ProgramFiles
+lib/std/net/module.wfm StandardInterfaces
+lib/std/process/module.wfm StandardInterfaces ProgramCalls
+lib/std/text/module.wfm StandardInterfaces ProgramFiles
+lib/std/time/module.wfm StandardInterfaces ProgramFiles ProgramHosts
 proof/Fixtures/RunLengths/06-passed-A.wf StateJudgmentsTesting
 proof/Fixtures/RunLengths/06-past-len-R.wf StateJudgmentsTesting
 proof/Fixtures/RunLengths/06-up-to-len-A.wf StateJudgmentsTesting

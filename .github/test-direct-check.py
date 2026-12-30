@@ -202,6 +202,16 @@ class Direct(unittest.TestCase):
         self.assertIn("A.lean: unexpected token", str(failure.exception))
         self.assertIn("B.lean: missing identifier", str(failure.exception))
 
+    def test_standard_interface_readers(self):
+        root = SCRIPT.resolve().parents[1]
+        rows = [s.split() for s in (root / "proof/fixture-inputs").read_text().splitlines()]
+        for name in ("time", "io", "text", "fs", "net", "process"):
+            readers = direct["input_readers"](rows, {f"lib/std/{name}/module.wfm"})
+            self.assertIn("Fixtures/StandardInterfaces.lean", readers)
+            if name == "time":
+                self.assertIn("Fixtures/ProgramFiles.lean", readers)
+                self.assertIn("Fixtures/ProgramHosts.lean", readers)
+
     def test_elaboration_inputs_include_literal_reads(self):
         root = SCRIPT.resolve().parents[1]
         table = (root / "proof/fixture-inputs").read_text().splitlines()

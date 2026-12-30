@@ -56,7 +56,7 @@ def checks (p : SourceProgram) :=
   contracts,constants,twice,relying false,requiring "3_u64",savedOffset, ParallelVariants.boxed false,
   ParallelVariants.boxed true].map checks ==
   [(true,false,[22]),(true,false,[22]),(true,false,[17,22]),(true,false,[22]),(false,false,[]),
-   (true,true,[]),(false,false,[]),(true,false,[22]),(true,true,[]),(false,false,[]),(true,true,[]),
+   (true,true,[]),(false,false,[]),(false,false,[22]),(false,false,[]),(false,false,[]),(true,true,[]),
    (true,true,[]),(true,true,[]),(false,false,[]),(false,false,[])]
 
 def writePair (aliasing : Bool) := bundle ("struct Pair {

@@ -110,7 +110,7 @@ private def afterJoin (otherReads : Bool) : Option String := do
   guard (covered fork a v && covered joined taken w && !fork.has "other")
   guard (joined.has "other" == otherReads && (plainMeasures joined.facts).isEmpty)
   let t := len (n "a")
-  let raw := joined.localInvariant StateProbe.derives ⟨"same", .cmp .eq t t, none⟩ "same"
+  let raw := joined.localInvariant StateProbe.derives ⟨"same", .cmp .eq t t, none, 0⟩ "same"
   let [fact] := raw.facts.filter (·.id == "same") | none
   let [(y, m)] := (plainMeasures [fact]).eraseDups | none
   guard (m == "len" && raw.isVal y && raw.WellFormed && covered raw taken w)

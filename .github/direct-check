@@ -614,6 +614,10 @@ run_cmd do
     command(["lake", "env", "lean", "--stdin"], cwd="proof", input=source)
 
 
+def input_readers(rows, touched):
+    return {"Fixtures/" + name + ".lean" for path, *names in rows if path in touched for name in names}
+
+
 def proof(q, state):
     table = Path("proof/fixture-inputs")
     rows = [line.removeprefix("?").split() for line in table.read_text().splitlines()] if table.exists() else []
@@ -621,7 +625,7 @@ def proof(q, state):
                "proof", *(row[0] for row in rows))
     touched = set(diff.split("\0"))
     files = {p[6:] for p in touched if p.startswith("proof/")}
-    files.update("Fixtures/" + name + ".lean" for path, *names in rows if path in touched for name in names)
+    files.update(input_readers(rows, touched))
     state["building"] = ", ".join(sorted(files))
     if files:
         print("proof build of " + state["building"], file=sys.stderr, flush=True)

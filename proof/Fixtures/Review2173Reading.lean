@@ -24,6 +24,8 @@ def observations (p : SourceProgram) :=
   (checksPass (R p) p, (R p).readable p, (uninstantiated g p).length, ((R p).bodies p).length)
 
 #eval [false, true].flatMap fun g => [0,1].map fun d => observations (divProgram g d)
+#guard [0,1].all fun d => !(observations (divProgram true d)).2.1
+#guard !(observations (divProgram false 0)).1
 
 def stale := bundle "fn main(entries: &Entries<u8>, keys: &KeySet) -> result: u64 reads(entries), writes(keys) {
   let length = &entries^.len;

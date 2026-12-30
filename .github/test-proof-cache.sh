@@ -194,3 +194,23 @@ if lake build +Fixtures > "$work/changed" 2>&1 || ! grep -q '^error: .*Fixtures.
     echo 'test-proof-cache: the importer did not see the changed input' >&2
     exit 1
 fi
+
+# Restore a build with an embedded library interface. The production
+# importer must see new bytes even though no Lean source changed.
+mkdir -p "$work/interfaces"/{proof/{Fixtures,Whitefoot},lib/std/time}
+cd "$work/interfaces/proof"
+cp "$scripts"/../proof/{lakefile.lean,lean-toolchain} .
+echo 'lib/std/time/module.wfm StandardInterfaces' > fixture-inputs
+echo 'def face := include_str "../../lib/std/time/module.wfm"' > Fixtures/StandardInterfaces.lean
+printf 'import Fixtures.StandardInterfaces\n#guard face == "old"\n' > Whitefoot/Hosts.lean
+printf old > ../lib/std/time/module.wfm
+lake build +Whitefoot.Hosts
+mv .lake "$work/interface-build"
+printf new > ../lib/std/time/module.wfm
+mv "$work/interface-build" .lake
+if lake build +Whitefoot.Hosts > "$work/interface-change" 2>&1 ||
+    ! grep -q '^error: .*Hosts.lean:' "$work/interface-change"; then
+    cat "$work/interface-change" >&2
+    echo 'test-proof-cache: a restored importer missed the changed interface' >&2
+    exit 1
+fi

@@ -1,3 +1,5 @@
+import Whitefoot.ReadProgram.LocalProofs
+import Whitefoot.QuerySites
 import Whitefoot.ReadProgram.Calls
 import Whitefoot.ReadBodies.Launches
 import Whitefoot.ReadBodies.Releases
@@ -177,18 +179,25 @@ def Points.inputs (ps : Points) (b : Built) (o : Outer) (I : ChapterInput) :
     RecordBody → ReadBodies.ReadBody Ty → Boundary Ty RelClause → Nat → PointInputs :=
   let prm := ps.code.base.params
   let c := srcCode prm (stateParams b o prm I) b.source
-  let states := statesOf c ObligationProblem.derives
+  let derive := localDerives b o prm I
+  let states := statesOf c derive
   let heads := fun fn j => (ps.sourcePoint fn j).map fun pt => s!"L{pt.pos}"
   let atNode := fun fn j => (ps.sourcePoint fn j).bind fun pt => states.lookup (SPt.of pt)
-  let basic := stateAnswers I heads ps.bodies.prog atNode
+  let basic := prOfStates derive heads ps.bodies.prog atNode
   fun r part self fn =>
     let state := fun pos phase => states.lookup (SPt.of { fn := r.fn.name, pos, phase })
     let table := part.points.map fun ((pos, ph), _) =>
       ((pos, ph), positionFacts r part self state pos ph)
     let facts := fun j => ((ps.sourcePoint fn j).bind fun pt =>
       table.lookup (pt.pos, pt.phase)).getD ⟨[], [], []⟩
-    let raw := fun j q => basic fn j q || (atNode fn j).any fun st =>
-      (captureObligation I part j st (facts j) q).any (ObligationProblem.derives st)
+    let candidate := fun j q => basic fn j q || (atNode fn j).any fun st =>
+      (captureObligation I part j st (facts j) q).any (derive st)
+    -- Storage questions require an occurrence at this node. A fixed
+    -- length alone survives a move even when the storage does not.
+    let raw := fun j q => candidate j q && match q with
+      | .ltLen .. | .leLen .. | .ltPageCount .. | .pageFilled .. | .variant .. =>
+        ArrivalValues.generated I.cells candidate part.body j q
+      | _ => true
     letI := b.typeSys
     let flow := referenceFacts I.cells (fun j =>
       let atPoint := facts j

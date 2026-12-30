@@ -16,7 +16,7 @@ theorem projected (h : (reader g std).Accepts p) :
   have ok : (decide (p.stdRoot = std) && complete g p) = true :=
     (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h.read).1).1
   have available := (Bool.and_eq_true_iff.mp ok).2
-  unfold complete at available
+  have available := (Bool.and_eq_true_iff.mp available).2
   cases eq : readParallel g p with
   | error => simp [eq, Except.toOption] at available
   | ok r =>

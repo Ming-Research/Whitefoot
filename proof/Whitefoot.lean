@@ -3021,6 +3021,8 @@ import Whitefoot.ReadProgram.BodySignatures
 import Whitefoot.ReadProgram.InventoryExtension
 import Whitefoot.ReadProgram.Table
 import Whitefoot.ReadProgram.Origins
+import Whitefoot.ReadProgram.StorageQuestions
+import Whitefoot.ReadProgram.LocalProofs
 import Whitefoot.ReadProgram.TranslatedPrefix
 import Whitefoot.ReadProgram.HostLookup
 import Whitefoot.ReadProgram.Selected
