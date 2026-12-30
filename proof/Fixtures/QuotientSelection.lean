@@ -111,3 +111,18 @@ example : ¬ Argument (.name "%quotient bound") := by
   | named fresh => exact fresh rfl
 
 end QuotientSelection
+
+namespace QuotientSelection
+open Kernel Kernel.QuotientProof
+
+example {a b : Term} (t : IntTy) (v : String) (occ : Occurrence) :
+    let power := Term.row "ishl" [] (.cons (tOne t) (.cons (tOpd 1) .nil))
+    let quotient := Term.row "/" [] (.cons (tOpd 0) (.cons power .nil))
+    let p := Term.row "ishl" [] (.cons (tOne t) (.cons b .nil))
+    let q := Term.row "/" [] (.cons a (.cons p .nil))
+    resultClauses occ v [a, b] [] false
+      ((ResultFact.family division).substMany [("r", quotient), ("b", power)]) =
+      [(.range (clause a p q), none)] :=
+  shift_clauses t v occ
+
+end QuotientSelection
