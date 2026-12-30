@@ -207,6 +207,24 @@ theorem Ordered.supplied_source (h : Ordered R sizes last)
     exact (ends_silent k.top ends).elim
   · exact ⟨u, st, f, rest, gs, rfl, p, k, turn, k.own_ turn.own, k.supplied⟩
 
+/-- Read a private turn before inspecting its outcome. In particular a
+stuck row keeps its reason and its stores before individual accesses. -/
+theorem Ordered.supplied_row (h : Ordered R sizes last)
+    {v : Machine (Point P)} {s : StrandId} {t : Strand (Point P)} {g : Frame (Point P)}
+    (running : (S).Running v s t g) (absent : (S).nodeOf g.point = none) :
+    ∃ u st f a, v = view u ∧ Passed R sizes last u ∧
+      OrderedFrame R.code R.env u s st f ∧ g = own f ∧ SuppliedTurn R u st f ∧
+      (S).nodeOf.supplied g.point = some a ∧ R.nodeOf.supplied f.point = some a ∧
+      (S).val v g = R.val u f ∧ rowStoreBefore (S).code v t g = rowStoreBefore R.code u st f ∧
+      (S).result v t g = InOrder.result (control f.point none) (R.result u st f) ∧
+      (joinsTakeUnboundStarts u f (R.result u st f) = true →
+        joinsTakeUnboundStarts v g ((S).result v t g) = true) := by
+  obtain ⟨u, st, f, rest, gs, rfl, p, k, turn, frame, same⟩ := h.supplied_source running absent
+  obtain ⟨a, marked⟩ := turn.marked
+  refine ⟨u, st, f, a, rfl, p, ⟨k.running, h.untaken p⟩, frame, turn, same.trans marked, marked,
+    k.val_eq, k.before_eq, ?_, k.joins (fun _ _ _ _ => turn.own)⟩
+  rw [k.result_eq, show saved R.nodeOf f rest = none by simp [saved, turn.own]]
+
 /-- Recover the executed row with its exact event list and output store.
 The ordinary activation has no saved member continuation. -/
 theorem Ordered.supplied_result (h : Ordered R sizes last)
@@ -220,12 +238,37 @@ theorem Ordered.supplied_result (h : Ordered R sizes last)
       R.result u st f = .ok out events originalCtl ∧ ctl = control f.point none originalCtl ∧
       (ownedByNoKind originalCtl ∨ ∃ values, originalCtl = .ret values) ∧
       ∀ ms cells next, originalCtl ≠ .overlap ms cells next := by
-  obtain ⟨u, st, f, rest, gs, rfl, p, k, turn, frame, same⟩ := h.supplied_source running absent
-  obtain ⟨a, marked⟩ := turn.marked
-  obtain ⟨originalCtl, row, eq⟩ := k.ran ran
-  rw [show saved R.nodeOf f rest = none by simp [saved, turn.own]] at eq
-  exact ⟨u, st, f, a, originalCtl, rfl, p, k.running, frame, same.trans marked, marked,
-    row, eq, turn.ends row⟩
+  obtain ⟨u, st, f, a, eq, p, ordered, frame, turn, projected, marked, _, _, resultEq, _⟩ :=
+    h.supplied_row running absent
+  rw [resultEq] at ran
+  cases row : R.result u st f with
+  | stuck => rw [row] at ran; cases ran
+  | ok store es originalCtl =>
+    rw [row] at ran
+    cases ran
+    exact ⟨u, st, f, a, originalCtl, eq, p, ordered.1, frame, projected, marked,
+      row, rfl, turn.ends row⟩
+
+/-- Conservation for a supplied turn must be provided for the actual
+row. Projecting that row changes neither the argument handles nor the
+handles in a creation or return, even in the absence of a source node. -/
+theorem Ordered.supplied_handles (h : Ordered R sizes last)
+    {v : Machine (Point P)} {s : StrandId} {t : Strand (Point P)} {g : Frame (Point P)}
+    {out : Store} {events : List RowEvent} {ctl : Control (Point P)}
+    (running : (S).Running v s t g) (absent : (S).nodeOf g.point = none)
+    (ran : (S).result v t g = .ok out events ctl)
+    (keep : ∀ u st f a raw, Passed R sizes last u → OrderedFrame R.code R.env u s st f →
+      R.nodeOf.supplied f.point = some a → R.result u st f = .ok out events raw →
+      (storeHandles out ++ raw.carriedHandles).Perm (storeHandles u.store)) :
+    (storeHandles out ++ ctl.carriedHandles).Perm (storeHandles v.store) := by
+  obtain ⟨u, st, f, a, raw, rfl, p, run, _, _, marked, row, rfl, _, noGroup⟩ :=
+    h.supplied_result running absent ran
+  have same : (control f.point none raw).carriedHandles = raw.carriedHandles := by
+    cases raw with
+    | overlap ms cells next => exact (noGroup ms cells next rfl).elim
+    | _ => rfl
+  rw [same]
+  exact keep u st f a raw p ⟨run, h.untaken p⟩ marked row
 
 /-- Each frame the run executes realizes its node. -/
 theorem Ordered.rows_realize (h : Ordered R sizes last)
