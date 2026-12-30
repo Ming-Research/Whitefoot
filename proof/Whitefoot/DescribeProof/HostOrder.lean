@@ -63,6 +63,36 @@ private theorem whole_order {idx : String → Option Int} {ty : σ.Ty} {h : Held
 
 variable {st : State σ} {info : CallInfo σ} {v : SValuation} {params : List (RootEntry σ.toRelSetting)}
 
+/-- Substituting the reference name cannot introduce a selector into
+a whole host effect. Both resolutions therefore have to give exactly
+the capture's list, even when the list is empty. -/
+theorem resolve_whole {x : String × RowRegion} {a : ArrivalAt σ} {t : RefTarget}
+    {h : Held} {ty : σ.Ty} {p : Place} {mode : Option RangeMode}
+    (laws : StateLaws σ) (formed : info.formedIn st = true)
+    (bare : ∀ w ∈ σ.rowWrites info.callee, w.2 = { path := [] })
+    (mem : x ∈ callWrites σ info st.canon) (cover : CoversUnder σ st a v)
+    (only : chosenTargets st v x = [t]) (target : targetAt σ st v a.store t h ty = true)
+    (held : contentIn (evalAll σ v st) (st.rangeSource t.root x.1).ref = some h)
+    (type : (st.tyOf (st.rangeSource t.root x.1).ref).bind σ.referent = some ty)
+    (typed : captureTyped σ ty mode a.store p h = true)
+    (parts : ∀ actual, captureContents a.store h = some actual → x.2 = { path := [] } →
+      Returns.ResolveParts st v a.store x t h ty actual) :
+    rowPlaces σ st v a.store x.1 t x.2 = some (h.targets.getD []) := by
+  have whole : x.2 = { path := [] } := by
+    obtain ⟨⟨name, region⟩, listed, act⟩ := List.mem_filterMap.mp mem
+    have eq : region = { path := [] } := bare _ listed
+    subst region
+    unfold CallInfo.actualWrite at act
+    obtain ⟨r, _, eq⟩ := Option.bind_eq_some_iff.mp act
+    have same : ((st.canon r, { path := [] }) : String × RowRegion) = x := Option.some.inj eq
+    rw [← same]
+  obtain ⟨_, actual, here, _⟩ := Returns.write_capture (s := a.store) typed (fun _ _ => rfl)
+  have written := (parts actual here whole).written laws held cover target typed here
+  obtain ⟨ps, resolved⟩ := written.resolve (Returns.written_ordinary formed mem only) only held type here
+  have physical := Returns.physical_places resolved held type
+  rw [whole] at physical
+  rw [resolved, whole_order physical]
+
 /-- Forget only the symbolic root labels. No sorting or deduplication
 is permitted before pairing the response with the selected places. -/
 theorem ordered_places (well : st.WellFormed = true) (formed : info.formedIn st = true)
