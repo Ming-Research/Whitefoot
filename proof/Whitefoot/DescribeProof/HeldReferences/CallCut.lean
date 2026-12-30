@@ -12,12 +12,12 @@ open StateProof StateProof.Growing
 
 /-- A written parameter contributes a writable target even when its
 substituted region contains no physical places. -/
-theorem call_target_ordinary {σ : StateSetting} {S : State σ} {info : CallInfo σ}
+theorem call_target_row {σ : StateSetting} {S : State σ} {info : CallInfo σ}
     {y ref : String} {region : RowRegion} {v : SValuation} {t : RefTarget}
     (formed : info.formedIn S = true) (mem : (y, region) ∈ σ.rowWrites info.callee)
     (passed : info.refs.lookup y = some ref) (canon : S.canon (S.canon ref) = S.canon ref)
     (one : (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) = [t]) :
-    t.entriesLength = false := by
+    t.entriesLength = false ∧ ∃ row, (S.canon ref, row) ∈ callWrites σ info S.canon := by
   have args := (Bool.and_eq_true_iff.mp formed).1
   simp only [CallInfo.argumentsFormed, Bool.and_eq_true] at args
   obtain ⟨⟨⟨⟨⟨⟨⟨_, writes⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := args
@@ -25,10 +25,13 @@ theorem call_target_ordinary {σ : StateSetting} {S : State σ} {info : CallInfo
   obtain ⟨r, lookup, eq⟩ := Returns.actual_ref (st := S) actual
   obtain rfl := Option.some.inj (lookup.symm.trans passed)
   have listed : x ∈ callWrites σ info S.canon := List.mem_filterMap.mpr ⟨_, mem, actual⟩
-  apply Returns.written_ordinary (v := v) formed listed
-  unfold StateProof.CallWrites.chosenTargets
-  rw [eq, targetsOf_canon _ canon]
-  exact one
+  refine ⟨?_, x.2, ?_⟩
+  · apply Returns.written_ordinary (v := v) formed listed
+    unfold StateProof.CallWrites.chosenTargets
+    rw [eq, targetsOf_canon _ canon]
+    exact one
+  · rw [← eq]
+    exact listed
 
 open StateProof.Extend ReferencesSelect
 
