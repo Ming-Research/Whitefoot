@@ -374,6 +374,7 @@ import Fixtures.DeclaredPlacesTesting
 import Fixtures.TypeAgreement
 import Fixtures.TypeAgreementTesting
 import Fixtures.HeaderChanges
+import Fixtures.SummaryWrites
 import Fixtures.HeaderIdentities
 import Fixtures.ArrivalValues
 import Fixtures.QueryAnswers

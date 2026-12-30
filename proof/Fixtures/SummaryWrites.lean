@@ -1,0 +1,38 @@
+import Fixtures.SelectedReferences
+import Whitefoot.ReadBodies.SummaryWrites
+
+/-! # A write inside a loop whose range is empty [STATE-5]
+
+The loop has a syntactic path back to the header. Its call uses a holder
+which can designate either field there. Removing just the call leaves
+the rebinding in place but removes the change of the pair.
+-/
+
+namespace DeclaredPlaces.SummaryWrites
+
+open Kernel
+
+private def changes (limit : Nat) (call : Bool) : Option (List (List ChangedPlace)) := do
+  let tree ← treeOf (program (pairDecl ++
+    "fn mark(slot: &u64) -> made: u64 writes(slot) {\n  set slot^ = 9_u64;\n  return 1_u64;\n}\n\n" ++
+    "fn work(p: &Pair) -> made: u64 writes(p) {\n  let x = &p^.left;\n" ++
+    "  for (i in 0_u64.." ++ toString limit ++ "_u64) {\n" ++
+    (if call then "    mark(slot: x);\n" else "") ++
+    "    set x = &p^.right;\n  }\n  return 3_u64;\n}\n\n")
+    ["  let c = Pair(left: 1_u64, right: 2_u64);", "  work(p: &c);"])
+  return (symOf tree).table.filterMap fun (p, into) =>
+    match into with
+    | .header _ _ h => if p.fn == "work" then some (h.placesOf (referentName "p")) else none
+    | _ => none
+
+private def check (limit : Nat) (call : Bool) (expected : List ChangedPlace) : IO Unit :=
+  SelectedReferences.expectRun s!"summary for upper bound {limit}, call {call}"
+    (fun xs : List (List ChangedPlace) => xs == [expected]) (match changes limit call with
+      | some xs => .ok xs
+      | none => .error "source did not parse")
+
+#eval check 0 true [{ path := [] }]
+#eval check 1 true [{ path := [] }]
+#eval check 0 false []
+
+end DeclaredPlaces.SummaryWrites

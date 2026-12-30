@@ -2613,6 +2613,7 @@ import Whitefoot.ReadBodies.Launches
 import Whitefoot.ReadBodies.Life
 import Whitefoot.ReadBodies.Parts
 import Whitefoot.ReadBodies.Points
+import Whitefoot.ReadBodies.SummaryWrites
 import Whitefoot.ReadBodies.Releases
 import Whitefoot.ReadBodies.Stmts
 import Whitefoot.ReadBodies.Types
