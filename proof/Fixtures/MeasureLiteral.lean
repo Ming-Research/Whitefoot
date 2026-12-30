@@ -1,3 +1,4 @@
+import Fixtures.FirstCaseCalls
 import Whitefoot.CoverCheck
 import Whitefoot.ChapterSettingLaws
 import Whitefoot.DescribeProof.EdgeMeasures
@@ -84,8 +85,9 @@ private theorem link {ty : Kind} {m : String} {x y : Term} {r : Rel}
   · exact ⟨e.1, e.2, by simpa [StateSetting.fullMeasureFacts, setting, e, MeasureLink.relations] using h⟩
   · simp [StateSetting.fullMeasureFacts, setting, e, MeasureLink.relations] at h
 
-private theorem no_part (t : Kind) (a : Owned) (s : ObservationStep) :
+private theorem no_part (t : (setting b).Ty) (a : Owned) (s : ObservationStep) :
     s.part (setting b) a t = none := by
+  change Kind at t
   cases s <;> cases t <;> rfl
 
 private theorem layout (t : Kind) (a c : Owned) (q : LayoutQuery) (tags : a.tag? = c.tag?) :
@@ -93,7 +95,7 @@ private theorem layout (t : Kind) (a c : Owned) (q : LayoutQuery) (tags : a.tag?
   refine ⟨rfl, ?_⟩
   cases q with
   | slot => rfl
-  | segment => intros; rfl
+  | segment => intro _ _ _; rfl
   | rowSlots => intro; rfl
   | measure => exact ⟨rfl, by simp [setting, tags]⟩
 
@@ -194,7 +196,7 @@ theorem laws (b : Bool) : StateLaws (setting b) where
   slots_beside := by intro _ _ _ _ _ h; cases h
   layout_flat := by
     intro t a q
-    exact ⟨fun _ h => by cases h, Nat.le_refl 1⟩
+    exact ⟨fun _ h => (by cases h), Nat.le_refl 1⟩
   part_slots := by intro _ _ _ h; change false = true at h; cases h
   parts_unmapped := by
     intro ty w hw
@@ -252,8 +254,8 @@ theorem laws (b : Bool) : StateLaws (setting b) where
     obtain rfl := measured_value ha
     rcases hm with rfl | rfl <;> cases b <;> exact ⟨1, rfl, rfl⟩
   equal_values := by intro _ _ _ h; cases h
-  same_ty := fun _ _ h => of_decide_eq_true h
-  same_ty_refl := by intro a; exact decide_eq_true rfl
+  same_ty := by intro x y h; change Kind at x y; exact of_decide_eq_true h
+  same_ty_refl := by intro a; change Kind at a; exact decide_eq_true rfl
   const_names := by intro _ h; cases h
 
 inductive Point where
@@ -289,8 +291,13 @@ def initial (b : Bool) : ArrivalAt (setting b) := ⟨{}, {}, (), fun _ => none, 
 def arrived (b : Bool) : ArrivalAt (setting b) :=
   { initial b with took := fun x => if x == "j" then some 0 else none }
 def empty (b : Bool) := stateAtEntry (setting b) (sig b)
-def merged (b : Bool) := Kernel.join (setting b) "j" (empty b)
-  [empty b, (empty b).applyAll [.lit "x" (.int 64 false 1) Kind.measured]]
+/-- The selected input is empty. The union nevertheless contains x. -/
+def merged (b : Bool) : State (setting b) :=
+  { nodes := [⟨"x", .val (.lit (.int 64 false 1)), Kind.measured⟩], joins := [([], "j", [0, 1])] }
+
+theorem merge_lookup (b d : Bool) :
+    stateAt (code b d) (derive b) Point.merge = some (merged b) := by kernel_rfl
+
 def raw (b d : Bool) := (merged b).perform (test b d)
 def closed (b d : Bool) := (raw b d).readMeasures
 
@@ -322,7 +329,7 @@ theorem formed (b d : Bool) : CodeFormed (setting b) (code b d) (derive b) := by
     change p ∈ [Point.start, .merge, .test]
     cases p <;> decide
   · intro p _
-    cases b <;> cases d <;> cases p <;> rfl
+    cases b <;> cases d <;> cases p <;> decide +kernel
 
 theorem accepted (b d : Bool) : HeadersAccepted (setting b) (code b d) (derive b) := by
   intro q _ _ _ _ h
@@ -340,29 +347,30 @@ theorem merged_run (b d : Bool) :
     SymRun (setting b) (code b d) (derive b) .merge (arrived b) (prior b) :=
   .join .merge "j" .start (arms b) 0 .start [] (empty b) (initial b) (initial b)
     (fun _ => True) (fun _ => True) rfl rfl rfl
-    (.entry .start (sig b) (initial b) rfl (entered b)) (.nil _ _ _)
+    (.entry Point.start (sig b) (initial b) rfl (entered b)) (.nil _ _ _)
 
 theorem taken (b d : Bool) (v : SValuation) :
     ActTaken (setting b) (merged b) v (arrived b) (arrived b) (test b d) := by
   refine ⟨rfl, ?_⟩
   intro fact hf _
-  change fact ∈ [({ id := "a", cond := [], stated := .rel (.cmp .eq (.name "x") (term d)),
-    source := .arm } : Fact)] at hf
+  have facts : ((merged b).perform (test b d)).facts =
+      [⟨"a", [], .rel (.cmp .eq (.name "x") (term d)), .arm, none⟩] := by kernel_rfl
+  rw [facts] at hf
   obtain rfl := List.mem_singleton.mp hf
-  cases d <;> rfl
+  cases d <;> unfold Holds <;> kernel_rfl
 
 theorem run (b d : Bool) :
     SymRun (setting b) (code b d) (derive b) .test (arrived b) (out b d) :=
-  .step .merge .test [test b d] (merged b) (arrived b) (arrived b) (prior b) (out b d)
-    rfl rfl (merged_run b d)
+  .step Point.merge Point.test [test b d] (merged b) (arrived b) (arrived b) (prior b) (out b d)
+    rfl (merge_lookup b d) (merged_run b d)
     (.cons _ _ [] _ (arrived b) _ _ _ (fun v _ _ => ⟨[], fun _ _ => rfl, taken b d (v.supply [])⟩)
       (.nil _ _ _))
 
 theorem joined (b : Bool) : prior b (chosen b) ∧
     CoversUnder (setting b) (merged b) (arrived b) (chosen b) ∧
     CarriedHold (setting b) (merged b) (chosen b) {} {} () := by
-  refine ⟨⟨absent, trivial, checkCovers_sound (kind := id) rfl rfl rfl, rfl⟩,
-    checkCovers_sound (kind := id) rfl rfl rfl, ?_⟩
+  refine ⟨⟨absent, trivial, checkCovers_sound (kind := id) (by kernel_rfl) rfl rfl, rfl⟩,
+    checkCovers_sound (kind := id) (by kernel_rfl) rfl rfl, ?_⟩
   intro _ h; cases h
 
 theorem before_reads (b d : Bool) :
@@ -370,9 +378,9 @@ theorem before_reads (b d : Bool) :
       = some (raw b d) ∧ out b d (chosen b) ∧
     CoversUnder (setting b) (raw b d) (arrived b) (chosen b) ∧
     CarriedHold (setting b) (raw b d) (chosen b) {} {} () := by
-  refine ⟨rfl, ⟨chosen b, [], (joined b).1, (joined b).2.1, fun _ _ => rfl,
+  refine ⟨by kernel_rfl, ⟨chosen b, [], (joined b).1, (joined b).2.1, fun _ _ => rfl,
     taken b d _, fun _ _ => rfl, fun _ _ => rfl⟩, ?_, ?_⟩
-  · cases d <;> exact checkCovers_sound (kind := id) rfl rfl rfl
+  · cases d <;> exact checkCovers_sound (kind := id) (by kernel_rfl) rfl rfl
   · intro _ h; cases h
 
 def conclusion (b d : Bool) : Prop :=
@@ -380,12 +388,15 @@ def conclusion (b d : Bool) : Prop :=
     CoversUnder (setting b) st (arrived b) v ∧ CarriedHold (setting b) st v {} {} ()
 
 theorem literal_control : conclusion false false :=
-  ⟨raw false false, chosen false, rfl, (before_reads false false).2⟩
+  ⟨raw false false, chosen false, by kernel_rfl, (before_reads false false).2⟩
 
 theorem capacity_control : conclusion true true := by
-  refine ⟨closed true true, chosen true, rfl, (before_reads true true).2.1,
-    checkCovers_sound (kind := id) rfl rfl rfl, ?_⟩
-  intro _ h; cases h
+  refine ⟨closed true true, chosen true, by kernel_rfl, (before_reads true true).2.1,
+    checkCovers_sound (kind := id) (by kernel_rfl) rfl rfl, ?_⟩
+  intro _ h
+  have nil : (closed true true).carried = [] := by kernel_rfl
+  rw [nil] at h
+  cases h
 
 theorem sources (b : Bool) : MeasureSources (setting b) := by
   intro _ _ _ _ _ _ _ h
@@ -395,29 +406,32 @@ theorem raw_untyped (b : Bool) (v : SValuation) : ¬ MeasuresTyped (setting b) (
   intro h
   have plain : PlainlyRead (raw b true) ("x", "len") :=
     ⟨{ id := "a", cond := [], stated := .rel (.cmp .eq (.name "x") (term true)), source := .arm },
-      List.mem_of_getElem? (i := 0) rfl, rfl, .cmp .eq (.name "x") (term true), rfl,
-      List.mem_of_getElem? (i := 0) rfl⟩
+      List.mem_of_getElem? (i := 0) (by kernel_rfl), rfl, .cmp .eq (.name "x") (term true), rfl,
+      List.mem_of_getElem? (i := 0) (by kernel_rfl)⟩
   have bad := h _ plain ⟨"x", .val (.lit (.int 64 false 1)), Kind.measured⟩
-    (List.mem_of_getElem? (i := 0) rfl) rfl (.int 64 false 1) rfl
+    (List.mem_of_getElem? (i := 0) (by kernel_rfl)) rfl (.int 64 false 1) (by kernel_rfl)
   cases bad
 
 theorem untyped (v : SValuation) : ¬ MeasuresTyped (setting true) (closed true true) v := by
   intro h
   have plain : PlainlyRead (closed true true) ("x", "len") :=
     ⟨{ id := "a", cond := [], stated := .rel (.cmp .eq (.name "x") (term true)), source := .arm },
-      List.mem_of_getElem? (i := 0) rfl, rfl, .cmp .eq (.name "x") (term true), rfl,
-      List.mem_of_getElem? (i := 0) rfl⟩
+      List.mem_of_getElem? (i := 0) (by kernel_rfl), rfl, .cmp .eq (.name "x") (term true), rfl,
+      List.mem_of_getElem? (i := 0) (by kernel_rfl)⟩
   have bad := h _ plain ⟨"x", .val (.lit (.int 64 false 1)), Kind.measured⟩
-    (List.mem_of_getElem? (i := 2) rfl) rfl (.int 64 false 1) rfl
+    (List.mem_of_getElem? (i := 2) (by kernel_rfl)) rfl (.int 64 false 1) (by kernel_rfl)
   cases bad
 
 theorem no_cover (v : SValuation) : ¬ CoversUnder (setting false) (closed false true) (arrived false) v := by
   intro cov
-  let linkFact : Fact := { id := "measure len of x:measure0", cond := [], source := .measure,
-    stated := .rel (.cmp .le (.name "measure len of x") (.measure (.name "x") "cap")) }
-  have mem : linkFact ∈ (closed false true).facts := List.mem_of_getElem? (i := 3) rfl
+  let linkFact : Fact := ⟨"measure len of x:measure0", [],
+    .rel (.cmp .le (.name "measure len of x") (.measure (.name "x") "cap")), .measure, none⟩
+  have mem : linkFact ∈ (closed false true).facts := List.mem_of_getElem? (i := 3) (by kernel_rfl)
   have bad := (cov.2.2.2.2 linkFact mem rfl).1 True.intro
-  change some false = some true at bad
+  have failed : evalRel (setting false).toRelSetting
+      (frameOf (setting false) (closed false true) (evalAll (setting false) v (closed false true)) {} {} ())
+      (.cmp .le (.name "measure len of x") (.measure (.name "x") "cap")) = some false := by kernel_rfl
+  replace bad := failed.symm.trans bad
   cases bad
 
 theorem refuted : ¬ StepStaysCovered := by
@@ -425,7 +439,8 @@ theorem refuted : ¬ StepStaysCovered := by
   have sound : DerivesSound (setting false) (derive false) := by intro _ _ _ _ h; cases h
   obtain ⟨st, v, found, _, cov, _⟩ := step (setting false) (code false true) (derive false) .test
     (arrived false) (out false true) (laws false) sound (accepted false true) (formed false true) (run false true)
-  change some (closed false true) = some st at found
+  have lookup : stateAt (code false true) (derive false) Point.test = some (closed false true) := by kernel_rfl
+  rw [lookup] at found
   cases found
   exact no_cover v cov
 
