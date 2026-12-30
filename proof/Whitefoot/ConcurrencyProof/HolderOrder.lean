@@ -495,6 +495,22 @@ theorem creations_settled (g : Good c env J V den m) (runs : m.ended = none)
 
 /-! ## The uses -/
 
+/-- Once an actual take has supplied the ordinary holder witness, the
+continuation no longer needs the path of the original borrow. -/
+theorem kept_next (g : Good c env J V den m') (t : Turn c env J V den m m' src)
+    (shorter : ∀ b : Machine P, Good c env J V den b → b.trace.size < m'.trace.size → b.ended = none →
+      UsesKept c env b)
+    (runs : m'.ended = none) (was : m.liveAt o = true) (live : m'.liveAt o = true)
+    (first : (Machine.start c : Machine P).trace.size ≤ i) (old : i < m.trace.size)
+    (kept : Kept c env m o i) : Kept c env m' o i := by
+  rcases kept with ⟨h, held, plain, w⟩ | ⟨k, e, hk, kind, before⟩
+  · rcases HandleSteps.holders_lose t.reach t.step h held with still | takes
+    · exact .inl ⟨h, still, plain, seen_next t w⟩
+    · refine taken_kept t runs was live held plain takes first (taken_comes t old plain takes w.1 ?_)
+      intro p v eq r l d a low hl kl writes cov
+      exact released_after g t shorter (w.2 p v eq r) low hl kl writes ((covers_root cov).symm.trans r)
+  · exact .inr ⟨k, e, at_longer t.pre hk, kind, before.longer t.pre⟩
+
 /-- Each leading use of a step that used a live object is kept. -/
 def UsesKept (c : C) (env : Env) (m : Machine P) : Prop :=
   ∀ o, m.liveAt o = true → ∀ (m₀ m₁ : Machine P) (s : StepSource) (i : Nat), StepOn c env m m₀ m₁ s →
@@ -596,19 +612,11 @@ theorem uses_kept : ∀ (N : Nat) (m : Machine P), Good c env J V den m →
       have gy := g.back (begin'.tail step) rest
       have t := gy.turn begin' step
       have was := live_before begin' step live (stays start path there)
-      rcases ih' (.step _ _ _ _ step rest) t.running was with ⟨h, held, plain, w⟩ | ⟨k, e, hk, kind, before⟩
-      · rcases HandleSteps.holders_lose begin' step h held with still | takes
-        · exact .inl ⟨h, still, plain, seen_next t w⟩
-        · have old : i < x.trace.size := by
-            obtain ⟨_, _, hi, _⟩ := lead
-            exact Nat.lt_of_lt_of_le (inside hi) (size_le start path)
-          refine taken_kept t runs was live held plain takes
-            (Nat.le_trans (start_size on.before) lead.1) (taken_comes t old plain takes w.1 ?_)
-          intro p v eq r l d a low hl kl writes cov
-          have most := size_le (begin'.tail step) rest
-          exact released_after gy t (fun b gb short => ih b gb (by omega)) (w.2 p v eq r) low hl kl writes
-            ((covers_root cov).symm.trans r)
-      · exact .inr ⟨k, e, at_longer t.pre hk, kind, before.longer t.pre⟩
+      have most := size_le (begin'.tail step) rest
+      refine kept_next gy t (fun b gb short => ih b gb (by omega)) runs was live
+        (Nat.le_trans (start_size on.before) lead.1) ?_ (ih' (.step _ _ _ _ step rest) t.running was)
+      obtain ⟨_, _, hi, _⟩ := lead
+      exact Nat.lt_of_lt_of_le (inside hi) (size_le start path)
 
 /-- Both halves at a machine that meets the premises, the first for each
 creation a step made. -/
