@@ -15,7 +15,7 @@ namespace Kernel.CallProof
 variable {C P T : Type} [Code C P]
 
 variable {c : C} {r : Realization T P} {env : Env} {ms : Nat → Machine P}
-  {p t n : Nat} {s : StrandId} {a : Access} {x d A : ActId}
+  {p t n : Nat} {q : Place} {s : StrandId} {a : Access} {x d A : ActId}
 
 theorem HandBackPath.begun (path : HandBackPath c env ms t d x) (lt : t < p) :
     BegunFrom c env ms p d x := by
@@ -53,8 +53,8 @@ receiver is strictly above that layer. At the receiver itself or
 above it, PassedTo.not_own applies instead. -/
 theorem HandBackPath.receiver (path : HandBackPath c env ms t d x)
     (run : RunTo c env ms p) (lt : t < p) (below : BegunFrom c env ms p A x)
-    (passed : PassedTo c env r ms p A t a.place) {key : String}
-    (place : a.place = Place.binding d key) :
+    (passed : PassedTo c env r ms p A t q) {key : String}
+    (place : q = Place.binding d key) :
     BegunFrom c env ms p d A ∧ ¬ BegunFrom c env ms p A d := by
   have outside : ¬ BegunFrom c env ms p A d :=
     passed.not_own (d := d) (x := key) (congrArg Place.root place)
@@ -68,12 +68,33 @@ theorem HandBackPath.layer (path : HandBackPath c env ms t d x)
     ∃ j s st g members cells next, j < t ∧
       BeginsAt c env (ms j) s st g (ms (j + 1)) A ∧ AtSite c (ms j) st g members cells next ∧
       HandBackPath c env ms t d g.act := by
+  revert below
   induction path with
-  | self => exact (outside below).elim
+  | self => exact fun below => (outside below).elim
   | launch prior begins site earlier ih =>
+    intro below
     rcases begun_pred run below begins (Nat.lt_trans earlier lt) with rfl | above
     · exact ⟨_, _, _, _, _, _, _, earlier, begins, site, prior⟩
     · exact ih above
+
+/-- Identify the step used by the consumer, even when several members
+were launched together. The receiving activation already had a number
+before that step. This does not assert that its binding was live. -/
+theorem HandBackPath.atLaunch (path : HandBackPath c env ms t d x)
+    (run : RunTo c env ms p) (lt : t < p) (below : BegunFrom c env ms p A x)
+    (outside : ¬ BegunFrom c env ms p A d)
+    {j : Nat} {s : StrandId} {st : Strand P} {g : Frame P}
+    (begins : BeginsAt c env (ms j) s st g (ms (j + 1)) A) (jp : j < p) :
+    FrameStep.Allocated (ms j) d ∧ j < t ∧ HandBackPath c env ms t d g.act ∧
+      ∃ members cells next, AtSite c (ms j) st g members cells next := by
+  obtain ⟨i, s', st', f, members, cells, next, it, start, site, prior⟩ :=
+    path.layer run lt below outside
+  obtain ⟨rfl, rfl, rfl⟩ := begins_once run begins jp start (Nat.lt_trans it lt)
+  obtain rfl := Option.some.inj (begins.running.2.2.1.symm.trans start.running.2.2.1)
+  have old := running_allocated begins.running
+  have le := Nat.le_of_lt jp
+  exact ⟨begun_allocated (run.before le) (begun_at run le (prior.begun lt) old) old,
+    it, prior, members, cells, next, site⟩
 
 /-- Match the launch recovered from the owner chain to the beginning
 used by the enclosing row claim, including the strand and top frame. -/
@@ -85,10 +106,10 @@ theorem PassedHandBack.atLayer (event : PassedHandBack c r env ms t n s x a)
   refine ⟨event, ?_⟩
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, path, _, place⟩ := event
   have outside := (path.receiver run lt below passed place).2
-  obtain ⟨i, z, st, f, members, cells, next, early, start, site, _⟩ :=
-    path.layer run lt below outside
-  obtain ⟨rfl, rfl, rfl⟩ := begins_once run begins hj start (Nat.lt_trans early lt)
-  have same := Option.some.inj (begins.running.2.2.1.symm.trans start.running.2.2.1)
-  exact ⟨members, cells, next, same.symm ▸ site⟩
+  exact (path.atLaunch run lt below outside begins hj).2.2.2
+
+#print axioms HandBackPath.receiver
+#print axioms HandBackPath.atLaunch
+#print axioms PassedHandBack.atLayer
 
 end Kernel.CallProof

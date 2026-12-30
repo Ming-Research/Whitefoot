@@ -82,7 +82,7 @@ theorem RowPremises.supplied_source (R : RowPremises prog c r env ms p)
 variable {Q : Type} {J : Judges Q} {view : LaunchReading SourcePt Q T}
 
 /-- Local correspondence for a binding crossing a call member's boundary.
-The owner predates this launch. Its name occurs in the source region and
+The name occurs in the source region and
 the launch view contains the write at the same member index. -/
 def ReceiverListing (c : Started SiteCode) (env : Env) (r : Realization T SourcePt)
     (view : LaunchReading SourcePt Q T) (ms : Nat → Machine SourcePt) (p j t n : Nat)
@@ -93,7 +93,6 @@ def ReceiverListing (c : Started SiteCode) (env : Env) (r : Realization T Source
       fr.point.caller = some (.member w) ∧ fr.point.phase = memberReturnPhase ∧
       c.code.hasMember w = true ∧ c.code.base.source.fn? w.fn = some f ∧
       w.bound = boundRefs f w.region outside ∧ name ∈ w.bound ∧ w.owner x name = d ∧
-      FrameStep.Allocated (ms j) (w.owner x name) ∧
       ∃ u ∈ ((view.views g.point).member index).accesses, u.own = false ∧ u.use.writes = true ∧
         (u.place = none ∨ ∃ q dest, u.place = some q ∧ launchDenotes view (ms j) g index q dest ∧
           dest.covers (Place.binding (w.owner x name) name) = true)
@@ -129,9 +128,10 @@ theorem MemberInputs.passed_step (I : MemberInputs c env r J view ms p)
   · have crossing := transfer
     obtain ⟨_, _, _, _, _, _, _, _, _, _, name, _, _, path, _, place⟩ := crossing
     have outside := (path.receiver R.run lt above passed place).2
-    obtain ⟨_, _, w, _, _, _, _, _, _, _, _, _, _, owner, old, u, mem, external, writes, target⟩ :=
+    have old := (path.atLaunch R.run lt above outside L.begins.begins L.begins.lt).1
+    obtain ⟨_, _, w, _, _, _, _, _, _, _, _, _, _, owner, u, mem, external, writes, target⟩ :=
       returns transfer _ name place outside
-    rw [← owner] at place
+    rw [← owner] at place old
     have listed : ListedAt view.views (launchDenotes view) (ms p) (ms j) g y k a := by
       refine .inr ⟨?_, ?_⟩
       · intro v l member origin site
