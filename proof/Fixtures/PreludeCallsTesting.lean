@@ -478,6 +478,32 @@ private def nestedMember (overlap : Bool) : Option Bool := do
 #guard nestedMember false == some true
 #guard nestedMember true == some true
 
+/-- A helper shortens one window and transfers its result destination
+to a supplied take on the other. The receiving activation is unchanged
+by the tail transfer. Both final lengths must reach that activation. -/
+private def tailTake : Option (Owned × List WindowExtent) := do
+  let a := here "a"
+  let b := here "b"
+  let c ← LinkedCode.ofInstances (Inventory.of []) {} 0
+      [{ id := "take", name := "take_back", types := [slotsTy 2, u8] }] fun ds i act =>
+    match ds, i with
+    | _, 0 => .write a (.owned (window 2 0 [byte 1])) <|
+        .write b (.owned (window 2 0 [byte 2])) <|
+        .finish (.call (.source 1) [] [here "result"] (.source 3))
+    | [d], 1 => d.invoke [borrow "a"] (Place.binding act "first") (.source 2)
+    | [d], 2 => withPassed d.modes [.ref b] fun args => .finish (.tail d.entry args [])
+    | _, _ => returned (here "result")
+  let .ended [(.owned v)] m := run c {} 20 | none
+  let caller ← m.strand? []
+  guard (caller.windows.isEmpty && m.store.get? a == own (window 2 0 []) &&
+    m.store.get? b == own (window 2 0 []))
+  let [first, last] := boundaries m.trace | none
+  guard (first.operands == [a] && last.operation == some .takeBack &&
+    last.operands == [b] && last.caller == ([], 0))
+  return (v, last.changes)
+
+#guard tailTake == some (byte 2, [⟨here "b", 0, 0, 2⟩, ⟨here "a", 0, 0, 2⟩])
+
 /-- Check the digest at every event, including intermediate consumptions
 and the retained captures of references no longer valid. -/
 private def prefixAnswers (trace : History) (roots : List Root) : Bool :=
