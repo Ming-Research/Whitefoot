@@ -200,6 +200,56 @@ section Formation
 variable {rd : ActReads σ} {name lo hi : String} {run : RunBorrow} {made : RunSource}
   {ty : σ.Ty} {form : List (Act σ)} {st : State σ} {a : ArrivalAt σ} {held : SValuation → Prop}
 
+/-- A temporary produced at this occurrence, before the consuming
+length read. No validity premise for a later holder is needed. -/
+theorem RunForm.counted (forms : RunForm rd name run made lo hi ty form)
+    (laws : StateLaws σ) (well : st.WellFormed = true) (formed : st.actsFormed form = true)
+    {b : ArrivalAt σ} {out : SValuation → Prop} (taken : ActsTaken σ st form a b held out)
+    {w : SValuation} (holds : out w) : CountedValue (st.applyAll form) w name := by
+  have after := acts_wellFormed laws well formed
+  cases forms with
+  | known =>
+    exact counted_output taken (fun _ step =>
+      counted_formRange laws (Bool.and_eq_true.mp formed).1 step after) holds
+  | part =>
+    exact counted_output taken (fun _ step =>
+      counted_slice laws (Bool.and_eq_true.mp formed).1 step after) holds
+  | below parent baseTy _ _ _ _ =>
+    obtain ⟨_, _, _, last⟩ := taken_split
+      [.refPart (name ++ " base") parent made.below baseTy] taken
+    exact counted_output last (fun _ step =>
+      counted_slice laws (Bool.and_eq_true.mp (Bool.and_eq_true.mp formed).2).1 step after) holds
+
+/-- A later read of the temporary uses the very node whose extent was
+checked at formation, even when intervening operands consumed bindings. -/
+theorem runActs_counted (laws : StateLaws σ) {fuel : Nat} {e : Tree} {acts rest : List (Act σ)}
+    (found : runActs rd name fuel run e = some (acts, made))
+    (well : st.WellFormed = true) (formed : st.actsFormed (acts ++ rest) = true)
+    {b : ArrivalAt σ} {out : SValuation → Prop} (taken : ActsTaken σ st (acts ++ rest) a b held out)
+    {w : SValuation} (holds : out w) {h : Held}
+    (value : contentIn (evalAll σ w (st.applyAll (acts ++ rest))) ((st.applyAll (acts ++ rest)).canon name) =
+      some h) : h.counted := by
+  cases fuel with
+  | zero => unfold runActs at found; cases found
+  | succ fuel =>
+    obtain ⟨bs, _, ls, _, us, _, _, forms, parts, rfl⟩ := run_cases found
+    obtain ⟨_, mid, prefixTaken, suffixTaken⟩ := taken_split (bs ++ ls ++ us ++ forms) taken
+    obtain ⟨_, _, _, madeTaken⟩ := taken_split (bs ++ ls ++ us) prefixTaken
+    rw [FormsProof.actsFormed_append, Bool.and_eq_true] at formed
+    obtain ⟨before, later⟩ := formed
+    have atRun := acts_wellFormed laws well before
+    have atRead := acts_wellFormed laws atRun later
+    rw [FormsProof.actsFormed_append, Bool.and_eq_true] at before
+    have atEnd := acts_wellFormed laws well before.1
+    rw [State.applyAll_append] at value
+    have first : ∀ v, mid v → CountedValue (st.applyAll (bs ++ ls ++ us ++ forms)) v name := by
+      rw [State.applyAll_append]
+      exact fun _ hv => parts.forms.counted laws atEnd before.2 madeTaken hv
+    obtain ⟨val, result, content, count⟩ := counted_later laws atRun later suffixTaken first holds
+    rw [canon_of_has atRead (has_of_isVal val), content] at value
+    cases value
+    exact count
+
 /-- A projection and the interval that follows it introduce names only. -/
 theorem RunForm.roots (forms : RunForm rd name run made lo hi ty form) (s : State σ) :
     (s.applyAll form).roots = s.roots := by
