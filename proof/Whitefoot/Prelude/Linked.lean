@@ -1,4 +1,5 @@
 import Whitefoot.Prelude.Statements
+import Whitefoot.Prelude.LinkedSource
 
 /-!
 # Supplied definitions stay in their function (PRE-1)
@@ -647,7 +648,7 @@ theorem linkDefinitions_same_instance {inv : Inventory} {left right : Inputs} {a
     ∃ e, es[i]? = some e ∧ d.fn = e.fn ∧ d.entry = enter i ∧ e.entry = enter i := by
   have bound : i < es.length := by
     rw [linkDefinitions_length r, ← linkDefinitions_length l]
-    exact List.getElem?_eq_some_iff.mp hd |>.choose
+    exact (List.getElem?_eq_some_iff.mp hd).1
   have he := List.getElem?_eq_getElem bound
   refine ⟨_, he, ?_⟩
   obtain ⟨app, sel, orig, ha, hs, built, rfl⟩ := linkDefinitions_at l hd
@@ -658,6 +659,39 @@ theorem linkDefinitions_same_instance {inv : Inventory} {left right : Inputs} {a
   refine ⟨?_, (supply_stays built).at_, (supply_stays built').at_⟩
   show { orig.fn with name := app.id } = { orig'.fn with name := app.id }
   rw [(supply_stays built).same, (supply_stays built').same]
+
+/-- From the address used by the source machine, recover the selected
+declaration, the unrenamed definition and the exact phase of that row. -/
+theorem sourceDefinition_at {inv : Inventory} {inputs : Inputs} {apps : List Application}
+    {defs : List (Definition SourcePt)} (linked : sourceDefinitions inv inputs apps = some defs)
+    {q : SourcePt} {name : String} {row : ActId → Row SourcePt}
+    (found : suppliedRow? defs q = some (name, row)) :
+    ∃ i app selected orig, apps[i]? = some app ∧
+      specializationOf app.name app.types app.consts inv = some selected ∧
+      supply (executionCells inv inputs) inputs selected.fn app.types selected.consts
+        (suppliedPt i) (resumePt i) = some orig ∧
+      defs[i]? = some { orig with fn := { orig.fn with name := app.id } } ∧
+      name = app.id ∧ orig.fn = selected.fn ∧ orig.entry = suppliedPt i ∧
+      ((q = suppliedPt i ∧ orig.first = row) ∨ (q = resumePt i ∧ orig.after = some row)) := by
+  obtain ⟨i, d, at_, named, phase⟩ := suppliedRow?_origin found
+  obtain ⟨app, sel, orig, index, chosen, built, rfl⟩ := linkDefinitions_at linked at_
+  have stays := supply_stays built
+  exact ⟨i, app, sel, orig, index, chosen, built, at_, named.symm, stays.same, stays.at_, phase⟩
+
+/-- No successful resume can create another object or enter another frame. -/
+theorem sourceResume_returns {inv : Inventory} {inputs : Inputs} {apps : List Application}
+    {defs : List (Definition SourcePt)} (linked : sourceDefinitions inv inputs apps = some defs)
+    {i : Nat} {name : String} {row : ActId → Row SourcePt}
+    (found : suppliedRow? defs (resumePt i) = some (name, row))
+    {a : ActId} {reach : StrandReach} {store out : Store} {acc events : List RowEvent} {ctl : Control SourcePt}
+    (ran : execRow reach (row a) store acc = .ok out events ctl) :
+    ∃ value, ctl = .ret [value] := by
+  rw [suppliedRow?_resume] at found
+  obtain ⟨d, at_, more⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨r, after, eq⟩ := Option.map_eq_some_iff.mp more
+  cases eq
+  obtain ⟨_, _, _, _, _, built, rfl⟩ := linkDefinitions_at linked at_
+  exact supply_after_returns built after ran
 
 /-- Recover the selected declaration and the row builder before the
 linker renamed the definition. The index is the one in the call point. -/
