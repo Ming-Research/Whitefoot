@@ -328,6 +328,24 @@ theorem SourceSite.outerBoundOwned {c : SiteCode} {pt : SourcePt} {s : SourceSit
 
 #print axioms SourceSite.outerBoundOwned
 
+/-- An alias of a reference payload with its actual table entry
+cannot be a first delivery skipped by a permitted run member outside
+the member's declarations. This concerns the list, before any hand-back. -/
+theorem SourceSite.noOuterRefDelivery {c : SiteCode} {pt : SourcePt} {s : SourceSite}
+    {f : SourceFn} {p : SPos} {x : String} {kind : RefKind}
+    (allowed : ∀ site ∈ c.sites, sitePermitted c.base.params c.base.source site = true)
+    (atSite : c.siteAt pt = some s) (form : s.form = .run)
+    (fn : c.base.source.fn? s.fn = some f) (member : p ∈ s.positions)
+    (outer : x ∉ declaredInside (.statement p p) f)
+    (typed : (siteBindings c.base.source f c.base.params).lookup x = some (.ref kind))
+    (names : List String) : x ∉ boundRefs f p names := by
+  intro bound
+  obtain ⟨_, owned⟩ := SourceSite.outerBoundOwned allowed atSite form fn member bound outer
+  rw [typed] at owned
+  contradiction
+
+#print axioms SourceSite.noOuterRefDelivery
+
 /-- The sites derived for a source are such. -/
 theorem sitesKeepReferences (base : SourceCodeK) :
     ∀ s ∈ (siteCodeOf base).sites, s.KeepsReferences base.params base.source := by

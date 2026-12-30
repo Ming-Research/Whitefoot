@@ -357,7 +357,8 @@ def exprTyWith (prm : RowParams) (src : Source) (field : MT → String → Optio
 /-- The type of each binding of a function, by its root: its parameters,
 then, statement by statement, each `let`'s initializer's type, or that of the
 first expression delivered to it, and a counted loop's binder and captures the
-lower endpoint's. The site reader also supplies the types of owned payloads. -/
+lower endpoint's. The site reader supplies payload field types. The match
+scrutinee determines the mode of each arm binding [OWN-13]. -/
 def bindingsWith (f : SourceFn) (params : List (String × MT)) (field : MT → String → Option (Nat × MT))
     (expr : List (String × MT) → Tree → Option MT)
     (payload : MT → String → String → Option MT := fun _ _ _ => none) : List (String × MT) :=
@@ -372,9 +373,10 @@ def bindingsWith (f : SourceFn) (params : List (String × MT)) (field : MT → S
           (armsOf s).zipIdx.flatMap (fun (arm, k) =>
             (armBinders arm).filterMap fun (fld, x) => do
               let tag ← firstLeaf? arm.kids
-              let t ← expr env e
-              let u ← payload t tag.text fld
-              return (binderName x (pos ++ [k]), u)) ++ acc
+              let t ← expr env (dispatchedExpr e)
+              let fieldTy ← payload t tag.text fld
+              let binderTy ← if (scrutineeThrough? e).isSome then firstCaseRefOf fieldTy else some fieldTy
+              return (binderName x (pos ++ [k]), binderTy)) ++ acc
         | none => acc
       if s.prod == "let_stmt" then
         match s.kids, (s.kids.find? (·.prod == "ordinary_let_rhs")).bind fun (r : Tree) => r.kids.find? (·.prod == "expr") with
