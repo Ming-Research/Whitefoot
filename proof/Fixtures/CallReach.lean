@@ -375,6 +375,27 @@ example (x : Sel) (u : T) (tail : List (StepR T))
     (r := .index "Slots<u64>" (.at 100)) path).1
   exact Bool.true_ne_false (plain _ (List.Mem.head _))
 
+/-- The same comparison applies to the offset stored in a lookup,
+including a negative offset that selects no element in either store. -/
+example (part : WinPart) (growth : part = .next ∨ part = .free)
+    (windows : RowWindowsApartOn (boundary part) point (atIndex 1) shared act)
+    (path : FromTyped cells "Slots<u64>" (.one w) [index])
+    (i : Int) (offset : i = -1 ∨ i = 1) :
+    lengthAdmits (ownedAt shared (w.below [Layout.len])) i =
+      lengthAdmits (ownedAt grown (w.below [Layout.len])) i := by
+  have pos : StateProof.PlacesSeen.LookupPosition cells (atIndex 1) index i := by
+    change ∀ j : Nat, i = j → 1 = j
+    intro j hj
+    omega
+  exact lookup_kept (xs := []) (ys := []) (rest := []) (x := "x") (y := "y")
+    (v := false) (t := "Slots<u64>") (part := part) (w := w) (r := index)
+    (n := 2) (m := 3) (head := 0) (cap := 4) (a := shared) (b := grown)
+    (self := boundary part) (o := point) (val := atIndex 1) (s := shared) (act := act)
+    ⟨par "x" [.index "i"], List.mem_append_left _ (List.Mem.head _), rfl, rfl⟩
+    ⟨par "y" [.part part], List.mem_append_left _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))), rfl, rfl⟩
+    (by decide) ⟨rfl, rfl⟩ ⟨rfl, rfl⟩ path pos rfl rfl rfl rfl (by decide)
+    rfl rfl (fun _ => ⟨windows, growth⟩) (by omega)
+
 def rangeBoundary (part : WinPart) :=
   bnd [refP "x" "Slots<u64>", refP "y" "Slots<u64>", valP "zero" "u64", valP "i" "u64"]
     [ent .reads "x" [.range "zero" "i"], ent .writes "y" [.measure "len"], ent .writes "y" [.part part]]
