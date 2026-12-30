@@ -46,6 +46,7 @@ def effectsOf : EvKind → List Effect
   | .hostNow _ _ _ _ _ _ => [.host]
   | .free _ => []
   | .refBind _ _ _ => []
+  | .window _ => []
   | .scopeEnd _ => []
   | .ended => [.host, .ending]
   | .hostTermination _ => [.inner]

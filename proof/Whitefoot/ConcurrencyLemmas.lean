@@ -171,6 +171,7 @@ def EvKind.objectUse : EvKind → Option (ObjId × Bool)
   | .hostNow _ _ _ _ _ _ => none
   | .free _ => none
   | .refBind _ _ _ => none
+  | .window _ => none
   | .scopeEnd _ => none
   | .ended => none
   | .hostTermination _ => none

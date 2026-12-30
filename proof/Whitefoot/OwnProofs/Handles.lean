@@ -218,7 +218,7 @@ private theorem no_free {xs : List Event} (h : ∀ e ∈ xs, ∀ n, e.kind ≠ .
 
 /-- Events other than issuance, handle ends and frees. -/
 private def quiet : EvKind → Prop
-  | .access _ | .refBind .. | .scopeEnd _ | .ended | .endOfLife .. | .close _ => True
+  | .access _ | .window _ | .refBind .. | .scopeEnd _ | .ended | .endOfLife .. | .close _ => True
   | .start _ | .join _ | .atomicEffect _ _ | .atomicEnd _ => True
   | .hostCall .. | .hostProduce .. | .hostResume _ | .hostNow .. => True
   | _ => False
