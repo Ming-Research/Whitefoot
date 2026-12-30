@@ -236,6 +236,17 @@ def conditionalSum (test : Nat) : Program :=
     watch := [("s", [0], u64V (if test < 2 then 2 else 0))]
     among := [([1], 1, .loop), ([1, 0, 0], 1, .loop)] }
 
+/-- Both branches are possible at the test. Only iteration zero contributes.
+With the extra assignment the outer writes no longer all use one operation. -/
+private def guardedSum (reset : Bool) : Program :=
+  let before := if reset then ["    if i == 0_u64 {", "      set s = 7_u64;", "    }"] else []
+  { name := s!"nested sum guarded by i, reset {reset}"
+    source := programOf (["fn main() -> result: u64 pure {", "  let s = 0_u64;"] ++
+      times 2 (before ++ ["    for (j in 0_u64..2_u64) {", "      if i == 0_u64 {",
+        "        set s = s +wrap 1_u64;", "      }", "    }"]) ++ ["  return s;", "}"])
+    watch := [("s", [0], u64V (if reset then 9 else 2))]
+    among := [([1], 1, .loop), ([1, 0, if reset then 1 else 0], 1, .loop)] }
+
 def joinWrites (c : Started SiteCode) (env : Env) (steps : List Turn) :
     List (Bool × Bool × List (SPos × Bool × Bool)) :=
   steps.flatMap fun t => (stepAccesses t.pre t.post).filterMap fun (s, a) => do
@@ -264,6 +275,26 @@ private def racePairs (trace : Array Event) :=
       let some ⟨t, .access b, _, _⟩ := trace[j]? | none
       return ((i, s, a), (j, t, b))
 
+/-- Retain the indices of ordering events and use each access's own pre-step
+machine to recover the source binding, before any child activation is dropped. -/
+private def sumEvents (steps : List Turn) : List String :=
+  steps.flatMap fun t => (stepEvents t.pre t.post).zipIdx.filterMap fun (e, n) => do
+    let tag := s!"{t.pre.trace.size + n} {reprStr e.strand}/{reprStr e.origin}"
+    match e.kind with
+    | .start child => return s!"{tag} starts {reprStr child}"
+    | .join child => return s!"{tag} joins {reprStr child}"
+    | .access a =>
+      let p := t.pre.standsFor a.place
+      guard (p == Place.binding ([], 0) (binderName "s" [0]))
+      return s!"{tag} {reprStr a.kind} {reprStr a.place} as {reprStr p}"
+    | _ => none
+
+private def choices (c : SiteCode) (m : Machine SourcePt) :=
+  m.launches.map fun (key, pt) =>
+    let taken := m.members.filterMap fun (y, k) =>
+      if (k.origin, k.site) == key then some (y, k.index, k.taken) else none
+    (key, pt.pos, pt.phase, (c.launchView pt).permits c.judges, taken)
+
 /-- Change only the choice for the enclosing run, if one was launched. -/
 private def orderedRun (p : Program) (c : Started SiteCode) (m : Machine SourcePt) : String := Id.run do
   let some (key, pt) := m.launches.find? (fun (_, pt) =>
@@ -275,11 +306,12 @@ private def orderedRun (p : Program) (c : Started SiteCode) (m : Machine SourceP
   let some site := c.code.siteAt pt | return "no run site"
   let ordered := launchedAs c.code last.post env (site.first, site.count, site.form)
   let launches := p.among.map (launchedAs c.code last.post env)
-  return s!"run {ordered}, loops {launches}, joins {reprStr (joinWrites c env steps)}, races {reprStr (racePairs last.post.trace)}"
+  return s!"run {ordered}, loops {launches}, ended {last.post.ended.isSome}, choices {reprStr (choices c.code last.post)}, joins {reprStr (joinWrites c env steps)}, races {reprStr (racePairs last.post.trace)}"
 
 #eval show IO Unit from do
-  for test in [1, 2] do
-    let p := conditionalSum test
+  let mut failures : List String := []
+  for (p, copies) in [(conditionalSum 1, 2), (conditionalSum 2, 2),
+      (guardedSum false, 2), (guardedSum true, 0)] do
     let errors := wrong p
     let c : Started SiteCode := ⟨p.code, {}, EntryStart.formed_empty⟩
     let some steps := traceOf c (fun _ _ => 0) fuel (Machine.start c) | throw <| IO.userError "missing nested sum"
@@ -292,9 +324,14 @@ private def orderedRun (p : Program) (c : Started SiteCode) (m : Machine SourceP
     let reads := steps.filterMap fun t => (t.pre.strand? t.who).bind fun st => do
       let .joining _ cs _ := st.mode | none
       return (t.who, cs.length, (stepAccesses t.pre t.post).map fun (_, a) => (a.writes, a.place))
-    unless errors.isEmpty && !races m.trace && seen.length == 2 &&
+    let sites := c.code.sites.map fun s =>
+      (s.first, s.form, s.count, sitePermitted c.code.base.params p.source s,
+        (s.cells c.code.base.params p.source).map fun cl => (cl.root, cl.how.key))
+    IO.println s!"{p.name} sites {reprStr sites}, choices {reprStr (choices c.code m)}, events {reprStr (sumEvents steps)}"
+    unless errors.isEmpty && !races m.trace && seen.length == copies &&
         seen.all (fun (cell, covered, _) => cell && covered) do
-      throw <| IO.userError s!"{p.name} join writes {reprStr seen}, rows {rows}, launches {launches}, race {races m.trace}, end {endsAlike (some ref) m}, joins {reprStr reads}, errors {errors.length}, pairs {reprStr (racePairs m.trace)}, ordered run {orderedRun p c m}"
+      failures := s!"{p.name} join writes {reprStr seen}, rows {rows}, launches {launches}, race {races m.trace}, end {endsAlike (some ref) m}, joins {reprStr reads}, errors {reprStr errors}, pairs {reprStr (racePairs m.trace)}, ordered run {orderedRun p c m}" :: failures
+  unless failures.isEmpty do throw <| IO.userError (String.intercalate "\n" failures.reverse)
 
 /-- Both children pass the anchor check. The capture chooses the
 second child and the suffix its first field. -/
