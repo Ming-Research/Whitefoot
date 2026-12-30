@@ -86,7 +86,7 @@ private theorem previous {u v : Machine SourcePt} {l : Ledger}
   cases frame : rowFrame? u (.strand y) with
   | none =>
     rw [frame] at lookup
-    exact .inl ⟨by simp [NoBinding, frame], lookup⟩
+    exact .inl lookup
   | some f =>
     have absent := not_reinstalled valid step frame
     refine .inr ⟨f, frame, ?_⟩
@@ -398,7 +398,7 @@ theorem reference_origin (path : OffsetsSeen c env y fn os start initial last se
       ∃ f w x, rowFrame? u (.strand y) = some f ∧ f.act = (y, 0) ∧
         flowOf c.code.base.params c.code.base.source f.point = some w ∧
         w.EvaluatedOffset l f u.store x i z := by
-  (path.reference_trace valid lookup value).origin
+  exact (path.reference_trace valid lookup value).origin
 
 #print axioms reference_origin
 
