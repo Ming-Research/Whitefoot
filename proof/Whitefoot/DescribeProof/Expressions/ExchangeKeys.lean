@@ -1,6 +1,9 @@
 import Whitefoot.DescribeProof.Expressions.UpdateKept
 import Whitefoot.OwnProofs.ExchangeEvents
-import Whitefoot.OwnProofs.LaterAccesses
+import Whitefoot.OwnProofs.RowStops
+import Whitefoot.OwnProofs.EventSelections
+import Whitefoot.DescribeProof.Expressions.ExchangeSlots
+import Whitefoot.DescribeProof.OwnWriteHistory
 
 /-!
 # Incoming key sets at the first write of an exchange [EFF-5, OP-11]
@@ -120,6 +123,31 @@ theorem exchange_entry_at_reads (I : Inside d pre post (.swap p q))
     rw [plain]
     rfl
   exact fun _ entry => exchange_entry_missed (I.recut path₂) atWrite starts entry
+
+/-- A binding in the symbolic arrival still names the same reference
+in the row. Reads of a subplace cannot supply a range binding. -/
+theorem exchange_bound_reference {u s : Store} (kept : KeepsComplete u s)
+    {binding : Place} {held : Held} (stored : s.get? binding = some held)
+    (refers : held.targets.isNone = false) :
+    u.root? binding.root = some held :=
+  kept.references _ _ (DescribeProof.OwnWriteHistory.holds_whole stored refers).2 refers
+
+/-- Recover the physical slots at the event boundary from the range
+actually held at the reads. The path selects in the arrival store,
+which may already have consumed other bindings. -/
+theorem exchange_held_slots (I : Inside d pre post (.swap p q))
+    (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + (lead d pre p q).length)
+    {s : Store} (kept : KeepsComplete d.store s) {binding : Place} {base : RunBase} {es ks : List Place}
+    (stored : s.get? binding = some (.range base es ks))
+    {σ : StateSetting} {idx : String → Option Int} {ty : σ.Ty} {path : SPath} {a b : Place}
+    (sel : selectedPlace σ s idx ty (.range base es ks) path = some b)
+    (safe : a.covers b = true → a = b) :
+    DescribeProof.ExchangeSlots base.toPlace es ∧ ∀ x ∈ es, a.covers x = true → a = x := by
+  have root := exchange_bound_reference kept stored rfl
+  rw [reads_roots I exchange_shape count lead_reads] at root
+  have wf : rangesWellFormed I.s₁ = true := (Bool.and_eq_true_iff.mp (standing_ranges I).2).2
+  have slots := DescribeProof.ExchangeSlots.stored wf root
+  exact ⟨slots, slots.selected sel safe⟩
 
 /-- The holder can be inspected at the operand reads. Neither the
 resolution lead nor those reads change its binding or a backing set.
