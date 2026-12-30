@@ -15,38 +15,9 @@ fn decimal_from_u64(value: u64) -> result: Decimal pure contract {
   ensures result.point <= 18_i64;
   ensures forall leading(k in 0_u64..1_u64): 1_u8 <= result.digits[k];
 } {
-  doc "Builds the exact decimal integer, extracting least significant digits into a temporary and then reversing them. Eighteen positions hold every admitted input, including a rounded seventeen-digit coefficient that carries into its eighteenth position.";
-  let reversed = array_filled::<u8, 18>(value: 0_u8);
-  let rest = value;
-  let length = 1_u64;
-  for (
-    position in 0_u64..18_u64,
-    invariant length_floor: 1_u64 <= length,
-    invariant length_ceiling: length <= 18_u64,
-    invariant forall small(k in 0_u64..reversed.len): reversed[k] <= 9_u8
-  ) {
-    if rest != 0_u64 {
-      let digit = rest % 10_u64;
-      set reversed[position] = cvt::<u64, u8>(digit);
-      set rest = rest / 10_u64;
-      set length = position + 1_u64;
-    }
-  }
+  doc "Builds a positive decimal integer by placing its digits before the empty decimal.";
   let decimal = decimal_new();
-  for (
-    position in 0_u64..length,
-    invariant forall reversed_small(k in 0_u64..reversed.len): reversed[k] <= 9_u8,
-    invariant forall small(k in 0_u64..decimal.digits.len): decimal.digits[k] <= 9_u8
-  ) {
-    let last = length - 1_u64;
-    let from_end = last - position;
-    let digit = reversed[from_end];
-    invariant digit_small: digit <= 9_u8 {
-      use reversed_small(from_end);
-    }
-    set decimal.digits[position] = digit;
-  }
-  set decimal.count = length;
+  let length = prepend_digits(decimal: &decimal, value: value);
   set decimal.point = cvt::<u64, i64>(length);
   return decimal;
 }

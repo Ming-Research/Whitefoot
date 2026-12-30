@@ -8,7 +8,9 @@ struct Decimal {
   invariant(decimal): forall below_ten(k in 0_u64..decimal^.digits.len): decimal^.digits[k] <= 9_u8;
 }
 
-fn decimal_new() -> result: Decimal pure {
+fn decimal_new() -> result: Decimal pure contract {
+  ensures result.count == 0_u64;
+} {
   doc "An empty decimal, which denotes zero.";
   let digits = array_filled::<u8, 800>(value: 0_u8);
   let clean = False();
@@ -118,25 +120,29 @@ fn decimal_assign(decimal: &Decimal, input: &[u8], first: u64, last: u64) -> (ne
   return True(), leading;
 }
 
-fn decimal_multiply(decimal: &Decimal, shift: u32) -> result: u64 writes(decimal) contract {
-  requires shift <= 60_u32;
-  ensures result <= 1152921504606846976_u64;
+fn decimal_multiply(decimal: &Decimal, multiplier: u64) -> result: u64 writes(decimal) contract {
+  requires 1_u64 <= multiplier;
+  requires multiplier <= 1152921504606846976_u64;
+  requires 1_u64 <= decimal^.count;
+  requires 1_u8 <= decimal^.digits[0_u64];
+  ensures bor(0_u64 < result, 1_u8 <= decimal^.digits[0_u64]);
+  ensures result < multiplier;
   ensures decimal^.point == entry(decimal)^.point;
   ensures decimal^.count == entry(decimal)^.count;
 } {
   doc "The left shift: multiplies the held integer by two to the shift, in place and from the least significant digit, and returns the carry out of the most significant digit. Each step is at most nine times 2^60 plus a carry of at most 2^60. The caller places the decimal digits of the returned carry before the held digits with decimal_front.";
-  let multiplier = ishl(1_u64, shift);
   let count = decimal^.count;
   let remaining = count;
   let carry = 0_u64;
   loop @digits (
     invariant within: remaining <= count,
-    invariant carry_bound: carry <= 1152921504606846976_u64,
+    invariant one_left: 1_u64 <= remaining,
+    invariant first: 1_u8 <= decimal^.digits[0_u64],
+    invariant carry_bound: carry < multiplier,
     invariant forall small(k in 0_u64..decimal^.digits.len): decimal^.digits[k] <= 9_u8
   ) {
-    if 0_u64 < remaining {
+    if 1_u64 < remaining {
     } else {
-      invariant carry_finished: carry <= 1152921504606846976_u64;
       break @digits;
     }
     let index = remaining - 1_u64;
@@ -146,6 +152,9 @@ fn decimal_multiply(decimal: &Decimal, shift: u32) -> result: u64 writes(decimal
     }
     let wide = cvt::<u8, u64>(digit);
     let scaled = wide * multiplier;
+    invariant scaled_bound: scaled <= 9_u64 * multiplier {
+      use multiplier times (wide <= 9_u64);
+    }
     let total = scaled + carry;
     let low = total % 10_u64;
     let high = total / 10_u64;
@@ -154,11 +163,23 @@ fn decimal_multiply(decimal: &Decimal, shift: u32) -> result: u64 writes(decimal
     set carry = high;
     set remaining = index;
   }
-  return carry;
+  let first = decimal^.digits[0_u64];
+  invariant first_small: first <= 9_u8;
+  let wide = cvt::<u8, u64>(first);
+  let scaled = wide * multiplier;
+  invariant scaled_bound: scaled <= 9_u64 * multiplier {
+    use multiplier times (wide <= 9_u64);
+  }
+  let total = scaled + carry;
+  let low = total % 10_u64;
+  let high = total / 10_u64;
+  set decimal^.digits[0_u64] = cvt::<u64, u8>(low);
+  return high;
 }
 
 fn decimal_front(decimal: &Decimal, delta: u64) -> result: unit writes(decimal) contract {
   requires delta <= 19_u64;
+  ensures delta <= decimal^.count;
   ensures decimal^.count <= entry(decimal)^.count + delta;
   ensures decimal^.point == entry(decimal)^.point;
 } {
@@ -200,6 +221,69 @@ fn decimal_front(decimal: &Decimal, delta: u64) -> result: unit writes(decimal) 
   return unit;
 }
 
+fn prepend_digits(decimal: &Decimal, value: u64) -> added: u64 writes(decimal) contract {
+  requires 1_u64 <= value;
+  requires value < 1152921504606846976_u64;
+  ensures 1_u64 <= added;
+  ensures added <= 19_u64;
+  ensures bor(1000000000000000000_u64 <= value, added <= 18_u64);
+  ensures bor(10000000000000000_u64 <= value, added <= 16_u64);
+  ensures added <= decimal^.count;
+  ensures decimal^.count <= entry(decimal)^.count + added;
+  ensures decimal^.point == entry(decimal)^.point;
+  ensures 1_u8 <= decimal^.digits[0_u64];
+} {
+  doc "Extracts low digits while the quotient still has another digit. After n divisions the remaining quotient times 10^n is at most the original value. The final quotient supplies the nonzero leading digit.";
+  let reversed = array_filled::<u8, 18>(value: 0_u8);
+  let rest = value;
+  let length = 0_u64;
+  loop @extract (
+    invariant positive: 1_u64 <= rest,
+    invariant bounded: length <= 18_u64,
+    invariant original: rest <= value,
+    invariant quotient_1: bor(length < 1_u64, 10_u64 * rest <= value),
+    invariant quotient_2: bor(length < 2_u64, 100_u64 * rest <= value),
+    invariant quotient_3: bor(length < 3_u64, 1000_u64 * rest <= value),
+    invariant quotient_4: bor(length < 4_u64, 10000_u64 * rest <= value),
+    invariant quotient_5: bor(length < 5_u64, 100000_u64 * rest <= value),
+    invariant quotient_6: bor(length < 6_u64, 1000000_u64 * rest <= value),
+    invariant quotient_7: bor(length < 7_u64, 10000000_u64 * rest <= value),
+    invariant quotient_8: bor(length < 8_u64, 100000000_u64 * rest <= value),
+    invariant quotient_9: bor(length < 9_u64, 1000000000_u64 * rest <= value),
+    invariant quotient_10: bor(length < 10_u64, 10000000000_u64 * rest <= value),
+    invariant quotient_11: bor(length < 11_u64, 100000000000_u64 * rest <= value),
+    invariant quotient_12: bor(length < 12_u64, 1000000000000_u64 * rest <= value),
+    invariant quotient_13: bor(length < 13_u64, 10000000000000_u64 * rest <= value),
+    invariant quotient_14: bor(length < 14_u64, 100000000000000_u64 * rest <= value),
+    invariant quotient_15: bor(length < 15_u64, 1000000000000000_u64 * rest <= value),
+    invariant quotient_16: bor(length < 16_u64, 10000000000000000_u64 * rest <= value),
+    invariant quotient_17: bor(length < 17_u64, 100000000000000000_u64 * rest <= value),
+    invariant quotient_18: bor(length < 18_u64, 1000000000000000000_u64 * rest <= value),
+    invariant forall small(k in 0_u64..reversed.len): reversed[k] <= 9_u8
+  ) {
+    if rest < 10_u64 {
+      break @extract;
+    }
+    let digit = rest % 10_u64;
+    set reversed[length] = cvt::<u64, u8>(digit);
+    set length = length + 1_u64;
+    set rest = rest / 10_u64;
+  }
+  let total = length + 1_u64;
+  decimal_front(decimal: decimal, delta: total);
+  set decimal^.digits[0_u64] = cvt::<u64, u8>(rest);
+  for (
+    index in 1_u64..total,
+    invariant leading: 1_u8 <= decimal^.digits[0_u64],
+    invariant forall small(k in 0_u64..decimal^.digits.len): decimal^.digits[k] <= 9_u8
+  ) {
+    let source = length - index;
+    let digit = reversed[source];
+    set decimal^.digits[index] = digit;
+  }
+  return total;
+}
+
 fn decimal_left(decimal: &Decimal, shift: u32) -> result: unit writes(decimal) contract {
   requires shift <= 60_u32;
   requires 1_u64 <= decimal^.count;
@@ -212,35 +296,13 @@ fn decimal_left(decimal: &Decimal, shift: u32) -> result: unit writes(decimal) c
   ensures decimal^.point <= entry(decimal)^.point + 19_i64;
 } {
   doc "Multiplies a nonzero normalized decimal by 2^shift. Schoolbook multiplication leaves a carry of at most 19 decimal digits; these are placed before the held digits. Digits displaced beyond 800 contribute to the sticky tail.";
-  let carry = decimal_multiply(decimal: decimal, shift: shift);
-  let leading = array_filled::<u8, 19>(value: 0_u8);
-  let rest = carry;
-  let added = 0_u64;
-  for (
-    index in 0_u64..19_u64,
-    invariant added_bound: added <= 19_u64,
-    invariant forall small(k in 0_u64..leading.len): leading[k] <= 9_u8
-  ) {
-    if rest != 0_u64 {
-      let low = rest % 10_u64;
-      let digit = cvt::<u64, u8>(low);
-      set leading[index] = digit;
-      set rest = rest / 10_u64;
-      set added = index + 1_u64;
-    }
+  let multiplier = ishl(1_u64, shift);
+  let carry = decimal_multiply(decimal: decimal, multiplier: multiplier);
+  if carry != 0_u64 {
+    let added = prepend_digits(decimal: decimal, value: carry);
+    let increase = cvt::<u64, i64>(added);
+    set decimal^.point = decimal^.point + increase;
   }
-  decimal_front(decimal: decimal, delta: added);
-  for (
-    index in 0_u64..added,
-    invariant forall small(k in 0_u64..decimal^.digits.len): decimal^.digits[k] <= 9_u8
-  ) {
-    let back = added - index;
-    let source = back - 1_u64;
-    let digit = leading[source];
-    set decimal^.digits[index] = digit;
-  }
-  let increase = cvt::<u64, i64>(added);
-  set decimal^.point = decimal^.point + increase;
   decimal_trim(decimal: decimal);
   return unit;
 }
@@ -261,41 +323,74 @@ fn decimal_right(decimal: &Decimal, shift: u32) -> result: unit writes(decimal) 
   let mask = divisor - 1_u64;
   let count = decimal^.count;
   let point = decimal^.point;
-  let remainder = 0_u64;
-  let written = 0_u64;
+  let first = decimal^.digits[0_u64];
+  invariant first_small: first <= 9_u8;
+  let prefix = cvt::<u8, u64>(first);
   let skipped = 0_u64;
-  for (
-    index in 0_u64..count,
-    invariant remainder_bound: remainder <= mask,
-    invariant consumed: written + skipped == index,
+  loop @leading (
+    invariant positive: 1_u64 <= prefix,
+    invariant bounded: prefix < 10_u64 * divisor,
     invariant skipped_bound: skipped <= 19_u64,
+    invariant prefix_1: bor(skipped < 1_u64, 10_u64 <= prefix),
+    invariant prefix_2: bor(skipped < 2_u64, 100_u64 <= prefix),
+    invariant prefix_3: bor(skipped < 3_u64, 1000_u64 <= prefix),
+    invariant prefix_4: bor(skipped < 4_u64, 10000_u64 <= prefix),
+    invariant prefix_5: bor(skipped < 5_u64, 100000_u64 <= prefix),
+    invariant prefix_6: bor(skipped < 6_u64, 1000000_u64 <= prefix),
+    invariant prefix_7: bor(skipped < 7_u64, 10000000_u64 <= prefix),
+    invariant prefix_8: bor(skipped < 8_u64, 100000000_u64 <= prefix),
+    invariant prefix_9: bor(skipped < 9_u64, 1000000000_u64 <= prefix),
+    invariant prefix_10: bor(skipped < 10_u64, 10000000000_u64 <= prefix),
+    invariant prefix_11: bor(skipped < 11_u64, 100000000000_u64 <= prefix),
+    invariant prefix_12: bor(skipped < 12_u64, 1000000000000_u64 <= prefix),
+    invariant prefix_13: bor(skipped < 13_u64, 10000000000000_u64 <= prefix),
+    invariant prefix_14: bor(skipped < 14_u64, 100000000000000_u64 <= prefix),
+    invariant prefix_15: bor(skipped < 15_u64, 1000000000000000_u64 <= prefix),
+    invariant prefix_16: bor(skipped < 16_u64, 10000000000000000_u64 <= prefix),
+    invariant prefix_17: bor(skipped < 17_u64, 100000000000000000_u64 <= prefix),
+    invariant prefix_18: bor(skipped < 18_u64, 1000000000000000000_u64 <= prefix),
+    invariant prefix_19: bor(skipped < 19_u64, 10000000000000000000_u64 <= prefix)
+  ) {
+    if divisor <= prefix {
+      break @leading;
+    }
+    set skipped = skipped + 1_u64;
+    let digit = decimal_digit(decimal: decimal, index: skipped);
+    let wide = cvt::<u8, u64>(digit);
+    let tens = prefix * 10_u64;
+    set prefix = tens + wide;
+  }
+  let head = ishr(prefix, shift);
+  invariant nonzero: 1_u64 <= head;
+  set decimal^.digits[0_u64] = cvt::<u64, u8>(head);
+  let remainder = iand(prefix, mask);
+  let written = 1_u64;
+  let consumed = skipped + 1_u64;
+  for (
+    index in consumed..count,
+    invariant remainder_bound: remainder <= mask,
+    invariant consumed_digits: written + skipped == index,
+    invariant written_bound: written <= 800_u64,
+    invariant nonempty: 1_u64 <= written,
+    invariant leading: 1_u8 <= decimal^.digits[0_u64],
     invariant forall small(k in 0_u64..decimal^.digits.len): decimal^.digits[k] <= 9_u8
   ) {
     let digit = decimal^.digits[index];
-    invariant digit_small: digit <= 9_u8 {
-      use small(index);
-    }
+    invariant digit_small: digit <= 9_u8;
     let wide = cvt::<u8, u64>(digit);
     let scaled = remainder * 10_u64;
     let total = scaled + wide;
     let quotient = ishr(total, shift);
     let narrow = cvt::<u64, u8>(quotient);
-    let kept = iand(total, mask);
-    set remainder = kept;
-    let not_started = written == 0_u64;
-    let zero_digit = narrow == 0_u8;
-    let leading_zero = band(not_started, zero_digit);
-    if leading_zero {
-      set skipped = skipped + 1_u64;
-    } else {
-      set decimal^.digits[written] = narrow;
-      set written = written + 1_u64;
-    }
+    set remainder = iand(total, mask);
+    set decimal^.digits[written] = narrow;
+    set written = written + 1_u64;
   }
   loop @tail (
     invariant remainder_bound: remainder <= mask,
     invariant written_bound: written <= 800_u64,
-    invariant skipped_bound: skipped <= 19_u64,
+    invariant nonempty: 1_u64 <= written,
+    invariant leading: 1_u8 <= decimal^.digits[0_u64],
     invariant forall small(k in 0_u64..decimal^.digits.len): decimal^.digits[k] <= 9_u8
   ) {
     if remainder != 0_u64 {
@@ -309,12 +404,7 @@ fn decimal_right(decimal: &Decimal, shift: u32) -> result: unit writes(decimal) 
     let narrow = cvt::<u64, u8>(quotient);
     let kept = iand(total, mask);
     set remainder = kept;
-    let not_started = written == 0_u64;
-    let zero_digit = narrow == 0_u8;
-    let leading_zero = band(not_started, zero_digit);
-    if leading_zero {
-      set skipped = skipped + 1_u64;
-    } else if written < 800_u64 {
+    if written < 800_u64 {
       set decimal^.digits[written] = narrow;
       set written = written + 1_u64;
     } else if narrow != 0_u8 {
