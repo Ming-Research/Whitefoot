@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.LoopRows
 import Whitefoot.CallProof.MemberInitial
 import Whitefoot.CallProof.WriteContributions
 import Whitefoot.CallProof.WriteTransport
@@ -6,6 +7,78 @@ import Whitefoot.DescribeProof.Formed.Arrivals
 /-! # External binding installations and the launch transition [PAR-2] -/
 
 namespace Kernel.CallProof
+
+/-- The cursor indexes the names after copy filtering and deduplication.
+It identifies a binding, not the last statement that assigned it. -/
+theorem cursor_binding {f : SourceFn} {m : SoloMember} {outside : List String}
+    {own : ActId} {name : String} {i : Nat}
+    (atCursor : ((boundRefs f m.region outside).filter
+      fun n => (Place.binding own n).outsideCopies)[i]? = some name) :
+    name ∈ outside ∧ (Place.binding own name).outsideCopies = true ∧
+    ∃ p ∈ m.positions f, ∃ b, sourceBindingAt f p = some b ∧ b.name = name ∧
+      b.declaration.all (· == m.region) = true := by
+  obtain ⟨bound, plain⟩ := List.mem_filter.mp (List.mem_of_getElem? atCursor)
+  unfold boundRefs at bound
+  obtain ⟨names, keep⟩ := List.mem_filter.mp bound
+  obtain ⟨p, pos, found⟩ := List.mem_filterMap.mp (List.mem_eraseDups.mp names)
+  have outer : name ∈ outside := by simpa using (Bool.and_eq_true.mp keep).1
+  by_cases region : m.region.isPrefixOf p = true
+  · cases src : sourceBindingAt f p with
+    | none => simp [region, src, guard] at found
+    | some b =>
+      by_cases allowed : b.declaration.all (· == m.region) = true
+      · have key : b.name = name := by simpa [region, src, allowed, guard] using found
+        exact ⟨outer, plain, p, List.mem_filter.mpr ⟨pos, region⟩, b, src, key, allowed⟩
+      · simp [region, src, allowed, guard] at found
+  · simp [region, guard] at found
+
+theorem run_receiver {f : SourceFn} {inside : Option MemberAt} {act own : ActId}
+    {pi : PosInfo} {pos : SPos} {fn name : String} {refs : List String} {i : Nat}
+    (atCursor : ((runMember fn f inside act pos pi refs).bound.filter
+      fun n => (Place.binding own n).outsideCopies)[i]? = some name) :
+    (runMember fn f inside act pos pi refs).owner own name = homeIn inside act name := by
+  have bound := cursor_binding (f := f) (m := .statement pos pos) (outside := pi.here) atCursor
+  exact DescribeProof.Loop.outer_owner (inside := inside) (a := act) rfl bound.1
+
+theorem loop_receiver {f : SourceFn} {inside : Option MemberAt} {act own : ActId}
+    {pi : PosInfo} {pos : SPos} {fn name : String} {refs : List String} {i : Nat}
+    (atCursor : ((loopMember fn f inside act pos pi refs).bound.filter
+      fun n => (Place.binding own n).outsideCopies)[i]? = some name)
+    (notBinder : name ≠ loopBinder pi.stmt pos) :
+    (loopMember fn f inside act pos pi refs).owner own name = homeIn inside act name := by
+  have bound := cursor_binding (f := f) (m := .iteration pos) (outside := pi.header) atCursor
+  apply DescribeProof.Loop.outer_owner (inside := inside) (a := act)
+    (names := pi.header.filter (· != loopBinder pi.stmt pos)) rfl
+  exact List.mem_filter.mpr ⟨bound.1, by simp [notBinder]⟩
+
+/-- A transferred external reference forces the member's own reference
+test to fire. The type hypothesis concerns the source binding, never a
+saved formal on the wrapper. -/
+theorem binds_at_cursor {ctx : MemberCtx} {outside : List String} {own : ActId}
+    {name : String} {i : Nat}
+    (atCursor : ((boundRefs ctx.f ctx.member.region outside).filter
+      fun n => (Place.binding own n).outsideCopies)[i]? = some name)
+    (external : ctx.inner.contains name = false)
+    (reference : ∀ t, ctx.tys.lookup name ≠ some (.owned t)) :
+    ctx.bindsReference = true := by
+  obtain ⟨_, _, p, pos, b, atPos, key, _⟩ := cursor_binding (m := ctx.member) atCursor
+  subst name
+  unfold MemberCtx.bindsReference
+  apply Bool.or_eq_true.mpr
+  right
+  refine List.any_eq_true.mpr ⟨p, pos, ?_⟩
+  unfold FnReads.formsAt
+  rw [atPos, Option.bind_some]
+  cases ty : ctx.tys.lookup b.name with
+  | none => simp [external]
+  | some t =>
+    cases t with
+    | owned u => exact (reference u ty).elim
+    | ref _ | unread _ => simp [external]
+
+#print axioms binds_at_cursor
+#print axioms run_receiver
+#print axioms loop_receiver
 
 /-- An iteration's region is a block. A statement declaring a binding
 has odd position length, so it cannot be that block itself. -/
