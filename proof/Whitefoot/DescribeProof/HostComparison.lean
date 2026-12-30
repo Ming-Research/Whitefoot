@@ -465,10 +465,10 @@ theorem ranges_at_target {R : Reader} {src : SourceProgram} {target : CallTarget
     {params : List (RootEntry (R.setting src).toRelSetting)}
     (ctx : info.ctx = d.ctx) (good : info.argumentsFormed st = true)
     (initial : HostArgumentsAt st info a out args writes params)
-    {hs : List Held} {bindings : List (String × Held)}
-    (pass : passArgs target.params hs = .ok bindings) (owned : ownedInputs hs = args)
-    (order : HostReferencesAt params hs) :
+    {checked : List Held} (physical : CheckedOperands target args checked)
+    (order : HostReferencesAt params checked) :
     ∀ e ∈ params, e.held.base.isSome = (sig.ranges.lookup e.name).isSome := by
+  obtain ⟨hs, bindings, pass, owned, matches_⟩ := physical
   obtain ⟨_, _, _, ret⟩ := initial.1
   have listed := parameter_modes agree.formed (by rw [ctx]; exact agree.types) good ret
   have flags := congrArg (List.map fun p : String × (R.setting src).Ty × Bool => p.2.2) listed
@@ -479,7 +479,7 @@ theorem ranges_at_target {R : Reader} {src : SourceProgram} {target : CallTarget
     unfold ownedInputs
     rw [List.filterMap_map]
     exact initial.2.1.trans owned.symm
-  have same := same_host_inputs modes values order (fun _ _ found _ => found)
+  have same := same_host_inputs modes values order matches_
   exact passed_ranges (bindings := bindings) agree (ret.1.trans (by rw [ctx])) (by rw [same]; exact pass)
 
 private theorem uniform_arguments {σ : StateSetting} {st : State σ} {info : CallInfo σ}
@@ -527,8 +527,6 @@ theorem host_row_compared {R : Reader} {w : Witness R} {permits : HostPermits}
     (clauses : ParameterClausesAgree sig d)
     {params : List (RootEntry (R.setting src).toRelSetting)} {v : SValuation} (hv : out v)
     (ret : ReturnArgs (R.setting src) (st.applyAll before) info v params)
-    {targets : List (Place × (R.setting src).Ty)}
-    (passed : HostPassed (R.setting src) sig args writes params targets)
     (initial : HostArgumentsAt (st.applyAll before) info a1 out args writes params)
     (arguments : ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events
       (.host host args waits dest writes next) a1 out)
@@ -536,6 +534,7 @@ theorem host_row_compared {R : Reader} {w : Witness R} {permits : HostPermits}
       r.R = (w.realized src env start received).run → r.m = made → r.strand = s → r.f = g →
       r.st = strand → r.store = store → r.events = events → r.ctl = .host host args waits dest writes next →
       ∀ hc : HostPlaces.HostCall r dest writes, HostReferenceParameters w src hc.f hc.cb sig ∧
+        CheckedOperands t args hc.hs ∧
         ∀ last hs, r.node.evs.getLast? = some last →
           hostPassed r.context (r.R.val r.m r.f) r.store r.f.act last args = some hs →
           ∀ ps, HostArgumentsAt (st.applyAll before) info a1 out args writes ps → HostReferencesAt ps hs)
@@ -546,7 +545,8 @@ theorem host_row_compared {R : Reader} {w : Witness R} {permits : HostPermits}
       actual.waits = waits → Captures sig made.store params →
       ∃ (tyOf : R.BodyTy → (R.setting src).Ty) (o : OverlapAt R.BodyTy), LawfulCells o.tc ∧ SuppliedRegions sig tyOf actual o ∧
         Interpreted (w.realization src) made g fn i site actual sig tyOf o params) :
-    Captures sig a1.store params ∧ comparedApart (R.setting src) info.sig a1.store params [] = true ∧
+    ∃ targets, HostPassed (R.setting src) sig args writes params targets ∧
+      Captures sig a1.store params ∧ comparedApart (R.setting src) info.sig a1.store params [] = true ∧
       ∀ u, out u → CoversUnder (R.setting src) (st.applyAll before) a1 u →
         ReturnArgs (R.setting src) (st.applyAll before) info u params := by
   letI := R.bodyTypes src
@@ -564,10 +564,13 @@ theorem host_row_compared {R : Reader} {w : Witness R} {permits : HostPermits}
     SharesKept.contextOf reach agreed running stack result atRow
   obtain ⟨hc⟩ := HostPlaces.host_call r (name := host) (args := args) (waits := waits)
     (dest := dest) (writes := writes) (n := next) rfl
-  obtain ⟨declared, allOrder⟩ := indexed r rfl rfl rfl rfl rfl rfl rfl rfl hc
+  obtain ⟨declared, physical, allOrder⟩ := indexed r rfl rfl rfl rfl rfl rfl rfl rfl hc
   have good := EntryRows.owed_formed h.accepts
     (InPlaceCalls.continuation_given h.accepts h.reads at_.into five).2 at_.state
   have order := fun last hs lastAt given => allOrder last hs lastAt given params initial
+  have ranges := ranges_at_target agree ctx good initial physical
+    (order hc.e hc.hs hc.last (hc.passed host args waits next rfl))
+  obtain ⟨targets, passed⟩ := host_passed agree agree.formed callee ctx good ret ranges initial.2.1 initial.2.2
   have same := arguments.2.2.2.2.1
   have captured := host_captures_at_row r current.toLandsAt rfl hc (fn := host) (waits := waits)
     (next := next) rfl same passed ret order declared
@@ -578,7 +581,7 @@ theorem host_row_compared {R : Reader} {w : Witness R} {permits : HostPermits}
     exact uniform_arguments agree.formed (by rw [ctx]; exact agree.types) good initial
       (allOrder hc.e hc.hs hc.last (hc.passed host args waits next rfl))
       ⟨⟨u, hu, cover, otherRet⟩, owned, places⟩ otherRet
-  refine ⟨captured, ?_, returned⟩
+  refine ⟨targets, passed, captured, ?_, returned⟩
   obtain ⟨_, _, _, _, dc, own, byCall⟩ := InPlaceCalls.continuation_scoped h.reads at_.into five
   have given : CallEdges.Given (R.stateParams src) before info := ⟨_, _, _, _, dc, byCall⟩
   have formed := (call_transfer h.accepts h.reads at_.into at_.state).2.1

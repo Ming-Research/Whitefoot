@@ -479,12 +479,11 @@ theorem written_delivery {R : Reader} {src : SourceProgram} {env : Env} {start :
     (callee : c.info.callee = target.name) (contract : c.info.contract = d.contract)
     (ctx : c.info.ctx = d.ctx) (type : c.info.resultTy = ty)
     (clauses : ParameterClausesAgree sig d)
-    (ranges : ∀ ps, HostArgumentsAt (st.applyAll e.acts) c.info a1 out args writes ps →
-      ∀ x ∈ ps, x.held.base.isSome = (sig.ranges.lookup x.name).isSome)
     (indexed : ∀ r : RowDone (Started SiteCode) SourcePt R.BodyTy,
       r.R = (w.realized src env start received).run → r.m = made → r.strand = s → r.f = g →
       r.st = strand → r.store = store → r.events = events → r.ctl = .host fn args waits dest writes next →
       ∀ hc : HostPlaces.HostCall r dest writes, HostReferenceParameters w src hc.f hc.cb sig ∧
+        CheckedOperands target args hc.hs ∧
         ∀ last hs, r.node.evs.getLast? = some last →
           hostPassed r.context (r.R.val r.m r.f) r.store r.f.act last args = some hs →
           ∀ ps, HostArgumentsAt (st.applyAll e.acts) c.info a1 out args writes ps → HostReferencesAt ps hs)
@@ -518,16 +517,14 @@ theorem written_delivery {R : Reader} {src : SourceProgram} {env : Env} {start :
   obtain ⟨params, ret, _, owned, selected, _⟩ := given.2.2.2.2.2 v hv cov
   have initial : HostArgumentsAt (st.applyAll e.acts) c.info a1 out args writes params :=
     ⟨⟨v, hv, cov, ret⟩, owned, selected⟩
-  obtain ⟨targets, passed⟩ := host_passed agree agree.formed callee ctx
-    (EntryRows.owed_formed h.accepts owed at_.state) ret (ranges params initial) owned selected
+  obtain ⟨targets, passed, captures, compared, returned⟩ := host_row_compared h free so row at_ five
+    agree kind callee contract ctx clauses hv ret initial given indexed (read params initial)
   obtain ⟨frame, moment, fit, meets, fixed, atEnd, before, after, production, ended,
       first, puts, _, _, last, delivery, write⟩ :=
     host_ended h free so.execution ready arrives row callerAt declared passed
   let result : RootEntry (R.setting src).toRelSetting :=
     { name := sig.contract.result, root := .binding g.act sig.contract.result,
       held := env.inputs.hostOutcome g.origin (made.counts g.origin).hostCalls, ty }
-  obtain ⟨captures, compared, returned⟩ := host_row_compared h free so row at_ five agree kind callee contract
-    ctx clauses hv ret passed initial given indexed (read params initial)
   have checked : ∀ u, callCompared (R.setting src) (st.applyAll e.acts) c.info u a1.store params = true := by
     intro u
     unfold callCompared

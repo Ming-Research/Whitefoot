@@ -291,6 +291,45 @@ theorem target_update_inputs {r : StrandReach} {prm : RowParams} {source : Sourc
     exact ⟨resumed, waiting, kind, old, mid, first, more, tail, bindings, head, prefix_,
       pass, owned, order, walk, rest⟩
 
+/-- The execution supplies the full list through target_inputs or
+target_update_inputs. Only its references must match the last event.
+In particular the control's write list alone cannot witness this. -/
+def CheckedOperands (target : CallTarget) (args : List Owned) (checked : List Held) : Prop :=
+  ∃ hs bindings, passArgs target.params hs = .ok bindings ∧ ownedInputs hs = args ∧
+    ∀ (i : Nat) u, hs[i]? = some u → u.targets.isSome = true → checked[i]? = some u
+
+section Checked
+
+variable {r : StrandReach} {prm : RowParams} {source : Source} {act : ActId}
+  {scope : List (String × String)} {fuel : Nat} {mk : SourcePt → List Passed → SourcePt}
+  {resume : Option SourcePt} {u store : Store} {acc events : List RowEvent}
+  {fn : HostFn} {args : List Owned} {waits : Bool} {d : Place} {writes : List Place}
+  {next : SourcePt} {checked : List Held}
+
+theorem CheckedOperands.of_target {t : CallTarget} {trees : List Tree} {dest : Place}
+    (ran : execRow r (targetRow mk prm source act scope fuel t trees dest resume) u acc =
+      .ok store events (.host fn args waits d writes next))
+    (refs : ∀ hs more, events = acc ++ more →
+      Walks (Q := SourcePt) r u (withAtoms prm source act scope fuel trees) (.gives store more hs) →
+      ∀ (i : Nat) h, hs[i]? = some h → h.targets.isSome = true → checked[i]? = some h) :
+    CheckedOperands t args checked := by
+  obtain ⟨_, _, _, _, hs, bindings, more, pass, owned, order, walk, _⟩ := target_inputs ran
+  exact ⟨hs, bindings, pass, owned, refs hs more order walk⟩
+
+theorem CheckedOperands.of_update {up : TargetUpdate}
+    (ran : execRow r (targetUpdateRow mk prm source act scope fuel up resume) u acc =
+      .ok store events (.host fn args waits d writes next))
+    (refs : ∀ old mid first more tail, events = (acc ++ first) ++ more →
+      Walks r u (updateHead prm source act scope fuel up) (.gives mid first (d, old)) →
+      Walks (Q := SourcePt) r mid (withAtoms prm source act scope fuel up.rest) (.gives store more tail) →
+      ∀ (i : Nat) h, (old :: tail)[i]? = some h → h.targets.isSome = true → checked[i]? = some h) :
+    CheckedOperands up.target args checked := by
+  obtain ⟨_, _, _, old, mid, first, more, tail, bindings, head, _, pass, owned, order, walk, _⟩ :=
+    target_update_inputs ran
+  exact ⟨old :: tail, bindings, pass, owned, refs old mid first more tail order head walk⟩
+
+end Checked
+
 /-- Read the operands in parameter order, before the split into owned
 arguments and reference writes. -/
 def operands {σ : StateSetting} (st : State σ) (info : CallInfo σ) (v : SValuation) : List Held :=
