@@ -52,7 +52,7 @@ theorem entryRow (link : Entry c tc f.point) (reach : StrandReach) (store : Stor
     ∃ i, f.point = .enter i ∧
       execRow reach (Code.rowAt c f.point f.act) store [] =
         .ok store [] (.create .word (releaseWalk tc content) initial (resultPlace f.act) (.resume i)) := by
-  obtain ⟨i, inputs, fn, d, name, pt, op, supply, linked⟩ := link
+  obtain ⟨i, inputs, sel, d, name, pt, op, supply, linked⟩ := link
   refine ⟨i, pt, ?_⟩
   rw [pt]
   change execRow reach (match c.definitions[i]? with
@@ -141,13 +141,13 @@ theorem Mapped.lookup {p : CallPoint P} (h : Mapped points p) :
 content type. Keep the original declaration and its renamed table entry. -/
 def ObjectEntry (c : LinkedCode P) (tc : TypeCells Ty) (points : NodeMap (CallPoint P) Ty)
     (pt : CallPoint P) : Prop :=
-  ∃ i id, ∃ fn : Fn Ty RelClause, ∃ name param kind,
-    pt = .enter i ∧ points.node pt = none ∧ fn.boundary.params = [param] ∧
-    fn.name = ObjKind.creatorName kind ∧
-    objectOp fn.name (releaseWalk tc param.type) = some (.create kind (releaseWalk tc param.type)) ∧
-    c.definitions[i]? = some (objectDefinition tc { fn with name } param
-      (.create kind (releaseWalk tc param.type)) (.enter i) (.resume i)) ∧
-    points.supplied pt = some ⟨id, i, true, some (fn.name, param.type)⟩
+  ∃ i id, ∃ sel : Specialization, ∃ name param kind,
+    pt = .enter i ∧ points.node pt = none ∧ sel.fn.boundary.params = [param] ∧
+    sel.fn.name = ObjKind.creatorName kind ∧
+    objectOp sel.fn.name (releaseWalk tc param.type) = some (.create kind (releaseWalk tc param.type)) ∧
+    c.definitions[i]? = some { objectDefinition tc { sel.fn with name } param
+      (.create kind (releaseWalk tc param.type)) (.enter i) (.resume i) with selected := some sel } ∧
+    points.supplied pt = some ⟨id, i, true, some (sel.fn.name, param.type)⟩
 
 private theorem objectArgument {reach : StrandReach} {a : ActId} {param : BoundaryParam Ty}
     {k kind : ObjKind} {w walk : Owned → List ObjId} {value : Owned} {dest : Place}
@@ -178,7 +178,7 @@ theorem ObjectEntry.row {store : Store} {events : List RowEvent} {kind : ObjKind
     ∃ t, points.creationType prog f.point kind = some t ∧ walk = releaseWalk tc t ∧
       dest = resultPlace f.act ∧ (∃ i, f.point = .enter i ∧ next = .resume i) ∧
       ∃ x, m.store.get? ((Place.binding f.act x).redirectBy st.reach.redirect) = some (.owned value) := by
-  obtain ⟨i, id, fn, name, param, k, pt, node, _, op, _, linked, mark⟩ := link
+  obtain ⟨i, id, sel, name, param, k, pt, node, _, op, _, linked, mark⟩ := link
   rw [pt] at ran
   change execRow st.reach (match c.definitions[i]? with
     | some x => x.first f.act
@@ -200,7 +200,7 @@ theorem ObjectEntry.flow {pt next : CallPoint P} {reach : StrandReach} {act : Ac
     (ran : execRow reach (Code.rowAt c pt act) store [] =
       .ok out events (.create kind walk value dest next)) :
     CreationFlow c pt next kind walk := by
-  obtain ⟨i, _, fn, name, param, k, rfl, _, _, _, _, linked, _⟩ := link
+  obtain ⟨i, _, sel, name, param, k, rfl, _, _, _, _, linked, _⟩ := link
   have first : ∀ a, Code.rowAt c (.enter i) a = takeArg tc a param fun h =>
       (ObjectOp.create k (releaseWalk tc param.type)).apply h (resultPlace a) (.resume i) := by
     intro a
