@@ -64,7 +64,8 @@ theorem first_target {R : Reader} {src : SourceProgram} {env : Env} {start : Ent
     | stops why walk _ => cases Walks.unique one walk
     | gives es z' _ c out walk taken _ says _ _ =>
       have eq := Walks.unique one walk
-      obtain ⟨stores, _, rfl⟩ := WalkEnd.gives.inj eq
+      obtain ⟨stores, _, key⟩ := WalkEnd.gives.inj eq
+      rw [← key] at says
       rw [stores] at there off
       refine ⟨z, c, out, y, t, _, taken, ?_, rest, off⟩
       intro u hu covers
