@@ -150,19 +150,40 @@ def typedWith (alter : List (String × Option MT)) (roots : List (String × Opti
 #guard !typedWith [("p^[k..j][k].deep", some word)]
 #guard !typedWith [("&p^[k..j]", none)]
 
-/-- Whether the code goes on through the steps of the place `e` reads after
-its first range step. -/
-def goesOn (e : String) : Option Bool := do
+/-- The whole place, including each capture and its relative offset. -/
+def actions (e : String) : Option (List (Act runs) × PlaceAt) := do
   let f ← src.fn? "parts"
   let x ← (typedExprs f).find? fun x => read x.2 == e
   let .node "expr" [.node "atom" [p]] := x.2 | none
-  let rest := (p.kids.dropWhile fun s => !hasNode s.kids "range_tail").drop 1
-  let rd : ActReads sourceStateSetting := { names := scopeAt f x.1, litTy, exprTy := fun _ => some .unit }
-  return (stepsActs rd "x" 60 0 rest).isSome
+  let rd : ActReads runs := {
+    names := scopeAt f x.1
+    litTy := fun _ => none
+    exprTy := fun a => if read a == "&p^[k..j][k].deep" then some pagedRef else exprTys.lookup (read a) }
+  placeActs rd "x" 60 p
 
-#guard goesOn "p^[k..j][k].mark" == some true
-#guard goesOn "p^[k..j][k].deep" == some true
--- A place that goes on after a second range step has no acts, so acceptance refuses the point.
-#guard goesOn "p^[k..j][k].deep[k..j][k]" == some true
+def oneRun (field : String) : Bool :=
+  match actions ("p^[k..j][k]." ++ field) with
+  | some ([.read ref "p" [], .read lo "k" [], .read hi "j" [],
+      .slice runName _ parent _ l h ty _, .read i "k" []], q) =>
+    ref == parent && lo == l && hi == h && decide (ty = leafRef) &&
+      q.through == some runName && q.path == [.index i, .field field]
+  | _ => false
+
+#guard oneRun "mark"
+#guard oneRun "deep"
+
+def twoRuns : Bool :=
+  match actions "p^[k..j][k].deep[k..j][k]" with
+  | some ([.read ref "p" [], .read lo "k" [], .read hi "j" [],
+      .slice first len parent _ l h ty _, .read i "k" [], .read lo' "k" [], .read hi' "j" [],
+      .refPart base source path baseTy, .slice second len' parent' _ l' h' ty' _, .read j "k" []], q) =>
+    ref == parent && lo == l && hi == h && decide (ty = leafRef) &&
+      source == first && path == [.index i, .field "deep"] && decide (baseTy = pagedRef) &&
+      parent' == base && lo' == l' && hi' == h' && decide (ty' = pageRef) &&
+      first != second && len != len' && lo != lo' && hi != hi' && i != j &&
+      q.through == some second && q.path == [.index j]
+  | _ => false
+
+#guard twoRuns
 
 end RangeElements
