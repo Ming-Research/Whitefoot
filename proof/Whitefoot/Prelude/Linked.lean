@@ -590,6 +590,28 @@ private theorem mapM_at {α β : Type} {g : α → Option β} : ∀ {xs : List �
       exact ⟨x, rfl, hz⟩
     | succ i => exact ih hzs i y hy
 
+/-- Invert a table lookup at its actual index, before renaming. -/
+theorem linkDefinitions_at {inv : Inventory} {inputs : Inputs} {apps : List Application}
+    {enter resume : Nat → P} {defs : List (Definition P)}
+    (h : linkDefinitions inv inputs apps enter resume = some defs)
+    {i : Nat} {d : Definition P} (hd : defs[i]? = some d) :
+    ∃ (app : Application) (selected : Specialization) (orig : Definition P),
+      apps[i]? = some app ∧ specializationOf app.name app.types app.consts inv = some selected ∧
+      supply { L3.actualCells inv L3.segmentsLengths with entryOrder := inputs.maps.releases }
+        inputs selected.fn app.types selected.consts (enter i) (resume i) = some orig ∧
+      d = { orig with fn := { orig.fn with name := app.id } } := by
+  unfold linkDefinitions at h
+  obtain ⟨_, _, linked⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨⟨app, k⟩, at_, made⟩ := mapM_at linked i d hd
+  rw [List.getElem?_zipIdx] at at_
+  obtain ⟨_, found, eq⟩ := Option.map_eq_some_iff.mp at_
+  have pos : k = i := by simpa using (congrArg Prod.snd eq).symm
+  have index := found.trans (congrArg some (congrArg Prod.fst eq))
+  subst pos
+  obtain ⟨selected, chose, made⟩ := Option.bind_eq_some_iff.mp made
+  obtain ⟨d', built, made⟩ := Option.bind_eq_some_iff.mp made
+  exact ⟨app, selected, d', index, chose, built, (Option.some.inj made).symm⟩
+
 /-- Recover the selected declaration and the row builder before the
 linker renamed the definition. The index is the one in the call point. -/
 theorem linkedDefinition {inv : Inventory} {inputs : Inputs} {start : P} {apps : List Application}
@@ -602,19 +624,9 @@ theorem linkedDefinition {inv : Inventory} {inputs : Inputs} {start : P} {apps :
         inputs selected.fn app.types selected.consts (.enter i) (.resume i) = some orig ∧
       d = { orig with fn := { orig.fn with name := app.id } } := by
   unfold LinkedCode.ofInstances at h
-  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
-  obtain ⟨ds, linked, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨_, linked, h⟩ := Option.bind_eq_some_iff.mp h
   cases Option.some.inj h
-  have hd : ds[i]? = some d := hd
-  obtain ⟨⟨app, k⟩, at_, made⟩ := mapM_at linked i d hd
-  rw [List.getElem?_zipIdx] at at_
-  obtain ⟨_, found, eq⟩ := Option.map_eq_some_iff.mp at_
-  have pos : k = i := by simpa using (congrArg Prod.snd eq).symm
-  have index := found.trans (congrArg some (congrArg Prod.fst eq))
-  subst pos
-  obtain ⟨selected, chose, made⟩ := Option.bind_eq_some_iff.mp made
-  obtain ⟨d', built, made⟩ := Option.bind_eq_some_iff.mp made
-  exact ⟨app, selected, d', index, chose, built, (Option.some.inj made).symm⟩
+  exact linkDefinitions_at linked hd
 
 private theorem linked_stays {inv : Inventory} {inputs : Inputs} {start : P} {apps : List Application}
     {source : List (Definition (CallPoint P)) → P → ActId → Row (CallPoint P)} {code : LinkedCode P}

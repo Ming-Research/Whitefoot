@@ -372,6 +372,17 @@ structure Application where
   types : List Ty
   consts : List CArg := []
 
+/-- Both representations of a linked point select and rename the same
+instances. Only the addresses passed to the row builders differ. -/
+def linkDefinitions (inv : Inventory) (inputs : Inputs) (instances : List Application)
+    (enter resume : Nat → P) : Option (List (Definition P)) := do
+  guard (instances.map (·.id)).Nodup
+  let tc := { L3.actualCells inv L3.segmentsLengths with entryOrder := inputs.maps.releases }
+  instances.zipIdx.mapM fun (app, i) => do
+    let selected ← specializationOf app.name app.types app.consts inv
+    let d ← supply tc inputs selected.fn app.types selected.consts (enter i) (resume i)
+    return { d with fn := { d.fn with name := app.id } }
+
 /-- L6 names concrete instances separately. The resolved instance name
 is assigned after dispatch on the PRE-1 identity. A failed resolution or
 ambiguous instance name is a link failure, before the machine starts. -/
@@ -379,12 +390,7 @@ def LinkedCode.ofInstances (inv : Inventory) (inputs : Inputs) (start : P)
     (instances : List Application)
     (source : List (Definition (CallPoint P)) → P → ActId → Row (CallPoint P)) :
     Option (LinkedCode P) := do
-  guard (instances.map (·.id)).Nodup
-  let tc := { L3.actualCells inv L3.segmentsLengths with entryOrder := inputs.maps.releases }
-  let definitions ← instances.zipIdx.mapM fun (app, i) => do
-    let selected ← specializationOf app.name app.types app.consts inv
-    let d ← supply tc inputs selected.fn app.types selected.consts (CallPoint.enter (P := P) i) (.resume i)
-    return { d with fn := { d.fn with name := app.id } }
+  let definitions ← linkDefinitions inv inputs instances (CallPoint.enter (P := P)) CallPoint.resume
   return { start, source := source definitions, definitions }
 
 end Kernel.Prelude
