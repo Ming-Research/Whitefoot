@@ -242,12 +242,6 @@ theorem read_compared {m : Machine SourcePt} (h : LandsAt w permits src env star
   exact ⟨fn, j, b, node, e, fa, ws, cb, i, p.type, ts, at_, caller, atNode, last, called,
     callee, inBody, two, targets, own, read⟩
 
-/-- The physical history is authoritative until a transfer. For a replaced
-activation use its first ready history together with the selection proof
-over the entire actual suffix. -/
-def contractHistory (initial final : ActId) (first finish : History) : History :=
-  if final = initial then finish else first
-
 /-- A read is tied to the call's own entry and the execution that ends it.
 The last activation may have received different targets for the same name. -/
 theorem read_passed {m : Machine SourcePt} (h : LandsAt w permits src env start received m)

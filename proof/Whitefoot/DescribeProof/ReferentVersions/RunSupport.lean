@@ -104,7 +104,7 @@ theorem returned_support {ms : List (Machine SourcePt)} (trace : R.Traced src s 
   obtain ⟨_, ⟨v, given, cover, _⟩, _⟩ := some_
   obtain ⟨edge, formed, call⟩ := call_transfer h.accepts h.reads into state
   have known := (known_along (post := []) h hg (by rw [List.append_nil]; exact edge) name).2
-  obtain ⟨kept, place, _⟩ := (ret v given cover).1.1
+  obtain ⟨kept, place, _⟩ : a1.sameBut a2 := (ret v given cover).1.1
   exact listed_support h row (((begins st state).acts h.laws formed known taken ⟨v, given⟩).called h.laws call kept place)
     hg name listed (fills_at fills h.accepts h.reads h.laws hg name
       (.returned s act state trace ended into taken ret entry posts invs) listed)
@@ -239,7 +239,7 @@ theorem returned_back {ms : List (Machine SourcePt)} (trace : R.Traced src s act
   obtain ⟨_, ⟨v, given, cover, _⟩, _⟩ := (unplaced_kept rest some_).1
   obtain ⟨edge, formed, call⟩ := call_transfer h.accepts h.reads into state
   have known := (known_along (post := []) h hg (by rw [List.append_nil]; exact edge) name).2
-  obtain ⟨kept, place, _⟩ := (ret v given cover).1.1
+  obtain ⟨kept, place, _⟩ : a1.sameBut a2 := (ret v given cover).1.1
   have S := ((begins st state).acts h.laws formed known taken ⟨v, given⟩).called h.laws call kept place
   exact listed_back (post := []) h covered hg name S (by rw [List.append_nil]; exact listed) (by
     rw [List.append_nil]

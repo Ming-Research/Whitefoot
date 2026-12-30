@@ -165,15 +165,12 @@ theorem passed_at_view {m : Machine SourcePt} (h : LandsAt w permits src env sta
 callee's body ended. -/
 theorem passed_at_return {m : Machine SourcePt} (h : LandsAt w permits src env start received m)
     (code : CodeFormed (R.setting src) (R.symbolic src) (R.derives src)) {prior : List (Machine SourcePt)}
-    (ex : Execution (R.started src start received) env (m :: prior))
-    (direct : ∀ k l, (k :: l) <:+ prior → CallWrites.Direct (R.started src start received) env k) :
+    (ex : Execution (R.started src start received) env (m :: prior)) :
     PassedAtReturn R src (fun pt fn => R.InSource src pt ∨ R.declaration src fn = none) prior := by
   intro s act made earlier g strand store events entry passed dests resume row q before after info st a1 a2 inputs args
     params v into undeclared state _ given hv covers ret k rs atEnd ends atEntry history same
-  have eq := direct_act h ex direct row ends
-  rw [eq] at atEntry
   have view := passed_at_view h code ex row into undeclared state given hv covers ret ends atEntry
-    (a2 := a2) (fun _ _ => by rw [contractHistory, ite_eq_left eq]; exact history) same
+    (a2 := a2) history same
   intro c tag hs u hu early sel e he name refers
   exact (view c tag hs u hu early sel e he name refers).1
 
@@ -184,9 +181,8 @@ ended. -/
 theorem returnsReadThere : ReturnsReadThere := by
   intro covered formed _ _ _ R w permits src env start received h free m prior so
   have code := formed R src h.accepts h.reads
-  refine ClauseReads.returnReads_of_passed h.reads h.laws code so.execution so.calls ?_
-    (ClauseReads.passed_at_return (h.lands free so.execution) code so.execution
-      (ClauseReads.direct_before (h.lands free so.execution) covered so)) (fun _ _ none_ => .inr none_)
+  refine ClauseReads.returnReads_of_passed h.reads h.laws code so.execution (h.lands free so.execution) covered so ?_
+    (ClauseReads.passed_at_return (h.lands free so.execution) code so.execution) (fun _ _ none_ => .inr none_)
   intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ undeclared same declared
   rw [same, undeclared] at declared
   cases declared

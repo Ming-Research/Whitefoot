@@ -19,7 +19,7 @@ structure EntryReads (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     ∀ u ∈ entryUses (R.setting src) sig, u.available (R.setting src) (entryFrame (R.setting src) sig a)
 
 /-- At a call's return what the clauses its continuation adds read is
-available, in the store of the machine in which the call ended (`CallEnds`) and
+available before any postcondition is assumed, in the store of the machine in which the call ended (`CallEnds`) and
 the history of the one it goes on from (`Control.goesOnFrom`): the same but at
 a join, where no clause reads through a reference. At another machine the
 reference a clause reads through may be no longer valid, or not yet made. The
@@ -49,8 +49,6 @@ structure ReturnReadsOf (R : Reader) (src : SourceProgram) (of : String → Prop
     (∃ atEnd, CallEnds R src (m :: prior) s made earlier g store events params atEnd c ∧
       a2.history = R.history src (c.goesOnFrom made atEnd).trace ∧
       ∀ e ∈ params, info.readsThrough e.name → ∀ p ∈ heldPlaces e.held, a2.store.get? p = atEnd.store.get? p) →
-    PostconditionsAtReturn (R.setting src) info
-      (returnFrame (R.setting src) params result a1.store a2.store a2.history) →
     ∀ s tag, (s, tag) ∈ info.returnClauses → ∀ u ∈ s.readUses,
       u.available (R.setting src) (returnFrame (R.setting src) params result a1.store a2.store a2.history)
 

@@ -468,15 +468,16 @@ theorem return_points {w : Witness R} {permits : HostPermits} {received : start.
       (ih S at_) v hv cv
     obtain ⟨A, al, kept⟩ := survives_call ways trace actual ended into at_ hv cv startAt
     obtain ⟨callBack, given⟩ := returned v hv cv
+    have same : a1.sameBut a2 := callBack.1
     have valid := validity s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken v hv cv
-    refine ⟨?_, fun hp => typed_call laws grown call keeps (kept.typed cv al callBack.1.2.1 valid hp)⟩
+    refine ⟨?_, fun hp => typed_call laws grown call keeps (kept.typed cv al same.2.1 valid hp)⟩
     have empty := resume s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken
       params result view v u A hv callBack given entry cv al keeps hu cu
-    have restored := restore_places grown cv al callBack.1.1 callBack.1.2.1 valid kept empty
+    have restored := restore_places grown cv al same.1 same.2.1 valid kept empty
       (fun r x z g root place before still content =>
         (ways.returns s act p q a a1 a2 b inputs args out trace actual ended pre info post S into at_
           v hv cv r x z g root place before still content).2.2)
-    exact ⟨_, alive_call laws grown call keeps (cu.1.trans (callBack.1.2.2.1.trans cv.1.symm))
-      (cu.2.1.trans (callBack.1.2.1.trans cv.2.1.symm)) restored⟩
+    exact ⟨_, alive_call laws grown call keeps (cu.1.trans (same.2.2.1.trans cv.1.symm))
+      (cu.2.1.trans (same.2.1.trans cv.2.1.symm)) restored⟩
 
 end Kernel.DescribeProof.HeldReferences

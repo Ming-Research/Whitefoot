@@ -26,7 +26,8 @@ theorem returned_entry {R : Reader} {w : Witness R} {permits : HostPermits} {src
     (returns : FrameReturns R src prior s under n later k rs atEnd) (after : earlier.length < later.length)
     (frames : under.frames = k :: below :: callers) (waits : below.act = g.act) :
     ∃ next f, (next :: made :: earlier) <:+ (n :: later) ∧ Ready next s f ∧ f.point = entry ∧
-      f.act = k.act ∧ ¬ FrameStep.Allocated made f.act ∧ Bound next store f.act passed ∧
+      f.act = k.act ∧ f.act = (g.origin, (made.counts g.origin).acts) ∧
+      ¬ FrameStep.Allocated made f.act ∧ Bound next store f.act passed ∧
       ∀ u l, (next :: made :: earlier) <:+ (u :: l) → (u :: l) <:+ (n :: later) →
         ∃ y ∈ u.strands, ∃ j ∈ y.frames, j.act = f.act := by
   letI := R.bodyTypes src
@@ -95,7 +96,7 @@ theorem returned_entry {R : Reader} {w : Witness R} {permits : HostPermits} {src
     cases none_.symm.trans node.body)
   obtain ⟨isLast, _⟩ := Returns.waiting_top fixed lastOwned lastRun
     ⟨below, callers, frames, { g with point := resume }, List.mem_cons_self, waits⟩
-  refine ⟨next, f, segment.starts, ClauseReads.ready_of_running firstRun, rfl, isLast.symm, fresh, bound, ?_⟩
+  refine ⟨next, f, segment.starts, ClauseReads.ready_of_running firstRun, rfl, isLast.symm, rfl, fresh, bound, ?_⟩
   intro u l earlierSub sub
   obtain ⟨upto, turn⟩ := at_ u l sub
   have lo : (made :: earlier).length ≤ l.length := Nat.le_of_succ_le_succ earlierSub.length_le

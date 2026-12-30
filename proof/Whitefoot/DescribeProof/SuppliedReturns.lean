@@ -49,11 +49,15 @@ theorem passed_at_body : RowsPassArguments → EntryArgumentsApart →
   have code := formed R src h.accepts h.reads
   have lands := h.lands free so.execution
   by_cases inside : R.InSource src entry
-  · exact passed_at_return lands code so.execution (direct_before lands covered so)
+  · exact passed_at_return lands code so.execution
       s act made earlier g strand store events entry passed dests resume row q before after info st a1 a2 inputs args
       params v into (.inl inside) state traced given hv cov ret k rs atEnd ends atEntry history same c tag hs u hu early sel e he name refers
   obtain ⟨under, n, later, below, callers, returns, lt, frames, waits⟩ := ends.returns
-  obtain ⟨next, f, sub, ready, rfl, eq, fresh, bound, stays⟩ := returned_entry h free inside so row returns lt frames waits
+  obtain ⟨next, f, sub, ready, rfl, eq, initial, fresh, bound, stays⟩ := returned_entry h free inside so row returns lt frames waits
+  have finalAct := eq.symm.trans initial
+  have physical := history next (sub.trans returns.before)
+  rw [contractHistory, ite_eq_left finalAct] at physical
+  rw [← finalAct] at atEntry
   have madeSo := soFar_before so row.before
   have nextSo := soFar_before so (sub.trans returns.before)
   have lastSo := soFar_before so returns.before
@@ -124,7 +128,7 @@ theorem passed_at_body : RowsPassArguments → EntryArgumentsApart →
   obtain ⟨_, typedAt, kept⟩ := gives.references v hv cov e.name y e.held e.ty rty refs one.content one.type referent
   obtain ⟨p, capture⟩ := typedAt sig signed.signature
   refine passed_of_capture (mode := sig.ranges.lookup e.name) (q := p) h.laws h.reads.counts
-    (by rw [history, atEntry e he ref]; exact valid) referent ?_ counted
+    (by rw [physical, atEntry e he ref]; exact valid) referent ?_ counted
   cases early with
   | true => exact EntryFrame.captured_agree (fun x hx => (kept x hx).symm) capture
   | false =>
@@ -138,7 +142,8 @@ end ClauseReads
 two histories used for the definition's own references. -/
 theorem suppliedReturnsReadThere : SuppliedReturnsReadThere := by
   intro passes apart _ covered formed typed others rows ways references R w permits src env start received h free m prior so
-  exact ⟨ClauseReads.returnReads_of_passed h.reads h.laws (formed R src h.accepts h.reads) so.execution so.calls
+  exact ⟨ClauseReads.returnReads_of_passed h.reads h.laws (formed R src h.accepts h.reads) so.execution
+    (h.lands free so.execution) covered so
     (ClauseReads.hostReadsValues h free so.execution _)
     (ClauseReads.passed_at_body passes apart covered formed typed others rows ways references R w permits src env start
       received h free m prior so) (fun _ _ _ => trivial),
