@@ -58,3 +58,57 @@ theorem power_operand (t : IntTy) (right : OperandAt fr lay env b y) :
 #print axioms quotient_value
 
 end Kernel.QuotientProof
+
+namespace Kernel.QuotientProof
+
+/-- Local evidence for the exact occurrence after interval refinement.
+Its arguments and result are those used by the scalar table. -/
+structure Application (op : Op) (row : ScalarRow) (ctx : FactCtx) (vs : List Owned)
+    (rt : Ty) (z : Owned) : Prop where
+  selected : op.select? (Inventory.of []) [] ctx.targs ctx.tys = some (row, rt)
+  admitted : ctx.Admits vs
+  typed : OperandsTyped (Inventory.of []) ctx.tys vs
+  evaluated : row.eval op ctx.targs vs = some z
+
+theorem Application.holds {op : Op} {row : ScalarRow} {ctx : FactCtx} {vs : List Owned}
+    {rt : Ty} {z : Owned} (run : Application op row ctx vs rt z) (lay : Layouts)
+    {fact : ResultFact} (mem : fact ∈ row.stepFacts op ctx) :
+    fact.Holds (Inventory.of []) [] lay (appEnv ctx.tys vs rt z) :=
+  resultFactsSound _ _ _ _ _ _ lay ctx _ _ run.selected rfl rfl run.admitted run.typed run.evaluated fact mem
+
+theorem checked_remainder_at {src : Source} {fr : RelFrame (siteRelSetting src)} {lay : Layouts}
+    {ctx : FactCtx} {vs : List Owned} {rt : Ty} {z : Owned} {a b : Term}
+    {occ : Occurrence} {v : String} {c : RangeClause} {route : Option (String × String)}
+    (run : Application .remChecked rowCheckedDiv ctx vs rt (okValue z))
+    (ha : Argument a) (hb : Argument b)
+    (left : OperandAt fr lay (okEnv (appEnv ctx.tys vs rt (okValue z)) z) a (tOpd 0))
+    (right : OperandAt fr lay (okEnv (appEnv ctx.tys vs rt (okValue z)) z) b (tOpd 1))
+    (mem : (Stated.range c, route) ∈ (rowCheckedDiv.stepFacts .remChecked ctx).flatMap
+      (resultClauses occ v [a, b] [] false)) (bound : c.binders ≠ []) :
+    route = some (v, "Ok") ∧ holdsRange _ fr c := by
+  obtain ⟨source, eq, routed⟩ := checked_remainder_source occ ctx v a b mem bound
+  have table := run.holds lay source
+  rw [eq]
+  exact ⟨routed, nested_holds (divisor := tOpd 1) (table z rfl) ha hb left.value right.value
+    (quotient_value left right)⟩
+
+theorem shifted_at {src : Source} {fr : RelFrame (siteRelSetting src)} {lay : Layouts}
+    {ctx : FactCtx} {vs : List Owned} {rt : Ty} {z : Owned} {a b : Term}
+    {occ : Occurrence} {v : String} {c : RangeClause} {route : Option (String × String)}
+    (run : Application .ishr rowIshr ctx vs rt z)
+    (ha : Argument a) (hb : Argument b)
+    (left : OperandAt fr lay (appEnv ctx.tys vs rt z) a (tOpd 0))
+    (right : OperandAt fr lay (appEnv ctx.tys vs rt z) b (tOpd 1))
+    (mem : (Stated.range c, route) ∈ (rowIshr.stepFacts .ishr ctx).flatMap
+      (resultClauses occ v [a, b] [] false)) (bound : c.binders ≠ []) :
+    route = none ∧ holdsRange _ fr c := by
+  obtain ⟨t, _, _, source, eq, routed⟩ := shifted_source occ ctx v a b mem bound
+  have divisor := power_operand t right
+  rw [eq]
+  exact ⟨routed, shift_holds t (run.holds lay source) ha hb left.value divisor.value
+    (quotient_value left divisor)⟩
+
+#print axioms checked_remainder_at
+#print axioms shifted_at
+
+end Kernel.QuotientProof

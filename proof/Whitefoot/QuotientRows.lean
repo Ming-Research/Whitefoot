@@ -103,7 +103,7 @@ private theorem from_div {ctx : FactCtx} {f : ResultFact} (mem : f ∈ divFacts 
     · cases const
   · cases rest
 
-private def remFamily : ResultFact :=
+def remFamily : ResultFact :=
   (ResultFact.family division).substMany [("r", quotient (tOpd 0) (tOpd 1))]
 
 private theorem from_rem {ctx : FactCtx} {f : ResultFact} (mem : f ∈ remFacts ctx)
@@ -134,7 +134,7 @@ private theorem no_left_shift {ctx : FactCtx} {f : ResultFact}
     exact no_hull hg
   · cases mem
 
-private def shiftFamily (t : IntTy) : ResultFact :=
+def shiftFamily (t : IntTy) : ResultFact :=
   (ResultFact.family division).substMany
     [("r", quotient (tOpd 0) (power t (tOpd 1))), ("b", power t (tOpd 1))]
 
@@ -176,26 +176,43 @@ private theorem from_checked {op : Op} {ctx : FactCtx} {f : ResultFact}
 
 variable {c : RangeClause} {route : Option (String × String)}
 
-theorem checked_remainder (occ : Occurrence) (ctx : FactCtx) (v : String) (a b : Term)
+theorem checked_remainder_source (occ : Occurrence) (ctx : FactCtx) (v : String) (a b : Term)
     (mem : (Stated.range c, route) ∈ (rowCheckedDiv.stepFacts .remChecked ctx).flatMap
       (resultClauses occ v [a, b] [] false)) (bound : c.binders ≠ []) :
+    .onOk remFamily ∈ rowCheckedDiv.stepFacts .remChecked ctx ∧
     c = clause a b (quotient a b) ∧ route = some (v, "Ok") := by
   obtain ⟨f, hf, yes, hit⟩ := original mem bound
   obtain ⟨g, hg, flag, rfl⟩ := from_checked (op := .remChecked) (ctx := ctx) hf yes
-  rw [from_rem (ctx := ctx) hg flag] at hit
+  rw [from_rem (ctx := ctx) hg flag] at hit hf
+  refine ⟨List.mem_append_left _ hf, ?_⟩
   change (Stated.range c, route) ∈ [(Stated.range (clause a b (quotient a b)), some (v, "Ok"))] at hit
   simpa using List.mem_singleton.mp hit
+
+theorem checked_remainder (occ : Occurrence) (ctx : FactCtx) (v : String) (a b : Term)
+    (mem : (Stated.range c, route) ∈ (rowCheckedDiv.stepFacts .remChecked ctx).flatMap
+      (resultClauses occ v [a, b] [] false)) (bound : c.binders ≠ []) :
+    c = clause a b (quotient a b) ∧ route = some (v, "Ok") :=
+  (checked_remainder_source occ ctx v a b mem bound).2
+
+theorem shifted_source (occ : Occurrence) (ctx : FactCtx) (v : String) (a b : Term)
+    (mem : (Stated.range c, route) ∈ (rowIshr.stepFacts .ishr ctx).flatMap
+      (resultClauses occ v [a, b] [] false)) (bound : c.binders ≠ []) :
+    ∃ t, ctx.intTy? = some t ∧ t.signed = false ∧
+      shiftFamily t ∈ rowIshr.stepFacts .ishr ctx ∧
+      c = clause a (power t b) (quotient a (power t b)) ∧ route = none := by
+  obtain ⟨f, hf, yes, hit⟩ := original mem bound
+  obtain ⟨t, ty, unsigned, rfl⟩ := from_shift (ctx := ctx) hf yes
+  unfold shiftFamily at hit
+  rw [shift_clauses] at hit
+  exact ⟨t, ty, unsigned, List.mem_append_left _ hf, by simpa using List.mem_singleton.mp hit⟩
 
 theorem shifted (occ : Occurrence) (ctx : FactCtx) (v : String) (a b : Term)
     (mem : (Stated.range c, route) ∈ (rowIshr.stepFacts .ishr ctx).flatMap
       (resultClauses occ v [a, b] [] false)) (bound : c.binders ≠ []) :
     ∃ t, ctx.intTy? = some t ∧ t.signed = false ∧
       c = clause a (power t b) (quotient a (power t b)) ∧ route = none := by
-  obtain ⟨f, hf, yes, hit⟩ := original mem bound
-  obtain ⟨t, ty, unsigned, rfl⟩ := from_shift (ctx := ctx) hf yes
-  unfold shiftFamily at hit
-  rw [shift_clauses] at hit
-  exact ⟨t, ty, unsigned, by simpa using List.mem_singleton.mp hit⟩
+  obtain ⟨t, ty, unsigned, _, rest⟩ := shifted_source occ ctx v a b mem bound
+  exact ⟨t, ty, unsigned, rest⟩
 
 #print axioms checked_remainder
 #print axioms shifted
