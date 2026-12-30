@@ -1650,6 +1650,7 @@ import Whitefoot.ReferenceControls
 import Whitefoot.ReferenceReceiver
 import Whitefoot.ReferenceExits
 import Whitefoot.ReferenceRoots
+import Whitefoot.ReferenceCleanup
 import Whitefoot.StatementCover
 import Whitefoot.CalleeCover
 import Whitefoot.CellStatements
