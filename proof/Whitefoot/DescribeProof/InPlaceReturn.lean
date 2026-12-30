@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Forms.Returning.Successor
 import Whitefoot.DescribeProof.InPlaceExit
 import Whitefoot.DescribeProof.InPlaceBinding
 
@@ -121,6 +122,115 @@ theorem deferred_written {act : ActId} {reach : StrandReach} {u store : Store}
           refine ⟨⟨4, ?_⟩, write _ ran⟩
           rw [release_empty each pt act, named, phase] at release
           simp only [leavesVia, phase, routeReturn, atomic, starts, release, Bool.false_eq_true, ↓reduceIte]
+
+/-- Every release from a source binding misses a reserved slot. The
+concrete activation matters for the places, even though the names are
+selected using the symbolic activation. -/
+theorem reserved_after_release (each : ReleasesEach prm) (at_ : SourcePt) (act : ActId)
+    {gone : List String} (names : NamesOf OpenName gone) {name : String} (reserved : ¬ OpenName name)
+    (store : Store) :
+    (store.emptied ((prm.release at_ act gone).map (·.1))).get? (Place.binding act name) =
+      store.get? (Place.binding act name) := by
+  rw [each.places]
+  apply emptied_apart
+  intro p mem
+  obtain ⟨x, released, rfl⟩ := List.mem_map.1 mem
+  obtain ⟨_, walks⟩ := each at_
+  rw [releasedRoots_filter walks] at released
+  apply ov_overlaps_of_root
+  intro eq
+  exact reserved ((Root.binding.inj eq).2 ▸ names x (List.mem_filter.1 released).1)
+
+/-- At phase zero the ordinary cleanup and the edge to atomic completion
+release only source bindings. The child wait issues no releases. -/
+private theorem deferred_scope {act : ActId} {v : Owned}
+    (names : FnNames fn) (phase : pt.phase = 0) :
+    RowFinishes (fun c => ∀ gone rel q, c = .scopeExit gone rel q →
+      NamesOf OpenName gone ∧ ∃ at_, rel = prm.release at_ act gone)
+      (returningRow prm src fn pt act stmt [.owned v]) := by
+  unfold returningRow routeReturn
+  split
+  · exact .outside _
+  split
+  · apply RowFinishes.of_writeAll
+    rw [ite_eq_right (by simp [phase])]
+    unfold edge
+    simp only [Option.map_some]
+    cases dest : throughCompletion fn.body pt.pos pt.phase ((pt.pos, 12), []) with
+    | mk point passed =>
+      obtain ⟨pos, ph⟩ := point
+      dsimp only
+      split
+      · exact .finish _ (fun _ _ _ eq => nomatch eq)
+      · refine .finish _ ?_
+        intro gone rel q eq
+        cases eq
+        refine ⟨fun x mem => ?_, _, rfl⟩
+        exact (SourceNames.leaving_source names x mem).resolve_left List.not_mem_nil
+  · split
+    · exact RowFinishes.of_writeAll (.finish _ (fun _ _ _ eq => nomatch eq))
+    · split
+      · exact .finish _ (fun _ _ _ eq => nomatch eq)
+      · apply RowFinishes.of_writeAll
+        refine .finish _ ?_
+        intro gone rel q eq
+        cases eq
+        refine ⟨fun x mem => ?_, pt, rfl⟩
+        have empty : takenAt prm src pt.fn fn.body stmt pt.pos pt.phase = [] := by simp [takenAt, phase]
+        rw [empty, phase] at mem
+        simp only [returnScope, List.nil_append] at mem
+        exact SourceNames.pointScope_plain names pt.pos 0 x (List.mem_filter.1 mem).1
+
+/-- Compare the populated slot after the releases of the actual control.
+The store equality supplied by the step is independent of the call edge. -/
+theorem deferred_after_releases {act : ActId} {reach : StrandReach} {u store : Store}
+    {own events : List RowEvent} {v : Owned} {ctl : Control SourcePt}
+    (each : ReleasesEach prm) (names : FnNames fn) (named : pt.fn = fn.name)
+    (plain : reach.redirect = []) (phase : pt.phase = 0) (later : ∀ rs, ctl ≠ .ret rs)
+    (ran : execRow reach (returningRow prm src fn pt act stmt [.owned v]) u own = .ok store events ctl) :
+    (storeAfterReleases store ctl).get? (returnedSlot act pt.pos 0) = some (.owned v) := by
+  have written := (deferred_written each named plain phase later ran).2
+  have scope := own_execRow_finishes reach (deferred_scope names phase) ran
+  cases ctl <;> try exact written
+  case scopeExit gone rel q =>
+    obtain ⟨open_, at_, rfl⟩ := scope gone rel q rfl
+    exact (reserved_after_release each at_ act open_ (name := hiddenName s!"ret{0}" pt.pos)
+      (hidden_reserved (w := "#ret") (by decide +kernel) (by decide +kernel) pt.pos) store).trans written
+
+/-- The saved value is still present at the ready frame. The intermediate
+machine may have work pending, so compare its emptied store. -/
+theorem deferred_at_ready {R : Reader} {w : Witness R} {permits : HostPermits} {source : SourceProgram}
+    {env : Env} {start : EntryStart} {received : start.Formed}
+    (h : DescribePremises w permits source env start received)
+    (free : RaceFreeRuns (R.started source start received) env)
+    {m made n : Machine SourcePt} {prior earlier : List (Machine SourcePt)}
+    (ex : Execution (R.started source start received) env (m :: prior))
+    {s : StrandId} {f g : Frame SourcePt} {strand st : Strand SourcePt}
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    {store u : Store} {events own : List RowEvent} {ctl : Control SourcePt}
+    (row : CallRow R source prior s f.readAct made earlier g strand store events ctl)
+    {s0 : Tree} {initial : State (R.setting source)} {inputs : SValuation → Prop}
+    (here : Here R source made earlier s g strand fn s0 initial inputs)
+    {roots : List String} {dst : SourcePt} (leads : Leads [] roots dst ctl)
+    (sub : (n :: made :: earlier) <:+ (m :: prior))
+    (step : stepBy (R.started source start received) env made s = some n)
+    (found : n.strand? s = some st)
+    (phase : g.point.phase = 0) {v : Owned}
+    (ran : execRow strand.reach
+      (returningRow (R.params source) (R.source source) fn g.point g.readAct stmt [.owned v]) u own =
+        .ok store events ctl) :
+    f.point = dst ∧ m.store.get? (returnedSlot f.readAct g.point.pos 0) = some (.owned v) := by
+  obtain ⟨point, same⟩ := operation_slots_since h free ex ready arrives row leads sub step found
+  have reach := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons _ _)))
+  have recording := ExitHistory.recording (h.runsAt free reach).source
+  have after := leads.store (R := R) (src := source) recording row.ready row.running here.reach_plain
+    row.row ((stepBy_started (R.started source start received) env made s).trans step) found
+  have later : ∀ rs, ctl ≠ .ret rs := by
+    rcases leads with ⟨rfl | rfl, _⟩ | ⟨_, rfl⟩ <;> intro rs <;> nofun
+  refine ⟨point, (same (hiddenName s!"ret{0}" g.point.pos)).trans ?_⟩
+  rw [after]
+  exact deferred_after_releases h.reads.places.releases (h.contexts.names.source _ here.mem)
+    here.named here.reach_plain phase later ran
 
 def returnRest (σ : StateSetting) (prm : RowParams) (fn : SourceFn) (pt : SourcePt) (stmt : Tree)
     (phase : Nat) : List (Act σ) :=
