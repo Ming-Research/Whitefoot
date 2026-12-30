@@ -30,14 +30,23 @@ variable {σ : StateSetting} {source : Source} {prm : RowParams} {sp : SourceSta
   {bound : List (String × Owned)} {fn : SourceFn} {pt : SourcePt} {s0 s e : Tree} {rd : ActReads σ}
   {written : Tree → Tree}
 
+/-- A join can separate the statement's rewrite from the row that evaluates
+its operands. The rewrite still uses the original part move. -/
+def Rewritten (fn : SourceFn) (pt : SourcePt) (s0 s : Tree) : Prop :=
+  partMove? (scopeAt fn pt.pos) s0.stmt = none ∧ s = s0.stmt ∨
+    ∃ m, partMove? (scopeAt fn pt.pos) s0.stmt = some m ∧ s = m.stmt
+
+private theorem rewritten_of_row (h : Rowed fn pt s0 s) : Rewritten fn pt s0 s :=
+  Or.imp And.right And.right h
+
 /-- The statement a row carries out is the source's, once the held values' moves
 are written back. -/
-theorem rowed_back (reads : StateReading source prm sp bound) (hf : fn ∈ source.fns)
+theorem rewritten_back (reads : StateReading source prm sp bound) (hf : fn ∈ source.fns)
     (stands : stmtAt fn.body pt.pos = some s0) (stage : listStage? prm source fn.name s0.stmt pt.phase = none)
-    (rowed : Rowed fn pt s0 s) (named : NamedAt fn pt s0 rd written) (at_ : RowCall s e) :
+    (rowed : Rewritten fn pt s0 s) (named : NamedAt fn pt s0 rd written) (at_ : RowCall s e) :
     ∃ m : PartMove, HeldAtoms m.held ∧ (∀ t, written t = m.written t) ∧ s.prod = s0.stmt.prod ∧
       s0.stmt.kids = s.kids.map m.written := by
-  rcases rowed with ⟨_, none_, rfl⟩ | ⟨_, m, moved, rfl⟩
+  rcases rowed with ⟨none_, rfl⟩ | ⟨m, moved, rfl⟩
   · have own : ∀ t, (PartMove.mk [] [] s0).written t = t := written_none rfl
     rcases named with ⟨_, _, rfl⟩ | ⟨m, some_, _⟩
     · exact ⟨⟨[], [], s0⟩, .nil, fun t => (own t).symm, rfl, (List.map_id'' own _).symm⟩
@@ -77,6 +86,13 @@ theorem rowed_back (reads : StateReading source prm sp bound) (hf : fn ∈ sourc
           rw [is]
           decide
       rw [← kids_back other.1 other.2, whole]
+
+theorem rowed_back (reads : StateReading source prm sp bound) (hf : fn ∈ source.fns)
+    (stands : stmtAt fn.body pt.pos = some s0) (stage : listStage? prm source fn.name s0.stmt pt.phase = none)
+    (rowed : Rowed fn pt s0 s) (named : NamedAt fn pt s0 rd written) (at_ : RowCall s e) :
+    ∃ m : PartMove, HeldAtoms m.held ∧ (∀ t, written t = m.written t) ∧ s.prod = s0.stmt.prod ∧
+      s0.stmt.kids = s.kids.map m.written :=
+  rewritten_back reads hf stands stage (rewritten_of_row rowed) named at_
 
 /-- The call an expression of a row is, is a node of the statement's own. -/
 theorem call_own {m : PartMove} (R : RootTypes.Root s0.stmt) (atoms : HeldAtoms m.held) (prod : s.prod = s0.stmt.prod)
@@ -154,11 +170,11 @@ theorem call_own {m : PartMove} (R : RootTypes.Root s0.stmt) (atoms : HeldAtoms 
     exact ⟨isExpr, inner (direct _ mem (.inl isExpr)) isExpr call⟩
 
 /-- The reading types the call the row of a statement makes. -/
-theorem call_inside (reads : StateReading source prm sp bound) (hf : fn ∈ source.fns)
+theorem rewritten_inside (reads : StateReading source prm sp bound) (hf : fn ∈ source.fns)
     (stands : stmtAt fn.body pt.pos = some s0) (stage : listStage? prm source fn.name s0.stmt pt.phase = none)
-    (rowed : Rowed fn pt s0 s) (named : NamedAt fn pt s0 rd written) (at_ : RowCall s e) {ck : List Tree}
+    (rowed : Rewritten fn pt s0 s) (named : NamedAt fn pt s0 rd written) (at_ : RowCall s e) {ck : List Tree}
     (call : e.kids = [.node "call" ck]) : (pt.pos, written e) ∈ typedExprs fn := by
-  obtain ⟨m, atoms, back, prod, kids⟩ := rowed_back reads hf stands stage rowed named at_
+  obtain ⟨m, atoms, back, prod, kids⟩ := rewritten_back reads hf stands stage rowed named at_
   have derived := stmt_derived reads hf stands
   obtain ⟨other, node, is, own⟩ := call_own (RootTypes.root_of derived) atoms prod kids at_ call
   obtain ⟨ks, rfl⟩ := node_of is (by decide)
@@ -169,6 +185,12 @@ theorem call_inside (reads : StateReading source prm sp bound) (hf : fn ∈ sour
   rw [Listed.no_guard node (RootTypes.no_when derived other)]
   exact Listed.trees_atom own (.inr (written_prod atoms _))
 
+theorem call_inside (reads : StateReading source prm sp bound) (hf : fn ∈ source.fns)
+    (stands : stmtAt fn.body pt.pos = some s0) (stage : listStage? prm source fn.name s0.stmt pt.phase = none)
+    (rowed : Rowed fn pt s0 s) (named : NamedAt fn pt s0 rd written) (at_ : RowCall s e) {ck : List Tree}
+    (call : e.kids = [.node "call" ck]) : (pt.pos, written e) ∈ typedExprs fn :=
+  rewritten_inside reads hf stands stage (rewritten_of_row rowed) named at_ call
+
 end Trees
 
 /-! ## The row of the point -/
@@ -177,6 +199,30 @@ section Row
 
 variable {prm : RowParams} {src : Source} {fn : SourceFn} {p : SourcePt} {s0 s : Tree} {σ : StateSetting}
   {rd : ActReads σ} {written : Tree → Tree}
+
+/-- Reading an unstaged statement chooses exactly its original tree
+or its part-move rewrite, including at the successor of a join. -/
+theorem read_rewritten {pi : PosInfo} {names : List (String × String)} {fuel : Nat}
+    (stands : stmtAt fn.body p.pos = some s0) (info : posInfo fn p.pos = some pi)
+    (stage : listStage? prm src p.fn pi.stmt p.phase = none)
+    (reading : statementRead prm src fn p = some (s, names, fuel)) :
+    listStage? prm src p.fn s0.stmt p.phase = none ∧ Rewritten fn p s0 s := by
+  unfold statementRead at reading
+  simp only [info, Option.bind_eq_bind, Option.bind_some, stage] at reading
+  unfold posInfo at info
+  rw [stands] at info
+  have stmt : pi.stmt = s0.stmt := congrArg PosInfo.stmt (Option.some.inj info).symm
+  have scope : pi.scope = scopeAt fn p.pos := congrArg PosInfo.scope (Option.some.inj info).symm
+  rw [stmt] at stage reading
+  rw [scope] at reading
+  refine ⟨stage, ?_⟩
+  cases move : partMove? (scopeAt fn p.pos) s0.stmt with
+  | none =>
+    simp only [move, Option.pure_def, Option.some.injEq, Prod.mk.injEq] at reading
+    exact .inl ⟨move, reading.1.symm⟩
+  | some m =>
+    simp only [move, Option.pure_def, Option.some.injEq, Prod.mk.injEq] at reading
+    exact .inr ⟨m, move, reading.1.symm⟩
 
 /-- The row at the point of a statement is the first row of the tree the edges
 read, over the names they read by. -/

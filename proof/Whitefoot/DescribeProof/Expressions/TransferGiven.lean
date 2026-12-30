@@ -230,7 +230,8 @@ theorem transfer_taken (H : Known w permits src env start received m prior) (rea
     (state : R.stateAt src (SPt.of f.point) = some st)
     (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
     (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
-    (joinedInside : f.point.phase = 16 → (f.point.pos, written e) ∈ typedExprs fn)
+    (joinedRow : f.point.phase = 16 → ∃ s0, stmtAt fn.body f.point.pos = some s0 ∧
+      NamedAt fn f.point s0 rd written)
     {nm : String → String} {result site : String} (read : callInfoOf rd fuel dc nm result site = some (before, info))
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c)
     (evaluates : c.evaluatesArguments = true) :
@@ -238,9 +239,15 @@ theorem transfer_taken (H : Known w permits src env start received m prior) (rea
   obtain ⟨decl, callee, order, actual⟩ := declared_tail resolved
   obtain ⟨ck, kids, operands⟩ := transfer_operands actual
   have inside : (f.point.pos, written e) ∈ typedExprs fn := by
-    rcases phase with ⟨at_, _⟩ | ⟨joined, _⟩
+    rcases phase with ⟨at_, _⟩ | ⟨joined, pi, fuel', pos, stage, stmtRead⟩
     · exact at_.inside e ck (.returned kind sole) kids
-    · exact joinedInside joined
+    · obtain ⟨_, stmt, named⟩ := joinedRow joined
+      obtain ⟨unstaged, rewritten⟩ := CallPoints.read_rewritten stmt pos stage stmtRead
+      have name : fn.name = f.point.fn := by
+        unfold Source.fn? at fn_
+        exact eq_of_beq (List.find?_some fn_)
+      rw [← name] at unstaged
+      exact CallPoints.rewritten_inside H.base.reads hf stmt unstaged rewritten named (.returned kind sole) kids
   have typed := call_typed H.base.reads hf reading kids inside
   rw [← operands] at typed
   obtain ⟨pt, fuel', row⟩ :=
