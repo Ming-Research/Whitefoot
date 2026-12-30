@@ -1,6 +1,8 @@
 import Whitefoot.ConcurrencyProof.CellRows
 import Whitefoot.CallProof.CopyOrigins
 import Whitefoot.StateProof.Selections
+import Whitefoot.ConcurrencyProof.OneCell
+import Whitefoot.SourceCellHandles
 
 /-! # Locality and permissions for a reduction at a whole binding [WAIT-2]
 
@@ -13,6 +15,28 @@ namespace Kernel.CellTargetAccess
 
 variable {st : Strand SourcePt} {x : CellPart} {before s : Store}
   {act home : ActId} {name : String}
+
+/-- Recover the declaration at the actual part index, including the
+binding used by the launch, without rebuilding the list of sites. -/
+theorem selected {code : SiteCode} {r : StrandReach} {pt : SourcePt} {t : Store}
+    {es : List RowEvent} {ms : List (SourcePt × List (String × Held))}
+    {cells : List Cell} {next : SourcePt}
+    (row : execRow r (Code.rowAt code pt act) s [] = .ok t es (.overlap ms cells next))
+    (part : x.In cells) :
+    ∃ site d, code.siteAt pt = some site ∧
+      (site.cells code.base.params code.base.source)[x.index]? = some d ∧
+      x.cell = .binding (homeIn pt.inside act d.root) d.root ∧ x.sub = [] ∧
+      d.family = x.family ∧ d.how.family? = some x.family := by
+  obtain ⟨site, found, _, listed, _⟩ := SiteCode.launch_row row
+  subst cells
+  have one : OnePlaceCells (site.launchCells code.base.params code.base.source pt act) := by
+    intro cl mem
+    obtain ⟨_, _, rfl⟩ := List.mem_map.mp mem
+    rfl
+  obtain ⟨i, cl, at_, rfl⟩ := (CellPart.in_one one).mp part
+  rw [SourceSite.launchCells, List.getElem?_map] at at_
+  obtain ⟨d, decl, rfl⟩ := Option.map_eq_some_iff.mp at_
+  exact ⟨site, d, found, decl, rfl, rfl, rfl, SourceSite.cells_family (List.mem_of_getElem? decl)⟩
 
 /-- A member can name an outer binding through its saved argument. Only a
 miss needs this argument, and a local binding needs none. -/
@@ -97,6 +121,7 @@ theorem permissions {c : Started SiteCode} {env : Env} {m : Machine SourcePt}
     change s.root? (.binding b n) = some (.owned v) at got
     simp [got]
 
+#print axioms selected
 #print axioms permissions
 
 end Kernel.CellTargetAccess
