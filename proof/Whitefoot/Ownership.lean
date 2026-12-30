@@ -377,6 +377,7 @@ def Body.matchesPreparation (b : Body Ty) (expected : Option (List String)) (eve
   | none => events.all fun e => e.preparedName.isNone
   | some names => names.all b.isRef && events.map Ev.preparedName == names.map some
 
+omit [DecidableEq Ty] in
 theorem Body.ordinary_event {b : Body Ty} {events : List (Ev Ty)}
     (ordinary : b.matchesPreparation none events = true) {e : Ev Ty} (mem : e ∈ events) :
     e.preparedName = none := by
