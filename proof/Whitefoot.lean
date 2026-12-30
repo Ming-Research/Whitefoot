@@ -1706,6 +1706,7 @@ import Whitefoot.SourceCellHandles
 import Whitefoot.EntryHandleTypes
 import Whitefoot.EntryBindings
 import Whitefoot.EntryOccurrences
+import Whitefoot.EntrySelections
 import Whitefoot.CreationTypes
 import Whitefoot.RetainedHandles
 import Whitefoot.LiveRootTypes

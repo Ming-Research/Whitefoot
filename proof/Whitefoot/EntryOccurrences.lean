@@ -1,3 +1,4 @@
+import Whitefoot.ConcurrencyProof.MemberHandles
 import Whitefoot.EntryBindings
 import Whitefoot.EntryHandleTypes
 import Whitefoot.OwnProofs.CallFill
@@ -83,5 +84,32 @@ theorem handles {U : Type} {ps : List (String × U × Bool)}
     exact ⟨b, t, rfl, param, occurrence flag formed types (.arg arg) value⟩
   caller := fun x v mem => occurrence flag formed types (.caller mem) (typed.caller x v mem).1
   objects := fun i z get => occurrence flag formed types (.object get) (typed.objects i z get).1
+
+end Kernel.EntryBindings
+
+namespace Kernel.EntryBindings
+
+variable {T : Type} [DecidableEq T] {tc : TypeCells T} {s : EntryStart}
+  {ct : String → T} {ot : Nat → T} {b : Body T}
+
+/-- Apply to the exact caller witness carried by a source, including
+the outermost handle of a chain through nested frozen objects. -/
+theorem source_type {q : Place} {k : ObjId} {store : Store} {rt : Root → Option T}
+    (formed : s.Formed) (typed : StartTyped tc (some b) s ct ot)
+    (flag : ∀ e u, tc.object e = some u → tc.handle e = true)
+    (roots : ∀ a h, s.Holds a h → store.root? a = some h)
+    (decl : ∀ x v, (x, v) ∈ s.caller → rt (.binding ([], 0) x) = some (ct x))
+    (source : ∃ x v, (x, v) ∈ s.caller ∧ q.root = .binding ([], 0) x ∧ v.at? q.path = some (.handle k)) :
+    ∃ i z e, k = ([], i) ∧ s.objects[i]? = some z ∧ RowEdit.addressTy tc store rt q = some e ∧
+      tc.handle e = true ∧ tc.object e = some (z.kind, ot i) := by
+  obtain ⟨x, v, mem, root, found⟩ := source
+  have held : s.Holds (.binding ([], 0) x) (.owned v) := .caller mem
+  have has : k ∈ v.handles := path_handles found List.mem_cons_self
+  obtain ⟨i, rfl, lt⟩ := formed.known k (held.handles_mem has)
+  let z := s.objects[i]
+  have get : s.objects[i]? = some z := List.getElem?_eq_some_iff.mpr ⟨lt, rfl⟩
+  obtain ⟨e, _, addr, kind⟩ := caller_address typed mem found get (roots _ _ held) (decl x v mem)
+  rw [← root] at addr
+  exact ⟨i, z, e, rfl, get, addr, flag _ _ kind, kind⟩
 
 end Kernel.EntryBindings
