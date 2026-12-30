@@ -1607,6 +1607,72 @@ def ReadUse.available (σ : StateSetting) (f : RelFrame σ.toRelSetting) (u : Re
           (match e.held with | .range .. => true | _ => false)).all
             (fun p => p.support || p.typed) = true) f u.scope
 
+/-- The part of a reference selection used by an extent node. In
+particular the guard of a join must still resolve uniquely. No path
+through the current store is involved. -/
+def CountSelection (σ : StateSetting) (st : State σ) (v : SValuation) (ref : String) : Prop :=
+  ∃ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
+    t.capture.isRun = true
+
+theorem CountSelection.guarded {σ : StateSetting} {st : State σ} {v w : SValuation} {ref : String}
+    {memo : List (String × Option Held)} (picked : CountSelection σ st v ref)
+    (same : ∀ t ∈ st.targetsOf st.nodes.length ref,
+      t.selected w memo = t.selected v (evalAll σ v st))
+    (tyOf : String → Option σ.Ty) (name src : String) :
+    nodeContent σ w memo tyOf
+      ⟨name, .val (.guarded (st.targetsOf st.nodes.length ref) (some src)), σ.int 64 false⟩ =
+      contentIn memo src := by
+  obtain ⟨t, chosen, _⟩ := picked
+  have active : activeChoice w memo (st.targetsOf st.nodes.length ref) = true := by
+    unfold activeChoice
+    rw [List.filter_congr same, chosen]
+    rfl
+  change (if activeChoice w memo (st.targetsOf st.nodes.length ref) then contentIn memo src else none) = _
+  rw [if_pos active]
+
+/-- Ordinary contracts share the point-read rule. For a count, the
+formal must be free at this occurrence and its retained argument must
+supply the extent. The two source conditions describe the different
+name resolutions in an exit view and in a caller's continuation. -/
+def ReadUse.ContractSource (σ : StateSetting) (c : Contract) (f : RelFrame σ.toRelSetting)
+    (u : ReadUse) (physical selected : Prop) : Prop :=
+  (u.available σ f ∧ physical) ∨
+    (u.root ∈ c.params ∧ f.bound.lookup u.root = none ∧
+      (∀ b ∈ u.scope, b.var ≠ u.root) ∧ u.CountAvailable σ f ∧ selected)
+
+theorem ReadUse.ContractSource.physical_of_other {σ : StateSetting} {c : Contract}
+    {f : RelFrame σ.toRelSetting} {u : ReadUse} {physical selected : Prop}
+    (src : u.ContractSource σ c f physical selected)
+    (other : u.term.directLength? = none) : u.available σ f ∧ physical := by
+  rcases src with h | ⟨_, _, _, counted, _⟩
+  · exact h
+  obtain ⟨_, _, _, _, _, _, _, direct, _⟩ := counted
+  rw [other] at direct
+  cases direct
+
+theorem ReadUse.ContractSource.count_of_invalid {σ : StateSetting} {c : Contract}
+    {f : RelFrame σ.toRelSetting} {u : ReadUse} {physical selected : Prop}
+    {e : RootEntry σ.toRelSetting} {early : Bool}
+    (src : u.ContractSource σ c f physical selected)
+    (sel : u.selection = some early) (found : f.lookup u.root = some e)
+    (invalid : σ.refValid f.history e.root = false) :
+    selected ∧ ∃ n, contractCount σ c f u.root = some n ∧
+      u.term.withCounts (contractCount σ c f) = .lit 64 false n := by
+  rcases src with ⟨avail, _⟩ | ⟨param, free, _, counted, picked⟩
+  · unfold ReadUse.available at avail
+    rw [sel] at avail
+    obtain ⟨_, _, _, eq, valid, _⟩ := avail
+    cases Option.some.inj (eq.symm.trans found)
+    rw [invalid] at valid
+    cases valid
+  obtain ⟨n, read, _⟩ := counted.value free
+  obtain ⟨_, _, _, _, _, _, _, direct, lookup, ref, plain, elem, _⟩ := counted
+  have value : contractCount σ c f u.root = some n := by
+    unfold contractCount
+    rw [lookup]
+    simp [param, ref, plain, elem, read]
+  exact ⟨picked, n, value, Term.withCounts_direct direct value⟩
+
 /-- An arrival at a function's entry: each parameter's place holds a value of
 its type (`typedHeld`), each reference parameter's referent root is placed
 where the reference's path names and holds a value of the referent type, the store
