@@ -187,4 +187,82 @@ def compared (src : Source) : List (SitePlace × SitePlace) :=
   let problems := differing expected ++ unformed
   unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
 
+/-! ## Conditional results on each side [OP-17, DER-1, PAR-2]
+
+The two iterations share the divisor. Each has its own dividend n and only
+iteration zero runs the rows. Probe the merged state directly so an answer
+on the other side cannot hide a missing or unconditional fact. -/
+
+def memberRows (src : Source) (related discard : Bool) : Option (SitePair.Merged (siteStateSetting src)) := do
+  let ty := MT.owned (.int 64 false)
+  let initial : SiteState src := {}
+  let start := siteActs initial [.own "d" ty, .own "i" ty]
+  let start := start.addFact "positive" [] (.rel (rLe (tK 1) (.name "d"))) .entry
+  let start := start.addFact "limit" [] (.rel (rLe (.name "d") (tK 16))) .entry
+  let start := start.addFact "two" [] (.rel (rLe (.name "i") (tK 1))) .header
+  let launch := start.declare "index" "index" "i" "iv"
+  let fork := siteAct launch (.own "n" ty)
+  let fork := fork.addFact "bound" [] (.rel (rLt (.name "n") (.mul (tK 4) (.name "d")))) .branch
+  let fork := fork.declare "out" "out" "n" "initial out"
+  let left := fork.addFact "zero" [] (.rel (rEq (.name "i") (tK 0))) .branch
+  let right := fork.addFact "one" [] (.rel (rEq (.name "i") (tK 1))) .branch
+  let left := if related then
+      siteActs left [.lit "three" (.int 64 false 3) ty, .row "r" "%" ["n", "three"] ty,
+        .row "q" "/" ["n", "three"] ty]
+    else siteAct left (.row "q" "/" ["n", "d"] ty)
+  let left := left.write "out" [] (.value "q") "assigned out"
+  let left := if discard then left.addFact "dead" [] (.rel falsumRel) .branch else left
+  let here := join (siteStateSetting src) "choice" fork [left, right]
+  -- As at an access guarded by out < 64, read the joined version.
+  -- DER-1 opens a choice when the problem reaches a joined value.
+  let here := here.readInto "observed" "out" []
+  let here := here.addFact "access" [] (.rel (rLt (here.termOf "observed") (tK 64))) .branch
+  let m := SitePair.merge (launch, some ("i", "iv")) here here
+  guard (m.names false "q" != m.names true "q" && m.names false "d" == some "d" &&
+    m.names true "d" == some "d")
+  return m
+
+def rowAnswers (src : Source) (m : SitePair.Merged (siteStateSetting src)) (related lower second : Bool) :
+    Option (Bool × Bool) := do
+  let st := m.ordered lower
+  guard st.WellFormed
+  let st := boundTo st "quot" (← m.names second "q")
+  let st := boundTo st "dividend" (← m.names second "n")
+  let st ← if related then do
+      pure (boundTo st "rem" (← m.names second "r"))
+    else some st
+  let goal := if related then
+      rEq (.add (.name "rem") (.mul (tK 3) (.name "quot"))) (.name "dividend")
+    else rLe (.name "quot") (tK 3)
+  let ask := fun (s : SiteState src) => siteDerives src s (.entails [] (.rel goal))
+  -- The two bounds for division by three also identify its unique
+  -- quotient. Remove the remainder equation that references that row,
+  -- leaving those bounds and the other member's equation intact.
+  let without := st.facts.filter fun f =>
+    !(f.id.startsWith (sideTag second) && (if related then
+      f.stated matches .rel (.cmp .eq _ (.sub _ (.mul _ (.row "/" ..))))
+      else (rowFamily f).isSome))
+  guard (without.length + 1 == st.facts.length)
+  return (ask st, ask { st with facts := without })
+
+#eval show IO Unit from do
+  let src := fill [] []
+  let mut problems := []
+  for related in [false, true] do
+    let some m := memberRows src related false | throw <| IO.userError "member row names"
+    for lower in [false, true] do
+      for second in [false, true] do
+        let got := rowAnswers src m related lower second
+        unless got == some (second == lower, false) do
+          problems := s!"related={related} lower={lower} second={second} got {reprStr got}" :: problems
+    let some dead := memberRows src related true | throw <| IO.userError "discarded row names"
+    unless dead.state.facts.all (fun f => f.source != .row) do
+      problems := "a discarded input supplied a row fact" :: problems
+  let first := List.range 200
+  let second := List.range 256 |>.drop 100
+  unless quotientIndices first second == some (List.range 256) &&
+      (quotientIndices first (256 :: second)).isNone do
+    problems := "DER-2 must count the union of both rounds" :: problems
+  unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
+
 end SiteComparisons

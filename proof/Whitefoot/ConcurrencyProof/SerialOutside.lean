@@ -19,7 +19,7 @@ the last row of its strand changes (`Invariants.endKeeps`).
 namespace Kernel.SerialSites
 
 section
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop}
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : CellDomain}
   {u v n : Machine P} {o : LevelSite P} {st x y : Strand P} {src : StepSource}
 
 /-- The strand of a step has not completed, and waits at no join of a strand

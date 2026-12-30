@@ -707,7 +707,7 @@ theorem control {ctl : Control P} {accs : List Access} {out : List Effect}
 end RowStart
 
 variable {C Q : Type} [Code C P] {c : C} {J : Judges Q} {V : Views Q}
-  {den : Denotes Q} {T : Place → Owned → Prop} {last : Machine P}
+  {den : Denotes Q} {T : CellDomain} {last : Machine P}
 
 private theorem rowMove (values : StartArgsAreValues c) (rows : RowsStayLocalIn c env last)
     (taken : StepTaken c env last u a.id) (cur : Current m u a)

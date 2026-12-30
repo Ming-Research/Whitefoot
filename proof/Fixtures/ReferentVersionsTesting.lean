@@ -445,7 +445,7 @@ end ReferentVersionsTesting.Filled
 #print axioms Kernel.ReferentVersions.AgreesAt.header_cut
 #print axioms Kernel.ReferentVersions.AgreesAt.projected_cut
 #print axioms Kernel.ReferentVersions.ValueAt.called
-#print axioms Kernel.ReferentVersions.ValueAt.stored
+#print axioms Kernel.ReferentVersions.stored_same
 #print axioms Kernel.ReferentVersions.ValueAt.header
 #print axioms Kernel.ReferentVersions.CallCuts.of_paths
 #print axioms Kernel.ReferentVersions.AtFormals.atHeader
