@@ -16,8 +16,8 @@ place, a `move` a write of the place it consumes, a binding's declaration a
 write of it, and a borrow and a literal no access; and, for a source or linked call, the
 callee's declared effect row with each entry's reference
 parameter replaced by the place its actual refers to [EFF-5]. Where that
-column says that the footprint is told elsewhere, a conditional's and a counted
-loop's is that of their parts, and every other such node is an unresolved
+column says that the footprint is told elsewhere, conditionals, local Result dispatches and
+counted loops take the accesses of their parts, and every other such node is an unresolved
 write. Evaluating a statement's own operands is part of that statement [PAR-1].
 
 A place is resolved (`placesAt`) to a binding or to a reference parameter's
@@ -227,8 +227,8 @@ def targetsAt (n : FlowNode) (r : String) : List (Option TargetPlace) :=
 
 /-- The places a `place` node at a position may name: one, or, through a
 reference variable, one for each target the variable may have there
-(`MemberCtx.targetsAt`), none standing for one this reading does not resolve. What
-a `match` or an atomic statement binds has none (#2208). -/
+(`MemberCtx.targetsAt`), none standing for one this reading does not resolve. Owned Result payloads
+can supply offsets. Reference payloads and atomic bindings remain outside this reading (#2208). -/
 def placesAt (p : SPos) (t : Tree) (entry : Bool := c.toFnReads.entryOffsets p) : List (Option ResolvedPlace) :=
   match through? c.f p t with
   | some r => (c.targetsAt (p, 0) r).map fun q => c.readFrom p t q entry
@@ -498,6 +498,17 @@ def declares (p : SPos) (k : AccessKind) : List (FootAccess SitePlace) :=
     { c.access p (footUse k) { place := ⟨.binding r, []⟩, ty := c.tys.lookup r } with
       defines := !c.inner.contains r }
 
+/-- Dispatch on a local Result reads its tag and the selected payload.
+The ordinary read of that whole binding covers both. Its arm binders
+are local to their respective blocks. A borrowed scrutinee would need a
+separate reading of the referent [OWN-13]. -/
+def localResult (p : SPos) (kids : List Tree) : Bool :=
+  match kids.find? (·.prod == "expr") with
+  | some (.node _ [.node "atom" [.node "place" [.node "pbase" [.leaf x]]]]) =>
+    ((scopeAt c.f p).lookup x.text).any fun r =>
+      c.inner.contains r && (c.tys.lookup r matches some (.owned (.named (.prelude "Result") ..)))
+  | _ => false
+
 /-- The accesses of the nodes of a statement's tree that no statement it nests
 holds, through the construct table's parallel-footprint column [GRAM-13,
 PAR-1]. An `atom` is a literal, a `move` of a place, a borrow or a place: each
@@ -566,7 +577,8 @@ def treeAccesses (p : SPos) : Nat → Bool → Tree → List (FootAccess SitePla
       | _ => [unresolvedWrite]
     else if prod == "ordinary_let_rhs" then kindsAt (ownKinds .function n) (c.declares p) ++ visit entry kids
     else if prod == "value_if" then c.declares p .write ++ visit entry kids
-    else if prod == "if_stmt" || prod == "for_stmt" then visit entry kids
+    else if prod == "if_stmt" || prod == "for_stmt" || (prod == "match_stmt" && c.localResult p kids) then
+      visit entry kids
     else
       let children :=
         if prod == "return_stmt" then

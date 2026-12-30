@@ -490,7 +490,10 @@ theorem treeAccesses_told : ∀ (fuel : Nat) (entry : Bool) (t : Tree),
     · rw [ite_eq_left value, ite_eq_left value]
       exact Told.append (declares_told p _) (visit entry kids fun k hk => .inl hk)
     rw [ite_eq_right value, ite_eq_right value]
-    by_cases block : (prod == "if_stmt" || prod == "for_stmt") = true
+    have same : c.bare.localResult p kids = c.localResult p kids := rfl
+    rw [same]
+    by_cases block : (prod == "if_stmt" || prod == "for_stmt" ||
+        (prod == "match_stmt" && c.localResult p kids)) = true
     · rw [ite_eq_left block, ite_eq_left block]
       exact visit entry kids fun k hk => .inl hk
     rw [ite_eq_right block, ite_eq_right block]

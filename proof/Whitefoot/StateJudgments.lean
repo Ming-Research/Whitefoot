@@ -232,17 +232,22 @@ base it selects in, the place before it. Each is judged where the base and its
 own offset have been evaluated, before the offsets of the subscripts after it:
 a row that stops there has evaluated no more. A chain owes one for each
 subscript, each judged on its own. An assignment's target owes the same. -/
-def judgeSubscripts (derives : State σ → Obligation → Bool) (st : State σ) (done : List (Act σ)) (p : ActPath) :
+def judgeSubscriptsWith (derives : State σ → Obligation → Bool) (advance : State σ → List (Act σ) → State σ)
+    (st : State σ) (done : List (Act σ)) (p : ActPath) :
     List SiteFault :=
   p.path.zipIdx.flatMap fun (s, k) =>
     match s with
     | .index i =>
-      match (st.applyAll (evaluating (p.namesTo (k + 1)) done)).lengthAt { p with path := p.path.take k } with
+      match (advance st (evaluating (p.namesTo (k + 1)) done)).lengthAt { p with path := p.path.take k } with
       | some (view, len) =>
         let (view, offset) := view.bindOperand "the offset" "the offset's version" i
         askRel derives view (rLt offset len)
       | none => [.unread s!"the length a subscript by {i} selects in"]
     | _ => []
+
+def judgeSubscripts (derives : State σ → Obligation → Bool) (st : State σ) (done : List (Act σ)) (p : ActPath) :
+    List SiteFault :=
+  judgeSubscriptsWith derives State.applyAll st done p
 
 /-- The subscripts of a symbolic code's places whose bound is not derived,
 those of the place a run is formed in among them. -/

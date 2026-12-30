@@ -136,8 +136,13 @@ def base (d : SiteTypes) : RelSetting :=
   let I := d.cellsOf
   { secondCaseRelSetting with
     field := I.field
-    payloadField := I.payloadField
-    variants := I.variants
+    payloadField := fun t v f => match t, v, f with
+      | .owned (.named (.prelude "Result") [a, _] [] []), "Ok", "value" => some (0, .owned a)
+      | .owned (.named (.prelude "Result") [_, e] [] []), "Err", "error" => some (0, .owned e)
+      | _, _, _ => I.payloadField t v f
+    variants := fun t => match t with
+      | .owned (.named (.prelude "Result") [_, _] [] []) => some ["Ok", "Err"]
+      | _ => I.variants t
     referent := I.relSetting.referent
     element := I.element
     slot := I.slot
@@ -259,6 +264,7 @@ def sharedFree (d : SiteTypes) (t : Ty) : Bool :=
         | _ => true
       known && (tc.state u).isNone && (below tc u).all has
 
+<<<<<<< HEAD
 def expr (d : SiteTypes) (prm : RowParams) (src : Source) (caller : String)
     (env : List (String × MT)) (e : Tree) : Option MT :=
   match instanceOf? prm src caller none e with
@@ -270,6 +276,26 @@ def expr (d : SiteTypes) (prm : RowParams) (src : Source) (caller : String)
 
 def bindings (d : SiteTypes) (src : Source) (f : SourceFn) (prm : RowParams) : List (String × MT) :=
   bindingsWith f (d.params src f.name) d.base.field (d.expr prm src f.name)
+=======
+def expr (d : SiteTypes) (prm : RowParams) (src : Source) (env : List (String × MT)) (e : Tree) : Option MT :=
+  let ordinary := fun _ : Unit => exprTyWith prm src d.base.field (fun g => (d.result src g).map Prod.snd) env e
+  match e.kids with
+  | [a, .node "infix_tail" [op, b]] =>
+    let spelling := String.join (op.tokens.map (·.text))
+    match OpFamily.ofSpelling? spelling with
+    | some (.op o) =>
+      if !o.isChecked then ordinary () else do
+        let args ← [a, b].mapM fun x => (atomTyWith d.base.field env x).bind MT.ownedTy?
+        return .owned (← opRowType d.inv [] spelling [] args)
+    | _ => ordinary ()
+  | _ => ordinary ()
+
+def bindings (d : SiteTypes) (src : Source) (f : SourceFn) (prm : RowParams) : List (String × MT) :=
+  bindingsWith f (d.params src f.name) d.base.field (d.expr prm src) fun t tag fld =>
+    match t with
+    | .owned (.named (.prelude "Result") ..) => (d.base.payloadField t tag fld).map Prod.snd
+    | _ => none
+>>>>>>> e05fce5f6cfb0493820b8b44c24a57d53dab67c1
 
 def exprAt (d : SiteTypes) (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) (e : Tree) : Option MT :=
   let tys := d.bindings src f prm
