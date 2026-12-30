@@ -195,16 +195,21 @@ that of its return, each with the frame. A frame that waits at the entry while
 another strand steps is one run. -/
 def definitionRuns (l : Linked) (ms : List (Machine SourcePt)) (i : Nat) :
     List ((Machine SourcePt × StrandId × Frame SourcePt) × (Machine SourcePt × Store × List Owned)) :=
-  let at_ := ms.flatMap fun m => (readyOf m).filterMap fun (s, f) =>
-    if f.point.fn == suppliedFn && f.point.pos == [i] then some (m, s, f) else none
-  let entries := (at_.filter fun (_, _, f) => f.point.phase == 0).foldl (init := []) fun done x =>
-    if done.any fun y => y.2.1 == x.2.1 && y.2.2.act == x.2.2.act then done else done ++ [x]
-  entries.filterMap fun (m, s, f) =>
-    (at_.findSome? fun (m', s', f') => if s' == s && f'.act == f.act then
+  let at_ := ms.zipIdx.flatMap fun (m, j) => (readyOf m).filterMap fun (s, f) => do
+    guard (f.point.fn == suppliedFn && f.point.pos == [i])
+    let st ← m.strand? s
+    let depth := st.frames.tail.length
+    let slot := FrameSlot.mk s depth f.act
+    let birth ← slot.born? (m :: (ms.take j).reverse)
+    return ((s, depth, f.act, birth), (m, s, f))
+  let entries := (at_.filter fun (_, _, _, f) => f.point.phase == 0).foldl (init := []) fun done x =>
+    if done.any fun y => y.1 == x.1 then done else done ++ [x]
+  entries.filterMap fun (key, entry) =>
+    (at_.findSome? fun (key', m', s', f') => if key' == key then
       match rowOf l m' s' f' with
       | some (.ok store _ (.ret rs)) => some (m', store, rs)
       | _ => none
-      else none).map fun last => ((m, s, f), last)
+      else none).map fun last => (entry, last)
 
 /-- What a definition's parameters hold at its entry. -/
 def enteredWith (p : Prog) (l : Linked) (m : Machine SourcePt) (f : Frame SourcePt) (name : String) :
@@ -568,7 +573,9 @@ private def keptReference (p : Prog) (i : Nat) (fn x : String) (rebind : Bool) :
       | _ => false)
     guard (!eventsFit m.trace changedTrace r h)
     return kept changedTrace r
-  let inside := ms.filter fun a => a.strands.any fun st => st.frames.any fun g => g.act == f.act
+  let owner ← m.strand? s
+  let slot := FrameSlot.mk s owner.frames.tail.length f.act
+  let inside := (ms.dropWhile fun a => !slot.live a).takeWhile fun a => slot.live a
   guard ((inside.zip inside.tail).all fun (a, b) =>
     eventsFit a.trace b.trace r h && eventsFit a.trace b.trace saved h)
   guard (eventsFit n.trace last.trace saved h)
