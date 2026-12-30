@@ -247,8 +247,40 @@ private def guardedSum (reset : Bool) : Program :=
     watch := [("s", [0], u64V (if reset then 9 else 2))]
     among := [([1], 1, .loop), ([1, 0, if reset then 1 else 0], 1, .loop)] }
 
+/-- A successful check ends at a machine without a solo successor.
+Running out of fuel supplies no evidence. -/
+private def skips (c : Started SiteCode) (env : Env) (y : StrandId) (q : SitePlace) :
+    Nat → Machine SourcePt → Bool
+  | 0, _ => false
+  | n + 1, m =>
+    !standsAt y q.fn q.here m &&
+      match stepBy c env.solo m y with
+      | none => true
+      | some u => skips c env y q n u
+
+theorem skips_excludes_value {c : Started SiteCode} {env : Env} {m : Machine SourcePt}
+    {g : Frame SourcePt} {k : Nat} {q : SitePlace}
+    (allStarts : ∀ y start, MemberStarts c env m g k y start → ∃ n, skips c env y q n start = true)
+    (v : Valuation) : ¬ SiteValue c env m g k q v := by
+  rintro ⟨_, y, start, u, seen, born, L, path, here, localRead⟩
+  have closed : ∃ n, skips c env y q n u = true := by
+    clear here localRead
+    induction path with
+    | start => exact allStarts y start born
+    | step _ step ih =>
+      obtain ⟨n, ok⟩ := ih
+      cases n with
+      | zero => cases ok
+      | succ n =>
+        rw [skips, step] at ok
+        exact ⟨n, ((Bool.and_eq_true _ _).mp ok).2⟩
+  obtain ⟨n, ok⟩ := closed
+  cases n <;> simp [skips, here] at ok
+
+#print axioms skips_excludes_value
+
 def joinWrites (c : Started SiteCode) (env : Env) (steps : List Turn) :
-    List (Bool × Bool × List (SPos × Bool × Bool)) :=
+    List (Bool × Bool × List (SPos × Bool × Bool × Bool)) :=
   steps.flatMap fun t => (stepAccesses t.pre t.post).filterMap fun (s, a) => do
     guard (a.kind == .write && !a.place.outsideCopies)
     let st ← t.pre.strand? s
@@ -260,7 +292,8 @@ def joinWrites (c : Started SiteCode) (env : Env) (steps : List Turn) :
     let positions := writes.filterMap fun u => do
       let q ← u.place
       let (last, _) := CopyCases.alone c env.unordered s q fuel launch.post []
-      return (q.here, standsAt s q.fn q.here last, (stepBy c env.unordered.solo last s).isNone)
+      return (q.here, standsAt s q.fn q.here last, (stepBy c env.unordered.solo last s).isNone,
+        skips c env.unordered s q fuel launch.post)
     let exactCell := original.place == Place.binding ([], 0) (binderName "s" [0]) &&
       a.place == original.place.redirectBy st.redirect && k.taken && !races t.pre.trace &&
       writes.length == positions.length
