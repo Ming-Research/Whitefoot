@@ -31,12 +31,8 @@ inductive Unread where
   /-- The length of an array, borrowed, read through a reference or below a
   subscript. -/
   | arrayLength
-  /-- The length of a run of elements that is written in place. -/
-  | runLength
   /-- A key of a map that no reference variable names. -/
   | key
-  /-- A count of pages, or a page selector that no subscript follows. -/
-  | pages
   /-- A place that starts at `entry(...)`. -/
   | entryPlace
   /-- A call of a function the program's signatures do not hold. -/
@@ -276,7 +272,7 @@ def stepsOf (at_ : At Ty) : Nat → Tree → Nat → RPlace Ty → List Tree →
       match at_.types.field t x.text, at_.ownershipMeasure t x.text with
       | some i, _ => go (.field i)
       | none, some (.word [w]) => go (.measure w)
-      | none, some .elements => if p.formsRange then throw .runLength else go (.measure Layout.len)
+      | none, some .elements => go (.measure Layout.len)
       | none, some .entries => go (.measure Layout.len)
       -- The type gives this length: the atom that names it is a value.
       | none, some (.constant _) => if rest.isEmpty then return p else throw (.form "a step below a length")
@@ -293,8 +289,12 @@ def stepsOf (at_ : At Ty) : Nat → Tree → Nat → RPlace Ty → List Tree →
               let i ← offsetOf at_ fuel a
               access
               stepsOf at_ fuel whole (n + 2) (p.extend [.page t i]) more
-            | _ => throw .pages
-          | [] => throw .pages
+            | [.leaf _, .leaf m] =>
+              -- The count and the element length depend on the same word [EFF-1].
+              if m.text == "len" && more.isEmpty then return p.extend [.measure Layout.len]
+              else throw (.form "a page selector without an index or length")
+            | _ => throw (.form "a page selector without an index or length")
+          | [] => throw (.form "a bare page selector")
         else throw (.untyped s!"the step {x.text}")
     | [.leaf _, .leaf v, .leaf _, .leaf x] => do
       let (t, _) ← at_.placeTy whole n
