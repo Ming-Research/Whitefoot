@@ -99,6 +99,8 @@ import Fixtures.AccumulatedForms
 import Fixtures.CalleeCover
 import Fixtures.MemberCopies
 import Fixtures.InheritedCopies
+import Fixtures.JoinCopies
+import Fixtures.CopyStepValues
 import Fixtures.CellWriteValues
 import Fixtures.CellControls
 import Fixtures.StatementCover

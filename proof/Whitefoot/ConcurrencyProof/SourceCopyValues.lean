@@ -76,6 +76,19 @@ private theorem holds {F : Family} {T : Owned → Prop} {w : Option Held}
   | op =>
     rcases w with _ | ⟨_ | _ | _⟩ <;> exact legal.1
 
+/-- The interval proof only needs an owned value for each root edit.
+Keep the stronger predicate until the consumer asks for this projection. -/
+theorem ownedEdits {q : Place} {T : Owned → Prop}
+    (ed : Edits (fun p w => WrittenAt (stepEvents m n) p w ∧
+      (p = q → ∃ v, w = some (.owned v) ∧ T v)) q.root m.store n.store) :
+    Edits (fun p w => WrittenAt (stepEvents m n) p w ∧
+      (p = q → ∃ v, w = some (.owned v))) q.root m.store n.store := by
+  apply ed.mono
+  rintro p w ⟨seen, value⟩
+  refine ⟨seen, fun eq => ?_⟩
+  obtain ⟨v, hw, _⟩ := value eq
+  exact ⟨v, hw⟩
+
 /-- Use the launch row for the operation law and the store immediately
 before this turn for the first operand. -/
 theorem transfer {y : StrandId} {st : Strand SourcePt} {f : Frame SourcePt}
@@ -90,6 +103,12 @@ theorem transfer {y : StrandId} {st : Strand SourcePt} {f : Frame SourcePt}
     (ctlStep : Transfers ctl)
     (source : CellWriteValues.Classifies st.reach (Code.rowAt c f.point f.act)
       m.store (x.copy (z, 0)) x.family (sourceDomain x)) :
+    (∀ e ∈ stepEvents m n, ∀ a, e.kind = .access a → a.writes = true →
+      a.place.overlaps (x.copy (z, 0)) = true →
+        a.place = x.copy (z, 0) ∧ a.kind ≠ .consume) ∧
+    Edits (fun p w => WrittenAt (stepEvents m n) p w ∧
+      (p = x.copy (z, 0) → ∃ v, w = some (.owned v) ∧ sourceDomain x v))
+      (x.copy (z, 0)).root m.store n.store ∧
     LegalAt x z n.store ∧ (¬ Written (stepEvents m n) (x.copy (z, 0)) →
       n.store.get? (x.copy (z, 0)) = m.store.get? (x.copy (z, 0))) := by
   obtain ⟨_, row⟩ := occ.2.2.2.2.2.1
@@ -101,7 +120,7 @@ theorem transfer {y : StrandId} {st : Strand SourcePt} {f : Frame SourcePt}
   have reach := (occ.1.tail (s := .strand b.starter.id) occ.2.2.2.2.2.2.2.1).trans path
   obtain ⟨access, edits⟩ := CellWriteValues.repeatedStep reach step look idle mode frames
     run ctlStep law typed (holds old) source
-  exact advance old access edits
+  exact ⟨access, edits, advance old access edits⟩
 
 /-- Invert the first matching redirect. A direct read of a completed
 copy cannot be a write. A whole original destination admits no suffix. -/
@@ -145,7 +164,24 @@ theorem inputs {s : Store} {r : StrandReach} {ids : List StrandId}
       rw [fam, get] at start
       exact start
 
+/-- Each child can finish on a different edge. Transfer the type from
+that edge to the waiting store before collecting the reducer's inputs. -/
+theorem waitingInputs {r : StrandReach} {ids : List StrandId}
+    (occ : b.Occurs c env last) (part : x.In b.cells)
+    (mark : ∀ v, x.family = .mark v → sourceDomain x v)
+    (target : x.family.Holds (sourceDomain x) (n.store.get? (x.cell.redirectBy r.redirect)))
+    (done : ∀ y ∈ ids, ∃ finish : Machine SourcePt, LegalAt x y finish.store ∧
+      ∀ p : CellPart, n.store.get? (p.copy (y, 0)) = finish.store.get? (p.copy (y, 0))) :
+    CellWriteValues.Inputs sourceDomain r (ids.map fun y => (y, 0)) n.store x := by
+  obtain ⟨_, row⟩ := occ.2.2.2.2.2.1
+  apply inputs (ids := ids) (SourceDomains.lawful (c := c) row part) mark target
+  intro y mem
+  obtain ⟨finish, prior, lookup⟩ := done y mem
+  exact (returned (m := finish) (n := n) (z := y) lookup prior).1
+
 #print axioms initial
+#print axioms ownedEdits
+#print axioms waitingInputs
 #print axioms returned
 #print axioms advance
 #print axioms transfer
