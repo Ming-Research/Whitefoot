@@ -1,0 +1,69 @@
+name: Trace cold build differences
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  trace:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          set -eu
+          sudo sysctl -w kernel.core_pattern=core
+          export TMPDIR="$RUNNER_TEMP"
+          /usr/bin/clang --version
+          sed -i '/let directory = .*whitefootc-{}-{build}/a\    let directory = std::env::var_os("FIXED").map(std::path::PathBuf::from).unwrap_or(directory);' compiler/src/bin/whitefootc.rs
+          sed -i '/let directory = .*whitefootc-{}-{build}/,/^    result$/s/let _ = std::fs::remove_dir_all(\&directory);/std::fs::rename(\&directory, std::env::var_os("SAVE").unwrap()).unwrap();/' compiler/src/bin/whitefootc.rs
+          git diff
+          cargo fetch --manifest-path compiler/Cargo.toml --locked
+          perl .github/run-check.pl compiler/build cargo build --manifest-path compiler/Cargo.toml --profile gate --bin whitefootc --locked --offline
+          export WF="$PWD/compiler/target/gate/whitefootc"
+          mkdir "$TMPDIR"/{a,b}
+          for d in a b; do cp tests/programs/lock_on_use.wf "$TMPDIR/$d/"; done
+          cd "$TMPDIR"
+          cat > trace.sh <<'SH'
+          set -euo pipefail
+          for d in a b; do "$WF" --emit-llvm "$PWD/$d/lock_on_use.wf" -o "$d.ll"; done
+          diff -u a.ll b.ll | head -c 1200 || true
+          for mode in thin plain full cached; do
+            for i in p q x y cache source; do
+              src=a
+              cache=c
+              unset FIXED
+              case $i in
+                p|q) ;;
+                *) export FIXED="$PWD/fixed";;
+              esac
+              if [[ $i == cache ]]; then cache=d; fi
+              if [[ $i == source ]]; then src=b; fi
+              args=()
+              case $mode in
+                thin) args=(--cache "$PWD/$cache" --fragments function);;
+                cached) args=(--cache "$PWD/$cache");;
+                full) args=(--full-lto);;
+              esac
+              dir=$mode-$i
+              mkdir "$dir"
+              SAVE="$PWD/$dir/staged" "$WF" "${args[@]}" "$PWD/$src/lock_on_use.wf" -o "$dir/out"
+              if [[ -d $cache ]]; then mv "$cache" "$dir/cache"; fi
+              objcopy -O binary -j .text "$dir/out" "$dir/text"
+              (cd "$dir";
+              for group in 'unit-*.o' 'fragment-*.ll' 'program-*.o' 'llvmcache-*'; do
+                find . -name "$group" -type f -exec sha256sum {} + | cut -d' ' -f1 | sort > "$group.hash"
+              done)
+              ref=$mode-x
+              if [[ $i == p || $i == q ]]; then ref=$mode-p; fi
+              echo "$dir vs $ref"
+              for f in out text 'unit-*.o.hash' 'fragment-*.ll.hash' 'program-*.o.hash' 'llvmcache-*.hash'; do
+                if [[ -f "$dir/$f" ]]; then
+                  cmp "$ref/$f" "$dir/$f" || true
+                  if [[ $f == *.hash ]]; then wc -l "$dir/$f"; fi
+                fi
+              done
+              strings "$dir/out" | grep -E 'whitefootc-[0-9]|/fixed/|lock_on_use.wf' | head -4 || true
+            done
+          done
+          SH
+          perl "$GITHUB_WORKSPACE/.github/run-check.pl" trace bash trace.sh
