@@ -31,6 +31,56 @@ structure LaterTake (c : C) (env : Env) (ms : Nat → Machine P) (a j : Nat)
   step : stepAt c env (ms j) s = some (ms (j + 1))
   takes : (ms j).takes (ms (j + 1)) s o (.place p) = true
 
+/-- A first take left open by the transfer argument must expose a
+particular unordered write or a join outside the user's home. Neither
+alternative needs a read of the holder by the borrower. -/
+theorem LaterTake.classify {j : Nat} {s : StepSource}
+    (take : LaterTake c env ms a j o p s)
+    (run : RunTo c env ms n) (good : Good c env J V den (ms n)) (lt : j < n)
+    (lead : LeadingUse (ms a) (ms (a + 1)) i)
+    (bad : ¬ Comes (ms j) (ms (j + 1)) i) :
+    ∃ e, (ms j).trace[i]? = some e ∧ e.kind.isUse = true ∧
+      ((∃ l d w, (ms j).trace.size ≤ l ∧ (ms (j + 1)).trace[l]? = some d ∧
+        d.kind = .access w ∧ w.writes = true ∧ w.place.covers p = true ∧
+        ¬ HappensBefore (ms (j + 1)).trace i l) ∨
+       ∃ z name l, p.root = .binding (z, 0) name ∧ Joins (ms j) (ms (j + 1)) s.concerns z l ∧
+         ¬ Home (ms (j + 1)) s.concerns z e.strand) := by
+  have jn := Nat.le_of_lt lt
+  have t := (good.back (run.started lt) (run.reaches lt (Nat.le_refl _))).turn
+    (run.started jn) take.step
+  obtain ⟨_, e, hi, use, _⟩ := lead
+  have pre := prefix_of_reaches (run.started (Nat.le_trans take.later jn)) (run.reaches take.later jn)
+  have old := at_longer pre hi
+  refine ⟨e, old, use, ?_⟩
+  have takes := take.takes
+  simp only [Machine.takes, Bool.or_eq_true] at takes
+  rcases takes with acc | root
+  · obtain ⟨d, mem, ok⟩ := List.any_eq_true.mp acc
+    cases kind : d.kind with
+    | access w =>
+      simp only [kind, Bool.and_eq_true] at ok
+      obtain ⟨l, low, hl⟩ := step_index mem
+      refine .inl ⟨l, d, w, low, hl, kind, ok.1, ok.2, ?_⟩
+      intro hb
+      obtain ⟨k, first, order⟩ := lead_before t.reach take.step (StrandTrace.inside old)
+        low hl (use_of_access kind) (fun _ eq => by rw [kind] at eq; cases eq) hb
+      exact bad (.inl ⟨k, first, .inr order⟩)
+    | _ => simp [kind] at ok
+  · cases r : p.root with
+    | binding act name =>
+      obtain ⟨z, num⟩ := act
+      simp only [r, Bool.and_eq_true, beq_iff_eq] at root
+      obtain ⟨zero, events⟩ := root
+      subst num
+      obtain ⟨d, mem, kind⟩ := List.any_eq_true.mp events
+      have join : ∃ d ∈ stepEvents (ms j) (ms (j + 1)), d.kind = .join z :=
+        ⟨d, mem, beq_iff_eq.mp kind⟩
+      obtain ⟨l, joins⟩ := joins_of t join
+      refine .inr ⟨z, name, l, r, joins, fun home => ?_⟩
+      exact bad (.inr ⟨StrandTrace.inside old, ⟨z, join⟩,
+        fun _ _ low hd used => join_then t joins old home low hd used⟩)
+    | _ => simp [r] at root
+
 /-- Reduce failure of the lifetime argument to the first intervening
 take on this very history. No later lookup can erase that take. -/
 theorem borrow_cut (run : RunTo c env ms n) (good : Good c env J V den (ms n))
@@ -102,7 +152,7 @@ theorem borrow_life (run : RunTo c env ms n)
     ∃ j < n, ∃ s, LaterTake c env ms a j o p s ∧ ¬ Comes (ms j) (ms (j + 1)) i := by
   have good : Good c env J V den (ms n) :=
     ⟨t.sound, t.permitted, t.values, t.reach, t.before, t.free, t.order⟩
-  refine Classical.or_iff_not_imp_right.mpr ?_
+  refine Or.symm (Classical.or_iff_not_imp_left.mpr ?_)
   intro no
   refine life_of_holder_or_end t (fun live => ?_) low hl ends
   rcases borrow_cut run good lead (Nat.le_of_lt before) initial held plain t.running live with
