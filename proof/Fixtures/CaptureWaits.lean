@@ -136,6 +136,7 @@ private def endsHere : Option Bool := do
 #print axioms Kernel.CaptureArrival.WaitingOn.accounts
 #print axioms Kernel.CaptureArrival.WaitingOn.resume_stack
 #print axioms Kernel.CaptureArrival.WaitingOn.keep
+#print axioms Kernel.CaptureArrival.WaitingOn.keep_caller
 #print axioms Kernel.CaptureArrival.WaitingOn.extend
 #print axioms Kernel.CaptureArrival.Chosen.extend_turn
 #print axioms Kernel.CaptureArrival.HostEdits.paths

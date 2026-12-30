@@ -97,6 +97,46 @@ theorem WaitingOn.older {h : Holder Ty} {G : TargetMap} {w : RowSelection Ty}
     · cases wait.mode with
       | all _ mode | one _ _ _ _ mode | guard _ mode => rw [run] at mode; contradiction
 
+/-- The part of the stack below the wait stays in place. Its paths
+already crossed the accesses of the entering row. -/
+theorem WaitingOn.below {rest : List (Frame P)} {g : Frame P} {fn k : Nat}
+    {b : Body Ty} {a : AState Ty} {entry : Holder Ty → Loc Ty → Prop} {G : TargetMap}
+    (history : WaitingOn d p ms ss start i y)
+    (past : ∀ j, start < j → j < i → d.R.Reached (ms j) ∧ d.R.Arrival (ms j) ∧
+      (ms j).ended = none ∧ d.R.Goes (ms j) (ss j) (ms (j+1)))
+    (stack : d.st.frames = d.f :: rest) (mem : g ∈ rest)
+    (pos : d.R.nodeOf g.point = some (fn, k)) (body : d.R.prog[fn]? = some b)
+    (state : d.R.stateAt fn k = some a)
+    (out : Paths entry d.R.tc (d.R.val d.m g) d.store (d.R.rootTy d.st.frames d.store) g.act G b a) :
+    Paths entry d.R.tc (d.R.val d.m g) (ms i).store (d.R.rootTy y.frames (ms i).store) g.act G b a := by
+  induction history with
+  | enter _ _ step _ wait =>
+    rw [wait.enter_store step, wait.types]
+    exact out
+  | @other j x prior away step _ ih =>
+    obtain ⟨lt, _, _, look, wait⟩ := prior.current
+    obtain ⟨reach, arrival, live, goes⟩ := past j lt (Nat.lt_succ_self _)
+    obtain ⟨f, tail, frames, _, _, old⟩ := wait.stack
+    have eq := (List.cons.inj (old.symm.trans stack)).2
+    subst tail
+    have member : g ∈ x.frames := by rw [frames]; exact List.mem_cons_of_mem _ mem
+    have previous := ih fun k lo hi => past k lo (Nat.lt_succ_of_lt hi)
+    refine ⟨previous.good, ?_⟩
+    intro h hm valid
+    obtain ⟨w, wit, tr⟩ := previous.selected h hm valid
+    exact ⟨w, other_selection reach arrival live step goes look member away pos body state
+      previous.good.holders hm valid wit, tr⟩
+  | retry prior _ step found wait ih =>
+    obtain ⟨_, _, _, look, paused⟩ := prior.current
+    obtain ⟨z, hit, result⟩ := paused.turn look step
+    have eq := Option.some.inj (hit.symm.trans found)
+    subst z
+    rcases result with ⟨_, frames, store⟩ | ⟨run, _⟩
+    · rw [frames, store]
+      exact ih fun k lo hi => past k lo (Nat.lt_succ_of_lt hi)
+    · cases wait.mode with
+      | all _ mode | one _ _ _ _ mode | guard _ mode => rw [run] at mode; contradiction
+
 theorem Paused.acquisition {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)}
     {z : Strand P} (wait : Paused d p y) (look : (ms i).strand? d.strand = some y)
     (mode : y.mode = .atomic o hd seen p)

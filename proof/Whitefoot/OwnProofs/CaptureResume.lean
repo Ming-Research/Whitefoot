@@ -48,6 +48,41 @@ variable [PointReading P]
   {tracks : Nat → ActId → Holder Ty → Loc Ty → Prop}
   {reads : Nat → ActId → List (Nat × Nat)} {vs : Nat → ActId → Valuation}
 
+/-- A caller suspended under the wait uses its own account at the
+entering cut. Only the head's point is shared with the waiting row. -/
+theorem WaitingOn.keep_caller {g : Frame P} {rest : List (Frame P)} (wait : WaitingOn d p ms ss start (i+1) y)
+    (prefixRun : Chosen d.R.toRealized ms ss tracks reads i vs)
+    (stack : d.st.frames = d.f :: rest) (mem : g ∈ rest)
+    (source : d.R.val d.m g = vs start g.act)
+    (sameValue : vs start g.act = vs i g.act)
+    (sameOrigin : tracks start g.act = tracks i g.act)
+    (silent : reads (i+1) g.act = [])
+    (free : d.R.toRealized.MemberFree)
+    (before : Reaches d.R.code d.R.env (Machine.start d.R.code) d.m)
+    (after : Reaches d.R.code d.R.env (Machine.start d.R.code) (ms (i+1)))
+    (past : ∀ j, start < j → j < i+1 → d.R.Reached (ms j) ∧ d.R.Arrival (ms j) ∧
+      (ms j).ended = none ∧ d.R.Goes (ms j) (ss j) (ms (j+1))) :
+    TurnLanding d.R.toRealized ms ss i g.act (vs i g.act) (tracks i g.act)
+      (reads (i+1) g.act) (vs i g.act) (tracks i g.act) := by
+  obtain ⟨lt, atStart, _, look, waitNow⟩ := wait.current
+  have initial := prefixRun.accounts start (Nat.le_of_lt_succ lt) g.act
+  rw [atStart, ← source, sameOrigin] at initial
+  obtain ⟨_, _, _, _, _, _, site⟩ := waiting_at d stack mem
+  have was : g ∈ d.st.frames := by rw [stack]; exact List.mem_cons_of_mem _ mem
+  obtain ⟨G, paths⟩ := initial.at_frame (R := d.R) free before d.running.2.2.1 was
+    site.waits.point site.waits.body site.waits.state
+  have out := Paths.through_row d stack mem site.waits.point site.waits.body site.waits.state paths
+  have arrived := wait.below past stack mem site.waits.point site.waits.body site.waits.state out
+  obtain ⟨f, tail, frames, _, _, old⟩ := waitNow.stack
+  have eq := (List.cons.inj (old.symm.trans stack)).2
+  subst tail
+  have member : g ∈ y.frames := by rw [frames]; exact List.mem_cons_of_mem _ mem
+  rw [source, sameValue] at arrived
+  have both := Paths.account (R := d.R) (m := ms i) (old := vs i g.act) (reads := []) arrived
+    free after look member site.waits.point site.waits.body site.waits.state (by simp) (.inl rfl)
+  rw [silent]
+  exact ⟨both.1, both.2, fun _ _ => rfl, .ordinary .kept⟩
+
 /-- At entry the two indices coincide. At every intervening turn this
 returns the same equations for the following cut, including guard resets.
 Other outstanding waits can be installed together by Chosen.extend_with. -/
