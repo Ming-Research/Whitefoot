@@ -1539,6 +1539,46 @@ theorem ReadUse.CountAvailable.stores {σ : StateSetting} {f : RelFrame σ.toRel
     (h : u.CountAvailable σ f) (before after : Store) (trace : σ.History) :
     u.CountAvailable σ { f with entry := before, now := after, history := trace } := h
 
+/-- Both normalized versions substitute the very same extent node. -/
+theorem Term.toValues_directLength {t : Term} {x len : String} {early : Bool}
+    {m : ReadMap} (direct : t.directLength? = some (x, early))
+    (length : m.length x = some len) (bound : List String) :
+    t.toValues m bound = .name len := by
+  unfold Term.directLength? at direct
+  split at direct
+  · unfold Term.throughParameter? at direct
+    split at direct
+    · cases direct
+      simp [Term.toValues, length]
+    · cases direct
+      simp [Term.toValues, length]
+    · cases direct
+  · cases direct
+
+/-- The argument recorded by the caller supplies the count used at exit.
+Only the reference node itself is read from the symbolic valuation. -/
+theorem ReadUse.CountAvailable.extent {σ : StateSetting} {f : RelFrame σ.toRelSetting}
+    {u : ReadUse} {c : Contract} {m : ReadMap} {len arg : String}
+    {memo : List (String × Option Held)} (v : SValuation) (tyOf : String → Option σ.Ty)
+    (h : u.CountAvailable σ f) (param : u.root ∈ c.params)
+    (free : List.lookup u.root f.bound = none) (length : m.length u.root = some len)
+    (same : ∀ e, f.lookup u.root = some e → contentIn memo arg = some e.held) :
+    ∃ n, contractCount σ c f u.root = some n ∧
+      (∀ bound, u.term.toValues m bound = .name len) ∧
+      nodeContent σ v memo tyOf ⟨len, .val (.extent arg), σ.int 64 false⟩ =
+        some (.owned (.int 64 false n)) ∧
+      inTypeRange σ (.owned (.int 64 false n)) (σ.int 64 false) = true := by
+  obtain ⟨_, e, _, _, es, _, _, direct, found, ref, plain, elem, held, ordinary, fits⟩ := h
+  refine ⟨Int.ofNat es.length, ?_, Term.toValues_directLength direct length, ?_, fits⟩
+  · have count := RelFrame.retainedLength_of_range free found ref held ordinary
+    unfold contractCount
+    rw [found]
+    simp [param, ref, plain, elem, count]
+  · unfold nodeContent
+    dsimp only
+    rw [same e found, held]
+    rfl
+
 /-- L3 and L4 evidence for a read, before any rewriting. The
 reference binding has a valid history, the appropriate store contains
 its plain target or ordered selection, each element place of a range holds
