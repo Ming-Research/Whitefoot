@@ -105,8 +105,8 @@ theorem waits_same {prog : OwnProgram Ty} {pr : Nat → Nat → Query Ty → Boo
     (narrow : WritesNarrow (writeEntryPlaces s ba upper) (writeEntryPlaces t ba upper))
     (narrowParts : WritesNarrow (writeEntryPlaces s (ba.structuralRow tc) upper)
       (writeEntryPlaces t (ba.structuralRow tc) upper))
-    (old : waitsHeld tc prog pr s fn r act fa upper dests = true) :
-    waitsHeld tc prog pr t fn r act fa upper dests = true := by
+    {edge : Option WaitEdge} (old : waitsHeld tc prog pr s fn r act fa upper dests edge = true) :
+    waitsHeld tc prog pr t fn r act fa upper dests edge = true := by
   have refs : waitingRefs t a act = waitingRefs s a act := by
     unfold waitingRefs
     have all : ∀ (l : List (Holder Ty)), (∀ z ∈ l, z.invalid = none →

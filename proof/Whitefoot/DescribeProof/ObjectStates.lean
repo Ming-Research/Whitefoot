@@ -2,6 +2,7 @@ import Whitefoot.DescribeProof.KnownReferents.Proved
 import Whitefoot.DescribeProof.OwnWriteTyped
 import Whitefoot.DescribeProof.CreatedStates
 import Whitefoot.DescribeProof.EdgeLeaves
+import Whitefoot.DescribeProof.SuppliedEntry
 
 /-!
 # The unheld states in the description of a run (#2011)
@@ -58,6 +59,17 @@ theorem creation_type (h : LandsAt w permits src env start received m)
     NodeMap.creationType_of_share point body atNode last k, id, step, path⟩)
   exact h.created f.point acts x st g j b node listed at_ point body atNode ty y from_ _ type last
 
+/-- At a non-exchange declaration the substituted context contributes
+every invariant of an owned argument to the entry requirements. -/
+theorem supplied_requirements {σ : StateSetting} {sig : EntrySig σ} {x : String} {t : σ.Ty}
+    (ordinary : sig.ctx.exchange = false) (param : (x, t) ∈ sig.ctx.params) :
+    ∀ c ∈ σ.carries t, (x, c, PlaceKind.requirement) ∈ invariantPositions σ.toRelSetting sig.ctx := by
+  intro c carried
+  unfold invariantPositions
+  simp only [ordinary, Bool.false_eq_true, ↓reduceIte]
+  exact List.mem_append_left _ (List.mem_flatMap.mpr ⟨(x, t), param,
+    List.mem_map.mpr ⟨c, List.mem_append_left _ carried, rfl⟩⟩)
+
 /-- Local theorem to be supplied by #2356. The proof uses descriptions
 only up to the machine that executed the creation. -/
 def SuppliedBirthsMeet (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
@@ -65,12 +77,14 @@ def SuppliedBirthsMeet (R : Reader) (src : SourceProgram) (env : Env) (start : E
   ∀ {w : Witness R} {permits : HostPermits} {s f o}, Birth R src env m m' s f o →
     LandsAt w permits src env start received m' → StepStaysCovered →
     DescribedSoFar (R := R) src env start received m prior →
+    LibraryEntered R src env start m prior →
     R.Described src env start (m :: prior) → ExpressionsTake R src env start m prior →
     ∀ {ty own}, R.SuppliedShare src m s f o ty own → R.StateMeets src m' o ty
 
 /-- What the last step did to the shared objects, from the description of the
 machine before it. -/
 theorem objectStep (h : LandsAt w permits src env start received m') (covered : StepStaysCovered)
+    (entered : LibraryEntered R src env start m prior)
     (expressions : ExpressionsTake R src env start m prior)
     (supplied : SuppliedBirthsMeet R src env start received m' m prior)
     (so : DescribedSoFar (R := R) src env start received m' (m :: prior)) : ObjectStep R src env m' m prior := by
@@ -80,7 +94,7 @@ theorem objectStep (h : LandsAt w permits src env start received m') (covered : 
   have ran := h.from_ (newest_reached ex) step
   refine ⟨(edge_leaves h so.execution).objects, fun o y mem held unheld => ?_,
     fun s f o birth acts x st ty listed at_ type => ?_, fun o p acts x st ty own created listed at_ type as_ => ?_,
-    fun _ _ _ birth _ _ created => supplied birth h covered before described expressions created⟩
+    fun _ _ _ birth _ _ created => supplied birth h covered before entered described expressions created⟩
   · exact handed_back h covered before described step mem held unheld
   · exact birth.meets h covered before described expressions listed at_ type
   · obtain ⟨n, n', later, s, f, shorter, birth, rfl⟩ := birth_of created
@@ -101,10 +115,10 @@ even when the strand has pending work after the creating row. -/
 theorem objectStatesKept_of_parts (ways : WaysKept) (references : ReferencesSelect)
     (referents : ReferentsTyped) (alike : ReferentsLedAlike) (keys : RootKeysKept)
     (frames : FramesAgree) (reach : ParametersReachStorage) (led : WrittenPlacesLed)
-    (expressions : ExpressionsTakeActs)
+    (expressions : ExpressionsTakeActs) (passes : RowsPassArguments) (apart : EntryArgumentsApart)
     (supplied : ∀ R src env start received m' m prior,
       DescribeProof.ObjectStates.SuppliedBirthsMeet R src env start received m' m prior) : ObjectStatesKept := by
-  intro covered formed typed others _ R w permits src env start received h free m prior so
+  intro covered formed typed others rows R w permits src env start received h free m prior so
   have ways := ways covered formed typed
   have writes := writesTakeActs covered formed ways references others frames reach led
   have keys := keys covered formed typed ways references referentsKnown
@@ -113,7 +127,10 @@ theorem objectStatesKept_of_parts (ways : WaysKept) (references : ReferencesSele
   · subst eq
     exact (so.before _ (List.suffix_refl _)).2
   · subst eq
-    exact objectStep (h.runsAt free (DescribeProof.newest_reached so.execution)).toLandsAt covered
-      (values R w permits src env start received h free _ _ (DescribeProof.soFar_before so (List.suffix_refl _))) (supplied _ _ _ _ _ _ _ _) so
+    have before := DescribeProof.soFar_before so (List.suffix_refl _)
+    have entered := libraryEntered passes apart covered formed typed others rows ways
+      references R w permits src env start received h free _ _ before
+    exact objectStep (h.runsAt free (DescribeProof.newest_reached so.execution)).toLandsAt covered entered
+      (values R w permits src env start received h free _ _ before) (supplied _ _ _ _ _ _ _ _) so
 
 end Kernel

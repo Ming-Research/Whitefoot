@@ -121,11 +121,12 @@ abbrev Pick := String × List Ty × List CArg
 
 /-- Each call of a function with no source body, in the order of the text:
 a host function's, or the next of the instances. -/
-def namedCalls (src : Source) (noEnd : Bool) (picks : List Pick) : Option (List ((String × Nat) × CallName)) := do
+def namedCalls (src : Source) (noEnd : Bool) (picks : List Pick)
+    (prm : Kernel.RowParams := params []) : Option (List ((String × Nat) × CallName)) := do
   let sites := src.fns.flatMap fun f => f.positions.flatMap fun p =>
     match stmtAt f.body p with
     | some s => (s.stmt.own.filter (·.prod == "call")).filterMap fun c =>
-        match resolveCall (params []) src c, (c.kids.find? (·.prod == "callee")).bind (·.tokens.head?) with
+        match resolveCall prm src c, (c.kids.find? (·.prod == "callee")).bind (·.tokens.head?) with
         | .external name, some t => some ((f.name, t.start), name)
         | _, _ => none
     | none => []
@@ -153,11 +154,12 @@ def link (text : String) (picks : List Pick := []) (handles : List (String × St
   let inv := Inventory.of own
   let src := readSource (← withCancellation (← treeOf text))
   let picks := if holdsCancellation src then picks ++ cancellationInstances else picks
-  let calls ← namedCalls src noEnd picks
+  let prm := typed (params handles)
+  let calls ← namedCalls src noEnd picks prm
   let apps : List Application := picks.zipIdx.map fun ((name, types, consts), i) =>
     { id := s!"{name}#{i}", name, types, consts }
   let tc := L3.actualCells inv L3.segmentsLengths
-  let prm := withCancellationReleases tc (typed (params handles)) owners
+  let prm := withCancellationReleases tc prm owners
   let code ← LinkedCode.ofSource inv env.inputs prm src posInfo apps calls
   return { src, code, prm := linkedParams prm tc apps (code.definitions.map (·.fn)) calls }
 
