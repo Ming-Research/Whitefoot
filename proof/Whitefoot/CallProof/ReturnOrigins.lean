@@ -102,10 +102,55 @@ theorem Handed.ownerValue {w : MemberAt} {ns : List String} (h : Handed w own ns
   · cases get
     exact inner _ read
 
+/-- When the destination changed, the handback cannot have skipped
+that name. This also covers the first write into an empty owner slot. -/
+theorem Handed.changedOwner {w : MemberAt} {ns : List String} (h : Handed w own ns t u)
+    (mem : x ∈ ns)
+    (changed : t.root? (.binding (w.owner own x) x) ≠ some v)
+    (get : u.root? (.binding (w.owner own x) x) = some v) :
+    t.root? (.binding own x) = some v ∧ departing own v = false := by
+  obtain ⟨a, read, final⟩ := h.result x mem
+  rw [final] at get
+  split at get
+  · exact (changed get).elim
+  · rename_i stays
+    cases get
+    exact ⟨read, Bool.eq_false_iff.mpr stays⟩
+
 section Prefix
 
 variable {C : Type} [Code C SourcePt] {c : C} {env : Env}
   {ms : Nat → Machine SourcePt} {n i : Nat}
+
+/-- Find a producer without assuming the value is a reference. A write
+of the same value preserves its type, but may change its last binding
+event. The event is located separately by lastReturnBinding. -/
+theorem lastValueChange (run : RunTo c env ms n) (member : own.1 ≠ [])
+    (get : (ms n).store.root? (.binding own x) = some v) :
+    ∃ j < n, ∃ src, stepAt c env (ms j) src = some (ms (j + 1)) ∧
+      (ms j).store.root? (.binding own x) ≠ some v ∧
+      ∀ k, j < k → k ≤ n → (ms k).store.root? (.binding own x) = some v := by
+  induction n with
+  | zero =>
+    rw [run.1] at get
+    rcases Machine.start_root?_some get with held | ⟨_, _, _, eq, _⟩
+    · rcases held.binding rfl with ⟨eq, _⟩ | ⟨eq, _⟩
+      · exact (member (congrArg Prod.fst eq)).elim
+      · exact (member (congrArg Prod.fst eq)).elim
+    · cases eq
+  | succ n ih =>
+    by_cases old : (ms n).store.root? (.binding own x) = some v
+    · obtain ⟨j, lt, src, step, changed, kept⟩ := ih (run.before (Nat.le_succ n)) old
+      refine ⟨j, Nat.lt_succ_of_lt lt, src, step, changed, ?_⟩
+      intro k after le
+      rcases Nat.eq_or_lt_of_le le with rfl | earlier
+      · exact get
+      · exact kept k after (Nat.le_of_lt_succ earlier)
+    · obtain ⟨src, step⟩ := run.2 n (Nat.lt_succ_self n)
+      refine ⟨n, Nat.lt_succ_self n, src, step, old, ?_⟩
+      intro k after le
+      have eq : k = n + 1 := Nat.le_antisymm le after
+      exact eq.symm ▸ get
 
 /-- Locate an event on this prefix, even if the final machine has
 no step and several steps since the event added no records. -/
@@ -154,6 +199,23 @@ theorem lastReturnBinding (run : RunTo c env ms n) (member : own.1 ≠ [])
       exact (member (congrArg Prod.fst eq)).elim
   · exact step
 
+/-- Classify the value at its producing step. Recover the last event
+from the final log only after ruling out an owned value. -/
+theorem returnRecordAlong (run : RunTo c env ms n) (member : own.1 ≠ [])
+    (log : ExitHistory.Logged (ms n).store (ms n).trace)
+    (get : (ms n).store.root? (.binding own x) = some v)
+    (classify : ∀ j < n, ∀ src, stepAt c env (ms j) src = some (ms (j + 1)) →
+      (ms j).store.root? (.binding own x) ≠ some v →
+      (∀ k, j < k → k ≤ n → (ms k).store.root? (.binding own x) = some v) →
+      ReturnValue b runs x v) :
+    ReturnRecord b runs own x (ms n).trace ∧ v.targets.isSome = true := by
+  obtain ⟨j, lt, src, step, changed, kept⟩ := lastValueChange run member get
+  obtain ⟨decl, z, sel, kind⟩ := classify j lt src step changed kept
+  have targets := (RowFormedStep.held_parts sel).1
+  obtain ⟨i, _, last, _, _⟩ := lastReturnBinding run member log get targets
+  refine ⟨⟨decl, i, _, v.support, z, last, (WritableStates.record_sel targets).trans sel, kind⟩, ?_⟩
+  exact Option.isSome_iff_exists.mpr ⟨_, targets⟩
+
 end Prefix
 
 /-- At a member end the body belongs to the node about to be
@@ -161,6 +223,7 @@ exposed. Use the last records for this very frame and the actual tape
 of its witness. The row and its steps come from the return boundary. -/
 theorem Handed.returnAnswers {R : Reader} {wit : Witness R} {src : SourceProgram} {env : Env}
     {start : EntryStart} {received : start.Formed} {m : Machine SourcePt}
+    {ms : Nat → Machine SourcePt} {n : Nat}
     {s : StrandId} {st : Strand SourcePt} {f below : Frame SourcePt} {w : MemberAt}
     {ns : List String} {fn j : Nat} {body : Body R.BodyTy}
     (handed : Handed w f.act ns m.store u)
@@ -171,21 +234,33 @@ theorem Handed.returnAnswers {R : Reader} {wit : Witness R} {src : SourceProgram
     (node : wit.nodeOf below.point = some (fn, j)) (found : (R.bodies src)[fn]? = some body)
     (row : Code.rowAt (R.started src start received) f.point f.act = w.handBackEach f.act ns)
     (plain : st.reach.redirect = []) (log : ExitHistory.Logged m.store m.trace)
-    (records : ∀ x ∈ ns, ReturnRecord body (wit.types.runs fn) f.act x m.trace)
-    (refs : ∀ x ∈ ns, ∀ v, m.store.root? (.binding f.act x) = some v → v.targets.isSome = true) :
+    (run : RunTo (R.started src start received) env ms n) (last : ms n = m)
+    (member : f.act.1 ≠ [])
+    (classify : ∀ x ∈ ns, ∀ j < n, ∀ source,
+      stepAt (R.started src start received) env (ms j) source = some (ms (j + 1)) →
+      ∀ v, (ms j).store.root? (.binding f.act x) ≠ some v →
+      (∀ k, j < k → k ≤ n → (ms k).store.root? (.binding f.act x) = some v) →
+      ReturnValue body (wit.types.runs fn) x v) :
     ∃ a k b, wit.nodeOf.memberEnd f.point = some (a, k) ∧ (R.bodies src)[a]? = some b ∧
       (∀ x ∈ ns, ∃ ty, b.decl? x = some (ty, .ref)) ∧
       RowAnswers (R.cells src) st.reach (Code.rowAt (R.started src start received) f.point f.act)
         (ns.map (bindingKind b (wit.types.runs a))) m.store := by
   refine ⟨fn, j, body, (InOrder.resume_node resume).1.trans node, found, ?_⟩
   rw [row]
-  exact handed.readsAt (m := m) (fn := fn) (body := body) plain chapters free frame.1.1
-    (fun x hx v get => (records x hx).value log get (refs x hx v get))
+  subst m
+  apply handed.readsAt (m := ms n) (fn := fn) (body := body) plain chapters free frame.1.1
+  intro x hx v get
+  obtain ⟨record, ref⟩ := returnRecordAlong (b := body) (runs := wit.types.runs fn)
+    run member log get (fun j lt source step => classify x hx j lt source step v)
+  exact record.value log get ref
 
 #print axioms Handed.returnAnswers
+#print axioms lastValueChange
+#print axioms returnRecordAlong
 #print axioms lastReturnBinding
 #print axioms ReturnRecord.value
 #print axioms ReturnValue.formRef
 #print axioms Handed.ownerValue
+#print axioms Handed.changedOwner
 
 end Kernel.DescribeProof.Loop
