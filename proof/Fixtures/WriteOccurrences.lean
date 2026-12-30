@@ -1,5 +1,6 @@
 import Whitefoot.CallProof.WriteOccurrences
-import Whitefoot.PhysicalReading
+import Fixtures.MemberStores
+import Whitefoot.CallProof.WriteTransport
 
 /-! # Repeated events in a turn and repeated keys in a view [PAR-1] -/
 
@@ -46,5 +47,39 @@ example {r : List (CellPlaces × Place)} {p x : Place} (copy : CopyRoot x.root) 
   | plain outside => exact outside copy
   | copy allowed _ _ _ _ _ =>
     exact Nat.not_succ_le_self 0 (allowed cell (by simp [sharedKey, SiteView.member]) rfl 0 rfl)
+
+open ArgumentRuns.MemberStores (root)
+open OwnFixture (cells empty full)
+
+private def store (v : Owned) : Store :=
+  { roots := [(root.root, .owned v)], acts := [([], 0)] }
+
+private def slot (i : Nat) := root.below (Layout.slotPath 0 ++ Layout.slotPath i)
+
+example : PositionTyped cells { acts := [([], 0)] } root (some "u64") (some "u64") :=
+  ⟨rfl, _, _, rfl, rfl, .inl ⟨rfl, rfl⟩⟩
+
+example : PositionTyped cells (store (full [empty 1])) (slot 0)
+    (some "Ring<Slots<u64>>") (some "u64") :=
+  ⟨rfl, _, _, rfl, rfl, .inr ⟨_, rfl, _, rfl, .inl rfl⟩⟩
+
+example : ¬ PositionTyped cells (store (empty 1)) (slot 0)
+    (some "Ring<Slots<u64>>") (some "u64") :=
+  fun h => Bool.false_ne_true h.1
+
+-- The type walk alone does not test the last slot's bound.
+example : typeAtPath cells "Ring<Slots<u64>>" (full [empty 1]) (slot 1).path = some "u64" := rfl
+
+example : ¬ PositionTyped cells (store (full [empty 1])) (slot 1)
+    (some "Ring<Slots<u64>>") (some "u64") :=
+  fun h => Bool.false_ne_true h.1
+
+example (s : Store) (q : Place) : ¬ PositionTyped cells s q none none := by
+  rintro ⟨_, _, _, eq, _⟩
+  cases eq
+
+example (s : Store) (q : Place) (ty : String) : ¬ PositionTyped cells s q (some ty) none := by
+  rintro ⟨_, _, _, _, eq, _⟩
+  cases eq
 
 end WriteOccurrences

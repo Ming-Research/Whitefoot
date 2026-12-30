@@ -1197,6 +1197,7 @@ import Whitefoot.CallProof.WriteContributions
 import Whitefoot.CallProof.WriteCover
 import Whitefoot.CallProof.WriteCopies
 import Whitefoot.CallProof.WriteTurns
+import Whitefoot.CallProof.WriteTransport
 import Whitefoot.CallProof.AccessBlocks
 import Whitefoot.CallProof.AccessTurns
 import Whitefoot.CallProof.MemberPairs

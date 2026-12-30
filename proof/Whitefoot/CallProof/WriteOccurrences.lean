@@ -49,17 +49,10 @@ theorem AtTurn.made_indexed {C : Type} [Code C P] {c : C} {env : Env} {p : Nat}
 theorem destination_at {ds : List Place} {vs : List Held} {st : Strand P}
     {d : Place} {v : Held} (hit : ((ds.map st.reached).zip vs)[i]? = some (d, v)) :
     ∃ q, ds[i]? = some q ∧ vs[i]? = some v ∧ st.reached q = d := by
-  induction ds generalizing vs i with
-  | nil => simp at hit
-  | cons q qs ih =>
-    cases vs with
-    | nil => simp at hit
-    | cons w ws =>
-      cases i with
-      | zero =>
-        simp at hit
-        exact ⟨q, rfl, congrArg some hit.2, hit.1⟩
-      | succ i => exact ih hit
+  obtain ⟨target, value⟩ := List.getElem?_zip_eq_some.mp hit
+  rw [List.getElem?_map] at target
+  obtain ⟨q, at_, eq⟩ := Option.map_eq_some_iff.mp target
+  exact ⟨q, at_, value, eq⟩
 
 #print axioms AtTurn.made_indexed
 #print axioms destination_at
