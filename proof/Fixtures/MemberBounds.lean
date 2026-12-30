@@ -183,6 +183,37 @@ open Kernel Kernel.CallProof
 
 variable {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
 
+-- A passed access on a member return cannot be attributed to a node
+-- executing for the returning activation. This is conditional on PassedTo.
+example {C P : Type} [Code C P] {prog : Prog T K} {c : C} {r : Realization T P}
+    {env : Env} {ms : Nat → Machine P} {p t n : Nat} {s : StrandId} {a : Access}
+    {st : Strand P} {fr : Frame P} {name : String} {owner : String → ActId}
+    {names : List String} {store now : Store} {evs : List RowEvent}
+    (run : RunTo c env ms p) (lt : t < p) (laid : Laid prog c r)
+    (here : RunningFrame c env (ms t) s st fr) (marked : r.memberEnd fr.point = some name)
+    (shape : Code.rowAt c fr.point fr.act = Row.handBackEach fr.act owner names)
+    (trace : execRow st.reach (Row.handBackEach (P := P) fr.act owner names) (ms t).store [] =
+      .ok store evs (.ret []))
+    (hit : (RowEvent.accesses evs)[n]? = some a)
+    (hnow : rowStoreBefore c (ms t) st fr n = some now)
+    (passed : PassedTo c env r ms p fr.act t a.place) :
+    ¬ HandBackSource prog c r env ms p t := by
+  intro source
+  obtain ⟨q, z, g, fn, i, f, b, _, earlier, same, node, exec, _⟩ :=
+    source s st fr name owner names store evs n a now here marked shape trace hit hnow passed
+  rcases exec with rfl | ⟨less, ⟨B, starts, below⟩ | ⟨_, idle⟩⟩
+  · obtain ⟨_, _, found, _, _, _, frames⟩ := here
+    obtain ⟨_, _, found', _, _, _, frames'⟩ := earlier
+    obtain rfl := Option.some.inj (found.symm.trans found')
+    obtain rfl := (List.cons.inj (frames.symm.trans frames')).1
+    have bad := node.site
+    rw [(laid.members.1 _ _ marked).1] at bad
+    cases bad
+  · apply begun_after run starts (Nat.lt_trans less lt) below
+    rw [← same]
+    exact running_allocated earlier
+  · exact idle _ _ here
+
 -- A read need not supply an induction hypothesis, even within one step.
 example {C P : Type} [Code C P] {prog : Prog T K} {c : C} {r : Realization T P}
     {env : Env} {ms : Nat → Machine P} {p t n : Nat} {s : StrandId} {x : ActId} {a : Access}
