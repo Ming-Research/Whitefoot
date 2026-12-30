@@ -1,3 +1,5 @@
+import Whitefoot.DescribeProof.InPlaceStore
+import Whitefoot.DescribeProof.Forms.Names
 import Whitefoot.DescribeProof.ClauseReads.Joined
 import Whitefoot.DescribeProof.Forms.Params
 import Whitefoot.OwnProofs.CallWaits
@@ -409,6 +411,95 @@ theorem single_walk {store : Store} {events : List RowEvent} {rs : List Owned}
   cases done
   exact ⟨rfl, rfl, rfl⟩
 
+open StateProof in
+/-- The exit suffix removes only roots. No further machine history
+is needed when each leave already agrees with the return trace. -/
+theorem direct_leaves {σ : StateSetting} {S : State σ} {b : ArrivalAt σ} (gone : List String)
+    (each : ∀ x ∈ gone, historyLeft S b b x = true) (prior : SValuation → Prop) :
+    ∃ out, ActsTaken σ S (gone.map Act.leave) b b prior out := by
+  induction gone generalizing S prior with
+  | nil => exact ⟨prior, .nil _ _ _⟩
+  | cons x xs ih =>
+    obtain ⟨out, rest⟩ := ih (S := S.leave x) (fun y mem =>
+      List.all_eq_true.2 fun r hr => List.all_eq_true.1 (each y (List.mem_cons_of_mem _ mem))
+        r (mem_leave.1 hr).1) (FromAct S (.leave x) b b prior)
+    refine ⟨out, .cons _ _ _ b b b prior out ?_ rest⟩
+    refine fun v _ _ => ⟨[], fun _ _ => rfl, rfl, fun n mem absent => ?_, each x List.mem_cons_self⟩
+    have known : S.has n.name = true := has_of_mem (show n ∈ S.nodes from mem)
+    rw [known] at absent
+    cases absent
+
+/-- A direct return removes held operands after the measured call.
+Their reference exclusions are checked against the actual row events. -/
+theorem single_ends_with_leaves {w : Witness R} {permits : HostPermits} {env : Env}
+    {start : EntryStart} {received : start.Formed} (pr : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (known : CodeKnown R src)
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (described : R.Described src env start (m :: prior)) (walks : ExpressionsTake R src env start m prior)
+    (h : Here R src m prior s f strand fn s0 st inputs)
+    {store : Store} {events : List RowEvent} {rs : List Owned}
+    (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events (.ret rs))
+    {e : SymEdge (R.setting src)} {x : SymExit} {c : SymCall (R.setting src)}
+    (mem : e ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point)
+    (leaves : e.exit = some x) (called : e.call = some c)
+    {gone : List String} (suffix : c.after = gone.map Act.leave)
+    (spent : ∀ x ∈ gone, referentBinding x = none ∧
+      Unselected (m.emit s (events.map RowEvent.toEvKind)).trace (.binding f.readAct x) ∧
+      OthersKeep R src env m prior ∧ ExitHistory.Logged store (m.afterRow s store events).trace)
+    (name : x.value = c.info.result)
+    (same : ∀ callee targs u own r, CalledInPlace R src m s f callee targs u own r →
+      u = store ∧ own = events ∧ rs = [r]) :
+    R.EndsAt src m prior s f rs (m.afterRow s store events) := by
+  obtain ⟨into, _, _, _, _, step⟩ := operation_exit h pr.accepts pr.reads mem leaves called
+  obtain ⟨a1, args, own, r, targs, params, result, at_, op, _, post, held, _, returned⟩ :=
+    direct_arguments pr covered formed ex described walks h row into
+  obtain ⟨eqStore, eqEvents, eqResult⟩ := same _ _ _ _ _ op
+  subst store events rs
+  obtain ⟨state, before, good, _⟩ := Arrivals.continuation_formed pr.accepts pr.reads known at_
+  have wf := (StateProof.Identities.acts_ok pr.laws e.acts st h.wellFormed before).2
+  have well := (StateProof.Extend.callContinuation_wf pr.laws (StateProof.Extend.wellFormed_iff.1 wf) good).2.wellFormed
+  have more := Grows.measures pr.laws well
+  let a2 := { a1 with history := R.history src (m.afterRow s a1.store own).trace }
+  let vs := FromCall (st.applyAll e.acts) c.info a1 a2 (.owned r) args
+  let S := callContinuation (R.setting src) (st.applyAll e.acts) c.info
+  have full := exit_suffix_formed pr.accepts pr.reads step state
+  have each : ∀ x ∈ gone, historyLeft S.readMeasures a2 a2 x = true := by
+    intro y hy
+    obtain ⟨plain, off, others, logged⟩ := spent y hy
+    have operands := (WaysKept.call_operands pr.reads into).operands
+    have cov := acts_covered pr.laws at_.taken h.wellFormed before h.admits
+    have refs := eaten_references at_.taken operands cov.2
+    have bound : RefsLast st f.readAct (m.afterRow s a1.store own).trace a2 := by
+      refine Arrivals.placed_refs_of_get logged (fun _ _ _ _ => rfl) ?_
+      intro z member p loc v get ref
+      change a1.place z.1 = some p at loc
+      rw [at_.place] at loc
+      exact others.placed s f h.ready st h.state z member p loc (.inr ⟨v, refs p v get ref, ref⟩)
+    refine spent_history_left ?_ bound (fun _ => (pr.validity _ _).1) ?_ ?_
+    · exact (caller_roots pr.laws operands.rootless wf good).trans (.same (readMeasures_kept S).roots)
+    · change a1.place y = _
+      rw [at_.place]
+      exact reading_place plain
+    · rw [afterRow_events]
+      exact off
+  obtain ⟨out, taken⟩ := direct_leaves gone each vs
+  rw [← suffix] at taken
+  refine direct_ends h pr.laws pr.accepts pr.reads row mem leaves called at_.taken op held state more.two
+    (last := a2) (out := out) post returned taken ?_ ?_
+  · refine ⟨at_.entry, fun _ _ _ _ x _ => ⟨congrFun at_.place x, fun _ _ _ _ _ => ⟨?_, rfl⟩⟩⟩
+    intro q _
+    exact congrArg (fun t : Store => t.get? q) (Machine.afterRow_store m s a1.store own).symm
+  · rw [name]
+    refine FormsProof.value_kept pr.laws taken more.two full ?_ ?_
+    · intro act member
+      rw [suffix] at member
+      obtain ⟨_, _, rfl⟩ := List.mem_map.1 member
+      rfl
+    intro v hv _
+    have val := hv.2.1
+    rw [← (ResultDeclaration.result_type pr.laws wf good).1] at val
+    exact more.holds (fun _ _ => rfl) val
+
 /-- A sole returned operation with no cleanup. Reading measures at the
 continuation preserves the result node, and the last arrival reads the
 same entry and parameter places as the row that called the operation. -/
@@ -427,28 +518,7 @@ theorem single_ends {w : Witness R} {permits : HostPermits} {env : Env}
     (same : ∀ callee targs u own r, CalledInPlace R src m s f callee targs u own r →
       u = store ∧ own = events ∧ rs = [r]) :
     R.EndsAt src m prior s f rs (m.afterRow s store events) := by
-  have into := (operation_exit h pr.accepts pr.reads mem leaves called).1
-  obtain ⟨a1, args, own, r, targs, params, result, at_, op, _, post, held, _, returned⟩ :=
-    direct_arguments pr covered formed ex described walks h row into
-  obtain ⟨eqStore, eqEvents, eqResult⟩ := same _ _ _ _ _ op
-  subst store events rs
-  obtain ⟨state, before, good, _⟩ := Arrivals.continuation_formed pr.accepts pr.reads known at_
-  have wf := (StateProof.Identities.acts_ok pr.laws e.acts st h.wellFormed before).2
-  have well := (StateProof.Extend.callContinuation_wf pr.laws (StateProof.Extend.wellFormed_iff.1 wf) good).2.wellFormed
-  have more := Grows.measures pr.laws well
-  let a2 := { a1 with history := R.history src (m.afterRow s a1.store own).trace }
-  let vs := FromCall (st.applyAll e.acts) c.info a1 a2 (.owned r) args
-  refine direct_ends h pr.laws pr.accepts pr.reads row mem leaves called at_.taken op held state more.two
-    (last := a2) (out := vs) post returned ?_ ?_ ?_
-  · rw [empty]
-    exact .nil _ _ _
-  · refine ⟨at_.entry, fun _ _ _ _ x _ => ⟨congrFun at_.place x, fun _ _ _ _ _ => ⟨?_, rfl⟩⟩⟩
-    intro q _
-    exact congrArg (fun t : Store => t.get? q) (Machine.afterRow_store m s a1.store own).symm
-  · intro v hv _
-    rw [empty, name]
-    have val := hv.2.1
-    rw [← (ResultDeclaration.result_type pr.laws wf good).1] at val
-    exact more.holds (fun _ _ => rfl) val
+  exact single_ends_with_leaves (gone := []) pr covered formed known ex described walks h row mem leaves
+    called empty (fun _ mem => nomatch mem) name same
 
 end Kernel.DescribeProof.InPlaceCalls
