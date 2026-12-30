@@ -252,7 +252,35 @@ private def temporaryExchange := program ""
     | .range .. => elsewhere h
     | _ => h))
 
+private def nestedPart := "&grid[0_u64..2_u64][1_u64][1_u64..3_u64]"
+
+private def nestedWrite := program markDecl
+  (grid ++ ["  let x = mark(part: " ++ nestedPart ++ ");", "  let g = grid[1_u64][1_u64];"])
+
+-- A completed machine run alone does not check formation at the continuation.
+private def nestedFormation : Except String (List (Bool × Bool × Bool)) := do
+  let r ← followRun DeclaredPlaces.params nestedWrite
+  let states := Kernel.statesOf r.sym ObligationProblem.derives
+  return r.sym.table.filterMap fun (pt, input) => do
+    let .continuation p before info _ := input | none
+    guard (info.callee == "mark")
+    let st ← states.lookup p
+    return (st.actsFormed before, info.argumentsFormed (st.applyAll before),
+      SymCode.formedAt r.sym ObligationProblem.derives (fun q => states.lookup q) pt)
+
+#eval expectRun "forming the writable slice of a selected row" (· == [(true, true, true)]) nestedFormation
+
+-- Keep the binding in both programs so only the actual argument changes.
+#eval show IO Unit from do
+  let decl := "fn mark(part: &[u64]) -> made: unit writes(part) {\n  set part^[0_u64] = 9_u64;\n  return unit;\n}\n\n"
+  let bad := [nestedPart, "tail"].flatMap fun arg =>
+    let text := program decl (grid ++ ["  let tail = " ++ nestedPart ++ ";",
+      "  mark(part: " ++ arg ++ ");", "  let e = 1_u64;"])
+    if (treeOf text).isSome then unfinished arg text else [arg ++ ": no source tree"]
+  unless bad.isEmpty do throw (IO.userError (" | ".intercalate bad))
+
 private def programs : List (String × String) := [
+  ("writing a slice of a row selected inside a slice", nestedWrite),
   ("a slot outside the contract reads", boundOnly),
   ("a parent whose endpoint is a call result", fromResult),
   ("a parent rebound in a loop", program ""
