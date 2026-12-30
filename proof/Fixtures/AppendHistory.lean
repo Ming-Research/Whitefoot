@@ -132,19 +132,52 @@ private def Trace.add {p : SuppliedCallStates.Prog} {l : Linked} (t : Trace p l)
     · intro j lt
       by_cases h : j = t.i
       · subst j
-        exact ⟨.strand [], by simpa [stepAt] using step⟩
+        exact ⟨.strand [], by simpa [stepAt, show ¬ t.i+1 ≤ t.i by omega] using step⟩
       obtain ⟨s, hs⟩ := t.run.2 j (by omega)
       exact ⟨s, by simpa [show j ≤ t.i by omega, show j+1 ≤ t.i by omega] using hs⟩⟩
+
+private def scoped (p : SuppliedCallStates.Prog) (l : Linked) (actual : Boundary Ty RelClause)
+    (e : Edge Ty RelClause Incoming.Point) (selected : Option CallTarget) (values : List Held)
+    (args : List (String × Held)) : Prop :=
+  let onEdge := Edge.On l.code p.env (programOf actual) (view p l)
+  let claim := fun choice xs => EntryPaths (programOf actual) (view p l) choice values xs 4
+  let arrives := fun f => f = e ∧ f.next = e.next
+  Edge.Eligible l.code p.env (programOf actual) (view p l) e ∧
+    onEdge (fun f => f = e ∧ Reaches l.code p.env f.next e.next) (claim selected args) ∧
+    onEdge arrives (claim selected args) ∧
+    ¬onEdge arrives (claim none args) ∧ ¬onEdge arrives (claim selected args.tail)
+
+private theorem scoped_of (p : SuppliedCallStates.Prog) (l : Linked) (actual : Boundary Ty RelClause)
+    (e : Edge Ty RelClause Incoming.Point) (selected : CallTarget) (values : List Held)
+    (args : List (String × Held))
+    (eligible : Edge.Eligible l.code p.env (programOf actual) (view p l) e)
+    (good : EntryPaths (programOf actual) (view p l) (some selected) values args 4 e)
+    (missing : selected.bindsValues values args.tail = false) :
+    scoped p l actual e (some selected) values args := by
+  have one := (Edge.single (claim := EntryPaths (programOf actual) (view p l) (some selected) values args 4)
+    eligible).mpr good
+  refine ⟨eligible, Edge.restrict one (fun _ h => h.1), Edge.restrict one (fun _ h => h.1), ?_, ?_⟩
+  · intro all
+    obtain ⟨_, _, no, _⟩ := all e eligible ⟨rfl, rfl⟩
+    cases no
+  · intro all
+    obtain ⟨_, _, eq, _, _, _, binds, _⟩ := all e eligible ⟨rfl, rfl⟩
+    cases eq
+    simp [missing] at binds
 
 private def certified (p : SuppliedCallStates.Prog) (l : Linked) (actual : Boundary Ty RelClause)
     (t : Trace p l) (n : Machine Incoming.Point) (step : stepBy l.code p.env (t.ms t.i) [] = some n)
     (st : Strand Incoming.Point) (g : Frame Incoming.Point) (id : ActId)
+    (selected : CallTarget) (values : List Held) (args : List (String × Held))
+    (named : selected.name = "append#4") (kind : selected.kind = .supplied (suppliedPt 4))
+    (ok : selected.bindsValues values args = true) (missing : selected.bindsValues values args.tail = false)
     (begins : BeginsAt l.code p.env (t.ms t.i) [] st g n id) :
     Option (PLift (∃ ms, RunTo l.code p.env ms (t.i+1) ∧
       BeganWith target (programOf actual) (view p l) l.code p.env ms (t.i+1) id "append#4" ∧
       (view p l).entry "append#4" = some (.enter 4) ∧
       At (programOf actual) (view p l) (.enter 4) "append#4" ∧
-      PassedPathsStand (view p l) (t.ms t.i) g "main" 4 actual site.args n id)) :=
+      scoped p l actual ⟨t.ms t.i, [], st, g, n, id, "main", 4, mainFn actual, caller, site⟩
+        (some selected) values args)) :=
   if he : (view p l).site (Code.entry l.code) = some ("main", 0) then
   if hg : (view p l).site g.point = some ("main", 4) then
   if ha : g.act = (startFrame (P := Incoming.Point) l.code).act then
@@ -160,13 +193,19 @@ private def certified (p : SuppliedCallStates.Prog) (l : Linked) (actual : Bound
         rw [ha]
         exact .start (f := mainFn actual) (b := caller) ⟨he, rfl, rfl⟩
       have edge : BeginsAt l.code p.env (next.ms t.i) [] st g (next.ms (t.i+1)) id := by
-        simpa [next, Trace.add] using begins
+        simpa [next, Trace.add, show ¬ t.i+1 ≤ t.i by omega] using begins
       have node : AtNode (programOf actual) (view p l) g.point "main" 4 (mainFn actual) caller :=
         ⟨hg, rfl, rfl⟩
       have reached : 4 ∈ reachableVertices caller := by decide
       refine ⟨next.ms, next.run, .call (site := site) before edge node reached rfl (Nat.lt_succ_self _),
         entry, .supplied (f := { name := "append#4", body := none, boundary := actual }) rfl rfl rfl marked,
-        paths p l _ _ _ _ actual shape left right all⟩⟩
+        scoped_of p l actual _ selected values args ⟨begins, node, rfl⟩ ?_ missing⟩
+      refine ⟨selected, { name := "append#4", body := none, boundary := actual }, rfl, kind, ?_, ?_, ok,
+        paths p l _ _ _ _ actual shape left right all⟩
+      · rw [named]
+        exact entry
+      · rw [named]
+        rfl⟩
   else none else none else none else none else none else none else none else none else none
 
 
@@ -191,13 +230,17 @@ private def check (p : SuppliedCallStates.Prog) (l : Linked) (actual : Boundary 
             · obtain ⟨_, _, stack⟩ := (push running ran step).2
               exact ⟨_, List.mem_of_find?_eq_some stack, _, .head _, rfl⟩
           let values := [Held.ref (.binding g.act a), Held.ref (.binding g.act b)]
-          let accepts := fun (choice : Option CallTarget) (bindings : List (String × Held)) =>
-            choice.any fun x => x.name == "append#4" && x.bindsValues values bindings &&
-              match x.kind with
-              | .supplied pt => pt == suppliedPt 4
-              | _ => false
-          (certified p l actual t n step st g id begins).isSome &&
-            accepts selected args && !accepts none args && !accepts selected args.tail
+          match selected with
+          | none => false
+          | some x =>
+            match kind : x.kind with
+            | .supplied pt =>
+              if h : x.name = "append#4" ∧ pt = suppliedPt 4 ∧ x.bindsValues values args = true ∧
+                  x.bindsValues values args.tail = false then
+                (certified p l actual t n step st g id x values args h.1
+                  (by rw [kind, h.2.1]) h.2.2.1 h.2.2.2 begins).isSome
+              else false
+            | _ => false
         else false
       | _ => false
     | _, _, _ => false

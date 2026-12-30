@@ -75,6 +75,15 @@ structure Reading (σ : StateSetting) (c : C) (prog : Prog T K) (r : Realization
     LocStands (r.states e.fn e.node).tc (r.val e.prior e.frame) (e.prior.store.recall e.next.store e.frame.act)
       e.frame.act (r.targets e.prior e.frame) l y
 
+/-- Check the lookup and complete vector inside the edge obligation.
+The lookup and the executed control are supplied by the same reading. -/
+def EntryPaths (prog : Prog T K) (r : Realization T Point) (selected : Option CallTarget)
+    (values : List Held) (passed : List (String × Held)) (index : Nat) (e : Edge T K Point) : Prop :=
+  ∃ t actual, selected = some t ∧ t.kind = .supplied (suppliedPt index) ∧
+    r.entry t.name = some (.enter index) ∧ prog.fn? t.name = some actual ∧
+    t.bindsValues values passed = true ∧
+    PassedPathsStand r e.prior e.frame e.fn e.node actual.boundary e.written.args e.next e.activation
+
 namespace Reading
 
 variable (d : Reading σ c prog r prm src e)
@@ -112,6 +121,30 @@ theorem standing (edge : Edge.Eligible c env prog r e) :
   exact stand d.pass d.exactArgs stored d.distinct d.fresh d.plain
     ⟨d.paths, d.mode, read_operand (σ := σ) (params := d.params) rfl d.exactArgs stored d.distinct, d.keeps⟩
 
+theorem entryPaths (edge : Edge.Eligible c env prog r e) :
+    EntryPaths prog r (prm.target d.point.fn d.offset) d.values d.passed d.index e :=
+  ⟨d.target, d.actual, d.found, d.kind, d.entry, d.lookup,
+    CallTarget.bindsValues_iff.mpr ⟨_, d.pass, d.exactArgs⟩, (d.standing edge).2⟩
+
+/-- A start installs just the ordinary arguments. A result with no binder
+keeps the selected implementation's release walk on the child. -/
+theorem started (edge : Edge.Eligible c env prog r e) (start : e.written.starts = true) :
+    d.passed = d.params.map (fun a => (a.name, a.held)) ∧
+    (∀ x v, (x,v) ∈ d.passed ↔ e.next.store.root? (.binding e.activation x) = some v) ∧
+    ∃ callers, e.caller.frames = e.frame :: callers ∧
+      e.next.strands = Strands.setL (e.prior.strands ++
+        [{ id := e.activation.1, frames := [{ point := .enter d.index, act := e.activation,
+           origin := e.activation.1 }], resultTo := d.dests.head?,
+           resultRelease := if d.dests.isEmpty then some d.target.release else none }])
+        { e.caller with steps := e.caller.steps + 1, frames :=
+          { e.frame with point := d.resume, children := e.frame.children ++ [e.activation.1] } :: callers } := by
+  rcases d.control with ⟨no, _⟩ | ⟨_, act, _, refs, ran⟩
+  · simp [no] at start
+  · refine ⟨?_, fun x v => (installed (d.stored edge) d.distinct d.fresh x v).symm, ?_⟩
+    · simp [d.exactArgs, refs, boundArgs]
+    · rw [act]
+      exact (spawn edge.1.running ran edge.1.step).2
+
 /-- Each saved root has a formal argument at exactly the same index. -/
 theorem reverse (edge : Edge.Eligible c env prog r e) {x : String} {u : Sel}
     (root : rootSel e.next.store e.activation (.refParam x) = some u) :
@@ -133,12 +166,12 @@ def Arrived (σ : StateSetting) (c : C) (prog : Prog T K) (r : Realization T Poi
     (prm : RowParams) (src : Source) (target : Point → CallSite → String) (e : Edge T K Point) : Prop :=
   ∃ d : Reading σ c prog r prm src e, target e.frame.point e.written = d.target.name ∧
     At prog r (.enter d.index) d.target.name ∧
-    PassedPathsStand r e.prior e.frame e.fn e.node d.actual.boundary e.written.args e.next e.activation
+    EntryPaths prog r (prm.target d.point.fn d.offset) d.values d.passed d.index e
 
 theorem arrival {target : Point → CallSite → String}
     (edge : Edge.Eligible c env prog r e) (choice : target e.frame.point e.written = d.target.name) :
     Arrived σ c prog r prm src target e :=
-  ⟨d, choice, .supplied d.lookup d.supplied d.nonhost d.mark, (d.standing edge).2⟩
+  ⟨d, choice, .supplied d.lookup d.supplied d.nonhost d.mark, d.entryPaths edge⟩
 
 theorem began {target : Point → CallSite → String} {ms : Nat → Machine Point} {j : Nat}
     (edge : Edge.Eligible c env prog r e) (choice : target e.frame.point e.written = d.target.name)
