@@ -147,6 +147,8 @@ for job, name, script in (('proof-start', 'Tell a small build', 'fast-size.sh'),
                           ('proof-start', 'Divide the build and look for room', 'fast-room.sh'),
                           ('proof-part', 'Pack what this machine made', 'fast-pack.sh'),
                           ('proof-part', 'Put the log with the products', 'fast-log.sh'),
+                          ('proof', 'Find main builds after a join cache miss', 'fast-main.sh'),
+                          ('proof', 'Name the kept build directory', 'fast-base.sh'),
                           ('proof', 'Say that a divided build was broad', 'fast-broad.sh')):
     [steps] = junit['results_job_steps'](fast, job)
     [step] = [step for step in steps if step[0].strip() == f'- name: {name}']
@@ -1218,10 +1220,12 @@ expect_main_keys() {
     local got
     : > "$work/main-keys"
     GITHUB_OUTPUT=$work/main-keys GITHUB_REPOSITORY=o/r GITHUB_REF=refs/heads/try FAKE_GH_ENTRIES=$work/entries \
-        perl "$sources" main-keys Linux-cfg > "$work/main.txt" || fail 'main fallback lookup failed'
+        RUNNER_TEMP=$work CONFIG=Linux-cfg SELECTED=absent bash -e "$work/fast-main.sh" > "$work/main.txt" || fail 'main fallback lookup failed'
+    grep -Fq 'Join cache miss for absent' "$work/main.txt" || fail 'the missed key was not reported'
     got=$(sed -f "$work/names" "$work/main-keys" | grep '^formal:' | paste -sd' ' -) || true
     [ "$got" = "$1" ] || fail "main fallback gave '$got', expected '$1'"
 }
+cp "$sources" "$work/proof-start.pl"
 entries formal:other formal:main1 fast:main2 try:formal:root formal:main2 formal:root:30
 start_case expect_main_keys 'formal:main2 formal:main1'
 entries formal:main1 fast:main2 formal:main2
@@ -1231,6 +1235,22 @@ start_case expect_main_keys 'formal:main1'
 FAKE_GH_STATUS=1 start_case expect_main_keys ''
 entries formal:other try:formal:root fast:main1
 start_case expect_main_keys ''
+# A fallback action can restore a later candidate or find nothing at all.
+for matched in original main1 ''; do
+    : > "$work/base-env"
+    : > "$work/base-output"
+    fallback=success
+    [ "$matched" != original ] || fallback=skipped
+    MATCHED=$matched FALLBACK=$fallback GITHUB_OUTPUT=$work/base-output GITHUB_ENV=$work/base-env \
+        bash -e "$work/fast-base.sh" > "$work/base-log"
+    [ "$(cat "$work/base-output")" = "matched=$matched" ] || fail 'wrong effective key'
+    if [ -n "$matched" ]; then
+        grep -Fxq "Restored $matched" "$work/base-log" && grep -Fxq WHITEFOOT_PROOF_CACHE=restored "$work/base-env" \
+            || fail "restore of $matched was not reported"
+    else
+        [ ! -s "$work/base-env" ] && grep -Fq 'No main build restored' "$work/base-log" || fail 'silent main miss'
+    fi
+done
 start_times 20000
 entries fast:work1 formal:main1 formal:root
 start_case expect_start "main's ancestor is closer than the work's build" fast 'none formal:main1 fast:work1 formal:root' 25
@@ -2312,6 +2332,11 @@ STANDIN
             || fail "wrong interval for $stem after fallback"
     done
     rm proof/Sub/É.lean
+
+    # No file list can be inferred from the fallback timestamps.
+    if RUNNER_TEMP=$work WHITEFOOT_JOIN_LISTS=1 perl "$sources" partial 0 0 "$FAKE_JOIN/last/parts.plan" /dev/null \
+        > "$work/absent-list" 2>&1; then fail 'an absent extraction list was ignored'; fi
+    grep -Fq 'extracted-1' "$work/absent-list" || fail "unexpected missing list error: $(cat "$work/absent-list")"
 
     new_join fresh
     logged_part 0 failure Sub.Right Base Mid Sub/Left

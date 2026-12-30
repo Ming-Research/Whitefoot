@@ -148,3 +148,34 @@ formal entries. Reclassify against what actually restored before adding
 the parts. A trace in that newer base can postdate division, so its
 timestamp alone cannot show a part built a changed module. The complete
 Lake check and the independent requirement for every part remain necessary.
+
+## Candidate trial criteria
+
+Use the proof tree `b426edb9aae22776a8d3cc4f6e798b6b0d6037bd` of
+`4dc31cfb43` for the broad trial. Start cold with a recorded main
+timing file, keeping that file fixed for the three-part, six-part and
+single builds. Record its key and digest, targets, processor model,
+effective estimates and command limits. Measure the two joins separately
+from their parts. Keep each dispatch inside the pre-merge engine limit
+of 170 minutes, using a shorter trial deadline if needed and recording
+that cap. A trial cap reached without a verdict leaves the question open.
+
+Use one uninterrupted execution per build. The old stop on the same
+runner is the earlier of its former command limit and 3000 s for a part
+or 4500 s for proof after the deadline step, including preparation.
+Require at least one build still running there to finish successfully
+or report a located Lean error before its new limit. A faster completion
+is a control. Reject a short estimated check that loses its former
+command limit or waits after completion. Record START, STOP if any, END,
+the final stage status, XML, time in jobs and time queued separately.
+Do not infer a completion time for a stopped command.
+
+Independently restore real Lake products with the cache actions, using
+a known key and a deliberately absent key. Compare the matched key and
+restored files against main history and the checked configuration. For
+a mixed setup and trace, ask Lake before and after suppressing the
+interval. Reject changed Lake freshness, a missing fallback log, a
+spurious next-build interval or any passing result with failed,
+cancelled or missing parts. Use fixtures for listing races and unavailable
+entries without deleting shared caches. Do not attribute any difference
+to the cache capacity or the number of jobs admitted.
