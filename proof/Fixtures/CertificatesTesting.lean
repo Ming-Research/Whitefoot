@@ -1,3 +1,4 @@
+import Whitefoot.LaunchSteps
 import Whitefoot.CertProofs
 import Fixtures.Certificates
 
@@ -584,5 +585,33 @@ example (f : RelFrame cs) : Holds cs f (rel .lt (l64 0) (l64 1)) := by
 example (f : RelFrame cs) : ¬ Holds cs f (rel .lt (l64 1) (l64 0)) := by
   change ¬ (some false : Option Bool) = some true
   decide
+
+section Access
+
+open RelProbe (fr setting entryOf u)
+
+private def lower : Stated := rel .lt (v "i") (v "j")
+
+private def extra := entryOf "unrelated" u64 (.owned (u 0))
+
+example : Holds setting { fr with roots := extra :: fr.roots } lower := by
+  refine CertifiedAt.stepsAtAccess fr (extra :: fr.roots) (rels := [lower]) ?_ ?_ lower (by simp)
+  · intro q h
+    obtain rfl := List.mem_singleton.mp h
+    rfl
+  · intro q h
+    obtain rfl := List.mem_singleton.mp h
+    refine ⟨rfl, ?_⟩
+    intro x hx
+    change x ∈ ["i", "j"] at hx
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+    rcases hx with rfl | rfl <;> rfl
+
+/-- A later binding can shadow the lower iteration. -/
+example : ¬ Holds setting { fr with roots := entryOf "i" u64 (.owned (u 5)) :: fr.roots } lower := by
+  change ¬ (some false : Option Bool) = some true
+  decide
+
+end Access
 
 end CertTesting

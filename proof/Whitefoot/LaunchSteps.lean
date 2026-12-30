@@ -53,7 +53,7 @@ private theorem lexical {c : RangeClause} {xs : List String} {name id : String}
     split at found
     · cases found
       obtain ⟨scope, names, values⟩ := inputs
-      have saved := holds_subst_on (TOk := NoEntry) ⟨rfl, rfl, rfl⟩ _ names (.range a)
+      have saved := holds_subst_on (TOk := NoEntry) ⟨rfl, rfl, rfl⟩ _ names (.range c)
         ⟨scope.1, fun q hq => (scope.2 q hq).2⟩ held
       split at got
       · rename_i actual eq
