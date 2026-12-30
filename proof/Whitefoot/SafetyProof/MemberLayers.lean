@@ -1,3 +1,4 @@
+import Whitefoot.SafetyProof.LaunchPositions
 import Whitefoot.SafetyProof.SourceBirth
 import Whitefoot.SiteStates
 
@@ -209,5 +210,138 @@ theorem layerJudgment (formed : SitesFormed code.code) (read : ViewsHaveTheirMem
 
 #print axioms layerPermission
 #print axioms layerJudgment
+
+end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+open CallProof
+
+variable {src : Source} {fn : String} {p : SPos} {c : SrcCode (siteStateSetting src)}
+  {e : SPt} {acts : List (Act (siteStateSetting src))} {h : HeaderInfo}
+
+private theorem editHeader (m : SoloMember)
+    (found : c.table.lookup {fn, pos := p, tag := "header"} = some (.header e acts h)) :
+    ∃ z, (m.code fn c).table.lookup {fn, pos := p, tag := "header"} = some (.header e acts z) ∧
+      z.name = h.name ∧ z.counted = h.counted ∧ z.invariants.Sublist h.invariants := by
+  let pt : SPt := {fn, pos := p, tag := "header"}
+  cases m with
+  | statement first here =>
+    refine ⟨h, ?_, rfl, rfl, List.Sublist.refl _⟩
+    unfold SoloMember.code
+    split
+    · exact found
+    · let q : SPt := {fn, pos := here}
+      have ne : pt ≠ q := by
+        intro eq
+        have tags := congrArg SPt.tag eq
+        cases tags
+      have edited := lookupEdit (fun t (a : Into (siteStateSetting src) SPt) =>
+        if t == q then .step {fn, pos := first} [] else a) found
+      have diff : ({fn, pos := p, tag := "header"} : SPt) ≠ q := ne
+      rw [beq_eq_false_iff_ne.mpr diff] at edited
+      exact edited
+  | iteration path =>
+    let q : SPt := {fn, pos := path, tag := "header"}
+    let z := if pt == q then {h with writes := [], summaries := [], invariants := []} else h
+    refine ⟨z, ?_, ?_⟩
+    · have edited := lookupEdit (fun t (a : Into (siteStateSetting src) SPt) => match a with
+        | .header x ys b => if t == q then .header x ys {b with writes := [], summaries := [], invariants := []}
+            else a
+        | _ => a) found
+      have eq : ((SoloMember.iteration path).code fn c).table.lookup pt =
+          some (if pt == q then .header e acts {h with writes := [], summaries := [], invariants := []}
+            else .header e acts h) := by
+        refine Eq.trans ?_ edited
+        apply congrArg (List.lookup pt)
+        apply List.map_congr_left
+        rintro ⟨x, i⟩ _
+        cases i <;> rfl
+      change ((SoloMember.iteration path).code fn c).table.lookup pt = some (.header e acts z)
+      rw [eq]
+      unfold z
+      split <;> rfl
+    · unfold z
+      split
+      · exact ⟨rfl, rfl, List.nil_sublist _⟩
+      · exact ⟨rfl, rfl, List.Sublist.refl _⟩
+
+/-- Each removal uses indices in the previous list. Surviving clauses
+therefore retain their order even when different layers drop duplicates. -/
+private theorem throughHeaders (outer : List SoloMember)
+    (found : c.table.lookup {fn, pos := p, tag := "header"} = some (.header e acts h)) :
+    ∃ z, (outer.foldl (enterAlone src fn) c).table.lookup {fn, pos := p, tag := "header"} =
+      some (.header e acts z) ∧ z.name = h.name ∧ z.counted = h.counted ∧
+      z.invariants.Sublist h.invariants := by
+  induction outer generalizing c h with
+  | nil => exact ⟨h, found, rfl, rfl, List.Sublist.refl _⟩
+  | cons m rest ih =>
+    obtain ⟨z, edited, name, count, old⟩ := editHeader m found
+    have step := layerLookup (src := src) (fn := fn) (m := m) (c := c) edited
+    dsimp only at step
+    obtain ⟨after, lookup, same, kept, sub⟩ := ih step
+    refine ⟨after, lookup, same.trans name, kept.trans count, sub.trans (List.Sublist.trans ?_ old)⟩
+    have keep : (z.invariants.zipIdx.map Prod.fst).Sublist z.invariants := by
+      rw [List.zipIdx_map_fst]
+      exact List.Sublist.refl _
+    exact (List.Sublist.map _ List.filter_sublist).trans keep
+
+/-- The indexed child receives the source binder. The symbolic entry
+keeps the original header's counter after all enclosing edits. -/
+theorem launchedHeader {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st : Strand SourcePt} {g : Frame SourcePt} {es : Launch.Entries SourcePt}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+    (L : MemberLaunch code env ms p j st g es cs q y k)
+    {site : SourceSite} (atSite : code.code.siteAt g.point = some site)
+    (loop : site.form ≠ .run) {fn : SourceFn}
+    (found : code.code.base.source.fn? site.fn = some fn)
+    {e : SPt} {acts : List (Act (siteStateSetting code.code.base.source))} {h : HeaderInfo}
+    (header : (siteSym code.code.base.params code.code.base.source fn).table.lookup
+      {fn := fn.name, pos := site.first, tag := "header"} = some (.header e acts h)) :
+    ∃ pi, posInfo fn site.first = some pi ∧
+    (∃ v : Int, (es[k.index]'L.index).2 =
+      (loopBinder pi.stmt site.first, Held.owned (.int 64 false v)) ::
+        ((loopMember site.fn fn g.point.inside g.act site.first pi (g.point.refs.map (·.1))).inputs ++
+          g.point.refs)) ∧
+    let pt : SPt := {fn := fn.name, pos := site.first, tag := "header"}
+    let read := soloCode code.code.base.params code.code.base.source fn
+    (∃ before, (read site.outer).table.lookup pt = some (.header e acts before) ∧
+      before.counted = h.counted ∧ before.invariants.Sublist h.invariants) ∧
+    (read (site.outer ++ [.iteration site.first])).table.lookup pt =
+      some (.header e acts {h with writes := [], summaries := [], invariants := []}) ∧
+    (read (site.outer ++ [.iteration site.first])).nexts.lookup pt = none := by
+  obtain ⟨actual, here, ⟨body, source, made⟩, _, _⟩ := sourceLaunchRow L
+  have siteEq := Option.some.inj (here.symm.trans atSite)
+  subst actual
+  have fnEq := Option.some.inj (source.symm.trans found)
+  subst body
+  have inputs : ∃ pi, posInfo fn site.first = some pi ∧
+      ∃ v : Int, (es[k.index]'L.index).2 =
+        (loopBinder pi.stmt site.first, Held.owned (.int 64 false v)) ::
+          ((loopMember site.fn fn g.point.inside g.act site.first pi (g.point.refs.map (·.1))).inputs ++
+            g.point.refs) := by
+    cases form : site.form with
+    | run => exact (loop form).elim
+    | loop | certified =>
+      rw [form] at made
+      obtain ⟨pi, info, all⟩ := made
+      exact ⟨pi, info, all _ (List.getElem_mem L.index)⟩
+  obtain ⟨pi, info, args⟩ := inputs
+  refine ⟨pi, info, args, ?_⟩
+  obtain ⟨before, outer, name, count, sub⟩ := throughHeaders site.outer header
+  have entered := iterationEntry (src := code.code.base.source) (prm := code.code.base.params)
+    (f := fn) (outer := site.outer) (p := site.first) outer
+  have clean : {before with writes := [], summaries := [], invariants := []} =
+      {h with writes := [], summaries := [], invariants := []} := by
+    cases before
+    cases h
+    dsimp only at name count
+    cases name
+    cases count
+    rfl
+  refine ⟨⟨before, outer, count, sub⟩, ?_, entered.2⟩
+  rw [← clean]
+  exact entered.1
+
+#print axioms launchedHeader
 
 end Kernel.MemberEntry
