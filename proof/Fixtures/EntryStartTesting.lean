@@ -330,16 +330,14 @@ def startCheck (tc : TypeCells U) (b : Body U) (s : EntryStart) (callerTy : Stri
     b.params.all fun p => decide (p.2.2 = .own) ||
       s.args.all fun a => a.1 != p.1 || startSelects tc s callerTy objectTy b p.1 p.2.1 a.2
 
-theorem startFormed_meets_of_check {tc : TypeCells U} {b : Body U} {s : EntryStart} {callerTy : String → U}
+theorem checked_start {tc : TypeCells U} {b : Body U} {s : EntryStart} {callerTy : String → U}
     {objectTy : Nat → U} (check : startCheck tc b s callerTy objectTy = true)
-    (walks : ∀ (i : Nat) (x : StartObject), s.objects[i]? = some x → x.walk = releaseWalk tc (objectTy i))
-    {meets : (Nat → U) → Prop} (ok : meets objectTy) :
-    StartFormed tc (some b) s meets := by
+    (walks : ∀ (i : Nat) (x : StartObject), s.objects[i]? = some x → x.walk = releaseWalk tc (objectTy i)) :
+    s.Formed ∧ FrozenKept b s ∧ StartTyped tc (some b) s callerTy objectTy := by
   unfold startCheck at check
   simp only [Bool.and_eq_true] at check
   obtain ⟨⟨⟨⟨⟨formed, kept⟩, objects⟩, caller⟩, args⟩, refs⟩ := check
-  refine ⟨formed_of_check formed, (fun b' eq => by obtain rfl := Option.some.inj eq; exact kept_of_check kept),
-    callerTy, objectTy, ⟨?_, ?_, ?_, ?_⟩, ok⟩
+  refine ⟨formed_of_check formed, kept_of_check kept, ?_, ?_, ?_, ?_⟩
   · intro i x get
     exact ⟨List.all_eq_true.mp objects (x, i) (List.mk_mem_zipIdx_iff_getElem?.mpr get), walks i x get⟩
   · intro x v mem
@@ -368,6 +366,14 @@ theorem startFormed_meets_of_check {tc : TypeCells U} {b : Body U} {s : EntrySta
     rcases Bool.or_eq_true_iff.mp (List.all_eq_true.mp here (x, h) arg) with other | here
     · simp at other
     · exact here
+
+theorem startFormed_meets_of_check {tc : TypeCells U} {b : Body U} {s : EntryStart} {callerTy : String → U}
+    {objectTy : Nat → U} (check : startCheck tc b s callerTy objectTy = true)
+    (walks : ∀ (i : Nat) (x : StartObject), s.objects[i]? = some x → x.walk = releaseWalk tc (objectTy i))
+    {meets : (Nat → U) → Prop} (ok : meets objectTy) :
+    StartFormed tc (some b) s meets := by
+  obtain ⟨formed, kept, typed⟩ := checked_start check walks
+  exact ⟨formed, fun b' eq => by cases eq; exact kept, callerTy, objectTy, typed, ok⟩
 
 theorem startFormed_of_check {tc : TypeCells U} {b : Body U} {s : EntryStart} {callerTy : String → U}
     {objectTy : Nat → U} (check : startCheck tc b s callerTy objectTy = true)

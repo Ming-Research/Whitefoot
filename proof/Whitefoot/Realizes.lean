@@ -4946,6 +4946,7 @@ structure EntryArguments (tc : TypeCells Ty) (s : Store) (rt : Root → Option T
   apart : rowsApartHeld s b act = true
   keys : entryKeysApart s b act
   constants : ∀ q ∈ writeEntryPlaces s b act, ∀ x, q.root ≠ .constant x
+  unfrozen : ∀ q ∈ writeEntryPlaces s b act, ∀ o, q.root ≠ .frozen o
 
 /-! ## The types of the objects handles name -/
 
@@ -4968,32 +4969,60 @@ def handlesPassed (tc : TypeCells Ty) (prog : OwnProgram Ty) (f : Nat) (args : L
     List (ObjId × ObjKind × Ty) :=
   ((paramTys prog f).zip args).flatMap fun (t, _, h) => h.typedHandles tc t
 
+/-- The initial creation records in object index order. An absent declaration
+leaves a gap at that index. Entry realization supplies all declarations. -/
+def EntryStart.creations (start : EntryStart) (decl : Nat → Option Ty) : List (ObjId × ObjKind × Ty) :=
+  start.objects.zipIdx.filterMap fun x =>
+    (decl x.2).map fun t => (([], x.2), x.1.kind, t)
+
+/-- The handle and the declaration describe the same indexed object. -/
+def EntryStart.Created (start : EntryStart) (decl : Nat → Option Ty) (o : ObjId) (u : ObjKind × Ty) : Prop :=
+  ∃ i x, o = ([], i) ∧ start.objects[i]? = some x ∧ u.1 = x.kind ∧ decl i = some u.2
+
+omit [DecidableEq Ty] in
+theorem EntryStart.mem_creations {start : EntryStart} {decl : Nat → Option Ty} {o : ObjId} {u : ObjKind × Ty} :
+    (o, u) ∈ start.creations decl ↔ start.Created decl o u := by
+  unfold creations
+  rw [List.mem_filterMap]
+  constructor
+  · rintro ⟨⟨x, i⟩, mem, eq⟩
+    obtain ⟨t, typed, eq⟩ := Option.map_eq_some_iff.mp eq
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
+    exact ⟨i, x, rfl, List.mk_mem_zipIdx_iff_getElem?.mp mem, rfl, typed⟩
+  · obtain ⟨k, t⟩ := u
+    rintro ⟨i, x, rfl, get, (rfl : k = x.kind), typed⟩
+    exact ⟨(x, i), List.mk_mem_zipIdx_iff_getElem?.mpr get,
+      Option.map_eq_some_iff.mpr ⟨t, typed, rfl⟩⟩
+
+abbrev StartedWith {C P : Type} [Code C P] (c : C) (nodeOf : NodeMap P Ty) (o : ObjId) (u : ObjKind × Ty) : Prop :=
+  (Code.entryStart (P := P) c).Created nodeOf.object o u
+
 /-- Object `o` exists before the entry starts, and `nodeOf` gives its state
 type `t`. -/
 abbrev StartedAs {C P : Type} [Code C P] (c : C) (nodeOf : NodeMap P Ty) (o : ObjId) (t : Ty) : Prop :=
   ∃ i x, o = ([], i) ∧ (Code.entryStart (P := P) c).objects[i]? = some x ∧ nodeOf.object i = some t
 
-/-- What the implementation establishes as it calls the entry, as every
-caller does [PROG-3]: each binding of the entry's caller has a type and a
-value of it; each initial object is a shared one, with a state of its type and the walk of
-that type [STOR-3]; each handle the caller's bindings, the objects' states and
-the arguments hold names one of these objects, of the kind and the type the
-handle's type names (`StartedAs`) [OWN-13]; the binding's name is none the
-machine gives a binding of its own (`machineName`), which the implementation
-is free to choose, since no rule observes it; and the arguments meet what a
-call of the entry's function checks (`EntryArguments`). -/
-structure EntryRealized {C P : Type} [Code C P] (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty)
+/-- The objects present at the entry call and the handles naming them
+[PROG-3, EXEC-2]. Each value fits its declared type and uses its release
+walk. A handle's own type names the kind and content type at its index. -/
+structure EntryObjects {C P : Type} [Code C P] (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty)
     (nodeOf : NodeMap P Ty) : Prop where
+  objects : ∀ i x, (Code.entryStart c).objects[i]? = some x →
+    ∃ t, nodeOf.object i = some t ∧ fitsTy tc t x.value = true ∧ x.walk = releaseWalk tc t
+  heldByCaller : ∀ x t v, nodeOf.caller x = some t → (x, v) ∈ (Code.entryStart c).caller →
+    ∀ o u, (o, u) ∈ typedHandles tc t v → StartedWith c nodeOf o u
+  heldByObjects : ∀ i t x, nodeOf.object i = some t → (Code.entryStart c).objects[i]? = some x →
+    ∀ o u, (o, u) ∈ typedHandles tc t x.value → StartedWith c nodeOf o u
+  heldByArgs : ∀ o u, (o, u) ∈ handlesPassed tc prog 0 (Code.entryStart c).args → StartedWith c nodeOf o u
+
+/-- The ownership premises of the entry call [PROG-3]. The caller's
+bindings have types and names distinct from machine bindings. The machine's
+initial registry supplies the bounds for references into frozen objects. -/
+structure EntryRealized {C P : Type} [Code C P] (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty)
+    (nodeOf : NodeMap P Ty) : Prop extends EntryObjects c tc prog nodeOf where
   typed : ∀ x t, nodeOf.caller x = some t → ∃ v, (x, v) ∈ (Code.entryStart c).caller
   caller : ∀ x v, (x, v) ∈ (Code.entryStart c).caller → ∃ t, nodeOf.caller x = some t ∧ fitsTy tc t v = true
   named : ∀ x v, (x, v) ∈ (Code.entryStart c).caller → machineName x = false
-  objects : ∀ i x, (Code.entryStart c).objects[i]? = some x →
-    x.kind = .shared ∧ ∃ t, nodeOf.object i = some t ∧ fitsTy tc t x.value = true ∧ x.walk = releaseWalk tc t
-  heldByCaller : ∀ x t v, nodeOf.caller x = some t → (x, v) ∈ (Code.entryStart c).caller →
-    ∀ o u, (o, u) ∈ typedHandles tc t v → u.1 = .shared ∧ StartedAs c nodeOf o u.2
-  heldByObjects : ∀ i t x, nodeOf.object i = some t → (Code.entryStart c).objects[i]? = some x →
-    ∀ o u, (o, u) ∈ typedHandles tc t x.value → u.1 = .shared ∧ StartedAs c nodeOf o u.2
-  heldByArgs : ∀ o u, (o, u) ∈ handlesPassed tc prog 0 (Code.entryStart c).args → u.1 = .shared ∧ StartedAs c nodeOf o u.2
   args : ∀ b, prog[0]? = some b → EntryArguments tc (Machine.start c).store
     (stackRootTy prog nodeOf [] (Machine.start c).store) b (Code.entryStart c).act (Code.entryStart c).args
 
@@ -5017,7 +5046,7 @@ theorem EntryRealized.empty {C P : Type} [Code C P] {c : C} {tc : TypeCells Ty} 
       | nil => rfl
       | cons e es => simp [h, none] at all
     rw [start]
-    refine ⟨?_, ?_, ?_, ⟨?_, ?_, ?_, ?_⟩, ?_, ?_, ?_⟩
+    refine ⟨?_, ?_, ?_, ⟨?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_⟩
     · simp [Body.boundNames, none]
     · simp [entriesPaired, none]
     · intro x t h; rw [none] at h; cases h
@@ -5027,6 +5056,7 @@ theorem EntryRealized.empty {C P : Type} [Code C P] {c : C} {tc : TypeCells Ty} 
     · intro x t h; rw [none] at h; cases h
     · simp [rowsApartHeld, row]
     · rintro q ⟨x, h, _⟩; rw [none] at h; cases h
+    · intro q h; simp [writeEntryPlaces, row] at h
     · intro q h; simp [writeEntryPlaces, row] at h
 
 /-- Each creation at this machine uses the walk of its declared type. -/
