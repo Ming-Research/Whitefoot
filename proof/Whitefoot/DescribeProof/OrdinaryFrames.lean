@@ -85,6 +85,38 @@ theorem ordinary {C : Type} [Code C P] {c : C} {env : Env} {n : Machine P}
       (FrameLevels.level_kept level l u (execution_suffix _ u l ex right) left
         (fun v vs a b => kept v vs a (b.trans right))).1
 
+/-- A return or dispatch paired with the cut where its frame first
+appeared. The position is counted from the bottom of the stack. -/
+structure FromEntry (first : Machine P) (prior last : List (Machine P)) (s t : StrandId)
+    (x y : Strand P) (f g : Frame P) : Prop where
+  strand : t = s
+  depth : y.frames.tail.length = x.frames.tail.length
+  number : g.act = f.act
+  installed : (FrameSlot.mk s x.frames.tail.length f.act).InstalledAt first prior last
+
+theorem FromEntry.same {prior last : List (Machine P)} {s t : StrandId} {x y : Strand P}
+    {f g : Frame P} (h : FromEntry m prior last s t x y f g) :
+    Same (m :: prior) last s t x y f g :=
+  ⟨h.strand, h.depth, h.number, h.installed.stays⟩
+
+/-- The first cut is the actual installation, even for a row that
+returns immediately. Freshness is used only to exclude the predecessor. -/
+theorem ordinary_installation {C : Type} [Code C P] {c : C} {env : Env} {made n : Machine P}
+    {before later : List (Machine P)} {s t : StrandId} {x y : Strand P} {f g : Frame P}
+    (ex : Execution c env (n :: later)) (sub : (m :: made :: before) <:+ (n :: later))
+    (found : m.strand? s = some x) (pending : x.pending = [])
+    (top : ∃ below, x.frames = f :: below)
+    (look : n.strand? t = some y) (empty : y.pending = [])
+    (last : ∃ below, y.frames = g :: below)
+    (eq : g.act = f.act) (fresh : ¬ FrameStep.Allocated made f.act) :
+    FromEntry m (made :: before) (n :: later) s t x y f g := by
+  have same := (ordinary ex sub found pending top look empty last).mpr eq
+  refine ⟨same.strand, same.depth, same.number, ?_, same.through⟩
+  have reached := newest_reached (execution_tail (execution_suffix _ m _ ex sub)).2
+  cases live : (FrameSlot.mk s x.frames.tail.length f.act).live made with
+  | false => simp [born?, live]
+  | true => exact (fresh (allocated reached live)).elim
+
 end FrameSlot
 
 /-- On a supplied row of the ordinary machine the legacy identifier

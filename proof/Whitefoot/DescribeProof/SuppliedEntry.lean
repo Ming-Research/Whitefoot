@@ -421,12 +421,12 @@ theorem libraryEntered : RowsPassArguments → EntryArgumentsApart → BeforeRea
       next (made :: earlier) so') bound passed gives ready began.fresh
     (h.placed.supplied _ (by rw [markedg]; rfl))
   obtain rfl := Option.some.inj (markedg.symm.trans runs.first)
-  have continuous := (FrameSlot.ordinary so.execution sub runs.began.2.2.1 runs.began.2.2.2.1
-    runs.began.2.2.2.2.2 found owes run.2.2.2.2.2).mpr same.symm
-  have entered := runs.later so.execution sub run continuous marked
+  have installation := FrameSlot.ordinary_installation so.execution sub runs.began.2.2.1 runs.began.2.2.2.1
+    runs.began.2.2.2.2.2 found owes run.2.2.2.2.2 same.symm began.fresh
+  have entered := runs.later so.execution sub run installation.same marked
   refine ⟨next, made :: earlier, t, strand, g, _, sig, ty, written, store, args, sub,
     ⟨received, made, earlier, rfl, began⟩, entered, bound,
-    fun x xty param => ?_, continuous⟩
+    fun x xty param => ?_, installation.same⟩
   · rcases passed.binds h.accepts h.reads
         (Others.ready_plain (h.runsAt free (newest_reached before.execution)) passed.ready) with
       ⟨g', hg', eq⟩ | ⟨offset, t', there, kind, binds⟩

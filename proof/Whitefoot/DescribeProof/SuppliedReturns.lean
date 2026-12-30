@@ -119,10 +119,10 @@ theorem passed_at_body : RowsPassArguments → EntryArgumentsApart →
     obtain ⟨_, _, at_, _, pending, mode, stack⟩ := returns.ready
     cases at_.symm.trans returns.running
     exact ⟨pending, mode, stack⟩
-  have continuous := (FrameSlot.ordinary lastSo.execution sub found run.began.2.2.2.1
-    run.began.2.2.2.2.2 returns.running running.2.2.2.1 running.2.2.2.2.2).mpr eq.symm
+  have installation := FrameSlot.ordinary_installation lastSo.execution sub found run.began.2.2.2.1
+    run.began.2.2.2.2.2 returns.running running.2.2.2.1 running.2.2.2.2.2 eq.symm fresh
   obtain ⟨_, valid, final⟩ := SuppliedReferences.kept_at_return h free lastSo.execution returns
-    running continuous own bound arg copy targets keeps
+    running installation.same own bound arg copy targets keeps
   obtain ⟨_, each⟩ := EntryFrame.given (owed_formed h.accepts owed state) ret
   obtain ⟨y, one⟩ := each e he
   rcases one.kind with ⟨no, _⟩ | ⟨_, refs, _⟩
