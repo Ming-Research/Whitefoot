@@ -244,3 +244,34 @@ example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
   exact (launchedCellHome L batch lookup top atSite inside listed seen shared).2
 
 end Probe.MemberArguments
+
+namespace Probe.MemberArguments
+open Kernel Kernel.CallProof Kernel.MemberEntry
+
+/-- Start with the child's own target. Recover the statement index and
+the starter's home without an extra membership or redirect witness. -/
+example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st child : Strand SourcePt} {g f : Frame SourcePt} {es : Entries}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+    (L : MemberLaunch code env ms p j st g es cs q y k)
+    (batch : SourceBatch code (ms j) (ms (j+1)) st g es cs q)
+    (lookup : (ms (j+1)).strand? y = some child) (top : child.frames = [f])
+    {site : SourceSite} (atSite : code.code.siteAt g.point = some site)
+    (run : site.form = .run) {fn : SourceFn} (found : code.code.base.source.fn? site.fn = some fn)
+    {member : MemberAt} (inside : f.point.inside = some member)
+    {i : Nat} {x : SiteCell} (listed : (site.cells code.code.base.params code.code.base.source)[i]? = some x)
+    (plain : isReference fn ((fnPositions fn).length + 1) x.root = false)
+    {v w : Owned} (how : x.how = .mark v)
+    (assigned : let c := MemberCtx.of code.code.base.params code.code.base.source fn site.outer
+                  (.statement site.first f.point.pos)
+                (c.stmt? f.point.pos).bind (c.markAt f.point.pos) = some (x.root, w))
+    {next : Row SourcePt} {s : Store} {events : List RowEvent}
+    (path : RowPrefix child.reach (Code.rowAt code f.point f.act) (ms (j+1)).store
+      (.write (Place.binding (member.home f.act x.root) x.root) (.owned w) next) s events) :
+    w = v ∧ code.code.marking.base.params.displaced code.code.base.source f.point f.act = some .vacant ∧
+    (ms (j+1)).store.get? (copyPlace (y,0) i) = none ∧
+    ({kind := .write, place := copyPlace (y,0) i} : Access).defined s child.writes = true ∧
+    s.takesAt (copyPlace (y,0) i) w = true :=
+  statementMark L batch lookup top atSite run found inside listed plain how assigned path
+
+end Probe.MemberArguments
