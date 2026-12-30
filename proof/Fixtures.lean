@@ -353,6 +353,7 @@ import Fixtures.FirstLaunch
 import Fixtures.FirstHostOperands
 import Fixtures.HostDestinations
 import Fixtures.HostArray
+import Fixtures.HostCallViews
 import Fixtures.LaunchValues
 import Fixtures.LaunchRows
 import Fixtures.MemberLaunch
