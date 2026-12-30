@@ -354,36 +354,6 @@ private theorem mappedTyped_read {st t : State σ} {m : ReadMap} {us : List Read
     · exact found
     · cases found
 
-/-- A mapped read keeps its original content. Unmapped constants remain
-unshadowed because the enlarged state also checks every node name. -/
-private theorem agreement_after {t out : State σ} {m : ReadMap} {u : ReadUse}
-    {v : SValuation} {f : RelFrame σ.toRelSetting} {entry now : Store} {hist : σ.History}
-    (start : t.WellFormed = true) (later : out.WellFormed = true) (grow : Grow t out)
-    (agrees : u.Agrees σ m f (frameOf σ t (evalAll σ v t) entry now hist))
-    (mapped : ∀ y, u.mapped m = some y →
-      MappedContent σ t v (frameOf σ t (evalAll σ v t) entry now hist) y) :
-    u.Agrees σ m f (frameOf σ out (evalAll σ v out) entry now hist) := by
-  cases target : u.mapped m with
-  | some y =>
-    exact (ContractMeasures.mapped_agreement_grow start later grow target ⟨mapped y target, agrees⟩).2
-  | none =>
-    unfold ReadUse.Agrees at agrees ⊢
-    rw [target] at agrees ⊢
-    cases time : u.selection with
-    | some _ => rw [time] at agrees; exact agrees
-    | none =>
-      rw [time] at agrees
-      have absent : out.has u.root = false := by
-        apply Extend.has_false_iff.2
-        intro n hn eq
-        have free := (wf_parts later).2.2.1 n hn
-        rw [eq] at free
-        have constant : (σ.constant u.root).isSome = true := agrees.1
-        rw [Option.isNone_iff_eq_none.1 free] at constant
-        cases constant
-      have same := lookup_sub v start later grow.mem entry now hist u.root (.inr absent)
-      exact ⟨agrees.1, agrees.2.1, same.symm.trans agrees.2.2.1, agrees.2.2.2⟩
-
 /-- A clause derived in a state, from premises and clauses that hold with their
 reads defined, holds in each frame the state describes in which those do and
 each read is available. -/
@@ -545,7 +515,7 @@ theorem derivesStated_sound (laws : StateLaws σ) {st : State σ} {hs ps : List 
       ReadMapAgrees σ m s (overRoots a roots) (frameOf σ out (evalAll σ w out) entry now history) := by
     intro s body mem checked
     have agree := hagree s body [] (hsub s mem) checked
-    refine ⟨rfl, rfl, fun u hu => agreement_after hwt later grow (agree.2.2 u hu) ?_⟩
+    refine ⟨rfl, rfl, fun u hu => ContractMeasures.agreement_after hwt later grow (agree.2.2 u hu) ?_⟩
     exact fun y hy => (huses u (hsub s mem hu) y hy).1
   refine (means_stated laws (hform g hgm) hg' (finalMap g g' hgm hg')).2
     (derivesChecked_sound laws derived later choices facts (constantsInStore_stores hfold rfl rfl)

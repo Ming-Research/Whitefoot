@@ -1044,6 +1044,36 @@ namespace Kernel.ContractMeasures
 
 open StateProof StateProof.Growing
 
+/-- A mapped read keeps its original content. Unmapped constants remain
+unshadowed because the enlarged state also checks every node name. -/
+theorem agreement_after {σ : StateSetting} {t out : State σ} {m : ReadMap} {u : ReadUse}
+    {v : SValuation} {f : RelFrame σ.toRelSetting} {entry now : Store} {hist : σ.History}
+    (start : t.WellFormed = true) (later : out.WellFormed = true) (grow : Grow t out)
+    (agrees : u.Agrees σ m f (frameOf σ t (evalAll σ v t) entry now hist))
+    (mapped : ∀ y, u.mapped m = some y →
+      MappedContent σ t v (frameOf σ t (evalAll σ v t) entry now hist) y) :
+    u.Agrees σ m f (frameOf σ out (evalAll σ v out) entry now hist) := by
+  cases target : u.mapped m with
+  | some y =>
+    exact (ContractMeasures.mapped_agreement_grow start later grow target ⟨mapped y target, agrees⟩).2
+  | none =>
+    unfold ReadUse.Agrees at agrees ⊢
+    rw [target] at agrees ⊢
+    cases time : u.selection with
+    | some _ => rw [time] at agrees; exact agrees
+    | none =>
+      rw [time] at agrees
+      have absent : out.has u.root = false := by
+        apply Extend.has_false_iff.2
+        intro n hn eq
+        have free := (wf_parts later).2.2.1 n hn
+        rw [eq] at free
+        have constant : (σ.constant u.root).isSome = true := agrees.1
+        rw [Option.isNone_iff_eq_none.1 free] at constant
+        cases constant
+      have same := lookup_sub v start later grow.mem entry now hist u.root (.inr absent)
+      exact ⟨agrees.1, agrees.2.1, same.symm.trans agrees.2.2.1, agrees.2.2.2⟩
+
 /-- The valuation of the ordinary return batch also realizes the checked
 bindings. The names of the actual inputs remain in the ordinary map. -/
 theorem batch_realized {σ : StateSetting} (laws : StateLaws σ) {st s t : State σ}
@@ -1058,10 +1088,18 @@ theorem batch_realized {σ : StateSetting} (laws : StateLaws σ) {st s t : State
       σ.referent e.ty = some ty → (∀ x, e.held ≠ .owned x) →
       Mapped s w (fun b => if b then a.store else a'.store) m u.root e.held ty (fun _ _ => False))
     (covered : CoversUnder σ s a' w)
+    (lookup : ∃ e, (frameOf σ s (evalAll σ w s) a'.entry a'.store a'.history).lookup info.result = some e ∧
+      e.held = result.held ∧ e.ty = result.ty)
+    (agrees : ∀ c ∈ info.returnClauses, ReturnClauseAgrees σ m
+      (returnFrame σ params result a.store a'.store a'.history)
+      (frameOf σ s (evalAll σ w s) a'.entry a'.store a'.history) info.contract.result c)
     (prepared : Prepared s m st.rootVer (info.returnClauses.flatMap fun p => p.1.readUses) (t, bs))
     (later : t.WellFormed = true) :
-    CoversUnder σ t a' w ∧
-      ∀ b ∈ bs, Realized t w (frameOf σ t (evalAll σ w t) a'.entry a'.store a'.history) b := by
+    let g := frameOf σ t (evalAll σ w t) a'.entry a'.store a'.history
+    CoversUnder σ t a' w ∧ (∀ b ∈ bs, Realized t w g b) ∧
+      (∃ e, g.lookup info.result = some e ∧ e.held = result.held ∧ e.ty = result.ty) ∧
+      ∀ c ∈ info.returnClauses, ReturnClauseAgrees σ m
+        (returnFrame σ params result a.store a'.store a'.history) g info.contract.result c := by
   have C := batch.around
   have grow : Grow s t := prepared.1
   have facts : t.facts = s.facts := prepared.2.1
@@ -1074,12 +1112,29 @@ theorem batch_realized {σ : StateSetting} (laws : StateLaws σ) {st s t : State
   obtain ⟨_, value⟩ := batch.value
   have ok := CallReads.formed_of formed
   have sources := returned.2.2.2.2.2.2.1
-  refine return_bindings laws C ok args res.1 sources prior fold C.wf' later ?_
-    batch.supply covered.2.2.1 prepared
-  intro dep used y mapped
-  have agree := batch.agrees dep used (Option.isSome_iff_exists.2 ⟨y, mapped⟩)
-  obtain ⟨⟨clause, tag⟩, member, requested⟩ := List.mem_flatMap.1 used
-  exact ⟨return_mapped_content C.wf C.wf' sub keep ok args res value batch.names batch.requests used
-    mapped (sources clause tag member dep requested).1 agree (selected dep used), agree⟩
+  have inputs : ∀ dep ∈ info.returnClauses.flatMap (fun p => p.1.readUses), ∀ y, dep.mapped m = some y →
+      MappedContent σ s w (frameOf σ s (evalAll σ w s) a'.entry a'.store a'.history) y ∧
+      dep.Agrees σ m (returnFrame σ params result a.store a'.store a'.history)
+        (frameOf σ s (evalAll σ w s) a'.entry a'.store a'.history) := by
+    intro dep used y mapped
+    have agree := batch.agrees dep used (Option.isSome_iff_exists.2 ⟨y, mapped⟩)
+    obtain ⟨⟨clause, tag⟩, member, requested⟩ := List.mem_flatMap.1 used
+    exact ⟨return_mapped_content C.wf C.wf' sub keep ok args res value batch.names batch.requests used
+      mapped (sources clause tag member dep requested).1 agree (selected dep used), agree⟩
+  refine ⟨return_bindings laws C ok args res.1 sources prior fold C.wf' later inputs
+    batch.supply covered.2.2.1 prepared, ?_, ?_⟩
+  · obtain ⟨n, mem, name, _⟩ := value.node
+    have has : s.has info.result = true := name ▸ has_of_mem mem
+    obtain ⟨e, found, held, typed⟩ := lookup
+    exact ⟨e, (lookup_sub w C.wf' later grow.mem a'.entry a'.store a'.history info.result
+      (.inl has)).symm.trans found, held, typed⟩
+  · intro c member route avoid body checked
+    have original := agrees c member route avoid body checked
+    refine ⟨original.1, rfl, ?_⟩
+    intro u used
+    have allUses : u ∈ info.returnClauses.flatMap (fun p => p.1.readUses) :=
+      List.mem_flatMap.2 ⟨c, member, used⟩
+    exact agreement_after C.wf' later grow (original.2.2 u used)
+      (fun y mapped => (inputs u allUses y mapped).1)
 
 end Kernel.ContractMeasures
