@@ -14,8 +14,40 @@ open StateProof
 
 variable {σ : StateSetting} {s : Store} {p q : Place} {g : Held}
 
-/-- The physical slots have one root even for a slice of a saved run.
-An inherited selector can instead be protected by entry separation. -/
+/-- The slot used as a path start need not be the one selected by
+the subscript. Sharing a root suffices for whole consumptions. -/
+theorem exchange_consume_protected {e : Place} (mem : e ∈ heldPlaces g)
+    (roots : ∀ b es ks, g = .range b es ks → ∀ x ∈ es, x.root = b.toPlace.root)
+    (away : e.root ≠ p.root) (keys : ∀ x ∈ g.selectors, x.root ≠ p.root) :
+    g.endedBy (.consume p) = false := by
+  have avoid : ∀ x ∈ g.selectors, p.covers x = false := fun x hx =>
+    Bool.eq_false_iff.2 fun hit => keys x hx (covers_iff.1 hit).1
+  unfold Held.endedBy
+  rw [Bool.or_eq_false_iff]
+  cases g with
+  | owned _ => cases mem
+  | ref q ks =>
+    have eq : q = e := (List.mem_singleton.1 (show e ∈ [q] from mem)).symm
+    subst q
+    constructor
+    · refine List.any_eq_false.2 fun x hx hit => ?_
+      have eq : x = e := List.mem_singleton.1 hx
+      subst x
+      exact away (covers_iff.1 (show p.covers e = true from hit)).1
+    · change ks.any (rangePathEnds (.consume p)) = false
+      exact List.any_eq_false.2 fun x hx hit => Bool.eq_false_iff.1 (avoid x hx) hit
+  | range b es ks =>
+    have each := roots b es ks rfl
+    have base : b.toPlace.root ≠ p.root := fun eq => away ((each e mem).trans eq)
+    constructor
+    · refine List.any_eq_false.2 fun x hx hit => ?_
+      exact base ((each x hx).symm.trans (covers_iff.1 (show p.covers x = true from hit)).1)
+    · change (b.toPlace :: ks).any (rangePathEnds (.consume p)) = false
+      refine List.any_eq_false.2 fun x hx hit => ?_
+      rcases List.mem_cons.1 hx with rfl | key
+      · exact base (covers_iff.1 (show p.covers b.toPlace = true from hit)).1
+      · exact Bool.eq_false_iff.1 (avoid x key) hit
+
 theorem exchange_consume_spares {idx : String → Option Int} {ty : σ.Ty} {path : SPath}
     (selected : selectedPlace σ s idx ty g path = some q)
     (slots : ∀ b es ks, g = .range b es ks → ExchangeSlots b.toPlace es)
@@ -23,32 +55,14 @@ theorem exchange_consume_spares {idx : String → Option Int} {ty : σ.Ty} {path
     (keys : ∀ x ∈ g.selectors, x.root ≠ p.root) :
     g.endedBy (.consume p) = false := by
   obtain ⟨e, shape, above⟩ := FormsProof.selected_below selected
-  have away : e.root ≠ p.root := fun eq => other ((covers_iff.1 above).1.trans eq)
-  have avoid : ∀ x ∈ g.selectors, p.covers x = false := fun x hx =>
-    Bool.eq_false_iff.2 fun hit => keys x hx (covers_iff.1 hit).1
-  unfold Held.endedBy
-  rw [Bool.or_eq_false_iff]
-  rcases shape with ⟨ks, rfl⟩ | ⟨b, es, ks, rfl, mem⟩
-  · constructor
-    · refine List.any_eq_false.2 fun x hx hit => ?_
-      have eq : x = e := List.mem_singleton.1 hx
-      subst x
-      exact away (covers_iff.1 (show p.covers e = true from hit)).1
-    · change ks.any (rangePathEnds (.consume p)) = false
-      exact List.any_eq_false.2 fun x hx hit => Bool.eq_false_iff.1 (avoid x hx) hit
-  · obtain ⟨stem, each⟩ := slots b es ks rfl
-    obtain ⟨i, he⟩ := each e mem
-    subst e
-    have base : b.toPlace.root ≠ p.root := away
-    constructor
-    · refine List.any_eq_false.2 fun x hx hit => ?_
-      obtain ⟨j, rfl⟩ := each x hx
-      exact base (covers_iff.1 (show p.covers (b.toPlace.below (stem ++ [j])) = true from hit)).1
-    · change (b.toPlace :: ks).any (rangePathEnds (.consume p)) = false
-      refine List.any_eq_false.2 fun x hx hit => ?_
-      rcases List.mem_cons.1 hx with rfl | key
-      · exact base (covers_iff.1 (show p.covers b.toPlace = true from hit)).1
-      · exact Bool.eq_false_iff.1 (avoid x key) hit
+  refine exchange_consume_protected (e := e) ?_ ?_ (fun eq => other ((covers_iff.1 above).1.trans eq)) keys
+  · rcases shape with ⟨_, rfl⟩ | ⟨_, _, _, rfl, inside⟩
+    · exact List.mem_singleton_self _
+    · exact inside
+  · intro b es ks eq x hx
+    obtain ⟨_, each⟩ := slots b es ks eq
+    obtain ⟨_, rfl⟩ := each x hx
+    rfl
 
 /-- Use the exact history of this consumption. The two sources of
 selector evidence may be mixed within a single reference. -/

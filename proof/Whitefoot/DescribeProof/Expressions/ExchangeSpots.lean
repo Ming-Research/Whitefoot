@@ -1,4 +1,5 @@
-import Whitefoot.DescribeProof.Expressions.AfterTaken
+import Whitefoot.DescribeProof.Expressions.ExchangeBinding
+import Whitefoot.DescribeProof.HeldReferences.Apart
 import Whitefoot.DescribeProof.Expressions.ReadsFound
 import Whitefoot.DescribeProof.HeldReferences.Resolved
 import Whitefoot.StateProof.Header.SummaryInputs
@@ -12,9 +13,54 @@ start used for a particular path, allowing other bindings to disappear.
 
 namespace Kernel.DescribeProof
 
-open FormsProof StateProof StateProof.Growing HeldReferences
+open FormsProof StateProof StateProof.Growing StateProof.Extend HeldReferences
 
 variable {σ : StateSetting} {S T : State σ} {v w : SValuation} {a b : ArrivalAt σ} {act : ActId}
+
+/-- Keep the binding that supplies a path start. A run may supply
+any of its slots, including a sibling of the eventual read. -/
+theorem exchange_retain_spot (laws : StateLaws σ) (wf : S.WellFormed = true)
+    (once : RootsMade.OneEach S) {bs : List (Act σ)} (formed : S.actsFormed bs = true)
+    (args : Formed.ArgumentActs bs) {prior out : SValuation → Prop}
+    (taken : ActsTaken σ S bs a b prior out) (given : out w)
+    (cv : CoversUnder σ S a v) {A : Place → σ.Ty → Prop} (al : Alive σ S v a A)
+    {q : Place} (r ver : String) (p : Place) (mem : (r, ver) ∈ S.roots)
+    (hp : a.place r = some p) (live : σ.refValid a.history p.root = true)
+    (h : Held) (el : σ.Ty) (val : contentIn (evalAll σ v S) ver = some h)
+    (type : (S.tyOf ver).bind σ.referent = some el) (known : S.placesKnown ver = true)
+    (u : Place × σ.Ty) (hu : u ∈ h.typedPlaces el) (root : u.1.root = q.root)
+    (moves : ∀ x k y, Act.write x [] .consumed k ∈ bs → a.place x = some y →
+      q.root ≠ y.root ∧ (∃ z, a.store.root? y.root = some (.owned (.int 64 false z))) ∧
+      ∀ t ∈ h.selectors, t.root ≠ y.root ∨ selectorBacked (a.store.get? t) = true) :
+    (r, ver) ∈ (S.applyAll bs).roots ∧ σ.refValid b.history p.root = true := by
+  obtain ⟨tr, typed, refers⟩ := Option.bind_eq_some_iff.1 type
+  have ordinary : S.formal? r = none := by
+    cases formal : S.formal? r with
+    | none => rfl
+    | some d =>
+      rw [al.clean r ver tr mem (.inl (by rw [formal]; rfl)) typed (by rw [refers]; rfl)] at known
+      cases known
+  have stored := (ordinary_held cv mem ordinary hp).1.trans val
+  have ref : h.targets.isSome = true := by
+    cases h with
+    | owned _ => cases hu
+    | ref | range => rfl
+  obtain ⟨_, _, settled⟩ := al.held r ver p mem hp live h tr el val typed refers known
+  have spare : PassedLive.Spared h a bs := by
+    intro x k y used pos
+    obtain ⟨away, ⟨_, integer⟩, keys⟩ := moves x k y used pos
+    refine exchange_consume_protected (places_held hu) ?_ (fun eq => away (root.symm.trans eq))
+      (fun t ht => (keys t ht).elim id (exchange_index_misses integer))
+    intro base es ks eq z hz
+    subst h
+    obtain ⟨_, _, _, _, run⟩ := targetAt_run settled.at_
+    exact (covers_iff.1 (run.each z hz).1).1
+  have version := once.listed_ver mem
+  obtain ⟨_, _, valid, kept⟩ := PassedLive.holder_kept laws (r := r) (wellFormed_iff.1 wf)
+    formed args taken ⟨w, given⟩ (by rw [version]; rfl) hp stored ref live spare (fun x k y used pos => by
+      obtain ⟨_, integer⟩ := (moves x k y used pos).2.1
+      exact exchange_index_not_holder integer stored ref)
+  exact ⟨mem_of_lookup _ (kept.trans version), valid⟩
 
 /-- Only a binding contributing a path to the selected root needs to
 retain its version and validity. Ordinary roots can change version. -/
