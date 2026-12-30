@@ -1,0 +1,3 @@
+fn forward<fn work() -> result: u8 pure>() -> result: u8 pure {
+  return 0_u8;
+}

@@ -1,0 +1,30 @@
+fn gate(x: u8) -> out: u8 pure waits contract {
+  ensures out <= x;
+  ensures out >= 5_u8;
+} {
+  if x < 5_u8 {
+    loop {
+      continue;
+    }
+  }
+  return x;
+}
+
+fn start(a: u8, b: u8) -> total: u8 pure waits {
+  let x = a;
+  let saved = x;
+  let pending = spawn gate(x: x);
+  let later = spawn gate(x: b);
+  set x = 0_u8;
+  let seen = pending;
+  let first = 100_u8 / saved;
+  let extra = later;
+  let second = 100_u8 / b;
+  let sum = first +wrap second;
+  return sum;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let total = start(a: 7_u8, b: 9_u8);
+  return std::process::exit_status(code: total);
+}

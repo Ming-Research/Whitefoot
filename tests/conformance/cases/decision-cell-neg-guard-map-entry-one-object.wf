@@ -1,0 +1,24 @@
+const name: Array<u8, 1> =[107_u8];
+
+fn is_open(cells: &ConcurrentHashMap<DecisionCell>) -> result: Bool reads(cells) {
+  let key = &name[0_u64..1_u64];
+  match cells^[key] {
+    Some(value: cell) => {
+      let seen = decision_cell_read(cell: cell);
+      let open = Open();
+      return seen == open;
+    }
+    None() => {
+      return False();
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let made = map_new::<DecisionCell>(capacity: 1_u64);
+  let cells = shared_new::<ConcurrentHashMap<DecisionCell>>(value: move made);
+  atomic state = &cells when is_open(cells: state) {
+    let count = map_count::<DecisionCell>(map: state);
+  }
+  return std::process::exit_status(code: 0_u8);
+}

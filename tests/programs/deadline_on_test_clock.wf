@@ -1,0 +1,243 @@
+alias ExitStatus = std::process::ExitStatus;
+alias Inputs = std::process::Inputs;
+alias Instant = std::time::Instant;
+alias IoError = std::io::IoError;
+alias ReadStop = std::io::ReadStop;
+alias close_directory = std::fs::close_directory;
+alias close_directory_write = std::fs::close_directory_write;
+alias exit_status = std::process::exit_status;
+alias instant_after = std::time::instant_after;
+alias instant_reached = std::time::instant_reached;
+alias now = std::time::now;
+alias read_next = std::io::read_next;
+alias write_once = std::io::write_once;
+
+fn deadline_passed(error: &IoError) -> result: Bool reads(error) {
+  doc "Whether an operation's outcome is the passing of its own deadline [PRE-2].";
+  match error^ {
+    NotFound(code: c, origin: o) => {
+      return False();
+    }
+    PermissionDenied(code: c, origin: o) => {
+      return False();
+    }
+    AlreadyExists(code: c, origin: o) => {
+      return False();
+    }
+    NotDirectory(code: c, origin: o) => {
+      return False();
+    }
+    IsDirectory(code: c, origin: o) => {
+      return False();
+    }
+    DirectoryNotEmpty(code: c, origin: o) => {
+      return False();
+    }
+    ReadOnly(code: c, origin: o) => {
+      return False();
+    }
+    ResourceBusy(code: c, origin: o) => {
+      return False();
+    }
+    InvalidInput(code: c, origin: o) => {
+      return False();
+    }
+    InvalidPath(code: c, origin: o) => {
+      return False();
+    }
+    Unsupported(code: c, origin: o) => {
+      return False();
+    }
+    TimedOut(code: c, origin: o) => {
+      return False();
+    }
+    DeadlinePassed() => {
+      return True();
+    }
+    Cancelled() => {
+      return False();
+    }
+    BrokenPipe(code: c, origin: o) => {
+      return False();
+    }
+    WriteZero(code: c, origin: o) => {
+      return False();
+    }
+    UnexpectedEnd(code: c, origin: o) => {
+      return False();
+    }
+    ConnectionRefused(code: c, origin: o) => {
+      return False();
+    }
+    ConnectionReset(code: c, origin: o) => {
+      return False();
+    }
+    ConnectionAborted(code: c, origin: o) => {
+      return False();
+    }
+    NotConnected(code: c, origin: o) => {
+      return False();
+    }
+    AddressInUse(code: c, origin: o) => {
+      return False();
+    }
+    AddressUnavailable(code: c, origin: o) => {
+      return False();
+    }
+    ResourceExhausted(code: c, origin: o) => {
+      return False();
+    }
+    FileTooLarge(code: c, origin: o) => {
+      return False();
+    }
+    NoSpace(code: c, origin: o) => {
+      return False();
+    }
+    QuotaExceeded(code: c, origin: o) => {
+      return False();
+    }
+    CrossDevice(code: c, origin: o) => {
+      return False();
+    }
+    DeviceFailure(code: c, origin: o) => {
+      return False();
+    }
+    Other(code: c, origin: o) => {
+      return False();
+    }
+  }
+}
+
+fn read_stop_deadline(stop: &ReadStop) -> result: Bool reads(stop) {
+  doc "Whether a receive ended because its deadline passed.";
+  match stop^ {
+    ReadEnd() => {
+      return False();
+    }
+    ReadFailed(error: failure) => {
+      let passed = deadline_passed(error: failure);
+      return passed;
+    }
+  }
+}
+
+fn main(inputs: Inputs) -> status: ExitStatus pure waits {
+  doc "Reads standard input under a first deadline, then under a second, then with none, writing one byte of output before each read, on a clock the test sets: the first read gets its byte, the second ends at its deadline and the third gets the byte sent after it. The status names the first failed check [PRE-2].";
+  let Inputs(args: unused_args, drivers: unused_driver_count, cwd: cwd_directory, stdout: output, stderr: unused_stderr, handles: handles, stdin: input, clock: clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id, exit: unused_exit) = move inputs;
+  let std::fs::Directory(read: cwd, write: cwd_write) = move cwd_directory;
+  close_directory_write(factory: &handles, directory: move cwd_write);
+  close_directory(factory: &handles, directory: move cwd);
+  let bytes = slots_new::<u8, 1>();
+  place_back(window: &bytes, value: 0_u8);
+  let marker = array_filled::<u8, 1>(value: 46_u8);
+  let started = now(clock: &clock);
+  let first = instant_after(instant: started, nanoseconds: 1000000_u64);
+  let second = instant_after(instant: started, nanoseconds: 2000000_u64);
+  let wait_cancel_1 = std::time::cancel_never();
+  let unbounded_1 = None<Instant>();
+  let wait_outcome_1 = write_once(factory: &handles, output: &output, source: &marker[0_u64..1_u64], start: 0_u64, end: 1_u64, deadline: unbounded_1, cancel: &wait_cancel_1);
+  std::time::close_cancel_watch(watch: move wait_cancel_1);
+  match wait_outcome_1 {
+    Ok(value: written) => {
+      if written != 1_u64 {
+        return exit_status(code: 16_u8);
+      }
+    }
+    Err(error: problem) => {
+      return exit_status(code: 16_u8);
+    }
+  }
+  let first_bound = Some<Instant>(value: first);
+  let destination_2 = &bytes[0_u64..1_u64];
+  let wait_cancel_2 = std::time::cancel_never();
+  let wait_outcome_2 = read_next(factory: &handles, input: &input, destination: destination_2, start: 0_u64, end: 1_u64, deadline: first_bound, cancel: &wait_cancel_2);
+  std::time::close_cancel_watch(watch: move wait_cancel_2);
+  match wait_outcome_2 {
+    Ok(value: received) => {
+      if received != 1_u64 {
+        return exit_status(code: 10_u8);
+      }
+    }
+    Err(error: stop) => {
+      return exit_status(code: 11_u8);
+    }
+  }
+  if bytes[0_u64] != 97_u8 {
+    return exit_status(code: 19_u8);
+  }
+  let after = now(clock: &clock);
+  let reached = instant_reached(deadline: first, instant: after);
+  if reached {
+    return exit_status(code: 12_u8);
+  }
+  let wait_cancel_3 = std::time::cancel_never();
+  let unbounded_3 = None<Instant>();
+  let wait_outcome_3 = write_once(factory: &handles, output: &output, source: &marker[0_u64..1_u64], start: 0_u64, end: 1_u64, deadline: unbounded_3, cancel: &wait_cancel_3);
+  std::time::close_cancel_watch(watch: move wait_cancel_3);
+  match wait_outcome_3 {
+    Ok(value: written) => {
+      if written != 1_u64 {
+        return exit_status(code: 16_u8);
+      }
+    }
+    Err(error: problem) => {
+      return exit_status(code: 16_u8);
+    }
+  }
+  let second_bound = Some<Instant>(value: second);
+  let destination_4 = &bytes[0_u64..1_u64];
+  let wait_cancel_4 = std::time::cancel_never();
+  let wait_outcome_4 = read_next(factory: &handles, input: &input, destination: destination_4, start: 0_u64, end: 1_u64, deadline: second_bound, cancel: &wait_cancel_4);
+  std::time::close_cancel_watch(watch: move wait_cancel_4);
+  match wait_outcome_4 {
+    Ok(value: received) => {
+      return exit_status(code: 13_u8);
+    }
+    Err(error: stop) => {
+      let passed = read_stop_deadline(stop: &stop);
+      if passed {
+      } else {
+        return exit_status(code: 14_u8);
+      }
+    }
+  }
+  let later = now(clock: &clock);
+  let reached_second = instant_reached(deadline: second, instant: later);
+  if reached_second {
+  } else {
+    return exit_status(code: 15_u8);
+  }
+  let wait_cancel_5 = std::time::cancel_never();
+  let unbounded_5 = None<Instant>();
+  let wait_outcome_5 = write_once(factory: &handles, output: &output, source: &marker[0_u64..1_u64], start: 0_u64, end: 1_u64, deadline: unbounded_5, cancel: &wait_cancel_5);
+  std::time::close_cancel_watch(watch: move wait_cancel_5);
+  match wait_outcome_5 {
+    Ok(value: written) => {
+      if written != 1_u64 {
+        return exit_status(code: 16_u8);
+      }
+    }
+    Err(error: problem) => {
+      return exit_status(code: 16_u8);
+    }
+  }
+  let never = None<Instant>();
+  let destination_6 = &bytes[0_u64..1_u64];
+  let wait_cancel_6 = std::time::cancel_never();
+  let wait_outcome_6 = read_next(factory: &handles, input: &input, destination: destination_6, start: 0_u64, end: 1_u64, deadline: never, cancel: &wait_cancel_6);
+  std::time::close_cancel_watch(watch: move wait_cancel_6);
+  match wait_outcome_6 {
+    Ok(value: received) => {
+      if received != 1_u64 {
+        return exit_status(code: 17_u8);
+      }
+    }
+    Err(error: stop) => {
+      return exit_status(code: 18_u8);
+    }
+  }
+  if bytes[0_u64] != 98_u8 {
+    return exit_status(code: 20_u8);
+  }
+  return exit_status(code: 0_u8);
+}

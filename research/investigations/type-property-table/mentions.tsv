@@ -1,0 +1,73 @@
+rule	line	counted	Array	Slots	Ring	Segments	Paged	Box	Run	Shared	SharedRead	Frozen	DecisionCell	ConcurrentHashMap	KeySet	Entries	Option	Result	Bool	host handle	host types
+FORM-2	29	60		1														1			
+FORM-5	104	16																	1		
+GRAM-3	235	9							2												
+GRAM-5	296	35						1													
+GRAM-6	336	14																	4		
+GRAM-12	425	17																	1		
+TYPE-1	447	2																	1		
+TYPE-2	450	7	2	2	2	2	2	3					1								
+TYPE-11	458	14						1		1	1										
+TYPE-5	480	23															1	1			
+TYPE-6	507	68							1							1					
+TYPE-8	591	7	1	1	1	1	1	1	3								1				
+TYPE-9	599	17	4	3	3	5	5	10		2	2			3							
+TYPE-10	620	5					1														
+TYPE-7	626	6						1	1												
+CONST-1	662	16	3																		
+CONST-2	683	11	2	1	1			1													
+OWN-1	701	12	1	1	1	1	1	2		1	1								1	1	
+REF-4	750	13	2	2	1	2	2		3							1					
+OWN-7	768	13					1														
+PROV-6	812	42	4	1	1	1	2	6		3	2	2	1	1	1						
+STOR-1	864	5	3	2	3	1	3	3													
+WIN-1	870	6	1	3	3		3														
+WIN-3	884	9	2					4													
+STOR-8	897	11				2	2	2										1			
+STOR-3	909	25	1	1	1		1	2		1	1	1	1	1	1					1	
+STOR-5	939	6						2									1				
+STOR-6	947	28				4	3														
+OP-1	981	67																5	16		
+OP-2	1055	47																	4		
+OP-4	1118	16	3	2	2	1	3		1					6	2	2	2				
+OP-5	1135	16																	3		
+OP-7	1197	9																	3		
+OP-9	1228	20	3	2	2	2	3	2		1	1	1	1		1	1	1	1	1		
+OP-10	1251	22		4	5		3	2													
+OP-13	1295	14	1	1		1	4														
+OP-14	1310	6		3	3		1	4													
+OP-16	1326	7	4					2									1	1	1	1	
+FN-6	1449	5						2													
+FN-8	1458	42																	1		
+FN-9	1518	61																	1		
+MSR-5	1592	7																	2		
+CALL-4	1600	14						1													
+ERR-1	1736	2															1	1			
+ERR-2	1739	12																	2		
+ERR-3	1754	7																4			
+ERR-4	1762	6																1			
+DIAG-1	1862	324																1			
+DIAG-2	2229	64																1			
+PAR-2	2337	65	2	3	2	1	4	3										1	4		
+SHARE-1	2433	28						2		9	5	1	1	1	1		1			1	
+SHARE-2	2465	21						1		6	7			7	3	2	2			2	
+SHARE-3	2493	11						1					1							1	
+PRE-1	2507	230	5	6	3	2	3	10	2	8	5	5	9	7	8	2	2	1	1		
+PRE-2	2773	602								3	4			2			13	56	4	4	298
+SNAP-1	3572	3						3		1	1	1		1	1	1					
+SNAP-2	3578	21	1	1	1	2	2	1											1		
+SNAP-3	3608	14																			3
+ENT-2	3668	87	1																2		
+MSR-1	3770	35	3	3	7	1	4		2						4	1					
+MSR-2	3817	21	2	1	2			1	1						3						
+MSR-3	3847	74						1													
+ENT-3	3970	30	1																4		
+ENT-3.S7	4037	51																2			
+ENT-3.S9	4090	5	1																		
+ENT-5	4224	164						4										1			
+ENT-6	4419	78						1													
+MSR-4	4511	73	1																1		
+INV-1	4603	85																	1		
+RANGE-1	4772	19	2	1		2	3	2						1		1			3		
+RANGE-2	4794	18																	1		
+EX-1	4842	47		1																	3

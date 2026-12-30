@@ -1,0 +1,38 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn gate(x: u8) -> out: u8 pure waits contract {
+  ensures out <= x;
+  ensures out >= 5_u8;
+} {
+  if x < 5_u8 {
+    loop {
+      continue;
+    }
+  }
+  return x;
+}
+
+fn need(v: u8) -> r: u8 pure contract {
+  requires v >= 5_u8;
+} {
+  return v;
+}
+
+fn start(a: u8, table: &[u8]) -> total: u8 pure waits contract {
+  requires forall bounded(k in 0_u64..table^.len): table^[k] <= 200_u8;
+} {
+  let x = a;
+  let pending = spawn gate(x: x);
+  set x = 0_u8;
+  let seen = pending;
+  let needed = need(v: x);
+  let sum = needed +wrap seen;
+  return sum;
+}
+
+fn main() -> status: ExitStatus pure waits {
+  let table = array_filled::<u8, 1>(value: 3_u8);
+  let total = start(a: 7_u8, table: &table[0_u64..1_u64]);
+  return exit_status(code: total);
+}

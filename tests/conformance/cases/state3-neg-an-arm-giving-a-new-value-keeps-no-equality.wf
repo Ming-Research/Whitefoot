@@ -1,0 +1,20 @@
+struct Point {
+  value: u64;
+  other: u64;
+}
+
+fn need_equal(left: u64, right: u64) -> result: unit pure contract {
+  requires left == right;
+} {
+  return unit;
+}
+
+fn probe(flag: Bool, original: Point) -> result: unit pure {
+  let chosen = if flag {
+    give original;
+  } else {
+    give Point(value: 0_u64, other: 0_u64);
+  }
+  need_equal(left: original.value, right: chosen.value);
+  return unit;
+}

@@ -1,0 +1,17 @@
+fn bounded(value: u32, limit: u32) -> result: unit pure contract {
+  requires value == limit;
+} {
+  return unit;
+}
+
+fn probe() -> result: unit pure {
+  let p = ipopcount(255_u8);
+  let z = ictz(0_u8);
+  bounded(value: p, limit: 8_u32);
+  bounded(value: z, limit: 8_u32);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

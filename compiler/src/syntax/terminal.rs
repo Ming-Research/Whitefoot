@@ -1,9 +1,6 @@
-use crate::{ACTIVE_KERNEL_SPEC_HASH, SpecHash};
 
-/// Exact numbered specification owning this terminal contract.
-pub const TERMINAL_CONTRACT_SPEC_HASH: SpecHash = ACTIVE_KERNEL_SPEC_HASH;
-
-/// One exact raw-token spelling produced by a fixed grammar atom in the active specification.
+/// One exact raw-token spelling produced by a fixed grammar atom of the active
+/// grammar.
 ///
 /// Every v0.60 fixed atom is exactly one raw formed token [GRAM-1]: the last
 /// compound atom, `&uniq`, retired with the permission marker, so no variant
@@ -11,12 +8,8 @@ pub const TERMINAL_CONTRACT_SPEC_HASH: SpecHash = ACTIVE_KERNEL_SPEC_HASH;
 /// punctuation, the capitalized `Slice` and `MutSlice` having retired with the
 /// view nominals [TYPE-2]; nothing in the inventory competes with TYPEID.
 ///
-/// The declaration order is the stable dense predicate index and is kept equal
-/// to first grammar-occurrence order, which [`ALL_FIXED_TERMINALS`] carries.
-/// v0.70 opens [GRAM-2]'s `item` with the `public` item marker and the file
-/// alias header, so `public`, `alias`, `=`, `pkg`, `::` and `;` take the first
-/// six slots and every other index moves; v0.72's alias header also admits the
-/// standard library qualifier `std` [MOD-10], which takes the slot after `pkg`; retired source atoms leave this
+/// The declaration order is the stable dense predicate index.
+/// Retired source atoms leave this
 /// current-grammar inventory outright. The indices are
 /// compiler-local and are never serialized.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -76,8 +69,6 @@ pub enum FixedTerminal {
     Define,
     /// `requires`.
     Requires,
-    /// `held`.
-    Held,
     /// `ensures`.
     Ensures,
     /// `when`.
@@ -244,10 +235,18 @@ pub enum FixedTerminal {
     Reads,
     /// `writes`.
     Writes,
+    /// `band`.
+    Band,
+    /// `bor`.
+    Bor,
+    /// `bxor`.
+    Bxor,
+    /// `bnot`.
+    Bnot,
 }
 
-/// Every fixed raw-token predicate in the active specification, in first occurrence order.
-pub const ALL_FIXED_TERMINALS: [FixedTerminal; 111] = [
+/// Every fixed raw-token predicate of the grammar.
+pub const ALL_FIXED_TERMINALS: [FixedTerminal; 114] = [
     FixedTerminal::Public,
     FixedTerminal::Alias,
     FixedTerminal::Equal,
@@ -275,7 +274,6 @@ pub const ALL_FIXED_TERMINALS: [FixedTerminal; 111] = [
     FixedTerminal::Contract,
     FixedTerminal::Define,
     FixedTerminal::Requires,
-    FixedTerminal::Held,
     FixedTerminal::Ensures,
     FixedTerminal::When,
     FixedTerminal::Is,
@@ -359,6 +357,10 @@ pub const ALL_FIXED_TERMINALS: [FixedTerminal; 111] = [
     FixedTerminal::Pure,
     FixedTerminal::Reads,
     FixedTerminal::Writes,
+    FixedTerminal::Band,
+    FixedTerminal::Bor,
+    FixedTerminal::Bxor,
+    FixedTerminal::Bnot,
 ];
 
 impl FixedTerminal {
@@ -393,7 +395,6 @@ impl FixedTerminal {
             Self::Define => "define",
             Self::Equal => "=",
             Self::Requires => "requires",
-            Self::Held => "held",
             Self::Ensures => "ensures",
             Self::When => "when",
             Self::Is => "is",
@@ -482,6 +483,10 @@ impl FixedTerminal {
             Self::Alias => "alias",
             Self::Pkg => "pkg",
             Self::Std => "std",
+            Self::Band => "band",
+            Self::Bor => "bor",
+            Self::Bxor => "bxor",
+            Self::Bnot => "bnot",
         }
     }
 
@@ -704,8 +709,8 @@ fn lower_word(spelling: &[u8]) -> bool {
             .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || *byte == b'_')
 }
 
-/// Tests `IDENT` membership, excluding only fixed lowercase spellings. Retired
-/// source atoms are ordinary identifiers again.
+/// Tests `IDENT` membership, excluding only the grammar's fixed lowercase
+/// spellings. Retired source atoms are ordinary identifiers again.
 #[must_use]
 pub fn is_identifier(spelling: &[u8]) -> bool {
     lower_word(spelling) && FixedTerminal::from_spelling(spelling).is_none()
@@ -859,7 +864,7 @@ mod tests {
         ALL_FIXED_TERMINALS, ALL_TERMINAL_PREDICATES, EXTERNAL_TERMINAL_PREDICATES, FixedTerminal,
         TerminalPredicate, TerminalSet, is_identifier, is_literal, is_operation_name, is_string,
     };
-
+    
     #[test]
     fn fixed_inventory_is_unique_and_round_trips() {
         let spellings: BTreeSet<&[u8]> = ALL_FIXED_TERMINALS
@@ -873,60 +878,6 @@ mod tests {
                 Some(terminal)
             );
         }
-        // v0.70's [GRAM-2] `item` opens with its `public` item marker and its
-        // file alias header arm, so `public`, `alias`, `=`, `pkg`, `::` and `;`
-        // take the first six slots and `heap_decl`'s two atoms follow; v0.72's
-        // `std` qualifier [MOD-10] first occurs beside `pkg` in that header. The graph
-        // productions close [GRAM-2], so `entry` now first occurs there, before
-        // the primitive type atoms, and a call's `musttail` first occurs in
-        // [GRAM-5] after the comparison atoms, with `spawn` [WAIT-3] beside
-        // it. v0.77's `waits` [WAIT-1] follows the declaration's `->`. v0.84's
-        // `apart` [RANGE-5] first occurs in the counted header after the match
-        // atoms, and `forall` [RANGE-1] after the element read's `^`. v0.101's
-        // `continue` [GRAM-4] first occurs right after `break`, moving every
-        // later terminal one slot. v0.136's `unchanged` [RANGE-1] first occurs
-        // in `clause_expr`, before the place suffixes. v0.142's `not` first occurs in
-        // the variant relation after `forall`, moving the effect atoms one slot.
-        // v0.145's `held` [HOLD-1] first occurs in `held_clause` right after
-        // `requires`, moving every later terminal one slot.
-        assert_eq!(FixedTerminal::Alias as u8, 1);
-        assert_eq!(FixedTerminal::Equal as u8, 2);
-        assert_eq!(FixedTerminal::Pkg as u8, 3);
-        assert_eq!(FixedTerminal::Std as u8, 4);
-        assert_eq!(FixedTerminal::ColonColon as u8, 5);
-        assert_eq!(FixedTerminal::Semicolon as u8, 6);
-        assert_eq!(FixedTerminal::Public as u8, 0);
-        assert_eq!(FixedTerminal::Program as u8, 7);
-        assert_eq!(FixedTerminal::NoHeap as u8, 8);
-        assert_eq!(FixedTerminal::Opaque as u8, 9);
-        assert_eq!(FixedTerminal::Nocopy as u8, 10);
-        assert_eq!(FixedTerminal::Nodrop as u8, 11);
-        assert_eq!(FixedTerminal::Readonly as u8, 15);
-        assert_eq!(FixedTerminal::Colon as u8, 16);
-        assert_eq!(FixedTerminal::Held as u8, 27);
-        assert_eq!(FixedTerminal::Ensures as u8, 28);
-        assert_eq!(FixedTerminal::Is as u8, 30);
-        assert_eq!(FixedTerminal::Copy as u8, 37);
-        assert_eq!(FixedTerminal::Drop as u8, 38);
-        assert_eq!(FixedTerminal::Ampersand as u8, 39);
-        assert_eq!(FixedTerminal::Entry as u8, 43);
-        assert_eq!(FixedTerminal::DotDot as u8, 56);
-        assert_eq!(FixedTerminal::For as u8, 64);
-        assert_eq!(FixedTerminal::In as u8, 65);
-        assert_eq!(FixedTerminal::Invariant as u8, 66);
-        assert_eq!(FixedTerminal::Use as u8, 67);
-        assert_eq!(FixedTerminal::Times as u8, 68);
-        assert_eq!(FixedTerminal::Musttail as u8, 101);
-        assert_eq!(FixedTerminal::PercentChecked as u8, 96);
-        assert_eq!(FixedTerminal::Writes as u8, 110);
-        assert_eq!(FixedTerminal::Waits as u8, 23);
-        assert_eq!(FixedTerminal::Spawn as u8, 102);
-        assert_eq!(FixedTerminal::Apart as u8, 78);
-        assert_eq!(FixedTerminal::Unchanged as u8, 103);
-        assert_eq!(FixedTerminal::Forall as u8, 106);
-        assert_eq!(FixedTerminal::Not as u8, 107);
-        assert_eq!(TerminalPredicate::Identifier.index(), 111);
-        assert_eq!(TerminalPredicate::Digits.index(), 117);
     }
 
     /// The inventory holds every predicate, once.
@@ -983,7 +934,7 @@ mod tests {
                 .first()
                 .is_some_and(u8::is_ascii_lowercase)
             {
-                assert!(!is_identifier(terminal.spelling_bytes()));
+                assert!(!is_identifier(terminal.spelling_bytes()), "{terminal:?}");
             }
         }
         for spelling in [

@@ -67,7 +67,13 @@ per_histogram_ns = (wall_ns(K=REPS) - wall_ns(K=0)) / REPS
 ```
 
 `wall_ns` is the elapsed time between the shell's two `date +%s%N` readings
-around the pinned, timeout-wrapped process. The difference estimates the
+around the pinned process. The runs below were made with the process wrapped
+in `timeout 120s`, which `run.sh` no longer does: where the host's `timeout`
+polls for its child's exit in steps of 0.1 s, as the compiler-compare
+interpreter rounds on the same host did (research/experiments/
+interpreter-compare/RESULTS.md), each wall time carries that grid and a
+difference of two of them, tens of milliseconds here, is not resolved by it.
+Until the host's `timeout` is named, the table below is unconfirmed. The difference estimates the
 additional cost of the repetitions: histogram allocation and initialization,
 counting, joined combine of private copies, digest, checksum fold, loop
 overhead and histogram cleanup. Both processes include argument parsing,
@@ -117,7 +123,8 @@ the results below were recorded (its last revision is `cd2481dc4` in the
 branch history): it built the compiler on the runner and ran the commands
 below on the i9-14900K, pinned to `0-7` with 8 workers, or on a hosted runner
 with all its processors, which tests the harness and decides nothing about
-the criterion. To repeat it, restore that workflow on a work branch.
+the criterion. The 14900K times nothing now, so a repeat needs a measurement
+declared on the NUC, with CPUs and workers that fit its four cores.
 
 ```sh
 make -C compiler build
@@ -126,7 +133,7 @@ REPS=20 bash research/experiments/indexed-reduction-timing/run.sh measure \
 ```
 
 `run.sh probe` is the same with 3 rounds and no round argument. `CPUS`
-(default `0-7`), `WORKERS` (default 8) and `REPS` (default 20, a positive
+(default `0-7`), `WORKERS` (default 8, both those runs' values) and `REPS` (default 20, a positive
 decimal u64 of at most twenty digits) are environment. The work directory
 receives `raw.tsv` (`cells round build workers k wall_ns checksum`), with
 both K rows for each build and round,

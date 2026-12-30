@@ -1,0 +1,64 @@
+struct Leaf {
+  v: u64;
+  invariant small(leaf): leaf.v <= 9_u64;
+}
+
+struct Pair {
+  left: Leaf;
+  right: Leaf;
+}
+
+struct Plain {
+  v: u64;
+}
+
+struct EmptyPair {
+  left: Plain;
+  right: Plain;
+}
+
+struct Row {
+  items: Array<Leaf, 2>;
+}
+
+fn need(pair: &Pair) -> r: unit pure {
+  return unit;
+}
+
+fn good(pair: Pair) -> r: unit pure {
+  set pair.left.v = 7_u64;
+  set pair.right.v = 8_u64;
+  need(pair: &pair);
+  return unit;
+}
+
+fn right_bad(pair: Pair) -> r: unit pure {
+  set pair.left.v = 7_u64;
+  set pair.right.v = 31_u64;
+  need(pair: &pair);
+  return unit;
+}
+
+fn both_bad(pair: Pair) -> r: unit pure {
+  set pair.left.v = 30_u64;
+  set pair.right.v = 31_u64;
+  need(pair: &pair);
+  return unit;
+}
+
+fn check_row(row: &Row) -> r: unit pure {
+  return unit;
+}
+
+fn pass_row(row: Row) -> r: unit pure {
+  check_row(row: &row);
+  return unit;
+}
+
+fn empty(pair: EmptyPair) -> r: unit pure {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

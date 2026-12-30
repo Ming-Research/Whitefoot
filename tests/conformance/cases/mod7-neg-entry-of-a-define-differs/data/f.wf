@@ -1,0 +1,6 @@
+fn kept(n: &[u8], m: &[u8]) -> r: unit writes(n), writes(m) contract {
+  define t = m;
+  ensures entry(t)^.len == n^.len;
+} {
+  return unit;
+}

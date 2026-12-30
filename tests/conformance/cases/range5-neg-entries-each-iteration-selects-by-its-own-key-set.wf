@@ -1,0 +1,17 @@
+fn spread(m: &ConcurrentHashMap<u64>, sets: &[KeySet]) -> result: unit reads(sets), writes(m) {
+  for (
+    at in 0_u64..sets^.len,
+    apart(i, j) {
+    }
+  ) {
+    let entries = &m^[sets^[at]];
+    if at < sets^[at].len {
+      set entries^[at] = Some<u64>(value: at);
+    }
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

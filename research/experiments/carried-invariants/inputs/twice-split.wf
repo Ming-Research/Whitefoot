@@ -1,0 +1,29 @@
+struct Leaf {
+  v: u64;
+  invariant small(leaf): leaf.v <= 9_u64;
+}
+
+struct Twice {
+  a: u64;
+  b: u64;
+  invariant first(t): t.a <= 3_u64;
+  invariant second(t): t.b <= 5_u64;
+}
+
+enum WhichLeaf {
+  Left(one: Leaf);
+  Right(three: Leaf);
+}
+
+enum WhichTwice {
+  Left();
+  Right(two: Twice);
+}
+
+fn hold(a: &WhichLeaf, b: &WhichTwice) -> r: unit pure {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

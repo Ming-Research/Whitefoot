@@ -1,0 +1,48 @@
+fn at_most(value: u64, limit: u64) -> result: unit pure contract {
+  requires value <= limit;
+} {
+  return unit;
+}
+
+fn coin(seed: u64) -> result: Bool pure {
+  return True();
+}
+
+fn probe(x0: u64, n: u64) -> result: unit pure contract {
+  requires x0 <= n;
+  requires n <= 1000_u64;
+} {
+  doc "join-reach: x <= n, then 8 joins each maybe raising x by one; x <= n + 8.";
+  let x = x0;
+  if coin(seed: 1_u64) {
+    set x = x + 1_u64;
+  }
+  if coin(seed: 2_u64) {
+    set x = x + 1_u64;
+  }
+  if coin(seed: 3_u64) {
+    set x = x + 1_u64;
+  }
+  if coin(seed: 4_u64) {
+    set x = x + 1_u64;
+  }
+  if coin(seed: 5_u64) {
+    set x = x + 1_u64;
+  }
+  if coin(seed: 6_u64) {
+    set x = x + 1_u64;
+  }
+  if coin(seed: 7_u64) {
+    set x = x + 1_u64;
+  }
+  if coin(seed: 8_u64) {
+    set x = x + 1_u64;
+  }
+  let bound = n + 8_u64;
+  at_most(value: x, limit: bound);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

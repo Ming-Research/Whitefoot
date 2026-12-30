@@ -1,0 +1,23 @@
+fn reset(value: &u64) -> result: unit writes(value) contract {
+  ensures value^ == 5_u64;
+} {
+  set value^ = 5_u64;
+  return unit;
+}
+
+fn use_it(left: Bool) -> result: u64 pure {
+  let a = 1_u64;
+  let b = 2_u64;
+  let q = &a;
+  if left {
+    set q = &b;
+  }
+  reset(value: q);
+  let named = 10_u64 / q^;
+  let other = 10_u64 / a;
+  return named;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

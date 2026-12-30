@@ -1,0 +1,26 @@
+struct Pair {
+  marker: u64;
+  value: u64;
+}
+
+fn helper(frame: &Pair, other: &Pair) -> result: unit writes(frame.value), writes(other.marker) contract {
+  ensures frame^.value == 0_u64;
+} {
+  set frame^.value = 0_u64;
+  set other^.marker = 1_u64;
+  return unit;
+}
+
+fn caller() -> result: unit pure waits {
+  doc "EFF-5: the one binding of an atomic statement is the whole state, so both arguments name one root, and the contract read of frame.value is separate from the other argument's write of marker.";
+  let first_value = Pair(marker: 0_u64, value: 0_u64);
+  let first = shared_new::<Pair>(value: first_value);
+  atomic a = &first when a^.value == 0_u64 {
+    helper(frame: a, other: a);
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -673,7 +673,7 @@ On 2026-10-02 the owner selected 1A with 1B, keeping the language for killed
 length facts; A for stored positions, keeping their guards; 2B, separating
 callables from values in the shadowing check; and 3D, making an
 unrepresentable allocation size heap exhaustion
-([design log](../../../design/log.md)). For item 4 the owner asked for a way
+([design log](../../../archive/design-log.md)). For item 4 the owner asked for a way
 to avoid the run-time cost of data only a contract reads; after
 [proof-only data](../proof-only-data/DESIGN.md) compared the ways, the owner
 refused proof declarations: the data stays ordinary, and removing its cost

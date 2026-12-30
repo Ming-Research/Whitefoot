@@ -1,0 +1,16 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+nocopy struct Parcel {
+  count: u64;
+}
+
+fn exchange(first: &Parcel, second: &Parcel) -> result: unit writes(first) {
+  doc "The exchange row of the construct table accesses a write of each of its two places, so a body that swaps two parameters exhibits a write of both and the row that names only first leaves an exhibited access uncovered.";
+  swap(first: first, second: second);
+  return unit;
+}
+
+fn main() -> status: ExitStatus pure {
+  return exit_status(code: 0_u8);
+}

@@ -1,6 +1,6 @@
-# The conformance cases in the proof model's fragment: each case the parser
-# reads to a program or to a rejection, one id per line. `lake exe conformance`
-# fails while this list and the parser disagree.
+# Single-file fixtures for the chapter 9 reading. Each id must be in the
+# manifest. The machine runs the accept and run cases. Chapter 9 judges
+# the programs the fragment reader forms, including rejections.
 accept-sysentry-command-no-inputs
 accept-sysname-near-lookalike
 blk0-neg-a-source-function-collides-with-a-kernel-row
@@ -20,10 +20,16 @@ ent3-neg-affine-requirement-scalar-replaced
 ent3-neg-runtime-division-dividend-replaced
 ent3-neg-runtime-division-divisor-replaced
 ent3-neg-runtime-division-quotient-replaced
+ent3-neg-s4-displaced-requirement-off-by-one
+ent3-neg-s4-scaled-requirement-chain
 ent3-neg-s7-signed-remainder-one-past
 ent3-neg-s7-wrap-may-wrap
 ent3-pos-s12-a-published-relation-reaches-a-let-binder
 ent3-pos-s12-a-published-relation-reaches-a-set-target
+ent3-pos-s4-both-sided-displaced-requirement
+ent3-pos-s4-commuted-displaced-requirement
+ent3-pos-s4-displaced-requirement-chain
+ent3-pos-s4-subtracted-requirement
 ent3-pos-s7-division-rows
 ent4-neg-offset-join-missing
 ent4-neg-offset-killed
@@ -63,12 +69,18 @@ fn9-neg-affine-wrong-actual
 fn9-neg-division-floor-equality
 fn9-neg-entry-image-kill
 fn9-neg-result-beside-module-alias
+fn9-neg-result-named-as-a-parameter
+fn9-neg-return-call-result
+fn9-neg-return-computed-unrelated
+fn9-neg-return-subscript-element
 fn9-neg-unproved-selected-return
 fn9-neg-wrapped-negation-nonnegative
 fn9-pos-affine-parameter-bound
 fn9-pos-affine-unit-parameter-coefficient
+fn9-pos-body-local-named-as-the-result
 fn9-pos-direct-set-receiver
 fn9-pos-result-beside-function
+fn9-pos-return-computed-value
 fn9-pos-two-signed-result-bounds
 form1-neg-unknown-construct
 form1-pos-canonical
@@ -89,10 +101,15 @@ form5-neg-string-in-expression
 form5-pos-suffixed-literal
 form6-pos-unit-type-and-value
 form7-neg-doc-escaped-printable
+form7-neg-integer-i64-below-min
+form7-neg-integer-minus-on-unsigned
+form7-neg-integer-negative-zero
+form7-neg-integer-u64-above-max
 form7-neg-leading-zero
 form7-neg-out-of-range
 form7-pos-doc-text
 form7-pos-in-range
+form7-pos-integer-type-bounds
 gram11-neg-misspelled
 gram11-neg-out-of-order
 gram11-pos-named-args

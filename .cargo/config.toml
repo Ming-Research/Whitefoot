@@ -1,0 +1,7 @@
+# A checkout can give unchanged Rust sources new timestamps. Build
+# scripts still track the files they name with rerun-if-changed.
+[unstable]
+checksum-freshness = true
+
+[build]
+fingerprint = "content"

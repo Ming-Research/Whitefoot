@@ -1,0 +1,11 @@
+opaque nodrop struct Ticket {
+  value: Box<u64>;
+}
+
+fn take(ticket: Ticket) -> value: Box<u64> pure {
+  return move ticket.value;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

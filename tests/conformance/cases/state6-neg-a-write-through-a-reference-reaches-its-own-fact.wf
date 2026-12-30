@@ -1,0 +1,15 @@
+fn probe(a: &Slots<u8, 4>, b: &Slots<u8, 4>) -> result: u8 reads(b), writes(a) contract {
+  requires a^.len >= 2_u64;
+  requires b^.len >= 2_u64;
+} {
+  doc "The control of the case that reads only b: b is still read, and now a is read after taking from it, the length is a value of its own along the written path, so only at least one is known and the subscript one is not derived.";
+  let taken = take_back(window: a);
+  let y = b^[1_u64];
+  let x = a^[1_u64];
+  let sum = x +wrap taken;
+  return sum +wrap y;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

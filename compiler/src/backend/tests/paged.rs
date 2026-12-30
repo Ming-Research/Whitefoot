@@ -125,7 +125,7 @@ int main(int argc, char **argv) {
 #[test]
 fn paged_empty_owners_and_zero_growth_never_allocate_or_release_the_shared_header() {
     let source = br#"fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits {
-  let std::process::Inputs(args: unused_args, drivers: unused_driver_count, cwd: unused_cwd_directory, stdout: out, stderr: unused_stderr, handles: entry_factory, stdin: unused_stdin, clock: unused_clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id) = move inputs;
+  let std::process::Inputs(args: unused_args, drivers: unused_driver_count, cwd: unused_cwd_directory, stdout: out, stderr: unused_stderr, handles: entry_factory, stdin: unused_stdin, clock: unused_clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id, exit: unused_exit) = move inputs;
   let std::fs::Directory(read: unused_cwd, write: unused_cwd_write) = move unused_cwd_directory;
   std::fs::close_directory_write(factory: &entry_factory, directory: move unused_cwd_write);
   std::fs::close_directory(factory: &entry_factory, directory: move unused_cwd);
@@ -172,7 +172,7 @@ void wf_paged_unexpected_release(void *p, uint64_t bytes) {
 }
 
 /// Capacity 1 to 2 replaces page zero. The checker keeps the filled-element
-/// range fact across that relocation write [ENT-5], whose normative coverage is
+/// range fact across that relocation write [STATE-3], whose normative coverage is
 /// the `ent5-pos-grow-*` conformance cases; this case checks that the copied
 /// page still holds the value the fact states.
 #[test]

@@ -1,0 +1,96 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+const names: Array<u8, 3> =[97_u8, 98_u8, 99_u8];
+
+struct State {
+  count: u64;
+  users: ConcurrentHashMap<u64>;
+}
+
+fn put(slot: &Option<u64>, value: u64) -> result: unit writes(slot) {
+  set slot^ = Some<u64>(value: value);
+  return unit;
+}
+
+fn look(map: &ConcurrentHashMap<u64>, key: &[u8]) -> value: u64 reads(map), reads(key) {
+  doc "The value under the key, or 100, read through a named reference to the entry.";
+  let slot = &map^[key];
+  match slot^ {
+    Some(value: seen) => {
+      return seen^;
+    }
+    None() => {
+      return 100_u64;
+    }
+  }
+}
+
+fn main() -> status: ExitStatus pure waits {
+  doc "Named references to absent entries read as None in a map a statement only reads, through a read-only handle and in a frozen map, and add no entry. A statement that writes below a payload if there is one and then makes the entry by a callee makes it. The status is 0, or the code of the first wrong observation.";
+  let a = &names[0_u64..1_u64];
+  let b = &names[1_u64..2_u64];
+  let c = &names[2_u64..3_u64];
+  let users = map_new::<u64>(capacity: 1_u64);
+  set users[a] = Some<u64>(value: 1_u64);
+  let start = State(count: 0_u64, users: move users);
+  let state = shared_new::<State>(value: move start);
+  let sum = 0_u64;
+  atomic s = &state {
+    let one = look(map: &s^.users, key: a);
+    let two = look(map: &s^.users, key: b);
+    set sum = one +wrap two;
+  }
+  if sum != 101_u64 {
+    return exit_status(code: 1_u8);
+  }
+  let view = shared_read::<State>(shared: &state);
+  atomic s = &view {
+    let one = look(map: &s^.users, key: c);
+    let slot = &s^.users[b];
+    let two = 0_u64;
+    match slot^ {
+      Some(value: seen) => {
+        set two = seen^;
+      }
+      None() => {
+        set two = 50_u64;
+      }
+    }
+    set sum = one +wrap two;
+  }
+  if sum != 150_u64 {
+    return exit_status(code: 2_u8);
+  }
+  atomic s = &state {
+    match &s^.users[b] {
+      Some(value: seen) => {
+        set seen^ = 9_u64;
+      }
+      None() => {
+      }
+    }
+    put(slot: &s^.users[b], value: 3_u64);
+  }
+  let counted = 0_u64;
+  atomic s = &state {
+    set sum = look(map: &s^.users, key: b);
+    set counted = map_count::<u64>(map: &s^.users);
+  }
+  if sum != 3_u64 {
+    return exit_status(code: 3_u8);
+  }
+  if counted != 2_u64 {
+    return exit_status(code: 4_u8);
+  }
+  let source = map_new::<u64>(capacity: 1_u64);
+  set source[a] = Some<u64>(value: 8_u64);
+  let frozen = frozen_new::<ConcurrentHashMap<u64>>(value: move source);
+  let present = look(map: &frozen.inner, key: a);
+  let absent = look(map: &frozen.inner, key: b);
+  let both = present +wrap absent;
+  if both != 108_u64 {
+    return exit_status(code: 5_u8);
+  }
+  return exit_status(code: 0_u8);
+}

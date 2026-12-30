@@ -54,6 +54,7 @@ pub(crate) fn prepare_dispatch_layout(
     target: TargetLayout,
     fragments: bool,
 ) -> Result<PreparedDispatch<'_>, BackendFailure> {
+    super::require_run_phase(program)?;
     crate::toolchain::prepare_toolchain().map_err(|_| BackendFailure::Toolchain)?;
     validate_program(target, program).map_err(BackendFailure::TargetLayout)?;
     let empty = || PreparedDispatch {
@@ -151,6 +152,7 @@ fn census(
     };
     let frontiers = RecursiveFrontiers::new(program, &frontier_clones);
     let owner_scopes = storage_alias::OwnerScopePlan::new(program);
+    let cleanup = cleanup::CleanupPlan::new(program, target)?;
     // A function with a dispatch loop belongs to no recursive group, so its
     // planning emitter needs none (compiler/recursive-environment).
     let environments = call_entries::EnvironmentPlan::default();
@@ -174,6 +176,7 @@ fn census(
                 window_address_facts: WindowAddressFacts::Emit,
                 dispatch_layout,
                 owner_scopes: &owner_scopes,
+                cleanup: &cleanup,
                 environments: &environments,
             },
         )?;
@@ -215,6 +218,8 @@ fn runtime_nominals(program: &IrProgram) -> Result<HashSet<IrNominalId>, Backend
             pending.push(IrType::Nominal(nominal.id()));
         }
     }
+    // A constant's initializer is data: it writes no dispatch address.
+    pending.extend(program.constants().iter().map(crate::IrGlobalConstant::ty));
     for function in program.functions() {
         // Linked ordinary and waiting functions include the completion bridge,
         // I/O, process and stop-signal APIs. Waiting bodies also place their
@@ -340,10 +345,12 @@ fn contained_nominals(
             | IrType::Segments { element }
             | IrType::Range { element }
             | IrType::Run { element }
-            | IrType::Entries { element } => {
+            | IrType::Entries { element }
+            | IrType::EntriesReference { element } => {
                 pending.push(program.element(element).ok_or(BackendFailure::InvalidIr)?);
             }
             IrType::RuntimeBoxPayload { nominal } => pending.push(IrType::Nominal(nominal)),
+            IrType::Checked(_) => return Err(BackendFailure::InvalidIr),
             IrType::Unit
             | IrType::Bool
             | IrType::Integer { .. }

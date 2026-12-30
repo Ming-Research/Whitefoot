@@ -1,24 +1,185 @@
 //! Wording of diagnostic repairs; owning stages select the repair and its instance.
 
+pub(crate) mod redundant;
 mod reserved_names;
+pub(crate) mod sources;
 
 pub(crate) use reserved_names::{reserved_name_fix, source_word};
 
 use crate::syntax::LayoutDifference;
 
-pub(crate) const BOOLEAN_OPERATION_FIX: &str = "write `band(a, b)` for boolean conjunction and `bor(a, b)` for boolean disjunction; both operations are eager, so bind computed operands first with `let` in a body, or with preceding `define` bindings in a contract definition initializer when [FN-8] admits those operations [OP-1, GRAM-5, GRAM-9]";
+/// The mark that opens a described value.
+pub(crate) const DESCRIBED_OPEN: char = '\u{2039}';
+/// The mark that closes a described value.
+pub(crate) const DESCRIBED_CLOSE: char = '\u{203a}';
 
-/// RANGE-1's repair for `&&`, selected by the grammar position of a
-/// `range_clause`, where `band` and `bor` are calls and so are not admitted.
-pub(crate) const RANGE1_BOOLEAN_AND_FIX: &str = "a range clause admits no call, so `band` is not available there; join Bool tests with commas, each a variant relation testing one Bool datum, as in `when nodes^[k] is True, flags^[k] is True:`, and the same commas join conclusions [RANGE-1, GRAM-5]";
+/// What a rendering writes where a value has no source spelling [DIAG-1]: the
+/// value described in words between two marks no source text contains, never
+/// a stand-in character a reader could take for source. A stretch of text
+/// that holds one is not marked as source, which [`unmark_described`] sees
+/// to where the payload prints. A description holds no other: the words of
+/// one that names a place already described (`rows[‹parameter #0›]`) lose
+/// the inner marks, so the outer pair is the one description of the value.
+pub(crate) fn described(what: &str) -> String {
+    let words: String = what
+        .chars()
+        .filter(|&character| character != DESCRIBED_OPEN && character != DESCRIBED_CLOSE)
+        .collect();
+    format!("{DESCRIBED_OPEN}{words}{DESCRIBED_CLOSE}")
+}
 
-/// A raw `||` rejection has no grammar position; its repair states the
-/// separate forms admitted in expressions and range clauses.
-pub(crate) const BOOLEAN_DISJUNCTION_FIX: &str = "there is no `||`; in a body write eager `bor(a, b)` with computed operands bound first by `let`; for a contract definition or requires clause, when [FN-8] admits the operations and every operand name is visible in definitions before all clauses, bind computed operands and the `bor` result with fresh `define` bindings and use the result in the requires clause; an ordinary ensures clause admits no Boolean connective [FN-9]; a range clause admits no call or disjunction, so express a disjunctive guard as one range clause per disjunct with the same conclusion; a disjunctive conclusion has no direct range spelling [FORM-1, OP-1, GRAM-5, GRAM-9, RANGE-1]";
+/// The text with each described value, marks included, replaced by `stand_in`,
+/// so that the source around the descriptions can be read as source; `None`
+/// where a description is not closed, or a closing mark stands with no
+/// description open.
+pub(crate) fn replace_described(text: &str, stand_in: &str) -> Option<String> {
+    let mut replaced = String::with_capacity(text.len());
+    let mut open = false;
+    for character in text.chars() {
+        match (character, open) {
+            (DESCRIBED_OPEN, false) => {
+                open = true;
+                replaced.push_str(stand_in);
+            }
+            (DESCRIBED_OPEN, true) | (DESCRIBED_CLOSE, false) => return None,
+            (DESCRIBED_CLOSE, true) => open = false,
+            (_, true) => {}
+            (_, false) => replaced.push(character),
+        }
+    }
+    (!open).then_some(replaced)
+}
+
+/// One sentence form of a call-separation residual [EFF-5, OP-11, SHARE-2,
+/// REF-2]: the left path, a fixed connective, the right path, a fixed tail.
+/// The renderer formats a residual from a form and the text check splits one
+/// by the same forms, so a sentence the table lacks is a defect.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct SeparationForm {
+    between: &'static str,
+    tail: &'static str,
+}
+
+impl SeparationForm {
+    const fn new(between: &'static str, tail: &'static str) -> Self {
+        Self { between, tail }
+    }
+
+    pub(crate) const INDEX_BELOW_LENGTH: Self =
+        Self::new(" requires its captured index below ", ".len after the call");
+    pub(crate) const END_AT_OR_BELOW_LENGTH: Self =
+        Self::new(" requires its captured end at or below ", ".len after the call");
+    pub(crate) const FORMATION_LENGTH_AT_OR_BELOW_LENGTH: Self = Self::new(
+        " requires the length its formation read at or below ",
+        ".len after the call",
+    );
+    pub(crate) const DISTINCT_INDICES: Self =
+        Self::new(" and ", " require their captured indices to be distinct");
+    pub(crate) const RANGES: Self = Self::new(
+        " and ",
+        " select different storage (one ends before the other starts, or one is empty)",
+    );
+    pub(crate) const INDEX_AND_WINDOW: Self = Self::new(
+        " and ",
+        " select different storage (the index is below the window's length)",
+    );
+    pub(crate) const INDEX_OUTSIDE_RANGE: Self = Self::new(
+        " and ",
+        " select different storage (the index is before the range's start or at or after its end, or the range is empty)",
+    );
+    pub(crate) const RANGE_WITHIN_LENGTH: Self = Self::new(
+        " and ",
+        " select different storage (the range ends at or below the window's length, or is empty)",
+    );
+    pub(crate) const PAGE_WITHIN_LENGTH: Self = Self::new(
+        " and ",
+        " select different storage (the page's extent ends at or below the window's length)",
+    );
+
+    /// No position of the two paths has values a proof could tell apart.
+    pub(crate) const PLACES_APART: Self = Self::new(" and ", " select different storage");
+
+    /// Every form a residual is written in.
+    pub(crate) const ALL: [Self; 10] = [
+        Self::INDEX_BELOW_LENGTH,
+        Self::END_AT_OR_BELOW_LENGTH,
+        Self::FORMATION_LENGTH_AT_OR_BELOW_LENGTH,
+        Self::DISTINCT_INDICES,
+        Self::RANGES,
+        Self::INDEX_AND_WINDOW,
+        Self::INDEX_OUTSIDE_RANGE,
+        Self::RANGE_WITHIN_LENGTH,
+        Self::PAGE_WITHIN_LENGTH,
+        Self::PLACES_APART,
+    ];
+
+    /// The residual of this form over two paths.
+    pub(crate) fn render(self, left: &str, right: &str) -> String {
+        format!("{left}{}{right}{}", self.between, self.tail)
+    }
+
+    /// The two paths of `text` when it is a residual of this form.
+    fn paths(self, text: &str) -> Option<(&str, &str)> {
+        let body = text.strip_suffix(self.tail)?;
+        let at = body.find(self.between)?;
+        let (left, right) = (&body[..at], &body[at + self.between.len()..]);
+        (!left.is_empty() && !right.is_empty()).then_some((left, right))
+    }
+}
+
+/// The two paths of a call-separation residual, by the first form that fits.
+pub(crate) fn separation_paths(text: &str) -> Option<(&str, &str)> {
+    SeparationForm::ALL.iter().find_map(|form| form.paths(text))
+}
+
+/// Takes the backticks off each backtick-marked stretch that holds a
+/// described value: a stretch is marked as source only when all of it is.
+/// A closing backtick missing leaves the text as it is. It is applied where a
+/// payload prints, so the payload keeps the stretch for the text check.
+pub(crate) fn unmark_described(text: &str) -> String {
+    if !text.contains(DESCRIBED_OPEN) {
+        return text.to_owned();
+    }
+    let pieces: Vec<&str> = text.split('`').collect();
+    let mut unmarked = String::with_capacity(text.len());
+    for (index, piece) in pieces.iter().enumerate() {
+        let marked = index % 2 == 1;
+        let closed = index + 1 < pieces.len();
+        if marked && closed && !piece.contains(DESCRIBED_OPEN) {
+            unmarked.push('`');
+            unmarked.push_str(piece);
+            unmarked.push('`');
+        } else if marked && !closed {
+            unmarked.push('`');
+            unmarked.push_str(piece);
+        } else {
+            unmarked.push_str(piece);
+        }
+    }
+    unmarked
+}
+
+/// The repairs for `&&` and `||`, whose truth rows apply to values in
+/// an expression and to relations in every relation.
+pub(crate) const CONJUNCTION_FIX: &str = "there is no `&&`: over values write `band(a, b)`, whose operands are atoms, so bind a computed one first with `let`; over relations, in a contract, an invariant or a range clause, write `band(a, b)`, whose operands are relations, nested to any depth [OP-17, REL-1, GRAM-9]";
+pub(crate) const DISJUNCTION_FIX: &str = "there is no `||`: over values write `bor(a, b)`, whose operands are atoms, so bind a computed one first with `let`; over relations, in a contract, an invariant or a range clause, write `bor(a, b)`, whose operands are relations, nested to any depth [OP-17, REL-1, GRAM-9]";
+
+/// The repair for a computed operand in an atom position of a
+/// contract definition.
+pub(crate) const CONTRACT_OPERAND_FIX: &str = "bind the inner operation with a preceding `define` of this contract block, an affine expression or a call of a total operation, and write its name in the atom position: split `define wide = cvt::<u32, u64>(cvt::<u8, u32>(value));` into `define inner = cvt::<u8, u32>(value); define wide = cvt::<u32, u64>(inner);` [REL-1, GRAM-9]";
+
+/// The repair for an infix operation with a mode, a quotient or a
+/// remainder in a contract, whose arithmetic is exact.
+pub(crate) const EXACT_RELATION_FIX: &str = "a contract computes with exact `+`, `-` and `*` over the integers, whose values no type bounds, and with no other infix operation: write the exact operation here, and keep this one for the body [REL-1, REL-2]";
 
 pub(crate) const CHARACTER_SUFFIX_FIX: &str = "write a character literal with its mandatory suffix: `u8` for ASCII or `u32` for any Unicode scalar, such as `'a'_u8` [FORM-5, FORM-7]";
 
 pub(crate) const DECIMAL_INTEGER_FIX: &str = "write an integer literal in decimal with its mandatory type suffix, such as `255_u32` [FORM-5, FORM-7]";
+
+/// A `const` term is a bare decimal [CONST-1], so its digits are what a
+/// writer of a suffixed literal meant. The parser does not know the
+/// parameter's type, and a value outside it is refused there [CONST-1].
+pub(crate) const CONST_ARGUMENT_FIX: &str = "write a const argument's decimal digits without a type suffix, as `4` for `4_u64`, provided the value lies in the range of the parameter's type [CONST-1]";
 
 pub(crate) const REMAINDER_MODE_FIX: &str = "write `%`, `%defined`, or `%checked` for remainder; `%wrap` is not an infix operator [GRAM-1, GRAM-5]";
 
@@ -51,7 +212,7 @@ pub(crate) const LOOP_FIX: &str = "remove the empty parentheses and write `loop 
 
 pub(crate) const INVARIANT_FIX: &str = "name this loop-header relation as `invariant name: left <= right`, with a fresh lowercase name before the colon [GRAM-4]";
 
-pub(crate) const MATCH_BINDER_FIX: &str = "write named field binders as `Variant(field: binder)` in declared field order, for example `Some(value: x)`; a final `..` covers omitted fields [GRAM-10]";
+pub(crate) const MATCH_BINDER_FIX: &str = "write named field binders as `Variant(field: binder)` in declared field order, for example `Some(value: x)`; a final `..` covers omitted fields [GRAM-8]";
 
 pub(crate) const LET_MUT_FIX: &str = "remove `mut` and write `let x = value;`; `let` derives the binding's mode and type, and assignment uses `set x = value;` [GRAM-4, TYPE-5, SET-1]";
 
@@ -67,7 +228,6 @@ pub(crate) const GRAPH_FIX: &str = "write graph declarations as `package name = 
 
 /// GRAM-9's repairs for body expressions and contract definition initializers.
 pub(crate) const GRAM9_BODY_FIX: &str = "a `call` or `construct` in an atom position does not derive [GRAM-9]: bind the inner call with its own preceding `let` in this body and write that binder in the atom position — `let inner = f(x: 0_u64); let outer = g(y: inner);`";
-pub(crate) const GRAM9_CONTRACT_FIX: &str = "if the inner operation is a non-consuming, pure, total form admitted by [FN-8], bind it with a fresh preceding `define` in this contract block and use that binder in the atom position; for example, split `define wide = cvt::<u32, u64>(cvt::<u8, u32>(value));` into `define inner = cvt::<u8, u32>(value); define wide = cvt::<u32, u64>(inner);` [GRAM-2, GRAM-9]";
 
 /// [FORM-3]'s lexical class for each name slot, with the repair a slot filled
 /// from another class admits.
@@ -76,9 +236,9 @@ pub(crate) const GRAM9_CONTRACT_FIX: &str = "if the inner operation is a non-con
 /// `struct_decl` writes TYPEID, and no class is admitted in another's slot.
 /// The expectation list names the class and never says what the class is, so
 /// a writer who spelled a const `Limit` read only `expected: ["IDENT"]`.
-pub(crate) const FORM3_IDENT_FIX: &str = "an IDENT slot admits only [FORM-3]'s IDENT `[a-z][a-z0-9_]*`, so a `const`, `fn`, parameter, `let`, field, or binder name is lowercase and is never a TYPEID `[A-Z][A-Za-z0-9]*`, a LABEL `@[a-z][a-z0-9_]*`, or an OPNAME; rename the name written here to the IDENT shape";
-pub(crate) const FORM3_TYPEID_FIX: &str = "a TYPEID slot admits only [FORM-3]'s TYPEID `[A-Z][A-Za-z0-9]*`, so a struct, enum, contract, variant, or constructor name is capitalized and is never an IDENT `[a-z][a-z0-9_]*`, a LABEL `@[a-z][a-z0-9_]*`, or an OPNAME; rename the name written here to the TYPEID shape";
-pub(crate) const FORM3_LABEL_FIX: &str = "a LABEL slot admits only [FORM-3]'s LABEL `@[a-z][a-z0-9_]*`, so write the leading `@`; an IDENT `[a-z][a-z0-9_]*`, a TYPEID `[A-Z][A-Za-z0-9]*`, and an OPNAME are other lexical classes and none is admitted here";
+pub(crate) const FORM3_IDENT_FIX: &str = "an IDENT slot admits only [FORM-3]'s IDENT `[a-z][a-z0-9_]*`, so a `const`, `fn`, parameter, `let`, field, or binder name is lowercase and is never a TYPEID `[A-Z][A-Za-z0-9]*`, a LABEL such as `@outer`, or an OPNAME; rename the name written here to the IDENT shape";
+pub(crate) const FORM3_TYPEID_FIX: &str = "a TYPEID slot admits only [FORM-3]'s TYPEID `[A-Z][A-Za-z0-9]*`, so a struct, enum, contract, variant, or constructor name is capitalized and is never an IDENT `[a-z][a-z0-9_]*`, a LABEL such as `@outer`, or an OPNAME; rename the name written here to the TYPEID shape";
+pub(crate) const FORM3_LABEL_FIX: &str = "a LABEL slot admits only [FORM-3]'s LABEL, an `@` followed by a lowercase name such as `@outer`, so write the leading `@`; an IDENT `[a-z][a-z0-9_]*`, a TYPEID `[A-Z][A-Za-z0-9]*`, and an OPNAME are other lexical classes and none is admitted here";
 
 /// [GRAM-2] fixes the order of a `contract_block`: every `contract_define`,
 /// then every `requires_clause`, then every `ensures_clause`. A clause written
@@ -111,11 +271,6 @@ pub(crate) fn qualified_name(spelling: &str, module_name: &str, names: &[&str]) 
         "replace `{spelling}` with an accessible name declared in `{module_name}` for this grammar position: {choices} [MOD-5]"
     )
 }
-
-pub(crate) const FLAT_CONTRACT_OPERATION_FIX: &str = "if the operations are admitted by [FN-8], split this definition initializer into preceding definitions with fresh binders and pass each binder as the operand; each initializer has one operation over two atoms [GRAM-2, GRAM-6, GRAM-9]";
-
-/// A bare Bool is tested by a variant relation in a range guard [RANGE-1].
-pub(crate) const RANGE1_BARE_BOOL_FIX: &str = "a range guard is one comparison or one variant relation, and a range postcondition conclusion may also state `unchanged` [RANGE-1]; a Bool datum written alone does not derive: test it with `is True` or `is False`, as in `when nodes^[k].live is True:`";
 
 /// The longest terminal spelling a layout change quotes on each side of its
 /// gap; a longer one keeps the characters nearest the gap.

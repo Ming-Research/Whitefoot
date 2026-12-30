@@ -1,0 +1,19 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn walk() -> result: unit pure {
+  doc "A header invariant over two bindings that are not integers [REL-1, REL-3].";
+  let a = True();
+  let b = False();
+  for (
+    i in 0_u64..2_u64,
+    invariant differs: a != b
+  ) {
+  }
+  return unit;
+}
+
+fn main() -> status: ExitStatus pure {
+  let done = walk();
+  return exit_status(code: 0_u8);
+}

@@ -1,0 +1,22 @@
+fn selected(x: u8) -> result: Result<u8, u8> pure waits contract {
+  ensures when Ok(value: item): item >= 1_u8;
+} {
+  if x < 1_u8 {
+    return Err<u8, u8>(error: 0_u8);
+  }
+  return Ok<u8, u8>(value: x);
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let pending = spawn selected(x: 0_u8);
+  match pending {
+    Ok(value: payload) => {
+      let quotient = 100_u8 / payload;
+      return std::process::exit_status(code: quotient);
+    }
+    Err(error: problem) => {
+      let quotient = 100_u8 / problem;
+      return std::process::exit_status(code: quotient);
+    }
+  }
+}

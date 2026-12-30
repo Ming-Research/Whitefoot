@@ -21,12 +21,12 @@ modules checked like any other; their interfaces are their documentation.
 | [`std::collections::vector`](collections/vector/module.wfm) | Reserve, growing append, indexed insertion/removal, and ordered consumption over `Box<Slots<T>>`. |
 | [`std::collections::deque`](collections/deque/module.wfm) | Reference-taking endpoints, logical visitation and drain over `Box<Ring<T>>`; explicit consuming rebase produces a new backing. No automatic endpoint growth or zero-copy two-span interface. |
 | [`std::collections::slab`](collections/slab/module.wfm) | Explicit reserve growth within a bounded backing, lazily materialized slots, generation handles, borrowed lookup/edit, reuse, expiry, exhaustion returning the offered owner, and explicit consumption. Handles are relative to the supplied slab. |
-| [`std::collections::hash_map`](collections/hash_map/module.wfm) | Generic owning keys and values with supplied hash/equality, growing insertion, removal, borrowed lookup/edit, rehash, resumable bounded scan, and explicit consumption. No stable bucket index or payload address. |
+| [`std::collections::hash_map`](collections/hash_map/module.wfm) | Generic owning keys and values with supplied hash/equality, growing insertion, shrinking removal, borrowed lookup/edit, rehash, resumable bounded scan, and explicit consumption. No stable bucket index or payload address. |
 | [`std::collections::priority_queue`](collections/priority_queue/module.wfm) | Growing boxed binary heap with supplied comparison, proved-nonempty borrowed peek and owning pop/replacement, bottom-up heapify, ordered drain, and explicit final consumption. Indexed operations additionally report resident positions and support arbitrary-position removal/replacement. |
-| [`std::collections::ordered_map`](collections/ordered_map/module.wfm) | Owning B-tree with supplied ordering, insertion/replacement, complete deletion and rebalancing, borrowed lookup/edit, ordered and bounded-range visitation, and explicit consumption. |
+| [`std::collections::ordered_map`](collections/ordered_map/module.wfm) | Owning B-tree with supplied ordering, insertion/replacement, complete deletion and rebalancing, borrowed lookup/edit, ordered and bounded-range visitation, positioned cursors that step either way and report their rank, and explicit consumption. The tree itself is private. |
 
 The caller-selected capacity ceiling bounds backing growth, or logical entries
-for the fixed-node ordered map. See [the writing guide](https://github.com/Ming-Research/Whitefoot-kit/blob/main/docs/writing.md#where-should-each-piece-of-data-live)
+for the fixed-node ordered map. See [the language manual](../../docs/manual/README.md)
 for the contracts and [the container investigation](../../research/investigations/containers-and-resources/X1-LIBRARY.md)
 for comparison evidence and remaining interface limits. These evolving libraries
 do not claim native parity for every operation.
@@ -65,7 +65,8 @@ capacity is below its ceiling once its filled buckets and the buckets removals
 vacated number its capacity or more: at the same bucket count when fewer than
 half its capacity, rounded down, are filled, and otherwise from zero buckets to
 two or at twice its buckets; a map whose capacity has reached its ceiling is
-not rebuilt, so its vacated buckets remain until `hash_map_rehash`.
+not rebuilt, so its vacated buckets remain until `hash_map_rehash` or a
+shrinking removal.
 `hash_map_reserve` is a no-op at or below current capacity and refuses requests
 above the ceiling; `hash_map_rehash` rebuilds at the same bucket count.
 `hash_map_scan` resumes from a cursor and lends the pairs homed in at most
@@ -79,7 +80,14 @@ refusal is not an allocation-failure outcome.
 `hash_map_lookup` and `hash_map_each` borrow stored pairs for callbacks.
 `hash_map_edit` permits its callback to change the value while reading the key,
 and the callback can return ordinary owned data. `hash_map_remove` returns the
-removed owned pair. Supply a `HashMapConsume` binding to `hash_map_free` and
+removed owned pair. After a successful removal, a map with no pair left
+releases its backing; otherwise it shrinks when eight times its remaining
+length is below its bucket count, into the least power of two that is at least
+eight buckets and four buckets per pair. Removing an absent key changes
+nothing. A shrinking removal clears vacated buckets, allocates a second backing,
+moves every remaining pair and calls its hash callback, and releases the old
+backing before returning. This applies to a map reserved to its ceiling too,
+so later insertions may grow it again. Supply a `HashMapConsume` binding to `hash_map_free` and
 `hash_map_pair_consume` to consume every key and value, including `nodrop`
 owners. Hash/equality consistency determines ordinary map contents; ownership
 and bounded probing do not assume those laws. Neither iteration order nor
@@ -152,7 +160,18 @@ tree, and deletion releases merged nodes and contracts the root.
 `ordered_map_lookup` and `ordered_map_edit` use callbacks returning arbitrary
 owned results, with only the value writable during editing. `ordered_map_each`
 visits every pair in order; `ordered_map_range` visits the half-open interval
-`[lower, upper)`. `ordered_map_remove` returns the owned pair. Supply a consuming
+`[lower, upper)`. An `OrderedCursor` is an owned position the caller keeps
+and hands back with the map: `ordered_map_first` and `ordered_map_last` place
+one at either end, and `ordered_map_seek` at the first pair at or after
+(`OrderedAtLeast`) or after (`OrderedAbove`) a probe, or the last at or before
+(`OrderedAtMost`) or before (`OrderedBelow`) it, ordered by a caller function
+that may be the map's own comparison; `ordered_map_step` moves it one pair
+`OrderedForward` or `OrderedBackward`, `ordered_map_read` lends its pair to
+a callback, and `ordered_map_rank` counts the pairs before it by summing whole
+subtrees, not by stepping. The loop stays in the caller, which can stop at any pair, lend one
+pair to several callbacks, or walk two maps together. An insertion or removal
+makes earlier cursors read nothing, rank nothing and refuse to step; editing a value or
+replacing a present key does not. `ordered_map_remove` returns the owned pair. Supply a consuming
 callback to `ordered_map_free` for all remaining keys and values, including
 `nodrop` owners. Comparison consistency determines sorted semantics; progress
 and ownership do not depend on it. The implementation uses fanout 16 and

@@ -1,0 +1,156 @@
+# research-boundary: manual-only
+# The measurement `compute-placement`: whether a change makes one of the five
+# compute kernels faster or slower in one of the layouts of
+# research/investigations/code-placement/DESIGN.md. Each side builds the kernels
+# with its own commit's compiler, runtime and fixtures, and the images of every
+# layout arm and code placement from them (placement.sh, ROUNDS 0), so a change
+# that moves a kernel's code, as one more imported function ahead of `.text` does,
+# shows in the arms that decide whether the move matters. The twin's commit is the
+# base's, so its images are the base's and its ratio to the base is this run's
+# noise.
+#
+# The pieces are `KERNEL-ARM-PLACEMENT-wWIDTH`, one image launched at WIDTH
+# workers on the CPUs `cpus` names (four, from 0, by default: the widest width
+# is four). A run verifies the image at its width, then times its own launch of
+# one warmup and five recorded calls: `wall` is the median of the five calls' wall
+# seconds and `cpu` that of their CPU seconds.
+#
+# What the request may say (`arguments`), each a comma-separated list:
+# `kernels=` (default mandelbrot,records,fir,quadrature,stencil), `arms=`
+# (default U,FR), `placements=` (default p0,m16,m32,m48), `widths=` (default
+# 1,2,4) and `cpus=` (one CPU list, default 0-3). The arms and placements are
+# those placement.sh names; a piece whose image that script does not build is
+# refused.
+set -euo pipefail
+export PATH="$HOME/.cargo/bin:$PATH"
+
+kernels=mandelbrot,records,fir,quadrature,stencil
+arms=U,FR
+placements=p0,m16,m32,m48
+widths=1,2,4
+cpus=0-3
+for word in ${MEASURE_ARGUMENTS:-}; do
+  case "$word" in
+    kernels=[a-z]*) kernels=${word#kernels=} ;;
+    arms=[A-Za-z]*) arms=${word#arms=} ;;
+    placements=[a-z]*) placements=${word#placements=} ;;
+    widths=[0-9]*) widths=${word#widths=} ;;
+    cpus=[0-9]*) cpus=${word#cpus=} ;;
+    *)
+      echo "compute-placement: the request may say kernels=, arms=, placements=, widths= or cpus= only, not $word" >&2
+      exit 1
+      ;;
+  esac
+done
+for list in "$kernels" "$arms" "$placements" "$widths" "$cpus"; do
+  case "$list" in
+    *[!A-Za-z0-9,-]* | ,* | *, | *,,*)
+      echo "compute-placement: $list is not a comma-separated list" >&2
+      exit 1
+      ;;
+  esac
+done
+for width in ${widths//,/ }; do
+  case "$width" in
+    1 | 2 | 4) ;;
+    *)
+      echo "compute-placement: width $width is not 1, 2 or 4, the widths the images are built to run at" >&2
+      exit 1
+      ;;
+  esac
+done
+
+case "$MEASURE_PHASE" in
+  pieces)
+    : > "$MEASURE_ROWS"
+    for kernel in ${kernels//,/ }; do
+      for arm in ${arms//,/ }; do
+        for placement in ${placements//,/ }; do
+          for width in ${widths//,/ }; do
+            echo "$kernel-$arm-$placement-w$width" >> "$MEASURE_ROWS"
+          done
+        done
+      done
+    done
+    ;;
+
+  prepare)
+    # shellcheck disable=SC1091
+    . "$MEASURE_CANDIDATE/.github/measure-build-cache.sh"
+    export MEASURE_REPO=$MEASURE_CANDIDATE
+    for tool in taskset objdump nm python3 perl; do
+      command -v "$tool" > /dev/null || {
+        echo "compute-placement: the machine has no $tool" >&2
+        exit 1
+      }
+    done
+    taskset -c "$cpus" true || {
+      echo "compute-placement: this machine has no CPUs $cpus" >&2
+      exit 1
+    }
+    tree=$(measure_tree "$(git rev-parse HEAD)")
+    measure_log_compiler "$MEASURE_SIDE" "$tree"
+    work=$MEASURE_SCRATCH/placement
+    rm -rf "$work"
+    # This side's fixtures and runtime, the candidate's layout tools.
+    bash "$MEASURE_CANDIDATE/research/investigations/code-placement/placement.sh" \
+      "$PWD" "$tree/compiler/target/gate/whitefootc" "$work" 0 "$cpus" >&2
+    # Every piece must have its image.
+    for kernel in ${kernels//,/ }; do
+      for arm in ${arms//,/ }; do
+        for placement in ${placements//,/ }; do
+          found=$(awk -F '\t' -v k="$kernel" -v a="$arm" -v p="$placement" '$1 == k && $2 == a && $3 == p { n++ } END { print n + 0 }' "$work/images.tsv")
+          if [ "$found" != 1 ]; then
+            echo "compute-placement: placement.sh built $found images of $kernel in arm $arm at $placement, not one" >&2
+            exit 1
+          fi
+        done
+      done
+    done
+    echo "measure-image side=$MEASURE_SIDE images=$(wc -l < "$work/images.tsv") digest=$(sort "$work/images.tsv" | cut -f1-3 | measure_hash)"
+    ;;
+
+  time)
+    piece=$MEASURE_PIECE
+    width=${piece##*-w}
+    rest=${piece%-w*}
+    kernel=${rest%%-*}
+    rest=${rest#*-}
+    arm=${rest%%-*}
+    placement=${rest#*-}
+    work=$MEASURE_SCRATCH/placement
+    image=$(awk -F '\t' -v k="$kernel" -v a="$arm" -v p="$placement" '$1 == k && $2 == a && $3 == p { print $4 }' "$work/images.tsv")
+    if [ -z "$image" ] || [ ! -x "$image" ]; then
+      echo "compute-placement: no image of $piece" >&2
+      exit 1
+    fi
+    env -u WF_SPLIT_WORK WF_WORKERS="$width" taskset -c "$cpus" timeout 60s "$image" verify > "$MEASURE_SCRATCH/verify.log" 2>&1 || {
+      echo "compute-placement: $piece does not verify:" >&2
+      tail -n 20 "$MEASURE_SCRATCH/verify.log" >&2
+      exit 1
+    }
+    env -u WF_SPLIT_WORK WF_WORKERS="$width" taskset -c "$cpus" timeout 60s "$image" measure candidate "$width" 0 \
+      > "$MEASURE_SCRATCH/run.tsv" 2> "$MEASURE_SCRATCH/run.log" || {
+      echo "compute-placement: the timed launch of $piece failed:" >&2
+      tail -n 20 "$MEASURE_SCRATCH/run.log" >&2
+      exit 1
+    }
+    # Six calls, the first the warmup; the columns are the runner's: wall_ns is
+    # the sixth and cpu_ns the seventh.
+    awk -F '\t' -v out="$MEASURE_ROWS" '
+      function median(a, n,    i, j, t) {
+        for (i = 2; i <= n; i++) { t = a[i]; for (j = i - 1; j >= 1 && a[j] > t; j--) a[j + 1] = a[j]; a[j + 1] = t }
+        return a[(n + 1) / 2]
+      }
+      $5 >= 1 && $5 <= 5 { n++; wall[n] = $6; cpu[n] = $7 }
+      END {
+        if (n != 5) { print "compute-placement: " n " recorded calls, not 5" > "/dev/stderr"; exit 1 }
+        printf "wall,%.9f\ncpu,%.9f\n", median(wall, n) / 1e9, median(cpu, n) / 1e9 > out
+      }' "$MEASURE_SCRATCH/run.tsv"
+    ;;
+
+  *)
+    echo "compute-placement: no phase $MEASURE_PHASE" >&2
+    exit 1
+    ;;
+esac

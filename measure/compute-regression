@@ -1,0 +1,154 @@
+# The measurement `compute-regression`: whether a change makes one of the five
+# compute kernels (tests/programs/compute) slower or faster, at one, two and four
+# workers. Each side builds the kernels from its own commit with its own
+# compiler and runtime, through tests/performance/Makefile of the candidate, which
+# gives every side the same instrument and, by its prefix map, the same embedded
+# paths, so that a kernel whose code did not change links to the same bytes in
+# every side. The twin's commit is the base's: its ratio to the base is this
+# run's noise, and a kernel whose images are byte-identical is timed as any
+# other.
+#
+# The pieces are `KERNEL-wWIDTH`, one launch of the kernel's image at WIDTH
+# workers: it verifies the image's output against the kernel's oracle, then runs
+# one warmup call and five recorded calls (tests/performance/runner.c). `wall`
+# is the median of the five calls' wall seconds and `cpu` that of their CPU
+# seconds. The widths are 1 and 2, and 4 where the machine has four CPUs; the
+# processes are not pinned, as the instrument has always run them.
+#
+# What the request may say (`arguments`): `kernels=a,b` for fewer kernels, and
+# `control=slow`, which has the candidate's images repeat real work and its
+# intermediate cleanup in each call, so that the ratio of the candidate to the
+# base shows it: the instrument's known-slowdown control
+# (tests/performance/README.md). A request with the control is no evidence of
+# the change measured.
+set -euo pipefail
+export PATH="$HOME/.cargo/bin:$PATH"
+
+performance=tests/performance
+kernels=$(sed -n 's/^KERNELS := //p' "$MEASURE_CANDIDATE/$performance/Makefile")
+control=
+for word in ${MEASURE_ARGUMENTS:-}; do
+  case "$word" in
+    kernels=[a-z]*) kernels=${word#kernels=}; kernels=${kernels//,/ } ;;
+    control=slow) control=slow ;;
+    *)
+      echo "compute-regression: the request may say kernels= or control=slow only, not $word" >&2
+      exit 1
+      ;;
+  esac
+done
+case "$kernels" in
+  "" | *[!a-z_\ ]*)
+    echo "compute-regression: '$kernels' is not a list of kernels" >&2
+    exit 1
+    ;;
+esac
+
+cpus=$(nproc)
+if [ "$cpus" -lt 2 ]; then
+  echo "compute-regression: the instrument needs two CPUs at least; this machine has $cpus" >&2
+  exit 1
+fi
+widths="1 2"
+if [ "$cpus" -ge 4 ]; then widths="1 2 4"; fi
+
+case "$MEASURE_PHASE" in
+  pieces)
+    : > "$MEASURE_ROWS"
+    for kernel in $kernels; do
+      for width in $widths; do
+        echo "$kernel-w$width" >> "$MEASURE_ROWS"
+      done
+    done
+    ;;
+
+  prepare)
+    # shellcheck disable=SC1091
+    . "$MEASURE_CANDIDATE/.github/measure-build-cache.sh"
+    export MEASURE_REPO=$MEASURE_CANDIDATE
+    # The side's workload must be the candidate's: the same kernels, one oracle
+    # interface and the same oracle names, so that the sides time one program
+    # and a mismatch is no comparison rather than a passing one.
+    identity_error() {
+      echo "compute-regression: $*" >&2
+      exit 1
+    }
+    candidate_kernels=$(sed -n 's/^KERNELS := //p' "$MEASURE_CANDIDATE/$performance/Makefile")
+    side_kernels=$(sed -n 's/^KERNELS := //p' "$performance/Makefile")
+    test -n "$candidate_kernels" || identity_error "the candidate's kernel list is missing"
+    test "$candidate_kernels" = "$side_kernels" ||
+      identity_error "the kernel lists differ: candidate=[$candidate_kernels] $MEASURE_SIDE=[$side_kernels]"
+    cmp -s tests/programs/compute/oracle.h "$MEASURE_CANDIDATE/tests/programs/compute/oracle.h" ||
+      identity_error "the candidate's and the $MEASURE_SIDE side's oracle interfaces differ"
+    for kernel in $kernels; do
+      for field in name fixture; do
+        pattern="^const char \\*const wf_oracle_$field = "
+        [ "$(grep -c "$pattern" "tests/programs/compute/${kernel}_oracle.c")" = 1 ] ||
+          identity_error "$kernel of the $MEASURE_SIDE side does not declare wf_oracle_$field once"
+        [ "$(grep "$pattern" "tests/programs/compute/${kernel}_oracle.c")" = "$(grep "$pattern" "$MEASURE_CANDIDATE/tests/programs/compute/${kernel}_oracle.c")" ] ||
+          identity_error "$kernel's wf_oracle_$field differs between the candidate and the $MEASURE_SIDE side"
+      done
+    done
+    tree=$(measure_tree "$(git rev-parse HEAD)")
+    measure_log_compiler "$MEASURE_SIDE" "$tree"
+    build=$MEASURE_SCRATCH/build
+    rm -rf "$build"
+    # The side's runtime and fixtures, the candidate's instrument.
+    # shellcheck disable=SC2086
+    make -s -C "$MEASURE_CANDIDATE/$performance" build \
+      ROOT="$PWD" FIXTURES="$PWD/tests/programs/compute" BUILD="$build" \
+      WFC="$tree/compiler/target/gate/whitefootc" >&2
+    for kernel in $kernels; do
+      test -x "$build/$kernel" || {
+        echo "compute-regression: the $MEASURE_SIDE side built no image of $kernel" >&2
+        exit 1
+      }
+    done
+    # A line a run's log shows, from which a reader sees that the sides built
+    # the images they should have: equal digests are images of the same bytes.
+    digests=$(cd "$build" && for kernel in $kernels; do printf '%s=%s ' "$kernel" "$(measure_image_digest "$kernel" | cut -c1-12)"; done)
+    echo "measure-image side=$MEASURE_SIDE $digests"
+    ;;
+
+  time)
+    piece=$MEASURE_PIECE
+    kernel=${piece%-w*}
+    width=${piece##*-w}
+    image=$MEASURE_SCRATCH/build/$kernel
+    arm=baseline
+    slow=()
+    if [ "$MEASURE_SIDE" = candidate ]; then
+      arm=candidate
+      if [ "$control" = slow ]; then slow=(slow); fi
+    fi
+    env -u WF_SPLIT_WORK WF_WORKERS="$width" timeout 60s "$image" verify \
+      > "$MEASURE_SCRATCH/verify.log" 2>&1 || {
+      echo "compute-regression: $piece does not verify on the $MEASURE_SIDE side:" >&2
+      tail -n 20 "$MEASURE_SCRATCH/verify.log" >&2
+      exit 1
+    }
+    env -u WF_SPLIT_WORK WF_WORKERS="$width" timeout 60s "$image" measure "$arm" "$width" 0 ${slow[@]+"${slow[@]}"} \
+      > "$MEASURE_SCRATCH/run.tsv" 2> "$MEASURE_SCRATCH/run.log" || {
+      echo "compute-regression: the timed launch of $piece failed:" >&2
+      tail -n 20 "$MEASURE_SCRATCH/run.log" >&2
+      exit 1
+    }
+    # Six calls, the first the warmup; wall_ns is the sixth column, cpu_ns the
+    # seventh.
+    awk -F '\t' -v out="$MEASURE_ROWS" '
+      function median(a, n,    i, j, t) {
+        for (i = 2; i <= n; i++) { t = a[i]; for (j = i - 1; j >= 1 && a[j] > t; j--) a[j + 1] = a[j]; a[j + 1] = t }
+        return a[(n + 1) / 2]
+      }
+      $5 >= 1 && $5 <= 5 { n++; wall[n] = $6; cpu[n] = $7 }
+      END {
+        if (n != 5) { print "compute-regression: " n " recorded calls, not 5" > "/dev/stderr"; exit 1 }
+        printf "wall,%.9f\ncpu,%.9f\n", median(wall, n) / 1e9, median(cpu, n) / 1e9 > out
+      }' "$MEASURE_SCRATCH/run.tsv"
+    ;;
+
+  *)
+    echo "compute-regression: no phase $MEASURE_PHASE" >&2
+    exit 1
+    ;;
+esac

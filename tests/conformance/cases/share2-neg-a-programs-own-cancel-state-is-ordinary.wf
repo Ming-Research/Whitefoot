@@ -1,0 +1,15 @@
+struct CancelState {
+  fired: Bool;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let no = False();
+  let start = CancelState(fired: no);
+  let object = shared_new::<CancelState>(value: start);
+  let stop = shared_read::<CancelState>(shared: &object);
+  let ready = shared_new::<Bool>(value: no);
+  atomic work = &ready, state = &stop {
+    set work^ = state^.fired;
+  }
+  return std::process::exit_status(code: 0_u8);
+}

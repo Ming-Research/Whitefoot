@@ -1,0 +1,55 @@
+enum Tree {
+  Leaf(weight: u64);
+  Node(left: Box<Tree>, right: Box<Tree>);
+}
+
+fn weigh(tree: &Box<Tree>) -> result: u64 reads(tree) {
+  doc "Recursion over two borrowed subtrees, sibling calls a permitted run may hand out together.";
+  match tree^.inner {
+    Leaf(weight: w) => {
+      return w^;
+    }
+    Node(left: l, right: r) => {
+      let a = weigh(tree: l);
+      let b = weigh(tree: r);
+      return a +wrap b;
+    }
+  }
+}
+
+fn note(n: u64) -> result: unit pure {
+  return unit;
+}
+
+fn count(n: u64, go: Bool) -> result: u64 pure {
+  doc "Two recursive calls beside a call under a condition.";
+  if n == 0_u64 {
+    return 1_u64;
+  }
+  let m = n -wrap 1_u64;
+  if go {
+    note(n: m);
+  }
+  let a = count(n: m, go: go);
+  let b = count(n: m, go: go);
+  return a +wrap b;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = Tree::Leaf(weight: 1_u64);
+  let two = Tree::Leaf(weight: 2_u64);
+  let left = box_new::<Tree>(value: move one);
+  let right = box_new::<Tree>(value: move two);
+  let node = Tree::Node(left: move left, right: move right);
+  let root = box_new::<Tree>(value: move node);
+  let weight = weigh(tree: &root);
+  let yes = True();
+  let counted = count(n: 4_u64, go: yes);
+  if weight != 3_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  if counted != 16_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}

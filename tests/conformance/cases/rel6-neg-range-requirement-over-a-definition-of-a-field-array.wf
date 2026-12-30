@@ -1,0 +1,18 @@
+struct Rows {
+  items: Array<u64, 4>;
+}
+
+fn needs(rows: Rows) -> result: unit pure contract {
+  define cells = rows.items;
+  requires forall one(k in 0_u64..4_u64): cells[k] == 1_u64;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  doc "Every element is 0, and the requirement asks for 1.";
+  let items = array_filled::<u64, 4>(value: 0_u64);
+  let rows = Rows(items: items);
+  needs(rows: rows);
+  return std::process::exit_status(code: 0_u8);
+}

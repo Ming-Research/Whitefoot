@@ -1,0 +1,14 @@
+fn endless(output: &[u64]) -> result: u64 writes(output) {
+  doc "A loop a --par lowering splits, each iteration of which writes its element and never completes, its body ending in an ordinary loop that never ends.";
+  let count = output^.len;
+  for (i in 0_u64..count) {
+    set output^[i] = 1_u64;
+    loop {
+    }
+  }
+  return count;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

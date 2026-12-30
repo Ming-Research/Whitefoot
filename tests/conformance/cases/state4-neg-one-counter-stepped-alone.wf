@@ -1,0 +1,18 @@
+fn need_equal(left: u64, right: u64) -> result: unit pure contract {
+  requires left == right;
+} {
+  return unit;
+}
+
+fn lockstep(flag: Bool, a: u64, b: u64) -> result: unit pure contract {
+  requires a == b;
+  requires a < 100_u64;
+} {
+  let x = a;
+  let y = b;
+  if flag {
+    set x = x + 1_u64;
+  }
+  need_equal(left: x, right: y);
+  return unit;
+}

@@ -1,0 +1,32 @@
+struct Inner {
+  value: u64;
+}
+
+struct Outer {
+  part: Inner;
+  tag: u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let spare = Inner(value: 0_u64);
+  let item = Outer(part: spare, tag: 1_u64);
+  let arr = array_filled::<Outer, 3>(value: item);
+  let other = array_filled::<Outer, 2>(value: item);
+  let replacement = Outer(part: spare, tag: 9_u64);
+  let x = &other[0_u64..2_u64];
+  let y = &spare;
+  for (round in 0_u64..3_u64) {
+    if x^.len < 2_u64 {
+      break;
+    }
+    set x^[0_u64] = replacement;
+    let observed = y^;
+    set y = &x^[1_u64].part;
+    if round == 0_u64 {
+      set x = &arr[0_u64..2_u64];
+    } else {
+      set x = &arr[1_u64..3_u64];
+    }
+  }
+  return std::process::exit_status(code: 0_u8);
+}

@@ -70,7 +70,7 @@ three of the merge commits titled as renumbering.
 
 Other findings:
 
-- The design tree log `design/log.md` collides the same way: 130 pull requests
+- The design tree log `archive/design-log.md` collides the same way: 130 pull requests
   changed it in the period, 106 of them with both sides changed, 343 times. It
   already merges with git's `union` driver, which keeps both blocks but drops
   the blank line between them (reproduced in a scratch repository), so

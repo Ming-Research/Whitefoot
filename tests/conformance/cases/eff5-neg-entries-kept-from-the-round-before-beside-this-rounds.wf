@@ -1,0 +1,25 @@
+fn both(one: &Option<u8>, other: &Option<u8>) -> result: unit writes(one), writes(other) {
+  set one^ = None<u8>();
+  set other^ = Some<u8>(value: 1_u8);
+  return unit;
+}
+
+fn walk(m: &ConcurrentHashMap<u8>, first: &KeySet, second: &KeySet) -> result: unit reads(first), reads(second), writes(m) {
+  let chosen = first;
+  let previous = &m^[first^];
+  for @each (i in 0_u64..3_u64) {
+    let fresh = &m^[chosen^];
+    if 0_u64 < previous^.len {
+      if 1_u64 < fresh^.len {
+        both(one: &previous^[0_u64], other: &fresh^[1_u64]);
+      }
+    }
+    set previous = fresh;
+    set chosen = second;
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

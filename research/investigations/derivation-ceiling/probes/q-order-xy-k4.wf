@@ -1,0 +1,71 @@
+fn at_least(value: u64, limit: u64) -> result: unit pure contract {
+  requires value >= limit;
+} {
+  return unit;
+}
+
+fn probe(y1: u64, y2: u64, y3: u64, y4: u64, w1: u64, w2: u64, w3: u64, w4: u64) -> result: unit pure contract {
+  requires y1 == w1;
+  requires y2 == w2;
+  requires y3 == w3;
+  requires y4 == w4;
+} {
+  doc "forced-cases: flags of y and of w, which are equal, the y flags first; inside the tests of every y flag, every w flag is 1, in either order.";
+  let okx1 = if y1 >= 5_u64 {
+    give 1_u64;
+  } else {
+    give 0_u64;
+  }
+  let okx2 = if y2 >= 5_u64 {
+    give 1_u64;
+  } else {
+    give 0_u64;
+  }
+  let okx3 = if y3 >= 5_u64 {
+    give 1_u64;
+  } else {
+    give 0_u64;
+  }
+  let okx4 = if y4 >= 5_u64 {
+    give 1_u64;
+  } else {
+    give 0_u64;
+  }
+  let oky1 = if w1 >= 5_u64 {
+    give 1_u64;
+  } else {
+    give 0_u64;
+  }
+  let oky2 = if w2 >= 5_u64 {
+    give 1_u64;
+  } else {
+    give 0_u64;
+  }
+  let oky3 = if w3 >= 5_u64 {
+    give 1_u64;
+  } else {
+    give 0_u64;
+  }
+  let oky4 = if w4 >= 5_u64 {
+    give 1_u64;
+  } else {
+    give 0_u64;
+  }
+  if okx1 >= 1_u64 {
+    if okx2 >= 1_u64 {
+      if okx3 >= 1_u64 {
+        if okx4 >= 1_u64 {
+          at_least(value: oky1, limit: 1_u64);
+          at_least(value: oky2, limit: 1_u64);
+          at_least(value: oky3, limit: 1_u64);
+          at_least(value: oky4, limit: 1_u64);
+        }
+      }
+    }
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -227,7 +227,7 @@ Before implementing, record for each card:
   that grows with N per use rather than per clause, beyond the gate budget.
 - **Runtime cost.** Generated code for `==` on a struct of integers and on
   `Array<u8, 40>` must compare with the hand-written comparators it
-  replaces. Use a paired measurement on the 14900K through CI. A slowdown
+  replaces. Use a paired measurement on the NUC. A slowdown
   beyond noise rejects the lowering, not the semantics.
 - **Migration.** Respelling `eeq`/`ene` must stay mechanical: every one of
   the 342 uses must become `==`/`!=` with the same verdicts. The release

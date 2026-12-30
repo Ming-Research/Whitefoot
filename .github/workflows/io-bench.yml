@@ -11,6 +11,13 @@
 # an emitter edit does not need a half-hour storage experiment. Every table
 # a batch relies on is copied into `research/investigations/io-model/RESULTS.md`
 # with its run id, because job logs and artifacts expire.
+#
+# The seconds of a firn image against another revision's, with the noise of a
+# twin, are the measurement `compare-firn` of wf-agents.toml (`measure/compare-firn`,
+# run by the engine on the NUC); the profile here stays for a person to ask for,
+# on a hosted runner. The competitor comparison (redis-bench.sh scale) and the
+# echo core-count sweep (linux-net-bench.sh scale) have no job: a hosted runner
+# cannot hold the server and client cores they need.
 name: io-bench
 
 on:
@@ -21,50 +28,33 @@ on:
         type: boolean
         default: false
       compare_firn:
-        description: Compare firn images built from the revisions compare_revisions names on one Linux host
+        description: Profile firn images that the compilers of the revisions compare_revisions names build from the pinned firn-test, under perf, on one Linux host; their seconds are the measurement compare-firn
         type: boolean
         default: false
       compare_revisions:
-        description: "name=revision pairs; a name ending in -twin measures the same image as its stem, a noise control"
+        description: "name=revision pairs; name further ones to compare their profiles, each revision's compiler having to accept the pinned firn-test"
         type: string
-        default: "base=cea9188d4 main=HEAD main-twin=HEAD"
-      compare_runner:
-        description: Where the firn comparison runs, a GitHub runner or the owner's i9-14900K, a self-hosted Hyper-V virtual machine labelled 14900k
-        type: choice
-        options: [github, 14900k]
-        default: github
+        default: "main=HEAD"
       compare_cpus:
-        description: Server CPUs for the firn comparison
+        description: Server CPUs for the firn profile; a hosted runner of two physical cores holds one
         type: string
-        default: "1 2"
+        default: "1"
       compare_tests:
-        description: redis-benchmark tests for the firn comparison
+        description: redis-benchmark tests for the firn profile
         type: string
         default: "mset set get"
       compare_depths:
-        description: Pipeline depths for the firn comparison
+        description: Pipeline depths for the firn profile
         type: string
         default: "16 1"
-      compare_passes:
-        description: Passes for the firn comparison; probe with 2 first
-        type: string
-        default: "2"
       compare_seconds:
-        description: Seconds per measured run; probe with 5 first
+        description: Seconds of the run that sizes each profile; probe with 5 first
         type: string
         default: "5"
-      compare_profile:
-        description: Record a perf profile of each image under MSET at depth 16
-        type: boolean
-        default: true
       compare_annotate:
         description: Symbols whose instructions each profile annotates, space-separated
         type: string
         default: ""
-      compare_competitors:
-        description: Instead of comparing firn images, run redis-bench.sh scale - this branch's firn, the base image as firn-base, and Redis, Valkey, Dragonfly and Garnet - over compare_cpus
-        type: boolean
-        default: false
       compare_profile_test:
         description: The test and depth each image is profiled under
         type: string
@@ -83,7 +73,7 @@ defaults:
     shell: bash
 
 concurrency:
-  group: io-bench-${{ github.ref }}-${{ inputs.compare_runner }}
+  group: io-bench-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -92,29 +82,42 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
-  # firn images of several revisions, each built by its own compiler, measured
-  # interleaved on one runner by redis-bench.sh's compare mode, with a flat
-  # profile of each. An investigation names its revisions and copies the
-  # tables it relies on into its record.
+  # firn images of several revisions, the pinned firn-test built by each
+  # revision's own compiler, with a flat profile of each under perf, by
+  # redis-bench.sh's compare mode at no passes. An investigation names its
+  # revisions and copies the tables it relies on into its record.
   compare-firn:
     if: ${{ inputs.compare_firn }}
-    name: compare-firn (${{ inputs.compare_runner }})
-    runs-on: ${{ inputs.compare_runner == '14900k' && fromJSON('["self-hosted", "14900k"]') || 'ubuntu-24.04' }}
+    name: compare-firn
+    runs-on: ubuntu-24.04
     timeout-minutes: 150
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      # The self-hosted machine keeps these installed; its owner has no
-      # passwordless sudo to give a job.
       - name: Install the host toolchain, redis-benchmark and perf
-        if: ${{ runner.environment == 'github-hosted' }}
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang lld redis-tools
-          sudo apt-get install -y --no-install-recommends linux-tools-common \
+          test -s /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources \
+                       -o Dir::Etc::sourceparts=- \
+                       -o APT::Update::Error-Mode=any --no-list-cleanup update
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources \
+                       -o Dir::Etc::sourceparts=- install -y --no-install-recommends redis-tools
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources \
+                       -o Dir::Etc::sourceparts=- install -y --no-install-recommends linux-tools-common \
             linux-tools-generic "linux-tools-$(uname -r)" || true
+          # The images are built with the pinned LLVM, as the gate's and the
+          # releases' programs are, so that the profile is of the same code;
+          # after apt-get above, which holds the package lock.
+          sh .github/host-toolchain.sh start
+          sh .github/host-toolchain.sh wait
+          version=$(tr -d '[:space:]' < .github/llvm-major)
+          /usr/bin/clang --version
+          if ! /usr/bin/clang --version | head -1 | grep -q "clang version $version\."; then
+            echo "::error::/usr/bin/clang is not LLVM $version, which .github/llvm-major pins"
+            exit 1
+          fi
           rustup default stable
           redis-benchmark --version
 
@@ -122,25 +125,6 @@ jobs:
       # puts cargo; the step stops on the first missing tool and names it.
       - name: Check the host's tools
         run: |
-          # A cancelled run on a self-hosted machine can leave its comparison,
-          # its servers and the host-wide lock behind; they would load the
-          # host this run measures, so stop them first and say what was
-          # stopped. Its clients end with their servers; other
-          # redis-benchmark processes on the host are left alone.
-          if [ "$RUNNER_ENVIRONMENT" != github-hosted ]; then
-            ps -eo pid,args | grep -E 'redis-bench\.sh compare|_temp/compare/|run-check\.pl firn/compare' |
-              grep -v grep | tee "$RUNNER_TEMP/leftover.txt" || true
-            awk '{print $1}' "$RUNNER_TEMP/leftover.txt" | xargs -r kill 2>/dev/null || true
-            sleep 2
-            lock=/tmp/whitefoot-check-$(id -u).lock
-            if [ -e "$lock" ]; then
-              owner=$(head -1 "$lock/pid" 2>/dev/null)
-              if [ -z "$owner" ] || ! kill -0 "$owner" 2>/dev/null; then
-                echo "removing stale lock of $owner"
-                rm -rf "$lock"
-              fi
-            fi
-          fi
           if [ -d "$HOME/.cargo/bin" ]; then
             echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
             export PATH="$HOME/.cargo/bin:$PATH"
@@ -161,67 +145,43 @@ jobs:
           REVISIONS: ${{ inputs.compare_revisions }}
         run: |
           mkdir -p "$RUNNER_TEMP/compare"
+          # Every revision's compiler builds the same source, the firn-test
+          # that .github/measure-programs.pin names.
+          src=$(MEASURE_CANDIDATE="$GITHUB_WORKSPACE" python3 .github/measure-firn.py source firn-test)
           images=
           for pair in $REVISIONS; do
             name=${pair%%=*}
-            stem=${name%-twin}
-            if [ "$stem" != "$name" ]; then
-              images="$images $name=$RUNNER_TEMP/compare/$stem"
-              continue
-            fi
             tree="$RUNNER_TEMP/tree-$name"
-            # A self-hosted runner keeps the checkout, and with it the
-            # registration of a previous run's worktree under a cleaned temp.
-            git worktree prune
-            rm -rf "$tree"
             git worktree add --detach "$tree" "${pair#*=}"
             echo "revision,$name,$(git -C "$tree" rev-parse HEAD)" | tee -a "$RUNNER_TEMP/compare/revisions.csv"
             cargo fetch --locked --manifest-path "$tree/compiler/Cargo.toml"
             make -C "$tree/compiler" build
             "$tree/compiler/target/gate/whitefootc" --full-lto \
-              --graph "$tree/apps/firn/modules.wfg" --entry firn -o "$RUNNER_TEMP/compare/$name"
+              --graph "$src/firn/modules.wfg" --entry firn -o "$RUNNER_TEMP/compare/$name"
             images="$images $name=$RUNNER_TEMP/compare/$name"
           done
           echo "IMAGES=$images" >> "$GITHUB_ENV"
 
-      # The comparators' scale run: this checkout's firn against the image
-      # named base and every comparator installed on the host.
-      - name: Measure firn against the comparators
-        if: ${{ inputs.compare_competitors }}
-        env:
-          OUT: ${{ runner.temp }}/compare
-          SCALE: ${{ inputs.compare_cpus }}
-          SCALE_TESTS: ${{ inputs.compare_tests }}
-          PASSES: ${{ inputs.compare_passes }}
-          SECONDS_PER_RUN: ${{ inputs.compare_seconds }}
-          WHITEFOOT_CHECK_TIMEOUT: "7200"
-        run: |
-          make -C compiler build
-          export FIRN_BASELINE="$OUT/base"
-          {
-            echo "kernel: $(uname -srvmo)"
-            echo "cpus: $(nproc)"
-            echo "model: $(awk -F': ' '/^model name/ {print $2; exit}' /proc/cpuinfo)"
-            echo "firn: $(git rev-parse HEAD)"
-            for tool in redis-server valkey-server dragonfly garnet-server redis-benchmark; do
-              echo "$tool: $(command -v "$tool" || echo missing)"
-            done
-            redis-server --version; valkey-server --version; dragonfly --version 2>&1 | head -1
-          } | tee "$OUT/host.txt"
-          perl .github/run-check.pl firn/scale \
-            sh research/experiments/io-completion-bench/redis-bench.sh scale \
-            2>&1 | tee "$OUT/scale.txt"
+      # The placement rule that pins the server and the client, checked on a
+      # fabricated host before it is used.
+      - name: Check the placement against fabricated input
+        run: sh research/experiments/io-completion-bench/placement-check.sh
 
-      - name: Measure the images interleaved
-        if: ${{ !inputs.compare_competitors }}
+      # No pass is timed: the seconds of the images are the measurement
+      # compare-firn. The mode still sizes each run to COMPARE_SECONDS of the
+      # fastest image's rate, and records the profile.
+      - name: Profile the images
         env:
           OUT: ${{ runner.temp }}/compare
+          # The client also gets CPU 0's core, which a runner of two physical
+          # cores needs to place it beside one server CPU.
+          PLACE_CLIENT_CPU0: "1"
           COMPARE_CPUS: ${{ inputs.compare_cpus }}
           COMPARE_TESTS: ${{ inputs.compare_tests }}
           COMPARE_DEPTHS: ${{ inputs.compare_depths }}
-          COMPARE_PASSES: ${{ inputs.compare_passes }}
+          COMPARE_PASSES: "0"
           COMPARE_SECONDS: ${{ inputs.compare_seconds }}
-          PROFILE: ${{ inputs.compare_profile }}
+          PROFILE: "true"
           COMPARE_PROFILE: ${{ inputs.compare_profile_test }}
           PERF_ANNOTATE: ${{ inputs.compare_annotate }}
           PERF_CALLERS: ${{ inputs.compare_callers && '1' || '' }}
@@ -238,11 +198,11 @@ jobs:
             done
           } | tee "$OUT/host.txt"
           if [ "$PROFILE" = true ]; then
-            PERF=${PERF:-$(ls /usr/lib/linux-tools/*/perf /usr/lib/linux-tools-*/perf 2>/dev/null | head -1)}
+            # ls exits 2 when a pattern matches nothing, and under pipefail
+            # that would end the step before the skip below.
+            PERF=${PERF:-$(ls /usr/lib/linux-tools/*/perf /usr/lib/linux-tools-*/perf 2>/dev/null | head -1 || true)}
             if [ -n "$PERF" ]; then
-              if [ "$RUNNER_ENVIRONMENT" = github-hosted ]; then
-                sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
-              fi
+              sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
               export PERF
             else
               echo "no perf for this kernel; profiles skipped" | tee -a "$OUT/host.txt"
@@ -251,8 +211,14 @@ jobs:
           perl .github/run-check.pl firn/compare \
             sh research/experiments/io-completion-bench/redis-bench.sh compare \
             2>&1 | tee "$OUT/bench.txt"
+          # redis-bench.sh prints `skip,...` and exits 0 where it places or
+          # measures nothing, so a job that wrote no profile fails here.
+          if ! find "$OUT" -name 'profile-*.txt' -size +0 | grep -q .; then
+            echo "::error::no profile was written: $(grep -hE '^skip,|profiles skipped' "$OUT/bench.txt" "$OUT/host.txt" | tr '\n' ' ')"
+            exit 1
+          fi
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: compare-firn-${{ github.run_id }}
@@ -266,18 +232,23 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install the host toolchain
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang
+          test -s /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources \
+                       -o Dir::Etc::sourceparts=- \
+                       -o APT::Update::Error-Mode=any --no-list-cleanup update
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources \
+                       -o Dir::Etc::sourceparts=- install -y --no-install-recommends clang
           test -x /usr/bin/clang
           /usr/bin/clang --version
           rustup default stable
           cargo --version
 
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v6
+        id: bench-cache
         with:
           path: |
             ~/.cargo/registry
@@ -355,7 +326,7 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: bench-linux
@@ -363,6 +334,15 @@ jobs:
             host.txt
             bench.txt
             bench-net.txt
+
+      - uses: ./.github/actions/cache-save
+        if: steps.bench-cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            compiler/target
+          key: bench-linux-${{ hashFiles('compiler/Cargo.lock') }}-${{ github.sha }}
 
   # The read-dominated tables, on hosts the maintainer's machine cannot stand
   # in for. The macOS job matters twice over: its numbers are the first clean
@@ -382,18 +362,23 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install the host toolchain
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang
+          test -s /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources \
+                       -o Dir::Etc::sourceparts=- \
+                       -o APT::Update::Error-Mode=any --no-list-cleanup update
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources \
+                       -o Dir::Etc::sourceparts=- install -y --no-install-recommends clang
           test -x /usr/bin/clang
           /usr/bin/clang --version
           rustup default stable
           cargo --version
 
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v6
+        id: read-cache
         with:
           path: |
             ~/.cargo/registry
@@ -447,7 +432,7 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: bench-linux-read
@@ -455,13 +440,22 @@ jobs:
             host-read.txt
             bench-read.txt
 
+      - uses: ./.github/actions/cache-save
+        if: steps.read-cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            compiler/target
+          key: bench-linux-read-${{ hashFiles('compiler/Cargo.lock') }}-${{ github.sha }}
+
   bench-macos-read:
     if: ${{ !inputs.compare_windows_workers && !inputs.compare_firn }}
     name: bench-macos-read (macos-15)
     runs-on: macos-15
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install the host toolchain
         run: |
@@ -470,7 +464,8 @@ jobs:
           rustup default stable
           cargo --version
 
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v6
+        id: files-cache
         with:
           path: |
             ~/.cargo/registry
@@ -535,7 +530,7 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: bench-macos-read
@@ -543,6 +538,15 @@ jobs:
             host-read.txt
             bench-read.txt
             bench-many.txt
+
+      - uses: ./.github/actions/cache-save
+        if: steps.files-cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            compiler/target
+          key: bench-macos-read-${{ hashFiles('compiler/Cargo.lock') }}-${{ github.sha }}
 
   # The Windows measurement protocol is deliberately one job, not three
   # independent timing jobs. Every candidate/reference pair runs on the same
@@ -559,7 +563,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Record the installed toolchain
         shell: pwsh
@@ -570,7 +574,8 @@ jobs:
           rustc.exe --version
           cargo.exe --version
 
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v6
+        id: windows-cache
         with:
           path: |
             ~/.cargo/registry
@@ -613,7 +618,7 @@ jobs:
               Add-Content $env:GITHUB_STEP_SUMMARY
           }
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: bench-windows-measured
@@ -623,3 +628,12 @@ jobs:
             ${{ runner.temp }}\whitefoot-windows-bench\mixed-observer.txt
             ${{ runner.temp }}\whitefoot-windows-bench\raw.tsv
             ${{ runner.temp }}\whitefoot-windows-bench\summary.md
+
+      - uses: ./.github/actions/cache-save
+        if: steps.windows-cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            compiler/target
+          key: bench-windows-${{ hashFiles('compiler/Cargo.lock') }}-${{ github.sha }}

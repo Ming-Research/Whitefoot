@@ -77,7 +77,7 @@ const ORACLE: &[u8] = br#"fn publish_all(factory: &std::io::HandleFactory, outpu
 
 fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits {
   doc "Runs three equivalence byte walks, publishes their recorded positions, then runs one argument-selected boundary walk with a typed exhaustion status.";
-  let std::process::Inputs(args: args, drivers: unused_driver_count, cwd: unused_cwd_directory, stdout: out, stderr: unused_err, handles: factory, stdin: unused_in, clock: unused_clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id) = move inputs;
+  let std::process::Inputs(args: args, drivers: unused_driver_count, cwd: unused_cwd_directory, stdout: out, stderr: unused_err, handles: factory, stdin: unused_in, clock: unused_clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id, exit: unused_exit) = move inputs;
   let std::fs::Directory(read: unused_cwd, write: unused_cwd_write) = move unused_cwd_directory;
   std::fs::close_directory_write(factory: &factory, directory: move unused_cwd_write);
   std::fs::close_directory(factory: &factory, directory: move unused_cwd);
@@ -101,7 +101,8 @@ fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure w
   if chosen >= 1_u64 {
     set selector = choice[0_u64];
   }
-  let data = array_filled::<u8, 37>(value: 97_u8);
+  let data_fill = opaque_u8(value: 97_u8);
+  let data = array_filled::<u8, 37>(value: data_fill);
   set data[0_u64] = 88_u8;
   set data[1_u64] = 88_u8;
   set data[15_u64] = 88_u8;
@@ -161,7 +162,8 @@ fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure w
   } else {
     return std::process::exit_status(code: 6_u8);
   }
-  let blank = array_filled::<u8, 40>(value: 97_u8);
+  let blank_fill = opaque_u8(value: 97_u8);
+  let blank = array_filled::<u8, 40>(value: blank_fill);
   let blank_stop = blank.len;
   let blank_cursor = 0_u64;
   loop @second_walk {
@@ -249,7 +251,8 @@ fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure w
     if given > 2_u64 {
       set empty_length = given - 2_u64;
     }
-    let empty = box_array_filled::<u8>(count: empty_length, value: 0_u8);
+    let empty_fill = opaque_u8(value: 0_u8);
+    let empty = box_array_filled::<u8>(count: empty_length, value: empty_fill);
     let empty_room = empty.inner.len;
     let empty_bound = 5_u64;
     let empty_cursor = 0_u64;
@@ -271,7 +274,8 @@ fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure w
     }
   }
   if selector == 109_u8 {
-    let field = array_filled::<u8, 37>(value: 97_u8);
+    let field_fill = opaque_u8(value: 97_u8);
+    let field = array_filled::<u8, 37>(value: field_fill);
     set field[21_u64] = 88_u8;
     set field[36_u64] = 89_u8;
     let scratch = array_filled::<u8, 1>(value: 0_u8);
@@ -315,6 +319,10 @@ fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure w
     }
   }
   return std::process::exit_status(code: 0_u8);
+}
+
+fn opaque_u8(value: u8) -> result: u8 pure {
+  return value;
 }
 "#;
 

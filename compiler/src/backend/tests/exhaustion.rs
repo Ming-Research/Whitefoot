@@ -27,7 +27,9 @@
 //! the process inside the trusted base. The tests below cover the resource
 //! record and abort edges for scalar, array, Slots and Ring cells, cleanup of
 //! initialized elements before their backing allocation, probe attachment to
-//! every emitted definition, and native containment on a guarded stack.
+//! every emitted definition, native containment on a guarded stack, two
+//! lanes of one `--par` module refused an allocation at the same moment, and
+//! an `exit_now` that finds a record already begun.
 
 use super::BoundedOutput;
 use std::process::Command;
@@ -117,6 +119,9 @@ fn every_generated_definition_carries_the_stack_probe() {
     assert_stack_probes(&mixed_module(true));
 }
 
+/// Every definition names group #0, and the group carries exactly the probing
+/// method, LLVM's inline hint and `uwtable`.
+///
 /// Called also by retained loop and pair fixtures, which actually emit chunks,
 /// thunks and sequential clones in addition to the mixed fixture's drop glue.
 pub(super) fn assert_stack_probes(module: &str) {
@@ -148,8 +153,8 @@ pub(super) fn assert_stack_probes(module: &str) {
     let attributes =
         target.stack_probe_attributes(crate::toolchain::facts().darwin_stack_probe_helper);
     assert!(
-        module.contains(&format!("attributes #0 = {{ {attributes} uwtable }}")),
-        "the group must name the resolved consumer's probing method:\n{module}"
+        module.contains(&format!("attributes #0 = {{ {attributes} inlinehint uwtable }}")),
+        "the group must carry the resolved consumer's probing method and the inline hint:\n{module}"
     );
 }
 
@@ -334,7 +339,7 @@ fn main() -> status: std::process::ExitStatus pure {
 /// One [OP-13] cell construction is one interposed allocation, for every one
 /// of the four forms. [TYPE-9] fixes it in the language: a `Box`'s one field
 /// `inner` is its content, "stored in exactly one heap object the `Box` value
-/// owns [STOR-1]", and [STOR-1] repeats that a `Box<T>` is "one
+/// owns [TYPE-12]", and [TYPE-12] repeats that a `Box<T>` is "one
 /// compiler-derived allocation released by one compiler-derived free at owner
 /// scope exit [STOR-3]" while a runtime-capacity shape "exists only as `Box`
 /// content [TYPE-9] and is heap-owned with that `Box`" -- one owner, one
@@ -475,6 +480,315 @@ ssize_t wf_test_record_write(int fd, const void *bytes, size_t length) {
 }
 "#;
 
+/// Two heap-refusal paths on two lanes of one `--par` module.
+///
+/// `both` hands one `build_*` call to a worker lane and runs the other on its
+/// own thread, so one refused allocation can end each thread at its own site
+/// at the same moment. The sites differ in their fill value only, so a record
+/// cannot name the thread that wrote it.
+const RACING_HEAP_RECORD_LANES: &[u8] = br#"fn build_left(n: u64) -> result: u64 pure {
+  let b = box_array_filled::<u8>(count: 4_u64, value: 7_u8);
+  let e = b.inner.len;
+  return e +wrap n;
+}
+
+fn build_right(n: u64) -> result: u64 pure {
+  let b = box_array_filled::<u8>(count: 4_u64, value: 9_u8);
+  let e = b.inner.len;
+  return e +wrap n;
+}
+
+fn both(n: u64) -> result: u64 pure {
+  let a = build_left(n: n);
+  let c = build_right(n: n);
+  return a +wrap c;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let r = both(n: 5_u64);
+  let ok = r > 0_u64;
+  if ok {
+    return std::process::exit_status(code: 0_u8);
+  }
+  return std::process::exit_status(code: 1_u8);
+}
+"#;
+
+/// The module with the record path's host edges handed to
+/// [`RACING_RECORD_OBSERVER`]: every allocation, the record's `write`, and the
+/// latch accessor the record writer asks the floor for.
+///
+/// With `leaky`, the writer's winner test becomes a constant: the same writer
+/// with nothing arbitrating between threads, which is what the sequential
+/// writer would be on a module that has more than one.
+fn observe_racing_records(module: &str, leaky: bool) -> String {
+    const ACCESSOR: &str = "call ptr @wf__floor_record_latch()";
+    const WINNER: &str = "%won = extractvalue { i32, i1 } %acquired, 1";
+    assert!(
+        module.contains(ACCESSOR) && module.contains(WINNER),
+        "the fixture must carry the latched record writer: {module}"
+    );
+    let mut observed = module
+        .replace("@wf__heap_take(", "@wf_test_allocate(")
+        .replace("@wf__heap_give(", "@wf_test_release(")
+        .replace("@write(", "@wf_test_record_write(")
+        .replace(ACCESSOR, "call ptr @wf_test_record_latch()");
+    if leaky {
+        observed = observed.replace(WINNER, "%won = icmp eq i32 0, 0");
+    }
+    observed.push_str("\ndeclare ptr @wf_test_record_latch()\n");
+    observed
+}
+
+/// One fresh process of the linked fixture, four worker lanes.
+fn run_racing_records(executable: &std::path::Path) -> std::process::Output {
+    Command::new(executable)
+        .env("WF_WORKERS", "4")
+        .bounded_output()
+        .expect("run racing heap record writers")
+}
+
+/// Two failure paths reach the record writer together; one record is written.
+///
+/// The allocator the observer links refuses every request, and holds each
+/// caller until a second thread is inside it too, so the two refusals — one on
+/// a worker lane, one on the thread that handed the call out — leave the
+/// allocator together and reach the record writer together. The observer's
+/// `write` then holds the first record until the other path has asked for the
+/// latch and had time to write its own. A latch that arbitrates leaves the
+/// other path parked, and the output is one well-formed record. That is a
+/// runtime contract and no source outcome, since [SCOPE-3] keeps resource
+/// exhaustion outside the source execution model; without the latch, two
+/// threads refused at once would put two records on one channel.
+///
+/// The control runs the same schedule with the writer's winner test replaced
+/// by a constant. It must write both records; if it did not, the schedule
+/// would not be racing the writers and the first half would prove nothing.
+#[test]
+fn failure_paths_racing_for_the_record_leave_exactly_one() {
+    let module = super::emit_with_overlap(RACING_HEAP_RECORD_LANES);
+    assert!(
+        module.contains("@wf__par_thunk_"),
+        "the fixture must hand a call out, or the paths cannot race: {module}"
+    );
+    let latched_directory = test_directory();
+    let latched = build_linked_executable(
+        &observe_racing_records(&module, false),
+        Some(RACING_RECORD_OBSERVER),
+        &[],
+        &latched_directory,
+    );
+    // The winner may be either lane, so the schedule is run more than once.
+    for run in 0..4 {
+        let output = run_racing_records(&latched);
+        assert_eq!(
+            signal_of(&output),
+            Some(libc_sigabrt()),
+            "run {run}: {output:?}"
+        );
+        assert_eq!(
+            output.stdout, b"R;R;",
+            "run {run}: two threads must be inside the refused allocation together: {output:?}"
+        );
+        assert_resource_record(&output.stderr, "heap");
+    }
+    std::fs::remove_dir_all(latched_directory).expect("remove latched racing image");
+
+    let leaky_directory = test_directory();
+    let leaky = build_linked_executable(
+        &observe_racing_records(&module, true),
+        Some(RACING_RECORD_OBSERVER),
+        &[],
+        &leaky_directory,
+    );
+    let output = run_racing_records(&leaky);
+    assert_eq!(signal_of(&output), Some(libc_sigabrt()), "{output:?}");
+    assert_eq!(output.stdout, b"R;R;", "{output:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        "{\"resource\":\"heap\"}\n".repeat(2),
+        "without the latch the same schedule writes a record on each path: {output:?}"
+    );
+    std::fs::remove_dir_all(leaky_directory).expect("remove unlatched racing image");
+}
+
+/// The host side of [`failure_paths_racing_for_the_record_leave_exactly_one`].
+///
+/// Every wait is on an event, with a long deadline that only a hung run
+/// reaches; the one fixed interval (half a second) is the time a path the
+/// latch lets through has to start its own write, and only a leaking writer
+/// can be caught by it. Markers go straight to standard output so that an
+/// abort loses none: `R;` for each thread that left the allocator with the
+/// other inside it, `T;` for one that found no second thread.
+const RACING_RECORD_OBSERVER: &str = r#"
+#define _POSIX_C_SOURCE 200809L
+#include <sched.h>
+#include <stdatomic.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+
+/* The heap runtime a module that allocates links against. */
+extern const unsigned char wf__empty_window[64];
+extern volatile int *wf__floor_record_latch(void);
+
+static atomic_uint allocator_arrivals;
+static atomic_uint latch_arrivals;
+static atomic_uint writes_started;
+static atomic_uint writes_finished;
+
+static uint64_t now_us(void) {
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (uint64_t)now.tv_sec * 1000000u + (uint64_t)now.tv_nsec / 1000u;
+}
+
+static void wait_for(atomic_uint *counter, unsigned target, uint64_t microseconds) {
+    uint64_t deadline = now_us() + microseconds;
+    while (atomic_load(counter) < target && now_us() < deadline) sched_yield();
+}
+
+static void note(const char *text) {
+    ssize_t ignored = write(1, text, strlen(text));
+    (void)ignored;
+}
+
+/* Refuse every allocation, once a second thread is also asking. */
+void *wf_test_allocate(size_t size) {
+    (void)size;
+    atomic_fetch_add(&allocator_arrivals, 1);
+    wait_for(&allocator_arrivals, 2, 10000000);
+    note(atomic_load(&allocator_arrivals) >= 2 ? "R;" : "T;");
+    return NULL;
+}
+
+/* Nothing is ever allocated, so nothing is ever released. */
+void wf_test_release(void *allocation, uint64_t bytes) {
+    (void)bytes;
+    if (allocation == (const void *)&wf__empty_window) return;
+    _Exit(90);
+}
+
+/* The record writer asks for the latch exactly once per path. */
+volatile int *wf_test_record_latch(void) {
+    atomic_fetch_add(&latch_arrivals, 1);
+    return wf__floor_record_latch();
+}
+
+ssize_t wf_test_record_write(int fd, const void *bytes, size_t length) {
+    unsigned started = atomic_fetch_add(&writes_started, 1) + 1;
+    if (started == 1) {
+        /* Hold the first record until the other path has asked for the latch,
+           then give a path the latch lets through time to begin its write. */
+        wait_for(&latch_arrivals, 2, 10000000);
+        wait_for(&writes_started, 2, 500000);
+    }
+    ssize_t written = write(fd, bytes, length);
+    atomic_fetch_add(&writes_finished, 1);
+    /* No path aborts before every write that began has ended, so a record
+       that was let through is a record in the output. */
+    uint64_t deadline = now_us() + 10000000;
+    while (atomic_load(&writes_finished) < atomic_load(&writes_started)
+           && now_us() < deadline) sched_yield();
+    return written;
+}
+"#;
+
+/// An entry that ends the execution with `exit_now` and status 1 [WAIT-2].
+const EXIT_FROM_ENTRY: &[u8] = br#"alias ExitStatus = std::process::ExitStatus;
+alias Inputs = std::process::Inputs;
+alias exit_status = std::process::exit_status;
+
+fn main(inputs: Inputs) -> status: ExitStatus pure waits {
+  let Inputs(cwd: directory, handles: factory, exit: exit, ..) = move inputs;
+  let std::fs::Directory(read: read_directory, write: write_directory) = move directory;
+  std::fs::close_directory_write(factory: &factory, directory: move write_directory);
+  std::fs::close_directory(factory: &factory, directory: move read_directory);
+  let one = exit_status(code: 1_u8);
+  std::process::exit_now(exit: &exit, status: move one);
+  return exit_status(code: 0_u8);
+}
+"#;
+
+/// An exit never cuts a resource record another thread has begun.
+///
+/// [`EXIT_WITH_A_RECORD_BEGUN`] takes the floor's record latch before the
+/// entry runs, as a record writer does, and ends the process with that record
+/// once the exit has asked for the latch and half a second more has passed.
+/// An exit that takes the latch finds it held and parks, so the process ends
+/// with the record and its abort. An exit that skips the latch, or takes it
+/// and ends the process anyway, ends it with status 1 instead, the record
+/// unwritten. Resource exhaustion is no source outcome [SCOPE-3]; that one
+/// record is written whole is the runtime contract the latch keeps.
+#[test]
+fn an_exit_leaves_the_process_to_a_record_already_begun() {
+    let module = super::emit(EXIT_FROM_ENTRY);
+    let directory = test_directory();
+    let executable = super::build_linked_executable_with_library_defines(
+        &module,
+        Some(EXIT_WITH_A_RECORD_BEGUN),
+        &[],
+        &["wf__floor_record_latch=wf_test_exit_latch".to_owned()],
+        &directory,
+    );
+    let output = Command::new(&executable)
+        .bounded_output()
+        .expect("run the exit with a record begun");
+    assert_eq!(
+        signal_of(&output),
+        Some(libc_sigabrt()),
+        "the record's writer, not the exit, must end the process: {output:?}"
+    );
+    assert_resource_record(&output.stderr, "stack");
+    std::fs::remove_dir_all(directory).expect("remove the exit and record case");
+}
+
+/// The host side of [`an_exit_leaves_the_process_to_a_record_already_begun`].
+///
+/// The ordinary library is compiled with its latch accessor renamed to
+/// `wf_test_exit_latch`, so the writer below starts only once the exit has
+/// asked for the latch; the half second after that is the time an exit that
+/// does not park has to end the process first.
+const EXIT_WITH_A_RECORD_BEGUN: &str = r#"
+#define _POSIX_C_SOURCE 200809L
+#include <pthread.h>
+#include <sched.h>
+#include <stdatomic.h>
+#include <stdlib.h>
+#include <time.h>
+#include <unistd.h>
+
+extern volatile int *wf__floor_record_latch(void);
+
+static atomic_uint exit_arrivals;
+
+volatile int *wf_test_exit_latch(void) {
+    atomic_fetch_add(&exit_arrivals, 1);
+    return wf__floor_record_latch();
+}
+
+static const char STACK_RECORD[] = "{\"resource\":\"stack\"}\n";
+
+static void *record_writer(void *unused) {
+    struct timespec interval = {0, 500000000};
+    (void)unused;
+    while (atomic_load(&exit_arrivals) == 0) sched_yield();
+    nanosleep(&interval, NULL);
+    ssize_t ignored = write(2, STACK_RECORD, sizeof(STACK_RECORD) - 1);
+    (void)ignored;
+    abort();
+}
+
+__attribute__((constructor)) static void take_the_record_latch(void) {
+    pthread_t writer;
+    *wf__floor_record_latch() = 1;
+    if (pthread_create(&writer, NULL, record_writer, NULL) != 0) _exit(90);
+}
+"#;
+
 /// Filled and empty windows whose proved byte ceilings fit the selected target
 /// carry no runtime target-domain path. The allocator can still return null,
 /// so each operation keeps its ordinary heap-resource edge, which is the
@@ -584,7 +898,7 @@ fn target_qualified_buffers_keep_only_the_heap_refusal_path() {
 /// `box.new.oom.`, the one block of `box_array_filled` takes
 /// `buffer.fill.oom.`, and `box_slots_new` and `box_ring_new` share
 /// `window.block.oom.`, because a window's block is header-first and one
-/// address computation serves both [STOR-1, WIN-1]. Each construction takes
+/// address computation serves both [TYPE-12, WIN-1]. Each construction takes
 /// exactly one block: [TYPE-9] stores a `Box`'s content "in exactly one heap
 /// object the `Box` value owns".
 #[test]
@@ -622,7 +936,7 @@ fn runtime_count_allocation(statements: &str) -> String {
 }}
 
 fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits {{
-  let std::process::Inputs(args: args, drivers: unused_driver_count, cwd: unused_cwd_directory, stdout: unused_stdout, stderr: unused_stderr, handles: entry_factory, stdin: unused_stdin, clock: unused_clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id) = move inputs;
+  let std::process::Inputs(args: args, drivers: unused_driver_count, cwd: unused_cwd_directory, stdout: unused_stdout, stderr: unused_stderr, handles: entry_factory, stdin: unused_stdin, clock: unused_clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id, exit: unused_exit) = move inputs;
   let std::fs::Directory(read: unused_cwd, write: unused_cwd_write) = move unused_cwd_directory;
   std::fs::close_directory_write(factory: &entry_factory, directory: move unused_cwd_write);
   std::fs::close_directory(factory: &entry_factory, directory: move unused_cwd);
@@ -662,7 +976,7 @@ fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure w
 /// for more than the target serves. 1000 elements allocate once and run.
 ///
 /// `grow` computes its size at its own emitted site, so it is observed the
-/// same way: capacity zero allocates nothing (STOR-1), `grow` to 1000
+/// same way: capacity zero allocates nothing (TYPE-12), `grow` to 1000
 /// takes the first block, and a refused count ends before any allocation.
 /// A servable count whose allocator refuses ends in the same record without
 /// releasing the shared static header.
@@ -703,7 +1017,7 @@ fn an_allocation_size_the_target_cannot_serve_is_heap_exhaustion_before_the_allo
             "grow",
             "let values = box_slots_new::<u16>(capacity: 0_u64);\n  grow(cell: &values, capacity: n);",
             16_u64,
-            // STOR-1: the capacity-zero window now allocates nothing.
+            // TYPE-12: the capacity-zero window now allocates nothing.
             "A1;F1;",
             "",
         ),
@@ -732,11 +1046,11 @@ fn an_allocation_size_the_target_cannot_serve_is_heap_exhaustion_before_the_allo
             .replace("@wf__heap_take(", "@wf_test_allocate(")
             .replace("@wf__heap_give(", "@wf_test_release(")
             // The observer recognizes retake of the shared empty header;
-            // STOR-1 makes it A(new) only, with no old allocation to release.
+            // TYPE-12 makes it A(new) only, with no old allocation to release.
             .replace("@wf__heap_retake(", "@wf_test_reallocate(");
         let observer = format!(
             "{}\n__attribute__((constructor)) static void unbuffer(void) {{ setvbuf(stdout, NULL, _IONBF, 0); }}\n",
-            // STOR-1 removes the initial capacity-zero allocation in grow.
+            // TYPE-12 removes the initial capacity-zero allocation in grow.
             super::owned_places::allocation_observer_by_process(if shape == "grow" {
                 1
             } else {
@@ -767,7 +1081,7 @@ fn an_allocation_size_the_target_cannot_serve_is_heap_exhaustion_before_the_allo
             }
         }
         if shape == "grow" {
-            // STOR-1: capacity zero allocates nothing, so the observer
+            // TYPE-12: capacity zero allocates nothing, so the observer
             // refuses allocation id 1 at grow and never frees the static header.
             let output = Command::new(&executable)
                 .env("WF_TEST_REFUSE_ALLOCATION", "1")
@@ -810,7 +1124,7 @@ fn spine(depth: u64, v: u64, i: u8) -> result: u64 pure {
 }
 
 fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits {
-  let std::process::Inputs(args: args, drivers: unused_driver_count, cwd: unused_cwd_directory, stdout: unused_stdout, stderr: unused_stderr, handles: entry_factory, stdin: unused_stdin, clock: unused_clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id) = move inputs;
+  let std::process::Inputs(args: args, drivers: unused_driver_count, cwd: unused_cwd_directory, stdout: unused_stdout, stderr: unused_stderr, handles: entry_factory, stdin: unused_stdin, clock: unused_clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id, exit: unused_exit) = move inputs;
   let std::fs::Directory(read: unused_cwd, write: unused_cwd_write) = move unused_cwd_directory;
   std::fs::close_directory_write(factory: &entry_factory, directory: move unused_cwd_write);
   std::fs::close_directory(factory: &entry_factory, directory: move unused_cwd);
@@ -1043,9 +1357,10 @@ fn ablate_probe(module: &str, signature: &str) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n");
-    // The control differs from group 0 only in its probe, so it keeps
-    // `uwtable`: without it the unwind directives would differ too.
-    ablated.push_str("\nattributes #1 = { \"no-stack-arg-probe\" uwtable }\n");
+    // The control differs from group 0 only in its probe, so it keeps the
+    // inline hint and `uwtable`: without it the unwind directives would
+    // differ too.
+    ablated.push_str("\nattributes #1 = { \"no-stack-arg-probe\" inlinehint uwtable }\n");
     ablated
 }
 
@@ -1567,7 +1882,7 @@ fn definition_body<'a>(module: &'a str, signature: &str) -> &'a str {
 ///
 /// The run action walks the live elements but frees no separate backing:
 /// [TYPE-9] places a runtime-capacity `Slots` only inside its `Box`, and
-/// [STOR-1] gives that pair exactly one heap object. The enclosing owner action
+/// [TYPE-12] gives that pair exactly one heap object. The enclosing owner action
 /// therefore calls the run action and then frees the cell [STOR-3].
 ///
 /// The order is pinned where it is chosen because nothing downstream can see
@@ -1654,7 +1969,7 @@ fn a_buffer_in_a_cleanup_cycle_is_walked_in_the_order_the_rule_fixes() {
 /// walk still descends left before right.
 ///
 /// Each `box_slots_new` is one interposed allocation: [TYPE-9] makes the
-/// runtime-capacity shape the content of its `Box`, and [STOR-1] stores the
+/// runtime-capacity shape the content of its `Box`, and [TYPE-12] stores the
 /// pair in exactly one heap object. The nested and wide fixtures each create
 /// one root cell and four child cells.
 #[test]

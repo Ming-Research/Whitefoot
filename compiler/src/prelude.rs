@@ -5,7 +5,11 @@
 
 use crate::source::PreludeSource;
 
-pub(crate) const DECLARATIONS: &[(&str, PreludeSource, &str)] = &[
+/// One prelude record: its logical path, its kind and its text.
+pub(crate) type Record = (&'static str, PreludeSource, &'static str);
+
+/// The prelude records a unit is formed with, in order.
+pub(crate) const DECLARATIONS: &[Record] = &[
     // [PRE-1] writes the five storage shapes first, then the cell. [TYPE-2]
     // makes each of the six an opaque struct
     // with a constructor entry that exists to be refused, and [TYPE-9] keeps
@@ -248,7 +252,7 @@ pub(crate) const DECLARATIONS: &[(&str, PreludeSource, &str)] = &[
     (
         "prelude/place_back.wf",
         PreludeSource::Function,
-        r#"fn place_back<W, T>(window: &W, value: T) -> result: unit writes(window.next), writes(window.len) contract {
+        r#"fn place_back<W, T>(window: &W, value: T) -> result: unit writes(window.len), writes(window.next) contract {
   requires window^.len < window^.cap;
   ensures window^.len == entry(window)^.len + 1_u64;
 };
@@ -266,7 +270,7 @@ pub(crate) const DECLARATIONS: &[(&str, PreludeSource, &str)] = &[
     (
         "prelude/insert_at.wf",
         PreludeSource::Function,
-        r#"fn insert_at<W, T>(window: &W, index: u64, value: T) -> result: unit writes(window.filled), writes(window.next), writes(window.len) contract {
+        r#"fn insert_at<W, T>(window: &W, index: u64, value: T) -> result: unit writes(window.filled), writes(window.len), writes(window.next) contract {
   requires index <= window^.len;
   requires window^.len < window^.cap;
   ensures window^.len == entry(window)^.len + 1_u64;
@@ -378,9 +382,9 @@ pub(crate) const DECLARATIONS: &[(&str, PreludeSource, &str)] = &[
 "#,
     ),
     (
-        "prelude/shared_map_new.wf",
+        "prelude/map_new.wf",
         PreludeSource::Function,
-        r#"fn shared_map_new<V: drop>(capacity: u64) -> result: Shared<ConcurrentHashMap<V>> pure;
+        r#"fn map_new<V: drop>(capacity: u64) -> result: ConcurrentHashMap<V> pure;
 "#,
     ),
     (
@@ -533,7 +537,7 @@ pub(crate) const DECLARATIONS: &[(&str, PreludeSource, &str)] = &[
 mod tests {
     #![allow(clippy::panic)]
     use crate::{
-        ACTIVE_KERNEL_SPEC_HASH, CanonicalOutcome, CompilerLimits, FinalizeOutcome, LexOutcome,
+        CanonicalOutcome, CompilerLimits, FinalizeOutcome, LexOutcome,
         ParseOutcome, ResolutionOutcome, SemanticOutcome, SourceBundle, SourceInput,
         TerminalOutcome, audit_canonical, check_semantics, classify_terminals, finalize, lex,
         parse, resolve,
@@ -554,7 +558,7 @@ mod tests {
             panic!("ordinary prelude lexing");
         };
         let TerminalOutcome::Complete(classified) =
-            classify_terminals(&lexed, ACTIVE_KERNEL_SPEC_HASH, limits.terminals)
+            classify_terminals(&lexed, crate::ACTIVE_KERNEL_SPEC_HASH, limits.terminals)
         else {
             panic!("ordinary prelude terminals");
         };
@@ -573,7 +577,7 @@ mod tests {
         let ResolutionOutcome::Complete(resolved) = resolved else {
             panic!("ordinary prelude resolution: {resolved:?}");
         };
-        let checked = check_semantics(&resolved);
+        let checked = check_semantics(&resolved, crate::VerdictScope::Bundle);
         let SemanticOutcome::Complete(checked) = checked else {
             panic!("ordinary declaration and owned transfer: {checked:?}");
         };

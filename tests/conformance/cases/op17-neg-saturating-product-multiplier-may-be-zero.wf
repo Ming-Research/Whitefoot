@@ -1,0 +1,16 @@
+fn at_least(value: u64, floor: u64) -> result: unit pure contract {
+  requires floor <= value;
+} {
+  return unit;
+}
+
+fn probe(cap: u64, factor: u64) -> result: unit pure {
+  doc "A multiplier that may be zero gives a product of zero, below a positive cap: the *sat row's relation needs b >= 1, so the call's requirement is not derived.";
+  let grown = cap *sat factor;
+  at_least(value: grown, floor: cap);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -1,0 +1,11 @@
+fn stop_all(source: &std::time::CancelSource) -> result: unit reads(source) waits {
+  std::time::cancel_fire(source: source);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let source = std::time::cancel_source();
+  stop_all(source: &source);
+  std::time::close_cancel_source(source: move source);
+  return std::process::exit_status(code: 0_u8);
+}

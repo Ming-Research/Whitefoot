@@ -1,0 +1,22 @@
+struct Pair {
+  first: Box<Array<u64>>;
+  second: Box<Array<u64>>;
+}
+
+fn probe() -> result: unit pure {
+  doc "Moving one field kills the whole binding, so the counted loop's range conclusion that reads the other field uses a dead binding.";
+  let one = box_array_filled::<u64>(count: 2_u64, value: 1_u64);
+  let two = box_array_filled::<u64>(count: 2_u64, value: 2_u64);
+  let pair = Pair(first: move one, second: move two);
+  release::<Box<Array<u64>>>(value: move pair.first);
+  for (
+    i in 0_u64..2_u64,
+    invariant forall kept(k in 0_u64..i): 0_u64 <= pair.second.inner[k]
+  ) {
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

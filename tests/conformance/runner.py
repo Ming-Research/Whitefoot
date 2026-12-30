@@ -5,7 +5,8 @@ Each case is a canonical `.wf` source (tests/conformance/cases/<id>.wf), or a
 module-form case directory (tests/conformance/cases/<id>/) holding a
 `modules.wfg` graph and one directory per module [MOD-1, MOD-2], plus a
 manifest entry (tests/conformance/manifest.jsonl) declaring the rule id(s) it
-exercises and the expected verdict. Cases are driven through a named toolchain
+exercises and the expected verdict; a rule no source verdict covers is a
+coverage annotation in tests/conformance/annotations.jsonl instead. Cases are driven through a named toolchain
 adapter. The active adapter is native, not Python: `compiler/tests/corpus.rs`
 checks `accept` and `reject` through the ordinary compiler's complete source
 front end, compiles `run` and `unsupported` through the complete target path,
@@ -99,7 +100,10 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 CASES = HERE / "cases"
 MANIFEST = HERE / "manifest.jsonl"
-ACTIVE_SPEC = Path("spec/kernel-spec.md")
+ANNOTATIONS = HERE / "annotations.jsonl"
+# The active specification is these two files in order, the core and then its
+# appendix; its bytes, and so its identity, are their concatenation.
+ACTIVE_SPEC = (Path("spec/kernel-spec.md"), Path("spec/kernel-appendix.md"))
 # The named native adapter is compiler/tests/corpus.rs, reached through
 # `make conformance-run` and therefore root `make check`; this hook stays open for a future non-native
 # toolchain. Keeping it explicit prevents a missing compiler, crash, or broad
@@ -136,15 +140,29 @@ def matches(v, expect):
 
 
 def load_manifest():
-    """Split manifest lines into cases (have "id") and coverage annotations (have "covered_by")."""
-    cases, annots = [], []
-    for ln in MANIFEST.read_text().splitlines():
+    """Read the cases from manifest.jsonl and the coverage annotations from annotations.jsonl.
+
+    Each file holds one kind of row only, and the reader rejects the other kind:
+    a git merge moves a row between the two files without any conflict, so this
+    placement check is what makes such a move fail.
+    """
+    return _read_rows(MANIFEST, want_id=True), _read_rows(ANNOTATIONS, want_id=False)
+
+
+def _read_rows(path, want_id):
+    rows = []
+    for number, ln in enumerate(path.read_text().splitlines(), 1):
         ln = ln.strip()
         if not ln or ln.startswith("#"):
             continue
-        o = json.loads(ln)
-        (cases if "id" in o else annots).append(o)
-    return cases, annots
+        row = json.loads(ln)
+        if ("id" in row) != want_id:
+            if want_id:
+                raise ValueError(f"{path.name} line {number} has no id: "
+                                 "coverage annotations belong in annotations.jsonl")
+            raise ValueError(f"{path.name} line {number} has an id: cases belong in manifest.jsonl")
+        rows.append(row)
+    return rows
 
 
 def run_cases(cases):
@@ -194,15 +212,23 @@ def specification_rules(text):
     return {base_rule(rule) for rule in definitions}
 
 
+def active_spec_text(root=ROOT):
+    """The active specification's text: its files' bytes, concatenated in order."""
+    return b"".join((root / part).read_bytes() for part in ACTIVE_SPEC).decode("utf-8")
+
+
+def active_spec_name():
+    return " + ".join(str(part) for part in ACTIVE_SPEC)
+
+
 def spec_rule_ids(root=ROOT):
-    # The active file is the authority; its bytes need no duplicate identity.
-    spec = root / ACTIVE_SPEC
-    text = spec.read_bytes().decode("utf-8")
+    # The active files are the authority; their bytes need no duplicate identity.
+    text = active_spec_text(root)
     # Rule ids at line starts. A `[FAM-N.Sk]` sub-id line is an addressable
     # citation anchor inside its parent rule, not a rule of its own: the
     # coverage denominator stays the base rules, and a citation of a sub-id
     # counts toward its parent (see base_rule below).
-    return specification_rules(text), spec.name
+    return specification_rules(text), active_spec_name()
 
 
 def base_rule(rule_id):
@@ -346,65 +372,18 @@ def validate_manifest(cases, annots, root=ROOT, cases_dir=CASES):
         errors.append("orphan case sources: " + " ".join(orphan_sources))
 
     valid_statuses = {"runnable"}
-    expectation_fields = {
-        "accept": {"kind"},
-        "reject": {"kind", "rule"},
-        "run": {"exit", "kind"},
-        "unsupported": {"kind", "why"},
-    }
     executed_kinds = {"run"}
     for case in cases:
         case_id = case.get("id", "<missing-id>")
-        case_rules = case.get("rules")
-        if not isinstance(case_rules, list) or not case_rules:
-            errors.append(f"{case_id}: rules must be a nonempty list")
-            case_rules = []
-        unknown = sorted(
-            r for r in set(case_rules) if base_rule(r) not in rules
-        )
-        if unknown:
-            errors.append(f"{case_id}: unknown rules: {' '.join(unknown)}")
-
         status = case.get("status", "runnable")
         if status not in valid_statuses:
             errors.append(f"{case_id}: invalid status {status!r}")
 
         expect = case.get("expect")
         kind = expect.get("kind") if isinstance(expect, dict) else None
-        if kind not in expectation_fields:
-            errors.append(f"{case_id}: invalid expectation {kind!r}")
-        elif kind == "reject" and "diagnostics" in expect:
-            if set(expect) != {"kind", "diagnostics"}:
-                errors.append(f"{case_id}: reject expectation needs exactly one of rule, diagnostics")
-            errors += diagnostic_errors(case_id, expect["diagnostics"], case_rules)
-        elif set(expect) != expectation_fields[kind] and not (
-            kind == "reject" and set(expect) == expectation_fields[kind] | {"span"}
-        ):
-            fields = " ".join(sorted(expectation_fields[kind]))
-            if kind == "reject":
-                fields += " (with optional span)"
-            errors.append(
-                f"{case_id}: {kind} expectation fields must be exactly: {fields}"
-            )
-        elif kind == "reject":
-            reject_rule = expect.get("rule")
-            if reject_rule not in case_rules:
-                errors.append(f"{case_id}: reject rule must appear in case rules")
-            if "span" in expect:
-                span = expect["span"]
-                if not isinstance(span, dict) or set(span) != {"start", "end"} or not all(
-                    type(span[key]) is int and span[key] >= 0 for key in ("start", "end")
-                ) or span["start"] > span["end"]:
-                    errors.append(f"{case_id}: span needs nonnegative integer start <= end")
-                elif f"{case_id}/" in actual_sources:
-                    errors.append(f"{case_id}: span requires a single .wf source")
-                elif f"{case_id}.wf" in actual_sources:
-                    if span["end"] > len((cases_dir / f"{case_id}.wf").read_bytes()):
-                        errors.append(f"{case_id}: span exceeds source byte length")
-        elif kind == "run" and type(expect.get("exit")) is not int:
-            errors.append(f"{case_id}: run expectation requires an integer exit")
-        elif kind == "unsupported" and not expect.get("why"):
-            errors.append(f"{case_id}: unsupported expectation requires a why")
+        errors += expectation_errors(
+            case_id, expect, case.get("rules"), rules, actual_sources, cases_dir
+        )
 
         if "arrange" in case:
             if kind not in executed_kinds:
@@ -432,6 +411,69 @@ def validate_manifest(cases, annots, root=ROOT, cases_dir=CASES):
 
     if errors:
         raise ValueError("invalid conformance manifest:\n  " + "\n  ".join(errors))
+
+
+EXPECTATION_FIELDS = {
+    "accept": {"kind"},
+    "reject": {"kind", "rule"},
+    "run": {"exit", "kind"},
+    "unsupported": {"kind", "why"},
+}
+
+
+def expectation_errors(case_id, expect, case_rules, known, source_names=frozenset(),
+                       cases_dir=CASES):
+    """A case's cited rules and its EXPECT, checked against the rule ids `known`.
+
+    `source_names` are the case source names in `cases_dir` (case_source_names),
+    which the span checks read.
+    """
+    errors = []
+    if not isinstance(case_rules, list) or not case_rules:
+        errors.append(f"{case_id}: rules must be a nonempty list")
+        case_rules = []
+    unknown = sorted(
+        r for r in set(case_rules) if base_rule(r) not in known
+    )
+    if unknown:
+        errors.append(f"{case_id}: unknown rules: {' '.join(unknown)}")
+
+    kind = expect.get("kind") if isinstance(expect, dict) else None
+    if kind not in EXPECTATION_FIELDS:
+        errors.append(f"{case_id}: invalid expectation {kind!r}")
+    elif kind == "reject" and "diagnostics" in expect:
+        if set(expect) != {"kind", "diagnostics"}:
+            errors.append(f"{case_id}: reject expectation needs exactly one of rule, diagnostics")
+        errors += diagnostic_errors(case_id, expect["diagnostics"], case_rules)
+    elif set(expect) != EXPECTATION_FIELDS[kind] and not (
+        kind == "reject" and set(expect) == EXPECTATION_FIELDS[kind] | {"span"}
+    ):
+        fields = " ".join(sorted(EXPECTATION_FIELDS[kind]))
+        if kind == "reject":
+            fields += " (with optional span)"
+        errors.append(
+            f"{case_id}: {kind} expectation fields must be exactly: {fields}"
+        )
+    elif kind == "reject":
+        reject_rule = expect.get("rule")
+        if reject_rule not in case_rules:
+            errors.append(f"{case_id}: reject rule must appear in case rules")
+        if "span" in expect:
+            span = expect["span"]
+            if not isinstance(span, dict) or set(span) != {"start", "end"} or not all(
+                type(span[key]) is int and span[key] >= 0 for key in ("start", "end")
+            ) or span["start"] > span["end"]:
+                errors.append(f"{case_id}: span needs nonnegative integer start <= end")
+            elif f"{case_id}/" in source_names:
+                errors.append(f"{case_id}: span requires a single .wf source")
+            elif f"{case_id}.wf" in source_names:
+                if span["end"] > len((cases_dir / f"{case_id}.wf").read_bytes()):
+                    errors.append(f"{case_id}: span exceeds source byte length")
+    elif kind == "run" and type(expect.get("exit")) is not int:
+        errors.append(f"{case_id}: run expectation requires an integer exit")
+    elif kind == "unsupported" and not expect.get("why"):
+        errors.append(f"{case_id}: unsupported expectation requires a why")
+    return errors
 
 
 def diagnostic_errors(case_id, diagnostics, case_rules):
@@ -561,8 +603,8 @@ def verdict_diff(revision):
 def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else "all"
     verbose = "-v" in sys.argv
-    cases, annots = load_manifest()
     try:
+        cases, annots = load_manifest()
         validate_manifest(cases, annots)
     except ValueError as error:
         print(error, file=sys.stderr)

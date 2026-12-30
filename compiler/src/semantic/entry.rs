@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::{
     CheckedFunction, CheckedNominalKind, CheckedProgram, CheckedProgramData, CheckedType,
-    FunctionId, FunctionMentions, NominalId, entailment,
+    FunctionId, FunctionMentions, NominalId, calls,
 };
 
 /// What one entry selects and requires [PROG-3, MOD-9, STOR-8].
@@ -45,11 +45,11 @@ pub(crate) enum EntryRejection<'resolved> {
 
 impl EntryRejection<'_> {
     /// The rule the rejection applies.
-    pub(crate) const fn rule(&self) -> &'static str {
+    pub(crate) fn rule(&self) -> &'static str {
         match self {
             Self::PendingDeclaration(_) => "MOD-8",
             Self::FunctionMissing | Self::FunctionPrivate => "MOD-9",
-            Self::HeapInClosure { .. } => "STOR-8",
+            Self::HeapInClosure { .. } => "MOD-17",
         }
     }
 }
@@ -137,7 +137,7 @@ impl CheckedProgram {
             .get(function.0 as usize)
             .and_then(|checked| checked.body.as_deref())
         {
-            entailment::collect_statement_calls(function, body, &mut calls);
+            calls::collect_statement_calls(function, body, &mut calls);
         }
         calls.into_iter().map(|call| call.callee).collect()
     }
@@ -221,7 +221,7 @@ impl CheckedProgram {
         if !requires.first().copied().unwrap_or(false) {
             return None;
         }
-        let components = entailment::strongly_connected_components(&successors);
+        let components = calls::strongly_connected_components(&successors);
         let mut component_of = vec![0; closure.len()];
         for (component, members) in components.iter().enumerate() {
             for member in members {
@@ -318,11 +318,9 @@ fn type_holds_heap(
                 .get(id.0 as usize)
                 .map(|nominal| &nominal.kind)
             {
-                Some(CheckedNominalKind::Box {
-                    referent,
-                    release: super::model::CheckedReleaseClass::Frozen,
-                    ..
-                }) => type_holds_heap(program, *referent, visited),
+                Some(CheckedNominalKind::Box { content, .. }) if content.is_frozen() => {
+                    type_holds_heap(program, content.read(), visited)
+                }
                 Some(CheckedNominalKind::Box { .. }) => true,
                 Some(CheckedNominalKind::Struct { fields }) => fields
                     .iter()

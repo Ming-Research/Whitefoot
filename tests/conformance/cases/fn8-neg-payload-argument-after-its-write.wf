@@ -1,0 +1,39 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+enum Slot {
+  Held(count: u64, other: u64);
+  Wide(count: u64, other: u64);
+}
+
+fn below_ten(value: u64) -> result: u64 pure contract {
+  requires value < 10_u64;
+} {
+  return value;
+}
+
+fn guarded(slot: &Slot) -> result: u64 reads(slot), writes(slot.Held.count) {
+  match slot^ {
+    Held(count: seen, ..) => {
+      if seen^ < 10_u64 {
+        set seen^ = 50_u64;
+        match slot^ {
+          Held(..) => {
+            return below_ten(value: slot^.Held.count);
+          }
+          Wide(..) => {
+            return 3_u64;
+          }
+        }
+      }
+      return 1_u64;
+    }
+    Wide(..) => {
+      return 2_u64;
+    }
+  }
+}
+
+fn main() -> status: ExitStatus pure {
+  return exit_status(code: 0_u8);
+}

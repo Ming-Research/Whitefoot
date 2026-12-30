@@ -10,7 +10,7 @@ mod stack_ledger;
 mod storage;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 #[cfg(test)]
 pub use emitter::emit_llvm;
@@ -23,15 +23,14 @@ pub use emitter::{
     COMPLETION_WINDOWS_IOCP_HEADER, COMPLETION_WINDOWS_IOCP_SOURCE, CONCURRENT_MAP_HEADER,
     CONCURRENT_MAP_LAYOUT_HEADER, CONCURRENT_MAP_SOURCE, DISPATCH_LEDGER_PREFIX,
     FLOOR_RUNTIME_SOURCE, FLOOR_STACK_BYTES,
-    FLOOR_WINDOWS_RUNTIME_SOURCE, FORK_CAPSULE_HEADER, FORK_CAPSULE_SOURCE, HEAP_SOURCE,
+    FLOOR_WINDOWS_RUNTIME_SOURCE, HEAP_SOURCE,
     KEYED_TABLE_SOURCE, LOCK_LEDGER_PREFIX, LlvmModule, ORDINARY_VALUES_HEADER, ORDINARY_VALUES_LLVM,
-    ORDINARY_VALUES_SOURCE, RESTRICTED_CHILD_COMPILE_ARGUMENTS, SCHED_CORE_HEADER,
+    ORDINARY_VALUES_SOURCE, SCHED_CORE_HEADER,
     SCHED_CORE_SOURCE, SCHED_ENTRY_HEADER, SCHED_ENTRY_SOURCE, SCHED_PRIM_HEADER,
-    SCHED_PRIM_HOST_SOURCE, SCHED_PRIM_WINDOWS_SOURCE, SNAPSHOT_EXPORT_HEADER,
-    SNAPSHOT_EXPORT_SOURCE, WINDOWS_RUNTIME_HEADER, WINDOWS_RUNTIME_SOURCE,
+    SCHED_PRIM_HOST_SOURCE, SCHED_PRIM_WINDOWS_SOURCE, WINDOWS_RUNTIME_HEADER, WINDOWS_RUNTIME_SOURCE,
     module_requires_heap_runtime, module_requires_parallel_runtime,
 };
-pub use fragments::{FragmentGranularity, SplitFailure, split_module};
+pub use fragments::{FragmentGranularity, SplitFailure, split_module, split_module_named};
 pub use sanitizer::Sanitizer;
 pub use stack_ledger::{Architecture, stack_ledger};
 
@@ -48,9 +47,21 @@ pub(crate) const FROZEN_HEADER_BYTES: u64 = 16;
 /// (compiler/waiting-contexts/state-locks).
 pub(crate) const TABLE_ENTRY_SIZE: u64 = 40;
 
+/// What a statement's take of a map's parts asks, one bit each; equal to
+/// `WF_TABLE_READS` and its neighbours in `completion/bridge.h`.
+pub(crate) const TABLE_READS: u32 = 1;
+pub(crate) const TABLE_STAYS_ABSENT: u32 = 2;
+pub(crate) const TABLE_PRESENT_ONLY: u32 = 4;
+pub(crate) const TABLE_FIRST: u32 = 8;
+
 /// Bytes of the record a hold of a table's entries keeps in the frame;
 /// equals `WF_TABLE_HOLD_SIZE` in `completion/bridge.h`.
 pub(crate) const TABLE_HOLD_SIZE: u64 = 304;
+
+/// The first position of an entries reference that selects entries to read,
+/// which no hold reaches; equals `WF_TABLE_READ_FIRST` in
+/// `completion/bridge.h`.
+pub(crate) const TABLE_READ_FIRST: u64 = u64::MAX;
 
 /// Bytes of the record a guard's watch keeps in the frame; equals
 /// `WF_WATCH_SIZE` in `completion/bridge.h`.

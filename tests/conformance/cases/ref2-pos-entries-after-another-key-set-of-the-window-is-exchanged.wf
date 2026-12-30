@@ -1,0 +1,17 @@
+fn call(m: &ConcurrentHashMap<u8>, sets: &Slots<KeySet, 2>, i: u64, j: u64) -> result: u64 reads(m), writes(sets) contract {
+  requires i < sets^.len;
+  requires j < sets^.len;
+} {
+  if i == j {
+    return 0_u64;
+  }
+  let chosen = &sets^[i];
+  let entries = &m^[chosen^];
+  let spare = key_set_new(capacity: 0_u64);
+  swap(first: &sets^[j], second: &spare);
+  return entries^.len;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

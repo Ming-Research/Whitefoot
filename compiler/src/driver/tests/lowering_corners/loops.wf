@@ -1,0 +1,57 @@
+enum Step {
+  Go(amount: u64);
+  Stop();
+}
+
+fn step_of(value: u64) -> result: Step pure {
+  if value > 5_u64 {
+    return Step::Stop();
+  }
+  return Step::Go(amount: value);
+}
+
+fn walk(limit: u64) -> result: u64 pure {
+  doc "A counted loop nested in an ordinary one, left by a continue of the inner label and a break of the outer label from match arms.";
+  let total = 0_u64;
+  loop @outer {
+    for @inner (i in 0_u64..limit) {
+      let s = step_of(value: i);
+      match s {
+        Go(amount: a) => {
+          if a == 2_u64 {
+            continue @inner;
+          }
+          set total = total +wrap a;
+        }
+        Stop() => {
+          break @outer;
+        }
+      }
+    }
+    if total > 100_u64 {
+      break @outer;
+    }
+    set total = total +wrap 1_u64;
+  }
+  return total;
+}
+
+fn every_arm_returns(value: u64) -> result: u64 pure {
+  doc "An if whose two branches both return, inside a loop whose body never reaches its end.";
+  loop @spin {
+    if value > 3_u64 {
+      return value;
+    } else {
+      return 0_u64;
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let got = walk(limit: 9_u64);
+  let other = every_arm_returns(value: got);
+  if other == 0_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}

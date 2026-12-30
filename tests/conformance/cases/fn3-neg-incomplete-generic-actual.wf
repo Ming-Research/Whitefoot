@@ -1,0 +1,18 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn helper<T>() -> result: unit pure {
+  return unit;
+}
+
+fn take<fn callback() -> result: unit pure>() -> result: unit pure {
+  return unit;
+}
+
+fn caller<T>() -> result: unit pure {
+  return take::<fn helper>();
+}
+
+fn main() -> status: ExitStatus pure {
+  return exit_status(code: 0_u8);
+}

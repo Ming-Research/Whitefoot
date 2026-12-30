@@ -422,14 +422,16 @@ impl<'a> SnapshotFacts<'a> {
                 projection: crate::IrPlaceStep::Measure { measure },
             } if matches!(self.function.value_type(*address), Some(IrType::Address(base)) if measure.type_constant(base.ty()).is_some()) =>
             {
-                // [STOR-7] this pointer names shared immutable target storage,
+                // [EXEC-1] this pointer names shared immutable target storage,
                 // not an allocation belonging to its source owner.
                 None
             }
             IrOperation::ProjectAddress { address, .. } | IrOperation::Load { address, .. } => {
                 self.root(index(*address), visiting)
             }
-            IrOperation::SliceFromRun { run } => self.root(index(*run), visiting),
+            // Entries are the referent of the parameter that names them.
+            IrOperation::EntriesSlot { entries, .. } => self.root(index(*entries), visiting),
+            IrOperation::SliceFromRun { run, .. } => self.root(index(*run), visiting),
             IrOperation::SliceFromBuffer { buffer } => self.root(index(*buffer), visiting),
             IrOperation::SliceRange { slice, .. } | IrOperation::SliceAddress { slice, .. } => {
                 self.root(index(*slice), visiting)
@@ -794,6 +796,7 @@ impl<'a> SnapshotFacts<'a> {
                 .iter()
                 .any(|drop| self.may_alias(drop.operand(), root)),
             IrInstruction::IndexedMark { .. } => true,
+            IrInstruction::Analysis(_) => return Err(BackendFailure::InvalidIr),
             IrInstruction::Define {
                 result, operation, ..
             } => match operation {
@@ -840,9 +843,7 @@ impl<'a> SnapshotFacts<'a> {
                     ..
                 } => self.may_alias(*destination, root) || self.may_alias(*source, root),
                 IrOperation::WindowGrow { cell, .. } => self.may_alias(*cell, root),
-                IrOperation::CellFree { value, .. } | IrOperation::BoxTake { value, .. } => {
-                    self.may_alias(*value, root)
-                }
+                IrOperation::CellFree { value, .. } => self.may_alias(*value, root),
                 // Reinitializing the containing allocation in a loop is a
                 // write even though these operations produce a fresh value.
                 IrOperation::AddressOf { .. }
@@ -853,6 +854,7 @@ impl<'a> SnapshotFacts<'a> {
                     root.is_none_or(|root| self.roots[index(*result)] == Some(root))
                 }
                 IrOperation::Constant(_)
+                | IrOperation::UnusedReference
                 | IrOperation::ConstantAddress { .. }
                 | IrOperation::Integer { .. }
                 | IrOperation::Float { .. }
@@ -870,7 +872,9 @@ impl<'a> SnapshotFacts<'a> {
                 | IrOperation::ConstructStruct { .. }
                 | IrOperation::ConstructEnum { .. }
                 | IrOperation::ContainerMeasure { .. }
-                | IrOperation::BufferMeasure { .. }
+                | IrOperation::EntriesSlot { .. }
+                | IrOperation::EntriesCount { .. }
+                | IrOperation::EntriesSet { .. }
                 | IrOperation::SliceMeasure { .. }
                 | IrOperation::SliceFromRun { .. }
                 | IrOperation::SliceFromBuffer { .. }

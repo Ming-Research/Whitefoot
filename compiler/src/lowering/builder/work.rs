@@ -226,9 +226,6 @@ impl<'ir> Environment<'ir> {
             (Observation::Scalar, Some(IrOperation::SliceMeasure { slice })) => {
                 self.observe(Observation::Length, *slice, active)
             }
-            (Observation::Scalar, Some(IrOperation::BufferMeasure { buffer })) => {
-                self.observe(Observation::Length, *buffer, active)
-            }
             (
                 Observation::Scalar,
                 Some(IrOperation::ContainerMeasure {

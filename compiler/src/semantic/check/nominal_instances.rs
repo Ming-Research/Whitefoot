@@ -1,6 +1,6 @@
 use crate::semantic::check::CheckContext;
 use crate::semantic::check::{DeclarationInventory, TypeContext};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::syntax::NodeId;
 use crate::syntax::terminal::TerminalPredicate;
@@ -10,7 +10,7 @@ use crate::{
 };
 
 use super::super::model::{
-    CheckedConstructor, CheckedElement, CheckedField, CheckedNominal, CheckedNominalKind,
+    CellContent, CheckedConstructor, CheckedElement, CheckedField, CheckedNominal, CheckedNominalKind,
     CheckedNumericType, CheckedShared, CheckedType, CheckedVariant, IntegerType, NominalId,
 };
 use super::generics::GenericSubstitution;
@@ -22,7 +22,7 @@ use super::{
 impl<'unit> Checker<'_, 'unit> {
     /// Scratch inventory for selector signatures. Invalid source templates
     /// are unavailable only to signatures that name them; unrelated nominal
-    /// declarations cannot suppress an independently decidable FN-9 verdict.
+    /// declarations cannot suppress an independently decidable REL-3 verdict.
     pub(super) fn declare_nominals_for_postconditions(
         &mut self,
         check_context: &CheckContext<'_>,
@@ -61,6 +61,8 @@ impl<'unit> Checker<'_, 'unit> {
         // signature/type helpers. This is the dependency-local equivalent of
         // `complete_nominals`; PRE-1 instances remain ordinary shared setup.
         self.types.register_prelude_nominals()?;
+        // Symbolic fields and payloads can name integer constants [CONST-1].
+        self.collect_constants_for_postconditions(check_context, items)?;
 
         // A generic nominal declaration is a usable FN-2 signature premise
         // only after its ordinary symbolic template judgment succeeds. Keep
@@ -88,7 +90,7 @@ impl<'unit> Checker<'_, 'unit> {
                     &template.region_parameters,
                 )?;
                 self.ensure_source_nominal_instance(check_context, template_index, substitution)?;
-                self.types.reject_recursive_nominal_layouts()
+                self.types.reject_recursive_nominal_layouts(check_context)
             })();
             self.types.select_view(checkpoint);
             match result {
@@ -106,20 +108,27 @@ impl<'unit> Checker<'_, 'unit> {
         Ok(())
     }
 
+    /// `argument` with `regions` substituted below it. `done` holds the
+    /// functions already gone through: one that several others name is
+    /// substituted once.
     fn substitute_function_argument_regions(
         &mut self,
         check_context: &CheckContext<'_>,
         argument: super::behavior::FunctionArgument,
         regions: &[(crate::DeclarationId, crate::DeclarationId)],
+        done: &mut HashMap<super::behavior::FunctionReferenceId, super::behavior::FunctionArgument>,
     ) -> Result<super::behavior::FunctionArgument, CheckStop> {
         use super::generics::GenericArgument;
-        let super::behavior::FunctionArgument::Source { reference, .. } = argument else {
+        let super::behavior::FunctionArgument::Source { reference: id, .. } = argument else {
             return Ok(argument);
         };
         if regions.is_empty() {
             return Ok(argument);
         }
-        let reference = self.types.function_reference(reference)?;
+        if let Some(substituted) = done.get(&id) {
+            return Ok(*substituted);
+        }
+        let reference = self.types.function_reference(id)?;
         let mut bindings = Vec::new();
         for (key, argument) in reference.substitution.entries() {
             let argument =
@@ -128,7 +137,7 @@ impl<'unit> Checker<'_, 'unit> {
                         self.substitute_type_regions(check_context, *ty, regions)?,
                     ),
                     GenericArgument::Function(value) => GenericArgument::Function(
-                        self.substitute_function_argument_regions(check_context, *value, regions)?,
+                        self.substitute_function_argument_regions(check_context, *value, regions, done)?,
                     ),
                     GenericArgument::Const(value) => GenericArgument::Const(*value),
                 };
@@ -141,8 +150,11 @@ impl<'unit> Checker<'_, 'unit> {
             .map(|(formal, actual)| (*formal, Checker::substituted_region(regions, *actual)))
             .collect();
         let substitution = GenericSubstitution::from_bindings(bindings)?.with_regions(axis);
-        self.types
-            .intern_function_reference(reference.declaration, &substitution)
+        let substituted = self
+            .types
+            .intern_function_reference(reference.declaration, &substitution)?;
+        done.insert(id, substituted);
+        Ok(substituted)
     }
 
     pub(super) fn complete_nominals(
@@ -151,7 +163,7 @@ impl<'unit> Checker<'_, 'unit> {
     ) -> Result<(), CheckStop> {
         self.types.register_prelude_nominals()?;
         self.complete_pending_source_nominals(check_context)?;
-        self.types.reject_recursive_nominal_layouts()?;
+        self.types.reject_recursive_nominal_layouts(check_context)?;
         self.validate_nominal_templates(check_context)
     }
 
@@ -168,12 +180,12 @@ impl<'unit> Checker<'_, 'unit> {
             self.ensure_source_constructor_instance(check_context, construct, substitution)?;
         }
         self.ensure_implicit_prelude_nominals(check_context, node, substitution, false)?;
-        self.types.reject_recursive_nominal_layouts()?;
+        self.types.reject_recursive_nominal_layouts(check_context)?;
         self.validate_object_instances(check_context)
     }
 
     /// Performs the ordinary nominal pre-scan for one function without
-    /// entering its FN-9 clause. Ensures entries use private provisional
+    /// entering its REL-3 clause. Ensures entries use private provisional
     /// links and must first pass the clause subset judgment; they are consumed
     /// only by the postcondition checker after that admission.
     pub(super) fn ensure_nominals_in_function(
@@ -218,12 +230,12 @@ impl<'unit> Checker<'_, 'unit> {
         }
         self.ensure_implicit_prelude_nominals(check_context, function, substitution, true)?;
         self.ensure_result_list_nominal(check_context, function, substitution)?;
-        self.types.reject_recursive_nominal_layouts()?;
+        self.types.reject_recursive_nominal_layouts(check_context)?;
         self.validate_object_instances(check_context)
     }
 
     /// Interns the compiler-owned result-list nominal of a `fn_decl` that
-    /// writes an ordered result list [GRAM-2, CALL-4].
+    /// writes an ordered result list [GRAM-2, REL-3].
     ///
     /// It is the callable's result type, so every pre-scan that precedes
     /// `build_function_signature` runs this one walk; a single-result
@@ -251,7 +263,7 @@ impl<'unit> Checker<'_, 'unit> {
     }
 
     /// Interns only nominal instances read by `build_function_signature`.
-    /// The throwaway FN-9 preflight must not inspect requires, ensures, or the
+    /// The throwaway REL-3 preflight must not inspect requires, ensures, or the
     /// executable body before selector admission.
     pub(super) fn ensure_nominals_in_function_signature(
         &mut self,
@@ -269,7 +281,7 @@ impl<'unit> Checker<'_, 'unit> {
         }
         // [GRAM-2] a `fn_decl` writes one result or an ordered result list;
         // every ordinal's `rtype` is a signature type, and a list also needs
-        // the compiler-owned nominal that carries the ordinals [CALL-4].
+        // the compiler-owned nominal that carries the ordinals [REL-3].
         let result_bindings = self
             .types
             .declarations
@@ -647,11 +659,14 @@ impl<'unit> Checker<'_, 'unit> {
     }
 
     /// [SHARE-1] the judgments of a frozen object's value and of a linear
-    /// state, over every instance interned so far. Each pass that may intern
-    /// an instance, the function pre-scans included, runs them, so a symbolic
-    /// instance is judged at its function and again at each concrete one.
+    /// state, over every instance of the selected view interned so far. Each
+    /// pass that may intern an instance runs them: the function pre-scans,
+    /// and a `Box` field's referent while the struct that holds the field is
+    /// still being completed. An instance accepted once every nominal it
+    /// reaches is complete is kept and not judged again, since nothing either
+    /// judgment reads of it can change; any other is judged at each pass.
     fn validate_object_instances(
-        &self,
+        &mut self,
         check_context: &CheckContext<'_>,
     ) -> Result<(), CheckStop> {
         self.validate_frozen_instances()?;
@@ -663,10 +678,16 @@ impl<'unit> Checker<'_, 'unit> {
     /// it holds, has no part that is its own handle type, since a handle the
     /// object held would keep its count from reaching the last
     /// `shared_close`.
+    ///
+    /// Inside a postcondition's context a type parameter's bound is looked up
+    /// through that postcondition's own record, so the judgment there neither
+    /// takes a kept acceptance nor keeps one.
     fn validate_shared_instances(
-        &self,
+        &mut self,
         check_context: &CheckContext<'_>,
     ) -> Result<(), CheckStop> {
+        let keeps = check_context.active_postcondition.is_none();
+        let mut accepted = Vec::new();
         for id in &self.types.view.nominals {
             let CheckedNominalKind::Shared {
                 state,
@@ -675,12 +696,23 @@ impl<'unit> Checker<'_, 'unit> {
             else {
                 continue;
             };
-            // [PROV-6] a type parameter written with no bound is linear at
-            // the symbolic instance its function is checked at.
-            if self.types.linearity_class(check_context, state)? != LinearityClass::Linear {
+            if keeps && self.types.accepted_object_instances.contains(id) {
                 continue;
             }
-            let Some(part) = self.types.first_own_handle_part(state, *id)? else {
+            #[cfg(test)]
+            judged::record(*id, self.types.checked_type_name(CheckedType::Nominal(*id))?);
+            // [PROV-6] a type parameter written with no bound is linear at
+            // the symbolic instance its function is checked at.
+            let part =
+                if self.types.linearity_class(check_context, state)? == LinearityClass::Linear {
+                    self.types.first_own_handle_part(state, *id)?
+                } else {
+                    None
+                };
+            let Some(part) = part else {
+                if keeps && self.types.reaches_only_complete_nominals(state)? {
+                    accepted.push(*id);
+                }
                 continue;
             };
             let (template, substitution) = self.types.source_nominal_instances[id.0 as usize]
@@ -708,32 +740,45 @@ impl<'unit> Checker<'_, 'unit> {
                 },
             );
         }
+        self.types.accepted_object_instances.extend(accepted);
         Ok(())
     }
 
-    fn validate_frozen_instances(&self) -> Result<(), CheckStop> {
+    /// [SHARE-1] a frozen object's content has no part that changes; the
+    /// judgment reads no context.
+    fn validate_frozen_instances(&mut self) -> Result<(), CheckStop> {
+        let mut accepted = Vec::new();
         for id in &self.types.view.nominals {
-            if let CheckedNominalKind::Box {
-                referent,
-                release: super::super::model::CheckedReleaseClass::Frozen,
-                ..
-            } = self.types.nominal(*id)?.kind
-            {
-                let (template, substitution) = self.types.source_nominal_instances[id.0 as usize]
-                    .as_ref()
-                    .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-                let template = &self.types.nominal_templates[*template];
-                let key = template
-                    .generic_parameters
-                    .first()
-                    .ok_or(SemanticCompilerFailure::InvalidResolution)?
-                    .key();
-                let site = self
-                    .types
-                    .behavior_binding_site(template.node, key, substitution)?;
-                self.types.reject_frozen_part(site, referent)?;
+            let CheckedNominalKind::Box { content, .. } = self.types.nominal(*id)?.kind else {
+                continue;
+            };
+            if !content.is_frozen() {
+                continue;
+            }
+            let referent = content.read();
+            if self.types.accepted_object_instances.contains(id) {
+                continue;
+            }
+            #[cfg(test)]
+            judged::record(*id, self.types.checked_type_name(CheckedType::Nominal(*id))?);
+            let (template, substitution) = self.types.source_nominal_instances[id.0 as usize]
+                .as_ref()
+                .ok_or(SemanticCompilerFailure::InvalidResolution)?;
+            let template = &self.types.nominal_templates[*template];
+            let key = template
+                .generic_parameters
+                .first()
+                .ok_or(SemanticCompilerFailure::InvalidResolution)?
+                .key();
+            let site = self
+                .types
+                .behavior_binding_site(template.node, key, substitution)?;
+            self.types.reject_frozen_part(site, referent)?;
+            if self.types.reaches_only_complete_nominals(referent)? {
+                accepted.push(*id);
             }
         }
+        self.types.accepted_object_instances.extend(accepted);
         Ok(())
     }
 
@@ -771,7 +816,7 @@ impl<'unit> Checker<'_, 'unit> {
                     .constructors = constructors;
             }
         }
-        self.types.reject_recursive_nominal_layouts()?;
+        self.types.reject_recursive_nominal_layouts(check_context)?;
         self.types.select_view(checkpoint);
         Ok(())
     }
@@ -835,6 +880,8 @@ impl<'unit> Checker<'_, 'unit> {
             _ => return Err(SemanticCompilerFailure::InvalidResolution.into()),
         }
         self.types.nominal_states[id.0 as usize] = 1;
+        #[cfg(test)]
+        super::generics::count_instance();
         let (template_index, substitution) = self
             .types
             .source_nominal_instances
@@ -869,11 +916,12 @@ impl<'unit> Checker<'_, 'unit> {
                             .is_prelude_opaque_declaration(template.node)? =>
                 {
                     CheckedNominalKind::Box {
-                        referent: substitution
-                            .first_type_argument()
-                            .ok_or(SemanticCompilerFailure::InvalidResolution)?,
+                        content: CellContent::frozen(
+                            substitution
+                                .first_type_argument()
+                                .ok_or(SemanticCompilerFailure::InvalidResolution)?,
+                        ),
                         region: None,
-                        release: super::super::model::CheckedReleaseClass::Frozen,
                     }
                 }
                 DeclarationRole::Struct
@@ -1115,7 +1163,7 @@ impl<'unit> Checker<'_, 'unit> {
     /// region is reached wherever it occurs: under `Option` and `Result`, in
     /// a source nominal's own instance and in that instance's type arguments,
     /// in a run's element position, and in the compiler-owned result-list
-    /// nominal a multi-result callable hands back [CALL-4]. A run's release
+    /// nominal a multi-result callable hands back [REL-3]. A run's release
     /// class is a function of its region's declaration [PROV-6], so it is
     /// re-read from the substituted region rather than carried across.
     ///
@@ -1221,6 +1269,7 @@ impl<'unit> Checker<'_, 'unit> {
             .source_nominal_instance_entry(id)?
             .map(|(template, instance)| (template, instance.clone()))
         {
+            let mut done = HashMap::new();
             let mut changed = false;
             let mut bindings = Vec::with_capacity(instance.entries().len());
             for (declaration, argument) in instance.entries() {
@@ -1241,6 +1290,7 @@ impl<'unit> Checker<'_, 'unit> {
                                 check_context,
                                 *value,
                                 regions,
+                                &mut done,
                             )?;
                             changed |= substituted != *value;
                             super::generics::GenericArgument::Function(substituted)
@@ -1295,9 +1345,9 @@ impl<'unit> Checker<'_, 'unit> {
                 .map(CheckedType::Nominal);
         }
         match self.types.nominal(id)?.kind {
-            CheckedNominalKind::Box { referent, .. } => {
-                let substituted = self.substitute_type_regions(check_context, referent, regions)?;
-                if substituted == referent {
+            CheckedNominalKind::Box { content, .. } => {
+                let substituted = self.substitute_type_regions(check_context, content.read(), regions)?;
+                if substituted == content.read() {
                     return Ok(CheckedType::Nominal(id));
                 }
                 self.types
@@ -1519,7 +1569,7 @@ impl<'unit> TypeContext<'unit> {
     ///
     /// The same name shape — one source declaration at two regions, one
     /// prelude shape over two region-blind-equal arguments, one result list
-    /// [CALL-4] with the same ordinal names, or one `box`
+    /// [REL-3] with the same ordinal names, or one `box`
     /// [STOR-2] — and the same lowered content: a region names a store for
     /// the proof, so two such nominals are two checked types and one IR
     /// nominal. The content comparison is what keeps a difference the run
@@ -1617,19 +1667,11 @@ impl<'unit> TypeContext<'unit> {
         // the physical family defers it to the closed release environment.
         match (&self.nominal(left)?.kind, &self.nominal(right)?.kind) {
             (
-                CheckedNominalKind::Box {
-                    referent: left,
-                    release: left_release,
-                    ..
-                },
-                CheckedNominalKind::Box {
-                    referent: right,
-                    release: right_release,
-                    ..
-                },
+                CheckedNominalKind::Box { content: left, .. },
+                CheckedNominalKind::Box { content: right, .. },
             ) => {
-                pending.push((*left, *right));
-                return Ok(!release_sensitive || left_release == right_release);
+                pending.push((left.read(), right.read()));
+                return Ok(!release_sensitive || left.release() == right.release());
             }
             (CheckedNominalKind::Box { .. }, _) | (_, CheckedNominalKind::Box { .. }) => {
                 return Ok(false);
@@ -1741,7 +1783,7 @@ impl<'unit> TypeContext<'unit> {
         );
         Ok(matches!((left_list, right_list), (Some(left), Some(right)) if left == right))
     }
-    /// The ordinal names of a compiler-owned result-list nominal [CALL-4],
+    /// The ordinal names of a compiler-owned result-list nominal [REL-3],
     /// absent for every nominal that is not one.
     fn result_list_ordinal_names(&self, id: NominalId) -> Option<Vec<String>> {
         self.result_list_nominals
@@ -1902,6 +1944,69 @@ impl<'unit> TypeContext<'unit> {
         self.nominal_templates.push(template);
         Ok(())
     }
+    /// Whether every nominal `ty` reaches is complete: through fields,
+    /// variant payloads, a `box` referent, a shared object's state, a shared
+    /// map's state and entry, and the element of every storage type. A
+    /// complete nominal's kind is never written again and elements and
+    /// bounds never change, so a judgment over these parts alone that holds
+    /// now holds for good. A struct whose fields are still being formed is
+    /// incomplete, and so is one declared and not yet formed.
+    pub(super) fn reaches_only_complete_nominals(
+        &self,
+        ty: CheckedType,
+    ) -> Result<bool, CheckStop> {
+        let mut seen = HashSet::new();
+        let mut pending = vec![ty];
+        while let Some(current) = pending.pop() {
+            match current {
+                CheckedType::Unit
+                | CheckedType::Bool
+                | CheckedType::Integer(_)
+                | CheckedType::Float(_)
+                | CheckedType::Generic(_)
+                | CheckedType::GenericInt(_)
+                | CheckedType::GenericFloat(_)
+                | CheckedType::KeySet => {}
+                CheckedType::Array { element, .. }
+                | CheckedType::Buffer { element }
+                | CheckedType::Window { element, .. }
+                | CheckedType::Segments { element }
+                | CheckedType::Entries { element } => pending.push(self.element_type(element)?),
+                CheckedType::Nominal(id) => {
+                    if !seen.insert(id) {
+                        continue;
+                    }
+                    if self.nominal_states.get(id.0 as usize).copied() != Some(2) {
+                        return Ok(false);
+                    }
+                    match &self.nominal(id)?.kind {
+                        CheckedNominalKind::Struct { fields } => {
+                            pending.extend(fields.iter().map(|field| field.ty));
+                        }
+                        CheckedNominalKind::Enum { variants } => pending.extend(
+                            variants
+                                .iter()
+                                .flat_map(|variant| variant.fields.iter().map(|field| field.ty)),
+                        ),
+                        CheckedNominalKind::Box { content, .. } => pending.push(content.read()),
+                        CheckedNominalKind::Shared {
+                            state,
+                            shape: CheckedShared::Object,
+                        } => pending.push(*state),
+                        CheckedNominalKind::Shared {
+                            state,
+                            shape: CheckedShared::Map { entry },
+                        } => {
+                            pending.push(*state);
+                            pending.push(*entry);
+                        }
+                        CheckedNominalKind::Opaque => {}
+                    }
+                }
+            }
+        }
+        Ok(true)
+    }
     fn declare_source_nominal_instance(
         &mut self,
         template_index: usize,
@@ -1950,7 +2055,7 @@ impl<'unit> TypeContext<'unit> {
             },
             linear: template.linear,
             nocopy: template.nocopy,
-            type_invariant: false,
+            result_list: false,
         });
         self.nominals_by_declaration
             .entry(template.declaration)
@@ -2067,5 +2172,30 @@ impl<'unit> TypeContext<'unit> {
         Ok(super::repairs::OpaqueStruct::HostHandle {
             linear: self.declarations.declaration_is_linear(template.node)?,
         })
+    }
+}
+
+/// The [SHARE-1] object judgments made on this thread, each by the instance
+/// judged and its name, for the tests that count them. Two instances can
+/// share a name, as the symbolic instances of two functions' own `T` do. A
+/// check runs the judgments on the thread that called it: the work it spreads
+/// over other threads borrows the inventory immutably and so cannot intern or
+/// judge.
+#[cfg(test)]
+pub(in crate::semantic) mod judged {
+    use super::NominalId;
+    use std::cell::RefCell;
+
+    thread_local! {
+        static JUDGED: RefCell<Vec<(NominalId, String)>> = const { RefCell::new(Vec::new()) };
+    }
+
+    pub(in crate::semantic) fn record(instance: NominalId, name: String) {
+        JUDGED.with(|judged| judged.borrow_mut().push((instance, name)));
+    }
+
+    /// Every judgment recorded on this thread since the last call.
+    pub(in crate::semantic) fn take() -> Vec<(NominalId, String)> {
+        JUDGED.with(|judged| std::mem::take(&mut *judged.borrow_mut()))
     }
 }

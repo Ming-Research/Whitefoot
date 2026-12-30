@@ -1,0 +1,9 @@
+struct Pair<T: Int> {
+  first: T;
+  second: T;
+  invariant ordered(pair): pair.first <= pair.second;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

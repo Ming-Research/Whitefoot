@@ -1,0 +1,3 @@
+public fn bounded(m: u64) -> r: Option<u64> pure contract {
+  ensures when Some(value: v): v <= m;
+} doc "Carries a contract.";

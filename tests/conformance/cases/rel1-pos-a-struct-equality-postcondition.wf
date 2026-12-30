@@ -1,0 +1,22 @@
+struct Point {
+  x: u64;
+  y: u64;
+}
+
+fn keep(value: Point) -> result: Point pure contract {
+  ensures result == value;
+} {
+  return value;
+}
+
+fn need_equal(left: u64, right: u64) -> result: unit pure contract {
+  requires left == right;
+} {
+  return unit;
+}
+
+fn probe(p: Point) -> result: unit pure {
+  let q = keep(value: p);
+  need_equal(left: q.x, right: p.x);
+  return unit;
+}

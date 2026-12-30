@@ -125,9 +125,11 @@ impl<'unit> TypeContext<'unit> {
                     match self.nominal(id)?.kind {
                         CheckedNominalKind::Box {
                             region: brand,
-                            referent,
-                            ..
-                        } => (brand.map(one_region).unwrap_or_default(), vec![referent]),
+                            content,
+                        } => (
+                            brand.map(one_region).unwrap_or_default(),
+                            vec![content.read()],
+                        ),
                         _ => match self.prelude_type(id) {
                             Some(PreludeType::Option(value)) => (vec![], vec![value]),
                             Some(PreludeType::Result(ok, error)) => (vec![], vec![ok, error]),

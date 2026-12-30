@@ -2,6 +2,7 @@
 //! the program fixture and are also run through its ordinary sequential build.
 
 use super::{BoundedOutput, build_linked_executable, emit, emit_with_overlap, test_directory};
+use crate::toolchain::verify_llvm;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -95,13 +96,25 @@ fn indexed_helper_calls_execute_private_blocks_and_preserve_sequential_values() 
     std::fs::remove_dir_all(sequential_directory).expect("remove sequential helper-call artifacts");
 }
 
+/// The conformance case with every update of the shared root under one
+/// operation: its helper's row writes the whole cells, so an update of a
+/// sibling field accumulates beside the call only with the call's operation
+/// [PAR-4].
+pub(crate) fn aliased_updates_of_one_operation() -> String {
+    let source = include_str!("../../../../tests/conformance/cases/par2-pos-indexed-aliased-updates.wf");
+    let changed = source
+        .replace("product *wrap 2_u64", "product +wrap 1_u64")
+        .replace("65553_u64", "34_u64");
+    assert_eq!(changed.matches("product +wrap 1_u64").count(), 2);
+    assert_eq!(changed.matches("34_u64").count(), 2);
+    changed
+}
+
 #[test]
 fn indexed_aliases_execute_one_private_storage_per_resolved_root() {
-    let source =
-        include_str!("../../../../tests/conformance/cases/par2-pos-indexed-aliased-updates.wf");
     let directory = test_directory();
     let executable = observed_executable(
-        source,
+        &aliased_updates_of_one_operation(),
         &["calls", "direct", "fields_reversed", "fields", "mixed"],
         &directory,
     );
@@ -130,6 +143,29 @@ fn indexed_aliases_execute_one_private_storage_per_resolved_root() {
         }
     }
     std::fs::remove_dir_all(directory).expect("remove alias observer artifacts");
+}
+
+/// [PAR-2] the loops of `par2-pos-indexed-helper-call` update an array through
+/// a helper that reads its length before each update: at four workers each is
+/// split into four leaves, and the program, which compares each result with the
+/// sequential one, exits 0 as it does unsplit.
+#[test]
+fn indexed_helpers_that_read_a_length_split_and_keep_the_sequential_values() {
+    let source = include_str!("../../../../tests/conformance/cases/par2-pos-indexed-helper-call.wf");
+    let directory = test_directory();
+    let executable = observed_executable(
+        source,
+        &["reduce", "composed", "nested_owner", "two_roots"],
+        &directory,
+    );
+    for (zero, leaves) in [(false, 4), (true, 1)] {
+        let report = run_observed(&executable, zero);
+        assert!(
+            report.contains(&format!("indexed loops={leaves},{leaves},{leaves},{leaves},")),
+            "zero={zero}: {report}"
+        );
+    }
+    std::fs::remove_dir_all(directory).expect("remove length-reading helper artifacts");
 }
 
 #[test]
@@ -1094,6 +1130,38 @@ fn extended_forms_execute_forced_splits_against_literal_oracles() {
     std::fs::remove_dir_all(directory).expect("remove extended-form artifacts");
 }
 
+/// The LLVM verifier of the resolved toolchain's clang accepts `module`. The
+/// CI host's clang already rejects a non-dominating use when it links the
+/// executable these tests build, so this adds no failure there; it names the
+/// violation and does not depend on a clang's default of running the verifier.
+/// It costs one `clang -S` run per module and no extra program build.
+fn assert_llvm_verifies(module: &str, directory: &Path, name: &str) {
+    let output = verify_llvm(directory, name, module).expect("run clang's LLVM verifier");
+    assert!(
+        output.status.success(),
+        "{name} is not well-formed LLVM:\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+/// The helper above must be able to fail: the parser accepts this module, and
+/// only the verifier finds that `%x` is used where its definition does not
+/// dominate the use.
+#[test]
+fn llvm_verifier_helper_rejects_a_value_that_does_not_dominate_its_use() {
+    let directory = test_directory();
+    let module = "define i64 @f(i1 %c) {\nentry:\n  br i1 %c, label %a, label %b\n\
+                  a:\n  %x = add i64 1, 2\n  br label %b\n\
+                  b:\n  %y = add i64 %x, 1\n  ret i64 %y\n}\n";
+    let output = verify_llvm(&directory, "dominance", module).expect("run clang's LLVM verifier");
+    let diagnostic = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        !output.status.success() && diagnostic.contains("dominate"),
+        "the verifier must reject the use of %x: {diagnostic}"
+    );
+    std::fs::remove_dir_all(directory).expect("remove verifier artifacts");
+}
+
 const MARKS_FIELDS: &str =
     include_str!("../../../../tests/programs/parallel/indexed_marks_fields.wf");
 
@@ -1117,6 +1185,7 @@ fn indexed_marks_and_fields_execute_private_dense_slabs_and_nested_joins() {
     assert!(fields.contains(".stride = select i1"), "{fields}");
     assert!(!emit(MARKS_FIELDS.as_bytes()).contains("%indexed."));
     let directory = test_directory();
+    assert_llvm_verifies(&module, &directory, "marks_fields");
     let names = [
         "marks_one",
         "marks_zero",
@@ -1148,14 +1217,30 @@ fn indexed_marks_and_fields_execute_private_dense_slabs_and_nested_joins() {
         report.contains("indexed loops=1,1,1,1,5,0,0,0\n"),
         "{report}"
     );
+    // `main` runs `marks_one` first and it splits over two mark roots, so
+    // private allocations 1 and 2 of this executable are their two masks; each
+    // failure must release every mask already taken before the program ends.
+    for fail in ["1", "2"] {
+        let output = Command::new(&executable)
+            .env("WF_WORKERS", "4")
+            .env("WF_TEST_FAIL", fail)
+            .bounded_output()
+            .expect("run mark mask acquisition failure");
+        assert_eq!(
+            output.status.code(),
+            Some(90),
+            "mask allocation {fail}: {output:?}"
+        );
+    }
     std::fs::remove_dir_all(directory).expect("remove mark/field native artifacts");
 }
 
 #[test]
 fn indexed_field_family_acquisition_failure_releases_earlier_sibling_slabs() {
-    let source = include_bytes!("../../../../tests/conformance/cases/par2-pos-indexed-fields.wf");
+    let source = include_bytes!("../../../../tests/conformance/cases/par2-pos-indexed-fields-test-undecided.wf");
     let module = emit_with_overlap(source);
     let directory = test_directory();
+    assert_llvm_verifies(&module, &directory, "indexed_fields");
     let executable = build_linked_executable(
         &observed_with(&module, &["reduce"]),
         Some(OBSERVER),

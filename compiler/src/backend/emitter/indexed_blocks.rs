@@ -63,9 +63,7 @@ fn reference_step(
 
 fn has_measures(program: &IrProgram, ty: IrType) -> Result<bool, BackendFailure> {
     match ty {
-        IrType::Buffer { .. } | IrType::Window { .. } | IrType::KeySet | IrType::Entries { .. } => {
-            Ok(true)
-        }
+        IrType::Buffer { .. } | IrType::Window { .. } | IrType::KeySet => Ok(true),
         IrType::Array { element, length } => Ok(length != 0
             && has_measures(
                 program,
@@ -108,10 +106,9 @@ impl FunctionEmitter<'_, '_> {
         if !has_measures(self.program, ty)? {
             return Ok(());
         }
-        if matches!(ty, IrType::KeySet | IrType::Entries { .. }) {
-            let field = if ty == IrType::KeySet { 0 } else { 2 };
-            let from = self.aggregate_field_pointer(ty, source, field)?;
-            let to = self.aggregate_field_pointer(ty, destination, field)?;
+        if ty == IrType::KeySet {
+            let from = self.aggregate_field_pointer(ty, source, 0)?;
+            let to = self.aggregate_field_pointer(ty, destination, 0)?;
             writeln!(
                 self.output,
                 "  %{prefix}.count = load i64, ptr {from}\n  store i64 %{prefix}.count, ptr {to}"
@@ -304,12 +301,7 @@ impl FunctionEmitter<'_, '_> {
             let slot = self
                 .frame
                 .slot(FunctionSlot::IndexedReference(result, index))?;
-            let name = self.output.type_name(self.program, *ty)?;
-            let loaded = self.next_temporary()?;
-            writeln!(
-                self.output,
-                "  %{loaded} = load {name}, ptr {address}\n  store {name} %{loaded}, ptr {slot}"
-            )?;
+            self.copy_ancestor(*ty, &address, &slot)?;
         }
         for (index, (path, ty)) in slots.iter().enumerate().rev() {
             let slot = self
@@ -339,12 +331,7 @@ impl FunctionEmitter<'_, '_> {
                         let destination =
                             self.aggregate_field_pointer(*ty, &slot, *field as usize)?;
                         let child_type = reference_step(self.program, *ty, step)?;
-                        let child_type = self.output.type_name(self.program, child_type)?;
-                        let loaded = self.next_temporary()?;
-                        writeln!(
-                            self.output,
-                            "  %{loaded} = load {child_type}, ptr {address}\n  store {child_type} %{loaded}, ptr {destination}"
-                        )?;
+                        self.copy_ancestor(child_type, &address, &destination)?;
                     }
                     _ => return Err(BackendFailure::InvalidIr),
                 }
@@ -355,6 +342,25 @@ impl FunctionEmitter<'_, '_> {
             self.output,
             "  {} = getelementptr i8, ptr {slot}, i64 0",
             self.value_name(result)
+        )?;
+        Ok(())
+    }
+
+    /// One ancestor's value into its private slot.
+    fn copy_ancestor(
+        &mut self,
+        ty: IrType,
+        source: &str,
+        destination: &str,
+    ) -> Result<(), BackendFailure> {
+        if self.is_memory_only(ty)? {
+            return self.copy_storage(ty, source, destination);
+        }
+        let name = self.first_class_type_name(ty)?;
+        let loaded = self.next_temporary()?;
+        writeln!(
+            self.output,
+            "  %{loaded} = load {name}, ptr {source}\n  store {name} %{loaded}, ptr {destination}"
         )?;
         Ok(())
     }

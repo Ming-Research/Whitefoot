@@ -1,0 +1,28 @@
+struct Cell {
+  value: u64;
+}
+
+fn probe(s: &Segments<Cell>, other: &Cell, choose: Bool) -> result: u64 reads(other), writes(s) {
+  doc "REF-1, REF-2: one of the places kept may name lies below one^[0], which the assignment replaces.";
+  if s^.len == 0_u64 {
+    return 0_u64;
+  }
+  let all = &s^.all;
+  let one = &s^[0_u64];
+  if all^.len == 0_u64 {
+    return 0_u64;
+  }
+  if one^.len == 0_u64 {
+    return 0_u64;
+  }
+  let kept = &other^.value;
+  if choose {
+    set kept = &all^[0_u64].value;
+  }
+  set one^[0_u64] = Cell(value: 9_u64);
+  return kept^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

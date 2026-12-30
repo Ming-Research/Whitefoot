@@ -1,0 +1,16 @@
+struct Item {
+  field: u64;
+}
+
+fn probe(p: &Paged<Item>) -> result: unit writes(p) {
+  let count = p^.len;
+  for (i in 0_u64..count) {
+    let seen = p^.pages.len;
+    set p^[i].field = seen;
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

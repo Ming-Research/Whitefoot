@@ -1,0 +1,29 @@
+struct Cell {
+  value: u64;
+}
+
+fn updated(current: Cell, holder: &Cell) -> result: Cell writes(holder) {
+  set holder^ = Cell(value: 0_u64);
+  return current;
+}
+
+fn probe(s: &Segments<Cell>) -> result: u64 writes(s) {
+  doc "OP-12: holder is one^[0], which may be the target all^[0], so the row reaches the place being updated.";
+  if s^.len == 0_u64 {
+    return 0_u64;
+  }
+  let all = &s^.all;
+  let one = &s^[0_u64];
+  if all^.len == 0_u64 {
+    return 0_u64;
+  }
+  if one^.len == 0_u64 {
+    return 0_u64;
+  }
+  set all^[0_u64] = updated(current: all^[0_u64], holder: &one^[0_u64]);
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

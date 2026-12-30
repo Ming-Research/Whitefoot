@@ -1,0 +1,354 @@
+import Whitefoot.OwnProofs.ExitFrames
+import Whitefoot.OwnProofs.Narrowing
+
+/-!
+# Part L4, block F, part 4: the frames that wait on calls
+
+The shared conditions (#1082) compare each write against a fixed view of
+the waiting frame. `WaitingStackOrder` (#1146) separates earlier callers
+from later activations. Two statements (#1144) carry the
+frames that wait through a step. `WaitingDestApart` keeps a saved destination
+strictly apart from what the callee may write, which only narrows
+(`waitingDestApart`, here). `SuspendedFramesAgree` gives the frames below the
+running one after a row (`Suspended.lean`). `createKeepsSuspended` (#1145, `WaitingCreate.lean`) removes
+the exemption for a pending handle after the creation writes the object's
+state and the handle, with no hypothesis.
+
+See "Block F's parts" in `research/investigations/spec-redesign/LEAN-L4.md`.
+-/
+
+namespace Kernel
+
+variable {p q : Place}
+
+theorem properPrefix_of_cover {t : Place} (h : p.covers q = true)
+    (ht : machineRel.properPrefix q t = true) : machineRel.properPrefix p t = true := by
+  obtain ⟨hr, hp⟩ := ov_covers_iff.mp h
+  simp only [machineRel, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq,
+    List.isPrefixOf_iff_prefix] at ht ⊢
+  exact ⟨⟨hr.symm.trans ht.1.1, Nat.lt_of_le_of_lt hp.length_le ht.1.2⟩, ov_prefix_trans hp ht.2⟩
+
+theorem coverHeld_of_cover {act : ActId} {opened : Bool} {ws : List Place} (h : p.covers q = true)
+    (hc : coverHeld act opened ws p = true) : coverHeld act opened ws q = true := by
+  unfold coverHeld at hc ⊢
+  rw [(ov_covers_iff.mp h).1]
+  rcases Bool.or_eq_true_iff.mp hc with localRoot | covered
+  · exact Bool.or_eq_true_iff.mpr (.inl localRoot)
+  · obtain ⟨x, hx, hxp⟩ := List.any_eq_true.mp covered
+    exact Bool.or_eq_true_iff.mpr (.inr (List.any_eq_true.mpr ⟨x, hx, ov_covers_trans hxp h⟩))
+
+theorem protectHeld_of_cover {refs : List Held} (h : p.covers q = true)
+    (hc : protectHeld refs p = true) : protectHeld refs q = true := by
+  refine List.all_eq_true.mpr fun x hx => ?_
+  obtain ⟨hs, hk⟩ := Bool.and_eq_true_iff.mp (List.all_eq_true.mp hc x hx)
+  obtain ⟨ht, hb⟩ := Bool.and_eq_true_iff.mp hs
+  refine Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨?_, ?_⟩, ?_⟩
+  · refine List.all_eq_true.mpr fun t mem => ?_
+    have old := List.all_eq_true.mp ht t mem
+    cases e : machineRel.properPrefix q t with
+    | false => rfl
+    | true => simp [properPrefix_of_cover h e] at old
+  · cases e : x.base with
+    | none => rfl
+    | some b =>
+      change (!q.covers b) = true
+      cases eq : q.covers b with
+      | false => rfl
+      | true => simp [e, ov_covers_trans h eq] at hb
+  · simp only [Bool.not_eq_true', List.any_eq_false, Bool.not_eq_true] at hk ⊢
+    intro k mem
+    cases eq : q.covers k with
+    | false => rfl
+    | true =>
+      have old := hk k mem
+      rw [ov_covers_trans h eq] at old
+      cases old
+
+theorem liveHeld_of_cover {act : ActId} {live : List String} (h : p.covers q = true)
+    (hc : liveHeld act live p = true) : liveHeld act live q = true := by
+  unfold liveHeld
+  rw [(ov_covers_iff.mp h).1]
+  exact hc
+
+theorem apartFromDest_of_cover {d : List Place} (h : p.covers q = true)
+    (hc : apartFromDest d p = true) : apartFromDest d q = true := by
+  simp [apartFromDest] at hc ⊢
+  intro x hx
+  exact ov_apart_of_covers (hc x hx) (ov_covers_refl x) h
+
+/-- Each conjunct can be used independently at a step. -/
+theorem WaitingView.parts {v : WaitingView} (h : v.allows p = true) :
+    coverHeld v.act v.opened v.writes p = true ∧ liveHeld v.act v.live p = true ∧
+      apartFromDest v.dests p = true := by
+  simpa only [WaitingView.allows, Bool.and_eq_true, and_assoc] using h
+
+theorem WaitingView.allows_of_cover {v : WaitingView} (h : p.covers q = true)
+    (hc : v.allows p = true) : v.allows q = true := by
+  obtain ⟨cov, live, dest⟩ := WaitingView.parts hc
+  simp only [WaitingView.allows, Bool.and_eq_true]
+  exact ⟨⟨coverHeld_of_cover h cov, liveHeld_of_cover h live⟩, apartFromDest_of_cover h dest⟩
+
+theorem WaitingView.allowsStructural_of_cover {v : WaitingView} (h : p.covers q = true)
+    (hc : v.allowsStructural p = true) : v.allowsStructural q = true := by
+  simp only [WaitingView.allowsStructural, Bool.and_eq_true] at hc ⊢
+  exact ⟨coverHeld_of_cover h hc.1, protectHeld_of_cover h hc.2⟩
+
+/-- Preparing arguments or handing them over may reorder or duplicate
+writes. Each new place needs just one covering old place. -/
+def WritesNarrow (old new : List Place) : Prop :=
+  ∀ q ∈ new, ∃ p ∈ old, p.covers q = true
+
+variable {old new : List Place}
+
+theorem WritesNarrow.keeps (h : WritesNarrow old new) {v : WaitingView}
+    (ok : old.all v.allows = true) : new.all v.allows = true := by
+  refine List.all_eq_true.mpr fun x hx => ?_
+  obtain ⟨y, hy, cov⟩ := h x hx
+  exact WaitingView.allows_of_cover cov (List.all_eq_true.mp ok y hy)
+
+theorem WritesNarrow.keepsStructural (h : WritesNarrow old new) {v : WaitingView}
+    (ok : old.all v.allowsStructural = true) : new.all v.allowsStructural = true := by
+  refine List.all_eq_true.mpr fun x hx => ?_
+  obtain ⟨y, hy, cov⟩ := h x hx
+  exact WaitingView.allowsStructural_of_cover cov (List.all_eq_true.mp ok y hy)
+
+/-- Carry the actual destination unchanged, even for a whole primitive
+binding for which the ordinary waiting check needs no separation. -/
+theorem WritesNarrow.apart (h : WritesNarrow old new) {d : Place}
+    (ok : old.all (apartFromDest [d]) = true) : new.all (apartFromDest [d]) = true := by
+  refine List.all_eq_true.mpr fun x hx => ?_
+  obtain ⟨y, hy, cov⟩ := h x hx
+  exact apartFromDest_of_cover cov (List.all_eq_true.mp ok y hy)
+
+/-! ## Strict separation when an update enters its callee -/
+
+section
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
+
+/-- The argument and row comparisons at the last event both see the
+state after all preceding events. -/
+theorem checkedLast {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
+    {prog : OwnProgram Ty} {fn j : Nat} {c : Ctx Ty} {a : AState Ty} {node : Node Ty} {e : Ev Ty}
+    {ok : Nat → Body Ty → Ctx Ty → AState Ty → Ev Ty → Bool}
+    (args : programArgsApart tc pr prog = true)
+    (all : programEvsAll tc pr prog ok = true) (lookup : nodeAt? tc prog pr fn j = some (c, a, node))
+    (last : node.evs.getLast? = some e) :
+    argumentsApart c (stateBeforeLast c a node.evs) e = true ∧
+    ok fn c.body c (stateBeforeLast c a node.evs) e = true := by
+  obtain ⟨b, hb, hi, hn, rfl⟩ := nodeAt?_some lookup
+  obtain ⟨hfn, _⟩ := List.getElem?_eq_some_iff.mp hb
+  obtain ⟨hjidx, _⟩ := List.getElem?_eq_some_iff.mp hn
+  let c := ctxAt tc (pr fn) b j
+  let step := fun (z : Bool × AState Ty) (d : Ev Ty) =>
+    (z.1 && ok fn b c z.2 d, (evStep c z.2 d).1)
+  have state (ds : List (Ev Ty)) (z : Bool × AState Ty) :
+      (ds.foldl step z).2 = ds.foldl (fun s d => (evStep c s d).1) z.2 := by
+    induction ds generalizing z with
+    | nil => rfl
+    | cons d ds ih => exact ih (step z d)
+  unfold programArgsApart at args
+  unfold programEvsAll at all
+  have af := List.all_eq_true.mp args fn (List.mem_range.mpr hfn)
+  have hf := List.all_eq_true.mp all fn (List.mem_range.mpr hfn)
+  simp only [hb] at af hf
+  have aj := List.all_eq_true.mp af j (List.mem_range.mpr hjidx)
+  have hj := List.all_eq_true.mp hf j (List.mem_range.mpr hjidx)
+  simp only [hi, hn, Option.bind_some, id] at aj hj
+  change nodeArgsApart c a node.evs = true at aj
+  change (node.evs.foldl step (true, a)).1 = true at hj
+  have splitLast (xs : List (Ev Ty)) (h : xs.getLast? = some e) : xs = xs.dropLast ++ [e] := by
+    induction xs with
+    | nil => cases h
+    | cons x xs ih =>
+      cases xs with
+      | nil => cases h; rfl
+      | cons => exact congrArg (List.cons x) (ih h)
+  have lastArgs (ds : List (Ev Ty)) (s : AState Ty) (h : nodeArgsApart c s (ds ++ [e]) = true) :
+      argumentsApart c (ds.foldl (fun a d => (evStep c a d).1) s) e = true := by
+    induction ds generalizing s with
+    | nil => simpa [nodeArgsApart] using h
+    | cons d ds ih =>
+      simp only [List.cons_append, nodeArgsApart, Bool.and_eq_true] at h
+      exact ih _ h.2
+  rw [splitLast _ last] at aj
+  rw [splitLast _ last, List.foldl_append, List.foldl_cons, List.foldl_nil] at hj
+  have ht := (Bool.and_eq_true_iff.mp hj).2
+  change ok fn b c (node.evs.dropLast.foldl step (true, a)).2 e = true at ht
+  rw [state] at ht
+  exact ⟨lastArgs _ a aj, ht⟩
+
+/-- A consuming update compares its first argument with the original
+reference argument. Locate the latter after filtering out literals. -/
+theorem consumedApart {c : Ctx Ty} {sa : AState Ty} {target q : RPlace Ty}
+    {fa : Nat} {args : List (Arg Ty)} {ws : List (RPlace Ty)} {l r : Loc Ty}
+    (checked : argumentsApart c sa (.update target fa args ws) = true)
+    (take : targetConsumed c target = true) (arg : Arg.ref q ∈ args)
+    (hl : l ∈ resolve sa target) (hr : r ∈ resolve sa q) :
+    overlapsLoc c.tc c.proves l r = false := by
+  let places := (Ev.update target fa args ws).argPlaces c
+  let sel := places.map fun (k, p) => (k, resolve sa p)
+  have head : sel[0]? = some (true, resolve sa target) := by
+    simp [sel, places, Ev.argPlaces, take]
+  have mem : (false, resolve sa q) ∈ sel.tail := by
+    simp only [sel, places, Ev.argPlaces, List.map_cons, List.tail_cons]
+    refine List.mem_map.mpr ⟨(false, q), ?_, rfl⟩
+    exact List.mem_filterMap.mpr ⟨.ref q, arg, rfl⟩
+  obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp mem
+  have other : sel[i + 1]? = some (false, resolve sa q) := by
+    simpa only [sel, places, Ev.argPlaces, List.map_cons, List.tail_cons,
+      List.getElem?_cons_succ] using hi
+  obtain ⟨h₀, _⟩ := List.getElem?_eq_some_iff.mp head
+  obtain ⟨h₁, _⟩ := List.getElem?_eq_some_iff.mp other
+  unfold argumentsApart at checked
+  replace checked := (Bool.and_eq_true_iff.mp checked).1
+  have pair := List.all_eq_true.mp (List.all_eq_true.mp checked 0 (List.mem_range.mpr h₀))
+    (i + 1) (List.mem_range.mpr h₁)
+  dsimp only [sel, places] at head other
+  simp only [head, other, show (0 == i + 1) = false by simp, Bool.false_or] at pair
+  simpa using List.all_eq_true.mp (List.all_eq_true.mp pair l hl) r hr
+
+/-- The target used at entry is the one saved by the actual row, including
+any earlier rebinding in this node. No store reached later is consulted. -/
+theorem UpdatePush.selected (u : UpdatePush R) :
+    resolvePlace u.ctx.tc u.ctx.body (R.val u.before u.caller) u.store u.caller.act u.target =
+      some (.one u.dest) := by
+  obtain ⟨_, _, hs⟩ := stepBy_next u.step.2.2.2.1
+  have run : R.Running u.before u.strand u.st u.caller :=
+    ⟨⟨u.step.1.2.2.1, u.step.1.2.2.1.still u.step.2.2.2.1 u.step.2.2.1 u.pending u.mode u.frames⟩,
+      (stepStrand_next_shape hs).1, u.step.2.2.1, u.pending, u.mode, u.callers, u.frames⟩
+  obtain ⟨fn, j, point, rz⟩ := realizes_at u.step.1.1 run
+  rw [u.point] at point
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
+  have res := u.result
+  unfold Realized.result at res
+  rw [res] at rz
+  obtain ⟨c, a, node, here, _, leaves⟩ := stepRealizes_ok rz
+  simp only [u.lookup, Option.some.injEq, Prod.mk.injEq] at here
+  obtain ⟨rfl, rfl, rfl⟩ := here
+  obtain ⟨_, d, hd, sel⟩ := callArgsMatch_update u.last (stepLeaves_parts leaves).callArgsMatch
+  rw [(List.cons.inj hd).1]
+  exact sel
+
+/-! ## The writes of one activation across a step -/
+
+omit [DecidableEq Ty] in
+/-- An entry write is what a `writes` entry selects from the entry copy of
+its parameter. -/
+theorem writeEntry_iff {part : Body Ty} {s : Store} {act : ActId} {q : Place} :
+    q ∈ writeEntryPlaces s part act ↔ ∃ e ∈ part.row, e.cat = .writes ∧
+      ∃ h, s.root? (.binding act (entryName e.path.param)) = some h ∧ q ∈ ovPlaces (rowSels e.path.steps h.sel?) := by
+  have places (e : RowEntry) (x : String) : q ∈ heldRowPlaces e.path (s.root? (.binding act x)) ↔
+      ∃ h, s.root? (.binding act x) = some h ∧ q ∈ ovPlaces (rowSels e.path.steps h.sel?) := by
+    cases hr : s.root? (.binding act x) with
+    | none => simp
+    | some v =>
+      simp only [Option.some.injEq, exists_eq_left', heldRowPlaces, Option.bind_some]
+      cases rowSels e.path.steps v.sel? <;> simp [ovPlaces]
+  constructor
+  · intro hq
+    obtain ⟨e, he, hm⟩ := List.mem_flatMap.mp hq
+    by_cases hw : e.cat = .writes
+    · simp only [hw, beq_self_eq_true, ↓reduceIte] at hm
+      exact ⟨e, he, hw, (places e _).mp hm⟩
+    · simp [hw] at hm
+  · rintro ⟨e, he, hw, found⟩
+    refine List.mem_flatMap.mpr ⟨e, he, ?_⟩
+    simp only [hw, beq_self_eq_true, ↓reduceIte]
+    exact (places e _).mpr found
+
+omit [DecidableEq Ty] in
+theorem narrow_of_within {part : Body Ty} {s : Store} {act : ActId} {old : List Place}
+    (h : CallScope.Within (· ∈ old) part act s) : WritesNarrow old (writeEntryPlaces s part act) := by
+  intro q hq
+  obtain ⟨e, he, hw, v, root, mem⟩ := writeEntry_iff.mp hq
+  exact h e he hw v root q mem
+
+omit [DecidableEq Ty] in
+theorem within_writes {part : Body Ty} {s : Store} {act : ActId} :
+    CallScope.Within (· ∈ writeEntryPlaces s part act) part act s :=
+  fun e he hw v root q mem =>
+    ⟨q, writeEntry_iff.mpr ⟨e, he, hw, v, root, mem⟩, ov_covers_refl q⟩
+
+/-- What the entries `part` keeps of a row select in an activation only narrows
+at the running strand's row. -/
+theorem row_narrow {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es : List RowEvent}
+    {ctl : Control P} (part : Body Ty) (a : ActId) (reach : R.Reached m)
+    (run : R.Running m s st f) (res : R.result m st f = .ok u es ctl) :
+    WritesNarrow (writeEntryPlaces m.store part a) (writeEntryPlaces u part a) :=
+  narrow_of_within (within_writes.row reach run res)
+
+/-- What a waiting frame's callee may write only narrows at a step of any
+strand of a reached machine. -/
+theorem writes_narrow {m m' : Machine P} {s waiting : StrandId} {upper lower : ActId} {d : Place}
+    {old new : List Place} (reach : R.Reached m) (step : stepBy R.code R.env m s = some m')
+    (before : R.WaitingWrites m waiting upper lower d old)
+    (after : R.WaitingWrites m' waiting upper lower d new) : WritesNarrow old new := by
+  obtain ⟨st₀, younger, f, g, older, fn, j, b, hs, shape, fa, _, _, point, body, rfl⟩ := before
+  obtain ⟨st₁, younger', f', g', older', fn', j', b', hs', shape', fa', _, _, point', body', rfl⟩ := after
+  have mem : st₀ ∈ m.strands := List.mem_of_find?_eq_some hs
+  have order := StackOrder.activationOrder reach mem
+  rw [shape] at order
+  obtain ⟨_, lower_order, across⟩ := List.pairwise_append.mp order
+  have below := (List.pairwise_cons.mp lower_order).1
+  let w : CallScope.Call := ⟨waiting, (g :: older).length, upper, fn⟩
+  obtain ⟨u, effects, hu⟩ := stepBy_next step
+  have live₀ := (stepStrand_next_shape hu).1
+  have ids : ∀ {y : Strand P}, y ∈ m.strands → ∀ z ∈ y.frames, R.order.home z.act.1 = y.id :=
+    fun hy => ExitHistory.frame_ids reach live₀ hy
+  have loc : CallScope.Located w R.nodeOf m.strands := by
+    refine ⟨⟨st₀, hs, younger, f, g :: older, shape, rfl, ?_, ?_, fa, j, point⟩, ?_⟩
+    · intro z hz same
+      have lt := (across z hz f List.mem_cons_self).2
+      rw [same, fa] at lt
+      exact Nat.lt_irrefl _ lt
+    · intro z hz same
+      have lt := (below z hz).2
+      rw [same, fa] at lt
+      exact Nat.lt_irrefl _ lt
+    · intro y hy ne z hz same
+      have hid : st₀.id = waiting := (Strands.strandAt_some hs).2
+      have one := ids hy z hz
+      have two := ids mem f (by rw [shape]; simp)
+      rw [same] at one
+      rw [fa] at two
+      exact ne (one.symm.trans (two.trans hid))
+  have deep : CallScope.Stays w m'.strands := by
+    intro y hy
+    have eq : st₁ = y := Option.some.inj (hs'.symm.trans hy)
+    subst eq
+    exact .inr ⟨f', by rw [shape']; simp, fa'⟩
+  have there : ∃ y ∈ m'.strands, ∃ z ∈ y.frames, z.act = w.act :=
+    ⟨st₁, List.mem_of_find?_eq_some hs', f', by rw [shape']; simp, fa'⟩
+  have post : CallScope.Within (· ∈ writeEntryPlaces m.store b upper) b w.act m'.store ∧
+      CallScope.Located w R.nodeOf m'.strands := by
+    unfold stepBy at step
+    simp only [hu] at step
+    split at step
+    · cases step
+      exact CallScope.step_kept (u := u) reach body within_writes loc hu deep there
+    · cases step
+  obtain ⟨within, ⟨y, hy, above, a, rest, stack, _, away, tail, eq, k, here⟩, _⟩ := post
+  have same : st₁ = y := Option.some.inj (hs'.symm.trans hy)
+  subst same
+  have found : f' ∈ above ++ a :: rest := by rw [← stack, shape']; simp
+  have marked : f' = a := by
+    rcases List.mem_append.mp found with h | h
+    · exact (away f' h fa').elim
+    rcases List.mem_cons.mp h with h | h
+    · exact h
+    · exact (tail f' h fa').elim
+  subst marked
+  rw [point'] at here
+  obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj here)
+  obtain rfl := Option.some.inj (body'.symm.trans body)
+  exact narrow_of_within within
+
+/-- Block F (#1144): a saved destination stays apart from what the callee
+above it may write, since that only narrows. -/
+theorem waitingDestApart : WaitingDestApart := by
+  intro C P Ty _ _ R m m' s st waiting upper lower d old new from_ before after apart
+  exact (writes_narrow from_.1 from_.2.2.2.1 before after).apart apart
+
+end
+
+end Kernel

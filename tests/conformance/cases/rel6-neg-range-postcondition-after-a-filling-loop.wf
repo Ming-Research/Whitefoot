@@ -1,0 +1,19 @@
+fn fill(n: u64, v: u64) -> result: Box<Array<u64>> pure contract {
+  requires n <= 1000_u64;
+  ensures result.inner.len == n;
+  ensures forall all(k in 0_u64..result.inner.len): result.inner[k] == n;
+} {
+  doc "The loop fills the box with v, and the postcondition says n.";
+  let cells = box_array_filled::<u64>(count: n, value: 0_u64);
+  for (
+    k in 0_u64..n,
+    invariant forall built(q in 0_u64..k): cells.inner[q] == v
+  ) {
+    set cells.inner[k] = v;
+  }
+  return move cells;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

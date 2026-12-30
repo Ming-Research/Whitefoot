@@ -46,8 +46,4 @@ pub(crate) struct Frame {
     pub(crate) in_contract: bool,
     /// Whether an enclosing `contract_define` admits a preceding definition.
     pub(crate) in_contract_define: bool,
-    /// Whether this frame or any frame enclosing it is a `range_clause`.
-    ///
-    /// [RANGE-1] forms no call, so the repair for `&&` and `||` differs there.
-    pub(crate) in_range: bool,
 }

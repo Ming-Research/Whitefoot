@@ -1,0 +1,95 @@
+# research-boundary: manual-only
+# The measurement `hash-map-bench`: the ordinary HashMap before and after a change
+# of its library (research/experiments/hash-map-compare/README.md). The standard
+# library is compiled into the compiler, so the sides are the candidate's compiler
+# source built twice: the candidate side over its own `lib/std/collections/
+# hash_map/`, and the base and the twin sides over the base commit's. Every side
+# compiles the same programs, the candidate's `bench.wf` and `tail.wf`; the twin's
+# compiler and images are the base's, so its ratio to the base is this run's noise.
+#
+# The pieces are each operation at each size (`OPERATION-SIZE`, as
+# `measure_run.py hash-map-pieces` names them). A run is one process pinned to
+# $MEASURE_CORE that prints a warmup sample and five measured ones, checked row by
+# row against the workload's own definition; its metric `wall` is the median of the
+# measured samples in seconds per operation. The removal tail's pieces are
+# `drain-p99-SIZE` and `drain-max-SIZE` at the comparison's tail sizes, 10,000 and
+# 1,000,000 (as `measure_run.py drain-pieces` names them): a run is one pinned
+# process of `tail.wf` that drains a map of SIZE pairs from full to empty, timing
+# each removal alone, and its `wall` is the 99th percentile or the maximum seconds
+# of one removal. The memory cells, the scan hold times and the time of each
+# removal that changed the capacity are not ratios of a time and are not carried.
+#
+# What the request may say (`arguments`): `sizes=N,N,...`, the map sizes, 1000,
+# 10000 and 1000000 by default.
+set -euo pipefail
+export PATH="$HOME/.cargo/bin:$PATH"
+
+tools=$MEASURE_CANDIDATE/research/experiments/compiler-compare/measure_run.py
+bench=$MEASURE_CANDIDATE/research/experiments/hash-map-compare/bench.wf
+tail=$MEASURE_CANDIDATE/research/experiments/hash-map-compare/tail.wf
+library=lib/std/collections/hash_map
+
+sizes=1000,10000,1000000
+for word in ${MEASURE_ARGUMENTS:-}; do
+  case "$word" in
+    sizes=[0-9]*)
+      sizes=${word#sizes=}
+      ;;
+    *)
+      echo "hash-map-bench: the request may say sizes=N,N,... only, not $word" >&2
+      exit 1
+      ;;
+  esac
+done
+
+case "$MEASURE_PHASE" in
+  pieces)
+    {
+      python3 -B "$tools" hash-map-pieces "$sizes"
+      python3 -B "$tools" drain-pieces
+    } > "$MEASURE_ROWS"
+    ;;
+
+  prepare)
+    # shellcheck disable=SC1091
+    . "$MEASURE_CANDIDATE/.github/measure-build-cache.sh"
+    export MEASURE_REPO=$MEASURE_CANDIDATE
+    candidate=$(git -C "$MEASURE_CANDIDATE" rev-parse HEAD)
+    case "$MEASURE_SIDE" in
+      candidate) tree=$(measure_tree "$candidate") ;;
+      # The base's library is the base checkout's own commit.
+      base | twin) tree=$(measure_tree "$candidate" "$(git rev-parse HEAD)" "$library") ;;
+      *)
+        echo "hash-map-bench: no side $MEASURE_SIDE" >&2
+        exit 1
+        ;;
+    esac
+    measure_log_compiler "$MEASURE_SIDE" "$tree"
+    build=$MEASURE_SCRATCH/build
+    rm -rf "$build"
+    mkdir -p "$build" "$MEASURE_SCRATCH/images"
+    cp "$bench" "$build/bench.wf"
+    cp "$tail" "$build/tail.wf"
+    for image in bench tail; do
+      (cd "$build" && "$tree/compiler/target/gate/whitefootc" "$image.wf" -o "$MEASURE_SCRATCH/images/$image")
+      chmod 755 "$MEASURE_SCRATCH/images/$image"
+      echo "measure-image side=$MEASURE_SIDE name=$image image=$(measure_image_digest "$MEASURE_SCRATCH/images/$image")"
+    done
+    ;;
+
+  time)
+    case "$MEASURE_PIECE" in
+      drain-*)
+        python3 -B "$tools" drain "$MEASURE_SCRATCH/images/tail" "$MEASURE_PIECE" "$MEASURE_CORE" "$MEASURE_ROWS"
+        ;;
+      *)
+        python3 -B "$tools" hash-map "$MEASURE_SCRATCH/images/bench" "$MEASURE_PIECE" "$MEASURE_CORE" "$MEASURE_ROWS"
+        ;;
+    esac
+    ;;
+
+  *)
+    echo "hash-map-bench: no phase $MEASURE_PHASE" >&2
+    exit 1
+    ;;
+esac

@@ -1,0 +1,53 @@
+struct Cell {
+  f: Box<u64>;
+  n: u64;
+}
+
+fn empty(value: Cell) -> result: Bool pure {
+  let none_left = value.n == 0_u64;
+  return none_left;
+}
+
+fn may(value: Cell) -> result: Result<u64, u8> pure {
+  return Ok<u64, u8>(value: value.n);
+}
+
+fn field_after_its_owner_is_moved_by_a_condition(start: Cell, fresh: Cell) -> result: u64 pure {
+  let w = move start;
+  let r = &w.n;
+  let seen = r^;
+  if empty(value: move w) {
+  }
+  return seen;
+}
+
+fn field_after_its_owner_is_moved_by_a_scrutinee(start: Cell, fresh: Cell) -> result: u64 pure {
+  let w = move start;
+  let r = &w.n;
+  let seen = r^;
+  match may(value: move w) {
+    Ok(..) => {
+    }
+    Err(..) => {
+    }
+  }
+  return seen;
+}
+
+fn field_after_its_owner_is_given_by_an_arm(start: Cell, fresh: Cell) -> result: u64 pure {
+  let w = move start;
+  let r = &w.n;
+  let seen = r^;
+  let v = if fresh.n == 0_u64 {
+    release::<Cell>(value: move fresh);
+    give move w;
+  } else {
+    release::<Cell>(value: move w);
+    give move fresh;
+  }
+  return seen;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

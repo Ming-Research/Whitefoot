@@ -1,0 +1,30 @@
+struct S {
+  tag: u64;
+  pad: Array<u64, @N@>;
+}
+
+fn make(value: u64) -> result: S pure {
+  let pad = array_filled::<u64, @N@>(value: value);
+  return S(tag: value, pad: pad);
+}
+
+fn present(s: S) -> result: Option<S> pure {
+  return Some<S>(value: s);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let s = make(value: 1_u64);
+  let o = present(s: s);
+  let seen = 0_u64;
+  match o {
+    Some(value: inner) => {
+      set seen = inner.pad[5_u64];
+    }
+    None() => {
+    }
+  }
+  if seen == 0_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}

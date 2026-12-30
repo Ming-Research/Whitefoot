@@ -29,7 +29,7 @@ fn outcome_from(source: &[u8], entry: Production) -> ParseOutcome {
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        ACTIVE_KERNEL_SPEC_HASH,
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits { max_tokens: 1024 },
     ) else {
         panic!("repair fixture must classify");
@@ -108,23 +108,6 @@ fn nested_infix_operand_uses_gram9_and_spans_its_two_token_start() {
 }
 
 #[test]
-fn completed_infix_operand_keeps_its_contract_repair() {
-    let source = b"fn f() -> r: u32 pure contract { define value = 0_u32 +wrap 1_u32 +wrap 2_u32; } { return 0_u32; }";
-    let result = outcome(source, false);
-    let ParseOutcome::SourceIssue(issue) = result else {
-        panic!("nested contract operation must reject: {result:?}");
-    };
-    assert_eq!(issue.rule(), SyntaxRule::Gram9);
-    assert_eq!(issue_bytes(source, issue), b"1_u32 +wrap");
-    assert_eq!(
-        issue.mechanical_fix,
-        Some(SyntaxRepair::Fixed(
-            crate::diagnostic_repairs::FLAT_CONTRACT_OPERATION_FIX
-        ))
-    );
-}
-
-#[test]
 fn nested_call_in_a_definition_keeps_the_definition_repair() {
     let source = b"fn f(value: u8) -> r: u64 pure contract { define wide = cvt::<u32, u64>(cvt::<u8, u32>(value)); ensures r == wide; } { return cvt::<u8, u64>(value); }";
     let result = outcome(source, false);
@@ -136,7 +119,7 @@ fn nested_call_in_a_definition_keeps_the_definition_repair() {
     assert_eq!(
         issue.mechanical_fix,
         Some(SyntaxRepair::Fixed(
-            crate::diagnostic_repairs::GRAM9_CONTRACT_FIX
+            crate::diagnostic_repairs::CONTRACT_OPERAND_FIX
         ))
     );
 }
@@ -291,11 +274,11 @@ fn a_fixed_word_in_a_name_slot_offers_the_reserved_name_rename() {
             "is",
             "is_value",
         ),
-        ("struct Gauge { held: u8; }", "held", "held_value"),
+        ("struct Gauge { band: u8; }", "band", "band_value"),
         (
-            "fn f(choice: Option<u8>) -> r: u8 pure { match choice { Some(value: held) => { return held; } None() => { return 0_u8; } } }",
-            "held",
-            "held_value",
+            "fn f(choice: Option<u8>) -> r: u8 pure { match choice { Some(value: band) => { return band; } None() => { return 0_u8; } } }",
+            "band",
+            "band_value",
         ),
         (
             "fn f() -> r: u8 pure { let copy = 1_u8; let copy_value = copy; return copy_value; }",
@@ -391,12 +374,8 @@ fn range_and_slice_endpoints_attribute_calls_to_gram9() {
     for prefix in ["", "musttail ", "spawn "] {
         for (before, after) in [
             (
-                "fn f() -> r: unit pure contract { requires forall each(i in ",
-                "..1_u64): i == i; } { return unit; }",
-            ),
-            (
-                "fn f() -> r: unit pure contract { requires forall each(i in 0_u64..",
-                "): i == i; } { return unit; }",
+                "fn f() -> r: unit pure { for (i in ",
+                "..1_u64) {} return unit; }",
             ),
             (
                 "fn f() -> r: unit pure { let slice = &values[0_u64..",
@@ -838,12 +817,15 @@ fn result_route_does_not_offer_match_arm_omission_syntax() {
 }
 
 #[test]
-fn ordinary_contract_conjunctions_do_not_offer_a_definition_hoist() {
+fn a_contract_conjunction_is_repaired_to_a_truth_row_over_relations() {
     for clause in [
+        "define both = value == 0_u8 && value == 0_u8;",
         "requires value == 0_u8 && value == 0_u8;",
         "ensures r == value && r == value;",
         "ensures when Some(value: payload): payload == value && payload == value;",
         "ensures when r is Some(value: payload): payload == value && payload == value;",
+        "ensures forall each(i in 0_u64..1_u64) when i == 0_u64 && i == 0_u64: i == 0_u64;",
+        "ensures when Some(value: payload): forall each(i in 0_u64..1_u64): payload == value && i == 0_u64;",
     ] {
         let source = format!(
             "fn f(value: u8) -> r: u8 pure contract {{ define first = 0_u64; {clause} }} {{ return value; }}"
@@ -852,61 +834,66 @@ fn ordinary_contract_conjunctions_do_not_offer_a_definition_hoist() {
         let ParseOutcome::SourceIssue(issue) = result else {
             panic!("clause conjunction must reject: {result:?}");
         };
+        assert_eq!(issue.rule(), SyntaxRule::Rel1, "{clause}");
         assert_eq!(issue_bytes(source.as_bytes(), issue), b"&", "{clause}");
-        assert_eq!(issue.mechanical_fix, None, "{clause}");
+        assert_eq!(
+            issue.mechanical_fix,
+            Some(SyntaxRepair::Fixed(
+                crate::diagnostic_repairs::CONJUNCTION_FIX
+            )),
+            "{clause}"
+        );
     }
 }
 
 #[test]
-fn definition_conjunction_keeps_the_applicable_boolean_repair() {
-    let source = b"fn f(a: Bool, b: Bool) -> r: unit pure contract { define combined = a && b; requires combined; } { return unit; }";
-    let result = outcome(source, false);
-    let ParseOutcome::SourceIssue(issue) = result else {
-        panic!("definition conjunction must reject: {result:?}");
+fn a_suffixed_const_argument_is_repaired_to_its_digits() {
+    let fix = Some(SyntaxRepair::Fixed(
+        crate::diagnostic_repairs::CONST_ARGUMENT_FIX,
+    ));
+    let call = |argument: &str| {
+        format!("fn f() -> r: unit pure {{ let v = g::<{argument}>(); return unit; }}")
     };
-    assert_eq!(issue_bytes(source, issue), b"&");
-    assert_eq!(
-        issue.mechanical_fix,
-        Some(SyntaxRepair::Fixed(
-            crate::diagnostic_repairs::BOOLEAN_OPERATION_FIX
-        ))
-    );
-}
-
-#[test]
-fn routed_range_conjunction_keeps_the_range_repair() {
-    for result_selector in ["", "r is "] {
-        for relations in [
-            "when payload is True && flag is True: payload is True",
-            "when payload is True: payload is True && flag is True",
-        ] {
-            let source = format!(
-                "fn f(flag: Bool) -> r: Option<Bool> pure contract {{ ensures when {result_selector}Some(value: payload): forall each(i in 0_u64 .. 1_u64) {relations}; }} {{ return Some<Bool>(value: flag); }}"
+    let size = |argument: &str| {
+        format!("fn f(row: &Array<u8, {argument}>) -> r: unit pure {{ return unit; }}")
+    };
+    let proof = |times: &str| {
+        format!(
+            "fn f(n: u64) -> r: unit pure {{ invariant bound: n <= n {{ use {times} times (n <= n); }} return unit; }}"
+        )
+    };
+    for (source, literal, repair) in [
+        (call("4_u64"), "4_u64", fix),
+        (call("u8, 4_i32"), "4_i32", fix),
+        (call("n + 4_u64"), "4_u64", fix),
+        (size("4_u8"), "4_u8", fix),
+        // No digits of a float are its value, and no range holds this
+        // integer.
+        (call("4.0_f64"), "4.0_f64", None),
+        (call("18446744073709551616_u64"), "18446744073709551616_u64", None),
+        // A multiplicity is no const argument.
+        (proof("2_u64"), "2_u64", None),
+    ] {
+        let result = outcome(source.as_bytes(), false);
+        let ParseOutcome::SourceIssue(issue) = result else {
+            panic!("a suffixed literal must reject: {source}: {result:?}");
+        };
+        assert_eq!(issue_bytes(source.as_bytes(), issue), literal.as_bytes(), "{source}");
+        assert_eq!(issue.mechanical_fix, repair, "{source}");
+        if repair.is_some() {
+            let digits = literal.split('_').next().expect("digits");
+            assert!(
+                matches!(
+                    outcome(source.replace(literal, digits).as_bytes(), false),
+                    ParseOutcome::Complete(_)
+                ),
+                "{source}"
             );
-            let result = outcome(source.as_bytes(), false);
-            let ParseOutcome::SourceIssue(issue) = result else {
-                panic!("range conjunction must reject: {result:?}");
-            };
-            // The optional `not` exit matches TYPEID `True`, then its
-            // caller's relation separators reject the following `&`.
-            assert_eq!(issue.rule(), SyntaxRule::Gram5);
-            assert_eq!(issue_bytes(source.as_bytes(), issue), b"&");
-            assert_eq!(
-                issue.coordinate().start().value(),
-                u64::try_from(source.find("&&").expect("conjunction in fixture"))
-                    .expect("small source")
-            );
-            assert_eq!(
-                issue.mechanical_fix,
-                Some(SyntaxRepair::Fixed(
-                    crate::diagnostic_repairs::RANGE1_BOOLEAN_AND_FIX
-                ))
-            );
-            let repaired = source.replace("&&", ",");
-            assert!(matches!(
-                outcome(repaired.as_bytes(), false),
-                ParseOutcome::Complete(_)
-            ));
         }
     }
+    let bare = proof("n");
+    assert!(
+        matches!(outcome(bare.as_bytes(), false), ParseOutcome::Complete(_)),
+        "{bare}"
+    );
 }

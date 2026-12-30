@@ -1,0 +1,18 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn take(cells: Array<Option<Box<u64>>, 2>) -> result: u64 pure {
+  match &cells[0_u64] {
+    Some(..) => {
+      let taken = move cells[0_u64].Some.value;
+      return taken.inner;
+    }
+    None() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn main() -> status: ExitStatus pure {
+  return exit_status(code: 0_u8);
+}

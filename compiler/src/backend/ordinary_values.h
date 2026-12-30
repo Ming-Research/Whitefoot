@@ -7,7 +7,16 @@
  * parameters by content address. Where the compiler's ABI differs, a
  * `wf__body_` C body sits behind the LLVM definition in ordinary_values.ll.
  * The ABI differs for a split range argument, and for a result small enough
- * for the return registers. */
+ * for the return registers.
+ *
+ * A body that returns through memory finishes reading every by-value input
+ * before its first write to the result. The compiler may give one storage to
+ * a by-value aggregate input that nothing reads after the call and to the
+ * result, or a field of it, of the input's type, so `result` and that input
+ * may be one address (backend/storage.rs, `call_reuse_operand`). This holds
+ * for the linked bodies every other runtime header declares too. A body that
+ * takes such an input needs a call with one address for both in the runtime's
+ * tests, and an entry in the inventory of backend/tests/result_abi.rs. */
 #include <stddef.h>
 #include <stdint.h>
 #include <stdalign.h>
@@ -133,14 +142,15 @@ typedef struct { uint8_t tag; wf_value value; } wf_optional_value;
 #define WF_PATH_ENCODING_NATIVE_BYTES 0u
 #define WF_PATH_ENCODING_UTF8 1u
 /* `Inputs`, its fields in declaration order; `cwd` is the two halves of a
- * `Directory`, `host_paths` is an `Option<HostPaths>` and `process_id` is an
- * `Option<u64>`. */
+ * `Directory`, `host_paths` is an `Option<HostPaths>`, `process_id` is an
+ * `Option<u64>` and `exit` is the `ProcessExit` capability. */
 typedef struct {
     wf_value args;
     uint64_t drivers;
     wf_value cwd_read, cwd_write, out, err, handles, in, clock, wall_clock, stops, memory_meter;
     wf_optional_value host_paths;
     wf_optional_bytes process_id;
+    wf_value exit;
 } wf_inputs;
 
 _Static_assert(sizeof(wf_value) == 32 && _Alignof(wf_value) == 16, "ordinary opaque layout");
@@ -173,7 +183,8 @@ _Static_assert(offsetof(wf_inputs, drivers) == 32 &&
                offsetof(wf_inputs, cwd_read) == 48 &&
                offsetof(wf_inputs, host_paths) == 368 &&
                offsetof(wf_inputs, process_id) == 416 &&
-               sizeof(wf_inputs) == 432, "ordinary Inputs layout");
+               offsetof(wf_inputs, exit) == 432 &&
+               sizeof(wf_inputs) == 464, "ordinary Inputs layout");
 _Static_assert(offsetof(wf_optional_value, value) == 16 && sizeof(wf_optional_value) == 48,
                "ordinary Option<HostPaths> layout");
 _Static_assert(offsetof(wf_optional_bytes, value) == 8 && sizeof(wf_optional_bytes) == 16,
@@ -285,6 +296,7 @@ void wf__body_socket_address_ip(wf_ip_address *result, const wf_value *address);
 uint16_t wf__body_socket_address_port(const wf_value *address);
 /* Result<SocketAddress, IoError> shares wf_open_result's layout. */
 void wf__body_local_address(wf_open_result *result, const wf_value *receive);
+void wf__body_listener_address(wf_open_result *result, const wf_value *listener);
 void wf__body_tcp_listen(wf_open_result *result, wf_value *factory, const wf_value *address);
 void wf__body_tcp_accept(wf_accept_result *result, wf_value *factory, wf_value *listener, const wf_deadline *deadline, const wf_cancel_handle *cancel);
 void wf__body_tcp_connect(wf_connect_result *result, wf_value *factory, const wf_value *address, const wf_deadline *deadline, const wf_cancel_handle *cancel);
@@ -295,6 +307,7 @@ void wf__body_close_receive(wf_close_result *result, wf_value *factory, const wf
 void wf__body_close_send(wf_close_result *result, wf_value *factory, const wf_value *send);
 void wf__body_factory_share(wf_value *result, const wf_value *factory);
 void wf__body_open_append(wf_open_result *result, wf_value *factory, const wf_value *root, const wf_view *name, uint64_t start, uint64_t end);
+void wf__body_create_new_file(wf_open_result *result, wf_value *factory, wf_value *root, const wf_view *name, uint64_t start, uint64_t end);
 void wf__body_append_once(wf_write_result *result, wf_value *factory, wf_value *file, const wf_view *source, uint64_t start, uint64_t end);
 void wf__body_sync_file(wf_close_result *result, wf_value *factory, wf_value *file);
 void wf__body_rename_file(wf_close_result *result, wf_value *factory, wf_value *root,
@@ -310,6 +323,7 @@ void wf__body_truncate_file(wf_close_result *result, wf_value *factory, wf_value
 void wf__body_close_write(wf_close_result *result, wf_value *factory, const wf_value *file);
 void wf__body_close_directory_write(wf_close_result *result, wf_value *factory, const wf_value *directory);
 void wf__body_meter_share(wf_value *result, const wf_value *meter);
+void wf__body_exit_share(wf_value *result, const wf_value *capability);
 uint64_t wf__body_heap_in_use(wf_value *meter);
 uint64_t wf__body_release_map_reserve(void *const *map, wf_value *meter);
 void wf__body_resident_bytes(wf_optional_bytes *result, wf_value *meter);

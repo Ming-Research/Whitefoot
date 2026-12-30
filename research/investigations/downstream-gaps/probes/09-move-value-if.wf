@@ -1,0 +1,43 @@
+fn move_results(stack: &Box<Slots<u64>>, dest: u64, src: u64, count: u64, wanted: i64) -> r: u64 writes(stack) contract {
+  ensures stack^.inner.len == entry(stack)^.inner.len;
+} {
+  let n = count;
+  if wanted >= 0_i64 {
+    set n = cvt::<i64, u64>(wanted);
+  }
+  let length = stack^.inner.len;
+  if dest < length {
+    let room = length - dest;
+    let filled = if n > room {
+      give room;
+    } else {
+      give n;
+    }
+    let copied = 0_u64;
+    if src < length {
+      let avail = length - src;
+      set copied = count;
+      if copied > avail {
+        set copied = avail;
+      }
+      if copied > filled {
+        set copied = filled;
+      }
+      for (i in 0_u64..copied) {
+        let d = dest + i;
+        let s = src + i;
+        let v = stack^.inner[s];
+        set stack^.inner[d] = v;
+      }
+    }
+    for (i in copied..filled) {
+      let d = dest + i;
+      set stack^.inner[d] = 0_u64;
+    }
+  }
+  return n;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

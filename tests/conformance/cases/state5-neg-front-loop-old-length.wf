@@ -1,0 +1,16 @@
+fn turn(cell: &Box<Ring<u64>>, rounds: u64, value: u64) -> result: unit writes(cell.inner) contract {
+  requires cell^.inner.len == 4_u64;
+} {
+  doc "The row that places at the front changes the ring's length, so the header of a loop over it gives the length a value of its own, and what the requirement says of the old one is not known of it.";
+  for (round in 0_u64..rounds) {
+    if cell^.inner.len < cell^.inner.cap {
+      place_front(window: &cell^.inner, value: value);
+    }
+  }
+  invariant entered: cell^.inner.len == 4_u64;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

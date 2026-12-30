@@ -1,0 +1,35 @@
+struct Cell {
+  value: u64;
+}
+
+fn probe(s: &Segments<Cell>) -> result: u64 writes(s) {
+  doc "REF-1, REF-2: saved is read before the assignment that may end it, and kept is formed again after it.";
+  if s^.len == 0_u64 {
+    return 0_u64;
+  }
+  let all = &s^.all;
+  let one = &s^[0_u64];
+  if all^.len < 2_u64 {
+    return 0_u64;
+  }
+  if one^.len == 0_u64 {
+    return 0_u64;
+  }
+  let i = 0_u64;
+  let kept = &all^[i].value;
+  for (
+    round in 0_u64..2_u64,
+    invariant i_in: i < 2_u64
+  ) {
+    let saved = kept;
+    let seen = saved^;
+    set one^[0_u64] = Cell(value: 9_u64);
+    set kept = &all^[i].value;
+    set i = 1_u64;
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

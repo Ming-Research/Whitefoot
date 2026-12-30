@@ -6,7 +6,16 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
 
-use super::clang_executable;
+/// The source-build default clang: where a compiler with no package beside it
+/// looks. Only this file names it; every other step takes the resolved
+/// toolchain.
+const fn clang_executable() -> &'static str {
+    if cfg!(target_os = "windows") {
+        "clang"
+    } else {
+        "/usr/bin/clang"
+    }
+}
 
 /// Internal driver integration, not a command-line toolchain override.
 #[doc(hidden)]
@@ -16,6 +25,8 @@ pub struct Toolchain {
     linker: Option<PathBuf>,
     sdk: Option<PathBuf>,
     pub(super) packaged: bool,
+    /// The package's `toolchain-manifest.json`, above the `bin/` holding clang.
+    manifest: Option<PathBuf>,
     version: OnceLock<Result<Vec<u8>, String>>,
 }
 
@@ -49,6 +60,7 @@ impl Toolchain {
                     linker: None,
                     sdk: None,
                     packaged: false,
+                    manifest: None,
                     version: OnceLock::new(),
                 });
             }
@@ -71,6 +83,9 @@ impl Toolchain {
             linker: None,
             sdk: None,
             packaged: true,
+            manifest: directory
+                .parent()
+                .map(|root| root.join("toolchain-manifest.json")),
             version: OnceLock::new(),
         };
         configure(&mut toolchain, &directory)?;
@@ -120,39 +135,54 @@ impl Toolchain {
         command
     }
 
+    /// The package's `toolchain-manifest.json`, whose recorded clang answers a
+    /// packaged compiler may take in place of probing. `None` for a source
+    /// build, which has no package.
+    pub(super) fn manifest(&self) -> Option<&Path> {
+        self.manifest.as_deref()
+    }
+
+    /// The first line `clang --version` prints, read once per process.
+    pub(super) fn version_line(&self) -> Result<&[u8], String> {
+        self.version
+            .get_or_init(|| {
+                #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
+                let output = Command::new(&self.clang)
+                    .arg("--version")
+                    .output()
+                    .map_err(|error| {
+                        format!("cannot start {} --version: {error}", self.clang.display())
+                    })?;
+                if !output.status.success() {
+                    return Err(format!(
+                        "{} --version exited with {}: {}",
+                        self.clang.display(),
+                        output.status,
+                        String::from_utf8_lossy(&output.stderr)
+                    ));
+                }
+                let line = output
+                    .stdout
+                    .split(|byte| *byte == b'\n')
+                    .next()
+                    .unwrap_or_default();
+                if line.is_empty() {
+                    return Err(format!(
+                        "{} --version returned no version line",
+                        self.clang.display()
+                    ));
+                }
+                Ok(line.to_vec())
+            })
+            .as_ref()
+            .map(Vec::as_slice)
+            .map_err(Clone::clone)
+    }
+
     /// Native product identity includes the selected paths and clang's first
     /// version line. Length prefixes preserve native OS path bytes unambiguously.
     pub fn cache_identity(&self) -> Result<[u8; 32], String> {
-        let version = self.version.get_or_init(|| {
-            #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
-            let output = Command::new(&self.clang)
-                .arg("--version")
-                .output()
-                .map_err(|error| {
-                    format!("cannot start {} --version: {error}", self.clang.display())
-                })?;
-            if !output.status.success() {
-                return Err(format!(
-                    "{} --version exited with {}: {}",
-                    self.clang.display(),
-                    output.status,
-                    String::from_utf8_lossy(&output.stderr)
-                ));
-            }
-            let line = output
-                .stdout
-                .split(|byte| *byte == b'\n')
-                .next()
-                .unwrap_or_default();
-            if line.is_empty() {
-                return Err(format!(
-                    "{} --version returned no version line",
-                    self.clang.display()
-                ));
-            }
-            Ok(line.to_vec())
-        });
-        let version = version.as_ref().map_err(Clone::clone)?;
+        let version = self.version_line()?;
         Ok(identity(
             &self.clang,
             version,
@@ -415,18 +445,89 @@ mod tests {
         assert!(error.contains("missing packaged clang"), "{error}");
     }
 
+    /// Write an executable script and return once it can be started. The
+    /// script must be harmless to run one more time than the test runs it.
+    ///
+    /// The tests run on parallel threads. A child that another thread forks
+    /// while this thread has the script open for writing keeps its copy of the
+    /// write end until it execs, and Linux refuses to start a file that anyone
+    /// still has open for writing (ETXTBSY, "Text file busy"). Every holder
+    /// lets go when it execs or exits, and a child forked after the write end
+    /// closed here holds none, so a start that stops being refused ends the
+    /// window for good.
+    #[cfg(unix)]
+    fn write_executable(path: &Path, script: &str) {
+        use std::os::unix::fs::PermissionsExt;
+        fs::write(path, script).expect("write script");
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755))
+            .expect("executable permission");
+        wait_until_startable(path);
+    }
+
+    /// Start `path` until the kernel stops refusing it as busy.
+    #[cfg(unix)]
+    fn wait_until_startable(path: &Path) {
+        use std::io::ErrorKind;
+        use std::time::{Duration, Instant};
+        // Bounds a hang, not a verdict: a holder is gone within moments.
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
+            let started = Command::new(path).arg("--version").output();
+            match started {
+                Err(error) if error.kind() == ErrorKind::ExecutableFileBusy => {
+                    assert!(
+                        Instant::now() < deadline,
+                        "{} stayed busy: {error}",
+                        path.display()
+                    );
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                Err(error) => panic!("cannot start {}: {error}", path.display()),
+                Ok(_) => return,
+            }
+        }
+    }
+
     #[cfg(unix)]
     fn fake_clang(directory: &Path) -> PathBuf {
-        use std::os::unix::fs::PermissionsExt;
         let clang = directory.join("clang");
-        fs::write(
+        write_executable(
             &clang,
             "#!/bin/sh\nprintf '%s\\n' 'fake bundled clang 22'\n",
-        )
-        .expect("fake clang");
-        fs::set_permissions(&clang, fs::Permissions::from_mode(0o755))
-            .expect("executable permission");
+        );
         clang
+    }
+
+    // Linux refuses to start a file that is open for writing and macOS does
+    // not, so the wait has something to wait for only on Linux.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_script_open_for_writing_is_waited_for() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let directory = super::super::ProbeDirectory::new().expect("scratch directory");
+        let script = directory.0.join("script");
+        fs::write(&script, "#!/bin/sh\n").expect("script");
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755))
+            .expect("executable permission");
+        let writer = fs::OpenOptions::new()
+            .append(true)
+            .open(&script)
+            .expect("writer");
+        let released = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                released.store(true, Ordering::SeqCst);
+                drop(writer);
+            });
+            wait_until_startable(&script);
+            assert!(
+                released.load(Ordering::SeqCst),
+                "the script started while a writer still held it"
+            );
+        });
     }
 
     #[cfg(target_os = "linux")]
@@ -457,7 +558,7 @@ mod tests {
                 .join("ld.lld"),
         );
         assert_eq!(arguments, [OsString::from("-fuse-ld=lld"), expected]);
-        assert!(toolchain.cache_identity().is_ok());
+        toolchain.cache_identity().expect("fake clang version");
     }
 
     #[cfg(target_os = "linux")]
@@ -504,23 +605,18 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn cache_identity_rejects_a_failed_version_command() {
-        use std::os::unix::fs::PermissionsExt;
         let directory = super::super::ProbeDirectory::new().expect("scratch directory");
-        let clang = directory.0.join("clang");
-        fs::write(
-            &clang,
+        write_executable(
+            &directory.0.join("clang"),
             "#!/bin/sh\nprintf '%s\n' 'pretend version'\nexit 7\n",
-        )
-        .expect("failing clang");
-        fs::set_permissions(&clang, fs::Permissions::from_mode(0o755))
-            .expect("executable permission");
+        );
         let toolchain =
             Toolchain::with_prerequisites(&directory.0, |_, _| Ok(())).expect("fake bundle");
         let error = toolchain
             .cache_identity()
             .expect_err("failed version is no identity");
         assert!(
-            error.contains("--version") && error.contains("7"),
+            error.contains("--version exited with exit status: 7"),
             "{error}"
         );
     }
@@ -566,7 +662,7 @@ mod tests {
             arguments,
             [OsString::from("-isysroot"), sdk.into_os_string(), expected]
         );
-        assert!(toolchain.cache_identity().is_ok());
+        toolchain.cache_identity().expect("fake clang version");
     }
 
     #[cfg(unix)]
@@ -579,8 +675,7 @@ mod tests {
         toolchain.cache_identity().expect("initial version command");
         fs::remove_file(clang).expect("remove clang before probe");
         let error = super::super::ToolchainFacts::probe(&toolchain)
-            .err()
-            .expect("missing bundled executable must fail the probes");
+            .expect_err("missing bundled executable must fail the probes");
         assert!(
             error.contains("capability probe") && error.contains("clang"),
             "{error}"
@@ -596,6 +691,185 @@ mod tests {
         let error = Toolchain::with_prerequisites(&directory.0, |_, _| Ok(()))
             .expect_err("broken sibling must be a package error");
         assert!(error.contains("packaged clang"), "{error}");
+    }
+
+    /// A package whose clang records every call's arguments and answers
+    /// `--version`, and whose manifest is `manifest` when given. The clang
+    /// accepts every probe, so a probed answer is `preserve_nonecc` taken,
+    /// `captures(none)` and a `void` `llvm.coro.end`; `manifest_recording`
+    /// records the opposite answers, so a taken record cannot be told from a
+    /// probe only by being equal.
+    #[cfg(unix)]
+    fn recording_package(manifest: Option<&str>) -> (super::super::ProbeDirectory, PathBuf, Toolchain) {
+        let root = super::super::ProbeDirectory::new().expect("scratch directory");
+        let bin = root.0.join("bin");
+        fs::create_dir(&bin).expect("package bin directory");
+        let log = root.0.join("clang-calls.log");
+        write_executable(
+            &bin.join("clang"),
+            &format!(
+                "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nif [ \"$1\" = --version ]; then printf '%s\\n' 'clang version 22.1.8'; fi\nexit 0\n",
+                log.display()
+            ),
+        );
+        // Waiting for the script to become startable ran it once.
+        let _ = fs::remove_file(&log);
+        if let Some(text) = manifest {
+            fs::write(root.0.join("toolchain-manifest.json"), text).expect("manifest");
+        }
+        let toolchain =
+            Toolchain::with_prerequisites(&bin, |_, _| Ok(())).expect("fake package");
+        (root, log, toolchain)
+    }
+
+    #[cfg(unix)]
+    fn manifest_recording(version: &str) -> String {
+        format!(
+            "{{\"llvm_version\":\"22.1.8\",\"files\":[],\"clang_facts\":{{\"clang_version\":\"{version}\",\
+             \"preserve_none\":false,\"no_capture_attribute\":\"nocapture\",\"coro_end_result\":\"i1\",\
+             \"darwin_stack_probe_helper\":false}}}}"
+        )
+    }
+
+    #[cfg(unix)]
+    fn calls(log: &Path) -> Vec<String> {
+        fs::read_to_string(log)
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+
+    #[cfg(unix)]
+    const PROBES_ASKED: usize = if cfg!(target_os = "macos") { 4 } else { 3 };
+
+    #[cfg(unix)]
+    #[test]
+    fn recorded_answers_for_this_clang_are_taken_without_a_probe() {
+        use super::super::{FactsSource, resolve};
+        let (_root, log, toolchain) =
+            recording_package(Some(&manifest_recording("clang version 22.1.8")));
+        let resolved = resolve(&toolchain).expect("resolve the package's facts");
+        assert_eq!(resolved.source, FactsSource::Manifest);
+        assert_eq!(resolved.probes_run, 0);
+        assert_eq!(resolved.clang_version.as_deref(), Some("clang version 22.1.8"));
+        // The record says what this clang's probes would not, so these are the
+        // record's answers, not the probes'.
+        assert!(!resolved.facts.preserve_none);
+        assert_eq!(resolved.facts.no_capture_attribute, "nocapture");
+        assert_eq!(resolved.facts.coro_end_result, "i1");
+        assert_eq!(calls(&log), ["--version"], "only the version line is asked");
+    }
+
+    #[cfg(unix)]
+    fn assert_probed_for(
+        manifest: Option<&str>,
+        reason_names: &[&str],
+    ) {
+        use super::super::{FactsSource, resolve};
+        let (_root, log, toolchain) = recording_package(manifest);
+        let resolved = resolve(&toolchain).expect("resolve the package's facts");
+        let FactsSource::Probed { reason } = &resolved.source else {
+            panic!("the record must not be taken");
+        };
+        let reason = reason.as_deref().expect("a package says why it probed");
+        for name in reason_names {
+            assert!(reason.contains(name), "{reason:?} does not name {name:?}");
+        }
+        assert_eq!(resolved.probes_run, PROBES_ASKED);
+        assert!(resolved.facts.preserve_none, "the probes' answers");
+        assert_eq!(resolved.facts.no_capture_attribute, "captures(none)");
+        assert_eq!(resolved.facts.coro_end_result, "void");
+        let calls = calls(&log);
+        assert_eq!(calls.first().map(String::as_str), Some("--version"));
+        assert_eq!(
+            calls.iter().filter(|call| call.starts_with("-x ir")).count(),
+            PROBES_ASKED,
+            "{calls:?}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn another_recorded_clang_version_falls_back_to_probing_and_says_why() {
+        assert_probed_for(
+            Some(&manifest_recording("clang version 21.0.0")),
+            &["clang version 21.0.0", "clang version 22.1.8"],
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_missing_recorded_answer_falls_back_to_probing_and_names_it() {
+        let without =
+            manifest_recording("clang version 22.1.8").replace("\"preserve_none\":false,", "");
+        assert_probed_for(Some(&without), &["preserve_none"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_package_with_no_manifest_probes_and_says_so() {
+        assert_probed_for(None, &["toolchain-manifest.json"]);
+    }
+
+    /// The release records what `--report` states, so the report must state
+    /// what the probes decided, and the record made of it must be what the
+    /// manifest reader takes back.
+    #[cfg(unix)]
+    #[test]
+    fn the_report_states_the_probed_answers_and_reads_back_as_a_record() {
+        use super::super::{FactsSource, ToolchainFacts, recorded_facts, report_of, resolve};
+        let (_root, _log, toolchain) = recording_package(None);
+        let resolved = resolve(&toolchain).expect("resolve the package's facts");
+        let report = report_of(&resolved);
+        let asked = ToolchainFacts::probe(&toolchain).expect("probe the package's clang");
+        assert_eq!(report.source, "probed");
+        assert!(
+            report
+                .reason
+                .as_deref()
+                .is_some_and(|reason| reason.contains("toolchain-manifest.json")),
+            "{report:?}"
+        );
+        assert_eq!(report.probes_run, PROBES_ASKED);
+        assert_eq!(report.clang_version.as_deref(), Some("clang version 22.1.8"));
+        assert_eq!(report.preserve_none, asked.preserve_none);
+        assert_eq!(report.no_capture_attribute, asked.no_capture_attribute);
+        assert_eq!(report.coro_end_result, asked.coro_end_result);
+        assert_eq!(
+            report.darwin_stack_probe_helper,
+            cfg!(target_os = "macos").then_some(asked.darwin_stack_probe_helper)
+        );
+
+        // The release writes these keys, with these values, into the manifest.
+        let mut record = format!(
+            "\"clang_version\":\"{}\",\"preserve_none\":{},\"no_capture_attribute\":\"{}\",\"coro_end_result\":\"{}\"",
+            report.clang_version.as_deref().expect("a package reports its clang"),
+            report.preserve_none,
+            report.no_capture_attribute,
+            report.coro_end_result,
+        );
+        if let Some(helper) = report.darwin_stack_probe_helper {
+            use std::fmt::Write as _;
+            write!(record, ",\"darwin_stack_probe_helper\":{helper}").expect("write to a string");
+        }
+        let manifest = format!("{{\"llvm_version\":\"22.1.8\",\"files\":[],\"clang_facts\":{{{record}}}}}");
+        let taken = recorded_facts::recorded(&manifest, "clang version 22.1.8")
+            .expect("the record made of the report is read back");
+        assert_eq!(taken.preserve_none, asked.preserve_none);
+        assert_eq!(taken.no_capture_attribute, asked.no_capture_attribute);
+        assert_eq!(taken.coro_end_result, asked.coro_end_result);
+        assert_eq!(taken.darwin_stack_probe_helper, asked.darwin_stack_probe_helper);
+
+        // The same package, now holding that record, reports it as taken.
+        let (_other, log, package) = recording_package(Some(&manifest));
+        let resolved = resolve(&package).expect("resolve the recorded package");
+        let report = report_of(&resolved);
+        assert_eq!(resolved.source, FactsSource::Manifest);
+        assert_eq!(report.source, "manifest");
+        assert_eq!(report.reason, None);
+        assert_eq!(report.probes_run, 0);
+        assert_eq!(calls(&log), ["--version"]);
     }
 
     #[test]

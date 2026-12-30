@@ -1,0 +1,20 @@
+fn at_most_eight(value: u64) -> result: unit pure contract {
+  requires value <= 8_u64;
+} {
+  return unit;
+}
+
+fn probe(total: u64, divisor: u64) -> result: unit pure contract {
+  requires 1_u64 <= divisor;
+  requires divisor <= 1152921504606846976_u64;
+  requires total < 10_u64 * divisor;
+} {
+  doc "Control of the divisor-quotient pair: the quotient reaches 9 (total 9, divisor 1), so a bound of 8 is not derived.";
+  let quotient = total / divisor;
+  at_most_eight(value: quotient);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

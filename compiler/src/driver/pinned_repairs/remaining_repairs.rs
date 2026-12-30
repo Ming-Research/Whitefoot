@@ -139,7 +139,10 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#,
         rule: "EFF-5",
-        sentences: &["\n  mechanical_fix: these two entries of the callee's row may reach overlapping places through one argument, and no fact names the positions this call passes for them: replace the callee's row entries at or below their common path with one `writes` entry of that path\n"],
+        sentences: &[
+            "]: UndischargedCallSeparation\n",
+            "\n  mechanical_fix: when the two positions can differ here, prove them distinct before this call; otherwise pass positions this call proves distinct, or replace the callee's row entries at or below their common path with one `writes` entry of that path\n",
+        ],
         repaired: &[br#"fn write_two(window: &Slots<u8, 2>, first: u64, second: u64) -> result: unit writes(window) {
   let length = window^.len;
   if first < length {
@@ -465,7 +468,7 @@ fn pass(p: Parcel) -> result: Parcel pure {
   return p;
 }
 "#,
-        rule: "OWN-1",
+        rule: "OWN-16",
         sentences: &[
             "\n  binding: p\n",
             "\n  ty: Parcel\n",
@@ -487,7 +490,7 @@ fn pass(p: Parcel) -> result: Parcel pure {
   return move p;
 }
 "#,
-        rule: "OWN-1",
+        rule: "OWN-16",
         sentences: &[
             "\n  binding: p\n",
             "\n  ty: u8\n",
@@ -735,8 +738,12 @@ fn pass(value: Token) -> result: unit pure {
   return Ok<u8, unit>(value: value);
 }
 "#,
-        rule: "FN-9",
-        sentences: &["\n  mechanical_fix: the postcondition is not proved where this `propagate` leaves the function: when its related places admit these writes, establish it before the `propagate` by writing values that satisfy it into those places; or, for a bound on a writable integer place without a subscript, when available facts prove a suitable value's bound, bind that value with an ordinary `let`, prove the bound over that binding with an `invariant` (adding `use` steps only when AUTO does not already prove its target), and assign the binding to the place before the `propagate`, keeping every place the relation reads unchanged through the early return; or state a postcondition every exit satisfies\n"],
+        rule: "REL-6",
+        sentences: &[
+            "]: UndischargedRelation\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: add `requires replacement <= 8_u64;` to the function, so that each caller establishes it; or guard `let value = propagate outcome;` with `if replacement <= 8_u64 { ... }`, so that it is reached only where `replacement <= 8_u64` holds\n",
+        ],
         repaired: &[
             br#"fn step(place: &u64, replacement: u64, outcome: Result<u8, unit>) -> result: Result<u8, unit> writes(place) contract {
   ensures place^ <= 8_u64;
@@ -771,139 +778,7 @@ fn pass(value: Token) -> result: unit pure {
 "#,
         ],
     },
-    RepairPair {
-        name: "writable-len-field-counted-endpoint.wf",
-        rejected: br#"struct Span {
-  len: u64;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  let span = Span(len: 3_u64);
-  let spans = array_filled::<Span, 2>(value: span);
-  let count = 0_u64;
-  for (i in 0_u64..spans[1_u64].len) {
-    set count = count +wrap 1_u64;
-  }
-  return std::process::exit_status(code: 0_u8);
-}
-"#,
-        rule: "ENT-2",
-        sentences: &[
-            "\n  mechanical_fix: bind the computed u64 value with one preceding ordinary let and use that term as the endpoint\n",
-        ],
-        repaired: &[br#"struct Span {
-  len: u64;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  let span = Span(len: 3_u64);
-  let spans = array_filled::<Span, 2>(value: span);
-  let count = 0_u64;
-  let length = spans[1_u64].len;
-  for (i in 0_u64..length) {
-    set count = count +wrap 1_u64;
-  }
-  return std::process::exit_status(code: 0_u8);
-}
-"#],
-    },
 ];
-
-/// The public-field repair is selected in an interface, which a single
-/// source cannot spell [MOD-5]. Both alternatives use the same RepairPair
-/// with the other module records retained, and the same contradiction oracle.
-#[test]
-fn public_type_invariant_fields_have_working_repairs() {
-    use crate::driver::{CompilationFailureKind, CompilerLimits};
-    use crate::{SourceInput, SourceRole};
-
-    let pair = RepairPair {
-        name: "pairs/module.wfm",
-        rejected: include_bytes!("../../../../tests/conformance/cases/type11-neg-writable-public-field/pairs/module.wfm"),
-        rule: "TYPE-11",
-        sentences: &["\n  mechanical_fix: write the field `public readonly`, so that code outside the declaring module reads it and only that module writes it, or make it private\n"],
-        repaired: &[
-            br#"public struct Pair {
-  public readonly first: u64;
-  public readonly second: u64;
-  invariant ordered(pair): pair.first <= pair.second;
-}
-"#,
-            br#"public struct Pair {
-  first: u64;
-  public readonly second: u64;
-  invariant ordered(pair): pair.first <= pair.second;
-}
-"#,
-        ],
-    };
-    let graph = crate::form_module_graph(
-        SourceInput::new(
-            "modules.wfg",
-            b"pkg::pairs: [];\npkg: [pkg::pairs, std::process];\n\nentry app = pkg::main;\n",
-        ),
-        CompilerLimits::default(),
-    )
-    .expect("the fixture graph is well formed");
-    let module = |path: &[&str]| {
-        graph
-            .modules()
-            .iter()
-            .position(|module| module.path() == path)
-            .and_then(crate::ModuleId::from_index)
-            .expect("the fixture module is registered")
-    };
-    let root = module(&[]);
-    let pairs = module(&["pairs"]);
-    let supporting = [
-        SourceInput::new(
-            "module.wfm",
-            b"public fn main() -> status: std::process::ExitStatus pure doc \"Runs the fixture.\";\n",
-        )
-        .in_module(root, SourceRole::Interface),
-        SourceInput::new(
-            "main.wf",
-            b"fn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n",
-        )
-        .in_module(root, SourceRole::Implementation),
-    ];
-    let inputs = |source| {
-        let mut inputs = supporting.to_vec();
-        inputs.push(SourceInput::new(pair.name, source).in_module(pairs, SourceRole::Interface));
-        inputs
-    };
-    let failure = crate::driver::check_module_program(
-        &graph,
-        &inputs(pair.rejected),
-        CompilerLimits::default(),
-    )
-    .expect_err("the public writable field is refused");
-    let rendered = format!("{failure}\n");
-    assert_eq!(
-        failure.kind(),
-        CompilationFailureKind::Source,
-        "{}: {rendered}",
-        pair.name
-    );
-    assert_eq!(failure.rule_id(), Some(pair.rule), "{}: {rendered}", pair.name);
-    for sentence in pair.sentences {
-        assert!(rendered.contains(sentence), "{rendered}");
-    }
-    for source in pair.repaired {
-        let inputs = inputs(source);
-        crate::driver::check_module_program(&graph, &inputs, CompilerLimits::default())
-            .expect("each field repair is accepted in its module");
-        let inputs = crate::driver::with_library_records(&graph, &inputs);
-        let contradictions = crate::driver::with_checked_program(
-            &inputs,
-            Some(graph.modules()),
-            CompilerLimits::default(),
-            |checked, _| Ok(checked.contradictory_successes(&["main".to_owned()])),
-        )
-        .expect("the repaired composition is accepted");
-        assert!(contradictions.is_empty(), "{contradictions:?}");
-    }
-}
 
 /// A foreign private field admits whole ownership transfer, but no source
 /// repair that binds that field in this module [MOD-5].
@@ -1046,6 +921,7 @@ public fn consume(value: Parcel) -> result: unit pure doc "Consumes the parcel."
                 &inputs,
                 Some(graph.modules()),
                 CompilerLimits::default(),
+                crate::VerdictScope::Composition,
                 |checked, _| {
                     Ok(checked.contradictory_successes(&[
                         "finish".to_owned(),

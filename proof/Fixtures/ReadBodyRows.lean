@@ -1,0 +1,296 @@
+import Fixtures.ReadBodies
+import Whitefoot.ReadBodies.Releases
+
+/-!
+# The rows of small programs against the bodies read from their sources
+
+Each program is one source text. Its bodies are read from it, and the rows of
+its code run with the releases those bodies give. Every step of the run is
+compared with the node read for its point: the accesses, the values written,
+the releases and the edge taken (`rowDifferences`). A program's calls reach
+every point of its bodies but those `unrun` names, so no node goes uncompared.
+-/
+
+namespace Kernel.ReadBodies.Fixtures
+
+open Kernel
+open Kernel.Modules.Fixtures.Forms (headText)
+open OwnFixture (expectEq expectNone rowDifferences RowNodes)
+
+local instance rowTyDecEq : DecidableEq Ty := Ty.decEq
+
+/-- The answers to the bodies' questions: the runs stay in bounds, and no two
+places are asked to be apart. -/
+def inRange {T : Type} (_ _ : Nat) : Query T → Bool
+  | .apart .. => false
+  | _ => true
+
+/-- The values of the offsets that the row at a frame captures. -/
+def captured {T : Type} (inp : Inputs T) (r : ReadBodies T) (prm : RowParams) (m : Machine SourcePt) (st : Strand SourcePt)
+    (f : Frame SourcePt) : List ((ActId × Sym) × Nat) :=
+  match (r.parts.lookup f.point.fn).bind id, inp.src.fn? f.point.fn with
+  | some b, some fn => b.captures.filterMap fun (i, pos, phase, a) =>
+    if pos != f.point.pos || phase != f.point.phase then none else
+    let tmp := Place.binding f.act "#offset"
+    let row : Row SourcePt := withAtom prm inp.src f.act (scopeAt fn pos) (fuelOf a) a fun h =>
+      .write tmp h (.finish (.goto f.point))
+    match execRow st.reach row m.store [] with
+    | .ok s _ _ => match s.get? tmp with
+      | some (.owned (.int _ _ n)) => some ((f.act, i), n.toNat)
+      | _ => none
+    | .stuck _ => none
+  | _, _ => []
+
+/-- Where the run of a program under `change`d parameters differs from its
+bodies, with the points no step of the run was at. -/
+def runDifferences {T : Type} [DecidableEq T] (plain : T) (inp : Inputs T) (r : ReadBodies T) (change : RowParams → RowParams := id) : List String :=
+  let prm := change (r.params inp.tc inp.prm)
+  let code : SourceCodeK := { source := inp.src, params := prm }
+  let ms := FirstCaseProbe.picked code {} 600 (Machine.start code)
+  let step := fun (acc : List ((ActId × Sym) × Nat) × List SourcePt × List String) (m : Machine SourcePt) =>
+    if m.ended.isSome then acc else
+    m.strands.foldl (init := acc) fun (held, seen, bad) st =>
+      match st.mode, st.pending, st.frames with
+      | .run, [], f :: _ =>
+        let held := captured inp r prm m st f ++ held
+        let n : RowNodes T := {
+          cells := inp.tc, prog := r.prog, nodeOf := { node := r.bodyNode }, answers := inRange
+          values := fun _ f s => (held.lookup (f.act, s)).getD 0, plain }
+        (held, if seen.contains f.point then seen else f.point :: seen,
+          bad ++ (rowDifferences n code m st).map fun (p, why) => s!"{p}: {why}")
+      | _, _, _ => (held, seen, bad)
+  let (_, seen, bad) := ms.foldl step ([], [], [])
+  let unseen := r.parts.flatMap fun (name, b) => ((b.map (·.points)).getD []).filterMap fun ((pos, phase), _) =>
+    if seen.contains { fn := name, pos, phase } then none else some s!"not run: {name} {pos} {phase}"
+  bad.eraseDups ++ unseen ++ if (ms.getLast?.bind (·.ended)).isSome then [] else ["the run does not end"]
+
+/-- Reads the bodies of some inputs, judges them and runs them. -/
+def comparedAt {T : Type} [DecidableEq T] (plain : T) (inp : Inputs T) (change : RowParams → RowParams := id) :
+    List String :=
+    match readBodies inp with
+    | .error us => [showUnread us]
+    | .ok r =>
+      (if staticPremises inp.tc inRange r.prog then [] else
+        ["the static premises: " ++ toString (unformed inp.tc r.prog ++
+          (checkOwnership inp.tc inRange r.prog).map (·.rule))]) ++
+      runDifferences plain inp r change
+
+/-- Reads a whole program and runs it. -/
+def compared (whole : String) (change : RowParams → RowParams := id) : List String :=
+  match inputsFrom (headText ++ whole) with
+  | none => ["no program"]
+  | some inp => comparedAt (.int 64 false) inp change
+
+/-- A program from its other functions and `main`'s statements. -/
+def withMain (fns body : String) : String :=
+  s!"{fns} fn main() -> status: ExitStatus pure \{ {body} return exit_status(code: 0_u8); }"
+
+/-- The second whole program (`secondCaseLines`). -/
+def secondText : String := "\n".intercalate (secondCaseLines.filter fun l => !l.startsWith "alias")
+
+def programs : List (String × String) := [
+  ("the second case", secondText),
+  ("a truth application", withMain "fn negate(x: Bool) -> result: Bool pure { return bnot(x); }"
+    "let a = 1_u64 < 2_u64; let b = negate(x: a);"),
+  ("an in-place update", withMain ("fn same(x: u64) -> result: u64 pure { return x; } " ++
+      "fn update(x: u64) -> result: u64 pure { set x = same(x: x); return x; }")
+    "let a = update(x: 5_u64);"),
+  ("a call in a result list", withMain ("fn same(x: u64) -> result: u64 pure { return x; } " ++
+      "fn pair(n: u64) -> (x: u64, y: u64) pure { return same(x: n), n; }")
+    "let (a, b) = pair(n: 3_u64);"),
+  ("a call assigned and delivered", withMain ("fn same(x: u64) -> result: u64 pure { return x; } " ++
+      "fn f(a: u64) -> result: u64 pure { let b = 2_u64; set b = same(x: a); " ++
+      "let c = if b < 1_u64 { give same(x: b); } else { give b; } return c; }")
+    "let x = f(a: 0_u64); let y = f(a: 1_u64);"),
+  ("a call dispatched as an integer", withMain ("fn same(x: u64) -> result: u64 pure { return x; } " ++
+      "fn f(n: u64) -> result: u64 pure { match same(x: n) { 0_u64 => { return n; } else => { return 0_u64; } } }")
+    "let x = f(n: 0_u64); let y = f(n: 1_u64);"),
+  ("a discarded source result", withMain
+    "fn make() -> made: Shared<u8> pure { let h = shared_new::<u8>(value: 7_u8); return move h; }" "make();"),
+  ("a discarded handle", withMain "" "shared_new::<u64>(value: 1_u64);"),
+  ("an owner updated in place", withMain ("fn same(h: Shared<u64>) -> result: Shared<u64> pure { return move h; } " ++
+      "fn f(h: Shared<u64>) -> result: Shared<u64> pure { set h = same(h: move h); return move h; }")
+    "let a = shared_new::<u64>(value: 1_u64); let b = f(h: move a);"),
+  ("arithmetic", withMain "fn f(a: u64, b: u64) -> result: u64 pure { let c = a +wrap b; return c; }"
+    "let x = f(a: 1_u64, b: 2_u64);"),
+  ("conditionals", withMain ("fn f(a: u64) -> result: u64 pure { if a < 1_u64 { return 1_u64; } " ++
+      "else if a < 2_u64 { let b = a; } else { let c = 2_u64; } if a < 2_u64 { } return a; }")
+    "let x = f(a: 0_u64); let y = f(a: 1_u64); let z = f(a: 2_u64);"),
+  ("a value conditional", withMain ("fn f(a: u64) -> result: u64 pure " ++
+      "{ let c = if a < 1_u64 { give 1_u64; } else { let d = a; give d; } return c; }")
+    "let x = f(a: 0_u64); let y = f(a: 1_u64);"),
+  ("assignments", withMain "fn f(a: u64) -> result: u64 pure { let c = a; set c = 3_u64; set c = c +wrap a; return c; }"
+    "let x = f(a: 1_u64);"),
+  ("fields", withMain ("struct Pair { left: u64; right: u64; } fn f(a: u64) -> result: u64 pure " ++
+      "{ let p = Pair(left: a, right: 2_u64); set p.left = p.right; return p.left; }")
+    "let x = f(a: 1_u64);"),
+  ("a match that binds nothing", withMain ("enum Shape { Dot(); Dash(); } fn f(s: &Shape) -> result: u64 reads(s) " ++
+      "{ match s^ { Dot() => { return 1_u64; } Dash() => { } } return 2_u64; }")
+    "let d = Shape::Dot(); let e = Shape::Dash(); let x = f(s: &d); let y = f(s: &e);"),
+  ("a match on an integer", withMain
+      "fn f(a: u64) -> result: u64 pure { match a { 0_u64 => { return 1_u64; } else => { } } return a; }"
+    "let x = f(a: 0_u64); let y = f(a: 1_u64);"),
+  ("a counted loop", withMain
+      "fn f(n: u64) -> result: u64 pure { let s = 0_u64; for (i in 0_u64 .. n) { set s = s +wrap i; } return s; }"
+    "let x = f(n: 2_u64);"),
+  ("an empty counted loop", withMain "fn f(n: u64) -> result: u64 pure { for (i in 0_u64 .. n) { } return n; }"
+    "let x = f(n: 2_u64);"),
+  ("a loop with a break and a continue", withMain ("fn f(n: u64) -> result: u64 pure { let s = 0_u64; " ++
+      "loop { if s < n { let t = s; set s = s +wrap 1_u64; continue; } break; } return s; }")
+    "let x = f(n: 2_u64);"),
+  ("a return in a counted loop", withMain ("fn f(n: u64) -> result: u64 pure " ++
+      "{ for (i in 0_u64 .. n) { if i == 1_u64 { return i; } } return n; }")
+    "let x = f(n: 3_u64); let y = f(n: 1_u64);"),
+  ("a value match", withMain ("fn f(a: u64) -> result: u64 pure " ++
+      "{ let c = match a { 0_u64 => { give 1_u64; } else => { let d = a; give d; } } return c; }")
+    "let x = f(a: 0_u64); let y = f(a: 1_u64);"),
+  ("a continue of an outer loop", withMain ("fn f(n: u64) -> result: u64 pure { let s = 0_u64; loop @outer { " ++
+      "set s = s +wrap 1_u64; for (i in 0_u64 .. n) { if s < 2_u64 { continue @outer; } } break; } return s; }")
+    "let x = f(n: 1_u64);"),
+  ("owners that end with their block", withMain "fn f(a: u64, h: Shared<u64>) -> result: u64 pure { if a < 1_u64 { return a; } return 1_u64; }"
+    ("let a = shared_new::<u64>(value: 1_u64); if 0_u64 < 1_u64 { let b = shared_share::<u64>(shared: &a); let c = 1_u64; " ++
+      "let x = f(a: c, h: move b); } let d = shared_share::<u64>(shared: &a); let y = f(a: 0_u64, h: move d);")),
+  ("a destructuring", withMain ("struct Two { left: Shared<u64>; right: Shared<u64>; } " ++
+      "fn f(p: Two) -> result: Shared<u64> pure { let Two(left: l, right: r) = move p; return move l; }")
+    ("let a = shared_new::<u64>(value: 1_u64); let b = shared_new::<u64>(value: 2_u64); " ++
+      "let t = Two(left: move a, right: move b); let x = f(p: move t);")),
+  ("nested loops", withMain ("fn f(n: u64) -> result: u64 pure { loop @outer { for (i in 0_u64 .. n) " ++
+      "{ if i == 3_u64 { break @outer; } } break; } return n; }")
+    "let x = f(n: 2_u64); let y = f(n: 5_u64);"),
+  ("calls", withMain ("fn g(a: u64) -> result: u64 pure { return a; } " ++
+      "fn f(a: u64) -> result: u64 pure { let b = g(a: a); g(a: b); return g(a: b); }")
+    "let x = f(a: 1_u64);"),
+  ("a call of two bindings", withMain ("fn g(a: u64, b: u64) -> result: u64 pure { return b; } " ++
+      "fn f(a: u64) -> result: u64 pure { let b = 2_u64; let c = g(a: a, b: b); return c; }")
+    "let x = f(a: 1_u64);"),
+  ("a call in a test", withMain ("fn g(a: u64) -> result: Bool pure { return a < 1_u64; } " ++
+      "fn f(a: u64) -> result: u64 pure { if g(a: a) { return 1_u64; } return a; }")
+    "let x = f(a: 0_u64); let y = f(a: 1_u64);"),
+  ("a result list", withMain ("fn g(a: u64) -> (x: u64, y: u64) pure { return a, 2_u64; } " ++
+      "fn f(a: u64) -> result: u64 pure { let (b, c) = g(a: a); return b +wrap c; }")
+    "let x = f(a: 1_u64);"),
+  ("a call through a reference", withMain ("fn g(p: &u64) -> result: unit reads(p), writes(p) " ++
+      "{ set p^ = 1_u64; return unit; } " ++
+      "fn f(a: u64) -> result: u64 pure { let b = a; g(p: &b); let r = &b; g(p: r); return b; }")
+    "let x = f(a: 1_u64);"),
+  ("an exchange", withMain ("fn f(a: u64) -> result: u64 pure " ++
+      "{ let b = a; let c = 2_u64; swap(first: &b, second: &c); return b; }")
+    "let x = f(a: 1_u64);"),
+  ("array elements", withMain ("fn f(xs: &Array<u64, 4>, i: u64) -> result: u64 reads(xs), writes(xs) " ++
+      "{ set xs^[i] = xs^[0_u64]; return xs^[i]; }")
+    "let xs = array_filled::<u64, 4>(value: 1_u64); let x = f(xs: &xs, i: 2_u64);"),
+  ("a self-tail call", withMain ("fn f(a: u64) -> result: u64 pure { if a < 1_u64 { return a; } " ++
+      "let b = a -wrap 1_u64; return musttail f(a: b); }")
+    "let x = f(a: 2_u64);"),
+  ("a rebound reference", withMain ("fn f(a: u64) -> result: u64 pure { let b = a; let c = a; let r = &b; " ++
+      "if a < 1_u64 { set r = &c; } return r^; }")
+    "let x = f(a: 0_u64); let y = f(a: 1_u64);"),
+  ("a part moved out of an owner", withMain ("struct Two { left: Shared<u64>; right: Shared<u64>; } " ++
+      "fn f(p: Two) -> result: Shared<u64> pure { let l = move p.left; return move l; }")
+    ("let a = shared_new::<u64>(value: 1_u64); let b = shared_new::<u64>(value: 2_u64); " ++
+      "let t = Two(left: move a, right: move b); let x = f(p: move t);")),
+  ("a part returned beside another owner", withMain ("struct Two { left: Shared<u64>; right: Shared<u64>; } " ++
+      "fn f(p: Two, h: Shared<u64>) -> result: Shared<u64> pure { return move p.left; }")
+    ("let a = shared_new::<u64>(value: 1_u64); let b = shared_new::<u64>(value: 2_u64); " ++
+      "let c = shared_new::<u64>(value: 3_u64); let t = Two(left: move a, right: move b); let x = f(p: move t, h: move c);")),
+  ("a part assigned over an owner", withMain ("struct Two { left: Shared<u64>; right: Shared<u64>; } " ++
+      "fn f(p: Two, h: Shared<u64>) -> result: Shared<u64> pure { set h = move p.left; return move h; }")
+    ("let a = shared_new::<u64>(value: 1_u64); let b = shared_new::<u64>(value: 2_u64); " ++
+      "let c = shared_new::<u64>(value: 3_u64); let t = Two(left: move a, right: move b); let x = f(p: move t, h: move c);")),
+  ("a part moved at the end of a block", withMain ("struct Two { left: Shared<u64>; right: Shared<u64>; } " ++
+      "fn f(p: Two, a: u64) -> result: unit pure { if a < 1_u64 { let l = move p.left; } else { return unit; } return unit; }")
+    ("let a = shared_new::<u64>(value: 1_u64); let b = shared_share::<u64>(shared: &a); " ++
+      "let c = shared_share::<u64>(shared: &a); let d = shared_share::<u64>(shared: &a); " ++
+      "let t = Two(left: move a, right: move b); let u = Two(left: move c, right: move d); " ++
+      "f(p: move t, a: 0_u64); f(p: move u, a: 1_u64);"))]
+
+/-- The points that one execution leaves out: the second case takes one of its
+two returns. -/
+def unrun : List (String × String) :=
+  [("the second case", "not run: main [4] 0"), ("the second case", "not run: main [4] 4")]
+
+#eval expectNone "rows that differ from the nodes read from the source" <| programs.flatMap fun (what, text) =>
+  ((compared text).filter fun d => !unrun.contains (what, d)).map fun d => s!"{what}: {d}\n"
+
+/-- A loop that nothing leaves: the run is cut after its steps, and what comes
+after the call is not run. -/
+def endless : String := withMain "fn f(a: u64) -> result: u64 pure { loop { } }" "let x = f(a: 1_u64);"
+
+#eval expectEq "the rows of a loop that does not end"
+  ((compared endless).filter fun d => !d.startsWith "not run: main") ["the run does not end"]
+
+/-! ## Joins before a later statement
+
+The records hold no starting call, so the types of this program are written by
+hand. Both calls join before the statement that names them. -/
+
+def startTypes : BodyTypes String where
+  binding _ _ := some ("u8", .own)
+  place _ _ _ := some ("u8", .own)
+  atom _ _ := some ("u8", .own)
+  expr pos _ := some (if pos == [3] then "std::process::ExitStatus" else "u8", .own)
+  field _ _ := none
+  variant _ _ := none
+  measure _ _ := none
+
+def startInputs : Option (Inputs String) := (FirstCaseProbe.sourceOf FirstCaseProbe.twoStarts).map fun src => {
+  prm := firstCaseParams.withResultTypes firstCaseCells (fun _ g => some g.resultTypes), src, tc := firstCaseCells
+  types := fun _ => some startTypes
+  sigs := [("main", { results := ["std::process::ExitStatus"] }),
+    ("give_back", { params := [("x", "u8", .own)], results := ["u8"] })] }
+
+#eval expectNone "two starting calls joined before a later statement" <|
+  startInputs.elim ["no program"] (comparedAt "u64" ·)
+
+/-- A whole-statement start joins after `main` saves its return value [WAIT-3]. -/
+def wholeStart : String :=
+  "fn give_back(x: u8) -> result: u8 pure waits {\n  return x;\n}\n\n" ++
+  "fn main() -> status: std::process::ExitStatus pure waits {\n" ++
+  "  let a = 1_u8;\n  let b = 2_u8;\n  spawn give_back(x: a);\n  return std::process::exit_status(code: b);\n}\n"
+
+#eval expectNone "a start that is a whole statement" <|
+  (startInputs.bind fun inp => (FirstCaseProbe.sourceOf wholeStart).map fun src => { inp with src }).elim
+    ["no program"] (comparedAt "u64" ·)
+
+/-! ## Controls: other orders of the nodes
+
+Chapter 7 reads a body's nodes in the order of their numbers, so each order
+that has an edge back to a point other than a loop's head gives no body. -/
+
+/-- Whether a body in another order of its points is refused for its edges. -/
+def refused {T : Type} [DecidableEq T] (inp : Option (Inputs T)) (order : SourceFn → Drafts T → Drafts T) : Bool :=
+  match inp.map fun inp => readBodies inp fun f ds => .ok (order f ds) with
+  | some (.error us) => us.all (·.why == .form whyBackward) && !us.isEmpty
+  | _ => false
+
+def countedText : Option (Inputs Ty) := (programs.lookup "a counted loop").bind fun t => inputsFrom (headText ++ t)
+
+-- each statement's points by their phases, before those of its blocks
+#guard refused countedText fun f ds => (fnPositions f).flatMap fun p =>
+  (List.range (leavePhase 4)).filterMap fun ph => (ds.lookup (p, ph)).map ((p, ph), ·)
+-- the joins after the statement they are due at
+#guard refused startInputs fun _ ds => ds.filter (·.1.2 != 5) ++ ds.filter (·.1.2 == 5)
+
+/-! ## Controls: other events -/
+
+/-- Keep the point and reason so that an unrelated failure cannot pass
+a control. -/
+def differences (what : String) (change : Ev Ty → List (Ev Ty)) : List String :=
+  match (programs.lookup what).bind fun t => inputsFrom (headText ++ t) with
+  | none => ["unread"]
+  | some inp => match readBodies inp with
+    | .error _ => ["unread"]
+    | .ok r =>
+      let prog := r.prog.map fun b => { b with nodes := b.nodes.map fun n => { n with evs := n.evs.flatMap change } }
+      runDifferences (.int 64 false) inp { r with prog }
+
+#guard (differences "arithmetic" fun e => [e]).isEmpty
+-- the arguments of a call in the other order
+#eval expectEq "swapped arguments" (differences "a call of two bindings" fun
+  | .call f args ws dests t => [.call f args.reverse ws dests t]
+  | e => [e]) ["f [1] 0: [accessesHeld, accessesMatch]"]
+-- a scope exit left out
+#guard (differences "conditionals" fun e => if e.isScopeExit then [] else [e]).contains
+  "f [0, 0, 0] 0: [controlMatches]"
+
+end Kernel.ReadBodies.Fixtures

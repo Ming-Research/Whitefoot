@@ -23,6 +23,7 @@ mod handler_words;
 mod indexed;
 mod indexed_blocks;
 mod integer;
+mod memory_only;
 mod operations;
 mod paged;
 mod parallel;
@@ -33,7 +34,6 @@ mod runs;
 mod segments;
 mod shared;
 mod slice;
-mod snapshot;
 mod storage_alias;
 mod union_enums;
 mod value_equality;
@@ -55,15 +55,19 @@ use crate::target::{
     parallel_lane_frame_layout, plan_target_frame, validate_program, validate_static_storage,
 };
 use crate::{
-    IrAddressed, IrAllocationObligations, IrArrayRoot, IrBlock, IrBlockId, IrBooleanOperation,
-    IrConstant, IrConversionMode, IrDrop, IrDropSubject, IrEnumType, IrFloatOperation, IrFunction,
+    IrAddressed, IrAllocationObligations, IrBlock, IrBlockId, IrBooleanOperation, IrConstant,
+    IrConversionMode, IrDrop, IrDropSubject, IrEnumType, IrFloatOperation, IrFunction,
     IrGlobalValue, IrInstruction, IrIntegerOperation, IrNominal, IrNominalId, IrNominalKind,
     IrOperation, IrOverlap, IrProgram, IrShared, IrTargetDomainObligation, IrTerminator, IrType,
     IrValueId, IrWindowShape,
 };
-use cleanup::{CleanupOperand, emit_cleanup, emit_resource_drop_helpers, type_requires_cleanup};
+use cleanup::{
+    CleanupOperand, CleanupPlan, emit_cleanup, emit_resource_drop_helpers, type_requires_cleanup,
+};
+#[cfg(test)]
+pub(super) use cleanup::type_collections;
 pub use floor::FLOOR_STACK_BYTES;
-use floor::floor_runtime_fallback;
+pub(crate) use floor::floor_runtime_fallback;
 pub use floor::{FLOOR_RUNTIME_SOURCE, FLOOR_WINDOWS_RUNTIME_SOURCE};
 pub(crate) use frontier::is_recursion_budget_symbol;
 use frontier::{Grain, RecursiveFrontiers, recursion_budget_symbol};
@@ -85,7 +89,6 @@ use resource_records::{
 pub enum BackendFailure {
     TargetLayout(TargetLayoutFailure),
     InvalidIr,
-    SnapshotTargetUnsupported,
     CounterOverflow,
     TextEmission,
     /// The selected native toolchain or its required probe environment failed.
@@ -123,6 +126,15 @@ impl LlvmModule {
     #[must_use]
     pub fn into_string(self) -> String {
         self.text
+    }
+
+    /// The textual LLVM the host compiler reads: the complete text without
+    /// the developer-ledger comments (`; lock:`, `; dispatch:`), which carry
+    /// display paths and are read only from the complete text. A cached object
+    /// is keyed by this text.
+    #[must_use]
+    pub fn host_text(&self) -> String {
+        self.model.render_for_host()
     }
 
     pub(crate) fn take_actualization_ledger(&mut self) -> Vec<String> {
@@ -295,19 +307,34 @@ pub(super) fn emit_llvm_with_window_address_facts(
     )
 }
 
+/// The backend reads run-phase functions alone: an analysis-phase function
+/// reaching it is a compiler defect, refused before any of it is read.
+pub(super) fn require_run_phase(program: &IrProgram) -> Result<(), BackendFailure> {
+    if program
+        .functions()
+        .iter()
+        .all(|function| function.phase() == crate::IrPhase::Run)
+    {
+        Ok(())
+    } else {
+        Err(BackendFailure::InvalidIr)
+    }
+}
+
 fn emit_module(
     program: &IrProgram,
     target: TargetLayout,
     window_address_facts: WindowAddressFacts,
     dispatch_layout: &handler_words::DispatchLayoutPlan,
 ) -> Result<LlvmModule, BackendFailure> {
+    require_run_phase(program)?;
     crate::toolchain::prepare_toolchain().map_err(|_| BackendFailure::Toolchain)?;
-    if snapshot::required(program) && target.triple() != "x86_64-unknown-linux-gnu" {
-        return Err(BackendFailure::SnapshotTargetUnsupported);
-    }
     validate_program(target, program).map_err(BackendFailure::TargetLayout)?;
     let mut intrinsics = BTreeSet::new();
     let owner_scopes = storage_alias::OwnerScopePlan::new(program);
+    // The one inventory of this program's types that every release helper
+    // and cleanup of this emission reads.
+    let cleanup = CleanupPlan::new(program, target)?;
     let mut thunks = ParallelThunks::default();
     let refusal_clones = if program.sequential_compute_refusal() {
         sequential_clone_set(program)
@@ -348,6 +375,7 @@ fn emit_module(
             ModuleState {
                 intrinsics: &mut intrinsics,
                 owner_scopes: &owner_scopes,
+                cleanup: &cleanup,
                 parallel: &mut thunks,
                 sequential_clones: None,
                 refusal_clones: &refusal_clones,
@@ -389,6 +417,7 @@ fn emit_module(
                 ModuleState {
                     intrinsics: &mut intrinsics,
                     owner_scopes: &owner_scopes,
+                    cleanup: &cleanup,
                     parallel: &mut thunks,
                     sequential_clones: None,
                     refusal_clones: &refusal_clones,
@@ -426,6 +455,7 @@ fn emit_module(
                     ModuleState {
                         intrinsics: &mut intrinsics,
                         owner_scopes: &owner_scopes,
+                        cleanup: &cleanup,
                         parallel: &mut thunks,
                         sequential_clones: Some(&clones),
                         refusal_clones: &refusal_clones,
@@ -447,10 +477,10 @@ fn emit_module(
             .iter()
             .any(|block| matches!(block.terminator(), IrTerminator::Match { .. }))
     });
-    let drop_helpers = emit_resource_drop_helpers(program, target)?;
+    let drop_helpers = emit_resource_drop_helpers(program, &cleanup, target)?;
     let has_heap_storage = !drop_helpers.is_empty()
         || program.functions().iter().any(IrFunction::contains_buffer)
-        || cleanup::program_types(program)?.into_iter().any(|ty| {
+        || cleanup.types().iter().any(|&ty| {
             matches!(ty, IrType::Nominal(id) if program
                 .nominal(id)
                 .is_some_and(|nominal| matches!(nominal.kind(), IrNominalKind::Box { .. })))
@@ -471,7 +501,7 @@ fn emit_module(
     owner_scopes.emit_definitions(&mut text);
     text.text("\n");
     emit_nominal_declarations(&mut text, program, target)?;
-    constants::emit_global_constants(&mut text, program)?;
+    constants::emit_global_constants(&mut text, program, target)?;
     wait_sites::emit_wait_sites(&mut text, program);
     // An allocation this host refuses is the heap twin of an exhausted stack,
     // and it gets the same treatment: one record naming the resource class,
@@ -613,9 +643,12 @@ fn emit_module(
     }
     // [SHARE-1] a module whose program holds no shared object names none of
     // its entries.
-    if cleanup::program_uses_shared(program)? {
+    if cleanup::program_uses_shared(program, &cleanup) {
         text.text("\n");
         text.append(cleanup::shared_runtime_declarations());
+        if program.map_values() {
+            text.append(cleanup::map_value_declarations());
+        }
     }
     // [WAIT-1] a module with no waiting definition names no frame symbol.
     if frames::program_has_frames(program) {
@@ -672,11 +705,10 @@ fn emit_module(
         text.text("\n");
         text.append(functions);
     }
-    // Unconditional, unlike the parallel runtime's: every program can run out
-    // of stack, so every module names the floor and carries its own answer for
-    // a link that does not supply one.
-    text.text("\n");
-    text.append(floor_runtime_fallback()?);
+    // The floor's entry is not written here: its standalone answer calls the
+    // program body, which only the executable caller defines, so the caller
+    // writes both (`driver::launcher::render`). A module without one is a
+    // library and names neither.
     text.text("\n");
     // A declaration selects the allocator unit for text-only linkers. Use
     // emitted references, including cleanup helpers and parallel thunks,
@@ -713,10 +745,13 @@ fn emit_module(
     {
         text.declare_global("wf__empty_window".to_owned(), "[64 x i8]", 64);
     }
+    // Every definition this module emits carries group #0, so each gets
+    // LLVM's inline-hint level while the C runtime keeps its defaults
+    // (decision every-emitted-definition-carries-the-inline-hint).
     text.attribute_group(
         0,
         format!(
-            "{} uwtable",
+            "{} inlinehint uwtable",
             target.stack_probe_attributes(crate::toolchain::facts().darwin_stack_probe_helper)
         ),
     );
@@ -727,7 +762,7 @@ fn emit_module(
     // survive the module path used by both bundle and graph builds.
     for function in program.functions() {
         for line in &function.lock_ledger {
-            text.source_comment(LOCK_LEDGER_PREFIX, line.clone());
+            text.ledger_source(LOCK_LEDGER_PREFIX, line.clone());
         }
     }
     if text.has_conflict() {
@@ -1117,7 +1152,7 @@ enum FunctionSlot {
     WaitingResult(IrValueId),
     /// Where a memory-only edge transfer into this block parameter keeps
     /// its source while another transfer of the same edge overwrites the
-    /// source's storage (compiler/payload-enum-layout).
+    /// source's storage (`memory_only`).
     EdgeSnapshot(IrValueId),
     /// The slot a bound start's context constructs its result in, keyed by
     /// the start, which its await reads [WAIT-2]. It is the starting frame's
@@ -1168,6 +1203,8 @@ struct FunctionFramePlan {
     target: TargetFramePlan,
     slots: HashMap<FunctionSlot, PlannedFunctionSlot>,
     ordered: Vec<FunctionSlot>,
+    /// Bound start values and their wrappers, in block and instruction order.
+    bound_starts: Vec<(IrValueId, u32)>,
 }
 
 /// Storage selected before emission, including values live across calls.
@@ -1192,6 +1229,7 @@ impl FunctionFramePlan {
         } = contents;
         let mut specifications = Vec::new();
         let mut ordered = Vec::new();
+        let mut bound_starts = Vec::new();
         for (slot, ty) in storage.slots().iter().copied().enumerate() {
             if Some(slot) != result_slot
                 && storage.destination(slot).is_none()
@@ -1220,7 +1258,9 @@ impl FunctionFramePlan {
                     .ok_or(BackendFailure::InvalidIr)?
                     .parameters();
                 for position in
-                    union_enums::edge_snapshot_positions(program, storage, parameters, arguments)?
+                    union_enums::edge_snapshot_positions(
+                        target, program, storage, parameters, arguments,
+                    )?
                 {
                     let (parameter, ty) = parameters[position];
                     let key = FunctionSlot::EdgeSnapshot(parameter);
@@ -1303,6 +1343,9 @@ impl FunctionFramePlan {
                             None,
                         )?;
                     }
+                    IrOperation::ContextStartBound { function, .. } => {
+                        bound_starts.push((*result, *function));
+                    }
                     IrOperation::ContextAwait { start, .. } => {
                         let IrInstruction::Define { ty, .. } = instruction else {
                             continue;
@@ -1326,6 +1369,24 @@ impl FunctionFramePlan {
                     }
                     _ => {}
                 }
+            }
+        }
+        // Preserve the slot order for reachable joins. A child can still
+        // write its result when the starter never reaches its join [WAIT-3].
+        for &(start, wrapper) in &bound_starts {
+            let key = FunctionSlot::ContextResult(start);
+            if !ordered.contains(&key) {
+                let callee = program
+                    .functions()
+                    .get(wrapper as usize)
+                    .ok_or(BackendFailure::InvalidIr)?;
+                push_function_slot(
+                    &mut specifications,
+                    &mut ordered,
+                    key,
+                    TargetStorageType::source(callee.result()),
+                    None,
+                )?;
             }
         }
         for (value, ty) in spills {
@@ -1389,6 +1450,7 @@ impl FunctionFramePlan {
             target: target_plan,
             slots,
             ordered,
+            bound_starts,
         })
     }
 
@@ -1419,6 +1481,7 @@ impl FunctionFramePlan {
             target: target_plan,
             slots: HashMap::from([(FunctionSlot::Result, slot)]),
             ordered,
+            bound_starts: Vec::new(),
         })
     }
 
@@ -1557,6 +1620,8 @@ struct FunctionEmitter<'program, 'state> {
     owner_alias: storage_alias::OwnerAliases,
     intrinsics: &'state mut BTreeSet<IntrinsicDeclaration>,
     owner_scopes: &'state storage_alias::OwnerScopePlan,
+    /// The inventory of the types of the program this emitter emits.
+    cleanup: &'state CleanupPlan,
     incoming: Vec<Vec<Incoming>>,
     output: FunctionBody,
     /// Stack slot declarations hoisted to the top of the function's entry block.
@@ -1658,6 +1723,8 @@ struct FunctionEmitter<'program, 'state> {
 struct ModuleState<'state> {
     intrinsics: &'state mut BTreeSet<IntrinsicDeclaration>,
     owner_scopes: &'state storage_alias::OwnerScopePlan,
+    /// The inventory of the types of the program being emitted.
+    cleanup: &'state CleanupPlan,
     parallel: &'state mut ParallelThunks,
     /// `None` emits the ordinary lowering; `Some` emits the sequential clone.
     sequential_clones: Option<&'state HashSet<u32>>,
@@ -1681,6 +1748,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
         let ModuleState {
             intrinsics,
             owner_scopes,
+            cleanup,
             parallel,
             sequential_clones,
             refusal_clones,
@@ -1751,6 +1819,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             window_address_facts,
             intrinsics,
             owner_scopes,
+            cleanup,
             owner_alias: storage_alias::OwnerAliases::default(),
             incoming: Vec::new(),
             output: FunctionBody::default(),
@@ -1790,8 +1859,10 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
     /// (compiler/backend-facts).
     ///
     /// A reference is a local name for a path that is live where it is used
-    /// [REF-1, REF-2], so it is `nonnull` and `dereferenceable` for the
-    /// referent's own extent; [REF-3] keeps it from escaping, so nothing in
+    /// [REF-1, REF-2], so it is `nonnull`, and `dereferenceable` for the
+    /// referent's own extent where the declared effects name the parameter: a
+    /// caller passes a pointer to no storage for one they do not, which the
+    /// body never uses [EFF-2]. [REF-3] keeps it from escaping, so nothing in
     /// the callee captures it; and `noalias` holds because every place the
     /// call writes is reached only through the parameter whose row entry
     /// names it. [EFF-5] runs at every call and rejects any program in which
@@ -1827,6 +1898,10 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
     /// allocation: element stores use the page pointers loaded from it. Growth
     /// invalidates the Run before replacing the cell. REF-3 supplies the same
     /// no-capture boundary as for ordinary references.
+    ///
+    /// An entries reference crosses a call as one value of four words and
+    /// states nothing: its pointers name a hold or a table, and a key set,
+    /// which other parameters may name too.
     fn reference_parameter_facts(
         &self,
         index: usize,
@@ -1870,6 +1945,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
         // extends past its statically typed header states only the header it
         // is sure of, which is the direction `dereferenceable` needs.
         if let Some(referent) = referent
+            && self.names_parameter(index)
             && let Ok(layout) = crate::target::validate_static_storage(
                 self.target,
                 self.program,
@@ -1881,6 +1957,14 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                 .map_err(|_| BackendFailure::TextEmission)?;
         }
         Ok(facts)
+    }
+
+    /// Whether an entry of the declared effects names the `index`th
+    /// parameter, a reference.
+    fn names_parameter(&self, index: usize) -> bool {
+        self.function.parameters().get(index).is_some_and(|(value, _)| {
+            !self.function.unnamed_reference_parameters.contains(value)
+        })
     }
 
     fn is_overlap_join_site(&self, value: IrValueId) -> bool {
@@ -2054,11 +2138,6 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
     }
 
     fn emit(mut self) -> Result<Module, BackendFailure> {
-        if let Some(module) =
-            snapshot::definition(self.program, self.target, self.function, self.intrinsics)?
-        {
-            return Ok(module);
-        }
         let declaration = self.function.blocks().is_empty();
         let reachable = self.reachable_blocks()?;
         let waiting = self.function.waits();
@@ -2086,8 +2165,10 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                 self.entry_prelude =
                     self.frame
                         .render(self.target, self.program, &mut self.output.references)?;
-                self.entry_prelude
-                    .push_str(&contexts::context_group_prelude(self.function));
+                self.entry_prelude.push_str(&contexts::context_group_prelude(
+                    self.function,
+                    &self.frame.bound_starts,
+                ));
                 self.entry_prelude
                     .push_str(&shared::record_prelude(self.function));
             }
@@ -2258,7 +2339,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             module.append(environment_entry);
         }
         for line in std::mem::take(&mut self.dispatch_ledger) {
-            module.text(format!("{DISPATCH_LEDGER_PREFIX}{line}\n"));
+            module.ledger_text(DISPATCH_LEDGER_PREFIX, line);
         }
         Ok(module)
     }
@@ -2528,6 +2609,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             }
             IrInstruction::Drops(_) => {}
             IrInstruction::Define { .. } => {}
+            IrInstruction::Analysis(_) => return Err(BackendFailure::InvalidIr),
         }
         self.emit_instruction_body(block, index, instruction)?;
         Ok(())
@@ -2575,6 +2657,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                 referent,
             } => self.emit_store(*address, *value, *referent),
             IrInstruction::Drops(drops) => self.emit_drops(drops),
+            IrInstruction::Analysis(_) => Err(BackendFailure::InvalidIr),
         }
     }
 
@@ -2626,14 +2709,13 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             _ => self.materialize_operands(operation.operands())?,
         }
         // Only these value operations can produce a memory-only result
-        // (compiler/payload-enum-layout), and each writes the result's slot
+        // (`memory_only`), and each writes the result's slot
         // itself; every other producer of one is a place definition above.
         if self.is_memory_only(ty)?
             && !matches!(
                 operation,
                 IrOperation::Call { .. }
                     | IrOperation::LoopSplit { .. }
-                    | IrOperation::BoxTake { .. }
                     | IrOperation::BoxDeref { .. }
                     | IrOperation::SliceIndex { .. }
                     | IrOperation::ContextAwait { .. }
@@ -2770,7 +2852,6 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                     target_domains: *target_domains,
                 },
             ),
-            IrOperation::BufferMeasure { buffer } => self.emit_buffer_length(result, ty, *buffer),
             IrOperation::SegmentsFill {
                 nominal,
                 lengths,
@@ -2827,11 +2908,6 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             IrOperation::CellFree { nominal, value } => {
                 self.emit_cell_free(result, ty, *nominal, *value)
             }
-            IrOperation::BufferIndex {
-                buffer,
-                offset,
-                target_domain,
-            } => self.emit_buffer_index(result, ty, *buffer, *offset, *target_domain),
             IrOperation::BufferProbeSkip {
                 buffer,
                 index,
@@ -2841,7 +2917,9 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             IrOperation::SliceFromBuffer { buffer } => {
                 self.emit_slice_from_buffer(result, ty, *buffer)
             }
-            IrOperation::SliceFromRun { run } => self.emit_slice_from_run(result, ty, *run),
+            IrOperation::SliceFromRun { run, measured } => {
+                self.emit_slice_from_run(result, ty, *run, *measured)
+            }
             IrOperation::SliceRange { slice, start, end } => {
                 self.emit_slice_range(result, ty, *slice, *start, *end, None)
             }
@@ -2914,8 +2992,6 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                 self.emit_shared_count_out(result, ty, *object)
             }
             IrOperation::SharedFree { object } => self.emit_shared_free(result, *object),
-            IrOperation::SnapshotAtomicBegin => self.emit_snapshot_atomic(result, true),
-            IrOperation::SnapshotAtomicEnd => self.emit_snapshot_atomic(result, false),
             IrOperation::SharedAcquire { object } => {
                 self.emit_shared_wait(result, *object, "wf__shared_acquire", "acquire", "")
             }
@@ -2926,9 +3002,6 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             IrOperation::SharedUnlock { object, wrote } => {
                 self.emit_shared_unlock(result, *object, *wrote)
             }
-            IrOperation::ConcurrentHashMapNew { nominal, capacity } => {
-                self.emit_keyed_table_new(result, ty, *nominal, *capacity)
-            }
             IrOperation::AtomicGroupTarget {
                 record,
                 index,
@@ -2937,13 +3010,13 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                 wrote,
             } => self.emit_atomic_group_target(result, *record, *index, *object, *hold, *wrote),
             IrOperation::AtomicGroupTake { record } => {
-                self.emit_atomic_group_call(result, *record, None, true)
+                self.emit_atomic_group_take(result, *record, "wf__atomic_group_take")
             }
             IrOperation::AtomicGroupAcquire { record } => {
-                self.emit_atomic_group_acquire(result, *record)
+                self.emit_atomic_group_take(result, *record, "wf__atomic_group_acquire")
             }
             IrOperation::AtomicGroupRelease { record, nominal } => {
-                self.emit_atomic_group_call(result, *record, *nominal, false)
+                self.emit_atomic_group_release(result, *record, *nominal)
             }
             IrOperation::TableHoldRead { record } => {
                 self.emit_table_hold_call(result, *record, "wf__table_hold_read")
@@ -2967,9 +3040,6 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                 limit,
                 set,
             } => self.emit_keyed_table_scan_within(result, [*table, *cursor, *count, *limit, *set]),
-            IrOperation::ConcurrentHashMapClear { table } => {
-                self.emit_keyed_table_clear(result, *table)
-            }
             IrOperation::TableLockEntry {
                 record,
                 table,
@@ -2977,6 +3047,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                 read,
                 inserts,
                 stable_absence,
+                first,
             } => self.emit_table_lock_entry(
                 result,
                 *record,
@@ -2985,13 +3056,43 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                 *read,
                 *inserts,
                 *stable_absence,
+                *first,
             ),
             IrOperation::TableEntrySlot { nominal, record } => {
                 self.emit_table_entry_slot(result, *nominal, *record)
             }
             IrOperation::TableUnlockEntry {
-                nominal, record, ..
-            } => self.emit_table_unlock_entry(result, *nominal, *record),
+                nominal,
+                record,
+                wrote,
+                ..
+            } => self.emit_table_unlock_entry(result, *nominal, *record, *wrote),
+            IrOperation::MapNew { nominal, capacity } => {
+                self.emit_map_new(result, ty, *nominal, *capacity)
+            }
+            IrOperation::MapOwnEntry {
+                nominal,
+                table,
+                key,
+                access,
+            } => self.emit_map_own_entry(result, *nominal, *table, *key, *access),
+            IrOperation::MapOwnEntries {
+                table, set, access, ..
+            } => self.emit_map_own_entries(result, ty, *table, *set, *access),
+            IrOperation::MapSettle { table } => self.emit_map_settle(result, *table),
+            IrOperation::MapTakeContents { table } => {
+                self.emit_map_take_contents(result, ty, *table)
+            }
+            IrOperation::MapClear { table } => self.emit_map_clear(result, *table),
+            IrOperation::StatementOpen { record } => {
+                self.emit_statement_clears(result, *record, None)
+            }
+            IrOperation::StatementBegin { record } => {
+                self.emit_statement_clears(result, *record, Some("wf__statement_begin"))
+            }
+            IrOperation::StatementEnd { record } => {
+                self.emit_statement_clears(result, *record, Some("wf__statement_end"))
+            }
             IrOperation::TableHeldEntry {
                 nominal,
                 table,
@@ -2999,44 +3100,34 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                 write,
             } => self.emit_table_held_entry(result, *nominal, *table, *key, *write),
             IrOperation::TableHeldEntries {
-                table,
-                set,
-                record,
-                read_record,
-                ..
-            } => self.emit_table_held_entries(result, *table, *set, *record, *read_record),
+                table, set, write, ..
+            } => self.emit_table_held_entries(result, ty, *table, *set, *write),
+            IrOperation::EntriesSlot { entries, offset } => {
+                self.emit_entries_slot(result, ty, *entries, *offset)
+            }
+            IrOperation::EntriesCount { entries } => {
+                let word = IrType::Integer {
+                    width: 64,
+                    signed: false,
+                };
+                self.emit_entries_word(result, ty, *entries, word, 2)
+            }
+            IrOperation::EntriesSet { entries } => {
+                let set = IrType::Address(IrAddressed::KeySet);
+                self.emit_entries_word(result, ty, *entries, set, 3)
+            }
             IrOperation::TableHoldBegin { record, table } => {
                 self.emit_table_hold_begin(result, *record, *table)
-            }
-            IrOperation::TableHoldKey { record, key } => {
-                self.emit_table_hold_key(result, *record, *key)
-            }
-            IrOperation::TableHoldKeys { record, set } => {
-                self.emit_table_hold_keys(result, *record, *set)
             }
             IrOperation::TableHoldWhole { record } => {
                 self.emit_table_hold_call(result, *record, "wf__table_hold_whole")
             }
-            IrOperation::TableHoldTake { record } => {
-                self.emit_table_hold_call(result, *record, "wf__table_hold_take")
+            IrOperation::TableHoldTake { record, first } => {
+                self.emit_table_hold_take(result, *record, *first)
             }
-            IrOperation::TableHoldSlot {
-                nominal,
-                record,
-                position,
-            } => self.emit_table_hold_slot(result, *nominal, *record, *position),
-            IrOperation::TableHoldRelease { nominal, record } => {
-                self.emit_table_hold_release(result, *nominal, *record)
+            IrOperation::TableHoldRelease { nominal, record, wrote } => {
+                self.emit_table_hold_release(result, *nominal, *record, *wrote)
             }
-            IrOperation::EntriesRecord { record, .. } => {
-                self.emit_keyed_entries_record(result, *record)
-            }
-            IrOperation::EntriesFill {
-                entries,
-                hold,
-                position,
-                set,
-            } => self.emit_keyed_entries_fill(result, *entries, *hold, *position, *set),
             IrOperation::KeySetNew { capacity } => self.emit_key_set_new(result, ty, *capacity),
             IrOperation::KeySetInsert { set, key } => self.emit_key_set_insert(result, *set, *key),
             IrOperation::KeySetBytes { set } => self.emit_key_set_bytes(result, *set),
@@ -3055,9 +3146,6 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                 self.emit_watch_call(result, *record, Some(*table), "wf__watch_table")
             }
             IrOperation::WatchPark { record, .. } => self.emit_watch_park(result, *record),
-            IrOperation::BoxTake { nominal, value } => {
-                self.emit_box_take(result, ty, *nominal, *value)
-            }
             IrOperation::BoxDeref { nominal, value } => {
                 self.emit_box_deref(result, ty, *nominal, *value)
             }
@@ -3098,6 +3186,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             IrOperation::AddressOf { value, referent } => {
                 self.emit_address_of(result, ty, *value, *referent)
             }
+            IrOperation::UnusedReference => self.emit_unused_reference(result, ty),
             IrOperation::ConstantAddress { constant } => {
                 let global = self
                     .program
@@ -3301,6 +3390,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
         enum_type: IrEnumType,
     ) -> Result<(String, String), BackendFailure> {
         match enum_type {
+            IrEnumType::Source(_) => Err(BackendFailure::InvalidIr),
             IrEnumType::Bool => {
                 if self.value_type(scrutinee) != Some(IrType::Bool) {
                     return Err(BackendFailure::InvalidIr);
@@ -3325,15 +3415,12 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                 };
                 let tag_only = data.is_tag_only_enum();
                 let tag_ty = enum_tag_type(data)?;
-                let enum_llvm = self
-                    .output
-                    .type_name(self.program, IrType::Nominal(nominal))?;
                 if !addressed {
                     if tag_only {
                         return Ok((self.value_name(scrutinee), tag_ty));
                     }
                     // A memory-only scrutinee stays in its slot
-                    // (compiler/payload-enum-layout); its tag is field 0 in
+                    // (`memory_only`); its tag is field 0 in
                     // every enum layout.
                     if self.is_memory_only(IrType::Nominal(nominal))? {
                         let address = self.value_place(scrutinee)?;
@@ -3344,6 +3431,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                             .map_err(|_| BackendFailure::TextEmission)?;
                         return Ok((format!("%{temporary}"), tag_ty));
                     }
+                    let enum_llvm = self.first_class_type_name(IrType::Nominal(nominal))?;
                     let temporary = self.next_temporary()?;
                     writeln!(
                         self.output,
@@ -3383,7 +3471,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
     /// Validate the checked release and capture only content it actually
     /// reads. In particular, a no-op owner node requires no aggregate load.
     ///
-    /// A memory-only subject (compiler/payload-enum-layout) is released from
+    /// A memory-only subject (`memory_only`) is released from
     /// its address instead of a loaded snapshot. That address is a frame
     /// slot, or a place the checker names on its own inside a single-drop
     /// group, and no release of a group writes frame storage, so the
@@ -3439,7 +3527,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             IrDropSubject::Place(address) => {
                 let snapshot = format!("%{}", self.next_temporary()?);
                 {
-                    let emitted_type_0 = self.output.type_name(self.program, drop.ty())?;
+                    let emitted_type_0 = self.first_class_type_name(drop.ty())?;
                     writeln!(
                         self.output,
                         "  {snapshot} = load {}, ptr {}",
@@ -3465,6 +3553,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             if let Some(operand) = snapshot {
                 emit_cleanup(
                     self.program,
+                    self.cleanup,
                     &mut self.output,
                     &mut self.temporary,
                     drop.ty(),
@@ -3620,11 +3709,13 @@ pub(super) fn llvm_type_with_references(
         IrType::Range { .. } => Ok("{ ptr, i64 }".to_owned()),
         IrType::Run { .. } => Ok("{ ptr, i64, i64 }".to_owned()),
         // [SHARE-1] a key set is its count, its one measure, and a pointer to
-        // the runtime's store; the entries an entry binding names are the
-        // statement's record of its hold, the set's first position in it and
-        // the set's count [SHARE-2].
+        // the runtime's store.
         IrType::KeySet => Ok("{ i64, ptr }".to_owned()),
-        IrType::Entries { .. } => Ok("{ ptr, i64, i64 }".to_owned()),
+        // [SHARE-2] a reference to entries is where they are held, the
+        // position of the set's first there, their count and their key set;
+        // the entries themselves are no value.
+        IrType::EntriesReference { .. } => Ok("{ ptr, i64, i64, ptr }".to_owned()),
+        IrType::Entries { .. } => Err(BackendFailure::InvalidIr),
         // compiler/storage-representation: a runtime-capacity `Array<T>` is
         // one block `[len | elements]`, header first, exactly as a boxed
         // window block is. An `Array`'s `len` equals its `cap` [WIN-1], so
@@ -3691,6 +3782,7 @@ pub(super) fn llvm_type_with_references(
             })
         }
         IrType::Address(_) | IrType::RuntimeBoxPayload { .. } => Ok("ptr".to_owned()),
+        IrType::Checked(_) => Err(BackendFailure::InvalidIr),
         IrType::Nominal(id) => {
             let nominal = program.nominal(id).ok_or(BackendFailure::InvalidIr)?;
             if matches!(

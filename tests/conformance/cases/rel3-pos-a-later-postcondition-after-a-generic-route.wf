@@ -1,0 +1,25 @@
+enum Holder<T: copy> {
+  Held(data: T);
+}
+
+fn need_equal(left: u64, right: u64) -> result: unit pure contract {
+  requires left == right;
+} {
+  return unit;
+}
+
+fn bump<T: copy>(value: T, count: &u64) -> result: Holder<T> writes(count) contract {
+  requires count^ < 100_u64;
+  ensures when Held(data: payload): payload == payload;
+  ensures count^ == entry(count)^ + 1_u64;
+} {
+  set count^ = count^ + 1_u64;
+  return Holder<T>::Held(data: value);
+}
+
+fn probe(flag: Bool) -> result: unit pure {
+  let count = 5_u64;
+  let made = bump::<Bool>(value: flag, count: &count);
+  need_equal(left: count, right: 6_u64);
+  return unit;
+}

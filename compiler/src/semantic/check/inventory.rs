@@ -8,9 +8,9 @@ use std::collections::HashSet;
 
 use super::generics::{GenericArgument, GenericSubstitution};
 use super::{
-    CheckContext, CheckStop, CheckedFunctionInventory, CheckedNominalKind, CheckedShared,
-    CheckedType, Checker, FunctionId, FunctionSignature, NominalId, TypeContext,
+    CheckContext, CheckStop, CheckedFunctionInventory, CheckedNominalKind, CheckedType, Checker, FunctionId, FunctionSignature, NominalId, TypeContext,
 };
+use crate::semantic::model::CheckedShared;
 use crate::SemanticCompilerFailure;
 
 #[derive(Clone, Default)]
@@ -153,7 +153,7 @@ impl TypeContext<'_> {
                 .flat_map(|variant| &variant.fields)
                 .map(|field| field.ty)
                 .collect(),
-            CheckedNominalKind::Box { referent, .. } => vec![*referent],
+            CheckedNominalKind::Box { content, .. } => vec![content.read()],
             // The state is released through the handle's last release, so its
             // type is live wherever a handle's is, and a map's entries are
             // released as their `Option<V>` [SHARE-1].
@@ -192,15 +192,35 @@ impl TypeContext<'_> {
         &mut self,
         substitution: &GenericSubstitution,
     ) -> Result<(), CheckStop> {
-        for (_, argument) in substitution.entries() {
+        self.activate_arguments(substitution.entries().iter().map(|(_, argument)| *argument))
+    }
+
+    /// Activates each type the arguments name, below their functions too, a
+    /// function named by several others once.
+    pub(super) fn activate_arguments(
+        &mut self,
+        arguments: impl IntoIterator<Item = GenericArgument>,
+    ) -> Result<(), CheckStop> {
+        self.activate_unseen(arguments, &mut HashSet::new())
+    }
+
+    fn activate_unseen(
+        &mut self,
+        arguments: impl IntoIterator<Item = GenericArgument>,
+        seen: &mut HashSet<super::behavior::FunctionReferenceId>,
+    ) -> Result<(), CheckStop> {
+        for argument in arguments {
             match argument {
-                GenericArgument::Type(ty) => self.activate_type(*ty)?,
+                GenericArgument::Type(ty) => self.activate_type(ty)?,
                 GenericArgument::Function(super::behavior::FunctionArgument::Source {
                     reference,
                     ..
                 }) => {
-                    let reference = self.function_reference(*reference)?;
-                    self.activate_substitution(&reference.substitution)?;
+                    if seen.insert(reference) {
+                        let below = self.function_reference(reference)?.substitution;
+                        let below = below.entries().iter().map(|(_, argument)| *argument).collect::<Vec<_>>();
+                        self.activate_unseen(below, seen)?;
+                    }
                 }
                 GenericArgument::Const(_)
                 | GenericArgument::Function(super::behavior::FunctionArgument::Parameter(_)) => {}

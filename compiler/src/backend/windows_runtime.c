@@ -43,6 +43,9 @@
 #ifndef FILE_OPEN
 #define FILE_OPEN 0x00000001UL
 #endif
+#ifndef FILE_CREATE
+#define FILE_CREATE 0x00000002UL
+#endif
 #ifndef FILE_DIRECTORY_FILE
 #define FILE_DIRECTORY_FILE 0x00000001UL
 #endif
@@ -910,6 +913,7 @@ int wf__windows_relative_path_valid(
     uint64_t unit_count
 ) {
     uint64_t index;
+    uint64_t start;
     if (unit_count == 0) {
         return 1;
     }
@@ -928,6 +932,19 @@ int wf__windows_relative_path_valid(
     for (index = 0; index < unit_count; ++index) {
         if (text[index] == 0) {
             return 0;
+        }
+    }
+    /* [PRE-2] A component `..` would select the directory above the one the
+     * path is looked up from. Both `/` and `\` separate components. */
+    start = 0;
+    for (index = 0; index <= unit_count; ++index) {
+        if (index == unit_count || text[index] == UINT16_C('/')
+            || text[index] == UINT16_C('\\')) {
+            if (index - start == 2 && text[start] == UINT16_C('.')
+                && text[start + 1] == UINT16_C('.')) {
+                return 0;
+            }
+            start = index + 1;
         }
     }
     return 1;
@@ -1544,7 +1561,7 @@ done:
     return error;
 }
 
-static int wf_windows_open_at_worker(
+static int wf_windows_open_at_single(
     HANDLE root,
     const char *path,
     int flags,
@@ -1571,6 +1588,7 @@ static int wf_windows_open_at_worker(
     unsigned outcome;
     int descriptor;
     const int host_path = flags == WF_WINDOWS_HOST_PATH;
+    const int create_new = flags == WF_WINDOWS_NO_FOLLOW_CREATE_NEW;
     HANDLE lookup_root = root;
     WCHAR *host_name = NULL;
     (void)mode;
@@ -1582,8 +1600,11 @@ static int wf_windows_open_at_worker(
         *open_outcome = WF_WINDOWS_OPEN_FAILED;
     }
     if (path == NULL || error_code == NULL || open_outcome == NULL
-        || (flags != 0 && flags != WF_WINDOWS_NO_FOLLOW && !host_path)
+        || (flags != 0 && flags != WF_WINDOWS_NO_FOLLOW && !host_path && !create_new)
         || (host_path && create_directory)
+        || (create_new
+            && (create_directory
+                || descriptor_class != WF_WINDOWS_DESCRIPTOR_CLASS_WRITE_FILE))
         || has_mode > 1u || has_mode != 0u
         || expected_kind > WF_WINDOWS_EXPECT_DIRECTORY
         || !wf_windows_handle_valid(root)
@@ -1652,7 +1673,14 @@ static int wf_windows_open_at_worker(
         /* Setting EOF also needs write-data access; append requests name EOF
          * explicitly in the file adapter. */
         desired_access |= FILE_APPEND_DATA | FILE_WRITE_DATA;
-        create_options |= FILE_SYNCHRONOUS_IO_NONALERT | FILE_NON_DIRECTORY_FILE;
+        create_options |= FILE_SYNCHRONOUS_IO_NONALERT;
+        /* FILE_CREATE without FILE_DIRECTORY_FILE always makes a data file,
+         * and a directory at the name must be the existing entry it refuses
+         * as AlreadyExists [PRE-2]; FILE_NON_DIRECTORY_FILE would refuse the
+         * directory first, as a different class. */
+        if (!create_new) {
+            create_options |= FILE_NON_DIRECTORY_FILE;
+        }
     } else if (expected_kind == WF_WINDOWS_EXPECT_REGULAR) {
         desired_access |= FILE_READ_DATA;
     } else if (expected_kind == WF_WINDOWS_EXPECT_DIRECTORY) {
@@ -1667,7 +1695,11 @@ static int wf_windows_open_at_worker(
          * NotDirectory [PRE-2]. */
         create_options |= FILE_DIRECTORY_FILE;
     }
-    if (flags == WF_WINDOWS_NO_FOLLOW) {
+    /* An exclusive create [PRE-2] keeps a reparse point at the name from being
+     * followed as every name's open does, so a link there, dangling or not,
+     * is the existing entry FILE_CREATE refuses with
+     * STATUS_OBJECT_NAME_COLLISION, and its target is never created. */
+    if (flags == WF_WINDOWS_NO_FOLLOW || create_new) {
         create_options |= FILE_OPEN_REPARSE_POINT;
     }
     status = api.create_file(
@@ -1678,7 +1710,8 @@ static int wf_windows_open_at_worker(
         NULL,
         0,
         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-        (create_directory || descriptor_class == WF_WINDOWS_DESCRIPTOR_CLASS_WRITE_FILE)
+        create_new ? FILE_CREATE
+        : (create_directory || descriptor_class == WF_WINDOWS_DESCRIPTOR_CLASS_WRITE_FILE)
             ? FILE_OPEN_IF : FILE_OPEN,
         create_options,
         NULL,
@@ -1786,6 +1819,143 @@ static int wf_windows_open_at_worker(
     }
     *open_outcome = WF_WINDOWS_OPEN_SUCCEEDED;
     return descriptor;
+}
+
+/* [PRE-2] A path of several components that is opened without following a
+ * link (the no-follow flag) is looked up one component at a time, so that no
+ * component follows a reparse point: each component before the last, other
+ * than `.` and an empty one, which select the directory they are looked up in,
+ * is opened as a directory of the one before it with the reparse point itself
+ * as the object opened, and one that is a reparse point ends the open. The
+ * last component is then opened as a name is, from the directory the others
+ * reached, which refuses a reparse point at it. `/` and `\` separate
+ * components, and `relative_path` has already refused a component `..`. A
+ * name, a host path and a directory creation have one component to look up or
+ * follow links by design, and open as they did. */
+static int wf_windows_open_at_worker(
+    HANDLE root,
+    const char *path,
+    int flags,
+    unsigned mode,
+    unsigned has_mode,
+    unsigned expected_kind,
+    unsigned descriptor_class,
+    unsigned create_directory,
+    int *error_code,
+    unsigned *open_outcome
+) {
+    const uint16_t *units = (const uint16_t *)(const void *)path;
+    uint16_t component[WF_WINDOWS_COMPONENT_MAX_BYTES / 2u + 1u];
+    HANDLE current = root;
+    int owned = 0;
+    size_t unit_count = 0;
+    size_t at = 0;
+    size_t scan;
+    int separated = 0;
+    if (path != NULL && flags == WF_WINDOWS_NO_FOLLOW && !create_directory
+        && error_code != NULL && open_outcome != NULL
+        && wf_windows_bounded_wcslen(units, &unit_count)) {
+        for (scan = 0; scan < unit_count; ++scan) {
+            if (wf_windows_path_separator(units[scan])) {
+                separated = 1;
+                break;
+            }
+        }
+    }
+    if (!separated) {
+        return wf_windows_open_at_single(root, path, flags, mode, has_mode,
+            expected_kind, descriptor_class, create_directory, error_code,
+            open_outcome);
+    }
+    *error_code = 0;
+    *open_outcome = WF_WINDOWS_OPEN_FAILED;
+    if (!wf_windows_handle_valid(root)
+        || !wf__windows_relative_path_valid(units, (uint64_t)unit_count)) {
+        *error_code = wf_windows_handle_valid(root)
+            ? ERROR_INVALID_NAME : ERROR_INVALID_HANDLE;
+        wf_windows_record_error((DWORD)*error_code);
+        return -1;
+    }
+    for (;;) {
+        size_t end = at;
+        size_t length;
+        int last;
+        while (end < unit_count && !wf_windows_path_separator(units[end])) {
+            end++;
+        }
+        length = end - at;
+        last = end == unit_count;
+        if (length > WF_WINDOWS_COMPONENT_MAX_BYTES / 2u) {
+            *error_code = ERROR_FILENAME_EXCED_RANGE;
+            wf_windows_record_error(ERROR_FILENAME_EXCED_RANGE);
+            break;
+        }
+        if (length == 0 || (length == 1 && units[at] == UINT16_C('.'))) {
+            if (last) {
+                /* The path ends at a directory it already reached. */
+                if (expected_kind == WF_WINDOWS_EXPECT_REGULAR) {
+                    *open_outcome = WF_WINDOWS_OPEN_IS_DIRECTORY;
+                } else {
+                    *error_code = ERROR_INVALID_NAME;
+                    wf_windows_record_error(ERROR_INVALID_NAME);
+                }
+                break;
+            }
+            at = end + 1;
+            continue;
+        }
+        memcpy(component, units + at, length * sizeof(uint16_t));
+        component[length] = 0;
+        if (last) {
+            int descriptor = wf_windows_open_at_single(current,
+                (const char *)(const void *)component, flags, mode, has_mode,
+                expected_kind, descriptor_class, 0, error_code, open_outcome);
+            if (owned) {
+                wf_windows_open_return_provisional_handle(&current);
+            }
+            return descriptor;
+        }
+        {
+            FILE_ATTRIBUTE_TAG_INFO tag_information;
+            HANDLE next = wf_windows_open_namespace_handle(
+                current, (const char *)(const void *)component,
+                FILE_LIST_DIRECTORY | FILE_TRAVERSE | FILE_READ_ATTRIBUTES
+                    | SYNCHRONIZE,
+                FILE_DIRECTORY_FILE | FILE_OPEN_FOR_BACKUP_INTENT
+                    | FILE_OPEN_REPARSE_POINT,
+                error_code);
+            if (!wf_windows_handle_valid(next)) {
+                wf_windows_record_error((DWORD)*error_code);
+                break;
+            }
+            if (GetFileInformationByHandleEx(
+                    next, FileAttributeTagInfo, &tag_information,
+                    (DWORD)sizeof(tag_information)) == FALSE) {
+                DWORD error = GetLastError();
+                wf_windows_open_return_provisional_handle(&next);
+                *error_code = (int)error;
+                *open_outcome = WF_WINDOWS_OPEN_STATUS_FAILED;
+                wf_windows_record_error(error);
+                break;
+            }
+            if ((tag_information.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)
+                != 0) {
+                wf_windows_open_return_provisional_handle(&next);
+                *open_outcome = WF_WINDOWS_OPEN_OTHER_KIND;
+                break;
+            }
+            if (owned) {
+                wf_windows_open_return_provisional_handle(&current);
+            }
+            current = next;
+            owned = 1;
+        }
+        at = end + 1;
+    }
+    if (owned) {
+        wf_windows_open_return_provisional_handle(&current);
+    }
+    return -1;
 }
 
 int wf__windows_completion_file_open_at_worker(

@@ -1,0 +1,27 @@
+public struct Inner {
+  public a: u64;
+}
+
+public struct Outer {
+  public inner: Inner;
+}
+
+public fn chained(s: Outer) -> r: unit pure contract {
+  define t = s;
+  define u = t.inner;
+  requires u.a < 10_u64;
+} doc "Carries a contract.";
+
+public fn indexed(a: Array<u64, 4>) -> r: unit pure contract {
+  define t = a;
+  requires forall low(k in 0_u64..4_u64): t[k] < 10_u64;
+} doc "Carries a contract.";
+
+public fn ordered(n: &[u8]) -> r: unit pure contract {
+  requires forall sorted(i in 0_u64..n^.len, j in 0_u64..i): n^[j] <= n^[i];
+} doc "Carries a contract.";
+
+public fn routed(m: u64) -> r: Option<u64> pure contract {
+  ensures when Some(value: v): v <= m;
+  ensures when Some(value: w): w <= w;
+} doc "Carries a contract.";

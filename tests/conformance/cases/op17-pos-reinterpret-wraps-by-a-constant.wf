@@ -1,0 +1,18 @@
+fn shifted(narrow: i8, wide: u8) -> result: unit pure contract {
+  requires cvt::<u8, i16>(wide) == cvt::<i8, i16>(narrow) + 256_i16;
+} {
+  return unit;
+}
+
+fn probe(x: i8) -> result: unit pure contract {
+  requires x <= -1_i8;
+} {
+  doc "The reinterpret row's fact for a negative operand and an unsigned destination is the exact relation r == a + 2^K, not only an interval.";
+  let bits = reinterpret::<i8, u8>(x);
+  shifted(narrow: x, wide: bits);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -4,9 +4,10 @@
 //! the same bytes `runner.py` reads rather than a Rust-side copy of the
 //! corpus. This closed manifest format needs no additional parser dependency: it
 //! reads exactly the closed value set one manifest line uses — object, array,
-//! string, unsigned integer, and `true` — and refuses everything else instead
-//! of guessing. A manifest line the reader cannot read is a corpus defect the
-//! adapter must report, never silently skip.
+//! string, unsigned integer, and `true` —
+//! and refuses everything else instead of guessing. A manifest line the reader
+//! cannot read is a corpus defect the adapter must report, never silently
+//! skip.
 
 use std::collections::BTreeMap;
 
@@ -113,14 +114,11 @@ impl Reader<'_> {
             b'{' => self.object(),
             b'[' => self.array(),
             b'"' => self.string().map(Value::String),
-            b't' => {
-                if self.bytes[self.cursor..].starts_with(b"true") {
-                    self.cursor += 4;
-                    Ok(Value::True)
-                } else {
-                    Err(format!("unknown literal at offset {}", self.cursor))
-                }
+            b't' if self.bytes[self.cursor..].starts_with(b"true") => {
+                self.cursor += 4;
+                Ok(Value::True)
             }
+            b't' => Err(format!("unknown literal at offset {}", self.cursor)),
             byte if byte.is_ascii_digit() => self.integer(),
             byte => Err(format!(
                 "unsupported value {:?} at offset {}",

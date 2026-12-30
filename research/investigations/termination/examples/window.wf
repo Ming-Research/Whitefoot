@@ -1,0 +1,45 @@
+enum BranchTree {
+  Leaf();
+  Branch(children: Slots<Box<BranchTree>, 2>);
+}
+
+fn boxed_tip() -> result: Box<BranchTree> pure {
+  let node = BranchTree::Leaf();
+  return box_new::<BranchTree>(value: move node);
+}
+
+fn count_owned(tree: Box<BranchTree>) -> result: u64 pure {
+  let node = move tree.inner;
+  match move node {
+    Leaf() => {
+      return 1_u64;
+    }
+    Branch(children: entries) => {
+      let count = 0_u64;
+      loop @remove {
+        if entries.len == 0_u64 {
+          break @remove;
+        }
+        let child = take_back(window: &entries);
+        let leaves = count_owned(tree: move child);
+        set count = count +wrap leaves;
+      }
+      return count;
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let entries = slots_new::<Box<BranchTree>, 2>();
+  let left = boxed_tip();
+  let right = boxed_tip();
+  place_back(window: &entries, value: move left);
+  place_back(window: &entries, value: move right);
+  let node = BranchTree::Branch(children: move entries);
+  let tree = box_new::<BranchTree>(value: move node);
+  let count = count_owned(tree: move tree);
+  if count != 2_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}

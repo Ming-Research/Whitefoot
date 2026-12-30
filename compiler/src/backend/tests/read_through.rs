@@ -596,7 +596,7 @@ fn main() -> status: std::process::ExitStatus pure {
         let IrOperation::SliceRange { slice, .. } = definition(name) else {
             panic!("the constant name must be a sliced range");
         };
-        let IrOperation::SliceFromRun { run } = definition(*slice) else {
+        let IrOperation::SliceFromRun { run, .. } = definition(*slice) else {
             panic!("the constant array must form the range");
         };
         assert!(matches!(

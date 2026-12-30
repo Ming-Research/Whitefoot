@@ -2,7 +2,7 @@
 //!
 //! The shape is header-first `[len | elements]` storage
 //! (compiler/storage-representation): positive capacity owns one allocation;
-//! capacity zero shares the immutable empty header [STOR-1, STOR-3].
+//! capacity zero shares the immutable empty header [TYPE-12, STOR-3].
 //! The cell pointer *is* the block pointer, and every element
 //! address is one `inbounds` step past the header. An `Array`'s `len` equals
 //! its `cap` [WIN-1], so the one runtime number is stored once, exactly as a
@@ -242,12 +242,6 @@ writeln!(self.output, "  %{pointer} = getelementptr inbounds {}, ptr {address}, 
         length: IrValueId,
         stored: Option<IrValueId>,
     ) -> Result<(), BackendFailure> {
-        let element_type = self.output.type_name(
-            self.program,
-            self.program
-                .element(element)
-                .ok_or(BackendFailure::InvalidIr)?,
-        )?;
         let stride = self.buffer_element_stride(element)?;
         let header = self.buffer_header_size(block)?;
         let nonnull = self.next_temporary()?;
@@ -310,11 +304,11 @@ writeln!(self.output, "  %{pointer} = getelementptr inbounds {}, ptr {address}, 
         if let Some(value) = stored {
             self.store_value_at(value, &element_pointer)?;
         } else {
-            writeln!(
-                self.output,
-                "  store {element_type} zeroinitializer, ptr {element_pointer}"
-            )
-            .map_err(|_| BackendFailure::TextEmission)?;
+            let element = self
+                .program
+                .element(element)
+                .ok_or(BackendFailure::InvalidIr)?;
+            self.zero_value_at(element, &element_pointer)?;
         }
         {
             write!(
@@ -332,69 +326,6 @@ writeln!(self.output, "  %{pointer} = getelementptr inbounds {}, ptr {address}, 
             )?;
             Ok::<_, BackendFailure>(())
         }
-    }
-
-    /// [MSR-1] the one measure of a runtime-capacity `Array<T>`: the `len`
-    /// word at the head of its block.
-    pub(super) fn emit_buffer_length(
-        &mut self,
-        result: IrValueId,
-        ty: IrType,
-        buffer: IrValueId,
-    ) -> Result<(), BackendFailure> {
-        if ty
-            != (IrType::Integer {
-                width: 64,
-                signed: false,
-            })
-        {
-            return Err(BackendFailure::InvalidIr);
-        }
-        let (block, _) = self.buffer_block(buffer)?;
-        let address = self.value_name(buffer);
-        let length_address = self.aggregate_field_pointer(block, &address, LENGTH_FIELD)?;
-        writeln!(
-            self.output,
-            "  {} = load i64, ptr {length_address}{}",
-            self.value_name(result),
-            storage_alias::Role::ArrayLen.attachment(),
-        )
-        .map_err(|_| BackendFailure::TextEmission)
-    }
-
-    /// Emits a discharged source subscript read [OP-4]: the checker derived
-    /// the bounds obligation, so no compare, branch, or trap is emitted in
-    /// any build mode, and the element address is one `inbounds` step into
-    /// the block.
-    pub(super) fn emit_buffer_index(
-        &mut self,
-        result: IrValueId,
-        ty: IrType,
-        buffer: IrValueId,
-        offset: IrValueId,
-        target_domain: IrTargetDomainObligation,
-    ) -> Result<(), BackendFailure> {
-        if target_domain != IrTargetDomainObligation::ElementAddress {
-            return Err(BackendFailure::InvalidIr);
-        }
-        let (block, element) = self.buffer_block(buffer)?;
-        if self
-            .program
-            .element(element)
-            .ok_or(BackendFailure::InvalidIr)?
-            != ty
-            || self.value_type(offset)
-                != Some(IrType::Integer {
-                    width: 64,
-                    signed: false,
-                })
-        {
-            return Err(BackendFailure::InvalidIr);
-        }
-        let address = self.value_name(buffer);
-        let index = self.value_name(offset);
-        let element_pointer = self.buffer_element_pointer(block, &address, &index)?;
-        self.load_place_result(result, ty, &element_pointer)
     }
 
     /// Emits the proof-preserving wide probe: how many upcoming byte-walk

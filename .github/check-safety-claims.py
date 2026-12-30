@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check docs/safety-claims.md against the specification and the conformance manifest.
+"""Check docs/safety-claims.md against the specification, the conformance manifest and its annotations.
 
 The page names, per safety claim, the specification rules the claim rests on
 and the conformance cases that check them. A green run says:
@@ -8,8 +8,9 @@ and the conformance cases that check them. A green run says:
 - every case a row names is in the manifest, cites the row's rule, and has the
   verdict the column promises (a rejecting case declares a rejection citing the
   rule; an accepting case declares accept or run);
-- every "other evidence" key is the `covered_by` of the manifest annotation of
-  that rule, and every test file named beside it exists and contains the rule ID;
+- every "other evidence" key is the `covered_by` of that rule's coverage
+  annotation in tests/conformance/annotations.jsonl, and every test file named
+  beside it exists and contains the rule ID;
 - every claim named in CLAIMS has rows, a rejecting case and an accepting case;
 - every table has the header the page uses;
 - every limit named in NOT_CLAIMED has a row citing its rule, and every
@@ -35,7 +36,11 @@ import unittest
 
 PAGE = "docs/safety-claims.md"
 MANIFEST = "tests/conformance/manifest.jsonl"
-SPEC = "spec/kernel-spec.md"
+ANNOTATIONS = "tests/conformance/annotations.jsonl"
+# The active specification's files, the core and then its appendix; its text
+# is their bytes in this order.
+SPEC = ("spec/kernel-spec.md", "spec/kernel-appendix.md")
+SPEC_NAME = " + ".join(SPEC)
 MAKEFILE = "Makefile"
 DRIVER = "compiler/src/bin/whitefootc.rs"
 BACKEND = "compiler/src/backend"
@@ -52,9 +57,9 @@ CLAIMS = (
 # The limits the page must state, each as the topic cell of a Not claimed row
 # and the rule whose text it quotes.
 NOT_CLAIMED = {
-    "Freedom from race conditions in general": "CAP-1",
+    "Freedom from race conditions in general": "SAFE-3",
     "Termination": "EFF-3",
-    "Freedom from deadlock": "WAIT-2",
+    "Freedom from deadlock": "EXEC-8",
     "Resource availability": "SCOPE-3",
     "Freedom from undefined behavior if the trusted base is wrong": "SCOPE-3",
 }
@@ -89,7 +94,8 @@ def spec_rules(text):
 
 
 def manifest_records(text):
-    cases, annotations = {}, {}
+    """The cases of manifest.jsonl, keyed by id."""
+    cases = {}
     for line in text.splitlines():
         line = line.strip()
         if not line or line.startswith("#"):
@@ -97,9 +103,19 @@ def manifest_records(text):
         record = json.loads(line)
         if "id" in record:
             cases[record["id"]] = record
-        else:
-            annotations[record["rule"]] = record
-    return cases, annotations
+    return cases
+
+
+def annotation_records(text):
+    """The coverage annotations of annotations.jsonl, keyed by rule."""
+    annotations = {}
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        record = json.loads(line)
+        annotations[record["rule"]] = record
+    return annotations
 
 
 def table_cells(line):
@@ -162,8 +178,9 @@ def claim_findings(root):
         findings.append(f"{PAGE}:{number}: {message}")
 
     page = (root / PAGE).read_text()
-    rules = spec_rules((root / SPEC).read_text())
-    cases, annotations = manifest_records((root / MANIFEST).read_text())
+    rules = spec_rules("".join((root / part).read_text() for part in SPEC))
+    cases = manifest_records((root / MANIFEST).read_text())
+    annotations = annotation_records((root / ANNOTATIONS).read_text())
     makefile = (root / MAKEFILE).read_text()
     claims, headings, not_claimed, make_targets, problems = parse_page(page)
 
@@ -190,7 +207,7 @@ def claim_findings(root):
                 continue
             rule = named[1]
             if rule not in rules:
-                add(number, f"{rule} is not defined in {SPEC}")
+                add(number, f"{rule} is not defined in {SPEC_NAME}")
                 continue
             rejects, accepts, others = (CODE.findall(cell) for cell in cells[2:5])
             if not (rejects or accepts or others):
@@ -227,7 +244,7 @@ def claim_findings(root):
                 annotation = annotations.get(rule)
                 if annotation is None or annotation.get("covered_by") != key:
                     found = annotation.get("covered_by") if annotation else "no annotation"
-                    add(number, f"{rule}: other evidence '{key}' does not match the manifest annotation ({found})")
+                    add(number, f"{rule}: other evidence '{key}' does not match the coverage annotation ({found})")
                 for path in tests:
                     test = root / path
                     if not test.is_file():
@@ -252,7 +269,7 @@ def claim_findings(root):
         rule = named[1]
         stated.add((cells[0], rule))
         if rule not in rules:
-            add(number, f"{rule} is not defined in {SPEC}")
+            add(number, f"{rule} is not defined in {SPEC_NAME}")
         elif " ".join(quote[1].split()) not in rules[rule]:
             add(number, f"the quotation does not occur verbatim in {rule}")
     for topic, rule in NOT_CLAIMED.items():
@@ -363,11 +380,13 @@ the bound i < len.
 
 [OWN-1] Every value has exactly one owner.
 
-[CAP-1] The data-race guarantee does not exclude general race conditions.
+[CAP-1] The kernel defines no capability category.
+
+[SAFE-3] No execution has a race, which does not exclude general race conditions.
 
 [EFF-3] The spelling pure does not promise termination.
 
-[WAIT-2] A deadlocked execution takes no further step.
+[EXEC-8] A deadlocked execution takes no further step.
 """
 
 MANIFEST_FIXTURE = "\n".join([
@@ -380,6 +399,10 @@ MANIFEST_FIXTURE = "\n".join([
                 "status": "runnable", "doc": "x"}),
     json.dumps({"id": "own1-run", "rules": ["OWN-1"], "expect": {"kind": "run", "exit": 0},
                 "status": "runnable", "doc": "x"}),
+]) + "\n"
+
+ANNOTATIONS_FIXTURE = "\n".join([
+    "# fixture",
     json.dumps({"rule": "CAP-1", "covered_by": "ownership-tests", "reason": "x"}),
 ]) + "\n"
 
@@ -427,12 +450,15 @@ MAKEFILE_FIXTURE = "conformance-run:\n\t@true\n"
 
 
 class ClaimTests(unittest.TestCase):
-    def fixture(self, page=None, manifest=None, spec=None, makefile=None, files=None):
+    def fixture(self, page=None, manifest=None, spec=None, makefile=None, files=None, appendix="",
+                annotations=None):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         root = Path(temporary.name)
         for name, text in ((PAGE, page or page_fixture()), (MANIFEST, manifest or MANIFEST_FIXTURE),
-                           (SPEC, spec or SPEC_FIXTURE), (MAKEFILE, makefile or MAKEFILE_FIXTURE),
+                           (ANNOTATIONS, ANNOTATIONS_FIXTURE if annotations is None else annotations),
+                           (SPEC[0], spec or SPEC_FIXTURE), (SPEC[1], appendix),
+                           (MAKEFILE, makefile or MAKEFILE_FIXTURE),
                            *(FIXTURE_FILES if files is None else files).items()):
             path = root / name
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -501,8 +527,8 @@ class ClaimTests(unittest.TestCase):
         self.assertTrue(any("CAP-1 names no case and no other evidence" in f for f in findings), findings)
 
     def test_annotation_changes(self):
-        manifest = MANIFEST_FIXTURE.replace("ownership-tests", "renamed")
-        self.assertOne(self.findings(manifest=manifest), "'ownership-tests' does not match")
+        annotations = ANNOTATIONS_FIXTURE.replace("ownership-tests", "renamed")
+        self.assertOne(self.findings(annotations=annotations), "'ownership-tests' does not match")
 
     def test_missing_claim_heading(self):
         page = page_fixture().replace("### No data races", "### Data races")
@@ -517,19 +543,30 @@ class ClaimTests(unittest.TestCase):
         spec = SPEC_FIXTURE.replace("leaves resource availability", "leaves\nresource  availability")
         self.assertEqual(self.findings(spec=spec), [])
 
+    def test_rule_the_appendix_defines_resolves(self):
+        # The specification is the core followed by its appendix, so a row may
+        # cite a rule only the appendix defines, and one neither defines fails.
+        block = "[OP-4] A subscript carries\nthe bound i < len.\n\n"
+        self.assertIn(block, SPEC_FIXTURE)
+        core = SPEC_FIXTURE.replace(block, "")
+        self.assertEqual(self.findings(spec=core, appendix="# Kernel Specification Appendices\n\n" + block), [])
+        findings = self.findings(spec=core)
+        self.assertTrue(any("OP-4 is not defined in" in finding for finding in findings), findings)
+
     def test_missing_make_target(self):
         self.assertOne(self.findings(makefile="other:\n"), "`make conformance-run` is not a Makefile target")
 
     def test_real_page_goes_red_when_a_cited_case_changes(self):
         real = Path(__file__).resolve().parent.parent
-        page, manifest, spec, makefile = (
-            (real / name).read_text() for name in (PAGE, MANIFEST, SPEC, MAKEFILE))
+        page, manifest, annotations, spec, appendix, makefile = (
+            (real / name).read_text() for name in (PAGE, MANIFEST, ANNOTATIONS, *SPEC, MAKEFILE))
         claims = parse_page(page).claims
         rows = [cells for entries in claims.values() for _, cells in entries]
         tests = {path: (real / path).read_text(errors="replace")
                  for cells in rows for path in CODE.findall(cells[4])[1:]}
         self.assertTrue(tests)
-        self.assertEqual(claim_findings(self.fixture(page, manifest, spec, makefile, tests)), [])
+        self.assertEqual(claim_findings(self.fixture(page, manifest, spec, makefile, tests, appendix,
+                                                     annotations=annotations)), [])
         row = next(cells for cells in rows if CODE.findall(cells[3]))
         rule, case_id = CODE.fullmatch(row[0])[1], CODE.findall(row[3])[0]
         changed = []
@@ -539,7 +576,8 @@ class ClaimTests(unittest.TestCase):
                 record["rules"] = [other for other in record["rules"] if base_rule(other) != rule] or ["SCOPE-2"]
                 line = json.dumps(record)
             changed.append(line)
-        findings = claim_findings(self.fixture(page, "\n".join(changed) + "\n", spec, makefile, tests))
+        findings = claim_findings(self.fixture(page, "\n".join(changed) + "\n", spec, makefile, tests, appendix,
+                                               annotations=annotations))
         self.assertTrue(any(f"{case_id} no longer cites {rule}" in f for f in findings), findings)
 
     def test_deleted_table_header(self):
@@ -576,7 +614,7 @@ class ClaimTests(unittest.TestCase):
     def test_rule_without_an_annotation(self):
         page = page_fixture({"No data races": [("OWN-1", "`own1-neg`", "`own1-run`", ""),
                                                ("OP-4", "", "", "`ownership-tests`")]})
-        self.assertOne(self.findings(page=page), "OP-4: other evidence 'ownership-tests' does not match the manifest annotation (no annotation)")
+        self.assertOne(self.findings(page=page), "OP-4: other evidence 'ownership-tests' does not match the coverage annotation (no annotation)")
 
     def test_other_evidence_file_is_missing(self):
         self.assertOne(self.findings(files={}), "test file tests/ownership.rs does not exist")
@@ -588,7 +626,7 @@ class ClaimTests(unittest.TestCase):
     def test_missing_limit(self):
         page = page_fixture()
         page = "\n".join(line for line in page.splitlines() if not line.startswith("| Freedom from deadlock"))
-        self.assertOne(self.findings(page=page), "no row 'Freedom from deadlock' citing WAIT-2")
+        self.assertOne(self.findings(page=page), "no row 'Freedom from deadlock' citing EXEC-8")
 
     def test_limit_cites_another_rule(self):
         page = page_fixture().replace("“does not promise termination” | `EFF-3`", "“does not promise termination” | `CAP-1`")

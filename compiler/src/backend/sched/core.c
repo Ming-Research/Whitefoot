@@ -317,7 +317,13 @@ struct wf__par_slot {
     struct wf__par_lane *waiter;
     struct wf__par_lane *home;
     int next_free;
+    /* The publisher's statement, for the thread that runs the callback. */
+    void **statement;
 };
+
+static _Thread_local void **wf__par_running;
+void **wf__par_statement(void) { return wf__par_running; }
+void wf__par_set_statement(void **statement) { wf__par_running = statement; }
 
 struct wf__par_lane {
     /* Thieves advance top; only this lane's owner writes bottom/free_head.
@@ -918,7 +924,11 @@ static void wf__par_execute(struct wf__par_slot *slot) {
     uint64_t trace_started = wf_prim_monotonic_ns();
     uint64_t trace_elapsed;
 #endif
+    /* A thread that waits inside a statement of its own may run this. */
+    void **running = wf__par_running;
+    wf__par_running = slot->statement;
     slot->run(slot->frame);
+    wf__par_running = running;
 #if defined(WF_PAR_TRACE)
     trace_elapsed = wf_prim_monotonic_ns() - trace_started;
 #endif
@@ -1318,6 +1328,7 @@ void *wf__par_acquire_lane(uint64_t bytes) {
 void wf__par_publish(void *frame, void (*fn)(void *)) {
     struct wf__par_slot *slot = (struct wf__par_slot *)frame;
     slot->run = fn;
+    slot->statement = wf__par_running;
     __atomic_store_n(&slot->state, WF_PAR_SLOT_PENDING, __ATOMIC_RELAXED);
     wf__par_push(slot->home, slot);
 #if defined(WF_PAR_TRACE)

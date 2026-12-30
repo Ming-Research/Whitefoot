@@ -1,0 +1,27 @@
+fn raise(low: u8, level: u8, target: &u8) -> outcome: Result<u8, u8> writes(target) contract {
+  ensures when Ok(value: kept): low < target^;
+} {
+  set target^ = level;
+  if low < level {
+    return Ok<u8, u8>(value: low);
+  }
+  return Err<u8, u8>(error: level);
+}
+
+fn gap(first: u8, second: u8, moved: u8) -> d: u8 pure {
+  doc "raise states x < y only where its result holds Ok; the if lowers x and raises y, which keeps the comparison where it held and gives it nowhere else, so y - x is not derived.";
+  let x = first;
+  let y = 0_u8;
+  let outcome = raise(low: x, level: second, target: &y);
+  if moved == 1_u8 {
+    set x = 0_u8;
+    set y = 255_u8;
+  }
+  let d = y - x;
+  return d;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let d = gap(first: 8_u8, second: 5_u8, moved: 0_u8);
+  return std::process::exit_status(code: d);
+}

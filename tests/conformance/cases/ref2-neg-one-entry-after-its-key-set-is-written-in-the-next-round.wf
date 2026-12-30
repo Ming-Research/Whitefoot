@@ -1,0 +1,26 @@
+const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn call(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: u64 reads(m), writes(keys) {
+  let empty = None<u8>();
+  let slot = &empty;
+  let seen = 0_u64;
+  for @each (i in 0_u64..2_u64) {
+    key_set_insert(keys: keys, key: &names[0_u64..1_u64]);
+    match slot^ {
+      Some(value: byte) => {
+        set seen = 1_u64;
+      }
+      None() => {
+      }
+    }
+    let entries = &m^[keys^];
+    if 0_u64 < entries^.len {
+      set slot = &entries^[0_u64];
+    }
+  }
+  return seen;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

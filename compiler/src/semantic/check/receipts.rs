@@ -1,43 +1,46 @@
-//! [MOD-8, FN-9] proof receipts: the retained outcome of one function's
-//! verified entailment analysis, reused by a later check that would analyze
-//! the same checked function against the same boundaries.
+//! [MOD-8] the keys and spellings of proof receipts: what an accepted check
+//! of one function concluded, kept for a later check that would judge the
+//! same checked function against the same boundaries.
 //!
-//! A function's analysis reads its own checked body and, of every other
-//! entity, only what the entailment context lends it: a callee's projection,
-//! requirements and published postconditions, a nominal's or element's
-//! definition, a constant's value, a contract query's outcome. The key of a
-//! receipt is the canonical text of exactly that: the function's derived
-//! `Debug` rendering and the rendering of every entity it names, closed under
-//! naming. Program-wide dense identities are spelled by stable identity
-//! (a symbol, the key resolution minted for a declaration or an item, a
-//! stable type spelling, a node's key relative to its item), and
-//! declarations local to a function are numbered by first appearance, so
-//! adding an unrelated declaration, reordering items or moving a record
-//! renames nothing a key reads. A rendering that names an identity no spelling covers yields no
-//! key, and the function is analyzed as if no receipt existed.
+//! The key of a receipt is the canonical text of exactly what the judgment
+//! reads: the function's derived `Debug` rendering and the rendering of every
+//! entity it names, closed under naming. Program-wide dense identities are
+//! spelled by stable identity (a symbol, the key resolution minted for a
+//! declaration or an item, a stable type spelling, a node's key relative to
+//! its item), and declarations local to a function are numbered by first
+//! appearance. An identity with no name of its own (an interned proof path)
+//! is numbered by first appearance too and expanded where first named to what
+//! it stands for. So adding an unrelated declaration, reordering items,
+//! moving a record or interning other places first renames nothing a key
+//! reads. A rendering that names an identity no spelling covers yields no
+//! key, and the function is judged as if no receipt existed.
 //!
-//! A receipt records only what an accepted analysis concluded and later
-//! stages read: that every judgment held, which postconditions it published
-//! to callers, the body's disposition, each proved allocation ceiling, and
-//! the operation operand intervals the range judgment reads [RANGE-2].
-//! A rejection is never recorded, so a failing function is analyzed afresh
-//! and reported where its current source stands.
+//! A rejection is never recorded, so a failing function is judged afresh and reported where its
+//! current source stands. What each record holds is told where it is made ([`super::receipts`]).
 
-use crate::semantic::check::{AnalysisState, DeclarationInventory, TypeContext};
-use std::collections::{BTreeMap, HashMap, HashSet};
+mod functions;
+mod permissions;
 
-use super::{CheckStop, CheckedFunctionInventory, Checker};
-use crate::semantic::entailment::operation_facts::Interval;
-use crate::semantic::entailment::{
-    DerivationId, EntailmentCallee, FunctionEntailment, FunctionPostconditionProof,
-    PostconditionAggregate, PostconditionSchedule,
-};
-use crate::semantic::model::{
-    CheckedBodyDisposition, CheckedContractQuery, CheckedFunction, CheckedType, IntegerType,
-    NominalId,
-};
-use crate::semantic::postcondition::CheckedPostcondition;
-use crate::{DeclarationId, DeclarationRole};
+pub(super) use functions::{FunctionReceipts, PermissionRecords, Reach};
+pub(super) use permissions::KeptPermissions;
+
+use crate::semantic::check::{DeclarationInventory, TypeContext};
+use std::collections::{HashMap, HashSet};
+
+use super::behavior::contracts::FORMED_APART;
+use super::{CheckStop, Checker};
+use crate::semantic::model::{CheckedConstant, CheckedFunction, CheckedType, NominalId};
+use crate::semantic::place_graph::PlaceId;
+use crate::semantic::places::{CapturedPlaceId, FormalOffsetId};
+use crate::{DeclarationId, DeclarationRole, NodePath};
+
+/// A node as a receipt names it: its item's stable spelling and its path
+/// below that item.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+struct ReceiptNodePath {
+    item: String,
+    components: Vec<u32>,
+}
 
 /// The identifier kinds a checked value's rendering can carry, by the
 /// newtype names their derived `Debug` prints.
@@ -48,7 +51,6 @@ pub(super) enum IdKind {
     Declaration,
     Constant,
     Element,
-    ContractQuery,
     DerivedConst,
     Module,
     FunctionReference,
@@ -56,6 +58,12 @@ pub(super) enum IdKind {
     Source,
     Scope,
     Offset,
+    CapturedPlace,
+    FormalOffset,
+    /// A node of the graph of places references name.
+    Place,
+    /// A formal's contract at one actual, which only the specification's rules keep.
+    FormalContract,
 }
 
 impl IdKind {
@@ -67,7 +75,6 @@ impl IdKind {
             "DeclarationId" => Self::Declaration,
             "CheckedConstantId" => Self::Constant,
             "CheckedElement" => Self::Element,
-            "ContractQueryId" => Self::ContractQuery,
             "DerivedConstId" => Self::DerivedConst,
             "ModuleId" => Self::Module,
             "FunctionReferenceId" => Self::FunctionReference,
@@ -75,6 +82,10 @@ impl IdKind {
             "SourceId" => Self::Source,
             "ScopeId" => Self::Scope,
             "ByteOffset" => Self::Offset,
+            "CapturedPlaceId" => Self::CapturedPlace,
+            "FormalOffsetId" => Self::FormalOffset,
+            "PlaceId" => Self::Place,
+            "FormalContractId" => Self::FormalContract,
             _ => return None,
         })
     }
@@ -91,7 +102,6 @@ fn stable_by_construction(name: &str) -> bool {
             | "GoalId"
             | "DerivationId"
             | "FlowEventId"
-            | "AffineTermId"
             | "BuiltinPreludeId"
             | "ContainerNominalId"
             | "OperationFamilyId"
@@ -203,10 +213,10 @@ impl StableText {
                     continue;
                 }
                 if let Some((value, end)) = parenthesized_number(bytes, index) {
-                    // `CaptureId::Source` carries the node id of its source
-                    // occurrence; no other checked value writes a bare
-                    // number after `Source`.
-                    let kind = if word == "Source" {
+                    // `CaptureId::Source` and `CaptureId::PageExtent` carry
+                    // the node id of a source occurrence; no other checked
+                    // value writes a bare number after either word.
+                    let kind = if word == "Source" || word == "PageExtent" {
                         Some(IdKind::Node)
                     } else {
                         IdKind::program_wide(word)
@@ -283,20 +293,6 @@ impl StableText {
     pub(super) fn named_since(&self, from: usize) -> &[(IdKind, u64)] {
         self.named.get(from..).unwrap_or_default()
     }
-
-    /// The local declarations the key numbered, with their ordinals.
-    pub(super) fn local_declarations(&self) -> Vec<(u64, usize)> {
-        self.locals
-            .iter()
-            .filter(|((kind, _), _)| *kind == IdKind::Declaration)
-            .map(|((_, value), ordinal)| (*value, *ordinal))
-            .collect()
-    }
-
-    /// The finished key text.
-    pub(super) fn into_text(self) -> String {
-        self.text
-    }
 }
 
 /// `(digits)` at `index`: the number and the index after the parenthesis.
@@ -361,131 +357,20 @@ fn node_path(bytes: &[u8], index: usize) -> Option<(Vec<u32>, usize)> {
 /// A store returns only what it was given for exactly the same key; the
 /// driver's implementation is the build cache, whose records are checked
 /// byte for byte against their key.
-pub(crate) trait ProofReceipts {
+pub(crate) trait ProofReceipts: Sync {
     /// The receipt recorded for exactly `key`, when one is present.
     fn load(&self, key: &[u8]) -> Option<Vec<u8>>;
     /// Records the receipt of `key`.
     fn store(&self, key: &[u8], receipt: &[u8]);
+    /// Notes an analysis no receipt stood for, so it ran afresh: one whose
+    /// key had no usable receipt (`keyed`), or one that built no key.
+    fn missed(&self, keyed: bool);
 }
 
-/// What one verified analysis concluded that anything after it reads.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(super) struct ProofReceipt {
-    /// The body's disposition at entry [ENT-5]: an uninhabited body
-    /// publishes nothing and lowers to an unreachable terminator.
-    pub(super) uninhabited: bool,
-    /// [RANGE-2, ENT-3.S7] operation sites use stable item identities and
-    /// item-relative paths, rebound to the current unit when reused [MOD-8].
-    operation_intervals: BTreeMap<ReceiptNodePath, Option<Vec<Interval>>>,
-}
-
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
-struct ReceiptNodePath {
-    item: String,
-    components: Vec<u32>,
-}
-
-impl ProofReceipt {
-    const HEADER: &'static [u8] = b"proof-receipt 3\n";
-
-    pub(super) fn encode(&self) -> Option<Vec<u8>> {
-        let mut bytes = Self::HEADER.to_vec();
-        bytes.push(u8::from(self.uninhabited));
-        bytes.extend_from_slice(
-            &u32::try_from(self.operation_intervals.len())
-                .ok()?
-                .to_le_bytes(),
-        );
-        for (path, intervals) in &self.operation_intervals {
-            bytes.extend_from_slice(&u32::try_from(path.item.len()).ok()?.to_le_bytes());
-            bytes.extend_from_slice(path.item.as_bytes());
-            bytes.extend_from_slice(&u32::try_from(path.components.len()).ok()?.to_le_bytes());
-            for component in &path.components {
-                bytes.extend_from_slice(&component.to_le_bytes());
-            }
-            match intervals {
-                None => bytes.push(0),
-                Some(intervals) => {
-                    bytes.push(1);
-                    bytes.extend_from_slice(&u32::try_from(intervals.len()).ok()?.to_le_bytes());
-                    for interval in intervals {
-                        bytes.extend_from_slice(&interval.low.to_le_bytes());
-                        bytes.extend_from_slice(&interval.high.to_le_bytes());
-                    }
-                }
-            }
-        }
-        Some(bytes)
-    }
-
-    pub(super) fn decode(bytes: &[u8]) -> Option<Self> {
-        let mut input = ReceiptReader(bytes.strip_prefix(Self::HEADER)?);
-        let uninhabited = match input.take(1)?[0] {
-            0 => false,
-            1 => true,
-            _ => return None,
-        };
-        let mut operation_intervals = BTreeMap::new();
-        for _ in 0..input.u32()? {
-            let item_length = usize::try_from(input.u32()?).ok()?;
-            let item = std::str::from_utf8(input.take(item_length)?)
-                .ok()?
-                .to_owned();
-            let mut components = Vec::new();
-            for _ in 0..input.u32()? {
-                components.push(input.u32()?);
-            }
-            let intervals = match input.take(1)?[0] {
-                0 => None,
-                1 => {
-                    let mut intervals = Vec::new();
-                    for _ in 0..input.u32()? {
-                        let low = i128::from_le_bytes(input.take(16)?.try_into().ok()?);
-                        let high = i128::from_le_bytes(input.take(16)?.try_into().ok()?);
-                        if low > high {
-                            return None;
-                        }
-                        intervals.push(Interval::new(low, high));
-                    }
-                    Some(intervals)
-                }
-                _ => return None,
-            };
-            if operation_intervals
-                .insert(ReceiptNodePath { item, components }, intervals)
-                .is_some()
-            {
-                return None;
-            }
-        }
-        if !input.0.is_empty() {
-            return None;
-        }
-        Some(Self {
-            uninhabited,
-            operation_intervals,
-        })
-    }
-}
-
-struct ReceiptReader<'a>(&'a [u8]);
-
-impl<'a> ReceiptReader<'a> {
-    fn take(&mut self, count: usize) -> Option<&'a [u8]> {
-        let bytes = self.0.get(..count)?;
-        self.0 = self.0.get(count..)?;
-        Some(bytes)
-    }
-
-    fn u32(&mut self) -> Option<u32> {
-        Some(u32::from_le_bytes(self.take(4)?.try_into().ok()?))
-    }
-}
-
-/// An item's key as a receipt spells it: a function's interface
-/// declaration and its definition are two items of one function, and a
-/// receipt spells them alike, since one of them stands for the function in
-/// any one check and a receipt recorded by one check is read by another.
+/// An item's key as a receipt key spells it: a function's interface
+/// declaration and its definition are two items of one function, and a key
+/// spells them alike, since a check resolves a use of the function to either
+/// one and an analysis recorded by one check is read by another.
 fn receipt_item(key: &crate::ItemKey) -> crate::ItemKey {
     match key {
         crate::ItemKey::Declared {
@@ -506,13 +391,23 @@ fn receipt_item(key: &crate::ItemKey) -> crate::ItemKey {
 }
 
 /// Stable identities of a checked unit's top-level items, by root-child
-/// ordinal, as [`receipt_item`] spells them.
+/// ordinal: as a key spells them ([`receipt_item`]), and as a receipt names
+/// the item a node lies in, by the item's own key. The check of a module
+/// holds both the interface declaration and the definition of each of its
+/// public functions, and a node of one is not a node of the other.
 pub(super) struct ItemSpellings {
+    key: SpellingTable,
+    node: SpellingTable,
+}
+
+/// One spelling of each top-level item, by root-child ordinal, and the item
+/// each spelling selects.
+struct SpellingTable {
     by_ordinal: Vec<Option<String>>,
     by_spelling: HashMap<String, Option<u32>>,
 }
 
-impl ItemSpellings {
+impl SpellingTable {
     fn new(by_ordinal: Vec<Option<String>>) -> Self {
         let mut by_spelling = HashMap::new();
         for (ordinal, spelling) in by_ordinal.iter().enumerate() {
@@ -541,13 +436,11 @@ impl ItemSpellings {
     }
 }
 
-/// The rendering of everything one function's analysis reads of the
-/// function itself [ENT-5]. The [EFF-3] allocation bit is left out: the
-/// analysis never reads it, and it can differ between a module's own check
-/// and a composition that sees an allocating callee's body. The obligation
-/// records are left out too: they are formed from the requirement places,
-/// body, separations and postconditions rendered here, and a receipt stands
-/// for an analysis that discharged every one of them.
+/// The rendering of everything one function's analysis reads of the function
+/// itself; what its contracts state is written apart, from the unit's
+/// contract table. The [EFF-3] allocation bit is left out: the analysis never
+/// reads it, and it can differ between a module's own check and a composition
+/// that sees an allocating callee's body.
 fn analyzed_rendering(function: &CheckedFunction) -> String {
     let CheckedFunction {
         formal_hypothesis,
@@ -565,58 +458,47 @@ fn analyzed_rendering(function: &CheckedFunction) -> String {
         parameters,
         result_mode,
         result,
+        // The nodes only name the obligations a result's type owes.
+        result_nodes: _,
         declared_state_writes,
         declared_state_reads,
         requirements,
-        held_parameters,
-        held_calls,
-        requirement_places,
         routed_requirements,
         postconditions,
         range_facts,
         body,
         reference_origins,
+        // Each set above is rendered by its own nodes.
+        place_sets: _,
+        entry_reference_statements,
+        reference_key_sets,
         body_disposition,
         allocates: _,
         call_separations,
-        permission_separation_queries,
+        separations,
         waiting,
-        obligations: _,
-        entailment: _,
+        obligations,
     } = function;
     format!(
         "{formal_hypothesis:?}\n{id:?}\n{declaration:?}\n{module:?}\n{name:?}\n{symbol:?}\n\
          {function_actuals:?}\n{region_parameters:?}\n{parameters:?}\n{result_mode:?}\n\
          {result:?}\n{declared_state_writes:?}\n{declared_state_reads:?}\n{requirements:?}\n\
-         {requirement_places:?}\n{held_parameters:?}\n{held_calls:?}\n{routed_requirements:?}\n\
-         {postconditions:?}\n{range_facts:?}\n{body:?}\n{reference_origins:?}\n\
-         {body_disposition:?}\n{call_separations:?}\n{permission_separation_queries:?}\n\
-         {waiting:?}"
+         {routed_requirements:?}\n{postconditions:?}\n{range_facts:?}\n{body:?}\n\
+         {reference_origins:?}\n{entry_reference_statements:?}\n{reference_key_sets:?}\n\
+         {body_disposition:?}\n{call_separations:?}\n{separations:?}\n{waiting:?}\n\
+         {obligations:?}"
     )
 }
 
 /// The rendering of what a caller's analysis reads of one callee's written
-/// boundary [FN-8, FN-9]: its signature, requirements and each
-/// postcondition's selector, substitutions and relation, and its range
-/// requirements and the range facts it gives callers [RANGE-2]. The occurrences a
-/// postcondition selects in the callee's body are the callee's own proof and
-/// no caller reads them, so an edit to the callee's body that keeps its
-/// boundary leaves every caller's key unchanged.
+/// boundary beside its contracts, which the contract table writes: its
+/// signature and which value each requirement and postcondition is over. The
+/// nodes of a postcondition's selector are the callee's own, so an edit to
+/// the callee's body that keeps its boundary leaves every caller's key
+/// unchanged.
 fn claims_rendering(function: &CheckedFunction) -> String {
-    let postconditions = function
-        .postconditions
-        .iter()
-        .map(|postcondition| {
-            (
-                &postcondition.selector,
-                &postcondition.type_substitutions,
-                &postcondition.const_substitutions,
-                &postcondition.relation,
-            )
-        })
-        .collect::<Vec<_>>();
     format!(
-        "{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{postconditions:?}\n{:?}\n{:?}\n{:?}",
+        "{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}",
         function.formal_hypothesis,
         function.symbol,
         function.module,
@@ -626,11 +508,9 @@ fn claims_rendering(function: &CheckedFunction) -> String {
         function.declared_state_writes,
         function.declared_state_reads,
         function.requirements,
-        function.held_parameters,
         function.routed_requirements,
         function.function_actuals,
-        function.range_facts.requirements,
-        function.range_facts.postconditions,
+        function.postconditions,
     )
 }
 
@@ -640,6 +520,9 @@ impl Checker<'_, '_> {
     fn receipt_spelling(&self, kind: IdKind, value: u64) -> Option<Spelling> {
         let index = usize::try_from(value).ok()?;
         match kind {
+            // It names no function: what it was formed from is written beside
+            // it, with the formal's contract at the actual.
+            IdKind::Function if value == u64::from(FORMED_APART.0) => Some(Spelling::Local),
             IdKind::Function => Some(Spelling::Stable(
                 self.types.signatures.get(index)?.symbol.clone(),
             )),
@@ -693,11 +576,24 @@ impl Checker<'_, '_> {
                     Spelling::Local | Spelling::Numbered => None,
                 }
             }
-            // A query is numbered where the key first names it and expanded
-            // there, so the key keeps which call uses which query.
-            IdKind::ContractQuery => {
-                (index < self.analysis.contract_queries.len()).then_some(Spelling::Numbered)
+            // An interned proof path is numbered where the key first names it
+            // and expanded there to the place it stands for, so the key reads
+            // its structure and not the order the compilation interned it in.
+            IdKind::CapturedPlace => {
+                let (places, _) = self.types.captured_places.counts();
+                (index < places).then_some(Spelling::Numbered)
             }
+            IdKind::FormalOffset => {
+                let (_, formal_offsets) = self.types.captured_places.counts();
+                (index < formal_offsets).then_some(Spelling::Numbered)
+            }
+            // A set of places is the graph below its node, in whose order
+            // the compilation made the nodes nothing is read.
+            IdKind::Place => self
+                .types
+                .places
+                .node_text(PlaceId::from_index(index)?)
+                .map(|_| Spelling::Numbered),
             IdKind::Module => self
                 .types
                 .declarations
@@ -727,211 +623,15 @@ impl Checker<'_, '_> {
                         ))
                     })
             }
+            IdKind::FormalContract => {
+                let contracts = self.types.contracts.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                contracts.formal(index).is_some().then_some(Spelling::Numbered)
+            }
             IdKind::DerivedConst
             | IdKind::FunctionReference
             | IdKind::Source
             | IdKind::Scope
             | IdKind::Offset => None,
-        }
-    }
-
-    /// The key under which the analysis of `functions[index]` is recorded,
-    /// or `None` when a rendering it reads names an identity no stable
-    /// spelling covers. `published` holds, per function, the postconditions
-    /// this analysis may use [FN-9].
-    pub(super) fn proof_receipt_key(
-        &self,
-        functions: &[CheckedFunctionInventory],
-        index: usize,
-        callees: &[EntailmentCallee],
-        published: &[Vec<&CheckedPostcondition>],
-        const_parameter_types: &HashMap<DeclarationId, IntegerType>,
-        items: &ItemSpellings,
-    ) -> Option<Vec<u8>> {
-        let checked = functions.get(index)?;
-        let mut text = StableText::default();
-        let mut spell = |kind, value| self.receipt_spelling(kind, value);
-        let mut item = |ordinal| items.spelling(ordinal);
-        text.label("function");
-        text.push(
-            &analyzed_rendering(&checked.function),
-            &mut spell,
-            &mut item,
-        )?;
-        text.label("bindings");
-        text.push(
-            &format!("{:?}", checked.binding_names),
-            &mut spell,
-            &mut item,
-        )?;
-        // Close over every identity the key names, in first-appearance order;
-        // an expansion may name more.
-        let mut expanded = 0;
-        while let Some(&(kind, value)) = text.named_since(expanded).first() {
-            expanded += 1;
-            let position = usize::try_from(value).ok()?;
-            let rendering = match kind {
-                IdKind::Function if position != index => {
-                    let callee = functions.get(position)?;
-                    // The callee's exhibited writes shape only the words of
-                    // a rejection's repair [DIAG-1], and a receipt records an
-                    // accepted analysis, so they are not part of its key; a
-                    // module check, which sees no other module's body, and an
-                    // entry build then key one analysis alike.
-                    let projection = callees.get(position)?;
-                    format!(
-                        "callee\n{}\n{:?} {:?} {:?} {:?}\npublished {}",
-                        claims_rendering(&callee.function),
-                        projection.parameter_declarations,
-                        projection.parameter_modes,
-                        projection.parameter_writes,
-                        projection.parameter_transports,
-                        published.get(position).map_or(0, Vec::len)
-                    )
-                }
-                IdKind::Nominal => {
-                    let nominal = self.types.nominals.get(position)?;
-                    format!(
-                        "nominal\n{:?}\n{:?} {:?} {:?}",
-                        nominal.kind, nominal.linear, nominal.nocopy, nominal.type_invariant
-                    )
-                }
-                IdKind::Element => {
-                    format!("element\n{:?}", self.types.elements.get(position)?)
-                }
-                IdKind::Constant => self.types.receipt_constant(position)?,
-                IdKind::Declaration => {
-                    match self
-                        .types
-                        .constants
-                        .get(&DeclarationId::from_index(position)?)
-                    {
-                        Some(constant) => self.types.receipt_constant(constant.0 as usize)?,
-                        None => continue,
-                    }
-                }
-                // A query's site records which call first asked it, which the
-                // analysis never reads; an instance several modules request
-                // is one analysis whichever request came first [FN-2].
-                IdKind::ContractQuery => {
-                    let queries = &self.analysis.contract_queries;
-                    let CheckedContractQuery {
-                        instance,
-                        site: _,
-                        premises,
-                        goal,
-                        frame,
-                        proof,
-                    } = queries.get(position)?;
-                    format!("query\n{instance:?}\n{premises:?}\n{goal:?}\n{frame:?}\n{proof:?}")
-                }
-                _ => continue,
-            };
-            text.label(&format!("expansion {expanded}"));
-            text.push(&rendering, &mut spell, &mut item)?;
-        }
-        // The written integer type of each const parameter the key names
-        // [MSR-6], which the analysis reads beside the parameter itself.
-        let mut parameters = text
-            .local_declarations()
-            .into_iter()
-            .filter_map(|(declaration, ordinal)| {
-                let declaration = DeclarationId::from_index(usize::try_from(declaration).ok()?)?;
-                const_parameter_types
-                    .get(&declaration)
-                    .map(|ty| (ordinal, *ty))
-            })
-            .collect::<Vec<_>>();
-        parameters.sort_by_key(|(ordinal, _)| *ordinal);
-        text.label("const parameters");
-        text.push(&format!("{parameters:?}"), &mut spell, &mut item)?;
-        Some(text.into_text().into_bytes())
-    }
-
-    /// The analysis a recorded receipt stands for, when the store holds one
-    /// for this function's key; otherwise `None`, and the key is kept so an
-    /// accepted fresh analysis can be recorded under it.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn recorded_analysis(
-        &mut self,
-        store: &dyn ProofReceipts,
-        items: &ItemSpellings,
-        functions: &[CheckedFunctionInventory],
-        index: usize,
-        callees: &[EntailmentCallee],
-        published: &[Vec<&CheckedPostcondition>],
-        const_parameter_types: &HashMap<DeclarationId, IntegerType>,
-    ) -> Option<FunctionEntailment> {
-        let key = self.proof_receipt_key(
-            functions,
-            index,
-            callees,
-            published,
-            const_parameter_types,
-            items,
-        )?;
-        let recorded = store
-            .load(&key)
-            .and_then(|bytes| ProofReceipt::decode(&bytes))
-            .and_then(|receipt| {
-                DeclarationInventory::receipt_entailment(
-                    &functions.get(index)?.function,
-                    &receipt,
-                    items,
-                )
-            });
-        if recorded.is_some() {
-            if let Some(slot) = self.analysis.reused_analyses.get_mut(index) {
-                *slot = true;
-            }
-        } else {
-            self.analysis.receipt_keys.push((index, key));
-        }
-        recorded
-    }
-
-    /// Records accepted fresh analyses only after every member of their
-    /// component has verified, including the range judgment [DIAG-2, MOD-8].
-    /// A failed component leaves unrelated components' receipts available.
-    pub(super) fn record_receipts(
-        &mut self,
-        functions: &[&CheckedFunction],
-        rejected: &[bool],
-        schedule: &PostconditionSchedule,
-    ) {
-        let Some(store) = self.receipts else {
-            return;
-        };
-        if self.analysis.receipt_keys.is_empty() {
-            return;
-        }
-        let Ok(items) = self.types.declarations.receipt_items() else {
-            return;
-        };
-        let mut rejected = rejected.to_vec();
-        for component in &schedule.components {
-            if component
-                .functions
-                .iter()
-                .any(|function| rejected.get(function.0 as usize).copied().unwrap_or(true))
-            {
-                for function in &component.functions {
-                    if let Some(rejected) = rejected.get_mut(function.0 as usize) {
-                        *rejected = true;
-                    }
-                }
-            }
-        }
-        for (index, key) in std::mem::take(&mut self.analysis.receipt_keys) {
-            if rejected.get(index).copied().unwrap_or(true) {
-                continue;
-            }
-            if let Some(function) = functions.get(index)
-                && let Some(bytes) = DeclarationInventory::proof_receipt(function, &items)
-                    .and_then(|receipt| receipt.encode())
-            {
-                store.store(&key, &bytes);
-            }
         }
     }
 }
@@ -943,110 +643,78 @@ impl<'unit> DeclarationInventory<'unit> {
     /// one, so an alias item has no spelling here.
     pub(super) fn receipt_items(&self) -> Result<ItemSpellings, CheckStop> {
         let count = self.tree.children(self.tree.root())?.len();
-        let by_ordinal = (0..count)
+        let keys = (0..count)
             .map(|ordinal| {
                 u32::try_from(ordinal)
                     .ok()
                     .and_then(|ordinal| self.resolved.item_key(ordinal))
                     .filter(|key| !matches!(key, crate::ItemKey::Alias { .. }))
-                    .map(|key| receipt_item(key).to_string())
             })
-            .collect();
-        Ok(ItemSpellings::new(by_ordinal))
-    }
-    /// The receipt of an accepted analysis of `function`.
-    pub(super) fn proof_receipt(
-        function: &CheckedFunction,
-        items: &ItemSpellings,
-    ) -> Option<ProofReceipt> {
-        let operation_intervals = function
-            .entailment
-            .operation_intervals
-            .iter()
-            .map(|(path, intervals)| {
-                let (item, components) = path.components.split_first()?;
-                let spelling = items.spelling(*item)?;
-                if items.ordinal(&spelling)? != *item {
-                    return None;
-                }
-                Some((
-                    ReceiptNodePath {
-                        item: spelling,
-                        components: components.to_vec(),
-                    },
-                    intervals.clone(),
-                ))
-            })
-            .collect::<Option<BTreeMap<_, _>>>()?;
-        Some(ProofReceipt {
-            uninhabited: matches!(
-                function.entailment.body_disposition,
-                CheckedBodyDisposition::Uninhabited { .. }
+            .collect::<Vec<_>>();
+        Ok(ItemSpellings {
+            key: SpellingTable::new(
+                keys.iter()
+                    .map(|key| key.map(|key| receipt_item(key).to_string()))
+                    .collect(),
             ),
-            operation_intervals,
-        })
-    }
-    /// The analysis a receipt stands for: everything later stages read of
-    /// it, and every postcondition verified for publication [FN-9].
-    pub(super) fn receipt_entailment(
-        function: &CheckedFunction,
-        receipt: &ProofReceipt,
-        items: &ItemSpellings,
-    ) -> Option<FunctionEntailment> {
-        let operation_intervals = receipt
-            .operation_intervals
-            .iter()
-            .map(|(path, intervals)| {
-                let mut components = vec![items.ordinal(&path.item)?];
-                components.extend_from_slice(&path.components);
-                Some((crate::NodePath { components }, intervals.clone()))
-            })
-            .collect::<Option<BTreeMap<_, _>>>()?;
-        let postconditions = function
-            .postconditions
-            .iter()
-            .enumerate()
-            .map(|(ordinal, postcondition)| {
-                Some(FunctionPostconditionProof {
-                    block: postcondition.selector.block.clone(),
-                    selector: postcondition.selector.selector.clone(),
-                    relation_ordinal: u32::try_from(ordinal).ok()?,
-                    summary: None,
-                    exits: Vec::new(),
-                    vacuous: postcondition.selector.vacuous_when_unselected(),
-                    aggregate: PostconditionAggregate {
-                        discharged: true,
-                        derivation: None,
-                    },
-                })
-            })
-            .collect::<Option<Vec<_>>>()?;
-        Some(FunctionEntailment {
-            operation_intervals,
-            body_disposition: if receipt.uninhabited {
-                CheckedBodyDisposition::Uninhabited {
-                    contradiction: DerivationId(0),
-                }
-            } else {
-                CheckedBodyDisposition::Inhabited
-            },
-            postconditions,
-            ..FunctionEntailment::default()
+            node: SpellingTable::new(
+                keys.iter()
+                    .map(|key| key.map(ToString::to_string))
+                    .collect(),
+            ),
         })
     }
 }
 
+/// A node path as a receipt names it: by its item's own key, which must name
+/// that item alone, and its path below the item.
+fn receipt_path(path: &NodePath, items: &ItemSpellings) -> Option<ReceiptNodePath> {
+    let (item, components) = path.components.split_first()?;
+    let spelling = items.node.spelling(*item)?;
+    (items.node.ordinal(&spelling)? == *item).then(|| ReceiptNodePath {
+        item: spelling,
+        components: components.to_vec(),
+    })
+}
+
+/// The node path a receipt names, in this unit's item order.
+fn unit_path(path: &ReceiptNodePath, items: &ItemSpellings) -> Option<NodePath> {
+    let mut components = vec![items.node.ordinal(&path.item)?];
+    components.extend_from_slice(&path.components);
+    Some(NodePath { components })
+}
+
 impl<'unit> TypeContext<'unit> {
+    /// What the program table of `kind` holds at `position`, which a key of
+    /// either rule set expands alike; the inner `None` for a kind with
+    /// nothing to expand.
+    fn table_entry(&self, kind: IdKind, position: usize) -> Option<Option<String>> {
+        Some(Some(match kind {
+            IdKind::Element => format!("element\n{:?}", self.elements.get(position)?),
+            IdKind::Constant => self.receipt_constant(position)?,
+            IdKind::CapturedPlace => {
+                let id = CapturedPlaceId(u32::try_from(position).ok()?);
+                format!("place\n{:?}", self.captured_places.place(id)?)
+            }
+            IdKind::Place => format!("place set\n{}", self.places.node_text(PlaceId::from_index(position)?)?),
+            IdKind::FormalOffset => {
+                let id = FormalOffsetId(u32::try_from(position).ok()?);
+                format!("formal offset\n{:?}", self.captured_places.formal_offset(id)?)
+            }
+            _ => return Some(None),
+        }))
+    }
     fn receipt_constant(&self, position: usize) -> Option<String> {
-        let constant = self.checked_constants.get(position)?;
-        Some(format!(
-            "constant\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}",
-            constant.declaration,
-            constant.name,
-            constant.declared_type,
-            constant.ty,
-            constant.value
-        ))
+        let CheckedConstant {
+            // The key names it by its declaration.
+            id: _,
+            declaration,
+            name,
+            declared_type,
+            ty,
+            value,
+        } = self.checked_constants.get(position)?;
+        Some(format!("constant\n{declaration:?}\n{name:?}\n{declared_type:?}\n{ty:?}\n{value:?}"))
     }
     /// The stable spelling of one checked type [FN-2].
     fn receipt_type(&self, ty: CheckedType) -> Option<String> {
@@ -1054,72 +722,19 @@ impl<'unit> TypeContext<'unit> {
     }
 }
 
-impl AnalysisState {
-    /// Whether the concrete function at `index` took its analysis from a
-    /// receipt.
-    pub(super) fn analysis_reused(&self, index: usize) -> bool {
-        self.reused_analyses.get(index).copied().unwrap_or(false)
-    }
-}
 
 #[cfg(test)]
 mod tests {
-    use super::{IdKind, ItemSpellings, ProofReceipt, ReceiptNodePath, Spelling, StableText};
-    use crate::semantic::entailment::operation_facts::Interval;
+    use super::{IdKind, Spelling, SpellingTable, StableText};
     use crate::semantic::places::CaptureId;
     use crate::syntax::NodeId;
-    use std::collections::BTreeMap;
-
-    /// [MOD-8, RANGE-2] reuse retains exact intervals and contradictory
-    /// points, and an old or incomplete receipt never supplies missing facts.
-    #[test]
-    fn operation_intervals_round_trip_and_require_a_complete_receipt() {
-        let receipt = ProofReceipt {
-            uninhabited: false,
-            operation_intervals: BTreeMap::from([
-                (
-                    ReceiptNodePath {
-                        item: "operation item".to_owned(),
-                        components: vec![2, 3],
-                    },
-                    Some(vec![
-                        Interval::new(i128::MIN, i128::MAX),
-                        Interval::value(7),
-                    ]),
-                ),
-                (
-                    ReceiptNodePath {
-                        item: "contradictory item".to_owned(),
-                        components: vec![4],
-                    },
-                    None,
-                ),
-            ]),
-        };
-        let bytes = receipt.encode().expect("the receipt fits its encoding");
-        assert_eq!(ProofReceipt::decode(&bytes), Some(receipt));
-        assert!(ProofReceipt::decode(b"proof-receipt 2\ninhabited\n").is_none());
-        for end in 0..bytes.len() {
-            assert!(ProofReceipt::decode(&bytes[..end]).is_none());
-        }
-        let mut invalid = bytes.clone();
-        invalid[ProofReceipt::HEADER.len()] = 2;
-        assert!(ProofReceipt::decode(&invalid).is_none());
-        let mut invalid = bytes.clone();
-        invalid.extend_from_slice(b"extra");
-        assert!(ProofReceipt::decode(&invalid).is_none());
-        let mut invalid = bytes;
-        let reversed_low = invalid.len() - 32;
-        invalid[reversed_low..reversed_low + 16].copy_from_slice(&8_i128.to_le_bytes());
-        assert!(ProofReceipt::decode(&invalid).is_none());
-    }
 
     /// [MOD-8] dense top-level item order is not receipt identity, while
     /// a missing or ambiguous stable spelling cannot select an operation.
     #[test]
     fn retained_operation_items_rebind_after_reordering() {
-        let old = ItemSpellings::new(vec![Some("target".to_owned())]);
-        let moved = ItemSpellings::new(vec![
+        let old = SpellingTable::new(vec![Some("target".to_owned())]);
+        let moved = SpellingTable::new(vec![
             Some("unrelated".to_owned()),
             Some("target".to_owned()),
         ]);
@@ -1127,7 +742,7 @@ mod tests {
         assert_eq!(moved.ordinal(&spelling), Some(1));
         assert_eq!(moved.ordinal("missing"), None);
         let ambiguous =
-            ItemSpellings::new(vec![Some("target".to_owned()), Some("target".to_owned())]);
+            SpellingTable::new(vec![Some("target".to_owned()), Some("target".to_owned())]);
         assert_eq!(ambiguous.ordinal(&spelling), None);
     }
 
@@ -1144,7 +759,7 @@ mod tests {
             &mut |item| (item < 10).then(|| format!("item{item}")),
         )?;
         let named = text.named_since(0).to_vec();
-        Some((text.into_text(), named))
+        Some((text.text, named))
     }
 
     /// Program-wide identities take their stable spelling, local ones their
@@ -1167,19 +782,21 @@ mod tests {
     }
 
     /// A source coordinate is dropped whole, and a capture's source
-    /// occurrence or contract-read call is spelled as the node it names.
+    /// occurrence, page extent or contract-read call is spelled as the node
+    /// it names.
     #[test]
     fn coordinates_are_dropped_and_captures_spelled_by_node() {
         let erased = CaptureId::ContractRead {
             call: NodeId::from_index(88).expect("node index fits"),
             position: 2,
         };
+        let page = CaptureId::PageExtent(88);
         let mut text = StableText::default();
         text.push(
             &format!(
                 "Origin {{ coordinate: SyntaxCoordinate {{ source: SourceId(3), \
                  start: ByteOffset(120), end: ByteOffset(125) }}, capture: Source(88), \
-                 erased: {erased:?}, constructor: Source(DeclarationId(4)) }}"
+                 page: {page:?}, erased: {erased:?}, constructor: Source(DeclarationId(4)) }}"
             ),
             &mut |kind, value| match kind {
                 IdKind::Node => Some(Spelling::Stable(format!("node{value}"))),
@@ -1190,10 +807,41 @@ mod tests {
         )
         .expect("every identity is spelled");
         assert_eq!(
-            text.into_text(),
+            text.text,
             "Origin { coordinate: SyntaxCoordinate, capture: Source(node88), \
-             erased: ContractRead { call: NodeId(node88), position: 2 }, constructor: \
-             Source(DeclarationId(decl4)) }"
+             page: PageExtent(node88), erased: ContractRead { call: NodeId(node88), position: 2 }, \
+             constructor: Source(DeclarationId(decl4)) }"
+        );
+    }
+
+    /// An interned proof path or parameter-relative suffix is numbered by
+    /// first appearance, like any identity with no name of its own, and
+    /// named for expansion once, so its dense value never enters a key.
+    #[test]
+    fn captured_places_are_numbered_by_first_appearance() {
+        let mut text = StableText::default();
+        text.push(
+            "[Place(CapturedPlaceId(7)), Formal(FormalOffsetId(3)), \
+             SupersededPlace(CapturedPlaceId(2)), Place(CapturedPlaceId(7))]",
+            &mut |kind, _| {
+                matches!(kind, IdKind::CapturedPlace | IdKind::FormalOffset)
+                    .then_some(Spelling::Numbered)
+            },
+            &mut |_| None,
+        )
+        .expect("every identity is spelled");
+        assert_eq!(
+            text.named_since(0),
+            [
+                (IdKind::CapturedPlace, 7),
+                (IdKind::FormalOffset, 3),
+                (IdKind::CapturedPlace, 2)
+            ]
+        );
+        assert_eq!(
+            text.text,
+            "[Place(CapturedPlaceId(numbered 0)), Formal(FormalOffsetId(numbered 1)), \
+             SupersededPlace(CapturedPlaceId(numbered 2)), Place(CapturedPlaceId(numbered 0))]"
         );
     }
 
@@ -1209,7 +857,7 @@ mod tests {
         )
         .expect("every identity is spelled");
         assert_eq!(
-            text.into_text(),
+            text.text,
             "[FunctionId(shared), FunctionId(shared#1), FunctionId(shared)]"
         );
     }

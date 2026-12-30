@@ -1,0 +1,38 @@
+struct Part {
+  name: u32;
+  value: u32;
+}
+
+enum Item {
+  Marker();
+  Element(name: u64, parts: Box<Slots<Part>>);
+}
+
+struct State {
+  items: Box<Slots<Item>>;
+}
+
+fn probe(state: &State, at: u64, k: u64) -> r: Part reads(state) contract {
+  requires at < state^.items.inner.len;
+} {
+  match &state^.items.inner[at] {
+    Marker() => {
+      let zero = Part(name: 0_u32, value: 0_u32);
+      return zero;
+    }
+    Element(name: n, parts: p) => {
+      let count = p^.inner.len;
+      let ok = k < count;
+      if ok {
+        let v = p^.inner[k];
+        return v;
+      }
+      let other = Part(name: 0_u32, value: 0_u32);
+      return other;
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

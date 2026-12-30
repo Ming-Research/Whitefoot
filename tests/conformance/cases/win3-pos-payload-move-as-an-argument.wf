@@ -1,0 +1,141 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+struct Pair {
+  left: Box<u64>;
+  right: Box<u64>;
+}
+
+enum Slot {
+  Empty();
+  Held(first: Box<u64>, pair: Pair);
+}
+
+enum List {
+  Nil();
+  Cons(value: u64, extra: Box<u64>, next: Box<List>);
+}
+
+fn build(count: u64) -> result: List pure {
+  let list = List::Nil();
+  for @steps (i in 0_u64..count) {
+    let extra = box_new::<u64>(value: i);
+    let next = box_new::<List>(value: move list);
+    set list = List::Cons(value: i, extra: move extra, next: move next);
+  }
+  return move list;
+}
+
+fn sum_tail(list: List, total: u64) -> result: u64 pure {
+  match &list {
+    Nil() => {
+      return total;
+    }
+    Cons(..) => {
+      let with_value = total +wrap list.Cons.value;
+      let next = with_value +wrap list.Cons.extra.inner;
+      return musttail sum_tail(list: move list.Cons.next.inner, total: next);
+    }
+  }
+}
+
+fn eat(value: Box<u64>) -> result: u64 pure {
+  return value.inner;
+}
+
+fn eat_two(left: Box<u64>, count: u64, right: Box<u64>) -> result: u64 pure {
+  let part = left.inner +wrap count;
+  return part +wrap right.inner;
+}
+
+fn remake(old: Box<u64>) -> result: Slot pure {
+  let first = box_new::<u64>(value: old.inner);
+  let left = box_new::<u64>(value: 20_u64);
+  let right = box_new::<u64>(value: 30_u64);
+  let pair = Pair(left: move left, right: move right);
+  return Slot::Held(first: move first, pair: move pair);
+}
+
+fn payload(slot: Slot) -> result: u64 pure {
+  match &slot {
+    Held(..) => {
+      return eat(value: move slot.Held.first);
+    }
+    Empty() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn below_a_payload(slot: Slot, other: Box<u64>) -> result: u64 pure {
+  match &slot {
+    Held(..) => {
+      return eat_two(left: move other, count: 1_u64, right: move slot.Held.pair.right);
+    }
+    Empty() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn replaced(slot: Slot) -> result: u64 pure {
+  let current = move slot;
+  match &current {
+    Held(..) => {
+      set current = remake(old: move current.Held.pair.left);
+    }
+    Empty() => {
+      return 0_u64;
+    }
+  }
+  match &current {
+    Held(first: one, ..) => {
+      return one^.inner;
+    }
+    Empty() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn exercise() -> result: u8 pure {
+  let list = build(count: 6_u64);
+  let tailed = sum_tail(list: move list, total: 0_u64);
+  if tailed != 30_u64 {
+    return 1_u8;
+  }
+  let a = box_new::<u64>(value: 10_u64);
+  let first_slot = remake(old: move a);
+  let whole = payload(slot: move first_slot);
+  if whole != 10_u64 {
+    return 2_u8;
+  }
+  let b = box_new::<u64>(value: 11_u64);
+  let second_slot = remake(old: move b);
+  let other = box_new::<u64>(value: 5_u64);
+  let below = below_a_payload(slot: move second_slot, other: move other);
+  if below != 36_u64 {
+    return 3_u8;
+  }
+  let c = box_new::<u64>(value: 12_u64);
+  let third_slot = remake(old: move c);
+  let again = replaced(slot: move third_slot);
+  if again != 20_u64 {
+    return 4_u8;
+  }
+  return 42_u8;
+}
+
+fn main(inputs: std::process::Inputs) -> status: ExitStatus pure waits {
+  let std::process::Inputs(cwd: directory, handles: factory, memory_meter: meter, ..) = move inputs;
+  let std::fs::Directory(read: directory_read, write: directory_write) = move directory;
+  std::fs::close_directory_write(factory: &factory, directory: move directory_write);
+  std::fs::close_directory(factory: &factory, directory: move directory_read);
+  let before = std::process::heap_in_use(meter: &meter);
+  let code = exercise();
+  let after = std::process::heap_in_use(meter: &meter);
+  if after != before {
+    return exit_status(code: 5_u8);
+  }
+  return exit_status(code: code);
+}

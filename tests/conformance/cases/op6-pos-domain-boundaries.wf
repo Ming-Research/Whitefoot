@@ -2,7 +2,7 @@ alias ExitStatus = std::process::ExitStatus;
 alias exit_status = std::process::exit_status;
 
 fn main() -> status: ExitStatus pure {
-  doc "Exact domain boundaries are observed without host rounding: inexact large integers, float integer endpoints, fractional and nonfinite inputs, cross-format NaN canonicalization and signed zero.";
+  doc "Exact domain boundaries are observed without host rounding: inexact large integers, float integer endpoints, fractional and nonfinite inputs, the one NaN across formats and signed zero.";
   match cvt.checked::<u32, f32>(16777217_u32) {
     Ok(value: converted) => {
       return exit_status(code: 2_u8);

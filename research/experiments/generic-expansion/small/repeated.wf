@@ -1,0 +1,23 @@
+struct Pair<A, B> {
+  first: A;
+  second: B;
+}
+
+fn leaf<T>() -> result: unit pure {
+  return unit;
+}
+
+fn middle<T>() -> result: unit pure {
+  leaf::<Pair<T, T>>();
+  return unit;
+}
+
+fn start<T>() -> result: unit pure {
+  middle::<Pair<T, T>>();
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  start::<u8>();
+  return std::process::exit_status(code: 0_u8);
+}

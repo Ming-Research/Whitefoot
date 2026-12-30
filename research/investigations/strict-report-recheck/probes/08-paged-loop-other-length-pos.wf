@@ -1,0 +1,18 @@
+struct Item {
+  field: u64;
+}
+
+fn probe(p: &Paged<Item>, q: &Paged<Item>) -> result: unit reads(q), writes(p) {
+  let count = p^.len;
+  for (i in 0_u64..count) {
+    if i < q^.len {
+      let value = q^[i].field;
+      set p^[i].field = value;
+    }
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

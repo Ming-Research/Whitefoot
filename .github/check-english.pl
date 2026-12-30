@@ -3,15 +3,20 @@
 # characters, the script of Chinese writing, in the names and the text of
 # tracked files outside archive/, which is frozen and keeps its historical
 # text, and outside README.zh-CN.md, the owner's Chinese translation of the
-# README. Text is what `git grep -I` reads, so a file git treats as binary is
+# README. docs/manual/ is the owner's one other exception: the text of its
+# Markdown files is Chinese, and only that text is passed over; every file
+# name there, and the text of any other file there, is held to the rule.
+# Text is what `git grep -I` reads, so a file git treats as binary is
 # skipped. A line that is not valid UTF-8 is read as bytes and never matches.
 # The match is the Script property, `\p{Script=Han}`: the short `\p{Han}`
 # means Script_Extensions, which in older Unicode versions, such as macOS's
 # perl, also covers shared punctuation like the middle dot U+00B7.
 # `--self-test` builds a throwaway repository and requires the scan to reject
-# a Han file name, a Han line and a Han line after an invalid one, and to
-# accept English text with a middle dot, a binary file holding Han bytes, Han
-# under archive/ and the Chinese README.
+# a Han file name, a Han line and a Han line after an invalid one, a Han file
+# name and a Han text file other than Markdown under docs/manual/, and Han text
+# in Markdown elsewhere in docs/; and to accept English text with a middle dot,
+# a binary file holding Han bytes, Han under archive/, the Chinese README and
+# the text of a Markdown file under docs/manual/.
 use strict;
 use warnings;
 use File::Temp qw(tempdir);
@@ -53,6 +58,7 @@ sub first_han_line {
 
 sub scan {
     my @outside_archive = ('--', '.', ':(exclude)archive', ':(exclude)README.zh-CN.md');
+    my @without_manual_text = (@outside_archive, ':(exclude,glob)docs/manual/**/*.md');
     my @findings;
     my @names = git_paths('ls-files', '-z', @outside_archive);
     die "check-english: git ls-files listed no files\n" unless @names;
@@ -61,7 +67,7 @@ sub scan {
         utf8::decode($decoded);
         push @findings, "$name: file name" if $decoded =~ /\p{Script=Han}/;
     }
-    my @texts = git_paths('grep', '-I', '-l', '-z', '-e', '^', @outside_archive);
+    my @texts = git_paths('grep', '-I', '-l', '-z', '-e', '^', @without_manual_text);
     die "check-english: git grep listed no text files\n" unless @texts;
     for my $path (@texts) {
         my $line = first_han_line($path);
@@ -78,6 +84,10 @@ sub self_test {
         'binary.bin'          => "\0$han\n",
         "archive/$han.md"     => "$han\n",
         'notes.md'            => "first\n$han\n",
+        'docs/manual/zh.md'   => "$han\n",
+        'docs/manual/zh.txt'  => "$han\n",
+        "docs/manual/$han.md" => "English under a Han name\n",
+        'docs/guide/zh.md'    => "$han\n",
         'invalid.md'          => "\xff\n$han\n",
         'README.zh-CN.md'     => "$han\n",
         "$han.md"             => "English under a Han name\n",
@@ -86,7 +96,9 @@ sub self_test {
     chdir($work) or die "check-english: $work: $!\n";
     system('git', 'init', '-q', '-b', 'main') == 0
         or die "check-english: git init failed\n";
-    mkdir('archive') or die "check-english: archive: $!\n";
+    for my $directory ('archive', 'docs', 'docs/manual', 'docs/guide') {
+        mkdir($directory) or die "check-english: $directory: $!\n";
+    }
     for my $path (sort keys %files) {
         open(my $file, '>:raw', $path) or die "check-english: $path: $!\n";
         print $file $files{$path};
@@ -95,7 +107,10 @@ sub self_test {
     system('git', 'add', '--', sort keys %files) == 0
         or die "check-english: git add failed\n";
     my $found = join("\n", sort(scan()));
-    my $expected = join("\n", sort("$han.md: file name", 'invalid.md:2', 'notes.md:2'));
+    my $expected = join("\n", sort(
+        "$han.md: file name", "docs/manual/$han.md: file name",
+        'docs/guide/zh.md:1', 'docs/manual/zh.txt:1', 'invalid.md:2', 'notes.md:2',
+    ));
     chdir('/') or die "check-english: /: $!\n";
     return if $found eq $expected;
     print STDERR "check-english: self-test found\n$found\nexpected\n$expected\n";

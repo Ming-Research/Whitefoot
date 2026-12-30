@@ -1,0 +1,3 @@
+public fn bounded(n: &[u8]) -> r: unit pure contract {
+  requires forall zero(k in 0_u64..n^.len): n^[k] == 0_u8;
+} doc "Carries a contract.";

@@ -1,0 +1,23 @@
+fn mark(ids: &[u64], words: &[u64], bit: u64) -> r: unit reads(ids), writes(words) {
+  for (step in 0_u64..ids^.len) {
+    let slot = ids^[step];
+    if slot < words^.len {
+      let old = words^[slot];
+      let marked = ior(old, bit);
+      set words^[slot] = marked;
+    }
+  }
+  return unit;
+}
+
+fn probe(ids: &[u64], rounds: u64) -> r: Box<Array<u64>> reads(ids) {
+  let words = box_array_filled::<u64>(count: 64_u64, value: 0_u64);
+  for (round in 0_u64..rounds) {
+    mark(ids: ids, words: &words.inner[0_u64..64_u64], bit: round);
+  }
+  return move words;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

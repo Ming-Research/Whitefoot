@@ -1,0 +1,22 @@
+struct Config {
+  encodings: Array<i64, 11>;
+  level: u64;
+}
+
+fn probe(v: &Config, w: &Array<u64, 11>) -> r: unit reads(w), writes(v) {
+  let given = array_filled::<u64, 11>(value: 0_u64);
+  let fresh = array_filled::<i64, 11>(value: 0_i64);
+  for (at in 0_u64..11_u64) {
+    set given[at] = w^[at];
+  }
+  for (slot in 0_u64..11_u64) {
+    if given[slot] == 1_u64 {
+      set v^.encodings[slot] = fresh[slot];
+    }
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

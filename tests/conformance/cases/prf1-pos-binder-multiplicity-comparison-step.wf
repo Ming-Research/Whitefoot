@@ -1,0 +1,23 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn probe(x: u64, y: u64) -> result: unit pure contract {
+  requires x <= 100_u64;
+  requires y <= 100_u64;
+  requires x <= y;
+} {
+  doc "A counted loop binder as the multiplicity of a comparison step. The fold products are pre-bound so the case is about which bindings PRF-1 admits as a multiplicity, not about the fold; the binder is an unsigned integer by the counted loop's own rule, and the product of a binder with a value is not linear, so the basis does not decide the target.";
+  for (i in 3_u64..4_u64) {
+    let scaled_x = i * x;
+    let scaled_y = i * y;
+    invariant scaled: scaled_x <= scaled_y {
+      use i times (x <= y);
+    }
+  }
+  return unit;
+}
+
+fn main() -> status: ExitStatus pure {
+  let finished = probe(x: 2_u64, y: 5_u64);
+  return exit_status(code: 0_u8);
+}

@@ -33,7 +33,7 @@ The two completion conditions are:
    tests pass, and native code retains probes. This is a prerequisite for the
    macOS package, not an optional package optimization.
 
-The [constitution's safety constraint](../../../docs/constitution.md#safety)
+The [constitution's safety constraint](../../../design/constitution.md#article-1-safe-safety-is-proved-before-a-program-is-accepted)
 rules out removing probes: a frame can cross a guard page and write into
 another mapping. Resource exhaustion being outside source outcomes in
 [the specification](../../../spec/kernel-spec.md) does not permit corruption.
@@ -294,17 +294,24 @@ system linker and SDK as described below. This source-build distinction changes
 no release qualification promise:
 a release archive must contain its sibling clang and complete toolchain.
 
-Bundling makes the three syntax/ABI answers constant **for a particular
-qualified artifact and target**, not automatically constants of the Whitefoot
-binary or LLVM major. Retain the existing three once-per-process
-syntax/ABI probes and point all three at the selected executable in either mode;
-on Darwin add the live large-frame helper-method probe described above. Cost:
-three small compiler invocations, plus the fourth on Darwin, when native emission
-first needs the facts. The alternative is packaging-time generated facts, coupled to a verified artifact
-identity; compare them with live probes on every shipped platform and reject
-that alternative on any disagreement or an independently replaceable toolchain.
-It adds no needed evidence for the first release. In particular, a coroutine
-intrinsic declaration alone does not validate a call's result type.
+Bundling makes the syntax/ABI answers constant **for a particular qualified
+artifact and target**, not automatically constants of the Whitefoot binary or
+LLVM major. The first release kept the three once-per-process syntax/ABI probes
+(plus the Darwin helper-method probe) live in every process, pointed at the
+selected executable in either mode: three small compiler invocations, four on
+Darwin, when native emission first needed the facts. A package's release now
+asks them once instead: the staged compiler probes the staged clang and the
+answers are written under `clang_facts` in the package's
+`toolchain-manifest.json`, with the first line of that clang's `--version`. A
+compiler running from the package takes the recorded answers when that line is
+the clang's own, runs no probe, and probes as before, saying why in a note and
+in `--report`, when the manifest has no record, a different version or a
+missing or malformed answer. The release's acceptance runs the gate's compiler
+tests and conformance cases with each archive's own clang, so the answers
+the package records are the ones its clang was shown to compile the suite with.
+Source builds and lightweight releases record nothing and probe in every
+process as before. In particular, a coroutine intrinsic declaration alone does
+not validate a call's result type.
 
 An inability to execute a required probe or create its files must be reported
 as an environment/toolchain failure in the packaged path, distinguished from
@@ -671,18 +678,17 @@ the owner's rulings are on the board, and Windows packaging is its own work.
   download of them and the release creation are exercised only by a real
   dispatch. The bundled path's dry runs reach the same publish job only to skip
   it. The first approved lightweight release is the observation.
-- **Runtime C frames:** the floor's probing covers the functions the compiler
-  generates. The runtime's own C translation units are compiled by the same
-  clang but get a probe only if that compiler adds one by default: Apple's clang
-  does (the compiler's former comment says so), upstream clang adds none
-  unless asked, so a large C frame (`compiler/src/backend/completion/file_posix.c`
-  holds a 32 KiB array in one function) is unprobed under the Linux gate's
-  clang and under the packaged upstream clang on macOS. The two claims about
-  clang are read from the former comment and clang's documented defaults, not
-  measured here; confirm by compiling that file to assembly with each clang.
-  Probing the runtime's frames is a separate piece of work for every platform,
-  with an audit of their sizes; it is not done here and is tracked as the item
-  runtime-c-stack-probe.
+- **Runtime C frames:** the floor's probing first covered only the functions
+  the compiler generates, and the runtime's own C units took whatever probe
+  their clang adds. Measured, upstream clang adds none and Apple's adds the
+  helper: the runtime's one frame over a page (a 32 KiB array in
+  `compiler/src/backend/completion/file_posix.c`) was unprobed under the Linux
+  gate's clang and under the packaged upstream clang on macOS
+  ([measurements](../../experiments/runtime-c-stack-probes/README.md)). The
+  runtime's C units now compile with the target's probing method, and the
+  acceptance runs the compiler's frame test beside each installed package's
+  clang, as the design decisions `runtime-c-units-carry-the-generated-probe-method` and
+  `acceptance-runs-the-candidates-runtime-frame-test` state.
 - **Safety qualification outstanding:** post-LTO probing, aligned and variable
   frames, unwinding and stack-ledger correspondence; Apple inline support; exact
   Apple helper ABI and deployment availability. The completed arm64 non-LTO

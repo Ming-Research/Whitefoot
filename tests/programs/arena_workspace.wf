@@ -31,7 +31,7 @@ fn publish_report(factory: &std::io::HandleFactory, output: &std::io::OutputStre
 
 fn main(inputs: std::process::Inputs) -> status: ExitStatus pure waits {
   doc "A bump allocator is one window used with place_back as allocation and a range reference as the run it hands out [OP-13]. One constant-capacity Slots of 256 slots lives in this activation's frame, two runs are carved off its back, one of them is filled and read back, and the window's measures read before and after each carve, among them the free slots a take of 1024 slots would exceed, are published one byte each (the 256 opening free slots as two bytes, low first) for the harness to compare.";
-  let std::process::Inputs(args: unused_args, drivers: unused_driver_count, cwd: unused_cwd_directory, stdout: out, stderr: unused_stderr, handles: factory, stdin: unused_stdin, clock: unused_clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id) = move inputs;
+  let std::process::Inputs(args: unused_args, drivers: unused_driver_count, cwd: unused_cwd_directory, stdout: out, stderr: unused_stderr, handles: factory, stdin: unused_stdin, clock: unused_clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id, exit: unused_exit) = move inputs;
   let std::fs::Directory(read: unused_cwd, write: unused_cwd_write) = move unused_cwd_directory;
   std::fs::close_directory_write(factory: &factory, directory: move unused_cwd_write);
   std::fs::close_directory(factory: &factory, directory: move unused_cwd);
@@ -50,7 +50,8 @@ fn main(inputs: std::process::Inputs) -> status: ExitStatus pure waits {
     place_back(window: &workspace, value: 0_u64);
   }
   let taken = workspace.len;
-  if taken == 8_u64 {
+  let taken_probe = opaque_u64(value: taken);
+  if taken_probe == 8_u64 {
   } else {
     return exit_status(code: 2_u8);
   }
@@ -85,12 +86,14 @@ fn main(inputs: std::process::Inputs) -> status: ExitStatus pure waits {
   set report[2_u64] = cvt::<u64, u8>(spare);
   set scratch^[0_u64] = 99_u64;
   let front = scratch^[0_u64];
-  if front == 99_u64 {
+  let front_probe = opaque_u64(value: front);
+  if front_probe == 99_u64 {
   } else {
     return exit_status(code: 7_u8);
   }
   let after = workspace.len;
-  if after == 12_u64 {
+  let after_probe = opaque_u64(value: after);
+  if after_probe == 12_u64 {
   } else {
     return exit_status(code: 9_u8);
   }
@@ -112,4 +115,8 @@ fn main(inputs: std::process::Inputs) -> status: ExitStatus pure waits {
     }
   }
   return exit_status(code: 0_u8);
+}
+
+fn opaque_u64(value: u64) -> result: u64 pure {
+  return value;
 }

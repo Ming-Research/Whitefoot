@@ -264,15 +264,39 @@ fn hash_map_operations_preserve_owned_pairs_in_both_lowering_modes() {
     // rebuild. Map backings per case: scalars 4 (a map and its reserve and
     // rehash, a zero-ceiling map), wrapping 3 (rehash, reserve), cycle 2,
     // edit 1, owned 1 (two buckets already hold its ceiling of two), units 4
-    // (zero buckets, then two, then four, and a rehash), growth 10 (capacity
+    // (zero buckets, then two, then four, and a rehash), growth 12 (capacity
     // 6 doubled and rebuilt at the same count, 3 doubled, two of capacity 12,
     // one doubled and one rebuilt at the same count, and a map at its ceiling
-    // that is not rebuilt), resumable scan 17 (16 -> 512 buckets under 300
-    // insertions and one rehash; an empty map; 16 -> 1024 with insertions
-    // after part of a pass; a colliding map; a wrapping map). With ten
-    // payload/query child Boxes and the Box returned by the borrowed edit
-    // callback: 53.
-    execute_container_program("hash-map", &sources, 53, 0, false);
+    // that insertion does not rebuild, shrunk 64 -> 32 by a removal and grown
+    // back to 64), resumable scan 28 (16 -> 512 buckets under 300 insertions
+    // and one rehash, cleared 512 -> 256 -> ... -> 8 -> 0 by removals, then
+    // 0 -> 2 -> 4 -> 8 -> 16 under ten insertions; an empty map; 16 -> 1024
+    // with insertions after part of a pass; a colliding map; a wrapping map).
+    // With ten payload/query child Boxes and the Box returned by the borrowed
+    // edit callback: 66. The shrink cases add 88: a million pairs 31 (an empty
+    // header, 21 doublings 0 -> 2^21, nine halvings to 4096 buckets),
+    // oscillation 2 (64, one shrink to 32), empty reuse 5 (32 -> 16 -> 8 -> 0,
+    // then 0 -> 2), regrowth 7 (64 -> 32 -> 16 -> 8, then 16, 32, 64), the
+    // owned shrink 32 (an empty header, its reserve to 64, shrinks to 32, 16
+    // and 8, eighteen stored child Boxes and nine query Boxes) and the scan
+    // shrink 11 (16 -> 1024 under 400 insertions, 1024 -> 64 by removals):
+    // 154.
+    execute_container_program("hash-map", &sources, 154, 0, false);
+}
+
+#[test]
+fn hash_map_random_traces_match_the_model_and_the_shrink_policy_in_both_lowering_modes() {
+    let sources: [(&str, &[u8]); 1] = [(
+        "containers/hash-map-model-program.wf",
+        include_bytes!("../../../tests/programs/containers/hash-map-model-program.wf"),
+    )];
+    // Six seeded traces of puts, removals, lookups and one scan call before
+    // each operation, checked against an array model and the growth and
+    // shrink decisions (`design/decisions/library/containers/hash-map.md`).
+    // Each map allocates one backing at creation and one at every rebuild,
+    // including a release to zero buckets; the program sums the backings its
+    // policy oracle predicts and fails unless the sum is this count.
+    execute_container_program("hash-map-model", &sources, 288, 0, false);
 }
 
 #[test]
@@ -320,7 +344,11 @@ fn indexed_memberships_match_the_model_and_release_every_owner_in_both_lowering_
     // direct indexed heapify adds one; the nodrop SlabEdit result adds one
     // backing and two payload Boxes. The source model independently checks
     // dictionary membership, sorted expiration and exact owner identities.
-    execute_container_program("indexed-membership", &sources, 129, 0, false);
+    // Shrinking adds three ID-map backings to each of the four traces: its
+    // map holds eight IDs in 16 buckets until the final expiry, whose removals
+    // shrink it to eight buckets at one ID and release it at none, and the
+    // last attachment grows it again from none to two: 129 + 4 * 3 = 141.
+    execute_container_program("indexed-membership", &sources, 141, 0, false);
 }
 
 #[test]
@@ -334,6 +362,83 @@ fn ordered_map_mutations_match_sorted_oracle_and_preserve_every_owner_in_both_lo
     // below its ceiling: three nodes and thirty-six payloads add 39 to the
     // original 64-allocation public mutation and traversal chain.
     execute_container_program("ordered-map", &sources, 103, 0, false);
+}
+
+#[test]
+fn ordered_map_cursors_match_the_sorted_oracle_in_both_lowering_modes() {
+    let sources: [(&str, &[u8]); 1] = [(
+        "containers/ordered-map-cursor-program.wf",
+        include_bytes!("../../../tests/programs/containers/ordered-map-cursor-program.wf"),
+    )];
+    // Status 1 reports a cursor that disagrees with the arithmetic oracle,
+    // 2 a pair count consumed at release other than the 656 left in the maps.
+    for (mode, llvm) in [
+        ("sequential", compile_sources(&sources)),
+        (
+            "parallel",
+            compile_sources_with_cli_parallel_defaults(&sources),
+        ),
+    ] {
+        let output = build_program(&llvm).run_with_workers(None);
+        assert_eq!(output.status.code(), Some(0), "{mode}: {output:?}");
+        assert!(output.stdout.is_empty(), "{mode}: {output:?}");
+        assert!(output.stderr.is_empty(), "{mode}: {output:?}");
+    }
+}
+
+/// Cursors on maps shaped by interleaved insertions and removals of
+/// pseudo-random keys, where splits, borrows from either sibling, merges and
+/// root contraction leave nodes of every size side by side, agree with a
+/// membership-array oracle: the keys in ascending order, each rank the number
+/// of smaller keys, and each seek the first or last key on its side of the
+/// split the `ordered_map_seek` contract names, also for a probe that places
+/// whole runs of keys at it across node boundaries.
+#[test]
+fn ordered_map_cursors_match_a_membership_oracle_after_random_churn_in_both_lowering_modes() {
+    let sources: [(&str, &[u8]); 1] = [(
+        "containers/ordered-map-cursor-churn-program.wf",
+        include_bytes!("../../../tests/programs/containers/ordered-map-cursor-churn-program.wf"),
+    )];
+    // Status 1 reports a cursor or a map report that disagrees with the
+    // oracle, 2 a pair count consumed at release other than the oracle's.
+    for (mode, llvm) in [
+        ("sequential", compile_sources(&sources)),
+        (
+            "parallel",
+            compile_sources_with_cli_parallel_defaults(&sources),
+        ),
+    ] {
+        let output = build_program(&llvm).run_with_workers(None);
+        assert_eq!(output.status.code(), Some(0), "{mode}: {output:?}");
+        assert!(output.stdout.is_empty(), "{mode}: {output:?}");
+        assert!(output.stderr.is_empty(), "{mode}: {output:?}");
+    }
+}
+
+/// The ordered map's tree is private to `std::collections::ordered_map`
+/// [MOD-5, MOD-6]: a client that reads the map's root link is refused, while
+/// the same client reading the public length is accepted, so the refusal
+/// names the representation and not the program around it.
+#[test]
+fn a_client_cannot_read_the_ordered_maps_tree() {
+    let program = |read: &str| {
+        format!(
+            "fn main() -> status: std::process::ExitStatus pure {{\n  let map = std::collections::ordered_map::ordered_map_new::<u64, u64, 4>();\n  let observed = {read};\n  std::collections::ordered_map::ordered_map_free::<u64, u64, u64, fn drop_pair, 4>(map: move map, env: &observed);\n  return std::process::exit_status(code: 0_u8);\n}}\n\nfn drop_pair(env: &u64, key: u64, value: u64) -> result: unit pure {{\n  return unit;\n}}\n"
+        )
+    };
+    let public = program("map.length");
+    whitefoot::check(
+        &[whitefoot::SourceInput::new("ordered-length.wf", public.as_bytes())],
+        whitefoot::CompilerLimits::default(),
+    )
+    .expect("the public length is readable");
+    let private = program("map.root.len");
+    let failure = whitefoot::check(
+        &[whitefoot::SourceInput::new("ordered-root.wf", private.as_bytes())],
+        whitefoot::CompilerLimits::default(),
+    )
+    .expect_err("the root link is private to the library");
+    assert_eq!(failure.rule_id(), Some("MOD-5"), "{failure:?}");
 }
 
 #[test]

@@ -1,0 +1,24 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+struct Count {
+  total: u64;
+}
+
+nocopy struct Handle {
+  id: u64;
+}
+
+fn keep(handle: Handle) -> result: Handle pure {
+  return move handle;
+}
+
+fn main() -> status: ExitStatus pure {
+  doc "OWN-16: a copy value is used bare, as many times as it is read, and a value whose type lacks copy is written as a consumption, once.";
+  let count = Count(total: 3_u64);
+  let first = count;
+  let second = count;
+  let handle = Handle(id: 1_u64);
+  let kept = keep(handle: move handle);
+  return exit_status(code: 0_u8);
+}

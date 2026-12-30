@@ -1,0 +1,23 @@
+struct Mark {
+  weight: u64;
+}
+
+fn single<T: copy>(value: T) -> result: Option<Box<Array<T>>> pure contract {
+  ensures when Some(value: cells): forall other(k in 1_u64..cells.inner.len): cells.inner[k] < cells.inner[0_u64];
+} {
+  doc "Returns one element, so the range is empty at the symbolic instance; at Mark the order states nothing.";
+  let made = box_array_filled::<T>(count: 1_u64, value: value);
+  return Some<Box<Array<T>>>(value: move made);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let weight = Mark(weight: 1_u64);
+  match single::<Mark>(value: weight) {
+    None() => {
+      return std::process::exit_status(code: 1_u8);
+    }
+    Some(..) => {
+      return std::process::exit_status(code: 0_u8);
+    }
+  }
+}

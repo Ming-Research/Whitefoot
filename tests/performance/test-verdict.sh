@@ -8,8 +8,11 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/whitefoot-performance-test.XXXXXX")
 trap 'rm -rf "$work"' EXIT HUP INT TERM
 cases=0
 cpus=4
+all="mandelbrot records fir quadrature stencil"
+kernels=$all
+# The paired table of the kernels in $1 (default all), every width unremarkable.
 matrix() {
-    awk 'BEGIN {split("mandelbrot records fir quadrature stencil",k);for(i=1;i<=5;i++)for(w=1;w<=4;w*=2)print k[i],w,1,0,5,1}' > "$work/table"
+    awk -v names="${1:-$all}" 'BEGIN {n=split(names,k," ");for(i=1;i<=n;i++)for(w=1;w<=4;w*=2)print k[i],w,1,0,5,1}' > "$work/table"
 }
 row() {
     awk -v k="$1" -v w="$2" -v r="$3" -v n="$4" -v c="$5" \
@@ -19,7 +22,7 @@ row() {
 expect() {
     name=$1; want=$2; pattern=$3; program=${4:-verdict}
     set +e
-    awk -v cpus="$cpus" -f "$here/$program.awk" "$work/table" > "$work/out" 2>&1
+    awk -v cpus="$cpus" -v kernels="$kernels" -f "$here/$program.awk" "$work/table" > "$work/out" 2>&1
     status=$?
     set -e
     if [ "$status" -ne "$want" ] || ! grep -F -q "$pattern" "$work/out"; then
@@ -73,9 +76,9 @@ expect insufficient-host 2 'at least two available CPUs'
 cpus=4
 
 raw() {
-    awk 'BEGIN {
-        split("mandelbrot records fir quadrature stencil",k)
-        for(i=1;i<=5;i++)for(w=1;w<=4;w*=2)for(a=0;a<2;a++)for(p=0;p<5;p++)for(s=0;s<=5;s++) {
+    awk -v names="${1:-$all}" 'BEGIN {
+        n=split(names,k," ")
+        for(i=1;i<=n;i++)for(w=1;w<=4;w*=2)for(a=0;a<2;a++)for(p=0;p<5;p++)for(s=0;s<=5;s++) {
             t=(a && p<4 ? 1100 : 1000)+s
             if(s==0)t=9999999
             print k[i],a?"candidate":"baseline",w,p,s,t,t,17
@@ -101,9 +104,29 @@ printf 'broken\n' > "$work/table"
 expect reduce-malformed 2 'REFUSED: invalid raw row' reduce
 # Match compare.sh's sequential status propagation: partial reducer output
 # must never allow the verdict or a later tee/cat to replace the failure.
-if sh -ec 'awk -v cpus=4 -f "$1/reduce.awk" "$2/table" > "$2/paired"; touch "$2/verdict-ran"' sh "$here" "$work" 2>/dev/null; then
+if sh -ec 'awk -v cpus=4 -v kernels="$3" -f "$1/reduce.awk" "$2/table" > "$2/paired"; touch "$2/verdict-ran"' sh "$here" "$work" "$all" 2>/dev/null; then
     echo 'FAIL reducer error was swallowed' >&2; exit 1
 fi
 test ! -e "$work/verdict-ran"
 cases=$((cases + 1))
+
+# The kernels are named by the caller, not by the scripts: an empty list, a
+# repeated name or a name with no rows is refused, and a subset needs only its
+# own matrix.
+kernels=""; matrix
+expect verdict-no-kernels 2 'REFUSED: no kernels named'
+expect reduce-no-kernels 2 'REFUSED: no kernels named' reduce
+kernels="fir fir"; matrix fir
+expect verdict-repeated-kernel 2 'REFUSED: invalid or repeated kernel name fir'
+kernels="mandelbrot bogus"; matrix mandelbrot
+expect verdict-kernel-without-rows 2 'REFUSED: missing bogus W=1'
+kernels="fir"; matrix fir; row fir 1 0.94 4 0.995; row fir 4 0.95 5 0.99
+expect verdict-subset-fails 1 'VERDICT: FAIL'
+kernels="fir"; matrix fir
+expect verdict-subset-passes 0 'VERDICT: PASS'
+kernels="fir"; matrix "fir stencil"
+expect verdict-row-outside-subset 2 'REFUSED: invalid or underpowered paired row'
+kernels="fir"; raw fir
+expect reduce-subset 0 'fir' reduce
+kernels=$all
 echo "performance instrument: $cases cases PASS"

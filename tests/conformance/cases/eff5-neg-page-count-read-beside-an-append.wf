@@ -1,0 +1,18 @@
+fn idle(w: &Paged<u64>, k: u64) -> result: unit pure {
+  return unit;
+}
+
+fn both<fn visit(w: &Paged<u64>, k: u64) -> result: unit reads(w.pages.len), writes(w.pages[k])>(a: &Paged<u64>, b: &Paged<u64>, k: u64) -> result: unit reads(a.pages.len), writes(a.pages[k]), writes(b.len), writes(b.next) contract {
+  requires b^.len < b^.cap;
+} {
+  place_back(window: b, value: 7_u64);
+  visit(w: a, k: k);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let p = box_paged_new::<u64>(capacity: 2_u64);
+  place_back(window: &p.inner, value: 3_u64);
+  both::<fn idle>(a: &p.inner, b: &p.inner, k: 0_u64);
+  return std::process::exit_status(code: 0_u8);
+}

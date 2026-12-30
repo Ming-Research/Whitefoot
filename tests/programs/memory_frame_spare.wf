@@ -1,0 +1,33 @@
+fn descend(depth: u64) -> result: u64 pure waits {
+  if depth == 0_u64 {
+    return 0_u64;
+  }
+  let remaining = depth - 1_u64;
+  let child = descend(depth: remaining);
+  return child +wrap 1_u64;
+}
+
+fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits {
+  let std::process::Inputs(cwd: directory, handles: factory, memory_meter: meter, ..) = move inputs;
+  let std::fs::Directory(read: directory_read, write: directory_write) = move directory;
+  std::fs::close_directory_write(factory: &factory, directory: move directory_write);
+  std::fs::close_directory(factory: &factory, directory: move directory_read);
+  let before = std::process::heap_in_use(meter: &meter);
+  let first = descend(depth: 256_u64);
+  let after_first = std::process::heap_in_use(meter: &meter);
+  let second = descend(depth: 256_u64);
+  let after_second = std::process::heap_in_use(meter: &meter);
+  if first != 256_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  if second != 256_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  if after_first != before {
+    return std::process::exit_status(code: 2_u8);
+  }
+  if after_second != before {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}

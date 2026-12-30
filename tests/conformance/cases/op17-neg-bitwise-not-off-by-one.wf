@@ -1,0 +1,16 @@
+fn mirrored(value: u64, other: u64) -> result: unit pure contract {
+  requires value + other == 18446744073709551614_u64;
+} {
+  return unit;
+}
+
+fn probe(x: u64) -> result: unit pure {
+  doc "The complement sums to 2^64 - 1, not 2^64 - 2, so the requirement is not derived.";
+  let flipped = inot(x);
+  mirrored(value: x, other: flipped);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -1,4 +1,4 @@
-//! Interned proof paths of projected integer offsets [ENT-2, ENT-5].
+//! Interned proof paths of projected integer offsets [STATE-1, STATE-3].
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -24,7 +24,7 @@ struct Entries {
     formal_ids: HashMap<Vec<PlaceStep>, FormalOffsetId>,
 }
 
-/// Structural proof paths share IDs, as ENT-2 requires.
+/// Structural proof paths share IDs, as STATE-1 requires.
 /// Parallel analyses may intern substitutions, so insertion holds a short lock.
 #[derive(Default)]
 pub(crate) struct CapturedPlaceTable {
@@ -69,6 +69,37 @@ impl CapturedPlaceTable {
         }
     }
 
+    /// How many places and parameter-relative suffixes are interned.
+    pub(crate) fn counts(&self) -> (usize, usize) {
+        let entries = self.entries.lock().expect("offset-place table lock");
+        (
+            entries.retained.places.len(),
+            entries.retained.formal_offsets.len(),
+        )
+    }
+
+    /// The place `id` names, when it is interned.
+    pub(crate) fn place(&self, id: CapturedPlaceId) -> Option<ResolvedPlace> {
+        self.entries
+            .lock()
+            .expect("offset-place table lock")
+            .retained
+            .places
+            .get(id.0 as usize)
+            .cloned()
+    }
+
+    /// The parameter-relative suffix `id` names, when it is interned.
+    pub(crate) fn formal_offset(&self, id: FormalOffsetId) -> Option<Vec<PlaceStep>> {
+        self.entries
+            .lock()
+            .expect("offset-place table lock")
+            .retained
+            .formal_offsets
+            .get(id.0 as usize)
+            .cloned()
+    }
+
     pub(crate) fn get(&self, id: CapturedPlaceId) -> ResolvedPlace {
         self.entries
             .lock()
@@ -105,7 +136,7 @@ pub(crate) fn tracked_offset_place(
     expression: &crate::semantic::model::CheckedExpression,
 ) -> Option<ResolvedPlace> {
     use super::PlaceStep;
-    use crate::semantic::model::CheckedExpression;
+    use crate::semantic::model::{CheckedExpression, CheckedPlaceStep};
     match expression {
         CheckedExpression::Binding {
             binding,
@@ -138,6 +169,19 @@ pub(crate) fn tracked_offset_place(
             let mut place = tracked_offset_place(value)?;
             place.path.push(PlaceStep::Field(*field));
             Some(place)
+        }
+        // An enum-payload read is checked as storage below its root.
+        CheckedExpression::ReadStorage { root, .. }
+            if root.path.iter().all(|step| {
+                matches!(
+                    step,
+                    CheckedPlaceStep::Field(_)
+                        | CheckedPlaceStep::Payload { .. }
+                        | CheckedPlaceStep::BoxReferent(_)
+                )
+            }) =>
+        {
+            Some(root.proof_place())
         }
         _ => None,
     }
