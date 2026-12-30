@@ -111,7 +111,7 @@ theorem launchedBinder {R : Reader} {src : SourceProgram} {start : EntryStart} {
   have constants : ConstantsKept σ.toRelSetting a.store model.store := by
     intro x _ _ _
     exact (Store.root?_setRoot_other a.store (r := root) (r' := .constant x)
-      (some value) (by intro eq; cases eq)).symm
+      (some value) (by simp [root])).symm
   refine ⟨model, home, installed.trans get.symm, reads _, ?_⟩
   exact independentBinder (child := model) (k := k.index) hl hw hw' added fresh val ver localRoot
     noEntry low high lv uv prior free rfl rfl (fun x ne => by simp [model, ne])
