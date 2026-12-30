@@ -79,3 +79,35 @@ frozen search. Count only the targeted work, separating test-only name
 recording and unrelated compiler setup. Check the visible fields, ordering
 and receipt reuse independently. If a required payload cannot satisfy the
 bound, isolate the exact source and rule before changing its presentation.
+
+## Verification pending after the CI pause
+
+The only executed comparison here is the red baseline above. The following
+revisions identify the experiments to run after notification that CI can
+resume. No timings, allocation reductions, successful builds or new verdicts
+are inferred from the edits.
+
+* Use 138cddfe61 for the baseline layout counters and compare the same
+  reader at 4ec8d37c0c (lookup), 7ae1ce842a (alias buckets and traversal)
+  and 73cb09ef00 (object candidates). Inspect layout setup, nodes, edges and
+  completed revisits before deciding whether to retain any layout facts.
+  The current change instruments layout checks and leaves the algorithm
+  intact. Confirm completion and view changes independently.
+* Compare the repeated-type generator before and after f04b57b12f. Apply the
+  same consumer probes to both sides, including the later separate recorder
+  counts. The added atomic and frozen fixtures first appear in a1f1d14c3f.
+  Verify the concrete judgments, not just a symbolic body. Check allocation
+  requests, emitted symbols, changed discovery order and exit status on the
+  same inputs as described above.
+* The applied repair and byte boundary cases are in e49d539265, the target
+  allocation case in 0aa52e2445 and the display change in dcc694a684.
+  Compare with and without the literal-edit guard. The mixed ledger case
+  in c046a23e3a measures an existing bounded function spelling and fills the
+  remaining bytes with a type. Check both the old binding chains and this
+  combined boundary. Compare the independent-prefix test in debf68ffd7
+  against a2c72552fa. The consumer counts and changed-state receipt check
+  in 213ce5f5ab also await their first run.
+* Retain deterministic regression assertions, remove investigation-only
+  counters after attribution and run the affected compiler and static checks
+  on the final revision. The selected type display convention is recorded in
+  decision `long-type-arguments-keep-the-outer-name`.
