@@ -237,3 +237,278 @@ theorem plainRow {code : SiteCode} (rows : code.hasRunRows = true)
 #print axioms plainRow
 
 end Kernel.ReferenceControls
+
+namespace Kernel.ReferenceControls
+
+variable {code : SiteCode} {pt : SourcePt} {a : ActId} {v : MemberAt}
+
+/-- Waiting starters already face their continuation. Preparation instead
+faces the same site with a launch tag. -/
+def Stage (code : SiteCode) (_ : ActId) (pt : SourcePt) : Prop :=
+  ∀ v, pt.caller = some (.member v) → pt.phase ≠ memberReturnPhase → Allowed code pt
+
+theorem plain (role : pt.caller = none) : Stage code a pt := by
+  intro _ member
+  rw [role] at member
+  cases member
+
+theorem next (valid : phase pt.phase = true ∨
+    pt.phase = runLeavePhase ∧ code.inRun v.fn pt.pos = true) : Stage code a (v.next pt) := by
+  unfold MemberAt.next
+  split
+  · split
+    · intro _ impossible
+      cases impossible
+    · exact fun _ _ _ => valid
+  · exact fun _ _ active => (active rfl).elim
+
+theorem back {s : SourceSite} {q : SourcePt} (point : pt.RunPoint code)
+    (here : code.siteAt pt = some s) (form : s.form = .run)
+    (role : q.caller = none) (valid : phase q.phase = true ∨
+      q.phase = runLeavePhase ∧ code.inRun s.fn q.pos = true) :
+    Stage code a (backTo pt.inside q) := by
+  cases inside : pt.inside with
+  | none => exact plain role
+  | some w =>
+    apply next
+    rw [(point.enclosing here form w inside).2.1]
+    exact valid
+
+theorem localRow {fn : SourceFn} (rows : code.hasRunRows = true)
+    (tested : checked code = true) (point : pt.RunPoint code) (inside : pt.inside = some v)
+    (known : code.base.source.fn? pt.fn = some fn) (stage : Allowed code pt) :
+    RowFinishes localGo (code.marking.plainRow {pt with caller := none} a) := by
+  cases info : posInfo fn pt.pos with
+  | some pi => exact plainRow rows known stage info (atMember tested point inside known info)
+  | none =>
+    have noLoop : code.marking.isLoop pt.fn pt.pos = false := by
+      cases h : code.marking.isLoop pt.fn pt.pos with
+      | false => rfl
+      | true =>
+        obtain ⟨s, mem, test⟩ := List.any_eq_true.mp h
+        have form := eq_of_beq (Bool.and_eq_true_iff.mp (List.all_eq_true.mp rows s mem)).1
+        simp [form] at test
+    have found : code.marking.base.source.fn? pt.fn = some fn := known
+    unfold SiteCode.plainRow
+    simp only [found, noLoop, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+    split
+    · rename_i leaving
+      obtain ⟨s, mem, test⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp leaving).2
+      simp only [Bool.and_eq_true, beq_iff_eq] at test
+      obtain ⟨⟨same, form⟩, pos⟩ := test
+      have positions := SiteCode.hasRunRows.rows (code := code.marking) rows s mem fn
+        (by rw [same]; exact found)
+      rw [form] at positions
+      obtain ⟨t, atPos⟩ := positions _ (List.mem_of_elem_eq_true pos)
+      simp [posInfo, atPos] at info
+    · simp only [sourceRowOf, sourceRowWith, found, info]
+      exact .outside _
+
+variable {c : Started SiteCode} {env : Env} {m n : Machine SourcePt} {L : Ledger}
+  {t : Strand SourcePt} {f : Frame SourcePt} {fs : List (Frame SourcePt)}
+  {store : Store} {evs : List RowEvent} {ctl : Control SourcePt}
+
+theorem transfer (ok : ReferenceRun c.code) (tested : checked c.code = true)
+    (before : RunFrame c.code L f.act f.point) (stage : Stage c.code f.act f.point)
+    (run : Launch.Running c env m t f fs store evs ctl)
+    (away : c.code.siteAt f.point = none) (role : f.point.caller = some (.member v))
+    (ordinary : f.point.phase ≠ memberReturnPhase) :
+    (∃ q, ctl = .goto (v.next q) ∧ phase q.phase = true) ∨
+      ∃ ends rel q, ctl = .scopeExit ends rel (v.next q) ∧ phase q.phase = true := by
+  have inside : f.point.inside = some v := by simp [SourcePt.inside, role]
+  obtain ⟨origin, same, _⟩ := before.1 v inside
+  have member := origin.hasMember ok.rows
+  obtain ⟨_, _, _, _, _, _, fn, found, _⟩ := origin
+  rw [same] at found
+  have row := run.row
+  change execRow t.reach (c.code.rowAt f.point f.act) m.store [] = .ok store evs ctl at row
+  simp [SiteCode.rowAt, away, role, member, ordinary] at row
+  exact own_execRow_finishes (Q := fun k =>
+    (∃ q, k = .goto (v.next q) ∧ phase q.phase = true) ∨
+      ∃ ends rel q, k = .scopeExit ends rel (v.next q) ∧ phase q.phase = true)
+    t.reach (v.row_finishes f.act (fun _ h => localGo.member h v f.act)
+      (localRow ok.rows tested before.1 inside found (stage v role ordinary))) row
+
+theorem away (ok : ReferenceRun c.code) (tested : checked c.code = true)
+    (before : RunFrame c.code L f.act f.point) (stage : Stage c.code f.act f.point)
+    (run : Launch.Running c env m t f fs store evs ctl)
+    (noSite : c.code.siteAt f.point = none) :
+    StandingFrames.LeadsAt (Stage c.code) f (m.counts f.origin) m.store.acts
+      (n.members.drop m.members.length) ctl := by
+  rcases before.2.1 noSite with role | ⟨w, role⟩
+  · apply StandingFrames.leadsAt_of_leadsTo
+    refine own_execRow_finishes t.reach ?_ run.row
+    cases known : c.code.base.source.fn? f.point.fn with
+    | none => exact FollowedRefs.unknown_row (c := c.code) known trivial
+    | some fn =>
+      rw [show Code.rowAt c f.point f.act = c.code.rowAt f.point f.act from rfl]
+      simp only [SiteCode.rowAt, noSite, role]
+      have flows := SiteCode.plainFlows (code := c.code) (pt := f.point)
+        (a := f.act) (prm := c.code.base.params) rfl ok.rows ok.texts known
+      have eq : { f.point with caller := none } = f.point := by rw [← role]
+      rw [eq] at flows
+      exact flows.mono fun _ h => h.mono (fun _ lead => plain lead.1)
+        (fun _ enter _ _ _ => plain enter.1) (fun _ h => h.elim)
+  · by_cases last : f.point.phase = memberReturnPhase
+    · have inside : f.point.inside = some w := by simp [SourcePt.inside, role]
+      have member := (before.1 w inside).1.hasMember ok.rows
+      apply StandingFrames.leadsAt_of_leadsTo
+      refine own_execRow_finishes t.reach ?_ run.row
+      rw [show Code.rowAt c f.point f.act = c.code.rowAt f.point f.act from rfl]
+      simp only [SiteCode.rowAt, noSite, role, member, last, beq_self_eq_true, ↓reduceIte]
+      exact w.handBack_finishes f.act trivial
+    · rcases transfer ok tested before stage run noSite role last with
+        ⟨q, rfl, valid⟩ | ⟨_, _, q, rfl, valid⟩ <;> exact next (.inl valid)
+
+theorem site {s : SourceSite} (tested : checked c.code = true)
+    (point : f.point.RunPoint c.code) (run : Launch.Running c env m t f fs store evs ctl)
+    (here : c.code.siteAt f.point = some s) (form : s.form = .run) :
+    StandingFrames.LeadsAt (Stage c.code) f (m.counts f.origin) m.store.acts
+      (n.members.drop m.members.length) ctl := by
+  have row := run.row
+  change execRow t.reach (c.code.rowAt f.point f.act) m.store [] = .ok store evs ctl at row
+  cases found : c.code.base.source.fn? s.fn with
+  | none =>
+    simp only [SiteCode.rowAt, here, siteRow, found, execRow] at row
+    cases row
+  | some fn =>
+    cases ready : s.ready fn f.point with
+    | false =>
+      simp only [SiteCode.rowAt, here, siteRow, found, form, ready, Bool.false_eq_true, ↓reduceIte] at row
+      have prep : ∃ refs, ctl = .goto { f.point with caller := some (.launch none refs f.point.inside) } :=
+        own_execRow_finishes (Q := fun k => ∃ refs,
+          k = .goto { f.point with caller := some (.launch none refs f.point.inside) }) t.reach
+          (readRefs_finishes (homeIn f.point.inside f.act)
+            (k := fun refs => .finish (.goto { f.point with caller := some (.launch none refs f.point.inside) }))
+            (fun refs => .finish _ ⟨refs, rfl⟩) (usedRefs fn s.positions) []) row
+      obtain ⟨refs, rfl⟩ := prep
+      show Stage c.code f.act _
+      intro _ impossible
+      cases impossible
+    | true =>
+      simp only [SiteCode.rowAt, here, siteRow, found, form, ready, ↓reduceIte] at row
+      split at row
+      · cases row
+      · rename_i members made
+        split at row
+        · cases row
+        · rename_i last target endsAt
+          simp only [execRow] at row
+          cases row
+          constructor
+          · have test := List.all_eq_true.mp tested s (List.mem_of_find?_eq_some here)
+            rw [found, Option.any_some] at test
+            have valid := (Bool.and_eq_true_iff.mp test).1
+            unfold resume at valid
+            rw [endsAt, Option.all_some] at valid
+            apply back point here form rfl
+            simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at valid
+            exact valid
+          · intro j e entry _ _ _
+            obtain ⟨p, _, created⟩ :=
+              (ReferenceChecks.runEntries (c := c.code) (pt := f.point) form made).2 j e entry
+            obtain ⟨_, _, ⟨_, _, called⟩ | own⟩ := RowReasons.siteMember_entry created
+            · rw [called]
+              intro _ impossible
+              cases impossible
+            · rw [own]
+              exact next (.inl rfl)
+
+theorem reached (ok : ReferenceRun c.code) (tested : checked c.code = true)
+    (past : Followed c env m L) (live : m.ended = none) :
+    StandingFrames.On (Stage c.code) m := by
+  induction past with
+  | start =>
+    intro y hy
+    rw [List.mem_singleton.mp hy]
+    refine StandingFrames.at_run rfl fun g hg => ?_
+    rw [List.mem_singleton.mp hg]
+    exact plain c.code.entry_caller
+  | @step u z R src before step ih =>
+    have active : u.ended = none := by
+      cases ended : u.ended with
+      | none => rfl
+      | some value =>
+        exfalso
+        cases src <;> simp [stepAt, stepBy, stepStrand, Machine.hostMay, ended] at step
+    refine (StandingFrames.stepAtFrame (K' := Stage c.code)
+      before.reached step (ih active) (fun _ _ _ h => h) (fun _ _ _ _ _ _ h => h)
+      ?_).resolve_left (fun bad => bad live)
+    intro g frame old prior id which st lookup out events control row
+    subst src
+    obtain ⟨key, rest, run⟩ := RefersAsListed.runningRow (c := c) (env := env) (id := id)
+      (n := z) step frame lookup row
+    subst id
+    have actual := ok.running before run
+    cases here : c.code.siteAt g.point with
+    | none => exact away (n := z) ok tested actual prior run here
+    | some s =>
+      have form := eq_of_beq (Bool.and_eq_true_iff.mp
+        (List.all_eq_true.mp ok.rows s (List.mem_of_find?_eq_some here))).1
+      exact site (n := z) tested actual.1 run here form
+
+theorem goes (ok : ReferenceRun c.code) (tested : checked c.code = true)
+    (past : Followed c env m L) (run : Launch.Running c env m t f fs store evs ctl)
+    (noSite : c.code.siteAt f.point = none) (role : f.point.caller = some (.member v))
+    (ordinary : f.point.phase ≠ memberReturnPhase) :
+    (∃ p, ctl = .goto p) ∨ ∃ ends rel p, ctl = .scopeExit ends rel p := by
+  have facing : f ∈ t.facing := by
+    unfold Strand.facing
+    rw [run.mode, run.frames]
+    exact List.mem_cons_self
+  have stage := reached ok tested past run.live t (List.mem_of_find?_eq_some run.lookup) f facing
+  rcases transfer ok tested (ok.running past run) stage run noSite role ordinary with
+    ⟨_, eq, _⟩ | ⟨_, _, _, eq, _⟩
+  · exact .inl ⟨_, eq⟩
+  · exact .inr ⟨_, _, _, eq⟩
+
+#print axioms reached
+#print axioms goes
+
+end Kernel.ReferenceControls
+
+namespace Kernel.ReferenceRun
+
+/-- Isolate the two obligations at a successful writer return. Ordinary
+rows, launch, and returns without a debt need no store hypothesis. -/
+theorem listedOfReturns {c : Started SiteCode} {env : Env} {m : Machine SourcePt} {L : Ledger}
+    (ok : ReferenceRun c.code) (tested : ReferenceControls.checked c.code = true)
+    (past : Followed c env m L) (live : m.ended = none)
+    (returns : ∀ {u n : Machine SourcePt} {R : Ledger}
+      {t : Strand SourcePt} {f : Frame SourcePt} {fs : List (Frame SourcePt)}
+      {store : Store} {evs : List RowEvent} {ctl : Control SourcePt} {v : MemberAt}
+      {d : ReferenceDelivery},
+      Followed c env u R → RefersAsListed c env u R →
+      Launch.Running c env u t f fs store evs ctl → stepBy c env u t.id = some n →
+      n.ended = none → c.code.siteAt f.point = none → f.point.caller = some (.member v) →
+      f.point.phase = memberReturnPhase → R.owed f.act = some d →
+      ∀ name ∈ d.names,
+        (∀ value, u.store.root? (.binding f.act name) = some value →
+          ∀ p ∈ value.places, ∀ x, p.root ≠ .binding f.act x) ∧
+        ∀ y ∈ u.strands, ∀ g ∈ y.facing, g.act = d.recipient →
+          RefersAsListed.Fits R f.act c.code g.point name) : RefersAsListed c env m L := by
+  have sites := ok.checks.runSteps (List.all_eq_true.mpr fun s mem =>
+    (Bool.and_eq_true_iff.mp (List.all_eq_true.mp ok.rows s mem)).1)
+  apply past.listedOfRows live sites
+  intro u n R t f fs store evs ctl before listed run step active away
+  have actual := ok.running before run
+  rcases actual.2.1 away with role | ⟨v, role⟩
+  · have outer : f.point.inside = none := by simp [SourcePt.inside, role]
+    exact listed.outerStep before run step active away outer (RunFrame.free actual outer) ok.rows ok.texts
+  · have inside : f.point.inside = some v := by simp [SourcePt.inside, role]
+    obtain ⟨origin, same, _⟩ := actual.1 v inside
+    have member := origin.hasMember ok.rows
+    by_cases last : f.point.phase = memberReturnPhase
+    · apply listed.memberReturn before run step active away role member last ok.direct origin
+      intro d due
+      obtain ⟨w, atPoint, owner⟩ := actual.2.2 d due
+      cases Option.some.inj (inside.symm.trans atPoint)
+      exact ⟨owner, returns before listed run step active away role last due⟩
+    · obtain ⟨_, _, _, _, _, _, fn, found, _⟩ := origin
+      rw [same] at found
+      exact listed.localMember before run step active away role member last ok.rows ok.texts found
+        (ReferenceControls.goes ok tested before run away role last)
+
+#print axioms listedOfReturns
+
+end Kernel.ReferenceRun
