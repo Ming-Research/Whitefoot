@@ -423,6 +423,90 @@ theorem published_formed_binary {src : Source} (st : SiteState src) (name r a b 
 
 #print axioms published_formed_binary
 
+private theorem shift_key (ts : List String) :
+    (rowKeyParts (rowKeyOf "ishr" ts)).1 = "ishr" := by
+  cases ts with
+  | nil => decide +kernel
+  | cons t ts =>
+    have nonempty (xs : List Char) : splitAtSpaces xs ≠ [] := by
+      cases xs with
+      | nil => simp [splitAtSpaces]
+      | cons c cs =>
+        cases h : splitAtSpaces cs with
+        | nil => simp [splitAtSpaces, h]
+        | cons w ws =>
+          by_cases space : c = ' ' <;> simp [splitAtSpaces, h, space]
+    unfold rowKeyParts rowKeyOf
+    simp only [String.intercalate_cons_cons, String.toList_append, List.append_assoc,
+      show "ishr".toList = ['i','s','h','r'] by decide, show " ".toList = [' '] by decide,
+      List.cons_append, List.nil_append]
+    have head (tail : List Char) :
+        ∃ rest, splitAtSpaces ('i' :: 's' :: 'h' :: 'r' :: ' ' :: tail) =
+          ['i','s','h','r'] :: rest := by
+      cases eq : splitAtSpaces tail with
+      | nil => exact False.elim (nonempty tail eq)
+      | cons w ws =>
+        exact ⟨w :: ws, by simp only [splitAtSpaces, eq] <;> rfl⟩
+    obtain ⟨rest, eq⟩ := head (" ".intercalate (t :: ts)).toList
+    rw [eq]
+    rfl
+
+/-- Only a newly introduced family requires a successful lookup. The
+shift row then supplies the arity of the symbolic operand list. -/
+theorem published_shift_row {src : Source} (st : SiteState src) (name : String)
+    (ts args : List String) (ty : (siteStateSetting src).Ty)
+    (wf : st.WellFormed = true) (free : st.has "%quotient bound" = false)
+    (named : name ≠ "%quotient bound")
+    (formed : (Act.row name (rowKeyOf "ishr" ts) args ty).formedIn st = true)
+    (prior : Published st.facts) :
+    Published (siteAct st (.row name (rowKeyOf "ishr" ts) args ty)).facts := by
+  intro f hit c x q family
+  by_cases old : f ∈ st.facts
+  · exact prior f old c x q family
+  obtain ⟨source, shape⟩ := recognized family
+  obtain ⟨occ, row, result, read, selected, _, _⟩ :=
+    row_introduced st name (rowKeyOf "ishr" ts) args ty f c source shape hit old
+  obtain ⟨spell, _, types, _⟩ := readOccurrence_spec read
+  rw [shift_key] at spell
+  have op : occ.op = .ishr := OpFamily.op.inj (Option.some.inj (spell.symm.trans
+    (show OpFamily.ofSpelling? "ishr" = some (.op .ishr) by decide +kernel)))
+  rw [op] at selected
+  have arity : occ.tys.length = 2 := by
+    unfold Op.select? at selected
+    obtain ⟨chosen, mem, picked⟩ := List.exists_of_findSome?_eq_some selected
+    have only : Op.ishr.rows = [rowIshr] := rfl
+    rw [only] at mem
+    obtain rfl := List.mem_singleton.mp mem
+    obtain ⟨t, admitted, _⟩ := Option.map_eq_some_iff.mp picked
+    change admitsShift id (Inventory.of []) [] .ishr occ.targs occ.tys = some t at admitted
+    generalize occ.tys = tys at admitted ⊢
+    cases tys with
+    | nil => cases admitted
+    | cons _ rest =>
+      cases rest with
+      | nil => cases admitted
+      | cons _ tail =>
+        cases tail with
+        | nil => rfl
+        | cons => cases admitted
+  have len := (DomainAtom.mapM_length types).symm.trans arity
+  obtain ⟨a, b, rfl⟩ : ∃ a b, args = [a,b] := by
+    cases args with
+    | nil => cases len
+    | cons a rest =>
+      cases rest with
+      | nil => cases len
+      | cons b tail =>
+        have empty : tail = [] := by simpa using len
+        exact ⟨a, b, by rw [empty]⟩
+  have key : (rowKeyParts (rowKeyOf "ishr" ts)).1 ∈ ["/", "%", "ishr", "/checked", "%checked"] := by
+    rw [shift_key]
+    decide
+  exact published_formed_binary st name _ a b ty wf free named formed key hit old
+    f List.mem_cons_self c x q family
+
+#print axioms published_shift_row
+
 /-- At a single binary step the absence of a matching predecessor in
 RowPath.first supplies freshness of the fact. The operand restrictions
 refer to the state at that exact prefix. -/

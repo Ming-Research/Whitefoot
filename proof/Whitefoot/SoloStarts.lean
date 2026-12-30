@@ -652,6 +652,58 @@ theorem published_infix (prm : RowParams) (src : Source) (pt : SourcePt) (tag : 
 
 #print axioms published_infix
 
+/-- Shifts use the call syntax. Preserve the position separator through
+each numbered operand, including any nested offset or reference walk. -/
+theorem published_shift (prm : RowParams) (src : Source) (pt : SourcePt) (tag : String)
+    (rd : ActReads (siteStateSetting src)) (fuel : Nat) (e : Tree) (ck : List Tree) (st : SiteState src)
+    (acts : List (Act (siteStateSetting src))) (x : String)
+    (kids : e.kids = [.node "call" ck])
+    (target : resolveCall prm src (.node "call" ck) = .operation "ishr")
+    (made : exprActs prm (siteStateParams src prm) src rd (siteStateSetting src).truth fuel
+      s!"{pt.pos}.{pt.phase} {tag}" e = some (acts, x))
+    (laws : StateLaws (siteStateSetting src)) (wf : st.WellFormed = true)
+    (formed : st.actsFormed acts = true)
+    (free : st.has "%quotient bound" = false)
+    (prior : QuotientProof.Published st.facts) :
+    QuotientProof.Published (siteActs st acts).facts := by
+  let name := s!"{pt.pos}.{pt.phase} {tag}"
+  let walk : Tree × Nat → Option (List (Act (siteStateSetting src)) × String) :=
+    fun (a, i) => atomActs rd s!"{name} operand {i}" fuel a
+  have each : ∀ input : Tree × Nat, Gives (walk input) fun pair =>
+      ArgumentActs pair.1 ∧ SoloArgumentNames.Named pair.1 := by
+    rintro ⟨atom, i⟩ pair hit
+    have marked : SoloArgumentNames.Marked s!"{name} operand {i}" := by
+      have base : SoloArgumentNames.Marked name := phase_marked pt tag
+      unfold SoloArgumentNames.Marked at base ⊢
+      simp only [String.toList_append, List.mem_append, base, true_or]
+    exact ⟨(argument_walks rd fuel).atom _ atom pair hit,
+      (SoloArgumentNames.named_walks rd fuel).atom _ marked atom pair hit⟩
+  simp only [exprActs, kids, target] at made
+  split at made
+  · cases made
+  obtain ⟨parts, evaluated, made⟩ := Option.bind_eq_some_iff.mp made
+  obtain ⟨ty, _, made⟩ := Option.bind_eq_some_iff.mp made
+  cases Option.some.inj made
+  have all := gives_mapM (f := walk)
+    (P := fun pair => ArgumentActs pair.1 ∧ SoloArgumentNames.Named pair.1)
+    ((callArgs ck).map (·.2)).zipIdx (fun input _ => each input) parts evaluated
+  let before := parts.flatMap (·.1)
+  have args : ArgumentActs before := argument_flat (fun p mem => (all p mem).1)
+  have names : SoloArgumentNames.Named before := by
+    intro a mem
+    obtain ⟨p, hp, ha⟩ := List.mem_flatMap.mp mem
+    exact (all p hp).2 a ha
+  obtain ⟨well, row⟩ := formed_after_arguments st laws wf before
+    (.row name (rowKeyOf "ishr" (callTargs ck)) (parts.map (·.2)) ty) args formed
+  have stillFree := SoloArgumentNames.preserve st free names
+  have old := transfer_publication (arguments_rows st args) prior
+  unfold siteActs
+  rw [List.foldl_append]
+  exact QuotientProof.published_shift_row (siteActs st before) name (callTargs ck)
+    (parts.map (·.2)) ty well stillFree (phase_name pt tag) row old
+
+#print axioms published_shift
+
 /-- Restrict the substitution premise to structural paths ending at this
 lookup. An inactive join arm can still contribute such a path. -/
 def CallFamilies {src : Source} (code : SrcCode (siteStateSetting src))
