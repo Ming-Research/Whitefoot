@@ -56,7 +56,7 @@ theorem counted_of_extent (laws : StateLaws σ) {st : State σ} {act : Act σ} {
       addValue_new_nodes _ _ _ _ (fresh_parts refFresh).1]
     exact List.mem_cons_of_mem _ List.mem_cons_self
   refine ⟨isVal_of_node (wf_parts well).1 ref rfl, other, found, ?_⟩
-  have bound := laws.count_range _ (Bool.and_eq_true.mp (typed _ content)).1
+  have bound := laws.count_range _ (Bool.and_eq_true_iff.1 (typed _ content)).1
   cases other with
   | owned => trivial
   | ref => trivial

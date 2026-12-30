@@ -210,15 +210,15 @@ theorem RunForm.counted (forms : RunForm rd name run made lo hi ty form)
   cases forms with
   | known =>
     exact counted_output taken (fun _ step =>
-      counted_formRange laws (Bool.and_eq_true.mp formed).1 step after) holds
+      counted_formRange laws (Bool.and_eq_true_iff.1 formed).1 step after) holds
   | part =>
     exact counted_output taken (fun _ step =>
-      counted_slice laws (Bool.and_eq_true.mp formed).1 step after) holds
+      counted_slice laws (Bool.and_eq_true_iff.1 formed).1 step after) holds
   | below parent baseTy _ _ _ _ =>
     obtain ⟨_, _, _, last⟩ := taken_split
       [.refPart (name ++ " base") parent made.below baseTy] taken
     exact counted_output last (fun _ step =>
-      counted_slice laws (Bool.and_eq_true.mp (Bool.and_eq_true.mp formed).2).1 step after) holds
+      counted_slice laws (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 formed).2).1 step after) holds
 
 /-- A later read of the temporary uses the very node whose extent was
 checked at formation, even when intervening operands consumed bindings. -/

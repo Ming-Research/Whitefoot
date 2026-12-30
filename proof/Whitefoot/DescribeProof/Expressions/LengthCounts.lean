@@ -1,0 +1,131 @@
+import Whitefoot.DescribeProof.Expressions.EdgeTypes
+import Whitefoot.DescribeProof.Expressions.MeasureActs
+import Whitefoot.DescribeProof.Forms.ReferencesHome
+import Whitefoot.DescribeProof.WaysKept.CallActs
+import Whitefoot.DescribeProof.Expressions.RunParts
+import Whitefoot.DescribeProof.HeldReferences.Read
+import Whitefoot.DescribeProof.HeldReferences.Apart
+
+/-!
+# The two producers of a length operand (#2272)
+
+A length of a whole binding reads its version, including when the read
+reuses a value node. A temporary has its own extent at formation.
+-/
+
+namespace Kernel
+namespace DescribeProof
+
+open FormsProof StateProof StateProof.Growing
+
+variable {σ : StateSetting} {st : State σ} {a b : ArrivalAt σ}
+  {prior out : SValuation → Prop} {name ref root : String} {w : SValuation}
+
+/-- The count at a cut is about the actual store at that cut. -/
+def StoreCounts (s : Store) : Prop :=
+  ∀ p h, s.get? p = some h → h.counted
+
+/-- A read followed by a length read. It is the second act's formation
+that guarantees knowledge of all the targets of the first. -/
+theorem read_counted (laws : StateLaws σ) (well : st.WellFormed = true)
+    (own : st.formal? root = none) (counts : StoreCounts a.store)
+    (formed : (Act.read ref root [] : Act σ).formedIn st = true)
+    (next : (Act.lengthOf name ref).formedIn (st.perform (.read ref root [])) = true)
+    (taken : ActsTaken σ st [.read ref root []] a b prior out) (holds : out w)
+    {rb es ks} (value : contentIn (evalAll σ w (st.perform (.read ref root [])))
+      ((st.perform (.read ref root [])).canon ref) = some (.range rb es ks)) :
+    (Held.range rb es ks).counted := by
+  obtain ⟨v, batch, _, cover, fresh, step, output⟩ := from_one taken w holds
+  obtain ⟨⟨has, val⟩, source⟩ := HeldReferences.read_source_version laws well formed output
+  obtain ⟨t, type⟩ := tyOf_of_has has
+  have typed := step.2.2.2.2.2.2 _ _ ((output.2 _ val).trans value) type
+  have refers : (σ.referent t).isSome = true := (Bool.and_eq_true_iff.1 typed).2
+  obtain ⟨ty, referent⟩ := Option.isSome_iff_exists.1 refers
+  have after := ((transfersExtend σ (fun _ _ => false) laws).2.1 st _ well formed).2
+  have known := (Bool.and_eq_true_iff.1 next).2
+  obtain ⟨ver, atRoot, content, _⟩ := source _ _ _ value type referent
+    ((HeldReferences.known_canon _ _ (canon_of_has after has)).trans known)
+  rw [evalAll_supply v st batch fresh] at content
+  have mem : (root, ver) ∈ st.roots := StateProof.mem_of_lookup st.roots atRoot
+  obtain ⟨p, place, _⟩ := cover.2.2.2.1 _ mem
+  exact counts p _ ((HeldReferences.ordinary_held cover mem own place).1.trans content)
+
+/-- Split at the final length act, keeping its operand name and the
+prefix that actually produced it. -/
+theorem measure_counted (laws : StateLaws σ) {rd : ActReads σ} {p base : Tree}
+    {how : MeasureRead} {fuel : Nat} {acts : List (Act σ)}
+    (length : how = .elements ∨ how = .entries)
+    (gives : measureActs rd name fuel p base how = some (acts ++ [.lengthOf name ref]))
+    (well : st.WellFormed = true)
+    (own : ∀ x r, rd.names.lookup x = some r → st.formal? r = none)
+    (counts : StoreCounts a.store) (formed : st.actsFormed (acts ++ [.lengthOf name ref]) = true)
+    (taken : ActsTaken σ st acts a b prior out) (holds : out w)
+    {rb es ks} (value : contentIn (evalAll σ w (st.applyAll acts))
+      ((st.applyAll acts).canon ref) = some (.range rb es ks)) :
+    (Held.range rb es ks).counted := by
+  cases borrow : runBorrow? base with
+  | none =>
+    obtain ⟨_, _, _, _, found, empty, through, eq⟩ := measureActs_held length borrow gives
+    obtain ⟨x, r, _, _, _, _, scope, rfl, rfl⟩ := held_base found empty through borrow
+    obtain ⟨rfl, last⟩ := List.append_inj' eq rfl
+    cases (List.cons.inj last).1
+    simp only [State.actsFormed, Bool.and_eq_true] at formed
+    exact read_counted laws well (own x.text r scope) counts formed.1 formed.2.1 taken holds value
+  | some run =>
+    obtain ⟨_, _, _, found, eq⟩ := measureActs_run length borrow gives
+    obtain ⟨rfl, last⟩ := List.append_inj' eq rfl
+    cases (List.cons.inj last).1
+    rw [FormsProof.actsFormed_append, Bool.and_eq_true] at formed
+    exact runActs_counted (rest := []) (a := a) (b := b) (held := prior) (out := out) (w := w) laws found well (by simpa using formed.1)
+      (by simpa using taken) holds (by simpa using value)
+
+/-- Counts survive evaluation even if a binding disappears. -/
+theorem StoreCounts.operands {acts : List (Act σ)} (counts : StoreCounts a.store)
+    (taken : ActsTaken σ st acts a b prior out) (operands : Formed.OperandActs acts)
+    (admitted : ∃ u, out u ∧ CoversUnder σ (st.applyAll acts) b u) : StoreCounts b.store := by
+  intro p h got
+  cases h with
+  | owned | ref => trivial
+  | range => exact counts p _ (eaten_references taken operands admitted p _ got rfl)
+
+section Prefix
+
+variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {past : List (Machine SourcePt)}
+  {s : StrandId} {f : Frame SourcePt} {start : State (R.setting src)} {entry : ArrivalAt (R.setting src)}
+  {inputs : SValuation → Prop}
+
+/-- A continuation changes history, while the arguments preceding the call
+can already have consumed bindings. Recover the actual argument valuation. -/
+theorem edge_counts (reads : R.Reads src) (counts : StoreCounts m.store)
+    (origin : EdgeFrom R src m past s f start entry inputs) (admitted : ∃ u, inputs u) :
+    StoreCounts entry.store := by
+  cases origin with
+  | point => exact counts
+  | called _ _ _ _ _ _ _ _ _ _ _ into _ _ taken _ _ _ =>
+    obtain ⟨_, fromCall⟩ := admitted
+    obtain ⟨v, held, covers, _⟩ := fromCall.1
+    exact StoreCounts.operands counts taken (WaysKept.call_operands reads into).operands ⟨v, held, covers⟩
+
+/-- At a measured occurrence the reading of names rules out a formal
+root for the binding, including a binding of a reference parameter. -/
+theorem measured_on_edge (accepts : R.Accepts src) (reads : R.Reads src)
+    (laws : StateLaws (R.setting src)) {fn : SourceFn} (found : (R.source src).fn? f.point.fn = some fn)
+    {tree p base : Tree} {rd : ActReads (R.setting src)} {fuel fl : Nat} {q : SPos} {written : Tree → Tree}
+    (listed : (tree, rd, fuel, q, written) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
+    {how : MeasureRead} (length : how = .elements ∨ how = .entries)
+    {acts : List (Act (R.setting src))}
+    (gives : measureActs rd name fl p base how = some (acts ++ [.lengthOf name ref]))
+    (edge : Kernel.OnEdge R src m past s f (acts ++ [.lengthOf name ref]) start entry inputs)
+    (counts : StoreCounts entry.store) {c : ArrivalAt (R.setting src)}
+    (taken : ActsTaken (R.setting src) start acts entry c inputs out) (holds : out w)
+    {rb es ks} (value : contentIn (evalAll (R.setting src) w (start.applyAll acts))
+      ((start.applyAll acts).canon ref) = some (.range rb es ks)) :
+    (Held.range rb es ks).counted := by
+  obtain ⟨well, formed⟩ := edge.formed accepts reads laws
+  exact measure_counted laws length gives well
+    (fun _ _ scope => (edge.named accepts reads laws found listed scope).1) counts formed taken holds value
+
+end Prefix
+
+end DescribeProof
+end Kernel

@@ -518,7 +518,7 @@ theorem slice_roots {st : State σ} {name len ref lo hi : String} {mode : RangeM
   simp only [Act.formedIn, Bool.and_eq_true] at formed
   refine roots_of_total formed.1.1.2 ?_
   intro t mem
-  obtain ⟨ver, eq⟩ := Option.isSome_iff_exists.1 (Bool.and_eq_true.mp (List.all_eq_true.1 formed.2 t mem)).2
+  obtain ⟨ver, eq⟩ := Option.isSome_iff_exists.1 (Bool.and_eq_true_iff.1 (List.all_eq_true.1 formed.2 t mem)).2
   unfold State.sliceTarget
   rw [eq]
   exact ⟨_, rfl, rfl⟩
@@ -530,7 +530,7 @@ theorem entries_roots {st : State σ} {name len map set : String} {ty : σ.Ty} {
   refine roots_of_total formed.1.1.1.2 ?_
   intro t mem
   have valid := List.all_eq_true.1 formed.2 t mem
-  obtain ⟨ver, eq⟩ := Option.isSome_iff_exists.1 (Bool.and_eq_true.mp valid).2
+  obtain ⟨ver, eq⟩ := Option.isSome_iff_exists.1 (Bool.and_eq_true_iff.1 valid).2
   unfold State.entriesTarget
   rw [eq]
   exact ⟨_, rfl, rfl⟩
@@ -542,7 +542,7 @@ theorem part_roots {st : State σ} {name ref : String} {path : SPath} {ty : σ.T
   simp only [Act.formedIn, Bool.and_eq_true] at formed
   refine roots_of_total formed.1.1.2 ?_
   intro t mem
-  have valid := (Bool.and_eq_true.mp (List.all_eq_true.1 formed.2 t mem)).2
+  have valid := (Bool.and_eq_true_iff.1 (List.all_eq_true.1 formed.2 t mem)).2
   unfold State.partTarget at valid ⊢
   cases eq : st.rootVer t.root with
   | none => rw [eq] at valid; cases valid
