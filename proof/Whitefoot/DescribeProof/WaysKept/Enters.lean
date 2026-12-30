@@ -165,14 +165,14 @@ variable {σ : StateSetting} {Ty P : Type} [DecidableEq Ty] {tc : TypeCells Ty} 
   {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty} {rt : Root → Option Ty} {b : Body Ty}
 
 /-- A place a call may pass is below a root that has a type. -/
-theorem placed_rooted {st : Store} {x : String} {t : Ty} {q : Place} (placed : argPlaced tc st rt b x t (.one q) = true) :
+theorem placed_rooted {st : Store} {x : String} {t : Ty} {q : Place} (placed : argSelection tc st rt b x t (.one q) = true) :
     (rt q.root).isSome = true := by
   cases h : rt q.root with
   | some _ => rfl
-  | none => simp [argPlaced, RowEdit.selectionTyped, RowEdit.selectionPlaced, RowEdit.wordPos, RowEdit.addressTy, h] at placed
+  | none => simp [argSelection, RowEdit.selectionTyped, RowEdit.selectionPlaced, RowEdit.wordPos, RowEdit.addressTy, h] at placed
 
 /-- What each reference parameter begins with is led to, where a store that has the
-same below every root but the new activation's types it (`argPlaced`). -/
+same below every root but the new activation's types it (`argSelection`). -/
 theorem arguments_hold {sig : EntrySig σ} {a : ArrivalAt σ} {act : ActId} {s0 : Store}
     (types : PlaceTypes σ tc ownType placeTy prog nodeOf)
     (elements : ∀ (t u : σ.Ty) (s : Ty), ownType t = some s → σ.element t = some u →
@@ -185,7 +185,7 @@ theorem arguments_hold {sig : EntrySig σ} {a : ArrivalAt σ} {act : ActId} {s0 
     (arrived : EntryArrival σ sig a)
     (passed : ∀ x tx ty held, (x, tx, true) ∈ sig.params → a.store.get? (Place.binding act x) = some held →
       σ.referent tx = some ty → ∃ t z, ownType ty = some t ∧ held.sel? = some z ∧
-        argPlaced tc s0 rt b x t z = true ∧ (b.writesParam x = false → ∀ row, (x, row) ∉ σ.rowWrites sig.fn)) :
+        argSelection tc s0 rt b x t z = true ∧ (b.writesParam x = false → ∀ row, (x, row) ∉ σ.rowWrites sig.fn)) :
     ArgumentsLed σ sig a := by
   have roots := rootType_match typed
   have lifted : ∀ r ty, rootType placeTy rt r = some ty → beginType sig act (rootType placeTy rt) r = some ty ∧

@@ -8,7 +8,7 @@ import Whitefoot.OwnProofs.WordPlaces
 
 Chapter 7 admits for a reference parameter a place of the parameter's type, slots of
 a storage of its element type, or, where the row does not write through the parameter,
-a descriptor word [TYPE-2] (`argPlaced`). Each such place is one that steps lead to
+a descriptor word [TYPE-2] (`argSelection`). Each such place is one that steps lead to
 from the type of its root, or a word of such a place (`argument_led`,
 `arguments_led`).
 -/
@@ -49,7 +49,7 @@ theorem word_type (within : StepsWithin σ tc placeTy) (one : ∀ t u s, ownType
 theorem argument_led (cover : StepsCover σ tc placeTy) (words : ∀ ty, ownType ty = some tc.word → WordType σ ty)
     (one : ∀ t u s, ownType t = some s → placeTy u = some s → t = u) (roots : RootsMatch placeTy rt T) {q : Place} {ty : σ.Ty}
     (known : ownType ty = some t) (there : (ownedAt st q).isSome = true)
-    (placed : argPlaced tc st rt b x t (.one q) = true) :
+    (placed : argSelection tc st rt b x t (.one q) = true) :
     PlaceLed σ T st q ty ∨ (b.writesParam x = false ∧ PlaceWord σ T st q ∧ WordType σ ty) := by
   have typed : RowEdit.addressTy tc st rt q = some t → PlaceLed σ T st q ty := fun at_ => by
     obtain ⟨el, is, led⟩ := addressTy_led cover roots at_
@@ -64,7 +64,7 @@ theorem argument_led (cover : StepsCover σ tc placeTy) (words : ∀ ty, ownType
 
 /-- A run cannot be a descriptor word, even for a read-only parameter. -/
 theorem run_typed {base : RunBase} {es : List Place}
-    (placed : argPlaced tc st rt b x t (.elems base es) = true) :
+    (placed : argSelection tc st rt b x t (.elems base es) = true) :
     RowEdit.selectionTyped tc st rt t (.elems base es) = true := by
   rcases Bool.or_eq_true_iff.1 placed with part | word
   · exact part
@@ -75,7 +75,7 @@ theorem run_typed {base : RunBase} {es : List Place}
 theorem arguments_led (cover : StepsCover σ tc placeTy)
     (one : ∀ t u s, ownType t = some s → placeTy u = some s → t = u) (roots : RootsMatch placeTy rt T) {base : RunBase}
     {es : List Place} {el : σ.Ty} (known : ∃ v, ownType el = some v ∧ tc.elem t = some v)
-    (placed : argPlaced tc st rt b x t (.elems base es) = true) : ∀ p ∈ es, PlaceLed σ T st p el := by
+    (placed : argSelection tc st rt b x t (.elems base es) = true) : ∀ p ∈ es, PlaceLed σ T st p el := by
   intro p mem
   obtain ⟨v, is, names⟩ := known
   obtain ⟨storage, slots⟩ := Bool.and_eq_true_iff.1 (run_typed placed)

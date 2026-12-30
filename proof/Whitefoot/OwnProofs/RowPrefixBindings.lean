@@ -1904,6 +1904,7 @@ theorem RowRun.formation_heads (d : RowRun C P Ty)
       simp only [formationStore, Store.root?_setRoot_self, same name rfl]
     simp only [RowEdit.writtenHeads, pathSelectors, crossedHandle, resolvePlaceWith,
       RowEdit.inheritedFrozen, restored_root (same name rfl), saved]
+    rfl
   | _ => rfl
 
 omit [DecidableEq Ty] in
