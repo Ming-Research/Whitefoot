@@ -405,10 +405,8 @@ theorem length_agreement {s t : Store} {w : Place} {n m : Nat} {i : Int}
   obtain ⟨_, _, _, before⟩ := length_integer old
   obtain ⟨_, _, _, after⟩ := length_integer now
   intro z cover
-  obtain ⟨root, tail, path⟩ := ov_covers_iff.mp cover
-  have eq : z = (w.below [Layout.len]).below tail := by
-    cases z
-    simpa only [Place.below, Place.mk.injEq] using And.intro root path.symm
+  obtain ⟨tail, eq⟩ := covers_split cover
+  change z = (w.below [Layout.len]).below tail at eq
   rw [eq, PlacesAgree.owned_below before, PlacesAgree.owned_below after]
   cases tail with
   | nil =>
