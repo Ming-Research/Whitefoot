@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Expressions.LaterReads
 import Whitefoot.DescribeProof.Expressions.PlaceReads
 import Whitefoot.DescribeProof.Returns.SavedSelection
 
@@ -71,5 +72,47 @@ theorem first_target {R : Reader} {src : SourceProgram} {env : Env} {start : Ent
       intro u hu covers
       obtain ⟨readsAt, keys⟩ := says u hu covers
       exact ⟨readsAt there (reading_inUse reading formed), keys⟩
+
+section Selection
+
+variable {σ : StateSetting} {S T : State σ} {a b : ArrivalAt σ} {v u : SValuation}
+  {at_ : PlaceAt} {z : KeyedPlace} {ref x ver : String} {t : RefTarget} {p : Place}
+
+/-- The actual continuation write is formed later. Its check excludes
+a readonly entries word even when the first operand was only read. -/
+theorem first_is_storage (kept : OperandKept S T v u) (reads : at_.Reads S a v z)
+    (through : at_.through = some ref)
+    (formed : (Act.through ref at_.path (.value x) ver).formedIn T = true) :
+    at_.Is S a v z.place := by
+  rcases reads with storage | ⟨word, _, _, number⟩
+  · exact storage
+  obtain ⟨_, r, through', number⟩ := number.numberRef
+  obtain rfl := Option.some.inj (through'.symm.trans through)
+  have content := number.content
+  obtain ⟨target, _, one, _, mark, _⟩ := number
+  have mem : target ∈ S.targetsOf S.nodes.length ref :=
+    (List.mem_filter.mp (one.symm ▸ List.mem_singleton.2 rfl :
+      target ∈ (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)))).1
+  rw [← kept.targets content] at mem
+  simp only [Act.formedIn, Bool.and_eq_true, List.all_eq_true] at formed
+  have writable := (formed.1.1.1.2 target mem).2.2
+  rw [mark] at writable
+  cases writable
+
+/-- Compare the continuation directly with the keyed place retained by
+first_target. Neither the returned value nor the old slot value occurs. -/
+theorem first_selected (kept : OperandKept S T v u) (reads : at_.Reads S a v z)
+    (through : at_.through = some ref)
+    (formed : (Act.through ref at_.path (.value x) ver).formedIn T = true)
+    (walk : ∀ h ty, contentIn (evalAll σ v S) (S.canon ref) = some h →
+      (S.tyOf (S.canon ref)).bind σ.referent = some ty →
+      SavedWalk σ a.store b.store (contentIndex (evalAll σ v S)) ty h (at_.path.canonical S.canon) z.place)
+    (selected : throughPlace σ T u b.store ref t at_.path = some p) : p = z.place := by
+  have storage := first_is_storage kept reads through formed
+  obtain ⟨⟨_, _, place⟩, _⟩ := storage.2 ref through
+  obtain ⟨h, ty, held, type⟩ := through_held place
+  exact saved_selection kept held type (selected_through held type place) (walk h ty held type) selected
+
+end Selection
 
 end Kernel.DescribeProof.Returns
