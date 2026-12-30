@@ -109,6 +109,17 @@ theorem RunOrigins.part {sub : Option Subscript} {b : RunBase} {es keys : List P
   obtain ⟨el, he, hy⟩ := List.mem_flatMap.1 hx
   exact List.mem_flatMap.2 ⟨el, he, (sublist.map _).subset hy⟩
 
+/-- Both interval producers describe the retained slots by a list
+equation. Lift it with the same base and selectors, even for an empty list. -/
+private theorem RunOrigins.subrange {b : RunBase} {whole es ks : List Place} {l u : Int}
+    (from_ : RunOrigins st v a root (.range b whole ks) ty)
+    (bound : u ≤ Int.ofNat whole.length)
+    (slots : es = (whole.drop l.toNat).take (u.toNat - l.toNat)) :
+    RunOrigins st v a root (.range b es ks) ty := by
+  have made : RunMade none a.store l u (.range b whole ks) (.range b es ks) :=
+    ⟨by omega, congrArg (fun xs => Held.range b xs ks) slots⟩
+  exact (from_.part made).2
+
 private theorem produced_targets {T : State σ} {name : String} {ts : List RefTarget} {tr : σ.Ty}
     (well : T.WellFormed = true) (node : T.node? name = some ⟨name, .val (.ref ts), tr⟩) :
     T.targetsOf T.nodes.length name = ts := by
@@ -264,9 +275,7 @@ theorem RunOrigins.slice_taken (laws : StateLaws σ)
     subst es'
     subst ks'
     rcases source with ⟨whole, content, bound, sublist⟩ | ⟨content, _⟩
-    · have made : RunMade none a.store l u (.range b whole ks) (.range b es ks) :=
-        ⟨by omega, sublist⟩
-      exact ((range b whole ks content).part made).2
+    · exact (range b whole ks content).subrange (l := l) bound sublist
     · have takenSlots := (slots (by
         intro r ps keys bad
         rw [content] at bad
