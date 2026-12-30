@@ -356,13 +356,16 @@ theorem supplied_call (run : RunTo c env ms p) (laid : Laid prog c r) (paths : P
     cases none_
 
 /-- A running frame that runs no supplied definition is at a node, or its row
-does nothing and returns. -/
+hands back references and returns without results. -/
 theorem at_row (run : RunTo c env ms p) (laid : Laid prog c r) (paths : PathsResolveByStep prog r) {t : Nat}
     (le : t ≤ p) {s : StrandId} {st : Strand P} {fr : Frame P} (running : RunningFrame c env (ms t) s st fr)
     (no : ¬ SuppliedRun r ms p fr.act) :
     (∃ fn i f b, AtNode prog r fr.point fn i f b ∧ i ∈ reachableVertices b) ∨
       ∀ store evs ctl, execRow st.reach (Code.rowAt c fr.point fr.act) (ms t).store [] = .ok store evs ctl →
-        evs = [] ∧ ctl = .ret [] := by
+        (∃ name owner names, r.memberEnd fr.point = some name ∧
+          Code.rowAt c fr.point fr.act = Row.handBackEach fr.act owner names ∧
+          execRow st.reach (Row.handBackEach (P := P) fr.act owner names) (ms t).store [] =
+            .ok store evs (.ret [])) ∧ ctl = .ret [] := by
   obtain ⟨hy, hh⟩ := running_mem running
   obtain ⟨fn, here, _⟩ := (laid.frames_known paths.selfTail run t le st hy).1 fr hh
   cases here with
@@ -370,9 +373,11 @@ theorem at_row (run : RunTo c env ms p) (laid : Laid prog c r) (paths : PathsRes
   | ended last =>
     right
     intro store evs ctl ok
-    rw [(laid.members.1 _ _ last).2.2.2 fr.act] at ok
-    cases ok
-    exact ⟨rfl, rfl⟩
+    have shape := (laid.members.1 _ _ last).2.2.2 fr.act
+    have returned := shape.ends.exec ok
+    obtain ⟨owner, names, eq⟩ := shape
+    rw [eq, returned] at ok
+    exact ⟨⟨_, owner, names, last, eq, ok⟩, returned⟩
   | supplied _ _ _ is => exact absurd ⟨t, le, st, hy, fr, hh, rfl, _, is⟩ no
 
 end

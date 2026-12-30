@@ -72,8 +72,11 @@ theorem Reading.named_node (F : Reading prog c r env ms p t n s x a) {j : Nat} {
 The last two sources are a reduction and a guard in a suspended frame. -/
 def BaseCause (prog : Prog T K) (c : C) (r : Realization T P) (env : Env)
     (ms : Nat → Machine P) (p t n j : Nat) (s : StrandId) (x : ActId) (a : Access) : Prop :=
-  (∃ z fr fn i f b, RunningFrame c env (ms t) s z fr ∧ fr.act = x ∧
+  ((∃ z fr fn i f b, RunningFrame c env (ms t) s z fr ∧ fr.act = x ∧
     stepBy c env (ms t) s = some (ms (t + 1)) ∧ AtNode prog r fr.point fn i f b) ∨
+   (∃ q z fr fn i f b, q ≤ t ∧ RunningFrame c env (ms q) s z fr ∧ fr.act = x ∧
+     AtNode prog r fr.point fn i f b ∧ Executing c env ms p x q s z fr t s x ∧
+     NodeReaches prog r (ms q) fr (ms q).store fn i b a.writes a.place)) ∨
   (InResult (ms (j + 1)) x a.place ∧ Leaves c env ms t n x) ∨
   ((∀ z fr, ¬ RunningFrame c env (ms t) s z fr) ∧ NamedAt Control.callWrites c env ms t x a.place) ∨
   (JoinReduces (ms t) s a.place ∧ (ms t).hasFrame x ∧
@@ -110,16 +113,20 @@ theorem RowPremises.base_cause (R : RowPremises prog c r env ms p)
       RunningFrame c env (ms t) s y f → AtNode prog r f.point fn i f' b →
       BaseCause prog c r env ms p t n j s x a := by
     intro f fn i f' b same run at_
-    exact .inl ⟨y, f, fn, i, f', b, run, same,
-      by_strand step con live look (by rw [run.2.2.2.2.1]; exact fun h => h), at_⟩
+    exact .inl (.inl ⟨y, f, fn, i, f', b, run, same,
+      by_strand step con live look (by rw [run.2.2.2.2.1]; exact fun h => h), at_⟩)
   cases why with
   | @row f fs store evs ctl ran here =>
     have same := headed ran.owes ran.frames
     have row : RowAt c env (ms t) s y f ctl := con ▸ ran_row reach step (con.symm ▸ look) ran
     rcases at_row R.run R.laid R.paths le row.1 (same ▸ no) with ⟨_, _, _, _, at_, _⟩ | last
     · exact own same row.1 at_
-    · obtain ⟨rfl, _⟩ := last _ _ _ ran.row
-      cases here
+    · obtain ⟨⟨name, owner, names, marked, shape, trace⟩, _⟩ := last _ _ _ ran.row
+      obtain ⟨less, _⟩ := List.getElem?_eq_some_iff.mp here
+      obtain ⟨now, hnow⟩ := prefix_store (point := f.point) ran.row less
+      subst same
+      exact .inl (.inr (R.handBack t tp s y f name owner names store evs n a now
+        row.1 marked shape trace here hnow passed))
   | @control f fs store evs ctl ran made since =>
     have same := headed ran.owes ran.frames
     have row : RowAt c env (ms t) s y f ctl := con ▸ ran_row reach step (con.symm ▸ look) ran
@@ -209,12 +216,19 @@ theorem Reading.base (F : Reading prog c r env ms p t n s x a) {j : Nat} {s₀ :
   have R := F.all
   have tp := F.lt
   rcases R.base_cause tp F.made F.named begins lt no passed with
-      ⟨_, f, _, _, _, _, run, rfl, mine, at_⟩ | res | ⟨idle, named⟩ |
+      (⟨_, f, _, _, _, _, run, rfl, mine, at_⟩ |
+       ⟨q, _, _, _, _, _, _, leq, run, rfl, at_, exec, reaches⟩) | res | ⟨idle, named⟩ |
       ⟨red, now, q, s₁, st, fr, fn, i, _, b, leq, run, rfl, at_, e, he, wr, cov⟩ |
       ⟨q, _, _, _, _, _, _, leq, run, rfl, at_, exec, mode, has, path⟩
   · rcases R.node_here tp run mine at_ begins lt n s f.act a F.made passed with res | h
     · exact ⟨.inl res, .inl res.1⟩
     · exact F.at_node begins lt .self passed (Nat.le_refl t) (Nat.le_refl t) run at_ (.inl rfl) (.inl rfl) (running_has run) h
+  · have path := R.node_reached (n := 0) (Nat.le_refl q) (by omega) (show q < p by omega)
+      (running_has run) (.inl ⟨rfl, rfl⟩) run at_ reaches (by
+        rintro ⟨t', n', _, _, _, since, pre, _⟩
+        unfold Precedes at pre
+        omega)
+    exact F.at_node begins lt .self passed (Nat.le_refl q) leq run at_ exec (.inl rfl) (running_has run) path
   · exact ⟨.inl res, .inl res.1⟩
   · exact F.named_node begins lt no passed idle named rfl
   · refine ⟨?_, .inr (.inl ⟨red, .self⟩)⟩
@@ -452,13 +466,14 @@ variable (run : RunTo c env ms p) (accepted : Accepted prog r.states)
   (stored : ∀ q, q < p → CoverTargetsStoredAt c env prog r (ms q))
   (arguments : ∀ q, q < p → WrittenArgumentsStoredAt c env prog r (ms q) (ms (q + 1)))
   (rows : ∀ q, q < p → RowReachedByNodeAt c env prog r (ms q))
+  (handBack : ∀ t, t < p → HandBackSource prog c r env ms p t)
   (guards : ∀ q, q < p → GuardReadsReachedAt c env prog r ms q)
   (joins : ∀ q, q < p → JoinCoveredByRowAt c env prog r ms p q) (supplied : SuppliedKeepsRow c env prog r ms p)
   (controls : ∀ q, q < p → ControlsNameOwnAt c env prog r (ms q)) (crossing : CrossingSlotsTouched c env prog r ms p)
   (outside : ∀ j s st g A, BeginsAt c env (ms j) s st g (ms (j + 1)) A → j < p → ¬ SuppliedRun r ms p A →
     RowUntouchedFromOutside c env r ms p j A)
 include run accepted realized structural members confined paths unnamed parts written refs passed positions stored
-  arguments rows guards joins supplied controls crossing outside
+  arguments rows handBack guards joins supplied controls crossing outside
 
 /-- `RowCoveredFromStart`, and that an access in a destination of the results of
 `A` that no entry covers is made as `A` ends or after it (`Leaves`). -/
@@ -468,7 +483,7 @@ theorem coveredUntilLeft : ∀ (j : Nat) (s₀ : StrandId) (st₀ : Strand P) (g
     PassedTo c env r ms p A t a.place → ¬ OwnRelease (ms t) s a → Claim prog c r env ms t n j A a.writes a.place := by
   have R : RowPremises prog c r env ms p := ⟨run, ⟨accepted, realized.1, structural, members, confined⟩,
     (fun q _ => realized.2.1 (ms q)), paths, unnamed,
-    refs, passed, positions, written, stored, arguments, rows, guards, joins, supplied, controls, parts, crossing⟩
+    refs, passed, positions, written, stored, arguments, rows, handBack, guards, joins, supplied, controls, parts, crossing⟩
   intro j s₀ st₀ g A t n s x a begins ltj no lt made from_ told named
   exact R.done outside t lt n s x a made named j s₀ st₀ g A begins ltj no from_ told
 
@@ -478,7 +493,7 @@ of its function's row read in the store it first runs in [EFF-2, EFF-5]. -/
 theorem rowCoveredFromStart : RowCoveredFromStart c env prog r ms p := by
   intro j s₀ st₀ g A t n s x a begins ltj no lt made from_ told named
   exact (coveredUntilLeft run accepted realized structural members confined paths unnamed parts written refs passed
-    positions stored arguments rows guards joins supplied controls crossing outside j s₀ st₀ g A t n s x a begins ltj no
+    positions stored arguments rows handBack guards joins supplied controls crossing outside j s₀ st₀ g A t n s x a begins ltj no
     lt made from_ told named).imp (·.1) id
 
 /-- Each such access in no destination lies under a path of the node that the
@@ -486,7 +501,7 @@ activation, or one that runs its function for it, executes [EFF-2]. -/
 theorem nodesCoverAccesses : NodesCoverAccesses c env prog r ms p := by
   have R : RowPremises prog c r env ms p := ⟨run, ⟨accepted, realized.1, structural, members, confined⟩,
     (fun q _ => realized.2.1 (ms q)), paths, unnamed,
-    refs, passed, positions, written, stored, arguments, rows, guards, joins, supplied, controls, parts, crossing⟩
+    refs, passed, positions, written, stored, arguments, rows, handBack, guards, joins, supplied, controls, parts, crossing⟩
   intro j s₀ st₀ g A t n s x a begins ltj no lt made from_ told named other
   rcases ((R.reading outside lt made named).both begins ltj no from_ told).2 with res | red | node
   · exact .inl res

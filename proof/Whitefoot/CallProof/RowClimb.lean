@@ -133,6 +133,22 @@ end
 
 variable {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
 
+/-- Outstanding source obligation for #2345 at an individual handback access.
+The call cover still requires Executing. A member-end marker alone gives
+no such node. Keep this local pending the attribution of outer writes. -/
+def HandBackSource (prog : Prog T K) (c : C) (r : Realization T P) (env : Env)
+    (ms : Nat → Machine P) (p t : Nat) : Prop :=
+  ∀ s st fr name owner names store evs n a now,
+    RunningFrame c env (ms t) s st fr → r.memberEnd fr.point = some name →
+    Code.rowAt c fr.point fr.act = Row.handBackEach fr.act owner names →
+    execRow st.reach (Row.handBackEach (P := P) fr.act owner names) (ms t).store [] =
+      .ok store evs (.ret []) →
+    (RowEvent.accesses evs)[n]? = some a → rowStoreBefore c (ms t) st fr n = some now →
+    PassedTo c env r ms p fr.act t a.place →
+    ∃ q z g fn i f b, q ≤ t ∧ RunningFrame c env (ms q) s z g ∧ g.act = fr.act ∧
+      AtNode prog r g.point fn i f b ∧ Executing c env ms p fr.act q s z g t s fr.act ∧
+      NodeReaches prog r (ms q) g (ms q).store fn i b a.writes a.place
+
 /-- What `rowCoveredFromStart` takes of one execution and its program. -/
 structure RowPremises (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P) (p : Nat) :
     Prop where
@@ -148,6 +164,7 @@ structure RowPremises (prog : Prog T K) (c : C) (r : Realization T P) (env : Env
   stored : ∀ q, q < p → CoverTargetsStoredAt c env prog r (ms q)
   arguments : ∀ q, q < p → WrittenArgumentsStoredAt c env prog r (ms q) (ms (q + 1))
   rows : ∀ q, q < p → RowReachedByNodeAt c env prog r (ms q)
+  handBack : ∀ t, t < p → HandBackSource prog c r env ms p t
   guards : ∀ q, q < p → GuardReadsReachedAt c env prog r ms q
   joins : ∀ q, q < p → JoinCoveredByRowAt c env prog r ms p q
   supplied : SuppliedKeepsRow c env prog r ms p
