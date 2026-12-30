@@ -2350,6 +2350,7 @@ import Whitefoot.DescribeProof.WaysKept.Slots
 import Whitefoot.DescribeProof.WaysKept.Walks
 import Whitefoot.DescribeProof.Returns.AfterReads
 import Whitefoot.DescribeProof.Returns.Lookup
+import Whitefoot.DescribeProof.Returns.ValueCalls
 import Whitefoot.DescribeProof.Returns.Ancestors
 import Whitefoot.DescribeProof.Returns.Arrival
 import Whitefoot.DescribeProof.Returns.BeforeCall
