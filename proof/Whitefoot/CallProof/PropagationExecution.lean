@@ -180,7 +180,7 @@ theorem acceptedPropagationExecution {R : Reader} {program : SourceProgram}
     (params : R.params program = r.params (R.cells program) prm)
     {m saved last : Machine SourcePt} {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt}
     {fn : SourceFn} {pi : PosInfo} {rhs e : Tree} {w v : Owned} {sources : List StepSource}
-    {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop}
+    {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : CellDomain}
     (names : FnNames fn) (context : st.member = false) (caller : start.CallerPlain)
     (ty : R.BodyTy) :
     let c := R.started program start received

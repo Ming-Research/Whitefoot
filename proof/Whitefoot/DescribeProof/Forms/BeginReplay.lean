@@ -58,7 +58,7 @@ private theorem begin_prefix (hfrom : R.run.StepFrom m s st m')
   have near := begin_readable d.toRowRun only mem read empty
   refine ⟨id ▸ (show Readable ActOrder.machine.home f.act.1 [] access.place.root from near), fun w there nonread same => ?_⟩
   obtain ⟨z, eq⟩ := SelectionKept.access_of d.toRowRun (show w ∈ RowEvent.accesses d.toRowRun.events from there)
-  obtain ⟨⟨y, begun, dest, _⟩, _⟩ := RowShares.begin_write d.toRowContext only z (by rw [eq]; exact nonread)
+  obtain ⟨⟨y, begun, dest, _⟩, _⟩ := RowShares.begin_write d.toRowContext.toInput only z (by rw [eq]; exact nonread)
   rw [eq] at dest
   exact begin_apart d named only begun mem read (same.trans (congrArg Place.root dest))
 
