@@ -22,7 +22,7 @@ open StateProof StateProof.CallWrites
 variable {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : SValuation}
   {params : List (RootEntry σ.toRelSetting)} {x : String × RowRegion} {s : Store}
 
-private theorem actual_ref {w : String × RowRegion} (act : info.actualWrite st.canon w = some x) :
+theorem actual_ref {w : String × RowRegion} (act : info.actualWrite st.canon w = some x) :
     ∃ r, info.refs.lookup w.1 = some r ∧ x.1 = st.canon r := by
   unfold CallInfo.actualWrite at act
   obtain ⟨r, ref, rest⟩ := Option.bind_eq_some_iff.mp act
