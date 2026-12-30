@@ -33,8 +33,9 @@ private theorem other_roots (reach : R.Reached m) (start : R.Arrival m)
     obtain ⟨u, effects, taken, eq⟩ := ConsumeKeeps.stepBy_commit (c := R.code) (env := R.env)
       (m := m) (s := s) step
     rw [eq] at next live ⊢
-    exact OtherRoots.step_root reach start.agreed taken live (fun _ hx => next.home hx)
-      member other busy read plain
+    have kept := OtherRoots.step_root (m₂ := u) reach start.agreed taken live
+      (fun _ hx => next.home hx) member other busy read plain
+    exact kept
   | host s => exact OtherRoots.production_root reach step member other read plain
   | terminate =>
     obtain ⟨_, _, _, _, _, _, store, _⟩ := stepAt_terminate step
