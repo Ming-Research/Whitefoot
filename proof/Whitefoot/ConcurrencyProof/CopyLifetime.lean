@@ -91,4 +91,51 @@ theorem IntervalStep.activation (h : IntervalStep c env last b z k m n src)
         rw [site, origin] at leaves
         simp [Member.barred, leaves] at ok
 
+/-- Keep the edge on which the child completed. Later steps of siblings
+can change the store, but each lookup still agrees with that edge. -/
+def ReturnedAt (c : C) (env : Env) (last : Machine P) (b : MemberSite P)
+    (z : StrandId) (k : MemberKey) (m : Machine P) : Prop :=
+  (z, 0) ∈ m.store.acts ∧ ∀ child, m.strand? z = some child → child.completed = true →
+    ∃ u v src, IntervalStep c env last b z k u v src ∧ Lineage.Active u z ∧
+      v.strand? z = some child ∧ Reaches c env v m ∧
+      ∀ x : CellPart, m.store.get? (x.copy (z, 0)) = v.store.get? (x.copy (z, 0))
+
+theorem IntervalStep.returnedAt (h : IntervalStep c env last b z k m n src)
+    (faith : StepsFaithful c env J V den last) (choice : PermittedChoice J V env)
+    (live : last.ended = none) (old : ReturnedAt c env last b z k m) :
+    ReturnedAt c env last b z k n := by
+  refine ⟨h.activation faith choice live old.1, ?_⟩
+  intro child now _
+  obtain ⟨prev, found, _⟩ := h.state.taken z k h.taken
+  cases was : prev.completed with
+  | false => exact ⟨m, n, src, h, ⟨prev, found, was⟩, now, .refl _, fun _ => rfl⟩
+  | true =>
+    obtain ⟨same, _, kept⟩ := h.returned found was old.1
+    cases Option.some.inj (now.symm.trans same)
+    obtain ⟨u, v, turn, edge, active, atReturn, path, reads⟩ := old.2 _ found was
+    exact ⟨u, v, turn, edge, active, atReturn, Lineage.append path
+      (.step _ _ _ src h.step (.refl _)), fun x => (kept x).trans (reads x)⟩
+
+/-- Applies before attempting reduction, even if another child is still
+running. No write classification or assumption about a copy's type. -/
+theorem returnedCopies (reach : Reaches c env (Machine.start c) last)
+    (live : last.ended = none) (faith : StepsFaithful c env J V den last)
+    (choice : PermittedChoice J V env) {st : Strand P} {ids : List StrandId}
+    {cells : List Cell} {next : P} (get : last.strand? st.id = some st)
+    (mode : st.mode = .joining ids cells next) (nonempty : cells ≠ []) :
+    ∃ b : MemberSite P, b.Occurs c env last ∧ b.starter.id = st.id ∧ b.cells = cells ∧
+      b.next = next ∧ st.frames = b.starter.frames ∧ st.reach = b.starter.reach ∧
+      ∀ z ∈ ids, ∃ k, b.Starts z k ∧ ReturnedAt c env last b z k last := by
+  refine history reach live (Lineage.ofPrefix faith.stayLocal faith.sites choice live)
+    (ReturnedAt c env last) ?_ (fun _ _ _ _ _ _ h => h.returnedAt faith choice live)
+    get mode nonempty
+  intro site occ y key starts
+  refine ⟨launchAct occ starts, ?_⟩
+  intro child found done
+  obtain ⟨first, initial, running, _⟩ := launchChild occ starts
+  cases Option.some.inj (found.symm.trans initial)
+  cases done.symm.trans running
+
+#print axioms returnedCopies
+
 end Kernel.JoinCopies

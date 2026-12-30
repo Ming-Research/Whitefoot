@@ -31,6 +31,29 @@ def inner := nested (fun h => [family h]) (fun h => [family h]) fun k => [k]
   u.store.get? (v ([],0) "h") == some (.owned (arr [5,6,7]))
 
 def mark := marks [some (u8 5),some (u8 6)] (u8 7) [0,1]
+
+/-- Observe the return and the following sibling step separately. The
+sibling writes key 1, which the completed child left untouched. -/
+def acrossSibling (c : Script) (written sibling : Owned) (untouched : Option Held) : Bool :=
+  (after c [[],[],[0]]).any fun m =>
+    let p := (copyPlace ([0],0) 0).root
+    let q := (copyPlace ([1],0) 0).root
+    waitingAtJoin m [[0],[1]] == some [1] &&
+    (m.strand? [0]).any (·.completed) &&
+    m.store.get? ⟨p,[0,0]⟩ == some (.owned written) &&
+    m.store.get? ⟨p,[1,0]⟩ == untouched &&
+    m.store.get? ⟨q,[1,0]⟩ == untouched &&
+    (stepBy c takeAll m [1]).any fun n =>
+      waitingAtJoin n [[0],[1]] == none &&
+      (n.strand? [0]).any (·.completed) &&
+      n.store.get? ⟨q,[1,0]⟩ == some (.owned sibling) &&
+      n.store.get? ⟨p,[0,0]⟩ == m.store.get? ⟨p,[0,0]⟩ &&
+      n.store.get? ⟨p,[1,0]⟩ == m.store.get? ⟨p,[1,0]⟩
+
+#guard acrossSibling trial (u8 1) (u8 2) (some (.owned (u8 0)))
+#guard acrossSibling mark (u8 7) (u8 7) none
+#guard !acrossSibling mark (u8 7) (u8 7) (some (.owned (u8 0)))
+
 #guard (after mark [[],[],[0],[1]]).any fun u =>
   (u.store.get? ⟨(copyPlace ([0],0) 0).root,[1,0]⟩).isNone &&
   (stepBy mark takeAll u []).any fun t => t.store.get? (v ([],0) "h") == some (.owned (arr [7,7]))
