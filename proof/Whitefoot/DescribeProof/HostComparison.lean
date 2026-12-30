@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.HostTargets
 import Whitefoot.DescribeProof.EntryArguments
 import Whitefoot.DescribeProof.Returns.Signature
 import Whitefoot.SafetyProof.SelectedLanding
@@ -183,6 +184,17 @@ theorem compared_at_arguments {T K : Type} [DecidableEq T] [TypeSys T] [Contract
   rw [← moves]
   exact checked
 
+private theorem signature_params {R : Reader} {src : SourceProgram} {t : CallTarget}
+    {sig : EntrySig (R.setting src)} {ty : (R.setting src).Ty} {written : List (R.setting src).Ty}
+    {d : DeclaredFn (R.setting src)} {info : CallInfo (R.setting src)}
+    (agree : DeclarationAgrees R src t sig ty written d) (ctx : info.ctx = d.ctx) :
+    info.sig.params = sig.params := by
+  unfold CallInfo.sig
+  simp only [ctx, agree.types, List.map_map]
+  refine (List.map_congr_left fun p hp => ?_).trans (List.map_id sig.params)
+  show (p.1, p.2.1, ((R.setting src).referent p.2.1).isSome) = p
+  rw [agree.referents p hp]
+
 /-- The call signature omits the range table. Transfer the comparison
 using the actual declaration and the clauses of its reference parameters. -/
 theorem compared_signature {R : Reader} {src : SourceProgram} {t : CallTarget}
@@ -195,12 +207,7 @@ theorem compared_signature {R : Reader} {src : SourceProgram} {t : CallTarget}
     (clauses : ParameterClausesAgree sig d)
     (checked : comparedApart (R.setting src) sig store params = true) :
     comparedApart (R.setting src) info.sig store params [] = true := by
-  have order : info.sig.params = sig.params := by
-    unfold CallInfo.sig
-    simp only [ctx, agree.types, List.map_map]
-    refine (List.map_congr_left fun p hp => ?_).trans (List.map_id sig.params)
-    show (p.1, p.2.1, ((R.setting src).referent p.2.1).isSome) = p
-    rw [agree.referents p hp]
+  have order := signature_params (info := info) agree ctx
   have same : info.contract = sig.contract := by
     rw [contract, agree.contract, (agree.host host names false kind).2.1]
     simp [Contract.promising]
@@ -214,5 +221,78 @@ theorem compared_signature {R : Reader} {src : SourceProgram} {t : CallTarget}
     change (invariantPositions _ info.ctx).filterMap (carriedAt _ x k) = _
     rw [ctx]
     exact clauses x ty mem k member
+
+/-- Compare at the caller's node, using the declaration of the executed
+host. The operand interpretation sees the original store. The resulting
+judgment is for the argument arrival, after all moves. -/
+theorem host_row_compared {R : Reader} {w : Witness R} {permits : HostPermits}
+    {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    {s : StrandId} {act : ActId} {made : Machine SourcePt} {earlier : List (Machine SourcePt)}
+    {g : Frame SourcePt} {strand : Strand SourcePt} {store : Store} {events : List RowEvent}
+    {host : HostFn} {args : List Owned} {waits : Bool} {dest : Place} {writes : List Place} {next : SourcePt}
+    (row : CallRow R src prior s act made earlier g strand store events (.host host args waits dest writes next))
+    {fn : String} {i : Nat} {f : Fn R.BodyTy R.Clause} {b : BodyView R.BodyTy} {site : CallSite}
+    (node : AtNode (R.functions src) (w.realization src) g.point fn i f b)
+    (call : (b.node i).callSite? = some site)
+    {q : SPt} {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    {st : State (R.setting src)} {inputs out : SValuation → Prop} {a1 : ArrivalAt (R.setting src)}
+    (at_ : ArgumentsAt R src made earlier s g q before info after st inputs a1 out)
+    (five : (SPt.of g.point).phase ≠ 5)
+    {t : CallTarget} {names : List String} {sig : EntrySig (R.setting src)}
+    {ty : (R.setting src).Ty} {written : List (R.setting src).Ty} {d : DeclaredFn (R.setting src)}
+    (agree : DeclarationAgrees R src t sig ty written d) (kind : t.kind = .host host names false)
+    (callee : info.callee = t.name) (contract : info.contract = d.contract) (ctx : info.ctx = d.ctx)
+    (clauses : ParameterClausesAgree sig d)
+    {params : List (RootEntry (R.setting src).toRelSetting)} {v : SValuation} (hv : out v)
+    (ret : ReturnArgs (R.setting src) (st.applyAll before) info v params)
+    {targets : List (Place × (R.setting src).Ty)}
+    (passed : HostPassed (R.setting src) sig args writes params targets)
+    (same : BodyStoresAgree a1.store store [dest])
+    (indexed : ∀ r : RowDone (Started SiteCode) SourcePt R.BodyTy,
+      r.R = (w.realized src env start received).run → r.m = made → r.strand = s → r.f = g →
+      r.st = strand → r.store = store → r.events = events → r.ctl = .host host args waits dest writes next →
+      ∀ hc : HostPlaces.HostCall r dest writes, HostReferenceParameters w src hc.f hc.cb sig ∧
+        ∀ last hs, r.node.evs.getLast? = some last →
+          hostPassed r.context (r.R.val r.m r.f) r.store r.f.act last args = some hs → HostReferencesAt params hs)
+    (read : letI := R.bodyTypes src
+      site.callee = t.name → ∀ actual, boundaryOf (R.functions src) t.name = some actual →
+      actual.waits = waits → Captures sig made.store params →
+      ∃ (tyOf : R.BodyTy → (R.setting src).Ty) (o : OverlapAt R.BodyTy), LawfulCells o.tc ∧ SuppliedRegions sig tyOf actual o ∧
+        Interpreted (w.realization src) made g fn i site actual sig tyOf o params) :
+    Captures sig a1.store params ∧ comparedApart (R.setting src) info.sig a1.store params [] = true := by
+  letI := R.bodyTypes src
+  have current := h.runsAt free (newest_reached (soFar_before so row.before).execution)
+  obtain ⟨reach, agreed⟩ := current.owned
+  obtain ⟨live, other, found, _, pending, mode, callers, stack⟩ := id row.ready
+  have eq : other = strand := Option.some.inj (found.symm.trans row.running)
+  subst other
+  have running : (w.realized src env start received).run.Running made s strand g :=
+    ⟨⟨reach.2.2.1, rfl, Realized.run_calm⟩, live, row.running, pending, mode, callers, stack⟩
+  have result : (w.realized src env start received).run.result made strand g =
+      .ok store events (.host host args waits dest writes next) := row.row
+  obtain ⟨_, _, _, _, _, _, atRow⟩ := SharesKept.at_of reach running result
+  let r : RowDone (Started SiteCode) SourcePt R.BodyTy :=
+    SharesKept.contextOf reach agreed running stack result atRow
+  obtain ⟨hc⟩ := HostPlaces.host_call r (name := host) (args := args) (waits := waits)
+    (dest := dest) (writes := writes) (n := next) rfl
+  obtain ⟨declared, order⟩ := indexed r rfl rfl rfl rfl rfl rfl rfl rfl hc
+  have captured := host_captures_at_row r current.toLandsAt rfl hc (fn := host) (waits := waits)
+    (next := next) rfl same passed ret order declared
+  refine ⟨captured, ?_⟩
+  obtain ⟨_, _, _, _, dc, own, byCall⟩ := InPlaceCalls.continuation_scoped h.reads at_.into five
+  have given : CallEdges.Given (R.stateParams src) before info := ⟨_, _, _, _, dc, byCall⟩
+  have formed := (call_transfer h.accepts h.reads at_.into at_.state).2.1
+  obtain ⟨caps, moves⟩ := captures_before given.evaluated.1 formed at_.taken hv
+    (whole_operands own byCall) (signature_params (info := info) agree ctx) ret captured
+  obtain ⟨name, actual, lookup, mode, judged⟩ := host_paths h free so row node call
+  have selected := (agree.host host names false kind).1
+  rw [selected] at name lookup
+  obtain ⟨_, _, lawful, regions, operands⟩ := read name actual lookup mode caps
+  exact compared_signature agree kind callee contract ctx clauses
+    (compared_at_arguments (a1 := a1) h.laws lawful agree.formed regions caps operands judged moves)
 
 end Kernel.DescribeProof.HostCalls
