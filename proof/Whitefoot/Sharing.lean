@@ -159,11 +159,12 @@ inductive HandleKind where
 the settles-once cell of its object's state type holds `yes` [TYPE-12]; the
 paths formed through the binding that a statement writes, replaces whole,
 exchanges or consumes, through aliases, projections and call substitution
-[EFF-5], listed where the handle is read-only; and whether the guard or the
+[EFF-5], listed by resolved write site; and whether the guard or the
 block names the binding. -/
 structure NamedHandle where
   kind : HandleKind
   settles : Bool := false
+  externalSettling : Bool := false
   readOnlyWrites : List String := []
   namesBinding : Bool := true
 
@@ -211,6 +212,8 @@ def atomicStatement (T : TypeTable) (a : AtomicStmt) : Option PermissionRejectio
     | _ => none
   let written := a.handles.findSome? fun h =>
     if h.kind == .sharedRead then h.readOnlyWrites.head? else none
+  let externalWrite := a.handles.findSome? fun h =>
+    if h.externalSettling then h.readOnlyWrites.head? else none
   if a.handles.isEmpty then reject "an atomic statement names no handle; name one"
   else if let some what := noHandle then
     reject s!"{what} is no handle of a shared object; name a Shared or SharedRead handle"
@@ -227,7 +230,11 @@ def atomicStatement (T : TypeTable) (a : AtomicStmt) : Option PermissionRejectio
   else if let c :: _ := a.guardCellCalls then
     reject s!"the guard calls {c}, whose declared boundary reaches a one-word cell; read the cell in the block or before the statement"
   else if let some p := written then
-    reject s!"{p} is formed through a read-only handle's binding and is written; take a Shared handle"
+    some { rule := "SHARE-2", location := p,
+           payload := "a write through a read-only handle; read without writing or consuming the state" }
+  else if let some p := externalWrite then
+    some { rule := "SHARE-2", location := p,
+           payload := "a write to a settling state outside its module; fire cancellation through the source outside the atomic statement" }
   else if a.handles.any (!·.namesBinding) then
     reject "neither the guard nor the block names a binding; remove its handle or use its state"
   else none

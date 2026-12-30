@@ -28,6 +28,10 @@ structure SourceTyping where
   typeOf : String → Nat
   handle : String → SPos → Nat → HandleKind
   settles : String → SPos → Nat → Bool
+  /-- Write sites for one binding in written order, before target selection. -/
+  atomicWrites : String → SPos → Nat → List String
+  /-- Whether the body is outside the state type's declaring module. -/
+  externalState : String → SPos → Nat → Bool
   guardReaches : String → SPos → List Nat
   reachesCell : List String → Bool
   resultDrops : String → Bool
@@ -173,7 +177,9 @@ def atomicStmtAt (prm : RowParams) (src : Source) (ty : SourceTyping) (f : Sourc
           namesBinding f.body q x (binderName x (p ++ [0]))
       some { location := s!"{f.name} {p}: atomic {((targets.map (·.1)).head?).getD ""}", functionWaits := f.waits,
              handles := targets.zipIdx.map fun ((x, _), i) =>
-               { kind := ty.handle f.name p i, settles := ty.settles f.name p i, namesBinding := named x },
+               { kind := ty.handle f.name p i, settles := ty.settles f.name p i,
+                 externalSettling := ty.settles f.name p i && ty.externalState f.name p i,
+                 readOnlyWrites := ty.atomicWrites f.name p i, namesBinding := named x },
              waitingCalls := waiting,
              nested := ((positionsUnder f.body p).drop 1).any fun q =>
                (stmtAt f.body q).any (·.stmt.prod == "atomic_stmt"),
