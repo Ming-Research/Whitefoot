@@ -627,3 +627,4 @@ import Fixtures.WriteSources
 import Fixtures.WriteVisits
 import Fixtures.WriteAssignments
 import Fixtures.WriteCalls
+import Fixtures.WriteSupplied
