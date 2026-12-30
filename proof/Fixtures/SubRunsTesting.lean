@@ -106,19 +106,41 @@ private def frameCheck {σ : StateSetting} (st : State σ) (ver : String) : Bool
         seenAs (leftAs ds part) 0 != 2 &&
         decide (leftSources ds 0 part = leftSources ordinary 0 part)
 
+/-- Reopen the same settled obligation without the locations supplied to
+the origin calculation. Ordinary version definitions do not inspect locs.
+Keep the keys, labels, facts, reads and chosen target names fixed. -/
+private def needsLocations {σ : StateSetting} (st : State σ) (root : String) : Bool := Id.run do
+  let some (view, base, _) := st.bindPlace ⟨.root root, [.field "side"]⟩ | return false
+  let ask := Stated.rel (.isV base false "Held")
+  let us := ask.readUses
+  let (t, m) := view.valuesFor (us.map (·.root)) (entryVersion view) (some us)
+  let some g := Stated.checkedValues σ m ask [] | return false
+  let E := envOf t (mappedTyped view t m us) (mappedMade m us) t.facts [] false g
+  let .ok (goal, more) := goalTr E false g | return false
+  let nodes := t.nodes.map fun n => match n.kind with
+    | .ver (.slots old src path wk) => { n with kind := .ver (.slots old { src with locs := [] } path wk) }
+    | _ => n
+  let cut := { E with st := { t with nodes } }
+  let before := cut.problem t.facts [] g goal more
+  return E.sound && proves (E.problem t.facts [] g goal more) &&
+    decide before.WellFormed && !Der.provedBy before
+
 /-- Check the header version before the body write. At the second site,
 recover the actual input states before the join and inspect each live end. -/
 private def traceHeld {σ : StateSetting} (code : SrcCode σ) (site : SPt) (st : State σ)
     (root : String) : Bool := Id.run do
   let some ver := st.rootVer root | return false
   let some n := st.node? ver | return false
-  unless selectsHeld st root true do return false
+  unless selectsHeld st root true && needsLocations st root do return false
   match n.kind with
   | .ver (.cond _ _ _ old) =>
     let some prior := st.node? old | return false
     let .ver (.header entering ..) := prior.kind | return false
+    let states := statesOf code derives
+    let atVersion := fun version => states.any fun (_, s) =>
+      s.rootVer root == some version && (s.node? ver).isNone && selectsHeld s root true
     return site.pos == [5, 1, 2, 0, 2] && frameCheck st ver &&
-      selectsHeld (st.setRoot root entering) root true && selectsHeld (st.setRoot root old) root true &&
+      atVersion entering && atVersion old &&
       replaced st root
   | .ver (.joined j versions) =>
     let some (.join key _ inputs) := code.table.lookup site | return false
