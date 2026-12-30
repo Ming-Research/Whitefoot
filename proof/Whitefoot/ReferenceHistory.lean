@@ -467,10 +467,7 @@ theorem memberNext {c : Started SiteCode} {env : Env} {m n : Machine SourcePt}
     (transfer : ctl = .goto (v.next q) ∨ ∃ ends rel, ctl = .scopeExit ends rel (v.next q))
     (plain : q.caller = none)
     (edge : ∀ w, flowOf c.code.base.params c.code.base.source f.point = some w →
-      w.nodeAt q ∈ w.reads.flowEdges (w.nodeAt f.point))
-    (stays : v.region.isPrefixOf q.pos = true → ∀ w,
-      flowOf c.code.base.params c.code.base.source f.point = some w →
-      ∀ r, UnusedAt c env m L f.act f.point w r → q.pos = f.point.pos) :
+      w.nodeAt q ∈ w.reads.flowEdges (w.nodeAt f.point)) :
     RefersAsListed c env n (L.step c.code m (.strand t.id) n) := by
   have facing : f ∈ t.facing := by
     unfold Strand.facing
@@ -483,9 +480,20 @@ theorem memberNext {c : Started SiteCode} {env : Env} {m n : Machine SourcePt}
     split
     · rename_i inside
       rw [plain]
+      have stays : ∀ w, flowOf c.code.base.params c.code.base.source f.point = some w →
+          ∀ r, UnusedAt c env m L f.act f.point w r → q.pos = f.point.pos := by
+        intro w flow r unused
+        obtain ⟨member, holder, _, _, _, _, mem, _, stable, tag, region⟩ := unused
+        rw [role] at tag
+        cases tag
+        rw [region] at inside
+        have check := List.all_eq_true.mp stable f.point.pos mem
+        simp only [Bool.and_eq_true] at check
+        exact FnReads.staysAt.edge (q := w.nodeAt q) (k := (w.nodeAt f.point).2)
+          check.1.1.1 (edge w flow) inside
       refine listed.memberEdge (q := { q with fn := v.fn, caller := some (.member v) })
         past run step live away role ordinary ?_ fn
-        (fun w flow => edge w flow) (fun w flow r unused => ⟨stays inside w flow r unused, role.symm⟩)
+        (fun w flow => edge w flow) (fun w flow r unused => ⟨stays w flow r unused, role.symm⟩)
       simp [SourcePt.Rooted, SourcePt.inside]
     · refine ⟨?_, fun _ ends => (ends v rfl rfl).elim⟩
       simp [SourcePt.Rooted, SourcePt.inside]

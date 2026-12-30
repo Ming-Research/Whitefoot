@@ -404,11 +404,78 @@ end Kernel
 
 namespace Kernel
 
+/-- All exit phases beyond the last block take the same default
+edge. The sum bounds each row's block count, including part moves. -/
+private def blockBound (ss : List Tree) : Nat :=
+  (ss.map fun s => (blocksOf s).length).sum
+
+private theorem blockBound.le {s : Tree} {ss : List Tree} (mem : s ∈ ss) :
+    (blocksOf s).length ≤ blockBound ss := by
+  induction ss with
+  | nil => cases mem
+  | cons a rest ih =>
+    have add : blockBound (a :: rest) = (blocksOf a).length + blockBound rest := by
+      simp [blockBound]
+    rw [add]
+    rcases List.mem_cons.mp mem with rfl | tail
+    · exact Nat.le_add_right _ _
+    · exact Nat.le_trans (ih tail) (Nat.le_add_left _ _)
+
+private theorem FnReads.lastEdges {c : FnReads} {p : SPos} {t : Tree} {k : Nat}
+    (found : stmtAt c.f.body p = some t)
+    (late : leavePhase (blockBound (rowStmts c.f p t.stmt)) ≤ k) :
+    c.flowEdges (p, k) = c.flowEdges (p, leavePhase (blockBound (rowStmts c.f p t.stmt))) := by
+  let ss := rowStmts c.f p t.stmt
+  let next := followingWith c.f.body p
+  have eq : ss.map (fun s => testEdge c.f.body p s next (k - leavePhase 0)) =
+      ss.map (fun s => testEdge c.f.body p s next (leavePhase (blockBound ss) - leavePhase 0)) := by
+    apply List.map_congr_left
+    intro s mem
+    have bound := blockBound.le mem
+    change leavePhase (blockBound ss) ≤ k at late
+    unfold leavePhase at late ⊢
+    unfold testEdge
+    rw [if_neg (by omega), if_neg (by omega)]
+  have first : leavePhase 0 ≤ leavePhase (blockBound ss) := by unfold leavePhase; omega
+  have second : leavePhase 0 ≤ k := Nat.le_trans first late
+  unfold ss next at eq
+  unfold ss at first
+  simp only [flowEdges, found, first, second, ↓reduceIte, eq]
+
+/-- If the member starts at this position, every edge staying in its
+region stays at the same statement. Check all phases up to and including
+the first common default exit. -/
+def FnReads.staysAt (c : FnReads) (p : SPos) : Bool :=
+  (stmtAt c.f.body p).any fun t =>
+    (List.range (leavePhase (blockBound (rowStmts c.f p t.stmt)) + 1)).all fun k =>
+      (c.flowEdges (p, k)).all fun q => !p.isPrefixOf q.1 || p == q.1
+
+theorem FnReads.staysAt.edge {c : FnReads} {p : SPos} {k : Nat} {q : FlowNode}
+    (ok : c.staysAt p = true) (edge : q ∈ c.flowEdges (p, k))
+    (inside : p.isPrefixOf q.1 = true) : q.1 = p := by
+  unfold staysAt at ok
+  cases found : stmtAt c.f.body p with
+  | none => simp [found] at ok
+  | some t =>
+    rw [found, Option.any_some] at ok
+    let last := leavePhase (blockBound (rowStmts c.f p t.stmt))
+    have atPhase : ∀ i ≤ last, q ∈ c.flowEdges (p, i) → q.1 = p := by
+      intro i le mem
+      have h := List.all_eq_true.mp (List.all_eq_true.mp ok i
+        (List.mem_range.mpr (Nat.lt_succ_of_le le))) q mem
+      exact (show p = q.1 by simpa [inside] using h).symm
+    rcases Nat.le_total k last with early | late
+    · exact atPhase k early edge
+    · rw [lastEdges found late] at edge
+      exact atPhase last (Nat.le_refl _) edge
+
+#print axioms FnReads.staysAt.edge
+
 /-- The raw record of an unused sibling copy is kept across these
 positions. Neither a binding of that name nor a header changes it. -/
 def FnReads.copyStable (c : FnReads) (m : SoloMember) (r : String) : Bool :=
   (m.positions c.f).all fun p =>
-    (c.formsAt p).map Prod.fst != some r &&
+    c.staysAt p && (c.formsAt p).map Prod.fst != some r &&
     (c.headerAt (p, 0)).isNone && (c.headerAt (p, 1)).isNone
 
 theorem FnReads.copyStable.step {c : FnReads} {m : SoloMember} {r : String}
@@ -418,7 +485,7 @@ theorem FnReads.copyStable.step {c : FnReads} {m : SoloMember} {r : String}
     (c.stepAt names (p, ph)).header = none := by
   have checked := List.all_eq_true.mp stable p mem
   simp only [Bool.and_eq_true, bne_iff_ne, Option.isNone_iff_eq_none] at checked
-  obtain ⟨⟨other, zero⟩, later⟩ := checked
+  obtain ⟨⟨⟨_, other⟩, zero⟩, later⟩ := checked
   constructor
   · intro value eq
     cases ph with
