@@ -546,6 +546,32 @@ theorem boundary :
     exact ⟨st, f, members, cells, pt, ⟨reach, active, site.1, site.2.1, site.2.2.1, site.2.2.2.1⟩,
       site, ⟨reach, clean, st, members, cells, pt, site⟩, rfl, point, loopAt point⟩
 
+private def slots (indices : List Nat) : Sel :=
+  let a := Place.binding ([], 0) (binderName "a" [0])
+  .elems a.run (indices.map fun i => a.below (Layout.slotPath i))
+
+private def holder := binderName "r" [3]
+
+/-- On any assignment for this prefix, take the old range from the header
+and the two current bindings separately. -/
+example (values : Nat → Frame SourcePt → Valuation) :
+    ∃ history, ∃ val : Machine SourcePt → Frame SourcePt → Valuation,
+      Ledger.OnPrefix code env ms (fun _ => .strand []) turn history ∧
+      (∀ j ≤ turn, val (ms j) = values j) ∧
+      ∃ i < turn, ∃ g f,
+        rowFrame? (ms i) (.strand []) = some g ∧ rowFrame? (ms turn) (.strand []) = some f ∧
+        TargetIdentities.renew 0 (ms i).store g.act (fun _ => none) (0, holder) =
+          some (slots [0, 1, 2, 3]) ∧
+        (siteReading code env history).targets (ms turn) f (0, targetName [4] holder) =
+          some (slots [0, 1, 2, 3]) ∧
+        ((launchStore (ms turn) f).root? (.binding f.act (binderName "q" [4, 0, 0]))).bind Held.sel? =
+          some (slots [0, 1, 2, 3]) ∧
+        ((launchStore (ms turn) f).root? (.binding f.act holder)).bind Held.sel? =
+          some (slots [1, 2, 3, 4]) := by
+  obtain ⟨history, val, path, assigned⟩ := selected values
+  obtain ⟨i, lt, g, f, row, launch, _, old, saved, copy, changed⟩ := aliasTargets path
+  exact ⟨history, val, path, assigned, i, lt, g, f, row, launch, old, saved, copy, changed⟩
+
 end AliasRun
 
 end FormedReferences.LaunchTargets
