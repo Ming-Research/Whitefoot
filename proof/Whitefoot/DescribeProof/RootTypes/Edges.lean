@@ -150,20 +150,21 @@ theorem named_good (laws : StateLaws σ) (w : WF s) {rd : ActReads σ} {fuel : N
   rw [r, ty] at val
   exact good _ w' val
 
-theorem update_rootless {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {param : String} {place : Tree}
-    {nm : String → String} {result site ver : String} {info : CallInfo σ} {put : Act σ}
+theorem update_arguments {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {param : String} {place : Tree}
+    {nm : String → String}
+    {result site ver : String} {info : CallInfo σ} {put : Act σ}
     (h : updateActs rd fuel dc param place nm result site ver = some (acts, info, put)) :
-    Rootless acts ∧ Formed.rooting put = false := by
+    Formed.ArgumentActs acts ∧ Formed.rooting put = false := by
   unfold updateActs at h
   dsimp only at h
   obtain ⟨⟨as, q⟩, hp, h⟩ := Option.bind_eq_some_iff.1 h
-  have given : ∀ {take : Act σ} (old : String), Formed.rooting take = false → ∀ name a,
+  have given : ∀ {take : Act σ} (old : String), Formed.argumentAct take = true → ∀ name a,
       Formed.Gives (if name == old then some (as ++ [take], old) else atomActs rd name fuel a)
-        fun x => Rootless x.1 := by
+        fun x => Formed.ArgumentActs x.1 := by
     intro take old still name a
     split
-    · exact Formed.gives_some (rootless_append (place_rootless hp) (rootless_one still))
-    · exact fun ⟨_, _⟩ e => atom_rootless e
+    · exact Formed.gives_some (Formed.argument_append ((Formed.argument_walks rd fuel).place _ _ _ hp) (Formed.argument_one still))
+    · exact (Formed.argument_walks rd fuel).atom _ _
   dsimp only at h
   split at h
   all_goals
@@ -172,7 +173,15 @@ theorem update_rootless {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {
   all_goals
     obtain ⟨⟨acts', info'⟩, called, h⟩ := Option.bind_eq_some_iff.1 h
     cases h
-    exact ⟨info_rootless (given _ rfl) called, rfl⟩
+    exact ⟨info_each (P := fun a => Formed.argumentAct a = true) (given _ rfl) called, rfl⟩
+
+theorem update_rootless {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {param : String} {place : Tree}
+    {nm : String → String}
+    {result site ver : String} {info : CallInfo σ} {put : Act σ}
+    (h : updateActs rd fuel dc param place nm result site ver = some (acts, info, put)) :
+    Rootless acts ∧ Formed.rooting put = false := by
+  have args := update_arguments h
+  exact ⟨args.1.rootless, args.2⟩
 
 /-! ## Acts of one row -/
 
@@ -298,8 +307,8 @@ theorem counted_good (laws : StateLaws σ) (w : WF s) {rd : ActReads σ} {B : St
     (declare_wanted (k2.value (k1.value hy)) c3).1, trivial⟩
 
 /-- The reads of an atomic statement's handles cannot replace a value. -/
-theorem reads_operands {rd : ActReads σ} {fuel : Nat} {nm : Nat → String → String} :
-    ∀ (l : List (Tree × Nat)) {acts : List (Act σ)}, handleReads rd fuel nm l = some acts → Formed.OperandActs acts
+theorem reads_operands {inner : List (String × String)} {rd : ActReads σ} {fuel : Nat} {nm : Nat → String → String} :
+    ∀ (l : List (Tree × Nat)) {acts : List (Act σ)}, handleReads inner rd fuel nm l = some acts → Formed.OperandActs acts
   | [], _, h => by
     rw [handleReads] at h
     obtain rfl := Option.some.inj h
@@ -309,15 +318,16 @@ theorem reads_operands {rd : ActReads σ} {fuel : Nat} {nm : Nat → String → 
     obtain ⟨⟨hacts, q⟩, hp, h⟩ := Option.bind_eq_some_iff.1 h
     dsimp only at h
     split at h
-    · obtain ⟨more, hr, h⟩ := Option.bind_eq_some_iff.1 h
-      obtain rfl := Option.some.inj h
+    · obtain ⟨_, hr, restRead⟩ := Option.bind_eq_some_iff.mp h
+      obtain ⟨_, tail, eq⟩ := Option.bind_eq_some_iff.mp restRead
+      cases eq
       exact Formed.operand_append ((Formed.operand_walks rd fuel).place _ _ _ hp)
-        (Formed.operand_cons rfl (reads_operands rest hr))
+        (Formed.operand_cons (Formed.reading_operand _ _ _ hr) (reads_operands rest tail))
     · cases h
 
 /-- The reads of an atomic statement's handles make no root. -/
-theorem reads_rootless {rd : ActReads σ} {fuel : Nat} {nm : Nat → String → String} :
-    ∀ (l : List (Tree × Nat)) {acts : List (Act σ)}, handleReads rd fuel nm l = some acts → Rootless acts :=
+theorem reads_rootless {inner : List (String × String)} {rd : ActReads σ} {fuel : Nat} {nm : Nat → String → String} :
+    ∀ (l : List (Tree × Nat)) {acts : List (Act σ)}, handleReads inner rd fuel nm l = some acts → Rootless acts :=
   fun l _ h => (reads_operands l h).rootless
 
 /-- The states an atomic statement takes as roots of its own and the
