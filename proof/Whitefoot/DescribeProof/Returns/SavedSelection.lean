@@ -26,7 +26,6 @@ def SavedWalk (σ : StateSetting) (before after : Store) (idx : String → Optio
 /-- Transport just the reference and the indices actually used by
 the first operand. No assumption relates unused inputs or histories. -/
 theorem selected_after_update (carried : Carried S T v w)
-    (sameRef : T.canon ref = S.canon ref) (samePath : path.canonical T.canon = path.canonical S.canon)
     (held : contentIn (evalAll σ v S) (S.canon ref) = some h)
     (type : (S.tyOf (S.canon ref)).bind σ.referent = some ty)
     (saved : selectedPlace σ before (contentIndex (evalAll σ v S)) ty h (path.canonical S.canon) = some dest)
@@ -38,7 +37,10 @@ theorem selected_after_update (carried : Carried S T v w)
     obtain ⟨_, mem, name⟩ := node_of_content held
     rw [← name]
     exact has_of_mem mem
-  obtain ⟨_, indices⟩ := known_subscripts (selectedPlace_indexed saved)
+  obtain ⟨names, indices⟩ := known_subscripts (selectedPlace_indexed saved)
+  have sameRef := carried.names ref (known_of_content held)
+  have samePath : path.canonical T.canon = path.canonical S.canon :=
+    canonical_alike path fun y mem => carried.names y (names y mem)
   rw [sameRef, samePath, carried.content known, carried.type known]
   refine ⟨held, type, ?_⟩
   rw [selectedPlace_congr fun y mem => carried.index (indices y mem)]
@@ -48,13 +50,12 @@ theorem selected_after_update (carried : Carried S T v w)
   exact ⟨b, there, walk_same tail a b el tp r heads slots leaf steps⟩
 
 theorem saved_selection (carried : Carried S T v w)
-    (sameRef : T.canon ref = S.canon ref) (samePath : path.canonical T.canon = path.canonical S.canon)
     (held : contentIn (evalAll σ v S) (S.canon ref) = some h)
     (type : (S.tyOf (S.canon ref)).bind σ.referent = some ty)
     (saved : selectedPlace σ before (contentIndex (evalAll σ v S)) ty h (path.canonical S.canon) = some dest)
     (walk : SavedWalk σ before after (contentIndex (evalAll σ v S)) ty h (path.canonical S.canon) dest)
     (selected : throughPlace σ T w after ref target path = some q) : q = dest := by
-  have atReturn := selected_after_update carried sameRef samePath held type saved walk
+  have atReturn := selected_after_update carried held type saved walk
   exact Option.some.inj ((selected_through atReturn.1 atReturn.2.1 selected).symm.trans atReturn.2.2)
 
 end Kernel.DescribeProof.Returns
