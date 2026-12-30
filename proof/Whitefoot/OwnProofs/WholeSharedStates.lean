@@ -111,7 +111,7 @@ theorem Whole.guardFit (whole : Whole R m H) (arrival : R.Arrival m) (bare : R.A
           simp [empty] at held
         · exact busy (List.any_eq_true.mpr ⟨i, hi, List.any_eq_true.mpr ⟨y, hy, by simp [same, held]⟩⟩)
       have alive := arrival.live st mem i (.inr (by simp [mode, Mode.begun, hi]))
-      obtain ⟨z, begins, bound⟩ := ((Hold.hold_inv bare).wr st mem o hd seen next mode frames).2.2 i hi
+      obtain ⟨z, begins, bound⟩ := ((Hold.hold_inv bare).wr st mem o hd seen next g rest mode frames).2.2 i hi
       obtain ⟨fn', j', b', node', point', body', atNode', e, last', name⟩ := begins
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans point'))
       obtain rfl := Option.some.inj (body.symm.trans body')
