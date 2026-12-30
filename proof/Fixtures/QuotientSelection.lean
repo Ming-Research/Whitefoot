@@ -33,4 +33,20 @@ example {σ : StateSetting} {s t : State σ} {o : Obligation} {v : SValuation}
     FactsHold σ t v entry now history :=
   QuotientProof.selected_hold picked published holds
 
+/-- Both a comparison and falsum must use the same witnesses even
+when they select different lists of facts. -/
+example {src : Source} {s : State (siteStateSetting src)} {p q : SitePlace}
+    {ask : Option (List Stated)} {v : SValuation} {fr : RelFrame (siteStateSetting src).toRelSetting}
+    (model : ModelsUnder (siteStateSetting src) s fr v)
+    (published : QuotientProof.Published s.facts)
+    (reads : ∀ r, (r = falsumRel ∨ ∃ x, questionRel p q x = some r) →
+      FrameSources (siteStateSetting src) s v fr (Obligation.entails (ask.getD []) (.rel r)).readUses) :
+    ∀ r, (r = falsumRel ∨ ∃ x, questionRel p q x = some r) →
+      let o := Obligation.entails (ask.getD []) (.rel r)
+      ∀ t, rowProblem s o = some t →
+        ModelsUnder (siteStateSetting src) t fr v ∧ FrameSources (siteStateSetting src) t v fr o.readUses := by
+  intro r used o t selected
+  exact ⟨QuotientProof.selected_model selected published model,
+    QuotientProof.selected_sources selected (reads r used)⟩
+
 end QuotientSelection
