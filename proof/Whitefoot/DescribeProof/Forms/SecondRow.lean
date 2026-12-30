@@ -415,8 +415,8 @@ theorem spent_left {w : Witness R} {permits : HostPermits} (h : DescribePremises
 private theorem row_call_of_kids {e t : Tree} (kids : RowKids e t) : RowCall t e := by
   cases kids with
   | bare c b is => subst is; exact .alone (rest := [.leaf b]) rfl rfl
-  | sets x p y z he => exact .assigned rfl (by simp [Tree.kids, Tree.prod, he])
-  | gives x y he => exact .given rfl (by simp [Tree.kids, Tree.prod, he])
+  | sets x p y z he => exact .assigned rfl (by simpa [Tree.kids, Tree.prod] using he)
+  | gives x y he => exact .given rfl (by simpa [Tree.kids, Tree.prod] using he)
   | lets x y z v cs right found _ =>
     simp only [letRights, List.mem_cons, List.not_mem_nil, or_false] at right
     rcases right with rfl | rfl | rfl | rfl
