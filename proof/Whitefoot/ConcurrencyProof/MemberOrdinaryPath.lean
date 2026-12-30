@@ -13,7 +13,7 @@ establishes persistence of the records independently of this choice.
 namespace Kernel.Ordinary
 
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q}
-  {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop}
+  {V : Views Q} {den : Denotes Q} {T : CellDomain}
   {m u v t : Machine P} {s x y z : StrandId} {st : Strand P} {o : ObjId}
 
 theorem idOf {s : StrandId} (look : u.strand? s = some st) : st.id = s := by

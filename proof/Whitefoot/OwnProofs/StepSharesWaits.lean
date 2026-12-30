@@ -168,7 +168,7 @@ theorem _root_.Kernel.joinStepShares : JoinStepShares := by
 theorem begin_roots (d : RowDone C P Ty) {n : String} {p : RPlace Ty} {guard : AtomicHead Ty}
     (only : d.node.evs = [.atomicBegin n p guard]) :
     ∀ r, (∀ y ∈ (Ev.atomicBegin n p guard).begun, r ≠ .binding d.f.act y) → d.store.root? r = d.m.store.root? r :=
-  fun _ out => RowBegins.begin_outside (d := d.toRowContext) only out (Nat.le_refl _) (final_snapshot d)
+  fun _ out => RowBegins.begin_outside (d := d.toRowContext.toInput) only out (Nat.le_refl _) (final_snapshot d)
 
 /-- The state on entry to a begin holds its statement's bindings invalid. -/
 theorem begin_unheld (reach : R.Reached m) (run : R.Running m s st f)

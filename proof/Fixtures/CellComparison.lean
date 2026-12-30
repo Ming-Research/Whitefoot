@@ -96,7 +96,7 @@ def b : MemberSite Unit := {
   before := {}, starter := { id := [], frames := [] }, frame := { point := (), act := ([], 0), origin := [] }
   entries := [((), [])], cells := [cl], next := (), store := {}, start := { store := good } }
 
-example (T : Place → Owned → Prop) : b.CopyStarts T [0] good := by
+example (T : CellDomain) : b.CopyStarts T [0] good := by
   refine ⟨.inl rfl, ?_⟩
   rintro ⟨i, sub, p, f⟩ ⟨c, at_, _, fam, part⟩
   change [cl][i]? = some c at at_
@@ -127,7 +127,7 @@ def mark (s : Store) : Bool :=
 #guard good.placeExists slot && bad.placeExists slot && (good.get? slot).isNone && (bad.get? slot).isNone
 #guard (good.put slot (some (MemberProbe.u64V 7))).isSome && (bad.put slot (some (MemberProbe.u64V 7))).isNone
 #guard mark good && !mark bad
-example (T : Place → Owned → Prop) : ¬ b.CopyStarts T [0] bad := by
+example (T : CellDomain) : ¬ b.CopyStarts T [0] bad := by
   intro h
   have part : (CellPart.mk 0 [0, 0] ⟨cl.cell.root, [0]⟩ cl.family).In b.cells :=
     ⟨cl, rfl, rfl, rfl, 0, rfl, rfl, rfl⟩

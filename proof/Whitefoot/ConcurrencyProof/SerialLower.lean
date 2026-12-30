@@ -135,7 +135,7 @@ end records
 /-! ## What the step uses -/
 
 section
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop} {L : Nat}
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : CellDomain} {L : Nat}
   {m n n' n₁ : Machine P} {os : List (LevelSite P)} {x y : Strand P} {e : List Effect} {f : Frame P}
 
 /-- A strand below holds what the one above does. -/
@@ -165,7 +165,7 @@ def Kept (L : Nat) (n : Machine P) (os : List (LevelSite P)) (t : StrandId) : Pr
 
 /-- The strand with record `x` takes a serial step of `n` outside every open
 site, and `m` is related to `n`. -/
-structure Mover (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) (L : Nat) (m n : Machine P)
+structure Mover (c : C) (env : Env) (J : Judges Q) (T : CellDomain) (L : Nat) (m n : Machine P)
     (os : List (LevelSite P)) (x : Strand P) : Prop where
   faithful : ChoiceFaithful (P := P) c env J T
   pair : LevelPair c env T L m n

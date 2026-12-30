@@ -63,7 +63,7 @@ private theorem does_handle (row : Evaluates R src env start m prior s f st stra
   cases fin with
   | stops why =>
     have took := row.expressions.places s f strand row.ready row.at_ fn row.fn_ tree rd fuel f.point.pos id
-      row.reads fuel (Nat.le_refl _) p place (.inl typed) name acts q gives [act] _ a held acc before
+      row.reads fuel (Nat.le_refl _) p place (.inl typed) .plain name acts q gives [act] _ a held acc before
       ⟨fun z => .read z.place next, a.store, stood.path, keepsComplete_refl _⟩ _ walk
     rw [← List.append_assoc] at edge
     obtain ⟨path, mem, at_⟩ := lookup_path reading

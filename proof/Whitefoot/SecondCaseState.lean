@@ -363,7 +363,7 @@ def exprTyWith (prm : RowParams) (src : Source) (field : MT → String → Optio
 /-- The type of each binding of a function, by its root: its parameters,
 then, statement by statement, each `let`'s initializer's type, or that of the
 first expression delivered to it, and a counted loop's binder and captures the
-lower endpoint's. -/
+lower endpoint's. The site reader also supplies the types of owned payloads. -/
 def bindingsWith (f : SourceFn) (params : List (String × MT)) (field : MT → String → Option (Nat × MT))
     (expr : List (String × MT) → Tree → Option MT)
     (inside : List (String × MT) → SPos → Tree → List (String × MT) := fun _ _ _ => []) : List (String × MT) :=
