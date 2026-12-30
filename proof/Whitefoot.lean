@@ -2251,11 +2251,6 @@ import Whitefoot.DescribeProof.Forms.EdgeEnd
 import Whitefoot.DescribeProof.Forms.EdgeRoots
 import Whitefoot.DescribeProof.Forms.Closing
 import Whitefoot.DescribeProof.Forms.Hidden
-import Whitefoot.DescribeProof.Forms.HeldOffsets
-import Whitefoot.DescribeProof.Forms.HeldSlots
-import Whitefoot.DescribeProof.Forms.ObjectArgs
-import Whitefoot.DescribeProof.Forms.SecondOperands
-import Whitefoot.DescribeProof.Forms.SecondStatement
 import Whitefoot.DescribeProof.Forms.RootNames
 import Whitefoot.DescribeProof.Forms.ListSlots
 import Whitefoot.DescribeProof.Forms.PlainTrees
@@ -2860,8 +2855,6 @@ import Whitefoot.ChapterSettingProof.WindowSpare
 import Whitefoot.ChapterSettingProof.WindowOperands
 import Whitefoot.ChapterSettingProof.RowWindows
 import Whitefoot.ChapterSettingLaws
-import Whitefoot.DescribeProof.WaysKept.Bridge
-import Whitefoot.ChapterSettingProof.OwnSteps
 import Whitefoot.DescribeProof.WaysKept.Arguments
 import Whitefoot.DescribeProof.WaysKept.BelowArgument
 import Whitefoot.DescribeProof.WaysKept.BodyReferent
@@ -2871,7 +2864,6 @@ import Whitefoot.DescribeProof.WaysKept.Callers
 import Whitefoot.DescribeProof.WaysKept.CallWords
 import Whitefoot.DescribeProof.WaysKept.CallerTarget
 import Whitefoot.DescribeProof.WaysKept.Enters
-import Whitefoot.DescribeProof.WaysKept.Heads
 import Whitefoot.DescribeProof.WaysKept.HostEvents
 import Whitefoot.DescribeProof.WaysKept.HostPresence
 import Whitefoot.DescribeProof.WaysKept.HostWait
@@ -2882,7 +2874,6 @@ import Whitefoot.DescribeProof.WaysKept.Kept
 import Whitefoot.DescribeProof.WaysKept.KeptFits
 import Whitefoot.DescribeProof.WaysKept.Occupancy
 import Whitefoot.DescribeProof.WaysKept.Operands
-import Whitefoot.DescribeProof.WaysKept.Paths
 import Whitefoot.DescribeProof.WaysKept.Returned
 import Whitefoot.DescribeProof.WaysKept.ReturnKept
 import Whitefoot.DescribeProof.WaysKept.ReturnedParts
@@ -2926,33 +2917,20 @@ import Whitefoot.ReadBodies.Releases
 import Whitefoot.ReadBodies.Stmts
 import Whitefoot.ReadBodies.Types
 import Whitefoot.ReadBodies.Unread
-import Whitefoot.SourceCallRows
-import Whitefoot.DescribeProof.WaysKept.CallActs
-import Whitefoot.DescribeProof.WaysKept.Callers
-import Whitefoot.DescribeProof.WaysKept.HostEvents
-import Whitefoot.DescribeProof.WaysKept.Operands
-import Whitefoot.DescribeProof.WaysKept.Returned
-import Whitefoot.DescribeProof.WaysKept.Returns
-import Whitefoot.DescribeProof.WaysKept.Stack
 import Whitefoot.StateProof.MeasuresBack
 import Whitefoot.RowActsStatements.ListCalls
-import Whitefoot.DescribeProof.Forms.ListDelivery
-import Whitefoot.DescribeProof.Forms.ListHolding
-import Whitefoot.DescribeProof.Forms.ListReady
 import Whitefoot.DescribeProof.InPlaceSteps
 import Whitefoot.DescribeProof.InPlaceWay
 import Whitefoot.DescribeProof.InPlaceScopes
 import Whitefoot.DescribeProof.InPlaceStore
 import Whitefoot.DescribeProof.InPlaceTest
-import Whitefoot.DescribeProof.Forms.AsideParts
-import Whitefoot.DescribeProof.Forms.Selection
 import Whitefoot.DescribeProof.InPlaceMatch
 import Whitefoot.DescribeProof.InPlaceBranches
 import Whitefoot.DescribeProof.InPlaceAssignment
 import Whitefoot.DescribeProof.InPlaceFollowing
 import Whitefoot.DescribeProof.InPlaceDiscard
 import Whitefoot.DescribeProof.InPlaceBinding
-import Whitefoot.DescribeProof.Forms.Returning.Aside
+import Whitefoot.DescribeProof.Forms.Returning.Later
 import Whitefoot.DescribeProof.Forms.Returning.Packing
 import Whitefoot.DescribeProof.Forms.Returning.Releasing
 import Whitefoot.DescribeProof.Forms.Returning.Successor
@@ -2966,7 +2944,6 @@ import Whitefoot.DescribeProof.ListCallTypes
 import Whitefoot.DescribeProof.ListCallsFill
 import Whitefoot.DescribeProof.HostPassed
 import Whitefoot.DescribeProof.HostInputs
-import Whitefoot.DescribeProof.WaysKept.Waiting
 
 /-!
 The model of the specification

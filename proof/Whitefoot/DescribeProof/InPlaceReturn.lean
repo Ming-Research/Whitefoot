@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Forms.Returning.Later
 import Whitefoot.DescribeProof.Forms.Returning.Releasing
 import Whitefoot.DescribeProof.FirstReads
 import Whitefoot.DescribeProof.StartedCalls
@@ -14,9 +15,6 @@ Only a release adds consumption acts before the scope ends.
 -/
 
 namespace Kernel.FormsProof
-
--- Shared with the return rows of #2124 (Values and Direct).
-abbrev returnedSlot (act : ActId) (pos : SPos) (i : Nat) : Place := Place.binding act (hiddenName s!"ret{i}" pos)
 
 /-- What a return's row does once it has the values `hs`. -/
 def returningRow (prm : RowParams) (src : Source) (fn : SourceFn) (pt : SourcePt) (act : ActId) (s : Tree)
@@ -287,6 +285,86 @@ theorem SlotsAfterLeaves.returned {R : Reader} {source : SourceProgram} {m : Mac
         simp at listed
       · cases listed
     · cases listed
+
+/-- A call in the original statement cannot go directly to the join
+successor at phase 9. Waiting first saves the result at phase 14. -/
+theorem deferred_phase {p : Nat} {taken : List String} (phase : pt.phase = 0)
+    (via : leavesVia prm fn stmt pt taken = some p) :
+    p = 4 ∨ p = 12 ∨ p = 14 := by
+  simp only [leavesVia, phase, routeReturn] at via
+  split at via
+  · exact .inr (.inl (Option.some.inj via).symm)
+  split at via
+  · exact .inr (.inr (Option.some.inj via).symm)
+  split at via
+  · cases via
+  · exact .inl (Option.some.inj via).symm
+
+/-- Use the exact destination of the retained call edge. Both the
+ordinary result and the enclosing error are compared after releases.
+The first read condition is the one supplied by return_begins. -/
+theorem deferred_slots {R : Reader} {w : Witness R} {permits : HostPermits} {source : SourceProgram}
+    {env : Env} {start : EntryStart} {received : start.Formed}
+    (h : DescribePremises w permits source env start received)
+    (free : RaceFreeRuns (R.started source start received) env)
+    {m made : Machine SourcePt} {prior earlier : List (Machine SourcePt)}
+    (ex : Execution (R.started source start received) env (m :: prior))
+    {s : StrandId} {f g : Frame SourcePt} {strand : Strand SourcePt}
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    {store u : Store} {events prefix : List RowEvent} {ctl : Control SourcePt}
+    (row : CallRow R source prior s f.readAct made earlier g strand store events ctl)
+    {s0 : Tree} {initial : State (R.setting source)} {inputs : SValuation → Prop}
+    (here : Here R source made earlier s g strand fn s0 initial inputs)
+    (phase : g.point.phase = 0) {v : Owned} {p k : Nat}
+    (via : leavesVia (R.params source) fn s0.stmt g.point
+      (takenAt (R.params source) (R.source source) fn.name fn.body s0.stmt g.point.pos g.point.phase) = some p)
+    (ran : execRow strand.reach
+      (returningRow (R.params source) (R.source source) fn g.point g.readAct s0.stmt [.owned v]) u prefix =
+        .ok store events ctl)
+    {ed d : SymEdge (R.setting source)} {before : List (Act (R.setting source))}
+    {c : SymCall (R.setting source)}
+    (built : ed ∈ mkEdge fn g.point [] k (some ((g.point.pos, p), [])) before (some c) [])
+    (dst : d.dst = ed.dst)
+    {S : State (R.setting source)} {a b : ArrivalAt (R.setting source)} {args out : SValuation → Prop}
+    {first taken : List (Act (R.setting source))} {own extra roots aside : List String}
+    (going : GoingFrom R source made earlier s g S args (some a) strand.reach d store events ctl
+      first own extra roots aside b out)
+    (wf : (S.applyAll first).WellFormed = true) (formed : (S.applyAll first).actsFormed taken = true)
+    (values : ∀ y ∈ (R.symbolic source).exits, y.point.fn = g.point.fn → y.point.pos = g.point.pos →
+      ∀ z, out z → contentIn (evalAll (R.setting source) z (S.applyAll first))
+        ((S.applyAll first).canon y.value) = some (.owned v)) :
+    SlotsAfterLeaves R source m prior s f (S.applyAll first) taken b out := by
+  obtain ⟨n, sub, step, _⟩ := left_by (h.lands free ex) ex ready arrives row
+  have reach := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons _ _)))
+  have recording := ExitHistory.recording (h.runsAt free reach).source
+  obtain ⟨_, _, found, _⟩ := end_step recording row.ready row.running here.reach_plain row.row step going
+  obtain ⟨point, written⟩ := deferred_at_ready (roots := own ++ roots) h free ex ready arrives row here
+    going.leads sub step found phase ran
+  have one : fn.results.length = 1 := by
+    unfold returningRow at ran
+    split at ran
+    · cases ran
+    next count => simpa [eq_comm] using count
+  have dest : f.point = { fn := g.point.fn, pos := g.point.pos, phase := p } := by
+    simp only [mkEdge, Option.map_some, Formed.stays_here here.stands, Option.toList_some,
+      List.map_cons, List.map_nil, List.mem_singleton] at built
+    rw [point, dst, built]
+  have name : f.point.fn = g.point.fn := by rw [dest]
+  have pos : f.point.pos = g.point.pos := by rw [dest]
+  have foundFn : (R.source source).fn? f.point.fn = some fn := by rw [name]; exact here.fn_
+  have target : ReturnTarget f.point.phase := by
+    rw [dest]
+    rcases deferred_phase phase via with four | twelve | fourteen
+    · exact .inl four
+    · exact .inr (.inr (.inl twelve))
+    · exact .inr (.inr (.inr fourteen))
+  have begins := return_begins (pt := f.point) (s0 := s0) h.reads (by rw [dest]) foundFn here.mem
+    (by rw [pos]; exact here.stands) target f.readAct
+  refine SlotsAfterLeaves.returned h.laws wf formed foundFn one (ReturnTarget.late target) begins ?_ ?_
+  · rw [pos]
+    exact written
+  · rw [name, pos]
+    exact values
 
 def returnRest (σ : StateSetting) (prm : RowParams) (fn : SourceFn) (pt : SourcePt) (stmt : Tree)
     (phase : Nat) : List (Act σ) :=
