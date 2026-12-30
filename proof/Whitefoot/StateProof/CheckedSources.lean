@@ -1217,12 +1217,15 @@ theorem batch_posts {σ : StateSetting} (means : ReadMapMeans) (laws : StateLaws
     (prepared : Prepared s m st.rootVer (info.returnClauses.flatMap fun p => p.1.readUses) (t, bs))
     (later : t.WellFormed = true) :
     (posts t info m bs).nodes = t.nodes ∧ CoversUnder σ (posts t info m bs) a' w ∧
-      ∀ b ∈ bs, Realized t w (frameOf σ t (evalAll σ w t) a'.entry a'.store a'.history) b := by
+      (∀ b ∈ bs, Realized t w (frameOf σ t (evalAll σ w t) a'.entry a'.store a'.history) b) ∧
+      ∀ c ∈ info.returnClauses, ReturnClauseAgrees σ m
+        (returnFrame σ params result a.store a'.store a'.history)
+        (frameOf σ t (evalAll σ w t) a'.entry a'.store a'.history) info.contract.result c := by
   obtain ⟨more, realized, found, clauses⟩ :=
     batch_realized laws formed returned args res batch selected covered lookup agrees prepared later
   have facts := return_facts_hold (a := a) (a' := a') (w' := w) (t := t) (m := m)
     means laws formed res postconditions invariants found clauses
   obtain ⟨nodes, coverage⟩ := posts_cover more realized facts
-  exact ⟨nodes, coverage, realized⟩
+  exact ⟨nodes, coverage, realized, clauses⟩
 
 end Kernel.ContractMeasures
