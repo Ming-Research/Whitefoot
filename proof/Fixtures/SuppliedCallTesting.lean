@@ -170,7 +170,14 @@ example (σ : StateSetting) (ty : σ.Ty) (types : String → Option σ.Ty) (v : 
     target.target.selected v memo = true ∧
       nodeContent σ v memo types ⟨"taken", .val (.handed call), ty⟩ = v.own "taken" := by
   intro target call memo
-  exact ⟨rfl, uncaptured σ target ty v memo types (by decide +kernel)⟩
+  exact ⟨rfl, uncaptured σ target ty v memo types (by simp [memo, target, contentIn, List.lookup])⟩
+
+/-- A captured range has one length. Reusing its map entry for a
+changing window would identify the two sides of a PRE-1 length update. -/
+example (m : ReadMap) (x n : String) (saved : m.length x = some n) :
+    Term.toValues m [] (.measure (.deref (.entry (.name x))) "len") = .name n ∧
+    Term.toValues m [] (.measure (.deref (.name x)) "len") = .name n := by
+  simp [Term.toValues, saved]
 
 /-- Compare the actual result with a placement operand, independently of
 the obligations the derivation can prove about their values [STATE-3]. -/
