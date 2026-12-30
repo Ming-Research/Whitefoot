@@ -1134,3 +1134,30 @@ example {src : Source} {fn : String} {m : SoloMember} {c : SrcCode (siteStateSet
   exact ⟨rfl, rfl⟩
 
 end SiteCertificates
+
+namespace SiteCertificates
+open Kernel
+
+/-- Both checks must come from one round, including when the initial
+withdrawals already contain entries left by an earlier call refusal. -/
+example {src : Source} {fn : String} {m : SoloMember} {c : SrcCode (siteStateSetting src)}
+    {dropped : List (SPt × Nat)} {before after : List SPt} {p e : SPt}
+    {acts : List (Act (siteStateSetting src))} {h : HeaderInfo} {inv : HeaderInvariant} {k : Nat}
+    (order : c.order = before ++ p :: after)
+    (edge : SymCode.into c p = .header e acts h)
+    (listed : (p, Into.header e acts h) ∈ c.table)
+    (mine : m.holds fn p = true) (candidate : (inv, k) ∈ h.invariants.zipIdx)
+    (kept : (p, k) ∉ undrawn src fn m c (innerInvariants fn m c + 1) dropped) :
+    ∃ prior, dropped ⊆ prior ∧
+      underived src fn m c prior = undrawn src fn m c (innerInvariants fn m c + 1) dropped ∧
+      ((headerWalk src fn m c prior before).1.lookup e).isSome = true ∧
+      ∀ pair ∈ (c.nexts.lookup p).getD [],
+        ((headerWalk src fn m c prior c.order).1.lookup pair.1).isSome = true := by
+  obtain ⟨prior, subset, last, ⟨_, base, _⟩, backs⟩ :=
+    SiteWithdrawal.last_batches order edge listed mine candidate kept
+  refine ⟨prior, subset, last, by rw [base]; rfl, ?_⟩
+  rintro ⟨q, back⟩ next
+  obtain ⟨_, found, _⟩ := backs q back next
+  exact Option.isSome_of_eq_some found
+
+end SiteCertificates
