@@ -178,15 +178,16 @@ private def lengthField := program ("struct Row {\n  used: u64;\n  cells: Array<
     "fn make_row(first: u64) -> made: Row pure {\n  let zeros = array_filled::<u64, 3>(value: first);\n" ++
     "  return Row(used: 2_u64, cells: zeros, len: 7_u64);\n}\n\n")
   ["  let v = make_row(first: 6_u64);", "  let n = &v.len;", "  let x = n^;", "  let r = &v;", "  let q = &r^.len;", "  let y = q^;",
-   "  let z = v.cells.len;", "  let e = v.len;", "  let g = e;"]
+   "  let l = &v.cells.len;", "  let size = l^;", "  let z = v.cells.len;", "  let e = v.len;", "  let g = e;"]
 
--- A step is the measure of an array's length and the field of a struct's.
+-- Both lengths have places, at different offsets in the enclosing values.
 #guard (treeOf lengthField).any fun tree =>
   let src := readSource tree
   let lengths := (src.fns.flatMap fun f => (typedExprs f).map (·.2)).filterMap fun e =>
     (e.kids.head?.bind (·.kids.head?)).bind fun p => (namedLast? p).bind fun (_, s) =>
-      if s.tokens.any (·.text == "len") then some ((params.measure src s).isSome, (params.step src s).isSome) else none
-  lengths.contains (true, false) && lengths.contains (false, true) && lengths.all fun (m, f) => m != f
+      if s.tokens.any (·.text == "len") then some ((params.measure src s).isSome, params.step src s) else none
+  lengths.contains (false, some Layout.len) && lengths.contains (false, some 2) &&
+    lengths.all fun (m, f) => !m && f.isSome
 
 /-- The constant length of an array is a readonly field [TYPE-12, MSR-1].
 Its reference reads the length, independently of the array's element values. -/
@@ -199,7 +200,7 @@ private def arrayLength := program "" [
 private def values : List Trial := [
   { what := "borrow the readonly length of an array", text := arrayLength, holds := [("x", [2], 3)] },
   { what := "field named as a measure, borrowed", text := lengthField,
-    holds := [("x", [2], 7), ("y", [5], 7), ("z", [6], 3), ("e", [7], 7)] },
+    holds := [("x", [2], 7), ("y", [5], 7), ("size", [7], 3), ("z", [8], 3), ("e", [9], 7)] },
   { what := "copy field updated through a reference", text := updateCopyThrough, holds := [("x", [3], 8), ("y", [4], 3)] },
   { what := "construction in a field", text := constructedField, holds := [("x", [3], 8), ("y", [5], 4), ("z", [6], 7)] },
   { what := "construction kept", text := constructedKept, holds := [("x", [3], 1), ("z", [5], 3)] }]
