@@ -69,19 +69,21 @@ variable {tracks : Nat → ActId → Holder Ty → Loc Ty → Prop}
 
 /-- Older turns remain indexed by the same machines, values and histories.
 Ordinary landings, including pending deliveries, need no waiting record. -/
-theorem Chosen.extend_turn (prefixRun : Chosen own ms ss tracks reads i vs)
+theorem Chosen.extend_with {keep : ActId → Prop} (prefixRun : Chosen own ms ss tracks reads i vs)
     (history : ∀ j < i, ∀ a, TurnOrigin own ms ss j a (vs j a) (vs (j+1) a)
       (tracks j a) (tracks (j+1) a))
     (step : stepAt own.code own.env (ms i) (ss i) = some (ms (i+1)))
-    (land : ∀ a, ∃ v tr, TurnLanding own ms ss i a (vs i a) (tracks i a) (reads (i+1) a) v tr) :
+    (land : ∀ a, ∃ v tr, TurnLanding own ms ss i a (vs i a) (tracks i a) (reads (i+1) a) v tr ∧
+      (keep a → v = vs i a ∧ tr = tracks i a)) :
     ∃ origins ws, Chosen own ms ss origins reads (i+1) ws ∧
       (∀ j ≤ i, origins j = tracks j ∧ ws j = vs j) ∧
+      (∀ a, keep a → ws (i+1) a = vs i a ∧ origins (i+1) a = tracks i a) ∧
       ∀ j < i+1, ∀ a, TurnOrigin own ms ss j a (ws j a) (ws (j+1) a)
         (origins j a) (origins (j+1) a) := by
   let new := fun a => (land a).choose
   let picked := fun a => (land a).choose_spec.choose
   have both (a) : TurnLanding own ms ss i a (vs i a) (tracks i a) (reads (i+1) a)
-      (new a) (picked a) := (land a).choose_spec.choose_spec
+      (new a) (picked a) := (land a).choose_spec.choose_spec.1
   let origins := fun j => if j ≤ i then tracks j else picked
   have oldTrack (j) (le : j ≤ i) : origins j = tracks j := ite_eq_left le
   have last : origins (i+1) = picked := ite_eq_right (Nat.not_succ_le_self _)
@@ -93,7 +95,9 @@ theorem Chosen.extend_turn (prefixRun : Chosen own ms ss tracks reads i vs)
   obtain ⟨ws, result, now, earlier⟩ := saved.install (new := new) step (by
     rw [last]
     exact fun a => ⟨(both a).account, (both a).update, (both a).waiting⟩)
-  refine ⟨origins, ws, result, fun j le => ⟨oldTrack j le, earlier j le⟩, ?_⟩
+  refine ⟨origins, ws, result, fun j le => ⟨oldTrack j le, earlier j le⟩, ?_, ?_⟩
+  · rw [now, last]
+    exact fun a => (land a).choose_spec.choose_spec.2
   intro j lt
   have le := Nat.le_of_lt_succ lt
   rw [oldTrack j le, earlier j le]
@@ -102,5 +106,25 @@ theorem Chosen.extend_turn (prefixRun : Chosen own ms ss tracks reads i vs)
     exact fun a => (both a).history
   · rw [oldTrack (j+1) h, earlier (j+1) h]
     exact history j h
+
+theorem Chosen.extend_turn {keep : ActId → Prop} (prefixRun : Chosen own ms ss tracks reads i vs)
+    (history : ∀ j < i, ∀ a, TurnOrigin own ms ss j a (vs j a) (vs (j+1) a)
+      (tracks j a) (tracks (j+1) a))
+    (step : stepAt own.code own.env (ms i) (ss i) = some (ms (i+1)))
+    (fixed : ∀ a, keep a →
+      TurnLanding own ms ss i a (vs i a) (tracks i a) (reads (i+1) a) (vs i a) (tracks i a))
+    (land : ∀ a, ¬keep a → ∃ v tr,
+      TurnLanding own ms ss i a (vs i a) (tracks i a) (reads (i+1) a) v tr) :
+    ∃ origins ws, Chosen own ms ss origins reads (i+1) ws ∧
+      (∀ j ≤ i, origins j = tracks j ∧ ws j = vs j) ∧
+      (∀ a, keep a → ws (i+1) a = vs i a ∧ origins (i+1) a = tracks i a) ∧
+      ∀ j < i+1, ∀ a, TurnOrigin own ms ss j a (ws j a) (ws (j+1) a)
+        (origins j a) (origins (j+1) a) := by
+  apply prefixRun.extend_with history step
+  intro a
+  by_cases h : keep a
+  · exact ⟨_, _, fixed a h, fun _ => ⟨rfl, rfl⟩⟩
+  · obtain ⟨v, tr, result⟩ := land a h
+    exact ⟨v, tr, result, fun yes => (h yes).elim⟩
 
 end Kernel.CaptureArrival

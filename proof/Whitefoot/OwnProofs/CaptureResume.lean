@@ -48,6 +48,32 @@ variable [PointReading P]
   {tracks : Nat → ActId → Holder Ty → Loc Ty → Prop}
   {reads : Nat → ActId → List (Nat × Nat)} {vs : Nat → ActId → Valuation}
 
+/-- At entry the two indices coincide. At every intervening turn this
+returns the same equations for the following cut, including guard resets.
+Other outstanding waits can be installed together by Chosen.extend_with. -/
+theorem WaitingOn.keep (wait : WaitingOn d p ms ss start (i+1) y)
+    (prefixRun : Chosen d.R.toRealized ms ss tracks reads i vs)
+    (source : d.R.val d.m d.f = vs start d.f.act)
+    (sameValue : vs start d.f.act = vs i d.f.act)
+    (sameOrigin : tracks start d.f.act = tracks i d.f.act)
+    (silent : reads (i+1) d.f.act = [])
+    (free : d.R.toRealized.MemberFree)
+    (before : Reaches d.R.code d.R.env (Machine.start d.R.code) d.m)
+    (after : Reaches d.R.code d.R.env (Machine.start d.R.code) (ms (i+1)))
+    (past : ∀ j, start < j → j < i+1 → d.R.Reached (ms j) ∧ d.R.Arrival (ms j) ∧
+      (ms j).ended = none ∧ d.R.Goes (ms j) (ss j) (ms (j+1))) :
+    TurnLanding d.R.toRealized ms ss i d.f.act (vs i d.f.act) (tracks i d.f.act)
+      (reads (i+1) d.f.act) (vs i d.f.act) (tracks i d.f.act) := by
+  obtain ⟨lt, atStart, _⟩ := wait.current
+  have initial := prefixRun.accounts start (Nat.le_of_lt_succ lt) d.f.act
+  rw [atStart, ← source, sameOrigin] at initial
+  have current := (wait.accounts initial free before after past).2
+  rw [source, sameValue] at current
+  rw [silent]
+  refine ⟨current, ?_, fun _ _ => rfl, .ordinary .kept⟩
+  intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+  exact .inl rfl
+
 /-- The entry account is looked up at the index carried by the wait,
 not at an arbitrary occurrence of the same control. The only new
 operand equations are those of the actual successor. -/
@@ -204,7 +230,7 @@ private theorem Paused.replaced {m n : Machine P} (wait : Paused d p y)
 
 /-- Resume the waiting stack and install every activation at the same
 cut. A different strand may supply the next row's operand readings. -/
-theorem WaitingOn.extend (wait : WaitingOn d p ms ss start i y)
+theorem WaitingOn.extend {keep : ActId → Prop} (wait : WaitingOn d p ms ss start i y)
     (prefixRun : Chosen d.R.toRealized ms ss tracks reads i vs)
     (source : d.R.val d.m d.f = vs start d.f.act)
     (sameValue : vs start d.f.act = vs i d.f.act)
@@ -227,10 +253,13 @@ theorem WaitingOn.extend (wait : WaitingOn d p ms ss start i y)
       (∃ rest, t.frames = h :: rest) ∧ t.mode = .run ∧
       ∀ fn j b, d.R.nodeOf h.point = some (fn, j) → d.R.prog[fn]? = some b →
         ∀ a v, (a, v) ∈ reads (i+1) h.act → CaptureFresh.freshAt b j a = true)
+    (fixed : ∀ a, keep a → TurnLanding d.R.toRealized ms ss i a (vs i a) (tracks i a)
+      (reads (i+1) a) (vs i a) (tracks i a))
     (history : ∀ j < i, ∀ a, TurnOrigin d.R.toRealized ms ss j a (vs j a) (vs (j+1) a)
       (tracks j a) (tracks (j+1) a)) :
     ∃ origins ws, Chosen d.R.toRealized ms ss origins reads (i+1) ws ∧
       (∀ j ≤ i, origins j = tracks j ∧ ws j = vs j) ∧
+      (∀ a, keep a → ws (i+1) a = vs i a ∧ origins (i+1) a = tracks i a) ∧
       ∀ j < i+1, ∀ a, TurnOrigin d.R.toRealized ms ss j a (ws j a) (ws (j+1) a)
         (origins j a) (origins (j+1) a) := by
   obtain ⟨_, _, _, look, paused⟩ := wait.current
@@ -240,7 +269,10 @@ theorem WaitingOn.extend (wait : WaitingOn d p ms ss start i y)
   obtain ⟨w, set, id⟩ := paused.replaced look taken
   obtain ⟨_, _, actual⟩ := stepBy_next taken
   have live := (stepStrand_next_shape actual).1
-  apply prefixRun.extend_turn history step
+  apply prefixRun.extend_turn history step fixed
+  intro a elsewhere
+  clear elsewhere
+  revert a
   refine turn_cases (R := d.R) (prefixRun.accounts i (Nat.le_refl _)) free now reach arrival live
     step goes shape same present reading
     (fun a => ∃ v tr, TurnLanding d.R.toRealized ms ss i a (vs i a) (tracks i a) (reads (i+1) a) v tr)
