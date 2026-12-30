@@ -122,6 +122,35 @@ variable {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
   {o : OverlapAt T} {tc : TypeCells T} {d : FormalReads} {ty : σ.Ty} {base : T}
   {ref : String} {v : SValuation} {t : RefTarget}
 
+/-- Nonemptiness needs no physical selection. The universal counting
+clause can be instantiated with constant readings for this purpose.
+No position or coverage fact about the actual execution follows here. -/
+theorem contribution_authority {y : PathAccess} {l : Loc T}
+    (eff : eff2Check prog self view = none) (bound : n < view.nodes.length)
+    (regions : RegionReads.ParameterListed σ tc self o d ty base)
+    (member : y ∈ nodeContributes prog view n) (write : y.write = true)
+    (root : y.path.root = .refParam d.parameter)
+    (steps : o.stepwise y.path = true) (res : o.resolve y.path = some l) : d.writes ≠ [] := by
+  obtain ⟨c, k, entry, cut⟩ := StateProof.OwnEntry.written_entry eff bound member write root steps res
+  have same : l.known.root = .refParam d.parameter := by
+    have here : l.known.root = l.root := by cases l <;> rfl
+    exact here.trans ((ViewsProof.stepwise_at steps res).1.trans root)
+  have read : RegionReads.CoversRead self o (RegionReads.positionTerms σ d)
+      (fun _ => some 0) (fun _ => 0) := by
+    intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+    refine ⟨fun _ => rfl, ?_, fun _ _ => rfl⟩
+    intro i eq
+    have zero : (0 : Int) = (i : Int) := Option.some.inj eq
+    change 0 = i
+    omega
+  have resolved : o.resolve c = some (.path ⟨.refParam d.parameter, l.known.steps.take k⟩) := by
+    rw [cut, ← same]
+    rfl
+  obtain ⟨row, mem, _⟩ := regions.counted _ _ read c _ entry resolved
+  intro empty
+  rw [empty] at mem
+  cases mem
+
 /-- At a through act the write belongs to the node itself. -/
 theorem edge_authority {path : SPath}
     (eff : eff2Check prog self view = none) (bound : n < view.nodes.length)
@@ -136,7 +165,7 @@ theorem edge_authority {path : SPath}
   unfold BodyView.written at mem
   obtain ⟨y, hy, rfl⟩ := List.mem_map.mp mem
   obtain ⟨own, write⟩ := List.mem_filter.mp hy
-  exact contribution_authority eff bound regions (List.mem_append_left _ own) write root steps res
+  exact contribution_authority eff bound regions (y := y) (List.mem_append_left _ own) write root steps res
 
 /-- At a call use the substituted row, even if it designates no slot.
 The contribution can be a callee effect or the node's own write. -/
