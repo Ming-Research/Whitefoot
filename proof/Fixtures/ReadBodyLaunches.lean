@@ -47,6 +47,29 @@ example (c : Ctx Ty) (v : Valuation) (s : Store) (act : ActId) (x : String)
   simp [evAccesses, accessHeld, decl]
 
 
+/-- Even when the physical value has a selection, the table must agree
+with the base's key mode and distinguish ranges from single places. -/
+example (c : Ctx Ty) (runs : String → Option Bool) (s : Store) (act : ActId)
+    (x : String) (b : RunBase) (es ks : List Place)
+    (found : s.root? (.binding act x) = some (.range b es ks))
+    (kind : RefKinded c.tc c.body runs s act x) :
+    bindingKind c.body runs x ≠ some .ref ∧
+      ∀ keyed, bindingKind c.body runs x = some (.run keyed) → b.keyed = keyed := by
+  constructor
+  · intro decl
+    exact kind .ref _ _ decl (.inl rfl) found rfl
+  · intro keyed decl
+    have ok := kind (.run keyed) _ _ decl (.inr ⟨keyed, rfl⟩) found rfl
+    exact (show b.keyed = keyed ∧ _ from ok).1
+
+example (c : Ctx Ty) (runs : String → Option Bool) (s : Store) (act : ActId)
+    (x : String) (p : Place) (ks : List Place)
+    (found : s.root? (.binding act x) = some (.ref p ks))
+    (kind : RefKinded c.tc c.body runs s act x) (keyed : Bool) :
+    bindingKind c.body runs x ≠ some (.run keyed) := by
+  intro decl
+  exact kind (.run keyed) _ _ decl (.inr ⟨keyed, rfl⟩) found rfl
+
 /-- The machines of one schedule: at each step the next that `pick` takes. -/
 def schedule (c : SiteCode) (env : Env) (pick : Nat → Nat → Nat) :
     Nat → Machine SourcePt → List (Machine SourcePt)
