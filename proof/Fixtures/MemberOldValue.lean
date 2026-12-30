@@ -247,3 +247,22 @@ example (top : child.frames = [f]) {v : Owned} (how : x.how = .mark v)
   sourceMark L batch lookup atSite listed top how path
 
 end Probe.MemberOldValue
+
+namespace Probe.MemberOldValue
+open Kernel Kernel.MemberEntry
+
+/-- Even a discarded read of the singleton mark is impossible. -/
+example {prm : RowParams} {src : Source} {site : SourceSite} {fn : SourceFn}
+    (found : src.fn? site.fn = some fn) {m : SoloMember} (member : m ∈ site.solo)
+    {i : Nat} {x : SiteCell} (listed : (site.cells prm src)[i]? = some x)
+    {v : Owned} (how : x.how = .mark v) :
+    let c := (MemberCtx.of prm src fn site.outer m).withCells [x.root]
+    (∀ a ∈ c.view.accesses, ∀ old, a.use ≠ .cellRead 0 old) ∧
+    ∀ w ∈ c.marksOf x.root, w = v := by
+  obtain ⟨only, values⟩ := singletonMark found member listed how
+  refine ⟨?_, values⟩
+  intro a mem old read
+  obtain ⟨_, _, mark⟩ := only a mem (by rw [read]; rfl)
+  cases read.symm.trans mark
+
+end Probe.MemberOldValue
