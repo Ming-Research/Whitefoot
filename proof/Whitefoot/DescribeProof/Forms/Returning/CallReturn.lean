@@ -63,7 +63,7 @@ theorem Here.return_call_stops (h : Here R src m prior s f strand fn s0 st0 inpu
     (by simp [instanceOf?, kids, resolved]), scope] at row
   refine CallTaken.operation_stops argumentBorrowsPresent H now h.ready h.at_ h.mem h.fn_ at_.listed h.state
     ⟨_, h.traced, .inl rfl⟩ listed stmtRead (by simp [rowExprs, kind, one]) (at_.inside e ck call kids)
-    declared (by simp [DeclaredCall.endsRow, applies]) kids resolved read
+    ((at_.origin e ck call kids).origin at_.listed) declared (by simp [DeclaredCall.endsRow, applies]) kids resolved read
     (CallTaken.at_phase at_ (.call call (.operation kids resolved declared applies))) row ?_ ran owner
   intro r u own _ stop
   exact ((ReturnSuffix.returning (r := strand.reach) (u := u) (acc := own) (R.params src) (R.source src) fn

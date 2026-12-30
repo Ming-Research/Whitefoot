@@ -70,7 +70,7 @@ theorem Here.propagation_stops (h : Here R src m prior s f strand fn s0 st0 inpu
     (by simp [objectOf, kids, resolved]) (by simp [instanceOf?, kids, resolved]), scope] at row
   refine CallTaken.typed_operation_stops argumentBorrowsPresent H now h.ready h.at_ h.mem h.fn_ at_.listed h.state
     ⟨_, h.traced, .inl rfl⟩ listed stmtRead (by rw [exprs]; rfl) (at_.inside e ck call kids)
-    declared (by simp [DeclaredCall.endsRow, applies]) kids resolved read
+    ((at_.origin e ck call kids).origin at_.listed) declared (by simp [DeclaredCall.endsRow, applies]) kids resolved read
     (CallTaken.at_phase at_ (.call call (.operation kids resolved declared applies))) row h.wellFormed
     (h.formed _ (EntryRows.listed_transfer H.base.reads listed h.state)) ?_ ran owner
   exact fun v _ _ typed => settled_quiet (fn := fn) (outcome v typed) _ _ _ _ _

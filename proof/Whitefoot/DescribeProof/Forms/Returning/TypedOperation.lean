@@ -33,6 +33,7 @@ theorem typed_operation_stops (borrows : ArgumentBorrowsPresent) (H : Known w pe
     {stmt e : Tree} {fuel' : Nat} {k : Held → Row SourcePt}
     (stmtRead : statementRead (R.params src) (R.source src) fn f.point = some (stmt, rd.names, fuel'))
     (first : (rowExprs stmt).head? = some e) (inside : (f.point.pos, written e) ∈ typedExprs fn)
+    (origin : RowOrigin R src f fn rd f.point.pos written e)
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) f.point.fn e = some dc)
     (runs : dc.endsRow = false) {ck : List Tree} (kids : e.kids = [.node "call" ck])
     (resolved : resolveCall (R.params src) (R.source src) (.node "call" ck) = .operation dc.callee)
@@ -50,7 +51,8 @@ theorem typed_operation_stops (borrows : ArgumentBorrowsPresent) (H : Known w pe
     stmtRead first declared runs kids
   have argRow := full.trans (operation_arguments kids resolved operands _ _ _ k)
   have typed := call_typed H.base.reads mem reading kids inside
-  rw [← operands.operands] at typed phase
+  have origins := call_origins origin kids
+  rw [← operands.operands] at typed origins phase
   let fin := fun args : List (String × Held) =>
     operated (R.params src) dc.callee (callTargs ck) (args.map (·.2)) k
   have argumentSite : ArgumentSite R src m s f strand rd.names fuel' (dc.args.map (·.2))
@@ -68,9 +70,9 @@ theorem typed_operation_stops (borrows : ArgumentBorrowsPresent) (H : Known w pe
     ⟨[], by simpa using EntryRows.listed_transfer H.base.reads listed state⟩
   have given := H.for_reading (s := s) fn_ reading
     (rowWalking H.runs H.tries ready found (H.straight ready found) H.writes True)
-    ready (fun e => e) (fun stands => RowAt.valid stands)
+    ready (fun e => e) (fun stands => RowAt.valid stands) (fun no => absurd trivial no)
   refine (arguments_done (Post := fun _ _ _ => True) rfl given
-    (fun n => (operands_taken H.places H.forms H.entries given n).2) (made.parts fun _ _ _ h => h) typed
+    (fun n => (operands_taken H.places H.forms H.entries H.selections given n).2) (made.parts fun _ _ _ h => h) typed origins
     (H.begin_walk state stands) edge argRow present fun b out own args done =>
       ⟨fun _ _ _ _ => trivial, fun reason stop belongs => ?_⟩).2 why ran owner
   · unfold operated at stop

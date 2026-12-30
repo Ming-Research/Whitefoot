@@ -16,11 +16,12 @@ open DescribeProof FormsProof
 /-- Discharge the phase-11 component of the taking group. The stopped
 argument proof already uses the proved borrow result. -/
 theorem second_rows_reach_edges (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
+    (selections : SelectionForm) (whole : SelectingSetsWhole)
     (placeReads : FoundPlacesRead) (placeForms : FoundPlacesForm) (targets : InPlaceTargetsReachSites) :
     SecondRowsReachEdges := by
   intro _ covered formed typed ways references referents known alike keys writes expressions others R w permits
     src env start received premises free m prior so
-  have H := CallTaken.Known.of_walks places forms entries covered formed typed ways references referents known alike
+  have H := CallTaken.Known.of_walks places forms entries selections whole covered formed typed ways references referents known alike
     keys writes others premises free so
   have near := placeReads covered formed typed ways references referents known alike keys writes expressions others
     R w permits src env start received premises free m prior so
@@ -37,11 +38,12 @@ theorem second_rows_reach_edges (places : PlacesStep) (forms : ReferencesForm) (
 
 /-- Supply both the borrow theorem and the second rows to the group proof. -/
 theorem taking_with_second_rows (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
+    (selections : SelectionForm) (whole : SelectingSetsWhole)
     (placeReads : FoundPlacesRead) (placeForms : FoundPlacesForm) (targets : InPlaceTargetsReachSites) :
     TakingFormsReachEdges :=
   taking_forms_reach_edges argumentBorrowsPresent
-    (second_rows_reach_edges places forms entries placeReads placeForms targets)
-    places forms entries placeReads placeForms targets
+    (second_rows_reach_edges places forms entries selections whole placeReads placeForms targets)
+    places forms entries selections whole placeReads placeForms targets
 
 #print axioms second_rows_reach_edges
 #print axioms taking_with_second_rows

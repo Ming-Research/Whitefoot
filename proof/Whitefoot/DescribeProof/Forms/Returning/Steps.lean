@@ -118,10 +118,11 @@ theorem Here.returning_step {s : StrandId} {f : Frame SourcePt} {strand : Strand
 /-- The remaining walk premises and the non-body list step are supplied
 by the common composition and the in-place call proof. -/
 theorem returning_forms_reach_edges (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
+    (selections : SelectionForm) (whole : SelectingSetsWhole)
     (fills : ListCallsFill) : ReturningFormsReachEdges := by
   intro covered formed typed ways references referents known alike keys writes expressions others R w permits
     src env start received premises free m prior so
-  have H := CallTaken.Known.of_walks places forms entries covered formed typed ways references referents known alike
+  have H := CallTaken.Known.of_walks places forms entries selections whole covered formed typed ways references referents known alike
     keys writes others premises free so
   have items := fills covered formed typed ways references referents alike keys writes expressions others
     R w permits src env start received premises free
