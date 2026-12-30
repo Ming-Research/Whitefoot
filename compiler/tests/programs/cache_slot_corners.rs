@@ -160,6 +160,40 @@ fn scratch(name: &str) -> PathBuf {
     root
 }
 
+#[test]
+fn graph_check_without_entry_retains_module_verdicts() {
+    let root = scratch("check-without-entry");
+    let cache = root.join("cache");
+    write_program(&root, 3);
+    let check = |cache: Option<&Path>| {
+        let mut command = Command::new(crate::compiler_under_test());
+        command.arg("--check").arg("--graph").arg(root.join("modules.wfg"));
+        if let Some(cache) = cache {
+            command.arg("--cache").arg(cache);
+        }
+        let output = output_within(&mut command, Duration::from_secs(60)).expect("run graph check");
+        assert!(output.status.success(), "{output:?}");
+        (output.stdout, output.stderr)
+    };
+    let uncached = check(None);
+    assert_eq!(check(Some(&cache)), uncached);
+    let verdicts = records(&cache, "module-verdicts");
+    assert!(!verdicts.is_empty(), "cold check did not retain module verdicts");
+    let marker = std::time::UNIX_EPOCH + Duration::from_secs(86_400);
+    for path in &verdicts {
+        std::fs::File::open(path)
+            .expect("open retained verdict")
+            .set_times(std::fs::FileTimes::new().set_modified(marker))
+            .expect("mark retained verdict");
+    }
+    assert_eq!(check(Some(&cache)), uncached);
+    for path in &verdicts {
+        assert_eq!(path.metadata().unwrap().modified().unwrap(), marker);
+    }
+    assert!(records(&cache, "composition-verdicts").is_empty());
+    std::fs::remove_dir_all(&root).expect("remove graph check directory");
+}
+
 /// The `"fragments":N` of a build report.
 fn fragment_count(report: &str) -> usize {
     let tail = report
