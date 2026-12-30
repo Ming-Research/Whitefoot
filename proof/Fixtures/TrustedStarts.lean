@@ -1112,6 +1112,93 @@ private def compareLast (full : Bool) := do
 
 end LastOnly
 
+namespace PayloadWrite
+
+-- The access projection of change_content in
+-- set1-neg-rhs-writes-the-payload-content.wf. Keep the match and both
+-- arms in the view even when the entry tag selects the first arm.
+private def ty := Ty.option .u64
+private def region : RowRegion := { path := [.payload "Some" "value"] }
+
+private def program : SuppliedCallStates.Prog :=
+  { what := "write only the selected Some payload"
+    text := FirstCaseCorners.textOf [
+      "fn main(cell: &Option<u64>) -> result: u64 reads(cell), writes(cell.Some.value) {",
+      "  match &cell^ {",
+      "    None() => { return 0_u64; }",
+      "    Some(value: inner) => { set inner^ = 41_u64; return 11_u64; }",
+      "  }", "}"]
+    tys := [("cell", .ref (.one ty)), ("inner", .ref (.one .u64))]
+    reads := [("main", [("cell", { path := [] })])]
+    parts := [("main", [("cell", region)])] }
+
+open Probe.Calls in
+private def boundary : Boundary Ty RelClause :=
+  ⟨[⟨"cell", .ref, ty⟩], [.u64],
+    [ent .reads "cell" [], ent .writes "cell" [.payload "Some" "value"]],
+    false, [], [], false⟩
+
+private def view : BodyView Ty :=
+  { nodes := [.other, .other, .other, .other], statements := [0, 1, 2, 3],
+    entry := 0, normalExit := 5, returnSink := 4, vertices := 6,
+    succ := fun i => match i with
+      | 0 => [1, 2] | 1 | 3 => [4] | 2 => [3] | _ => []
+    contributes := fun i => match i with
+      | 0 => [⟨false, ⟨.refParam "cell", []⟩⟩]
+      | 2 => [⟨true, ⟨.refParam "cell", [.payload "Some" "value"]⟩⟩]
+      | _ => [] }
+
+private def body : Body Ty :=
+  { params := boundary.bodyParams, results := [.u64],
+    row := [⟨.reads, ⟨"cell", []⟩⟩, ⟨.writes, ⟨"cell", [.payload 1 0]⟩⟩] }
+
+private def paths : OverlapAt Ty :=
+  { resolved with resolve := fun p => match p.steps with
+      | [] => some (.path ⟨p.root, []⟩)
+      | [.payload "Some" "value"] => some (.path ⟨p.root, [.payload 1 0]⟩)
+      | _ => none }
+
+#guard eff2Check [] boundary view == none
+#guard paths.sameRow boundary.row body.row
+
+private def sig : EntrySig program.setting :=
+  { fn := "main", params := [("cell", .ref (.one ty), true)], ctx := {},
+    contract := { params := ["cell"], result := "result", requires := [], ensures := [] } }
+
+private def named : Place := ⟨.constant "found", []⟩
+
+-- Use the actual initial store and entry events. The constant is supplied
+-- to startAt, outside the caller's bindings and the object registry.
+private def check (q : Place) (active : Bool) := do
+  let v : Owned := if active then .agg false 1 (.full (OwnFixture.u 7) .nil) else .agg false 0 .nil
+  let args := passes "cell" q
+  let start : EntryStart := if q == frozenValue then
+      { args, caller := [("k", .handle ([], 0))],
+        objects := [⟨.frozen, 1, v, releaseWalk actual ty⟩] }
+    else if q == named then { args }
+    else { args, caller := [("x", v)] }
+  let ct := fun _ : String => if q == frozenValue then Ty.prelude "Frozen" [ty] else ty
+  guard (startCheck actual body start ct (fun _ => ty))
+  let m := Machine.startAt ({ fn := "main", pos := [] } : SourcePt)
+    (if q == named then [("found", v)] else []) start
+  let st ← m.strand? []
+  let f ← st.frames.head?
+  let a := arrivalRead program.setting ValidityDigest.ofTrace referentBinding none [] f m
+  guard (sig.formed && SafetyControls.meetsChecked sig args a)
+  guard (a.place (referentName "cell") == some q && a.entry.get? q == some (.owned v))
+  guard (writeEntryPlaces m.store body f.act == [q.below [0]])
+  let observations := region.parts program.setting (fun _ => none) (.owned ty) (some v) false
+  let tag ← observations.head?
+  guard (tag.support && tag.path.isEmpty && tag.number == some (if active then 1 else 0))
+  let ps ← comparisonParts program.setting sig a.entry (entryFrame program.setting sig a).roots
+  return (SafetyControls.writesChecked sig a, (ps.filter (·.writes)).map (·.place))
+
+#guard [frozenValue, named, lent "x"].all fun q => check q false == some (true, [])
+#guard [frozenValue, named].all fun q => check q true == some (false, [q.below [0]])
+#guard check (lent "x") true == some (true, [(lent "x").below [0]])
+
+end PayloadWrite
+
 private def pops : SuppliedCallStates.Prog :=
   { what := "two removals before a read"
     text := FirstCaseCorners.textOf [
