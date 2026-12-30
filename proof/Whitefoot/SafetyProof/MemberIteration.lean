@@ -292,7 +292,7 @@ theorem iterationHeaderModel {R : Reader} {src : SourceProgram} {start : EntrySt
     {e : SPt} {acts : List (Act (siteStateSetting (R.code src).base.source))} {h : HeaderInfo}
     (lookup : (siteSym (R.code src).base.params (R.code src).base.source fn).table.lookup
       {fn := fn.name, pos := site.first, tag := "header"} = some (.header e acts h))
-    {b : Counted} (counts : DescribeProof.RootTypes.Counts fn site.first h)
+    {b : Counted}
     (counter : h.counted = some b) {lower upper : Int} {refs inside}
     (caller : g.point.caller = some (.launch (some (lower,upper)) refs inside)) :
     let σ := siteStateSetting (R.code src).base.source
@@ -300,10 +300,11 @@ theorem iterationHeaderModel {R : Reader} {src : SourceProgram} {start : EntrySt
       (site.outer ++ [.iteration site.first])
     let clean := {h with writes := [], summaries := [], invariants := []}
     StateLaws σ → ∀ (entering : State σ) (a : ArrivalAt σ) (w : SValuation)
-      (rl ru vl vu : String) (pl pu : Place),
+      (rl ru : String) (pl pu : Place),
       let T := header σ (siteDerivationFor (R.code src).base.source c) entering clean
       entering.WellFormed = true → clean.formedIn entering [] = true →
-      CountedOk entering [] clean b rl ru vl vu (σ.int 64 false) →
+      entering.names.lookup b.lower = some rl → entering.names.lookup b.upper = some ru →
+      entering.versionType rl [] = some (σ.int 64 false) →
       CoversUnder σ entering a w →
       a.place rl = some pl → a.place ru = some pu →
       a.store.get? pl = some (.owned (.int 64 false lower)) →
@@ -323,8 +324,9 @@ theorem iterationHeaderModel {R : Reader} {src : SourceProgram} {start : EntrySt
         (∀ r, r ≠ Root.binding (y,0) b.root → model.store.root? r = a.store.root? r) ∧
         CoversUnder σ T model (({w with place := model.place} : SValuation).supply
           [(b.value, some (.owned (.int 64 false (lower + k.index))))]) := by
-  intro σ c clean hl entering a w rl ru vl vu pl pu T hw formed ends prior
+  intro σ c clean hl entering a w rl ru pl pu T hw formed nameL nameU lowerTy prior
     placeL placeU getL getU noEntry free live
+  have counts : DescribeProof.RootTypes.Counts fn site.first h := siteCounts lookup
   obtain ⟨pi, info, _, _, table, noEdge⟩ := launchedHeader L atSite loop found lookup
   obtain ⟨actual, here, _, _, row⟩ := sourceLaunchRow L
   obtain rfl := Option.some.inj (here.symm.trans atSite)
@@ -335,6 +337,16 @@ theorem iterationHeaderModel {R : Reader} {src : SourceProgram} {start : EntrySt
   have published : T = headerValues σ derives entering clean := rfl
   rw [published] at free ⊢
   have hc : clean.counted = some b := counter
+  obtain ⟨left, right, vl, vu, ty, ends⟩ := countedOk_of hl formed hc
+  have sameL := Option.some.inj (ends.nameLower.symm.trans nameL)
+  have sameU := Option.some.inj (ends.nameUpper.symm.trans nameU)
+  subst left
+  subst right
+  obtain ⟨v, ver, typed⟩ := HeaderSummary.version_of_type lowerTy
+  have sameV := Option.some.inj (ver.symm.trans ends.verLower)
+  subst v
+  have sameTy := Option.some.inj (ends.tyLower.symm.trans typed)
+  subst ty
   have base : headerSummaries entering clean = entering := rfl
   have initial : CoversUnder σ (headerSummaries entering clean) a w := by
     rw [base]
