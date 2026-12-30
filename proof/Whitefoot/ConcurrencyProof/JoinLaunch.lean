@@ -1968,6 +1968,31 @@ theorem takenCommit
     exact choice
   exact run.result step (takenStep (t := tick t) (f := f) (fs := fs) (es := es) taken)
 
+/-- The ordered branch emits the bindings of the entire frame column on
+the starter. No child start event intervenes between these bindings. -/
+theorem orderedTrace
+    (run : Running c env m t f fs store evs (.overlap es cells next))
+    (choice : env.overlap f.origin (m.counts f.origin).sites = false)
+    (step : stepBy c env m t.id = some n) :
+    let site := ((m.afterRow t.id store evs).counts f.origin).sites
+    let out := inOrderMembers (prepare m t.id f.origin store evs) f.origin site 0 es
+    let ks := (out.2.zip es).flatMap fun (g, (_, args)) => bindEvents g.act args
+    n.trace = (out.1.emit t.id ks).trace := by
+  have orderedChoice : env.overlap f.origin ((m.afterRow t.id store evs).counts f.origin).sites = false := by
+    rw [Machine.afterRow_counts]
+    exact choice
+  let site := ((m.afterRow t.id store evs).counts f.origin).sites
+  let out := inOrderMembers (prepare m t.id f.origin store evs) f.origin site 0 es
+  let ks := (out.2.zip es).flatMap fun (g, (_, args)) => bindEvents g.act args
+  let parent := { tick t with frames := out.2 ++ { f with point := next } :: fs }
+  have result : applyControl env (m.afterRow t.id store evs) (tick t) f fs (.overlap es cells next)
+      (RowEvent.accesses evs) (effects evs) =
+      .next (((out.1.emit t.id ks).noteLaunch f.origin site f.point).setStrand parent) (effects evs) := by
+    simp only [applyControl, orderedChoice, Bool.false_eq_true, ↓reduceIte]
+    rfl
+  rw [run.result step result]
+  rfl
+
 /-- The taken choice in full. -/
 theorem takenExact
     (run : Running c env m t f fs store evs (.overlap es cells next))
