@@ -838,12 +838,57 @@ def OwnTyped (st : State σ) (v : SValuation) (a : ArrivalAt σ)
   OwnAgrees a rs us x h target w ∧
     (SelectedBases st v x → (∀ p es ks, h ≠ .range p es ks) → typedHeld σ (.owned w) target = true)
 
+/-- The requests used to choose versions may name several observations for
+one actual read. They ask for the same legs and may not turn an element
+read into a length-only leg. At this arrival one complete path must agree.
+Only unbound paths are replaced. -/
+structure RequestCover (f : RelFrame σ.toRelSetting) (actual asked : List ReadUse) : Prop where
+  legs : ∀ x b, reqs actual x b = [] ↔ reqs asked x b = []
+  lengths : ∀ x b, (∀ u ∈ reqs asked x b, ∃ t, u.term = .measure (.deref t) "len") →
+    ∀ u ∈ reqs actual x b, ∃ t, u.term = .measure (.deref t) "len"
+  paths : ∀ x u, u ∈ reqs actual x false → ∃ w ∈ reqs asked x false, u = w ∨
+    (u.scope = [] ∧ w.scope = [] ∧ u.term.observation (posE (σ := σ) f) = w.term.observation (posE (σ := σ) f))
+
+theorem RequestCover.refl (f : RelFrame σ.toRelSetting) (us : List ReadUse) :
+    RequestCover (σ := σ) f us us :=
+  ⟨fun _ _ => Iff.rfl, fun _ _ h => h, fun _ u h => ⟨u, h, .inl rfl⟩⟩
+
+/-- Changing the paths asked for does not add a leg to the frame. -/
+theorem RequestCover.sel {f : RelFrame σ.toRelSetting} {us asked : List ReadUse}
+    (cover : RequestCover (σ := σ) f us asked) {st : State σ} {v : SValuation} {S : Bool → Store}
+    {x ver : String} {h : Held} {ty : σ.Ty} (facts : SelFacts st v f S us x ver h ty) :
+    SelFacts st v f S asked x ver h ty := by
+  obtain ⟨b, nonempty⟩ := facts.some
+  exact ⟨facts.shape, facts.range, fun a => (facts.leg a).imp (cover.legs x a).mp id,
+    b, fun empty => nonempty ((cover.legs x b).mpr empty)⟩
+
+/-- Only the length-only exception in a leg depends on its requests. -/
+theorem RequestCover.restore {f : RelFrame σ.toRelSetting} {us asked : List ReadUse}
+    (cover : RequestCover (σ := σ) f us asked) {s : State σ} {v : SValuation} {S : Bool → Store}
+    {x : String} {h : Held} {ty : σ.Ty} {P : Bool → Owned → Prop} {raw : ReadMap}
+    (requests : raw.requests = some asked) (mapped : Mapped s v S raw x h ty P) :
+    Mapped s v S { raw with requests := some us } x h ty P := by
+  have len : ∀ b, LengthOnly raw x b → LengthOnly { raw with requests := some us } x b := by
+    intro b only
+    unfold LengthOnly at only ⊢
+    rw [requested_eq requests] at only
+    obtain ⟨rs, mem, all⟩ := only
+    have eq : reqs asked x b = rs := Option.some.inj mem
+    subst rs
+    exact ⟨reqs us x b, rfl, cover.lengths x b all⟩
+  obtain ⟨range, shape, now, initial, length⟩ := mapped
+  refine ⟨range, shape, fun y hy => ?_, fun y hy => ?_, ?_⟩
+  · exact (now y hy).imp (fun p => ⟨p.1, len false p.2⟩) id
+  · exact (initial y hy).imp (fun p => ⟨p.1, len true p.2⟩) id
+  · cases h <;> exact length
+
 /-- **A formal's own whole selection** gives a content each read the clauses
 ask for finds as the store holds it. -/
 theorem own_ok (hl : StateLaws σ) (C : AroundPoint st s v a) (D : FrameOf st a v rs)
-    (hkept : us ≠ [] → ConstantsKept σ.toRelSetting a.entry a.store) (x ver : String) {holder : String}
+    (hkept : us ≠ [] → ConstantsKept σ.toRelSetting a.entry a.store)
+    {asked : List ReadUse} (cover : RequestCover (σ := σ) (overRoots a rs) us asked) (x ver : String) {holder : String}
     (hx : st.names.lookup x = some holder) (holderVer : st.rootVer holder = some ver) (h : Held) (target : σ.Ty) :
-    OwnOk st s v a.store us x ver h target (OwnTyped st v a rs us x h target) := by
+    OwnOk st s v a.store asked x ver h target (OwnTyped st v a rs us x h target) := by
   intro t m ref tv tg p baseTy hst hts hreq hasked hcap hrt W hW sole hp hr hb hSA hpath hvr hks
   cases hf : t.formal? tg.root with
   | none => rw [versionRead_none _ hf] at hvr; cases hvr
@@ -871,20 +916,37 @@ theorem own_ok (hl : StateLaws σ) (C : AroundPoint st s v a) (D : FrameOf st a 
     rw [← hfrozen] at ho
     exact region_agrees ho hobs htyped
   -- Each read the clauses ask for finds in the version what the store holds.
-  have hsame : ∀ u ∈ reqs us x false, ∀ l : List (String × Int),
+  have nonempty : us ≠ [] := by
+    intro empty
+    apply hasked
+    apply (cover.legs x false).mp
+    simp [empty, reqs]
+  have along : ∀ u ∈ reqs asked x false, ∀ l : List (String × Int),
       (∀ x, (u.scope.any fun b => b.var == x) = false → List.lookup x l = none) →
       Same σ (u.term.observation (posE (envAt a rs l))) [] baseTy
         (captureContents a.store h) (contentValue (evalAll σ v s) tv) d.mode.isSome := by
     intro u hu l hlk
     obtain ⟨req, b, w, hb', hw, hs, hk⟩ := hlisted u hu
-    obtain ⟨hmem, _, hsel⟩ := mem_reqs.1 hu
+    obtain ⟨_, _, hsel⟩ := mem_reqs.1 hu
     rw [depKept_congr hst.kept.names hst.kept.roots hst.kept.known
       (fun y => (entry_same C hst hts y).1)] at hk
     rcases forms_cases hw with rfl | ⟨rfl, hfree⟩
-    · exact use_same hl C.wf D (hkept (List.ne_nil_of_mem hmem)) hb' (hs.trans hsel) hk hlk hregions
-    · have h1 := use_same hl C.wf D (hkept (List.ne_nil_of_mem hmem)) hb' (hs.trans hsel) hk (l := []) (fun _ _ => rfl) hregions
+    · exact use_same hl C.wf D (hkept nonempty) hb' (hs.trans hsel) hk hlk hregions
+    · have h1 := use_same hl C.wf D (hkept nonempty) hb' (hs.trans hsel) hk (l := []) (fun _ _ => rfl) hregions
       rw [steps_unbound (envAt a rs l) [] u.term fun y hy => hlk y (hfree y hy)]
       exact h1
+  have hsame : ∀ u ∈ reqs us x false, ∀ l : List (String × Int),
+      (∀ x, (u.scope.any fun b => b.var == x) = false → List.lookup x l = none) →
+      Same σ (u.term.observation (posE (envAt a rs l))) [] baseTy
+        (captureContents a.store h) (contentValue (evalAll σ v s) tv) d.mode.isSome := by
+    intro u hu l hlk
+    obtain ⟨other, mem, eq | ⟨scope, _, path⟩⟩ := cover.paths x u hu
+    · subst other
+      exact along u mem l hlk
+    · rw [steps_unbound (envAt a rs l) [] u.term fun y _ => hlk y (by simp [scope])]
+      change Same σ (u.term.observation (posE (overRoots a rs))) _ _ _ _ _
+      rw [path]
+      exact along other mem [] (fun _ _ => rfl)
   have observe : ∀ {W' : Owned} {projected : Bool}, target = baseTy →
       (∀ u ∈ reqs us x false, ∀ l : List (String × Int),
         (∀ x, (u.scope.any fun b => b.var == x) = false → List.lookup x l = none) →
@@ -980,12 +1042,13 @@ theorem own_ok (hl : StateLaws σ) (C : AroundPoint st s v a) (D : FrameOf st a 
 
 /-- The same, with what the root is. -/
 theorem own_formal (hl : StateLaws σ) (C : AroundPoint st s v a) (D : FrameOf st a v rs)
-    (hkept : us ≠ [] → ConstantsKept σ.toRelSetting a.entry a.store) {x r ver : String} (hx : st.names.lookup x = some r)
+    (hkept : us ≠ [] → ConstantsKept σ.toRelSetting a.entry a.store)
+    {asked : List ReadUse} (cover : RequestCover (σ := σ) (overRoots a rs) us asked) {x r ver : String} (hx : st.names.lookup x = some r)
     (hv : st.rootVer r = some ver) (h : Held) (target : σ.Ty) :
-    OwnOk st s v a.store us x ver h target
+    OwnOk st s v a.store asked x ver h target
       (fun W' => OwnTyped st v a rs us x h target W' ∧ st.selectsFormal x = true) := by
   intro t m ref tv tg p baseTy hst hts hreq hasked hcap hrt W hW htg hp hr hb hSA hpath hvr hks
-  obtain ⟨W', h1, h2⟩ := own_ok hl C D hkept x ver hx hv h target t m ref tv tg p baseTy hst hts hreq hasked hcap hrt W hW
+  obtain ⟨W', h1, h2⟩ := own_ok hl C D hkept cover x ver hx hv h target t m ref tv tg p baseTy hst hts hreq hasked hcap hrt W hW
     htg hp hr hb hSA hpath hvr hks
   refine ⟨W', ⟨h1, ?_⟩, h2⟩
   have hf : (st.formal? tg.root).isSome = true := by
@@ -1091,13 +1154,16 @@ theorem mapped_typed {s : State σ} {S : Bool → Store} {u : ReadUse} {b : Bool
 
 /-- What the values made for a point's reads give, of the state and the map
 they end in. A use whose root is none of the names is mapped to no value. -/
-theorem values_of_versions (hl : StateLaws σ) (hw : st.WellFormed = true) (hev : EntryVers st ev)
+theorem values_of_requests (hl : StateLaws σ) (hw : st.WellFormed = true) (hev : EntryVers st ev)
     (D : FrameOf st a v rs)
     (hheld : ∀ x ∈ xs, ∀ r ver, st.names.lookup x = some r → st.rootVer r = some ver →
       ∃ e, (overRoots a rs).lookup x = some e)
     (hsrc : FrameSources σ st v (overRoots a rs) us)
     (hkept : us ≠ [] → ConstantsKept σ.toRelSetting a.entry a.store)
-    (hr : st.valuesFor xs ev (some us) = (t, m))
+    {asked : List ReadUse} {raw : ReadMap}
+    (cover : RequestCover (σ := σ) (overRoots a rs) us asked)
+    (hr : st.valuesFor xs ev (some asked) = (t, raw))
+    (restore : m = { raw with requests := some us })
     (hown : ∀ x h, (m.batch σ (overRoots a rs)).lookup x = some h → v.own x = h) :
     (Grow st t ∧ t.WellFormed = true ∧ ∀ fact ∈ t.facts, fact ∈ st.facts ∨ TypeFactHolds t v fact) ∧
     (∀ x y, m.name x = some y → NameValue st t v a rs x y) ∧
@@ -1109,20 +1175,21 @@ theorem values_of_versions (hl : StateLaws σ) (hw : st.WellFormed = true) (hev 
     ∀ u ∈ us, ∀ b y, u.selection = some b → u.mapped m = some y → m.length u.root = none →
       (st.selectsFormal u.root = false ∨ SelectedBases st v u.root) → ∃ W ty, Holds1 t v y W ty ∧ typedHeld σ (.owned W) ty = true := by
   have hwf := Extend.wellFormed_iff.1 hw
-  have hinv := Extend.valuesFor_inv hl hwf xs ev (some us)
+  have hinv := Extend.valuesFor_inv hl hwf xs ev (some asked)
   rw [hr] at hinv
-  let m0 : ReadMap := { requests := some us, shadowed := fun y => (st.names.lookup y).isSome }
-  have hfold : xs.eraseDups.foldl (Extend.nameStep ev) (st, m0) = (t, m) :=
-    (Extend.valuesFor_eq st xs ev (some us)).symm.trans hr
+  let m0 : ReadMap := { requests := some asked, shadowed := fun y => (st.names.lookup y).isSome }
+  have hfold : xs.eraseDups.foldl (Extend.nameStep ev) (st, m0) = (t, raw) :=
+    (Extend.valuesFor_eq st xs ev (some asked)).symm.trans hr
   have h0 : Extend.MapInv st (st, m0) ∧ Extend.NamesInv (st, m0) :=
     ⟨Extend.MapInv.start hwf rfl, fun _ _ h => nomatch h⟩
   have g := names_grow hl ev xs.eraseDups st m0 h0
   rw [hfold] at g
   have hwt : t.WellFormed = true := hinv.wf.wellFormed
   have G : Grow st t := g.grow
-  have hreq : m.requests = some us := g.requests
-  have hin : InputsOf st t m.inputs := g.own st (Grow.refl st) (InputsOf.nil _ _)
-  have howni : ∀ i ∈ m.inputs, v.own i.name = i.content σ (overRoots a rs) := fun i hi =>
+  subst m
+  have hreq : ({ raw with requests := some us } : ReadMap).requests = some us := rfl
+  have hin : InputsOf st t raw.inputs := g.own st (Grow.refl st) (InputsOf.nil _ _)
+  have howni : ∀ i ∈ raw.inputs, v.own i.name = i.content σ (overRoots a rs) := fun i hi =>
     hown _ _ (batch_lookup hin _ hi)
   have hroots : ∀ r ver, st.rootVer r = some ver → ∀ p, v.place r = some p →
       RootAgreement t (evalAll σ v t) a.entry a.store r ver p := fun r ver hv p hp =>
@@ -1139,19 +1206,20 @@ theorem values_of_versions (hl : StateLaws σ) (hw : st.WellFormed = true) (hev 
     obtain ⟨p, hp⟩ := D.formals r ver hv (by rw [hd]; rfl)
     exact formal_base hl hw (D.roots r ver hv p hp) hproj hty
   have J := names_value (P := fun x h target W' => OwnTyped st v a rs us x h target W' ∧ st.selectsFormal x = true)
-    (R := us) hl C hroots hev
+    (R := asked) hl C hroots hev
     xs.eraseDups st m0 (eraseDups_nodup _ xs (Nat.le_refl _))
     (fun x hx r ver hx' hv => by
       obtain ⟨h, ty, N⟩ := nameFacts_of hw D (hheld x (List.mem_eraseDups.1 hx) r ver hx' hv) hx' hv
       refine ⟨h, ty, N, ?_⟩
       rcases selFacts_of hsrc N with h1 | ⟨target, h1, h2⟩
-      · exact Or.inl h1
-      · exact Or.inr ⟨target, h1, h2, own_formal hl C D hkept hx' hv h target⟩)
+      · exact Or.inl fun b => (cover.legs x b).mp (h1 b)
+      · exact Or.inr ⟨target, h1, cover.sel h2, own_formal hl C D hkept cover hx' hv h target⟩)
     (Grow.refl st) h0 rfl (fun _ _ => ⟨rfl, rfl, rfl⟩) (by rw [hfold]; exact Grow.refl t)
     (by rw [hfold]; exact howni)
   rw [hfold] at J
   obtain ⟨j1, j2, j3⟩ := J
   -- The names.
+  let m : ReadMap := { raw with requests := some us }
   have hname : ∀ x y, m.name x = some y → NameValue st t v a rs x y := by
     intro x y hy
     by_cases hx : x ∈ xs.eraseDups
@@ -1220,13 +1288,13 @@ theorem values_of_versions (hl : StateLaws σ) (hw : st.WellFormed = true) (hev 
     subst het
     rcases hM with hidle | ⟨target, htarget, _, M⟩
     · have h1 := mem_reqs.2 ⟨hu, rfl, hsel⟩
-      rw [hidle b] at h1
+      rw [(cover.legs u.root b).mpr (hidle b)] at h1
       cases h1
     · rw [hty] at htarget
       cases htarget
       have hW1 : captureContents (legStore a b) e.held = some W := by
         cases b <;> exact hW
-      exact ⟨e, ty, W, he, hvalid, hty, hW, hmatch, hbind, hW1, M⟩
+      exact ⟨e, ty, W, he, hvalid, hty, hW, hmatch, hbind, hW1, cover.restore g.requests M⟩
   have huse : ∀ u ∈ us, ∀ y, u.mapped m = some y →
       MappedContent σ t v (frameOf σ t (evalAll σ v t) a.entry a.store a.history) y ∧
         u.Agrees σ m (overRoots a rs) (frameOf σ t (evalAll σ v t) a.entry a.store a.history) := by
@@ -1285,6 +1353,7 @@ theorem values_of_versions (hl : StateLaws σ) (hw : st.WellFormed = true) (hev 
     · unfold ReadUse.Agrees
       rw [hsel, hy]
       have hnames : st.names.lookup u.root = none := by
+        change raw.shadowed u.root = false at hshadow
         rw [g.shadowed] at hshadow
         have h1 : (st.names.lookup u.root).isSome = false := hshadow
         cases hq : st.names.lookup u.root with
@@ -1305,6 +1374,35 @@ theorem values_of_versions (hl : StateLaws σ) (hw : st.WellFormed = true) (hev 
           rw [← he, Option.isNone_iff_eq_none.1 h1] at hconst
           cases hconst
         | false => rw [node?_none_of_has hq]; rfl
+
+
+theorem values_of_versions (hl : StateLaws σ) (hw : st.WellFormed = true) (hev : EntryVers st ev)
+    (D : FrameOf st a v rs)
+    (hheld : ∀ x ∈ xs, ∀ r ver, st.names.lookup x = some r → st.rootVer r = some ver →
+      ∃ e, (overRoots a rs).lookup x = some e)
+    (hsrc : FrameSources σ st v (overRoots a rs) us)
+    (hkept : us ≠ [] → ConstantsKept σ.toRelSetting a.entry a.store)
+    (hr : st.valuesFor xs ev (some us) = (t, m))
+    (hown : ∀ x h, (m.batch σ (overRoots a rs)).lookup x = some h → v.own x = h) :
+    (Grow st t ∧ t.WellFormed = true ∧ ∀ fact ∈ t.facts, fact ∈ st.facts ∨ TypeFactHolds t v fact) ∧
+    (∀ x y, m.name x = some y → NameValue st t v a rs x y) ∧
+    (∀ u ∈ us, ∀ y, u.mapped m = some y →
+      MappedContent σ t v (frameOf σ t (evalAll σ v t) a.entry a.store a.history) y ∧
+        u.Agrees σ m (overRoots a rs) (frameOf σ t (evalAll σ v t) a.entry a.store a.history)) ∧
+    (∀ (s body : Stated) (avoid : List String), s.readUses ⊆ us → s.checkedValues σ m avoid = some body →
+      ReadMapAgrees σ m s (overRoots a rs) (frameOf σ t (evalAll σ v t) a.entry a.store a.history)) ∧
+    ∀ u ∈ us, ∀ b y, u.selection = some b → u.mapped m = some y → m.length u.root = none →
+      (st.selectsFormal u.root = false ∨ SelectedBases st v u.root) → ∃ W ty, Holds1 t v y W ty ∧ typedHeld σ (.owned W) ty = true := by
+  have req : m.requests = some us := by
+    let m0 : ReadMap := { requests := some us, shadowed := fun y => (st.names.lookup y).isSome }
+    have hfold : xs.eraseDups.foldl (Extend.nameStep ev) (st, m0) = (t, m) :=
+      (Extend.valuesFor_eq st xs ev (some us)).symm.trans hr
+    have g := names_grow hl ev xs.eraseDups st m0
+      ⟨Extend.MapInv.start (Extend.wellFormed_iff.1 hw) rfl, fun _ _ h => nomatch h⟩
+    rw [hfold] at g
+    exact g.requests
+  exact values_of_requests hl hw hev D hheld hsrc hkept (RequestCover.refl _ us) hr
+    (by rw [← req] <;> rfl) hown
 
 /-- What the values made for a point's reads give, of the state and the map
 they end in. A use whose root is none of the names is mapped to no value. -/
