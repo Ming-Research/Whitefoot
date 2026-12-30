@@ -8,6 +8,32 @@ namespace Kernel
 
 variable {σ : StateSetting}
 
+/-- A call whose referent needs the input state contributes its exact
+row and input to every enclosing header it can reach again. Reachability
+is backwards in the loop body, independent of the branch taken at runtime. -/
+theorem OpenHeader.call_through {prm : RowParams} {sp : SourceStateParams σ}
+    {src : Source} {f : SourceFn} {q : SPos} {head : SourcePt} {edges : List (SymEdge σ)}
+    {h : OpenHeader σ} (opened : headerOf prm sp src f q head edges = some h)
+    {e : SymEdge σ} {ref : String} {row : RowRegion}
+    (change : ((ref, row), none) ∈ e.changes f)
+    (inside : e ∈ edges) (body : inBlock (q ++ [0]) e.src.pos = true)
+    (back : e.dst ∈ reachableVia head ((edges.filter fun a =>
+      inBlock (q ++ [0]) a.src.pos || (a.src.pos == q && a.src.phase == 3)).map fun a => (a.dst, a.src))) :
+    .through (SPt.of e.src, e.acts) ref row ∈ h.written := by
+  unfold headerOf at opened
+  split at opened <;> try contradiction
+  dsimp only at opened
+  split at opened
+  rotate_left
+  split at opened <;> try contradiction
+  split at opened <;> try contradiction
+  all_goals
+    cases opened
+    refine List.mem_append_right _ (List.mem_flatMap.mpr ⟨e, ?_, ?_⟩)
+    · exact List.mem_filter.mpr ⟨List.mem_filter.mpr ⟨inside, Bool.or_eq_true_iff.mpr (.inl body)⟩,
+        List.contains_iff_mem.mpr back⟩
+    · exact List.mem_map.mpr ⟨_, change, rfl⟩
+
 /-- Keep a particular alternative of the reference when settling a header.
 The input includes the actions preceding this write. No execution of the
 edge is required, and the scope filter is applied to the resolved root. -/
