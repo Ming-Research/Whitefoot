@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.Overlap
 import Whitefoot.DescribeProof.Expressions.ObservedMeasures
 import Whitefoot.DescribeProof.Expressions.ReadRoutes
 
@@ -396,6 +397,116 @@ theorem plain_measure_source (laws : StateLaws σ) {st : State σ} (well : st.We
         rw [rel_at?_append, firstPart]
         exact inner
   · next other => simp [capture] at other
+
+/-- For a saved place or an element, the capture supplies the address in
+the version. Continue from that address with the clause's own path. -/
+theorem captured_measure_source (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true)
+    {v : SValuation} (chooses : v.choosesIn st) {entry S : Store} {ref m : String}
+    {versions : String → Option String} {t : RefTarget} {sv : SVal} {suffix : SPath}
+    {p q e : Place} {ks : List Place} {base target ty : σ.Ty} {u : Owned} {z : Int} {whole : Bool}
+    (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t])
+    (source : st.measureSource versions ref suffix m = some (ty, sv))
+    (holds : ∀ ver, versions t.root = some ver →
+      VersionOf st (evalAll σ v st) entry S t.root ver p whole ∧ st.tyOf ver = some base)
+    (other : t.capture ≠ .plain)
+    (view : ∀ c, st.projectionOf t.root = some c → (st.tyOf c).bind σ.referent = some base)
+    (place : v.place t.root = some p)
+    (operands : ∀ y ∈ t.path.subscripts ++ t.operands, st.has y = true)
+    (held : contentIn (evalAll σ v st) (st.canon ref) = some (.ref q ks))
+    (refTy : (st.tyOf (st.canon ref)).bind σ.referent = some target)
+    (physical : SourceAt (evalAll σ v st) st.tyOf S (st.projectionOf t.root) p base target t (.ref q ks))
+    (partType : pathTy σ target (suffix.canonical st.canon) = some ty)
+    (declared : σ.hasMeasure ty m = true)
+    (second : selectedPlace σ S (contentIndex (evalAll σ v st)) target (.ref q ks)
+      (suffix.canonical st.canon) = some e)
+    (owned : ownedAt S e = some u) (value : σ.measure ty m u = some z)
+    (n : SNode σ) (kind : n.kind = .val sv) :
+    ∃ b, nodeContent σ v (evalAll σ v st) st.tyOf n = some (.owned b) ∧ σ.measure ty m b = some z := by
+  obtain ⟨c, ver, origin, r, _, version, read, _, content⟩ :=
+    FormsProof.measureSource_chosen well chooses one source
+  obtain ⟨agreement, typed⟩ := holds ver version
+  rw [content n kind]
+  unfold State.refReadVersion at read
+  split at read
+  · next plain => exact absurd (by simpa using plain) other
+  · obtain ⟨_, checks, read⟩ := Option.bind_eq_some_iff.1 read
+    cases Option.some.inj read
+    have checks := of_guard_some checks
+    simp only [Bool.and_eq_true] at checks
+    have known : st.versionRead t.root t.path = true := by simpa using checks.2
+    have fixed : ∀ y ∈ t.path.subscripts, st.canon y = y ∧ st.node? y = st.node? y :=
+      fun y hy => ⟨canon_of_has well (operands y (List.mem_append_left _ hy)), rfl⟩
+    refine ⟨u, ?_, value⟩
+    show (st.rangeSource t.root (t.capture.source ref)).read σ v (evalAll σ v st) st.tyOf ver
+      (t.capture.below ++ suffix.canonical st.canon) t.path = some (.owned u)
+    rcases physical with ⟨hp, _⟩ | ⟨hsv, _, _, parent, hpar, ⟨q0, hk0, hcov⟩, hin⟩ |
+        ⟨_, _, _, number, _⟩ | ⟨par, below, g, srcTy, hcap, _, hheld, hsrcTy, ⟨_, leads, same⟩, hsel, hdisj⟩
+    · exact absurd hp other
+    · obtain ⟨W, tail, _, hW, rfl, walk, atPart⟩ := selected_ref second owned
+      obtain ⟨V, k, hV, hk, hat⟩ := saved_place (t := st) (ref := st.canon ref)
+        well agreement typed rfl (.inr known) fixed view hpar hk0 hcov (hin _) hW
+      have hsb : t.capture.source ref = ref ∧ t.capture.below = [] := by
+        cases hc : t.capture with
+        | saved _ => exact ⟨rfl, rfl⟩
+        | _ => rw [hc] at hsv; cases hsv
+      have hkr : V.at? (k ++ tail) = some u := by
+        rw [rel_at?_append, hat]
+        exact atPart
+      rw [hsb.1, hsb.2, List.nil_append]
+      simp only [State.rangeSource, RangeSource.read, hV, place, Option.bind_eq_bind, Option.bind_some, held,
+        RangeSource.address, placeAddress_of hk refTy hat walk, hkr, Option.map_some]
+    · rw [laws.same_ty _ _ number] at partType
+      cases path : suffix.canonical st.canon with
+      | nil =>
+        rw [path] at partType
+        have eq : σ.int 64 false = ty := Option.some.inj partType
+        subst ty
+        have typedZero := laws.count_words.whole 0 (by decide)
+        obtain ⟨_, got, _⟩ := laws.measure_present _ m _ typedZero declared
+        rw [laws.count_words.unmeasured _ _ _ _ m typedZero] at got
+        contradiction
+      | cons step rest =>
+        rw [path] at partType
+        cases step with
+        | field _ => simp [pathTy, laws.int_no_field] at partType
+        | payload _ _ => simp [pathTy, laws.int_no_payload] at partType
+        | index _ => simp [pathTy, laws.int_no_element] at partType
+    · have self : st.canon par = par := canon_of_has well (operands par (List.mem_append_right _ (by
+        unfold RefTarget.operands Capture.operands
+        rw [hcap]
+        simp [Capture.parent?])))
+      have src : st.rangeSource t.root (t.capture.source ref) = ⟨t.root, par, st.projectionOf t.root, []⟩ := by
+        rw [hcap]
+        show (⟨t.root, st.canon par, st.projectionOf t.root, []⟩ : RangeSource) = _
+        rw [self]
+      have inner : t.capture.below = below := by rw [hcap]; rfl
+      rw [src, inner]
+      have joined := FormsProof.selected_join hsel (show pathTy σ srcTy below = some target by
+        rw [laws.same_ty _ _ same]; exact leads) second owned
+      rcases hdisj with ⟨b, es, ks', rfl, hrun, hne⟩ | ⟨q', ks', rfl, parent, hpar, ⟨q0, hk0, hcov⟩, hin⟩
+      · obtain ⟨V, hV, each⟩ := run_held (t := st) well agreement typed rfl (.inr known) fixed view hrun par
+        have ne : b.toPlace ≠ e := by
+          obtain ⟨_, tail, _, hW, endEq, _⟩ := selected_ref second owned
+          obtain ⟨_, _, _, _, q0, _, r0, _, _, _, _, _, at0, _, _, _, startEq⟩ := selected_range hsel hW
+          obtain ⟨_, _, _, _, _, _, all⟩ := hrun
+          have above := ov_covers_trans (all q0 (List.mem_of_getElem? at0)).1 (covers_append q0 r0)
+          rw [← startEq] at above
+          intro bad
+          apply hne
+          apply Kernel.covers_antisymm above
+          rw [bad, endEq]
+          exact covers_append q tail
+        obtain ⟨k, addr, hat⟩ := element_slot (src := ⟨t.root, par, st.projectionOf t.root, []⟩)
+          (refTy := st.tyOf par) hsrcTy joined ne owned each
+        simp only [RangeSource.read, hV, place, Option.bind_eq_bind, Option.bind_some, hheld, addr, hat, Option.map_some]
+      · obtain ⟨W, tail, _, hW, _, walk, atPart⟩ := selected_ref joined owned
+        obtain ⟨V, k, hV, hk, hat⟩ := saved_place (t := st) (ref := par)
+          well agreement typed rfl (.inr known) fixed view hpar hk0 hcov (hin _) hW
+        have hkr : V.at? (k ++ tail) = some u := by
+          rw [rel_at?_append, hat]
+          exact atPart
+        simp only [RangeSource.read, hV, place, Option.bind_eq_bind, Option.bind_some, hheld,
+          RangeSource.address, placeAddress_of hk hsrcTy hat walk, hkr, Option.map_some]
 
 end StateProof
 end Kernel
