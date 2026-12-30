@@ -32,7 +32,7 @@ namespace Kernel.SerialMemberPlaces
 open SerialSites SerialMember SerialMemberStart Lineage
 
 section
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop} {L : Nat}
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : CellDomain} {L : Nat}
   {m n : Machine P} {os : List (LevelSite P)} {o : LevelSite P} {x y st : Strand P} {later : List (Strand P)}
   {k : MemberKey}
 

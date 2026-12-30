@@ -21,7 +21,7 @@ theorem sharingFormsReachEdges : SharingFormsReachEdges := by
   have guarded := guarded covered formed others R w permits src env entryStart received premises free m prior so
   have others := others covered formed R w permits src env entryStart received premises free m prior so
   exact {
-    goes := fun described s f ready source group none_ m1 st1 g step _ found on _ strand store events c at_ row => by
+    goes := fun described s f ready source group none_ m1 st1 g step _ _ found on _ strand store events c at_ row => by
       have took := ((sharing_row premises covered free so described others expressions writes ready source group at_).1
         _ _ _ row none_).2 m1 st1 g step found on
       cases c <;> exact took
