@@ -55,3 +55,27 @@ slightly faster proportionally than type pairs, which had the largest
 count. Each candidate begins a pair walk, so those columns overlap.
 Object scan entries include non-objects. They count visits, not repeated
 safety judgments. These counts do not attribute elapsed time.
+
+## Additional comparisons before changing the checker
+
+Use the same 64/128/256 reader to count layout passes, root scans, color
+slots initialized, nodes entered and inline dependency edges examined.
+Separate first visits from revisits of unchanged completed subgraphs,
+and record invalidations on completion and view changes. A repeated
+visit is not by itself evidence that it can be removed. If a completed
+subgraph is rechecked unnecessarily, require the redundant visits to go
+away and the corrected traversal (including setup) to grow by at most
+3× per doubling. Reject a change that misses a newly closed cycle or
+changes the first TYPE-2 report.
+
+At depths 5 and 10 exercise repeated type arguments at an accepted frozen
+content check, a rejection naming the type and an atomic target whose
+body contributes to a receipt. Require evidence that each intended path
+ran. Count work per consumer and bytes of each materialized representation,
+including temporary output before shortening and the receipt body rendering.
+Use the same source on both revisions. For each consumer require at most
+3× the visits and bytes at depth 10, with no path text built for a successful
+frozen search. Count only the targeted work, separating test-only name
+recording and unrelated compiler setup. Check the visible fields, ordering
+and receipt reuse independently. If a required payload cannot satisfy the
+bound, isolate the exact source and rule before changing its presentation.
