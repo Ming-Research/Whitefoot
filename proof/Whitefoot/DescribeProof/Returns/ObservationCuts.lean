@@ -81,9 +81,7 @@ theorem declaration_resolves {o : OverlapAt T} {e : Entry}
     | path p =>
       have key : p.root = .refParam e.root := root
       refine ⟨p.steps, ?_, fun h => noDeref (p := p) nd _ h rfl⟩
-      change o.resolve c = some (.path ⟨.refParam e.root, p.steps⟩)
       rw [← key]
-      exact res
 
 /-- A declared writer supplies a compared path even if no current
 write was attributed to it. Declarations have no summary step, so

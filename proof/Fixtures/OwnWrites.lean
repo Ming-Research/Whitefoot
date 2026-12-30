@@ -254,9 +254,13 @@ def update (owner : String) (region : RowRegion) (saved : Place) : Option (Bool 
   let s := store ring ring "w" 0 1
   let a := arrival [] ws "w" s s
   let some (.owned contents) := s.get? (pl "w") | none
-  let v : SValuation := { base := fun x => some (if x == entryVerName "j" then u 1
-      else if x == entryVerName "i" then u 0 else contents),
-    own := fun _ => none, place := a.place, took := a.took }
+  let v : SValuation := {
+    base := fun x => some (if x == entryVerName "j" then u 1
+      else if x == entryVerName "i" then u 0 else contents)
+    own := fun _ => none
+    place := a.place
+    took := a.took
+  }
   let ref := entryVerName "b"
   let path : SPath := [.index (entryVerName "j")]
   let [t] := (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll _ v st)) | none

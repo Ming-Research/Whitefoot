@@ -182,11 +182,11 @@ private theorem lookup_tail {T : Type} {tc : TypeCells T} {u : T} {x : Sel}
     change PathTyped tc u (a :: b :: ts) at path
     cases path with
     | field _ _ _ _ tail | payload _ _ _ _ tail | index _ _ _ tail =>
-      exact ⟨rfl, fun _ _ _ eq => by cases eq, _, .one p, tail⟩
+      exact ⟨rfl, (fun _ _ _ eq => by cases eq), _, .one p, tail⟩
   | elems base es =>
     change RunTyped tc u (a :: b :: ts) at path
     cases path with
-    | index tail => exact ⟨rfl, fun _ _ _ eq => by cases eq, u, .one base.toPlace, tail⟩
+    | index tail => exact ⟨rfl, (fun _ _ _ eq => by cases eq), u, .one base.toPlace, tail⟩
 
 /-- The prefix up to a lookup is plain, and a range lookup ends the
 compared path. Neither fact needs a selected element at the offset. -/
@@ -323,7 +323,7 @@ theorem lookup_kept {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
     change some b = some t at base
     obtain rfl := Option.some.inj base
     obtain ⟨runs, _⟩ := pos
-    exact Bool.false_ne_true (storage.symm.trans runs)
+    exact False.elim (Bool.false_ne_true (storage.symm.trans runs))
   | _ => cases pos
 
 variable {σ : StateSetting} {st : State σ} {a b : ArrivalAt σ} {u : SValuation}

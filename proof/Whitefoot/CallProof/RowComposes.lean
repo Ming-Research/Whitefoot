@@ -244,6 +244,7 @@ theorem node_of_control_write {c : C} {prog : Prog T K} {r : Realization T P}
     | host => exact False.elim owned
     | _ => cases hd
 
+omit [DecidableEq T] [TypeSys T] in
 private theorem call_node_bound {b : BodyView T} {i x : Nat} {site' : CallSite}
     (node : b.node i = .call site' x) : i < b.nodes.length := by
   rcases Nat.lt_or_ge i b.nodes.length with lt | ge
@@ -253,6 +254,7 @@ private theorem call_node_bound {b : BodyView T} {i x : Nat} {site' : CallSite}
     have node : NodeView.other = .call site' x := node
     cases node
 
+omit [TypeSys T] [ContractReads K] in
 /-- Retain the location of a specified written path. A caller that
 already knows its parameter need not recover one from PassedIn. -/
 theorem written_location [PointReading P] {c : C} {env : Env} {prog : Prog T K} {r : Realization T P} {m : Machine P}
