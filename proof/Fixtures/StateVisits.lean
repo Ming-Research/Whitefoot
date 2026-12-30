@@ -29,6 +29,23 @@ theorem missingVisit {S : List Key} {env : Env} {ms : List M}
     ValidityDigest.ofTrace_push (fun _ _ h => fixUp_of_sameKeyB _ _ h) (fixUp_withTrace _ _)
     guardedDivision_codeFixed ex i m atTurn live)
 
+-- Use the full point and strand. This filter may remove additional
+-- keys, but every key representing this indexed visit must be removed.
+def readyAtDivision (m : M) : Bool :=
+  (readyOf m).any fun sf => sf.1 == [0] && sf.2.point == divisionPoint
+
+def omitDivision (S : List Key) : List Key :=
+  S.filter fun e => !(readyAtDivision (guardedDivisionFix e.m))
+
+theorem omittedDivision {env : Env} {ms : List M} (ex : Execution guardedDivisionCode env.unordered ms)
+    (i : Nat) (m : M) (atTurn : (fromStart ms)[i]? = some m) (live : m.ended = none)
+    (atDivision : readyAtDivision m.dropTrace = true) (S : List Key) :
+    closed (omitDivision S) ≠ true := by
+  apply missingVisit ex i m atTurn live
+  rintro ⟨e, mem, eq, -⟩
+  have no := (List.mem_filter.mp mem).2
+  simp [eq, atDivision] at no
+
 theorem missingEdge {S : List Key} {e : Key} (kept : e ∈ S) {sx : StrandId × M}
     (step : sx ∈ strandSteps guardedDivisionCode ({} : Env).unordered (guardedDivisionFix e.m))
     (lost : FactsKey.memIn Machine.sameKeyB S
@@ -55,8 +72,13 @@ theorem scheduled (ss : List StrandId) (m : M) (rest : List M)
     | some n =>
       simpa [FirstCaseStates.stepsThrough, h] using ih n (m :: rest) (Execution.cons_strand h ex)
 
-example : Execution guardedDivisionCode firstCaseEnv.unordered machines.reverse := by
+theorem executed : Execution guardedDivisionCode firstCaseEnv.unordered machines.reverse := by
   simpa [machines] using scheduled schedule (Machine.start guardedDivisionCode) [] rfl
+
+example (i : Nat) (m : M) (atTurn : machines[i]? = some m) (live : m.ended = none)
+    (ready : readyAtDivision m.dropTrace = true) : closed (omitDivision guardedDivisionKeys) ≠ true :=
+  omittedDivision (env := firstCaseEnv) executed i m (by simpa [fromStart] using atTurn)
+    live ready guardedDivisionKeys
 
 structure Visit where
   turn : Nat
@@ -111,16 +133,19 @@ def division : Bool := Id.run do
   let some before := machines[v.turn - 1]? | return false
   let some after := machines[v.turn]? | return false
   let rs := arrivalRecords F.sym.joinOf F.sym.preds F.sym.opens machines
-  let matches := fun (m : M) (i : Nat) (e : Key) =>
+  let sameVisit := fun (m : M) (i : Nat) (e : Key) =>
     Machine.sameKeyB (guardedDivisionFix e.m) m.dropTrace && decide (rs[i]? = some e.records) &&
       decide (e.past = F.hist m.trace)
-  let remaining := guardedDivisionKeys.filter fun e => !(matches after v.turn e)
-  let some e := remaining.find? (matches before (v.turn - 1)) | return false
+  unless readyAtDivision after.dropTrace do return false
+  let remaining := omitDivision guardedDivisionKeys
+  let some e := remaining.find? (sameVisit before (v.turn - 1)) | return false
   let fixed := guardedDivisionFix e.m
   let some (_, next) := (strandSteps guardedDivisionCode firstCaseEnv.unordered fixed).find?
     (fun sx => sx.1 == v.strand && Machine.sameKeyB sx.2.dropTrace after.dropTrace) | return false
+  let some actual := stepBy guardedDivisionCode firstCaseEnv.unordered before v.strand | return false
+  unless Machine.sameKeyB actual after do return false
   let target := edgeKey F ValidityDigest.step e fixed next
-  return !(remaining.any (matches after v.turn)) && FactsKey.memIn Machine.sameKeyB guardedDivisionKeys target &&
+  return !(remaining.any (sameVisit after v.turn)) && FactsKey.memIn Machine.sameKeyB guardedDivisionKeys target &&
     !(FactsKey.memIn Machine.sameKeyB remaining target) &&
     !(keyChecks F ValidityDigest.step guardedDivisionCode firstCaseEnv.unordered
       (envFreeNoCopies guardedDivisionCode) guardedDivisionFix Machine.sameKeyB remaining e)

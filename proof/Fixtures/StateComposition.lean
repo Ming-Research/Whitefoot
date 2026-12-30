@@ -82,7 +82,8 @@ theorem consumed {σ : StateSetting} {st entering input : State σ} {nexts : Lis
     (listed : (st.writeVersion r prior [] .consumed).differing σ r pj (h.placesOf r) known = some d)
     (ordinary : h.summaries.any (·.1 == r) = false) (counter : h.counted.map (·.root) ≠ some r) :
     h.writes.any (fun w => w.1 == r && w.2.whole) = true := by
-  by_contra no
+  apply Classical.byContradiction
+  intro no
   have off := Bool.eq_false_iff.2 no
   have part : h.takesPart r = true := by simp [HeaderInfo.takesPart, ordinary, counter, off]
   have ok := (backedge_listed kept next part first last).1
