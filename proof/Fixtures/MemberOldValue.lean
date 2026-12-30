@@ -147,3 +147,44 @@ example {prm : RowParams} {src : Source} {s : SourceSite} (site : s ∈ sitesOf 
   temporaryUse here stmt save other read kind (sitesOf_accumulates site fn member listed)
 
 end Probe.MemberOldValue
+
+namespace Probe.MemberOldValue
+open Kernel Kernel.CallProof Kernel.MemberEntry
+
+/-- Follow the raw read through classification at the actual first
+statement. No future access or completed save is required. -/
+example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st child : Strand SourcePt} {g f : Frame SourcePt} {es : Entries}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+    (L : MemberLaunch code env ms p j st g es cs q y k)
+    (batch : SourceBatch code (ms j) (ms (j+1)) st g es cs q)
+    (lookup : (ms (j+1)).strand? y = some child) (top : child.frames = [f])
+    {dest : Place} {next : Held → Row SourcePt} {s : Store} {events : List RowEvent}
+    (path : RowPrefix child.reach (Code.rowAt code f.point f.act) (ms (j+1)).store (.read dest next) s events)
+    (kept : ∀ a ∈ RowEvent.accesses events, a.writes = true → a.place.overlaps (child.reached dest) = false)
+    {i : Nat} {identity : Owned} {combine : Owned → Owned → Owned}
+    (cell : cs[i]? = some ⟨dest,.op identity combine,none⟩)
+    (hit : (newCopies cs (y,0)).find? (fun (c, _) => c.covers dest) =
+      some ((dest : CellPlaces),copyPlace (y,0) i))
+    {site : SourceSite} (atSite : code.code.siteAt g.point = some site)
+    (derived : site ∈ sitesOf code.code.base.params code.code.base.source)
+    {fn : SourceFn} (found : code.code.base.source.fn? site.fn = some fn)
+    {m : SoloMember} (member : site.solo[if site.form == .run then k.index else 0]? = some m)
+    (ordinary : code.code.launching? f.point = none) (here : f.point.pos ∈ m.positions fn)
+    {t e : Tree} {x : String} {a : FootAccess SitePlace}
+    (stmt : (site.ctx code.code.base.params code.code.base.source fn m).stmt? f.point.pos = some t)
+    (save : (site.ctx code.code.base.params code.code.base.source fn m).assigned? f.point.pos t =
+      some (.binding x,e))
+    (other : (site.ctx code.code.base.params code.code.base.source fn m).isCell (.binding x) ≠ some i)
+    (read : a ∈ (site.ctx code.code.base.params code.code.base.source fn m).plainAccesses f.point.pos t)
+    (kind : a.use = .cellRead i false) :
+    let c := site.ctx code.code.base.params code.code.base.source fn m
+    s.get? (child.reached dest) = some (.owned identity) ∧
+    ({kind := .read, place := child.reached dest} : Access).admitted child.reach.holding = true ∧
+    {a with use := .cellRead i true} ∈ code.code.tells c f.point ∧
+    x ∈ c.kept ∧ c.valueTaken i f.point.pos = true ∧
+    ∀ pos ∈ m.positions fn, ∀ n, c.stmt? pos = some n → c.misuses pos n i = false :=
+  firstSavedRead L batch lookup top path kept cell hit atSite derived found member ordinary here
+    stmt save other read kind
+
+end Probe.MemberOldValue
