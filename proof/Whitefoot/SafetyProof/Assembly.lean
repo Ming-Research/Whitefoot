@@ -1,3 +1,4 @@
+import Whitefoot.CallProof.WrapperInput
 import Whitefoot.CallProof.ReturnBindings
 import Whitefoot.OwnProofs.ReadsTyped
 import Whitefoot.SafetyProof.PrefixFrames
@@ -139,6 +140,8 @@ structure Members : Prop where
   cells : CallProof.CellsAtLaunch i.code i.env (i.view d)
   row : letI := R.bodyTypes i.src;
         i.AtCut d (CallProof.RowInputsAt (R.functions i.src) i.code (i.calls d) i.env)
+  wrappers : letI := R.bodyTypes i.src;
+    i.AtCut d (CallProof.WrapperOperands (R.functions i.src) i.code i.env (i.calls d) (i.view d))
   owners : i.AtCut d fun ms p => ∀ t, t < p → CallProof.ReturnOwners i.code (i.calls d) i.env ms t
   separate : i.AtCut d fun ms p => ∀ t, t < p → CallProof.ReturnSeparation i.code (i.calls d) i.env ms p t
   states : i.AtCut d fun ms p => ∀ q, q ≤ p → PassedStatesHeldAt i.code i.env (i.calls d) ms q
@@ -337,7 +340,8 @@ theorem chapters (covered : StepStaysCovered) (s : i.Static d) (h : i.Local d i.
         let owners := b.owners ms p run endpoint before last cut
         let separate := b.separate ms p run endpoint before last cut
         ⟨⟨inputs, run, ⟨i.accepts.calls, s.nodes, s.structural, s.members, i.base.supplied⟩,
-            s.paths, s.written, fun t lt => CallProof.HandBackSource.of_separation
+            s.paths, s.written, CallProof.WrapperOperands.inputs run (b.wrappers ms p run endpoint before last cut),
+            fun t lt => CallProof.HandBackSource.of_separation
               (CallProof.HandBackSources.of_members (owners t lt)) inputs.refs lt (separate t lt)⟩,
           b.states ms p run endpoint before last cut,
           b.other ms p run endpoint before last cut, b.calls ms p run endpoint before last cut,

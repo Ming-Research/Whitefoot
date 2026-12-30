@@ -83,9 +83,9 @@ theorem Reading.child_call (F : Reading prog c r env ms p t n s x a)
         (r.states gn h).CoversDuring (r.val (ms q) fr)
           (rootStore (ms q).store (ms (q + 1)).store fr.act X.path) fr.act
           (r.targets (ms q) fr) a.writes X.path a.place := by
-    rcases F.climb below .self (passed.under above) (F.over_base ordinary.1 (passed.under from_))
-        q s' z fr begins lt with ⟨⟨res, _⟩ | ⟨e, et, runs, row⟩, _⟩ |
-        ⟨_, res | ⟨gn, h, gf, gb, X, at', bound, mem, mode, root, cov⟩⟩
+    rcases F.climb ordinary.1 below .self (passed.under above) (F.over_base ordinary.1 (passed.under from_))
+        q s' z fr begins lt with ⟨_, ⟨res, _⟩ | ⟨e, et, runs, row⟩, _⟩ |
+        ⟨_, res⟩ | ⟨_, path⟩
     · exact .inl res
     · have after := runs.after
       have early := R.earlier after (Nat.lt_of_le_of_lt et tp) le begins.begun runs.has row
@@ -93,7 +93,11 @@ theorem Reading.child_call (F : Reading prog c r env ms p t n s x a)
       obtain ⟨X, mem, mode, root, cov⟩ := R.call_over lt less le begins at_ node parent early
       exact .inr ⟨fn, i, f, b, X, at_, call_bound node, mem, mode, root, cov⟩
     · exact .inl res
-    · exact .inr ⟨gn, h, gf, gb, X, at', bound, mem, mode, root parent, cov⟩
+    · refine .inr (path ?_ parent)
+      rw [first]
+      exact Classical.byContradiction fun wrapper =>
+        ordinary.2 (R.wrappers t n s x a j st.id st g (y, 0) tp F.made F.named ordinary.1
+          L.begins.begins L.begins.lt from_ passed wrapper).1
   rcases path with res | ⟨gn, h, gf, gb, X, at', bound, mem, mode, ⟨arg, root⟩, cov⟩
   · exact .inl res
   have live : (ms (j + 1)).hasFrame fr.act := first.symm ▸ L.begins.begins.begun

@@ -250,11 +250,29 @@ theorem wrapper_without_entries {Q : Type} {view : LaunchReading SourcePt Q Stri
     (ordinary : ¬ PassedHandBack c r env ms t n s x a)
     (L : MemberLaunch c env ms p j st g xs cs next y k)
     (empty : noEntries (ms (j + 1)).store (y, 0) = true)
-    (route : WrapperRoute view ms j g y k.index (xs[k.index]'L.index) cs a) :
+    (route : WrapperRoute r view ms j g y k.index (xs[k.index]'L.index) cs a) :
     WrapperLayer c r env ms j st g (y, 0) t n s x a :=
   L.wrapper_layer run jt lt ordinary (no_saved empty) route
 
 #print axioms wrapper_without_entries
+
+/-- Inspect the induction result before Reading.both. The saved-row
+branch must already be unavailable here. -/
+theorem wrapper_before_exit (F : Reading prog c r env ms p t n s x a)
+    (L : MemberLaunch c env ms p j st g xs cs next y k)
+    (below : BegunFrom c env ms p (y, 0) x)
+    (passed : PassedTo c env r ms p (y, 0) t a.place)
+    (layer : WrapperLayer c r env ms j st g (y, 0) t n s x a) :
+    ParentPath prog c r env ms p j t g a := by
+  have start := L.begins.begins
+  have no := F.all.member_body L
+  rcases F.climb layer.1 below .self passed (F.over_base layer.1 (passed.under below))
+      j st.id st g start L.begins.lt with ⟨function, _⟩ | ⟨supplied, _⟩ | ⟨_, path⟩
+  · exact (layer.not_function start L.begins.lt function).elim
+  · exact (no supplied).elim
+  · exact path
+
+#print axioms wrapper_before_exit
 
 /-- Test the first-store requirement independently of the name of
 the formal chosen by a proposed realization. -/

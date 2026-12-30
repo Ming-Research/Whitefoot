@@ -198,7 +198,18 @@ def NodeReaches [DecidableEq T] [ContractReads K] (prog : Prog T K) (r : Realiza
   i < b.nodes.length ∧ ∃ x ∈ nodeContributes prog b i, (∃ y, x.path.root = .refParam y) ∧
     (write = true → x.write = true) ∧ ∀ n ≤ (anchorSteps x.path.steps).length, ∃ z ∈ r.reachedAt m S fr fn i write (x.path.upTo n), z.covers d = true
 
-/-- Each access that the row of a running frame at a node makes at a place its
+/-- Identify wrappers by the installation step, independently of a
+particular access. A later call in the same strand has a different act. -/
+def FunctionAt [Code C P] (c : C) (env : Env) (ms : Nat → Machine P) (p : Nat) (A : ActId) : Prop :=
+  ¬ ∃ j s st g members cells next, j < p ∧ BeginsAt c env (ms j) s st g (ms (j + 1)) A ∧
+    AtSite c (ms j) st g members cells next ∧ env.overlap g.origin ((ms j).counts g.origin).sites = true ∧
+    ∃ i : Nat, ∃ entry name, members[i]? = some entry ∧
+      A = (g.origin ++ [((ms j).counts g.origin).started + i], 0) ∧
+      (bindArgs {} A entry.2).root? (.binding A ("%arg." ++ name)) = some (.ref (Place.binding g.act name)) ∧
+      (ms (j + 1)).store.root? (.binding A ("%arg." ++ name)) = some (.ref (Place.binding g.act name)) ∧
+      ∀ key, (ms (j + 1)).store.root? (.binding A (entryName key)) = none
+
+/-- Each access that the row of a running function frame at a node makes at a place its
 activation was passed (`PassedIn`) lies under a path that the node contributes,
 read in the store the access is made in (`NodeReaches`).
 `ViewsProof.contributed_covers` gives the cuts for a selected access under
@@ -207,14 +218,14 @@ At an in-order member, chapter 7 and the source `RowKindCoveredAt` use the
 launching activation. #2253 owes the node cover across those readings for
 in-order groups, and #2118 owes it for overlapping groups. -/
 def RowReachedByNodeAt [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
-    (r : Realization T P) (m : Machine P) : Prop :=
+    (r : Realization T P) (m : Machine P) (usesRow : ActId → Prop) : Prop :=
   ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T)
     (store : Store) (evs : List RowEvent) (ctl : Control P) (n : Nat) (a : Access) (now : Store),
     RunningFrame c env m s st fr → AtNode prog r fr.point fn i f b →
     execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl →
     (RowEvent.accesses evs)[n]? = some a → rowStoreBefore c m st fr n = some now →
     PassedIn (r.states fn i).openedNames now fr.act a.place → ¬ CopyRoot a.place.root →
-    NodeReaches prog r m fr now fn i b a.writes a.place
+    usesRow fr.act → NodeReaches prog r m fr now fn i b a.writes a.place
 
 /-- Where a begun atomic statement takes effect in the step after turn `t`, each
 read of its guard's test at a place its activation was passed lies under a path
@@ -464,12 +475,18 @@ def WrapperLayer [DecidableEq T] (c : C) (r : Realization T P) (env : Env)
   FirstRuns c env ms j A (j + 1) ∧
   (∀ key, (ms (j + 1)).store.root? (.binding A (entryName key)) = none) ∧
   ∃ members cells next, AtSite c (ms j) st g members cells next ∧
+    env.overlap g.origin ((ms j).counts g.origin).sites = true ∧
     ∃ i : Nat, ∃ entry name, members[i]? = some entry ∧
       A = (g.origin ++ [((ms j).counts g.origin).started + i], 0) ∧
       (bindArgs {} A entry.2).root? (.binding A ("%arg." ++ name)) = some (.ref (Place.binding g.act name)) ∧
       (ms (j + 1)).store.root? (.binding A ("%arg." ++ name)) = some (.ref (Place.binding g.act name)) ∧
-      ∃ tc : TypeCells T, ∃ val targets, ∃ steps : List (StepR T), ∃ l : Loc T,
+      ∃ fn k raw, r.site g.point = some (fn, k) ∧
+        ∃ steps : List (StepR T), ∃ l : Loc T,
+        let tc := (r.states fn k).tc
+        let val := r.val (ms j) g
+        let targets := r.targets (ms j) g
         let whole : Loc T := .path ⟨.binding name, steps⟩
+        (r.states fn k).resolve ⟨.binding name, raw⟩ = some whole ∧
         (l = whole ∨ a.writes = false ∧ l ∈ whole.positionReads tc) ∧
         ∃ sel, l.duringCall.select tc val (ms j).store g.act targets = some sel ∧
           ∃ z ∈ sel.accessed a.writes, z.covers a.place = true

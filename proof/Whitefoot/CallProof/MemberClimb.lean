@@ -197,12 +197,13 @@ theorem RowPremises.running_node (R : RowPremises prog c r env ms p) (tp : t < p
     (above : BegunFrom c env ms p A fr.act)
     (begins : BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) fr.act) (lt : j < p)
     (run : RunningFrame c env (ms t) s st fr) (mine : stepBy c env (ms t) s = some (ms (t + 1)))
+    (function : FunctionAt c env ms p fr.act)
     (at_ : AtNode prog r fr.point fn i f b) (made : MadeAt ms t n s fr.act a) :
     InResult (ms (j + 1)) fr.act a.place ∨
     ∃ q s' st' g' gn k gf gb, q ≤ t ∧ RunningFrame c env (ms q) s' st' g' ∧ g'.act = A ∧
       AtNode prog r g'.point gn k gf gb ∧
       NodePath prog r (ms q) g' ((ms q).store.recall (ms t).store g'.act) gn k gb false a.place := by
-  rcases R.node_here tp run mine at_ begins lt n s fr.act a made (passed.under above) with ⟨dest, _⟩ | hit
+  rcases R.node_here tp run mine at_ begins lt function n s fr.act a made (passed.under above) with ⟨dest, _⟩ | hit
   · exact .inl dest
   right
   obtain ⟨bound, X, mem, root, wr, cov⟩ := hit.less (w := false) (fun h => nomatch h) (ov_covers_refl _)

@@ -316,7 +316,8 @@ of the node, read in the machine before the step. -/
 theorem RowPremises.node_here (R : RowPremises prog c r env ms p) {t : Nat} (tp : t < p) {s₁ : StrandId} {y : Strand P} {fr : Frame P}
     (run : RunningFrame c env (ms t) s₁ y fr) (mine : stepBy c env (ms t) s₁ = some (ms (t + 1))) {fn : String} {i : Nat}
     {f : Fn T K} {b : BodyView T} (at_ : AtNode prog r fr.point fn i f b) {j : Nat} {s₀ : StrandId} {st₀ : Strand P}
-    {g : Frame P} (begins : BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) fr.act) (lt : j < p) :
+    {g : Frame P} (begins : BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) fr.act) (lt : j < p)
+    (function : FunctionAt c env ms p fr.act) :
     ∀ (n : Nat) (s : StrandId) (x : ActId) (a : Access), MadeAt ms t n s x a → PassedTo c env r ms p fr.act t a.place →
       (InResult (ms (j + 1)) fr.act a.place ∧ Leaves c env ms t n fr.act) ∨ NodePath prog r (ms t) fr (ms t).store fn i b a.writes a.place := by
   have le : t ≤ p := Nat.le_of_lt tp
@@ -345,7 +346,7 @@ theorem RowPremises.node_here (R : RowPremises prog c r env ms p) {t : Nat} (tp 
       obtain ⟨now, hnow⟩ := prefix_store (point := fr.point) ran.row less
       have hnow : rowStoreBefore c (ms t) y fr n = some now := hnow
       have reaches := R.rows t tp s₁ y fr fn i f b _ _ _ n a now run at_ ran.row here hnow
-        (passed_in passed (Nat.le_refl t) hy hh .self at_.site (.inr ⟨n, hnow⟩)) passed.1
+        (passed_in passed (Nat.le_refl t) hy hh .self at_.site (.inr ⟨n, hnow⟩)) passed.1 function
       by_cases touched : Touched ms t t n a.place
       · obtain ⟨t', n', s', x', a', since, pre, made', writes, cov⟩ := touched
         have same : t' = t := by

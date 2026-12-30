@@ -194,6 +194,29 @@ theorem HandBackSource.of_separation {prog : Prog T K} {c : C} {r : Realization 
   · exact handBack_separate refs lt first et held
   · exact separation n s x a j z st g A e begins ordinary made layer below passed first et held
 
+/-- At the first enclosing function boundary the launch must contribute
+the actual access. No parent path is needed for a starter's private root. -/
+def ParentPath (prog : Prog T K) (c : C) (r : Realization T P) (env : Env)
+    (ms : Nat → Machine P) (p q t : Nat) (g : Frame P) (a : Access) : Prop :=
+  FunctionAt c env ms p g.act → PassedTo c env r ms p g.act t a.place →
+    ∃ gn k gf gb X, AtNode prog r g.point gn k gf gb ∧ k < gb.nodes.length ∧
+      X ∈ nodeContributes prog gb k ∧ (a.writes = true → X.write = true) ∧
+      (∃ y, X.path.root = .refParam y) ∧
+      (r.states gn k).CoversDuring (r.val (ms q) g)
+        (rootStore (ms q).store (ms (q + 1)).store g.act X.path) g.act
+        (r.targets (ms q) g) a.writes X.path a.place
+
+/-- The source reading supplies the wrapper operand and its projection
+across an enclosing function boundary at this same occurrence. -/
+def WrapperInputs (prog : Prog T K) (c : C) (r : Realization T P) (env : Env)
+    (ms : Nat → Machine P) (p : Nat) : Prop :=
+  ∀ t n s x a j z st g A, t < p → MadeAt ms t n s x a → ¬ OwnRelease (ms t) s a →
+    ¬ PassedHandBack c r env ms t n s x a →
+    BeginsAt c env (ms j) z st g (ms (j + 1)) A → j < p →
+    BegunFrom c env ms p A x → PassedTo c env r ms p A t a.place →
+    ¬ FunctionAt c env ms p A →
+    WrapperLayer c r env ms j st g A t n s x a ∧ ParentPath prog c r env ms p j t g a
+
 /-- Evidence local to this prefix, before adding the static program
 checks, execution and the sources of member transfers. -/
 structure RowInputsAt (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P) (p : Nat) :
@@ -205,7 +228,7 @@ structure RowInputsAt (prog : Prog T K) (c : C) (r : Realization T P) (env : Env
   written : writtenPathsResolve prog r.states = true
   stored : ∀ q, q < p → CoverTargetsStoredAt c env prog r (ms q)
   arguments : ∀ q, q < p → WrittenArgumentsStoredAt c env prog r (ms q) (ms (q + 1))
-  rows : ∀ q, q < p → RowReachedByNodeAt c env prog r (ms q)
+  rows : ∀ q, q < p → RowReachedByNodeAt c env prog r (ms q) (FunctionAt c env ms p)
   guards : ∀ q, q < p → GuardReadsReachedAt c env prog r ms q
   joins : ∀ q, q < p → JoinCoveredByRowAt c env prog r ms p q
   supplied : SuppliedKeepsRow c env prog r ms p
@@ -220,6 +243,7 @@ structure RowPremises (prog : Prog T K) (c : C) (r : Realization T P) (env : Env
   laid : Laid prog c r
   paths : PathsResolveByStep prog r
   unnamed : ∀ f ∈ prog, f.boundary.NamesNoSummary
+  wrappers : WrapperInputs prog c r env ms p
   handBack : ∀ t, t < p → HandBackSource c r env ms p t
 
 /-- For this access alone, a covering write since first execution belongs
@@ -266,6 +290,18 @@ theorem Claim.less {t' n' t n j : Nat} {A : ActId} {v w : Bool} {q d : Place} (h
   · exact .inl ⟨⟨z, res, ov_covers_trans over cov⟩, left.later pre⟩
   · exact .inr ⟨e₀, Nat.le_trans le₀ le, first, q', s, st, fr, fn, i, f, b, Nat.le_trans le' le, run, is, at_, e, he, fun k => wr (write k),
       covers_less write cov cover⟩
+
+omit [TypeSys T] [ContractReads K] in
+/-- At the same start, the node premise cannot be instantiated for
+the wrapper. This exclusion precedes the choice of a covering path. -/
+theorem WrapperLayer.not_function {j t n : Nat} {st : Strand P} {g : Frame P}
+    {A x : ActId} {s z : StrandId} {a : Access}
+    (h : WrapperLayer c r env ms j st g A t n s x a)
+    (begins : BeginsAt c env (ms j) z st g (ms (j + 1)) A) (lt : j < p) :
+    ¬ FunctionAt c env ms p A := by
+  obtain ⟨_, _, empty, members, cells, next, site, choice, i, entry, name, at_, act, bound, installed, _⟩ := h
+  exact fun uses => uses ⟨j, z, st, g, members, cells, next, lt, begins, site, choice,
+    i, entry, name, at_, act, bound, installed, empty⟩
 
 omit [TypeSys T] [ContractReads K] in
 /-- An earlier wrapper write cannot serve as a write through a saved

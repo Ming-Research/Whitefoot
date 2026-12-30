@@ -29,6 +29,17 @@ def MemberSource (prog : Prog T K) (c : Started SiteCode) (env : Env) (r : Reali
   x ≠ (y, 0) ∧ ∃ u B, u ≤ t ∧ BegunFrom c env ms p (y, 0) B ∧ InUse c env ms u B ∧ B ≠ (y, 0) ∧
     CurrentEntry prog c env r ms u B a.place
 
+/-- When the actor is itself a nested wrapper, retain an intervening
+function entry. It must belong to this ancestry and have been in use
+at the turn where the entry is read. -/
+def NestedEntry (prog : Prog T K) (c : Started SiteCode) (env : Env) (r : Realization T SourcePt)
+    (ms : Nat → Machine SourcePt) (p t n : Nat) (y s : StrandId) (x : ActId) (a : Access) : Prop :=
+  PassedTo c env r ms p (y, 0) t a.place → ¬ PassedHandBack c r env ms t n s x a →
+    ¬ SuppliedRun r ms p x → x ≠ (y, 0) → ¬ FunctionAt c env ms p x →
+    ∃ u B, u ≤ t ∧ BegunFrom c env ms p (y, 0) B ∧ BegunFrom c env ms p B x ∧
+      FunctionAt c env ms p B ∧ InUse c env ms u B ∧ B ≠ (y, 0) ∧
+      CurrentEntry prog c env r ms u B a.place
+
 theorem RowPremises.destination_source (R : RowPremises prog c r env ms p)
     {q : Nat} (lt : q < p) (qt : q ≤ t) {ctl : Control SourcePt}
     (row : RowAt c env (ms q) s z fr ctl) (at_ : AtNode prog r fr.point fn i f b)
@@ -102,13 +113,14 @@ theorem RowPremises.running_source (R : RowPremises prog c r env ms p)
     (run : RunningFrame c env (ms t) s z fr)
     (mine : stepBy c env (ms t) s = some (ms (t + 1))) (at_ : AtNode prog r fr.point fn i f b)
     (above : BegunFrom c env ms p (y, 0) fr.act) (passed : PassedTo c env r ms p (y, 0) t a.place)
+    (function : FunctionAt c env ms p fr.act)
     (summary : fr.act = (y, 0) → SummaryOperand prog c r (ms t) z fr fn i b n a) :
     MemberSource prog c env r ms p t y fr.act a := by
   by_cases first : fr.act = (y, 0)
   · exact .inl ⟨t, s, z, fr, fn, i, f, b, Nat.le_refl _, run, first, at_,
-      R.first_operand L lt made early ys fresh run first mine at_ passed (summary first)⟩
+      R.first_operand L lt made early ys fresh run first mine at_ passed function (summary first)⟩
   obtain ⟨q, _, _, _, begins, qp, result⟩ := R.result_start (a := a) L passed above
-  rcases R.node_here lt run mine at_ begins qp n s fr.act a made (passed.under above) with ⟨res, _⟩ | hit
+  rcases R.node_here lt run mine at_ begins qp function n s fr.act a made (passed.under above) with ⟨res, _⟩ | hit
   · exact result (Nat.le_of_lt (begun_later R.run begins qp .self (Nat.le_of_lt lt)
       (running_allocated run))) res
   obtain ⟨hy, hh⟩ := running_mem run
@@ -124,7 +136,7 @@ theorem RowPremises.ordinary_source (R : RowPremises prog c r env ms p)
     (lt : t < p) (made : MadeAt ms t n s x a) (named : ¬ OwnRelease (ms t) s a)
     (early : j < t) (ys : y <+: s) (fresh : FreshIn ms j t n y a)
     (above : BegunFrom c env ms p (y, 0) x) (passed : PassedTo c env r ms p (y, 0) t a.place)
-    (no : ¬ SuppliedRun r ms p x)
+    (no : ¬ SuppliedRun r ms p x) (function : FunctionAt c env ms p x)
     (join : JoinReduces (ms t) s a.place → x ≠ (y, 0))
     (guarded : ∀ z o h seen next, (ms t).strand? s = some z → z.mode = .atomic o h seen next → x ≠ (y, 0))
     (summary : ∀ z fr fn i f b, RunningFrame c env (ms t) s z fr → fr.act = (y, 0) →
@@ -141,7 +153,7 @@ theorem RowPremises.ordinary_source (R : RowPremises prog c r env ms p)
       ⟨red, now, q, s', z, fr, fn, i, _, b, qt, run, rfl, at_, e, he, _, cov⟩ |
       ⟨q, z, fr, fn, i, f, b, qt, run, rfl, at_, _, ⟨w, o, h', seen, next, look, mode⟩, now, path⟩
   · left
-    exact R.running_source L lt made early ys fresh run mine at_ above passed
+    exact R.running_source L lt made early ys fresh run mine at_ above passed function
       (fun first => summary z fr fn i f b run first at_)
   · exact .inr transfer
   · left
