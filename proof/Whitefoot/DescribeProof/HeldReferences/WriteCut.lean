@@ -13,6 +13,40 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
   {S : State (R.setting src)} {a : ArrivalAt (R.setting src)} {held : SValuation → Prop}
   {v : SValuation} {ref ver : String} {path : SPath} {what : WriteKind}
 
+/-- A point and an in-place continuation both supply a typed
+origin. Propagate it only through the prefix preceding the write. -/
+theorem edge_write_cut (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (ways : EveryDescribed KeepsWays) (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src)
+    (edge : OnEdge R src m prior s f [.through ref path what ver] S a held)
+    (given : held v) (cover : CoversUnder (R.setting src) S a v) :
+    HasEntry S ∧ (Act.through ref path what ver).formedIn S = true ∧
+      (∃ A, Alive (R.setting src) S v a A) ∧ TypedAt S v a := by
+  have know := FormalsApart.runsKnown covered formed h.static
+  have keeps := ways R w permits src env start received h free m prior so
+  have types : True → TypesStep R src := fun _ => typed_steps know h.accepts
+  have returns := return_points h covered formed free so keeps plain types
+    (returning_validity h covered formed free so.execution)
+  have typed := typesReferents_of covered formed ways R w permits src env start received h free m prior so
+    plain.1 plain.2
+  obtain ⟨T, b, pre, post, inputs, listed, rfl, origin, taken⟩ := edge
+  rw [List.append_assoc] at listed
+  obtain ⟨wf, _, _, _, _, _, initial⟩ := edge_origin env start know h.accepts plain h.validity
+    (fun _ _ _ stands U state u hu cv =>
+      (standing_points h covered free so know keeps plain types returns stands U state u hu cv).1)
+    listed origin
+  have entry := transfer_entry know h.accepts (pre := pre) listed
+  have ok := transfers_formed R src h.accepts h.reads _ _ _ listed
+  rw [FormsProof.actsFormed_append, Bool.and_eq_true] at ok
+  have write := ok.2
+  rw [List.cons_append, State.actsFormed, Bool.and_eq_true] at write
+  obtain ⟨_, _, _, here⟩ := prefix_points know h.accepts plain types (pre := pre) listed wf taken
+    (fun u hu cv => ⟨(initial u hu cv).2.1, fun _ => (initial u hu cv).2.2 typed⟩)
+  obtain ⟨alive, was⟩ := here v given cover
+  exact ⟨entry, write.1, alive, was trivial⟩
+
 /-- The referent is typed independently of the current parameter binding.
 For the paths from a formal root this version uses the entry binding
 when it is still live. Neither conclusion takes the write's execution. -/
