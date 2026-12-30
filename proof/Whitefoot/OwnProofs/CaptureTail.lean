@@ -52,7 +52,7 @@ theorem tail_control (stack : d.st.frames = d.f :: rest) (ctl : d.ctl = .tail en
   have store := Strands.tail_store control
   rw [Machine.afterRow_strands] at strands
   rw [Machine.afterRow_store] at store
-  refine ⟨store, _, strands, ExitOthers.strand_id d.running.2.2.1, d.running.2.2.2.2.1, rfl, ?_⟩
+  refine ⟨store, _, strands, ExitOthers.strand_id (st := d.st) d.running.2.2.1, d.running.2.2.2.2.1, rfl, ?_⟩
   change d.st.pending ++ _ ++ _ = _
   rw [d.running.2.2.2.1, List.nil_append]
 

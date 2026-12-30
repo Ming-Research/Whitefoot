@@ -34,7 +34,7 @@ private theorem Immediate.out (kind : Immediate d p) (stack : d.st.frames = d.f 
       (HostEdits d.R (rowFrames d rest) d.store n.store ∧ rangesWellFormed n.store = true)) := by
   have edge := RowControl.control_edge d
   obtain ⟨u, e, control, done⟩ := actual_control d stack step
-  have id := ExitOthers.strand_id d.running.2.2.1
+  have id := ExitOthers.strand_id (st := d.st) d.running.2.2.1
   have plain (store : u.store = (d.m.afterRow d.strand d.store d.events).store) :
       LocalEdit d n.store := by
     have eq : n.store = d.store := by rw [done]; exact store.trans (Machine.afterRow_store _ _ _ _)
@@ -191,7 +191,7 @@ theorem Direct.landings [PointReading P]
     rw [ctl] at ran control
     obtain ⟨y, set, id, frames⟩ := live_return control live
     rw [Machine.afterRow_strands] at set
-    apply one y set (id.trans (ExitOthers.strand_id d.running.2.2.1))
+    apply one y set (id.trans (ExitOthers.strand_id (st := d.st) d.running.2.2.1))
     intro found g mem
     cases rest with
     | nil => rw [frames] at mem; contradiction
@@ -237,7 +237,7 @@ theorem Direct.landings [PointReading P]
       dests := dests, origin := d.f.origin }
     let y := { d.st with steps := d.st.steps + 1, frames := callee :: { d.f with point := q } :: rest }
     have strands : n.strands = Strands.setL d.m.strands y := by rw [done]; exact set
-    apply one y strands (ExitOthers.strand_id d.running.2.2.1)
+    apply one y strands (ExitOthers.strand_id (st := d.st) d.running.2.2.1)
     intro found
     have move : Continued d n y q rest :=
       .called (callee := callee) ctl rfl rfl (by rw [done]; exact stored)

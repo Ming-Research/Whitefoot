@@ -79,7 +79,7 @@ theorem start_landings [PointReading P]
   let parent := { d.f with point := p, children := d.f.children ++ [S.id] }
   let X := { d.st with steps := d.st.steps + 1, frames := parent :: rest }
   have strands : n.strands = Strands.setL (d.m.strands ++ [S]) X := by rw [done]; exact set
-  have sid : X.id = d.strand := ExitOthers.strand_id d.running.2.2.1
+  have sid : X.id = d.strand := ExitOthers.strand_id (st := d.st) d.running.2.2.1
   have home : d.R.order.home S.id = S.id := by
     have all : ∀ x ∈ Strands.setL (d.m.strands ++ [S]) X, d.R.order.home x.id = x.id := by
       rw [← strands]
@@ -98,7 +98,7 @@ theorem start_landings [PointReading P]
       · exact h
       · exact (ne rfl).elim
       · exact (Hold.id_ne_started d.reached (List.mem_of_find?_eq_some d.running.2.2.1)
-          d.f.origin ((ExitOthers.strand_id d.running.2.2.1).trans (eq.trans id))).elim
+          d.f.origin ((ExitOthers.strand_id (st := d.st) d.running.2.2.1).trans (eq.trans id))).elim
     subst t
     refine edited_frames (p := p) (children := d.f.children ++ [S.id]) accounts values free before
       after goes stack found rfl edge.2.2 ?_ ?_ wf (shape _ _ d.body) ?_ same silent
