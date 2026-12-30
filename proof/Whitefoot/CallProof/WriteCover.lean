@@ -67,6 +67,47 @@ turn change the store in which its type is judged. -/
 def PriorPut (ms : Nat → Machine SourcePt) (j t : Nat) (q : Place) (_ : Option Held) : Prop :=
   ∃ i h z b d, j < i ∧ i < t ∧ MadeAt ms i h z b d ∧ d.writes = true ∧ d.place = q
 
+/-- Only an edit above the selected path needs to be attributed to
+the member. Edits at the path itself may replace its entire value. -/
+theorem shortest_protects {d : Access} {p : Place}
+    (shortest : ∀ i h v b e, CoveringWrite ms j t n y a i h v b e →
+      d.place.path.length ≤ e.place.path.length)
+    (selected : p.covers d.place = true) (hit : d.place.covers a.place = true)
+    (member : ∀ i h v b e, j < i → i < t → MadeAt ms i h v b e → e.writes = true →
+      e.place.covers a.place = true → ¬ OwnRelease (ms i) v e ∧ y <+: v)
+    {q : Place} {value : Option Held} (put : PriorPut ms j t q value) : Protected q p := by
+  obtain ⟨i, h, v, b, e, early, prior, made, written, rfl⟩ := put
+  apply protect
+  intro above
+  have cover := ov_covers_trans above (ov_covers_trans selected hit)
+  obtain ⟨program, below⟩ := member i h v b e early prior made written cover
+  exact Nat.le_trans (ov_covers_iff.mp selected).2.length_le
+    (shortest i h v b e ⟨early, .inl prior, made, written, program, below, cover⟩)
+
+theorem live_type_along {T : Type} {c : Started SiteCode} {env : Env} {p : Nat}
+    {rootTy : Machine SourcePt → Root → Option T}
+    {declared : Machine SourcePt → Root → T → Prop} {r : Root} {ty : T}
+    (live : LiveRootTypes c env rootTy declared) (run : RunTo c env ms p)
+    (jt : j ≤ t) (tp : t ≤ p) (active : ∀ i, j ≤ i → i ≤ t → r.inLifetime (ms i))
+    (read : rootTy (ms j) r = some ty) : rootTy (ms t) r = some ty := by
+  induction t with
+  | zero =>
+    have eq : j = 0 := by omega
+    exact eq ▸ read
+  | succ t ih =>
+    by_cases prior : j ≤ t
+    · have lt : t < p := tp
+      have reach := reaches_unordered (run.started (Nat.le_of_lt lt))
+      obtain ⟨s, step⟩ := run.2 t lt
+      have took := openOrdersAllowEveryStep _ _ c env _ _ s step
+      have old := active t prior (Nat.le_succ _)
+      have now := active _ jt (Nat.le_refl _)
+      have before := ih prior (Nat.le_of_lt lt) fun i a b => active i a (Nat.le.step b)
+      exact (live.reads _ (reach.tail took) r ty now).mpr
+        (live.survives _ _ s reach took r old now ty ((live.reads _ reach r ty old).mp before))
+    · have eq : j = t + 1 := by omega
+      exact eq ▸ read
+
 theorem prior_edits {c : Started SiteCode} {env : Env} {p : Nat} {r : Root}
     (run : RunTo c env ms p) (jt : j < t) (lt : t < p)
     (active : ∀ act name, r = .binding act name →
@@ -144,6 +185,8 @@ theorem protected_type {A : Place → Option Held → Prop} {v v' : Owned} {want
     exact .inr ⟨word, base, i, storage, path, bound, keeps.symm.trans at_, elem, plain⟩
 
 #print axioms shortest_write
+#print axioms shortest_protects
+#print axioms live_type_along
 #print axioms protected_type
 
 end Kernel.CallProof
