@@ -2,7 +2,10 @@ import Whitefoot.ConcurrencyProof.PlainPoints
 import Whitefoot.DescribeProof.CallerRecords
 import Whitefoot.DescribeStatements
 import Whitefoot.OwnProofs.CountedRuns
-import Whitefoot.SafetyProof
+import Whitefoot.SafetyProof.Calls
+import Whitefoot.SafetyProof.States
+import Whitefoot.SafetyProof.Contexts
+import Whitefoot.SafetyProof.Rows
 
 /-!
 # What an executed prefix gives the description of its newest machine
@@ -19,11 +22,12 @@ The premises of a description are of two kinds.
   before one that lands is of this kind (`LandsAt.before`).
 
 `LandsAt.launchFree` says that no executed row began an overlap site. It follows
-from the arrival (`launchFree_of_arrived`), since realization excludes a launch
-whether or not the members then overlap (`PlainPoints.launchFreeAt_of_rows`). So
-these premises hold up to and including the first machine at which a site would be
-launched and of no machine after it (`arrived_no_launch`). The ownership of the
-machines after a launch is #1890's.
+from the arrival (`launchFree_of_arrived`): chapter 7's results are read here over
+the machine's own steps (`Realized.run`), and a row of that run that begins a site
+realizes no node (`launchFreeAt_of_rows`), whether or not the members then overlap.
+So these premises hold up to and including the first machine at which a site would
+be launched and of no machine after it (`arrived_no_launch`). Chapter 7 speaks of
+members run in order as well (`MemberConclusions.lean`); #2253 describes them here.
 
 The old premises give the new ones at every reachable machine
 (`DescribePremises.runsAt`).
@@ -31,7 +35,7 @@ The old premises give the new ones at every reachable machine
 
 namespace Kernel
 
-open DescribeProof ReadyArrivalsProof
+open DescribeProof ReadyArrivalsProof Realized
 
 variable {R : Reader}
 
@@ -89,6 +93,7 @@ structure StaticPremises (w : Witness R) (permits : HostPermits) (src : SourcePr
   rows : StaticRows w src start received
   callsRead : letI := R.bodyTypes src; ∃ tyOf : R.BodyTy → (R.setting src).Ty,
     CallReading (R.source src) (R.stateParams src) tyOf (R.functions src)
+  suppliedRead : SuppliedReading w src env start received
   paths : letI := R.bodyTypes src; PathsResolveByStep (R.functions src) (w.realization src)
   summaries : letI := R.bodyTypes src; ∀ f ∈ R.functions src, f.boundary.NamesNoSummary
   callees : CalleesNamed w src
@@ -97,6 +102,9 @@ structure StaticPremises (w : Witness R) (permits : HostPermits) (src : SourcePr
   entryReads : EntryReadsApart w src start received
   writes : WriteActsListed ((R.symbolic src).transfers (R.derives src)) w.nodeOf.node (R.bodies src)
     (writtenPaths (R.functions src) (R.nodeStates src) w.views)
+  tableOperands : TableOperandsListed ((R.symbolic src).calls (R.derives src))
+  tablePaths : TablePathsListed ((R.symbolic src).calls (R.derives src)) (R.source src).fns w.nodeOf.node
+    (R.functions src) (R.nodeStates src) w.views
   callWrites : CallWritesListed ((R.symbolic src).calls (R.derives src)) w.nodeOf.node
     (contributedPaths (R.functions src) (R.nodeStates src) w.views)
   regions : letI := R.bodyTypes src
@@ -135,12 +143,15 @@ theorem DescribePremises.static (h : DescribePremises w permits src env start re
   contexts := ⟨h.contexts.sites, h.contexts.names⟩
   rows := ⟨h.rows.references, h.rows.parameterRuns, h.rows.texts, h.rows.once⟩
   callsRead := h.callsRead
+  suppliedRead := h.suppliedRead
   paths := h.paths
   summaries := h.summaries
   callees := h.callees
   typed := h.typed
   entryReads := h.entryReads
   writes := h.writes
+  tableOperands := h.tableOperands
+  tablePaths := h.tablePaths
   callWrites := h.callWrites
   regions := h.regions
   ends := h.ends
@@ -197,34 +208,37 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 /-- What the steps to `m` give at `m`: each row stepped from on a way there realizes
 its node and has the facts and answers of a source, both invariants hold
 throughout, and the bodies entered at `m` have a first node. Nothing is said of the
-row of `m`. -/
+row of `m`. Chapter 7's facts are those of the machine's own run (`run`). -/
 structure Landed (R : Realized C P Ty) (m : Machine P) : Prop where
-  arrived : R.Arrived m
-  past : R.Before R.SourceFacts m
-  runs : ∀ u, UpTo R.code R.env m u → R.AgreedRun u
-  nodes : R.EntryNodes m
+  arrived : R.run.Arrived m
+  past : R.run.Before R.run.SourceFacts m
+  runs : ∀ u, UpTo R.code R.env m u → R.run.AgreedRun u
+  nodes : R.run.EntryNodes m
   live : m.statementsLive
 
 namespace Landed
 
 variable {R : Realized C P Ty} {m m' u : Machine P} {src : StepSource}
 
-theorem reaches (h : R.Landed m) : Reaches R.code R.env (Machine.start R.code) m := h.arrived.2.2.1
+theorem reaches (h : R.Landed m) : Reaches R.code R.env (Machine.start R.code) m := run_at.mp h.arrived.2.2.1
 
-theorem run (h : R.Landed m) : R.AgreedRun m := h.runs m (.inr ⟨trivial, rfl⟩)
+theorem run (h : R.Landed m) : R.run.AgreedRun m := h.runs m (.inr ⟨trivial, rfl⟩)
 
 /-- A machine stepped from is a source of chapter 7's. -/
-theorem source (h : R.Landed m) (before : StrictlyBefore R.code R.env m u) : R.Reached u := by
+theorem source (h : R.Landed m) (before : StrictlyBefore R.code R.env m u) : R.run.Reached u := by
   obtain ⟨start, v, src, step, rest⟩ := before
-  have bare := Realized.ReachedOver.passed h.arrived start step rest
-  exact ⟨bare.1, h.past u v src start step rest, bare.2.2.1, bare.2.2.2.1,
-    fun x y src' reach step' later => h.past x y src' reach step' (later.trans (.step _ _ _ src step rest)),
+  have here : R.run.At u := run_at.mpr start
+  have goes : R.run.Goes u src v := step
+  have path : R.run.Passes v m := run_passes.mpr rest
+  have bare := SeqRun.ReachedOver.passed h.arrived here goes path
+  exact ⟨bare.1, h.past u v src here goes path, bare.2.2.1, bare.2.2.2.1,
+    fun x y src' reach step' later => h.past x y src' reach step' (SeqRun.Passes.trans later (.step _ _ _ src goes path)),
     bare.2.2.2.2.2⟩
 
 /-- A source at which the invariants hold throughout lands. -/
-theorem of_reached (reached : R.Reached m) (runs : ∀ u, UpTo R.code R.env m u → R.AgreedRun u) : R.Landed m :=
-  ⟨Realized.ReachedOver.arrived reached, reached.2.2.2.2.1, runs, Realized.ReachedWith.entryNodes reached,
-    Realized.ReachedWith.statementsLive reached⟩
+theorem of_reached (reached : R.run.Reached m) (runs : ∀ u, UpTo R.code R.env m u → R.run.AgreedRun u) : R.Landed m :=
+  ⟨SeqRun.ReachedOver.arrived reached, reached.2.2.2.2.1, runs, SeqRun.ReachedWith.entryNodes reached,
+    SeqRun.ReachedWith.statementsLive reached⟩
 
 /-- A machine stepped from landed before. -/
 theorem before (h : R.Landed m) (before : StrictlyBefore R.code R.env m u) : R.Landed u :=
@@ -239,13 +253,13 @@ theorem upTo (h : R.Landed m) (at_ : UpTo R.code R.env m u) : R.Landed u := by
 
 /-- The step to the machine, from a source on a way there. -/
 theorem edge (h : R.Landed m) (reach : Reaches R.code R.env (Machine.start R.code) u)
-    (step : stepAt R.code R.env u src = some m) : R.Edge u src m :=
-  ⟨capturesKept_of_realizes h.arrived.1 ⟨reach, step, .refl _⟩, h.arrived, h.nodes, h.live⟩
+    (step : stepAt R.code R.env u src = some m) : R.run.Edge u src m :=
+  ⟨Kernel.capturesKept_of_realizes h.arrived.1 ⟨run_at.mpr reach, step, .refl _⟩, h.arrived, h.nodes, h.live⟩
 
 /-- What a step of an execution to a landed machine gives of its source. -/
 theorem back (h : R.Landed m) (reach : Reaches R.code R.env (Machine.start R.code) u)
     (step : stepAt R.code R.env u src = some m) :
-    R.Landed u ∧ R.Reached u ∧ R.AgreedRun u ∧ R.Edge u src m :=
+    R.Landed u ∧ R.run.Reached u ∧ R.run.AgreedRun u ∧ R.run.Edge u src m :=
   ⟨h.before ⟨reach, m, src, step, .refl _⟩, h.source ⟨reach, m, src, step, .refl _⟩, h.runs u (.inl ⟨reach, m, src, step, .refl _⟩),
     h.edge reach step⟩
 
@@ -253,11 +267,11 @@ theorem back (h : R.Landed m) (reach : Reaches R.code R.env (Machine.start R.cod
 other source of a step to `n` is one too. The invariants hold at `n` by the step's
 edge, whose entry nodes are asked of the bodies entered and not of the row of
 `n`. -/
-theorem step {n : Machine P} (reached : R.Reached m) (runs : ∀ u, UpTo R.code R.env m u → R.AgreedRun u)
-    (edge : R.Edge m src n) (step : stepAt R.code R.env m src = some n)
+theorem step {n : Machine P} (reached : R.run.Reached m) (runs : ∀ u, UpTo R.code R.env m u → R.run.AgreedRun u)
+    (edge : R.run.Edge m src n) (step : stepAt R.code R.env m src = some n)
     (others : ∀ u src', Reaches R.code R.env (Machine.start R.code) u → stepAt R.code R.env u src' = some n →
-      R.Landed u ∧ R.Reached u) : R.Landed n := by
-  have run : R.AgreedRun n := agreedRun_step returnAgrees R m n src reached edge (runs m (.inr ⟨trivial, rfl⟩)) step
+      R.Landed u ∧ R.run.Reached u) : R.Landed n := by
+  have run : R.run.AgreedRun n := agreedRun_step returnAgrees R.run m n src reached edge (runs m (.inr ⟨trivial, rfl⟩)) step
   have split : ∀ u, StrictlyBefore R.code R.env n u → ∃ v src', Reaches R.code R.env (Machine.start R.code) v ∧
       stepAt R.code R.env v src' = some n ∧ Reaches R.code R.env u v := by
     rintro u ⟨start, v, src', first, rest⟩
@@ -266,8 +280,8 @@ theorem step {n : Machine P} (reached : R.Reached m) (runs : ∀ u, UpTo R.code 
     · have whole : Reaches R.code R.env u x := .step _ _ _ src' first path
       exact ⟨x, y, start.trans whole, last, whole⟩
   refine ⟨edge.arrived, fun u v src' start first rest => ?_, fun u at_ => ?_, edge.entries, edge.live⟩
-  · obtain ⟨x, y, reach, last, path⟩ := split u ⟨start, v, src', first, rest⟩
-    exact (Realized.ReachedWith.earlier (others x y reach last).2 start path).2.1
+  · obtain ⟨x, y, reach, last, path⟩ := split u ⟨run_at.mp start, v, src', first, run_passes.mp rest⟩
+    exact (SeqRun.ReachedWith.earlier (others x y reach last).2 start (run_passes.mpr path)).2.1
   · rcases at_ with before | ⟨_, rfl⟩
     · obtain ⟨x, y, reach, last, path⟩ := split u before
       exact (others x y reach last).1.runs u (.of_path before.1 path)
@@ -277,18 +291,28 @@ end Landed
 
 end Realized
 
+/-- A machine whose rows realize their nodes over its own run begins no site. -/
+theorem launchFreeAt_of_rows {Ty : Type} [DecidableEq Ty] {Q : Realized (Started SiteCode) SourcePt Ty}
+    {m : Machine SourcePt} (rows : Q.run.rowsRealizeAt m) : PlainPoints.LaunchFreeAt Q.code Q.env m := by
+  intro s st f store events members cells next run row
+  obtain ⟨fn, j, _, step, _⟩ := rows s st f (run_running.mpr run)
+  have step : stepRealizes Q.tc (Q.val m f) Q.prog Q.nodeOf Q.pr fn j m.store f.act (rowStoreBefore Q.code m st f)
+      st.frames (execRow st.reach (Code.rowAt Q.code f.point f.act) m.store []) = true := step
+  rw [row] at step
+  exact PlainPoints.overlap_unrealized step
+
 /-- An arrival is before every launch: no executed row on a way there began an
 overlap site. -/
 theorem launchFree_of_arrived {Ty : Type} [DecidableEq Ty] {Q : Realized (Started SiteCode) SourcePt Ty}
-    {m : Machine SourcePt} (h : Q.Arrived m) : PlainPoints.LaunchFree Q.code Q.env m := by
+    {m : Machine SourcePt} (h : Q.run.Arrived m) : PlainPoints.LaunchFree Q.code Q.env m := by
   intro u before
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, steps, _⟩ := h.1
-  exact PlainPoints.launchFreeAt_of_rows (steps u (.inl before))
+  exact launchFreeAt_of_rows (steps u (.inl (run_strictlyBefore.mpr before)))
 
 /-- So no arrival holds after a machine where a launch stood ready. -/
 theorem arrived_no_launch {Ty : Type} [DecidableEq Ty] {Q : Realized (Started SiteCode) SourcePt Ty}
     {m u : Machine SourcePt} (before : StrictlyBefore Q.code Q.env m u) (launch : ¬ PlainPoints.LaunchFreeAt Q.code Q.env u) :
-    ¬ Q.Arrived m :=
+    ¬ Q.run.Arrived m :=
   fun h => launch (launchFree_of_arrived h u before)
 
 /-- What the code and its reader give of the accesses a row or a guard attempts,
@@ -296,8 +320,8 @@ whether or not it goes on (part L2, #1225). It is a premise beside the evidence 
 a prefix, and only what a machine's own row does next asks it: no arrival does. -/
 structure AttemptsMatch (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart)
     (received : start.Formed) : Prop where
-  attempts : RowsAttemptTheirNode (w.realized src env start received)
-  headers : HeadersMatchTheirStatements (w.realized src env start received)
+  attempts : (w.realized src env start received).run.RowsAttemptTheirNode
+  headers : (w.realized src env start received).run.HeadersMatchTheirStatements
 
 /-! ## The premises at one machine -/
 
@@ -312,13 +336,13 @@ structure LandsAt (w : Witness R) (permits : HostPermits) (src : SourceProgram) 
   counted : ∀ u, UpTo (R.started src start received) env m u → ∀ p h, u.store.get? p = some h → h.counted
   /-- The handles were counted where the execution went on. -/
   count : ∀ u, UpTo (R.started src start received) env m u → u.ended = none →
-    StrandCount.Count (w.realized src env start received) (fun _ => 0) u
+    StrandCount.Count (w.realized src env start received).run (fun _ => 0) u
 
 /-- What holds at a machine whose row was executed as its node has it. -/
 structure RunsAt (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env)
     (start : EntryStart) (received : start.Formed) (m : Machine SourcePt) : Prop extends
     LandsAt w permits src env start received m where
-  source : (w.realized src env start received).Reached m
+  source : (w.realized src env start received).run.Reached m
 
 variable {m n u : Machine SourcePt} {prior later : List (Machine SourcePt)}
 
@@ -330,7 +354,7 @@ theorem static (h : LandsAt w permits src env start received m) :
 theorem reaches (h : LandsAt w permits src env start received m) :
     Reaches (R.started src start received) env (Machine.start (R.started src start received)) m := h.landed.reaches
 
-theorem run (h : LandsAt w permits src env start received m) : (w.realized src env start received).AgreedRun m :=
+theorem run (h : LandsAt w permits src env start received m) : (w.realized src env start received).run.AgreedRun m :=
   h.landed.run
 
 /-- The row of a machine stepped from before was executed. -/
@@ -372,7 +396,7 @@ theorem suffix (h : LandsAt w permits src env start received m)
 theorem edge (h : LandsAt w permits src env start received m) {by_ : StepSource}
     (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) u)
     (step : stepAt (R.started src start received) env u by_ = some m) :
-    (w.realized src env start received).Edge u by_ m := h.landed.edge reach step
+    (w.realized src env start received).run.Edge u by_ m := h.landed.edge reach step
 
 theorem countedAt (h : LandsAt w permits src env start received m) : ∀ p v, m.store.get? p = some v → v.counted :=
   h.counted m (.inr ⟨trivial, rfl⟩)
@@ -382,7 +406,7 @@ end LandsAt
 namespace RunsAt
 
 theorem owned (h : RunsAt w permits src env start received m) :
-    (w.realized src env start received).Reached m ∧ (w.realized src env start received).AgreedRun m :=
+    (w.realized src env start received).run.Reached m ∧ (w.realized src env start received).run.AgreedRun m :=
   ⟨h.source, h.landed.run⟩
 
 theorem suffix (h : RunsAt w permits src env start received m)
@@ -397,9 +421,14 @@ theorem suffix (h : RunsAt w permits src env start received m)
 theorem noLaunch (h : RunsAt w permits src env start received m) :
     PlainPoints.LaunchFreeAt (R.started src start received) env m := by
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, steps, _⟩ := h.source.1
-  exact PlainPoints.launchFreeAt_of_rows (steps m (.inr ⟨trivial, rfl⟩))
+  exact launchFreeAt_of_rows (steps m (.inr ⟨trivial, rfl⟩))
 
 end RunsAt
+
+/-- An execution of a described program runs no member. -/
+theorem DescribePremises.memberFree (h : DescribePremises w permits src env start received) :
+    (w.realized src env start received).MemberFree :=
+  Kernel.memberFree h.accepts h.contexts.sites h.rows.texts h.rows.once h.unlaunched
 
 /-- The old premises: every reachable machine executes its next row as its node
 has it. -/
@@ -408,7 +437,8 @@ theorem DescribePremises.runsAt (h : DescribePremises w permits src env start re
     (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m) :
     RunsAt w permits src env start received m := by
   have real := codeRealizes h.accepts h.ownership free
-  have all := reached_of_realizes (R := w.realized src env start received) real (h.ownership.holds free)
+  have plain := h.memberFree
+  have all := reached_of_realizes (R := w.realized src env start received) plain real (h.ownership.holds free)
     h.ownership.constants (h.ownership.handles free) (h.ownership.quiet free) (h.ownership.walks free)
     (h.ownership.starts free) h.ownership.waits (h.ownership.contents free) (h.ownership.types free)
     h.ownership.literals
@@ -419,15 +449,16 @@ theorem DescribePremises.runsAt (h : DescribePremises w permits src env start re
     Realized.Landed.of_reached (all m reach).1 fun u at_ => (all u (reached u at_)).2.2.1
   refine ⟨⟨h.static, launchFree_of_arrived landed.arrived, landed,
     fun u at_ => h.ownership.counted free u (reached u at_), fun u at_ live => ?_⟩, (all m reach).1⟩
-  refine (CountSteps.counted (h.ownership.handles free) (h.ownership.quiet free) (h.ownership.walks free)
-    (h.ownership.starts free) (all u (reached u at_)).1 (all u (reached u at_)).2.2.1).resolve_right fun ended => ?_
+  refine (CountSteps.counted (run_rowsKeepHandles plain (h.ownership.handles free))
+    (run_hostValues plain (h.ownership.quiet free)) (run_exits plain (h.ownership.walks free))
+    (run_starts plain (h.ownership.starts free)) (all u (reached u at_)).1 (all u (reached u at_)).2.2.1).resolve_right fun ended => ?_
   have ended := ended.1
   rw [live] at ended
   cases ended
 
 theorem DescribePremises.tries (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env) : AttemptsMatch w src env start received :=
-  ⟨h.ownership.attempts free, h.ownership.headers free⟩
+  ⟨run_attempts h.memberFree (h.ownership.attempts free), run_headers h.memberFree (h.ownership.headers free)⟩
 
 theorem DescribePremises.lands (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)

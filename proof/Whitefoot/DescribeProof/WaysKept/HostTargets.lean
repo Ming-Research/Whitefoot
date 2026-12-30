@@ -84,7 +84,7 @@ theorem host_off_hole (h : DescribePremises w permits src env start received)
   refine HostPlaces.with_call (dest := dest) (writes := writes) (name := fn) (args := args)
     (waits := waits) (n := next) (evs := events) (store := store)
     (Q := fun _ _ _ _ u => u.get? dest = none → dest.overlaps p = false)
-    ?_ owned run ⟨reach, going, found, idle, mode, rest, stack⟩ stack row.row hole
+    ?_ owned run ⟨⟨owned.2.2.1, rfl, Realized.run_calm⟩, going, found, idle, mode, rest, stack⟩ stack row.row hole
   intro d _ call empty
   rw [call.written] at listed
   obtain ⟨y, mem, eq⟩ := List.mem_map.mp listed
@@ -113,7 +113,7 @@ theorem host_filled (h : DescribePremises w permits src env start received)
   refine HostPlaces.with_call (dest := dest) (writes := writes) (name := fn) (args := args)
     (waits := waits) (n := next) (evs := events) (store := store)
     (Q := fun _ _ _ _ u => ∃ v, u.get? p = some (.owned v))
-    ?_ owned run ⟨reach, going, found, idle, mode, rest, stack⟩ stack row.row
+    ?_ owned run ⟨⟨owned.2.2.1, rfl, Realized.run_calm⟩, going, found, idle, mode, rest, stack⟩ stack row.row
   intro d _ call
   rw [call.written] at listed
   obtain ⟨y, mem, eq⟩ := List.mem_map.mp listed
@@ -136,7 +136,7 @@ theorem host_apart (h : DescribePremises w permits src env start received)
   exact HostPlaces.with_call (dest := dest) (writes := writes) (name := fn) (args := args)
     (waits := waits) (n := next) (evs := events) (store := store)
     (Q := fun _ _ _ _ _ => writes.Pairwise fun a b => a.overlaps b = false)
-    (fun _ _ call => call.apart) owned run ⟨reach, going, found, idle, mode, rest, stack⟩ stack row.row
+    (fun _ _ call => call.apart) owned run ⟨⟨owned.2.2.1, rfl, Realized.run_calm⟩, going, found, idle, mode, rest, stack⟩ stack row.row
 
 theorem host_signature (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
@@ -156,7 +156,7 @@ theorem host_signature (h : DescribePremises w permits src env start received)
   unfold instanceAt at instance_
   obtain ⟨token, _, resolved⟩ := Option.bind_eq_some_iff.mp instance_
   obtain ⟨sig', ty', written', d, found, _, agrees⟩ := h.declarations f.name token.start target resolved
-  obtain ⟨name, _, whole, _⟩ := agrees.host fn ws ends kind
+  obtain ⟨name, _, _, whole, _⟩ := agrees.host fn ws ends kind
   rw [← name, declared] at found
   cases found
   rw [name]

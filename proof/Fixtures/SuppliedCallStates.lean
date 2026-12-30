@@ -37,6 +37,7 @@ private def u8 : Ty := .int 8 false
 private def u64 : Ty := .int 64 false
 def ownTy (n : String) : Ty := .named (.program Kernel.bundleModule n) [] [] []
 def slots1 : Ty := Ty.prelude "Slots" [u8] [.lit 1]
+def slots2 : Ty := Ty.prelude "Slots" [u8] [.lit 2]
 def boxed (t : Ty) : Ty := Ty.prelude "Box" [t]
 def shared (t : Ty) : Ty := Ty.prelude "Shared" [t]
 def optional (t : Ty) : Ty := Ty.prelude "Option" [t]
@@ -61,10 +62,15 @@ structure Prog where
   declaredAs : List (String × String) := []
   /-- The parameters each source function writes through, as its row says. -/
   through : List (String × List String) := []
+  /-- Source reads through reference parameters, distinct from writes. -/
+  reads : List (String × List (String × RowRegion)) := []
   /-- Source writes limited to parts of a parameter. -/
   parts : List (String × List (String × RowRegion)) := []
   /-- Layout information for source operations such as reading a measure. -/
   typed : RowParams → RowParams := id
+  /-- The types whose spelling `Prog.tyOf` does not have, and those of constructions, each
+  by its callee as written. -/
+  spelled : List (String × Ty) := []
 
 def Prog.linked (p : Prog) : Option Linked :=
   link p.text p.picks p.handles p.env (typed := p.typed) (own := p.own)
@@ -77,30 +83,28 @@ def host? (name : String) : Option (Fn Ty RelClause) := hostFns.find? (·.name =
 
 /-- The entries of an instance's row of one category, by their regions. -/
 def regions (app : Specialization) (keep : Cat → Bool) : List (String × RowRegion) :=
-  let row := (app.fn.boundary.row.filter fun e => keep e.cat).map fun e => { e with cat := .writes }
-  (({ app with fn := { app.fn with boundary := { app.fn.boundary with row } } } : Specialization).writes).getD []
+  (regionsOf app.fn.boundary.row keep).getD []
 
 def Prog.rows (p : Prog) (keep : Cat → Bool) (name : String) : List (String × RowRegion) :=
   match p.spec? name, host? name with
   | some app, _ => regions app keep
   | _, some fn => (fn.boundary.row.filter fun e => keep e.cat).map fun e => (e.root, { path := [] })
-  | _, _ => if keep .writes then
+  | _, _ =>
+    (if keep .reads then (p.reads.lookup name).getD [] else []) ++
+    (if keep .writes then
       ((p.through.lookup name).getD []).map (fun x => (x, { path := [] })) ++ (p.parts.lookup name).getD []
-    else []
+    else [])
 
 def Prog.input (p : Prog) : ChapterInput where
+  symbolicLayout := ChapterSettingCases.input.symbolicLayout
   inv := Inventory.of p.own
   order := {}
   consts _ := none
-  rowPaths f x := (p.rows (fun _ => true) f).filterMap fun (r, w) => if r == x then some w else none
+  rowPaths f x := (p.rows (· == .reads) f).filterMap fun (r, w) => if r == x then some w else none
   rowWrites := p.rows (· == .writes)
   rowOp f := (p.spec? f).bind fun app =>
     if (StateCounter.CallValues.records.lookup app.fn.name).isSome then some app.fn.name else none
-  rowStored op os := do
-    guard (os.all fun o => ({ ChapterSettingCases.input with inv := Inventory.of p.own } : ChapterInput).typed o.2 o.1)
-    let (row, _) ← StateCounter.CallValues.records.lookup op
-    let r ← row.eval Layouts.machine (← os.mapM fun o => MT.ownedTy? o.1) (os.map (·.2))
-    some (r.windows, r.result)
+  constructed _ _ := none
   rowRefs f := ((p.spec? f).map fun app =>
     app.fn.boundary.params.zipIdx.filterMap fun (x, i) => if x.mode == .owned then none else some (x.name, i)).getD []
   component f := [f]
@@ -120,7 +124,11 @@ def Prog.setting (p : Prog) : StateSetting := p.input.chapterSetting
 def Prog.tyOf (p : Prog) (ts : List String) : Option Ty :=
   let known : List (String × Ty) :=
     [("u8", u8), ("u64", u64), ("unit", .unit), ("Bool", Ty.bool), ("Box<u8>", boxed u8), ("Slots<u8,1>", slots1),
-     ("Slots<u64,4>", Ty.prelude "Slots" [u64] [.lit 4]), ("Shared<u8>", shared u8), ("Result<u8,u8>", Ty.prelude "Result" [u8, u8])] ++ p.own.map fun (n, _) => (n, ownTy n)
+     ("Slots<u8,2>", slots2),
+     ("Slots<u64,2>", Ty.prelude "Slots" [u64] [.lit 2]),
+     ("Slots<u64,4>", Ty.prelude "Slots" [u64] [.lit 4]),
+     ("Shared<u8>", shared u8), ("Result<u8,u8>", Ty.prelude "Result" [u8, u8])] ++ p.spelled ++
+      p.own.map fun (n, _) => (n, ownTy n)
   (known.lookup (String.join ts)).orElse fun _ =>
     if ts.contains "::" then some (.named (.host (String.join ts)) [] [] []) else none
 
@@ -186,6 +194,7 @@ def Prog.placeTy (p : Prog) (place : Tree) : Option MT :=
           | [.leaf _, .leaf f] =>
             if (p.input.measureCell t f.text).isSome then some (.owned u64)
             else (p.input.field t f.text).map (·.2)
+          | .leaf o :: _ :: rest => if o.text == "[" && !hasNode rest "range_tail" then p.input.element t else none
           | _ => none
   | _ => none
 

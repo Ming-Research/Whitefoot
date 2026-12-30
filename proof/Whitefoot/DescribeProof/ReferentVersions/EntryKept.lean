@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Forms.Taken
 import Whitefoot.DescribeProof.EntryArguments
 import Whitefoot.DescribeProof.KnownReferents.Proved
 import Whitefoot.DescribeProof.ReferencesSelect.JoinNames
@@ -106,12 +107,13 @@ theorem unplaced_kept {st : State σ} {acts : List (Act σ)} {a b : ArrivalAt σ
     (taken : ActsTaken σ st acts a b prior out) (some_ : ∃ v, out v) :
     (∃ v, prior v) ∧ b.entry = a.entry ∧
       ∀ r, (∀ act ∈ acts, FormsProof.placed act ≠ some r) → b.place r = a.place r := by
-  induction taken with
-  | nil => exact ⟨some_, rfl, fun _ _ => rfl⟩
-  | cons st act acts a a' a'' prior out here rest ih =>
-    obtain ⟨⟨w, from_⟩, entry', place'⟩ := ih some_
-    obtain ⟨v, holds, covers, _⟩ := FormsProof.fromAct_keeps from_
-    obtain ⟨batch, _, one⟩ := here v holds covers
+  induction acts generalizing st a prior with
+  | nil => cases taken; exact ⟨some_, rfl, fun _ _ => rfl⟩
+  | cons act acts ih =>
+    obtain ⟨mid, inputs, first, rest⟩ := FormsProof.taken_split [act] (ys := acts) taken
+    obtain ⟨⟨w, from_⟩, entry', place'⟩ := ih rest
+    obtain ⟨v, holds, covers, _⟩ := FormsProof.fromAct_keeps (FormsProof.from_one first w from_)
+    obtain ⟨batch, _, one⟩ := FormsProof.prepare_one first v holds covers
     obtain ⟨entry, _, place⟩ := FormsProof.act_keeps one
     refine ⟨⟨v, holds⟩, entry'.trans entry, fun r none_ => ?_⟩
     exact (place' r fun x hx => none_ x (List.mem_cons_of_mem _ hx)).trans (place r (none_ act List.mem_cons_self))
@@ -346,7 +348,7 @@ theorem traced_places (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts
       by rw [eq]; exact entry, entry⟩, fun g hg _ e he => ?_⟩
     obtain ⟨sig', entry', _⟩ := know.reads.entry g hg
     have names := KnownReferents.known_param know.reads hg entry' (EntryRows.entry_formed accepts know.reads hg entry') e he
-    rw [eq, places, EntryRows.parameter_place (ClauseReads.parameter_own know.reads hg names.1), act_]
+    rw [eq, places, EntryRows.parameter_place (FormsProof.params_own know.reads hg _ names.1).1, act_]
   | along ms p q a b before after earlier step run ih =>
     intro within
     obtain ⟨⟨m, prior, f, e, began⟩, places⟩ := ih within
@@ -409,7 +411,7 @@ theorem first_entered (h : DescribePremises w permits src env start received) (c
       have point := reach.1.2.2.2.2.2.2.2.2.2.1
       have same : (i, j) = (0, 0) := Option.some.inj (node.symm.trans point)
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj same
-      have checks := Realized.EntryChecks.of_realizes reach.1 (Or.inr ⟨trivial, rfl⟩)
+      have checks := SeqRun.EntryChecks.of_realizes reach.1 reach.2.2.1 (Or.inr ⟨trivial, rfl⟩)
       have bound := StartState.bindings checks code
       obtain ⟨v, one, two, _⟩ := entry_pair bound.names bound.copies param
       have stored := StartState.store_eq (P := SourcePt) (R.started src start received)
@@ -458,12 +460,16 @@ theorem first_entered (h : DescribePremises w permits src env start received) (c
       EntryCalls.row_begins h.accepts h.reads caller state (EntryRows.source_begins (ph := 0) caller enters row.ran)
     cases began with
     | call row stored valid =>
-      have bound := EntryRows.row_bound runs row (.inl ⟨_, _, rfl⟩)
+      have bound := EntryRows.row_bound runs row
+        (EntryRows.row_distinct runs covered described row (.inl ⟨_, _, rfl⟩)
+          (SiteCode.has_of_ran h.contexts.sites (Others.ready_plain runs row.ready) row.ran))
         (fun mem => Nat.lt_irrefl _ (bounds.number _ mem)) stored valid
       obtain ⟨name, at_, _⟩ := begins row (by exact fun no => no)
       exact finish row (.inl ⟨_, _, rfl⟩) ⟨name, at_⟩ rfl bound
     | start row stored valid =>
-      have bound := EntryRows.row_bound runs row (.inr ⟨_, _, _, rfl⟩)
+      have bound := EntryRows.row_bound runs row
+        (EntryRows.row_distinct runs covered described row (.inr ⟨_, _, _, rfl⟩)
+          (SiteCode.has_of_ran h.contexts.sites (Others.ready_plain runs row.ready) row.ran))
         (fun mem => Nat.lt_irrefl _ (bounds.child _ _ mem)) stored valid
       obtain ⟨name, at_, _⟩ := begins row (by exact fun no => no)
       exact finish row (.inr ⟨_, _, _, rfl⟩) ⟨name, at_⟩ rfl bound

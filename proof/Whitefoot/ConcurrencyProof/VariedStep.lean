@@ -80,7 +80,7 @@ theorem push (h : Vary mask V ks ls m n) (st : Strand P) :
   obtain ⟨t, rfl, al⟩ := h.out
   exact .of (t := t) rfl al
 
-theorem finish (h : Vary mask V ks ls m n) (v : Held) :
+theorem finish (h : Vary mask V ks ls m n) (v : List Held) :
     Vary mask V ks ls { m with ended := some v } { n with ended := some v } := by
   obtain ⟨t, rfl, al⟩ := h.out
   exact .of (t := t) rfl al

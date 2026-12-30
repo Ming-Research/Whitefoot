@@ -27,6 +27,8 @@ theorem chapterCells (I : ChapterInput) : SourceCells I.chapterSetting := by
   cases ty with
   | owned t =>
     unfold ChapterInput.measureFacts at hr
+    split at hr
+    case isFalse => cases hr
     cases h : I.measureCell (.owned t) m with
     | none => simp [h] at hr
     | some cell =>

@@ -22,14 +22,8 @@ def Act.ends (st : State σ) (v : SValuation) (a : ArrivalAt σ) : Act σ → Op
 
 /-- Whether an act gives a reference a name before a binding holds it. -/
 def Act.givesReference : Act σ → Bool
-  | .form .. | .formRange .. | .refPart .. | .slice .. | .atomic .. | .read .. => true
+  | .form .. | .formRange .. | .refPart .. | .slice .. | .entries .. | .atomic .. | .read .. => true
   | _ => false
-
-/-- The reference that an act takes a part of, or another run of. -/
-def Act.parent? : Act σ → Option String
-  | .slice _ _ ref .. | .refPart _ ref .. => some ref
-  | .formRange _ _ _ _ _ (.interval _ _ _ parent) _ => parent
-  | _ => none
 
 /-- The acts are taken from the arrival `a` in the state `st` to `b`, and none
 of them ends a reference that holds `h`. -/
@@ -65,7 +59,7 @@ inductive LiveReference (st : State σ) (a0 : ArrivalAt σ) (inputs : SValuation
       act.givesReference = true →
       (st.applyAll before).has ((st.applyAll (before ++ act :: since)).canon ref) = false →
       ((st.applyAll before).perform act).has ((st.applyAll (before ++ act :: since)).canon ref) = true →
-      (∀ parent, act.parent? = some parent → ∀ u, there u → CoversUnder σ (st.applyAll before) b u →
+      (∀ parent ∈ act.divides, ∀ u, there u → CoversUnder σ (st.applyAll before) b u →
         LiveReference st a0 inputs before b there u parent) →
       contentIn (evalAll σ v (st.applyAll (before ++ act :: since)))
         ((st.applyAll (before ++ act :: since)).canon ref) = some h →
@@ -94,6 +88,18 @@ program form such a reference, so this is false of some. The induction over held
 references takes it: the number is at no place that steps of types lead to. -/
 def Reader.NoLengthReferences (R : Reader) (src : SourceProgram) : Prop :=
   ∀ p S acts, (p, some S, acts) ∈ (R.symbolic src).transfers (R.derives src) → S.formsNoLength acts = true
+
+/-- An act that reaches entries from a map, as distinct from a run already passed in. -/
+def Act.selectsEntries {σ : StateSetting} : Act σ → Bool
+  | .entries .. => true
+  | _ => false
+
+/-- The held-reference induction uses steps of the map's type to reach each
+entry. Until the induction handles the selection act (#2257), it covers
+transfers without this formation. This is independent of borrowing a length. -/
+def Reader.NoEntrySelections (R : Reader) (src : SourceProgram) : Prop :=
+  ∀ p S acts, (p, some S, acts) ∈ (R.symbolic src).transfers (R.derives src) →
+    ∀ act ∈ acts, act.selectsEntries = false
 
 /-- What a reference holds refers to values of the type `ty` in the store: the
 part of `ReadUse.available` that says nothing of a path below it. -/
@@ -257,7 +263,7 @@ theorem KeepsWays.returned {R : Reader} {src : SourceProgram} {env : Env} {start
   exact ⟨target, there, fun z hz d over ne => tagAt_of_heads (heads z hz d over ne)⟩
 
 /-- Each execution keeps the ways to what its valid references select. The proof
-(`waysKept_of`, under `Reader.NoLengthReferences` pending #2268) is of the machine's own steps, from chapter 7's typing of the store,
+(`waysKept_of`, under `Reader.NoLengthReferences` and `Reader.NoEntrySelections` pending #2268 and #2257) is of the machine's own steps, from chapter 7's typing of the store,
 and takes no statement of what a row's acts are: those rest on
 `ReferencesSelect`, which takes this. -/
 def WaysKept : Prop :=
@@ -379,7 +385,7 @@ def SelectedTargetsKept : Prop :=
   StepStaysCovered → AcceptedCodeFormed → EveryDescribed KeepsTargets
 
 /-- `DescribeProof/HeldReferences/Proved.lean` proves it of a program with
-`Reader.NoLengthReferences`, from what an act leaves of the history (`historyAfter`) and `DescribePremises.validity`. What other activations leave
+`Reader.NoLengthReferences` and `Reader.NoEntrySelections`, from what an act leaves of the history (`historyAfter`) and `DescribePremises.validity`. What other activations leave
 of the ways to the targets is `KeepsWays`, which `WaysKept` gives. -/
 def ReferencesSelectSources : Prop :=
   StepStaysCovered → AcceptedCodeFormed → EveryDescribed KeepsWays → EveryDescribed SelectsSources
@@ -411,7 +417,7 @@ def TypesReferents (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
       (st.applyAll pre).placesKnown ver = true → ReferentThere (R.setting src) a1.store ty h
 
 /-- `DescribeProof/HeldReferences/Proved.lean` proves it of a program with
-`Reader.NoLengthReferences`, by the run that gives `ReferencesSelect`. That run finds the type of an argument in the entry's own capture, so
+`Reader.NoLengthReferences` and `Reader.NoEntrySelections`, by the run that gives `ReferencesSelect`. That run finds the type of an argument in the entry's own capture, so
 the proof uses neither `SourceRootsTyped` nor `ReferencesSelect`, which its users have. -/
 def ReferentsTyped : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →

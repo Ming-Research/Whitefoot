@@ -9,7 +9,8 @@ each step from a point that is asked for the check takes the acts of the edge
 and decides each clause of that statement. The steps are those at which the
 machine changes a place no act names: a hidden slot is taken or filled, a
 displaced value is kept for its release, an object or a context is made, a
-release is owed.
+release is owed. The other programs take a value whose parts the row goes on
+to bind, go round a loop and dispatch on a length.
 
 As in `StatementInstances.lean`, the acts are taken under the valuation of one
 arrival, which has the values of the names they make from the activation's next
@@ -296,5 +297,121 @@ def plain (from_ to_ : SPos × Nat) : Step :=
 -- Another handle in the place of the one it made is refused.
 #guard firstSteps [] "main" [0] 0 (store := other (binderName "cell" [0])) ==
   [some { plain ([0], 0) ([1], 0) with state := false, versions := false }]
+
+/-! ## The stages of a returned list -/
+
+/-- The acts without those that make a value of its own. -/
+def unmade {σ : StateSetting} (acts : List (Act σ)) : List (Act σ) :=
+  acts.filter fun
+    | .own _ _ => false
+    | _ => true
+
+def listed (from_ to_ : Nat) (full : List String) : Step :=
+  { from_ := ([3], from_), to_ := ([3], to_), full, owed := 0, covered := true, places := true, state := true
+    versions := true, slots := true }
+
+-- Each stage leaves its value in the slot of its place in the list, beside
+-- those of the stages before it. The first has a plain value, and the second
+-- makes a handle.
+#guard stepsOf handling gaveUp "give_up" [3] 21 == [some (listed 21 22 ["#list0"])]
+#guard stepsOf handling gaveUp "give_up" [3] 22 == [some (listed 22 17 ["#list0", "#list1"])]
+-- Another value in the slot a stage fills is refused, by the last clause alone,
+-- and so is the edge that does not make the handle.
+#guard stepsOf handling gaveUp "give_up" [3] 21 (store := other "#list0") ==
+  [some { listed 21 22 ["#list0"] with slots := false }]
+#guard stepsOf handling gaveUp "give_up" [3] 22 (store := other "#list1") ==
+  [some { listed 22 17 ["#list0", "#list1"] with slots := false }]
+#guard stepsOf handling gaveUp "give_up" [3] 22 (acts := unmade) ==
+  [some { listed 22 17 ["#list0", "#list1"] with slots := false }]
+
+/-! ## A match that takes its value, and a loop gone round -/
+
+/-- A match that moves its scrutinee, whose arm takes the payloads. -/
+def matched : String := program folderDecl ["  let k = 0_u64;", "  let o = make_ticket(first: 6_u64);", "  match move o {",
+  "    Blank() => {", "      set k = 1_u64;", "    }", "    Issued(serial: n, seat: w) => {", "      set k = n;", "    }", "  }",
+  "  let e = k;"]
+
+/-- A `for` of two rounds. -/
+def counted : String := program "" ["  let k = 0_u64;", "  for (i in 0_u64..2_u64) {", "    set k = i;", "  }", "  let e = k;"]
+
+def taken : Step := plain ([2], 0) ([2, 1, 0], 0)
+
+-- The row takes the scrutinee and binds its payloads.
+#guard stepsOf DeclaredPlaces.params matched "main" [2] 0 == [some taken]
+-- The edge that leaves the scrutinee its value is refused, and so is another
+-- value of a payload.
+#guard stepsOf DeclaredPlaces.params matched "main" [2] 0 (acts := unconsumed) ==
+  [some { taken with state := false, versions := false }]
+#guard stepsOf DeclaredPlaces.params matched "main" [2] 0 (store := other (binderName "n" [2, 1])) ==
+  [some { taken with state := false, versions := false }]
+
+/-- The steps from the loop's points of phases 0, 2 and 3. -/
+def round (acts : ∀ {σ : StateSetting}, List (Act σ) → List (Act σ) := id) (store : ActId → Store → Store := fun _ => id) :
+    List (List (Option Step)) :=
+  [0, 2, 3].map fun phase => stepsOf DeclaredPlaces.params counted "main" [1] phase acts store
+
+-- It is entered, goes into its body twice and out once, and ends two rounds.
+#guard round == [[some (plain ([1], 0) ([1], 2))],
+  [some (plain ([1], 2) ([1, 0, 0], 0)), some (plain ([1], 2) ([1, 0, 0], 0)), some (plain ([1], 2) ([1], 21))],
+  List.replicate 2 (some (plain ([1], 3) ([1], 2)))]
+-- A round whose edge does not write the counter is refused, and so is each step
+-- with another value of a binding that stays.
+#guard (round (acts := unwritten))[2]? ==
+  some (List.replicate 2 (some { plain ([1], 3) ([1], 2) with state := false, versions := false }))
+#guard (round (store := other (binderName "k" [0]))).all (·.all fun
+  | some s => !s.state && !s.versions && s.covered && s.places && s.slots
+  | none => false)
+
+/-! ## A match on a measure -/
+
+/-- A match on the length of an array a reference names, with an arm of a
+literal, and a value match on the array's own. -/
+def measuredThrough : String := program "" ["  let k = 0_u64;", "  let items = array_filled::<u64, 3>(value: 6_u64);",
+  "  let r = &items;", "  match r^.len {", "    3_u64 => {", "      set k = 1_u64;", "    }", "    else => {", "    }", "  }",
+  "  let n = match items.len {", "    3_u64 => {", "      give 5_u64;", "    }", "    else => {", "      give 6_u64;", "    }",
+  "  }", "  let m = match r^.len {", "    4_u64 => {", "      give 5_u64;", "    }", "    else => {", "      give 6_u64;",
+  "    }", "  }", "  let e = k;"]
+
+-- StatementInstances.takeAct has no case that executes measureAt or
+-- measureThrough. Check the edges' order and the result of execution separately.
+private def measuredArms (prm : RowParams) (text : String) (pos : SPos) : List Nat :=
+  (treeOf text).toList.flatMap fun tree =>
+    let src := readSource tree
+    (src.fn? "main").toList.flatMap fun fn =>
+      (symEdgesOf prm (declaredParams tree none) src fn { fn := "main", pos }).filterMap fun edge =>
+        let relevant := edge.acts.filter fun
+          | .measureAt .. | .measureThrough .. | .arm .. => true
+          | _ => false
+        match relevant with
+        | [.measureAt x _ _ "len", .arm y _ k _]
+        | [.measureThrough x _ _ "len", .arm y _ k _] => if x == y then some k else none
+        | _ => none
+
+#guard [[3], [4], [5]].all fun pos => measuredArms DeclaredPlaces.params measuredThrough pos == [0, 1]
+#guard endHolds measuredThrough "e" [6] 1
+#guard endHolds measuredThrough "n" [4] 5
+#guard endHolds measuredThrough "m" [5] 6
+
+-- A window stores its length, capacity and head in three distinct words,
+-- as in MissingStepsTesting. Reading the capacity would enter the other arm.
+private def windowMatch := program "struct Window {\n  a: u64;\n  b: u64;\n  c: u64;\n  cells: Array<u64, 3>;\n}\n\n"
+  ["  let v = array_filled::<u64, 3>(value: 1_u64);", "  let w = Window(a: 2_u64, b: 3_u64, c: 1_u64, cells: v);",
+   "  let n = match w.len {", "    2_u64 => {", "      give 5_u64;", "    }", "    else => {", "      give 6_u64;",
+   "    }", "  }", "  let e = n;"]
+
+private def windowParams (i : Nat) : RowParams :=
+  { DeclaredPlaces.params with
+    measure := fun _ s => if s.tokens.any (·.text == "len") then some (.word [i]) else none }
+
+private def windowGives (i : Nat) (expected : Int) : Bool :=
+  (treeOf windowMatch).any fun tree =>
+    (machines { source := readSource tree, params := windowParams i }).any fun m =>
+      match m.store.get? (Place.binding ([], 0) (binderName "e" [3])) with
+      | some (.owned (.int 64 false z)) => z == expected
+      | _ => false
+
+#guard measuredArms (windowParams 0) windowMatch [2] == [0, 1]
+#guard windowGives 0 5
+#guard windowGives 1 6
 
 end EdgesTaken

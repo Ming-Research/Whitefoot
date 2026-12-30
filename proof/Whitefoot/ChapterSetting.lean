@@ -5,6 +5,7 @@ import Whitefoot.StateSourceCode
 import Whitefoot.TypeProof.Segments
 import Whitefoot.Typing
 import Whitefoot.ValidityDigest
+import Whitefoot.WindowRecords
 
 /-!
 # The setting the chapters' own definitions give (parts L3 to L9)
@@ -145,10 +146,8 @@ def MeasureCell.bounded (cells : List MeasureCell) (cap : Option Nat) (n : Nat) 
   | .lenExact | .headBounded => if cells.contains .capConstant then (cap.map (min n)).getD n else n
   | _ => n
 
-/-- What a measure's cell states of its value in every state, for a type with
-a constant capacity (`MeasureCell.bounded`). What `MeasureCell.Bounds` states
-beside another measure of the value, a runtime capacity or the length of a
-page count, is left out (`LEAN-L8/1880.md`). -/
+/-- Consequences of the reading alone, including constant capacities.
+The bounds involving a second reading are given by `ChapterInput.measureLink`. -/
 def MeasureCell.facts (cells : List MeasureCell) (cap : Option Nat) (y : Term) : MeasureCell → List Rel
   | .lenConstant | .capConstant => (cap.map fun (c : Nat) => Rel.cmp .eq y (.lit 64 false c)).toList
   | .lenExact | .headBounded =>
@@ -178,6 +177,9 @@ def MeasureCell.admits (cells : List MeasureCell) (cap : Option Nat) (w : Owned)
 structure ChapterInput where
   /-- The declarations a type may name (L3). -/
   inv : Inventory
+  /-- One interpretation of the layouts of symbolic element types [OP-13].
+  A known layout always takes precedence. -/
+  symbolicLayout : Ty → Nat × Nat
   /-- The order in which a release takes a map's entries (L4). -/
   order : EntryOrder
   /-- The type of each named const and const generic, and the integer it folds
@@ -192,8 +194,8 @@ structure ChapterInput where
   rowWrites : String → List (String × RowRegion)
   /-- The operation table row a function is the record of (L5). -/
   rowOp : String → Option String
-  /-- What such a row gives its windows and its result (L5). -/
-  rowStored : String → List (MT × Owned) → Option (List Owned × Owned)
+  /-- A construction's value at its instance, including its type arguments. -/
+  constructed : String → List (MT × Owned) → Option Owned
   /-- The reference parameters of a row's record in order, each with its place
   among the operands (L6). -/
   rowRefs : String → List (String × Nat)
@@ -289,16 +291,40 @@ def measureCell : MT → String → Option MeasureCell
   | .owned t, m => (measuresOf I.inv t).find? (·.name == m)
   | _, _ => none
 
+/-- Symbolic measures use the same layout for each occurrence of an element
+type. Physical page selection continues to use the machine's cells. -/
+def measurePage (t : Ty) : Nat :=
+  let e := (elementType I.inv t).getD t
+  pageLength (strideCeiling ((layoutOf I.inv e).getD (I.symbolicLayout e)))
+
 def measureNat : MT → String → Owned → Option Nat
   | .owned t, m, w =>
     (I.measureCell (.owned t) m).bind fun c =>
-      c.read (measuresOf I.inv t) (constCapacityOf t) (I.cells.pageSize t) w
+      c.read (measuresOf I.inv t) (constCapacityOf t) (I.measurePage t) w
   | _, _, _ => none
+
+/-- An element storage row declares measures only with its element type.
+The same condition governs facts from a read and links to sibling reads. -/
+def measureReady (t : Ty) : Bool :=
+  !(rowOf I.inv t).parts.hasElements || (I.cells.elem t).isSome
 
 def measureFacts : MT → String → Term → List Rel
   | .owned t, m, y =>
-    ((I.measureCell (.owned t) m).map fun c => c.facts (measuresOf I.inv t) (constCapacityOf t) y).getD []
+    if I.measureReady t then
+      ((I.measureCell (.owned t) m).map fun c => c.facts (measuresOf I.inv t) (constCapacityOf t) y).getD []
+    else []
   | _, _, _ => []
+
+def measureLink : MT → String → MeasureLink
+  | .owned t, m =>
+    if I.measureReady t then
+      match I.measureCell (.owned t) m with
+      | some .lenExact | some .headBounded =>
+        if (measuresOf I.inv t).contains .capExact then .capacity else .none
+      | some .pageCount => .pages
+      | _ => .none
+    else .none
+  | _, _ => .none
 
 /-- Where a value keeps a measure. -/
 def measurePath (ty : MT) (m : String) : Option Path := (I.measureCell ty m).bind fun c => c.part.map ([·])
@@ -460,6 +486,28 @@ def typed (w : Owned) : MT → Bool
   | .owned t => fitsTy I.cells t w
   | _ => false
 
+/-- Each retained window has an element type for the slot operations of
+the state. Even an empty window needs one when growth makes new slots. -/
+def selectableWindows (row : WindowRow) (ts : List Ty) : Bool :=
+  (WindowRecords.windowRefs row.op).all fun ref =>
+    (ts[ref.2]?).any fun t =>
+      (if row.boxed then boxContent t else some t).any fun u => (I.element (.owned u)).isSome
+
+/-- The same window evaluator as the supplied record, on the operand types
+and values that the row admits. The state keeps the windows and the result. -/
+def storedWindow (row : WindowRow) (ts : List Ty) (vs : List Owned) : Option (List Owned × Owned) := do
+  guard ((row.admits ts).isSome && I.selectableWindows row ts)
+  let r ← row.eval Layouts.machine ts vs
+  return (r.windows, r.result)
+
+/-- The operation's answer at the state's operands. Construction instances
+supply their own type arguments and never leave a window behind. -/
+def rowStored (op : String) (os : List (MT × Owned)) : Option (List Owned × Owned) := do
+  guard (os.all fun x => I.typed x.2 x.1)
+  match windowRows.find? (·.op.spelling == op) with
+  | some row => I.storedWindow row (← os.mapM fun x => MT.ownedTy? x.1) (os.map (·.2))
+  | none => return ([], ← I.constructed op os)
+
 /-- An integer type's least and greatest value. -/
 def _root_.Kernel.MT.range : MT → Option (Int × Int)
   | .owned (.int bits signed) =>
@@ -505,8 +553,7 @@ def relSetting : RelSetting where
   slotsPath ty := if ty.isRun then [] else [Layout.slots]
   slot := I.slot
   hasMeasure
-    | .owned t, m => (I.measureCell (.owned t) m).isSome &&
-        (!(rowOf I.inv t).parts.hasElements || (I.cells.elem t).isSome)
+    | .owned t, m => (I.measureCell (.owned t) m).isSome && I.measureReady t
     | _, _ => false
   measure ty m w := (I.measureNat ty m w).map Int.ofNat
   History := ValidityDigest
@@ -543,6 +590,7 @@ def chapterSetting : StateSetting where
   commutes := exactRowCommutes
   apply r ws := (tableOperation (rowKeyParts r).1 (rowKeyParts r).2 ws).toOption
   measureFacts ty m _ y := I.measureFacts ty m y
+  measureLink := I.measureLink
   constBounds x := (I.consts x).bind fun (_, z) => z.map fun z => (z, z)
   rowPaths := I.rowPaths
   rowSlots := I.rowSlots

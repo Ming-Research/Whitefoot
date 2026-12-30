@@ -95,15 +95,14 @@ theorem version_held {S : State σ} {u : SValuation} {a : ArrivalAt σ} {A : Pla
     | ref _ _ => rfl
     | range _ _ _ => rfl
 
-theorem read_origin (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true) {name root : String} {path : SPath}
-    (formed : (Act.read name root path : Act σ).formedIn S = true) {u w : SValuation} {a b : ArrivalAt σ}
-    (cover : CoversUnder σ S a u) {A : Place → σ.Ty → Prop} (al : Alive σ S u a A)
-    (taken : ActTaken σ S u a b (.read name root path)) (output : ActOutput S (.read name root path) u w) :
+theorem read_source_version (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true) {name root : String} {path : SPath}
+    (formed : (Act.read name root path : Act σ).formedIn S = true) {u w : SValuation}
+    (output : ActOutput S (.read name root path) u w) :
     let T := S.perform (.read name root path)
     let x := T.canon name
     (T.has x = true ∧ T.isVal x = true) ∧ ∀ h t ty, contentIn (evalAll σ w T) x = some h → T.tyOf x = some t →
       σ.referent t = some ty → T.placesKnown x = true →
-      ∃ ver p, S.rootVer root = some ver ∧ a.place root = some p ∧ σ.refValid a.history p.root = true ∧
+      ∃ ver, S.rootVer root = some ver ∧
         contentIn (evalAll σ u S) ver = some h ∧ S.tyOf ver = some t ∧ S.placesKnown ver = true ∧
         T.targetsOf T.nodes.length x = T.targetsOf T.nodes.length ver := by
   dsimp only
@@ -121,7 +120,6 @@ theorem read_origin (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = tr
   change n.name = (S.perform (.read name root path)).canon name at named
   obtain ⟨q, wT'⟩ := perform_quiet laws wf _ formed rfl
   have wT := wT'.wellFormed
-  obtain ⟨_, _, _, holder, _⟩ := id taken
   rw [← named]
   refine ⟨⟨has_of_mem mem, isVal_iff.2 ⟨n, sv, node?_of_mem (wf_parts wT).1 mem, isVal⟩⟩, ?_⟩
   intro h t' ty' content typed ref known
@@ -164,19 +162,37 @@ theorem read_origin (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = tr
     rw [places] at known
     have knownS := (known_in wS wT q.adds.nodes hasV).symm.trans known
     have contentS := (content_kept wS wT q.adds.nodes output.1 hasV).symm.trans contentV
-    obtain ⟨_, refers, p, at_, held⟩ := version_held cover al hr ht ref knownS contentS
-    have valid : σ.refValid a.history p.root = true := by
-      simp only [holderValid, at_, Option.all_some, held] at holder
-      cases targets' : h.targets with
-      | none =>
-        rw [targets'] at refers
-        cases refers
-      | some _ =>
-        rw [targets'] at holder
-        exact holder
-    exact ⟨ver, p, hr, at_, valid, contentS, ht, knownS, targets⟩
+    exact ⟨ver, hr, contentS, ht, knownS, targets⟩
   · rw [unknown_of_silent wT mem (by rw [kind]; exact trivial)] at known
     cases known
+
+theorem read_origin (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true) {name root : String} {path : SPath}
+    (formed : (Act.read name root path : Act σ).formedIn S = true) {u w : SValuation} {a b : ArrivalAt σ}
+    (cover : CoversUnder σ S a u) {A : Place → σ.Ty → Prop} (al : Alive σ S u a A)
+    (taken : ActTaken σ S u a b (.read name root path)) (output : ActOutput S (.read name root path) u w) :
+    let T := S.perform (.read name root path)
+    let x := T.canon name
+    (T.has x = true ∧ T.isVal x = true) ∧ ∀ h t ty, contentIn (evalAll σ w T) x = some h → T.tyOf x = some t →
+      σ.referent t = some ty → T.placesKnown x = true →
+      ∃ ver p, S.rootVer root = some ver ∧ a.place root = some p ∧ σ.refValid a.history p.root = true ∧
+        contentIn (evalAll σ u S) ver = some h ∧ S.tyOf ver = some t ∧ S.placesKnown ver = true ∧
+        T.targetsOf T.nodes.length x = T.targetsOf T.nodes.length ver := by
+  obtain ⟨has, source⟩ := read_source_version laws wS formed output
+  refine ⟨has, ?_⟩
+  intro h t ty content typed ref known
+  obtain ⟨ver, hr, contentS, ht, knownS, targets⟩ := source h t ty content typed ref known
+  obtain ⟨_, _, _, holder, _⟩ := id taken
+  obtain ⟨_, refers, p, at_, held⟩ := version_held cover al hr ht ref knownS contentS
+  have valid : σ.refValid a.history p.root = true := by
+    simp only [holderValid, at_, Option.all_some, held] at holder
+    cases targets' : h.targets with
+    | none =>
+      rw [targets'] at refers
+      cases refers
+    | some _ =>
+      rw [targets'] at holder
+      exact holder
+  exact ⟨ver, p, hr, at_, valid, contentS, ht, knownS, targets⟩
 
 theorem named_read (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true) {name root : String} {path : SPath}
     (formed : (Act.read name root path : Act σ).formedIn S = true) {u w : SValuation} {a b : ArrivalAt σ}
@@ -413,6 +429,12 @@ theorem new_tracked (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = tr
   | slice name len ref mode lo hi t e =>
     have mem : n ∈ (S.slice name len ref mode lo hi t (S.canonTerm e)).nodes := mem
     unfold State.slice at mem
+    dsimp only at mem
+    rw [addFact_nodes] at mem
+    exact run rfl mem
+  | entries name len map set t e =>
+    have mem : n ∈ (S.selectEntries name len map set t (S.canonTerm e)).nodes := mem
+    unfold State.selectEntries at mem
     dsimp only at mem
     rw [addFact_nodes] at mem
     exact run rfl mem

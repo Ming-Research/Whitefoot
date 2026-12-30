@@ -1,0 +1,19 @@
+fn need(x: u64) -> result: unit pure contract {
+  requires x <= 4_u64;
+} {
+  return unit;
+}
+
+fn pass(b: u64, c: u64, x: u64) -> result: unit pure contract {
+  requires b == 5_u64;
+  requires c == 2_u64;
+  requires bor(bnot(b %defined c), x <= 4_u64);
+} {
+  let done = need(x: x);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let done = pass(b: 5_u64, c: 2_u64, x: 3_u64);
+  return std::process::exit_status(code: 0_u8);
+}

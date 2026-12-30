@@ -163,10 +163,10 @@ theorem label_closed (h : b.hasAtomic = false) (j : Nat) (x : String) : labelAt 
 
 end
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
 
 /-- A frame whose statement is not open at its point. -/
-def Closed (R : Realized C P Ty) (g : Frame P) : Prop :=
+def Closed (R : SeqRun C P Ty) (g : Frame P) : Prop :=
   ∀ fn j (b : Body Ty) x, R.nodeOf g.point = some (fn, j) → R.prog[fn]? = some b → labelAt b j ≠ some (some x)
 
 omit [Code C P] [DecidableEq Ty] in
@@ -248,12 +248,12 @@ theorem _root_.Kernel.OpenStates.holding_split {store : Store} :
     · exact above k' hk'
 
 /-- What the run keeps at a frame, read at its point. -/
-def Tracked (R : Realized C P Ty) (u : Store) (t : History) (h : List ObjId) (g : Frame P)
+def Tracked (R : SeqRun C P Ty) (u : Store) (t : History) (h : List ObjId) (g : Frame P)
     (_rest : List (Frame P)) : Prop :=
   trackedFrame R u t h g
 
 /-- What `FrameStateOrigins` says of a waiting frame, read at its own point. -/
-def Waiting (R : Realized C P Ty) (u : Store) (t : History) (h : List ObjId) (g : Frame P)
+def Waiting (R : SeqRun C P Ty) (u : Store) (t : History) (h : List ObjId) (g : Frame P)
     (_rest : List (Frame P)) : Prop :=
   ∀ fn j b a, R.nodeOf g.point = some (fn, j) → R.prog[fn]? = some b → R.stateAt fn j = some a →
     originsAt u t h g.act b j a
@@ -263,7 +263,7 @@ def Waiting (R : Realized C P Ty) (u : Store) (t : History) (h : List ObjId) (g 
 section
 variable {m N : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es : List RowEvent}
 
-private theorem frame_at {ctl : Control P} {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
+private theorem frame_at {ctl : Control P} {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
     (res : R.result m st f = .ok u es ctl) :
     ∃ fn j b a, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ R.stateAt fn j = some a := by
   obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 run
@@ -273,19 +273,18 @@ private theorem frame_at {ctl : Control P} {K : Machine P → Prop} (reach : R.R
   obtain ⟨b, body, hi, _, rfl⟩ := nodeAt?_some hat
   exact ⟨fn, j, b, a, point, body, Realized.stateAt_of body hi⟩
 
-theorem top_frame {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f) :
-    f.act.1 = f.origin ∧ RootAligned R m.store f ∧ f.act.2 < (m.counts f.act.1).acts := by
+theorem top_frame {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f) :
+    RootAligned R m.store f ∧ FrameStep.Allocated m f.act := by
   obtain ⟨_, live, found, _, mode, callers, frames⟩ := run
   have mem := List.mem_of_find?_eq_some found
   have ready := rootAligned_ready reach live mem
   simp only [ExitHistory.Ready, mode] at ready
   have hf : f ∈ st.frames := by rw [frames]; exact List.mem_cons_self
-  obtain ⟨id, origin, aligned⟩ := ready f hf
-  exact ⟨id.trans origin.symm, aligned, StackOrder.counted reach mem hf⟩
+  exact ⟨(ready f hf).2.2, reach.2.2.1.allocated mem hf⟩
 
 theorem fresh_call {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m) (o : StrandId) (name : String) :
     m.store.root? (.binding (o, (m.counts o).acts) name) = none := by
-  obtain ⟨_, roots, bounds⟩ := PlaceFrame.reached reach.2.2.1
+  obtain ⟨_, roots, bounds⟩ := reach.2.2.1.placed
   cases h : m.store.root? (.binding (o, (m.counts o).acts) name) with
   | none => rfl
   | some w =>
@@ -295,7 +294,7 @@ theorem fresh_call {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver 
 
 theorem fresh_child {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m) (o : StrandId) (name : String) :
     m.store.root? (.binding (o ++ [(m.counts o).started], 0) name) = none := by
-  obtain ⟨_, roots, bounds⟩ := PlaceFrame.reached reach.2.2.1
+  obtain ⟨_, roots, bounds⟩ := reach.2.2.1.placed
   cases h : m.store.root? (.binding (o ++ [(m.counts o).started], 0) name) with
   | none => rfl
   | some w =>
@@ -304,7 +303,7 @@ theorem fresh_child {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver
     exact absurd (bounds.child o _ ex) (Nat.lt_irrefl _)
 
 /-- A binding of a new activation that the call does not bind selects nothing. -/
-theorem unbound {ctl : Control P} {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
+theorem unbound {ctl : Control P} {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
     (res : R.result m st f = .ok u es ctl) {act : ActId} (ne : act ≠ f.act)
     (fresh : ∀ name, m.store.root? (.binding act name) = none) {args : List (String × Held)}
     {name : String} (hn : name ∉ args.map Prod.fst) {r : Root}
@@ -401,7 +400,7 @@ private theorem enters {now now' : Prop} {o : StrandId} {entry : P} {args : List
 /-- The frame a call begins has the tracked facts at its entry: each
 reference parameter's entry copy records what the parameter selects. -/
 theorem call_entry {entry n : P} {args : List (String × Held)} {dests : List Place}
-    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
+    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
     (res : R.result m st f = .ok u es (.call entry args dests n)) (reachN : R.ReachedOver False K N)
     (hN : N.store = bindArgs u (f.origin, (m.counts f.origin).acts) args) (held : List ObjId) :
     trackedFrame R N.store N.trace held
@@ -411,7 +410,7 @@ theorem call_entry {entry n : P} {args : List (String × Held)} {dests : List Pl
 /-- The frame a self-tail transfer begins has them too [FN-10]. -/
 theorem tail_entry {entry : P} {args : List (String × Held)} {dests : List Place}
     {rel : List (Place × (Owned → List ObjId))}
-    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
+    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
     (res : R.result m st f = .ok u es (.tail entry args rel)) (reachN : R.ReachedOver False K N)
     (hN : N.store = bindArgs u (f.origin, (m.counts f.origin).acts) args) (held : List ObjId) :
     trackedFrame R N.store N.trace held
@@ -422,7 +421,7 @@ theorem tail_entry {entry : P} {args : List (String × Held)} {dests : List Plac
 only values. -/
 theorem start_entry {entry n : P} {args : List (String × Held)} {dest : Option Place}
     {walk : Option (Owned → List ObjId)}
-    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
+    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
     (res : R.result m st f = .ok u es (.start entry args dest n walk))
     (hN : N.store = bindArgs u (f.origin ++ [(m.counts f.origin).started], 0) args) (held : List ObjId) :
     trackedFrame R N.store N.trace held
@@ -430,7 +429,7 @@ theorem start_entry {entry n : P} {args : List (String × Held)} {dest : Option 
         origin := f.origin ++ [(m.counts f.origin).started] } := by
   intro fn j b a pt hb ha
   have top := top_frame reach run
-  obtain ⟨land, passed⟩ := row_landing reach run res top.2.1
+  obtain ⟨land, passed⟩ := row_landing reach run res top.1
   obtain ⟨callee, hentry, names⟩ := land.2
   change R.nodeOf entry = some (fn, j) at pt
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (hentry.symm.trans pt))
@@ -441,10 +440,9 @@ theorem start_entry {entry n : P} {args : List (String × Held)} {dest : Option 
     exact names_nodup reach hb
   have ne : ((f.origin ++ [(m.counts f.origin).started], 0) : ActId) ≠ f.act := by
     intro eq
-    have same : f.origin ++ [(m.counts f.origin).started] = f.origin :=
-      (congrArg Prod.fst eq).trans top.1
-    have len := congrArg List.length same
-    simp at len
+    have reserved := top.2.2
+    rw [← eq] at reserved
+    exact Nat.lt_irrefl _ (reserved _ _ (List.prefix_refl _))
   have empty : ∀ h ∈ a.holders, h.invalid = none → ∀ o,
       ¬ selectsState N.store (f.origin ++ [(m.counts f.origin).started], 0) h.name o := by
     intro h hh valid o sel
@@ -504,7 +502,7 @@ theorem start_uses_none {c : C} {r : Root} {held : Held} {ts : List Place}
   · exact StartState.no_state get ht (.inr (List.mem_append_right _ hq)) o root
 
 /-- The origins of state selections as a fact of the induction over a run. -/
-def stateTracking {K : Machine P → Prop} (H : AtomicStackHolds) (L : StateOriginsLanding) (R : Realized C P Ty) :
+def stateTracking {K : Machine P → Prop} (H : AtomicStackHolds) (L : StateOriginsLanding) (R : SeqRun C P Ty) :
     FrameSteps.Tracking R K where
   At := Tracked R
   Wait := Waiting R
@@ -513,6 +511,7 @@ def stateTracking {K : Machine P → Prop} (H : AtomicStackHolds) (L : StateOrig
   keepWait hk k := fun fn j b a pt hb ha => origins_keep (hk _ List.mem_cons_self) (k fn j b a pt hb ha)
   children _ k := k
   childrenWait _ k := k
+  move _ _ at_ here k := fun fn' j' b' a' pt hb ha => k fn' j' b' a' (at_.trans (here.symm.trans pt)) hb ha
   reheld _ c _ k := fun fn j b a pt hb ha => tracked_reheld (c fn j b · pt hb) (k fn j b a pt hb ha)
   closed {N sid y} reach live hs hold g hg := by
     obtain ⟨stack, atomic, _⟩ := H _ _ _ R N sid y reach live hs

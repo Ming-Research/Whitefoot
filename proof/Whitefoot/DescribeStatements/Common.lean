@@ -651,7 +651,7 @@ def Control.vacated {P : Type} (store : Store) : Control P → List Place
 the end of the activation `act` leaves: `held` are the objects the strand
 holds. -/
 def KeptRoot (s : StrandId) (held : List ObjId) (act : ActId) (r : Root) : Prop :=
-  StrandLocal.Readable s held r ∧ ∀ x, r ≠ .binding act x
+  StrandLocal.Readable id s held r ∧ ∀ x, r ≠ .binding act x
 
 /-- Argument evaluation agrees with the machine outside vacated destinations,
 including the shapes of their ancestors and the list of active bindings. -/

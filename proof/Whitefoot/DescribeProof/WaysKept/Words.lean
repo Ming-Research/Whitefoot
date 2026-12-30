@@ -22,11 +22,11 @@ open RowKept (startTy)
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- The row writes or consumes a place at or above `p`. -/
-def Replaced (d : RowContext C P Ty) (p : Place) : Prop :=
+def Replaced (d : RowInput C P Ty) (p : Place) : Prop :=
   ∃ x : RowAccess d.toRowRun, x.access.kind ≠ .read ∧ x.access.place.covers p = true
 
 /-- A write of a row at a word of a storage is at its length. -/
-theorem word_length (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (nr : x.access.kind ≠ .read)
+theorem word_length (d : RowInput C P Ty) (x : RowAccess d.toRowRun) (nr : x.access.kind ≠ .read)
     {p : Place} {T : Ty} {i : Nat}
     (storage : RowEdit.storageAt d.R.tc x.before (d.R.rootTy d.st.frames x.before) p = some T)
     (word : i ≠ Layout.slots) (place : x.access.place = p.below [i]) : i = Layout.len := by
@@ -57,7 +57,7 @@ theorem word_length (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (nr : x.a
 
 /-- What a row has left of the word `i` of the storage at `p`, as far as it has
 replaced nothing at or above the storage. -/
-private structure WordKept (d : RowContext C P Ty) (p : Place) (i : Nat) (s : Store) : Prop where
+private structure WordKept (d : RowInput C P Ty) (p : Place) (i : Nat) (s : Store) : Prop where
   roots : d.node.beginsAtomic = false → d.R.rootTy d.st.frames s = startTy d
   storage : RowEdit.storageAt d.R.tc s (startTy d) p = RowEdit.storageAt d.R.tc d.m.store (startTy d) p
   word : RowKept.SameHead (d.m.store.get? (p.below [i])) (s.get? (p.below [i]))
@@ -65,7 +65,7 @@ private structure WordKept (d : RowContext C P Ty) (p : Place) (i : Nat) (s : St
 /-- An access that writes the word itself is none a row makes before it has
 replaced the storage: no part of a storage is a typed place, and a row writes no
 word by itself but the length. -/
-private theorem kept_off (d : RowContext C P Ty) {p : Place} {T : Ty} {i : Nat}
+private theorem kept_off (d : RowInput C P Ty) {p : Place} {T : Ty} {i : Nat}
     (storage : RowEdit.storageAt d.R.tc d.m.store (startTy d) p = some T) (word : i ≠ Layout.slots)
     (notLen : i ≠ Layout.len) (x : RowAccess d.toRowRun) (read : x.access.kind ≠ .read)
     (kept : WordKept d p i x.before) : x.access.place ≠ p.below [i] := by
@@ -84,7 +84,7 @@ private theorem kept_off (d : RowContext C P Ty) {p : Place} {T : Ty} {i : Nat}
     rw [kept.roots begins, kept.storage]
     exact storage
 
-private theorem kept_access (d : RowContext C P Ty) {p : Place} {T : Ty} {i : Nat}
+private theorem kept_access (d : RowInput C P Ty) {p : Place} {T : Ty} {i : Nat}
     (storage : RowEdit.storageAt d.R.tc d.m.store (startTy d) p = some T) (word : i ≠ Layout.slots)
     (notLen : i ≠ Layout.len) (x : RowAccess d.toRowRun) (before : Replaced d p ∨ WordKept d p i x.before) :
     Replaced d p ∨ WordKept d p i x.after := by
@@ -106,12 +106,12 @@ private theorem kept_access (d : RowContext C P Ty) {p : Place} {T : Ty} {i : Na
   · rw [RowEdit.storageAt_put put (fun c => absurd c over)]
     exact kept.storage
 
-private theorem kept_entry (d : RowContext C P Ty) (p : Place) (i : Nat) : WordKept d p i d.m.store :=
+private theorem kept_entry (d : RowInput C P Ty) (p : Place) (i : Nat) : WordKept d p i d.m.store :=
   ⟨fun _ => rfl, rfl, .same _⟩
 
 /-- At each event boundary of a row the word `i` of a storage, neither its slots
 nor its length, is what it was, or the row has replaced the storage. -/
-theorem boundary_word (d : RowContext C P Ty) {p : Place} {T : Ty} {i : Nat}
+theorem boundary_word (d : RowInput C P Ty) {p : Place} {T : Ty} {i : Nat}
     (storage : RowEdit.storageAt d.R.tc d.m.store (startTy d) p = some T) (word : i ≠ Layout.slots)
     (notLen : i ≠ Layout.len) {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent}
     (cut : d.boundary pre s prior) :
@@ -120,7 +120,7 @@ theorem boundary_word (d : RowContext C P Ty) {p : Place} {T : Ty} {i : Nat}
     (kept_access d storage word notLen) cut).imp_right (·.word)
 
 /-- A row that writes at the word itself has replaced the storage. -/
-theorem written_word (d : RowContext C P Ty) {p : Place} {T : Ty} {i : Nat}
+theorem written_word (d : RowInput C P Ty) {p : Place} {T : Ty} {i : Nat}
     (storage : RowEdit.storageAt d.R.tc d.m.store (startTy d) p = some T) (word : i ≠ Layout.slots)
     (notLen : i ≠ Layout.len) (x : RowAccess d.toRowRun) (read : x.access.kind ≠ .read)
     (place : x.access.place = p.below [i]) : Replaced d p :=
@@ -131,11 +131,11 @@ theorem written_word (d : RowContext C P Ty) {p : Place} {T : Ty} {i : Nat}
 /-- When a row that begins no atomic statement ends, a storage it has not
 replaced has the type it had. -/
 theorem row_storage (d : RowDone C P Ty) {p : Place} {T : Ty} {i : Nat}
-    (storage : RowEdit.storageAt d.R.tc d.m.store (startTy d.toRowContext) p = some T) (word : i ≠ Layout.slots)
+    (storage : RowEdit.storageAt d.R.tc d.m.store (startTy d.toRowContext.toInput) p = some T) (word : i ≠ Layout.slots)
     (notLen : i ≠ Layout.len) (quiet : d.node.beginsAtomic = false) :
-    Replaced d.toRowContext p ∨ RowEdit.storageAt d.R.tc d.store (d.R.rootTy d.st.frames d.store) p = some T :=
-  (d.toRowRun.boundary_invariant (Q := fun u => Replaced d.toRowContext p ∨ WordKept d.toRowContext p i u)
-    (.inr (kept_entry d.toRowContext p i)) (kept_access d.toRowContext storage word notLen) d.finalBoundary).imp_right
+    Replaced d.toRowContext.toInput p ∨ RowEdit.storageAt d.R.tc d.store (d.R.rootTy d.st.frames d.store) p = some T :=
+  (d.toRowRun.boundary_invariant (Q := fun u => Replaced d.toRowContext.toInput p ∨ WordKept d.toRowContext.toInput p i u)
+    (.inr (kept_entry d.toRowContext.toInput p i)) (kept_access d.toRowContext.toInput storage word notLen) d.finalBoundary).imp_right
     fun kept => by
       rw [kept.roots quiet, kept.storage]
       exact storage
@@ -143,10 +143,10 @@ theorem row_storage (d : RowDone C P Ty) {p : Place} {T : Ty} {i : Nat}
 /-- A row leaves the start and the capacity of a window as they were, unless it
 writes or consumes a place at or above the window. -/
 theorem row_word (d : RowDone C P Ty) {p : Place} {T : Ty} {i : Nat}
-    (storage : RowEdit.storageAt d.R.tc d.m.store (startTy d.toRowContext) p = some T) (word : i ≠ Layout.slots)
+    (storage : RowEdit.storageAt d.R.tc d.m.store (startTy d.toRowContext.toInput) p = some T) (word : i ≠ Layout.slots)
     (notLen : i ≠ Layout.len) :
-    Replaced d.toRowContext p ∨ RowKept.SameHead (d.m.store.get? (p.below [i])) (d.store.get? (p.below [i])) :=
-  boundary_word d.toRowContext storage word notLen d.finalBoundary
+    Replaced d.toRowContext.toInput p ∨ RowKept.SameHead (d.m.store.get? (p.below [i])) (d.store.get? (p.below [i])) :=
+  boundary_word d.toRowContext.toInput storage word notLen d.finalBoundary
 
 end WaysKept
 end Kernel

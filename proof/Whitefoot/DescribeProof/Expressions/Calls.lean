@@ -17,7 +17,7 @@ namespace CallTaken
 
 /-- An assignment the reading takes as no update is none for the row either,
 but for an instance without a parameter. -/
-private theorem not_updated {prm : RowParams} {src : Source} {who : String} {s : Tree}
+theorem not_updated {prm : RowParams} {src : Source} {who : String} {s : Tree}
     (h : updatedBy? prm src who s = none) :
     updateOf prm src s = none ∧ ∀ u, targetUpdateOf? prm src who s = some u → u.target.params = [] := by
   unfold updatedBy? at h
@@ -97,6 +97,7 @@ that of the length of selected entries. #2231 gives the targets of the direct
 borrows passed to a host. `HostReferencesMatch` connects the evaluated
 references to the final event of the same host call. -/
 theorem callsTake_of_places (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
+    (selections : SelectionForm) (whole : SelectingSetsWhole)
     (borrows : HostArgumentBorrowsPresent) (matchHost : HostReferencesMatch)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (references : ReferencesSelect) (referents : ReferentsTyped)
@@ -104,7 +105,7 @@ theorem callsTake_of_places (places : PlacesStep) (forms : ReferencesForm) (entr
     (writes : EveryDescribed WritesTake) (others : OthersAndAtomic) : EveryDescribed CallsTake := by
   intro R w permits src env start received h free m prior so
   exact CallTaken.calls_take (w := w) (permits := permits) (received := received) borrows matchHost
-    (CallTaken.Known.of_walks places forms entries covered formed typed ways references referents known led keys writes others
+    (CallTaken.Known.of_walks places forms entries selections whole covered formed typed ways references referents known led keys writes others
       h free so)
 
 #print axioms callsTake_of_places

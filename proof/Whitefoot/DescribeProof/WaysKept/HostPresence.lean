@@ -71,7 +71,7 @@ theorem host_production (h : DescribePremises w permits src env start received)
   have calls : (Control.host fn args waits dest writes next).Calls := trivial
   have priorBound : lastBind before.trace (.binding act x) = some (i, heldPlaces held, held.support) := by
     rcases timing with rfl | ⟨later, _, suffix, lt, _⟩
-    · exact (row_unbound (R := w.realized src env start received) (u := store) reached s
+    · exact (row_unbound (R := (w.realized src env start received).run) (u := store) reached s
         (calls_bind_none calls row.row) act x).trans bound
     · exact ((called_quiet h free ex sub calls row
         ((List.suffix_cons last (before :: later)).trans suffix) lt).1 x).trans bound

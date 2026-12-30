@@ -170,10 +170,10 @@ example {w : Witness R} {permits : HostPermits} (h : RunsAt w permits src env st
 /-- One step more: the source's row, the whole edge with the bodies it enters and
 the other sources of a step there give the evidence at the next machine. -/
 example {C P Ty : Type} [Code C P] [DecidableEq Ty] {Q : Realized C P Ty} {a b : Machine P} {from_ : StepSource}
-    (reached : Q.Reached a) (runs : ∀ u, UpTo Q.code Q.env a u → Q.AgreedRun u) (edge : Q.Edge a from_ b)
+    (reached : Q.run.Reached a) (runs : ∀ u, UpTo Q.code Q.env a u → Q.run.AgreedRun u) (edge : Q.run.Edge a from_ b)
     (step : stepAt Q.code Q.env a from_ = some b)
     (others : ∀ u from', Reaches Q.code Q.env (Machine.start Q.code) u → stepAt Q.code Q.env u from' = some b →
-      Q.Landed u ∧ Q.Reached u) : Q.Landed b ∧ Q.EntryNodes b :=
+      Q.Landed u ∧ Q.run.Reached u) : Q.Landed b ∧ Q.run.EntryNodes b :=
   ⟨Realized.Landed.step reached runs edge step others, edge.entries⟩
 
 end Arrivals
@@ -238,7 +238,7 @@ private theorem all_calls : (overlapCaseSites.all fun s => (overlapCaseSource.fn
     s.positions.all fun p => (posInfo f p).all fun pi => callStatement listedParams overlapCaseSource pi.stmt) = true := by
   decide +kernel
 
-theorem calls : CallRuns code := by
+theorem calls : SitesRunCalls code := by
   intro s hs
   have hs : s ∈ overlapCaseSites := hs
   refine ⟨?_, fun f fn p hp pi info => ?_⟩
@@ -506,8 +506,8 @@ private theorem past_of {test : Machine SourcePt → Machine SourcePt → Bool} 
   exact ⟨a, b, n, after_reaches at_, launch, onward_reaches path, step, ok⟩
 
 /-- Past the launch step, and past a member's return to the next member or to the
-starter, no history is `LaunchFree`: the ownership theorems before a launch say
-nothing there, though no permission was taken. -/
+starter, no history is `LaunchFree`: the premises of a description (`LandsAt`) hold
+of no such machine, though no permission was taken. -/
 theorem not_launchFree (test : Machine SourcePt → Machine SourcePt → Bool)
     (found : pastLaunch (fun b n => test b n && (inOrder n && allMoved b n)) = true) :
     ∃ b n, Reaches subject {} (Machine.start subject) b ∧ stepAt subject {} b (.strand []) = some n ∧ test b n = true ∧
@@ -533,9 +533,9 @@ theorem return_edge (last : Bool) : ∃ b n, Reaches subject {} (Machine.start s
     ¬ PlainPoints.LaunchFree subject {} n ∧ EdgeLeaves b n :=
   not_launchFree (returns last) (by cases last <;> decide +kernel)
 
-/-- So no arrival of chapter 7's holds at such a machine. -/
+/-- So no arrival over the machine's own steps holds at such a machine. -/
 example {Ty : Type} [DecidableEq Ty] {Q : Realized (Started SiteCode) SourcePt Ty} (code_ : Q.code = subject)
-    (env_ : Q.env = {}) {n : Machine SourcePt} (h : ¬ PlainPoints.LaunchFree subject {} n) : ¬ Q.Arrived n := by
+    (env_ : Q.env = {}) {n : Machine SourcePt} (h : ¬ PlainPoints.LaunchFree subject {} n) : ¬ Q.run.Arrived n := by
   intro arrived
   have free := launchFree_of_arrived arrived
   rw [code_, env_] at free
@@ -548,7 +548,7 @@ example {R : Reader} {src : SourceProgram} {b n : Machine SourcePt} {before : Li
     (placed : ∀ s f st, Ready n s f → n.strand? s = b.strand? s → b.strand? s = some st →
       ∀ state, R.stateAt src (SPt.of f.point) = some state → ∀ x ∈ state.roots, ∀ p,
         (R.reading src b before s f).place x.1 = some p →
-          StrandLocal.Readable s st.holding p.root ∨ StrandLocal.Readable f.readAct.1 st.holding p.root) :
+          StrandLocal.Readable id s st.holding p.root ∨ StrandLocal.Readable id f.readAct.1 st.holding p.root) :
     (∀ s f, Ready n s f → n.strand? s = b.strand? s → ∃ Z : Root → Prop, SameOn Z b.store n.store ∧
       ∀ x, Z (.binding f.readAct x)) ∧
     ∀ o, b.obj? o ≠ none → (∀ y ∈ b.strands, o ∉ y.holding) → Kernel.UnheldStates.Left o b n :=
@@ -590,8 +590,9 @@ theorem first_permission : ∃ a n s f st store events ms cells next site g last
     rw [inOrder_iff.mpr all] at taken
     cases taken
 
-/-- The row of a launch realizes no node, so a premise that every executed row
-realizes one holds of no execution past it. -/
+/-- The row of a launch, read as a step of the machine's own run, realizes no node,
+so a premise that every executed row realizes one over that run holds of no
+execution past it. Chapter 7 reads the launch over the run in order. -/
 example {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {prog : OwnProgram Ty}
     {nodeOf : NodeMap SourcePt Ty} {pr : Nat → Nat → Query Ty → Bool} : ∃ a st f out,
     RunningFrame subject overlapTaken a st.id st f ∧

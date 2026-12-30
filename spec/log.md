@@ -21,6 +21,22 @@ archive `spec/kernel-spec-<version>.md` marks a milestone: a copy of the active
 file added by a change that edits no rule. The earlier procedure archived the
 outgoing version with every amendment; git holds the rest of the history.
 
+## 2026-12-27 Atomic guards may use the held states' invariants
+
+Rules: changed STATE-2
+
+Summary: Each state's type invariants now enter when the statement takes hold of the state, before it evaluates the guard. The guard's own relation still enters at block entry. The owner chose this in #2123 because the statement already holds the states during the test, so a guard can index by a field the invariant bounds without repeating the bounds check.
+## 2026-12-28 marks, operand reads, constant domain atoms and appended slots
+
+Rules: changed DER-1, OP-17, MSR-3, WIN-2, PAR-1, PAR-4
+
+Summary: Five statements the text left unclear are written out. PAR-4 admits a member's read of a cell that its members accumulate only as the old value one of that member's accumulating writes takes, so a cell accumulated by a mark, whose writes take no old value, is never read, and a read after an accumulating write that nothing uses is not admitted either; PAR-4 alone says which accesses accumulate a cell, a call's read and write among them for PAR-2's permission, and PAR-1 cites it. DER-1 counts as a read already in the problem one that the operands of a row's value come down to. OP-17's constant domain atom has its value in a fact as in an obligation. WIN-2 says that an effect row's `r.next` stands for every slot successive appends fill, as `r.last` does for removals. MSR-3 cites REL-5, which rejects an entry former outside a postcondition. Selection ground: the compiler's checker already gives no permission to the unused read of a marked cell or after a sum, and an overlapped member's copy of a marked cell holds no value to read; a computed truth value's operands name the reads a range clause is about.
+## 2026-12-28 Compare steps below separate selections of all
+
+Rules: changed OWN-7
+
+Summary: Two `all` selectors are identical steps even across formations. Each reference still captures its own length under REF-4. The owner chose this rule in #2060 because every selection uses the same segment order, so different indices can separate window arguments and preserve references to other elements.
+
 ## 2026-12-26 v1.0 the redesigned specification becomes the active one
 
 Rules: added BUILD-1, DER-1, DER-2, DER-3, DIAG-3, DIAG-4, DIAG-5, EXEC-1, EXEC-2, EXEC-3, EXEC-4, EXEC-5, EXEC-6, EXEC-7, EXEC-8, FN-11, FN-12, FORM-8, GIVE-2, GRAM-13, GRAM-14, HOST-2, HOST-3, INV-2, MOD-12, MOD-13, MOD-14, MOD-15, MOD-16, MOD-17, OP-17, OP-18, OWN-15, OWN-16, OWN-17, PAR-3, PAR-4, PRF-2, PROG-4, PROG-5, PROV-7, REL-1, REL-2, REL-3, REL-4, REL-5, REL-6, SAFE-1, SAFE-2, SAFE-3, STATE-1, STATE-2, STATE-3, STATE-4, STATE-5, STATE-6, TYPE-12, WIN-4; retired CALL-1, CALL-2, CALL-3, CALL-4, CALL-5, ENT-1, ENT-2, ENT-3, ENT-4, ENT-5, ENT-6, FN-8, FN-9, GRAM-10, GRAM-11, HOLD-1, INV-1, MSR-2, MSR-4, MSR-5, OP-1, OP-2, OP-6, OP-8, RANGE-1, RANGE-2, RANGE-3, RANGE-4, RANGE-5, SNAP-1, SNAP-2, SNAP-3, STOR-1, STOR-5, STOR-7, TYPE-11; changed SCOPE-1, SCOPE-2, SCOPE-3, CAP-1, ERR-4, EFF-4, META-2, WAIT-2, STOR-8, FORM-1, FORM-2, FORM-3, FORM-4, FORM-5, FORM-6, FORM-7, GRAM-1, GRAM-2, GRAM-3, GRAM-4, GRAM-5, GRAM-6, GRAM-7, GIVE-1, GRAM-8, GRAM-9, GRAM-12, PROG-1, PROG-2, PROG-3, MOD-1, MOD-2, MOD-3, MOD-4, MOD-5, MOD-6, MOD-7, MOD-8, MOD-9, MOD-10, MOD-11, TYPE-1, TYPE-2, TYPE-3, TYPE-4, TYPE-8, TYPE-9, MSR-1, TYPE-10, OP-9, OP-16, TYPE-7, TYPE-5, SET-1, TYPE-6, MSR-6, CONST-1, CONST-2, FN-2, FN-3, FN-4, FN-5, FN-6, OWN-7, WIN-1, WIN-2, OWN-1, OWN-13, OWN-11, LIV-1, PROV-6, WIN-3, STOR-3, REF-1, REF-2, REF-3, REF-4, OWN-9, OWN-8, OP-7, OP-3, OP-4, OP-5, OP-15, OP-10, OP-11, OP-12, OP-13, OP-14, FN-1, FN-7, FN-10, WAIT-1, EFF-1, EFF-2, EFF-3, EFF-5, ERR-1, ERR-2, ERR-3, MSR-3, CALL-6, PRF-1, PAR-1, PAR-2, HOST-1, WAIT-3, SHARE-1, SHARE-2, SHARE-3, DIAG-1, DIAG-2, STOR-6, PRE-1, PRE-2, EX-1

@@ -3726,8 +3726,8 @@ bounds are atoms (`AtomW`), as [GRAM-5] writes them, so `PStep`, `PlaceW` and
 place of its own (#1918). Each literal in an offset is one of the
 declaration's written types (`StmtW.literalAtoms`), judged as a literal
 anywhere else. Typing does not refuse a `move` of a copied value in an offset:
-[OWN-16] is judged on the ownership view, so the reader of bodies (#2174)
-makes that `move` an event there. `CallW` has no spawn marker and `StmtKind`
+[OWN-16] is judged on the ownership view, so the reader of bodies
+(`ReadBodies/Exprs.lean`) makes that `move` an event there. `CallW` has no spawn marker and `StmtKind`
 has no atomic statement; #2172 adds both.
 
 Three checks compare the readers with something written apart from them.
@@ -3795,9 +3795,10 @@ proves that local obligation of `readItem`, and `readProgram_format`
 (`ReadRecords/ProgramProof.lean`) gives `SourceFormat` of `readProgram src` for
 every `src`, with no hypothesis.
 
-**Remaining work.** The bodies' ownership data (#2174) and the data of calls,
-state and parallelism (#2175) are read from the same input, and #2173 puts
-them together with `readProgram` as the model's `Reader`. The separate module
+**Remaining work.** The ownership bodies are read at the rows' points
+([LEAN-L4.md](LEAN-L4.md#the-bodies-read-from-a-source-2174)). Call and state
+data (#2175) and parallel sites and certificates (#2266) share that input.
+#2173 puts them together with `readProgram` as the model's `Reader`. The separate module
 proofs in the preceding section remain necessary.
 
 ### Value types in their declaration scopes (#1270)

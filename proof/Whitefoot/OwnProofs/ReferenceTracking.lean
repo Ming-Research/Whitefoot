@@ -1,6 +1,7 @@
 import Whitefoot.OwnProofs.ReferenceKinds
 import Whitefoot.OwnProofs.ReferenceNames
 import Whitefoot.OwnProofs.WritableStates
+import Whitefoot.OwnProofs.WholeRuns
 
 /-!
 # Which reference variables hold a run, through a run of the program (#1925)
@@ -127,6 +128,10 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-! ## One row -/
 
+/-- The range bound at the machines of the ownership induction. -/
+def Counted (R : SeqRun C P Ty) : Prop :=
+  ∀ m, R.At m → ∀ p h, m.store.get? p = some h → h.counted
+
 /-- What the reference variables hold as a row starts, with the length of a
 run a word (#814). -/
 theorem kinds_of (d : RowContext C P Ty) (counted : ∀ p h, d.m.store.get? p = some h → h.counted)
@@ -152,13 +157,13 @@ theorem row_ends (d : RowDone C P Ty) (named : programPlacesNamed d.R.tc d.R.pr 
   exact (final d.toRowContext (RowShape.endShaped d) named checked start x t decl h sel get hs).1
 
 section Step
-variable {R : Realized C P Ty} {m N : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
+variable {R : SeqRun C P Ty} {m N : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
   {u : Store} {es : List RowEvent} {ctl : Control P} {runs : Nat → String → Option Bool}
   {start : List (String × Held)}
 
 /-- After a row each reference its activation holds is as the table says. -/
 theorem row_held (named : programPlacesNamed R.tc R.pr R.prog = true) (formed : referencesFormed R.prog runs start = true)
-    (counted : ∀ p h, m.store.get? p = some h → h.counted) (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    (counted : ∀ p h, m.store.get? p = some h → h.counted) (reach : R.Reached m) (run : R.Running m s st f)
     (stack : st.frames = f :: callers) (res : R.result m st f = .ok u es ctl)
     (before : ∀ fn j b, R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b → HeldSo b (runs fn) m.store f.act)
     {fn j : Nat} {b : Body Ty} (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b) :
@@ -179,7 +184,7 @@ theorem row_held (named : programPlacesNamed R.tc R.pr R.prog = true) (formed : 
 /-! ## The frames a step begins -/
 
 /-- What the last records of a frame's activation say, at its point. -/
-def RecordedAt (R : Realized C P Ty) (runs : Nat → String → Option Bool) (u : Store) (t : History) (g : Frame P) : Prop :=
+def RecordedAt (R : SeqRun C P Ty) (runs : Nat → String → Option Bool) (u : Store) (t : History) (g : Frame P) : Prop :=
   ∀ fn j b, R.nodeOf g.point = some (fn, j) → R.prog[fn]? = some b → RecordedSo b (runs fn) u t g.act
 
 /-- A reference argument selects the kind of run recorded for its parameter,
@@ -218,7 +223,7 @@ theorem argument_kind (d : RowWhole C P Ty)
 come from the checked arguments, excluding the copies under entry names. -/
 theorem call_recorded (named : programPlacesNamed R.tc R.pr R.prog = true) (formed : referencesFormed R.prog runs start = true)
     {entry : P} {args : List (String × Held)} {dests : List Place} (reach : R.Reached m)
-    (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok u es ctl)
+    (run : R.Running m s st f) (res : R.result m st f = .ok u es ctl)
     (how : (∃ n, ctl = .call entry args dests n) ∨ ∃ rel, ctl = .tail entry args rel)
     (after : ∀ fn j b, R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b → HeldSo b (runs fn) u f.act)
     (reachN : R.ReachedOver False R.SourceFacts N) (hN : N.store = bindArgs u (f.origin, (m.counts f.origin).acts) args) :
@@ -244,7 +249,7 @@ theorem call_recorded (named : programPlacesNamed R.tc R.pr R.prog = true) (form
   have top := StateRuns.top_frame reach run
   have ne : ((f.origin, (m.counts f.origin).acts) : ActId) ≠ f.act := by
     intro eq
-    have lt := top.2.2
+    have lt := top.2.1
     rw [← eq] at lt
     exact Nat.lt_irrefl _ lt
   have bound : ∀ (x : String) (h : Held) (sel : Sel),
@@ -308,7 +313,7 @@ theorem call_recorded (named : programPlacesNamed R.tc R.pr R.prog = true) (form
 
 /-- What a machine stepped from gives here: chapter 7's facts of a source, and that
 each range its store holds has a count that is a word (#814). -/
-abbrev CountedFacts (R : Realized C P Ty) (m : Machine P) : Prop :=
+abbrev CountedFacts (R : SeqRun C P Ty) (m : Machine P) : Prop :=
   R.SourceFacts m ∧ ∀ p h, m.store.get? p = some h → h.counted
 
 private theorem uncounted {now : Prop} (h : R.ReachedOver now (CountedFacts R) m) : R.ReachedOver now R.SourceFacts m :=
@@ -316,7 +321,7 @@ private theorem uncounted {now : Prop} (h : R.ReachedOver now (CountedFacts R) m
     h.2.2.2.2.2⟩
 
 /-- What the table says, of every frame of a run. -/
-def referenceTracking (R : Realized C P Ty) (runs : Nat → String → Option Bool)
+def referenceTracking (R : SeqRun C P Ty) (runs : Nat → String → Option Bool)
     (named : programPlacesNamed R.tc R.pr R.prog = true)
     (formed : referencesFormed R.prog runs (Code.entryStart (P := P) R.code).args = true) :
     FrameSteps.Tracking R (CountedFacts R) where
@@ -327,6 +332,7 @@ def referenceTracking (R : Realized C P Ty) (runs : Nat → String → Option Bo
   keepWait hk k := fun fn j b pt hb => (k fn j b pt hb).keep (hk _ List.mem_cons_self)
   children _ k := k
   childrenWait _ k := k
+  move _ _ at_ here k := fun fn j b pt hb => k fn j b (at_.trans (here.symm.trans pt)) hb
   reheld _ _ _ k := k
   closed _ _ _ _ _ _ := trivial
   initial reach := by
@@ -439,10 +445,10 @@ end Kinds
 
 /-- The table is correct before the caller runs its row. The counts are asked of the
 machine and of those on a way to it. -/
-theorem held_before {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
+theorem held_before {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
     {runs : Nat → String → Option Bool} (named : programPlacesNamed R.tc R.pr R.prog = true)
     (formed : referencesFormed R.prog runs (Code.entryStart (P := P) R.code).args = true)
-    {m : Machine P} (counted : ∀ u, UpTo R.code R.env m u → ∀ p h, u.store.get? p = some h → h.counted) {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
+    {m : Machine P} (counted : ∀ u, R.UpTo m u → ∀ p h, u.store.get? p = some h → h.counted) {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
     (reach : R.Reached m) (live : m.ended = none) (found : m.strand? s = some st)
     (stack : st.frames = f :: callers) :
     ∀ fn j b, R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b → HeldSo b (runs fn) m.store f.act := by
@@ -478,21 +484,24 @@ every machine a realized run reaches and before every event of its rows, where
 the table passes the check of the program's formations and arguments
 (`referencesFormed`, #762) and the length of each run is a word
 (`RangesCounted`, #814). -/
-theorem referencesKinded {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
-    {runs : Nat → String → Option Bool} (reached : ∀ m, Reaches R.code R.env (Machine.start R.code) m → R.Reached m)
+theorem referencesKinded {C P Ty : Type} [Code C P] [PointReading P] [DecidableEq Ty] {R : Realized C P Ty}
+    {runs : Nat → String → Option Bool} (free : R.MemberFree)
+    (reached : ∀ m, Reaches R.code R.env (Machine.start R.code) m → R.run.Reached m)
     (attempts : RowsAttemptTheirNode R) (named : programPlacesNamed R.tc R.pr R.prog = true)
     (counted : RangesCounted R.code R.env)
     (formed : referencesFormed R.prog runs (Code.entryStart (P := P) R.code).args = true) : ReferencesKinded R runs := by
   intro m s st f callers fn j b reach live found idle stack point body
+  have counts : ReferenceKinds.Counted R.run :=
+    fun u at_ => counted u (Realized.run_at.mp at_)
   have reach := reached m reach
-  have held := held_before named formed
-    (fun u at_ => counted u (at_.elim (fun before => before.1) fun now => now.2 ▸ reach.2.2.1)) reach live found stack fn j b point body
+  have held := held_before (R := R.run) named formed
+    (fun u at_ => counts u (at_.elim (fun before => before.1) fun now => now.2 ▸ reach.2.2.1)) reach live found stack fn j b point body
   have law : LawfulCells R.tc := reach.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2
   refine ⟨?_, ?_⟩
   · intro x κ h sel kind ref get hs
     obtain ⟨is, t, decl⟩ := kind_slot kind ref
     have small : Small sel := by
-      have few := counted m reach.2.2.1 ⟨.binding f.act x, []⟩ h get
+      have few := counts m reach.2.2.1 ⟨.binding f.act x, []⟩ h get
       cases h with
       | owned v => simp [Held.sel?] at hs
       | ref q ks =>
@@ -506,16 +515,17 @@ theorem referencesKinded {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realiz
     obtain ⟨b', body', ins, atNode, _⟩ := nodeAt?_some at_
     have same : b = b' := Option.some.inj (body.symm.trans body')
     subst same
-    have run : RunningFrame R.code R.env m s st f := ⟨reach.2.2.1, live, found, idle, mode, callers, stack⟩
-    let d : RowPart C P Ty := RowPart.ofPrefix reach attempts run point body atNode (Realized.stateAt_of body ins) path
+    have run : RunningFrame R.code R.env m s st f := ⟨Realized.run_at.mp reach.2.2.1, live, found, idle, mode, callers, stack⟩
+    let d : RowPart C P Ty := RowPart.ofPrefix reach (Realized.run_attempts free attempts)
+      (Realized.run_running.mpr run) point body atNode (Realized.stateAt_of body ins) path
     obtain ⟨h⟩ := standing_at (d := d) (e := e) split ⟨⟨e :: post, split.symm⟩, count⟩
-    have last : EndShaped h.row := by
+    have last : EndShaped h.row.toInput := by
       refine .inl ⟨by simp [boundaryHoles, Control.pendingDest], ?_⟩
       change pre.length < node.evs.length
       rw [split, List.length_append, List.length_cons]
       omega
     have ends := final h.row last named (runs := runs) (events_formed formed body atNode)
-      (kinds_of h.row (counted h.row.m h.row.reached.2.2.1) held)
+      (kinds_of h.row (counts h.row.m h.row.reached.2.2.1) held)
     intro x κ held' sel kind ref get hs
     obtain ⟨is, t, decl⟩ := kind_slot kind ref
     obtain ⟨same, small⟩ := ends x t decl held' sel get hs

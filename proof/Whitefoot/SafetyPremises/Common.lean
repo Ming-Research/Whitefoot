@@ -1,4 +1,5 @@
 import Whitefoot.Safety
+import Whitefoot.MemberKinds
 import Whitefoot.InvariantReads
 import Whitefoot.ContextParts
 import Whitefoot.LaunchPlaces

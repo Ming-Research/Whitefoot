@@ -148,14 +148,12 @@ theorem measure_present (ty : MT) (m : String) (a : Owned) (typed : I.typed a ty
     have someWord := ok
     simp only [MeasureCell.admits, hi, Option.all_some, Option.any_eq_true] at someWord
     obtain ⟨n, hn, _⟩ := someWord
-    let page := I.cells.pageSize t
+    let page := I.measurePage t
     let v := if c = .pageCount then pageCount page n else n
     have le : v ≤ n := by
       unfold v
       split
-      · rcases Nat.eq_zero_or_pos page with zero | pos
-        · simp [pageCount, zero]
-        · exact (pageCount_bounds none page n pos).2.2
+      · exact (measurePage_bounds (I := I) t n).2.2
       · exact Nat.le_refl _
     refine ⟨Int.ofNat v, ?_, ?_⟩
     · change ((I.measureCell (.owned t) m).bind (fun d =>
@@ -208,12 +206,9 @@ private theorem element_arg (program : L3.ProgramInventory I.inv)
   | nil => cases one
   | cons e es => rcases which with rfl | rfl | rfl | rfl | rfl | rfl <;> cases cs <;> rfl
 
-theorem hasMeasure_applied (L : I.Lawful) (ok : L3.Applied I.inv t) (m : String) :
-    I.chapterSetting.hasMeasure (.owned t) m = (I.measureCell (.owned t) m).isSome := by
-  change ((I.measureCell (.owned t) m).isSome &&
-    (!(rowOf I.inv t).parts.hasElements || (I.cells.elem t).isSome)) = _
-  suffices guard : (!(rowOf I.inv t).parts.hasElements || (I.cells.elem t).isSome) = true by
-    rw [guard, Bool.and_true]
+theorem measureReady_applied (L : I.Lawful) (ok : L3.Applied I.inv t) :
+    I.measureReady t = true := by
+  unfold measureReady
   cases t with
   | named id ts cs fs =>
     cases row : (rowOf I.inv (.named id ts cs fs)).parts.hasElements with
@@ -224,5 +219,10 @@ theorem hasMeasure_applied (L : I.Lawful) (ok : L3.Applied I.inv t) (m : String)
     unfold rowOf
     split <;> first | contradiction | rfl
   | _ => rfl
+
+theorem hasMeasure_applied (L : I.Lawful) (ok : L3.Applied I.inv t) (m : String) :
+    I.chapterSetting.hasMeasure (.owned t) m = (I.measureCell (.owned t) m).isSome := by
+  change ((I.measureCell (.owned t) m).isSome && I.measureReady t) = _
+  rw [measureReady_applied L ok, Bool.and_true]
 
 end Kernel.ChapterInput

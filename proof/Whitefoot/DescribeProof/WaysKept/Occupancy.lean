@@ -55,16 +55,16 @@ theorem body_occupied (h : DescribePremises w permits src env start received)
   obtain ⟨owned₀, run₀⟩ := (h.runsAt free reach₀).owned
   have owned₁ := ((h.runsAt free (reach₀.tail (s := .strand s) step)).owned).1
   have ownedₙ := ((h.runsAt free reachₙ).owned).1
-  have from_ : (w.realized src env start received).StepFrom made s strand n₁ :=
-    ⟨owned₀, run₀.agree, row.running, step, run₀.share, run₀, owned₁.edge reach₀ (src := .strand s) step⟩
+  have from_ : (w.realized src env start received).run.StepFrom made s strand n₁ :=
+    ⟨owned₀, run₀.agree, row.running, step, run₀.share, run₀, owned₁.edge owned₀.2.2.1 (src := .strand s) step, step⟩
   obtain ⟨_, st₀, found₀, _, pending, mode, rest, stack⟩ := row.ready
   obtain rfl := Option.some.inj (row.running.symm.trans found₀)
   obtain ⟨liveₙ, stₙ, foundₙ, _, pendingₙ, modeₙ, restₙ, stackₙ⟩ := returns.ready
   obtain rfl := Option.some.inj (returns.running.symm.trans foundₙ)
   obtain ⟨storeₙ, evsₙ, resₙ, rfl⟩ := returns.row
   obtain ⟨fn, j, b, node, e, fa, ws, cb, _, point, caller, atNode, last, called, _, body, _⟩ :=
-    ClauseReads.call_sides h.static owned₀ run₀ (SharesKept.running_of from_ pending mode stack) stack row.row
-  have began := CallWrites.callee_act from_ pending mode stack row.row point caller atNode last called path ownedₙ
+    ClauseReads.call_sides h.static owned₀ run₀ (Realized.run_running.mp (SharesKept.running_of from_ pending mode stack)) stack row.row
+  have began := CallWrites.callee_act from_ pending mode stack row.row point caller atNode last called (path.onRun (w.realized src env start received)) ownedₙ
     returns.running frames (waits.trans own.symm)
   obtain ⟨_, begun, checked, clear, _⟩ :=
     CallWrites.call_checked_with_destinations from_ owned₁ pending mode stack row.row point caller atNode last called body
@@ -80,7 +80,7 @@ theorem body_occupied (h : DescribePremises w permits src env start received)
   have grew : made.trace.size ≤ n₁.trace.size := by simpa using first.trace.length_le
   rw [Machine.afterRow_store]
   exact occupied_under begun checked path ownedₙ
-    ⟨reachₙ, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩ resₙ began given ht target over present₀
+    ⟨⟨ownedₙ.2.2.1, rfl, Realized.run_calm⟩, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩ resₙ began given ht target over present₀
     valid ((quiet root).trans recorded) (Nat.lt_of_lt_of_le (OtherSteps.last_below recorded) grew) mem
 
 /-- A covered target takes its value from the callee's store. At an

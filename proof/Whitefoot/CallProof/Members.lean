@@ -14,6 +14,10 @@ judgment of the run separated (`Setting.members_apart`).
 -/
 
 namespace Kernel
+attribute [local instance] PointReading.own
+set_option allowUnsafeReducibility true
+attribute [local reducible] Frame.readAct
+
 namespace CallProof
 
 open Joins RowComparison
@@ -151,7 +155,8 @@ theorem Setting.enter (H : Setting prog c r env e ms n) (shut : CalleesOpenNoSta
     by_cases own : g.act = (y, 0)
     · exact .inr ⟨t, s, st, g, gn, i, gf, gb, a, z, le, run, own, at₀, bound, mem, write, root, touches⟩
     · refine above own (cover_of_touch (accepted_row H.laid.accepted at₀.fn at₀.body) bound mem write root
-        (H.paths.cut gn i) (fun v cv l hc rt res => ?_) touches)
+        (H.paths.cut gn i) (fun v cv l hc rt res => ?_)
+        (H.paths.projection gn gf gb i at₀.fn at₀.body (ms t) g at₀.site a mem z root) touches)
       obtain ⟨ts, eq, _⟩ := H.paths.own gn gf gb i v cv z l at₀.fn at₀.body reached hc rt res
       exact ⟨ts, eq⟩
 
@@ -199,8 +204,8 @@ theorem Setting.climb (H : Setting prog c r env e ms n) (shut : CalleesOpenNoSta
           ((H.passed.called _ used t s st fr fn i gf gb le run rfl at').2.1 j' s' st₁ g k' begins₁ lt' at₀ node)))
       intro v cv z ts mem root res
       obtain ⟨us, res', shapes⟩ := covers_alike H.paths at₀.fn at₀.body reached reached₀ mem root res
-      exact ⟨us, res', shapes, ((H.kept _ (H.run.reaches le (Nat.le_refl _))).1 s st fr fn i gf gb run at').2.1 _ s'
-        st₁ g _ k' v cv z ts us begins₁ (H.run.reaches lt' le) at₀ node mem res res'⟩
+      exact ⟨us, res', shapes, ((H.kept _ le).1 s st fr fn i gf gb run at').2.1 _ s'
+        st₁ g _ k' v cv z ts us begins₁ ⟨j', lt', rfl, rfl⟩ at₀ node mem res res'⟩
 
 /-- A write shown at a node of a frame that member `y` began names a storage:
 the member touches it. -/

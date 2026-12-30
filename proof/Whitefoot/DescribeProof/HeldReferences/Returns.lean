@@ -300,7 +300,7 @@ def ArgumentSource (S : State σ) (pre : List (Act σ)) (a : ArrivalAt σ)
 /-- Recover the argument places in the very set used to interpret the
 caller's bindings. The set is chosen before the argument and its row. -/
 theorem call_arguments (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (plain : R.NoLengthReferences src)
+    (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src)
     {p q : SPt} {pre post : List (Act (R.setting src))} {S : State (R.setting src)}
     {info : CallInfo (R.setting src)} {a b c : ArrivalAt (R.setting src)} {inputs args : SValuation → Prop}
     (into : SymCode.into (R.symbolic src) q = .continuation p pre info post) (state : R.stateAt src p = some S)
@@ -384,7 +384,7 @@ theorem written_known {S : State σ} (wf : S.WellFormed = true) {info : CallInfo
 /-- One set of places leads the caller's references and has each place that a written
 argument names. -/
 theorem call_written (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (plain : R.NoLengthReferences src)
+    (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src)
     {p q : SPt} {pre post : List (Act (R.setting src))} {S : State (R.setting src)}
     {info : CallInfo (R.setting src)} {a b c : ArrivalAt (R.setting src)} {inputs args : SValuation → Prop}
     (into : SymCode.into (R.symbolic src) q = .continuation p pre info post) (state : R.stateAt src p = some S)
@@ -577,7 +577,7 @@ theorem return_points {w : Witness R} {permits : HostPermits} {received : start.
     (free : RaceFreeRuns (R.started src start received) env)
     (ex : Execution (R.started src start received) env (m :: prior))
     (keep : ReturnsKeep R src (m :: prior)) (sources : ArgumentsHeld R src (m :: prior))
-    (plain : R.NoLengthReferences src) (types : P → TypesStep R src)
+    (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src) (types : P → TypesStep R src)
     (validity : ReturningValidity R src (m :: prior)) : ReturnPoints R src (m :: prior) P := by
   have know := FormalsApart.runsKnown covered formed h.static
   have accepts := h.accepts

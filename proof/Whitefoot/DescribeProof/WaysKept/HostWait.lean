@@ -128,9 +128,9 @@ theorem host_wait_store {R : Reader} {src : SourceProgram} {env : Env} {start : 
       have sid := ExitOthers.strand_id found
       have from_ := RootsLive.step_from (R := w.realized src env start received)
         (good m (reach.tail (s := .strand s) step)) reach found step
-      have same := OtherRoots.made_store (R := w.realized src env start received)
-        (show HostCalls.Made (R.started src start received) env made s strand g rest store events fn args
-          dest writes next from ⟨⟨reach, going, found, idle, mode, rest, stack⟩, done, stack, row.row⟩) from_.2.2.2.1
+      have same := OtherRoots.made_store (R := (w.realized src env start received).run)
+        (show HostCalls.Made (w.realized src env start received).run made s strand g rest store events fn args
+          dest writes next from ⟨⟨⟨from_.1.2.2.1, rfl, Realized.run_calm⟩, going, found, idle, mode, rest, stack⟩, done, stack, row.row⟩) from_.2.2.2.1
       obtain ⟨u, e, control, eq⟩ := rowStep_of_stepFrom from_ idle mode stack row.row
       have set_ : ∀ {X : Strand SourcePt},
           u.strands = Strands.setL (made.afterRow s store events).strands X → X.id = s → m.strand? s = some X := by
@@ -151,7 +151,7 @@ theorem host_wait_store {R : Reader} {src : SourceProgram} {env : Env} {start : 
         · rw [same]
           exact fun _ _ _ => rfl
     · have kept := record_kept (h.runsAt free reach).source found mine
-        (not_supplied (R := w.realized src env start received) found (ready_away row.ready found) step) step running
+        (not_supplied (R := (w.realized src env start received).run) found (ready_away row.ready found) step) step running
       exact absurd ⟨running, strand, kept.trans found, done, idle, mode, rest, stack⟩
         (row.last m _ (tail.trans before) (Nat.lt_succ_self _) g row.own)
   have stage := host_stage_since (R := w.realized src env start received) good first later n exn tail live (by

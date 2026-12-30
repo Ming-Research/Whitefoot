@@ -48,7 +48,9 @@ def launchFrom (code : SiteCode) (w : Option RefFlow) (first : SPos) :
     let on := fun turn => (stepBy code env.inOrder m []).bind fun m' =>
       launchFrom code w first n turn m' (L.stepIn (flowAt code w) m (.strand []) m')
     match launching, turn with
-    | some f, 0 => some ⟨launchStore m f, f.act, L.atLaunch code.base.params code.base.source f⟩
+    | some f, 0 =>
+      let ledger := L.atLaunch code.base.params code.base.source f
+      some ⟨siteStore code.base.source ledger m f, f.act, ledger⟩
     | some _, turn + 1 => on turn
     | none, turn => on turn
 
@@ -98,7 +100,7 @@ def shifted (L : Ledger) : Ledger :=
   let more := fun (e : LastBound) => { e with
     values := e.values.map (·.map (· + 1))
     whole := e.whole.map fun q => { q with offsets := q.offsets.map shiftLiteral } }
-  { refs := fun act r => (L.refs act r).map more, headers := fun act key => (L.headers act key).map more }
+  { L with refs := fun act r => (L.refs act r).map more, headers := fun act key => (L.headers act key).map more }
 
 /-- A ledger whose targets at the headers are what the variables refer to
 now. -/
@@ -160,6 +162,15 @@ then to a part of `p` that starts at the round's number and one. -/
 def deeper : Source :=
   nestedRebinding [] (over "r" "set r^[i] = i;" ++ ["    let n = k + 1_u64;", "    set r = &p^[n..5_u64];"])
 
+/-- The guard reads the captured length. It and the computation of n
+can overlap, and the element loop remains permitted inside the guard. -/
+def deeperLoop : SourceSite :=
+  let guardPos := [4, 0, 0, 0, 0]
+  { loop (guardPos ++ [0, 0]) with outer := [.statement guardPos guardPos] }
+
+#guard (sitesOf params deeper).contains ((run [4, 0, 0, 0, 0] 2).holding deeperLoop)
+#guard sitePermitted params deeper (loop [4, 0, 0, 0, 0, 0, 0])
+
 /-- `q`, declared before both loops, keeps what `r` led to in the round before,
 in the last round of the inner loop too. -/
 def kept : Source :=
@@ -191,11 +202,11 @@ def cases : List Case := [
     site := loop [4, 0, 2, 0, 0], name := "q", array := ("a", [0]), slots := [0, 1, 2, 3], numbers := [[some 0, some 4]] },
   { what := "the second round's", source := alias, site := loop [4, 0, 2, 0, 0], turn := 1, name := "q",
     array := ("a", [0]), slots := [1, 2, 3, 4], numbers := [[some 0, some 6]] },
-  { what := "the first round of two loops that rebind a reference", source := deeper, site := loop [4, 0, 0, 0, 0, 0, 0],
+  { what := "the first round of two loops that rebind a reference", source := deeper, site := deeperLoop,
     name := "r", array := ("a", [0]), slots := [0, 1, 2, 3], numbers := [[some 0, some 4]] },
-  { what := "the inner loop's second round", source := deeper, site := loop [4, 0, 0, 0, 0, 0, 0], turn := 1,
+  { what := "the inner loop's second round", source := deeper, site := deeperLoop, turn := 1,
     name := "r", array := ("a", [0]), slots := [1, 2, 3, 4], numbers := [[some 0, some 6]] },
-  { what := "the outer loop's second round", source := deeper, site := loop [4, 0, 0, 0, 0, 0, 0], turn := 2,
+  { what := "the outer loop's second round", source := deeper, site := deeperLoop, turn := 2,
     name := "r", array := ("a", [0]), slots := [2, 3, 4], numbers := [[some 0, some 6]] },
   { what := "a copy of the inner loop's target in the outer loop's second round, the inner header reached since",
     source := kept, site := loop [5, 0, 0, 0, 0, 0, 0], turn := 2, name := "q", array := ("a", [0]),
@@ -257,5 +268,90 @@ def holdsInstead (l : Launch) (r : String) (qs : List (Option ResolvedPlace)) (h
   let a := Place.binding l.act (binderName "a" [0])
   l.store.root? (.binding l.act (binderName "j" [3, 0])) == some (.owned (.int 64 false 1)) &&
     !holdsInstead l r qs (.ref (a.below (Layout.slotPath 1)))) == some true
+
+/-- The same statement opens two objects on successive iterations. The copy
+must retain the state even after the statement's binder has been reassigned. -/
+def reopened : Source := programOf
+  ["fn main() -> status: std::process::ExitStatus pure waits {",
+   "  let a = shared_new::<u64>(value: 0_u64);",
+   "  let b = shared_new::<u64>(value: 0_u64);",
+   "  let h = &a;", "  let x = 0_u64;",
+   "  for (i in 0_u64..2_u64) {",
+   "    atomic s = &h^ {", "      let q = s;", "      set s = &x;",
+   "      set q^ = 1_u64;", "      set s^ = 2_u64;", "    }",
+   "    set h = &b;", "  }",
+   "  return std::process::exit_status(code: 0_u8);", "}"]
+
+def openingParams : RowParams :=
+  { params with callee := firstCaseParams.callee, readOnlyTarget := firstCaseParams.readOnlyTarget }
+
+def openingSite : SourceSite := run [4, 0, 0, 0, 2] 2
+
+/-- The executable selection and place mapping in LaunchReading.Selects.
+Require a unique write and a unique machine place in each member. -/
+def writeOf (m : Machine SourcePt) (f : Frame SourcePt) (L : Ledger) (member : Member SitePlace) : Option Place := do
+  let [a] := member.accesses.filter (·.use.writes) | none
+  let q ← a.place
+  let [p] ← memberSelection reopened L m f (fun _ => 0) q | none
+  return p
+
+def openedAt (code : SiteCode) (w : Option RefFlow) (opens : SourcePt → List (String × String)) :
+    Nat → Nat → Machine SourcePt → Ledger → ArrivalState SourcePt → Except String Place
+  | 0, _, _, _, _ => .error "no launch in 100 steps"
+  | fuel + 1, turn, m, L, records => do
+    let some st := m.strand? [] | throw "missing root strand"
+    let some f := st.frames.head? | throw "missing frame"
+    let next := fun k => do
+      let some n := stepBy code env.inOrder m [] | throw s!"stopped at {reprStr f.point}"
+      let after := arrivalsInto (fun _ => none) (fun _ => []) opens records (stepArrivals m n) n
+      openedAt code w opens fuel k n (L.stepIn (flowAt code w) m (.strand []) n) after
+    if f.point.pos != openingSite.first then next turn else
+    match execRow st.reach (Code.rowAt code f.point f.act) m.store [] with
+    | .ok _ _ (.overlap ..) =>
+      if turn > 0 then next (turn - 1) else
+      let act := f.act
+      let ledger := L.atLaunch openingParams reopened f
+      let l : Launch := ⟨siteStore reopened ledger m f, act, ledger⟩
+      let some (.owned (.handle o)) := m.store.get? (Place.binding act (binderName "a" [0])) | throw "missing a"
+      let some (.owned (.handle other)) := m.store.get? (Place.binding act (binderName "b" [1])) | throw "missing b"
+      let some recd := ArrivalState.get records (recordKey [] f) | throw "missing arrival"
+      let s := binderName "s" [4, 0, 0, 0]
+      let q := binderName "q" [4, 0, 0, 0, 0]
+      let x := Place.binding act (binderName "x" [3])
+      let some original := recd.opened.lookup (referentName s) | throw "missing opening"
+      let some handle := referredPlace m.store act (binderName "h" [2]) | throw "missing handle reference"
+      unless m.store.get? handle == some (.owned (.handle o)) || m.store.get? handle == some (.owned (.handle other)) do
+        throw "wrong handle"
+      let some (.owned (.handle obj)) := m.store.get? handle | throw "handle is not live"
+      unless original == (⟨.state obj, []⟩ : Place) do throw "arrival and handle disagree"
+      unless referredPlace m.store act q == some original && referredPlace l.store act s == some x do
+        throw "wrong copy or rebound variable"
+      let .run [left, right] := code.launchView f.point | throw "missing run members"
+      unless (ledger.opened act).lookup (referentName s) == some original do throw "ledger and arrival disagree"
+      unless writeOf m f ledger left == some original && writeOf m f ledger right == some x do
+        throw s!"wrong member selections {reprStr (writeOf m f ledger left, writeOf m f ledger right)}"
+      unless writeOf m f { ledger with opened := fun _ => [] } left == none do throw "missing opening selected"
+      let wrong : Place := if obj == o then ⟨.state other, []⟩ else ⟨.state o, []⟩
+      let stale := { ledger with opened := fun _ => [(referentName s, wrong)] }
+      unless writeOf m f stale left == some wrong && wrong != original do throw "stale opening undetected"
+      let some qs := (code.outerReferences openingSite).lookup q | throw "missing outer reference"
+      unless qs.map (selected l) == [some [original]] do throw "wrong outer selection"
+      return original
+    | _ => next turn
+
+def openedTwice : Except String Unit := do
+  let some f := reopened.fn? "main" | throw "source did not parse"
+  let code : SiteCode := ⟨{ source := reopened, params := openingParams }, [openingSite]⟩
+  let sym := siteSym openingParams reopened f
+  let start := Machine.start code
+  let atTurn := fun k => openedAt code (flowOf openingParams reopened reopened.entryPt) sym.opens 100 k start {} []
+  let first ← atTurn 0
+  let second ← atTurn 1
+  unless first != second do throw "the second launch still uses the first object"
+  let sites := sitesOf openingParams reopened
+  unless sites.contains openingSite do throw s!"missing derived run in {reprStr sites}"
+
+#eval show IO Unit from do
+  if let .error why := openedTwice then throw (IO.userError why)
 
 end FormedReferences

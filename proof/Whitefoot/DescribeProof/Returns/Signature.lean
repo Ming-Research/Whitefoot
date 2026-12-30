@@ -117,11 +117,14 @@ theorem compared_from_entry {R : Reader} {w : Witness R} {permits : HostPermits}
   obtain ⟨_, found, name, _⟩ := h.reads.entry g hg
   rw [entry] at found
   cases found
-  obtain ⟨d, declared, _, ctx, _⟩ := given.contract
+  obtain ⟨d, declared, contract, ctx, _⟩ := given.contract
   rw [callee] at declared
+  obtain ⟨_, entry', _, sameContract, _⟩ := h.reads.declared g hg d declared
+  rw [entry] at entry'
+  cases entry'
   have clauses := h.parameterClauses g hg sig entry d declared
   unfold comparedApart at result ⊢
-  rw [comparison_signature entered.formed entered.same (callee.trans name.symm) entered.contract]
+  rw [comparison_signature entered.formed entered.same (callee.trans name.symm) (contract.trans sameContract)]
   · exact result
   · rintro ⟨x, ty, ref⟩ mem flag k kind
     change ref = true at flag
@@ -152,8 +155,9 @@ theorem source_compared {R : Reader} {src : SourceProgram} {env : Env} {start : 
     comparedApart (R.setting src) info.sig store (parameters f.act info args) = true := by
   obtain ⟨sig, entry, _⟩ := h.reads.entry fn passed.mem
   obtain ⟨v, hv, cov⟩ := passed.covers
-  have given := return_args f.act bound.distinct (passed.arguments hv cov)
-  obtain ⟨arrived, kept⟩ := EntryRows.passed_arrived (h.lands free ex) ex bound passed gives ready arrives first entry
+  have given := return_args f.act bound.distinct (passed.toPassedTo.arguments hv cov)
+  obtain ⟨arrived, kept⟩ := EntryRows.passed_arrived (h.lands free ex) ex bound passed.toPassedTo gives ready arrives
+    first (EntryRows.source_signed h.accepts h.reads passed.mem entry passed.given passed.callee)
     hv cov given (at_entry (info := info) (passed := args) f.act).2
   have checked := compared_from_entry h passed.mem entry passed.given passed.callee given arrived
     (apart (by simp) s f ready arrives first sig (.inl ⟨fn, passed.mem, point, entry⟩))

@@ -14,6 +14,10 @@ up to the callee itself, whose covers are apart (`Setting.spared`).
 -/
 
 namespace Kernel
+attribute [local instance] PointReading.own
+set_option allowUnsafeReducibility true
+attribute [local reducible] Frame.readAct
+
 namespace CallProof
 
 open Joins RowComparison
@@ -417,7 +421,8 @@ theorem Setting.unnamed (H : Setting prog c r env e ms n) (states : ∀ q, q ≤
     exact roots (fun R => w.root ≠ R) away rfl
   | refParam y =>
     refine spared t s st g gn k gf gb le run rfl at₀ (cover_of_write (accepted_row H.laid.accepted at₀.fn at₀.body) bound
-      mem write root (H.paths.cut gn k) (fun cv l hc rt res => ?_) reaches)
+      mem write root (H.paths.cut gn k) (fun cv l hc rt res => ?_)
+      (H.paths.projection gn gf gb k at₀.fn at₀.body (ms t) g at₀.site a mem y root) reaches)
     obtain ⟨ts, eq, _⟩ := H.paths.own gn gf gb k true cv y l at₀.fn at₀.body reached hc rt res
     exact ⟨ts, eq⟩
 
@@ -469,8 +474,8 @@ theorem Setting.spared (H : Setting prog c r env e ms n) (refs : ReferencesKept 
           ((H.passed.called _ used t s st fr fn i gf gb le run rfl at').2.1 j' s' st₀ g k begins' lt' at₀ node)))
       intro v cv y ts mem root res
       obtain ⟨us, res', shapes⟩ := covers_alike H.paths at₀.fn at₀.body reached reached₀ mem root res
-      exact ⟨us, res', shapes, ((H.kept _ (H.run.reaches le (Nat.le_refl _))).1 s st fr fn i gf gb run at').2.1 _ s' st₀
-        g _ k v cv y ts us begins' (H.run.reaches lt' le) at₀ node mem res res'⟩
+      exact ⟨us, res', shapes, ((H.kept _ le).1 s st fr fn i gf gb run at').2.1 _ s' st₀
+        g _ k v cv y ts us begins' ⟨j', lt', rfl, rfl⟩ at₀ node mem res res'⟩
 
 end
 

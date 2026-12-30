@@ -45,7 +45,7 @@ theorem MemberInputs.sibling_write (I : MemberInputs c env r J view ms p)
     exact (fresh ⟨u, m, z, w, d, after, .inl less, prior, writes, program,
       owner.longest y here (begun_prefix mine), cov⟩).elim
   obtain ⟨i, starter, frame, entries, copies, pc, key, l, B, V, ne, early, free, listed, W, excluded⟩ :=
-    I.common_write run cut lt made history less prior writes program cov diff siblings vz bs
+    I.common_write run cut lt made history passed.1 less prior writes program cov diff siblings vz bs
   have above : b <+: y := by
     have h := begun_prefix parent
     rw [firstAct_fst] at h

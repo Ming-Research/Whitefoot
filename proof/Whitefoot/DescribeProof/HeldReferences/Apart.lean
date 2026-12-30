@@ -158,7 +158,7 @@ theorem selected_root {s : Store} {idx : String → Option Int} {g : Held} {ty :
 /-- The number of selected entries lies below the place the target's path names. -/
 theorem number_covers {s : Store} {projected empty : Bool} {parent h : Held} {ty : Option σ.Ty} {q m : Place}
     (at_ : numberAt σ s projected empty parent ty h q m = true) : m.covers q = true :=
-  (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 at_).1).2
+  (Bool.and_eq_true_iff.1 at_).1
 
 /-- Each place a reference refers to or is taken from lies in the store root its target's
 root is placed in. -/
