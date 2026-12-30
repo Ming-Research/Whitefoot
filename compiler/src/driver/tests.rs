@@ -5,6 +5,7 @@ use super::{
 use crate::{OverlapLowering, RecursionBudget, SourceInput};
 
 mod accumulators;
+mod atomic_authority;
 mod call_result_repairs;
 mod call_spellings;
 mod cancellation_lock_order;
