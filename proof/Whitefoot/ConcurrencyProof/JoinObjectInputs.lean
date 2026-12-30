@@ -100,7 +100,7 @@ theorem lifeIndex {env env' : Env} {a m : Machine P}
 
 section Cut
 
-variable {env : Env} {T : Place → Owned → Prop} {m : Machine P} {st : Strand P} {b : MemberSite P}
+variable {env : Env} {T : CellDomain} {m : Machine P} {st : Strand P} {b : MemberSite P}
   {ids : List StrandId} {after : Machine P}
 
 /-- The children still to replay are the launch's. -/
