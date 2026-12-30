@@ -1213,6 +1213,15 @@ end SiteCertificates
 namespace SiteCertificates
 open Kernel
 
+/-- The comparison uses the same pre-call store and parameters. The
+caller supplies no correspondence between the two sets of resolved parts. -/
+example {σ : StateSetting} (info : CallInfo σ) {decl : EntrySig σ}
+    (formed : decl.formed = true) (same : info.sig.params = decl.params)
+    (s : Store) (args : List (RootEntry σ.toRelSetting)) (refs : List ComparedPart)
+    (found : comparisonParts σ info.sig s args = some refs) :
+    ∃ kept, comparisonParts σ info.withoutPosts.sig s args = some kept ∧ kept.Sublist refs :=
+  SiteWithdrawal.retained_parts info formed same s args refs found
+
 /-- A retained path uses the same evaluated positions even when
 the parameter carries type invariants of its own. -/
 example {σ : StateSetting} (info : CallInfo σ) (x : String) (eval : Term → Option Int) :
