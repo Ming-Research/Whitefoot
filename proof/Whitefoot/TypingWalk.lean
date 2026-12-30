@@ -11,7 +11,7 @@ stuck where one is not of the type its form asks: an offset that is no
 functions of those values. This file states what the rows ask of them.
 
 - `Kind` says what a held value is: a value of a type, a reference, or a
-  reference to a run of elements. `nodeTape` and `guardTape` list the kinds
+  reference to a run of elements, or a byte read for a map key. `nodeTape` and `guardTape` list the kinds
   the reads and consumptions of a node, and of its guard, give, in order, as
   chapter 7's view types their places (`accessKind`).
 - `codeWalk`, `headerWalk` and `operandWalk` follow the rows of
@@ -40,6 +40,9 @@ inductive Kind (T : Type) where
   | value (t : T)
   | ref
   | run (entries : Bool)
+  /-- The element kind of a map key [OP-4]. The source lists it once per
+  subscript, the execution once per selected byte. -/
+  | keyByte
   deriving DecidableEq, Repr
 
 section
@@ -51,10 +54,10 @@ def Kind.admits (tc : TypeCells T) : Kind T → Held → Prop
   | .value t, .owned v => fitsTy tc t v = true
   | .ref, .ref _ _ => True
   | .run entries, .range b es _ => b.keyed = entries ∧ fitsTy tc tc.word (.int 64 false es.length) = true
+  | .keyByte, .owned v => (Prelude.KeySet.byte (some v)).isSome = true
   | _, _ => False
 
-/-- `Kind.admits` where chapter 7's view may give no kind, as at a byte of a
-map's key: then nothing is known of the value. -/
+/-- Where chapter 7's view gives no kind, nothing is known of the value. -/
 def Kind.admitsAt (tc : TypeCells T) : Option (Kind T) → Held → Prop
   | some κ, h => κ.admits tc h
   | none, _ => True
@@ -81,8 +84,8 @@ def placeTyAt (b : Body T) (tc : TypeCells T) (p : RPlace T) : Option T :=
   | _ => b.placeTy tc p
 
 /-- What an access that reads or consumes gives, as chapter 7's view names
-it: a binding read whole, or a place below one by its type. No kind is given
-of a key's bytes, nor of the boundaries of a run of segments, which are no
+it: a binding read whole, a key byte, or a place below a binding by its type. No kind is given
+of the boundaries of a run of segments, which are no
 word, nor of what a one-word cell's word holds, which no row of a source
 reads: only a body the implementation supplies does [SHARE-3]. -/
 def accessKind (c : Ctx T) (runs : String → Option Bool) (sa : SAccess T) : Option (Kind T) :=
@@ -95,6 +98,8 @@ def accessKind (c : Ctx T) (runs : String → Option Bool) (sa : SAccess T) : Op
       else (placeTyAt c.body c.tc p).map .value
   | none =>
     match sa.subject, sa.locs with
+    | some (.key ⟨_, _, some _⟩), _ => some .keyByte
+    | some (.key ⟨_, _, none⟩), [.path ⟨.binding x, []⟩]
     | none, [.path ⟨.binding x, []⟩] => bindingKind c.body runs x
     | _, _ => none
 
@@ -106,6 +111,10 @@ def tapeOf (c : Ctx T) (runs : String → Option Bool) (accs : List (SAccess T))
 of leave out the read of a captured length, as realization lists them
 (`keyWidths`): the read of the reference gives it. -/
 abbrev KeyWidths := Sym → Nat
+
+/-- A source walk consumes one block even for an empty key. Unlike the
+effect list, it counts no extra read for a captured length. -/
+def sourceWidths : KeyWidths := fun _ => 1
 
 /-- What the reads and consumptions of a node's row give, in order. -/
 def nodeTape (kw : KeyWidths) (c : Ctx T) (runs : String → Option Bool) (st0 : AState T) (node : Node T) : Tape T :=
@@ -189,8 +198,32 @@ inductive TypeWalkEnd where
   | stops
   deriving DecidableEq, Repr
 
-/-- A walk over what the reads still to come give. -/
-abbrev Walk (T α : Type) := StateT (Tape T) (Except TypeWalkEnd) α
+/-- A byte subscript in the order its operand finishes. Both offsets count
+source reads, one per key. The operand is evaluated with the very scope,
+parameters and fuel of the source step, including for a direct range. -/
+structure KeySite where
+  operand : Tree
+  start : Nat
+  stop : Nat
+  evaluate : ActId → Row Held
+
+/-- Keep the sites already visited even when a later walk stops. -/
+structure WalkState (T : Type) where
+  rest : Tape T
+  offset : Nat := 0
+  sites : List KeySite := []
+
+abbrev Walk (T α : Type) := ExceptT TypeWalkEnd (StateM (WalkState T)) α
+
+/-- The ordinary typing projection, independent of all runtime widths. -/
+def Walk.run {T α : Type} (w : Walk T α) (tape : Tape T) : Except TypeWalkEnd (α × Tape T) :=
+  let (result, st) := (ExceptT.run w).run { rest := tape }
+  result.map fun a => (a, st.rest)
+
+/-- The same traversal gives the operand evaluations for the ownership
+correspondence. No site is guessed from the machine's flattened reads. -/
+def Walk.sites {T α : Type} (w : Walk T α) (tape : Tape T) : List KeySite :=
+  ((ExceptT.run w).run { rest := tape }).2.sites
 
 namespace Walk
 variable {T : Type} [DecidableEq T]
@@ -204,15 +237,27 @@ def untyped {α : Type} : Walk T α := throw .fault
 
 /-- The kind the next read or consumption gives. -/
 def next : Walk T (Kind T) := do
-  match ← get with
-  | some κ :: rest => set rest; pure κ
+  let st ← get
+  match st.rest with
+  | some .keyByte :: _ => untyped
+  | some κ :: rest => set { st with rest, offset := st.offset + 1 }; pure κ
   | _ => untyped
 
 /-- Go past a read whose value the row does not look at. -/
 def skip : Walk T Unit := do
-  match ← get with
-  | _ :: rest => set rest
+  let st ← get
+  match st.rest with
+  | some .keyByte :: _ => untyped
+  | _ :: rest => set { st with rest, offset := st.offset + 1 }
   | [] => untyped
+
+/-- Only the subscript that evaluated the range may take its block. -/
+def keyBlock (operand : Tree) (start : Nat) (evaluate : ActId → Row Held) : Walk T Unit := do
+  let st ← get
+  match st.rest with
+  | some .keyByte :: rest =>
+    set ({ rest, offset := st.offset + 1, sites := st.sites ++ [⟨operand, start, st.offset, evaluate⟩] } : WalkState T)
+  | _ => untyped
 
 /-- The next read gives a word, or the row ends with the text. -/
 def word (tc : TypeCells T) (why : String) : Walk T Unit := do
@@ -244,6 +289,7 @@ def between (tc : TypeCells T) (sub? : Option Subscript) (base lo hi : Kind T) :
       | some sub => do slot tc sub; pure (.run false)
       | none => outside "a run of a base with no subscript"
     | .value _ => outside "a referent step of a value that is no reference"
+    | .keyByte => untyped
   else outside "a run endpoint that is no u64"
 
 /-- The number of elements of a run (`withCount`). -/
@@ -345,10 +391,8 @@ def place : Nat → Tree → Walk T Unit
       | none => outside s!"the name {y.text} is not in scope"
     | _ => outside "an entry place waits for part L4"
 
-/-- A place's steps (`withSteps`). A subscript by a key's bytes has no walk and ends
-with a fault. Its row reads as many bytes as the key holds, a number no kind tells,
-and stops at one that is no byte, which the tape does not exclude: it gives these
-reads no kind. -/
+/-- A place's steps (`withSteps`). The atom of a byte subscript accounts
+for the holder or for the base and endpoints of a direct range. -/
 def steps : Nat → List Tree → Walk T Unit
   | 0, _ => outside "a place nested deeper than its tokens"
   | _ + 1, [] => pure ()
@@ -369,6 +413,7 @@ def steps : Nat → List Tree → Walk T Unit
         if hasNode s'.kids "range_tail" then rangeStep fuel (.run entries) s' more else element fuel (s' :: more)
       | .run _, [] => outside "a range reference's referent read whole"
       | .value _, _ => outside "a referent step of a value that is no reference"
+      | .keyByte, _ => untyped
     | .leaf _ :: a :: more =>
       if hasNode more "range_tail" then rangeStep fuel .ref s rest
       else
@@ -379,7 +424,14 @@ def steps : Nat → List Tree → Walk T Unit
             | some sub => do slot tc sub; steps fuel rest
             | none => outside "a subscript waits for part L4"
           else outside "a subscript offset that is no u64"
-        | some .bytes => untyped
+        | some .bytes => do
+          let start := (← get).offset
+          match ← atom fuel a with
+          | .run false =>
+            keyBlock a start fun act =>
+              withAtom prm src act scope fuel a fun h => .finish (.goto h)
+            steps fuel rest
+          | _ => untyped
         | some .set => outside "entries selected outside a borrow"
     | _ => outside "a place step of no form"
 
