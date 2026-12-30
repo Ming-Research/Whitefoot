@@ -258,12 +258,19 @@ def joinWrites (c : Started SiteCode) (steps : List Turn) : List (Bool × Bool �
   for test in [1, 2] do
     let p := conditionalSum test
     let errors := wrong p
-    unless errors.isEmpty do throw <| IO.userError (reprStr errors)
     let c : Started SiteCode := ⟨p.code, {}, EntryStart.formed_empty⟩
     let some steps := traceOf c (fun _ _ => 0) fuel (Machine.start c) | throw <| IO.userError "missing nested sum"
     let seen := joinWrites c steps
-    unless seen.length == 2 && seen.all (fun (cell, covered, _) => cell && covered) do
-      throw <| IO.userError s!"{p.name} join writes {reprStr seen}"
+    let some lastStep := steps.getLast? | throw <| IO.userError "no last turn"
+    let some (_, ref) := reference p | throw <| IO.userError "no reference"
+    let m := lastStep.post
+    let rows := steps.all fun t => staysLocal c taking.unordered t.pre
+    let launches := p.among.map (launchedAs p.code m taking)
+    let reads := steps.filterMap fun t => (t.pre.strand? t.who).bind fun st => do
+      let .joining _ cs _ := st.mode | none
+      return (t.who, cs.length, (stepAccesses t.pre t.post).map fun (_, a) => (a.writes, a.place))
+    unless errors.isEmpty && seen.length == 2 && seen.all (fun (cell, covered, _) => cell && covered) do
+      throw <| IO.userError s!"{p.name} join writes {reprStr seen}, rows {rows}, launches {launches}, race {races m.trace}, end {endsAlike (some ref) m}, joins {reprStr reads}, errors {errors.length}"
 
 /-- Both children pass the anchor check. The capture chooses the
 second child and the suffix its first field. -/
