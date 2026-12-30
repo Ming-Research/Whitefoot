@@ -68,26 +68,27 @@ theorem MemberLaunch.occurs (L : MemberLaunch c env ms p j st g members cells ne
       exact Nat.ne_of_lt was.begins.lt eq
   exact ⟨b, occurs, starts, rfl, rfl, rfl, rfl⟩
 
-theorem RedirectInputs.writer (D : RedirectInputs c env J r) (run : RunTo c env ms p)
+/-- Use the facts at the original endpoint even when its chosen path has
+several turns in the suffix of the trace. -/
+def MemberEndpoint (c : Started SiteCode) (env : Env) (J : Judges Q)
+    (view : LaunchReading SourcePt Q T) (m : Machine SourcePt) : Prop :=
+  SitesFaithfulIn c J (viewsAt c view.views m) (denotesAt c env (launchDenotes view) m) env m ∧
+    CopiesUnnamedIn c env m ∧ PermittedChoice J (viewsAt c view.views m) env
+
+/-- Use the endpoint's site and copy facts even when this occurrence
+is in the single-strand suffix of the trace cut. -/
+theorem MemberEndpoint.writer (end_ : MemberEndpoint c env J r (ms p))
+    (D : RedirectInputs c env J r) (run : RunTo c env ms p)
     (L : MemberLaunch c env ms p j st g members cells next z l)
-    {u i : Nat} {e : Event} (earlier : j < u) (lt : u < p) (free : ¬ Race (ms u).trace)
-    (event : AtTurn ms u i e) (kind : e.kind = .access d) (below : z <+: e.strand) :
+    {i : Nat} {e : Event} (clear : ¬ Race (ms j).trace)
+    (seen : (ms p).trace[i]? = some e) (kind : e.kind = .access d) (below : z <+: e.strand) :
     WriterFacts J r (ms j) g members.length cells z l d := by
-  obtain ⟨src, step⟩ := run.2 u lt
-  have reach := run.started (Nat.le_of_lt lt)
-  have path := run.before (show u + 1 ≤ p from lt)
-  have sites : SitesFaithfulIn c J (viewsAt c r.views (ms (u + 1)))
-      (denotesAt c env (launchDenotes r) (ms (u + 1))) env (ms (u + 1)) :=
-    ⟨D.fits _ _ src reach free step, D.waits _ _ src reach free step⟩
-  have permitted := LaunchViews.permittedChoice_viewsAt D.permitted (reach.tail step)
-  have names := D.copies _ _ src reach free step
+  obtain ⟨sites, names, permitted⟩ := end_
   have start := L.begins.begins.running.1
-  have clear : ¬ Race (ms j).trace :=
-    fun h => free (race_of_prefix h (prefix_of_reaches start (run.reaches (Nat.le_of_lt earlier) (Nat.le_of_lt lt))))
   obtain ⟨b, occurs, starts, _, _, entries, targets⟩ :=
-    L.occurs run (n := u + 1) (Nat.lt_succ_of_lt earlier) lt
+    L.occurs run L.begins.lt (Nat.le_refl _)
   obtain ⟨fits, ok, active, named⟩ := JoinSiblingsApart.siteFacts sites permitted occurs starts
-  have atView := launch_view (views := r.views) path L.site L.begins.begins.step (Nat.lt_succ_of_lt earlier)
+  have atView := launch_view (views := r.views) run L.site L.begins.begins.step L.begins.lt
   rw [L.origin, L.count, atView] at fits ok active named
   rw [entries] at fits
   rw [targets] at active named
@@ -105,13 +106,32 @@ theorem RedirectInputs.writer (D : RedirectInputs c env J r) (run : RunTo c env 
     obtain ⟨q, sub, part, over⟩ := (CellPlaces.covers_iff _ _).mp covered
     obtain ⟨act, name, eq⟩ := (L.binding_cell mem).1
     have root : d.place.root = .binding act name := (ov_covers_iff.mp over).1.trans (part.root.trans eq)
-    have program := Ordinary.notCleanup event.seen kind (by rw [root]; trivial)
+    have program := Ordinary.notCleanup seen kind (by rw [root]; trivial)
       (fun _ state => by rw [root] at state; cases state)
-    have owner := (StrandTrace.logged (reach.tail step)).homes i e event.seen
+    have owner := (StrandTrace.logged (run.started (Nat.le_refl _))).homes i e seen
       (fun _ h => by rw [kind] at h; cases h)
-    have far := LaunchAccesses.accessFar sites permitted names occurs starts event.seen kind
+    have far := LaunchAccesses.accessFar sites permitted names occurs starts seen kind
       (ov_prefix_trans below owner.under) program
     exact (far.resolve_left own) cl (targets.symm ▸ mem) covered
+
+theorem RedirectInputs.writer (D : RedirectInputs c env J r) (run : RunTo c env ms p)
+    (L : MemberLaunch c env ms p j st g members cells next z l)
+    {u i : Nat} {e : Event} (earlier : j < u) (lt : u < p) (free : ¬ Race (ms u).trace)
+    (event : AtTurn ms u i e) (kind : e.kind = .access d) (below : z <+: e.strand) :
+    WriterFacts J r (ms j) g members.length cells z l d := by
+  obtain ⟨src, step⟩ := run.2 u lt
+  have reach := run.started (Nat.le_of_lt lt)
+  have path := run.before (show u + 1 ≤ p from lt)
+  have sites : SitesFaithfulIn c J (viewsAt c r.views (ms (u + 1)))
+      (denotesAt c env (launchDenotes r) (ms (u + 1))) env (ms (u + 1)) :=
+    ⟨D.fits _ _ src reach free step, D.waits _ _ src reach free step⟩
+  have permitted := LaunchViews.permittedChoice_viewsAt D.permitted (reach.tail step)
+  have names := D.copies _ _ src reach free step
+  have start := L.begins.begins.running.1
+  have clear : ¬ Race (ms j).trace :=
+    fun h => free (race_of_prefix h (prefix_of_reaches start (run.reaches (Nat.le_of_lt earlier) (Nat.le_of_lt lt))))
+  have end_ : MemberEndpoint c env J r (ms (u + 1)) := ⟨sites, names, permitted⟩
+  exact end_.writer D path (L.within (Nat.lt_succ_of_lt earlier)) clear event.seen kind below
 
 theorem WriterFacts.ordinary {D : PlaceReading Q} {m : Machine SourcePt} {count : Nat}
     (W : WriterFacts J r m g count cells z l d) (outside : ¬ OwnRoot z d.place.root)

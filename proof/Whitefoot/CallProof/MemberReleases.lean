@@ -19,13 +19,6 @@ private theorem flagged_later {m m' : Machine SourcePt}
     exact ih (reach.tail step) (ChildEvents.flag_step (OtherStep.Inv.path reach (OtherStep.Inv.start c))
       (FrameStep.inv_reaches reach (FrameStep.inv_start c)) step flag)
 
-/-- Use the facts at the original endpoint even when its chosen path has
-several turns in the suffix of the trace. -/
-def MemberEndpoint (c : Started SiteCode) (env : Env) (J : Judges Q)
-    (view : LaunchReading SourcePt Q T) (m : Machine SourcePt) : Prop :=
-  SitesFaithfulIn c J (viewsAt c view.views m) (denotesAt c env (launchDenotes view) m) env m ∧
-    CopiesUnnamedIn c env m ∧ PermittedChoice J (viewsAt c view.views m) env
-
 theorem RedirectInputs.endpoint (D : RedirectInputs c env J view) :
     AfterRaceFree c env (MemberEndpoint c env J view) := by
   intro m m' src reach free step
