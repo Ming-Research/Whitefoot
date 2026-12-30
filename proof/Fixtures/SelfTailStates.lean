@@ -103,10 +103,26 @@ private def terminalWrite : Bool := Id.run do
   let [(ref, _)] := callWrites (sourceStateSettingOf d) info here.canon | return false
   let atCall := fun (x : ExitPoint (sourceStateSettingOf d)) => SPt.of x.arrive.src == p
   let [x] := c.exits.filter atCall | return false
+  -- The same obligation must fail when only the selected referent
+  -- is put back at its pre-call version. Keep the call facts and result.
+  let [target] := here.targetsOf here.nodes.length ref | return false
+  let some old := here.rootVer target.root | return false
+  let some finalState := states.lookup x.point | return false
+  let some sig := (src.fn? x.point.fn).bind sp.entry | return false
+  let stale := finalState.setRoot target.root old
+  let result := finalState.canon x.value
+  let clauses := owedAtExit sig.contract x.info false (fun _ => none)
+  let readsWritten := clauses.any fun o =>
+    match o with
+    | .holds .postcondition 0 _ none =>
+      srcDerives (exitState sig finalState result o) o &&
+        !srcDerives (exitState sig stale result o) o
+    | _ => false
   let strip := fun (e : ExitPoint (sourceStateSettingOf d)) =>
     if atCall e then { e with arrive := { e.arrive with writes := [] } } else e
   let stripped := { c with exits := c.exits.map strip }
-  return x.arrive.result == some info.result &&
+  return readsWritten && finalState.isVer (State.writtenVersion (info.writeName 0) 0) &&
+    finalState.rootVer target.root != some old && x.arrive.result == some info.result &&
     x.arrive.writes.any (fun (v, r) => v == info.writeName 0 && here.canon r == ref) &&
     (unformedCalls c states).isEmpty && unformedCalls stripped states == [(p, "fill")]
 
