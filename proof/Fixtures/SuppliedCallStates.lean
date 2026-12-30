@@ -7,6 +7,7 @@ import Whitefoot.StateJudgments
 import Whitefoot.Prelude.LinkedLayout
 import Whitefoot.Prelude.LinkInputs
 import Whitefoot.Prelude.LinkedWait
+import Whitefoot.Prelude.LinkedPlaces
 
 /-!
 # States over calls of library and host functions (#2023)
@@ -391,6 +392,12 @@ example (a b : ActId) (different : a ≠ b) (next : SourcePt) :
   intro own
   obtain ⟨_, eq⟩ := own (Place.binding b "y", fun _ => []) (by simp)
   exact different (Root.binding.inj (congrArg Place.root eq.symm)).1
+
+example (a : ActId) (next : SourcePt) (q : Place)
+    (mem : q ∈ (Control.close (Place.binding a "shared") (resultPlace a) next).ownPlaces) :
+    ∃ x, q = Place.binding a x :=
+  SuppliedAction.binding (a := a) (ctl := .close (Place.binding a "shared") (resultPlace a) next)
+    ⟨⟨"shared", rfl⟩, rfl⟩ mem
 
 -- Use the real supplied address decoder, but substitute a faulty row.
 -- Its reachable wait fails the operations condition even though the
