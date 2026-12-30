@@ -264,13 +264,17 @@ program execution.
   compiles the example programs in `docs/guide/`, `docs/manual/` and both
   READMEs under the
   [guide's convention](docs/guide/README.md#writing-examples). `make check-groups`
-  lists the groups. `gate.yml` and `io-hosts.yml` check a push to `main` that
-  is not the merge of a work of the wf-agents engine (a push whose last commit
-  carries a successful `wf-agents check` check run that the engine's GitHub App
-  completed before the push and `.github/lot-check.py` verifies against the
-  engine's runs of the full workflows, as `publish_runs` of `ci.full` in
-  `wf-agents.toml` enables: the engine checked that commit by hand before
-  merging it), a
+  lists the groups. On a push to `main`, `.github/lot-check.py` verifies the
+  successful `wf-agents check` the App identified by `WF_AGENTS_APP_ID`
+  completed before the push. Lots publish it with `ci.full.publish_runs`
+  enabled and batches always publish it. Both use the manifest's first-parent
+  chain through the exact tip, including mends. Reuse requires the push base
+  and tip, manifest digest, ordered full workflow list and every hosted
+  attempt's receipt to agree. Version 1 is all hosted. In version 2 only
+  `proof.yml` may run on a machine, when declared in `ci.full.whole.workflows`
+  and its SSH alias matches the repository variable `WF_AGENTS_PROOF_MACHINE`.
+  Missing evidence makes the push run the checks.
+  `gate.yml` and `io-hosts.yml` check a push to `main` without a verified record, a
   push to a branch with an open ready pull request, the opening or reopening
   of a ready pull request, the event of marking one ready and a manual run;
   any other push, a draft pull request's included, skips their checks, and
@@ -304,7 +308,8 @@ program execution.
   timings of generated programs on the compute kernels, request
   `compute-regression` through `run_tests` before merge and report the result
   in the pull request.
-- `make design-ready` runs in `design-readiness.yml`.
+- `make design-ready` runs in `design-readiness.yml`, which reuses a verified
+  result on a push to `main`.
 - CI only: `io-hosts.yml` (Linux io_uring and Windows IOCP) and
   `sanitizers.yml` (the corpus target's programs and running conformance
   cases, the cases also with `--par`, under AddressSanitizer with
@@ -329,7 +334,7 @@ program execution.
   the conformance cases, `tests/programs/bound_context_block_end.wf`,
   `tests/programs/heap_run.wf`, that
   workflow or its scripts for proof checking and cache cleanup, drafts included,
-  and on such a push to `main` (the Lean model's sentence coverage, proofs,
+  and on such a push to `main` without a verified result (the Lean model's sentence coverage, proofs,
   theorem check, execution of cases in its fragment, grammar data against the
   specification's fences, lexical, grammar and GIVE-1 judgments against the
   manifest, and the restored-cache regression with Lake artifacts on the PR's head),
@@ -361,7 +366,10 @@ program execution.
   failed one; a newer one deletes those of the same work that it supersedes.
   `proof.yml` keeps a passed build of a run on main's ref, the check of a commit
   to merge included, but not a check before its turn. Formal checks start only
-  from builds `proof.yml` kept.
+  from builds `proof.yml` kept. A verified hosted check already ran on main's
+  ref. After a verified machine check, a push selected by `proof.yml` fills
+  a missing hosted build on one runner with only `lake build --wfail` and
+  keeps the build and module timings. Machine promotion is separate.
   A formal Lean check whose build is estimated at 300 s or more on one machine
   builds on eight; one last job puts their products together, runs the whole
   build and every other stage, and is the check's verdict. In a run the engine
@@ -376,9 +384,9 @@ program execution.
   (`check`, `precheck` or `ahead`; `check` by default, so a run by hand is one),
   which `fast.yml` and the runs of `run_tests` never carry. `proof.yml` tells a
   check before a work's turn by it.
-  Before it merges a work, it starts `gate.yml`, `io-hosts.yml`,
+  Before a merge the engine checks the lot or assembled batch with `gate.yml`, `io-hosts.yml`,
   `sanitizers.yml`, `proof.yml`, `map-sanitizers.yml` and
-  `design-readiness.yml` by hand on the commit to merge. Each such run reports
+  `design-readiness.yml` on the commit to merge. Each such run reports
   its results as JUnit XML; each file's header says how. It also starts
   `fast.yml` with the check `static` on that commit beside them
   (`first_checks` of `[ci.full]`), and a failure of that check cancels the

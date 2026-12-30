@@ -283,10 +283,14 @@ self_test() {
         entry "${2:-2026-01-02 Second}" "${3:-Rules: X-2}" "${4:-Summary: Amend.}"
     }
     batch_input() {
-        manifest=$(jq -cn --arg base "$base" --arg first "$1" --arg tail "$2" \
+        start=$1 end=$2
+        shift 2
+        manifest=$(jq -cn --arg base "$base" --arg first "$start" --arg tail "$end" \
             --arg first_head "$(git rev-parse main)" --arg second_head "$(git rev-parse second^1)" \
             '{version:1, base:$base, works:[{work:1, item:11, head:$first_head, commit:$first},
-                                          {work:2, item:12, head:$second_head, commit:$tail}], tail:$tail}')
+                                          {work:2, item:12, head:$second_head, commit:$tail}], tail:$tail}
+             | reduce $ARGS.positional[] as $mend (.;
+                 .works += [{work:3, item:13, head:.tail, commit:$mend}] | .tail = $mend)' --args "$@")
         digest=$(printf '%s' "$manifest" | shasum -a 256)
         printf '{"manifest":%s,"sha256":"%s"}' "$manifest" "${digest%% *}"
     }
@@ -486,20 +490,31 @@ self_test() {
     WHITEFOOT_LOT_MANIFEST=$(printf '%s' "$batch" | jq -c '.sha256 = "wrong"') \
         expect reject 'SHA-256 does not match' 'a batch with an incorrect digest' '' "$base"
     WHITEFOOT_LOT_MANIFEST=$(batch_input "$(git rev-parse main)" "$tail") \
-        expect reject 'incorrect landing parents' 'a batch with an incorrect boundary' '' "$base"
-    wrong_parent() {
-        landing=$(git commit-tree "$first^{tree}" -p "$2" -p "$3" -m "change the $1 parent")
-        later=$(git commit-tree "$tail^{tree}" -p "$landing" -p second^1 -m 'land second')
-        git checkout -q --detach "$later"
-        WHITEFOOT_LOT_MANIFEST=$(batch_input "$landing" "$later") \
-            expect reject 'work 1 has incorrect landing parents' "a batch with the wrong $1 parent" '' "$base"
-    }
-    second_head=$(git rev-parse second^1)
-    wrong_parent first "$second_head" main
-    wrong_parent second "$base" "$second_head"
+        expect reject 'incorrect first parent' 'a batch with an incorrect boundary' '' "$base"
+    landing=$(git commit-tree "$first^{tree}" -p second^1 -p main -m 'wrong first parent')
+    later=$(git commit-tree "$tail^{tree}" -p "$landing" -p second^1 -m 'land second')
+    git checkout -q --detach "$later"
+    WHITEFOOT_LOT_MANIFEST=$(batch_input "$landing" "$later") \
+        expect reject 'work 1 has an incorrect first parent' 'a landing off the base' '' "$base"
     git checkout -q --detach "$first"
     WHITEFOOT_LOT_MANIFEST=$batch \
         expect reject 'tail differs from the checkout' 'the full batch supplied for a prefix checkout' '' "$base"
+
+    # mq can end in single-parent entries. Check each boundary, even with
+    # two mends by the same batch item, and issue the receipt for the tip.
+    mend=$(git commit-tree "$tail^{tree}" -p "$tail" -m mend)
+    tip=$(git commit-tree "$tail^{tree}" -p "$mend" -m 'mend again')
+    git checkout -q --detach "$tip"
+    batch=$(batch_input "$first" "$tail" "$mend" "$tip")
+    WHITEFOOT_LOT_MANIFEST=$batch expect pass 'is unchanged' 'a mended batch' --require-approval "$base"
+    batch_receipt "$tip" check-42 | jq -e --arg tip "$tip" '.commit == $tip' >/dev/null ||
+        fail 'mended batch receipt lacks the exact tip'
+    WHITEFOOT_LOT_MANIFEST=$(batch_input "$first" "$tail" "$tip") \
+        expect reject 'incorrect first parent' 'an omitted mend' '' "$base"
+    amend 3
+    git add -A && git commit -qm 'mend without a log entry'
+    WHITEFOOT_LOT_MANIFEST=$(batch_input "$first" "$tail" "$mend" "$tip" "$(git rev-parse HEAD)") \
+        expect reject 'must gain exactly one entry; it gained 0' 'an unlogged mend' '' "$base"
 
     for field in Rules Summary; do
         git checkout -q --detach "$first"

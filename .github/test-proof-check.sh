@@ -24,6 +24,7 @@ mkdir -p "$work/checkout/proof" "$work/bin"
 ln -s "$(dirname "$script")" "$work/checkout/.github"
 export WHITEFOOT_CHECK_LOCK_DIR=$work/lock
 unset WHITEFOOT_CHECK_OWNER WHITEFOOT_TIME_BUDGET_RECORD WHITEFOOT_PROOF_CACHE WHITEFOOT_CHECK_TIMEOUT WHITEFOOT_PROOF_BUILD_TIMEOUT WHITEFOOT_PROOF_DEADLINE
+unset WHITEFOOT_PROOF_BUILD_ONLY
 cat > "$work/bin/lake" <<'STANDIN'
 #!/usr/bin/env bash
 stage="$*"
@@ -126,6 +127,14 @@ for workflow in ('proof', 'map-sanitizers'):
     [step] = [step for step in steps if step[0].strip() == '- name: Choose whether to check']
     (Path(sys.argv[1]) / f'{workflow}-scope.sh').write_text(junit['step_run'](step))
     if workflow == 'proof':
+        if "steps.scope.outputs.build_only == 'true' && steps.start.outputs.kept == 'full'" not in header:
+            raise SystemExit('proof: a cache fill must skip an already kept build')
+        if "WHITEFOOT_PROOF_BUILD_ONLY: ${{ needs.scope.outputs.build_only }}" not in text:
+            raise SystemExit('proof: the build step must receive the cache fill decision')
+        for job in ('scope', 'cache'):
+            body = text.split(f'\n  {job}:\n', 1)[1].split('\n  #', 1)[0]
+            if "outputs.build_only != 'true'" not in body:
+                raise SystemExit(f'proof: a cache fill must skip the split and cleanup test ({job})')
         [steps] = junit['results_job_steps'](text, 'scope')
         [step] = [step for step in steps if step[0].strip() == '- name: Divide the build over the machines']
         (Path(sys.argv[1]) / 'proof-divide.sh').write_text(junit['step_run'](step))
@@ -172,6 +181,8 @@ for fixture in tests/programs/bound_context_block_end.wf tests/programs/heap_run
     mkdir "$scope"
     (
         cd "$scope"
+        # The fixture supplies its own origin/main, even outside Actions.
+        export GITHUB_ACTIONS=true GITHUB_EVENT_NAME=workflow_dispatch COMPARED=true
         git -c init.defaultBranch=main init -q
         git_as_test() {
             git -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false "$@"
@@ -208,17 +219,44 @@ for fixture in tests/programs/bound_context_block_end.wf tests/programs/heap_run
         WHITEFOOT_LOT_MANIFEST=$batch GITHUB_EVENT_PATH="$work/dispatch" \
             GITHUB_OUTPUT="$scope.batch" GITHUB_RUN_ID=42 bash -e "$work/proof-scope.sh"
         grep -qx 'run=true' "$scope.batch" || fail "the batch skipped a change to $fixture"
+
+        # The work leaves the fixture alone. Only the mend touches it.
+        landing=$(git_as_test commit-tree "$base^{tree}" -p "$base" -p "$head" -m 'resolve at landing')
+        mend=$(git_as_test commit-tree "$head^{tree}" -p "$landing" -m 'mend on mq')
+        git checkout -q --detach "$mend"
+        manifest=$(printf '%s' "$manifest" | jq -c --arg landing "$landing" --arg mend "$mend" \
+            '.works[0].commit = $landing | .works += [{work:2,item:2,head:$landing,commit:$mend}] | .tail = $mend')
+        digest=$(printf '%s' "$manifest" | shasum -a 256)
+        jq -cn --arg commit "$mend" '{inputs:{commit:$commit,call:"42"}}' > "$work/dispatch"
+        WHITEFOOT_LOT_MANIFEST=$(printf '{"manifest":%s,"sha256":"%s"}' "$manifest" "${digest%% *}") \
+            GITHUB_EVENT_PATH="$work/dispatch" GITHUB_OUTPUT="$scope.mend" GITHUB_RUN_ID=42 bash -e "$work/proof-scope.sh"
+        grep -qx 'run=true' "$scope.mend" || fail "the batch skipped a mend to $fixture"
+        sed -n 's/^lot=//p' "$scope.mend" | jq -e --arg tip "$mend" '.commit == $tip' >/dev/null ||
+            fail "the proof receipt did not cover the mend"
     )
     grep -qx 'run=true' "$scope.out" || fail "the proof dispatch skipped a change to $fixture"
 done
-# A push to main compares nothing: its merge base with main is itself, and the
-# check would be skipped. The scope step runs in main's own commit here.
+# Only a verified push may skip the checks. Use the real scope step with a
+# stand-in for the record reader, exercised separately in test-gate-scope.sh.
 (
     cd "$scope"
     git checkout -q --detach refs/remotes/origin/main
-    COMPARED=false WHITEFOOT_LOT_MANIFEST= GITHUB_OUTPUT="$work/push-scope.out" bash -e "$work/proof-scope.sh" > /dev/null
+    cat > .github/lot-check.py <<'PY'
+import os, sys
+assert sys.argv[1:] == ['proof.yml']
+print(os.environ['ACTION'])
+PY
+    push_scope() {
+        GITHUB_EVENT_NAME=$1 GITHUB_REF=refs/heads/main ACTION=$2 COMPARED=false WHITEFOOT_LOT_MANIFEST= \
+            GITHUB_OUTPUT="$work/push-$1-$2" bash -e "$work/proof-scope.sh" > /dev/null
+        cat "$work/push-$1-$2"
+    }
+    [ "$(push_scope push '')" = run=true ] || fail "an unverified push was not checked"
+    [ "$(push_scope push skip)" = run=false ] || fail "a hosted check was repeated"
+    [ "$(push_scope push build)" = "build_only=true
+run=true" ] || fail "a machine pass did not request just a cache fill"
+    [ "$(push_scope workflow_dispatch build)" = run=true ] || fail "a manual check reused a record"
 )
-grep -qx 'run=true' "$work/push-scope.out" || fail "a push to main was not checked"
 
 # The cases up to the memory section check the stage order, the labels, the
 # budget rows, the rebuild classification and the failed-stages line, none of which depends
@@ -244,6 +282,11 @@ proof-theorems 0
 proof-runs 0
 proof-syntax 0" ] || fail "the stages file of a passing check is wrong"
 ! grep -q "proof check failed" "$work/ok.txt" || fail "a passing check printed the failed-stages line"
+
+: > "$FAKE_LAKE_LOG"
+WHITEFOOT_PROOF_BUILD_ONLY=true bash "$script" "$work/logs-fill" > "$work/fill.txt" 2>&1 || fail "cache fill failed"
+[ "$(cat "$FAKE_LAKE_LOG")" = 'build --wfail' ] || fail "cache fill ran other stages"
+[ "$(cat "$work/logs-fill/stages")" = 'proof-build-unestimated 0' ] || fail "missing build result for keep"
 
 # WHITEFOOT_CHECK_TIMEOUT is every stage's limit; WHITEFOOT_PROOF_BUILD_TIMEOUT,
 # where set, is the build stage's alone, and with it unset every stage keeps the

@@ -579,7 +579,9 @@ def write_receipt(path, value):
 
 write(fixtures / "check-runs", [{"check_runs": [record]}])
 write(fixtures / "conflict", [{"check_runs": [record]}, {"check_runs": [record]}])
-for entry in [*adopted, {"workflow": "gate.yml", "run": 101, "attempt": 1},
+for entry in [*adopted, {"workflow": "proof.yml", "run": 104, "attempt": 1},
+              {"workflow": "design-readiness.yml", "run": 105, "attempt": 1},
+              {"workflow": "gate.yml", "run": 101, "attempt": 1},
               {"workflow": "gate.yml", "run": 103, "attempt": 1}]:
     workflow, run, attempt = entry.values()
     run_path = fixtures / "runs" / str(run)
@@ -698,6 +700,71 @@ mv "$work/only-first" "$artifacts"
 decides 'only the earlier attempt has an artifact' push refs/heads/main "$main_push" '[]'
 expect 'only the earlier attempt has an artifact' true 'without a verified batch check record'
 
+# A batch publishes even with publication off for lots. A hosted fallback
+# keeps version 1. Only the machine proof needs a hosted cache fill.
+cp "$work/both-attempts" "$artifacts"
+cat > "$work/project/wf-agents.toml" <<'EOF'
+[pull_request]
+batches = true
+[ci.full]
+publish_runs = false
+workflows = ["gate.yml", "proof.yml", "design-readiness.yml", "io-hosts.yml"]
+[ci.full.whole]
+workflows = ["proof.yml"]
+EOF
+export WHITEFOOT_PROOF_MACHINE=builder
+jq '.[0].check_runs[0].output.text |= (fromjson |
+    .runs = [.runs[0], {workflow:"proof.yml",run:104,attempt:1},
+             {workflow:"design-readiness.yml",run:105,attempt:1}, .runs[1]] | tojson)' \
+    "$work/unique-record" > "$work/hosted"
+jq '.[0].check_runs[0].output.text |= (fromjson | .version = 2 |
+    .runs[1] = {workflow:"proof.yml",machine:"builder",call:"40c082383c485ac1948bc6dc56ed8356"} | tojson)' \
+    "$work/hosted" > "$work/mixed"
+action_is() {
+    result=$(GITHUB_SHA=$main_head GITHUB_EVENT_PATH="$work/event.json" GITHUB_REPOSITORY=org/repo \
+        PATH="$work/bin:$PATH" FAKE_GH_FAIL= python3 -B "$work/project/.github/lot-check.py" "$1" 2>"$work/err")
+    [ "$result" = "$2" ] || fail "$1: expected '$2', got '$result'"
+}
+cp "$work/hosted" "$FAKE_LOT/check-runs"
+decides 'hosted batch' push refs/heads/main "$main_push" '[]'
+expect 'hosted batch' false 'verified batch check'
+action_is proof.yml skip
+cp "$work/mixed" "$FAKE_LOT/check-runs"
+decides 'machine proof with hosted checks' push refs/heads/main "$main_push" '[]'
+expect 'machine proof with hosted checks' false 'verified batch check'
+only_adopted_gate_run
+grep -qxF 'repos/org/repo/actions/artifacts/1021/zip' "$FAKE_GH_ARGV" ||
+    fail 'a machine proof bypassed a later hosted receipt'
+action_is proof.yml build
+action_is design-readiness.yml skip
+action_is undeclared.yml ''
+workflow=sanitizers.yml decides 'a push check absent from the declaration' push refs/heads/main "$main_push" '[]'
+expect 'a push check absent from the declaration' true 'without a verified batch check record'
+cp "$FAKE_LOT/wrong-commit.zip" "$receipt"
+action_is proof.yml ''
+cp "$work/receipt.zip" "$receipt"
+WHITEFOOT_PROOF_MACHINE= action_is proof.yml ''
+WHITEFOOT_AGENTS_APP_ID=15 action_is proof.yml ''
+jq --arg sha "$head_b" '.[0].check_runs[0].head_sha = $sha' "$work/mixed" > "$FAKE_LOT/check-runs"
+action_is proof.yml ''
+jq '.[0].check_runs[0].output.text |= (fromjson | .version = 2 | tojson)' "$work/hosted" > "$FAKE_LOT/check-runs"
+action_is proof.yml ''
+for mutation in '.version = 1' '.version = 3' '.version = true' '.sha256 = "bad"' \
+    '.runs[1].machine = "unknown"' '.runs[1].call = ""' '.runs[1].call = 1' 'del(.runs[1].call)' \
+    '.runs[1].attempt = 1' '.runs[1].run = 104' '.runs[0] = (.runs[1] | .workflow = "gate.yml")' \
+    '.runs |= reverse' 'del(.runs[-1])' '.runs += [.runs[1]]' '.manifest.tail = .manifest.base'; do
+    jq ".[0].check_runs[0].output.text |= (fromjson | $mutation | tojson)" "$work/mixed" > "$FAKE_LOT/check-runs"
+    decides "$mutation" push refs/heads/main "$main_push" '[]'
+    expect "$mutation" true 'without a verified batch check record'
+done
+cp "$work/mixed" "$FAKE_LOT/check-runs"
+decides 'wrong push base' push refs/heads/main "$(echo "$main_push" | jq --arg sha "$head_b" '.before = $sha')" '[]'
+expect 'wrong push base' true 'without a verified batch check record'
+sed '/^\[ci.full.whole\]/,$d' "$work/project/wf-agents.toml" > "$work/without-whole"
+mv "$work/without-whole" "$work/project/wf-agents.toml"
+decides 'undeclared machine workflow' push refs/heads/main "$main_push" '[]'
+expect 'undeclared machine workflow' true 'without a verified batch check record'
+
 # The periodic main workflow dispatches these scope checks through reusable
 # calls. The live full check does not exercise this caller's own wiring.
 python3 -B - "$here/.." <<'PY'
@@ -773,6 +840,12 @@ def check_kind(name, text):
 
 for name in full["workflows"]:
     text = (root / ".github" / "workflows" / name).read_text()
+    if "\n  push:\n" in text:
+        for required in ("checks: read", "actions: read", "WHITEFOOT_AGENTS_APP_ID: ${{ vars.WF_AGENTS_APP_ID }}",
+                         "WHITEFOOT_PROOF_MACHINE: ${{ vars.WF_AGENTS_PROOF_MACHINE }}",
+                         f"lot-check.py {name}" if name in ("proof.yml", "design-readiness.yml") else "gate-scope.sh"):
+            if required not in text:
+                raise SystemExit(f"{name}: missing batch reuse wiring: {required}")
     check_kind(name, text)
     for line in ["      kind:\n", "        default: check\n"]:
         try:
