@@ -27,6 +27,36 @@ theorem OperandKept.index (kept : OperandKept S T v w) {x : String} (known : S.h
   unfold contentIndex contentValue
   rw [kept.content known]
 
+theorem OperandKept.trans {U : State σ} {u : SValuation}
+    (left : OperandKept S T v w) (right : OperandKept T U w u) : OperandKept S U v u where
+  names := left.names.trans right.names
+  content := fun {x} known => (right.content (left.names.has x known)).trans (left.content known)
+  type := fun {x} known => (right.type (left.names.has x known)).trans (left.type known)
+
+theorem operand_step (wf : WF S) (more : AddsWF S T) (names : KeepsNames S T)
+    (inputs : KeepsInputs S v w) : OperandKept S T v w := by
+  refine ⟨names, ?_, fun known => tyOf_cases wf.wellFormed more.2.wellFormed more.1.nodes (.inl known)⟩
+  intro x known
+  obtain ⟨n, mem, rfl⟩ := node_of_has known
+  rw [content_sub w wf.wellFormed more.2.wellFormed more.1.nodes n mem]
+  exact (inputs n mem).symm
+
+theorem operand_acts (laws : StateLaws σ) (wf : WF S) {xs : List (Act σ)} {a b : ArrivalAt σ}
+    {prior out : SValuation → Prop} (taken : ActsTaken σ S xs a b prior out)
+    (ok : S.actsFormed xs = true) (hw : out w) :
+    ∃ v, prior v ∧ OperandKept S (S.applyAll xs) v w := by
+  induction xs generalizing S a prior with
+  | nil =>
+    cases taken
+    exact ⟨w, hw, KeepsNames.refl S, fun _ => rfl, fun _ => rfl⟩
+  | cons act xs ih =>
+    obtain ⟨mid, held, one, rest⟩ := taken_split [act] (ys := xs) taken
+    simp only [State.actsFormed, Bool.and_eq_true] at ok
+    have more := perform_addsWF laws wf act ok.1
+    obtain ⟨u, hu, kept⟩ := ih (S := S.perform act) more.2 rest ok.2
+    obtain ⟨v, hv, _, inputs⟩ := fromAct_keeps (from_one one u hu)
+    exact ⟨v, hv, (operand_step wf more (keepsNames_act laws wf.wellFormed ok.1) inputs).trans kept⟩
+
 theorem operand_at_cut (laws : StateLaws σ) (wf : WF S) {info : CallInfo σ}
     (formed : info.formedIn S = true) {first : List (Act σ)} {a b c : ArrivalAt σ}
     {result : Held} {args out : SValuation → Prop}
