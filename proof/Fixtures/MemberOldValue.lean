@@ -188,3 +188,24 @@ example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
     stmt save other read kind
 
 end Probe.MemberOldValue
+
+namespace Probe.MemberOldValue
+open Kernel Kernel.CallProof Kernel.MemberEntry
+
+/-- A covered field must hit this particular source cell. Even if the
+starter already had redirects, the new copy comes first. -/
+example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st child : Strand SourcePt} {g : Frame SourcePt} {es : Entries}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+    (L : MemberLaunch code env ms p j st g es cs q y k)
+    (batch : SourceBatch code (ms j) (ms (j+1)) st g es cs q)
+    (lookup : (ms (j+1)).strand? y = some child)
+    {i : Nat} {cl : Cell} (cell : cs[i]? = some cl)
+    {dest : Place} (covered : cl.places.covers dest = true) :
+    (newCopies cs (y,0)).find? (fun (c, _) => c.covers dest) =
+      some (cl.places,copyPlace (y,0) i) ∧
+    (child.reached dest).root = (copyPlace (y,0) i).root ∧
+    ∀ n, n ≠ i → (child.reached dest).root ≠ (copyPlace (y,0) n).root :=
+  indexedHit L batch lookup cell covered
+
+end Probe.MemberOldValue
