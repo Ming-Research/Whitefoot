@@ -1,4 +1,4 @@
-import Whitefoot.StateProof.CheckedOperands
+import Whitefoot.StateProof.CheckedSources
 import Fixtures.SuppliedCallStates
 import Fixtures.CallValues
 import Fixtures.LedAlike
