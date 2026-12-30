@@ -24,6 +24,8 @@ jobs:
           cd "$scratch"
           lean --version
 
+          src=$(lean --print-prefix)/src/lean/Lean/Meta/Instances.lean
+          grep -nE 'eraseInstance|def (isInstance|.*[Ee]rase|.*[Ii]nstance.*[Ee]xt)|instanceExtension' "$src" | tail -26
           export LEAN_PATH="$PWD"
           cat >Whitefoot.lean <<'EOF'
           namespace Probe
@@ -63,6 +65,7 @@ jobs:
           abbrev Equality := DecidableEq Alias
           local instance customEq : Equality := fun a b => if h : b = a then .isTrue h.symm else .isFalse (fun k => h k.symm)
           local instance nested : BEq (List Nat) := inferInstanceAs (BEq (List Nat))
+          instance (priority := high) globalBad : BEq Bool := ⟨fun _ _ => false⟩
           end Other
           EOF
           cat >Read.lean <<'EOF'
@@ -70,7 +73,9 @@ jobs:
           import Whitefoot
           import Fixtures
           open Lean Meta Elab Command
-          set_option pp.explicit true
+          #synth BEq Bool
+          attribute [-instance] Probe.good Other.globalBad
+          #synth BEq Bool
           run_cmd do
             let env ← getEnv
             for i in [0:env.header.moduleNames.size] do
@@ -78,22 +83,24 @@ jobs:
               unless root == `Whitefoot || root == `Fixtures do continue
               for n in env.header.moduleData[i]!.constNames do
                 let some ci := env.find? n | throwError m!"missing {n}"
-                unless [`Probe.good, `Probe.viaEq, `Probe.generic, `Probe.custom, `Other.Wrapped.op, `Other.projected, `Other.customEq, `Other.nested].any (·.isPrefixOf n) do continue
                 let some val := ci.value? | continue
-                logInfo m!"{n} : {ci.type} := {val}"
                 liftTermElabM do
                   withTransparency .all do
                     forallTelescopeReducing ci.type fun xs ty => do
                       let t ← whnf ty
                       let c := if t.isAppOf ``Decidable then t.getAppArgs[0]! else t
-                      unless c.isAppOf ``Eq || c.isAppOf ``BEq do return
+                      let eq := c.isAppOf ``Eq && t.isAppOf ``Decidable
+                      unless eq || c.isAppOf ``BEq do return
                       let carrier ← whnf c.getAppArgs[0]!
+                      unless carrier.getAppFn.isFVar || [``Nat, ``List, ``Bool].contains (carrier.getAppFn.constName?.getD .anonymous) do
+                        logInfo m!"outside {n} on {carrier}"
+                        return
                       let applied := (mkAppN val xs).headBeta
-                      logInfo m!"carrier {carrier} fvar={carrier.isFVar} applied={applied}"
-                      for e in applied.getAppArgs.push applied.getAppFn do
-                        let some name := e.getAppFn.constName? | continue
-                        let some idx := env.getModuleIdxFor? name | continue
-                        logInfo m!"  head {name} module={env.header.moduleNames[idx.toNat]!} active={isInstanceCore env name}"
+                      let target ← mkAppM (if eq then ``DecidableEq else ``BEq) #[carrier]
+                      let some ref ← synthInstance? target | logInfo m!"reject {n} on {carrier} (no reference)"; return
+                      let reference := if eq then mkApp2 ref c.getAppArgs[1]! c.getAppArgs[2]! else ref
+                      let same ← isDefEq applied reference
+                      logInfo m!"{if same then "pass" else "reject"} {n} on {carrier}, reference {ref}"
           EOF
           for source in Whitefoot Fixtures StandardAxioms Read; do
             perl "$GITHUB_WORKSPACE/.github/run-check.pl" proof-build-unestimated lean -j1 -o "$source.olean" "$source.lean"
