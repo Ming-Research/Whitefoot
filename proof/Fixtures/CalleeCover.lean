@@ -266,22 +266,38 @@ def shown : List (String × Source) := [
   ("a callee that computes a subscript", computed),
   ("a callee whose writes can overlap", changing "7_u64")]
 
-/-- Both controls use `wrapped`. Its two calls start at statement 2 in main.
-Identify them by launch, independently of what the isolated runs observed.
-The initial bindings and any nested sites have no such obligation. -/
+/-- Identify outer calls by launch, independently of their observations. -/
+def Runs.outerCalls (runs : Runs) :=
+  runs.solos.filter fun (_, pt, _, _) =>
+    pt.any fun p => p.fn == "main" && p.pos == [2]
+
 def checkWrapped (label : String) (taken : Bool) (runs : Runs)
     (check : String → Found → List String) : List String :=
-  let calls := runs.solos.filter fun (_, pt, _, _) =>
-    pt.any fun p => p.fn == "main" && p.pos == [2]
+  let calls := runs.outerCalls
   let members := calls.map fun (_, _, i, _) => i
   let expected := if taken then [0, 1] else []
   (if members == expected then [] else [s!"{label}: expected isolated calls {expected}, got {members}"]) ++
     check label runs.full ++ calls.flatMap fun (y, _, _, found) => check s!"{label}, alone {y}" found
 
+/-- Each invocation of pair launches its own two calls. The order of
+the invocations depends on the schedule. Within each launch, member 0
+writes t and member 1 writes through s. The judge checks the saved
+parent position and value offset at each such write. -/
 def checkNested (label : String) (taken : Bool) (runs : Runs) : List String :=
-  checkWrapped label taken runs fun name found =>
+  let outer := checkWrapped label taken runs fun name found =>
     (if found.localWrite then [] else [s!"{name}: missing write to the local binding"]) ++
     (if found.bothFrames then [] else [s!"{name}: missing write under both pair and put"])
+  outer ++ runs.outerCalls.flatMap fun (parent, _, _, _) =>
+    let calls := runs.solos.filter fun (y, pt, _, _) =>
+      y.dropLast == parent && pt.any fun p => p.fn == "pair" && p.pos == [1]
+    let members := calls.map fun (_, _, i, _) => i
+    (if members == [0, 1] then [] else
+      [s!"{label}, pair {parent}: expected isolated members [0, 1], got {members}"]) ++
+      calls.flatMap fun (y, _, i, found) =>
+        if i == 0 && !found.localWrite then [s!"{label}, alone {y}: missing local write at pair [1]"]
+        else if i == 1 && !found.bothFrames then
+          [s!"{label}, alone {y}: missing external write under pair [2] and put"]
+        else []
 
 /-- Remove one inner member or its expected write while leaving every
 other observation, including the full and outer runs, intact. -/
