@@ -324,3 +324,14 @@ def nested : Script := guarded "h" (fun _ => []) fun o => .atomicBegin o {} (0, 
     [wrongHandle, wrongWord, nested].all fun c => !everywhere c env (runsOn c env) 30
 
 end Probe.LaunchedRuns
+
+namespace Kernel
+
+theorem transferLaunchedFacts {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
+    {received : start.Formed} {w : Witness R} (other : Witness R)
+    (h : LaunchedRunFacts w src env start received) : LaunchedRunFacts other src env start received :=
+  ⟨h.typing, h.values, h.statements, h.guards⟩
+
+#print axioms transferLaunchedFacts
+
+end Kernel
