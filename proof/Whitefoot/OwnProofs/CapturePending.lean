@@ -298,6 +298,7 @@ theorem pending_landings {past future : ActId → List (Nat × Nat)} {old : ActI
     obtain ⟨⟨rest, stack⟩, run, fresh⟩ := reading _ (List.mem_of_find?_eq_some found) h mem empty
     have was : h ∈ st.frames := frames ▸ mem
     obtain ⟨fn, j, b, a, _, point, body, state, _⟩ := start.agreed.share live s st look h was
+    rw [← id] at found
     obtain ⟨next, land⟩ := Landing.resume (R := R) kept free after found stack run point body state
       (shape fn b body) (fresh fn j b point body) (same h.act)
     exact ⟨next, _, land⟩
