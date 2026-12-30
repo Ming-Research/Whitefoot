@@ -230,6 +230,11 @@ theorem Alike.leads (a : ArrivalAt σ) (root : String) (path : SPath) :
   unfold leadsAlike
   rw [h.placeUnder, h.formalPlace]
 
+theorem Alike.tags (a : ArrivalAt σ) (root : String) (held : Option Held) :
+    tagsAlike σ st v a root held = tagsAlike σ st w a root held := by
+  unfold tagsAlike
+  rw [h.same, h.place]
+
 theorem Alike.extent (a : ArrivalAt σ) (root : String) (path : SPath) (ty : σ.Ty) (extent : Option Term) :
     extentAt σ st v a root path ty extent = extentAt σ st w a root path ty extent := by
   unfold extentAt
@@ -353,7 +358,9 @@ theorem Alike.taken {st : State σ} {v w : SValuation} {act : Act σ} {a b : Arr
       | none => simp only [Option.isNone_none, Bool.true_or]
       | some e => rw [known name root path (.inr ⟨ty, e, rfl⟩), Bool.or_true, Bool.true_or]
     · rw [← next.same]
-      exact ⟨keys.1, h.counted keys.2⟩
+      refine ⟨keys.1, ?_, h.counted keys.2.2⟩
+      rw [← h.placeUnder, ← h.tags]
+      exact keys.2.1
   | refPart name ref path ty =>
     obtain ⟨same, nodes, valid, t, p, one, at_, keys⟩ := taken
     refine ⟨same, fresh nodes, (h.reference _ _).symm.trans valid, t, p, ?_, (h.throughReadPlace _ _ _
@@ -361,7 +368,9 @@ theorem Alike.taken {st : State σ} {v w : SValuation} {act : Act σ} {a b : Arr
     · rw [← h.selected, ← h.same]
       exact one
     · rw [← next.same, ← h.same]
-      exact ⟨keys.1, h.counted keys.2⟩
+      refine ⟨keys.1, ?_, h.counted keys.2.2⟩
+      rw [← h.throughPlace, ← h.tags]
+      exact keys.2.1
   | atomic root ver ty site =>
     simp only [ActTaken, NewNodesTaken] at taken ⊢
     rw [← next.same]

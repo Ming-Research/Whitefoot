@@ -880,6 +880,29 @@ private theorem literal_fact {ty : secondCaseStateSetting.Ty} {m : String} {x y 
   change rel ∈ secondCaseStateSetting.measureFacts ty m x y ++ [] at mem
   exact (List.mem_append.mp mem).elim id (fun bad => absurd bad List.not_mem_nil)
 
+/-- In this setting the only slots are in arrays and their plain projections. -/
+theorem count_words : CountWords secondCaseStateSetting where
+  counts z ty typed := by
+    obtain rfl := int_type typed
+    have range := mtTyped_inRange typed
+    change decide (0 ≤ z ∧ z < (2 : Int) ^ 64) = true at range
+    exact (of_decide_eq_true range).1
+  whole z range := mtTyped_word.2 ((inRange_iff IntTy.u64 z).1 range)
+  unmeasured b g z ty m typed := by
+    obtain rfl := int_type typed
+    change (if m == "len" then (none : Option Nat).map Int.ofNat else none) = none
+    split <;> rfl
+  slotted ty w z k slot := by
+    obtain ⟨n, len, _⟩ := slot_spec slot
+    rw [element_eq]
+    unfold lengthOf? at len
+    cases run : runOf? ty with
+    | some => rfl
+    | none =>
+      cases arr : arrayOf? ty with
+      | some pair => cases pair; rfl
+      | none => simp [run, arr] at len
+
 /-! ## All of them -/
 
 /-- **The second program's setting meets the laws the state's chapter takes of a
@@ -944,6 +967,21 @@ theorem laws : StateLaws secondCaseStateSetting where
   lookup_reads := fun _ _ _ _ _ _ h => nomatch h
   slots_beside := fun _ _ _ _ _ _ _ mem => nomatch mem
   part_slots := part_slots
+  parts_unmapped := by
+    intro ty w typed
+    constructor
+    · rintro m rfl
+      change secondCaseTyped (.keyed m) ty = true at typed
+      unfold secondCaseTyped at typed
+      split at typed
+      · cases typed
+      · cases ty <;> cases typed
+    · intro el k element
+      obtain ⟨_, ps, _, plain, _, rfl, _⟩ := typed_array typed element
+      rw [slotPath_array plain]
+      rfl
+  range_words := fun _ _ _ _ h => nomatch h
+  count_words := count_words
   projection_row_slots := fun _ _ _ _ _ _ _ _ => rfl
   projection_slots := secondCase_projection_slots
   referent_no_value := referent_no_value
