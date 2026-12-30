@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.Expressions.UpdateKept
 import Whitefoot.OwnProofs.ExchangeEvents
+import Whitefoot.OwnProofs.LaterAccesses
 
 /-!
 # Incoming key sets at the first write of an exchange [EFF-5, OP-11]
@@ -73,5 +74,74 @@ theorem exchange_selector_origin (I : Inside d pre post (.swap p q))
     simp [Ev.endsStep] at goes
   exact ⟨keys.1, shared.2.2, G, RowKeySets.boundaries_keyed I.S.row.toInput shared quiet pre
     I.s₁ I.acc₁ I.S.row.finalBoundary g listed valid w.held root⟩
+
+private theorem exchange_read_step (I : Inside d pre post (.swap p q))
+    (plain : d.st.reach.redirect = []) {z : Place} {k : Held → Row P}
+    (row : d.row = .read z k) {v : Held} (got : d.store.get? z = some v) :
+    ∃ added, RowAdvance d.st.reach (.read z k) d.store
+      { kind := .read, place := z } added (k v) d.store := by
+  have goes := RowStops.part_goes partBoundariesHold laterAccessesDefined d I.headers I.named I.states
+  rw [row] at goes
+  obtain ⟨added, next, t, move⟩ : ∃ added next t, RowAdvance d.st.reach (.read z k) d.store
+      { kind := .read, place := z.redirectBy d.st.reach.redirect } added next t := goes
+  rw [plain] at move
+  have actual : ∃ h, d.store.get? z = some h ∧ next = k h ∧ t = d.store := by
+    cases move with
+    | read _ _ read => exact ⟨_, read, rfl, rfl⟩
+  obtain ⟨h, read, rfl, rfl⟩ := actual
+  obtain rfl := Option.some.inj (read.symm.trans got)
+  exact ⟨added, move⟩
+
+/-- The two reads leave the very row that writes the captured values
+in reverse order. Compare its first write with the keys of the same
+activation, before either write can end a holder. -/
+theorem exchange_entry_at_reads (I : Inside d pre post (.swap p q))
+    (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + (lead d pre p q).length)
+    (plain : d.st.reach.redirect = []) {a b : Place} {next : Row P} (row : d.row = Row.exchange a b next)
+    {x y : Held} (first : d.store.get? a = some x) (second : d.store.get? b = some y) :
+    ∀ key, EntryKey d.m.store d.b d.f.act key → a.covers key = false := by
+  let tail := fun u v : Held => Row.write a v (.write b u next)
+  have start : d.row = .read a (fun u => .read b (tail u)) := row
+  have path := d.path
+  rw [start] at path
+  obtain ⟨_, left⟩ := exchange_read_step I plain start first
+  have path₁ := RowPrefix.step path left
+  obtain ⟨_, right⟩ := exchange_read_step (I.recut path₁) plain
+    (show (d.cut path₁).row = .read b (tail x) from rfl) second
+  have path₂ := RowPrefix.step path₁ right
+  have one : (d.cut path₁).made = d.made + 1 := AttemptsRealized.count_step d.events left
+  have two : (d.cut path₂).made = (d.cut path₁).made + 1 :=
+    AttemptsRealized.count_step (d.cut path₁).events right
+  have atWrite : (d.cut path₂).made = (nodeAccesses d.widths d.context d.input pre).length +
+      ((lead d pre p q).length + 2) := by rw [two, one, count]; omega
+  have starts : (d.cut path₂).row.attempt (d.cut path₂).st.reach =
+      .access { kind := .write, place := a } (some y) := by
+    show Attempt.access { kind := .write, place := a.redirectBy d.st.reach.redirect } (some y) = _
+    rw [plain]
+    rfl
+  exact fun _ entry => exchange_entry_missed (I.recut path₂) atWrite starts entry
+
+/-- The holder can be inspected at the operand reads. Neither the
+resolution lead nor those reads change its binding or a backing set.
+Local dependencies still need a separate argument about the write. -/
+theorem exchange_held_keys (I : Inside d pre post (.swap p q))
+    (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + (lead d pre p q).length)
+    (plain : d.st.reach.redirect = []) {a b : Place} {next : Row P} (row : d.row = Row.exchange a b next)
+    {x y : Held} (first : d.store.get? a = some x) (second : d.store.get? b = some y)
+    {g : Holder Ty} (mem : g ∈ (d.after pre).holders) (valid : g.invalid = none)
+    {held : Held} (stored : d.store.root? (.binding d.f.act g.name) = some held) :
+    selectorRootsLive d.store held = true ∧
+    ∃ G, ∀ key ∈ held.selectors, (EntryKey d.m.store d.b d.f.act key ∧ a.covers key = false) ∨
+      ∃ dep ∈ g.dependencies, RowKeySets.Selects I.S.row.toInput G I.s₁ key dep.selector := by
+  have same := reads_roots I exchange_shape count lead_reads
+  rw [same] at stored
+  obtain ⟨live, _, G, sources⟩ := exchange_selector_origin I mem valid stored
+  refine ⟨List.all_eq_true.2 fun key hk => ?_, G, fun key hk => ?_⟩
+  · have found : d.store.get? key = I.s₁.get? key := by unfold Store.get?; rw [same]
+    rw [found]
+    exact List.all_eq_true.1 live key hk
+  · rcases sources key hk with entry | dependency
+    · exact .inl ⟨entry, exchange_entry_at_reads I count plain row first second key entry⟩
+    · exact .inr dependency
 
 end Kernel.EventCut
