@@ -472,7 +472,7 @@ theorem assign_handled {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.ass
     exact after_ (usable judged reads) (struck reads) (.inr ⟨_, _, here⟩)
 
 /-- An access of an event is in no owner that is not live before it. -/
-theorem event_off (I : Inside d pre post e) {y : String} (own : d.context.body.isOwn y = true)
+theorem event_off (ordinary : e.preparedName = none) (I : Inside d pre post e) {y : String} (own : d.context.body.isOwn y = true)
     (dead : y ∉ (d.after pre).live) (eq : accs d pre e = left ++ sa :: right)
     (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) (T : Tries d acc value sa)
     (reads : acc.kind ≠ .write) : acc.place.root ≠ .binding d.f.act y := by
@@ -517,7 +517,7 @@ theorem event_off (I : Inside d pre post e) {y : String} (own : d.context.body.i
         exact ⟨b, _, U⟩
     exact U.off_dead own dead (at_.imp_right fun ⟨kind, _, same⟩ => ⟨kind, false, same⟩) mem T
   | _ =>
-    exact binding_event I.judged (fun _ _ h => by cases h) (fun _ _ _ _ h => by cases h) (fun _ _ h => by cases h)
+    exact binding_event I.judged ordinary (fun _ _ h => by cases h) (fun _ _ _ _ h => by cases h) (fun _ _ h => by cases h)
       (fun _ _ h => by cases h) eq H
 
 /-! ## The accesses of one event -/
@@ -538,7 +538,7 @@ theorem record_at (d : RowPart C P Ty) {i : Nat} {a : Access} (at_ : (RowEvent.a
 
 /-- An access of an event that writes nothing overlaps no place that the event
 took before it. -/
-theorem event_apart (I : Inside d pre post e) (eq : accs d pre e = left ++ sa :: right)
+theorem event_apart (ordinary : e.preparedName = none) (I : Inside d pre post e) (eq : accs d pre e = left ++ sa :: right)
     (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) (T : Tries d acc value sa)
     (reads : acc.kind ≠ .write) {i : Nat} {a : Access} (low : (RowEvent.accesses I.acc₁).length ≤ i)
     (at_ : (RowEvent.accesses d.events)[i]? = some a) (nonread : a.kind ≠ .read) :
@@ -588,7 +588,7 @@ theorem event_apart (I : Inside d pre post e) (eq : accs d pre e = left ++ sa ::
     · exact done
     exact update_apart I eq count before₁ rest T low at_ nonread
   | _ =>
-    exact binding_event I.judged (fun _ _ h => by cases h) (fun _ _ _ _ h => by cases h) (fun _ _ h => by cases h)
+    exact binding_event I.judged ordinary (fun _ _ h => by cases h) (fun _ _ _ _ h => by cases h) (fun _ _ h => by cases h)
       (fun _ _ h => by cases h) eq H
 
 /-! ## The events of a row -/
@@ -638,7 +638,7 @@ theorem no_pop {mid : List (Ev Ty)} {b : RPlace Ty} {x : String} (I : Inside d p
 
 /-- No read or consumption of a row that writes whole bindings overlaps a part
 of a binding that the row took before. -/
-theorem parts_apart (d : RowPart C P Ty) (headers : d.R.HeadersMatchTheirStatements)
+theorem parts_apart (d : RowPart C P Ty) (ordinary : d.node.Ordinary) (headers : d.R.HeadersMatchTheirStatements)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
     (whole : ∀ w v, RowEvent.access w v ∈ d.events → w.kind = .write → w.place.path = [])
@@ -659,7 +659,7 @@ theorem parts_apart (d : RowPart C P Ty) (headers : d.R.HeadersMatchTheirStateme
   have hold := partBoundariesHold C P Ty d named
   obtain ⟨I⟩ := inside_at d headers named states hold split (by omega)
   by_cases low : (RowEvent.accesses I.acc₁).length ≤ i
-  · exact event_apart I eq count T reads low at_ (by rw [kind]; simp)
+  · exact event_apart (ordinary e (by rw [split]; simp)) I eq count T reads low at_ (by rw [kind]; simp)
   rw [I.count₁, Nat.not_le] at low
   have here : (nodeAccessesFrom d.widths d.context 0 d.input pre)[i]? = some sb := by
     rw [split] at index₂
@@ -694,7 +694,7 @@ theorem parts_apart (d : RowPart C P Ty) (headers : d.R.HeadersMatchTheirStateme
     rfl
   have dead := moved_dead I₀.good.liveNodup split' moved steps owned
   rw [← split₀] at dead
-  have away := event_off I own dead eq count T reads
+  have away := event_off (ordinary e (by rw [split]; simp)) I own dead eq count T reads
   exact ov_overlaps_of_root fun same => away (same.symm.trans (RowShape.path_root matched₂ locs root direct))
 
 end EventCut
@@ -724,9 +724,16 @@ theorem operands_apart_row (h : DescribePremises w permits src env entryStart re
   obtain ⟨good, run⟩ := row_runs (h.runsAt free reach) ready found
   obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of good run
   obtain ⟨value, starts, _⟩ := move.attempted
+  have role := (h.tries free).selected.roles m s strand f fn j _ _ node (Realized.run_running.mp run) point
+    (RowPart.ofPrefix good (h.tries free).attempts run point body atNode state path).nodeAtRow
+  have plain : (R.code src).preparationNames f.point = none := by
+    cases prep : (R.code src).preparationNames f.point with
+    | some names => exact (preparing ⟨names, prep⟩).elim
+    | none => rfl
+  rw [plain] at role
   exact EventCut.parts_apart
     (RowPart.ofPrefix good (h.tries free).attempts run point body atNode state path)
-    (h.tries free).headers h.ownership.named h.ownership.states (whole row u acc path) starts
+    (fun _ mem => Body.ordinary_event role mem) (h.tries free).headers h.ownership.named h.ownership.states (whole row u acc path) starts
     reads made kind part
 
 /-! ## A row that writes whole bindings -/

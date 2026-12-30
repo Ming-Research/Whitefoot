@@ -315,7 +315,7 @@ theorem instance_read (borrows : HostArgumentBorrowsPresent) (H : Known w permit
     (fun xs t' records ended => by
       obtain ⟨eq, _, given⟩ := (rest xs t' records).ok ended
       exact ⟨eq.symm, target_rest given⟩) True
-  have ends := (arguments_read H ready found fn_ reading state stands listed typed origins read full rest present).ok ran
+  have ends := (arguments_read H ready (by simp [SiteCode.preparationNames, siteless ran evaluates]) found fn_ reading state stands listed typed origins read full rest present).ok ran
   exact instance_arguments H state listed target
     (CallEdges.given_of (CallEdges.rowReads_measure reading) (CallEdges.declared_of declared) read) callee ends order
 
@@ -401,7 +401,7 @@ theorem instance_updated (borrows : HostArgumentBorrowsPresent) (H : Known w per
     intro q args t v acc ended
     obtain ⟨eq, _, passed⟩ := (finish_target (R := R) (src := src) u.target q resume args t acc).ok ended
     exact ⟨eq.symm, passed⟩
-  have ends := update_evaluated (Q := TargetPassed u.target) H ready found at_ state stands listed args read names
+  have ends := update_evaluated (Q := TargetPassed u.target) H ready (by simp [SiteCode.preparationNames, siteless ran evaluates]) found at_ state stands listed args read names
     isPlace node ((origins a List.mem_cons_self).kid (updated_kid updated))
     (fun n hn => typed n (List.mem_cons_of_mem _ (by rw [← values]; exact hn)))
     (fun n hn => origins n (List.mem_cons_of_mem _ (by rw [← values]; exact hn))) row ran

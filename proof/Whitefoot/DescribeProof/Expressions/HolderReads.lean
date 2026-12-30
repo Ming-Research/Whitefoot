@@ -83,27 +83,13 @@ theorem row_runs (h : RunsAt w permits src env start received m) (ready : Ready 
   subst same
   exact ⟨h.source, Realized.run_running.mpr ⟨h.reaches, live, found, pending, mode, callers, frames⟩⟩
 
-/-- Evidence for the node actually selected at this point, before
-the first attempt. A prepared row also needs its physical lookups. -/
-structure SelectedRows (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart)
-    (received : start.Formed) : Prop where
-  roles : ∀ m s st f fn j c a node,
-    (w.realized src env start received).run.Running m s st f →
-    (w.realized src env start received).run.nodeOf f.point = some (fn, j) →
-    nodeAt? (w.realized src env start received).run.tc (w.realized src env start received).run.prog
-      (w.realized src env start received).run.pr fn j = some (c, a, node) →
-    c.body.matchesPreparation ((R.code src).preparationNames f.point) node.evs = true
-  reads : ∀ m s st f names, (w.realized src env start received).run.Running m s st f →
-    (R.code src).preparationNames f.point = some names →
-    Row.Prepared st.reach m.store (Code.rowAt (R.code src) f.point f.act)
-
 theorem SelectedRows.progress (selected : SelectedRows w src env start received) :
     (w.realized src env start received).run.PreparationRows := by
   intro m s st f fn j c a node running point found
   cases prep : (R.code src).preparationNames f.point with
-  | some names => exact .inr (selected.reads m s st f names running prep)
+  | some names => exact .inr (selected.reads m s st f names (Realized.run_running.mp running) prep)
   | none =>
-    have role := selected.roles m s st f fn j c a node running point found
+    have role := selected.roles m s st f fn j c a node (Realized.run_running.mp running) point found
     rw [prep] at role
     exact .inl fun _ mem => Body.ordinary_event role mem
 
@@ -117,6 +103,8 @@ theorem row_goes (h : RunsAt w permits src env start received m) (tries : Attemp
   exact RowStops.part_goes partBoundariesHold laterAccessesDefined
     (RowPart.ofPrefix good tries.attempts run point body atNode state path)
     tries.headers h.ownership.named h.ownership.states
+    (tries.selected.progress m s strand f fn j _ _ node run point
+      (RowPart.ofPrefix good tries.attempts run point body atNode state path).nodeAtRow)
 
 /-- Where a row reads a place, the read finds a value, and the row goes on with
 it. -/
@@ -152,7 +140,8 @@ theorem row_consumes (h : RunsAt w permits src env start received m) (tries : At
 /-- Where a row reads or takes a binding of its activation next, the binding
 holds an owned value, or a reference that is valid in the trace of the row's
 records. -/
-theorem row_reads_valid (h : RunsAt w permits src env start received m) (tries : AttemptsMatch w src env start received) (ready : Ready m s f)
+theorem row_reads_valid (h : RunsAt w permits src env start received m) (tries : AttemptsMatch w src env start received)
+    (ordinary : (R.code src).preparationNames f.point = none) (ready : Ready m s f)
     (found : m.strand? s = some strand)
     (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store row u acc) {x : String}
     {kind : AccessKind} (unwritten : kind ≠ .write)
@@ -163,9 +152,12 @@ theorem row_reads_valid (h : RunsAt w permits src env start received m) (tries :
   rw [read_ready h.toLandsAt ready] at starts holds ⊢
   obtain ⟨good, run⟩ := row_runs h ready found
   obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of good run
+  have role := tries.selected.roles m s strand f fn j _ _ node (Realized.run_running.mp run) point
+    (RowPart.ofPrefix good tries.attempts run point body atNode state path).nodeAtRow
+  rw [ordinary] at role
   have valid := EventCut.read_valid
     (RowPart.ofPrefix good tries.attempts run point body atNode state path)
-    tries.headers h.ownership.named h.ownership.states starts ⟨unwritten, rfl, holds⟩
+    (fun _ mem => Body.ordinary_event role mem) tries.headers h.ownership.named h.ownership.states starts ⟨unwritten, rfl, holds⟩
   refine valid.imp_right fun now => ?_
   have record : m.record = true := ExitHistory.recording good
   have trace : (m.emit s (acc.map RowEvent.toEvKind)).trace =
@@ -179,7 +171,8 @@ theorem row_reads_valid (h : RunsAt w permits src env start received m) (tries :
 /-- A read of an act at a root that is a binding of the activation finds no
 reference the arrival counts as ended, where the row reads or takes the binding,
 or a place below it, next. -/
-theorem holder_valid (h : RunsAt w permits src env start received m) (tries : AttemptsMatch w src env start received) (ready : Ready m s f)
+theorem holder_valid (h : RunsAt w permits src env start received m) (tries : AttemptsMatch w src env start received)
+    (ordinary : (R.code src).preparationNames f.point = none) (ready : Ready m s f)
     (found : m.strand? s = some strand)
     (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store row u acc)
     {st : State (R.setting src)} {a : ArrivalAt (R.setting src)} (keeps : KeepsComplete u a.store)
@@ -198,7 +191,7 @@ theorem holder_valid (h : RunsAt w permits src env start received m) (tries : At
     cases below with
     | nil =>
       have here : u.root? (.binding f.readAct root) = some held := holds
-      rcases row_reads_valid h tries ready found path unwritten starts holds with none_ | now
+      rcases row_reads_valid h tries ordinary ready found path unwritten starts holds with none_ | now
       · exact .inl (by rw [keeps.kinds _ _ _ here there none_]; rfl)
       · obtain ⟨ver, mem⟩ := inside
         have kept := List.all_eq_true.mp valid (root, ver) mem

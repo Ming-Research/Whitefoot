@@ -104,7 +104,7 @@ theorem does_handles (row : Evaluates R src env start m prior s f st strand fn t
         exact edge
       obtain ⟨seen, place⟩ := inside p List.mem_cons_self
       rw [withHandles] at stood ⊢
-      refine does_place row.expressions row.ready row.at_ row.fn_ row.reads seen .plain place gives along all.before
+      refine does_place row.expressions row.ordinary row.ready row.at_ row.fn_ row.reads seen .plain place gives along all.before
         (fun _ => ⟨act, ⟨.root r, q.path⟩, by simp [PlaceAt.paths, root], rfl, all.before⟩)
         stood fun place b out acc along' _ stood' names => ?_
       refine does_handle row plain known root direct along' all.before (p := place.place)
