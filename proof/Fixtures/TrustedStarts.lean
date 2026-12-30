@@ -445,6 +445,23 @@ private def inspectRetained (hidden : Bool) : Bool := Id.run do
 
 #guard inspectRetained true && inspectRetained false
 
+-- Check the balance on the linked nullary execution. The initial creation
+-- contributes one handle, still held by the caller after the return.
+private def scalarBalance : Bool := Id.run do
+  let some l := nullary.linked | return false
+  let input := retained false
+  let ms := traceFrom (siteCodeOf ⟨l.src, l.prm⟩) nullary.env input
+  let some first := ms.head? | return false
+  let some last := ms.getLast? | return false
+  let o : ObjId := ([], 0)
+  return handlesGiven first.trace o == 1 && handlesEnded first.trace o == 0 &&
+    storeHandles first.store == [o] && last.ended == some (.owned (OwnFixture.u 0)) &&
+    handlesGiven last.trace o == 1 && handlesEnded last.trace o == 0 &&
+    (stateHandles last.store).isEmpty && input.callerHandles last.store == [o] &&
+    OwnFixture.endedOrKept last.trace last.store (last.objects.map Prod.fst) input
+
+#guard scalarBalance
+
 private def handleInput : EntryStart :=
   { args := [("h", .owned (.handle ([], 0)))]
     objects := [⟨.shared, 1, codeV 5, releaseWalk actual byte⟩] }
