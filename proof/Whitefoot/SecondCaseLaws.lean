@@ -873,6 +873,11 @@ theorem row_query (r : String) (ws : List Owned) (z : Owned) (args : Terms)
     rw [read]
     rfl
 
+/-- The array setting has no relation to a second measure. -/
+private theorem full_facts (ty : MT) (m : String) (x y : Term) :
+    secondCaseStateSetting.fullMeasureFacts ty m x y = secondCaseStateSetting.measureFacts ty m x y :=
+  List.append_nil _
+
 /-! ## All of them -/
 
 /-- **The second program's setting meets the laws the state's chapter takes of a
@@ -888,14 +893,21 @@ theorem laws : StateLaws secondCaseStateSetting where
   row_query := row_query
   truth_variants := truth_variants
   row_facts_names := TableRows.exact_names
-  measure_facts_names := measure_facts_names
+  measure_facts_names ty m x y := by
+    rw [full_facts]
+    exact measure_facts_names ty m x y
   row_facts_stable := TableRows.exact_stable
-  measure_facts_stable := fun ty m x y _ stable => measure_facts_stable ty m x y stable
+  measure_facts_stable ty m x y _ stable := by
+    rw [full_facts]
+    exact measure_facts_stable ty m x y stable
   ranges := ranges
   variants := variants
   parts := parts
   part_replaced := part_replaced
-  measures := fun ty m x y f w z _ h hy => measures ty m x y f w z h hy
+  literal_measures := fun ty m x y f w z _ h hy => measures ty m x y f w z h hy
+  measures ty m x y f w z _ h hy _ _ := by
+    rw [full_facts]
+    exact measures ty m x y f w z h hy
   const_bounds := fun _ _ _ h => nomatch h
   range_ordered := range_ordered
   variants_distinct := variants_distinct
