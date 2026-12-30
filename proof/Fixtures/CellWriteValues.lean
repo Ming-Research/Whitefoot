@@ -42,6 +42,24 @@ theorem secondEdit : Kernel.CellWriteValues.At {} twice initial (after 2) [recor
   exact ⟨second, after 1, [record], access, [record], .finish (.goto 0), after 2,
     .step .entry first, rfl, .write rfl rfl rfl, rfl, rfl, rfl, rfl, rfl, nofun⟩
 
+def issued : Event := { strand := [], origin := [], kind := .access access }
+
+theorem repeated : Kernel.CellWriteValues.Logged [record, record] [issued, issued] :=
+  ⟨[], rfl⟩
+
+theorem missingSecond : ¬ Kernel.CellWriteValues.Logged [record, record] [issued] := by
+  intro log
+  obtain ⟨_, _, found, _⟩ := secondEdit.logged log
+  cases found
+
+theorem shiftedSecond :
+    ¬ Kernel.CellWriteValues.Logged [record, record] [issued, { issued with kind := .scopeEnd [] }, issued] := by
+  intro log
+  obtain ⟨e, a, found, kind, _⟩ := secondEdit.logged log
+  change some { issued with kind := .scopeEnd [] } = some e at found
+  cases found
+  cases kind
+
 theorem noEdit (w : Option Held) :
     ¬ Kernel.CellWriteValues.Installs unchanged initial { access with claim := true } w := by
   rintro ⟨_, _, _, impossible, _⟩

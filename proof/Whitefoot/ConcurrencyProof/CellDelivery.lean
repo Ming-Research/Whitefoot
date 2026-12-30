@@ -158,10 +158,10 @@ theorem FinalWrite.installed {row : Row P} {i : Nat} {w : Option Held}
 theorem FinalWrite.typedEdits {row : Row P} (one : FinalWrite q es)
     (run : execRow r row s [] = .ok t es ctl)
     (got : t.get? q = some (.owned v)) (typed : T v) (trace : List Event)
-    (embed : ∀ i a h, es[i]? = some (.access a h) → ∃ e ∈ trace, e.kind = .access a) :
+    (log : CellWriteValues.Logged es trace) :
     FrameStep.Edits (fun p w => FrameStep.WrittenAt trace p w ∧
       (p = q → ∃ u, w = some (.owned u) ∧ T u)) q.root s t :=
-  CellWriteValues.typedEdits run q T trace embed fun _ _ edit =>
+  CellWriteValues.typedEdits run q T trace log fun _ _ edit =>
     ⟨v, (one.installed edit).trans got, typed⟩
 
 theorem mark (hit : p.redirectBy r.redirect = q)
