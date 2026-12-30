@@ -474,6 +474,8 @@ import Fixtures.ParentPlaces
 import Fixtures.WaitingArrivals
 import Fixtures.JoinRootsTesting
 import Fixtures.SelectedReferencesTesting
+import Fixtures.HeaderLookupWindows
+import Fixtures.HeaderLookup
 import Fixtures.SelectedReferences
 import Fixtures.RunSlots
 import Fixtures.SavedPlaces

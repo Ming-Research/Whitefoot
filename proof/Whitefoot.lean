@@ -215,6 +215,11 @@ import Whitefoot.StateProof.Header
 import Whitefoot.StateProof.Header.Binder
 import Whitefoot.StateProof.Header.Invariants
 import Whitefoot.StateProof.Header.Iterations
+import Whitefoot.StateProof.Header.LookupBackedge
+import Whitefoot.StateProof.Header.LookupLed
+import Whitefoot.StateProof.Header.LookupRoots
+import Whitefoot.StateProof.Header.LookupEntry
+import Whitefoot.StateProof.Header.Lookup
 import Whitefoot.StateProof.Header.Observed
 import Whitefoot.StateProof.Header.SavedNames
 import Whitefoot.StateProof.Header.SavedPaths
