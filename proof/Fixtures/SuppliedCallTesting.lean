@@ -116,6 +116,28 @@ private def twoSlots : Prog :=
 
 #eval report "last filled slot" [twoSlots]
 
+/-- A successful row equation cannot be applied to every handed node.
+With no pre-call contents even the sole target cannot supply its operand.
+The result then depends on the valuation. This is not a machine arrival. -/
+example (σ : StateSetting) (target : TableTarget) (ty : σ.Ty) (result : Owned) :
+    let call : TableCall := ⟨"take_back", "take_back", [.ref [target]]⟩
+    let v : SValuation := ⟨fun _ => none, fun _ => some (.owned result), fun _ => none, fun _ => none⟩
+    nodeContent σ v [] (fun _ => none) ⟨"taken", .val (.handed call), ty⟩ = some (.owned result) := by
+  intro call v
+  have missing : target.place v [] = none := by
+    unfold TableTarget.place
+    split <;> rfl
+  have operand : target.operand σ v [] (fun _ => none) = none := by
+    unfold TableTarget.operand
+    rw [missing]
+    rfl
+  have noRow : call.gives σ v [] (fun _ => none) = none := by
+    have absent : TableOperand.operand σ v [] (fun _ => none) (.ref [target]) = none := by
+      simp [TableOperand.operand, List.findSome?, operand]
+    unfold TableCall.gives
+    simp [call, List.mapM_cons, absent]
+  simp only [nodeContent, noRow] <;> rfl
+
 /-- Compare the actual result with a placement operand, independently of
 the obligations the derivation can prove about their values [STATE-3]. -/
 private def samePlaced (p : Prog) (pos : SPos) (result : String) (z : Int) : Option (Bool × Bool) := do
