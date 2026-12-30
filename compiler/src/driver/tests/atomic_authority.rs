@@ -65,3 +65,39 @@ fn consumption_reports_the_authority_of_the_resolved_state() {
         rejected(&source.replace("SharedRead", "Shared"), "OWN-1", "MoveThroughReference");
     }
 }
+
+/// [EXEC-2, PRE-1] A last close transfers the value out of the old object.
+/// Check the detached store and the read of a new object independently of
+/// write authority inside atomic. The three results distinguish a non-last
+/// close (0), an observed false (1) and an observed true (2).
+#[test]
+fn close_edit_and_share_a_cancellation_state() {
+    let source = "alias CancelState = std::time::CancelState;
+
+fn main(h: Shared<CancelState>) -> result: u8 pure waits {
+  match shared_close::<CancelState>(shared: move h) {
+    None() => {
+      return 0_u8;
+    }
+    Some(value: owned) => {
+      set owned.fired = True();
+      let fresh = shared_new::<CancelState>(value: move owned);
+      let view = shared_read::<CancelState>(shared: &fresh);
+      atomic s = &view {
+        if s^.fired {
+          return 2_u8;
+        }
+      }
+      return 1_u8;
+    }
+  }
+}
+";
+    for program in [source.to_owned(), source.replace("True()", "False()")] {
+        check(
+            &[SourceInput::new("close.wf", program.as_bytes())],
+            CompilerLimits::default(),
+        )
+        .expect(&program);
+    }
+}
