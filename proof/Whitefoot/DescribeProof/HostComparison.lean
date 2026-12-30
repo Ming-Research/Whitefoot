@@ -1,3 +1,4 @@
+import Whitefoot.ViewsProof.Arguments
 import Whitefoot.DescribeProof.HostTargets
 import Whitefoot.DescribeProof.EntryArguments
 import Whitefoot.DescribeProof.Returns.Signature
@@ -222,6 +223,75 @@ theorem compared_signature {R : Reader} {src : SourceProgram} {t : CallTarget}
     rw [ctx]
     exact clauses x ty mem k member
 
+/-- The update's old value occupies the first slot in the call view.
+Only the explicit operands occur in the checked event's argument walk. -/
+private theorem event_arguments {C P T : Type} [Code C P] [DecidableEq T]
+    {r : RowDone C P T} {dest : Place} {writes : List Place} (hc : HostPlaces.HostCall r dest writes) :
+    ∃ xs, hc.e.madeCall r.context = some (hc.f, xs, callOffset hc.e) ∧
+      ∀ (i : Nat) p, (CallAccess.callActuals hc.e)[i]? = some (.ref p) →
+        xs[i + callOffset hc.e]? = some (.ref p) := by
+  rcases hc.kind with ⟨args, _, ev, _⟩ | ⟨p, args, _, ev, _⟩
+  · rw [ev]
+    exact ⟨args, rfl, fun _ _ h => h⟩
+  · rw [ev]
+    exact ⟨.own (.use p (if targetConsumed r.context p then .move else .bare)) :: args,
+      rfl, fun _ _ h => h⟩
+
+/-- The physical operand at this index selects a location named by a
+path of the actual site, even if the resulting element list is empty. -/
+def HostSelections {R : Reader} (w : Witness R) (src : SourceProgram) (m : Machine SourcePt)
+    (g : Frame SourcePt) (store : Store) (fn : String) (i : Nat) (site : CallSite)
+    (sig : EntrySig (R.setting src)) (params : List (RootEntry (R.setting src).toRelSetting)) : Prop :=
+  ∀ (k : Nat) x ty rty u, sig.params[k]? = some (x, ty, true) → (R.setting src).referent ty = some rty →
+    (params.map (·.held))[k]? = some u → u.targets.isSome = true →
+    ∃ paths path l ts, site.args[k]? = some (.ref paths) ∧ path ∈ paths ∧
+      (R.nodeStates src fn i).resolve path = some l ∧ u.targets = some ts ∧
+      argLocHolds (R.cells src) (w.callVal m g) store g.act l ts u.base = true
+
+theorem host_node {R : Reader} {w : Witness R} {permits : HostPermits}
+    {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+    (h : DescribePremises w permits src env start received)
+    (r : RowDone (Started SiteCode) SourcePt R.BodyTy) (run : r.R = (w.realized src env start received).run)
+    {dest : Place} {writes : List Place} (hc : HostPlaces.HostCall r dest writes)
+    {host : HostFn} {args : List Owned} {waits : Bool} {next : SourcePt}
+    (ctl : r.ctl = .host host args waits dest writes next)
+    {sig : EntrySig (R.setting src)} {params : List (RootEntry (R.setting src).toRelSetting)}
+    (declared : HostReferenceParameters w src hc.f hc.cb sig)
+    (order : ∀ last hs, r.node.evs.getLast? = some last →
+      hostPassed r.context (r.R.val r.m r.f) r.store r.f.act last args = some hs → HostReferencesAt params hs) :
+    ∃ fn i f b site, AtNode (R.functions src) (w.realization src) r.f.point fn i f b ∧
+      (b.node i).callSite? = some site ∧ HostSelections w src r.m r.f r.store fn i site sig params := by
+  letI := R.bodyTypes src
+  have all : argumentsAgree r.R.tc r.R.pr r.R.prog (R.functions src) (R.nodeStates src) w.views = true := by
+    rw [run]
+    exact (ViewsProof.clauses h.ownership.views.agree.program).arguments
+  unfold argumentsAgree at all
+  have last := atLastEvent (R := r.R) all r.body r.atNode r.state hc.last
+  obtain ⟨xs, made, index⟩ := event_arguments hc
+  obtain ⟨f, b, i, o, site, actual, view⟩ := ViewsProof.call_at last made
+  obtain ⟨lookup, body, num, state⟩ := ViewsProof.viewAt_some view.view
+  have point := r.point
+  rw [run] at point
+  refine ⟨w.views.name r.fn, i, f, b, site, ⟨?_, lookup, body⟩, view.makes, ?_⟩
+  · rw [num]
+    exact h.runs.1 _ _ _ point
+  intro k x ty rty u param refers at_ ref
+  obtain ⟨t, slot, _⟩ := declared k x ty rty param refers
+  obtain ⟨j, p, pos, used, _, selected, _⟩ := host_reference_at r hc ctl order slot at_ ref
+  subst k
+  obtain ⟨arg, found, same⟩ := view.same _ _ (index j p used)
+  obtain ⟨paths, rfl, names, _⟩ := ViewsProof.ref_arg same
+  obtain ⟨ts, l, targets, loc, holds⟩ := selected.location
+  obtain ⟨path, mem, resolved⟩ := names l loc
+  refine ⟨paths, path, l, ts, found, mem, ?_, targets, ?_⟩
+  · rw [num]
+    rw [state] at resolved
+    exact resolved
+  · change argLocHolds r.R.tc (r.R.val r.m r.f) r.store r.f.act l ts u.base = true at holds
+    rw [run] at holds
+    rw [show w.callVal r.m r.f = w.ownVal r.m r.f from h.runs.2.2 _ _]
+    exact holds
+
 /-- Compare at the caller's node, using the declaration of the executed
 host. The operand interpretation sees the original store. The resulting
 judgment is for the argument arrival, after all moves. -/
@@ -235,9 +305,6 @@ theorem host_row_compared {R : Reader} {w : Witness R} {permits : HostPermits}
     {g : Frame SourcePt} {strand : Strand SourcePt} {store : Store} {events : List RowEvent}
     {host : HostFn} {args : List Owned} {waits : Bool} {dest : Place} {writes : List Place} {next : SourcePt}
     (row : CallRow R src prior s act made earlier g strand store events (.host host args waits dest writes next))
-    {fn : String} {i : Nat} {f : Fn R.BodyTy R.Clause} {b : BodyView R.BodyTy} {site : CallSite}
-    (node : AtNode (R.functions src) (w.realization src) g.point fn i f b)
-    (call : (b.node i).callSite? = some site)
     {q : SPt} {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     {st : State (R.setting src)} {inputs out : SValuation → Prop} {a1 : ArrivalAt (R.setting src)}
     (at_ : ArgumentsAt R src made earlier s g q before info after st inputs a1 out)
@@ -259,6 +326,8 @@ theorem host_row_compared {R : Reader} {w : Witness R} {permits : HostPermits}
         ∀ last hs, r.node.evs.getLast? = some last →
           hostPassed r.context (r.R.val r.m r.f) r.store r.f.act last args = some hs → HostReferencesAt params hs)
     (read : letI := R.bodyTypes src
+      ∀ fn i f b site, AtNode (R.functions src) (w.realization src) g.point fn i f b →
+      (b.node i).callSite? = some site → HostSelections w src made g store fn i site sig params →
       site.callee = t.name → ∀ actual, boundaryOf (R.functions src) t.name = some actual →
       actual.waits = waits → Captures sig made.store params →
       ∃ (tyOf : R.BodyTy → (R.setting src).Ty) (o : OverlapAt R.BodyTy), LawfulCells o.tc ∧ SuppliedRegions sig tyOf actual o ∧
@@ -288,10 +357,13 @@ theorem host_row_compared {R : Reader} {w : Witness R} {permits : HostPermits}
   have formed := (call_transfer h.accepts h.reads at_.into at_.state).2.1
   obtain ⟨caps, moves⟩ := captures_before given.evaluated.1 formed at_.taken hv
     (whole_operands own byCall) (signature_params (info := info) agree ctx) ret captured
+  obtain ⟨fn, i, f, b, site, node, call, paths⟩ := host_node h r rfl hc (host := host) (args := args)
+    (waits := waits) (next := next) rfl declared order
   obtain ⟨name, actual, lookup, mode, judged⟩ := host_paths h free so row node call
   have selected := (agree.host host names false kind).1
   rw [selected] at name lookup
-  obtain ⟨_, _, lawful, regions, operands⟩ := read name actual lookup mode caps
+  obtain ⟨_, _, lawful, regions, operands⟩ :=
+    read fn i f b site node call paths name actual lookup mode caps
   exact compared_signature agree kind callee contract ctx clauses
     (compared_at_arguments (a1 := a1) h.laws lawful agree.formed regions caps operands judged moves)
 
