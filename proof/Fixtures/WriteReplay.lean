@@ -104,6 +104,38 @@ example {ms : Nat → Machine SourcePt} {j t n : Nat} {y : StrandId} {a : Access
     (checked : checkWriters ms j t n y a = true) : CoverWriters ms j t n y a :=
   checkWriters_sound checked
 
+def indexedWrite (ms : Nat → Machine SourcePt) (t n : Nat) (y : StrandId) (x : ActId)
+    (a : Access) : Bool :=
+  decide ((stepAccesses (ms t) (ms (t+1)))[n]? = some (y, a)) &&
+    decide (((ms t).strand? y).bind (·.actor) = some x) && a.writes
+
+theorem indexedWrite_sound {ms : Nat → Machine SourcePt} {t n : Nat} {y : StrandId}
+    {x : ActId} {a : Access} (ok : indexedWrite ms t n y x a = true) :
+    MadeAt ms t n y x a ∧ a.writes = true := by
+  simp only [indexedWrite, Bool.and_eq_true, decide_eq_true_eq] at ok
+  refine ⟨⟨ok.1.1, ?_⟩, ok.2⟩
+  have actor := ok.1.2
+  generalize lookup : (ms t).strand? y = result at actor
+  cases result with
+  | none => cases actor
+  | some st =>
+    exact ⟨st, lookup, actor⟩
+
+theorem repeatedCover {ms : Nat → Machine SourcePt} {j i h t n : Nat} {y : StrandId}
+    {x : ActId} {a b : Access} (after : j < i) (before : i < t)
+    (checked : checkWriters ms j t n y a = true)
+    (first : indexedWrite ms i h y x b = true)
+    (second : indexedWrite ms t n y x a = true)
+    (covers : b.place.covers a.place = true) :
+    MadeAt ms t n y x a ∧ CoveringWrite ms j t n y a i h y x b ∧ ¬ FreshIn ms j t n y a := by
+  have writers := checkWriters_sound checked
+  obtain ⟨made, write⟩ := indexedWrite_sound first
+  obtain ⟨program, below⟩ := writers i h y x b after (.inl before) made write covers
+  exact ⟨(indexedWrite_sound second).1, ⟨after, .inl before, made, write, program, below, covers⟩,
+    fun fresh => writers.exclude fresh after (.inl before) made write covers⟩
+
+#print axioms repeatedCover
+
 example {ms : Nat → Machine SourcePt} {j i h t n : Nat} {y : StrandId}
     {x : ActId} {a b : Access} (after : j < i) (before : i < t)
     (checked : checkWriters ms j t n y a = true)
@@ -158,7 +190,8 @@ private def observed (program : Program) (repeatWrite : Bool) : Option Bool := d
   guard (u < i && firstAct == act && act != wrapper && a.place == q && first.place == q)
   guard (!repeatWrite || (i < t && first.place.covers a.place && !checkWriters ms j t n sibling a))
   for (turn, index, who, actor, access) in writes do
-    guard (who == y && actor == act && checkWriters ms j turn index y access)
+    guard (who == y && actor == act && indexedWrite ms turn index y act access &&
+      checkWriters ms j turn index y access)
     let st ← (ms turn).strand? who
     let f ← st.frames.head?
     guard (f.act == act && f.point.fn == "put")
