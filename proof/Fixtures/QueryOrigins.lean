@@ -202,8 +202,7 @@ private def emptySlot : Position String :=
   ⟨⟨.binding "xs", [.range "small" 0 0]⟩, 0, .range "small" 0 0, rfl⟩
 
 private def single : Body String :=
-  { rangeBody with nodes := [{ evs := [.formRef "r" emptySlot.place],
-    succ := [], back := none, counted := none }] }
+  { rangeBody with nodes := [{ evs := [.formRef "r" emptySlot.place], succ := [], back := none, counted := none }] }
 
 private def actualOrder : Site single 0 :=
   { node := { evs := [.formRef "r" emptySlot.place], succ := [], back := none, counted := none }
@@ -213,11 +212,12 @@ private def actualOrder : Site single 0 :=
 private def duplicated : Site single 0 :=
   { actualOrder with operands := .disjoint emptySlot emptySlot, op := .disjoint 0 0 0 0, source := rfl }
 
-example : actualOrder.asks rangeCells yes (.le 0 0) :=
-  ⟨⟨_, rfl, List.mem_cons_self⟩, rfl, by decide +kernel⟩
+example : actualOrder.asks rangeCells yes (.le 0 0) := by
+  refine ⟨⟨_, rfl, ?_⟩, rfl, by decide +kernel⟩
+  exact List.mem_cons_self
 
-example : duplicated.asks rangeCells yes (.le 0 0) :=
-  ⟨⟨_, rfl, rfl, rfl, Or.inl ⟨List.mem_cons_self, Or.inl List.mem_cons_self⟩⟩,
-    rfl, by decide +kernel⟩
+example : duplicated.asks rangeCells yes (.le 0 0) := by
+  refine ⟨⟨_, rfl, ?_⟩, rfl, by decide +kernel⟩
+  exact ⟨rfl, rfl, Or.inl ⟨List.mem_cons_self, Or.inl List.mem_cons_self⟩⟩
 
 end Kernel.ArrivalValues.QueryOrigins
