@@ -253,6 +253,12 @@ void __asan_unpoison_memory_region(void const volatile *addr, size_t size);
 #define CMAP_UNPOISON(p, bytes) ((void)(p), (void)(bytes))
 #endif
 
+/* A returned small entry keeps its free-list link in the first ASan shadow
+ * granule. The rest is no longer reachable by any entry reader. */
+#define FREE_ENTRY_LINK_BYTES 8u
+_Static_assert(sizeof(free_entry) <= FREE_ENTRY_LINK_BYTES, "entry free-list link fits its granule");
+_Static_assert(ENTRY_GRAIN % FREE_ENTRY_LINK_BYTES == 0, "entry nodes start on a shadow boundary");
+
 /* Host memory, zeroed, in a run of whole pages: aligned to and advised into
  * huge pages when it is 2 MiB or more, since a random probe in a large table
  * otherwise pays a page walk on most accesses. */
@@ -857,6 +863,7 @@ static node *node_memory(wf_cmap_user *u, uint64_t bytes) {
     free_entry *f = u->free[k];
     if (f != NULL) {
         u->free[k] = f->next;
+        CMAP_UNPOISON(f, bytes);
         WF_CMAP_HEAP_CHANGE((int64_t)bytes);
         return (node *)(void *)f;
     }
@@ -897,6 +904,7 @@ static void free_node(wf_cmap_user *u, node *n, uint64_t bytes) {
     unsigned k = (unsigned)(bytes / ENTRY_GRAIN) - 1;
     free_entry *f = (free_entry *)(void *)n;
     f->next = u->free[k];
+    CMAP_POISON((char *)f + FREE_ENTRY_LINK_BYTES, bytes - FREE_ENTRY_LINK_BYTES);
     u->free[k] = f;
 }
 
@@ -3602,6 +3610,7 @@ void wf_cmap_destroy(wf_cmap *map) {
         free_cells(map->spare, map->spare_capacity);
     for (chunk *c = map->chunks; c;) {
         chunk *older = c->older;
+        CMAP_UNPOISON(c, ENTRY_CHUNK);
         host_unmap(c, ENTRY_CHUNK);
         c = older;
     }
@@ -3609,6 +3618,7 @@ void wf_cmap_destroy(wf_cmap *map) {
         wf_cmap_user *u = &map->users[i];
         for (chunk *c = u->chunks; c;) {
             chunk *older = c->older;
+            CMAP_UNPOISON(c, ENTRY_CHUNK);
             host_unmap(c, ENTRY_CHUNK);
             c = older;
         }
