@@ -321,11 +321,33 @@ structure KeyBase where
   fuel : Nat
   steps : List Tree
 
+/-- A later operand runs only if the preceding one returns. Extend just
+the sites of the tail, including those before a stop in that tail. -/
+def afterOperand {α : Type} (start : Nat) (first : ActId → (Held → Row Held) → Row Held)
+    (tail : Walk T α) : Walk T α :=
+  ExceptT.mk fun st =>
+    let out := (ExceptT.run tail).run st
+    let last := out.2
+    let extend := fun (site : KeySite) =>
+      { site with start, evaluate := fun act => first act fun _ => site.evaluate act }
+    (out.1, { last with sites := st.sites ++ (last.sites.drop st.sites.length).map extend })
+
+omit [DecidableEq T] in
+theorem afterOperand_run {α : Type} (start : Nat) (first : ActId → (Held → Row Held) → Row Held)
+    (tail : Walk T α) (tape : Tape T) :
+    Walk.run (afterOperand start first tail) tape = Walk.run tail tape := rfl
+
 /-- Evaluate the base before the operand, as in `withSteps`. In particular
 a run index can fail after its last input and before the key's first. -/
-def KeyBase.operandRow (base : KeyBase) (remaining fuel : Nat) (a : Tree) (act : ActId) : Row Held :=
+def KeyBase.beforeOperand (base : KeyBase) (remaining : Nat) (act : ActId)
+    (k : Held → Row Held) : Row Held :=
   let prior := base.steps.take (base.steps.length - remaining)
-  withSteps prm src act scope base.fuel { place := Place.binding act base.binding } prior fun _ =>
+  withSteps prm src act scope base.fuel { place := Place.binding act base.binding } prior fun q =>
+    k q.borrowed
+
+/-- The same prefix guards the outer formation and every key inside its atom. -/
+def KeyBase.operandRow (base : KeyBase) (remaining fuel : Nat) (a : Tree) (act : ActId) : Row Held :=
+  KeyBase.beforeOperand prm src scope base remaining act fun _ =>
     withAtom prm src act scope fuel a fun h => .finish (.goto h)
 
 mutual
@@ -427,7 +449,8 @@ def steps : Nat → KeyBase → List Tree → Walk T Unit
             | none => outside "a subscript waits for part L4"
           else outside "a subscript offset that is no u64"
         | some .bytes => do
-          match ← atom fuel a with
+          let prior := KeyBase.beforeOperand prm src scope origin (rest.length + 1)
+          match ← afterOperand origin.start prior (atom fuel a) with
           | .run false =>
             keyBlock a origin.start (KeyBase.operandRow prm src scope origin (rest.length + 1) fuel a)
             steps fuel origin rest
@@ -461,22 +484,6 @@ def element : Nat → KeyBase → List Tree → Walk T Unit
         else outside "a subscript offset that is no u64"
     | _ => outside "a range reference's referent read by a step other than a subscript"
 end
-
-/-- A later operand runs only if the preceding one returns. Extend just
-the sites of the tail, including those before a stop in that tail. -/
-def afterOperand {α : Type} (start : Nat) (first : ActId → (Held → Row Held) → Row Held)
-    (tail : Walk T α) : Walk T α :=
-  ExceptT.mk fun st =>
-    let out := (ExceptT.run tail).run st
-    let last := out.2
-    let extend := fun (site : KeySite) =>
-      { site with start, evaluate := fun act => first act fun _ => site.evaluate act }
-    (out.1, { last with sites := st.sites ++ (last.sites.drop st.sites.length).map extend })
-
-omit [DecidableEq T] in
-theorem afterOperand_run {α : Type} (start : Nat) (first : ActId → (Held → Row Held) → Row Held)
-    (tail : Walk T α) (tape : Tape T) :
-    Walk.run (afterOperand start first tail) tape = Walk.run tail tape := rfl
 
 /-- The kinds of atoms' values, in order (`withAtoms`). -/
 def atoms (fuel : Nat) : List Tree → Walk T (List (Kind T))
