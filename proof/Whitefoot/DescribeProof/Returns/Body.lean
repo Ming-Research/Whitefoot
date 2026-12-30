@@ -230,7 +230,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     obtain ⟨last, lookups, _⟩ := (apart s f ready arrived made earlier g strand store events _ row q before info after
       st inputs a1 args at_ u hu cu).2 a2 _ _ (taken u hu cu)
     refine restored_typed h covered free so frames reach led row at_ given.2.2.2.2.1 gives ends running
-      (roots under running) well restored hu cu (values u hu cu) (fun x hx => ?_) (listed u hu cu) (separate u hu cu)
+      (roots under running) well restored hu cu (values u hu cu) (fun x hx => ?_) (separate u hu cu)
       last lookups
     obtain ⟨t, _, only, _⟩ := one u hu cu x hx
     exact ⟨t, only⟩

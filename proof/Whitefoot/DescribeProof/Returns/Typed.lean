@@ -23,6 +23,71 @@ namespace Kernel.DescribeProof.Returns
 
 open StateProof StateProof.CallWrites RootsMade OwnWriteApart
 
+/-- Keep the sparse default as well as the aggregate tag and width. -/
+theorem parent_shape {a b : Store} {z : Place} (same : SameParent a b z) : SameShape b a z := by
+  unfold SameShape
+  rcases same with ⟨_, _, _, _, ha, hb, size⟩ | ⟨_, _, ha, hb, numbers⟩
+  · rw [ownedAt_get ha, ownedAt_get hb]
+    simp only [Option.map_some, Held.shape, size]
+  · rw [ownedAt_get ha, ownedAt_get hb]
+    simp only [Option.map_some, Held.shape, numbers]
+
+theorem changed_at_return {a b : Store} {ws : List (String × Place)}
+    (outside : ∀ p, (∀ w ∈ ws, ¬ w.2.overlaps p) → b.get? p = a.get? p)
+    (around : ∀ w ∈ ws, ancestorsKept ws a b w = true) : Changed (Listed ws) a b := by
+  refine ⟨fun z off => outside z fun y hy => Bool.eq_false_iff.1 (off y.2 ⟨y.1, hy⟩), ?_⟩
+  rintro p ⟨r, hp⟩ z above ne none_
+  exact ancestors_agg (around (r, p) hp) above ne fun y hy => none_ y ⟨r, hy⟩
+
+theorem quiet_shape {a b : Store} {ws : List (String × Place)} (changed : Changed (Listed ws) a b)
+    (z : Place) (off : ∀ w ∈ ws, w.2.covers z = false) : SameShape a b z := by
+  by_cases hit : ∃ w ∈ ws, z.covers w.2 = true
+  · obtain ⟨w, hw, above⟩ := hit
+    have ne : z ≠ w.2 := by
+      intro eq
+      have no := off w hw
+      rw [eq, ov_covers_refl] at no
+      cases no
+    exact Eq.symm (parent_shape (changed.above w.2 ⟨w.1, hw⟩ z above ne fun q ⟨r, hq⟩ => off (r, q) hq))
+  · unfold SameShape
+    rw [changed.frame z]
+    rintro q ⟨r, hq⟩
+    exact Bool.eq_false_iff.2 fun overlap => hit ⟨(r, q), hq, by
+      unfold Place.overlaps at overlap
+      rw [show q.covers z = false from off (r, q) hq, Bool.false_or] at overlap
+      exact overlap⟩
+
+/-- Compare the candidate arrival directly to the ending machine. A vacancy
+beside the selected place can change a common ancestor's contents, but cannot
+change its shape. No comparison of the caller's other observations is used. -/
+theorem selected_agreement {a b t : Store} {ps : List Place} {Z : Root → Prop} {D : Place → Prop}
+    {ws : List (String × Place)} {p : Place} (changed : Changed (Listed ws) a b)
+    (taken : ∀ w ∈ ws, b.get? w.2 = t.get? w.2)
+    (edits : CallProof.KeptOutside Z D (a.emptied ps) t)
+    (listed : ∀ d, D d → ∃ w ∈ ws, w.2.covers d = true)
+    (root : Z p.root) (away : ∀ d ∈ ps, d.overlaps p = false) :
+    b.get? p = t.get? p ∧ ∀ z : Place, z.covers p = true → p.covers z = false →
+      (b.get? z).map Held.shape = (t.get? z).map Held.shape := by
+  have agree (z : Place) (hz : Z z.root) (clear : ∀ d ∈ ps, d.covers z ≠ true) : SameShape b t z := by
+    by_cases hit : ∃ w ∈ ws, w.2.covers z = true
+    · obtain ⟨w, hw, over⟩ := hit
+      obtain ⟨l, rfl⟩ := covers_split over
+      exact congrArg (Option.map Held.shape) (StorePut.below_of (taken w hw) l)
+    · have machine := WritesUnder.shape_after (q := z) (edits z.root hz) rfl fun d hd over => by
+        obtain ⟨w, hw, covers⟩ := listed d hd
+        exact hit ⟨w, hw, ov_covers_trans covers over⟩
+      rw [shape_emptied, List.any_eq_false.mpr clear, if_neg Bool.false_ne_true] at machine
+      have same := quiet_shape changed z fun w hw => Bool.eq_false_iff.2 fun over => hit ⟨w, hw, over⟩
+      exact Eq.trans (Eq.symm same) machine.symm
+  constructor
+  · apply PlaceFrame.lookup_of_shapes
+    intro z below
+    refine agree z ((ov_covers_iff.mp below).1.symm ▸ root) fun d hd over => ?_
+    exact Bool.false_ne_true ((away d hd).symm.trans (meets over below))
+  · intro z above _
+    refine agree z ((ov_covers_iff.mp above).1 ▸ root) fun d hd over => ?_
+    exact Bool.false_ne_true ((away d hd).symm.trans (meets (ov_covers_trans over above) (ov_covers_refl p)))
+
 variable {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermits} {env : Env} {start : EntryStart}
   {received : start.Formed}
 
@@ -71,6 +136,42 @@ variable {m made : Machine SourcePt} {prior earlier : List (Machine SourcePt)} {
 
 /-- What an argument the callee's row writes through selects is a part of its type in the
 caller's store before the call and after it. -/
+theorem part_of_agreement (h : StaticPremises w permits src env start received)
+    {v : Held} {rty : (R.setting src).Ty}
+    (stores : ArgumentStoresAgree a1.store store events (.call entry passed dests resume))
+    (agree : ∀ p ∈ heldPlaces v, a2.store.get? p = atEnd.store.get? p ∧
+      ∀ z : Place, z.covers p = true → p.covers z = false →
+        (a2.store.get? z).map Held.shape = (atEnd.store.get? z).map Held.shape)
+    (fit : v.counted ∧ ∃ t ts, R.ownType src rty = some t ∧ v.targets = some ts ∧
+      CallWrites.FitsAcross (R.cells src) store atEnd.store dests t v ts ∧
+      ∀ p ∈ ts, ∀ z : Place, z.covers p = true → p.covers z = false →
+        (atEnd.store.get? z).map Held.shape = (store.get? z).map Held.shape)
+    (roots : ∀ p ∈ heldPlaces v, ∀ d ∈ dests, store.get? d = none → d.overlaps p = false) :
+    ReferentThere (R.setting src) a1.store rty v ∧ ∀ y ∈ v.typedPlaces rty, Part a1.store a2.store y := by
+  obtain ⟨counted, t, ts, own, targets, fits, shapes⟩ := fit
+  have places : heldPlaces v = ts := by
+    cases v with
+    | owned _ => cases targets
+    | ref => cases targets; rfl
+    | range => cases targets; rfl
+  have first := fits_there h (s' := a1.store) own
+    (fun p hp => stores.1 p fun d hd gone => roots p hp d hd gone) fits.atCall fits.whole counted
+  have last := fits_there h (s' := a2.store) own (fun p hp => (agree p hp).1) fits.atEnd fits.whole counted
+  refine ⟨first, fun y hy => ?_⟩
+  obtain ⟨mem, a, here, _⟩ := (named_typed first).2 y hy
+  obtain ⟨_, b, there, typed⟩ := (named_typed last).2 y hy
+  refine ⟨⟨a, here⟩, ⟨b, there, typed⟩, fun z above strict => ?_⟩
+  have out : ∀ d ∈ dests, store.get? d = none → d.covers z = false := by
+    intro d hd gone
+    refine Bool.eq_false_iff.2 fun over => ?_
+    have meet := meets (ov_covers_trans over above) (ov_covers_refl y.1)
+    rw [roots y.1 mem d hd gone] at meet
+    cases meet
+  have start_ : (a1.store.get? z).map Held.shape = (store.get? z).map Held.shape :=
+    stores.2.2 z fun d hd gone => Bool.eq_false_iff.1 (out d hd gone)
+  have run := shapes y.1 (places ▸ mem) z above strict
+  exact start_.trans (run.symm.trans ((agree y.1 mem).2 z above strict).symm)
+
 theorem part_of_fit (h : StaticPremises w permits src env start received)
     {v : Held} {rty : (R.setting src).Ty}
     (stores : ArgumentStoresAgree a1.store store events (.call entry passed dests resume))
@@ -83,36 +184,22 @@ theorem part_of_fit (h : StaticPremises w permits src env start received)
     (roots : ∀ p ∈ heldPlaces v, KeptRoot s under.holding k.act p.root ∧
       ∀ d ∈ dests, store.get? d = none → d.overlaps p = false) :
     ReferentThere (R.setting src) a1.store rty v ∧ ∀ y ∈ v.typedPlaces rty, Part a1.store a2.store y := by
-  obtain ⟨counted, t, ts, own, targets, fits, shapes⟩ := fit
-  have places : heldPlaces v = ts := by
-    cases v with
-    | owned _ => cases targets
-    | ref => cases targets; rfl
-    | range => cases targets; rfl
   have clear : ∀ d ∈ (Control.call entry passed dests resume).vacated store, d ∈ dests ∧ store.get? d = none := by
     intro d hd
     change d ∈ dests.filter (fun x => (store.get? x).isNone) at hd
     obtain ⟨dest, empty⟩ := List.mem_filter.mp hd
     exact ⟨dest, Option.isNone_iff_eq_none.mp empty⟩
-  have first := fits_there h (s' := a1.store) own
-    (fun p hp => stores.1 p fun d hd gone => (roots p hp).2 d hd gone) fits.atCall fits.whole counted
-  have last := fits_there h (s' := a2.store) own
-    (fun p hp => place_of_emptied kept (roots p hp).1 fun d hd => (roots p hp).2 d (clear d hd).1 (clear d hd).2)
-    fits.atEnd fits.whole counted
-  refine ⟨first, fun y hy => ?_⟩
-  obtain ⟨mem, a, here, _⟩ := (named_typed first).2 y hy
-  obtain ⟨_, b, there, typed⟩ := (named_typed last).2 y hy
-  refine ⟨⟨a, here⟩, ⟨b, there, typed⟩, fun z above strict => ?_⟩
+  refine part_of_agreement (a1 := a1) (a2 := a2) (atEnd := atEnd) h stores ?_ fit fun p hp => (roots p hp).2
+  intro p hp
+  refine ⟨place_of_emptied kept (roots p hp).1 fun d hd => (roots p hp).2 d (clear d hd).1 (clear d hd).2, ?_⟩
+  intro z above _
   have out : ∀ d ∈ dests, store.get? d = none → d.covers z = false := by
     intro d hd gone
     refine Bool.eq_false_iff.2 fun over => ?_
-    have meet := meets (ov_covers_trans over above) (ov_covers_refl y.1)
-    rw [(roots y.1 mem).2 d hd gone] at meet
+    have meet := meets (ov_covers_trans over above) (ov_covers_refl p)
+    rw [(roots p hp).2 d hd gone] at meet
     cases meet
-  have root : KeptRoot s under.holding k.act z.root := (ov_covers_iff.mp above).1 ▸ (roots y.1 mem).1
-  have start_ : (a1.store.get? z).map Held.shape = (store.get? z).map Held.shape :=
-    stores.2.2 z fun d hd gone => Bool.eq_false_iff.1 (out d hd gone)
-  have run := shapes y.1 (places ▸ mem) z above strict
+  have root : KeptRoot s under.holding k.act z.root := (ov_covers_iff.mp above).1 ▸ (roots p hp).1
   have end_ : (a2.store.get? z).map Held.shape = (atEnd.store.get? z).map Held.shape := by
     have eq : ((a2.store.emptied ((Control.call entry passed dests resume).vacated store)).get? z).map Held.shape =
         (atEnd.store.get? z).map Held.shape := congrArg _ (kept.get? z.path root)
@@ -123,7 +210,7 @@ theorem part_of_fit (h : StaticPremises w permits src env start received)
       exact Bool.false_ne_true
     rw [shape_emptied, none_] at eq
     exact eq
-  exact start_.trans (run.symm.trans end_.symm)
+  exact end_
 
 /-- The supplied case uses the same caller restoration as the source case. -/
 theorem Supplied.passed_part (h : StaticPremises w permits src env start received)
@@ -192,7 +279,6 @@ theorem restored_typed (h : DescribePremises w permits src env start received) (
     (values : ReturnArgs (R.setting src) (st.applyAll before) info v (parameters k.act info passed))
     (one : ∀ x ∈ callWrites (R.setting src) info (st.applyAll before).canon, ∃ t,
       chosenTargets (st.applyAll before) v x = [t])
-    (listed : ListedAt D (st.applyAll before) info a1 v)
     (separate : let ws := callPlaces (R.setting src) (st.applyAll before) info v a1.store
       ∀ x ∈ ws, ∀ y ∈ ws, y.2.covers x.2 = true → y.1 = x.1)
     (apart : ∀ z ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store,
@@ -266,17 +352,9 @@ theorem restored_typed (h : DescribePremises w permits src env start received) (
       obtain ⟨_, _, physical⟩ := Extend.mapM_mem _ mapped z among
       exact FollowsProof.physical_held physical
   obtain ⟨_, on, _, _, _, _, _, _, _, _, K⟩ := facts_at_call h frames reach covered free so row at_
-  have changed : StateProof.CallWrites.Changed
-      (fun q => ∃ r, (r, q) ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store) a1.store a2.store := by
-    refine ⟨fun z off => taken.outside z fun y hy => Bool.eq_false_iff.1 (off y.2 ⟨y.1, hy⟩), ?_⟩
-    intro p hp z above ne none_
-    obtain ⟨r, hp⟩ := hp
-    exact ancestors_agg (taken.around (r, p) hp) above ne fun y hy => none_ y ⟨r, hy⟩
-  refine store_typed laws cov well once rooted restored.same changed (fun z off => ?_) separate lookups apart
+  have changed := changed_at_return taken.outside taken.around
+  refine store_typed laws cov well once rooted restored.same changed (quiet_shape changed) separate lookups apart
     (fun z hz => ?_) fun z hz d c ty hd cap hty => ?_
-  · refine (WritesUnder.shape_after (restored.replayed z.root trivial) rfl fun d hd over => ?_).symm
-    obtain ⟨y, hy, cover⟩ := listed d hd
-    exact Bool.false_ne_true ((off y hy).symm.trans (ov_covers_trans cover over))
   · obtain ⟨c, rty, ⟨p, hp, over⟩, there, parts, leads, _⟩ := source z hz
     obtain ⟨el, mem⟩ := (named_typed there).1 p hp
     exact ⟨(p, el), over, parts _ mem, leads _ mem⟩
