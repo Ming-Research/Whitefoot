@@ -140,10 +140,11 @@ example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : star
       (site.outer ++ [.iteration site.first])
     let clean := {h with writes := [], summaries := [], invariants := []}
     StateLaws σ → ∀ (entering : State σ) (a : ArrivalAt σ) (w : SValuation)
-      (rl ru vl vu : String) (pl pu : Place),
+      (rl ru : String) (pl pu : Place),
       let T := header σ (siteDerivationFor (R.code src).base.source c) entering clean
       entering.WellFormed = true → clean.formedIn entering [] = true →
-      CountedOk entering [] clean b rl ru vl vu (σ.int 64 false) →
+      entering.names.lookup b.lower = some rl → entering.names.lookup b.upper = some ru →
+      entering.versionType rl [] = some (σ.int 64 false) →
       CoversUnder σ entering a w →
       a.place rl = some pl → a.place ru = some pu →
       a.store.get? pl = some (.owned (.int 64 false lower)) →

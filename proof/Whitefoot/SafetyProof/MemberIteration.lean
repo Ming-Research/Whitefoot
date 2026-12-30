@@ -10,7 +10,7 @@ open CallProof DescribeProof.Formed
 private theorem erasedBody {ss : List Tree} (empty : firstRunnable ss 0 = none)
     {pos : SPos} {s : Tree} (found : stmtAt ss pos = some s) :
     s.stmt.prod = "invariant_stmt" := by
-  have erased : ∀ i t, ss[i]? = some t → t.stmt.prod = "invariant_stmt" := by
+  have erased : ∀ (i : Nat) (t : Tree), ss[i]? = some t → t.stmt.prod = "invariant_stmt" := by
     intro i t atIndex
     apply Classical.byContradiction
     intro runs
@@ -53,6 +53,7 @@ private theorem noBindings {fn : SourceFn} {region : SPos} {ss : List Tree}
         simp [erasedBody empty found]
     simp [guard, under, absent] at binding
   · simp [guard, under] at binding
+    cases binding
 
 private theorem loopEntryCases {fn : SourceFn} {q pos : SPos} {s : Tree} {ph : Nat}
     {passed : List Passed} (atLoop : stmtAt fn.body q = some s) (form : s.stmt.prod = "for_stmt")
@@ -88,8 +89,8 @@ private theorem emptyReturn {c : SiteCode} {site : SourceSite} {pt : SourcePt}
     simp [loop]
   have has : c.hasMember w = true := by
     simp [SiteCode.hasMember, region, fn, isLoop]
-  have absent : c.siteAt {fn := w.fn, pos := w.region, phase := memberReturnPhase,
-      caller := some (.member w)} = none := by
+  have absent : c.siteAt
+      {fn := w.fn, pos := w.region, phase := memberReturnPhase, caller := some (.member w)} = none := by
     apply List.find?_eq_none.mpr
     intro other _
     cases other.form <;> simp [memberReturnPhase]
@@ -214,7 +215,7 @@ private theorem tableCounts {σ : StateSetting} {prm : RowParams} {sp : SourceSt
     {src : Source} {fn : SourceFn} {hs : List (SPt × HeaderInfo)} {y e : SPt}
     {acts : List (Act σ)} {h : HeaderInfo} (counts : AllCount fn hs)
     (mem : (y, .header e acts h) ∈ (buildFn prm sp src fn hs).table) :
-    Counts fn y.pos h := by
+    DescribeProof.RootTypes.Counts fn y.pos h := by
   cases entry : sp.entry fn with
   | none =>
     unfold buildFn at mem
@@ -238,7 +239,7 @@ Its counted binding comes from the loop at the selected position. -/
 theorem siteCounts {prm : RowParams} {src : Source} {fn : SourceFn} {y e : SPt}
     {acts : List (Act (siteStateSetting src))} {h : HeaderInfo}
     (lookup : (siteSym prm src fn).table.lookup y = some (.header e acts h)) :
-    Counts fn y.pos h := by
+    DescribeProof.RootTypes.Counts fn y.pos h := by
   have mem := lookup_mem lookup
   have empty : AllCount fn [] := fun _ h => by cases h
   change (y, Into.header e acts h) ∈
@@ -291,7 +292,7 @@ theorem iterationHeaderModel {R : Reader} {src : SourceProgram} {start : EntrySt
     {e : SPt} {acts : List (Act (siteStateSetting (R.code src).base.source))} {h : HeaderInfo}
     (lookup : (siteSym (R.code src).base.params (R.code src).base.source fn).table.lookup
       {fn := fn.name, pos := site.first, tag := "header"} = some (.header e acts h))
-    {b : Counted}
+    {b : Counted} (counts : DescribeProof.RootTypes.Counts fn site.first h)
     (counter : h.counted = some b) {lower upper : Int} {refs inside}
     (caller : g.point.caller = some (.launch (some (lower,upper)) refs inside)) :
     let σ := siteStateSetting (R.code src).base.source
@@ -324,7 +325,6 @@ theorem iterationHeaderModel {R : Reader} {src : SourceProgram} {start : EntrySt
           [(b.value, some (.owned (.int 64 false (lower + k.index))))]) := by
   intro σ c clean hl entering a w rl ru vl vu pl pu T hw formed ends prior
     placeL placeU getL getU noEntry free live
-  have counts : DescribeProof.RootTypes.Counts fn site.first h := siteCounts lookup
   obtain ⟨pi, info, _, _, table, noEdge⟩ := launchedHeader L atSite loop found lookup
   obtain ⟨actual, here, _, _, row⟩ := sourceLaunchRow L
   obtain rfl := Option.some.inj (here.symm.trans atSite)
