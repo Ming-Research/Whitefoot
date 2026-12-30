@@ -91,7 +91,7 @@ theorem projected_alike {row : List RowEntry} {s saved : Store} {act : ActId}
 
 end Kernel.DescribeProof.Returns
 
-namespace Kernel.DescribeProof.Returns.BodyReturn
+namespace Kernel.DescribeProof.Returns.ObservationCall
 
 open StateProof StateProof.CallWrites StateProof.Iterations ReferentVersions
 
@@ -100,11 +100,11 @@ captures with another declared writer need the static read comparison.
 The witness for a projection is the individual listed write itself. -/
 theorem partial_of_ordinary {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermits}
     {env : Env} {start : EntryStart} {received : start.Formed} {m : Machine SourcePt}
-    {prior : List (Machine SourcePt)} (b : BodyReturn R src m prior)
+    {prior : List (Machine SourcePt)} (b : ObservationCall R src m prior)
     (h : DescribePremises w permits src env start received)
     (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
-    (frames : FramesAgree) (reach : ParametersReachStorage)
+    (reach : ParametersReachAtRows)
     {v : SValuation} (given : b.args v) (cover : CoversUnder (R.setting src) b.state b.a1 v)
     {g : SourceFn} {body : Body R.BodyTy}
     (S : ReferentVersions.RowStart (knownOf R src g) body b.g.readAct b.state b.a1)
@@ -125,7 +125,7 @@ theorem partial_of_ordinary {R : Reader} {src : SourceProgram} {w : Witness R} {
     PartialObservations b.state v b.a1 a2 (callPlaces (R.setting src) b.state b.info v b.a1.store) := by
   rintro r ver mem d formal ⟨z, listed⟩ p c ty parts different _ part seen loc physical missed
   obtain ⟨one, rooted⟩ := b.observation_roots h
-  obtain ⟨e, member, cat, param, under⟩ := b.observation_writer h covered free so frames reach given cover
+  obtain ⟨e, member, cat, param, under⟩ := b.observation_writer h covered free so reach given cover
     (g := g) S selected listed formal
   obtain ⟨ver', _, held, root, _, captured, agree⟩ := history r d formal
   have same := Option.some.inj (root.symm.trans (one.listed_ver mem))
@@ -146,4 +146,4 @@ theorem partial_of_ordinary {R : Reader} {src : SourceProgram} {w : Witness R} {
     exact different (agree.sole tracked fun f hf write => Classical.byContradiction fun ne =>
       absent ⟨f, hf, write, ne⟩)
 
-end Kernel.DescribeProof.Returns.BodyReturn
+end Kernel.DescribeProof.Returns.ObservationCall

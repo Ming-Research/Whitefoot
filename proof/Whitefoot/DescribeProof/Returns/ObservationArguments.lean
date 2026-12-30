@@ -11,13 +11,44 @@ bindings. The comparison at that point is transported past just the
 argument acts. Attribution only needs the particular listed write.
 -/
 
-namespace Kernel.DescribeProof.Returns.BodyReturn
+namespace Kernel.DescribeProof.Returns
+
+/-- The caller at the argument arrival. The continuation and the
+callee's frame play no part in identifying the caller's observations. -/
+structure ObservationCall (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) where
+  s : StrandId
+  f : Frame SourcePt
+  made : Machine SourcePt
+  earlier : List (Machine SourcePt)
+  g : Frame SourcePt
+  strand : Strand SourcePt
+  store : Store
+  events : List RowEvent
+  control : Control SourcePt
+  q : SPt
+  before : List (Act (R.setting src))
+  info : CallInfo (R.setting src)
+  after : List (Act (R.setting src))
+  st : State (R.setting src)
+  inputs : SValuation → Prop
+  a1 : ArrivalAt (R.setting src)
+  args : SValuation → Prop
+  row : CallRow R src prior s f.readAct made earlier g strand store events control
+  at_ : ArgumentsAt R src made earlier s g q before info after st inputs a1 args
+
+def ObservationCall.state {R : Reader} {src : SourceProgram} {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} (b : ObservationCall R src m prior) :=
+  b.st.applyAll b.before
+
+end Kernel.DescribeProof.Returns
+
+namespace Kernel.DescribeProof.Returns.ObservationCall
 
 open StateProof StateProof.CallWrites ReferentVersions RootsMade CallWriteApart
 
 variable {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermits}
   {env : Env} {start : EntryStart} {received : start.Formed} {m : Machine SourcePt}
-  {prior : List (Machine SourcePt)} (b : BodyReturn R src m prior)
+  {prior : List (Machine SourcePt)} (b : ObservationCall R src m prior)
   (h : DescribePremises w permits src env start received)
   (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
   (so : DescribedSoFar (R := R) src env start received m prior)
@@ -56,7 +87,7 @@ theorem observation_start {v : SValuation} (given : b.args v) :
     row.selected h hg full name, fun initial => observations_prefix h row S hg name full b.at_.taken initial v given⟩
 
 include h covered free so in
-theorem observation_writer (frames : FramesAgree) (reach : ParametersReachStorage)
+theorem observation_writer (reach : ParametersReachAtRows)
     {v : SValuation} (given : b.args v) (cover : CoversUnder (R.setting src) b.state b.a1 v)
     {g : SourceFn} {body : Body R.BodyTy} (S : ReferentVersions.RowStart (knownOf R src g) body b.g.readAct b.state b.a1)
     (selected : RowsSelected (R.setting src) b.state body.row)
@@ -64,7 +95,7 @@ theorem observation_writer (frames : FramesAgree) (reach : ParametersReachStorag
     {d : FormalReads} (formal : b.state.formal? r = some d) :
     ∃ e ∈ body.row, e.cat = .writes ∧ e.path.param = d.parameter ∧
       UnderEntry b.a1.entry b.g.readAct e z := by
-  obtain ⟨outside, on, _, _, _, _, _, _, _, _, K⟩ := facts_at_call h frames reach covered free so b.row b.at_
+  obtain ⟨outside, on, _, _, _, _, _, _, _, _, K⟩ := facts_at_call_of_reach h reach covered free so b.row b.at_
   have auth := (call_apart K outside b.at_.into b.at_.state on
     (fun r => .inl (congrFun b.at_.place r)) given cover listed).1
   obtain ⟨ver, _, mem, root, _, _⟩ := place_root h.laws cover listed
@@ -82,4 +113,4 @@ theorem observation_writer (frames : FramesAgree) (reach : ParametersReachStorag
   obtain ⟨e, he, cat, name, cut⟩ := rows _ _ _ _ _ formal root parts.verTy cap region member
   exact ⟨e, he, cat, name, by rw [name, S.saved _ _ (S.formal formal), cap], cut⟩
 
-end Kernel.DescribeProof.Returns.BodyReturn
+end Kernel.DescribeProof.Returns.ObservationCall

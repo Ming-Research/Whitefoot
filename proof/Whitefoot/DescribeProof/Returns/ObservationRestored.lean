@@ -7,13 +7,13 @@ The current call supplies its list of places and the frame around
 them. No fact about the symbolic result of this call is needed.
 -/
 
-namespace Kernel.DescribeProof.Returns.BodyReturn
+namespace Kernel.DescribeProof.Returns.ObservationCall
 
 open StateProof StateProof.CallWrites ReferentVersions RootsMade CallWriteApart
 
 variable {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermits}
   {env : Env} {start : EntryStart} {received : start.Formed} {m : Machine SourcePt}
-  {prior : List (Machine SourcePt)} (b : BodyReturn R src m prior)
+  {prior : List (Machine SourcePt)} (b : ObservationCall R src m prior)
   (h : DescribePremises w permits src env start received)
   (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
   (so : DescribedSoFar (R := R) src env start received m prior)
@@ -41,8 +41,11 @@ theorem auxiliary_at_arguments (hg : g ∈ (R.source src).fns) (name : (SPt.of b
     auxiliary_prefix h row S types rfl hg name full b.at_.taken old (fun x hx raw => (past x hx raw).2) v given cover⟩
 
 include h covered free so in
-theorem restored_parents (frames : FramesAgree) (reach : ParametersReachStorage)
-    {D : Place → Prop} {a2 : ArrivalAt (R.setting src)} (restored : b.Restores D a2)
+theorem restored_parents (reach : ParametersReachAtRows)
+    {a2 : ArrivalAt (R.setting src)} {params : List (RootEntry (R.setting src).toRelSetting)}
+    {atEnd : Machine SourcePt}
+    (taken : TakenAfter R src (m :: prior) b.s b.made b.earlier b.g b.store b.events b.control
+      (callPlaces (R.setting src) b.state b.info v b.a1.store) b.a1 a2 params atEnd)
     (given : b.args v) (cover : CoversUnder (R.setting src) b.state b.a1 v)
     (S : ReferentVersions.RowStart (knownOf R src g) body b.g.readAct b.state b.a1)
     (selected : RowsSelected (R.setting src) b.state body.row)
@@ -53,7 +56,6 @@ theorem restored_parents (frames : FramesAgree) (reach : ParametersReachStorage)
     (safe : ParentSafe b.a1.entry b.g.readAct body c)
     (parents : ParentsAt (knownOf R src g) b.a1.entry b.a1.store b.g.readAct c) :
     ParentsAt (knownOf R src g) b.a1.entry a2.store b.g.readAct c := by
-  have taken := restored.taken v given cover
   have change : Changed (fun q => ∃ x, (x, q) ∈ callPlaces (R.setting src) b.state b.info v b.a1.store)
       b.a1.store a2.store := by
     refine ⟨fun y off => taken.outside y fun x hx => Bool.eq_false_iff.mp (off x.2 ⟨x.1, hx⟩), ?_⟩
@@ -63,7 +65,7 @@ theorem restored_parents (frames : FramesAgree) (reach : ParametersReachStorage)
   rintro y ⟨x, mem⟩
   cases dest : b.state.formal? x with
   | some target =>
-    obtain ⟨e, he, cat, _, under⟩ := b.observation_writer h covered free so frames reach given cover S selected mem dest
+    obtain ⟨e, he, cat, _, under⟩ := b.observation_writer h covered free so reach given cover S selected mem dest
     exact safe e he cat y under
   | none =>
     obtain ⟨ver, p, member, _, placed, eq⟩ := place_root h.laws cover mem
@@ -76,4 +78,4 @@ theorem restored_parents (frames : FramesAgree) (reach : ParametersReachStorage)
     exact eq.symm.trans ((ov_covers_iff.mp hit).1.symm.trans
       ((ov_covers_iff.mp below).1.trans (root.symm.trans same)))
 
-end Kernel.DescribeProof.Returns.BodyReturn
+end Kernel.DescribeProof.Returns.ObservationCall

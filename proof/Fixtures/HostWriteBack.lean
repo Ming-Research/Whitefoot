@@ -67,9 +67,9 @@ example {σ : StateSetting} {st : State σ} {v : SValuation} {a b : ArrivalAt σ
       StateProof.Iterations.FormalParts st d (evalAll σ v st) a.entry a.store r ver p c ty →
       ∀ u ∈ heldPlaces c, (r, u) ∈ ws) :
     Returns.PartialObservations st v a b ws := by
-  apply HostCalls.host_observations
-  intro r ver mem d formal hit p c ty parts _ _ u held off
-  exact (off u (all r ver mem d formal hit p c ty parts u held) (ov_covers_refl u)).elim
+  intro r ver mem d formal hit p c ty parts _ _ part _ z physical off
+  obtain ⟨u, held, above⟩ := StateProof.FollowsProof.physical_held physical
+  exact (off u (all r ver mem d formal hit p c ty parts u held) above).elim
 
 -- The control's saved address and next point must both come from the
 -- statement, even when the call waits.

@@ -1,7 +1,7 @@
 import Whitefoot.DescribeProof.CallWriteApart
 import Whitefoot.DescribeProof.HostDelivery
 import Whitefoot.DescribeProof.HostTargets
-import Whitefoot.DescribeProof.Returns.Shown
+import Whitefoot.DescribeProof.Returns.ObservationResult
 import Whitefoot.DescribeProof.Returns.Ancestors
 
 /-!
@@ -99,31 +99,9 @@ theorem taken_after_writes (h : DescribePremises w permits src env start receive
 open StateProof.CallWrites (chosenTargets)
 open StateProof
 
-/-- Only a target outside the declared writes can contribute a residual
-observation. This uses the entire target list, even for a short answer. -/
-def RemainingObservations {σ : StateSetting} (st : State σ) (v : SValuation)
-    (a b : ArrivalAt σ) (written : List (String × Place)) : Prop :=
-  ∀ r ver, (r, ver) ∈ st.roots → ∀ d, st.formal? r = some d →
-    (∃ z, (r, z) ∈ written) → ∀ p c ty,
-    Iterations.FormalParts st d (evalAll σ v st) a.entry a.store r ver p c ty →
-    contentValue (evalAll σ v st) ver ≠ captureContents a.store c →
-    (d.mode.isSome = false → [] ∉ d.regions σ (frozenIndex st a.entry (evalAll σ v st) d) false) →
-    ∀ u ∈ heldPlaces c, (∀ q, (r, q) ∈ written → q.covers u ≠ true) →
-    ∀ part ∈ observed st d (evalAll σ v st) a.entry ty (captureContents b.store c),
-      ∀ z, physicalObservation c part = some z → u.covers z = true →
-        (∀ q, (r, q) ∈ written → q.covers z ≠ true) →
-        CallWrites.Alike (contentValue (evalAll σ v st) ver) (captureContents a.store c) part
-
-theorem host_observations {σ : StateSetting} {st : State σ} {v : SValuation} {a b : ArrivalAt σ}
-    (remaining : RemainingObservations st v a b ws) : Returns.PartialObservations st v a b ws := by
-  intro r ver mem d formal hit p c ty parts diff partial_ part observed z physical off
-  obtain ⟨u, held, above⟩ := FollowsProof.physical_held physical
-  exact remaining r ver mem d formal hit p c ty parts diff partial_ u held
-    (fun q listed over => off q listed (ov_covers_trans over above)) part observed z physical above off
-
-/-- Discharge the store component from the resolution and replacement
-proofs for each covered valuation. In particular, the replacement proof
-receives separation and lookup preservation only after replay. -/
+/-- Replay before deriving separation, lookup preservation and formal
+observations. The latter use the caller's trace and the same replayed
+writes as the type proof, with no callee frame. -/
 theorem written_kept (h : DescribePremises w permits src env start received)
     (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
     (reachRows : ParametersReachAtRows) (led : EveryDescribed CallLed)
@@ -170,15 +148,9 @@ theorem written_kept (h : DescribePremises w permits src env start received)
         captureTyped (R.setting src) ty (sig.ranges.lookup e.name) a1.store p e.held = true →
         captureContents a1.store e.held = some actual →
         ¬ DirectRoot state x.1 t e.held → Returns.ResolveParts state v a1.store x t e.held ty actual) →
-    (∀ v, out v → CoversUnder (R.setting src) state a1 v →
-      let ws := callPlaces (R.setting src) state info v a1.store
-      TakenAfter R src (m :: prior) s made earlier g store events (.host fn args waits dest writes next)
-        ws a1 a2 params atEnd →
-      (∀ z ∈ ws, PlaceApart state a2 z.1 z.2 true) → lookupsKept state a1 a2 ws = true →
-      RemainingObservations state v a1 a2 ws) →
     StoreKept R src (m :: prior) s made earlier g store events (.host fn args waits dest writes next)
       state info a1 out a2 params result atEnd := by
-  intro state a2 resolve observe
+  intro state a2 resolve
   obtain ⟨formed, transfer⟩ := CallWriteApart.call_formed h.accepts h.reads at_.into at_.state
   obtain ⟨well, folds, u, hu, cu⟩ := transfer_covers covered R src h.accepts h.reads h.laws h.sound
     (post := []) (by rw [List.append_nil]; exact transfer) at_.state (traced_run at_.traced) at_.taken
@@ -220,7 +192,10 @@ theorem written_kept (h : DescribePremises w permits src env start received)
   have typed := typed_after_host h free covered reachRows led selects so row at_ five well hv cov passed
     (given v hv cov) captures arguments (a2 := a2) (callee.trans agree.name.symm) fit puts
     (order v hv cov) here last lookups
-  have observations := host_observations (observe v hv cov here last lookups)
+  let call : Returns.ObservationCall R src m prior :=
+    ⟨s, f, made, earlier, g, strand, store, events, .host fn args waits dest writes next,
+      q, pre, info, post, st, inputs, a1, out, row, at_⟩
+  have observations := call.observations h covered free so reachRows hv cov here
   refine Returns.returned apart ready arrived row at_ hv cov ?_ here (checked v) (one v hv cov)
     (Returns.shown_alike h.laws cov (CallWriteApart.formed_roots formed) observations) typed
     (fun x ty z hz => (folds x ty z hz).1) ?_ available
