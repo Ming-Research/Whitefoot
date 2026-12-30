@@ -241,15 +241,14 @@ def expect {α : Type} [BEq α] [Repr α] (what : String) (got want : α) : IO U
 -- the one after the row, which `EndReads` reads the result in.
 #eval expect "a returned call" ((seen (InPlaceResults.returned [])).map fun x => (x.1, x.2.agrees, x.2.more)) [(("total", [0]), true, 0)]
 
-/-- Hold the operation, control and valuation fixed. Only the return slot
-in the store seen after cleanup changes. A missing slot would satisfy
-`slotsAgree` vacuously, so check its original value as well. -/
-private def delayed (exampleName fn : String) (ty : Whitefoot.Ty) (expected replacement : Owned) :
-    Option (Bool × Bool × Bool × Bool) := do
-  let text ← InPlaceResults.programs.lookup exampleName
+/-- Hold the operation, control and valuation fixed. Check presence as
+well as agreement, since an absent slot satisfies `slotsAgree`. -/
+private def slotChecks (text fn : String) (pos : SPos) (phase : Nat) (expected : Owned)
+    (route : Control SourcePt → SourcePt → Bool)
+    (changes : List (String × Whitefoot.Ty × Owned × Owned)) :
+    Option (List (Bool × Bool × Bool × Bool)) := do
   let tree ← treeOf text
   let σ := sourceStateSettingOf (typeDeclsOf tree)
-  guard (σ.typed expected ty && σ.typed replacement ty)
   let src := readSource tree
   let prm := InPlaceResults.params
   let sp := InPlaceResults.reading tree
@@ -259,26 +258,36 @@ private def delayed (exampleName fn : String) (ty : Whitefoot.Ty) (expected repl
       referent := referentBinding }
   let ks := (RowActsInstances.Destructuring.carried code facts).filter fun k => (atPoint k.prev).isSome
   let (k, later) ← (ks.zip ks.tail).find? fun (k, _) =>
-    (atPoint k.prev).any fun f => f.point.fn == fn && f.point.pos == [1] && f.point.phase == 0
+    (atPoint k.prev).any fun f => f.point.fn == fn && f.point.pos == pos && f.point.phase == phase
   let f ← atPoint k.prev
   let strand ← k.prev.strand? []
   let (_, _, result, _) ← evaluated code sp k.prev strand f
   guard (sameHeld (some (.owned result)) (some (.owned expected)))
-  let .ok _ _ (.scopeExit _ releases next) :=
+  let .ok _ _ ctl :=
     execRow strand.reach (Code.rowAt code f.point f.act) k.prev.store [] | none
   let g ← atPoint later.prev
-  guard (!releases.isEmpty && g.act == f.act && g.point == next && next.phase == 4)
+  guard (g.act == f.act && route ctl g.point)
   let st ← stateAt facts.sym facts.derives (SPt.of g.point)
   let a := arrivalRead σ facts.hist facts.referent (some later.records) [] g later.prev
   let v := witnessValuation src a g.act g.point ((later.wits.lookup g.act).getD { last := g.point })
-  let name := hiddenName "ret0" f.point.pos
-  let p := Place.binding g.act name
   let slots := hiddenSlots prm sp src facts.sym (Code.rowAt code g.point g.act) g.point g.act
-  guard (slots.any fun x => x.1 == name)
-  guard (sameHeld (a.store.get? p) (some (.owned expected)))
-  let changed := { a with store := a.store.setRoot p.root (some (.owned replacement)) }
-  return (coversB st a v, coversB st changed v,
-    slotsAgree σ st v a g.act slots, slotsAgree σ st v changed g.act slots)
+  changes.mapM fun (name, ty, original, replacement) => do
+    guard (σ.typed original ty && σ.typed replacement ty)
+    let p := Place.binding g.act name
+    guard (slots.any fun x => x.1 == name)
+    guard (sameHeld (a.store.get? p) (some (.owned original)))
+    let changed := { a with store := a.store.setRoot p.root (some (.owned replacement)) }
+    return (coversB st a v, coversB st changed v,
+      slotsAgree σ st v a g.act slots, slotsAgree σ st v changed g.act slots)
+
+private def delayed (exampleName fn : String) (ty : Whitefoot.Ty) (expected replacement : Owned) :
+    Option (Bool × Bool × Bool × Bool) := do
+  let text ← InPlaceResults.programs.lookup exampleName
+  let route := fun (ctl : Control SourcePt) (pt : SourcePt) => match ctl with
+    | .scopeExit _ releases next => !releases.isEmpty && pt == next && next.phase == 4
+    | _ => false
+  let [check] ← slotChecks text fn [1] 0 expected route [(hiddenName "ret0" [1], ty, expected, replacement)] | none
+  return check
 
 #eval expect "return after cleanup, only ret0 changed"
   (delayed "returned, with a release" "total" (.int .u64) (.int 64 false 5) (.int 64 false 6))
@@ -305,5 +314,20 @@ private def listed : Option (List (String × Option String)) := do
     return (dc.callee, (edge.arrive none).applied.map fun a => a.2.1)
 
 #guard listed == some [("first", none), ("+wrap", some "+wrap")]
+
+-- In the last stage the two substitutions are independent. Both must
+-- leave ordinary coverage intact and fail the hidden-slot comparison.
+private def listedChecks : Option (List (Bool × Bool × Bool × Bool)) :=
+  let text := program ("fn both(n: u64) -> (x: u64, y: u64) pure {\n" ++
+    "  return n, wrapped(a: n, b: 1_u64);\n}\n\n") ["  let (a, b) = both(n: 4_u64);"]
+  let route := fun (ctl : Control SourcePt) (pt : SourcePt) => match ctl with
+    | .goto next => pt == next && pt.phase == afterListed 2 1
+    | _ => false
+  slotChecks text "both" [0] (afterListed 2 0) (.int 64 false 5) route
+    [("#list0", .int .u64, .int 64 false 4, .int 64 false 6),
+     ("#list1", .int .u64, .int 64 false 5, .int 64 false 6)]
+
+#eval expect "last operation, changed earlier slot then changed result slot" listedChecks
+  (some [(true, true, true, false), (true, true, true, false)])
 
 end InPlaceMoments
