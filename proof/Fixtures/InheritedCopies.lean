@@ -590,6 +590,31 @@ private def loopModes (p : Program) (c : Started SiteCode) (ref : Machine Source
         failures := s!"{report}, first {reprStr (racePairs m.trace).head?}, events {reprStr (sumEvents steps)}" :: failures
   return failures
 
+/-- Compare the same scalar access at its branch and at the launch
+that will combine it. Keep the outer iteration's actual accumulation
+classification and use only its path to the inner header. -/
+private def compareGuards (reset : Bool) : Option (List (SPos × SPos × Bool × Bool × Bool × Bool × Bool)) := do
+  let p := guardedSum reset
+  let c := p.code
+  let [outer, inner] := p.among | none
+  let ctx ← c.memberCtx? "main" (outer.1 ++ [0])
+  let site ← c.sites.find? (fun s => s.first == outer.1 && s.form == .loop)
+  let ms ← site.members c.base.params p.source
+  let view ← site.view p.source (ms.map (·.1))
+  let acc := view.acc c.judges
+  let entries := (view.member 0).accesses.filter fun a =>
+    !a.own && a.place.any fun q => q.place.root == .binding (binderName "s" [0])
+  let R := memberReads c.base.params p.source
+  return entries.flatMap fun a => entries.filterMap fun b => do
+    let x ← a.place
+    let y ← b.place
+    guard (a.use.writes && inner.1.isPrefixOf y.here)
+    let atLaunch := { y with here := inner.1, path := ctx.pathAt inner.1 }
+    let extra := { b with place := some atLaunch }
+    return (x.here, y.here, accumulatingPair acc a.use b.use,
+      siteNever R none x y, pairOk c.judges.separate acc a b,
+      siteNever R none x atLaunch, pairOk c.judges.separate acc a extra)
+
 /-- Change only the choice for the enclosing run, if one was launched. -/
 private def orderedRun (p : Program) (c : Started SiteCode) (m : Machine SourcePt) : String := Id.run do
   let some (key, pt) := m.launches.find? (fun (_, pt) =>
@@ -605,6 +630,12 @@ private def orderedRun (p : Program) (c : Started SiteCode) (m : Machine SourceP
 
 #eval show IO Unit from do
   let mut failures : List String := []
+  for reset in [false, true] do
+    let some pairs := compareGuards reset | throw <| IO.userError "missing guard comparison"
+    IO.println s!"guard pairs reset {reset}: {reprStr pairs}"
+    unless !pairs.isEmpty && pairs.all (fun (_, _, acc, never, permitted, neverAt, combined) =>
+        permitted && (acc || never) && !neverAt && combined == !reset) do
+      failures := s!"unexpected guard comparison {reprStr pairs}" :: failures
   for lines in [conditionalLines 1, conditionalLines 2, guardedLines false, guardedLines true] do
     let bytes := linesBytes lines
     match judgeRecord .source bytes with
