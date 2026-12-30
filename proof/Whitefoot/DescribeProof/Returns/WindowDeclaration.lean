@@ -86,7 +86,7 @@ private theorem no_references {params : List (RootEntry σ.toRelSetting)} {s : S
   have absent := List.filterMap_eq_nil_iff.mp empty e mem
   obtain ⟨_, _, found⟩ := (ExitProof.mapM_mem _ _ _ read).1 e mem
   cases held : e.held with
-  | owned => simp [held, Held.targets]
+  | owned => simp [Held.targets]
   | ref => simp [held] at absent
   | range => simp [storeOperand, held] at found
 
@@ -110,8 +110,8 @@ theorem retained_record {params : List (RootEntry σ.toRelSetting)} {s : Store}
   · unfold completeWindows at complete
     obtain ⟨⟨ws, r⟩, answer, count⟩ := (Option.any_eq_true _ _).mp complete
     have size : ws.length = (windowPlaces params).length := eq_of_beq count
-    rw [empty _ _ _ answer] at size
-    obtain ⟨_, read, _⟩ := Option.bind_eq_some_iff.mp answer
+    obtain ⟨os, read, stored⟩ := Option.bind_eq_some_iff.mp answer
+    rw [empty os ws r stored] at size
     exact (retains (indices.symm.trans (no_references read (List.length_eq_zero_iff.mp size.symm)))).elim
 
 end Kernel.DescribeProof.Returns

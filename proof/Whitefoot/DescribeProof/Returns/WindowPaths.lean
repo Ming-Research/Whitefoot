@@ -50,8 +50,8 @@ private theorem LevelFrom.equal {s : Path} {i : Nat} {k : Nat}
     have eq : (List.range xs.length).map (fun j => integerPart ((Owned.agg h tag xs).at? [j])) =
         (List.range xs.length).map (fun j => integerPart ((Owned.agg g tag ys).at? [j])) :=
       List.map_congr_left fun j hj => integerPart_eq (words tail j (List.mem_range.mp hj))
-    rw [if_pos deep, if_pos deep, ← size, eq]
-  · rw [if_neg deep, if_neg deep, size]
+    rw [ite_eq_left deep, ite_eq_left deep, ← size, eq]
+  · rw [ite_eq_right deep, ite_eq_right deep, size]
 
 theorem PartialOutputs.levels {s : Path} (outputs : PartialOutputs old actual out)
     (before : AbovePath old s) (after : AbovePath actual s) (i : Nat) (lt : i < s.length) :

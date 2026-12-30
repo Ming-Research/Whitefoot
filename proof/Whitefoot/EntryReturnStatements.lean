@@ -511,7 +511,7 @@ def DescribeProof.JoinStore.JoinedEntries (R : Reader) (src : SourceProgram) (en
           (arrivalRead (R.setting src) (R.history src) referentBinding none s₀ f₀ m₀).place x = some p ∧
             m₀.store.get? p = some v
 
-/-- #2176. At a join of a library operation the entry of the child
+/-- #2274. At a join of a library operation the entry of the child
 is the one that received the start's actual arguments. This uses the
 description before the join, without the guarantees of the return. -/
 def JoinedEntriesMeet : Prop :=

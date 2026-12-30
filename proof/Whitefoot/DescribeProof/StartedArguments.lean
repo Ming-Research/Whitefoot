@@ -1,3 +1,5 @@
+import Whitefoot.DescribeProof.Entries
+import Whitefoot.DescribeProof.JoinStarts
 import Whitefoot.DescribeProof.StartedInterval
 
 /-!
@@ -146,5 +148,45 @@ theorem suppliedStarted : RowsPassArguments → EntryArgumentsApart → BeforeRe
       next (made :: earlier) first) bound passed gives ready born fresh outside ret same last
   exact ⟨f, sig, ty, written, signed, run, fun x v mem =>
     ⟨Place.binding f.act x, argsAt x v mem (passed.plain_arguments runs outside x v mem)⟩⟩
+
+/-- The child is born at this start and the given last return belongs
+to its activation. Retain the bindings before projecting to a table row. -/
+theorem joinedEntriesMeet : JoinedEntriesMeet := by
+  intro passes apart covered formed typed others rows ways references R w permits src env start received
+    h free m prior so made earlier s g t under n later k rs atEnd before _ ret alone
+    n0 later0 g0 args0 acts0 info0 launch created table
+  obtain ⟨next, sub, absent, born⟩ := created
+  obtain ⟨y, found⟩ := Option.isSome_iff_exists.mp born
+  have changed := (JoinStarts.created_step so.execution before launch sub).2
+  have order := JoinStarts.created_suffix so.execution (sub.trans before) absent ret.before ret.running
+  have supplied : ∀ fn ∈ (R.source src).fns, fn.name ≠ info0.callee := by
+    intro fn mem eq
+    apply table
+    rw [← eq]
+    exact h.reads.rows.source fn mem
+  obtain ⟨f, sig, ty, written, _, run, args⟩ := suppliedStarted passes apart covered formed typed others
+    rows ways references R w permits src env start received h free m prior so
+    (made :: earlier) s g.readAct n0 later0 g0 args0 acts0 info0 launch next t y under n later k rs atEnd
+    order changed absent found ret alone supplied
+  exact ⟨next, t, y, f, sig, ty, written, run, args⟩
+
+/-- What returned calls guarantee, from what their callees guarantee, the way on
+from the return, and that a join is in the reach of its start. -/
+theorem returnsGiveGuarantees (passed : RowsPassArguments) (apart : EntryArgumentsApart)
+    (entered : SuppliedEntriesMeet) (objects : ObjectStatesKept)
+    (reach : JoinsReachTheirStarts) (callees : CalleesGuarantee) (on : ReturnsGoOn) :
+    ReturnsGiveGuarantees := by
+  intro returned suppliedReads closed inPlace parts windows back writes covered formed typed others rows ways references reads R w
+    permits src env start received h free m prior so
+  have entries := entered passed apart
+  have closes := closed objects entered
+  exact DescribeProof.returnGives
+    (callees reach returned suppliedReads entries closes inPlace writes covered formed typed others rows ways references reads R
+      w permits src env start received h free m prior so)
+    (on callees reach returned suppliedReads entries closes (joinedEntriesMeet passed apart) inPlace parts windows back writes covered
+      formed typed others rows ways references
+      reads R w permits src env start received h free m prior so)
+
+#print axioms joinedEntriesMeet
 
 end Kernel

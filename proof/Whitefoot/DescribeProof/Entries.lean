@@ -361,23 +361,6 @@ theorem returnGives {m : Machine SourcePt} {prior : List (Machine SourcePt)}
 
 end DescribeProof
 
-/-- What returned calls guarantee, from what their callees guarantee, the way on
-from the return, and that a join is in the reach of its start. -/
-theorem returnsGiveGuarantees (passed : RowsPassArguments) (apart : EntryArgumentsApart)
-    (entered : SuppliedEntriesMeet) (joined : JoinedEntriesMeet) (objects : ObjectStatesKept)
-    (reach : JoinsReachTheirStarts) (callees : CalleesGuarantee) (on : ReturnsGoOn) :
-    ReturnsGiveGuarantees := by
-  intro returned suppliedReads closed inPlace parts windows back writes covered formed typed others rows ways references reads R w
-    permits src env start received h free m prior so
-  have entries := entered passed apart
-  have closes := closed objects entered
-  exact DescribeProof.returnGives
-    (callees reach returned suppliedReads entries closes inPlace writes covered formed typed others rows ways references reads R
-      w permits src env start received h free m prior so)
-    (on callees reach returned suppliedReads entries closes (joined passed apart) inPlace parts windows back writes covered
-      formed typed others rows ways references
-      reads R w permits src env start received h free m prior so)
-
 open DescribeProof in
 /-- Entries and returns, from the four parts, that a call's writes are apart
 from what other roots read, that the ways to what references select are kept,
