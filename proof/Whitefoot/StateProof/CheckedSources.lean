@@ -23,6 +23,10 @@ The path may start at a projection. -/
 structure Chosen (s : State σ) (w : SValuation) (entry store : Store)
     (versions : String → Option String) (whole : Bool) (ref : String)
     (q : Place) (ks : List Place) (ty : σ.Ty) (tg : RefTarget) (p : Place) (base : σ.Ty) : Prop where
+  place : w.place tg.root = some p
+  operands : ∀ y ∈ tg.path.subscripts ++ tg.operands, s.has y = true
+  reference : contentIn (evalAll σ w s) (s.canon ref) = some (.ref q ks)
+  refTy : (s.tyOf (s.canon ref)).bind σ.referent = some ty
   projected : ∀ c, s.projectionOf tg.root = some c → (s.tyOf c).bind σ.referent = some base
   one : (s.targetsOf s.nodes.length ref).filter (RefTarget.selected w (evalAll σ w s)) = [tg]
   source : SourceAt (evalAll σ w s) s.tyOf store (s.projectionOf tg.root) p base ty tg (.ref q ks)
@@ -31,6 +35,8 @@ structure Chosen (s : State σ) (w : SValuation) (entry store : Store)
 
 theorem choose (C : Around st b s v w entry S)
     (targets : s.targetsOf s.nodes.length ref = st.targetsOf st.nodes.length original)
+    (reference : contentIn (evalAll σ w s) (s.canon ref) = some (.ref q ks))
+    (refTy : (s.tyOf (s.canon ref)).bind σ.referent = some ty)
     (selected : SelectedSource σ st v store original (.ref q ks) ty)
     (version : ∀ root ver0 p base, v.place root = some p → st.rootVer root = some ver0 →
       st.tyOf ver0 = some base → ∀ ver, versions root = some ver →
@@ -48,7 +54,8 @@ theorem choose (C : Around st b s v w entry S)
     obtain ⟨has, refers⟩ := C.base _ _ _ _ current decl projection
     rw [C.tyOf C.grow (Grow.refl s) has]
     exact refers
-  refine ⟨tg, p, base, projected, ?_, source, version _ _ _ _ place current decl⟩
+  refine ⟨tg, p, base, by rw [C.place]; exact place,
+    fun y hy => C.has C.grow (C.path_has member y hy), reference, refTy, projected, ?_, source, version _ _ _ _ place current decl⟩
   rw [targets]
   refine Eq.trans ?_ one
   exact List.filter_congr (fun _ h => C.selected h)
@@ -61,10 +68,12 @@ theorem point_choice {a : ArrivalAt σ} {ev : String → Option String} {time : 
       RootAgreement s (evalAll σ v s) a.entry a.store r ver p)
     (saved : PointReads.EntryVers st ev)
     (targets : s.targetsOf s.nodes.length ref = st.targetsOf st.nodes.length original)
+    (reference : contentIn (evalAll σ v s) (s.canon ref) = some (.ref q ks))
+    (refTy : (s.tyOf (s.canon ref)).bind σ.referent = some ty)
     (selected : SelectedSource σ st v (PointReads.legStore a time) original (.ref q ks) ty) :
     ∃ tg p base, Chosen s v a.entry (PointReads.legStore a time) (if time then ev else s.rootVer)
       time ref q ks ty tg p base := by
-  refine choose C targets selected ?_
+  refine choose C targets reference refTy selected ?_
   intro root ver0 p base place current decl ver hv
   apply PointReads.point_version (b := time) C roots place current decl
   cases time with
@@ -108,16 +117,29 @@ theorem mapped_point_choice {a : ArrivalAt σ} {ev : String → Option String} {
   rw [refers] at referent
   cases referent
   rw [shape] at selected
-  exact point_choice C roots saved ((PointReads.named_targets well C.wf' more present).trans targets) selected
+  obtain ⟨_, _, e0, _, _, _, found0, _, _, _, lookup0, sameHeld, sameTy, e1, lookup1, decl, content⟩ :=
+    name.value
+  rw [lookup] at found0
+  cases found0
+  rw [lookup0] at lookup1
+  cases lookup1
+  have fixed := canon_of_has C.wf' (more.has present)
+  refine point_choice C roots saved ((PointReads.named_targets well C.wf' more present).trans targets) ?_ ?_ selected
+  · rw [fixed]
+    obtain ⟨node, mem, rfl⟩ := node_of_has present
+    rw [content_sub v well C.wf' more.mem node mem, content, sameHeld, shape]
+  · rw [fixed, more.tyOf C.wf' present, decl, sameTy, Option.bind_some, refers]
 
 /-- At return, entry refers to the state immediately before the call.
 The exit version is the one installed by the call's writes. -/
 theorem return_choice {time : Bool}
     (C : Around st b s v w entry S) (valid : st.readsVal ref = true)
+    (reference : contentIn (evalAll σ w s) (s.canon ref) = some (.ref q ks))
+    (refTy : (s.tyOf (s.canon ref)).bind σ.referent = some ty)
     (selected : SelectedSource σ st v (S time) ref (.ref q ks) ty) :
     ∃ tg p base, Chosen s w entry (S time) (if time then st.rootVer else s.rootVer)
       false ref q ks ty tg p base := by
-  refine choose C (C.targets C.grow (Grow.refl _) valid) selected ?_
+  refine choose C (C.targets C.grow (Grow.refl _) valid) reference refTy selected ?_
   intro root ver0 p base place current decl ver hv
   apply CallReads.call_version (a := time) C place current decl
   cases time with
@@ -158,7 +180,12 @@ theorem mapped_return_choice {time : Bool} {actual : String} {u : ReadUse}
   · have asked : u ∈ reqs uses u.root time := mem_reqs.2 ⟨used, rfl, moment⟩
     rw [idle] at asked
     exact False.elim (List.not_mem_nil asked)
-  · exact return_choice C facts.val (selected reads)
+  · refine return_choice C facts.val ?_ ?_ (selected reads)
+    · rw [C.canon C.grow (named_of_readsVal facts.val), C.content _ (has_of_isVal facts.val)]
+      exact facts.held
+    · rw [C.canon C.grow (named_of_readsVal facts.val),
+        C.tyOf C.grow (Grow.refl s) (has_of_isVal facts.val)]
+      exact facts.type
 
 /-- A name used as a position at return has actual content. For a
 selection use only its requested leg. A whole argument instead reads
@@ -232,21 +259,6 @@ theorem return_mapped_content {info : CallInfo σ} {m : ReadMap} {uses : List Re
       obtain ⟨_, _, _, _, actual⟩ := PointValues.mapped_value later (sub n mem) kind content entry after history
       exact actual
 
-theorem Chosen.plain (laws : StateLaws σ) {tg : RefTarget} {p : Place} {base : σ.Ty}
-    (choice : Chosen s w entry store versions whole ref q ks ty tg p base)
-    (capture : tg.capture = .plain) :
-    ∃ parent, parentIn (evalAll σ w s) (s.projectionOf tg.root) p = some parent ∧
-      selectedPlace σ store (contentIndex (evalAll σ w s)) base parent tg.path = some q ∧
-      pathTy σ base tg.path = some ty := by
-  rcases choice.source with ⟨_, ⟨t, path, same⟩, parent, held, selects⟩ |
-    ⟨saved, _⟩ | ⟨_, other, _⟩ | ⟨_, _, _, _, element, _⟩
-  · exact ⟨parent, held, selects, by rw [laws.same_ty _ _ same]; exact path⟩
-  · rw [capture] at saved
-    cases saved
-  · exact absurd capture other
-  · rw [capture] at element
-    cases element
-
 end Kernel.ContractMeasures
 
 namespace Kernel.ContractMeasures
@@ -290,7 +302,6 @@ theorem Chosen.agrees (laws : StateLaws σ) {st s t : State σ} {v : SValuation}
     {whole : Bool} {ref actual : String} {b : Binding} {suffix : SPath}
     {target : RefTarget} {p q : Place} {ks : List Place} {W : Owned} {src base ty : σ.Ty}
     (choice : Chosen st v entry store versions whole ref q ks base target p src)
-    (capture : target.capture = .plain)
     (well : st.WellFormed = true) (later : t.WellFormed = true) (more : Grow s t)
     (made : st.checkedBase versions ref actual suffix b.label = some (s, b.checked))
     (found : pathFrom actual b.base = some suffix)
@@ -332,11 +343,10 @@ theorem Chosen.agrees (laws : StateLaws σ) {st s t : State σ} {v : SValuation}
         · contradiction
       · contradiction
   | some z =>
-    obtain ⟨_, parentHeld, first, leads⟩ := choice.plain laws capture
-    obtain ⟨u, actualPart, fits, number⟩ := plain_occurrence laws well later more made found indices
+    obtain ⟨u, actualPart, fits, number⟩ := selected_occurrence laws well later more made found indices
       positions typeOf partType absent held typed (Option.isSome_iff_exists.2 ⟨z, original⟩)
-      chooses choice.one choice.version capture choice.projected
-      parentHeld first leads stored
+      chooses choice.one choice.version choice.projected choice.place choice.operands
+      choice.reference choice.refTy choice.source stored
     exact ⟨(held_number later actualPart entry now history b.label).trans (number.symm.trans original),
       fun _ => ⟨u, ty, actualPart, fits⟩⟩
 
@@ -581,10 +591,10 @@ theorem Prepared.keeps {m : ReadMap} {versions : String → Option String}
     obtain ⟨n, mem, rfl⟩ := node_of_content held
     exact contentValue_of ((content_sub v well later grow.mem n mem).trans held)
 
-/-- For a plain reference, including a projected element, the same argument works at
+/-- For a selected reference, including a captured element, the same argument works at
 both moments. The caller supplies the selected route for this use and
 the mapped index values, independently of the private observation. -/
-theorem prepared_plain (laws : StateLaws σ) {b : Binding} {m : ReadMap}
+theorem prepared_occurrence (laws : StateLaws σ) {b : Binding} {m : ReadMap}
     {u : ReadUse} {versions : String → Option String} {f : RelFrame σ.toRelSetting}
     {entry now : Store} {history : σ.History}
     (made : prepareOne st m versions u = some (s, b))
@@ -596,20 +606,20 @@ theorem prepared_plain (laws : StateLaws σ) {b : Binding} {m : ReadMap}
       u.Agrees σ m f (frameOf σ initial (evalAll σ v initial) entry now history))
     (supply : ∀ i ∈ m.inputs, v.own i.name = i.content σ f)
     (chooses : v.choosesIn st)
-    (route : ∀ moment ref e q ks base, u.selection = some moment → m.name u.root = some ref →
+    (route : ∀ moment ref actual e q ks base, u.selection = some moment → m.name u.root = some ref →
+      u.mapped m = some actual →
       f.lookup u.root = some e → e.held = .ref q ks → σ.referent e.ty = some base →
       ∃ whole target p src, Chosen st v entry (if moment then f.entry else f.now)
-        (if moment then versions else st.rootVer) whole ref q ks base target p src ∧
-        target.capture = .plain)
+        (if moment then versions else st.rootVer) whole ref q ks base target p src)
     (dependencies : ∀ dep ∈ m.requests.getD [], ∀ i, dep.mapped m = some i →
       MappedContent σ initial v (frameOf σ initial (evalAll σ v initial) entry now history) i) :
     Realized t v (frameOf σ t (evalAll σ v t) entry now history) b := by
-  obtain ⟨moment, ref, actual, path, ty, base, e, q, ks, W, time, name, _, found, named,
+  obtain ⟨moment, ref, actual, path, ty, base, e, q, ks, W, time, name, targetName, found, named,
     indices, positions, declared, pathType, absent, checked, lookup, shape, refers, stored, held, fits⟩ :=
     prepared_actual laws made well later more available
       (fun y hy => mapped_agreement_grow start later extension hy (mapped y hy)) supply
-  obtain ⟨_, _, _, _, selected, capture⟩ := route moment ref e q ks base time name lookup shape refers
-  exact Chosen.agrees laws selected capture well later more checked found named indices
+  obtain ⟨_, _, _, _, selected⟩ := route moment ref actual e q ks base time name targetName lookup shape refers
+  exact Chosen.agrees laws selected well later more checked found named indices
     (fun i hi => mapped_grow start later extension (mapped_positions positions dependencies i hi))
     declared pathType absent held fits chooses stored
 

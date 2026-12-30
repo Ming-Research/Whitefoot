@@ -565,10 +565,10 @@ open StateProof StateProof.Growing
 
 variable {σ : StateSetting} {st s t : State σ} {v : SValuation}
 
-/-- In a plain reference the selected path ends at the place from which
+/-- The selected reference points to the place from which
 the batch took its observation. Extend that path by exactly the steps
 of this numerical occurrence, using the version map for its moment. -/
-theorem plain_occurrence (laws : StateLaws σ)
+theorem selected_occurrence (laws : StateLaws σ)
     {entry now S : Store} {history : σ.History} {versions : String → Option String}
     {ref actual : String} {b : Binding} {suffix : SPath} {W : Owned} {src base ty : σ.Ty}
     {target : RefTarget} {p q : Place} {whole : Bool}
@@ -588,12 +588,15 @@ theorem plain_occurrence (laws : StateLaws σ)
     (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [target])
     (version : ∀ ver, versions target.root = some ver →
       VersionOf st (evalAll σ v st) entry S target.root ver p whole ∧ st.tyOf ver = some src)
-    (capture : target.capture = .plain)
     (view : ∀ c, st.projectionOf target.root = some c →
       (st.tyOf c).bind σ.referent = some src)
-    {parent : Held} (parentHeld : parentIn (evalAll σ v st) (st.projectionOf target.root) p = some parent)
-    (first : selectedPlace σ S (contentIndex (evalAll σ v st)) src parent target.path = some q)
-    (leads : pathTy σ src target.path = some base) (stored : ownedAt S q = some W) :
+    (place : v.place target.root = some p)
+    (operands : ∀ y ∈ target.path.subscripts ++ target.operands, st.has y = true)
+    {ks : List Place}
+    (reference : contentIn (evalAll σ v st) (st.canon ref) = some (.ref q ks))
+    (refTy : (st.tyOf (st.canon ref)).bind σ.referent = some base)
+    (physical : SourceAt (evalAll σ v st) st.tyOf S (st.projectionOf target.root) p src base target (.ref q ks))
+    (stored : ownedAt S q = some W) :
     ∃ u, Holds1 t v b.checked u ty ∧ σ.typed u ty = true ∧
       evalVal σ.toRelSetting (frameOf σ t (evalAll σ v t) entry now history)
         (.measure b.base b.label) = (σ.measure ty b.label u).map Val.int := by
@@ -601,6 +604,7 @@ theorem plain_occurrence (laws : StateLaws σ)
   have named : ∀ i ∈ suffix.subscripts, st.has i = true :=
     fun i hi => has_of_isVal (List.all_eq_true.1 indices i hi)
   have fixed := canonical_self (f := st.canon) suffix (fun i hi => canon_of_has well (named i hi))
+  have canonicalType := partType
   rw [fixed] at partType
   have same := Option.some.inj ((Writes.walk_type walk).symm.trans partType)
   subst ty'
@@ -618,11 +622,24 @@ theorem plain_occurrence (laws : StateLaws σ)
     refine checkedBase_keeps laws (q := r) made well later more typeOf absent (contentValue_of held.content) typed
       (by rw [fixed]; exact walk) part ?_
     intro sv source n kind _ z value
-    refine plain_measure_source laws well chooses one source version capture view parentHeld first leads
-      (ks := []) (e := ⟨q.root, q.path ++ r⟩) ?_ ?_ value n kind
-    · rw [fixed]
+    have selected : selectedPlace σ S (contentIndex (evalAll σ v st)) base (.ref q ks)
+        (suffix.canonical st.canon) = some ⟨q.root, q.path ++ r⟩ := by
+      rw [fixed]
       exact FormsProof.selected_of_walk stored prior
-    · rw [ownedAt_suffix, stored, Option.bind_some, part]
+    have atEnd : ownedAt S ⟨q.root, q.path ++ r⟩ = some u := by
+      rw [ownedAt_suffix, stored, Option.bind_some, part]
+    by_cases capture : target.capture = .plain
+    · rcases physical with ⟨_, ⟨_, path, sameTy⟩, parent, parentHeld, first⟩ |
+        ⟨saved, _⟩ | ⟨_, other, _⟩ | ⟨_, _, _, _, element, _⟩
+      · exact plain_measure_source laws well chooses one source version capture view parentHeld first
+          (by rw [laws.same_ty _ _ sameTy]; exact path) selected atEnd value n kind
+      · rw [capture] at saved
+        cases saved
+      · exact absurd capture other
+      · rw [capture] at element
+        cases element
+    · exact captured_measure_source laws well chooses one source version capture view place operands
+        reference refTy physical canonicalType (measureSource_declared source) selected atEnd value n kind
   exact ⟨kept.1, kept.2, number⟩
 
 end Kernel.ContractMeasures
