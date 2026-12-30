@@ -1,4 +1,5 @@
 import Whitefoot.CallProof.Reasons
+import Whitefoot.CallProof.HandBackAccess
 import Whitefoot.TypingProof
 import Fixtures.OverlapStates
 import Fixtures.ReadBodyRows
@@ -660,6 +661,22 @@ example (tc : TypeCells Unit) :
 
 private def written := (beforeRow parent).setRoot (.binding parent "r") (some (target parent))
 private def events := reads ++ RowEvent.ofWrite (HandBack.write parent "r") (Place.binding parent "r") (target parent)
+
+-- The same stores and traces as the typing controls. The access index
+-- counts only accesses, while ofWrite also records the new binding.
+example : CallProof.HandBackVisit {} child parent "r" reads 0
+    (HandBack.read child "r") (beforeRow child) :=
+  ⟨[], [], target child, rfl, rfl, .inl ⟨rfl, rfl, rfl, rfl⟩⟩
+
+example : CallProof.HandBackVisit {} child parent "r" events 0
+    (HandBack.read child "r") (beforeRow parent) :=
+  ⟨[], [], target parent, rfl, rfl,
+    .inr ⟨rfl, rfl, ⟨written, rfl⟩, rfl, .inl ⟨rfl, rfl⟩⟩⟩
+
+example : CallProof.HandBackVisit {} child parent "r" events 1
+    (HandBack.write parent "r") (beforeRow parent) :=
+  ⟨[], [], target parent, rfl, rfl,
+    .inr ⟨rfl, rfl, ⟨written, rfl⟩, rfl, .inr ⟨rfl, rfl⟩⟩⟩
 
 example (tc : TypeCells Unit) :
     execRow {} row (beforeRow parent) [] = .ok written events (.ret []) ∧
