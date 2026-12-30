@@ -53,11 +53,6 @@ def ParameterRunsRead : Prop :=
   and result lists. #2304 covers calls in atomic guards and #2301 covers `whyUnlinked`
   at supplied entries. A missing `RowParams.target` also gives the missing
   instance reason (#762).
-  A separate machine gap in the #762 group of `stopTable` remains even when
-  the reader supplies every handle's properties. In the module declaring
-  a state type that settles once, [SHARE-2] permits a writable handle to
-  that state beside the target. `atomicChoice` stops on such a handle
-  even if the block never writes through it.
 - `texts`: the operation table, name resolution and forwarding outcome the
   reader supplies give only reasons that have an owner, and none of chapter
   12's (#762); the entry it gives for a supplied definition is the first point

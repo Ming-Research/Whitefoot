@@ -2253,14 +2253,11 @@ def rowTest : Row Bool → Test
 
 -- spec SHARE-2 4244dd3f29279e37
 /-- Which of the `n` handles the atomic statement at a point names is its
-target, the one whose object it may write, and whether that handle is
-read-only. At most one handle names an object whose state may change more than
-once [SHARE-2]; it is the target. Where every state settles once, the target is
-the first handle that may write, or else the first.
-
-The machine writes no object beside the target (`StrandReach.writeHolding`),
-so each handle beside it has to be read-only. The specification admits another one,
-in the module that declares the state's type; the row has no step for it. -/
+target, and whether that handle is read-only. At most one handle names
+an object whose state may change more than once [SHARE-2]; it is the target.
+Where every state settles once, prefer the first mutable handle, else the first.
+The other handles need not be read-only to read their states. Write access
+is checked separately, and `StrandReach.writeHolding` admits only the target. -/
 def atomicChoice (prm : RowParams) (src : Source) (pt : SourcePt) : Nat → Except String (Nat × Bool)
   | 0 => .error "an atomic statement that names no handle"
   | 1 =>
@@ -2277,9 +2274,7 @@ def atomicChoice (prm : RowParams) (src : Source) (pt : SourcePt) : Nat → Exce
       | _ :: _ :: _ => .error "an atomic statement naming two objects that may change more than once"
       | changing =>
         let target := (changing ++ named.filter fun k => readOnly[k]? == some false).headD 0
-        if named.all fun k => k == target || readOnly[k]? == some true then
-          .ok (target, readOnly[target]? == some true)
-        else .error "an atomic statement that may write a settled state beside its target"
+        .ok (target, readOnly[target]? == some true)
 
 /-- The header depends on the statement and activation. Reading the handles
 determines the target and the objects beside it independently of this test.

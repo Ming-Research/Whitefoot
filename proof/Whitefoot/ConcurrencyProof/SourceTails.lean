@@ -171,7 +171,7 @@ theorem changing_one {prm : RowParams} {src : Source} {ty : SourceTyping} (accep
   rw [← same]
   exact objects_refused (SourceGuards.atomic_of_accepted accepts hf at' view)
 
-private theorem mapM_get {A B : Type} {f : A → Option B} :
+theorem mapM_get {A B : Type} {f : A → Option B} :
     ∀ {l : List A} {ys : List B}, l.mapM f = some ys → ∀ i : Nat, ys[i]? = l[i]?.bind f
   | [], ys, h, i => by
     simp only [List.mapM_nil, Option.pure_def, Option.some.injEq] at h
@@ -234,8 +234,6 @@ theorem objects_one {prm : RowParams} {src : Source} {ty : SourceTyping} (once :
           rw [two] at less
           simp only [List.length_cons] at less
           omega
-        · split at h
-          · cases h
-          · exact absurd (Except.error.inj h) (by decide +kernel)
+        · cases h
 
 end Kernel.SourceTails

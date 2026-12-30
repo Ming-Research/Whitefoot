@@ -94,8 +94,9 @@ def textOf : ReasonText → String
 -- call in a guard, a supplied definition the code does not link, and the
 -- name of a constant.
 #guard ["a function call outside a call position",
-    whyUnlinked, "the name LIMIT is not in scope",
-    "an atomic statement that may write a settled state beside its target"].all (stuckOwner · == some .unmodeled)
+    whyUnlinked, "the name LIMIT is not in scope"].all (stuckOwner · == some .unmodeled)
+#guard stuckOwner "an atomic statement that may write a settled state beside its target" == none
+#guard stuckOwner whyMemberHost == some .contexts
 -- Two objects that may change more than once are SHARE-2's to refuse.
 #guard stuckOwner "an atomic statement naming two objects that may change more than once" == some .contexts
 

@@ -1045,7 +1045,7 @@ theorem siteCode_stops (accepts : sourceRejections c.code.base.params c.code.bas
     (once : ty.SettlesAsRows c.code.base.params c.code.base.source)
     (reach : Reaches c env (Machine.start c) m) (free : ¬ MemberWaits c m s)
     (h : stepStrand c env m s = .stop (.stuck why)) : Fine why :=
-  SourceStops.fine (siteCode_rowsSettle accepts formed follow texts once) reach free h
+  SourceStops.fine (siteCode_rowsSettle accepts formed follow texts once) reach (fun _ => free) h
 
 private theorem contextReasons (accepts : sourceRejections c.code.base.params c.code.base.source ty = [])
     (formed : SitesFormed c.code) (follow : SitesFollow c.code)

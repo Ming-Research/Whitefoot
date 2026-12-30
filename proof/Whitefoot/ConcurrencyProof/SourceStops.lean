@@ -857,13 +857,13 @@ theorem stopped (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c)
         · split at h <;> cases h
 
 /-- Each reason a strand of a reached machine is stuck for is `Fine`, where it
-is no member whose next step waits. -/
+is no member whose next step waits in the member-host case. -/
 theorem fine (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c) m) {s : StrandId} {why : String}
-    (free : ¬ MemberWaits c m s) (h : stepStrand c env m s = .stop (.stuck why)) : Fine why := by
+    (free : why = whyMemberHost → ¬ MemberWaits c m s) (h : stepStrand c env m s = .stop (.stuck why)) : Fine why := by
   rcases stopped rows reach h with fine | stop
   · exact fine.1
   · cases stop with
-    | member waits _ => exact absurd waits free
+    | member waits eq => exact absurd waits (free eq)
     | beginning _ _ _ _ mem =>
       have all : ∀ r ∈ statementStops, Fine r := by decide +kernel
       exact all why mem

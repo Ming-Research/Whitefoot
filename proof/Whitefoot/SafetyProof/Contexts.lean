@@ -1,3 +1,4 @@
+import Whitefoot.FormedRows.Atomic
 import Whitefoot.ConcurrencyProof.SourceWaits
 import Whitefoot.FormedRows
 import Whitefoot.SafetyProof.Ownership
@@ -110,6 +111,91 @@ theorem noMemberWaits
 /-- Chapter 12's judgments reject nothing of the source the code is of. -/
 theorem sourceJudged (accepts : R.Accepts src) :
     sourceRejections (R.code src).base.params (R.code src).base.source (R.typing src) = [] := accepts.contexts
+
+private theorem collectAnswers {f : Nat → Option Bool} {xs : List Nat}
+    (total : ∀ i ∈ xs, ∃ b, f i = some b) : ∃ bs, xs.mapM f = some bs := by
+  induction xs with
+  | nil => exact ⟨[], rfl⟩
+  | cons x xs ih =>
+    obtain ⟨b, hb⟩ := total x List.mem_cons_self
+    obtain ⟨bs, hbs⟩ := ih fun i mem => total i (List.mem_cons_of_mem _ mem)
+    exact ⟨b :: bs, by simp [List.mapM_cons, hb, hbs]⟩
+
+/-- The selected bit describes the selected handle. Every other ordinal
+names a settling state, independently of its handle's write authority. -/
+theorem atomicChoice_complete {prm : RowParams} {source : Source} {pt : SourcePt} {n : Nat}
+    (pos : 0 < n) (ty : SourceTyping)
+    (settles : ∀ i < n, prm.settles source pt i = some (ty.settles pt.fn pt.pos i))
+    (bits : ∀ i < n, ∃ b, prm.readOnlyTarget source pt i = some b)
+    (one : ((List.range n).filter fun i => !ty.settles pt.fn pt.pos i).length ≤ 1) :
+    ∃ k ro, atomicChoice prm source pt n = .ok (k, ro) ∧ k < n ∧
+      prm.readOnlyTarget source pt k = some ro ∧ ∀ i < n, i ≠ k → ty.settles pt.fn pt.pos i = true := by
+  match n with
+  | 0 => omega
+  | 1 =>
+    obtain ⟨b, hb⟩ := bits 0 (by decide)
+    exact ⟨0, b, by simp [atomicChoice, hb], by decide, hb, fun i hi ne => by omega⟩
+  | n + 2 =>
+    obtain ⟨ss, hs⟩ := collectAnswers (xs := List.range (n + 2)) (f := prm.settles source pt)
+      fun i mem => ⟨_, settles i (List.mem_range.mp mem)⟩
+    obtain ⟨rs, hr⟩ := collectAnswers (xs := List.range (n + 2)) (f := prm.readOnlyTarget source pt)
+      fun i mem => bits i (List.mem_range.mp mem)
+    have same : ((List.range (n + 2)).filter fun i => ss[i]? == some false) =
+        ((List.range (n + 2)).filter fun i => !ty.settles pt.fn pt.pos i) := by
+      refine List.filter_congr fun i mem => ?_
+      have lt := List.mem_range.mp mem
+      have atI := SourceTails.mapM_get hs i
+      rw [List.getElem?_range lt] at atI
+      change ss[i]? = prm.settles source pt i at atI
+      rw [atI, settles i lt]
+      cases ty.settles pt.fn pt.pos i <;> rfl
+    let changing := (List.range (n + 2)).filter fun i => !ty.settles pt.fn pt.pos i
+    let k := (changing ++ (List.range (n + 2)).filter fun i => rs[i]? == some false).headD 0
+    have choice : atomicChoice prm source pt (n + 2) = .ok (k, rs[k]? == some true) := by
+      simp only [atomicChoice, hs, hr, same]
+      split
+      · rename_i two
+        rw [two] at one
+        simp at one
+      · rfl
+    have lt := FormedRows.chosen choice
+    obtain ⟨b, hb⟩ := bits k lt
+    have atK := SourceTails.mapM_get hr k
+    rw [List.getElem?_range lt] at atK
+    change rs[k]? = prm.readOnlyTarget source pt k at atK
+    refine ⟨k, _, choice, lt, ?_, ?_⟩
+    · rw [atK, hb]
+      cases b <;> rfl
+    intro i hi ne
+    cases eq : ty.settles pt.fn pt.pos i with
+    | true => rfl
+    | false =>
+      have mem : i ∈ changing := List.mem_filter.mpr ⟨List.mem_range.mpr hi, by simp [eq]⟩
+      change changing.length ≤ 1 at one
+      unfold k at ne
+      cases changing with
+      | nil => simp at mem
+      | cons j rest =>
+        cases rest with
+        | nil => exact absurd (List.mem_singleton.mp mem) ne
+        | cons => simp at one
+
+/-- U214 cannot occur at a reached step, even before excluding waiting
+members. This uses only the source judgments and the row reader laws. -/
+theorem noSettledBesideStop (accepts : R.Accepts src) (sites : SitesFormed (R.code src))
+    (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
+    (once : (R.typing src).SettlesAsRows (R.code src).base.params (R.code src).base.source)
+    {m : Machine SourcePt} (reach : Reaches (R.code src) env (R.startOf src start) m)
+    (formed : start.Formed) (s : StrandId) :
+    stepStrand (R.code src) env m s ≠
+      .stop (.stuck "an atomic statement that may write a settled state beside its target") := by
+  intro stuck
+  let c := R.started src start formed
+  have rows := siteCode_rowsSettle (c := c) (sourceJudged accepts) sites (sitesFollow_of_formed sites) texts once
+  have run : Reaches c env (Machine.start c) m := (reaches_started (c := c)).mpr reach
+  change stepStrand c.code env m s = _ at stuck
+  rw [← stepStrand_started c] at stuck
+  exact (SourceStops.fine rows run (fun eq => absurd eq (by decide +kernel)) stuck).1 (by decide +kernel)
 
 /-- An execution of an accepted source that launches no parallel group runs no
 member. -/
