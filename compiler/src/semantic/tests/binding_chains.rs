@@ -271,3 +271,35 @@ fn accepted_frozen_content_needs_no_diagnostic_path() {
     let work = instance_work::take();
     assert!(work.frozen_visits > 0 && work.path_bytes == 0, "{work:?}");
 }
+
+#[test]
+fn repeated_nominal_symbols_follow_the_ordered_leaves() {
+    let terminal = |seeds: &[&str], extra: &str| {
+        let mut source = format!("{extra}struct Pair<A: drop, B: drop> {{\n}}\n\n");
+        for level in 0..6 {
+            let _ = writeln!(source, "fn step{level}<T: drop>() -> result: u8 pure {{\n  return step{}::<Pair<T, T>>();\n}}\n", level + 1);
+        }
+        source.push_str("fn step6<T: drop>() -> result: u8 pure {\n  return 7_u8;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n");
+        for (index, seed) in seeds.iter().enumerate() {
+            let _ = writeln!(source, "  let value{index} = step0::<{seed}>();");
+        }
+        source.push_str("  return std::process::exit_status(code: value0);\n}\n");
+        with_semantics(source.as_bytes(), |outcome| {
+            let SemanticOutcome::Complete(checked) = outcome else {
+                panic!("ordered arguments check: {outcome:?}");
+            };
+            checked.data.executable_functions()
+                .filter(|f| f.name == "step6")
+                .map(|f| f.symbol.clone())
+                .collect::<HashSet<_>>()
+        })
+    };
+    let a = "Pair<u8, u16>";
+    let b = "Pair<u16, u8>";
+    let first = terminal(&[a], "");
+    let second = terminal(&[b], "");
+    assert_eq!((first.len(), second.len()), (1, 1));
+    assert!(first.is_disjoint(&second));
+    let expected = first.union(&second).cloned().collect::<HashSet<_>>();
+    assert_eq!(terminal(&[b, a, b], "struct Extra {\n}\n\n"), expected);
+}
