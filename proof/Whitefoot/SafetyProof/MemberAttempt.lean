@@ -1,4 +1,6 @@
 import Whitefoot.ConcurrencyProof.AttemptReplay
+import Whitefoot.ConcurrencyProof.LateSteps
+import Whitefoot.ReadyArrivalsProof
 import Whitefoot.SafetyProof.SourceValues
 
 /-! The first attempted row on a particular launch history. -/
@@ -9,24 +11,57 @@ open CallProof
 section
 variable {P C : Type} {ms : Nat → Machine P} {i p : Nat}
 
-/-- No turn concerns the child between installation and its first attempt.
-The child must already exist, since another turn can create a new strand. -/
-theorem beforeAttempt [Code C P] {c : C} {env : Env} {y : StrandId}
-    (run : RunTo c env ms p) (le : i ≤ p) (present : ((ms i).strand? y).isSome = true)
-    (other : ∀ j, i ≤ j → j < p →
-      ∃ src, stepAt c env (ms j) src = some (ms (j+1)) ∧ y ≠ src.concerns) :
-    (ms p).strand? y = (ms i).strand? y := by
-  obtain ⟨child, found⟩ := Option.isSome_iff_exists.mp present
-  rw [found]
-  suffices ∀ n, i ≤ n → n ≤ p → (ms n).strand? y = some child from this p le (Nat.le_refl _)
-  intro n lower
-  induction lower with
-  | refl => exact fun _ => found
-  | @step n lower ih =>
-    intro upper
-    obtain ⟨src, step, ne⟩ := other n lower upper
-    have np := Nat.le_of_lt (show n < p from upper)
-    exact StrandSteps.otherKeeps (run.started np) step (ih np) ne
+/-- A running strand is unchanged until it takes a step. A host
+production cannot be its first turn while its mode is still run.
+After a strand step its counter cannot return to the old count. -/
+theorem sameCount [Code C P] {c : C} {env : Env} {y : StrandId} {child : Strand P}
+    (run : RunTo c env ms p) (le : i ≤ p) (found : (ms i).strand? y = some child)
+    (mode : child.mode = .run) (live : (ms p).ended = none)
+    (count : ((ms p).strand? y).map (·.steps) = some child.steps) :
+    (ms p).strand? y = some child := by
+  have active : ∀ n ≤ p, (ms n).ended = none := by
+    intro n np
+    rcases Nat.lt_or_eq_of_le np with lt | rfl
+    · obtain ⟨_, step⟩ := run.2 n lt
+      exact LateSteps.goingBefore step
+    · exact live
+  have walk : ∀ n, i ≤ n → n ≤ p → ∃ t, (ms n).strand? y = some t ∧
+      (t = child ∨ child.steps < t.steps) := by
+    intro n lower
+    induction lower with
+    | refl => exact fun _ => ⟨child, found, .inl rfl⟩
+    | @step n lower ih =>
+      intro upper
+      have np := Nat.le_of_lt (show n < p from upper)
+      have reach := run.started np
+      obtain ⟨src, step⟩ := run.2 n upper
+      obtain ⟨t, get, eq | gt⟩ := ih np
+      · subst t
+        by_cases own : y = src.concerns
+        · have going := active (n+1) upper
+          cases src with
+          | terminate =>
+            have ended := ReadyArrivalsProof.terminate_ended step
+            rw [going] at ended
+            cases ended
+          | host s =>
+            change y = s at own
+            subst s
+            simp [stepAt, produceStep, get, mode] at step
+          | strand s =>
+            change y = s at own
+            subst s
+            rcases StrandSteps.ownCount reach step get with ended | ⟨t, next, inc⟩
+            · rw [going] at ended
+              cases ended
+            · exact ⟨t, next, .inr (by rw [inc]; exact Nat.lt_succ_self _)⟩
+        · exact ⟨child, StrandSteps.otherKeeps reach step get own, .inl rfl⟩
+      · obtain ⟨u, next, rise⟩ := StrandSteps.stepCount reach step get
+        exact ⟨u, next, .inr (Nat.lt_of_lt_of_le gt rise)⟩
+  obtain ⟨t, get, rfl | gt⟩ := walk p le (Nat.le_refl _)
+  · exact get
+  · rw [get, Option.map_some] at count
+    exact absurd (Option.some.inj count).symm (Nat.ne_of_lt gt)
 
 /-- A separate argument is needed for each actual access. -/
 theorem betweenStores {q : Place} (le : i ≤ p)
@@ -84,8 +119,7 @@ theorem firstCut {w : Witness R} {st : Strand SourcePt} {g : Frame SourcePt}
     (run : RunTo (R.started src start received) env ms p)
     (L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k)
     (values : BirthValues w src start received run L)
-    (other : ∀ i, j+1 ≤ i → i < p →
-      ∃ a, stepAt (R.started src start received) env (ms i) a = some (ms (i+1)) ∧ y ≠ a.concerns)
+    (zero : ((ms p).strand? y).map (·.steps) = some 0)
     (stop : stepStrand (R.started src start received) env (ms p) y = .stop (.stuck why))
     (owner : stuckOwner why = some .operations) :
     let d := ((ms j).counts g.origin).started + k.index
@@ -97,9 +131,7 @@ theorem firstCut {w : Witness R} {st : Strand SourcePt} {g : Frame SourcePt}
       ((∀ a ∈ RowEvent.accesses events, ∀ i, j+1 ≤ i → i < p →
           StorePut.Agrees (ms i).store (ms (i+1)).store a.place) →
         ∃ u, RowPrefix child.reach row (ms (j+1)).store (.outside why) u events) := by
-  have same := beforeAttempt (y := y) (i := j+1) run L.begins.lt
-    (by rw [values.child]; rfl) other
-  have look := same.trans values.child
+  have look := sameCount (i := j+1) run L.begins.lt values.child rfl (Stops.stuck_at stop).1 zero
   rcases AttemptReplay.attempted stop owner with
     ⟨f, child, ready, found, out, events, path⟩ | ⟨child, _, _, _, _, found, _, _, mode, _⟩
   · obtain ⟨_, z, hz, _, _, _, _, frames⟩ := ready
@@ -117,6 +149,7 @@ theorem firstCut {w : Witness R} {st : Strand SourcePt} {g : Frame SourcePt}
     subst child
     cases mode
 
+#print axioms sameCount
 #print axioms selectedLaunch
 #print axioms firstCut
 
