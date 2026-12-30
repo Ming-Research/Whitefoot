@@ -333,11 +333,11 @@ def Pair (F : Fixes) (b d : Act σ) : Prop :=
     ((∃ R ty, b = .form v R [] ty none ∧ F.capture R = .plain ∧ ∀ R', F.refers r R' → R' = R) ∨
       ∃ y, b = .read v y [] ∧ F.Whole y ∧ ∀ R', F.refers r R' → F.refers y R')
 
-theorem declare_holds {st : State σ} {x r v ver y : String} {t : RefTarget} {ty : σ.Ty} (canon : st.canon v = y)
-    (node : st.node? y = some ⟨y, .val (.ref [t]), ty⟩) (fresh : st.has ver = false) :
+theorem declare_holds {st : State σ} {x r v ver y : String} {ts : List RefTarget} {ty : σ.Ty} (canon : st.canon v = y)
+    (node : st.node? y = some ⟨y, .val (.ref ts), ty⟩) (fresh : st.has ver = false) :
     (st.declare x r v ver).rootVer r = some ver ∧
       (st.declare x r v ver).node? ver = some ⟨ver, .ver (.value y), ty⟩ ∧
-      (st.declare x r v ver).node? y = some ⟨y, .val (.ref [t]), ty⟩ := by
+      (st.declare x r v ver).node? y = some ⟨y, .val (.ref ts), ty⟩ := by
   have ht : st.tyOf y = some ty := Extend.tyOf_of_node? node
   have shape : st.declare x r v ver =
       { (st.addNode ver (.ver (.value y)) ty).setRoot r ver with names := (x, r) :: st.names } := by
@@ -370,11 +370,11 @@ theorem formed_ref {st : State σ} {v R : String} {ty : σ.Ty} (hf : (Act.form v
       rw [addValue_nodes]
       exact addNode_node?_self st v _ ty N.new
 
-theorem read_ref (hl : StateLaws σ) {st : State σ} (w : WF st) {v y vy x : String} {t : RefTarget} {ty : σ.Ty}
+theorem read_ref (hl : StateLaws σ) {st : State σ} (w : WF st) {v y vy x : String} {ts : List RefTarget} {ty : σ.Ty}
     (hf : (Act.read v y []).formedIn st = true) (plain : st.formal? y = none) (hv : st.rootVer y = some vy)
-    (h1 : st.node? vy = some ⟨vy, .ver (.value x), ty⟩) (h2 : st.node? x = some ⟨x, .val (.ref [t]), ty⟩) :
+    (h1 : st.node? vy = some ⟨vy, .ver (.value x), ty⟩) (h2 : st.node? x = some ⟨x, .val (.ref ts), ty⟩) :
     (st.perform (.read v y [])).canon v = x ∧
-      (st.perform (.read v y [])).node? x = some ⟨x, .val (.ref [t]), ty⟩ := by
+      (st.perform (.read v y [])).node? x = some ⟨x, .val (.ref ts), ty⟩ := by
   simp only [Act.formedIn, Bool.and_eq_true] at hf
   have N := fresh_name hf.1.1
   have hx : st.has x = true := Growing.has_of_node? h2
@@ -415,6 +415,50 @@ theorem read_ref (hl : StateLaws σ) {st : State σ} (w : WF st) {v y vy x : Str
   · unfold State.node?
     rw [addTypeFacts_nodes, alias_nodes]
     exact h2
+
+/-- The version and the reference it aliases, with every alternative retained.
+A selected target alone would not tell us whether the place is known. -/
+structure FixedValue (st : State σ) (ver x : String) (ty : σ.Ty) (ts : List RefTarget) : Prop where
+  version : st.node? ver = some ⟨ver, .ver (.value x), ty⟩
+  value : st.node? x = some ⟨x, .val (.ref ts), ty⟩
+  nonempty : ts ≠ []
+
+namespace FixedValue
+
+variable {st T : State σ} {ver x : String} {ty : σ.Ty} {ts : List RefTarget}
+
+theorem kept (h : FixedValue st ver x ty ts) (k : NodesKept st T) : FixedValue T ver x ty ts :=
+  ⟨k _ _ h.version, k _ _ h.value, h.nonempty⟩
+
+theorem read (h : FixedValue st ver x ty ts) (hl : StateLaws σ) (w : WF st) {v y : String}
+    (formed : (Act.read v y []).formedIn st = true) (plain : st.formal? y = none)
+    (root : st.rootVer y = some ver) :
+    let after := st.perform (.read v y [])
+    after.canon v = x ∧ after.node? x = some ⟨x, .val (.ref ts), ty⟩ ∧ after.placesKnown x = true := by
+  obtain ⟨canon, node⟩ := read_ref hl w formed plain root h.version h.value
+  refine ⟨canon, node, ?_⟩
+  have self := node_alias (RootTypes.perform_wf hl w formed) node
+  have mem := (node?_mem node).1
+  unfold State.placesKnown
+  cases e : (st.perform (.read v y [])).nodes with
+  | nil => rw [e] at mem; cases mem
+  | cons a l =>
+    rw [List.length_cons, State.targetsKnown, self, node]
+    cases ts with
+    | nil => exact False.elim (h.nonempty rfl)
+    | cons => rfl
+
+theorem copy (h : FixedValue st ver x ty ts) (hl : StateLaws σ) (w : WF st) {v y : String}
+    (formed : (Act.read v y []).formedIn st = true) (plain : st.formal? y = none)
+    (root : st.rootVer y = some ver) (binder r next : String)
+    (fresh : (st.perform (.read v y [])).has next = false) :
+    let after := (st.perform (.read v y [])).declare binder r v next
+    after.rootVer r = some next ∧ FixedValue after next x ty ts := by
+  obtain ⟨canon, node, _⟩ := h.read hl w formed plain root
+  obtain ⟨bound, version, value⟩ := declare_holds (x := binder) (r := r) canon node fresh
+  exact ⟨bound, version, value, h.nonempty⟩
+
+end FixedValue
 
 /-- After both acts the state says of the bindings what the source does. -/
 theorem pair_good (hl : StateLaws σ) (S : F.Sound) {st : State σ} (w : WF st) (g : Good F st) {b d : Act σ}
