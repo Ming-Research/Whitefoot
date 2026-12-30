@@ -72,7 +72,38 @@ def writeVia (base : T) (path : SPath) (rows : List RowRegion) (joined := false)
   (st.targetsOf st.nodes.length ptr).length == (if joined then 2 else 1) &&
     act.partsListed ObligationProblem.derives st [.read "j" "i" []]
 
+/-- The offset is one of two parameters, without either equality
+holding unconditionally. The choice alone does not observe a tag. -/
+def eitherTag (arms : List String) : Bool :=
+  let σ := setting false false []
+  let eq := fun x => Rel.cmp .eq (n "choice") (n x)
+  let st := stateAtEntry σ {
+    fn := "f", ctx := {}, params := [("r", T.ref (.arr .insn), true),
+      ("i", u64, false), ("k", u64, false), ("choice", u64, false)]
+    contract := { params := ["r", "i", "k", "choice"], result := "result",
+      requires := .rel (.truth2 .bor (eq "i") (eq "k")) ::
+        arms.map (fun x => .rel (tag (.index ref (n x)))), ensures := [] } }
+  let act : Act σ := .form "made" "r^" [.index "j", payload] (T.ref u64) none
+  act.partsListed ObligationProblem.derives st
+    [.read "first" "i" [], .read "second" "k" [], .read "j" "choice" []]
+
+/-- The descriptor freezes i before a write replaces its value with k. -/
+def overwritten (old : Bool) : Bool :=
+  let σ := setting false false []
+  let st := stateAtEntry σ {
+    fn := "f", ctx := {}, params := [("r", T.ref (.arr .insn), true), ("i", u64, false), ("k", u64, false)]
+    contract := { params := ["r", "i", "k"], result := "result",
+      requires := [.rel (tag (.index ref (n "i")))], ensures := [] } }
+  let act : Act σ := .form "made" "r^" [.index (if old then "first" else "last"), payload] (T.ref u64) none
+  let before := st.applyAll [.read "first" "i" [], .read "other" "k" [], .write "i" [] (.value "other") "next"]
+  act.partsListed ObligationProblem.derives before [.read "last" "i" []]
+
 def casesOfParts : List (String × Bool) := [
+  ("two observed alternatives", eitherTag ["i", "k"]),
+  ("missing second alternative", !eitherTag ["i"]),
+  ("missing first alternative", !eitherTag ["k"]),
+  ("entry position after write", overwritten true),
+  ("replacement position", !overwritten false),
   ("named ring write through", writeVia (.arr u64) [.index "j"] [{ path := [.index "i"] }]),
   ("unnamed ring write through", !writeVia (.arr u64) [.index "j"] []),
   ("unnamed payload write through", !writeVia .insn [payload] []),
