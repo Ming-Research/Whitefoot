@@ -1,3 +1,8 @@
+import Fixtures.Review2424Again
+import Fixtures.Review1926Again
+import Fixtures.Review2424Third
+import Fixtures.DescriptorBorrows
+import Fixtures.DescriptorPrograms
 import Fixtures.Provisional
 import Fixtures.Prelude
 import Fixtures.PreludeCalls
@@ -30,6 +35,8 @@ import Fixtures.PassedValues
 import Fixtures.RowOperands
 import Fixtures.RowPrograms
 import Fixtures.TypedRows
+import Fixtures.TypingLimits
+import Fixtures.ConstructionTables
 import Fixtures.MemberTails
 import Fixtures.FirstCaseTyped
 import Fixtures.EventReadCases

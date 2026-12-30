@@ -485,7 +485,7 @@ def arrayChecks : Except String (List String) := do
     ("arguments", fixesB (passedEquations DeclaredPlaces.params sp src f)),
     ("borrow alone", !givesB (typeEquations DeclaredPlaces.params (arrayBorrowOnly tree) src f (roots f) (fun _ => none))),
     ("expressions", givesB (typeEquations DeclaredPlaces.params sp src f (roots f) (fun _ => none))),
-    ("borrows", (typedExprs f).all (borrowRead sp f)),
+    ("borrows", (typedExprs f).all (borrowRead DeclaredPlaces.params src sp f)),
     ("elements", runs.all fun (pos, e, run) =>
       let target := (sp.exprTy f pos e).bind σ.referent
       let base := sp.exprTy f pos (placeExpr run.base)
