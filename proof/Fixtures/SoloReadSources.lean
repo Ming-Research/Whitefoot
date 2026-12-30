@@ -29,4 +29,27 @@ example (a : SoloOffset.Visit c env (ms j) f k p h) {i pos v : Nat}
   obtain ⟨g, frame, e, lookup, _, got⟩ := a.local_header inside read
   exact absent g frame e lookup got
 
+section Shared
+
+variable {σ : StateSetting} {launch left right : State σ} {shared : Option (String × String)}
+  {initial u v : SValuation}
+
+/-- Joint numbering can compare stored contents before any merge is attempted. -/
+example (a : SoloState.Agrees launch shared initial left u)
+    (b : SoloState.Agrees launch shared initial right v)
+    {x : String} (common : SitePair.shares (launch, shared) x = true) :
+    contentIn (evalAll σ u left) x = contentIn (evalAll σ v right) x :=
+  a.compare b common
+
+example (b : Counted) :
+    SitePair.shares (launch, some (b.value, b.ver)) b.value = false ∧
+    SitePair.shares (launch, some (b.value, b.ver)) b.ver = false := by
+  simp [SitePair.shares]
+
+example (a : SoloState.Agrees launch shared initial left u)
+    {j : String} (old : launch.namesJoin j = true) (different : initial.took j ≠ u.took j) : False :=
+  different (a.choices j old)
+
+end Shared
+
 end SoloReadSources
