@@ -1,3 +1,4 @@
+import Whitefoot.Rows
 import Whitefoot.OwnProofs.RowSteps
 import Whitefoot.ConcurrencyProof.StepReasons
 import Whitefoot.ConcurrencyProof.MemberRowRun
@@ -194,6 +195,64 @@ theorem Guard.failure (path : Guard hs s why test reads) :
     | word w => exact absurd root (plain w)
     | _ => simp only [evalTest, root, valid, value]; exact ih _
 
+/-- A failed test determines the whole sequence of observations, even
+when two reads of the same value have different targets. -/
+theorem Guard.unique (path : Guard hs s why test reads) {other : List (Place × Held)}
+    (second : Guard hs s why test other) : reads = other := by
+  induction path generalizing other with
+  | stop => cases second; rfl
+  | read _ _ value _ ih =>
+    cases second with
+    | read _ _ value' tail =>
+      obtain rfl := Option.some.inj (value.symm.trans value')
+      rw [ih tail]
+
+def guardEvent (read : Place × Held) : RowEvent :=
+  .access { kind := .read, place := read.1 } none
+
+/-- A source guard uses the row of its expression, with no redirects.
+The fallback for a control other than a Boolean result, or for an
+instruction with effects, cannot be an operation failure. -/
+theorem Guard.toRow {row : Row Bool} (owner : stuckOwner why = some .operations)
+    (path : Guard hs s why (rowTest row) reads) :
+    RowPrefix { holding := hs } row s (.outside why) s (reads.map guardEvent) := by
+  have bad : stuckOwner "a guard that writes, consumes or claims" ≠ some .operations :=
+    by decide +kernel
+  have unsupported : ∀ xs, Guard hs s why (.outside "a guard that writes, consumes or claims") xs →
+      False := by
+    intro xs h
+    have eq : "a guard that writes, consumes or claims" = why := Except.error.inj (h.failure [])
+    exact bad (eq.symm ▸ owner)
+  suffices walk : ∀ (r : Row Bool) xs acc, Guard hs s why (rowTest r) xs →
+      RowPrefix { holding := hs } row s r s acc →
+      RowPrefix { holding := hs } row s (.outside why) s (acc ++ xs.map guardEvent) from
+    walk row reads [] path .entry
+  intro r
+  induction r with
+  | read p k ih =>
+    intro xs acc h prior
+    simp only [rowTest] at h
+    cases h with
+    | @read _ _ v tail _ valid value rest =>
+      have advance : RowAdvance { holding := hs } (.read p k) s
+          { kind := .read, place := p } [guardEvent (p,v)] (k v) s :=
+        .read rfl valid value
+      simpa only [List.append_assoc, List.singleton_append, List.map_cons] using
+        ih v tail _ rest (.step prior advance)
+  | outside reason =>
+    intro xs acc h prior
+    simp only [rowTest] at h
+    cases h
+    simpa only [List.map_nil, List.append_nil] using prior
+  | finish ctl =>
+    intro xs acc h _
+    cases ctl
+    case goto => simp only [rowTest] at h; cases h
+    all_goals exact (unsupported xs h).elim
+  | consume | write | claim =>
+    intro xs _ h _
+    exact (unsupported xs h).elim
+
 end
 
 /-- Only the failed strand's actual row or a guard it got to evaluate
@@ -216,6 +275,7 @@ theorem attempted {C P : Type} [Code C P] {c : C} {env : Env} {m : Machine P}
 #print axioms transfer
 #print axioms guardCut
 #print axioms Guard.replay
+#print axioms Guard.toRow
 #print axioms Guard.failure
 
 end Kernel.AttemptReplay

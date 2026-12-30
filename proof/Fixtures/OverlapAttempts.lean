@@ -191,10 +191,8 @@ theorem guardPrefix :
 theorem guardWrong : ¬ Guard [] store why (rowTest testRow)
     [(x, .owned (u8 7)), (y, .owned (u8 7))] := by
   intro path
-  change Guard [] store why test _ at path
-  cases path with
-  | read _ _ _ tail =>
-    cases tail
+  exact (by decide +kernel : [(x, Held.owned (u8 7)), (x, .owned (u8 7))] ≠
+    [(x, .owned (u8 7)), (y, .owned (u8 7))]) (guardReads.unique path)
 
 #guard match rowTest (.write x (.owned (u8 7)) (.outside why)) with
   | .outside reason => stuckOwner reason != some .operations
