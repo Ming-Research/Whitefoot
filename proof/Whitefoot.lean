@@ -1734,8 +1734,10 @@ import Whitefoot.SuppliedConditions
 import Whitefoot.SafetyProof
 import Whitefoot.SafetyProof.RaceInputs
 import Whitefoot.SafetyProof.History
+import Whitefoot.SafetyProof.OwnReadStore
 import Whitefoot.SafetyProof.Ordered
 import Whitefoot.SafetyProof.PrefixMembers
+import Whitefoot.SafetyProof.PrefixFrames
 import Whitefoot.SafetyProof.Assembly
 import Whitefoot.SafetyProof.Composition
 import Whitefoot.SafetyProof.CallPrefix
