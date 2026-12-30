@@ -165,6 +165,29 @@ def Site.asks (s : Site b j) (tc : TypeCells T) (pr : Nat → Query T → Bool) 
     ((directBound s.before s.event q && beforeWrites tc pr b j s.before) ||
       usedAt tc pr b j s.before s.event q) = true
 
+theorem boundSource {use : Use T} {op : Operation T} {p : RPlace T} {q : Query T}
+    (src : use.operation = some op) (test : op.tests q = true) (length : q.compared.2 = some p) :
+    ∃ x, use = .bound x ∧ p = x.place.take x.atStep := by
+  have base := (positions test).2 p length
+  cases use with
+  | bound x => exact ⟨x, rfl, boundBase src test length⟩
+  | distinct x y =>
+    cases hx : x.index <;> cases hy : y.index <;> simp [Use.operation, hx, hy] at src
+    subst op
+    cases base
+  | disjoint x y =>
+    cases hx : x.ends <;> cases hy : y.ends <;> simp [Use.operation, hx, hy] at src
+    subst op
+    cases base
+  | outside x y =>
+    cases hx : x.index <;> cases hy : y.ends <;> simp [Use.operation, hx, hy] at src
+    subst op
+    cases base
+  | ordered x =>
+    cases hx : x.ends <;> simp [Use.operation, hx] at src
+    subst op
+    cases base
+
 /-- Retain the input order and both occurrences, including repeated symbols. -/
 theorem Site.origins {s : Site b j} {tc : TypeCells T} {pr : Nat → Query T → Bool}
     {q : Query T} (ask : s.asks tc pr q) :
@@ -172,16 +195,7 @@ theorem Site.origins {s : Site b j} {tc : TypeCells T} {pr : Nat → Query T →
       ∀ p, q.compared.2 = some p → ∃ x, s.operands = .bound x ∧ p = x.place.take x.atStep := by
   obtain ⟨ns, allowed, order⟩ := (positions ask.2.1).1
   refine ⟨ns, allowed, order, ?_⟩
-  intro p length
-  have base := (positions ask.2.1).2 p length
-  have src := s.source
-  cases h : s.operands with
-  | bound x => exact ⟨x, rfl, boundBase (x := x) (by rw [h] at src; exact src) ask.2.1 length⟩
-  | _ =>
-    rw [h] at src
-    simp only [Use.operation, Option.bind_eq_bind, Option.bind, Option.pure_def] at src
-    repeat' split at src
-    all_goals cases src <;> cases base
+  exact fun _ length => boundSource s.source ask.2.1 length
 
 /-- Coverage locates an event. It supplies no predicate interpreting
 the event's operands and no state or machine value equations. -/
