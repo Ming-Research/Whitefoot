@@ -1213,6 +1213,14 @@ end SiteCertificates
 namespace SiteCertificates
 open Kernel
 
+/-- Call requirements and carried parameter invariants use ordinary
+row selection even when the site also checks scaled certificates. -/
+example {src : Source} (c : SrcCode (siteStateSetting src)) (st : State (siteStateSetting src))
+    (info : CallInfo (siteStateSetting src)) (laws : StateLaws (siteStateSetting src))
+    (published : QuotientProof.Published st.facts) :
+    CallViewSound st info (siteDerivationFor src c) :=
+  SiteWithdrawal.site_call_sound c laws published
+
 /-- A value-only row without a table operation needs neither an
 argument comparison nor a return-clause read from the caller. -/
 example {R : Reader} {src : SourceProgram} {st : State (R.setting src)}
