@@ -236,7 +236,8 @@ def conditionalSum (test : Nat) : Program :=
     watch := [("s", [0], u64V (if test < 2 then 2 else 0))]
     among := [([1], 1, .loop), ([1, 0, 0], 1, .loop)] }
 
-def joinWrites (c : Started SiteCode) (steps : List Turn) : List (Bool × Bool × List (SPos × Bool × Bool)) :=
+def joinWrites (c : Started SiteCode) (env : Env) (steps : List Turn) :
+    List (Bool × Bool × List (SPos × Bool × Bool)) :=
   steps.flatMap fun t => (stepAccesses t.pre t.post).filterMap fun (s, a) => do
     guard (a.kind == .write && !a.place.outsideCopies)
     let st ← t.pre.strand? s
@@ -247,12 +248,35 @@ def joinWrites (c : Started SiteCode) (steps : List Turn) : List (Bool × Bool �
     let writes := ((c.code.launchView g.point).member k.index).accesses.filter fun u => !u.own && u.use.writes
     let positions := writes.filterMap fun u => do
       let q ← u.place
-      let (last, _) := CopyCases.alone c taking.unordered s q fuel launch.post []
-      return (q.here, standsAt s q.fn q.here last, (stepBy c taking.unordered.solo last s).isNone)
+      let (last, _) := CopyCases.alone c env.unordered s q fuel launch.post []
+      return (q.here, standsAt s q.fn q.here last, (stepBy c env.unordered.solo last s).isNone)
     let exactCell := original.place == Place.binding ([], 0) (binderName "s" [0]) &&
       a.place == original.place.redirectBy st.redirect && k.taken && !races t.pre.trace &&
       writes.length == positions.length
-    return (exactCell, checkedWrite c taking.unordered t.post launch.pre launch.post g s k original, positions)
+    return (exactCell, checkedWrite c env.unordered t.post launch.pre launch.post g s k original, positions)
+
+/-- Report the physical events using the same order and conflict as `races`. -/
+private def racePairs (trace : Array Event) :=
+  (List.range trace.size).flatMap fun i =>
+    let earlier := reachFrom trace i
+    (List.range trace.size).filterMap fun j => do
+      guard (decide (i < j) && conflict trace i j && !earlier[j]!)
+      let some ⟨s, .access a, _, _⟩ := trace[i]? | none
+      let some ⟨t, .access b, _, _⟩ := trace[j]? | none
+      return ((i, s, a), (j, t, b))
+
+/-- Change only the choice for the enclosing run, if one was launched. -/
+private def orderedRun (p : Program) (c : Started SiteCode) (m : Machine SourcePt) : String := Id.run do
+  let some (key, pt) := m.launches.find? (fun (_, pt) =>
+    (c.code.siteAt pt).any fun site => site.form == .run && site.first == [0])
+    | return "no enclosing run"
+  let env : Env := { overlap := fun o i => (o, i) != key }
+  let some steps := traceWith c env (fun _ _ => 0) fuel (Machine.start c) | return "out of steps"
+  let some last := steps.getLast? | return "no steps"
+  let some site := c.code.siteAt pt | return "no run site"
+  let ordered := launchedAs c.code last.post env (site.first, site.count, site.form)
+  let launches := p.among.map (launchedAs c.code last.post env)
+  return s!"run {ordered}, loops {launches}, joins {reprStr (joinWrites c env steps)}, races {reprStr (racePairs last.post.trace)}"
 
 #eval show IO Unit from do
   for test in [1, 2] do
@@ -260,7 +284,7 @@ def joinWrites (c : Started SiteCode) (steps : List Turn) : List (Bool × Bool �
     let errors := wrong p
     let c : Started SiteCode := ⟨p.code, {}, EntryStart.formed_empty⟩
     let some steps := traceOf c (fun _ _ => 0) fuel (Machine.start c) | throw <| IO.userError "missing nested sum"
-    let seen := joinWrites c steps
+    let seen := joinWrites c taking steps
     let some lastStep := steps.getLast? | throw <| IO.userError "no last turn"
     let some (_, ref) := reference p | throw <| IO.userError "no reference"
     let m := lastStep.post
@@ -270,7 +294,7 @@ def joinWrites (c : Started SiteCode) (steps : List Turn) : List (Bool × Bool �
       let .joining _ cs _ := st.mode | none
       return (t.who, cs.length, (stepAccesses t.pre t.post).map fun (_, a) => (a.writes, a.place))
     unless errors.isEmpty && seen.length == 2 && seen.all (fun (cell, covered, _) => cell && covered) do
-      throw <| IO.userError s!"{p.name} join writes {reprStr seen}, rows {rows}, launches {launches}, race {races m.trace}, end {endsAlike (some ref) m}, joins {reprStr reads}, errors {errors.length}"
+      throw <| IO.userError s!"{p.name} join writes {reprStr seen}, rows {rows}, launches {launches}, race {races m.trace}, end {endsAlike (some ref) m}, joins {reprStr reads}, errors {errors.length}, pairs {reprStr (racePairs m.trace)}, ordered run {orderedRun p c m}"
 
 /-- Both children pass the anchor check. The capture chooses the
 second child and the suffix its first field. -/
