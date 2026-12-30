@@ -573,7 +573,13 @@ example (f : RelFrame cs) : Holds cs f (rel .lt (l64 0) (l64 1)) := by
   intro s hs
   change s ∈ [FormedStep.of 1 (rel .lt (l64 0) (l64 1))] at hs
   obtain rfl := List.mem_singleton.mp hs
-  exact ⟨fun _ _ _ h => by cases h, fun _ _ => by rfl, fun _ _ _ h => by cases h⟩
+  constructor
+  · intro _ _ _ h
+    cases h
+  · intro _ _
+    rfl
+  · intro _ _ _ h
+    cases h
 
 example (f : RelFrame cs) : ¬ Holds cs f (rel .lt (l64 1) (l64 0)) := by
   change ¬ (some false : Option Bool) = some true
