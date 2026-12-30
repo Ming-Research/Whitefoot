@@ -232,12 +232,12 @@ private theorem plainMember {c : SiteCode} {pt : SourcePt} {w : MemberAt}
   unfold sourceRowOf sourceRowWith
   have caller : p.caller = none := rfl
   cases fn : c.base.source.fn? p.fn with
-  | none => simp only [caller, fn]; exact .outside _
+  | none => simp only [caller]; exact .outside _
   | some f =>
     cases info : posInfo f p.pos with
-    | none => simp only [caller, fn, info]; exact .outside _
+    | none => simp only [caller, info]; exact .outside _
     | some pi =>
-      simp only [caller, fn, info]
+      simp only [caller, info]
       unfold posInfo at info
       obtain ⟨t, at_, rfl⟩ := Option.map_eq_some_iff.mp info
       have no := WaitCalls.no_member_return stay member (near.symm.trans fn) within at_
@@ -326,7 +326,7 @@ theorem Edge.returnShape {Q : Type} {J : Judges Q} {views : SourcePt → SiteVie
           simp only [last, beq_self_eq_true, ↓reduceIte] at ran
           have eq := own_execRow_finishes child.reach
             (w.handBack_finishes f.act (Q := fun ctl => ctl = .ret []) rfl) ran
-          exact ⟨Control.ret.inj eq, .inr ⟨w, role, row⟩⟩
+          exact ⟨Control.ret.inj eq, .inr ⟨w, rfl, row⟩⟩
         · have off : (f.point.phase == memberReturnPhase) = false := by simpa using last
           simp only [off, Bool.false_eq_true, ↓reduceIte] at ran
           exact False.elim (own_execRow_finishes child.reach
