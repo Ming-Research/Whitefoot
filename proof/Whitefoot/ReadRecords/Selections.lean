@@ -51,13 +51,20 @@ private def signatureSelections (w : Where) (formal : Bool) (sig : Modules.FnSig
 
 /-- Match the row reader's binding keys to chapter 6 statement indices. -/
 private def bindingRoots (w : Where) (d : DeclView) (fn : SourceFn) (positions : List SPos) : Roots :=
+  let statements := Modules.indexed d.stmts
   positions.flatMap fun pos => Id.run do
     let some s := stmtAt fn.body pos | return []
-    let find := fun t => (Modules.indexed d.stmts).find? fun x => x.2.site == nodeSpan w.file t
-    let locals : Roots := match find s.stmt with
+    let find := fun t =>
+      let site := nodeSpan w.file t
+      statements.find? fun x => x.2.site == site
+    let outer := find s.stmt
+    let locals : Roots := match outer with
       | none => []
       | some (i, st) => (bindsAfter s).map fun x => (binderName x pos, .localAt i st.scope, [])
-    let some (i, st) := find ((valueForm? s.stmt).getD s.stmt) | return locals
+    let evaluated := match valueForm? s.stmt with
+      | some v => find v
+      | none => outer
+    let some (i, st) := evaluated | return locals
     let inner : List Nat := match st.kind with
       | .atomicS _ k => [k]
       | .matchS _ arms => arms.map (·.inner)

@@ -416,7 +416,10 @@ def declSites (d : DeclView) : List (Site × String) :=
   d.entries.map (fun e => (e.site, Back.entry e)) ++
   d.header.generics.flatMap (fun g => (g.site.toList.map (·, Back.generic g)) ++
     g.groupSite.toList.map (·, (g.group.map Back.path).getD "")) ++
-  d.clientNames.flatMap (fun (u, _) => useText u) ++ d.stmts.flatMap stmtSites
+  d.clientNames.flatMap (fun (u, _) => useText u) ++
+  d.selections.flatMap (fun a => a.steps.filterMap fun
+    | .field _ x site => some (site, x)
+    | _ => none) ++ d.stmts.flatMap stmtSites
 
 /-- What is wrong with an item's view and uses against its source. An item
 with a form the view does not hold is not compared. -/

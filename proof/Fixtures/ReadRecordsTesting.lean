@@ -292,7 +292,6 @@ private def annotationPair (role : Role) (source : String → String) : Bool :=
     let p := (readProgram (inputOf (.graph []) [[], ["data"]] files)).typed fixtureParams l3Fixture
     let [d] := (p.view rootMain).decls | return false
     let [u] := (d.typingIn rootMod).uses.filter (fun u => u.role == role && sliced body u.site == field) | return false
-    if sliced body u.site != field then return false
     let faults := (mod5 p rootMod).map fun r => (r.rule, r.site)
     return faults == (if field == "left" then [] else [("MOD-5", u.site)])
 
@@ -312,6 +311,12 @@ private def annotationPair (role : Role) (source : String → String) : Bool :=
   f ++ "); }) { } return unit; }"
 #guard annotationPair .effectRow fun f =>
   "fn check(p: &pkg::data::Pair) -> result: unit reads(p." ++ f ++ ") { return unit; }"
+#guard annotationPair .contract fun f =>
+  "fn check(xs: &[pkg::data::Pair]) -> result: unit reads(xs) contract { requires xs^[0_u64]." ++
+  f ++ " == 0_u8; } { return unit; }"
+#guard annotationPair .contract fun f =>
+  "fn check(p: pkg::data::Pair) -> result: pkg::data::Pair pure contract { ensures result." ++
+  f ++ " == 0_u8; } { return p; }"
 #guard annotationPair .fnFormal fun f =>
   "interface Check { fn check(p: &pkg::data::Pair) -> result: unit reads(p." ++ f ++ "); }"
 #guard annotationPair .fnFormal fun f =>
