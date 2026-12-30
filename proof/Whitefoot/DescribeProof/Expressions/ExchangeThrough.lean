@@ -1,3 +1,5 @@
+import Whitefoot.DescribeProof.Expressions.LaterReads
+import Whitefoot.DescribeProof.HeldReferences.Put
 import Whitefoot.DescribeProof.SavedPlaces.Written
 import Whitefoot.DescribeProof.HeldReferences.WriteTyped
 import Whitefoot.DescribeProof.Expressions.ThroughFound
@@ -164,6 +166,34 @@ theorem exchange_not_ended {y : Held} (spared : Spares p (some y) (some g))
         cases hit
       | _ => cases base
     · exact absurd hit (Bool.eq_false_iff.1 (keys x key))
+
+/-- A write covering a selector rules out the next through-write
+when the reference has just its original binding. Equality or separation
+of the two destinations alone does not address this guard. -/
+theorem exchange_selector_blocks {a b c : ArrivalAt σ} {r ver ref : String} {y : Held}
+    (history : historyAfter S a b p (some y) (.write p) = true)
+    (mem : (r, ver) ∈ S.roots) (loc : a.place r = some q) (off : q ≠ p)
+    (held : a.store.get? q = some g) (targets : g.targets.isSome = true)
+    (holder : T.holdersOf ref = [(r, ver)]) (same : b.place = a.place)
+    {key : Place} (selector : key ∈ g.selectors) (hit : p.covers key = true)
+    (path : SPath) (name version : String) :
+    ¬ ActTaken σ T w b c (.through ref path (.value name) version) := by
+  rintro ⟨_, _, _, _, _, _, valid, _⟩
+  have nonempty : T.holdersOf ref ≠ [] := by rw [holder]; simp
+  rcases Bool.or_eq_true_iff.1 valid with live | temp
+  · obtain ⟨x, hx, pos, at_, still, _⟩ := heldReferenceValid_source live nonempty
+    rw [holder, List.mem_singleton] at hx
+    subst x
+    change b.place r = some pos at at_
+    rw [same, loc] at at_
+    cases Option.some.inj at_
+    have kept := (HeldReferences.valid_kept (Bool.and_eq_true_iff.1 history).1 mem loc
+      (by simpa using off) held targets still).2
+    have support : key ∈ g.support.places := List.mem_append_right _ selector
+    have ended : g.support.endedBy (.write p) = true := List.any_eq_true.2 ⟨key, support, hit⟩
+    rw [Held.endedBy, ended, Bool.or_true] at kept
+    cases kept
+  · exact nonempty (temporary_unheld (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 temp).1).1)
 
 /-- For an unchanged holder use the actual history of the first
 write, including the selectors of the second operand. -/
