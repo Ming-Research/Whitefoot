@@ -286,3 +286,61 @@ theorem stable (m : SoloMember) (fn : String) (c : SrcCode (siteStateSetting src
 #print axioms stable_of_atoms
 
 end Kernel.SiteWithdrawal
+
+namespace Kernel.SiteWithdrawal
+
+variable {src : Source} {m : SoloMember} {fn : String} {c : SrcCode (siteStateSetting src)}
+    {w : Withheld} {p : SPt} {st here : SiteState src} {acts : List (Act (siteStateSetting src))}
+
+/-- Invert the final refusal check at a surviving call. This uses the
+actual lookup so the absent-state case of callRejection is unavailable. -/
+theorem retained_call {info : CallInfo (siteStateSetting src)}
+    (stable : (m.refuses src fn c w).calls = [])
+    (inside : m.holds fn p = true)
+    (owed : (p, acts, info) ∈ (c.withholding w).owedCalls)
+    (retained : p ∉ w.calls)
+    (lookup : (siteStatesOf (c.withholding w) (siteDerivationFor src (c.withholding w))).lookup p =
+      some st) :
+    callRejection (siteDerivationFor src (c.withholding w)) (some (siteActs st acts)) [] info =
+      none := by
+  cases rejected : callRejection (siteDerivationFor src (c.withholding w))
+      (some (siteActs st acts)) [] info with
+  | none => rfl
+  | some reason =>
+    have bad : p ∈ (m.refuses src fn c w).calls := by
+      refine List.mem_map.mpr ⟨(p, acts, info), List.mem_filter.mpr
+        ⟨List.mem_filter.mpr ⟨owed, ?_⟩, ?_⟩, rfl⟩
+      · simp [inside, retained]
+      · simp only [lookup, Option.map_some, rejected, Option.isSome_some]
+    rw [stable] at bad
+    cases bad
+
+/-- The test is at this row's prefix, including the before and after lists
+of continuations as enumerated by siteEdges. -/
+theorem retained_row {name r : String} {args : List String} {ty : (siteStateSetting src).Ty}
+    (stable : (m.refuses src fn c w).rows = [])
+    (inside : m.holds fn p = true)
+    (edge : (p, some st, acts) ∈ siteEdges (c.withholding w)
+      (siteStatesOf (c.withholding w) (siteDerivationFor src (c.withholding w))))
+    (input : (here, Act.row name r args ty) ∈ siteInputsFor st acts (fun a => a matches .row ..)) :
+    siteRowFaults (siteStateParams src) (siteDerivationFor src (c.withholding w)) here r args = [] := by
+  let faults := siteRowFaults (siteStateParams src) (siteDerivationFor src (c.withholding w)) here r args
+  apply Classical.byContradiction
+  intro failure
+  have nonempty : faults.isEmpty = false := by
+    cases h : faults with
+    | nil => exact False.elim (failure h)
+    | cons => rfl
+  let unread := faults.any fun | .unread _ => true | _ => false
+  have bad : name ∈ (m.refuses src fn c w).rows := by
+    refine List.mem_eraseDups.mpr (List.mem_map.mpr ⟨(name, unread),
+      List.mem_flatMap.mpr ⟨(p, some st, acts), List.mem_filter.mpr ⟨edge, inside⟩,
+        List.mem_filterMap.mpr ⟨(here, Act.row name r args ty),
+          List.mem_flatMap.mpr ⟨st, List.mem_cons_self, input⟩, ?_⟩⟩, rfl⟩)
+    change (if faults.isEmpty then none else some (name, unread)) = some (name, unread)
+    rw [nonempty]
+    rfl
+  rw [stable] at bad
+  cases bad
+
+end Kernel.SiteWithdrawal
