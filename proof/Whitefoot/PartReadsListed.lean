@@ -117,6 +117,53 @@ def NamedPart.names (same : String → Term → Bool) (n : NamedPart) (front : S
   if front.length < n.steps.length then (n.steps.zip (front ++ [s])).all fun (m, s) => m.meets same s
   else n.whole && (n.steps.zip front).all fun (m, s) => m.meets same s
 
+/-- Frozen comparisons for one candidate. A structural mismatch removes
+the whole candidate. An empty list means the path needs no equalities. -/
+def NamedStep.positions : NamedStep × SStep → Option (String × Term)
+  | (.at (some t), .index x) => some (x, t)
+  | _ => none
+
+def NamedPart.positions (n : NamedPart) (front : SPath) (s : SStep) : Option (List (String × Term)) :=
+  if n.names (fun _ _ => true) front s then
+    some ((n.steps.zip (if front.length < n.steps.length then front ++ [s] else front)).filterMap NamedStep.positions)
+  else none
+
+private theorem meets_positions (same : String → Term → Bool) (ps : List (NamedStep × SStep)) :
+    (ps.all fun p => p.1.meets same p.2) =
+      ((ps.all fun p => p.1.meets (fun _ _ => true) p.2) &&
+        (ps.filterMap NamedStep.positions).all fun p => same p.1 p.2) := by
+  induction ps with
+  | nil => rfl
+  | cons p ps ih =>
+    obtain ⟨m, s⟩ := p
+    simp only [List.all_cons, ih]
+    rw [Bool.eq_iff_iff]
+    cases m with
+    | «at» t =>
+      cases t <;> cases s <;>
+        simp [NamedStep.meets, NamedStep.positions, and_assoc, and_left_comm, and_comm]
+    | _ =>
+      cases s <;>
+        simp [NamedStep.meets, NamedStep.positions, and_assoc, and_left_comm, and_comm]
+
+/-- The same observation must supply every frozen position, including
+the ones above the final selection. -/
+theorem NamedPart.names_positions (same : String → Term → Bool) (n : NamedPart) (front : SPath) (s : SStep) :
+    n.names same front s = (n.positions front s).any (fun ps => ps.all fun p => same p.1 p.2) := by
+  have guarded (b c : Bool) (ps : List (String × Term))
+      (h : c = (ps.all fun p => same p.1 p.2)) :
+      (b && c) = (if b then some ps else none).any (fun xs => xs.all fun p => same p.1 p.2) := by
+    subst c
+    cases b <;> rfl
+  unfold NamedPart.positions NamedPart.names
+  by_cases h : front.length < n.steps.length
+  · simp only [h, if_true]
+    rw [meets_positions same]
+    exact guarded _ _ _ rfl
+  · simp only [h, if_false]
+    rw [meets_positions same, ← Bool.and_assoc]
+    exact guarded _ _ _ rfl
+
 /-! ## The premise -/
 
 /-- Whether what the step `s` selects in a value of the type `ty` depends on more of the
