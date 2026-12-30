@@ -48,35 +48,6 @@ theorem read_counted (laws : StateLaws σ) (well : st.WellFormed = true)
   obtain ⟨p, place, _⟩ := cover.2.2.2.1 _ mem
   exact counts p _ ((HeldReferences.ordinary_held cover mem own place).1.trans content)
 
-/-- Split at the final length act, keeping its operand name and the
-prefix that actually produced it. -/
-theorem measure_counted (laws : StateLaws σ) {rd : ActReads σ} {p base : Tree}
-    {how : MeasureRead} {fuel : Nat} {acts : List (Act σ)}
-    (length : how = .elements ∨ how = .entries)
-    (gives : measureActs rd name fuel p base how = some (acts ++ [.lengthOf name ref]))
-    (well : st.WellFormed = true)
-    (own : ∀ x r, rd.names.lookup x = some r → st.formal? r = none)
-    (counts : StoreCounts a.store) (formed : st.actsFormed (acts ++ [.lengthOf name ref]) = true)
-    (taken : ActsTaken σ st acts a b prior out) (holds : out w)
-    {rb es ks} (value : contentIn (evalAll σ w (st.applyAll acts))
-      ((st.applyAll acts).canon ref) = some (.range rb es ks)) :
-    (Held.range rb es ks).counted := by
-  cases borrow : runBorrow? base with
-  | none =>
-    obtain ⟨_, _, _, _, found, empty, through, eq⟩ := measureActs_held length borrow gives
-    obtain ⟨x, r, _, _, _, _, scope, rfl, rfl⟩ := held_base found empty through borrow
-    obtain ⟨rfl, last⟩ := List.append_inj' eq rfl
-    cases (List.cons.inj last).1
-    simp only [State.actsFormed, Bool.and_eq_true] at formed
-    exact read_counted laws well (own x.text r scope) counts formed.1 taken holds value
-  | some run =>
-    obtain ⟨_, _, _, found, eq⟩ := measureActs_run length borrow gives
-    obtain ⟨rfl, last⟩ := List.append_inj' eq rfl
-    cases (List.cons.inj last).1
-    rw [FormsProof.actsFormed_append, Bool.and_eq_true] at formed
-    exact runActs_counted (rest := []) (a := a) (b := b) (held := prior) (out := out) (w := w) laws found well (by simpa using formed.1)
-      (by simpa using taken) holds (by simpa using value)
-
 /-- Counts survive evaluation even if a binding disappears. -/
 theorem StoreCounts.operands {acts : List (Act σ)} (counts : StoreCounts a.store)
     (taken : ActsTaken σ st acts a b prior out) (operands : Formed.OperandActs acts)
@@ -255,82 +226,6 @@ theorem edge_counts (reads : R.Reads src) (counts : StoreCounts m.store)
     obtain ⟨_, fromCall⟩ := admitted
     obtain ⟨v, held, covers, _⟩ := fromCall.1
     exact StoreCounts.operands counts taken (WaysKept.call_operands reads into).operands ⟨v, held, covers⟩
-
-/-- At a measured occurrence the reading of names rules out a formal
-root for the binding, including a binding of a reference parameter. -/
-theorem measured_on_edge (accepts : R.Accepts src) (reads : R.Reads src)
-    (laws : StateLaws (R.setting src)) {fn : SourceFn} (found : (R.source src).fn? f.point.fn = some fn)
-    {tree p base : Tree} {rd : ActReads (R.setting src)} {fuel fl : Nat} {q : SPos} {written : Tree → Tree}
-    (listed : (tree, rd, fuel, q, written) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
-    {how : MeasureRead} (length : how = .elements ∨ how = .entries)
-    {acts : List (Act (R.setting src))}
-    (gives : measureActs rd name fl p base how = some (acts ++ [.lengthOf name ref]))
-    (edge : Kernel.OnEdge R src m past s f (acts ++ [.lengthOf name ref]) start entry inputs)
-    (counts : StoreCounts entry.store) {c : ArrivalAt (R.setting src)}
-    (taken : ActsTaken (R.setting src) start acts entry c inputs out) (holds : out w)
-    {rb es ks} (value : contentIn (evalAll (R.setting src) w (start.applyAll acts))
-      ((start.applyAll acts).canon ref) = some (.range rb es ks)) :
-    (Held.range rb es ks).counted := by
-  obtain ⟨well, formed⟩ := edge.formed accepts reads laws
-  exact measure_counted laws length gives well
-    (fun _ _ scope => (edge.named accepts reads laws found listed scope).1) counts formed taken holds value
-
-/-- Locate the producer by the position of the length act in the
-transfer. The split fixes the same occurrence even if a name recurs. -/
-def LengthProducers (R : Reader) (src : SourceProgram) (f : Frame SourcePt) : Prop :=
-  ∀ (S : State (R.setting src)) (before after : List (Act (R.setting src))) (name ref : String),
-    S.WellFormed = true → Referents S →
-    (SPt.of f.point, some S, before ++ Act.lengthOf name ref :: after) ∈
-      (R.symbolic src).transfers (R.derives src) →
-    ∃ fn tree rd fuel q written fl p base, ∃ (how : MeasureRead) (pre acts : List (Act (R.setting src))),
-      (R.source src).fn? f.point.fn = some fn ∧
-      (tree, rd, fuel, q, written) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point ∧
-      (how = .elements ∨ how = .entries) ∧
-      measureActs rd name fl p base how = some (acts ++ [.lengthOf name ref]) ∧
-      before = pre ++ acts ∧ KeepsCounts S pre
-
-/-- Inside an operand sequence every earlier act is an operand too.
-Keep the prefix before that sequence separate, since it can contain
-declarations from an earlier part of the row. -/
-theorem length_producers_of_walks
-    (locate : ∀ (S : State (R.setting src)) (before after : List (Act (R.setting src))) (name ref : String),
-      S.WellFormed = true → Referents S →
-      (SPt.of f.point, some S, before ++ Act.lengthOf name ref :: after) ∈
-        (R.symbolic src).transfers (R.derives src) →
-      ∃ fn tree rd fuel q written, ∃ (prior inside rest : List (Act (R.setting src))),
-        (R.source src).fn? f.point.fn = some fn ∧
-        (tree, rd, fuel, q, written) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point ∧
-        before = prior ++ inside ∧ KeepsCounts S prior ∧ Formed.OperandActs inside ∧
-        Formed.LengthWalk rd (inside ++ .lengthOf name ref :: rest)) :
-    LengthProducers R src f := by
-  intro S before after n x well roots transfer
-  obtain ⟨fn, tree, rd, fuel, q, written, prior, inside, rest, found, listed, rfl, kept, ops, walk⟩ :=
-    locate S before after n x well roots transfer
-  obtain ⟨fl, p, base, how, pre, acts, length, gives, rfl⟩ := walk inside rest n x rfl
-  refine ⟨fn, tree, rd, fuel, q, written, fl, p, base, how, prior ++ pre, acts, found, listed, length, gives,
-    (List.append_assoc _ _ _).symm, kept.append (.operands ?_)⟩
-  exact fun act mem => ops act (List.mem_append_left _ mem)
-
-/-- Reduce the full row statement to decomposition of the generated
-transfer. Start at the reached machine even in the continuation case. -/
-theorem lengths_of_producers (accepts : R.Accepts src) (reads : R.Reads src)
-    (laws : StateLaws (R.setting src)) (counts : StoreCounts m.store)
-    (producers : LengthProducers R src f) : LengthsCounted R src m past s f := by
-  rintro recorded n x later S c vals ⟨edge, _⟩ v given cover rb es ks value
-  obtain ⟨initial, atStart, before, after, initialVals, listed, rfl, origin, taken⟩ := edge
-  obtain ⟨well, roots⟩ := origin.formals accepts reads laws
-  rw [List.append_assoc, List.cons_append] at listed
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, pre, acts, fn, row, length, gives, rfl, keeps⟩ :=
-    producers initial before (later ++ after) n x well roots listed
-  obtain ⟨mid, midVals, left, right⟩ := taken_split pre taken
-  rw [State.applyAll_append] at cover value
-  have admitted := (acts_back right ⟨v, given, cover⟩).1
-  obtain ⟨u, first, _⟩ := (acts_back left admitted).1
-  have counted := keeps left admitted (edge_counts reads counts origin ⟨u, first⟩)
-  have segment : Kernel.OnEdge R src m past s f (acts ++ [.lengthOf n x]) (initial.applyAll pre) mid midVals := by
-    refine ⟨initial, atStart, pre, later ++ after, initialVals, ?_, rfl, origin, left⟩
-    simpa only [List.append_assoc, List.cons_append, List.nil_append] using listed
-  exact measured_on_edge accepts reads laws fn row length gives segment counted right given value
 
 end Prefix
 

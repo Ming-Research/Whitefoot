@@ -1,5 +1,4 @@
 import Whitefoot.DescribeProof.Expressions.LengthExchange
-import Whitefoot.DescribeProof.TransferShapes
 
 /-!
 # Length occurrences in source transfers (#2272)
@@ -98,7 +97,7 @@ theorem expr {truth : σ.Ty} {e : Tree} (made : exprActs prm sp src rd truth fue
 theorem truncated {truth : σ.Ty} {e : Tree} {n : Nat}
     (made : exprActs prm sp src rd truth fuel name e = some (xs, x)) : Located (xs.take n) := by
   intro keep drops
-  rw [unchanged drops (fun a mem => expr_evaluated made a (List.mem_of_mem_take mem))]
+  rw [unchanged (xs := xs.take n) drops (fun a mem => expr_evaluated made a (List.mem_of_mem_take mem))]
   intro st _ _ _ first rest name ref eq
   refine ⟨rd, expr_stages (st := st) made first (rest ++ xs.drop n) name ref ?_⟩
   calc
@@ -145,11 +144,8 @@ theorem moved {pos : SPos} {nm : String → String} {m : PartMove}
   exact ⟨rd, part_move_at_entry laws entry made formed first rest name ref eq⟩
 
 theorem call {dc : DeclaredCall σ} {nm : String → String} {site : String} {info : CallInfo σ}
-    (made : callInfoOf rd fuel dc nm name site = some (xs, info)) : Located xs := by
-  intro keep drops
-  rw [unchanged drops (StateProof.SourceEdges.call_evaluated made)]
-  intro st _ _ _ first rest name ref eq
-  exact ⟨rd, call_stages (st := st) made first rest name ref eq⟩
+    (made : callInfoOf rd fuel dc nm name site = some (xs, info)) : Located xs :=
+  (operands (WaysKept.given_operands made).operands (call_lengths made)).1
 
 theorem launch {caller : String} {e : Tree} {nm : String → String} {site : String} {info : CallInfo σ}
     (made : startCall prm sp src caller rd fuel e nm name site = some (xs, info)) : Located xs := by
@@ -161,39 +157,10 @@ theorem launch {caller : String} {e : Tree} {nm : String → String} {site : Str
   refine gives_bind (Q := fun x => Located x.1) (fun x found => call (info := x.2) found) fun ⟨_, _⟩ h => ?_
   exact gives_bind (gives_any _) fun _ _ => gives_some h
 
-theorem update_eval {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {param : String} {place : Tree} {nm : String → String}
-    {result site ver : String} {acts : List (Act σ)} {info : CallInfo σ} {put : Act σ}
-    (h : updateActs rd fuel dc param place nm result site ver = some (acts, info, put)) : Evaluated acts := by
-  suffices Gives (updateActs rd fuel dc param place nm result site ver) fun x => Evaluated x.1 from this _ h
-  have each : ∀ (old : String) (as : List (Act σ)) (take : Act σ), Evaluated as → outsideEvaluation take = false →
-      Gives (callInfoBy (fun name a => if name == old then some (as ++ [take], old) else atomActs rd name fuel a) dc nm
-        result site) fun x => Evaluated x.1 := by
-    intro old as take has ht
-    unfold callInfoBy
-    dsimp only
-    refine gives_map (Q := fun ys => ∀ y ∈ ys, Evaluated y.2.1) (gives_mapM _ fun ⟨n, a⟩ _ => ?_) fun ys hys =>
-      evaluated_flat fun y hy => hys y hy
-    refine gives_bind (gives_any _) fun ty _ => ?_
-    refine gives_bind (Q := fun x => Evaluated x.1) ?_ fun ⟨_, _⟩ ha => gives_some ha
-    split
-    · exact gives_some (evaluated_append has (evaluated_one ht))
-    · exact (walks_evaluated rd fuel).atom _ _
-  unfold updateActs
-  refine gives_bind ((walks_evaluated rd fuel).place _ _) fun ⟨as, q⟩ has => ?_
-  dsimp only
-  split <;> first
-    | exact gives_none
-    | exact gives_bind (Q := fun x => Evaluated x.1) (each _ as _ has rfl) fun ⟨_, _⟩ h => gives_some h
-    | exact gives_bind (Q := fun x : Act σ × Act σ => outsideEvaluation x.1 = false) (gives_some rfl) fun ⟨_, _⟩ ht =>
-        gives_bind (Q := fun x => Evaluated x.1) (each _ as _ has ht) fun ⟨_, _⟩ h => gives_some h
-
 theorem update {dc : DeclaredCall σ} {param : String} {p : Tree} {nm : String → String}
     {site ver : String} {info : CallInfo σ} {put : Act σ}
-    (made : updateActs rd fuel dc param p nm name site ver = some (xs, info, put)) : Located xs := by
-  intro keep drops
-  rw [unchanged drops (update_eval made)]
-  intro st _ _ _ first rest name ref eq
-  exact ⟨rd, update_stages (st := st) made first rest name ref eq⟩
+    (made : updateActs rd fuel dc param p nm name site ver = some (xs, info, put)) : Located xs :=
+  (operands (WaysKept.update_operands made).operands (update_lengths made)).1
 
 theorem handles {tag : Nat → String → String} {items : List (Tree × Nat)}
     (made : handleReads rd fuel tag items = some xs) : Sequence xs :=

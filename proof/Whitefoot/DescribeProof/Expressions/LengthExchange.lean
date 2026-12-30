@@ -33,7 +33,8 @@ private theorem read_back (laws : StateLaws σ) (wf : WF st) (ok : st.actsFormed
   rw [keeps.names.canon (RootTypes.known_of_ty type)] at read
   obtain ⟨n, found, _⟩ := node?_of_tyOf (show st.tyOf (st.canon x) = some ty from type)
   unfold State.isVal at read ⊢
-  rwa [keeps.nodes _ _ found, ← found] at read
+  rw [keeps.nodes _ _ found] at read
+  rwa [found]
 
 private theorem after_read (laws : StateLaws σ) (entry : HeldReferences.HasEntry st)
     (made : p.reading x = some act) (ok : act.formedIn st = true)

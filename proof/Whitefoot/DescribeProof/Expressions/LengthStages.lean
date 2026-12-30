@@ -154,17 +154,6 @@ theorem expr_stages {prm : RowParams} {sp : SourceStateParams σ} {src : Source}
     exact exchange_stages found
   · exact .operands (expr_operands (fun ck kids ex => exchange ⟨ck, kids, ex⟩) h) (expr_lengths h)
 
-theorem call_stages {fuel : Nat} {dc : DeclaredCall σ} {nm : String → String}
-    {result site : String} {info : CallInfo σ}
-    (made : callInfoOf rd fuel dc nm result site = some (xs, info)) : LengthStages rd st xs :=
-  .operands (WaysKept.given_operands made).operands (call_lengths made)
-
-theorem update_stages {fuel : Nat} {dc : DeclaredCall σ} {nm : String → String}
-    {param result site ver : String} {place : Tree} {info : CallInfo σ} {put : Act σ}
-    (made : updateActs rd fuel dc param place nm result site ver = some (xs, info, put)) :
-    LengthStages rd st xs :=
-  .operands (WaysKept.update_operands made).operands (update_lengths made)
-
 theorem part_move_stages (laws : StateLaws σ) {fuel : Nat} {pos : SPos} {nm : String → String}
     {move : PartMove} (made : partMoveActs rd fuel pos move nm = some xs)
     (well : st.WellFormed = true) (formed : st.actsFormed xs = true)
@@ -195,22 +184,5 @@ theorem LengthAt.after {first inside : List (Act σ)} {name ref : String}
     LengthAt rd st (first ++ inside) name ref := by
   obtain ⟨pre, rest, tail, rfl, prior, ops, walk⟩ := atRead
   exact ⟨first ++ pre, rest, tail, (List.append_assoc _ _ _).symm, kept.append prior, ops, walk⟩
-
-theorem stages_counted {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {past : List (Machine SourcePt)}
-    {s : StrandId} {f : Frame SourcePt} (accepts : R.Accepts src) (reads : R.Reads src)
-    (laws : StateLaws (R.setting src)) (counts : StoreCounts m.store)
-    (stages : ∀ (S : State (R.setting src)) (before after : List (Act (R.setting src))) (name ref : String),
-      S.WellFormed = true → Referents S →
-      (SPt.of f.point, some S, before ++ .lengthOf name ref :: after) ∈ (R.symbolic src).transfers (R.derives src) →
-      ∃ fn tree reading fuel q written, (R.source src).fn? f.point.fn = some fn ∧
-        (tree, reading, fuel, q, written) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point ∧
-        LengthAt reading S before name ref) :
-    LengthsCounted R src m past s f := by
-  apply lengths_of_producers accepts reads laws counts
-  apply length_producers_of_walks
-  intro S before after name ref well roots listed
-  obtain ⟨fn, tree, reading, fuel, q, written, found, row, stage⟩ := stages S before after name ref well roots listed
-  obtain ⟨pre, inside, tail, split, kept, ops, walk⟩ := stage
-  exact ⟨fn, tree, reading, fuel, q, written, pre, inside, tail, found, row, split, kept, ops, walk⟩
 
 end Kernel.DescribeProof

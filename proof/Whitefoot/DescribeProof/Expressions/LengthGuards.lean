@@ -149,24 +149,4 @@ theorem handle_lengths {rd : ActReads σ} {fuel : Nat} {tag : Nat → String →
         length_append ((length_walks rd fuel).place _ _ _ place) (length_cons rfl walk)⟩
     · cases h
 
-/-- Handle evaluation reads in the original scope. Only a length
-inside the guard can see the atomic bindings. -/
-theorem atomic_length_at (laws : StateLaws σ) (well : st.WellFormed = true)
-    {sp : SourceStateParams σ} {rd guardRd : ActReads σ} {fuel : Nat} {tag : Nat → String → String}
-    {handles : List (Tree × Nat)} {items : List ((Tree × String × String) × Nat)}
-    {reads binds gs before after : List (Act σ)} {ref : String}
-    (read : handleReads rd fuel tag handles = some reads)
-    (bound : stateBinds sp rd tag items = some binds)
-    (formed : st.actsFormed (reads ++ binds ++ gs) = true)
-    (guarded : LengthStages guardRd (st.applyAll (reads ++ binds)) gs)
-    (cut : reads ++ binds ++ gs = before ++ .lengthOf name ref :: after) :
-    LengthAt rd st before name ref ∨ LengthAt guardRd st before name ref := by
-  obtain ⟨ops, walk⟩ := handle_lengths read
-  rw [actsFormed_append, Bool.and_eq_true, actsFormed_append, Bool.and_eq_true] at formed
-  obtain ⟨kept, free⟩ := state_binds_counted laws bound (acts_wellFormed laws well formed.1.1) formed.1.2
-  rcases length_split cut with ⟨tail, left⟩ | ⟨inside, rfl, right⟩
-  · exact .inl (((LengthStages.operands (st := st) ops walk).ending free) before tail name ref left)
-  · have initial : KeepsCounts st reads := .operands ops
-    exact .inr (LengthAt.after (initial.append kept) (guarded inside after name ref right))
-
 end Kernel.DescribeProof
