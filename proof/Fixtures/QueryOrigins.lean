@@ -251,11 +251,10 @@ private def exchangedIndex := exchangeSite (.index "small" 0) (.index other 0) r
 private def exchangedRange := exchangeSite (.range "small" 0 1) (.range other 0 1) rfl
 
 -- Only the donor's entry length affects the formation after the exchange.
-example : generated rangeCells yes (afterSwap (.index "small" 0)) 0 (.ltLen 0 other) = true ∧
-    generated rangeCells yes (afterSwap (.index "small" 0)) 0 (.ltLen 0 base) = false ∧
-    generated rangeCells yes (afterSwap (.range "small" 0 1)) 0 (.leLen 1 other) = true ∧
-    generated rangeCells yes (afterSwap (.range "small" 0 1)) 0 (.leLen 1 base) = false := by
-  decide +kernel
+#guard generated rangeCells yes (afterSwap (.index "small" 0)) 0 (.ltLen 0 other)
+#guard !generated rangeCells yes (afterSwap (.index "small" 0)) 0 (.ltLen 0 base)
+#guard generated rangeCells yes (afterSwap (.range "small" 0 1)) 0 (.leLen 1 other)
+#guard !generated rangeCells yes (afterSwap (.range "small" 0 1)) 0 (.leLen 1 base)
 
 example : exchangedIndex.asks rangeCells yes (.ltLen 0 other) := by
   refine ⟨⟨entryState swapped, by decide +kernel, ?_⟩,
