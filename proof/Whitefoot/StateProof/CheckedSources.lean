@@ -171,9 +171,10 @@ theorem Chosen.agrees (laws : StateLaws σ) {st s t : State σ} {v : SValuation}
           cases found
           rw [hx, ← eq_of_beq same, held_number later held] at original
           obtain ⟨_, _, base', ty', sv, _, _, source, a, p, _⟩ := checkedBase_spec laws made
-          cases Option.some.inj (a.symm.trans typeOf)
-          change some _ = some ty' at p
-          cases Option.some.inj p
+          have sameBase := Option.some.inj (a.symm.trans typeOf)
+          subst base'
+          have sameTy : base = ty' := Option.some.inj (show some base = some ty' from p)
+          subst ty'
           obtain ⟨z, hz, _⟩ := laws.measure_present _ _ _ typed (measureSource_declared source)
           rw [hz] at original
           contradiction
