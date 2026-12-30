@@ -95,7 +95,8 @@ theorem retained_agreement (law : WindowComparisonLaw σ related)
   have bounds := fun k t (mem : (k, t) ∈ (tableCall st info op).windows) =>
     retained_bounds laws rows well formed args initial one mem
   by_cases less : σ.changesLess info.callee = true
-  · apply whole_agreement selected ordered (whole less) bounds (fun _ => complete)
+  · have allInputs := ordered.whole (call := tableCall st info op) (whole less)
+    apply whole_agreement selected allInputs bounds (fun _ => complete)
     intro k t mem p q placed ws x store w atOutput
     exact ⟨retained_root laws cov rooted rows well formed args one mem placed,
       shapes ws x store w (List.mem_of_getElem? atOutput)⟩

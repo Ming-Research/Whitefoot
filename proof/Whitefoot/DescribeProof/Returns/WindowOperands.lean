@@ -13,6 +13,31 @@ private def bindingAt (a : ArrivalAt σ) : String × σ.Ty × Bool → Option (R
     | some p => (a.store.get? p).map fun h => { name := x, root := p.root, held := h, ty }
     | none => none
 
+/-- A construction can have a range parameter, as in box_segments_filled.
+Its elements are not separate window outputs, even for a singleton range. -/
+theorem construction_places (met : EntryMeets σ sig a)
+    (ranges : ∀ x ty, (x, ty, true) ∈ sig.params → ∃ mode, sig.ranges.lookup x = some mode) :
+    windowPlaces (entryFrame σ sig a).roots = [] := by
+  unfold windowPlaces
+  apply List.filterMap_eq_nil_iff.mpr
+  intro e he
+  change e ∈ sig.params.filterMap (bindingAt a) at he
+  obtain ⟨⟨x, ty, ref⟩, mem, binding⟩ := List.mem_filterMap.mp he
+  obtain ⟨p, h, place, get, _, value, reference⟩ := met.1 x ty ref mem
+  simp only [bindingAt, place, get, Option.map_some, Option.some.injEq] at binding
+  subst e
+  cases ref with
+  | false =>
+    obtain ⟨w, rfl⟩ := value rfl
+    rfl
+  | true =>
+    obtain ⟨_, _, _, _, _, capture⟩ := reference rfl
+    obtain ⟨mode, lookup⟩ := ranges x ty mem
+    cases h with
+    | owned => rfl
+    | range => rfl
+    | ref => simp [captureTyped, lookup] at capture
+
 /-- The type of the value the machine reads, including the content
 of a reference. A range is not a single window. -/
 def operandType (σ : StateSetting) (p : String × σ.Ty × Bool) : Option σ.Ty :=

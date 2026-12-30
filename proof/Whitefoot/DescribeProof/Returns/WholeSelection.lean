@@ -19,15 +19,19 @@ def WholeSelection (σ : StateSetting) (st : State σ) (v : SValuation) (s : Sto
 
 private theorem whole_of_order {args : List TableOperand}
     (order : OrderedOperands σ st v s args params)
-    (whole : ∀ ts, TableOperand.ref ts ∈ args → ∀ t ∈ ts,
+    (whole : ∀ e ∈ params, ∀ p ks, e.held = .ref p ks →
+      ∀ ts, TableOperand.ref ts ∈ args → ∀ t ∈ ts,
       t.target.selected v (evalAll σ v st) = true → WholeSelection σ st v s t) :
     WholeInputs σ v (evalAll σ v st) st.tyOf s args params := by
   induction order with
   | nil => exact .nil
   | value held ty read _ ih =>
-    exact .value held ty read (ih fun ts mem => whole ts (List.mem_cons_of_mem _ mem))
+    refine .value held ty read (ih ?_)
+    intro e he p ks eq ts mem
+    exact whole e (List.mem_cons_of_mem _ he) p ks eq ts (List.mem_cons_of_mem _ mem)
   | @ref _ _ ty ts t e only read typed _ target _ ih =>
-    have rest := ih fun us mem => whole us (List.mem_cons_of_mem _ mem)
+    have rest := ih fun entry he p ks eq us mem =>
+      whole entry (List.mem_cons_of_mem _ he) p ks eq us (List.mem_cons_of_mem _ mem)
     have chosen : t ∈ ts.filter (fun u => u.target.selected v (evalAll σ v st)) := by
       rw [only]
       exact List.mem_singleton_self _
@@ -44,7 +48,7 @@ private theorem whole_of_order {args : List TableOperand}
     | ref p ks =>
       rw [held] at read
       obtain ⟨q, old, path, before, part⟩ :=
-        whole ts List.mem_cons_self t mem selected p ks read
+        whole e List.mem_cons_self p ks held ts List.mem_cons_self t mem selected p ks read
       exact .ref held only (by simp [TableTarget.place, selected, read, path]) typed before part rest
 
 theorem OrderedOperands.whole {call : TableCall}
@@ -53,7 +57,21 @@ theorem OrderedOperands.whole {call : TableCall}
       WholeSelection σ st v s t) :
     WholeInputs σ v (evalAll σ v st) st.tyOf s call.operands params := by
   apply whole_of_order order
-  intro ts operand t mem
+  intro _ _ _ _ _ ts operand t mem
   exact whole t (List.mem_flatMap.mpr ⟨.ref ts, operand, mem⟩)
+
+/-- Construction rows can read a range, but there is no operand
+holding a single window. The range case still uses the unique
+selection to show that both operand lookups fail. -/
+theorem OrderedOperands.withoutWindows {args : List TableOperand}
+    (order : OrderedOperands σ st v s args params) (empty : windowPlaces params = []) :
+    WholeInputs σ v (evalAll σ v st) st.tyOf s args params := by
+  apply whole_of_order order
+  intro e he p ks held
+  have mem : p ∈ windowPlaces params := by
+    unfold windowPlaces
+    exact List.mem_filterMap.mpr ⟨e, he, by simp [held]⟩
+  rw [empty] at mem
+  exact (List.not_mem_nil mem).elim
 
 end Kernel.DescribeProof.Returns

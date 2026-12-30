@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Returns.WindowOperands
 import Whitefoot.DescribeProof.Returns.WindowPaths
 import Whitefoot.DescribeProof.Returns.WholeSelection
 import Whitefoot.DescribeProof.Returns.WholePositions
@@ -56,9 +57,7 @@ private theorem place_selected {t : TableTarget} {memo : List (String × Option 
 evaluator. For a row that changes less than it writes, the actual
 evaluation and its count supply an output at every selected target. -/
 theorem whole_agreement (selected : σ.rowOp info.callee = some op)
-    (order : OrderedOperands σ st v a.store (tableCall st info op).operands params)
-    (whole : ∀ t ∈ (tableCall st info op).targets, t.target.selected v (evalAll σ v st) = true →
-      WholeSelection σ st v a.store t)
+    (inputs : WholeInputs σ v (evalAll σ v st) st.tyOf a.store (tableCall st info op).operands params)
     (bounds : ∀ k t, (k, t) ∈ (tableCall st info op).windows →
       t.target.selected v (evalAll σ v st) = true →
       t.src.within σ (v.place t.src.root) (t.src.projection.bind (contentIn (evalAll σ v st)))
@@ -70,7 +69,6 @@ theorem whole_agreement (selected : σ.rowOp info.callee = some op)
       storeGives σ op a.store params = some (ws, r) → ∀ w, ws[k]? = some w →
       WindowRoot st a (callPlaces σ st info v a.store) t.src.root ∧ w.shape.isSome = true) :
     rowAgrees σ st info v a a' params = true := by
-  have inputs := order.whole (call := tableCall st info op) whole
   simp only [rowAgrees, selected, Option.all_some, Bool.and_eq_true]
   constructor
   · apply List.all_eq_true.mpr
@@ -101,36 +99,34 @@ private theorem unchanged_record (outside : windowRows.find? (·.op.spelling == 
   unfold changedPlaces
   split <;> subst_vars <;> first | rfl | exact absurd outside (by decide +kernel)
 
-/-- The construction branch of rowStored can return a value but has
-no output windows. Range operands still owe their selection bounds. -/
-theorem construction_agreement {I : ChapterInput} {st : State I.chapterSetting}
-    {info : CallInfo I.chapterSetting} {a a' : ArrivalAt I.chapterSetting}
-    {params : List (RootEntry I.chapterSetting.toRelSetting)}
-    (selected : I.chapterSetting.rowOp info.callee = some op)
+/-- A construction has no single-window operand. Its value arguments
+are evaluated in the same order on both sides. Ranges still owe their
+selection bounds even though neither evaluator can read them as windows. -/
+theorem construction_agreement
+    (selected : σ.rowOp info.callee = some op)
     (outside : windowRows.find? (·.op.spelling == op) = none)
-    (order : OrderedOperands I.chapterSetting st v a.store (tableCall st info op).operands params)
-    (whole : ∀ t ∈ (tableCall st info op).targets,
-      t.target.selected v (evalAll I.chapterSetting v st) = true →
-      WholeSelection I.chapterSetting st v a.store t)
+    {entry : ArrivalAt σ} {sig : EntrySig σ}
+    (met : EntryMeets σ sig entry)
+    (ranges : ∀ x ty, (x, ty, true) ∈ sig.params → ∃ mode, sig.ranges.lookup x = some mode)
+    (stores : TableStores σ a.store entry.entry params (entryFrame σ sig entry).roots)
+    (call : TableInputs σ st info v a.store params)
     (bounds : ∀ k t, (k, t) ∈ (tableCall st info op).windows →
-      t.target.selected v (evalAll I.chapterSetting v st) = true →
-      t.src.within I.chapterSetting (v.place t.src.root)
-        (t.src.projection.bind (contentIn (evalAll I.chapterSetting v st)))
-        (contentIn (evalAll I.chapterSetting v st) t.src.ref) (st.tyOf t.src.ref) (st.tyOf t.before)
-        (contentValue (evalAll I.chapterSetting v st) t.before) = true) :
-    rowAgrees I.chapterSetting st info v a a' params = true := by
-  apply whole_agreement selected order whole bounds
+      t.target.selected v (evalAll σ v st) = true →
+      t.src.within σ (v.place t.src.root)
+        (t.src.projection.bind (contentIn (evalAll σ v st)))
+        (contentIn (evalAll σ v st) t.src.ref) (st.tyOf t.src.ref) (st.tyOf t.before)
+        (contentValue (evalAll σ v st) t.before) = true) :
+    rowAgrees σ st info v a a' params = true := by
+  have order := ordered_operands call.well call.formed call.args call.initial op
+  have empty := stores.places.trans (construction_places met ranges)
+  apply whole_agreement selected (order.withoutWindows empty) bounds
   · intro less
     simp [StateSetting.changesLess, StateSetting.rowChanges, selected, unchanged_record outside] at less
-  intro k _ _ _ _ _ ws r store w found
-  unfold storeGives at store
-  obtain ⟨os, _, eval⟩ := Option.bind_eq_some_iff.mp store
-  change I.rowStored op os = some (ws, r) at eval
-  unfold ChapterInput.rowStored at eval
-  obtain ⟨_, _, body⟩ := Option.bind_eq_some_iff.mp eval
-  simp only [outside] at body
-  obtain ⟨_, _, returned⟩ := Option.bind_eq_some_iff.mp body
-  cases Option.some.inj returned
-  cases k <;> cases found
+  intro k t mem p q placed _ _ store _ _
+  have inputs := order.withoutWindows empty
+  obtain ⟨_, _, _, index⟩ := WholeInputs.position (call := tableCall st info op)
+    inputs store mem (place_selected placed)
+  rw [empty] at index
+  cases k <;> cases index
 
 end Kernel.DescribeProof.Returns
