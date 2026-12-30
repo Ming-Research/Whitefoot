@@ -460,4 +460,102 @@ def privatePair : Program :=
       throw <| IO.userError s!"private calls failed {reprStr (group.length, active,
         (c.launchView pt).permits c.judges, privateTrace m)}"
 
+namespace Pending
+
+def program : Program :=
+  { name := "a sibling writes between entry to put and its first access"
+    source := programOf (putFn ++ [
+      "fn work(a: &Array<u64, 2>, b: &Array<u64, 2>) -> result: unit writes(a), writes(b) {"] ++
+      times 2 ["    put(s: &a^[i], v: i);", "    set b^[i] = 7_u64;"] ++
+      ["  return unit;", "}", "fn main() -> result: u64 pure {", array "a" 2, array "b" 2,
+       "  work(a: &a, b: &b);", "  return 0_u64;", "}"])
+    watch := [("a", [0], cells [0, 1]), ("b", [1], cells [7, 7])]
+    among := [([0], 1, .loop), ([0, 0, 0], 2, .run)] }
+
+def code : Started SiteCode := ⟨program.code, {}, EntryStart.formed_empty⟩
+
+def waiting (m : Machine SourcePt) (y : StrandId) : Bool :=
+  (m.strand? y).any fun st => st.frames.head?.any fun f => f.point.fn == "put"
+
+/-- Prefer a call member up to entry, then its assignment sibling. -/
+def pick (m : Machine SourcePt) : StrandId :=
+  let ready := (strandSteps code taking.unordered m).map Prod.fst
+  let calls := m.members.filter fun (_, k) => isCall code.code m k == some true
+  let beside := ready.find? fun z => m.members.any fun (w, l) => z == w && calls.any fun (y, k) =>
+    k.origin == l.origin && k.site == l.site && y != z && waiting m y
+  let enter := ready.find? fun y => !waiting m y && calls.any fun (z, _) => z == y
+  beside.getD (enter.getD (ready.headD []))
+
+def schedule : Nat → Machine SourcePt
+  | 0 => Machine.start code
+  | n + 1 =>
+    let m := schedule n
+    (stepBy code taking.unordered m (pick m)).getD m
+
+theorem prefix_run {p : Nat}
+    (active : ∀ i, i < p → (stepBy code taking.unordered (schedule i) (pick (schedule i))).isSome = true) :
+    RunTo code taking.unordered schedule p := by
+  refine ⟨rfl, fun i lt => ⟨.strand (pick (schedule i)), ?_⟩⟩
+  obtain ⟨u, step⟩ := Option.isSome_iff_exists.mp (active i lt)
+  simp only [stepAt, schedule, step, Option.getD_some]
+
+def declaration (start : Machine SourcePt) (y : StrandId) (name : String) (i : Nat)
+    (entries : List (FootAccess SitePlace)) : Bool :=
+  entries.any fun u => !u.own && u.use.cell?.isNone && u.use.writes && u.place.any fun q =>
+    q.place.root == .refParam name && q.current.isNone && !q.offsets.isEmpty &&
+      offsetOK code taking.unordered start y q i
+
+def pendingAt (steps : List Turn) (t : Turn) : Bool := Id.run do
+  let m := t.pre
+  let some (y, k) := m.members.find? (fun (y, k) =>
+    waiting m y && isCall code.code m k == some true &&
+    m.members.any fun (z, l) => z == t.who && l.origin == k.origin && l.site == k.site && z != y)
+    | return false
+  let some (_, l) := m.members.find? (fun (z, _) => z == t.who) | return false
+  let some (launch, g) := starts steps y k | return false
+  let some caller := m.strand? y | return false
+  let some f := caller.frames.head? | return false
+  let some (.one slot) := rootSel m.store f.act (.refParam "s") | return false
+  let some (_, a) := (stepAccesses m t.post).find? (fun (z, a) =>
+    z == t.who && a.kind == .write && a.place.root == .binding ([], 0) (binderName "b" [1]))
+    | return false
+  let view := code.code.launchView g.point
+  let call := (view.member k.index).accesses
+  let assignment := (view.member l.index).accesses
+  let some (outer, parent) := m.members.find? (fun (z, _) => z == k.origin) | return false
+  let some (_, loop) := starts steps outer parent | return false
+  let i := parent.index
+  let passed := declaration launch.post y "a" i
+  return parent.taken && k.taken && l.taken && k.index != l.index &&
+    (code.code.launchView loop.point).permits code.code.judges && view.permits code.code.judges &&
+    slot.root == .binding ([], 0) (binderName "a" [0]) && waiting t.post y &&
+    ((rootSel t.post.store f.act (.refParam "s")).any fun
+      | .one q => q == slot
+      | _ => false) &&
+    !(t.post.trace.toList.any fun e => e.strand == y && match e.kind with
+      | .access b => b.place.root == slot.root
+      | _ => false) &&
+    checkEvent code taking.unordered steps t.post t.who a false &&
+    passed call && !passed [] && !passed assignment &&
+    declaration launch.post t.who "b" i assignment
+
+def turns : Nat → Machine SourcePt → List Turn
+  | 0, _ => []
+  | n + 1, m =>
+    let y := pick m
+    match stepBy code taking.unordered m y with
+    | none => []
+    | some u => ⟨m, u, y⟩ :: turns n u
+
+#eval show IO Unit from do
+  let errors := wrong program
+  unless errors.isEmpty do throw <| IO.userError (reprStr errors)
+  let steps := turns fuel (Machine.start code)
+  let some last := steps.getLast? | throw <| IO.userError "no scheduled steps"
+  unless last.post.ended.isSome && program.among.all (launchedAs code.code last.post taking) &&
+      (steps.filter (pendingAt steps)).length == 2 do
+    throw <| IO.userError s!"expected both pending calls {details code steps last.post}"
+
+end Pending
+
 end MemberProbe.CopyCases
