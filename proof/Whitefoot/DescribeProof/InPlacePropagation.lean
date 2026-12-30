@@ -1,9 +1,13 @@
+import Whitefoot.DescribeProof.Expressions.ReadingRoots
+import Whitefoot.DescribeProof.HeldReferences.Edges
 import Whitefoot.DescribeProof.TupleResult
 import Whitefoot.DescribeProof.InPlaceStore
 import Whitefoot.DescribeProof.Forms.AsideParts
 import Whitefoot.DescribeProof.Forms.Returning.Aside
 import Whitefoot.DescribeProof.Forms.Returning.Packing
 import Whitefoot.DescribeProof.InPlaceReturn
+import Whitefoot.DescribeProof.InPlaceFollowing
+import Whitefoot.DescribeProof.WaysKept.CallActs
 
 /-!
 # Propagating a call made in place (#2192)
@@ -126,6 +130,52 @@ theorem read_own_from (laws : StateLaws (R.setting src)) (wf0 : st0.WellFormed =
 
 /-- The binding only the acts have leaves, and what was read from it makes a
 value. -/
+theorem failure_suffix_taken
+    (laws : StateLaws (R.setting src)) (wf0 : st0.WellFormed = true)
+    {o pay failed : String} {k : Nat} {step : SStep} {ty : (R.setting src).Ty} {y : Owned}
+    (formed : st0.actsFormed (done ++ [.leave o] ++ [.construct failed k [(step, pay)] ty]) = true)
+    (at_ : a.place o = some (Place.binding f.readAct o)) (spares : Spares (st0.applyAll done) f.readAct a o)
+    (typed : (R.setting src).typed (.agg false k (Parts.ofList [some y])) ty = true)
+    (value : ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll done) a w →
+      contentIn (evalAll (R.setting src) w (st0.applyAll done)) ((st0.applyAll done).canon pay) = some (.owned y)) :
+    ∃ out, ActsTaken (R.setting src) (st0.applyAll done) [.leave o, .construct failed k [(step, pay)] ty] a a held out ∧
+      ∀ w, out w →
+        contentIn (evalAll (R.setting src) w
+            (st0.applyAll (done ++ [.leave o] ++ [.construct failed k [(step, pay)] ty])))
+          ((st0.applyAll (done ++ [.leave o] ++ [.construct failed k [(step, pay)] ty])).canon failed) =
+            some (.owned (.agg false k (Parts.ofList [some y]))) := by
+  rw [actsFormed_append, Bool.and_eq_true] at formed
+  obtain ⟨before, constructs⟩ := formed
+  have before' := before
+  rw [actsFormed_append, Bool.and_eq_true] at before'
+  have wf := acts_wellFormed laws wf0 before'.1
+  have wf' := acts_wellFormed laws wf0 before
+  unfold State.actsFormed at constructs
+  have constructs := (Bool.and_eq_true_iff.1 constructs).1
+  have left := leave_aside at_ spares held
+  have value1 : ∀ w, FromAct (st0.applyAll done) (.leave o) a a held w →
+      CoversUnder (R.setting src) (st0.applyAll (done ++ [.leave o])) a w →
+        contentIn (evalAll (R.setting src) w (st0.applyAll (done ++ [.leave o])))
+          ((st0.applyAll (done ++ [.leave o])).canon pay) = some (.owned y) := by
+    rw [State.applyAll_append]
+    refine FormsProof.value_kept laws left wf before'.2 (fun act mem => ?_) value
+    rw [List.mem_singleton.1 mem]
+    rfl
+  obtain ⟨taken, content⟩ := construct_taken (a := a) (prior := FromAct (st0.applyAll done) (.leave o) a a held)
+    (ws := [y]) laws wf' constructs typed fun w holds covers => by
+      have here := contentValue_of (value1 w holds covers)
+      simp only [List.map_cons, List.map_nil, List.mapM_cons, List.mapM_nil, here] <;> rfl
+  rw [State.applyAll_append] at taken content
+  refine ⟨_, left.append taken, fun w from_ => ?_⟩
+  have last : st0.applyAll (done ++ [.leave o] ++ [.construct failed k [(step, pay)] ty]) =
+      (st0.applyAll (done ++ [.leave o])).perform (.construct failed k [(step, pay)] ty) := by
+    rw [State.applyAll_append]
+    rfl
+  rw [last, State.applyAll_append]
+  exact content w from_
+
+/-- The binding only the acts have leaves, and what was read from it makes a
+value. -/
 theorem outcome_failed_from {origin : Option (ArrivalAt (R.setting src))}
     (laws : StateLaws (R.setting src)) (wf0 : st0.WellFormed = true)
     {o pay failed : String} {k : Nat} {step : SStep} {ty : (R.setting src).Ty} {y : Owned}
@@ -141,35 +191,10 @@ theorem outcome_failed_from {origin : Option (ArrivalAt (R.setting src))}
             (st0.applyAll (done ++ [.leave o] ++ [.construct failed k [(step, pay)] ty])))
           ((st0.applyAll (done ++ [.leave o] ++ [.construct failed k [(step, pay)] ty])).canon failed) =
             some (.owned (.agg false k (Parts.ofList [some y]))) := by
-  rw [actsFormed_append, Bool.and_eq_true] at formed
-  obtain ⟨before, constructs⟩ := formed
-  have before' := before
-  rw [actsFormed_append, Bool.and_eq_true] at before'
-  have wf := acts_wellFormed laws wf0 before'.1
-  have wf' := acts_wellFormed laws wf0 before
-  unfold State.actsFormed at constructs
-  have constructs := (Bool.and_eq_true_iff.1 constructs).1
-  have left := leave_aside at_ spares held
-  have along1 := along.step left fun _ => rfl
-  have value1 : ∀ w, FromAct (st0.applyAll done) (.leave o) a a held w →
-      CoversUnder (R.setting src) (st0.applyAll (done ++ [.leave o])) a w →
-        contentIn (evalAll (R.setting src) w (st0.applyAll (done ++ [.leave o])))
-          ((st0.applyAll (done ++ [.leave o])).canon pay) = some (.owned y) := by
-    rw [State.applyAll_append]
-    refine FormsProof.value_kept laws left wf before'.2 (fun act mem => ?_) value
-    rw [List.mem_singleton.1 mem]
-    rfl
-  obtain ⟨taken, content⟩ := construct_taken (a := a) (prior := FromAct (st0.applyAll done) (.leave o) a a held)
-    (ws := [y]) laws wf' constructs typed fun w holds covers => by
-      have here := contentValue_of (value1 w holds covers)
-      simp only [List.map_cons, List.map_nil, List.mapM_cons, List.mapM_nil, here] <;> rfl
-  refine ⟨_, along1.step taken fun _ => rfl, fun w from_ => ?_⟩
-  have last : st0.applyAll (done ++ [.leave o] ++ [.construct failed k [(step, pay)] ty]) =
-      (st0.applyAll (done ++ [.leave o])).perform (.construct failed k [(step, pay)] ty) := by
-    rw [State.applyAll_append]
-    rfl
-  rw [last]
-  exact content w from_
+  obtain ⟨out, taken, content⟩ := failure_suffix_taken (held := held) laws wf0 formed at_ spares typed value
+  refine ⟨out, ?_, content⟩
+  rw [List.append_assoc]
+  exact along.step taken fun _ => rfl
 
 variable {pos : SPos} {phase : Nat} {v : String} {tag i : Nat} {parts : Parts} {names : List String}
   {ty el : (R.setting src).Ty} {y : Owned}
@@ -700,6 +725,217 @@ theorem exit_outcome_declaration {T : State (R.setting source)}
   exact TupleResult.owned_declaration laws wf rooted decl loc fresh value a.history
     (spares.history r fun _ _ => rfl)
 
+/-- At a direct exit the call-point transfer starts after measurement.
+Its temporary is local to the symbolic store. No machine step is taken
+between entering the failure arm and packing the error. -/
+theorem exit_failure_taken {T : State (R.setting source)} {pos : SPos} {phase : Nat}
+    {v : String} {ty el result : (R.setting source).Ty} {names : List String}
+    {tag i k : Nat} {parts : Parts} {y : Owned}
+    (laws : StateLaws (R.setting source)) (wf : T.WellFormed = true) (rooted : T.formalsRooted = true)
+    (formed : T.actsFormed (failing pos phase (some (result, k)) v) = true)
+    (typed : T.tyOf (T.canon v) = some ty)
+    (variants : (R.setting source).variants ty = some names) (index : indexIn "Err" names = some tag)
+    (field : (R.setting source).payloadField ty "Err" "error" = some (i, el)) (part : parts.get? i = some (some y))
+    (value : ∀ w, inputs w → CoversUnder (R.setting source) T a w →
+      contentIn (evalAll (R.setting source) w T) (T.canon v) = some (.owned (.agg false tag parts)))
+    (fits : typedHeld (R.setting source) (.owned (.agg false tag parts)) ty = true)
+    (loc : a.place (outcomeName pos) = some (Place.binding f.readAct (outcomeName pos)))
+    (mine : ∀ z ∈ T.roots, ∀ p, a.place z.1 = some p →
+      p.root = .binding f.readAct (outcomeName pos) → p = Place.binding f.readAct z.1)
+    (spares : Spares T f.readAct a (outcomeName pos))
+    (packed : (R.setting source).typed (.agg false k (Parts.ofList [some y])) result = true) :
+    let acts := failing (σ := R.setting source) pos phase (some (result, k)) v
+    let b := { a with store := a.store.setRoot (.binding f.readAct (outcomeName pos))
+      (some (.owned (.agg false tag parts))) }
+    ∃ out, ActsTaken (R.setting source) T acts a b inputs out ∧
+      ∀ w, out w → contentIn (evalAll (R.setting source) w (T.applyAll acts))
+        ((T.applyAll acts).canon s!"{pos}.0 {"failed"}") = some (.owned (.agg false k (Parts.ofList [some y]))) := by
+  intro acts b
+  let o := outcomeName pos
+  let ver := s!"{pos}.{phase} {"failed outcome"}"
+  let pay := s!"{pos}.{phase} {"error"}"
+  let site := s!"{pos}.{phase} {"failure"}"
+  let pats : List ArmPattern := [.variant "Ok", .variant "Err"]
+  let arm : Act (R.setting source) := .arm v pats 1 site
+  let decl : Act (R.setting source) := .declare o o v ver
+  let read : Act (R.setting source) := .read pay o [.payload "Err" "error"]
+  let U := T.perform arm
+  let V := U.perform decl
+  have full : T.actsFormed ([arm, decl, read] ++ [.leave o] ++
+      [.construct s!"{pos}.0 {"failed"}" k [(.payload "Err" "error", pay)] result]) = true := formed
+  have prefix := full
+  rw [actsFormed_append, Bool.and_eq_true, actsFormed_append, Bool.and_eq_true] at prefix
+  have first := prefix.1.1
+  change (arm.formedIn T && (decl.formedIn U && (read.formedIn V && true))) = true at first
+  rw [Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true] at first
+  obtain ⟨armed, declared, reads, _⟩ := first
+  have armForm : T.actsFormed [.arm v pats 1 site] = true := by
+    exact Bool.and_eq_true_iff.2 ⟨armed, rfl⟩
+  have declForm : U.actsFormed [.declare o o v ver] = true := by
+    exact Bool.and_eq_true_iff.2 ⟨declared, rfl⟩
+  have wfU : U.WellFormed = true := acts_wellFormed laws wf armForm
+  have wfV : V.WellFormed = true := acts_wellFormed laws wfU declForm
+  obtain ⟨mid, enter, roots, typeU, content⟩ :=
+    outcome_arm_taken (variant := "Err") laws wf armForm rfl typed variants index value
+  have rootedU : U.formalsRooted = true := by
+    obtain ⟨_, shape⟩ := (arm_addsFacts T v pats 1 site).shape
+    change (T.arm v pats 1 site).formalsRooted = true
+    rw [shape]
+    exact rooted
+  have spareU : Spares U f.readAct a o := fun z mem => spares z (by rw [← roots]; exact mem)
+  have put := exit_outcome_declaration (a := a) (f := f) (inputs := mid) (x := o) (ver := ver) (v := v)
+    (r := .agg false tag parts) laws wfU rootedU declared loc
+    (fun z mem => mine z (by rw [← roots]; exact mem)) spareU
+    (fun w h covers => valued_at (content w h covers) typeU fits)
+  have fresh : U.has ver = false := by
+    simp only [State.actsFormed, Act.formedIn, Bool.and_eq_true] at declForm
+    exact (Growing.fresh_parts declForm.1.1.1).1
+  obtain ⟨plain, now, typeV⟩ := declared_root (y := o) (root := o) typeU fresh
+  have spareV : Spares V f.readAct b o :=
+    spares_declared (b := b) (y := o) (x := v) (ver := ver) (w := .agg false tag parts) loc spareU rfl rfl
+  let prior := FromAct U decl a b mid
+  obtain ⟨took, same, got⟩ := outcome_payload_taken (out := prior) (pay := pay) (b := b)
+    (act := f.readAct) laws wfV reads plain now typeV loc (Store.root?_setRoot_self a.store (.binding f.readAct o) (some (.owned (.agg false tag parts)))) variants index field part
+  have spare : Spares (V.perform read) f.readAct b o := fun z mem => spareV z (by rw [← same]; exact mem)
+  obtain ⟨out, pack, final⟩ := failure_suffix_taken (f := f) (a := b) (held := FromAct V read b b prior)
+    laws wf full loc spare packed fun w h _ => (got w h).1
+  exact ⟨out, ((enter.append put).append took).append pack, final⟩
+
+/-- A propagated error returned by this row. The operation produces the
+inner outcome. Its measured continuation constructs the outer result. -/
+theorem failure_ends (h : DescribePremises w permits source env start received)
+    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (known : CodeKnown R source)
+    (free : RaceFreeRuns (R.started source start received) env)
+    (so : DescribedSoFar (R := R) source env start received m prior) (plain : m.Plain)
+    (described : R.Described source env start (m :: prior))
+    (walks : ExpressionsTake R source env start m prior) (others : OthersKeep R source env m prior)
+    (here : Here R source m prior sid f strand fn stmt initial inputs)
+    {store : Store} {events : List RowEvent} {rs : List Owned}
+    (row : execRow strand.reach (Code.rowAt (R.code source) f.point f.act) m.store [] = .ok store events (.ret rs))
+    {e : SymEdge (R.setting source)} {x : SymExit} {c : SymCall (R.setting source)}
+    (mem : e ∈ symEdgesOf (R.params source) (R.stateParams source) (R.source source) fn f.point)
+    (leaves : e.exit = some x) (called : e.call = some c)
+    {outer : (R.setting source).Ty} {tag : Nat}
+    (selected : failureOf (R.stateParams source) fn = some (outer, tag))
+    (after : c.after = failing f.point.pos 0 (some (outer, tag)) c.info.result)
+    (name : x.value = s!"{f.point.pos}.0 {"failed"}")
+    (same : ∀ targs u events' val, CalledInPlace R source m sid f c.info.callee targs u events' val →
+      (R.setting source).typed val c.info.resultTy = true →
+      OutcomeRead (R.setting source) (R.params source) (R.source source) c.info.resultTy
+        (((R.stateParams source).declared fn.name).map (·.resultTy)) val ∧
+      ∃ failed, (R.params source).outcome (R.source source) val = .ok (false, failed) ∧
+        u = store ∧ events' = events ∧ rs = [failed]) :
+    R.EndsAt source m prior sid f rs (m.afterRow sid store events) := by
+  obtain ⟨into, _, _, _, _, step⟩ := operation_exit here h.accepts h.reads mem leaves called
+  have operands := (WaysKept.call_operands h.reads into).operands
+  obtain ⟨a1, vs, ev, val, ts, params, res, at_, op, _, post, held, _, returned⟩ :=
+    direct_arguments h covered formed so.execution described walks here row into
+  obtain ⟨_, _, _, eq, fits⟩ := post.typed
+  cases held.symm.trans eq
+  obtain ⟨read, failed, decoded, storeEq, eventsEq, rsEq⟩ := same _ _ _ _ op fits
+  subst store events rs
+  obtain ⟨_, innerTag, parts, _, _, _, _, variants, shape, index, field, part, result, err, _, value, packed⟩ :=
+    decoded_failure read decoded
+  cases Option.some.inj (selected.symm.trans (failureOf_some (sp := R.stateParams source) (fn := fn) result err))
+  obtain ⟨⟨_, _⟩, found, rfl⟩ := Option.map_eq_some_iff.1 field
+  subst val failed
+  obtain ⟨state, pre, good, _⟩ := Arrivals.continuation_formed h.accepts h.reads known at_
+  have wf := acts_wellFormed h.laws here.wellFormed pre
+  have well := (Extend.callContinuation_wf h.laws (Extend.wellFormed_iff.1 wf) good).2.wellFormed
+  let S := callContinuation (R.setting source) (initial.applyAll e.acts) c.info
+  change R.stateAt source e.callPoint = some S.readMeasures at state
+  have more := Grows.measures h.laws well
+  have rooted := HeldReferences.rooted_at known.formed state
+  have full := exit_suffix_formed h.accepts h.reads step state
+  rw [after] at full
+  obtain ⟨canon, ty⟩ := ResultDeclaration.result_type h.laws wf good
+  have measured : S.readMeasures.tyOf (S.readMeasures.canon c.info.result) = some c.info.resultTy := by
+    obtain ⟨n, is, key⟩ := node_of_has (has_of_tyOf ty)
+    have kept := more.nodes n is
+    rw [← key, Growing.wf_canon more.two n kept, tyOf_of_mem (wf_parts more.two).1 kept]
+    rw [← key, tyOf_of_mem (wf_parts well).1 is] at ty
+    exact ty
+  obtain ⟨st, next, running, path⟩ := op.prefix
+  obtain rfl := Option.some.inj (running.symm.trans here.at_)
+  obtain ⟨loc, spare⟩ := operation_spares h known plain here others at_ operands path
+    (name := "%outcome") (by decide +kernel) f.point.pos
+  let b := { a1 with history := R.history source (m.afterRow sid a1.store ev).trace }
+  have mine : ∀ z ∈ S.readMeasures.roots, ∀ p, b.place z.1 = some p →
+      p.root = .binding f.readAct (outcomeName f.point.pos) → p = Place.binding f.readAct z.1 := by
+    intro z hz p place sameRoot
+    rw [(readMeasures_kept S).roots] at hz
+    obtain ⟨old, member, key⟩ := caller_roots h.laws operands.rootless wf good z hz
+    change a1.place z.1 = some p at place
+    rw [at_.place, ← key] at place
+    rw [← key]
+    exact others.placed sid f here.ready initial here.state old member p place (.inl ⟨_, sameRoot⟩)
+  let r := Owned.agg false innerTag parts
+  let fromCall := FromCall (initial.applyAll e.acts) c.info a1 b (.owned r) vs
+  have content : ∀ u, fromCall u → CoversUnder (R.setting source) S.readMeasures b u →
+      contentIn (evalAll (R.setting source) u S.readMeasures) (S.readMeasures.canon c.info.result) =
+        some (.owned r) := by
+    intro u hv _
+    apply more.holds (v := u) (fun _ _ => rfl)
+    exact (congrArg (contentIn (evalAll (R.setting source) u S)) canon).trans hv.2.1
+  have spare' : Spares S.readMeasures f.readAct b (outcomeName f.point.pos) := by
+    intro z hz
+    rw [(readMeasures_kept S).roots] at hz
+    exact spare z hz
+  obtain ⟨out, taken, resultValue⟩ := exit_failure_taken (a := b) (inputs := fromCall)
+    (f := f) h.laws more.two rooted full measured variants index found part content
+    (typedHeld_of_typed h.laws fits) loc mine spare' packed
+  let last := { b with store := b.store.setRoot (.binding f.readAct (outcomeName f.point.pos)) (some (.owned r)) }
+  refine direct_ends here h.laws h.accepts h.reads row mem leaves called at_.taken op held state more.two
+    (last := last) (out := out) post returned ?_ ?_ ?_
+  · rw [after]
+    exact taken
+  · refine failure_end_reads h covered free so here.ready (tmp := outcomeName f.point.pos)
+      (r := r) at_.entry at_.place rfl ?_
+    exact congrArg (R.history source) (afterRow_events m sid a1.store ev)
+  · rw [after, name]
+    exact fun u hv _ => resultValue u hv
+
+/-- Select the failure edge before introducing its argument valuations.
+The second walk must agree with the first on the store, events and value. -/
+theorem propagated_ends (h : DescribePremises w permits source env start received)
+    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (known : CodeKnown R source)
+    (free : RaceFreeRuns (R.started source start received) env)
+    (so : DescribedSoFar (R := R) source env start received m prior) (plain : m.Plain)
+    (described : R.Described source env start (m :: prior))
+    (walks : ExpressionsTake R source env start m prior) (others : OthersKeep R source env m prior)
+    (here : Here R source m prior sid f strand fn stmt initial inputs)
+    {store : Store} {events : List RowEvent} {rs : List Owned}
+    (row : execRow strand.reach (Code.rowAt (R.code source) f.point f.act) m.store [] = .ok store events (.ret rs))
+    (passes : PassesCall (R.symbolic source) (SPt.of f.point))
+    (phase : f.point.phase = 0) (kind : stmt.stmt.prod = "let_stmt")
+    (form : formOf stmt.stmt = none) (noValue : valueForm? stmt.stmt = none)
+    {expr : Tree} {x : String} (passed : propagated? stmt.stmt = some expr)
+    (item : (rowExprs stmt.stmt).head? = some expr) (binds : bindsAfter stmt.stmt = [x])
+    {scope : List (String × String)} {next : Option Arrival} {pi : PosInfo}
+    {rd : ActReads (R.setting source)} {n : Nat}
+    (atRow : ReadAt (R.params source) (R.stateParams source) (R.source source) fn f.point stmt pi rd n id)
+    (read : statementRead (R.params source) (R.source source) fn f.point = some (stmt.stmt, scope, n))
+    (shape : Code.rowAt (R.code source) f.point f.act =
+      withExpr (R.params source) (R.source source) f.readAct scope n expr
+        (settling (R.params source) (R.source source) fn f.point f.readAct stmt.stmt x next)) :
+    R.EndsAt source m prior sid f rs (m.afterRow sid store events) := by
+  obtain ⟨direct, dc, ts, val, failed, decl, inside, op, outcome, decoded, result⟩ :=
+    returned_failure h covered formed so.execution described walks here passes row phase kind passed item read shape
+  have edges := atRow.edges
+  rw [(atRow.whole phase).1] at edges
+  obtain ⟨one, listed, _⟩ := operation_edge h.reads here passes
+  rw [edges] at listed
+  obtain ⟨edge, mem, c, _, _, _, leaves, called, ty, after, selected, _⟩ :=
+    decoded_edge phase kind form noValue passed binds decl inside
+      (List.ne_nil_of_mem listed) direct outcome decoded
+  rw [← edges] at mem
+  refine failure_ends h covered formed known free so plain described walks others here row mem leaves called
+    selected after rfl ?_
+  intro targs u ev r called' _
+  obtain ⟨_, sameStore, sameEvents, sameValue⟩ := called'.same op
+  rw [sameValue, ty]
+  exact ⟨outcome, failed, decoded, sameStore, sameEvents, result⟩
+
 /-- Both propagation branches read the same result node at the operation
 cut. No later write or release enters its validity history. -/
 theorem outcome_at_call (h : DescribePremises w permits source env start received)
@@ -736,7 +972,7 @@ theorem outcome_at_call (h : DescribePremises w permits source env start receive
     exact typedHeld_of_typed h.laws fits
 
 /-- Read the selected error field and construct the function's error.
-The tail may contain cleanup or be empty for an immediate exit. -/
+This is the continuing edge. A direct return uses failure_ends. -/
 theorem operation_failure (h : DescribePremises w permits source env start received)
     (known : CodeKnown R source) (plain : m.Plain)
     (here : Here R source m prior sid f strand fn stmt initial inputs)
