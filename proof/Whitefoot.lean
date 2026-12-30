@@ -2932,6 +2932,7 @@ import Whitefoot.DescribeProof.InPlaceFollowing
 import Whitefoot.DescribeProof.InPlaceDiscard
 import Whitefoot.DescribeProof.InPlaceBinding
 import Whitefoot.DescribeProof.InPlaceOpening
+import Whitefoot.DescribeProof.InPlaceSuffix
 import Whitefoot.DescribeProof.Forms.Returning.Later
 import Whitefoot.DescribeProof.Forms.Returning.Packing
 import Whitefoot.DescribeProof.Forms.Returning.Releasing
