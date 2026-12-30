@@ -314,6 +314,20 @@ def rangedReads (pos : Term) (a b : List CodePath) : List CodePath :=
 
 def page : CodePath := loc "p" [.page "z"]
 
+/-- Two arguments chose the same page. The last index of each uses its
+own captured length, even if the page grew between borrows. -/
+def bothRanges : Boundary FTy RelClause :=
+  let b := reading (lastOf "a")
+  { b with params := b.params.map fun p =>
+      if p.name == "a" || p.name == "b" then { p with mode := .rangeRef } else p }
+
+def atPage (t : Term) : Term :=
+  positionAtCall false bothRanges [.ref [page], .ref [page], .byValue false none [] "k"]
+    [("a", page), ("b", page)] t
+
+#guard termKey (atPage (lastOf "a")) == "(argument 0#len - 1u64)"
+#guard termKey (atPage (lastOf "b")) == "(argument 1#len - 1u64)"
+
 #guard rangedReads (lastOf "a") [page] [loc "y"] == [item "y" "(argument 0#len - 1u64)"]
 #guard rangedReads (lastOf' "a") [page] [loc "y"] == rangedReads (lastOf "a") [page] [loc "y"]
 #guard rangedReads (.sub (.measure (.entry (.deref (.name "a"))) "len") one) [page] [loc "y"] ==

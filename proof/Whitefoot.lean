@@ -1156,6 +1156,7 @@ import Whitefoot.CallProof.Standing
 import Whitefoot.CallProof.Answers
 import Whitefoot.CallProof.Widened
 import Whitefoot.CallProof.Covers
+import Whitefoot.CallProof.Positions
 import Whitefoot.CallProof.KeyAnswers
 import Whitefoot.CallProof.Beginnings
 import Whitefoot.CallProof.RowApart
