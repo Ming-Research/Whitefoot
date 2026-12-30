@@ -250,6 +250,9 @@ private def temporaryExchange := program ""
     | _ => h))
 
 private def programs : List (String × String) := [
+  ("writing a slice of a row selected inside a slice", program markDecl
+    (grid ++ ["  let x = mark(part: &grid[0_u64..2_u64][1_u64][1_u64..3_u64]);",
+      "  let g = grid[1_u64][1_u64];"])),
   ("a slot outside the contract reads", boundOnly),
   ("a parent whose endpoint is a call result", fromResult),
   ("a parent rebound in a loop", program ""
