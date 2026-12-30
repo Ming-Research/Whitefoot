@@ -21,7 +21,7 @@ theorem selected_operand (σ : StateSetting) (v : SValuation) (memo : List (Stri
     | false =>
       have miss : t.operand σ v memo tyOf = none := by
         simp [TableTarget.operand, TableTarget.place, pick]
-      simp [List.filter_cons, pick, List.findSome?_cons, miss, ih]
+      simp [pick, miss, ih]
 
 /-- A range can be selected, but no target in that operand names a
 single owned value. This also covers a range of length one. -/
@@ -67,11 +67,12 @@ theorem WholeInputs.read (inputs : WholeInputs σ v memo tyOf s args params) :
   | value held ty read _ ih =>
     simp [List.mapM_cons, TableOperand.operand, storeOperand, held, ty, read,
       TableOperand.picksOne, ih.1, ih.2]
-  | @ref _ _ _ _ _ _ ts t e held only place ty before part _ ih =>
+  | @ref _ _ p _ _ _ ts t e held only place ty before part _ ih =>
     have first : TableOperand.operand σ v memo tyOf (.ref ts) = storeOperand σ s e := by
       rw [selected_operand, only]
       cases referent : σ.referent e.ty <;>
         simp [List.findSome?_cons, TableTarget.operand, place, ty, before, part, storeOperand, held, referent]
+      cases ownedAt s p <;> rfl
     rw [List.mapM_cons, List.mapM_cons, first, ih.1]
     simp [TableOperand.picksOne, only, ih.2]
   | range held one captured _ ih =>
@@ -94,5 +95,29 @@ theorem WholeInputs.output {call : TableCall} {ws : List Owned} {r : Owned} {k :
   change ws[k]?.isSome = true
   rw [List.getElem?_eq_getElem inside]
   rfl
+
+/-- For growth and front operations the selected reference needs
+a successful version output. A construction with a range instead
+uses only uniqueness and the selected target's bounds. -/
+theorem WholeInputs.not_lacking {call : TableCall} {k : Nat} {t : TableTarget}
+    (inputs : WholeInputs σ v memo tyOf s call.operands params)
+    (bounds : t.target.selected v memo = true →
+      t.src.within σ (v.place t.src.root) (t.src.projection.bind (contentIn memo))
+        (contentIn memo t.src.ref) (tyOf t.src.ref) (tyOf t.before) (contentValue memo t.before) = true)
+    (whole : t.target.selected v memo = true → σ.changesLess call.callee = true →
+      ∃ p q ws r, t.place v memo = some (p, q) ∧ storeGives σ call.op s params = some (ws, r) ∧
+        ws.length = (windowPlaces params).length ∧ k < (windowPlaces params).length) :
+    call.lacks σ v memo tyOf k t = false := by
+  unfold TableCall.lacks
+  cases selected : t.target.selected v memo with
+  | false => rfl
+  | true =>
+    rw [inputs.read.2, bounds selected]
+    cases less : σ.changesLess call.callee with
+    | false => rfl
+    | true =>
+      obtain ⟨_, _, _, _, place, store, count, inside⟩ := whole selected less
+      rw [place, inputs.output store count inside]
+      rfl
 
 end Kernel.DescribeProof.Returns
