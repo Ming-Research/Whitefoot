@@ -80,9 +80,9 @@ def SuppliedBirthsMeet (R : Reader) (src : SourceProgram) (env : Env) (start : E
     R.Described src env start (m :: prior) → ExpressionsTake R src env start m prior →
     ∀ {ty own}, R.SuppliedShare src m s f o ty own → R.StateMeets src m' o ty
 
-theorem suppliedBirthsMeet : SuppliedBirthsMeet R src env start received m' m prior :=
-  fun birth h covered so entered described expressions created =>
-    birth.supplied_meets h covered so entered described expressions created
+theorem suppliedBirthsMeet : SuppliedBirthsMeet R src env start received m' m prior := by
+  intro w permits s f o birth h covered so entered described expressions ty own created
+  exact birth.supplied_meets h covered so entered described expressions created
 
 /-- What the last step did to the shared objects, from the description of the
 machine before it. -/
