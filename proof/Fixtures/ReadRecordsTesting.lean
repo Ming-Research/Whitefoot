@@ -252,4 +252,33 @@ private def armAccess (reverse expose : Bool) : Option (List String) := do
 #guard armAccess false true == some ["MOD-5"]
 #guard armAccess true true == some ["MOD-5"]
 
+/-- At the end of the branch the next statement is outside the scope of
+pair. Check the selection at its own source site [MOD-5]. -/
+private def lastInvariant (field : String) : Option (List String) := do
+  let iface := "public struct Pair { public left: u8; right: u8; }"
+  let body := "fn check(x: pkg::data::Pair, b: Bool) -> result: unit pure { if b { " ++
+    "let pair = x; invariant small: pair." ++ field ++ " == 0_u8; } return unit; }"
+  let files := [(graphFile, "pkg::data: [];\npkg: [pkg::data];\n"), (dataIface, iface),
+                (rootIface, ""), (rootMain, body)]
+  let p := (readProgram (inputOf (.graph []) [[], ["data"]] files)).typed fixtureParams l3Fixture
+  let [d] := (p.view rootMain).decls | none
+  guard ((d.typingIn rootMod).uses.any fun u => u.role == .invariant && sliced body u.site == field)
+  return (mod5 p rootMod).map (·.rule)
+
+#guard lastInvariant "left" == some []
+#guard lastInvariant "right" == some ["MOD-5"]
+
+private def rowAccess (pub : Bool) (field : String) : Option (List String) := do
+  let iface := "public struct Pair { public left: u8; right: u8; } " ++
+    (if pub then "public " else "") ++ "fn check(x: &Pair) -> result: unit reads(x." ++ field ++ ") doc \"Reads.\";"
+  let files := [(graphFile, "pkg: [];\n"), (rootIface, iface)]
+  let p := (readProgram (inputOf (.graph []) [[]] files)).typed fixtureParams l3Fixture
+  let [_, d] := (p.view rootIface).decls | none
+  guard ((d.typingIn rootMod).uses.any fun u => u.role == .effectRow && sliced iface u.site == field)
+  return (mod14 fixtureParams p rootMod).map (·.rule)
+
+#guard rowAccess true "left" == some []
+#guard rowAccess true "right" == some ["MOD-14"]
+#guard rowAccess false "right" == some []
+
 end Kernel.Modules.Fixtures.ReadRecordsTesting
