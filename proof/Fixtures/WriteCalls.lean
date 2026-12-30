@@ -31,4 +31,24 @@ example {c : MemberCtx} {p : SPos} {entry : Bool} {kids : List Tree}
     (c.treeAccesses p (fuel+1) entry (.node "call" kids))[(ownCallEntries kids).length + i]? = some a :=
   callTree_at resolve source effect
 
+-- The declaration number and operand position determine the view ordinal.
+example {c : MemberCtx} {p : SPos} {kids : List Tree} {semi : Tok} {fn : String}
+    {before after : List SPos} {d : LinkedDecl} {name : String} {r : RowRegion}
+    {i j h : Nat} {arg : Tree} {q : Option ResolvedPlace} {label : Option String}
+    {mode : PassMode} {ty : Ty}
+    (positions : c.member.positions c.f = before ++ p :: after)
+    (stmt : c.stmt? p = some (.node "expr_stmt" [.node "call" kids, .leaf semi]))
+    (resolve : resolveCall c.prm c.src (.node "call" kids) = .external fn)
+    (inst : c.linkedAt? (.node "call" kids) = some d)
+    (decl : d.effects[i]? = some (true, name, r))
+    (names : ((linkedArgs d (.node "call" kids)).map (·.1)).Nodup)
+    (param : d.params[j]? = some (name, mode, ty))
+    (actual : (callArgs kids)[j]? = some (label, arg))
+    (operand : (c.referredPlaces p true arg)[h]? = some q) :
+    ∃ u, c.view.accesses[linkedIndex c p before kids d i h]? = some u ∧
+      u.place = (regionAccess c p .write (q.bind (c.selectedRegion r))).place ∧
+      u.own = (regionAccess c p .write (q.bind (c.selectedRegion r))).own ∧
+      u.defines = false ∧ u.use.writes = true :=
+  linkedView_at positions stmt resolve inst decl names param actual operand
+
 end WriteCalls
