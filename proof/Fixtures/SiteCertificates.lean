@@ -1068,3 +1068,16 @@ example (prm : RowParams) (src : Source) (s : SitePair) (side : Bool)
   exact SoloTable.later prm src s.f s.outer s.withheld first here different ordered present edge
 
 end SiteCertificates
+
+namespace SiteCertificates
+open Kernel
+
+/-- Starts are permitted on the rewritten path. Their arguments cannot
+keep a refused operation alive after the row has been withdrawn. -/
+example (prm : RowParams) (src : Source) (f : SourceFn) (path : List SoloMember) (m : SoloMember) :
+    let c := soloCode prm src f path
+    let more := m.refuses src f.name c (m.withheld src f.name c)
+    more.rows = [] ∧ more.calls = [] :=
+  SiteWithdrawal.stable_solo prm src f path m
+
+end SiteCertificates
