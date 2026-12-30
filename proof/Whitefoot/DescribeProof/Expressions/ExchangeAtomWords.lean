@@ -74,11 +74,11 @@ theorem atoms (keys : rd.key = prm.key src) (measures : rd.measure = measured? p
             rw [withAtom_move kids, withAtom_move (n := .node "atom" [.leaf o, p]) rfl]
           rw [same] at walk
           exact moved moves plain walk ⟨z, rfl⟩
-        · rename_i p _ _ kids
+        · rename_i p notLeaf _ noBorrow kids
           cases p with
-          | leaf token => exfalso; grind
+          | leaf token => exact (notLeaf token rfl).elim
           | node pr ps =>
-            have notBorrow : pr ≠ "borrow_expr" := by intro eq; subst pr; grind
+            have notBorrow : pr ≠ "borrow_expr" := by intro eq; subst pr; exact noBorrow ps rfl
             rw [measures] at made
             cases measure : measured? prm src (.node pr ps) with
             | none =>

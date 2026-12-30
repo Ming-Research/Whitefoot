@@ -99,4 +99,58 @@ theorem exchange_borrow_words {R : Reader} {program : SourceProgram} {rd : ActRe
       cases last
       exact words
 
+/-- Recover the moves of either operand from its own completed atom
+walk. A bare name reads the binding once. Only a borrow can consume
+bindings while locating the referent. -/
+theorem exchange_operand_words {R : Reader} {program : SourceProgram} {rd : ActReads (R.setting program)}
+    {Q : Type} {r : StrandReach} {prm : RowParams} {src : Source} {act : ActId}
+    {a : Tree} {fuel depth : Nat} {as : List (Act (R.setting program))} {at_ : PlaceAt}
+    {s t : Store} {es : List RowEvent} {h : Held}
+    (keys : rd.key = prm.key src) (measures : rd.measure = measured? prm src) (plain : r.redirect = [])
+    (atom : a.prod = "atom") (refers : referredPlace? a = some p)
+    (ordinary : runBorrow? p = none ∧ ∀ o, a = .node "atom" [.node "borrow_expr" [o, p]] →
+      measured? prm src p = none)
+    (made : placeActs rd name depth p = some (as, at_))
+    (walk : Walks (Q := Q) r s (withAtom prm src act rd.names fuel a) (.gives t es h)) :
+    ExchangeWords act s t as := by
+  obtain ⟨ks, rfl⟩ := RootTypes.node_of atom (by decide)
+  unfold referredPlace? at refers
+  split at refers
+  · next o target shape =>
+    have shape : ks = [.node "borrow_expr" [o, target]] := shape
+    subst ks
+    cases refers
+    exact exchange_borrow_words (o := o) keys measures plain rfl ordinary.1
+      (fun b eq => by rw [ordinary.2 o rfl] at eq; cases eq) made walk
+  · next base shape =>
+    have shape : ks = [.node "place" [base]] := shape
+    subst ks
+    cases refers
+    cases depth with
+    | zero => rw [placeActs] at made; cases made
+    | succ depth =>
+      obtain ⟨x, root, _, kids, scope, _⟩ := place_cases made
+      have first : base = .node "pbase" [.leaf x] := (List.cons.inj kids).1
+      subst base
+      have acts : as = [.read (name ++ " reference") root []] := by
+        cases depth <;> simp [placeActs, stepsActs, Tree.kids, scope, isReferentStep,
+          wordLeaf, hasNode, Tree.prod] at made
+        exact made.1.symm
+      subst as
+      have ok : execRow r (withAtom prm src act rd.names fuel
+          (.node "atom" [.node "place" [.node "pbase" [.leaf x]]]) (fun _ => .finish (.ret [])))
+          s [] = .ok t es (Control.ret (P := Q) []) := walk (fun _ => .finish (.ret [])) []
+      cases fuel with
+      | zero => rw [withAtom, execRow] at ok; cases ok
+      | succ fuel =>
+        rw [withAtom_place (ps := [.node "pbase" [.leaf x]]) rfl rfl] at ok
+        rcases withPlace_bound (prm := prm) (source := src) (act := act) (pr := "place")
+            (Q := Q) scope fuel with stop | go
+        · rw [stop] at ok; cases ok
+        · rw [go] at ok
+          obtain ⟨_, _, done⟩ := read_ran ok
+          cases done
+          exact ⟨Emptied.refl _, fun _ _ mem => by simp at mem⟩
+  · cases refers
+
 end Kernel.DescribeProof
