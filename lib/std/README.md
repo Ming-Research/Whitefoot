@@ -207,9 +207,9 @@ Makefile. Research experiments remain explicitly invoked outside that gate.
 
 ## Float and integer text
 
-[`std::float_text`](float_text/module.wfm) reads and writes `f64` and `i64` as
-decimal text in Whitefoot, over caller-owned byte windows; it allocates
-nothing and takes no host call. The interface records carry the contract of
+[`std::float_text`](float_text/module.wfm) reads decimal text as `f64` and
+writes `f64` and `i64` into caller-owned byte windows in Whitefoot. It uses
+no heap allocation or host calls. The interface records carry the contract of
 each operation. A write takes `destination`, `start` and `end` with
 `start <= end <= destination^.len`, writes only inside `[start, end)`, and
 returns the index after the last byte written, or `WriteTooSmall` carrying the
@@ -223,10 +223,8 @@ length the text needs, leaving the window unchanged.
 | `f64_shortest` | The fewest decimal digits that read back as the same `f64` (the nearest such digits, then the even one), or `NonFinite` for an infinity or NaN. |
 | `f64_significant` | The value correctly rounded to a given count (1 to 17) of significant digits. |
 
-The floating-point bodies are experimental source, with outstanding proof
-obligations and no completed CI validation. The
-[float-text witnesses](../../research/investigations/float-text/witnesses/)
-isolate the predicted proof gaps. The programs under
-`tests/programs/float_text` compare both returned values and formatted text
-against an exact-rational oracle; their full sweep retains 10,000 random bit
-patterns and the complete decimal grid required by the investigation.
+Both digit selectors return `Infinite(negative: ...)` for infinities and
+`NotANumber()` for every NaN. The caller chooses their spelling. For a finite
+value, pass the selected digits to `digits_write`. Use precision 17 for the
+shortest digits or the requested precision for significant digits. The
+layout step does not round the digits again.

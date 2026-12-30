@@ -1,8 +1,7 @@
 """Asks a real redis-server how it writes doubles and compares it with the models.
 
 Experiment E1 of DESIGN.md. Standard library only; raw RESP over a socket.
-Run with `python3 -I`; the temporary workflow `float-text-redis.yml` builds
-redis-server 7.2.16 and calls this driver against it.
+Run with `python3 -I` against a local redis-server 7.2.16.
 
     python3 -I redis_double_oracle.py --dry-run [--count N] [--out DIR]
         no server: prints the value sets, self-tests the RESP parser, and runs
