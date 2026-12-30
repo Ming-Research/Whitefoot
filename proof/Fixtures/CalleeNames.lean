@@ -1,6 +1,8 @@
 import Fixtures.SuppliedCallStates
 import Whitefoot.DescribeProof.CalleeNames
+import Whitefoot.DescribeProof.Executed
 import Whitefoot.OwnProofs.NodeAcceptance
+import Whitefoot.OwnProofs.WaitingKept
 import Whitefoot.ViewsProof.Arguments
 import Whitefoot.ViewsProof.Program
 
@@ -248,5 +250,101 @@ theorem described_supplied_has_no_node {R : Reader} {w : Witness R} {permits : H
     {env : Env} {start : EntryStart} {received : start.Formed} (h : DescribePremises w permits src env start received)
     {p : SourcePt} {fn : String} (marked : (R.layout src).supplied p = some fn) : w.nodeOf.node p = none :=
   supplied_has_no_node h.base.supplied rfl h.runs marked
+
+/-- Even without agreement of the static views, the shared premises exclude a
+running frame at any marked point of a race-free program. -/
+theorem described_excludes_running_supplied {R : Reader} {w : Witness R} {permits : HostPermits}
+    {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+    (h : DescribePremises w permits src env start received) (free : RaceFreeRuns (R.started src start received) env)
+    {m : Machine SourcePt} {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt}
+    (running : RunningFrame (R.started src start received) env m s st f) {fn : String}
+    (marked : (R.layout src).supplied f.point = some fn) : False := by
+  obtain ⟨_, _, _, _, steps, _⟩ := h.ownership.realizes free
+  obtain ⟨rest, frames⟩ := running.2.2.2.2.2
+  have untaken : NoneTaken m := h.memberFree.noneTaken running.1
+  rcases (steps m untaken s st f rest running frames).2 with ⟨_, _, node, _⟩ | ⟨_, _, _, ends⟩
+  · cases (described_supplied_has_no_node h marked).symm.trans node
+  · have own : f.readAct = f.act := h.memberFree.stack running.1 running.2.2.1 f (by
+      rw [frames]
+      exact List.mem_cons_self)
+    exact Realized.MemberFree.ends_apart ends own.symm
+
+-- Check the mark on a frame the run reaches, independently of the call target.
+#guard (placing 1).linked.any fun l =>
+  ((placing 1).run l).any fun m => (readyOf m).any fun x =>
+    (layoutOf l).supplied x.2.point == some "place_back#1"
+
+/-! ## What a waiting caller can still read (#2261) -/
+
+open WaitingKept in
+/-- A waiting caller needs only the saved references of written parameters
+from the activation above it. Its declaration may have no nodes. Changing
+the contents of the caller's window is allowed. -/
+theorem waits_of_saved {T : Type} [DecidableEq T] {s t : Store} {act upper : ActId}
+    {prog : OwnProgram T} {pr : Nat → Nat → Query T → Bool} {tc : TypeCells T} {fn r fa : Nat}
+    {dests : List Place} {b ba : Body T} {a : AState T} (body : prog[fn]? = some b)
+    (above : prog[fa]? = some ba) (state : (analyzeBody tc (pr fn) b).pass.ins[r]? = some (some a))
+    (same : SameMachine s t act)
+    (holders : ∀ z ∈ a.holders, z.invalid = none → t.root? (.binding act z.name) = s.root? (.binding act z.name))
+    (saved : ∀ e ∈ ba.row, e.cat = .writes →
+      t.root? (.binding upper (entryName e.path.param)) = s.root? (.binding upper (entryName e.path.param)))
+    (old : waitsHeld tc prog pr s fn r act fa upper dests = true) :
+    waitsHeld tc prog pr t fn r act fa upper dests = true := by
+  have narrow : ∀ part : Body T, (∀ e ∈ part.row, e ∈ ba.row) →
+      WritesNarrow (writeEntryPlaces s part upper) (writeEntryPlaces t part upper) := by
+    intro part sub q hq
+    obtain ⟨e, he, hw, mem⟩ := written_entry hq
+    rw [saved e (sub e he) hw] at mem
+    refine ⟨q, List.mem_flatMap.mpr ⟨e, he, ?_⟩, ov_covers_refl q⟩
+    simpa only [hw, beq_self_eq_true, ↓reduceIte] using mem
+  exact waits_same body above state same holders (narrow ba fun _ h => h)
+    (narrow (ba.structuralRow tc) fun _ h => (List.mem_filter.mp h).1) old
+
+-- The final row writes the caller's storage before the return control
+-- delivers its separate result. Both names of the parameter survive.
+#guard (placing 1).linked.any fun l =>
+  ((placing 1).run l).any fun m => m.strands.any fun st =>
+    match st.frames with
+    | [f, g] =>
+      let q := Place.binding g.act (binderName "w" [0])
+      let slot := q.below (Layout.slotPath 0)
+      let len := q.below [Layout.len]
+      f.point == suppliedPt 1 && f.dests.length == 1 && g.point.fn == "main" &&
+        match rowOf l m st.id f with
+        | some (.ok out es (.ret [.unit])) =>
+          ((RowEvent.accesses es).filter (·.writes)).map (·.place) == [slot, len] &&
+          m.store.get? len == some (.owned (.int 64 false 0)) &&
+          out.get? len == some (.owned (.int 64 false 1)) && out.get? slot == some (.owned (codeV 7)) &&
+          ["window", entryName "window"].all fun x =>
+            let p := Place.binding f.act x
+            (m.store.get? p).any fun h => h.targets == some [q] && out.get? p == some h
+        | _ => false
+    | _ => false
+
+/-- The private continuation already has a frame while end-of-life work
+is pending. Its name alone cannot tell that point from the call target. -/
+private def closePhases (p : Prog) : Option Bool := do
+  let l ← p.linked
+  let ms := p.run l
+  let name := "shared_close#1"
+  let lay := layoutOf l
+  let entry ← lay.entry name
+  let (s, f, dest) ← ms.findSome? fun m => m.strands.findSome? fun st =>
+    match st.frames, st.pending, st.resultTo with
+    | [f], [.endOfLife o (some r)], some d =>
+      if lay.supplied f.point == some name && r == resultPlace f.act &&
+          m.store.get? r == some (.owned (.agg false 0 .nil)) &&
+          m.store.get? ⟨.state o, []⟩ == some (.owned (codeV 5)) then some (st.id, f, d)
+      else none
+    | _, _, _ => none
+  let result := (Held.owned (codeV 5)).received
+  return !s.isEmpty && f.dests.isEmpty && entry != f.point && lay.supplied entry == some name &&
+    (ms.any fun m => (readyOf m).any fun (i, g) => i == s && g.act == f.act && g.point == entry) &&
+    (ms.any fun m => (readyOf m).any fun (i, g) =>
+      i == s && g.act == f.act && g.point == f.point && m.store.get? (resultPlace f.act) == some result) &&
+    (ms.any fun m => m.strands.any fun st => st.id == s && st.completed && st.result == some result) &&
+    ms.any fun m => m.store.get? dest == some result
+
+#guard (forms.find? (·.what == "a started close")).bind closePhases == some true
 
 end CalleeNames

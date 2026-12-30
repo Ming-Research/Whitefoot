@@ -127,9 +127,20 @@ theorem calleeRow (h : Holds c K) (entry : Bool) (name : String) (args : List (S
         · exact h.access p _ q false use
       · exact h.access p _ q false use
 
-theorem dependencyReads (h : Holds c K) (entry : Bool) (g : SourceFn) (args : List (String × Tree)) :
+theorem dependencyReads (h : Holds c K) (entry : Bool) (g : List String) (args : List (String × Tree)) :
     EachAccess K (c.dependencyReads p entry g args) :=
   map fun _ => h.plain _ rfl
+
+theorem linkedRow (h : Holds c K) (entry : Bool) (n : Tree) :
+    EachAccess K (c.linkedRow p entry n) := by
+  unfold MemberCtx.linkedRow
+  split
+  · exact unresolved h
+  · refine append (flatMap fun e _ => map fun q => ?_) (dependencyReads p h _ _ _)
+    have use : (if e.1 = true then Use.write else Use.read).cell? = none := by split <;> rfl
+    cases q with
+    | none => exact h.plain _ use
+    | some q => exact h.access p _ q false use
 
 theorem declares (h : Holds c K) (k : AccessKind) : EachAccess K (c.declares p k) := by
   unfold MemberCtx.declares
@@ -137,6 +148,23 @@ theorem declares (h : Holds c K) (k : AccessKind) : EachAccess K (c.declares p k
   · exact unplaced h k
   · refine map fun r => ?_
     exact h.access p (Kernel.footUse k) { place := ⟨.binding r, []⟩, ty := c.tys.lookup r } _ (footUse k)
+
+theorem dispatchTag (h : Holds c K) (entry : Bool) (kids : List Tree) : EachAccess K (c.dispatchTag p entry kids) := by
+  unfold MemberCtx.dispatchTag
+  split
+  · exact placeAccess p h entry .read _
+  · exact nil
+
+theorem armWrites (h : Holds c K) (n : Tree) : EachAccess K (c.armWrites p n) := by
+  unfold MemberCtx.armWrites
+  refine flatMap fun a _ => map fun b => ?_
+  exact h.access p .write _ false rfl
+
+private theorem branches {test : Prop} [Decidable test] {yes no : List (FootAccess SitePlace)}
+    (left : EachAccess K yes) (right : EachAccess K no) : EachAccess K (if test then yes else no) := by
+  split
+  · exact left
+  · exact right
 
 theorem treeAccesses (h : Holds c K) : ∀ (fuel : Nat) (entry : Bool) (t : Tree), EachAccess K (c.treeAccesses p fuel entry t)
   | 0, _, t => by
@@ -163,8 +191,12 @@ theorem treeAccesses (h : Holds c K) : ∀ (fuel : Nat) (entry : Bool) (t : Tree
       | with_reducible exact throughRead p h _
       | with_reducible exact borrowAccess p h _ _
       | with_reducible exact calleeRow p h _ _ _
+      | with_reducible exact linkedRow p h _ _
       | with_reducible exact dependencyReads p h _ _ _
       | with_reducible exact declares p h _
+      | with_reducible exact armWrites p h _
+      | with_reducible exact dispatchTag p h _ _
+      | with_reducible refine branches ?_ ?_
       | with_reducible refine append ?_ ?_
       | with_reducible refine kindsAt h fun k => ?_
       | split

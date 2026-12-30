@@ -319,6 +319,7 @@ theorem places_read : PlacesRead src prm reading := by
     (fun f hf => gives_of_givesB (List.all_eq_true.mp typingFacts.expressions f hf)) ?_ (fun _ _ _ => rfl) (by decide +kernel)
     (by decide +kernel) (by decide +kernel)
     (fun _ => ⟨fun _ => none, fun _ gone => (List.filterMap_eq_nil_iff.2 fun _ _ => rfl).symm⟩) (fun _ _ _ => rfl)
+    (fun _ _ => rfl)
   intro f hf x hx p hp b held steps base
   have h := List.all_eq_true.mp (List.all_eq_true.mp silent f hf) x hx
   unfold silentPlace at h
@@ -543,7 +544,7 @@ theorem count_refused {prm : RowParams} (word : prm.measure src len = some (.wor
   intro steps
   have count : _ ∧ _ ∧ _ ∧ ∀ how, prm.measure src len = some how →
       how ≠ .elements ∧ MeasureSelects setting paged MeasureCell.pageCount.name how := (selected (by decide +kernel) steps).2.2
-  obtain ⟨_, each⟩ := (count.2.2.2 _ word).2
+  obtain ⟨_, _, each⟩ := (count.2.2.2 _ word).2
   obtain ⟨z, stores, counts⟩ := each (value 5 8 0) (by decide +kernel)
   have five : (value 5 8 0).at? [Layout.len] = some (.int 64 false 5) := by decide +kernel
   have two : setting.measure paged "pages.len" (value 5 8 0) = some 2 := by decide +kernel
@@ -553,6 +554,49 @@ theorem count_refused {prm : RowParams} (word : prm.measure src len = some (.wor
     rfl
   have hz' : z = 2 := Option.some.inj (counts.symm.trans two)
   omega
+
+/-! ## The word a measure is read from -/
+
+/-- The length of a container is read from its first word. -/
+theorem length_word : MeasureSelects setting paged "len" (.word [Layout.len]) := by
+  refine ⟨by decide, by decide +kernel, fun w fits => ?_⟩
+  have fits : typed w paged = true := fits
+  unfold typed at fits
+  rw [ite_eq_left rfl, Bool.and_eq_true, Bool.and_eq_true] at fits
+  obtain ⟨n, hn⟩ := Option.isSome_iff_exists.1 fits.1.1
+  refine ⟨n, stored_word hn, ?_⟩
+  show (if paged = paged then
+      if ("len" == "len") = true then (stored w Layout.len).map Int.ofNat
+      else if ("len" == "cap") = true then (stored w Layout.cap).map Int.ofNat
+      else if ("len" == "head") = true then (stored w Layout.head).map Int.ofNat
+      else if ("len" == "pages.len") = true then
+        (stored w Layout.len).map fun n => Int.ofNat (pageCount (cells.pageSize paged) n)
+      else none
+    else none) = some (n : Int)
+  rw [ite_eq_left rfl, ite_eq_left (by decide), hn]
+  rfl
+
+/-- Changing only the path to the whole container loses the length word. -/
+theorem length_empty_refused : ¬ MeasureSelects setting paged "len" (.word []) :=
+  fun selects => selects.1 rfl
+
+/-- A setting that takes a whole number for its own length. -/
+def ownLength : StateSetting :=
+  { setting with
+    hasMeasure := fun (t : MT) m => decide (t = word) && m == "len"
+    measure := fun _ _ w => match w with
+      | .int 64 false z => some z
+      | _ => none }
+
+/-- At a `u64`, the empty path reads the value itself, which is the measure of
+that setting. -/
+theorem whole_read (z : Int) : ownLength.hasMeasure word "len" = true ∧
+    (Owned.int 64 false z).at? [] = some (.int 64 false z) ∧
+    ownLength.measure word "len" (.int 64 false z) = some z := ⟨by decide +kernel, rfl, rfl⟩
+
+/-- It is still no word of the value, as a place whose measure is read has the
+word below it. -/
+theorem whole_refused : ¬ MeasureSelects ownLength word "len" (.word []) := fun selects => selects.1 rfl
 
 /-! ## Altered types of a page -/
 

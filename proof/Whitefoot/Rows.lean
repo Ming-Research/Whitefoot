@@ -1,3 +1,4 @@
+import Whitefoot.Permission
 import Whitefoot.Constructs
 import Whitefoot.Forward
 import Whitefoot.Interpreter
@@ -6,6 +7,8 @@ import Whitefoot.Prelude.MapRows
 import Whitefoot.PointReading
 import Whitefoot.Interface.Deref
 import Whitefoot.Float
+import Whitefoot.StateSetting
+import Whitefoot.Types
 import Std.Data.HashMap
 
 /-!
@@ -75,6 +78,19 @@ def SourceFn.modes (f : SourceFn) : List (String × PassMode) :=
   f.params.map fun x =>
     (x, if f.rangeParams.contains x then .rangeRef else if f.refParams.contains x then .ref else .owned)
 
+/-- The selected declaration, keyed by the same instance name as the
+machine target. The operation table uses the original name. A region
+keeps its category even when a parameter is both read and written. -/
+structure LinkedDecl where
+  params : List (String × PassMode × Ty)
+  results : List Ty
+  waits : Bool
+  effects : List (Bool × String × RowRegion)
+  contract : Contract
+  operation : Option String
+  hostName : Option String := none
+  consts : List String := []
+
 /-- A source read from its derivation tree: its aliases, each a name and the
 path it stands for; its functions; each enum with its variants and their
 fields in declared order; each struct with its fields in declared order;
@@ -86,6 +102,7 @@ structure Source where
   enums : List (String × List (String × List String)) := []
   structs : List (String × List String) := []
   decls : List Tree := []
+  linked : List (String × LinkedDecl) := []
   deriving Inhabited
 
 /-- The bytes of the leaves among a node's children. -/
@@ -393,8 +410,15 @@ inductive KeyOffset where
   | set
   deriving DecidableEq, Repr
 
+structure ReadProgram.BoundaryGraph where
+  names : List String
+  edges : List (BNode × List BNode)
+  words : List Bool
+
 /-- What the later parts give the rows. -/
 structure RowParams where
+  boundaries : Option ReadProgram.BoundaryGraph := none
+  concrete : String → Bool := fun _ => false
   /-- Part L5, the operation table [OP-17]: the result of a row, named by its
   spelling or by the row a callee resolves to, at the type arguments a call
   writes and the operand values, or why its domain does not hold. -/
@@ -2437,7 +2461,8 @@ place and copying a read one, writes the binding of its nearest enclosing
 value initializer and takes that binding's successor [GIVE-1]. A statement
 conditional or match produces no value. A match evaluates its scrutinee
 once and enters the arm `selectArm` gives [GRAM-12]; through a reference it
-reads the value where it is and binds references to its payloads [OWN-13].
+reads the value where it is and binds references to its payloads [OWN-13]; a
+measure read through one is an integer, of which it copies the value [GRAM-12].
 A starting call
 evaluates its arguments and moves or copies each into the call [WAIT-3].
 A reference argument leaves that row undefined. The call starts a context
@@ -2559,7 +2584,9 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
     | _ => .outside "a scrutinee that is a reference its expression does not form"
   let matchOn : Tree → Row Q := fun e =>
     match scrutineeThrough? e with
-    | some p => withPlace prm src act scope fuel p fun q => .read q.place (dispatch (some q))
+    | some p =>
+      if (measured? prm src p).isSome then withExpr prm src act scope fuel (dispatchedExpr e) (dispatch none)
+      else withPlace prm src act scope fuel p fun q => .read q.place (dispatch (some q))
     | none => evalThen e (dispatch none)
   -- A return whose scopes owe a release holds its values in places of its
   -- own, ends the scopes with their releases, and then, at phase 4, takes

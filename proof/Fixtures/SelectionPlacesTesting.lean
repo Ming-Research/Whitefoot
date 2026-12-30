@@ -227,7 +227,8 @@ private def ending (src : Source) (ms : List (Machine SourcePt)) : String :=
   match ms.getLast? with
   | none => "no run"
   | some m => match m.ended with
-    | some h => shown (some h)
+    | some [h] => shown (some h)
+    | some hs => s!"{hs.length} results"
     | none => match stopsOf ({ source := src, params := rows } : SourceCode) {} m with
       | [(_, .stuck why)] => why
       | _ => "the run does not end"

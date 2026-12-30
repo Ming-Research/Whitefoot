@@ -119,7 +119,7 @@ private def ending (text : String) (picks : List Pick) (handles : List (String Ã
     (m.objects.length, (m.objects.filter (Â·.2.live)).length, SourceStatementsOnSeveral.statement m.trace.toList)
   let env := answering [(([], 0), statusV status)]
   match (link text picks handles env (typed := besideCancellations)).map fun l => Kernel.run l.code env 4000 with
-  | some (.ended h m) => (statusOf h, shown m)
+  | some (.ended h m) => (resultStatus h, shown m)
   | some (.stopped _ m) => (none, shown m)
   | _ => (none, 0, 0, [])
 

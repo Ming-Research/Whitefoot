@@ -850,8 +850,10 @@ last took the least time, or from one of main's history where it has none.
 `proof.yml` keeps each passed build of a run on main's ref, the engine's check
 before a merge included. `fast.yml` keeps its cold and wide builds, and of a
 failed one the modules it finished. Formal checks start only from builds of
-`proof.yml`. The repository's cache limit is 30 GB, raised from GitHub's free
-10 GB on 2026-12-23. It needs a budget for the space above 10 GB, since GitHub
+`proof.yml`. The repository's cache limit was 30 GB, raised from GitHub's free
+10 GB on 2026-12-23. See the
+[later increase](../lean-cache-size/README.md#the-limit-on-2026-12-29).
+It needs a budget for the space above 10 GB, since GitHub
 makes the cache read-only once the budget is spent. The organization's Actions
 budget is 5 USD a month and stops use beyond it. The policies in the sections above and below are the
 earlier ones.
