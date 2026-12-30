@@ -194,6 +194,24 @@ theorem entry_of (rows : rowsAgree bodies prog states vm = true) {fn j : Nat} {b
       rw [← List.prefix_iff_eq_take.mp whole, root, eroot]
     exact (congrArg (states (vm.name fn) (vm.node fn j)).resolve path).trans res
 
+/-- The row covers the known prefix of this very location. In particular,
+for a summary with an unknown descendant the entry stops at or before
+the anchor, independently of the later suffix chosen in an execution. -/
+theorem anchored_entry (rows : rowsAgree bodies prog states vm = true) {fn j : Nat} {b : Body T} {node : Node T}
+    (hb : bodies[fn]? = some b) (hn : b.nodes[j]? = some node) {f : Fn T K} {v : BodyView T} {n : Nat}
+    {o : OverlapAt T} (at' : NodeAt tc pr prog states vm fn j f v n o)
+    (hv : viewAt prog states vm fn j = some (f, v, n, o)) (eff2 : eff2Check prog f.boundary v = none)
+    {a : PathAccess} (ha : a ∈ nodeContributes prog v n) {x : String} (root : a.path.root = .refParam x)
+    (steps : o.stepwise a.path = true) {l : Loc T} (res : o.resolve a.path = some l) :
+    l.root = .refParam x ∧ l.known.hasDeref = false ∧
+    ∃ e ∈ b.row, e.path.param = x ∧ (a.write = true → e.cat = .writes) ∧
+      ∃ k ≤ (anchorSteps a.path.steps).length, e.path.place = l.known.take k := by
+  obtain ⟨e, he, param, cat, k, len, place⟩ := entry_of rows hb hn at' hv eff2 ha root
+  obtain ⟨lroot, resolved, known⟩ := stepwise_at steps res
+  have bound := Nat.le_trans len (static_anchor _)
+  exact ⟨lroot.trans root, resolved, e, he, param, cat, k, bound,
+    Loc.path.inj (Option.some.inj (place.symm.trans (known k bound)))⟩
+
 omit [TypeSys T] in
 /-- A location of chapter 7's is under an entry of the row, given the entry over the
 access's path. -/
@@ -324,13 +342,9 @@ theorem under_at (va : ViewsAgree tc pr bodies prog states vm) (accepts : Accept
     have direct : ∀ a ∈ nodeContributes prog v n, ∀ (w : Bool), (w = true → a.write = true) → ∀ l x,
         a.path.root = .refParam x → o.resolve a.path = some l → underEntry tc (pr fn j) b.row w l = true := by
       intro a ha w write l x root res
-      obtain ⟨e', he', param, cat, k, len, place⟩ := entry_of cl.rows hb hn at' hv eff2 ha root
-      obtain ⟨lroot, resolved, known⟩ := stepwise_at (stepwise a ha x root) res
-      have same := (known k (Nat.le_trans len (static_anchor _))).symm.trans place
-      have same : l.known.take k = e'.path.place := by
-        have := Option.some.inj same
-        exact Loc.path.inj this
-      exact under_of he' param (fun h => cat (write h)) (lroot.trans root) resolved same.symm
+      obtain ⟨lroot, resolved, e', he', param, cat, k, _, same⟩ :=
+        anchored_entry cl.rows hb hn at' hv eff2 ha root (stepwise a ha x root) res
+      exact under_of he' param (fun h => cat (write h)) lroot resolved same
     have accessed : ∀ a ∈ evAccesses oneRead (ctxAt tc (pr fn) b j) st 0 e ++
         e.guardAccesses oneRead (ctxAt tc (pr fn) b j) st,
         (a.kind == .read || a.locs.all Loc.notConstant) = true →
