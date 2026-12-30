@@ -1,3 +1,5 @@
+import Whitefoot.DescribeProof.WaysKept.CallActs
+import Whitefoot.DescribeProof.Forms.Eaten
 import Whitefoot.DescribeProof.Forms.Leaving
 import Whitefoot.DescribeProof.Forms.Returning.Later
 import Whitefoot.DescribeProof.Forms.Returning.Releasing
@@ -425,6 +427,38 @@ def returnRest (σ : StateSetting) (prm : RowParams) (fn : SourceFn) (pt : Sourc
       .write r [] .consumed s!"{pt.pos}.{pt.phase} {s!"{r} released"}"
   else []
 
+/-- The continuation has exactly the root names of the row's reading.
+Argument consumption and the call can both change their versions. -/
+theorem edge_has_root {R : Reader} {source : SourceProgram} {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt}
+    {initial S : State (R.setting source)} {cut : ArrivalAt (R.setting source)}
+    {inputs : SValuation → Prop} (accepts : R.Accepts source) (reads : R.Reads source)
+    (laws : StateLaws (R.setting source))
+    (state : R.stateAt source (SPt.of f.point) = some initial) (wf : initial.WellFormed = true)
+    (origin : EdgeFrom R source m prior s f S cut inputs) (x : String) :
+    FormsProof.HasRoot S x ↔ FormsProof.HasRoot initial x := by
+  cases origin with
+  | point _ _ found _ =>
+    cases Option.some.inj (state.symm.trans found)
+    exact Iff.rfl
+  | called q before after info st _ _ _ _ _ _ into found _ _ _ _ _ =>
+    have same := Option.some.inj (state.symm.trans found)
+    subst st
+    have args := WaysKept.call_operands reads into
+    obtain ⟨_, formed, call⟩ := call_transfer accepts reads into state
+    obtain ⟨_, _, ready, _, _⟩ := call_continues_of_reads accepts reads laws into state
+    constructor
+    · rintro ⟨r, mem, eq⟩
+      obtain ⟨y, old, name⟩ := caller_roots laws args.rootless ready call r mem
+      exact ⟨y, old, name.trans eq⟩
+    · rintro ⟨r, mem, eq⟩
+      obtain ⟨⟨y, ver⟩, kept, name⟩ := acts_roots laws wf formed args.operands.eating mem
+      have now : ((callContinuation (R.setting source) (initial.applyAll before) info).rootVer y).isSome = true := by
+        rw [ResultDeclaration.call_roots laws ready call]
+        exact ExitProof.lookup_isSome_of_mem kept
+      obtain ⟨z, lookup⟩ := Option.isSome_iff_exists.1 now
+      exact ⟨(y, z), StateProof.mem_of_lookup _ lookup, name.trans eq⟩
+
 /-- On the edge to phase 4 the machine ends the scope, but the state
 still names its roots. Every release is therefore owed. Start at the
 actual call continuation, after any acts constructing the error. -/
@@ -451,7 +485,8 @@ theorem deferred_consumptions {R : Reader} {source : SourceProgram} {env : Env} 
     (along : AlongFrom R source m prior s f S inputs (some cut) done a held)
     (before : ValidAs m s f.readAct prefix (S.applyAll done) a)
     {temps : List String} (compared : FormsProof.Beside f.readAct temps a.store u)
-    (absent : ¬ FormsProof.HasRoot (S.applyAll done) (hiddenName s!"ret{0}" f.point.pos))
+    (absent : ¬ FormsProof.HasRoot initial (hiddenName s!"ret{0}" f.point.pos))
+    (names : ∀ x, FormsProof.HasRoot (S.applyAll done) x ↔ x ∉ temps ∧ FormsProof.HasRoot S x)
     (places : ∀ r, a.place r = (R.reading source m prior s f).place r)
     (early : ∀ root, .leave root ∈ done → ∀ caller, (R.source source).fn? f.point.fn = some caller →
       ∀ pos, root ∉ rootsBefore caller pos)
@@ -462,16 +497,23 @@ theorem deferred_consumptions {R : Reader} {source : SourceProgram} {env : Env} 
     let aside := hiddenName s!"ret{0}" f.point.pos :: temps
     let acts := returnRest (R.setting source) (R.params source) fn f.point stmt 4
     d.acts = done ++ acts → FormsProof.OnEdge R source f S (done ++ acts) →
-    (∀ x ∈ scope, FormsProof.HasRoot (S.applyAll done) x) →
+    (∀ x ∈ scope, FormsProof.HasRoot initial x) →
     ((atomicAround fn.body f.point.pos).isSome = false → ∀ next,
       R.stateAt source (SPt.of ⟨fn.name, f.point.pos, 4, none⟩) = some next →
       ∀ x ∈ scope, (next.rootVer x).isSome = true) →
-    (∀ x ∈ temps, ¬ OpenName x ∧ ¬ FormsProof.HasRoot (S.applyAll done) x) →
+    (∀ x ∈ temps, ¬ OpenName x) →
     ∃ b out, ActsTaken (R.setting source) (S.applyAll done) acts a b held out ∧
       b.store = a.store.emptied (rel.map Prod.fst) ∧
       GoingFrom R source m prior s f S inputs (some cut) strand.reach d t events control
         (done ++ acts) scope [] [] aside b out := by
-  intro scope rel aside acts shape edge present stays away
+  intro scope rel aside acts shape edge inScope stays away
+  have atCut := edge_has_root h.accepts h.reads h.laws here.state here.wellFormed along.edgeFrom
+  have present : ∀ x ∈ scope, FormsProof.HasRoot (S.applyAll done) x := by
+    intro x hx
+    refine (names x).2 ⟨fun mem => away x mem ?_, (atCut x).2 (inScope x hx)⟩
+    simp only [scope, returnScope, List.nil_append] at hx
+    exact SourceNames.pointScope_plain (h.contexts.names.source _ here.mem)
+      f.point.pos f.point.phase x (List.mem_filter.1 hx).1
   have each := h.reads.places.releases
   have plain := here.reach_plain
   have own : ∀ x ∈ scope, referentBinding x = none := by
@@ -493,8 +535,8 @@ theorem deferred_consumptions {R : Reader} {source : SourceProgram} {env : Env} 
   have apart : ∀ x ∈ aside, ¬ OpenName x ∧ ¬ FormsProof.HasRoot (S.applyAll done) x := by
     intro x hx
     rcases List.mem_cons.1 hx with rfl | mem
-    · exact ⟨reserved, absent⟩
-    · exact away x mem
+    · exact ⟨reserved, fun has => absent ((atCut _).1 ((names _).1 has).2)⟩
+    · exact ⟨away x mem, fun has => ((names x).1 has).1 mem⟩
   let ctl := Control.scopeExit scope rel { f.point with phase := 4 }
   have outside : (atomicAround fn.body f.point.pos).isSome = false := by
     apply Bool.eq_false_iff.2

@@ -82,6 +82,56 @@ def failing (pos : SPos) (phase : Nat) (failure : Option (σ.Ty × Nat)) (v : St
         .construct s!"{pos}.0 {"failed"}" k [(.payload "Err" "error", s!"{pos}.{phase} {"error"}")] ty]
     | none => []
 
+/-- The temporary ends before constructing the outer error (#2124). -/
+theorem failed_roots {st : State σ} (laws : StateLaws σ) (wf : st.WellFormed = true) {o v ver site pay failed : String}
+    {pats : List ArmPattern} {i k : Nat} {path : SPath} {fields : List (SStep × String)} {ty : σ.Ty}
+    (formed : st.actsFormed [.arm v pats i site, .declare o o v ver, .read pay o path, .leave o,
+      .construct failed k fields ty] = true) (y : String) :
+    HasRoot (st.applyAll [.arm v pats i site, .declare o o v ver, .read pay o path, .leave o,
+      .construct failed k fields ty]) y ↔ y ≠ o ∧ HasRoot st y := by
+  unfold State.actsFormed at formed
+  obtain ⟨arms, formed⟩ := Bool.and_eq_true_iff.1 formed
+  unfold State.actsFormed at formed
+  obtain ⟨declares, formed⟩ := Bool.and_eq_true_iff.1 formed
+  unfold State.actsFormed at formed
+  obtain ⟨reads, formed⟩ := Bool.and_eq_true_iff.1 formed
+  have wf1 := (ValueActs.perform_wf transfersExtend laws wf arms).2
+  have wf2 := (ValueActs.perform_wf transfersExtend laws wf1 declares).2
+  have one : (st.perform (.arm v pats i site)).roots = st.roots := by
+    obtain ⟨facts, shape⟩ := (arm_addsFacts st v pats i site).shape
+    show (st.arm v pats i site).roots = _
+    rw [shape]
+  have three := (Extend.perform_quiet laws (Extend.wellFormed_iff.1 wf2) _ reads rfl).1.roots
+  have five : ∀ S : State σ, (S.perform (.construct failed k fields ty)).roots = S.roots := fun S =>
+    StateProof.addValue_roots _ _ _ _
+  have four : ∀ S : State σ, (S.perform (.leave o)).roots = S.roots.filter (·.1 != o) := fun _ => rfl
+  show HasRoot (((((st.perform (.arm v pats i site)).perform (.declare o o v ver)).perform (.read pay o path)).perform
+    (.leave o)).perform (.construct failed k fields ty)) y ↔ _
+  unfold HasRoot
+  rw [five, four, three]
+  constructor
+  · rintro ⟨r, mem, is⟩
+    obtain ⟨mem, ne⟩ := List.mem_filter.1 mem
+    have ne : r.1 ≠ o := bne_iff_ne.1 ne
+    rcases declare_roots _ _ _ _ _ r mem with new | old
+    · exact absurd new ne
+    · exact ⟨is ▸ ne, r, by rw [← one]; exact old, is⟩
+  · rintro ⟨ne, r, mem, is⟩
+    have before : r ∈ (st.perform (.arm v pats i site)).roots := by rw [one]; exact mem
+    obtain ⟨r', mem', is'⟩ := declare_keeps (y := o) (root := o) (x := v) (ver := ver) before
+    exact ⟨r', List.mem_filter.2 ⟨mem', bne_iff_ne.2 fun same => ne (is.symm.trans (is'.symm.trans same))⟩,
+      is'.trans is⟩
+
+/-- After error construction the outcome binding is the only deleted name. -/
+theorem failing_names {st : State σ} {result : σ.Ty} {tag : Nat} {v : String}
+    (laws : StateLaws σ) (wf : st.WellFormed = true)
+    (formed : st.actsFormed (failing pos 0 (some (result, tag)) v) = true) (x : String) :
+    HasRoot (st.applyAll (failing pos 0 (some (result, tag)) v)) x ↔
+      x ∉ [outcomeName pos] ∧ HasRoot st x := by
+  rw [List.mem_singleton]
+  unfold failing at formed ⊢
+  exact failed_roots laws wf formed x
+
 /-- The value a propagation returns: the failure it passes on. -/
 def failedExit (sp : SourceStateParams σ) (fn : SourceFn) (pos : SPos) : Option SymExit :=
   (failureOf sp fn).map fun (_, k) => { value := s!"{pos}.0 {"failed"}", info := .propagated k }
