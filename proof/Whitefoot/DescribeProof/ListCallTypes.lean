@@ -88,6 +88,30 @@ theorem held_decl {scope : List (String × String)} {move : PartMove}
   exact (kids.moved (n := withOperands (.node "expr" [.node "call" ck]) ops) written.prod
     (fun c h => by cases h; exact withOperands_one _ ops)).rows
 
+/-- Replacing operands by held names preserves the declaration. This
+also recovers the source type for the ordinary second row of a move. -/
+theorem moved_declaration {scope : List (String × String)} {stmt : Tree} {m : PartMove}
+    (moves : partMove? scope stmt = some m) (kids : RowKids e stmt) (written : RootTypes.Written e)
+    (decl : declaredCall? prm sp src caller ((rowExprs m.stmt).headD e) = some dc) :
+    ∃ d, declaredCall? prm sp src caller e = some d ∧ d.decl = dc.decl := by
+  obtain ⟨ops, rewritten, _, _, _, atoms, _⟩ := moved_written moves kids.rows written
+  have rows : rowExprs m.stmt = [withOperands e ops] := by
+    rw [rewritten]
+    refine (kids.moved (n := withOperands e ops) written.prod ?_).rows
+    intro c eq
+    rw [eq]
+    exact withOperands_one c ops
+  rw [rows] at decl
+  change declaredCall? prm sp src caller (withOperands e ops) = some dc at decl
+  obtain ⟨ck', call, _⟩ := declared_decl decl
+  obtain ⟨ck, original, rfl⟩ := withOperands_call written.prod atoms call
+  obtain ⟨ks, rfl⟩ := node_of written.prod (by decide)
+  obtain rfl : ks = [.node "call" ck] := original
+  have same := same_decl prm sp src caller ck ops
+  have mapped := same.symm.trans (congrArg (Option.map DeclaredCall.decl) decl)
+  obtain ⟨d, found, sameDecl⟩ := Option.map_eq_some_iff.1 mapped
+  exact ⟨d, found, sameDecl⟩
+
 /-- Recover the declaration needed to name a stage from its actual
 symbolic call, including when the machine reads a rewritten expression. -/
 theorem original_decl {scope : List (String × String)} {es : List Tree} {i : Nat}
@@ -103,25 +127,12 @@ theorem original_decl {scope : List (String × String)} {es : List Tree} {i : Na
     exact ⟨_, decl⟩
   | some m =>
     have kids : RowKids e (.node "return_stmt" [e]) := .returns _ (by simp [written.prod])
-    obtain ⟨ops, stmt, _, _, _, atoms, _⟩ := moved_written moves kids.rows written
-    have rows : rowExprs m.stmt = [withOperands e ops] := by
-      rw [stmt]
-      refine (kids.moved (n := withOperands e ops) written.prod ?_).rows
-      intro c eq
-      rw [eq]
-      exact withOperands_one c ops
     cases second with
     | false => simp [moves] at listed
     | true =>
-      simp [moves, rows] at listed
+      simp [moves] at listed
       subst value
-      obtain ⟨ck', call, _⟩ := declared_decl decl
-      obtain ⟨ck, original, rfl⟩ := withOperands_call written.prod atoms call
-      obtain ⟨ks, rfl⟩ := node_of written.prod (by decide)
-      obtain rfl : ks = [.node "call" ck] := original
-      have same := same_decl prm sp src caller ck ops
-      have mapped := same.symm.trans (congrArg (Option.map DeclaredCall.decl) decl)
-      obtain ⟨d, found, _⟩ := Option.map_eq_some_iff.1 mapped
+      obtain ⟨d, found, _⟩ := moved_declaration moves kids written decl
       exact ⟨d, found⟩
 
 open SourceNames MovedRows
