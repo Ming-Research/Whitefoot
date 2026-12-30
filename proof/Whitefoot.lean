@@ -359,6 +359,7 @@ import Whitefoot.ThirdCaseStatements
 import Whitefoot.Prelude.LinkedPoints
 import Whitefoot.Prelude.LinkedSites
 import Whitefoot.Prelude.LinkedLayout
+import Whitefoot.Prelude.LinkInputs
 import Whitefoot.SecondCaseState
 import Whitefoot.StateAnswers
 import Whitefoot.StateAcceptance
