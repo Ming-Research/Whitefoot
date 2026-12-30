@@ -598,6 +598,39 @@ def HostArgumentsAt {σ : StateSetting} (st : State σ) (info : CallInfo σ)
   HostValuesAgree params args ∧
   writes = (σ.rowWrites info.callee).flatMap (fun p => selectedBy params p.1)
 
+/-- Specialize the row proof at the caller before delivery. The
+argument valuation and the last event belong to that same row. -/
+theorem host_members_at (matchHost : HostReferencesMatch)
+    {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
+    {env : Env} {start : EntryStart} {received : start.Formed}
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    {m : Machine SourcePt} {prior earlier : List (Machine SourcePt)}
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (r : RowDone (Started SiteCode) SourcePt R.BodyTy)
+    (run : r.R = (w.realized src env start received).run)
+    (prefix_ : (r.m :: earlier) <:+ prior)
+    {dest : Place} {writes : List Place} (hc : HostPlaces.HostCall r dest writes)
+    {fn : HostFn} {args : List Owned} {waits : Bool} {next : SourcePt}
+    (ctl : r.ctl = .host fn args waits dest writes next)
+    {q : SPt} {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    {st : State (R.setting src)} {inputs out : SValuation → Prop} {a1 : ArrivalAt (R.setting src)}
+    (at_ : ArgumentsAt R src r.m earlier r.strand r.f q before info after st inputs a1 out)
+    (five : (SPt.of r.f.point).phase ≠ 5)
+    (given : ArgumentsGiven R src r.m r.strand r.f st before info (R.reading src r.m earlier r.strand r.f)
+      inputs r.store r.events (.host fn args waits dest writes next) a1 out)
+    {params : List (RootEntry (R.setting src).toRelSetting)}
+    (initial : HostArgumentsAt (st.applyAll before) info a1 out args writes params) :
+    HostReferencesIn params hc.hs := by
+  obtain ⟨⟨v, hv, cov, ret⟩, owned, written⟩ := initial
+  obtain ⟨_, _, name, _⟩ := given.2.2.2.2.2 v hv cov
+  have owed := (InPlaceCalls.continuation_given h.accepts h.reads at_.into five).2
+  exact matchHost R w permits src env start received h free r.m earlier (soFar_before so prefix_)
+    (so.before _ prefix_) r run rfl fn args waits dest writes next ctl hc.e hc.hs hc.last
+    (hc.passed fn args waits next ctl) st inputs before info a1 out at_.state
+    ⟨_, at_.traced, .inl rfl⟩ (EntryRows.owed_listed owed) at_.taken
+    (by rw [ctl]; exact given.2.2.2.2.1) v hv cov params ret name owned written
+
 /-- At the executed target, keep the entire operand list, including
 the old value for an update. A range of length zero still has a base. -/
 theorem ranges_at_target {R : Reader} {src : SourceProgram} {target : CallTarget}
@@ -609,8 +642,10 @@ theorem ranges_at_target {R : Reader} {src : SourceProgram} {target : CallTarget
     (ctx : info.ctx = d.ctx) (good : info.argumentsFormed st = true)
     (initial : HostArgumentsAt st info a out args writes params)
     {checked : List Held} (physical : CheckedOperands target args checked)
-    (order : HostReferencesAt params checked) :
-    ∀ e ∈ params, e.held.base.isSome = (sig.ranges.lookup e.name).isSome := by
+    (members : HostReferencesIn params checked)
+    (distinct : DifferentHostReferences checked → HostReferencesAt params checked) :
+    HostReferencesAt params checked ∧
+      ∀ e ∈ params, e.held.base.isSome = (sig.ranges.lookup e.name).isSome := by
   obtain ⟨hs, bindings, pass, owned, matches_⟩ := physical
   obtain ⟨_, _, _, ret⟩ := initial.1
   have listed := parameter_modes agree.formed (by rw [ctx]; exact agree.types) good ret
@@ -622,6 +657,8 @@ theorem ranges_at_target {R : Reader} {src : SourceProgram} {target : CallTarget
     unfold ownedInputs
     rw [List.filterMap_map]
     exact initial.2.1.trans owned.symm
+  have order := host_reference_order modes matches_ members distinct
+  refine ⟨order, ?_⟩
   have same := same_host_inputs modes values order matches_
   exact passed_ranges (bindings := bindings) agree (ret.1.trans (by rw [ctx])) (by rw [same]; exact pass)
 
@@ -678,9 +715,8 @@ theorem host_row_compared {R : Reader} {w : Witness R} {permits : HostPermits}
       r.st = strand → r.store = store → r.events = events → r.ctl = .host host args waits dest writes next →
       ∀ hc : HostPlaces.HostCall r dest writes, HostReferenceParameters w src hc.f hc.cb sig ∧
         CheckedOperands t args hc.hs ∧
-        ∀ last hs, r.node.evs.getLast? = some last →
-          hostPassed r.context (r.R.val r.m r.f) r.store r.f.act last args = some hs →
-          ∀ ps, HostArgumentsAt (st.applyAll before) info a1 out args writes ps → HostReferencesAt ps hs)
+        ∀ ps, HostArgumentsAt (st.applyAll before) info a1 out args writes ps →
+          HostReferencesIn ps hc.hs ∧ (DifferentHostReferences hc.hs → HostReferencesAt ps hc.hs))
     (read : letI := R.bodyTypes src
       ∀ caller calleeRow fn i f b site, AtNode (R.functions src) (w.realization src) g.point fn i f b →
       (b.node i).callSite? = some site → HostSelections caller calleeRow w src made g store fn i site sig params →
@@ -708,12 +744,20 @@ theorem host_row_compared {R : Reader} {w : Witness R} {permits : HostPermits}
     SharesKept.contextOf reach agreed running stack result atRow
   obtain ⟨hc⟩ := HostPlaces.host_call r (name := host) (args := args) (waits := waits)
     (dest := dest) (writes := writes) (n := next) rfl
-  obtain ⟨declared, physical, allOrder⟩ := indexed r rfl rfl rfl rfl rfl rfl rfl rfl hc
+  obtain ⟨declared, physical, evidence⟩ := indexed r rfl rfl rfl rfl rfl rfl rfl rfl hc
   have good := EntryRows.owed_formed h.accepts
     (InPlaceCalls.continuation_given h.accepts h.reads at_.into five).2 at_.state
-  have order := fun last hs lastAt given => allOrder last hs lastAt given params initial
-  have ranges := ranges_at_target agree ctx good initial physical
-    (order hc.e hc.hs hc.last (hc.passed host args waits next rfl))
+  have checked := fun ps (atArgs : HostArgumentsAt (st.applyAll before) info a1 out args writes ps) =>
+    ranges_at_target agree ctx good atArgs physical (evidence ps atArgs).1 (evidence ps atArgs).2
+  obtain ⟨ordered, ranges⟩ := checked params initial
+  have order : ∀ last hs, r.node.evs.getLast? = some last →
+      hostPassed r.context (r.R.val r.m r.f) r.store r.f.act last args = some hs →
+      HostReferencesAt params hs := by
+    intro last hs lastAt given
+    obtain rfl := Option.some.inj (lastAt.symm.trans hc.last)
+    have same := Option.some.inj (given.symm.trans (hc.passed host args waits next rfl))
+    rw [same]
+    exact ordered
   obtain ⟨targets, passed⟩ := host_passed agree agree.formed callee ctx good ret ranges initial.2.1 initial.2.2
   have same := arguments.2.2.2.2.1
   have captured := host_captures_at_row r current.toLandsAt rfl hc (fn := host) (waits := waits)
@@ -723,7 +767,7 @@ theorem host_row_compared {R : Reader} {w : Witness R} {permits : HostPermits}
     intro u hu cover
     obtain ⟨ps, otherRet, _, owned, places, _⟩ := arguments.2.2.2.2.2 u hu cover
     exact uniform_arguments agree.formed (by rw [ctx]; exact agree.types) good initial
-      (allOrder hc.e hc.hs hc.last (hc.passed host args waits next rfl))
+      (fun ps atArgs => (checked ps atArgs).1)
       ⟨⟨u, hu, cover, otherRet⟩, owned, places⟩ otherRet
   obtain ⟨fn, i, f, b, site, node, call, paths⟩ := host_node h r rfl hc (host := host) (args := args)
     (waits := waits) (next := next) rfl declared order
@@ -745,7 +789,7 @@ theorem host_row_compared {R : Reader} {w : Witness R} {permits : HostPermits}
     (actual := actual) (by rw [name]; exact lookup) regions.views.params regions.views.regions
   have sites : HostWriteSites w src made g store events (.host host args waits dest writes next) sig params :=
     ⟨r, dest, writes, hc, rfl, rfl, rfl, rfl, rfl, r.point, r.body, hc.body, declared,
-      order hc.e hc.hs hc.last (hc.passed host args waits next rfl), fn, i, f, b, site, node, call,
+      ordered, fn, i, f, b, site, node, call,
       name.trans agree.name.symm, paths, writtenAt⟩
   refine ⟨targets, passed, sites, captured, ?_, returned⟩
   exact compared_signature agree kind callee contract ctx clauses

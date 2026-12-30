@@ -508,9 +508,8 @@ theorem written_delivery {R : Reader} {src : SourceProgram} {env : Env} {start :
       r.st = strand → r.store = store → r.events = events → r.ctl = .host fn args waits dest writes next →
       ∀ hc : HostPlaces.HostCall r dest writes, HostReferenceParameters w src hc.f hc.cb sig ∧
         CheckedOperands target args hc.hs ∧
-        ∀ last hs, r.node.evs.getLast? = some last →
-          hostPassed r.context (r.R.val r.m r.f) r.store r.f.act last args = some hs →
-          ∀ ps, HostArgumentsAt (st.applyAll e.acts) c.info a1 out args writes ps → HostReferencesAt ps hs)
+        ∀ ps, HostArgumentsAt (st.applyAll e.acts) c.info a1 out args writes ps →
+          HostReferencesIn ps hc.hs ∧ (DifferentHostReferences hc.hs → HostReferencesAt ps hc.hs))
     (read : ∀ params, HostArgumentsAt (st.applyAll e.acts) c.info a1 out args writes params →
       letI := R.bodyTypes src
       ∀ callerRow calleeRow fn i f b site, AtNode (R.functions src) (w.realization src) g.point fn i f b →
