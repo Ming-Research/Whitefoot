@@ -1,3 +1,4 @@
+import Whitefoot.CallProof.ReturnOrigins
 import Fixtures.OverlapStates
 import Fixtures.ReadBodyRows
 import Whitefoot.ReadBodies.Launches
@@ -617,3 +618,66 @@ private def prefixChecks : Bool := Id.run do
   unless prefixChecks do throw (IO.userError "ordered prefix, claim, failure or capture mismatch")
 
 end OrderedSelection
+
+namespace OrderedReturnChecks
+open Kernel DescribeProof.Loop
+
+private def body : Body Unit := { locals := [("r", (), .ref)] }
+private def own : ActId := ([0], 0)
+private def outer : Place := Place.binding ([], 0) "a"
+private def selfMember : MemberAt := ⟨"main", [0], ([], 0), [], [], [], ["r", "r"]⟩
+private def held (es : List Place) : Held := .range outer.run es
+private def before (es : List Place) : Store :=
+  ({} : Store).setRoot (.binding own "r") (some (held es))
+
+private theorem classified (es : List Place) :
+    ReturnValue body (fun _ => some false) "r" (held es) :=
+  ⟨⟨(), rfl⟩, .elems outer.run es, rfl, rfl⟩
+
+example : ¬ ReturnValue body (fun _ => some true) "r" (held []) := by
+  rintro ⟨_, z, sel, kind⟩
+  obtain rfl := Option.some.inj sel
+  cases kind
+
+example (different : RunBase) (ne : different ≠ outer.run) :
+    (held []).sel? ≠ some (.elems different []) := by
+  intro eq
+  have same : Sel.elems outer.run [] = .elems different [] := Option.some.inj eq
+  exact ne (Sel.elems.inj same).1.symm
+
+variable (tc : TypeCells Unit)
+  (word : ∀ v, fitsTy tc tc.word v = true ↔ v.isInt 64 false = true)
+
+include word in
+example : fitsTy tc tc.word (.int 64 false (↑(2 ^ 64 : Nat))) ≠ true := by
+  intro fits
+  exact (Nat.lt_irrefl _) ((lengthWord word (2 ^ 64)).mp fits)
+
+include word in
+example : fitsTy tc tc.word (.int 64 false (↑(2 ^ 64 - 1 : Nat))) = true :=
+  (lengthWord word (2 ^ 64 - 1)).mpr (by decide)
+
+include word in
+private theorem repeated (es : List Place) (few : es.length < 2 ^ 64) :
+    RowAnswers tc {} (selfMember.handBackEach own ["r", "r"])
+      [some (.run false), some (.run false)] (before es) := by
+  refine handBackAnswers (b := body) (runs := fun _ => some false) (w := selfMember)
+    (own := own) (ns := ["r", "r"]) (t := before es) (r := {}) (tc := tc) rfl ?_
+  intro x mem v get
+  have eq : x = "r" := by simpa using mem
+  subst x
+  rw [before, Store.root?_setRoot_self] at get
+  cases get
+  exact (classified es).admits word few
+
+include word in
+example : RowAnswers tc {} (selfMember.handBackEach own ["r", "r"])
+    [some (.run false), some (.run false)] (before []) :=
+  repeated tc word [] (by decide)
+
+include word in
+example : RowAnswers tc {} (selfMember.handBackEach own ["r", "r"])
+    [some (.run false), some (.run false)] (before [outer]) :=
+  repeated tc word [outer] (by decide)
+
+end OrderedReturnChecks
