@@ -4,7 +4,7 @@ import Fixtures.CallValues
 import Fixtures.ChapterSetting
 import Fixtures.StatementStepsCorners
 import Whitefoot.StateJudgments
-import Whitefoot.Prelude.LinkedSites
+import Whitefoot.Prelude.LinkedLayout
 
 /-!
 # States over calls of library and host functions (#2023)
@@ -318,6 +318,26 @@ private def clearAtSource : Bool := Id.run do
     view.len == 0 && view.cap == 1 && next == resumePt 1
 
 #guard clearAtSource
+
+/-- An ordinary point keeps its site. A supplied name only labels
+rows that actually exist, even if the source fallback labels every point. -/
+private def layoutRows : Bool := Id.run do
+  let apps : List Prelude.Application := [
+    { id := "made", name := "array_filled", types := [u8], consts := [.lit 1] },
+    { id := "cell", name := "shared_new", types := [u8] }]
+  let some c := LinkedSites.ofSource (Inventory.of []) {} (CallForms.params [])
+    { aliases := [], fns := [] } apps [] | return false
+  let main : SourcePt := { fn := "main", pos := [] }
+  let layout := c.layout { site := fun _ => some ("main", 0), entry := fun _ => some main }
+  return layout.entry "main" == some main && layout.site main == some ("main", 0) &&
+    layout.entry "cell" == some (suppliedPt 1) && layout.entry "made" == some (suppliedPt 0) &&
+    layout.supplied (suppliedPt 0) == some "made" && layout.supplied (resumePt 0) == none &&
+    layout.supplied (suppliedPt 1) == some "cell" && layout.supplied (resumePt 1) == some "cell" &&
+    layout.site (suppliedPt 1) == none && layout.site (resumePt 1) == none &&
+    layout.supplied (suppliedPt 2) == none && layout.supplied { resumePt 1 with phase := 2 } == none &&
+    layout.supplied main == none
+
+#guard layoutRows
 
 /-- The constructors share their argument name. Only the selected
 definition determines the kind and the instance to resume. -/
