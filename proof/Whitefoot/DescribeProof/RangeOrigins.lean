@@ -98,19 +98,15 @@ theorem ranges_from (laws : StateLaws σ) {st : State σ} (w : WF st) {acts : Li
     obtain ⟨b, there, taken1, taken2⟩ := FormsProof.taken_split _ taken
     obtain ⟨c, mid, _, taken3⟩ := FormsProof.taken_split one taken1
     obtain ⟨d, after, step, rest'⟩ := FormsProof.taken_split [.slice ref len' parent mode' lo' hi' ty' e'] (ys := two) taken3
-    have some1 := taken_from rest' (taken_from taken2 some_)
-    cases step with
-    | cons _ _ _ _ _ _ _ _ _ nil_ =>
-      cases nil_
-      obtain ⟨_, _, _, _, _, _, took, _⟩ := some1
-      obtain ⟨_, _, at_, _⟩ := took
-      unfold sliceAt at at_
-      dsimp only at at_
-      split at at_
-      · next target _ _ _ h _ =>
-        rw [RootTypes.applyAll_append]
-        exact Option.isSome_iff_exists.2 ⟨target, Option.bind_eq_some_iff.2 ⟨ty', value, h⟩⟩
-      · cases at_
+    obtain ⟨_, _, _, _, _, took⟩ := one_covered step (taken_from rest' (taken_from taken2 some_))
+    obtain ⟨_, _, at_, _⟩ := took
+    unfold sliceAt at at_
+    dsimp only at at_
+    split at at_
+    · next target _ _ _ h _ =>
+      rw [RootTypes.applyAll_append]
+      exact Option.isSome_iff_exists.2 ⟨target, Option.bind_eq_some_iff.2 ⟨ty', value, h⟩⟩
+    · cases at_
 
 end Acts
 

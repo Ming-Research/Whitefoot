@@ -23,7 +23,8 @@ variable {R : Reader}
   block, so nothing is said of hidden slots.
 - `apart`: no root of a state reads under the state of an object that a
   strand executing or waiting there does not hold, so an atomic statement's
-  state gets a root of its own (`AtomicPlacement`).
+  state gets a store root no root of the state before the statement reads under
+  (`AtomicPlacement`).
 - `placed`: a root of the state at a ready strand's point that is placed in a
   binding of the activation the point is read in, or where the store holds a
   reference, is that whole binding, and has its name. So no two names of the
@@ -137,6 +138,6 @@ instance (m : Machine SourcePt) : Decidable (SiteFrames m) := by
 /-- Every machine of an execution in which no overlap site's permission is
 taken is one, after its members have run too (#2024). It is what a site adds to
 the proof of `OthersAndAtomic`. -/
-def SiteFramesStand : Prop := EveryDescribed fun _ _ _ _ m _ => SiteFrames m
+def SiteFramesStand : Prop := EverySited fun _ _ _ _ m _ => SiteFrames m
 
 end Kernel

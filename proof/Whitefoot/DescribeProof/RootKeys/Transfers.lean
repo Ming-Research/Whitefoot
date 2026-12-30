@@ -19,7 +19,7 @@ variable {σ : StateSetting} {F : KnownReferents.Fixes} {st T : State σ}
   {a b : ArrivalAt σ} {prior : SValuation → Prop}
 
 theorem entry (laws : StateLaws σ) (S : F.Sound) {sig : EntrySig σ}
-    (formed : sig.formed = true) (E : Enters F sig) (v : SValuation) :
+    (formed : sig.formed = true) (E : KnownReferents.Enters F sig) (v : SValuation) :
     Carries F (stateAtEntry σ sig) v := by
   obtain ⟨wf, g⟩ := good_entry laws formed E
   intro r R ver hr hv h content

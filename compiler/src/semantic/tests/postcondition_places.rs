@@ -19,6 +19,24 @@ fn bounds_outcomes(source: &[u8], function: &str) -> Vec<bool> {
         .collect()
 }
 
+#[test]
+fn an_atomic_invariant_can_read_the_current_referent() {
+    let current = br#"fn f(cell: &Shared<u32>, p: &u32) -> result: unit reads(cell), writes(p) waits {
+  atomic a = &cell^ {
+    invariant held: p^ == p^;
+    set a^ = p^;
+  }
+  set p^ = 1_u32;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+    assert_complete(current);
+}
+
 /// [REL-5] a relation reads its places and evaluates nothing, so the
 /// subscript of `rows^[i]` owes no bound at a return: the body's own
 /// subscript is the one [OP-4] obligation. The clause itself is formed where

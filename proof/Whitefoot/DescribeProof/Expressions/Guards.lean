@@ -68,12 +68,6 @@ theorem guard_not_borrowed (types : TypesRead source prm sp) (laws : StateLaws �
     rw [laws.truth_variants] at noVariants
     cases noVariants
 
-/-- The actual row on the right-hand side of `atomicHeader.test`. -/
-def guardResult : Held → Row Bool
-  | .owned (.agg false 1 .nil) => .finish (.goto true)
-  | .owned (.agg false 0 .nil) => .finish (.goto false)
-  | _ => .outside "a guard that is no Bool"
-
 private theorem at_guard (positions : GuardPositions source) (site : HeaderSite prm source pt)
     (fn_ : source.fn? pt.fn = some fn) {tree : Tree} {rd : ActReads σ} {fuel : Nat} {q : SPos} {w : Tree → Tree}
     (reads : (tree, rd, fuel, q, w) ∈ rowReads prm sp source fn pt)
@@ -115,8 +109,8 @@ private theorem test_end {W : (Held → Row Bool) → Row Bool} {objects : List 
     {st : State σ} {acts : List (Act σ)} {held : SValuation → Prop}
     {says : ArrivalAt σ → SValuation → Held → Prop} {fin fin' : WalkEnd Held}
     (walk : TestWalks objects a.store W fin) (other : TestWalks objects a.store W fin')
-    (taken : WalkTaken st acts a held (fun _ _ => True) says [] fin) :
-    WalkTaken st acts a held (fun _ _ => True) says [] fin' := by
+    (taken : WalkTaken st acts a held (fun _ a1 => a1 = a) says [] fin) :
+    WalkTaken st acts a held (fun _ a1 => a1 = a) says [] fin' := by
   have same := TestWalks.unique walk other
   cases fin <;> cases fin'
   · obtain ⟨rfl, rfl⟩ := same
@@ -128,7 +122,7 @@ private theorem test_end {W : (Held → Row Bool) → Row Bool} {objects : List 
     rw [← eq]
     exact taken
 
-theorem guards_taken (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
+theorem guards_taken (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm) (selections : SelectionForm)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
     (known : ReferentsKnown) (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys)
@@ -151,7 +145,7 @@ theorem guards_taken (places : PlacesStep) (forms : ReferencesForm) (entries : E
   let K := guardWalking (R := R) (src := src) (s := s) (prior := prior) (E := True) check good
   have given := at_reading (s := s) (f := f) covered formed typed ways selects refs known led keys others h free so
     K fn_ reads (.inr ⟨live, strand, callers, o, header, seen, next, found, idle, mode, frames⟩)
-    (fun edge => edge) (fun stands => ⟨[], GuardAt.valid stands⟩)
+    (fun edge => edge) (fun stands => ⟨[], GuardAt.valid stands⟩) (fun no => (no trivial).elim)
   have stands : GuardAt R src m s f (header.held o) check
       (withExpr (R.params src) (R.source src) f.readAct rd.names fuel g guardResult) st a :=
     ⟨⟨[], checked⟩, ⟨fun r _ => roots r, fun i _ _ => active i⟩, row.2.1⟩
@@ -159,7 +153,7 @@ theorem guards_taken (places : PlacesStep) (forms : ReferencesForm) (entries : E
     rw [List.append_nil]
     exact ⟨row.1, row.2.2⟩
   obtain ⟨actual, ran, taken⟩ := expression_taken (k := guardResult) (fuel := fuel) (later := []) (acc := []) given
-    (fun n => (operands_taken places forms entries given n).2) inside gives edge (given.namesPlaced row) stands
+    (fun n => (operands_taken places forms entries selections given n).2) inside gives edge (given.namesPlaced row) stands
     (fun borrow => (borrow plain).elim) (fun ck kids exchange => (noSwap ck kids exchange).elim)
   exact test_end (fin := actual) ran walk taken
 

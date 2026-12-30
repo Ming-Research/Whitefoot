@@ -120,6 +120,7 @@ theorem map_some_inj {α : Type} : ∀ {a b : List α}, a.map some = b.map some 
 theorem TypesRead.of_facts {src : Source} {prm : RowParams} {sp : SourceStateParams σ} {typeAt : Tree → Option σ.Ty}
     {rootTy : SourceFn → String → Option σ.Ty} {known : KnownRows σ}
     {pageTy : σ.Ty → Option σ.Ty} (facts : TypingFacts src prm sp typeAt rootTy known pageTy)
+    (keys : ∀ s, prm.key src s = none)
     (typed : ∀ k ∈ known, ∀ (ws : List Owned) (w : Owned),
       TypedAs σ k.2.1 ws → σ.apply k.1 ws = some w → σ.typed w k.2.2 = true)
     (handles : ∀ t u : σ.Ty, sp.stateOf t = some u → ∀ o, σ.typed (.handle o) t = true)
@@ -143,6 +144,10 @@ theorem TypesRead.of_facts {src : Source} {prm : RowParams} {sp : SourceStatePar
     simp only [Bool.and_eq_true, decide_eq_true_eq] at h
     obtain ⟨t, ht⟩ := Option.isSome_iff_exists.mp h.1
     exact ⟨t, ht, h.2.trans ht⟩
+  entries := by
+    intro f hf x hx p m set ty hp chosen
+    rw [entriesBorrow?_unkeyed keys] at chosen
+    cases chosen
   passed f hf := fixesB_iff.mp (List.all_eq_true.mp facts.passed f hf)
   rows := by
     intro f hf x hx r args ty ts ws w hr he hts operands applied
@@ -425,7 +430,7 @@ theorem word_one : mtTyped (.int 64 false 1) wordMT = true := by decide +kernel
 /-- The types the reading of the first case gives are its source's. -/
 theorem firstCaseTypes_read :
     TypesRead firstCaseSource firstCaseParams (stateParamsOf firstCaseParams firstCaseSource) := by
-  refine TypesRead.of_facts firstCaseTypingFacts firstRows_typed (fun _ _ h o => firstCaseStateOf_handles h o)
+  refine TypesRead.of_facts firstCaseTypingFacts (fun _ => rfl) firstRows_typed (fun _ _ h o => firstCaseStateOf_handles h o)
     (fun _ h => litTy_unit h) ?_ ?_
   · intro ty h
     rw [litTy_word (z := 1) h]
@@ -547,7 +552,7 @@ theorem secondCase_unit {ty : MT} (h : firstCaseLitTy .unit = some ty) : secondC
 /-- The types the reading of the second case gives are its source's. -/
 theorem secondCaseTypes_read :
     TypesRead secondCaseSource secondCaseParams (secondCaseStateParams secondCaseSource) := by
-  refine TypesRead.of_facts secondCaseTypingFacts secondRows_typed
+  refine TypesRead.of_facts secondCaseTypingFacts (fun _ => rfl) secondRows_typed
     (fun _ _ h => absurd h (by simp [secondCaseStateParams])) (fun _ h => secondCase_unit h) ?_ ?_
   · intro ty h
     rw [litTy_word (z := 1) h]

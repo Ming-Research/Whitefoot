@@ -15,4 +15,7 @@
   call. A changed order of ages would change what `accessible` and `RootBelow`
   say in merged statements, and a kind of root for the caller's storage would
   change every proof that takes a root by cases;
-- the entry has at most one result (`entryReturnsOne`);
+- the entry returns its results in declaration order. The build interprets
+  them [BUILD-1]. Each handle in the results counts toward the
+  [terminal balance](../S5-PREMISES/2017.md), including repeated occurrences
+  for one object.

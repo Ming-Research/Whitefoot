@@ -34,28 +34,34 @@ def StepKeepsArrival (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (
           R.SlotsHold src f (R.reading src m prior s f) inputs) ∧
         (R.StartedHold src (m0 :: before) s f0 inputs → R.StartedHold src (m :: prior) s f inputs)
 
-/-- What the steps that only an overlap site makes are of the activation that
-reached it, where its members run in order.
+/-- What the steps that begin and end an overlap site's members are of the
+activation that reached it, where its members run in order.
 
 - `launches`: the step that begins the members leaves that activation at the
   statement it was at, now its first member's.
-- `prepares`: so does the step that reads the values the members are given.
 - `returns`: a member's return leads from the point after its statement's call
   to the next member's statement, or, after the last, to the one the site goes
   on at, by what the statement's edge passes: the invariants, a loop's header
   and a join. -/
-structure SiteStepsTake (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart) (m : Machine SourcePt)
+structure SiteMembersTake (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop where
   launches : ∀ s f, Ready m s f → Reader.Launches (m :: prior) s f → StepKeepsArrival R src m prior s f
-  prepares : ∀ s f, Ready m s f → Reader.Prepares (m :: prior) s f → StepKeepsArrival R src m prior s f
   returns : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → ∀ p, R.lastPoint src prior s f = some p →
     p.returnsMember = true → R.ReachedFrom src m prior s f (SPt.of p)
 
+/-- `SiteMembersTake`, and of the step that reads the values the members are
+given (`prepares`) that it leaves the activation at the statement it was at too. -/
+structure SiteStepsTake (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart) (m : Machine SourcePt)
+    (prior : List (Machine SourcePt)) : Prop extends SiteMembersTake R src env start m prior where
+  prepares : ∀ s f, Ready m s f → Reader.Prepares (m :: prior) s f → StepKeepsArrival R src m prior s f
+
 /-- An overlap site's own steps, where the code is formed. A loop's back edge
 can leave the return of a site's last member, so the versions over it take
-`HeaderPartsFollow`. -/
+`HeaderPartsFollow`. The step that reads outer reference variables before a
+launch is not asked here: `prepares` is proved of executions that launch no
+site, and #2253 owes it of the others, with the members given such variables. -/
 def SiteStepsTaken : Prop :=
-  AcceptedCodeFormed → HeaderPartsFollow → EveryDescribed SiteStepsTake
+  AcceptedCodeFormed → HeaderPartsFollow → EverySited SiteMembersTake
 
 /-! ## Prefixes containing a machine outside `CallsOnly`
 
@@ -67,8 +73,8 @@ executions are described by is what the source's statements read of them
 The pieces above are not used of them. The arrivals there are of three kinds,
 each with a statement of its own: at a run's launch (`RunLaunchesTaken`,
 #2117), at a step of a counted loop that is a site (`LoopStepsTaken`, #2142), and every
-other (`MemberInnerSteps`, #2141). What the first takes of the steps before the
-launch is `LaunchNamesKept` (#2141). -/
+other (`MemberInnerSteps`, #2353). What the first takes of the steps before the
+launch is `LaunchNamesKept` (#2351). -/
 
 namespace Reader
 
@@ -146,7 +152,7 @@ end Reader
 reads is under the names of the members that run after the step what it was
 under those of the members before it (`Reader.NamesKept`).
 
-#2141 must compare the copies and the roots read here. A private input
+#2351 must compare the copies and the roots read here. A private input
 `%arg.r` can point to the reference variable `r` itself. Its owner must be
 tracked separately when establishing `MemberAt.sourceRow_asSource`'s condition
 on held values. -/
@@ -193,7 +199,7 @@ structure InnerSteps (R : Reader) (src : SourceProgram) (env : Env) (start : Ent
     stepStrand (R.code src) env m s = .stop (.stuck why) →
     stuckOwner why = some .operations → R.SiteReached src
 
-/-- The remaining steps of `EveryViewed` (#2141), including those after
+/-- The remaining steps of `EveryViewed` (#2353), including those after
 the preparatory read of a run consisting entirely of calls. -/
 def MemberInnerSteps : Prop := AcceptedCodeFormed → HeaderPartsFollow → EveryViewed InnerSteps
 

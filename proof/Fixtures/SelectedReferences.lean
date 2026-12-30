@@ -19,7 +19,7 @@ forms it and ends it on one edge (`blockEnd`), and there the wider one is false.
 
 The runs with references to a run of slots are in `SelectedRuns.lean`. What
 `LiveReference` asks of the reference that an act takes a part of
-(`Act.parent?`) is not decided: a part of an ended one counts as live here.
+(`Act.divides`) is not decided: a part of an ended one counts as live here.
 -/
 
 namespace SelectedReferences
@@ -125,7 +125,7 @@ def followRunWith (readParams : (tree : Tree) → SourceStateParams (tracedOf (t
             let arrivals := stepArrivals k.prev m
             factsFrom F k.records (withReturns code sym k arrivals) k.problems arrivals m :: ks
           | [] => []).reverse
-    let ended := (ks.getLast?.bind (·.prev.ended)).bind statusOf
+    let ended := (ks.getLast?.bind (·.prev.ended)).bind resultStatus
     if ended != some 0 then .error s!"the run ends with {ended}" else
     .ok { d := typeDeclsOf tree, prm, params := readParams tree, src, sym, carries := ks }
 

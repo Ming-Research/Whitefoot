@@ -146,7 +146,7 @@ theorem at_roots (types : CreationTypesAt m H) (roots : RootEvidence tc rootTy m
 omit [Code C P] in
 /-- Typed.roots supplies the registry for ordinary declared roots.
 The remaining shape includes the pending releases of the frame. -/
-theorem ordered_root [DecidableEq T] {R : Realized C P T} (typed : Typed R H m)
+theorem ordered_root [DecidableEq T] {R : SeqRun C P T} (typed : Typed R H m)
     {r : Root} {t : T} {v : Owned} (decl : TypedRoot R H m.strands r t)
     (objects : HandleObjects R.tc t) {holes : List Path} (shape : Retained R.tc t v holes) :
     HandleObjects R.tc t ∧ HandleTypes.Good R.tc H m.store r t ∧ ∃ ex, Retained R.tc t v ex :=
@@ -162,14 +162,14 @@ theorem handlesLie (first : CreationTypesAt (Machine.start c : Machine P) initia
 
 /-- For an ordered frame, obtain the carried occurrences from the
 existing row proof at the last event of the creating node. -/
-theorem ordered_creation [DecidableEq T] {R : Realized C P T} {s : StrandId}
+theorem ordered_creation [DecidableEq T] {R : SeqRun C P T} {s : StrandId}
     {st : Strand P} {f : Frame P} {u : Store} {es : List RowEvent} {k : ObjKind}
     {walk : Owned → List ObjId} {v : Owned} {d : Place} {next : P}
     {fn j : Nat} {b : Body T} {node : Node T} {x : String} {src : Src T} {t : T}
-    (types : CreationTypesAt m H) (rows : RowsKeepHandleTypesAt R m)
+    (types : CreationTypesAt m H) (rows : R.RowsKeepHandleTypesAt m)
     (plain : literalsWithoutHandles R.prog = true) (reach : R.Reached m)
     (run : R.AgreedRun m) (registry : HandleMoves.Registry m) (typed : Typed R H m)
-    (running : RunningFrame R.code R.env m s st f)
+    (running : R.Running m s st f)
     (res : R.result m st f = .ok u es (.create k walk v d next))
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
     (atNode : b.nodes[j]? = some node) (lastEvent : node.evs.getLast? = some (.share x src t)) :
