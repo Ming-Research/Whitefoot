@@ -865,6 +865,7 @@ import Whitefoot.OwnProofs.CaptureTransport
 import Whitefoot.OwnProofs.Continuing
 import Whitefoot.OwnProofs.TargetIdentities
 import Whitefoot.OwnProofs.CaptureTerminal
+import Whitefoot.OwnProofs.CaptureTerminalInput
 import Whitefoot.OwnProofs.SelectorIdentities
 import Whitefoot.OwnProofs.KeySetCalls
 import Whitefoot.OwnProofs.KeySetEdges
