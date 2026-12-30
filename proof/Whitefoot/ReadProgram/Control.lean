@@ -135,4 +135,39 @@ def Points.control (ps : Points) (r : RecordBody) (nodes : List (NodeView Ty))
   guard view.numbered
   return (view, written)
 
+/-- Follow the block entry and any leading invariants up to the first
+executable node. No choice of branch or execution step is allowed. -/
+inductive EntryPath (b : BodyView Ty) : Nat → Nat → Prop where
+  | here {j} : j < b.nodes.length → EntryPath b j j
+  | step {v w j} : b.nodes.length ≤ v → v < b.vertices → b.succ v = [w] →
+      EntryPath b w j → EntryPath b v j
+
+def firstExecution (b : BodyView Ty) : Nat → Nat → Option Nat
+  | 0, _ => none
+  | n+1, v =>
+    if v < b.nodes.length then some v
+    else if v < b.vertices then
+      match b.succ v with
+      | [w] => firstExecution b n w
+      | _ => none
+    else none
+
+theorem entryPath {b : BodyView Ty} {j : Nat}
+    (found : firstExecution b b.vertices b.entry = some j) : EntryPath b b.entry j := by
+  suffices ∀ n v, firstExecution b n v = some j → EntryPath b v j from this _ _ found
+  intro n
+  induction n with
+  | zero => intro v h; cases h
+  | succ n ih =>
+    intro v h
+    rw [firstExecution] at h
+    split at h
+    · cases h
+      exact .here (by assumption)
+    · split at h
+      · split at h
+        · exact .step (by omega) (by assumption) (by assumption) (ih _ h)
+        · cases h
+      · cases h
+
 end Kernel.ReadProgram

@@ -70,11 +70,31 @@ def Points.layout (ps : Points) (b : Built) (o : Outer) : PointLayout SourcePt :
 
 /-- All subnodes of a source point share its incoming symbolic state.
 The state answer judgment itself restricts which symbols are available. -/
-def Points.sourcePoint (ps : Points) (fn j : Nat) : Option SourcePt := do
-  let (name, some part) ← ps.bodies.parts[fn]? | none
-  guard (j < part.body.nodes.length)
-  let ((pos, phase), _) ← part.points.reverse.find? (fun p => p.2 ≤ j)
-  return { fn := name, pos, phase }
+def Points.sourcePoint (ps : Points) (fn j : Nat) : Option SourcePt :=
+  ps.code.sourceAtNode ps.bodies fn j
+
+theorem Points.same (ps : Points) {pt : SourcePt} {i j : Nat}
+    (node : ps.code.nodeOf ps.bodies pt = some (i,j)) :
+    (ps.sourcePoint i j).map SPt.of = some (SPt.of pt) := by
+  unfold SiteCode.nodeOf at node
+  obtain ⟨⟨a,b⟩,_,node⟩ := Option.bind_eq_some_iff.mp node
+  obtain ⟨back,h,node⟩ := Option.bind_eq_some_iff.mp node
+  obtain ⟨_,ok,node⟩ := Option.bind_eq_some_iff.mp node
+  cases node
+  change ps.code.sourceAtNode ps.bodies _ _ = some back at h
+  unfold guard at ok
+  split at ok
+  · rename_i eq
+    rw [sourcePoint, h]
+    exact congrArg some (beq_iff_eq.mp eq)
+  · cases ok
+
+/-- The actual lookup supplied to the answer reader. -/
+theorem Points.stateAt {A : Type} (ps : Points) (states : List (SPt × A)) {pt : SourcePt} {i j : Nat}
+    (node : ps.code.nodeOf ps.bodies pt = some (i,j)) :
+    ((ps.sourcePoint i j).bind fun p => states.lookup (SPt.of p)) = states.lookup (SPt.of pt) := by
+  obtain ⟨p,h,eq⟩ := Option.map_eq_some_iff.mp (ps.same node)
+  simp [h,eq]
 
 /-- A literal offset has no binding in Body.syms. Its value stays the
 same at later uses of the captured position, even across assignments. -/

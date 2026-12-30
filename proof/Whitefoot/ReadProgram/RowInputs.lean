@@ -1,7 +1,7 @@
 import Whitefoot.Forward
 import Whitefoot.OpTable
 import Whitefoot.ReadBodies.Types
-import Whitefoot.ReadProgram.Applications
+import Whitefoot.ReadProgram.BoundaryInputs
 
 /-!
 # What the rows ask of a program's types and names (GRAM-13, TYPE-6, OP-4)
@@ -169,7 +169,9 @@ def rowInputs (b : Built) (o : Outer) (sel : Selected) : RowParams :=
   let hosts := (b.callables.filter (!·.bodied)).map (·.name)
   let at_ (s : Tree) : Option StepRead := (startOf s).bind (sel.steps.lookup ·)
   Prelude.linkedParams
-    { operation := tableOperation
+    { boundaries := BoundaryGraph.read b o
+      concrete := fun fn => (b.callable? fn).any (fun c => concreteInstance c.inst)
+      operation := tableOperation
       callee := calleeAt hosts
       release := fun _ _ _ => []
       resultRelease := fun _ f => (b.resultTypes f.name).map (resultListWalk tc)
