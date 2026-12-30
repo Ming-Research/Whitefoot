@@ -478,6 +478,29 @@ theorem puts_readback : ∀ (ps : List Place) (vs : List Held) {a b : Store},
       have tail : q ∈ ps.drop vs.length := mem
       exact (kept q tail).trans (StateProof.get?_put_apart put (first q (List.mem_of_mem_drop tail)))
 
+/-- Two executions of the same prefix agree at every listed destination
+if they agreed there initially. The suffix may include a whole range. -/
+theorem puts_agree : ∀ (ps : List Place) (vs : List Held) {a b u v : Store},
+    Puts a (ps.zip vs) b → Puts u (ps.zip vs) v →
+    ps.Pairwise (fun p q => p.overlaps q = false) →
+    (∀ p ∈ ps, a.get? p = u.get? p) → ∀ p ∈ ps, b.get? p = v.get? p
+  | [], _, _, _, _, _, _, _, _, _, _, mem => absurd mem List.not_mem_nil
+  | _ :: _, [], _, _, _, _, one, two, _, same, _, mem => by
+    obtain rfl := one
+    obtain rfl := two
+    exact same _ mem
+  | p :: ps, x :: xs, _, _, _, _, one, two, apart, same, q, mem => by
+    rcases List.mem_cons.mp mem with eq | tail
+    · subst q
+      have here : (p, x) ∈ (p :: ps).zip (x :: xs) := List.mem_cons_self
+      exact ((puts_readback _ _ one apart).1 _ here).trans ((puts_readback _ _ two apart).1 _ here).symm
+    · obtain ⟨_, _, put, rest⟩ := one
+      obtain ⟨_, _, put', rest'⟩ := two
+      obtain ⟨first, later⟩ := List.pairwise_cons.mp apart
+      refine puts_agree ps xs rest rest' later (fun z hz => ?_) q tail
+      rw [StateProof.get?_put_apart put (first z hz), StateProof.get?_put_apart put' (first z hz)]
+      exact same z (List.mem_cons_of_mem _ hz)
+
 /-- A change of point with the same caller keeps the activation that
 supplies the frame's reads, including the base of a member. -/
 theorem readAct_after (g : Frame SourcePt) {next : SourcePt} (same : next.caller = g.point.caller) :

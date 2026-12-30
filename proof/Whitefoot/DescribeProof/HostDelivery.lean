@@ -1,3 +1,5 @@
+import Whitefoot.DescribeProof.WaysKept.HostTargets
+import Whitefoot.OwnProofs.OtherRoots
 import Whitefoot.DescribeProof.HostInputs
 import Whitefoot.DescribeProof.HostOutcome
 import Whitefoot.DescribeProof.BodyDelivery
@@ -68,6 +70,37 @@ theorem read_only_kept {ms earlier : List (Machine SourcePt)} {s : StrandId}
     simp [callPlaces, empty] at mem
 
 open StrandLocal
+
+/-- Every destination in the row, even one beyond a short answer, still
+holds the argument arrival's value when the host starts writing. -/
+theorem before_writes (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    {s : StrandId} {act : ActId} {made : Machine SourcePt} {earlier : List (Machine SourcePt)}
+    {g : Frame SourcePt} {strand : Strand SourcePt} {store initial before : Store}
+    {events : List RowEvent} {fn : HostFn} {args : List Owned} {waits : Bool}
+    {dest : Place} {writes : List Place} {next : SourcePt}
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) made)
+    (row : CallRow R src prior s act made earlier g strand store events (.host fn args waits dest writes next))
+    (initially : ArgumentStoresAgree initial store events (.host fn args waits dest writes next))
+    (kept : SameOn (Readable id s strand.holding) store before) :
+    ∀ p ∈ writes, initial.get? p = before.get? p ∧ ∃ v, initial.get? p = some (.owned v) := by
+  obtain ⟨live, x, found, _, idle, mode, rest, stack⟩ := id row.ready
+  have equal : x = strand := Option.some.inj (found.symm.trans row.running)
+  subst x
+  have real := (h.runsAt free reach).source
+  have run : RunningFrame (R.started src start received) env made s strand g :=
+    ⟨reach, live, row.running, idle, mode, rest, stack⟩
+  have ids := ExitHistory.frame_ids real live (List.mem_of_find?_eq_some row.running) g
+    (by rw [stack]; exact List.mem_cons_self)
+  intro p mem
+  have listed : p ∈ dest :: writes := List.mem_cons_of_mem _ mem
+  have read := OtherRoots.readable_of
+    (StackOrder.hostPlaces real (Realized.run_running.mpr run) row.row p listed)
+    (StateHeld.host_held atomicStackHolds real (Realized.run_running.mpr run) stack row.row p listed) ids
+  rw [ExitOthers.strand_id row.running] at read
+  have same := initially p (WaysKept.host_off_hole h free reach row mem)
+  obtain ⟨v, value⟩ := WaysKept.host_filled h free reach row mem
+  exact ⟨same.trans (get?_same kept (q := p) read).symm, v, same.trans value⟩
 
 theorem host_goes_on (h : DescribePremises w permits src env start received)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
