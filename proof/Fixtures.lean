@@ -576,6 +576,7 @@ import Fixtures.ProgramCallables
 import Fixtures.ProgramCalls
 import Fixtures.ProgramRows
 import Fixtures.ProgramStates
+import Fixtures.DeclarationReading
 import Fixtures.ProgramSource
 import Fixtures.ReadBodyUnread
 import Fixtures.ReadBodyWrites
