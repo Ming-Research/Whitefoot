@@ -416,7 +416,7 @@ private theorem Tracked.event_leaves (fixed : Fixed w r₀ v ts) (t : Tracked w 
     cases made
     exact ⟨binding, fun z named =>
       ⟨(t.made_host fixed reach live history calm found pending mode stack res hq).2 z named, fun no => by cases no⟩⟩
-  · obtain ⟨k, d, ws, p, u, mode, hq⟩ := waiting
+  · obtain ⟨k, d, ws, p, u, mode, hq, _⟩ := waiting
     rw [kind] at made
     cases made
     exact ⟨binding, fun z named => ⟨(t.hosts st found k d ws p u mode q hq).2 z named, fun no => by cases no⟩⟩
