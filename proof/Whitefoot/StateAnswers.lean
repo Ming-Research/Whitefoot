@@ -29,7 +29,7 @@ The translation reads a captured symbol through its binding only at
 the occurrence forming it in the node's first event. Earlier captures
 need their formation values, which `Body.syms` alone cannot recover.
 Later events need the intervening acts. These cases, symbols without a
-binding, variants and field steps have no translation. Part L6 answers
+binding and field steps have no translation. Part L6 answers
 `apart` through `rowApart`.
 
 A loop head's identity has no source name. A question that names one becomes
@@ -209,6 +209,20 @@ def pageCountObligation (σ : StateSetting) : Option Term → Option (Term × σ
     else none
   | _, _ => none
 
+/-- Read the name at the requested ordinal only if the relation's lookup
+maps it back to that ordinal. A place is read through the store. -/
+def variantObligation (σ : StateSetting) (k : Nat) : Option (Term × σ.Ty) → Option Obligation
+  | some (t, ty) =>
+    match σ.variants ty with
+    | some vs =>
+      match vs[k]? with
+      | some name =>
+        if t.isRow = false ∧ indexIn name vs = some k then some (.entails [] (.rel (.isV t false name)))
+        else none
+      | none => none
+    | none => none
+  | none => none
+
 -- spec OWN-7 18ea38e63dd9d22d
 -- spec OP-4 1c0cac0e07344a56
 /-- The obligation a question of chapter 7's judgments is at a node, over
@@ -221,8 +235,9 @@ for the result, with no sample `Owned` value. Otherwise the comparison reads
 the measure of the actual base. That a part of a page is filled has no
 obligation yet and is answered no, so a page reference ends at a call that may
 remove elements: the state has no term for a symbol or an extent captured
-before the node (`symTerm`), and #762 supplies them. A variant question and
-`apart` have no obligation here. Part L6's `rowApart` answers the latter. -/
+before the node (`symTerm`), and #762 supplies them. A variant question
+tests the named variant of the translated place. Part L6's `rowApart`
+answers `apart`. -/
 def Query.toObligation (b : Body T) (j : Nat) (st : State σ) : Query T → Option Obligation
   | .ne x y => cmpObligation .ne (symTerm b j st x) (symTerm b j st y)
   | .lt x y => cmpObligation .lt (symTerm b j st x) (symTerm b j st y)
@@ -231,7 +246,7 @@ def Query.toObligation (b : Body T) (j : Nat) (st : State σ) : Query T → Opti
   | .leLen i p => lenObligation σ .le (symTerm b j st i) (placeTerm b j st p)
   | .ltPageCount _ i p => pageCountObligation σ (symTerm b j st i) (placeTerm b j st p)
   | .pageFilled .. => none
-  | .variant .. => none
+  | .variant p k => variantObligation σ k (placeTerm b j st p)
   | .apart .. => none
 
 /-- The value of a state a captured symbol is: a loop head's identity as its

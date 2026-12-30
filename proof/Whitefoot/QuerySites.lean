@@ -31,7 +31,8 @@ def directBound (before : List (Ev T)) (e : Ev T) (q : Query T) : Bool :=
     let rebound := match p.root, p.steps with
       | .binding r, .deref :: _ => before.any fun prev => prev.boundRefs.contains r
       | _, _ => false
-    !rebound && !(boundedIn (fun r => decide (r ≠ q)) p)
+    let without := fun r => decide (r ≠ q)
+    !rebound && (!boundedIn without p || !variantsProved without p)
 
 /-- A written prefix by itself gives an entry bound only before writes. -/
 def beforeWrites (tc : TypeCells T) (pr : Nat → Query T → Bool) (b : Body T) (j : Nat)
@@ -80,6 +81,7 @@ structure Sites (tc : TypeCells T) (b : Body T) (j : Nat) (st : State σ)
   pageBase : ∀ tag i p, position (.ltPageCount tag i p) → Σ ty, Base tc b j st p ty
   pagePosition : ∀ tag i p h, windows p (pageBase tag i p h).1 (pageBase tag i p h).2
   pageCell : ∀ tag i p h, PageCell σ (pageBase tag i p h).1 tc tag
+  variantBase : ∀ p k, position (.variant p k) → Σ ty, Base tc b j st p ty
 
 variable {answers : Nat → Query T → Bool}
 
@@ -88,6 +90,7 @@ def Sites.listed (sites : Sites tc b j st answers) (q : Query T) : Prop :=
     match q with
     | .ne x y | .lt x y | .le x y => sites.offset x ∧ sites.offset y
     | .ltLen i _ | .leLen i _ | .ltPageCount _ i _ => sites.offset i
+    | .variant .. => True
     | _ => False
 
 /-- The physical reads of the row's listed operands at the node. -/
@@ -96,6 +99,42 @@ structure RowReads (sites : Sites tc b j st answers) (a : ArrivalAt σ) (act : A
   lengths : ∀ p ty base, sites.lengths p ty base → ∃ sel, Visit base a act val sel ∧ Extent σ ty a.store sel
   pages : ∀ p ty base, sites.windows p ty base → ∃ q w n, Visit base a act val (.one q) ∧
     StorageWord σ ty a.store q w n
+  variants : ∀ p k h, ∃ q w, Visit (sites.variantBase p k h).2 a act val (.one q) ∧
+    a.store.get? q = some (.owned w)
+
+/-- A positive tag test reads the aggregate at the visited place. The
+visit supplies the location and the store supplies the value independently
+of the ordinal the question asks for. -/
+theorem variantComparison (pt : AtPoint st a u) (formation : Formation b j st a act val)
+    (keys : KeyVals val v) {path : RPlace T} {ty : σ.Ty} {base : Base tc b j st path ty}
+    {q w k} (visit : Visit base a act val (.one q)) (get : a.store.get? q = some (.owned w))
+    {o : Obligation} (tr : variantObligation σ k (placeTerm b j st path) = some o) :
+    Checked st a u o ((Query.variant path k).holds tc v a.store act = true) := by
+  cases hp : placeTerm b j st path with
+  | none => simp [hp, variantObligation] at tr
+  | some pair =>
+    obtain ⟨t, ot⟩ := pair
+    obtain ⟨rfl, read, selected⟩ := Base.read pt.cover formation keys visit hp
+    cases hv : σ.variants ot with
+    | none => simp [hp, variantObligation, hv] at tr
+    | some vs =>
+      cases hn : vs[k]? with
+      | none => simp [hp, variantObligation, hv, hn] at tr
+      | some name =>
+        simp only [hp, variantObligation, hv, hn] at tr
+        split at tr
+        · next test =>
+          cases tr
+          obtain ⟨reads, sources⟩ := relationReads pt (.isV t false name)
+            ⟨read.operand.now, fun _ _ => trivial⟩ read.operand.rooted
+          refine ⟨reads, sources, fun holds => ?_⟩
+          obtain ⟨c, atTerm, loc⟩ := read.cursor
+          have tag := holds (by simp)
+          have value := loc.valueAt get
+          simp [Holds, evalRel, variantOperand, test.1, atTerm, value, holdsVariant, hv, test.2] at tag
+          cases w <;> simp [Owned.tag?] at tag
+          simpa [Query.holds, selected, get] using tag
+        · cases tr
 
 theorem checkedAt (pt : AtPoint st a u) {sites : Sites tc b j st answers} (row : RowReads sites a act val)
     {q : Query T} (listed : sites.listed q) {o : Obligation} (tr : q.toObligation b j st = some o)
@@ -135,6 +174,9 @@ theorem checkedAt (pt : AtPoint st a u) {sites : Sites tc b j st answers} (row :
     obtain ⟨q, w, n, visit, word⟩ := row.pages _ _ _ (sites.pagePosition tag i p pos)
     exact pageComparison pt row.formation keys (sites.typed i offsets)
       visit (sites.pageCell tag i p pos) word tr
+  | variant p k =>
+    obtain ⟨_, _, visit, get⟩ := row.variants p k pos
+    exact variantComparison pt row.formation keys visit get tr
   | _ => cases tr
 
 /-- Static provenance of the reader's affirmative obligation answers.

@@ -23,14 +23,19 @@ def base : RPlace String := ⟨.binding "xs", []⟩
 private def tagState := stateAtEntry StateCounter.cx
   (StateCounter.sigOf [("op", RelProbe.T.insn, false)] [.rel (.isV (.name "op") false "Branch")])
 
-private def tagBody : Body String := { params := [("op", "Insn", .own)], nodes := [] }
 private def tagPlace : RPlace String := ⟨.binding "op", []⟩
+private def payload : RPlace String := tagPlace.extend [.payload 1 0]
+private def tagBody : Body String :=
+  { params := [("op", "Insn", .own)], locals := [("r", "u64", .ref)],
+    nodes := [{ evs := [.formRef "r" payload], succ := [], back := none, counted := none }] }
 
 private def tagAnswer (k : Nat) : Bool :=
   prOfStates ObligationProblem.derives noHeads [tagBody] (fun _ _ => some tagState) 0 0 (.variant tagPlace k)
 
 #guard tagAnswer 1
 #guard !tagAnswer 0
+#guard variantsProved (prOfStates ObligationProblem.derives noHeads [tagBody]
+  (fun _ _ => some tagState) 0 0) payload
 #guard ((Query.variant tagPlace 3).toObligation tagBody 0 tagState).isNone
 #guard ((Query.variant { tagPlace with steps := [.index "Insn" 0] } 1).toObligation tagBody 0 tagState).isNone
 def page : RPlace String := ⟨.binding "xs", [.page "small" 0]⟩

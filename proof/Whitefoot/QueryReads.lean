@@ -122,14 +122,13 @@ structure AtPoint (st : State σ) (a : ArrivalAt σ) (u : SValuation) : Prop whe
   folds : ConstantsInStore σ.toRelSetting (a.frameOf st)
   selecting : Selecting st a u
 
-theorem comparisonReads (atPt : AtPoint st a u) (op : Cmp) {l t : Term}
-    (left : Operand st a l) (right : Operand st a t) :
-    let o := Obligation.entails [] (.rel (.cmp op l t))
+theorem relationReads (atPt : AtPoint st a u) (r : Rel)
+    (over : StatedOver (fun _ => True) (.rel r))
+    (rooted : StatedRooted (ReadName st a) (RefName st a) (.rel r)) :
+    let o := Obligation.entails [] (.rel r)
     frameReads σ (a.frameOf st) o.rootReads = true ∧ FrameSources σ st u (a.frameOf st) o.readUses := by
-  let g := Stated.rel (.cmp op l t)
-  have over : StatedOver (fun _ => True) g := ⟨⟨left.now, right.now⟩, fun _ _ => trivial⟩
-  have rooted : StatedRooted (ReadName st a) (RefName st a) g := ⟨left.rooted, right.rooted⟩
-  have facts := formed_uses over rooted (by intro c e; unfold g at e; cases e)
+  let g := Stated.rel r
+  have facts := formed_uses over rooted (by intro c e; cases e)
   have uses : UsesIn st [g] := by
     intro s hs
     obtain rfl := List.mem_singleton.mp hs
@@ -152,5 +151,11 @@ theorem comparisonReads (atPt : AtPoint st a u) (op : Cmp) {l t : Term}
   rw [frame_eq atPt.cover]
   refine ⟨goalReads st g reads, ?_⟩
   simpa [Obligation.readUses, g] using StateProof.frameSources_of_covers atPt.cover src
+
+theorem comparisonReads (atPt : AtPoint st a u) (op : Cmp) {l t : Term}
+    (left : Operand st a l) (right : Operand st a t) :
+    let o := Obligation.entails [] (.rel (.cmp op l t))
+    frameReads σ (a.frameOf st) o.rootReads = true ∧ FrameSources σ st u (a.frameOf st) o.readUses :=
+  relationReads atPt (.cmp op l t) ⟨⟨left.now, right.now⟩, fun _ _ => trivial⟩ ⟨left.rooted, right.rooted⟩
 
 end Kernel.ArrivalValues
