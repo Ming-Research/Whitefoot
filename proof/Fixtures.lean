@@ -533,6 +533,7 @@ import Fixtures.JoinHistories
 import Fixtures.BodyReturns
 import Fixtures.CapturedReturn
 import Fixtures.CapturedFootprint
+import Fixtures.ScopedCountExit
 import Fixtures.ArgumentStores
 import Fixtures.FunctionEnds
 import Fixtures.RowPrefixes
