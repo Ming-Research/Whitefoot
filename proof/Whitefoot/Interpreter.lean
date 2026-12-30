@@ -896,21 +896,24 @@ def Store.windowHolders (store : Store) (act : ActId) : List Root :=
 /-- Resolve parameters while the supplied activation and the original
 operands still exist. A moved owner has its own binding in that activation. -/
 def windowBoundary [Code C P] (c : C) (before after : Store) (st : Strand P)
-    (f : Frame P) (callers : List (Frame P)) (ctl : Control P) : Option WindowBoundary := do
-  let g :: _ := callers | none
-  match Code.windowEntry c f.point g.point with
-  | some (op, names, direct) =>
-    let operands ← names.mapM fun x => do
-      let p := st.reached (Place.binding f.act x)
-      if op == .freeEmpty then return p
-      let some (.ref q _) := before.get? p | none
-      return st.reached q
-    let changes := operands.filterMap after.windowExtent
-    return ⟨g.act, before.windowHolders g.act, some op, direct, operands, changes⟩
-  | none =>
-    let .ret _ := ctl | none
-    let changes ← st.windows.lookup g.act
-    return ⟨g.act, before.windowHolders g.act, none, false, [], changes⟩
+    (f : Frame P) (callers : List (Frame P)) (ctl : Control P) : Option WindowBoundary :=
+  match ctl with
+  | .ret .. | .scopeExit .. => do
+    let g :: _ := callers | none
+    match Code.windowEntry c f.point g.point with
+    | some (op, names, direct) =>
+      let operands ← names.mapM fun x => do
+        let p := st.reached (Place.binding f.act x)
+        if op == .freeEmpty then return p
+        let some (.ref q _) := before.get? p | none
+        return st.reached q
+      let changes := operands.filterMap after.windowExtent
+      return ⟨g.act, before.windowHolders g.act, some op, direct, operands, changes⟩
+    | none =>
+      let .ret _ := ctl | none
+      let changes ← st.windows.lookup g.act
+      return ⟨g.act, before.windowHolders g.act, none, false, [], changes⟩
+  | _ => none
 
 structure WindowStamp where
   boundary : Option WindowBoundary

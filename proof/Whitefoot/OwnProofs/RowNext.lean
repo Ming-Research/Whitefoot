@@ -70,6 +70,37 @@ theorem Machine.noteClaims_origins : ∀ (accs : List Access) (m : Machine P),
     rw [List.foldl_cons, ih]
     split <;> (try split) <;> rfl
 
+/-- The control receives the row's physical claims and its attributed events.
+For a row without a boundary this reduces to the ordinary row machine. -/
+def Machine.afterStampedRow (m : Machine P) (s : StrandId) (store : Store)
+    (evs : List RowEvent) (w : WindowStamp) : Machine P :=
+  match w.boundary with
+  | none => m.afterRow s store evs
+  | some _ => (({ m with store } : Machine P).emit s (w.kinds evs)).noteClaims (RowEvent.accesses evs)
+
+theorem Machine.afterStampedRow_eq (m : Machine P) (s : StrandId) (store : Store)
+    (evs : List RowEvent) (w : WindowStamp) :
+    m.afterStampedRow s store evs w =
+      (({ m with store } : Machine P).emit s (w.kinds evs)).noteClaims (RowEvent.accesses evs) := by
+  obtain ⟨boundary, waiting⟩ := w
+  cases boundary with
+  | some => rfl
+  | none =>
+    have same : (WindowStamp.mk none waiting).kind = RowEvent.toEvKind := by
+      funext e
+      cases e with
+      | refBind => rfl
+      | access a v =>
+        obtain ⟨kind, place, claim, update, deferred⟩ := a
+        cases kind <;> rfl
+    simp [Machine.afterStampedRow, Machine.afterRow, WindowStamp.kinds, same]
+
+theorem Machine.afterStampedRow_counts (m : Machine P) (s : StrandId) (store : Store)
+    (evs : List RowEvent) (w : WindowStamp) (o : StrandId) :
+    (m.afterStampedRow s store evs w).counts o = m.counts o := by
+  rw [Machine.afterStampedRow_eq]
+  simp only [Machine.counts, Machine.noteClaims_origins, Machine.emit_origins]
+
 /-- The machine just after a row keeps what each origin has used. -/
 theorem Machine.afterRow_counts (m : Machine P) (s : StrandId) (store : Store) (evs : List RowEvent)
     (o : StrandId) : (m.afterRow s store evs).counts o = m.counts o := by
@@ -240,12 +271,15 @@ variable {C P : Type} [Code C P]
 
 /-- A row step of a strand of a realized run that owes no step and runs rows:
 `stepBy` commits what `applyControl` makes of the machine just after the row
-(`Machine.afterRow`), the strand's step counted. -/
+(`Machine.afterStampedRow`), with the step counted and pending changes carried. -/
 theorem rowStep_of_stepFrom {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
     {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent} {ctl : Control P}
     (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
     (hfr : st.frames = f :: callers) (hres : R.result m st f = .ok store evs ctl) :
-    ∃ m'' e, applyControl R.env (m.afterRow s store evs) { st with steps := st.steps + 1, frames := f :: callers }
+    ∃ m'' e, applyControl R.env
+        (m.afterStampedRow s store evs (rowStamp R.code m.store store st f callers ctl))
+        (windowStrand { st with steps := st.steps + 1, frames := f :: callers } callers ctl
+          (windowBoundary R.code m.store store st f callers ctl))
         f callers ctl (RowEvent.accesses evs)
         (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) =
         .next m'' e ∧ m' = commit m'' e := by
@@ -269,7 +303,7 @@ theorem rowStep_of_stepFrom {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId
   unfold Realized.result at hres
   simp only [hfr, hres] at hss
   refine ⟨m'', e, ?_, hm'⟩
-  rw [← hid]
+  rw [← hid, Machine.afterStampedRow_eq]
   exact hss
 
 /-- A strand that runs rows and owes no step has a frame, whose row is
