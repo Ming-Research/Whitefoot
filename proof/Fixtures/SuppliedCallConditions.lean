@@ -1,3 +1,4 @@
+import Whitefoot.SourceRowsRealize
 import Whitefoot.DescribeProof.LibraryHistory
 import Whitefoot.DescribeProof.InstalledArguments
 import Whitefoot.DescribeProof.OrdinarySupply
@@ -92,6 +93,38 @@ example {u : Machine SourcePt} {past : List (Machine SourcePt)} {t : StrandId}
     args = values ∧ store = initial ∧ fn = name := by
   obtain ⟨_, _, _, _, _, bindings, stored, called, _⟩ := h.same_call k
   exact ⟨bindings, stored, called⟩
+
+end
+
+section
+variable {prm : RowParams} {src : Source} {caller : ActId} {scope : List (String × String)}
+  {fuel : Nat} {t : CallTarget} {as : List Tree} {next entry : SourcePt}
+  {r : StrandReach} {s u : Store} {events : List RowEvent} {args : List (String × Held)}
+  {m : Machine SourcePt} {a : ActId}
+
+example {dest : Place} (kind : t.kind = .supplied entry)
+    (ran : execRow r (targetRow (fun q _ => q) prm src caller scope fuel t as dest (some next))
+      s [] = .ok u events (.call entry args [dest] next))
+    (bound : DescribeProof.EntryRows.Bound m u a args) :
+    ∃ hs, hs.length = t.params.length ∧
+      execRow r (withAtoms prm src caller scope fuel as fun vs => .finish (.goto vs))
+        s [] = .ok u events (.goto hs) ∧
+      DescribeProof.EntryRows.installedArgs m.store a =
+        boundArgs t.referenceParams ((t.params.map Prod.fst).zip hs) := by
+  obtain ⟨hs, count, evaluated, _, control⟩ := targetRow_arguments kind ran
+  exact ⟨hs, count, evaluated, bound.installed.trans (Control.call.inj control).2.1⟩
+
+example {dest : Option Place} {walk : Option (Owned → List ObjId)} (kind : t.kind = .supplied entry)
+    (ran : execRow r (startTargetRow (fun q _ => q) prm src caller scope fuel t as dest (some next))
+      s [] = .ok u events (.start entry args dest next walk))
+    (bound : DescribeProof.EntryRows.Bound m u a args) :
+    ∃ hs, hs.length = t.params.length ∧
+      execRow r (withAtoms prm src caller scope fuel as fun vs => .finish (.goto vs))
+        s [] = .ok u events (.goto hs) ∧
+      DescribeProof.EntryRows.installedArgs m.store a =
+        boundArgs t.referenceParams ((t.params.map Prod.fst).zip hs) := by
+  obtain ⟨hs, count, evaluated, _, _, control⟩ := startTargetRow_arguments kind ran
+  exact ⟨hs, count, evaluated, bound.installed.trans (Control.start.inj control).2.1⟩
 
 end
 
