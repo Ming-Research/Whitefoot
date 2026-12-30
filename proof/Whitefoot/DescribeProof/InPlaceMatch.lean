@@ -1,3 +1,5 @@
+import Whitefoot.DescribeProof.Forms.ValueMatched
+import Whitefoot.DescribeProof.InPlacePropagation
 import Whitefoot.DescribeProof.Forms.AsideParts
 import Whitefoot.DescribeProof.Forms.ArmEdges
 import Whitefoot.DescribeProof.InPlaceTest
@@ -119,5 +121,121 @@ theorem selected_after_call {R : Reader} {source : SourceProgram} {m : Machine S
   obtain ⟨_, _, _, pattern, _, says, before, _⟩ := selected_says patterns fits selected
   have taken := taken_selected (site := site) wf pattern isVal typed value says before
   exact along.step taken fun _ => rfl
+
+/-- Recover the exact read prefix and declaration suffix from the
+selected edge. The row and the acts agree on the field table even
+when the pattern lists fields out of order. -/
+theorem operation_payloads {ty : σ.Ty} {w : Owned} {k : Nat} {arm : Tree}
+    {pats : List ArmPattern} {v : String} {hold drop steps : List (Act σ)}
+    {zs : List ((String × String) × Act σ × Act σ)} {roots : List String}
+    (arms : ArmsRead σ prm src (armsOf stmt) ty)
+    (patterns : (armsOf stmt).mapM (patternOf prm src) = some pats)
+    (fits : SelectsArm σ prm src (armsOf stmt) ty w)
+    (selected : selectArm prm src (armsOf stmt) w = .ok k)
+    (atArm : (armsOf stmt)[k]? = some arm)
+    (add : ArmAdds stmt pos (fun tag => s!"{pos}.{0} {tag}") [] v
+      (some (.value (scrutineeName pos) v)) pats arm k hold drop zs (steps, roots))
+    (bound : zs ≠ []) :
+    ∃ (t : Tok) rest tag fields names heap parts (xs : List (PartTaken σ)),
+      arm.kids = .leaf t :: rest ∧ prm.arm src arm = some (tag, fields) ∧
+      pats[k]? = some (.variant t.text) ∧ σ.variants ty = some names ∧
+      indexIn t.text names = some tag ∧ VariantRead σ ty t.text tag fields ∧
+      w = .agg heap tag parts ∧
+      steps = [.arm v pats k s!"{pos}.{0} {s!"arm {k}"}"] ++
+        [.declare (scrutineeName pos) (scrutineeName pos) v s!"{v} held"] ++ xs.map PartTaken.act ++
+        zs.map (·.2.2) ++ [.leave (scrutineeName pos)] ∧
+      (∀ y ∈ xs, ∃ field ∈ fields, y.step = .payload t.text field ∧
+        y.index = (fields.findIdx? (· == field)).getD 0 ∧
+        y.act = .read y.name (scrutineeName pos) [y.step]) ∧
+      ∀ z ∈ zs, z.2.2 = .declare z.1.2 (binderName z.1.2 (pos ++ [k]))
+        (armName pos k s!"payload {z.1.2}") (armName pos k s!"version {z.1.2}") := by
+  obtain ⟨a, _, found, atPat, patOf, says, _, known⟩ := selected_says patterns fits selected
+  have eq := Option.some.inj (found.symm.trans atArm)
+  subst a
+  obtain ⟨matched, t, rest, n, fields, names, tag, same, kids, row, read, member,
+    pattern, variants, index, tagged, holds, drops, each⟩ :=
+    add.payloads arms atArm atPat patOf says known bound
+  have value := Option.some.inj same
+  subst matched
+  have agrees := read.1
+  rw [variants, Option.bind_some, index] at agrees
+  have equal := Option.some.inj agrees
+  subst n
+  obtain ⟨heap, parts, rfl⟩ : ∃ heap parts, w = .agg heap tag parts := by
+    cases w with
+    | agg heap i parts => cases tagged; exact ⟨heap, parts, rfl⟩
+    | _ => cases tagged
+  let part : (String × String) × Act σ × Act σ → PartTaken σ := fun z =>
+    ⟨.payload t.text z.1.1, (fields.findIdx? (· == z.1.1)).getD 0,
+      armName pos k s!"payload {z.1.2}", z.2.1⟩
+  refine ⟨t, rest, tag, fields, names, heap, parts, zs.map part, kids, row, pattern, variants, index,
+    read, rfl, ?_, ?_, fun z mem => (each z mem).2⟩
+  · have walks := add.steps
+    dsimp only at walks
+    rw [walks, holds, drops, List.map_map]
+    simp [Matched.value, part, Function.comp_def]
+  · intro y mem
+    obtain ⟨z, there, rfl⟩ := List.mem_map.1 mem
+    exact ⟨z.1.1, member z there, rfl, rfl, (Option.some.inj (each z there).1).symm⟩
+
+/-- The ordered reads before the first binder on a consuming arm.
+The field index is looked up in the arm declaration even when the
+source lists its binders in a different order. -/
+theorem operation_arm_reads {R : Reader} {source : SourceProgram}
+    {w : Witness R} {permits : HostPermits} {env : Env} {start : EntryStart} {received : start.Formed}
+    {m : Machine SourcePt} {prior : List (Machine SourcePt)} {sid : StrandId} {f : Frame SourcePt}
+    {strand : Strand SourcePt} {initial : State (R.setting source)} {inputs args : SValuation → Prop}
+    {a : ArrivalAt (R.setting source)} {q : SPt} {before tail : List (Act (R.setting source))}
+    {info : CallInfo (R.setting source)} {entry : RootEntry (R.setting source).toRelSetting}
+    {own : List RowEvent} {next : Row SourcePt} {pats : List ArmPattern} {site variant : String}
+    {names fields : List String} {k tag n : Nat} {heap : Bool} {parts : Parts}
+    (h : DescribePremises w permits source env start received)
+    (known : CodeKnown R source) (plain : m.Plain)
+    (here : Here R source m prior sid f strand fn stmt initial inputs)
+    (others : OthersKeep R source env m prior) (writes : WritesTake R source env start m prior)
+    (xs : List (PartTaken (R.setting source)))
+    (pattern : pats[k]? = some (.variant variant))
+    (variants : (R.setting source).variants info.resultTy = some names)
+    (index : indexIn variant names = some tag)
+    (read : VariantRead (R.setting source) info.resultTy variant n fields)
+    (full : ∀ step i, StepsTo (R.setting source) info.resultTy (.agg heap tag parts) step i →
+      ∃ u, (partsOf (.agg heap tag parts))[i]? = some (some u))
+    (each : ∀ y ∈ xs, ∃ field ∈ fields, y.step = .payload variant field ∧
+      y.index = (fields.findIdx? (· == field)).getD 0 ∧
+      y.act = .read y.name (scrutineeName f.point.pos) [y.step])
+    (typed : ResultEntry (R.setting source) info entry) (held : entry.held = .owned (.agg heap tag parts)) :
+    let o := scrutineeName f.point.pos
+    let ver := s!"{info.result} held"
+    let acts : List (Act (R.setting source)) :=
+      [] ++ [.arm info.result pats k site] ++ [.declare o o info.result ver] ++ xs.map PartTaken.act
+    let b := { a with history := R.history source (m.afterRow sid a.store own).trace }
+    let S := callContinuation (R.setting source) (initial.applyAll before) info
+    let vs := FromCall (initial.applyAll before) info a b (.owned (.agg heap tag parts)) args
+    ArgumentsAt R source m prior sid f q before info (acts ++ tail) initial inputs a args →
+    EdgeFrom R source m prior sid f S b vs →
+    Stood R source m sid f S strand next own [] b →
+    ∃ d last, AlongFrom R source m prior sid f S vs (some b) acts d last ∧
+      d.place = b.place ∧
+      d.store = b.store.setRoot (.binding f.readAct o) (some (.owned (.agg heap tag parts))) ∧
+      Aside R source m sid f S own acts d o ver (.agg heap tag parts) info.resultTy ∧
+      ∀ y ∈ xs, ∃ u, (partsOf (.agg heap tag parts))[y.index]? = some (some u) ∧
+        ∀ v, last v → CoversUnder (R.setting source) (S.applyAll acts) d v →
+          contentIn (evalAll (R.setting source) v (S.applyAll acts)) ((S.applyAll acts).canon y.name) =
+            some (.owned u) ∧ ValueTyped (S.applyAll acts) v y.name := by
+  intro o ver acts b S vs at_ origin stood
+  have operands := (WaysKept.call_operands h.reads at_.into).operands
+  obtain ⟨wf, along, ty, content, fits, loc, spare⟩ :=
+    temporary_at_call (tmp := "%scrutinee") (by decide +kernel) h known plain here others at_
+      operands typed held origin stood
+  have edge : FormsProof.OnEdge R source f S acts := ⟨tail, after_listed at_⟩
+  refine outcome_parts_from (site := site) (ver := ver) (o := o) (done := [])
+    (fun _ on => on.formed_prefix h.accepts h.reads) h.laws wf writes here.ready here.at_ h.validity
+    xs edge along pattern ty variants index (fun v hv _ => content v hv) fits (binder_own _ _) loc spare
+    stood.valid full ?_
+  intro y mem
+  obtain ⟨field, member, step, ordinal, act⟩ := each y mem
+  refine ⟨⟨variant, field, step⟩, act, ?_⟩
+  rw [step, ordinal]
+  exact payload_step variants index read member
 
 end Kernel.DescribeProof.InPlaceCalls

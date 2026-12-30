@@ -29,6 +29,64 @@ theorem binds_apart {σ : StateSetting} {z : String} : ∀ (ys : List PartBindin
       exact apart y List.mem_cons_self
     · exact off r old
 
+/-- Resolve field names in the declaration's order. The binder list
+determines the read order, which need not be the declaration order. -/
+theorem payload_index {fields : List String} {field : String} (mem : field ∈ fields) :
+    ∃ i, fields.findIdx? (· == field) = some i := by
+  cases found : fields.findIdx? (· == field) with
+  | some i => exact ⟨i, rfl⟩
+  | none =>
+    have no := List.findIdx?_eq_none_iff.1 found _ mem
+    rw [BEq.rfl] at no
+    cases no
+
+theorem payload_step {σ : StateSetting} {ty : σ.Ty} {heap : Bool} {tag n : Nat}
+    {parts : Parts} {fields names : List String} {variant field : String}
+    (variants : σ.variants ty = some names) (index : indexIn variant names = some tag)
+    (read : VariantRead σ ty variant n fields) (mem : field ∈ fields) :
+    StepsTo σ ty (.agg heap tag parts) (.payload variant field) ((fields.findIdx? (· == field)).getD 0) := by
+  obtain ⟨i, at_⟩ := payload_index mem
+  refine ⟨?_, ?_⟩
+  · rw [variants]
+    exact index
+  · rw [at_]
+    exact read.2 i _ (named_at at_)
+
+/-- The binding arm selected by the row and its symbolic edge use the
+same variant and field table. This does not depend on where evaluation
+of the scrutinee began. -/
+theorem ArmAdds.payloads {σ : StateSetting} {prm : RowParams} {src : Source} {ty : σ.Ty}
+    {stmt arm : Tree} {pos : SPos} {nm : String → String} {v : String} {m : Option (Matched σ)}
+    {pats : List ArmPattern} {k : Nat} {hold drop : List (Act σ)} {zs : List ((String × String) × Act σ × Act σ)}
+    {added : List (Act σ) × List String} {w : Owned} {pat : ArmPattern}
+    (add : ArmAdds stmt pos nm [] v m pats arm k hold drop zs added)
+    (arms : ArmsRead σ prm src (armsOf stmt) ty) (atArm : (armsOf stmt)[k]? = some arm)
+    (atPat : pats[k]? = some pat) (patOf : patternOf prm src arm = some pat)
+    (says : PatternSays σ ty w true pat)
+    (known : ∀ name, pat = .variant name → ∃ x, prm.arm src arm = some x) (bare : zs ≠ []) :
+    ∃ (matched : Matched σ) (t : Tok) rest n fields names tag,
+      m = some matched ∧ arm.kids = .leaf t :: rest ∧ prm.arm src arm = some (n, fields) ∧
+      VariantRead σ ty t.text n fields ∧ (∀ z ∈ zs, z.1.1 ∈ fields) ∧
+      pats[k]? = some (.variant t.text) ∧ σ.variants ty = some names ∧
+      indexIn t.text names = some tag ∧ tagOf w = some tag ∧
+      hold = matched.hold ∧ drop = matched.drop ∧
+      ∀ z ∈ zs, BindsPayload matched (fun name => nm s!"arm {k} {name}") (pos ++ [k]) t.text z := by
+  obtain ⟨m', t', rest_, isMatched, kids', isHold, isDrop, each⟩ := add.binds bare
+  obtain ⟨t1, rest1, tag', fields, kids, upper, arm_, variant, names⟩ :=
+    arms.entered (List.mem_of_getElem? atArm) patOf known (by rw [add.binders]; intro nil; exact bare (List.map_eq_nil_iff.1 nil))
+  cases kids.symm.trans kids'
+  have isVariant : pat = .variant t'.text := by
+    unfold patternOf at patOf
+    rw [kids] at patOf
+    simp only [upper, BEq.rfl, ↓reduceIte, Option.some.injEq] at patOf
+    exact patOf.symm
+  rw [isVariant] at says atPat
+  obtain ⟨variantNames, i, tg, variants, index_, tagged, is⟩ := says
+  obtain rfl := eq_of_beq is
+  exact ⟨m', t', _, tag', fields, variantNames, _, isMatched, kids, arm_, variant,
+    fun z mem => names z.1 (by rw [add.binders]; exact List.mem_map_of_mem mem),
+    atPat, variants, index_, tagged, isHold, isDrop, each⟩
+
 section Dispatch
 
 variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
@@ -194,18 +252,9 @@ theorem value_dispatched
     · rw [List.map_nil, List.append_nil (done ++ [said])] at mem
       exact mem
   -- The arm binds: the value has the variant the arm names.
-  obtain ⟨m', t', rest_, isMatched, kids', isHold, isDrop, each⟩ := add.binds bare
-  obtain ⟨t1, rest1, tag', fields, kids, upper, arm_, variant, names⟩ :=
-    arms.entered (List.mem_of_getElem? atArm) patOf known (by rw [add.binders]; intro nil; exact bare (List.map_eq_nil_iff.1 nil))
-  cases kids.symm.trans kids'
-  have isVariant : pat = .variant t'.text := by
-    unfold patternOf at patOf
-    rw [kids] at patOf
-    simp only [upper, BEq.rfl, ↓reduceIte, Option.some.injEq] at patOf
-    exact patOf.symm
-  rw [isVariant] at says atPat
-  obtain ⟨variantNames, i, tg, variants, index_, tagged, is⟩ := says
-  obtain rfl := eq_of_beq is
+  obtain ⟨m', t', rest_, tag', fields, variantNames, tg, isMatched, kids, arm_, variant,
+      memberField, pattern, variants, index_, tagged, isHold, isDrop, each⟩ :=
+    add.payloads arms atArm atPat patOf says known bare
   have isValue : m' = .value (scrutineeName pos) v := by
     rcases binds m' isMatched with is | none_
     · exact is
@@ -218,15 +267,6 @@ theorem value_dispatched
       cases tagged
       exact ⟨heap, parts, rfl⟩
     | _ => cases tagged
-  obtain ⟨_, payloads⟩ := variant
-  have index : ∀ z ∈ zs, ∃ i, fields.findIdx? (· == z.1.1) = some i := by
-    intro z mem
-    cases found : fields.findIdx? (· == z.1.1) with
-    | some i => exact ⟨i, rfl⟩
-    | none =>
-      have no := List.findIdx?_eq_none_iff.1 found _ (names z.1 (by rw [add.binders]; exact List.mem_map_of_mem mem))
-      rw [BEq.rfl] at no
-      cases no
   obtain ⟨payName, isPay⟩ : ∃ payName : (String × String) × Act (R.setting src) × Act (R.setting src) → String,
       payName = fun z => nm s!"arm {k} {s!"payload {z.1.2}"}" := ⟨_, rfl⟩
   obtain ⟨verName, isVer⟩ : ∃ verName : (String × String) × Act (R.setting src) × Act (R.setting src) → String,
@@ -286,36 +326,26 @@ theorem value_dispatched
   have at_ : a.place (scrutineeName pos) = some (Place.binding f.readAct (scrutineeName pos)) :=
     (places0 _).trans (reading_place (binder_own _ _))
   -- The acts put the value into their own binding.
-  have edgeH := edgeD.before.before
-  rw [isSaid, isHolds] at edgeH
-  obtain ⟨b, out, along1, placed, store, past, _, own, now, typed1⟩ := outcome_held row.atReads history edgeH along
-    atPat typed variants index_ value whole (binder_own _ _) at_ (spares (by rw [tagged]; exact Option.some_ne_none _)) valid
-  rw [← isSaid, ← isHolds] at along1 own now typed1
-  have asideB : Aside R src m s f st0 acc (done ++ [said] ++ [holds_]) b (scrutineeName pos) s!"{v} held"
-      (.agg heap tg parts) ty := {
-    at_ := by rw [placed]; exact at_
-    root := by rw [store]; exact Store.root?_setRoot_self _ _ _
-    own, now
-    typed := typed1
-    valid := valid_of_trace history past f.readAct _ }
-  -- They read the payloads there.
-  obtain ⟨last, takenX, aside2, values⟩ := aside_parts row.atReads (full _ _ _ rfl) (zs.map part) along1 edgeD.before asideB
-    fun y mem => by
-      obtain ⟨z, there, eq⟩ := List.mem_map.1 mem
-      rw [← eq, isPart]
-      dsimp only
-      refine ⟨⟨_, _, rfl⟩, (readOf z there).1, ?_, ?_⟩
-      · rw [variants]
-        exact index_
-      · obtain ⟨j, at_⟩ := index z there
-        rw [at_]
-        exact payloads j _ (named_at at_)
+  have edgeX := edgeD.before
+  rw [isSaid, isHolds] at edgeX
+  obtain ⟨b, last, alongX, placed, store, aside2, values⟩ :=
+    outcome_parts_from (fun _ on => by
+      obtain ⟨after, there⟩ := on
+      exact row.formed _ after there) row.laws row.wellFormed row.writes row.ready row.at_ history
+      (zs.map part) edgeX along pattern typed variants index_ value whole (binder_own _ _) at_
+      (spares (by rw [tagged]; exact Option.some_ne_none _)) valid (full _ _ _ rfl)
+      fun y mem => by
+        obtain ⟨z, there, eq⟩ := List.mem_map.1 mem
+        rw [← eq, isPart]
+        dsimp only
+        exact ⟨⟨_, _, rfl⟩, (readOf z there).1, payload_step variants index_ variant (memberField z there)⟩
+  rw [← isSaid, ← isHolds] at alongX aside2 values
   -- The row writes the binders, each with the payload of its field.
   have written_ : armWrites (R.params src) (R.source src) f.readAct pos k (some arm) none (.agg heap tg parts) =
       (zs.map binder).map (PartBinding.write f.readAct) := by
     rw [armWrites_held kids arm_, add.binders, List.filterMap_map, List.map_map]
     refine filterMap_map fun z mem => ?_
-    obtain ⟨i, at_⟩ := index z mem
+    obtain ⟨i, at_⟩ := payload_index (memberField z mem)
     obtain ⟨u, has, _⟩ := values _ (List.mem_map_of_mem mem)
     have index1 : (part z).index = (fields.findIdx? (· == z.1.1)).getD 0 := by rw [isPart]
     rw [index1, at_, Option.getD_some] at has
@@ -344,11 +374,11 @@ theorem value_dispatched
     intro z mem
     rcases List.mem_cons.1 mem with rfl | mem
     · refine .inr fun h got => ?_
-      rw [asideB.root] at got
+      rw [aside2.root] at got
       cases got
       rfl
     · exact .inl (away z mem)
-  refine does_binds_beside row.atReads (aside := scrutineeName pos :: aside) (zs.map binder) (along1.step takenX fun _ => rfl) edgeD
+  refine does_binds_beside row.atReads (aside := scrutineeName pos :: aside) (zs.map binder) alongX edgeD
     (fun r => (congrFun placed r).trans (places0 r)) (fun y mem => ?_) (fun y mem => ?_) path ?_ vacant aside2.valid
     fun c final t' acc' along2 places2 _ beside2 valid2 kept => ?_
   · obtain ⟨z, there, eq⟩ := List.mem_map.1 mem

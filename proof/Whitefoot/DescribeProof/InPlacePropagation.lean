@@ -987,9 +987,10 @@ theorem propagation_return_ends (h : DescribePremises w permits source env start
   exact propagated_ends h covered formed known free so plain described walks others here row passes phase kind
     form noValue passed item binds atRow read (startRow.trans shape)
 
-/-- Both propagation branches read the same result node at the operation
+/-- The temporary holds the result at the operation
 cut. No later write or release enters its validity history. -/
-theorem outcome_at_call (h : DescribePremises w permits source env start received)
+theorem temporary_at_call {tmp : String} (reserved : tmp ∈ temporaryStarts)
+    (h : DescribePremises w permits source env start received)
     (known : CodeKnown R source) (plain : m.Plain)
     (here : Here R source m prior sid f strand fn stmt initial inputs)
     (others : OthersKeep R source env m prior)
@@ -999,7 +1000,7 @@ theorem outcome_at_call (h : DescribePremises w permits source env start receive
     let b := { a with history := R.history source (m.afterRow sid a.store own).trace }
     let S := callContinuation (R.setting source) (initial.applyAll before) info
     let vs := FromCall (initial.applyAll before) info a b (.owned r) args
-    let o := outcomeName f.point.pos
+    let o := binderName tmp f.point.pos
     EdgeFrom R source m prior sid f S b vs →
     Stood R source m sid f S strand next own [] b →
     S.WellFormed = true ∧ AlongFrom R source m prior sid f S vs (some b) [] b vs ∧
@@ -1013,7 +1014,7 @@ theorem outcome_at_call (h : DescribePremises w permits source env start receive
   obtain ⟨canon, ty⟩ := ResultDeclaration.result_type h.laws wf formed
   refine ⟨good, after_call origin at_.place, ?_, ?_, ?_,
     operation_spares h known plain here others at_ operands stood.path
-      (name := "%outcome") (by decide +kernel) f.point.pos⟩
+      reserved f.point.pos⟩
   · unfold S
     rw [canon, ty]
   · intro v from_
@@ -1051,7 +1052,7 @@ theorem operation_failure (h : DescribePremises w permits source env start recei
         ((S.applyAll acts).canon s!"{f.point.pos}.0 {"failed"}") = some (.owned failed) := by
   intro b S vs acts origin stood
   obtain ⟨wf, along, ty, content, fits, loc, spare⟩ :=
-    outcome_at_call h known plain here others at_ operands typed held origin stood
+    temporary_at_call (tmp := "%outcome") (by decide +kernel) h known plain here others at_ operands typed held origin stood
   obtain ⟨_, _, _, _, _, _, _, variants, shape, index, field, part, result, err, _, value, packed⟩ :=
     decoded_failure read decoded
   have same := selected.symm.trans (failureOf_some (sp := R.stateParams source) (fn := fn) result err)
@@ -1091,7 +1092,7 @@ theorem operation_success (h : DescribePremises w permits source env start recei
     Does strand.reach Post True (.write dest (.owned value) next) b.store own := by
   intro b S vs dest o origin stood rest
   obtain ⟨wf, along, ty, content, fits, loc, spare⟩ :=
-    outcome_at_call h known plain here others at_ operands typed held origin stood
+    temporary_at_call (tmp := "%outcome") (by decide +kernel) h known plain here others at_ operands typed held origin stood
   obtain ⟨_, _, _, _, variants, shape, index, field, part⟩ := decoded_success read decoded
   obtain ⟨⟨i, el⟩, found, rfl⟩ := Option.map_eq_some_iff.1 field
   subst r
