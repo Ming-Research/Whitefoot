@@ -26,6 +26,33 @@ theorem RowPrefix.same_cut {P : Type} {r : StrandReach} {start row row' : Row P}
   simp only [Row.beforeAccess, execRow, RowResult.ok.injEq] at eq
   exact ⟨eq.1, eq.2.1⟩
 
+/-- Of two cuts of one row, the one with no more accesses is a prefix of the
+other's records. -/
+theorem RowPrefix.prefix_of_le {P : Type} {r : StrandReach} {start row row' : Row P}
+    {initial s s' : Store} {es es' : List RowEvent} (point : P)
+    (h : RowPrefix r start initial row s es) (h' : RowPrefix r start initial row' s' es')
+    (le : (RowEvent.accesses es).length ≤ (RowEvent.accesses es').length) : es <+: es' := by
+  revert le
+  induction h' with
+  | entry =>
+    intro le
+    have zero : (RowEvent.accesses es).length = (RowEvent.accesses ([] : List RowEvent)).length :=
+      Nat.le_antisymm le (by simp [RowEvent.accesses])
+    have same := (RowPrefix.same_cut point h .entry zero).2
+    subst same
+    exact List.prefix_refl _
+  | @step row₁ s₁ acc a added next t path step ih =>
+    intro le
+    have count : (RowEvent.accesses (acc ++ added)).length = (RowEvent.accesses acc).length + 1 := by
+      have one := step.one_access
+      unfold RowEvent.accesses at one ⊢
+      rw [List.filterMap_append, one, List.length_append, List.length_singleton]
+    by_cases eq : (RowEvent.accesses es).length = (RowEvent.accesses (acc ++ added)).length
+    · have same := (RowPrefix.same_cut point h (.step path step) eq).2
+      subst same
+      exact List.prefix_refl _
+    · exact (ih (by omega)).trans (List.prefix_append acc added)
+
 private theorem advance_count {P : Type} {r : StrandReach} {row next : Row P}
     {s t : Store} {a : Access} {added : List RowEvent} (prior : List RowEvent)
     (step : RowAdvance r row s a added next t) :

@@ -71,33 +71,6 @@ theorem RowRun.output_user (d : RowRun C P Ty) {g : Holder Ty} (mem : g ∈ d.ou
     rw [(d.capturePositions d.node.evs).2.2.1, ← d.output_after]
     exact mem)
 
-/-- Of two cuts of one row, the one with no more accesses is a prefix of the
-other's records. -/
-theorem RowPrefix.prefix_of_le {r : StrandReach} {start row row' : Row P}
-    {initial s s' : Store} {es es' : List RowEvent} (point : P)
-    (h : RowPrefix r start initial row s es) (h' : RowPrefix r start initial row' s' es')
-    (le : (RowEvent.accesses es).length ≤ (RowEvent.accesses es').length) : es <+: es' := by
-  revert le
-  induction h' with
-  | entry =>
-    intro le
-    have zero : (RowEvent.accesses es).length = (RowEvent.accesses ([] : List RowEvent)).length :=
-      Nat.le_antisymm le (by simp [RowEvent.accesses])
-    have same := (RowPrefix.same_cut point h .entry zero).2
-    subst same
-    exact List.prefix_refl _
-  | @step row₁ s₁ acc a added next t path step ih =>
-    intro le
-    have count : (RowEvent.accesses (acc ++ added)).length = (RowEvent.accesses acc).length + 1 := by
-      have one := step.one_access
-      unfold RowEvent.accesses at one ⊢
-      rw [List.filterMap_append, one, List.length_append, List.length_singleton]
-    by_cases eq : (RowEvent.accesses es).length = (RowEvent.accesses (acc ++ added)).length
-    · have same := (RowPrefix.same_cut point h (.step path step) eq).2
-      subst same
-      exact List.prefix_refl _
-    · exact (ih (by omega)).trans (List.prefix_append acc added)
-
 /-- A record of a source binding names the access that writes it. -/
 theorem RowAccess.sourceAt_parts {d : RowRun C P Ty} {x : RowAccess d} {pre : List (Ev Ty)}
     {e : Ev Ty} {i : Nat} {name : String} {ts : List Place} {base : RefSupport}

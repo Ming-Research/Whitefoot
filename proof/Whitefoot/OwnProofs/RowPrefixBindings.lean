@@ -200,7 +200,7 @@ theorem RowRun.source_binding_written (d : RowRun C P Ty)
       List.mem_flatMap.mpr ⟨e, d.mem_whole he, Ev.boundRefs_named hx⟩⟩
   simpa using List.all_eq_true.mp named b.name (List.mem_append.mpr (.inr src))
 
-private theorem RowRun.source_not_atomic (d : RowRun C P Ty) {x : String}
+theorem RowRun.source_not_atomic (d : RowRun C P Ty) {x : String}
     (hx : x ∈ d.node.evs.flatMap Ev.boundRefs) (r : Root) (ts : List Place) (base : RefSupport) :
     atomicBindMatches d.f.act d.node.evs r ts base = false := by
   unfold atomicBindMatches
@@ -1715,7 +1715,7 @@ private theorem RowRun.lookup_captured (d : RowRun C P Ty) {pre : List (Ev Ty)} 
   simp only [List.map_reverse, List.reverse_reverse, nodeCaptures, RowRun.captures, CaptureState.refs]
   rfl
 
-private theorem RowRun.selectors_captured (d : RowRun C P Ty) {pre : List (Ev Ty)} {s : Store}
+theorem RowRun.selectors_captured (d : RowRun C P Ty) {pre : List (Ev Ty)} {s : Store}
     {prior : List RowEvent} (h : d.boundary pre s prior) {x : String}
     (notAtomic : ∀ r ts base, atomicBindMatches d.f.act d.node.evs r ts base = false) :
     boundSelectors d.f.act prior x = (d.captures pre).selectors x := by
