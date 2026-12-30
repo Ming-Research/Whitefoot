@@ -2,6 +2,7 @@ import Whitefoot.ConcurrencyProof.ReplayControl
 import Whitefoot.ConcurrencyProof.ReplayPlaces
 import Whitefoot.ConcurrencyProof.ReplaySides
 import Whitefoot.ConcurrencyProof.JoinAvailable
+import Whitefoot.ConcurrencyProof.StrandOrigins
 
 /-! # One step of the child extends the replay (#1168)
 
@@ -25,6 +26,26 @@ namespace ReplayAdvance
 open Strands (setL)
 
 variable {C P Q : Type}
+
+/-- The launch was reached in the original environment. Continue its
+activation and frame facts along the starter's isolated execution. -/
+private theorem soloStack [Code C P] {c : C} {env : Env} {y : StrandId}
+    {a q : Machine P} (path : StepsAlone c env y (fun _ => True) a q)
+    (inv : FrameStep.Inv a) (all : StrandOrigins.Everyone a)
+    (home : ∀ s, a.strand? y = some s → StrandOrigins.Homed s.frames) :
+    ∀ s, q.strand? y = some s →
+      StrandOrigins.StrandAt q y s ∧ StrandOrigins.Homed s.frames := by
+  induction path with
+  | refl => exact fun s look => ⟨all y s look, home s look⟩
+  | step u v _ _ move _ ih =>
+    have step : stepAt c env u (.strand y) = some v := move
+    obtain ⟨s, t, found, moved⟩ :=
+      (StrandOrigins.moved inv all step).resolve_left (by intro h; cases h)
+    apply ih (FrameStep.stepAt_rel inv step).now (StrandOrigins.everyone_step inv all step)
+    intro r look
+    have eq : t = r := Option.some.inj (moved.here.symm.trans look)
+    rw [← eq]
+    exact moved.homed.homed (home s found)
 
 /-- On the starter's stack the replayed frames precede the paused
 suffix. ChildRecord supplies their activation origins, so the only
@@ -140,6 +161,37 @@ theorem recordAt
   have same : t₀ = t := Option.some.inj (look₀.symm.trans look)
   rw [← same]
   exact rec₀
+
+/-- No frame below the member at the cut runs in its subtree. The only
+live activation there is the top frame's, and the stack has no repeats. -/
+theorem suffixApart
+    (given : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest)
+    {u w : Machine P} (pos : ReplayAt c env b z varied v q current rest u w) :
+    ∀ g ∈ rest, ¬ z <+: g.origin := by
+  obtain ⟨_, birth, path, _⟩ := ReplaySides.starterPath given (.refl q)
+  obtain ⟨_, src, reached, step, _⟩ := birth
+  have launch : Reaches c env (Machine.start c) start :=
+    ReplayControl.reachesAppend reached (.step _ _ _ (.strand src) step (.refl _))
+  have look : q.strand? y = some current := by
+    rw [← given.paused.id]
+    exact given.input.running.1
+  obtain ⟨held, home⟩ := soloStack path (FrameStep.inv_reaches launch (FrameStep.inv_start c))
+    (StrandOrigins.everyone launch) (StrandOrigins.homes launch y) current look
+  obtain ⟨_, child, f, found, single, frames⟩ := given.input.frame
+  obtain ⟨t, atStart, record⟩ := ReplayControl.childStart given
+  have eq : t = child := Option.some.inj (atStart.symm.trans found)
+  subst t
+  obtain ⟨under, origin⟩ := record.origins f (by rw [single]; exact List.mem_singleton_self _)
+  have live : ∀ h ∈ current.frames, h.act ∈ q.store.acts := fun h mem =>
+    held.live h.act (List.mem_append_left _ (List.mem_map.mpr ⟨h, mem, rfl⟩))
+  have head := pos.entry f.act (live f (by rw [frames]; exact List.mem_cons_self))
+    (by rw [origin]; exact under)
+  have unique := (List.nodup_append.mp held.nodup).1
+  rw [frames, List.map_cons] at unique
+  intro g mem inside
+  have member : g ∈ current.frames := by rw [frames]; exact List.mem_cons_of_mem _ mem
+  have same := pos.entry g.act (live g member) (by rw [home g member]; exact inside)
+  exact (List.nodup_cons.mp unique).1 (List.mem_map.mpr ⟨g, mem, same.trans head.symm⟩)
 
 /-- The objects the starter's statement holds live along its run from `q`. -/
 theorem starterHeld (held : SoloHeldObjectsLive)
