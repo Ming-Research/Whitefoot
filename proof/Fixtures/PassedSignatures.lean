@@ -87,7 +87,11 @@ theorem premises (h : DescribePremises w permits src env start received) (only :
       definitions := by
         intro _ _ _ _ _ _ f _ _ _ _ _ _ _ first
         cases (only.points f.point).symm.trans first }
-    ownership := { h.ownership with borrows := fun free => borrows_of (h.ownership.borrows free) }
+    ownership := { h.ownership with
+      origins := fun m xs ex limit =>
+        let origin := h.ownership.origins m xs ex limit
+        ⟨origin.row, origin.header⟩
+      borrows := fun free => borrows_of (h.ownership.borrows free) }
     calls := { h.calls with }
     contexts := { h.contexts with }
     rows := { h.rows with }
