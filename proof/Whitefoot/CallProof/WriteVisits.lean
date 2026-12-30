@@ -58,7 +58,7 @@ theorem visitUntil_value {f : Frame SourcePt} {i : Nat} {v : Valuation}
   refine ⟨fixed, y, birth, last, final, born, result, path, here, ?_⟩
   intro j o atIndex localRead
   obtain ⟨read, value⟩ := reads j o atIndex localRead
-  simpa only [memberOffset, read, if_true] using value
+  simpa only [memberOffset, read, ite_true] using value
 
 /-- Recompute the birth from the parent edge, so a child with the
 same member number on another edge cannot supply the initial state. -/
@@ -166,7 +166,7 @@ theorem readPath_selection {f : Frame SourcePt} {i h value : Nat} {dest : Place}
   | cover => simp [loc] at selected
   | path p =>
     rw [loc] at selected
-    obtain ⟨held, hit⟩ := Bool.and_eq_true.mp selected
+    obtain ⟨held, hit⟩ := Bool.and_eq_true_iff.mp selected
     cases result : concretize siteCells (fun _ => value) (launchStore m f) f.act p with
     | none => simp [result] at hit
     | some sel =>

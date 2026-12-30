@@ -121,7 +121,7 @@ only locates the declaration and makes no claim about repeated execution. -/
 theorem external_declaration {m : SoloMember} {f : SourceFn} {r : String}
     (pos : p ∈ m.positions f) (bound : r ∈ declaredBy f p)
     (external : (declaredInside m f).contains r = false) : p = m.region := by
-  by_contra ne
+  refine Classical.byContradiction fun ne => ?_
   have inner : r ∈ declaredInside m f := by
     apply List.mem_append_right
     refine List.mem_flatMap.mpr ⟨p, pos, List.mem_append_left _ ?_⟩

@@ -56,10 +56,10 @@ theorem reduction_events (record : m.record = true)
     dsimp only at step
     split at step
     · rename_i marked
-      rw [if_pos marked]
+      rw [ite_eq_left marked]
       exact write_after_reads record step
     · rename_i empty
-      rw [if_neg empty]
+      rw [ite_eq_right empty]
       cases step
       exact StepUses.Lists.emit m s _ record
 
@@ -161,6 +161,7 @@ theorem joined_write_at {v : Owned} {combine : Owned → Owned → Owned}
   have cut : parts = parts.take idx ++ part :: parts.drop (idx+1) := by
     rw [← eq, ← List.drop_eq_getElem_cons lt, List.take_append_drop]
   unfold reduceCells at step
+  unfold parts at cut
   rw [cut] at step
   obtain ⟨u, first, rest⟩ := parts_split step
   rw [reduceParts] at rest

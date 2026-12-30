@@ -75,7 +75,7 @@ theorem checkWriters_sound {ms : Nat → Machine SourcePt} {j t n : Nat} {y : St
   intro i h z x e after prior made write cover
   have le : i ≤ t := by unfold Precedes at prior; omega
   have ok := List.all_eq_true.mp checked i (List.mem_range.mpr (Nat.lt_succ_of_le le))
-  rw [if_pos after] at ok
+  rw [ite_eq_left after] at ok
   let events := stepAccesses (ms i) (ms (i+1))
   have mem : (z, e) ∈ (if i = t then events.take n else events) := by
     split
@@ -84,7 +84,7 @@ theorem checkWriters_sound {ms : Nat → Machine SourcePt} {j t n : Nat} {y : St
       exact made.listed
     · exact List.mem_of_getElem? made.listed
   have pass := List.all_eq_true.mp ok (z, e) mem
-  simp only [write, cover, Bool.and_self, if_true, Bool.and_eq_true, Bool.or_eq_true,
+  simp only [write, cover, Bool.and_self, ite_true, Bool.and_eq_true, Bool.or_eq_true,
     decide_eq_true_eq, List.isPrefixOf_iff_prefix] at pass
   refine ⟨?_, pass.1⟩
   rintro ⟨consume, ⟨kind, id, whole, _⟩, _⟩

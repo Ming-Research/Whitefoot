@@ -107,7 +107,7 @@ theorem interval_write (installs : Nat → Nat → StrandId → ActId → Access
   · intro full
     rcases last.source with eq | ⟨h, v, l, e, prior, writes, named, member, whole, _⟩
     · exact eq
-    by_contra ne
+    refine Classical.byContradiction fun ne => ?_
     apply full
     refine ⟨d, h, v, l, e, by omega, .inl lo, prior, writes, named, member, ?_⟩
     rw [whole]

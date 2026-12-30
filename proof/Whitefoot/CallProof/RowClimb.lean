@@ -586,8 +586,8 @@ theorem RowPremises.call_over_source (R : RowPremises prog c r env ms p) {q t : 
   have supplied := arg
   unfold Boundary.argument at supplied
   obtain ⟨idx, found, actual⟩ := Option.bind_eq_some_iff.mp supplied
-  let X : CallEffect := { arg := idx, declared := some en.steps,
-    access := ⟨en.cat == .writes, { ch en.root with
+  let X : CallEffect :=
+    { arg := idx, declared := some en.steps, access := ⟨en.cat == .writes, { ch en.root with
       steps := (ch en.root).steps ++ en.steps.map (substStep f.boundary site.args) }⟩ }
   have eq : X.access = ⟨en.cat == .writes, { ch en.root with
       steps := (ch en.root).steps ++ en.steps.map (substStep f.boundary site.args) }⟩ := rfl

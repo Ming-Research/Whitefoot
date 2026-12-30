@@ -99,8 +99,8 @@ theorem operation_part_at {C Q : Type} [Code C Q] {code : C} {env : Env}
     split at checked
     · contradiction
     · rename_i region declared
-      obtain ⟨both, projection⟩ := Bool.and_eq_true.mp checked
-      obtain ⟨write, allowed⟩ := Bool.and_eq_true.mp both
+      obtain ⟨both, projection⟩ := Bool.and_eq_true_iff.mp checked
+      obtain ⟨write, allowed⟩ := Bool.and_eq_true_iff.mp both
       exact ⟨made, write, part, region, by rw [comparison]; exact found, declared, allowed, projection⟩
 
 #print axioms operation_part_at

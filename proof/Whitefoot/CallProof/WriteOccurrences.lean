@@ -92,6 +92,7 @@ private theorem pairs_list {m n : Machine P} {s : StrandId} {hs : List ObjId}
     split at ok
     · rename_i u written
       unfold lifecycleWrite at written
+      dsimp only at written
       split at written
       · rename_i store _ _
         cases written

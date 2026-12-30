@@ -143,7 +143,7 @@ theorem callTree_at {kids : List Tree} {g : SourceFn} {fuel : Nat} {a : FootAcce
     (c.treeAccesses p (fuel+1) entry (.node "call" kids))[(ownCallEntries kids).length + i]? = some a := by
   rw [MemberCtx.treeAccesses]
   simp only [show isProofNode "call" = false from rfl, show ("call" == "atom") = false from rfl,
-    beq_self_eq_true, Bool.false_eq_true, if_false, if_true, resolve, calleeClass?, source]
+    beq_self_eq_true, Bool.false_eq_true, ite_false, ite_true, resolve, calleeClass?, source]
   apply after_own
   rwa [List.getElem?_append_left (List.getElem?_eq_some_iff.mp effect).1]
 
@@ -153,7 +153,7 @@ theorem linkedTree_at {kids : List Tree} {fuel : Nat} {a : FootAccess SitePlace}
     (c.treeAccesses p (fuel+1) entry (.node "call" kids))[(ownCallEntries kids).length + i]? = some a := by
   rw [MemberCtx.treeAccesses]
   simp only [show isProofNode "call" = false from rfl, show ("call" == "atom") = false from rfl,
-    beq_self_eq_true, Bool.false_eq_true, if_false, if_true, resolve, calleeClass?]
+    beq_self_eq_true, Bool.false_eq_true, ite_false, ite_true, resolve, calleeClass?]
   exact after_own _ _ effect
 
 /-- The statement itself has no accesses. Its trailing token adds

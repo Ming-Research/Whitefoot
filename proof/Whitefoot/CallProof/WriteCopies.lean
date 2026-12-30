@@ -88,7 +88,7 @@ private theorem redirect_path (whole : WholeCells r) (ok : Redirects r) (q : Pla
     obtain ⟨empty, plain⟩ := whole e mem
     have hit : e.1.covers q = true := List.find?_some found
     have covers : e.1.toPlace.covers q = true := by
-      by_contra miss
+      refine Classical.byContradiction fun miss => ?_
       simp [CellPlaces.covers, CellPlaces.below, miss] at hit
     simp [CellPlaces.below, covers, empty, plain, (ok.copies e mem).2]
 

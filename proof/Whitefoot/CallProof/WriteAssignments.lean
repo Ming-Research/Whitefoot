@@ -35,7 +35,7 @@ theorem move_part_at {entry : Bool} {m : Tok} {t : Tree} {fuel : Nat}
       some { use := .write, place := none } := by
   rw [MemberCtx.treeAccesses]
   simp only [show isProofNode "atom" = false from rfl, beq_self_eq_true, Bool.false_eq_true,
-    if_false, if_true, kind, kindsAt, List.flatMap_cons, List.flatMap_nil,
+    ite_false, ite_true, kind, kindsAt, List.flatMap_cons, List.flatMap_nil,
     show (t.kids.length == 1) = false by simp [projected], unplaced, footUse,
     List.cons_append, List.getElem?_cons_zero]
 
@@ -50,7 +50,7 @@ theorem move_whole_at {entry : Bool} {m : Tok} {t : Tree} {fuel : Nat}
   have atTarget := flattened_at (targetEntries c p) operand first
   rw [MemberCtx.treeAccesses]
   simp only [show isProofNode "atom" = false from rfl, beq_self_eq_true, Bool.false_eq_true,
-    if_false, if_true, kind, kindsAt, List.flatMap_cons, List.flatMap_nil, List.append_nil,
+    ite_false, ite_true, kind, kindsAt, List.flatMap_cons, List.flatMap_nil, List.append_nil,
     whole, footUse]
   apply before_append
   exact atTarget
@@ -77,7 +77,7 @@ theorem set_target_at
   simp only [show isProofNode "set_stmt" = false from rfl,
     show ("set_stmt" == "atom") = false from rfl,
     show ("set_stmt" == "call") = false from rfl, beq_self_eq_true, Bool.true_and,
-    Bool.false_eq_true, if_false, if_true, kind, kindsAt, List.flatMap_cons, List.flatMap_nil,
+    Bool.false_eq_true, ite_false, ite_true, kind, kindsAt, List.flatMap_cons, List.flatMap_nil,
     List.append_nil, footUse]
   apply before_append
   apply before_append

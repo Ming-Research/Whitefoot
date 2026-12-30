@@ -21,7 +21,7 @@ theorem cursor_binding {f : SourceFn} {m : SoloMember} {outside : List String}
   unfold boundRefs at bound
   obtain ⟨names, keep⟩ := List.mem_filter.mp bound
   obtain ⟨p, pos, found⟩ := List.mem_filterMap.mp (List.mem_eraseDups.mp names)
-  have outer : name ∈ outside := by simpa using (Bool.and_eq_true.mp keep).1
+  have outer : name ∈ outside := by simpa using (Bool.and_eq_true_iff.mp keep).1
   by_cases region : m.region.isPrefixOf p = true
   · cases src : sourceBindingAt f p with
     | none => simp [region, src, guard] at found
@@ -233,7 +233,7 @@ theorem position_of_declaration {P Q T : Type} {m : Machine P} {q : Place}
         change act ∈ m.store.acts at live
         simpa [Store.rootExists] using live
       | _ => rfl
-    exact Bool.and_eq_true.mpr ⟨Bool.and_eq_true.mpr ⟨existsRoot,
+    exact Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨existsRoot,
       List.all_eq_true.mpr fun i mem => parents i (List.mem_range.mp mem)⟩, bound⟩
   · rcases source with ⟨nil, same⟩ | ⟨mem, v, u, held, known⟩
     · exact ⟨ty, rfl, same, .inl ⟨nil, rfl⟩⟩
