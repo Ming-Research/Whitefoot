@@ -2740,6 +2740,7 @@ import Whitefoot.DescribeProof.HostOutcome
 import Whitefoot.DescribeProof.HostResult
 import Whitefoot.DescribeProof.HostDelivery
 import Whitefoot.DescribeProof.HostStore
+import Whitefoot.DescribeProof.HostWriteBack
 import Whitefoot.DescribeProof.HostOrder
 import Whitefoot.DescribeProof.ListCallTypes
 import Whitefoot.DescribeProof.ListCallsFill
