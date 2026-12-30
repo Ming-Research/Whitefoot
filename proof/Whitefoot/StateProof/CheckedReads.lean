@@ -249,6 +249,45 @@ theorem plain_measure_number {st : State σ} (well : st.WellFormed = true)
     measure_number_at well holds typed plain partialRead fixed selected owned pathType value
   exact ⟨b, readContent_of there typed walk part, same⟩
 
+/-- A projected version is addressed by the captured reference. The
+whole and partial cases use the same address. Only the former identifies
+the value found there with the actual part. -/
+theorem projected_measure_number {st : State σ} (well : st.WellFormed = true)
+    {v : SValuation} {entry S : Store} {root ver m : String} {p q e : Place} {ks : List Place}
+    {prefixPath suffix : SPath} {base target ty : σ.Ty} {u : Owned} {z : Int} {whole : Bool}
+    {d : FormalReads} {parent : Held}
+    (holds : VersionOf st (evalAll σ v st) entry S root ver p whole)
+    (typed : st.tyOf ver = some base) (formal : st.formal? root = some d) (mode : d.mode.isSome = true)
+    (known : st.versionRead root (prefixPath ++ suffix) = true ∨
+      st.measureKnown root (prefixPath ++ suffix) m = true)
+    (fixed : ∀ y ∈ (prefixPath ++ suffix).subscripts, st.canon y = y)
+    (captured : contentIn (evalAll σ v st) d.capture = some parent)
+    (refers : (st.tyOf d.capture).bind σ.referent = some base)
+    (first : selectedPlace σ S (contentIndex (evalAll σ v st)) base parent prefixPath = some q)
+    (leads : pathTy σ base prefixPath = some target)
+    (second : selectedPlace σ S (contentIndex (evalAll σ v st)) target (.ref q ks) suffix = some e)
+    (owned : ownedAt S e = some u) (pathType : pathTy σ base (prefixPath ++ suffix) = some ty)
+    (value : σ.measure ty m u = some z) :
+    ∃ b, (⟨root, d.capture, some d.capture, []⟩ : RangeSource).read σ v (evalAll σ v st)
+      st.tyOf ver (prefixPath ++ suffix) = some (.owned b) ∧ σ.measure ty m b = some z := by
+  have selected := FormsProof.selected_join first leads second owned
+  by_cases direct : whole = true ∨ st.versionRead root (prefixPath ++ suffix) = true
+  · obtain ⟨V, r, there, address, part⟩ :=
+      version_slot (t := st) (ref := d.capture) (base := v.place root) well holds typed formal mode
+        rfl direct (fun y hy => ⟨fixed y hy, rfl⟩) captured refers selected owned
+    refine ⟨u, ?_, value⟩
+    unfold RangeSource.read
+    simp only [there, captured, Option.bind_eq_bind, Option.bind_some, address, part, Option.map_some]
+  have partialRead := known.resolve_left (fun h => direct (.inr h))
+  have isFalse : whole = false := Bool.eq_false_iff.2 (fun h => direct (.inl h))
+  subst whole
+  obtain ⟨V, r, b, there, address, part, same, _⟩ :=
+    measure_number_slot (at0 := v.place root) well holds typed formal mode partialRead fixed
+      captured refers selected owned pathType value
+  refine ⟨b, ?_, same⟩
+  unfold RangeSource.read
+  simp only [there, captured, Option.bind_eq_bind, Option.bind_some, address, part, Option.map_some]
+
 /-- Both contract maps may supply the version for their own moment. The
 selected target determines which version is used, including at a join. -/
 theorem plain_measure_source (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true)
