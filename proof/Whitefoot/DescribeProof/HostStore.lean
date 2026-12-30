@@ -147,7 +147,7 @@ theorem written_kept (h : DescribePremises w permits src env start received)
         (state.tyOf (state.rangeSource t.root x.1).ref).bind (R.setting src).referent = some ty →
         captureTyped (R.setting src) ty (sig.ranges.lookup e.name) a1.store p e.held = true →
         captureContents a1.store e.held = some actual →
-        Returns.ResolveParts state v a1.store x t e.held ty actual) →
+        ¬ DirectRoot state x.1 t e.held → Returns.ResolveParts state v a1.store x t e.held ty actual) →
     (∀ v, out v → CoversUnder (R.setting src) state a1 v →
       let ws := callPlaces (R.setting src) state info v a1.store
       TakenAfter R src (m :: prior) s made earlier g store events (.host fn args waits dest writes next)

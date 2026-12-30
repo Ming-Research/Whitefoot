@@ -63,6 +63,11 @@ private theorem whole_order {idx : String → Option Int} {ty : σ.Ty} {h : Held
 
 variable {st : State σ} {info : CallInfo σ} {v : SValuation} {params : List (RootEntry σ.toRelSetting)}
 
+/-- No projection or ancestor needs reconstruction for this capture. -/
+def DirectRoot (st : State σ) (ref : String) (t : RefTarget) (h : Held) : Prop :=
+  ∃ q ks, h = .ref q ks ∧ st.formal? t.root = none ∧ t.capture = .plain ∧
+    t.path = [] ∧ (st.writeSource (st.locationsOf t) t.root ref).locs = []
+
 /-- Substituting the reference name cannot introduce a selector into
 a whole host effect. Both resolutions therefore have to give exactly
 the capture's list, even when the list is empty. -/
@@ -76,7 +81,7 @@ theorem resolve_whole {x : String × RowRegion} {a : ArrivalAt σ} {t : RefTarge
     (type : (st.tyOf (st.rangeSource t.root x.1).ref).bind σ.referent = some ty)
     (typed : captureTyped σ ty mode a.store p h = true)
     (parts : ∀ actual, captureContents a.store h = some actual → x.2 = { path := [] } →
-      Returns.ResolveParts st v a.store x t h ty actual) :
+      ¬ DirectRoot st x.1 t h → Returns.ResolveParts st v a.store x t h ty actual) :
     rowPlaces σ st v a.store x.1 t x.2 = some (h.targets.getD []) := by
   have whole : x.2 = { path := [] } := by
     obtain ⟨⟨name, region⟩, listed, act⟩ := List.mem_filterMap.mp mem
@@ -87,7 +92,14 @@ theorem resolve_whole {x : String × RowRegion} {a : ArrivalAt σ} {t : RefTarge
     have same : ((st.canon r, { path := [] }) : String × RowRegion) = x := Option.some.inj eq
     rw [← same]
   obtain ⟨_, actual, here, _⟩ := Returns.write_capture (s := a.store) typed (fun _ _ => rfl)
-  have written := (parts actual here whole).written laws held cover target typed here
+  have resolvedParts : Returns.ResolveParts st v a.store x t h ty actual := by
+    by_cases direct : DirectRoot st x.1 t h
+    · obtain ⟨q, ks, rfl, ordinary, plain, root, empty⟩ := direct
+      unfold Returns.ResolveParts
+      rw [ordinary, plain]
+      exact ⟨fun _ ne => (ne root).elim, fun ne => (ne empty).elim, fun ne => (ne whole).elim⟩
+    exact parts actual here whole direct
+  have written := resolvedParts.written laws held cover target typed here
   obtain ⟨ps, resolved⟩ := written.resolve (Returns.written_ordinary formed mem only) only held type here
   have physical := Returns.physical_places resolved held type
   rw [whole] at physical
