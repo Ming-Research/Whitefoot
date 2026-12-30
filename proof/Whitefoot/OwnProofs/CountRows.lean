@@ -188,17 +188,23 @@ structure Judged (R : SeqRun C P Ty) (m : Machine P) (f : Frame P) (store : Stor
     store f.act ctl = true
   returns : retFits (ctxAt R.tc (R.pr fn) b j) ctl = true
 
-theorem judged (reach : R.Reached m) (running : R.Running m s st f)
-    (res : R.result m st f = .ok store evs ctl) :
-    ∃ fn j b node a, Judged R m f store ctl fn j b node a := by
-  obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 running
+theorem judged_at {fn j : Nat} (reach : R.Reached m) (running : R.Running m s st f)
+    (res : R.result m st f = .ok store evs ctl) (point : R.nodeOf f.point = some (fn, j)) :
+    ∃ b node a, Judged R m f store ctl fn j b node a := by
+  have hz := realizes_at_node reach.1 running point
   unfold Realized.result at res
   rw [res] at hz
   obtain ⟨c, a, node, atNode, acts, leaves⟩ := stepRealizes_ok hz
   have control := (Bool.and_eq_true_iff.mp acts).2
   have returns := (stepLeaves_parts leaves).retFits
   obtain ⟨b, hb, hi, hj, rfl⟩ := nodeAt?_some atNode
-  exact ⟨fn, j, b, node, a, point, hb, hj, Realized.stateAt_of (R := R) hb hi, control, returns⟩
+  exact ⟨b, node, a, point, hb, hj, Realized.stateAt_of (R := R) hb hi, control, returns⟩
+
+theorem judged (reach : R.Reached m) (running : R.Running m s st f)
+    (res : R.result m st f = .ok store evs ctl) :
+    ∃ fn j b node a, Judged R m f store ctl fn j b node a := by
+  obtain ⟨fn, j, point, _⟩ := realizes_at reach.1 running
+  exact ⟨fn, j, judged_at reach running res point⟩
 
 /-- The names a call, a start or a self-tail transfer binds its arguments to
 are distinct. -/

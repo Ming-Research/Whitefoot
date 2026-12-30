@@ -47,6 +47,14 @@ structure Taken (R : SeqRun C P Ty) (m : Machine P) (st : Strand P) (f : Frame P
 
 namespace Taken
 
+/-- Use the same source point and declaration as the counted row. -/
+theorem judgment (T : Taken R m st f callers u evs ctl M1 fn j b node hist hist' m₂) :
+    ∃ a, Judged R m f u ctl fn j b node a := by
+  obtain ⟨_, _, a, J⟩ := judged_at T.reach T.running T.res T.row.rf.point
+  obtain rfl := Option.some.inj (T.row.rf.body.symm.trans J.body)
+  obtain rfl := Option.some.inj (T.row.rf.hn.symm.trans J.atNode)
+  exact ⟨a, J⟩
+
 theorem live (T : Taken R m st f callers u evs ctl M1 fn j b node hist hist' m₂) : m.ended = none := T.running.2.1
 
 theorem nodup (T : Taken R m st f callers u evs ctl M1 fn j b node hist hist' m₂) : (m.strands.map Strand.id).Nodup :=
@@ -212,10 +220,7 @@ theorem Taken.creation {k : ObjKind} {w : Owned → List ObjId} {v : Owned} {des
     ∃ x src t, node.evs.getLast? = some (.share x src t) ∧ dest = Place.binding f.act x ∧
       R.nodeOf.creationType R.prog f.point k = some t ∧ fitsTy R.tc t v = true ∧
       (b.decl? x).any (fun d => (R.tc.object d.1).any (·.1 == k)) = true := by
-  obtain ⟨fn', j', b', node', a, J⟩ := judged T.reach T.running T.res
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (T.row.rf.point.symm.trans J.point))
-  obtain rfl := Option.some.inj (T.row.rf.body.symm.trans J.body)
-  obtain rfl := Option.some.inj (T.row.rf.hn.symm.trans J.atNode)
+  obtain ⟨a, J⟩ := T.judgment
   have hc := J.control
   unfold controlMatches at hc
   generalize nodeReleases _ a node.evs = pair at hc
@@ -234,10 +239,7 @@ theorem Taken.further {o : ObjId} {dest : Place} {n : P}
     (T : Taken R m st f callers u evs (.share o dest n) M1 fn j b node hist hist' m₂) :
     ∃ x, dest = Place.binding f.act x ∧
       ∀ H, hist' = some H → ∀ t, Named R fn x t → GoodHeld R.tc H t (.owned (.handle o)) := by
-  obtain ⟨fn', j', b', node', a, J⟩ := judged T.reach T.running T.res
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (T.row.rf.point.symm.trans J.point))
-  obtain rfl := Option.some.inj (T.row.rf.body.symm.trans J.body)
-  obtain rfl := Option.some.inj (T.row.rf.hn.symm.trans J.atNode)
+  obtain ⟨a, J⟩ := T.judgment
   have hc := J.control
   unfold controlMatches at hc
   generalize nodeReleases _ a node.evs = pair at hc
@@ -740,7 +742,7 @@ theorem scopeExit {es : List String} {rs : List (Place × (Owned → List ObjId)
     refine List.map_congr_left fun x _ => ?_
     show Pending.release (({ st with frames := f :: callers, steps := st.steps + 1 } : Strand P).reached x.1) x.2 = _
     rw [Strand.reached_nil (st := { st with frames := f :: callers, steps := st.steps + 1 }) T.row.hred]
-  obtain ⟨fn', j', b', node', a, J⟩ := judged T.reach T.running T.res
+  obtain ⟨a, J⟩ := T.judgment
   refine T.count.one T.live T.nodup (T.moves.trans mv) T.row.hmem rfl (by exact rfl) strands rfl (fun q => ?_)
     (fun _ h no => (no h).elim) ⟨?_, fun p hp => ?_⟩ (fun _ h => by cases h)
     (fun q _ owes => (owes.not_empty T.row.hpend0).elim) (fun x _ _ c => ?_) (fun i hi => ?_)
@@ -765,10 +767,10 @@ theorem scopeExit {es : List String} {rs : List (Place × (Owned → List ObjId)
       · obtain ⟨x, root⟩ := places pw hpw
         exact ⟨f.act, x, root, T.act⟩
       · obtain ⟨frames, inputs, free, _⟩ := back.early edge
-        have runs : R.runs m st f fn' j' := ⟨T.reach.premises (ExitHistory.recording T.reach) free, ⟨st.id, T.running⟩, J.point⟩
-        exact ⟨occupiedReleases_of_framesAgree frames C P Ty R m st f fn' j' runs inputs u evs _ rs T.res rfl,
-          releasesOrdered C P Ty R m st f fn' j' runs inputs u evs _ rs T.res rfl⟩
-      · exact (exits st.id st f fn' j' b' node' a u evs _ rs T.running J.point J.body J.atNode J.state T.res rfl
+        have runs : R.runs m st f fn j := ⟨T.reach.premises (ExitHistory.recording T.reach) free, ⟨st.id, T.running⟩, J.point⟩
+        exact ⟨occupiedReleases_of_framesAgree frames C P Ty R m st f fn j runs inputs u evs _ rs T.res rfl,
+          releasesOrdered C P Ty R m st f fn j runs inputs u evs _ rs T.res rfl⟩
+      · exact (exits st.id st f fn j b node a u evs _ rs T.running J.point J.body J.atNode J.state T.res rfl
           k q w hk).2 v hv
     rw [← owes, ← store] at ready
     exact ready
@@ -810,10 +812,7 @@ theorem Taken.arguments {entry : P} {args : List (String × Held)} {a : ActId}
   · obtain ⟨g, e, at_, names, last, same⟩ : ∃ g e, R.nodeOf entry = some (g, 0) ∧
         args.map Prod.fst = ((R.prog[g]?).map Body.boundNames).getD [] ∧ e ∈ node.evs ∧
         handlesCarried R.tc R.prog b e ctl = handlesPassed R.tc R.prog g args := by
-      obtain ⟨fn', j', b', node', a, J⟩ := judged T.reach T.running T.res
-      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (T.row.rf.point.symm.trans J.point))
-      obtain rfl := Option.some.inj (T.row.rf.body.symm.trans J.body)
-      obtain rfl := Option.some.inj (T.row.rf.hn.symm.trans J.atNode)
+      obtain ⟨a, J⟩ := T.judgment
       have hc := J.control
       rcases is with ⟨dests, n, rfl⟩ | ⟨dest, n, w, rfl⟩ | ⟨rel, rfl⟩
       rotate_right
@@ -1013,22 +1012,22 @@ theorem tail {entry : P} {args : List (String × Held)} {rs : List (Place × (Ow
       obtain ⟨x, root⟩ := places pw hpw
       exact .inr ⟨pw.1, pw.2, x, rfl, root⟩
     · exact .inl (List.mem_singleton.mp hp)
-  obtain ⟨fn', j', b', node', a, J⟩ := judged T.reach T.running T.res
+  obtain ⟨a, J⟩ := T.judgment
   have ready : StrandCount.Ready (Edged R m₂) R.order.home st.id u ((rs.map fun (p, w) => Pending.release p w) ++ [.drop f.act]) := by
-    have runs : Edged R m₂ → R.runs m st f fn' j' := fun edge =>
+    have runs : Edged R m₂ → R.runs m st f fn j := fun edge =>
       ⟨T.reach.premises (ExitHistory.recording T.reach) (back.early edge).2.2.1,
         ⟨st.id, T.running⟩, J.point⟩
     refine ready_tail T.act (fun pw hpw => ?_) (fun edge => ?_) (fun k q w hk v hv => ?_) fun edge x v root owns => ?_
     · obtain ⟨x, root⟩ := places pw hpw
       exact ⟨f.act, x, root, T.act⟩
     · obtain ⟨frames, inputs, _⟩ := back.early edge
-      exact ⟨occupiedReleases_of_framesAgree frames C P Ty R m st f fn' j' (runs edge) inputs u evs _ rs T.res rfl,
-        releasesOrdered C P Ty R m st f fn' j' (runs edge) inputs u evs _ rs T.res rfl⟩
-    · exact (exits st.id st f fn' j' b' node' a u evs _ rs T.running J.point J.body J.atNode J.state T.res rfl
+      exact ⟨occupiedReleases_of_framesAgree frames C P Ty R m st f fn j (runs edge) inputs u evs _ rs T.res rfl,
+        releasesOrdered C P Ty R m st f fn j (runs edge) inputs u evs _ rs T.res rfl⟩
+    · exact (exits st.id st f fn j b node a u evs _ rs T.running J.point J.body J.atNode J.state T.res rfl
         k q w hk).2 v hv
     · cases v with
       | owned v =>
-        exact (edge.2.2.2 m (runs edge).1 st f fn' j' (runs edge) u evs _ T.res).2.2 _ _ _ rfl x v root owns
+        exact (edge.2.2.2 m (runs edge).1 st f fn j (runs edge) u evs _ T.res).2.2 _ _ _ rfl x v root owns
       | _ => cases owns
   have nil : m.strands ++ [] = m.strands := List.append_nil _
   have strands' := strands

@@ -912,7 +912,8 @@ theorem row_taken (keeps : R.RowsKeepHandlesAt m) (joins : Joins R m.strands) (r
     rw [Machine.afterRow_store] at active
     rcases root.before grows names.1 with old | ⟨a, x, rfl, new⟩ | ⟨o, t', rfl, new⟩
     · have once := fun o t t' h h' => grows.once o t t' (grows.keeps _ h) (grows.keeps _ h')
-      exact ((row_typed rows plain reach run count.registry once (count.typed H before) running res).1 r t old).mono
+      exact ((row_typed rows plain reach run count.registry once (count.typed H before) running res
+        rf.point rf.body rf.hn).1 r t old).mono
         grows.keeps
     · refine good_root fun v here => absurd (active _ _ _ here) ?_
       have exec := res
@@ -938,8 +939,8 @@ theorem row_taken (keeps : R.RowsKeepHandlesAt m) (joins : Joins R m.strands) (r
     exact ⟨H, grows⟩
   · obtain ⟨rows, plain, H, before, grows⟩ := listed H' eq
     have once := fun o t t' h h' => grows.once o t t' (grows.keeps _ h) (grows.keeps _ h')
-    exact grows.keeps _ ((row_typed rows plain reach run count.registry once (count.typed H before) running res).2 fn j
-      b node e rf.point rf.body rf.hn there p mem)
+    exact grows.keeps _ ((row_typed rows plain reach run count.registry once (count.typed H before) running res
+      rf.point rf.body rf.hn).2 e there p mem)
   obtain ⟨new, added, _⟩ := ExitSeparate.afterRow_new m st.id store evs (ExitHistory.recording reach)
   rw [added]
   simp

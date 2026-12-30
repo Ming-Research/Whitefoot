@@ -165,7 +165,7 @@ theorem control_excluded {env : Env} {accs : List Access} {eff : List Effect}
   case share o dest n =>
     simp only [controlSite] at hsite
     cases hsite
-    obtain ⟨_, _, _, _, _, J⟩ := CountRows.judged T.reach T.running T.res
+    obtain ⟨_, J⟩ := T.judgment
     obtain ⟨q, get⟩ := share_names J
     obtain ⟨ob, found, pos⟩ := named_object T List.count_nil get
     have more : (ob.handles != 0) = true := bne_iff_ne.mpr pos

@@ -174,8 +174,8 @@ theorem ordered_creation [DecidableEq T] {R : SeqRun C P T} {s : StrandId}
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
     (atNode : b.nodes[j]? = some node) (lastEvent : node.evs.getLast? = some (.share x src t)) :
     GoodHeld R.tc H t (.owned v) := by
-  have row := row_typed rows plain reach run registry types.once typed running res
-  exact fun o a mem => row.2 fn j b node _ point body atNode (Ev.mem_of_getLast? lastEvent) (o, a) mem
+  have row := row_typed rows plain reach run registry types.once typed running res point body atNode
+  exact fun o a mem => row.2 _ (Ev.mem_of_getLast? lastEvent) (o, a) mem
 
 end HandleOrigin
 end Kernel

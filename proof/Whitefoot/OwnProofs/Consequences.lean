@@ -541,10 +541,10 @@ theorem headerSummaryCovers_of_framesAgree (hF : FramesAgree) : SeqRun.HeaderSum
 the step's own activation (`refBindsMatch`). -/
 theorem SeqRun.noReferenceInValues : SeqRun.NoReferenceInValues := by
   intro C P Ty _ _ R m st f fn j hr store evs ctl hres r ts base hmem
-  obtain ⟨hp, ⟨s, hrun⟩, _⟩ := hr
+  obtain ⟨hp, ⟨s, hrun⟩, point⟩ := hr
   unfold SeqRun.premises at hp
   obtain ⟨hreal, _⟩ := hp
-  obtain ⟨_, _, _, hrz⟩ := realizes_at hreal hrun
+  have hrz := realizes_at_node hreal hrun point
   unfold Realized.result at hres
   rw [hres] at hrz
   obtain ⟨c, st0, node, _, _, hleaves⟩ := stepRealizes_ok hrz
