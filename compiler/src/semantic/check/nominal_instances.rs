@@ -678,6 +678,22 @@ impl<'unit> Checker<'_, 'unit> {
         &mut self,
         check_context: &CheckContext<'_>,
     ) -> Result<(), CheckStop> {
+        // A newly declared head may become a handle when it completes.
+        // Keep it in its original position across view changes and retain
+        // shared handles even after acceptance for postcondition contexts.
+        let types = &mut self.types;
+        types.view.object_candidates.retain(|id| {
+            #[cfg(test)]
+            super::instance_work::add(|c| c.objects += 1);
+            let index = id.0 as usize;
+            types.nominal_states[index] != 2
+                || match types.nominals[index].kind {
+                    CheckedNominalKind::Shared { shape: CheckedShared::Object, .. } => true,
+                    CheckedNominalKind::Box { content, .. } => content.is_frozen()
+                        && !types.accepted_object_instances.contains(id),
+                    _ => false,
+                }
+        });
         self.validate_frozen_instances()?;
         self.validate_shared_instances(check_context)
     }
@@ -697,7 +713,7 @@ impl<'unit> Checker<'_, 'unit> {
     ) -> Result<(), CheckStop> {
         let keeps = check_context.active_postcondition.is_none();
         let mut accepted = Vec::new();
-        for id in &self.types.view.nominals {
+        for id in &self.types.view.object_candidates {
             #[cfg(test)]
             super::instance_work::add(|c| c.objects += 1);
             let CheckedNominalKind::Shared {
@@ -759,7 +775,7 @@ impl<'unit> Checker<'_, 'unit> {
     /// judgment reads no context.
     fn validate_frozen_instances(&mut self) -> Result<(), CheckStop> {
         let mut accepted = Vec::new();
-        for id in &self.types.view.nominals {
+        for id in &self.types.view.object_candidates {
             #[cfg(test)]
             super::instance_work::add(|c| c.objects += 1);
             let CheckedNominalKind::Box { content, .. } = self.types.nominal(*id)?.kind else {
