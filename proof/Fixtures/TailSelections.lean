@@ -146,4 +146,18 @@ private def selectionChecks : Bool :=
 #guard selectionChecks
 #print axioms Kernel.CallWrites.ReadyArgs.selection
 
+/-- A valid entry alone cannot justify a read if a later event consumes
+the selection. The alleged witness must account for that exact suffix. -/
+example (entry : History) (r : Root) (ts : List Place) (base : RefSupport)
+    (e : Event) (lost : CallWrites.selectionSurvives r ts base e = false) :
+    ¬ CallWrites.ContractSelection entry (entry ++ [e].toArray) r ts base := by
+  intro read
+  obtain ⟨events, trace, safe⟩ := read.kept
+  have same := congrArg Array.toList trace
+  rw [Array.toList_append, Array.toList_append, List.toList_toArray, List.toList_toArray] at same
+  have eq : [e] = events := List.append_cancel_left same
+  have ok := safe e (by rw [← eq]; exact List.mem_cons_self)
+  rw [lost] at ok
+  cases ok
+
 end OwnTail

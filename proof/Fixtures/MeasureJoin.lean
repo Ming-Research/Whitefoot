@@ -150,6 +150,8 @@ example {σ : StateSetting} {fork st : State σ} {remaining : List (Nat × State
 #print axioms StateProof.MeasureSteps.arrival
 #print axioms StateProof.MeasuredPoint.entry
 #print axioms StateProof.MeasuredPoint.joinEdge
+#print axioms DescribeProof.Returns.resume_covered
+#print axioms StateProof.Measured.returned_to
 #print axioms StateProof.MeasuredPoint.returned
 #print axioms StateProof.LoopInput.withValues
 #print axioms StateProof.MeasuredHeader.next

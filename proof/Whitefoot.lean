@@ -2046,6 +2046,7 @@ import Whitefoot.DescribeProof.Returns.Covering
 import Whitefoot.DescribeProof.Returns.End
 import Whitefoot.DescribeProof.Returns.Delivery
 import Whitefoot.DescribeProof.Returns.EntryCopies
+import Whitefoot.DescribeProof.Returns.History
 import Whitefoot.DescribeProof.Returns.EntryNode
 import Whitefoot.DescribeProof.Returns.Interval
 import Whitefoot.DescribeProof.Returns.Kept

@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.MeasuredPoint
+import Whitefoot.DescribeProof.Returns.History
 
 /-! # Local invariants, returns and other strands on the same history -/
 
@@ -71,7 +72,7 @@ theorem returned (h : MeasuredPoint x p a prior s v) (rules : MeasureRules R src
     obtain ⟨u,arg,left,argsBefore⟩ := h.measured.afterActs rules.laws rules.cells first pre
       (fun act mem => shape act (List.mem_append_left _ mem))
     obtain ⟨done,passed⟩ := call u arg.input arg.covered
-    obtain ⟨z,supply,ret,kept⟩ := arg.returned rules.laws ok done passed res posts invs
+    obtain ⟨z,supply,ret,kept⟩ := arg.returned_to rules.laws ok a2 a2.history done passed res posts invs
     obtain ⟨w,raw,right,argsAfter⟩ := ret.afterActs rules.laws rules.cells last post
       (fun act mem => shape act (List.mem_append_right _ mem))
     refine ⟨before,info,after,params,result,u,z,w,edge,left,arg,done,supply,ret,right,raw,

@@ -173,7 +173,7 @@ theorem passed_at_return {m : Machine SourcePt} (h : LandsAt w permits src env s
   have eq := direct_act h ex direct row ends
   rw [eq] at atEntry
   have view := passed_at_view h code ex row into undeclared state given hv covers ret ends atEntry
-    (a2 := a2) (fun _ _ => by rw [contractHistory, if_pos eq]; exact history) same
+    (a2 := a2) (fun _ _ => by rw [contractHistory, ite_eq_left eq]; exact history) same
   intro c tag hs u hu early sel e he name refers
   exact (view c tag hs u hu early sel e he name refers).1
 

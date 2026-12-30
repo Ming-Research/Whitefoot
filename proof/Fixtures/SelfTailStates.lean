@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
 import Whitefoot.OwnProofs.PassedValid
 import Whitefoot.ReadyArrivals
 import Fixtures.StateJudgments
@@ -152,6 +153,9 @@ private def exchangeTrace (omitFirst : Bool) : Bool := Id.run do
       | [f, caller] =>
         f.act == ([], 2) && caller.act == ([], 0) && st.pending.isEmpty &&
           selects m new y && selects m other (if omitFirst then y else x) &&
+          refValid (ClauseReads.contractHistory ([], 1) f.act first.trace m.trace) old &&
+          refValid (ClauseReads.contractHistory f.act f.act first.trace m.trace) new &&
+          !refValid first.trace new &&
           !refValid m.trace old && (m.store.root? old).isNone &&
           lastBind m.trace old == some (index, targets, support) &&
           targets == [x] && targets != [y] &&
