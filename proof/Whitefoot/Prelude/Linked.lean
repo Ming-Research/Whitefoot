@@ -229,6 +229,51 @@ private theorem takeArgs_ends (tc : TypeCells Ty) (a : ActId) (ps : List (Bounda
 
 end builders
 
+/-- Parameter accesses up to the start of the actual operation. Each
+consumption changes the store for all later parameters. -/
+inductive ArgumentSteps (tc : TypeCells Ty) (a : ActId) (reach : StrandReach) :
+    Store → List (BoundaryParam Ty) → List Held → List RowEvent → Store → Prop where
+  | nil {s} : ArgumentSteps tc a reach s [] [] [] s
+  | cons {s t u : Store} {ps hs es h} {p : BoundaryParam Ty} {q : Place} {kind : AccessKind} :
+      q = (Place.binding a p.name).redirectBy reach.redirect →
+      s.get? q = some h →
+      (if p.mode == .owned && !tc.copy p.type then kind = .consume ∧ s.put q none = some t
+       else kind = .read ∧ t = s) →
+      ArgumentSteps tc a reach t ps hs es u →
+      ArgumentSteps tc a reach s (p :: ps) (h :: hs) (.access { kind, place := q } none :: es) u
+
+theorem takeArgs_ran {tc : TypeCells Ty} {a : ActId} {reach : StrandReach}
+    {s t : Store} {acc events : List RowEvent} {c : Control P}
+    {ps : List (BoundaryParam Ty)} {k : List Held → Row P}
+    (ran : execRow reach (takeArgs tc a ps k) s acc = .ok t events c) :
+    ∃ hs es u, ArgumentSteps tc a reach s ps hs es u ∧
+      execRow reach (k hs) u (acc ++ es) = .ok t events c := by
+  induction ps generalizing s acc k with
+  | nil => exact ⟨[], [], s, .nil, by simpa only [takeArgs, List.append_nil] using ran⟩
+  | cons p ps ih =>
+    simp only [takeArgs, takeArg] at ran
+    split at ran
+    · rename_i moves
+      simp only [execRow] at ran
+      split at ran
+      · rename_i h s' _ got put
+        obtain ⟨hs, es, u, steps, last⟩ := ih ran
+        refine ⟨h :: hs, _, u, .cons (kind := .consume) rfl got ?_ steps, ?_⟩
+        · rw [if_pos moves]
+          exact ⟨rfl, put⟩
+        · simpa only [List.append_assoc, List.singleton_append] using last
+      · cases ran
+    · rename_i reads
+      simp only [execRow] at ran
+      split at ran
+      · rename_i h _ got
+        obtain ⟨hs, es, u, steps, last⟩ := ih ran
+        refine ⟨h :: hs, _, u, .cons (kind := .read) rfl got ?_ steps, ?_⟩
+        · rw [if_neg reads]
+          exact ⟨rfl, rfl⟩
+        · simpa only [List.append_assoc, List.singleton_append] using last
+      · cases ran
+
 /-- The values and window addresses collected in argument order. The
 address used for a read is redirected by the running strand. The write
 builder receives the original address so it redirects it just once. -/
@@ -242,6 +287,48 @@ inductive OperandReads (reach : StrandReach) (s : Store) :
       OperandReads reach s hs vs ws es →
       OperandReads reach s (.ref p ks :: hs) (v :: vs) ((p, v) :: ws)
         (.access { kind := .read, place := p.redirectBy reach.redirect } none :: es)
+
+/-- Transport actual reads back to the saved entry. Only referenced
+operands need a store comparison. A consumed value comes from the
+argument list itself. -/
+theorem OperandReads.at_entry {σ : StateSetting} {reach : StrandReach} {s entry : Store}
+    {hs : List Held} {vs : List Owned} {ws : List (Place × Owned)} {es : List RowEvent}
+    (reads : OperandReads reach s hs vs ws es) {params : List (RootEntry σ.toRelSetting)}
+    (args : params.map (·.held) = hs)
+    (refs : ∀ e ∈ params, ∀ p ks, e.held = .ref p ks →
+      (∃ ty, σ.referent e.ty = some ty) ∧ entry.get? p = s.get? (p.redirectBy reach.redirect)) :
+    ∃ os, params.mapM (storeOperand σ entry) = some os ∧ os.map (·.2) = vs ∧
+      windowPlaces (σ := σ) params = ws.map Prod.fst := by
+  induction reads generalizing params with
+  | nil =>
+    cases params with
+    | nil => exact ⟨[], rfl, rfl, rfl⟩
+    | cons => cases args
+  | @value _ _ _ _ v _ ih =>
+    cases params with
+    | nil => cases args
+    | cons e ps =>
+      simp only [List.map_cons, List.cons.injEq] at args
+      obtain ⟨held, tail⟩ := args
+      obtain ⟨os, found, values, places⟩ := ih tail (fun x hx => refs x (List.mem_cons_of_mem _ hx))
+      refine ⟨(e.ty, v) :: os, ?_, ?_, ?_⟩
+      · rw [List.mapM_cons, found]
+        simp [storeOperand, held]
+      · simp only [List.map_cons, values]
+      · simpa [windowPlaces, held] using places
+  | @window _ _ _ _ _ _ v got _ ih =>
+    cases params with
+    | nil => cases args
+    | cons e ps =>
+      simp only [List.map_cons, List.cons.injEq] at args
+      obtain ⟨held, tail⟩ := args
+      obtain ⟨⟨ty, referent⟩, same⟩ := refs e (List.mem_cons_self ..) _ _ held
+      obtain ⟨os, found, values, places⟩ := ih tail (fun x hx => refs x (List.mem_cons_of_mem _ hx))
+      refine ⟨(ty, v) :: os, ?_, ?_, ?_⟩
+      · rw [List.mapM_cons, found]
+        simp [storeOperand, held, referent, ownedAt, same, got]
+      · simp only [List.map_cons, values]
+      · simpa [windowPlaces, held] using places
 
 theorem operands_ran {reach : StrandReach} {s t : Store} {acc events : List RowEvent}
     {c : Control P} {args : List Held} {k : List Owned → List (Place × Owned) → Row P}
