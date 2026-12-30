@@ -220,7 +220,8 @@ fn graph_check_without_entry_only_checks_registered_modules() {
     assert!(module_only.status.success(), "{module_only:?}");
     let entry = check(&["--entry", "first"]);
     assert!(!entry.status.success(), "{entry:?}");
-    assert!(String::from_utf8(entry.stderr).unwrap().contains("missing"));
+    let verdict = String::from_utf8_lossy(&entry.stdout);
+    assert!(verdict.contains("first: rejected:") && verdict.contains("missing"), "{entry:?}");
     std::fs::remove_dir_all(root).expect("remove entry check directory");
 }
 
@@ -325,6 +326,7 @@ fn moved_deadlock_reports_keep_distinct_same_named_inputs_and_reuse_objects() {
     let cache = root.join("cache");
     let program = include_str!("../../../tests/programs/deadlock_loop_join.wf");
     let (producer, driver) = program.split_at(program.find("fn main()").unwrap());
+    let producer = producer.strip_suffix('\n').expect("blank line between functions");
     let mut first = None;
     for checkout in ["one", "another checkout"] {
         let checkout = root.join(checkout);
