@@ -49,6 +49,23 @@ example {Q : Path → Prop} {input new old : Option Held} {p : Owned}
   obtain ⟨_, q, _, diff⟩ := differing_path_of_change fold actual changed
   exact empty q diff.1
 
+-- A whole observation types a surviving slot at its original index.
+-- Its presence is independent of the observation's type check.
+example {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : SValuation}
+    {a b : ArrivalAt σ} {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
+    {r old : String} {d : FormalReads} {ty el : σ.Ty} {base : RunBase} {es keys : List Place}
+    (ret : CallReturned σ st info v a b params result)
+    (formal : st.formal? r = some d) (cap : a.capture d = some (.range base es keys))
+    (root : st.rootVer r = some old) (type : st.tyOf old = some ty)
+    (mode : d.mode.isSome = true) (whole : [] ∈ d.regions σ (frozenIndex st a.entry (a.inputs d) d) false)
+    (elem : σ.element ty = some el) (occupied : ∀ z ∈ es, (ownedAt b.store z).isSome = true) :
+    ElementsHeld σ b.store ty es := by
+  refine ⟨el, elem, ?_⟩
+  intro z hz
+  obtain ⟨w, found⟩ := Option.isSome_iff_exists.mp (occupied z hz)
+  exact ⟨w, found, returned_observed_slot ret formal cap root type mode whole elem hz found⟩
+
+#print axioms Kernel.ReferentVersions.returned_observed_slot
 #print axioms Kernel.ReferentVersions.RowStart.changed_range
 #print axioms Kernel.ReferentVersions.RowStart.returned_range
 #print axioms Kernel.ReferentVersions.ReturnWrites.of_empty
