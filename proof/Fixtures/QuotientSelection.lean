@@ -73,6 +73,20 @@ example {src : Source} {R : SoloReader src} {s : SiteState src} {p q : SitePlace
   cases eq
   exact ⟨fr, v, LaunchFrame.Describes.ofPublished model published constants steps values available⟩
 
+/-- A launch slice and a full table both expose an actual producing
+prefix, with the same identifier, route and clause as the selected row. -/
+example {src : Source} (c : SrcCode (siteStateSetting src)) (p : SPt) (st : SiteState src)
+    (f : Fact) (cl : RangeClause) (x : String) (q : Term)
+    (hit : siteStateAt c (siteDerivationFor src c) p = some st)
+    (mem : f ∈ st.facts) (family : rowFamily f = some (cl, x, q)) :
+    ∃ original extra, QuotientProof.FirstRow c (siteDerivationFor src c) original ∧
+      f = { original with cond := extra ++ original.cond } ∧
+      rowFamily original = some (cl, x, q) := by
+  rw [SoloTable.slice_eq] at hit
+  obtain ⟨original, extra, first, rfl⟩ :=
+    QuotientProof.table_origin c _ hit mem (QuotientProof.recognized family).1
+  exact ⟨original, extra, first, rfl, family⟩
+
 /-- A later sibling cannot acquire a new family by reading measures
 at its redirected entrance, even if a measure adds more reads. -/
 example (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember)
