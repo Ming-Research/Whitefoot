@@ -154,6 +154,31 @@ theorem filled_after_prefix (know : FormalsApart.RunsKnown R src) (accepts : R.A
   have next := (actsKept_append (xs := pre) kept).2
   exact through_filled_at_cut know.laws well next.1 next.2.1 cover al typed.1 write
 
+open StateProof StateProof.Extend StateProof.Growing in
+/-- Only a returned continuation outside VersionStart still needs a
+starting point. No hypothesis about the outcome of its writes is used. -/
+theorem filled_of_return_points (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (ways : EveryDescribed KeepsWays) (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src)
+    (returned : ∀ p T b inputs, Kernel.TransferStart R src m prior p T b inputs →
+      ¬ VersionStart R src m prior p T b inputs →
+      ∀ u, inputs u → CoversUnder (R.setting src) T b u → AtPoint True T u b) :
+    ThroughWritesFilled R src env start m prior := by
+  intro p T b inputs origin pre r suffix kind name post listed z out taken x batch given fresh cov c write
+  have know := FormalsApart.runsKnown covered formed h.static
+  have wf : T.WellFormed = true := by
+    rcases (transfers_start R src h.accepts h.reads _ _ _ listed).2 with
+      ⟨state, _⟩ | ⟨U, before, info, state, ok, call, rfl, _⟩
+    · exact know.states _ _ state
+    · have grown := (Identities.acts_ok h.laws before U (know.states _ _ state) ok).2
+      exact ((transfersExtend _ (R.derives src) h.laws).2.2.2.2.1 _ info grown call).2
+  refine filled_after_prefix know h.accepts plain listed wf taken ?_ given fresh cov write
+  by_cases from_ : VersionStart R src m prior p T b inputs
+  · exact version_start_point covered formed ways h free so plain listed from_
+  · exact returned _ _ _ _ origin from_
+
 /-- A surviving binding of the original capture, possibly distinct
 from the parameter that supplied it. -/
 def CaptureHolder {σ : StateSetting} (T : State σ) (u : SValuation) (b : ArrivalAt σ) (d : FormalReads) : Prop :=
