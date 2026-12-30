@@ -18,9 +18,14 @@ open DescribeProof.MemberStacks RowReasons SourceJoins EndOf ReadyArrivalsProof
 variable {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt} {t j : Nat}
   {ty : SourceTyping} {g : Frame SourcePt} {a : ActId} {q : SourcePt}
 
+/-- Source of the names installed at a run or iteration. The iteration
+uses the full header here even though its outer map omits the counter. -/
+def Bound (src : Source) (w : MemberAt) : Prop :=
+  ∃ f outside, src.fn? w.fn = some f ∧ w.bound = boundRefs f w.region outside
+
 def Homes (c : Started SiteCode) (env : Env) (ms : Nat → Machine SourcePt) (t : Nat)
     (a : ActId) (q : SourcePt) : Prop :=
-  c.code.Good q ∧ ∀ w, q.inside = some w → ∀ key,
+  c.code.Good q ∧ ∀ w, q.inside = some w → Bound c.code.base.source w ∧ ∀ key,
     HandBackPath c env ms t (w.home a key) a ∧ HandBackPath c env ms t (w.owner a key) a
 
 private theorem plain (good : c.code.Good q) (bare : q.memberOf = none) : Homes c env ms t a q := by
@@ -34,23 +39,25 @@ private theorem inherited (h : Homes c env ms t g.act g.point) (key : String) :
     HandBackPath c env ms t (homeIn g.point.inside g.act key) g.act := by
   cases inside : g.point.inside with
   | none => exact .self
-  | some w => exact (h.2 w inside key).1
+  | some w => exact ((h.2 w inside).2 key).1
 
 /-- A launch installs exactly the maps formed from the current homes.
 The scope of the loop body can omit its private counter. -/
-private def From (g : Frame SourcePt) (q : SourcePt) : Prop :=
-  ∀ w, q.inside = some w → ∃ outer seen,
+private def From (src : Source) (g : Frame SourcePt) (q : SourcePt) : Prop :=
+  ∀ w, q.inside = some w → Bound src w ∧ ∃ outer seen,
     w.outer = outerNames g.point.inside g.act outer ∧
     w.seen = seenNames g.point.inside g.act seen
 
 private theorem child (h : Homes c env ms t g.act g.point) (good : c.code.Good q)
-    (from_ : From g q) {s st entries cells next}
+    (from_ : From c.code.base.source g q) {s st entries cells next}
     (begins : BeginsAt c env (ms j) s st g (ms (j+1)) a)
     (site : AtSite c (ms j) st g entries cells next) (early : j < t) :
     Homes c env ms t a q := by
   refine ⟨good, ?_⟩
-  intro w inside key
-  obtain ⟨outer, seen, out, view⟩ := from_ w inside
+  intro w inside
+  obtain ⟨bound, outer, seen, out, view⟩ := from_ w inside
+  refine ⟨bound, ?_⟩
+  intro key
   have lookup (names : List String) :
       HandBackPath c env ms t ((seenNames g.point.inside g.act names).lookup key |>.getD a) a := by
     cases found : (seenNames g.point.inside g.act names).lookup key with
@@ -70,13 +77,13 @@ private theorem child (h : Homes c env ms t g.act g.point) (good : c.code.Good q
     rw [out]
     exact lookup outer
 
-private def SiteControl (g : Frame SourcePt) : Control SourcePt → Prop
+private def SiteControl (src : Source) (g : Frame SourcePt) : Control SourcePt → Prop
   | .goto next => next.inside = g.point.inside
-  | .overlap entries _ next => next.inside = g.point.inside ∧ ∀ e ∈ entries, From g e.1
+  | .overlap entries _ next => next.inside = g.point.inside ∧ ∀ e ∈ entries, From src g e.1
   | _ => False
 
 private theorem siteControl (prm : RowParams) (src : Source) (s : SourceSite) (g : Frame SourcePt) :
-    RowFinishes (SiteControl g) (siteRow prm src s g.point g.act) := by
+    RowFinishes (SiteControl src g) (siteRow prm src s g.point g.act) := by
   have back : ∀ q : SourcePt, q.caller = none → (backTo g.point.inside q).inside = g.point.inside :=
     fun _ h => (back_inside _ h).1
   unfold siteRow
@@ -111,7 +118,7 @@ private theorem siteControl (prm : RowParams) (src : Source) (s : SourceSite) (g
       intro w inside
       rw [next_inside] at inside
       cases inside
-      exact ⟨pi.here, namesOutside body p pi.here, rfl, rfl⟩
+      exact ⟨⟨body, pi.here, fn, rfl⟩, pi.here, namesOutside body p pi.here, rfl, rfl⟩
   · split
     · refine .finish _ ⟨back _ rfl, ?_⟩
       intro e he
@@ -120,7 +127,7 @@ private theorem siteControl (prm : RowParams) (src : Source) (s : SourceSite) (g
       rw [next_inside] at inside
       cases inside
       unfold loopMember
-      exact ⟨_, _, rfl, rfl⟩
+      exact ⟨⟨body, _, fn, rfl⟩, _, _, rfl, rfl⟩
     · exact .outside _
 
 private theorem launch {st : Strand SourcePt} {fs : List (Frame SourcePt)}
@@ -175,7 +182,7 @@ private theorem advance (inputs : CalleeRows.Inputs c ty) (early : j < t)
       | exact True.intro
       | exact False.elim leads
   | some s =>
-    have shape : SiteControl g ctl := by
+    have shape : SiteControl c.code.base.source g ctl := by
       change execRow st.reach (c.code.rowAt g.point g.act) _ [] = _ at exec
       simp only [SiteCode.rowAt, site] at exec
       exact own_execRow_finishes _ (siteControl _ _ s g) exec
@@ -264,10 +271,41 @@ theorem members {T : Type} {r : Realization T SourcePt}
   simp only [SiteCode.Placed, role] at placed
   refine ⟨w, role, placed, phase, ?_⟩
   intro key _ _ d lookup
-  have path := (homes.2 w inside key).2
+  have path := ((homes.2 w inside).2 key).2
   simpa only [MemberAt.owner, lookup, Option.getD_some] using path
 
 #print axioms members
+
+/-- Recover the source region and the owner of this physical write.
+No equality of the two owner functions outside the row is needed. -/
+theorem receiver {T : Type} {r : Realization T SourcePt} {n : Nat}
+    {s : StrandId} {x d : ActId} {access : Access} {key : String}
+    (inputs : CalleeRows.Inputs c ty) (run : RunTo c env ms t)
+    (identify : ∀ s st fr name owner names store events n a now,
+      HandBackAt c r env ms t n s st fr name owner names store events a now →
+      ∃ w : MemberAt, fr.point.caller = some (.member w) ∧ fr.point.phase = memberReturnPhase)
+    (back : PassedHandBack c r env ms t n s x access)
+    (dest : access.place = Place.binding d key) :
+    ∃ st fr w f outside, RunningFrame c env (ms t) s st fr ∧ fr.act = x ∧
+      fr.point.caller = some (.member w) ∧ fr.point.phase = memberReturnPhase ∧
+      c.code.hasMember w = true ∧ c.code.base.source.fn? w.fn = some f ∧
+      w.bound = boundRefs f w.region outside ∧ key ∈ w.bound ∧ w.owner x key = d := by
+  obtain ⟨st, fr, name, owner, names, store, events, now, h, rfl,
+    k, mem, _, _, _, physical⟩ := back
+  obtain ⟨w, role, phase⟩ := identify _ _ _ _ _ _ _ _ _ _ _ h
+  have homes := running inputs run h.running
+  have inside : fr.point.inside = some w := by simp [SourcePt.inside, role]
+  obtain ⟨f, outer, fn, bound⟩ := (homes.2 w inside).1
+  have placed := homes.1.placed
+  simp only [SiteCode.Placed, role] at placed
+  have row := DescribeProof.Loop.returnRow (c := c.code) role placed phase fr.act
+  obtain ⟨listed, same⟩ := handBack_owner_eq (h.shape.symm.trans row) k mem
+  obtain ⟨target, keys⟩ := Root.binding.inj (congrArg Place.root (physical.symm.trans dest))
+  subst key
+  exact ⟨st, fr, w, f, outer, h.running, rfl, role, phase, placed, fn, bound,
+    (List.mem_filter.mp listed).1, same.symm.trans target⟩
+
+#print axioms receiver
 
 /-- Only the marked points actually reached by this run need to agree
 with the source layout. The wrapper's return row has no names. -/
@@ -308,7 +346,7 @@ theorem sources {T : Type} {r : Realization T SourcePt}
         obtain ⟨placed, phase⟩ := Bool.and_eq_true_iff.mp yes
         have inside : fr.point.inside = some w := by simp [SourcePt.inside, role]
         exact h.source (DescribeProof.Loop.returnRow (c := c.code) role placed
-          (beq_iff_eq.mp phase) fr.act) (fun key _ => (homes.2 w inside key).2)
+          (beq_iff_eq.mp phase) fr.act) (fun key _ => ((homes.2 w inside).2 key).2)
       · cases marked
 
 #print axioms running
