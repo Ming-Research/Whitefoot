@@ -21,7 +21,7 @@ open StateProof FormsProof DescribeProof DescribeProof.FormalsApart
 
 variable {R : Reader} {src : SourceProgram} {s : StrandId} {id : ActId} {row : List RowEntry} {alive : String → Prop}
 
-private theorem decompose {σ : StateSetting} {c : SrcCode σ} {derives : State σ → Obligation → Bool}
+theorem decompose_step {σ : StateSetting} {c : SrcCode σ} {derives : State σ → Obligation → Bool}
     {p q : SPt} {a b : ArrivalAt σ} {prior after : SValuation → Prop}
     (step : SymStep c derives p a prior q b after) :
     ∃ st acts mid out, stateAt c derives p = some st ∧ ActsTaken σ st acts a mid prior out ∧
@@ -268,7 +268,7 @@ theorem TraceCases.over (cases_ : TraceCases R src s id fn row known used histor
     case inr => exact all x mem
     have trace := earlier.traced
     refine ⟨sub, .along ms p q a b prior after trace step run, name, fun alive lasts => ?_⟩
-    obtain ⟨st, acts, mid, out, state, taken, goes⟩ := decompose step
+    obtain ⟨st, acts, mid, out, state, taken, goes⟩ := decompose_step step
     obtain ⟨_, w, _, given, _⟩ := know.covered _ _ _ run
     obtain ⟨formed, support, back⟩ :=
       cases_.acts _ _ _ _ sub trace before st state acts mid out taken (arriving_given goes ⟨w, given⟩) q b after goes

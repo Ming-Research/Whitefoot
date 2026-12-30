@@ -2800,7 +2800,7 @@ private theorem nextSources {start next : Machine P} {k : MemberKey} {st t : Str
         subst k
         exact (quietEnd _ _).2 a hk
 
-variable {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop}
+variable {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : CellDomain}
 
 /-- A step of the member's run alone changes no activation outside the member,
 and the views of the sites that enclose the member cover each of its accesses. -/
