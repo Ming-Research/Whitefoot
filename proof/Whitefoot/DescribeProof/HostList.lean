@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.HeldReferences.ReturnedValid
 import Whitefoot.DescribeProof.HostWriteBack
 import Whitefoot.DescribeProof.ListCallsFill
 import Whitefoot.DescribeProof.ReturnSlots
@@ -7,6 +8,45 @@ import Whitefoot.DescribeProof.ReturnSlots
 namespace Kernel.DescribeProof.HostCalls
 
 open FormsProof StrandLocal StateProof
+
+/-- The host adds no binding for the caller. Transport the exclusion
+of spent operands from the end of the row through the actual production. -/
+theorem host_operand_left {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
+    {env : Env} {start : EntryStart} {received : start.Formed}
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    {m made atEnd : Machine SourcePt} {prior earlier : List (Machine SourcePt)}
+    (ex : Execution (R.started src start received) env (m :: prior))
+    {s : StrandId} {act : ActId} {g : Frame SourcePt} {strand : Strand SourcePt}
+    {store : Store} {events : List RowEvent} {fn : HostFn} {args : List Owned}
+    {waits : Bool} {dest : Place} {writes : List Place} {next : SourcePt}
+    {params : List (RootEntry (R.setting src).toRelSetting)} {v : Held} {values : List Held}
+    (row : CallRow R src prior s act made earlier g strand store events (.host fn args waits dest writes next))
+    (host : HostGives R src made g strand store fn args writes params v values)
+    (wrote : HostWrote (m :: prior) s made earlier g strand store events fn args waits dest writes next v values atEnd)
+    {S : State (R.setting src)} {b : ArrivalAt (R.setting src)} {x : String}
+    (placed : b.place x = some (.binding act x))
+    (history : b.history = R.history src atEnd.trace)
+    (refs : RefsLast S act atEnd.trace b)
+    (spent : ∀ r i ts base, lastBind (made.emit s (events.map RowEvent.toEvKind)).trace r = some (i, ts, base) →
+      refValid (made.emit s (events.map RowEvent.toEvKind)).trace r = true →
+      ∀ q : Place, q ∈ ts ∨ q ∈ base.places → q.root ≠ .binding act x) :
+    historyLeft S b b x = true := by
+  have sub := List.suffix_cons m prior
+  have reach := newest_reached (execution_suffix (m :: prior) made earlier ex (row.before.trans sub))
+  have reached := (h.runsAt free reach).owned.1
+  have quiet := WaysKept.host_quiet h free ex sub row host wrote
+  have calls : (Control.host fn args waits dest writes next).Calls := trivial
+  have first := FrameSteps.row_unbound (R := (w.realized src env start received).run) (u := store)
+    reached s (WaysKept.calls_bind_none calls row.row) act
+  obtain ⟨new, eq⟩ := HeldReferences.host_logs h free ex (List.suffix_refl _) row
+    (ExitHistory.recording reached) wrote
+  rw [afterRow_events] at first eq
+  refine held_history_after_call (made := made) (s := s) (events := events) (new := new)
+    h.validity placed history refs (fun y => (quiet y).trans (first y).symm) spent ?_
+  rw [← FrameStep.trace_toList_append] at eq
+  have roundtrip (a : Array Event) : a.toList.toArray = a := by simp
+  simpa only [roundtrip] using congrArg List.toArray eq.symm
 
 /-- A slot write leaves the other readable roots as they were in
 the replay. The frame and its callers survive both waiting intervals. -/
