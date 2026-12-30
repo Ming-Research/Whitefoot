@@ -168,6 +168,52 @@ theorem Holds1.kept_in {u : SValuation} (held : Holds1 st v y w ty)
 
 end Read
 
+/-- Both supplied equations read the current length first and the
+entry length second, irrespective of which side has the increment. -/
+theorem back_uses (d : BackExit) (p : String) :
+    (d.writtenLength p).readUses =
+      [⟨[], p, .measure (.deref (.name p)) "len", some false⟩,
+       ⟨[], p, .measure (.deref (.entry (.name p))) "len", some true⟩] := by
+  unfold BackExit.writtenLength BackExit.lengthEquation
+  cases d.placed <;> rfl
+
+/-- Use availability at each occurrence before eliminating the read
+map's default. A captured run would require a shared length name. -/
+theorem Mapped.return_windows {s : State σ} {w : SValuation} {m : ReadMap}
+    {f : RelFrame σ.toRelSetting} {ref : RootEntry σ.toRelSetting} {ty : σ.Ty}
+    {d : BackExit} {p : String}
+    (mapped : Mapped s w (fun b => if b then f.entry else f.now) m p ref.held ty (fun _ _ => False))
+    (lookup : f.lookup p = some ref) (referent : σ.referent ref.ty = some ty)
+    (available : ∀ u ∈ (d.writtenLength p).readUses, u.available σ f)
+    (entry : m.entryDeref p = some d.entryName) (current : m.deref p = some d.exitName)
+    (ordinary : m.length p = none) :
+    ∃ z ks a b, ref.held = .ref z ks ∧ ownedAt f.entry z = some a ∧ ownedAt f.now z = some b ∧
+      Holds1 s w d.entryName a ty ∧ Holds1 s w d.exitName b ty ∧
+      typedHeld σ (.owned a) ty = true ∧ typedHeld σ (.owned b) ty = true := by
+  rw [back_uses] at available
+  have exitUse := available _ List.mem_cons_self
+  have entryUse := available _ (List.mem_cons_of_mem _ List.mem_cons_self)
+  obtain ⟨e, t, a, h, _, ht, old, oldOk, _⟩ := available_selection (a := true) rfl entryUse
+  obtain ⟨e', t', b, h', _, ht', now, newOk, _⟩ := available_selection (a := false) rfl exitUse
+  have eq : e = ref := Option.some.inj (h.symm.trans lookup)
+  have eq' : e' = ref := Option.some.inj (h'.symm.trans lookup)
+  subst e e'
+  have same : t = ty := Option.some.inj (ht.symm.trans referent)
+  have same' : t' = ty := Option.some.inj (ht'.symm.trans referent)
+  subst t t'
+  cases kind : ref.held with
+  | owned _ => rw [kind] at oldOk; cases oldOk
+  | range base es deps =>
+    obtain ⟨_, _, _, _, length⟩ := mapped
+    rw [kind] at length
+    obtain ⟨x, found, _⟩ := length (.inl (by rw [current]; rfl))
+    rw [ordinary] at found
+    cases found
+  | ref z ks =>
+    rw [kind] at mapped old now oldOk newOk
+    obtain ⟨_, before, after⟩ := mapped.plain_windows entry current old now
+    exact ⟨z, ks, a, b, rfl, old, now, before, after, oldOk, newOk⟩
+
 private theorem mapped_length {s : State σ} {w : SValuation} {y : String}
     {ty : σ.Ty} {x : Owned} {z : Int} (wf : s.WellFormed = true) (held : Holds1 s w y x ty)
     (b : ArrivalAt σ) (measure : σ.measure ty "len" x = some z) :
