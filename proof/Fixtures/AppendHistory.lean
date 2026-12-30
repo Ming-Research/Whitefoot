@@ -148,7 +148,7 @@ private def Trace.add {p : SuppliedCallStates.Prog} {l : Linked} (t : Trace p l)
       obtain ⟨s, hs⟩ := t.run.2 j (by omega)
       exact ⟨s, by simpa [show j ≤ t.i by omega, show j+1 ≤ t.i by omega] using hs⟩⟩
 
-private def scoped (p : SuppliedCallStates.Prog) (l : Linked) (actual : Boundary Ty RelClause)
+private def scopeChecks (p : SuppliedCallStates.Prog) (l : Linked) (actual : Boundary Ty RelClause)
     (e : Edge Ty RelClause Incoming.Point) (selected : Option CallTarget) (values : List Held)
     (args : List (String × Held)) : Prop :=
   let onEdge := Edge.On l.code p.env (programOf actual) (view p l)
@@ -159,13 +159,13 @@ private def scoped (p : SuppliedCallStates.Prog) (l : Linked) (actual : Boundary
     onEdge arrives (claim selected args) ∧
     ¬onEdge arrives (claim none args) ∧ ¬onEdge arrives (claim selected args.tail)
 
-private theorem scoped_of (p : SuppliedCallStates.Prog) (l : Linked) (actual : Boundary Ty RelClause)
+private theorem scopeChecks_of (p : SuppliedCallStates.Prog) (l : Linked) (actual : Boundary Ty RelClause)
     (e : Edge Ty RelClause Incoming.Point) (selected : CallTarget) (values : List Held)
     (args : List (String × Held))
     (eligible : Edge.Eligible l.code p.env (programOf actual) (view p l) e)
     (good : EntryPaths (programOf actual) (view p l) (some selected) values args 4 e)
     (missing : selected.bindsValues values args.tail = false) :
-    scoped p l actual e (some selected) values args := by
+    scopeChecks p l actual e (some selected) values args := by
   have one := (Edge.single (claim := EntryPaths (programOf actual) (view p l) (some selected) values args 4)
     eligible).mpr good
   refine ⟨eligible, Edge.restrict one (fun _ h => h.1), Edge.restrict one (fun _ h => h.1), ?_, ?_⟩
@@ -191,7 +191,7 @@ private def certified (p : SuppliedCallStates.Prog) (l : Linked) (actual : Bound
       BeganWith target (programOf actual) (view p l) l.code p.env ms (t.i+1) id "append#4" ∧
       (view p l).entry "append#4" = some (.enter 4) ∧
       At (programOf actual) (view p l) (.enter 4) "append#4" ∧
-      scoped p l actual ⟨t.ms t.i, [], st, g, n, id, "main", 4, mainFn actual, caller, site⟩
+      scopeChecks p l actual ⟨t.ms t.i, [], st, g, n, id, "main", 4, mainFn actual, caller, site⟩
         (some selected) values args)) :=
   if he : (view p l).site (Code.entry l.code) = some ("main", 0) then
   if hg : (view p l).site g.point = some ("main", 4) then
@@ -216,7 +216,7 @@ private def certified (p : SuppliedCallStates.Prog) (l : Linked) (actual : Bound
       refine ⟨next.ms, next.run, ⟨k, ["join"], atToken, found, kind⟩,
         .call (site := site) before edge node reached rfl (Nat.lt_succ_self _),
         entry, .supplied (f := { name := "append#4", body := none, boundary := actual }) rfl rfl rfl marked,
-        scoped_of p l actual _ selected values args ⟨begins, node, rfl⟩ ?_ missing⟩
+        scopeChecks_of p l actual _ selected values args ⟨begins, node, rfl⟩ ?_ missing⟩
       refine ⟨selected, { name := "append#4", body := none, boundary := actual }, rfl, kind, ?_, ?_, ok,
         paths p l _ _ _ _ actual shape left right all⟩
       · rw [named]
