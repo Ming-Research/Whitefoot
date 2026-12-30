@@ -643,6 +643,27 @@ def ExitOccurrence.countDomain {σ : StateSetting} (sig : EntrySig σ)
       derives view (.scopedDefined .postcondition i bs (.measure t "len"))
   | _, _ => false
 
+/-- Eliminate the extra domain rule using the derivation of the
+measure with precisely its preceding endpoints. This does not require
+a comparison of the range with itself. -/
+theorem ExitOccurrence.countDomain_sound {σ : StateSetting} {sig : EntrySig σ}
+    {derives : State σ → Obligation → Bool} {view : State σ}
+    {f : RelFrame σ.toRelSetting} {x : String} {early : Bool} {n : Int}
+    {i : Nat} {bs : List Binder} {t : Term}
+    (checked : (ExitOccurrence.mk (.scopedDefined .postcondition i bs t) (some (x, early))).countDomain
+      sig derives view = true)
+    (retained : contractCount σ sig.contract f x = some n)
+    (upper : derives view (.scopedDefined .postcondition i bs (.measure t "len")) = true →
+      ObligationHolds σ.toRelSetting f
+        ((ExitOccurrence.mk (.scopedDefined .postcondition i bs (.measure t "len")) none).instantiate
+          (contractCount σ sig.contract f))) :
+    ObligationHolds σ.toRelSetting f
+      ((ExitOccurrence.mk (.scopedDefined .postcondition i bs t) (some (x, early))).instantiate
+        (contractCount σ sig.contract f)) := by
+  simp only [countDomain, Bool.and_eq_true, beq_iff_eq, List.all_eq_true, bne_iff_ne] at checked
+  obtain ⟨⟨⟨⟨⟨⟨_, through⟩, fresh⟩, _⟩, _⟩, _⟩, derived⟩ := checked
+  exact scoped_count_holds through fresh retained (upper derived)
+
 def ExitOccurrence.derived {σ : StateSetting} (sig : EntrySig σ)
     (derives : State σ → Obligation → Bool) (asked : Obligation → State σ) (o : ExitOccurrence) : Bool :=
   let view := asked o.obligation

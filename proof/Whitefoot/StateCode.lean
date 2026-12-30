@@ -1476,6 +1476,33 @@ def underBinders (σ : RelSetting) (P : RelFrame σ → Prop) :
     ∀ lo hi, evalInt σ f b.lo = some lo → evalInt σ f b.hi = some hi →
       ∀ z, lo ≤ z → z < hi → underBinders σ P (f.bind b.var z) bs
 
+/-- At each tuple admitted by the preceding endpoints, a fresh
+binding preserves both the reference lookup and its count. Definedness
+of the endpoints themselves belongs to the scoped measure obligation. -/
+theorem contractCount_underBinders {σ : StateSetting} {c : Contract}
+    {f : RelFrame σ.toRelSetting} {x : String} {n : Int} {bs : List Binder}
+    (counts : ArgumentCounts) (fresh : ∀ b ∈ bs, b.var ≠ x)
+    (value : contractCount σ c f x = some n) :
+    underBinders σ.toRelSetting (fun g =>
+      g.lookup x = f.lookup x ∧ contractCount σ c g x = some n)
+      f (bindersWithCounts counts bs) := by
+  induction bs generalizing f counts with
+  | nil => exact ⟨rfl, value⟩
+  | cons b bs ih =>
+    rw [bindersWithCounts, underBinders]
+    intro lo hi _ _ z _ _
+    have other := fresh b List.mem_cons_self
+    have same : (f.bind b.var z).bound.lookup x = f.bound.lookup x := by
+      change List.lookup x ((b.var, z) :: f.bound) = _
+      rw [List.lookup_cons, beq_eq_false_iff_ne.2 (Ne.symm other)]
+      rfl
+    have kept : contractCount σ c (f.bind b.var z) x = some n := by
+      unfold contractCount RelFrame.retainedLength
+      rw [same]
+      exact value
+    exact ih (f := f.bind b.var z) (ArgumentCounts.under counts [b])
+      (fun a ha => fresh a (List.mem_cons_of_mem _ ha)) kept
+
 /-- Each of the places holds a value of the element type of `ty`. A step takes
 no value out of an element [OWN-1, WIN-3], so each element of a run a valid
 reference names has one, as the one place of a reference to a single place
