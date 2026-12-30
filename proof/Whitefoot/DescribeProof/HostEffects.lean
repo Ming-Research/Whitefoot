@@ -40,6 +40,7 @@ private theorem shortest {T : Type} {ls : List (Loc T)} {l : Loc T} (mem : l ∈
 
 variable {T K : Type} [DecidableEq T]
 
+omit [DecidableEq T] in
 private theorem bare_substitution {cb : Body T} {args : List (Arg T)} {st : AState T}
     {off i : Nat} {p : RPlace T} {x : String} {t : T}
     (slot : cb.params[i + off]? = some (x, t, .ref)) (arg : args[i]? = some (.ref p))

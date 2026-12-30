@@ -2994,6 +2994,9 @@ import Whitefoot.DescribeProof.InPlaceExit
 import Whitefoot.DescribeProof.HostOutcome
 import Whitefoot.DescribeProof.HostResult
 import Whitefoot.DescribeProof.HostResultHistory
+import Whitefoot.DescribeProof.HostCuts
+import Whitefoot.DescribeProof.HostEffects
+import Whitefoot.DescribeProof.Returns.LiveNames
 import Whitefoot.DescribeProof.HostDelivery
 import Whitefoot.DescribeProof.HostStore
 import Whitefoot.DescribeProof.HostList

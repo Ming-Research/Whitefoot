@@ -552,7 +552,7 @@ theorem AtRow.origin (row : AtRow R src env entryStart m prior s f st0 strand fn
   have source : HeldOrigin.FromRow (R.params src) (R.source src) fn f.point pi.stmt written e := by
     rcases row.opening first with direct | ⟨_, move, mem, pos, stmt, back⟩
     · exact .inl direct
-    · exact .inr ⟨(none, move), mem, fun _ eq => nomatch eq, pos, back, stmt, inside⟩
+    · exact .inr ⟨(none, move), mem, (fun _ eq => nomatch eq), pos, back, stmt, inside⟩
   exact source.origin row.reads
 
 theorem AtRow.nodeOrigin (row : AtRow R src env entryStart m prior s f st0 strand fn pt pi rd fuel written)

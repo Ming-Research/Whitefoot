@@ -34,7 +34,7 @@ private def results : Option (List (Bool × Bool)) := do
   let l ← link program.text (env := program.env) (typed := fun prm =>
     { prm with callee := fun src path => if path == ["wrapped"] then .operation "+wrap" else prm.callee src path })
   let ms := program.run l
-  guard ((ms.getLast?.bind (·.ended)).bind statusOf == some 14)
+  guard ((ms.getLast?.bind (·.ended)).bind resultStatus == some 14)
   let cases ← [1, 2].mapM fun i => do
     let (act, before) ← delivered ms (afterListed 3 (i - 1))
     let (same, after) ← delivered ms (afterListed 3 i)
