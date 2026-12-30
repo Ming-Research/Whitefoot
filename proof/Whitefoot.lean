@@ -2370,6 +2370,7 @@ import Whitefoot.DescribeProof.ReturnApart
 import Whitefoot.DescribeProof.ArgumentVersions
 import Whitefoot.DescribeProof.BodyDelivery
 import Whitefoot.DescribeProof.HeldCalls
+import Whitefoot.DescribeProof.HeldStatement
 import Whitefoot.DescribeProof.ReturnSlots
 import Whitefoot.DescribeProof.UpdateResult
 import Whitefoot.DescribeProof.TupleArity
