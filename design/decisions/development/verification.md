@@ -93,7 +93,7 @@ Each sandbox reuses one work's build. Direct proof defers importers. Reach check
 
 ### decision a-batch-keeps-its-own-proof-build
 The whole proof check reuses the batch's build across repairs. Only after landing can the engine promote the completed build of that call and commit to main.
-- rejected: sharing the batch root's direct build would let the next direct request replace the checked files before the engine confirmed landing.
+- rejected: an agent proposed sharing the batch root's direct build; the overseer rejected it for the owner, because it would let the next direct request replace the checked files before the engine confirmed landing.
 
 ### decision fast-builds-reuse-mains-cache
 The fast workflow builds only the programs that hold the named tests, with the crate's ThinLTO off, and restores separate test and lint builds from main.
@@ -336,8 +336,8 @@ The organization and Whitefoot limit the Actions cache to 60 GB with a monthly b
 
 ### decision lake-traces-files-read-during-elaboration
 Lake includes each fixture's file inputs in that module's build trace. The direct check uses the same list to select the readers of a changed file.
-- replaced: Tracking only Lean sources and imports was on main. The owner changed it because changing a program read by `include_str` left a passing fixture in a kept build even when a fresh build failed.
-- rejected: adding the files to the library's dependencies would rebuild the whole model for a change to one fixture.
+- replaced: Tracking only Lean sources and imports was on main; the overseer changed it for the owner, because changing a program read by `include_str` left a passing fixture in a kept build even when a fresh build failed.
+- rejected: an agent proposed adding the files to the library's dependencies; the overseer rejected it for the owner, because it would rebuild the whole model for a change to one fixture.
 
 ### decision lean-builds-start-from-the-closest-history
 Hosted Lean checks choose the least rebuild from history, else main, using formal passes outside precheck and, for fast checks, each work's newest cold, wide, stopped or resumed build.
