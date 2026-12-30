@@ -391,6 +391,112 @@ theorem WaitingWindow.single {a : ActId} {f : Frame P}
   cases waiting with
   | below tail => cases tail
 
+theorem WaitingWindow.prepend {a : ActId} {fs : List (Frame P)}
+    (waiting : WaitingWindow a fs) (more : List (Frame P)) :
+    WaitingWindow a (more ++ fs) := by
+  induction more with
+  | nil => exact waiting
+  | cons _ _ ih => exact .below ih
+
+/-- A tail replacement changes the top activation but keeps its origin.
+Calls and in-order launches push frames above the resumed frame. -/
+theorem WaitingWindow.advance {a : ActId} {f : Frame P} {fs : List (Frame P)}
+    {ctl : Control P} {counts : Counts} {E : ReplayEffects.ControlEffect P}
+    (waiting : WaitingWindow a (f :: fs))
+    (shape : ReplayEffects.controlEffect f counts ctl = some E) :
+    WaitingWindow a (E.top ++ fs) := by
+  have resume (h : Frame P) (eq : h.origin = f.origin) : WaitingWindow a (h :: fs) := by
+    cases waiting with
+    | here same key => exact .here (eq.trans same) key
+    | below tail => exact .below tail
+  cases ctl
+  case call =>
+    obtain rfl := Option.some.inj shape
+    exact .below (resume _ rfl)
+  case overlap members cells next =>
+    obtain rfl := Option.some.inj shape
+    change WaitingWindow a ((ReplayEffects.orderedFrames f.origin counts.started members ++
+      [{ f with point := next }]) ++ fs)
+    rw [List.append_assoc]
+    exact (resume { f with point := next } rfl).prepend _
+  case host fn args waits dest writes next =>
+    cases waits
+    · obtain rfl := Option.some.inj shape
+      exact resume _ rfl
+    · cases shape
+  all_goals first
+    | (obtain rfl := Option.some.inj shape
+       exact resume _ rfl)
+    | cases shape
+
+/-- Of the non-returning controls only scope exit can add an entry.
+It can do so only through two consecutive calls of the same origin. -/
+private theorem effectWindowKey {C : Type} [Code C P] (c : C) (before after : Store)
+    (s : Strand P) (f : Frame P) (fs : List (Frame P)) (ctl : Control P)
+    {counts : Counts} {E : ReplayEffects.ControlEffect P}
+    (shape : ReplayEffects.controlEffect f counts ctl = some E)
+    (x : ActId × List WindowExtent)
+    (mem : x ∈ (windowStrand { s with steps := s.steps + 1 } fs ctl
+      (windowBoundary c before after s f fs ctl)).windows) :
+    x ∈ s.windows ∨ ∃ g p ps, fs = g :: p :: ps ∧ f.origin = g.origin ∧
+      g.origin = p.origin ∧ x.1 = p.act := by
+  cases ctl <;> try exact .inl mem
+  case ret => cases shape
+  case scopeExit ends rel next =>
+    cases fs with
+    | nil => exact .inl mem
+    | cons g gs =>
+      cases h : windowBoundary c before after s f (g :: gs) (.scopeExit ends rel next) with
+      | none =>
+        rw [h] at mem
+        exact .inl mem
+      | some b =>
+        rw [h] at mem
+        cases gs with
+        | nil => exact .inl mem
+        | cons p ps =>
+          by_cases stop : (g.origin != p.origin || b.changes.isEmpty) = true
+          · simp only [windowStrand, ite_eq_left stop] at mem
+            exact .inl mem
+          · simp only [windowStrand, ite_eq_right stop, List.mem_cons] at mem
+            rcases mem with rfl | old
+            · have eq : g.origin = p.origin := by
+                apply Classical.byContradiction
+                intro diff
+                exact stop (Bool.or_eq_true_iff.mpr (.inl (bne_iff_ne.mpr diff)))
+              exact .inr ⟨g, p, ps, rfl, (windowReceiver h).1, eq, rfl⟩
+            · exact .inl (List.mem_filter.mp old).1
+
+theorem waitingWindowEffect {C : Type} [Code C P] {z : StrandId} (c : C)
+    (before after : Store) (s : Strand P) (f : Frame P) (fs rest : List (Frame P))
+    (ctl : Control P) {counts : Counts} {E : ReplayEffects.ControlEffect P}
+    (shape : ReplayEffects.controlEffect f counts ctl = some E)
+    (inside : z <+: f.origin) (apart : ∀ p ∈ rest, ¬ z <+: p.origin)
+    (prior : ∀ x ∈ s.windows, z <+: x.1.1 → WaitingWindow x.1 (f :: fs))
+    (x : ActId × List WindowExtent)
+    (mem : x ∈ (windowStrand { s with steps := s.steps + 1 } (fs ++ rest) ctl
+      (windowBoundary c before after s f (fs ++ rest) ctl)).windows)
+    (localKey : z <+: x.1.1) : WaitingWindow x.1 (E.top ++ fs) := by
+  refine WaitingWindow.advance ?_ shape
+  rcases effectWindowKey c before after s f (fs ++ rest) ctl shape x mem with
+    old | ⟨g, p, ps, stack, same, joined, key⟩
+  · exact prior x old localKey
+  · have under : z <+: g.origin := same ▸ inside
+    cases fs with
+    | nil =>
+      rw [List.nil_append] at stack
+      exact (apart g (by rw [stack]; exact List.mem_cons_self) under).elim
+    | cons h hs =>
+      obtain ⟨rfl, tail⟩ := List.cons.inj stack
+      cases hs with
+      | nil =>
+        rw [List.nil_append] at tail
+        exact (apart p (by rw [tail]; exact List.mem_cons_self) (joined ▸ under)).elim
+      | cons q qs =>
+        have eq : q = p := (List.cons.inj tail).1
+        subst p
+        exact .below (.here joined key)
+
 /-- A return within one origin removes all entries owed to the receiver.
 The only possible insertion is for its own caller. This also covers a
 supplied final row following an earlier operation in the same call. -/
