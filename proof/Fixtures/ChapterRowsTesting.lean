@@ -141,6 +141,17 @@ example {row : WindowRow} {ts : List Ty} {vs : List Owned} {out : WinResult}
     input.selectableWindows row ts = true :=
   ChapterInput.selectable_of_eval member admitted evaluated legal
 
+-- The types come from the same roots as the saved operands. In
+-- particular a reference contributes its referent type in its own slot.
+example {sig : EntrySig input.chapterSetting} {a : ArrivalAt input.chapterSetting}
+    (met : EntryMeets input.chapterSetting sig a) {os : List (MT × Owned)}
+    (read : (entryFrame input.chapterSetting sig a).roots.mapM
+      (storeOperand input.chapterSetting a.entry) = some os) :
+    os.all (fun x => input.typed x.2 x.1) = true ∧
+      os.mapM (fun x => MT.ownedTy? x.1) =
+        some ((entryFrame input.chapterSetting sig a).roots.map fun p => Prelude.actualType p.ty) :=
+  ChapterInput.entry_operand_types met read
+
 -- What it says of the elements and the words of a real window.
 def spared (op x : String) (w : MT × Owned) : List Int × List String := WindowLaws.spared table op x w.1 w.2
 #guard spared "place_back" "window" (win ringT [7, 8] 4 3) == ([0, 1], ["cap", "head"])
