@@ -1,3 +1,4 @@
+import Whitefoot.CallProof.RangeElements
 import Whitefoot.DescribeProof.Returns.Typed
 
 /-!
@@ -77,6 +78,50 @@ theorem removed_prefix {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K
   have out := (apart.removed v true x y xs ys t part cx cy ne kx ky (by simp) last w base).1
     k (.one p) plain at_
   exact strict (out.1 below)
+
+/-- A removal cannot take a live element observed through another
+parameter. Build the standing prefix through the index, without
+assuming that the rest of the observation succeeds. -/
+theorem removal_excludes_index {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
+    {ok : String → Prop} {self : Boundary T K} {o : OverlapAt T} {val : Valuation}
+    {s : Store} {act : ActId} {v : Bool} {x y : String} {xs ys rest : List (StepR T)}
+    {t baseTy : T} {part : WinPart} {w : Place} {i : Sym} {n head cap : Nat}
+    (apart : CoversApart ok self o val s act)
+    (cx : o.CoverAt self v x (xs ++ .index baseTy i :: rest))
+    (cy : o.CoverAt self true y (ys ++ [.part t part]))
+    (ne : x ≠ y) (kx : ok x) (ky : ok y) (last : part.holdsLast = true)
+    (left : (⟨.refParam x, xs⟩ : RPlace T).Stands o.tc val s act (.one w))
+    (right : (⟨.refParam y, ys⟩ : RPlace T).Stands o.tc val s act (.one w))
+    (plain : PlainSteps xs) (storage : o.tc.segmented baseTy = false)
+    (desc : descriptor s w = some (n, head, cap)) (len : wordAt s w Layout.len = some n)
+    (fit : n ≤ cap) : n ≤ val i := by
+  apply Nat.le_of_not_gt
+  intro inside
+  let a := StepR.index baseTy i
+  let path := Layout.slotPath ((o.tc.subscript baseTy).slot head cap (val i))
+  have formed : formationStep o.tc val s (.one w) a = some (.one (w.below path)) := by
+    simp [a, formationStep, Sel.stepBound, Sel.len?, len, inside, Sel.stepShaped, Sel.lenShaped,
+      storage, desc, fit, selStep, slotPlaces, path]
+  obtain ⟨nd, z, root, steps⟩ := CallProof.steps_of_stands left
+  have tailStep : stepsFrom o.tc val s (.one w) [a] = some (.one (w.below path)) :=
+    CallProof.cons_from formed rfl
+  have no : StepR.deref ∉ xs ++ [a] := by simp [a, nd]
+  have stands := CallProof.stands_of_steps (act := act) no root (CallProof.append_from steps tailStep)
+  have cut : (xs ++ a :: rest).take (xs ++ [a]).length = xs ++ [a] := by
+    rw [show xs ++ a :: rest = (xs ++ [a]) ++ rest by simp, List.take_left]
+  refine removed_prefix (k := (xs ++ [a]).length) (p := w.below path) apart cx cy ne kx ky last right ?_ ?_ ?_ ?_
+  · rw [cut]
+    intro b hb
+    rcases List.mem_append.mp hb with h | h
+    · exact plain b h
+    · obtain rfl := List.mem_singleton.mp h
+      rfl
+  · rw [cut]
+    exact stands
+  · exact ov_covers_iff.mpr ⟨rfl, List.prefix_append _ _⟩
+  · intro eq
+    have size := congrArg (fun p : Place => p.path.length) eq
+    simp [Place.below, path, Layout.slotPath] at size
 
 variable {σ : StateSetting} {st : State σ} {a b : ArrivalAt σ} {u : SValuation}
   {ws : List (String × Place)}
