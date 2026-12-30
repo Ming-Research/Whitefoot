@@ -96,6 +96,14 @@ private def trials : List Trial := [
     text := program "state = &stop, work = &ready" "work^ != state^" takes },
   { what := "a settled state named twice", said := [ordinary, settled, settled],
     text := program "work = &ready, state = &stop, again = &stop" "work^ != again^" takes },
+  { what := "a mutable handle beside an ordinary target", said := [ordinary, settledWritable],
+    text := program "work = &ready, state = &stop" "work^ != state^" takes },
+  { what := "an ordinary target after a mutable handle", said := [settledWritable, ordinary],
+    text := program "state = &stop, work = &ready" "work^ != state^" takes },
+  { what := "two mutable handles to settling states", said := [settledWritable, settledWritable],
+    text := program "work = &ready, state = &stop" "work^ != state^" ["    set seen = work^;"] },
+  { what := "one mutable handle repeated", said := [ordinary, settledWritable, settledWritable],
+    text := program "work = &ready, state = &stop, again = &stop" "work^ != again^" takes },
   -- The one handle that may write names the target, wherever it stands.
   { what := "settled states alone, the second writable", said := [settled, settledWritable],
     text := program "state = &stop, work = &ready" "work^ != state^" takes },
@@ -103,6 +111,10 @@ private def trials : List Trial := [
     text := program "state = &stop, work = &ready" "work^ != state^" ["    set seen = work^;"],
     events := [.atomicBegin stop, .atomicBegin ready, .atomicEffect stop true, .atomicEffect ready false,
       .atomicEnd stop, .atomicEnd ready] }]
+
+#guard match atomicChoice (saying [settledWritable, ordinary]) default { fn := "main", pos := [0] } 2 with
+  | .ok (1, false) => true
+  | _ => false
 
 private def coded (text : String) (said : List Said) : Option Coded :=
   (sourceOf text).map fun src =>
@@ -144,14 +156,11 @@ private def rootStops (o : Option (Outcome SourcePt)) (why : Stop) : Bool :=
 /-! ## Statements the row gives no step -/
 
 def twoChanging := "an atomic statement naming two objects that may change more than once"
-def writesBeside := "an atomic statement that may write a settled state beside its target"
 
 /-- What is said of the handles `work`, `state`, and why the statement has no
 step. The first handle of each is the ordinary object's. -/
 private def refused : List (List Said × String) := [
   ([ordinary, ordinary], twoChanging),
-  ([ordinary, settledWritable], writesBeside),
-  ([settledWritable, settledWritable], writesBeside),
   ([ordinary, ⟨none, some true⟩],
     "whether the state an atomic statement's handle names settles once waits for part L3"),
   ([ordinary, ⟨some true, none⟩], "whether an atomic statement's handle is read-only waits for part L3")]
