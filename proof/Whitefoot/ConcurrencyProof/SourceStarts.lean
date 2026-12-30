@@ -61,7 +61,9 @@ theorem ordered {r : StrandReach} {pt : SourcePt} {act : ActId}
     · exact fun p _ => StorePut.Agrees.refl _ p
     · exact Outside.changed rfl (put j)
   · refine ⟨?_, fun _ _ _ _ _ _ => rfl⟩
-    rintro _ rfl
+    intro z hz
+    change z = x at hz
+    subst z
     apply shared_start (lawful (c := c) row part)
     intro j
     change x.family.Starts (sourceDomain x) ((s j).get? x.cell)
