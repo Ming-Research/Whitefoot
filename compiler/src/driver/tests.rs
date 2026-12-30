@@ -3671,7 +3671,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }}
 ");
             if *bound == "4_u64 * d" {
-                probes.push((checked.replace("match z {", "let copy = z;\n    match copy {"), "probe", "OP-4"));
+                probes.push((checked.replace("match z {", "let saved = z;\n    match saved {"), "probe", "OP-4"));
             } else if !valid {
                 // With n = 0 and d = 1 the second iteration reads 4.
                 // The first input's Ok facts cannot bound the second.
