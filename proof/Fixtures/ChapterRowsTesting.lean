@@ -124,6 +124,22 @@ def runSlots : Ty := Ty.prelude "Slots" [.run false Ty.u8]
 #guard emptyGrowth runSlots && (table.element (.owned runSlots)).isNone &&
   !WindowLaws.changesListed unchecked "grow" [boxed (win runSlots [] 0), number 1]
 
+-- The middle operand of split_off is an index. Only the last
+-- operand can make this pair fail the element lookup.
+#guard input.selectableWindows winSplitOff [slotsT, Ty.u64, ringT]
+#guard !input.selectableWindows winSplitOff [slotsT, Ty.u64, runSlots]
+#guard input.selectableWindows winGrow [StateCounter.HeaderChanges.boxed slotsT, Ty.u64]
+#guard !input.selectableWindows winGrow [StateCounter.HeaderChanges.boxed runSlots, Ty.u64]
+#guard input.selectableWindows winGrowPaged [StateCounter.HeaderChanges.boxed pagedT, Ty.u64]
+
+example {row : WindowRow} {ts : List Ty} {vs : List Owned} {out : WinResult}
+    (member : row ∈ windowRows) (admitted : (row.admits ts).isSome = true)
+    (evaluated : row.eval Layouts.machine ts vs = some out)
+    (legal : ∀ t ∈ ts, ∀ w, w = t ∨ boxContent t = some w →
+      ∀ pg e, winElem w ≠ some (.run pg e)) :
+    input.selectableWindows row ts = true :=
+  ChapterInput.selectable_of_eval member admitted evaluated legal
+
 -- What it says of the elements and the words of a real window.
 def spared (op x : String) (w : MT × Owned) : List Int × List String := WindowLaws.spared table op x w.1 w.2
 #guard spared "place_back" "window" (win ringT [7, 8] 4 3) == ([0, 1], ["cap", "head"])
