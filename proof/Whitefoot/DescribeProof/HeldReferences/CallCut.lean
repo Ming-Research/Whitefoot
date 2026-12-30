@@ -58,7 +58,7 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
         (d.writes ≠ [] ∧ formalValid T a t.root = true ∧ T.passedKept t.root = true) ∨
         (WholeCopy T a d t g ty ∧ ((heldReferenceValid T a v ref = true ∧ T.holdersOf ref ≠ []) ∨
           T.canon ref ∈ madeAfter S [] pre)) ∨
-        (d.writes ≠ [] ∧ t.path ≠ [] ∧ CaptureHolder T v a d)) →
+        (d.writes ≠ [] ∧ CaptureHolder T v a d)) →
       (∀ x ∈ g.typedPlaces ty, ∃ u ∈ rootPlaces T a t.root,
         LedFrom (R.setting src) a.store u.1 u.2 x.1 x.2) ∧
       ∀ d c base, T.formal? t.root = some d → a.capture d = some c →
@@ -98,7 +98,7 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
     · exact .inl (reached_mem place)
     · exact .inr ⟨word, settled.word x hx word⟩
   · intro d formal nonempty
-    rcases casesAt d formal nonempty with retained | ⟨whole, source⟩ | ⟨writes, ne, holder⟩
+    rcases casesAt d formal nonempty with retained | ⟨whole, source⟩ | ⟨writes, holder⟩
     · exact .inl retained
     · have typedName : TypedName (S.applyAll pre) v a.store ((S.applyAll pre).canon ref) := by
         rcases source with ⟨valid, held⟩ | new
@@ -108,6 +108,6 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
       unfold State.placesKnown
       rw [known_canon _ _ canon]
       exact known
-    · exact .inr (.inr ⟨writes, ne, projected, holder⟩)
+    · exact .inr (.inr ⟨writes, holder⟩)
 
 end Kernel.DescribeProof.HeldReferences

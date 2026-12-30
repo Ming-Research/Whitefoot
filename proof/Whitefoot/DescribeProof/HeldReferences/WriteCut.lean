@@ -105,7 +105,7 @@ theorem paths_from_target {σ : StateSetting} {T : State σ} {u : SValuation} {b
     (casesAt : ∀ d, T.formal? t.root = some d → ¬ EmptyCapture b d →
       (d.writes ≠ [] ∧ formalValid T b t.root = true ∧ T.passedKept t.root = true) ∨
       (WholeCopy T b d t g ty ∧ ReferentThere σ b.store ty g) ∨
-      (d.writes ≠ [] ∧ t.path ≠ [] ∧ ProjectedPaths T u b t g ty ∧ CaptureHolder T u b d)) :
+      (d.writes ≠ [] ∧ CaptureHolder T u b d)) :
     (∀ x ∈ g.typedPlaces ty, ∃ y ∈ rootPlaces T b t.root, LedFrom σ b.store y.1 y.2 x.1 x.2) ∧
     ∀ d c base, T.formal? t.root = some d → b.capture d = some c →
       (T.rootVer t.root).bind T.tyOf = some base → ReferentThere σ b.store base c := by
@@ -126,14 +126,13 @@ theorem paths_from_target {σ : StateSetting} {T : State σ} {u : SValuation} {b
     by_cases vacant : EmptyCapture b d
     · exact empty_capture_paths laws cover rooted target ordinary formal vacant
     rcases casesAt d formal vacant with ⟨writes, live, kept⟩ | ⟨⟨empty, copy⟩, there⟩ |
-        ⟨writes, ne, projected, holder⟩
+        ⟨writes, holder⟩
     · exact formal_from_target laws entry.1 cover al (entry.params laws cover) was
         target spots formal writes live kept ordinary
     · rcases copy with ⟨mode, plain⟩ | run
       · exact whole_copy_paths laws cover rooted target formal mode ordinary empty plain there
       · exact copied_run_paths laws cover rooted formal run there
-    · obtain ⟨paths, typed⟩ := projected d formal writes ne
-      exact ⟨paths, typed holder⟩
+    · exact holder_paths laws entry cover al was target spots ordinary rooted formal writes holder
 
 /-- The referent is typed independently of the current parameter binding.
 A whole copy uses that referent directly. A projection can use a
@@ -155,7 +154,7 @@ theorem edge_write_paths (covered : StepStaysCovered) (formed : AcceptedCodeForm
     (S.holdersOf ref ≠ [] → ProjectedPaths S v a t g ty) ∧
     ((∀ d, S.formal? t.root = some d → ¬ EmptyCapture a d →
         (d.writes ≠ [] ∧ formalValid S a t.root = true ∧ S.passedKept t.root = true) ∨ WholeCopy S a d t g ty ∨
-        (d.writes ≠ [] ∧ t.path ≠ [] ∧ S.holdersOf ref ≠ [] ∧ CaptureHolder S v a d)) →
+        (d.writes ≠ [] ∧ CaptureHolder S v a d)) →
       (∀ x ∈ g.typedPlaces ty, ∃ u ∈ rootPlaces S a t.root,
         LedFrom (R.setting src) a.store u.1 u.2 x.1 x.2) ∧
       ∀ d c base, S.formal? t.root = some d → a.capture d = some c →
@@ -177,9 +176,9 @@ theorem edge_write_paths (covered : StepStaysCovered) (formed : AcceptedCodeForm
   intro casesAt
   apply paths_from_target h.laws entry cover al was target spots ordinary write.1.2
   intro d formal nonempty
-  rcases casesAt d formal nonempty with retained | whole | ⟨writes, ne, heldRef, holder⟩
+  rcases casesAt d formal nonempty with retained | whole | ⟨writes, holder⟩
   · exact .inl retained
   · exact .inr (.inl ⟨whole, there⟩)
-  · exact .inr (.inr ⟨writes, ne, projected heldRef, holder⟩)
+  · exact .inr (.inr ⟨writes, holder⟩)
 
 end Kernel.DescribeProof.HeldReferences
