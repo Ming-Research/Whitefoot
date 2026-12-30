@@ -141,9 +141,7 @@ structure PairModel (src : Source) (p q : SitePlace)
     (st : State (siteStateSetting src)) (fr : RelFrame (siteStateSetting src).toRelSetting)
     (sv : SValuation) : Prop where
   original : ModelsUnder (siteStateSetting src) st fr sv
-  changed : ∀ r, (r = falsumRel ∨ ∃ x, questionRel p q x = some r) →
-    ∀ t, rowProblem st (.entails (ask.getD []) (.rel r)) = some t →
-      t ≠ st → ∀ fact ∈ t.facts, LaunchQuotient.FromRows st.facts fact
+  families : LaunchQuotient.Families st.facts
   constants : ConstantsInStore (siteStateSetting src).toRelSetting fr
   steps : ∀ s ∈ ask.getD [], Holds (siteStateSetting src).toRelSetting fr s
   offsets : ∀ n t, offsetTerm p q (.at n) = some t →
@@ -185,9 +183,8 @@ theorem membersFromSolo
     intro st eq
     obtain ⟨merged, found, rfl⟩ := Option.map_eq_some_iff.mp eq
     obtain ⟨fr, sv, d⟩ := describes merged found
-    refine ⟨fr, sv, fun h used t selected =>
-      CertifiedAt.selectedModel selected d.original fun diff =>
-        LaunchQuotient.selectedTruth d.original selected (d.changed h used t selected diff),
+    refine ⟨fr, sv, fun _ _ _ selected =>
+      LaunchQuotient.problemModel d.original d.families selected,
       d.constants, d.steps, ?_, fun h used => ⟨(d.available h used).1,
         fun _ selected => CertifiedAt.selectedSources selected (d.available h used).2⟩⟩
     intro s t term

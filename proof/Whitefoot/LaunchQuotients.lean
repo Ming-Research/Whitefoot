@@ -21,8 +21,7 @@ theorem unchanged {σ : StateSetting} {s : State σ}
     rw [plain f h] at got
     cases got
   unfold rowProblem
-  rw [empty]
-  rfl
+  simp only [empty, List.isEmpty_nil, ↓reduceIte]
 
 /-- An operand may contain arbitrary reads. The coefficient occurs only
 in the arithmetic around those operands. -/
@@ -159,11 +158,85 @@ theorem fromClause {old : List Fact} {f : Fact} {c : RangeClause}
     cases List.mem_singleton.mp hr
     exact ⟨_, _, rfl, hq, .bound⟩
 
+/-- A property of the original state alone. It needs neither the
+question nor the bounds which either round will discover. -/
+def Families (old : List Fact) : Prop :=
+  ∀ f ∈ old, ∀ c name q, rowFamily f = some (c, name, q) →
+    f.source = .row ∧ f.stated = .range c ∧
+    c.binders = [⟨name, tK 0, tK (2 ^ 64)⟩] ∧
+    (∀ g ∈ c.guards, Comparison name g) ∧ (∀ r ∈ c.concl, Comparison name r)
+
+private abbrev Pending := Fact × RangeClause × String × Der.Atom × List Nat
+
+private def Queued (old : List Fact) (rows : List Pending) : Prop :=
+  ∀ row ∈ rows, row.1 ∈ old ∧ ∃ q, rowFamily row.1 = some (row.2.1, row.2.2.1, q)
+
+/-- A failed translation can skip a family but cannot create one. The
+second round may add bounds to its list, never a different source row. -/
+theorem provenance {τ : StateSetting} {s u : State τ} {o : Obligation}
+    (formed : Families s.facts) (selected : rowProblem s o = some u) :
+    ∀ fact ∈ u.facts, FromRows s.facts fact := by
+  unfold rowProblem at selected
+  dsimp only at selected
+  split at selected
+  · cases selected
+    exact fun _ h => .inl h
+  unfold selectedFamilies at selected
+  dsimp only at selected
+  obtain ⟨_, _, selected⟩ := Option.bind_eq_some_iff.mp selected
+  obtain ⟨_, _, selected⟩ := Option.bind_eq_some_iff.mp selected
+  obtain ⟨⟨_, _⟩, _, selected⟩ := Option.bind_eq_some_iff.mp selected
+  obtain ⟨⟨_, _⟩, collect, selected⟩ := Option.bind_eq_some_iff.mp selected
+  obtain ⟨_, emit, last⟩ := Option.bind_eq_some_iff.mp selected
+  cases last
+  let P := fun t : State τ => ∀ fact ∈ t.facts, FromRows s.facts fact
+  refine CertifiedAt.loop_keeps P emit (fun _ h => .inl (List.mem_filter.mp h).1) ?_
+  rintro ⟨f, c, name, a, js⟩ member y z start step
+  have source : f ∈ s.facts ∧ ∃ q, rowFamily f = some (c, name, q) := by
+    have listed := List.mem_reverse.mp member
+    first
+    | refine (CertifiedAt.loop_keeps (fun t : List Pending × List Der.Impl => Queued s.facts t.1) collect
+        (by intro r h; cases h) ?_) _ listed
+    | refine (CertifiedAt.loop_keeps (fun t : List Der.Impl × List Pending => Queued s.facts t.2) collect
+        (by intro r h; cases h) ?_) _ listed
+    rintro ⟨g, clause, x, term⟩ input ⟨left, right⟩ out prior added
+    obtain ⟨original, mem, mapped⟩ := List.mem_filterMap.mp input
+    obtain ⟨triple, found, eq⟩ := Option.map_eq_some_iff.mp mapped
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
+    split at added <;> try (cases added; exact prior)
+    split at added <;> try (cases added; exact prior)
+    split at added <;> try (cases added; exact prior)
+    obtain ⟨_, _, added⟩ := Option.bind_eq_some_iff.mp added
+    obtain ⟨_, _, finish⟩ := Option.bind_eq_some_iff.mp added
+    cases finish
+    intro row hit
+    rcases List.mem_cons.mp hit with rfl | old
+    · exact ⟨mem, term, found⟩
+    · exact prior row old
+  obtain ⟨mem, q, found⟩ := source
+  obtain ⟨row, stated, bounds, guards, results⟩ := formed f mem c name q found
+  obtain ⟨_, _, step⟩ := Option.bind_eq_some_iff.mp step
+  obtain ⟨_, inner, last⟩ := Option.bind_eq_some_iff.mp step
+  cases last
+  refine CertifiedAt.loop_keeps P inner start ?_
+  intro j listed prev next valid given
+  have bound : j < 2 ^ 64 := of_decide_eq_true (List.mem_filter.mp listed).2
+  cases given
+  dsimp only [P, State.addFact]
+  split
+  · exact valid
+  · intro fact hit
+    rcases List.mem_append.mp hit with old | fresh
+    · exact valid fact old
+    · exact .inr ⟨f, mem, c, name, j, row, stated, bounds, guards, results, bound,
+        List.mem_singleton.mp fresh⟩
+
 theorem selectedTruth {τ : StateSetting} {s u : State τ} {o : Obligation}
     {fr : RelFrame τ.toRelSetting} {sv : SValuation}
     (model : ModelsUnder τ s fr sv) (selected : rowProblem s o = some u)
-    (origin : ∀ fact ∈ u.facts, FromRows s.facts fact) :
+    (formed : Families s.facts) :
     FactsHold τ u sv fr.entry fr.now fr.history := by
+  have origin := provenance formed selected
   obtain ⟨fs, rfl⟩ := CertifiedAt.selected_facts selected
   have facts := model.2.2.2.2.2.2
   intro fact member active
@@ -175,6 +248,14 @@ theorem selectedTruth {τ : StateSetting} {s u : State τ} {o : Obligation}
     rw [row] at impossible
     cases impossible
 
+theorem problemModel {τ : StateSetting} {s u : State τ} {o : Obligation}
+    {fr : RelFrame τ.toRelSetting} {sv : SValuation}
+    (model : ModelsUnder τ s fr sv) (formed : Families s.facts)
+    (selected : rowProblem s o = some u) : ModelsUnder τ u fr sv :=
+  CertifiedAt.selectedModel selected model fun _ => selectedTruth model selected formed
+
+#print axioms provenance
+#print axioms problemModel
 #print axioms fromClause
 #print axioms selectedTruth
 #print axioms instanceHolds

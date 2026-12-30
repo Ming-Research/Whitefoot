@@ -95,22 +95,25 @@ structure StepInputs (l : CertifiedAt) (prm : RowParams) (r : SoloReads src)
   scale : ∀ m e k, s.scaled = some (m, e, k) →
     FoldInputs (l.settingWith prm src r) st f m e ∧ ScaleInputs (l.scope prm src) f s m
 
-private theorem loop_keeps {α β : Type} {xs : List α} {init out : β}
+theorem loop_keeps {α β : Type} {xs : List α} {init out : β}
     {step : α → β → Option (ForInStep β)} (P : β → Prop)
     (run : forIn xs init step = some out) (start : P init)
-    (kept : ∀ x y z, P y → step x y = some z → match z with
+    (kept : ∀ x ∈ xs, ∀ y z, P y → step x y = some z → match z with
       | .yield t | .done t => P t) : P out := by
+  revert run start kept
   induction xs generalizing init with
   | nil =>
+    intro run start _
     cases run
     exact start
   | cons x xs ih =>
+    intro run start kept
     rw [List.forIn_cons] at run
     obtain ⟨z, hz, rest⟩ := Option.bind_eq_some_iff.mp run
-    have next := kept x init z start hz
+    have next := kept x List.mem_cons_self init z start hz
     cases z with
     | done t => cases rest; exact next
-    | yield t => exact ih rest next
+    | yield t => exact ih rest next fun a ha => kept a (List.mem_cons_of_mem _ ha)
 
 /-- Selecting quotient instances changes only the facts. In particular the
 frame still reads the same roots and the same reference targets. -/
@@ -131,12 +134,12 @@ theorem selected_facts {σ : StateSetting} {s t : State σ} {o : Obligation}
   cases last
   let P := fun u : State σ => ∃ fs, u = { s with facts := fs }
   refine loop_keeps P run ⟨_, rfl⟩ ?_
-  rintro ⟨fact, clause, var, a, js⟩ y z start step
+  rintro ⟨fact, clause, var, a, js⟩ _ y z start step
   obtain ⟨_, _, step⟩ := Option.bind_eq_some_iff.mp step
   obtain ⟨_, inner, last⟩ := Option.bind_eq_some_iff.mp step
   cases last
   refine loop_keeps P inner start ?_
-  rintro j _ z ⟨fs, rfl⟩ given
+  rintro j _ _ z ⟨fs, rfl⟩ given
   cases given
   dsimp only [P, State.addFact]
   split <;> exact ⟨_, rfl⟩

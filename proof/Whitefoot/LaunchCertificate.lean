@@ -101,28 +101,24 @@ theorem certifiedAccess {base : SourceCodeK} {pt : SourcePt} {v : CertifiedLoop 
       memberReads base.params base.source (l.pair.key false) = some reader →
       l.stateWith base.params base.source reader = some st →
       judgeProofSteps j b v.steps = .ok rels →
-      ModelsUnder (siteStateSetting base.source) st f w ∧
+      ModelsUnder (siteStateSetting base.source) st f w ∧ LaunchQuotient.Families st.facts ∧
       ∀ formed, formSteps (l.settingWith base.params base.source reader)
           (l.scope base.params base.source) v.steps = .ok formed →
         ∀ s ∈ formed, CertifiedAt.inactiveStep base.source (SiteTypes.read base.source)
           (l.scope base.params base.source) s = false →
-          CertifiedAt.StepInputs l base.params reader st f w s ∧
-          (s.heldInstance (l.settingWith base.params base.source reader) st = none →
-            ∀ t, rowProblem st (.holds .localInvariant 0 s.derived none) = some t → t ≠ st →
-              ∀ fact ∈ t.facts, LaunchQuotient.FromRows st.facts fact))
+          CertifiedAt.StepInputs l base.params reader st f w s)
     (names : ∀ q ∈ rels, q.scoped = true ∧ ∀ x ∈ q.names,
       f.lookup x = ({ f with roots } : RelFrame (siteStateSetting base.source).toRelSetting).lookup x) :
     ∀ q ∈ rels, Holds (siteStateSetting base.source).toRelSetting { f with roots } q := by
   obtain ⟨_, _, l, j, reader, st, _, _, _, _, found, _, judge, read, entry, ok⟩ :=
     certifiedSource view checked
-  obtain ⟨model, inputs⟩ := supply l j reader st found judge read entry ok
+  obtain ⟨model, families, inputs⟩ := supply l j reader st found judge read entry ok
   exact CertifiedAt.stepsAtAccess f roots
     (CertifiedAt.stepsAtEntry (l := l) (prm := base.params) (R := memberReads base.params base.source)
       read entry judge ok laws ints model constants (by
         intro formed formedAt step member active
-        obtain ⟨data, origin⟩ := inputs formed formedAt step member active
-        exact ⟨data, fun missing t selected diff =>
-          LaunchQuotient.selectedTruth model selected (origin missing t selected diff)⟩)) names
+        exact ⟨inputs formed formedAt step member active, fun _ _ selected _ =>
+          LaunchQuotient.selectedTruth model selected families⟩)) names
 
 #print axioms certifiedAccess
 #print axioms certifiedSource
