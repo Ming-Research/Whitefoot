@@ -652,6 +652,55 @@ private def cells := L3.actualCells (Inventory.of []) (fun _ => none)
 -- The inner function returns short. The middle function can restore the
 -- slot for its caller but cannot revive its own binding. Stop inside the
 -- inner call and resume from both a full trace and the external history.
+/-- A member performs the only removal inside an ordinary wrapper. Its
+caller must survive the temporary hole. The empty end range distinguishes
+an unrecovered bound from immediate consumption of the occupied slot. -/
+private def wrappedMember (parallel nested restore split : Bool) : Option (Bool × Bool × Bool) := do
+  let w := here "w"
+  let d := here "d"
+  let first := here "first"
+  let edge := here "edge"
+  let env : Env := { overlap := fun _ _ => parallel }
+  let ty := slotsTy 2
+  let c ← LinkedCode.ofInstances (Inventory.of []) {} 0
+    [{ id := "take", name := "take_back", types := [ty, u8] },
+     { id := "split", name := "split_off", types := [ty, ty] },
+     { id := "put", name := "place_back", types := [ty, u8] }] fun ds i a =>
+    let dest := Place.binding a "result"
+    match ds, i with
+    | _, 0 => .write w (.owned (window 2 0 [byte 9])) <|
+        .write d (.owned (window 2 0 [])) <|
+        .write first (.ref (slotAt "w" 0)) <|
+        .write edge (.range (w.run.advance 1) []) <|
+        .finish (.call (.source 1) [] [here "result"] (.source 7))
+    | _, 1 => .finish (.overlap [(.source (if nested then 2 else 3), [])] [] (.source 5))
+    | _, 2 => .finish (.overlap [(.source 3, [])] [] (.source 4))
+    | [take, move, _], 3 =>
+      if split then move.invoke [borrow "w", value (word 0), borrow "d"] dest (.source 4)
+      else take.invoke [borrow "w"] dest (.source 4)
+    | [_, _, put], 5 => if restore then put.invoke [borrow "w", value (byte 7)] dest (.source 6)
+      else .finish (.ret [.unit])
+    | _, 7 => returned (here "result")
+    | _, _ => .finish (.ret [.unit])
+  let .outOfFuel cut := run c env (if nested then 5 else 4) | none
+  let [op] := boundaries cut.trace | none
+  guard (op.operation == some (if split then .splitOff else .takeBack) &&
+    cut.store.get? w == own (window 2 0 []) &&
+    cut.store.get? d == own (window 2 0 (if split then [byte 9] else [])))
+  let .ended [(.owned .unit)] final := runFrom c env 32 cut | none
+  let .ended [(.owned .unit)] reduced := runFrom c env 32 cut.dropTrace | none
+  guard (final.dropTrace.sameKeyB reduced.dropTrace &&
+    final.trace.toList.drop cut.trace.size == reduced.trace.toList.drop cut.dropTrace.trace.size &&
+    final.store.get? w == own (window 2 0 (if restore then [byte 7] else [])) &&
+    prefixAnswers final.trace [first.root, edge.root])
+  return (refValid cut.trace first.root && refValid cut.trace edge.root,
+    refValid final.trace first.root, refValid final.trace edge.root)
+
+#guard [false, true].all fun parallel => [false, true].all fun nested =>
+  wrappedMember parallel nested true false == some (true, true, true)
+#guard [false, true].all fun parallel => [false, true].all fun nested =>
+  wrappedMember parallel nested false true == some (true, false, false)
+
 private def nestedTake (restore : Bool) : Option (Bool × Bool × Bool) := do
   let w := here "w"
   let first := slotAt "w" 0
