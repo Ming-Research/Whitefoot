@@ -15,6 +15,34 @@ namespace OffsetReads
 variable {Ty : Type} {kw : ReadWidths} {c : Ctx Ty} {a : AState Ty}
   {ps qs : List (RPlace Ty)} {xs ys us vs : List (SAccess Ty)}
 
+/-- Every occurrence used by a recorded operand precedes its slot. -/
+theorem dependency_lt {b : Body Ty} {n m : Nat} {p : RPlace Ty} {sp : Spell}
+    (formed : b.offsetsFormed = true) (slot : b.offset? (.at n) = some (p, sp))
+    (child : Sym.at m ∈ p.steps.flatMap StepR.syms) : m < n := by
+  have lt : n < b.offsets.size := by
+    refine Nat.lt_of_not_ge fun h => ?_
+    rw [Body.offset?, Array.getElem?_eq_none h] at slot
+    cases slot
+  unfold Body.offsetsFormed at formed
+  have ok := List.all_eq_true.mp formed n (List.mem_range.mpr lt)
+  rw [slot, Option.all_some] at ok
+  exact of_decide_eq_true (List.all_eq_true.mp (Bool.and_eq_true.mp ok).2 (.at m) child)
+
+/-- With no composite declarations, resolution is the original walk,
+including simple bindings with sparse occurrence numbers. -/
+theorem empty_resolution (empty : c.body.offsets = #[]) (p : RPlace Ty) :
+    resolveAccesses kw c a p = directAccesses kw c a p := by
+  have same : offsetReads kw c a = symRead c.body := by
+    funext i
+    unfold offsetReads nestedReads
+    cases i with
+    | header => rw [Body.foldOffset, List.append_nil]
+    | «at» n =>
+      rw [Body.foldOffset]
+      simp [Body.offset?, empty]
+  unfold resolveAccesses directAccesses
+  rw [same]
+
 structure Projects (kw : ReadWidths) (c : Ctx Ty) (a : AState Ty) (ps : List (RPlace Ty))
     (xs ys : List (SAccess Ty)) : Prop where
   empty : xs = [] → ys = []
