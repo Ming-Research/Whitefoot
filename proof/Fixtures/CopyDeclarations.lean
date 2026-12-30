@@ -1,5 +1,5 @@
 import Fixtures.EntryStartTesting
-import Whitefoot.CallProof.CopyDeclarations
+import Whitefoot.CallProof.CopyReadings
 
 namespace MemberProbe.CopyDeclarations
 open Kernel Kernel.CallProof Kernel.MemberEntry
