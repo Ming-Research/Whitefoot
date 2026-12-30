@@ -50,25 +50,6 @@ theorem LinkedSites.rowAt_cases (c : LinkedSites) (pt : SourcePt) (a : ActId) :
     obtain ⟨name, row⟩ := pair
     exact .inr ⟨name, row, rfl, rowAt_supplied h a⟩
 
-/-- Locate the unrenamed builder at the application index, retaining
-the selected contract recorded by the linker. -/
-theorem LinkedSites.definition_at {c : LinkedSites} {inv : Inventory} {inputs : Inputs}
-    {apps : List Application} {i : Nat} {app : Application} {sel : Specialization}
-    (linked : sourceDefinitions inv inputs apps = some c.definitions)
-    (index : apps[i]? = some app)
-    (chosen : specializationOf app.name app.types app.consts inv = some sel) :
-    ∃ orig, supply (executionCells inv inputs) inputs sel.fn app.types sel.consts
-        (suppliedPt i) (resumePt i) = some orig ∧
-      c.definitions[i]? = some { orig with fn := { orig.fn with name := app.id }, selected := some sel } := by
-  have bound : i < c.definitions.length := by
-    rw [linkDefinitions_length linked]
-    exact (List.getElem?_eq_some_iff.mp index).1
-  have hd := List.getElem?_eq_getElem bound
-  obtain ⟨_, _, orig, at_, spec, built, eq⟩ := linkDefinitions_at linked hd
-  cases Option.some.inj (at_.symm.trans index)
-  cases Option.some.inj (spec.symm.trans chosen)
-  exact ⟨orig, built, hd.trans (congrArg some eq)⟩
-
 /-- Both actual phases of a shared or frozen constructor. The walk
 uses the selected parameter type and the execution's map inputs. -/
 theorem LinkedSites.object_rows {c : LinkedSites} {inv : Inventory} {inputs : Inputs}
@@ -84,21 +65,16 @@ theorem LinkedSites.object_rows {c : LinkedSites} {inv : Inventory} {inputs : In
       (ObjectOp.create kind (releaseWalk (executionCells inv inputs) param.type)).apply h
         (resultPlace a) (resumePt i)) ∧
     (∀ a, Code.rowAt c (resumePt i) a = takeResult a) := by
-  obtain ⟨orig, built, hd⟩ := LinkedSites.definition_at linked index chosen
-  unfold supply at built
-  split at built
-  · simp only [params, supplyObject, creator] at built
-    cases Option.some.inj built
-    constructor
-    · intro a
-      change linkedRow c.definitions c.sites.rowAt (suppliedPt i) a = _
-      rw [linkedRow, suppliedRow?_entry, hd]
-      rfl
-    · intro a
-      change linkedRow c.definitions c.sites.rowAt (resumePt i) a = _
-      rw [linkedRow, suppliedRow?_resume, hd]
-      rfl
-  · cases built
+  have hd := linkDefinitions_object linked index chosen params creator
+  constructor
+  · intro a
+    change linkedRow c.definitions c.sites.rowAt (suppliedPt i) a = _
+    rw [linkedRow, suppliedRow?_entry, hd]
+    rfl
+  · intro a
+    change linkedRow c.definitions c.sites.rowAt (resumePt i) a = _
+    rw [linkedRow, suppliedRow?_resume, hd]
+    rfl
 
 /-- The word constructor has no argument. Its first row creates Open
 before a machine step is needed to assign the object's identity. -/
@@ -112,7 +88,7 @@ theorem LinkedSites.decision_rows {c : LinkedSites} {inv : Inventory} {inputs : 
       (releaseWalk (executionCells inv inputs) (Ty.prelude "DecisionState" []))
       (.agg false 0 .nil) (resultPlace a) (resumePt i))) ∧
     (∀ a, Code.rowAt c (resumePt i) a = takeResult a) := by
-  obtain ⟨orig, built, hd⟩ := LinkedSites.definition_at linked index chosen
+  obtain ⟨orig, built, hd⟩ := linkDefinitions_selected linked index chosen
   have named : supplyNamed (executionCells inv inputs) inputs sel.fn (suppliedPt i) (resumePt i) =
       some orig := by
     unfold supply at built
@@ -147,7 +123,7 @@ theorem LinkedSites.close_rows {c : LinkedSites} {inv : Inventory} {inputs : Inp
       .write (resultPlace a) (.owned (.agg false 0 .nil))
         (.finish (.close (Place.binding a param.name) (resultPlace a) (resumePt i)))) ∧
     (∀ a, Code.rowAt c (resumePt i) a = takeResult a) := by
-  obtain ⟨orig, built, hd⟩ := LinkedSites.definition_at linked index chosen
+  obtain ⟨orig, built, hd⟩ := linkDefinitions_selected linked index chosen
   have other : objectOp "shared_close" (releaseWalk (executionCells inv inputs) param.type) = none := by rfl
   unfold supply at built
   split at built

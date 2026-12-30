@@ -1010,6 +1010,49 @@ theorem linkedRow_control {inv : Inventory} {inputs : Inputs} {apps : List Appli
     · exact .inl ret
   · exact .inl (supply_after_returns built after ran)
 
+/-- Locate the unrenamed builder at the application index, retaining
+the selected contract recorded by the linker. -/
+theorem linkDefinitions_selected {defs : List (Definition P)}
+    {enter resume : Nat → P} {inv : Inventory} {inputs : Inputs}
+    {apps : List Application} {i : Nat} {app : Application} {sel : Specialization}
+    (linked : linkDefinitions inv inputs apps enter resume = some defs)
+    (index : apps[i]? = some app)
+    (chosen : specializationOf app.name app.types app.consts inv = some sel) :
+    ∃ orig, supply (executionCells inv inputs) inputs sel.fn app.types sel.consts
+        (enter i) (resume i) = some orig ∧
+      defs[i]? = some { orig with fn := { orig.fn with name := app.id }, selected := some sel } := by
+  have bound : i < defs.length := by
+    rw [linkDefinitions_length linked]
+    exact (List.getElem?_eq_some_iff.mp index).1
+  have hd := List.getElem?_eq_getElem bound
+  obtain ⟨_, _, orig, at_, spec, built, eq⟩ := linkDefinitions_at linked hd
+  cases Option.some.inj (at_.symm.trans index)
+  cases Option.some.inj (spec.symm.trans chosen)
+  exact ⟨orig, built, hd.trans (congrArg some eq)⟩
+
+/-- Both point representations keep the original specialization alongside
+the renamed function. The row builder alone has no selected contract. -/
+theorem linkDefinitions_object {defs : List (Definition P)}
+    {enter resume : Nat → P} {inv : Inventory} {inputs : Inputs}
+    {apps : List Application} {i : Nat} {app : Application} {sel : Specialization}
+    {param : BoundaryParam Ty} {kind : ObjKind}
+    (linked : linkDefinitions inv inputs apps enter resume = some defs)
+    (index : apps[i]? = some app)
+    (chosen : specializationOf app.name app.types app.consts inv = some sel)
+    (params : sel.fn.boundary.params = [param])
+    (creator : objectOp sel.fn.name (releaseWalk (executionCells inv inputs) param.type) =
+      some (.create kind (releaseWalk (executionCells inv inputs) param.type))) :
+    defs[i]? = some { objectDefinition (executionCells inv inputs) { sel.fn with name := app.id }
+      param (.create kind (releaseWalk (executionCells inv inputs) param.type)) (enter i) (resume i)
+      with selected := some sel } := by
+  obtain ⟨orig, built, hd⟩ := linkDefinitions_selected linked index chosen
+  unfold supply at built
+  split at built
+  · simp only [params, supplyObject, creator] at built
+    cases Option.some.inj built
+    exact hd
+  · cases built
+
 /-- Recover the selected declaration and the row builder before the
 linker renamed the definition. The index is the one in the call point. -/
 theorem linkedDefinition {inv : Inventory} {inputs : Inputs} {start : P} {apps : List Application}
@@ -1025,6 +1068,25 @@ theorem linkedDefinition {inv : Inventory} {inputs : Inputs} {start : P} {apps :
   obtain ⟨_, linked, h⟩ := Option.bind_eq_some_iff.mp h
   cases Option.some.inj h
   exact linkDefinitions_at linked hd
+
+/-- The installed constructor on the call-point machine, with the
+same specialization as on the source-point machine. -/
+theorem linkedObjectDefinition {inv : Inventory} {inputs : Inputs} {start : P} {apps : List Application}
+    {source : List (Definition (CallPoint P)) → P → ActId → Row (CallPoint P)} {code : LinkedCode P}
+    {i : Nat} {app : Application} {sel : Specialization} {param : BoundaryParam Ty} {kind : ObjKind}
+    (linked : LinkedCode.ofInstances inv inputs start apps source = some code)
+    (index : apps[i]? = some app)
+    (chosen : specializationOf app.name app.types app.consts inv = some sel)
+    (params : sel.fn.boundary.params = [param])
+    (creator : objectOp sel.fn.name (releaseWalk (executionCells inv inputs) param.type) =
+      some (.create kind (releaseWalk (executionCells inv inputs) param.type))) :
+    code.definitions[i]? = some { objectDefinition (executionCells inv inputs) { sel.fn with name := app.id }
+      param (.create kind (releaseWalk (executionCells inv inputs) param.type)) (.enter i) (.resume i)
+      with selected := some sel } := by
+  unfold LinkedCode.ofInstances at linked
+  obtain ⟨_, table, linked⟩ := Option.bind_eq_some_iff.mp linked
+  cases Option.some.inj linked
+  exact linkDefinitions_object table index chosen params creator
 
 private theorem linked_stays {inv : Inventory} {inputs : Inputs} {start : P} {apps : List Application}
     {source : List (Definition (CallPoint P)) → P → ActId → Row (CallPoint P)} {code : LinkedCode P}
