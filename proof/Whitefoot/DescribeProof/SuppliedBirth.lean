@@ -35,7 +35,6 @@ theorem entry_invariants (laws : StateLaws σ)
   have valid : statedFailure σ.toRelSetting
       { sig.ctx with params := [(x, ty)], binder := some ((σ.carriedClause c).1, ty) }
       .typeInvariant (σ.carriedClause c).2 = none := ok
-  dsimp only at holds
   generalize hb : (σ.carriedClause c).1 = b at valid holds ⊢
   generalize hs : (σ.carriedClause c).2 = s at valid holds ⊢
   have over : StatedOver (fun y => y = b ∨ (σ.constant y).isSome = true) s :=
