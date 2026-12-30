@@ -61,10 +61,12 @@ theorem PartialOutputs.levels {s : Path} (outputs : PartialOutputs old actual ou
     (List.take_append_drop i s).symm.trans (congrArg (s.take i ++ ·) (List.drop_eq_getElem_cons lt))
   exact (outputs.level before after cut).imp LevelFrom.equal LevelFrom.equal
 
-private theorem tag_of_level {x y : Option Owned} {s : Path} {i : Nat}
+private theorem head_of_level {x y : Option Owned} {s : Path} {i : Nat}
     (eq : windowLevel x s i = windowLevel y s i) :
-    (x.bind (·.at? (s.take i))).bind Owned.tag? = (y.bind (·.at? (s.take i))).bind Owned.tag? := by
-  have project : ∀ w, (windowLevel w s i).bind Prod.fst = (w.bind (·.at? (s.take i))).bind Owned.tag? := by
+    (x.bind (·.at? (s.take i))).map (fun w => (w.tag?, w.partCount)) =
+      (y.bind (·.at? (s.take i))).map (fun w => (w.tag?, w.partCount)) := by
+  have project : ∀ w, (windowLevel w s i).map (fun t => (t.1, t.2.1)) =
+      (w.bind (·.at? (s.take i))).map (fun u => (u.tag?, u.partCount)) := by
     intro w
     unfold windowLevel
     cases w.bind (·.at? (s.take i)) <;> rfl
@@ -94,7 +96,7 @@ private theorem leads_of_paths {x y z : Option Owned}
     refine Bool.and_eq_true_iff.mpr ⟨aggregates_stand.mpr above, List.all_eq_true.mpr ?_⟩
     intro i hi
     exact Bool.or_eq_true_iff.mpr ((levels i (List.mem_range.mp hi)).imp
-      (fun eq => beq_iff_eq.mpr (tag_of_level eq)) (fun eq => beq_iff_eq.mpr (tag_of_level eq)))
+      (fun eq => beq_iff_eq.mpr (head_of_level eq)) (fun eq => beq_iff_eq.mpr (head_of_level eq)))
   · rw [Bool.eq_false_iff.mpr both]
     simp
 

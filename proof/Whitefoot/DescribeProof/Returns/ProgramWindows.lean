@@ -62,7 +62,7 @@ theorem supplied_context {b : Built} {o : Outer} {fn : String} {I : ChapterInput
     (decl : declarationOf? b o I.chapterSetting some fn = some (sig, ty, written))
     (state : (stateParams b o prm I).declared fn = some d) :
     ∃ a s, o.app? fn = some (a, s) ∧ suppliedSignature I.chapterSetting some a s = some sig ∧
-      sig.ctx = d.ctx := by
+      suppliedOf I.chapterSetting some a s = some d ∧ sig.ctx = d.ctx := by
   change (match b.callable? fn with
     | some c => declaredOf b o I.chapterSetting some c
     | none => (o.app? fn).bind fun (a, s) => suppliedOf I.chapterSetting some a s) = some d at state
@@ -78,8 +78,43 @@ theorem supplied_context {b : Built} {o : Outer} {fn : String} {I : ChapterInput
   cases eq
   obtain ⟨_, same, context, _⟩ := suppliedSignature_parts signed
   obtain rfl := Option.some.inj (same.symm.trans read)
-  exact ⟨a, s, found, signed, context⟩
+  exact ⟨a, s, found, signed, read, context⟩
 
+/-- A selected operation fixes the application used for the signature,
+the state declaration and the reference positions, even for a bound call. -/
+theorem selected_application (g : Given) (src : SourceProgram) (prm : RowParams)
+    (fn op : String) :
+    let b := builtOf g src
+    let o := outerOf b
+    let I := chapterInput b o prm
+    let σ := I.chapterSetting
+    ∀ (sig : EntrySig σ) (ty : MT) (written : List MT) (d : DeclaredFn σ),
+      σ.rowOp fn = some op →
+      declarationOf? b o σ some fn = some (sig, ty, written) →
+      (stateParams b o prm I).declared fn = some d →
+      ∃ a s, o.app? fn = some (a, s) ∧
+        operationOf b.relationInput.cells a s = some op ∧
+        σ.rowRefs fn = referenceOrdinals s ∧
+        suppliedOf σ some a s = some d ∧ sig.ctx = d.ctx ∧
+        sig.params = (s.fn.boundary.params.zip d.ctx.params).map
+          (fun (p, x, t) => (x, t, p.mode != .owned)) ∧
+        sig.ranges = s.fn.boundary.params.filterMap constructionRangeBinding := by
+  intro b o I σ sig ty written d selected decl state
+  change (o.app? fn).bind (fun (a, s) => operationOf b.relationInput.cells a s) = some op at selected
+  obtain ⟨⟨a, s⟩, found, read⟩ := Option.bind_eq_some_iff.mp selected
+  have outside := (suppliedApplication (g := g) (src := src) found).1
+  obtain ⟨a', s', lookup, signed, declared, context⟩ :=
+    supplied_context (b := b) (o := o) (I := I) (prm := prm) outside decl state
+  obtain ⟨ha, hs⟩ := Prod.mk.inj (Option.some.inj (lookup.symm.trans found))
+  subst a' s'
+  obtain ⟨d', supplied, _, params, ranges⟩ := suppliedSignature_parts signed
+  obtain rfl := Option.some.inj (supplied.symm.trans declared)
+  refine ⟨_, _, found, read, ?_, supplied, context, params, ranges⟩
+  change ((o.app? fn).map fun x => windowParams x.2).getD [] = referenceOrdinals s
+  rw [found]
+  rfl
+
+#print axioms selected_application
 #print axioms supplied_context
 #print axioms chapterInput_comparison
 #print axioms chapterInput_suppliedRegion
