@@ -51,7 +51,7 @@ theorem exchange_binding_after (laws : StateLaws σ)
     (slots : ∀ base es ks, g = .range base es ks → ExchangeSlots base.toPlace es)
     (moves : ∀ root ver p, Act.write root [] .consumed ver ∈ bs → a.place root = some p →
       q.root ≠ p.root ∧ (∃ z, a.store.root? p.root = some (.owned (.int 64 false z))) ∧
-      ∀ x ∈ g.selectors, x.root ≠ p.root ∨ selectorBacked (a.store.get? x) = true) :
+      ∀ x ∈ g.selectors, x.root ≠ p.root) :
     heldReferenceValid (S.applyAll bs) b w ref = true ∧ (S.applyAll bs).holdersOf ref ≠ [] := by
   obtain ⟨⟨r, ver⟩, holder, p, hp, live, same⟩ := heldReferenceValid_source valid held
   have stored := (sameHeld_eq same).trans content
@@ -62,9 +62,8 @@ theorem exchange_binding_after (laws : StateLaws σ)
   have root := once.listed_ver (List.mem_filter.1 holder).1
   have spare : PassedLive.Spared g a bs := by
     intro x k y mem at_
-    obtain ⟨away, ⟨_, integer⟩, keys⟩ := moves x k y mem at_
-    exact exchange_consume_spares selected slots away fun z hz =>
-      (keys z hz).elim id (exchange_index_misses integer)
+    obtain ⟨away, _, keys⟩ := moves x k y mem at_
+    exact exchange_consume_spares selected slots away keys
   have evals : Formed.ArgumentActs bs := (Formed.argument_walks rd fuel).place _ _ _ made
   obtain ⟨place, got, still, version⟩ := PassedLive.holder_kept laws (r := r)
     (wellFormed_iff.1 carry.before) formed evals taken ⟨w, given⟩ (by rw [root]; rfl)

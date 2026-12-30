@@ -31,7 +31,7 @@ theorem exchange_retain_spot (laws : StateLaws σ) (wf : S.WellFormed = true)
     (u : Place × σ.Ty) (hu : u ∈ h.typedPlaces el) (root : u.1.root = q.root)
     (moves : ∀ x k y, Act.write x [] .consumed k ∈ bs → a.place x = some y →
       q.root ≠ y.root ∧ (∃ z, a.store.root? y.root = some (.owned (.int 64 false z))) ∧
-      ∀ t ∈ h.selectors, t.root ≠ y.root ∨ selectorBacked (a.store.get? t) = true) :
+      ∀ t ∈ h.selectors, t.root ≠ y.root) :
     (r, ver) ∈ (S.applyAll bs).roots ∧ σ.refValid b.history p.root = true := by
   obtain ⟨tr, typed, refers⟩ := Option.bind_eq_some_iff.1 type
   have ordinary : S.formal? r = none := by
@@ -48,9 +48,9 @@ theorem exchange_retain_spot (laws : StateLaws σ) (wf : S.WellFormed = true)
   obtain ⟨_, _, settled⟩ := al.held r ver p mem hp live h tr el val typed refers known
   have spare : PassedLive.Spared h a bs := by
     intro x k y used pos
-    obtain ⟨away, ⟨_, integer⟩, keys⟩ := moves x k y used pos
+    obtain ⟨away, _, keys⟩ := moves x k y used pos
     refine exchange_consume_protected (places_held hu) ?_ (fun eq => away (root.symm.trans eq))
-      (fun t ht => (keys t ht).elim id (exchange_index_misses integer))
+      keys
     intro base es ks eq z hz
     subst h
     obtain ⟨_, _, _, _, run⟩ := targetAt_run settled.at_

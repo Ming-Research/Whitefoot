@@ -70,4 +70,43 @@ theorem exchange_move_root {rd : ActReads σ} {name : String} {fuel : Nat} {oper
   cases Option.some.inj (pos.symm.trans (binding r j mem))
   rfl
 
+/-- A local selector can have been established before the first
+operand ran. A whole-root move cannot turn its backing aggregate
+into the integer observed at a later offset. -/
+theorem exchange_moves {rd : ActReads σ} {name : String} {fuel : Nat} {operand : Tree} {right : PlaceAt}
+    (made : placeActs rd name fuel operand = some (bs, right))
+    (placed : NamesPlaced rd.names act S a prior)
+    {v : SValuation} (input : prior v) (cv : CoversUnder σ S a v)
+    (formed : S.actsFormed bs = true) (taken : ActsTaken σ S bs a b prior out) (given : ∃ w, out w)
+    {q : Place} {h : Held} (read : b.store.get? q = some h)
+    (words : ∀ x k, Act.write x [] .consumed k ∈ bs → ∃ s z, Emptied a.store s ∧
+      s.root? (.binding act x) = some (.owned (.int 64 false z)))
+    {Ty : Type} [DecidableEq Ty] {entry : Store} {body : Body Ty} (apart : entryKeysApart entry body act)
+    {g : Held} (sources : ∀ t ∈ g.selectors, EntryKey entry body act t ∨
+      ∃ s, Emptied s a.store ∧ selectorBacked (s.get? t) = true) :
+    ∀ x k y, Act.write x [] .consumed k ∈ bs → a.place x = some y →
+      q.root ≠ y.root ∧ (∃ z, a.store.root? y.root = some (.owned (.int 64 false z))) ∧
+      ∀ t ∈ g.selectors, t.root ≠ y.root := by
+  intro x k y used pos
+  obtain ⟨location, away⟩ := exchange_move_root made placed input cv formed taken given read used
+  have eq : y = Place.binding act x := Option.some.inj (pos.symm.trans location)
+  subst y
+  obtain ⟨s, z, before, integer⟩ := words x k used
+  have old : a.store.root? (.binding act x) = some (.owned (.int 64 false z)) := by
+    rcases before.roots (.binding act x) with same | gone
+    · exact same.symm.trans integer
+    · rw [gone] at integer
+      cases integer
+  refine ⟨away, ⟨z, old⟩, ?_⟩
+  intro t ht
+  change t.root ≠ .binding act x
+  rcases sources t ht with inherited | ⟨u, lead, backed⟩
+  · have outside := (apart t inherited).1
+    intro same
+    simp [outsideAct, same] at outside
+  · rcases lead.roots (.binding act x) with same | gone
+    · exact exchange_index_misses (same.symm.trans old) backed
+    · rw [gone] at old
+      cases old
+
 end Kernel.DescribeProof
