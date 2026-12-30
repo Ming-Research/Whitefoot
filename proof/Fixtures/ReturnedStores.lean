@@ -384,8 +384,9 @@ example : SameShape (sparseStore (.nil false)) (sparseStore (.cell 0 (.full (u 9
   parent_shape (.inr ⟨.cell 0 (.full (u 9) .nil) (.nil false), .nil false, rfl, rfl, rfl⟩)
 
 example : ¬ SameShape (sparseStore (.nil false)) (sparseStore (.nil true)) parent := by
-  unfold SameShape
-  decide +kernel
+  change some (HeldShape.map false) ≠ some (HeldShape.map true)
+  intro eq
+  cases eq
 
 end Beside
 
