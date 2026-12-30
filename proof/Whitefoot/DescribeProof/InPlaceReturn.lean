@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Forms.Leaving
 import Whitefoot.DescribeProof.Forms.Returning.Later
 import Whitefoot.DescribeProof.Forms.Returning.Releasing
 import Whitefoot.DescribeProof.FirstReads
@@ -372,6 +373,60 @@ def returnRest (σ : StateSetting) (prm : RowParams) (fn : SourceFn) (pt : Sourc
     (releasedRoots prm pt (returnScope posInfo fn stmt pt.pos pt.phase [])).map fun r =>
       .write r [] .consumed s!"{pt.pos}.{pt.phase} {s!"{r} released"}"
   else []
+
+/-- On the edge to phase 4 the machine ends the scope, but the state
+still names its roots. Every release is therefore owed. Start at the
+actual call continuation, after any acts constructing the error. -/
+theorem deferred_consumptions {R : Reader} {source : SourceProgram} {env : Env} {start : EntryStart}
+    {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt}
+    {strand : Strand SourcePt} {t : Store} {events : List RowEvent}
+    {S : State (R.setting source)} {inputs held : SValuation → Prop}
+    {cut a : ArrivalAt (R.setting source)} {done : List (Act (R.setting source))}
+    (writes : WritesTake R source env start m prior) (ready : Ready m s f)
+    (at_ : m.strand? s = some strand) (plain : strand.reach.redirect = [])
+    (each : ReleasesEach (R.params source))
+    (formed : ∀ acts after, (SPt.of f.point, some S, acts ++ after) ∈
+      (R.symbolic source).transfers (R.derives source) → S.actsFormed acts = true)
+    (along : AlongFrom R source m prior s f S inputs (some cut) done a held)
+    (valid : ValidAs m s f.readAct events (S.applyAll done) a)
+    (keeps : KeepsReferences (S.applyAll done) f.readAct t a.store) :
+    let scope := returnScope posInfo fn stmt f.point.pos f.point.phase []
+    let rel := (R.params source).release f.point f.readAct scope
+    let ctl := Control.scopeExit scope rel { f.point with phase := 4 }
+    let acts := returnRest (R.setting source) (R.params source) fn f.point stmt 4
+    let last := S.applyAll (done ++ acts)
+    execRow strand.reach (Code.rowAt (R.code source) f.point f.act) m.store [] = .ok t events ctl →
+    FormsProof.OnEdge R source f S (done ++ acts) →
+    (∀ x ∈ scope, referentBinding x = none) →
+    (∀ x ∈ scope, a.place x = some (Place.binding f.readAct x)) →
+    (∀ x ∈ scope, ∃ y ∈ last.roots, y.1 = x) →
+    ∃ b out, AlongFrom R source m prior s f S inputs (some cut) (done ++ acts) b out ∧
+      ActsTaken (R.setting source) (S.applyAll done) acts a b held out ∧
+      b.place = a.place ∧ b.store = a.store.emptied (rel.map Prod.fst) ∧
+      ValidAs m s f.readAct (events ++ leftOwed strand.reach last f.readAct ctl) last b := by
+  intro scope rel ctl acts last ran edge own places retained
+  have noneEnded : endedIn last f.readAct (scope.map (Root.binding f.readAct)) = [] := by
+    apply List.eq_nil_iff_forall_not_mem.mpr
+    intro root mem
+    obtain ⟨inside, away⟩ := mem_ended.1 mem
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.1 inside
+    obtain ⟨y, hy, eq⟩ := retained x hx
+    exact away y hy (by rw [eq])
+  obtain ⟨walk, spec⟩ := each f.point
+  have sub : ∀ x ∈ releasedRoots (R.params source) f.point scope, x ∈ scope := by
+    rw [releasedRoots_filter spec]
+    exact fun _ hx => (List.mem_filter.1 hx).1
+  have owed := owed_each spec plain f.readAct scope
+  have mapped : rel.map Prod.fst =
+      (releasedRoots (R.params source) f.point scope).map (Place.binding f.readAct) :=
+    each.places _ _ _
+  rw [mapped]
+  simp only [ctl, leftOwed, noneEnded]
+  exact releases_taken_from writes ready at_ formed ran
+    (fun r => s!"{f.point.pos}.{f.point.phase} {s!"{r} released"}")
+    (releasedRoots (R.params source) f.point scope) (pre := []) along edge
+    (by simpa only [List.append_nil] using valid) keeps
+    (fun x hx => own x (sub x hx)) (fun x hx => places x (sub x hx)) owed
 
 theorem single_edge (phase : pt.phase = 0) (kind : stmt.prod = "return_stmt")
     (one : stmt.kids.filter (·.prod == "expr") = [expr])
