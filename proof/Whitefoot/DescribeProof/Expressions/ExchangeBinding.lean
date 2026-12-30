@@ -2,9 +2,12 @@ import Whitefoot.DescribeProof.Expressions.ExchangeConsumed
 import Whitefoot.DescribeProof.Expressions.AfterTaken
 import Whitefoot.DescribeProof.PassedLive
 import Whitefoot.DescribeProof.RootsOnce
+import Whitefoot.DescribeProof.KnownReferents.Holds
+import Whitefoot.DescribeProof.OwnWriteHistory
+import Whitefoot.DescribeProof.FormalsApart
 
 /-!
-# The binding of the first exchange operand [OP-11, REF-2]
+# Bindings of exchange operands [OP-11, REF-2]
 
 Use the history of the operand acts, including each consumption, to
 recover the original holder. A surviving target alone does not suffice.
@@ -82,5 +85,86 @@ theorem exchange_binding_after (laws : StateLaws σ)
   · intro empty
     rw [empty] at kept
     cases kept
+
+/-- A direct write versions its named root. An indirect one versions
+every candidate root, even those the valuation did not select. -/
+theorem exchange_other_version {l : PlaceAt} {y fresh r : String} {op : Act σ}
+    (made : l.writing y fresh = some op)
+    (direct : l.through = none → l.root ≠ some r)
+    (indirect : ∀ ref, l.through = some ref →
+      ∀ t ∈ S.targetsOf S.nodes.length ref, r ≠ t.root) :
+    (S.perform op).rootVer r = S.rootVer r := by
+  unfold PlaceAt.writing at made
+  cases via : l.through with
+  | none =>
+    rw [via] at made
+    obtain ⟨root, found, rfl⟩ := Option.map_eq_some_iff.1 made
+    have ne : r ≠ root := by rintro rfl; exact direct via found
+    unfold State.perform State.write
+    split
+    · split
+      · rw [setRoot_rootVer_ne _ _ ne, addNode_rootVer]
+      · rfl
+    · rfl
+  | some ref =>
+    rw [via] at made
+    cases made
+    rw [State.perform, writeThrough_eq]
+    refine KnownReferents.fold_keeps (P := fun T : State σ => T.rootVer r = S.rootVer r)
+      _ _ rfl fun T kept pair mem => ?_
+    obtain ⟨t, i⟩ := pair
+    have ne := indirect ref via t (KnownReferents.zipped_mem mem)
+    unfold throughStep
+    dsimp only
+    split
+    · split
+      · exact (setRoot_rootVer_ne _ _ ne).trans ((addNode_rootVer _ _ _ _ _).trans
+          ((addNode_rootVer _ _ _ _ _).trans kept))
+      · exact kept
+    · exact kept
+
+/-- The binding holding the second reference cannot contain the owned
+value read at the first place. The write preserves that binding even
+when its selection subsequently becomes invalid. -/
+theorem exchange_binding_stored {p q : Place} {s t : Store} {g y : Held} {x : Owned}
+    (first : s.get? p = some (.owned x)) (stored : s.get? q = some g)
+    (refers : g.targets.isNone = false) (put : s.put p (some y) = some t) :
+    q ≠ p ∧ t.get? q = some g := by
+  have root := (OwnWriteHistory.holds_whole stored refers).2
+  have ne : p.root ≠ q.root := by
+    intro eq
+    cases p with
+    | mk r path =>
+      change r = q.root at eq
+      rw [← eq] at root
+      cases g with
+      | owned => cases refers
+      | ref | range => cases path <;> simp [Store.get?, root] at first
+  exact ⟨fun eq => ne (congrArg Place.root eq.symm),
+    (get?_put_apart put (FormalsApart.apart_of_root ne)).trans stored⟩
+
+/-- Preserve the actual holder and its canonical content under the
+valuation of the first write. Validity additionally needs its history. -/
+theorem exchange_holder_version {T : State σ} {root old ref r ver : String}
+    {ty tr : σ.Ty} {base p : Place} {path : Path} {g y : Held}
+    (wf : S.WellFormed = true) (once : RootsMade.OneEach S)
+    (write : Writes.Wrote S T a w root old ty base p path (some y))
+    (memo : evalAll σ w S = evalAll σ v S)
+    (holder : (r, ver) ∈ S.holdersOf ref)
+    (typed : S.tyOf (S.canon ref) = some tr)
+    (content : contentIn (evalAll σ v S) (S.canon ref) = some g)
+    (kept : T.rootVer r = S.rootVer r) :
+    (r, ver) ∈ T.holdersOf ref ∧ contentIn (evalAll σ w T) (T.canon ref) = some g := by
+  have mem := (List.mem_filter.1 holder).1
+  have present := has_of_tyOf typed
+  have version := has_of_isVer (wf_rootVer wf _ mem)
+  have nodes := write.rooted.adds.nodes
+  constructor
+  · refine List.mem_filter.2 ⟨mem_of_lookup _ (kept.trans (once.listed_ver mem)), ?_⟩
+    dsimp only
+    rw [write.rooted.canon, node?_cases wf write.wf.wellFormed nodes (.inl present),
+      node?_cases wf write.wf.wellFormed nodes (.inl version)]
+    exact (List.mem_filter.1 holder).2
+  · rw [write.rooted.canon, write.same.content _ present, memo, content]
 
 end Kernel.DescribeProof
