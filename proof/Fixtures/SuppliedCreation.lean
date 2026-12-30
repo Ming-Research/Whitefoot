@@ -131,11 +131,24 @@ private def matchesCreation (m : M) (origin : StrandId) (prior : Nat) (act : Act
     m.store.get? ⟨.word key, []⟩ == some (.owned initial) &&
     holdsFitExcept cells m.store ty ⟨.word key, []⟩ []
 
+/-- A duplicate declaration index can hide a wrong instance or phase. -/
+private def resumeOK (map : NodeMap Pt Ty) (entry next : Pt) : Bool :=
+  map.functionAt next == map.functionAt entry
+
+private def badResume (i : Nat) (first : Bool) : NodeMap Pt Ty :=
+  { points with supplied := fun p => match p with
+    | .resume 0 => some ⟨1, i, first, none⟩
+    | _ => points.supplied p }
+
+#guard !resumeOK (badResume 1 false) (.enter 0) (.resume 0)
+#guard !resumeOK (badResume 0 true) (.enter 0) (.resume 0)
+#guard !resumeOK points (.enter 0) (.enter 0)
+
 private def observe (c : LinkedCode Nat) (m : M) (st : Strand Pt) (f : Frame Pt)
     (link : SuppliedCreation.Entry c cells f.point) (mapped : Mapped points f.point)
     (running : RunningFrame c env m [] st f) : Bool :=
   match ran : execRow st.reach (Code.rowAt c f.point f.act) m.store [] with
-  | .ok _ _ (.create _ w _ _ _) =>
+  | .ok _ _ (.create _ w _ _ next) =>
     match step : stepBy c env m [] with
     | some n =>
       let o := (f.origin, (m.counts f.origin).creations)
@@ -148,6 +161,9 @@ private def observe (c : LinkedCode Nat) (m : M) (st : Strand Pt) (f : Frame Pt)
       let check := fun (origin : StrandId) (count : Nat) => matchesCreation n origin count f.act
       match extend c o 5 ⟨birth.val, birth.property.1, typed.1⟩ with
       | some last =>
+        resumeOK points f.point next &&
+        (n.strand? []).any (fun st' => st'.frames.head?.any fun top =>
+          top.point == next && top.act == f.act && top.dests == f.dests) &&
         (InOrder.nodes points).creationType [] (.own f.point) .word == some content &&
         (InOrder.nodes points).creationType [] (.own f.point) .shared == none &&
         (InOrder.nodes points).creationType [] (.own (.resume 0)) .word == none &&
