@@ -179,3 +179,25 @@ example {src : Source} (st : SiteState src) (name r : String) (args : List Strin
   exact ⟨bounds, cond, route⟩
 
 end QuotientSelection
+
+namespace QuotientSelection
+open Kernel Kernel.QuotientProof
+
+/-- In a checked remainder the hidden quotient is a row term. Its
+publication is still conditional on the checked result's Ok route. -/
+example (occ : Occurrence) (ctx : FactCtx) (v : String) (a b : Term)
+    (c : RangeClause) (route : Option (String × String))
+    (mem : (Stated.range c, route) ∈ (rowCheckedDiv.stepFacts .remChecked ctx).flatMap
+      (resultClauses occ v [a, b] [] false)) (bound : c.binders ≠ []) :
+    c = clause a b (quotient a b) ∧ route = some (v, "Ok") :=
+  checked_remainder occ ctx v a b mem bound
+
+example (occ : Occurrence) (ctx : FactCtx) (v : String) (a b : Term)
+    (c : RangeClause) (route : Option (String × String))
+    (mem : (Stated.range c, route) ∈ (rowIshr.stepFacts .ishr ctx).flatMap
+      (resultClauses occ v [a, b] [] false)) (bound : c.binders ≠ []) :
+    ∃ t, ctx.intTy? = some t ∧ t.signed = false ∧
+      c = clause a (power t b) (quotient a (power t b)) ∧ route = none :=
+  shifted occ ctx v a b mem bound
+
+end QuotientSelection
