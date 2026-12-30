@@ -178,9 +178,37 @@ def pairRow (f : Frame SourcePt) (visit : Nat) (cuts : List (Cut d)) (events : L
   guard (index == events.length)
   return result
 
+/-- A required visit is specified by its source statement, phase and
+number of successive range operations. Read the activation and global
+visit number from the machine trace before looking at symbolic edges. -/
+structure RangeVisit where
+  fn : String
+  pos : SPos
+  phase : Nat := 0
+  count : Nat := 1
+
+def requiredSites (r : Followed) (visits : List RangeVisit) :
+    Except String (List (ActId × Nat × SourcePt × Nat)) := do
+  let mut sites : List (ActId × Nat × SourcePt × Nat) := []
+  let mut remaining := visits
+  for (k, i) in r.carries.zipIdx do
+    let some f := atPoint k.prev | continue
+    let p := f.point
+    let here := fun (v : RangeVisit) => v.fn == p.fn && v.pos == p.pos && v.phase == p.phase
+    unless visits.any here do continue
+    let spec :: rest := remaining | throw s!"extra visit at {repr p}"
+    unless here spec do throw s!"out-of-order visit at {repr p}"
+    remaining := rest
+    for j in List.range spec.count do
+      sites := sites ++ [(f.act, i, p, j)]
+  unless remaining.isEmpty do throw "missing machine visit"
+  return sites
+
 /-- The cuts along the run of a program's `main`, and the acts not taken. -/
-def cutsAlong (text : String) : Except String ((d : TypeDecls) × List (Cut d) × List String) := do
+def cutsAtVisits (text : String) (visits : Option (List RangeVisit)) :
+    Except String ((d : TypeDecls) × List (Cut d) × List String) := do
   let r ← followRun DeclaredPlaces.params text
+  let expected ← visits.mapM (requiredSites r)
   let found ← r.carries.zipIdx.mapM fun ((k, i) : FactsCarry × Nat) =>
       show Except String (List (List (Cut r.d) × List String)) from do
     let some f := atPoint k.prev | return []
@@ -208,7 +236,13 @@ def cutsAlong (text : String) : Except String ((d : TypeDecls) × List (Cut d) �
             | [.formed .., .length ..] => (pairRow f i cuts seen.reverse).isSome
             | _ => false
         (paired, if bad then s!"altered replay matched at {site}" :: errors else errors)
-  return ⟨r.d, found.flatten.flatMap (·.1), found.flatten.flatMap (·.2)⟩
+  let cuts := found.flatten.flatMap (·.1)
+  if let some required := expected then
+    let actual := cuts.filterMap (·.occurrence)
+    unless actual == required do throw s!"wrong range occurrences: {repr actual}, expected {repr required}"
+  return ⟨r.d, cuts, found.flatten.flatMap (·.2)⟩
+
+def cutsAlong (text : String) := cutsAtVisits text none
 
 /-! ## What the act goes to -/
 
@@ -678,8 +712,8 @@ def rightTarget {d : TypeDecls} (c : Cut d) (t : RefTarget) : Bool := Id.run do
       t.capture == .interval mode (c.st.canon lo) (c.st.canon hi) (some (c.st.canon ref))
   | _ => return false
 
-def trial (src : String) : Except String (List String) := do
-  let ⟨d, cuts, stops⟩ ← cutsAlong src
+def trial (src : String) (visits : Option (List RangeVisit) := none) : Except String (List String) := do
+  let ⟨d, cuts, stops⟩ ← cutsAtVisits src visits
   unless stops.isEmpty do throw s!"not taken: {stops}"
   let σ := tracedOf d
   let mut kinds := []
@@ -744,10 +778,16 @@ def trial (src : String) : Except String (List String) := do
 def passedTrace := ["path 0 size 4", "parent size 3", "length 3", "parent size 2",
   "path 0 size 3", "path 0 size 2", "path 0 size 3", "length 3"]
 
-#eval expectRun "passed ranges" (· == passedTrace) (trial passed)
-#eval expectRun "projected range" (· == ["path 0 size 2", "projected size 2"]) (trial below)
-#eval expectRun "held offsets" (· == ["#held0", "#held1", "path 0 size 2", "#held2"]) (trial beside)
-#eval expectRun "empty range" (· == ["path 0 size 2", "parent size 0", "length 0"]) (trial emptyPart)
+#eval expectRun "passed ranges" (· == passedTrace) (trial passed (some [
+  { fn := "main", pos := [2] }, { fn := "work", pos := [1] }, { fn := "work", pos := [4] },
+  { fn := "work", pos := [5] }, { fn := "main", pos := [3] }, { fn := "main", pos := [6] },
+  { fn := "main", pos := [7], count := 2 }]))
+#eval expectRun "projected range" (· == ["path 0 size 2", "projected size 2"]) (trial below
+  (some [{ fn := "main", pos := [3] }, { fn := "main", pos := [5] }]))
+#eval expectRun "held offsets" (· == ["#held0", "#held1", "path 0 size 2", "#held2"]) (trial beside
+  (some [{ fn := "main", pos := [4], phase := afterPartMove }]))
+#eval expectRun "empty range" (· == ["path 0 size 2", "parent size 0", "length 0"]) (trial emptyPart
+  (some [{ fn := "main", pos := [1] }, { fn := "main", pos := [2], count := 2 }]))
 
 /-- Replacing a parameter and then overwriting the replacement's owner
 leaves a copy referring to the original array. The slice has no projection. -/
