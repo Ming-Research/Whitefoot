@@ -1193,3 +1193,19 @@ example {src : Source} {fn : String} {m : SoloMember} {c : SrcCode (siteStateSet
   simp [found]
 
 end SiteCertificates
+
+namespace SiteCertificates
+open Kernel
+
+/-- A withheld call forces rechecking headers on the code with its
+posts removed, retaining the original numbering of the invariants. -/
+example (src : Source) (fn : String) (m : SoloMember) (c : SrcCode (siteStateSetting src))
+    (p : SPt) (gone : p ∈ (m.withheld src fn c).calls) :
+    let w := m.withheld src fn c
+    underived src fn m (c.withholding { w with headers := [] }) w.headers = w.headers := by
+  rcases SiteWithdrawal.withheld_headers src fn m c with unchanged | stable
+  · rw [unchanged] at gone
+    cases gone
+  · exact stable
+
+end SiteCertificates
