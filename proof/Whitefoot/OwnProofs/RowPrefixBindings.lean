@@ -1904,8 +1904,16 @@ theorem RowRun.types_agree (d : RowRun C P Ty) {pre : List (Ev Ty)} {s : Store} 
       simp only [Option.bind_some]
       rw [resolve_lookup_congr (p := ⟨p.root, ss⟩) (ys := (d.captures pre).refs)
         fun _ _ => d.written_lookup boundary hs]
+  have inherited : ∀ st, RowEdit.inheritedFrozen st d.f.act (boundSoFar d.f.act prior) p =
+      RowEdit.inheritedFrozen st d.f.act (d.captures pre).refs p := by
+    intro st
+    unfold RowEdit.inheritedFrozen
+    split
+    · rw [d.written_lookup boundary hs]
+    · rfl
+    · rfl
   unfold RowRun.typesAfter RowRun.typesIn RowEdit.writtenTy
-  simp only [paths, crossed]
+  simp only [paths, crossed, inherited]
 
 /-- A location of a take's operand holds the window it takes from, where a
 write may reach it. -/
@@ -1992,7 +2000,7 @@ private theorem RowRun.new_capture_lookup (d : RowRun C P Ty) {pre : List (Ev Ty
   rw [cert_lookup_append_some head]
   simp [f, capture]
 
-private theorem RowRun.formation_checked (d : RowRun C P Ty) {pre post : List (Ev Ty)}
+theorem RowRun.formation_checked (d : RowRun C P Ty) {pre post : List (Ev Ty)}
     {s : Store} {prior : List RowEvent} {e : Ev Ty} (he : d.node.evs = pre ++ e :: post)
     (boundary : d.boundary pre s prior) :
     d.formations pre e s prior := by

@@ -2994,14 +2994,37 @@ theorem reachTy_induction {tc : TypeCells Ty} {s : Store} {rt : Root → Option 
     exact first q hq x t u get loc object
   · cases entry
 
+/-- Candidate typing paths in the reserved caller activation. The current
+lookup and its declared type are checked by handleHead. This list gives
+neither permission to use a reference nor evidence of its origin. -/
+def callerPaths (s : Store) : List Place :=
+  s.roots.flatMap fun
+    | (.binding ([], 0) x, .owned v) => v.handlePaths.map fun path => ⟨.binding ([], 0) x, path⟩
+    | _ => []
+
+/-- Inspect only the inherited selection, before any written crossing.
+An earlier binding (including a failed selection) shadows the store. For
+an empty range the selection's storage is still its captured base. -/
+def inheritedFrozen (st : Store) (act : ActId) (refs : List (String × Option Sel)) (p : RPlace Ty) : Bool :=
+  match p.root, p.steps with
+  | .binding x, .deref :: _ =>
+    match refs.lookup x with
+    | some sel => sel.any Sel.inFrozen
+    | none => ((st.root? (.binding act x)).bind Held.sel?).any Sel.inFrozen
+  | .refParam x, _ => (rootSel st act (.refParam x)).any Sel.inFrozen
+  | _, _ => false
+
 /-- The types of roots a written place is judged at (`reachTy`): the declared
 ones, and those of the frozen values reached from the key sets and handles of
 the reference it starts from, as the bindings made earlier in the row (`prior`)
-or else the store give them, and from the handle it crosses. -/
+or else the store give them, and from the handle it crosses. For a reference
+already in frozen storage also consult the caller after the recorded paths.
+These paths never enter the machine selector list. -/
 def writtenTy (c : Ctx Ty) (val : Valuation) (entry now : Store) (rt : Root → Option Ty) (act : ActId)
     (refs : List (String × Option Sel)) (prior : String → Option (List Place)) (p : RPlace Ty) : Root → Option Ty :=
   let from_ := formationStore entry now act p.root
-  reachTy c.tc now rt (pathSelectors from_ act prior p ++ crossedHandle c.tc c.body val from_ now act refs p)
+  reachTy c.tc now rt (pathSelectors from_ act prior p ++ crossedHandle c.tc c.body val from_ now act refs p ++
+    if inheritedFrozen from_ act refs p then callerPaths now else [])
 
 /-- Only a storage has a slots component. Its elements may be vacant. -/
 def storageAt (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (q : Place) : Option Ty :=

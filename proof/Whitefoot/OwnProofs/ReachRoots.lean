@@ -389,6 +389,19 @@ theorem pathSelectors_extend (st : Store) (act : ActId) (prior : String → Opti
     | cons s steps => cases s <;> rfl
   | _ => rfl
 
+theorem RowEdit.inheritedFrozen_extend (st : Store) (act : ActId) (refs : List (String × Option Sel)) (p : RPlace Ty)
+    {ss : List (StepR Ty)} (nd : .deref ∉ ss) : RowEdit.inheritedFrozen st act refs (p.extend ss) = RowEdit.inheritedFrozen st act refs p := by
+  rcases p with ⟨root, steps⟩
+  cases root with
+  | binding r =>
+    cases steps with
+    | nil =>
+      cases ss with
+      | nil => rfl
+      | cons s ss => cases s <;> first | rfl | exact absurd List.mem_cons_self nd
+    | cons s steps => cases s <;> rfl
+  | _ => rfl
+
 /-- A written place extended by steps that leave no reference and enter no
 frozen value is judged at the types it is. -/
 theorem RowEdit.writtenTy_extend (c : Ctx Ty) (val : Valuation) (entry now : Store) (rt : Root → Option Ty) (act : ActId)
@@ -401,10 +414,9 @@ theorem RowEdit.writtenTy_extend (c : Ctx Ty) (val : Valuation) (entry now : Sto
     intro st
     unfold crossedHandle
     simp only [RPlace.extend, beforeContent_append nc]
-  show RowEdit.reachTy c.tc now rt (pathSelectors (formationStore entry now act p.root) act prior (p.extend ss) ++
-    crossedHandle c.tc c.body val (formationStore entry now act p.root) now act refs (p.extend ss)) = _
-  rw [pathSelectors_extend _ _ _ _ nd, crossed]
-  rfl
+  unfold RowEdit.writtenTy
+  simp only [RPlace.extend_root, pathSelectors_extend _ _ _ _ nd, crossed,
+    RowEdit.inheritedFrozen_extend _ _ _ _ nd]
 
 end
 
