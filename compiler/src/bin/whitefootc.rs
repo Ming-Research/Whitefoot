@@ -2937,6 +2937,24 @@ mod tests {
     /// selection.
     #[test]
     fn runtime_staging_closes_every_quoted_include() {
+        let (units, compiled) = runtime_units("declare ptr @wf__heap_take(i64)");
+        let missing = missing_runtime_inputs(&units, &compiled);
+        assert!(missing.is_empty(), "{}", missing.join("\n"));
+
+        let mut omitted_source = units.clone();
+        omitted_source.retain(|unit| unit.relative_path != "concurrent_map.c");
+        assert!(missing_runtime_inputs(&omitted_source, &compiled).iter().any(|failure| {
+            failure.contains("keyed_table.c includes `concurrent_map.c`")
+        }));
+
+        let mut omitted_unit = units;
+        omitted_unit.retain(|unit| unit.relative_path != "ordinary_values.ll");
+        assert!(missing_runtime_inputs(&omitted_unit, &compiled).iter().any(|failure| {
+            failure.contains("clang input `ordinary_values.ll` is not staged")
+        }));
+    }
+
+    fn missing_runtime_inputs(units: &[RuntimeUnit], compiled: &[&str]) -> Vec<String> {
         fn normalized(path: &Path) -> Option<PathBuf> {
             let mut result = PathBuf::new();
             for component in path.components() {
@@ -2954,7 +2972,6 @@ mod tests {
             Some(result)
         }
 
-        let (units, compiled) = runtime_units("declare ptr @wf__heap_take(i64)");
         let staged: HashSet<PathBuf> = units
             .iter()
             .map(|unit| PathBuf::from(unit.relative_path))
@@ -2971,14 +2988,12 @@ mod tests {
             "completion files must not be flattened into the staging root"
         );
 
-        for relative_path in &compiled {
-            assert!(
-                staged.contains(Path::new(relative_path)),
-                "clang input `{relative_path}` is not staged"
-            );
-        }
-
-        for unit in &units {
+        let mut missing = compiled
+            .iter()
+            .filter(|path| !staged.contains(Path::new(path)))
+            .map(|path| format!("clang input `{path}` is not staged"))
+            .collect::<Vec<_>>();
+        for unit in units {
             let parent = Path::new(unit.relative_path)
                 .parent()
                 .unwrap_or_else(|| Path::new(""));
@@ -2992,18 +3007,19 @@ mod tests {
                 };
                 let beside_source = normalized(&parent.join(include));
                 let from_include_root = normalized(Path::new(include));
-                assert!(
-                    beside_source
-                        .as_ref()
-                        .is_some_and(|path| staged.contains(path))
-                        || from_include_root
-                            .as_ref()
-                            .is_some_and(|path| staged.contains(path)),
-                    "{} includes `{include}`, which the staged tree cannot resolve",
-                    unit.relative_path
-                );
+                if ![beside_source, from_include_root]
+                    .iter()
+                    .flatten()
+                    .any(|path| staged.contains(path))
+                {
+                    missing.push(format!(
+                        "{} includes `{include}`, which the staged tree cannot resolve",
+                        unit.relative_path
+                    ));
+                }
             }
         }
+        missing
     }
 
     /// Every reader-facing name is the argument the caller typed, including an
