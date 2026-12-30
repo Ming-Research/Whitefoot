@@ -1,3 +1,4 @@
+import Whitefoot.EffectEntries
 import Whitefoot.OperandMoves
 import Whitefoot.Sharing
 
@@ -112,22 +113,39 @@ def innerNodes (f : SourceFn) (q : SPos) : List Tree :=
     | some s => s.stmt.own
     | none => []
 
-/-- What the guard of the atomic statement `s` of the function `caller` writes:
-through the exchange or a function with a reference parameter, or by a `move`,
-a consumption being a write [EXEC-3]. -/
+/-- A guard forbids every write, so substitution cannot make a nonempty
+write row admissible. For the diagnostic identify the actual argument of
+the first written formal, in the same order as callOf [EFF-5]. -/
+def guardWriteAt (c : Tree) (params : List String) (x : String) : String :=
+  let args := ((callArgs c.kids).zip params).map fun ((n, a), p) => (n.getD p, a)
+  match args.lookup x with
+  | some a => "through " ++ " ".intercalate (a.tokens.map (·.text))
+  | none => "through an unresolved argument"
+
+/-- Resolve a guard call against its own declaration or linked instance.
+An unavailable boundary gives no evidence that the call only reads. -/
+def guardCallWrite (prm : RowParams) (src : Source) (caller : String) (c : Tree) : Option String :=
+  match prm.callee src (callPath c) with
+  | .exchange => some "the exchange's places"
+  | .function name =>
+    match src.fnDecl? name with
+    | none => some s!"through an unresolved boundary of {name}"
+    | some d =>
+      ((rowEntries d).find? (·.writes)).map fun e => guardWriteAt c (readFn d).params e.param
+  | .external name =>
+    match (instanceAt prm caller c).bind (fun t => src.linked.lookup t.name) with
+    | none => some s!"through an unresolved boundary of {name}"
+    | some d =>
+      (d.effects.find? Prod.fst).map fun e => guardWriteAt c (d.params.map Prod.fst) e.2.1
+  | .unresolved why => some s!"through an unresolved call ({why})"
+  | _ => none
+
+/-- Guard calls with a write effect and consuming moves [EXEC-3, SHARE-2]. -/
 def guardWritesOf (prm : RowParams) (src : Source) (caller : String) (s : Tree) : List String :=
   match atomicGuard? s with
   | none => []
   | some g =>
-    (g.own.filter (·.prod == "call")).filterMap (fun c =>
-      match prm.callee src (callPath c) with
-      | .exchange => some "the exchange's places"
-      | .function g =>
-        if (src.fn? g).any (!·.refParams.isEmpty) then some s!"the reference arguments of {g}" else none
-      | .external g =>
-        if (instanceAt prm caller c).any (!·.referenceParams.isEmpty) then some s!"the reference arguments of {g}"
-        else none
-      | _ => none) ++
+    (g.own.filter (·.prod == "call")).filterMap (guardCallWrite prm src caller) ++
     (movesOf (s.tokens.length * 4 + 8) g).map fun a =>
       s!"the place that {" ".intercalate (a.tokens.map (·.text))} consumes"
 
