@@ -1,7 +1,6 @@
-import Whitefoot.DescribeProof.ClauseReads.RootsSites
 import Whitefoot.SafetyProof.MemberLayers
 import Whitefoot.SafetyProof.MemberArguments
-import Whitefoot.DescribeProof.RootTypes.Placed
+import Whitefoot.DescribeProof.ClauseReads.RootsToward
 import Whitefoot.ConcurrencyProof.OwedEdges
 
 namespace Kernel.MemberEntry
@@ -209,51 +208,6 @@ end Kernel.MemberEntry
 namespace Kernel.MemberEntry
 open CallProof StateProof StateProof.HeaderBinder StateProof.Extend StateProof.Growing StateProof.ValueActs
 
-open DescribeProof.Formed DescribeProof.RootTypes in
-private theorem tableCounts {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ}
-    {src : Source} {fn : SourceFn} {hs : List (SPt × HeaderInfo)} {y e : SPt}
-    {acts : List (Act σ)} {h : HeaderInfo} (counts : AllCount fn hs)
-    (mem : (y, .header e acts h) ∈ (buildFn prm sp src fn hs).table) :
-    Counts fn y.pos h := by
-  cases entry : sp.entry fn with
-  | none =>
-    unfold buildFn at mem
-    rw [entry] at mem
-    cases mem
-  | some sig =>
-    obtain ⟨q, part, _, found, rfl, _, _, rfl⟩ := header_part entry mem
-    obtain ⟨_, _, _, _, _, shape0, _, _, own⟩ := headerPart_whole found
-    obtain ⟨_, _, _, _, _, _, opened, shape, _⟩ := headerPart_shape _ _ _ _ _ found
-    have same := (List.cons.inj (shape0.symm.trans shape : (_ :: _ : List _) = _ :: _)).1
-    simp only [Prod.mk.injEq, Into.header.injEq] at same
-    obtain ⟨_, _, _, is⟩ := same
-    rw [own]
-    dsimp only
-    rw [is]
-    exact headerInfo_counts counts opened
-
-open DescribeProof.RootTypes in
-/-- The site table uses the site's own signature and settling rounds.
-Its counted binding comes from the loop at the selected position. -/
-theorem siteCounts {prm : RowParams} {src : Source} {fn : SourceFn} {y e : SPt}
-    {acts : List (Act (siteStateSetting src))} {h : HeaderInfo}
-    (lookup : (siteSym prm src fn).table.lookup y = some (.header e acts h)) :
-    Counts fn y.pos h := by
-  have mem := lookup_mem lookup
-  have empty : AllCount fn [] := fun _ h => by cases h
-  change (y, Into.header e acts h) ∈
-    (settledFn prm (siteStateParams src prm) src (stepBound fn) fn).table at mem
-  unfold settledFn at mem
-  dsimp only at mem
-  split at mem
-  · exact tableCounts empty mem
-  · split at mem
-    · rename_i hs settled
-      exact tableCounts (settle_counts (headers_count _ _ _ fn []) settled) mem
-    · exact tableCounts (prm := prm) (sp := siteStateParams src prm) (src := src) empty mem
-
-#print axioms siteCounts
-
 /-- The site reader selects the scalar checker by the signature table.
 Both branches admit the launch counter throughout the unsigned range. -/
 private theorem siteCounterTyped (src : Source) (z : Int) (lo : 0 ≤ z) (hi : z < 2^64) :
@@ -291,7 +245,7 @@ theorem iterationHeaderModel {R : Reader} {src : SourceProgram} {start : EntrySt
     {e : SPt} {acts : List (Act (siteStateSetting (R.code src).base.source))} {h : HeaderInfo}
     (lookup : (siteSym (R.code src).base.params (R.code src).base.source fn).table.lookup
       {fn := fn.name, pos := site.first, tag := "header"} = some (.header e acts h))
-    {b : Counted}
+    {b : Counted} (counts : DescribeProof.RootTypes.Counts fn site.first h)
     (counter : h.counted = some b) {lower upper : Int} {refs inside}
     (caller : g.point.caller = some (.launch (some (lower,upper)) refs inside)) :
     let σ := siteStateSetting (R.code src).base.source
@@ -324,7 +278,6 @@ theorem iterationHeaderModel {R : Reader} {src : SourceProgram} {start : EntrySt
           [(b.value, some (.owned (.int 64 false (lower + k.index))))]) := by
   intro σ c clean hl entering a w rl ru vl vu pl pu T hw formed ends prior
     placeL placeU getL getU noEntry free live
-  have counts : DescribeProof.RootTypes.Counts fn site.first h := siteCounts lookup
   obtain ⟨pi, info, _, _, table, noEdge⟩ := launchedHeader L atSite loop found lookup
   obtain ⟨actual, here, _, _, row⟩ := sourceLaunchRow L
   obtain rfl := Option.some.inj (here.symm.trans atSite)

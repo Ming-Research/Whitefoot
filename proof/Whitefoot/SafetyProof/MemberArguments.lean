@@ -360,7 +360,8 @@ theorem borrowedCellWrite {c : MemberCtx} {p : SPos} {r : StrandReach} {own : Ac
   obtain ⟨targets, bindings, control, atBinding⟩ := borrowedArgument atArg borrow scope path
   refine ⟨?_, j, bindings, atArg, control, atBinding⟩
   have passed : c.passes p a = true := by
-    simp [MemberCtx.passes, borrow, MemberCtx.wholeAt, MemberCtx.placesAt, through?,
+    rw [MemberCtx.passes, borrow]
+    simp [MemberCtx.wholeAt, MemberCtx.placesAt, through?,
       FnReads.readFrom, Tree.kids, scope, cell]
   have referred : some ({place := ⟨.binding root, []⟩, ty := c.tys.lookup root} : ResolvedPlace)
       ∈ c.referredPlaces p entry a := by
