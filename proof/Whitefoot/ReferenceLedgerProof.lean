@@ -180,6 +180,31 @@ theorem boundRefs_origin {f : SourceFn} {p : SPos} {names : List String} {x : St
       | false => simp [prefix, binding, decl] at found
       | true => exact ⟨b, binding, by simpa [prefix, binding, decl] using found, decl⟩
 
+/-- The value delivered by a nested give belongs to the declaration
+at the member boundary. A set has no declaration and cannot establish
+the first binding by this argument. -/
+theorem runMember_bound_source {fn : String} {f : SourceFn} {inside : Option MemberAt}
+    {act : ActId} {p : SPos} {pi : PosInfo} {refs : List String} {x : String}
+    (mem : x ∈ (runMember fn f inside act p pi refs).bound) :
+    x ∈ pi.here ∧ isReference f ((fnPositions f).length + 1) x = true ∧
+    ∃ q ∈ (SoloMember.statement p p).positions f, ∃ b,
+      sourceBindingAt f q = some b ∧ b.name = x ∧
+      (b.declaration = none ∨
+        (b.declaration = some p ∧ (q, b.value) ∈ initialValues f x)) := by
+  change x ∈ boundRefs f p pi.here at mem
+  obtain ⟨ref, q, pos, b, binding, name, decl⟩ := boundRefs_origin mem
+  have listed := (Bool.and_eq_true_iff.mp (List.mem_filter.mp mem).2).1
+  refine ⟨by simpa using listed, ref, q, pos, b, binding, name, ?_⟩
+  cases atDecl : b.declaration with
+  | none => exact Or.inl rfl
+  | some d =>
+    have same : d = p := by simpa [atDecl] using decl
+    refine Or.inr ⟨congrArg some same, List.mem_filterMap.mpr
+      ⟨q, (List.mem_filter.mp pos).1, ?_⟩⟩
+    simp [binding, atDecl, name]
+
+#print axioms runMember_bound_source
+
 /-- A name on a permitted member's hand-back list that is not
 declared inside must have been classified as owned by the site table.
 This isolates the remaining type agreement obligation. -/
@@ -197,10 +222,9 @@ theorem SourceSite.outerBoundOwned {c : SiteCode} {pt : SourcePt} {s : SourceSit
   intro missing
   have formed : (FnReads.of c.base.params c.base.source f).formsAt q =
       some (x, b.value.bind borrowedBy) := by
-    unfold FnReads.formsAt
-    change (sourceBindingAt f q).bind _ = _
+    simp only [FnReads.formsAt, FnReads.of]
     rw [atQ]
-    simp only [Option.bind_some, name, FnReads.of]
+    simp only [Option.bind_some, name]
     cases ty : (siteBindings c.base.source f c.base.params).lookup x with
     | none => rfl
     | some t =>
