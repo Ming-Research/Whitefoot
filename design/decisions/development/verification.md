@@ -92,8 +92,8 @@ Each sandbox reuses one work's build. Direct proof defers importers. Reach check
 - replaced: Running every fast check on the 14900K was on main; the owner changed it, because 14 or more works waited there up to 5 minutes a request while its processor was the limit, at a load of 60 to 72 on 32 threads, and hosted runs of the public repository cost nothing.
 
 ### decision a-batch-keeps-its-own-proof-build
-The whole proof check reuses the batch's build across repairs. Only after landing can the engine promote the completed build of that call and commit to main.
-- rejected: sharing the batch root's direct build would let the next direct request replace the checked files before the engine confirmed landing.
+The whole proof check reuses the batch's build across repairs, and the engine can promote the completed build of that call and commit to main only after landing.
+- rejected: an agent proposed sharing the batch root's direct build; the owner rejected it, because the next direct request could replace the checked files before the engine confirmed landing.
 
 ### decision fast-builds-reuse-mains-cache
 The fast workflow builds only the programs that hold the named tests, with the crate's ThinLTO off, and restores separate test and lint builds from main.
@@ -335,9 +335,9 @@ The organization and Whitefoot limit the Actions cache to 60 GB with a monthly b
 - replaced: A 30 GB limit was on main; the owner changed it, because a divided Lean check could lose its starting build before the last job restored it and spend about 50 minutes rebuilding modules (data: `research/investigations/lean-cache-size/README.md`).
 
 ### decision lake-traces-files-read-during-elaboration
-Lake includes each fixture's file inputs in that module's build trace. The direct check uses the same list to select the readers of a changed file.
-- replaced: Tracking only Lean sources and imports was on main. The owner changed it because changing a program read by `include_str` left a passing fixture in a kept build even when a fresh build failed.
-- rejected: adding the files to the library's dependencies would rebuild the whole model for a change to one fixture.
+Lake includes each fixture's file inputs in that module's build trace, and the direct check uses the same list to select the readers of a changed file.
+- replaced: Tracking only Lean sources and imports was on main; the owner changed it, because changing a program read by `include_str` left a passing fixture in a kept build even when a fresh build failed.
+- rejected: an agent proposed adding the files to the library's dependencies; the owner rejected it, because a change to one fixture would rebuild the whole model.
 
 ### decision lean-builds-start-from-the-closest-history
 Hosted Lean checks choose the least rebuild from history, else main, using formal passes outside precheck and, for fast checks, each work's newest cold, wide, stopped or resumed build.
