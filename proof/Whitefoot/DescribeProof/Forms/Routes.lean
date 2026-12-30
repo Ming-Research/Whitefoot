@@ -53,6 +53,15 @@ def TakesInput (c : SrcCode σ) (p : SPt) (acts : List (Act σ)) (d : SPt) : Opt
 def chosenInputs (log : List EdgeEvent) : List (String × Nat) :=
   log.filterMap fun | .choose j n => some (j, n) | .read _ => none
 
+private theorem chosenInputs_reads (log : List EdgeEvent) (ps : List SPos) :
+    chosenInputs (log ++ ps.map EdgeEvent.read) = chosenInputs log := by
+  have empty : chosenInputs (ps.map EdgeEvent.read) = [] := by
+    induction ps with
+    | nil => rfl
+    | cons _ _ ih => exact ih
+  unfold chosenInputs at empty ⊢
+  rw [List.filterMap_append, empty, List.append_nil]
+
 def RecordsInput (c : SrcCode σ) (from_ d : SourcePt) (used : List (String × Nat)) : Prop :=
   ∃ log, c.joinOf.itinerary from_ d = some log ∧ chosenInputs log = used
 
@@ -326,6 +335,8 @@ theorem edge_route (accepts : R.Accepts src) (reads : R.Reads src) {f : SourceFn
   let End := fun xs => RecordsInput (R.symbolic src) e.src e.dst (chosenInputs log ++ xs)
   have recorded : End choice.toList := by
     refine ⟨_, edge_itinerary reads hf he, ?_⟩
+    unfold edgeLog
+    rw [chosenInputs_reads]
     change chosenInputs (log ++ choice.toList.map (fun (j, n) => EdgeEvent.choose j n)) =
       chosenInputs log ++ choice.toList
     cases choice <;> simp [chosenInputs]

@@ -135,6 +135,12 @@ private theorem stages_judged {c : SrcCode σ} {sig : EntrySig σ} (entry : sp.e
     · rw [event, one]
       exact ⟨rfl, .cons origin (rows _ row) tail⟩
 
+private theorem choice_markers (choice : Option (String × Nat)) :
+    (choice.toList.map fun (j, i) => EdgeEvent.choose j i).filterMap marker = [] := by
+  cases choice with
+  | none => rfl
+  | some pair => cases pair; rfl
+
 private theorem markers (xs : List SPos) :
     (xs.map EdgeEvent.read).filterMap marker = xs := by
   induction xs with
@@ -198,10 +204,7 @@ theorem edge_judgments (accepts : R.Accepts program) (reads : R.Reads program)
   · rw [log, source_tail inv he]
     unfold edgeLog afterPositions
     rw [List.filterMap_append, List.filterMap_append, eventsEq, (chain_slots f inv e).2.2, markers]
-    cases finalChoice (R.params program) (R.stateParams program) (R.source program) f e.dst
-        (edgeEnd (R.params program) (R.stateParams program) (R.source program) f e).1 with
-    | none => simp
-    | some pair => cases pair; simp [marker]
+    rw [choice_markers, List.append_nil]
   · rw [source_tail inv he]
     have first : beforeHeader a = edgeSites prm sp src f e := by
       unfold a arriveOf chainArrival
@@ -209,7 +212,8 @@ theorem edge_judgments (accepts : R.Accepts program) (reads : R.Reads program)
       unfold Arrive.withHeader
       split
       · rfl
-      · simp only [beforeHeader, Option.isSome_some, ↓reduceIte, List.dropLast_concat, edgeSites, finish]
+      · simp only [beforeHeader, Option.isSome_some, ↓reduceIte, List.dropLast_concat]
+        rfl
     rw [first]
     refine before.append ?_
     obtain ⟨good, _, caller, later⟩ := live_arrives _ _ _ f e he
@@ -228,11 +232,12 @@ theorem edge_judgments (accepts : R.Accepts program) (reads : R.Reads program)
       exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _
         (List.mem_flatMap.mpr ⟨part, List.mem_filterMap.mpr ⟨q, hq, found⟩, hx⟩)))
     · have miss := (alike_header he hu dst).trans headed
-      have hdr := (chain_facts f inv e).2.2.1
+      have hdr := (chain_facts f (sp.localInvariant f) e).2.2.1
       rw [miss, Option.map_eq_none_iff] at hdr
       have after : a.afterHeader = [] := by
         unfold a arriveOf chainArrival finish
-        simp only [hdr, Option.bind_none, Arrive.withHeader, SymEdge.arrive]
+        dsimp only
+        rw [hdr] <;> rfl
       rw [after, no_header miss]
       exact .nil
 
