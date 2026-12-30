@@ -1,3 +1,5 @@
+import Whitefoot.DescribeProof.HeldReferences.InPlaceTakes
+import Whitefoot.DescribeProof.Expressions.CallPoints
 import Whitefoot.DescribeProof.InPlaceDiscard
 
 /-!
@@ -11,6 +13,71 @@ namespace Kernel.DescribeProof.InPlaceCalls
 
 open FormsProof Arrivals
 open _root_.Kernel.DescribeProof.Formed (early0)
+
+open RootTypes in
+/-- A successful operation in a local opening cannot be a tuple call
+or a destructuring of a place. This also applies to a rewritten row:
+the phase here belongs to stmtRow, not to the arriving frame. -/
+theorem operation_let_form {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ}
+    {src : Source} {fn : SourceFn} {pi : PosInfo} {pos : SPos} {caller : Option SiteCaller}
+    {act : ActId} {e : Tree} {dc : DeclaredCall σ}
+    (kind : pi.stmt.prod = "let_stmt") (one : (among letParts pi.stmt.kids).length ≤ 1)
+    (called : RowCall pi.stmt e)
+    (decl : declaredCall? prm sp src fn.name e = some dc) (inside : dc.endsRow = false)
+    (runs : ∀ why, stmtRow (fun q _ => q) prm src posInfo ⟨fn.name, pos, 0, caller⟩ act fn pi ≠ .outside why) :
+    formOf pi.stmt = none := by
+  cases form : formOf pi.stmt with
+  | none => rfl
+  | some pair =>
+    obtain ⟨k, shape⟩ := pair
+    exfalso
+    rcases CallShape.let_form kind form with rfl | rfl
+    · cases found : pi.stmt.kids.find? (·.prod == "call") with
+      | none =>
+        apply runs "a result list bound from no call"
+        simp only [stmtRow, early0, kind, form, BEq.rfl, ↓reduceIte, found]
+      | some c =>
+        have expr := EntryCalls.rowCall_same (fun _ => one)
+          (.tuple kind (by rw [form]; rfl) found) called
+        obtain ⟨body, _, target⟩ := operation_path decl inside
+        apply runs "a result list bound from no function"
+        simp only [stmtRow, early0, kind, form, BEq.rfl, ↓reduceIte, found, Option.bind_some,
+          expr, body, target]
+    · cases found : pi.stmt.kids.find? (·.prod == "place") with
+      | none =>
+        apply runs "a destructuring of no place"
+        simp only [stmtRow, early0, kind, form, ↓reduceIte, found]
+      | some p => exact CallShape.no_place kind (fun _ => one) found called
+
+/-- Identify the statement from the actual continuation and the
+expression from the operation walk before eliminating the two forms. -/
+theorem opening_let_form {R : Reader} {src : SourceProgram} {fn : SourceFn}
+    {m : Machine SourcePt} {prior : List (Machine SourcePt)} {sid : StrandId} {f : Frame SourcePt}
+    {strand : Strand SourcePt} {s0 stmt : Tree} {st : State (R.setting src)} {inputs : SValuation → Prop}
+    {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree}
+    {e x : Tree} {dc : DeclaredCall (R.setting src)} {store : Store} {events : List RowEvent}
+    {ctl : Control SourcePt}
+    (here : Here R src m prior sid f strand fn s0 st inputs)
+    (point : CallPoints.At R src f.point fn stmt rd fuel written)
+    (kind : stmt.prod = "let_stmt") (called : RowCall stmt x)
+    (first : (rowExprs stmt).head? = some e)
+    (decl : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = some dc)
+    (inside : dc.endsRow = false)
+    (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events ctl)
+    (ordinary : ∀ q, ctl = .goto q → q.caller = none) : formOf stmt = none := by
+  obtain ⟨_, kids, _⟩ := RootTypes.declared_decl decl
+  have same := HeldReferences.row_first point.one called first kids
+  subst x
+  obtain ⟨pi, rfl, _, _, row⟩ := point.row
+  have source := (here.row ran ordinary).resolve_right fun h => by
+    have phases := point.phase
+    unfold afterPartMove at phases
+    omega
+  rw [source, row] at ran
+  refine operation_let_form (pi := pi) (pos := f.point.pos) (act := f.act) (caller := none)
+    kind (point.one kind) called decl inside fun why outside => ?_
+  rw [outside, execRow] at ran
+  cases ran
 
 /-- A direct binding continues after its own statement. A delivery
 continues after the initializer that supplies the binding. -/

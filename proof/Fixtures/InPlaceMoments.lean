@@ -459,6 +459,33 @@ private def listed : Option (List (String × Option String)) := do
 
 #guard listed == some [("first", none), ("+wrap", some "+wrap")]
 
+-- Both programs have a tuple binding. A body can deliver two
+-- results to it, but an operation has no tuple-delivery row.
+private def tupleSource (text : String) : Option (String × Bool × Bool) := do
+  let tree ← treeOf text
+  let src := readSource tree
+  let fn ← src.fn? "main"
+  let prm := InPlaceResults.params
+  let sp := InPlaceResults.reading tree
+  let code : SourceCode := { source := src, params := prm }
+  let m := Machine.start code
+  let f ← atPoint m
+  guard (f.point.fn == fn.name && f.point.pos == [0] && f.point.phase == 0)
+  let strand ← m.strand? []
+  let (stmt, _, _) ← statementRead prm src fn f.point
+  guard ((formOf stmt).any (·.2 == "tuple"))
+  let e ← (rowExprs stmt).head?
+  let dc ← declaredCall? prm sp src fn.name e
+  let row := execRow strand.reach (Code.rowAt code f.point f.act) m.store []
+  match row with
+  | .ok _ _ (.call _ _ [_, _] _) => return (dc.callee, dc.endsRow, true)
+  | .stuck "a result list bound from no function" => return (dc.callee, dc.endsRow, false)
+  | _ => none
+
+#guard tupleSource stagedProgram == some ("both", true, true)
+#guard tupleSource (program "" ["  let (a, b) = wrapped(a: 4_u64, b: 1_u64);"]) ==
+  some ("+wrap", false, false)
+
 -- In the last stage the two substitutions are independent. Both must
 -- leave ordinary coverage intact and fail the hidden-slot comparison.
 private def listedChecks : Option (List (Bool × Bool × Bool × Bool)) :=
