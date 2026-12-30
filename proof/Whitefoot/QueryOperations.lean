@@ -144,9 +144,29 @@ def Site.pair (s : Site b j) (c : Ctx T) (prior : AState T) (x y : Position T) :
     ((x.place ∈ s.places c prior ∧ s.peer c prior y.place) ∨
      (y.place ∈ s.places c prior ∧ s.peer c prior x.place))
 
+/-- Ask the formation checker about the written prefix ending at this
+selector. Its own boundAtFormation follows captures and the write history
+back to the entry subject. Withhold only the proposed entry length, and
+check that the shorter prefix has not already lost that answer. -/
+def Site.traced (s : Site b j) (c : Ctx T) (prior : AState T) (x : Position T) : Bool :=
+  let entry := x.place.take x.atStep
+  let probe := fun (q : Query T) (check : Ctx T → AState T → RPlace T → Option OwnRejection) =>
+    let off := { c with pr := fun n r => if n = c.node ∧ r = q then false else c.pr n r }
+    (s.event.formedPlaces c).any fun p =>
+      p.steps.zipIdx.any fun (step, n) =>
+        step == x.step && (writtenSteps c p).1 ≤ n &&
+          (check off prior (p.take n)).isNone &&
+          (check c prior (p.take (n + 1))).isNone &&
+          (check off prior (p.take (n + 1))).isSome
+  match x.step with
+  | .index _ i | .segment _ i => probe (.ltLen i entry) indexAtFormationRejection
+  | .range _ _ hi => probe (.leLen hi entry) rangeRejection
+  | _ => false
+
 /-- A resolved bound may replace the written base by the subject that
-the preceding bindings give it. Keep the actual written selector. -/
+the preceding bindings and exchanges give it. Keep the written selector. -/
 def Site.bound (s : Site b j) (c : Ctx T) (prior : AState T) (x : Position T) : Prop :=
+  s.traced c prior x = true ∨
   x.place ∈ s.places c prior ∨
   ∃ p ∈ s.event.formedPlaces c ++ s.event.places, ∃ n, p.steps[n]? = some x.step ∧
     ∃ loc, (loc, x.place.take x.atStep) ∈ lengthSubjects prior (p.take n)
@@ -211,9 +231,7 @@ def Site.generates (s : Site b j) (tc : TypeCells T) (pr : Nat → Query T → B
       (q.compared.2 = some (x.place.take x.atStep) ∧
         ((x.place ∈ writtenOperands s.event ∧ directBound s.before s.event q = true ∧
           beforeWrites tc pr b j s.before = true) ∨
-         ∃ p ∈ s.event.formedPlaces c, formationChanged c off st p ∧
-           ∃ n, p.steps[n]? = some x.step ∧
-             ∃ loc, (loc, x.place.take x.atStep) ∈ lengthSubjects st (p.take n))) ∨
+         s.traced c st x = true)) ∨
       ∃ y : Position T, (∃ t w, y.step = .part t w) ∧ s.comparison c off st x y
     | .distinct x y | .disjoint x y | .outside x y => s.comparison c off st x y
 
