@@ -193,3 +193,31 @@ example : Joins.HeaderAgree short previous 2 "c" (.binding "xs") []
     contradiction
 
 end Kernel.ArrivalValues.QueryOrigins
+
+namespace Kernel.ArrivalValues.QueryOrigins
+
+open PageProbe
+
+private def emptySlot : Position String :=
+  ⟨⟨.binding "xs", [.range "small" 0 0]⟩, 0, .range "small" 0 0, rfl⟩
+
+private def single : Body String :=
+  { rangeBody with nodes := [{ evs := [.formRef "r" emptySlot.place],
+    succ := [], back := none, counted := none }] }
+
+private def actualOrder : Site single 0 :=
+  { node := { evs := [.formRef "r" emptySlot.place], succ := [], back := none, counted := none }
+    before := [], event := .formRef "r" emptySlot.place, after := [], lookup := rfl, split := rfl
+    operands := .ordered emptySlot, op := .ordered 0 0, source := rfl }
+
+private def duplicated : Site single 0 :=
+  { actualOrder with operands := .disjoint emptySlot emptySlot, op := .disjoint 0 0 0 0, source := rfl }
+
+example : actualOrder.asks rangeCells yes (.le 0 0) :=
+  ⟨⟨_, rfl, List.mem_cons_self⟩, rfl, by decide +kernel⟩
+
+example : duplicated.asks rangeCells yes (.le 0 0) :=
+  ⟨⟨_, rfl, rfl, rfl, Or.inl ⟨List.mem_cons_self, Or.inl List.mem_cons_self⟩⟩,
+    rfl, by decide +kernel⟩
+
+end Kernel.ArrivalValues.QueryOrigins
