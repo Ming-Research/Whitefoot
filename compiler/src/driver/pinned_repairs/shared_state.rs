@@ -6,6 +6,45 @@ use super::RepairPair;
 
 pub(super) const SHARED_STATE: &[RepairPair] = &[
     RepairPair {
+        name: "atomic-guard-scan.wf",
+        rejected: br#"fn finished(table: &ConcurrentHashMap<u8>) -> result: Bool reads(table) {
+  let keys = key_set_new(capacity: 1_u64);
+  let next = map_scan::<u8>(map: table, cursor: 0_u64, count: 1_u64, keys: &keys);
+  return next == 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let empty = map_new::<u8>(capacity: 1_u64);
+  let store = shared_new::<ConcurrentHashMap<u8>>(value: move empty);
+  atomic t = &store when finished(table: t) {
+    return std::process::exit_status(code: 0_u8);
+  }
+}
+"#,
+        rule: "SHARE-2",
+        sentences: &[
+            "]: AtomicGuardNotRepeatable\n",
+            "\n  mechanical_fix: move the call into the atomic block and test its result there if the statement need not wait for it\n",
+        ],
+        repaired: &[br#"fn finished(table: &ConcurrentHashMap<u8>) -> result: Bool reads(table) {
+  let keys = key_set_new(capacity: 1_u64);
+  let next = map_scan::<u8>(map: table, cursor: 0_u64, count: 1_u64, keys: &keys);
+  return next == 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let empty = map_new::<u8>(capacity: 1_u64);
+  let store = shared_new::<ConcurrentHashMap<u8>>(value: move empty);
+  atomic t = &store {
+    if finished(table: t) {
+      return std::process::exit_status(code: 0_u8);
+    }
+    return std::process::exit_status(code: 1_u8);
+  }
+}
+"#],
+    },
+    RepairPair {
         name: "atomic-second-target.wf",
         rejected: br#"fn main() -> status: std::process::ExitStatus pure waits {
   let first = shared_new::<u8>(value: 0_u8);
