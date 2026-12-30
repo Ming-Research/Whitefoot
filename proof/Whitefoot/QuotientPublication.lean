@@ -230,3 +230,81 @@ theorem shift_holds (t : IntTy)
   nested_holds (divisor := power t (tOpd 1)) table ha (.binary (.literal ..) hb) va vp vq
 
 end Kernel.QuotientProof
+
+namespace Kernel.QuotientProof
+
+/-- The branch from a table fact to a published family, before operand
+substitution. Record guards even though quotientClause reads only the
+family itself. A semantic application must justify the branch. -/
+inductive FamilyAt : ResultFact → Bool → (Nat → ResultFact) → Bool → Prop where
+  | leaf (make ok) : FamilyAt (.family make) ok make ok
+  | enabled {f ok make out} : FamilyAt f ok make out → FamilyAt (.whenC true f) ok make out
+  | guarded {f ok make out} (g : Rel) : FamilyAt f ok make out → FamilyAt (.whenG g f) ok make out
+  | success {f make out} (ok : Bool) : FamilyAt f true make out → FamilyAt (.onOk f) ok make out
+
+def instantiate (v : String) (args : List Term) (ok : Bool) (make : Nat → ResultFact) :=
+  let r := if ok then Term.payload (.name v) "Ok" "value" else .name v
+  let subst := ("r", r) :: args.zipIdx.map fun (t, i) => (opdName i, t)
+  fun j => (make j).substMany subst
+
+theorem result_origin (occ : Occurrence) (v : String) (args : List Term) (guards : List Rel)
+    (ok : Bool) (fact : ResultFact) {c : RangeClause} {route : Option (String × String)}
+    (hit : (Stated.range c, route) ∈ resultClauses occ v args guards ok fact)
+    (bound : c.binders ≠ []) :
+    ∃ make out, FamilyAt fact ok make out ∧
+      quotientClause (instantiate v args out make) = some c ∧
+      route = (if out then some (v, "Ok") else none) := by
+  induction fact generalizing guards ok with
+  | whenC enabled f ih =>
+    cases enabled with
+    | false => simp [resultClauses] at hit
+    | true =>
+      obtain ⟨make, out, path, picked, routed⟩ := ih guards ok hit
+      exact ⟨make, out, .enabled path, picked, routed⟩
+  | whenG g f ih =>
+    obtain ⟨make, out, path, picked, routed⟩ := ih (guards ++ resultParts g) ok hit
+    exact ⟨make, out, .guarded g path, picked, routed⟩
+  | onOk f ih =>
+    obtain ⟨make, out, path, picked, routed⟩ := ih guards true hit
+    exact ⟨make, out, .success ok path, picked, routed⟩
+  | family make _ =>
+    change (Stated.range c, route) ∈
+      (quotientClause (instantiate v args ok make)).toList.map
+        (fun d => (Stated.range d, if ok then some (v, "Ok") else none)) at hit
+    obtain ⟨d, mem, eq⟩ := List.mem_map.mp hit
+    cases eq
+    exact ⟨make, ok, .leaf make ok, Option.mem_toList.mp mem, rfl⟩
+  | plain r =>
+    simp only [resultClauses, ResultFact.substMany] at hit
+    split at hit
+    · obtain ⟨_, _, eq⟩ := List.mem_map.mp hit
+      cases eq
+    · cases List.mem_singleton.mp hit
+      exact False.elim (bound rfl)
+
+private theorem generated_bounds {make : Nat → ResultFact} {c : RangeClause}
+    (picked : quotientClause make = some c) :
+    c.binders = [⟨"%quotient bound", tK 0, tK (2^64)⟩] := by
+  unfold quotientClause at picked
+  split at picked
+  · cases picked
+    rfl
+  · cases picked
+
+theorem result_bounds (occ : Occurrence) (v : String) (args : List Term) (fs : List ResultFact)
+    {c : RangeClause} {route : Option (String × String)}
+    (hit : (Stated.range c, route) ∈ fs.flatMap (resultClauses occ v args [] false))
+    (bound : c.binders ≠ []) :
+    c.binders = [⟨"%quotient bound", tK 0, tK (2^64)⟩] ∧
+      (route = none ∨ route = some (v, "Ok")) := by
+  obtain ⟨fact, _, fromFact⟩ := List.mem_flatMap.mp hit
+  obtain ⟨_, out, _, picked, routed⟩ := result_origin occ v args [] false fact fromFact bound
+  refine ⟨generated_bounds picked, ?_⟩
+  cases out
+  · exact .inl routed
+  · exact .inr routed
+
+#print axioms result_origin
+#print axioms result_bounds
+
+end Kernel.QuotientProof
