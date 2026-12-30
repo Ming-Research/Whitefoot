@@ -128,7 +128,7 @@ theorem edge_state {R : Reader} {src : SourceProgram} (accepts : R.Accepts src)
     (mem : e ∈ (Formed.fnPoints f).flatMap (symEdgesOf (R.params src) (R.stateParams src) (R.source src) f))
     {s : State (R.setting src)} (state : stateAt (R.symbolic src) (R.derives src) (SPt.of e.src) = some s) :
     RootTypes.At (Want (R.params src) (R.stateParams src) (R.source src) f)
-      (Reached (R.params src) (R.stateParams src) (R.source src) f) e.src.pos e.src.phase s := by
+      (RootTypes.Reached (R.params src) (R.stateParams src) (R.source src) f) e.src.pos e.src.phase s := by
   obtain ⟨_, fn, caller, _⟩ := Formed.edge_at _ _ _ _ mem
   obtain ⟨settled, sig, entry, counts, P, _⟩ := part_placed R src accepts reads laws hf
   obtain ⟨rootTy, pageTy, map⟩ := RootTypes.map_read reads hf

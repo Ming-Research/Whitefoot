@@ -93,6 +93,7 @@ structure StaticPremises (w : Witness R) (permits : HostPermits) (src : SourcePr
   rows : StaticRows w src start received
   callsRead : letI := R.bodyTypes src; ∃ tyOf : R.BodyTy → (R.setting src).Ty,
     CallReading (R.source src) (R.stateParams src) tyOf (R.functions src)
+  suppliedRead : SuppliedReading w src env start received
   paths : letI := R.bodyTypes src; PathsResolveByStep (R.functions src) (w.realization src)
   summaries : letI := R.bodyTypes src; ∀ f ∈ R.functions src, f.boundary.NamesNoSummary
   callees : CalleesNamed w src
@@ -101,6 +102,9 @@ structure StaticPremises (w : Witness R) (permits : HostPermits) (src : SourcePr
   entryReads : EntryReadsApart w src start received
   writes : WriteActsListed ((R.symbolic src).transfers (R.derives src)) w.nodeOf.node (R.bodies src)
     (writtenPaths (R.functions src) (R.nodeStates src) w.views)
+  tableOperands : TableOperandsListed ((R.symbolic src).calls (R.derives src))
+  tablePaths : TablePathsListed ((R.symbolic src).calls (R.derives src)) (R.source src).fns w.nodeOf.node
+    (R.functions src) (R.nodeStates src) w.views
   callWrites : CallWritesListed ((R.symbolic src).calls (R.derives src)) w.nodeOf.node
     (contributedPaths (R.functions src) (R.nodeStates src) w.views)
   regions : letI := R.bodyTypes src
@@ -139,12 +143,15 @@ theorem DescribePremises.static (h : DescribePremises w permits src env start re
   contexts := ⟨h.contexts.sites, h.contexts.names⟩
   rows := ⟨h.rows.references, h.rows.parameterRuns, h.rows.texts, h.rows.once⟩
   callsRead := h.callsRead
+  suppliedRead := h.suppliedRead
   paths := h.paths
   summaries := h.summaries
   callees := h.callees
   typed := h.typed
   entryReads := h.entryReads
   writes := h.writes
+  tableOperands := h.tableOperands
+  tablePaths := h.tablePaths
   callWrites := h.callWrites
   regions := h.regions
   ends := h.ends

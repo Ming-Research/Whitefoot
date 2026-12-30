@@ -69,7 +69,7 @@ def RealizesRest {C P T : Type} [Code C P] [PointReading P] [DecidableEq T] (c :
     (val : Machine P → Frame P → Valuation) : Prop :=
   programFormed tc pr bodies = true ∧ namesFormed bodies = true ∧
   (nodeOf (Code.entry c) = some (0, 0) ∧ ∀ a, PointReading.act (Code.entry (P := P) c) a = a) ∧
-  (EntryRealized c tc bodies nodeOf ∧ entryReturnsOne bodies = true) ∧
+  EntryRealized c tc bodies nodeOf ∧
   (∀ m, NoneTaken m → RowsRealize c env tc pr bodies nodeOf val m) ∧
   CutEntriesApart c env tc pr bodies nodeOf val ∧
   (CreationsWalkTheirType c env tc bodies nodeOf ∧ HostValuesFit c env tc pr bodies nodeOf val) ∧

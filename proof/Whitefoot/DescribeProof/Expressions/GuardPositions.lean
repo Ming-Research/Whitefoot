@@ -50,13 +50,14 @@ private theorem subset {p : Tree} {ks : List Tree} (h : ks ⊆ p.kids) {t : Tok}
 theorem original {e : Tree} (mem : e ∈ typedTrees g) {t : Tok} (pos : t.start < t.stop)
     (hit : t ∈ e.tokens) : t ∈ g.tokens := by
   let ns := ownNodes true ((g.tokens.length + 1) * 128) g
-  have formed : ∀ w ∈ (ns.filter (·.prod == "place")).filterMap runWithin?, t ∈ w.tokens → t ∈ g.tokens := by
+  have formed : ∀ w ∈ (ns.filter (·.prod == "place")).flatMap runsWithin, t ∈ w.tokens → t ∈ g.tokens := by
     intro w hw ht
-    obtain ⟨p, hp, runs⟩ := List.mem_filterMap.mp hw
-    obtain ⟨k, _, rfl⟩ := Option.map_eq_some_iff.mp runs
+    obtain ⟨p, hp, runs⟩ := List.mem_flatMap.mp hw
+    unfold runsWithin at runs
+    obtain ⟨k, _, rfl⟩ := List.mem_map.mp runs
     exact desc_tokens (own_desc (List.mem_filter.mp hp).1) (subset (List.take_sublist _ _).subset ht)
   have atom : ∀ a ∈ (ns.filter fun n => n.prod == "atom" || n.prod == "call").map atomExpr ++
-      ((ns.filter (·.prod == "place")).filterMap runWithin?).map borrowOf, t ∈ a.tokens → t ∈ g.tokens := by
+      ((ns.filter (·.prod == "place")).flatMap runsWithin).map borrowOf, t ∈ a.tokens → t ∈ g.tokens := by
     intro a ha ht
     rcases List.mem_append.mp ha with h | h
     · obtain ⟨n, hn, rfl⟩ := List.mem_map.mp h
@@ -357,11 +358,11 @@ theorem target_not_inner (reads : StateReading src prm sp bound) (hf : f ∈ src
     (hs : stmtAt f.body q = some s) (kind : s.stmt.prod = "atomic_stmt")
     {p : Tree} (target : p ∈ (atomicTargets s.stmt).map (·.2)) (walk : Walked f (q ++ [0, 0]) id p) :
     barePlace p = true := by
-  rcases walk with typed | bare | ⟨whole, map, step, set, typed, last, part⟩
+  rcases walk with typed | bare | ⟨whole, step, set, typed, last⟩
   · exact (holder_not_inner reads hf hs kind target
       (fun t ht => by simpa [placeExpr, Tree.tokens, Tree.tokensList] using ht) typed).elim
   · exact bare
-  · exact (holder_not_inner reads hf hs kind target (fun _ ht => placed_tokens last part ht) typed).elim
+  · exact (holder_not_inner reads hf hs kind target (fun _ ht => placed_tokens last (.inl rfl) ht) typed).elim
 
 end GuardTokens
 

@@ -283,4 +283,12 @@ theorem target_typed {R : Reader} {src : SourceProgram} {fn : SourceFn} {pt : So
   first_typed reads at_ kind (update_test update) expr kids (fun _ _ _ head => call_head kids head call)
     updated typed placed
 
+theorem updated_kid {a place : Tree} {moves : Bool} (updated : updatedPlace? a = some (place, moves)) :
+    place ∈ a.kids := by
+  unfold updatedPlace? at updated
+  split at updated
+  · next eq => rw [eq, ← (Prod.mk.inj (Option.some.inj updated)).1]; simp
+  · next eq => rw [eq, ← (Prod.mk.inj (Option.some.inj updated)).1]; simp
+  · cases updated
+
 end Kernel.DescribeProof.CallTaken

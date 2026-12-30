@@ -1,3 +1,4 @@
+import Whitefoot.RootNames
 import Fixtures.OwnershipStopsTesting
 import Whitefoot.ViewsStatements
 import Whitefoot.WaitingForm
@@ -338,6 +339,23 @@ def eitherCell (other : Bool) : Lowered :=
             .finish (.goto (0, 7))
         | _ => .outside "no handle"
       | _ => .outside "no reference")] }
+
+private def renamedWord (other : Bool) : Option Bool := do
+  let L := eitherCell other
+  let (m, f, .ok _ rows _) ← OwnCounter.stepAt L (0, 6) | none
+  let (st, _) ← rootFrame m
+  let (c, a, node) ← nodeAt? cells L.prog L.pr 0 6
+  let v := valOf [] f.act
+  let sa ← (nodeAccesses (keyWidths v) c a node.evs)[2]?
+  let word ← (RowEvent.accesses rows)[2]?
+  let base : ActId := ([7], 0)
+  let g := swapOwner base (fun _ => f.act)
+  let t := m.store.renamed g
+  let types := stackRootTy L.prog { node := some } st.frames m.store
+  return accessHeld c v t t (types ∘ g) base ((rows.take 2).map (RowEvent.renamed g)) (word.renamed g) sa
+
+#eval expectEq "renamed handle still identifies the same object"
+  [renamedWord false, renamedWord true] [some true, some false]
 
 -- The access matches the event in either case, and only the one at the word of
 -- the handle the row read is the event's.

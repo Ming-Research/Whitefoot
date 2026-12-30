@@ -429,7 +429,7 @@ theorem arrivals_reached (covered : StepStaysCovered) (known : CodeKnown R src)
       unfold Strand.goesOn
       rw [mode1, frames1]
       rfl
-    have edge := stepsMade.goes describedMade s g left.2.1 sourceG nocall n1 st1 f stepC none1 found1 goesOn act1 strand store
+    have edge := stepsMade.goes describedMade s g left.2.1 sourceG nocall n1 st1 f stepC live1 none1 found1 goesOn act1 strand store
       events ctl running row
     have shut := closed (by
       rintro o hd next rfl
@@ -500,7 +500,7 @@ theorem arrivals_reached (covered : StepStaysCovered) (known : CodeKnown R src)
         rw [mode1, frames1, frame]
         rfl
       obtain ⟨inputs, edge⟩ : R.EdgeTaken src made earlier s g f n1 st1 n1.view [] :=
-        stepsMade.goes describedMade s g left.2.1 sourceG nocall n1 st1 f stepC none1 found1 goesOn (by rw [frame]) strand store
+        stepsMade.goes describedMade s g left.2.1 sourceG nocall n1 st1 f stepC live1 none1 found1 goesOn (by rw [frame]) strand store
           events _ running row
       refine reached_of_edge h covered known parts' ex ready plain arrives left left.1 (List.suffix_refl _)
         (.inl left.2.1) rfl rfl rfl edge
@@ -558,13 +558,13 @@ theorem arrivals_reached (covered : StepStaysCovered) (known : CodeKnown R src)
 
 /-- The same under the premises of a whole run. -/
 theorem edgesReachArrivals : EdgesReachArrivals := by
-  intro covered formed typed ways references referents knownRefs alike keys writes expressions others started parts steps R w permits
+  intro covered formed typed ways references referents knownRefs alike keys writes expressions others guarded started parts steps R w permits
     src env start received h free m prior so
   have runs := h.runsAt free (newest_reached so.execution)
   exact arrivals_reached covered (codeKnown covered formed started h.static)
     (fun p q e eacts acts info est st T => parts formed R src h.accepts h.reads h.laws q e p eacts acts info est st T)
     runs.toLandsAt so (others covered formed R w permits src env start received h free m prior so)
-    fun n later sub => steps covered formed typed ways references referents knownRefs alike keys writes expressions others R w
+    fun n later sub => steps covered formed typed ways references referents knownRefs alike keys writes expressions others guarded R w
       permits
       src env start received h free n later (soFar_before so sub)
 

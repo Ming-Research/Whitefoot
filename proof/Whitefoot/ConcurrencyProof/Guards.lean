@@ -876,7 +876,7 @@ theorem controlLog {f : Frame P} {fs : List (Frame P)} {ctl : Control P} {accs :
     split at h
     · cases h
     · cases h
-      refine Log.trans (Log.trans (.same (n := { m with ended := some status }) rfl rfl rfl rfl)
+      refine Log.trans (Log.trans (.same (n := { m with ended := some [status] }) rfl rfl rfl rfl)
         (.emit _ _ fun k hk => ?_)) (.same rfl rfl rfl rfl)
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
       rcases hk with rfl | rfl <;> rfl
