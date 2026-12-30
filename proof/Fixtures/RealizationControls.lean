@@ -414,10 +414,10 @@ def returnsStatus : Script := ⟨[
   exitOf (run c three) == some 0
 
 /-- The handles given and ended of the first object, where the execution ended
-with a handle-free status, and whether the host ended it. -/
+with handle-free results, and whether the host ended it. -/
 def handlesAtEnd (c : Script) : Option (Nat × Nat × Bool) :=
   match run c three with
-  | .ended (.owned v) m =>
+  | .ended [(.owned v)] m =>
     if v.handles.isEmpty then
       some (handlesGiven m.trace ([], 0), handlesEnded m.trace ([], 0), OwnFixture.endsByHost m.trace)
     else none

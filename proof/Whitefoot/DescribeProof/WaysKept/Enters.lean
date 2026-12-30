@@ -438,7 +438,7 @@ theorem caller_none (h : DescribePremises w permits src env start received)
     cases typed : w.nodeOf.caller x with
     | none => rfl
     | some t =>
-      obtain ⟨v, mem⟩ := (h.ownership.realizes free).2.2.2.1.1.typed x t typed
+      obtain ⟨v, mem⟩ := (h.ownership.realizes free).2.2.2.1.typed x t typed
       exact absurd ⟨root, List.ne_nil_of_mem mem⟩ other
   · rfl
 
@@ -477,7 +477,7 @@ theorem row_gave (h : DescribePremises w permits src env start received)
       cases same
       rfl
     subst zero
-    have given := rest.2.2.2.1.1.args b body
+    have given := rest.2.2.2.1.args b body
     refine ⟨(Machine.start (R.started src start received)).store, [], untyped (fun lent => lent.act_ne rfl) (fun g hg => by cases hg), fun _ _ => rfl,
       fun x t held param there => ?_⟩
     have mem : x ∈ (Code.entryStart (R.started src start received)).args.map Prod.fst := by

@@ -216,7 +216,7 @@ private def stateRoot : String := referentName (binderName "value" [3, 0, 0, 0])
     [picked c.code {} 4000 (Machine.start c.code), passedAtCompletion c.code].flatMap fun ms =>
       let trace := (ms.getLast?.map (·.trace.toList)).getD []
       let other := fun (m : Machine SourcePt) => m.strands.any fun st => st.id != [] && !st.holding.isEmpty
-      problem ((ms.getLast?.bind (·.ended)).bind Fixture.statusOf == some 7) "the waiting context did not read 7" ++
+      problem ((ms.getLast?.bind (·.ended)).bind Fixture.resultStatus == some 7) "the waiting context did not read 7" ++
         problem (ms.any (rootAt (leaver 12)) && ms.any (rootAt (leaver 13))) "the run passes no completion" ++
         problem (ms.all fun m => !rootAt (leaver 12) m || (holds m [] && !other m))
           "the object is not held up to the completion" ++
@@ -411,7 +411,7 @@ private def savedFailureInterval (t : Tried) : Option (List String) := do
     problem (intervening.all (!touches ·) && interval.all (fun (m, n) =>
       m.store.acts.contains fr.act && n.store.acts.contains fr.act)) "the interval touched the result or ended its activation" ++
     problem (sink.store.get? q == some failure && (stepEvents sink returned).any touches &&
-      returned.store.get? (st.reached dest) == some failure && final.ended.bind Fixture.statusOf == some 0)
+      returned.store.get? (st.reached dest) == some failure && final.ended.bind Fixture.resultStatus == some 0)
       "the sink did not take the saved failure and deliver it to the caller"
 
 #eval expectNone "a saved failure is untouched while its child runs and its releases finish" <|
@@ -562,7 +562,7 @@ private def nestedStarts := mainOf
           (m.strand? first).any (·.completed) && (m.strand? last).any (!·.completed) &&
           roots.all (fun r => (m.store.root? r).isSome) &&
           (stepBy c.code {} m []).isNone) "one child left but the result or a handle is missing, or main can step" ++
-        problem (ms.getLast?.any fun m => m.ended.bind Fixture.statusOf == some 7 &&
+        problem (ms.getLast?.any fun m => m.ended.bind Fixture.resultStatus == some 7 &&
           let events := m.trace.toList
           let order := [rootEvent (.join [0]), rootEvent (.join [1]), consume inner, consume outer,
             rootEvent (.endOfLife ([], 0) false)]

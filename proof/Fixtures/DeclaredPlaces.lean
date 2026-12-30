@@ -151,7 +151,7 @@ machines as `alter` gives them, and whether it ends well. -/
 def runProblemsOf {σ : StateSetting} (code : SourceCode) (F : FactsSpec σ)
     (alter : Machine SourcePt → Machine SourcePt := id) : List String :=
   let ms := (machines code).map alter
-  let ended := if (ms.getLast?.bind (·.ended)).any (fun v => statusOf v == some 0) then []
+  let ended := if (ms.getLast?.bind (·.ended)).any (fun v => resultStatus v == some 0) then []
     else ["the run does not end with status 0"]
   ended ++ coverProblems code F ms
 
