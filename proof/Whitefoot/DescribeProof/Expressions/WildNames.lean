@@ -123,8 +123,11 @@ refers to. -/
 theorem listed_wild {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {source : Source} {fn : SourceFn}
     {pt : SourcePt} {tree : Tree} {rd : ActReads σ} {fuel : Nat} {q : SPos} {written : Tree → Tree}
     (listed : (tree, rd, fuel, q, written) ∈ rowReads prm sp source fn pt) : WildPlaces rd := by
-  have own : ∀ r rp, referentPlaceAt fn pt.pos r = some rp → ∀ n ∈ SPath.subscripts rp.path, n = "*" :=
-    fun r rp h => (within_wild _ _ _ _ h).names
+  have own : ∀ r rp, selectedReferent (prm.storage source) fn pt.pos r = some rp → ∀ n ∈ SPath.subscripts rp.path, n = "*" :=
+    by
+      intro r rp h
+      obtain ⟨old, hit, _, sub⟩ := selectedReferent_source h
+      exact Wild.names (path := rp.path) (fun i mem => within_wild _ _ _ _ hit i (sub mem))
   unfold rowReads at listed
   split at listed
   · cases listed
