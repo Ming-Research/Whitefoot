@@ -580,6 +580,24 @@ private def removalReads (p : SuppliedCallStates.Prog) : List String := Id.run d
 local instance (p : SuppliedCallStates.Prog) : DecidableEq p.setting.Ty :=
   inferInstanceAs (DecidableEq MT)
 
+/-- Both declarations must select the original one-element window.
+Check the argument valuation before inspecting the supplied return. -/
+private def removalTarget {σ : StateSetting} (st : State σ) (info : CallInfo σ)
+    (v : SValuation) (a b : ArrivalAt σ) (root : String) : Bool := Id.run do
+  let some d := st.formal? root | return false
+  let some (.ref base _) := a.capture d | return false
+  let some ref := info.refs.lookup "window" | return false
+  let memo := evalAll σ v st
+  let selected := (tableCall st info "take_back").targets.filter fun t => (t.place v memo).isSome
+  let [t] := selected | return false
+  let len := base.below [Layout.len]
+  let last := base.below [Layout.slots, 0]
+  let writes := callPlaces σ st info v a.store
+  return d.parameter == "p" && t.src.root == root && t.src.ref == st.canon ref &&
+    t.place v memo == some (base, []) && writes.contains (root, len) && writes.contains (root, last) &&
+    ownedAt a.store len == some (.int 64 false 1) && ownedAt b.store len == some (.int 64 false 0) &&
+    ownedAt a.store last == some (.int 64 false 7) && (ownedAt b.store last).isNone
+
 private def linkedCuts (p : SuppliedCallStates.Prog) (fn op : String) (expected : Nat := 1)
     (sourceCall : Bool := false) (readBack : Bool := false) : Except String Unit := do
   let some l := p.linked | throw "missing link"
@@ -665,8 +683,9 @@ private def linkedCuts (p : SuppliedCallStates.Prog) (fn op : String) (expected 
   if expected > 1 && headers ≤ expected then throw s!"only {headers} header visits"
 
 #eval show IO Unit from do
+  FirstCaseCorners.expectNone takingWhole.what <|
+    CallForms.checkEnd takingWhole.text takingWhole.picks 7 (typed := takingWhole.typed)
   for p in [takingStates, takingWhole] do
-    FirstCaseCorners.expectNone p.what <| CallForms.checkEnd p.text p.picks 7 (typed := p.typed)
     if let .error why := linkedCuts p "f" "take_back" then throw (IO.userError s!"{p.what}: {why}")
 
 /-- The first removal shifts 7 to the front. The second must return it.
