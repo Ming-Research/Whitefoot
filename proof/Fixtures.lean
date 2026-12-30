@@ -489,6 +489,7 @@ import Fixtures.NumberChecks
 import Fixtures.ReferenceKeys
 import Fixtures.KeySelections
 import Fixtures.SelectionLoop
+import Fixtures.ExchangeSlots
 import Fixtures.SelectionPlacesTesting
 import Fixtures.SelectionTaken
 import Fixtures.ClauseReadCounterexamples
