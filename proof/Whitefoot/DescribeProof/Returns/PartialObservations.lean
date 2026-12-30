@@ -129,9 +129,9 @@ theorem PartialOutputs.window_alike {σ : StateSetting} {st : State σ} {a a' : 
     (ordinary : st.formal? root = none → out = actual)
     (reads : out ≠ actual → ∀ d h ty, st.formal? root = some d → a.capture d = some h →
       (st.rootVer root).bind st.tyOf = some ty →
-      ∀ part ∈ observed st d (a.inputs d) a.entry ty (captureContents a'.store h),
+      ∀ part ∈ Kernel.observed st d (a.inputs d) a.entry ty (captureContents a'.store h),
       ∀ z, physicalObservation h part = some z →
-      (z.covers p = true → part.prefixOnly = true) ∧
+      (p.covers z ≠ true → z.covers p = true → part.prefixOnly = true) ∧
       (p.covers z = true →
         let q := z.path.drop p.path.length
         ((q = [] ∨ q = [Layout.slots]) → part.lookup = none → part.prefixOnly = true) ∧
@@ -167,8 +167,9 @@ theorem PartialOutputs.window_alike {σ : StateSetting} {st : State σ} {a a' : 
       · intro path none full
         exact (Bool.noConfusion ((aggregate path none).symm.trans full))
       · exact slots
-    · cases covers : z.covers p with
+    · rename_i outside
+      cases covers : z.covers p with
       | false => rfl
-      | true => simp [above covers]
+      | true => simp [above outside covers]
 
 end Kernel.DescribeProof.Returns
