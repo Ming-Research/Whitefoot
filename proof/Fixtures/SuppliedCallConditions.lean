@@ -328,6 +328,18 @@ private def appending (source : String) : Prog :=
     picks := [("slots_new", [u8], [.lit 1]), ("slots_new", [u8], [.lit 1]), ("append", [slots1, slots1], [])]
     tys := owned ["a", "b"] slots1, env := ends 0 0 }
 
+/-- Supply the formal's selected actual at the fixture boundary. The
+two written names are different from the names on the actual. -/
+private def joining (source : String) : Prog :=
+  { appending source with
+    text := FirstCaseCorners.textOf (mainOf ["  let a = slots_new::<u8, 1>();", "  let b = slots_new::<u8, 1>();",
+      s!"  join(to: &a, from: &{source});", exits "0_u8"])
+    typed := fun prm => { prm with callee := fun src path =>
+      if path == ["join"] then .external "append" else prm.callee src path } }
+
+#guard (joining "b").linked.isSome
+#guard (joining "a").linked.isSome
+
 /-- Check the two categories independently. In particular a write
 must not be copied into the list of reads. -/
 private def declaredRegions (p : Prog) (name : String) : Option Bool := do
@@ -487,6 +499,13 @@ private def linkedComparison (p : Prog) (idx : Nat) (site : CallSite) : Option (
 #guard linkedComparison (appending "b") 2
   { callee := "append#2", args := [refArg "a" 0, refArg "b" 1] } == some (true, true, true, true)
 #guard linkedComparison (appending "a") 2
+  { callee := "append#2", args := [refArg "a" 0, refArg "a" 0] } == some (true, false, true, false)
+
+-- These checks are at append's installed boundary. The formal
+-- comparison through join has its own proof in BoundAppend.
+#guard linkedComparison (joining "b") 2
+  { callee := "append#2", args := [refArg "a" 0, refArg "b" 1] } == some (true, true, true, true)
+#guard linkedComparison (joining "a") 2
   { callee := "append#2", args := [refArg "a" 0, refArg "a" 0] } == some (true, false, true, false)
 
 end LinkedComparisons
