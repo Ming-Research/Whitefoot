@@ -390,3 +390,19 @@ example : ¬ Guard [] store Targets.why (member.test own (rowTest row))
 end OverlapAttempts.GuardHomes
 
 #print axioms Kernel.AttemptReplay.locate
+
+namespace OverlapAttempts.Installed
+open Kernel Kernel.CallProof
+
+-- No restrictions on controls in other strands or on the new frame's next row.
+example {C P : Type} [Code C P] {c : C} {env : Env} {m n : Machine P}
+    {s t : StrandId} {x y : Strand P} {g f : Frame P} {ctl : Control P}
+    (edge : BeginsAt c env m s x g n f.act) (row : RowAt c env m s x g ctl)
+    (tail : ∀ entry args rel, ctl ≠ .tail entry args rel)
+    (site : ∀ members cells next, ctl ≠ .overlap members cells next)
+    (now : RunningFrame c env n t y f) :
+    DescribeProof.Began c m n t f :=
+  SuppliedOrigin.installed edge row tail site now rfl
+
+#print axioms SuppliedOrigin.installed
+end OverlapAttempts.Installed
