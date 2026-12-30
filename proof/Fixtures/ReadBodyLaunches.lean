@@ -1,3 +1,6 @@
+import Whitefoot.ArgumentPaths
+import Whitefoot.ViewsAgree
+import Whitefoot.MemberView
 import Fixtures.ReadBodyRows
 import Fixtures.MemberProbe
 import Whitefoot.ReadBodies.Launches
@@ -293,5 +296,78 @@ def finds (text why : String) (change : SiteCode → ReadBodies Ty → Placed �
   { p with inMember := fun q => (p.inMember q).map fun _ => "store" }
 #guard finds calls "an entry classified as a member" fun c _ p =>
   { p with inMember := fun q => if q == Code.entry c then some q.fn else p.inMember q }
+
+private def pathProbe (txt : String) (sites : List SourceSite) (want : Nat) : Except String Unit := do
+  let some inp := inputsFrom (headText ++ txt) | throw "no inputs"
+  let .ok plain := readBodies inp | throw "no plain body"
+  let c : SiteCode := ⟨{ source := inp.src, params := plain.params inp.tc inp.prm }, sites⟩
+  let .ok r := readLaunched inp c.sites | throw "no launched body"
+  let ms := schedule c {} (fun _ _ => 0) 110 (Machine.start c)
+  let mut obs := []
+  for (m, next) in ms.zip (ms.drop 1) do
+    let some st := m.strand? [] | continue
+    let g :: _ := st.frames | continue
+    if g.act == g.readAct || !st.pending.isEmpty then continue
+    let .ok _ _ (.call entry args _ _) := execRow st.reach (Code.rowAt c g.point g.act) m.store [] | continue
+    if entry.fn != "store" then continue
+    let some (fn, j) := c.nodeOf r g.point | throw "no node"
+    let some b := r.prog[fn]? | throw "no body"
+    let some nd := b.nodes[j]? | throw "no statement"
+    let an := analyzeBody inp.tc (inRange fn) b
+    let some initial := (an.pass.ins[j]?).bind id | throw "no incoming state"
+    let ctx : Ctx Ty := { tc := inp.tc, pr := inRange fn, body := b, node := j, counted := countedAt b j }
+    let mut state := initial
+    for ev in nd.evs do
+      if let .call _ (.ref p :: _) _ _ _ := ev then
+        let [l] := Kernel.resolve state p | throw "not one resolved path"
+        let .path ⟨root, []⟩ := l | throw "nontrivial path"
+        let a : CodePath := ⟨root, []⟩
+        let o : OverlapAt Ty := ⟨inp.tc, inRange fn j, fun q => if q == a then some l else none, []⟩
+        unless o.sameArg state (.ref p) (.ref [a]) do throw "not the same argument"
+        let some (.ref target _) := args.lookup "slot" | throw "no slot"
+        let some child := (next.strand? []).bind (·.frames.head?) | throw "no callee"
+        unless child.point.fn == "store" do throw "wrong successor"
+        let some (.one got) := rootSel next.store child.act (.refParam "slot") | throw "no entry slot"
+        unless got == target do throw "entry differs"
+        let ok := fun (s : Store) act => match o.selected (fun _ => 0) s act (fun _ => none) a with
+          | some (.one q) => q == target
+          | _ => false
+        let kept := fun (now : Store) act =>
+          let mem := m.store.recall now act
+          l.heldAt inp.tc (fun _ => 0) mem act (fun _ => none) &&
+            l.targetHeld inp.tc (fun _ => 0) mem act (fun _ => none) && ok mem act
+        let atHome := match root with
+          | .binding x => homeIn g.point.inside (g.point.callAct?.getD g.act) x
+          | .refParam x => homeIn g.point.inside (g.point.callAct?.getD g.act) (entryName x)
+          | _ => g.act
+        let later := (ms.dropWhile fun u => !((u.strand? []).bind (·.frames.head?)).any
+          fun f => f.act == child.act).takeWhile fun u => ((u.strand? []).bind (·.frames.head?)).any fun f =>
+            f.act == child.act
+        let right := ok m.store atHome && kept next.store atHome && later.length > 1 &&
+          later.all fun u => kept u.store atHome
+        let wrong := ok m.store g.act || kept next.store g.act
+        let viewed := match o.selected (fun _ => 0) (m.asStatements c).store g.readAct (fun _ => none) a with
+          | some (.one q) => q == target.renamed (viewNames m.running)
+          | _ => false
+        obs := obs ++ [s!"{repr root} home={right} own={wrong} source={viewed} steps={later.length}"]
+      state := (evStep ctx state ev).1
+  unless obs.length == want && (ms.getLast?.bind (·.ended)).isSome &&
+      obs.all (·.contains "home=true own=false source=true") do throw (reprStr obs)
+
+#eval show IO Unit from do
+  let param := withMain (store ++ " fn f(r: &u64) -> result: unit writes(r) { let y = 0_u64; " ++
+        "store(slot: r, value: 3_u64); store(slot: &y, value: 5_u64); return unit; }")
+        "let x = 0_u64; f(r: &x);"
+  let nested := withMain store ("let x = 0_u64; let y = 1_u64; let r = &x; " ++
+    "if x == 0_u64 { set r = &y; let k = 3_u64; store(slot: r, value: k); } let z = 4_u64;")
+  let tests : List (String × String × List SourceSite × Nat) :=
+    [("direct", calls, [{ fn := "main", first := [2], count := 2 }], 2),
+     ("param", param, [{ fn := "f", first := [1], count := 2 }], 2),
+     ("nested", nested, [{ fn := "main", first := [3], count := 2 },
+        { fn := "main", first := [3,0,0], count := 2 }], 1)]
+  let errs := tests.filterMap fun (label, txt, ss, n) => match pathProbe txt ss n with
+    | .ok _ => none
+    | .error e => some (label ++ " " ++ e)
+  unless errs.isEmpty do throw (IO.userError (reprStr errs))
 
 end Kernel.ReadBodies.Fixtures
