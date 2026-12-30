@@ -141,11 +141,15 @@ theorem savedSelection (L : MemberLaunch code env ms p j st g es cs q y k)
 The private record is evidence of installation only. -/
 theorem Copies.useAtCut {n bound i : Nat} {root physical : Root} {x : String}
     {v : Held} {ts : List Place} {h : Holder R.BodyTy} {a : AState R.BodyTy}
-    {strand : StrandId} {frame : Frame SourcePt} {remaining : Row SourcePt}
+    {strand : StrandId} {frame : Frame SourcePt} {place : Place} {next : Held → Row SourcePt}
+    {access : Access}
     {store : Store} {events : List RowEvent}
     (copies : Copies code env ms root x v ts i bound n physical)
     (targets : v.targets = some ts)
-    (cut : RowPrefix st.reach (Code.rowAt code frame.point frame.act) (ms n).store remaining store events)
+    (cut : RowPrefix st.reach (Code.rowAt code frame.point frame.act) (ms n).store (.read place next) store events)
+    (atPlace : access = { kind := .read, place := place.redirectBy st.reach.redirect })
+    (binding : access.place = ⟨physical, []⟩)
+    (allowed : access.defined store st.reach.holding = true)
     (lookup : store.root? physical = some v)
     (path : Trail w src code env ms n root ts v i bound h
       ((ms n).emit strand (events.map RowEvent.toEvKind)).trace a)
@@ -153,12 +157,20 @@ theorem Copies.useAtCut {n bound i : Nat} {root physical : Root} {x : String}
     (∃ first state, BindingSource w src code env ms bound root v ts i first state) ∧
     (∀ candidate index, useAt ((ms n).emit strand (events.map RowEvent.toEvKind)).trace
       root i v candidate index = true ↔ candidate = root ∧ index = i) ∧
-    RowPrefix st.reach (Code.rowAt code frame.point frame.act) (ms n).store remaining store events ∧
-    store.root? physical = some v ∧ Copies code env ms root x v ts i bound n physical := by
+    (∃ d, lastBind (ms n).trace physical = some (d, ts, v.support)) ∧
+    RowPrefix st.reach (Code.rowAt code frame.point frame.act) (ms n).store
+      (next v) store (events ++ [.access access none]) := by
   obtain ⟨sel, source⟩ := path.selection ok mem
-  refine ⟨source, fun candidate index => ?_, cut, lookup, copies⟩
-  rw [useAt_iff targets]
-  exact ⟨fun test => ⟨test.1, test.2.1⟩, fun test => ⟨test.1, test.2, sel⟩⟩
+  have get : store.get? access.place = some v := by
+    rw [binding]
+    exact lookup
+  refine ⟨source, ?_, ?_, cut.step (.read atPlace allowed get)⟩
+  · intro candidate index
+    rw [useAt_iff targets]
+    exact ⟨fun test => ⟨test.1, test.2.1⟩, fun test => ⟨test.1, test.2, sel⟩⟩
+  · cases copies with
+    | original record => exact ⟨_, record⟩
+    | copy _ _ _ _ _ _ _ _ current => exact ⟨_, current⟩
 
 #print axioms Copies.useAtCut
 #print axioms ReadAt.lookup
