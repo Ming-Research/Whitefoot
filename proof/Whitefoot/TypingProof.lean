@@ -1,6 +1,7 @@
 import Whitefoot.TypingStatements
 import Whitefoot.ConcurrencyProof.OperandRows
 import Whitefoot.StopStatements
+import Whitefoot.SourceRowsProof
 
 /-!
 # No strand is stuck on a type or on its form (parts L2 and L3)
@@ -14,6 +15,53 @@ they exclude those reasons from every execution.
 namespace Kernel
 
 namespace KeyFormation
+
+/-- Returning from the operand fixes both the answer replayed by the site
+and the cut before the continuation's first read. -/
+private def ReplayCut {P : Type} (k : Held → Row P) (atom : Row Held) (whole : Row P) : Prop :=
+  ∀ (r : StrandReach) (s t : Store) (acc mid : List RowEvent) (h : Held),
+    execRow r atom s acc = .ok t mid (.goto h) →
+    KeySite.replay atom ((Row.keyInputs r atom s).map Prod.snd) = some h ∧
+    Row.keyInputs r whole s = Row.keyInputs r atom s ++ Row.keyInputs r (k h) t
+
+private theorem replayCut_relation {P : Type} (k : Held → Row P) :
+    OperandRelation (ReplayCut k) where
+  outside := by
+    intro why r s t acc mid h ran
+    simp [execRow] at ran
+  read := by
+    intro p a b ih r s t acc mid h ran
+    simp only [execRow] at ran
+    split at ran <;> try contradiction
+    rename_i defined got
+    obtain ⟨value, cut⟩ := ih _ r s t _ mid h ran
+    simp only [Row.keyInputs, defined, got, List.map_cons, KeySite.replay, List.cons_append]
+    exact ⟨value, congrArg (List.cons _) cut⟩
+  consume := by
+    intro p a b mark ih r s t acc mid h ran
+    simp only [execRow] at ran
+    split at ran <;> try contradiction
+    rename_i defined got put
+    obtain ⟨value, cut⟩ := ih _ r _ t _ mid h ran
+    simp only [Row.keyInputs, defined, got, put, List.map_cons, KeySite.replay, List.cons_append]
+    exact ⟨value, congrArg (List.cons _) cut⟩
+
+/-- The answers of the original atom suffice even when the continuation
+stops, or starts with another operand taking no inputs. -/
+theorem replay_atom {P : Type} (prm : RowParams) (src : Source) (act : ActId)
+    (scope : List (String × String)) (fuel : Nat) (a : Tree) (k : Held → Row P)
+    (r : StrandReach) (s t : Store) (acc mid : List RowEvent) (h : Held)
+    (ran : execRow r (withAtom prm src act scope fuel a Operand.back) s acc = .ok t mid (.goto h)) :
+    let atom := withAtom prm src act scope fuel a Operand.back
+    KeySite.replay atom ((Row.keyInputs r atom s).map Prod.snd) = some h ∧
+    Row.keyInputs r (withAtom prm src act scope fuel a k) s =
+      Row.keyInputs r atom s ++ Row.keyInputs r (k h) t := by
+  have done_ : ∀ v, ReplayCut k (Operand.back v) (k v) := by
+    intro v reach before after prior events result ok
+    rw [Operand.back, execRow] at ok
+    cases ok
+    exact ⟨rfl, rfl⟩
+  exact ((replayCut_relation k).operands prm src act scope fuel).1 a Operand.back k done_ r s t acc mid h ran
 
 /-- The standalone operand recorded by the walk has the same continuation
 as the byte branch in the source row. The continuation may include a guard
