@@ -4,6 +4,7 @@ import Fixtures.States
 import Whitefoot.CallProof.Unopened
 import Whitefoot.DescribeProof.PointEdges
 import Whitefoot.DescribeProof.Returns.Restore
+import Whitefoot.DescribeProof.Returns.Typed
 import Whitefoot.DescribeProof.Returns.Written
 import Whitefoot.DescribeProof.WaysKept.Paths
 
@@ -354,6 +355,37 @@ example {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {s : StrandId}
     change some (HeldShape.agg false 0 2) = some (HeldShape.agg false 1 2) at shape
     cases shape
   · exact (by decide : pair.acts ≠ (afterMove 0 []).acts) agree.2.1
+
+open DescribeProof.Returns
+
+/-- The common parent still agrees at its head, even though the caller
+retains the token and the machine has vacated it. -/
+example : pair.get? count = (pair.emptied [token]).get? count ∧
+    ∀ z : Place, z.covers count = true → count.covers z = false →
+      (pair.get? z).map Held.shape = ((pair.emptied [token]).get? z).map Held.shape := by
+  refine selected_agreement (a := pair) (ps := [token]) (Z := fun _ => True) (D := fun _ => False)
+    (ws := []) ⟨fun _ _ => rfl, ?_⟩ (fun _ h => by cases h) (fun _ _ => .refl)
+    (fun _ h => h.elim) trivial ?_
+  · rintro _ ⟨_, h⟩
+    cases h
+  · intro d hd
+    rw [List.mem_singleton.mp hd]
+    decide
+
+example : token.overlaps token = true ∧ pair.get? token ≠ (pair.emptied [token]).get? token := by
+  decide +kernel
+
+def sparseStore (table : Sparse) : Store :=
+  { roots := [(count.root, .owned (.keyed table))] }
+
+def parent : Place := ⟨count.root, []⟩
+
+example : SameShape (sparseStore (.nil false)) (sparseStore (.cell 0 (.full (u 9) .nil) (.nil false))) parent :=
+  parent_shape (.inr ⟨.cell 0 (.full (u 9) .nil) (.nil false), .nil false, rfl, rfl, rfl⟩)
+
+example : ¬ SameShape (sparseStore (.nil false)) (sparseStore (.nil true)) parent := by
+  unfold SameShape
+  decide +kernel
 
 end Beside
 
