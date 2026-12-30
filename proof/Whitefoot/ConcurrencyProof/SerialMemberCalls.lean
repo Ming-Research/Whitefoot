@@ -597,6 +597,46 @@ variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : CellD
   {m n n₁ : Machine P} {os : List (LevelSite P)} {o : LevelSite P} {x y st : Strand P} {later : List (Strand P)}
   {k : MemberKey} {e : List Effect}
 
+/-- Only the running member's own frames can receive its window changes.
+A sibling owns a different identifier at the same depth. A waiting starter
+owns a prefix of its current origin, strictly shorter than the member. -/
+theorem window_frames (h : Runner c env J T L n os o x st k)
+    (first : (o.split n).2 = x :: later) :
+    (∀ g ∈ x.frames, x.id <+: g.origin ∧ g.act.1 = g.origin) ∧
+    ∀ g ∈ later.flatMap (·.frames) ++ (Strand.goto o.site.starter o.site.next).frames,
+      ¬ x.id <+: g.origin := by
+  constructor
+  · intro g mem
+    have frame := ((state h).get h.look).stack.frame g mem
+    exact ⟨frame.owner.under, frame.origin⟩
+  intro g mem under
+  obtain ⟨i, xi⟩ := h.waiter.members x.id h.listed
+  rcases List.mem_append.mp mem with siblings | parent
+  · obtain ⟨w, hw, frame⟩ := List.mem_flatMap.mp siblings
+    obtain ⟨ne, listed, look⟩ := SerialMemberRuns.later_member h first hw
+    apply Ne.symm ne
+    have owner := (((state h).get look).stack.frame g frame).owner
+    obtain ⟨j, wj⟩ := h.waiter.members w.id listed
+    exact Lineage.equal (owner.longest x.id ⟨x, h.look⟩ under) (by simp [xi, wj])
+  · obtain ⟨u, look, _, _, frames⟩ := h.site.waiting
+    have same : u = st := Option.some.inj (look.symm.trans h.known.look)
+    rw [same] at frames
+    have stack := ((state h).get h.waiter.look).stack
+    rw [frames] at stack
+    have below : Lineage.Stack n st.id (Strand.goto o.site.starter o.site.next).frames := by
+      unfold Strand.goto
+      split
+      · rename_i eq
+        rw [eq] at stack
+        exact stack
+      · rename_i eq
+        rw [eq] at stack
+        exact stack.point _
+    have le := Lineage.lengthLe ((below.frame g parent).owner.longest x.id ⟨x, h.look⟩ under)
+    have bound := Lineage.lengthLe ((state h).get h.waiter.look).owner.under
+    rw [xi, List.length_append, List.length_singleton] at le
+    omega
+
 /-- A frame of the running member over another is not of its first activation. -/
 theorem over_first (h : Runner c env J T L n os o x st k) {f : Frame P} {fs : List (Frame P)}
     (frames : x.frames = f :: fs) (more : fs ≠ []) : f.act ≠ (x.id, 0) := by

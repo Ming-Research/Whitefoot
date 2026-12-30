@@ -456,6 +456,23 @@ theorem ids_nodup (h : Runner c env J T L n os o x st k) : o.ids.Nodup := by
   rintro _ _ ⟨p, i, j, lt, rfl, rfl⟩ eq
   exact absurd (Lineage.sameEdge eq).2 (Nat.ne_of_lt lt)
 
+theorem later_member (h : Runner c env J T L n os o x st k) (first : (o.split n).2 = x :: later)
+    {w : Strand P} (hw : w ∈ later) :
+    w.id ≠ x.id ∧ w.id ∈ o.ids ∧ n.strand? w.id = some w := by
+  obtain ⟨listed, look⟩ := split_mem (o := o) (n := n) (x := w)
+    (.inr (by rw [first]; exact List.mem_cons_of_mem _ hw))
+  have apart : (o.ids.filterMap n.strand?).Pairwise fun a b => a.id ≠ b.id :=
+    List.Pairwise.filterMap n.strand? (fun a b r v hv w hw => by
+      rw [Lineage.foundId hv, Lineage.foundId hw]
+      exact r) (ids_nodup h)
+  have dropped := apart.sublist (List.dropWhile_sublist (·.completed))
+  have eqs := first
+  rw [split_eq] at eqs
+  have cut : (o.ids.filterMap n.strand?).dropWhile (·.completed) = x :: later := eqs
+  rw [cut] at dropped
+  have ne := Ne.symm ((List.pairwise_cons.mp dropped).1 w hw)
+  exact ⟨ne, listed, look⟩
+
 theorem starter_other (h : Runner c env J T L n os o x st k) : o.site.starter.id ≠ x.id := by
   intro eq
   have look := h.known.look
