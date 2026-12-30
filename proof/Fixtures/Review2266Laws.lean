@@ -1,0 +1,126 @@
+import Whitefoot.ReadProgram.Parallel
+import Whitefoot.ViewsStatements
+import Whitefoot.QueryAnswers
+import Fixtures.ProgramSource
+
+namespace Review2266
+open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures
+local instance : DecidableEq Ty := Ty.decEq
+
+def pair := bundle "fn main() -> result: unit pure {\n  let x = 1_u64;\n  let y = 2_u64;\n  return unit;\n}\n"
+def times := bundle "fn main() -> result: unit pure {\n  for (\n    i in 2_u64..4_u64\n  ) {\n    let x = i * i;\n    let y = i;\n  }\n  return unit;\n}\n"
+def echo := bundle "fn echo(x: u64) -> result: u64 pure {\n  return x;\n}\n\nfn main() -> result: unit pure {\n  let a = 1_u64;\n  let b = echo(x: a);\n  let c = echo(x: a);\n  return unit;\n}\n"
+
+def testViews (r : Parallel) : List Bool :=
+  let ps := r.calls.points
+  let bs := ps.bodies.prog
+  let vm : ViewMap := ⟨fun k => (ps.bodies.parts[k]?.map Prod.fst).getD "", fun _ j => j⟩
+  let fs := r.calls.functions
+  let st := r.calls.nodeStates
+  let tc := r.calls.cells
+  letI := r.built.typeSys
+  let pr := fun k j q => (fs.fn? (vm.name k)).any fun f => ((st (vm.name k) j).withRow f.boundary).pr q
+  [functionsAgree bs fs vm, signaturesAgree bs fs vm, bodiesAgree bs fs st vm, rowsAgree bs fs st vm, nodesAgree bs fs vm, accessesAgree tc pr bs fs st vm, argumentsAgree tc pr bs fs st vm, writesFromRows bs, formationsAgree tc pr bs fs st vm, coarseCallsOk fs st, otherEventsTyped tc bs,
+   writtenStructural tc pr bs, constantsUnwritten tc pr bs, accepted tc pr bs,
+   fs.all fun f => (fnCheck fs (st f.name) f).isNone]
+
+-- Compare the actual lookup used by Points.inputs with StateReading's source code.
+def points (r : Parallel) (pt : SourcePt) := do
+  let ps := r.calls.points
+  let (i,j) ← r.code.nodeOf ps.bodies pt
+  let back ← ps.sourcePoint i j
+  let states := statesOf r.symbolic ObligationProblem.derives
+  return (j, (SPt.of pt).phase, back.phase, (states.lookup (SPt.of pt)).isSome,
+    (states.lookup (SPt.of back)).isSome)
+
+theorem badOccurrence {r : Parallel} {bound : List (String × Owned)}
+    {st : State r.input.chapterSetting} {args : List String} {op : String}
+    {inv : Inventory} {bs : List Bound} {o : Occurrence}
+    (row : r.params.rowReading st op args = some (.occurrence inv bs o))
+    (different : o.ctx.itvs ≠ o.consts.map constItv) :
+    ¬ StateReading r.built.source r.code.base.params r.params bound := by
+  intro law
+  obtain ⟨_, _, _, raw⟩ := law.occurrence
+  exact different (readOccurrence_spec (raw st op args inv bs o row)).2.2.2.2.2.2
+
+def enriched (r : Parallel) : Bool := Id.run do
+  let code := r.symbolic
+  let states := statesOf code ObligationProblem.derives
+  for (_, i) in code.table do
+    for (p, acts) in i.edges do
+      if let some st := states.lookup p then
+        for (a, k) in acts.zipIdx do
+          if let .row _ op args _ := a then
+            let before := st.applyAll (acts.take k)
+            if let some (.occurrence _ _ occ) := r.params.rowReading before op args then
+              if occ.op == .mul && occ.ctx.itvs.all Option.isSome && occ.consts.all Option.isNone && args.length == 2 then
+                return true
+  return false
+
+
+-- The third clause is bodiesAgree. In all three programs no choice of
+-- vm.node 0 0 can both equal main's entry and index its nodes.
+def outsideEntry (c : CallReading) : Bool :=
+  (c.readings.lookup "main").any fun f =>
+    !f.view.nodes.isEmpty && f.view.entry >= f.view.nodes.length
+
+#guard [pair,echo,times].all fun src => (readParallel given src).toOption.any fun r =>
+  r.unread.isEmpty && testViews r == [true,true,false,true,true,true,true,true,true,true,true,true,true,true,true] &&
+    outsideEntry r.calls && (readCalls r.built r.outer []).any outsideEntry
+
+#guard (readParallel given pair).toOption.any fun r =>
+  points r {fn := "main", pos := [0]} == some (0,0,17,true,false) &&
+  points r {fn := "main", pos := [1]} == some (2,0,0,true,true) && !enriched r
+
+def launch : SourcePt := {fn := "main", pos := [0], phase := loopLaunchPhase, caller := some (.launch (some (2,4)) [] none)}
+def resume := {launch with caller := none}
+def update := {resume with phase := 3}
+-- ReaderSites.same quantifies over all points. Node 7 cannot have both states.
+#guard (readParallel given times).toOption.any fun r =>
+  enriched r && points r launch == some (2,2,19,true,false) &&
+  points r resume == some (7,19,3,false,true) && points r update == some (7,3,3,true,true) &&
+  r.code.nodeOf r.calls.points.bodies resume == r.code.nodeOf r.calls.points.bodies update
+
+theorem noCommonState {R : Reader} {p : SourceProgram} {node : SourcePt → Option (Nat × Nat)} {states heads}
+    {i j : Nat} (a : node resume = some (i,j)) (b : node update = some (i,j))
+    (x : (R.stateAt p (SPt.of resume)).isSome = false)
+    (y : (R.stateAt p (SPt.of update)).isSome = true) :
+    ArrivalValues.ReaderSites R p node states heads → False := by
+  intro law
+  rw [← law.same resume i j a, law.same update i j b, y] at x
+  contradiction
+
+-- Evaluate the launch row at the saved range and inspect both resulting
+-- member points, including the one for k = 1.
+#guard (readParallel given times).toOption.any fun r => Id.run do
+  let some s := r.code.siteAt launch | return false
+  let .finish (.overlap es _ q) := siteRow r.code.base.params r.code.base.source s launch ([],0) | return false
+  let v := r.views launch
+  let tab := MemberEntry.table r.code
+  return q == resume && es.length == 2 && v.permits r.judges && es.zipIdx.all fun ((pt,xs),k) =>
+    let last := {pt with phase := memberReturnPhase}
+    (xs.head?.any fun (root,a) => root == binderName "i" [0,0] && root != "i" &&
+       match a with
+       | .owned (.int 64 false n) => n == 2 + (k : Int)
+       | _ => false) &&
+    r.inMember pt == some "main" && r.memberEnd pt == none &&
+    r.inMember last == none && r.memberEnd last == some "main" &&
+    tab.contains (v.member k,true) && MemberEntry.slot s k == 0
+
+-- StateReading.occurrence is universal in the state, even for pair and echo.
+def alternateState (r : Parallel) : Bool :=
+  let s := ({} : State r.input.chapterSetting).addNode "x" (.val .own) (.owned Ty.u64)
+  match r.params.rowReading s "*" ["x","x"] with
+  | some (.occurrence _ _ o) =>
+    s.WellFormed && o.consts == [none,none] && o.ctx.itvs.length == 2 && o.ctx.itvs.all Option.isSome
+  | _ => false
+#guard [pair,echo,times].all fun src => (readParallel given src).toOption.any alternateState
+
+-- For a one-body program the function assignment is forced by functionsAgree.
+def impossibleEntry (r : Parallel) : Bool := Id.run do
+  let [b] := r.calls.points.bodies.prog | return false
+  let [f] := r.calls.functions | return false
+  let some v := f.body | return false
+  return f.name == "main" && !b.nodes.isEmpty && v.entry >= v.nodes.length
+#guard [pair,times].all fun src => (readParallel given src).toOption.any impossibleEntry
+end Review2266
