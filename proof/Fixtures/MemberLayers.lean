@@ -60,8 +60,8 @@ example (formed : SitesFormed code.code) (read : ViewsHaveTheirMembers code.code
     (layers : Layers code env J views ms p j y) :
     J.obligations ((views f.point).member l.index) = .proved ∧
     J.obligations ((viewsAt code views (ms p) k.origin k.site).member k.index) = .proved := by
-  have a := layerJudgment run layers outer (Nat.le_of_lt earlier) below formed read
-  have b := layerJudgment run layers inner (Nat.le_refl _) (by exact ⟨[], by simp⟩) formed read
+  have a := layerJudgment run layers inner.begins.lt outer (Nat.le_of_lt earlier) below formed read
+  have b := layerJudgment run layers inner.begins.lt inner (Nat.le_refl _) (by exact ⟨[], by simp⟩) formed read
   exact ⟨a.1, b.2⟩
 
 /-- Reject either missing permission at its actual frame, with both
@@ -70,7 +70,7 @@ include run outer inner earlier below in
 example (missing : (views f.point).permits J = false) (_kept : (views g.point).permits J = true) :
     ¬ Layers code env J views ms p j y := by
   intro layers
-  have ok := layerPermission run layers outer (Nat.le_of_lt earlier) below
+  have ok := layerPermission run layers inner.begins.lt outer (Nat.le_of_lt earlier) below
   rw [missing] at ok
   contradiction
 
@@ -78,7 +78,7 @@ include run inner in
 example (missing : (views g.point).permits J = false) (_kept : (views f.point).permits J = true) :
     ¬ Layers code env J views ms p j y := by
   intro layers
-  have ok := layerPermission run layers inner (Nat.le_refl _) (by exact ⟨[], by simp⟩)
+  have ok := layerPermission run layers inner.begins.lt inner (Nat.le_refl _) (by exact ⟨[], by simp⟩)
   rw [missing] at ok
   contradiction
 
