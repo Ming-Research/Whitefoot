@@ -524,6 +524,7 @@ structure AtRow (R : Reader) (src : SourceProgram) (env : Env) (entryStart : Ent
     (strand : Strand SourcePt) (fn : SourceFn) (pt : SourcePt) (pi : PosInfo) (rd : ActReads (R.setting src))
     (fuel : Nat) (written : Tree → Tree) : Prop
     extends AtPoint R src m s f st0 strand fn pt pi rd fuel where
+  whole : pt.phase = 0 → written = id
   expressions : ExpressionsTake R src env entryStart m prior
   writes : WritesTake R src env entryStart m prior
   reads : (pi.stmt, rd, fuel, f.point.pos, written) ∈

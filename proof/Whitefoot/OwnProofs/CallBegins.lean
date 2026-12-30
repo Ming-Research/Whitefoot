@@ -83,6 +83,17 @@ theorem writes_dead (reach : R.Reached m) {frames : List (Frame P)} {p : Place} 
     · exact writes_dead reach rest _ k older order.tail
         (WaitingWrites.Apart.down waits (fun w hw => (waits.allows w hw).1) order place) g hg x dead
 
+/-- A write selected at entry cannot land in a reference binding
+used to identify the state opened by a waiting frame. -/
+theorem writes_binder (reach : R.Reached m) {frames : List (Frame P)} {p : Place}
+    (waiting : R.SuspendedAgree m frames [] f callers) (order : WaitingWrites.Order R callers)
+    (write : WaitingWrites.Writes R m id f p)
+    (mem : g ∈ callers) {fn r : Nat} {b : Body Ty} (point : R.nodeOf g.point = some (fn, r))
+    (body : R.prog[fn]? = some b) {x : String} (binder : x ∈ b.atomicBinders) :
+    p.root ≠ .binding g.act x :=
+  writes_dead reach _ _ _ waiting order (.inl ⟨p, write, ov_covers_refl p⟩) g mem x
+    (ref_dead reach point body (.inl (Guards.binder_ref reach.1.2.2.2.1 body binder)))
+
 /-! ## The roots of the reference -/
 
 omit [Code C P] [DecidableEq Ty] in
@@ -103,7 +114,7 @@ theorem holding_opened {o : ObjId} : ∀ (gs : List (Frame P)) (objs : List ObjI
     · exact ⟨g, List.mem_cons_self, fn, j, b, x, point, body, label⟩
 
 /-- A root the frames of a stack type stands. -/
-private theorem typed_standing (reach : R.Reached m) (found : m.strand? s = some st) {gs : List (Frame P)}
+theorem typed_standing (reach : R.Reached m) (found : m.strand? s = some st) {gs : List (Frame P)}
     (suf : gs <:+ st.frames) {r : Root} {T : Ty} (type : R.rootTy gs m.store r = some T) : Standing r m.store := by
   intro a x eq
   subst eq

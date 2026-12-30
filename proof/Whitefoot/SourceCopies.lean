@@ -1220,7 +1220,7 @@ private theorem holdRow_plain (rd : ReaderNames prm src) {pt : SourcePt} {pi : P
           (fun is => absurd is (binding_open (binder_open (names (x, a) List.mem_cons_self) _)).kept)
           (ih fun e he => names e (List.mem_cons_of_mem _ he))
 
-private theorem listStage_clean {s : Tree} {ph i : Nat} {es : List Tree} {second : Bool} (h : s.Clean)
+theorem listStage_clean {s : Tree} {ph i : Nat} {es : List Tree} {second : Bool} (h : s.Clean)
     {caller : String} (e : listStage? prm src caller s ph = some (es, i, second)) : ∀ x ∈ es, x.Clean := by
   unfold listStage? at e
   dsimp only at e

@@ -47,6 +47,33 @@ theorem Rootless.within {acts : List (Act σ)} (h : Rootless acts) : Within acts
   have := h a mem
   cases a <;> first | rfl | exact absurd this (by simp [rooting])
 
+/-- An operand reads, forms or constructs a value, or takes a whole root.
+The first row of a part move reads its parts and ends the owner separately. -/
+def eats : Act σ → Bool
+  | .write _ path .consumed _ => path.isEmpty
+  | .write .. | .through .. | .declare .. | .atomic .. | .leave _ | .binder .. | .branch .. | .arm ..
+  | .constant .. => false
+  | _ => true
+
+/-- The acts are ones an operand has. -/
+def Eating (acts : List (Act σ)) : Prop := ∀ a ∈ acts, eats a = true
+
+theorem eating_nil : Eating ([] : List (Act σ)) := fun _ h => by cases h
+
+theorem eating_append {xs ys : List (Act σ)} (h : Eating xs) (h' : Eating ys) : Eating (xs ++ ys) :=
+  fun a mem => (List.mem_append.1 mem).elim (h a) (h' a)
+
+theorem eating_cons {a : Act σ} {xs : List (Act σ)} (h : eats a = true) (h' : Eating xs) : Eating (a :: xs) :=
+  fun b mem => (List.mem_cons.1 mem).elim (fun e => e ▸ h) (h' b)
+
+theorem eating_one {a : Act σ} (h : eats a = true) : Eating [a] := eating_cons h eating_nil
+
+theorem Eating.rootless {acts : List (Act σ)} (h : Eating acts) : Rootless acts := fun a mem => by
+  have := h a mem
+  cases a with
+  | write _ _ w _ => cases w <;> first | rfl | cases this
+  | _ => first | rfl | exact absurd this (by simp [eats])
+
 /-- What holds of the value of an option, where it has one. -/
 def Gives {α : Type _} (o : Option α) (P : α → Prop) : Prop := ∀ x, o = some x → P x
 
@@ -69,6 +96,9 @@ theorem gives_map {α β : Type _} {o : Option α} {f : α → β} {Q : α → P
   intro y e
   obtain ⟨x, found, rfl⟩ := Option.map_eq_some_iff.1 e
   exact rest x (h x found)
+
+theorem Gives.imp {α : Type _} {o : Option α} {P Q : α → Prop} (h : Gives o P) (rest : ∀ x, P x → Q x) : Gives o Q :=
+  fun x e => rest x (h x e)
 
 theorem gives_mapM {α β : Type _} {f : α → Option β} {P : β → Prop} : ∀ (l : List α), (∀ x ∈ l, Gives (f x) P) →
     Gives (l.mapM f) fun ys => ∀ y ∈ ys, P y
@@ -162,17 +192,26 @@ def replaces : Act σ → Bool
   | .write .. | .through .. => true
   | a => rooting a
 
-/-- The walk of an operand replaces no binding and has only the extents a
+/-- The walk of an operand has only the acts of one (`eats`), so it replaces no
+binding, and has only the extents a
 source form gives, so the two facts are shown by one pass over the walks. -/
-def outsideOperand (a : Act σ) : Bool := replaces a || !sourceShape a
+def outsideOperand (a : Act σ) : Bool := !eats a || !sourceShape a
 
 def OperandActs (acts : List (Act σ)) : Prop := ∀ a ∈ acts, outsideOperand a = false
 
-theorem OperandActs.kept {acts : List (Act σ)} (h : OperandActs acts) : ∀ a ∈ acts, replaces a = false := by
+theorem OperandActs.eating {acts : List (Act σ)} (h : OperandActs acts) : Eating acts := by
   intro a mem
   have ok := h a mem
-  simp only [outsideOperand, Bool.or_eq_false_iff] at ok
+  simp only [outsideOperand, Bool.or_eq_false_iff, Bool.not_eq_false'] at ok
   exact ok.1
+
+theorem OperandActs.kept {acts : List (Act σ)} (h : OperandActs acts) : ∀ a ∈ acts, replaces a = false := by
+  intro a mem
+  have ok := h.eating a mem
+  cases a with
+  | write _ path kind _ =>
+    cases path <;> cases kind <;> (first | rfl | cases ok)
+  | _ => first | rfl | cases ok
 
 theorem OperandActs.rootless {acts : List (Act σ)} (h : OperandActs acts) : Rootless acts := by
   intro a mem
@@ -428,6 +467,26 @@ theorem expr_operands {prm : RowParams} {sp : SourceStateParams σ} {src : Sourc
       exact gives_bind (gives_any _) fun _ _ => gives_some (operand_append (operand_flat h) (operand_one rfl))
     · exact gives_none
   · exact gives_none
+
+/-- The walks within `fuel` have only the acts of an operand. -/
+structure WalksEat (rd : ActReads σ) (fuel : Nat) : Prop where
+  atom : ∀ name a, Gives (atomActs rd name fuel a) fun x => Eating x.1
+  run : ∀ name run e, Gives (runActs rd name fuel run e) fun x => Eating x.1
+  measure : ∀ name p b how, Gives (measureActs rd name fuel p b how) Eating
+  place : ∀ name p, Gives (placeActs rd name fuel p) fun x => Eating x.1
+  steps : ∀ name j ss, Gives (stepsActs rd name fuel j ss) fun x => Eating x.1
+
+theorem walks_eat (rd : ActReads σ) (fuel : Nat) : WalksEat rd fuel := by
+  have h := operand_walks rd fuel
+  exact ⟨fun name a x hx => (h.atom name a x hx).eating,
+    fun name run e x hx => (h.run name run e x hx).eating,
+    fun name p b how x hx => (h.measure name p b how x hx).eating,
+    fun name p x hx => (h.place name p x hx).eating,
+    fun name j ss x hx => (h.steps name j ss x hx).eating⟩
+
+theorem atom_eats {rd : ActReads σ} {fuel : Nat} {name x : String} {a : Tree} {acts : List (Act σ)}
+    (h : atomActs rd name fuel a = some (acts, x)) : Eating acts :=
+  (walks_eat rd fuel).atom name a _ h
 
 /-- The walks within `fuel` keep the state's roots. -/
 structure WalksRootless (rd : ActReads σ) (fuel : Nat) : Prop where

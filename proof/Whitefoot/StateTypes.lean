@@ -117,6 +117,12 @@ def runWithin? (p : Tree) : Option Tree :=
   ((List.range p.kids.length).find? fun k => (p.kids[k]?).any fun s => hasNode s.kids "range_tail").map fun k =>
     Tree.node p.prod (p.kids.take (k + 1))
 
+/-- The runs a place goes on from or ends in, as places of their own: its part up
+to each range step. A length can be of a run taken of another (`measureActs`). -/
+def runsWithin (p : Tree) : List Tree :=
+  ((List.range p.kids.length).filter fun k => (p.kids[k]?).any fun s => hasNode s.kids "range_tail").map fun k =>
+    Tree.node p.prod (p.kids.take (k + 1))
+
 /-- The expressions the acts of a statement may ask the type of: those it
 executes, each atom, call and place of them as one, each run a place goes on
 from as a borrow of its own, and the place a run is taken of. -/
@@ -124,7 +130,7 @@ def typedTrees (s : Tree) : List Tree :=
   let ns := ownNodes true ((s.tokens.length + 1) * 128) s
   let atoms := (ns.filter fun n => n.prod == "atom" || n.prod == "call").map atomExpr
   let places := ns.filter (·.prod == "place")
-  let formed := (places.filterMap runWithin?).map borrowOf
+  let formed := (places.flatMap runsWithin).map borrowOf
   ns.filter (·.prod == "expr") ++ atoms ++ places.map placeExpr ++ formed ++
     (atoms ++ formed).filterMap fun a => (borrowedRun a).map fun run => placeExpr run.base
 
