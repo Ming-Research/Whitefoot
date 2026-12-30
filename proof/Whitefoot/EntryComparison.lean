@@ -1,4 +1,5 @@
 import Whitefoot.Safety
+import Whitefoot.OwnProofs.RowEditClass
 import Whitefoot.OwnProofs.Overlap
 
 /-! # Physical consequences of the entry's comparison -/
@@ -61,5 +62,56 @@ theorem write_roots (safe : WritesNoFrozen σ sig arrival)
     (∀ x, w.root ≠ .constant x) ∧ ∀ o, w.root ≠ .frozen o := by
   rw [(ov_covers_iff.mp cw).1]
   exact safe parts read a ha write
+
+/-- What the physical comparison must observe on the other parameter.
+For a projected range it suffices to protect an address at or below
+each element. Ordinary selections need full observations above them. -/
+def observedAgainst (parts : List ComparedPart) (x : String)
+    (held : Option Held) (path : RowPath) : Prop :=
+  match held, path.steps with
+  | some (.range _ es _), _ :: _ => ∀ z ∈ es,
+      ∃ b ∈ parts, x ≠ b.argument ∧ b.descriptor = false ∧ z.covers b.place = true
+  | _, _ => ∀ z ∈ heldRowPlaces path held,
+      ∃ b ∈ parts, x ≠ b.argument ∧ b.descriptor = false ∧ b.support = false ∧
+        b.place.covers z = true
+
+theorem compared_rows {store : Store} {body : Body Ty} {act : ActId}
+    (meets : EntryMeets σ sig arrival)
+    (read : comparisonParts σ sig arrival.entry (entryFrame σ sig arrival).roots = some parts)
+    (writes : ∀ e ∈ body.row, e.cat = .writes →
+      ∀ w ∈ heldRowPlaces e.path (store.root? (.binding act (entryName e.path.param))),
+        ∃ a ∈ parts, a.argument = e.path.param ∧ a.writes = true ∧ a.support = false ∧
+          a.descriptor = false ∧ a.place.covers w = true)
+    (others : ∀ e ∈ body.row, e.cat = .writes → ∀ f ∈ body.row, f.path.param ≠ e.path.param →
+      observedAgainst parts e.path.param (store.root? (.binding act (entryName f.path.param))) f.path) :
+    rowsApartHeld store body act = true := by
+  unfold rowsApartHeld
+  refine List.all_eq_true.mpr fun e he => ?_
+  by_cases hw : e.cat = .writes
+  · simp only [hw, bne_self_eq_false, Bool.false_or]
+    refine List.all_eq_true.mpr fun f hf => ?_
+    by_cases same : f.path.param = e.path.param
+    · simp [same]
+    rw [Bool.or_eq_true]
+    right
+    refine List.all_eq_true.mpr fun w mem => ?_
+    obtain ⟨a, ha, name, write, full, ad, cw⟩ := writes e he hw w mem
+    have obs := others e he hw f hf same
+    rw [← name] at obs
+    unfold rowApartFrom
+    unfold observedAgainst at obs
+    generalize store.root? (.binding act (entryName f.path.param)) = held at obs ⊢
+    generalize f.path.steps = steps at obs ⊢
+    rcases held with _ | (_ | ⟨_, _⟩ | ⟨_, _, _⟩) <;> cases steps <;>
+      refine List.all_eq_true.mpr fun z hz => ?_ <;> rw [Bool.not_eq_true']
+    all_goals
+      first
+      | obtain ⟨b, hb, ne, bd, ordinary, above⟩ := obs z hz
+        exact (compared_places meets read ha hb ne write full ad bd cw).2 ordinary z above
+      | obtain ⟨b, hb, ne, bd, below⟩ := obs z hz
+        have miss := (compared_places meets read ha hb ne write full ad bd cw).1
+        apply RowEditClass.proper_of_covers
+        exact Bool.eq_false_iff.mpr fun hit => Bool.eq_false_iff.mp miss (ov_covers_trans hit below)
+  · simp [hw]
 
 end Kernel.EntryBindings
