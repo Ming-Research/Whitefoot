@@ -111,7 +111,9 @@ theorem before_writes (h : DescribePremises w permits src env start received)
     (row : CallRow R src prior s act made earlier g strand store events (.host fn args waits dest writes next))
     (initially : ArgumentStoresAgree initial store events (.host fn args waits dest writes next))
     (kept : SameOn (Readable id s strand.holding) store before) :
-    ∀ p ∈ writes, initial.get? p = before.get? p ∧ ∃ v, initial.get? p = some (.owned v) := by
+    writes.Pairwise (fun p q => p.overlaps q = false) ∧
+    ∀ p ∈ writes, StorePut.Agrees initial before p ∧
+      initial.get? p = before.get? p ∧ ∃ v, initial.get? p = some (.owned v) := by
   obtain ⟨live, x, found, _, idle, mode, rest, stack⟩ := id row.ready
   have equal : x = strand := Option.some.inj (found.symm.trans row.running)
   subst x
@@ -120,15 +122,48 @@ theorem before_writes (h : DescribePremises w permits src env start received)
     ⟨reach, live, row.running, idle, mode, rest, stack⟩
   have ids := ExitHistory.frame_ids real live (List.mem_of_find?_eq_some row.running) g
     (by rw [stack]; exact List.mem_cons_self)
+  refine ⟨writes_apart real (Realized.run_running.mpr run) row.row, ?_⟩
   intro p mem
   have listed : p ∈ dest :: writes := List.mem_cons_of_mem _ mem
   have read := OtherRoots.readable_of
     (StackOrder.hostPlaces real (Realized.run_running.mpr run) row.row p listed)
     (StateHeld.host_held atomicStackHolds real (Realized.run_running.mpr run) stack row.row p listed) ids
   rw [ExitOthers.strand_id row.running] at read
-  have same := initially p (WaysKept.host_off_hole h free reach row mem)
+  have away := WaysKept.host_off_hole h free reach row mem
+  have same := initially.1 p (by
+    intro d hd empty
+    obtain rfl := List.mem_singleton.mp hd
+    exact away empty)
   obtain ⟨v, value⟩ := WaysKept.host_filled h free reach row mem
-  exact ⟨same.trans (get?_same kept (q := p) read).symm, v, same.trans value⟩
+  exact ⟨writable_before (dest := dest) initially away kept read,
+    same.trans (get?_same kept (q := p) read).symm, v, same.trans value⟩
+
+open SerialMemberCalls (Puts)
+
+/-- Use the store and the prefix from either branch of host_ended.
+Only the prefix is replayed, so intervening writes to unrelated roots
+never enter the symbolic arrival. -/
+theorem replay_writes (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    {s : StrandId} {act : ActId} {made : Machine SourcePt} {earlier : List (Machine SourcePt)}
+    {g : Frame SourcePt} {strand : Strand SourcePt} {store initial before : Store}
+    {events : List RowEvent} {fn : HostFn} {args : List Owned} {waits : Bool}
+    {dest : Place} {writes : List Place} {next : SourcePt}
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) made)
+    (row : CallRow R src prior s act made earlier g strand store events (.host fn args waits dest writes next))
+    (initially : ArgumentStoresAgree initial store events (.host fn args waits dest writes next))
+    {values : List Held} {finish : Store}
+    (kept : SameOn (Readable id s strand.holding) store before)
+    (actual : Puts before (writes.zip values) finish) :
+    let result := hostWritten initial (writes.zip values)
+    Puts initial (writes.zip values) result ∧
+    (∀ p ∈ writes, result.get? p = finish.get? p) ∧
+    (∀ p ∈ writes.drop values.length, result.get? p = initial.get? p) ∧
+    (∀ q, (∀ p ∈ writes, p.overlaps q = false) → result.get? q = initial.get? q) := by
+  obtain ⟨apart, same⟩ := before_writes h free reach row initially kept
+  have replay := replay_prefix writes values (a := initial) actual (fun p hp => (same p hp).1)
+  exact ⟨replay, puts_agree writes values replay actual apart (fun p hp => (same p hp).2.1),
+    (puts_readback writes values replay apart).2, fun _ => puts_apart writes values replay⟩
 
 theorem host_goes_on (h : DescribePremises w permits src env start received)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
