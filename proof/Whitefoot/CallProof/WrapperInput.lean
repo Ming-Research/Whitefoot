@@ -1,5 +1,6 @@
 import Whitefoot.CallProof.MemberStart
 import Whitefoot.CallProof.Removals
+import Whitefoot.CallProof.RowClimb
 import Whitefoot.SourceArguments
 import Whitefoot.CopyNames
 import Whitefoot.OwnProofs.CallEntry
@@ -193,6 +194,40 @@ theorem needsCover {P T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
       rw [missing] at selected
       cases selected
 
+/-- The former row requirement forces an unvalidated cover at this
+read if the wrapper has no saved formal. This does not assume that a
+source witness validates all bare cuts. -/
+theorem uncheckedCut {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
+    {prog : Prog T K} {r : Realization T SourcePt} {m : Machine SourcePt}
+    {c : Started SiteCode} {env : Env} {s : StrandId} {st : Strand SourcePt}
+    {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T}
+    {store : Store} {evs : List RowEvent} {ctl : Control SourcePt} {n : Nat}
+    (paths : PathsResolveByStep prog r)
+    (empty : ∀ name, m.store.root? (.binding fr.act (entryName name)) = none)
+    (ok : checks pt args given wrapper caller key fr now a = true)
+    (active : RunningFrame c env m s st fr) (at_ : AtNode prog r fr.point fn i f b)
+    (row : execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl)
+    (index : (RowEvent.accesses evs)[n]? = some a)
+    (before : rowStoreBefore c m st fr n = some now)
+    (old : RowReachedByNodeAt c env prog r m) :
+    ∃ x ∈ nodeContributes prog b i, ∃ name, x.path.root = .refParam name ∧
+      r.standsAt m fr fn i (x.path.upTo 0) = false := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, outside, plain⟩ := checked ok
+  have node := old s st fr fn i f b store evs ctl n a now active at_ row index before (outside _) plain
+  obtain ⟨x, mem, name, base, target, suffix, measured, formal, res⟩ := needsCover paths empty node
+  refine ⟨x, mem, name, formal, Bool.eq_false_iff.mpr ?_⟩
+  intro stands
+  simp only [Realization.standsAt, res, Option.any_some, Bool.and_eq_true] at stands
+  obtain ⟨held, valid⟩ := stands
+  cases lookup : r.targets m fr target with
+  | none => simp [Loc.targetHeld, lookup] at valid
+  | some sel =>
+    obtain ⟨_, selected, _⟩ := target_roots held valid lookup
+    have root : base.root = .refParam name := (paths.rooted fn i _ _ res).trans formal
+    change rootSel m.store fr.act base.root = some _ at selected
+    simp [root, rootSel, empty] at selected
+
+#print axioms uncheckedCut
 #print axioms needsCover
 end
 
