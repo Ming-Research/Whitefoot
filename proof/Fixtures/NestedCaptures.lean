@@ -136,5 +136,7 @@ example {a : AState T} {h : Holder T} {l : Loc T}
   exact ⟨rfl, resumed shape ha comp old mem target⟩
 
 #print axioms Kernel.CaptureArrival.Account.after_return
+#print axioms Kernel.CaptureArrival.Account.continue_row
+#print axioms Kernel.CaptureArrival.callee_account
 
 end NestedCaptures
