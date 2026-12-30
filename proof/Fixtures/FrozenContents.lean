@@ -387,6 +387,27 @@ private def sharedChild : Store :=
 private theorem sharedFits : FrozenFits twoArrays rt sharedChild :=
   HandleTypes.fits_of_closed (claims := [(link, "Pair"), (child, "Bytes")]) (by decide +kernel)
 
+-- A value may fit two distinct record or storage types. This local
+-- store tests what occurrence fit alone implies, without creation facts.
+private def sameLayout : TypeCells String :=
+  { tc with
+    fields := fun t => if t == "Pair" then ["Frozen<Bytes>", "Frozen<Buffer>"] else []
+    elem := fun t => if t == "Buffer" then some "u8" else tc.elem t
+    handle := fun t => t == "Frozen<Buffer>" || tc.handle t
+    object := fun t => if t == "Frozen<Buffer>" then some (.frozen, "Buffer") else tc.object t }
+
+example : FrozenFits sameLayout rt sharedChild ∧
+    ¬ ∃ types : Root → Option String, ∀ t,
+      RowEdit.FrozenOccurrence sameLayout sharedChild rt child t → types (.frozen child) = some t := by
+  refine ⟨HandleTypes.fits_of_closed
+    (claims := [(link, "Pair"), (child, "Bytes"), (child, "Buffer")]) (by decide +kernel), ?_⟩
+  rintro ⟨types, all⟩
+  have top : RowEdit.FrozenOccurrence sameLayout sharedChild rt link "Pair" :=
+    .head (q := Place.binding act "f") rfl
+  have left := all "Bytes" (.nested (v := pair) (l := [0]) (e := "Frozen<Bytes>") top rfl rfl rfl rfl)
+  have right := all "Buffer" (.nested (v := pair) (l := [1]) (e := "Frozen<Buffer>") top rfl rfl rfl rfl)
+  exact absurd (Option.some.inj (left.symm.trans right)) (by decide +kernel)
+
 -- Use the second occurrence even though the first also finds the child.
 example : ∃ v, sharedChild.root? (.frozen child) = some (.owned v) ∧ fitsTy twoArrays "Bytes" v = true :=
   sharedFits child "Bytes" (.nested (x := link) (t := "Pair") (v := pair) (l := [1])
