@@ -77,6 +77,28 @@ theorem IntervalStep.lookup (h : IntervalStep c env last b z k m n src)
   protectedCopy (FrameStep.stepAt_rel (FrameStep.inv_reaches h.before (FrameStep.inv_start c)) h.step)
     (h.protectedOrRunning.resolve_right outside) first x
 
+/-- The same completed child and its first activation survive until the
+starter performs the join. No assumption on the returned value is needed,
+so an absent mark stays absent too. -/
+theorem IntervalStep.returned (h : IntervalStep c env last b z k m n src)
+    {child : Strand P} (found : m.strand? z = some child) (done : child.completed = true)
+    (first : (z, 0) ∈ m.store.acts) :
+    n.strand? z = some child ∧ (z, 0) ∈ n.store.acts ∧
+      ∀ x : CellPart, n.store.get? (x.copy (z, 0)) = m.store.get? (x.copy (z, 0)) := by
+  have inactive : ¬ Lineage.Active m z := by
+    rintro ⟨other, get, live⟩
+    obtain rfl := Option.some.inj (found.symm.trans get)
+    cases done.symm.trans live
+  have diff : z ≠ src.concerns := by
+    intro eq
+    obtain ⟨actor, get, live, _⟩ := h.advance.stepping
+    rw [← eq] at get
+    exact inactive ⟨actor, get, live⟩
+  have outside : ¬ (Lineage.Active m z ∧ z <+: src.concerns) := fun own => inactive own.1
+  have safe := h.protectedOrRunning.resolve_right outside
+  exact ⟨StrandSteps.otherKeeps h.before h.step found diff,
+    (safe (z, 0) (Lineage.self z)).1.mp first, fun x => h.lookup first x outside⟩
+
 /-- Each listed child belongs to this very launch, including its index,
 origin and site counter. `I` is carried through the return boundary. -/
 theorem history (reach : Reaches c env (Machine.start c) last) (live : last.ended = none)
