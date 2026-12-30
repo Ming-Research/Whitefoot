@@ -438,7 +438,8 @@ theorem arrival_edges (covered : StepStaysCovered) {w : Witness R} {permits : Ho
     intro st none_
     rw [owedPlaces_eq, none_]
     rfl
-  obtain rfl : st = stm := Option.some.inj (found.symm.trans foundM)
+  have sameStrand : st = stm := Option.some.inj (found.symm.trans foundM)
+  subst st
   by_cases once : GoesAtOnce ctl
   · -- The strand goes on in the activation, and makes the releases it owes.
     obtain ⟨st1, g1, callers, found1, mode1, frames1, act1, cleans⟩ := runs_after left.2.1 running row step once
