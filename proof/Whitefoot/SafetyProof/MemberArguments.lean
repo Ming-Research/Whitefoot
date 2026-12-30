@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Expressions.Borrows
 import Whitefoot.DescribeProof.Expressions.Operations
 import Whitefoot.RowPrefix
 import Whitefoot.SourceRowsProof
@@ -220,5 +221,105 @@ theorem memberCallCut {r : StrandReach} {prm : RowParams} {src : Source} {act ow
       (dests.map (w.place own)) (w.next resume)) same path
 
 #print axioms memberCallCut
+
+end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+
+private theorem finishesAtCut {P : Type} {Q : Control P → Prop} {r : StrandReach}
+    {start row : Row P} {s t : Store} {events : List RowEvent}
+    (all : RowFinishes Q start) (path : RowPrefix r start s row t events) :
+    RowFinishes Q row := by
+  induction path with
+  | entry => exact all
+  | step _ move ih =>
+    cases move with
+    | read => cases ih with | read _ _ h => exact h _
+    | consume => cases ih with | consume _ _ h => exact h _
+    | write => cases ih with | write _ _ _ h => exact h
+    | claim => cases ih with | claim _ _ _ h => exact h _
+
+private theorem homesFinish {Q : Control (List Held) → Prop} {row : Row (List Held)}
+    (w : MemberAt) (own : ActId) (all : RowFinishes Q row) :
+    RowFinishes Q (argumentHomes w own row) := by
+  induction all with
+  | read p _ _ ih => exact .read (w.place own p) _ ih
+  | consume p _ _ ih => exact .consume (w.place own p) _ ih
+  | write p v n h _ => exact .write p v n h
+  | claim p u k h _ => exact .claim p u k h
+  | outside why => exact .outside why
+  | finish ctl h => exact .finish ctl h
+
+/-- The continuation can use the selected argument regardless of how
+many events the preceding and following operands generate. -/
+private theorem atArgument {prm : RowParams} {src : Source} {own : ActId}
+    {scope : List (String × String)} {fuel j : Nat} {args : List Tree}
+    {a : Tree} {v : Held} {k : List Held → Row (List Held)}
+    {Q : Control (List Held) → Prop} (arg : args[j]? = some a)
+    (pureArg : ∀ f : Held → Row (List Held), withAtom prm src own scope fuel a f = f v)
+    (done : ∀ hs : List Held, hs[j]? = some v → RowFinishes Q (k hs)) :
+    RowFinishes Q (withAtoms prm src own scope fuel args k) := by
+  induction args generalizing j k with
+  | nil => simp at arg
+  | cons b rest ih =>
+    rw [withAtoms]
+    cases j with
+    | zero =>
+      have eq : b = a := Option.some.inj arg
+      subst b
+      rw [pureArg]
+      exact RowFinishes.of_withAtoms (fun hs => done (v :: hs) rfl)
+    | succ j =>
+      apply RowFinishes.of_withAtom
+      intro h
+      exact ih (j := j) (k := fun hs => k (h :: hs)) arg (fun hs got => done (h :: hs) got)
+
+/-- An argument after earlier reads or consumptions retains its own
+index when the member relocates the reference and adds entry aliases. -/
+theorem borrowedArgument {c : MemberCtx} {p : SPos} {r : StrandReach} {own : ActId}
+    {fuel j : Nat} {ck : List Tree} {g : SourceFn} {param root : String}
+    {s t : Store} {events : List RowEvent} {w : MemberAt} {resume : SourcePt}
+    {mk : SourcePt → List Passed → SourcePt} {dests : List Place} {ctl : Control SourcePt}
+    {a op : Tree} {token : Tok}
+    (arg : (namedArgs g ck)[j]? = some (param,a))
+    (borrow : a.kids = [.node "borrow_expr" [op, .node "place" [.node "pbase" [.leaf token]]]])
+    (scope : List.lookup token.text (scopeAt c.f p) = some root)
+    (path : RowPrefix r (w.row own (callRow mk c.prm c.src own (scopeAt c.f p) (fuel+3)
+      g (namedArgs g ck) dests (some resume))) s (.finish ctl) t events) :
+    (∀ entry, c.referredPlaces p entry a =
+      [some {place := ⟨.binding root, []⟩, ty := c.tys.lookup root}]) ∧
+    ∃ bindings, ctl = .call (mk (entryWith g).1 (entryWith g).2) bindings
+      (dests.map (w.place own)) (w.next resume) ∧
+      bindings[j]? = some (param, .ref (Place.binding (w.home own root) root) []) := by
+  constructor
+  · intro entry
+    simp [MemberCtx.referredPlaces, borrow, MemberCtx.placesAt, through?, FnReads.readFrom,
+      Tree.kids, scope]
+  obtain ⟨hs, evaluated, control⟩ := memberCallCut path
+  let v := Held.ref (Place.binding own root) []
+  let Q : Control (List Held) → Prop := fun
+    | .goto values => values[j]? = some v
+    | _ => False
+  have selected : ((namedArgs g ck).map (·.2))[j]? = some a := by
+    simp [List.getElem?_map, arg]
+  have pureArg : ∀ f : Held → Row (List Held),
+      withAtom c.prm c.src own (scopeAt c.f p) (fuel+3) a f = f v := by
+    intro f
+    rw [DescribeProof.withAtom_borrow (prm := c.prm) (source := c.src) (fuel := fuel+2)
+      borrow rfl rfl (by intro b; exact fun h => nomatch h)]
+    simp only [withPlace, Tree.kids, scope, withSteps, KeyedPlace.borrowed, v]
+  have all := atArgument (Q := Q) (k := fun values => .finish (.goto values))
+    selected pureArg (fun _ got => .finish _ got)
+  have got : hs[j]? = some v := by
+    cases finishesAtCut (homesFinish w own all) evaluated with
+    | finish _ ok => exact ok
+  have pair : (((namedArgs g ck).map (·.1)).zip hs)[j]? = some (param,v) :=
+    List.getElem?_zip_eq_some.mpr ⟨by simp [List.getElem?_map, arg], got⟩
+  refine ⟨_, control, ?_⟩
+  rw [MemberAt.args, List.getElem?_map, boundArgs,
+    List.getElem?_append_left (List.getElem?_eq_some_iff.mp pair).1, pair]
+  simp [v, MemberAt.held, MemberAt.place, Place.binding]
+
+#print axioms borrowedArgument
 
 end Kernel.MemberEntry
