@@ -163,7 +163,7 @@ theorem keep_selection (good : Joins.Holders (fun _ => True) a.holders)
     (same : ∀ h ∈ a.holders, h.invalid = none → ∀ r, ExitHistory.RootPoints s act h.name r →
       t.root? r = s.root? r)
     (types : ∀ h ∈ a.holders, h.invalid = none → ∀ r, ExitHistory.RootPoints s act h.name r →
-      (∃ T, rt r = some T) → rt' r = rt r) :
+      (∃ T, rt r = some T) → rt' r = rt r)
     {h : Holder Ty} (mem : h ∈ a.holders) (valid : h.invalid = none) {w : RowSelection Ty}
     (wit : w.Witness tc val act G s rt b h) : w.Witness tc val act G t rt' b h := by
   have facts := good.paths h mem w.loc wit.1.2.2.1
