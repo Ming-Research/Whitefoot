@@ -33,14 +33,15 @@ variable {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C 
   {r : Realization T P} {env : Env} {ms : Nat → Machine P} {p : Nat}
 
 /-- A frame stands at a point of the function its activation is of. Where that
-function has no body, the activation is not the execution's first, and each frame
-an earlier machine had of it stood at a point of that function too. -/
+function has no body, the activation differs from the initial one. Every
+frame of this activation in the run belongs to that same function. -/
 theorem Laid.one_function (laid : Laid prog c r) (paths : PathsResolveByStep prog r) (run : RunTo c env ms p)
-    {y : Strand P} (hy : y ∈ (ms p).strands) {f : Frame P} (hf : f ∈ y.frames) :
+    {t : Nat} (before : t ≤ p) {y : Strand P} (hy : y ∈ (ms t).strands) {f : Frame P} (hf : f ∈ y.frames) :
     ∃ fn, At prog r f.point fn ∧ ((∃ fd, prog.fn? fn = some fd ∧ fd.body = none) →
       f.act ≠ (startFrame (P := P) c).act ∧
         ∀ i ≤ p, ∀ x ∈ (ms i).strands, ∀ g ∈ x.frames, g.act = f.act → At prog r g.point fn) := by
-  obtain ⟨fn, at_, began⟩ := (laid.frames_known paths.selfTail run p (Nat.le_refl _) y hy).1 f hf
+  obtain ⟨fn, at_, original⟩ := (laid.frames_known paths.selfTail run t before y hy).1 f hf
+  have began := original.later before
   refine ⟨fn, at_, fun ⟨fd, hfd, none_⟩ => ?_⟩
   have notFirst : f.act ≠ (startFrame (P := P) c).act := fun first => by
     obtain ⟨_, _, at₀⟩ := began.entry run first (Nat.le_refl _)
@@ -336,7 +337,7 @@ theorem library_frame (h : DescribePremises w permits src env entryStart receive
   have laid := points_laid h free
   obtain ⟨ms, turns, at_⟩ := turns_of ex
   have here := (at_ m prior (List.suffix_refl _)).2
-  obtain ⟨fn, point, kept⟩ := laid.one_function h.paths turns (by rw [here]; exact hy) hf
+  obtain ⟨fn, point, kept⟩ := laid.one_function h.paths turns (Nat.le_refl _) (by rw [here]; exact hy) hf
   cases point with
   | node _ _ site _ =>
     have site : (R.layout src).site f.point = some (fn, _) := site

@@ -1545,10 +1545,11 @@ theorem Ongoing.At.production (at' : w.At m) (reach : R.Reached m)
 
 /-- The frame at the original call depth after one step, including a
 replacement, host production or termination. -/
-theorem Ongoing.At.forward (at' : w.At m) (here : R.Reached m) {src : StepSource}
+theorem Ongoing.At.advance (at' : w.At m) (here : R.Reached m) {src : StepSource}
     (edge : R.Edge m src m') (step : stepAt R.code R.env m src = some m')
     (deep : ∀ y, m'.strand? w.call.strand = some y → w.call.depth < y.frames.length) :
-    ∃ k le, (w.atNumber k le).At m' := by
+    w.At m' ∨ ∃ s st k, ∃ lt : w.call.act.2 < k, src = .strand s ∧ R.StepFrom m s st m' ∧
+      w.Transfer m s st k ∧ (w.atNumber k (Nat.le_of_lt lt)).At m' := by
   cases src with
   | strand s =>
     have byStep : stepBy R.code R.env m s = some m' := step
@@ -1556,13 +1557,13 @@ theorem Ongoing.At.forward (at' : w.At m) (here : R.Reached m) {src : StepSource
     obtain ⟨_, ⟨st, found, _⟩, _⟩ := stepStrand_next_shape taken
     have run := allAgree_of_agreeing returnAgrees R m here
     have h : R.StepFrom m s st m' := ⟨here, run.agree, found, byStep, run.share, run, edge⟩
-    rcases at'.follow h deep with kept | ⟨k, lt, _, moved⟩
-    · exact ⟨_, Nat.le_refl _, kept⟩
-    · exact ⟨k, Nat.le_of_lt lt, moved⟩
-  | host s => exact ⟨_, Nat.le_refl _, (at'.production here step).1⟩
+    rcases at'.follow h deep with kept | ⟨k, lt, transfer, moved⟩
+    · exact .inl kept
+    · exact .inr ⟨s, st, k, lt, rfl, h, transfer, moved⟩
+  | host s => exact .inl (at'.production here step).1
   | terminate =>
     obtain ⟨_, _, _, strands, _, _, store, _⟩ := stepAt_terminate step
-    refine ⟨_, Nat.le_refl _, (show w.At m' from ⟨at'.body, ?_, at'.depth, at'.drops_after here step, ?_⟩)⟩
+    refine .inl ⟨at'.body, ?_, at'.depth, at'.drops_after here step, ?_⟩
     · unfold CallScope.Fixed
       rw [strands, store]
       exact at'.live
@@ -1571,6 +1572,14 @@ theorem Ongoing.At.forward (at' : w.At m) (here : R.Reached m) {src : StepSource
       show strandAt m'.strands w.call.strand = some y
       rw [strands]
       exact there
+
+theorem Ongoing.At.forward (at' : w.At m) (here : R.Reached m) {src : StepSource}
+    (edge : R.Edge m src m') (step : stepAt R.code R.env m src = some m')
+    (deep : ∀ y, m'.strand? w.call.strand = some y → w.call.depth < y.frames.length) :
+    ∃ k le, (w.atNumber k le).At m' := by
+  rcases at'.advance here edge step deep with kept | ⟨_, _, k, lt, _, _, _, moved⟩
+  · exact ⟨_, Nat.le_refl _, kept⟩
+  · exact ⟨k, Nat.le_of_lt lt, moved⟩
 
 /-- The same call over any finite interval above its caller. -/
 theorem Ongoing.At.along (at' : w.At m) (start : Reaches R.code R.env (Machine.start R.code) m)

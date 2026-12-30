@@ -53,7 +53,7 @@ theorem passed_at_body : RowsPassArguments → EntryArgumentsApart →
       s act made earlier g strand store events entry passed dests resume row q before after info st a1 a2 inputs args
       params v into (.inl inside) state traced given hv cov ret k rs atEnd ends atEntry history same c tag hs u hu early sel e he name refers
   obtain ⟨under, n, later, below, callers, returns, lt, frames, waits⟩ := ends.returns
-  obtain ⟨next, f, sub, ready, rfl, eq, fresh, bound, stays⟩ := returned_entry h free covered so row returns lt frames waits
+  obtain ⟨next, f, sub, ready, rfl, eq, fresh, bound, stays⟩ := returned_entry h free inside so row returns lt frames waits
   have madeSo := soFar_before so row.before
   have nextSo := soFar_before so (sub.trans returns.before)
   have lastSo := soFar_before so returns.before

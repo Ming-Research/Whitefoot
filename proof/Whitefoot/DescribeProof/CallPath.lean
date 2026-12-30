@@ -211,6 +211,33 @@ structure AboveIn (s : StrandId) (d : Nat) (first made : Machine P)
   starts : (first :: made :: earlier) <:+ whole
   deep : ∀ k l, (k :: l) <:+ whole → earlier.length + 1 < l.length → FrameReach.Deep k s d
 
+/-- Only a transfer of this activation can displace it above its waiter.
+Other strands and calls nested above it may transfer freely. -/
+theorem AboveIn.fixed {Ty : Type} [DecidableEq Ty] {R : Realized C P Ty} {w : Ongoing R}
+    {later : List (Machine P)}
+    (segment : AboveIn w.call.strand w.call.depth n₁ made earlier (n :: later))
+    (ex : Execution R.code R.env (n :: later)) (reach : R.Reached n) (first : w.At n₁)
+    (quiet : ∀ m l, (m :: l) <:+ (n :: later) → ∀ s st k, ¬ w.Transfer m s st k) :
+    w.At n := by
+  induction later generalizing n with
+  | nil =>
+    have size := segment.starts.length_le
+    simp only [List.length_cons, List.length_nil] at size
+    omega
+  | cons m before ih =>
+    rcases List.suffix_cons_iff.mp segment.starts with eq | shorter
+    · obtain ⟨rfl, _⟩ := List.cons.inj eq
+      exact first
+    obtain ⟨⟨src, step⟩, older⟩ := execution_tail ex
+    have prior : AboveIn w.call.strand w.call.depth n₁ made earlier (m :: before) :=
+      ⟨shorter, fun k l sub => segment.deep k l (sub.trans (List.suffix_cons _ _))⟩
+    have here := reach.earlier (newest_reached older) (.step _ _ _ src step (.refl _))
+    have now := ih prior older here fun k l sub => quiet k l (sub.trans (List.suffix_cons _ _))
+    rcases now.advance here (reach.edge here.2.2.1 step) step
+        (segment.deep n _ (List.suffix_refl _) shorter.length_le) with kept | ⟨s, st, k, _, _, _, moved, _⟩
+    · exact kept
+    · exact (quiet m before (List.suffix_cons _ _) s st k moved).elim
+
 /-- Specialize the recorded interval when none of its rows transfers. -/
 theorem AboveIn.directPath {d : Nat} {later : List (Machine P)}
     (segment : AboveIn s d n₁ made earlier (n :: later)) (ex : Execution c env (n :: later))
