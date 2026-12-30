@@ -115,14 +115,17 @@ private def placed : Option Bool := do
 
 #guard placed == some true
 
-private def started : Option Bool := do
-  let p ← forms.find? (·.what == "a started close")
+private def started (bound : Bool) : Option Bool := do
+  let close ← forms.find? (·.what == "a started close")
+  let p := if bound then close else { close with text := FirstCaseCorners.textOf (mainOf
+    ["  let h = shared_new::<u8>(value: 5_u8);", "  spawn shared_close::<u8>(shared: move h);", exits "5_u8"] " waits") }
   let l ← p.linked
   let (m, g, args, dest, resume) ← (FirstCaseCorners.picked l.code p.env 200 (Machine.start l.code)).findSome? fun m => do
     let g ← (readyOf m).lookup []
     let st ← m.strand? []
-    let .ok _ _ (.start (.enter 1) args dest resume none) :=
+    let .ok _ _ (.start (.enter 1) args dest resume walk) :=
       execRow st.reach (Code.rowAt l.code g.point g.act) m.store [] | none
+    guard (walk.isNone == bound)
     some (m, g, args, dest, resume)
   let n ← stepBy l.code p.env m []
   let parent ← (readyOf n).lookup []
@@ -130,11 +133,32 @@ private def started : Option Bool := do
   let child ← n.strand? id
   let [f] := child.frames | none
   let h ← m.store.get? (.binding g.act (binderName "h" [0]))
-  return f.point == .enter 1 && f.act == (id, 0) && parent.point == resume && parent.act == g.act &&
-    child.resultTo == dest && dest == some (.binding g.act (binderName "r" [1])) &&
-    child.resultRelease.isNone && args == [("shared", h)] && n.store.root? (.binding f.act "shared") == some h
+  let main ← l.src.fn? "main"
+  let tok ← (Tree.tokensList main.body).find? (·.text == "shared_close")
+  let t ← l.prm.target main.name tok.start
+  let .supplied pt := t.kind | none
+  let expected := if bound then some (Place.binding g.act (binderName "r" [1])) else none
+  return t.name == "shared_close#1" && pt == suppliedPt 1 && t.bindsValues [h] args &&
+    !t.bindsValues [.owned (codeV 5)] args && f.point == .enter 1 && f.act == (id, 0) && parent.point == resume && parent.act == g.act &&
+    child.resultTo == dest && dest == expected &&
+    child.resultRelease.isNone == bound && args == [("shared", h)] && n.store.root? (.binding f.act "shared") == some h
 
-#guard started == some true
+#guard started true == some true
+#guard started false == some true
+
+private def rangeCopies : Bool :=
+  let base := Place.binding ([], 0) "window"
+  let key := Place.binding ([], 0) "key"
+  let elems := [base.below [1], base.below [0]]
+  let t : CallTarget := { name := "take", params := [("page", .rangeRef)], copy := false,
+    kind := .supplied (suppliedPt 0) }
+  let captured := Held.range base.run elems [key]
+  let binds := t.bindsValues [captured]
+  let check := fun v => binds (boundArgs ["page"] [("page", v)])
+  check captured && !check (.range key.run elems [key]) &&
+    !check (.range base.run elems.reverse [key]) && !check (.range base.run elems [])
+
+#guard rangeCopies
 
 /-- A source callee pushes a frame, unlike the host updates in CallForms. -/
 private def updated : Option Bool := do

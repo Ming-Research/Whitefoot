@@ -133,8 +133,8 @@ theorem started (edge : Edge.Eligible c env prog r e) (start : e.written.starts 
     (∀ x v, (x,v) ∈ d.passed ↔ e.next.store.root? (.binding e.activation x) = some v) ∧
     ∃ callers, e.caller.frames = e.frame :: callers ∧
       e.next.strands = Strands.setL (e.prior.strands ++
-        [{ id := e.activation.1, frames := [{ point := .enter d.index, act := e.activation,
-           origin := e.activation.1 }], resultTo := d.dests.head?,
+        [{ id := e.activation.1, frames := [{ point := .enter d.index, act := e.activation, origin := e.activation.1 }],
+           resultTo := d.dests.head?,
            resultRelease := if d.dests.isEmpty then some d.target.release else none }])
         { e.caller with steps := e.caller.steps + 1, frames :=
           { e.frame with point := d.resume, children := e.frame.children ++ [e.activation.1] } :: callers } := by
@@ -270,5 +270,6 @@ end Edge
 #print axioms Reading.began
 #print axioms Reading.reverse
 #print axioms Reading.waiting
+#print axioms Reading.started
 
 end Kernel.CallProof.Incoming
