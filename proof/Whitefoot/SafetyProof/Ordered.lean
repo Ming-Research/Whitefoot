@@ -155,6 +155,36 @@ theorem selectedReads (m : Event) (xs : Path) : i.SelectedReads m xs := by
   rw [Machine.asStatements, sites]
   exact Store.get?_renamed (viewNames_injective u.running) u.store p
 
+/-- A call fixes the names used to recall its arguments. A later launch
+can change the active members without changing what this call passed. -/
+def MemberCalls (read : Event → Store) (ms : Nat → Event) (n : Nat) : Prop :=
+  letI := R.bodyTypes i.src
+  ∀ j s st g act gn k gf gb site callee entry args dests resume store evs,
+    j < n → BeginsAt i.code i.env (ms j) s st g (ms (j + 1)) act →
+    AtNode (R.functions i.src) (i.calls d) g.point gn k gf gb →
+    (gb.node k).callSite? = some site → (R.functions i.src).fn? site.callee = some callee →
+    execRow st.reach (Code.rowAt i.code g.point g.act) (ms j).store [] =
+      .ok store evs (.call entry args dests resume) →
+    ∃ child next rest, (ms (j + 1)).strand? s = some next ∧ next.frames = child :: rest ∧
+      child.act = act ∧ child.point = entry ∧
+      ∀ x paths, callee.boundary.argument site.args x = some (.ref paths) →
+        let names := viewNames (ms j).running
+        let o := R.nodeStates i.src gn k
+        let val := d.callVal (ms j) g
+        let targets := d.targets (ms j) g
+        ∃ a ∈ paths, ∃ (u : Sel) keys (viewed : Sel) initial,
+          args.lookup x = some (u.capture keys) ∧
+          rootSel (ms (j + 1)).store child.act (.refParam x) = some u ∧
+          viewed.capture [] = (u.capture []).renamed names ∧
+          o.selected val (read (ms j)) g.readAct targets a = some initial ∧
+          viewed.IsPrefix initial ∧
+          ∀ t, j < t → t ≤ n → InUse i.code i.env ms t act → ParamKept (ms t) callee.boundary x →
+            let recalled := (read (ms j)).recall ((ms t).store.renamed names) g.readAct
+            ∃ l later, o.resolve a = some l ∧
+              l.heldAt o.tc val recalled g.readAct targets = true ∧
+              l.targetHeld o.tc val recalled g.readAct targets = true ∧
+              l.select o.tc val recalled g.readAct targets = some later ∧ viewed.IsPrefix later
+
 /-- Ordered members read the launcher's bindings. These are the local
 inputs for #2253, including the suffix after a member has returned. -/
 structure MemberTurn (read : Event → Store) (ms : Nat → Event) (n : Nat) : Prop where
@@ -166,10 +196,9 @@ structure MemberTurn (read : Event → Store) (ms : Nat → Event) (n : Nat) : P
       (i.calls d).site f.point = some (fn, j) → (R.functions i.src).fn? fn = some b →
       ∀ v, KeyVals (d.callVal (ms n) f) v →
         RowApartOn (ParamKept (ms n) b.boundary) b.boundary (R.nodeStates i.src fn j) v (read (ms n)) f.readAct
-  paths : letI := R.bodyTypes i.src;
-    CallProof.PathsKept (R.functions i.src) i.code (i.calls d) i.env d.entry ms n
+  paths : i.MemberCalls d read ms n
   selected : letI := R.bodyTypes i.src;
-    ArgumentsStillSelectAt i.code i.env (R.functions i.src) (i.calls d) d.entry ms n
+    EntryCallKeptAt i.code i.env (R.functions i.src) (i.calls d) d.entry ms n
   judged : letI := R.bodyTypes i.src;
     CallsJudgedTrulyAt i.code i.env (R.functions i.src) (i.calls d) (ms n)
   ranges : letI := R.bodyTypes i.src;
