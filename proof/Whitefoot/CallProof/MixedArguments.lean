@@ -248,7 +248,7 @@ structure MixedInputs (prog : Prog T K) (c : Started SiteCode) (env : Env)
     PositionsOn c env prog r ms n ∧ ParametersMissOpenedStatesAt c env prog r (ms n) ∧ OpenedStatesApartAt c env r (ms n)
   answers : ∀ n, n < p → CallsJudgedTrulyAt c env prog r (ms n)
   passes : ∀ n, n < p → MembersPassNoStateAt c env prog r ms n
-  shut : ∀ n, n < p → CalleesOpenNoStateAt c env r ms n
+  shut : ∀ n, n < p → DescendantStatesAt c env prog r ms n
   listed : ∀ n, n < p → ContributionsAt prog c env r view ms n
   align : ∀ j st g members cells next y k, MemberLaunch c env ms p j st g members cells next y k →
     ¬ Race (ms j).trace → ComparisonAt prog r J view (ms j) g

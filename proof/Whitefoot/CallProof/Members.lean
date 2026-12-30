@@ -181,9 +181,19 @@ section
 variable {k : Bool} {j : Nat} {s₀ : StrandId} {st₀ : Strand P} {g₀ : Frame P} {y : StrandId} {key : MemberKey}
   {w : Place}
 
+/-- A nested member can stand at a node of the launching function,
+whose table includes states opened elsewhere. Restrict the condition
+to a contributed path rooted at an open state. -/
+def DescendantStatesAt (c : C) (env : Env) (prog : Prog T K) (r : Realization T P)
+    (ms : Nat → Machine P) (n : Nat) : Prop :=
+  ∀ j t s₀ s st₀ st g₀ g y key fn i f b x o, MemberBegins c env ms n j s₀ st₀ g₀ y key →
+    t ≤ n → RunningFrame c env (ms t) s st g → BegunFrom c env ms n (y, 0) g.act → g.act ≠ (y, 0) →
+    AtNode prog r g.point fn i f b → x ∈ nodeContributes prog b i → x.path.root = .state o →
+    (r.states fn i).openedNames.contains o = false
+
 /-- An access of a frame that member `y` began touches a storage: the member
 does, where each cover of the frame's function that touches it says so. -/
-theorem Setting.enter (H : Setting prog c r env e ms n) (shut : CalleesOpenNoStateAt c env r ms n)
+theorem Setting.enter (H : Setting prog c r env e ms n) (shut : DescendantStatesAt c env prog r ms n)
     (passes : MembersPassNoStateAt c env prog r ms n)
     (const : ∀ o, w.root ≠ .constant o) (begins : MemberBegins c env ms n j s₀ st₀ g₀ y key) {t : Nat} {s : StrandId}
     {st : Strand P} {g : Frame P} {gn : String} {i : Nat} {gf : Fn T K} {gb : BodyView T} {a : PathAccess}
@@ -212,7 +222,7 @@ theorem Setting.enter (H : Setting prog c r env e ms n) (shut : CalleesOpenNoSta
   | state o =>
     by_cases own : g.act = (y, 0)
     · exact absurd root (passes j t s₀ s st₀ st g₀ g y key gn i gf gb a o begins le run own at₀ mem)
-    · have no := shut j t s₀ s st₀ st g₀ g y key gn i o begins le run from_ own at₀.site
+    · have no := shut j t s₀ s st₀ st g₀ g y key gn i gf gb a o begins le run from_ own at₀ mem root
       rw [opened o root] at no
       cases no
   | refParam z =>
@@ -225,7 +235,7 @@ theorem Setting.enter (H : Setting prog c r env e ms n) (shut : CalleesOpenNoSta
 
 /-- A cover that touches a storage, of a frame that member `y` began, says that
 the member does. -/
-theorem Setting.climb (H : Setting prog c r env e ms n) (shut : CalleesOpenNoStateAt c env r ms n)
+theorem Setting.climb (H : Setting prog c r env e ms n) (shut : DescendantStatesAt c env prog r ms n)
     (passes : MembersPassNoStateAt c env prog r ms n)
     (const : ∀ o, w.root ≠ .constant o)
     (begins : MemberBegins c env ms n j s₀ st₀ g₀ y key) {a : ActId} (h : BegunFrom c env ms n (y, 0) a) :
@@ -272,7 +282,7 @@ theorem Setting.climb (H : Setting prog c r env e ms n) (shut : CalleesOpenNoSta
 
 /-- A write shown at a node of a frame that member `y` began names a storage:
 the member touches it. -/
-theorem Setting.wrote (H : Setting prog c r env e ms n) (shut : CalleesOpenNoStateAt c env r ms n)
+theorem Setting.wrote (H : Setting prog c r env e ms n) (shut : DescendantStatesAt c env prog r ms n)
     (passes : MembersPassNoStateAt c env prog r ms n)
     (const : ∀ o, w.root ≠ .constant o)
     (begins : MemberBegins c env ms n j s₀ st₀ g₀ y key) {t : Nat} {s : StrandId} {st : Strand P} {g : Frame P}

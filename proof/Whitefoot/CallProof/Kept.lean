@@ -631,7 +631,7 @@ structure SiblingStep (prog : Prog T K) (c : C) (r : Realization T P) (env : Env
 that the path of an argument passed under another steps through. The call shows
 an access that touches the storage (`lent_touches`), and so does the member. -/
 theorem ArgumentPrefix.beside (G : ArgumentPrefix prog c r env e ms n)
-    (shut : CalleesOpenNoStateAt c env r ms n) (passes : MembersPassNoStateAt c env prog r ms n)
+    (shut : DescendantStatesAt c env prog r ms n) (passes : MembersPassNoStateAt c env prog r ms n)
     (compare : Setting prog c r env e ms n → ∀ j st g members cells next v v' key key',
       MemberLaunch c env ms n j st g members cells next v key →
       MemberLaunch c env ms n j st g members cells next v' key' → v ≠ v' →
@@ -721,7 +721,10 @@ theorem ArgumentPrefix.beside (G : ArgumentPrefix prog c r env e ms n)
         (Nat.le_of_lt lt) begins.running rfl at₀ cover
 
 theorem Given.beside (G : Given prog c r J R env e ms n) : SiblingStep prog c r env e ms n := by
-  apply G.toArgumentPrefix.beside G.shut G.runs.passes
+  have shut : DescendantStatesAt c env prog r ms n := by
+    intro j t s₀ s st₀ st g₀ g y key fn i f b x o begins le run below ne node _ _
+    exact G.shut j t s₀ s st₀ st g₀ g y key fn i o begins le run below ne node.site
+  apply G.toArgumentPrefix.beside shut G.runs.passes
   intro H j st g members cells next v v' key key' L R' ne held left right w _ _ _ _ _ _ _ writes steps
   exact H.members_apart G.rows G.runs L R' ne
     (G.launched _ _ _ _ _ _ L.begins.lt L.site L.choice L.begins.begins.step) held left right writes steps
