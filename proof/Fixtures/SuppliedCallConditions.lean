@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.InstalledArguments
 import Whitefoot.DescribeProof.OrdinarySupply
 import Fixtures.LinkedRegions
 import Fixtures.SuppliedCallStates
@@ -54,6 +55,25 @@ example {R : Reader} (src : SourceProgram) (env : Env) (start : EntryStart) (for
   · intro numbered m₀ m s₀ s x y f g fn sig ty written began entry first since runs invocation
     obtain ⟨_, _, _, same⟩ := invocation
     exact numbered m₀ m s₀ s x y f g fn sig ty written began entry first since runs same.number
+
+-- A duplicate write can hide a preceding argument. Distinct names and
+-- a fresh activation are both needed to recover the incoming list.
+private def orderedCopies (a : ActId) : List (String × Held) :=
+  [("destination", .ref (.binding a "left")), ("source", .ref (.binding a "right")),
+   (entryName "destination", .ref (.binding a "left")), (entryName "source", .ref (.binding a "right"))]
+
+#guard
+  let xs := orderedCopies ([], 0)
+  let act : ActId := ([], 1)
+  let installed := fun args => DescribeProof.EntryRows.installedArgs (bindArgs {} act args) act
+  installed xs == xs && installed xs.reverse != xs &&
+    installed (("destination", .owned .unit) :: xs) == xs &&
+    installed xs.tail != xs
+
+example {m : Machine SourcePt} {u v : Store} {a : ActId} {args values : List (String × Held)}
+    (h : DescribeProof.EntryRows.Bound m u a args) (k : DescribeProof.EntryRows.Bound m v a values) :
+    args = values ∧ u = v :=
+  h.unique_installation k
 
 private def u8 : Ty := .int 8 false
 private def owned (xs : List String) (t : Ty) : List (String × MT) := xs.map (·, .owned t)
