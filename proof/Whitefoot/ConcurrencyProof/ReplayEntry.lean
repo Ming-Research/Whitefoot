@@ -1,3 +1,4 @@
+import Whitefoot.ConcurrencyProof.ReplayAdvance
 import Whitefoot.ConcurrencyProof.ReplaySides
 import Whitefoot.ConcurrencyProof.JoinSegments
 import Whitefoot.ConcurrencyProof.StorePut
@@ -321,8 +322,15 @@ theorem memberReplayEntry : MemberReplayEntry := by
       counts := fun o => ?_
       entry := fun act za ha => onlyQ act ha za
       storage := ?_ }
-  · refine
-      { stack := ⟨current, hcur, ?_, by rw [creach, tholding], by rw [creach, treadOnly],
+  · have away := (ReplayAdvance.cutSeparation g (fun a za ha => onlyQ a ha za)).2
+    have windows : ReplayPlaces.WindowStack z current current t := by
+      refine ⟨List.filter_eq_self.mpr ?_, fun x mem inside => (away x mem inside).elim⟩
+      intro x mem
+      have outside : z.isPrefixOf x.1.1 = false :=
+        Bool.eq_false_iff.mpr fun h => away x mem (List.isPrefixOf_iff_prefix.mp h)
+      simp [ReplayPlaces.outsideWindow, outside]
+    refine
+      { stack := ⟨current, hcur, ?_, by rw [creach, tholding], by rw [creach, treadOnly], windows,
           by rw [cpending, tpending]; rfl⟩
         member := tmember
         redirect := tredirect

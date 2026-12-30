@@ -266,7 +266,7 @@ theorem starterRedirect
     {s t : Strand P}
     (hs : s = { current with
       frames := t.frames ++ rest, mode := t.mode, pending := s.pending, holding := s.holding,
-      readOnly := s.readOnly, steps := s.steps }) :
+      readOnly := s.readOnly, steps := s.steps, windows := s.windows }) :
     s.redirect = b.starter.reach.redirect := by
   have same : s.redirect = current.redirect := by
     have h := congrArg Strand.redirect hs
@@ -305,9 +305,9 @@ theorem advanceSkip (held : SoloHeldObjectsLive) (cleanup : MemberReplayCleanup)
   have counts : ∀ o, (commit n₁ e₁).counts o = u.counts o := by
     have h := ReplaySteps.pendingCounts pstep
     exact h
-  obtain ⟨s, lookS, hs, holdS, roS, queueS⟩ := run.stack
+  obtain ⟨s, lookS, hs, holdS, roS, windows, queueS⟩ := run.stack
   refine ⟨w, .refl _, advanceAt given pos step ⟨_, lookX, fun _ =>
-    ⟨⟨s, lookS, hs, holdS, roS, ?_⟩, run.member, run.redirect, ?_, run.others, ?_⟩,
+    ⟨⟨s, lookS, hs, holdS, roS, windows, ?_⟩, run.member, run.redirect, ?_, run.others, ?_⟩,
     fun d => (notDone active d).elim⟩ ?_ storage⟩
   · rw [queueS, hp, ReplayPlaces.filterSkip skip, queue']
   · intro a pre
@@ -343,9 +343,9 @@ theorem advanceOwed (held : SoloHeldObjectsLive) (cleanup : MemberReplayCleanup)
       path pos look active
   have pathQ₁ := path.trans path₁
   have run₁ := runningAt pos₁ look active
-  obtain ⟨s₀, lookS₀, hs₀, holdS₀, roS₀, queue₀⟩ := run₁.stack
+  obtain ⟨s₀, lookS₀, hs₀, holdS₀, roS₀, windows, queue₀⟩ := run₁.stack
   have sameS : s₀ = s₁ := Option.some.inj (lookS₀.symm.trans look₁)
-  rw [sameS] at hs₀ holdS₀ roS₀ queue₀
+  rw [sameS] at hs₀ holdS₀ roS₀ windows queue₀
   obtain ⟨f, fs, hfr⟩ : ∃ f fs, t.frames = f :: fs := by
     cases h : t.frames with
     | nil => exact absurd h (crec.frames active)
@@ -400,9 +400,9 @@ theorem advanceOwed (held : SoloHeldObjectsLive) (cleanup : MemberReplayCleanup)
         exact h
     have dropPre : z <+: a.1 := crec.drops a (by rw [hp]; exact List.mem_cons_self)
     refine advanceAt given pos step ⟨_, lookX, fun _ =>
-      ⟨⟨_, lookY, ?_, holdS₀, roS₀, queue'⟩, run₁.member, run₁.redirect, ?_, ?_, ?_⟩,
+      ⟨⟨_, lookY, ?_, holdS₀, roS₀, windows, queue'⟩, run₁.member, run₁.redirect, ?_, ?_, ?_⟩,
       fun d => (notDone active d).elim⟩ ?_ storage'
-    · exact ReplayPlaces.stackMove (tf := t.frames) hs₀ rfl framesEq (s₁.steps + 1) ys
+    · exact ReplayPlaces.stackMove (tf := t.frames) hs₀ rfl framesEq (s₁.steps + 1) ys s₁.windows
     · intro a' pre
       rw [actsW, actsU, ReplaySteps.memDrop, ReplaySteps.memDrop]
       exact and_congr (run₁.own a' pre) Iff.rfl
@@ -439,9 +439,9 @@ theorem advanceOwed (held : SoloHeldObjectsLive) (cleanup : MemberReplayCleanup)
         have h := ReplaySteps.pendingKeepsActs pstepS notDropS
         exact h
     refine advanceAt given pos step ⟨_, lookX, fun _ =>
-      ⟨⟨_, lookY, ?_, holdS₀, roS₀, queue'⟩, run₁.member, run₁.redirect, ?_, ?_, ?_⟩,
+      ⟨⟨_, lookY, ?_, holdS₀, roS₀, windows, queue'⟩, run₁.member, run₁.redirect, ?_, ?_, ?_⟩,
       fun d => (notDone active d).elim⟩ ?_ storage'
-    · exact ReplayPlaces.stackMove (tf := t.frames) hs₀ rfl framesEq (s₁.steps + 1) _
+    · exact ReplayPlaces.stackMove (tf := t.frames) hs₀ rfl framesEq (s₁.steps + 1) _ s₁.windows
     · intro a' pre
       rw [actsW, actsU]
       exact run₁.own a' pre
@@ -482,9 +482,9 @@ theorem advanceRow (kept : FrozenRootKept) (held : SoloHeldObjectsLive) (access 
       path pos look active
   have pathQ₁ := path.trans path₁
   have run₁ := runningAt pos₁ look active
-  obtain ⟨s₀, lookS₀, hs₀, holdS₀, roS₀, queue₀⟩ := run₁.stack
+  obtain ⟨s₀, lookS₀, hs₀, holdS₀, roS₀, windows, queue₀⟩ := run₁.stack
   have sameS : s₀ = s₁ := Option.some.inj (lookS₀.symm.trans look₁)
-  rw [sameS] at hs₀ holdS₀ roS₀ queue₀
+  rw [sameS] at hs₀ holdS₀ roS₀ windows queue₀
   obtain ⟨s₂, lookS₂, modeS, holdC, roC⟩ := ReplayControl.keepsAt given pathQ₁
   have sameS₂ : s₂ = s₁ := Option.some.inj (lookS₂.symm.trans look₁)
   rw [sameS₂] at modeS holdC roC
@@ -554,10 +554,11 @@ theorem advanceRow (kept : FrozenRootKept) (held : SoloHeldObjectsLive) (access 
         intro a
         exact actsW a
       refine advanceAt given pos step ⟨_, lookX, fun _ =>
-        ⟨⟨_, lookS', ?_, holdS₀, roS₀, ?_⟩, run₁.member, run₁.redirect, ?_, ?_, ?_⟩,
+        ⟨⟨_, lookS', ?_, holdS₀, roS₀, ?_, ?_⟩, run₁.member, run₁.redirect, ?_, ?_, ?_⟩,
         fun d => (notDone active d).elim⟩ ?_ storage'
       · exact ReplayPlaces.stackMove (F := (g :: gs) ++ rest) (tf := g :: gs) hs₀ rfl rfl
-          (s₁.steps + 1) s₁.pending
+          (s₁.steps + 1) s₁.pending _
+      · exact returnWindows given pos₁ look s₁ hfr store' r windows.1 windows.2
       · show s₁.pending.filter _ = (t.pending.filter _).map _
         simp only [idle, hp, List.filter_nil, List.map_nil]
       · intro a pre
@@ -639,9 +640,15 @@ theorem advanceRow (kept : FrozenRootKept) (held : SoloHeldObjectsLive) (access 
           have fa : a ≠ f.act := fun eq => inside (by rw [eq]; exact ownAct)
           rw [← run₁.others a inside]
           exact ⟨fun h => ⟨h.1, z0⟩, fun h => ⟨h.1, fa⟩⟩
+      have restored : s₁.windows = current.windows := by
+        apply ReplayPlaces.outsideWindows_back (z := z) windows.1
+        intro x mem inside
+        have waiting := windows.2 x mem inside
+        rw [hfr] at waiting
+        exact waiting.single
       have returned : ReplayReturned b z q current rest (commit m₂' e') := by
         refine ⟨⟨s₁.steps + 1, lookS'.trans (congrArg some ?_)⟩, actsRet, ?_⟩
-        · exact ReplayPlaces.stackBack hs₀ (modeT.trans given.input.running.2.1.symm)
+        · exact ReplayPlaces.stackBack hs₀ restored (modeT.trans given.input.running.2.1.symm)
             (idle.trans given.input.running.2.2.1.symm) holdC roC (s₁.steps + 1)
         · intro name
           obtain ⟨birth, _⟩ := ReplayControl.starterBirth given
@@ -724,13 +731,18 @@ theorem advanceRow (kept : FrozenRootKept) (held : SoloHeldObjectsLive) (access 
       intro a
       exact actsW a
     refine advanceAt given pos step ⟨_, lookX, fun _ =>
-      ⟨⟨_, lookS', ?_, holdS₀, roS₀,
+      ⟨⟨_, lookS', ?_, holdS₀, roS₀, ?_,
         ReplayPlaces.newQueue (ss := { s₁ with steps := s₁.steps + 1 })
           (tt := { t with steps := t.steps + 1 }) idle hp keepU keepW sameP⟩,
         run₁.member, run₁.redirect, ?_, ?_, ?_⟩,
       fun d => (notDone active d).elim⟩ ?_ storage'
     · exact ReplayPlaces.stackMove (F := E.top ++ (fs ++ rest)) (tf := E.top ++ fs) hs₀ rfl
-        (List.append_assoc E.top fs rest).symm (s₁.steps + 1) _
+        (List.append_assoc E.top fs rest).symm (s₁.steps + 1) _ _
+    · have away := suffixApart given pos₁
+      have waiting := windows.2
+      rw [hfr] at waiting
+      exact ⟨(rowWindows crec hfr away c w₁.store store' s₁ ctl).trans windows.1,
+        ReplayPlaces.waitingWindowEffect c w₁.store store' s₁ f fs rest ctl hE top.1 away waiting⟩
     · intro a pre
       rw [actsU' a, actsW' a]
       exact or_congr (run₁.own a pre) Iff.rfl

@@ -308,12 +308,6 @@ theorem insideAt {w : Machine P} {y z : StrandId} {s t : Strand P} {rest : List 
   simp only [Machine.originOf, look, Strand.origin, frames, top, List.cons_append]
   exact pre
 
-/-- Pending changes owed outside the replayed member's subtree. The
-activation receiving a change determines its owner, even for a change
-to storage that the starter and the member both reach. -/
-def outsideWindow (z : StrandId) (entry : ActId × List WindowExtent) : Bool :=
-  !z.isPrefixOf entry.1.1
-
 private theorem removeInside {z : StrandId} {a : ActId} (inside : z <+: a.1)
     (xs : List (ActId × List WindowExtent)) :
     (xs.filter (·.1 != a)).filter (outsideWindow z) = xs.filter (outsideWindow z) := by
@@ -370,14 +364,6 @@ private theorem windowReceiver {C : Type} [Code C P] {c : C} {before after : Sto
       obtain ⟨op, operands, direct⟩ := desc
       cases ctl <;> simp [windowBoundary, same, guard, entry] at recorded <;> subst b <;> rfl
   · cases ctl <;> simp [windowBoundary, same, guard] at recorded
-
-/-- A pending change belongs to a frame waiting for a call of its own
-origin. Adjacent in-order members do not form such a pair. -/
-inductive WaitingWindow (a : ActId) : List (Frame P) → Prop
-  | here {f g : Frame P} {gs : List (Frame P)} (same : f.origin = g.origin)
-      (receiver : a = g.act) : WaitingWindow a (f :: g :: gs)
-  | below {f : Frame P} {fs : List (Frame P)} (waiting : WaitingWindow a fs) :
-      WaitingWindow a (f :: fs)
 
 theorem WaitingWindow.pop {a : ActId} {f g : Frame P} {gs : List (Frame P)}
     (waiting : WaitingWindow a (f :: g :: gs)) (gone : f.origin = g.origin → a ≠ g.act) :
@@ -649,15 +635,15 @@ theorem lastHelperWindows {C : Type} [Code C P] {z : StrandId} (c : C)
 theorem stackMove {current s t : Strand P} {rest F tf : List (Frame P)} {tm : Mode P}
     (hs : s = { current with
       frames := t.frames ++ rest, mode := t.mode, pending := s.pending, holding := s.holding,
-      readOnly := s.readOnly, steps := s.steps })
-    (mode : tm = t.mode) (frames : F = tf ++ rest) (k : Nat) (pend : List Pending) :
-    ({ s with steps := k, frames := F, pending := pend } : Strand P) =
+      readOnly := s.readOnly, steps := s.steps, windows := s.windows })
+    (mode : tm = t.mode) (frames : F = tf ++ rest) (k : Nat) (pend : List Pending) (ws : List (ActId × List WindowExtent)) :
+    ({ s with steps := k, frames := F, pending := pend, windows := ws } : Strand P) =
       { current with
         frames := tf ++ rest, mode := tm, pending := pend, holding := s.holding,
-        readOnly := s.readOnly, steps := k } := by
+        readOnly := s.readOnly, steps := k, windows := ws } := by
   subst frames
   subst mode
-  exact (congrArg (fun x : Strand P => ({ x with steps := k, frames := tf ++ rest, pending := pend } : Strand P))
+  exact (congrArg (fun x : Strand P => ({ x with steps := k, frames := tf ++ rest, pending := pend, windows := ws } : Strand P))
     hs).trans rfl
 
 /-- Once the child has returned, the starter's record is the one it had on
@@ -665,11 +651,11 @@ entry but its steps. -/
 theorem stackBack {current s t : Strand P} {rest : List (Frame P)}
     (hs : s = { current with
       frames := t.frames ++ rest, mode := t.mode, pending := s.pending, holding := s.holding,
-      readOnly := s.readOnly, steps := s.steps })
-    (mode : t.mode = current.mode) (pending : s.pending = current.pending)
+      readOnly := s.readOnly, steps := s.steps, windows := s.windows })
+    (windows : s.windows = current.windows) (mode : t.mode = current.mode) (pending : s.pending = current.pending)
     (holding : s.holding = current.holding) (readOnly : s.readOnly = current.readOnly) (k : Nat) :
     ({ s with steps := k, frames := rest } : Strand P) = { current with frames := rest, steps := k } := by
-  rw [mode, pending, holding, readOnly] at hs
+  rw [windows, mode, pending, holding, readOnly] at hs
   exact (congrArg (fun x : Strand P => ({ x with steps := k, frames := rest } : Strand P)) hs).trans rfl
 
 end ReplayPlaces

@@ -2330,9 +2330,34 @@ def Pending.onStack (b : MemberSite P) (z : StrandId) : Pending → Pending
   | .release p walk => .release (b.onStack z p) walk
   | x => x
 
+namespace ReplayPlaces
+
+/-- Pending changes owed outside the replayed member's subtree. The
+activation receiving a change determines its owner, even for a change
+to storage that the starter and the member both reach. -/
+def outsideWindow (z : StrandId) (entry : ActId × List WindowExtent) : Bool :=
+  !z.isPrefixOf entry.1.1
+
+/-- A pending change belongs to a frame waiting for a call of its own
+origin. Adjacent in-order members do not form such a pair. -/
+inductive WaitingWindow (a : ActId) : List (Frame P) → Prop
+  | here {f g : Frame P} {gs : List (Frame P)} (same : f.origin = g.origin)
+      (receiver : a = g.act) : WaitingWindow a (f :: g :: gs)
+  | below {f : Frame P} {fs : List (Frame P)} (waiting : WaitingWindow a fs) :
+      WaitingWindow a (f :: fs)
+
+/-- The starter keeps its entries in order, and every local entry is
+owed to a waiting frame in the member stack. -/
+def WindowStack (z : StrandId) (current s t : Strand P) : Prop :=
+  s.windows.filter (outsideWindow z) = current.windows ∧
+    ∀ x ∈ s.windows, z <+: x.1.1 → WaitingWindow x.1 t.frames
+
+end ReplayPlaces
+
 /-- The child still runs, as strand `t` at `u`. Its frames sit above the
 suffix on the starter, which keeps every other part of its record but the
-mode, the queue, the objects its own statement holds and the steps. The two
+mode, the queue, the objects its own statement holds, the steps and
+the temporary changes owed to its waiting frames. The two
 reach the same objects and the same places but the child's copies, and their
 queues agree but for the cleanup of objects older than the replay, each step
 the child owes standing for one the starter owes (`Pending.onStack`). The
@@ -2344,8 +2369,9 @@ structure ReplayRunning (b : MemberSite P) (z : StrandId) (q : Machine P) (curre
   stack : ∃ s, w.strand? b.starter.id = some s ∧
     s = { current with
       frames := t.frames ++ rest, mode := t.mode, pending := s.pending, holding := s.holding,
-      readOnly := s.readOnly, steps := s.steps } ∧
+      readOnly := s.readOnly, steps := s.steps, windows := s.windows } ∧
     s.reach.holding = t.reach.holding ∧ s.reach.readOnly = t.reach.readOnly ∧
+    ReplayPlaces.WindowStack z current s t ∧
     s.pending.filter (Pending.replayed z w) =
       (t.pending.filter (Pending.replayed z u)).map (Pending.onStack b z)
   member : t.member = true
