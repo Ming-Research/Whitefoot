@@ -138,7 +138,7 @@ private def check (i : Nat) (text : String) (strong : Bool) : IO Unit := do
     unless refused.invariant == 0 do throw (IO.userError s!"join {i} lost the upper bound")
 
 #eval show IO Unit from do
-  for (text, i) in ((include_str "JoinMeasures.txt").splitOn "---\n").zipIdx do
+  for (text, i) in ((include_str "../../tests/conformance/JoinMeasures.txt").splitOn "---\n").zipIdx do
     check i text false
     check i (text.replace "<= 2_u64;" "<= 1_u64;") true
 
