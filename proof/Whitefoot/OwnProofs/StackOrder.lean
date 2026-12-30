@@ -60,12 +60,22 @@ hold with every object admitted and also say that no reference names an object
 not made yet (`unnamed`). -/
 private class Named where
   admits : ObjId → Prop
+  frozen : ObjId → Prop
+  of_admits : ∀ o, admits o → frozen o
+
+/-- Following a handle cannot introduce a shared state. Only the frozen
+case needs to exclude that number from the results of handle walks. -/
+private def excluding (k : ObjKind) (o : ObjId) : Named where
+  admits := (· ≠ o)
+  frozen := fun i => k = .frozen → i ≠ o
+  of_admits := fun _ ne _ => ne
 
 /-- A root a reference held by activation `a` may have: a binding of the same
 strand at most as new, a constant, or the state or frozen value of an admitted object. -/
 private def Before [Named] (ord : ActOrder) (a : ActId) : Root → Prop
   | .binding b _ => Le ord b a
-  | .state o | .frozen o => Named.admits o
+  | .state o => Named.admits o
+  | .frozen o => Named.frozen o
   | .constant _ => True
   | _ => False
 
@@ -219,16 +229,17 @@ private theorem Limits.roots [Named] {a : ActId} {x : String} {ts : List Place} 
     · exact (h.2.1 q hk).accessible⟩
 
 private theorem Before.unnamed {k : ObjKind} {o : ObjId} {a : ActId} {r : Root}
-    (before : @Before ⟨(· ≠ o)⟩ ord a r) : r ≠ k.root o := by
+    (before : @Before (excluding k o) ord a r) : r ≠ k.root o := by
   rintro rfl
   cases k with
-  | shared | frozen => exact before rfl
+  | shared => exact before rfl
+  | frozen => exact before rfl rfl
   | word => exact before.elim
 
 /-- Where object `o` is not admitted, no root of the reference is its state or frozen value. -/
 private theorem Limits.unnamed {k : ObjKind} {o : ObjId} {a : ActId} {x : String} {ts : List Place} {support : RefSupport}
-    (h : @Limits ⟨(· ≠ o)⟩ ord old a x ts support) : ExitFacts.rootsOf ts support (· ≠ k.root o) := by
-  let _ : Named := ⟨(· ≠ o)⟩
+    (h : @Limits (excluding k o) ord old a x ts support) : ExitFacts.rootsOf ts support (· ≠ k.root o) := by
+  let _ : Named := excluding k o
   have apart := fun r (before : Before ord a r) => before.unnamed (k := k)
   refine ⟨fun q hq => apart _ (h.1.1 q hq), fun q hq => ?_⟩
   rcases List.mem_append.mp hq with hb | hk
@@ -273,7 +284,7 @@ private theorem Refs.passed [Named] {s : Store} (h : Refs ord old s) (act : ActI
 /-- A handle may be followed only with evidence for the object it names.
 This includes handles inside frozen values when the path is a cover. -/
 private def Registered [Named] (s : Store) : Prop :=
-  ∀ p o, HandleIn s p o → Named.admits o
+  ∀ p o, HandleIn s p o → Named.frozen o
 
 private theorem Registered.formation [Named] {s : Store} (reg : Registered s) (act : ActId) (r : SRoot) :
     Registered (formationStore s s act r) := by
@@ -1864,7 +1875,7 @@ private theorem inv_start [Named] [Code C P] (law : ord.Lawful) (root : ord.home
       | frozen o =>
         rw [at_] at admits
         obtain ⟨i, y, rfl, get, _⟩ := admits
-        refine ⟨registered _ ?_, by simp [outsideAct, at_]⟩
+        refine ⟨Named.of_admits _ (registered _ ?_), by simp [outsideAct, at_]⟩
         rw [Machine.start_obj?_of_get get]
         exact Option.some_ne_none _
     refine ⟨_, x, rfl, ⟨fun q hq => (older q (.inl hq)).1, fun b hb => (older b (.inr ?_)).1⟩,
@@ -2993,8 +3004,9 @@ theorem unnamed {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m)
     (absent : ∀ n, K n → n.obj? o = none) {r : Root} {v : Held} {ts : List Place}
     (hv : (r, v) ∈ m.store.roots) (ht : v.targets = some ts) :
     ExitFacts.rootsOf ts v.support (· ≠ .state o) := by
-  let _ : Named := ⟨(· ≠ o)⟩
-  have inv := kept h fun n hn o' some => show o' ≠ o from
+  let _ : Named := excluding .shared o
+  have reg : ∀ s, Registered s := fun _ _ _ _ no => by cases no
+  have inv := kept h (fun _ _ _ _ _ _ t _ _ _ => ⟨reg t, fun _ u _ => reg u⟩) fun n hn o' some => show o' ≠ o from
     fun eq => some (by rw [eq]; exact absent n hn)
   obtain ⟨_, _, _, lim⟩ := inv.1 r v hv ts ht
   exact lim.unnamed (k := .shared)
@@ -3007,7 +3019,7 @@ theorem unnamedAfterRow {k : ObjKind} {m : Machine P} {K : Machine P → Prop} (
     (res : R.result m st f = .ok t evs ctl) (other : ∀ o' hd n, ctl = .atomicBegin o' hd n → o ∉ hd.held o') {r : Root}
     {v : Held} {ts : List Place} (hv : (r, v) ∈ t.roots) (ht : v.targets = some ts) :
     ExitFacts.rootsOf ts v.support (· ≠ k.root o) := by
-  let _ : Named := ⟨(· ≠ o)⟩
+  let _ : Named := excluding k o
   have inv := kept h fun n hn o' some => show o' ≠ o from
     fun eq => some (by rw [eq]; exact absent n hn)
   obtain ⟨_, _, _, lim⟩ := (rowRecords h run (idle h run) inv.1 (fun o' hd n eq i held => show i ≠ o from
@@ -3023,7 +3035,7 @@ theorem unnamedRecords {k : ObjKind} {m : Machine P} {K : Machine P → Prop} (h
     {ts : List Place} {base : RefSupport} (mem : RowEvent.refBind r ts base ∈ evs) :
     ExitFacts.rootsOf ts base (· ≠ k.root o) ∨
       ∃ o' hd n, ctl = .atomicBegin o' hd n ∧ ∃ i ∈ hd.held o', t.root? r = some (.ref ⟨.state i, []⟩) := by
-  let _ : Named := ⟨(· ≠ o)⟩
+  let _ : Named := excluding k o
   have inv := kept h fun n hn o' some => show o' ≠ o from
     fun eq => some (by rw [eq]; exact absent n hn)
   rcases (rowRecords h run (idle h run) inv.1 (fun o' hd n eq i held => show i ≠ o from
@@ -3040,7 +3052,7 @@ theorem unnamedArgs {k : ObjKind} {m : Machine P} {K : Machine P → Prop} (h : 
       ∃ e rel, ctl = .tail e args rel)
     {z : String × Held} (mem : z ∈ args) {ts : List Place} (ht : z.2.targets = some ts) :
     ExitFacts.rootsOf ts z.2.support (· ≠ k.root o) := by
-  let _ : Named := ⟨(· ≠ o)⟩
+  let _ : Named := excluding k o
   have inv := kept h fun n hn o' some => show o' ≠ o from
     fun eq => some (by rw [eq]; exact absent n hn)
   have refs := (rowRecords h run (idle h run) inv.1 (fun o' hd n eq _ _ => by
@@ -3067,7 +3079,7 @@ theorem unnamedArgs {k : ObjKind} {m : Machine P} {K : Machine P → Prop} (h : 
   · exact apart _ (bound.2 q hk)
 
 /-- From here on every object may be named. -/
-private abbrev everyObject : Named := ⟨fun _ => True⟩
+private abbrev everyObject : Named := ⟨fun _ => True, fun _ => True, fun _ h => h⟩
 
 attribute [local instance] everyObject
 
