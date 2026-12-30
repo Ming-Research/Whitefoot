@@ -1,6 +1,8 @@
 import Whitefoot.DescribeProof.CallWriteApart
 import Whitefoot.DescribeProof.HostDelivery
 import Whitefoot.DescribeProof.HostTargets
+import Whitefoot.DescribeProof.Returns.NamedWrites
+import Whitefoot.DescribeProof.Returns.WholeWrites
 import Whitefoot.DescribeProof.Returns.ObservationResult
 import Whitefoot.DescribeProof.Returns.Ancestors
 
@@ -99,24 +101,26 @@ theorem taken_after_writes (h : DescribePremises w permits src env start receive
 open StateProof.CallWrites (chosenTargets)
 open StateProof
 
-/-- The residual selection obligation for a host write through a projected
-reference or a range. Direct roots are handled by resolve_whole. -/
-def HostPartsResolved (state : State (R.setting src)) (info : CallInfo (R.setting src))
-    (sig : EntrySig (R.setting src)) (a1 : ArrivalAt (R.setting src)) (out : SValuation → Prop)
+open ReferentVersions
+
+/-- The caller's names and version cuts at the argument valuation.
+A whole write through a plain ordinary reference with no recorded
+locations needs only its typed path. -/
+def HostWriteSources (state : State (R.setting src)) (info : CallInfo (R.setting src))
+    (a1 : ArrivalAt (R.setting src)) (out : SValuation → Prop)
     (params : List (RootEntry (R.setting src).toRelSetting)) : Prop :=
   ∀ v, out v → CoversUnder (R.setting src) state a1 v →
-      ∀ x ∈ callWrites (R.setting src) info state.canon, x.2 = { path := [] } →
-      ∀ e ∈ params, ∀ region, (e.name, region) ∈ (R.setting src).rowWrites info.callee →
-        info.actualWrite state.canon (e.name, region) = some x →
-        ∀ r, info.refs.lookup e.name = some r → x.1 = state.canon r →
-        state.tyOf x.1 = some e.ty → contentIn (evalAll (R.setting src) v state) x.1 = some e.held →
-        ∀ t ty p actual, (R.setting src).referent e.ty = some ty →
-        chosenTargets state v x = [t] → targetAt (R.setting src) state v a1.store t e.held ty = true →
-        contentIn (evalAll (R.setting src) v state) (state.rangeSource t.root x.1).ref = some e.held →
-        (state.tyOf (state.rangeSource t.root x.1).ref).bind (R.setting src).referent = some ty →
-        captureTyped (R.setting src) ty (sig.ranges.lookup e.name) a1.store p e.held = true →
-        captureContents a1.store e.held = some actual →
-        ¬ DirectRoot state x.1 t e.held → Returns.ResolveParts state v a1.store x t e.held ty actual
+    ∀ e ∈ params, ∀ region, (e.name, region) ∈ (R.setting src).rowWrites info.callee →
+    ∀ x, info.actualWrite state.canon (e.name, region) = some x →
+    ∀ r, info.refs.lookup e.name = some r → ∀ t, chosenTargets state v x = [t] →
+    ¬ DirectRoot state x.1 t e.held →
+    ((state.writeSource (state.locationsOf t) t.root x.1).locs ≠ [] ∨
+      (∃ q ∈ heldPlaces e.held, t.capture ≠ .plain ∨ state.formal? t.root ≠ none ∨
+        ∃ b es ks, e.held = .range b es ks) → SavedPlaces.NamedValue state v a1 (state.canon r)) ∧
+    ∀ d, state.formal? t.root = some d →
+      ∃ rows alive, AtFormals state v (ValueAt (R.setting src) rows alive a1.store) ∧
+        Tracked rows alive t.root d ∧
+        ∀ h, a1.capture d = some h → ∀ q ∈ heldPlaces e.held, ∃ path, BelowCut rows d h q path
 
 /-- Replay before deriving separation, lookup preservation and formal
 observations. The latter use the caller's trace and the same replayed
@@ -156,7 +160,7 @@ theorem written_kept (h : DescribePremises w permits src env start received)
     (result : RootEntry (R.setting src).toRelSetting) :
     let state := st.applyAll pre
     let a2 := { a1 with store := hostWritten a1.store (writes.zip values), history := R.history src atEnd.trace }
-    HostPartsResolved (R := R) (src := src) state info sig a1 out params →
+    HostWriteSources (R := R) (src := src) state info a1 out params →
     StoreKept R src (m :: prior) s made earlier g store events (.host fn args waits dest writes next)
       state info a1 out a2 params result atEnd := by
   intro state a2 resolve
@@ -177,14 +181,52 @@ theorem written_kept (h : DescribePremises w permits src env start received)
       ∀ x ∈ callWrites (R.setting src) info state.canon, ∃ target ps, chosenTargets state v x = [target] ∧
         rowPlaces (R.setting src) state v a1.store x.1 target x.2 = some ps := by
     intro v hv cov x hx
-    obtain ⟨e, he, region, listed, act, r, ref, canon, typed, value,
-        target, ty, p, refers, only, selected, content, type, cap, _⟩ :=
+    obtain ⟨e, he, region, listed, act, r, ref, _, typed, value,
+        target, ty, p, refers, only, selected, content, type, cap, _, _, current⟩ :=
       target_at_host h free covered led selects so row at_ five well hv cov passed
         (given v hv cov) captures arguments hx
     refine ⟨target, _, only, resolve_whole h.laws formed whole hx cov only selected content type cap ?_⟩
-    intro a here bareRow
-    exact resolve v hv cov x hx bareRow e he region listed act r ref canon typed value
-      target ty p a refers only selected content type cap here
+    intro a here bareRow indirect
+    obtain ⟨named, formalCuts⟩ := resolve v hv cov e he region listed x act r ref target only indirect
+    have locations := fun need => Returns.named_write (a := a1) h.laws well formed listed act ref
+      typed refers value only (named need)
+    have within := fun nonempty => (locations (.inl nonempty)).2
+    have locs : ∀ q ∈ heldPlaces e.held, (target.capture ≠ .plain ∨ state.formal? target.root ≠ none ∨
+        ∃ b es ks, e.held = .range b es ks) →
+        (state.writeSource (state.locationsOf target) target.root x.1).locs ≠ [] := by
+      intro q mem need empty
+      obtain ⟨d, hd, sameRoot⟩ := (locations (.inr ⟨q, mem, need⟩)).1 q mem
+      have canonX := Growing.canon_of_has well (has_of_tyOf typed)
+      have member : d ∈ (state.writeSource (state.locationsOf target) target.root x.1).locs := by
+        simp only [State.writeSource, canonX, List.mem_filter]
+        exact ⟨hd, beq_iff_eq.mpr sameRoot⟩
+      rw [empty] at member
+      cases member
+    cases formal : state.formal? target.root with
+    | none =>
+      refine Returns.whole_ordinary h.laws cov bareRow formal selected content cap here ?_ within
+      intro other q mem
+      exact locs q mem (other.elim Or.inl (fun range => .inr (.inr range)))
+    | some d =>
+      obtain ⟨rows, alive, atFormals, tracked, cuts⟩ := formalCuts d formal
+      obtain ⟨ver, rootTy, held, root, entryTy, capture, version⟩ := atFormals target.root d formal
+      obtain ⟨base, place, agreement⟩ := cov.2.2.2.1 (target.root, ver) (mem_of_lookup _ root)
+      dsimp only at agreement
+      unfold RootAgreement at agreement
+      rw [formal] at agreement
+      obtain ⟨h0, ty0, parts⟩ := Iterations.formalParts_of h.laws agreement
+      have sameCapture : h0 = held := Option.some.inj (parts.capture.symm.trans capture)
+      have sameType : ty0 = rootTy := Option.some.inj (parts.entryTy.symm.trans entryTy)
+      subst h0
+      subst ty0
+      have saved := ReferentVersions.captured h.laws cov formal root
+        (parameter_root (CallWriteApart.formed_roots formed) formal root) capture
+      obtain ⟨stored, contents, _⟩ := current d held rootTy formal saved
+        (by rw [root, Option.bind_some]; exact parts.verTy)
+      have loc : v.place target.root = some base := by rw [cov.2.1]; exact place
+      exact Returns.whole_formal (a := a1) (t := target) h.laws bareRow formal root loc capture parts.held
+        contents version tracked content cap here
+        (fun q mem => locs q mem (.inr (.inl (by rw [formal]; simp)))) within (cuts _ saved)
   have order : ∀ v, out v → CoversUnder (R.setting src) state a1 v →
       (callPlaces (R.setting src) state info v a1.store).map Prod.snd = writes :=
     fun v hv cov => (ordered_places well formed (given v hv cov) whole (one v hv cov)).trans places.symm
