@@ -54,6 +54,32 @@ theorem other_binding {s : StrandId} (reach : R.Reached m) (start : R.Arrival m)
     (fun eq => away (eq.symm.trans (ExitOthers.strand_id look))) _
     (ExitHistory.frame_ids reach live member g mem)
 
+omit [PointReading P] in
+theorem other_selection {s : StrandId} {fn j : Nat} {b : Body Ty} {a : AState Ty}
+    {G : TargetMap} {w : RowSelection Ty} {h : Holder Ty}
+    (reach : R.Reached m) (start : R.Arrival m) (live : m.ended = none)
+    (step : stepAt R.code R.env m src = some n) (goes : R.Goes m src n)
+    (look : m.strand? s = some y) (mem : g ∈ y.frames) (away : src.concerns ≠ s)
+    (point : R.nodeOf g.point = some (fn, j)) (body : R.prog[fn]? = some b)
+    (state : R.stateAt fn j = some a) (good : Joins.Holders (fun _ => True) a.holders)
+    (member : h ∈ a.holders) (valid : h.invalid = none)
+    (wit : w.Witness R.tc v g.act G m.store (R.rootTy y.frames m.store) b h) :
+    w.Witness R.tc v g.act G n.store (R.rootTy y.frames n.store) b h := by
+  have strand : y ∈ m.strands := List.mem_of_find?_eq_some look
+  have busy : y.frames ≠ [] := by intro empty; rw [empty] at mem; cases mem
+  have bindings := fun f (hf : f ∈ y.frames) => other_binding reach start live step goes look hf away
+  have types : R.rootTy y.frames n.store = R.rootTy y.frames m.store := rootTy_same bindings
+  refine Paths.keep_selection (a := a) good (ranges_at live start.agreed.agree look mem)
+    (.of_same (bindings g mem)) ?_ (fun _ _ _ r _ _ => congrFun types r) member valid wit
+  intro z hz ok r hit
+  obtain ⟨value, ts, root, targets, sel⟩ := hit
+  have named : Named R m.store g r :=
+    ⟨z.name, value, ts, root, targets, sel, fn, j, b, a, point, body, state, z, hz, ok, rfl⟩
+  obtain ⟨accessible, owned⟩ := named_at reach live look mem named
+  exact other_roots reach start step goes strand busy
+    (fun eq => away (eq.symm.trans (ExitOthers.strand_id look))) r
+    (StrandLocal.readable_of_accessible (ExitHistory.frame_ids reach live strand g mem) r accessible owned)
+
 /-- Transfer the chosen witnesses, including the selectors of every
 valid holder. The source agreement gives the frame's actual site.
 No sharing or capture judgment at the destination is needed. -/

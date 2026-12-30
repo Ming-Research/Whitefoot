@@ -52,6 +52,56 @@ theorem WaitingOn.bindings (history : WaitingOn d p ms ss start i y)
     · cases wait.mode with
       | all _ mode | one _ _ _ _ mode | guard _ mode => rw [run] at mode; contradiction
 
+private theorem Paused.types (wait : Paused d p y) (s : Store) :
+    d.R.rootTy y.frames s = d.R.rootTy d.st.frames s := by
+  obtain ⟨f, rest, frames, act, point, stack⟩ := wait.stack
+  rw [frames, stack]
+  funext r
+  cases r with
+  | binding a x =>
+    simp only [SeqRun.rootTy, stackRootTy, List.find?_cons, act]
+    split <;> simp [point]
+  | state o => simp only [SeqRun.rootTy, stackRootTy, List.findSome?_cons, act, point]
+  | _ => rfl
+
+/-- Follow an older witness at the waiting input, keeping its original
+target map. This applies equally to join waits and guard observations. -/
+theorem WaitingOn.older {h : Holder Ty} {G : TargetMap} {w : RowSelection Ty}
+    (history : WaitingOn d p ms ss start i y)
+    (past : ∀ j, start < j → j < i → d.R.Reached (ms j) ∧ d.R.Arrival (ms j) ∧
+      (ms j).ended = none ∧ d.R.Goes (ms j) (ss j) (ms (j+1)))
+    (mem : h ∈ d.input.holders) (valid : h.invalid = none)
+    (wit : w.Witness d.R.tc (d.R.val d.m d.f) d.f.act G d.store
+      (d.R.rootTy d.st.frames d.store) d.b h) :
+    w.Witness d.R.tc (d.R.val d.m d.f) d.f.act G (ms i).store
+      (d.R.rootTy y.frames (ms i).store) d.b h := by
+  induction history with
+  | enter _ _ step _ wait =>
+    rw [wait.enter_store step, wait.types]
+    exact wit
+  | @other j x prior away step _ ih =>
+    obtain ⟨lt, _, _, look, wait⟩ := prior.current
+    obtain ⟨reach, arrival, live, goes⟩ := past j lt (Nat.lt_succ_self _)
+    obtain ⟨f, rest, frames, act, point, _⟩ := wait.stack
+    have top : f ∈ x.frames := by rw [frames]; exact List.mem_cons_self
+    have pos : d.R.nodeOf f.point = some (d.fn, d.j) := by rw [point]; exact d.point
+    have good := RowEdit.prefix_good (d := d.toRowRun) List.nil_prefix
+    rw [show (d.captures []).input = d.input from (d.capturePositions []).2.2.1] at good
+    have old := ih fun k lo hi => past k lo (Nat.lt_succ_of_lt hi)
+    rw [← act] at old ⊢
+    exact other_selection reach arrival live step goes look top away pos d.body d.state
+      good.holders mem valid old
+  | retry prior _ step found wait ih =>
+    obtain ⟨_, _, _, look, paused⟩ := prior.current
+    obtain ⟨z, hit, result⟩ := paused.turn look step
+    have eq := Option.some.inj (hit.symm.trans found)
+    subst z
+    rcases result with ⟨_, frames, store⟩ | ⟨run, _⟩
+    · rw [frames, store]
+      exact ih fun k lo hi => past k lo (Nat.lt_succ_of_lt hi)
+    · cases wait.mode with
+      | all _ mode | one _ _ _ _ mode | guard _ mode => rw [run] at mode; contradiction
+
 /-- Recover the same whole-state reference at acquisition. Its declared
 type comes from the last waiting machine, before taking the step. -/
 theorem WaitingOn.acquired {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)}
@@ -116,10 +166,7 @@ theorem WaitingOn.atomic_delivery {o : ObjId} {hd : Atomic} {seen : List (Held �
     (step : stepAt d.R.code d.R.env (ms i) (ss i) = some (ms (i+1)))
     (found : (ms (i+1)).strand? d.strand = some z) (run : z.mode = .run)
     (only : d.node.evs = [.atomicBegin x place guard])
-    (original : Delivery d entry G chosen d.store (d.R.rootTy d.st.frames d.store))
-    (older : ∀ h ∈ d.input.holders, h.invalid = none → ∀ w, chosen h = some w →
-      w.Witness d.R.tc (d.R.val d.m d.f) d.f.act G (ms (i+1)).store
-        (d.R.rootTy z.frames (ms (i+1)).store) d.b h) :
+    (original : Delivery d entry G chosen d.store (d.R.rootTy d.st.frames d.store)) :
     Delivery d entry G chosen (ms (i+1)).store (d.R.rootTy z.frames (ms (i+1)).store) := by
   refine ⟨original.good, ?_⟩
   intro h mem valid
@@ -150,7 +197,32 @@ theorem WaitingOn.atomic_delivery {o : ObjId} {hd : Atomic} {seen : List (Held �
     rw [same]
     exact RowBegins.begin_witness targets stored decl ty
   · rcases AState.mem_bindStates.mp member with ⟨was, _⟩ | ⟨y, hy, rfl⟩
-    · exact older h was valid w pick
+    · have old := wait.older past was valid wit
+      obtain ⟨_, _, _, look, paused⟩ := wait.current
+      rw [turn] at step
+      change stepBy d.R.code d.R.env (ms i) d.strand = some (ms (i+1)) at step
+      have stored : (ms (i+1)).store = (ms i).store := by
+        obtain ⟨u, e, taken, eq⟩ := ConsumeKeeps.stepBy_commit step
+        obtain ⟨live, ⟨t, hit, going⟩, more⟩ := stepStrand_next_shape taken
+        have same := Option.some.inj (look.symm.trans hit)
+        subst t
+        rw [eq]
+        exact StackOrder.atomic_store (u := u) live look going more paused.empty mode taken
+      obtain ⟨dest, hit, result⟩ := paused.turn look step
+      have eq := Option.some.inj (hit.symm.trans found)
+      subst dest
+      rcases result with ⟨again, _, _⟩ | ⟨_, f, rest, frames, moved, _, _⟩
+      · cases again.mode with
+        | all _ m | one _ _ _ _ m | guard _ m => rw [run] at m; contradiction
+      · obtain ⟨g, tail, stack, _, point, _⟩ := paused.stack
+        have equal := (List.cons.inj (frames.symm.trans stack)).1
+        subst g
+        have here : d.R.nodeOf f.point = some (d.fn, d.j) := by rw [point]; exact d.point
+        obtain ⟨k, pos, _⟩ := paused.edge
+        rw [stored, moved]
+        unfold SeqRun.rootTy
+        rw [stackRootTy_point here pos, ← frames]
+        exact old
     · exact (named (List.mem_map.mpr ⟨y, hy, rfl⟩)).elim
 
 end Kernel.CaptureArrival
