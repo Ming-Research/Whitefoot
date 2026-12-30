@@ -404,6 +404,7 @@ theorem clearing_bound {w : Witness R} {permits : HostPermits} {m : Machine Sour
       (m.ended = none → EntryRecords.Preserved (EntryRecords.Survives y.id y.holding f.act) installed m) ∧
       (∀ a : ActId, a.1 = y.id → a ≠ f.act → a ≠ g.act → ∀ x,
         m.store.root? (.binding a x) = store.root? (.binding a x)) ∧
+      (∃ z ∈ installed.strands, g ∈ z.frames) ∧
       ∀ x v ts, (x, v) ∈ args → v.targets = some ts → ∃ i event,
         installed.trace[i]? = some event ∧ event.kind = .refBind (.binding g.act x) ts v.support ∧
         lastBind m.trace (.binding g.act x) = some (i, ts, v.support) := by
@@ -449,6 +450,9 @@ theorem clearing_bound {w : Witness R} {permits : HostPermits} {m : Machine Sour
   · intro a strand outside different x
     rw [copies a strand (fun eq => outside (eq.trans outgoing.symm)), bound.stored]
     exact bindArgs_other _ _ _ _ (fun _ eq => different (Root.binding.inj eq).1)
+  constructor
+  · obtain ⟨z, hz, _, _, top⟩ := witness
+    exact ⟨z, hz, by rw [top]; simp⟩
   intro x v ts mem targets
   have root : installed.store.root? (.binding g.act x) = some v := by
     rw [bound.stored]
