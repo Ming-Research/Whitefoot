@@ -55,6 +55,21 @@ def payloadRun :=
   ["if 0_u64 < x^.len {", "  let rest = &x^[0_u64..1_u64];", "  set rest^[0_u64].right = 5_u64;", "}",
   "let last = &part^[1_u64..2_u64];", "set last^[0_u64].right = 4_u64;"]) ++ crateReads))
 
+private def heldSites : List SPt :=
+  [⟨"main", [5, 1, 2, 0, 2], 0, ""⟩, ⟨"main", [5, 1, 4], 0, ""⟩]
+
+/-- Show the actual refusals independently of the other state judgments. -/
+private def heldFailures : List String :=
+  match treeOf payloadRun with
+  | none => ["no payload tree"]
+  | some tree =>
+    let sites := (payloadRejections (symOf tree) srcDerives).filterMap fun r => match r.fault with
+      | .obligation (.entails [] (.rel (.isV (.name "the base") false "Held"))) => some r.point
+      | _ => none
+    if sites.isEmpty then [] else [s!"Held refused at {repr sites}, both sites: {decide (sites = heldSites)}"]
+
+#eval expect heldFailures
+
 /-- What an accepted program does not meet. -/
 def unmet (what text : String) : List String :=
   let loops := (text.splitOn "for (").length > 1
