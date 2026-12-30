@@ -23,7 +23,7 @@ theorem Copies.start (b : Started SiteCode) : Copies.All (Machine.start b) := by
   intro g hg
   cases List.mem_singleton.mp hg
   change EmptyRefs (Code.entry b.code)
-  simp only [EmptyRefs, SourcePt.refs, b.code.entry_caller]
+  simp only [EmptyRefs, bundle, b.code.entry_caller]
 
 theorem Copies.keep {m u : Machine SourcePt} {src : StepSource}
     (here : Located R.code.code m) (old : Copies.All m) (changed : Copies.Leaves m.strands u)

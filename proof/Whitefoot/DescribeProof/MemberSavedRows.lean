@@ -12,30 +12,64 @@ namespace Kernel.DescribeProof.MemberStacks
 
 open MemberInputs RowReasons SourceJoins
 
-def EmptyRefs (q : SourcePt) : Prop := q.refs = []
+/-- Keep the unfiltered list of a run until installation. An empty list
+still distinguishes a preparation from an ordinary continuation. -/
+def bundle (q : SourcePt) : Option (List (String × Held)) :=
+  match q.caller with
+  | some (.launch none refs _) => some refs
+  | some (.launch (some _) _ _) => some q.refs
+  | _ => none
 
-def Saves (s : Store) (a : ActId) (ctl : Control SourcePt) : Prop :=
-  ctl.Settled EmptyRefs ∨ ∃ q, ctl = .goto q ∧ Saved s (homeIn q.inside a) q.refs
+def EmptyRefs (q : SourcePt) : Prop := bundle q = none
+
+def Recorded (c : SiteCode) (q : SourcePt) : Prop :=
+  ∀ refs inside, q.caller = some (.launch none refs inside) →
+    ∀ site, c.siteAt q = some site → ∀ fn, c.base.source.fn? site.fn = some fn →
+      refs.map Prod.fst = usedRefs fn site.positions
+
+theorem EmptyRefs.recorded {q : SourcePt} (h : EmptyRefs q) (c : SiteCode) : Recorded c q := by
+  intro refs inside role
+  simp [EmptyRefs, bundle, role] at h
+
+theorem bundle_filtered (q : SourcePt) : q.refs ⊆ (bundle q).getD [] := by
+  intro x hx
+  unfold bundle
+  cases role : q.caller with
+  | none => simp [SourcePt.refs, role] at hx
+  | some who =>
+    cases who with
+    | member | call => simp [SourcePt.refs, role] at hx
+    | launch bounds refs inside =>
+      cases bounds with
+      | some => exact hx
+      | none =>
+        unfold SourcePt.refs at hx
+        rw [role] at hx
+        exact (List.mem_filter.mp hx).1
+
+def Saves (code : SiteCode) (s : Store) (a : ActId) (ctl : Control SourcePt) : Prop :=
+  ctl.Settled EmptyRefs ∨ ∃ q, ctl = .goto q ∧ Recorded code q ∧
+    Saved s (homeIn q.inside a) ((bundle q).getD [])
 
 variable {pt : SourcePt} {c : SiteCode} {a : ActId} {r : StrandReach} {t u : Store}
   {es : List RowEvent} {ctl : Control SourcePt}
 
 private theorem emptyNext (w : MemberAt) (plain : pt.caller = none) : EmptyRefs (w.next pt) := by
-  unfold EmptyRefs MemberAt.next
+  unfold EmptyRefs bundle MemberAt.next
   rw [plain]
   split <;> rfl
 
 private theorem emptyBack (inside : Option MemberAt) (plain : pt.caller = none) :
     EmptyRefs (backTo inside pt) := by
   cases inside with
-  | none => simp [EmptyRefs, backTo, SourcePt.refs, plain]
+  | none => simp [EmptyRefs, backTo, bundle, plain]
   | some w => exact emptyNext w plain
 
 private theorem movedEmpty (w : MemberAt) (a : ActId) (d : Control SourcePt)
     (h : d.Settled (fun q => q.caller = none)) : (w.control a d).Settled EmptyRefs := by
   have free : ∀ q : SourcePt, q.caller = none → EmptyRefs q := by
     intro q eq
-    simp [EmptyRefs, SourcePt.refs, eq]
+    simp [EmptyRefs, bundle, eq]
   cases d <;> simp only [MemberAt.control, Control.Settled] at h ⊢
   case atomicBegin _ header _ =>
     obtain ⟨⟨words, tests⟩, after⟩ := h
@@ -59,10 +93,10 @@ private theorem movedEmpty (w : MemberAt) (a : ActId) (d : Control SourcePt)
     | exact ⟨free _ h.1, emptyNext w h.2⟩
     | exact ⟨h.1, emptyNext w h.2⟩
 
-private theorem headerSaves {fn : SourceFn} {inside : Option MemberAt}
+private theorem headerSaves {code : SiteCode} {fn : SourceFn} {inside : Option MemberAt}
     (plain : r.redirect = []) (bare : pt.caller = none)
     (ran : execRow r (Loop.withinFrame inside a (loopHeaderRow fn pt a)) t [] = .ok u es ctl) :
-    Saves u a ctl := by
+    Saves code u a ctl := by
   unfold loopHeaderRow at ran
   split at ran
   · cases inside <;> cases ran
@@ -77,33 +111,51 @@ private theorem headerSaves {fn : SourceFn} {inside : Option MemberAt}
       obtain ⟨rfl, refs, rfl, _, values⟩ := Loop.prepared (k := fun refs =>
         backTo inside {pt with phase := loopLaunchPhase, caller := some (.launch (some (lo, hi)) refs none)}) last
       rw [plain] at values
-      refine .inr ⟨_, rfl, backSaved (inside := inside) (a := a) (refs := refs)
-        (bounds := some (lo, hi)) ?_ {pt with phase := loopLaunchPhase}⟩
-      exact fun x hx => (values x hx).resolve_left List.not_mem_nil
+      have saved : Saved u (homeIn inside a) refs :=
+        fun x hx => (values x hx).resolve_left List.not_mem_nil
+      have filtered := backSaved (inside := inside) (a := a) (bounds := some (lo, hi))
+        saved {pt with phase := loopLaunchPhase}
+      refine .inr ⟨_, rfl, ?_, ?_⟩
+      · intro rs w role
+        cases inside with
+        | none => cases role
+        | some w =>
+          simp only [backTo, MemberAt.next] at role
+          split at role <;> cases role
+      · let q := backTo inside {pt with phase := loopLaunchPhase, caller := some (.launch (some (lo, hi)) refs none)}
+        have eq : (bundle q).getD [] = q.refs := by
+          unfold q
+          cases inside with
+          | none => rfl
+          | some w =>
+            simp only [backTo, MemberAt.next]
+            split <;> rfl
+        rw [eq]
+        exact filtered
     · rw [Loop.gotoIn] at last
       simp only [execRow] at last
       cases last
       exact .inl (emptyBack inside (pt := {pt with phase := leavePhase 1}) bare)
   · cases inside <;> cases last
 
-private theorem plainSaves {inside : Option MemberAt} (texts : ReaderTexts c.base.params c.base.source)
+private theorem plainSaves {code : SiteCode} {inside : Option MemberAt} (texts : ReaderTexts c.base.params c.base.source)
     (bare : pt.caller = none)
     (stands : ∀ f pi s, c.base.source.fn? pt.fn = some f → posInfo f pt.pos = some pi →
       (s = pi.stmt ∨ ∃ m, partMove? pi.scope pi.stmt = some m ∧ s = m.stmt) →
         RowStands c.base.params c.base.source f pt s)
     (plain : r.redirect = [])
     (ran : execRow r (Loop.withinFrame inside a (c.plainRow pt a)) t [] = .ok u es ctl) :
-    Saves u a ctl := by
+    Saves code u a ctl := by
   let K := Control.Settled (fun q : SourcePt => q.caller = none)
   have ordinary : ∀ row, RowEnds K RowFine row →
-      execRow r (Loop.withinFrame inside a row) t [] = .ok u es ctl → Saves u a ctl := by
+      execRow r (Loop.withinFrame inside a row) t [] = .ok u es ctl → Saves code u a ctl := by
     intro row ends run
     left
     cases inside with
     | none =>
       have empty : ∀ q : SourcePt, q.caller = none → EmptyRefs q := by
         intro q eq
-        simp [EmptyRefs, SourcePt.refs, eq]
+        simp [EmptyRefs, bundle, eq]
       have h := ends.exec run
       cases ctl <;> simp only [K, Control.Settled] at h ⊢
       case overlap => exact ⟨fun e he => empty _ (h.1 e he), empty _ h.2⟩
@@ -136,21 +188,57 @@ private theorem plainSaves {inside : Option MemberAt} (texts : ReaderTexts c.bas
       | split
   · exact ordinary _ source ran
 
-private theorem siteSaves {site : SourceSite} {prm : RowParams} {src : Source}
+/-- When the site is found inside a member, the region test already
+succeeds for every run starting at this same position. -/
+private theorem sameSite {site : SourceSite} (good : c.Good pt)
+    (at_ : c.siteAt pt = some site) (form : site.form = .run) (refs : List (String × Held)) :
+    c.siteAt {pt with caller := some (.launch none refs pt.inside)} = some site := by
+  have strict := run_strict at_ good form
+  have listed := List.find?_some at_
+  rw [← at_]
+  unfold SiteCode.siteAt
+  congr 1
+  funext z
+  cases role : pt.caller with
+  | none => cases z.form <;> rfl
+  | some r =>
+    cases r with
+    | call => simp [form, role] at listed
+    | launch bounds _ _ =>
+      cases bounds with
+      | none => cases z.form <;> rfl
+      | some => simp [form, role] at listed
+    | member w =>
+      have ne := strict w (by simp [SourcePt.inside, role])
+      by_cases same : z.first = pt.pos
+      · cases z.form <;> simp [same, ne]
+      · simp [same]
+
+private theorem siteSaves {site : SourceSite} (good : c.Good pt) (at_ : c.siteAt pt = some site)
     (plain : r.redirect = [])
-    (ran : execRow r (siteRow prm src site pt a) t [] = .ok u es ctl) : Saves u a ctl := by
+    (ran : execRow r (siteRow c.base.params c.base.source site pt a) t [] = .ok u es ctl) :
+    Saves c u a ctl := by
   unfold siteRow at ran
   split at ran
   · cases ran
+  rename_i fn body
   split at ran
-  · split at ran
+  · rename_i form
+    split at ran
     rotate_left
-    · obtain ⟨rfl, refs, rfl, _, values⟩ := Loop.prepared
+    · obtain ⟨rfl, refs, rfl, names, values⟩ := Loop.prepared
         (k := fun refs => {pt with caller := some (.launch none refs pt.inside)}) ran
       rw [plain] at values
       have saved : Saved u (homeIn pt.inside a) refs :=
         fun x hx => (values x hx).resolve_left List.not_mem_nil
-      exact .inr ⟨_, rfl, saved.launch pt none pt.inside⟩
+      refine .inr ⟨_, rfl, ?_, saved⟩
+      intro rs w role z hit f found
+      rw [sameSite good at_ form refs] at hit
+      cases hit
+      rw [body] at found
+      cases found
+      cases role
+      exact names
     split at ran
     · cases ran
     rename_i ms ok
@@ -180,12 +268,12 @@ theorem saves {b : Started SiteCode} {ty : SourceTyping}
     (texts : ReaderTexts b.code.base.params b.code.base.source)
     (once : ty.SettlesAsRows b.code.base.params b.code.base.source)
     (good : b.code.Good pt) (plain : r.redirect = [])
-    (ran : execRow r (Code.rowAt b pt a) t [] = .ok u es ctl) : Saves u a ctl := by
+    (ran : execRow r (Code.rowAt b pt a) t [] = .ok u es ctl) : Saves b.code u a ctl := by
   change execRow r (b.code.rowAt pt a) t [] = _ at ran
   cases site : b.code.siteAt pt with
   | some s =>
     simp only [SiteCode.rowAt, site] at ran
-    exact siteSaves plain ran
+    exact siteSaves good site plain ran
   | none =>
     cases role : pt.caller with
     | none =>
@@ -197,7 +285,7 @@ theorem saves {b : Started SiteCode} {ty : SourceTyping}
       | call =>
         rcases call_row accepts texts once good role ran with rfl | ⟨_, _, _, rfl, bare, _⟩
         · exact .inl True.intro
-        · exact .inl ⟨by simp [EmptyRefs, SourcePt.refs, bare], rfl⟩
+        · exact .inl ⟨by simp [EmptyRefs, bundle, bare], rfl⟩
       | launch => simp [SiteCode.Good, role, site] at good
       | member w =>
         have placed := good.placed

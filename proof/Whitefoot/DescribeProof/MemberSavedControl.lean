@@ -21,7 +21,7 @@ structure Clean (x : Strand SourcePt) : Prop where
 
 def Carries (t : Store) (x : Strand SourcePt) : Prop :=
   Clean x ∨ x.mode = .run ∧ x.pending = [] ∧ ∃ f fs, x.frames = f :: fs ∧ Clear fs ∧
-    Saved t (homeIn f.point.inside f.act) f.point.refs
+    Saved t (homeIn f.point.inside f.act) ((bundle f.point).getD [])
 
 def Leaves (xs : List (Strand SourcePt)) (n : Machine SourcePt) : Prop :=
   ∀ y ∈ n.strands, y ∈ xs ∨ Carries n.store y
@@ -93,10 +93,10 @@ private theorem launched {ms : List (SourcePt × List (String × Held))} {cells 
 private theorem dropStrands (m : Machine SourcePt) (s : StrandId) (ks : List EvKind) (act : ActId) :
     ((m.emit s ks).dropActivation act).strands = m.strands := Machine.emit_strands m s ks
 
-theorem control (step : applyControl env m x f fs ctl accs eff = .next n e)
+theorem control {code : SiteCode} (step : applyControl env m x f fs ctl accs eff = .next n e)
     (run : x.mode = .run) (head : x.frames = f :: fs) (pend : x.pending = []) (rest : Clear fs)
-    (saved : Saves m.store f.act ctl) (none_ : NoneTaken n) : Leaves m.strands n := by
-  rcases saved with good | ⟨q, rfl, values⟩
+    (saved : Saves code m.store f.act ctl) (none_ : NoneTaken n) : Leaves m.strands n := by
+  rcases saved with good | ⟨q, rfl, _, values⟩
   case inr =>
     simp only [applyControl] at step
     cases step

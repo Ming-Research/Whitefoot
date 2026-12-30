@@ -27,9 +27,9 @@ theorem Carries.waits {t : Store} (h : Carries t x) : x.mode.Settled EmptyRefs :
   · rw [mode]
     trivial
 
-theorem Carries.saved {t : Store} {g : Frame SourcePt} {gs : List (Frame SourcePt)}
+theorem Carries.raw {t : Store} {g : Frame SourcePt} {gs : List (Frame SourcePt)}
     (h : Carries t x) (run : x.mode = .run) (fr : x.frames = g :: gs) :
-    Saved t (homeIn g.point.inside g.act) g.point.refs := by
+    Saved t (homeIn g.point.inside g.act) ((bundle g.point).getD []) := by
   rcases h with c | ⟨_, _, _, _, head, _, values⟩
   · have nil := c.running run g (by rw [fr]; exact List.mem_cons_self)
     unfold EmptyRefs at nil
@@ -37,6 +37,11 @@ theorem Carries.saved {t : Store} {g : Frame SourcePt} {gs : List (Frame SourceP
     exact fun _ mem => by cases mem
   · cases (List.cons.inj (fr.symm.trans head)).1
     exact values
+
+theorem Carries.saved {t : Store} {g : Frame SourcePt} {gs : List (Frame SourcePt)}
+    (h : Carries t x) (run : x.mode = .run) (fr : x.frames = g :: gs) :
+    Saved t (homeIn g.point.inside g.act) g.point.refs :=
+  fun z hz => h.raw run fr z (bundle_filtered g.point hz)
 
 private theorem pending {p : Pending} (good : Clean x) (h : pendingStep m x p = .next n e) :
     Leaves m.strands n := by
@@ -102,7 +107,7 @@ private theorem strand (accepts : sourceRejections b.code.base.params b.code.bas
         · cases h
         · rename_i t evs ctl row
           have values := saves (b := b) accepts texts once good (here.straight st mem) row
-          have left := control h rfl fr rfl tail (by
+          have left := control (code := b.code) h rfl fr rfl tail (by
             rw [Machine.noteClaims_store, Machine.emit_store]
             exact values) none_
           rw [Machine.noteClaims_strands, Machine.emit_strands] at left
