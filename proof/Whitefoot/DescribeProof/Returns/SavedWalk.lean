@@ -75,22 +75,23 @@ theorem first_walk_room (laws : StateLaws σ) (live : ReferentThere σ before ty
     rw [eq, List.dropLast_concat, List.getLast?_concat, parent]
     exact decide_eq_true bound
 
-/-- The layout words are protected from edits. For the length we
-can instead show that both lengths admit the frozen offset. -/
-def SavedSlotWords (σ : StateSetting) (D : Place → Prop) (p : Place)
+/-- For the length only the admission of the frozen offset matters.
+All other layout words need protection from edits. -/
+def SavedSlotWords (σ : StateSetting) (before after : Store) (D : Place → Prop) (p : Place)
     (ty : σ.Ty) (a b : Owned) (r : Path) : Prop :=
   ∀ (u : Path) (el : σ.Ty) (c d : Owned) (z : Int) (k : Nat),
     TypeLeads σ (tagsIn a) ty u el → a.at? u = some c → b.at? u = some d →
     (σ.element el).isSome = true → σ.slot el c z = some k → (u ++ σ.toRelSetting.slotPath el k) <+: r →
-    let free := fun word => ∀ edit, D edit → edit.overlaps (p.below (u ++ word)) = false
-    (∀ word ∈ σ.layoutSupport el c (.slot z), free word) ∧
-      ((∀ word, σ.measurePath el c "len" = some word → free word) ∨
-        ∃ n m, σ.measure el "len" c = some n ∧ σ.measure el "len" d = some m ∧ z < n ∧ z < m)
+    ∀ word ∈ layoutPaths σ el c (.slot z), ∀ edit, D edit →
+      edit.overlaps (p.below (u ++ word)) = true →
+      σ.measurePath el c "len" = some word ∧
+      lengthAdmits (ownedAt before (p.below (u ++ word))) z =
+        lengthAdmits (ownedAt after (p.below (u ++ word))) z
 
 theorem saved_slots {Z : Root → Prop} {D : Place → Prop} {p : Place} {a b : Owned} {r : Path}
     (laws : StateLaws σ) (kept : CallProof.KeptOutside Z D before after) (root : Z p.root)
     (here : ownedAt before p = some a) (there : ownedAt after p = some b)
-    (heads : HeadsAbove a b r) (words : SavedSlotWords σ D p ty a b r) :
+    (heads : HeadsAbove a b r) (words : SavedSlotWords σ before after D p ty a b r) :
     SlotsAbove σ ty a b r := by
   intro u el c d z k leads left right element selected pre
   have strict : u ≠ r := by
@@ -103,26 +104,20 @@ theorem saved_slots {Z : Root → Prop} {D : Place → Prop} {p : Place} {a b : 
   obtain ⟨d', at_, tag, count⟩ := headIn_some same left
   have eq := Option.some.inj (at_.symm.trans right)
   subst d'
-  have word_eq (word : Path)
-      (free : ∀ edit, D edit → edit.overlaps (p.below (u ++ word)) = false) :
-      c.at? word = d.at? word := by
-    have stable : ownedAt before (p.below (u ++ word)) = ownedAt after (p.below (u ++ word)) := by
-      unfold ownedAt
-      rw [kept.apart (q := p.below (u ++ word)) root free]
-    unfold Place.below at stable
-    rwa [ownedAt_suffix, ownedAt_suffix, here, there, Option.bind_some, Option.bind_some,
-      rel_at?_append, rel_at?_append, left, right, Option.bind_some, Option.bind_some] at stable
-  obtain ⟨support, length⟩ := words u el c d z k leads left right element selected pre
+  have protected := words u el c d z k leads left right element selected pre
   suffices fixed : σ.slot el c z = σ.slot el d z from fixed.symm.trans selected
-  rcases length with fixed | ⟨n, m, old, new, low, high⟩
-  · refine (laws.layout_stable el c d (.slot z) tag.symm count.symm ?_).2
-    intro word mem
-    apply word_eq
-    rcases List.mem_append.mp mem with len | layout
-    · exact fixed word (Option.mem_toList.mp len)
-    · exact support word layout
-  · exact laws.slot_within_both el c d z n m tag.symm count.symm
-      (fun word mem => word_eq word (support word mem)) old new low high
+  refine (laws.slot_admitted el c d z tag.symm count.symm ?_ ?_).2
+  · intro word len
+    have mem : word ∈ layoutPaths σ el c (.slot z) := by
+      unfold layoutPaths
+      dsimp only
+      rw [len]
+      exact List.mem_append_left _ List.mem_cons_self
+    exact saved_admission kept root here there left right (fun edit hd hit =>
+      (protected word mem edit hd hit).2)
+  · intro word mem other
+    exact saved_word kept root here there left right fun edit hd =>
+      Bool.eq_false_iff.mpr fun hit => other (protected word mem edit hd hit).1
 
 /-- Recover the route using only strict ancestors. The last step can
 end at a vacant part. The slot premise concerns each actual offset,
@@ -133,7 +128,7 @@ theorem saved_walk_of_edits {Z : Root → Prop} {D : Place → Prop}
     (words : ∀ p el tp tail a b r, WalkStart σ idx ty h path p el tail →
       ownedAt before p = some a → ownedAt after p = some b →
       walkPath σ idx a el tail = some (r, tp) → dest = p.below r → tail ≠ [] →
-      SavedSlotWords σ D p el a b r)
+      SavedSlotWords σ before after D p el a b r)
     (laws : StateLaws σ) (live : ReferentThere σ before ty h) :
     SavedWalk σ before after idx ty h path dest := by
   intro p el tp tail a r start here walk eq nonempty
