@@ -308,6 +308,15 @@ theorem keepsNames_addMapped (st : State σ) (id : String) (s : Stated) (m : Rea
   · exact keepsNames_addRead _ _ _ _ _ _
   · exact .refl st
 
+theorem keepsNames_addWritten (t st batch : State σ) (info : CallInfo σ)
+    (id : String) (body : Stated) (m : ReadMap) (tag : Option String) :
+    KeepsNames t (t.addWritten st batch info id body m tag) := by
+  unfold State.addWritten
+  split
+  · unfold State.publishFact State.addFact
+    split <;> exact ⟨fun _ h => h, fun _ _ => rfl⟩
+  · exact keepsNames_addMapped _ _ _ _ _ _
+
 /-! ## The reads of measures, and a local invariant -/
 
 theorem keepsNames_measuresRead : ∀ (n : Nat) (todo : List (String × String)) (st : State σ),
@@ -505,7 +514,7 @@ theorem keepsNames_call (st : State σ) (info : CallInfo σ) : KeepsNames st (ca
   refine (keepsNames_callReadMap st info).trans (KeepsNames.trans (keepsNames_foldl (fun s a => ?_) _ _)
     (keepsNames_foldl (fun s a => ?_) _ _))
   · obtain ⟨e, k⟩ := a
-    exact keepsNames_addMapped _ _ _ _ _ _
+    exact keepsNames_addWritten _ _ _ _ _ _ _ _
   · obtain ⟨c, k⟩ := a
     exact keepsNames_addMapped _ _ _ _ _ _
 

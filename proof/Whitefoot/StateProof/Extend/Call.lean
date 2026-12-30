@@ -357,6 +357,16 @@ theorem callReadMap_inv (hl : StateLaws σ) {st : State σ} (w : WF st) {info : 
 
 /-! ## The statement -/
 
+theorem addWritten_wf {t : State σ} (w : WF t) (st batch : State σ) (info : CallInfo σ)
+    (id : String) (body : Stated) (m : ReadMap) (tag : Option String) :
+    FactsWF t (t.addWritten st batch info id body m tag) := by
+  unfold State.addWritten
+  split
+  · next d found =>
+    obtain ⟨_, _, reads, scoped, stable, source⟩ := checkedExit_some found
+    exact publishFact_wf w ⟨reads, scoped, rfl, stable, source⟩
+  · exact addMapped_wf w _ _ _ _ _ (Or.inr rfl)
+
 /-- The promises of the callee only add facts to the state that has the
 result. -/
 theorem callFacts_quiet (hl : StateLaws σ) {st : State σ} (w : WF st) {info : CallInfo σ}
@@ -367,15 +377,15 @@ theorem callFacts_quiet (hl : StateLaws σ) {st : State σ} (w : WF st) {info : 
   obtain ⟨T, m⟩ := r
   dsimp only at h ⊢
   have h1 := factsWF_foldl h.2 info.contract.ensures.zipIdx
-    (g := fun (st : State σ) ((e, k) : Ensures × Nat) =>
+    (g := fun (t : State σ) ((e, k) : Ensures × Nat) =>
       let (body, tag) := e.atResult info.contract.result
-      st.addMapped s!"{info.site} postcondition {k}" body m .call (tag.map fun v => (info.result, v)))
+      t.addWritten st T info s!"{info.site} postcondition {k}" body m tag)
     fun s _ ws a _ => by
       obtain ⟨e, k⟩ := a
       dsimp only
       generalize e.atResult info.contract.result = q
       obtain ⟨body, tag⟩ := q
-      exact addMapped_wf ws _ _ _ _ _ (Or.inr rfl)
+      exact addWritten_wf ws _ _ _ _ _ _ _
   exact h1.quiet.trans (factsWF_foldl h1.2 _ fun s _ ws a _ => by
     obtain ⟨c, k⟩ := a
     exact addMapped_wf ws _ _ _ _ none (Or.inl rfl)).quiet

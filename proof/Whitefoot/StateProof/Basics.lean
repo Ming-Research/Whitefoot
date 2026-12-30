@@ -4731,6 +4731,33 @@ theorem addMapped_nodes_eq (st : State σ) (id : String) (s : Stated) (m : ReadM
   | none => rfl
   | some body => exact addRead_nodes_eq st id [] body src route
 
+theorem checkedExit_some {t st batch : State σ} {info : CallInfo σ} {id : String}
+    {body : Stated} {m : ReadMap} {tag : Option String} {d : BackExit}
+    (h : t.checkedExit st batch info id body m tag = some d) :
+    tag = none ∧ (∃ mapped, body.checkedValues σ m [] = some mapped ∧
+      BackExit.atReturn st batch info m body mapped = some d) ∧
+    t.readsValues d.lengthClause = true ∧ d.lengthClause.scoped = true ∧
+    d.lengthClause.stable = true ∧ t.factSourceOk (d.fact id []) = true := by
+  unfold State.checkedExit at h
+  obtain ⟨_, route, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨mapped, checked, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨x, found, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨_, ok, h⟩ := Option.bind_eq_some_iff.mp h
+  have eq : x = d := Option.some.inj h
+  subst x
+  have valid := of_guard_some ok
+  simp only [Bool.and_eq_true] at valid
+  exact ⟨of_guard_some route, ⟨mapped, checked, found⟩, valid.1.1.1, valid.1.1.2, valid.1.2, valid.2⟩
+
+theorem addWritten_nodes (t st batch : State σ) (info : CallInfo σ) (id : String)
+    (body : Stated) (m : ReadMap) (tag : Option String) :
+    (t.addWritten st batch info id body m tag).nodes = t.nodes := by
+  unfold State.addWritten
+  split
+  · unfold State.publishFact State.addFact
+    split <;> rfl
+  · exact addMapped_nodes_eq _ _ _ _ _ _
+
 theorem coversUnder_publishFact {st : State σ} {a : ArrivalAt σ} {v : SValuation} {f : Fact}
     (hc : CoversUnder σ st a v) (hnew : NewFactHolds σ st a v f) :
     CoversUnder σ (st.publishFact f) a v := by

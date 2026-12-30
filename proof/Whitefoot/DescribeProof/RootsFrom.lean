@@ -553,15 +553,15 @@ theorem call_from (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = tr
   obtain ⟨T, m⟩ := r
   dsimp only at h read ⊢
   have h1 := factsWF_foldl h.2 info.contract.ensures.zipIdx
-    (g := fun (st : State σ) ((e, k) : Ensures × Nat) =>
+    (g := fun (t : State σ) ((e, k) : Ensures × Nat) =>
       let (body, tag) := e.atResult info.contract.result
-      st.addMapped s!"{info.site} postcondition {k}" body m .call (tag.map fun v => (info.result, v)))
+      t.addWritten st T info s!"{info.site} postcondition {k}" body m tag)
     fun s _ ws a _ => by
       obtain ⟨e, k⟩ := a
       dsimp only
       generalize e.atResult info.contract.result = q
       obtain ⟨body, tag⟩ := q
-      exact addMapped_wf ws _ _ _ _ _ (Or.inr rfl)
+      exact addWritten_wf ws _ _ _ _ _ _ _
   exact (read.trans (from_quiet h1.1.quiet)).trans (from_quiet (factsWF_foldl h1.2 _ fun s _ ws a _ => by
     obtain ⟨c, k⟩ := a
     exact addMapped_wf ws _ _ _ _ none (Or.inl rfl)).1.quiet)

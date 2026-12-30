@@ -302,6 +302,23 @@ def BackExit.atReturn {σ : StateSetting} (st s : State σ) (info : CallInfo σ)
   guard ((s.tyOf info.result).any (σ.sameTy info.resultTy))
   return d
 
+/-- Select only a written, unrouted occurrence. Retain the same checks
+on inserting a read as addMapped, including the original identifier. -/
+def State.checkedExit {σ : StateSetting} (t before batch : State σ) (info : CallInfo σ)
+    (id : String) (body : Stated) (m : ReadMap) (tag : Option String) : Option BackExit := do
+  guard (tag = none)
+  let mapped ← body.checkedValues σ m []
+  let d ← BackExit.atReturn before batch info m body mapped
+  guard (t.readsValues d.lengthClause && d.lengthClause.scoped && d.lengthClause.stable &&
+    t.factSourceOk (d.fact id []))
+  return d
+
+def State.addWritten {σ : StateSetting} (t before batch : State σ) (info : CallInfo σ)
+    (id : String) (body : Stated) (m : ReadMap) (tag : Option String) : State σ :=
+  match t.checkedExit before batch info id body m tag with
+  | some d => t.publishFact (d.fact id [])
+  | none => t.addMapped id body m .call (tag.map fun v => (info.result, v))
+
 -- spec CALL-6 79cae568936784f8
 -- spec CALL-6 cf24398f5de6bfe1
 -- spec STATE-2 a278b4f9cdff27b9
@@ -319,10 +336,10 @@ then each type invariant REL-3 gives as a postcondition, read as one over
 the result or the referent its binder names. Multiple ordinary header
 paths use a private observation of the selected argument. -/
 def callContinuation (σ : StateSetting) (st : State σ) (info : CallInfo σ) : State σ :=
-  let (st, m) := callReadMap σ st info
-  let st := info.contract.ensures.zipIdx.foldl (fun (st : State σ) (e, k) =>
+  let (batch, m) := callReadMap σ st info
+  let st := info.contract.ensures.zipIdx.foldl (fun (t : State σ) (e, k) =>
     let (body, tag) := e.atResult info.contract.result
-    st.addMapped s!"{info.site} postcondition {k}" body m .call (tag.map fun v => (info.result, v))) st
+    t.addWritten st batch info s!"{info.site} postcondition {k}" body m tag) batch
   info.carriedPosts.zipIdx.foldl (fun (st : State σ) (s, k) =>
     st.addMapped s!"{info.site} invariant {k}" s m .call) st
 

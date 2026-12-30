@@ -679,7 +679,7 @@ theorem stores_call (st : State σ) (info : CallInfo σ) : Stores A st (callCont
   refine (stores_callReadMap st info).trans (Stores.trans (stores_foldl _ _ fun s a _ => ?_)
     (stores_foldl _ _ fun s a _ => ?_))
   · obtain ⟨e, k⟩ := a
-    exact stores_addMapped _ _ _ _ _ _
+    exact stores_same (addWritten_nodes _ _ _ _ _ _ _ _)
   · obtain ⟨c, k⟩ := a
     exact stores_addMapped _ _ _ _ _ _
 

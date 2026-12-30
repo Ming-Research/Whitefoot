@@ -105,12 +105,22 @@ theorem newFactHolds_back {s s0 : State σ} {a : ArrivalAt σ} {w : SValuation}
     rw [evalAll_of_nodes w hn, types, read]
     rfl
 
+/-- At the original returned frame a selected written equation retains
+its mapped reading. The invariant fold has no protected occurrences. -/
+def CheckedReturns (st batch : State σ) (info : CallInfo σ) (m : ReadMap)
+    (a : ArrivalAt σ) (w : SValuation) : Prop :=
+  ∀ body, (body, none) ∈ info.returnClauses → ∀ mapped d,
+    BackExit.atReturn st batch info m body mapped = some d →
+    Holds σ.toRelSetting (frameOf σ batch (evalAll σ w batch) a.entry a.store a.history) mapped →
+    mapped = d.lengthClause ∧ ∃ z, d.read σ (contentIn (evalAll σ w batch)) batch.tyOf = some z
+
 /-- The continuation covers an arrival the state of its reads covers,
 where each postcondition it adds, read over that state's values, holds in
 the frame of those values whenever its route does, and so does each type
 invariant REL-3 gives as a postcondition. -/
 theorem coversUnder_callContinuation {st : State σ} {info : CallInfo σ} {a : ArrivalAt σ}
     {w : SValuation} (hc : CoversUnder σ (callReadMap σ st info).1 a w)
+    (checks : CheckedReturns st (callReadMap σ st info).1 info (callReadMap σ st info).2 a w)
     (hpost : ∀ e ∈ info.contract.ensures, ∀ body,
       (e.atResult info.contract.result).1.checkedValues σ (callReadMap σ st info).2
           (((e.atResult info.contract.result).2.map fun v => (info.result, v)).toList.map Prod.fst) =
@@ -129,8 +139,8 @@ theorem coversUnder_callContinuation {st : State σ} {info : CallInfo σ} {a : A
   unfold callContinuation
   cases hrm : callReadMap σ st info with
   | mk s0 m =>
-    rw [hrm] at hc hpost hinv
-    dsimp only at hc hpost hinv ⊢
+    rw [hrm] at hc checks hpost hinv
+    dsimp only at hc checks hpost hinv ⊢
     refine coversUnder_foldl s0 _ _ ?_ _ (coversUnder_foldl s0 _ _ ?_ s0 ⟨rfl, hc⟩)
     · intro s x hx h
       obtain ⟨hn, hcs⟩ := h
@@ -147,8 +157,19 @@ theorem coversUnder_callContinuation {st : State σ} {info : CallInfo σ} {a : A
       | mk body tag =>
         rw [hat] at hp
         dsimp only at hp
-        exact ⟨(addMapped_nodes_eq _ _ _ _ _ _).trans hn,
-          coversUnder_addMapped hcs fun b hb => newFactHolds_call hn (hp b hb)⟩
+        refine ⟨(addWritten_nodes _ _ _ _ _ _ _ _).trans hn, ?_⟩
+        unfold State.addWritten
+        split
+        · next d found =>
+          obtain ⟨rfl, ⟨mapped, checked, link⟩, _⟩ := checkedExit_some found
+          have mem : (body, none) ∈ info.returnClauses := by
+            rw [← hat]
+            exact List.mem_append_left _ (List.mem_map_of_mem (mem_of_mem_zipIdx hx))
+          have holds := hp mapped checked (by trivial)
+          obtain ⟨eq, z, read⟩ := checks body mem mapped d link holds
+          rw [eq] at holds
+          exact coversUnder_publishFact hcs (newFactHolds_back hn read holds _)
+        · exact coversUnder_addMapped hcs fun b hb => newFactHolds_call hn (hp b hb)
 
 /-! ## The assembly
 
@@ -263,6 +284,7 @@ theorem continuation_at (hmap : ReadMapMeans) {st : State σ} {info : CallInfo �
     (hpost : PostconditionsAtReturn σ info (returnFrame σ params result a.store a'.store a'.history))
     (hinv : InvariantsAtReturn σ info (returnFrame σ params result a.store a'.store a'.history))
     (hc' : CoversUnder σ (callReadMap σ st info).1 a' w')
+    (checks : CheckedReturns st (callReadMap σ st info).1 info (callReadMap σ st info).2 a' w')
     (lookup : let s := (callReadMap σ st info).1
               let g := frameOf σ s (evalAll σ w' s) a'.entry a'.store a'.history
               ∃ e, g.lookup info.result = some e ∧ e.held = result.held ∧ e.ty = result.ty)
@@ -324,7 +346,7 @@ theorem continuation_at (hmap : ReadMapMeans) {st : State σ} {info : CallInfo �
     exact (hmap σ info.returnCtx .postcondition _ s body _ _ _ hl (mapSource_of_mem_carriedPosts hclauses hs) hb
       (hag _ (List.mem_append_right _ (List.mem_map_of_mem (f := fun s => (s, none)) hs))
         (fun _ hv => by cases hv) _ body hb)).1 (hinv s hs)
-  exact coversUnder_callContinuation hc' hP hI
+  exact coversUnder_callContinuation hc' checks hP hI
 
 end StateProof
 end Kernel

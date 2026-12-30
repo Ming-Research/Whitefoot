@@ -521,7 +521,15 @@ theorem reads_wf (ht : TransfersExtend) (hl : StateLaws σ) {st : State σ} {inf
         obtain ⟨e, k⟩ := x
         dsimp only
         cases e.atResult info.contract.result with
-        | mk b tag => exact factsOnly_addMapped h _ _ _ _ _
+        | mk b tag =>
+          unfold State.addWritten
+          split
+          · obtain ⟨F, rfl, hF⟩ := h
+            unfold State.publishFact State.addFact
+            split
+            · exact ⟨F, rfl, hF⟩
+            · exact ⟨_, rfl, fun f hf => List.mem_append_left _ (hF f hf)⟩
+          · exact factsOnly_addMapped h _ _ _ _ _
   obtain ⟨F, he, hF⟩ := h
   rw [he] at hc
   exact wf_fewer hc hF

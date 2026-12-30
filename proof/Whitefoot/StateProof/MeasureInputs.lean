@@ -564,8 +564,26 @@ theorem call_batches {st : State σ} {info : CallInfo σ} {a' : ArrivalAt σ}
   obtain ⟨w, batch, versions, selected, sub, facts, reads, old, value, own, lookup, agrees⟩ :=
     CallReads.returned_reads transfersExtend tableReads σ st info a a' v before params result
       laws wf formed covered returned args res raw kept names
-  obtain ⟨nodes, after⟩ := continuation_at (a := a) readMapMeans laws formed res posts invs reads lookup agrees
   have keep : KeepsInputs st v w := fun n hn => (kept n hn).trans (old n hn)
+  have checks : CheckedReturns st (callReadMap σ st info).1 info (callReadMap σ st info).2 a' w := by
+    intro body member mapped d found holds
+    obtain ⟨p, first, record, op, binder, node, resultType, original, image, ordinary, entry, current⟩ :=
+      back_occurrence laws found
+    refine ⟨image, ?_⟩
+    rw [original] at member
+    rw [image] at holds
+    have order := returned_names formed args
+    rw [← order] at first
+    cases params with
+    | nil => cases first
+    | cons ref rest =>
+      have eq : ref.name = p := Option.some.inj first
+      subst p
+      obtain ⟨r, ty, source, named, target, inputs⟩ := back_arguments order record op
+      exact checked_return_of_mapping laws wf (CallReads.reads_wf transfersExtend laws wf formed)
+        formed returned args res sub keep value node resultType selected source named target binder
+        member entry current ordinary holds inputs
+  obtain ⟨nodes, after⟩ := continuation_at (a := a) readMapMeans laws formed res posts invs reads checks lookup agrees
   refine ⟨w, ⟨nodes, keep, sub, facts, agrees⟩, ⟨⟨v, input, covered, keep⟩, ?_, ?_⟩,
     after, ⟨before, kept, inputs, raw, versions, batch, supply, reached, stored⟩, ?_⟩
   · rw [evalAll_of_nodes w nodes]

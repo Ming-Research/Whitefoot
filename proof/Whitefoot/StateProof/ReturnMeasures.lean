@@ -7,6 +7,36 @@ open Extend ReadMapProof
 
 variable {σ : StateSetting}
 
+/-- Protecting an exit changes neither the plain measures of its
+equation nor the nodes in which they are read. -/
+private theorem written_measures {t st batch : State σ} {info : CallInfo σ} {w : SValuation}
+    {id : String} {body : Stated} {m : ReadMap} {tag : Option String} (laws : StateLaws σ)
+    (old : MeasuresTyped σ (t.addMapped id body m .call (tag.map fun z => (info.result, z))) w) :
+    MeasuresTyped σ (t.addWritten st batch info id body m tag) w := by
+  unfold State.addWritten
+  split
+  · next d found =>
+    obtain ⟨rfl, ⟨mapped, checked, link⟩, reads, scoped, stable, _⟩ := checkedExit_some found
+    obtain ⟨_, _, _, _, _, _, _, _, image, _⟩ := back_occurrence laws link
+    rw [image] at checked
+    change MeasuresTyped σ (t.addMapped id body m .call none) w at old
+    have plainEq : t.addMapped id body m .call none =
+        t.addFact id [] d.lengthClause .call none := by
+      simp [State.addMapped, checked, State.addRead, reads, scoped, stable]
+    rw [plainEq] at old
+    unfold State.publishFact State.addFact
+    unfold State.addFact at old
+    split
+    · next dup => rw [if_pos dup] at old; exact old
+    · next fresh =>
+      rw [if_neg fresh] at old
+      rintro p ⟨f, hf, plain, r, hr, hm⟩
+      rcases List.mem_append.mp hf with prev | added
+      · exact old p ⟨f, List.mem_append_left _ prev, plain, r, hr, hm⟩
+      · obtain rfl := List.mem_singleton.mp added
+        exact old p ⟨_, List.mem_append_right _ List.mem_cons_self, rfl, r, hr, hm⟩
+  · exact old
+
 /-- Keep the actual write and clause supplies with the typed continuation. -/
 theorem call_measure_inputs {st : State σ} {info : CallInfo σ} {a a' : ArrivalAt σ}
     {v : SValuation} {prior : SValuation → Prop} {params : List (RootEntry σ.toRelSetting)}
@@ -86,7 +116,7 @@ by
     · exact old
   have postsDone : Q (info.contract.ensures.zipIdx.foldl (fun t (e,k) =>
       let (c, tag) := e.atResult info.contract.result
-      t.addMapped s!"{info.site} postcondition {k}" c m .call (tag.map fun z => (info.result,z))) s) := by
+      t.addWritten st s info s!"{info.site} postcondition {k}" c m tag) s) := by
     refine foldl_inv Q _ ?_ s ⟨rfl,base⟩
     rintro t ⟨e,k⟩ mem prev
     have he := mem_of_mem_zipIdx mem
@@ -98,7 +128,9 @@ by
     cases eq : e.atResult info.contract.result with
     | mk c tag =>
       rw [eq] at member
-      exact step t _ c tag prev member (.inr (.inl ⟨rfl,e,info.contract.result,info.resultTy,rfl,hc.1 e he,by rw [eq]⟩))
+      refine ⟨(addWritten_nodes _ _ _ _ _ _ _ _).trans prev.1, written_measures laws ?_⟩
+      exact (step t _ c tag prev member
+        (.inr (.inl ⟨rfl,e,info.contract.result,info.resultTy,rfl,hc.1 e he,by rw [eq]⟩))).2
   have allDone : Q (callContinuation σ st info) := by
     unfold callContinuation
     dsimp only

@@ -58,7 +58,7 @@ theorem callContinuation_value (hl : StateLaws σ) {st : State σ} (w : WF st) {
     refine FormsProof.KeepsNames.trans (FormsProof.keepsNames_foldl (fun s a => ?_) _ _)
       (FormsProof.keepsNames_foldl (fun s a => ?_) _ _)
     · obtain ⟨e, k⟩ := a
-      exact FormsProof.keepsNames_addMapped _ _ _ _ _ _
+      exact FormsProof.keepsNames_addWritten _ _ _ _ _ _ _ _
     · obtain ⟨c, k⟩ := a
       exact FormsProof.keepsNames_addMapped _ _ _ _ _ _
   exact Keeps.value ⟨facts.1.adds.kept, stated⟩ (Keeps.value ⟨h2.2.quiet.adds.kept, reads⟩ added)
