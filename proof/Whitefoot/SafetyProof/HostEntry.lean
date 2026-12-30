@@ -1,6 +1,9 @@
 import Whitefoot.DescribeProof.EntryRecords
 import Whitefoot.OwnStatements
 import Whitefoot.StartTyped
+import Whitefoot.SafetyProof.SourceBirth
+import Whitefoot.SafetyProof.LaunchInputs
+import Whitefoot.OwnProofs.CallEntry
 
 namespace Kernel.MemberEntry
 
@@ -78,5 +81,121 @@ theorem startRangeShape {T : Type} [DecidableEq T] {tc : TypeCells T}
 #print axioms startRangeShape
 #print axioms entryPassedOutside
 #print axioms entryRanges
+
+end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+open CallProof
+
+private def Ranged (args : Launch.Args) : Prop :=
+  ∀ x ∈ args, ∀ r : Root, rangeHeldOk (r, x.2) = true
+
+private theorem launchArgsRanged {prm : RowParams} {src : Source} {s : SourceSite}
+    {pt : SourcePt} {act : ActId} {es : Launch.Entries SourcePt}
+    (made : s.Launches prm src pt act es) (saved : Ranged pt.refs) :
+    ∀ e ∈ es, Ranged e.2 := by
+  intro e mem x hx r
+  obtain ⟨f, _, made⟩ := made
+  cases form : s.form with
+  | run =>
+    simp only [form] at made
+    obtain ⟨_, _, h⟩ := SourceCopies.mapM_ok_mem made e mem
+    unfold siteMember at h
+    repeat' split at h
+    all_goals first
+      | (cases h; done)
+      | (cases h
+         rcases List.mem_append.mp hx with fresh | old
+         · simp only [memberBindings, MemberAt.inputs, List.mem_map] at fresh
+           obtain ⟨_, _, rfl⟩ := fresh
+           rfl
+         · exact saved x old r)
+  | loop | certified =>
+    simp only [form] at made
+    obtain ⟨_, _, each⟩ := made
+    obtain ⟨_, eq⟩ := each e mem
+    rw [eq] at hx
+    rcases List.mem_cons.mp hx with rfl | hx
+    · rfl
+    rcases List.mem_append.mp hx with fresh | old
+    · obtain ⟨_, _, rfl⟩ := List.mem_map.mp fresh
+      rfl
+    · exact saved x old r
+
+private theorem startRanges (s z : StrandId) (site : Nat) (cs : List Cell) (r : StrandReach)
+    (extra : Ranged (Launch.copies cs)) (es : Launch.Entries SourcePt)
+    (m : Machine SourcePt) (k : Nat) (args : ∀ e ∈ es, Ranged e.2)
+    (old : rangesWellFormed m.store = true) :
+    rangesWellFormed (startMembers m s z site cs r k es).1.store = true := by
+  induction es generalizing m k with
+  | nil => exact old
+  | cons e es ih =>
+    obtain ⟨pt, xs⟩ := e
+    rw [startMembers_cons]
+    apply ih _ _ (fun a ha => args a (List.mem_cons_of_mem _ ha))
+    let act : ActId := (z ++ [(m.counts z).started], 0)
+    have bound : (startNext m s z site cs r k pt xs).store =
+        bindArgs m.store act (xs ++ Launch.copies cs) := by
+      unfold startNext
+      rw [Machine.emit_store]
+      rfl
+    rw [bound]
+    apply List.all_eq_true.mpr
+    intro a ha
+    rcases Kernel.bindArgs_roots m.store act (xs ++ Launch.copies cs) a ha with before | ⟨x, h, mem, rfl⟩
+    · exact List.all_eq_true.mp old a before
+    rcases List.mem_append.mp mem with input | copy
+    · exact args _ List.mem_cons_self (x,h) input _
+    · exact extra (x,h) copy _
+
+/-- At any launch on the prefix, including an enclosing one, the only
+new ranges come from the saved references. Check all siblings, even
+when their bindings are absent from the selected member's row. -/
+theorem rangesAtLaunch {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st : Strand SourcePt} {g : Frame SourcePt} {es : Launch.Entries SourcePt}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+    (run : RunTo code env ms p) (L : MemberLaunch code env ms p j st g es cs q y k)
+    (names : ReaderNames code.code.base.params code.code.base.source)
+    (past : PrefixInduction.Before code env (fun v => ¬ Race v.trace ∧ Prior v) (ms p))
+    (prep : Preparation code env ms j st g)
+    (earlier : ∀ i, i ≤ j → rangesWellFormed (ms i).store = true) :
+    rangesWellFormed (ms (j+1)).store = true := by
+  have old := earlier j (Nat.le_refl _)
+  have saved : Ranged g.point.refs := by
+    rintro ⟨x, v⟩ mem r
+    obtain ⟨n, root, read, get, _⟩ := prep.lookup mem
+    obtain ⟨_, _, _, _, _, _, _, _, lt, _⟩ := read
+    have atRoot : (ms n).store.root? root = some v := get
+    have shape := List.all_eq_true.mp (earlier n (Nat.le_of_lt lt)) _ (StrandLocal.mem_of_root? atRoot)
+    cases v <;> exact shape
+  have step := L.begins.begins.step
+  have lt := L.begins.lt
+  have prior := (past _ _ (.strand st.id) (run.started (Nat.le_of_lt lt)) step
+    (run.reaches lt (Nat.le_refl _))).2
+  have batch := sourceBatch L names prior
+  obtain ⟨_, _, made, _, finish⟩ := batch.source
+  have extra : Ranged (Launch.copies cs) := by
+    intro x hx r
+    obtain ⟨⟨i, cl⟩, listed, h⟩ := List.mem_filterMap.mp hx
+    change cl.initialCopy.map (fun v => (copyName i, v)) = some x at h
+    obtain ⟨v, hv, rfl⟩ := Option.map_eq_some_iff.mp h
+    rw [batch.initial cl (List.of_mem_zip listed).2] at hv
+    cases eq : cl.family with
+    | mark _ => rw [eq] at hv; cases hv
+    | op identity _ => rw [eq] at hv; cases hv; rfl
+  obtain ⟨fs, store, evs, ready⟩ := L.running
+  have row := ready.row
+  change execRow st.reach (Code.rowAt code.code g.point g.act) (ms j).store [] = _ at row
+  rw [finish] at row
+  change RowResult.ok (ms j).store [] (.overlap es cs q) = _ at row
+  cases row
+  let base := Launch.prepare (ms j) st.id g.origin (ms j).store []
+  let site := (((ms j).afterRow st.id (ms j).store []).counts g.origin).sites
+  have same : base.store = (ms j).store := Machine.afterRow_store _ _ _ _
+  rw [Launch.takenCommit ready L.choice step]
+  exact startRanges st.id g.origin site cs st.reach extra es base 0
+    (launchArgsRanged made saved) (by rw [same]; exact old)
+
+#print axioms rangesAtLaunch
 
 end Kernel.MemberEntry

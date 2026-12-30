@@ -50,7 +50,7 @@ private theorem sameArgument {i : Nat} {p q : Place}
     exact (List.mem_singleton.mp hp).trans (List.mem_singleton.mp hq).symm
   | range base xs keys =>
     cases sel
-    exact sameRangeCover (slots base xs keys atA) hp hq cover
+    exact sameRangeCover (slots base _ keys atA) hp hq cover
 
 theorem hostWriteOrder {args ps params targets}
     (passed : HostPassed σ sig args ps params targets) (actual : params.map (·.held) = hs)
