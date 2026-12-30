@@ -16,7 +16,7 @@ A value with no source spelling, a callee's `define` or a function argument's ow
 - rejected: an agent proposed typing the payload fields that carry a source relation as source parts and description parts, returned by the renderers; the owner rejected it, because about 25 renderers and their callers would change and the repair sentences, being strings, stay outside the type.
 
 ### decision long-type-arguments-keep-the-outer-name
-Diagnostics and lock ledgers keep the outer type name and replace arguments over 1000 bytes with a marked description and short stable digest, counting nested types in full and functions as displayed, with no description in literal edits [DIAG-5].
+Diagnostics and lock ledgers keep the type name and describe arguments over 1000 bytes with a marked short stable digest, counting nested types in full and functions as displayed.
 - rejected: an agent proposed numbering repeated subtypes and listing each once; the architect rejected it for the owner, because the existing function argument convention keeps long reports short while the source location lets the reader find the difference.
 
 ### decision rejection-text-is-checked-as-a-whole
