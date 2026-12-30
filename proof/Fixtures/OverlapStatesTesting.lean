@@ -477,7 +477,11 @@ def handBackTargets : Bool := Id.run do
   let t := bindArgs (bindArgs (bindArgs {} base [("a", .owned (.int 64 false 1))]) parent
     [("r", old), ("q", old), ("b", .owned (.int 64 false 2))]) own
     [("r", kept), ("q", localRef), ("c", .owned (.int 64 false 3))]
-  let .ok u _ (.ret []) := execRow {} (w.handBack own) t [] | return false
+  let .ok u es (.ret []) := execRow {} (w.handBack own) t [] | return false
+  let [.access a none, .access b none, .refBind root ts support, .access c none] := es | return false
+  unless a == HandBack.read own "r" && b == HandBack.write parent "r" &&
+      root == .binding parent "r" && ts == [Place.binding parent "b"] &&
+      support.places.isEmpty && c == HandBack.read own "q" do return false
   return sameHeld (u.root? (.binding parent "r")) (some kept) &&
     sameHeld (u.root? (.binding parent "q")) (some old) && (u.root? (.binding base "r")).isNone
 
