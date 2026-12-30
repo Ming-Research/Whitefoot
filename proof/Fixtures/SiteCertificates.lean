@@ -1213,6 +1213,15 @@ end SiteCertificates
 namespace SiteCertificates
 open Kernel
 
+/-- Dropping the middle contract observation keeps both surrounding
+parts and the by-value argument. -/
+example (r dropped w arg : ComparedPart)
+    (checked : ComparedPart.separated [r, dropped, w, arg] = true) :
+    ComparedPart.separated [r, w, arg] = true := by
+  have keep : [r, w].Sublist [r, dropped, w] :=
+    .cons₂ r (.cons dropped (List.Sublist.refl [w]))
+  exact SiteWithdrawal.separated_retained keep [arg] checked
+
 /-- Only the projected return is available, with no sources for dropped
 clauses. Each original written region still uses this return store. -/
 example {σ : StateSetting} {st : State σ} {info : CallInfo σ} {a b : ArrivalAt σ}
