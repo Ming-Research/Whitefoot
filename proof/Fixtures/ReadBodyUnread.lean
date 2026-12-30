@@ -63,34 +63,59 @@ private def stateAssignmentRead : Bool := Id.run do
 
 #guard stateAssignmentRead
 
-/-- The block of shared-read-neg-helper-write with the handle supplied as
-a parameter. Check the substituted row before the complete Reader projects
-writes to handles. The read control must still contain the call. -/
+/-- Only the helper boundary and body differ. Keep the actual owner,
+view and statement positions of shared-read-neg-helper-write. -/
 private def helperAccess (writes : Bool) : Bool := Id.run do
-  let helper := if writes then
-      "writes(state.ready) { set state^.ready = True(); return unit; }"
-    else "reads(state.ready) { let seen = state^.ready; return unit; }"
-  let text := "struct State { ready: Bool; } fn change(state: &State) -> result: unit " ++ helper ++
-    " fn f(view: SharedRead<State>) -> result: unit pure waits {" ++
-    " atomic observed = &view { change(state: observed); } return unit; }"
-  let some inp := (inputsOf text).map (oneHandle true) | return false
+  let original := include_str "../../tests/conformance/cases/shared-read-neg-helper-write.wf"
+  let text := if writes then original else
+    (original.replace "writes(state.ready)" "reads(state.ready)").replace
+      "set state^.ready = True();" "let seen = state^.ready;"
+  let some inp := (inputsFrom text).map (oneHandle true) | return false
   let .ok r := readBodies inp | return false
-  let some i := inp.index "f" | return false
+  let some i := inp.index "main" | return false
   let some j := inp.index "change" | return false
   let some b := r.prog[i]? | return false
-  let x := binderName "observed" [0, 0]
+  let some cb := r.prog[j]? | return false
+  let x := binderName "observed" [4, 0]
   let evs := b.nodes.flatMap (·.evs)
   let opened := evs.any fun
-    | .atomicBegin y h _ => y == x && h.root == .binding "view"
+    | .atomicBegin y h _ => y == x && h.root == .binding (binderName "view" [3])
     | _ => false
   return opened && evs.any fun
     | .call k [.ref p] ws _ _ =>
+      let selected : RPlace Ty := ⟨.binding x, [.deref, .field 0]⟩
       k == j && p == ⟨.binding x, [.deref]⟩ &&
-        ws == (if writes then [⟨.binding x, [.deref, .field 0]⟩] else [])
+        (substRow cb [.ref p] 0).any (fun (_, kind, path) =>
+          path == selected && (kind == .writes) == writes) &&
+        ws == (if writes then [selected] else [])
     | _ => false
 
 #guard helperAccess true
 #guard helperAccess false
+
+/-- The second binding is the changing target. The first belongs to the
+same block and is visible in the guard. -/
+private def twoHandles : Bool := Id.run do
+  let some inp := inputsOf ("fn f(view: SharedRead<u64>, cell: Shared<u64>) -> result: unit pure waits {" ++
+    " atomic seen = &view, current = &cell when seen^ == 1_u64 { set current^ = 2_u64; } return unit; }")
+    | return false
+  let some tys := inp.types "f" | return false
+  let prm := { inp.prm with
+    readOnlyTarget := fun _ _ i => [true, false][i]?
+    settles := fun _ _ i => [true, false][i]? }
+  let .ok r := readBodies { inp with prm } | return false
+  let some i := inp.index "f" | return false
+  let some b := r.prog[i]? | return false
+  return tys.binding [0, 0] "seen" == some (Ty.u64, .ref) &&
+    tys.binding [0, 0] "current" == some (Ty.u64, .ref) &&
+    (tys.binding [1] "current").isNone &&
+    (b.nodes.flatMap (·.evs)).any fun
+      | .atomicBegin x _ g =>
+        x == binderName "current" [0, 0] && g.before == 1 &&
+        g.beside.map Prod.fst == [binderName "seen" [0, 0]] && !g.guard.isEmpty
+      | _ => false
+
+#guard twoHandles
 
 /-- Programs with the forms left unread. -/
 def leaving : List (String × List (String × String)) := [

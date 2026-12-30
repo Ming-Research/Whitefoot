@@ -1302,35 +1302,6 @@ def operandTypes (cx : TCtx) (pt : Point) (c : CallW) : Option (List Ty) :=
 
 -- spec FN-2 6a11fddbc068b93a
 -- spec FN-5 3a7475cca875f430
-/-- The handle is borrowed, and its binding refers to the enclosed state.
-The handle judgment itself belongs to SHARE-2. -/
-def atomicState : Option MT → Option Ty
-  | some (.ref (.one (.named (.prelude n) [t] [] []))) =>
-    if n == "Shared" || n == "SharedRead" then some t else none
-  | _ => none
-
-theorem atomicState_source {m : Option MT} {t : Ty} (h : atomicState m = some t) :
-    ∃ n, m = some (.ref (.one (.named (.prelude n) [t] [] []))) := by
-  unfold atomicState at h
-  split at h
-  · split at h
-    · cases h
-      exact ⟨_, rfl⟩
-    · cases h
-  · cases h
-
-/-- All initializers are checked in the incoming context. Only the guard
-and body see the new references. -/
-def atomicTy (cx : TCtx) (i : Nat) (scope : List Nat) :
-    List Modules.HandleW → TM (List (LocalKey × LocalTy))
-  | [] => pure []
-  | h :: hs => do
-    let m ← exprTy cx (some i) (.atom (.borrow h.source))
-    let rest ← atomicTy cx i scope hs
-    match atomicState m with
-    | some t => pure (((h.name, some i, .block scope), { mt := .ref (.one t) }) :: rest)
-    | none => pure rest
-
 -- spec TYPE-5 60482e857a13aa07
 /-- A call's results: a construction's one value; a source function's
 results at its written arguments, which agree with its generic list in
@@ -1463,6 +1434,35 @@ def binderListTy (cx : TCtx) (pt : Point) (xs : List String) (c : CallW) : TM (L
 /-- A local as typing's context names it: its spelling, the point that
 declares it and the scope it is declared in. -/
 abbrev LocalKey := String × Point × ScopeKey
+
+/-- The handle is borrowed, and its binding refers to the enclosed state.
+The handle judgment itself belongs to SHARE-2. -/
+def atomicState : Option MT → Option Ty
+  | some (.ref (.one (.named (.prelude n) [t] [] []))) =>
+    if n == "Shared" || n == "SharedRead" then some t else none
+  | _ => none
+
+theorem atomicState_source {m : Option MT} {t : Ty} (h : atomicState m = some t) :
+    ∃ n, m = some (.ref (.one (.named (.prelude n) [t] [] []))) := by
+  unfold atomicState at h
+  split at h
+  · split at h
+    · cases h
+      exact ⟨_, rfl⟩
+    · cases h
+  · cases h
+
+/-- All initializers are checked in the incoming context. Only the guard
+and body see the new references. -/
+def atomicTy (cx : TCtx) (i : Nat) (scope : List Nat) :
+    List Modules.HandleW → TM (List (LocalKey × LocalTy))
+  | [] => pure []
+  | h :: hs => do
+    let m ← exprTy cx (some i) (.atom (.borrow h.source))
+    let rest ← atomicTy cx i scope hs
+    match atomicState m with
+    | some t => pure (((h.name, some i, .block scope), { mt := .ref (.one t) }) :: rest)
+    | none => pure rest
 
 /-- Why no write is admitted through a reference binding: its referent is not
 writable-rooted [SET-1], or the path it names passes through a readonly field
