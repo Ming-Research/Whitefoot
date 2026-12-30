@@ -1,5 +1,5 @@
 import Fixtures.MemberProbe
-import Whitefoot.ConcurrencyProof.SourceDomains
+import Whitefoot.ConcurrencyProof.SourceStarts
 
 /-! # One binding address at two different cell types
 
@@ -46,13 +46,62 @@ def checked {r : StrandReach} {pt : SourcePt} {act : ActId} {s t : Store}
   let law := SourceDomains.lawful (c := code) row part
   ⟨cell.part 0, part, law, Segments.legal_initial law⟩
 
-def probe (post : Machine SourcePt) (x : CellPart) (bits : Nat) : Except String Nat := do
-  let value := some (Held.owned (.int bits false 1))
-  let some changed := post.store.put x.cell value | throw "replacement failed"
-  let some (.owned v) := changed.get? x.cell | throw "replacement missing"
-  unless changed.get? x.cell == value do throw "replacement changed"
-  let .int width false := Varied.cellTypeOf v | throw "expected unsigned value"
-  return width
+def value (bits : Nat) (j : Bool) : Option Held :=
+  some (.owned (.int bits false (if j then 1 else 0)))
+
+/-- Keep the stores whose initialization the comparison proves. Even a
+successful store write at a different width cannot serve as a start. -/
+def alternatives {r : StrandReach} {pt : SourcePt} {act : ActId} {s t : Store}
+    {evs : List RowEvent} {ms : List (SourcePt × List (String × Held))}
+    {cell : Cell} {next : SourcePt} {x : CellPart} {e : Owned} {op : Owned → Owned → Owned}
+    (row : execRow r (Code.rowAt code pt act) s [] = .ok t evs (.overlap ms [cell] next))
+    (part : x.In [cell]) (post : Machine SourcePt) (bits : Nat)
+    (size : bits = 8 ∨ bits = 64) (fam : x.family = .op e op)
+    (width : Varied.cellTypeOf e = CellTy.int bits false)
+    (stores : Bool → Store) (put : ∀ j, post.store.put x.cell (value bits j) = some (stores j)) :
+    {u : Bool → Store //
+      Varied.Progress (Varied.orderedAt x (Varied.sourceDomain x)) some none
+        (Varied.replace post u) (Varied.replace post u) ∧
+      ∀ other, other ≠ bits → ∀ j, ¬ x.family.Starts (Varied.sourceDomain x) (value other j)} := by
+  have domain : Varied.sourceDomain x = Varied.CellTy.Values (.int bits false) := by
+    unfold Varied.sourceDomain
+    rw [fam]
+    exact congrArg Varied.CellTy.Values width
+  have legal (j : Bool) : x.family.Starts (Varied.sourceDomain x) (value bits j) := by
+    rw [domain, fam]
+    exact HasType.int bits false (if j then 1 else 0) (by
+      rcases size with h | h <;> rw [h] <;> cases j <;> decide)
+  have init := SourceDomains.ordered (c := code) (m := post) row part (value bits) legal put
+  refine ⟨stores, init.2.2, ?_⟩
+  intro other ne j bad
+  rw [domain, fam] at bad
+  have typed : Varied.CellTy.Values (.int bits false) (.int other false (if j then 1 else 0)) := bad
+  exact ne (CellTy.int.inj (Varied.typeOf_typed typed)).1
+
+def probe {r : StrandReach} {pt : SourcePt} {act : ActId} {s t : Store}
+    {evs : List RowEvent} {ms : List (SourcePt × List (String × Held))}
+    {cell : Cell} {next : SourcePt} {x : CellPart}
+    (row : execRow r (Code.rowAt code pt act) s [] = .ok t evs (.overlap ms [cell] next))
+    (part : x.In [cell]) (post : Machine SourcePt) (bits : Nat) : Except String Nat := do
+  if size : bits = 8 ∨ bits = 64 then
+    match fam : x.family with
+    | .mark _ => throw "expected an operation"
+    | .op e _ =>
+      if width : Varied.cellTypeOf e = CellTy.int bits false then
+        match left : post.store.put x.cell (value bits false), right : post.store.put x.cell (value bits true) with
+        | some a, some b =>
+          let stores := fun j : Bool => if j then b else a
+          let pair := alternatives (pt := pt) (act := act) row part post bits size fam width stores
+            (by intro j; cases j; exact left; exact right)
+          let some (.owned v) := (pair.val true).get? x.cell | throw "replacement missing"
+          unless (pair.val false).get? x.cell == some (.owned (.int bits false 0)) &&
+              (pair.val true).get? x.cell == some (.owned (.int bits false 1)) do
+            throw "replacement changed"
+          let .int actual false := Varied.cellTypeOf v | throw "expected unsigned value"
+          return actual
+        | _, _ => throw "replacement failed"
+      else throw "the domain of the launch differs from the declaration"
+  else throw "unexpected declaration width"
 
 def launch (env : Env) : Nat → Machine SourcePt → Except String (Place × Nat × Nat)
   | 0, _ => .error "no launch within the fixture"
@@ -66,10 +115,8 @@ def launch (env : Env) : Nat → Machine SourcePt → Except String (Place × Na
       let [decl] := site.cells code.code.base.params source | throw "expected one declared cell"
       let .op _ (.int bits false) := decl.how | throw "expected unsigned accumulation"
       let zero := some (Held.owned (.int bits false 0))
-      let x := (checked (pt := f.point) (act := f.act) ran).val
-      let .op e _ := x.family | throw "expected an operation"
-      unless decide (Varied.cellTypeOf e = CellTy.int bits false) do
-        throw "the domain of the launch differs from the declaration"
+      let declared := checked (pt := f.point) (act := f.act) ran
+      let x := declared.val
       unless ms.length == 2 && post.members.length == 2 && post.members.all (fun p => !p.2.taken) &&
           f.act == ([], 1) && cell.cell == Place.binding f.act (binderName "s" [0]) &&
           store.get? cell.cell == zero && x.family.initialCopy == zero do
@@ -85,7 +132,7 @@ def launch (env : Env) : Nat → Machine SourcePt → Except String (Place × Na
           second.origin == child 1 && second.act == (child 1, 0) && second.point == b.1 &&
           active.pending.isEmpty && post.store.get? x.cell == zero && m.store.get? x.cell == zero do
         throw "wrong ordered entry"
-      let width ← probe post x (if bits == 8 then 64 else 8)
+      let width ← probe (pt := f.point) (act := f.act) ran declared.property.1 post bits
       return (cell.cell, bits, width)
     | _ => launch env fuel post
 
