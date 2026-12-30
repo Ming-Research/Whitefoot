@@ -1,3 +1,4 @@
+import Whitefoot.SuppliedConditions
 import Whitefoot.SafetyProof.SourceFirst
 
 namespace Probe.FirstLaunch
@@ -130,6 +131,24 @@ theorem hostAtBirth (base : R.TrustedBase permits src env start)
     (slots : HostSlots (R.setting src) child (child.reached dest) ty targets t) :
     ControlReady env (b.afterRow child.id t events) (tick child) f (.host fn args false dest ps q) :=
   edge.hostAt base lookup frames path declared selected places slots
+
+/-- The reader may reconstruct different argument values after a move.
+Its selected write targets must agree with the actual call. -/
+theorem hostFromCall
+    (edge : Edge (R.started src start received) env (R.judges src) (R.views src) m u b s y k)
+    (lookup : b.strand? y = some child) (frames : child.frames = [f])
+    {fn args dest ps q t events}
+    (path : RowPrefix child.reach (Code.rowAt (R.started src start received) f.point f.act) b.store
+      (.finish (.host fn args false dest ps q)) t events)
+    (decls : DeclarationsAgree R src) (agree : HostArgumentsAgree R src env start)
+    {caller offset target writes ends}
+    (found : (R.params src).target caller offset = some target)
+    (kind : target.kind = .host fn writes ends)
+    (passed : ∀ sig ty written d, DeclarationAgrees R src target sig ty written d →
+      ∃ params targets, HostPassed (R.setting src) sig args ps params targets ∧
+        HostSlots (R.setting src) child (child.reached dest) ty targets t) :
+    CutOperands R src child f t (.finish (.host fn args false dest ps q)) :=
+  edge.hostOperands lookup frames path decls agree found kind passed
 
 end Probe.FirstLaunch
 
