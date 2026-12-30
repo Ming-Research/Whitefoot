@@ -1,3 +1,4 @@
+import Whitefoot.SafetyProof.MemberIntervals
 import Whitefoot.DescribeProof.MeasureBound
 import Whitefoot.DescribeProof.Transfers
 import Whitefoot.StateProof.JudgedViews
@@ -225,10 +226,12 @@ theorem acceptedOperationsDefined : AcceptedOperationsDefined := by
           rw [undefined] at h
           cases h
         | occurrence inv bounds occ =>
-          have read := occurrence _ r args inv bounds occ reading
+          obtain ⟨raw, read, form⟩ := occurrence _ r args inv bounds occ reading
           obtain ⟨h1, h2, _⟩ := readOccurrence_spec read
-          exact judged_occurrence laws sound ints queries hw hc folds reading read len holds j
-            (domain occ.op occ.targs h1 h2)
+          have bad := domain raw.op raw.targs h1 h2
+          rcases form with rfl | rfl
+          · exact judged_occurrence laws sound ints queries hw hc folds reading read len holds j bad
+          · exact intervalOccurrence_domain laws ints queries hw hc folds read reading len holds sound j bad
     · unfold PastDescriptor at past
       split at past
       · obtain ⟨_,_,_,_,_,i,z,_,_,_,_,_,_,view,kind⟩ := past
