@@ -54,10 +54,8 @@ example {σ : StateSetting} {st : State σ} {v : SValuation} {a : ArrivalAt σ}
     (empty : (st.writeSource (st.locationsOf t) t.root x.1).locs = []) :
     rowPlaces σ st v a.store x.1 t x.2 = some [q] := by
   apply HostCalls.resolve_whole laws formed bare mem cover only target held type typed
-  intro actual here whole
-  unfold Returns.ResolveParts
-  rw [ordinary, plain]
-  exact ⟨fun _ ne => (ne root).elim, fun ne => (ne empty).elim, fun ne => (ne whole).elim⟩
+  intro _ _ _ other
+  exact (other ⟨q, ks, rfl, ordinary, plain, root, empty⟩).elim
 
 -- The control's saved address and next point must both come from the
 -- statement, even when the call waits.
