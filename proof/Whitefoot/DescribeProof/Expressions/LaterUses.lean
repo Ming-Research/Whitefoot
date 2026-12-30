@@ -225,18 +225,20 @@ theorem place_measured (laws : StateLaws σ)
 place there. The reference carries the key sets `keys` [REF-2].
 
 - `root`: below a root, that a parameter's binding is valid and its path leads where the
-  contract's does. A root as a whole has a value. Its paths are selected through a
+  contract's does, below the store's tags. A root as a whole has a value. Its paths are selected through a
   reference with those key sets, which is what the state has as the root's projection.
 - `through`: below a reference alone, that it is valid, and of the target it selects that
   its root's projection is the state's, where the reference is to a place itself. The
   reference carries those key sets, and so does what the target is an address from: its
-  root's projection, or the run whose element it is. -/
+  root's projection, or the run whose element it is. The place it leads to is below the
+  store's tags. -/
 structure FormsAt (st : State σ) (a : ArrivalAt σ) (v : SValuation) (q : PlaceAt) (keys : List Place) : Prop where
   counted : PathCounted σ st v q.path
   root : ∀ r, q.root = some r → formalValid st a r = true ∧ leadsAlike σ st v a r q.path = true ∧
     (q.path = [] → st.projectionOf r = none → ∃ V, (st.rootVer r).bind (contentValue (evalAll σ v st)) = some V) ∧
     rootKeys st a r = keys ∧
-    ∀ ref, st.projectionOf r = some ref → ((contentIn (evalAll σ v st) ref).map Held.selectors).getD [] = keys
+    (∀ ref, st.projectionOf r = some ref → ((contentIn (evalAll σ v st) ref).map Held.selectors).getD [] = keys) ∧
+    tagsAlike σ st v a r ((placeUnder σ st v r q.path).map (.ref · [])) = true
   through : q.root = none → ∀ ref, q.through = some ref → referenceValid st a v ref = true ∧
     (contentIn (evalAll σ v st) (st.canon ref)).map Held.selectors = some keys ∧
     ∀ t ∈ st.targetsOf st.nodes.length ref, t.selected v (evalAll σ v st) = true →
@@ -244,7 +246,15 @@ structure FormsAt (st : State σ) (a : ArrivalAt σ) (v : SValuation) (q : Place
       (t.path ++ q.path = [] → st.projectionOf t.root = none →
         ∃ V, (st.rootVer t.root).bind (contentValue (evalAll σ v st)) = some V) ∧
       (∀ own : Option Held, (own.map Held.selectors).getD [] = keys →
-        partKeys st (evalAll σ v st) (st.canon ref) own t = keys)
+        partKeys st (evalAll σ v st) (st.canon ref) own t = keys) ∧
+      ∀ p, throughPlace σ st v a.store ref t q.path = some p → tagsAlike σ st v a t.root (some (.ref p [])) = true
+
+theorem tagsAlike_supply {st : State σ} {a : ArrivalAt σ} {v : SValuation} {batch : List (String × Option Held)}
+    (fresh : ∀ n ∈ st.nodes, batch.lookup n.name = none) (root : String) (held : Option Held) :
+    tagsAlike σ st (v.supply batch) a root held = tagsAlike σ st v a root held := by
+  unfold tagsAlike
+  rw [evalAll_supply v st batch fresh]
+  rfl
 
 /-- Fresh inputs change no subscript of a path. -/
 theorem counted_supply {st : State σ} {v : SValuation} {path : SPath} {batch : List (String × Option Held)}
@@ -276,14 +286,16 @@ theorem place_formed (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
     rcases each v holds covers with ⟨is_, there⟩ | ⟨_, _, _, unknown, _⟩
     rotate_left
     · exact absurd (root.symm.trans unknown) (by simp)
-    obtain ⟨valid, alike, whole, rooted, read⟩ := there.root r root
+    obtain ⟨valid, alike, whole, rooted, read, tags⟩ := there.root r root
+    rw [(is_.1 r root).1] at tags
     have given_ := fun (batch : List (String × Option Held)) (fresh : ∀ n ∈ st.nodes, batch.lookup n.name = none) =>
       form_taken (v := v.supply batch) laws well formed (by rw [placeUnder_supply fresh]; exact (is_.1 r root).1) valid
         (by
           unfold leadsAlike at alike ⊢
           rw [placeUnder_supply fresh, formalPlace_supply fresh]
           exact alike)
-        (by rw [evalAll_supply v st batch fresh]; exact whole) (counted_supply fresh there.counted)
+        (by rw [evalAll_supply v st batch fresh]; exact whole) (by rw [tagsAlike_supply fresh]; exact tags)
+        (counted_supply fresh there.counted)
     refine ⟨⟨[(name, some (.ref p keys))], own_fresh new _,
         (given_ [(name, some (.ref p keys))] (own_fresh new _)).1.2 ?_⟩,
       fun batch fresh taken => ?_⟩
@@ -320,13 +332,13 @@ theorem place_formed (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
         rw [one]
         exact List.mem_singleton_self t
       obtain ⟨listed, chosen⟩ := List.mem_filter.1 inside
-      obtain ⟨recorded, whole, keyed⟩ := of_ t listed chosen
+      obtain ⟨recorded, whole, keyed, tags⟩ := of_ t listed chosen
       have given_ := fun (batch : List (String × Option Held)) (fresh : ∀ n ∈ st.nodes, batch.lookup n.name = none) =>
         have later : Later st st v (v.supply batch) := .supply well fresh
         refPart_taken (v := v.supply batch) laws well formed (t := t) (p := p)
           (by rw [filter_later later known has_]; exact one) (by rw [throughPlace_supply fresh]; exact place)
           (valid_later later known has_ valid) recorded (targetsOf_ok (wellFormed_iff.1 well) _ _ t listed).operands
-          (by rw [evalAll_supply v st batch fresh]; exact whole)
+          (by rw [evalAll_supply v st batch fresh]; exact whole) (by rw [tagsAlike_supply fresh]; exact tags p place)
           (by rw [evalAll_supply v st batch fresh]; exact carried) (counted_supply fresh there.counted)
       refine ⟨⟨[(name, some (.ref p keys))], own_fresh new _,
         (given_ [(name, some (.ref p keys))] (own_fresh new _)).1.2 ?_⟩,
@@ -362,6 +374,21 @@ theorem runBase_supply {st : State σ} {v : SValuation} {batch : List (String ×
   unfold runBase
   rw [evalAll_supply v st batch fresh]
 
+theorem leadsAlike_supply {st : State σ} {a : ArrivalAt σ} {v : SValuation} {batch : List (String × Option Held)}
+    (fresh : ∀ n ∈ st.nodes, batch.lookup n.name = none) (root : String) (path : SPath) :
+    leadsAlike σ st (v.supply batch) a root path = leadsAlike σ st v a root path := by
+  unfold leadsAlike placeUnder formalPlace placeAtPath rangeAddress
+  rw [evalAll_supply v st batch fresh]
+  rfl
+
+theorem runInVersion_supply {st : State σ} {a : ArrivalAt σ} {v : SValuation} {batch : List (String × Option Held)}
+    (fresh : ∀ n ∈ st.nodes, batch.lookup n.name = none) (root : String) (run : Option Held) :
+    runInVersion σ st (v.supply batch) a root run = runInVersion σ st v a root run := by
+  unfold runInVersion
+  rw [tagsAlike_supply fresh]
+  rw [evalAll_supply v st batch fresh]
+  rfl
+
 /-- A run formed below a root is taken, its value being the run the selector gives at the
 storage the root's path leads to, and names it (`formRange_taken`). -/
 theorem run_named (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true) {a : ArrivalAt σ}
@@ -381,6 +408,8 @@ theorem run_named (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = 
         (.interval mode (st.canon lo) (st.canon hi) (parent.map st.canon)) source.selectors =
           some (.range r es ks) ∧
       (∀ x, parent = some x → validReferenceSource st a (evalAll σ v st) (st.canon x) true = true) ∧
+      (parent = none →
+        leadsAlike σ st v a root path = true ∧ runInVersion σ st v a root (some (.range r es ks)) = true) ∧
       PathCounted σ st v path) :
     ∃ last, ActsTaken σ st
         [.formRange name len root path ty (.interval mode lo hi parent) (.sub (.name hi) (.name lo))] a a prior last ∧
@@ -397,13 +426,14 @@ theorem run_named (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = 
     rw [typeVer, Option.bind_some, pathTy_canonical]
     exact pathType
   refine act_named (fun x => x = some (.range r es ks)) fun v admitted covers => ?_
-  obtain ⟨leads, selects, parentValid, indexed⟩ := each v admitted covers
+  obtain ⟨leads, selects, parentValid, within, indexed⟩ := each v admitted covers
   have given_ := fun (batch : List (String × Option Held)) (fresh : ∀ n ∈ st.nodes, batch.lookup n.name = none)
       (own : (v.supply batch).own name = some (.range r es ks)) =>
     formRange_taken (v := v.supply batch) laws well (coversUnder_supply batch fresh covers) formed cells refers elements
       type element holds at_ from_ (fun ver at_ => by rw [runBase_supply fresh]; exact leads ver at_)
       (by rw [evalAll_supply v st batch fresh]; exact selects) captured
-      (by rw [evalAll_supply v st batch fresh]; exact parentValid) counted own
+      (by rw [evalAll_supply v st batch fresh]; exact parentValid)
+      (fun none_ => by rw [leadsAlike_supply fresh, runInVersion_supply fresh]; exact within none_) counted own
       (counted_supply fresh indexed)
   refine ⟨⟨_, own_fresh new _, (given_ _ (own_fresh new _) (own_given v name _)).1⟩, fun batch fresh taken => ?_⟩
   refine (given_ batch fresh ?_).2
@@ -437,7 +467,9 @@ theorem slice_named (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
     (captured : captureTyped σ target (some mode) a.store r (.range r es ks) = true)
     (counted : σ.typed (.int 64 false (Int.ofNat es.length)) (σ.int 64 false) = true)
     (each : ∀ v, prior v → CoversUnder σ st a v →
-      (∃ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t]) ∧
+      (∃ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
+        ∀ p ps, contentIn (evalAll σ v st) (st.canon ref) = some (.ref p ps) →
+          runInVersion σ st v a t.root (some (.range r es ks)) = true) ∧
       referenceValid st a v ref = true ∧
       runPartOf tc a.store ((st.tyOf (st.canon ref)).bind σ.referent) mode (contentIn (evalAll σ v st))
         (st.canon ref) (st.canon lo) (st.canon hi) = some (.range r es ks) ∧
@@ -460,14 +492,15 @@ theorem slice_named (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
       rw [← canon_unaliased (st := st) (x := ref) alias_]
       exact has_
   refine act_named (fun x => x = some (.range r es ks)) fun v admitted covers => ?_
-  obtain ⟨⟨t, one⟩, valid, selects, place⟩ := each v admitted covers
+  obtain ⟨⟨t, one, within⟩, valid, selects, place⟩ := each v admitted covers
   have given_ := fun (batch : List (String × Option Held)) (fresh : ∀ n ∈ st.nodes, batch.lookup n.name = none)
       (own : (v.supply batch).own name = some (.range r es ks)) =>
     have later : Later st st v (v.supply batch) := .supply well fresh
     slice_taken (v := v.supply batch) laws well formed cells refers (t := t)
       (by rw [filter_later later known has_]; exact one) (valid_later later known has_ valid)
       (by rw [evalAll_supply v st batch fresh]; exact selects) captured
-      (by rw [evalAll_supply v st batch fresh]; exact place) counted own
+      (by rw [evalAll_supply v st batch fresh]; exact place)
+      (by rw [evalAll_supply v st batch fresh, runInVersion_supply fresh]; exact within) counted own
   refine ⟨⟨_, own_fresh new _, (given_ _ (own_fresh new _) (own_given v name _)).1⟩, fun batch fresh taken => ?_⟩
   refine (given_ batch fresh ?_).2
   obtain ⟨_, _, sliced, _⟩ := taken

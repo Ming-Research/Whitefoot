@@ -141,7 +141,7 @@ def takesInterval (hi captured : Nat) : Bool :=
 #guard takesInterval 1 1
 #guard !takesInterval 2 2
 #guard !takesInterval 1 0
-#guard !StatementInstances.slotsB σ (some partTy) refTy passed
+#guard !StatementInstances.takesSlotsB (σ := σ) (some partTy) (some refTy) passed
 
 -- [REF-4] At the upper endpoint of the one-slot parameter, [1..1]
 -- captures no slots. [0..1] cannot substitute another slot of the array.
@@ -193,14 +193,14 @@ theorem direct_slots {st : State σ} {v : SValuation} {a b : ArrivalAt σ}
     (h : ActTaken σ st v a b (.formRange "same" "size" "a" [] refTy
       (.interval .contiguous "lo" "hi" none) (.sub (.name "hi") (.name "lo")))) :
     TakesSlots σ (st.versionType "a" []) (some refTy) (v.own "same") :=
-  h.2.2.2.1 fun _ _ _ _ eq => by cases eq
+  (h.2.2.2.1 fun _ _ _ _ eq => by cases eq).1
 
 /-- A parent name alone cannot discharge the slot condition. -/
 theorem plain_parent_slots {st : State σ} {v : SValuation} {a b : ArrivalAt σ} {p : Place}
     (h : ActTaken σ st v a b form)
     (plain : contentIn (evalAll σ v st) (st.canon "&part") = some (.ref p)) :
     TakesSlots σ (st.versionType "part^" []) (some refTy) (v.own "same") := by
-  refine h.2.2.2.1 fun r _ _ _ parent => ?_
+  refine (h.2.2.2.1 fun r _ _ _ parent => ?_).1
   change some (st.canon "&part") = some r at parent
   cases parent
   rw [plain]

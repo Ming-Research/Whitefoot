@@ -236,6 +236,7 @@ private def ownedUses (σ : StateSetting) (root : σ.Ty) (ref one : σ.Ty) (num 
   let st := ((st.perform borrow).addNode "holder" (.val .own) one).addNode "kept" (.val (.ref [saved])) one
   let check := fun (ok : Bool) (what : String) => if ok then [] else [what]
   check formed "formation" ++ check refused "premise" ++
+  check (!borrow.selectsEntries) "length borrow selects entries" ++
   check (!st.formsNoLength [.refPart "again" "kept" [] one]) "premise of a part" ++ ["length", "kept"].flatMap fun x =>
     match st.targetsOf st.nodes.length x with
     | [t] =>

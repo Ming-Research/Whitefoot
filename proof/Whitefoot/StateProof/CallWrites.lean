@@ -345,8 +345,12 @@ theorem rowAgrees_same {st : State σ} {info : CallInfo σ} {v u : SValuation} {
     intro op k t
     unfold TableCall.lacks
     rw [hpicks, hsel, hplace, hgives, hp]
+  have hleads : ∀ root p x y z, leadsBelow σ st u a' root p x y z = leadsBelow σ st v a' root p x y z := by
+    intro root p x y z
+    unfold leadsBelow
+    simp only [hsel, he]
   unfold rowAgrees
-  simp only [he, hgives, hplace, hplaces, hlacks]
+  simp only [he, hgives, hplace, hplaces, hlacks, hleads]
 
 /-! ## A written root -/
 
@@ -483,19 +487,108 @@ structure Storing (st T : State σ) (info : CallInfo σ) (a a' : ArrivalAt σ) (
   roots : ∀ rv ∈ S.roots, ∃ o, (rv.1, o) ∈ st.roots ∧ RootAfter st S info a a' u rv.1 o rv.2
   ver : ∀ r n, S.rootVer r = some n → ∃ o, st.rootVer r = some o ∧ RootAfter st S info a a' u r o n
 
-/-- A window the row gives at the versions' operands names a part of the
-captured root, and the returned store holds the corresponding window there. -/
+/-- The state one window makes: the root of the window's path has one version more, of the
+type it had, holding what the row puts into the version before. -/
+theorem stored_version (laws : StateLaws σ) {st S S' : State σ} {info : CallInfo σ} {u : SValuation} (w : WF st)
+    (cf : CallFormed info st) {op : String} (inv : ThroughInv st S) {k : Nat} {t : TableTarget}
+    (hx : (k, t) ∈ (tableCall st info op).windows)
+    (full : (tableCall st info op).lacks σ u (evalAll σ u st) st.tyOf k t = false) {old : String} {ty : σ.Ty}
+    (hrv : S.rootVer t.src.root = some old) (hty : S.tyOf old = some ty)
+    (step : storedStep info.site (tableCall st info op) S (k, t) = S') :
+    ∃ ver, Prefixed info.site ver ∧ ThroughInv st S' ∧ (∃ n : SNode σ, n.name = ver ∧ S'.nodes = n :: S.nodes) ∧
+      S'.roots = (t.src.root, ver) :: S.roots.filter (·.1 != t.src.root) ∧ S'.rootVer t.src.root = some ver ∧
+      (∀ r, r ≠ t.src.root → S'.rootVer r = S.rootVer r) ∧ S'.tyOf ver = some ty ∧
+      contentIn (evalAll σ u S') ver =
+        match (contentValue (evalAll σ u S) old).bind
+          ((tableCall st info op).puts σ u (evalAll σ u st) st.tyOf k t) with
+        | some w => some (Held.owned w)
+        | none => contentIn (evalAll σ u S) old := by
+  have I' := storedStep_inv laws cf (tableCall_has w cf op) inv hx
+  rw [step] at I'
+  subst step
+  revert I'
+  have steps : storedStep info.site (tableCall st info op) S (k, t) =
+      (S.addNode (S.unused s!"{info.site} row {k}")
+        (.ver (.stored old (tableCall st info op) k t)) ty).setRoot t.src.root (S.unused s!"{info.site} row {k}") := by
+    simp only [storedStep, hrv, hty]
+  rw [steps]
+  obtain ⟨_, hnew, _⟩ := unused_apart S s!"{info.site} row {k}" []
+  have hpre : Prefixed info.site (S.unused s!"{info.site} row {k}") :=
+    unused_prefixed S (rowName_prefixed info.site k) []
+  generalize S.unused s!"{info.site} row {k}" = ver at hnew hpre ⊢
+  intro I'
+  have hnodes : ((S.addNode ver (.ver (.stored old (tableCall st info op) k t)) ty).setRoot t.src.root ver).nodes =
+      ⟨ver, .ver (.stored old (tableCall st info op) k t), ty⟩ :: S.nodes := addNode_nodes S ver _ ty hnew
+  have hself : ((S.addNode ver (.ver (.stored old (tableCall st info op) k t)) ty).setRoot t.src.root ver).node? ver =
+      some ⟨ver, .ver (.stored old (tableCall st info op) k t), ty⟩ := addNode_node?_self S ver _ ty hnew
+  have hrs : ((S.addNode ver (.ver (.stored old (tableCall st info op) k t)) ty).setRoot t.src.root ver).roots =
+      (t.src.root, ver) :: S.roots.filter (·.1 != t.src.root) := by
+    show (t.src.root, ver) :: (S.addNode ver _ ty).roots.filter _ = _
+    rw [addNode_roots]
+  have hself' : ((S.addNode ver (.ver (.stored old (tableCall st info op) k t)) ty).setRoot t.src.root ver).rootVer
+      t.src.root = some ver := setRoot_rootVer_self _ _ _
+  have hother : ∀ r, r ≠ t.src.root →
+      ((S.addNode ver (.ver (.stored old (tableCall st info op) k t)) ty).setRoot t.src.root ver).rootVer r =
+        S.rootVer r := by
+    intro r hne
+    rw [setRoot_rootVer_ne _ _ hne]
+    unfold State.rootVer
+    rw [addNode_roots]
+  generalize (S.addNode ver (.ver (.stored old (tableCall st info op) k t)) ty).setRoot t.src.root ver = S'
+    at I' hnodes hself hrs hself' hother ⊢
+  have C : Same S S' u u := Same.of_kept inv.wf.wellFormed I'.wf.wellFormed
+    (fun n hn => by rw [hnodes]; exact List.mem_cons_of_mem _ hn) u
+  have C0 : Same st S' u u := Same.of_kept w.wellFormed I'.wf.wellFormed I'.rooted.adds.nodes u
+  have hold : S.has old = true := has_of_tyOf hty
+  have hcontent : contentIn (evalAll σ u S') ver =
+      match (contentValue (evalAll σ u S) old).bind
+        ((tableCall st info op).puts σ u (evalAll σ u st) st.tyOf k t) with
+      | some w => some (Held.owned w)
+      | none => contentIn (evalAll σ u S) old := by
+    rw [content_node I'.wf u hself rfl]
+    have reads := tableCall_has w cf op
+    have hputs : (tableCall st info op).puts σ u (evalAll σ u S') S'.tyOf k t =
+        (tableCall st info op).puts σ u (evalAll σ u st) st.tyOf k t :=
+      tablePuts_congr _ k t (fun y hy => C0.content y (reads y hy)) (fun y hy => C0.types y (reads y hy))
+        (fun _ _ => rfl) (fun _ _ => rfl)
+        (fun y hy => C0.content y (reads y (table_target_reads (windows_targets hx) y hy))) rfl rfl
+    have hlacks : (tableCall st info op).lacks σ u (evalAll σ u S') S'.tyOf k t = false := by
+      rw [tableLacks_congr _ k t (fun y hy => C0.content y (reads y hy)) (fun y hy => C0.types y (reads y hy))
+        (fun _ _ => rfl) (fun _ _ => rfl)
+        (fun y hy => C0.content y (reads y (table_target_reads (windows_targets hx) y hy)))
+        (fun y hy => C0.types y (reads y (table_target_reads (windows_targets hx) y hy))) rfl rfl]
+      exact full
+    show (if (tableCall st info op).lacks σ u (evalAll σ u S') S'.tyOf k t = true then none
+      else match (contentValue (evalAll σ u S') old).bind
+        ((tableCall st info op).puts σ u (evalAll σ u S') S'.tyOf k t) with
+      | some w => some (Held.owned w)
+      | none => contentIn (evalAll σ u S') old) = _
+    rw [hputs, hlacks, C.value hold, C.content _ hold] <;> rfl
+  exact ⟨ver, hpre, I', ⟨_, rfl, hnodes⟩, hrs, hself', hother, Extend.tyOf_of_node? hself, hcontent⟩
+
+/-- A row that runs leaves each of its windows a content. -/
+theorem window_full {st : State σ} {info : CallInfo σ} {a a' : ArrivalAt σ} {u : SValuation}
+    {params : List (RootEntry σ.toRelSetting)} {op : String} (hop : σ.rowOp info.callee = some op)
+    (hrow : rowAgrees σ st info u a a' params = true) {k : Nat} {t : TableTarget}
+    (hx : (k, t) ∈ (tableCall st info op).windows) :
+    (tableCall st info op).lacks σ u (evalAll σ u st) st.tyOf k t = false := by
+  unfold rowAgrees at hrow
+  rw [hop, Option.all_some] at hrow
+  simpa using List.all_eq_true.1 (Bool.and_eq_true_iff.1 hrow).1 (k, t) hx
+
+/-- The row gives the returned window and its agreement with the version. -/
 theorem window_stored {st : State σ} {info : CallInfo σ} {a a' : ArrivalAt σ} {u : SValuation}
     {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
-    {k : Nat} {t : TableTarget} {c : Held} (K : Captured st u a a' t.src.root c)
-    {op : String} (hop : σ.rowOp info.callee = some op)
+    {k : Nat} {t : TableTarget} {op : String} (hop : σ.rowOp info.callee = some op)
     (hran : rowExecuted σ info.callee params result a.store a'.store = true)
     (hrow : rowAgrees σ st info u a a' params = true) (hx : (k, t) ∈ (tableCall st info op).windows)
     {ws' : List Owned} {r' w' : Owned} {z : Place} {q : Path}
     (hg : (tableCall st info op).gives σ u (evalAll σ u st) st.tyOf = some (ws', r'))
     (hpl : t.place u (evalAll σ u st) = some (z, q)) (hw' : ws'[k]? = some w') :
-    placeOf c q = some z ∧ ∃ wk, ownedAt a'.store z = some wk ∧
-      windowAlike σ st a a' (callPlaces σ st info u a.store) t.src.root z w' wk = true := by
+    ∃ wk, ownedAt a'.store z = some wk ∧
+      windowAlike σ st a a' (callPlaces σ st info u a.store) t.src.root z w' wk = true ∧
+      leadsBelow σ st u a' t.src.root z ((contentValue (evalAll σ u st) t.before).bind (·.at? q)) (some wk)
+        (some w') = true := by
   -- What it gives at the store's, which the store after the call holds.
   unfold rowAgrees at hrow
   rw [hop, Option.all_some] at hrow
@@ -523,20 +616,65 @@ theorem window_stored {st : State σ} {info : CallInfo σ} {a a' : ArrivalAt σ}
       List.mem_of_getElem? (i := k) (List.getElem?_zip_eq_some.2 ⟨hat', hwk⟩)
     have h := List.all_eq_true.1 hran.2 (z, wk) hz
     exact of_decide_eq_true h
-  -- The window's path of the version.
+  have both := Bool.and_eq_true_iff.1 hal
+  exact ⟨wk, hafter, both.1, both.2⟩
+
+/-- The window a row puts into a version: its place and path, what it gives there, and what
+the store after the call holds at the place. -/
+theorem window_given {st : State σ} {info : CallInfo σ} {a a' : ArrivalAt σ} {u : SValuation}
+    {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting} {op : String}
+    (hop : σ.rowOp info.callee = some op) (hran : rowExecuted σ info.callee params result a.store a'.store = true)
+    (hrow : rowAgrees σ st info u a a' params = true) {k : Nat} {t : TableTarget}
+    (hx : (k, t) ∈ (tableCall st info op).windows) {m m' : Owned}
+    (hput : (tableCall st info op).puts σ u (evalAll σ u st) st.tyOf k t m = some m') :
+    ∃ z q w' wk, t.place u (evalAll σ u st) = some (z, q) ∧ w'.putPart q m = some m' ∧
+      ownedAt a'.store z = some wk ∧
+      windowAlike σ st a a' (callPlaces σ st info u a.store) t.src.root z w' wk = true ∧
+      leadsBelow σ st u a' t.src.root z ((contentValue (evalAll σ u st) t.before).bind (·.at? q)) (some wk)
+        (some w') = true := by
+  -- What the row gives at the versions' operands.
+  unfold TableCall.puts at hput
+  cases hg : (tableCall st info op).gives σ u (evalAll σ u st) st.tyOf with
+  | none =>
+    rw [hg] at hput
+    cases hput
+  | some g =>
+  obtain ⟨ws', r'⟩ := g
+  cases hpl : t.place u (evalAll σ u st) with
+  | none =>
+    rw [hg, hpl] at hput
+    cases hput
+  | some pq =>
+  obtain ⟨z, q⟩ := pq
+  rw [hg, hpl] at hput
+  dsimp only at hput
+  obtain ⟨w', hw', hput⟩ := Option.bind_eq_some_iff.1 hput
+  obtain ⟨wk, after, alike⟩ := window_stored hop hran hrow hx hg hpl hw'
+  exact ⟨z, q, w', wk, rfl, hput, after, alike⟩
+
+/-- The path of a window leads from what its root was captured at to the window's place. -/
+theorem window_path {st : State σ} {info : CallInfo σ} {a a' : ArrivalAt σ} {u : SValuation} {op : String} {k : Nat}
+    {t : TableTarget} (hx : (k, t) ∈ (tableCall st info op).windows) {c : Held}
+    (K : Captured st u a a' t.src.root c) {z : Place} {q : Path}
+    (hpl : t.place u (evalAll σ u st) = some (z, q)) : placeOf c q = some z := by
   obtain ⟨_, ref, before, _, _, _, hte⟩ := tableTarget_spec (windows_targets hx)
-  have hq : placeOf c q = some z := by
-    refine K.path (st.canon ref) z q ?_
-    unfold TableTarget.place at hpl
-    split at hpl
-    · split at hpl
-      · obtain ⟨q', h4, h5⟩ := Option.map_eq_some_iff.1 hpl
-        cases h5
-        rw [hte] at h4 ⊢
-        exact h4
-      · cases hpl
+  refine K.path (st.canon ref) z q ?_
+  unfold TableTarget.place at hpl
+  split at hpl
+  · split at hpl
+    · obtain ⟨q', h4, h5⟩ := Option.map_eq_some_iff.1 hpl
+      cases h5
+      rw [hte] at h4 ⊢
+      exact h4
     · cases hpl
-  exact ⟨hq, wk, hafter, hal⟩
+  · cases hpl
+
+/-- A window's operand is read in the version its root had before the call. -/
+theorem window_before {st : State σ} {info : CallInfo σ} {op : String} {k : Nat} {t : TableTarget}
+    (hx : (k, t) ∈ (tableCall st info op).windows) : st.rootVer t.src.root = some t.before := by
+  obtain ⟨_, ref, before, _, _, hb, hte⟩ := tableTarget_spec (windows_targets hx)
+  rw [hte]
+  exact hb
 
 /-- The window one path names keeps the rest: where the row gives nothing or
 another path is taken, the version holds what it held. -/
@@ -549,41 +687,20 @@ theorem storing_step (laws : StateLaws σ) {st S T : State σ} {info : CallInfo 
     (hx : (k, t) ∈ (tableCall st info op).windows) :
     Storing st T info a a' u (storedStep info.site (tableCall st info op) S (k, t)) := by
   have I' := storedStep_inv laws cf (tableCall_has w cf op) I.inv hx
-  revert I'
-  unfold storedStep
-  dsimp only
   cases hrv : S.rootVer t.src.root with
-  | none => exact fun _ => I
+  | none =>
+    simp only [storedStep, hrv]
+    exact I
   | some old =>
-    dsimp only
     cases hty : S.tyOf old with
-    | none => exact fun _ => I
+    | none =>
+      simp only [storedStep, hrv, hty]
+      exact I
     | some ty =>
-      dsimp only
-      obtain ⟨_, hnew, _⟩ := unused_apart S s!"{info.site} row {k}" []
-      have hpre : Prefixed info.site (S.unused s!"{info.site} row {k}") :=
-        unused_prefixed S (rowName_prefixed info.site k) []
-      generalize S.unused s!"{info.site} row {k}" = ver at hnew hpre ⊢
-      intro I'
-      have hnodes : ((S.addNode ver (.ver (.stored old (tableCall st info op) k t)) ty).setRoot t.src.root ver).nodes =
-          ⟨ver, .ver (.stored old (tableCall st info op) k t), ty⟩ :: S.nodes := addNode_nodes S ver _ ty hnew
-      have hself : ((S.addNode ver (.ver (.stored old (tableCall st info op) k t)) ty).setRoot t.src.root ver).node? ver =
-          some ⟨ver, .ver (.stored old (tableCall st info op) k t), ty⟩ := addNode_node?_self S ver _ ty hnew
-      have hrs : ((S.addNode ver (.ver (.stored old (tableCall st info op) k t)) ty).setRoot t.src.root ver).roots =
-          (t.src.root, ver) :: S.roots.filter (·.1 != t.src.root) := by
-        show (t.src.root, ver) :: (S.addNode ver _ ty).roots.filter _ = _
-        rw [addNode_roots]
-      have hself' : ((S.addNode ver (.ver (.stored old (tableCall st info op) k t)) ty).setRoot t.src.root ver).rootVer
-          t.src.root = some ver := setRoot_rootVer_self _ _ _
-      have hother : ∀ r, r ≠ t.src.root →
-          ((S.addNode ver (.ver (.stored old (tableCall st info op) k t)) ty).setRoot t.src.root ver).rootVer r =
-            S.rootVer r := by
-        intro r hne
-        rw [setRoot_rootVer_ne _ _ hne]
-        unfold State.rootVer
-        rw [addNode_roots]
-      generalize (S.addNode ver (.ver (.stored old (tableCall st info op) k t)) ty).setRoot t.src.root ver = S'
-        at I' hnodes hself hrs hself' hother ⊢
+      obtain ⟨S', step⟩ : ∃ S', storedStep info.site (tableCall st info op) S (k, t) = S' := ⟨_, rfl⟩
+      obtain ⟨ver, hpre, _, ⟨n0, hname, hnodes⟩, hrs, hself', hother, htyn, hcontent⟩ :=
+        stored_version laws w cf I.inv hx (window_full hop hrow hx) hrv hty step
+      rw [step] at I' ⊢
       have C : Same S S' u u := Same.of_kept I.inv.wf.wellFormed I'.wf.wellFormed
         (fun n hn => by rw [hnodes]; exact List.mem_cons_of_mem _ hn) u
       have C0 : Same st S' u u := Same.of_kept w.wellFormed I'.wf.wellFormed I'.rooted.adds.nodes u
@@ -604,34 +721,7 @@ theorem storing_step (laws : StateLaws σ) {st S T : State σ} {info : CallInfo 
           obtain ⟨h1, h2⟩ := id hafter0
           have htyv : S'.tyOf ver = S'.tyOf old := by
             rw [C.types _ hold, hty]
-            exact Extend.tyOf_of_node? hself
-          have hcontent : contentIn (evalAll σ u S') ver =
-              match (contentValue (evalAll σ u S) old).bind
-                ((tableCall st info op).puts σ u (evalAll σ u st) st.tyOf k t) with
-              | some w => some (Held.owned w)
-              | none => contentIn (evalAll σ u S) old := by
-            rw [content_node I'.wf u hself rfl]
-            have reads := tableCall_has w cf op
-            have hputs : (tableCall st info op).puts σ u (evalAll σ u S') S'.tyOf k t =
-                (tableCall st info op).puts σ u (evalAll σ u st) st.tyOf k t :=
-              tablePuts_congr _ k t (fun y hy => C0.content y (reads y hy)) (fun y hy => C0.types y (reads y hy))
-                (fun _ _ => rfl) (fun _ _ => rfl)
-                (fun y hy => C0.content y (reads y (table_target_reads (windows_targets hx) y hy))) rfl rfl
-            have hlacks : (tableCall st info op).lacks σ u (evalAll σ u S') S'.tyOf k t = false := by
-              rw [tableLacks_congr _ k t (fun y hy => C0.content y (reads y hy)) (fun y hy => C0.types y (reads y hy))
-                (fun _ _ => rfl) (fun _ _ => rfl)
-                (fun y hy => C0.content y (reads y (table_target_reads (windows_targets hx) y hy)))
-                (fun y hy => C0.types y (reads y (table_target_reads (windows_targets hx) y hy))) rfl rfl]
-              have h := hrow
-              unfold rowAgrees at h
-              rw [hop, Option.all_some] at h
-              simpa using List.all_eq_true.1 (Bool.and_eq_true_iff.1 h).1 (k, t) hx
-            show (if (tableCall st info op).lacks σ u (evalAll σ u S') S'.tyOf k t = true then none
-              else match (contentValue (evalAll σ u S') old).bind
-                ((tableCall st info op).puts σ u (evalAll σ u S') S'.tyOf k t) with
-              | some w => some (Held.owned w)
-              | none => contentIn (evalAll σ u S') old) = _
-            rw [hputs, hlacks, C.value hold, C.content _ hold] <;> rfl
+            exact htyn
           cases hp : (contentValue (evalAll σ u S) old).bind
               ((tableCall st info op).puts σ u (evalAll σ u st) st.tyOf k t) with
           | none =>
@@ -643,25 +733,10 @@ theorem storing_step (laws : StateLaws σ) {st S T : State σ} {info : CallInfo 
             have hmv : contentIn (evalAll σ u S) old = some (.owned m) := by
               rw [contentValue_eq] at hm0
               exact owned_of_some hm0
-            -- What the row gives at the versions' operands.
-            unfold TableCall.puts at hput
-            cases hg : (tableCall st info op).gives σ u (evalAll σ u st) st.tyOf with
-            | none =>
-              rw [hg] at hput
-              cases hput
-            | some g =>
-            obtain ⟨ws', r'⟩ := g
-            cases hpl : t.place u (evalAll σ u st) with
-            | none =>
-              rw [hg, hpl] at hput
-              cases hput
-            | some pq =>
-            obtain ⟨z, q⟩ := pq
-            rw [hg, hpl] at hput
-            dsimp only at hput
-            obtain ⟨w', hw', hput⟩ := Option.bind_eq_some_iff.1 hput
+            obtain ⟨z, q, w', wk, hpl, hput, hafter, hal, _⟩ := window_given hop hran hrow hx hput
+            -- The window's path of the version.
             obtain ⟨c, K, hcap⟩ := root_capture laws hc hr R.same hm
-            obtain ⟨hq, wk, hafter, hal⟩ := window_stored K hop hran hrow hx hg hpl hw'
+            have hq : placeOf c q = some z := window_path hx K hpl
             have hwritten : ∃ x, PathAt st info u a.store t.src.root x := by
               unfold windowAlike at hal
               simp only [Bool.and_eq_true] at hal
@@ -693,7 +768,7 @@ theorem storing_step (laws : StateLaws σ) {st S T : State σ} {info : CallInfo 
       refine ⟨I', fun n hn => ?_, fun rv hrv' => ?_, fun r n hrn => ?_⟩
       · rw [hnodes] at hn
         rcases List.mem_cons.1 hn with rfl | hn
-        · exact Or.inr hpre
+        · exact Or.inr (by rw [hname]; exact hpre)
         · exact I.nodes n hn
       · rw [hrs] at hrv'
         rcases List.mem_cons.1 hrv' with rfl | hrv'

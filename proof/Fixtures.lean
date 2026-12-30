@@ -464,6 +464,11 @@ import Fixtures.JoinRootsTesting
 import Fixtures.SelectedReferencesTesting
 import Fixtures.SelectedReferences
 import Fixtures.RunSlots
+import Fixtures.SavedPlaces
+import Fixtures.SavedStorage
+import Fixtures.OlderVersionRuns
+import Fixtures.InsertedElements
+import Fixtures.SavedWindow
 import Fixtures.JoinInputs
 import Fixtures.TemporaryBases
 import Fixtures.TemporaryReferences
@@ -571,6 +576,7 @@ import Fixtures.TailTransfers
 import Fixtures.ReferentTypes
 import Fixtures.ReplacedSlots
 import Fixtures.SelectedRuns
+import Fixtures.SubRunsTesting
 import Fixtures.ReusedReads
 import Fixtures.WordReferents
 import Fixtures.StoreWays

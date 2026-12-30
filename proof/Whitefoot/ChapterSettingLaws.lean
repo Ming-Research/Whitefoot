@@ -189,6 +189,7 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
   slots_beside := ChapterInput.slots_beside
   layout_flat := ChapterInput.layout_flat
   part_slots := ChapterInput.part_slots
+  parts_unmapped := ChapterInput.parts_unmapped
   entries_no_field := ChapterInput.entries_no_field
   projection_row_slots := projectionRowSlots I L
   projection_slots := ChapterInput.projection_slots
