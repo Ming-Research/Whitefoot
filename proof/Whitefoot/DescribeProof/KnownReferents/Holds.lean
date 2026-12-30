@@ -402,7 +402,6 @@ theorem formed_ref {st : State σ} {v R : String} {ty : σ.Ty} {path : SPath} (h
       show st.formRef v R path ty none = _
       unfold State.formRef
       rw [hR]
-      rfl
     rw [made]
     refine ⟨t, ?_, ?_, rfl, rfl, rfl, rfl, rfl⟩
     · rw [addValue_canon]

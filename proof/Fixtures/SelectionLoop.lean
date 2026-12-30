@@ -5,6 +5,7 @@ import Fixtures.DeclaredPlaces
 import Fixtures.MapMeasures
 import Fixtures.StatePlacesTesting
 import Whitefoot.Safety
+import Whitefoot.StateTypesProof
 
 /-!
 # A loop that selects a map's entries by a rebound key set [PRE-1, MSR-1, REF-1, REF-2]
@@ -591,6 +592,8 @@ private def elementIs (t u : MT) : Bool := (σ.element t).any fun e => MT.same e
 Compare the binding and its copy against the actual selection. Keep the
 source's run flag separate from the filtered target's capture mode. -/
 
+local instance : DecidableEq σ.Ty := inferInstanceAs (DecidableEq MT)
+
 private def selectionRead (copy : Bool) : Except String (List String × List String × List Bool) := do
   let body := ["  let before = &m^[first^];"] ++
     (if copy then ["  let es = before;", "  let length = &es^.len;"] else ["  let length = &before^.len;"]) ++
@@ -630,9 +633,8 @@ private def selectionRead (copy : Bool) : Except String (List String × List Str
   let witness := fun (k : FactsCarry) (f : Frame SourcePt) =>
     witnessValuation src (arrival k f) f.act f.point ((k.wits.lookup f.act).getD { last := f.point })
   let a := arrival k f
-  letI : DecidableEq σ.Ty := inferInstanceAs (DecidableEq MT)
-  let some (b, v) := StatementInstances.takeActs (witness next g) st [act] a (witness k f)
-    | throw "read not taken"
+  let taken := StatementInstances.takeActs (σ := σ) (witness next g) st [act] a (witness k f)
+  let some (b, v) := taken | throw "read not taken"
   let T := st.perform act
   let memo := evalAll σ v T
   let [t] := (T.targetsOf T.nodes.length ref).filter (RefTarget.selected v memo) | throw "no unique target"
