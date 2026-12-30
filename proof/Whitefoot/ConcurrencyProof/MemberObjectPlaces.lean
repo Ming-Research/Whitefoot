@@ -1528,7 +1528,7 @@ private theorem Thread.goto {t : Strand P} {l : Option Bool} (good : Thread r l 
     · exact fun g hg => good.1 g (by rw [eq]; exact List.mem_cons_of_mem _ hg)
   | nil => simpa only [Strand.goto, eq] using good
 
-private theorem Quiet.endRun (status : Held) (s : StrandId) :
+private theorem Quiet.endRun (status : List Held) (s : StrandId) :
     Quiet o r m (({m with ended := some status} : Machine P).emit s [.ended]) := by
   refine Quiet.trans ?_ (Quiet.emit s (by simp [NoWrite]))
   exact ⟨rfl, rfl, rfl, rfl, ⟨[], by simp, by simp⟩, fun _ h => h, fun _ h => .inl h⟩

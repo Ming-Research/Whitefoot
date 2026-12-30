@@ -255,7 +255,8 @@ private theorem oneCopy {s : Store} {cells : List Cell} {z : StrandId}
       ∀ x : CellPart, x.In cells → x.index = i →
         (x.sub = [] ∨ x ∈ used → t.get? (x.copy (z, 0)) = value x) ∧
         (x.sub ≠ [] → x ∉ used → t.get? (x.copy (z, 0)) = x.family.initialCopy) ∧
-        (x.sub = [] ∨ (t.rootExists (copyPlace (z, 0) i).root = true → t.placeExists (x.copy (z, 0)) = true)) := by
+        (x.sub = [] ∨ (t.rootExists (copyPlace (z, 0) i).root = true →
+          t.placeExists (x.copy (z, 0)) = true ∧ t.selectsEntry (x.copy (z, 0)) = none)) := by
   cases at_ : cells[i]? with
   | none =>
     refine ⟨none, fun _ _ x hx index => ?_⟩
@@ -334,7 +335,10 @@ private theorem oneCopy {s : Store} {cells : List Cell} {z : StrandId}
           have parent : t.get? ⟨(copyPlace (z, 0) i).root, [n]⟩ = some (.owned (.agg false 1 ps)) := by
             rw [CopyEntries.get_entry got n, entry]
             rfl
-          exact StorePut.slotExists (l := [n]) (i := 0) live parent room
+          refine ⟨StorePut.slotExists (l := [n]) (i := 0) live parent room, ?_⟩
+          change keyedRead (t.get? ⟨(copyPlace (z, 0) i).root, [n]⟩) = none
+          rw [parent]
+          rfl
 
 /-- A start of a child's copies in which chosen parts hold chosen values and
 every other element of a family reads as at the launch. -/
@@ -349,7 +353,8 @@ theorem vary {s : Store} {cells : List Cell} {z : StrandId}
       (x.sub ≠ [] → x ∉ used →
         (copyStore s z init cells.length).get? (x.copy (z, 0)) = x.family.initialCopy) ∧
       (x.sub = [] ∨ (s.rootExists (copyPlace (z, 0) x.index).root = true →
-        (copyStore s z init cells.length).placeExists (x.copy (z, 0)) = true)) := by
+        (copyStore s z init cells.length).placeExists (x.copy (z, 0)) = true ∧
+        (copyStore s z init cells.length).selectsEntry (x.copy (z, 0)) = none)) := by
   obtain ⟨init, h⟩ := Classical.axiomOfChoice (oneCopy root initial inside owned)
   refine ⟨init, fun x hx => ?_⟩
   have all := h x.index (copyStore s z init cells.length)
@@ -518,7 +523,7 @@ theorem partExists (occ : b.Occurs c env m) (sound : b.Contributions c env T) {z
     obtain ⟨_, _, run⟩ := sound z key starts.2.2.2.2.2.2 starts.2.2.2.2.2.1
     obtain ⟨_, _, _, _, _, _, _, _, _, clean, _⟩ := run s s from_ from_ u alone
     obtain ⟨n, sub⟩ := CopyEntries.entry_of hx family
-    have before := (from_.2 x hx).2.2.resolve_left family
+    have before := ((from_.2 x hx).2.2.resolve_left family).1
     have first : (z, 0) ∈ s.acts := by
       have live : s.rootExists (x.copy (z, 0)).root = true := by
         simp only [Store.placeExists, Bool.and_eq_true] at before

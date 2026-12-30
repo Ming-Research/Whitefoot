@@ -32,7 +32,7 @@ theorem declared (reach : R.run.Reached m) (agreed : R.run.AgreedRun m) (run : R
     (written : ∃ a ∈ RowEvent.accesses evs, a.kind ≠ .read ∧ a.place = p) :
     ∃ fn j b x i, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ p = Place.binding f.act x ∧
       i ∈ hd.held o ∧ store.root? (.binding f.act x) = some (.ref ⟨.state i, []⟩) ∧
-      (∃ w, (i, w) ∈ m.walks) ∧ (∃ t, CreatedAs R.code R.env R.prog R.nodeOf m i t) ∧
+      (∃ w, (i, w) ∈ m.walks) ∧ (∃ t, CreatedAs R.code R.env R.prog R.nodeOf m i t ∧ ∃ h, R.tc.state h = some t) ∧
       ∀ t, CreatedAs R.code R.env R.prog R.nodeOf m i t → b.decl? x = some (t, .ref) := by
   have runs := Realized.run_running.mpr run
   obtain ⟨fn, j, b, node, a, out, at'⟩ := SharesKept.at_of reach runs res
@@ -57,7 +57,20 @@ theorem declared (reach : R.run.Reached m) (agreed : R.run.AgreedRun m) (run : R
   have binder : z ∈ b.atomicBinders :=
     RowBegins.binder_of_begun d.toRowRun (e := .atomicBegin x h gd) (by rw [only']; exact List.mem_cons_self) begun
   refine ⟨fn, j, b, z, i, at'.point, at'.body, place.symm.trans written, held, bound,
-    ⟨walk, same ▸ mem⟩, ⟨t, created⟩, fun t' created' => ?_⟩
+    ⟨walk, same ▸ mem⟩, ⟨t, created, ?_⟩, fun t' created' => ?_⟩
+  · have check := typed t (Realized.run_createdAs.mpr created)
+    unfold beginAtType at check
+    cases stmt : statementAt R.run.prog R.run.nodeOf f with
+    | none => simp [stmt] at check
+    | some pair =>
+      obtain ⟨body, targets⟩ := pair
+      simp only [stmt, Bool.and_eq_true] at check
+      obtain ⟨⟨name, path⟩, member, points⟩ := List.any_eq_true.mp check.1.1
+      have points : boundState store f.act name = some ⟨.state i, []⟩ := by simpa using points
+      have target := List.all_eq_true.mp check.1.2 _ member
+      simp only [points, bne_self_eq_false, Bool.false_or, Bool.and_eq_true, beq_iff_eq] at target
+      obtain ⟨handle, _, state⟩ := Option.bind_eq_some_iff.1 target.1
+      exact ⟨handle, state⟩
   exact StatementBindings.begin_decl (R := R.run) (typed t' (Realized.run_createdAs.mpr created')) (g := f)
     (by rw [stack]; exact List.mem_cons_self) at'.point at'.body binder bound
 
