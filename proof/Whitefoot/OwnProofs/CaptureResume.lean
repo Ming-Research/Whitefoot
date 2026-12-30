@@ -133,6 +133,25 @@ theorem ResumeStore.lower {f g : Frame P} {rest : List (Frame P)}
     (now.tail step) found dest pos body state (by simp) (.inl rfl)
   exact ⟨both.1, both.2, fun _ _ => rfl, .ordinary .kept⟩
 
+theorem WaitingOn.resume_stack (wait : WaitingOn d p ms ss start i y)
+    (prefixRun : Chosen d.R.toRealized ms ss tracks reads i vs)
+    (source : d.R.val d.m d.f = vs start d.f.act)
+    (sameValue : vs start d.f.act = vs i d.f.act)
+    (sameOrigin : tracks start d.f.act = tracks i d.f.act)
+    (free : d.R.toRealized.MemberFree)
+    (before : Reaches d.R.code d.R.env (Machine.start d.R.code) d.m)
+    (now : Reaches d.R.code d.R.env (Machine.start d.R.code) (ms i))
+    (past : ∀ j, start < j → j < i → d.R.Reached (ms j) ∧ d.R.Arrival (ms j) ∧
+      (ms j).ended = none ∧ d.R.Goes (ms j) (ss j) (ms (j+1)))
+    (reach : d.R.Reached (ms i)) (agree : d.R.AgreedRun (ms i))
+    (silent : ∀ act ∈ waitingActs (ms (i+1)), reads (i+1) act = [])
+    (turn : ss i = .strand d.strand)
+    (step : stepAt d.R.code d.R.env (ms i) (ss i) = some (ms (i+1)))
+    (found : (ms (i+1)).strand? d.strand = some z) (run : z.mode = .run)
+    (shape : CaptureFresh.sourceShape d.b = true)
+    (fresh : ∀ k, d.R.nodeOf p = some (d.fn, k) → ∀ a v, (a, v) ∈ reads (i+1) d.f.act →
+      CaptureFresh.freshAt d.b k a = true)
+    (same : ∀ a v w, (a, v) ∈ reads (i+1) d.f.act → (a, w) ∈ reads (i+1) d.f.act → v = w) :
     ∀ g ∈ z.frames, ∃ v tr, TurnLanding d.R.toRealized ms ss i g.act (vs i g.act) (tracks i g.act)
       (reads (i+1) g.act) v tr := by
   obtain ⟨kept, head⟩ := wait.resume_head prefixRun source sameValue sameOrigin free before now past
