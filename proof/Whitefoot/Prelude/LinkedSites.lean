@@ -1,5 +1,6 @@
 import Whitefoot.Prelude.LinkedPoints
-import Whitefoot.SourceSites
+import Whitefoot.Prelude.Linked
+import Whitefoot.SourceSitesFollow
 
 /-! # Running source sites with supplied definitions
 
@@ -46,6 +47,43 @@ theorem LinkedSites.rowAt_cases (c : LinkedSites) (pt : SourcePt) (a : ActId) :
   | some pair =>
     obtain ⟨name, row⟩ := pair
     exact .inr ⟨name, row, rfl, rowAt_supplied h a⟩
+
+/-- Only the site branch of a successful plain step implies source
+membership. The other branch keeps the actual row and its control. -/
+theorem LinkedSites.ran {c : LinkedSites} {inv : Inventory} {inputs : Inputs} {apps : List Application}
+    (linked : sourceDefinitions inv inputs apps = some c.definitions)
+    (formed : SitesFormed c.sites) {pt : SourcePt} {a : ActId} {reach : StrandReach}
+    {s out : Store} {acc events : List RowEvent} {ctl : Control SourcePt} (plain : pt.caller = none)
+    (ran : execRow reach (Code.rowAt c pt a) s acc = .ok out events ctl) :
+    (c.sites.base.source.has pt ∧ suppliedRow? c.definitions pt = none ∧
+      Code.rowAt c pt a = Code.rowAt c.sites pt a) ∨
+    ∃ name row, suppliedRow? c.definitions pt = some (name, row) ∧
+      execRow reach (row a) s acc = .ok out events ctl ∧
+      ((∃ value, ctl = .ret [value]) ∨
+        (ownedByNoKind ctl ∧ ctl.memberEntries = [] ∧
+          ∃ i after, pt = suppliedPt i ∧ suppliedRow? c.definitions (resumePt i) = some (name, after) ∧
+            ∀ p ∈ ctl.continuations, p = resumePt i)) := by
+  rcases c.rowAt_cases pt a with ⟨absent, eq⟩ | ⟨name, row, found, eq⟩
+  · rw [eq] at ran
+    exact .inl ⟨SiteCode.has_of_ran formed plain ran, absent, eq⟩
+  · refine .inr ⟨name, row, found, ?_, linkedRow_control linked found (site := c.sites.rowAt) (a := a) ran⟩
+    rw [eq] at ran
+    exact ran
+
+/-- Calls and starts cannot come from a supplied row. This conclusion
+needs no hypothesis that excludes a supplied frame from the stack. -/
+theorem LinkedSites.source_of_transfer {c : LinkedSites} {inv : Inventory} {inputs : Inputs}
+    {apps : List Application} (linked : sourceDefinitions inv inputs apps = some c.definitions)
+    (formed : SitesFormed c.sites) {pt : SourcePt} {a : ActId} {reach : StrandReach}
+    {s out : Store} {acc events : List RowEvent} {ctl : Control SourcePt} (plain : pt.caller = none)
+    (ran : execRow reach (Code.rowAt c pt a) s acc = .ok out events ctl)
+    (transfer : ¬ ownedByNoKind ctl) (nonreturn : ∀ value, ctl ≠ .ret [value]) :
+    c.sites.base.source.has pt ∧ Code.rowAt c pt a = Code.rowAt c.sites pt a := by
+  rcases LinkedSites.ran linked formed plain ran with ⟨source, _, eq⟩ | ⟨_, _, _, _, control⟩
+  · exact ⟨source, eq⟩
+  · rcases control with ⟨v, eq⟩ | ⟨own, _⟩
+    · exact (nonreturn v eq).elim
+    · exact (transfer own).elim
 
 private def linkControl : Control SourcePt → Control (CallPoint SourcePt)
   | .goto q => .goto (linkedAt q)
