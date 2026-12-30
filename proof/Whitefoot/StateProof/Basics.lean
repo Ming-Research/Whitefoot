@@ -3322,11 +3322,10 @@ theorem factsHold_of_extends {P : SValuation → Prop} {st st' : State σ} (hw :
       simp only [State.routeReads, Bool.and_eq_true] at hr
       exact (holds_sub v hw hw' hx.1 entry now history (routeTest x tag) hr.2 rfl).1 hsel
   have same := exitDefined_of_agreement hw (wf_parts hw').1 hx.1 (content_sub v hw hw' hx.1) hf
-  refine ⟨?_, same.symm.trans ?_⟩
-  swap
-  · unfold Fact.exitDefined at exitOk ⊢
+  refine ⟨?_, same.symm.trans (by
+    unfold Fact.exitDefined at exitOk ⊢
     rw [hback] at exitOk
-    exact exitOk
+    exact exitOk)⟩
   intro hty x hxn hval
   obtain ⟨n, hn, hne, sv, hk⟩ := isVal_mem hval
   obtain ⟨hnr', _, _, _⟩ := wf_parts hw'

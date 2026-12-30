@@ -319,10 +319,8 @@ theorem typed_window_view (cells : WindowCells I t s) (typed : I.typed a (.owned
       | some x =>
         change filled.contains j = true at check
         simp [check])
-  refine ⟨⟨v, ?_⟩, ?_⟩
-  swap
-  · intro out
-    cases s.isRing <;> exact ⟨_, rfl⟩
+  refine ⟨⟨v, ?_⟩, fun out => by
+    cases s.isRing <;> exact ⟨_, rfl⟩⟩
   rw [view_split]
   refine bind_of (a := l.toNat) (Owned.wordAt_number hl)
     (bind_of (a := c.toNat) (Owned.wordAt_number hc)
