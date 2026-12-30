@@ -1073,15 +1073,20 @@ def typedHeld (σ : StateSetting) (h : Held) (ty : σ.Ty) : Bool :=
 
 namespace BackExit
 
-/-- The exact PRE-1 image after ordinary window dereferences have been
-mapped. Keep the order of the two sides and the width of the increment. -/
-def lengthClause (d : BackExit) : Stated :=
-  let before := Term.measure (.name d.entryName) "len"
-  let after := Term.measure (.name d.exitName) "len"
+/-- PRE-1 fixes both the orientation of the equation and the increment. -/
+def lengthEquation (d : BackExit) (initial current : Term) : Stated :=
+  let before := Term.measure initial "len"
+  let after := Term.measure current "len"
   let one := Term.lit 64 false 1
   match d.placed with
   | none => .rel (.cmp .eq (.add after one) before)
   | some _ => .rel (.cmp .eq after (.add before one))
+
+def writtenLength (d : BackExit) (p : String) : Stated :=
+  d.lengthEquation (.deref (.entry (.name p))) (.deref (.name p))
+
+def lengthClause (d : BackExit) : Stated :=
+  d.lengthEquation (.name d.entryName) (.name d.exitName)
 
 /-- Only these values are consulted after the call. Version links
 identify the producer and are never resolved against a later store. -/

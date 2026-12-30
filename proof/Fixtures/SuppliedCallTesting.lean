@@ -139,6 +139,21 @@ private def backDescription (put : Bool) : BackExit :=
       postVersion := "new", entryName := "before", exitName := "after", result := "result"
       placed := if put then some "placed" else none }
 
+private def lengthMatch (put : Bool) (m : ReadMap) : Bool :=
+  let d := backDescription put
+  let written := d.writtenLength "window"
+  (written.checkedValues cycle.setting m).any fun mapped =>
+    d.matchesLength "window" m written mapped
+
+private def ordinaryMap : ReadMap :=
+  { entryDeref := fun _ => some "before", deref := fun _ => some "after" }
+
+#guard lengthMatch true ordinaryMap
+#guard lengthMatch false ordinaryMap
+#guard !lengthMatch true { ordinaryMap with length := fun _ => some "shared" }
+#guard !lengthMatch false { ordinaryMap with entryDeref := fun _ => some "after" }
+#guard !lengthMatch false { ordinaryMap with inputs := [⟨"after", "window", false⟩] }
+
 private def guardedTake : Fact :=
   let d := backDescription false
   { id := "return", cond := [{ join := "choice", input := 0 }], source := .call

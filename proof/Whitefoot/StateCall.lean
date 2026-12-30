@@ -224,6 +224,15 @@ def callReadMap (σ : StateSetting) (st : State σ) (info : CallInfo σ) : State
         st.mapSelections m p r t old s!"{info.site} {p}^ at the exit" false
       | none => st.mapAlternatives m p r before.rootVer) (st, m)
 
+/-- Match the occurrence at both sides of substitution. A run's shared
+length, a private input or a missing dereference gives no such link. -/
+def BackExit.matchesLength (d : BackExit) (p : String) (m : ReadMap)
+    (written mapped : Stated) : Bool :=
+  written.same (d.writtenLength p) && m.length p == none &&
+    m.entryDeref p == some d.entryName && m.deref p == some d.exitName &&
+    !(m.inputs.any fun i => i.name == d.entryName || i.name == d.exitName) &&
+    mapped.same d.lengthClause
+
 -- spec CALL-6 79cae568936784f8
 -- spec CALL-6 cf24398f5de6bfe1
 -- spec STATE-2 a278b4f9cdff27b9

@@ -23,6 +23,16 @@ namespace StateProof
 
 variable {σ : StateSetting}
 
+/-- Mapping the written PRE-1 relation uses the two window names at
+their own times. This also covers aliases chosen by the read map. -/
+theorem back_length_mapped (d : BackExit) (p : String) (m : ReadMap)
+    (ordinary : m.length p = none) (initial : m.entryDeref p = some d.entryName)
+    (current : m.deref p = some d.exitName) :
+    (d.writtenLength p).toValues m = d.lengthClause := by
+  cases h : d.placed <;>
+    simp [BackExit.writtenLength, BackExit.lengthClause, BackExit.lengthEquation, h,
+      Stated.toValues, Rel.toValues, Term.norm, Term.normAt, Term.toValues, ordinary, initial, current]
+
 /-! ## The facts of a continuation -/
 
 /-- What a route selects of a frame, as `Fact.Selected` reads a fact's
