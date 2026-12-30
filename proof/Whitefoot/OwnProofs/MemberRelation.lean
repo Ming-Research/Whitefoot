@@ -249,6 +249,14 @@ theorem Ordered.supplied_result (h : Ordered R sizes last)
     exact ⟨u, st, f, a, originalCtl, eq, p, ordered.1, frame, projected, marked,
       row, rfl, turn.ends row⟩
 
+omit [PointReading P] [Code C P] in
+private theorem carried_of_no_group {ctl : Control P} (pt : P) (resume : Option (ActId × List (Frame P)))
+    (noGroup : ∀ ms cells next, ctl ≠ .overlap ms cells next) :
+    (control pt resume ctl).carriedHandles = ctl.carriedHandles := by
+  cases ctl with
+  | overlap ms cells next => exact (noGroup ms cells next rfl).elim
+  | _ => rfl
+
 /-- Conservation for a supplied turn must be provided for the actual
 row. Projecting that row changes neither the argument handles nor the
 handles in a creation or return, even in the absence of a source node. -/
@@ -263,11 +271,7 @@ theorem Ordered.supplied_handles (h : Ordered R sizes last)
     (storeHandles out ++ ctl.carriedHandles).Perm (storeHandles v.store) := by
   obtain ⟨u, st, f, a, raw, rfl, p, run, _, _, marked, row, rfl, _, noGroup⟩ :=
     h.supplied_result running absent ran
-  have same : (control f.point none raw).carriedHandles = raw.carriedHandles := by
-    cases raw with
-    | overlap ms cells next => exact (noGroup ms cells next rfl).elim
-    | _ => rfl
-  rw [same]
+  rw [carried_of_no_group f.point none noGroup]
   exact keep u st f a raw p ⟨run, h.untaken p⟩ marked row
 
 /-- Each frame the run executes realizes its node. -/
@@ -482,10 +486,10 @@ theorem Ordered.attempts (h : Ordered R sizes last) (attempt : RowsAttemptTheirN
 
 theorem Ordered.keepsHandles (h : Ordered R sizes last) (keep : RowsKeepHandles R) :
     (S).RowsKeepHandles := by
-  intro v s t g fn j store evs ctl running at_ ran
+  intro v s t g store evs ctl running ran
   obtain ⟨u, st, f, rest, gs, rfl, p, k⟩ := h.source running
   obtain ⟨ctl, row, rfl⟩ := k.ran ran
-  have both := keep u s st f fn j store evs ctl ⟨k.running, h.untaken p⟩ (k.node.symm.trans at_) row
+  have both := keep u s st f store evs ctl ⟨k.running, h.untaken p⟩ row
   have same : (control f.point (saved R.nodeOf f rest) ctl).carriedHandles = ctl.carriedHandles := by
     rcases h.rows u p.reach p.finish (h.untaken p) s st f rest k.running k.frames with
       ⟨_, _, _, _, _, _, _, ok⟩ | ⟨below, tail, rfl, ends⟩ | lib
@@ -515,9 +519,9 @@ theorem Ordered.keepsHandles (h : Ordered R sizes last) (keep : RowsKeepHandles 
           · contradiction
       | _ => rfl
     · exact (ends_silent k.top ends).elim
-    · cases lib.absent.symm.trans (k.node.symm.trans at_)
+    · exact carried_of_no_group _ _ (lib.ends row).2
   rw [same, k.act]
-  exact both
+  exact ⟨both.1, fun fn j at_ => both.2 fn j (k.node.symm.trans at_)⟩
 
 theorem Ordered.keepsHandleTypes (h : Ordered R sizes last) (keep : RowsKeepHandleTypes R) :
     (S).RowsKeepHandleTypes := by

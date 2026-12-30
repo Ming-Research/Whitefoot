@@ -398,8 +398,8 @@ theorem run_runs (free : R.MemberFree) {st : Strand P} {f : Frame P} {fn j : Nat
   ⟨run_premises free runs.1, runs.2.1.imp fun _ => run_running.mpr, runs.2.2⟩
 
 theorem run_rowsKeepHandles (free : R.MemberFree) (keeps : RowsKeepHandles R) : R.run.RowsKeepHandles := by
-  intro m s st f fn j store evs ctl running at_ ran
-  have both := keeps m s st f fn j store evs ctl (free.ordered running) at_ ran
+  intro m s st f store evs ctl running ran
+  have both := keeps m s st f store evs ctl (free.ordered running) ran
   rw [free.own running] at both
   exact both
 

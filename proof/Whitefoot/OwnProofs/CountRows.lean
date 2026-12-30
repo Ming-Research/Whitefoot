@@ -441,7 +441,7 @@ theorem row_moves {Θ : Says} {hist : Option (List (ObjId × ObjKind × Ty))} (r
   have within : st.within = [] := ((reached_strands reach.1 reach.2.2.1).2.2 st mem).within
   have wf := reach.2.2.1.wellFormed
   obtain ⟨fn, j, b, node, rf⟩ := row_facts reach running res
-  have perm := (keeps s st f fn j store evs ctl running rf.point res).1
+  have perm := (keeps s st f store evs ctl running res).1
   have agrees := (running_agrees run running stack).1
   have exec := res
   unfold Realized.result at exec

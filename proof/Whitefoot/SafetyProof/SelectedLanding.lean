@@ -298,9 +298,9 @@ theorem evidence (lt : i < n) (arrival : (Q.selected ms ss n).Arrival (ms i)) :
     CountSteps.SourceEvidence (Q.selected ms ss n) (ms i) := by
   have t := h.turns i lt
   refine ⟨h.reached lt, arrival.agreed, ?_, ?_, ?_, ?_⟩
-  · intro s st f fn k store evs ctl r at_ ran
+  · intro s st f store evs ctl r ran
     have run := Selected.running h.path r
-    have both := t.keeps s st f fn k store evs ctl (h.free.ordered run) at_ ran
+    have both := t.keeps s st f store evs ctl (h.free.ordered run) ran
     rw [h.free.own run] at both
     exact both
   · exact fun s st f fn k b node a store evs ctl rel r =>

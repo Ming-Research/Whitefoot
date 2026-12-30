@@ -108,12 +108,13 @@ theorem evidence_of_exits {walks : P → Bool} {look : Nat → Nat → Option (C
   have all : ∀ s st f, R.run.Running m s st f → rowCounted R m st f walks = true :=
     fun s st f run => all s st f (Realized.run_running.mp run)
   refine ⟨⟨reached, agreed, ?_, ?_, ?_, ?_⟩, ?_⟩
-  · intro s st f fn j store evs ctl run point ok
-    change R.nodeOf f.point = some (fn, j) at point
+  · intro s st f store evs ctl run ok
     change R.result m st f = .ok store evs ctl at ok
     have kept := all s st f run
-    simp only [rowCounted, ok, point, Bool.and_eq_true, decide_eq_true_eq] at kept
-    refine ⟨kept.1.1.1.1, fun b node a body at_ state x t mem none_ v got => ?_⟩
+    simp only [rowCounted, ok, Bool.and_eq_true, decide_eq_true_eq] at kept
+    refine ⟨kept.1.1.1.1, fun fn j point b node a body at_ state x t mem none_ v got => ?_⟩
+    change R.nodeOf f.point = some (fn, j) at point
+    simp only [point] at kept
     change R.prog[fn]? = some b at body
     change R.stateAt fn j = some a at state
     have found : nodeAt? R.tc R.prog R.pr fn j = some (ctxAt R.tc (R.pr fn) b j, a, node) := by
