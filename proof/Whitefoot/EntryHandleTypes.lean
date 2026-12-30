@@ -7,6 +7,7 @@ import Whitefoot.ConcurrencyProof.MemberHandles
 import Whitefoot.OwnProofs.CallEntry
 import Whitefoot.OwnProofs.TypedHandles
 import Whitefoot.OwnProofs.StoreEdits
+import Whitefoot.OwnProofs.StartBegun
 import Whitefoot.TypeProof.Storage
 
 /-! # The caller's creations and the types checked by SHARE-1 -/
@@ -427,6 +428,88 @@ theorem HandleOrigin.caller_chain [DecidableEq T] {tc : TypeCells T} {rt : Root 
   · intro a head
     cases head
     rfl
+
+namespace HandleOrigin
+
+private theorem spared_edits {s t : Store} {q : Place} {k : ObjId} {chosen : Place → Prop}
+    {tc : TypeCells T} {rt : Root → Option T} {e : T}
+    (edits : FrameStep.Edits (WritesUnder.Under chosen) q.root s t)
+    (free : ∀ w, chosen w → w.covers q = false)
+    (live : s.get? q = some (.owned (.handle k))) (address : RowEdit.addressTy tc s rt q = some e) :
+    t.get? q = some (.owned (.handle k)) ∧ RowEdit.addressTy tc t rt q = some e := by
+  induction edits with
+  | refl => exact ⟨live, address⟩
+  | same _ eq ih =>
+    exact ⟨(FrameStep.get?_of_root (q := q) eq).trans ih.1,
+      (RowOperands.addressTy_congr (q := q) (tc := tc) (rt := rt) eq rfl).trans ih.2⟩
+  | @put a b p value _ under _ put ih =>
+    obtain ⟨w, chosen, cover⟩ := under
+    have off : p.covers q ≠ true := by
+      intro hit
+      have no := free w chosen
+      rw [ov_covers_trans cover hit] at no
+      cases no
+    have edit : RowKept.Edit a b p := .inr ⟨value, put⟩
+    have head := edit.head off
+    rw [ih.1] at head
+    have stable : ∀ z, RowKept.SameHead (some (.owned (.handle k))) z →
+        z = some (.owned (.handle k)) := by
+      intro z same
+      cases same
+      rfl
+    exact ⟨stable _ head, (RowEdit.addressTy_put (q := q) (tc := tc) (rt := rt)
+      put (fun hit => (off hit).elim)).trans ih.2⟩
+
+/-- At each live machine along a direct entry call, writes in the caller
+binding are under the entry's saved writes. Transport the particular
+source path, including its address type, even across calls above it. -/
+theorem caller_prefix [Code C P] [DecidableEq T] {R : SeqRun C P T} {n : Machine P}
+    {b : Body T} {x : String} {v : Owned} {q : Place} {k : ObjId} {e : T} {rt : Root → Option T}
+    (body : R.prog[0]? = some b) (reach : R.Reached n) (running : n.ended = none)
+    (path : CallWrites.RunDirectPath R [] 0 (Machine.start R.code) n)
+    (caller : (x, v) ∈ (Code.entryStart (P := P) R.code).caller)
+    (root : q.root = .binding ([], 0) x)
+    (free : ∀ w ∈ startWrites b (Code.entryStart R.code), w.covers q = false)
+    (atPath : v.at? q.path = some (.handle k))
+    (address : RowEdit.addressTy R.tc (Machine.start R.code : Machine P).store rt q = some e) :
+    n.store.get? q = some (.owned (.handle k)) ∧ RowEdit.addressTy R.tc n.store rt q = some e := by
+  have initial : R.Reached (Machine.start R.code) := reach.earlier reach.2.2.1.start reach.2.2.1.2
+  have args := (StartState.realized initial.1).args b body
+  have writes := entry_writes_eq_start (c := R.code) (CallWrites.reached_rows initial) body args.names args.copies
+  have name : x ∈ (Code.entryStart (P := P) R.code).caller.map Prod.fst := List.mem_map_of_mem caller
+  have old : (CallWrites.starting R b).Old q.root := by
+    rw [root]
+    change R.order.home [] = R.order.home (Code.entryStart (P := P) R.code).act.1 ∧
+      R.order.rank ([], 0) < R.order.rank (Code.entryStart (P := P) R.code).act
+    rw [EntryStart.act_of_caller name]
+    exact ⟨rfl, initial.2.2.1.lawful.rises [] Nat.zero_lt_one (.inr initial.2.2.1.root)⟩
+  have standing : CallWrites.Standing q.root (Machine.start R.code : Machine P).store := by
+    intro act y eq
+    rw [root] at eq
+    cases eq
+    exact EntryStart.caller_mem_acts name
+  obtain ⟨_, edits, _⟩ := (CallWrites.start_begun initial body).under.moves initial.2.2.1
+    path reach (fun _ => running) old standing
+  have live : (Machine.start R.code : Machine P).store.get? q = some (.owned (.handle k)) := by
+    have held : (Machine.start R.code : Machine P).store.root? q.root = some (.owned v) := by
+      rw [root]
+      exact Machine.start_root?_of_holds (.caller caller)
+    cases loc : q.path with
+    | nil =>
+      rw [loc] at atPath
+      change some v = some (.handle k) at atPath
+      rw [Option.some.inj atPath] at held
+      simpa only [Store.get?, loc] using held
+    | cons i rest =>
+      rw [loc] at atPath
+      simp only [Store.get?, loc, held, atPath, Option.map_some]
+  refine spared_edits edits ?_ live address
+  intro w chosen
+  apply free w
+  rw [← writes]
+  exact chosen
+
+end HandleOrigin
 
 /-- Recover the actual parameter even when the binding is its entry copy.
 The caller protects the handle against the row's writes exactly when that
