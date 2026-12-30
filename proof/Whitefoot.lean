@@ -1706,6 +1706,7 @@ import Whitefoot.SourceCellHandles
 import Whitefoot.EntryHandleTypes
 import Whitefoot.CreationTypes
 import Whitefoot.RetainedHandles
+import Whitefoot.CallProof.WriteCopies
 import Whitefoot.CallProof.WriteCover
 import Whitefoot.CallProof.WriteTurns
 import Whitefoot.LiveRootTypes
