@@ -109,6 +109,12 @@ budget_input = "budget_seconds"
 # and the results. `proof-room.sh` counts the jobs of runs over the same time.
 too_long = "170m"
 
+# Before review the builder checks what the change reaches. On GitHub
+# the engine asks fast.yml for all three checks, with no named tests.
+[ci.fast.reach]
+checks = ["static", "runtime", "proof"]
+too_long = "30m"
+
 [ci.full]
 # Every check a merge needs (AGENTS.md, "Branch and main boundary" and
 # "Checks"): the gate, the I/O hosts and the sanitizers, which the full check

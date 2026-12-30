@@ -1,5 +1,6 @@
 """Tests of the installed command. No toolchain, user scope or network needed."""
 
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -115,7 +116,7 @@ class Direct(unittest.TestCase):
             request = dict(REQUEST, checks=[])
             with patch.dict(run.__globals__, {"build": build}):
                 first = run(request, None, work, reach=True)
-                self.assertEqual(first[0], 1)
+                self.assertEqual(first[0], 124)
                 self.assertEqual(first, run(request, None, work, reach=True))
                 build.assert_called_once()
                 asked = build.call_args.args[0]
@@ -192,6 +193,66 @@ class Direct(unittest.TestCase):
             with self.assertRaises(ValueError):
                 direct["imports"](paths)
 
+    def test_all_bad_headers_have_a_path(self):
+        imports = direct["imports"]
+        rows = [{"errors": ["unexpected token"]}, {"errors": ["missing identifier"]}]
+        with patch.dict(imports.__globals__, command=lambda *a, **kw: json.dumps({"imports": rows})):
+            with self.assertRaises(ValueError) as failure:
+                imports(["A.lean", "B.lean"])
+        self.assertIn("A.lean: unexpected token", str(failure.exception))
+        self.assertIn("B.lean: missing identifier", str(failure.exception))
+
+    def test_elaboration_inputs_include_literal_reads(self):
+        root = SCRIPT.resolve().parents[1]
+        table = (root / "proof/fixture-inputs").read_text().splitlines()
+        readers = {path: names for path, *names in map(str.split, table)}
+        for path in readers:
+            if not path.startswith("?"):
+                self.assertTrue((root / path).is_file(), path)
+        for source in (root / "proof/Fixtures").rglob("*.lean"):
+            text = source.read_text()
+            paths = [(source.parent / p) for p in re.findall(r'include_(?:str|bytes)\s+"([^"]+)"', text)]
+            if "IO.FS.read" in text:
+                paths.extend(root / "proof" / p for p in re.findall(r'"(\.\./tests/[^"]+\.wf)"', text))
+            for path in paths:
+                self.assertIn(source.stem, readers[str(path.resolve().relative_to(root))])
+
+    def test_limits_keep_other_results_and_both_ends_of_large_errors(self):
+        root = direct["document"](0, REQUEST)
+        suite = ET.SubElement(root, "testsuite", name="checks")
+        ET.SubElement(suite, "testcase", name="static")
+        case = ET.SubElement(suite, "testcase", name="proof")
+        ET.SubElement(case, "failure").text = "before" + "<" * 40000 + "after"
+        bounded = direct["bounded"]
+        with patch.dict(bounded.__globals__, OUTPUT_LIMIT=65536):
+            xml = bounded(root)
+        self.assertLess(len(xml.encode()), 65536)
+        self.assertEqual(len(ET.fromstring(xml).findall(".//testcase")), 2)
+        for part in ("before", "truncated", "after"):
+            self.assertIn(part, xml)
+
+    def test_task_exhaustion_is_not_a_rejection(self):
+        for why in ("Cannot fork", "No space left on device", "Resource temporarily unavailable"):
+            with self.assertRaises(direct["BuilderFault"]):
+                direct["stage"]([sys.executable, "-c", f"print({why!r}); exit(1)"])
+        with self.assertRaisesRegex(RuntimeError, "unknown declaration") as raised:
+            direct["stage"]([sys.executable, "-c", "print('unknown declaration'); exit(1)"])
+        self.assertNotIsInstance(raised.exception, direct["BuilderFault"])
+
+    def test_whole_builder_failure_leaves_the_workflow_unjudged(self):
+        run = direct["run"]
+        build = Mock(side_effect=OSError("Cannot fork"))
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(run.__globals__, build=build):
+            work = Path(tmp)
+            request = dict(REQUEST, checks=["proof.yml"])
+            status, xml = run(request, None, work, whole=True)
+            self.assertEqual(status, 124)
+            root = ET.fromstring(xml)
+            self.assertIsNone(root.find(".//error"))
+            self.assertIsNone(root.find(".//failure"))
+            self.assertIn("Cannot fork", root.find(".//testcase[@name='proof.yml']/skipped").get("message"))
+            self.assertFalse((work / "ready").exists())
+
     def test_configuration_builds_everything_and_only_a_pass_clears_deferred(self):
         proof = direct["proof"]
         for config in ("lakefile.lean", "lakefile.toml", "lake-manifest.json", "lean-toolchain"):
@@ -203,7 +264,7 @@ class Direct(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "broken"):
                     proof(q, state)
                 self.assertEqual(state["pending"], ["A"])
-                self.assertEqual(proof(q, state), "all built")
+                self.assertIn("all built", proof(q, state))
                 self.assertEqual(state["pending"], [])
 
     def test_no_change_prunes_even_after_a_stopped_build(self):
@@ -270,7 +331,7 @@ class Direct(unittest.TestCase):
                     patch("shutil.disk_usage", return_value=Mock(free=49_999_999_999)):
                 work = root / "works/i/2"
                 status, xml = run(REQUEST, root, work)
-                self.assertEqual(status, 1)
+                self.assertEqual(status, 124)
                 self.assertIn("50 GB", ET.fromstring(xml).findtext(".//error"))
                 self.assertFalse((work / "copy").exists())
 
@@ -311,6 +372,43 @@ class Direct(unittest.TestCase):
                 direct["remove"](repo, work, prefix + "1/")
             self.assertFalse(work.exists())
             self.assertEqual(git("for-each-ref", "--format=%(refname)"), prefix + "10/" + obj)
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux directory exchange")
+    def test_whole_is_separate_and_only_the_last_completed_call_can_land(self):
+        run = direct["run"]
+        request = dict(REQUEST, checks=["proof.yml"])
+        def build(q, repo, work):
+            self.assertTrue(q["whole"])
+            self.assertLessEqual(q["deadline"], direct["START"] + request["seconds"] - 5)
+            (work / "tree").mkdir(exist_ok=True)
+            return ET.fromstring('<testsuites><testsuite name="checks">'
+                                 '<testcase name="proof.yml"/></testsuite></testsuites>')
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            main = root / "main"
+            main.mkdir()
+            with patch.dict(run.__globals__, ROOT=root, MAIN=main, build=build):
+                work = direct["batch_dir"](request)
+                self.assertNotEqual(work, direct["location"](request)[1])
+                passed = run(request, None, work, whole=True)
+                self.assertEqual(passed[0], 0)
+                second = dict(request, call="c"*32, commit="f"*40)
+                run(second, None, work, whole=True)
+                self.assertEqual(run(request, None, work, whole=True), passed)
+                for wrong in (request, dict(second, commit=request["commit"])):
+                    with self.assertRaises(ValueError):
+                        direct["landed"](wrong)
+                fd = os.open(main, os.O_DIRECTORY)
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_SH)
+                    direct["landed"](second)
+                    self.assertTrue((root / "retired" / str(os.fstat(fd).st_ino)).is_dir())
+                finally:
+                    os.close(fd)
+                direct["reap"]()
+                self.assertFalse(list((root / "retired").iterdir()))
+                direct["landed"](second)
+                self.assertEqual((main / ".wf-revision").read_text(), second["commit"])
 
     @unittest.skipUnless(sys.platform == "linux", "Linux directory exchange")
     def test_main_exchanges_finished_directory_and_keeps_works_out(self):

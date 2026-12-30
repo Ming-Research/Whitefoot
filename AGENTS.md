@@ -118,7 +118,7 @@ Whitefoot's extra merge preconditions:
    against the exact revision being merged. The specification's bytes are its
    identity, the released archives are immutable, and git is the history.
 6. When the merge changes the specification, `proof/`, the conformance
-   cases, or either program whose bytes the Lean model states
+   cases, `lib/std/process/module.wfm` or either program whose bytes the Lean model states
    (`tests/programs/bound_context_block_end.wf` and `tests/programs/heap_run.wf`), `proof.yml` passes on the exact revision being merged.
 
 **Conformance evidence** is `tests/conformance` case source and manifest
@@ -326,7 +326,7 @@ program execution.
   runtime or its test (that test under AddressSanitizer and ThreadSanitizer, on
   the PR's head),
   `proof.yml` on every push to a PR that changes the specification, `proof/`,
-  the conformance cases, `tests/programs/bound_context_block_end.wf`,
+  the conformance cases, `lib/std/process/module.wfm`, `tests/programs/bound_context_block_end.wf`,
   `tests/programs/heap_run.wf`, that
   workflow or its scripts for proof checking and cache cleanup, drafts included,
   and on such a push to `main` (the Lean model's sentence coverage, proofs,
@@ -351,13 +351,17 @@ program execution.
   the builder's installed copy of `.github/direct-check` over ssh.
   Each work keeps its own build. Direct `proof`
   checks the Lean modules changed since its last pass or the base and
-  their imports. It reports how many importers it deferred. The installed
-  command's `reach` checks the change from the base. It runs static,
+  their imports. List the files a fixture reads during elaboration in
+  `proof/fixture-inputs`, one repository path followed by its readers under
+  `Fixtures`. Lake traces their bytes. A change to one counts as a change
+  to its readers. Direct proof reports how many importers it deferred.
+  Before review the engine asks for `reach` from the base. It runs static,
   the other groups the gate selects and, when the change touches an input
   of the proof workflow, all five proof stages. Direct `static` names the
   script self-tests it leaves out when their inputs are unchanged. `reach`
   runs those tests too. Both leave the measurement lock and memory group
-  tests to hosted CI. Measurements, workflows,
+  tests to hosted CI. The hosted fallback for `reach` runs `static`,
+  `runtime` and `proof` in `fast.yml`. Measurements, workflows,
   requests for job logs and checks before a merge stay hosted.
 - For hosted requests the wf-agents engine (`wf-agents.toml`) starts `fast.yml` by hand to run
   the Rust tests and conformance cases an agent names, and the `static` and

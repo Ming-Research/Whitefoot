@@ -22,7 +22,7 @@ unchanged 'check-research-inputs.py check-measure-declaration.py test-measuremen
 unchanged 'measure-firn.py' '.github/measure-*' measure ci/measure.py wf-agents.toml
 unchanged 'recompute-time-budgets.py' .github/time-budgets.txt .github/workflows .github/run-check.pl .github/proof-check.sh
 unchanged 'shard-tests.pl' .github/junit.py
-unchanged 'test-direct-check.py' .github/direct-check .github/junit.py '.github/fast-*' .github/gate-matrix.sh .github/workflows rust-toolchain.toml proof/lean-toolchain compiler/Makefile
+unchanged 'test-direct-check.py' .github/direct-check .github/junit.py '.github/fast-*' .github/gate-matrix.sh .github/workflows rust-toolchain.toml proof/lean-toolchain compiler/Makefile proof/fixture-inputs proof/Fixtures
 unchanged 'test-static.sh test-completion-scratch.sh' compiler/Makefile
 unchanged 'merge-base.sh test-merge-base.sh' .github/workflows .github/check-readme-translation.sh .github/check-spec-archives.sh .github/spec-version.sh
 unchanged 'test-gate-scope.sh test-gate-both-platforms.sh' '.github/gate-*' .github/workflows .github/lot-check.py .github/lot_manifest.py .github/merge-base.sh .github/check-readme-translation.sh wf-agents.toml

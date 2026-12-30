@@ -2,11 +2,12 @@
 """Whitefoot's direct checks. Copy this file outside the checkout.
 
 Run from the ssh login directory. WF_DIRECT_ROOT defaults to ~/wf-direct.
-The engine locks the work and sends one line to run, reach or remove. Only the
-operator calls main REVISION DIRECTORY, with a complete, stopped build
+The engine locks the work and sends one line to run, reach, whole, main or remove.
+An operator can also call main REVISION DIRECTORY, with a complete, stopped build
 on the same filesystem, including design/skill and the offline caches.
 """
 
+import codecs
 import ctypes
 import fcntl
 import json
@@ -33,6 +34,7 @@ RUN = ["perl", "/w/.github/run-check.pl"]
 START = time.monotonic()
 LIMIT = 300
 REACH_LIMIT = 1800
+WHOLE_LIMIT = 2400
 RUN_MEMORY = 10
 REACH_MEMORY = 28
 LEAN_MEMORY = 12
@@ -106,10 +108,69 @@ def atomic(path, text):
         os.close(fd)
 
 
+class BuilderFault(RuntimeError):
+    pass
+
+
+# A failed job is not a verdict when the host could not supply its resources.
+RESOURCE = re.compile(
+    r"cannot fork|failed to (?:fork|spawn (?:a |new )?thread)|resource temporarily unavailable|"
+    r"cannot allocate memory|out of memory|memory allocation .* failed|no space left on device|"
+    r"disk quota exceeded|too many open files|input/output error|no child processes|"
+    r"error: could not (?:read|parse commit) [0-9a-f]{40}", re.I)
+LIVE = threading.local()
+
+
+def shorten(text, size):
+    if len(text) <= size:
+        return text
+    half = size // 2
+    return text[:half] + f"\n[truncated {len(text)-2*half} characters]\n" + text[-half:]
+
+
+def bounded(root):
+    # Keep verdicts, units, names and timings. Reduce only diagnostic payloads.
+    size = OUTPUT_LIMIT // 4
+    while len((doc := xml(root)).encode()) > OUTPUT_LIMIT - 16384:
+        if size < 64:
+            raise BuilderFault("result names alone exceed 8 MiB")
+        for node in root.iter():
+            if node.tag in ("failure", "error", "system-out", "system-err", "skipped"):
+                if node.text:
+                    node.text = shorten(node.text, size)
+                if "message" in node.attrib:
+                    node.set("message", shorten(node.get("message"), size))
+        size //= 2
+    return doc
+
+
+def stage(args, **kwargs):
+    # Publish a snapshot after every read. The watchdog can report errors
+    # already emitted by Lake even while a sibling is still elaborating.
+    log = ""
+    decode = codecs.getincrementaldecoder("utf-8")(errors="replace")
+    with subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **kwargs) as proc:
+        while chunk := proc.stdout.read1(65536):
+            log += decode.decode(chunk)
+            if len(log) > OUTPUT_LIMIT:
+                log = shorten(log, OUTPUT_LIMIT - 65536)
+            if hasattr(LIVE, "logs"):
+                LIVE.logs[LIVE.name] = log
+        log += decode.decode(b"", final=True)
+        status = proc.wait()
+    if status:
+        if status < 0 or RESOURCE.search(log):
+            raise BuilderFault(log or f"{args[0]} stopped by signal {-status}")
+        raise RuntimeError(f"{args[0]} exited {status}\n{log}")
+    return log
+
+
 def command(args, **kwargs):
     result = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             encoding="utf-8", errors="replace", **kwargs)
     if result.returncode:
+        if result.returncode < 0 or RESOURCE.search(result.stdout):
+            raise BuilderFault(result.stdout)
         raise RuntimeError(f"{args[0]} exited {result.returncode}\n{result.stdout}")
     return result.stdout
 
@@ -141,13 +202,50 @@ def promote(commit, directory):
         libc = ctypes.CDLL(None, use_errno=True)
         if libc.renameat2(-100, os.fsencode(source), -100, os.fsencode(MAIN), 2):
             raise OSError(ctypes.get_errno(), "cannot exchange main and the finished build")
-    # New works can already begin. Wait only for readers of the old inode.
-    fd = os.open(source, os.O_DIRECTORY)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
-        shutil.rmtree(source)
-    finally:
-        os.close(fd)
+        # An old reader can outlive the engine's one-minute main call.
+        # Put the old tree outside the batch before acknowledging landing.
+        retired = ROOT / "retired"
+        retired.mkdir(exist_ok=True)
+        source.rename(retired / str(source.stat().st_ino))
+    reap()
+
+
+def reap():
+    # Hold the inode lock through deletion. A build drops its shared lock
+    # after Bubblewrap exits and can then reclaim the main it used.
+    for old in (ROOT / "retired").glob("*"):
+        try:
+            fd = os.open(old, os.O_DIRECTORY)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                shutil.rmtree(old)
+            finally:
+                os.close(fd)
+        except (BlockingIOError, FileNotFoundError):
+            pass
+
+
+def batch_dir(q):
+    return ROOT / "whole" / q["repository"] / q["installation"] / str(q["work"])
+
+
+def landed(q):
+    commit = require(q["commit"], REV, "commit")
+    call = require(q["call"], r"[0-9a-f]{32}", "call")
+    work = batch_dir(q)
+    receipt = work / ("landed-" + call)
+    if receipt.exists() and receipt.read_text() == commit:
+        return
+    ready = json.loads((work / "ready").read_text())
+    if ready[:2] != [commit, call] or json.loads((work / call).read_text())[0]:
+        raise ValueError("no matching completed whole build")
+    # A restart can find the exchange done but the receipt still unwritten.
+    if MAIN.stat().st_ino != ready[2]:
+        tree = work / "tree"
+        if tree.stat().st_ino != ready[2]:
+            raise ValueError("whole build has been replaced")
+        promote(commit, tree)
+    atomic(receipt, commit)
 
 
 def enter_scope(fd, args):
@@ -165,15 +263,15 @@ def enter_scope(fd, args):
     os.execvp(args[0], args)
 
 
-def sandbox(repo, tree, main_fd, reach=False):
+def sandbox(repo, tree, main_fd, reach=False, whole=False):
     home = Path.home()
     rust = (MAIN / "rust-toolchain.toml").read_text()
     channel = re.search(r'^channel\s*=\s*"([\w.-]+)"', rust, re.M)[1]
     lean = (MAIN / "proof/lean-toolchain").read_text().strip().replace("/", "--").replace(":", "---")
     threads = str(len(os.sched_getaffinity(0)))
     scope = [
-        "systemd-run", "--user", "--scope", "--quiet", "-p", "CPUWeight=20" if reach else "CPUWeight=100",
-        "-p", f"MemoryMax={REACH_MEMORY if reach else RUN_MEMORY}G", "-p", "MemorySwapMax=0",
+        "systemd-run", "--user", "--scope", "--quiet", "-p", f"CPUWeight={10 if whole else 20 if reach else 100}",
+        "-p", f"MemoryMax={REACH_MEMORY if reach or whole else RUN_MEMORY}G", "-p", "MemorySwapMax=0",
         # Keep the reporter alive after the kernel kills a compiler process.
         "-p", "OOMPolicy=continue",
         "-p", "TasksMax=" + os.environ.get("WF_DIRECT_TASKS", "1024"),
@@ -226,7 +324,7 @@ def collect(repo, current):
                 continue
 
 
-def run(q, repo, work, reach=False):
+def run(q, repo, work, reach=False, whole=False):
     validate(q)
     work.mkdir(parents=True, exist_ok=True)
     os.utime(work)
@@ -234,15 +332,21 @@ def run(q, repo, work, reach=False):
     if saved.exists():
         return tuple(json.loads(saved.read_text()))
     passed = work / "proof"
-    q = dict(q, reach=reach, since=q["base"], pending=[])
+    q = dict(q, reach=reach, whole=whole, since=q["base"], pending=[])
     try:
+        if whole:
+            if q["checks"] != ["proof.yml"] or q["tests"]:
+                raise ValueError("whole expects proof.yml only")
+            (work / "ready").unlink(missing_ok=True)
         if reach and (q["checks"] or q["tests"]):
             raise ValueError("reach takes no names")
         if passed.exists() and (record := passed.read_text()).startswith("{"):
             q.update(json.loads(record))
         if reach:
-            q["since"] = q["base"]
-        limit = REACH_LIMIT if reach else LIMIT
+            q.update(since=q["base"], pending=[])
+        limit = WHOLE_LIMIT if whole else REACH_LIMIT if reach else LIMIT
+        if whole or reach:
+            limit = min(limit, q["seconds"])
         limit = min(limit, int(os.environ.get("WF_DIRECT_LIMIT", limit)))
         q["deadline"] = START + limit - 5 - min(1.5, limit / 100)
         root = build(q, repo, work)
@@ -254,7 +358,25 @@ def run(q, repo, work, reach=False):
     except Exception as exc:
         reply = document(len(q["pending"]), q)
         error(reply, "direct", str(exc))
-    result = int(failed(reply)), xml(reply)
+    fault = reply.find("./testsuite[@name='direct']/error") is not None
+    if whole and fault:
+        # The batch reader treats every suite error as an unbuilt unit,
+        # even on exit 124. A skipped workflow leaves the verdict open.
+        problem = reply.find("./testsuite[@name='direct']")
+        reason = problem.findtext("error")
+        reply.remove(problem)
+        case = reply.find("./testsuite[@name='checks']/testcase[@name='proof.yml']")
+        if case is None:
+            suite = ET.SubElement(reply, "testsuite", name="checks")
+            case = ET.SubElement(suite, "testcase", name="proof.yml")
+        if case.find("failure") is None and case.find("skipped") is None:
+            ET.SubElement(case, "skipped", message=reason)
+    result = 124 if fault else int(failed(reply)), bounded(reply)
+    if whole and not result[0]:
+        case = reply.find("./testsuite[@name='checks']/testcase[@name='proof.yml']")
+        if pending or case is None or case.find("skipped") is not None:
+            raise ValueError("incomplete whole result")
+        atomic(work / "ready", json.dumps([q["commit"], q["call"], (work / "tree").stat().st_ino]))
     atomic(saved, json.dumps(result))
     case = reply.find("./testsuite[@name='checks']/testcase[@name='proof']")
     if case is not None and not failed(case) and case.find("skipped") is None:
@@ -276,6 +398,9 @@ def capture(proc, deadline):
                 chunk = os.read(key.fd, 65536)
                 if not chunk:
                     pipes.unregister(key.fd)
+                if key.data is err and len(err) + len(chunk) > 8192:
+                    err[:] = (err + chunk)[:8160] + b"\n[truncated sandbox stderr]"
+                    continue
                 key.data.extend(chunk)
                 if len(out) + len(err) > OUTPUT_LIMIT:
                     raise RuntimeError("sandbox output exceeded 8 MiB")
@@ -316,7 +441,7 @@ def build(q, repo, work):
         q["seed"] = (MAIN / ".wf-revision").read_text().strip()
         fd = os.open(MAIN, os.O_DIRECTORY)
         fcntl.flock(fd, fcntl.LOCK_SH)
-        args = sandbox(repo, tree, fd, q["reach"])
+        args = sandbox(repo, tree, fd, q["reach"], q["whole"])
     try:
         with os.fdopen(os.memfd_create("request"), "wb+") as data:
             data.write(json.dumps(q).encode())
@@ -330,6 +455,7 @@ def build(q, repo, work):
                     proc.kill()
     finally:
         os.close(fd)
+        reap()
 
 
 # Everything below that touches a checkout runs in the new namespaces.
@@ -386,10 +512,12 @@ def imports(paths):
     rows = json.loads(raw)["imports"]
     if len(rows) != len(paths):
         raise ValueError("Lean did not read every header")
+    errors = [error if error.startswith(path + ":") else f"{path}: {error}"
+              for path, row in zip(paths, rows) for error in row["errors"]]
+    if errors:
+        raise ValueError("\n".join(errors))
     graph = {}
     for name, row in zip(names, rows):
-        if row["errors"]:
-            raise ValueError("\n".join(row["errors"]))
         graph[name] = {i["module"] for i in row["result"]["imports"]}
     return graph
 
@@ -438,19 +566,26 @@ run_cmd do
 
 
 def proof(q, state):
-    diff = git("diff", "--no-renames", "--name-only", "-z", q["since"], "HEAD", "--", "proof")
-    files = {p[6:] for p in diff.split("\0") if p}
+    table = Path("proof/fixture-inputs")
+    rows = [line.removeprefix("?").split() for line in table.read_text().splitlines()] if table.exists() else []
+    diff = git("diff", "--no-renames", "--name-only", "-z", q["since"], "HEAD", "--",
+               "proof", *(row[0] for row in rows))
+    touched = set(diff.split("\0"))
+    files = {p[6:] for p in touched if p.startswith("proof/")}
+    files.update("Fixtures/" + name + ".lean" for path, *names in rows if path in touched for name in names)
     state["building"] = ", ".join(sorted(files))
     if files:
         print("proof build of " + state["building"], file=sys.stderr, flush=True)
     paths = [p[6:] for p in git("ls-files", "-z", "proof").split("\0")
              if p.endswith(".lean") and p != "proof/lakefile.lean"]
-    if q["reach"] or files & {"lean-toolchain", "lakefile.lean", "lakefile.toml", "lake-manifest.json"}:
+    config = {"fixture-inputs", "lean-toolchain", "lakefile.lean", "lakefile.toml", "lake-manifest.json"}
+    if q["reach"] or q.get("whole") or files & config:
         for path in paths:
             module(path)
         log = full_proof()
         state["pending"] = []
-        return log
+        limit = REACH_MEMORY if q["reach"] or q.get("whole") else RUN_MEMORY
+        return f"Scope memory limit {limit} GiB for all stages together.\n" + log
     # A stopped checkout can leave products for modules absent on both sides.
     command(["perl", HELPERS / "proof-cache.pl"], cwd="proof")
     if not diff:
@@ -464,8 +599,8 @@ def proof(q, state):
     if not targets:
         state["pending"] = remaining
         return "No changed Lean module to build."
-    output = command([*RUN, "proof-build-unestimated", "lake", "build", "--wfail", *targets],
-                     cwd="proof", env=dict(os.environ, WHITEFOOT_CHECK_LOCK_DIR="/tmp/proof.lock"))
+    output = stage([*RUN, "proof-build-unestimated", "lake", "build", "--wfail", *targets],
+                   cwd="proof", env=dict(os.environ, WHITEFOOT_CHECK_LOCK_DIR="/tmp/proof.lock"))
     axioms(changed)
     state["pending"] = remaining
     return output
@@ -481,7 +616,7 @@ def reach_checks(base):
         raise ValueError("gate selection omitted static")
     # The other comparison is the scope job of proof.yml.
     paths = ["spec/kernel-spec.md", "spec/kernel-appendix.md", "proof", "tests/conformance",
-             "tests/programs/bound_context_block_end.wf", "tests/programs/heap_run.wf",
+             "lib/std/process/module.wfm", "tests/programs/bound_context_block_end.wf", "tests/programs/heap_run.wf",
              ".github/workflows/proof.yml", ".github/proof-check.sh", ".github/proof-sources.pl",
              ".github/proof-join.sh", ".github/proof-cache.pl", ".github/proof-cache-modules.lean",
              ".github/test-proof-cache.sh"]
@@ -495,9 +630,10 @@ def full_proof():
     record = "/tmp/proof.budget"
     env = dict(os.environ, WHITEFOOT_CHECK_LOCK_DIR="/tmp/proof.lock",
                WHITEFOOT_TIME_BUDGET_RECORD=record, WHITEFOOT_PROOF_CACHE="restored")
-    log = command(["bash", ".github/proof-check.sh", "/tmp/proof-logs"], env=env)
+    log = stage(["bash", ".github/proof-check.sh", "/tmp/proof-logs"], env=env)
     command([*RUN, "--budget-verdict", record])
-    return "\n".join(line for line in log.splitlines() if line.startswith(("== END ", "proof-check:")))
+    return "\n".join(line for line in log.splitlines() if line.startswith(("== END ", "proof-check:"))
+                     and not line.startswith("proof-check: no memory limit:"))
 
 
 def group(name, q, units):
@@ -509,7 +645,7 @@ def group(name, q, units):
         command(["rm", "-rf", "design/skill"])
         command(["cp", "-a", "/main/design/skill", "design/skill"])
         if not Path("design/skill/test_lint.py").is_file():
-            raise ValueError("main was built without design/skill")
+            raise BuilderFault("main was built without design/skill")
     record = f"/tmp/{name}.budget"
     env = dict(os.environ, WHITEFOOT_CHECK_LOCK_DIR=f"/tmp/{name}.lock",
                WHITEFOOT_TIME_BUDGET_RECORD=record, REVIEW_BASE=q["base"],
@@ -526,7 +662,9 @@ def group(name, q, units):
     if name in ("unit", "corpus"):
         args.append("CARGO=cargo --config /main/.github/fast-cargo.toml")
     try:
-        log = command(args, env=env)
+        log = stage(args, env=env)
+    except BuilderFault:
+        raise
     except RuntimeError as exc:
         if name in ("unit", "corpus"):
             units[name] = compiler_results(name, str(exc), "failure")
@@ -558,6 +696,16 @@ def test_sources(selection):
         elif kind == "--test":
             paths.append(f"compiler/tests/{name}.rs")
     return ", ".join(paths) or "compiler/Cargo.toml"
+
+
+def check_resources(status, path):
+    if status:
+        with path.open(errors="replace") as lines:
+            for line in lines:
+                if RESOURCE.search(line):
+                    raise BuilderFault(line)
+        if status < 0:
+            raise BuilderFault(f"test runner stopped by signal {-status}")
 
 
 def tests(q, tmp=Path("/tmp/tests"), state=None):
@@ -594,16 +742,17 @@ def tests(q, tmp=Path("/tmp/tests"), state=None):
         env = dict(os.environ, WHITEFOOT_CHECK_LOCK_DIR="/tmp/tests.lock")
         record = str(tmp / "build.budget")
         build_env = dict(env, WHITEFOOT_TIME_BUDGET_RECORD=record)
-        command([*RUN, "fast/test-build", *cargo, *selection, "--no-run"], env=build_env)
+        stage([*RUN, "fast/test-build", *cargo, *selection, "--no-run"], env=build_env)
         command([*RUN, "--budget-verdict", record])
         cargo += ["--config", "target.'cfg(unix)'.runner=['env','RUSTC_BOOTSTRAP=1']"]
         times = ["--", "-Z", "unstable-options", "--report-time", "--exact"]
         jobs = []
         if names:
             with listed.open("w") as out:
-                subprocess.run([*RUN, "fast/list", *cargo, *selection,
+                listing = subprocess.run([*RUN, "fast/list", *cargo, *selection,
                                 "--", "--list", "--exact", "--include-ignored", *names],
                                stdout=out, stderr=subprocess.STDOUT, env=env)
+            check_resources(listing.returncode, listed)
             jobs.append(("fast/tests", names, [*selection, "--no-fail-fast", *times, "--include-ignored"]))
         if cases:
             walk = "conformance::adapter::the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path"
@@ -644,6 +793,7 @@ def tests(q, tmp=Path("/tmp/tests"), state=None):
                             result.append(ET.fromstring(reader["suite"](unit, [(named[0], "stopped", reason)])))
                             continue
                         status = None
+                check_resources(status, log)
                 suites = reader["job_results"](
                     "tests", [] if case else [log], False, [("success" if status == 0 else "failure", "run")],
                     "run", named=named, held=held, cases_log=log if case else None,
@@ -703,14 +853,22 @@ def killed():
 def inside(q):
     state = {"pending": q["pending"]}
     results = {}
+    logs = {}
+    faults = []
+    proof_name = "proof.yml" if q["whole"] else "proof"
     units = {}
     requested = list(dict.fromkeys(q["checks"]))
 
     def finish(timeout=None):
+        signal.setitimer(signal.ITIMER_REAL, 0)
         root = document(len(state["pending"]), q)
         ET.SubElement(root, "pending").text = json.dumps(state["pending"])
         if timeout:
             error(root, "direct", timeout)
+            log = logs.get(proof_name, "")
+            if proof_name not in results and any(
+                    not RESOURCE.search(line) for line in re.findall(r"(?m)^error: .*?\.lean:\d+:\d+:.*", log)):
+                results[proof_name] = time.monotonic() - START, False, log
         if requested:
             suite = ET.SubElement(root, "testsuite", name="checks")
             for name in requested:
@@ -718,6 +876,8 @@ def inside(q):
                 case = ET.SubElement(suite, "testcase", name=name, time=f"{duration:.3f}")
                 if name not in results:
                     ET.SubElement(case, "skipped", message=timeout)
+                    if name in logs:
+                        ET.SubElement(case, "system-out").text = logs[name]
                 else:
                     ET.SubElement(case, "system-out" if ok else "failure").text = log
                     root.extend(units.get(name, ()))
@@ -731,7 +891,7 @@ def inside(q):
                     if test in done:
                         continue
                     ET.SubElement(ET.SubElement(suite, "testcase", name=test), "skipped", message=timeout)
-        print(xml(root), flush=True)
+        print(bounded(root), flush=True)
         # Exiting tears down the PID namespace, including any process that
         # started a new session. Never wait for an overdue worker at shutdown.
         os._exit(int(failed(root)))
@@ -748,16 +908,22 @@ def inside(q):
     if q["reach"]:
         requested = reach_checks(q["base"])
 
-    needed = (q["tests"] or set(requested) - {"proof"}, "proof" in requested)
+    needed = (q["tests"] or set(requested) - {"proof"}, proof_name in requested)
     for pin, used in zip(PINS, needed):
         if used and Path(pin).read_bytes() != (Path("/main") / pin).read_bytes():
             finish(f"{pin} differs from the installed toolchain")
 
     def check(name):
         began = time.monotonic()
+        LIVE.logs, LIVE.name = logs, name
         try:
-            if name == "proof":
+            if name == proof_name:
                 log = proof(q, state)
+                if q["whole"]:
+                    stage(["bash", ".github/test-proof-cache.sh"])
+                    log += "\nCache cleanup self-test passed."
+                if q["whole"] and git("status", "--porcelain", "-uno", "--ignore-submodules=all"):
+                    raise RuntimeError("proof changed tracked files")
             elif name in ("static", "runtime") or q["reach"]:
                 log = group(name, q, units)
             elif name is None:
@@ -771,6 +937,10 @@ def inside(q):
         except Exception as exc:
             if killed():
                 return
+            if isinstance(exc, (BuilderFault, OSError, subprocess.SubprocessError)) or RESOURCE.search(str(exc)):
+                cause = next((line for line in str(exc).splitlines() if RESOURCE.search(line)), str(exc))
+                faults.append(f"Builder failed during {name or 'tests'}: {shorten(cause, 1024)}")
+                return
             if name is None:
                 root = document()
                 error(root, "tests", str(exc))
@@ -780,25 +950,28 @@ def inside(q):
 
     jobs = [threading.Thread(target=check, args=(n,)) for n in requested + ([None] if q["tests"] else [])]
     for job in jobs:
-        job.start()
-    limit = REACH_MEMORY if q["reach"] else RUN_MEMORY
+        try:
+            job.start()
+        except RuntimeError as exc:
+            finish(f"Builder could not start a check: {exc}")
+    limit = REACH_MEMORY if q["reach"] or q["whole"] else RUN_MEMORY
     for job in jobs:
         while job.is_alive() and not killed():
             problem = lean_over_limit(min(LEAN_MEMORY, limit), state)
             if problem:
-                results["proof"] = time.monotonic() - START, False, problem
-                finish(problem)
+                results[proof_name] = time.monotonic() - START, False, problem
+                finish(problem if len(jobs) > 1 else None)
             job.join(.1)
     if killed():
         where = state.get("last_lean") or compiling(state)
         finish(f"Linux killed a process in the {limit} GiB build. Last seen building {where}")
-    finish()
+    finish("\n".join(faults) or None)
 
 
 def main(request):
     if sys.argv[1:2] == ["_scope"]:
         return enter_scope(sys.argv[2], sys.argv[3:])
-    if sys.argv[1:2] == ["main"]:
+    if sys.argv[1:2] == ["main"] and len(sys.argv) > 2:
         promote(*sys.argv[2:])
         return 0
     q = json.loads(sys.stdin.buffer.readline())
@@ -813,11 +986,17 @@ def main(request):
     repo, work, prefix = location(q)
     if sys.argv[1:] == ["remove"]:
         remove(repo, work, prefix)
+        if batch_dir(q).exists():
+            shutil.rmtree(batch_dir(q))
         return 0
-    if sys.argv[1:] not in (["run"], ["reach"]):
-        raise ValueError("expected run, reach, remove or main REVISION DIRECTORY")
+    if sys.argv[1:] == ["main"]:
+        landed(q)
+        return 0
+    if sys.argv[1:] not in (["run"], ["reach"], ["whole"]):
+        raise ValueError("expected run, reach, whole, remove or main")
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-    status, result = run(q, repo, work, sys.argv[1] == "reach")
+    whole = sys.argv[1] == "whole"
+    status, result = run(q, repo, batch_dir(q) if whole else work, sys.argv[1] == "reach", whole)
     print(result)
     return status
 
@@ -830,4 +1009,4 @@ if __name__ == "__main__":
         root = document(request=request)
         error(root, "direct", str(exc))
         print(xml(root))
-        sys.exit(1)
+        sys.exit(124 if isinstance(exc, (OSError, BuilderFault)) else 1)
