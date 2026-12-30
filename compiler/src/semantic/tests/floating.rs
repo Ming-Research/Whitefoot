@@ -83,6 +83,39 @@ fn retains_the_complete_direct_float_operation_family() {
 }
 
 #[test]
+fn float_repairs_choose_the_first_tenth_inside_an_open_interval() {
+    // The odd significands have spacing 2 and 8 respectively. Neither
+    // open interval contains a multiple of ten, so scientific notation
+    // cannot beat the mandatory point and one fractional digit.
+    let mut results = Vec::new();
+    let mut expected = Vec::new();
+    for (ty, first, later) in [
+        ("f64", "10000000000000001.1_f64", "10000000000000002.0_f64"),
+        ("f32", "100000020.1_f32", "100000021.0_f32"),
+    ] {
+        for literal in [first, later] {
+            let source = format!(
+                "fn value() -> x: {ty} pure {{\n  return {literal};\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
+            );
+            results.push(with_semantics(source.as_bytes(), |outcome| match outcome {
+                SemanticOutcome::Complete(_) => None,
+                SemanticOutcome::SourceIssue { issue, .. } => {
+                    assert_eq!(issue.rule(), SemanticRule::Form7, "{literal}");
+                    Some(issue.kind().clone())
+                }
+                other => panic!("{literal}: {other:?}"),
+            }));
+        }
+        expected.push(None);
+        expected.push(Some(SemanticIssueKind::InvalidFloatLiteral {
+            canonical_spelling: Some(first.to_owned()),
+            mechanical_fix: format!("write the literal as `{first}`"),
+        }));
+    }
+    assert_eq!(results, expected);
+}
+
+#[test]
 fn float_literal_and_operation_failures_keep_their_rule_owners() {
     // FORM-5 minimizes bytes, then ASCII lexicographic order: 500.0 and
     // 5.0e2 tie, so 5.0e2 wins; 1.0 is shortest; 1.0e-5 beats 0.00001.
