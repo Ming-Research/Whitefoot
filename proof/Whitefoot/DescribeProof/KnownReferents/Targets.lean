@@ -491,6 +491,7 @@ theorem stores_formRange (st : State σ) (name length root : String) (path : SPa
 /-- Formation checks every input, including alternatives that the current
 valuation does not select. The canonical projection keeps each root in order. -/
 structure KeepsRoots (ts : List RefTarget) (project : RefTarget → Option RefTarget) : Prop where
+  total : ∀ t ∈ ts, ∃ u, project t = some u ∧ u.root = t.root
   nonempty : ts.filterMap project ≠ []
   roots : (ts.filterMap project).map (·.root) = ts.map (·.root)
 
@@ -505,7 +506,7 @@ private theorem roots_of_total {ts : List RefTarget} {project : RefTarget → Op
       obtain ⟨u, eq, root⟩ := total t List.mem_cons_self
       have tail := ih fun x hx => total x (List.mem_cons_of_mem _ hx)
       simp only [List.filterMap_cons, eq, List.map_cons, root, tail]
-  refine ⟨fun empty => ?_, roots⟩
+  refine ⟨total, fun empty => ?_, roots⟩
   rw [empty] at roots
   cases ts with
   | nil => cases present
