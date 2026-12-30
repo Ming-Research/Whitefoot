@@ -127,22 +127,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
   obtain ⟨accesses, well, folds, ⟨u, hu, cu⟩, sameComparison, initial⟩ :=
     selected_at_call h covered free so passes selects row at_ given values
   have formed := ClauseReads.continuation_formed (acceptedCodeFormed R src h.accepts h.reads) at_.into at_.state
-  have one : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
-      ∀ x ∈ callWrites (R.setting src) info (st.applyAll before).canon,
-      ∃ t qs, chosenTargets (st.applyAll before) v x = [t] ∧
-        rowPlaces (R.setting src) (st.applyAll before) v a1.store x.1 t x.2 = some qs := by
-    intro v hv cov x hx
-    obtain ⟨w, hw, act, e, he, name, r, ref, eq, t, ty, refers, tp, held, only, target, content, type⟩ :=
-      write_target well formed (values v hv cov) hx (initial v hv cov)
-    rw [eq] at held tp
-    obtain ⟨_, captured, same⟩ := gives.references v hv cov e.name r e.held e.ty ty ref held tp refers
-    obtain ⟨p, typedCapture⟩ := captured sig signature
-    obtain ⟨typedAt, actual, here, there⟩ := write_capture typedCapture same
-    have parts := resolve v hv cov x hx w hw act e he name t ty refers only target sig signature p typedAt
-      actual here there
-    obtain ⟨qs, resolved⟩ := (parts.written h.laws content cov target typedAt here).resolve
-      (written_ordinary formed hx only) only content type here
-    exact ⟨t, qs, only, resolved⟩
+  have one := resolved_writes h.laws gives well formed signature values initial resolve
   have parents : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       ∀ w ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store,
         KeptRoot s under.holding k.act w.2.root ∧
