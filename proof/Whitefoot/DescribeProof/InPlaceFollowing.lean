@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.InPlaceExit
 import Whitefoot.DescribeProof.InPlaceAssignment
 
 /-!
@@ -134,6 +135,124 @@ theorem listed_returns {w : Witness R} {permits : HostPermits} {env : Env}
   · intro _ _ _ _; nofun
   · intro _ _; nofun
   · intro _ _ _ _ _ _; nofun
+
+/-- The same call point can be used at a live edge or an exit. Recover
+the source edge without assuming which control the statement chose. -/
+theorem operation_edge {fn : SourceFn} {s0 : Tree} {st : State (R.setting src)}
+    {inputs : SValuation → Prop} (reads : R.Reads src)
+    (here : Here R src made earlier s g strand fn s0 st inputs)
+    (passes : PassesCall (R.symbolic src) (SPt.of g.point)) :
+    ∃ d ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn g.point,
+      ∃ c, d.call = some c := by
+  obtain ⟨_, _, _, _, into⟩ := passes
+  obtain ⟨fn', mem, d, listed, from_, _, c, called, _⟩ := continuation_edge reads into
+  obtain ⟨edge, named, plain⟩ := Formed.edge_from listed
+  have source : d.src = g.point :=
+    Formed.of_inj plain here.caller (congrArg SPt.fn from_).symm from_.symm
+  rw [source] at edge named
+  have same := Formed.same_of_nodup_map reads.functionKeys fn' mem fn here.mem (named.symm.trans here.named)
+  subst fn'
+  exact ⟨d, edge, c, called⟩
+
+private theorem operation_list_row {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ}
+    {src : Source} {pt : SourcePt} {pi : PosInfo} {xs : List Tree} {i : Nat} {second : Bool}
+    {x e : Tree} {dc : DeclaredCall σ} (item : xs[i]? = some x)
+    (listed : listedExpr pi.scope xs i second = some e)
+    (decl : declaredCall? prm sp src pt.fn e = some dc) (inside : dc.endsRow = false) (act : ActId) :
+    listRow (fun q _ => q) prm src pt act pi xs i second =
+      withExpr prm src act (MovedRows.stageNames pi.scope pt.pos xs i) pi.fuel e fun v =>
+        .write (listSlot act i) v (.finish (.goto { pt with phase := afterListed xs.length i })) := by
+  obtain ⟨body, object, target⟩ := operation_path decl inside
+  simp only [listedExpr, item, Option.bind_some] at listed
+  simp only [listRow, MovedRows.stageNames, item, Option.bind_some]
+  cases moved : partMove? pi.scope (.node "return_stmt" [x]) with
+  | none =>
+    simp only [moved, Option.some.injEq] at listed
+    subst e
+    simp only [body, target, object]
+  | some move =>
+    cases second with
+    | false => simp [moved] at listed
+    | true =>
+      simp only [moved, ↓reduceIte, Option.some.injEq] at listed
+      subst e
+      simp only [↓reduceIte, body, target, object]
+
+/-- A call edge excludes the holding stage. The expression on that edge
+and the expression executed by the machine have the same declaration. -/
+theorem stage_returns {w : Witness R} {permits : HostPermits} {env : Env}
+    {start : EntryStart} {received : start.Formed} (h : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
+    (expressions : EveryDescribed ExpressionsTake)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (reads : ReadsThere R src m prior)
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    (row : CallRow R src prior s f.readAct made earlier g strand store events ctl)
+    (noCall : ∀ entry given dests resume, ctl ≠ .call entry given dests resume)
+    (noJoin : ∀ dest next, ctl ≠ .joinOne dest next)
+    (noHost : ∀ host args waits dest writes next, ctl ≠ .host host args waits dest writes next)
+    {fn : SourceFn} {s0 : Tree} {st : State (R.setting src)} {inputs : SValuation → Prop}
+    (here : Here R src made earlier s g strand fn s0 st inputs)
+    (passes : PassesCall (R.symbolic src) (SPt.of g.point))
+    (others : OthersKeep R src env made earlier)
+    {xs : List Tree} {i : Nat} {second : Bool}
+    (stage : listStage? (R.params src) (R.source src) fn.name s0.stmt g.point.phase = some (xs, i, second)) :
+    OperationReturns R src m prior s f made earlier g store events ctl := by
+  obtain ⟨d, edge, c, call⟩ := operation_edge h.reads here passes
+  obtain ⟨e, dc, listed, decl, _⟩ := (CallEdges.symEdges_stage here.stands stage edge).2.1 c call
+  obtain ⟨x, item⟩ : ∃ x, xs[i]? = some x := by
+    unfold listedExpr at listed
+    obtain ⟨x, found, _⟩ := Option.bind_eq_some_iff.1 listed
+    exact ⟨x, found⟩
+  obtain ⟨returns, exprs, _⟩ := EntryCalls.stage_facts stage
+  have inRow : x ∈ rowExprs s0.stmt := by
+    rw [SourceStarts.return_rows returns, ← exprs]
+    exact List.mem_of_getElem? item
+  have written := RootTypes.row_written (RootTypes.root_of (RootTypes.stmt_derived h.reads here.mem here.stands)) inRow
+  obtain ⟨original, declared⟩ := ListCalls.original_decl item written listed decl
+  obtain ⟨pi, pos, scope, stmt⟩ : ∃ pi, posInfo fn g.point.pos = some pi ∧
+      pi.scope = scopeAt fn g.point.pos ∧ pi.stmt = s0.stmt := by
+    unfold posInfo
+    rw [here.stands]
+    exact ⟨_, rfl, rfl, rfl⟩
+  have plain := SourceNames.posInfo_plain (h.contexts.names.source _ here.mem) pos
+  have atPoint := stage
+  rw [← stmt, ← here.named] at atPoint
+  rw [← scope] at listed
+  obtain ⟨tree, _, read, head, sc, _, _⟩ := ListCalls.read_item pos plain atPoint item written declared listed
+  obtain ⟨_, _, _, _, _, _, _, _, _, actual, first, real, inside, _⟩ :=
+    continuing_operation h covered formed free expressions so ready arrives row noCall noJoin noHost here passes
+  cases read.symm.trans actual
+  cases head.symm.trans first
+  cases decl.symm.trans real
+  have reach := newest_reached (soFar_before so row.before).execution
+  obtain ⟨_, _, step, _, _⟩ := left_by (h.lands free so.execution) so.execution ready arrives row
+  have source := here.row row.row (fun q eq =>
+    here.ordinary (Others.plainReady (h.runsAt free (reach.tail (s := .strand s) step))) step (eq ▸ row.row))
+  have phase : g.point.phase ≠ 2 := by
+    intro two
+    simp [listStage?, two] at stage
+  have shape := source.resolve_right (fun x => phase x.1)
+  unfold sourceRowOf sourceRowWith at shape
+  simp only [here.caller, here.fn_, pos, atPoint] at shape
+  rw [← here.named] at decl
+  have op := operation_list_row (pt := g.point) (pi := pi) item listed decl inside g.readAct
+  have stageRow : Code.rowAt (R.code src) g.point g.act =
+      listRow (fun q _ => q) (R.params src) (R.source src) g.point g.readAct pi xs i second := by
+    rw [here.own]
+    exact shape
+  have actualRow := stageRow.trans op
+  have ran := row.row
+  rw [actualRow] at ran
+  have jump := own_execRow_finishes
+    (Q := fun x => x = .goto { g.point with phase := afterListed xs.length i }) strand.reach
+    (RowFinishes.of_withExpr fun v => .write _ v _ (.finish _ rfl)) ran
+  subst ctl
+  refine listed_returns h covered formed free known parts so reads ready arrives stage row here read head ?_ sc
+    edge call ⟨x, item, Option.isSome_iff_exists.2 ⟨original, declared⟩⟩ others
+  exact actualRow.trans (by rw [row.own])
 
 /-- The result-taking part can use any argument valuation admitted by
 the continuation. Its initial state is fixed by the point of the row. -/

@@ -88,6 +88,42 @@ theorem held_decl {scope : List (String × String)} {move : PartMove}
   exact (kids.moved (n := withOperands (.node "expr" [.node "call" ck]) ops) written.prod
     (fun c h => by cases h; exact withOperands_one _ ops)).rows
 
+/-- Recover the declaration needed to name a stage from its actual
+symbolic call, including when the machine reads a rewritten expression. -/
+theorem original_decl {scope : List (String × String)} {es : List Tree} {i : Nat}
+    {second : Bool} {value : Tree} (item : es[i]? = some e) (written : RootTypes.Written e)
+    (listed : listedExpr scope es i second = some value)
+    (decl : declaredCall? prm sp src caller value = some dc) :
+    ∃ d, declaredCall? prm sp src caller e = some d := by
+  simp only [listedExpr, item, Option.bind_some] at listed
+  cases moves : partMove? scope (.node "return_stmt" [e]) with
+  | none =>
+    simp only [moves, Option.some.injEq] at listed
+    subst value
+    exact ⟨_, decl⟩
+  | some m =>
+    have kids : RowKids e (.node "return_stmt" [e]) := .returns _ (by simp [written.prod])
+    obtain ⟨ops, stmt, _, _, _, atoms, _⟩ := moved_written moves kids.rows written
+    have rows : rowExprs m.stmt = [withOperands e ops] := by
+      rw [stmt]
+      refine (kids.moved (n := withOperands e ops) written.prod ?_).rows
+      intro c eq
+      rw [eq]
+      exact withOperands_one c ops
+    cases second with
+    | false => simp [moves] at listed
+    | true =>
+      simp [moves, rows] at listed
+      subst value
+      obtain ⟨ck', call, _⟩ := declared_decl decl
+      obtain ⟨ck, original, rfl⟩ := withOperands_call written.prod atoms call
+      obtain ⟨ks, rfl⟩ := node_of written.prod (by decide)
+      obtain rfl : ks = [.node "call" ck] := original
+      have same := same_decl prm sp src caller ck ops
+      have mapped := same.symm.trans (congrArg (Option.map DeclaredCall.decl) decl)
+      obtain ⟨d, found, _⟩ := Option.map_eq_some_iff.1 mapped
+      exact ⟨d, found⟩
+
 open SourceNames MovedRows
 
 /-- At the stage that evaluates the item, the machine and the symbolic
