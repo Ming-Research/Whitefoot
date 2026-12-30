@@ -1,5 +1,6 @@
 import Whitefoot.Prelude.LinkedSource
 import Whitefoot.SuppliedConditions
+import Whitefoot.DescribeStatements.Premises
 
 /-!
 # Reading a host boundary at the selected call
@@ -51,5 +52,77 @@ theorem boundary_parameters {T K : Type} {b : Boundary T K}
   · intro p hp
     exact (decl.ranges (p.name, p.mode) (by rw [params]; exact List.mem_map.mpr ⟨p, hp, rfl⟩)).symm
 
+/-- Preserve the ordinal in the signature, the declared parameter list,
+the typed context, and the boundary, before erasing the reference mode. -/
+theorem reference_at {T K : Type} {b : Boundary T K}
+    (decl : DeclarationAgrees R src t sig ty written d)
+    (params : t.params = b.params.map fun p => (p.name, p.mode))
+    {i : Nat} {x : String} {u : (R.setting src).Ty} (atSig : sig.params[i]? = some (x, u, true)) :
+    d.params[i]? = some x ∧ d.ctx.params[i]? = some (x, u) ∧
+    ∃ p, b.params[i]? = some p ∧ p.name = x ∧ p.mode ≠ .owned ∧
+      (p.mode == .rangeRef) = (sig.ranges.lookup x).isSome := by
+  obtain ⟨names, modes, ranges⟩ := decl.boundary_parameters (b := b) params
+  have name : (b.params.map (·.name))[i]? = some x := by
+    rw [← names, List.getElem?_map, atSig]
+    rfl
+  rw [List.getElem?_map] at name
+  obtain ⟨p, atParam, same⟩ := Option.map_eq_some_iff.mp name
+  have mode : some true = some (p.mode != .owned) := by
+    have eq := congrArg (fun xs : List Bool => xs[i]?) modes
+    simpa only [List.getElem?_map, atSig, atParam, Option.map_some] using eq
+  refine ⟨?_, ?_, p, atParam, same, by simpa using mode.symm, ?_⟩
+  · rw [decl.params.2, ← decl.params.1, List.getElem?_map, atSig]
+    rfl
+  · rw [decl.types, List.getElem?_map, atSig]
+    rfl
+  · rw [← same]
+    exact ranges p (List.mem_of_getElem? atParam)
+
 end DeclarationAgrees
+
+private theorem selected_fn {T K : Type} {f : Fn T K} : ∀ {fs : Prog T K},
+    (fs.map (·.name)).Nodup → f ∈ fs → fs.fn? f.name = some f
+  | [], _, mem => by cases mem
+  | g :: gs, nd, mem => by
+    rw [List.map_cons, List.nodup_cons] at nd
+    rcases List.mem_cons.mp mem with rfl | tail
+    · simp [Prog.fn?]
+    · have ne : (g.name == f.name) = false := by
+        cases h : (g.name == f.name) with
+        | false => rfl
+        | true =>
+          apply False.elim
+          apply nd.1
+          rw [beq_iff_eq.mp h]
+          exact List.mem_map_of_mem tail
+      simp only [Prog.fn?, List.find?_cons, ne]
+      exact selected_fn nd.2 tail
+
+/-- Use the declaration selected at the call token. The signature reader
+copies the declared context, so filtering either list of invariant positions
+preserves repetitions and order. Membership equivalence alone would not. -/
+theorem DeclarationsAgree.selected_boundary {R : Reader} {src : SourceProgram}
+    (declarations : DeclarationsAgree R src) {caller : String} {offset : Nat} {t : CallTarget}
+    (target : (R.params src).target caller offset = some t)
+    {f : Fn R.BodyTy R.Clause} (listed : f ∈ R.functions src)
+    (unique : ((R.functions src).map (·.name)).Nodup)
+    (name : t.name = f.name) (params : t.params = f.boundary.params.map fun p => (p.name, p.mode))
+    {sig : EntrySig (R.setting src)} {ty : (R.setting src).Ty} {written : List (R.setting src).Ty}
+    {d : DeclaredFn (R.setting src)}
+    (signature : R.declaration src t.name = some (sig, ty, written))
+    (declared : (R.stateParams src).declared t.name = some d) (context : sig.ctx = d.ctx) :
+    boundaryOf (R.functions src) t.name = some f.boundary ∧
+    DeclarationAgrees R src t sig ty written d ∧ ParameterClausesAgree sig d ∧
+    ∀ p ∈ f.boundary.params, (p.mode == .rangeRef) = (sig.ranges.lookup p.name).isSome := by
+  obtain ⟨s, u, ws, decl, hs, hd, agree⟩ := declarations caller offset t target
+  rw [signature] at hs
+  rw [declared] at hd
+  cases hs
+  cases hd
+  refine ⟨?_, agree, ?_, (agree.boundary_parameters (b := f.boundary) params).2.2⟩
+  · rw [boundaryOf, name, selected_fn unique listed]
+    rfl
+  · intro x v _ k _
+    rw [context]
+
 end Kernel
