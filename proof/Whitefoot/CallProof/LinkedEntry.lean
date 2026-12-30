@@ -118,7 +118,7 @@ theorem stored (edge : Edge.Eligible c env prog r e) :
 /-- The two coordinates of the source projection, and the installed
 argument check of the declaration proof, on the same incoming row. -/
 theorem projected (edge : Edge.Eligible c env prog r e) :
-    (frameOf e.frame).point = d.point ∧
+    (Prelude.LinkedPoints.frameOf e.frame).point = d.point ∧
     pointOf (.enter d.index) = suppliedPt d.index ∧
     pointOf (.resume d.index) ≠ suppliedPt d.index ∧
     d.target.bindsValues d.values d.passed = true ∧
