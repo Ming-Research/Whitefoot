@@ -1,3 +1,5 @@
+import Whitefoot.DescribeProof.RootTypes.Evaluated
+import Whitefoot.DescribeProof.Transfers
 import Whitefoot.DescribeProof.Forms.SlotValues
 import Whitefoot.DescribeProof.Returns.UpdateDestination
 import Whitefoot.DescribeProof.Expressions.TargetReads
@@ -162,21 +164,27 @@ theorem selected_result_entry {R : Reader} {w : Witness R} {permits : HostPermit
     (only : (state.targetsOf state.nodes.length ref).filter
       (RefTarget.selected u (evalAll (R.setting src) u state)) = [t])
     (formal : state.formal? t.root = some d)
-    {firstState : State (R.setting src)} {firstVal : SValuation} {fromStore toStore : Store}
+    {a2 b : ArrivalAt (R.setting src)} {returned : Held} {out : SValuation → Prop}
+    (taken : ActsTaken (R.setting src) (callContinuation (R.setting src) (initial.applyAll before) info)
+      first a2 b (FromCall (initial.applyAll before) info a1 a2 returned args) out)
+    (admitted : out u) {fromStore : Store}
     {base : Held} {baseTy : (R.setting src).Ty} {result : Place}
-    (carried : OperandKept firstState state firstVal u)
-    (held : contentIn (evalAll (R.setting src) firstVal firstState) (firstState.canon ref) = some base)
-    (type : (firstState.tyOf (firstState.canon ref)).bind (R.setting src).referent = some baseTy)
-    (saved : selectedPlace (R.setting src) fromStore (contentIndex (evalAll (R.setting src) firstVal firstState))
-      baseTy base (path.canonical firstState.canon) = some dest)
-    (walk : SavedWalk (R.setting src) fromStore toStore (contentIndex (evalAll (R.setting src) firstVal firstState))
-      baseTy base (path.canonical firstState.canon) dest)
-    (selected : throughPlace (R.setting src) state u toStore ref t path = some result) :
+    (operand : ∀ v, args v → CoversUnder (R.setting src) (initial.applyAll before) a1 v →
+      let S := initial.applyAll before
+      let idx := contentIndex (evalAll (R.setting src) v S)
+      contentIn (evalAll (R.setting src) v S) (S.canon ref) = some base ∧
+      (S.tyOf (S.canon ref)).bind (R.setting src).referent = some baseTy ∧
+      selectedPlace (R.setting src) fromStore idx baseTy base (path.canonical S.canon) = some dest ∧
+      SavedWalk (R.setting src) fromStore b.store idx baseTy base (path.canonical S.canon) dest)
+    (selected : throughPlace (R.setting src) state u b.store ref t path = some result) :
     result = dest ∧ ∃ e ∈ fn.boundary.row, e.cat = .writes ∧ e.root = d.parameter ∧
       ∃ z ∈ (w.realization src).placesAt made g (w.views.name i) n ⟨.refParam e.root, e.steps⟩,
         z.covers result = true := by
   letI := R.bodyTypes src
   have single := update_destination row reached update returns
+  obtain ⟨v, hv, cover, carried⟩ := continuation_operand h.accepts h.reads h.laws at_ cut taken admitted
+  obtain ⟨held, type, saved, walk⟩ := operand v hv cover
+  rw [← atCut] at carried
   have eq := saved_selection carried held type saved walk selected
   obtain ⟨p, written, root, _, _, cuts⟩ :=
     selected_result_cuts h free so row single node at_ cut atCut only formal
