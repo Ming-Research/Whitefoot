@@ -73,7 +73,11 @@ structure MadeCut (p : Tree) (at_ : PlaceAt) (ref : String) (after later : List 
 structure GivenCut (p : Tree) (at_ : PlaceAt) (ref : String) (after later : List (Act (R.setting src)))
     (st : State (R.setting src)) (c : ArrivalAt (R.setting src)) (out : SValuation → Prop) : Prop where
   cut : ThroughCut R src m prior s f fn rd q written p at_ ref after later st c out
-  last : ∃ name fuel init act, placeActs rd name fuel p = some ((init ++ [act]) ++ after, at_) ∧ mainName act = some ref
+  last : ∃ name fuel init act, placeActs rd name fuel p = some ((init ++ [act]) ++ after, at_) ∧
+    mainName act = some ref ∧ ∃ st0 b held,
+      OnEdge R src m prior s f ((init ++ [act]) ++ (after ++ later)) st0 b held ∧
+      NamesPlaced rd.names f.readAct st0 b held ∧
+      ActsTaken (R.setting src) st0 (init ++ [act]) b c held out ∧ st = st0.applyAll (init ++ [act])
 
 /-- What a reference holds is the readonly number `w` of a map's selected entries, which has
 its place in the map's own table [PRE-1, MSR-1]. -/
@@ -377,7 +381,8 @@ theorem ThroughCut.given (cut : ThroughCut R src m prior s f fn rd q written p a
   refine ⟨between, st0.applyAll (init ++ [act]), c1, mid, ⟨⟨cut.is, cut.walked, cut.through, ⟨name, fuel, init ++ [act],
     st0, b, held, found', ⟨act, List.mem_append_right _ (List.mem_singleton_self _), main⟩, edge', placed, first, rfl⟩, ?_,
     ⟨onEdge_after edge' first, fun x inside => (operands_empty rd fuel).place _ _ _ found' x
-      (List.mem_append_right _ inside), ?_⟩⟩, ⟨name, fuel, init, act, found', main⟩⟩, ?_, second⟩
+      (List.mem_append_right _ inside), ?_⟩⟩,
+      ⟨name, fuel, init, act, found', main, st0, b, held, edge', placed, first, rfl⟩⟩, ?_, second⟩
   · rw [leads]
     exact cut.use
   · obtain ⟨c', out', recorded, more, row⟩ := cut.stands.row
@@ -391,10 +396,36 @@ after the act that gives it. -/
 theorem ThroughCut.whole (cut : ThroughCut R src m prior s f fn rd q written p at_ ref [] later st c out)
     (empty : at_.path = []) : GivenCut R src m prior s f fn rd q written p at_ ref [] later st c out := by
   refine ⟨cut, ?_⟩
-  obtain ⟨name, fuel, done, _, _, _, found, _⟩ := cut.acts
+  obtain ⟨name, fuel, done, st0, b, held, found, _, edge, placed, taken, same⟩ := cut.acts
   rw [List.append_nil] at found
   obtain ⟨init, last, rfl, main⟩ := place_last found empty cut.through
-  exact ⟨name, fuel, init, last, by rw [List.append_nil]; exact found, main⟩
+  exact ⟨name, fuel, init, last, by rw [List.append_nil]; exact found, main,
+    st0, b, held, edge, placed, taken, same⟩
+
+/-- Split the actual generating prefix at its final act. The batch and
+the output agreement come from the same execution, including when the
+row records extra knowledge of the result. -/
+theorem GivenCut.producer (given : OperandPremises env start received m prior s f K fn rd q written)
+    (cut : GivenCut R src m prior s f fn rd q written p at_ ref after later st c out)
+    {w : SValuation} (holds : out w) :
+    ∃ name fuel init act st0 b held a inputs,
+      placeActs rd name fuel p = some ((init ++ [act]) ++ after, at_) ∧ mainName act = some ref ∧
+      NamesPlaced rd.names f.readAct st0 b held ∧
+      ActsTaken (R.setting src) st0 init b a held inputs ∧
+      OnEdge R src m prior s f (act :: (after ++ later)) (st0.applyAll init) a inputs ∧
+      (st0.applyAll init).WellFormed = true ∧ act.formedIn (st0.applyAll init) = true ∧
+      FromAct (st0.applyAll init) act a c inputs w ∧ st = (st0.applyAll init).perform act := by
+  obtain ⟨_, _, prem⟩ := given.premises
+  obtain ⟨name, fuel, init, act, found, main, st0, b, held, edge, placed, taken, same⟩ := cut.last
+  obtain ⟨a, inputs, before, last⟩ := taken_split init taken
+  rw [List.append_assoc] at edge
+  have here := onEdge_after edge before
+  obtain ⟨wf, formed⟩ := here.formed prem.accepts prem.reads prem.laws
+  change (st0.applyAll init).actsFormed (act :: (after ++ later)) = true at formed
+  rw [State.actsFormed, Bool.and_eq_true] at formed
+  rw [State.applyAll_append] at same
+  exact ⟨name, fuel, init, act, st0, b, held, a, inputs, found, main, placed, before, here,
+    wf, formed.1, from_one last w holds, same⟩
 
 /-- A cut where a place was found is one where the reference it goes through has been given. -/
 theorem FoundCut.through (cut : FoundCut R src m prior s f fn rd q written p at_ later st c out)
