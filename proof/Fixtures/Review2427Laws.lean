@@ -1,7 +1,7 @@
 import Fixtures.Review2427
 import Fixtures.DescriptorPrograms
 import Whitefoot.ReadProgram.SelectionReading
-import Whitefoot.ReadProgram.OperationNames
+import Whitefoot.ReadProgram.OperationSpellings
 import Whitefoot.DescribeProof.Operations
 
 namespace Kernel.Review2427

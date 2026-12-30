@@ -1,138 +1,107 @@
-import Whitefoot.ReadProgram.StateInputs
-import Whitefoot.ReadRecords.InstanceNamesProof
+import Whitefoot.ReadProgram.CallableLaws
 
-/-! # A scalar row is never the name of a declared function -/
-namespace Kernel.ReadProgram.Laws
+namespace Kernel.ReadProgram.Declarations
 
-private theorem spelling {hosts path src r} (h : calleeAt hosts src path = .operation r) :
-    ∃ op, OpFamily.ofSpelling? r = some (.op op) := by
-  unfold calleeAt at h
-  repeat' first | contradiction | split at h
-  cases h
-  exact ⟨_, by assumption⟩
+private theorem instanceNotOp (b : Parts) (i : Modules.Inst) : OpFamily.ofSpelling? (b.name i) = none := by
+  have chars : ∀ a ∈ OpFamily.all, a.spelling.toList.head? ≠ some '@' ∧ a.spelling ≠ "main" := by decide +kernel
+  apply List.find?_eq_none.mpr
+  intro a ha
+  have other := ReadRecords.instanceName_apart i (chars a ha).1
+  unfold Parts.name
+  split
+  · unfold ReadRecords.unitName
+    split
+    · simp [(chars a ha).2]
+    · simp [Ne.symm other]
+  · simp [Ne.symm other]
 
-private theorem notRow (b : Parts) (i : Modules.Inst) (op : Op) :
-    OpFamily.ofSpelling? (b.name i) ≠ some (.op op) := by
-  intro eq
-  have all : (OpFamily.all.all fun f =>
-      f.spelling != "main" && f.spelling.toList.head? != some '@') = true := by decide +kernel
-  have mem := List.mem_of_find?_eq_some eq
-  have spelled : (OpFamily.op op).spelling = b.name i := by
-    have same := List.find?_some eq
-    exact eq_of_beq same
-  have apart := List.all_eq_true.mp all _ mem
-  rw [spelled] at apart
-  unfold Parts.name at apart
-  split at apart
-  · unfold ReadRecords.unitName at apart
-    split at apart <;> simp [ReadRecords.instanceName_chars] at apart
-  · simp [ReadRecords.instanceName_chars] at apart
+variable {g : Given} {p : SourceProgram}
+local notation "B" => (builtOf g p)
+local notation "O" => (outerOf B)
+local notation "P" => (rowInputs B O (selectedOf B))
+local notation "I" => (chapterInput B O P)
+local notation "S" => (stateParams B O P I)
+local notation "Σ₀" => (ChapterInput.chapterSetting I)
 
-private theorem callableName (g : Given) (src : SourceProgram) {c : Callable}
-    (mem : c ∈ (builtOf g src).callables) :
-    ∃ i, c.name = (builtOf g src).parts.name i := by
-  unfold builtOf at mem
-  dsimp only at mem
-  obtain ⟨i, _, h⟩ := List.mem_filterMap.mp mem
-  obtain ⟨⟨m,f,d⟩, _, h⟩ := Option.bind_eq_some_iff.mp h
-  dsimp only at h
-  unfold callableAt at h
+theorem source : ∀ f ∈ (B).source.fns, (Σ₀).rowOp f.name = none := by
+  intro f hf
+  obtain ⟨t, mem, fn, rfl⟩ := functions g p f hf
+  obtain ⟨c, hc, _⟩ := callable mem fn
+  change ((O).app? (readFn t).name).bind _ = none
+  cases h : (O).app? (readFn t).name with
+  | none => rfl
+  | some pair =>
+    rw [(applicationOrigin h).2] at hc
+    cases hc
+
+theorem declaredNotOp {x : String} {d : DeclaredFn Σ₀} (h : (S).declared x = some d) :
+    OpFamily.ofSpelling? x = none := by
+  change (match (B).callable? x with
+    | some c => declaredOf B O Σ₀ some c
+    | none => ((O).app? x).bind fun (a,s) => suppliedOf Σ₀ some a s) = some d at h
   split at h
-  · cases h
-    exact ⟨i, rfl⟩
-  · cases h
+  · rename_i c hc
+    have eq : c.name = x := by simpa using List.find?_some hc
+    obtain ⟨i, _, got⟩ := List.mem_filterMap.mp (List.mem_of_find?_eq_some hc)
+    obtain ⟨⟨_,_,_⟩, _, call⟩ := Option.bind_eq_some_iff.mp got
+    rw [← eq, (keyOf call).1]
+    exact instanceNotOp _ _
+  · obtain ⟨⟨a,s⟩, ha, _⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨i, hi⟩ := (applicationOrigin ha).1
+    rw [hi]
+    exact instanceNotOp _ _
 
-private theorem appName {b : Parts} {cx i pt c n a}
-    (h : applicationOf b cx i pt c n = some a) : ∃ j, a.1.id = b.name j := by
-  unfold applicationOf at h
-  simp only [bind, Option.bind_eq_some_iff] at h
-  obtain ⟨_, _, ⟨_,_⟩, _, ⟨_,_⟩, _, _, _, _, _, _, _, eq⟩ := h
-  cases eq
-  exact ⟨_, rfl⟩
-
-private theorem unitName {b : Built} {u : Piece} {tree : Option Tree} {c : OuterCall} {a}
-    (mem : .inl c ∈ unitCalls b u tree) (call : c.called = .inl a) :
-    ∃ i, a.1.id = b.parts.name i := by
-  unfold unitCalls at mem
-  split at mem <;> try contradiction
-  split at mem <;> try contradiction
-  obtain ⟨⟨pt,w⟩, _, h⟩ := List.mem_filterMap.mp mem
-  dsimp only at h
-  split at h <;> try contradiction
+private theorem operationName (hosts : List String) (src : Source) (path : List String) (x : String)
+    (h : calleeAt hosts src path = .operation x) : OpFamily.ofSpelling? x ≠ none := by
+  unfold calleeAt at h
+  split at h
   · split at h
+    · contradiction
+    split at h
+    · contradiction
+    split at h
+    · contradiction
+    split at h <;> try contradiction
     · cases h
-      cases call
-      apply appName
-      assumption
-    · cases h
-  · split at h <;> try contradiction
-    split at h <;> cases h
-    cases call
-  all_goals cases h
+      simp_all
+    · split at h <;> contradiction
+  · split at h <;> contradiction
+  · contradiction
 
-private theorem retained {A : Type} (skip : A → List A → Bool) (xs : List A) (a : A)
-    (mem : a ∈ xs.foldr (fun x ys => if skip x ys then ys else x :: ys) []) : a ∈ xs := by
-  induction xs with
-  | nil => exact mem
-  | cons x xs ih =>
-    rw [List.foldr_cons] at mem
-    split at mem
-    · exact List.mem_cons_of_mem _ (ih mem)
-    · exact List.mem_cons.mpr ((List.mem_cons.mp mem).imp_right ih)
+theorem supplied : ∀ (info : CallInfo Σ₀) (d : DeclaredFn Σ₀), (S).declared info.callee = some d →
+    (B).source.fn? info.callee = none → info.contract = d.contract → info.ctx = d.ctx → info.resultTy = d.resultTy →
+    ∀ (targs : List String) (ws : List Owned) (r : Owned) (params : List (RootEntry (Σ₀).toRelSetting))
+      (result : RootEntry (Σ₀).toRelSetting) (store : Store) (history : (Σ₀).History),
+      (P).operation info.callee targs ws = .ok r →
+      params.map (fun e => (e.name, e.ty)) = d.ctx.params → params.map (·.held) = ws.map Held.owned →
+      (∀ e ∈ params, typedHeld Σ₀ e.held e.ty = true) →
+      ResultEntry Σ₀ info result → result.held = .owned r →
+      ConstantsInStore (Σ₀).toRelSetting (returnFrame Σ₀ params result store store history) →
+      (∀ s ∈ d.contract.requires,
+        Holds (Σ₀).toRelSetting { returnFrame Σ₀ params result store store history with roots := params } s) →
+      (∀ x c, (x, c, PlaceKind.requirement) ∈ invariantPositions (Σ₀).toRelSetting d.ctx →
+        Holds (Σ₀).toRelSetting { returnFrame Σ₀ params result store store history with roots := params }
+          (((Σ₀).carriedClause c).2.substMany [(((Σ₀).carriedClause c).1, .name x)])) →
+      PostconditionsAtReturn Σ₀ info (returnFrame Σ₀ params result store store history) ∧
+        InvariantsAtReturn Σ₀ info (returnFrame Σ₀ params result store store history) ∧
+        rowExecuted Σ₀ info.callee params result store store = true := by
+  intro info d declared _ _ _ _ ts ws r params result store hist run
+  change tableOperation info.callee ts ws = .ok r at run
+  simp [tableOperation, declaredNotOp declared] at run
 
-private theorem outerName (b : Built) {a} (mem : a ∈ (outerOf b).apps) :
-    ∃ i, a.1.id = b.parts.name i := by
-  unfold outerOf at mem
-  dsimp only at mem
-  have found := retained (fun (x : Prelude.Application × Prelude.Specialization) ys =>
-    ys.any (·.1.id == x.1.id)) _ _ mem
-  obtain ⟨c, hc, ha⟩ := List.mem_filterMap.mp found
-  obtain ⟨r, hr, eq⟩ := List.mem_filterMap.mp hc
-  obtain ⟨⟨u,t⟩, _, hr⟩ := List.mem_flatMap.mp hr
-  cases r <;> cases eq
-  cases h : c.called <;> rw [h] at ha <;> cases ha
-  exact unitName hr h
+theorem inPlace : ∀ f ∈ (B).source.fns, ∀ (pt : SourcePt) (stmt : Tree) (scope : List (String × String)) (fuel : Nat) (e : Tree)
+      (dc : DeclaredCall Σ₀) (ck : List Tree),
+    statementRead P (B).source f pt = some (stmt, scope, fuel) → (rowExprs stmt).head? = some e →
+    declaredCall? P S (B).source pt.fn e = some dc → dc.endsRow = false → e.kids = [.node "call" ck] →
+    (B).source.fn? dc.callee = none ∧ (dc.decl.sig dc.callee).formed = true ∧ InPlaceOperands dc ck ∧
+      ∀ (ws : List Owned) (r : Owned), TypedAs Σ₀ (dc.decl.ctx.params.map (·.2)) ws →
+        (P).operation dc.callee (callTargs ck) ws = .ok r → (Σ₀).typed r dc.decl.resultTy = true := by
+  intro f _ pt stmt scope fuel e dc ck _ _ h ends _
+  obtain ⟨ks, _, op, found⟩ := declaredCall_operation h ends
+  unfold resolveCall at op
+  split at op
+  · rename_i node _
+    exact absurd (declaredNotOp found) (operationName (((B).callables.filter (!·.bodied)).map (·.name)) (B).source (calleePath (node.tokens.length * 4 + 8) node) dc.callee op)
+  · contradiction
 
-private theorem apartDeclared (b : Built) (o : Outer) (p : RowParams) (I : ChapterInput)
-    (row : String) (op : Op) (hop : OpFamily.ofSpelling? row = some (.op op))
-    (names : ∀ {c : Callable}, c ∈ b.callables → ∃ i, c.name = b.parts.name i)
-    (apps : ∀ {a : Prelude.Application × Prelude.Specialization}, a ∈ o.apps → ∃ i, a.1.id = b.parts.name i)
-    (declared : ((stateParams b o p I).declared row).isSome = true) : False := by
-  change (match b.callable? row with
-    | some c => declaredOf b o I.chapterSetting some c
-    | none => (o.app? row).bind fun (a,s) => suppliedOf I.chapterSetting some a s).isSome = true at declared
-  split at declared
-  · rename_i c found
-    have name : c.name = row := by
-      have same := List.find?_some found
-      exact eq_of_beq same
-    obtain ⟨i, eq⟩ := names (List.mem_of_find?_eq_some found)
-    rw [← name, eq] at hop
-    exact notRow _ i op hop
-  · obtain ⟨_, h⟩ := Option.isSome_iff_exists.mp declared
-    obtain ⟨a, found, _⟩ := Option.bind_eq_some_iff.mp h
-    have name : a.1.id = row := by
-      have same := List.find?_some found
-      exact eq_of_beq same
-    obtain ⟨i, eq⟩ := apps (List.mem_of_find?_eq_some found)
-    rw [← name, eq] at hop
-    exact notRow _ i op hop
-
-theorem rowSpelling (b : Built) (o : Outer) (sel : Selected) (path : List String) (row : String)
-    (h : (rowInputs b o sel).callee b.source path = .operation row) :
-    ∃ op, OpFamily.ofSpelling? row = some (.op op) :=
-  spelling (hosts := (b.callables.filter (fun c : Callable => !c.bodied)).map Callable.name)
-    (src := b.source) (path := path) (r := row) h
-
-theorem StateReading.total (g : Given) (src : SourceProgram) (sel : Selected) (I : ChapterInput) :
-    let b := builtOf g src
-    let o := outerOf b
-    let p := rowInputs b o sel
-    let sp := stateParams b o p I
-    ∀ path row, p.callee b.source path = .operation row → (sp.declared row).isSome = true →
-      ∀ ts ws why, p.operation row ts ws = .error why → stuckOwner why ≠ some .operations := by
-  intro b o p sp path row callee declared
-  obtain ⟨op, hop⟩ := rowSpelling b o sel path row callee
-  exact False.elim (apartDeclared b o p I row op hop (callableName g src) (outerName b) declared)
-
-end Kernel.ReadProgram.Laws
+end Kernel.ReadProgram.Declarations

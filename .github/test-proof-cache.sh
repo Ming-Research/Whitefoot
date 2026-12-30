@@ -174,3 +174,23 @@ if ! built failed 'Whitefoot\.OpRows' || built failed-again 'Whitefoot\.OpRows' 
     cat "$work/failed.log" "$work/failed-again.log" "$work/corrected.log" >&2
     exit 1
 fi
+
+# Use the actual lakefile. Change only an included file after a successful
+# build. Both the reader and its importer must see the new bytes.
+mkdir -p "$work/inputs/proof/Fixtures/RunLengths"
+cd "$work/inputs/proof"
+cp "$scripts"/../proof/{lakefile.lean,lean-toolchain} .
+input=Fixtures/RunLengths/06-up-to-len-A.wf
+echo "proof/$input StateJudgmentsTesting" > fixture-inputs
+echo 'def captured := include_str "RunLengths/06-up-to-len-A.wf"' > Fixtures/StateJudgmentsTesting.lean
+printf 'import Fixtures.StateJudgmentsTesting\n#guard captured == "old"\n' > Fixtures.lean
+printf old > "$input"
+lake build +Fixtures
+(cd .. && perl "$scripts/proof-sources.pl" record)
+printf new > "$input"
+(cd .. && perl "$scripts/proof-sources.pl" classify plan) | grep '^2 1 2 '
+if lake build +Fixtures > "$work/changed" 2>&1 || ! grep -q '^error: .*Fixtures.lean:' "$work/changed"; then
+    cat "$work/changed" >&2
+    echo 'test-proof-cache: the importer did not see the changed input' >&2
+    exit 1
+fi

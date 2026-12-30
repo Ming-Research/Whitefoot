@@ -1,4 +1,4 @@
-import Whitefoot.ReadProgram.OperationNames
+import Whitefoot.ReadProgram.OperationSpellings
 import Whitefoot.ReadProgram.ScalarReading
 import Whitefoot.CallProof.Graph
 
