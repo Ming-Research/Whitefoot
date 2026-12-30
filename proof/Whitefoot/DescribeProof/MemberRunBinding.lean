@@ -18,7 +18,7 @@ def SuppliedBy (c : Started SiteCode) (m : Machine SourcePt) (src : StepSource)
     (a : ActId) (v : Held) : Prop :=
   ∃ x f fs, m.strand? src.concerns = some x ∧ x.pending = [] ∧ x.frames = f :: fs ∧
     (a = f.act ∨ ¬ FrameStep.Allocated m a ∨ ∀ p ∈ v.places, LocalTo [m.store] a [] p) ∧
-    Named m x f.act v ∧ FromRow c m x v
+    Named m x f.act v ∧ FrameReach.FromRow c m x v
 
 theorem suppliedBy (reach : Reaches c env (Machine.start c) m)
     (step : stepAt c env m src = some u) (rows : RowsStayLocalIn c env u)

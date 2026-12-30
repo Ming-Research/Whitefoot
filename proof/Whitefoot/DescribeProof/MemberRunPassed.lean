@@ -52,6 +52,36 @@ theorem freshSelection {p : Place}
   have inv := (struct_reaches reach).inv
   exact fresh (inv.acts _ (inv.bound b x (by rw [same]; rfl)))
 
+/-- A newly entered ordinary frame reads its parameter at the physical
+slot. Undo the target's exchange separately, since it can name a member
+of the waiting caller. Use the same step for the value and its origin. -/
+theorem entrySelection {p : Place} {s : StrandId} {g : Frame SourcePt}
+    (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some u)
+    (rows : RowsStayLocalIn c env u) (h : Located c.code u) (ready : Kernel.Ready u s g)
+    (plain : g.point.inside = none) (act : g.readAct = g.act)
+    (fresh : ¬ FrameStep.Allocated m g.act)
+    (selected : PhysicalSelection u g.readAct x p) (root : p.root = .binding a n) :
+    a ≠ g.act ∧ ∃ (d : ActId) (q : Place) (v : Held), viewNames u.running (.binding d n) = .binding a n ∧
+      FrameStep.Allocated m d ∧ q.root = Root.binding d n ∧ q ∈ Held.places v ∧
+      u.store.root? (.binding g.act x) = some v ∧ SuppliedBy c m src g.act v := by
+  obtain ⟨_, st, lookup, _, _, _, fs, head⟩ := ready
+  have mem := List.mem_of_find?_eq_some lookup
+  obtain ⟨holder, q, slot, points, rfl⟩ := selected
+  rw [act] at slot
+  have eq := (Root.binding.inj (viewNames_injective u.running _ _
+    (slot.trans (h.fixed mem head plain x).symm))).1
+  subst holder
+  change viewNames u.running q.root = .binding a n at root
+  obtain ⟨d, target⟩ := preimageBinding _ root
+  rw [target] at root
+  obtain ⟨old, ne, v, get, place, made⟩ := freshSelection reach step rows fresh points target
+  refine ⟨?_, d, q, v, root, old, target, place, get, made⟩
+  intro same
+  rw [same] at root
+  exact ne (Root.binding.inj (viewNames_injective u.running _ _
+    (root.trans (h.fixed mem head plain n).symm))).1
+
+#print axioms entrySelection
 #print axioms freshSelection
 
 end Kernel.DescribeProof.MemberStacks

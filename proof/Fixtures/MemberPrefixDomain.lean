@@ -62,6 +62,34 @@ theorem copiesAfterRunTurn {ms : Nat → Machine SourcePt} {i j : Nat} {s : Stra
   ⟨afterRunTurn (Q := Q) turn lt,
     copiesAndTargets accepts formed texts once entry rows run ordered live⟩
 
+/-- At another launch inside a member, use the current strand's actual
+saved arguments and check every stored value against its own frame. -/
+theorem nestedCopies {ms : Nat → Machine SourcePt} {i j : Nat} {s : StrandId}
+    {f : Frame SourcePt} {site : SourceSite} {fn : SourceFn} {ty : SourceTyping}
+    (turn : RunTurn Q.code Q.env (ms i) (ms (i+1)) s f g x fs site fn es next)
+    (lt : i < j)
+    (accepts : sourceRejections Q.code.code.base.params Q.code.code.base.source ty = [])
+    (formed : SitesFormed Q.code.code)
+    (texts : ReaderTexts Q.code.code.base.params Q.code.code.base.source)
+    (once : ty.SettlesAsRows Q.code.code.base.params Q.code.code.base.source)
+    (entry : (Code.entryStart (P := SourcePt) Q.code).Formed)
+    (rows : RowsStayLocalIn Q.code Q.env (ms j)) (run : RunTo Q.code Q.env ms j)
+    (ordered : NoneTaken (ms j))
+    {f' g' : Frame SourcePt} {y : Strand SourcePt} {tail : Frames} {inner : SourceSite}
+    {body : SourceFn} {args : Launch.Entries SourcePt} {after : SourcePt} {w : MemberAt}
+    (nested : RunTurn Q.code Q.env (ms j) (ms (j+1)) s f' g' y tail inner body args after)
+    (inside : g'.point.inside = some w) :
+    ¬ EarlierEdges Q ms j ∧
+    MemberInputs.Saved (ms j).store (homeIn g'.point.inside g'.act) g'.point.refs ∧
+    ∀ r v, (ms j).store.root? r = some v → ∀ n, .binding g'.act n ∈ v.rootsNamed →
+      w.home g'.act n = g'.act := by
+  obtain ⟨excluded, copies, targets⟩ := copiesAfterRunTurn (Q := Q) turn lt accepts formed texts once
+    entry rows run ordered nested.running.live
+  have mem := List.mem_of_find?_eq_some nested.running.lookup
+  exact ⟨excluded, (copies y mem).saved nested.running.mode nested.running.frames,
+    targets.fixed.held mem nested.running.mode (by rw [nested.running.frames]; exact List.mem_cons_self) inside⟩
+
+#print axioms nestedCopies
 #print axioms copiesAfterRunTurn
 #print axioms launchNotReached
 #print axioms afterRunTurn
