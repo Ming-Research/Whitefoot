@@ -16,7 +16,7 @@ open FormsProof
 variable {R : Reader} {program : SourceProgram} {rd : ActReads (R.setting program)}
   {Q : Type} {r : StrandReach} {prm : RowParams} {src : Source} {act : ActId}
   {s t : Store} {evs : List RowEvent} {fuel depth : Nat} {name : String}
-  {as : List (Act (R.setting program))} {ps : List Tree} {h : Held}
+  {as : List (Act (R.setting program))} {ps : List Tree} {pr : String} {a : Tree} {h : Held}
 
 theorem observed {op : Act (R.setting program)} (quiet : leavesStore op = true)
     (before : ExchangeWords act s t as) : ExchangeWords act s t (as ++ [op]) := by
@@ -42,15 +42,25 @@ private theorem nested (keys : rd.key = prm.key src)
 
 theorem offset_read (keys : rd.key = prm.key src)
     (atoms : ∀ m < fuel, AtomWords Q r prm src act rd m)
-    (plain : measured? prm src (.node "place" ps) = none) {q : PlaceAt} {op : Act (R.setting program)}
-    (made : placeActs rd name depth (.node "place" ps) = some (as, q))
+    (plain : measured? prm src (.node pr ps) = none) {q : PlaceAt} {op : Act (R.setting program)}
+    (made : placeActs rd name depth (.node pr ps) = some (as, q))
     (reading : q.reading name = some op)
-    (walk : Walks (Q := Q) r s (withAtom prm src act rd.names (fuel + 1) (.node "atom" [.node "place" ps]))
+    (kids : a.kids = [.node pr ps]) (notBorrow : pr ≠ "borrow_expr")
+    (walk : Walks (Q := Q) r s (withAtom prm src act rd.names (fuel + 1) a)
       (.gives t evs h)) : ExchangeWords act s t (as ++ [op]) := by
-  have ok : execRow r (withAtom prm src act rd.names (fuel + 1) (.node "atom" [.node "place" ps])
+  have ok : execRow r (withAtom prm src act rd.names (fuel + 1) a
       (fun _ => .finish (.ret []))) s [] = .ok t evs (Control.ret (P := Q) []) :=
     walk (fun _ => .finish (.ret [])) []
-  rw [withAtom_place (n := .node "atom" [.node "place" ps]) rfl plain] at ok
+  rw [withAtom, kids] at ok
+  split at ok
+  · grind
+  · grind
+  · grind
+  case h_5 => grind
+  rename_i p same
+  simp only [List.cons.injEq, and_true] at same
+  subst p
+  simp only [plain] at ok
   refine observed ?_ (nested keys atoms made ?_ ok)
   · cases root : q.root <;> cases ref : q.through <;>
       simp [PlaceAt.reading, root, ref] at reading <;> subst op <;> rfl
@@ -61,26 +71,35 @@ theorem offset_read (keys : rd.key = prm.key src)
 
 theorem offset_measure (keys : rd.key = prm.key src)
     (atoms : ∀ m < fuel, AtomWords Q r prm src act rd m) {b : Tree} {how : MeasureRead}
-    (measure : measured? prm src (.node "place" ps) = some (b, how))
+    (measure : measured? prm src (.node pr ps) = some (b, how))
     (stored : (∃ z, how = .constant z) ∨ ∃ path, how = .word path)
-    (made : measureActs rd name depth (.node "place" ps) b how = some as)
-    (walk : Walks (Q := Q) r s (withAtom prm src act rd.names (fuel + 1) (.node "atom" [.node "place" ps]))
+    (made : measureActs rd name depth (.node pr ps) b how = some as)
+    (kids : a.kids = [.node pr ps]) (notBorrow : pr ≠ "borrow_expr")
+    (walk : Walks (Q := Q) r s (withAtom prm src act rd.names (fuel + 1) a)
       (.gives t evs h)) : ExchangeWords act s t as := by
   obtain ⟨_, _, _, q, op, _, place_, measuring, rfl⟩ := measureActs_stored stored made
-  have ok : execRow r (withAtom prm src act rd.names (fuel + 1) (.node "atom" [.node "place" ps])
+  have ok : execRow r (withAtom prm src act rd.names (fuel + 1) a
       (fun _ => .finish (.ret []))) s [] = .ok t evs (Control.ret (P := Q) []) :=
     walk (fun _ => .finish (.ret [])) []
+  rw [withAtom, kids] at ok
+  split at ok
+  · grind
+  · grind
+  · grind
+  case h_5 => grind
+  rename_i p same
+  simp only [List.cons.injEq, and_true] at same
+  subst p
+  rw [measure] at ok
   refine observed ?_ ?_
   · cases root : q.root <;> cases ref : q.through <;>
       simp [PlaceAt.measuring, root, ref] at measuring <;> subst op <;> rfl
   · rcases stored with ⟨_, rfl⟩ | ⟨_, rfl⟩
-    · rw [withAtom_constant measure] at ok
-      refine nested keys atoms place_ ?_ ok
+    · refine nested keys atoms place_ ?_ ok
       intro x u more ran
       cases ran
       rfl
-    · rw [withAtom_word measure] at ok
-      refine nested keys atoms place_ ?_ ok
+    · refine nested keys atoms place_ ?_ ok
       intro x u more ran
       obtain ⟨_, _, done⟩ := read_ran ran
       cases done

@@ -14,29 +14,37 @@ open FormsProof
 variable {R : Reader} {program : SourceProgram} {rd : ActReads (R.setting program)}
   {Q : Type} {r : StrandReach} {prm : RowParams} {src : Source} {act : ActId}
   {s t : Store} {evs : List RowEvent} {fuel depth : Nat} {name : String}
-  {as : List (Act (R.setting program))} {ps : List Tree} {h : Held} {b : Tree}
+  {as : List (Act (R.setting program))} {ps : List Tree} {pr : String} {a : Tree} {h : Held} {b : Tree}
 
 private theorem held_length {how : MeasureRead}
-    (measure : measured? prm src (.node "place" ps) = some (b, how))
+    (measure : measured? prm src (.node pr ps) = some (b, how))
     (length : how = .elements ∨ how = .entries) (borrow : runBorrow? b = none)
-    (made : measureActs rd name depth (.node "place" ps) b how = some as)
-    (walk : Walks (Q := Q) r s (withAtom prm src act rd.names (fuel + 1) (.node "atom" [.node "place" ps]))
+    (made : measureActs rd name depth (.node pr ps) b how = some as)
+    (kidsA : a.kids = [.node pr ps]) (notBorrow : pr ≠ "borrow_expr")
+    (walk : Walks (Q := Q) r s (withAtom prm src act rd.names (fuel + 1) a)
       (.gives t evs h)) : ExchangeWords act s t as := by
   obtain ⟨_, _, _, _, found, empty, through, rfl⟩ := measureActs_held length borrow made
   obtain ⟨y, root, _, e, kids, one, scope, rfl, rfl⟩ := held_base found empty through borrow
-  obtain ⟨bs, _, rfl, _⟩ := measured_base measure
-  have shape : bs = [.node "pbase" [.leaf y], e] := kids
-  subst bs
-  have holder : referentHolder? (.node "place" [.node "pbase" [.leaf y], e]) =
-      some (.node "place" [.node "pbase" [.leaf y]]) := by
+  have holder : referentHolder? b = some (.node b.prod [.node "pbase" [.leaf y]]) := by
     have ends : isReferentStep e = true := by unfold isReferentStep; rw [one]
-    show (if isReferentStep e = true then some (Tree.node "place" [.node "pbase" [.leaf y]]) else none) = _
+    unfold referentHolder?
+    rw [kids]
     exact ite_eq_left ends
-  have bound := withPlace_bound (prm := prm) (source := src) (act := act) (pr := "place") (Q := Q) scope fuel
+  have bound := withPlace_bound (prm := prm) (source := src) (act := act) (pr := b.prod) (Q := Q) scope fuel
   have ok := walk (fun _ => .finish (.ret [])) []
+  rw [withAtom, kidsA] at ok
+  split at ok
+  · grind
+  · grind
+  · grind
+  case h_5 => grind
+  rename_i p same
+  simp only [List.cons.injEq, and_true] at same
+  subst p
+  rw [measure] at ok
   have same : s = t := by
     rcases length with rfl | rfl
-    · simp only [withAtom_elements measure, borrow, holder] at ok
+    · simp only [borrow, holder] at ok
       rcases bound with stop | go
       · rw [stop] at ok; cases ok
       · rw [go] at ok
@@ -44,7 +52,7 @@ private theorem held_length {how : MeasureRead}
         unfold withCount at count
         split at count <;> cases count
         rfl
-    · simp only [withAtom_entryCount measure, holder] at ok
+    · simp only [holder] at ok
       rcases bound with stop | go
       · rw [stop] at ok; cases ok
       · rw [go] at ok
@@ -156,20 +164,31 @@ private theorem fresh_count (keys : rd.key = prm.key src)
 
 theorem offset_length (keys : rd.key = prm.key src)
     (atoms : ∀ m < fuel, AtomWords Q r prm src act rd m) {how : MeasureRead}
-    (measure : measured? prm src (.node "place" ps) = some (b, how))
+    (measure : measured? prm src (.node pr ps) = some (b, how))
     (length : how = .elements ∨ how = .entries)
-    (made : measureActs rd name depth (.node "place" ps) b how = some as)
-    (walk : Walks (Q := Q) r s (withAtom prm src act rd.names (fuel + 1) (.node "atom" [.node "place" ps]))
+    (made : measureActs rd name depth (.node pr ps) b how = some as)
+    (kidsA : a.kids = [.node pr ps]) (notBorrow : pr ≠ "borrow_expr")
+    (walk : Walks (Q := Q) r s (withAtom prm src act rd.names (fuel + 1) a)
       (.gives t evs h)) : ExchangeWords act s t as := by
   cases borrow : runBorrow? b with
-  | none => exact held_length measure length borrow made walk
+  | none => exact held_length measure length borrow made kidsA notBorrow walk
   | some run =>
     obtain ⟨_, _, _, formed, rfl⟩ := measureActs_run length borrow made
     have ok := walk (fun _ => .finish (.ret [])) []
+    rw [withAtom, kidsA] at ok
+    split at ok
+    · grind
+    · grind
+    · grind
+    case h_5 => grind
+    rename_i p same
+    simp only [List.cons.injEq, and_true] at same
+    subst p
+    rw [measure] at ok
     rcases length with rfl | rfl
-    · rw [withAtom_elements measure, borrow] at ok
+    · simp only [borrow] at ok
       exact observed rfl (fresh_count (evs := evs) keys atoms borrow formed ok)
-    · rw [withAtom_entryCount measure, run_unheld borrow] at ok
+    · simp only [run_unheld borrow] at ok
       cases ok
 
 end Kernel.DescribeProof.ExchangeWords
