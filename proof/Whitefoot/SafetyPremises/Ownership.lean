@@ -30,7 +30,7 @@ def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams
   strand holds nothing and names no state, are no fields:
   `reached_of_realizes` proves them with the count of handles, from the
   rebuilt `RealizesProgram`, `holds`, `constants`, `handles`, `quiet`,
-  `walks`, `starts`, `waits`, `types` and `literals`, and with it
+  `walks`, `starts`, `waits`, `contents`, `types` and `literals`, and with it
   that a begin names its object at the type it was created with. In
   `CutEntriesApart`, #814 owes that the compared paths' places
   do not overlap, and #2018 that both select and neither covers the other's
@@ -108,6 +108,10 @@ def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams
   statements and call such functions only where WAIT-1 and SHARE-2 let them
   (`WaitsFormed`). The source reading owes it (#762), from the declarations
   and the judgments of those rules (`wait1Check`, `atomicInWaitingFunction`).
+- `contents`: the states of the shared objects fit their statements' types
+  where a guard reads them and where a row leaves them, and a close delivers a state
+  of the type its result expects (`StatesFit` carries `guardFit`, `openFit` and
+  `closeFit`, #1953).
 
 - `afterOverlap`: #2118 owes the ownership stops after the first taken
   launch, including an undefined write by a reduction at the join.
@@ -143,6 +147,7 @@ structure OwnershipPremises : Prop where
   starts : RaceFreeRuns (R.started src start received) env → StartsWalkTheirType (w.realized src env start received)
   edges : RaceFreeRuns (R.started src start received) env → EdgeInputs (w.realized src env start received)
   waits : ∃ waits, WaitsFormed waits (R.bodies src)
+  contents : RaceFreeRuns (R.started src start received) env → StateContentsFit (w.realized src env start received)
   types : RaceFreeRuns (R.started src start received) env → RowsKeepHandleTypes (w.realized src env start received)
   literals : literalsWithoutHandles (R.bodies src) = true
 

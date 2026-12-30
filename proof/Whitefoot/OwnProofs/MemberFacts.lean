@@ -406,49 +406,39 @@ theorem guard_view (stood : Stood R.nodeOf R.prog u) {st : Strand P} (mem : st �
     | _ => rfl
 
 omit [DecidableEq Ty] in
-/-- A lookup at the projected head also identifies the original state node,
-including the continuation represented at a member end. -/
-theorem receiver_node (stood : Stood R.nodeOf R.prog u) {st : Strand P} (mem : st ∈ u.strands)
-    {f : Frame P} {rest : List (Frame P)} (frames : st.frames = f :: rest)
-    {g : Frame (Point P)} {gs : List (Frame (Point P))} (shape : stack R.nodeOf (f :: rest) = g :: gs)
-    {p : Nat × Nat} (point : nodes R.nodeOf g.point = some p) :
-    R.nodeOf.stateNode f.point = some p := by
-  have stand := (stood st mem).1
-  have heads := standing_speakers R.code stand
-  rw [frames, shape] at heads
-  have orig : original g = f := by
-    have first : (speakers (f :: rest)).head? = some f := by
-      change (match speakers rest with
-        | [] => [f]
-        | g :: rest => if f.act != f.readAct && f.readAct == g.readAct then f :: rest else f :: g :: rest).head? = _
-      split
-      · rfl
-      · split <;> rfl
-    rw [heads] at first
-    exact Option.some.inj first
-  have real := (standing_original R.code stand g (by rw [frames, shape]; exact List.mem_cons_self)).2 p point
-  rw [orig] at real
-  exact real
-
-omit [DecidableEq Ty] in
 /-- The state a close receives is read at the frame that waits for it. -/
 theorem delivered_view (stood : Stood R.nodeOf R.prog u) {st : Strand P} (mem : st ∈ u.strands)
     (fit : deliveredStateFit R.tc R.prog R.nodeOf.stateNode u st = true) :
     deliveredStateFit R.tc R.prog (nodes R.nodeOf) (view u) (mapped st) = true := by
+  have stand := (stood st mem).1
   unfold deliveredStateFit at fit ⊢
   rw [show (mapped st).pending = st.pending from rfl, show (mapped st).frames = stack R.nodeOf st.frames from rfl]
+  have heads := standing_speakers R.code stand
+  have reads := standing_original R.code stand
   split
   · rename_i o x more g gs pending shape
     rw [pending] at fit
     cases frames : st.frames with
     | nil => rw [frames] at shape; cases shape
     | cons f rest =>
-      rw [frames] at fit
+      rw [frames] at heads fit
       rw [frames] at shape
+      rw [shape] at heads
+      have orig : original g = f := by
+        have first : (speakers (f :: rest)).head? = some f := by
+          change (match speakers rest with
+            | [] => [f]
+            | g :: rest => if f.act != f.readAct && f.readAct == g.readAct then f :: rest else f :: g :: rest).head? = _
+          split
+          · rfl
+          · split <;> rfl
+        rw [heads] at first
+        exact Option.some.inj first
       cases at_ : nodes R.nodeOf g.point with
       | none => rfl
       | some p =>
-        have real := receiver_node (R := R) stood mem frames shape at_
+        have real := (reads g (by rw [frames, shape]; exact List.mem_cons_self)).2 p at_
+        rw [orig] at real
         dsimp only at fit ⊢
         rw [real] at fit
         exact fit
