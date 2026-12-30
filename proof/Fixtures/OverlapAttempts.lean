@@ -407,3 +407,15 @@ example {C P : Type} [Code C P] {c : C} {env : Env} {m n : Machine P}
 
 #print axioms SuppliedOrigin.installed
 end OverlapAttempts.Installed
+
+namespace OverlapAttempts.Installation
+open Kernel SuppliedOrigin
+
+example {σ : StateSetting} {hist : Array Event → σ.History} {m : Machine SourcePt}
+    {s : StrandId} {f : Frame SourcePt} {sig : EntrySig σ}
+    (t : EntryTransfer σ hist m s f sig) :
+    EntryMeets σ sig (arrivalRead σ hist referentBinding none s f m) :=
+  t.meets
+
+#print axioms EntryTransfer.meets
+end OverlapAttempts.Installation
