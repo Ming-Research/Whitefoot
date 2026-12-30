@@ -201,3 +201,20 @@ example (occ : Occurrence) (ctx : FactCtx) (v : String) (a b : Term)
   shifted occ ctx v a b mem bound
 
 end QuotientSelection
+
+namespace QuotientSelection
+open Kernel Kernel.QuotientProof
+
+/-- A checked division inherits prior families or introduces a new one
+with admissible binder occurrences. No successful select? is required. -/
+example {src : Source} (st : SiteState src) (name r a b : String) (ty : (siteStateSetting src).Ty)
+    (prior : Published st.facts)
+    (fresh : (st.perform (.row name r [a,b] ty)).canon name ≠ "%quotient bound")
+    (left : st.canon a ≠ "%quotient bound") (right : st.canon b ≠ "%quotient bound")
+    (read : ∀ occ, readOccurrence (σ := siteStateSetting src) MT.ownedTy? st r [a,b] = some occ →
+      occ.op = .divChecked) :
+    Published (siteAct st (.row name r [a,b] ty)).facts :=
+  published_binary st name r a b ty prior fresh left right
+    (fun occ h => by rw [read occ h]; exact .inr (.inr (.inr (.inl rfl))))
+
+end QuotientSelection
