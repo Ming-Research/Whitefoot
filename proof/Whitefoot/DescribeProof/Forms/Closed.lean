@@ -38,15 +38,17 @@ that root's own binding: at a root that is no binding of the activation the
 arrival holds what the machine held before the row. -/
 theorem end_whole (h : Here R src m prior s f strand fn s0 st0 inputs)
     (premises : RunsAt w permits src env entryStart received m)
-    (kept : OthersKeep R src env m prior) (closed : Opening.Closed made) (formed : st0.actsFormed made = true)
+    (kept : OthersKeep R src env m prior)
+    {T : State (R.setting src)}
+    (fromRow : ∀ r ∈ T.roots, referentBinding r.1 = none ∨ ∃ r' ∈ st0.roots, r'.1 = r.1)
     (places : ∀ r, a.place r = (R.reading src m prior s f).place r)
     (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
-    {owed : List RowEvent} (left : RowLeaves m s f.readAct events t (st0.applyAll made) a extra aside owed) :
-    ∀ r ∈ (st0.applyAll made).roots, ∀ q, a.place r.1 = some q → ∀ held, a.store.get? q = some held →
+    {owed : List RowEvent} (left : RowLeaves m s f.readAct events t T a extra aside owed) :
+    ∀ r ∈ T.roots, ∀ q, a.place r.1 = some q → ∀ held, a.store.get? q = some held →
       held.targets.isNone = false → q = .binding f.readAct r.1 := by
   intro r mem q at_ held there refers
   rw [places] at at_
-  rcases closed_roots premises.laws closed h.wellFormed formed r mem with own | ⟨r', mem', eq⟩
+  rcases fromRow r mem with own | ⟨r', mem', eq⟩
   · rw [reading_place own] at at_
     exact (Option.some.inj at_).symm
   rw [← eq] at at_ ⊢
@@ -132,12 +134,13 @@ theorem edge_closes_with_slots (h : Here R src m prior s f strand fn s0 st0 inpu
   have quiet := owed_unbound strand.reach (st0.applyAll e.acts) f.readAct c
   have hidden : ∀ {x}, ¬ OpenName x → Unreferred (m.afterRow s t events).trace (.binding f.readAct x) :=
     fun no => row_unreferred premises.static plain row no
+  have fromRow := closed_roots laws shut h.wellFormed formed
   refine {
-    places := end_places h kept laws shut formed going.places
+    places := end_places h kept fromRow going.places
     rooted := fun x mem none_ => ?_
     empty := fun x _ mem => end_empty h premises row _ (going.extras x mem)
     away := fun p held there _ q sel x mem => ?_
-    whole := end_whole h premises kept shut formed going.places row going.left
+    whole := end_whole h premises kept fromRow going.places row going.left
     logged := logged
     extras := fun x mem => owed_unreferred quiet (hidden (going.extras x mem).reserved)
     formal := fun x mem => ((states_referents laws code (accepted_wellFormed R src accepts reads laws) _ _ h.state).acts

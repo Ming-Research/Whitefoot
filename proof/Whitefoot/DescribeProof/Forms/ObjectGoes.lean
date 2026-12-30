@@ -320,7 +320,7 @@ theorem kept_goes {slot : String}
     obtain ⟨more, transfer⟩ := (making.onEdge h H).before.before
     have all := H.formed _ transfer
     rw [actsFormed_append, Bool.and_eq_true] at all
-    exact end_places H others h.laws (Opening.closed_rootless rootless) all.1 places
+    exact end_places H others (closed_roots h.laws (Opening.closed_rootless rootless) H.wellFormed all.1) places
   have apart := slot_apart (s := s) h plain ran rootless reserved unnamed home_
   have goes : ∀ o out1, ObjectTaken R src m prior s f st0 inputs m1
       { fn := f.point.fn, pos := q.1.1, phase := q.1.2 } (acts ++ [.own name ty]) a out1 →
