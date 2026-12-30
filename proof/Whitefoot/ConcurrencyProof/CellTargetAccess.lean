@@ -3,6 +3,7 @@ import Whitefoot.CallProof.CopyOrigins
 import Whitefoot.StateProof.Selections
 import Whitefoot.ConcurrencyProof.OneCell
 import Whitefoot.SourceCellHandles
+import Whitefoot.CalleeStatements
 
 /-! # Locality and permissions for a reduction at a whole binding [WAIT-2]
 
@@ -37,6 +38,45 @@ theorem selected {code : SiteCode} {r : StrandReach} {pt : SourcePt} {t : Store}
   rw [SourceSite.launchCells, List.getElem?_map] at at_
   obtain ⟨d, decl, rfl⟩ := Option.map_eq_some_iff.mp at_
   exact ⟨site, d, found, decl, rfl, rfl, rfl, SourceSite.cells_family (List.mem_of_getElem? decl)⟩
+
+/-- The reader judges a candidate in isolation, so its use index here
+is zero even if the selected declaration has a later launch index. -/
+private theorem accepted {prm : RowParams} {src : Source} {serves : Serves}
+    {ms : List MemberCtx} {name g param : String} {how : CellBy}
+    (chosen : cellHow prm src serves ms name = some how)
+    (call : Use.callWrite 0 g param ∈ (ms.map (·.withCells [name])).flatMap
+      (fun c => c.view.accesses.map (·.use))) :
+    (siteJudges prm src [] []).Accepts g param := by
+  unfold cellHow at chosen
+  dsimp only at chosen
+  split at chosen
+  · rename_i _ acc
+    exact cellAcc_accepts acc call
+  · split at chosen
+    · split at chosen
+      · rename_i yes
+        have only := List.all_eq_true.mp (Bool.and_eq_true_iff.mp yes).1 _ call
+        simp [Use.cell?] at only
+      · cases chosen
+    · cases chosen
+  · cases chosen
+
+theorem calledBody {prm : RowParams} {src : Source} {site : SourceSite} {d : SiteCell}
+    {f : SourceFn} {m : SoloMember} {a : FootAccess SitePlace} {g param : String}
+    (listed : d ∈ site.cells prm src) (found : src.fn? site.fn = some f)
+    (member : m ∈ site.solo)
+    (access : a ∈ ((MemberCtx.of prm src f site.outer m).withCells [d.root]).view.accesses)
+    (call : a.use = .callWrite 0 g param) :
+    ∃ callee, src.fn? g = some callee ∧ param ∈ callee.refParams ∧
+      ∀ b ∈ (MemberCtx.body prm src callee param).view.accesses, b.place ≠ none ∧
+        (b.use.cell? ≠ none → b.use.accumulates = true) ∧
+        ∀ i h y, b.use = .callWrite i h y → (siteJudges prm src [] []).Accepts h y := by
+  obtain ⟨_, atFn, chosen⟩ := SourceCellHandles.choice listed
+  cases atFn.symm.trans found
+  apply Judges.Accepts.body (J := siteJudges prm src [] []) rfl
+  apply accepted chosen
+  exact List.mem_flatMap.mpr ⟨_, List.mem_map.mpr
+    ⟨_, List.mem_map.mpr ⟨m, member, rfl⟩, rfl⟩, List.mem_map.mpr ⟨a, access, call⟩⟩
 
 /-- A member can name an outer binding through its saved argument. Only a
 miss needs this argument, and a local binding needs none. -/
@@ -121,6 +161,7 @@ theorem permissions {c : Started SiteCode} {env : Env} {m : Machine SourcePt}
     change s.root? (.binding b n) = some (.owned v) at got
     simp [got]
 
+#print axioms calledBody
 #print axioms selected
 #print axioms permissions
 
