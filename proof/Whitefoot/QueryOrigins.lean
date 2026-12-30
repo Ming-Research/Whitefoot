@@ -6,7 +6,7 @@ import Whitefoot.StateProof.Header.Correspondence
 
 namespace Kernel.ArrivalValues.QueryOrigins
 
-open StateProof
+open StateProof StateProof.Growing
 
 variable {σ : StateSetting} {st : State σ} {a : ArrivalAt σ} {u : SValuation}
   {T : Type} {act : ActId} {val v : Valuation} {heads : Nat → Option String}
@@ -27,10 +27,10 @@ theorem ordinary (pt : AtPoint st a u) (formation : Formation b j st a act val)
       by_cases cap : e.capturesSymbol (.at n) = true
       · obtain ⟨offset, typed⟩ := site node e hn he cap
         cases hs : b.syms.lookup (.at n) with
-        | none => simp [symValue, symTerm, hn, he, cap, hs] at name
+        | none => simp [symValue, symTerm, hn, hs] at name
         | some r =>
           cases hx : st.sourceNameOf r with
-          | none => simp [symValue, symTerm, hn, he, cap, hs, hx] at name
+          | none => simp [symValue, symTerm, hn, hs, hx] at name
           | some src =>
             obtain ⟨ver, _, hv, _⟩ := typed r hs
             obtain ⟨y, hy, hr⟩ := Option.map_eq_some_iff.mp ((foundSymbol _ _).trans hs)
@@ -41,20 +41,21 @@ theorem ordinary (pt : AtPoint st a u) (formation : Formation b j st a act val)
             obtain ⟨p, hp, cell, _⟩ := HeaderBinder.plain_agrees pt.cover (plain r hs) hv
             cases Option.some.inj (hp.symm.trans (formation.bindings src r lookup))
             have stored := cell.symm.trans get
-            simp [symValue, symTerm, hn, he, cap, hs, hx, lookup, hv] at name
+            simp [symValue, symTerm, hn, he, cap, guard, hs, hx, lookup, hv] at name
             split at name
             · next k y ty eq =>
               obtain ⟨mem, id⟩ := node?_mem eq
               have value := node_content pt.wf u mem
+              change contentIn (evalAll σ u st) k = contentIn (evalAll σ u st) y at value
+              change k = ver at id
               rw [id] at value
-              change contentIn _ ver = contentIn _ y at value
               have read := value.symm.trans stored
               split at name
               · cases name
                 simp [contentIndex, contentValue, read]
               · contradiction
             · contradiction
-      · simp [symValue, symTerm, hn, he, cap] at name
+      · simp [symValue, symTerm, hn, he, cap, guard] at name
 
 /-- Drop a known prefix without losing the tags identifying the following step. -/
 theorem atStep {w old : Valuation} {l : Nat} {g : String} {root : SRoot}
@@ -109,15 +110,14 @@ theorem published {l g root path e x}
   rw [r.retained, r.names] at name
   cases name
   have eq : val (.header l g root path e) = r.old r.operand := by
-    rw [r.atPath]
-    exact turn
+    exact (congrArg (fun tags => val (.header l g root tags e)) r.atPath).trans turn
   simp [contentIndex, contentValue, r.kept, after, read, eq]
 
 end Kernel.ArrivalValues.QueryOrigins
 
 namespace Kernel.ArrivalValues.QueryOrigins
 
-open StateProof
+open StateProof StateProof.Growing
 
 variable {σ : StateSetting} {st : State σ} {a : ArrivalAt σ} {u : SValuation}
   {T : Type} {act : ActId} {val v : Valuation} {tc : TypeCells T}
@@ -139,8 +139,10 @@ theorem extent {ref x base es ks} (wf : st.WellFormed = true)
       contentIn (evalAll σ u st) y = some (.owned (.int 64 false es.length)) := by
     intro y ty mem
     have h := node_content wf u mem
-    simp [evalNode, nodeContent, saved, derefStep, facts.fits y ty mem] at h
-    exact h
+    refine h.trans ?_
+    rw [evalNode_val (show (⟨y, .val (.extent ref), ty⟩ : SNode σ).kind = .val (.extent ref) from rfl)]
+    simp only [nodeContent, saved, Option.bind_some, derefStep]
+    exact filter_some_of (facts.fits y ty mem)
   unfold State.extentOf at lookup
   dsimp only at lookup
   split at lookup
@@ -151,22 +153,23 @@ theorem extent {ref x base es ks} (wf : st.WellFormed = true)
     obtain ⟨name, kind, ty⟩ := n
     dsimp only at test ⊢
     split at test
-    · next ts y eq =>
-      subst kind
-      obtain ⟨node, found, counts⟩ := Option.any_eq_true_iff.mp test
+    · next ts y =>
+      obtain ⟨node, found, counts⟩ := (Option.any_eq_true _ _).mp test
       obtain ⟨inside, id⟩ := node?_mem found
       obtain ⟨z, k, t⟩ := node
       dsimp only at counts id
       subst z
       split at counts
-      · next r hk =>
-        subst k
+      · next r =>
         cases beq_iff_eq.mp counts
         obtain ⟨active, fits⟩ := facts.guard _ _ _ _ _ mem inside
         have h := node_content wf u mem
         have on : activeChoice u (evalAll σ u st) ts = true := by simp [activeChoice, active]
-        simp [evalNode, nodeContent, on, direct _ _ inside, fits] at h
-        simp [contentIndex, contentValue, h]
+        have read : contentIn (evalAll σ u st) name = some (.owned (.int 64 false es.length)) := by
+          refine h.trans ?_
+          simp only [evalNode, nodeContent, on, if_true, direct _ _ inside]
+          exact filter_some_of fits
+        simp [contentIndex, contentValue, read]
       · contradiction
     · contradiction
   · obtain ⟨n, hf, rfl⟩ := Option.map_eq_some_iff.mp lookup
@@ -175,8 +178,7 @@ theorem extent {ref x base es ks} (wf : st.WellFormed = true)
     obtain ⟨name, kind, ty⟩ := n
     dsimp only at counts ⊢
     split at counts
-    · next r eq =>
-      subst kind
+    · next r =>
       cases beq_iff_eq.mp counts
       simp [contentIndex, contentValue, direct _ _ mem]
     · contradiction
@@ -204,10 +206,11 @@ theorem count {l g head p x} (wf : st.WellFormed = true)
     (lookup : st.extentOf (headSummary head g) = some x) :
     ∃ z, contentIndex (evalAll σ u st) x = some z ∧ 0 ≤ z ∧ lenOf tc v a.store act p = some z.toNat := by
   refine ⟨_, extent wf (r.retained.trans r.held) r.facts lookup, Int.natCast_nonneg _, ?_⟩
-  unfold lenOf
-  rw [concretize_congr p (fun i hi => keys i (r.unkeyed i hi)), r.path,
-    Joins.concretize_atHeader r.incoming r.converted, r.selected]
-  rfl
+  have atBase : concretize tc v a.store act p = some (.elems r.base r.elements) :=
+    (concretize_congr p (fun i hi => keys i (r.unkeyed i hi))).trans
+      ((congrArg (concretize tc val a.store act) r.path).trans
+        ((Joins.concretize_atHeader r.incoming r.converted).trans r.selected))
+  simp [lenOf, atBase]
 
 variable [DecidableEq T] {prog : OwnProgram T} {pr : Nat → Nat → Query T → Bool}
   {heads : Nat → Nat → Option String} {fn j : Nat}
@@ -244,14 +247,14 @@ theorem inputs (pt : AtPoint st a u)
         obtain ⟨typed, plain⟩ := paths.fixed _ _ used n mem
         exact ordinary pt (reads _ hb) typed plain name
       | header l g root path e =>
-        change identityIn _ _ _ = some x at name
+        change identityIn (heads fn) st (.header l g root path e) = some x at name
         obtain ⟨r⟩ := paths.indices _ _ used _ _ _ _ _ mem (by rw [name]; rfl)
         exact published r name
     · suffices i.keyed = false by simpa using keys i this
       cases i with
       | «at» => rfl
       | header l g root path e =>
-        change identityIn _ _ _ = some x at name
+        change identityIn (heads fn) st (.header l g root path e) = some x at name
         by_cases h : (Sym.header l g root path e).keyed = true
         · simp [identityIn, h] at name
         · exact Bool.eq_false_iff.mpr h
