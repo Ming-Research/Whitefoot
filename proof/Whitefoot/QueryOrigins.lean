@@ -71,6 +71,17 @@ theorem atStep {w old : Valuation} {l : Nat} {g : String} {root : SRoot}
     simp only [List.cons_append, Joins.HeaderAgree] at agreement
     simpa [List.append_assoc] using ih (tags ++ [t.tag]) agreement.2
 
+/-- The prefix records the incoming target and the exact path picked
+before conversion. Readings are ordered by step and endpoint. -/
+structure Delivery (T : Type) where
+  path : RPlace T
+  incoming : RefTarget
+  location : Loc T
+  operands : List (Sym × Nat)
+
+def captureList (p : RPlace T) (v : Valuation) : List (Sym × Nat) :=
+  (p.steps.flatMap StepR.syms).map fun i => (i, v i)
+
 /-- One prefix supplies all visits used at this frame. A visit fixes
 the entering and published states and the delivered path for each holder. -/
 structure VisitAt (σ : StateSetting) (T : Type) where
@@ -81,19 +92,49 @@ structure VisitAt (σ : StateSetting) (T : Type) where
   arrival : ArrivalAt σ
   cover : CoversUnder σ summary arrival visit
   old : Valuation
-  delivered : String → RPlace T
+  entering : State σ
+  info : HeaderInfo
+  nexts : List (State σ)
+  arrived : ArrivesAtHeader σ entering info nexts input arrival prior
+  summaryEq : summary = headerSummaries entering info
+  ownerState : AState T
+  edge : AState T
+  records : String → Option (Delivery T)
   own : σ.Ty → Option T
   types : Root → Option T
 
+/-- The single edge record is looked up by holder. Both the input
+selection and the converted alternative are checked on that record. -/
+structure Delivered (tc : TypeCells T) (cut : VisitAt σ T) (act : ActId)
+    (l : Nat) (g : String) (p : RPlace T) (t : RefTarget) (loc : Loc T) : Prop where
+  recorded : cut.records g = some ⟨p, t, loc, captureList p cut.old⟩
+  chosen : incomingTargets cut.input cut.prior g = [t]
+  placement : cut.arrival.place g = some (Place.binding act g)
+  live : σ.refValid cut.arrival.history (Place.binding act g).root = true
+  before : ∃ h ∈ cut.edge.holders, h.name = g ∧ h.invalid = none ∧
+    ∃ candidate ∈ h.targets, candidate.known = p
+  after : ∃ h ∈ cut.ownerState.holders, h.name = g ∧ h.invalid = none ∧ loc ∈ h.targets
+  root : p.root.isRootOf cut.summary t.root = true
+  prefixEq : ∃ pre tail, p.steps = pre ++ tail ∧
+    loc.known = (RPlace.atHeader l g ⟨p.root, pre⟩)
+  typed : ∃ ty, cut.summary.versionType t.root [] = some ty ∧
+    ∃ d : HeaderLoc, d.describes t = true ∧ HeaderPaths.Matches tc cut.own cut.summary l g d loc
+
+theorem Delivered.unique {tc : TypeCells T} {cut : VisitAt σ T} {l g p t loc q t' loc'}
+    (one : Delivered tc cut act l g p t loc) (two : Delivered tc cut act l g q t' loc') :
+    p = q ∧ t = t' ∧ loc = loc' := by
+  have same := Option.some.inj (one.recorded.symm.trans two.recorded)
+  exact ⟨congrArg Delivery.path same, congrArg Delivery.incoming same, congrArg Delivery.location same⟩
+
 /-- The same incoming index in the two descriptions. The prefix may stop
 before an unknown tail. The named index is paired by the header's zip. -/
-structure Published (tc : TypeCells T) (cut : VisitAt σ T) (st : State σ) (u : SValuation) (heads : Nat → Option String)
+structure Published (tc : TypeCells T) (cut : VisitAt σ T) (act : ActId) (st : State σ) (u : SValuation) (heads : Nat → Option String)
     (val : Valuation) (l : Nat) (g : String) (root : SRoot) (path : List StepTag) (e : Nat) where
   incoming : RefTarget
   target : RefTarget
   head : String
   loopName : heads l = some head
-  chosen : incomingTargets cut.input cut.prior g = [incoming]
+  headEq : head = cut.info.name
   selected : ((cut.summary.targetsOf cut.summary.nodes.length (headSummary head g)).filter
     (RefTarget.selected cut.visit (evalAll σ cut.visit cut.summary))) = [target]
   recorded : HeaderPaths.Recorded cut.input cut.summary cut.prior cut.visit incoming target
@@ -103,14 +144,14 @@ structure Published (tc : TypeCells T) (cut : VisitAt σ T) (st : State σ) (u :
   atPath : path = pre.map StepR.tag ++ [step.tag]
   operand : Sym
   atEnd : Joins.symAt step e = some operand
-  delivered : cut.delivered g = ⟨root, pre ++ step :: tail⟩
   desc : HeaderLoc
   describes : desc.describes incoming = true
   sameRoot : desc.root = incoming.root
   location : Loc T
+  delivered : Delivered tc cut act l g ⟨root, pre ++ step :: tail⟩ incoming location
   matched : HeaderPaths.Matches tc cut.own cut.summary l g desc location
-  known : ∃ suffix, location.known = (RPlace.atHeader l g ⟨root, pre ++ step :: suffix⟩)
-  converted : Joins.HeaderAgree val cut.old l g root [] (pre ++ step :: tail)
+  known : ∃ suffix, suffix <+: tail ∧ location.known = (RPlace.atHeader l g ⟨root, pre ++ step :: suffix⟩)
+  converted : Joins.HeaderAgree val cut.old l g root [] (pre ++ [step])
   source : String
   published : String
   publishedAt : target.path.subscripts[(pre.flatMap StepR.syms).length]? = some published
@@ -121,7 +162,7 @@ structure Published (tc : TypeCells T) (cut : VisitAt σ T) (st : State σ) (u :
   kept : contentIn (evalAll σ u st) published = contentIn (evalAll σ cut.visit cut.summary) published
 
 theorem published {tc : TypeCells T} {cut : VisitAt σ T} {l g root path e x}
-    (r : Published tc cut st u heads val l g root path e)
+    (r : Published tc cut act st u heads val l g root path e)
     (name : identityIn heads st (.header l g root path e) = some x) :
     contentIndex (evalAll σ u st) x = some (val (.header l g root path e) : Int) := by
   have pair : (r.published, r.source) ∈ r.target.path.subscripts.zip r.incoming.path.subscripts :=
@@ -130,7 +171,7 @@ theorem published {tc : TypeCells T} {cut : VisitAt σ T} {l g root path e x}
   obtain ⟨z, before, _, after⟩ := r.recorded _ _ pair
   have read := r.read
   simp [contentIndex, contentValue, before] at read
-  have turn := atStep r.pre r.step r.tail [] r.converted r.atEnd
+  have turn := atStep r.pre r.step [] [] r.converted r.atEnd
   rw [r.retained, r.names] at name
   cases name
   have eq : val (.header l g root path e) = cut.old r.operand := by
@@ -216,7 +257,18 @@ symbols survive even when no element of the range is selected. -/
 structure Saved [DecidableEq T] (tc : TypeCells T) (cut : VisitAt σ T) (st : State σ) (a : ArrivalAt σ) (u : SValuation)
     (act : ActId) (val : Valuation) (l : Nat) (g head : String) (p : RPlace T) where
   incoming : RPlace T
-  delivered : cut.delivered g = incoming
+  target : RefTarget
+  location : Loc T
+  delivered : Delivered tc cut act l g incoming target location
+  headEq : head = cut.info.name
+  published : RefTarget
+  chosen : ((cut.summary.targetsOf cut.summary.nodes.length (headSummary head g)).filter
+    (RefTarget.selected cut.visit (evalAll σ cut.visit cut.summary))) = [published]
+  known : location.known = p
+  origin : ∀ mode lo hi parent, target.capture = .interval mode lo hi parent →
+    ∃ ty i j, incoming.steps.getLast? = some (.range ty i j) ∧
+      contentIndex (evalAll σ cut.prior cut.input) lo = some (cut.old i : Int) ∧
+      contentIndex (evalAll σ cut.prior cut.input) hi = some (cut.old j : Int)
   typed : (Loc.path incoming).knownTyped tc cut.old a.store cut.types act = true
   path : p = incoming.atHeader l g
   converted : Joins.HeaderAgree val cut.old l g incoming.root [] incoming.steps
@@ -225,7 +277,6 @@ structure Saved [DecidableEq T] (tc : TypeCells T) (cut : VisitAt σ T) (st : St
   elements : List Place
   selectors : List Place
   selected : concretize tc cut.old a.store act incoming = some (.elems base elements)
-  placement : cut.arrival.place g = some (Place.binding act g)
   held : cut.arrival.store.get? (Place.binding act g) = some (.range base elements selectors)
   retained : contentIn (evalAll σ u st) (headSummary head g) = cut.arrival.store.get? (Place.binding act g)
   facts : ExtentFacts st u (headSummary head g) elements.length
@@ -249,12 +300,14 @@ Only a final pair of converted range endpoints can name a saved length. -/
 structure Paths (_asked : Coverage tc prog heads pr fn j st) (a : ArrivalAt σ)
     (u : SValuation) (act : ActId) (val : Valuation) where
   history : Nat → Option (VisitAt σ T)
+  reading : ∀ l cut, history l = some cut → ∀ b, prog[fn]? = some b →
+    HeaderPaths.Reading tc cut.own b (pr fn) l (heads fn) cut.entering cut.input cut.info cut.ownerState
   fixed : ∀ b (s : Site b j), s.recorded tc (pr fn) → ∀ k n, s.op.offsets[k]? = some (Sym.at n) →
     OffsetAt b j st (.at n) ∧ ∀ r, b.syms.lookup (.at n) = some r → st.formal? r = none
   indices : ∀ b (s : Site b j), s.recorded tc (pr fn) → ∀ k l g root path e,
     s.op.offsets[k]? = some (Sym.header l g root path e) →
     (identityIn (heads fn) st (.header l g root path e)).isSome = true →
-    ∃ cut, history l = some cut ∧ Nonempty (Published tc cut st u (heads fn) val l g root path e)
+    ∃ cut, history l = some cut ∧ Nonempty (Published tc cut act st u (heads fn) val l g root path e)
   ranges : ∀ b (s : Site b j), s.recorded tc (pr fn) → ∀ x, s.operands = .bound x → ∀ p, p = x.place.take x.atStep →
     ∀ t l g root path l' g' root' path' head,
       p.steps.getLast? = some (.range t (.header l g root path 0) (.header l' g' root' path' 1)) →
