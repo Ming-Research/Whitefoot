@@ -567,22 +567,24 @@ private theorem transfer_publication {σ : StateSetting} {st t : State σ}
   intro g mem c x q found
   exact published g (rows g mem (QuotientProof.recognized found).1) c x q found
 
-/-- The premise `initial` covers every FirstRow in the whole table whose
-record occurs after argument evaluation with extra conditions prepended.
-A matching transfer can lie outside this lookup's dependencies. This
-proves substitution admissibility. Identifying the publication and branch
-taken on a visit still requires the execution proof. -/
+/-- Restrict the substitution premise to structural paths ending at this
+lookup. An inactive join arm can still contribute such a path. -/
+def CallFamilies {src : Source} (code : SrcCode (siteStateSetting src))
+    (p : SPt) (st t : SiteState src) : Prop :=
+  ∀ fact ∈ t.facts, ∀ g extra,
+    QuotientProof.RowPath code (siteDerivationFor src code) code.order p st fact g extra →
+    QuotientProof.Published [g]
+
 private theorem call_publication {src : Source} (code : SrcCode (siteStateSetting src))
     {p : SPt} {st t : SiteState src}
     (lookup : (siteStatesOf code (siteDerivationFor src code)).lookup p = some st)
     (rows : QuotientProof.RowsFrom st t)
-    (initial : ∀ g, QuotientProof.FirstRow code (siteDerivationFor src code) g →
-      ∀ extra : Cond, { g with cond := extra ++ g.cond } ∈ t.facts → QuotientProof.Published [g]) :
+    (initial : CallFamilies code p st t) :
     QuotientProof.Published t.facts := by
   intro fact mem c x q selected
-  obtain ⟨g, extra, first, rfl, family⟩ :=
-    QuotientProof.family_origin code _ lookup rows mem selected
-  exact initial g first extra mem g List.mem_cons_self c x q family
+  obtain ⟨g, extra, path, family⟩ :=
+    QuotientProof.family_path code _ lookup rows mem selected
+  exact initial fact mem g extra path g List.mem_cons_self c x q family
 
 /-- The obligation belongs to the start, even when delivery is at a join.
 Use its lookup for both the check and the bounds on inherited families. -/
@@ -593,9 +595,7 @@ theorem retained_start (prm : RowParams) (src : Source) (f : SourceFn) (path : L
     let code := withheldCode prm src f path w
     (p, before, info) ∈ code.starts → p ∉ w.calls →
     (siteStatesOf code (siteDerivationFor src code)).lookup p = some st →
-    (∀ g, QuotientProof.FirstRow code (siteDerivationFor src code) g →
-      ∀ extra : Cond, { g with cond := extra ++ g.cond } ∈ (siteActs st before).facts →
-        QuotientProof.Published [g]) →
+    CallFamilies code p st (siteActs st before) →
     callRejection (siteDerivationFor src code) (some (siteActs st before)) [] info = none ∧
       QuotientProof.Published (siteActs st before).facts := by
   intro w code start kept lookup initial
@@ -648,9 +648,7 @@ theorem retained_operation (prm : RowParams) (src : Source) (f : SourceFn) (path
     (SPt.of pt, before, info) ∈ code.owedCalls → SPt.of pt ∉ w.calls →
     (siteStatesOf code (siteDerivationFor src code)).lookup (SPt.of pt) = some st →
     here.WellFormed = true → CoversUnder (siteStateSetting src) here a v →
-    (∀ g, QuotientProof.FirstRow code (siteDerivationFor src code) g →
-      ∀ extra : Cond, { g with cond := extra ++ g.cond } ∈ (siteActs st before).facts →
-        QuotientProof.Published [g]) → here.bindingsApart (here.names.map (·.1)) = true →
+    CallFamilies code (SPt.of pt) st here → here.bindingsApart (here.names.map (·.1)) = true →
     info.argumentsFormed here = true → ReturnArgs (siteStateSetting src) here info v params →
     ResultEntry (siteStateSetting src) info result ∧
     PostconditionsAtReturn (siteStateSetting src) info frame ∧

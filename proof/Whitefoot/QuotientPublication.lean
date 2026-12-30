@@ -736,24 +736,76 @@ def FirstRow (fact : Fact) : Prop :=
       (SymCode.into code point) = some raw ∧ fact ∈ raw.facts ∧
         ¬ EarlierRow code derive pre point fact
 
-theorem table_origin {p : SPt} {st : SiteState src}
+/-- A structural dependency chain for one lookup. Each link uses the
+predecessor state visible immediately before that transfer. A matching
+row may still be on an inactive arm or coincide with a new publication. -/
+inductive RowPath (c : SrcCode (siteStateSetting src))
+    (deriveAt : SiteState src → Obligation → Bool) :
+    List SPt → SPt → SiteState src → Fact → Fact → Cond → Prop where
+  | first {pre : List SPt} {point : SPt} {rest : List SPt} {raw : SiteState src} {g : Fact}
+      (order : c.order = pre ++ point :: rest)
+      (made : siteTransferRule deriveAt (fun d => (SoloTable.prefixTable c deriveAt pre).lookup d)
+        (SymCode.into c point) = some raw)
+      (source : g.source = FactSource.row) (mem : g ∈ raw.facts)
+      (fresh : ¬ EarlierRow c deriveAt pre point g) :
+      RowPath c deriveAt (pre ++ [point]) point raw.readMeasures g g []
+  | link {pre : List SPt} {point d : SPt} {rest : List SPt} {raw s : SiteState src} {old g original : Fact} {suffix : Cond} (extra : Cond)
+      (order : c.order = pre ++ point :: rest)
+      (made : siteTransferRule deriveAt (fun q => (SoloTable.prefixTable c deriveAt pre).lookup q)
+        (SymCode.into c point) = some raw)
+      (mem : g ∈ raw.facts) (dep : d ∈ (SymCode.into c point).deps)
+      (found : (SoloTable.prefixTable c deriveAt pre).lookup d = some s)
+      (present : old ∈ s.facts) (same : g = { old with cond := extra ++ old.cond })
+      (prior : RowPath c deriveAt pre d s old original suffix) :
+      RowPath c deriveAt (pre ++ [point]) point raw.readMeasures g original (extra ++ suffix)
+  | keep {pre : List SPt} {point d : SPt} {s : SiteState src} {g original : Fact} {extra : Cond}
+      (prior : RowPath c deriveAt pre d s g original extra)
+      (unchanged : d ≠ point ∨ siteTransfer deriveAt
+        (fun q => (SoloTable.prefixTable c deriveAt pre).lookup q) (SymCode.into c point) = none) :
+      RowPath c deriveAt (pre ++ [point]) d s g original extra
+
+theorem table_path {p : SPt} {st : SiteState src}
     (hit : (siteStatesOf code derive).lookup p = some st)
     (mem : f ∈ st.facts) (row : f.source = .row) :
-    ∃ original : Fact, ∃ extra : Cond, FirstRow code derive original ∧
-      f = { original with cond := extra ++ original.cond } := by
-  let P := fun (_ : SPt) (s : SiteState src) => ∀ g ∈ s.facts, g.source = .row →
-    ∃ original : Fact, ∃ extra : Cond, FirstRow code derive original ∧
-      g = { original with cond := extra ++ original.cond }
-  refine SoloTable.prefix_induction code derive P ?_ hit f mem row
+    ∃ original : Fact, ∃ extra : Cond, RowPath code derive code.order p st f original extra ∧
+      FirstRow code derive original ∧ f = { original with cond := extra ++ original.cond } := by
+  let P := fun (pre : List SPt) (d : SPt) (s : SiteState src) => ∀ g ∈ s.facts, g.source = .row →
+    ∃ original : Fact, ∃ extra : Cond, RowPath code derive pre d s g original extra ∧
+      FirstRow code derive original ∧ g = { original with cond := extra ++ original.cond }
+  refine SoloTable.indexed_induction code derive P ?_ ?_ hit f mem row
+  · intro pre point d s ih unchanged g member source
+    obtain ⟨original, extra, path, first, eq⟩ := ih g member source
+    exact ⟨original, extra, .keep path unchanged, first, eq⟩
   intro pre point rest order out lookup ih made g member source
   unfold siteTransfer at made
   obtain ⟨raw, produced, rfl⟩ := Option.map_eq_some_iff.mp made
   have prior := before_measures source member
   by_cases earlier : EarlierRow code derive pre point g
   · obtain ⟨d, dep, s, found, old, present, extra, rfl⟩ := earlier
-    obtain ⟨initial, suffix, first, rfl⟩ := ih d dep s found old present source
-    exact ⟨initial, extra ++ suffix, first, by simp only [List.append_assoc]⟩
-  · exact ⟨g, [], ⟨source, pre, point, rest, order, raw, produced, prior, earlier⟩, rfl⟩
+    obtain ⟨initial, suffix, path, first, rfl⟩ := ih d dep s found old present source
+    exact ⟨initial, extra ++ suffix, .link extra order produced prior dep found present rfl path,
+      first, by simp only [List.append_assoc]⟩
+  · exact ⟨g, [], .first order produced source prior earlier,
+      ⟨source, pre, point, rest, order, raw, produced, prior, earlier⟩, rfl⟩
+
+theorem table_origin {p : SPt} {st : SiteState src}
+    (hit : (siteStatesOf code derive).lookup p = some st)
+    (mem : f ∈ st.facts) (row : f.source = .row) :
+    ∃ original : Fact, ∃ extra : Cond, FirstRow code derive original ∧
+      f = { original with cond := extra ++ original.cond } := by
+  obtain ⟨original, extra, _, first, eq⟩ := table_path code derive hit mem row
+  exact ⟨original, extra, first, eq⟩
+
+theorem family_path {p : SPt} {st t : SiteState src} {c : RangeClause} {x : String} {q : Term}
+    (hit : (siteStatesOf code derive).lookup p = some st) (rows : RowsFrom st t)
+    (mem : f ∈ t.facts) (family : rowFamily f = some (c, x, q)) :
+    ∃ original : Fact, ∃ extra : Cond, RowPath code derive code.order p st f original extra ∧
+      rowFamily original = some (c, x, q) := by
+  have source := (recognized family).1
+  obtain ⟨original, extra, path, _, rfl⟩ := table_path code derive hit (rows f mem source) source
+  exact ⟨original, extra, path, family⟩
+
+#print axioms family_path
 
 /-- A recognized family has a table witness with the same recognizer
 output, up to additional conditions on the record. The conclusion retains

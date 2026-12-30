@@ -150,18 +150,26 @@ at repeated points and skipping precisely the failed transfers. -/
 def prefixTable (pre : List SPt) : List (SPt × SiteState src) :=
   pre.foldl (add c derives) []
 
-theorem prefix_induction (P : SPt → SiteState src → Prop)
+/-- Track the exact prefix at which a lookup is used. An old proof
+can advance past a different point or a failed transfer only. -/
+theorem indexed_induction (P : List SPt → SPt → SiteState src → Prop)
+    (keep : ∀ pre p d t, P pre d t →
+      (d ≠ p ∨ siteTransfer derives (fun q => (prefixTable c derives pre).lookup q)
+        (SymCode.into c p) = none) → P (pre ++ [p]) d t)
     (step : ∀ pre p rest, c.order = pre ++ p :: rest → ∀ st,
       let lookup := fun q => (prefixTable c derives pre).lookup q
-      (∀ d ∈ (SymCode.into c p).deps, ∀ s, lookup d = some s → P d s) →
-      siteTransfer derives lookup (SymCode.into c p) = some st → P p st)
-    {q : SPt} {s : SiteState src} (hit : (siteStatesOf c derives).lookup q = some s) : P q s := by
+      (∀ d ∈ (SymCode.into c p).deps, ∀ s, lookup d = some s → P pre d s) →
+      siteTransfer derives lookup (SymCode.into c p) = some st → P (pre ++ [p]) p st)
+    {q : SPt} {s : SiteState src} (hit : (siteStatesOf c derives).lookup q = some s) : P c.order q s := by
   have walk' (xs pre : List SPt) (acc : Table src) (order : c.order = pre ++ xs)
       (built : acc = prefixTable c derives pre)
-      (old : ∀ d t, acc.lookup d = some t → P d t) :
-      ∀ d t, (xs.foldl (add c derives) acc).lookup d = some t → P d t := by
+      (old : ∀ d t, acc.lookup d = some t → P pre d t) :
+      ∀ d t, (xs.foldl (add c derives) acc).lookup d = some t → P c.order d t := by
     induction xs generalizing pre acc with
-    | nil => exact old
+    | nil =>
+      rw [List.append_nil] at order
+      rw [order]
+      exact old
     | cons p rest ih =>
       apply ih (pre ++ [p]) (add c derives acc p) (by simpa only [List.append_assoc, List.singleton_append] using order)
         (by rw [built]; simp only [prefixTable, List.foldl_append, List.foldl_cons, List.foldl_nil])
@@ -176,9 +184,21 @@ theorem prefix_induction (P : SPt → SiteState src → Prop)
           subst acc
           exact step pre p rest order t (fun i _ => old i) h
         · have ne : (d == p) = false := by simpa using e
-          exact old d u (by simpa [List.lookup, ne] using found)
-      · exact old
+          exact keep pre p d u (old d u (by simpa [List.lookup, ne] using found)) (.inl e)
+      · rename_i failed
+        intro d u found
+        apply keep pre p d u (old d u found)
+        subst acc
+        exact .inr failed
   exact walk' c.order [] [] rfl rfl (by simp [List.lookup]) q s hit
+
+theorem prefix_induction (P : SPt → SiteState src → Prop)
+    (step : ∀ pre p rest, c.order = pre ++ p :: rest → ∀ st,
+      let lookup := fun q => (prefixTable c derives pre).lookup q
+      (∀ d ∈ (SymCode.into c p).deps, ∀ s, lookup d = some s → P d s) →
+      siteTransfer derives lookup (SymCode.into c p) = some st → P p st)
+    {q : SPt} {s : SiteState src} (hit : (siteStatesOf c derives).lookup q = some s) : P q s := by
+  exact indexed_induction c derives (fun _ => P) (fun _ _ _ _ h _ => h) step hit
 
 /-- Induct over successful insertions. A skipped transfer publishes
 nothing. No closure or uniqueness of the point list is needed. -/
