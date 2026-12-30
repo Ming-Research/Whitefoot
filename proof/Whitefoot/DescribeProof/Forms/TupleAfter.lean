@@ -602,7 +602,7 @@ theorem tuple_after_takes
         · rw [List.mem_singleton.1 mem, holds2.root] at got
           cases got
           rfl
-      refine does_edge (hidden := takenNames (R.params src) (R.source src) name pi.stmt pos) (established := [])
+      refine forget_cut <| does_edge (hidden := takenNames (R.params src) (R.source src) name pi.stmt pos) (established := [])
         (extra := [resultsName pos]) (aside := [resultsName pos, hiddenName "result" pos]) (first := []) (k := 0)
         (owns := []) (pt := ⟨name, pos, 1, caller⟩) row.named rfl row.released (fun x mem => ?_)
         (fun _ mem => nomatch mem) (fun q ph x mem => (row.bindings q ph x mem).1) (fun x mem => ?_) ?_ places2 along2

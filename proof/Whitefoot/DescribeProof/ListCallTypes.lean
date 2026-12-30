@@ -130,7 +130,7 @@ theorem original_decl {scope : List (String × String)} {es : List Tree} {i : Na
     cases second with
     | false => simp [moves] at listed
     | true =>
-      simp [moves] at listed
+      simp only [moves, ↓reduceIte, Option.some.injEq] at listed
       subst value
       obtain ⟨d, found, _⟩ := moved_declaration moves kids written decl
       exact ⟨d, found⟩

@@ -23,16 +23,23 @@ Its identifier is the first child, so `readFn` keeps it. -/
 theorem results_present {σ : StateSetting} {source : Source} {prm : RowParams} {sp : SourceStateParams σ}
     {bound : List (String × Owned)} (reads : StateReading source prm sp bound) {fn : SourceFn} (mem : fn ∈ source.fns) :
     fn.results ≠ [] := by
-  obtain ⟨ks, rfl, shapes, tokens⟩ := fn_derived reads mem
-  have decl : ReadRecords.Good (.node "fn_decl" ks) := ⟨shapes, tokens⟩
-  obtain ⟨result, found⟩ := decl.has (q := "fn_decl") rfl "result_binding" (by decide +kernel)
-  have binding := decl.child found
-  have form := binding.good.rhs binding.prod
-    (e := .seq [.term .ident, .term (.fixed ":"), .ref "rtype"]) (by decide +kernel)
+  obtain ⟨ks, rfl, decl⟩ := fn_derived reads mem
+  obtain ⟨pr, prod, shape⟩ := ReadTrees.shapes_kids (n := "fn_decl") decl.shapes
+  have required : ReadRecords.onRhs "fn_decl" (ReadRecords.needs (fun _ => false)
+      (· == "result_binding")) = true := by decide +kernel
+  rcases ReadRecords.needs_kid shape (ReadRecords.onRhs_of required prod) with
+    ⟨_, _, _, no, _⟩ | ⟨q, fields, inside, eq⟩
+  · cases no
+  obtain rfl : q = "result_binding" := beq_iff_eq.1 eq
+  have binding := ReadTrees.shapes_kid (n := "fn_decl") decl.shapes inside
+  obtain ⟨p, found, form⟩ := ReadTrees.shapes_kids binding
+  have rhs : p.rhs = .seq [.term .ident, .term (.fixed ":"), .ref "rtype"] :=
+    DeliveryProof.rhs_of (n := "result_binding") (by decide +kernel) found
+  rw [rhs] at form
   obtain ⟨tok, rest, kids, _⟩ := ReadRecords.seq_term form
   apply List.ne_nil_of_mem (a := tok.text)
   apply List.mem_filterMap.2
-  refine ⟨result, List.mem_filter.2 ⟨binding.mem, beq_iff_eq.2 binding.prod⟩, ?_⟩
+  refine ⟨.node "result_binding" fields, List.mem_filter.2 ⟨inside, rfl⟩, ?_⟩
   rw [kids]
   rfl
 

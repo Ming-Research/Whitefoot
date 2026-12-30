@@ -382,7 +382,7 @@ private def chainedChecks : Option (Bool × Bool × Bool × Bool) := do
   guard (giving.act == g.act && giving.point == dst && dst.phase == 0)
   let [(_, later)] := successors code facts "main" dst.pos 0 | none
   let giveStrand ← giveRow.prev.strand? []
-  let (_, _, result, _) ← evaluated code sp giveRow.prev giveStrand giving | none
+  let (_, _, result, _) ← evaluated code sp giveRow.prev giveStrand giving
   guard (sameHeld (some (.owned result)) (some (.owned (.int 64 false 6))))
   let last ← atPoint later.prev
   guard (last.act == f.act && last.point.pos == [1] && last.point.phase == 0)
