@@ -2080,6 +2080,13 @@ import Whitefoot.DescribeProof.HeldReferences.Consumed
 import Whitefoot.DescribeProof.HeldReferences.ConsumedRows
 import Whitefoot.DescribeProof.HeldReferences.WritePaths
 import Whitefoot.DescribeProof.HeldReferences.Proved
+import Whitefoot.DescribeProof.HeldReferences.Numbers
+import Whitefoot.DescribeProof.HeldReferences.ProjectedNumbers
+import Whitefoot.DescribeProof.HeldReferences.NumberFlow
+import Whitefoot.DescribeProof.HeldReferences.NumberHeader
+import Whitefoot.DescribeProof.HeldReferences.NumberWrites
+import Whitefoot.DescribeProof.HeldReferences.NumberTaken
+import Whitefoot.DescribeProof.HeldReferences.NumberArrival
 import Whitefoot.DescribeProof.Headers.Apart
 import Whitefoot.DescribeProof.Headers.Back
 import Whitefoot.DescribeProof.Headers.Binder

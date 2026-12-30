@@ -2,7 +2,11 @@ import Whitefoot.HeaderPaths
 import Fixtures.MapMeasures
 import Fixtures.ChapterSetting
 import Fixtures.NumberChecks
-import Whitefoot.DescribeProof.WaysKept.SelectedLength
+import Whitefoot.DescribeProof.HeldReferences.NumberFlow
+import Whitefoot.DescribeProof.HeldReferences.NumberHeader
+import Whitefoot.DescribeProof.HeldReferences.NumberWrites
+import Whitefoot.DescribeProof.HeldReferences.NumberTaken
+import Whitefoot.DescribeProof.HeldReferences.NumberArrival
 
 /-! Selection and borrowing in the opening of the entries length loop [PRE-1, MSR-1]. -/
 
@@ -11,6 +15,17 @@ namespace SelectedLength
 open Kernel
 
 #print axioms Kernel.WaysKept.target_moves_with_tables
+
+#print axioms Kernel.DescribeProof.HeldReferences.projected_borrow
+#print axioms Kernel.DescribeProof.HeldReferences.projected_alias
+#print axioms Kernel.DescribeProof.HeldReferences.summary_length
+#print axioms Kernel.DescribeProof.HeldReferences.SelectsLength.wait
+#print axioms Kernel.DescribeProof.HeldReferences.returned_length
+#print axioms Kernel.DescribeProof.HeldReferences.SelectsLength.put
+#print axioms Kernel.DescribeProof.HeldReferences.headerPlaced_with_numbers
+#print axioms Kernel.DescribeProof.HeldReferences.taken_projected
+#print axioms Kernel.DescribeProof.HeldReferences.projected_arrival
+#print axioms Kernel.DescribeProof.HeldReferences.projected_input
 
 namespace Numbers
 
@@ -352,9 +367,13 @@ private def loopCheck (observes : Bool) (ks : Prelude.KeySet) : Option String :=
       ValidityDigest.ends (.write other) binding || ValidityDigest.ends (.write (m.entry [])) binding then
     return "validity"
   let initial := valuation ks
+  let es := Place.binding ([], 0) "es"
+  let run := (Sel.entries m ks).capture [first]
+  let entry := { store with roots := (es.root, run) :: store.roots }
   let a : ArrivalAt (ctx observes) :=
-    { store := { store with roots := (holder.root, word) :: store.roots }
-      entry := store, history := [binding], place := initial.place, took := initial.took }
+    { store := { entry with roots := (holder.root, word) :: entry.roots }
+      entry, history := [binding, ⟨es.root, heldPlaces run, run.support, true⟩]
+      place := initial.place, took := initial.took }
   let mut incoming := initial
   for input in [enter, back] do
     let some ver := input.rootVer "r" | return "missing holder"
@@ -372,6 +391,39 @@ private def loopCheck (observes : Bool) (ks : Prelude.KeySet) : Option String :=
     if !activeChoice v memo ts || activeChoice v memo [t, t] then return "choice"
     if contentIn memo root != some word then return "saved reference"
     if !targetAt (ctx observes) st v store t word (.owned Ty.u64) then return "target"
+    -- An empty projection covers no elements. A store comparison at the
+    -- covered places cannot by itself protect the number table during a wait.
+    if ks.keys.isEmpty then
+      let broken := { a with store := { a.store with roots := (holder.root, word) :: (es.root, run) :: miscounted.roots } }
+      let some d := st.formal? t.root | return "formal"
+      let some ver := st.rootVer t.root | return "formal root"
+      if !formalAgreement st d memo a.entry a.store t.root ver m ||
+          !formalAgreement st d memo a.entry broken.store t.root ver m then return "changed projection"
+      if !summaryAgreement (ctx observes) enter h v a then return "initial agreement"
+      if !untouchedB (ctx observes) st v a broken then return "covered table"
+      if targetAt (ctx observes) st v broken.store t word (.owned Ty.u64) then return "broken target"
+      -- A raw write to a different index spares this reference and its
+      -- value. It still destroys the table invariant. This is a store
+      -- operation, with no claim that a typed write can reach the index.
+      let sibling := m.below [Layout.lengths, 3]
+      if word.endedBy (.write sibling) then return "sibling ends"
+      let some damaged := a.store.put sibling none | return "sibling absent"
+      if !countAgrees damaged m 0 || targetAt (ctx observes) st v damaged t word (.owned Ty.u64) then
+        return "sibling table"
+      let src := st.rangeSource t.root ""
+      if (src.versionPath (some m) (some ((Sel.entries m ks).capture [first]))
+          (m.below [Layout.lengths, 0])).isSome then return "ordinary path"
+      -- A cover can describe the exact input but forgets the scalar flag.
+      -- Test only the location calculation, without assuming that a source
+      -- program actually reaches this mixture of shapes.
+      let [wide] := joinLoc [loc] { root := loc.root, steps := [] } | return "merge"
+      let combined := h.target (headerBases enter h) "r" wide
+      if !wide.describes t || !combined.lengths || combined.entriesLength then return "cover flags"
+      if combined.placed (ctx observes) wide (v.place combined.root)
+          (combined.projection.bind (contentIn values)) (S.tyOf combined.ver) (contentValue values combined.ver)
+          ((combined.choice.bind S.tyOf).bind (ctx observes).referent) (m.below [Layout.lengths, 0]) then
+        return "cover placement"
+      if targetAt (ctx observes) st v store combined word (.owned Ty.u64) then return "cover target"
     let next ← changedStore (.emptyMap 0) m
     if !targetAt (ctx observes) st v next t word (.owned Ty.u64) then return "changed entry"
     for wrong in [Held.ref (other.below [Layout.lengths, ks.keys.length]) [first],
@@ -412,6 +464,66 @@ private def loopCheck (observes : Bool) (ks : Prelude.KeySet) : Option String :=
       if contentIn (evalAll (ctx observes) v after) (after.canon "count") !=
           some (.owned (.int 64 false ks.keys.length)) then return "value"
   return "ok"
+
+/-- One location receives the length on entry and a payload of the
+same type on a back edge. Formation alone permits this mixture.
+The input check rejects the first arrival, where the cover would lose
+the length. The back edge is never executed. -/
+private def mixedHeader : Option String := do
+  let σ := ctx true
+  let sig : EntrySig σ := { signature true with
+    params := [("es", .ref (.one (.prelude "Entries" [Ty.u64])), true)] }
+  let start : SPt := { fn := "walk", pos := [0] }
+  let info : HeaderInfo := { name := "each", writes := [] }
+  let enter := project true "initial" ++ [.declare "r" "r" "initial" "start r"]
+  let back : List (Act σ) :=
+    [.read "run" "es" [], .lit "zero" (u64V 0) (.owned Ty.u64),
+     .refPart "item" "run" [.index "zero", .payload "Some" "value"] (.ref (.one Ty.u64)),
+     .write "r" [] (.value "item") "next r"]
+  let code : FnCode σ := { loopCode true with
+    table := [(start, .entry sig), (headPt, .header start enter info)]
+    nexts := [(headPt, [(headPt, back)])] }
+  let hs ← code.settle 8
+  let h ← hs.lookup headPt
+  let states := code.statesWith hs
+  let [input, later] := code.headerInputs states headPt | none
+  let st ← states.lookup headPt
+  if !sig.formed || !(stateAtEntry σ sig).actsFormed enter then return "entry"
+  if !st.actsFormed back then return "back"
+  if !h.formedIn input [later] then return "formation"
+  let [l] ← h.summaries.lookup "r" | none
+  if !l.cover || !l.lengths then return "shape"
+  if h.describesInput input then return "accepted first description"
+  if !h.describesInput later then return "next description"
+  let v := valuation {}
+  let q := m.below [Layout.lengths, 0]
+  let word := Held.ref q [first]
+  let r := Place.binding ([], 0) "r"
+  let es := Place.binding ([], 0) "es"
+  let run := (Sel.entries m {}).capture [first]
+  let entry := { store with roots := (es.root, run) :: store.roots }
+  let a : ArrivalAt σ :=
+    { store := { entry with roots := (r.root, word) :: entry.roots }
+      entry, history := [⟨r.root, [q], word.support, true⟩, ⟨es.root, [], run.support, true⟩]
+      place := v.place, took := v.took }
+  let before ← input.rootVer "r"
+  let [old] := incomingTargets input v "r" | none
+  if contentIn (evalAll σ v input) before != some word ||
+      !targetAt σ input v a.store old word (.owned Ty.u64) then return "input"
+  let w := h.atArrival input input a v (h.indexValues input v)
+  let S := headerSummaries input h
+  let x ← S.rootVer "r"
+  let t := h.target (headerBases input h) "r" l
+  let memo := evalAll σ w S
+  if !t.selected w memo || l.plain || (a.place "r").bind a.store.get? != some word then return "inactive"
+  if t.placed σ l (w.place t.root) (t.projection.bind (contentIn memo)) (S.tyOf t.ver)
+      (contentValue memo t.ver) ((t.choice.bind S.tyOf).bind σ.referent) q then return "placed"
+  if (contentIn memo x).isSome then return "content"
+  if targetAt σ S w a.store t word (.owned Ty.u64) then return "target"
+  if summaryAgreement σ input h w a then return "agreement"
+  return "lost"
+
+#eval OwnFixture.expectEq "mixed projected header" mixedHeader (some "lost")
 
 #guard (signature true).formed
 #guard (stateAtEntry (ctx true) (signature true)).actsFormed (project true "initial")
