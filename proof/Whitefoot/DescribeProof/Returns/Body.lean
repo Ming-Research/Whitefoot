@@ -229,9 +229,10 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
   have typed : StoreTyped (R.setting src) (st.applyAll before) a2 := by
     obtain ⟨last, lookups, _⟩ := (apart s f ready arrived made earlier g strand store events _ row q before info after
       st inputs a1 args at_ u hu cu).2 a2 _ _ (taken u hu cu)
-    refine restored_typed h covered free so frames reach led row at_ given.2.2.2.2.1 gives ends running
-      (roots under running) well restored hu cu (values u hu cu) (fun x hx => ?_) (separate u hu cu)
-      last lookups
+    refine taken_typed (under := under) h covered free so frames reach led row at_ given.2.2.2.2.1 gives ends
+      (roots under running) well hu cu (taken u hu cu) edits (listed u hu cu) (values u hu cu)
+      (fun x hx => ?_) (separate u hu cu)
+      (fun z hz => StateProof.CallWrites.PhysicalApart.of_place (last z hz)) lookups
     obtain ⟨t, _, only, _⟩ := one u hu cu x hx
     exact ⟨t, only⟩
   have places := read_places h (acceptedCodeFormed R src h.accepts h.reads) free so.execution
