@@ -510,6 +510,13 @@ theorem pairStart (separate : Bool) (σ : StateSetting) (own : σ.Ty → Option 
 
 private def before : Store := { roots := (pair false).roots, acts := (pair false).acts }
 
+/-- The chapter 7 write covers the first slot precisely in the alias case.
+Changing the read's root leaves the write and the row unchanged. -/
+theorem pair_rows (separate : Bool) :
+    let s := pair separate
+    rowsApartHeld { roots := s.roots, acts := s.acts } pairBody s.act = separate := by
+  cases separate <;> decide +kernel
+
 /-- The contradiction uses the two resolved covers alone. In particular
 it does not choose the caller's paths, answers, or valuation. -/
 theorem no_call {K : Type} [TypeSys Ty] [ContractReads K] {b : Boundary Ty K}
