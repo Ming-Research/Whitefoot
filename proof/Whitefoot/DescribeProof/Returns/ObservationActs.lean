@@ -31,6 +31,23 @@ theorem observations_entry (laws : StateLaws σ) {sig : EntrySig σ} (entry : En
   intro r d ty p h _ _ _ e _ _
   exact ⟨agrees_entry _ _ _, by rintro base ks rfl y _ _; rfl⟩
 
+/-- Opening another handle to an existing object preserves the entire root. -/
+theorem atomic_observations_kept {root : String} {p : Place}
+    (placement : AtomicPlacement st a b root p)
+    (kept : ∀ z : Place, z.root ≠ p.root → b.store.get? z = a.store.get? z) :
+    ∀ r ∈ st.roots, ∀ q, a.place r.1 = some q →
+      ∀ z, q.covers z = true → b.store.get? z = a.store.get? z := by
+  intro r mem q placed z below
+  by_cases eq : z.root = p.root
+  · rcases placement.2.2 with apart | same
+    · have off := List.all_eq_true.mp (show st.roots.all _ = true from apart) r mem
+      have first := (Bool.and_eq_true_iff.mp off).1
+      rw [placed] at first
+      have ne : (q.root != p.root) = true := first
+      exact absurd ((covers_iff.mp below).1.symm.trans eq) (bne_iff_ne.mp ne)
+    · exact StateProof.get?_of_same_root z (by rw [eq]; exact same)
+  · exact kept z eq
+
 theorem observations_off (laws : StateLaws σ) (cover : CoversUnder σ st a v)
     (before : AtFormals st v (Observing cuts row a))
     (kept : ∀ r ∈ st.roots, ∀ p, a.place r.1 = some p →
@@ -92,14 +109,7 @@ private theorem observations_change (laws : StateLaws σ) (S : RowStart known bo
   | atomic =>
     obtain ⟨p, placement, _, _, _, _, kept, _⟩ := taken
     refine AtFormals.binding (observations_off laws cover before (b := b) ?_) laws well formed rfl output
-    intro r mem q placed z below
-    apply kept
-    have off := List.all_eq_true.mp (show st.roots.all _ = true from placement.2) r mem
-    have first := (Bool.and_eq_true_iff.mp off).1
-    rw [placed] at first
-    have ne : (q.root != p.root) = true := first
-    rw [(covers_iff.mp below).1]
-    simpa using ne
+    exact atomic_observations_kept placement kept
   | _ => cases change
 
 /-- The suffix need not have run. The valuation is the one supplied at

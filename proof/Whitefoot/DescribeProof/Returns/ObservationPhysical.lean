@@ -127,15 +127,7 @@ theorem physical_change {pre post : List (Act (R.setting src))} {act : Act (R.se
     exact off fun r mem q placed _ below => get?_put_apart put (apart_of_covers (fresh r mem q placed) below)
   | atomic =>
     obtain ⟨z, placement, _, _, _, _, kept, _⟩ := taken
-    apply off
-    intro r mem q placed y below
-    apply kept
-    have clear := List.all_eq_true.mp (show (st.applyAll pre).roots.all _ = true from placement.2) r mem
-    have first := (Bool.and_eq_true_iff.mp clear).1
-    rw [placed] at first
-    have ne : (q.root != z.root) = true := first
-    rw [(covers_iff.mp below).1]
-    simpa using ne
+    exact off (atomic_observations_kept placement kept)
   | _ => cases change
 
 private theorem along_store {σ : StateSetting} {st : State σ} {a b : ArrivalAt σ}
