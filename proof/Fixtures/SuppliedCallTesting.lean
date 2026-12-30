@@ -90,7 +90,7 @@ private def cycle : Prog := windowed "a value placed and taken" [slotsNew, place
   [placeOf "&w" "7_u8", "  let x = take_back(window: &w);", placeOf "&w" "9_u8", "  let y = take_back(window: &w);"]
 
 /-- A reference variable names the window. -/
-private def byVariable : Prog := windowed "a window by a reference variable" [slotsNew, place, take]
+def byVariable : Prog := windowed "a window by a reference variable" [slotsNew, place, take]
   ["  let r = &w;", placeOf "r" "7_u8", "  let x = take_back(window: r);"]
 
 private def push (owes : List String) : List String :=

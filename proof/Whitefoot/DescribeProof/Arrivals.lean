@@ -84,11 +84,11 @@ theorem CleanupOnly.replace {head : Pending} {tail more : List Pending}
 /-- A step of a strand that runs in an activation and does not come to a row
 next is one it owes: with the owed releases made, the store holds after the step
 what it held before at each root the strand can read. -/
-theorem own_keeps (reach : R.Reached m) (after : R.Edge m (.strand s) m') (found : m.strand? s = some st) (mode : st.mode = .run)
+theorem own_keeps (reach : R.run.Reached m) (after : R.run.Edge m (.strand s) m') (found : m.strand? s = some st) (mode : st.mode = .run)
     {g : Frame P} {callers : List (Frame P)} (frames : st.frames = g :: callers) (waits : ¬ Ready m s g)
     (plain : CleanupOnly st.pending) (step : stepBy R.code R.env m s = some m') :
     ∃ st', m'.strand? s = some st' ∧ st'.mode = .run ∧ st'.frames = g :: callers ∧ st'.holding = st.holding ∧ CleanupOnly st'.pending ∧
-      SameOn (Readable s st.holding) (m.store.emptied st.owedPlaces) (m'.store.emptied st'.owedPlaces) := by
+      SameOn (Readable ActOrder.machine.home s st.holding) (m.store.emptied st.owedPlaces) (m'.store.emptied st'.owedPlaces) := by
   obtain ⟨_, _, next, _⟩ := ConsumeKeeps.stepBy_commit step
   obtain ⟨live, ⟨z, hz, running⟩, _⟩ := stepStrand_next_shape next
   obtain rfl := Option.some.inj (found.symm.trans hz)
@@ -112,7 +112,7 @@ theorem own_keeps (reach : R.Reached m) (after : R.Edge m (.strand s) m') (found
       subst none_
       obtain ⟨m₁, pend, ends, eq⟩ := ConsumeKeeps.endOfLife_step_shape step found due
       have extends' := (ConsumeKeeps.endOfLife_shape ends).1
-      have fresh := (OtherStep.endOfLife_ended reach.2.2.1 mem due ends).2
+      have fresh := (OtherStep.endOfLife_ended reach.2.2.1.owes mem due ends).2
       have there : m'.strand? s = some { st with steps := st.steps + 1, pending := pend ++ tail } := by
         rw [eq]
         exact set _ _ _ extends'.strands sid
@@ -127,7 +127,7 @@ theorem own_keeps (reach : R.Reached m) (after : R.Edge m (.strand s) m') (found
         rw [eq]
         exact extends'.store
       -- the root of an object whose life ended is not one the strand holds
-      have off : ∀ p ∈ owedOf pend, ¬ Readable s st.holding p.root := by
+      have off : ∀ p ∈ owedOf pend, ¬ Readable ActOrder.machine.home s st.holding p.root := by
         intro p hp
         obtain ⟨q, hq, is⟩ := List.mem_filterMap.mp hp
         have ended := fresh q hq
@@ -184,9 +184,9 @@ theorem store_since {x : Machine P} {later : List (Machine P)} (found0 : x.stran
       (x :: later) <:+ (y :: before) → y.ended = none →
       (∀ n rest, (n :: rest) <:+ before → later.length ≤ rest.length → ¬ Ready n s g) →
       ∃ st', y.strand? s = some st' ∧ st'.mode = .run ∧ st'.frames = g :: callers ∧ st'.holding = st.holding ∧ CleanupOnly st'.pending ∧
-        SameOn (Readable s st.holding) (x.store.emptied st.owedPlaces) (y.store.emptied st'.owedPlaces) := by
+        SameOn (Readable ActOrder.machine.home s st.holding) (x.store.emptied st.owedPlaces) (y.store.emptied st'.owedPlaces) := by
   have here : ∃ st', x.strand? s = some st' ∧ st'.mode = .run ∧ st'.frames = g :: callers ∧ st'.holding = st.holding ∧ CleanupOnly st'.pending ∧
-      SameOn (Readable s st.holding) (x.store.emptied st.owedPlaces) (x.store.emptied st'.owedPlaces) :=
+      SameOn (Readable ActOrder.machine.home s st.holding) (x.store.emptied st.owedPlaces) (x.store.emptied st'.owedPlaces) :=
     ⟨st, found0, mode0, frames0, rfl, plain, .refl _⟩
   intro before
   induction before with
@@ -221,7 +221,7 @@ theorem store_since {x : Machine P} {later : List (Machine P)} (found0 : x.stran
     · have busy : st1.frames ≠ [] := by
         rw [frames]
         exact List.cons_ne_nil _ _
-      have away := not_supplied (R := R) found (not_at_host mode) step
+      have away := not_supplied (R := R.run) found (not_at_host mode) step
       have same : y.strand? s = y0.strand? s := record_kept reach found mine away step live
       have kept := source_keeps reach run next step mine away found busy
       rw [holds] at kept
@@ -240,13 +240,13 @@ private theorem dropped_kept : ∀ (acts : List ActId) (u : Store) {a : ActId}, 
 /-- The step of a strand that waits for every context its activation started:
 the results of none go to a binding, so the join writes nothing, and it ends only
 the activations those contexts began in. -/
-theorem join_ends (hfrom : R.StepFrom m s st m') (pend : st.pending = []) {ids : List StrandId} {next : P}
+theorem join_ends (hfrom : R.run.StepFrom m s st m') (pend : st.pending = []) {ids : List StrandId} {next : P}
     {g : Frame P} {callers : List (Frame P)} (frames : st.frames = g :: callers) (mode : st.mode = .joining ids [] next)
     (free : ∀ i ∈ ids, ((Strands.strandAt m.strands i).bind (·.resultTo)).isNone = true) :
     ∃ st', m'.strand? s = some st' ∧ st'.mode = .run ∧ st'.frames = { g with point := next } :: callers ∧
       st'.pending = [] ∧ st'.holding = st.holding ∧ st'.completed = st.completed ∧
-      SameOn (Readable s st.holding) m.store m'.store ∧
-      ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, EvApart (Readable s st.holding) e := by
+      SameOn (Readable ActOrder.machine.home s st.holding) m.store m'.store ∧
+      ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, EvApart (Readable ActOrder.machine.home s st.holding) e := by
   have reach := hfrom.1
   have found := hfrom.2.2.1
   have sid : st.id = s := ExitOthers.strand_id found
@@ -273,7 +273,7 @@ theorem join_ends (hfrom : R.StepFrom m s st m') (pend : st.pending = []) {ids :
     simp [frames]
   · show n.store.root? r = _
     rw [stored, untouched, Machine.emit_store]
-    exact dropped_reads m.store notMine reads
+    exact dropped_reads (home := ActOrder.machine.home) (fun _ _ => rfl) m.store notMine reads
   · show a ∈ n.store.acts ↔ _
     rw [stored, untouched, Machine.emit_store]
     refine dropped_kept _ _ fun ended => ?_
@@ -303,7 +303,7 @@ def JoinsAll (R : Realized C P Ty) (g : Frame P) : Prop :=
 
 /-- A strand that waits at a node that joins every started context waits for
 contexts whose results go to no binding. -/
-theorem joins_free (reach : R.Reached m) (found : m.strand? s = some st) {ids : List StrandId} {next : P} {g : Frame P}
+theorem joins_free (reach : R.run.Reached m) (found : m.strand? s = some st) {ids : List StrandId} {next : P} {g : Frame P}
     {callers : List (Frame P)} (frames : st.frames = g :: callers) (mode : st.mode = .joining ids [] next)
     (all : JoinsAll R g) : ∀ i ∈ ids, ((Strands.strandAt m.strands i).bind (·.resultTo)).isNone = true := by
   rcases ((reached_strands reach.1 reach.2.2.1).2.2 st (List.mem_of_find?_eq_some found)).mode with run |
@@ -331,8 +331,8 @@ theorem join_since {x : Machine P} {later : List (Machine P)} (found0 : x.strand
       (∀ n rest, (n :: rest) <:+ before → later.length ≤ rest.length → ¬ Ready n s { g with point := next }) →
       (∃ st', y.strand? s = some st' ∧ (st' = st ∨ st'.mode = .run ∧ st'.frames = { g with point := next } :: callers ∧
         st'.pending = [] ∧ st'.holding = st.holding ∧ st'.completed = false)) ∧
-        SameOn (Readable s st.holding) x.store y.store ∧
-        ∃ new : List Event, y.trace = x.trace ++ new.toArray ∧ ∀ e ∈ new, EvApart (Readable s st.holding) e := by
+        SameOn (Readable ActOrder.machine.home s st.holding) x.store y.store ∧
+        ∃ new : List Event, y.trace = x.trace ++ new.toArray ∧ ∀ e ∈ new, EvApart (Readable ActOrder.machine.home s st.holding) e := by
   have busy : st.frames ≠ [] := by
     rw [frames]
     exact List.cons_ne_nil _ _
@@ -373,7 +373,7 @@ theorem join_since {x : Machine P} {later : List (Machine P)} (found0 : x.strand
       · rw [trace2, trace, Array.append_assoc]
         simp
       · exact (List.mem_append.mp he).elim (apart e) (apart2 e)
-    · have supplied := not_supplied (R := R) found away step
+    · have supplied := not_supplied (R := R.run) found away step
       obtain ⟨more, trace2, apart2⟩ := source_apart owned agreed after step live mine supplied found busy
       refine ⟨⟨st1, (record_kept owned found mine supplied step live).trans found, .inl rfl⟩,
         same.trans (source_keeps owned agreed after step mine supplied found busy), new ++ more, ?_, fun e he => ?_⟩
@@ -465,12 +465,12 @@ theorem waits_after {c : C} {env : Env} {n n1 : Machine P} {g : Frame P} {store 
   exact ⟨_, callers, there, rfl, rfl, pending, going⟩
 
 /-- The node of a row that joins every started context ends with that join. -/
-theorem joinsAll_of {g : Frame P} (reach : R.Reached m) (ready : Ready m s g) (running : m.strand? s = some st)
+theorem joinsAll_of {g : Frame P} (reach : R.run.Reached m) (ready : Ready m s g) (running : m.strand? s = some st)
     {store : Store} {events : List RowEvent} {next : P} (row : R.result m st g = .ok store events (.join next)) : JoinsAll R g := by
   obtain ⟨live, z, hz, going, pending, mode, callers, frames⟩ := ready
   obtain rfl := Option.some.inj (running.symm.trans hz)
   obtain ⟨fn, j, b, node, a, out, at'⟩ :=
-    SharesKept.at_of reach ⟨reach.2.2.1, live, running, pending, mode, callers, frames⟩ row
+    SharesKept.at_of reach ⟨⟨reach.2.2.1, rfl, Realized.run_calm⟩, live, running, pending, mode, callers, frames⟩ row
   have last : node.evs.getLast? = some Ev.join := by
     have control := at'.control
     unfold controlMatches at control

@@ -1,0 +1,12 @@
+fn f(cell: &Shared<u32>, p: &u32) -> result: unit reads(cell), writes(p) waits {
+  atomic a = &cell^ {
+    invariant held: entry(p)^ == p^;
+    set a^ = p^;
+  }
+  set p^ = 1_u32;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

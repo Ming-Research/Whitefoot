@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Forms.Taken
 import Whitefoot.DescribeProof.ReferentVersions.Entry
 import Whitefoot.DescribeProof.VersionsKept
 import Whitefoot.DescribeProof.RootTypes.Kept
@@ -170,7 +171,7 @@ theorem AtFormals.binding (before : AtFormals st v P) (laws : StateLaws σ)
 
 /-- A quiet act leaves even the history unchanged. In particular a
 measure read cannot end a capture between two cuts. -/
-private theorem quiet_arrival {act : Act σ} {b : ArrivalAt σ}
+theorem quiet_arrival {act : Act σ} {b : ArrivalAt σ}
     (quiet : act.quiet = true) (taken : ActTaken σ st v a b act) : b = a := by
   cases act with
   | branch => exact taken.2.2
@@ -197,13 +198,15 @@ theorem along_acts (laws : StateLaws σ)
         CoversUnder σ ((st.applyAll pre).perform act) d v →
         AtFormals ((st.applyAll pre).perform act) v (inv d)) :
     ∀ w, out w → CoversUnder σ (st.applyAll acts) b w → AtFormals (st.applyAll acts) w (inv b) := by
-  induction taken with
-  | nil => exact start
-  | cons st act acts a b c prior out here _ ih =>
+  induction acts generalizing st a prior with
+  | nil => cases taken; exact start
+  | cons act acts ih =>
+    obtain ⟨mid, inputs, first, rest⟩ := FormsProof.taken_split [act] (ys := acts) taken
     simp only [State.actsFormed, Bool.and_eq_true] at formed
     have wf := (Identities.perform_ok laws well formed.1).2
-    refine ih wf formed.2 ?_ ?_
-    · rintro w ⟨u, batch, given, cov, fresh, one, output⟩ cover
+    refine ih rest wf formed.2 ?_ ?_
+    · intro w admitted cover
+      obtain ⟨u, batch, given, cov, fresh, one, output⟩ := from_one first w admitted
       have old := start u given cov
       have supplied : AtFormals st (u.supply batch) (inv a) := by
         unfold AtFormals
@@ -216,11 +219,11 @@ theorem along_acts (laws : StateLaws σ)
         rw [eq]
         exact supplied.kept well wf keep.adds.nodes keep.roots keep.known output.1
       | false =>
-        exact change [] act acts rfl quiet a b prior (.nil st a prior) (u.supply batch)
+        exact change [] act acts rfl quiet a mid prior (.nil st a prior) (u.supply batch)
           ⟨u, batch, given, rfl, fresh⟩ (coversUnder_supply batch fresh cov) supplied w one output cover
     · intro pre next post eq quiet d e inputs earlier
       exact change (act :: pre) next post (congrArg (List.cons act) eq) quiet d e inputs
-        (.cons st act pre a b d prior inputs here earlier)
+        (first.append earlier)
 
 theorem AtFormals.measures (before : AtFormals st v P) (laws : StateLaws σ) (well : st.WellFormed = true) :
     AtFormals st.readMeasures v P := by

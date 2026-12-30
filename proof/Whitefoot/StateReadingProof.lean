@@ -1,3 +1,4 @@
+import Whitefoot.SourceRowsProof
 import Whitefoot.StateReading
 import Whitefoot.StateTypesProof
 import Whitefoot.StatePlacesProof
@@ -96,6 +97,16 @@ def literalRead (sp : SourceStateParams σ) (t : Tok) : Bool :=
   | .ok v => (sp.litTy v).all fun ty => σ.typed v ty
   | .error _ => true
 
+/-- Whether an expression that calls a source function writes one argument for
+each parameter. -/
+def argumentsRead (prm : RowParams) (src : Source) (e : Tree) : Bool :=
+  match e.kids with
+  | [.node "call" ck] =>
+    match resolveCall prm src (.node "call" ck) with
+    | .function name => (src.fn? name).all fun g => (callArgs ck).length == g.params.length
+    | _ => true
+  | _ => true
+
 /-- Whether the key of the row an expression calls, if it calls one, reads back
 as the row and the call's type arguments. -/
 def rowKeyRead (prm : RowParams) (src : Source) (e : Tree) : Bool :=
@@ -137,12 +148,24 @@ structure ReadingFacts (src : Source) (prm : RowParams) (sp : SourceStateParams 
   noSeparation : (src.fns.all fun f => (statementsOf f).all fun x =>
     (x.2.stmt.kids.find? (·.prod == "apart_clause")).isNone) = true
   noCarried : (src.decls.all fun d => (d.kids.filter (·.prod == "type_invariant")).isEmpty) = true
+  arguments : (src.fns.all fun f => (statementsOf f).all fun x =>
+    (rowExprs x.2.stmt).all (argumentsRead prm src)) = true
+
+/-- The two whole programs resolve calls in the source or the operation
+table. Neither maps a call position to a supplied instance. -/
+private theorem noInstances {src : Source} {prm : RowParams}
+    (empty : ∀ caller offset, prm.target caller offset = none) : InstanceArgumentsWritten src prm := by
+  intro pt f pi marked e t as _ _ _ inst
+  obtain ⟨offset, found⟩ := instanceOf?_target inst
+  rw [empty] at found
+  cases found
 
 /-- What the kernel decides, and what holds of a reading at every state,
 value and type, make a reading that is true of a source without invariants and
 separation certificates. -/
 theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateParams σ}
     {bound : List (String × Owned)} (facts : ReadingFacts (readSource tree) prm sp)
+    (instances : InstanceArgumentsWritten (readSource tree) prm)
     (parses : ∃ (kind : RecordKind) (bs : Bytes) (toks : List Tok), judgeRecord kind bs = .derived tree toks)
     (table : ∀ (row : String) (targs : List String) (ws : List Owned) (o : Op),
       OpFamily.ofSpelling? row = some (.op o) → prm.operation row targs ws = tableOperation row targs ws)
@@ -185,6 +208,7 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
     StateReading (readSource tree) prm sp bound where
   table := table
   operation := operation
+  instanceArguments := instances
   rowKeys := by
     intro f hf p hp ck row kids target
     have h := List.all_eq_true.mp (List.all_eq_true.mp facts.rowKeys f hf) p hp
@@ -241,6 +265,10 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
       rw [hd, he] at h
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
       exact ⟨sig, rfl, h.1.1, called f hf d sig hd he h.1.1, h.1.2, h.2⟩
+  routeNames := by
+    intro _ _ _ _ _ _ _ b _
+    rw [constants b.bound]
+    rfl
   literals := by
     intro d hd t ht v ty hv hty
     have h := List.all_eq_true.mp (List.all_eq_true.mp facts.literals d hd) t ht
@@ -288,6 +316,11 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
     rw [constants x] at h
     exact absurd h (by simp)
   counts := counts
+  arguments := by
+    intro f hf x hx e he ck kids name g callee found
+    have h := List.all_eq_true.mp (List.all_eq_true.mp (List.all_eq_true.mp facts.arguments f hf) x hx) e he
+    simp only [argumentsRead, kids, callee, found, Option.all_some, beq_iff_eq] at h
+    exact h
   integers := integers
   unmeasured := unmeasured
   parameters := by
@@ -608,6 +641,7 @@ theorem firstCaseReadingFacts :
   noLocal := by decide +kernel
   noSeparation := by decide +kernel
   noCarried := by decide +kernel
+  arguments := by decide +kernel
 
 /-- No function of the first case writes a contract, and each has the one
 result its entry names. -/
@@ -645,7 +679,8 @@ private theorem firstCase_released : ∀ f ∈ firstCaseSource.fns, ∀ (pt : So
 /-- The reading of the first case is true of it. -/
 theorem firstCaseReading (bound : List (String × Owned)) :
     StateReading firstCaseSource firstCaseParams (stateParamsOf firstCaseParams firstCaseSource) bound := by
-  refine StateReading.of_facts (tree := firstCaseTree) firstCaseReadingFacts ?_ firstCase_table (fun _ _ => rfl)
+  refine StateReading.of_facts (tree := firstCaseTree) firstCaseReadingFacts
+    (noInstances (fun _ _ => rfl)) ?_ firstCase_table (fun _ _ => rfl)
     (fun path row hc _ => firstCase_total path row hc) ?_ ?_ firstCase_lengths ?_ ?_ firstCaseTypes_read firstCasePlaces_read firstCaseRows_read firstCase_released ?_ ?_
     (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl) (fun _ => mtTyped_u64)
     (fun _ _ _ _ => mtTyped_integer) (fun _ _ _ _ => rfl)
@@ -724,6 +759,7 @@ theorem secondCaseReadingFacts :
   noLocal := by decide +kernel
   noSeparation := by decide +kernel
   noCarried := by decide +kernel
+  arguments := by decide +kernel
 
 private theorem secondCase_names :
     ((secondCaseSource.decls.filter (·.prod == "fn_decl")).map fun e => (readFn e).name).Nodup := by
@@ -783,7 +819,8 @@ private theorem secondCase_released : ∀ f ∈ secondCaseSource.fns, ∀ (pt : 
 /-- The reading of the second case is true of it. -/
 theorem secondCaseReadingTrue (bound : List (String × Owned)) :
     StateReading secondCaseSource secondCaseParams (secondCaseStateParams secondCaseSource) bound := by
-  refine StateReading.of_facts (tree := secondCaseTree) secondCaseReadingFacts ?_ secondCase_table
+  refine StateReading.of_facts (tree := secondCaseTree) secondCaseReadingFacts
+    (noInstances (fun _ _ => rfl)) ?_ secondCase_table
     (fun _ _ => rfl) (fun path row hc _ => secondCase_total path row hc) ?_ ?_
     secondCase_lengths ?_ ?_ secondCaseTypes_read secondCasePlaces_read secondCaseRows_read secondCase_released ?_ ?_
     (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl) (fun _ => mtTyped_u64)

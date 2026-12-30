@@ -388,7 +388,8 @@ def allBut (j : Nat) (_ : State program8) : Obligation → Bool
 #guard (callRejection (allBut 12) (some caller) [] callKeep).isNone
 
 -- Shared state: each invariant of the state's type has a clause over the
--- value read, and the block's entry adds each as a fact.
+-- value read, and the statement adds each as a fact where it takes hold of
+-- the state, before its guard is evaluated.
 #guard (program8.carries shelf).map (State.atomicInvariant? program8 shelf "v") == (lifted (n "v")).map some
 #guard ((State.atomicEntry ({} : State program8) "state" "state 0" shelf "atomic").facts.filter
     (·.source == .atomic)).length == 12
