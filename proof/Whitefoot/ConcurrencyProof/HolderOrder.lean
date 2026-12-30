@@ -495,22 +495,6 @@ theorem creations_settled (g : Good c env J V den m) (runs : m.ended = none)
 
 /-! ## The uses -/
 
-/-- Once an actual take has supplied the ordinary holder witness, the
-continuation no longer needs the path of the original borrow. -/
-theorem kept_next (g : Good c env J V den m') (t : Turn c env J V den m m' src)
-    (shorter : ∀ b : Machine P, Good c env J V den b → b.trace.size < m'.trace.size → b.ended = none →
-      UsesKept c env b)
-    (runs : m'.ended = none) (was : m.liveAt o = true) (live : m'.liveAt o = true)
-    (first : (Machine.start c : Machine P).trace.size ≤ i) (old : i < m.trace.size)
-    (kept : Kept c env m o i) : Kept c env m' o i := by
-  rcases kept with ⟨h, held, plain, w⟩ | ⟨k, e, hk, kind, before⟩
-  · rcases HandleSteps.holders_lose t.reach t.step h held with still | takes
-    · exact .inl ⟨h, still, plain, seen_next t w⟩
-    · refine taken_kept t runs was live held plain takes first (taken_comes t old plain takes w.1 ?_)
-      intro p v eq r l d a low hl kl writes cov
-      exact released_after g t shorter (w.2 p v eq r) low hl kl writes ((covers_root cov).symm.trans r)
-  · exact .inr ⟨k, e, at_longer t.pre hk, kind, before.longer t.pre⟩
-
 /-- Each leading use of a step that used a live object is kept. -/
 def UsesKept (c : C) (env : Env) (m : Machine P) : Prop :=
   ∀ o, m.liveAt o = true → ∀ (m₀ m₁ : Machine P) (s : StepSource) (i : Nat), StepOn c env m m₀ m₁ s →
@@ -591,6 +575,22 @@ theorem first_kept (t : Turn c env J V den m m' src) (runs : m'.ended = none) (l
     · have lt := ending_last t.reach t.step lead lowq hq ends
       obtain ⟨lowi, b, hi, use, _⟩ := lead
       exact .inr ⟨q, d, hq, ends, .inr (own_before t lowi hi use hq (by rw [ends]; rfl) lt)⟩
+
+/-- Once an actual take has supplied the ordinary holder witness, the
+continuation no longer needs the path of the original borrow. -/
+theorem kept_next (g : Good c env J V den m') (t : Turn c env J V den m m' src)
+    (shorter : ∀ b : Machine P, Good c env J V den b → b.trace.size < m'.trace.size → b.ended = none →
+      UsesKept c env b)
+    (runs : m'.ended = none) (was : m.liveAt o = true) (live : m'.liveAt o = true)
+    (first : (Machine.start c : Machine P).trace.size ≤ i) (old : i < m.trace.size)
+    (kept : Kept c env m o i) : Kept c env m' o i := by
+  rcases kept with ⟨h, held, plain, w⟩ | ⟨k, e, hk, kind, before⟩
+  · rcases HandleSteps.holders_lose t.reach t.step h held with still | takes
+    · exact .inl ⟨h, still, plain, seen_next t w⟩
+    · refine taken_kept t runs was live held plain takes first (taken_comes t old plain takes w.1 ?_)
+      intro p v eq r l d a low hl kl writes cov
+      exact released_after g t shorter (w.2 p v eq r) low hl kl writes ((covers_root cov).symm.trans r)
+  · exact .inr ⟨k, e, at_longer t.pre hk, kind, before.longer t.pre⟩
 
 theorem uses_kept : ∀ (N : Nat) (m : Machine P), Good c env J V den m →
     m.trace.size < N → m.ended = none → UsesKept c env m := by
