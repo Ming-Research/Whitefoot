@@ -88,6 +88,41 @@ def SavedSlotWords (σ : StateSetting) (before after : Store) (D : Place → Pro
       lengthAdmits (ownedAt before (p.below (u ++ word))) z =
         lengthAdmits (ownedAt after (p.below (u ++ word))) z
 
+section Words
+
+variable {Z : Root → Prop} {D : Place → Prop} {p : Place} {a b c d : Owned} {u : Path}
+
+private theorem at_word (word : Path) (here : ownedAt before p = some a)
+    (left : a.at? u = some c) : ownedAt before (p.below (u ++ word)) = c.at? word := by
+  unfold Place.below
+  rw [ownedAt_suffix, here, Option.bind_some, rel_at?_append, left, Option.bind_some]
+
+private theorem saved_word (word : Path) (kept : CallProof.KeptOutside Z D before after)
+    (root : Z p.root) (here : ownedAt before p = some a) (there : ownedAt after p = some b)
+    (left : a.at? u = some c) (right : b.at? u = some d)
+    (free : ∀ edit, D edit → edit.overlaps (p.below (u ++ word)) = false) :
+    c.at? word = d.at? word := by
+  rw [← at_word word here left, ← at_word word there right]
+  unfold ownedAt
+  rw [kept.apart (q := p.below (u ++ word)) root free]
+
+private theorem saved_admission (word : Path) (kept : CallProof.KeptOutside Z D before after)
+    (root : Z p.root) (here : ownedAt before p = some a) (there : ownedAt after p = some b)
+    (left : a.at? u = some c) (right : b.at? u = some d) {z : Int}
+    (hit : ∀ edit, D edit → edit.overlaps (p.below (u ++ word)) = true →
+      lengthAdmits (ownedAt before (p.below (u ++ word))) z =
+        lengthAdmits (ownedAt after (p.below (u ++ word))) z) :
+    lengthAdmits (c.at? word) z = lengthAdmits (d.at? word) z := by
+  by_cases touched : ∃ edit, D edit ∧ edit.overlaps (p.below (u ++ word)) = true
+  · obtain ⟨edit, hd, over⟩ := touched
+    rw [← at_word word here left, ← at_word word there right]
+    exact hit edit hd over
+  · have same := saved_word word kept root here there left right fun edit hd =>
+      Bool.eq_false_iff.mpr fun over => touched ⟨edit, hd, over⟩
+    rw [same]
+
+end Words
+
 theorem saved_slots {Z : Root → Prop} {D : Place → Prop} {p : Place} {a b : Owned} {r : Path}
     (laws : StateLaws σ) (kept : CallProof.KeptOutside Z D before after) (root : Z p.root)
     (here : ownedAt before p = some a) (there : ownedAt after p = some b)
@@ -113,10 +148,10 @@ theorem saved_slots {Z : Root → Prop} {D : Place → Prop} {p : Place} {a b : 
       dsimp only
       rw [len]
       exact List.mem_append_left _ List.mem_cons_self
-    exact saved_admission kept root here there left right (fun edit hd hit =>
+    exact saved_admission word kept root here there left right (fun edit hd hit =>
       (protected word mem edit hd hit).2)
   · intro word mem other
-    exact saved_word kept root here there left right fun edit hd =>
+    exact saved_word word kept root here there left right fun edit hd =>
       Bool.eq_false_iff.mpr fun hit => other (protected word mem edit hd hit).1
 
 /-- Recover the route using only strict ancestors. The last step can
