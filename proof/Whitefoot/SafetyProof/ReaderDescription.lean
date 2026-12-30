@@ -80,13 +80,54 @@ theorem Transfers.partsAt (t : Transfers R src env start track m xs)
 the incoming history, before any question at its last machine. -/
 structure SelectedEffects (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
     (m : Machine SourcePt) (xs : List (Machine SourcePt)) : Prop where
-  others : Others.OthersLocal R src m xs
+  others : Others.WaitingRoots R src m xs
   incoming : ArrivalsReached R src env start m xs
   objects : ∀ u ys, xs = u :: ys → ObjectPrefix.ObjectStep R src env m u ys
+
+open StrandLocal in
+/-- A strict predecessor already proved where its state can read. The
+actual intervening step preserves those roots for an unchanged strand. -/
+theorem selectedOthers {ms : Nat → Machine SourcePt} {ss : Nat → StepSource} {n : Nat}
+    (land : LandsOn w permits src env start received ms ss n)
+    (past : ∀ u ys, (u :: ys) <:+ prior ms n → OthersKeep R src env u ys)
+    (roots : Others.WaitingRoots R src (ms n) (prior ms n)) :
+    Others.OthersLocal R src (ms n) (prior ms n) where
+  toWaitingRoots := roots
+  kept := by
+    intro u ys eq s f ready same
+    cases n with
+    | zero => cases eq
+    | succ i =>
+      rw [prior] at eq
+      obtain ⟨rfl, rfl⟩ := List.cons.inj eq
+      have lt := Nat.lt_succ_self i
+      have step := land.inputs.path.taken i lt
+      obtain ⟨live, st, found, _, _, _, rest, frames⟩ := ready_of_same (running_of_stepAt step) ready same
+      have reach := (land.inputs.path.cut (Nat.le_of_lt lt)).reaches
+      obtain ⟨other, away⟩ := Others.source_other (StrandSteps.steady reach) step ready.1 found same
+      obtain ⟨kept, ⟨new, trace, quiet⟩, _⟩ :=
+        land.inputs.otherEffects lt other away found (by rw [frames]; exact List.cons_ne_nil _ _)
+      have own : f.readAct.1 = s := by
+        rw [land.readsAt (List.suffix_refl _) ready]
+        have ids := (land.inputs.frameIds (Nat.le_of_lt lt) live (List.mem_of_find?_eq_some found)).2
+        exact (ids f (by rw [frames]; exact List.mem_cons_self)).trans (ExitOthers.strand_id found)
+      refine ⟨Readable ActOrder.machine.home s st.holding, kept, fun _ => own,
+        ⟨new, trace, fun e he => quiet e he _ own⟩, ?_⟩
+      intro state state_
+      have before := past (ms i) (prior ms i) (List.suffix_refl _)
+      refine Arrivals.placed_readable (R := R) (src := src) (m := ms i) (prior := prior ms i)
+        (f := f) ?_ own (fun o no => before.apart s f st rest o found frames no state state_)
+      intro y mem
+      obtain ⟨_, xs, hist⟩ := List.append_of_mem mem
+      have sub : (y :: xs) <:+ prior ms (i+1) := ⟨_, hist.symm⟩
+      obtain ⟨j, earlier, rfl, _⟩ := SelectedPrefix.strictSuffix sub
+      exact Arrivals.holds_within_on (R := (w.realized src env start received).selected ms ss (i+1))
+        rfl (land.inputs.arrived (Nat.le_of_lt earlier))
 
 theorem selectedLocal {ms : Nat → Machine SourcePt} {ss : Nat → StepSource} {n : Nat}
     (land : LandsOn w permits src env start received ms ss n)
     (parts : PartsAt R src env start received (ms n) (prior ms n))
+    (past : ∀ u ys, (u :: ys) <:+ prior ms n → OthersKeep R src env u ys)
     (effects : SelectedEffects R src env start (ms n) (prior ms n)) :
     LocalAt R src env start received (ms n) (prior ms n) where
   source := land.source
@@ -102,7 +143,7 @@ theorem selectedLocal {ms : Nat → Machine SourcePt} {ss : Nat → StepSource} 
   entry := parts.entry
   further := parts.further
   back := fun _ _ ready arrives _ _ moment => land.momentBack ready arrives moment
-  others := effects.others
+  others := selectedOthers land past effects.others
   incoming := effects.incoming
   prepares := fun s f ready comes => (noLaunchAt land s f ready comes.2).elim
   objects := effects.objects
@@ -116,6 +157,7 @@ theorem programFacts (h : StaticPremises w permits src env start received) (cove
     h.accepts, h.reads, h.validity, h.types, h.contexts.sites⟩
 
 #print axioms Transfers.edges
+#print axioms selectedOthers
 #print axioms selectedLocal
 
 end Kernel.JointInduction.ReaderCalls

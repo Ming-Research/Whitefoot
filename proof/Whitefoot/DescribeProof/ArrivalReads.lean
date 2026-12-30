@@ -36,8 +36,8 @@ def HoldsWithin (t : Store) : Prop :=
   ∀ (act : ActId) (x : String) (v : Held), t.root? (.binding act x) = some v →
     ∀ q ∈ v.places, ExitFacts.accessible .machine act q.root
 
-theorem holds_within {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
-    {now : Prop} {K : Machine P → Prop} (reach : R.run.ReachedOver now K m) : HoldsWithin m.store := by
+theorem holds_within_on {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P}
+    {now : Prop} {K : Machine P → Prop} (order : R.order = .machine) (reach : R.ReachedOver now K m) : HoldsWithin m.store := by
   intro act x v hv q hq
   cases ht : v.targets with
   | none =>
@@ -47,10 +47,15 @@ theorem holds_within {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C
     | range _ _ _ => cases ht
   | some ts =>
     obtain ⟨selected, support⟩ := StackOrder.targetsAt reach hv ht
+    rw [order] at selected support
     rcases List.mem_append.1 (show q ∈ v.targets.getD [] ++ v.support.places from hq) with mem | mem
     · rw [ht] at mem
       exact selected q mem
     · exact support q mem
+
+theorem holds_within {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
+    {now : Prop} {K : Machine P → Prop} (reach : R.run.ReachedOver now K m) : HoldsWithin m.store :=
+  holds_within_on (R := R.run) rfl reach
 
 theorem own_accessible (act : ActId) (x : String) : ExitFacts.accessible .machine act (Place.binding act x).root :=
   ⟨rfl, .inl rfl⟩

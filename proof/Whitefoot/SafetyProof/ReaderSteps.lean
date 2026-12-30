@@ -121,7 +121,8 @@ theorem describe (h : StaticPremises w permits src env start received)
   have onReturn := resume land covered so calls reads windows
     (writesAtReturn transfer.writesBefore transfer.writesAfter) transfer.callee transfer.delivery
   have fields := transfer.partsAt (noLaunchAt land) onReturn (fun u ys sub => (earlier u ys sub).outgoing.2.1) localRows
-  have here := selectedLocal land fields (arrival.effects ms ss n land covered so fields)
+  have here := selectedLocal land fields (fun u ys sub => (earlier u ys sub).outgoing.2.2.1.others)
+    (arrival.effects ms ss n land covered so fields)
   have facts := programFacts h covered
   exact ⟨prefix_description facts so calls here _ (List.suffix_refl _), members,
     fun rows => prefix_pieces facts so calls here (fun _ _ => rows), transfer.edges members⟩
