@@ -47,6 +47,27 @@ theorem edge_write_cut (covered : StepStaysCovered) (formed : AcceptedCodeFormed
   obtain ⟨alive, was⟩ := here v given cover
   exact ⟨entry, write.1, alive, was trivial⟩
 
+/-- A saved single-place parameter needs no validity test on its
+present holder. For a whole copy the referent also types the capture.
+For a proper path the alignment gives the path to each selected slot. -/
+theorem settled_copy_paths {σ : StateSetting} {S : State σ} {v : SValuation} {a : ArrivalAt σ}
+    (laws : StateLaws σ) (cover : CoversUnder σ S a v)
+    {A : Place → σ.Ty → Prop} (al : Alive σ S v a A)
+    {t : RefTarget} {h : Held} {ty : σ.Ty} (settled : Settled σ S v a.store A t h ty)
+    {d : FormalReads} (formal : S.formal? t.root = some d) (mode : d.mode = none)
+    {current : String} (bound : S.rootVer d.parameter = some current)
+    (writes : d.writes ≠ []) (kind : t.path ≠ [] ∨ t.capture = .plain)
+    (there : ReferentThere σ a.store ty h) :
+    (∀ x ∈ h.typedPlaces ty, ∃ y ∈ rootPlaces S a t.root, LedFrom σ a.store y.1 y.2 x.1 x.2) ∧
+    (t.path = [] → ∀ c base, a.capture d = some c → (S.rootVer t.root).bind S.tyOf = some base →
+      ReferentThere σ a.store base c) := by
+  by_cases empty : t.path = []
+  · obtain ⟨paths, typed⟩ := whole_copy_paths laws cover al settled.at_ formal mode bound
+      settled.fixed.noLength empty (kind.resolve_left (fun ne => ne empty)) there
+    exact ⟨paths, fun _ => typed⟩
+  · exact ⟨projected_copy_paths laws cover al settled formal mode bound writes empty,
+      fun e => False.elim (empty e)⟩
+
 /-- Both kinds of write supply a selected target and the physical
 places it reaches. The proof below uses neither result values nor
 any evidence of a successful store update. -/
