@@ -26,6 +26,11 @@ private def declarationRows (xs : List RowEntry) : Bool :=
 
 #guard !declarationRows (⟨.reads, ⟨"destination", []⟩⟩ :: projection.tail)
 
+-- Missing callee bodies produce no substituted row, even on an update.
+#guard !eventRowPresent ([] : OwnProgram FTy) (.call 0 [] [] [] false)
+#guard !eventRowPresent ([] : OwnProgram FTy) (.update (wholeOf "v") 0 [] [])
+#guard eventRowPresent ([{}] : OwnProgram FTy) (.update (wholeOf "v") 0 [] [])
+
 end ComparedCalls.BoundAppend
 
 namespace SuppliedRowsFixture
@@ -56,6 +61,23 @@ open SuppliedCallConditions StateProof.SuppliedComparison
 open ComparedCalls (frame argumentsApart_of)
 open ComparedCalls.BoundAppend (layoutCheck layout_sound evidence transferred)
 
+/-- The linked fixture uses different storage types for its two windows.
+Resolve a part against its own parameter or the corresponding local. -/
+private def viewFor (p : SuppliedCallStates.Prog) : OverlapAt Ty :=
+  let o := LinkedRegions.view p.input
+  { o with resolve := fun path => do
+      let .path loc ← o.resolve path | none
+      let t := match path.root with
+        | .refParam "destination" | .refParam "to" => slots2
+        | .binding x => if x == binderName "a" [0] then slots2 else slots1
+        | _ => slots1
+      return .path { loc with steps := loc.steps.map fun
+        | .part _ part => .part t part
+        | step => step } }
+
+private def callerAt (p : SuppliedCallStates.Prog) : Realization Ty Nat :=
+  { callerView p with states := fun _ _ => viewFor p }
+
 private def formalOf (b : Boundary Ty RelClause) : Boundary Ty RelClause :=
   let len := fun x => Term.measure (.deref (.name x)) "len"
   let old := fun x => Term.measure (.deref (.entry (.name x))) "len"
@@ -73,7 +95,7 @@ private def certified (p : SuppliedCallStates.Prog) (input : Machine Nat) (site 
     (s : Store) (roots : List (RootEntry p.setting.toRelSetting)) :
     Option (PLift (CallViewsAgree sig.fn sig MT.owned actual ∧
       comparedApart p.setting sig s roots = true)) :=
-  let r := callerView p
+  let r := callerAt p
   if hd : windowDeclaration p sig actual then
     if hj : judged r input site formal args then
       if ha : agrees actual formal site.args then
@@ -108,12 +130,14 @@ private def staticCall (p : SuppliedCallStates.Prog) (site : CallSite) (formal :
   let direct := site.callee == target.name
   let fs := if direct then front else front ++ [{ name := target.name, boundary := actual, body := none }]
   let bs := if direct then [caller, callee] else [caller, callee, projection]
-  let states := (callerView p).states
-  let select := fun t d => suppliedSelection (σ := p.setting) fs site [site.callee] t
+  let states := (callerAt p).states
+  let select := fun (program : Kernel.Prog Ty RelClause) t d => suppliedSelection (σ := p.setting) program site [site.callee] t
     (fun x => if x == target.name then d else none) entry
-  suppliedRowsAgree bs fs states names (fun _ => LinkedRegions.view p.input) &&
+  suppliedRowsAgree bs fs states names (fun _ => viewFor p) &&
     suppliedEvent p.input.cells bs fs states names 0 (fun _ _ => false) 0 { live := locals.map Prod.fst } &&
-    select (some target) (some sig) && !select none (some sig) && !select (some target) none
+    select fs (some target) (some sig) && !select fs none (some sig) && !select fs (some target) none &&
+    !select (fs.filter (·.name != target.name)) (some target) (some sig) &&
+    !select (fs.filter (·.name != site.callee)) (some target) (some sig)
 
 private def appendBody (b : Boundary Ty RelClause) : Body Ty :=
   { params := b.bodyParams, results := b.results
@@ -169,13 +193,15 @@ private def inspect (direct : Bool) : Option Bool := do
   guard (check (if direct then expanded else whole) && !check (if direct then whole else expanded) &&
     !check [wholeOf x])
   let wrong := { actual with row := ⟨.writes, "destination", [.part .filled], false⟩ :: actual.row.tail }
-  let o := LinkedRegions.view p.input
+  let o := viewFor p
   guard (o.sameRow wrong.row (appendBody actual).row && !windowDeclaration p sig wrong &&
     !windowDeclaration p sig { actual with requires := [] })
   let ps ← comparisonParts p.setting sig arrival.entry roots
   guard (ps.any (·.contractRead) && [a.below (Layout.slotPath 1), a.below [Layout.len],
     b.below (Layout.slotPath 0), b.below [Layout.len]].all fun q => ps.any fun z => z.writes && z.place == q)
   let input : Machine Nat := { store := m.store }
+  let aliased := { site with args := [.ref [⟨.binding x, []⟩], .ref [⟨.binding x, []⟩]] }
+  guard (!judged (callerAt p) input aliased formal args)
   return (certified p input site actual formal args sig arrival.entry roots).isSome
 
 #guard inspect false == some true
