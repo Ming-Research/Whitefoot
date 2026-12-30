@@ -72,4 +72,15 @@ theorem lengths_counted {R : Reader} {src : SourceProgram} {m : Machine SourcePt
   exact measure_counted know.laws length gives (entry.acts know.laws early) counted
     (RootTypes.formed_append ok).1 right given cover value
 
+/-- At the callers of the operand walk the count at the reached machine
+is provided by the ownership invariant, before any part of the row. -/
+theorem lengths_at_machine {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
+    {received : start.Formed} {witness : Witness R} {permits : HostPermits} {m : Machine SourcePt}
+    {past : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt}
+    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (atMachine : LandsAt witness permits src env start received m) :
+    LengthsCounted R src m past s f :=
+  lengths_counted (FormalsApart.runsKnown covered formed atMachine.toStaticPremises)
+    atMachine.accepts atMachine.countedAt
+
 end Kernel.DescribeProof
