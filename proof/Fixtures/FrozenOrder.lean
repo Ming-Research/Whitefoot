@@ -105,15 +105,17 @@ open Kernel
 /-- Event projections only. No permission or execution is asserted for
 the sibling that consumes the retaining handle. -/
 private def forkEvents : Array Event :=
-  #[event param, ⟨[], .start [0], []⟩, ⟨[], .start [1], []⟩,
-    ⟨[0], .access incoming, [0]⟩, ⟨[0], .access value, [0]⟩]
+  #[event param, ⟨[], .start [0], [], false⟩, ⟨[], .start [1], [], false⟩,
+    ⟨[0], .access incoming, [0], false⟩, ⟨[0], .access value, [0], false⟩]
 
 private def siblingTake := forkEvents.push { take "k" with strand := [1], origin := [1] }
-private def joinedTake := (forkEvents.push ⟨[], .join [0], []⟩).push (take "k")
+private def joinedTake := (forkEvents.push ⟨[], .join [0], [], false⟩).push (take "k")
 
 theorem delayed :
     HappensBefore siblingTake 0 4 ∧ HappensBefore siblingTake 0 5 ∧
     ¬ HappensBefore siblingTake 4 5 ∧ ¬ HappensBefore siblingTake 5 4 ∧
-    HappensBefore joinedTake 4 6 := by decide +kernel
+    HappensBefore joinedTake 4 6 := by
+  unfold HappensBefore
+  decide +kernel
 
 end RowPlaces.Frozen
