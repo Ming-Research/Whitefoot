@@ -23,6 +23,7 @@ private def check (what text : String) (expected : Nat) : IO Unit := do
 
 #eval check "another element" (source.replace "let j = i + 1_u64" "let j = i + 2_u64") 1
 #eval check "the named element" (source.replace "v^[j]" "v^[k]") 0
+#eval check "whole observation" (source.replace "pure contract" "reads(v) contract") 0
 #eval check "the same element" source 0
 
 end SelectedIndex
