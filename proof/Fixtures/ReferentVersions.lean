@@ -989,6 +989,27 @@ private def forwarded (append : Bool) : SuppliedCallStates.Prog :=
 
 open ChapterSettingCases (storage full window slotsT)
 
+-- Local layout control only. No source parameter is claimed to have
+-- this type and mode together. A captured list contains just its elements.
+private def capturedLayout (ty : ChapterSettingCases.σ.Ty) (walks : Bool) : Bool := Id.run do
+  let p := Place.binding ([], 0) "container"
+  let q : Place := ⟨p.root, [0]⟩
+  let s : Store := { acts := [([], 0)], roots := [(p.root, .owned (.agg false 0 (Parts.ofList [some window])))] }
+  let h := Held.range p.run [q] []
+  let some V := captureContents s h | return false
+  let path : SPath := [.index "i"]
+  let memo : List (String × Option Held) :=
+    [("i", some (.owned (.int 64 false 0))), ("v", some (.owned V))]
+  let some u := ownedAt s q | return false
+  let actual := readContent ChapterSettingCases.σ memo (fun _ => some ty) "v" path
+  return captureTyped ChapterSettingCases.σ ty (some .run) s p h &&
+    selectedPlace ChapterSettingCases.σ s (contentIndex memo) ty h path == some q &&
+    ChapterSettingCases.σ.measure (.owned slotsT) "len" u == some 2 &&
+    (if walks then actual == some (.owned u) else actual.isNone)
+
+#guard capturedLayout (.owned (.run false slotsT)) true
+#guard capturedLayout (.owned (Ty.prelude "Slots" [slotsT])) false
+
 /-- Compare a version with the store through a length-only row and through
 a whole read. The extra occupied slot is outside the filled prefix. -/
 private def observedWindow (w : Owned) (whole : Bool) : Bool :=
