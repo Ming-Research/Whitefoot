@@ -1,4 +1,5 @@
 import Fixtures.MemberProbe
+import Whitefoot.CallProof.WriteApplication
 import Whitefoot.CallProof.WriteVisits
 
 /-! # A child write and the enclosing iteration's own visit [PAR-1] -/
@@ -72,5 +73,19 @@ example {m birth : Machine SourcePt} {s y : StrandId} {k : MemberKey}
   readPath_selection atIndex key (readVisit_value (checkedBirth_sound start) replay) selected
 
 #guard returning == some true
+
+-- The whole member must be checked. Missing one statement alone
+-- leaves other candidates, and an unresolved entry needs no valuation.
+example
+    {c : Started SiteCode} {env : Env} {start now : Machine SourcePt}
+    {g : Frame SourcePt} {k : MemberKey} {a : Access} {typeOf : SitePlace → Option String}
+    {ty : String}
+    (skip : ∀ u ∈ ((c.code.launchView g.point).member k.index).accesses,
+      u.own = false → u.use.writes = true →
+      ∃ q, u.place = some q ∧ ∀ v, ¬ SiteValue c env start g k.index q v) :
+    ¬ WriteAtLaunch c.code.launchView
+      (physical c c.code.launchView (launchDenotes (siteReading c env))) siteCells typeOf
+      start now g k a ty :=
+  skipped_member_excludes_write skip
 
 end WriteVisits
