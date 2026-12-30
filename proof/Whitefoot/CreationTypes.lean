@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.MemberStack
 import Whitefoot.OwnProofs.SuppliedCreation
 import Whitefoot.EntryHandleTypes
 import Whitefoot.RetainedHandles
@@ -199,6 +200,17 @@ def ActualCreationSite (c : C) (nodes : NodeMap P T) (prog : OwnProgram T)
       ∃ i, nodes.creationResume i f.point next = true ∧ d = Prelude.resultPlace f.act ∧
         CreationFlow c f.point next k walk)
 
+/-- A constructor called above a member keeps the same activation,
+result binding and instance index at both points. -/
+theorem ActualCreationSite.own {f : Frame P} {k : ObjKind} {walk : Owned → List ObjId}
+    {d : Place} {next : P} {t : T}
+    (site : ActualCreationSite c nodes prog f k walk d next t) :
+    ActualCreationSite (InOrder.Program.mk c) (InOrder.nodes nodes) prog
+      (InOrder.own f) k walk d (.own next) t := by
+  obtain ⟨lookup, source | ⟨i, marks, dest, flow⟩⟩ := site
+  · exact ⟨lookup, .inl source⟩
+  · exact ⟨lookup, .inr ⟨i, marks, dest, InOrder.creation_flow flow⟩⟩
+
 /-- Use the selected definition and the actual result of the row to
 recover the site. Only the map's correspondence at the two points is
 needed from the caller. -/
@@ -223,6 +235,45 @@ theorem SuppliedCreation.Classified.site {code : Prelude.LinkedCode P} {cells : 
   obtain ⟨t, lookup, eq, dst, ⟨i, pt, resume⟩, _⟩ :=
     object.row (prog := program) (m := m) (st := st) (f := f) ran
   exact ⟨t, ⟨lookup, .inr ⟨i, marks i pt resume, dst, object.flow ran⟩⟩, eq⟩
+
+open Prelude in
+/-- The tracked list need not exist until the history proof supplies
+it. Shape and the executed walk already hold before that choice. -/
+theorem SuppliedCreation.Classified.facts {code : LinkedCode P} {cells : TypeCells Ty}
+    {points : NodeMap (CallPoint P) Ty} {program : OwnProgram Ty}
+    {m : Machine (CallPoint P)} {st : Strand (CallPoint P)} {f : Frame (CallPoint P)}
+    {store : Store} {events : List RowEvent} {k : ObjKind} {walk : Owned → List ObjId}
+    {v : Owned} {d : Place} {next : CallPoint P}
+    {tracked : Machine (CallPoint P) → CreationList Ty → Prop}
+    {index : Ty → Nat} {well : Ty → Prop}
+    (classified : SuppliedCreation.Classified code cells points) (absent : points.node f.point = none)
+    (ran : execRow st.reach (Code.rowAt code f.point f.act) m.store [] =
+      .ok store events (.create k walk v d next))
+    (marks : ∀ i, f.point = .enter i → next = .resume i →
+      points.creationResume i f.point next = true)
+    (word : SuppliedCreation.Entry code cells f.point →
+      fitsTy cells SuppliedCreation.content SuppliedCreation.initial = true)
+    (input : SuppliedCreation.ObjectEntry code cells points f.point →
+      ∀ (i : Nat) (sel : Specialization) (param : BoundaryParam Ty), f.point = .enter i →
+        (code.definitions[i]?.bind (·.selected)) = some sel → sel.fn.boundary.params = [param] →
+        let q := (Place.binding f.act param.name).redirectBy st.reach.redirect
+        holdsFitExcept cells m.store param.type q [] = true ∧
+        ∀ H, tracked m H ∧ CreationTypesAt m H →
+          ∀ o u, HeldAt cells m.store q param.type o u → (o, u) ∈ H)
+    (frozen : ∀ t, points.creationType program f.point k = some t → k = .frozen →
+      FrozenTypeCases table index well t ∧ HandleObjects cells t) :
+    ∃ t, ActualCreationSite code points program f k walk d next t ∧
+      walk = releaseWalk cells t ∧ fitsTy cells t v = true ∧
+      (k = .frozen → FrozenTypeCases table index well t ∧ HandleObjects cells t) ∧
+      ∀ H, tracked m H → CreationTypesAt m H → GoodHeld cells H t (.owned v) := by
+  obtain ⟨t, site, release⟩ :=
+    classified.site (program := program) (m := m) (st := st) (f := f) absent ran marks
+  obtain ⟨u, lookup, _, fit, held⟩ := classified.contents (prog := program)
+    (m := m) (st := st) (f := f) (eligible := fun H => tracked m H ∧ CreationTypesAt m H)
+    absent ran word input
+  have same : u = t := Option.some.inj (lookup.symm.trans site.1)
+  subst u
+  exact ⟨t, site, release, fit, frozen t site.1, fun H h typed => held H ⟨h, typed⟩⟩
 
 /-- Both sources of creation must account for the walk, the content
 type, the frozen case and every handle carried by the created value. -/

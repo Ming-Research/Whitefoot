@@ -294,6 +294,13 @@ theorem create {k : ObjKind} {w : Owned → List ObjId} {v : Owned} {dest : Plac
         obtain rfl : u = ty := by simpa [object] using content
         rfl
     · cases typed
+  have fresh : ∀ ob, ((f.origin, (m.counts f.origin).creations), ob) ∉ M1.objects := fun ob mem =>
+    Nat.lt_irrefl _ (T.objects _ ob mem)
+  have walks := (SeqRun.realizesAt_of (R := R) (m := m) T.reach.1 (.inr ⟨trivial, rfl⟩)).walks
+  have new := T.moves.trans (creation_moves (R := R) (m := m) (st := st) (f := f)
+    (M1 := M1) (hist' := hist') (xs := m₂.strands) (cells_lawful T.reach) walks
+    T.running T.res mapped fit (T.moves.unique T.unique) (T.moves.registry T.count.registry) fresh
+    T.grows (fun H eq o u held => T.handed H eq _ (List.mem_of_getLast? last) (o, u) held))
   simp only [applyControl] at hss
   split at hss
   · rename_i M2 made
@@ -304,12 +311,6 @@ theorem create {k : ObjKind} {w : Owned → List ObjId} {v : Owned} {dest : Plac
         ((created M1 k (f.origin, (m.counts f.origin).creations) w v).emit st.id ks) st.id
         ({ st with frames := f :: callers, steps := st.steps + 1 } : Strand P).writes dest
         (.owned (.handle (f.origin, (m.counts f.origin).creations))) = .ok M2 := ⟨_, made⟩
-    have fresh : ∀ ob, ((f.origin, (m.counts f.origin).creations), ob) ∉ M1.objects := fun ob mem =>
-      Nat.lt_irrefl _ (T.objects _ ob mem)
-    have walks := (SeqRun.realizesAt_of (R := R) (m := m) T.reach.1 (.inr ⟨trivial, rfl⟩)).walks
-    have new := T.moves.trans (creation_moves (xs := m₂.strands) (cells_lawful T.reach) walks
-      T.running T.res mapped fit (T.moves.unique T.unique) (T.moves.registry T.count.registry) fresh
-      T.grows (fun H eq o u held => T.handed H eq _ (List.mem_of_getLast? last) (o, u) held))
     have before : Moves R.order.home st.id st.holding [] [] [] (fun _ => 0)
         (fun q => [((f.origin, (m.counts f.origin).creations) : ObjId)].count q) m
         ((created M1 k (f.origin, (m.counts f.origin).creations) w v).emit st.id ks) (says R hist' _) :=

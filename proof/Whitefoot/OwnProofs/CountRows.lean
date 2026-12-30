@@ -311,6 +311,7 @@ theorem cells_lawful {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOve
   unfold SeqRun.RealizesOn at all
   exact all.2.2.2.2.2.2.2.2.2.2.2.2.2.2
 
+omit [DecidableEq Ty] in
 /-- The creation type and the walk come from the same executing point.
 For a supplied constructor, the value must fit the selected content type,
 just as the operand of a source share must fit its declared type. -/

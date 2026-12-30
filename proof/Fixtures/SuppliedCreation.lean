@@ -114,13 +114,19 @@ example : ¬ ∃ fn j, points.node (.enter 0) = some (fn, j) := by
   rintro ⟨_, _, h⟩
   cases h
 
-example {c : LinkedCode Nat} {f : Frame Pt} (pt : f.point = .enter 0)
+private theorem cellSite {c : LinkedCode Nat} {f : Frame Pt} (pt : f.point = .enter 0)
     (entry : SuppliedCreation.Entry c cells (.enter 0)) :
     ActualCreationSite c points [] f .word (releaseWalk cells content)
       (resultPlace f.act) (.resume 0) content := by
   unfold ActualCreationSite
   rw [pt]
   exact ⟨entryMapped.lookup, .inr ⟨0, rfl, rfl, entry.flow⟩⟩
+
+example {c : LinkedCode Nat} {f : Frame Pt} (pt : f.point = .enter 0)
+    (entry : SuppliedCreation.Entry c cells (.enter 0)) :
+    ActualCreationSite (InOrder.Program.mk c) (InOrder.nodes points) [] (InOrder.own f)
+      .word (releaseWalk cells content) (resultPlace f.act) (.own (.resume 0)) content :=
+  (cellSite pt entry).own
 
 example {c : LinkedCode Nat} {f : Frame Pt} (pt : f.point = .enter 0) :
     ¬ ActualCreationSite c points [] f .word (releaseWalk cells content)
@@ -308,6 +314,9 @@ private def linkedTrial : Bool :=
 #guard fitsTy cells content initial && !fitsTy cells cell initial
 #guard linkedTrial
 
+#print axioms Kernel.ActualCreationSite.own
+#print axioms Kernel.SuppliedCreation.Classified.site
+#print axioms Kernel.SuppliedCreation.Classified.facts
 #print axioms Kernel.SuppliedCreation.Classified.resumeRow
 #print axioms Kernel.SuppliedCreation.consume_result
 #print axioms Kernel.InOrder.takeResult_row
