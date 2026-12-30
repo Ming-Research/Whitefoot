@@ -48,7 +48,7 @@ open Kernel Kernel.CallProof Kernel.MemberEntry
 
 variable {code : Started SiteCode} {env : Env} {Q : Type} {J : Judges Q}
   {views : SourcePt → SiteView Q} {ms : Nat → Machine SourcePt} {p i j : Nat}
-  {st t : Strand SourcePt} {g f : Frame SourcePt} {es entries : Entries}
+  {st t : Strand SourcePt} {g f : Frame SourcePt} {es entries : Launch.Entries SourcePt}
   {cs cells : List Cell} {q next : SourcePt} {z y : StrandId} {l k : MemberKey}
   (run : RunTo code env ms p)
   (outer : MemberLaunch code env ms p i t f entries cells next z l)
@@ -64,7 +64,7 @@ example (formed : SitesFormed code.code) (read : ViewsHaveTheirMembers code.code
   have b := layerJudgment run layers inner.begins.lt inner (Nat.le_refl _) (by exact ⟨[], by simp⟩) formed read
   exact ⟨a.1, b.2⟩
 
-/-- Reject either missing permission at its actual frame, with both
+/- Reject either missing permission at its actual frame, with both
 launches and the other site's permission still present. -/
 include run outer inner earlier below in
 example (missing : (views f.point).permits J = false) (_kept : (views g.point).permits J = true) :
