@@ -157,5 +157,6 @@ private def endsHere : Option Bool := do
 #print axioms Kernel.CaptureArrival.LocalEdit.frames
 #print axioms Kernel.CaptureArrival.Direct.landings
 #print axioms Kernel.CaptureArrival.Continuing.install
+#print axioms Kernel.CaptureArrival.Chosen.advance_or_finish
 
 end CaptureWaits

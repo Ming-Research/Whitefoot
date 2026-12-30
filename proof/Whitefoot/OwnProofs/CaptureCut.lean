@@ -224,4 +224,54 @@ theorem Continuing.install (kind : Continuing R ms ss tracks vs i)
     exact wait.extend chosen source val origin free entry before past reach arrival next.silent turn step
       found run goes shape next.same next.present next.reading fixed history
 
+open ReadyArrivalsProof
+
+/-- The last valuation covers this step and every earlier source. A
+continuing execution also gets the accounts for the next induction
+step. An ended execution instead has no later cut. -/
+theorem Chosen.advance_or_finish
+    (chosen : Chosen R.toRealized ms ss tracks reads i vs)
+    (run : RunTo R.code R.env ms i)
+    (history : ∀ j < i, ∀ a, TurnOrigin R.toRealized ms ss j a (vs j a) (vs (j+1) a)
+      (tracks j a) (tracks (j+1) a))
+    (free : R.toRealized.MemberFree)
+    (live : (ms i).ended = none)
+    (step : stepAt R.code R.env (ms i) (ss i) = some (ms (i+1)))
+    (shape : ∀ fn b, R.prog[fn]? = some b → CaptureFresh.sourceShape b = true)
+    (sources : (ms (i+1)).ended = none →
+      R.Reached (ms i) ∧ R.Arrival (ms i) ∧ R.Goes (ms i) (ss i) (ms (i+1)) ∧
+      (∀ entry fn b, R.nodeOf entry = some (fn, 0) → R.prog[fn]? = some b → 0 < b.nodes.length) ∧
+      NextReads R (ms (i+1)) (reads (i+1)) ∧ Continuing R ms ss tracks vs i)
+    (outside : Machine P → Frame P → Valuation) :
+    ∃ val : Machine P → Frame P → Valuation,
+      (∀ j ≤ i, val (ms j) = fun f => vs j f.readAct) ∧
+      (∀ j ≤ i, CapturesKeptOn R.code R.env R.tc R.pr R.prog R.nodeOf val
+        (ms j) (ms (j+1)) (ss j)) ∧
+      (((ms (i+1)).ended ≠ none ∧ ∀ src, stepAt R.code R.env (ms (i+1)) src = none) ∨
+        ((ms (i+1)).ended = none ∧ ∃ origins ws, Chosen R.toRealized ms ss origins reads (i+1) ws ∧
+          val = valuation ms (i+1) (fun j f => ws j f.readAct) outside ∧
+          (∀ j ≤ i, origins j = tracks j ∧ ws j = vs j) ∧
+          (∀ a, Outstanding R ms ss tracks vs i a →
+            ws (i+1) a = vs i a ∧ origins (i+1) a = tracks i a) ∧
+          ∀ j < i+1, ∀ a, TurnOrigin R.toRealized ms ss j a (ws j a) (ws (j+1) a)
+            (origins j a) (origins (j+1) a))) := by
+  by_cases next : (ms (i+1)).ended = none
+  · obtain ⟨reach, arrival, goes, starts, reading, kind⟩ := sources next
+    have before := execution_reaches (PrefixInduction.actual run) _ _ (fromStart_last _ _)
+    obtain ⟨origins, ws, result, earlier, fixed, kept⟩ :=
+      kind.install chosen history free before reach arrival live next step goes starts shape reading
+    have full : RunTo R.code R.env ms (i+1) := by
+      refine ⟨run.1, ?_⟩
+      intro j hj
+      rcases Nat.eq_or_lt_of_le (Nat.le_of_lt_succ hj) with rfl | lt
+      · exact ⟨_, step⟩
+      · exact run.2 j lt
+    refine ⟨valuation ms (i+1) (fun j f => ws j f.readAct) outside, ?_,
+      fun j le => result.captures full outside j (Nat.lt_succ_of_le le),
+      .inr ⟨next, origins, ws, result, rfl, earlier, fixed, kept⟩⟩
+    intro j le
+    rw [valuation_at full (Nat.le_succ_of_le le), (earlier j le).2]
+  · obtain ⟨val, earlier, kept, last⟩ := chosen.finish run free shape step live next outside
+    exact ⟨val, earlier, kept, .inl ⟨next, last⟩⟩
+
 end Kernel.CaptureArrival
