@@ -10,13 +10,11 @@ example {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
     (run : RunTo c env ms p) (steps : Lineage.Preserves c env (ms p))
     (le : t ≤ p) (look : (ms t).strand? z.id = some z)
     (hit : z.redirect.find? (fun e => e.1.covers d) = some (cell, dst))
-    (batches : ∀ i st g es cs q y k, MemberLaunch c env ms p i st g es cs q y k →
-      Batch (ms i) (ms (i+1)) st g es cs q) :
+    (names : CopiesUnnamedIn c env (ms p)) :
     ∃ i st g es cs q y k n cl, i < t ∧ MemberLaunch c env ms p i st g es cs q y k ∧
       cs[n]? = some cl ∧ cell = cl.places ∧ dst = copyPlace (y,0) n ∧
       (ms (i+1)).store.root? dst.root = cl.family.initialCopy := by
-  exact numberedOrigin run steps le look hit batches
-
+  exact numberedOrigin run steps le look hit names
 
 open OwnFixture.EntryStartTesting
 local instance : DecidableEq Ty := Ty.decEq
@@ -59,7 +57,6 @@ example : ¬ CopySelection table (atCopy vacant) (part []) none none := by
   rintro ⟨_, _, _, eq, _⟩
   cases eq
 
-
 /-- Only the endpoints have to identify a live activation. There is no
 requirement that the store still hold the identity element. -/
 example {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
@@ -74,19 +71,25 @@ example {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
     rootTy (ms j) (copyPlace (y,0) 0).root = some Ty.u64 :=
   L.keepBindingType run live ij jp present born
 
-
 example {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
     {p t : Nat} {z : Strand SourcePt} {original physical : Place} {allow : Prop}
     (run : RunTo c env ms p) (steps : Lineage.Preserves c env (ms p))
     (le : t ≤ p) (look : (ms t).strand? z.id = some z)
     (image : Physical.Image z.redirect allow original physical)
     (copy : CopyRoot physical.root) (path : physical.path = original.path)
-    (batches : ∀ i st g es cs q y k, MemberLaunch c env ms p i st g es cs q y k →
-      Batch (ms i) (ms (i+1)) st g es cs q) :
+    (names : CopiesUnnamedIn c env (ms p)) :
     ∃ i st g es cs q y k n cl, i < t ∧ MemberLaunch c env ms p i st g es cs q y k ∧
       cs[n]? = some cl ∧ original.root = cl.cell.root ∧
       physical.root = (copyPlace (y,0) n).root ∧
       z.redirect.find? (fun e => e.1.covers original) = some (cl.places, copyPlace (y,0) n) :=
-  physicalCopyOrigin run steps le look image copy path batches
+  physicalCopyOrigin run steps le look image copy path names
+
+example {Q : Type} {c : Started SiteCode} {env : Env} {m : Machine SourcePt}
+    {J : Judges Q} {V : Views Q} {den : Denotes Q}
+    (rows : RowsStayLocalIn c env m) (running : m.ended = none)
+    (fit : LaunchesFitIn c J V den env m) (waits : WaitingRowsIn c V env m)
+    (permission : PermittedChoice J V env) :
+    Lineage.Preserves c env m :=
+  copyLineage rows running fit waits permission
 
 end MemberProbe.CopyDeclarations
