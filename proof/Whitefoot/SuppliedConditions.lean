@@ -258,12 +258,18 @@ strand `s`, leaves of the reference `h` that its parameter `x` was passed.
 - `atEnd`: the row that returns keeps the second, up to the end of the
   activation's bindings; and what the reference selects holds values of its
   referent's type then, as at the entry. -/
-structure ParameterKept (sig : EntrySig (R.setting src)) (m₀ : Machine SourcePt) (s : StrandId) (act : ActId) (x : String)
-    (ty : (R.setting src).Ty) (h : Held) : Prop where
-  kept : ∀ m m' by_, Reaches (R.code src) env m₀ m → by_ = .strand s ∨ by_ = .host s →
-    stepAt (R.code src) env m by_ = some m' → (∃ st ∈ m'.strands, ∃ g ∈ st.frames, g.act = act) →
+structure ParameterKept (sig : EntrySig (R.setting src)) (m₀ : Machine SourcePt) (s : StrandId)
+    (depth : Nat) (act : ActId) (x : String) (ty : (R.setting src).Ty) (h : Held) : Prop where
+  kept : ∀ m m' by_ before prior,
+    ExecutionFrom (R.code src) env (R.startOf src start) (m' :: m :: prior) →
+    (m₀ :: before) <:+ (m :: prior) →
+    (FrameSlot.mk s depth act).Through (m₀ :: before) (m' :: m :: prior) →
+    by_ = .strand s ∨ by_ = .host s → stepAt (R.code src) env m by_ = some m' →
     ∀ y, y = x ∨ y = entryName x → ParameterEvents m.trace m'.trace (.binding act y) h
-  atEnd : ∀ m st f store evs rs, Reaches (R.code src) env m₀ m →
+  atEnd : ∀ m (st : Strand SourcePt) f store evs rs before prior,
+    ExecutionFrom (R.code src) env (R.startOf src start) (m :: prior) →
+    (FrameSlot.mk s depth act).Through (m₀ :: before) (m :: prior) →
+    st.frames.tail.length = depth →
     RunningFrom (R.code src) env (R.startOf src start) m s st f → f.act = act →
     execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store evs (.ret rs) →
       ParameterEvents m.trace (m.afterRow s store evs).trace (.binding act (entryName x)) h ∧
@@ -285,7 +291,7 @@ def SuppliedKeepsParameters : Prop :=
     SuppliedRuns (R := R) src env start m₀ s₀ st₀ f₀ m₀ s₀ st₀ f₀ fn sig ty written →
     ∀ q p before info after, SymCode.into (R.symbolic src) q = .continuation p before info after → info.callee = fn →
     ∀ x pty h, (x, pty, true) ∈ sig.params → info.readsThrough x → m₀.store.root? (.binding f₀.act x) = some h →
-      ParameterKept R src env start sig m₀ s₀ f₀.act x pty h
+      ParameterKept R src env start sig m₀ s₀ st₀.frames.tail.length f₀.act x pty h
 
 /-- The guard of an atomic statement that a definition waits at is not
 undefined for a reason of an operation's. `SuppliedConfined` says it for

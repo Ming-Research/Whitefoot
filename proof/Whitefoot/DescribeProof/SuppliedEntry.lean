@@ -364,8 +364,7 @@ structure LibraryRun (R : Reader) (src : SourceProgram) (env : Env) (start : Ent
   what it was passed. -/
   references : ∀ x xty, (x, xty, true) ∈ sig.params →
     ∃ v ts, (x, v) ∈ args ∧ (entryName x, v) ∈ args ∧ v.targets = some ts
-  stays : ∀ n later, (m₀ :: before) <:+ (n :: later) → (n :: later) <:+ ms →
-    ∃ y ∈ n.strands, ∃ g ∈ y.frames, g.act = f₀.act
+  stays : FrameSlot.Same (m₀ :: before) ms s₀ s st₀ st f₀ f
 
 /-- A frame that executes a row of no function of the source runs a library
 definition from an entry of the execution (`LibraryRun`). -/
@@ -392,7 +391,7 @@ theorem libraryEntered : RowsPassArguments → EntryArgumentsApart → BeforeRea
         have there := newest_reached (execution_suffix _ n later so.execution (sub.trans (List.suffix_cons _ _)))
         exact source_never_tails (h.runsAt free there) covered (so.before _ sub) row
           (row_source h free there row id (by intro _ eq; cases eq)))
-      so.execution live st mem f top with first | ⟨next, made, earlier, t, g, sub, ready, began, same, stays⟩
+      so.execution live st mem f top with first | ⟨next, made, earlier, t, g, sub, ready, began, same, _⟩
   · exact absurd first notFirst
   have so' : DescribedSoFar (R := R) src env entryStart received next (made :: earlier) := by
     rcases List.suffix_cons_iff.1 sub with eq | shorter
@@ -427,7 +426,7 @@ theorem libraryEntered : RowsPassArguments → EntryArgumentsApart → BeforeRea
   have entered := runs.later so.execution sub run continuous marked
   refine ⟨next, made :: earlier, t, strand, g, _, sig, ty, written, store, args, sub,
     ⟨received, made, earlier, rfl, began⟩, entered, bound,
-    fun x xty param => ?_, fun n later since upTo => ?_⟩
+    fun x xty param => ?_, continuous⟩
   · rcases passed.binds h.accepts h.reads
         (Others.ready_plain (h.runsAt free (newest_reached before.execution)) passed.ready) with
       ⟨g', hg', eq⟩ | ⟨offset, t', there, kind, binds⟩
@@ -439,8 +438,6 @@ theorem libraryEntered : RowsPassArguments → EntryArgumentsApart → BeforeRea
       rw [← Option.some.inj (runs.first.symm.trans (agrees.entered _ kind).2.1)] at decl
       cases decl.symm.trans runs.declared
       exact binds_references binds agrees.params.1 agrees.modes param
-  · obtain ⟨y, hy, k, hk, eq⟩ := stays n later since upTo
-    exact ⟨y, hy, k, hk, eq.trans same.symm⟩
 
 open DescribeProof DescribeProof.EntryRows in
 /-- Each frame in a library definition was entered as its declaration asks, and a

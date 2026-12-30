@@ -56,6 +56,18 @@ theorem at_top {s : StrandId} {st : Strand P} {f : Frame P} {rest : List (Frame 
     simp
   simp [live, frame?, found, top, List.reverse_cons, at_]
 
+/-- Recover the particular strand and frame at a cut of the interval. -/
+theorem live_frame (active : slot.live m = true) :
+    ∃ x, m.strand? slot.strand = some x ∧ ∃ g ∈ x.frames, g.act = slot.act := by
+  cases look : m.strand? slot.strand with
+  | none => simp [live, frame?, look] at active
+  | some x =>
+    cases at_ : x.frames.reverse[slot.depth]? with
+    | none => simp [live, frame?, look, at_] at active
+    | some g =>
+      exact ⟨x, rfl, g, List.mem_reverse.mp (List.mem_of_getElem? at_),
+        by simpa [live, frame?, look, at_] using active⟩
+
 theorem born_live (birth : slot.born? (m :: before) = some k) : slot.live m = true := by
   rw [born?] at birth
   split at birth

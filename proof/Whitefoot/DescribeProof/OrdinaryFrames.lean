@@ -31,16 +31,9 @@ theorem live_of_level (level : FrameReach.At m slot.strand slot.depth slot.act) 
 theorem allocated {C : Type} [Code C P] {c : C} {env : Env}
     (reach : Reaches c env (Machine.start c) m) (active : slot.live m = true) :
     FrameStep.Allocated m slot.act := by
-  cases found : m.strand? slot.strand with
-  | none => simp [live, frame?, found] at active
-  | some x =>
-    cases at_ : x.frames.reverse[slot.depth]? with
-    | none => simp [live, frame?, found, at_] at active
-    | some g =>
-      have act : g.act = slot.act := by simpa [live, frame?, found, at_] using active
-      have mem : g ∈ x.frames := List.mem_reverse.mp (List.mem_of_getElem? at_)
-      exact CallProof.frame_allocated reach (List.mem_of_find?_eq_some found)
-        (CallProof.mem_framed.mpr ⟨g, mem, act⟩)
+  obtain ⟨x, found, g, mem, act⟩ := live_frame active
+  exact CallProof.frame_allocated reach (List.mem_of_find?_eq_some found)
+    (CallProof.mem_framed.mpr ⟨g, mem, act⟩)
 
 theorem ordinary {C : Type} [Code C P] {c : C} {env : Env} {n : Machine P}
     {before later : List (Machine P)} {s t : StrandId} {x y : Strand P} {f g : Frame P}

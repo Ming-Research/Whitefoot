@@ -27,16 +27,9 @@ theorem LibraryRun.birth {R : Reader} {src : SourceProgram} {env : Env} {start :
       let slot := FrameSlot.mk s₀ depth f₀.act
       slot.born? (m₀ :: before) = some before.length ∧
       slot.Through (m₀ :: before) (m :: prior) ∧ slot.born? (m :: prior) = some before.length := by
-  obtain ⟨_, _, found, pending, _, below, stack⟩ := h.run.began
-  let slot := FrameSlot.mk s₀ below.length f₀.act
-  have first : FrameReach.At m₀ s₀ below.length f₀.act :=
-    FrameLevels.at_frames found (above := []) stack (fun _ => by rw [pending]; rfl)
-  have active : slot.live m₀ = true := FrameSlot.live_of_level (slot := slot) first
-  have through : slot.Through (m₀ :: before) (m :: prior) := by
-    refine ⟨h.within, fun n tail left right => ?_⟩
-    have prefix := execution_suffix _ _ _ ex right
-    exact FrameSlot.live_of_level (slot := slot) (FrameLevels.level_kept first tail n prefix left
-      (fun u earlier a b => h.stays u earlier a (b.trans right))).1
+  let slot := FrameSlot.mk s₀ st₀.frames.tail.length f₀.act
+  have through : slot.Through (m₀ :: before) (m :: prior) := h.stays.through
+  have active := through.present m₀ before (List.suffix_refl _) h.within
   have absent : slot.born? before = none := by
     obtain ⟨_, made, earlier, eq, began⟩ := h.began
     have entry := execution_suffix _ _ _ ex h.within
@@ -47,6 +40,6 @@ theorem LibraryRun.birth {R : Reader} {src : SourceProgram} {env : Env} {start :
     | true => exact (began.fresh (FrameSlot.allocated reach live)).elim
   have birth : slot.born? (m₀ :: before) = some before.length := by
     simp [FrameSlot.born?, active, absent]
-  exact ⟨below.length, birth, through, (FrameSlot.born_iff birth h.within).mpr through⟩
+  exact ⟨st₀.frames.tail.length, birth, through, (FrameSlot.born_iff birth h.within).mpr through⟩
 
 end Kernel
