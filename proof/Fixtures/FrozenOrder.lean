@@ -136,6 +136,71 @@ theorem listedBinding {ms : Nat → Machine P} {a n : Nat} {s : StepSource}
     cases same
     exact away (home e hi z l rfl joins)
 
+/-- Restriction uses the same interpretation of the launch. A sibling
+already present in the prefix is present at the later cut. -/
+theorem Listed.back {origin : StrandId} (listed : Listed V den n origin p)
+    (reach : Reaches c env (Machine.start c) m) (path : Reaches c env m n) :
+    Listed V den m origin p := by
+  intro y k mem tk pre
+  have sub := members_of_reaches reach path
+  obtain ⟨a, own | ⟨outside, cover⟩, over⟩ := listed y k (sub mem) tk pre
+  · exact ⟨a, .inl own, over⟩
+  · exact ⟨a, .inr ⟨fun z l h => outside z l (sub h), cover⟩, over⟩
+
+/-- The same retained chain supports both kinds of outside holder.
+The listing is needed only at the ordinary root, with the actual
+interpretation fixed through the strict predecessor of the end. -/
+theorem listedLife {ms : Nat → Machine P} {a n : Nat} {ls : List Link}
+    {o : ObjId} {src last : StepSource} {v : Machine P} {q : Nat} {b : Bool}
+    (run : RunTo c env ms n) (before : a < n)
+    (lead : LeadingUse (ms a) (ms (a+1)) i)
+    (move : stepAt c env (ms a) src = some (ms (a+1)))
+    (held : Anchored (ms a) ls o)
+    (listed : ∀ l ∈ ls, ((∃ act x, l.place.root = .binding act x) ∨ ∃ u, l.place.root = .state u) →
+      ∀ e, (ms n).trace[i]? = some e → Listed V den (ms n) e.origin l.place)
+    (holding : ∀ l ∈ ls, ∀ u, l.place.root = .state u →
+      ∃ x, (ms a).strand? src.concerns = some x ∧ x.completed = false ∧ u ∈ x.reach.holding)
+    (context : ∀ l ∈ ls, ∀ act name, l.place.root = .binding act name →
+      ∀ j < n, a < j → ∀ e, (ms j).trace[i]? = some e → ∀ r d w,
+        (ms j).trace.size ≤ r → (ms (j+1)).trace[r]? = some d → d.kind = .access w →
+        w.writes = true → w.place.root = .binding act name →
+        ∀ x, x ≠ [] → IsContext (ms (j+1)) x → (x <+: e.strand ↔ x <+: d.strand))
+    (home : ∀ l ∈ ls, ∀ z name, l.place.root = .binding (z, 0) name →
+      ∀ j < n, a < j → ∀ e, (ms j).trace[i]? = some e → ∀ s r,
+        stepAt c env (ms j) s = some (ms (j+1)) →
+        HolderOrder.Joins (ms j) (ms (j+1)) s.concerns z r →
+        HolderOrder.Home (ms (j+1)) s.concerns z e.strand)
+    (t : Turn c env J V den (ms n) v last)
+    (low : (ms n).trace.size ≤ q) (seen : v.trace[q]? = some d)
+    (ends : d.kind = .endOfLife o b) : HappensBefore v.trace i q := by
+  rcases held.life run lead before t low seen ends with done | ⟨l, mem, base, j, lt, s, take, bad⟩
+  · exact done
+  have g : HolderOrder.Good c env J V den (ms n) :=
+    ⟨t.sound, t.permitted, t.values, t.reach, t.before, t.free, t.order⟩
+  have reach := run.started lt
+  have path := run.reaches lt (Nat.le_refl _)
+  have cover := listed l mem base
+  rcases base with ⟨act, name, root⟩ | ⟨u, root⟩
+  · exfalso
+    apply bad
+    refine listedBinding run g lead lt take root ?_ (context l mem act name root j lt take.later) ?_
+    · intro e he
+      have pre := prefix_of_reaches (run.started (Nat.le_of_lt lt))
+        (run.reaches (Nat.le_of_lt lt) (Nat.le_refl _))
+      exact (cover e (at_longer pre he)).back reach path
+    · intro e he z r eq join
+      exact home l mem z name (root.trans (by rw [eq])) j lt take.later e he s r take.step join
+  · obtain ⟨x, look, active, holds⟩ := holding l mem u root
+    obtain ⟨_, _, e, r, y, w, _, one, two, _, kind, write, over, program, apart⟩ :=
+      take.state_sibling run g lt lead move look active holds root bad
+    have after := g.back reach path
+    have facts : Facts c env J V den (ms (j+1)) :=
+      ⟨reach, g.sound, after.faithful.positions, after.faithful.sites, g.permitted, after.faithful.names⟩
+    have access : EnclosingCover V den (ms (j+1)) y.origin w :=
+      fun z k h tk pre => after.faithful.covered r y w z k two.here kind program h tk pre
+    have view := (cover e (at_longer (prefix_of_reaches reach path) one.here)).back reach path
+    exact Bool.noConfusion (over.symm.trans (sibling facts view two.here kind write program access apart))
+
 end Kernel.FrozenBorrow.Order
 
 namespace RowPlaces.Frozen
