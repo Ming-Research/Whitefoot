@@ -304,6 +304,11 @@ example : ReferentThere stSetting pair arrayTy emptyRange := by
     ⟨_, rfl, List.nodup_nil, by simp, RelProbe.u64, rfl, by simp⟩
   exact (range_copy entered (show stSetting.element arrayTy = stSetting.element viewTy from rfl) now).2
 
+/-- Even an arbitrary later store suffices for the empty capture. -/
+example (later : Store) : ReferentThere stSetting later arrayTy emptyRange :=
+  empty_range_there (show captureTyped stSetting arrayTy (some .contiguous) pair count
+    (.range count.run [] [token]) = true by decide +kernel)
+
 /-- The selector supports validity. Only the captured element
 needs a typed value in the current store. -/
 example : ReferentThere stSetting pair arrayTy (.range container.run [count] [token]) := by

@@ -102,7 +102,7 @@ theorem paths_from_target {σ : StateSetting} {T : State σ} {u : SValuation} {b
     (spots : ∀ x ∈ g.typedPlaces ty, Reached σ b.store A x.1 x.2 ∨
       (Wordlike σ b.store A x.1 ∧ ReadOnly T t.root))
     (ordinary : t.entriesLength = false) (rooted : T.formalsRooted = true)
-    (casesAt : ∀ d, T.formal? t.root = some d →
+    (casesAt : ∀ d, T.formal? t.root = some d → ¬ EmptyCapture b d →
       (d.writes ≠ [] ∧ formalValid T b t.root = true ∧ T.passedKept t.root = true) ∨
       (WholeCopy T b d t g ty ∧ ReferentThere σ b.store ty g) ∨
       (d.writes ≠ [] ∧ t.path ≠ [] ∧ ProjectedPaths T u b t g ty ∧ CaptureHolder T u b d)) :
@@ -123,7 +123,9 @@ theorem paths_from_target {σ : StateSetting} {T : State σ} {u : SValuation} {b
       intro other c base found
       obtain rfl := Option.some.inj (formal.symm.trans found)
       exact localPaths.2 c base
-    rcases casesAt d formal with ⟨writes, live, kept⟩ | ⟨⟨empty, copy⟩, there⟩ |
+    by_cases vacant : EmptyCapture b d
+    · exact empty_capture_paths laws cover rooted target ordinary formal vacant
+    rcases casesAt d formal vacant with ⟨writes, live, kept⟩ | ⟨⟨empty, copy⟩, there⟩ |
         ⟨writes, ne, projected, holder⟩
     · exact formal_from_target laws entry.1 cover al (entry.params laws cover) was
         target spots formal writes live kept ordinary
@@ -151,7 +153,7 @@ theorem edge_write_paths (covered : StepStaysCovered) (formed : AcceptedCodeForm
     (typed : (S.tyOf (S.canon ref)).bind (R.setting src).referent = some ty) :
     ReferentThere (R.setting src) a.store ty g ∧
     (S.holdersOf ref ≠ [] → ProjectedPaths S v a t g ty) ∧
-    ((∀ d, S.formal? t.root = some d →
+    ((∀ d, S.formal? t.root = some d → ¬ EmptyCapture a d →
         (d.writes ≠ [] ∧ formalValid S a t.root = true ∧ S.passedKept t.root = true) ∨ WholeCopy S a d t g ty ∨
         (d.writes ≠ [] ∧ t.path ≠ [] ∧ S.holdersOf ref ≠ [] ∧ CaptureHolder S v a d)) →
       (∀ x ∈ g.typedPlaces ty, ∃ u ∈ rootPlaces S a t.root,
@@ -174,8 +176,8 @@ theorem edge_write_paths (covered : StepStaysCovered) (formed : AcceptedCodeForm
   obtain ⟨target, spots⟩ := write_target h.laws entry.1 cover al valid resolves write.2 one content typed
   intro casesAt
   apply paths_from_target h.laws entry cover al was target spots ordinary write.1.2
-  intro d formal
-  rcases casesAt d formal with retained | whole | ⟨writes, ne, heldRef, holder⟩
+  intro d formal nonempty
+  rcases casesAt d formal nonempty with retained | whole | ⟨writes, ne, heldRef, holder⟩
   · exact .inl retained
   · exact .inr (.inl ⟨whole, there⟩)
   · exact .inr (.inr ⟨writes, ne, projected heldRef, holder⟩)

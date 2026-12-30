@@ -54,7 +54,7 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
     (typed : ((S.applyAll pre).tyOf ((S.applyAll pre).canon ref)).bind (R.setting src).referent = some ty) :
     let T := S.applyAll pre
     HasEntry T ∧ TypedAt T v a ∧ t.entriesLength = false ∧ ProjectedPaths T v a t g ty ∧
-      ((∀ d, T.formal? t.root = some d →
+      ((∀ d, T.formal? t.root = some d → ¬ EmptyCapture a d →
         (d.writes ≠ [] ∧ formalValid T a t.root = true ∧ T.passedKept t.root = true) ∨
         (WholeCopy T a d t g ty ∧ ((heldReferenceValid T a v ref = true ∧ T.holdersOf ref ≠ []) ∨
           T.canon ref ∈ madeAfter S [] pre)) ∨
@@ -97,8 +97,8 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
     rcases settled.places x hx with place | word
     · exact .inl (reached_mem place)
     · exact .inr ⟨word, settled.word x hx word⟩
-  · intro d formal
-    rcases casesAt d formal with retained | ⟨whole, source⟩ | ⟨writes, ne, holder⟩
+  · intro d formal nonempty
+    rcases casesAt d formal nonempty with retained | ⟨whole, source⟩ | ⟨writes, ne, holder⟩
     · exact .inl retained
     · have typedName : TypedName (S.applyAll pre) v a.store ((S.applyAll pre).canon ref) := by
         rcases source with ⟨valid, held⟩ | new
