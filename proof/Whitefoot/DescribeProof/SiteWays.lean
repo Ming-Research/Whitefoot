@@ -56,15 +56,13 @@ theorem find_index {α : Type} [BEq α] [LawfulBEq α] (x : α) : ∀ (l : List 
 /-! ## Transfers that make no act -/
 
 /-- The transfers of an edge whose acts have already been made. The log
-records each choice at the join that makes it. Header reads are separate. -/
+records each choice at its join and each local read at its invariant. -/
 inductive Onward (c : SrcCode σ) (derives : State σ → Obligation → Bool) :
     SPt → SPt → List EdgeEvent → Prop
   | here (p : SPt) : Onward c derives p p []
-  | invariant {log} (p q r : SPt) (inv : LocalInvariant) (site : String) (T : State σ) :
-      SymCode.into c q = .invariant p [] inv site → stateAt c derives q = some T → q.tag ≠ "" →
-      Onward c derives q r log → Onward c derives p r log
-  | read {log} (p q : SPt) (pos : SPos) :
-      Onward c derives p q log → Onward c derives p q (.read pos :: log)
+  | invariant {log} (p q r : SPt) (inv : LocalInvariant) (pos : SPos) (T : State σ) :
+      SymCode.into c q = .invariant p [] inv s!"invariant {pos}" → stateAt c derives q = some T → q.tag ≠ "" →
+      Onward c derives q r log → Onward c derives p r (.read pos :: log)
   | join {log} (p q r : SPt) (j : String) (fk : SPt) (ins : List (SPt × List (Act σ))) (i : Nat) (T : State σ) :
       SymCode.into c q = .join j fk ins → ins[i]? = some (p, []) → stateAt c derives q = some T → q.tag ≠ "" →
       Onward c derives q r log → Onward c derives p r (.choose j i :: log)
@@ -76,8 +74,7 @@ theorem Onward.trans {c : SrcCode σ} {derives : State σ → Obligation → Boo
     (h : Onward c derives p q xs) (h' : Onward c derives q r ys) : Onward c derives p r (xs ++ ys) := by
   induction h with
   | here _ => exact h'
-  | invariant _ _ _ inv site T into state tag _ ih => exact .invariant _ _ _ inv site T into state tag (ih h')
-  | read _ _ pos _ ih => exact .read _ _ pos (ih h')
+  | invariant _ _ _ inv pos T into state tag _ ih => exact .invariant _ _ _ inv pos T into state tag (ih h')
   | join _ _ _ j fk ins i T into slot state tag _ ih => exact .join _ _ _ j fk ins i T into slot state tag (ih h')
   | header _ _ _ e eacts h T into next state tag _ ih => exact .header _ _ _ e eacts h T into next state tag (ih h')
 
@@ -95,7 +92,8 @@ theorem pass_onward {c : SrcCode σ} {derives : State σ → Obligation → Bool
     ∀ (passed : List Passed) (p : SPt) (j : Nat) (pts : List (SPt × Into σ SPt)),
       (∀ x ∈ (passChain f inv base label (p, []) passed j pts).1,
         SymCode.into c x.1 = x.2 ∧ ∃ T, stateAt c derives x.1 = some T) →
-      ∃ p', (passChain f inv base label (p, []) passed j pts).2.1 = (p', []) ∧ Onward c derives p p' []
+      ∃ p', (passChain f inv base label (p, []) passed j pts).2.1 = (p', []) ∧ Onward c derives p p'
+        ((EdgeLayout.readPositions inv passed).map EdgeEvent.read)
   | [], p, _, _, _ => ⟨p, by simp only [passChain], .here p⟩
   | .header _ :: _, p, _, _, _ => ⟨p, by simp only [passChain], .here p⟩
   | .invariant ipos :: rest, p, j, pts, own => by
@@ -105,6 +103,7 @@ theorem pass_onward {c : SrcCode σ} {derives : State σ → Obligation → Bool
           passChain f inv base label (p, []) rest (j + 1) pts := by
         simp only [passChain, found]
       rw [step] at own ⊢
+      simp only [EdgeLayout.readPositions, found]
       exact pass_onward f inv base label rest p (j + 1) pts own
     | some i =>
       have step : passChain f inv base label (p, []) (.invariant ipos :: rest) j pts =
@@ -116,13 +115,14 @@ theorem pass_onward {c : SrcCode σ} {derives : State σ → Obligation → Bool
         ({ base with tag := s!"{label} invariant {j}" }, []) (j + 1)
         (pts ++ [({ base with tag := s!"{label} invariant {j}" }, .invariant p [] i s!"invariant {ipos}")])
       rw [step] at own ⊢
+      simp only [EdgeLayout.readPositions, found, List.map_cons]
       obtain ⟨into, T, state⟩ := own ({ base with tag := s!"{label} invariant {j}" },
         .invariant p [] i s!"invariant {ipos}") (by
           rw [list]
           exact List.mem_append_left _ (List.mem_append_right _ List.mem_cons_self))
       obtain ⟨p', last, on⟩ := pass_onward f inv base label rest { base with tag := s!"{label} invariant {j}" }
         (j + 1) _ own
-      exact ⟨p', last, .invariant _ _ _ _ _ T into state (invariant_tagged label j) on⟩
+      exact ⟨p', last, .invariant _ _ _ i ipos T into state (invariant_tagged label j) on⟩
 
 open EdgeLayout
 
@@ -176,12 +176,13 @@ private theorem reads_onward {c : SrcCode σ} {derives : State σ → Obligation
     rw [ordered.1] at tail
     have step : Onward c derives (readInput reads a).1 (output reads a.point)
         (events reads (fnStages prm sp src f) [a]) := by
-      obtain ⟨inv, site, ⟨row, log⟩ | ⟨p, j, fk, ins, n, join, slot, row, log⟩⟩ := read_path entry ha
+      obtain ⟨inv, site, _, rfl, ⟨row, _, log⟩ | ⟨p, j, fk, ins, n, join, slot, row, _, _, log⟩⟩ :=
+        read_path_full entry ha
       · have empty : (readInput reads a).2 = [] := none'
         rw [empty] at row
         obtain ⟨into, T, state⟩ := whole _ row
         rw [log]
-        exact .read _ _ _ (.invariant _ _ _ inv site T into state (tagged _ row) (.here _))
+        exact .invariant _ _ _ inv a.key.1.1 T into state (tagged _ row) (.here _)
       · obtain ⟨into, T, state⟩ := whole _ row
         obtain ⟨before, U, atJoin⟩ := whole _ join
         have atSlot : ins[n]? = some ((readInput reads a).1, []) := by
@@ -189,7 +190,7 @@ private theorem reads_onward {c : SrcCode σ} {derives : State σ → Obligation
           exact congrArg some (Prod.ext rfl none')
         rw [log]
         exact .join _ _ _ j fk ins n U before atSlot atJoin (tagged _ join)
-          (.read _ _ _ (.invariant _ _ _ inv site T into state (tagged _ row) (.here _)))
+          (.invariant _ _ _ inv a.key.1.1 T into state (tagged _ row) (.here _))
     simpa only [events, List.flatMap_cons, List.flatMap_nil, List.append_nil, nextInput, readInput] using
       step.trans tail
 
@@ -643,7 +644,10 @@ theorem edge_way (accepts : R.Accepts src) (reads : R.Reads src) {f : SourceFn} 
       rw [built]
       exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _
         (List.mem_flatMap.2 ⟨part, hp, hx⟩)))
-    obtain ⟨e0, _, _, rest, info, shape⟩ := headerPart_facts _ _ _ f settled found
+    obtain ⟨e0, he0, _, passes, rest, info, shape, _, _, _, suffix⟩ := headerPart_full found
+    have tail := shared_tail he he0 headed passes suffix
+    unfold afterPositions at itinerary
+    rw [(chain_slots f ((R.stateParams src).localInvariant f) e).2.2, tail] at itinerary
     obtain ⟨new, list, keys, _⟩ := passChain_facts (σ := R.setting src) f ((R.stateParams src).localInvariant f)
       { fn := f.name, pos := q, tag := "header" } "header" rest
       ({ fn := f.name, pos := q, tag := "header" }, []) 0 []
@@ -706,9 +710,12 @@ theorem edge_way (accepts : R.Accepts src) (reads : R.Reads src) {f : SourceFn} 
     simp only [noChoice, Option.toList_none, List.map_nil, List.append_nil] at itinerary
     have path := on.trans (.header _ _ _ _ _ _ T head nextIn headState
       (show "header" ≠ "" by decide) on')
-    rw [List.append_nil] at path
-    exact ⟨stated, p'', log, path, .inl ⟨here.trans step, itinerary⟩⟩
+    exact ⟨stated, p'', _, path, .inl ⟨here.trans step, itinerary⟩⟩
   · have headed := (alike_header he he' dst).trans headed
+    have noHeader := (chain_facts f ((R.stateParams src).localInvariant f) e).2.2.1
+    rw [headed, Option.map_eq_none_iff] at noHeader
+    simp only [noHeader, afterPositions, Option.map_none, Option.getD_none, readPositions, List.map_nil,
+      List.append_nil] at itinerary
     have into : i = r.1.2 := (congrArg Prod.snd eq).symm
     refine ⟨stated, p', log, on, ?_⟩
     rcases edge_joined reads hf he headed notFirst entry is with

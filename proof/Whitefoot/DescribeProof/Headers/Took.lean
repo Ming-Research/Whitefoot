@@ -388,7 +388,7 @@ theorem Past.visit (reads : R.Reads src) (hg : g ∈ (R.source src).fns)
     rw [empty, tagClass_empty] at k
     omega
   have ha := visit_mem he visit
-  obtain ⟨_, _, ⟨row, log⟩ | ⟨p, j, fk, ins, n, join, at', row, reps, log⟩⟩ := read_path_full entry ha
+  obtain ⟨_, _, _, _, ⟨row, _, log⟩ | ⟨p, j, fk, ins, n, join, at', row, reps, _, log⟩⟩ := read_path_full entry ha
   · have into := rows_into reads hg row
     dsimp only [readInput] at into
     have earlier := path.read (tagged _ row) into
@@ -528,7 +528,7 @@ theorem Past.headed (reads : R.Reads src) (hg : g ∈ (R.source src).fns)
       cases h
     simp [ne]
   unfold edgeLog
-  rw [none_]
+  rw [edgeValuation_reads, none_]
   simpa only [Option.toList_none, List.map_nil, List.append_nil] using Past.edge reads hg hu left path
 
 theorem Ended.header (reads : R.Reads src) (hg : g ∈ (R.source src).fns) {d : SourcePt}
@@ -634,7 +634,7 @@ theorem Ended.terminal (reads : R.Reads src) (hg : g ∈ (R.source src).fns) {d 
     refine .inr ⟨u.src, edgeLog prm sp source g u, left, by rw [← dest]; exact edge_itinerary reads hg hu,
       ?_⟩
     unfold edgeLog
-    rw [dest, ← endAt, finalChoice_eq _ _ _ g found mem p, took, prefixTaken]
+    rw [edgeValuation_reads, dest, ← endAt, finalChoice_eq _ _ _ g found mem p, took, prefixTaken]
     unfold edgeValuation
     rw [List.foldl_append]
   rcases joined_join found with ⟨none_, p, acts, step⟩ | ⟨j, fk, es, join, named⟩

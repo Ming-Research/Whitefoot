@@ -36,23 +36,30 @@ inductive SlotOrder (last : SPt × List (Act σ)) : SPt → Bool → List (ReadS
       s.2.1.1 = p → (later = true → LeavesOnly s.2.1.2) → SlotOrder last s.1 true ss →
       SlotOrder last p later (s :: ss)
 
+/-- Keep the parsed invariant and the exact source label together. -/
+inductive SlotsAt (inv : SPos → Option LocalInvariant) : List SPos → List (ReadSlot σ) → Prop
+  | nil : SlotsAt inv [] []
+  | cons {pos ps v input i ss} : inv pos = some i → SlotsAt inv ps ss →
+      SlotsAt inv (pos :: ps) ((v, input, i, s!"invariant {pos}") :: ss)
+
 theorem pass_slots (f : SourceFn) (inv : SPos → Option LocalInvariant) (base : SPt) (label : String) :
     ∀ (passed : List Passed) (start : SPt × List (Act σ)) (j : Nat) (pts : List (SPt × Into σ SPt))
       (later : Bool), (later = true → LeavesOnly start.2) →
       let walk := passChain f inv base label start passed j pts
       ∃ slots, walk.1.filterMap readSlot = pts.filterMap readSlot ++ slots ∧
-        SlotOrder walk.2.1 start.1 later slots := by
+        SlotOrder walk.2.1 start.1 later slots ∧ SlotsAt inv (readPositions inv passed) slots ∧
+        (walk.2.2.map Prod.snd).getD [] = headerTail passed := by
   intro passed
   induction passed with
   | nil =>
     intro start j pts later only
-    exact ⟨[], (List.append_nil _).symm, .stop _ _ rfl only⟩
+    exact ⟨[], (List.append_nil _).symm, .stop _ _ rfl only, .nil, rfl⟩
   | cons a rest ih =>
     intro start j pts later only
     cases a with
-    | header q => exact ⟨[], (List.append_nil _).symm, .stop _ _ rfl only⟩
+    | header q => exact ⟨[], (List.append_nil _).symm, .stop _ _ rfl only, .nil, rfl⟩
     | invariant pos =>
-      rw [passChain]
+      rw [passChain, readPositions, headerTail]
       cases found : inv pos with
       | none => exact ih start (j+1) pts later only
       | some i =>
@@ -72,15 +79,17 @@ theorem pass_slots (f : SourceFn) (inv : SPos → Option LocalInvariant) (base :
           unfold parts
           rw [List.partition_eq_filter_filter]
           exact fun eq a ha => only eq a (List.mem_filter.mp ha).1
-        obtain ⟨ss, shape, order⟩ := ih (v, parts.1) (j+1) (pts ++ [row]) true (fun _ => deferred)
-        refine ⟨(v, (start.1, parts.2), i, s!"invariant {pos}") :: ss, ?_, .more _ _ _ _ rfl now order⟩
+        obtain ⟨ss, shape, order, aligned, tail⟩ := ih (v, parts.1) (j+1) (pts ++ [row]) true (fun _ => deferred)
+        refine ⟨(v, (start.1, parts.2), i, s!"invariant {pos}") :: ss, ?_, .more _ _ _ _ rfl now order, .cons found aligned, tail⟩
         rw [List.filterMap_append, List.append_assoc] at shape
         exact shape
 
 theorem chain_slots (f : SourceFn) (inv : SPos → Option LocalInvariant) (e : SymEdge σ) :
     let c := chainOf f inv e
     SlotOrder c.2.2.1 (if e.call.isSome then e.callPoint else SPt.of e.src) false
-      (c.2.1.filterMap readSlot) := by
+      (c.2.1.filterMap readSlot) ∧
+    SlotsAt inv (readPositions inv e.passed) (c.2.1.filterMap readSlot) ∧
+    (c.2.2.2.map Prod.snd).getD [] = headerTail e.passed := by
   unfold chainOf
   cases e.call with
   | none =>
@@ -151,7 +160,7 @@ theorem edge_order (f : SourceFn) (inv : SPos → Option LocalInvariant) (e : Sy
       (nextInput c.2.2.1 (occurrences inv c)).1 =
         (if e.call.isSome then e.callPoint else SPt.of e.src) := by
   intro c
-  apply planned_order c.1 c.2.2.1 (chain_slots f inv e)
+  apply planned_order c.1 c.2.2.1 (chain_slots f inv e).1
   unfold c chainOf
   cases e.call with
   | none => simpa using walk_count f inv (SPt.of e.src) s!"edge {e.k}" e.passed (SPt.of e.src, e.acts) 0 []

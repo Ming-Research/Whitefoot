@@ -600,6 +600,11 @@ def readPositions (inv : SPos → Option LocalInvariant) : List Passed → List 
     | none => readPositions inv rest
     | some _ => pos :: readPositions inv rest
 
+/-- A header changes the state, but its body reads make no further
+choices. Keep them on the same machine transition. -/
+def afterPositions (inv : SPos → Option LocalInvariant) (hdr : Option (SPos × List Passed)) :=
+  readPositions inv ((hdr.map Prod.snd).getD [])
+
 abbrev ReadSlot (σ : StateSetting) := SPt × (SPt × List (Act σ)) × LocalInvariant × String
 
 def exits (acts : List (Act σ)) : List String :=
@@ -811,7 +816,8 @@ def buildFn {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (s
       let final := joinOf e last.1
       let a : Arrive σ := { e.arrive final with
         reads := EdgeLayout.readSites stages edge
-        events := EdgeLayout.events reads stages edge ++ final.toList.map fun (j, i) => .choose j i }
+        events := EdgeLayout.events reads stages edge ++ (final.toList.map fun (j, i) => .choose j i) ++
+          (EdgeLayout.afterPositions inv hdr).map EdgeEvent.read }
       ((e.src, e.dst), a.withHeader last (separationSteps sp f (hdr.map (·.1))) hr)
     let grouped := (arrives.map (·.1)).eraseDups.map fun key => (key, (arrives.filter (·.1 == key)).map (·.2))
     let exits := (ending.filter fun e => live.contains e.src).filterMap SymEdge.exitPoints

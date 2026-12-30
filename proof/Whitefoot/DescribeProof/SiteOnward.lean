@@ -40,6 +40,14 @@ def edgeValuation (before : String → Option Nat) (events : List EdgeEvent) : S
     | .choose j i => fun x => if x == j then some i else t x
     | .read _ => t) before
 
+theorem edgeValuation_reads (before : String → Option Nat) (xs : List EdgeEvent) (ps : List SPos) :
+    edgeValuation before (xs ++ ps.map EdgeEvent.read) = edgeValuation before xs := by
+  unfold edgeValuation
+  rw [List.foldl_append]
+  induction ps with
+  | nil => rfl
+  | cons _ _ ih => exact ih
+
 /-- Transfers that make no act, and a last one that makes none, are the way of
 a step, at whose end the versions follow the store. -/
 theorem onward_way (laws : StateLaws (R.setting src))
@@ -61,16 +69,14 @@ theorem onward_way (laws : StateLaws (R.setting src))
     obtain ⟨out, goes⟩ := last st inputs at_
     exact ⟨out, .last _ _ _ _ _ _ (goes.transfer at_ (.nil st a inputs)) ends,
       versions_step laws formed wf (parts _ _) at_ goes fun v given cover => follow st at_ v given cover⟩
-  | invariant p x r inv site T into state tag _ ih =>
+  | invariant p x r inv pos T into state tag _ ih =>
     intro last inputs ⟨st, at_⟩ follow
     have goes : Arriving (R.symbolic src) (R.derives src) p [] st a inputs x a
-        (FromInput (st.applyAll []) a inputs) := .invariant inv site into
+        (FromInput (st.applyAll []) a inputs) := .invariant inv s!"invariant {pos}" into
     have followed := versions_step laws formed wf (parts _ _) at_ goes
       fun v given cover => follow st at_ v given cover
     obtain ⟨to_, way, follows⟩ := ih valid last _ ⟨T, state⟩ followed
     exact ⟨to_, .more _ _ _ _ _ _ _ _ _ (goes.transfer at_ (.nil st a inputs)) (valid x _) tag way, follows⟩
-  | read _ _ _ _ ih =>
-    exact ih valid
   | join p x r j fk ins i T into slot state tag _ ih =>
     intro last inputs ⟨st, at_⟩ follow
     let b := { a with took := fun y => if y == j then some i else a.took y }

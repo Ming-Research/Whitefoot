@@ -207,7 +207,8 @@ theorem headerPart_full {q : SPos} {part : HeaderPart σ} (h : fnHeaderPart prm 
         part.2.1.1 = headerPt f q ∧
         (∀ x ∈ part.2.1.2, ∃ e ∈ liveEdges prm sp src f, entersOwn e q = false ∧ headerOf e.passed = some q ∧
           x = (chainOf f (sp.localInvariant f) e).2.2.1) ∧
-        part.2.2.1 = (q, info, (chainOf f (sp.localInvariant f) e0).2.2.1) := by
+        part.2.2.1 = (q, info, (chainOf f (sp.localInvariant f) e0).2.2.1) ∧
+        (chainOf f (sp.localInvariant f) e0).2.2.2.map Prod.snd = some rest := by
   unfold fnHeaderPart headerPartOf at h
   dsimp only at h
   split at h
@@ -231,7 +232,7 @@ theorem headerPart_full {q : SPos} {part : HeaderPart σ} (h : fnHeaderPart prm 
       simp only [Option.bind_eq_bind, Option.bind_some, Option.some.injEq] at h
       subst h
       rw [shape]
-      refine ⟨_, rfl, rfl, fun x hx => ?_, rfl⟩
+      refine ⟨_, rfl, rfl, fun x hx => ?_, rfl, rfl⟩
       obtain ⟨c, hc, rfl⟩ := List.mem_map.1 hx
       obtain ⟨hc, passes⟩ := List.mem_filter.1 hc
       obtain ⟨e, he', rfl⟩ := List.mem_map.1 hc
@@ -258,7 +259,7 @@ theorem headerPart_whole {q : SPos} {part : HeaderPart σ} (h : fnHeaderPart prm
         (∀ x ∈ part.2.1.2, ∃ e ∈ liveEdges prm sp src f, headerOf e.passed = some q ∧
           x = (chainOf f (sp.localInvariant f) e).2.2.1) ∧
         part.2.2.1 = (q, info, (chainOf f (sp.localInvariant f) e0).2.2.1) := by
-  obtain ⟨e0, he0, _, passes, rest, info, shape, at', inputs, record⟩ := headerPart_full h
+  obtain ⟨e0, he0, _, passes, rest, info, shape, at', inputs, record, _⟩ := headerPart_full h
   exact ⟨e0, he0, passes, rest, info, shape, at', fun x hx =>
     have ⟨e, he, _, input⟩ := inputs x hx
     ⟨e, he, input⟩, record⟩

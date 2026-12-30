@@ -7,6 +7,48 @@ namespace Kernel.DescribeProof.Formed
 open EdgeLayout
 variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {f : SourceFn}
 
+theorem visit_positions (sp : SourceStateParams σ) (f : SourceFn) (e : SymEdge σ) :
+    (visits sp f e).map (·.key.1.1) = readPositions (sp.localInvariant f) e.passed ∧
+    ∀ a ∈ visits sp f e, sp.localInvariant f a.key.1.1 = some a.inv ∧
+      a.site = s!"invariant {a.key.1.1}" := by
+  have plan : ∀ (u : SymEdge σ) (last : SPt × List (Act σ)) ps ss,
+      SlotsAt (sp.localInvariant f) ps ss →
+      (plannedReads u last ps ss).map (·.key.1.1) = ps ∧
+      ∀ a ∈ plannedReads u last ps ss, sp.localInvariant f a.key.1.1 = some a.inv ∧
+        a.site = s!"invariant {a.key.1.1}" := by
+    intro u last ps ss aligned
+    induction aligned with
+    | nil => exact ⟨rfl, by intro a h; cases h⟩
+    | @cons pos ps v input i ss found _ ih =>
+      let a : EdgeLayout.Occurrence σ := ⟨u.src,
+        ((pos, ps, ss.map (fun s => exits s.2.1.2) ++ [exits last.2]), u.dst), v, input, i, s!"invariant {pos}"⟩
+      have step : plannedReads u last (pos :: ps) ((v, input, i, s!"invariant {pos}") :: ss) =
+          a :: plannedReads u last ps ss := rfl
+      rw [step]
+      refine ⟨congrArg (List.cons pos) ih.1, ?_⟩
+      intro b hb
+      rcases List.mem_cons.mp hb with rfl | tail
+      · exact ⟨found, rfl⟩
+      · exact ih.2 b tail
+  unfold visits occurrences
+  rw [chainOf_edge]
+  exact plan e (chainOf f (sp.localInvariant f) e).2.2.1 _ _ (chain_slots f (sp.localInvariant f) e).2.1
+
+/-- Both ways of entering the header resume with the very same statements. -/
+theorem shared_tail {e u : SymEdge σ} (he : e ∈ liveEdges prm sp src f)
+    (hu : u ∈ liveEdges prm sp src f) {q : SPos} (h : headerOf e.passed = some q)
+    (k : headerOf u.passed = some q) {rest}
+    (suffix : (chainOf f (sp.localInvariant f) u).2.2.2.map Prod.snd = some rest) :
+    headerTail e.passed = rest := by
+  have same := header_dst he hu h k
+  have left : headerTail e.passed = bodyStart f.body q e.dst.phase :=
+    (live_arrives _ _ _ f e he).1.suffix q h
+  have right : headerTail u.passed = bodyStart f.body q u.dst.phase :=
+    (live_arrives _ _ _ f u hu).1.suffix q k
+  have eq := (chain_slots f (sp.localInvariant f) u).2.2
+  rw [suffix, Option.getD_some] at eq
+  rw [left, same, ← right, eq]
+
 /-- The remaining positions strictly shorten along a walk, so a
 single edge cannot contribute two occurrences at the same stage. -/
 private theorem planned_keys (e : SymEdge σ) (last : SPt × List (Act σ)) :
@@ -182,12 +224,16 @@ theorem read_path_full {sig : EntrySig σ} (entry : sp.entry f = some sig)
     let input := readInput rs a
     let rows := fnPointsOnEdges prm sp src f
     let log := events rs (fnStages prm sp src f) [a]
-    ∃ inv site,
-      ((out, Into.invariant input.1 input.2 inv site) ∈ rows ∧ log = [.read a.key.1.1]) ∨
+    ∃ inv site, sp.localInvariant f a.key.1.1 = some inv ∧ site = s!"invariant {a.key.1.1}" ∧
+      (((out, Into.invariant input.1 input.2 inv site) ∈ rows ∧
+        readSites (fnStages prm sp src f) [a] =
+          [{ input, clauses := [.rel inv.rel], steps := inv.certificate.getD [] }] ∧ log = [.read a.key.1.1]) ∨
       ∃ p j fk ins, ∃ n : Nat, (p, Into.join j fk ins) ∈ rows ∧ ins[n]? = some input ∧
         (out, Into.invariant p [] inv site) ∈ rows ∧
         ins = (representatives rs (rs.filter (·.key == a.key))).map (readInput rs) ∧
-        log = [.choose j n, .read a.key.1.1] := by
+        readSites (fnStages prm sp src f) [a] =
+          [{ input := (p, []), clauses := [.rel inv.rel], steps := inv.certificate.getD [] }] ∧
+        log = [.choose j n, .read a.key.1.1]) := by
   intro rs out input rows log
   obtain ⟨n, idx, slot⟩ := representative_slot entry ha
   have mem := List.mem_of_getElem? slot
@@ -217,16 +263,23 @@ theorem read_path_full {sig : EntrySig σ} (entry : sp.entry f = some sig)
     rw [point]
     rw [group] at idx mem
     simp only [group, List.head?_cons, Option.bind_eq_bind, Option.bind_some] at made
-    refine ⟨r.inv, r.site, ?_⟩
+    have hr : r ∈ rs.filter (·.key == a.key) := by rw [group]; exact List.mem_cons_self
+    obtain ⟨member, key⟩ := List.mem_filter.mp hr
+    obtain ⟨e, _, visit⟩ := visit_origin (prm := prm) (src := src) (sp := sp) (f := f) member
+    have origin := (visit_positions sp f e).2 r visit
+    rw [beq_iff_eq.mp key] at origin
+    refine ⟨r.inv, r.site, origin.1, origin.2, ?_⟩
     split at made
     · cases made
     · rename_i one
       rw [one] at mem
       have eq := List.mem_singleton.mp mem
       cases made
-      refine .inl ⟨?_, ?_⟩
+      refine .inl ⟨?_, ?_, ?_⟩
       · rw [eq]
         exact listed _ List.mem_cons_self
+      · rw [eq]
+        simp [readSites, lookup, localReads]
       · simp [log, events, lookup]
     · cases fork : forkOf prm src f ((r :: rest).map (·.source)) with
       | none => rw [fork] at made; cases made
@@ -238,11 +291,12 @@ theorem read_path_full {sig : EntrySig σ} (entry : sp.entry f = some sig)
           simp only [Option.bind_some, List.getElem?_cons_succ, List.getElem?_cons_zero] at made
           cases made
           refine .inr ⟨b.point, _, fk, _, n, listed _ List.mem_cons_self, ?_,
-            listed _ (List.mem_cons_of_mem _ List.mem_cons_self), ?_, ?_⟩
+            listed _ (List.mem_cons_of_mem _ List.mem_cons_self), ?_, ?_, ?_⟩
           · change (representatives rs (rs.filter (·.key == a.key)) |>.map (readInput rs))[n]? = some input at slot
             rw [group] at slot
             exact slot
           · rfl
+          · simp [readSites, lookup, localReads]
           · simp [log, events, lookup, idx]
 
 theorem read_path {sig : EntrySig σ} (entry : sp.entry f = some sig)
@@ -256,8 +310,8 @@ theorem read_path {sig : EntrySig σ} (entry : sp.entry f = some sig)
       ((out, Into.invariant input.1 input.2 inv site) ∈ rows ∧ log = [.read a.key.1.1]) ∨
       ∃ p j fk ins, ∃ n : Nat, (p, Into.join j fk ins) ∈ rows ∧ ins[n]? = some input ∧
         (out, Into.invariant p [] inv site) ∈ rows ∧ log = [.choose j n, .read a.key.1.1] := by
-  obtain ⟨inv, site, direct | ⟨p, j, fk, ins, n, row, slot, read, _, log⟩⟩ := read_path_full entry ha
-  · exact ⟨inv, site, .inl direct⟩
+  obtain ⟨inv, site, _, _, ⟨row, _, log⟩ | ⟨p, j, fk, ins, n, row, slot, read, _, _, log⟩⟩ := read_path_full entry ha
+  · exact ⟨inv, site, .inl ⟨row, log⟩⟩
   · exact ⟨inv, site, .inr ⟨p, j, fk, ins, n, row, slot, read, log⟩⟩
 
 /-- Any visitor to a stage supplies the corresponding input, including
@@ -403,7 +457,8 @@ def chainArrival (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f
   Arrive.withHeader { c.1.arrive join with
       reads := EdgeLayout.readSites stages edge
       events := EdgeLayout.events (fnReads prm sp src f) stages edge ++
-        join.toList.map fun (j, i) => .choose j i }
+        (join.toList.map fun (j, i) => .choose j i) ++
+        (afterPositions (sp.localInvariant f) c.2.2.2).map EdgeEvent.read }
     c.2.2.1 (separationSteps sp f (c.2.2.2.map (·.1)))
     (c.2.2.2.bind fun x => (fnHeaders prm sp src f settled).lookup x.1)
 
@@ -431,7 +486,8 @@ private theorem one_at {α β : Type} [BEq α] [LawfulBEq α] {l : List (α × �
 
 def edgeLog (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (e : SymEdge σ) :=
   events (fnReads prm sp src f) (fnStages prm sp src f) (visits sp f e) ++
-    (finalChoice prm sp src f e.dst (edgeEnd prm sp src f e).1).toList.map fun (j, i) => EdgeEvent.choose j i
+    ((finalChoice prm sp src f e.dst (edgeEnd prm sp src f e).1).toList.map fun (j, i) => EdgeEvent.choose j i) ++
+    (afterPositions (sp.localInvariant f) (chainOf f (sp.localInvariant f) e).2.2.2).map EdgeEvent.read
 
 theorem arrival_log {settled : List (SPt × HeaderInfo)} {sig : EntrySig σ} (entry : sp.entry f = some sig)
     {key as} (listed : (key, as) ∈ (buildFn prm sp src f settled).arrivals) :

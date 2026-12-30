@@ -510,7 +510,7 @@ theorem header_site {sig : EntrySig σ} (entry : sp.entry f = some sig) {y p : S
       HeaderAt prm sp src f settled
         { input := (p, acts), clauses := h.stated, steps := separationSteps sp f (some y.pos) } h (p, acts) d := by
   obtain ⟨q, part, hq, found, rfl, rfl, rfl, rfl⟩ := header_part entry mem
-  obtain ⟨e0, he0, enters, passes, _, info, _, _, _, own⟩ := headerPart_full found
+  obtain ⟨e0, he0, enters, passes, _, info, _, _, _, own, _⟩ := headerPart_full found
   have site := passed_site entry hq found he0 passes
   have raw := own_end he0 enters passes
   have plain : tagClass (SPt.of e0.src).tag = 0 := by
