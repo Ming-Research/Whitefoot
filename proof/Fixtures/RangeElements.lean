@@ -288,6 +288,11 @@ private def walked (fn selection : String) : Option (Except String Place) := do
 #guard match walked "pick" picked with
   | some (.ok p) => p == (Place.binding ([], 0) "storage").below (Layout.slotPath 1 ++ [0] ++ Layout.slotPath 1)
   | _ => false
+-- Index one exists in rows but not in its one-element run. Stop before
+-- the field or its second range can be used.
+#guard match walked "pick" "rows^[1_u64..2_u64][1_u64].cells[1_u64..3_u64][0_u64]" with
+  | some (.error reason) => reason == "a subscript past the elements of a range reference"
+  | _ => false
 #guard match walked "pick" (innerBase ++ "[1_u64..3_u64][2_u64]") with
   | some (.error reason) => reason == "a subscript past the elements of a range reference"
   | _ => false

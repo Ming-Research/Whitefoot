@@ -186,6 +186,40 @@ fn named_ranges_separated_by_an_element() {
     assert_accepts(source.as_bytes());
 }
 
+/// [OP-4] The first relative subscript already fails, before the second
+/// borrow. Both indices fit the original storage.
+#[test]
+fn relative_index_past_the_first_range() {
+    let source = row_selection("return rows^[1_u64..2_u64][1_u64].cells[1_u64..3_u64][0_u64];");
+    assert_rule_kind(source.as_bytes(), SemanticRule::Op4, |kind| {
+        matches!(kind, SemanticIssueKind::UnprovedObligation { .. })
+    });
+}
+
+/// [REF-4, OP-4] The named re-slice starts at element one and has two
+/// elements. Its upper bound is relative to the first run.
+#[test]
+fn named_reslice_element_bounds() {
+    let source = |index: &str| {
+        format!(
+            "fn pick(v: &Array<u64, 3>) -> result: u64 reads(v) {{
+  let first = &v^[0_u64..3_u64];
+  let second = &first^[1_u64..3_u64];
+  return second^[{index}];
+}}
+
+fn main() -> status: std::process::ExitStatus pure {{
+  return std::process::exit_status(code: 0_u8);
+}}
+"
+        )
+    };
+    assert_accepts(source("0_u64").as_bytes());
+    assert_rule_kind(source("2_u64").as_bytes(), SemanticRule::Op4, |kind| {
+        matches!(kind, SemanticIssueKind::UnprovedObligation { .. })
+    });
+}
+
 /// [REF-4] The field holds three integers. The second range cannot end at four.
 #[test]
 fn second_range_past_the_selected_field() {
