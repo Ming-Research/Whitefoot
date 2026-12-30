@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.PassedCapture
 import Whitefoot.DescribeProof.HeldReferences.ArgumentsHeld
 import Whitefoot.DescribeProof.HostParts
 import Whitefoot.DescribeProof.HostStore
@@ -8,6 +9,39 @@ import Whitefoot.DescribeProof.EntryArguments
 namespace Kernel.DescribeProof.HostCalls
 
 open StateProof StateProof.CallWrites
+
+/-- Index the actual operand list by the declaration, including
+read-only references and ranges that selected no slots. -/
+theorem host_captures {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
+    {env : Env} {start : EntryStart} {received : start.Formed}
+    (h : StaticPremises w permits src env start received)
+    {sig : EntrySig (R.setting src)} {args : List Owned} {writes : List Place}
+    {params : List (RootEntry (R.setting src).toRelSetting)} {targets : List (Place × (R.setting src).Ty)}
+    {st : State (R.setting src)} {info : CallInfo (R.setting src)} {v : SValuation} {store : Store}
+    (passed : HostPassed (R.setting src) sig args writes params targets)
+    (ret : ReturnArgs (R.setting src) st info v params)
+    (located : ∀ (i : Nat) x ty (u : Held) rty, sig.params[i]? = some (x, ty, true) → (params.map (·.held))[i]? = some u →
+      (R.setting src).referent ty = some rty → ∃ rt t, R.ownType src rty = some t ∧
+        ReferenceAt (R.cells src) store rt t u ∧ (u.base.isNone || ((R.cells src).rangeElem? t).isSome) = true ∧
+        ∀ b, u.base = some b → ((R.setting src).entryElement rty).isSome = b.keyed) :
+    EntryArguments.Captures sig store params := by
+  intro x ty mem rty refers
+  rw [← passed.1] at mem
+  obtain ⟨e, he, eq⟩ := List.mem_map.mp mem
+  obtain rfl : e.name = x := congrArg Prod.fst eq
+  obtain rfl : e.ty = ty := congrArg (fun a => a.2.1) eq
+  obtain ⟨i, at_⟩ := List.getElem?_of_mem he
+  have param : sig.params[i]? = some (e.name, e.ty, true) := by
+    rw [← passed.1, List.getElem?_map, at_, Option.map_some]
+    exact congrArg some eq
+  obtain ⟨rt, t, own, ref, kind, keyed⟩ := located i e.name e.ty e.held rty param
+    (by rw [List.getElem?_map, at_, Option.map_some]) refers
+  obtain ⟨q, cap⟩ := passed_capture h own ref kind (passed.2.1 e he) keyed
+  obtain ⟨y, sel⟩ : ∃ y, e.held.sel? = some y := by
+    cases held : e.held with
+    | owned => rw [held] at ref; cases ref
+    | ref | range => exact ⟨_, rfl⟩
+  exact ⟨e, y, q, FormsProof.lookup_named (List.nodup_cons.mp ret.2.1).2 he, rfl, cap, sel⟩
 
 /-- Even when moving an argument empties a binding, the host row
 leaves every reference argument live at the argument arrival. -/
