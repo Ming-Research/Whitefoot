@@ -269,7 +269,7 @@ theorem created {w : Witness R} (accepts : R.Accepts src) (reads : R.Reads src)
   have maps := agree f hf e he has rd fuel written a argued p node
   obtain ⟨_, _, _, _, _, nm, made, prefixEq, value⟩ := (argued.edges e own).acts
   cases obj.symm.trans made
-  obtain ⟨tree, reading⟩ := argued.reads
+  obtain ⟨tree, reading, _⟩ := argued.reads
   have typed := argued.typed
   obtain ⟨ak, rfl⟩ := node_of argued.atom (by decide)
   have gives : exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel nm
