@@ -328,7 +328,9 @@ theorem selected_after (fit : Fit s) (hk : p.kids = .node "pbase" [.leaf x] :: (
   show (placeParts f q run.base).bind _ = _
   rw [base, parts, Option.bind_some]
   show (if (p.kids.drop (Tree.node p.prod (.node "pbase" [.leaf x] :: (above ++ [s]))).kids.length).any
-      selectsMany = true then none
+      selectsMany = true then laterRunTy sp pageTy f q
+        (.node p.prod (.node "pbase" [.leaf x] :: (above ++ [s])))
+        (p.kids.drop (Tree.node p.prod (.node "pbase" [.leaf x] :: (above ++ [s]))).kids.length)
     else (wildPath (p.kids.drop (Tree.node p.prod (.node "pbase" [.leaf x] :: (above ++ [s]))).kids.length)).bind
       fun path => some (reachedTy pageTy
         (sp.exprTy f q (borrowOf (.node p.prod (.node "pbase" [.leaf x] :: (above ++ [s]))))) true path)) = _

@@ -260,6 +260,25 @@ subscript of the run it forms selects one of the elements the run is of
 def wildPath (steps : List Tree) : Option SPath :=
   (steps.filter fun s => !hasNode s.kids "range_tail").mapM wildStep
 
+/-- After a range, only an element subscript resumes the ordinary place
+walk (`withElement`). A terminal re-slice is handled by the borrow itself. -/
+def runElementStep (s : Tree) : Bool :=
+  match s.kids with
+  | .leaf o :: a :: tail => o.text == "[" && a.prod == "atom" && !hasNode tail "range_tail"
+  | _ => false
+
+/-- Split a continuation at its last range. Each intervening run must
+start its continuation with a relative subscript. The last run may end
+the place, as when the place is itself a base to be typed. -/
+def laterRun? (formed : Tree) (rest : List Tree) : Option (Tree × List Tree) := do
+  let i ← ((List.range rest.length).reverse.find? fun i =>
+    rest[i]?.any fun step => hasNode step.kids "range_tail")
+  guard (rest.head?.any runElementStep)
+  guard ((List.range i).all fun j =>
+    !(rest[j]?.any fun step => hasNode step.kids "range_tail") || rest[j + 1]?.any runElementStep)
+  let last := Tree.node formed.prod (formed.kids ++ rest.take (i + 1))
+  return (last, rest.drop (i + 1))
+
 /-- The expression that borrows a place: the source's types give its type, a
 reference to the place or to the run of elements it ends in. -/
 def borrowOf (p : Tree) : Tree := .node "expr" [.node "atom" [.node "borrow_expr" [wordLeaf "&", p]]]

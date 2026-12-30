@@ -290,21 +290,27 @@ def startTy (base : Option σ.Ty) (held : Bool) : Option σ.Ty := if held then b
 def reachedTy (pageTy : σ.Ty → Option σ.Ty) (base : Option σ.Ty) (held : Bool) (path : SPath) : Option σ.Ty :=
   (startTy base held).bind fun t => reachedPath pageTy t path
 
-/-- The type of a place with a range step: what the steps after its first one
-reach from the run that step forms, the referent of the run's borrow [OP-4,
-REF-4], and the run itself where the place ends there, as the base of a second
-run does. `typedTrees` lists the borrow, and `TypesRead.runs` ties its
-elements to those of the place the run is taken of. It is none by the place's
-form where the run's base is no place `placeParts` reads, or a later step is a
-second range or of no known form: `placeActs` gives such a place no acts, and
-a borrow that ends in a second range is a run, typed as one. -/
+/-- Each intermediate base is listed as a place in `typedTrees`, so it
+has its own equation. The final suffix starts from the last run's referent.
+`TypesRead.runs` ties each run to the elements of its own base [OP-4, REF-4]. -/
+def laterRunTy (sp : SourceStateParams σ) (pageTy : σ.Ty → Option σ.Ty) (f : SourceFn) (pos : SPos)
+    (formed : Tree) (rest : List Tree) : Option (Option σ.Ty) := do
+  let (last, tail) ← laterRun? formed rest
+  let _ ← runBorrow? last
+  if tail.any selectsMany then none
+  else
+    let path ← wildPath tail
+    return reachedTy pageTy (sp.exprTy f pos (borrowOf last)) true path
+
+/-- Read the first run from an ordinary place, then continue from its
+borrow, or from a later run below a selected element. -/
 def afterRunTy (sp : SourceStateParams σ) (pageTy : σ.Ty → Option σ.Ty) (f : SourceFn) (pos : SPos) (p : Tree) :
     Option (Option σ.Ty) := do
   let formed ← runWithin? p
   let run ← runBorrow? formed
   let _ ← placeParts f pos run.base
   let rest := p.kids.drop formed.kids.length
-  if rest.any selectsMany then none
+  if rest.any selectsMany then laterRunTy sp pageTy f pos formed rest
   else
     let path ← wildPath rest
     return reachedTy pageTy (sp.exprTy f pos (borrowOf formed)) true path
