@@ -145,7 +145,7 @@ theorem stuck_entry {R : Reader} {permits : HostPermits} {src : SourceProgram} {
     ¬ R.TrustedBase permits src env input := by
   intro base
   exact (base.definitions m m s s st st f f fn sig ty written running entry mark
-    (.refl m) running rfl mark decl meets).1 whyUnlinked stuck
+    (.refl m) running (Invocation.refl running) mark decl meets).1 whyUnlinked stuck
 
 private def walk {C P : Type} [Code C P] (c : C) (env : Env) (start : Machine P) :
     Nat → { m : Machine P // Reaches c env start m } → List { m : Machine P // Reaches c env start m }

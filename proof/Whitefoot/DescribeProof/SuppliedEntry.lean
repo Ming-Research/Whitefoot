@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.OrdinaryFrames
 import Whitefoot.CallProof.RowSources
 import Whitefoot.ConcurrencyProof.StepReasons
 import Whitefoot.DescribeProof.EntriesProof
@@ -165,17 +166,22 @@ open _root_.Kernel.DescribeProof.Formed
 variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
   {w : Witness R} {permits : HostPermits}
 
-/-- What runs a library definition from an entry runs it from that entry at a
-later machine, where the activation has a frame in it still. -/
-theorem _root_.Kernel.SuppliedRuns.later {m₀ m m' : Machine SourcePt} {s₀ s s' : StrandId}
-    {st₀ st st' : Strand SourcePt} {f₀ f f' : Frame SourcePt} {fn : String} {sig : EntrySig (R.setting src)}
+/-- Extend the actual entry to a running cut on the given history.
+Only the ordinary allocator can discharge continuity by number. -/
+theorem _root_.Kernel.SuppliedRuns.later {m n : Machine SourcePt} {s t : StrandId}
+    {x y : Strand SourcePt} {f g : Frame SourcePt} {fn : String} {sig : EntrySig (R.setting src)}
     {ty : (R.setting src).Ty} {written : List (R.setting src).Ty}
-    (h : SuppliedRuns src env entryStart m₀ s₀ st₀ f₀ m s st f fn sig ty written)
-    (since : Reaches (R.code src) env m m')
-    (runs : RunningFrom (R.code src) env (R.startOf src entryStart) m' s' st' f') (act : f'.act = f.act)
-    (point : (R.layout src).supplied f'.point = some fn) :
-    SuppliedRuns src env entryStart m₀ s₀ st₀ f₀ m' s' st' f' fn sig ty written :=
-  ⟨h.began, h.entry, h.first, reaches_append h.since since, runs, act.trans h.act, point, h.declared, h.meets⟩
+    {before later : List (Machine SourcePt)}
+    (h : SuppliedRuns src env entryStart m s x f m s x f fn sig ty written)
+    (ex : Execution (R.started src entryStart received) env (n :: later))
+    (sub : (m :: before) <:+ (n :: later))
+    (runs : RunningFrom (R.code src) env (R.startOf src entryStart) n t y g)
+    (same : FrameSlot.Same (m :: before) (n :: later) s t x y f g)
+    (point : (R.layout src).supplied g.point = some fn) :
+    SuppliedRuns src env entryStart m s x f n t y g fn sig ty written := by
+  have history := (executionFrom_started (c := R.started src entryStart received) _).mpr ex
+  exact ⟨h.began, h.entry, h.first, (FrameSlot.interval history sub).2, runs,
+    ⟨before, later, history, same⟩, point, h.declared, h.meets⟩
 
 /-- Where a call passes a reference parameter a value, it passes it a reference. -/
 theorem passArgs_reference : ∀ {ps : List (String × PassMode)} {hs : List Held} {xs : List (String × Held)},
@@ -286,7 +292,7 @@ theorem supplied_entry (h : DescribePremises w permits src env entryStart receiv
   obtain ⟨live, strand, found, _, owes, mode, rest, frames⟩ := ready
   have runs : RunningFrom (R.code src) env (R.startOf src entryStart) m s strand f :=
     ⟨reaches_started.1 (newest_reached ex), live, found, owes, mode, rest, frames⟩
-  refine ⟨offset, t, strand, sig, ty, written, there, kind, named, signed, found, runs, entry, marked, .refl _, runs, rfl,
+  refine ⟨offset, t, strand, sig, ty, written, there, kind, named, signed, found, runs, entry, marked, .refl _, runs, Invocation.refl runs,
     marked, decl, ?_⟩
   rw [← entry_reading ex arrives first]
   exact ⟨given, compared, requires, invariants⟩
@@ -400,7 +406,7 @@ theorem libraryEntered : RowsPassArguments → EntryArgumentsApart → BeforeRea
   obtain ⟨caller, k, st0, store, events, c, args, st1, acts, info, inputs, a1, values, bound, passed⟩ :=
     began_with (h.lands free so'.execution) covered so' calls
       (fun row enters => enters_source h free (newest_reached before.execution) row enters) began
-  obtain ⟨since, points⟩ := kept next (made :: earlier) sub
+  obtain ⟨_, points⟩ := kept next (made :: earlier) sub
   obtain ⟨_, x, foundx, _, _, _, restx, framesx⟩ := id ready
   have markedg := points x (List.mem_of_find?_eq_some foundx) g (by rw [framesx]; exact List.mem_cons_self) same (by
     rcases passed.names with ⟨g', hg', eq, _⟩ | ⟨offset, t, there, kind, _⟩
@@ -416,7 +422,9 @@ theorem libraryEntered : RowsPassArguments → EntryArgumentsApart → BeforeRea
       next (made :: earlier) so') bound passed gives ready began.fresh
     (h.placed.supplied _ (by rw [markedg]; rfl))
   obtain rfl := Option.some.inj (markedg.symm.trans runs.first)
-  have entered := runs.later since run same.symm marked
+  have continuous := (FrameSlot.ordinary so.execution sub runs.began.2.2.1 runs.began.2.2.2.1
+    runs.began.2.2.2.2.2 found owes run.2.2.2.2.2).mpr same.symm
+  have entered := runs.later so.execution sub run continuous marked
   refine ⟨next, made :: earlier, t, strand, g, _, sig, ty, written, store, args, sub,
     ⟨received, made, earlier, rfl, began⟩, entered, bound,
     fun x xty param => ?_, fun n later since upTo => ?_⟩

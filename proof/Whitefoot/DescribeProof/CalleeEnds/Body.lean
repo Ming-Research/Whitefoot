@@ -44,12 +44,14 @@ theorem library_end (pr : DescribePremises w permits src env start received)
   obtain ⟨_, _, _, _, _, rest, frames⟩ := id run
   obtain ⟨lib, marked, _, kept⟩ := library_frame pr free last.execution (List.mem_of_find?_eq_some ret.running)
     (f := h) (by rw [frames]; exact List.mem_cons_self) away
-  obtain ⟨since, points⟩ := kept first earlier sub
+  obtain ⟨_, points⟩ := kept first earlier sub
   obtain ⟨_, _, found, _, _, _, stack⟩ := began.began
   have point := points top (List.mem_of_find?_eq_some found) f (by rw [stack]; exact List.mem_cons_self)
     same ⟨fn, began.entry⟩
   cases Option.some.inj (point.symm.trans began.first)
-  exact began.later since run same.symm marked
+  have continuous := (FrameSlot.ordinary last.execution sub found began.began.2.2.2.1
+    began.began.2.2.2.2.2 ret.running run.2.2.2.1 run.2.2.2.2.2).mpr same.symm
+  exact began.later last.execution sub run continuous marked
 
 theorem body_gives (returned : ReturnedReferencesValid) (supplied : SuppliedReturnsReadThere)
     (entered : BeforeReads fun R src env start m _ => SuppliedEntered (R := R) src env start m)

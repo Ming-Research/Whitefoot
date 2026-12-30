@@ -39,7 +39,7 @@ theorem operationsExcluded (covered : StepStaysCovered) (accepts : R.Accepts src
       rw [stepStrand_started] at stuck
       obtain ⟨st, f, runs, outside⟩ := entered.runs s why source stuck owner
       obtain ⟨m₀, s₀, st₀, f₀, fn, sig, ty, written, x⟩ := entered.entries s st f runs outside
-      exact (definitions m₀ m s₀ s st₀ st f₀ f fn sig ty written x.began x.entry x.first x.since x.runs x.act x.point
+      exact (definitions m₀ m s₀ s st₀ st f₀ f fn sig ty written x.began x.entry x.first x.since x.runs x.invocation x.point
         x.declared x.meets).1 why stuck
   · exact h.overlapped free m prior ex kind s why stuck
 

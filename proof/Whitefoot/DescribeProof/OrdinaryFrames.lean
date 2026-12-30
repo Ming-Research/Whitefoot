@@ -93,4 +93,35 @@ theorem ordinary {C : Type} [Code C P] {c : C} {env : Env} {n : Machine P}
         (fun v vs a b => kept v vs a (b.trans right))).1
 
 end FrameSlot
+
+/-- On a supplied row of the ordinary machine the legacy identifier
+test has precisely the same coverage on every given prefix. -/
+theorem Invocation.ordinary {C P : Type} [Code C P] {c : Started C} {env : Env}
+    {m n : Machine P} {before later : List (Machine P)} {s t : StrandId}
+    {x y : Strand P} {f g : Frame P}
+    (ex : Execution c env (n :: later)) (sub : (m :: before) <:+ (n :: later))
+    (first : RunningFrom c.code env (startWith c.code c.start) m s x f)
+    (last : RunningFrom c.code env (startWith c.code c.start) n t y g) :
+    Invocation c.code env (startWith c.code c.start) m n s t x y f g ↔ g.act = f.act := by
+  obtain ⟨_, _, found, pending, _, top⟩ := first
+  obtain ⟨_, _, look, empty, _, stack⟩ := last
+  constructor
+  · rintro ⟨_, _, _, same⟩
+    exact same.number
+  · intro eq
+    exact ⟨before, later, (executionFrom_started (c := c) _).mpr ex,
+      (FrameSlot.ordinary ex sub found pending top look empty stack).mpr eq⟩
+
+/-- Recover the old judgment even if its caller has only the two
+reachability paths. Extend one prefix by the supplied path. -/
+theorem Invocation.of_paths {C P : Type} [Code C P] {c : Started C} {env : Env}
+    {m n : Machine P} {s t : StrandId} {x y : Strand P} {f g : Frame P}
+    (first : RunningFrom c.code env (startWith c.code c.start) m s x f)
+    (path : Reaches c.code env m n)
+    (last : RunningFrom c.code env (startWith c.code c.start) n t y g) :
+    Invocation c.code env (startWith c.code c.start) m n s t x y f g ↔ g.act = f.act := by
+  obtain ⟨before, prefix, _⟩ := extendExecution first.1 (before := []) (by rfl)
+  obtain ⟨later, history, sub⟩ := extendExecution path prefix
+  exact Invocation.ordinary ((executionFrom_started (c := c) _).mp history) sub first last
+
 end Kernel

@@ -1716,6 +1716,7 @@ import Whitefoot.TargetLayout
 import Whitefoot.StartTyped
 import Whitefoot.OwnTypes
 import Whitefoot.Safety
+import Whitefoot.FrameSlot
 import Whitefoot.FrameHistory
 import Whitefoot.FrameRetirement
 import Whitefoot.SafetyMachine
