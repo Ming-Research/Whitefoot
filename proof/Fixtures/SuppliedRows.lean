@@ -33,6 +33,35 @@ private def declarationRows (xs : List RowEntry) : Bool :=
 #guard !eventRowPresent ([] : OwnProgram FTy) (.update (wholeOf "v") 0 [] [])
 #guard eventRowPresent ([{}] : OwnProgram FTy) (.update (wholeOf "v") 0 [] [])
 
+-- OP-12 puts the copied target first. EFF-5 substitutes the second
+-- parameter's write with the first explicit argument, never the target.
+private def updateWrites (present : Bool) (target : String) (writes : List String) : Bool :=
+  let sig := bnd [valP "old", refP "out"] [ent .writes "out" []] false [] [.u64]
+  let site : CallSite := { callee := "change", args := [
+    .byValue false (some (loc "x")) [] "x", .ref [loc "w"]] }
+  let view : BodyView FTy :=
+    { nodes := [.call site 1], statements := [0], entry := 0, normalExit := 1, returnSink := 2,
+      vertices := 3, succ := fun _ => [], contributes := fun _ => [] }
+  let fs : Prog FTy Clause := [
+    { name := "main", boundary := bnd [] [], body := some view },
+    { name := "change", boundary := { sig with supplied := true }, body := none }]
+  let ev : Ev FTy := .update (wholeOf target) 1 [.ref (wholeOf "w")] (writes.map wholeOf)
+  let caller : Body FTy := { nodes := [{ evs := [ev] }],
+    locals := [("x", .u64, .own), ("y", .u64, .own), ("w", .record, .own)] }
+  let callee : Body FTy := { params := sig.bodyParams, results := sig.results,
+    row := [⟨.writes, ⟨"out", []⟩⟩] }
+  let bs := if present then [caller, callee] else [caller]
+  let vm : ViewMap := ⟨fun i => if i == 0 then "main" else "change", fun _ j => j⟩
+  let tc := (call.states "main" 0).tc
+  let st : AState FTy := { live := ["x", "y", "w"] }
+  suppliedEvent tc bs fs call.states vm 0 (fun _ _ => false) 0 st
+
+#guard updateWrites true "x" ["w"]
+#guard !updateWrites true "y" ["w"]
+#guard !updateWrites true "x" []
+#guard !updateWrites true "x" ["w", "x"]
+#guard !updateWrites false "x" ["w"]
+
 end ComparedCalls.BoundAppend
 
 namespace SuppliedRowsFixture
