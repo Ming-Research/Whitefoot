@@ -362,6 +362,46 @@ theorem SiteTypes.aliasAtBinding {d : SiteTypes} {prm : RowParams} {src : Source
 
 #print axioms SiteTypes.aliasAtBinding
 
+/-- A delivery in the actual table walk reads its alias in the
+prefix before the give. Identify both the receiving declaration and
+the expression that supplied the new entry. -/
+theorem SiteTypes.deliveredAlias {d : SiteTypes} {prm : RowParams} {src : Source}
+    {f : SourceFn} {pos : SPos} {stmt : Tree} {before after : List SPos}
+    {name n : String} {y : Tok} {t u : MT}
+    (walk : bindingPositions f = before ++ pos :: after)
+    (listed : pos ∈ fnPositions f) (atPos : stmtAt f.body pos = some stmt)
+    (give : stmt.stmt.prod = "give_stmt")
+    (shape : ∀ e, stmt.stmt.kids.find? (·.prod == "expr") = some e →
+      e.kids = [.node "atom" [.node "place" [.node "pbase" [.leaf y]]]])
+    (found : (scopeAt f pos).lookup y.text = some n) :
+    let step := bindingStep f d.base.field (d.expr prm src f.name) (d.inside prm src f.name)
+    let acc := before.foldl step (d.params src f.name)
+    let env := (scopeAt f pos).filterMap fun (k, b) => (acc.lookup b).map (k, ·)
+    d.inside prm src f.name env pos stmt.stmt = [] →
+    acc.lookup n = some t → acc.lookup name = none →
+    (step acc pos).lookup name = some u →
+    d.bindings src f prm = after.foldl step (step acc pos) ∧ u = t ∧
+      ∃ q x e, enclosingInit f.body pos = some (q, x) ∧ name = binderName x q ∧
+        sourceBindingAt f pos = some ⟨name, some q, some e⟩ ∧
+        (pos, some e) ∈ initialValues f name := by
+  intro step acc env empty present missing inserted
+  refine ⟨by simp only [SiteTypes.bindings, bindingsWith, walk, List.foldl_append,
+    List.foldl_cons, step, acc], ?_⟩
+  have eq : step acc pos = deliveryTypes f pos stmt.stmt acc (d.expr prm src f.name env) := by
+    unfold step bindingStep
+    unfold env at empty ⊢
+    simp [atPos, give, empty]
+  rw [eq] at inserted
+  obtain ⟨q, x, e, receiver, key, binding, init, read⟩ :=
+    deliveryTypes_origin listed atPos give missing inserted
+  have expr : stmt.stmt.kids.find? (·.prod == "expr") = some e := by
+    simpa [sourceBindingAt, atPos, give, receiver, key] using binding
+  have same := SiteTypes.aliasAtBinding (d := d) (prm := prm) (src := src)
+    (shape e expr) found present
+  exact ⟨Option.some.inj (read.symm.trans same), q, x, e, receiver, key, binding, init⟩
+
+#print axioms SiteTypes.deliveredAlias
+
 /-- At a let or give, trace an owned type back through the two
 initializer forms admitted by isReference. A borrow cannot produce it.
 An alias must have read that very owned type in the earlier environment. -/

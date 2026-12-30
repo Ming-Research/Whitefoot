@@ -369,15 +369,11 @@ def deliveryTypes (f : SourceFn) (pos : SPos) (s : Tree) (acc : List (String × 
     if (acc.lookup (binderName x q)).isSome then acc else (binderName x q, t) :: acc
   | _, _ => acc
 
-/-- The type of each binding of a function, by its root: its parameters,
-then, statement by statement, each `let`'s initializer's type, or that of the
-first expression delivered to it, and a counted loop's binder and captures the
-lower endpoint's. The site reader supplies the bindings inside each block. -/
-def bindingsWith (f : SourceFn) (params : List (String × MT)) (field : MT → String → Option (Nat × MT))
+/-- One statement of the binding table, using the scope before that statement. -/
+def bindingStep (f : SourceFn) (field : MT → String → Option (Nat × MT))
     (expr : List (String × MT) → Tree → Option MT)
-    (inside : List (String × MT) → SPos → Tree → List (String × MT) := fun _ _ _ => []) : List (String × MT) :=
-  let depth := (f.body.map (·.tokens.length)).sum + 1
-  (positionsIn depth f.body []).foldl (init := params) fun acc pos =>
+    (inside : List (String × MT) → SPos → Tree → List (String × MT))
+    (acc : List (String × MT)) (pos : SPos) : List (String × MT) :=
     let env := (scopeAt f pos).filterMap fun (n, b) => (List.lookup b acc).map (n, ·)
     match stmtAt f.body pos with
     | some s0 =>
@@ -403,6 +399,18 @@ def bindingsWith (f : SourceFn) (params : List (String × MT)) (field : MT → S
         | _ => acc
       else acc
     | none => acc
+
+def bindingPositions (f : SourceFn) : List SPos :=
+  positionsIn ((f.body.map (·.tokens.length)).sum + 1) f.body []
+
+/-- The type of each binding of a function, by its root: its parameters,
+then, statement by statement, each `let`'s initializer's type, or that of the
+first expression delivered to it, and a counted loop's binder and captures the
+lower endpoint's. The site reader supplies the bindings inside each block. -/
+def bindingsWith (f : SourceFn) (params : List (String × MT)) (field : MT → String → Option (Nat × MT))
+    (expr : List (String × MT) → Tree → Option MT)
+    (inside : List (String × MT) → SPos → Tree → List (String × MT) := fun _ _ _ => []) : List (String × MT) :=
+  (bindingPositions f).foldl (bindingStep f field expr inside) params
 
 def secondCasePlaceTy := placeTyWith secondCaseRelSetting.field
 

@@ -1849,8 +1849,17 @@ private def payloadMode (through deliver : Bool) : Option Bool := do
       other.name == binderName "y" [1] && exactType b.name && exactType other.name &&
       (scopeAt f [0, 0, 1]).lookup "q" == some q)
     let first ← stmtAt f.body [0, 0, 1]
-    let prior := [(q, mode .u64)]
     let d := SiteTypes.read src
+    let step := bindingStep f d.base.field (d.expr DeclaredPlaces.params src f.name)
+      (d.inside DeclaredPlaces.params src f.name)
+    let before := fun (pos : SPos) =>
+      ((bindingPositions f).takeWhile (· != pos)).foldl step (d.params src f.name)
+    let prior := before [0, 0, 1]
+    let scoped := fun (pos : SPos) => (scopeAt f pos).filterMap fun (k, root) =>
+      ((before pos).lookup root).map (k, ·)
+    guard (((scoped [0, 0, 0]).lookup "payload").any (·.same (mode .u64)) &&
+      ((scoped [0, 0, 1]).lookup "q").any (·.same (mode .u64)) &&
+      (prior.lookup b.name).isNone && (prior.lookup other.name).isNone)
     -- Looking up the field before removing the explicit borrow loses the binder.
     -- formsAt alone cannot distinguish a missing type from a reference.
     let initial ← stmtAt f.body [0]
@@ -1863,8 +1872,13 @@ private def payloadMode (through deliver : Bool) : Option Bool := do
     guard (raw.same param && (d.base.payloadField raw "Ok" "value").isNone &&
       dispatched.same (.owned (Ty.prelude "Result" [.u64, .u64])) &&
       field.same (.owned .u64))
-    let inserted := deliveryTypes f [0, 0, 1] first.stmt prior
-      (d.expr DeclaredPlaces.params src f.name [("q", mode .u64)])
+    let inserted := step prior [0, 0, 1]
+    let e ← first.stmt.kids.find? (·.prod == "expr")
+    let supplied ← d.expr DeclaredPlaces.params src f.name (scoped [0, 0, 1]) e
+    guard (supplied.same (mode .u64) &&
+      ((before [0, 1, 0]).lookup b.name).any (·.same supplied) &&
+      ((before [1, 0, 0]).lookup other.name).isNone &&
+      ((scoped [1, 0, 0]).lookup "x").any (·.same supplied))
     guard ((inserted.lookup b.name).any (·.same (mode .u64)) &&
       (inserted.lookup other.name).isNone)
     let later ← stmtAt f.body [0, 1, 0]
