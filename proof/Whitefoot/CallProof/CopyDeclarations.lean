@@ -130,7 +130,7 @@ theorem copyMissSelection {T : Type} {tc : TypeCells T} {root selected : Option 
   have live : (ms t).store.rootExists (st.reached d).root = true := by
     have existsAt := before.1
     simp only [Store.placeExists, Bool.and_eq_true] at existsAt
-    exact by first | exact existsAt.1 | exact existsAt.1.1
+    first | exact existsAt.1 | exact existsAt.1.1
   obtain ⟨child, look, same, get⟩ := copyMiss L d miss live
   have inv := FrameStep.inv_reaches L.begins.begins.running.1 (FrameStep.inv_start c)
   have away (i : Nat) (_ : i < es.length) (name : String) :
@@ -191,5 +191,76 @@ theorem MemberLaunch.keepBindingType {T : Type} {i : Nat}
   exact (live.reads _ (reaches_unordered (run.started tp)) _ ty present).mpr (keep.2 present)
 
 #print axioms MemberLaunch.keepBindingType
+
+/-- Recover the source occurrence at the same index, including the home
+activation chosen for a binding outside a nested member. -/
+theorem MemberLaunch.sourceCopyCell {st : Strand SourcePt} {g : Frame SourcePt}
+    {es : Entries} {cs : List Cell} {pc : SourcePt} {y : StrandId} {k : MemberKey}
+    {n : Nat} {cl : Cell} (L : MemberLaunch c env ms p t st g es cs pc y k)
+    (atCell : cs[n]? = some cl) :
+    ∃ site x, c.code.siteAt g.point = some site ∧
+      (site.cells c.code.base.params c.code.base.source)[n]? = some x ∧
+      cl = { cell := Place.binding ((g.point.inside.map fun w => w.home g.act x.root).getD g.act) x.root,
+             family := x.family } := by
+  obtain ⟨_, _, _, ready⟩ := L.running
+  obtain ⟨site, found, _, same, _⟩ := SiteCode.launch_row (c := c.code) ready.row
+  rw [same, SourceSite.launchCells, List.getElem?_map, Option.map_eq_some_iff] at atCell
+  obtain ⟨x, atSource, eq⟩ := atCell
+  exact ⟨site, x, found, atSource, eq.symm⟩
+
+/-- The source cell covers a whole binding. Its copy preserves the entire
+suffix, so a descendant with the listed path is the listed place itself. -/
+theorem physicalCopyOrigin {original physical : Place} {allow : Prop}
+    (run : RunTo c env ms p) (steps : Lineage.Preserves c env (ms p))
+    (le : t ≤ p) (look : (ms t).strand? z.id = some z)
+    (image : Physical.Image z.redirect allow original physical)
+    (copy : CopyRoot physical.root) (path : physical.path = original.path)
+    (batches : ∀ i st g es cs q y k, MemberLaunch c env ms p i st g es cs q y k →
+      Batch (ms i) (ms (i+1)) st g es cs q) :
+    ∃ i st g es cs q y k n cl, i < t ∧ MemberLaunch c env ms p i st g es cs q y k ∧
+      cs[n]? = some cl ∧ original.root = cl.cell.root ∧
+      physical.root = (copyPlace (y,0) n).root ∧
+      z.redirect.find? (fun e => e.1.covers original) = some (cl.places, copyPlace (y,0) n) := by
+  cases image with
+  | plain outside => exact (outside copy).elim
+  | copy _ _ d below outside inside =>
+    unfold Place.redirectBy at inside path ⊢
+    cases hit : z.redirect.find? (fun (x, _) => x.covers d) with
+    | none =>
+      rw [hit] at inside
+      obtain ⟨a, n, eq⟩ := (show CopyRoot d.root from inside)
+      have name : (copyName n).startsWith copyPrefix = true := by
+        rw [copyName, String.startsWith_string_iff, String.toList_append]
+        exact ⟨_, rfl⟩
+      simp [Place.outsideCopies, eq, name] at outside
+    | some pair =>
+      obtain ⟨cell, dst⟩ := pair
+      obtain ⟨i, st, g, es, cs, q, y, k, n, cl, lt, L, atCell, rfl, rfl, _⟩ :=
+        numberedOrigin run steps le look hit batches
+      obtain ⟨_, _, _, _, eq⟩ := L.sourceCopyCell atCell
+      have whole : cl.cell.path = [] := by rw [eq]; rfl
+      have single : cl.elements = none := by rw [eq]; rfl
+      have covers : cl.places.covers d = true := List.find?_some hit
+      have cover : cl.cell.covers d = true := by
+        simpa only [Cell.places, single, CellPlaces.covers_place] using covers
+      have suffix : cl.places.below d = some d.path := by
+        unfold Cell.places CellPlaces.below
+        simp only [cover, if_true, single, whole, List.length_nil, List.drop_zero]
+      rw [hit] at path
+      have paths : d.path = original.path := by
+        change (cl.places.below d).getD [] = original.path at path
+        rw [suffix] at path
+        exact path
+      have equal : d = original := by
+        have roots := (ov_covers_iff.mp below).1
+        cases d
+        cases original
+        exact congrArg₂ Place.mk roots paths
+      subst d
+      exact ⟨i, st, g, es, cs, q, y, k, n, cl, lt, L, atCell, (ov_covers_iff.mp cover).1,
+        rfl, hit⟩
+
+#print axioms MemberLaunch.sourceCopyCell
+#print axioms physicalCopyOrigin
 
 end Kernel.CallProof
