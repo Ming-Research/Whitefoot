@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.Expressions.RunTaken
 import Whitefoot.DescribeProof.HeldReferences.Given
+import Whitefoot.DescribeProof.KnownReferents.FixedSources
 import Whitefoot.DescribeProof.RootTypes.Evaluated
 
 /-!
@@ -131,14 +132,11 @@ theorem RunOrigins.root_target {name len : String} {tr : σ.Ty} {e : Term} {path
   obtain ⟨ver, _, current, _⟩ := id from_
   let t : RefTarget := ⟨[], root, ver, path.canonical st.canon, sel.canonical st.canon,
     st.projectionOf root, none, false, false⟩
+  obtain ⟨v0, version, source⟩ := KnownReferents.FixedSource.interval formed
+  have equal := Option.some.inj (version.symm.trans current)
+  subst v0
   have node : (st.perform (.formRange name len root path tr sel e)).node? name =
-      some ⟨name, .val (.ref [t]), tr⟩ := by
-    simp only [Act.formedIn, Bool.and_eq_true] at formed
-    show (st.formRange name len root path tr sel (st.canonTerm e)).node? name = _
-    unfold State.formRange
-    rw [current]
-    exact RootTypes.node_formed (fresh_name formed.1.1.1.1.1.1)
-      (bne_iff_ne.1 formed.1.1.1.1.2) _ _ _ _ _ _ _ _
+      some ⟨name, .val (.ref [t]), tr⟩ := source.node
   refine ⟨t, ?_, rfl, rfl, ?_, from_.later after⟩
   · rw [produced_targets after.after node]
     rfl
@@ -159,11 +157,9 @@ theorem RunOrigins.slice_target {name len ref lo hi : String} {mode : RangeMode}
   let T := st.perform (.slice name len ref mode lo hi tr e)
   let f := st.sliceTarget (st.canon ref) mode (st.canon lo) (st.canon hi)
   let ts := st.targetsOf st.nodes.length ref
+  have targets := produced_targets after.after (KnownReferents.FixedSource.slice formed).node
   simp only [Act.formedIn, Bool.and_eq_true] at formed
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨fresh, _⟩, ne⟩, read⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := formed
-  have node : T.node? name = some ⟨name, .val (.ref (ts.filterMap f)), tr⟩ :=
-    RootTypes.node_formed (fresh_name fresh) (bne_iff_ne.1 ne) _ _ _ _ _ _ _ _
-  have targets := produced_targets after.after node
+  obtain ⟨⟨⟨⟨⟨⟨_, read⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := formed
   have has_ : st.has (st.canon ref) = true := has_of_isVal read
   obtain ⟨_, type⟩ := tyOf_of_has has_
   have known : Known st ref := RootTypes.known_of_ty (st := st) (x := ref) type
