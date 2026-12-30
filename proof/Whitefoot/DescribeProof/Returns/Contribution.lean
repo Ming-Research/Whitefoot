@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Returns.ObservationCuts
 import Whitefoot.DescribeProof.CallWriteApart
 
 /-!
@@ -127,17 +128,6 @@ unresolved suffix below the static prefix. -/
 def DeclaredAt (boundary : Boundary T K) (site : OverlapAt T) : Prop :=
   ∀ e ∈ boundary.row, ∃ ts, site.resolve ⟨.refParam e.root, e.steps⟩ = some (.path ⟨.refParam e.root, ts⟩)
 
-theorem declared_at {P : Type} {r : Realization T P} {fn : Fn T K} {name : String}
-    (paths : PathsResolveByStep prog r) (unnamed : fn.boundary.NamesNoSummary)
-    (found : prog.fn? name = some fn) (body : fn.body = some view) (reached : n ∈ reachableVertices view) :
-    DeclaredAt fn.boundary (r.states name n) := by
-  intro e mem
-  have cover : (e.cat == .writes, (⟨.refParam e.root, e.steps⟩ : CodePath)) ∈ comparedCovers fn.boundary :=
-    List.mem_append_left _ (List.mem_map.mpr ⟨e, mem, rfl⟩)
-  obtain ⟨l, res⟩ := paths.covers name fn view n _ _ found body reached cover (unnamed.1 e mem)
-  obtain ⟨ts, rfl, _⟩ := paths.own name fn view n _ _ e.root l found body reached cover rfl res
-  exact ⟨ts, res⟩
-
 /-- EFF-2 retains the contributing parameter even when the static
 prefix is empty. Result placement also uses the precise cut. -/
 theorem declared_contribution {y : PathAccess} {param : String}
@@ -239,9 +229,28 @@ variable {R : Reader} {w : Witness R} {permits : HostPermits}
   {o : OverlapAt R.BodyTy} {S : State (R.setting src)} {a : ArrivalAt (R.setting src)}
   {v : SValuation} {ref ver : String} {t : RefTarget} {d : FormalReads} {ty : (R.setting src).Ty}
 
+/-- Even at an argument cut with no physical writes, the listed
+transfer identifies a body node. Its row resolves every declaration. -/
+theorem node_declarations (h : DescribePremises w permits src env start received)
+    (node : OwnWriteApart.NodeRow R w src m f i j body fn view n o)
+    {acts : List (Act (R.setting src))}
+    (transfer : (SPt.of f.point, some S, acts) ∈ (R.symbolic src).transfers (R.derives src)) :
+    DeclaredAt fn.boundary o := by
+  letI := R.bodyTypes src
+  obtain ⟨b, _, hb, atNode, _⟩ := h.writes _ _ _ transfer f.point rfl i j node.node
+  obtain ⟨found, _, rfl, rfl⟩ := ViewsProof.viewAt_some node.view
+  have rows := (ViewsProof.clauses h.ownership.views.agree.program).rows
+  have all := ViewsProof.functionsAll_at rows hb found
+  have same := List.all_eq_true.mp all j (List.mem_range.mpr (List.getElem?_eq_some_iff.mp atNode).1)
+  unfold OverlapAt.sameRow at same
+  intro e mem
+  have steps := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp (Bool.and_eq_true_iff.mp same).1 e mem)).2
+  have plain := (h.summaries fn (ViewsProof.fn_name found).1).1 e mem
+  exact declaration_resolves steps plain
+
 theorem edge_authority_at (h : DescribePremises w permits src env start received)
     (node : OwnWriteApart.NodeRow R w src m f i j body fn view n o)
-    (reached : n ∈ reachableVertices view) {path kind written held}
+    {path kind written held}
     (edge : OnEdge R src m prior s f [.through ref path kind written] S a held)
     (only : (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll (R.setting src) v S)) = [t])
     (formal : S.formal? t.root = some d) (mem : (t.root, ver) ∈ S.roots) (typed : S.tyOf ver = some ty) :
@@ -256,11 +265,11 @@ theorem edge_authority_at (h : DescribePremises w permits src env start received
   rw [Act.writeListed, Bool.and_eq_true] at one
   obtain ⟨_, _, regions⟩ := h.regions _ initial pre _ transfer f.point rfl i j node.node body fn view n o
     node.code node.view t.root ver d ty mem formal typed (h.ends _ initial pre _ transfer t.root d formal)
-  exact edge_authority node.eff2 node.bound regions one.2 only formal (node_declarations h node reached)
+  exact edge_authority node.eff2 node.bound regions one.2 only formal (node_declarations h node transfer)
 
 theorem call_authority_at (h : DescribePremises w permits src env start received)
     (node : OwnWriteApart.NodeRow R w src m f i j body fn view n o)
-    (reached : n ∈ reachableVertices view) {q before info after inputs args row}
+    {q before info after inputs args row}
     (at_ : ArgumentsAt R src m prior s f q before info after S inputs a args)
     (actual : (ref, row) ∈ callWrites (R.setting src) info (S.applyAll before).canon)
     (only : ((S.applyAll before).targetsOf (S.applyAll before).nodes.length ref).filter
@@ -284,7 +293,7 @@ theorem call_authority_at (h : DescribePremises w permits src env start received
   rw [node.view] at listed
   obtain ⟨_, _, regions⟩ := h.regions _ S before [] transfer f.point rfl i j node.node body fn view n o
     node.code node.view t.root ver d ty mem formal typed (h.ends _ S before [] transfer t.root d formal)
-  exact call_authority node.eff2 node.bound regions listed actual only formal (node_declarations h node reached)
+  exact call_authority node.eff2 node.bound regions listed actual only formal (node_declarations h node transfer)
 
 end AtTransfer
 
