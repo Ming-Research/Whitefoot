@@ -235,7 +235,7 @@ def OverlapCaseEnds : Prop :=
   ∀ (env : Env) (m : Machine SourcePt),
     Reaches overlapCaseCode env.unordered (Machine.start overlapCaseCode) m →
       Final overlapCaseCode env.unordered m → m.endedByHost = false →
-        m.ended = some (.owned (exitStatusValue 0))
+        m.ended = some [(.owned (exitStatusValue 0))]
 
 /-- Two final machines show alike: the same value at every root, the same
 end, and the same external history as an execution that overlaps nothing

@@ -12,7 +12,7 @@ itself and not only for a place above it, so an access of an event the
 reference survives covers no key set the location selects, and the location
 selects the same key set after it. The comparison is the one the targets use
 (`rowComparisonSound`), read under the key set's valuation: the answers hold
-under it (`FrameAnswersThroughout`), the entries that ground an answer name no symbol,
+under it (`ProvesHolds`), the entries that ground an answer name no symbol,
 and the access's own location names no identity of a key set
 (`SelectorIdentities`).
 -/
@@ -238,7 +238,7 @@ theorem compare_under (d : RowContext C P Ty) {v : Valuation} (vals : KeyVals (d
 
 theorem node_named (d : RowRun C P Ty) : ∀ e ∈ d.node.evs, SelectorIdentities.Named e := by
   have formed := d.reached.1
-  unfold RealizesOn at formed
+  unfold SeqRun.RealizesOn at formed
   obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := formed
   exact fun e he => (SelectorIdentities.bodyNamed names (List.mem_of_getElem? d.body)).events d.whole
     (List.mem_of_getElem? d.atWhole) e (d.mem_whole he)
@@ -248,7 +248,7 @@ apart from those of targets. -/
 theorem prefix_separate (d : RowRun C P Ty) {pre : List (Ev Ty)} (hp : pre <+: d.node.evs) :
     SelectorIdentities.AllSeparate (d.j + 1) (d.j + 1) (d.captures pre).input.holders := by
   have formed := d.reached.1
-  unfold RealizesOn at formed
+  unfold SeqRun.RealizesOn at formed
   obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := formed
   have named := SelectorIdentities.bodyNamed names (List.mem_of_getElem? d.body)
   have start := SelectorIdentities.analysis_separate named (Realized.ins_of_stateAt d.body d.state)

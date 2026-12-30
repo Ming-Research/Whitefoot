@@ -170,7 +170,7 @@ theorem waited_since {m : Machine SourcePt} (h : LandsAt w permits src env entry
   -- No root of the state is at the statement's binding.
   have placed : ∀ state, R.stateAt src (SPt.of f.point) = some state → ∀ r ∈ state.roots, ∀ p,
       (R.reading src made earlier s f).place r.1 = some p →
-        Readable s [] p.root ∧ ¬ BoundAt f s0 p.root := by
+        Readable id s [] p.root ∧ ¬ BoundAt f s0 p.root := by
     intro state state_ r mem p place
     obtain rfl := Option.some.inj (H.state.symm.trans state_)
     refine ⟨readable r mem p place, fun root => ?_⟩
@@ -182,7 +182,7 @@ theorem waited_since {m : Machine SourcePt} (h : LandsAt w permits src env entry
     · obtain ⟨_, _, eq⟩ := root
       rw [← at_.own] at eq
       exact (at_.given y p points).1.away _ eq
-  refine ⟨fun r => Readable s [] r ∧ ¬ BoundAt f s0 r, kept, placed,
+  refine ⟨fun r => Readable id s [] r ∧ ¬ BoundAt f s0 r, kept, placed,
     new, trace, fun state state_ x mem e he q ts b bind eq => ?_⟩
   obtain rfl := Option.some.inj (H.state.symm.trans state_)
   rw [at_.own] at eq
@@ -218,7 +218,7 @@ theorem others_local {m : Machine SourcePt} (h : LandsAt w permits src env entry
     refine at_.sits (fun _ st_ => FormsProof.states_referents h.laws (acceptedCodeFormed R src h.accepts h.reads)
       (Formed.accepted_wellFormed R src h.accepts h.reads h.laws) _ _ st_) fun st1 st_ => ?_
     rw [point] at st_
-    exact RootPlaces.binding_plain h.static (pt := { f.point with caller := none }) rfl st_
+    exact RootPlaces.binding_plain h.static (pt := { f.point with phase := f.point.sourcePhase, caller := none }) rfl st_
   bare := by
     intro s f ready state state_
     obtain ⟨live, st, found, _, owes, run, rest, frames⟩ := id ready

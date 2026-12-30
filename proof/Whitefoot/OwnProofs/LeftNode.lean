@@ -12,7 +12,7 @@ names, or for an atomic statement's guard. Where the strand has left the node,
 its frame agrees with the state the node's events leave
 (`Realized.LeftWith`), whatever other edges come to the next node. A host call
 that waits puts the frame at the next node before the outcome is there
-(`Realized.LeftAtHost`).
+(`SeqRun.LeftAtHost`).
 
 - `row_leaves`: after the row's step.
 - `wait_leaves`: after a step of a strand that waits.
@@ -49,7 +49,7 @@ private theorem goto_left (d : RowDone C P Ty) {callers : List (Frame P)} {m' : 
   rw [store, trace]
   exact after
 
-variable {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P} {f g : Frame P}
+variable {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P} {f g : Frame P}
   {callers rest : List (Frame P)} {store : Store} {evs : List RowEvent} {ctl : Control P}
 
 /-- After the step of a row that ends no scope, makes no call or self-tail

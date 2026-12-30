@@ -30,20 +30,10 @@ theorem operands_place : ∀ {acts : List (Act σ)} {st : State σ} {a b : Arriv
     rfl
   | act :: acts, st, a, b, prior, out, evals, formed, taken, some_ => by
     obtain ⟨one, rest⟩ := formed_cons formed
-    cases taken with
-    | cons _ _ _ _ a' _ _ _ here later =>
-      obtain ⟨_, v, batch, holds, covers, _, took, _⟩ := taken_from later some_
-      exact (operands_place (fun x mem => evals x (List.mem_cons_of_mem _ mem)) rest later some_).trans
-        (operand_act_place (evals act List.mem_cons_self) one took (show v.place = a.place from covers.2.1))
-
-/-- An act that led to some valuation was taken from a covered one. -/
-theorem one_covered {st : State σ} {act : Act σ} {b c : ArrivalAt σ} {there after : SValuation → Prop}
-    (step : ActsTaken σ st [act] b c there after) (some_ : ∃ v, after v) : ∃ u, there u ∧ CoversUnder σ st b u := by
-  cases step with
-  | cons _ _ _ _ _ _ _ _ here nil_ =>
-    cases nil_
-    obtain ⟨_, u, batch, holds, covers, _⟩ := some_
-    exact ⟨u, holds, covers⟩
+    obtain ⟨a', mid, head, later⟩ := FormsProof.taken_split [act] (ys := acts) taken
+    obtain ⟨v, batch, _, covers, _, took⟩ := one_covered head (taken_from later some_)
+    exact (operands_place (fun x mem => evals x (List.mem_cons_of_mem _ mem)) rest later some_).trans
+      (operand_act_place (evals act List.mem_cons_self) one took (show v.place = a.place from covers.2.1))
 
 /-- A reference one of the acts of an evaluation gives is live after them, where
 the bindings they move end nothing it selects or depends on (`spare`), and none of
@@ -127,7 +117,7 @@ theorem passed_live (laws : StateLaws σ) {st : State σ} (w : WF st) {acts : Li
       obtain ⟨t, u, _, reached, value⟩ := value_read laws wb one
       exact absurd (path_plain laws reached (.inl (by simp))) (reference u value)
     | nil =>
-      obtain ⟨u, _, coversU⟩ := one_covered step some1
+      obtain ⟨u, _, _, coversU, _⟩ := one_covered step some1
       obtain ⟨ver, _, isVer, _⟩ := read_version one
       obtain ⟨q, at_, _⟩ := coversU.2.2.2.1 (s, ver) (StateProof.mem_of_lookup _ isVer)
       obtain ⟨names, known, _⟩ := operands_keep laws w formed1 evals1
@@ -177,7 +167,12 @@ theorem passed_live (laws : StateLaws σ) {st : State σ} (w : WF st) {acts : Li
   | slice name len ref mode lo hi u e =>
     have eq : r = name := (Option.some.inj named).symm
     subst eq
-    obtain ⟨one_, two, three⟩ := form_names one (.inr (.inr (.inr ⟨len, ref, mode, lo, hi, u, e, rfl⟩)))
+    obtain ⟨one_, two, three⟩ := form_names one (.inr (.inr (.inr (.inl ⟨len, ref, mode, lo, hi, u, e, rfl⟩))))
+    exact made one_ two three
+  | entries name len map set u e =>
+    have eq : r = name := (Option.some.inj named).symm
+    subst eq
+    obtain ⟨one_, two, three⟩ := form_names one (.inr (.inr (.inr (.inr ⟨len, map, set, u, e, rfl⟩))))
     exact made one_ two three
   | _ => cases named
 
@@ -196,7 +191,7 @@ theorem continuation_kept {R : Reader} {src : SourceProgram} (accepts : R.Accept
     unfold SymCode.formedAt at here
     dsimp only at here
     rw [Bool.and_eq_true, Bool.and_eq_true] at here
-    have kept := here.1.2
+    have kept := (Bool.and_eq_true_iff.1 here.1.2).1
     unfold SymCode.temporariesKept at kept
     have into' : SymCode.into (R.symbolic src) q = _ := into
     dsimp only at kept

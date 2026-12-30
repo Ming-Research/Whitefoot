@@ -83,6 +83,8 @@ theorem kindsAt (h : Holds c K) {ks : Option (List AccessKind)} {give : AccessKi
 theorem placeAccess (h : Holds c K) (entry : Bool) (k : AccessKind) (t : Tree) :
     EachAccess K (c.placeAccess p entry (Kernel.footUse k) t) := by
   unfold MemberCtx.placeAccess
+  split
+  · exact nil
   refine flatMap fun q _ => ?_
   split
   · exact one (h.access p (Kernel.footUse k) _ false (footUse k))
@@ -418,6 +420,65 @@ theorem siteCode_viewTold {base : SourceCodeK} {pt : SourcePt} {s : SourceSite}
   obtain ⟨y, hy, rfl⟩ := List.mem_map.mp (among x hx)
   obtain ⟨m, _, h⟩ := mapM_some_of made y hy
   exact memberOf_cellsTold h
+
+private theorem memberAtIndex {A B : Type} {g : A → Option B} {x : A} :
+    ∀ {xs : List A} {ys : List B} {i : Nat}, xs.mapM g = some ys → xs[i]? = some x →
+      ∃ y, ys[i]? = some y ∧ g x = some y
+  | [], _, _, _, h => by simp at h
+  | a :: xs, ys, i, made, h => by
+    rw [List.mapM_cons] at made
+    cases one : g a with
+    | none => simp [one] at made
+    | some b =>
+      cases more : xs.mapM g with
+      | none => simp [one, more] at made
+      | some bs =>
+        rw [one, more] at made
+        have eq : some (b :: bs) = some ys := made
+        cases eq
+        cases i with
+        | zero =>
+          have eq : some a = some x := h
+          cases eq
+          exact ⟨b, rfl, one⟩
+        | succ i => exact memberAtIndex more (i := i) (by simpa using h)
+
+private theorem SourceSite.view_index {src : Source} {s : SourceSite} {ms : List (Member SitePlace)}
+    {v : SiteView SitePlace} {i : Nat} {x : Member SitePlace} (view : s.view src ms = some v)
+    (atIndex : ms[if s.form = .run then i else 0]? = some x) : v.member i = x := by
+  cases form : s.form with
+  | run =>
+    simp only [SourceSite.view, form, Option.some.injEq] at view
+    subst v
+    simp only [form, ↓reduceIte] at atIndex
+    simp [SiteView.member, List.getD_eq_getElem?_getD, atIndex]
+  | loop =>
+    rcases ms with _ | ⟨m, _ | ⟨m', ms⟩⟩ <;> simp [SourceSite.view, form] at view
+    subst v
+    simpa [form, SiteView.member] using atIndex
+  | certified =>
+    rcases ms with _ | ⟨m, _ | ⟨m', ms⟩⟩ <;> simp only [SourceSite.view, form] at view
+    · cases view
+    · split at view
+      · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp view
+        simpa [form, SiteView.member] using atIndex
+      · cases view
+    · cases view
+
+/-- The launch reads the flag of the same source member at each index,
+including every iteration represented by a single loop body. -/
+theorem launchView_tellsWaits (base : SourceCodeK) :
+    ViewsTellWaits (siteCodeOf base) (siteCodeOf base).launchView := by
+  intro pt s here f fn i m atIndex waits
+  obtain ⟨ms, v, made, view, read, _⟩ := siteCode_launchView here
+  obtain ⟨g, found, mapped⟩ := SourceSite.members_some made
+  change base.source.fn? s.fn = some f at fn
+  have eq := Option.some.inj (found.symm.trans fn)
+  subst g
+  obtain ⟨x, pos, member⟩ := memberAtIndex mapped atIndex
+  have same : v.member i = x.1 := SourceSite.view_index view (by rw [List.getElem?_map, pos]; rfl)
+  rw [read, same, ← (memberOf_control member).1]
+  exact waits
 
 /-- The views a source's derived sites are read by at their launches are of the
 sites' forms, and the judges accumulate in them the cells the launches list. -/

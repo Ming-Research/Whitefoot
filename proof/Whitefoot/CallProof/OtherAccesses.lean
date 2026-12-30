@@ -114,7 +114,7 @@ theorem other_source (run : RunTo c env ms p) (controls : ∀ q, q < p → Contr
     | given owes =>
       obtain ⟨b, _, h⟩ := K.owed _ (by rw [owes]; exact List.mem_cons_self)
       exact named h
-    | copied b i _ owes mode => exact .storage (.inl ⟨b, copyName i, rfl⟩)
+    | copied b i _ owes mode _ _ => exact .storage (.inl ⟨b, copyName i, rfl⟩)
     | reduced owes mode mem here allowed => exact OtherSource.allowed allowed
     | joined owes mode mem there to allowed => exact OtherSource.allowed allowed
     | word owes mode root => exact .allowed (.inl rfl)

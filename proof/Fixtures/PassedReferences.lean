@@ -44,7 +44,7 @@ def takeAll {σ : StateSetting} [DecidableEq σ.Ty] (history : HistoryOf σ) (la
     State σ → List (Act σ) → ArrivalAt σ → SValuation → Option (List (Taken σ) × State σ × ArrivalAt σ × SValuation)
   | st, [], a, v => some ([], st, a, v)
   | st, act :: acts, a, v => do
-    let (b, w) ← TemporaryBases.takeOne history later st act a v
+    let (b, w) ← takeActsWith history later st [act] a v
     let (steps, last) ← takeAll history later (st.perform act) acts b w
     return (⟨st, a, v, act⟩ :: steps, last)
 
@@ -61,7 +61,7 @@ def madeB {σ : StateSetting} [DecidableEq σ.Ty] : Nat → List (Taken σ) → 
     (List.range steps.length).any fun i => (steps[i]?).any fun s =>
       !s.st.has x && (s.st.perform s.act).has x && s.act.givesReference &&
         ((steps.drop (i + 1)).all fun later => !(later.act.ends later.st later.v later.a).any h.endedBy) &&
-        s.act.parent?.all fun parent => heldB s.st s.a s.v parent ||
+        s.act.divides.all fun parent => heldB s.st s.a s.v parent ||
           (contentIn (evalAll σ s.v s.st) (s.st.canon parent)).any (madeB n (steps.take i) (s.st.canon parent))
 
 /-- What is found of a reference a call passes. -/

@@ -30,7 +30,7 @@ def firstReadsAgree (env : Env) (m n m' : Machine Pt) (s : StrandId) : Bool :=
         match r with
         | .binding a _ => a == act
         | _ => false).all fun (r, _) => heldSame (n.store.root? r) (m.store.root? r)
-  heldSame n.ended m.ended && n.record == m.record && strandOptSame (n.strand? s) (m.strand? s) &&
+  (n.ended == m.ended) && n.record == m.record && strandOptSame (n.strand? s) (m.strand? s) &&
     Probe.Determinism.countsSame (n.counts (m.originOf s)) (m.counts (m.originOf s)) &&
     (match m.strand? s with
      | some st =>

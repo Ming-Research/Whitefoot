@@ -103,15 +103,20 @@ theorem rootEntry_eq_pointEntry {st : State σ} {a : ArrivalAt σ} {v : SValuati
       simp [rootEntry, pointEntry, State.rootVer, hn, hr, h.2.1, hp, ha.1]
       cases contentIn (evalAll σ v st) ver <;> cases st.tyOf ver <;> rfl
 
+/-- The named frame uses the very valuation covering this arrival. -/
+theorem modelsUnder_of_coversUnder {st : State σ} {a : ArrivalAt σ} {v : SValuation}
+    (hv : CoversUnder σ st a v) : ModelsUnder σ st (a.frameOf st) v := by
+  have eq : a.frameOf st = pointFrame σ st v a := by
+    simp only [frameOf, pointFrame, rootEntry_eq_pointEntry hv]
+  rw [eq]
+  exact StateProof.coversUnder_models hv
+
 /-- A state that covers an arrival describes its actual named frame by
 L8's point-frame theorem [STATE-1]. -/
 theorem models_of_covers {st : State σ} {a : ArrivalAt σ} (h : Covers σ st a) :
     Models σ st (a.frameOf st) := by
   obtain ⟨v, hv⟩ := h
-  have eq : a.frameOf st = pointFrame σ st v a := by
-    simp only [frameOf, pointFrame, rootEntry_eq_pointEntry hv]
-  rw [eq]
-  exact ⟨v, StateProof.coversUnder_models hv⟩
+  exact ⟨v, modelsUnder_of_coversUnder hv⟩
 
 end ArrivalAt
 
@@ -293,6 +298,28 @@ def prOfStates (derives : State σ → Obligation → Bool) (heads : Nat → Nat
       | none => false
   | _, _ => false
 
+/-- An available obligation decides the answer even if the question
+also has a translation over values. -/
+theorem prOfStates_yes {derives : State σ → Obligation → Bool} {heads : Nat → Nat → Option String}
+    {prog : OwnProgram T} {stAt : Nat → Nat → Option (State σ)} {fn j : Nat} {st : State σ} {q : Query T}
+    (state : stAt fn j = some st) (yes : prOfStates derives heads prog stAt fn j q = true) :
+    ∃ b, prog[fn]? = some b ∧
+      ((∃ o, q.toObligation b j st = some o ∧ derives st o = true) ∨
+       (q.toObligation b j st = none ∧ ∃ clause, q.toValues (heads fn) b j st = some clause ∧
+         ObligationProblem.derivesValues st [] [] clause = true)) := by
+  unfold prOfStates at yes
+  rw [state] at yes
+  cases hb : prog[fn]? with
+  | none => simp [hb] at yes
+  | some b =>
+    refine ⟨b, rfl, ?_⟩
+    cases ho : q.toObligation b j st with
+    | some o => exact .inl ⟨o, rfl, by simpa only [hb, ho] using yes⟩
+    | none =>
+      cases hq : q.toValues (heads fn) b j st with
+      | none => simp [hb, ho, hq] at yes
+      | some clause => exact .inr ⟨rfl, clause, rfl, by simpa only [hb, ho, hq] using yes⟩
+
 /-- How to read STATE-1 arrivals for a code. Hidden source bindings can
 have different machine names. The history and join inputs belong to the
 execution, and a referent root is where its reference pointed at the entry
@@ -372,7 +399,8 @@ def LocalDerivationSound {C P : Type} [Code C P] [BEq P] [PointReading P] (r : A
 /-- Translation preserves truth from this very arrival's named frame to
 the ownership question in its machine store [OWN-7, OP-4], whatever values
 the identities of a loop head's key sets take (`KeyVals`): the frame names
-none. The question is chapter 7's, of the running frame's own activation. -/
+none. The question is chapter 7's, of the activation the running frame's statement
+is read in: a parallel member's is the one that launched its group. -/
 def QueryAgrees {C P : Type} [Code C P] [BEq P] [PointReading P] [DecidableEq T] (r : ArrivalReading σ P)
     (c : C) (env : Env) (nodeOf : P → Option (Nat × Nat)) (stAt : Nat → Nat → Option (State σ))
     (prog : OwnProgram T) (pr : Nat → Nat → Query T → Bool) (tc : TypeCells T)
@@ -381,7 +409,7 @@ def QueryAgrees {C P : Type} [Code C P] [BEq P] [PointReading P] [DecidableEq T]
     ∀ (b : Body T) (q : Query T) (o : Obligation),
       prog[fn]? = some b → pr fn j q = true → q.toObligation b j st = some o →
       ObligationHolds σ.toRelSetting (a.frameOf st) o →
-        ∀ v, KeyVals (val m f) v → q.holds tc v m.store f.act = true
+        ∀ v, KeyVals (val m f) v → q.holds tc v m.store f.readAct = true
 
 /-- Soundness for the clauses over a state's values that support an
 affirmative answer: a clause derived there holds of the values under each
@@ -412,7 +440,7 @@ def HeadersAgree {C P : Type} [Code C P] [BEq P] [PointReading P] [DecidableEq T
       q.toValues (heads fn) b j st = some s →
       ∃ u, CoversUnder σ st a u ∧
         (Holds σ.toRelSetting (Kernel.frameOf σ st (evalAll σ u st) a.entry a.store a.history) s →
-          ∀ v, KeyVals (val m f) v → q.holds tc v m.store f.act = true)
+          ∀ v, KeyVals (val m f) v → q.holds tc v m.store f.readAct = true)
 
 /-- A clause over a state's values that holds makes the question it stands
 for hold in a store, where the question's symbols have the integers of their

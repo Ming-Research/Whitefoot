@@ -200,7 +200,9 @@ a run, and `below` starts with the offset of one of its elements [REF-4], or
 one place a header saved. An
 interval uses the values of its two endpoints at formation, and records the
 reference value it is taken through, if any: to an earlier selection it slices,
-or to the one place whose elements it selects. A loop's header knows
+or to the one place whose elements it selects. The entries a key set selects are
+known by the two reference values they were formed from, one to the map and one to
+the set [PRE-1]. A loop's header knows
 a run, or a place at or below a known one, only as the reference its holder
 has in the iteration (`saved`), with the location the header gives it, whose
 shape the target's path is a prefix of. -/
@@ -213,12 +215,14 @@ inductive Capture where
   | all
   | saved (location : HeaderLoc)
   | element (parent : String) (below : SPath)
+  | entries (map set : String)
   deriving DecidableEq, Repr
 
 def Capture.positions : Capture → List String
   | .interval _ l h _ => [l, h]
   | .page i | .segment i => [i]
   | .element _ below => below.subscripts
+  | .entries _ set => [set]
   | _ => []
 
 /-- The step a run's selection adds to a location's shape. A formal's run
@@ -229,11 +233,13 @@ def Capture.steps : Capture → List RangeStep
   | .page .. => [.page]
   | .segment .. => [.segment]
   | .all => [.segAll]
+  | .entries .. => [.entries]
   | .formal _ | .plain | .element .. | .saved _ => []
 
 def Capture.parent? : Capture → Option String
   | .interval _ _ _ parent => parent
   | .element parent _ => some parent
+  | .entries map _ => some map
   | _ => none
 
 def Capture.operands (c : Capture) : List String := c.positions ++ c.parent?.toList
@@ -244,6 +250,7 @@ def Capture.mode? : Capture → Option RangeMode
   | .plain | .element .. => none
   | .interval mode .. | .formal mode => some mode
   | .page _ | .segment _ | .all => some .contiguous
+  | .entries .. => some .run
   | .saved l => l.mode
 
 /-- Whether the place the target's path names leads to `b`: it is the array
@@ -251,7 +258,7 @@ of a run formed there, and covers whatever a saved reference has, as it does
 the array of a run a part or an element is taken of, which may be a saved
 one. -/
 def Capture.leadsTo (known b : Place) : Capture → Bool
-  | .saved _ | .element .. | .interval _ _ _ (some _) => known.covers b
+  | .saved _ | .element .. | .interval _ _ _ (some _) | .entries .. => known.covers b
   | _ => known == b
 
 def Capture.canonical (f : String → String) : Capture → Capture
@@ -259,6 +266,7 @@ def Capture.canonical (f : String → String) : Capture → Capture
   | .page i => .page (f i)
   | .segment i => .segment (f i)
   | .element parent below => .element (f parent) (below.canonical f)
+  | .entries map set => .entries (f map) (f set)
   | c => c
 
 /-- Whether a capture selects a run of elements, and not one place. -/
@@ -398,8 +406,8 @@ structure RefTarget where
   path : SPath
   capture : Capture := .plain
   /-- For a path below a projected formal, the capture mapping the formal's
-  logical slots to physical places. A run taken of another reference lies in
-  that one and has none. -/
+  logical slots to physical places, of a run taken of another reference
+  too: its path is that one's. -/
   projection : Option String := none
   choice : Option TargetChoice := none
   /-- A saved scalar from the exact length projection, never a cover. -/
@@ -655,6 +663,21 @@ def LayoutQuery.group (idx : String → Option Int) : SRowSelection → LayoutQu
     | none => .rowSlots (.segment x)
   | sel => .rowSlots sel
 
+/-- The other word a Measures cell relates its reading to [TYPE-12]. -/
+inductive MeasureLink where
+  | none
+  | capacity
+  | pages
+
+def MeasureLink.relations (x y : Term) : MeasureLink → List Rel
+  | .none => []
+  | .capacity => [.cmp .le y (.measure x "cap")]
+  | .pages =>
+    let len := Term.measure x "len"
+    let zero := Term.lit 64 false 0
+    [.cmp .le y len, .truth2 .bor (.cmp .ne len zero) (.cmp .eq y zero),
+      .truth2 .bor (.cmp .le len zero) (.cmp .lt zero y)]
+
 /-- What chapter 11's state reads from other chapters beyond what the
 relation language reads. -/
 structure StateSetting extends RelSetting where
@@ -694,6 +717,8 @@ structure StateSetting extends RelSetting where
   /-- What a measure's Measures cell states of it in every state, over the
   value and the measure's value [TYPE-12] (L3). -/
   measureFacts : Ty → String → Term → Term → List Rel
+  /-- Additional relations requiring typed content at the source. -/
+  measureLink : Ty → String → MeasureLink := fun _ _ => .none
   /-- The least and the greatest integer a constant's declaration gives at
   the positions a read of it may select [CONST-2] (L3). -/
   constBounds : String → Option (Int × Int)
@@ -765,6 +790,13 @@ structure StateSetting extends RelSetting where
   /-- How many of the integers and measures of a joined value's type a join
   bounds [STATE-4]. A fixture lowers it. -/
   partCeiling : Nat := 512
+
+def StateSetting.fullMeasureFacts (σ : StateSetting) (ty : σ.Ty) (m : String) (x y : Term) : List Rel :=
+  σ.measureFacts ty m x y ++ (σ.measureLink ty m).relations x y
+
+/-- Synthetic join placement only establishes the measured word. -/
+def StateSetting.readFacts (σ : StateSetting) (linked : Bool) (ty : σ.Ty) (m : String) (x y : Term) : List Rel :=
+  if linked then σ.fullMeasureFacts ty m x y else σ.measureFacts ty m x y
 
 /-- Whether a subscript of a type selects one element: it does unless the type
 is a run of segments, where it selects a segment [TYPE-12, REF-4]. A setting

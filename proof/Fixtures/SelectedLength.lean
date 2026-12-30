@@ -1,12 +1,16 @@
+import Whitefoot.HeaderPaths
 import Fixtures.MapMeasures
 import Fixtures.ChapterSetting
 import Fixtures.NumberChecks
+import Whitefoot.DescribeProof.WaysKept.SelectedLength
 
 /-! Selection and borrowing in the opening of the entries length loop [PRE-1, MSR-1]. -/
 
 namespace SelectedLength
 
 open Kernel
+
+#print axioms Kernel.WaysKept.target_moves_with_tables
 
 namespace Numbers
 
@@ -101,6 +105,69 @@ private def stateValue := Owned.agg false 0 (Parts.ofList [some (.emptyMap 0), s
 private def savedAt (path : SPath) : HeaderLoc :=
   { root := "s", steps := path.shape ++ [.run .entries, .place (.field "len")] }
 
+/-! ## The two descriptions of a saved projection at a loop header -/
+
+private abbrev Paired := HeaderPaths.Steps setting cells MT.ownedTy?
+
+open ChapterSettingCases (arrayT pagedT segmentsT)
+
+private abbrev slice := Ty.run false Ty.u8
+private abbrev selected := Ty.option Ty.u8
+
+example : Paired (.owned arrayT) [.run .range, .place (.index "*")]
+    [.range arrayT 0 1, .index slice 2] :=
+  .run (σ := setting) (u := MT.owned slice) rfl rfl rfl
+    ⟨slice, .owned Ty.u8, Ty.u8, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    (.index rfl rfl rfl rfl .nil)
+
+private abbrev pageElement := Ty.prelude "Array" [Ty.u64] [.lit 128]
+private abbrev page := Ty.run false pageElement
+
+example : Paired (.owned pagedT) [.run .page, .place (.index "*")]
+    [.page pagedT 0, .index page 1] :=
+  .run (σ := setting) (u := MT.owned page) rfl rfl rfl
+    ⟨page, .owned pageElement, pageElement, rfl, rfl, rfl, rfl, rfl, rfl, by decide +kernel, rfl⟩
+    (.index rfl rfl rfl rfl .nil)
+
+example : Paired (.owned segmentsT) [.run .segment, .place (.index "*")]
+    [.segment segmentsT 0, .index slice 1] :=
+  .run (σ := setting) (u := MT.owned slice) rfl rfl rfl
+    ⟨slice, .owned Ty.u8, Ty.u8, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    (.index rfl rfl rfl rfl .nil)
+
+example : Paired (.owned segmentsT) [.run .segAll, .place (.index "*")]
+    [.segAll segmentsT, .index slice 1] :=
+  .run (σ := setting) (u := MT.owned slice) rfl rfl rfl
+    ⟨slice, .owned Ty.u8, Ty.u8, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    (.index rfl rfl rfl rfl .nil)
+
+private theorem entries : HeaderPaths.ResultType setting cells MT.ownedTy? table .entries (.owned view) :=
+  ⟨view, .owned selected, selected, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+example : Paired (.owned table) [.run .entries, .place (.index "*")] [.keys 0, .index view 1] :=
+  .run rfl rfl trivial entries (.index rfl rfl rfl rfl .nil)
+
+example : Paired (.owned table) (savedAt []).steps [.keys 0, .measure Layout.len] :=
+  .entriesLength rfl entries rfl
+
+-- The selector keeps the header's key identity even for a scalar result.
+example : HeaderPaths.Steps twoMaps cells MT.ownedTy? (.owned (ChapterSettingCases.ownTy "State"))
+    (savedAt [.field "users"]).steps
+    [.field 0, .keys (.header 2 "length" (.binding "s") [.field 0, .keys] 0), .measure Layout.len] :=
+  .field rfl (.entriesLength (σ := twoMaps) (u := MT.owned view) rfl
+    ⟨view, .owned selected, selected, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl)
+
+example {σ : StateSetting} {T : Type} (tc : TypeCells T) (own : σ.Ty → Option T) (ty : σ.Ty) :
+    ¬ HeaderPaths.Steps σ tc own ty [.place (.field "len")] [.measure Layout.len] := by
+  intro h
+  cases h
+
+example {σ : StateSetting} {T : Type} (tc : TypeCells T) (own : σ.Ty → Option T) (ty : σ.Ty) :
+    ¬ HeaderPaths.Steps σ tc own ty [.run .entries, .place (.field "len")] [.keys 0, .measure Layout.cap] := by
+  intro h
+  cases h with
+  | run _ _ _ _ tail => cases tail
+
 /-- Only the first map of the state is selected. -/
 private def nested (ks : Prelude.KeySet) : Bool :=
   let σ := twoMaps
@@ -123,12 +190,29 @@ private def nested (ks : Prelude.KeySet) : Bool :=
 
 #guard sets.all nested
 
+/-- Change an entry outside all three key sets, keeping the table in place. -/
+private def changedStore (value : Owned) (map : Place) : Option Store := do
+  let p := map.entry [42]
+  let changed ← value.setAt p.path (some (.agg false 1 (.full (.int 8 false 7) .nil)))
+  guard (changed.at? p.path != value.at? p.path)
+  return { acts := [([], 0)], roots := [(m.root, .owned changed)] }
+
+/-- At the level of the path search, a sparse sequence lists stored keys,
+even past its aggregate part count. -/
+private def sparsePaths (s : Sparse) : List Path :=
+  (wildParts setting true (some (.keyed s)) (.owned (Ty.prelude "Array" [Ty.u8] [.lit 3]))
+    [.index "*"]).map Prod.fst
+
+#guard sparsePaths (.cell 2 (.full .unit .nil) (.nil false)) == [[2]]
+#guard sparsePaths (.nil false) == []
+
 /-- The uses of a length whose map is `path` below the owned root, at the
 place `map`: a length borrowed from the supplied selection, and one a header
 saved. Each has to pass the target check, find the word in the store and read
 the number of entries. `rival` is another map of the root. With `cover` the
 path is only a known prefix of the map's, as a header saves a holder of several
-shapes. The names of the checks that fail are given. -/
+shapes. A borrow of a length, or of a reference that may name one, is what
+`Reader.NoLengthReferences` leaves out. The names of the checks that fail are given. -/
 private def ownedUses (σ : StateSetting) (root : σ.Ty) (ref one : σ.Ty) (num : σ.Ty) (value : Owned)
     (path : SPath) (map : Place) (rival : Option (SPath × Place)) (cover : Bool) (ks : Prelude.KeySet) : List String :=
   let q := map.below [Layout.lengths, ks.keys.length]
@@ -148,15 +232,24 @@ private def ownedUses (σ : StateSetting) (root : σ.Ty) (ref one : σ.Ty) (num 
     "before" (.val (.ref [run])) ref
   let borrow : Act σ := .refPart "length" "before" [.field "len"] one
   let formed := borrow.formedIn st
+  let refused := !st.formsNoLength [borrow]
   let st := ((st.perform borrow).addNode "holder" (.val .own) one).addNode "kept" (.val (.ref [saved])) one
   let check := fun (ok : Bool) (what : String) => if ok then [] else [what]
-  check formed "formation" ++ ["length", "kept"].flatMap fun x =>
+  check formed "formation" ++ check refused "premise" ++
+  check (!st.formsNoLength [.refPart "again" "kept" [] one]) "premise of a part" ++ ["length", "kept"].flatMap fun x =>
     match st.targetsOf st.nodes.length x with
     | [t] =>
       let read : Act σ := .readThrough "count" x []
       let after := st.perform read
+      let length := { t with entriesLength := true }
       check (contentIn (evalAll σ v st) x == some word) (x ++ " content") ++
       check (targetAt σ st v s t word num) (x ++ " target") ++
+      check (targetAt σ st v s length word num && (changedStore value map).any fun next =>
+        targetAt σ st v next length word num) (x ++ " changed entry") ++
+      check ((value.setAt (map.below [Layout.lengths]).path
+        (some (.keyed (.cell 3 .nil (.nil true))))).any fun broken =>
+          broken.at? q.path == some (.int 64 false ks.keys.length) &&
+          !targetAt σ st v { s with roots := [(m.root, .owned broken)] } length word num) (x ++ " damaged table") ++
       check (throughReadPlace σ st v s x t [] == some q) (x ++ " address") ++
       check (throughPlace σ st v s x t []).isNone (x ++ " write") ++
       check (read.formedIn st && contentIn (evalAll σ v after) (after.canon "count") ==
@@ -253,6 +346,8 @@ private def loopCheck (observes : Bool) (ks : Prelude.KeySet) : Option String :=
     if !activeChoice v memo ts || activeChoice v memo [t, t] then return "choice"
     if contentIn memo root != some word then return "saved reference"
     if !targetAt (ctx observes) st v store t word (.owned Ty.u64) then return "target"
+    let next ← changedStore (.emptyMap 0) m
+    if !targetAt (ctx observes) st v next t word (.owned Ty.u64) then return "changed entry"
     for wrong in [Held.ref (other.below [Layout.lengths, ks.keys.length]) [first],
                   .ref (m.below [Layout.slots, ks.keys.length]) [first],
                   .ref (m.below [Layout.lengths, ks.keys.length + 1]) [first],

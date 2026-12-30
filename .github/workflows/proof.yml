@@ -82,6 +82,7 @@ on:
       - proof/**
       - tests/conformance/**
       - tests/programs/bound_context_block_end.wf
+      - tests/programs/heap_run.wf
       - .github/workflows/proof.yml
       - .github/proof-check.sh
       - .github/proof-sources.pl
@@ -96,6 +97,7 @@ on:
       - proof/**
       - tests/conformance/**
       - tests/programs/bound_context_block_end.wf
+      - tests/programs/heap_run.wf
       - .github/workflows/proof.yml
       - .github/proof-check.sh
       - .github/proof-sources.pl
@@ -206,6 +208,7 @@ jobs:
           fi
           if git diff-tree -r --quiet "$base" HEAD -- spec/kernel-spec.md spec/kernel-appendix.md proof tests/conformance \
               tests/programs/bound_context_block_end.wf \
+              tests/programs/heap_run.wf \
               .github/workflows/proof.yml .github/proof-check.sh \
               .github/proof-sources.pl .github/proof-join.sh .github/proof-cache.pl .github/proof-cache-modules.lean \
               .github/test-proof-cache.sh; then
@@ -270,7 +273,7 @@ jobs:
           if [[ $KIND == precheck ]]; then
             echo "One machine builds it all: a waiting work's check before its turn."
           elif grep -q WHITEFOOT_PROOF_TARGETS .github/proof-check.sh; then
-            GITHUB_OUTPUT="$RUNNER_TEMP/split" perl "$RUNNER_TEMP/proof-start.pl" split "$KEY" 8 300
+            GITHUB_OUTPUT="$RUNNER_TEMP/split" perl "$RUNNER_TEMP/proof-start.pl" formal-split "$KEY" 8 300
             cat "$RUNNER_TEMP/split" >> "$GITHUB_OUTPUT"
             sed -n '/^parts<</{n;p;}' "$RUNNER_TEMP/split" |
               jq -r '"part_jobs=" + (map("\"Lean part (\(.))\": \"success\"") | join(", "))' >> "$GITHUB_OUTPUT"
@@ -292,17 +295,15 @@ jobs:
       matrix:
         part: ${{ fromJSON(needs.scope.outputs.parts) }}
     runs-on: ubuntu-24.04
-    # Above the build's own stop, as for the job `proof`: a part of a build from
-    # nothing is estimated at about 640 s, and the deadline below lets one of
-    # 1,070 s run to that stop.
-    timeout-minutes: 60
+    # Allow slow hosts the scaled command budget plus preparation.
+    timeout-minutes: 100
     permissions:
       contents: read
     steps:
-      # The build ends 5 minutes before the deadline, by minute 50
+      # The build ends 5 minutes before the deadline, by minute 90
       # (.github/proof-check.sh), which leaves 10 to upload what it made.
       - name: Set the stage's deadline
-        run: echo "WHITEFOOT_PROOF_DEADLINE=$(( $(date +%s) + 55 * 60 ))" >> "$GITHUB_ENV"
+        run: echo "WHITEFOOT_PROOF_DEADLINE=$(( $(date +%s) + 95 * 60 ))" >> "$GITHUB_ENV"
 
       - uses: actions/checkout@v7
         with:

@@ -28,8 +28,9 @@ def ParameterRunsRead : Prop :=
 /-- What excludes the reasons that no statement about runs speaks of.
 
 - `formed`: the source is one the grammar derives and chapter 4 places
-  (`SourceFormed`; parts L2 and L13, #762). `FormedRowsEnd` excludes the
-  reasons of a row's form from it.
+  (`SourceFormed`, parts L2 and L13, #762). Together with
+  `ContextPremises.sites` and `ContextPremises.permitted`, it gives
+  `formedRowsEnd` the facts needed to exclude form stops.
 - `typed`: typing accepts each row over the kinds chapter 7's view gives its
   accesses (`SourceTyped`; part L3, #762 of the source and #1225 of the
   rows' parameters).
@@ -46,8 +47,17 @@ def ParameterRunsRead : Prop :=
 - `modeled`: the program reaches no row the construct table's code leaves
   out (`StopOwner.unmodeled`). It is false of an accepted program that uses
   one of those forms, and goes away as each row is written; no part excludes
-  such a reason. `stopTable` lists them, each with the item that owes its
-  row.
+  such a reason. In `stopTable`, #762 covers missing reader data for places,
+  moves, assignment, result copies and releases, atomic handles and states,
+  names, arms, generic instances, numeric type arguments, `array_filled`
+  and result lists. #2304 covers calls in atomic guards and #2301 covers `whyUnlinked`
+  at supplied entries. A missing `RowParams.target` also gives the missing
+  instance reason (#762).
+  A separate machine gap in the #762 group of `stopTable` remains even when
+  the reader supplies every handle's properties. In the module declaring
+  a state type that settles once, [SHARE-2] permits a writable handle to
+  that state beside the target. `atomicChoice` stops on such a handle
+  even if the block never writes through it.
 - `texts`: the operation table, name resolution and forwarding outcome the
   reader supplies give only reasons that have an owner, and none of chapter
   12's (#762); the entry it gives for a supplied definition is the first point

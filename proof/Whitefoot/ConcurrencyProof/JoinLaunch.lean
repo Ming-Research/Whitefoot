@@ -979,7 +979,7 @@ private theorem Keeps.control (h : Keeps m n) : ControlFacts env m n t f ctl := 
   · rw [h.members]; exact fun _ hp => hp
   · rw [h.members]; exact fun _ _ hp absent => (absent hp).elim
 
-private theorem stopped (ok : Valid m) (status : Held)
+private theorem stopped (ok : Valid m) (status : List Held)
     (why : t.id = [] ∨ ctl.waits = true) :
     ControlFacts env m (({m with ended := some status} : Machine P).emit t.id [.ended]) t f ctl := by
   have valid : Valid ({m with ended := some status} : Machine P) :=
@@ -994,7 +994,7 @@ private theorem stopped (ok : Valid m) (status : Held)
     · rw [no] at waits; contradiction
 
 /-- A waiting step that ends the execution registers no member. -/
-private theorem endFacts {status : Held} (k : Keeps ({ m with ended := some status } : Machine P) n)
+private theorem endFacts {status : List Held} (k : Keeps ({ m with ended := some status } : Machine P) n)
     (waits : ctl.waits = true) : ControlFacts env m n t f ctl := by
   refine ⟨k.valid, ?_, ?_, ?_, fun _ => k.log⟩
   · intro p hp
@@ -1147,7 +1147,7 @@ private theorem control (ok : Valid m) (ht : Thread m t) (frames : t.frames = f 
     split at step
     · contradiction
     · cases step
-      have valid : Valid ({ m with ended := some status } : Machine P) :=
+      have valid : Valid ({ m with ended := some [status] } : Machine P) :=
         ⟨ok.record, ok.roots, ok.acts, ok.strands⟩
       refine endFacts (((Keeps.refl valid).emit t.id _).count f.origin _ ?_) rfl
       rw [emitCounts]
@@ -1954,6 +1954,20 @@ theorem Launched.childAt {parent : Strand P} {s : StrandId} {cells : List Cell} 
   rw [left.strands]
   exact found
 
+/-- The committed batch before projecting out the strands and bindings. -/
+theorem takenCommit
+    (run : Running c env m t f fs store evs (.overlap es cells next))
+    (choice : env.overlap f.origin (m.counts f.origin).sites = true)
+    (step : stepBy c env m t.id = some n) :
+    let site := ((m.afterRow t.id store evs).counts f.origin).sites
+    let out := startMembers (prepare m t.id f.origin store evs) t.id f.origin site cells t.reach 0 es
+    let parent : Strand P := { tick t with mode := .joining out.2 cells next }
+    n = commit ((out.1.noteLaunch f.origin site f.point).setStrand parent) (effects evs) := by
+  have taken : env.overlap f.origin ((m.afterRow t.id store evs).counts f.origin).sites = true := by
+    rw [Machine.afterRow_counts]
+    exact choice
+  exact run.result step (takenStep (t := tick t) (f := f) (fs := fs) (es := es) taken)
+
 /-- The taken choice in full. -/
 theorem takenExact
     (run : Running c env m t f fs store evs (.overlap es cells next))
@@ -1967,11 +1981,8 @@ theorem takenExact
   let site := ((m.afterRow t.id store evs).counts f.origin).sites
   let out := startMembers v t.id f.origin site cells t.reach 0 es
   let parent : Strand P := { tick t with mode := .joining out.2 cells next }
-  have taken : env.overlap f.origin ((m.afterRow t.id store evs).counts f.origin).sites = true := by
-    rw [Machine.afterRow_counts]
-    exact choice
   have eq : n = commit ((out.1.noteLaunch f.origin site f.point).setStrand parent) (effects evs) :=
-    run.result step (takenStep (t := tick t) (f := f) (fs := fs) (es := es) taken)
+    takenCommit run choice step
   subst eq
   have siteEq : site = (m.counts f.origin).sites :=
     congrArg Counts.sites (Machine.afterRow_counts m t.id store evs f.origin)
