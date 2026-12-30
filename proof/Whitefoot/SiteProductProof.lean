@@ -1,3 +1,4 @@
+import Whitefoot.OpProof.Common
 import Whitefoot.CertProofs
 import Whitefoot.SiteStates
 
@@ -144,5 +145,62 @@ theorem fold_inputs (products : ValidProducts values made)
   · cases hit
 
 #print axioms fold_inputs
+
+end Kernel.SiteProductProof
+
+namespace Kernel.SiteProductProof
+
+variable {src : Source} {values : String → Option Int} {st : SiteState src}
+    {states : List (SPt × SiteState src)} {available : List (SPt × HeldProducts)}
+
+/-- Evidence at the row prefix, read under the valuation in which
+earlier nodes are kept. The checker tests the domain before the row. -/
+def CheckedRows (values : String → Option Int) (st : SiteState src)
+    (acts : List (Act (siteStateSetting src))) : Prop :=
+  ∀ here name r x y ty,
+    (here, Act.row name r [x, y] ty) ∈ siteInputsFor st acts (fun a => a matches .row ..) →
+    (rowKeyParts r).1 = "*" →
+    (siteRowFaults (siteStateParams src) rowDerives here r [x, y]).isEmpty = true →
+    ∀ a b, values (here.canon x) = some a → values (here.canon y) = some b →
+      ∃ (t : IntTy) (ts : List Ty) (z : Int), t.mem a = true ∧ t.mem b = true ∧
+        rowMul.eval .mul ts [t.val a, t.val b] = some (t.val z) ∧
+        values ((here.perform (.row name r [x, y] ty)).canon name) = some z
+
+private theorem multiplication {t : IntTy} {ts : List Ty} {a b z : Int}
+    (ha : t.mem a = true) (hb : t.mem b = true)
+    (eval : rowMul.eval .mul ts [t.val a, t.val b] = some (t.val z)) :
+    z = a * b := by
+  unfold ScalarRow.eval at eval
+  have decoded : rowMul.decode .mul ts [t.val a, t.val b] = some (t, a, b) := int2?_val ha hb
+  rw [decoded] at eval
+  split at eval
+  · change some (t.val (a * b)) = some (t.val z) at eval
+    simpa [IntTy.val] using eval.symm
+  · cases eval
+
+theorem after_valid {acts : List (Act (siteStateSetting src))} {made : HeldProducts}
+    (old : ValidProducts values made) (checked : CheckedRows values st acts) :
+    ValidProducts values (productsAfter src st acts made) := by
+  intro x y v mem a b left right
+  rcases after_origin mem with prior | ⟨here, name, r, u, w, ty, input, op, safe, eq⟩
+  · exact old x y v prior a b left right
+  · cases eq
+    obtain ⟨_, _, _, ha, hb, eval, result⟩ := checked here name r u w ty input op safe a b left right
+    rw [multiplication ha hb eval] at result
+    exact result
+
+theorem continuation_valid {p : SPt} {before after : List (Act (siteStateSetting src))}
+    {info : CallInfo (siteStateSetting src)} (found : states.lookup p = some st)
+    (old : ValidProducts values ((available.lookup p).getD []))
+    (args : CheckedRows values st before)
+    (results : CheckedRows values (callContinuation _ (siteActs st before) info) after) :
+    ValidProducts values (productsInto src states available (.continuation p before info after)) := by
+  have both := after_valid (after_valid old args) results
+  intro x y v mem
+  simp only [productsInto, Into.edges, List.map_cons, List.map_nil, found] at mem
+  exact both x y v (List.mem_filter.mp mem).1
+
+#print axioms after_valid
+#print axioms continuation_valid
 
 end Kernel.SiteProductProof
