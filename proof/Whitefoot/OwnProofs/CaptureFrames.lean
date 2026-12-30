@@ -120,6 +120,7 @@ theorem Account.after_return {m1 : Machine P} {g h : Frame P} {rest : List (Fram
     exact ⟨_, both.1, both.2, fun _ w => (waits w).elim⟩
 
 
+omit [DecidableEq Ty] in
 /-- The running frame cannot also occur lower on any stack or as
 the head of a strand waiting for a host outcome. -/
 theorem running_active {rest : List (Frame P)}
