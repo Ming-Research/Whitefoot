@@ -600,8 +600,8 @@ def st : St := callContinuation stSetting ((stateAtEntry stSetting (sig [("xs", 
   { call "setAt" "p" "rx" (.arr u64) with
     values := [("i", "vi")], ctx := { params := [("p", .ref (.arr u64)), ("i", u64)], written := ["p"] }
     contract := { params := ["p", "i"], result := "result", requires := [], ensures := [] } }
-#guard limit st (is (at_ "xs" "j") 5)
-#guard limit st (is (len (n "xs")) 9)
+#guard derived st (is (at_ "xs" "j") 5)
+#guard derived st (is (len (n "xs")) 9)
 #guard !derived st (is (at_ "xs" "i") 5)
 
 end RowElement

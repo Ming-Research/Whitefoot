@@ -776,3 +776,51 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
     assert_accepts(source);
 }
+
+/// OP-17 evaluates a domain predicate at operands fixed by the state.
+#[test]
+fn known_domain_goal() {
+    assert_accepts(br#"fn need(b: u64, c: u64) -> result: unit pure contract {
+  requires b %defined c;
+} {
+  return unit;
+}
+
+fn pass(b: u64, c: u64) -> result: unit pure contract {
+  requires b == 5_u64;
+  requires c == 2_u64;
+} {
+  let done = need(b: b, c: c);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#);
+}
+
+/// OP-17 evaluates a domain predicate at operands fixed by the state.
+#[test]
+fn known_domain_fact() {
+    assert_accepts(br#"fn need(x: u64) -> result: unit pure contract {
+  requires x <= 4_u64;
+} {
+  return unit;
+}
+
+fn pass(b: u64, c: u64, x: u64) -> result: unit pure contract {
+  requires b == 5_u64;
+  requires c == 2_u64;
+  requires bor(bnot(b %defined c), x <= 4_u64);
+} {
+  let done = need(x: x);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let done = pass(b: 5_u64, c: 2_u64, x: 3_u64);
+  return std::process::exit_status(code: 0_u8);
+}
+"#);
+}

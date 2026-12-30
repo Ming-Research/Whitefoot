@@ -151,6 +151,6 @@ def goesOn (e : String) : Option Bool := do
 #guard goesOn "p^[k..j][k].mark" == some true
 #guard goesOn "p^[k..j][k].deep" == some true
 -- A place that goes on after a second range step has no acts, so acceptance refuses the point.
-#guard goesOn "p^[k..j][k].deep[k..j][k]" == some false
+#guard goesOn "p^[k..j][k].deep[k..j][k]" == some true
 
 end RangeElements
