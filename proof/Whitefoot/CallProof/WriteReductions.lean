@@ -92,6 +92,96 @@ theorem reduction_write_at {v : Owned} {combine : Owned → Owned → Owned}
   rw [List.filterMap_append, List.getElem?_append_right (Nat.le_of_eq size), size, Nat.sub_self]
   rfl
 
+private theorem reduction_record (step : reduceCell m s r children part = .ok n) :
+    n.record = m.record := by
+  unfold reduceCell at step
+  dsimp only at step
+  split at step
+  · split at step <;> try contradiction
+    split at step <;> try contradiction
+    simp only [lifecycleWrite] at step
+    split at step <;> try contradiction
+    cases step
+    rw [Machine.emit_record]
+    exact Machine.emit_record _ _ _
+  · split at step
+    · simp only [lifecycleWrite] at step
+      split at step <;> try contradiction
+      cases step
+      rw [Machine.emit_record]
+      exact Machine.emit_record _ _ _
+    · cases step
+      exact Machine.emit_record _ _ _
+
+private theorem parts_recorded {parts : List CellPart} (record : m.record = true)
+    (step : reduceParts m s r children parts = .ok n) :
+    n.record = true ∧ ∃ events, StepUses.Lists m n events := by
+  refine reduceParts_keeps (R := fun u => u.record = true ∧ ∃ events, StepUses.Lists m u events)
+    step ⟨record, [], [], by simp, rfl⟩ ?_
+  rintro u v x _ ⟨recU, _, prefixLog⟩ one
+  exact ⟨(reduction_record one).trans recU, _, prefixLog.trans (reduction_events recU one)⟩
+
+private theorem parts_split {xs ys : List CellPart}
+    (step : reduceParts m s r children (xs ++ ys) = .ok n) :
+    ∃ u, reduceParts m s r children xs = .ok u ∧ reduceParts u s r children ys = .ok n := by
+  induction xs generalizing m with
+  | nil => exact ⟨m, rfl, step⟩
+  | cons x xs ih =>
+    rw [List.cons_append, reduceParts] at step
+    split at step
+    · rename_i u first
+      obtain ⟨v, head, tail⟩ := ih step
+      exact ⟨v, by rw [reduceParts, first]; exact head, tail⟩
+    · cases step
+
+private theorem accesses_of_lists {events : List EvKind} (log : StepUses.Lists m n events) :
+    (stepAccesses m n).map Prod.snd = events.filterMap access? := by
+  obtain ⟨_, trace, rfl⟩ := log
+  rw [← step_accesses trace, List.filterMap_map]
+  rfl
+
+/-- The part index refers to the parts computed before any reduction.
+The prefix includes the family reads and all earlier parts, even when
+some of those parts emit no write. -/
+theorem joined_write_at {v : Owned} {combine : Owned → Owned → Owned}
+    {cells : List Cell} {idx : Nat}
+    (record : m.record = true) (step : reduceCells m s r children 0 cells = .ok n)
+    (atPart : (joinedParts m.store children 0 cells)[idx]? = some part)
+    (op : part.family = .op v combine) :
+    part.In cells ∧ ∃ before after prefixEvents,
+      reduceParts (m.emit s (familyReads children 0 cells)) s r children
+        ((joinedParts m.store children 0 cells).take idx) = .ok before ∧
+      reduceCell before s r children part = .ok after ∧
+      StepUses.Lists m before prefixEvents ∧
+      (stepAccesses m n)[(prefixEvents.filterMap access?).length + (children.length + 1)]?.map Prod.snd =
+        some { kind := .write, place := part.cell.redirectBy r.redirect } := by
+  have listed := joinedParts_in (List.mem_of_getElem? atPart)
+  let parts := joinedParts m.store children 0 cells
+  obtain ⟨lt, eq⟩ := List.getElem?_eq_some_iff.mp atPart
+  have cut : parts = parts.take idx ++ part :: parts.drop (idx+1) := by
+    rw [← eq, ← List.drop_eq_getElem_cons lt, List.take_append_drop]
+  unfold reduceCells at step
+  rw [cut] at step
+  obtain ⟨u, first, rest⟩ := parts_split step
+  rw [reduceParts] at rest
+  split at rest
+  · rename_i z one
+    have reads := StepUses.Lists.emit m s (familyReads children 0 cells) record
+    obtain ⟨ru, _, prior⟩ := parts_recorded ((Machine.emit_record m s (familyReads children 0 cells)).trans record) first
+    obtain ⟨_, _, tail⟩ := parts_recorded ((reduction_record one).trans ru) rest
+    have pre := reads.trans prior
+    have here := reduction_events ru one
+    have atIndex := reduction_write_at ru one op
+    rw [← List.getElem?_map, accesses_of_lists here] at atIndex
+    refine ⟨listed, u, z, _, first, one, pre, ?_⟩
+    rw [← List.getElem?_map, accesses_of_lists (pre.trans (here.trans tail)),
+      List.filterMap_append, List.getElem?_append_right (Nat.le_add_right _ _),
+      Nat.add_sub_cancel_left, List.filterMap_append,
+      List.getElem?_append_left (List.getElem?_eq_some_iff.mp atIndex).1]
+    exact atIndex
+  · cases rest
+
+#print axioms joined_write_at
 #print axioms reduction_events
 #print axioms reduction_write_at
 
