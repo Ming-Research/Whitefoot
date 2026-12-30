@@ -1,4 +1,6 @@
 import Whitefoot.RowActsStatements.HostReferences
+import Whitefoot.OwnProofs.HostSites
+import Whitefoot.DescribeProof.PassedStore
 import Whitefoot.DescribeProof.PassedHost
 import Whitefoot.DescribeProof.PassedCapture
 import Whitefoot.DescribeProof.HeldReferences.ArgumentsHeld
@@ -41,7 +43,7 @@ theorem host_captures {R : Reader} {w : Witness R} {permits : HostPermits} {src 
     (passed : HostPassed (R.setting src) sig args writes params targets)
     (ret : ReturnArgs (R.setting src) st info v params)
     (located : ∀ (i : Nat) x ty (u : Held) rty, sig.params[i]? = some (x, ty, true) → (params.map (·.held))[i]? = some u →
-      (R.setting src).referent ty = some rty → ∃ rt t, R.ownType src rty = some t ∧
+      u.targets.isSome = true → (R.setting src).referent ty = some rty → ∃ rt t, R.ownType src rty = some t ∧
         ReferenceAt (R.cells src) store rt t u ∧ (u.base.isNone || ((R.cells src).rangeElem? t).isSome) = true ∧
         ∀ b, u.base = some b → ((R.setting src).entryElement rty).isSome = b.keyed) :
     EntryArguments.Captures sig store params := by
@@ -55,13 +57,61 @@ theorem host_captures {R : Reader} {w : Witness R} {permits : HostPermits} {src 
     rw [← passed.1, List.getElem?_map, at_, Option.map_some]
     exact congrArg some eq
   obtain ⟨rt, t, own, ref, kind, keyed⟩ := located i e.name e.ty e.held rty param
-    (by rw [List.getElem?_map, at_, Option.map_some]) refers
+    (by rw [List.getElem?_map, at_, Option.map_some]) (congrArg (fun a => a.2.2) eq) refers
   obtain ⟨q, cap⟩ := passed_capture h own ref kind (passed.2.1 e he) keyed
   obtain ⟨y, sel⟩ : ∃ y, e.held.sel? = some y := by
     cases held : e.held with
     | owned => rw [held] at ref; cases ref
     | ref | range => exact ⟨_, rfl⟩
   exact ⟨e, y, q, FormsProof.lookup_named (List.nodup_cons.mp ret.2.1).2 he, rfl, cap, sel⟩
+
+/-- Use the same last event for the operand's type, selection and range
+kind. The static correspondence is indexed by the complete parameter list. -/
+theorem host_captures_at_row {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
+    {env : Env} {start : EntryStart} {received : start.Formed}
+    (d : RowDone (Started SiteCode) SourcePt R.BodyTy)
+    (h : LandsAt w permits src env start received d.m)
+    (run : d.R = (w.realized src env start received).run)
+    {dest : Place} {writes : List Place} (call : HostPlaces.HostCall d dest writes)
+    {fn : HostFn} {args : List Owned} {waits : Bool} {next : SourcePt}
+    (ctl : d.ctl = .host fn args waits dest writes next)
+    {s : Store} (same : BodyStoresAgree s d.store [dest])
+    {params : List (RootEntry (R.setting src).toRelSetting)} {targets : List (Place × (R.setting src).Ty)}
+    {st : State (R.setting src)} {info : CallInfo (R.setting src)} {v : SValuation}
+    {sig : EntrySig (R.setting src)} (formed : sig.formed = true)
+    (passed : HostPassed (R.setting src) sig args writes params targets)
+    (ret : ReturnArgs (R.setting src) st info v params)
+    (order : ∀ last hs, d.node.evs.getLast? = some last →
+      hostPassed d.context (d.R.val d.m d.f) d.store d.f.act last args = some hs → HostReferencesAt params hs)
+    (declared : ∀ (k : Nat) x ty rty, sig.params[k]? = some (x, ty, true) →
+      (R.setting src).referent ty = some rty → ∃ t, call.cb.params[k]? = some (x, t, BindMode.ref) ∧
+        R.ownType src rty = some t ∧ parameterRunMatches ((R.setting src).element rty).isSome
+          ((R.setting src).entryElement rty).isSome (sig.ranges.lookup x) (w.types.runs call.f x) = true) :
+    EntryArguments.Captures sig s params := by
+  apply captures_at_host d call same (order call.e call.hs call.last (call.passed fn args waits next ctl)).mem
+  refine host_captures h.static passed ret ?_
+  intro k x ty u rty param at_ ref refers
+  obtain ⟨t, slot, own, table⟩ := declared k x ty rty param refers
+  obtain ⟨i, p, pos, actual, typed, selected, kind⟩ := host_reference_at d call ctl order slot at_ ref
+  subst k
+  have fit := (HostSites.host_operands call).1 i x p t u actual slot typed selected
+  have named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true := by rw [run]; exact h.ownership.named
+  have refs : referencesFormed d.R.prog w.types.runs (Code.entryStart (P := SourcePt) d.R.code).args = true := by
+    rw [run]; exact h.rows.references
+  obtain ⟨rest, stack⟩ := d.running.2.2.2.2.2
+  have counted : ∀ m, d.R.UpTo d.m m → ∀ p v, m.store.get? p = some v → v.counted := by
+    rw [run]
+    exact fun m before => h.counted m (Realized.run_passedBy.mp before)
+  have initial := ReferenceKinds.held_before (R := d.R) named refs counted
+    d.reached d.running.2.1 d.running.2.2.1 stack
+  have after := ReferenceKinds.row_held (R := d.R) named refs h.countedAt d.reached d.running stack
+    d.toRowWhole.ran initial d.point d.body
+  have keyed := EntryRows.selected_kind d named refs after call.last call.callee call.body actual slot selected ref
+  have cells : d.R.tc = R.cells src := by rw [run]; rfl
+  change (u.base.isNone || (d.R.tc.rangeElem? t).isSome) = true at kind
+  rw [cells] at kind fit
+  exact ⟨_, t, own, fit, kind, (EntryRows.passed_mode (v := u) h.static own kind
+    (EntryRows.written_element formed (List.mem_of_getElem? param) refers) table keyed).2⟩
 
 /-- Even when moving an argument empties a binding, the host row
 leaves every reference argument live at the argument arrival. -/
