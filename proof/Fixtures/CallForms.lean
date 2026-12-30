@@ -641,7 +641,7 @@ private def rules (text : String) (picks : List Pick) (typing : SourceTyping := 
   (link text picks).map fun l => (sourceRejections l.prm l.src typing).map (·.rule)
 
 #guard rules startedClose closePicks == some []
--- `box_new` declares no `waits`, and `map_count` takes a reference.
+-- `box_new` declares no `waits`.
 #guard rules (textOf (mainOf ["  let r = spawn box_new::<u8>(value: 1_u8);", exits "0_u8"] " waits"))
   [("box_new", [u8], [])] == some ["WAIT-3"]
 #guard stops (textOf (["fn halves(x: u8) -> (low: u8, high: u8) pure waits {", "  return x, x;", "}", ""] ++
@@ -658,8 +658,12 @@ private def atomicPicks : List Pick := [("map_new", [u8], []), ("shared_new", [u
 
 #guard rules (atomicOf "" "    set value^ = 1_u8;") atomicPicks == some []
 #guard rules (atomicOf "" "    set value^ = 1_u8;\n    std::process::exit_now(exit: &e, status: 0_u8);") atomicPicks == some ["SHARE-2"]
+-- Only the chapter 12 guard effects are tested here. map_count reads its
+-- reference, whereas map_clear writes through its reference.
 #guard rules (atomicOf " when map_count::<u8>(map: &m)" "    set value^ = 1_u8;")
-  (atomicPicks ++ [("map_count", [u8], [])]) == some ["SHARE-2"]
+  (atomicPicks ++ [("map_count", [u8], [])]) == some []
+#guard rules (atomicOf " when map_clear::<u8>(map: &m)" "    set value^ = 1_u8;")
+  (atomicPicks ++ [("map_clear", [u8], [])]) == some ["SHARE-2"]
 
 /-- The same typing with no type an object's state may be. -/
 private def noStates : SourceTyping :=

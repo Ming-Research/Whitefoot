@@ -1292,6 +1292,8 @@ def viewCases : List (String × String × SourceTyping × List String) := [
     wait3NegDiscardedResultWithoutDrop, { viewTyping with resultDrops := fun g => g != "keep" }, ["WAIT-3"]),
   ("share-neg-nested", shareNegNested, viewTyping, ["SHARE-2"]),
   ("share-neg-waiting-call-in-block", shareNegWaitingCallInBlock, viewTyping, ["SHARE-2"]),
+  ("decision-cell-pos-cell-free-generic-guard",
+    (include_str "../../tests/conformance/cases/decision-cell-pos-cell-free-generic-guard.wf"), viewTyping, []),
   ("share-neg-guard-writes", shareNegGuardWrites, viewTyping, ["SHARE-2"]),
   ("a guard that calls a function", guardCalling, viewTyping, []),
   ("a guard that calls a function whose declared boundary reaches a one-word cell", guardCalling,
