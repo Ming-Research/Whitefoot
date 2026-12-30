@@ -5,6 +5,7 @@ import Whitefoot.OwnProofs.CaptureFinalEdge
 import Whitefoot.OwnProofs.CaptureDelayed
 import Whitefoot.OwnProofs.CaptureHostEdits
 import Whitefoot.OwnProofs.CaptureHostTurns
+import Whitefoot.OwnProofs.CaptureWaitBindings
 import Whitefoot.OwnProofs.CaptureWaitTurns
 
 /-! # The turns that deliver the captured paths -/
@@ -91,6 +92,7 @@ private def endsHere : Option Bool := do
 #print axioms Kernel.CaptureArrival.Delivery.kept
 #print axioms Kernel.CaptureArrival.Delivery.put
 #print axioms Kernel.CaptureArrival.enter_wait
+#print axioms Kernel.CaptureArrival.WaitingOn.acquired
 #print axioms Kernel.CaptureArrival.WaitingOn.land
 #print axioms Kernel.CaptureArrival.Chosen.extend_turn
 #print axioms Kernel.CaptureArrival.HostEdits.paths

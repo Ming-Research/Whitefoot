@@ -42,6 +42,18 @@ private theorem other_roots (reach : R.Reached m) (start : R.Arrival m)
     obtain ⟨_, _, _, _, _, _, store, _⟩ := stepAt_terminate step
     rw [store]
 
+omit [PointReading P] in
+theorem other_binding {s : StrandId} (reach : R.Reached m) (start : R.Arrival m)
+    (live : m.ended = none) (step : stepAt R.code R.env m src = some n)
+    (goes : R.Goes m src n) (look : m.strand? s = some y) (mem : g ∈ y.frames)
+    (away : src.concerns ≠ s) (name : String) :
+    n.store.root? (.binding g.act name) = m.store.root? (.binding g.act name) := by
+  have member : y ∈ m.strands := List.mem_of_find?_eq_some look
+  have busy : y.frames ≠ [] := by intro empty; rw [empty] at mem; cases mem
+  exact other_roots reach start step goes member busy
+    (fun eq => away (eq.symm.trans (ExitOthers.strand_id look))) _
+    (ExitHistory.frame_ids reach live member g mem)
+
 /-- Transfer the chosen witnesses, including the selectors of every
 valid holder. The source agreement gives the frame's actual site.
 No sharing or capture judgment at the destination is needed. -/
