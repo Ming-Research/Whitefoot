@@ -625,3 +625,4 @@ import Fixtures.WriteOccurrences
 import Fixtures.WriteReplay
 import Fixtures.WriteSources
 import Fixtures.WriteVisits
+import Fixtures.WriteAssignments
