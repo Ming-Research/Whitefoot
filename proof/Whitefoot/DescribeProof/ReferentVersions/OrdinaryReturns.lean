@@ -100,4 +100,72 @@ theorem returned_below_root {p : Place} (laws : StateLaws σ) (formed : info.for
   subst q
   exact (outside mem).elim
 
+private theorem whole_steps {steps : List RowStep} (cut : CutAt σ ty [] steps) : steps = [] := by
+  cases cut
+  rfl
+
+/-- The whole declaration supplies the observation and protects the
+entry from other parameters. Only an explicitly selected root or
+original range slot needs an occupancy witness at the call's end. -/
+theorem RowStart.returned_whole_parameter {new : String}
+    {α : Type} {body : Body α} {act : ActId} {known : List (String × FormalReads)}
+    {last : Store} {h : Held} {alive : String → Prop}
+    (S : RowStart known body act st a) (laws : StateLaws σ)
+    (selected : RowsSelected σ st body.row) (formed : info.formedIn st = true)
+    (cover : CoversUnder σ st a v) (ret : CallReturned σ st info v a b params result)
+    (before : AtFormals st v (ValueAt σ body.row alive a.store))
+    (formal : st.formal? r = some d) (cap : a.capture d = some h)
+    (root : st.rootVer r = some old) (type : st.tyOf old = some ty)
+    (next : (callWritten σ st info).rootVer r = some new)
+    (changed : contentIn (evalAll σ (v.supply (newInputs st (callWritten σ st info) (rootContent st b)))
+      (callWritten σ st info)) new ≠ contentIn (evalAll σ v st) old)
+    (declared : ({ path := [] } : RowRegion) ∈ d.writes)
+    (atEnd : ∀ w ∈ callPlaces σ st info v a.store, b.store.get? w.2 = last.get? w.2)
+    (stored : ∀ z ∈ heldPlaces h, (r, z) ∈ callPlaces σ st info v a.store → (ownedAt last z).isSome = true) :
+    ReferentThere σ b.store ty h := by
+  have member : (r, old) ∈ st.roots := mem_of_lookup _ root
+  obtain ⟨_, _, agree⟩ := cover.2.2.2.1 (r, old) member
+  unfold RootAgreement at agree
+  dsimp only at agree
+  rw [formal] at agree
+  obtain ⟨c, t, F⟩ := Iterations.formalParts_of laws agree
+  have same := Option.some.inj ((formal_frame cover (call_rooted formed) member formal F).1.symm.trans cap)
+  have sameTy := Option.some.inj (F.verTy.symm.trans type)
+  subst c t
+  have whole : [] ∈ d.regions σ (frozenIndex st a.entry (a.inputs d) d) false := by
+    unfold FormalReads.regions
+    refine List.mem_append_left _ (List.mem_append_left _ (List.mem_map.mpr
+      ⟨{ path := [] }, List.mem_append_right _ declared, rfl⟩))
+  cases h with
+  | owned =>
+    have held := F.held
+    cases held
+  | range base es keys =>
+    exact S.returned_observed_range laws selected formed cover ret before formal cap root type next changed
+      (capture_mode F.held).symm whole atEnd stored
+  | ref z keys =>
+    by_cases direct : (r, z) ∈ callPlaces σ st info v a.store
+    · exact returned_written_root laws formed cover ret formal cap root type direct atEnd
+        (stored z List.mem_cons_self direct)
+    by_cases someWrite : ∃ p, (r, p) ∈ callPlaces σ st info v a.store
+    · obtain ⟨p, listed⟩ := someWrite
+      exact returned_below_root laws formed cover ret formal cap root type listed direct whole
+    have reached := (S.rows laws selected cover (call_rooted formed)).2
+    obtain ⟨e, mem, write, param, cut⟩ := reached r d old ty _ formal root type cap _ declared
+    have bare := whole_steps (σ := σ) (ty := ty) (steps := e.path.steps) cut
+    have atRoot : CutPath e (.ref z keys) [] z :=
+      ⟨by simp [RowPath.below, bare], by simp [Place.below]⟩
+    have unchanged : ownedAt b.store z = ownedAt a.store z := by
+      apply (returned_of (u := v) rfl rfl rfl ret).changed.value
+      rintro p ⟨w, listed, target, ps, one, places, inside⟩
+      by_cases mine : target.root = r
+      · exact (someWrite ⟨p, mem_callPlaces.mpr ⟨w, listed, target, by rw [one]; exact List.mem_cons_self,
+          mine, by rw [places]; exact inside⟩⟩).elim
+      exact other_at_apart laws S.wf.wellFormed formed cover ret before S.separate
+        (fun r d formal => S.saved r d (S.formal formal)) reached S.apart formal cap
+        (fun _ _ _ _ => mem) param atRoot ⟨w, listed, target, ps, one, places, mine, inside⟩
+    obtain ⟨w, found, typed⟩ :=
+      before.stored_whole laws cover formal F.entryTy F.capture ⟨e, mem, write, param, bare⟩
+    exact ⟨w, unchanged.trans found, typed⟩
+
 end Kernel.ReferentVersions
