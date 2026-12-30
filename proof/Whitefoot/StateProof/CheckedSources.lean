@@ -417,6 +417,24 @@ theorem mapped_grow {entry now : Store} {history : σ.History} {i : String}
     (.inl (has_of_mem mem))).symm.trans lookup,
     (grow.tyOf later (has_of_mem mem)).trans ty, (content_sub v well later grow.mem n mem).trans content⟩
 
+/-- For a mapped occurrence only the lookup of its mapped name
+depends on the extended frame. The source frame stays fixed. -/
+theorem mapped_agreement_grow {entry now : Store} {history : σ.History}
+    {m : ReadMap} {u : ReadUse} {f : RelFrame σ.toRelSetting} {i : String}
+    (well : st.WellFormed = true) (later : t.WellFormed = true) (grow : Grow st t)
+    (name : u.mapped m = some i)
+    (mapped : MappedContent σ st v (frameOf σ st (evalAll σ v st) entry now history) i ∧
+      u.Agrees σ m f (frameOf σ st (evalAll σ v st) entry now history)) :
+    MappedContent σ t v (frameOf σ t (evalAll σ v t) entry now history) i ∧
+      u.Agrees σ m f (frameOf σ t (evalAll σ v t) entry now history) := by
+  refine ⟨mapped_grow well later grow mapped.1, ?_⟩
+  obtain ⟨⟨_, _, _, content⟩, agrees⟩ := mapped
+  obtain ⟨n, mem, eq⟩ := node_of_content content
+  have has : st.has i = true := eq ▸ has_of_mem mem
+  have lookup := lookup_sub v well later grow.mem entry now history i (.inl has)
+  cases time : u.selection <;>
+    simpa only [ReadUse.Agrees, time, name, lookup] using agrees
+
 theorem mapped_positions {m : ReadMap} {path : SPath} {g : RelFrame σ.toRelSetting}
     (checked : mappedIndices m path = true)
     (mapped : ∀ dep ∈ m.requests.getD [], ∀ i, dep.mapped m = some i → MappedContent σ t v g i) :
@@ -492,10 +510,11 @@ theorem prepared_plain (laws : StateLaws σ) {b : Binding} {m : ReadMap}
     {entry now : Store} {history : σ.History}
     (made : prepareOne st m versions u = some (s, b))
     (well : st.WellFormed = true) (later : t.WellFormed = true) (more : Grow s t)
+    {initial : State σ} (start : initial.WellFormed = true) (extension : Grow initial t)
     (available : u.available σ f)
     (mapped : ∀ y, u.mapped m = some y →
-      MappedContent σ t v (frameOf σ t (evalAll σ v t) entry now history) y ∧
-      u.Agrees σ m f (frameOf σ t (evalAll σ v t) entry now history))
+      MappedContent σ initial v (frameOf σ initial (evalAll σ v initial) entry now history) y ∧
+      u.Agrees σ m f (frameOf σ initial (evalAll σ v initial) entry now history))
     (supply : ∀ i ∈ m.inputs, v.own i.name = i.content σ f)
     (chooses : v.choosesIn st)
     (route : ∀ moment ref e q ks base, u.selection = some moment → m.name u.root = some ref →
@@ -504,13 +523,15 @@ theorem prepared_plain (laws : StateLaws σ) {b : Binding} {m : ReadMap}
         (if moment then versions else st.rootVer) whole ref q ks base target p src ∧
         target.capture = .plain ∧ st.projectionOf target.root = none)
     (dependencies : ∀ dep ∈ m.requests.getD [], ∀ i, dep.mapped m = some i →
-      MappedContent σ t v (frameOf σ t (evalAll σ v t) entry now history) i) :
+      MappedContent σ initial v (frameOf σ initial (evalAll σ v initial) entry now history) i) :
     Realized t v (frameOf σ t (evalAll σ v t) entry now history) b := by
   obtain ⟨moment, ref, actual, path, ty, base, e, q, ks, W, time, name, _, found, named,
     indices, positions, declared, pathType, absent, checked, lookup, shape, refers, stored, held, fits⟩ :=
-    prepared_actual laws made well later more available mapped supply
+    prepared_actual laws made well later more available
+      (fun y hy => mapped_agreement_grow start later extension hy (mapped y hy)) supply
   obtain ⟨_, _, _, _, selected, capture, plain⟩ := route moment ref e q ks base time name lookup shape refers
   exact Chosen.agrees laws selected capture plain well later more checked found named indices
-    (mapped_positions positions dependencies) declared pathType absent held fits chooses stored
+    (fun i hi => mapped_grow start later extension (mapped_positions positions dependencies i hi))
+    declared pathType absent held fits chooses stored
 
 end Kernel.ContractMeasures
