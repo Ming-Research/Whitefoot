@@ -681,6 +681,57 @@ theorem one_walk {tc : TypeCells T} {a : StartObject} {objectTy : Nat → T} (h 
   | 0, _, get => by cases get; exact h
   | _ + 1, _, get => by simp at get
 
+namespace SiblingWrite
+
+private def body := bodyOf (readsAfterField 0 (boxed (u 2)))
+private def before : Store := { roots := lendsPart.roots }
+private def field := (lent "j").below [0]
+private def head := (lent "j").below [1]
+private def after := before.setRoot (lent "j").root
+  (some (.owned (strct [boxed (u 2), .handle ([], 0)])))
+private def types : Root → Option T
+  | .binding ([], 0) "j" => some "BoxHandle"
+  | _ => none
+
+#guard before.get? (lent "j") != after.get? (lent "j")
+#guard before.get? head == after.get? head
+#guard RowEdit.handleHead frozenCells after types head == some (([], 0), "u64")
+#guard !(startWrites body lendsPart).any (·.covers head)
+#guard (startWrites (bodyOf (readsAfterField 1 (u 2))) lendsPart).any (·.covers head)
+
+private theorem edit : HostPlaces.Written [field] before after :=
+  .put (v := .owned (boxed (u 2))) List.mem_cons_self (by intro c eq; cases eq) rfl (.refl _)
+
+/-- The write changes the root. Its sibling still supplies the address
+type for both the live holder and the parameter's saved binding. -/
+example : EntriesTyped.FrozenBinding frozenCells after types lendsPart.act "r" "u64" ∧
+    EntriesTyped.FrozenBinding frozenCells after types lendsPart.act (entryName "r") "u64" := by
+  obtain ⟨formed, kept, typed⟩ := checked_start (tc := frozenCells) (b := body) (s := lendsPart)
+    (callerTy := fun _ => "BoxHandle") (objectTy := fun _ => "u64") (by decide +kernel) (one_walk rfl)
+  have roots : ∀ r h, lendsPart.Holds r h → before.root? r = some h :=
+    fun _ _ held => Store.root?_of_mem formed.nodup_roots (EntryStart.mem_of_holds held)
+  have decl : ∀ x v, (x, v) ∈ lendsPart.caller → types (.binding ([], 0) x) = some "BoxHandle" := by
+    intro x v mem
+    cases List.mem_singleton.mp mem
+    rfl
+  obtain ⟨q, k, src, live, headTy, replay⟩ := HandleOrigin.frozen_position
+    (z := .one frozenValue) (o := ([], 0)) (h := .ref frozenValue) (x := "r") (t := "u64")
+    formed typed kept roots decl List.mem_cons_self List.mem_cons_self rfl rfl
+  have old : EntryAnchors.TypedSelection frozenCells body lendsPart "r" before types "u64" (.one frozenValue) :=
+    fun _ => ⟨q, k, "u64", src, live, headTy, replay⟩
+  have current : EntryAnchors.TypedSelection frozenCells body lendsPart "r" after types "u64" (.one frozenValue) := by
+    refine EntryKeys.written_selection old rfl edit ?_ ?_ (fun _ _ _ => rfl)
+    · intro p mem
+      cases List.mem_singleton.mp mem
+      rfl
+    · intro p mem
+      cases List.mem_singleton.mp mem
+      exact ⟨field, List.mem_cons_self, rfl⟩
+  exact ⟨current.binding (h := .ref frozenValue) rfl rfl rfl,
+    current.binding (h := .ref frozenValue) rfl rfl rfl⟩
+
+end SiblingWrite
+
 -- #2321's loan has no handle in the entry activation or in its selectors.
 private def lentFrozen : EntryStart :=
   { args := passes "r" frozenValue

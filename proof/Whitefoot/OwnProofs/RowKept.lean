@@ -409,6 +409,48 @@ theorem SameHead.owned {x y : Option Held} (h : SameHead x y) :
     (∃ v, x = some (.owned v)) ↔ (∃ v, y = some (.owned v)) := by
   cases h <;> simp
 
+private theorem route_field_step {a : Place} (he : tc.elem ty = none) (i : Nat) (l : Path) :
+    RowEdit.route tc s a ty (i :: l) =
+      (fieldType tc s a ty i).bind (fun u => RowEdit.route tc s (a.below [i]) u l) := by
+  rw [RowEdit.route]
+  unfold fieldType
+  split
+  · rfl
+  · rw [he]
+    cases s.get? a with
+    | none => rfl
+    | some h => cases h <;> rfl
+
+/-- Address typing consults the heads of proper ancestors. Unlike a
+value lookup, the route can remain typed even at a vacant slot. -/
+theorem Edit.route (h : Edit s t p) (safe : Protected p q) (tc : TypeCells Ty) :
+    ∀ (l : Path) (a : Place) (ty : Ty), q = a.below l →
+      RowEdit.route tc s a ty l = RowEdit.route tc t a ty l
+  | [], _, _, _ => rfl
+  | i :: rest, a, ty, eq => by
+    cases he : tc.elem ty with
+    | none =>
+      have same := h.head (safe a (by rw [eq]; exact ov_covers_below a (i :: rest))
+        (by rw [eq]; simp [Place.below]))
+      rw [route_field_step he, route_field_step he, same.field tc ty i]
+      exact congrArg (Option.bind _) (funext fun u =>
+        h.route safe tc rest (a.below [i]) u (by simp [eq, Place.below]))
+    | some e =>
+      rw [RowEdit.route, RowEdit.route, he]
+      cases rest with
+      | nil => rfl
+      | cons j tail =>
+        simp only [h.route safe tc tail (a.below [i, j]) e (by simp [eq, Place.below])]
+termination_by l => l.length
+
+theorem Edit.address (h : Edit s t p) (safe : Protected p q) {rt' : Root → Option Ty}
+    (decl : rt' q.root = rt q.root) :
+    RowEdit.addressTy tc t rt' q = RowEdit.addressTy tc s rt q := by
+  unfold RowEdit.addressTy
+  rw [decl]
+  exact congrArg (Option.bind _) (funext fun u =>
+    (h.route safe tc q.path ⟨q.root, []⟩ u (by cases q; rfl)).symm)
+
 theorem Edit.walk (h : Edit s t p) (safe : Protected p q) (tc : TypeCells Ty) :
     ∀ (l : Path) (a : Place) (ty : Ty), q = a.below l →
       RowKept.walk tc s a ty l = RowKept.walk tc t a ty l

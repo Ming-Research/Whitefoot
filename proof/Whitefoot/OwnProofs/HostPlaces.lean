@@ -569,6 +569,21 @@ theorem heads (h : Written ps s t) (away : ∀ p ∈ ps, (∀ c, p.root ≠ .con
     have edit : RowKept.Edit _ _ _ := .inr ⟨_, wrote⟩
     exact same (edit.head (by rw [away _ mem plain]; exact Bool.false_ne_true)) old
 
+omit [Code C P] [DecidableEq Ty] in
+/-- A sibling write can change the owner without changing the address
+type of a handle under it. Only proper ancestors must be protected. -/
+theorem address {tc : TypeCells Ty} {rt rt' : Root → Option Ty} (h : Written ps s t)
+    (safe : ∀ p ∈ ps, (∀ c, p.root ≠ .constant c) → RowKept.Protected p q)
+    (decl : rt' q.root = rt q.root) :
+    RowEdit.addressTy tc t rt' q = RowEdit.addressTy tc s rt q := by
+  have fixed : RowEdit.addressTy tc t rt q = RowEdit.addressTy tc s rt q := by
+    induction h with
+    | refl => rfl
+    | put mem plain wrote _ ih =>
+      have edit : RowKept.Edit _ _ _ := .inr ⟨_, wrote⟩
+      exact ih.trans (edit.address (safe _ mem plain) rfl)
+  exact (RowOperands.addressTy_congr (q := q) (s := t) (u := t) rfl decl).trans fixed
+
 /-- The writes begin and end no activation. -/
 theorem acts (h : Written ps s t) : t.acts = s.acts := by
   induction h with

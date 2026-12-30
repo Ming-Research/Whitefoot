@@ -1046,6 +1046,189 @@ theorem StackKeys.external_keep {s t : Store} {b : Body Ty} {start : EntryStart}
       exact ⟨old.1, fun x ty param arg => (old.2 x ty param arg).moved vals spared⟩
 
 omit [Code C P] [DecidableEq Ty] in
+theorem source_clear {start : EntryStart} {ws ps : List Place} {q : Place} {k : ObjId}
+    (source : EntryAnchors.Source start ws q k)
+    (under : ∀ p ∈ ps, ∃ w ∈ ws, w.covers p = true) :
+    ∀ p ∈ ps, p.covers q = false := by
+  intro p hp
+  obtain ⟨w, hw, cover⟩ := under p hp
+  exact Bool.eq_false_iff.mpr fun hit => by
+    have free := source.free w hw
+    rw [ov_covers_trans cover hit] at free
+    cases free
+
+omit [Code C P] [DecidableEq Ty] in
+/-- Preserve the particular caller head of a used inherited selection.
+The root value can change, for example through a write to a sibling. -/
+theorem written_selection {b : Body Ty} {start : EntryStart} {s t : Store}
+    {tc : TypeCells Ty} {rt rt' : Root → Option Ty} {x : String} {ty : Ty} {z : Sel}
+    {ps : List Place} (old : EntryAnchors.TypedSelection tc b start x s rt ty z)
+    (read : b.inRow x = true) (wrote : HostPlaces.Written ps s t)
+    (nf : ∀ p ∈ ps, p.root.isFrozen = false)
+    (under : ∀ p ∈ ps, ∃ w ∈ startWrites b start, w.covers p = true)
+    (decl : ∀ y v, (y, v) ∈ start.caller → rt' (.binding ([], 0) y) = rt (.binding ([], 0) y)) :
+    EntryAnchors.TypedSelection tc b start x t rt' ty z := by
+  refine old.used read (written_values wrote nf) ?_ ?_
+  · intro a i src get
+    exact (written_stays wrote (q := a) (fun p hp _ => source_clear src under p hp)).handle i get
+  intro a i protectedAt
+  apply wrote.address
+  · intro p hp _
+    apply RowKept.protect
+    intro hit
+    rw [source_clear protectedAt.source under p hp] at hit
+    cases hit
+  · obtain ⟨y, v, mem, root, _⟩ := protectedAt.source.caller
+    rw [root]
+    exact decl y v mem
+
+/-- No activation on a reached stack shadows the reserved caller. -/
+theorem caller_type {now : Prop} {K : Machine P → Prop} {m : Machine P} {st : Strand P}
+    (reach : R.ReachedOver now K m) (mem : st ∈ m.strands)
+    {y : String} {v : Owned} (caller : (y, v) ∈ (Code.entryStart (P := P) R.code).caller)
+    (s : Store) : R.rootTy st.frames s (.binding ([], 0) y) = R.nodeOf.callerTy (.binding ([], 0) y) := by
+  have missing : st.frames.find? (·.act == ([], 0)) = none := List.find?_eq_none.mpr fun g hg eq =>
+    StackOrder.callerAct_apart reach mem hg ⟨beq_iff_eq.mp eq, fun empty => by rw [empty] at caller; cases caller⟩
+  simp only [SeqRun.rootTy, stackRootTy, missing]
+
+theorem written_between {b : Body Ty} {x : String} {ty : Ty} {z : Sel}
+    {s t : Store} {ps : List Place} {m n : Machine P} {st next : Strand P}
+    {now later : Prop} {K L : Machine P → Prop}
+    (before : R.ReachedOver now K m) (mem : st ∈ m.strands)
+    (after : R.ReachedOver later L n) (member : next ∈ n.strands)
+    (old : EntryAnchors.TypedSelection R.tc b (Code.entryStart R.code) x s (R.rootTy st.frames s) ty z)
+    (read : b.inRow x = true) (wrote : HostPlaces.Written ps s t)
+    (nf : ∀ p ∈ ps, p.root.isFrozen = false)
+    (under : ∀ p ∈ ps, ∃ w ∈ startWrites b (Code.entryStart (P := P) R.code), w.covers p = true) :
+    EntryAnchors.TypedSelection R.tc b (Code.entryStart R.code) x t (R.rootTy next.frames t) ty z :=
+  written_selection old read wrote nf under fun _ _ caller =>
+    (caller_type after member caller t).trans (caller_type before mem caller s).symm
+
+/-- A callee can write its own bindings. Only the parts of its row
+that reach caller storage need attribution to the original entry. -/
+def CallerWrites (b : Body Ty) (start : EntryStart) (p : Place) : Prop :=
+  ∀ y, p.root = .binding ([], 0) y → ∃ w ∈ startWrites b start, w.covers p = true
+
+omit [Code C P] [DecidableEq Ty] in
+private theorem original_lookup {name : String} {h : Held} :
+    ∀ {args : List (String × Held)}, (args.map Prod.fst).Nodup → (name, h) ∈ args →
+      args.lookup name = some h
+  | [], _, mem => by cases mem
+  | (y, v) :: rest, names, mem => by
+    rw [List.map_cons, List.nodup_cons] at names
+    rcases List.mem_cons.mp mem with same | tail
+    · cases same
+      simp [List.lookup]
+    have ne : name ≠ y := by
+      intro eq
+      subst y
+      exact names.1 (List.mem_map_of_mem tail)
+    simp [List.lookup, ne, original_lookup names.2 tail]
+
+omit [Code C P] in
+/-- The entry frame's own write scope follows from the saved arguments.
+A rebound parameter cannot change which argument the effect names. -/
+theorem initial_scope {start : EntryStart} {tc : TypeCells Ty} {val : Valuation}
+    {initial now : Store} {trace : History} {rt : Root → Option Ty} {b : Body Ty}
+    (formed : start.Formed) (frame : EntryAnchors.InitialFrame tc val initial trace rt b start)
+    (params : ∀ e ∈ b.row, ∃ t, (e.path.param, t, BindMode.ref) ∈ b.params)
+    (came : EntriesFrom initial now start.act) :
+    CallScope.Within (CallerWrites b start) b start.act now := by
+  intro e mem writes h saved q selected
+  obtain ⟨ty, param⟩ := params e mem
+  obtain ⟨v, arg, _, copy, _⟩ := frame.2 _ _ param
+  obtain ⟨ts, targets⟩ := CallScope.has_targets selected
+  have eq := Option.some.inj (copy.symm.trans (came _ _ ts saved targets))
+  subst v
+  refine ⟨q, fun _ _ => ⟨q, ?_, ov_covers_refl q⟩, ov_covers_refl q⟩
+  unfold startWrites
+  refine List.mem_flatMap.mpr ⟨e, mem, ?_⟩
+  rw [if_pos writes, original_lookup formed.args arg]
+  unfold heldRowPlaces
+  rw [Option.bind_some]
+  cases sel : rowSels e.path.steps h.sel? <;> rw [sel] at selected <;> exact selected
+
+theorem row_source_clear (d : RowInput C P Ty) {b : Body Ty}
+    (scope : CallScope.Within (CallerWrites b (Code.entryStart d.R.code)) d.b d.f.act d.m.store)
+    (x : RowAccess d.toRowRun) (writes : x.access.writes = true)
+    {a : Place} {i : ObjId} (src : EntryAnchors.Source (Code.entryStart d.R.code)
+      (startWrites b (Code.entryStart d.R.code)) a i) : x.access.place.covers a = false := by
+  refine Bool.eq_false_iff.mpr fun hit => ?_
+  obtain ⟨y, v, caller, root, _⟩ := src.caller
+  have atCaller := (ov_covers_iff.mp hit).1.symm.trans root
+  have outside : ([], 0) ≠ d.f.act := by
+    intro eq
+    obtain ⟨rest, stack⟩ := d.running.2.2.2.2.2
+    have top : d.f ∈ d.st.frames := by rw [stack]; exact List.mem_cons_self
+    exact StackOrder.callerAct_apart d.runs (List.mem_of_find?_eq_some d.running.2.2.1) top
+      ⟨eq.symm, fun empty => by rw [empty] at caller; cases caller⟩
+  obtain ⟨e, mem, cat, q, sel, covers⟩ := d.toRowRun.write_cover (RowKept.access_mem x) writes
+    ⟨_, y, atCaller, outside⟩
+  obtain ⟨p, chosen, over⟩ := scope.entry mem cat sel
+  have above := ov_covers_trans over covers
+  obtain ⟨w, written, wp⟩ := chosen y ((ov_covers_iff.mp above).1.symm.trans atCaller)
+  have free := src.free w written
+  rw [ov_covers_trans wp (ov_covers_trans above hit)] at free
+  cases free
+
+/-- Replay a used inherited selection at each cut, including before a
+later failure. The frame and original formal need not be the same body. -/
+theorem row_selection (d : RowInput C P Ty) {b : Body Ty} {name : String} {ty : Ty} {z : Sel}
+    (scope : CallScope.Within (CallerWrites b (Code.entryStart d.R.code)) d.b d.f.act d.m.store)
+    (read : b.inRow name = true)
+    (old : EntryAnchors.TypedSelection d.R.tc b (Code.entryStart d.R.code) name d.m.store
+      (d.R.rootTy d.st.frames d.m.store) ty z)
+    {pre : List (Ev Ty)} {u : Store} {prior : List RowEvent} (cut : d.boundary pre u prior) :
+    EntryAnchors.TypedSelection d.R.tc b (Code.entryStart d.R.code) name u (d.R.rootTy d.st.frames u) ty z := by
+  refine d.toRowRun.boundary_invariant (Q := fun s =>
+    EntryAnchors.TypedSelection d.R.tc b (Code.entryStart d.R.code) name s (d.R.rootTy d.st.frames s) ty z)
+    old ?_ cut
+  intro x before
+  rcases RowKept.edit_of_advance x.advance with same | ⟨wr, edit, _⟩
+  · rw [← same]
+    exact before
+  refine before.used read (.of_roots (RowEdit.advance_frozen x.advance)) ?_ ?_
+  · intro a i src held
+    exact (edit.head (q := a) (by rw [row_source_clear d scope x wr src]; exact Bool.false_ne_true)).handle held
+  · intro a i origin
+    apply edit.address
+    · apply RowKept.protect
+      intro hit
+      rw [row_source_clear d scope x wr origin.source] at hit
+      cases hit
+    · obtain ⟨y, v, _, root, _⟩ := origin.source.caller
+      rw [root]
+      rfl
+
+/-- At the original activation, recover the write scope from the
+entry frame and project the saved binding at an arbitrary event cut. -/
+theorem saved_at_boundary (d : RowInput C P Ty) {val : Valuation} {initial : Store}
+    {trace : History} {rt : Root → Option Ty} {name : String} {ty : Ty} {z : Sel} {h : Held}
+    (frame : EntryAnchors.InitialFrame d.R.tc val initial trace rt d.b (Code.entryStart d.R.code))
+    (act : d.f.act = (Code.entryStart d.R.code).act)
+    (came : EntriesFrom initial d.m.store d.f.act)
+    (read : d.b.inRow name = true)
+    (saved : d.m.store.root? (.binding d.f.act (entryName name)) = some h)
+    (sel : h.sel? = some z) (shape : z.wellFormed = true)
+    (typed : EntryAnchors.TypedSelection d.R.tc d.b (Code.entryStart d.R.code) name d.m.store
+      (d.R.rootTy d.st.frames d.m.store) ty z)
+    {pre : List (Ev Ty)} {u : Store} {prior : List RowEvent} (cut : d.boundary pre u prior) :
+    EntriesTyped.FrozenBinding d.R.tc u (d.R.rootTy d.st.frames u) d.f.act (entryName name) ty := by
+  have rows : rowsOnRefParams d.R.prog = true := by
+    have form := d.runs.1.2.1
+    simp only [programFormed, Bool.and_eq_true] at form
+    exact form.2.1
+  have scope : CallScope.Within (CallerWrites d.b (Code.entryStart d.R.code)) d.b d.f.act d.m.store := by
+    rw [act] at came ⊢
+    exact initial_scope (Code.entryStart_formed d.R.code) frame
+      (fun _ mem => rowParameter rows (List.mem_of_getElem? d.body) mem) came
+  have current := row_selection d scope read typed cut
+  refine current.binding ?_ sel shape
+  exact d.toRowRun.boundary_invariant
+    (Q := fun s => s.root? (.binding d.f.act (entryName name)) = some h) saved
+    (fun x before => (RowPrefixReferencesProof.entry_binding d x name).trans before) cut
+
+omit [Code C P] [DecidableEq Ty] in
 /-- A write below an entry write cannot replace the external handle of a
 used parameter. An unused copy needs no such guarantee. -/
 theorem StackKeys.external_written {b : Body Ty} {start : EntryStart} {s t : Store}
@@ -1058,13 +1241,7 @@ theorem StackKeys.external_written {b : Body Ty} {start : EntryStart} {s t : Sto
   refine h.external_keep came (written_values wrote nf)
     (fun g hg q key _ => written_stays wrote fun p hp _ => off p hp g hg q key) ?_
   intro a i src get
-  refine (written_stays wrote (q := a) ?_).handle i get
-  intro p hp _
-  obtain ⟨w, hw, cover⟩ := under p hp
-  exact Bool.eq_false_iff.mpr fun hit => by
-    have free := src.free w hw
-    rw [ov_covers_trans cover hit] at free
-    cases free
+  exact (written_stays wrote (q := a) (fun p hp _ => source_clear src under p hp)).handle i get
 
 /-- Writes of values at places strand `st` reads, which cover no key set its
 stack's arguments depend on, keep the key sets of every frame's arguments. -/
