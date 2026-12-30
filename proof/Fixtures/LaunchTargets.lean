@@ -235,6 +235,14 @@ example (c : Started SiteCode) (L : Ledger) (m : Machine SourcePt) (y : StrandId
     launchOffset L a (.lit 3) = some 3 :=
   ⟨rfl, rfl, rfl⟩
 
+/-- A different prefix cannot make an unreachable outer statement
+reachable. The child may have reached it on a different strand. -/
+example {c : Started SiteCode} {env : Env} {m : Machine SourcePt} {f : Frame SourcePt}
+    {k : Nat} {p : SitePlace} (unreachable : ¬ Nonempty (SoloOffset.Visit c env m f k p (ledgerAt c env m)))
+    (history : Machine SourcePt → Ledger) (v : Valuation) :
+    ¬ SiteValue c env m f k p v history :=
+  LaunchFrame.noVisit unreachable history v
+
 /-- Missing state evidence cannot prove either a relational answer
 or a claim that the two accesses are never both made. -/
 example {src : Source} {R : SoloReader src} {p q : SitePlace} {ask : Option (List Stated)}
