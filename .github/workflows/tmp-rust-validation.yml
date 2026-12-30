@@ -41,7 +41,8 @@ jobs:
           source .github/toolchain/candidate-rust.sh
           candidate=$(mktemp -d "$RUNNER_TEMP/candidate.XXXXXX")
           mkdir "$candidate/compiler"
-          git show ccedc81358^:compiler/rust-toolchain.toml > "$candidate/compiler/rust-toolchain.toml"
+          git fetch --depth=2 origin ccedc81358fee489ac3fd6b4981b018b4f853dda
+          git show FETCH_HEAD^:compiler/rust-toolchain.toml > "$candidate/compiler/rust-toolchain.toml"
           default_version=$(rustc --version)
           selected_version=$(candidate_rust "$candidate" rustc --version)
           expected_version=$(rustc +stable --version)
