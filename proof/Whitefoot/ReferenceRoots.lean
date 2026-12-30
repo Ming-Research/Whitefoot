@@ -328,6 +328,7 @@ theorem site {s : SourceSite} (ok : ReferenceRun c.code) (names : sourceNames c.
     (past : Followed c env m L) (before : Stored c.code m.store)
     (prior : Prepared c.code f.act f.point) (run : Launch.Running c env m t f fs store evs ctl)
     (step : stepBy c env m t.id = some n) (here : c.code.siteAt f.point = some s) :
+    ((∃ q, ctl = .goto q) ∨ ∃ es cells q, ctl = .overlap es cells q) ∧
     Stored c.code n.store ∧ StandingFrames.LeadsAt (Prepared c.code) f (m.counts f.origin)
       m.store.acts (n.members.drop m.members.length) ctl := by
   have form := eq_of_beq (Bool.and_eq_true_iff.mp
@@ -348,7 +349,7 @@ theorem site {s : SourceSite} (ok : ReferenceRun c.code) (names : sourceNames c.
         exact SiteCode.noAccumulations.redirects ok.direct past.reached t (List.mem_of_find?_eq_some run.lookup)
       obtain ⟨rfl, refs, rfl, passed⟩ := before.prepare (reach := t.reach) (args := []) direct
         (homeIn f.point.inside f.act) q (usedRefs fn s.positions) (by simp [PassedOut]) row
-      constructor
+      refine ⟨.inl ⟨_, rfl⟩, ?_, ?_⟩
       · let moved := { Launch.tick t with frames := { f with point := q refs } :: fs }
         rw [run.result (u := (m.afterRow t.id m.store evs).setStrand moved) step rfl]
         change Stored c.code (m.afterRow t.id m.store evs).store
@@ -367,7 +368,8 @@ theorem site {s : SourceSite} (ok : ReferenceRun c.code) (names : sourceNames c.
         · cases row
         · simp only [execRow] at row
           cases row
-          refine ⟨Stored.launch ok names past before prior run step, back _ rfl, ?_⟩
+          refine ⟨.inr ⟨_, _, _, rfl⟩, Stored.launch ok names past before prior run step,
+            back _ rfl, ?_⟩
           intro j e entry _ _ _
           obtain ⟨p, _, created⟩ :=
             (ReferenceChecks.runEntries (c := c.code) (pt := f.point) form made).2 j e entry
@@ -391,7 +393,7 @@ theorem step {src : StepSource} (ok : ReferenceRun c.code) (names : sourceNames 
   subst id
   cases here : c.code.siteAt g.point with
   | none => exact away (n := n) ok (ok.running past run) run here
-  | some s => exact (site ok names past stored prior run move here).2
+  | some s => exact (site ok names past stored prior run move here).2.2
 
 #print axioms step
 #print axioms away

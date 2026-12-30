@@ -114,79 +114,6 @@ end Kernel.ReferenceRoots
 
 namespace Kernel.ReferenceRoots
 
-variable {c : Started SiteCode} {env : Env} {m n : Machine SourcePt} {L : Ledger}
-
-/-- The only remaining writes to check are source rows away from a
-launch site. The prepared arguments are taken from the running frame. -/
-theorem Stored.step {src : StepSource}
-    (ok : ReferenceRun c.code) (names : sourceNames c.code = true)
-    (past : Followed c env m L) (before : Stored c.code m.store)
-    (prepared : StandingFrames.On (Prepared c.code) m) (localSteps : LocalSteps m)
-    (move : stepAt c env m src = some n)
-    (away : ∀ x f fs store evs ctl, Launch.Running c env m x f fs store evs ctl →
-      stepBy c env m x.id = some n → c.code.siteAt f.point = none → Stored c.code n.store) :
-    Stored c.code n.store := by
-  cases src with
-  | terminate =>
-    simp only [stepAt] at move
-    split at move
-    · unfold terminateStep at move
-      split at move <;> try contradiction
-      split at move <;> try contradiction
-      cases move
-      exact before
-    · cases move
-  | host id =>
-    simp only [stepAt] at move
-    split at move
-    · unfold produceStep at move
-      cases lookup : m.strand? id with
-      | none => simp [lookup] at move
-      | some x =>
-        rcases (localSteps x (List.mem_of_find?_eq_some lookup)).mode with mode | ⟨_, _, _, mode⟩ <;>
-          simp [lookup, mode] at move
-    · cases move
-  | strand id =>
-    change stepBy c env m id = some n at move
-    obtain ⟨u, effects, raw⟩ := stepBy_next move
-    obtain ⟨live, ⟨x, lookup, active⟩, room⟩ := stepStrand_next_shape raw
-    have key := strand?_id lookup
-    subst id
-    have mem := List.mem_of_find?_eq_some lookup
-    cases owes : x.pending with
-    | cons p rest =>
-      rw [ReplaySteps.commitOf move raw]
-      simp only [stepStrand, live, lookup, active, room, owes, Bool.false_eq_true, ↓reduceIte] at raw
-      have plain := (localSteps x mem).queue
-      rw [owes] at plain
-      refine before.pending ?_ raw
-      intro o d bad
-      exact plain o d (List.mem_cons.mpr (.inl (List.mem_singleton.mp bad)))
-    | nil =>
-      rcases (localSteps x mem).mode with mode | ⟨ids, cells, q, mode⟩
-      · cases frames : x.frames with
-        | nil => simp [stepStrand, live, lookup, active, room, owes, mode, rowStep, frames] at raw
-        | cons f fs =>
-          obtain ⟨store, evs, ctl, row, _⟩ := ReplaySteps.rowRaw raw lookup owes mode frames
-          have run : Launch.Running c env m x f fs store evs ctl :=
-            ⟨live, lookup, active, room, owes, mode, frames, row⟩
-          cases here : c.code.siteAt f.point with
-          | none => exact away x f fs store evs ctl run move here
-          | some site =>
-            have facing : f ∈ x.facing := by
-              unfold Strand.facing
-              rw [mode, frames]
-              exact List.mem_cons_self
-            exact (Prepared.site ok names past before (prepared x mem f facing) run move here).1
-      · rw [ReplaySteps.commitOf move raw]
-        exact before.join localSteps live lookup active room owes mode raw
-
-#print axioms Stored.step
-
-end Kernel.ReferenceRoots
-
-namespace Kernel.ReferenceRoots
-
 variable {code : SiteCode} {s t : Store} {m n : Machine SourcePt}
   {c : Started SiteCode} {env : Env} {L : Ledger} {x : Strand SourcePt}
   {f : Frame SourcePt} {fs : List (Frame SourcePt)} {store : Store}
@@ -243,5 +170,189 @@ theorem Stored.returned {v : MemberAt} (ok : ReferenceRun c.code)
 
 #print axioms Stored.finish
 #print axioms Stored.returned
+
+end Kernel.ReferenceRoots
+
+namespace Kernel.ReferenceRoots.LocalSteps
+
+open Strands
+
+variable {c : Started SiteCode} {env : Env} {m n : Machine SourcePt}
+  {x : Strand SourcePt} {f : Frame SourcePt} {fs : List (Frame SourcePt)}
+  {store : Store} {evs : List RowEvent} {ctl : Control SourcePt}
+
+private theorem replace {y : Strand SourcePt} (before : LocalSteps m)
+    (same : n.strands = setL m.strands y) (now : LocalStrand y) : LocalSteps n := by
+  intro z mem
+  rw [same] at mem
+  rcases mem_setL mem with ⟨rfl, _⟩ | ⟨old, _⟩
+  · exact now
+  · exact before z old
+
+theorem pending {p : Pending} {rest : List Pending} {e : List Effect}
+    (before : LocalSteps m) (mem : x ∈ m.strands) (owes : x.pending = p :: rest)
+    (move : pendingStep m { x with steps := x.steps + 1, pending := rest } p = .next n e) :
+    LocalSteps n := by
+  obtain ⟨plain, dest, mode⟩ := before x mem
+  rw [owes] at plain
+  have tail : Receivers.Plain rest := fun o d h => plain o d (List.mem_cons_of_mem _ h)
+  intro z hz
+  have clean : Receivers.Plain z.pending := by
+    rcases Receivers.pending_step (st := { x with steps := x.steps + 1, pending := rest })
+        tail move z hz with ⟨old, _⟩ | fresh
+    · exact (before z old).queue
+    · exact fresh
+  rcases ReplaySteps.pending_strands move with ⟨_, _, _, same⟩ | ⟨_, _, same⟩ <;>
+    rw [same] at hz <;> rcases mem_setL hz with ⟨rfl, _⟩ | ⟨old, _⟩
+  all_goals first | exact before _ old | exact ⟨clean, dest, mode⟩
+
+theorem join {ids : List StrandId} {cells : List Cell} {q : SourcePt} {e : List Effect}
+    (before : LocalSteps m) (live : m.ended = none) (lookup : m.strand? x.id = some x)
+    (active : x.completed = false) (room : m.exhausted env = false)
+    (empty : x.pending = []) (mode : x.mode = .joining ids cells q)
+    (move : stepStrand c env m x.id = .next n e) : LocalSteps n := by
+  have old := before x (List.mem_of_find?_eq_some lookup)
+  apply replace before (ReplaySteps.joining_strands live lookup active room empty mode move)
+  unfold Strand.goto
+  split <;> exact ⟨old.queue, old.result, .inl rfl⟩
+
+theorem launch {es : Launch.Entries SourcePt} {cells : List Cell} {q : SourcePt}
+    (before : LocalSteps m) (run : Launch.Running c env m x f fs store evs (.overlap es cells q))
+    (step : stepBy c env m x.id = some n) : LocalSteps n := by
+  have old := before x (List.mem_of_find?_eq_some run.lookup)
+  cases choice : env.overlap f.origin (m.counts f.origin).sites with
+  | false =>
+    have same := (Launch.orderedExact run choice step).strands
+    rw [List.append_nil] at same
+    exact replace before same ⟨old.queue, old.result, old.mode⟩
+  | true =>
+    intro y mem
+    rw [(Launch.takenExact run choice step).strands] at mem
+    rcases mem_setL mem with ⟨rfl, _⟩ | ⟨prev, _⟩
+    · exact ⟨old.queue, old.result, .inr ⟨_, _, _, rfl⟩⟩
+    rcases List.mem_append.mp prev with prior | born
+    · exact before y prior
+    obtain ⟨_, _, _, rfl⟩ := Launch.columnMem born
+    exact ⟨Receivers.Plain.nil, rfl, .inl rfl⟩
+
+theorem finish (before : LocalSteps m) (run : Launch.Running c env m x f fs store evs ctl)
+    (step : stepBy c env m x.id = some n)
+    (kind : (∃ q, ctl = .goto q) ∨ (∃ ends rel q, ctl = .scopeExit ends rel q) ∨
+      ∃ results, ctl = .ret results) : LocalSteps n := by
+  have old := before x (List.mem_of_find?_eq_some run.lookup)
+  obtain ⟨u, e, raw⟩ := stepBy_next step
+  obtain ⟨_, _, _, row, control⟩ := ReplaySteps.rowRaw raw run.lookup run.empty run.mode run.frames
+  cases run.row.symm.trans row
+  rw [ReplaySteps.commitOf step raw]
+  change LocalSteps u
+  rcases kind with ⟨_, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, rfl⟩
+  · have same := goto_strands control
+    rw [ReplaySteps.rowMachine_strands] at same
+    exact replace before same ⟨old.queue, old.result, old.mode⟩
+  · have same := ReplaySteps.scopeExit_exact control
+    rw [ReplaySteps.rowMachine_strands] at same
+    refine replace before same ⟨old.queue.append ?_, old.result, old.mode⟩
+    intro _ _ mem
+    simp at mem
+  · have shape := ret_strands control
+    rw [ReplaySteps.rowMachine_strands] at shape
+    rcases shape with same | ⟨_, _, _, same⟩ | ⟨_, _, _, same⟩ | ⟨_, _, _, same⟩
+    · intro y mem
+      rw [same] at mem
+      exact before y mem
+    · exact replace before same ⟨old.queue, old.result, old.mode⟩
+    · refine replace before same ⟨?_, old.result, old.mode⟩
+      intro _ _ mem
+      simp at mem
+    · exact replace before same ⟨old.queue, old.result, old.mode⟩
+
+#print axioms pending
+#print axioms join
+#print axioms launch
+#print axioms finish
+
+end Kernel.ReferenceRoots.LocalSteps
+
+namespace Kernel.ReferenceRoots
+
+variable {c : Started SiteCode} {env : Env} {m n : Machine SourcePt} {L : Ledger}
+
+/-- The only remaining writes to check are source rows away from a
+launch site. The prepared arguments are taken from the running frame. -/
+theorem Stored.step {src : StepSource}
+    (ok : ReferenceRun c.code) (names : sourceNames c.code = true)
+    (past : Followed c env m L) (before : Stored c.code m.store)
+    (prepared : StandingFrames.On (Prepared c.code) m) (localSteps : LocalSteps m)
+    (move : stepAt c env m src = some n)
+    (away : ∀ x f fs store evs ctl, Launch.Running c env m x f fs store evs ctl →
+      stepBy c env m x.id = some n → c.code.siteAt f.point = none →
+        Stored c.code n.store ∧ LocalSteps n) :
+    Stored c.code n.store ∧ LocalSteps n := by
+  cases src with
+  | terminate =>
+    simp only [stepAt] at move
+    split at move
+    · unfold terminateStep at move
+      split at move <;> try contradiction
+      split at move <;> try contradiction
+      cases move
+      exact ⟨before, localSteps⟩
+    · cases move
+  | host id =>
+    simp only [stepAt] at move
+    split at move
+    · unfold produceStep at move
+      cases lookup : m.strand? id with
+      | none => simp [lookup] at move
+      | some x =>
+        rcases (localSteps x (List.mem_of_find?_eq_some lookup)).mode with mode | ⟨_, _, _, mode⟩ <;>
+          simp [lookup, mode] at move
+    · cases move
+  | strand id =>
+    change stepBy c env m id = some n at move
+    obtain ⟨u, effects, raw⟩ := stepBy_next move
+    obtain ⟨live, ⟨x, lookup, active⟩, room⟩ := stepStrand_next_shape raw
+    have key := strand?_id lookup
+    subst id
+    have mem := List.mem_of_find?_eq_some lookup
+    cases owes : x.pending with
+    | cons p rest =>
+      rw [ReplaySteps.commitOf move raw]
+      simp only [stepStrand, live, lookup, active, room, owes, Bool.false_eq_true, ↓reduceIte] at raw
+      have after : LocalSteps u := by
+        refine LocalSteps.pending (e := effects) localSteps mem owes ?_
+        exact raw
+      refine ⟨?_, after⟩
+      have plain := (localSteps x mem).queue
+      rw [owes] at plain
+      refine before.pending ?_ raw
+      intro o d bad
+      exact plain o d (List.mem_cons.mpr (.inl (List.mem_singleton.mp bad)))
+    | nil =>
+      rcases (localSteps x mem).mode with mode | ⟨ids, cells, q, mode⟩
+      · cases frames : x.frames with
+        | nil => simp [stepStrand, live, lookup, active, room, owes, mode, rowStep, frames] at raw
+        | cons f fs =>
+          obtain ⟨store, evs, ctl, row, _⟩ := ReplaySteps.rowRaw raw lookup owes mode frames
+          have run : Launch.Running c env m x f fs store evs ctl :=
+            ⟨live, lookup, active, room, owes, mode, frames, row⟩
+          cases here : c.code.siteAt f.point with
+          | none => exact away x f fs store evs ctl run move here
+          | some site =>
+            have facing : f ∈ x.facing := by
+              unfold Strand.facing
+              rw [mode, frames]
+              exact List.mem_cons_self
+            obtain ⟨kind, stored, _⟩ :=
+              Prepared.site ok names past before (prepared x mem f facing) run move here
+            refine ⟨stored, ?_⟩
+            rcases kind with ⟨_, rfl⟩ | ⟨_, _, _, rfl⟩
+            · exact localSteps.finish run move (.inl ⟨_, rfl⟩)
+            · exact localSteps.launch run move
+      · rw [ReplaySteps.commitOf move raw]
+        exact ⟨before.join localSteps live lookup active room owes mode raw,
+          localSteps.join live lookup active room owes mode raw⟩
+
+#print axioms Stored.step
 
 end Kernel.ReferenceRoots
