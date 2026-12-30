@@ -55,26 +55,22 @@ theorem opening_let_form {R : Reader} {src : SourceProgram} {fn : SourceFn}
     {m : Machine SourcePt} {prior : List (Machine SourcePt)} {sid : StrandId} {f : Frame SourcePt}
     {strand : Strand SourcePt} {s0 stmt : Tree} {st : State (R.setting src)} {inputs : SValuation → Prop}
     {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree}
-    {e x : Tree} {dc : DeclaredCall (R.setting src)} {store : Store} {events : List RowEvent}
+    {e : Tree} {dc : DeclaredCall (R.setting src)} {store : Store} {events : List RowEvent}
     {ctl : Control SourcePt}
     (here : Here R src m prior sid f strand fn s0 st inputs)
     (point : CallPoints.At R src f.point fn stmt rd fuel written)
-    (kind : stmt.prod = "let_stmt") (called : RowCall stmt x)
-    (first : (rowExprs stmt).head? = some e)
+    (kind : stmt.prod = "let_stmt") (called : RowCall stmt e)
     (decl : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = some dc)
     (inside : dc.endsRow = false)
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events ctl)
     (ordinary : ∀ q, ctl = .goto q → q.caller = none) : formOf stmt = none := by
-  obtain ⟨_, kids, _⟩ := RootTypes.declared_decl decl
-  have same := HeldReferences.row_first point.one called first kids
-  subst x
   obtain ⟨pi, rfl, _, _, row⟩ := point.row
   have source := (here.row ran ordinary).resolve_right fun h => by
     have phases := point.phase
     unfold afterPartMove at phases
     omega
   rw [source, row] at ran
-  refine operation_let_form (pi := pi) (pos := f.point.pos) (act := f.act) (caller := none)
+  refine operation_let_form (fn := fn) (pi := pi) (pos := f.point.pos) (act := f.act) (caller := none)
     kind (point.one kind) called decl inside fun why outside => ?_
   rw [outside, execRow] at ran
   cases ran
@@ -179,6 +175,66 @@ theorem binding_edges {σ : StateSetting} {prm : RowParams} {sp : SourceStatePar
 variable {R : Reader} {src : SourceProgram} {m made : Machine SourcePt}
   {prior earlier : List (Machine SourcePt)} {s : StrandId} {f g : Frame SourcePt}
   {strand : Strand SourcePt} {store : Store} {events : List RowEvent} {ctl : Control SourcePt}
+
+/-- Discharge a staged return before splitting on the source statement.
+Otherwise retain the actual local reading and operation witness, also
+when the frame is at the second row of a move. -/
+theorem continuing_cases {w : Witness R} {permits : HostPermits} {env : Env}
+    {start : EntryStart} {received : start.Formed} (h : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
+    (expressions : EveryDescribed ExpressionsTake)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (reads : ReadsThere R src m prior)
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    (row : CallRow R src prior s f.readAct made earlier g strand store events ctl)
+    (noCall : ∀ entry given dests resume, ctl ≠ .call entry given dests resume)
+    (noJoin : ∀ dest next, ctl ≠ .joinOne dest next)
+    (noHost : ∀ host args waits dest writes next, ctl ≠ .host host args waits dest writes next)
+    {fn : SourceFn} {s0 : Tree} {st : State (R.setting src)} {inputs : SValuation → Prop}
+    (here : Here R src made earlier s g strand fn s0 st inputs)
+    (passes : PassesCall (R.symbolic src) (SPt.of g.point))
+    (others : OthersKeep R src env made earlier) :
+    OperationReturns R src m prior s f made earlier g store events ctl ∨
+      ((∀ q, ctl = .goto q → q.caller = none) ∧
+       ∃ stmt rd fuel written e dc targs u own r,
+         CallPoints.At R src g.point fn stmt rd fuel written ∧
+         RowCall stmt e ∧ (rowExprs stmt).head? = some e ∧
+         declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = some dc ∧
+         dc.endsRow = false ∧ CalledInPlace R src made s g dc.callee targs u own r ∧
+         (R.setting src).typed r dc.decl.resultTy = true ∧
+         (stmt.prod = "let_stmt" → formOf stmt = none)) := by
+  obtain ⟨q, before, info, after, into⟩ := passes
+  have pass : PassesCall (R.symbolic src) (SPt.of g.point) := ⟨q, before, info, after, into⟩
+  rcases CallPoints.call_at h.reads here.caller into with five | listed | opening
+  · have no := (row_in_place (h.lands free so.execution) covered so ready arrives row noJoin pass).1
+    rw [SPt.of_plain here.caller] at no
+    exact (no five).elim
+  · obtain ⟨other, mem, _, ⟨named, _, t, xs, i, second, at_, stage⟩, _⟩ := listed
+    have eq := Formed.same_of_nodup_map h.reads.functionKeys other mem fn here.mem (named.symm.trans here.named)
+    subst other
+    cases here.stands.symm.trans at_
+    exact .inl (stage_returns h covered formed free known parts expressions so reads ready arrives row
+      noCall noJoin noHost here pass others stage)
+  obtain ⟨other, stmt, rd, fuel, written, point, x, _, called, _⟩ := opening
+  have eq := Option.some.inj (point.found.symm.trans here.fn_)
+  subst other
+  obtain ⟨_, _, read, _⟩ := point.row
+  obtain ⟨tree, scope, n, e, dc, targs, u, own, r, actual, first, decl, inside, op, typed⟩ :=
+    continuing_operation h covered formed free expressions so ready arrives row noCall noJoin noHost here pass
+  have same := congrArg Prod.fst (Option.some.inj (actual.symm.trans read))
+  change tree = stmt at same
+  subst tree
+  obtain ⟨_, kids, _⟩ := RootTypes.declared_decl decl
+  have matched := HeldReferences.row_first point.one called first kids
+  subst x
+  have reach := newest_reached (soFar_before so row.before).execution
+  obtain ⟨_, _, step, _, _⟩ := left_by (h.lands free so.execution) so.execution ready arrives row
+  have ordinary : ∀ q, ctl = .goto q → q.caller = none := fun _ eq =>
+    here.ordinary (Others.plainReady (h.runsAt free (reach.tail (s := .strand s) step))) step (eq ▸ row.row)
+  exact .inr ⟨ordinary, stmt, rd, fuel, written, e, dc, targs, u, own, r, point, called, first,
+    decl, inside, op, typed, fun kind => opening_let_form here point kind called decl inside row.row ordinary⟩
 
 theorem binding_returns {w : Witness R} {permits : HostPermits} {env : Env}
     {start : EntryStart} {received : start.Formed} (h : DescribePremises w permits src env start received)
