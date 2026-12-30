@@ -69,3 +69,24 @@ example {r : StrandReach} {prm : RowParams} {src : Source} {act : ActId}
   literalOutside kids left right lv rv outside
 
 end Probe.MemberArguments
+
+namespace Probe.MemberArguments
+open Kernel Kernel.MemberEntry
+
+/-- Keep the argument values and their binding order at a member call,
+including the entry aliases of references. -/
+example {r : StrandReach} {prm : RowParams} {src : Source} {act own : ActId}
+    {scope : List (String × String)} {fuel : Nat} {ck : List Tree} {g : SourceFn}
+    {s t : Store} {events : List RowEvent} {w : MemberAt} {resume : SourcePt}
+    {mk : SourcePt → List Passed → SourcePt} {dests : List Place} {ctl : Control SourcePt}
+    (path : RowPrefix r (w.row own (callRow mk prm src act scope fuel g (namedArgs g ck)
+      dests (some resume))) s (.finish ctl) t events) :
+    let args := namedArgs g ck
+    ∃ hs, RowPrefix r (argumentHomes w own (withAtoms prm src act scope fuel (args.map (·.2))
+      (fun values => Row.finish (.goto values)))) s (.finish (.goto hs)) t events ∧
+      ctl = .call (mk (entryWith g).1 (entryWith g).2)
+        (w.args own (boundArgs g.refParams ((args.map (·.1)).zip hs)))
+        (dests.map (w.place own)) (w.next resume) :=
+  memberCallCut path
+
+end Probe.MemberArguments
