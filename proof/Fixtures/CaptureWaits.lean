@@ -5,6 +5,7 @@ import Fixtures.OwnershipHostTesting
 import Whitefoot.OwnProofs.CaptureFinalEdge
 import Whitefoot.OwnProofs.CaptureBound
 import Whitefoot.OwnProofs.CaptureDelayed
+import Whitefoot.OwnProofs.CaptureCut
 import Whitefoot.OwnProofs.CaptureHostEdits
 import Whitefoot.OwnProofs.CaptureHostNow
 import Whitefoot.OwnProofs.CaptureHostTurns
@@ -155,5 +156,6 @@ private def endsHere : Option Bool := do
 #print axioms Kernel.CaptureArrival.create_edit
 #print axioms Kernel.CaptureArrival.LocalEdit.frames
 #print axioms Kernel.CaptureArrival.Direct.landings
+#print axioms Kernel.CaptureArrival.Continuing.install
 
 end CaptureWaits

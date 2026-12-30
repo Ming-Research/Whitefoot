@@ -245,7 +245,7 @@ theorem WaitingOn.resume_stack (wait : WaitingOn d p ms ss start i y)
       (stepStrand_next_shape actual).1 step look found paused frames act moved below⟩
 
 omit [PointReading P] in
-private theorem Paused.replaced {m n : Machine P} (wait : Paused d p y)
+theorem Paused.replaced {m n : Machine P} (wait : Paused d p y)
     (look : m.strand? d.strand = some y)
     (step : stepBy d.R.code d.R.env m d.strand = some n) :
     ∃ w, n.strands = Strands.setL m.strands w ∧ w.id = d.strand := by

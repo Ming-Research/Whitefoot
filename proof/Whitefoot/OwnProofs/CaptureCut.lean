@@ -1,0 +1,227 @@
+import Whitefoot.OwnProofs.CaptureImmediate
+import Whitefoot.OwnProofs.CaptureResume
+import Whitefoot.OwnProofs.CaptureHostTurns
+import Whitefoot.OwnProofs.CaptureFinalEdge
+
+/-! # Choosing the next cut with outstanding waits -/
+
+namespace Kernel.CaptureArrival
+
+open CapturePrefix SharesKept
+
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
+  {R : SeqRun C P Ty} {m n : Machine P} {src : StepSource}
+  {ms : Nat → Machine P} {ss : Nat → StepSource}
+  {tracks : Nat → ActId → Holder Ty → Loc Ty → Prop}
+  {reads : Nat → ActId → List (Nat × Nat)} {vs : Nat → ActId → Valuation}
+  {i : Nat}
+
+/-- Read conditions at the next cut. A nonempty list identifies a running
+head, so silence for a whole paused stack follows without a separate rule. -/
+structure NextReads (R : SeqRun C P Ty) (n : Machine P) (future : ActId → List (Nat × Nat)) : Prop where
+  same : ∀ act i z w, (i, z) ∈ future act → (i, w) ∈ future act → z = w
+  silent : ∀ act ∈ waitingActs n, future act = []
+  present : ∀ act, future act ≠ [] → ∃ t ∈ n.strands, ∃ h ∈ t.frames, h.act = act
+  reading : ∀ t ∈ n.strands, ∀ h ∈ t.frames, future h.act ≠ [] →
+    (∃ tail, t.frames = h :: tail) ∧ t.mode = .run ∧
+    ∀ fn j b, R.nodeOf h.point = some (fn, j) → R.prog[fn]? = some b →
+      ∀ a v, (a, v) ∈ future h.act → CaptureFresh.freshAt b j a = true
+
+/-- An activation on a still paused stack. The equalities end at i,
+before installation. The machine at i+1 is used only for the wait mode,
+actual transition and frame membership. -/
+def Outstanding (R : SeqRun C P Ty) (ms : Nat → Machine P) (ss : Nat → StepSource)
+    (tracks : Nat → ActId → Holder Ty → Loc Ty → Prop) (vs : Nat → ActId → Valuation)
+    (i : Nat) (a : ActId) : Prop :=
+  ∃ (d : RowDone C P Ty) p start y, d.R = R ∧ WaitingOn d p ms ss start (i+1) y ∧
+    Reaches R.code R.env (Machine.start R.code) d.m ∧
+    (∀ j, start < j → j < i+1 → R.Reached (ms j) ∧ R.Arrival (ms j) ∧
+      (ms j).ended = none ∧ R.Goes (ms j) (ss j) (ms (j+1))) ∧
+    (∀ g ∈ d.st.frames, R.val d.m g = vs start g.act) ∧
+    vs start a = vs i a ∧ tracks start a = tracks i a ∧ ∃ g ∈ y.frames, g.act = a
+
+variable [PointReading P]
+
+theorem Outstanding.fixed {a : ActId} (saved : Outstanding R ms ss tracks vs i a)
+    (chosen : Chosen R.toRealized ms ss tracks reads i vs)
+    (free : R.toRealized.MemberFree)
+    (after : Reaches R.code R.env (Machine.start R.code) (ms (i+1)))
+    (next : NextReads R (ms (i+1)) (reads (i+1))) :
+    TurnLanding R.toRealized ms ss i a (vs i a) (tracks i a) (reads (i+1) a) (vs i a) (tracks i a) := by
+  obtain ⟨d, p, start, y, rfl, wait, before, past, values, val, origin, g, mem, rfl⟩ := saved
+  obtain ⟨_, _, _, look, paused⟩ := wait.current
+  have quiet : reads (i+1) g.act = [] := by
+    by_contra ne
+    have run := (next.reading y (List.mem_of_find?_eq_some look) g mem ne).2.1
+    cases paused.mode with
+    | all _ eq | one _ _ _ _ eq | guard _ eq => rw [run] at eq; contradiction
+  obtain ⟨f, rest, frames, act, _, stack⟩ := paused.stack
+  rw [frames, List.mem_cons] at mem
+  rcases mem with rfl | below
+  · rw [act] at val origin quiet ⊢
+    exact wait.keep chosen (values d.f (by rw [stack]; exact List.mem_cons_self))
+      val origin quiet free before after past
+  · exact wait.keep_caller chosen stack below
+      (values g (by rw [stack]; exact List.mem_cons_of_mem _ below)) val origin quiet free before after past
+
+/-- Each ordinary case identifies its actual source independently of
+the assignment being installed. -/
+inductive Ordinary (old : ActId → Valuation) : SeqRun C P Ty → Machine P → StepSource → Prop where
+  | row {d : RowDone C P Ty} {rest : List (Frame P)}
+      (kind : Direct d) (stack : d.st.frames = d.f :: rest)
+      (values : ∀ g ∈ d.st.frames, d.R.val d.m g = old g.act)
+      (below : d.R.SuspendedAgree d.m d.st.frames [] d.f rest) :
+      Ordinary old d.R d.m (.strand d.strand)
+  | pending {R : SeqRun C P Ty} {m : Machine P} {s : StrandId} {st : Strand P}
+      (look : m.strand? s = some st) (due : st.pending ≠ []) : Ordinary old R m (.strand s)
+  | host {R : SeqRun C P Ty} {m : Machine P} {src : StepSource}
+      (kind : (∃ s, src = .host s) ∨ ∃ s x, src = .strand s ∧ m.strand? s = some x ∧
+        x.pending = [] ∧ x.atHost) : Ordinary old R m src
+
+theorem Ordinary.landings {old : ActId → Valuation} {origins : ActId → Holder Ty → Loc Ty → Prop}
+    {past future : ActId → List (Nat × Nat)} (kind : Ordinary old R m src)
+    (accounts : ∀ a, Account R.toRealized m a (origins a) (past a) (old a))
+    (free : R.toRealized.MemberFree) (before : Reaches R.code R.env (Machine.start R.code) m)
+    (reach : R.Reached m) (arrival : R.Arrival m) (live : m.ended = none) (continues : n.ended = none)
+    (step : stepAt R.code R.env m src = some n) (goes : R.Goes m src n)
+    (starts : ∀ entry fn b, R.nodeOf entry = some (fn, 0) → R.prog[fn]? = some b → 0 < b.nodes.length)
+    (shape : ∀ fn b, R.prog[fn]? = some b → CaptureFresh.sourceShape b = true)
+    (next : NextReads R n future) :
+    ∀ a, ∃ v tr, Landing R.toRealized m n src a (old a) (origins a) (future a) v tr := by
+  cases kind with
+  | row row stack values below =>
+    exact row.landings accounts values free before arrival stack below step goes continues starts shape
+      next.same next.silent next.present next.reading
+  | pending look due =>
+    exact pending_landings accounts free before reach arrival live step goes look due shape
+      next.same next.present next.reading
+  | host how =>
+    exact host_landings accounts free before reach arrival live step goes how shape
+      next.same next.present next.reading
+
+omit [PointReading P] in
+private theorem wait_set {d : RowDone C P Ty} {p : P} {start : Nat} {y : Strand P}
+    (wait : WaitingOn d p ms ss start (i+1) y) (turn : ss i = .strand d.strand) :
+    (∃ x, (ms i).strand? d.strand = some x) ∧
+    ∃ w, (ms (i+1)).strands = Strands.setL (ms i).strands w ∧ w.id = d.strand := by
+  cases wait with
+  | enter source _ step _ paused =>
+    rw [source]
+    refine ⟨⟨_, d.running.2.2.1⟩, ?_⟩
+    obtain ⟨rest, stack⟩ := d.running.2.2.2.2.2
+    obtain ⟨u, e, control, done⟩ := actual_control d stack step
+    have id := ExitOthers.strand_id d.running.2.2.1
+    have sets : (ms (i+1)).strands = u.strands := by rw [done]; rfl
+    cases paused.mode with
+    | all ctl _ =>
+      rw [ctl] at control
+      have set := Strands.join_strands control
+      rw [Machine.afterRow_strands] at set
+      exact ⟨_, sets.trans set, id⟩
+    | one ctl _ _ _ _ =>
+      rw [ctl] at control
+      obtain ⟨_, _, _, _, _, set⟩ := Strands.joinOne_strands control
+      rw [Machine.afterRow_strands] at set
+      exact ⟨_, sets.trans set, id⟩
+    | guard ctl _ =>
+      rw [ctl] at control
+      have set := (Strands.ctlAtomicBegin_strands control).2
+      rw [Machine.afterRow_strands] at set
+      exact ⟨_, sets.trans set, id⟩
+  | other _ away _ _ => exact (away (by rw [turn]; rfl)).elim
+  | retry prior _ step _ _ =>
+    obtain ⟨_, _, _, look, paused⟩ := prior.current
+    exact ⟨⟨_, look⟩, paused.replaced look step⟩
+
+/-- The row, pending action or host turn, an entering or retrying wait,
+or a successful resumption. Only earlier valuations occur here. -/
+def Continuing (R : SeqRun C P Ty) (ms : Nat → Machine P) (ss : Nat → StepSource)
+    (tracks : Nat → ActId → Holder Ty → Loc Ty → Prop) (vs : Nat → ActId → Valuation)
+    (i : Nat) : Prop :=
+  Ordinary (vs i) R (ms i) (ss i) ∨
+  ∃ (d : RowDone C P Ty) p start y, d.R = R ∧ ss i = .strand d.strand ∧
+    Reaches R.code R.env (Machine.start R.code) d.m ∧
+    (∀ j, start < j → j < i → R.Reached (ms j) ∧ R.Arrival (ms j) ∧
+      (ms j).ended = none ∧ R.Goes (ms j) (ss j) (ms (j+1))) ∧
+    (∀ g ∈ d.st.frames, R.val d.m g = vs start g.act ∧
+      vs start g.act = vs i g.act ∧ tracks start g.act = tracks i g.act) ∧
+    (WaitingOn d p ms ss start (i+1) y ∨
+      (WaitingOn d p ms ss start i y ∧ ∃ z, (ms (i+1)).strand? d.strand = some z ∧ z.mode = .run))
+
+def Installed (R : SeqRun C P Ty) (ms : Nat → Machine P) (ss : Nat → StepSource)
+    (tracks : Nat → ActId → Holder Ty → Loc Ty → Prop) (reads : Nat → ActId → List (Nat × Nat))
+    (vs : Nat → ActId → Valuation) (i : Nat) : Prop :=
+  ∃ origins ws, Chosen R.toRealized ms ss origins reads (i+1) ws ∧
+    (∀ j ≤ i, origins j = tracks j ∧ ws j = vs j) ∧
+    (∀ a, Outstanding R ms ss tracks vs i a → ws (i+1) a = vs i a ∧ origins (i+1) a = tracks i a) ∧
+    ∀ j < i+1, ∀ a, TurnOrigin R.toRealized ms ss j a (ws j a) (ws (j+1) a)
+      (origins j a) (origins (j+1) a)
+
+theorem Continuing.install (kind : Continuing R ms ss tracks vs i)
+    (chosen : Chosen R.toRealized ms ss tracks reads i vs)
+    (history : ∀ j < i, ∀ a, TurnOrigin R.toRealized ms ss j a (vs j a) (vs (j+1) a)
+      (tracks j a) (tracks (j+1) a))
+    (free : R.toRealized.MemberFree)
+    (before : Reaches R.code R.env (Machine.start R.code) (ms i))
+    (reach : R.Reached (ms i)) (arrival : R.Arrival (ms i)) (live : (ms i).ended = none)
+    (continues : (ms (i+1)).ended = none)
+    (step : stepAt R.code R.env (ms i) (ss i) = some (ms (i+1)))
+    (goes : R.Goes (ms i) (ss i) (ms (i+1)))
+    (starts : ∀ entry fn b, R.nodeOf entry = some (fn, 0) → R.prog[fn]? = some b → 0 < b.nodes.length)
+    (shape : ∀ fn b, R.prog[fn]? = some b → CaptureFresh.sourceShape b = true)
+    (next : NextReads R (ms (i+1)) (reads (i+1))) :
+    Installed R ms ss tracks reads vs i := by
+  have after := before.tail step
+  have fixed (a) (h : Outstanding R ms ss tracks vs i a) := h.fixed chosen free after next
+  have accounts := chosen.accounts i (Nat.le_refl _)
+  unfold Installed
+  rcases kind with ordinary | ⟨d, p, start, y, rfl, turn, entry, past, values, waiting | resumed⟩
+  · apply chosen.extend_turn history step fixed
+    intro a _
+    obtain ⟨v, tr, land⟩ := ordinary.landings accounts free before reach arrival live continues
+      step goes starts shape next a
+    exact ⟨v, tr, land.at_turn⟩
+  · obtain ⟨⟨x, look⟩, w, set, id⟩ := wait_set waiting turn
+    obtain ⟨_, _, _, found, paused⟩ := waiting.current
+    have through : ∀ j, start < j → j < i+1 → d.R.Reached (ms j) ∧ d.R.Arrival (ms j) ∧
+        (ms j).ended = none ∧ d.R.Goes (ms j) (ss j) (ms (j+1)) := by
+      intro j lo hi
+      rcases Nat.eq_or_lt_of_le (Nat.le_of_lt_succ hi) with rfl | lt
+      · exact ⟨reach, arrival, live, goes⟩
+      · exact past j lo lt
+    apply chosen.extend_turn history step fixed
+    refine turn_cases (R := d.R) accounts free before reach arrival live step goes shape next.same
+      next.present next.reading (fun a => ¬ Outstanding d.R ms ss tracks vs i a →
+        ∃ v tr, TurnLanding d.R.toRealized ms ss i a (vs i a) (tracks i a) (reads (i+1) a) v tr)
+      (fun _ _ _ land _ => ⟨_, _, land.at_turn⟩) ?_ ?_
+    · intro t hit g mem absent
+      rw [turn] at hit
+      have eq : t = y := Option.some.inj (hit.symm.trans found)
+      subst t
+      apply False.elim
+      apply absent
+      refine ⟨d, p, start, y, rfl, waiting, entry, through, fun f hf => (values f hf).1,
+        ?_, ?_, g, mem, rfl⟩
+      all_goals
+        obtain ⟨f, rest, frames, act, _, stack⟩ := paused.stack
+        rw [frames, List.mem_cons] at mem
+        rcases mem with rfl | below
+        · rw [act]
+          have both := (values d.f (by rw [stack]; exact List.mem_cons_self)).2
+          first | exact both.1 | exact both.2
+        · have both := (values g (by rw [stack]; exact List.mem_cons_of_mem _ below)).2
+          first | exact both.1 | exact both.2
+    · intro t ht missing
+      have hit := strand?_of_nodup (strandIds_nodup after) ht
+      rcases strand_after set id hit with ⟨eq, _⟩ | ⟨_, prior⟩
+      · rw [eq, look] at missing
+        contradiction
+      · rw [prior] at missing
+        contradiction
+  · obtain ⟨wait, z, found, run⟩ := resumed
+    obtain ⟨rest, stack⟩ := d.running.2.2.2.2.2
+    obtain ⟨source, val, origin⟩ := values d.f (by rw [stack]; exact List.mem_cons_self)
+    exact wait.extend chosen source val origin free entry before past reach arrival next.silent turn step
+      found run goes shape next.same next.present next.reading fixed history
+
+end Kernel.CaptureArrival

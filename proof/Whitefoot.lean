@@ -872,6 +872,7 @@ import Whitefoot.OwnProofs.CaptureWaitInput
 import Whitefoot.OwnProofs.CaptureWaitTurns
 import Whitefoot.OwnProofs.CaptureBound
 import Whitefoot.OwnProofs.CaptureDelayed
+import Whitefoot.OwnProofs.CaptureCut
 import Whitefoot.OwnProofs.CaptureHostEdits
 import Whitefoot.OwnProofs.CaptureHostNow
 import Whitefoot.OwnProofs.CaptureHostTurns
