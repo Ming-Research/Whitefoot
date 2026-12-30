@@ -180,6 +180,16 @@ theorem atomicChoice_complete {prm : RowParams} {source : Source} {pt : SourcePt
         | nil => exact absurd (List.mem_singleton.mp mem) ne
         | cons => simp at one
 
+/-- The old failure is impossible even for an incomplete reader. -/
+theorem atomicChoice_noBesideError (prm : RowParams) (source : Source) (pt : SourcePt) (n : Nat) :
+    atomicChoice prm source pt n ≠
+      .error "an atomic statement that may write a settled state beside its target" := by
+  intro err
+  unfold atomicChoice at err
+  dsimp only at err
+  repeat' split at err
+  all_goals first | (cases err; done) | exact absurd (Except.error.inj err) (by decide +kernel)
+
 /-- U214 cannot occur at a reached step, even before excluding waiting
 members. This uses only the source judgments and the row reader laws. -/
 theorem noSettledBesideStop (accepts : R.Accepts src) (sites : SitesFormed (R.code src))

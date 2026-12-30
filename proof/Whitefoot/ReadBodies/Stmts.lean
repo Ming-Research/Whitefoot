@@ -484,8 +484,26 @@ def guardReads (at_ : At Ty) (g : Tree) : Rd Ty (List (RPlace Ty)) := do
     | .val (.lit _) => none
     | .ref p => some p
 
-/-- An atomic statement's begin: its handles in the order written, the first
-that may write its target, and its guard, read through the bindings of its
+/-- Moving the target to the event's own fields preserves every ordinal,
+including equal handle places bound to different names. -/
+theorem beginAtomic_named {named : List (String × RPlace Ty)} {k : Nat}
+    {x : String} {h : RPlace Ty} (guard : List (RPlace Ty)) (atK : named[k]? = some (x, h)) :
+    ({ guard, beside := named.eraseIdx k, before := k } : AtomicHead Ty).named x h = named := by
+  unfold AtomicHead.named
+  induction named generalizing k with
+  | nil => simp at atK
+  | cons a rest ih =>
+    cases k with
+    | zero =>
+      have eq : a = (x, h) := Option.some.inj atK
+      subst a
+      rfl
+    | succ k =>
+      change a :: ((rest.eraseIdx k).take k ++ (x, h) :: (rest.eraseIdx k).drop k) = a :: rest
+      exact congrArg (a :: ·) (ih (k := k) atK)
+
+/-- An atomic statement's begin: its handles in the order written, the target
+selected by the row, and its guard, read through the bindings of its
 block [SHARE-2]. -/
 def beginAtomic (at_ : At Ty) : Rd Ty Unit := do
   let targets := atomicTargets at_.stmt
