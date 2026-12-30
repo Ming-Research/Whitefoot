@@ -18,16 +18,17 @@ variable {Ty : Type} {kw : ReadWidths} {c : Ctx Ty} {a : AState Ty}
 structure Projects (kw : ReadWidths) (c : Ctx Ty) (a : AState Ty) (ps : List (RPlace Ty))
     (xs ys : List (SAccess Ty)) : Prop where
   empty : xs = [] → ys = []
+  keep : ∀ {s}, s ∈ ys → s ∈ xs
   mem : ∀ {s}, s ∈ xs → s ∈ ys ∨ ∃ p ∈ ps, s ∈ directAccesses kw c a p ++ valueRead kw c a p
   first : ∀ {s}, xs.head? = some s → ys.head? = some s ∨
     ∃ p ∈ ps, (directAccesses kw c a p ++ valueRead kw c a p).head? = some s
 
 theorem Projects.same : Projects kw c a ps xs xs :=
-  ⟨id, fun h => .inl h, fun h => .inl h⟩
+  ⟨id, fun h => h, fun h => .inl h, fun h => .inl h⟩
 
 theorem Projects.weaken (h : Projects kw c a ps xs ys) (sub : ∀ p ∈ ps, p ∈ qs) :
     Projects kw c a qs xs ys :=
-  ⟨h.empty, fun m => (h.mem m).imp_right fun ⟨p, hp, r⟩ => ⟨p, sub p hp, r⟩,
+  ⟨h.empty, h.keep, fun m => (h.mem m).imp_right fun ⟨p, hp, r⟩ => ⟨p, sub p hp, r⟩,
     fun m => (h.first m).imp_right fun ⟨p, hp, r⟩ => ⟨p, sub p hp, r⟩⟩
 
 theorem Projects.append (l : Projects kw c a ps xs ys) (r : Projects kw c a ps us vs) :
@@ -36,6 +37,8 @@ theorem Projects.append (l : Projects kw c a ps xs ys) (r : Projects kw c a ps u
   · intro h
     obtain ⟨x, u⟩ := List.append_eq_nil_iff.mp h
     rw [l.empty x, r.empty u, List.nil_append]
+  · intro s m
+    exact List.mem_append.mpr ((List.mem_append.mp m).imp l.keep r.keep)
   · intro s m
     rcases List.mem_append.mp m with h | h
     · exact (l.mem h).imp_left (List.mem_append_left _)
@@ -65,6 +68,7 @@ theorem Projects.operand {p : RPlace Ty}
     Projects kw c a (p :: ps) xs [] := by
   constructor
   · exact fun _ => rfl
+  · intro s m; cases m
   · intro s m
     right
     rcases h.mem m with r | ⟨q, hq, r⟩
@@ -129,14 +133,18 @@ theorem nested (kw : ReadWidths) (c : Ctx Ty) (a : AState Ty) (i : Sym) :
         | header => exact .same
         | «at» m =>
           by_cases lt : m < n
-          · simp only [dif_pos lt]
+          · simp only [dite_eq_left lt]
             exact ih m lt
-          · simp only [dif_neg lt]
+          · simp only [dite_eq_right lt]
             exact .same
 
 theorem resolution (kw : ReadWidths) (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
     Projects kw c a (p.innerPlaces c.body) (resolveAccesses kw c a p) (directAccesses kw c a p) :=
   walk (child := fun i => nestedReads c a i kw) (nested kw c a) p
+
+theorem direct {p : RPlace Ty} {s : SAccess Ty} (h : s ∈ directAccesses kw c a p) :
+    s ∈ resolveAccesses kw c a p :=
+  (resolution kw c a p).keep h
 
 theorem source {p : RPlace Ty} {s : SAccess Ty}
     (m : s ∈ resolveAccesses kw c a p ++ valueRead kw c a p) :

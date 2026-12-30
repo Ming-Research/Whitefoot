@@ -213,7 +213,7 @@ theorem key_placed {k : String} (ref : KeyRef d.context p k) {l : Loc Ty}
 /-- Each read of the resolution of the place is of a place that is there, and
 that the strand may read. The places emptied are not above the one read
 (`beside`), of a key's byte neither (`byte`). -/
-theorem resolved {sa : SAccess Ty} (mem : sa ∈ resolveAccesses d.widths d.context (d.after pre) p)
+theorem resolved {sa : SAccess Ty} (mem : sa ∈ directAccesses d.widths d.context (d.after pre) p)
     (under : ∀ l ∈ sa.locs, underRow d.R.tc (d.R.pr d.fn d.j) d.b.row (sa.kind != .read) l = true) {acc : Access}
     {dests : List Place}
     (matched : accessMatches d.R.tc (d.R.val d.m d.f) d.m.store d.store d.f.act dests acc sa = true)
@@ -232,11 +232,11 @@ theorem resolved {sa : SAccess Ty} (mem : sa ∈ resolveAccesses d.widths d.cont
       rcases resolve_reads mem byte with ⟨x, locs, _⟩ | ⟨_, _, _, eq, _⟩
       · exact .inr (.inr ⟨x, locs⟩)
       · exact .inr (.inl ⟨_, by rw [eq]; rfl⟩)
-    rcases access_stored (c := d.context) matched held (OffWord.resolve sa mem) named with len | ⟨l, hl, stores⟩
+    rcases access_stored (c := d.context) matched held (OffWord.resolve sa (OffsetReads.direct mem)) named with len | ⟨l, hl, stores⟩
     · exact .inl len
     · exact .inr ⟨l, U.operands.reads_placed I.good U.dead U.ready U.no_state U.named.direct
         (fun x cap => (U.captured x cap).2.1) mem byte hl, _, under l hl, stores⟩
-  obtain ⟨_, l, hl, conc⟩ := RowOwners.match_loc matched (OffWord.resolve sa mem)
+  obtain ⟨_, l, hl, conc⟩ := RowOwners.match_loc matched (OffWord.resolve sa (OffsetReads.direct mem))
   have typed : ∀ k, KeyRef d.context p k → KeyTyped d.context k :=
     fun k ⟨i, step, var, _⟩ => U.named.keyed i (written_sub step) k var
   have there := resolved_there (c := d.context) (rt := d.R.rootTy d.st.frames d.store) (gone := K) (law d)
@@ -248,7 +248,7 @@ theorem resolved {sa : SAccess Ty} (mem : sa ∈ resolveAccesses d.widths d.cont
     (roots_exist d) U.parts U.named.direct U.named.root
     (fun ls m w eq _ => beside (by rintro ⟨_, _, _, h⟩; rw [eq] at h; cases h)) mem matched held
   exact ⟨there, read_admitted I.path₁ I.S I.B U.carries.refs U.valid there.1
-    (kind.trans (resolveAccesses_read mem))⟩
+    (kind.trans (resolveAccesses_read (OffsetReads.direct mem)))⟩
 
 /-- What an access of the place itself matches. -/
 theorem located {l : Loc Ty} (hl : l ∈ resolve (d.after pre) p) (plain : holderOf d.context p = none → .deref ∉ p.steps) :
@@ -309,16 +309,16 @@ theorem writes {kind : AccessKind} {mark : Bool} (nonread : kind ≠ .read)
     (fun x hx => U.valid x (.inl hx)) origin kept (U.located hl (plain held)).2 (under l hl) stores
 
 /-- A read of the place's resolution goes on. -/
-theorem resolves {sa : SAccess Ty} (mem : sa ∈ resolveAccesses d.widths d.context (d.after pre) p)
+theorem resolves_direct {sa : SAccess Ty} (mem : sa ∈ directAccesses d.widths d.context (d.after pre) p)
     (inside : sa ∈ accs d pre e) {acc : Access} {value : Option Held} (T : Tries d acc value sa)
     (beside : ¬ KeyByte sa → ∀ g ∈ K, g.covers acc.place = false)
     (byte : ∀ k z, KeyRef d.context p k → RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store d.store
       (d.R.rootTy d.st.frames d.store) d.f.act (boundSoFar d.f.act d.events) (keyPlace k) = some z →
       acc.place ∈ z.places → sa.locs = resolve (d.after pre) (keyPlace k) → ∀ g ∈ K, g.covers acc.place = false) :
     GoesOn d acc := by
-  have kind : acc.kind = .read := (matched_kind T.matched).1.trans (resolveAccesses_read mem)
+  have kind : acc.kind = .read := (matched_kind T.matched).1.trans (resolveAccesses_read (OffsetReads.direct mem))
   obtain ⟨⟨_, there, holds⟩, may⟩ := U.resolved mem (I.under inside) T.matched T.held beside byte
-  exact advance T.starts (T.plain (OffWord.resolve sa mem)) there (fun _ => holds) (fun _ => may) (fun no => absurd kind no)
+  exact advance T.starts (T.plain (OffWord.resolve sa (OffsetReads.direct mem))) there (fun _ => holds) (fun _ => may) (fun no => absurd kind no)
     fun w => absurd (kind.symm.trans w) (by simp)
 
 /-- The read or the consumption of the place itself goes on. -/
@@ -335,6 +335,23 @@ theorem takes {kind : AccessKind} {mark : Bool} (nw : kind ≠ .write)
     have under := I.under inside
     simp only [write] at under
     exact U.writes nr under (I.writable inside nr) T.matched T.held origin
+
+/-- Descend to the operand before applying the direct store facts.
+The prefix of earlier consumptions and the holes in the store are unchanged. -/
+theorem resolves {sa : SAccess Ty} (mem : sa ∈ resolveAccesses d.widths d.context (d.after pre) p)
+    (inside : sa ∈ accs d pre e) {acc : Access} {value : Option Held} (T : Tries d acc value sa)
+    (beside : ∀ g ∈ K, g.covers acc.place = false)
+    (inner : ∀ q ∈ p.innerPlaces d.b, Usable I b gone left K q) : GoesOn d acc := by
+  obtain ⟨q, hq, names⟩ := (Names.resolves mem).source
+  have V : Usable I b gone left K q := by
+    rcases List.mem_cons.mp hq with eq | hq
+    · exact eq.symm ▸ U
+    · exact inner q hq
+  cases names with
+  | resolves direct => exact V.resolves_direct direct inside T (fun _ => beside) fun _ _ _ _ _ _ => beside
+  | itself kind mark nw eq =>
+    subst sa
+    exact V.takes nw inside T beside
 
 end Usable
 

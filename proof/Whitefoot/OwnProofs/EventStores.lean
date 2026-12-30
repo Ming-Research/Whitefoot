@@ -1149,7 +1149,7 @@ theorem place_kind (En : d.Entered) (H : Holds d a s prior) (U : Judges d.contex
 
 /-- The place an access of a judged place names is that place, or a descriptor
 word on the way to it. -/
-theorem named_by (U : Judges d.context a b gone p) {sa : SAccess Ty} (names : Names (keyWidths d.val) d.context a p sa)
+theorem named_by (U : Judges d.context a b gone p) {sa : SAccess Ty} (names : DirectNames (keyWidths d.val) d.context a p sa)
     {y : Access} (makes : Makes d u acc y sa) {q : RPlace Ty} (place : sa.place = some q) :
     (holderOf d.context p = none → .deref ∉ p.steps) ∧ q.root = p.root ∧ holderOf d.context q = holderOf d.context p ∧
       (q = p ∨ ∃ i, q.steps.getLast? = some (.measure i)) ∧ sa.locs = resolve a q := by
@@ -1178,7 +1178,7 @@ theorem named_by (U : Judges d.context a b gone p) {sa : SAccess Ty} (names : Na
 /-- A read or a consumption of a written place gives a value of its type. -/
 theorem read_value (En : d.Entered) (H : Holds d a s prior) (U : Judges d.context a b gone p)
     (good : Joins.Good (RowBinding.StateRoot d.b) a) (B : Bridge d gone p s u prior acc) {sa : SAccess Ty}
-    (names : Names (keyWidths d.val) d.context a p sa)
+    (names : DirectNames (keyWidths d.val) d.context a p sa)
     (under : ∀ l ∈ sa.locs, underRow d.tc (d.pr d.fn d.j) d.b.row (sa.kind != .read) l = true) {y : Access}
     (makes : Makes d u acc y sa) {h : Held} (get : u.get? y.place = some h) {q : RPlace Ty} (place : sa.place = some q)
     {t : Ty} (ty : d.b.placeTy d.tc q = some t) (nb : q.steps.getLast? ≠ some (.measure Layout.bounds)) :
@@ -1190,7 +1190,7 @@ theorem read_value (En : d.Entered) (H : Holds d a s prior) (U : Judges d.contex
 included, gives a value of the kind chapter 7's view gives its place. -/
 theorem read_kind (En : d.Entered) (H : Holds d a s prior) (U : Judges d.context a b gone p)
     (good : Joins.Good (RowBinding.StateRoot d.b) a) (B : Bridge d gone p s u prior acc) {sa : SAccess Ty}
-    (names : Names (keyWidths d.val) d.context a p sa)
+    (names : DirectNames (keyWidths d.val) d.context a p sa)
     (under : ∀ l ∈ sa.locs, underRow d.tc (d.pr d.fn d.j) d.b.row (sa.kind != .read) l = true) {y : Access}
     (makes : Makes d u acc y sa) {h : Held} (get : u.get? y.place = some h) :
     Kind.admitsAt d.tc (accessKind d.context d.runs sa) h := by

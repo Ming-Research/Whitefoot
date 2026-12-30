@@ -1049,6 +1049,26 @@ inductive Names (kw : ReadWidths) (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) (
   | itself (kind : AccessKind) (mark : Bool) (nw : kind ≠ .write) (eq : sa = ⟨kind, resolve a p, mark, some p, none⟩) :
       Names kw c a p sa
 
+/-- The place actually supplying the access, after descending past
+any selectors that evaluate it. -/
+inductive DirectNames (kw : ReadWidths) (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) (sa : SAccess Ty) : Prop where
+  | resolves (mem : sa ∈ directAccesses kw c a p) : DirectNames kw c a p sa
+  | itself (kind : AccessKind) (mark : Bool) (nw : kind ≠ .write) (eq : sa = ⟨kind, resolve a p, mark, some p, none⟩) :
+      DirectNames kw c a p sa
+
+omit [DecidableEq Ty] in
+theorem Names.source {outer : RPlace Ty} (h : Names kw c a outer sa) :
+    ∃ q ∈ outer :: outer.innerPlaces c.body, DirectNames kw c a q sa := by
+  cases h with
+  | itself k m nw eq => exact ⟨outer, .head _, .itself k m nw eq⟩
+  | resolves mem =>
+    rcases (OffsetReads.resolution kw c a outer).mem mem with direct | ⟨q, hq, at_⟩
+    · exact ⟨outer, .head _, .resolves direct⟩
+    refine ⟨q, .tail _ hq, ?_⟩
+    rcases List.mem_append.mp at_ with direct | val
+    · exact .resolves direct
+    · exact .itself .read false (by simp) (valueRead_mem val)
+
 /-- What an event did in the accesses `left` before one of the place `p`: it
 took operands in the bindings `gone`; or it took the place `q` first, a target
 that the judgment keeps apart from `p`, in a binding that no symbol of `p` is
