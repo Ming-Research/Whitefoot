@@ -162,6 +162,7 @@ theorem measureSource_declared {st : State σ} {versions : String → Option Str
     obtain ⟨⟨_, _⟩, _, source⟩ := Option.bind_eq_some_iff.1 source
     obtain ⟨_, _, source⟩ := Option.bind_eq_some_iff.1 source
     obtain ⟨_, _, source⟩ := Option.bind_eq_some_iff.1 source
+    obtain ⟨_, _, source⟩ := Option.bind_eq_some_iff.1 source
     rw [← (Prod.mk.inj (Option.some.inj source)).1]
     exact of_guard_some guardOk
 
@@ -589,7 +590,7 @@ theorem plain_occurrence (laws : StateLaws σ)
       VersionOf st (evalAll σ v st) entry S target.root ver p whole ∧ st.tyOf ver = some src)
     (capture : target.capture = .plain)
     (view : ∀ c, st.projectionOf target.root = some c →
-      (st.tyOf c).bind σ.referent = some src ∧ (σ.entryElement src).isSome = true)
+      (st.tyOf c).bind σ.referent = some src)
     {parent : Held} (parentHeld : parentIn (evalAll σ v st) (st.projectionOf target.root) p = some parent)
     (first : selectedPlace σ S (contentIndex (evalAll σ v st)) src parent target.path = some q)
     (leads : pathTy σ src target.path = some base) (stored : ownedAt S q = some W) :

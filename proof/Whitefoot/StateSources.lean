@@ -1543,6 +1543,13 @@ def refReadValue (selection : RefSelection) (reads : List RefRead) : SVal :=
     else .refRead reads selection
   | _ => .refRead reads selection
 
+/-- A projected plain read without an Entries source uses ordinary
+slots. Those slots must follow capture order for this version type. -/
+def measureLayout (st : State σ) (r : RefRead) : Bool :=
+  if (st.projectionOf r.target.root).isSome && r.source.isNone then
+    (st.tyOf r.version).any fun ty => (σ.listedLayout ty).isSome
+  else true
+
 /-- Resolve a contract measure at its store, including a call's saved
 pre-write versions. Every possible target must describe the read. The
 capture's own length is handled separately by the range map. -/
@@ -1556,6 +1563,7 @@ def measureSource (st : State σ) (versions : String → Option String)
   let reads ← targets.mapM fun (origin, target) => do
     let version ← versions target.root
     st.refReadVersion version ty ref suffix origin target (some m)
+  guard (reads.all st.measureLayout)
   return (ty, refReadValue selection reads)
 
 /-- A private operand of a contract read. Reusing an identical definition

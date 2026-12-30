@@ -1260,6 +1260,7 @@ theorem measureSource_chosen {st : State σ} (well : st.WellFormed = true) {v : 
     {ty : σ.Ty} {sv : SVal} (source : st.measureSource versions ref path m = some (ty, sv)) :
     ∃ c ver origin r, v.holds c = true ∧ versions t.root = some ver ∧
       st.refReadVersion ver ty ref (path.canonical st.canon) origin { t with cond := c } (some m) = some r ∧
+      st.measureLayout r = true ∧
       ∀ n : SNode σ, n.kind = .val sv →
         nodeContent σ v (evalAll σ v st) st.tyOf n = r.content σ v (evalAll σ v st) st.tyOf := by
   obtain ⟨c, active, selected⟩ := readTargets_chosen well chooses one
@@ -1269,6 +1270,7 @@ theorem measureSource_chosen {st : State σ} (well : st.WellFormed = true) {v : 
   obtain ⟨⟨sel, ts⟩, found, source⟩ := Option.bind_eq_some_iff.1 source
   obtain ⟨_, _, source⟩ := Option.bind_eq_some_iff.1 source
   obtain ⟨rs, each, source⟩ := Option.bind_eq_some_iff.1 source
+  obtain ⟨_, layouts, source⟩ := Option.bind_eq_some_iff.1 source
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj source)
   unfold State.selectedReadTargets at selected
   rw [found] at selected
@@ -1292,7 +1294,8 @@ theorem measureSource_chosen {st : State σ} (well : st.WellFormed = true) {v : 
     obtain ⟨ver, version, read⟩ := Option.bind_eq_some_iff.1 read
     have eq := (refReadVersion_target read).2.symm.trans here
     subst target
-    refine ⟨c, ver, origin, r, active, version, read, fun n kind => refReadValue_content kind ?_⟩
+    refine ⟨c, ver, origin, r, active, version, read,
+      List.all_eq_true.1 (of_guard_some layouts) r (List.mem_filter.1 inside).1, fun n kind => refReadValue_content kind ?_⟩
     change rs.filter keep = [r]
     rw [l, List.map_eq_nil_iff.1 there]
 

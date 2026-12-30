@@ -252,7 +252,7 @@ theorem plain_measure_number {st : State σ} (well : st.WellFormed = true)
 /-- A projected version is addressed by the captured reference. The
 whole and partial cases use the same address. Only the former identifies
 the value found there with the actual part. -/
-theorem projected_measure_number {st : State σ} (well : st.WellFormed = true) (mapPath : SPath)
+theorem projected_measure_number {st : State σ} (well : st.WellFormed = true)
     {v : SValuation} {entry S : Store} {root ver m : String} {p q e : Place} {ks : List Place}
     {prefixPath suffix : SPath} {base target ty : σ.Ty} {u : Owned} {z : Int} {whole : Bool}
     {d : FormalReads} {parent : Held}
@@ -268,25 +268,23 @@ theorem projected_measure_number {st : State σ} (well : st.WellFormed = true) (
     (second : selectedPlace σ S (contentIndex (evalAll σ v st)) target (.ref q ks) suffix = some e)
     (owned : ownedAt S e = some u) (pathType : pathTy σ base (prefixPath ++ suffix) = some ty)
     (value : σ.measure ty m u = some z) :
-    ∃ b, (⟨root, d.capture, some d.capture, []⟩ : RangeSource).read σ v (evalAll σ v st)
-      st.tyOf ver (prefixPath ++ suffix) mapPath = some (.owned b) ∧ σ.measure ty m b = some z := by
+    ∃ V r b, contentValue (evalAll σ v st) ver = some V ∧
+      (⟨root, d.capture, some d.capture, []⟩ : RangeSource).address σ (contentIndex (evalAll σ v st))
+        (v.place root) (some parent) (some parent) (st.tyOf d.capture) (some V)
+        (prefixPath ++ suffix) = some (e, r) ∧ V.at? r = some b ∧ σ.measure ty m b = some z := by
   have selected := FormsProof.selected_join first leads second owned
   by_cases direct : whole = true ∨ st.versionRead root (prefixPath ++ suffix) = true
   · obtain ⟨V, r, there, address, part⟩ :=
       version_slot (t := st) (ref := d.capture) (base := v.place root) well holds typed formal mode
         rfl direct (fun y hy => ⟨fixed y hy, rfl⟩) captured refers selected owned
-    refine ⟨u, ?_, value⟩
-    unfold RangeSource.read
-    simp only [there, captured, Option.bind_eq_bind, Option.bind_some, address, part, Option.map_some]
+    exact ⟨V, r, u, there, address, part, value⟩
   have partialRead := known.resolve_left (fun h => direct (.inr h))
   have isFalse : whole = false := Bool.eq_false_iff.2 (fun h => direct (.inl h))
   subst whole
   obtain ⟨V, r, b, there, address, part, same, _⟩ :=
     measure_number_slot (at0 := v.place root) well holds typed formal mode partialRead fixed
       captured refers selected owned pathType value
-  refine ⟨b, ?_, same⟩
-  unfold RangeSource.read
-  simp only [there, captured, Option.bind_eq_bind, Option.bind_some, address, part, Option.map_some]
+  exact ⟨V, r, b, there, address, part, same⟩
 
 /-- Both contract maps may supply the version for their own moment. The
 selected target determines which version is used, including at a join. -/
@@ -300,7 +298,7 @@ theorem plain_measure_source (laws : StateLaws σ) {st : State σ} (well : st.We
       VersionOf st (evalAll σ v st) entry S t.root ver p whole ∧ st.tyOf ver = some base)
     (capture : t.capture = .plain)
     (view : ∀ c, st.projectionOf t.root = some c →
-      (st.tyOf c).bind σ.referent = some base ∧ (σ.entryElement base).isSome = true)
+      (st.tyOf c).bind σ.referent = some base)
     {parent : Held} (held : parentIn (evalAll σ v st) (st.projectionOf t.root) p = some parent)
     (first : selectedPlace σ S (contentIndex (evalAll σ v st)) base parent t.path = some q)
     (leads : pathTy σ base t.path = some target)
@@ -309,7 +307,7 @@ theorem plain_measure_source (laws : StateLaws σ) {st : State σ} (well : st.We
     (owned : ownedAt S e = some u) (value : σ.measure ty m u = some z)
     (n : SNode σ) (kind : n.kind = .val sv) :
     ∃ b, nodeContent σ v (evalAll σ v st) st.tyOf n = some (.owned b) ∧ σ.measure ty m b = some z := by
-  obtain ⟨c, ver, origin, r, _, version, read, content⟩ :=
+  obtain ⟨c, ver, origin, r, _, version, read, layout, content⟩ :=
     FormsProof.measureSource_chosen well chooses one source
   obtain ⟨agreement, typed⟩ := holds ver version
   rw [content n kind]
@@ -338,18 +336,65 @@ theorem plain_measure_source (laws : StateLaws σ) {st : State σ} (well : st.We
       exact plain_measure_number well agreement typed projection known fixed first leads second owned pathType value
     | some c =>
       obtain ⟨d, formal, mode, rfl⟩ := projection_formal projection
-      obtain ⟨refers, entries⟩ := view _ projection
+      have refers := view _ projection
       rw [projection] at held
       have captured : contentIn (evalAll σ v st) d.capture = some parent := held
-      obtain ⟨node, mem, name⟩ := node_of_content captured
-      have canon : st.canon d.capture = d.capture := by
-        rw [← name]
-        exact canon_of_has well (has_of_mem mem)
-      have src : st.plainSource t.root ver = some ⟨t.root, d.capture, some d.capture, []⟩ := by
-        simp [State.plainSource, projection, typed, entries, guard, State.rangeSource, canon]
-      simp only [RefRead.content, src]
-      exact projected_measure_number well t.path agreement typed formal mode known fixed captured
-        refers first leads second owned pathType value
+      obtain ⟨V, k, b, there, address, part, same⟩ :=
+        projected_measure_number well agreement typed formal mode known fixed captured
+          refers first leads second owned pathType value
+      refine ⟨b, ?_, same⟩
+      cases entries : σ.entryElement base with
+      | some el =>
+        obtain ⟨node, mem, name⟩ := node_of_content captured
+        have canon : st.canon d.capture = d.capture := by
+          rw [← name]
+          exact canon_of_has well (has_of_mem mem)
+        have src : st.plainSource t.root ver = some ⟨t.root, d.capture, some d.capture, []⟩ := by
+          simp [State.plainSource, projection, typed, entries, guard, State.rangeSource, canon]
+        simp only [RefRead.content, src]
+        unfold RangeSource.read
+        simp only [there, captured, Option.bind_eq_bind, Option.bind_some, address, part, Option.map_some]
+      | none =>
+        have src : st.plainSource t.root ver = none := by
+          simp [State.plainSource, projection, typed, entries, guard]
+        have certified : (σ.listedLayout base).isSome = true := by
+          simpa [State.measureLayout, projection, src, typed] using layout
+        obtain ⟨proof, _⟩ := Option.isSome_iff_exists.1 certified
+        obtain ⟨_, es, _, el, V', cap, _, element, value', agree⟩ :=
+          versionOf_projected agreement formal mode typed
+        rw [there] at value'
+        cases value'
+        rw [cap] at captured
+        cases captured
+        obtain ⟨x, rest, i, _, _, r, t', isPath, index, low, inRun, firstPart, walk, inner, _⟩ :=
+          address_slot (src := ⟨t.root, d.capture, some d.capture, []⟩) rfl
+            (versionOf_apart agreement formal cap) refers element address part
+        have count : V.partCount = es.length := by
+          rcases agree with sameV | ⟨partialVersion, _⟩
+          · rw [sameV, projectRange_count]
+          · unfold VersionOf at agreement
+            rw [formal] at agreement
+            obtain ⟨_, _, found, _, _, counted⟩ := agreement
+            rw [cap] at found
+            cases found
+            rw [partialVersion, ite_eq_right Bool.false_ne_true] at counted
+            obtain ⟨_, contentV, size⟩ := counted.2.2.1 _ _ _ rfl
+            rw [there] at contentV
+            cases contentV
+            exact size
+        have room : i.toNat < V.partCount := by
+          rw [count]
+          exact (List.getElem?_eq_some_iff.1 inRun).1
+        have slot := proof.down (Option.isSome_iff_exists.2 ⟨el, element⟩) V i low room
+        obtain ⟨_, found, location⟩ := Option.map_eq_some_iff.1 slot
+        have path : walkPath σ (contentIndex (evalAll σ v st)) V base (t.path ++ suffix.canonical st.canon) =
+            some ([i.toNat] ++ r, t') := by
+          rw [isPath]
+          simp only [walkPath, element, index, found, location, firstPart, walk, Option.map_some]
+        simp only [RefRead.content, src]
+        refine readContent_of there typed path ?_
+        rw [rel_at?_append, firstPart]
+        exact inner
   · next other => simp [capture] at other
 
 end StateProof
