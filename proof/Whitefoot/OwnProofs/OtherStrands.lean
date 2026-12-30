@@ -1399,9 +1399,7 @@ theorem shift_quiet_of {Z : Root → Prop} (here : R.At m) (sh : R.Shift m s m')
   · exact start.same record store trace
   · have own := own _ ⟨home, above, .inl rfl⟩
     refine ((start.emit s _ (bind_kind own)).bound sh.next args own fun z hz r => ?_).same ?_ ?_ trace
-    · obtain ⟨y, eq⟩ := refs z hz
-      rw [eq]
-      rfl
+    · exact (refs z hz).ranged r
     · exact record.trans (Machine.emit_record m s _).symm
     · show m'.store = bindArgs (m.emit s _).store sh.next args
       rw [Machine.emit_store]

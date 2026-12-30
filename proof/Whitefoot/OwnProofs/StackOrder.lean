@@ -2789,23 +2789,22 @@ private theorem shift_inv [Named] {low : Nat} {m m' : Machine P} {s : StrandId} 
       exact inv.1
     · rw [store]
       refine inv.1.bind _ args fun z hz ts ht => ?_
-      obtain ⟨y, eq⟩ := refs z hz
       have own : R.order.home sh.f.act.1 = s := owned.1.trans hid
       have lt := above _ List.mem_cons_self
-      have within : Before R.order sh.next (Root.binding sh.f.act y) :=
-        ⟨own.trans home.symm, .inr lt⟩
-      have under : Below R.order sh.next (Root.binding sh.f.act y) :=
-        ⟨within, fun b x e => by obtain ⟨rfl, _⟩ := Root.binding.inj e; exact lt⟩
-      rw [eq] at ht ⊢
-      obtain rfl := Option.some.inj ht
-      refine ⟨⟨fun q hq => ?_, fun b hb => (by cases hb)⟩, fun q hq => (by cases hq), fun _ => ⟨?_, rfl⟩, ?_⟩
-      · rw [List.mem_singleton.mp hq]
-        exact within
-      · exact List.all_eq_true.mpr fun q hq => by
+      have source : Targets R.order sh.f.act ts z.2.support.base ∧
+          Keys R.order sh.f.act z.2.support.selectors := by
+        rcases refs z hz with ⟨y, eq⟩ | ⟨found, _⟩
+        · rw [eq] at ht ⊢
+          obtain rfl := Option.some.inj ht
+          refine ⟨⟨fun q hq => ?_, fun _ h => by cases h⟩, fun _ h => by cases h⟩
           rw [List.mem_singleton.mp hq]
-          exact Below.outside under
-      · rintro _ ⟨x, hx, g, rest, frames, act, _⟩
-        exact (sh.fresh (here.allocated hx (f := g) (by rw [frames]; exact List.mem_cons_self)) act).elim
+          exact ⟨rfl, .inl rfl⟩
+        · obtain ⟨b, x, same, limits⟩ := inv.1 _ _ (EntryStart.mem_of_lookup found) ts ht
+          obtain ⟨rfl, rfl⟩ := Root.binding.inj same
+          exact ⟨limits.1, limits.2.1⟩
+      refine Targets.passed (support := z.2.support) source.1 source.2 (own.trans home.symm) lt z.1 ?_
+      rintro _ ⟨x, hx, g, rest, frames, act, _⟩
+      exact (sh.fresh (here.allocated hx (f := g) (by rw [frames]; exact List.mem_cons_self)) act).elim
     · rw [store]
       exact inv.1.drop _
   · refine ⟨?_, ?_, ?_, stk.result, (fun _ _ _ mem => by cases mem),

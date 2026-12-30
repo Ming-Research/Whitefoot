@@ -233,7 +233,7 @@ theorem begins_path {pieces : Machine (Point P) → StepSource → Machine (Poin
       refine enter_shift alive kept found active md node rfl ?_
       rw [← begun]
       obtain ⟨names, refs⟩ := passed (pt, args) List.mem_cons_self
-      refine .begins (.own pt) site i args names refs ?_ fun g mem => above g mem _
+      refine .begins (.own pt) site i args names (fun z hz => .inl (refs z hz)) ?_ fun g mem => above g mem _
       change (order last).home (f.origin ++ [(B.counts f.origin).started]) = t.id
       rw [same]
       exact homes { point := pt, act := (f.origin ++ [(m.counts f.origin).started], 0),
