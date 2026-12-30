@@ -587,7 +587,7 @@ private theorem marksOnly {prm : RowParams} {src : Source} {serves : Serves}
           generalize a.use = u at ok cell ⊢
           cases u with
           | read | write | consume => cases cell
-          | opWrite .. | cellRead .. | callWrite .. => cases ok
+          | opWrite _ _ _ _ | cellRead _ _ | callWrite _ _ _ => cases ok
           | markWrite n key clean =>
             have same : n = 0 := Option.some.inj cell
             subst n
@@ -625,5 +625,43 @@ theorem singletonMark {prm : RowParams} {src : Source} {site : SourceSite} {fn :
     (List.mem_map.mpr ⟨_, List.mem_map.mpr ⟨m, member, rfl⟩, rfl⟩)
 
 #print axioms singletonMark
+
+end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+
+/-- The same statement witness determines both the constant written to
+the member copy and the displaced-value choice of the marking row. -/
+theorem markingAt {code : SiteCode} {g pt : SourcePt} {act : ActId} {site : SourceSite}
+    (atSite : code.siteAt g = some site) (same : pt.fn = site.fn)
+    {fn : SourceFn} (found : code.base.source.fn? site.fn = some fn)
+    {m : SoloMember} (member : m ∈ site.solo) (here : pt.pos ∈ m.positions fn)
+    {i : Nat} {x : SiteCell} (listed : (site.cells code.base.params code.base.source)[i]? = some x)
+    {v w : Owned} (how : x.how = .mark v)
+    (assigned : let c := MemberCtx.of code.base.params code.base.source fn site.outer m
+                (c.stmt? pt.pos).bind (c.markAt pt.pos) = some (x.root, w)) :
+    w = v ∧ code.marking.base.params.displaced code.base.source pt act = some .vacant := by
+  let c := MemberCtx.of code.base.params code.base.source fn site.outer m
+  have atPoint : (c.stmt? pt.pos).bind (c.markAt pt.pos) = some (x.root, w) := assigned
+  constructor
+  · apply (singletonMark found member listed how).2 w
+    apply List.mem_filterMap.mpr
+    refine ⟨pt.pos, here, ?_⟩
+    change ((c.stmt? pt.pos).bind (c.markAt pt.pos)).bind
+      (fun (r, val) => if r == x.root then some val else none) = some w
+    simp [atPoint]
+  · have marked : code.marks pt.fn pt.pos = true := by
+      rw [same, SiteCode.marks, found]
+      refine List.any_eq_true.mpr ⟨site, List.mem_of_find?_eq_some atSite,
+        Bool.and_eq_true_iff.mpr ⟨beq_self_eq_true _, ?_⟩⟩
+      refine List.any_eq_true.mpr ⟨m, member,
+        Bool.and_eq_true_iff.mpr ⟨(List.mem_filter.mp here).2, ?_⟩⟩
+      change ((c.stmt? pt.pos).bind (c.markAt pt.pos)).any
+        (fun (r, _) => (site.cells code.base.params code.base.source).any (·.root == r)) = true
+      rw [atPoint]
+      exact List.any_eq_true.mpr ⟨x, List.mem_of_getElem? listed, beq_self_eq_true _⟩
+    simp [SiteCode.marking, marked]
+
+#print axioms markingAt
 
 end Kernel.MemberEntry
