@@ -2990,6 +2990,27 @@ fn a_huge_heap_element_keeps_its_allocation_before_global_layout_qualification()
 }
 
 #[test]
+fn a_huge_generic_heap_element_reports_its_type_instead_of_its_link_identity() {
+    let mut ty = "u8".to_owned();
+    for depth in 1..=7 {
+        ty = format!("Pair<{ty}, {ty}>");
+        if !matches!(depth, 1 | 5 | 7) {
+            continue;
+        }
+        let source = format!("struct Pair<A: drop, B: drop> {{\n}}\n\nstruct Giant<T: drop> {{\n  words: Array<u64, 1152921504606846976>;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  let cells = box_slots_new::<Giant<{ty}>>(capacity: 0_u64);\n  free_empty(window: move cells);\n  return std::process::exit_status(code: 0_u8);\n}}\n");
+        let input = SourceInput::new("generic-giant.wf", source.as_bytes());
+        check(&[input], CompilerLimits::default()).expect("a source-valid allocation");
+        let failure = compile(&[input], CompilerLimits::default()).expect_err("address domain");
+        let expected = if ty.len() > 1000 {
+            "Giant<‹arguments too long to write out, digest ".to_owned()
+        } else {
+            format!("Giant<{ty}>")
+        };
+        assert_located_allocation_failure(&failure, "generic-giant.wf", 9, 15, &[&expected]);
+    }
+}
+
+#[test]
 fn representable_u64_heap_payloads_still_compile_on_the_default_target() {
     let source = b"fn main() -> status: std::process::ExitStatus pure {\n  let cell = box_new::<u64>(value: 7_u64);\n  let cells = box_slots_new::<u64>(capacity: 1_u64);\n  place_back(window: &cells.inner, value: 9_u64);\n  return std::process::exit_status(code: 0_u8);\n}\n";
     compile(
