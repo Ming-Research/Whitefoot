@@ -299,14 +299,14 @@ theorem firstAt {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V 
     cases member
 
 theorem first {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
-    {den : Denotes Q} {T : Place → Owned → Prop} {n : Machine P} (facts : MemberFacts c env J V den T n)
+    {den : Denotes Q} {T : CellDomain} {n : Machine P} (facts : MemberFacts c env J V den T n)
     (unended : n.ended = none) : ∀ t y, n.strand? t = some y → y.member = true → y.completed = false →
       bottom y.frames = some (t, 0) :=
   firstAt facts.reached facts.faithful facts.permitted unended
 
 /-- The first activation of a member that has not completed exists. -/
 theorem first_live {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
-    {den : Denotes Q} {T : Place → Owned → Prop} {n : Machine P} (facts : MemberFacts c env J V den T n)
+    {den : Denotes Q} {T : CellDomain} {n : Machine P} (facts : MemberFacts c env J V den T n)
     (unended : n.ended = none) {t : StrandId} {y : Strand P} (look : n.strand? t = some y)
     (member : y.member = true) (live : y.completed = false) : (t, 0) ∈ n.store.acts :=
   (StrandOrigins.everyone facts.reached t y look).live _

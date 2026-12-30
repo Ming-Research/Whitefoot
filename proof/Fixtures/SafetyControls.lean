@@ -634,6 +634,23 @@ def lendingStart (held : Held) : EntryStart :=
 /-- The place of the caller's binding. -/
 def lentPlace : Place := ⟨.binding ([], 0) "k", []⟩
 
+/-- A control for the three signature conditions alone. The supplied selector
+is deliberately invalid for this u8. No claim about StartTyped is made. -/
+def writesSelector := lendingStart (.ref lentPlace [lentPlace])
+
+example : ∃ sig, lendingReader.entrySig lendingProgram = some sig ∧
+    Receives sig.params writesSelector.args ∧
+    EntryMeets lendingSetting sig (arrivalOf lendingReader lendingProgram writesSelector) ∧
+    WritesNoFrozen lendingSetting sig (arrivalOf lendingReader lendingProgram writesSelector) :=
+  entry_of_checked (R := lendingReader) (by decide +kernel)
+
+example : ¬ entryKeysApart { roots := writesSelector.roots }
+    ({ params := [("r", "u8", .ref)], row := [⟨.writes, ⟨"r", []⟩⟩] } : Body String) writesSelector.act := by
+  intro clear
+  have miss := (clear lentPlace ⟨("r", "u8", .ref), by simp, .ref lentPlace [lentPlace], rfl,
+    List.mem_singleton_self _⟩).2 ⟨.writes, ⟨"r", []⟩⟩ (by simp) rfl lentPlace (by decide +kernel)
+  exact Bool.false_ne_true miss.symm
+
 /-- A reference to a place it may reach. -/
 theorem lendingStart_formed {q : Place} (reached : (lendingStart (.ref q)).admits q.root) :
     (lendingStart (.ref q)).Formed where
@@ -1078,6 +1095,12 @@ theorem sharedType_two {ty : MT} {s : String} (h : sharedType carriedType ty = s
 
 /-- The premise holds of the right map. -/
 theorem rightTypes_match : TypesMatch carryingStates sharedCells (sharedType carriedType) where
+  state_injective := by
+    intro h s t u state ht hu
+    have eq : "u8" = s := by
+      by_cases handle : h = "Shared" <;> simp [TypeCells.state, sharedCells, handle] at state <;> exact state
+    subst s
+    exact (sharedType_byte ht).trans (sharedType_byte hu).symm
   invariants := by
     intro t u s ht hu history store root w met c mem
     have byte : u = .owned (.int 8 false) := carrying_byte mem
@@ -1144,6 +1167,13 @@ theorem mergedTypes_refused :
       have same : MT.owned (.int 8 true) = MT.owned (.int 8 false) := carrying_byte mem
       simp at same)
   exact absurd (holds_rel (met () List.mem_cons_self)) (by decide +kernel)
+
+/-- The shared state type alone also rules out merging the two bytes. -/
+theorem mergedStates_refused {map : MT → Option String} (signed : map (.owned (.int 8 true)) = some "u8")
+    (unsigned : map (.owned (.int 8 false)) = some "u8") : ¬ TypesMatch carryingStates sharedCells map := by
+  intro right
+  have eq := right.state_injective "Shared" "u8" _ _ rfl signed unsigned
+  cases eq
 
 /-- With no invariants on either type, the same map still fails the
 condition on values alone. The unsigned byte 200 is no signed byte. -/

@@ -134,7 +134,7 @@ private theorem grown_formRef (st : State σ) (name root : String) (path : SPath
   split
   · dsimp only
     split
-    · exact (((grown_addValue _ _ _ _).trans (grown_readPlace _ _ _ _)).trans (grown_measureRead _ _ _ _)).trans
+    · exact (((grown_addValue _ _ _ _).trans (grown_readPlace _ _ _ _)).trans (grown_measureRead _ _ _ _ true)).trans
         (grown_addFact _ _ _ _ (by decide))
     · exact grown_addValue _ _ _ _
   · exact .refl _

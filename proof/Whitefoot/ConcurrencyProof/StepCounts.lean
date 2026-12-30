@@ -294,7 +294,7 @@ theorem Tally.setObj (h : Tally y m n es) {o : ObjId} {ob ob' : Obj} (found : n.
 theorem Tally.store (h : Tally y m n es) (t : Store) : Tally y m { n with store := t } es :=
   h.more (.silent rfl rfl rfl rfl rfl rfl)
 
-theorem Tally.ended (h : Tally y m n es) (v : Held) : Tally y m { n with ended := some v } es :=
+theorem Tally.ended (h : Tally y m n es) (v : List Held) : Tally y m { n with ended := some v } es :=
   h.more (.silent rfl rfl rfl rfl rfl rfl)
 
 theorem Tally.drops (h : Tally y m n es) (acts : List ActId) : Tally y m (n.dropActivations acts) es :=
@@ -634,9 +634,9 @@ theorem controls {env : Env} {st : Strand P} {f : Frame P} {callers : List (Fram
     all_goals first
       | (cases ok; done)
       | (cases ok
-         have base := h.ended (.owned (results.head?.getD .unit))
-         have last : Tally st.id ({ m with ended := some (.owned (results.head?.getD .unit)) } : Machine P)
-             (({ m with ended := some (.owned (results.head?.getD .unit)) } : Machine P).emit st.id [.ended])
+         have base := h.ended (results.map Held.owned)
+         have last : Tally st.id ({ m with ended := some (results.map Held.owned) } : Machine P)
+             (({ m with ended := some (results.map Held.owned) } : Machine P).emit st.id [.ended])
              [.host, .ending] := emitTally (by exact hr) _ rfl (by simp) fun _ => rfl
          exact ⟨_, rfl, base.before rfl last⟩)
       | (rename_i hw
@@ -760,7 +760,7 @@ theorem controls {env : Env} {st : Strand P} {f : Frame P} {callers : List (Fram
     split at ok
     · cases ok
     · cases ok
-      have g := h.ended status
+      have g := h.ended [status]
       exact ⟨_, rfl, (g.before rfl (emitTally (es := [.host, .host, .ending]) (by exact hr) _ rfl (by simp)
         fun _ => rfl)).setCounts _ _⟩
 
@@ -1001,7 +1001,7 @@ theorem terminated {env : Env} (hr : a.record = true) (ok : terminateStep env a 
     ∃ status, n.trace.toList = a.trace.toList ++
         [{ strand := [], kind := .hostTermination status, origin := [], byHost := true }] ∧
       n.shared = a.shared ∧ n.hostDone = a.hostDone + 1 ∧ n.ends = a.ends + 1 ∧ n.record = a.record ∧
-      n.objects = a.objects ∧ n.ended = some status := by
+      n.objects = a.objects ∧ n.ended = some [status] := by
   unfold terminateStep at ok
   split at ok <;> try contradiction
   rename_i status _

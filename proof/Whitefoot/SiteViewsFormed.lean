@@ -83,6 +83,8 @@ theorem kindsAt (h : Holds c K) {ks : Option (List AccessKind)} {give : AccessKi
 theorem placeAccess (h : Holds c K) (entry : Bool) (k : AccessKind) (t : Tree) :
     EachAccess K (c.placeAccess p entry (Kernel.footUse k) t) := by
   unfold MemberCtx.placeAccess
+  split
+  · exact nil
   refine flatMap fun q _ => ?_
   split
   · exact one (h.access p (Kernel.footUse k) _ false (footUse k))
@@ -125,9 +127,20 @@ theorem calleeRow (h : Holds c K) (entry : Bool) (name : String) (args : List (S
         · exact h.access p _ q false use
       · exact h.access p _ q false use
 
-theorem dependencyReads (h : Holds c K) (entry : Bool) (g : SourceFn) (args : List (String × Tree)) :
+theorem dependencyReads (h : Holds c K) (entry : Bool) (g : List String) (args : List (String × Tree)) :
     EachAccess K (c.dependencyReads p entry g args) :=
   map fun _ => h.plain _ rfl
+
+theorem linkedRow (h : Holds c K) (entry : Bool) (n : Tree) :
+    EachAccess K (c.linkedRow p entry n) := by
+  unfold MemberCtx.linkedRow
+  split
+  · exact unresolved h
+  · refine append (flatMap fun e _ => map fun q => ?_) (dependencyReads p h _ _ _)
+    have use : (if e.1 = true then Use.write else Use.read).cell? = none := by split <;> rfl
+    cases q with
+    | none => exact h.plain _ use
+    | some q => exact h.access p _ q false use
 
 theorem declares (h : Holds c K) (k : AccessKind) : EachAccess K (c.declares p k) := by
   unfold MemberCtx.declares
@@ -161,6 +174,7 @@ theorem treeAccesses (h : Holds c K) : ∀ (fuel : Nat) (entry : Bool) (t : Tree
       | with_reducible exact throughRead p h _
       | with_reducible exact borrowAccess p h _ _
       | with_reducible exact calleeRow p h _ _ _
+      | with_reducible exact linkedRow p h _ _
       | with_reducible exact dependencyReads p h _ _ _
       | with_reducible exact declares p h _
       | with_reducible refine append ?_ ?_
