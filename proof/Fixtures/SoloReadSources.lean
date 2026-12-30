@@ -266,7 +266,7 @@ example {w : RefFlow} {L : Ledger} {f : Frame SourcePt} {st : Store}
     {r : String} {i z : Nat}
     (hit : (w.binds (w.nodeAt f.point) st f (L.now w.reads f.act) r).values[i]?.join = some z)
     (empty : ∀ x e, L.refs f.act x = some e → e.values[i]?.join ≠ some z)
-    (noLiteral : ∀ t base q, w.reads.readFrom (w.nodeAt f.point).1 t base = some q →
+    (noLiteral : ∀ t base q, w.reads.selection (w.nodeAt f.point).1 r t base = some q →
       q.offsets[i]? ≠ some (.lit z)) :
     ∃ root n, st.get? (memberBinding f root) = some (.owned (.int 64 false n)) ∧ n.toNat = z := by
   rcases w.binding_source hit with ⟨x, _, e, old, value⟩ | ⟨t, q, _, formed, _, lit | read⟩
@@ -383,8 +383,8 @@ open Kernel
 /-- Even if both holders save z, rebinding r through x cannot retain
 the old r as its source. -/
 example {w : RefFlow} {n : FlowNode} {now : String → LastBound} {r x : String} {i z : Nat}
-    (different : x ≠ r) (forms : (w.reads.stepAt w.names n).forms.map (·.1) = some r)
-    (through : (w.reads.stepAt w.names n).through = some x)
+    {t : Formation} (different : x ≠ r) (forms : (w.reads.stepAt w.names n).forms.lookup r = some t)
+    (through : t.base?.bind (through? w.reads.f n.1) = some x)
     (kept : (w.leaves n now x).values[i]?.join = some z)
     (same : (w.leaves n now r).values[i]?.join = some z) :
     w.Retains n now r i z x ∧ ¬ w.Retains n now r i z r := by
