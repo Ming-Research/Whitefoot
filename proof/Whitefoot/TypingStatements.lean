@@ -79,6 +79,67 @@ def aligned (block : KeyFormation) (captures : List (Sym × SPos × Nat × Tree)
     resolveRange i = some (.range block.base block.places block.selectors) ∧
     kw i = block.places.length
 
+/-- A byte access keeps its ordinal within the capture even when another
+key is read immediately after it. -/
+def byteAccess {T : Type} (x : String) (i : Sym) (locs : List (Loc T)) (n : Nat) : SAccess T :=
+  ⟨.read, locs, false, none, some (.key ⟨x, i, some n⟩)⟩
+
+/-- The accesses of one capture after the operand has supplied the range. -/
+def expansion {T : Type} (block : KeyFormation) (x : String) (i : Sym) (locs : List (Loc T)) :
+    List (SAccess T) :=
+  (List.range block.places.length).map (byteAccess x i locs)
+
+/-- A prefix of the machine accesses of a key. This compares each actual
+place, including redirection, without asking for a later byte to be read. -/
+def prefixReads (block : KeyFormation) (r : StrandReach) (seen : List Access) : Prop :=
+  seen = (block.places.take seen.length).map fun p =>
+    { kind := .read, place := p.redirectBy r.redirect }
+
+theorem prefix_bound {block : KeyFormation} {r : StrandReach} {seen : List Access}
+    (h : block.prefixReads r seen) : seen.length ≤ block.places.length := by
+  have count := congrArg List.length h
+  rw [List.length_map, List.length_take] at count
+  exact count.le.trans (Nat.min_le_right _ _)
+
+/-- The byte at each reached position is the corresponding ownership
+access, and the full expansion has exactly the selected width. -/
+theorem byte_at {T : Type} {block : KeyFormation} {r : StrandReach} {seen : List Access}
+    (h : block.prefixReads r seen) (x : String) (i : Sym) (locs : List (Loc T))
+    (n : Nat) (reached : n < seen.length) :
+    (block.expansion x i locs)[n]? = some (byteAccess x i locs n) ∧
+    seen[n]? = block.places[n]?.map (fun p => { kind := .read, place := p.redirectBy r.redirect }) := by
+  have lt := Nat.lt_of_lt_of_le reached (prefix_bound h)
+  constructor
+  · rw [expansion, List.getElem?_map, List.getElem?_range lt]
+    rfl
+  · conv => lhs; rw [h]
+    rw [List.getElem?_map, List.getElem?_take_of_lt reached]
+
+/-- A named key reads the binding exactly once before the expansion. -/
+theorem saved_expansion {T : Type} [DecidableEq T] (block : KeyFormation)
+    (b : Body T) (st : AState T) (i : Sym) (x : String) (kw : KeyWidths)
+    (name : b.keyVar? i = some x) (width : kw i = block.places.length) :
+    keyAccesses ⟨kw, false⟩ b st i =
+      ⟨.read, [bindingLoc x], false, none, some (.key ⟨x, i, none⟩)⟩ ::
+      block.expansion x i (resolve st (keyPlace x)) := by
+  simp only [keyAccesses, name, width]
+  rfl
+
+theorem tape_expansion {T : Type} [DecidableEq T] (block : KeyFormation)
+    (x : String) (i : Sym) (locs : List (Loc T)) (c : Ctx T) (runs : String → Option Bool)
+    (rest : List (SAccess T)) :
+    tapeOf c runs (block.expansion x i locs ++ rest) =
+      List.replicate block.places.length (some .keyByte) ++ tapeOf c runs rest := by
+  suffices ∀ ns : List Nat, tapeOf c runs (ns.map (byteAccess x i locs) ++ rest) =
+      List.replicate ns.length (some .keyByte) ++ tapeOf c runs rest by
+    simpa only [List.length_range] using this (List.range block.places.length)
+  intro ns
+  induction ns with
+  | nil => rfl
+  | cons n ns ih =>
+    rw [List.length_cons, List.replicate_succ, List.cons_append]
+    exact congrArg (List.cons (some Kind.keyByte)) ih
+
 end KeyFormation
 
 /-! ## Rows followed by what their reads give -/
@@ -144,6 +205,52 @@ inductive Hands {α : Type} (tc : TypeCells T) (ok : α → Prop) : Tape T → (
       Hands tc ok tape ev → Hands tc ok tape fun k => .write p v (ev k)
   | outside (tape : Tape T) (why : String) :
       stuckOwner why ≠ some .typing → Hands tc ok tape fun _ => .outside why
+
+omit [DecidableEq T] in
+/-- A guard observes the same range before conversion to a test. -/
+theorem TestGoes.readKeyBytes {tc : TypeCells T} {tape : Tape T} (ps : List Place)
+    (k : Prelude.MapKey → Row Bool)
+    (next : ∀ key, key.length = ps.length → TestGoes tc tape (rowTest (k key))) :
+    TestGoes tc (List.replicate ps.length (some .keyByte) ++ tape) (rowTest (Row.readKeyBytes ps k)) := by
+  induction ps generalizing k with
+  | nil => exact next [] rfl
+  | cons p ps ih =>
+    rw [List.length_cons, List.replicate_succ, List.cons_append, Row.readKeyBytes, rowTest]
+    apply TestGoes.read
+    intro h ok
+    cases h with
+    | ref | range => cases ok
+    | owned v =>
+      change (Prelude.KeySet.byte (some v)).isSome = true at ok
+      obtain ⟨b, eq⟩ := Option.isSome_iff_exists.mp ok
+      simp only [eq]
+      apply ih
+      intro key len
+      exact next (b :: key) (congrArg Nat.succ len)
+
+omit [DecidableEq T] in
+/-- Reading a key in a dispatch operand leaves every choice of the dispatch
+continuation the same suffix. -/
+theorem Hands.readKeyBytes {α : Type} {tc : TypeCells T} {tape : Tape T} {ok : α → Prop}
+    (ps : List Place) (ev : Prelude.MapKey → (α → Row P) → Row P)
+    (next : ∀ key, key.length = ps.length → Hands tc ok tape (ev key)) :
+    Hands tc ok (List.replicate ps.length (some .keyByte) ++ tape)
+      (fun k => Row.readKeyBytes ps fun key => ev key k) := by
+  induction ps generalizing ev with
+  | nil => exact next [] rfl
+  | cons p ps ih =>
+    rw [List.length_cons, List.replicate_succ, List.cons_append]
+    simp only [Row.readKeyBytes]
+    apply Hands.read
+    intro h admits
+    cases h with
+    | ref | range => cases admits
+    | owned v =>
+      change (Prelude.KeySet.byte (some v)).isSome = true at admits
+      obtain ⟨b, eq⟩ := Option.isSome_iff_exists.mp admits
+      simp only [eq]
+      exact ih (fun key => ev (b :: key)) fun key len =>
+        next (b :: key) (congrArg Nat.succ len)
 
 /-- What a row's reads and consumptions give where it executes in a store is
 of the kinds of a tape, in order. -/

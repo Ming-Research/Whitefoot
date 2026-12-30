@@ -198,6 +198,21 @@ example (pt : SourcePt) (a : Tree) (b : RunBase) (p : Place) :
   · rintro ⟨_, _, h, _⟩
     cases h
 
+/-- A stopped read need not have reached the second byte. The place,
+order and number of the accesses it did reach are fixed. -/
+example (pt : SourcePt) (a : Tree) (p q : Place) (apart : p ≠ q) :
+    let block : KeyFormation := ⟨pt, 0, a, p.run, [p, q], []⟩
+    let read := fun z => ({ kind := .read, place := z } : Access)
+    block.prefixReads {} [read p] ∧
+      ¬ block.prefixReads {} [read q] ∧
+      ¬ block.prefixReads {} [read p, read q, read p] := by
+  refine ⟨rfl, ?_, ?_⟩
+  · intro eq
+    change [({ kind := .read, place := q } : Access)] = [{ kind := .read, place := p }] at eq
+    exact apart (congrArg Access.place (List.cons.inj eq).1).symm
+  · intro eq
+    exact (by decide : ¬ 3 ≤ 2) (KeyFormation.prefix_bound eq)
+
 /-- The two separate judgments for reads and row ends do not by themselves
 check that an empty key was assigned zero reads. -/
 theorem empty_with_surplus (r : StrandReach) (s : Store) :
