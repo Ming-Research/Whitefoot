@@ -135,6 +135,7 @@ import Fixtures.ParallelLaws
 import Fixtures.ParallelRuntime
 import Fixtures.ParallelVariants
 import Fixtures.ParallelExecution
+import Fixtures.ParallelPaths
 import Fixtures.ParallelExact
 import Fixtures.OverlapStall
 import Fixtures.WaitingChild
