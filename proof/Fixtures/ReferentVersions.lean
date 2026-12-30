@@ -1065,7 +1065,7 @@ private def joinedWindows (both : Bool) : State ChapterSettingCases.σ :=
 
 -- A local mapping control. Both versions allow the read. Changing
 -- only the second layout must never turn the first arm into a singleton.
-private def joinedLayout (layout : Ty) (reuse : Bool) : Bool := Id.run do
+private def projectedWindows (layout : Ty) : State ChapterSettingCases.σ :=
   let st := joinedWindows true
   let d : FormalReads :=
     { parameter := "b", capture := "capture", mode := some .run, params := ["a", "b"]
@@ -1077,9 +1077,12 @@ private def joinedLayout (layout : Ty) (reuse : Bool) : Bool := Id.run do
     if n.name == "&b" then { n with kind := .val (.ref [target]) }
     else if n.name == "b0" then { n with ty := .owned layout }
     else n
-  let st := { st with
+  { st with
     nodes := nodes ++ [⟨"i", .val .own, .owned Ty.u64⟩]
     known := ("b", d) :: st.known.filter (fun pair => pair.1 != "b") }
+
+private def joinedLayout (layout : Ty) (reuse : Bool) : Bool := Id.run do
+  let st := projectedWindows layout
   let some (_, _, reads) := st.refReads "arg" [] (some "len") | return false
   return reads.length == 2 && (st.measureSource st.rootVer "arg" [] "len").isSome == reuse &&
     (st.checkedBase st.rootVer "arg" "observation" [] "len").isSome == reuse
@@ -1087,6 +1090,38 @@ private def joinedLayout (layout : Ty) (reuse : Bool) : Bool := Id.run do
 #guard joinedLayout (.run false slotsT) true
 #guard joinedLayout (.run true slotsT) true
 #guard joinedLayout (Ty.prelude "Slots" [slotsT]) false
+
+-- Entries offsets follow the capture, including when the type has no
+-- listed layout. The slot reached here has type Option<Slots<u8>>.
+private def entriesLayout : Bool := Id.run do
+  let st := projectedWindows (Ty.prelude "Entries" [slotsT])
+  let target : RefTarget :=
+    { cond := [], root := "b", ver := "b0", path := [.index "i"], projection := some "capture" }
+  let some read := st.refReadAt (.owned (Ty.option slotsT)) "arg" [] "&b" target | return false
+  return read.source.isSome && st.measureLayout read &&
+    (st.tyOf read.version).any (fun ty => (ChapterSettingCases.σ.listedLayout ty).isNone)
+
+#guard entriesLayout
+
+-- A saved input and the current root can have different layout evidence
+-- in this local state. Check the version actually used for each request.
+private def savedLayout (current saved : Ty) (reuse : Bool) : Bool := Id.run do
+  let st := projectedWindows current
+  let st := st.addNode "saved" (.ver .base) (.owned saved)
+  let entry := fun r => if r == "b" then some "saved" else st.rootVer r
+  let some (_, _, ordinary) := st.refReads "arg" [] (some "len") | return false
+  if ordinary.length != 2 || !(ordinary.any fun r => r.version == "b0") then return false
+  if (st.measureSource st.rootVer "arg" [] "len").isSome == reuse then return false
+  if (st.checkedBase entry "arg" "observation" [] "len").isSome != reuse then return false
+  match st.measureSource entry "arg" [] "len" with
+  | none => return !reuse
+  | some (_, .refRead reads _) =>
+    return reuse && reads.length == 2 && reads.any (fun r => r.version == "saved") &&
+      reads.any (fun r => r.version == "a0")
+  | _ => return false
+
+#guard savedLayout (.run false slotsT) (Ty.prelude "Slots" [slotsT]) false
+#guard savedLayout (Ty.prelude "Slots" [slotsT]) (.run true slotsT) true
 
 private def checkJoined : Bool := Id.run do
   let st := joinedWindows true
