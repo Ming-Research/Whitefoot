@@ -213,7 +213,7 @@ theorem window_len {t : Ty} (h : I.cells.window t = true) {a : Owned} {m l : Nat
   simp only [win, Bool.not_true, Bool.false_or, decide_eq_true_eq] at all
   have cell : I.measureCell (.owned t) "len" = some .lenExact := all
   have hm' : (I.measureCell (.owned t) "len").bind (fun c =>
-      c.read (measuresOf I.inv t) (constCapacityOf t) (I.cells.pageSize t) a) = some m := hm
+      c.read (measuresOf I.inv t) (constCapacityOf t) (I.measurePage t) a) = some m := hm
   rw [cell] at hm'
   have hm' : (a.numberAt Layout.len).map (fun n =>
       MeasureCell.bounded (measuresOf I.inv t) (constCapacityOf t) n .lenExact) = some m := hm'

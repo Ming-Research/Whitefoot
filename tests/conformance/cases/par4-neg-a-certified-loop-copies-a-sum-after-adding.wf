@@ -1,0 +1,12 @@
+fn main() -> status: std::process::ExitStatus pure {
+  let s = 5_u8;
+  for (
+    i in 0_u64..2_u64,
+    apart(a, b) {
+    }
+  ) {
+    set s = s +wrap 1_u8;
+    let t = s;
+  }
+  return std::process::exit_status(code: s);
+}

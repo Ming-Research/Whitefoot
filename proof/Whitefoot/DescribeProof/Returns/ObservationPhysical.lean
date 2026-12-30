@@ -161,6 +161,18 @@ private theorem along_store {σ : StateSetting} {st : State σ} {a b : ArrivalAt
     · intro pre next post eq quiet d e inputs earlier
       exact step (act :: pre) next post (congrArg (List.cons act) eq) quiet d e inputs
         (.cons st act pre a b d prior inputs here earlier)
+  | known st act acts a b c prior x h out value here _ ih =>
+    refine ih ?_ ?_
+    · rintro w ⟨⟨u, batch, given, cov, fresh, one, output⟩, _⟩ after
+      have old := initial u given cov
+      cases quiet : act.quiet with
+      | true => rw [quiet_arrival quiet one]; exact old
+      | false =>
+        exact step [] act acts rfl quiet a b prior (.nil st a prior) ⟨u, given⟩ old
+          (u.supply batch) w (coversUnder_supply batch fresh cov) one output after
+    · intro pre next post eq quiet d e inputs earlier
+      exact step (act :: pre) next post (congrArg (List.cons act) eq) quiet d e inputs
+        (.known st act pre a b d prior x h inputs value here earlier)
 
 theorem physical_prefix {acts rest : List (Act (R.setting src))} {prior out : SValuation → Prop}
     (h : DescribePremises w permits src env start received)
