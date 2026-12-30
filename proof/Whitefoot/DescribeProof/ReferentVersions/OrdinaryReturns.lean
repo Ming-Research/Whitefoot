@@ -100,6 +100,72 @@ theorem returned_below_root {p : Place} (laws : StateLaws σ) (formed : info.for
   subst q
   exact (outside mem).elim
 
+/-- Even an empty selection needs a present input to rule out version
+erasure. For an ordinary observation, transport presence from the old
+version through the two stores. A range always has its projection. -/
+theorem RowStart.unchanged_unselected {σ : StateSetting} {st : State σ} {a b : ArrivalAt σ} {v : SValuation}
+    {info : CallInfo σ} {r old new : String} {d : FormalReads} {ty : σ.Ty}
+    {α : Type} {body : Body α} {act : ActId} {known : List (String × FormalReads)}
+    {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
+    {h : Held} {alive : String → Prop}
+    (S : RowStart known body act st a) (laws : StateLaws σ)
+    (selected : RowsSelected σ st body.row) (formed : info.formedIn st = true)
+    (cover : CoversUnder σ st a v) (ret : CallReturned σ st info v a b params result)
+    (before : AtFormals st v (ValueAt σ body.row alive a.store))
+    (formal : st.formal? r = some d) (cap : a.capture d = some h)
+    (root : st.rootVer r = some old) (type : st.tyOf old = some ty)
+    (next : (callWritten σ st info).rootVer r = some new)
+    (tracked : Tracked body.row alive r d)
+    (seen : d.regions σ (frozenIndex st a.entry (evalAll σ v st) d) false ≠ [])
+    (untouched : ∀ p, (r, p) ∉ callPlaces σ st info v a.store) :
+    contentIn (evalAll σ (v.supply (newInputs st (callWritten σ st info) (rootContent st b)))
+      (callWritten σ st info)) new = contentIn (evalAll σ v st) old := by
+  have noPath : ∀ q, ¬ PathAt st info v a.store r q := by
+    intro q path
+    obtain ⟨p, listed, _⟩ := S.written_path laws selected formed cover ret formal cap root type path
+    exact untouched p listed
+  have member : (r, old) ∈ st.roots := mem_of_lookup _ root
+  obtain ⟨place, placed, agree⟩ := cover.2.2.2.1 (r, old) member
+  unfold RootAgreement at agree
+  dsimp only at agree
+  rw [formal] at agree
+  obtain ⟨c, t, F⟩ := Iterations.formalParts_of laws agree
+  have same := Option.some.inj ((formal_frame cover (call_rooted formed) member formal F).1.symm.trans cap)
+  subst c
+  have present : (captureContents b.store h).isSome = true := by
+    cases h with
+    | owned =>
+      have held := F.held
+      cases held
+    | range => rfl
+    | ref z keys =>
+      have returned := returned_of (u := v) rfl rfl rfl ret
+      have apart : ∀ q, WrittenAt st info v a.store q →
+          ∃ other, other ≠ r ∧ PlaceApart st b other q true := by
+        intro q written
+        rcases written_split r written with ⟨e, mem, x, path, _⟩ | other
+        · exact (noPath x ⟨e, mem, path⟩).elim
+        obtain ⟨name, ne, _, after⟩ := returned.others r q other
+        exact ⟨name, ne, after⟩
+      have kept := reads_kept laws cover (call_rooted formed) returned.changed returned.same
+        returned.kept untouched member apart placed
+      rw [formal] at kept
+      have ordinary : ∀ base es ks, Held.ref z keys ≠ .range base es ks := by
+        intro base es ks eq
+        cases eq
+      have after := ((kept _ _ F.capture F.entryTy).2 ordinary (observed_some seen)).1
+      have prior := (F.plain ordinary (observed_some seen)).1
+      obtain ⟨ver, _, _, first, _, _, value⟩ := before.current laws cover formal
+      have eq := Option.some.inj (first.symm.trans root)
+      subst ver
+      exact after.trans (prior.symm.trans (value.present tracked))
+  obtain ⟨_, actual⟩ := Option.isSome_iff_exists.mp present
+  apply Classical.byContradiction
+  intro changed
+  obtain ⟨_, q, _, diff⟩ := changed_capture_path laws S.wf.wellFormed formed cover ret formal cap root next
+    changed actual
+  exact noPath q diff.1
+
 theorem CutAt.whole_steps {steps : List RowStep} (cut : CutAt σ ty [] steps) : steps = [] := by
   cases cut
   rfl
