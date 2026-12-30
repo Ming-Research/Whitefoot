@@ -235,6 +235,59 @@ theorem deferred_at_ready {R : Reader} {w : Witness R} {permits : HostPermits} {
   exact deferred_after_releases h.reads.places.releases (h.contexts.names.source _ here.mem)
     here.named here.reach_plain phase later ran
 
+/-- The one returned value has no field projection. The same valuation
+that takes the remaining acts must account for every exit at this site.
+The stored value is required even if the table has no matching exit. -/
+theorem SlotsAfterLeaves.returned {R : Reader} {source : SourceProgram} {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt} {w : Owned}
+    {S : State (R.setting source)} {b : ArrivalAt (R.setting source)} {out : SValuation → Prop}
+    {taken : List (Act (R.setting source))}
+    (laws : StateLaws (R.setting source)) (wf : S.WellFormed = true) (formed : S.actsFormed taken = true)
+    (found : (R.source source).fn? f.point.fn = some fn) (one : fn.results.length = 1)
+    (late : [4, 9, 12, 13, 14].contains f.point.phase = true)
+    (begins : FirstReads.Begins (fun r => r ≠ .binding f.readAct (hiddenName "result" f.point.pos))
+      (Code.rowAt (R.code source) f.point f.act))
+    (written : m.store.get? (returnedSlot f.readAct f.point.pos 0) = some (.owned w))
+    (values : ∀ y ∈ (R.symbolic source).exits, y.point.fn = f.point.fn → y.point.pos = f.point.pos →
+      ∀ v, out v → contentIn (evalAll (R.setting source) v S) (S.canon y.value) = some (.owned w)) :
+    SlotsAfterLeaves R source m prior s f S taken b out := by
+  intro last vs steps v admitted _
+  obtain ⟨u, held, keeps⟩ := StateProof.Identities.acts_keep laws steps wf formed v admitted
+  have more := Grows.acts laws wf formed
+  have final := more.trans (Grows.measures laws more.two)
+  have low : f.point.phase < 17 := by
+    simp only [List.contains_iff_mem, List.mem_cons, List.not_mem_nil, or_false] at late
+    omega
+  have slot : (R.reading source m prior s f).store.get? (Place.binding f.readAct
+      (hiddenName s!"ret{0}" f.point.pos)) = some (.owned w) := written
+  unfold hiddenSlots
+  dsimp only
+  rw [ite_eq_left late, found]
+  simp only [Option.map_some, Option.getD_some, Option.bind_some, one]
+  unfold slotsAgree
+  refine List.all_eq_true.2 fun z mem => ?_
+  rcases List.mem_append.1 mem with mem | listed
+  · rcases List.mem_append.1 mem with result | mem
+    · exfalso
+      apply List.ne_nil_of_mem result
+      generalize Code.rowAt (R.code source) f.point f.act = row at begins ⊢
+      cases row <;> first | rfl | exact ite_eq_right fun e => begins (congrArg Place.root e)
+    obtain ⟨y, inside, mem⟩ := List.mem_flatMap.1 mem
+    obtain ⟨there, near⟩ := List.mem_filter.1 inside
+    obtain ⟨name, pos⟩ := Bool.and_eq_true_iff.1 near
+    obtain ⟨i, lt, rfl⟩ := List.mem_map.1 mem
+    have below := List.mem_range.1 lt
+    have zero : i = 0 := by omega
+    subst i
+    have value := final.holds keeps (values y there (beq_iff_eq.1 name) (beq_iff_eq.1 pos) u held)
+    simp only [↓reduceIte, slot, value, held_itself]
+  · split at listed
+    · split at listed
+      · rw [ite_eq_right (by omega), show f.point.phase - 20 = 0 by omega] at listed
+        simp at listed
+      · cases listed
+    · cases listed
+
 def returnRest (σ : StateSetting) (prm : RowParams) (fn : SourceFn) (pt : SourcePt) (stmt : Tree)
     (phase : Nat) : List (Act σ) :=
   if phase == 4 then
