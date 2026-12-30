@@ -206,7 +206,7 @@ example {src : Source} (empty : (SiteTypes.read src).signatures.isEmpty = true) 
   change (SStep.payload "Ok" "value", MT.owned Ty.u64) ∈
     (if (SiteTypes.read src).signatures.isEmpty then fun _ => [] else
       (SiteTypes.read src).cellsOf.partSteps) t at mem
-  rw [empty, if_pos rfl] at mem
+  rw [empty, ite_eq_left rfl] at mem
   exact List.not_mem_nil mem
 
 #guard (SiteTypes.read (program "lo")).signatures.isEmpty
