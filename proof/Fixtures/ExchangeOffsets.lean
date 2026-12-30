@@ -50,3 +50,20 @@ private def stopped (k : Held → Row Unit) (reason : String) : Bool :=
 #guard stopped (endpoint false) "a run endpoint that is no u64"
 
 end ExchangeOffsetCases
+
+namespace ExchangeOffsetCases
+
+open Kernel RelProbe StateProbe StateCounter.CallPremises
+
+-- Losing the last holder is different from never having had one.
+private def formed := (atEntry true).perform (.form "left" "i" [] (T.ref u64) none)
+private def moved := (formed.perform (.read "offset" "j" [])).perform (.write "j" [] .consumed "empty")
+private def bound := formed.perform (.declare "alias" "alias" "left" "bound")
+private def released := bound.perform (.leave "alias")
+
+#guard formed.temporaryReference "left" && moved.temporaryReference "left"
+#guard moved.rootVer "j" == some "empty" && (moved.holdersOf "left").isEmpty
+#guard !(bound.holdersOf "left").isEmpty && !bound.temporaryReference "left"
+#guard (released.holdersOf "left").isEmpty && !released.temporaryReference "left"
+
+end ExchangeOffsetCases
