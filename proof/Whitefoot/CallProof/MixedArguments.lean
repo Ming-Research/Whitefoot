@@ -114,7 +114,7 @@ structure DeclaredTouch (view : LaunchReading SourcePt Q T) (m : Machine SourceP
   place : a.place = some q
   resolved : view.loc g.point q = some loc
   value : view.value m g k.index q v
-  named : ∃ x, loc.known.root = .refParam x ∧ b.RowNames x
+  named : ∀ x, loc.known.root = .refParam x → b.RowNames x
   touches : LocTouches mode tc v now g.act (view.targets m g) loc w
 
 theorem Setting.pending (H : Setting prog c r env e ms n)
@@ -147,7 +147,10 @@ theorem Setting.pending (H : Setting prog c r env e ms n)
   have src := (H.paths.rooted _ _ _ _ res).trans root
   have dst := (reads_root reads).symm.trans src
   refine ⟨a, q, loc', val, ha, external, ordinary, fun yes => writes (write yes), place, resolved, value,
-    ⟨name, dst, en, he, named⟩, ?_⟩
+    ?_, ?_⟩
+  · intro x hx
+    obtain rfl := SRoot.refParam.inj (dst.symm.trans hx)
+    exact ⟨en, he, named⟩
   rw [← H.paths.cells gn i gn h]
   exact touch.alike reads (by rw [src, dst]; exact refs)
 
@@ -221,14 +224,10 @@ private theorem compared_touches (H : Setting prog c r env e ms n)
       change y = _ at hy
       subst x y
       exact rows given
-    · obtain ⟨x, hx, nx⟩ := A.named
-      obtain ⟨x', hx', nx'⟩ := B.named
-      intro b b' e₁ e₂
-      rw [← reads_root (renamed_location (view.targets (ms j) g) left), hx] at e₁
-      rw [← reads_root (renamed_location (view.targets (ms j) g) right), hx'] at e₂
-      obtain rfl := SRoot.refParam.inj e₁
-      obtain rfl := SRoot.refParam.inj e₂
-      exact ⟨.inl nx, .inl nx'⟩
+    · intro b b' e₁ e₂
+      rw [← reads_root (renamed_location (view.targets (ms j) g) left)] at e₁
+      rw [← reads_root (renamed_location (view.targets (ms j) g) right)] at e₂
+      exact ⟨.inl (A.named b e₁), .inl (B.named b' e₂)⟩
   have one := renamed_touch A.touches left
   have two := renamed_touch B.touches right
   rcases modes with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
