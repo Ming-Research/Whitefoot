@@ -49,15 +49,28 @@ variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ}
   {src : Source} {fn : SourceFn} {pt : SourcePt} {stmt expr : Tree}
   {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ}
 
+/-- The symbolic routing test uses a fixed activation. The list of
+released roots, and hence its emptiness, is independent of that choice. -/
+private theorem release_empty (each : ReleasesEach prm) (pt : SourcePt) (act : ActId) (gone : List String) :
+    (prm.release pt act gone).isEmpty = (prm.release pt ([], 0) gone).isEmpty := by
+  have same := congrArg List.isEmpty (each.places pt act gone)
+  have other := congrArg List.isEmpty (each.places pt ([], 0) gone)
+  have mapped : ∀ {α β : Type} (g : α → β) (xs : List α), (xs.map g).isEmpty = xs.isEmpty := by
+    intro α β g xs
+    cases xs <;> rfl
+  simp only [mapped] at same other
+  exact same.trans other.symm
+
 /-- A single result which continues through cleanup, waiting or atomic
 completion has actually been written. Slot agreement alone would also
 accept an absent value. For a failed propagation `v` is the enclosing error. -/
 theorem deferred_written {act : ActId} {reach : StrandReach} {u store : Store}
     {own events : List RowEvent} {v : Owned} {ctl : Control SourcePt}
-    (plain : reach.redirect = []) (phase : pt.phase = 0)
+    (each : ReleasesEach prm) (named : pt.fn = fn.name) (plain : reach.redirect = []) (phase : pt.phase = 0)
     (later : ∀ rs, ctl ≠ .ret rs)
     (ran : execRow reach (returningRow prm src fn pt act stmt [.owned v]) u own = .ok store events ctl) :
-    store.get? (returnedSlot act pt.pos 0) = some (.owned v) := by
+    (∃ p, leavesVia prm fn stmt pt (takenAt prm src fn.name fn.body stmt pt.pos pt.phase) = some p) ∧
+      store.get? (returnedSlot act pt.pos 0) = some (.owned v) := by
   have write : ∀ c : Control SourcePt,
       execRow reach (.write (returnedSlot act pt.pos 0) (.owned v) (.finish c)) u own =
         .ok store events ctl → store.get? (returnedSlot act pt.pos 0) = some (.owned v) := by
@@ -82,7 +95,9 @@ theorem deferred_written {act : ActId} {reach : StrandReach} {u store : Store}
         [(returnedSlot act pt.pos 0, .owned v)] := rfl
     rw [one, single, routeReturn] at ran
     split at ran
-    · rw [ite_eq_right (by simp [phase])] at ran
+    · rename_i atomic
+      refine ⟨⟨12, by simp only [leavesVia, phase, routeReturn, atomic, ↓reduceIte]⟩, ?_⟩
+      rw [ite_eq_right (by simp [phase])] at ran
       unfold edge at ran
       simp only [Option.map_some] at ran
       cases dest : throughCompletion fn.body pt.pos pt.phase ((pt.pos, 12), []) with
@@ -91,14 +106,21 @@ theorem deferred_written {act : ActId} {reach : StrandReach} {u store : Store}
         rw [dest] at ran
         dsimp only at ran
         split at ran <;> exact write _ ran
-    · split at ran
-      · exact write _ ran
-      · split at ran
+    · rename_i atomic
+      split at ran
+      · rename_i starts
+        exact ⟨⟨14, by simp only [leavesVia, phase, routeReturn, atomic, starts, Bool.false_eq_true, ↓reduceIte]⟩,
+          write _ ran⟩
+      · rename_i starts
+        split at ran
         · change execRow reach (.finish (.ret [v])) u own = .ok store events ctl at ran
           rw [execRow] at ran
           cases ran
           exact False.elim (later _ rfl)
-        · exact write _ ran
+        · rename_i release
+          refine ⟨⟨4, ?_⟩, write _ ran⟩
+          rw [release_empty each pt act, named, phase] at release
+          simp only [leavesVia, phase, routeReturn, atomic, starts, release, Bool.false_eq_true, ↓reduceIte]
 
 def returnRest (σ : StateSetting) (prm : RowParams) (fn : SourceFn) (pt : SourcePt) (stmt : Tree)
     (phase : Nat) : List (Act σ) :=
@@ -263,13 +285,7 @@ theorem immediate_of_finish (each : ReleasesEach prm) (named : pt.fn = fn.name) 
   obtain ⟨count, atomic, starts, empty⟩ := ok
   constructor
   · have none_ : (prm.release pt ([], 0) gone).isEmpty = true := by
-      have same := congrArg List.isEmpty (each.places pt act gone)
-      have other := congrArg List.isEmpty (each.places pt ([], 0) gone)
-      have mapped : ∀ {α β : Type} (g : α → β) (xs : List α), (xs.map g).isEmpty = xs.isEmpty := by
-        intro α β g xs
-        cases xs <;> rfl
-      simp only [mapped] at same other
-      exact other.trans (same.symm.trans empty)
+      exact (release_empty each pt act gone).symm.trans empty
     unfold gone at none_
     rw [named, phase] at none_
     simp only [leavesVia, routeReturn, phase, atomic, starts, none_, Bool.false_eq_true, ↓reduceIte]
