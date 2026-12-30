@@ -895,9 +895,7 @@ theorem count_words : CountWords secondCaseStateSetting where
     split <;> rfl
   slotted ty w z k slot := by
     obtain ⟨n, len, _⟩ := slot_spec slot
-    change (match runOf? ty with
-      | some e => some (MT.owned e)
-      | none => (arrayOf? ty).map fun (e, _) => MT.owned e).isSome = true
+    rw [element_eq]
     unfold lengthOf? at len
     cases run : runOf? ty with
     | some => rfl

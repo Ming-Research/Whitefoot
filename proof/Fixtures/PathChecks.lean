@@ -101,6 +101,10 @@ theorem takeAct_base {history : HistoryOf σ} {later : SValuation} {st : State �
       · cases h
     · cases h
   | constant | entries => simp [takeAct] at h
+  | slice =>
+    simp only [takeAct, Option.ite_none_right_eq_some, Option.some.injEq] at h
+    obtain ⟨_, rfl⟩ := h
+    exact ⟨rfl, rfl, rfl⟩
   | _ =>
     simp only [takeAct] at h
     split at h
