@@ -190,7 +190,7 @@ private def tailResult : Probe.Script := ⟨[
     | _, _, _ => false
   match Kernel.run tailResult {} 100 with
   | .ended status m =>
-    problem (status == Probe.status 0) "expected status 0" ++
+    problem (status == [Probe.status 0]) "expected status 0" ++
     problem (relevant m.trace.toList ==
       [([0], .create inner), ([0], .create outer), ([0], .handleEnd outer),
        ([0], .endOfLife outer false), ([0], stateRelease outer), ([0], .handleEnd inner),
@@ -223,7 +223,7 @@ private def checkOrdinals (twoHandles : Bool) (expected : List (StrandId × EvKi
   let name := if twoHandles then "three returned ordinals" else "two returned ordinals"
   match Kernel.run (ordinalResults twoHandles) {} 100 with
   | .ended status m =>
-    problem (status == Probe.status 0) s!"{name}: expected status 0" ++
+    problem (status == [Probe.status 0]) s!"{name}: expected status 0" ++
       problem (relevant m.trace.toList == expected) s!"{name}: expected ordered cleanup before the join"
   | .stopped stops _ => [s!"{name}: stopped with {reprStr stops}"]
   | .outOfFuel _ => [s!"{name}: ran out of steps"]

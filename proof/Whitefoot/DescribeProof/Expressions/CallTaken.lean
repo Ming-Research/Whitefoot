@@ -291,6 +291,7 @@ theorem arguments_read (H : Known w permits src env start received m prior) (rea
     (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
     {dc : DeclaredCall (R.setting src)}
     (typed : ∀ n ∈ dc.args.map (·.2), n.prod = "atom" ∧ (f.point.pos, written (atomExpr n)) ∈ typedExprs fn)
+    (origins : ∀ n ∈ dc.args.map (·.2), RowOrigin R src f fn rd f.point.pos written n)
     {nm : String → String} {result site : String} (read : callInfoOf rd fuel dc nm result site = some (before, info))
     {Q : List (String × Held) → Control SourcePt → Prop} {fuel' : Nat} {fin : List (String × Held) → Row SourcePt}
     (row : Code.rowAt (R.code src) f.point f.act =
@@ -308,7 +309,7 @@ theorem arguments_read (H : Known w permits src env start received m prior) (rea
     (rowWalking H.runs H.tries ready found (H.straight ready found) H.writes True)
     ready (fun e => e) (fun stands => RowAt.valid stands) (fun no => absurd trivial no)
   refine arguments_done rfl given (fun n => (operands_taken H.places H.forms H.entries H.selections given n).2)
-    (made.parts fun _ _ _ h => h) typed (H.begin_walk state stands) edge row
+    (made.parts fun _ _ _ h => h) typed origins (H.begin_walk state stands) edge row
     present fun b out own args done => ?_
   obtain ⟨ok, stops⟩ := rest args b.store own
   refine ⟨fun t' events c eq => ?_, stops⟩
@@ -339,6 +340,7 @@ theorem arguments_row (H : Known w permits src env start received m prior) (read
   rcases leads with ⟨fuel', fin, row, rest⟩ | ⟨why, row, owner⟩
   · have typed := call_typed H.base.reads at_.mem at_.listed kids (at_.inside e ck call kids)
     exact arguments_read H ready found at_.found at_.listed state stands listed (fun n hn => typed n (sub n hn))
+      (fun n hn => call_origins ((at_.origin e ck call kids).origin at_.listed) kids n (sub n hn))
       read row rest (present fuel' fin row rest)
   · rw [row]
     exact FormsProof.does_outside fun is => absurd is owner

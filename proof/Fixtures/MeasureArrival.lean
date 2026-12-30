@@ -71,7 +71,7 @@ private def probe : Option (List Sample) := do
   let (last, samples) := rest.foldl (fun (k, xs) next =>
     let after := SecondCaseWalk.advanceWith code sym k next
     (after, (sample src sym after).toList ++ xs)) (start, ([] : List Sample))
-  guard (last.problems.isEmpty && last.prev.ended == some (.owned (exitStatusValue 0)))
+  guard (last.problems.isEmpty && last.prev.ended == some [(.owned (exitStatusValue 0))])
   return samples.reverse
 
 #guard match probe with

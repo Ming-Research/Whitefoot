@@ -6,9 +6,10 @@ import Whitefoot.HeaderStatements
 
 `JoinsAndHeaders` from `JoinsAndEntries` and `LoopsGoOn`
 (`HeaderStatements.lean`): the arrival a further iteration comes from is the
-visit of a stretch of the run since the header. Of what they take it leaves open `WaysKept`,
-`ReferencesSelect`, `ReferentsTyped`, `HeadersLedAlike`, `SavedPlacesNamed` and
-`HeaderPartsFollow`.
+visit of a stretch of the run since the header. Of what they take,
+`HeaderPartsFollow` is proved. `SavedPlacesNamed`, `ReferencesSelect` and
+`ReferentsTyped` are proved of a program with `Reader.NoLengthReferences` and
+`Reader.NoEntrySelections` and stay open for the others (#2268, #2257). `WaysKept` and `HeadersLedAlike` are open.
 -/
 
 namespace Kernel
