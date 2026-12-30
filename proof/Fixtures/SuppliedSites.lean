@@ -331,6 +331,20 @@ private def watchClose (c : LinkedSites) (env : Env) (started : Bool) :
       let first ← slot.frame? entered
       guard (first.act == f.act && suppliedPoint? first.point == some (1, true) &&
         slot.born? (next :: m :: prior) == some birth)
+      -- Locate the actual pop. Other strands can run before it.
+      let rec retired : Nat → Machine SourcePt → List (Machine SourcePt) → Bool
+        | 0, _, _ => false
+        | fuel + 1, here, past => Id.run do
+          let some after := (nextMachines c env here).head? | return false
+          if slot.live after then return retired fuel after (here :: past)
+          let some owner := here.strand? st.id | return false
+          let some top := owner.frames.head? | return false
+          return owner.pending.isEmpty && top.act == f.act &&
+            suppliedPoint? top.point == some (1, false) &&
+            owner.frames.tail.isEmpty == started &&
+            slot.born? (here :: past) == some birth &&
+            (slot.born? (after :: here :: past)).isNone
+      guard (retired n next (m :: prior))
       watchClose c env started n (some v) (m :: prior) next
     | none =>
       match (nextMachines c env m).head? with
