@@ -437,6 +437,7 @@ import Fixtures.SuppliedCallStates
 import Fixtures.ThirdCase
 import Fixtures.SuppliedCallTesting
 import Fixtures.CalleeNames
+import Fixtures.EntryExhaustion
 import Fixtures.TrustedStarts
 import Fixtures.SuppliedFrame
 import Fixtures.SuppliedWaiting
