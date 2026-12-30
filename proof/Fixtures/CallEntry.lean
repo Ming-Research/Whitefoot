@@ -1,3 +1,4 @@
+import Whitefoot.SourceRowsRealize
 import Fixtures.CalleeNames
 import Fixtures.SuppliedCallStates
 
@@ -65,7 +66,18 @@ private def inspect (direct : Bool) : Option (Bool × Bool) := do
     saved "destination" a && saved "source" b
   let named := layout.entry site.callee == some entry &&
     saved (if direct then "destination" else "to") a && saved (if direct then "source" else "from") b
-  return (installed, named)
+  guard (named == direct)
+  let exec := target.executionSite site
+  let values := [Held.ref a, Held.ref b]
+  let bound := target.bindsValues values
+  guard (!target.bindsValues values.reverse args && !bound (args.take 3) &&
+    !bound (args ++ [(entryName "source", y)]) &&
+    !bound (args.take 3 ++ [(entryName "source", x)]) &&
+    !bound (boundArgs ["to", "from"] [("to", x), ("from", y)]))
+  let actual := layout.entry exec.callee == some entry && linkedAt entry != .resume 4 &&
+    exec.args == site.args && (exec == site) == direct && bound args &&
+    args.all fun (n,h) => next.store.root? (.binding f.act n) == some h
+  return (installed, actual)
 
 #guard inspect true == some (true, true)
 #guard (inspect false).map Prod.fst == some true
