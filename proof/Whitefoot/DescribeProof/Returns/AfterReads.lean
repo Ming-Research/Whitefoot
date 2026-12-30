@@ -168,7 +168,7 @@ theorem removal_excludes_range {T K : Type} [DecidableEq T] [TypeSys T] [Contrac
   let p := w.below (Layout.slotPath ((o.tc.subscript t).slot head cap i))
   have found (l h : Nat) (lo' : l ≤ i) (hi' : i < h) : p ∈ slots (offsets l h) :=
     List.mem_map.mpr ⟨i, mem_offsets.mpr ⟨lo', hi'⟩, rfl⟩
-  have overlap := sep.beside.1 p (found _ _ lower (lt_min upper inside)) p (found 0 n (Nat.zero_le _) inside)
+  have overlap := sep.beside.1 p (found (val lo) (min (val hi) n) lower (by omega)) p (found 0 n (Nat.zero_le _) inside)
   exact Bool.false_ne_true (overlap.symm.trans (meets (ov_covers_refl p) (ov_covers_refl p)))
 
 /-- The two paths are compared in the running frame. The argument
@@ -198,6 +198,39 @@ theorem index_kept {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
   · obtain ⟨apart, last⟩ := shrink down
     have out := removal_excludes_index (xs := xs) (ys := ys) (rest := rest) (baseTy := baseTy)
       (i := i) apart cx cy ne trivial trivial last left right plain storage desc len fit
+    rw [admission_at_length old, admission_at_length now]
+    apply Bool.eq_iff_iff.mpr
+    simp only [decide_eq_true_eq]
+    omega
+
+/-- Compare each position in the original interval, including positions
+that were out of bounds at the call. -/
+theorem range_kept {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
+    {self : Boundary T K} {o : OverlapAt T} {val : Valuation}
+    {s a b : Store} {act : ActId} {v : Bool} {x y : String} {xs ys : List (StepR T)}
+    {t : T} {part : WinPart} {w : Place} {lo hi : Sym} {i n m head cap : Nat}
+    (cx : o.CoverAt self v x (xs ++ [.range t lo hi]))
+    (cy : o.CoverAt self true y (ys ++ [.part t part]))
+    (ne : x ≠ y)
+    (left : (⟨.refParam x, xs⟩ : RPlace T).Stands o.tc val s act (.one w))
+    (right : (⟨.refParam y, ys⟩ : RPlace T).Stands o.tc val s act (.one w))
+    (storage : o.tc.segmented t = false) (desc : descriptor s w = some (n, head, cap))
+    (fit : n ≤ cap) (old : wordAt a w Layout.len = some n) (now : wordAt b w Layout.len = some m)
+    (grow : n < m → RowWindowsApartOn self o val s act ∧ (part = .next ∨ part = .free))
+    (shrink : m < n → CoversApart (fun _ => True) self o val s act ∧ part.holdsLast = true)
+    (lower : val lo ≤ i) (upper : i < val hi) :
+    lengthAdmits (ownedAt a (w.below [Layout.len])) i =
+      lengthAdmits (ownedAt b (w.below [Layout.len])) i := by
+  rcases Nat.lt_trichotomy n m with up | eq | down
+  · obtain ⟨windows, growth⟩ := grow up
+    have bound := windows v x y xs ys (.range t lo hi) [] t part w n head cap cx cy ne growth left right desc
+    refine growth_keeps (step := .range t lo hi) (val := val) old now (Nat.le_of_lt up) bound ?_
+    change (val lo : Int) ≤ (i : Int) ∧ (i : Int) < (val hi : Int)
+    omega
+  · rw [admission_at_length old, admission_at_length now, eq]
+  · obtain ⟨apart, last⟩ := shrink down
+    have out := removal_excludes_range (xs := xs) (ys := ys) (lo := lo) (hi := hi) apart cx cy
+      ne trivial trivial last left right storage desc fit lower upper
     rw [admission_at_length old, admission_at_length now]
     apply Bool.eq_iff_iff.mpr
     simp only [decide_eq_true_eq]
