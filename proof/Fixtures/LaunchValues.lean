@@ -444,7 +444,7 @@ example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : star
     {L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k}
     (inputs : LaunchInputs w src start received run L)
     {s : SourceSite} (site : (R.code src).siteAt g.point = some s) (loop : s.form ≠ .run) :
-    ∃ i parent lower upper home lo hi refs inside fn pi,
+    ∃ i parent lower upper, ∃ home : String → ActId, ∃ lo hi refs inside fn pi,
       i < j ∧ (ms i).strand? st.id = some parent ∧
       stepBy (R.started src start received) env (ms i) st.id = some (ms (i+1)) ∧
       (ms i).store.get? (parent.reached lower) = some (.owned (.int 64 false lo)) ∧
