@@ -226,6 +226,15 @@ structure QueriesRead (σ : RelSetting) (ownTy : σ.Ty → Option Ty) : Prop whe
   value : ∀ {q : String} {ts tys : List σ.Ty} {vs : List Val} {v : Val}, σ.rowValue q ts tys vs = some v →
     ∃ ts' tys', ts.mapM ownTy = some ts' ∧ tys.mapM ownTy = some tys' ∧ opRowValue q ts' tys' vs = some v
 
+/-! ## The arguments of a call -/
+
+/-- Each call of a source function that a statement's row evaluates writes one
+argument for each parameter [GRAM-8]. -/
+def ArgumentsWritten (src : Source) (prm : RowParams) : Prop :=
+  ∀ f ∈ src.fns, ∀ x ∈ statementsOf f, ∀ e ∈ rowExprs x.2.stmt, ∀ ck, e.kids = [.node "call" ck] →
+    ∀ name g, resolveCall prm src (.node "call" ck) = .function name → src.fn? name = some g →
+      (callArgs ck).length = g.params.length
+
 /-! ## Calls of supplied instances -/
 
 /-- The expression evaluated at this point of the source. A list stage
@@ -333,6 +342,11 @@ named constants hold at the start of an execution.
   reference's [CONST-2].
 - `counts`: each value of `u64` is a value of the type a length is read at
   [MSR-1].
+- `arguments`: a call of a source function writes one argument for each
+  parameter (`ArgumentsWritten`), so a row that pairs the two leaves no
+  argument out [GRAM-8]. It speaks of source functions alone, and not of a
+  prelude function or one a host module supplies. #2169 proves it of each
+  accepted program.
 - `integers`: an integer's value is of its own type alone, so that a clause
   given a literal for a name reads what the literal's node holds [TYPE-1].
 - `unmeasured`: an integer's type has no measure [TYPE-12].
@@ -401,6 +415,7 @@ structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams 
     σ.referent ty = none ∧ ∃ w, (x, w) ∈ bound ∧ σ.typed w ty = true ∧
       ∀ z, k = some z → ∃ bits signed, w = .int bits signed z
   counts : ∀ z : Int, inRange 64 false z = true → σ.typed (.int 64 false z) (σ.int 64 false) = true
+  arguments : ArgumentsWritten src prm
   integers : ∀ (bits : Nat) (signed : Bool) (z : Int) (ty : σ.Ty), σ.typed (.int bits signed z) ty = true →
     ty = σ.int bits signed
   unmeasured : ∀ (bits : Nat) (signed : Bool) (m : String) (w : Owned), σ.measure (σ.int bits signed) m w = none

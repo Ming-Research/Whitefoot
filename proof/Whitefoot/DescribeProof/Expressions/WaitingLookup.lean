@@ -30,12 +30,14 @@ def Unwritten : Row P → Prop
   | .outside _ | .finish _ => True
   | .write .. | .claim .. => False
 
-private theorem unwritten_row : OperandRelation (fun (r : Row P) (_ : Row P) => Unwritten r) where
+theorem unwritten_row : OperandRelation (fun (r : Row P) (_ : Row P) => Unwritten r) where
   outside := fun _ => trivial
   read := fun _ {_ _} h => h
   consume := fun _ {_ _} _ h => h
 
-private theorem prefix_unwritten {r : StrandReach} {start row : Row P} {s u : Store} {es : List RowEvent}
+/-- A row whose operands do not write has written nothing on the way to any of
+its instructions. -/
+theorem prefix_unwritten {r : StrandReach} {start row : Row P} {s u : Store} {es : List RowEvent}
     (path : RowPrefix r start s row u es) (first : Unwritten start) :
     Unwritten row ∧ ∀ a ∈ RowEvent.accesses es, a.kind ≠ .write := by
   induction path with
