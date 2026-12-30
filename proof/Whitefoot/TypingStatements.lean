@@ -27,6 +27,60 @@ give what the walk takes is part L4's (`readsTyped_of`).
 
 namespace Kernel
 
+/-! ## A key before expansion [OP-4] -/
+
+/-- The point includes the phase. The ordinal counts preceding key formations,
+including those that read no bytes. The operand retains its token spans. -/
+structure KeyFormation where
+  point : SourcePt
+  ordinal : Nat
+  operand : Tree
+  base : RunBase
+  places : List Place
+  selectors : List Place
+
+namespace KeyFormation
+
+/-- Observe the result of the atom in the byte branch of `withSteps`.
+The continuation takes the captured value, even if the range later changes. -/
+def afterAtom {P : Type} (pt : SourcePt) (ordinal : Nat) (operand : Tree)
+    (observe : KeyFormation → (Prelude.MapKey → Row P) → Row P)
+    (k : Prelude.MapKey → Row P) : Held → Row P
+  | .range b ps deps => observe ⟨pt, ordinal, operand, b, ps, deps⟩ k
+  | _ => .outside "a map subscript needs a map and a byte range"
+
+/-- Forget the source boundary, retaining just the machine reads. -/
+def erase {P : Type} (block : KeyFormation) (k : Prelude.MapKey → Row P) : Row P :=
+  Row.readKeyBytes block.places k
+
+/-- The observation belongs between evaluation of the atom and evaluation
+of the suffix. This equation also applies inside an operand continuation. -/
+theorem erase_steps {P : Type} (pt : SourcePt) (ordinal : Nat) (prm : RowParams)
+    (src : Source) (act : ActId) (scope : List (String × String)) (fuel : Nat)
+    (p : KeyedPlace) (s : Tree) (rest : List Tree) (k : KeyedPlace → Row P)
+    (l r : Tok) (args : List Tree)
+    (kids : s.kids = [.leaf l, .node "atom" args, .leaf r]) (bytes : prm.key src s = some .bytes) :
+    withSteps prm src act scope (fuel + 1) p (s :: rest) k =
+      withAtom prm src act scope fuel (.node "atom" args)
+        (afterAtom pt ordinal (.node "atom" args) erase fun key =>
+          withSteps prm src act scope fuel { p with place := p.place.entry key } rest k) := by
+  rw [withSteps, kids]
+  have noRange : hasNode [.leaf r] "range_tail" = false := rfl
+  simp only [noRange, Bool.false_eq_true, ↓reduceIte, bytes]
+  apply congrArg (withAtom prm src act scope fuel (.node "atom" args))
+  funext h
+  cases h <;> rfl
+
+/-- Compare the occurrence in the ordered byte captures of this point with
+the range resolved there. A zero width still requires a capture. -/
+def aligned (block : KeyFormation) (captures : List (Sym × SPos × Nat × Tree))
+    (resolveRange : Sym → Option Held) (kw : KeyWidths) : Prop :=
+  ∃ i, captures[block.ordinal]? = some (i, block.point.pos, block.point.phase, block.operand) ∧
+    resolveRange i = some (.range block.base block.places block.selectors) ∧
+    kw i = block.places.length
+
+end KeyFormation
+
 /-! ## Rows followed by what their reads give -/
 
 section

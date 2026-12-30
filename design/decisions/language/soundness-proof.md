@@ -1112,3 +1112,7 @@ The heap case separates the window model, the statements, the acceptance and exe
 ### decision lean-page-counts-use-one-layout-per-element-type
 The Lean chapter setting interprets each unknown element layout consistently across page counts, proves the bounds for every interpretation and uses the actual layout when known.
 - rejected: an agent proposed evaluating only concrete Paged values and judging generic page counts separately; the architect rejected it for the owner, because that would restrict generic construction and require a second proof of the bounds.
+
+### decision lean-key-reads-keep-source-boundaries
+The Lean proof records each byte key at its source occurrence in evaluation order, with the selected places in order, even for an empty key. It relates these blocks to the ordinary reads of the row, guard or dispatch operand and to the ownership captures.
+- rejected: the engineer proposed adding a key step to the execution model. The owner kept the existing steps to avoid changing every proof that follows them. The proof has to establish the correspondence separately because adjacent empty and nonempty keys can have the same sequence of reads.

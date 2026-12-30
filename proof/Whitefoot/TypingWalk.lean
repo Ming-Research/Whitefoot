@@ -40,7 +40,8 @@ inductive Kind (T : Type) where
   | value (t : T)
   | ref
   | run (entries : Bool)
-  /-- One owned u8 read by a map subscript [OP-4]. -/
+  /-- The element kind of a map key [OP-4]. The source lists it once per
+  subscript, the execution once per selected byte. -/
   | keyByte
   deriving DecidableEq, Repr
 
@@ -110,6 +111,10 @@ def tapeOf (c : Ctx T) (runs : String → Option Bool) (accs : List (SAccess T))
 of leave out the read of a captured length, as realization lists them
 (`keyWidths`): the read of the reference gives it. -/
 abbrev KeyWidths := Sym → Nat
+
+/-- A source walk consumes one block even for an empty key. Unlike the
+effect list, it counts no extra read for a captured length. -/
+def sourceWidths : KeyWidths := fun _ => 1
 
 /-- What the reads and consumptions of a node's row give, in order. -/
 def nodeTape (kw : KeyWidths) (c : Ctx T) (runs : String → Option Bool) (st0 : AState T) (node : Node T) : Tape T :=
@@ -209,14 +214,22 @@ def untyped {α : Type} : Walk T α := throw .fault
 /-- The kind the next read or consumption gives. -/
 def next : Walk T (Kind T) := do
   match ← get with
+  | some .keyByte :: _ => untyped
   | some κ :: rest => set rest; pure κ
   | _ => untyped
 
 /-- Go past a read whose value the row does not look at. -/
 def skip : Walk T Unit := do
   match ← get with
+  | some .keyByte :: _ => untyped
   | _ :: rest => set rest
   | [] => untyped
+
+/-- Only the subscript that evaluated the range may take its block. -/
+def keyBlock : Walk T Unit := do
+  match ← get with
+  | some .keyByte :: rest => set rest
+  | _ => untyped
 
 /-- The next read gives a word, or the row ends with the text. -/
 def word (tc : TypeCells T) (why : String) : Walk T Unit := do
@@ -334,10 +347,8 @@ def place : Nat → Tree → Walk T Unit
       | none => outside s!"the name {y.text} is not in scope"
     | _ => outside "an entry place waits for part L4"
 
-/-- A place's steps (`withSteps`). A subscript by a key's bytes has no walk and ends
-with a fault. Its row reads as many bytes as the key holds, a number no kind tells,
-and stops at one that is no byte, which the tape does not exclude: it gives these
-reads no kind. -/
+/-- A place's steps (`withSteps`). The atom of a byte subscript accounts
+for the holder or for the base and endpoints of a direct range. -/
 def steps : Nat → List Tree → Walk T Unit
   | 0, _ => outside "a place nested deeper than its tokens"
   | _ + 1, [] => pure ()
@@ -369,7 +380,10 @@ def steps : Nat → List Tree → Walk T Unit
             | some sub => do slot tc sub; steps fuel rest
             | none => outside "a subscript waits for part L4"
           else outside "a subscript offset that is no u64"
-        | some .bytes => untyped
+        | some .bytes => do
+          match ← atom fuel a with
+          | .run false => do keyBlock; steps fuel rest
+          | _ => untyped
         | some .set => outside "entries selected outside a borrow"
     | _ => outside "a place step of no form"
 

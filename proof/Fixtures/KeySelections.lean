@@ -77,8 +77,7 @@ private def written (src : Source) : List String := Id.run do
 
 /-! ## The typing walk at a byte key
 
-The walk takes no byte key: it ends with a fault, so no source with one meets
-`SourceTyped`. -/
+A missing byte kind still fails the walk even when the range itself is typed. -/
 
 private def types : SourceTypes OwnFixture.T :=
   { literal := fun _ => none, truth := "bool", row := fun _ _ _ => none, construction := fun _ => none,
@@ -90,7 +89,8 @@ and the key's one byte a read of no kind. -/
 private def followed (src : Source) : List (Bool × Bool) := Id.run do
   let some f := src.fn? "main" | return []
   let sound (p : Tree) : Bool :=
-    (Walk.place types OwnFixture.cells params src [("t", "t"), ("names", "names")] 60 p).sound [some .ref, none]
+    let x := { types with literal := fun _ => some OwnFixture.cells.word }
+    (Walk.place x OwnFixture.cells params src [("t", "t"), ("names", "names")] 60 p).sound [some .ref, none]
   return (typedExprs f).filterMap fun x =>
     match x.2.kids, (x.2.tokens.map (·.text)).take 3 with
     | [.node "atom" [p]], ["t", "^", "["] => some (sound (.node "place" p.kids.dropLast), sound p)
@@ -102,7 +102,7 @@ private def followed (src : Source) : List (Bool × Bool) := Id.run do
   OwnFixture.expectEq "the walks of a map and of its entry under a key's bytes"
     (followed (readSource tree)) (List.replicate 2 (true, false))
 
-/-- A read that the tape gives no kind, as it does each byte of a key, may give any
+/-- A read that the tape gives no kind may give any
 value, and a row that takes it for a key's byte then stops for a reason of typing. So
 over such a tape `TypedRowsEnd` would be false of a walk that went past the bytes. -/
 theorem key_byte_unfollowed {T P : Type} [DecidableEq T] (tc : TypeCells T) (tape : Tape T) (p : Place)
@@ -175,6 +175,28 @@ read could equally well have been part of the key. -/
 theorem adjacent_keys {P : Type} (p : Place) (k : Prelude.MapKey → Row P) :
     Row.readKeyBytes [] (fun _ => Row.readKeyBytes [p] k) =
       Row.readKeyBytes [p] (fun bs => Row.readKeyBytes [] (fun _ => k bs)) := rfl
+
+/-- Identical operand trees still have separate captures. Swapping the
+two widths in `adjacent_keys` fails already at the first formation. -/
+example (pt : SourcePt) (a : Tree) (b : RunBase) (p : Place) :
+    let captures := [(Sym.at 0, pt.pos, pt.phase, a), (Sym.at 1, pt.pos, pt.phase, a)]
+    let ranges := fun i : Sym => some (Held.range b (if i = .at 0 then [] else [p]) [])
+    let widths := fun i : Sym => if i = .at 0 then 0 else 1
+    let first : KeyFormation := ⟨pt, 0, a, b, [], []⟩
+    let second : KeyFormation := ⟨pt, 1, a, b, [p], []⟩
+    first.aligned captures ranges widths ∧ second.aligned captures ranges widths ∧
+      ¬ first.aligned captures ranges sourceWidths ∧
+      ¬ first.aligned captures ranges (fun i => if i = .at 0 then 1 else 0) ∧
+      ¬ second.aligned captures (fun _ => some (.range b [] [])) widths := by
+  refine ⟨⟨.at 0, rfl, rfl, rfl⟩, ⟨.at 1, rfl, rfl, rfl⟩, ?_, ?_, ?_⟩
+  · rintro ⟨_, _, _, h⟩
+    cases h
+  · rintro ⟨i, eq, _, h⟩
+    change some (Sym.at 0, pt.pos, pt.phase, a) = some (i, pt.pos, pt.phase, a) at eq
+    cases eq
+    cases h
+  · rintro ⟨_, _, h, _⟩
+    cases h
 
 /-- The two separate judgments for reads and row ends do not by themselves
 check that an empty key was assigned zero reads. -/
