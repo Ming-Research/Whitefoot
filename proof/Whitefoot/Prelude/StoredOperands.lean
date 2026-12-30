@@ -9,6 +9,64 @@ namespace Kernel.ChapterInput
 
 variable {I : ChapterInput} {sig : EntrySig I.chapterSetting} {a : ArrivalAt I.chapterSetting}
 
+private theorem frame_order (met : EntryMeets I.chapterSetting sig a) :
+    ((entryFrame I.chapterSetting sig a).roots.map fun p => (p.name, Prelude.actualType p.ty)) =
+      sig.params.map fun p => (p.1, Prelude.actualType p.2.1) := by
+  let root := fun ((x, ty, _) : String × MT × Bool) =>
+    match a.place x with
+    | some p => (a.store.get? p).map fun h =>
+        ({ name := x, root := p.root, held := h, ty } : RootEntry I.relSetting)
+    | none => none
+  suffices ∀ ps : List (String × MT × Bool), (∀ p ∈ ps, p ∈ sig.params) →
+      ((ps.filterMap root).map fun p => (p.name, Prelude.actualType p.ty)) =
+        ps.map fun p => (p.1, Prelude.actualType p.2.1) from this _ (fun _ mem => mem)
+  intro ps
+  induction ps with
+  | nil => exact fun _ => rfl
+  | cons p ps ih =>
+    obtain ⟨x, ty, ref⟩ := p
+    intro mem
+    obtain ⟨q, h, place, held, _⟩ := met.1 x ty ref (mem _ (List.mem_cons_self ..))
+    have tail := ih (fun y hy => mem y (List.mem_cons_of_mem _ hy))
+    rw [List.filterMap_cons]
+    simp only [root, place, held, Option.map_some, List.map_cons] at tail ⊢
+    rw [tail]
+
+private theorem declared_order {ps : List (BoundaryParam Ty)} {qs : List (String × MT)}
+    (read : ps.mapM (fun p => some (p.name, if p.mode == .owned then MT.owned p.type
+      else .ref (RefKind.ofReferent p.type))) = some qs) :
+    (qs.map fun p => (p.1, Prelude.actualType p.2)) = ps.map fun p => (p.name, p.type) := by
+  induction ps generalizing qs with
+  | nil =>
+    cases Option.some.inj read
+    rfl
+  | cons p ps ih =>
+    rw [List.mapM_cons] at read
+    obtain ⟨_, head, read⟩ := Option.bind_eq_some_iff.mp read
+    obtain ⟨_, tail, read⟩ := Option.bind_eq_some_iff.mp read
+    cases Option.some.inj read
+    rw [← Option.some.inj head, List.map_cons, List.map_cons, ih tail]
+    split
+    · rfl
+    · cases p.type <;> rfl
+
+/-- Each declaration parameter contributes exactly one entry root,
+including parameters whose name differs from the caller's formal. -/
+theorem entry_operand_order {sel : Prelude.Specialization} {d : DeclaredFn I.chapterSetting}
+    {name : String} (decl : sel.declared I.chapterSetting some = some d)
+    (met : EntryMeets I.chapterSetting (d.sig name) a) :
+    ((entryFrame I.chapterSetting (d.sig name) a).roots.map fun p =>
+      (p.name, Prelude.actualType p.ty)) = sel.fn.boundary.params.map fun p => (p.name, p.type) := by
+  rw [frame_order met]
+  unfold Prelude.Specialization.declared at decl
+  obtain ⟨ps, read, decl⟩ := Option.bind_eq_some_iff.mp decl
+  split at decl
+  · obtain ⟨_, _, decl⟩ := Option.bind_eq_some_iff.mp decl
+    rw [← Option.some.inj decl]
+    simp only [DeclaredFn.sig, Prelude.declaredAt, List.map_map, Function.comp_def]
+    exact declared_order (ps := sel.fn.boundary.params) (qs := ps) read
+  · cases decl
+
 private theorem entry_held (met : EntryMeets I.chapterSetting sig a)
     {e : RootEntry I.relSetting} (mem : e ∈ (entryFrame I.chapterSetting sig a).roots) :
     typedHeld I.chapterSetting e.held e.ty = true ∧
@@ -110,8 +168,8 @@ theorem linked_window_stored {c : Prelude.LinkedSites} {inputs : Inputs}
     {act : ActId} {reach : StrandReach} {s t : Store} {events : List RowEvent} {ctl : Control SourcePt}
     (ran : execRow reach (Code.rowAt c (Prelude.suppliedPt i) act) s [] = .ok t events ctl)
     (met : EntryMeets I.chapterSetting sig a)
-    (ordered : ((entryFrame I.chapterSetting sig a).roots.map fun p => Prelude.actualType p.ty) =
-      sel.fn.boundary.params.map (·.type))
+    {d : DeclaredFn I.chapterSetting} {name : String}
+    (decl : sel.declared I.chapterSetting some = some d) (signature : sig = d.sig name)
     (legal : ∀ ty ∈ sel.fn.boundary.params.map (·.type), ∀ w, w = ty ∨ boxContent ty = some w →
       ∀ pg e, winElem w ≠ some (.run pg e))
     (installed : ∀ hs es u, Prelude.ArgumentSteps (Prelude.executionCells I.inv inputs) act reach s
@@ -136,6 +194,9 @@ theorem linked_window_stored {c : Prelude.LinkedSites} {inputs : Inputs}
   obtain ⟨os, read, values, places⟩ := Prelude.OperandReads.at_entry
     (σ := I.chapterSetting) (entry := a.entry) got args refs
   obtain ⟨fits, types⟩ := entry_operand_types met read
+  subst sig
+  have ordered := congrArg (List.map Prod.snd) (entry_operand_order decl met)
+  simp only [List.map_map, Function.comp_def] at ordered
   rw [ordered] at types
   have elements := selectable_of_eval (I := I) (List.mem_of_find?_eq_some lookup) admits evaluated legal
   have stored := stored_eval lookup fits types admits elements
