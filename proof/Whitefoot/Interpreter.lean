@@ -900,6 +900,8 @@ def windowBoundary [Code C P] (c : C) (before after : Store) (st : Strand P)
   match ctl with
   | .ret .. | .scopeExit .. => do
     let g :: _ := callers | none
+    -- In-order member frames share the strand but have distinct origins.
+    guard (f.origin == g.origin)
     match Code.windowEntry c f.point g.point with
     | some (op, names, direct) =>
       let operands ← names.mapM fun x => do
@@ -920,7 +922,8 @@ structure WindowStamp where
   waiting : List Root
 
 def windowStamp (before : Store) (callers : List (Frame P)) (b : Option WindowBoundary) : WindowStamp :=
-  ⟨b, if b.isSome then callers.tail.flatMap fun f => before.windowHolders f.act else []⟩
+  let waiting := callers.tail.takeWhile fun f => callers.head?.any fun g => g.origin == f.origin
+  ⟨b, if b.isSome then waiting.flatMap fun f => before.windowHolders f.act else []⟩
 
 /-- Mark only the actual slot consumptions of an application. Preserve all
 physical access fields, including the independent in-place update mark. -/
@@ -969,12 +972,12 @@ return discharges its own entry before passing the final extents on. -/
 def windowStrand (st : Strand P) (callers : List (Frame P)) (ctl : Control P)
     (boundary : Option WindowBoundary) : Strand P :=
   { st with windows := match ctl, callers, boundary with
-    | .ret _, _ :: rest, some b | .scopeExit .., _ :: rest, some b =>
+    | .ret _, receiver :: rest, some b | .scopeExit .., receiver :: rest, some b =>
       let pending := if b.operation.isNone then st.windows.filter (·.1 != b.caller) else st.windows
       match rest with
       | [] => pending
       | parent :: _ =>
-        if b.changes.isEmpty then pending else
+        if receiver.origin != parent.origin || b.changes.isEmpty then pending else
         let old := (pending.lookup parent.act).getD []
         (parent.act, mergeExtents old b.changes) :: pending.filter (·.1 != parent.act)
     | _, _, _ => st.windows }
