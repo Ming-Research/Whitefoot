@@ -1,5 +1,6 @@
 import Whitefoot.CallProof.MemberLayer
 import Whitefoot.CallProof.WriteTurns
+import Whitefoot.CallProof.WriteOccurrences
 import Whitefoot.OwnProofs.RowKept
 
 /-! # The first shortest covering write and the store it sees [PAR-1] -/
@@ -138,8 +139,8 @@ theorem prior_edits {c : Started SiteCode} {env : Env} {p : Nat} {r : Root}
       obtain ⟨h, seen⟩ := List.getElem?_of_mem mem
       rw [stepEvents, List.getElem?_drop, Array.getElem?_toList] at seen
       have turn : AtTurn ms u ((ms u).trace.size + h) e := ⟨Nat.le_add_right _ h, seen⟩
-      obtain ⟨n, x, _, made, _⟩ := turn.made run up kind
-      exact ⟨u, n, e.strand, x, d, early, bound, made, write, place⟩
+      obtain ⟨x, _, made, _⟩ := turn.made_indexed run up kind
+      exact ⟨u, _, e.strand, x, d, early, bound, made, write, place⟩
     · have eq : u = j := by omega
       subst u
       exact .refl

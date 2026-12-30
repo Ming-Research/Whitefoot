@@ -1192,6 +1192,7 @@ import Whitefoot.CallProof.RowSources
 import Whitefoot.CallProof.RowClimb
 import Whitefoot.CallProof.RowCovered
 import Whitefoot.CallProof.MemberTrace
+import Whitefoot.CallProof.WriteOccurrences
 import Whitefoot.CallProof.WriteContributions
 import Whitefoot.CallProof.WriteCover
 import Whitefoot.CallProof.WriteCopies

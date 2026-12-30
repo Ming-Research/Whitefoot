@@ -1,4 +1,4 @@
-import Whitefoot.CallProof.MemberTrace
+import Whitefoot.CallProof.WriteOccurrences
 import Whitefoot.PhysicalReading
 
 /-! # Repeated events in a turn and repeated keys in a view [PAR-1] -/
