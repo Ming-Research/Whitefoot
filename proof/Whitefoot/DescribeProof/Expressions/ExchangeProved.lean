@@ -1,5 +1,5 @@
 import Whitefoot.DescribeProof.Expressions.ExchangeApart
-import Whitefoot.DescribeProof.Expressions.ExchangeLocated
+import Whitefoot.DescribeProof.Expressions.ExchangeKept
 import Whitefoot.DescribeProof.Expressions.ExchangeTaken
 import Whitefoot.DescribeProof.Expressions.ListedRuns
 import Whitefoot.DescribeProof.HeldReferences.Known
@@ -135,14 +135,14 @@ def PlacesRead (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart) (m 
 
 /-- What the proof of an exchange takes of its two located operands.
 
-- `kept`: evaluating the second operand leaves the first place where its walk found it.
+- `kept`: evaluating the second operand preserves a first place reached through a reference.
 - `through`: where a reference leads to the second place, it leads there after
   the first write too. -/
 structure OperandsFound (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt))
     (s : StrandId) (f : Frame SourcePt) (l r : PlaceAt) (i j c d : Act (R.setting src)) (result : String)
     (ty : (R.setting src).Ty) (st : State (R.setting src)) (a : ArrivalAt (R.setting src)) (held : SValuation → Prop)
     (acc : List RowEvent) (p q : Place) (y : Owned) : Prop where
-  kept : ∀ v, held v → CoversUnder (R.setting src) st a v → l.Is st a v p
+  kept : l.through ≠ none → ∀ v, held v → CoversUnder (R.setting src) st a v → l.Is st a v p
   through : ∀ mid out, a.store.put p (some (.owned y)) = some mid → ActsTaken (R.setting src) st [i, j] a a held out →
     (∀ z, out z → CoversUnder (R.setting src) ((st.perform i).perform j) a z →
       l.Is ((st.perform i).perform j) a z p ∧ r.Is ((st.perform i).perform j) a z q) →
@@ -222,7 +222,10 @@ theorem exchanges_of_found (places : PlacesStep) (forms : ReferencesForm) (entri
     intro v hv cover
     obtain ⟨second, keys⟩ := at_.refersSecond v hv cover p' ks' rfl
     have used := fun later inside => exchange_in_use h.laws well ri rj fi fj keys (later := later) inside
-    have here := both.kept v hv cover
+    have here : l.Is ((st.applyAll as).applyAll bs) c' v p := by
+      by_cases direct : l.through = none
+      · exact exchange_direct given firstActs secondActs ri direct at_ (given.namesPlaced inRow) existsP po hv cover
+      · exact both.kept direct v hv cover
     have storage := exchange_storage h.laws well
       (second there (used _ (List.mem_cons_of_mem _ List.mem_cons_self))) wd beforeD.1 fd
     exact ⟨here, storage,
