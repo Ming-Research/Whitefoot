@@ -6,7 +6,7 @@ import Whitefoot.DescribeProof.Forms.ReferencesHome
 import Whitefoot.DescribeProof.WaysKept.CallActs
 import Whitefoot.DescribeProof.Expressions.RunParts
 import Whitefoot.DescribeProof.PassedLive
-import Whitefoot.DescribeProof.HeldReferences.Next
+import Whitefoot.DescribeProof.HeldReferences.Read
 
 /-!
 # The two producers of a length operand (#2272)
@@ -18,7 +18,7 @@ reuses a value node. A temporary has its own extent at formation.
 namespace Kernel
 namespace DescribeProof
 
-open FormsProof StateProof StateProof.Growing StateProof.Extend
+open FormsProof StateProof StateProof.Growing StateProof.Extend StateProof.ValueActs
 
 variable {σ : StateSetting} {st : State σ} {a b : ArrivalAt σ}
   {prior out : SValuation → Prop} {name ref root : String} {w : SValuation}
@@ -167,17 +167,89 @@ theorem KeepsCounts.append {xs ys : List (Act σ)} (first : KeepsCounts st xs)
   rw [State.applyAll_append] at admitted
   exact second right admitted (first left (acts_back right admitted).1 counts)
 
+/-- Only the operand placed in a new binding needs a count. A reference
+used inside its evaluation need not remain valid at the declaration. -/
+def OperandCount (st : State σ) (acts : List (Act σ)) (x : String) : Prop :=
+  ∀ {a b : ArrivalAt σ} {prior out : SValuation → Prop}, StoreCounts a.store →
+    ActsTaken σ st acts a b prior out → ∀ w, out w → CoversUnder σ (st.applyAll acts) b w →
+    ∀ h, contentIn (evalAll σ w (st.applyAll acts)) ((st.applyAll acts).canon x) = some h → h.counted
+
+theorem OperandCount.bind {acts : List (Act σ)} {x : String} (source : OperandCount st acts x)
+    (ops : Formed.OperandActs acts) (y r ver : String) :
+    KeepsCounts st (acts ++ [.declare y r x ver]) := by
+  intro a b prior out taken admitted counts
+  obtain ⟨mid, vals, read, bind⟩ := taken_split acts taken
+  rw [State.applyAll_append] at admitted
+  have before := counts.operands read ops (acts_back bind admitted).1
+  obtain ⟨w, holds, _⟩ := admitted
+  exact before.bind (x := x) (.inl ⟨y, r, ver, rfl⟩) (source counts read) bind holds
+
+theorem OperandCount.after {xs ys : List (Act σ)} {x : String}
+    (last : OperandCount (st.applyAll xs) ys x) (first : KeepsCounts st xs) :
+    OperandCount st (xs ++ ys) x := by
+  intro a b prior out counts taken w holds cover h value
+  obtain ⟨_, _, left, right⟩ := taken_split xs taken
+  rw [State.applyAll_append] at cover value
+  exact last (first left (acts_back right ⟨w, holds, cover⟩).1 counts) right w holds cover h value
+
+theorem OperandCount.run (laws : StateLaws σ) (well : st.WellFormed = true)
+    {rd : ActReads σ} {fuel : Nat} {e : Tree} {acts : List (Act σ)} {run : RunBorrow} {made : RunSource}
+    (found : runActs rd name fuel run e = some (acts, made)) (formed : st.actsFormed acts = true) :
+    OperandCount st acts name := by
+  intro a b prior out _ taken w holds _ h value
+  exact runActs_counted (rest := []) (a := a) (b := b) (held := prior) (out := out) (w := w)
+    laws found well (by simpa using formed) (by simpa using taken) holds (by simpa using value)
+
+theorem OperandCount.entries (laws : StateLaws σ) (well : st.WellFormed = true)
+    {len map set : String} {ty : σ.Ty} {e : Term}
+    (formed : (Act.entries name len map set ty e).formedIn st = true) :
+    OperandCount st [.entries name len map set ty e] name := by
+  intro a b prior out _ taken w holds _ h value
+  have after := ((transfersExtend σ (fun _ _ => false) laws).2.1 st _ well formed).2
+  obtain ⟨val, g, content, counted⟩ := counted_output taken
+    (fun _ step => counted_entries laws formed step after) holds
+  change contentIn (evalAll σ w (st.perform (.entries name len map set ty e)))
+    ((st.perform (.entries name len map set ty e)).canon name) = some h at value
+  rw [canon_of_has after (has_of_isVal val), content] at value
+  cases value
+  exact counted
+
 /-- A staged copy can become the source of a later length read in
 the same transfer. Recover its count at the read, before declaration. -/
-theorem KeepsCounts.copy (laws : StateLaws σ) (well : st.WellFormed = true)
-    (own : st.formal? root = none) (formed : (Act.read ref root [] : Act σ).formedIn st = true)
-    (y r ver : String) : KeepsCounts st [.read ref root [], .declare y r ref ver] := by
-  intro a b prior out taken admitted counts
-  obtain ⟨mid, vals, read, bind⟩ := taken_split [.read ref root []] (ys := [.declare y r ref ver]) taken
-  obtain ⟨w, holds, _⟩ := admitted
-  have before := counts.operands read (Formed.operand_one rfl) (acts_back bind admitted).1
-  exact before.bind (x := ref) (.inl ⟨y, r, ver, rfl⟩)
-    (fun _ given _ _ value => read_counted laws well own counts formed read given value) bind holds
+theorem OperandCount.copy (laws : StateLaws σ) (well : st.WellFormed = true)
+    (own : st.formal? root = none) (formed : (Act.read ref root [] : Act σ).formedIn st = true) :
+    OperandCount st [.read ref root []] ref := by
+  intro _ _ _ _ counts taken _ holds _ _ value
+  exact read_counted laws well own counts formed taken holds value
+
+/-- A through read supplies the actual store lookup, even if the act
+reuses a canonical node. Use the declaration's value check at this cut. -/
+theorem OperandCount.through {path : SPath}
+    (reads : (st.perform (.readThrough name ref path)).readsVal name = true) :
+    OperandCount st [.readThrough name ref path] name := by
+  intro a b prior out counts taken w holds _ h value
+  obtain ⟨_, _, _, _, _, step, output⟩ := from_one taken w holds
+  obtain ⟨_, _, _, _, p, g, _, _, stored, named, _⟩ := step
+  have same := named.symm.trans ((output.2 _ reads).trans value)
+  cases same
+  exact counts p _ stored
+
+/-- A proper path cannot contain a range binding. The actual read
+checks its canonical node against the type at the end of the path. -/
+theorem OperandCount.part (laws : StateLaws σ) (well : st.WellFormed = true)
+    {path : SPath} (ne : path ≠ []) (formed : (Act.read name root path : Act σ).formedIn st = true)
+    (reads : (st.perform (.read name root path)).readsVal name = true) :
+    OperandCount st [.read name root path] name := by
+  intro a b prior out _ taken w holds _ h value
+  obtain ⟨_, _, _, _, _, step, output⟩ := from_one taken w holds
+  obtain ⟨_, _, _, along, type⟩ := RootTypes.value_read laws (wellFormed_iff.1 well) formed
+  have plain := HeldReferences.path_no_referent laws along ne
+  have typed := step.2.2.2.2.2.2 _ _ ((output.2 _ reads).trans value) type
+  cases h with
+  | owned | ref => trivial
+  | range =>
+    have some_ := (Bool.and_eq_true_iff.1 typed).2
+    simp [plain] at some_
 
 section Prefix
 
