@@ -1,3 +1,4 @@
+import Whitefoot.StateProof.CheckedSources
 import Whitefoot.ObligationProblem.HeldProof
 import Whitefoot.ObligationProblem.ValuesProof
 import Whitefoot.ObligationProblem.Derives
@@ -297,6 +298,41 @@ theorem means_stated (hL : StateLaws σ) {m : ReadMap} {s body : Stated} {avoid 
     rw [toValues_range] at hst ⊢
     exact means_owed hL hf hg hs hst (fun u h =>
       ⟨hu u h, fun y hy => List.mem_append.2 (Or.inr (List.mem_filterMap.2 ⟨u, h, hy⟩))⟩)
+
+theorem checked_owed {τ : RelSetting} {f : RelFrame τ} {bs : List ContractMeasures.Binding}
+    (ok : ContractMeasures.Agrees f bs) (body : Stated) :
+    StatedOwed τ f (ContractMeasures.stated bs body) ↔ StatedOwed τ f body := by
+  cases body with
+  | rel r => exact ContractMeasures.stated_holds ok (.rel r)
+  | range _ => rfl
+
+/-- The same occurrence evidence serves both directions. It transports
+the assumptions into the derived problem and its conclusion back out. -/
+theorem derivesChecked_sound (laws : StateLaws σ) {st : State σ} {typed made : List String}
+    {ps held : List Stated} {goal : Stated} {bs : List ContractMeasures.Binding}
+    (h : derivesChecked st bs typed ps goal held made = true) {v : SValuation}
+    {entry now : Store} {hist : σ.History} (hw : st.WellFormed = true) (hch : v.choosesIn st)
+    (hf : FactsHold σ st v entry now hist)
+    (hc : ConstantsInStore σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now hist))
+    (ht : ∀ x ∈ typed, ∀ n, st.node? x = some n → (∃ sv, n.kind = .val sv) →
+      ∃ w, contentValue (evalAll σ v st) x = some w ∧ σ.typed w n.ty = true)
+    (hmade : ∀ x ∈ made, ∃ w, contentValue (evalAll σ v st) x = some w)
+    (ok : ∀ b ∈ bs, ContractMeasures.Realized st v (frameOf σ st (evalAll σ v st) entry now hist) b)
+    (hps : ∀ p ∈ ps, Holds σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now hist) p)
+    (hheld : ∀ s ∈ held, StatedOwed σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now hist) s) :
+    StatedOwed σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now hist) goal := by
+  obtain ⟨same, supplied⟩ := ContractMeasures.realized_list hw ok
+  change derivesValues st typed (ps.map (ContractMeasures.stated bs)) (ContractMeasures.stated bs goal)
+    (held.map (ContractMeasures.stated bs)) (made ++ ContractMeasures.suppliedNames st bs) = true at h
+  refine (checked_owed same goal).1 (derivesValues_sound laws h hw hch hf hc ht ?_ ?_ ?_)
+  · intro x hx
+    exact (List.mem_append.1 hx).elim (hmade x) (supplied x)
+  · intro p hp
+    obtain ⟨body, mem, rfl⟩ := List.mem_map.1 hp
+    exact (ContractMeasures.stated_holds same body).2 (hps body mem)
+  · intro s hs
+    obtain ⟨body, mem, rfl⟩ := List.mem_map.1 hs
+    exact (checked_owed same body).2 (hheld body mem)
 
 /-- A clause derived in a state, from premises and clauses that hold with their
 reads defined, holds in each frame the state describes in which those do and

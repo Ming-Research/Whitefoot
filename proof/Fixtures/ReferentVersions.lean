@@ -543,9 +543,7 @@ private def lengthProblem {σ : StateSetting} (st : State σ) (root : String)
   let g ← goal.checkedValues σ m []
   let typed := mappedTyped st t m us
   let (t, bs) := if prepare then ContractMeasures.prepare t m (entryVersion st) us else (t, [])
-  let g := match g with
-    | .rel r => Stated.rel (ContractMeasures.relation bs r)
-    | other => other
+  let g := ContractMeasures.stated bs g
   let made := mappedMade m us ++ ContractMeasures.suppliedNames t bs
   let p ← problemOf t typed [] true g [] made
   let E := envOf t typed made t.facts [] true g

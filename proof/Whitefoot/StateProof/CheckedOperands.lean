@@ -212,6 +212,12 @@ theorem relation_agrees (ok : Agrees f bs) :
   | .unchanged .. => rfl
   | .bare .. => rfl
 
+theorem stated_holds (ok : Agrees f bs) (body : Stated) :
+    Holds τ f (stated bs body) ↔ Holds τ f body := by
+  cases body with
+  | rel r => simp only [stated, Holds, relation_agrees ok]
+  | range _ => rfl
+
 end Kernel.ContractMeasures
 
 namespace Kernel.ContractMeasures

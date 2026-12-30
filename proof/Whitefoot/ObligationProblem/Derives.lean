@@ -1,3 +1,4 @@
+import Whitefoot.ContractMeasures
 import Whitefoot.ObligationProblem.Translate
 import Whitefoot.StateProof.ReadMap.Source
 
@@ -74,6 +75,15 @@ where its read is available: a reference that is no range leads to one. -/
 def mappedMade (m : ReadMap) (us : List ReadUse) : List String :=
   (us.filterMap fun u =>
     if u.selection.isSome && (m.length u.root).isNone then u.mapped m else none).eraseDups
+
+/-- Keep the map's original evidence for every name. The additional
+operands witness content only in this supplied frame. -/
+def derivesChecked (t : State σ) (bs : List ContractMeasures.Binding)
+    (typed : List String) (ps : List Stated) (goal : Stated) (held : List Stated)
+    (made : List String) : Bool :=
+  let rewriteBody := ContractMeasures.stated bs
+  derivesValues t typed (ps.map rewriteBody) (rewriteBody goal) (held.map rewriteBody)
+    (made ++ ContractMeasures.suppliedNames t bs)
 
 /-- Whether a clause, under clauses that hold with their reads defined and
 premises, is derived in a state: the state is formed, no read is of a name in

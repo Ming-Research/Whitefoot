@@ -376,4 +376,59 @@ theorem prepared_actual (laws : StateLaws σ) {b : Binding} {m : ReadMap}
   exact ⟨moment, ref, actual, path, ty, base, e, q, ks, W, time, name, target, found, named,
     indices, declared, pathType, absent, checked, lookup, shape, refers, stored, held, fits⟩
 
+/-- Private operands extend the map without changing the evaluation
+of its names, or the active facts or joins of the supplied frame. -/
+theorem Prepared.keeps {m : ReadMap} {versions : String → Option String}
+    {uses : List ReadUse} {bs : List Binding} (prepared : Prepared st m versions uses (t, bs))
+    {a : ArrivalAt σ} (well : st.WellFormed = true) (later : t.WellFormed = true)
+    (choices : v.choosesIn st) (facts : FactsHold σ st v a.entry a.store a.history) :
+    v.choosesIn t ∧ FactsHold σ t v a.entry a.store a.history ∧
+      ∀ x W, contentValue (evalAll σ v st) x = some W → contentValue (evalAll σ v t) x = some W := by
+  have grow : Grow st t := prepared.1
+  have same : t.facts = st.facts := prepared.2.1
+  refine ⟨?_, factsHold_grow v well later grow.mem (a := a) facts ?_, ?_⟩
+  · intro e he
+    rw [grow.kept.joins] at he
+    exact choices e he
+  · intro fact hf
+    exact Or.inl (same ▸ hf)
+  · intro x W hx
+    have held := contentValue_some hx
+    obtain ⟨n, mem, rfl⟩ := node_of_content held
+    exact contentValue_of ((content_sub v well later grow.mem n mem).trans held)
+
+/-- For a reference without a projection the same argument works at
+both moments. The caller supplies the selected route for this use and
+the mapped index values, independently of the private observation. -/
+theorem prepared_plain (laws : StateLaws σ) {b : Binding} {m : ReadMap}
+    {u : ReadUse} {versions : String → Option String} {f : RelFrame σ.toRelSetting}
+    {entry now : Store} {history : σ.History}
+    (made : prepareOne st m versions u = some (s, b))
+    (well : st.WellFormed = true) (later : t.WellFormed = true) (more : Grow s t)
+    (available : u.available σ f)
+    (mapped : ∀ y, u.mapped m = some y →
+      MappedContent σ t v (frameOf σ t (evalAll σ v t) entry now history) y ∧
+      u.Agrees σ m f (frameOf σ t (evalAll σ v t) entry now history))
+    (supply : ∀ i ∈ m.inputs, v.own i.name = i.content σ f)
+    (chooses : v.choosesIn st)
+    (route : ∀ moment ref e q ks base, u.selection = some moment → m.name u.root = some ref →
+      f.lookup u.root = some e → e.held = .ref q ks → σ.referent e.ty = some base →
+      ∃ whole target p src, Chosen st v entry (if moment then f.entry else f.now)
+        (if moment then versions else st.rootVer) whole ref q ks base target p src ∧
+        target.capture = .plain ∧ st.projectionOf target.root = none)
+    (positions : ∀ actual path, u.mapped m = some actual → pathFrom actual b.base = some path →
+      ∀ i ∈ path.subscripts, MappedContent σ t v (frameOf σ t (evalAll σ v t) entry now history) i)
+    (older : ∀ moment ref actual path ty sv, u.selection = some moment → m.name u.root = some ref →
+      u.mapped m = some actual → pathFrom actual b.base = some path →
+      st.measureSource (if moment then versions else st.rootVer) ref path b.label = some (ty, sv) →
+      ∀ n : SNode σ, n.kind = .val sv → n.ty = ty → ∀ y ∈ n.reads, st.has y = true) :
+    Realized t v (frameOf σ t (evalAll σ v t) entry now history) b := by
+  obtain ⟨moment, ref, actual, path, ty, base, e, q, ks, W, time, name, target, found, named,
+    indices, declared, pathType, absent, checked, lookup, shape, refers, stored, held, fits⟩ :=
+    prepared_actual laws made well later more available mapped supply
+  obtain ⟨_, _, _, _, selected, capture, plain⟩ := route moment ref e q ks base time name lookup shape refers
+  exact Chosen.agrees laws selected capture plain well later more checked found named indices
+    (positions actual path target found) declared pathType absent held fits chooses stored
+    (fun sv => older moment ref actual path ty sv time name target found)
+
 end Kernel.ContractMeasures

@@ -97,5 +97,11 @@ def relation (bs : List Binding) : Rel → Rel
   | .paired a b => .paired (number bs a) (number bs b)
   | r => r
 
+/-- Rewrite a mapped relation. Range clauses retain their own binders
+and the mapping that avoided capture when the clause was formed. -/
+def stated (bs : List Binding) : Stated → Stated
+  | .rel r => .rel (relation bs r)
+  | .range c => .range c
+
 end ContractMeasures
 end Kernel
