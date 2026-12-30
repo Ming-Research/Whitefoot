@@ -784,6 +784,16 @@ example : EntriesTyped.FrozenBinding frozenCells loanStore loanRT lentFrozen.act
   cases List.mem_singleton.mp mem
   rfl
 
+example : EntriesTyped.FrameBindings frozenCells loanStore loanRT loanBody lentFrozen.act
+    (entryState loanBody) := by
+  obtain ⟨formed, kept, typed⟩ := checked_start (tc := frozenCells) (b := loanBody) (s := lentFrozen)
+    (callerTy := fun _ => "Shared") (objectTy := fun _ => "u64") (by decide +kernel) (one_walk rfl)
+  refine HandleOrigin.frozen_frame formed typed kept
+    (fun _ _ held => Machine.start_root?_of_holds (c := loanCode) held) ?_ loanArguments
+  intro x v mem
+  cases List.mem_singleton.mp mem
+  rfl
+
 example (val : Valuation) :
     EntryAnchors.InitialFrame frozenCells val loanStore (Machine.start loanCode : Machine Pt).trace
       loanRT loanBody lentFrozen :=
@@ -830,8 +840,50 @@ example : ∃ q k, EntryAnchors.ProtectedBy (bodyOf readsAfterRelease) keepsFroz
   have values : Anchors.ValuesKept s (afterHandle keepsFrozen) := .of_roots rfl
   have current : RowEdit.handleHead frozenCells (afterHandle keepsFrozen) keptTypes q =
       some (k, "u64") := (RowEdit.handleHead_root same rfl).trans head
+  have prior : EntriesTyped.PositionAt frozenCells s keptTypes q k "u64" "u64" (.one frozenValue) :=
+    ⟨head, replay⟩
+  have later := prior.moved values (RowOperands.get_congr same) current
   exact ⟨q, k, ⟨rfl, src, live.moved values (RowOperands.get_congr same)⟩,
-    current, replay _ _ values current⟩
+    later.head, later.current⟩
+
+-- A second step binds a local alias without adding a selector. The
+-- saved parameter and the alias use the original caller position.
+private def aliasStore : Store :=
+  (afterHandle keepsFrozen).setRoot (.binding keepsFrozen.act "alias") (some (.ref frozenValue))
+
+example : EntriesTyped.FrozenBinding frozenCells aliasStore keptTypes keepsFrozen.act "alias" "u64" ∧
+    EntriesTyped.FrozenBinding frozenCells aliasStore keptTypes keepsFrozen.act (entryName "r") "u64" := by
+  let s : Store := { roots := keepsFrozen.roots }
+  let b := bodyOf readsAfterRelease
+  obtain ⟨formed, kept, typed⟩ := checked_start (tc := frozenCells) (b := b)
+    (s := keepsFrozen) (callerTy := fun _ => "Shared") (objectTy := fun _ => "u64")
+    (by decide +kernel) (one_walk rfl)
+  have roots : ∀ r h, keepsFrozen.Holds r h → s.root? r = some h :=
+    fun _ _ held => Store.root?_of_mem formed.nodup_roots (EntryStart.mem_of_holds held)
+  obtain ⟨q, k, src, live, head, replay⟩ := HandleOrigin.frozen_position
+    (rt := keptTypes) (z := .one frozenValue) (o := ([], 0))
+    (h := .ref frozenValue) (x := "r") (t := "u64")
+    formed typed kept roots (fun _ _ _ => rfl) List.mem_cons_self List.mem_cons_self rfl rfl
+  let atStore := fun u => EntryAnchors.TypedSelection frozenCells b keepsFrozen "r" u keptTypes
+    "u64" (.one frozenValue)
+  have initial : atStore s := fun _ => ⟨q, k, "u64", src, live, head, replay⟩
+  have step : ∀ u v : Store, atStore u → Anchors.ValuesKept u v →
+      v.root? (Root.binding ([], 0) "k") = u.root? (Root.binding ([], 0) "k") → atStore v := by
+    intro u v before values same
+    have root : ∀ a i, EntryAnchors.Source keepsFrozen (startWrites b keepsFrozen) a i →
+        v.root? a.root = u.root? a.root := by
+      intro a i origin
+      obtain ⟨x, w, mem, eq, _⟩ := origin.caller
+      cases List.mem_singleton.mp mem
+      rw [eq]
+      exact same
+    exact EntryAnchors.TypedSelection.used before rfl values
+      (fun a i origin get => (RowOperands.get_congr (p := a) (root a i origin)).trans get)
+      (fun a i h => RowOperands.addressTy_congr (root a i h.source) rfl)
+  have after := step s (afterHandle keepsFrozen) initial (.of_roots rfl) rfl
+  have alias := step _ aliasStore after (.of_roots rfl) rfl
+  exact ⟨EntryAnchors.TypedSelection.binding (h := .ref frozenValue) alias rfl rfl rfl,
+    EntryAnchors.TypedSelection.binding (h := .ref frozenValue) alias rfl rfl rfl⟩
 
 private def rangeTypes : Root → Option T
   | .binding _ _ => some "Shared"

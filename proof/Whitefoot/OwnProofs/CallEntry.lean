@@ -320,6 +320,19 @@ theorem entry_holder {b : Body Ty} {h : Holder Ty}
     · exact ha _ (List.mem_filter.mp hm).1
     · exact ⟨x, t, hp, List.mem_singleton.mp hm⟩
 
+theorem EntriesTyped.FrameBindings.entry {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
+    {b : Body Ty} {act : ActId} (distinct : b.boundNames.Nodup)
+    (bound : ∀ x t, (x, t, BindMode.ref) ∈ b.params →
+      EntriesTyped.FrozenBinding tc s rt act x t ∧ EntriesTyped.FrozenBinding tc s rt act (entryName x) t) :
+    EntriesTyped.FrameBindings tc s rt b act (entryState b) := by
+  rintro x t (⟨h, mem, _, rfl, decl⟩ | ⟨y, rfl, param, _⟩)
+  · obtain ⟨y, u, param, rfl⟩ := entry_holder mem
+    change b.decl? y = some (t, .ref) at decl
+    rw [param_decl distinct param] at decl
+    obtain rfl := (Prod.mk.inj (Option.some.inj decl)).1
+    exact (bound _ _ param).1
+  · exact (bound _ _ param).2
+
 /-- A fold of bindings removes old entries only at their own roots. -/
 theorem bindArgs_roots (store : Store) (act : ActId) (args : List (String × Held)) :
     ∀ z ∈ (bindArgs store act args).roots, z ∈ store.roots ∨

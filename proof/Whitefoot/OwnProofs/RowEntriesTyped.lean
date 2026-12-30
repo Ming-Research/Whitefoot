@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.Anchors
 import Whitefoot.OwnProofs.RowEntries
 import Whitefoot.OwnProofs.RowKept
 import Whitefoot.OwnProofs.ReleaseOwners
@@ -261,6 +262,36 @@ def SupportedPosition (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty)
   | .elems base es => ∃ a e, SupportedRoute tc s rt base a ∧ tc.elem a = some e ∧
       tc.rangeElem? t = some e ∧ ∀ q ∈ es, SupportedRoute tc s rt q e
 
+/-- The source place, object and declared type stay fixed while a
+selection is forwarded. Its permission to survive a step is separate. -/
+structure PositionAt (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty)
+    (q : Place) (k : ObjId) (a t : Ty) (z : Sel) : Prop where
+  head : RowEdit.handleHead tc s rt q = some (k, a)
+  replay : ∀ u rt', Anchors.Along q s u → RowEdit.handleHead tc u rt' q = some (k, a) →
+    SupportedPosition tc u rt' t z
+
+section
+variable {tc : TypeCells Ty} {s u : Store} {rt rt' : Root → Option Ty}
+  {q : Place} {k : ObjId} {a t : Ty} {z : Sel}
+
+omit [DecidableEq Ty] in
+theorem PositionAt.current (h : PositionAt tc s rt q k a t z) : SupportedPosition tc s rt t z :=
+  h.replay s rt .refl h.head
+
+omit [DecidableEq Ty] in
+theorem PositionAt.moved (h : PositionAt tc s rt q k a t z) (kept : Anchors.ValuesKept s u)
+    (same : u.get? q = s.get? q) (typed : RowEdit.handleHead tc u rt' q = some (k, a)) :
+    PositionAt tc u rt' q k a t z :=
+  ⟨typed, fun v types next => h.replay v types ((Anchors.Along.of_kept (q := q) kept).trans same next)⟩
+
+omit [DecidableEq Ty] in
+theorem PositionAt.kept_root (h : PositionAt tc s rt q k a t z) (kept : Anchors.ValuesKept s u)
+    (root : u.root? q.root = s.root? q.root) (decl : rt' q.root = rt q.root) :
+    PositionAt tc u rt' q k a t z :=
+  h.moved kept (RowOperands.get_congr root) ((RowEdit.handleHead_root root decl).trans h.head)
+
+end
+
 /-- Both a live holder and a used entry copy need the actual position
 when their referent is in frozen storage. -/
 def FrozenBinding (tc : TypeCells Ty) (st : Store) (rt : Root → Option Ty)
@@ -271,6 +302,14 @@ def FrozenBinding (tc : TypeCells Ty) (st : Store) (rt : Root → Option Ty)
     | .range base es _ => (base.root.isFrozen = true ∨ ∃ q ∈ es, q.root.isFrozen = true) →
         SupportedPosition tc st rt t (.elems base es)
     | _ => True
+
+/-- The occupants consulted by a path start. Invalid holders and unused
+saved copies impose no requirement on a current frozen address. -/
+def FrameBindings (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty)
+    (b : Body Ty) (act : ActId) (a : AState Ty) : Prop :=
+  ∀ x u, ((∃ h ∈ a.holders, h.invalid = none ∧ h.name = x ∧ b.decl? x = some (u, .ref)) ∨
+    ∃ y, x = entryName y ∧ (y, u, BindMode.ref) ∈ b.params ∧ b.inRow y = true) →
+    FrozenBinding tc s rt act x u
 
 omit [DecidableEq Ty] in
 theorem FrozenBinding.of_selection {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}

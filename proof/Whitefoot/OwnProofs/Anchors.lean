@@ -92,6 +92,23 @@ theorem ValuesKept.of_roots (same : t.frozenRoots = s.frozenRoots) : ValuesKept 
 
 theorem ValuesKept.refl : ValuesKept s s := .of_all fun _ => rfl
 
+/-- Unlike preservation for all currently held objects, preservation
+along a fixed head composes when that head survives the intermediate store. -/
+def Along (q : Place) (s t : Store) : Prop :=
+  ∀ x v, s.root? (.frozen x) = some (.owned v) → (∃ ys, Leads s q ys x) →
+    t.root? (.frozen x) = some (.owned v)
+
+theorem Along.of_kept {q : Place} (kept : ValuesKept s t) : Along q s t :=
+  fun x v root ⟨_, chain⟩ => kept x v root chain.held
+
+theorem Along.refl {q : Place} : Along q s s := .of_kept .refl
+
+theorem Along.trans {q : Place} {u : Store} (first : Along q s t) (same : t.get? q = s.get? q)
+    (next : Along q t u) : Along q s u := by
+  rintro x v root ⟨ys, chain⟩
+  exact next x v (first x v root ⟨ys, chain⟩)
+    ⟨ys, chain.carry (fun _ ⟨w, get, mem⟩ => ⟨w, same.trans get, mem⟩) first⟩
+
 /-- A chain of handles goes on in a store that keeps where it starts and the
 frozen values it passes. -/
 theorem entered_moved {q z : Place} (kept : ValuesKept s t) (here : ∀ x, HandleIn s q x → HandleIn t q x)

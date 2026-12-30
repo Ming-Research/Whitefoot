@@ -954,10 +954,7 @@ private theorem initial_routes {C P : Type} [Code C P] {R : SeqRun C P Ty} {m : 
     exact frame.1.2.1.2
   have plain := static_bare (R := R) hr.1.2.2.1
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := hr.1.1
-  have support : ∀ x u,
-      ((∃ h ∈ a.holders, h.invalid = none ∧ h.name = x ∧ b.decl? x = some (u, .ref)) ∨
-       ∃ y, x = entryName y ∧ (y, u, BindMode.ref) ∈ b.params ∧ b.inRow y = true) →
-      EntriesTyped.FrozenBinding R.tc m.store (R.rootTy strand.frames m.store) f.act x u := by
+  have support : EntriesTyped.FrameBindings R.tc m.store (R.rootTy strand.frames m.store) b f.act a := by
     -- Requires typed support at the specific valid holder or saved argument.
     sorry
   unfold refsTyped at refs

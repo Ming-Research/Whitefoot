@@ -29,6 +29,11 @@ theorem Live.forward (h : Live s q k p) (path : p.covers r = true ∨ EnteredFro
     Live s q k r :=
   ⟨h.handle, path.elim h.reaches.under h.reaches.trans⟩
 
+theorem Live.leads (h : Live s q k ⟨.frozen o, []⟩) : ∃ ys, Leads s q ys o := by
+  obtain ⟨ys, j, eq, chain⟩ := h.reaches
+  obtain rfl := Root.frozen.inj eq
+  exact ⟨ys, chain⟩
+
 theorem Live.held (h : Live s q k p) (root : p.root = .frozen o) : ∃ a, HandleIn s a o := by
   obtain ⟨_, _, eq, chain⟩ := h.reaches
   obtain rfl := Root.frozen.inj (eq.symm.trans root)

@@ -412,5 +412,51 @@ theorem ProtectedBy.typed_head {x : String} {tc : TypeCells Ty} {rt : Root → O
   refine List.mem_filterMap.mpr ⟨q, h.source.listed h.live, ?_⟩
   simp only [RowEdit.handleHead, h.live.handle, typed, Option.bind_some, kind]
 
+/-- An inherited selection retains its original formal through aliases.
+The caller place supplying the type is also the place supplying liveness. -/
+def TypedSelection (tc : TypeCells Ty) (b : Body Ty) (start : EntryStart) (x : String)
+    (s : Store) (rt : Root → Option Ty) (t : Ty) (z : Sel) : Prop :=
+  z.inFrozen = true → ∃ q k a,
+    Source start (if b.inRow x then startWrites b start else []) q k ∧
+    Live s q k z.storage ∧ EntriesTyped.PositionAt tc s rt q k a t z
+
+variable {tc : TypeCells Ty} {rt : Root → Option Ty} {x : String} {t : Ty} {z : Sel}
+
+theorem TypedSelection.binding {act : ActId} {name : String} {h : Held}
+    (typed : TypedSelection tc b start x s rt t z)
+    (get : s.root? (.binding act name) = some h) (sel : h.sel? = some z)
+    (shape : z.wellFormed = true) : EntriesTyped.FrozenBinding tc s rt act name t := by
+  refine .of_selection get sel shape ?_
+  intro frozen
+  obtain ⟨_, _, _, _, _, position⟩ := typed frozen
+  exact position.current
+
+theorem TypedSelection.moved {u : Store} {rt' : Root → Option Ty}
+    (typed : TypedSelection tc b start x s rt t z) (values : Anchors.ValuesKept s u)
+    (keep : ∀ q k a, Source start (if b.inRow x then startWrites b start else []) q k →
+      Live s q k z.storage → RowEdit.handleHead tc s rt q = some (k, a) →
+      u.get? q = s.get? q ∧ RowEdit.handleHead tc u rt' q = some (k, a)) :
+    TypedSelection tc b start x u rt' t z := by
+  intro frozen
+  obtain ⟨q, k, a, source, live, position⟩ := typed frozen
+  obtain ⟨same, current⟩ := keep q k a source live position.head
+  exact ⟨q, k, a, source, live.moved values same, position.moved values same current⟩
+
+/-- Only a used original formal gives protection against the entry writes.
+Preservation of its address type is still required independently. -/
+theorem TypedSelection.used {u : Store} {rt' : Root → Option Ty}
+    (typed : TypedSelection tc b start x s rt t z) (read : b.inRow x = true)
+    (values : Anchors.ValuesKept s u)
+    (spared : ∀ q k, Source start (startWrites b start) q k →
+      s.get? q = some (.owned (.handle k)) → u.get? q = some (.owned (.handle k)))
+    (address : ∀ q k, ProtectedBy b start x s q k z.storage →
+      RowEdit.addressTy tc u rt' q = RowEdit.addressTy tc s rt q) :
+    TypedSelection tc b start x u rt' t z := by
+  apply typed.moved values
+  intro q k a source live head
+  rw [if_pos read] at source
+  have same := (spared q k source live.handle).trans live.handle.symm
+  exact ⟨same, (RowEdit.handleHead_kept same (address q k ⟨read, source, live⟩)).trans head⟩
+
 end EntryAnchors
 end Kernel

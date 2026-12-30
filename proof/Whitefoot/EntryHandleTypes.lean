@@ -220,7 +220,7 @@ theorem kept_occurrence (typed : StartTyped tc entry start callerTy objectTy)
     ∀ i z, o = ([], i) → start.objects[i]? = some z → z.kind = .frozen →
     ∃ q k, EntryAnchors.Source start written q k ∧ EntryAnchors.Live s q k ⟨.frozen o, []⟩ ∧
       RowEdit.handleHead tc s rt q = some (k, objectTy k.2) ∧
-      ∀ t rt', Anchors.ValuesKept s t →
+      ∀ t rt', Anchors.Along q s t →
         RowEdit.handleHead tc t rt' q = some (k, objectTy k.2) →
         RowEdit.FrozenOccurrence tc t rt' o (objectTy i) := by
   induction kept with
@@ -258,7 +258,7 @@ theorem kept_occurrence (typed : StartTyped tc entry start callerTy objectTy)
       (HandleTypes.mem_paths l parent.value atPath)
     have obj : tc.object e = some (.frozen, objectTy i) := by
       simpa [atPath, ty, startHandle, get, kind] using test
-    exact .nested (replay t rt' same current) (same _ _ root (live.held rfl)) atPath ty
+    exact .nested (replay t rt' same current) (same _ _ root live.leads) atPath ty
       (by simp [TypeCells.frozenType, obj, handle])
 
 /-- The root of an inherited selection and the head that keeps it are
@@ -274,7 +274,7 @@ theorem frozen_position {b : Body T} {s : Store} {rt : Root → Option T}
     (selected : h.sel? = some z) (root : z.storage.root = .frozen o) :
     ∃ q k, EntryAnchors.Source start (if b.inRow x then startWrites b start else []) q k ∧
       EntryAnchors.Live s q k z.storage ∧ RowEdit.handleHead tc s rt q = some (k, objectTy k.2) ∧
-      ∀ u rt', Anchors.ValuesKept s u →
+      ∀ u rt', Anchors.Along q s u →
         RowEdit.handleHead tc u rt' q = some (k, objectTy k.2) →
         EntriesTyped.SupportedPosition tc u rt' t z := by
   have part : z.storage ∈ h.targets.getD [] ∨ z.storage ∈ h.support.places := by
@@ -304,7 +304,7 @@ theorem frozen_position {b : Body T} {s : Store} {rt : Root → Option T}
   have old : initial.root? (obj.kind.root ([], i)) = some (.owned obj.value) :=
     Store.root?_of_mem formed.nodup_roots (EntryStart.mem_of_holds (.object get))
   rw [kind] at held old
-  have unchanged := (same _ _ held (live.held rfl)).trans old.symm
+  have unchanged := (same _ _ held live.leads).trans old.symm
   refine EntriesTyped.SupportedPosition.of_addresses ?_ placed
   intro p eq a address
   have atRoot := eq.trans root
@@ -316,6 +316,34 @@ theorem frozen_position {b : Body T} {s : Store} {rt : Root → Option T}
 /-- The reference parameter and its saved copy start with the same
 physical type path. Only the original parameter supplies the caller
 source, even when another argument has an equal selection. -/
+theorem inherited_selection {b : Body T} {s : Store} {rt : Root → Option T}
+    {support : String → Held → Prop}
+    (formed : start.Formed) (typed : StartTyped tc (some b) start callerTy objectTy)
+    (kept : FrozenKept b start)
+    (roots : ∀ r h, start.Holds r h → s.root? r = some h)
+    (decl : ∀ x v, (x, v) ∈ start.caller → rt (.binding ([], 0) x) = some (callerTy x))
+    (args : EntryArguments tc s rt b start.act start.args support)
+    {x : String} {t : T} (param : (x, t, BindMode.ref) ∈ b.params) :
+    ∃ h z, (x, h) ∈ start.args ∧ (entryName x, h) ∈ start.args ∧ h.sel? = some z ∧
+      z.wellFormed = true ∧ EntryAnchors.TypedSelection tc b start x s rt t z := by
+  obtain ⟨h, arg, copy, _⟩ := entry_pair args.names args.copies param
+  obtain ⟨z, sel, _⟩ := args.selections x t param h arg
+  have shape : z.wellFormed = true := by
+    have ref := (args.values.reference x t param h arg).1
+    cases h with
+    | owned => cases sel
+    | ref => cases sel; rfl
+    | range => cases sel; exact ref.1
+  refine ⟨h, z, arg, copy, sel, shape, ?_⟩
+  intro inside
+  change z.storage.root.isFrozen = true at inside
+  obtain ⟨o, root⟩ : ∃ o, z.storage.root = .frozen o := by
+    cases eq : z.storage.root <;> simp [eq, Root.isFrozen] at inside
+    exact ⟨_, rfl⟩
+  obtain ⟨q, k, src, live, head, replay⟩ :=
+    frozen_position formed typed kept roots decl param arg sel root
+  exact ⟨q, k, objectTy k.2, src, live, head, replay⟩
+
 theorem frozen_bindings {b : Body T} {s : Store} {rt : Root → Option T}
     {support : String → Held → Prop}
     (formed : start.Formed) (typed : StartTyped tc (some b) start callerTy objectTy)
@@ -326,25 +354,23 @@ theorem frozen_bindings {b : Body T} {s : Store} {rt : Root → Option T}
     {x : String} {t : T} (param : (x, t, BindMode.ref) ∈ b.params) :
     EntriesTyped.FrozenBinding tc s rt start.act x t ∧
     EntriesTyped.FrozenBinding tc s rt start.act (entryName x) t := by
-  obtain ⟨h, arg, copy, _⟩ := entry_pair args.names args.copies param
-  obtain ⟨z, sel, _⟩ := args.selections x t param h arg
-  have shape : z.wellFormed = true := by
-    have ref := (args.values.reference x t param h arg).1
-    cases h with
-    | owned => cases sel
-    | ref => cases sel; rfl
-    | range => cases sel; exact ref.1
-  have position : z.inFrozen = true → EntriesTyped.SupportedPosition tc s rt t z := by
-    intro inside
-    change z.storage.root.isFrozen = true at inside
-    obtain ⟨o, root⟩ : ∃ o, z.storage.root = .frozen o := by
-      cases eq : z.storage.root <;> simp [eq, Root.isFrozen] at inside
-      exact ⟨_, rfl⟩
-    obtain ⟨_, _, _, _, head, replay⟩ :=
-      frozen_position formed typed kept roots decl param arg sel root
-    exact replay _ _ .refl head
-  exact ⟨.of_selection (roots _ _ (.arg arg)) sel shape position,
-    .of_selection (roots _ _ (.arg copy)) sel shape position⟩
+  obtain ⟨h, z, arg, copy, sel, shape, position⟩ :=
+    inherited_selection formed typed kept roots decl args param
+  exact ⟨position.binding (roots _ _ (.arg arg)) sel shape,
+    position.binding (roots _ _ (.arg copy)) sel shape⟩
+
+/-- Supply both classes of starting routes directly from the original
+entry. All reference holders are initially valid, even for unused formals. -/
+theorem frozen_frame {b : Body T} {s : Store} {rt : Root → Option T}
+    {support : String → Held → Prop}
+    (formed : start.Formed) (typed : StartTyped tc (some b) start callerTy objectTy)
+    (kept : FrozenKept b start)
+    (roots : ∀ r h, start.Holds r h → s.root? r = some h)
+    (decl : ∀ x v, (x, v) ∈ start.caller → rt (.binding ([], 0) x) = some (callerTy x))
+    (args : EntryArguments tc s rt b start.act start.args support) :
+    EntriesTyped.FrameBindings tc s rt b start.act (entryState b) :=
+  EntriesTyped.FrameBindings.entry (by rw [← args.names]; exact formed.args)
+    (fun _ _ param => frozen_bindings formed typed kept roots decl args param)
 
 /-- Check each occurrence, even if another path also names this object. -/
 theorem start_occurrence (formed : start.Formed)

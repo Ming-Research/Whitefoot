@@ -374,7 +374,10 @@ private theorem capturedBinding (es : List Place)
   intro _
   have current := RowEdit.handleHead_root (tc := twoArrays) (s := sharedChild) (u := capturedRange es)
     (rt := rt) (rt' := rt) (q := Place.binding act "f") rfl rfl
-  exact replay _ _ (.of_roots rfl) (current.trans head)
+  have prior : EntriesTyped.PositionAt twoArrays sharedChild rt (Place.binding act "f") k t
+      "Bytes" (childRange es) := ⟨head, replay⟩
+  have recorded := prior.moved (.of_roots rfl) rfl (current.trans head)
+  exact recorded.current
 
 example : EntriesTyped.FrozenBinding twoArrays (capturedRange []) rt act "r" "Bytes" :=
   capturedBinding [] (by decide +kernel) (by decide +kernel)

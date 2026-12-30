@@ -114,23 +114,28 @@ values named by handles. -/
 private theorem replay_lookup {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
     {hs : List Place} {o : ObjId} {T : Ty}
     (found : RowEdit.reachTy tc s rt hs (.frozen o) = some T) :
-    (∃ a, HandleIn s a o) ∧
-    ∃ q ∈ hs, ∃ k t, RowEdit.handleHead tc s rt q = some (k, t) ∧
-      ∀ u rt', Anchors.ValuesKept s u → RowEdit.handleHead tc u rt' q = some (k, t) →
+    ∃ q ∈ hs, (∃ ys, Leads s q ys o) ∧ ∃ k t, RowEdit.handleHead tc s rt q = some (k, t) ∧
+      ∀ u rt', Anchors.Along q s u → RowEdit.handleHead tc u rt' q = some (k, t) →
         RowEdit.FrozenOccurrence tc u rt' o T := by
-  refine RowEdit.reachTy_induction (fun x a => (∃ p, HandleIn s p x) ∧
-    ∃ q ∈ hs, ∃ k t, RowEdit.handleHead tc s rt q = some (k, t) ∧
-      ∀ u rt', Anchors.ValuesKept s u → RowEdit.handleHead tc u rt' q = some (k, t) →
+  refine RowEdit.reachTy_induction (fun x a =>
+    ∃ q ∈ hs, (∃ ys, Leads s q ys x) ∧ ∃ k t, RowEdit.handleHead tc s rt q = some (k, t) ∧
+      ∀ u rt', Anchors.Along q s u → RowEdit.handleHead tc u rt' q = some (k, t) →
         RowEdit.FrozenOccurrence tc u rt' x a) ?_ ?_ found
   · intro q mem x t a read address kind
-    exact ⟨⟨q, Anchors.handle_in read⟩, q, mem, x, a,
+    exact ⟨q, mem, ⟨[], .last (Anchors.handle_in read)⟩, x, a,
       by simp [RowEdit.handleHead, read, address, kind], fun _ _ _ head => .head head⟩
-  · rintro x a ⟨held, q, mem, k, t, head, replay⟩ v root l y e b read path kind
+  · rintro x a ⟨q, mem, ⟨xs, prior⟩, k, t, head, replay⟩ v root l y e b read path kind
     have top : s.get? ⟨.frozen x, []⟩ = some (.owned v) := root
     have child := ov_get_path top l
     rw [read, Option.map_some] at child
-    exact ⟨⟨_, Anchors.handle_in child⟩, q, mem, k, t, head, fun u rt' kept current =>
-      .nested (replay u rt' kept current) (kept x v root held) read path kind⟩
+    have parent : EnteredFrom s q ((Place.mk (.frozen x) []).below l) :=
+      ⟨xs, x, rfl, prior⟩
+    have below : EnteredFrom s q ⟨.frozen y, []⟩ :=
+      parent.trans ⟨[], y, rfl, .last (Anchors.handle_in child)⟩
+    obtain ⟨ys, j, eq, chain⟩ := below
+    obtain rfl := Root.frozen.inj eq
+    exact ⟨q, mem, ⟨ys, chain⟩, k, t, head, fun u rt' kept current =>
+      .nested (replay u rt' kept current) (kept x v root ⟨xs, prior⟩) read path kind⟩
 
 variable [DecidableEq Ty]
 
@@ -141,7 +146,7 @@ theorem replay_position {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty
     (fit : FrozenFits tc rt s) (placed : RowEdit.selectionPlaced tc s (RowEdit.reachTy tc s rt hs) T z = true)
     (root : z.storage.root = .frozen o) :
     ∃ q ∈ hs, ∃ k t, RowEdit.handleHead tc s rt q = some (k, t) ∧
-      ∀ u rt', Anchors.ValuesKept s u → RowEdit.handleHead tc u rt' q = some (k, t) →
+      ∀ u rt', Anchors.Along q s u → RowEdit.handleHead tc u rt' q = some (k, t) →
         EntriesTyped.SupportedPosition tc u rt' T z := by
   have typed : ∃ a, RowEdit.reachTy tc s rt hs z.storage.root = some a := by
     cases z with
@@ -153,7 +158,7 @@ theorem replay_position {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty
       exact RowHeldFit.root_typed (RowEdit.storage_facts storage).1
   rw [root] at typed
   obtain ⟨a, found⟩ := typed
-  obtain ⟨held, q, mem, k, t, head, replay⟩ := replay_lookup found
+  obtain ⟨q, mem, held, k, t, head, replay⟩ := replay_lookup found
   obtain ⟨v, value, _⟩ := fit.of_reachTy hs o a found
   refine ⟨q, mem, k, t, head, ?_⟩
   intro u rt' kept current
@@ -264,7 +269,7 @@ theorem recorded_position (d : RowInput C P Ty) {pre post : List (Ev Ty)} {e : E
       ∃ q ∈ RowEdit.writtenHeads d.context (d.R.val d.m d.f) d.m.store s d.f.act
         (d.captures pre).refs (d.captures pre).selectors p,
       ∃ k t, RowEdit.handleHead d.R.tc s (d.R.rootTy d.st.frames s) q = some (k, t) ∧
-        ∀ u rt', Anchors.ValuesKept s u → RowEdit.handleHead d.R.tc u rt' q = some (k, t) →
+        ∀ u rt', Anchors.Along q s u → RowEdit.handleHead d.R.tc u rt' q = some (k, t) →
           EntriesTyped.SupportedPosition d.R.tc u rt' T z := by
   obtain ⟨s, prior, cut⟩ := d.toRowRun.boundary_exists pre ⟨e :: post, split.symm⟩
   obtain ⟨_, _, _, s', z', reads, snap, capture, pick, _⟩ := source
