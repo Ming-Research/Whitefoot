@@ -409,6 +409,43 @@ private def sharedBirth := sharedBirthAt (.resume 0) (missing := false)
 #guard sharedBirthAt (.resume 0) (op := "frozen_new") == some false
 #guard sharedBirthAt (.resume 0) (op := "decision_cell_new") == some false
 
+/-- Stop both children at the same linked constructor before either creates.
+Appendix B gives each object its own argument in either order [EXEC-2]. -/
+private def concurrentBirths : Option Bool := do
+  let text := FirstCaseCorners.textOf ([
+    "fn make(n: u8) -> r: unit pure waits {",
+    "  let h = shared_new::<u8>(value: n);", "  return unit;", "}", ""] ++
+    mainOf ["  spawn make(n: 5_u8);", "  spawn make(n: 6_u8);", exits "0_u8"] " waits")
+  let env := ends 0 0
+  let l ← link text [("shared_new", [byte], [])] [] env
+  let c : LC := ⟨l.code, {}, formed_of_check (by decide +kernel)⟩
+  let points : NodeMap LP Ty :=
+    { node := fun _ => none
+      supplied := fun | .enter 0 => some ⟨1, 0, true, some ("shared_new", byte)⟩ | _ => none }
+  let advance := fun (m : Machine LP) (s : StrandId) (ready : Machine LP → Bool) =>
+    (List.range 16).foldlM (fun u _ => if ready u then some u else stepBy c env u s) m
+  let waiting := fun (s : StrandId) (m : Machine LP) =>
+    (m.strand? s).any fun st => (st.frames.head?).any fun f => f.point == .enter 0
+  let launched ← advance (Machine.start c) [] fun m => (m.strand? [1]).isSome
+  let first ← advance launched [0] (waiting [0])
+  let both ← advance first [1] (waiting [1])
+  let create := fun (m : Machine LP) (s : StrandId) (v : Owned) => do
+    let st ← m.strand? s
+    let f ← st.frames.head?
+    guard (waiting s m && strandCreation c [] points m st == some ((s, 0), byte))
+    let arg := (Place.binding f.act "value").redirectBy st.reach.redirect
+    guard (m.store.get? arg == some (.owned v) && (m.obj? (s, 0)).isNone)
+    let after ← stepBy c env m s
+    guard (after.store.get? (resultPlace f.act) == some (.owned (.handle (s, 0))))
+    return after
+  let forward ← create both [0] (codeV 5) >>= fun m => create m [1] (codeV 6)
+  let backward ← create both [1] (codeV 6) >>= fun m => create m [0] (codeV 5)
+  return [forward, backward].all fun m =>
+    m.store.root? (.state ([0], 0)) == some (.owned (codeV 5)) &&
+    m.store.root? (.state ([1], 0)) == some (.owned (codeV 6))
+
+#guard concurrentBirths == some true
+
 /-- Inspect each ready row of the definition on the linked code. Local
 bindings cannot be PassedIn, and a close continues in the same instance. -/
 private def definitionRows (l : Linked) (ms : List (Machine SourcePt)) (child : StrandId)
