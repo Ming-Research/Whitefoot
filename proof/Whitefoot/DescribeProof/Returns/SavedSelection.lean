@@ -79,6 +79,30 @@ def SavedWalk (σ : StateSetting) (before after : Store) (idx : String → Optio
     ∃ b, ownedAt after p = some b ∧ HeadsAbove a b r ∧ SlotsAbove σ el a b r ∧
       ((a.at? r).isSome = true → (b.at? r).isSome = true ∨ ReferencesSelect.room a r = true)
 
+/-- Use the argument valuation witnessed by FromCall at this very
+continuation, including when earlier acts have consumed bindings. -/
+theorem continuation_operand {R : Reader} {src : SourceProgram} {made : Machine SourcePt}
+    {earlier : List (Machine SourcePt)} {s : StrandId} {g : Frame SourcePt} {q : SPt}
+    {before after first rest : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    {initial : State (R.setting src)} {inputs args out : SValuation → Prop}
+    {a1 a2 b : ArrivalAt (R.setting src)} {returned : Held} {u : SValuation}
+    (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
+    (at_ : ArgumentsAt R src made earlier s g q before info after initial inputs a1 args)
+    (cut : after = first ++ rest)
+    (taken : ActsTaken (R.setting src) (callContinuation (R.setting src) (initial.applyAll before) info)
+      first a2 b (FromCall (initial.applyAll before) info a1 a2 returned args) out)
+    (admitted : out u) :
+    ∃ v, args v ∧ CoversUnder (R.setting src) (initial.applyAll before) a1 v ∧
+      OperandKept (initial.applyAll before)
+        ((callContinuation (R.setting src) (initial.applyAll before) info).applyAll first) v u := by
+  obtain ⟨called, transfer⟩ := CallWriteApart.call_formed accepts reads at_.into at_.state
+  have wf := Formed.accepted_wellFormed R src accepts reads laws _ _ at_.state
+  have argsWF := RootTypes.applyAll_wf laws (wellFormed_iff.mp wf)
+    (transfers_formed R src accepts reads _ _ _ transfer)
+  have formed := transfers_formed R src accepts reads _ _ _ (continuation_transfer at_)
+  rw [cut] at formed
+  exact operand_at_cut laws argsWF called taken (RootTypes.formed_append formed).1 admitted
+
 /-- Transport just the reference and the indices actually used by
 the first operand. No assumption relates unused inputs or histories. -/
 theorem selected_after_update (carried : OperandKept S T v w)
