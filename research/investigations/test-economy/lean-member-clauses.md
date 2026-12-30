@@ -164,3 +164,35 @@ checks the original case expectations. It reads `probe`, enters the
 iteration at `[0]` with `MemberResults.params`, and checks that the
 outstanding obligations contain exactly one fault with the original prefix.
 The nearby accepted input changes only the divisor of `q` to three.
+
+## Split and incremental rebuild
+
+[Run 52765137422](https://github.com/Ming-Research/Whitefoot/actions/runs/52765137422/job/163315543463)
+at `ad9d3b7374e0caedcba4df0658c5a77225bd19af` used one hosted AMD EPYC
+7763 runner with four logical CPUs and Lean 4.35.0. The job took 3,229 s.
+Queue time was unavailable. From an empty Lake cache, preparing
+`Fixtures.MemberResultCases` took 380.32 s. Both builds reused those imports.
+The original command also built that dependency's object and dynamic
+library (322 and 44 ms). Lake rebuilt the changed fixture at the same
+path and built both new modules from scratch.
+
+| Lake targets, in order | Wall s | User s | System s |
+| --- | ---: | ---: | ---: |
+| Original at the trial commit's HEAD~2 | 1343.23 | 1342.75 | 0.86 |
+| Both split evaluations | 1465.25 | 1467.67 | 1.58 |
+| Both after editing only the ordinary module | 4.19 | 3.73 | 0.58 |
+
+Lake reported 1,342 s for the original module. The shared
+`MemberClauseChecks` took 1.2 s plus 117 and 42 ms for its object and
+dynamic library. Its independent consumers took 3.7 s for
+`MemberClauseCases` and 1,463 s for `MemberClauses` (the mismatched
+divisors alone). The longest path including the shared build was about
+1,464.4 s. The split command took 122.02 s longer in this pair.
+One ordered pair cannot attribute that difference to the split.
+There is no demonstrated full rebuild saving.
+
+After a comment edit in `MemberClauseCases`, Lake rebuilt only that
+module (3.6 s). The slow module's compiled file retained its timestamp.
+This isolates ordinary edits while changes to shared definitions still
+require both evaluations. These commands target the fixtures directly
+and exclude the fixture root and the rest of the proof check.
