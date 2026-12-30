@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.MemberControls
 import Whitefoot.CallProof.Beginnings
 import Whitefoot.ConcurrencyProof.ObjectEvents
 import Whitefoot.ConcurrencyProof.StrandTrace
@@ -16,16 +17,16 @@ The record concerns the kind read, independently of validity for use.
 namespace Kernel.DescribeProof.Loop
 
 variable {T : Type} {b : Body T} {runs : String → Option Bool} {x : String}
-  {v : Held} {own : ActId} {tr : History} {t u : Store} {e : Event}
+  {v : Held} {own : ActId} {tr : Kernel.History} {t u : Store} {e : Event}
 
 /-- Keep the selection of the last write, including the base of an
 empty range. Do not require a node at the member's return. -/
-def ReturnRecord (b : Body T) (runs : String → Option Bool) (own : ActId) (x : String) (tr : History) : Prop :=
+def ReturnRecord (b : Body T) (runs : String → Option Bool) (own : ActId) (x : String) (tr : Kernel.History) : Prop :=
   (∃ ty, b.decl? x = some (ty, .ref)) ∧
     ∃ i ts support z, lastBind tr (.binding own x) = some (i, ts, support) ∧
       recordSel ts support.base = some z ∧ z.run? = runs x
 
-theorem ReturnRecord.keep {later : History} (old : ReturnRecord b runs own x tr)
+theorem ReturnRecord.keep {later : Kernel.History} (old : ReturnRecord b runs own x tr)
     (same : lastBind later (.binding own x) = lastBind tr (.binding own x)) :
     ReturnRecord b runs own x later := by
   obtain ⟨decl, i, ts, support, z, last, sel, kind⟩ := old
@@ -35,7 +36,7 @@ theorem ReturnRecord.keep {later : History} (old : ReturnRecord b runs own x tr)
 an inner member all record the selection of the value they write. -/
 theorem ReturnValue.bind {ts : List Place} (value : ReturnValue b runs x v)
     (targets : v.targets = some ts) (event : e.kind = .refBind (.binding own x) ts v.support)
-    (before : History) : ReturnRecord b runs own x (before.push e) := by
+    (before : Kernel.History) : ReturnRecord b runs own x (before.push e) := by
   obtain ⟨decl, z, sel, kind⟩ := value
   refine ⟨decl, before.size, ts, v.support, z, ?_, (WritableStates.record_sel targets).trans sel, kind⟩
   simp [Creation.last_push, event]
@@ -155,6 +156,33 @@ theorem lastReturnBinding (run : RunTo c env ms n) (member : own.1 ≠ [])
 
 end Prefix
 
+/-- At a member end the body belongs to the node about to be
+exposed. Use the last records for this very frame and the actual tape
+of its witness. The row and its steps come from the return boundary. -/
+theorem Handed.returnAnswers {R : Reader} {wit : Witness R} {src : SourceProgram} {env : Env}
+    {start : EntryStart} {received : start.Formed} {m : Machine SourcePt}
+    {s : StrandId} {st : Strand SourcePt} {f below : Frame SourcePt} {w : MemberAt}
+    {ns : List String} {fn j : Nat} {body : Body R.BodyTy}
+    (handed : Handed w f.act ns m.store u)
+    (chapters : ChapterPremises wit src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (frame : OrderedFrame (R.started src start received) env m s st f)
+    (resume : MemberControl.resumes wit.nodeOf f below = true)
+    (node : wit.nodeOf below.point = some (fn, j)) (found : (R.bodies src)[fn]? = some body)
+    (row : Code.rowAt (R.started src start received) f.point f.act = w.handBackEach f.act ns)
+    (plain : st.reach.redirect = []) (log : ExitHistory.Logged m.store m.trace)
+    (records : ∀ x ∈ ns, ReturnRecord body (wit.types.runs fn) f.act x m.trace)
+    (refs : ∀ x ∈ ns, ∀ v, m.store.root? (.binding f.act x) = some v → v.targets.isSome = true) :
+    ∃ a k b, wit.nodeOf.memberEnd f.point = some (a, k) ∧ (R.bodies src)[a]? = some b ∧
+      (∀ x ∈ ns, ∃ ty, b.decl? x = some (ty, .ref)) ∧
+      RowAnswers (R.cells src) st.reach (Code.rowAt (R.started src start received) f.point f.act)
+        (ns.map (bindingKind b (wit.types.runs a))) m.store := by
+  refine ⟨fn, j, body, (InOrder.resume_node resume).1.trans node, found, ?_⟩
+  rw [row]
+  exact handed.readsAt (m := m) (fn := fn) (body := body) plain chapters free frame.1.1
+    (fun x hx v get => (records x hx).value log get (refs x hx v get))
+
+#print axioms Handed.returnAnswers
 #print axioms lastReturnBinding
 #print axioms ReturnRecord.value
 #print axioms ReturnValue.formRef
