@@ -217,29 +217,38 @@ design-ready: design-log-archived
 	@$(DESIGN_BASE_SH); \
 	sh .github/check-spec-archives.sh --require-approval "$$base"
 
-# The tools and measurement cache tests use isolated temporary state.
-# Run them alongside the file checks in three independent recipes. The recipes
-# are balanced by wall time: the longest is the one with test-proof-check.sh.
-# The recursive make propagates a failure from any recipe.
-.PHONY: _repository-tools _repository-files _repository-cache
+# Each recipe has its own temporary state. Start the long tests first.
+# Keep the inventory together so the direct and hosted checks agree.
+INVARIANTS := proof locks junit checks cache files workflows scope tools
+INVARIANT_TARGETS := $(addprefix _repository-,$(INVARIANTS))
+.PHONY: $(INVARIANT_TARGETS)
 repository-invariants:
-	@$(MAKE) --no-print-directory -j3 _repository-tools _repository-files _repository-cache
+	@$(MAKE) --no-print-directory -k -j$(if $(filter 1,$(WHITEFOOT_PARALLEL_INVARIANTS)),9,3) $(INVARIANT_TARGETS)
+
+_repository-proof:
+	@bash .github/test-proof-check.sh
+
+_repository-checks:
+	@sh .github/test-run-check.sh
+
+_repository-cache:
+	@bash .github/test-measure-build-cache.sh
+
+_repository-locks:
+	@if [ "$$(uname -s)" = Linux ]; then $(PY) .github/test-measure-lock.py; fi
+
+_repository-junit:
+	@$(PY) .github/junit.py --self-test
 
 _repository-tools:
 	@sh .github/host-toolchain.sh --self-test
-	@bash .github/test-proof-check.sh
-
-_repository-cache:
-	@sh .github/test-run-check.sh
-	@bash .github/test-measure-build-cache.sh
-	@if [ "$$(uname -s)" = Linux ]; then $(PY) .github/test-measure-lock.py; fi
-
-_repository-files:
 	@$(PY) .github/check-research-inputs.py --self-test
 	@$(PY) .github/check-research-inputs.py
 	@$(PY) .github/check-measure-declaration.py --self-test
 	@$(PY) .github/check-measure-declaration.py
 	@bash .github/test-measurement-details.sh
+
+_repository-workflows:
 	@$(PY) .github/measure-firn.py --self-test
 	@$(PY) .github/recompute-time-budgets.py --self-test
 	@perl .github/shard-tests.pl --self-test
@@ -251,13 +260,16 @@ _repository-files:
 	@# fixture satisfies makes a self-test that reads it fail.
 	@WHITEFOOT_LOT_MANIFEST=not-a-batch sh .github/merge-base.sh --self-test
 	@WHITEFOOT_LOT_MANIFEST=not-a-batch sh .github/test-merge-base.sh
+
+_repository-scope:
 	@sh .github/test-gate-scope.sh
 	@sh .github/test-completion-scratch.sh
 	@sh .github/test-gate-both-platforms.sh
 	@sh .github/test-compiler-release-retention.sh
 	@bash .github/test-check-runtime-frames.sh
 	@$(PY) .github/toolchain/corpus-windows.py --self-test
-	@$(PY) .github/junit.py --self-test
+
+_repository-files:
 	@perl .github/check-english.pl --self-test
 	@perl .github/check-english.pl
 	@perl .github/check-manual-size.pl --self-test

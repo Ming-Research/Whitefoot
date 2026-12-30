@@ -351,9 +351,11 @@ program execution.
   the builder's installed copy of `.github/direct-check` over ssh.
   Each work keeps its own build. Direct `proof`
   checks the Lean modules changed since its last pass or the base and
-  their imports. It reports how many importers it deferred. A pass leaves
-  the whole proof check to CI. Measurements, workflows, requests for job
-  logs and checks before a merge stay hosted.
+  their imports. It reports how many importers it deferred. The installed
+  command's `reach` checks the change from the base. It runs static,
+  the other groups the gate selects and, when the change touches an input
+  of the proof workflow, all five proof stages. Measurements, workflows,
+  requests for job logs and checks before a merge stay hosted.
 - For hosted requests the wf-agents engine (`wf-agents.toml`) starts `fast.yml` by hand to run
   the Rust tests and conformance cases an agent names, and the `static` and
   `runtime` groups and the Lean check `proof` (the stages of `proof.yml`, run

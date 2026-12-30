@@ -2,7 +2,7 @@
 """Whitefoot's direct checks. Copy this file outside the checkout.
 
 Run from the ssh login directory. WF_DIRECT_ROOT defaults to ~/wf-direct.
-The engine locks the work and sends one line to run or remove. Only the
+The engine locks the work and sends one line to run, reach or remove. Only the
 operator calls main REVISION DIRECTORY, with a complete, stopped build
 on the same filesystem, including design/skill and the offline caches.
 """
@@ -32,6 +32,10 @@ HELPERS = Path("/main/.github")
 RUN = ["perl", "/w/.github/run-check.pl"]
 START = time.monotonic()
 LIMIT = 300
+REACH_LIMIT = 1800
+RUN_MEMORY = 10
+REACH_MEMORY = 28
+LEAN_MEMORY = 12
 REV = r"[0-9a-f]{40}(?:[0-9a-f]{24})?"
 
 
@@ -61,10 +65,13 @@ def validate(q):
         raise ValueError("invalid seconds")
 
 
-def document(deferred=0):
+def document(deferred=0, request=None):
     root = ET.Element("testsuites")
-    ET.SubElement(ET.SubElement(root, "properties"), "property",
-                  name="wf.deferred", value=str(deferred))
+    properties = ET.SubElement(root, "properties")
+    ET.SubElement(properties, "property", name="wf.deferred", value=str(deferred))
+    if isinstance(request, dict):
+        for key in ("call", "commit"):
+            ET.SubElement(properties, "property", name="wf." + key, value=str(request.get(key, "")))
     return root
 
 
@@ -177,11 +184,17 @@ def nested_scope(args):
     os.execvp(command_line[0], command_line)
 
 
-def static_scope(fd, work, args):
+def enter_scope(fd, work, args):
     # This runs under systemd on the host. Only the installed command
     # supplies args. The test payload always execs inside bwrap.
     path = Path("/proc/self/cgroup").read_text().strip().removeprefix("0::")
     group = Path("/sys/fs/cgroup") / path.lstrip("/")
+    before = args.index("--remount-ro")
+    # The kernel can kill Lean at the aggregate limit between samples.
+    # Expose just this build's counters. Only static needs child scopes.
+    args[before:before] = ["--ro-bind", group / "memory.events", "/memory.events"]
+    if work == "-":
+        os.execvp(args[0], args)
     with tempfile.TemporaryDirectory(dir=work) as tmp, socket.socket(
             socket.AF_UNIX, socket.SOCK_SEQPACKET) as server:
         server.bind(tmp + "/request")
@@ -189,7 +202,6 @@ def static_scope(fd, work, args):
         stop = threading.Event()
         thread = threading.Thread(target=serve_scopes, args=(server, group, stop), daemon=True)
         thread.start()
-        before = args.index("--remount-ro")
         mounts = ["--ro-bind", group, "/sys/fs/cgroup", "--ro-bind", tmp, "/manager",
                   "--ro-bind", Path(__file__).resolve(), "/tools/systemd-run"]
         try:
@@ -199,20 +211,23 @@ def static_scope(fd, work, args):
             thread.join()
 
 
-def sandbox(repo, tree, main_fd, static):
+def sandbox(repo, tree, main_fd, static, reach=False):
     home = Path.home()
     rust = (MAIN / "rust-toolchain.toml").read_text()
     channel = re.search(r'^channel\s*=\s*"([\w.-]+)"', rust, re.M)[1]
     lean = (MAIN / "proof/lean-toolchain").read_text().strip().replace("/", "--").replace(":", "---")
     threads = str(len(os.sched_getaffinity(0)))
     scope = [
-        "systemd-run", "--user", "--scope", "--quiet", "-p", "CPUWeight=100",
-        "-p", "MemoryMax=" + os.environ.get("WF_DIRECT_MEMORY", "16G"), "-p", "MemorySwapMax=0",
+        "systemd-run", "--user", "--scope", "--quiet", "-p", "CPUWeight=20" if reach else "CPUWeight=100",
+        "-p", f"MemoryMax={REACH_MEMORY if reach else RUN_MEMORY}G", "-p", "MemorySwapMax=0",
+        # Keep the reporter alive after the kernel kills a compiler process.
+        "-p", "OOMPolicy=continue",
         "-p", "TasksMax=" + os.environ.get("WF_DIRECT_TASKS", "1024"),
     ]
     if static:
-        scope += ["-p", "Delegate=yes", sys.executable, "-I", Path(__file__).resolve(),
-                  "_scope", str(main_fd), tree.parent]
+        scope += ["-p", "Delegate=yes"]
+    scope += [sys.executable, "-I", Path(__file__).resolve(), "_scope", str(main_fd),
+              tree.parent if static else "-"]
     return scope + [
         "setpriv", "--no-new-privs", "bwrap", "--unshare-all", "--unshare-user",
         "--disable-userns", "--new-session", "--die-with-parent", "--clearenv",
@@ -237,28 +252,35 @@ def sandbox(repo, tree, main_fd, static):
     ]
 
 
-def run(q, repo, work):
+def run(q, repo, work, reach=False):
     validate(q)
     work.mkdir(parents=True, exist_ok=True)
-    saved = work / q["call"]
+    saved = work / (("reach-" if reach else "") + q["call"])
     if saved.exists():
         return tuple(json.loads(saved.read_text()))
     passed = work / "proof"
-    q["since"] = passed.read_text() if passed.exists() else q["base"]
+    q = dict(q, reach=reach)
     # Allow for saving and printing the document before the five-second
     # margin. Under memory pressure even a small write can take a second.
-    limit = min(LIMIT, int(os.environ.get("WF_DIRECT_LIMIT", LIMIT)))
-    q["deadline"] = START + limit - 5 - min(1.5, limit / 100)
     try:
+        if reach and (q["checks"] or q["tests"]):
+            raise ValueError("reach takes no names")
+        q["since"] = passed.read_text() if not reach and passed.exists() else q["base"]
+        limit = REACH_LIMIT if reach else LIMIT
+        limit = min(limit, int(os.environ.get("WF_DIRECT_LIMIT", limit)))
+        q["deadline"] = START + limit - 5 - min(1.5, limit / 100)
         root = build(q, repo, work)
+        count = root.find("./properties/property[@name='wf.deferred']")
+        value = count.get("value", "") if count is not None else ""
+        if root.tag != "testsuites" or not re.fullmatch("[0-9]+", value):
+            raise ValueError("invalid sandbox result")
+        reply = document(int(value), q)
+        reply.extend(root.findall("testsuite"))
     except Exception as exc:
-        root = document()
-        error(root, "direct", str(exc))
-    properties = root.find("properties")
-    ET.SubElement(properties, "property", name="wf.call", value=q["call"])
-    ET.SubElement(properties, "property", name="wf.commit", value=q["commit"])
-    result = int(failed(root)), xml(root)
-    proof = root.find("./testsuite[@name='checks']/testcase[@name='proof']")
+        reply = document(request=q)
+        error(reply, "direct", str(exc))
+    result = int(failed(reply)), xml(reply)
+    proof = reply.find("./testsuite[@name='checks']/testcase[@name='proof']")
     if proof is not None and not failed(proof):
         atomic(passed, q["commit"])
     atomic(saved, json.dumps(result))
@@ -280,7 +302,7 @@ def build(q, repo, work):
             new.rename(tree)
         fd = os.open(MAIN, os.O_DIRECTORY)
         fcntl.flock(fd, fcntl.LOCK_SH)
-        args = sandbox(repo, tree, fd, "static" in q["checks"])
+        args = sandbox(repo, tree, fd, q["reach"] or "static" in q["checks"], q["reach"])
     try:
         proc = subprocess.Popen(args, pass_fds=(fd,), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE, text=True, errors="replace")
@@ -436,7 +458,38 @@ def proof(q, state):
     return output
 
 
-def group(name, q):
+def reach_checks(base):
+    # gate-matrix reads the Makefile inventory and change-scope.sh, including
+    # the rule that an unmapped dependency needs every group.
+    matrix = command(["sh", ".github/gate-matrix.sh", '["ubuntu-24.04"]', "--changed", base])
+    selected = next(line[9:] for line in matrix.splitlines() if line.startswith("selected="))
+    groups = json.loads(selected)
+    if "static" not in groups:
+        raise ValueError("gate selection omitted static")
+    # The other comparison is the scope job of proof.yml.
+    paths = ["spec/kernel-spec.md", "spec/kernel-appendix.md", "proof", "tests/conformance",
+             "tests/programs/bound_context_block_end.wf", "tests/programs/heap_run.wf",
+             ".github/workflows/proof.yml", ".github/proof-check.sh", ".github/proof-sources.pl",
+             ".github/proof-join.sh", ".github/proof-cache.pl", ".github/proof-cache-modules.lean",
+             ".github/test-proof-cache.sh"]
+    if git("diff", "--name-only", "--no-renames", "-z", base, "HEAD", "--", *paths):
+        groups.append("proof")
+    return groups
+
+
+def full_proof():
+    print("proof/.lake full build", file=sys.stderr, flush=True)
+    if Path("proof/lean-toolchain").read_bytes() != Path("/main/proof/lean-toolchain").read_bytes():
+        raise ValueError("proof/lean-toolchain differs from the installed Lean")
+    record = "/tmp/proof.budget"
+    env = dict(os.environ, WHITEFOOT_CHECK_LOCK_DIR="/tmp/proof.lock",
+               WHITEFOOT_TIME_BUDGET_RECORD=record, WHITEFOOT_PROOF_CACHE="restored")
+    log = command(["bash", ".github/proof-check.sh", "/tmp/proof-logs"], env=env)
+    command([*RUN, "--budget-verdict", record])
+    return "\n".join(line for line in log.splitlines() if line.startswith(("== END ", "proof-check:")))
+
+
+def group(name, q, units):
     print("make check-group GROUP=" + name, file=sys.stderr, flush=True)
     if name == "static":
         main = Path("/main/.wf-revision").read_text()
@@ -449,11 +502,30 @@ def group(name, q):
     record = f"/tmp/{name}.budget"
     env = dict(os.environ, WHITEFOOT_CHECK_LOCK_DIR=f"/tmp/{name}.lock",
                WHITEFOOT_TIME_BUDGET_RECORD=record, REVIEW_BASE=q["base"],
-               DESIGN_REVIEW_BASE=q["base"], WHITEFOOT_PARALLEL_STATIC="1",
+               DESIGN_REVIEW_BASE=q["base"], WHITEFOOT_PARALLEL_STATIC="1", WHITEFOOT_PARALLEL_INVARIANTS="1",
                GITHUB_ACTIONS="true", PATH="/tools:" + os.environ["PATH"])
-    log = command(["make", "check-group", "GROUP=" + name], env=env)
+    if name in ("unit", "corpus"):
+        env["CARGO_PROFILE_GATE_LTO"] = "off"
+    try:
+        log = command(["make", "check-group", "GROUP=" + name], env=env)
+    except RuntimeError as exc:
+        if name in ("unit", "corpus"):
+            units[name] = compiler_results(name, str(exc), "failure")
+        raise
+    if name in ("unit", "corpus"):
+        units[name] = compiler_results(name, log, "success")
     command([*RUN, "--budget-verdict", record])
     return "\n".join(line for line in log.splitlines() if line.startswith("== END "))
+
+
+def compiler_results(name, log, outcome):
+    # The gate records the tests in each binary as well as the group verdict.
+    reader = runpy.run_path(str(HELPERS / "junit.py"))
+    with tempfile.NamedTemporaryFile(mode="w") as out:
+        out.write(log)
+        out.flush()
+        suites = reader["job_results"](name, [Path(out.name)], False, [(outcome, name)], name)
+    return [ET.fromstring(s) for s in suites]
 
 
 def test_sources(selection):
@@ -549,37 +621,69 @@ def tests(q, tmp=Path("/tmp/tests"), state=None):
     return result
 
 
-def compiling(state):
+def compiling(state, proc=Path("/proc")):
     names = set()
-    for path in Path("/proc").glob("[0-9]*/cmdline"):
+    stages = set()
+    for path in proc.glob("[0-9]*/cmdline"):
         try:
             args = path.read_bytes().decode(errors="replace").split("\0")
         except OSError:
             continue
+        if len(args) > 2 and args[1] == RUN[1]:
+            stages.add(args[2])
+        if "/target/" in args[0]:
+            stages.add(args[0])
         names.update(a for a in args if a.endswith((".lean", ".rs", ".c", ".py", ".sh")))
-    return ", ".join(sorted(names)) or ", ".join(
+    lean = {name for name in names if name.endswith(".lean")}
+    return ", ".join(sorted(lean or names or stages)) or ", ".join(
         state[key] for key in ("building", "tests") if key in state) or "checkout"
+
+
+def lean_over_limit(limit, state, proc=Path("/proc")):
+    # VmHWM includes a peak between polls. Virtual size also includes Lean's
+    # large address reservations and is not a measure of memory in use.
+    largest = 0
+    for path in proc.glob("[0-9]*/status"):
+        try:
+            status = path.read_text(errors="replace")
+            if not status.startswith("Name:\tlean\n"):
+                continue
+            peak = re.search(r"^VmHWM:\s+(\d+)", status, re.M)
+            if peak and int(peak[1]) > largest:
+                args = path.with_name("cmdline").read_bytes().decode(errors="replace").split("\0")
+                # The header and axiom checks send Lean input on stdin.
+                sources = state.get("building")
+                file = next((s for s in args if s.endswith(".lean")), sources or " ".join(args).strip())
+                largest = int(peak[1])
+                if largest > limit * 1024**2:
+                    return f"Lean exceeded {limit} GiB while building {file} ({largest / 1024:.0f} MiB)"
+                if file:
+                    state["last_lean"] = file
+        except OSError:
+            continue  # The process ended.
 
 
 def inside(q):
     state = {}
     results = {}
+    units = {}
     requested = list(dict.fromkeys(q["checks"]))
 
     def finish(timeout=None):
-        root = document(state.get("deferred", 0))
+        root = document(state.get("deferred", 0), q)
         if requested:
             suite = ET.SubElement(root, "testsuite", name="checks")
             for name in requested:
                 duration, ok, log = results.get(name, (time.monotonic() - START, False, timeout))
                 case = ET.SubElement(suite, "testcase", name=name, time=f"{duration:.3f}")
                 ET.SubElement(case, "system-out" if ok else "failure").text = log
+                root.extend(units.get(name, ()))
         if q["tests"]:
             if None in results:
                 root.extend(results[None])
             else:
                 error(root, "tests", timeout)
-        if timeout and not failed(root):
+        if timeout and not any(node.text == timeout for node in root.iter()):
             error(root, "direct", timeout)
         print(xml(root), flush=True)
         # Exiting tears down the PID namespace, including any process that
@@ -592,14 +696,16 @@ def inside(q):
     signal.signal(signal.SIGALRM, alarm)
     signal.setitimer(signal.ITIMER_REAL, max(.01, q["deadline"] - time.monotonic() - 1))
     checkout(q)
+    if q["reach"]:
+        requested = reach_checks(q["base"])
 
     def check(name):
         began = time.monotonic()
         try:
             if name == "proof":
-                log = proof(q, state)
-            elif name in ("static", "runtime"):
-                log = group(name, q)
+                log = full_proof() if q["reach"] else proof(q, state)
+            elif name in ("static", "runtime") or q["reach"]:
+                log = group(name, q, units)
             elif name is None:
                 results[None] = tests(q, state=state)
                 return
@@ -617,39 +723,51 @@ def inside(q):
     jobs = [threading.Thread(target=check, args=(n,)) for n in requested + ([None] if q["tests"] else [])]
     for job in jobs:
         job.start()
+    limit = REACH_MEMORY if q["reach"] else RUN_MEMORY
     for job in jobs:
-        job.join()
+        while job.is_alive():
+            problem = lean_over_limit(min(LEAN_MEMORY, limit), state)
+            if problem:
+                finish(problem)
+            job.join(.1)
+            if re.search(r"^oom_kill [1-9]", Path("/memory.events").read_text(), re.M):
+                where = state.get("last_lean") or compiling(state)
+                finish(f"Linux killed a process in the {limit} GiB build. Last seen building {where}")
     finish()
 
 
-def main():
+def main(request):
     if sys.argv[0] == "/tools/systemd-run":
         nested_scope(sys.argv[1:])
     if sys.argv[1:2] == ["_scope"]:
-        return static_scope(sys.argv[2], sys.argv[3], sys.argv[4:])
+        return enter_scope(sys.argv[2], sys.argv[3], sys.argv[4:])
     if sys.argv[1:2] == ["main"]:
         promote(*sys.argv[2:])
         return 0
     q = json.loads(sys.stdin.buffer.readline())
+    if not isinstance(q, dict):
+        raise ValueError("expected a request object")
+    request.update(q)
     if sys.argv[1:] == ["_inside"]:
         inside(q)
     repo, work, prefix = location(q)
     if sys.argv[1:] == ["remove"]:
         remove(repo, work, prefix)
         return 0
-    if sys.argv[1:] != ["run"]:
-        raise ValueError("expected run, remove or main REVISION DIRECTORY")
+    if sys.argv[1:] not in (["run"], ["reach"]):
+        raise ValueError("expected run, reach, remove or main REVISION DIRECTORY")
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-    status, result = run(q, repo, work)
+    status, result = run(q, repo, work, sys.argv[1] == "reach")
     print(result)
     return status
 
 
 if __name__ == "__main__":
+    request = {}
     try:
-        sys.exit(main())
+        sys.exit(main(request))
     except Exception as exc:
-        root = document()
+        root = document(request=request)
         error(root, "direct", str(exc))
         print(xml(root))
         sys.exit(1)
