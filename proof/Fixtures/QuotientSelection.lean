@@ -1,5 +1,6 @@
 import Fixtures.Interface
 import Whitefoot.LaunchSteps
+import Whitefoot.OpMeaning
 
 /-! # A quotient instance needs the original range [DER-1] -/
 
@@ -48,5 +49,30 @@ example {src : Source} {s : State (siteStateSetting src)} {p q : SitePlace}
   intro r used o t selected
   exact ⟨QuotientProof.selected_model selected published model,
     QuotientProof.selected_sources selected (reads r used)⟩
+
+end QuotientSelection
+
+namespace QuotientSelection
+open Kernel
+
+/-- The checked publication needs the actual payload, even when both
+operands are literals. -/
+example {ρ : RelSetting} {fr : RelFrame ρ} {inv : Inventory} {ctx : List Bound}
+    {lay : Layouts} {env : FactEnv} {z : Owned} {occ : Occurrence} {c : RangeClause}
+    (table : ResultFact.Holds inv ctx lay (.onOk (.family fun j =>
+      .whenG (rLe (.sub (tOpd 0) (.mul (tK ((j : Int) + 1)) (tOpd 1))) (tK (-1)))
+        (.plain (rLe tR (tK j))))) env)
+    (route : (List.lookup "r" env).map (·.1) = some (okValue z))
+    (a : evalVal ρ fr (tK 7) = evalVal _ (factFrame inv ctx lay (okEnv env z)) (tOpd 0))
+    (b : evalVal ρ fr (tK 2) = evalVal _ (factFrame inv ctx lay (okEnv env z)) (tOpd 1))
+    (q : evalVal ρ fr (.payload (.name "q") "Ok" "value") =
+      evalVal _ (factFrame inv ctx lay (okEnv env z)) tR)
+    (published : (Stated.range c, some ("q", "Ok")) ∈ resultClauses occ "q" [tK 7, tK 2]
+      [] false (.onOk (.family fun j =>
+        .whenG (rLe (.sub (tOpd 0) (.mul (tK ((j : Int) + 1)) (tOpd 1))) (tK (-1)))
+          (.plain (rLe tR (tK j)))))) :
+    holdsRange ρ fr c :=
+  QuotientProof.checked_publication table route (.literal ..) (.literal ..) (by decide)
+    a b q published
 
 end QuotientSelection
