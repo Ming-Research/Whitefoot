@@ -308,7 +308,8 @@ theorem kept_witness (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev T
   | succ k ih =>
     intro le t ht
     have total := RowShares.event_accesses_le (d := d.toInput) split
-    obtain ⟨x, hx⟩ := d.toRowRun.access_at ((d.captures pre).accesses + k) (by omega)
+    obtain ⟨x, hx⟩ := d.toRowRun.access_at ((d.captures pre).accesses + k)
+      (Nat.lt_of_lt_of_le (Nat.add_lt_add_left le _) total)
     have atX : d.snapshot ((d.captures pre).accesses + k) = some x.before := by
       rw [← hx]
       exact x.path.storeBefore
@@ -316,7 +317,7 @@ theorem kept_witness (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev T
     rw [hx] at next
     rw [← Nat.add_assoc] at ht
     obtain rfl : t = x.after := Option.some.inj (ht.symm.trans next)
-    have prev := ih (by omega) x.before atX
+    have prev := ih (Nat.le_of_succ_le le) x.before atX
     by_cases read : x.access.kind = .read
     · rw [x.advance.read_store read]
       exact prev

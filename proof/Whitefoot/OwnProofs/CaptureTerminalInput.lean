@@ -21,7 +21,7 @@ private theorem converted [DecidableEq Ty] (xs : List (Holder Ty)) {rb : List St
   obtain ⟨u, _, rfl⟩ := List.mem_map.mp hg
   rw [Holder.atHeader_name] at eq
   unfold Holder.atHeader
-  rw [if_pos (List.contains_iff_mem.mpr (eq.symm ▸ reb : u.name ∈ rb))]
+  rw [ite_eq_left (List.contains_iff_mem.mpr (eq.symm ▸ reb : u.name ∈ rb))]
   intro l hl hi
   obtain ⟨w, _, rfl⟩ := List.mem_map.mp (List.mem_eraseDups.mp hl)
   have mem : i ∈ (headerSteps j u.name w.known.root [] w.known.steps).flatMap StepR.syms := by
