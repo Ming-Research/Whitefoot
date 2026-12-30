@@ -30,11 +30,24 @@ theorem table_rebind (root : RootEntry σ.toRelSetting → Root)
       | owned | range => simp [storeOperand, h]
       | ref p ks =>
         have eq := held e List.mem_cons_self p (by simp [h, heldPlaces])
-        cases refers : σ.referent e.ty <;> simp [storeOperand, h, refers, ownedAt, eq]
+        have read : ownedAt s p = ownedAt t p := by
+          unfold ownedAt
+          rw [eq]
+        cases refers : σ.referent e.ty with
+        | none => simp [storeOperand, h, refers]
+        | some ty => simp [storeOperand, h, refers, read]
     constructor
     · unfold windowPlaces at places ⊢
       simp only [List.map_cons, List.filterMap_cons, places]
     · rw [List.map_cons, List.mapM_cons, List.mapM_cons, first, operands]
+
+theorem window_held {p : Place} (mem : p ∈ windowPlaces params) :
+    ∃ e ∈ params, p ∈ heldPlaces e.held := by
+  obtain ⟨e, he, found⟩ := List.mem_filterMap.mp mem
+  refine ⟨e, he, ?_⟩
+  cases h : e.held <;> simp [h] at found
+  subst p
+  simp [heldPlaces]
 
 theorem table_entry_stores {R : Reader} {src : SourceProgram} {env : Env}
     {start : EntryStart} {received : start.Formed} {next : Machine SourcePt}
