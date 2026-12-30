@@ -209,3 +209,41 @@ example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
   indexedHit L batch lookup cell covered
 
 end Probe.MemberOldValue
+
+namespace Probe.MemberOldValue
+open Kernel Kernel.CallProof Kernel.MemberEntry
+
+variable {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st child : Strand SourcePt} {g f : Frame SourcePt} {es : Entries}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+    (L : MemberLaunch code env ms p j st g es cs q y k)
+    (batch : SourceBatch code (ms j) (ms (j+1)) st g es cs q)
+    (lookup : (ms (j+1)).strand? y = some child)
+    {site : SourceSite} (atSite : code.code.siteAt g.point = some site)
+    {i : Nat} {x : SiteCell}
+    (listed : (site.cells code.code.base.params code.code.base.source)[i]? = some x)
+
+include L batch lookup atSite listed
+
+/-- Supply the cell and hit required by firstSavedRead from the same source index. -/
+example {identity : Owned} {combine : Owned → Owned → Owned}
+    (family : x.family = .op identity combine) :
+    let dest := Place.binding (homeIn g.point.inside g.act x.root) x.root
+    cs[i]? = some ⟨dest,.op identity combine,none⟩ ∧
+    (newCopies cs (y,0)).find? (fun (c, _) => c.covers dest) =
+      some ((dest : CellPlaces),copyPlace (y,0) i) ∧
+    child.reached dest = copyPlace (y,0) i := by
+  rw [← family]
+  exact sourceCopy L batch lookup atSite listed
+
+/-- A marking source cell needs neither a supplied hit nor a displaced value. -/
+example (top : child.frames = [f]) {v : Owned} (how : x.how = .mark v)
+    {next : Row SourcePt} {s : Store} {events : List RowEvent}
+    (path : RowPrefix child.reach (Code.rowAt code f.point f.act) (ms (j+1)).store
+      (.write (Place.binding (homeIn g.point.inside g.act x.root) x.root) (.owned v) next) s events) :
+    (ms (j+1)).store.get? (copyPlace (y,0) i) = none ∧
+    ({kind := .write, place := copyPlace (y,0) i} : Access).defined s child.reach.writeHolding = true ∧
+    s.takesAt (copyPlace (y,0) i) v = true :=
+  sourceMark L batch lookup atSite listed top how path
+
+end Probe.MemberOldValue
