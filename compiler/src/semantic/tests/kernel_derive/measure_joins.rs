@@ -253,3 +253,22 @@ fn a_page_count_after_a_storage_row_is_not_the_length_it_leaves() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+/// The same inputs as the Lean source reader. With add true an element
+/// grows from one to two. The last input instead measures the range itself,
+/// whose length is two on either arm. Neither admits the stronger bound.
+#[test]
+fn joined_element_lengths_respect_the_growing_arm() {
+    let cases = include_str!("../../../../../proof/Fixtures/JoinMeasures.txt");
+    for (index, source) in cases.split("---\n").enumerate() {
+        let stronger = source.replace("<= 2_u64;", "<= 1_u64;");
+        assert_ne!(source, stronger);
+        let upper = outcome(source, "bound");
+        let false_bound = outcome(&stronger, "bound");
+        eprintln!("join {index} upper {upper:?}, stronger {false_bound:?}");
+        assert_ne!(false_bound, Outcome::Proved, "{stronger}");
+        if index == 0 || index == 6 {
+            assert_eq!(upper, Outcome::Proved, "{source}");
+        }
+    }
+}

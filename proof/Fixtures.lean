@@ -358,6 +358,7 @@ import Fixtures.HeaderInputsTesting
 import Fixtures.HeaderInputsCorners
 import Fixtures.ReferenceContent
 import Fixtures.JoinPartBounds
+import Fixtures.JoinMeasures
 import Fixtures.StateComposition
 import Fixtures.StateVisits
 import Fixtures.JoinRunLengths
