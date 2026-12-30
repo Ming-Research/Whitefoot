@@ -426,6 +426,23 @@ private theorem listed_spent (h : DescribePremises w permits src env start recei
     obtain rfl := List.mem_singleton.1 mem
     exact id
 
+/-- Compare a held operand at the point of its leave. The reference
+records and the exclusion of the temporary must use the same trace. -/
+theorem spent_history_left {σ : StateSetting} {first current : State σ}
+    {b : ArrivalAt σ} {act : ActId} {t : History} {x : String}
+    (before : RootsFrom first current) (bound : RefsLast first act t b)
+    (valid : ∀ root, σ.refValid b.history root = refValid t root)
+    (loc : b.place x = some (Place.binding act x)) (off : Unselected t (.binding act x)) :
+    historyLeft current b b x = true := by
+  refine history_left_at_return fun y mem _ p atPlace v get ref ok q sel => ?_
+  obtain ⟨y', prev, eq⟩ := before y mem
+  rw [← eq] at atPlace
+  obtain ⟨rfl, recordedAt⟩ := bound y' prev p atPlace v get ref
+  rw [valid] at ok
+  obtain ⟨j, isLast⟩ := recordedAt ok
+  rw [ArrivalAt.leaving, loc]
+  exact fun hit => off _ j _ _ isLast ok q sel (List.mem_singleton.1 hit)
+
 /-- A listed operation delivers into the reserved slot without changing
 the other roots. The remaining history obligation concerns only the
 operands actually consumed by the rewritten item. -/
@@ -497,14 +514,7 @@ theorem operation_list_receives (h : DescribePremises w permits src env start re
           some (Place.binding f.readAct (binderName z g.point.pos)) := by
         rw [place, ← row.own]
         exact reading_place (binder_own _ _)
-      refine history_left_at_return fun y mem _ p atPlace v get ref ok q sel => ?_
-      obtain ⟨y', prev, eq⟩ := before y mem
-      rw [← eq] at atPlace
-      obtain ⟨rfl, recordedAt⟩ := bound y' prev p atPlace v get ref
-      rw [valid] at ok
-      obtain ⟨j, isLast⟩ := recordedAt ok
-      rw [ArrivalAt.leaving, loc]
-      exact fun hit => off _ j _ _ isLast ok q sel (List.mem_singleton.1 hit)) follow
+      exact spent_history_left before bound valid loc off) follow
   refine ⟨b, out, m.view, [], taken, ⟨rfl, rfl, rfl, fun _ _ _ _ => rfl⟩, moment, ?_,
     fun _ _ _ _ mem => absurd mem List.not_mem_nil⟩
   rw [none]

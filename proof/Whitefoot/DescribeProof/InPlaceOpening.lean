@@ -1,3 +1,6 @@
+import Whitefoot.DescribeProof.Forms.ObjectEnd
+import Whitefoot.DescribeProof.Forms.ResumedForms
+import Whitefoot.DescribeProof.RootTypes.Rowed
 import Whitefoot.DescribeProof.Forms.TakingLanding
 import Whitefoot.DescribeProof.InPlaceBinding
 import Whitefoot.DescribeProof.InPlaceMatch
@@ -163,6 +166,53 @@ theorem ordinary_opening {R : Reader} {src : SourceProgram}
       kind kids decl inside moved ordinary others
   | returned kind _ => exact (notReturn kind).elim
 
+/-- A rewritten let keeps the form of its source. Recover the original
+expression before using the holding row's names. -/
+theorem second_operation_kids {R : Reader} {src : SourceProgram}
+    {fn : SourceFn} {pos : SPos} {s0 e : Tree} {move : PartMove}
+    (reads : R.Reads src) (mem : fn ∈ (R.source src).fns) (stands : stmtAt fn.body pos = some s0)
+    (moved : partMove? (scopeAt fn pos) s0.stmt = some move)
+    (called : RowCall move.stmt e) (form : move.stmt.prod = "let_stmt" → formOf move.stmt = none) :
+    ∃ x, RowKids x s0.stmt := by
+  have prod := Formed.partMove_prod moved
+  refine moved_row_kids (grown_at reads mem stands) ?_ moved
+    (fun ret => ObjectRows.call_exprs called (prod.trans ret))
+  intro kind
+  have root := RootTypes.root_of (RootTypes.stmt_derived reads mem stands)
+  obtain ⟨g, shape, prods, same⟩ := let_moved root moved kind
+  have plain := form (prod.trans kind)
+  rw [shape, form_moved prods same] at plain
+  have whole : s0.stmt = .node "let_stmt" s0.stmt.kids := by
+    obtain ⟨_, eq⟩ := RootTypes.node_of kind (by decide)
+    rw [eq] <;> rfl
+  rw [← whole] at plain
+  exact plain
+
+/-- Keep the operation's events separate from the remaining statement
+events until the branch has identified its actual suffix. -/
+def SecondSpent (made : Machine SourcePt) (s : StrandId) (g : Frame SourcePt)
+    (move : PartMove) (own : List RowEvent) : Prop :=
+  ∀ name ∈ move.names g.point.pos, ∀ suffix : List RowEvent, (∀ ev ∈ suffix, ¬ Binds ev) →
+    Unselected (made.emit s ((own ++ suffix).map RowEvent.toEvKind)).trace (.binding g.readAct name.2)
+
+/-- A quiet end of control preserves the exclusion established by the
+operand walk. Compare the roots still present when this binding leaves. -/
+theorem SecondSpent.history {R : Reader} {src : SourceProgram}
+    {made next : Machine SourcePt} {earlier : List (Machine SourcePt)} {s : StrandId}
+    {g : Frame SourcePt} {move : PartMove} {own suffix : List RowEvent}
+    {first current : State (R.setting src)} {b : ArrivalAt (R.setting src)}
+    (spent : SecondSpent made s g move own) (quiet : ∀ ev ∈ suffix, ¬ Binds ev)
+    (ends : EndsQuiet made next s (own ++ suffix))
+    (before : RootsFrom first current) (bound : RefsLast first g.readAct next.trace b)
+    (valid : ∀ root, (R.setting src).refValid b.history root = refValid next.trace root)
+    (place : b.place = (R.reading src made earlier s g).place)
+    {name : String × String} (member : name ∈ move.names g.point.pos) :
+    historyLeft current b b name.2 = true := by
+  refine spent_history_left before bound valid ?_ (ends.unselected (spent name member suffix quiet))
+  obtain ⟨⟨z, _⟩, _, rfl⟩ := List.mem_map.1 member
+  rw [place]
+  exact reading_place (binder_own z g.point.pos)
+
 /-- Keep the exact operation and reading for the remaining return and
 held-operand routes. Successful propagation uses the decoded payload. -/
 theorem continuing_routes {R : Reader} {src : SourceProgram}
@@ -196,7 +246,9 @@ theorem continuing_routes {R : Reader} {src : SourceProgram}
          (R.setting src).typed r dc.decl.resultTy = true ∧
          (stmt.prod = "let_stmt" → formOf stmt = none) ∧
          ((g.point.phase = afterPartMove ∧ ∃ move, partMove? (scopeAt fn g.point.pos) s0.stmt = some move ∧
-             stmt = move.stmt ∧ (none, move) ∈ heldRows (R.params src) (R.source src) fn g.point.pos) ∨
+             stmt = move.stmt ∧ (none, move) ∈ heldRows (R.params src) (R.source src) fn g.point.pos ∧
+             (∃ x, RowKids x s0.stmt) ∧
+             SecondSpent made s g move own) ∨
           (g.point.phase = 0 ∧ partMove? (scopeAt fn g.point.pos) s0.stmt = none ∧ stmt = s0.stmt ∧
             ((stmt.prod = "return_stmt" ∧ stmt.kids.filter (·.prod == "expr") = [e]) ∨
              (stmt.prod = "let_stmt" ∧ propagated? stmt = some e ∧
@@ -232,7 +284,13 @@ theorem continuing_routes {R : Reader} {src : SourceProgram}
           others writes phase kind (form kind) passed moved decl inside op typed decoded ordinary passes)
       · exact .inr ⟨ordinary, _, _, _, _, _, _, _, _, _, _, point, called, item, decl, inside, op, typed, form,
           .inr ⟨phase, moved, rfl, .inr ⟨kind, passed, _, decoded⟩⟩⟩
-  · exact .inr ⟨ordinary, _, _, _, _, _, _, _, _, _, _, point, called, item, decl, inside, op, typed, form,
-      .inl second⟩
+  · obtain ⟨phase, move, moved, rfl, held⟩ := second
+    obtain ⟨x, kids⟩ := second_operation_kids h.reads here.mem here.stands moved called form
+    refine .inr ⟨ordinary, _, _, _, _, _, _, _, _, _, _, point, called, item, decl, inside, op, typed, form,
+      .inl ⟨phase, move, moved, rfl, held, ⟨x, kids⟩, ?_⟩⟩
+    intro name member suffix quiet
+    have recording := ExitHistory.recording (h.runsAt free (newest_reached (soFar_before so row.before).execution)).source
+    exact second_operation_spent h here (by rw [phase]; exact RootTypes.second_unstaged _ _ _ _)
+      op moved kids member recording quiet
 
 end Kernel.DescribeProof.InPlaceCalls
