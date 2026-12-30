@@ -115,7 +115,8 @@ def written : Machine Nat :=
 
 theorem writeback {n : Machine Nat} (run : reduceCell written [] {} [childAct] marked = .ok n) :
     written.store.put target (some (value 7)) = some n.store := by
-  rcases Kernel.CellWriteValues.reduced (T := fun _ v => v = .int 64 false 7) rfl run with
+  rcases Kernel.CellWriteValues.reduced (x := marked)
+      (T := fun _ v => v = .int 64 false 7) (by rfl) run with
     ⟨_, absent, _⟩ | ⟨v, rfl, put⟩
   · change true = false at absent
     cases absent
@@ -153,6 +154,11 @@ private theorem remaining {row : Row Nat} {s : Store} {es : List RowEvent}
     | put tail => cases move; exact tail
 
 def seven (v : Owned) : Prop := v = .int 64 false 7
+
+theorem markClassified :
+    Kernel.CellWriteValues.Classifies {} markTail initial target marked.family seven :=
+  Kernel.CellWriteValues.classifyMark (ctl := .goto 0) (v := .int 64 false 7)
+    (final := after 7) (events := [record]) rfl directMark.1 directMark.2
 
 theorem markSteps : Kernel.CellWriteValues.Classifies {} markTwice initial target marked.family seven := by
   intro row s prior a added next t path move _ _
@@ -208,7 +214,11 @@ def readOther : Row Held := .read other fun h => .finish (.goto h)
 
 theorem actualOperand :
     execRow {} readOther operandStore [] =
-      .ok operandStore [Varied.accessAt .read other] (.goto (.owned (.int 8 false 1))) := rfl
+      .ok operandStore [Varied.accessAt .read other] (.goto (.owned (.int 8 false 1))) := by
+  refine (Varied.read_part (r := {}) (x := other) (p := other) (s := operandStore)
+    (v := .int 8 false 1) rfl (by decide) (by decide)
+    (fun h => .finish (.goto h)) []).trans ?_
+  rfl
 
 theorem equalMaximum :
     Probe.ElementCells.most (.int 8 false 7) (.int 8 false 1) =

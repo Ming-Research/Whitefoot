@@ -47,7 +47,7 @@ theorem advance (old : LegalAt x z m.store)
     (ed : Edits (fun p w => WrittenAt (stepEvents m n) p w ∧
       (p = x.copy (z, 0) → ∃ v, w = some (.owned v) ∧ sourceDomain x v))
       (x.copy (z, 0)).root m.store n.store) :
-    LegalAt x z n.store ∧ (¬ Written (stepEvents m n) (x.copy (z, 0)) →
+    LegalAt x z n.store ∧ (¬ FrameStep.Written (stepEvents m n) (x.copy (z, 0)) →
       n.store.get? (x.copy (z, 0)) = m.store.get? (x.copy (z, 0))) := by
   constructor
   · have result := CellWriteValues.kept (q := x.copy (z, 0)) (T := sourceDomain x) ed (by
@@ -109,7 +109,7 @@ theorem transfer {y : StrandId} {st : Strand SourcePt} {f : Frame SourcePt}
     Edits (fun p w => WrittenAt (stepEvents m n) p w ∧
       (p = x.copy (z, 0) → ∃ v, w = some (.owned v) ∧ sourceDomain x v))
       (x.copy (z, 0)).root m.store n.store ∧
-    LegalAt x z n.store ∧ (¬ Written (stepEvents m n) (x.copy (z, 0)) →
+    LegalAt x z n.store ∧ (¬ FrameStep.Written (stepEvents m n) (x.copy (z, 0)) →
       n.store.get? (x.copy (z, 0)) = m.store.get? (x.copy (z, 0))) := by
   obtain ⟨_, row⟩ := occ.2.2.2.2.2.1
   have law := SourceDomains.lawful (c := c) row part
@@ -175,7 +175,7 @@ theorem interval {Q T : Type} [DecidableEq T] {J : Judges Q}
           (ms t).store.get? (q.copy (z, 0))) ∨
        (Lineage.Active (ms t) z ∧ ActiveEdits x z (ms t) (ms (t+1))))) :
     ∀ u, j < u → u ≤ stop → LegalAt x z (ms u).store ∧
-      ((∀ t, j < t → t < u → ¬ Written (stepEvents (ms t) (ms (t+1))) (x.copy (z, 0))) →
+      ((∀ t, j < t → t < u → ¬ FrameStep.Written (stepEvents (ms t) (ms (t+1))) (x.copy (z, 0))) →
         (ms u).store.get? (x.copy (z, 0)) = x.family.initialCopy) := by
   obtain ⟨b, occ, child, first, _, _, listed⟩ := launch.occurs run (Nat.lt_of_lt_of_le begun within)
     (Nat.le_refl p)
@@ -194,7 +194,7 @@ theorem interval {Q T : Type} [DecidableEq T] {J : Judges Q}
       have lt : t < stop := le
       have prev := ih t (Nat.lt_succ_self t) jt (Nat.le_of_lt lt)
       have quiet : (∀ i, j < i → i < t + 1 →
-          ¬ Written (stepEvents (ms i) (ms (i+1))) (x.copy (z, 0))) →
+          ¬ FrameStep.Written (stepEvents (ms i) (ms (i+1))) (x.copy (z, 0))) →
           (ms t).store.get? (x.copy (z, 0)) = x.family.initialCopy :=
         fun h => prev.2 fun i ji it => h i ji (Nat.lt_succ_of_lt it)
       rcases turn t jt lt (fun i ji it =>

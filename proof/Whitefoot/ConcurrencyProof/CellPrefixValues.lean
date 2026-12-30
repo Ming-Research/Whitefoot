@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Forms.Holding
 import Whitefoot.ConcurrencyProof.CellTransfer
 
 /-! # Type each edit using only the earlier instructions [PAR-4]
@@ -45,6 +46,90 @@ def Classifies (r : StrandReach) (start : Row P) (initial : Store)
     RowAdvance r row s a added next t → a.writes = true → a.place.overlaps q = true →
     a.place = q ∧ a.kind ≠ .consume ∧
       ∀ w, Installs row s a w → Supplied F T (s.get? q) w
+
+private theorem prefixLookup (path : RowPrefix r start initial row s acc)
+    (quiet : ∀ a ∈ RowEvent.accesses acc, a.writes = true → a.place.overlaps q = false) :
+    s.get? q = initial.get? q := by
+  induction path with
+  | entry => rfl
+  | @step row s acc a added next t prior move ih =>
+    rw [RowEvent.accesses_append, move.one_access] at quiet
+    have before := ih fun b hb => quiet b (List.mem_append_left _ hb)
+    rcases effect move with rfl | ⟨_, _, put, write, _⟩
+    · exact before
+    exact (get?_put_apart put (quiet a (by simp) write)).trans before
+
+private theorem installedPut {a : Access} {added : List RowEvent} {next : Row P} {t : Store}
+    (move : RowAdvance r row s a added next t) (inst : Installs row s a w) :
+    s.put a.place w = some t ∧ (w = none → a.kind = .consume) := by
+  cases move with
+  | read => cases inst
+  | consume ha _ _ put =>
+    change w = none at inst
+    exact ⟨by rwa [inst], fun _ => by rw [ha]⟩
+  | @write _ v _ _ _ _ _ _ put =>
+    change w = some v at inst
+    subst w
+    exact ⟨put, nofun⟩
+  | claim _ _ get update put =>
+    obtain ⟨_, v, old, supplied, rfl⟩ := inst
+    cases get.symm.trans old
+    rw [← update, supplied] at put
+    exact ⟨put, nofun⟩
+
+/-- A successful row fixes every earlier instruction. Locate the final
+write by its event index before using the initial value as its operand. -/
+theorem classifyFinal (run : execRow r start initial [] = .ok final events ctl)
+    (last : CellDelivery.FinalWrite q events)
+    (supply : ∀ i w, At r start initial final events ctl i q w →
+      Supplied F T (initial.get? q) w) :
+    Classifies r start initial q F T := by
+  intro row s acc a added next t path move write hit
+  have tail := (FormsProof.prefix_runs (RowPrefix.step path move)).symm.trans run
+  have mem := ReplayRows.mem_of_run (x := a) tail (by rw [move.one_access]; simp)
+  obtain ⟨place, kind⟩ := last.exact a mem write hit
+  refine ⟨place, kind, ?_⟩
+  intro w inst
+  obtain ⟨put, clear⟩ := installedPut move inst
+  rw [place] at put
+  have edit : At r start initial final events ctl acc.length q w :=
+    ⟨row, s, acc, a, added, next, t, path, rfl, move, tail, place, inst, put, write, clear⟩
+  obtain ⟨prior, log, quiet⟩ := last
+  obtain ⟨more, eq⟩ := own_execRow_extends _ _ _ _ _ _ _ tail
+  obtain ⟨v, rest, first⟩ := move.starts
+  have lower : prior.length ≤ acc.length := by
+    apply Nat.le_of_not_gt
+    intro early
+    have seen : events[acc.length]? = some (.access a v) := by
+      rw [eq, first, List.append_assoc]
+      simp
+    rw [log, List.getElem?_append_left early] at seen
+    cases (quiet a (List.mem_filterMap.mpr ⟨_, List.mem_of_getElem? seen, rfl⟩) write).symm.trans hit
+  rw [List.append_assoc] at eq
+  have size := congrArg List.length (eq.symm.trans log)
+  simp only [first, List.length_append, List.length_cons, List.length_nil] at size
+  have same := List.append_inj_left (eq.symm.trans log) (by omega)
+  rw [prefixLookup (q := q) path (by rw [same]; exact quiet)]
+  exact supply _ _ edit
+
+theorem classifyMark {v : Owned} (run : execRow r start initial [] = .ok final events ctl)
+    (last : CellDelivery.FinalWrite q events) (value : final.get? q = some (.owned v)) :
+    Classifies r start initial q (.mark v) T :=
+  classifyFinal run last fun _ _ edit => (last.installed edit).trans value
+
+theorem classifyOperation {left : Bool} {eval : List Owned → Except String Owned}
+    {E : Row Held} {old temp : Place} {u d identity : Owned} {op : Owned → Owned → Owned}
+    {mid saved : Store} {es : List RowEvent} {spelling : String}
+    (run : execRow r start initial [] = .ok final events ctl)
+    (delivery : CellDelivery.Delivery r initial final events left eval E old q temp
+      u d op T mid saved es)
+    (get : initial.get? q = some (.owned u)) (rule : Combines left eval op T)
+    (table : eval = tableOperation spelling []) :
+    Classifies r start initial q (.op identity op) T := by
+  apply classifyFinal run delivery.finalWrite
+  intro i w edit
+  rw [get, ← delivery.unchanged]
+  exact suppliedAtEdit delivery edit rule table
 
 theorem suppliedValue {old : Option Held} (law : F.Lawful T)
     (mark : ∀ v, F = .mark v → T v) (held : F.Holds T old) (src : Supplied F T old w) :
@@ -146,6 +231,8 @@ theorem repeatedStep {C : Type} [Code C P] {c : C} {env : Env} {m n : Machine P}
   rw [store]
   exact repeatedEdits run log law mark first source
 
+#print axioms classifyMark
+#print axioms classifyOperation
 #print axioms suppliedAtEdit
 #print axioms repeatedStep
 #print axioms At.typed
