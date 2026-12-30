@@ -804,6 +804,40 @@ def ScopedRead.obligation (place : PlaceKind) (i : Nat) (r : ScopedRead) : Oblig
   | [] => .defined place i r.term
   | bs => .scopedDefined place i bs r.term
 
+/-- A definedness obligation and the use that needs its prefix. The
+obligation itself retains its clause number, version and binder scope.
+Only the caller of this traversal knows the parameter's declared type. -/
+structure ExitOccurrence where
+  obligation : Obligation
+  lengthPrefix : Option (String × Bool)
+
+namespace ExitOccurrence
+
+private def domain : Obligation → Option Term
+  | .defined _ _ t | .scopedDefined _ _ _ t => some t
+  | _ => none
+
+/-- In formation order a direct measure follows its dereference immediately.
+The dereference itself has a step, so filtering the reads by `hasStep`
+keeps it. Every later direct measure has its own such predecessor, even
+when it begins a new binder endpoint. A clause ends with its truth goal. -/
+def ofList : List Obligation → List ExitOccurrence
+  | [] => []
+  | o :: rest =>
+    let use : Option (String × Bool) := do
+      let root ← (domain o).bind Term.throughParameter?
+      let next ← (rest.head?.bind domain).bind Term.directLength?
+      guard (root == next)
+      pure root
+    ⟨o, use⟩ :: ofList rest
+
+theorem obligations (os : List Obligation) : (ofList os).map (·.obligation) = os := by
+  induction os with
+  | nil => rfl
+  | cons o os ih => exact congrArg (List.cons o) ih
+
+end ExitOccurrence
+
 -- spec REL-4 4c64d03e05a3b335
 /-- The obligations a list of clauses owes at a point, clause by clause in
 written order: the definedness of each read the clause owes, outside a range

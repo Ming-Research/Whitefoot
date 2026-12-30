@@ -7,6 +7,21 @@ namespace CapturedReturn
 
 open Kernel Fixture DeclaredPlaces StatementInstances ArrivalMoments SelectedReferences
 
+-- The two equal dereference prefixes serve different reads. Neither order
+-- may lend an element read the count's justification.
+private def purposes (a b : Term) : List (Option (String × Bool)) :=
+  let s := Stated.rel (.cmp .eq a b)
+  let os := s.owedSelections.map (ScopedRead.obligation .postcondition 0)
+  (ExitOccurrence.ofList os).map (·.lengthPrefix)
+
+private def countOfR := Term.measure (.deref (.name "r")) "len"
+private def firstOfR := Term.index (.deref (.name "r")) (.lit 64 false 0)
+
+#guard purposes countOfR firstOfR == [some ("r", false), none, none, none]
+#guard purposes firstOfR countOfR == [none, none, some ("r", false), none]
+#guard purposes (.entry countOfR) (.measure (.deref (.entry (.name "r"))) "len") ==
+  [some ("r", true), none, some ("r", true), none]
+
 def sourceText := program
   ("fn replace(r: &[u64], v: &Array<u64, 3>) -> made: u64 writes(v) contract {\n" ++
    "  requires r^.len == 2_u64;\n  ensures r^.len == 2_u64;\n} {\n" ++
@@ -55,11 +70,10 @@ def observe : Except String Seen := do
   let root := Root.binding h.act (entryName "r")
   unless (lastBind last.trace root).isSome && !σ.refValid last.trace root do
     throw "expected a bound range invalidated by replacement"
-  let len := Term.measure (.deref (.name "r")) "len"
+  let len := countOfR
   let owed := owedAtExit c ⟨none⟩ false (fun _ => none)
-  unless owed.any (fun o => match o with
-    | .defined _ _ (.deref (.name "r")) => true
-    | _ => false) do throw "missing standalone prefix"
+  unless (ExitOccurrence.ofList owed).map (·.lengthPrefix) == [some ("r", false), none, none] do
+    throw "missing standalone prefix or unexpected exit obligations"
   let empty := { last.store with roots := [] }
   return {
     count := evalInt σ.toRelSetting frame len

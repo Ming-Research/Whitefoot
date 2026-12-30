@@ -538,13 +538,6 @@ def Reader.OwedAtEnd (R : Reader) (src : SourceProgram) (sig : EntrySig (R.setti
     ∃ q p before info after, SymCode.into (R.symbolic src) q = .continuation p before info after ∧
       info.callee = sig.fn ∧ info.contract = sig.contract ∧ o ∈ invariantsOwedAtExit info
 
-/-- The reference parameter whose referent a read of a root selects, and
-whether it selects it at the function's entry. -/
-def Term.throughParameter? : Term → Option (String × Bool)
-  | .deref (.name x) => some (x, false)
-  | .deref (.entry (.name x)) => some (x, true)
-  | _ => none
-
 /-- Where a function returned, each reference parameter that an obligation of
 its ends reads through is valid in the machine after its last row's events
 (`FrameReturns`), at the binding that keeps what the function was given
