@@ -116,6 +116,53 @@ theorem exchange_selected (laws : StateLaws σ) (al : Aligned σ s A) {tp : σ.T
   · rw [canon, selectedPlace_congr fun x hx => carry.index (indices x hx)]
     exact source_kept laws al led put sel (fun _ x hx _ => settled.places x hx) safe (fun h => nomatch h)
 
+/-- A projection from a named parent in a range formation retains
+its physical base and uses only slots of that parent. -/
+theorem exchange_interval (laws : StateLaws σ) {a c : ArrivalAt σ}
+    {name len root lo hi parent : String} {path : SPath} {mode : RangeMode} {extent : Term}
+    (taken : ActTaken σ S v a c (.formRange name len root path ty (.interval mode lo hi (some parent)) extent))
+    {b : RunBase} {es ks : List Place} (own : v.own name = some (.range b es ks)) :
+    ∃ original keys, contentIn (evalAll σ v S) (S.canon parent) = some (.range b original keys) ∧
+      ∀ x ∈ es, x ∈ original := by
+  obtain ⟨_, _, _, _, _, _, _, cells, _, _, _, _, _, selection, value, _⟩ := rangeAt_parts taken.2.2.1
+  obtain ⟨b', slots, keys, rfl, run⟩ := selectionAt_run laws cells (fun h => by cases h) selection
+  rw [own] at value
+  cases value
+  obtain ⟨original, ks', _, _, found, _, _, _, _, _, sub⟩ := run
+  refine ⟨original, ks', found, ?_⟩
+  rw [sub]
+  exact fun _ mem => List.mem_of_mem_drop (List.mem_of_mem_take mem)
+
+/-- A slice through a reference either retains the original slot list
+as a parent or obtains its physical slots directly from the act. -/
+theorem exchange_slice (laws : StateLaws σ) {a c : ArrivalAt σ}
+    {name len ref lo hi : String} {mode : RangeMode} {extent : Term}
+    (taken : ActTaken σ S v a c (.slice name len ref mode lo hi ty extent))
+    {b : RunBase} {es ks : List Place} (own : v.own name = some (.range b es ks)) :
+    (∃ original, contentIn (evalAll σ v S) (S.canon ref) = some (.range b original ks) ∧
+      ∀ x ∈ es, x ∈ original) ∨
+    TakesSlots σ ((S.tyOf (S.canon ref)).bind σ.referent) (some ty) (some (.range b es ks)) := by
+  obtain ⟨_, _, slice, direct⟩ := taken
+  unfold sliceAt at slice
+  dsimp only at slice
+  split at slice
+  · next target base slots keys _ part =>
+    obtain ⟨_, cells, part⟩ := Option.bind_eq_some_iff.1 part
+    simp only [Bool.and_eq_true] at slice
+    have eq := own.symm.trans (sameHeld_eq slice.1.2)
+    cases eq
+    obtain ⟨_, _, _, _, _, eq, _, _, _, _, source⟩ := runPartOf_parts laws cells part
+    cases eq
+    rcases source with ⟨original, found, _, sub⟩ | ⟨found, _⟩
+    · left
+      refine ⟨original, found, ?_⟩
+      rw [sub]
+      exact fun _ mem => List.mem_of_mem_drop (List.mem_of_mem_take mem)
+    · right
+      rw [← own]
+      exact (direct (by intro _ _ _; rw [found]; simp)).1
+  · cases slice
+
 /-- Use the physical array type of the original capture. A projection
 can retain a subset of its slots without retaining their ordinals. -/
 theorem exchange_run_spares (laws : StateLaws σ) (al : Aligned σ s A)
