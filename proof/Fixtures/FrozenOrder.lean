@@ -98,6 +98,42 @@ theorem firstWrite {src : StepSource} (reach : Reaches c env (Machine.start c) m
     (fun _ eq => by rw [kind] at eq; cases eq) before
   exact .inl ⟨k, lead, .inr hb⟩
 
+/-- Exercise the listed binding comparison at the actual first take.
+Only the writer supplies a trace access. A join supplies ancestry instead. -/
+theorem listedBinding {ms : Nat → Machine P} {a n : Nat} {s : StepSource}
+    {o : ObjId} {act : ActId} {name : String}
+    (run : RunTo c env ms n) (g : HolderOrder.Good c env J V den (ms n))
+    (lead : LeadingUse (ms a) (ms (a+1)) i)
+    (lt : j < n) (take : HolderOrder.LaterTake c env ms a j o p s)
+    (root : p.root = .binding act name)
+    (listed : ∀ e, (ms j).trace[i]? = some e → Listed V den (ms (j+1)) e.origin p)
+    (context : ∀ e, (ms j).trace[i]? = some e → ∀ l d w,
+      (ms j).trace.size ≤ l → (ms (j+1)).trace[l]? = some d → d.kind = .access w →
+      w.writes = true → w.place.root = .binding act name →
+      ∀ x, x ≠ [] → IsContext (ms (j+1)) x → (x <+: e.strand ↔ x <+: d.strand))
+    (home : ∀ e, (ms j).trace[i]? = some e → ∀ z l, act = (z, 0) →
+      HolderOrder.Joins (ms j) (ms (j+1)) s.concerns z l →
+      HolderOrder.Home (ms (j+1)) s.concerns z e.strand) :
+    HolderOrder.Comes (ms j) (ms (j+1)) i := by
+  apply Classical.byContradiction
+  intro bad
+  obtain ⟨e, hi, use, ⟨l, d, w, low, hd, kind, write, covers, unordered⟩ |
+    ⟨z, x, l, bind, joins, away⟩⟩ := take.classify run g lt lead bad
+  · have reached := run.started (Nat.le_of_lt lt)
+    have after := g.back (run.started lt) (run.reaches lt (Nat.le_refl _))
+    have f : Facts c env J V den (ms (j+1)) :=
+      ⟨after.reach, g.sound, after.faithful.positions, after.faithful.sites, g.permitted, after.faithful.names⟩
+    have binding := (covers_root covers).symm.trans root
+    have program := binding_program l d w hd kind binding
+    have actual : EnclosingCover V den (ms (j+1)) d.origin w :=
+      fun y k mem tk sub => after.faithful.covered l d w y k hd kind program mem tk sub
+    have pre := prefix_of_reaches reached (run.reaches (Nat.le_succ j) lt)
+    exact unordered ((ordered f (at_longer pre hi) use (listed e hi) hd kind write program actual covers
+      (context e hi l d w low hd kind write binding)).1 (Nat.lt_of_lt_of_le (StrandTrace.inside hi) low))
+  · have same := root.symm.trans bind
+    cases same
+    exact away (home e hi z l rfl joins)
+
 end Kernel.FrozenBorrow.Order
 
 namespace RowPlaces.Frozen

@@ -161,6 +161,21 @@ theorem StepOn.pre {s : StepSource} (on : StepOn c env m m₀ m₁ s) : m₁.tra
 
 /-! ## The step form of the order on bindings -/
 
+-- An access to a binding is no release of an object.
+theorem binding_program {act : ActId} {name : String} (x : Nat) (b : Event) (r : Access) (hx : m.trace[x]? = some b) (kx : b.kind = .access r)
+    (at' : r.place.root = .binding act name) : m.objectReleaseAt x = false := by
+  obtain ⟨s, kind, o, h⟩ := b
+  obtain rfl : kind = .access r := kx
+  obtain ⟨way, at_, _, _⟩ := r
+  have at_eq : at_.root = .binding act name := at'
+  unfold Machine.objectReleaseAt
+  rw [hx]
+  split
+  · next eq =>
+    cases eq
+    simp [Machine.cleanupObject?, at_eq]
+  · rfl
+
 /-- Where two accesses to a binding conflict, each use of the step that made
 the earlier happens before the later. `StepConflictsOrdered` states this for
 the leading uses; for a binding it holds of every use, since the uses of one
@@ -183,20 +198,6 @@ theorem binding_use (sound : SeparationSound J V den) (permitted : PermittedChoi
     other (si.trans (own_use on.step (by omega)
       ((getElem?_of_prefix (StepOn.pre on) less).symm.trans hj) (use_of_access kj)).1.symm)
   have less : k < j := Nat.lt_of_lt_of_le (inside hk) later
-  -- An access to a binding is no release of an object.
-  have program (x : Nat) (b : Event) (r : Access) (hx : m.trace[x]? = some b) (kx : b.kind = .access r)
-      (at' : r.place.root = .binding act name) : m.objectReleaseAt x = false := by
-    obtain ⟨s, kind, o, h⟩ := b
-    obtain rfl : kind = .access r := kx
-    obtain ⟨way, at_, _, _⟩ := r
-    have at_eq : at_.root = .binding act name := at'
-    unfold Machine.objectReleaseAt
-    rw [hx]
-    split
-    · next eq =>
-      cases eq
-      simp [Machine.cleanupObject?, at_eq]
-    · rfl
   rcases strandsOrdered C P c env m reach k j d e' less hk' hj use (use_of_access kj) with
     before | ⟨x, ne, context, apart⟩ | apart
   · exact before
@@ -208,7 +209,7 @@ theorem binding_use (sound : SeparationSound J V den) (permitted : PermittedChoi
     exact absurd (one.trans two.symm) apart
   · rw [ok, ← oi] at apart
     have none := permissionSeparates C P Q c env J V den m sound faithful.positions permitted reach
-      faithful.covered faithful.sites faithful.names i j e e' hi' hj apart (program i e a hi' ki root) (program j e' a' hj kj root')
+      faithful.covered faithful.sites faithful.names i j e e' hi' hj apart (binding_program i e a hi' ki root) (binding_program j e' a' hj kj root')
     rw [clash] at none
     cases none
 
