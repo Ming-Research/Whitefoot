@@ -318,3 +318,54 @@ theorem reference_origin (path : OffsetsSeen c env y fn os start initial last se
 #print axioms reference_origin
 
 end Kernel.OffsetsSeen
+
+namespace Kernel.SoloOffset.Visit
+open CallProof
+
+/-- Trace a local header's number one step further than header_source.
+A new header can use an old reference. In that case recover the saved
+position before the launcher shortens its target. -/
+theorem header_number {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {n j : Nat} {st f es cs next k p h key} (a : Visit c env (ms j) f k p h)
+    (L : MemberLaunch c env ms n j st f es cs next a.strand key)
+    (first : a.first = ms (j+1))
+    {launch : Ledger} {i v pos : Nat} {loop : SPos} {holder : String} {root : SRoot}
+    (inside : p.localHeader loop = true)
+    (read : a.observed launch i (.header loop holder root pos) = some v) :
+    (∃ e, (h.atLaunch c.code.base.params c.code.base.source f).headers f.act
+      (targetName loop holder) = some e ∧ e.target.place.map (·.place.root) = some root ∧
+      e.values[pos]?.join = some v) ∨
+    (∃ r e, h.refs f.act r = some e ∧ e.values[pos]?.join = some v) ∨
+    ∃ u prior l, OffsetsSeen c env a.strand p.fn p.offsets a.first
+      (h.handoff c.code.base.params c.code.base.source (ms j) f a.first) u prior l ∧
+      ∃ g w x, rowFrame? u (.strand a.strand) = some g ∧ g.act = (a.strand, 0) ∧
+        flowOf c.code.base.params c.code.base.source g.point = some w ∧
+        w.EvaluatedOffset l g u.store x pos v := by
+  obtain ⟨e, target, value, source⟩ := a.header_source L first inside read
+  rcases source with inherited | ⟨u, prior, l, cut, g, _, _, _, r, _, own, _, _, _, binding, _⟩
+  · exact .inl ⟨e, inherited, target, value⟩
+  right
+  rw [own] at binding
+  have valid : Launch.Valid a.first := by
+    rw [first]
+    exact (Launch.progress (Launch.reachedValid L.begins.begins.running.1)
+      L.begins.begins.step).valid
+  rcases cut.reference_origin valid binding value with ⟨x, saved, old, hit⟩ | made
+  · left
+    rw [first] at old
+    cases flow : flowOf c.code.base.params c.code.base.source f.point with
+    | none =>
+      have fresh := L.child_record.1
+      simp [Ledger.handoff, Ledger.stepFrame, flow, fresh] at old
+    | some w =>
+      have refs := (L.inheritsLedger h flow).1
+      rw [refs] at old
+      have eq : w.leaves (w.nodeAt f.point) (h.now w.reads f.act) x = saved := by
+        simpa only [Ledger.leave, ite_eq_left rfl, Option.some.injEq] using old
+      rw [← eq] at hit
+      exact ⟨x, w.leaves_source hit⟩
+  · exact .inr made
+
+#print axioms header_number
+
+end Kernel.SoloOffset.Visit
