@@ -606,7 +606,7 @@ theorem constRead_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {name k : S
   have R := readInto_wf hl h1.2 (name := name) (root := State.constRootName k) (path := [])
     (fun ver _ => hn1.read ver []) (Or.inr hn1.notRead) (fun i hi => by cases hi)
   have hval := R.value (whole_isSome S.root (root_isVer h1.2 S.root))
-  generalize (st.constRoot k).readInto name (State.constRootName k) [] = T at R hval ⊢
+  let T := (st.constRoot k).readInto name (State.constRootName k) []
   have h2 : AddsWF st T := ⟨h1.1.trans R.quiet.adds, R.wf⟩
   split
   · next lo hi _ =>
@@ -679,9 +679,9 @@ theorem formRef_added (hl : StateLaws σ) {st : State σ} (w : WF st) {name root
   have hal := addValue_aliases st name (.ref [
       { cond := [], root, ver, path := path.canonical st.canon,
         projection := st.projectionOf root }]) ty
-  generalize st.addValue name (.ref [
+  let W := st.addValue name (.ref [
       { cond := [], root, ver, path := path.canonical st.canon,
-        projection := st.projectionOf root }]) ty = W at h1 hold hal ⊢
+        projection := st.projectionOf root }]) ty
   cases extent with
   | none => exact ⟨h1, Quiet.refl W, h1.2⟩
   | some e =>
@@ -691,7 +691,7 @@ theorem formRef_added (hl : StateLaws σ) {st : State σ} (w : WF st) {name root
     have hne := (unused_apart st ("target " ++ name) [name]).1
     have hselq : st.unused ("target " ++ name) [name] = st.formationTarget name := rfl
     rw [hselq] at hsel0 hne
-    generalize st.formationTarget name = selected at hsel0 hne ⊢
+    let selected := st.formationTarget name
     have hsel : VersionName W selected := by
       refine ⟨?_, by rw [hal]; exact hsel0.free, hsel0.noConst, hsel0.notRead⟩
       cases hh : W.has selected with
@@ -714,9 +714,9 @@ theorem formRef_added (hl : StateLaws σ) {st : State σ} (w : WF st) {name root
       show (pathTy σ t path).isSome = true
       rw [hs]
       rfl)
-    generalize W.readPlace selected root path = M at R hval ⊢
+    let M := W.readPlace selected root path
     have hlen := versionName_unused hl M [] (plain_pre (pre := "length ") ⟨by decide, by decide⟩ name)
-    generalize M.unused ("length " ++ name) = len at hlen ⊢
+    let len := M.unused ("length " ++ name)
     have L := measureRead_wf hl R.wf "len" hval hlen.free hlen.noConst hlen.notRead hlen.value
     have hl' := L.value trivial
     rw [measureRead_canon, canon_of_free hlen.free] at hl'

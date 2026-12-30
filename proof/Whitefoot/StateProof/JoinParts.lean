@@ -911,7 +911,6 @@ theorem verParts_facts (laws : StateLaws σ) {st S fork : State σ} {a : Arrival
         rw [hs]
         refine hB b.1 hb' fun x tag hxt => ?_
         unfold Fact.Selected at hsel
-        dsimp only at hsel
         rw [hr, hxt] at hsel
         exact hsel
       · rw [hsrc] at hty

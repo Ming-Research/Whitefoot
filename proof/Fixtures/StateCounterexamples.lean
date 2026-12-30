@@ -9039,7 +9039,8 @@ def aR' : ArrivalAt cx := { aR with store := storeWith (o 1) (.owned (pairV 1 2 
 #guard covers stN aR vR && covers stN aR' vR
 -- (f) A fact that would read `y` through `r` is no fact of a well-formed state.
 def throughR : Fact :=
-  { readsR with stated := .rel (.cmp .eq (.field (.deref (n "r")) "lo") (.field (.deref (n "r")) "lo")) }
+  { id := readsR.id, source := readsR.source, cond := readsR.cond, route := readsR.route,
+    stated := .rel (.cmp .eq (.field (.deref (n "r")) "lo") (.field (.deref (n "r")) "lo")) }
 #guard !({ st with nodes := rNode :: st.nodes, facts := throughR :: st.facts } : Cx).WellFormed
 -- (g) Only the history changes, and `r` is no longer valid: untouched, and
 -- still covered.
