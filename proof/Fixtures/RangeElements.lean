@@ -120,7 +120,8 @@ def exprTys : List (String × MT) :=
   [("k", word), ("j", word), ("a", word), ("p^", shelf), ("&p^[k..j]", leafRef), ("p^[k..j]", leaf), ("p^[k..j][k].mark", word),
     ("p^.pages[k]", leaf), ("&p^.pages[k][k..j]", leafRef), ("p^.pages[k][k..j]", leaf), ("p^.pages[k][k..j][k].mark", word),
     ("p^[k..j][k].deep.pages[k]", page), ("&p^[k..j][k].deep.pages[k]", pageRef),
-    ("p^[k..j][k].deep", paged), ("&p^[k..j][k].deep[k..j]", pageRef), ("p^[k..j][k].deep[k..j][k]", word)]
+    ("p^[k..j][k].deep", paged), ("p^[k..j][k].deep[k..j]", page),
+    ("&p^[k..j][k].deep[k..j]", pageRef), ("p^[k..j][k].deep[k..j][k]", word)]
 
 /-- Whether the reading, with the types `alter` gives in place of its own and
 `roots` those of bindings, meets the function's equations. -/
@@ -192,9 +193,9 @@ private def innerBase := "rows^[1_u64..2_u64][0_u64].cells"
 private def picked := innerBase ++ "[1_u64..3_u64][0_u64]"
 private def adjacent := "v^[0_u64..3_u64][1_u64..3_u64][0_u64]"
 
-private def nestedSource := DeclaredPlaces.program
+private def sourceWith (selection : String) := DeclaredPlaces.program
   ("struct Row {\n  cells: Array<u64, 3>;\n}\n\n" ++
-   "fn pick(rows: &Array<Row, 2>) -> result: u64 reads(rows) {\n  let x = " ++ picked ++
+   "fn pick(rows: &Array<Row, 2>) -> result: u64 reads(rows) {\n  let x = " ++ selection ++
    ";\n  return x;\n}\n\nfn adjacent(v: &Array<u64, 3>) -> result: u64 reads(v) {\n  return " ++
    adjacent ++ ";\n}\n\n") []
 
@@ -202,7 +203,7 @@ private def nestedSource := DeclaredPlaces.program
 The receiving binding takes the initializer's (possibly altered) type. -/
 private def nestedReading (fn place : String) (alter : List (String × Option Whitefoot.Ty) := []) :
     Option (Bool × Bool × Bool) := do
-  let tree ← DeclaredPlaces.treeOf nestedSource
+  let tree ← DeclaredPlaces.treeOf (sourceWith picked)
   let source := readSource tree
   let f ← source.fn? fn
   let sp := DeclaredPlaces.declaredParams tree none
@@ -232,5 +233,35 @@ private def nestedReading (fn place : String) (alter : List (String × Option Wh
 #guard (nestedReading "pick" picked [("&" ++ innerBase, refTy (.int .u64))]).any fun r => !r.2.1
 #guard (nestedReading "pick" picked [(picked, some .bool), ("x", some .bool)]).any fun r => !r.1
 #guard nestedReading "adjacent" adjacent == some (true, false, false)
+
+/-- Observe the row at the read of the parameter, then at the selected
+place, before any read of its contents. A relative index past the second
+run fails even when that index would exist in the original field. -/
+private def walked (fn selection : String) : Option (Except String Place) := do
+  let tree ← DeclaredPlaces.treeOf (sourceWith selection)
+  let source := readSource tree
+  let f ← source.fn? fn
+  let (pos, e) ← (typedExprs f).find? fun x => read x.2 == (if fn == "pick" then selection else adjacent)
+  let .node "expr" [.node "atom" [p]] := e | none
+  let act : ActId := ([], 1)
+  let root := Place.binding ([], 0) "storage"
+  let row : Row Place := withPlace DeclaredPlaces.params source act (scopeAt f pos)
+    (p.tokens.length * 4 + 8) p fun q => .finish (.goto q.place)
+  let .read arg next := row | none
+  guard (arg == Place.binding act (if fn == "pick" then "rows" else "v"))
+  match next (.ref root []) with
+  | .finish (.goto q) => return .ok q
+  | .outside reason => return .error reason
+  | _ => none
+
+#guard match walked "pick" picked with
+  | some (.ok p) => p == (Place.binding ([], 0) "storage").below (Layout.slotPath 1 ++ [0] ++ Layout.slotPath 1)
+  | _ => false
+#guard match walked "pick" (innerBase ++ "[1_u64..3_u64][2_u64]") with
+  | some (.error reason) => reason == "a subscript past the elements of a range reference"
+  | _ => false
+#guard match walked "adjacent" picked with
+  | some (.error reason) => reason == "a run of elements outside a borrow"
+  | _ => false
 
 end RangeElements
