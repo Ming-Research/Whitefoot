@@ -46,15 +46,13 @@ structure Turn where
   post : Machine SourcePt
   who : StrandId
 
-def traceWith (c : Started SiteCode) (env : Env) (pick : Nat → Nat → Nat) :
+def traceOf (c : Started SiteCode) (pick : Nat → Nat → Nat) :
     Nat → Machine SourcePt → Option (List Turn)
   | 0, _ => none
   | n + 1, m => do
-    let choices := strandSteps c env.unordered m
+    let choices := strandSteps c taking.unordered m
     let some (y, u) := choices[pick n choices.length]? | return []
-    return ⟨m, u, y⟩ :: (← traceWith c env pick n u)
-
-def traceOf (c : Started SiteCode) := traceWith c taking
+    return ⟨m, u, y⟩ :: (← traceOf c pick n u)
 
 def starts (steps : List Turn) (y : StrandId) (k : MemberKey) : Option (Turn × Frame SourcePt) := do
   let t ← steps.find? fun t => t.post.members.contains (y, k) && !t.pre.members.contains (y, k)
