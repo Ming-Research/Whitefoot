@@ -9,13 +9,53 @@ namespace Kernel.Prelude.LinkedSites
 continuation contributes only its entry. -/
 def layout (c : LinkedSites) (src : PointLayout SourcePt) : PointLayout SourcePt where
   site pt := if pt.fn = suppliedFn then none else src.site pt
-  entry name := match c.definitions.find? (·.fn.name == name) with
-    | some d => some d.entry
+  entry name := match indexIn name (c.definitions.map (·.fn.name)) with
+    | some i => some (suppliedPt i)
     | none => src.entry name
   supplied pt := (suppliedRow? c.definitions pt).map Prod.fst
 
 variable {c : LinkedSites} {inv : Inventory} {inputs : Inputs} {apps : List Application}
   {src : PointLayout SourcePt} {pt : SourcePt} {name : String}
+
+/-- The instance names in the executable table are the requested
+names in order. A failed link gives no such table. -/
+theorem names (linked : sourceDefinitions inv inputs apps = some c.definitions) :
+    c.definitions.map (·.fn.name) = apps.map (·.id) := by
+  apply List.ext_getElem?
+  intro i
+  rw [List.getElem?_map, List.getElem?_map]
+  cases hd : c.definitions[i]? with
+  | none =>
+    have bound := List.getElem?_eq_none_iff.mp hd
+    rw [linkDefinitions_length linked] at bound
+    rw [List.getElem?_eq_none bound]
+    rfl
+  | some d =>
+    obtain ⟨app, _, _, index, _, _, rfl⟩ := linkDefinitions_at linked hd
+    rw [index]
+    rfl
+
+theorem entry_at (linked : sourceDefinitions inv inputs apps = some c.definitions)
+    {i : Nat} {app : Application} (index : apps[i]? = some app) (src : PointLayout SourcePt) :
+    (c.layout src).entry app.id = some (suppliedPt i) := by
+  have distinct : (apps.map (·.id)).Nodup := by
+    by_cases bad : (apps.map (·.id)).Nodup
+    · exact bad
+    simp [sourceDefinitions, linkDefinitions, guard, bad] at linked
+  have at_ : (apps.map (·.id))[i]? = some app.id := by rw [List.getElem?_map, index]; rfl
+  obtain ⟨bound, eq⟩ := List.getElem?_eq_some_iff.mp at_
+  have located := StateProof.indexIn_getElem _ distinct i bound
+  rw [eq] at located
+  simp [layout, names linked, located]
+
+/-- Changing the execution inputs cannot move any entry, including
+source entries that fall through the supplied table. -/
+theorem same_entries {other : LinkedSites} {right : Inputs}
+    (leftLink : sourceDefinitions inv inputs apps = some c.definitions)
+    (rightLink : sourceDefinitions inv right apps = some other.definitions)
+    (src : PointLayout SourcePt) :
+    (c.layout src).entry = (other.layout src).entry := by
+  simp only [layout, names leftLink, names rightLink]
 
 theorem marked_iff :
     (c.layout src).supplied pt = some name ↔
@@ -65,17 +105,13 @@ theorem confined (linked : sourceDefinitions inv inputs apps = some c.definition
     exact eq_of_beq (List.find?_some found)
   constructor
   · intro e entry
-    simp only [layout] at entry
-    split at entry
-    next defn lookup =>
-      cases entry
-      obtain ⟨i, hi, at_⟩ := List.mem_iff_getElem.mp (List.mem_of_find?_eq_some lookup)
-      have at_ : c.definitions[i]? = some defn := by rw [List.getElem?_eq_getElem hi, at_]
-      have idEq : defn.fn.name = name := eq_of_beq (List.find?_some lookup)
-      rw [(sourceDefinition_boundary linked at_).1]
-      simp [layout, suppliedRow?_entry, at_, idEq]
-    next absent =>
-      exact absurd (beq_iff_eq.mpr named) (List.find?_eq_none.mp absent d mem)
+    obtain ⟨i, hi, at_⟩ := List.mem_iff_getElem.mp mem
+    have hd : c.definitions[i]? = some d := by rw [List.getElem?_eq_getElem hi, at_]
+    obtain ⟨app, _, _, index, _, _, renamed⟩ := linkDefinitions_at linked hd
+    have appName : name = app.id := by rw [← named, renamed] <;> rfl
+    rw [appName, entry_at linked index] at entry
+    cases entry
+    simp [layout, suppliedRow?_entry, hd, named]
   · intro q a marked
     obtain ⟨row, lookup⟩ := marked_iff.mp marked
     obtain ⟨i, hi, at_⟩ := List.mem_iff_getElem.mp mem
