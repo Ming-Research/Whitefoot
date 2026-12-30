@@ -382,6 +382,39 @@ theorem launch_unique {c : Started SiteCode} {env : Env} {o : StrandId} {n fuel 
 
 #print axioms launch_unique
 
+/-- For a mutable external access, rule out every eligible listing at
+the statement. A word read needs a valuation even before the extra
+joint selection required of a cell. -/
+theorem skipped_listings {c : Started SiteCode} {env : Env} {endpoint pre m : Machine SourcePt}
+    {f : Frame SourcePt} {y s : StrandId} {k : MemberKey} {pt : Option SourcePt} {a : Access}
+    {bound : Nat}
+    (prefixCheck : beforeLaunch c env k.origin k.site bound (Machine.start c) = some pre)
+    (launch : Launched c env endpoint k.origin k.site pre f)
+    (outside : ¬ OwnRoot y (m.standsFor a.place).root)
+    (mutable : (m.standsFor a.place).root.immutableB = false)
+    (skipped : ∀ x p, c.code.ctxOf? m y = some x → pt = some p →
+      ∀ u ∈ c.code.tells x p, u.own = false → ((m.asCell a).writes = true → u.use.writes = true) →
+        ∃ q limit, u.place = some q ∧ skipsAll c env pre f k.index q limit = true) :
+    ¬ StatementAccessCovered c.code (denotesAt c env (launchDenotes (siteReading c env)) endpoint)
+      m y s k pt a := by
+  intro covered
+  obtain ⟨x, p, ctx, point, u, mem, _, own, writes, how⟩ :=
+    ((covered.resolve_left outside).2.listed mutable)
+  obtain ⟨q, limit, place, ok⟩ := skipped x p ctx point u mem own writes
+  have absent : ∀ b g, Launched c env endpoint k.origin k.site b g →
+      ∀ r, u.place = some r → ∀ v, ¬ SiteValue c env b g k.index r v := by
+    intro b g selected r listed v
+    obtain ⟨rfl, rfl⟩ := launch_unique prefixCheck launch selected
+    cases Option.some.inj (place.symm.trans listed)
+    exact no_value_of_skipsAll ok v
+  rcases how with missing | ⟨r, _, listed, ⟨h, _, _, v, _, value, _⟩, _⟩ |
+      ⟨_, r, _, listed, ⟨h, _, _, v, _, value, _⟩, _⟩
+  · cases place.symm.trans missing
+  · exact absent _ _ h.choose_spec r listed v value
+  · exact absent _ _ h.choose_spec r listed v value
+
+#print axioms skipped_listings
+
 def joinWrites (c : Started SiteCode) (env : Env) (steps : List Turn) :
     List (Bool × Bool × List (SPos × Bool × Bool × Bool)) :=
   steps.flatMap fun t => (stepAccesses t.pre t.post).filterMap fun (s, a) => do
