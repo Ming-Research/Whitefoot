@@ -1,5 +1,6 @@
 import Whitefoot.ReferenceRoots
 import Whitefoot.OwnProofs.ExitControlSame
+import Whitefoot.OwnProofs.Receivers
 
 /-! # Reference roots between source rows
 
@@ -24,26 +25,22 @@ theorem Stored.drops (before : Stored code s) (acts : List ActId) :
   | nil => exact before
   | cons a rest ih => exact ih (before.drop a)
 
-structure LocalSteps (m : Machine SourcePt) : Prop where
-  objects : m.objects = []
-  result : ∀ y ∈ m.strands, y.resultTo = none
-  mode : ∀ y ∈ m.strands, y.mode = .run ∨ ∃ ids cells q, y.mode = .joining ids cells q
+/-- Cleanup may release objects. It must not install the state of a
+closed object into a reference output. -/
+structure LocalStrand (x : Strand SourcePt) : Prop where
+  queue : Receivers.Plain x.pending
+  result : x.resultTo = none
+  mode : x.mode = .run ∨ ∃ ids cells q, x.mode = .joining ids cells q
 
-theorem LocalSteps.start (empty : c.start.objects = []) :
-    LocalSteps (Machine.start c) := by
-  constructor
-  · have objects : (Code.entryStart c).objects = [] := empty
-    simp only [Machine.start, Machine.startAt, objects]
-    rfl
-  · intro y mem
-    cases List.mem_singleton.mp mem
-    rfl
-  · intro y mem
-    cases List.mem_singleton.mp mem
-    exact .inl rfl
+def LocalSteps (m : Machine SourcePt) : Prop := ∀ x ∈ m.strands, LocalStrand x
+
+theorem LocalSteps.start (c : Started SiteCode) : LocalSteps (Machine.start c) := by
+  intro y mem
+  rw [List.mem_singleton.mp mem]
+  exact ⟨Receivers.Plain.nil, rfl, .inl rfl⟩
 
 theorem Stored.pending {x : Strand SourcePt} {p : Pending} {e : List Effect}
-    (before : Stored code m.store) (localSteps : LocalSteps m)
+    (before : Stored code m.store) (plain : Receivers.Plain [p])
     (move : pendingStep m x p = .next n e) : Stored code n.store := by
   cases p with
   | release place walk =>
@@ -54,7 +51,16 @@ theorem Stored.pending {x : Strand SourcePt} {p : Pending} {e : List Effect}
       exact before.still (FrameReach.Quiet.ofRelease released)
     · cases move
   | endOfLife o r =>
-    simp [pendingStep, endOfLife, Machine.obj?, localSteps.objects] at move
+    cases r with
+    | some d => exact (plain o d (List.mem_singleton_self _)).elim
+    | none =>
+      simp only [pendingStep] at move
+      split at move
+      · rename_i b pend life
+        cases move
+        rw [ControlSame.setStrand_store, StoreSame.endOfLife_none_store life]
+        exact before
+      · cases move
   | drop act =>
     simp only [pendingStep] at move
     split at move
@@ -91,7 +97,7 @@ theorem Stored.join {x : Strand SourcePt} {e : List Effect} {ids : List StrandId
     rw [Machine.emit_strands] at same
     have none_ : ∀ z ∈ reduced.strands, z.resultTo = none := by
       rw [same]
-      exact localSteps.result
+      exact fun z hz => (localSteps z hz).result
     rw [noResults none_ ids] at move
     cases move
     have quiet := FrameReach.Quiet.ofReduces reducedEq
@@ -137,7 +143,7 @@ theorem Stored.step {src : StepSource}
       cases lookup : m.strand? id with
       | none => simp [lookup] at move
       | some x =>
-        rcases localSteps.mode x (List.mem_of_find?_eq_some lookup) with mode | ⟨_, _, _, mode⟩ <;>
+        rcases (localSteps x (List.mem_of_find?_eq_some lookup)).mode with mode | ⟨_, _, _, mode⟩ <;>
           simp [lookup, mode] at move
     · cases move
   | strand id =>
@@ -151,9 +157,13 @@ theorem Stored.step {src : StepSource}
     | cons p rest =>
       rw [ReplaySteps.commitOf move raw]
       simp only [stepStrand, live, lookup, active, room, owes, Bool.false_eq_true, ↓reduceIte] at raw
-      exact before.pending localSteps raw
+      have plain := (localSteps x mem).queue
+      rw [owes] at plain
+      refine before.pending ?_ raw
+      intro o d bad
+      exact plain o d (List.mem_cons.mpr (.inl (List.mem_singleton.mp bad)))
     | nil =>
-      rcases localSteps.mode x mem with mode | ⟨ids, cells, q, mode⟩
+      rcases (localSteps x mem).mode with mode | ⟨ids, cells, q, mode⟩
       · cases frames : x.frames with
         | nil => simp [stepStrand, live, lookup, active, room, owes, mode, rowStep, frames] at raw
         | cons f fs =>
