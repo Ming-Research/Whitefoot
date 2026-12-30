@@ -3,9 +3,9 @@ import Whitefoot.DescribeStatements.Premises
 import Whitefoot.SafetyPremises.Calls
 
 /-! The origin of a supplied activation, before any entry-value proof.
-Trial for #2414. None of the lemmas assumes that launches are absent. -/
+None of the lemmas assumes that launches are absent. -/
 
-namespace Kernel.SuppliedOriginProbe
+namespace Kernel.SuppliedOrigin
 
 open CallProof
 
@@ -102,4 +102,9 @@ theorem first (run : RunTo c env ms p) (laid : Laid prog c r) (paths : PathsReso
   · rw [last]
     exact ⟨lt, ⟨y, z, f, now, rfl⟩, fun _ _ _ _ _ _ => by omega⟩
 
-end Kernel.SuppliedOriginProbe
+#print axioms basis
+#print axioms current
+#print axioms origin
+#print axioms first
+
+end Kernel.SuppliedOrigin

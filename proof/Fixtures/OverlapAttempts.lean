@@ -1,7 +1,8 @@
 import Fixtures.AppendBirth
 import Whitefoot.Walk
 import Whitefoot.OwnProofs.RowPart
-import Whitefoot.SafetyProof.MemberEntry
+import Whitefoot.ConcurrencyProof.MemberComposition
+import Whitefoot.ConcurrencyProof.AttemptReplay
 
 /-! Machine controls for the scope of isolated replay and the location of a failed attempt. -/
 
@@ -129,6 +130,25 @@ theorem omitted : ¬ RowPrefix {} twice store (.outside why) store [event x] := 
     | _ => true
   exact Bool.noConfusion (show false = true from
     Row.attempts_here (path.attemptsAll (check := check) rfl))
+
+open AttemptReplay
+
+theorem replayTwice : execRow {} twice store [] = .stuck why :=
+  transfer (fun _ _ _ _ _ _ _ _ _ => StorePut.Agrees.refl _ _) repeated
+
+def test : Test := .read x fun _ => .read x fun _ => .outside why
+
+theorem guardReads : Guard [] store why test [(x, .owned (u8 7)), (x, .owned (u8 7))] :=
+  .read (fun _ h => by cases h) rfl rfl
+    (.read (fun _ h => by cases h) rfl rfl .stop)
+
+theorem guardFailure : evalTest [] test store [] = .error why :=
+  (guardReads.replay (u := store) (fun p _ _ => (StorePut.Agrees.refl store p).1)).failure []
+
+theorem guardMissing : ¬ Guard [] store why test [(x, .owned (u8 7))] := by
+  intro path
+  cases path with
+  | read _ _ _ tail => cases tail
 
 end Targets
 

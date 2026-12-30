@@ -2840,6 +2840,9 @@ import Whitefoot.DescribeProof.WaysKept.Returned
 import Whitefoot.DescribeProof.WaysKept.Returns
 import Whitefoot.DescribeProof.WaysKept.Stack
 import Whitefoot.DescribeProof.WaysKept.Waiting
+import Whitefoot.ConcurrencyProof.MemberComposition
+import Whitefoot.ConcurrencyProof.AttemptReplay
+import Whitefoot.SafetyProof.SuppliedOrigin
 
 /-!
 The model of the specification
