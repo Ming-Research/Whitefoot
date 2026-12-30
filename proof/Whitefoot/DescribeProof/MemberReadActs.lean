@@ -36,7 +36,7 @@ theorem Located.absent (h : Located c m) {a : ActId} (gone : a ∉ m.store.acts)
     rw [stay]
     exact ih fun _ hx => sub (List.mem_cons_of_mem _ hx)
 
-private theorem preimage (xs : Members) (r : Root) : ∃ q, viewNames xs q = r := by
+theorem runningPreimage (xs : Members) (r : Root) : ∃ q, viewNames xs q = r := by
   induction xs with
   | nil => exact ⟨r, rfl⟩
   | cons x xs ih =>
@@ -53,7 +53,7 @@ theorem Located.viewedTargets (h : Located c m) (old : TargetsAllocated m)
   unfold Machine.asStatements at get
   split at get
   · exact old _ _ get
-  obtain ⟨q, rfl⟩ := preimage m.running r
+  obtain ⟨q, rfl⟩ := runningPreimage m.running r
   change (m.store.renamed (viewNames m.running)).root? _ = _ at get
   rw [Store.root?_renamed (viewNames_injective _)] at get
   obtain ⟨w, hw, rfl⟩ := Option.map_eq_some_iff.mp get

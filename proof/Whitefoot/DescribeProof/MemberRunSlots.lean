@@ -38,7 +38,7 @@ theorem seenSlot {inside : Option MemberAt} {act : ActId} {ns : List String}
   | cons x xs ih =>
     by_cases eq : n = x
     · subst x
-      simp [seenNames, List.lookup]
+      simp [seenNames]
     · simpa only [seenNames, List.map_cons, List.lookup_cons, beq_eq_false_iff_ne.mpr eq] using
         ih ((List.mem_cons.mp mem).resolve_left eq)
 

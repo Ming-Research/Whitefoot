@@ -700,6 +700,7 @@ import Whitefoot.DescribeProof.MemberReadActs
 import Whitefoot.DescribeProof.MemberRunTurn
 import Whitefoot.DescribeProof.MemberRunNames
 import Whitefoot.DescribeProof.MemberRunSlots
+import Whitefoot.DescribeProof.MemberRunRoots
 import Whitefoot.DescribeProof.MemberReleaseRows
 import Whitefoot.DescribeProof.MemberQueue
 import Whitefoot.DescribeProof.MemberPreparation
