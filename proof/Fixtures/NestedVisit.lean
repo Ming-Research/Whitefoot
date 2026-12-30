@@ -206,9 +206,9 @@ theorem replay_sound {who : StrandId → Prop} {schedule : List StrandId}
   | nil =>
     change some (before, initial) = some (m, tab) at ran
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj ran)
-    exact fun _ _ prefix => ⟨.refl _, prefix⟩
+    exact fun _ _ priorPath => ⟨.refl _, priorPath⟩
   | cons s rest ih =>
-    intro u t prefix
+    intro u t priorPath
     cases edge : stepBy c.code env before s with
     | none => simp [replay, edge] at ran
     | some v =>
@@ -217,7 +217,7 @@ theorem replay_sound {who : StrandId → Prop} {schedule : List StrandId}
         rw [replay, edge] at ran
         exact ran
       obtain ⟨path, log⟩ := ih (fun x mem => allowed x (List.mem_cons_of_mem _ mem)) tail u t
-        (.step s prefix (allowed s List.mem_cons_self) step)
+        (.step s priorPath (allowed s List.mem_cons_self) step)
       exact ⟨.step _ _ _ (.strand s) step path, log⟩
 
 /-- The control uses the source record and the selected entry of one
@@ -248,6 +248,75 @@ theorem readerPrefix {R : Reader} {src : SourceProgram} {start : EntryStart}
   rw [← agree f.point]
   exact permittedLaunches_started (R := R) (src := src) (start := start)
     (received := base.entry.2.formed) base.choice u st f members cells next reach site taken
+
+/-- A successful probe supplies an actual finite solo path, including
+the ledger updates from the specified birth. -/
+theorem probe_arrival {fuel : Nat} {os : List SiteOffset} {birth : Machine SourcePt}
+    {initial L : Ledger} {seen : List (Option Nat)}
+    (priorPath : OffsetsSeen c env y "main" os birth initial m seen L)
+    (arrived : soloProbe c env y fuel m = some true) :
+    ∃ u values result, OffsetsSeen c env y "main" os birth initial u values result ∧
+      standsAt y "main" later u = true := by
+  induction fuel generalizing m seen L with
+  | zero => cases arrived
+  | succ fuel ih =>
+    cases here : standsAt y "main" later m with
+    | true => exact ⟨m, seen, L, priorPath, here⟩
+    | false =>
+      cases step : stepBy c env.solo m y with
+      | none => simp [soloProbe, here, step] at arrived
+      | some u =>
+        cases again : spinRepeat y m u with
+        | true => simp [soloProbe, here, step, again] at arrived
+        | false =>
+          apply ih (.step priorPath step)
+          simpa [soloProbe, here, step, again] using arrived
+
+/-- A value read at the current point supersedes every earlier observation
+of that same offset, including an observation made at birth. -/
+theorem current_read {fn : String} {os : List SiteOffset} {birth : Machine SourcePt}
+    {initial L : Ledger} {seen : List (Option Nat)} {j value : Nat} {o : SiteOffset}
+    (priorPath : OffsetsSeen c env y fn os birth initial m seen L)
+    (index : os[j]? = some o) (read : offsetAt y fn m o = some value) :
+    seen[j]?.join = some value := by
+  have update : ∀ u prior, offsetAt y fn u o = some value →
+      (seenAt y fn os u prior)[j]?.join = some value := by
+    intro u prior hit
+    simp [seenAt, List.getElem?_zipIdx, index, hit]
+  cases priorPath with
+  | start => exact update _ _ read
+  | step => exact update _ _ read
+
+/-- Read a local subscript from the top frame that is actually evaluating
+the statement. A pending sibling frame cannot supply this observation. -/
+theorem index_at_put {os : List SiteOffset} {birth : Machine SourcePt}
+    {initial L : Ledger} {seen : List (Option Nat)} {j value : Nat} {r : String}
+    {g : Frame SourcePt}
+    (priorPath : OffsetsSeen c env y "main" os birth initial m seen L)
+    (here : standsAt y "main" later m = true)
+    (index : os[j]? = some (.value r later))
+    (head : rowFrame? m (.strand y) = some g)
+    (binding : countIn m.store g r = some value) :
+    memberOffset c.code.base.params c.code.base.source m L y seen j (.value r later) = some value := by
+  change seen[j]?.join = some value
+  apply current_read priorPath index
+  cases lookup : m.strand? y with
+  | none => simp [rowFrame?, lookup] at head
+  | some st =>
+    have first : st.frames.head? = some g := by
+      simp only [rowFrame?, lookup, Option.bind_some] at head
+      split at head
+      · exact head
+      · contradiction
+    obtain ⟨rest, stack⟩ := List.head?_eq_some_iff.mp first
+    simp only [standsAt, head, lookup, Option.any_some, Bool.and_eq_true] at here
+    obtain ⟨⟨⟨fn, pos⟩, phase⟩, callers⟩ := here
+    rw [stack] at callers
+    simp only [offsetAt, lookup, Option.bind_some, stack, callers, fn, pos, phase,
+      Bool.and_true, ↓reduceIte, binding]
+
+#print axioms probe_arrival
+#print axioms index_at_put
 
 /-- A finite positive trace records the offsets and the ledger after
 each step. Exhaustion alone gives no evidence of an arrival. -/
@@ -298,6 +367,35 @@ theorem returningValue {b birth : Machine SourcePt} {f g : Frame SourcePt}
   refine ⟨fixed, y, birth, m, seen, born, L, advance_sound .start steps, ?_, localValues⟩
   simp [standsAt, head, fn, pos, phase, actor, frames]
 
+/-- At the returning put, every local offset that the statement
+reads now can be established directly by the machine binding. -/
+theorem returningIndices {b birth : Machine SourcePt} {f g : Frame SourcePt}
+    {i : Nat} {q : SitePlace} {v : Valuation} {seen : List (Option Nat)} {L : Ledger}
+    (born : MemberStarts c env b f i y birth)
+    (steps : advance c env y q n birth (seenAt y q.fn q.offsets birth [])
+      ((ledgerAt c env b).step c.code.base.params c.code.base.source b (.strand f.act.1) birth) =
+        some (m, seen, L))
+    (fn : q.fn = "main") (pos : q.here = later)
+    (head : rowFrame? m (.strand y) = some g)
+    (name : g.point.fn = "main") (atPut : g.point.pos = later) (phase : g.point.phase = 0)
+    {st : Strand SourcePt} (actor : m.strand? y = some st)
+    (frames : st.frames.all (·.point.caller.isSome) = true)
+    (fixed : ∀ j o, q.offsets[j]? = some o → q.localOffset o = false →
+      launchOffset (launchLedger c env b f) f.act o = some (v (.at j)))
+    (bindings : ∀ j o, q.offsets[j]? = some o → q.localOffset o = true →
+      ∃ r, o = .value r later ∧ countIn m.store g r = some (v (.at j))) :
+    SiteValue c env b f i q v := by
+  refine returningValue born steps head (name.trans fn.symm) (atPut.trans pos.symm)
+    phase actor frames fixed ?_
+  intro j o hit localRead
+  obtain ⟨r, rfl, binding⟩ := bindings j o hit localRead
+  have path := advance_sound .start steps
+  rw [fn] at path
+  have here : standsAt y "main" later m = true := by
+    simp [standsAt, head, name, atPut, phase, actor, frames]
+  exact index_at_put path here hit head binding
+
+#print axioms returningIndices
 #print axioms replay_sound
 #print axioms readerPrefix
 #print axioms returningValue
