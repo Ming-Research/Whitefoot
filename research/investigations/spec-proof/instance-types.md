@@ -98,3 +98,66 @@ target. Both `fast.yml` and `proof.yml` use `.github/proof-check.sh` for
 the complete build with `--wfail`. A part builds only its requested
 targets. The join or the unsplit build checks the two roots together.
 No trial input is needed by those workflows.
+
+## Distinguishing reuse from replacement
+
+The type-only prototype gave a false positive. In
+`proof/Whitefoot/FirstCaseState.lean` the history of the first case projects
+to `ValidityDigest`, an abbreviation of `List LastBinding` in
+`proof/Whitefoot/ValidityDigest.lean`. The instance forwards Lean's list
+decision using the derived decision of the project type `LastBinding`.
+The earlier `Other.viaEq` also forwards a standard decision. Both belong
+among the positive controls.
+
+[52713229951](https://github.com/Ming-Research/Whitefoot/actions/runs/52713229951)
+at `d5a5baa573` reproduced the two stacked projections and the alias in a
+small model. Lean generated a helper for the instance. Its body applied
+`instDecidableEqList` to the derived decision for the element type.
+Checking the spelling of the definition or the immediate head of its body
+would miss the forwarding. In another case `inferInstanceAs` produced a
+list comparison with a custom element dictionary. That expression must
+still be rejected.
+
+The same run compiled this example.
+
+```lean
+section
+local instance (priority := high) generic {α : Type} : BEq α :=
+  ⟨fun _ _ => true⟩
+theorem altered : ((0 : Nat) == 1) = true := rfl
+end
+```
+
+The theorem printed `@BEq.beq Nat (@generic Nat)` and had no axioms.
+The carrier after opening the binder is a free variable. The head of
+`Custom α` is instead a distinct project type constructor.
+
+[52714142262](https://github.com/Ming-Research/Whitefoot/actions/runs/52714142262)
+at `ee33d6c24d` removed the two active candidates by name as an experiment.
+[52714565559](https://github.com/Ming-Research/Whitefoot/actions/runs/52714565559)
+at `304adbbc0d` computed that set by type. It removed the active candidates
+together from a temporary copy of the instance extension, compared all
+the candidate declarations, including inactive locals, and restored the
+original environment in a finally clause. The same global Bool instance
+was selected before and after the check. The decision for `LastBinding`
+stayed available in the temporary environment.
+
+The probe synthesized a reference on the reduced carrier. For
+`Decidable (a = b)` it applied the synthesized `DecidableEq` to those
+same operands. It compared this with the candidate applied to the
+opened parameters by Lean definitional equality.
+
+| Candidate | Result |
+| --- | --- |
+| History decision and its generated helper | Both matched the standard list decision |
+| Aliased Nat decision | Matched the standard Nat decision |
+| Comparison on `Custom α` | Outside the protected carriers |
+| Unconstrained `BEq α` | Rejected, no independent reference |
+| High-priority global Bool comparison | Rejected, differed from the reference |
+| Nat decision implemented by reversing equality | Rejected despite its correct decision type |
+| Projected Nat comparison and its field | Both rejected |
+| List comparison using the projected Nat comparison | Rejected |
+
+These experiments tested equality on small imported modules. The other
+operator families and the cost on the complete model still need the
+production check. A missing reference cannot establish standard reuse.
