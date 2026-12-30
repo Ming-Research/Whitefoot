@@ -1,3 +1,4 @@
+import Whitefoot.CertProofs
 import Fixtures.DerivedSites
 import Whitefoot.SiteLaunches
 import Whitefoot.SiteProductProof
@@ -228,5 +229,25 @@ example {src : Source} {states : List (SPt × SiteState src)} {available : List 
       (x, y, w) ∈ productsAfter src st acts ((available.lookup p).getD []) ∨
       (y, x, w) ∈ productsAfter src st acts ((available.lookup p).getD []) :=
   SiteProductProof.join_input product chosen
+
+end SharedOffsets
+
+namespace SharedOffsets
+open Kernel SiteProductProof
+
+/-- The product table can refer to internal node names. Only the written
+multiplicity, the leaf and the returned binding need frame readings. -/
+example {src : Source} (made : HeldProducts) (st : SiteState src)
+    (fr : RelFrame (siteStateSetting src).toRelSetting) (m : String) (e : Term)
+    (values : String → Option Int) (products : ValidProducts values made)
+    (canonical : ∀ x y r, (x, y, r) ∈ made →
+      valueNamed st (.name x) = some x ∧ valueNamed st (.name y) = some y)
+    (scale : ReadsNode st fr values (.name m))
+    (leaves : ∀ t, FoldLeaf (siteStateSetting src).toRelSetting e t → ReadsNode st fr values t)
+    (result : ∀ t, FoldLeaf (siteStateSetting src).toRelSetting e t → ∀ r,
+      foldValue (stepSetting src made) st m t = some (.name (heldName r)) →
+      evalInt _ fr (.name (heldName r)) = values r) :
+    FoldInputs (stepSetting src made) st fr m e :=
+  fold_inputs products canonical scale leaves result
 
 end SharedOffsets
