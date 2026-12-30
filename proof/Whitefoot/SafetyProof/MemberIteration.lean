@@ -208,6 +208,29 @@ end Kernel.MemberEntry
 namespace Kernel.MemberEntry
 open CallProof StateProof StateProof.HeaderBinder StateProof.Extend StateProof.Growing StateProof.ValueActs
 
+/-- The site reader selects the scalar checker by the signature table.
+Both branches admit the launch counter throughout the unsigned range. -/
+private theorem siteCounterTyped (src : Source) (z : Int) (lo : 0 ≤ z) (hi : z < 2^64) :
+    typedHeld (siteStateSetting src) (.owned (.int 64 false z))
+      ((siteStateSetting src).int 64 false) = true := by
+  refine Bool.and_eq_true_iff.mpr ⟨?_, ?_⟩
+  · change (decide (0 ≤ z) && decide (z ≤ (2 : Int)^64 - 1)) = true
+    simp only [Bool.and_eq_true, decide_eq_true_eq]
+    omega
+  · let d := SiteTypes.read src
+    change (if d.signatures.isEmpty then secondCaseTyped else d.cellsOf.typed)
+      (.int 64 false z) (.owned (.int 64 false)) = true
+    split
+    · change mtTyped (.int 64 false z) (.owned (.int 64 false)) = true
+      simp [mtTyped, MT.range] <;> omega
+    · let I := d.cellsOf
+      have scalar : I.cells.scalar (.int 64 false) (.int 64 false z) = true := by
+        change Owned.isInt 64 false (.int 64 false z) = true
+        simp [Owned.isInt, inRange] <;> omega
+      have prim : I.cells.primitive (.int 64 false) = true := rfl
+      change fitsTy I.cells (.int 64 false) (.int 64 false z) = true
+      simp [fitsTy, fitsF, prim, scalar]
+
 /-- The independent header has no writes, summaries or invariant batch.
 Read both endpoints in the entering model, then supply the indexed argument
 at the version made by this header. No sequential iteration is required. -/
@@ -241,7 +264,6 @@ theorem iterationHeaderModel {R : Reader} {src : SourceProgram} {start : EntrySt
       entering.has (entryVerName b.root) = false →
       (∀ n ∈ T.nodes, b.root ∉ n.placeRoots) →
       (∀ r ∈ entering.roots, ∀ d, a.place r.1 = some d → (ms j).store.rootExists d.root = true) →
-      (∀ z : Int, 0 ≤ z → z < 2^64 → typedHeld σ (.owned (.int 64 false z)) (σ.int 64 false) = true) →
       (es[k.index]'L.index).2.head? = some (b.root, Held.owned (.int 64 false (lower + k.index))) ∧
       c.table.lookup {fn := fn.name, pos := site.first, tag := "header"} = some (.header e acts clean) ∧
       c.nexts.lookup {fn := fn.name, pos := site.first, tag := "header"} = none ∧
@@ -255,7 +277,7 @@ theorem iterationHeaderModel {R : Reader} {src : SourceProgram} {start : EntrySt
         CoversUnder σ T model (({w with place := model.place} : SValuation).supply
           [(b.value, some (.owned (.int 64 false (lower + k.index))))]) := by
   intro σ c clean hl entering a w rl ru vl vu pl pu T hw formed ends prior
-    placeL placeU getL getU noEntry free live typed
+    placeL placeU getL getU noEntry free live
   obtain ⟨pi, info, _, _, table, noEdge⟩ := launchedHeader L atSite loop found lookup
   obtain ⟨actual, here, _, _, row⟩ := sourceLaunchRow L
   obtain rfl := Option.some.inj (here.symm.trans atSite)
@@ -297,7 +319,7 @@ theorem iterationHeaderModel {R : Reader} {src : SourceProgram} {start : EntrySt
   obtain ⟨model, version, home, installed, physical, places, roots, _, covers⟩ :=
     indexedBinder values atSite loop found hl read.wf.wellFormed wf added unused.new
       (fresh_ne_entry fv) (fresh_ne_entry fr) localRoot absent low high lv uv read.covers
-      unchanged counts counter issued typed caller
+      unchanged counts counter issued (siteCounterTyped (R.code src).base.source) caller
   exact ⟨model, version, home, installed, physical, places, roots, covers⟩
 
 #print axioms iterationHeaderModel
