@@ -59,21 +59,22 @@ theorem operand_step (wf : WF S) (more : AddsWF S T) (names : KeepsNames S T)
   rw [content_sub w wf.wellFormed more.2.wellFormed more.1.nodes n mem]
   exact (inputs n mem).symm
 
-theorem operand_acts (laws : StateLaws σ) (wf : WF S) {xs : List (Act σ)} {a b : ArrivalAt σ}
+theorem operand_acts_with_cover (laws : StateLaws σ) (wf : WF S) {xs : List (Act σ)} {a b : ArrivalAt σ}
     {prior out : SValuation → Prop} (taken : ActsTaken σ S xs a b prior out)
     (ok : S.actsFormed xs = true) (hw : out w) :
-    ∃ v, prior v ∧ OperandKept S (S.applyAll xs) v w := by
+    ∃ v, prior v ∧ OperandKept S (S.applyAll xs) v w ∧
+      (CoversUnder σ (S.applyAll xs) b w → CoversUnder σ S a v) := by
   induction xs generalizing S a prior with
   | nil =>
     cases taken
-    exact ⟨w, hw, KeepsNames.refl S, fun _ _ => rfl, fun _ => rfl, fun _ => rfl⟩
+    exact ⟨w, hw, ⟨KeepsNames.refl S, fun _ _ => rfl, fun _ => rfl, fun _ => rfl⟩, id⟩
   | cons act xs ih =>
     obtain ⟨mid, held, one, rest⟩ := taken_split [act] (ys := xs) taken
     simp only [State.actsFormed, Bool.and_eq_true] at ok
     have more := perform_addsWF laws wf act ok.1
-    obtain ⟨u, hu, kept⟩ := ih (S := S.perform act) more.2 rest ok.2
-    obtain ⟨v, hv, _, inputs⟩ := fromAct_keeps (from_one one u hu)
-    exact ⟨v, hv, (operand_step wf more (keepsNames_act laws wf.wellFormed ok.1) inputs).trans kept⟩
+    obtain ⟨u, hu, kept, _⟩ := ih (S := S.perform act) more.2 rest ok.2
+    obtain ⟨v, hv, cover, inputs⟩ := fromAct_keeps (from_one one u hu)
+    exact ⟨v, hv, (operand_step wf more (keepsNames_act laws wf.wellFormed ok.1) inputs).trans kept, fun _ => cover⟩
 
 theorem operand_at_cut (laws : StateLaws σ) (wf : WF S) {info : CallInfo σ}
     (formed : info.formedIn S = true) {first : List (Act σ)} {a b c : ArrivalAt σ}
@@ -82,7 +83,7 @@ theorem operand_at_cut (laws : StateLaws σ) (wf : WF S) {info : CallInfo σ}
     (ok : (callContinuation σ S info).actsFormed first = true) (hw : out w) :
     ∃ v, args v ∧ CoversUnder σ S a v ∧ OperandKept S ((callContinuation σ S info).applyAll first) v w := by
   have more := callContinuation_wf laws wf formed
-  obtain ⟨u, input, rest⟩ := operand_acts laws more.2 taken ok hw
+  obtain ⟨u, input, rest, _⟩ := operand_acts_with_cover laws more.2 taken ok hw
   obtain ⟨v, hv, cover, keeps⟩ := input.1
   exact ⟨v, hv, cover, (operand_step wf more (keepsNames_call S info) keeps).trans rest⟩
 
