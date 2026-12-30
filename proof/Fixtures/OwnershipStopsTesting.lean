@@ -57,7 +57,7 @@ def missed (L : Lowered) : List String :=
 /-- The same explicit move directly through the binding or through a local
 alias. Check the ownership judgment at the move separately from the accesses
 that the read-only state check sees [OWN-1, SHARE-2]. -/
-private def stateMove (handle state : T) (indirect : Bool) : List String × Bool :=
+private def stateMove (handle state : T) (indirect : Bool) (outside : Bool := false) : List String × Bool :=
   let holder := if indirect then "r" else "v"
   let refs := if indirect then [("r", state, BindMode.ref)] else []
   let takeState : Ev T := .init "taken" (.leaf (mv (via holder)))
@@ -66,7 +66,7 @@ private def stateMove (handle state : T) (indirect : Bool) : List String × Bool
     { params := [("h", handle, .own)], results := ["unit"]
       locals := [("v", state, .ref), ("taken", state, .own)] ++ refs
       nodes := [
-        nd [.atomicBegin "v" (B "h") {}] [1],
+        nd [.atomicBegin "v" (B "h") { externalSettling := if outside then ["v"] else [] }] [1],
         nd block [2],
         nd [.scopeExit [["taken"] ++ refs.map (·.1)]] [3],
         nd [.atomicEnd "v"] [4],
@@ -85,10 +85,16 @@ private def stateMove (handle state : T) (indirect : Bool) : List String × Bool
 -- The source judgment separately checks that SHARE-2 rejects the move.
 private def protectedStateMove (indirect : Bool) : Bool :=
   let (issues, kept) := stateMove "SharedRead<CancelState>" "CancelState" indirect
-  !kept && (issues.isEmpty || issues == ["SHARE-2"])
+  !kept && issues == ["SHARE-2"]
 
 #guard protectedStateMove false
 #guard protectedStateMove true
+
+-- A selected mutable target retains its machine bit even where the
+-- source module lacks authority over the settling state.
+#guard stateMove "Shared<CancelState>" "CancelState" false true == (["SHARE-2"], true)
+#guard stateMove "Shared<CancelState>" "CancelState" true true == (["SHARE-2"], true)
+#guard stateMove "Shared<CancelState>" "CancelState" false false == (["OWN-1"], true)
 
 /-! ## The suspects -/
 
