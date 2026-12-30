@@ -376,3 +376,26 @@ example {c : Started SiteCode} {ms path : Nat → Machine SourcePt}
   SoloOffset.Visit.records_agree (c := c) old selected initial prior kept added records zero step
 
 end SoloReadSources
+
+namespace SoloReadSources
+open Kernel
+
+/-- Even if both holders save z, rebinding r through x cannot retain
+the old r as its source. -/
+example {w : RefFlow} {n : FlowNode} {now : String → LastBound} {r x : String} {i z : Nat}
+    (different : x ≠ r) (forms : (w.reads.stepAt w.names n).forms.map (·.1) = some r)
+    (through : (w.reads.stepAt w.names n).through = some x)
+    (kept : (w.leaves n now x).values[i]?.join = some z)
+    (same : (w.leaves n now r).values[i]?.join = some z) :
+    w.Retains n now r i z x ∧ ¬ w.Retains n now r i z r := by
+  simp [RefFlow.Retains, forms, through, different, kept, same]
+
+example {c : Started SiteCode} {env : Env} {y : StrandId} {fn : String} {os : List SiteOffset}
+    {start last : Machine SourcePt} {initial final : Ledger} {seen : List (Option Nat)}
+    {r : String} {e : LastBound} {i z : Nat}
+    (valid : Launch.Valid start) (path : OffsetsSeen c env y fn os start initial last seen final)
+    (lookup : final.refs (y, 0) r = some e) (value : e.values[i]?.join = some z) :
+    OffsetsSeen.ReferenceTrace c env y fn os start initial i z last final r e :=
+  path.reference_trace valid lookup value
+
+end SoloReadSources
