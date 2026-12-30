@@ -1,4 +1,4 @@
-import Whitefoot.ConcurrencyProof.CellDelivery
+import Whitefoot.ConcurrencyProof.CellReturnValues
 import Whitefoot.ConcurrencyProof.CellWriteback
 
 /-! # Access records and the contents left by a row [EXEC-3, PAR-4] -/
@@ -116,5 +116,69 @@ theorem wrongWidth :
     ¬ Kernel.CellWriteValues.Inputs (fun _ v => v = .int 8 false 7) {} [childAct] waiting.store marked := by
   change ¬ (Owned.int 64 false 7 = .int 8 false 7)
   decide
+
+/-- Both instructions put the same mark. The second put is still an
+edit, even though the value in the store does not change. -/
+def markTail : Row Nat := .write target (value 7) (.finish (.goto 0))
+def markTwice : Row Nat := .write target (value 7) markTail
+
+private inductive Marks : Row Nat → Prop
+  | done : Marks (.finish (.goto 0))
+  | put {row} : Marks row → Marks (.write target (value 7) row)
+
+private theorem remaining {row : Row Nat} {s : Store} {es : List RowEvent}
+    (path : RowPrefix {} markTwice initial row s es) : Marks row := by
+  induction path with
+  | entry => exact .put (.put .done)
+  | step _ move ih =>
+    cases ih with
+    | done => cases move
+    | put tail => cases move; exact tail
+
+def seven (v : Owned) : Prop := v = .int 64 false 7
+
+theorem markSteps : Kernel.CellWriteValues.Classifies {} markTwice initial target marked.family seven := by
+  intro row s prior a added next t path move _ _
+  cases remaining path with
+  | done => cases move
+  | put tail =>
+    cases move with
+    | write eq _ _ =>
+      subst a
+      exact ⟨rfl, nofun, fun _ installed => installed⟩
+
+theorem secondMark : Kernel.CellWriteValues.At {} markTwice initial (after 7) [record, record]
+    (.goto 0) 1 target (some (value 7)) := by
+  have first : RowAdvance {} markTwice initial access [record] markTail (after 7) := .write rfl rfl rfl
+  exact ⟨markTail, after 7, [record], access, [record], .finish (.goto 0), after 7,
+    .step .entry first, rfl, .write rfl rfl rfl, rfl, rfl, rfl, rfl, rfl, nofun⟩
+
+theorem secondTyped :
+    ∃ e a v, [issued, issued][1]? = some e ∧ e.kind = .access a ∧ a.place = target ∧
+      a.writes = true ∧ some (value 7) = some (.owned v) ∧ seven v :=
+  secondMark.typed repeated (F := marked.family) (T := seven) True.intro
+    (by intro v eq; cases eq; rfl) True.intro markSteps
+
+def other := Place.binding ([], 0) "t"
+def returning : Frame Nat := { point := 0, act := childAct, origin := [1], dests := [other, target] }
+def caller : Strand Nat := { id := [], frames := [returning] }
+def results : List Owned := [.int 64 false 1, .int 64 false 2]
+
+theorem secondResult :
+    Kernel.CellWriteValues.Returned caller returning results target (some (value 2)) :=
+  ⟨1, target, .int 64 false 2, rfl, rfl, rfl, rfl⟩
+
+theorem wrongResult :
+    ¬ Kernel.CellWriteValues.Returned caller returning results target (some (value 1)) := by
+  rintro ⟨i, d, v, dest, result, place, val⟩
+  have bound : i < 2 := (List.getElem?_eq_some_iff.mp dest).1
+  have cases_ : i = 0 ∨ i = 1 := by omega
+  rcases cases_ with rfl | rfl
+  · change some other = some d at dest
+    cases dest
+    exact (by decide : target ≠ other) place
+  · change some (.int 64 false 2 : Owned) = some v at result
+    cases result
+    exact (by decide : some (value 1) ≠ some (value 2)) val
 
 end CellWriteValues
