@@ -252,12 +252,146 @@ theorem RunOrigins.interval_parent (laws : StateLaws σ) (wf : st.WellFormed = t
   rw [← eq] at current
   exact ⟨known, type, target, one, eq, ver, current⟩
 
+/-- A saved place without a range mode can only return a single reference.
+For a projected or plain target, the address calculation excludes a range. -/
+private theorem range_given_run {x : String} {b es ks}
+    (got : t.given σ v (evalAll σ v st) st.tyOf x = some (.range b es ks)) :
+    t.capture.isRun = true := by
+  cases cap : t.capture with
+  | plain => exact False.elim (KnownReferents.projection_not_range (st := st) (.inl cap) got)
+  | element par below =>
+    exact False.elim (KnownReferents.projection_not_range (st := st) (.inr ⟨par, below, cap⟩) got)
+  | saved loc =>
+    by_cases run : t.capture.isRun = true
+    · rw [cap] at run
+      exact run
+    · have saved : t.capture.isSaved = true := by rw [cap]; rfl
+      simp only [RefTarget.given, run, saved, ↓reduceIte] at got
+      split at got
+      · split at got <;> cases got
+      · cases got
+  | _ => rfl
+
+/-- Follow the same selected target back through whole copies and
+the actual input of a join. The decreasing depth is the one already
+checked by targetsKnown. A summary's fallback value cannot be used
+because a singleton selection makes its target lookup succeed. -/
+private theorem selected_range_aux (wf : st.WellFormed = true) {x : String} {b es ks}
+    (n : Nat) (depth : st.targetsKnown n x = true) (known : st.placesKnown x = true)
+    (present : st.has x = true)
+    (content : contentIn (evalAll σ v st) x = some (.range b es ks))
+    (one : (st.targetsOf st.nodes.length x).filter (RefTarget.selected v (evalAll σ v st)) = [t]) :
+    t.capture.isRun = true := by
+  induction n generalizing x t with
+  | zero => cases depth
+  | succ n ih =>
+    obtain ⟨⟨nm, kind, ty⟩, mem, eq⟩ := node_of_has present
+    change nm = x at eq
+    subst nm
+    have well := wellFormed_iff.1 wf
+    have self := canon_of_has wf present
+    have node := node?_of_mem well.nodup mem
+    rw [State.targetsKnown, self, node] at depth
+    have copy : ∀ y, (kind = .val (.read y []) ∨ kind = .ver (.value y) ∨
+        ∃ old, kind = .ver (.write old [] (.value y))) →
+        st.targetsKnown n y = true → t.capture.isRun = true := by
+      intro y is d
+      obtain ⟨targets, places⟩ := passes_on wf mem is
+      rw [targets] at one
+      rw [places] at known
+      refine ih (x := y) (t := t) d known (well.reads mem y ?_) ?_ one
+      · rcases is with rfl | rfl | ⟨_, rfl⟩
+        · exact List.mem_cons_self
+        · exact List.mem_cons_self
+        · exact List.mem_cons_of_mem _ (List.mem_append_right _ List.mem_cons_self)
+      · rcases is with rfl | rfl | ⟨_, rfl⟩
+        · exact val_content wf mem rfl content
+        · exact (node_content wf v mem).symm.trans content
+        · exact (node_content wf v mem).symm.trans content
+    cases kind with
+    | val k =>
+      cases k with
+      | ref ts =>
+        rw [produced_targets wf node] at one
+        have got := val_content wf mem rfl content
+        unfold nodeContent at got
+        dsimp only at got
+        rw [← List.head?_filter, one] at got
+        exact range_given_run (st := st) (v := v) (t := t) (x := x) got
+      | summary ts =>
+        have targets : st.targetsOf st.nodes.length x = ts := by
+          cases list : st.nodes with
+          | nil => rw [list] at mem; cases mem
+          | cons head rest =>
+            change st.targetsVia (fun _ => true) (rest.length + 1) x = _
+            rw [State.targetsVia, self, node]
+            rfl
+        rw [targets] at one
+        have got := val_content wf mem rfl content
+        unfold nodeContent at got
+        dsimp only at got
+        rw [← List.head?_filter, one] at got
+        change (if activeChoice v (evalAll σ v st) ts &&
+            sameHeld (v.own x) (t.given σ v (evalAll σ v st) st.tyOf x)
+          then v.own x else none) = some (.range b es ks) at got
+        split at got
+        · next ok =>
+          exact range_given_run (st := st) (v := v) (t := t) (x := x)
+            ((sameHeld_eq (Bool.and_eq_true_iff.1 ok).2).symm.trans got)
+        · cases got
+      | read y path =>
+        cases path with
+        | nil => exact copy y (.inl rfl) depth
+        | cons => cases depth
+      | _ => cases depth
+    | ver k =>
+      cases k with
+      | value y => exact copy y (.inr (.inl rfl)) depth
+      | write old path put =>
+        cases path with
+        | nil =>
+          cases put with
+          | value y => exact copy y (.inr (.inr ⟨old, rfl⟩)) depth
+          | _ => cases depth
+        | cons => cases depth
+      | joined j ins =>
+        have got := (node_content wf v mem).symm.trans content
+        simp only [evalNode, nodeContent] at got
+        cases took : v.took j with
+        | none => rw [took] at got; cases got
+        | some i =>
+          rw [took] at got
+          dsimp only at got
+          cases input : ins[i]? with
+          | none => rw [input] at got; cases got
+          | some y =>
+            rw [input] at got
+            obtain ⟨places, selected⟩ := joined_selected wf mem input took (evalAll σ v st) known
+            rw [selected] at one
+            obtain ⟨u, picked, rfl⟩ := List.map_eq_singleton_iff.mp one
+            have member := List.mem_of_getElem? input
+            change (!ins.isEmpty && ins.all (st.targetsKnown n)) = true at depth
+            have d := List.all_eq_true.1 (Bool.and_eq_true_iff.1 depth).2 y member
+            exact ih (x := y) (t := u) d places (well.reads mem y member) got picked
+      | _ => cases depth
+
+theorem selected_range_run (wf : st.WellFormed = true) (known : st.placesKnown ref = true)
+    (present : st.has (st.canon ref) = true) {b es ks}
+    (content : contentIn (evalAll σ v st) (st.canon ref) = some (.range b es ks))
+    (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t]) :
+    t.capture.isRun = true := by
+  have self := canon_of_has wf present
+  have depth := (known_canon st st.nodes.length self).trans known
+  exact selected_range_aux wf st.nodes.length depth depth present content
+    (by rw [targets_canon _ self]; exact one)
+
 /-- The selected target supplies the version. Only the type equality
 for a range may use another target from the same list. -/
 theorem RunOrigins.slice_input (laws : StateLaws σ)
-    {name len lo hi : String} {mode : RangeMode} {e : Term} {inputs : SValuation → Prop}
+    {name len lo hi : String} {mode : RangeMode} {e : Term}
     (formed : (Act.slice name len ref mode lo hi tr e).formedIn st = true)
-    (runs : SliceRuns st a inputs ref) (admitted : inputs v) (before : CoversUnder σ st a v)
+    (runs : ∀ b es ks, contentIn (evalAll σ v st) (st.canon ref) = some (.range b es ks) →
+      ∃ other ∈ st.targetsOf st.nodes.length ref, other.capture.isRun = true)
     (selected : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t]) :
     st.placesKnown ref = true ∧ (∃ ver, st.rootVer t.root = some ver) ∧
       ∀ b es ks, contentIn (evalAll σ v st) (st.canon ref) = some (.range b es ks) →
@@ -268,7 +402,7 @@ theorem RunOrigins.slice_input (laws : StateLaws σ)
   refine ⟨formed.1.2, Option.isSome_iff_exists.1
     (Bool.and_eq_true_iff.1 (List.all_eq_true.1 formed.2 t member)).2, ?_⟩
   intro b es ks value
-  obtain ⟨other, mem, run⟩ := runs v admitted before b es ks value
+  obtain ⟨other, mem, run⟩ := runs b es ks value
   have ok := (Bool.and_eq_true_iff.1 (List.all_eq_true.1 formed.2 other mem)).1
   unfold Capture.isRun at run
   obtain ⟨_, capture⟩ := Option.isSome_iff_exists.1 run
@@ -502,7 +636,7 @@ theorem OperandPremises.parent_paths (given : OperandPremises env start received
     ∃ pre producer since name b mid v,
       init = pre ++ producer :: since ∧ mainName producer = some name ∧
       ¬ RootedInterval (S.applyAll pre) producer name ∧
-      ¬ HeldSlice (S.applyAll pre) b mid producer name ∧
+      ¬ HeldSlice (S.applyAll pre) producer name ∧
       ¬ HeldRunPart (S.applyAll pre) producer v ∧
       ((S.applyAll pre).perform producer).canon name = (S.applyAll init).canon ref ∧
       ActsTaken (R.setting src) S pre a b inputs mid ∧
@@ -613,10 +747,10 @@ theorem OperandPremises.parent_paths (given : OperandPremises env start received
       obtain ⟨_, _, ready, _⟩ := given.run_operands_at (onEdge_after edge first) admitted' before'
       exact (RunOrigins.projected_run prem.laws well ready.plain stepOk holders ordinary runs
         produced cv value refers one).later later
-    · by_cases slice : HeldSlice (S.applyAll pre) b mid producer name
+    · by_cases slice : HeldSlice (S.applyAll pre) producer name
       · left
         rw [split]
-        obtain ⟨len, parentRef, mode, lo, hi, result, e, rfl, holders, runs⟩ := slice
+        obtain ⟨len, parentRef, mode, lo, hi, result, e, rfl, holders⟩ := slice
         have source := KnownReferents.FixedSource.slice stepOk
         unfold State.tyOf at typed
         rw [source.canon, source.node] at typed
@@ -628,7 +762,15 @@ theorem OperandPremises.parent_paths (given : OperandPremises env start received
         intro u input cover _ valid target picked
         obtain ⟨_, _, ready, _⟩ := given.run_operands_at (onEdge_after edge first) input cover
         obtain ⟨places, ⟨_, rootVer⟩, rangeType⟩ :=
-          RunOrigins.slice_input prem.laws stepOk runs input cover picked
+          RunOrigins.slice_input prem.laws stepOk (fun _ _ _ content => by
+            have checks := stepOk
+            simp only [Act.formedIn, Bool.and_eq_true] at checks
+            have present := has_of_isVal checks.1.1.1.1.1.2
+            have member := (List.mem_filter.1 (show target ∈
+              ((S.applyAll pre).targetsOf (S.applyAll pre).nodes.length parentRef).filter
+                (RefTarget.selected u (evalAll (R.setting src) u (S.applyAll pre))) by
+                  rw [picked]; exact List.mem_cons_self)).1
+            exact ⟨target, member, selected_range_run well checks.1.2 present content picked⟩) picked
         constructor
         · intro base es keys held
           exact RunOrigins.held prem.laws well ready.plain valid holders places held

@@ -277,7 +277,7 @@ private theorem starts_at (given : OperandPremises env start received m prior s 
       intro u admitted before _ valid target selected
       obtain ⟨_, _, ready, _⟩ := given.run_operands_at edge admitted before
       obtain ⟨places, ⟨_, current⟩, rangeType⟩ :=
-        RunOrigins.slice_input prem.laws formed runs admitted before selected
+        RunOrigins.slice_input prem.laws formed (runs u admitted before) selected
       constructor
       · intro base es ks value
         have typed := rangeType base es ks value

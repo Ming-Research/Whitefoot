@@ -306,12 +306,10 @@ def SliceRuns {σ : StateSetting} (st : State σ) (a : ArrivalAt σ)
     contentIn (evalAll σ v st) (st.canon ref) = some (.range b es ks) →
       ∃ t ∈ st.targetsOf st.nodes.length ref, t.capture.isRun = true
 
-/-- At an earlier slice the held source and its range classification
-suffice for either a storage slice or a subrange. -/
-def HeldSlice {σ : StateSetting} (st : State σ) (a : ArrivalAt σ)
-    (inputs : SValuation → Prop) (act : Act σ) (name : String) : Prop :=
-  ∃ len ref mode lo hi tr e, act = .slice name len ref mode lo hi tr e ∧
-    st.holdersOf ref ≠ [] ∧ SliceRuns st a inputs ref
+/-- The earlier slice reads a held source. Its actual selection
+classifies a range at the input of that slice. -/
+def HeldSlice {σ : StateSetting} (st : State σ) (act : Act σ) (name : String) : Prop :=
+  ∃ len ref mode lo hi tr e, act = .slice name len ref mode lo hi tr e ∧ st.holdersOf ref ≠ []
 
 /-- The remaining producer must have given the very name used at
 division, up to canonicalization. An endpoint's unrelated reference
@@ -321,7 +319,7 @@ def PendingParent {σ : StateSetting} (S : State σ) (init : List (Act σ))
   ∃ pre producer since name b mid v,
     init = pre ++ producer :: since ∧ mainName producer = some name ∧
     ¬ RootedInterval (S.applyAll pre) producer name ∧
-    ¬ HeldSlice (S.applyAll pre) b mid producer name ∧
+    ¬ HeldSlice (S.applyAll pre) producer name ∧
     ¬ HeldRunPart (S.applyAll pre) producer v ∧
     ((S.applyAll pre).perform producer).canon name = (S.applyAll init).canon ref ∧
     ActsTaken σ S pre a b inputs mid ∧ FromAct (S.applyAll pre) producer b c mid v ∧
