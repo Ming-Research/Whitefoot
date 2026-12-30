@@ -1763,6 +1763,18 @@ def FrameSources (σ : StateSetting) (st : State σ) (v : SValuation) (f : RelFr
       ∃ e ty, f.lookup u.root = some e ∧ σ.referent e.ty = some ty ∧
         SelectedSource σ st v (if atEntry then f.entry else f.now) ver e.held ty
 
+/-- The exit view records a formal target using the reference held
+at entry. A count needs that target for its extent, without a claim
+on the contents of the final store. -/
+def ExitFrameSources (σ : StateSetting) (c : Contract) (st : State σ) (v : SValuation)
+    (f : RelFrame σ.toRelSetting) (us : List ReadUse) : Prop :=
+  (∀ r ∈ st.roots, (st.formal? r.1).isSome = true → (v.place r.1).isSome = true) ∧
+  ∀ u ∈ us, u.ContractSource σ c f True True ∧
+    ∀ early, u.selection = some early → ∀ r ver,
+      st.names.lookup u.root = some r → st.rootVer r = some ver → st.readsTarget ver = true →
+      ∃ e ty, f.lookup u.root = some e ∧ σ.referent e.ty = some ty ∧
+        ∀ store, SelectedSource σ st v store ver e.held ty
+
 -- spec STATE-1 59f4085a10290ab4
 /-- What part L8 asks of the one derivation (part L9): what it derives in a
 state holds in each frame the state describes in which the obligation's

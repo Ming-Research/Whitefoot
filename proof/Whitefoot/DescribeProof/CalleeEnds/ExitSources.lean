@@ -109,7 +109,7 @@ referent**, in the frame of the return and in that of a route's fields. The
 state of the exit keeps what the entry recorded and covers the arrival there. A
 read selects the referent of a reference parameter only, and is available. -/
 theorem exitSources_of (hl : StateLaws σ) {sig : EntrySig σ} {st : State σ} {r : String} {a : ArrivalAt σ}
-    {v : SValuation} {ret : RelFrame σ.toRelSetting} {ty : σ.Ty} {o : Obligation} (formed : sig.formed = true)
+    {v : SValuation} {ret : RelFrame σ.toRelSetting} {ty : σ.Ty} {o : Obligation} (purpose : Option (String × Bool)) (formed : sig.formed = true)
     (record : ExitRecord sig st) (hrv : st.readsVal r = true)
     (hnd : (sig.contract.result :: sig.params.map (·.1)).Nodup) (hty : st.tyOf (st.canon r) = some ty)
     (cover : CoversUnder σ st a v)
@@ -117,11 +117,11 @@ theorem exitSources_of (hl : StateLaws σ) {sig : EntrySig σ} {st : State σ} {
       ((rt.binds.map (·.bound)).Nodup ∧ (rt.binds.map (·.field)).Nodup) ∧
         ∀ b ∈ rt.binds, ∃ i t, σ.payloadField ty rt.variant b.field = some (i, t))
     (fresh : ∀ i rt, exitRoute sig.contract o = some (i, rt) → ∀ b ∈ rt.binds, b.bound ∉ sig.params.map (·.1))
-    (through : ∀ u ∈ o.readUses, u.selection.isSome = true → ∃ ty, (u.root, ty, true) ∈ sig.params)
+    (through : ∀ u ∈ (ExitOccurrence.mk o purpose).readUses, u.selection.isSome = true → ∃ ty, (u.root, ty, true) ∈ sig.params)
     (available : ∀ g, ((exitRoute sig.contract o = none ∧ g = ret) ∨
         ∃ i rt, exitRoute sig.contract o = some (i, rt) ∧ payloadFrame σ ret sig.contract.result rt = some g) →
-      ∀ u ∈ o.readUses, u.available σ g) :
-    ExitSources σ sig st r v ret o := by
+      ∀ u ∈ (ExitOccurrence.mk o purpose).readUses, u.ContractSource σ sig.contract g True True) :
+    ExitSources σ sig st r v ret o purpose := by
   intro w g took places contents models which
   obtain ⟨V, V0, R0, W, variant, P, done, N, hs, hN, bound⟩ := exitState_view hl record.wf hrv hnd hty route
   generalize exitState sig st r o = T at hN contents models ⊢
@@ -153,9 +153,14 @@ theorem exitSources_of (hl : StateLaws σ) {sig : EntrySig σ} {st : State σ} {
     rfl
   · obtain ⟨ty', hp⟩ := through u hu (by rw [sel]; rfl)
     have here := available g which u hu
-    unfold ReadUse.available at here
-    rw [sel] at here
-    obtain ⟨e, _, _, look, _⟩ := here
+    obtain ⟨e, look⟩ : ∃ e, g.lookup u.root = some e := by
+      rcases here with ⟨ordinary, _⟩ | ⟨_, _, _, count, _⟩
+      · unfold ReadUse.available at ordinary
+        rw [sel] at ordinary
+        obtain ⟨e, _, _, found, _⟩ := ordinary
+        exact ⟨e, found⟩
+      · obtain ⟨_, e, _, _, _, _, _, _, found, _⟩ := count
+        exact ⟨e, found⟩
     -- The view names the parameter by its version at entry.
     have entered : ver = entryVerName u.root := by
       obtain ⟨R, hR, hRv⟩ := hs.params _ hp
@@ -219,7 +224,7 @@ theorem exitSources_of (hl : StateLaws σ) {sig : EntrySig σ} {st : State σ} {
       have gone := hN.nameRoots p mem
       rw [eq, hk] at gone
       cases gone
-    refine ⟨e, rty', look, by rw [sameTy]; exact hrty, paramTarget σ sig u.root, ?_, ?_⟩
+    refine ⟨e, rty', look, by rw [sameTy]; exact hrty, fun store => ⟨paramTarget σ sig u.root, ?_, ?_⟩⟩
     · have has : st.has (entryVerName u.root) = true := StateProof.has_of_mem (record.nodes _ nv)
       have self := Growing.canon_of_has record.wf has
       have grown : T.targetsOf T.nodes.length (entryVerName u.root) =
@@ -231,6 +236,6 @@ theorem exitSources_of (hl : StateLaws σ) {sig : EntrySig σ} {st : State σ} {
       simp [RefTarget.selected, paramTarget, SValuation.holds, choiceHolds]
     · exact paramTarget_at (by rw [places _ versioned, cover.2.1]; exact placed) ((hN.old _ versioned).trans hk)
         ((ExitProof.isVer_of_node? nodeK).trans versionK) ((ExitProof.tyOf_of_node? nodeK).trans typedK) alike
-        (param_projection ((formal?_view record.wf hN.known unnamed).trans (record.formal hl formed hp))) captured cap _
+        (param_projection ((formal?_view record.wf hN.known unnamed).trans (record.formal hl formed hp))) captured cap store
 
 end Kernel.DescribeProof.CalleeEnds

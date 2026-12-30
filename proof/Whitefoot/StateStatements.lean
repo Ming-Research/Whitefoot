@@ -273,13 +273,13 @@ fields, each read is available and each reference points where that state
 records. The valuation keeps the join choices, the values and the places the
 exit's own state gives, so an assembly reads the sources in that state. -/
 def ExitSources (σ : StateSetting) (sig : EntrySig σ) (st : State σ) (r : String) (v : SValuation)
-    (ret : RelFrame σ.toRelSetting) (o : Obligation) : Prop :=
+    (ret : RelFrame σ.toRelSetting) (o : Obligation) (purpose : Option (String × Bool)) : Prop :=
   ∀ w g, w.took = v.took → (∀ x, (st.rootVer x).isSome = true → w.place x = v.place x) →
     (∀ n ∈ st.nodes, contentIn (evalAll σ w (exitState sig st r o)) n.name = contentIn (evalAll σ v st) n.name) →
     ModelsUnder σ (exitState sig st r o) g w →
     ((exitRoute sig.contract o = none ∧ g = ret) ∨
       ∃ i rt, exitRoute sig.contract o = some (i, rt) ∧ payloadFrame σ ret sig.contract.result rt = some g) →
-    FrameSources σ (exitState sig st r o) w g o.readUses
+    ExitFrameSources σ sig.contract (exitState sig st r o) w g (ExitOccurrence.mk o purpose).readUses
 
 /-- CALL-6's written postconditions at a return, for a function whose body
 the program gives, which `CallContinuationCovered` takes as holding: where a
@@ -316,7 +316,7 @@ def ExitDerivedGivesReturn : Prop :=
       (owedAtExit sig.contract ex false variantOf ++ invariantsOwedAtExit info) →
     (∀ o ∈ owedAtExit sig.contract ex false variantOf,
       exitReads σ sig.contract (returnFrame σ params result a.entry a.store a.history) o = true) →
-    (∀ o ∈ owedAtExit sig.contract ex false variantOf, ExitSources σ sig st r v (returnFrame σ params result a.entry a.store a.history) o) →
+    (∀ o ∈ owedAtExit sig.contract ex false variantOf, ExitSources σ sig st r v (returnFrame σ params result a.entry a.store a.history) o none) →
     StoresFold a →
     CoversUnder σ st a v → EntryKept σ sig st a v →
     ExitReturnFrame σ sig st r a v params result →
@@ -356,7 +356,7 @@ def ExitDerivedGivesInvariants : Prop :=
     (∀ o ∈ invariantsOwedAtExit info, derives (exitState sig st r o) o = true) →
     (∀ o ∈ invariantsOwedAtExit info,
       exitReads σ sig.contract (returnFrame σ params result a.entry a.store a.history) o = true) →
-    (∀ o ∈ invariantsOwedAtExit info, ExitSources σ sig st r v (returnFrame σ params result a.entry a.store a.history) o) →
+    (∀ o ∈ invariantsOwedAtExit info, ExitSources σ sig st r v (returnFrame σ params result a.entry a.store a.history) o none) →
     StoresFold a →
     CoversUnder σ st a v → EntryKept σ sig st a v →
     ExitReturnFrame σ sig st r a v params result →
