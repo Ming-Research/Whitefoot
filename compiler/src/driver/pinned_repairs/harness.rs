@@ -600,3 +600,14 @@ fn a_reason_is_reached_only_with_its_rule_and_condition() {
     assert!(unreached_reasons(&[printed("REL-5", 1)]).contains(&"ManyBinders"));
     assert!(unreached_reasons(&[printed("REL-1", 5)]).contains(&"ManyBinders"));
 }
+
+/// [SHARE-2] The repair must admit both a read and a firing via the source.
+#[test]
+fn cancellation_write_repairs() {
+    let pair = super::shared_state::SHARED_STATE
+        .iter()
+        .find(|pair| pair.name == "cancel-state-write.wf")
+        .expect("the external cancellation write");
+    assert_eq!(pair.repaired.len(), 2);
+    check_pair(pair).expect("both printed alternatives must check");
+}

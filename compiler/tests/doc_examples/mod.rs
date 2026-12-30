@@ -1208,3 +1208,16 @@ fn a_multi_file_example_that_states_a_wrong_verdict_fails() {
     }
     assert!(problems.is_empty(), "{}", problems.join("\n\n"));
 }
+
+/// [SHARE-2, PRE-2] Check the two chapters that pair a cancellation read
+/// with a refused write and distinguish closing a handle from firing.
+#[test]
+fn cancellation_and_shared_handle_examples() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let mut failures = Vec::new();
+    for chapter in ["docs/manual/12-concurrency.md", "docs/manual/14-host.md"] {
+        let text = std::fs::read_to_string(root.join(chapter)).expect(chapter);
+        failures.extend(check_document(Path::new(chapter), &text));
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+}
