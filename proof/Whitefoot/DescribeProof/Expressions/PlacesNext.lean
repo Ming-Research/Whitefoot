@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.Expressions.ElementsKnown
+import Whitefoot.DescribeProof.Expressions.LengthsCounted
 import Whitefoot.DescribeProof.Expressions.PlaceMeasures
 import Whitefoot.DescribeProof.Expressions.PlaceThrough
 
@@ -116,6 +117,13 @@ theorem constant_present (given : OperandPremises env start received m prior s f
     · exact by_ref ref _ goes content (.inl ⟨p, ks, rfl, says⟩)
     · exact by_ref ref _ goes content (.inr ⟨b', es, ks, rfl, says⟩)
   exact ⟨u, ownedAt_get here⟩
+
+/-- The operand walk supplies the count independently of the other
+premises of the place step, including validity and the entries word. -/
+theorem OperandPremises.lengths (given : OperandPremises env start received m prior s f K fn rd q written) :
+    LengthsCounted R src m prior s f := by
+  obtain ⟨_, _, prem⟩ := given.premises
+  exact lengths_counted (FormalsApart.runsKnown given.covered given.formed prem) prem.accepts given.storeCounts
 
 /-- What the walks of measures take at their cuts. -/
 theorem measure_facts (given : OperandPremises env start received m prior s f K fn rd q written)
