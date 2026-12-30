@@ -200,7 +200,7 @@ theorem hostTargetAt {params : List (RootEntry σ.toRelSetting)} {names : List S
   unfold hostTargets? at made
   obtain ⟨groups, built, eq⟩ := Option.bind_eq_some_iff.mp made
   cases eq
-  obtain ⟨row, x, group, j, prior, hx, hg, hj, prefix, offset⟩ := flattenedAt built atIndex
+  obtain ⟨row, x, group, j, prior, hx, hg, hj, earlier, offset⟩ := flattenedAt built atIndex
   obtain ⟨e, found, rest⟩ := Option.bind_eq_some_iff.mp hg
   obtain ⟨arg, argAt⟩ := List.mem_iff_getElem?.mp (List.mem_of_find?_eq_some found)
   obtain ⟨rt, _, shape⟩ := Option.bind_eq_some_iff.mp rest
@@ -220,7 +220,7 @@ theorem hostTargetAt {params : List (RootEntry σ.toRelSetting)} {names : List S
   · rw [List.getElem?_map, hj]
     rfl
   · unfold hostTargets?
-    rw [prefix]
+    rw [earlier]
     rfl
 
 #print axioms hostTargetAt
