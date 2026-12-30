@@ -1,4 +1,5 @@
-import Whitefoot.OwnProofs.ReferenceTracking
+import Whitefoot.EventReads
+import Whitefoot.SafetyPremises.Composition
 import Whitefoot.DescribeProof.LoopRows
 import Whitefoot.MemberSteps
 import Whitefoot.TypingStatements
@@ -100,13 +101,39 @@ theorem handBackNamed {r : StrandReach} (plain : r.redirect = []) {m : Machine S
   rw [Store.root?_renamed (viewNames_injective _), get]
   rfl
 
-/-- Use the resumed body's declarations and range table for the private
-copies. The length bound comes from the actual machine, not the table. -/
+/-- The classification of one held value does not depend on its
+activation. A copy keeps it, a new binding needs its own selection. -/
+def ReturnValue (b : Body T) (runs : String → Option Bool) (x : String) (v : Held) : Prop :=
+  (∃ ty, b.decl? x = some (ty, .ref)) ∧ ∃ z, v.sel? = some z ∧ z.run? = runs x
+
+theorem lengthWord (word : ∀ v, fitsTy tc tc.word v = true ↔ v.isInt 64 false = true) (n : Nat) :
+    fitsTy tc tc.word (.int 64 false n) = true ↔ n < 2 ^ 64 := by
+  rw [word]
+  simp only [Owned.isInt, beq_self_eq_true, Bool.true_and, inRange, Bool.false_eq_true,
+    ↓reduceIte, decide_eq_true_eq]
+  omega
+
+theorem ReturnValue.admits {x : String} {v : Held} (value : ReturnValue b runs x v)
+    (word : ∀ h, fitsTy tc tc.word h = true ↔ h.isInt 64 false = true)
+    (count : v.counted) : Kind.admitsAt tc (bindingKind b runs x) v := by
+  obtain ⟨⟨ty, decl⟩, z, sel, table⟩ := value
+  cases v with
+  | owned _ => cases sel
+  | ref p ks =>
+    obtain rfl := Option.some.inj sel
+    rw [bindingKind, decl, ← table]
+    exact True.intro
+  | range base es ks =>
+    obtain rfl := Option.some.inj sel
+    rw [bindingKind, decl, ← table]
+    exact ⟨rfl, (lengthWord word es.length).mpr count⟩
+
+/-- Only the names actually handed back need classifications. All
+lengths are bounded in the reachable store at the start of this row. -/
 theorem Handed.typedReads {r : StrandReach} (h : Handed w own ns t u)
-    (plain : r.redirect = []) (law : LawfulCells tc)
-    (declared : ∀ x ∈ ns, ∃ ty, b.decl? x = some (ty, .ref))
-    (held : ReferenceKinds.HeldSo b runs t own)
-    (selected : ∀ x ∈ ns, ∀ v, t.root? (.binding own x) = some v → ∃ z, v.sel? = some z)
+    (plain : r.redirect = [])
+    (word : ∀ v, fitsTy tc tc.word v = true ↔ v.isInt 64 false = true)
+    (values : ∀ x ∈ ns, ∀ v, t.root? (.binding own x) = some v → ReturnValue b runs x v)
     (counts : ∀ p v, t.get? p = some v → v.counted) :
     RowAnswers tc r (w.handBackEach own ns) (ns.map (bindingKind b runs)) t ∧
       ∀ x ∈ ns, ∃ v, t.root? (.binding own x) = some v ∧ Kind.admitsAt tc (bindingKind b runs x) v ∧
@@ -114,22 +141,34 @@ theorem Handed.typedReads {r : StrandReach} (h : Handed w own ns t u)
           if departing own v then t.root? (.binding (w.owner own x) x) else some v := by
   have typed : ∀ x ∈ ns, ∀ v, t.root? (.binding own x) = some v → Kind.admitsAt tc (bindingKind b runs x) v := by
     intro x hx v get
-    obtain ⟨ty, decl⟩ := declared x hx
-    obtain ⟨z, sel⟩ := selected x hx v get
-    have small : ReferenceKinds.Small z := by
-      have few := counts (Place.binding own x) v get
-      cases v with
-      | owned _ => cases sel
-      | ref _ _ => obtain rfl := Option.some.inj sel; trivial
-      | range _ _ _ => obtain rfl := Option.some.inj sel; exact few
-    unfold bindingKind
-    rw [decl]
-    exact ReferenceKinds.kind_admits law (o := runs x) rfl sel (held x ty decl v z get sel) small
+    exact (values x hx v get).admits word (counts (Place.binding own x) v get)
   refine ⟨handBackAnswers plain typed, ?_⟩
   intro x hx
   obtain ⟨v, get, final⟩ := h.result x hx
   exact ⟨v, get, typed x hx v get, final⟩
 
+/-- Keep the actual machine and the witness that supplies the tape.
+The owner of a destination can be an enclosing member. -/
+theorem Handed.readsAt {R : Reader} {wit : Witness R} {src : SourceProgram} {env : Env}
+    {start : EntryStart} {received : start.Formed} {m : Machine SourcePt} {r : StrandReach}
+    {fn : Nat} {body : Body R.BodyTy}
+    (h : Handed w own ns m.store u) (plain : r.redirect = [])
+    (chapters : ChapterPremises wit src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
+    (values : ∀ x ∈ ns, ∀ v, m.store.root? (.binding own x) = some v →
+      ReturnValue body (wit.types.runs fn) x v) :
+    (∀ x ∈ ns, ∃ ty, body.decl? x = some (ty, .ref)) ∧
+      RowAnswers (R.cells src) r (w.handBackEach own ns)
+        (ns.map (bindingKind body (wit.types.runs fn))) m.store := by
+  refine ⟨?_, (h.typedReads plain chapters.rows.typed.sound.word values
+    (chapters.ownership.counted free m reach)).1⟩
+  intro x hx
+  obtain ⟨v, get, _⟩ := h.result x hx
+  exact (values x hx v get).1
+
+#print axioms Handed.readsAt
+#print axioms ReturnValue.admits
 #print axioms Handed.typedReads
 #print axioms Handed.result
 #print axioms handBackAnswers
