@@ -20,6 +20,22 @@ example {src : Source} (derive : SiteState src → Obligation → Bool)
     QuotientProof.Published st.facts :=
   QuotientProof.published_entry derive lookup sig made
 
+-- Even a successful local proof cannot be the first source of a row
+-- if no action ran between its predecessor and the proof.
+example {src : Source} (code : SrcCode (siteStateSetting src))
+    (derive : SiteState src → Obligation → Bool) (pre : List SPt) (point pred : SPt)
+    (inv : LocalInvariant) (site : String) {raw : SiteState src} {g : Fact}
+    (edge : SymCode.into code point = .invariant pred [] inv site)
+    (made : siteTransferRule derive (fun d => (SoloTable.prefixTable code derive pre).lookup d)
+      (SymCode.into code point) = some raw)
+    (mem : g ∈ raw.facts) (row : g.source = .row) :
+    QuotientProof.EarlierRow code derive pre point g := by
+  by_contra fresh
+  obtain ⟨_, _, before, act, after, eq, _⟩ :=
+    QuotientProof.edge_origin code derive (pred := pred) (acts := [])
+      (Or.inr ⟨inv, site, edge⟩) made mem row fresh
+  cases before <;> cases eq
+
 private def narrow : RangeClause :=
   ⟨"", [⟨"j", tK 1, tK 2⟩], [], [rLe (tK 1) (.name "j")]⟩
 
