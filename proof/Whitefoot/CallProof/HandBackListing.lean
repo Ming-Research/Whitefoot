@@ -57,9 +57,8 @@ theorem ReceiverListing.ofSelection {ty : SourceTyping}
     (inputs : CalleeRows.Inputs c ty) (run : RunTo c env ms p) (lt : t < p)
     (L : MemberLaunch c env ms p j st g members cells next y k)
     (below : BegunFrom c env ms p (y, 0) x)
-    (identify : ∀ s st fr name owner names store events n a now,
-      HandBackAt c r env ms t n s st fr name owner names store events a now →
-      ∃ w : MemberAt, fr.point.caller = some (.member w) ∧ fr.point.phase = memberReturnPhase)
+    (ends : ∀ s st fr name, RunningFrame c env (ms t) s st fr →
+      r.memberEnd fr.point = some name → c.code.memberEnd fr.point = some name)
     (selection : PassedHandBack c r env ms t n s x a →
       ∀ z fr (w : MemberAt) f outside name,
       RunningFrame c env (ms t) s z fr → fr.act = x →
@@ -76,7 +75,8 @@ theorem ReceiverListing.ofSelection {ty : SourceTyping}
   intro back d name place outside
   obtain ⟨old, _, prior, _⟩ := back.receiverAt run lt L below place outside
   obtain ⟨z, fr, w, f, names, active, act, role, phase, placed, fn, bound, mem, owner⟩ :=
-    HandBackHomes.receiver inputs (run.before (Nat.le_of_lt lt)) identify back place
+    HandBackHomes.receiver inputs (run.before (Nat.le_of_lt lt))
+      (fun _ _ _ _ _ _ _ _ _ _ _ h => HandBackHomes.identifyEnd ends h) back place
   refine ⟨z, fr, w, f, names, active, act, role, phase, placed, fn, bound, mem, owner, ?_⟩
   rw [← owner] at place old prior
   obtain ⟨u, writes, ⟨listed, external, unresolved⟩ | ⟨q, loc, v, sel, listed, dest, hit, eq⟩⟩ :=

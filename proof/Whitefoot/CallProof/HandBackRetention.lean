@@ -122,7 +122,7 @@ private theorem retainedRow
         · rw [eq, RowEvent.accesses_append, List.append_assoc] <;> rfl
         · simpa only [List.mem_cons, notRead, false_or] using keep
       · rename_i stay
-        simp only [stay, ↓reduceIte] at next
+        simp only [stay] at next
         rw [execRow] at run
         split at run
         · rename_i after writable put

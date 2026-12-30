@@ -117,8 +117,8 @@ theorem arguments {c : Started SiteCode} {m : Machine SourcePt} {st : Strand Sou
     (found : c.code.siteAt g.point = some s) (form : s.form = .run)
     (bound : i < entries.length) (role : entries[i].1.callAct? = some caller) :
     ∃ h : i < s.positions.length, ∃ f pi, c.code.base.source.fn? s.fn = some f ∧
-      posInfo f s.positions[i]'h = some pi ∧ g.point.inside = none ∧ caller = g.act ∧
-      entries[i].1 = s.entry g.act s.positions[i]'h ∧
+      posInfo f s.positions[i] = some pi ∧ g.point.inside = none ∧ caller = g.act ∧
+      entries[i].1 = s.entry g.act s.positions[i] ∧
       entries[i].2 = memberBindings g.act pi ++ g.point.refs := by
   obtain ⟨_, _, _, _, _, _, row⟩ := site
   obtain ⟨s', here, ⟨f, fn, made⟩, _⟩ := SiteCode.launch_row (c := c.code) row

@@ -93,7 +93,7 @@ private theorem plain (good : c.code.Good q) (bare : q.memberOf = none) : Homes 
   intro w inside
   unfold SourcePt.memberOf at bare
   rw [inside] at bare
-  cases q.callAct? <;> cases bare
+  cases act : q.callAct? <;> simp [act] at bare
 
 private theorem inherited (h : Homes c env ms t g.act g.point) (key : String) :
     HandBackPath c env ms t (homeIn g.point.inside g.act key) g.act := by
@@ -162,7 +162,8 @@ private theorem siteControl (prm : RowParams) (src : Source) (s : SourceSite) (g
   · rename_i runForm
     split
     rotate_left
-    · exact readRefs_finishes _ (fun _ => .finish _ rfl) _ _
+    · refine readRefs_finishes _ (fun _ => .finish _ ?_) _ _
+      rfl
     split
     · exact .outside _
     rename_i entries ok
@@ -337,7 +338,7 @@ private theorem advance (inputs : CalleeRows.Inputs c ty) (early : j < t)
     case goto => exact carry _ settled shape
     case overlap entries cells next =>
       refine ⟨carry _ settled.2 shape.1, ?_⟩
-      intro i e at_ _ _
+      intro i e at_ _ _ _
       obtain ⟨_, _, raw⟩ := stepBy_next step
       obtain ⟨live, ⟨st', here, active⟩, room⟩ := stepStrand_next_shape raw
       obtain rfl := Option.some.inj (look.symm.trans here)
@@ -376,8 +377,7 @@ theorem running (inputs : CalleeRows.Inputs c ty) (run : RunTo c env ms t)
       intro _ y hy
       rw [run.1] at hy
       obtain rfl := List.mem_singleton.mp hy
-      apply StandingFrames.at_run rfl
-      intro h mem
+      refine StandingFrames.at_run rfl fun h mem => ?_
       obtain rfl := List.mem_singleton.mp mem
       have settle := siteCode_rowsSettle (c := c) inputs.accepts inputs.formed
         (sitesFollow_of_formed inputs.formed) inputs.texts inputs.once
@@ -460,7 +460,7 @@ theorem receiverInitial {T : Type} {r : Realization T SourcePt} {n : Nat}
   obtain ⟨listed, same⟩ := handBack_owner_eq (h.shape.symm.trans row) k mem
   obtain ⟨target, keys⟩ := Root.binding.inj (congrArg Place.root (physical.symm.trans dest))
   subst key
-  exact ⟨st, fr, w, f, outer, h.running, rfl, role, phase, placed, fn, bound,
+  refine ⟨st, fr, w, f, outer, h.running, rfl, role, phase, placed, fn, bound,
     (List.mem_filter.mp listed).1, same.symm.trans target, ?_, (homes.2 w inside).2.1⟩
   simpa [Place.outsideCopies, Place.binding, PlainName] using (List.mem_filter.mp listed).2
 
@@ -488,20 +488,19 @@ theorem receiver {T : Type} {r : Realization T SourcePt} {n : Nat}
 
 /-- Only the marked points actually reached by this run need to agree
 with the source layout. The wrapper's return row has no names. -/
-theorem sources {T : Type} {r : Realization T SourcePt}
-    (inputs : CalleeRows.Inputs c ty) (run : RunTo c env ms t)
+theorem identifyEnd {T : Type} {r : Realization T SourcePt}
+    {s st fr name owner names store events n a now}
     (ends : ∀ s st fr name, RunningFrame c env (ms t) s st fr →
-      r.memberEnd fr.point = some name → c.code.memberEnd fr.point = some name) :
-    HandBackSources c r env ms t := by
-  intro s st fr name owner names store evs n a now h
-  have homes := running inputs run h.running
+      r.memberEnd fr.point = some name → c.code.memberEnd fr.point = some name)
+    (h : HandBackAt c r env ms t n s st fr name owner names store events a now) :
+    ∃ w : MemberAt, fr.point.caller = some (.member w) ∧ fr.point.phase = memberReturnPhase := by
   have marked := ends s st fr name h.running h.marked
   unfold SiteCode.memberEnd at marked
   cases role : fr.point.caller with
   | none => simp [role] at marked
   | some who =>
     cases who with
-    | launch .. => simp [role] at marked
+    | launch _ _ _ => simp [role] at marked
     | call caller =>
       simp only [role] at marked
       split at marked
@@ -516,17 +515,32 @@ theorem sources {T : Type} {r : Realization T SourcePt}
             Row.handBackEach fr.act (fun _ => fr.act) [] := by
           change c.code.rowAt fr.point fr.act = _
           simp only [SiteCode.rowAt, site, role, held, ret, ↓reduceIte, Row.handBackEach]
-        exact h.source empty (fun _ miss => by cases miss)
+        obtain ⟨key, mem, _⟩ := h.visit
+        have impossible := (handBack_owner_eq (h.shape.symm.trans empty) key mem).1
+        cases impossible
       · cases marked
     | member w =>
       simp only [role] at marked
       split at marked
       · rename_i yes
-        obtain ⟨placed, phase⟩ := Bool.and_eq_true_iff.mp yes
-        have inside : fr.point.inside = some w := by simp [SourcePt.inside, role]
-        exact h.source (DescribeProof.Loop.returnRow (c := c.code) role placed
-          (beq_iff_eq.mp phase) fr.act) (fun key _ => ((homes.2 w inside).2.2 key).2)
+        exact ⟨w, rfl, beq_iff_eq.mp (Bool.and_eq_true_iff.mp yes).2⟩
       · cases marked
+
+#print axioms identifyEnd
+
+theorem sources {T : Type} {r : Realization T SourcePt}
+    (inputs : CalleeRows.Inputs c ty) (run : RunTo c env ms t)
+    (ends : ∀ s st fr name, RunningFrame c env (ms t) s st fr →
+      r.memberEnd fr.point = some name → c.code.memberEnd fr.point = some name) :
+    HandBackSources c r env ms t := by
+  intro s st fr name owner names store evs n a now h
+  have homes := running inputs run h.running
+  obtain ⟨w, role, phase⟩ := identifyEnd ends h
+  have inside : fr.point.inside = some w := by simp [SourcePt.inside, role]
+  have placed := homes.1.placed
+  simp only [SiteCode.Placed, role] at placed
+  exact h.source (DescribeProof.Loop.returnRow (c := c.code) role placed phase fr.act)
+    (fun key _ => ((homes.2 w inside).2.2 key).2)
 
 #print axioms running
 #print axioms sources

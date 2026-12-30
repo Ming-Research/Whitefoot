@@ -54,7 +54,7 @@ private theorem visitFrom (point : P)
         obtain ⟨k, mem, rest⟩ := later i b bound hit
         exact ⟨k, List.mem_cons_of_mem _ mem, rest⟩
       · rename_i keep
-        simp only [keep, ↓reduceIte] at next
+        simp only [keep] at next
         rw [execRow] at run
         split at run
         · rename_i after writable put

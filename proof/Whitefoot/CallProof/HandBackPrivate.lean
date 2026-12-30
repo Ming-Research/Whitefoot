@@ -160,9 +160,8 @@ theorem retainedAt {Q T : Type} [DecidableEq T] {J : Judges Q}
     (run : RunTo c env ms p) (lt : t < p) (free : ∀ i, i < t → ¬ Race (ms i).trace)
     (made : MadeAt ms t n s x a) (back : PassedHandBack c r env ms t n s x a)
     (below : BegunFrom c env ms p A x) (passed : PassedTo c env r ms p A t a.place)
-    (identify : ∀ s st fr name owner names store events n a now,
-      HandBackAt c r env ms t n s st fr name owner names store events a now →
-      ∃ w : MemberAt, fr.point.caller = some (.member w) ∧ fr.point.phase = memberReturnPhase)
+    (ends : ∀ s st fr name, RunningFrame c env (ms t) s st fr →
+      r.memberEnd fr.point = some name → c.code.memberEnd fr.point = some name)
     (classify : ∀ st fr (w : MemberAt) f outside key,
       RunningFrame c env (ms t) s st fr → fr.act = x →
       fr.point.caller = some (.member w) → fr.point.phase = memberReturnPhase →
@@ -181,7 +180,8 @@ theorem retainedAt {Q T : Type} [DecidableEq T] {J : Judges Q}
     fun h => passed.not_own (congrArg Place.root dest) h
   obtain ⟨st, fr, w, f, outside, active, act, role, phase, placed, fn, bound, mem, same, plainName,
     j, early, s₀, st₀, g, begins, initial⟩ :=
-    HandBackHomes.receiverInitial inputs (run.before (Nat.le_of_lt lt)) identify back dest
+    HandBackHomes.receiverInitial inputs (run.before (Nat.le_of_lt lt))
+      (fun _ _ _ _ _ _ _ _ _ _ _ h => HandBackHomes.identifyEnd ends h) back dest
   have different : w.owner x key ≠ x := fun eq => off ((same.symm.trans eq).symm ▸ below)
   have selected : ∀ v, (ms t).store.root? (.binding x key) = some v → ∃ z, v.sel? = some z := by
     intro v get
