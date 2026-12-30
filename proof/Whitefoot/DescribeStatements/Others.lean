@@ -23,7 +23,8 @@ variable {R : Reader}
   block, so nothing is said of hidden slots.
 - `apart`: no root of a state reads under the state of an object that a
   strand executing or waiting there does not hold, so an atomic statement's
-  state gets a root of its own (`AtomicPlacement`).
+  state gets a store root no root of the state before the statement reads under
+  (`AtomicPlacement`).
 - `placed`: a root of the state at a ready strand's point that is placed in a
   binding of the activation the point is read in, or where the store holds a
   reference, is that whole binding, and has its name. So no two names of the
