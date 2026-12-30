@@ -212,7 +212,8 @@ def CloseReturns (received : start.Formed)
   ∀ m₀ s₀ st₀ f₀ m s st f fn sig ty written, R.Closes src fn →
     SuppliedRuns (R := R) src env start m₀ s₀ st₀ f₀ m s st f fn sig ty written →
     ∀ made earlier later, DescribeProof.Began (R.started src start received) made m₀ s₀ f₀ →
-      Execution (R.started src start received) env (m :: later) → (m₀ :: made :: earlier) <:+ (m :: later) →
+      Execution (R.started src start received) env (m :: later) →
+      FrameSlot.Same (m₀ :: made :: earlier) (m :: later) s₀ s st₀ st f₀ f →
     ∀ store evs rs, execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store evs (.ret rs) →
     ∀ vs tag i state, (R.setting src).variants ty = some vs → (packResults rs).tag? = some tag →
       indexIn "Some" vs = some tag → (R.setting src).payloadField ty "Some" "value" = some (i, state) →

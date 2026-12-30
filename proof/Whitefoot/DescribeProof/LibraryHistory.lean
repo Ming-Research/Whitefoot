@@ -42,4 +42,23 @@ theorem LibraryRun.birth {R : Reader} {src : SourceProgram} {env : Env} {start :
     simp [FrameSlot.born?, active, absent]
   exact ⟨st₀.frames.tail.length, birth, through, (FrameSlot.born_iff birth h.within).mpr through⟩
 
+/-- Under ordinary allocation the occurrence-sensitive last-row
+condition still rules out every subsequent readiness of this frame. -/
+theorem FrameReturns.ordinary_last {R : Reader} {src : SourceProgram}
+    {C : Type} [Code C SourcePt] {c : C} {env : Env}
+    {prior later : List (Machine SourcePt)} {s : StrandId} {under : Strand SourcePt}
+    {n atEnd : Machine SourcePt} {f : Frame SourcePt} {rs : List Owned}
+    (ret : FrameReturns R src prior s under n later f rs atEnd)
+    (ex : Execution c env prior) (u : Machine SourcePt) (past : List (Machine SourcePt))
+    (sub : (u :: past) <:+ prior) (lt : later.length < past.length) : ¬ Ready u s f := by
+  intro ready
+  have ordered : (n :: later) <:+ (u :: past) :=
+    List.suffix_of_suffix_length_le ret.before sub (by simp only [List.length_cons]; omega)
+  obtain ⟨_, x, found, _, quiet, _, top⟩ := ret.ready
+  obtain rfl := Option.some.inj (found.symm.trans ret.running)
+  obtain ⟨_, y, look, _, empty, _, last⟩ := id ready
+  have same := (FrameSlot.ordinary (execution_suffix _ u past ex sub) ordered found quiet top
+    look empty last).mpr rfl
+  exact ret.last u past sub lt same.through ready
+
 end Kernel
