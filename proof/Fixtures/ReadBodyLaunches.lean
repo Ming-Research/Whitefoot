@@ -329,13 +329,22 @@ private def callCopies (param : Bool) : Except String Unit := do
     let ok := frameRealizes inp.tc (fun _ => 0) r.prog nodes inRange fn j m.store
       (rowStoreBefore c m st f) f rest (m.counts f.origin).started res
     match res with
-    | .ok _ es (.overlap entries _ _) =>
+    | .ok after es (.overlap entries cells next) =>
       let [arg] := pt.refs | throw "expected one outer reference"
       unless prepared && (b.decl? arg.1).isSome && es.isEmpty && entries.length == 2 &&
           sameHeld (m.store.root? (.binding f.act arg.1)) (some arg.2) do throw "bad capture"
       for (_, args) in entries do
         unless sameHeld (args.lookup arg.1) (some arg.2) do throw "wrong reference"
       unless ok && nd.evs.isEmpty do failures := failures ++ ["launch"]
+      let accepted := fun xs => frameRealizes inp.tc (fun _ => 0) r.prog nodes inRange fn j m.store
+        (rowStoreBefore c m st f) f rest (m.counts f.origin).started (.ok after es (.overlap xs cells next))
+      let omitted := entries.map fun (p, args) => (p, args.filter fun z => z.1 != arg.1)
+      let repeated := entries.map fun (p, args) => (p, args ++ [arg])
+      let forged := entries.map fun (p, args) =>
+        (p, args.map fun z => if z.1 == arg.1 then (z.1, Held.ref (Place.binding f.act z.1)) else z)
+      if accepted omitted then failures := failures ++ ["accepted missing copies"]
+      if accepted repeated then failures := failures ++ ["accepted duplicate copies"]
+      if accepted forged then failures := failures ++ ["accepted holder as target"]
       begun := true
     | .ok after [.access a none] (.goto q) =>
       if c.bodyPoint pt == some (site.first, runReadPoint) && pt.fn == site.fn then
