@@ -107,7 +107,7 @@ private theorem listed_phase {x e : Tree}
     have even : (pt.phase - 20) % 2 ≠ 1 := by
       intro odd
       obtain ⟨a, found, moved⟩ := held odd
-      rw [if_neg (by omega : pt.phase ≠ 0)] at idx
+      rw [ite_eq_right (by omega : pt.phase ≠ 0)] at idx
       rw [← (stage_facts stage).2.1, ← idx, there] at found
       have eq := Option.some.inj found
       subst a

@@ -39,7 +39,7 @@ theorem opening_origin {strand : Strand SourcePt} {fn : SourceFn} {stmt item : T
     rcases row.either with ⟨_, _, id_, _⟩ | ⟨move, second, moves, _, back, same, _⟩
     · exact .inl id_
     · exact .inr ⟨(none, move), ListStage.second_held here accepts reads laws second moves,
-        fun _ eq => nomatch eq, (here.listed accepts reads).2.2, back, same, inside⟩
+        (by intro ph eq; cases eq), (here.listed accepts reads).2.2, back, same, inside⟩
   exact source.origin row.reads
 
 /-- A target and an expression in the rewritten statement both supply

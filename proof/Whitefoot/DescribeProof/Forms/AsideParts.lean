@@ -398,8 +398,8 @@ theorem does_binds_beside_from (formedAt : ∀ acts, OnEdge R src f st0 acts →
         · exact off r old
       · rw [Store.root?_setRoot_other _ _ fun is => ne (Root.binding.inj is).2.symm] at got
         exact whole h got
-    · intro c last u events walk place prefix same validLast kept
-      refine rest c last u events walk place prefix same validLast fun z mem => ?_
+    · intro c last u events walk place pathLast same validLast kept
+      refine rest c last u events walk place pathLast same validLast fun z mem => ?_
       rw [kept z mem, store]
       exact Store.root?_setRoot_other _ _ fun is =>
         (own y List.mem_cons_self).2 ((Root.binding.inj is).2 ▸ mem)

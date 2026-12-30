@@ -53,7 +53,8 @@ theorem jump_finished (premises : DescribePremises w permits src env start recei
   have places := fun r => (acts_keep premises.laws along.taken here.wellFormed formed along.admits).2.2 r
     (unplaced rootless r)
   have closed := Opening.closed_rootless rootless
-  have own := end_places here others premises.laws closed formed places
+  have fromRow := closed_roots premises.laws closed here.wellFormed formed
+  have own := end_places here others fromRow places
   have logged := row_logged (premises.runsAt free reach) here.ready here.at_ row
   have plain := machine_plain premises.static
       (fun u source before step => premises.contexts.places u m source before (free u before) step) reach
@@ -90,7 +91,7 @@ theorem jump_finished (premises : DescribePremises w permits src env start recei
     ?_ dst near (by rw [store]; exact slots) found on
   · intro _
     have recording := ExitHistory.recording (premises.runsAt free reach).owned.1
-    have whole := end_whole here (premises.runsAt free reach) others closed formed places row left
+    have whole := end_whole here (premises.runsAt free reach) others fromRow places row left
     have last := end_refs (t' := t) recording logged left (fun _ mem => by cases mem) whole
     rw [trace]
     rwa [List.append_nil] at last
