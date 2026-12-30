@@ -116,11 +116,11 @@ def aligned (block : KeyFormation) (captures : List (Sym × SPos × Nat × Tree)
 
 /-- A byte access keeps its ordinal within the capture even when another
 key is read immediately after it. -/
-def byteAccess {T : Type} (x : String) (i : Sym) (locs : List (Loc T)) (n : Nat) : SAccess T :=
+def byteAccess {T : Type} (x : Option String) (i : Sym) (locs : List (Loc T)) (n : Nat) : SAccess T :=
   ⟨.read, locs, false, none, some (.key ⟨x, i, some n⟩)⟩
 
 /-- The accesses of one capture after the operand has supplied the range. -/
-def expansion {T : Type} (block : KeyFormation) (x : String) (i : Sym) (locs : List (Loc T)) :
+def expansion {T : Type} (block : KeyFormation) (x : Option String) (i : Sym) (locs : List (Loc T)) :
     List (SAccess T) :=
   (List.range block.places.length).map (byteAccess x i locs)
 
@@ -139,7 +139,7 @@ theorem prefix_bound {block : KeyFormation} {r : StrandReach} {seen : List Acces
 /-- The byte at each reached position is the corresponding ownership
 access, and the full expansion has exactly the selected width. -/
 theorem byte_at {T : Type} {block : KeyFormation} {r : StrandReach} {seen : List Access}
-    (h : block.prefixReads r seen) (x : String) (i : Sym) (locs : List (Loc T))
+    (h : block.prefixReads r seen) (x : Option String) (i : Sym) (locs : List (Loc T))
     (n : Nat) (reached : n < seen.length) :
     (block.expansion x i locs)[n]? = some (byteAccess x i locs n) ∧
     seen[n]? = block.places[n]?.map (fun p => { kind := .read, place := p.redirectBy r.redirect }) := by
@@ -155,13 +155,13 @@ theorem saved_expansion {T : Type} [DecidableEq T] (block : KeyFormation)
     (b : Body T) (st : AState T) (i : Sym) (x : String) (kw : KeyWidths)
     (name : b.keyVar? i = some x) (width : kw i = block.places.length) :
     keyAccesses ⟨kw, false⟩ b st i =
-      ⟨.read, [bindingLoc x], false, none, some (.key ⟨x, i, none⟩)⟩ ::
-      block.expansion x i (resolve st (keyPlace x)) := by
+      ⟨.read, [bindingLoc x], false, none, some (.key ⟨some x, i, none⟩)⟩ ::
+      block.expansion (some x) i (resolve st (keyPlace x)) := by
   simp only [keyAccesses, name, width]
   rfl
 
 theorem tape_expansion {T : Type} [DecidableEq T] (block : KeyFormation)
-    (x : String) (i : Sym) (locs : List (Loc T)) (c : Ctx T) (runs : String → Option Bool)
+    (x : Option String) (i : Sym) (locs : List (Loc T)) (c : Ctx T) (runs : String → Option Bool)
     (rest : List (SAccess T)) :
     tapeOf c runs (block.expansion x i locs ++ rest) =
       List.replicate block.places.length (some .keyByte) ++ tapeOf c runs rest := by

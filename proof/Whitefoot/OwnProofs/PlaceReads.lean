@@ -889,13 +889,13 @@ theorem key_there {val : Valuation} {entry : Store} {acc : Access} {prior : List
     {i : Sym} {k : String} {n : Nat}
     (step : .key i ∈ (writtenSteps c p).2) (var : c.body.keyVar? i = some k)
     {kind : AccessKind} {locs : List (Loc Ty)} {mark : Bool}
-    (held : accessHeld c val entry s rt act prior acc ⟨kind, locs, mark, none, some (.key ⟨k, i, some n⟩)⟩ = true) :
+    (held : accessHeld c val entry s rt act prior acc ⟨kind, locs, mark, none, some (.key ⟨some k, i, some n⟩)⟩ = true) :
     ∃ b es, KeyRef c p k ∧
       RowEdit.fresh c val entry s rt act (boundSoFar act prior) (keyPlace k) = some (.elems b es) ∧
       heldSel s act (boundSoFar act prior) k = some (.elems b es) ∧ acc.place ∈ es := by
   simp only [accessHeld, Option.all_some] at held
-  unfold keyHeld at held
-  dsimp only at held
+  unfold keyHeld KeyRead.selection at held
+  dsimp only [KeyRead.operand?, Option.bind_some] at held
   cases fresh : RowEdit.fresh c val entry s rt act (boundSoFar act prior) (keyPlace k) with
   | none => simp [fresh] at held
   | some z =>

@@ -127,7 +127,7 @@ private def byteReads (text : String) (saved : Bool) (width : Nat) : Bool := Id.
   let got := evAccesses ⟨fun _ => width, false⟩ c {} 0 e
   let read (x : String) : SAccess Ty := ⟨.read, [bindingLoc x], false, none, none⟩
   let before := if saved then
-      [read "m", { (read "k") with subject := some (.key ⟨"k", i, none⟩) }]
+      [read "m", { (read "k") with subject := some (.key ⟨some "k", i, none⟩) }]
     else [read "m", read "a", read "lo", read "hi"]
   let after : SAccess Ty := ⟨.write, [bindingLoc r], false, none, none⟩
   let bytes := (got.drop before.length).take width

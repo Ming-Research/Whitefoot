@@ -136,8 +136,8 @@ theorem reference_named {kw : ReadWidths} {dests : List Place} (at_ : acc.place 
           · obtain ⟨_, _, eq⟩ := List.mem_map.mp h
             rw [← eq] at held
             simp only [accessHeld, Option.all_some] at held
-            unfold keyHeld at held
-            dsimp only at held
+            unfold keyHeld KeyRead.selection at held
+            dsimp only [KeyRead.operand?, Option.bind_some] at held
             rw [at_] at held
             cases fresh : RowEdit.fresh c val entry s rt act (boundSoFar act prior) (keyPlace x) with
             | none => simp [fresh] at held

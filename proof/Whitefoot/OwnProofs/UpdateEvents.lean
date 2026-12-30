@@ -119,8 +119,8 @@ theorem byte_place (mem : sa ∈ resolveAccesses kw c a p) (byte : KeyByte sa) {
               (by simp [Body.keyVar?, found]) held
             refine ⟨_, _, _, ref, locs, fresh, mem, fun v get => ?_⟩
             simp only [accessHeld, Option.all_some] at held
-            unfold keyHeld at held
-            dsimp only at held
+            unfold keyHeld KeyRead.selection at held
+            dsimp only [KeyRead.operand?, Option.bind_some] at held
             simp only [fresh] at held
             obtain ⟨w, _, held⟩ := any_witness held
             have value := (Bool.and_eq_true_iff.mp held).2

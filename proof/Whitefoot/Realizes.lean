@@ -21,10 +21,10 @@ namespace Kernel
 variable {Ty : Type} [DecidableEq Ty]
 
 /-- What an access reads of the key a map's subscript names [OP-4]: the
-binding of the reference variable `var`, from which the key step's symbol
-`sym` is captured, or byte `byte` of the bytes it names. -/
+binding of the saved reference or one byte of the captured operand.
+A direct slice has no holder, even if its base is itself a reference. -/
 structure KeyRead where
-  var : String
+  var : Option String
   sym : Sym
   byte : Option Nat
   deriving DecidableEq
@@ -92,8 +92,8 @@ symbol is captured from, then the bytes the reference there names, in order,
 def keyAccesses (kw : ReadWidths) (b : Body Ty) (st : AState Ty) (i : Sym) : List (SAccess Ty) :=
   match b.keyVar? i with
   | some k =>
-    ⟨.read, [bindingLoc k], false, none, some (.key ⟨k, i, none⟩)⟩ ::
-      (List.range (kw.key i)).map fun n => ⟨.read, resolve st (keyPlace k), false, none, some (.key ⟨k, i, some n⟩)⟩
+    ⟨.read, [bindingLoc k], false, none, some (.key ⟨some k, i, none⟩)⟩ ::
+      (List.range (kw.key i)).map fun n => ⟨.read, resolve st (keyPlace k), false, none, some (.key ⟨some k, i, some n⟩)⟩
   | none => []
 
 /-- Whether a location selects a range's elements rather than one place. -/
@@ -3021,17 +3021,26 @@ def Held.qualified (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty)
       (h.targets.any (Loc.mayWord b) && RowEdit.selectionPlaced tc s rt t sel)
   | _, _ => false
 
-/-- Whether access `a`, a read of the key `r` names [OP-4], is of the key
-whose entry the step selects. The reference then names a range of exactly as
-many places as the key of the symbol's value has bytes; its binding's read
-checks this once for each key step, of a key without bytes too, whose row
-makes no other read. The read of byte `n` is at place `n` of the range, and a
-value that place holds is byte `n` of that key. Whether it holds one is not
-asked here, as it is of no other access. -/
+/-- Only a saved operand can have a binding read. Resolve a direct byte
+from the range recorded at this symbol, never through a fabricated holder. -/
+def KeyRead.operand? (r : KeyRead) (b : Body Ty) : Option (RPlace Ty) :=
+  match r.var, r.byte with
+  | some x, _ => some (keyPlace x)
+  | none, some _ => if (b.keyVar? r.sym).isSome then none else b.directKeys.lookup r.sym
+  | none, none => none
+
+/-- Resolve the operand in the store at this access. -/
+def KeyRead.selection (c : Ctx Ty) (val : Valuation) (entry now : Store) (rt : Root → Option Ty) (act : ActId)
+    (prior : List RowEvent) (r : KeyRead) : Option Sel :=
+  (r.operand? c.body).bind (RowEdit.fresh c val entry now rt act (boundSoFar act prior))
+
+/-- The binding read checks the length even when the saved key is empty.
+At byte n check the selected place and any value it holds. A direct
+range's width, including zero, is checked at formation by KeysAligned. -/
 def keyHeld (c : Ctx Ty) (val : Valuation) (entry now : Store) (rt : Root → Option Ty) (act : ActId)
     (prior : List RowEvent) (a : Access) (r : KeyRead) : Bool :=
   let key := Sparse.bytes (val r.sym)
-  match RowEdit.fresh c val entry now rt act (boundSoFar act prior) (keyPlace r.var), r.byte with
+  match KeyRead.selection c val entry now rt act prior r, r.byte with
   | some (.elems _ ps), none => ps.length == key.length
   | some (.elems _ ps), some n =>
     key[n]?.any fun byte => ps[n]? == some a.place &&

@@ -86,9 +86,9 @@ private def listed (kw : ReadWidths) (use : Use) (n : Nat) : Option (List (List 
   guard (first.all (·.kind == .read))
   return first.map fun s => (s.locs, s.subject)
 
-private def binding : List (Loc T) × Option (Subject T) := ([bindingLoc "k"], some (.key ⟨"k", 5, none⟩))
+private def binding : List (Loc T) × Option (Subject T) := ([bindingLoc "k"], some (.key ⟨some "k", 5, none⟩))
 private def keyByte (n : Nat) : List (Loc T) × Option (Subject T) :=
-  ([.path (at_ "bytes" [.range "Array<u8>" 1 3])], some (.key ⟨"k", 5, some n⟩))
+  ([.path (at_ "bytes" [.range "Array<u8>" 1 3])], some (.key ⟨some "k", 5, some n⟩))
 
 -- The static list holds the reference and one read of what it names.
 #guard [Use.form, .assign].all fun use => listed oneRead use 2 == some [binding, keyByte 0]
@@ -271,7 +271,7 @@ private def byteHeld (place : Place) (n : Nat) (key : List (Fin 256) := [97, 255
     | some p => m.store.put p none
   return accessHeld c (fun s => if s == 5 then Sparse.index key else s.own) m.store now
     (stackRootTy L.prog { node := some } st.frames now) f.act [] { kind := .read, place }
-    ⟨.read, [], false, none, some (.key ⟨"k", 5, some n⟩)⟩
+    ⟨.read, [], false, none, some (.key ⟨some "k", 5, some n⟩)⟩
 
 /-- The same store, but the bracket names the slice of bytes directly.
 Removing its capture must not silently select the saved range in k. -/
@@ -286,7 +286,7 @@ private def directHits : Option (List Bool) := do
   let check (b : Body T) (n : Nat) (p : Place) :=
     accessHeld { c with body := b } v m.store m.store
       (stackRootTy L.prog { node := some } st.frames m.store) f.act [] { kind := .read, place := p }
-      ⟨.read, [], false, none, some (.key ⟨"bytes", 5, some n⟩)⟩
+      ⟨.read, [], false, none, some (.key ⟨none, 5, some n⟩)⟩
   return [check body 0 (element 1), check body 1 (element 2), check body 1 (element 1),
     check { body with directKeys := [] } 0 (element 1)]
 
@@ -305,7 +305,7 @@ private def renamedBytes : Option (List Bool) := do
   let v : Valuation := fun s => if s == 5 then Sparse.index [97, 255] else s.own
   return [element 1, element 2, element 1].zipIdx.map fun (p, i) =>
     accessHeld c v t t (types ∘ g) base [] { kind := .read, place := p.renamed g }
-      ⟨.read, [], false, none, some (.key ⟨"k", 5, some (min i 1)⟩)⟩
+      ⟨.read, [], false, none, some (.key ⟨some "k", 5, some (min i 1)⟩)⟩
 
 #eval expectEq "renamed key, first and second byte, first place reused for second"
   renamedBytes (some [true, true, false])
