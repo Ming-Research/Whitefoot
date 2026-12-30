@@ -439,7 +439,19 @@ private def readsS (code : Started SiteCode) (before : List Turn) (launch : Turn
     let st ← t.pre.strand? s
     let f ← st.frames.head?
     let now ← rowStoreBefore code t.pre st f n
-    return st.actor == some f.act && now.get? a.place == some (u64V 16) &&
+    -- The assignment has an installed input too. Installation alone
+    -- does not identify the special call wrapper.
+    let (entry, inputs) ← entries[other.index]?
+    let act := (s, 0)
+    let slot := Root.binding act ("%arg." ++ name)
+    let .ok _ events _ := execRow st.reach (Code.rowAt code f.point f.act) t.pre.store [] | none
+    return other.taken && s == g.origin ++ [(launch.pre.counts g.origin).started + other.index] &&
+      st.actor == some act && f.act == act && f.point == entry &&
+      entry.inside.isSome && entry.callAct?.isNone &&
+      (bindArgs {} act inputs).root? slot == some (Held.ref a.place) &&
+      launch.post.store.root? slot == some (Held.ref a.place) && noEntries launch.post.store act &&
+      (RowEvent.accesses events)[n]? == some a && now.get? a.place == some (u64V 16) &&
+      !WrapperInput.checks entry inputs launch.post.store act caller name f now a &&
       !WrapperInput.checks point args launch.post.store wrapper caller name f now a
   unless sibling == [true] do return false
   let hits := before.flatMap fun t => (stepAccesses t.pre t.post).zipIdx.filterMap fun ((s, a), n) => do
