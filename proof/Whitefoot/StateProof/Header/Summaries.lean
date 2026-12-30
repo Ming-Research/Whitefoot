@@ -834,7 +834,7 @@ theorem stored_typed {entering : State σ} {h : HeaderInfo} {nexts : List (State
     {a : ArrivalAt σ} {v : SValuation} (ha : ArrivesAtHeader σ entering h nexts input a v) {r : String}
     {ts : List HeaderLoc} (hp : (r, ts) ∈ h.summaries) {ty : σ.Ty} (hty : entering.versionType r [] = some ty)
     {p : Place} (hpl : a.place r = some p) {x : Held} (hx : a.store.get? p = some x) : typedHeld σ x ty = true := by
-  obtain ⟨hl, hw, _, hf, harr⟩ := ha
+  obtain ⟨hl, hw, _, hf, _, harr⟩ := ha
   have ok := headerFormed_of hf
   obtain ⟨ver, hr, ht⟩ := version_of_type hty
   have hin : ∃ ver', input.rootVer r = some ver' ∧ input.tyOf ver' = some ty ∧ input.known = entering.known := by
@@ -863,7 +863,7 @@ theorem entry_agrees {entering : State σ} {h : HeaderInfo} {nexts : List (State
     {p : Place} (hpl : a.place r = some p) (he : entering.has (entryVerName r) = true) :
     a.entry.get? p = contentIn (evalAll σ w entering) (entryVerName r) ∧
       ∀ x ty, a.entry.get? p = some x → entering.tyOf (entryVerName r) = some ty → typedHeld σ x ty = true := by
-  obtain ⟨_, _, _, hf, harr⟩ := ha
+  obtain ⟨_, _, _, hf, _, harr⟩ := ha
   have ok := headerFormed_of hf
   obtain ⟨⟨ty, hty⟩, hnone⟩ := ok.typed r ts hp
   obtain ⟨ver, hr, _⟩ := version_of_type hty
@@ -883,26 +883,27 @@ theorem entry_agrees {entering : State σ} {h : HeaderInfo} {nexts : List (State
 end HeaderSummary
 
 open HeaderSummary Extend Growing in
-/-- STATE-5's summaries: at every arrival at a loop's header the summaries
-hold the references stored there, and the facts they add hold. -/
-theorem headerSummariesAgree_of (hextends : HeaderExtends) : HeaderSummariesAgree := by
-  intro σ entering h nexts input a v ha
-  obtain ⟨hl, hw, _, hf, harr⟩ := id ha
+theorem summaryEvidence_at {σ : StateSetting} (hextends : HeaderExtends)
+    {entering input : State σ} {h : HeaderInfo} {nexts : List (State σ)} {a : ArrivalAt σ} {v : SValuation}
+    (ha : ArrivesAtHeader σ entering h nexts input a v) (indices : String → Option Held)
+    (hsum : SummaryHolds σ entering h (h.atArrival entering input a v indices) a) :
+    let w := h.atArrival entering input a v indices
+    HeaderInputs σ entering h a v w ∧ SummaryFrom σ entering input h v w a ∧ SummaryEvidence entering h a w := by
+  dsimp only
+  obtain ⟨hl, hw, _, hf, _, harr⟩ := id ha
   have ok := headerFormed_of hf
   have sh := summariesShape ok
   obtain ⟨hx, hw', _⟩ := hextends σ (fun _ _ => false) hl entering h nexts hw hf
   have hsub := hx.1.1
   have hc := headerArrival_covers harr
-  obtain ⟨indices, hsum⟩ := headerArrival_inputs harr
   obtain ⟨hinputs, hown⟩ := atArrival_inputs (input := input) ok indices hc.1 hc.2.1
-  generalize h.atArrival entering input a v indices = w at hsum hinputs hown
+  generalize h.atArrival entering input a v indices = w at hsum hinputs hown ⊢
   have content : ∀ r ts, (r, ts) ∈ h.summaries → ∀ ty, Summarized entering h (headerSummaries entering h) r ts ty →
       contentIn (evalAll σ w (headerSummaries entering h)) (versionName h r) =
         contentIn (evalAll σ w (headerSummaries entering h)) (h.summaryName r) := by
     intro r ts _ ty hd
     exact node_content hw' w (node?_mem hd.version).1
-  dsimp only
-  refine ⟨sh.inputs, w, hinputs, ⟨hsum, hown⟩, fun rv hrv hany => ?_, fun fact hm hnew => ?_⟩
+  refine ⟨hinputs, ⟨hsum, hown⟩, fun rv hrv hany => ?_, fun fact hm hnew => ?_⟩
   · obtain ⟨r, ver⟩ := rv
     obtain ⟨q, hq, hqr⟩ := List.any_eq_true.1 hany
     obtain ⟨r', ts⟩ := q
@@ -941,6 +942,15 @@ theorem headerSummariesAgree_of (hextends : HeaderExtends) : HeaderSummariesAgre
         show (contentIn (evalAll σ w (headerSummaries entering h)) (h.summaryName r)).isSome = true
         rw [hcx]
         rfl) h2.2.2.2
+
+open HeaderSummary Extend Growing in
+/-- STATE-5's summaries: at every arrival at a loop's header the summaries
+hold the references stored there, and the facts they add hold. -/
+theorem headerSummariesAgree_of (hextends : HeaderExtends) : HeaderSummariesAgree := by
+  intro σ entering h nexts input a v ha
+  obtain ⟨indices, hsum⟩ := headerArrival_inputs ha.2.2.2.2.2
+  exact ⟨(summariesShape (headerFormed_of ha.2.2.2.1)).inputs, _,
+    summaryEvidence_at hextends ha indices hsum⟩
 
 end StateProof
 

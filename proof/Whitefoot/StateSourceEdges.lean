@@ -32,8 +32,7 @@ root that holds each, but for what the call writes. Production by production:
   states;
 * a `return` of one value or of a list, whose expressions have an edge each
   where one of them makes a handle or calls a function, with the join of the calls the
-  activation started as whole statements (phase 9, or phase 14 where the
-  return is out of an atomic block) and the consumption of each value it
+  activation started as whole statements (phase 14) and the consumption of each value it
   releases. Where the row ends the activation, its edge goes to no point of
   the machine and says which value the activation returns (`SymEdge.exit`);
 * a conditional's two edges and a `match`'s one edge for each arm, only where
@@ -130,7 +129,8 @@ private def targetOfActs {σ : StateSetting} (referent : String → Option Refer
     | .form name root path _ _ => (name, { root, path }) :: known
     | .formRange name _ root path _ _ _ => (name, { root, path, run := true, elements := true }) :: known
     | .read name holder [] => ((referent holder).map fun p => (name, p)).toList ++ known
-    | .slice name _ above .. => ((known.lookup above).map fun p => (name, { p with run := true, elements := true })).toList ++ known
+    | .slice name _ above .. | .entries name _ above .. =>
+      ((known.lookup above).map fun p => (name, { p with run := true, elements := true })).toList ++ known
     | .refPart name above path _ =>
       ((known.lookup above).map fun p =>
         (name, { p with
@@ -843,7 +843,8 @@ def symEdgesOf {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ)
     let fuel := s.tokens.length * 4 + 8
     let rd : ActReads σ :=
       { names := scope, referent := referentAt f pt.pos, place := referentPlaceAt f pt.pos, litTy := sp.litTy, exprTy := sp.exprTy f pt.pos,
-        measure := measured? prm src }
+        measure := measured? prm src, key := prm.key src,
+        fixed := knownReference f }
     if let some (es, i, second) := listStage? prm src f.name s pt.phase then
       listEdges prm sp src f pt rd fuel es i second
     else

@@ -5,6 +5,7 @@ import Whitefoot.RowWalks
 import Whitefoot.SourceRootTypes
 import Whitefoot.ViewsProof.Targets
 import Whitefoot.LedPlaces
+import Whitefoot.MemberView
 import Whitefoot.EntryRegions
 import Whitefoot.WriteActs
 import Whitefoot.PartReadsListed
@@ -911,23 +912,24 @@ def StartedHold (src : SourceProgram) (ms : List (Machine SourcePt)) (s : Strand
   ∀ n later g args acts info, R.StartRow src ms s f.readAct n later g args acts info →
     InReach ms s f.readAct later (SPt.of g.point) → R.ArgumentsKept src (SPt.of f.point) inputs info args
 
+/-- Strand `s`, which executes the row of frame `f` next in the newest machine,
+is at the arrival of a symbolic run that reads the execution, whose versions
+follow the store, whose hidden slots hold what the run names, and which keeps
+the arguments of the calls the activation started (`StartedHold`). -/
+def StrandDescribed (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId)
+    (f : Frame SourcePt) : Prop :=
+  ∃ inputs, R.Traced src s f.readAct (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs ∧
+    VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) inputs ∧
+    R.SlotsHold src f (R.reading src m prior s f) inputs ∧
+    R.StartedHold src (m :: prior) s f inputs
+
 /-- What the induction carries at an execution's newest machine: each strand
-that executes a row of the source next is at the arrival of a symbolic run that reads the
-execution, whose versions follow the store, whose hidden slots hold what the
-run names, and which keeps the arguments of the calls the activation started
-(`StartedHold`), and the unheld objects' states satisfy their invariants. A
-frame in a definition the build supplies is at no point of the symbolic code, so
-nothing is said of it (`InSource`); its caller's frame waits below it, and is
-described again once it returned. -/
+that executes a row of the source next is described (`StrandDescribed`), and the unheld
+objects' states satisfy their invariants. -/
 def Described (src : SourceProgram) (env : Env) (start : EntryStart) : List (Machine SourcePt) → Prop
   | [] => True
   | m :: prior =>
-    (∀ s f, Ready m s f → R.InSource src f.point → ∃ inputs,
-      R.Traced src s f.readAct (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs ∧
-      VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) inputs ∧
-      R.SlotsHold src f (R.reading src m prior s f) inputs ∧
-      R.StartedHold src (m :: prior) s f inputs) ∧
-    R.ObjectStatesHold src env start (m :: prior)
+    (∀ s f, Ready m s f → R.InSource src f.point → R.StrandDescribed src m prior s f) ∧ R.ObjectStatesHold src env start (m :: prior)
 
 /-- The execution so far is described at every machine of it. -/
 def DescribedBefore (src : SourceProgram) (env : Env) (start : EntryStart) (prior : List (Machine SourcePt)) : Prop :=

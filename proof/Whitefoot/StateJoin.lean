@@ -717,7 +717,7 @@ def measurePlace {σ : StateSetting} (j : String) (fork : State σ) (remaining :
     let name := acc.1.unused (joinedVer j r ++ SPath.key pm.1 ++ " value")
     let st := acc.1.readInto name r pm.1
     let measured := st.unused (name ++ "." ++ pm.2)
-    let st := st.measureRead measured name pm.2
+    let st := st.measureRead measured name pm.2 false
     (st, acc.2.1 ++ [({ x0, v := st.canon measured, ends := measureEnds remaining r pm.1 pm.2 } : Bounded)], acc.2.2)
   else (acc.1, acc.2.1, acc.2.2 ++ x0.toList)
 

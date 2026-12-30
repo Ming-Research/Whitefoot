@@ -67,7 +67,7 @@ theorem MemberInputs.stored_away (I : MemberInputs c env r J view ms p)
     (over : a.place.covers q = true) (stored : StoredBy ms j t v q) : False := by
   obtain ⟨_, _, _, _, _, _, _, _, B, W, diff, it, clear, old⟩ := stored.fork run lt V free pair bv
   exact I.holder_apart run cut lt made history W B diff ws clear
-    (listed _ _ _ _ _ _ _ _ W it clear ws) over old
+    (listed _ _ _ _ _ _ _ _ W it clear ws).actual over old
 
 /-- A retired binding owned by the other side cannot hold this handle,
 even though retirement itself is a join, without a program access. -/
@@ -90,7 +90,7 @@ theorem StoredBy.not_own (stored : StoredBy ms j t v q)
   have named : ¬ OwnRelease (ms u) z e := fun h => by cases kind.symm.trans h.1
   have actual := (history u m (.inl ut) z h e made write named).2 _ _ _ _ _ _ _ _ B iu clear bz
   rw [(ov_covers_iff.mp cov).1]
-  exact Ordinary.notOtherRoot left right ne actual mem'
+  exact Ordinary.notOtherRoot left right ne actual.actual mem'
 
 omit [TypeSys T] in
 theorem StoredBy.context_binding (stored : StoredBy ms j t v q)

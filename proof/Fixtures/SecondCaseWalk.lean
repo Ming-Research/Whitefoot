@@ -77,7 +77,7 @@ def runningAll (m : M) (test : Strand Pt → F → Bool) : Bool :=
 def node (m : M) : Bool :=
   envFree secondCaseLowered m && m.record &&
     (m.strands.all fun s => noStatement m s && noDelivery s && s.frames.tail.all fun f => (captures m f).isEmpty) &&
-    statementObjectsLiveB m &&
+    (statementObjectsLiveB m && m.members.isEmpty) &&
     runningAll m fun s f =>
       frameRealizedB secondCaseLowered secondCaseCells secondCaseProg secondCasePr { node := some } (valuation m f)
         ins m s f && noCreation (rowResult m s f) &&
@@ -182,7 +182,7 @@ def advance (k : Snapshot) (m : M) : Snapshot :=
 
 def leaf (k : Snapshot) (m : M) : Bool :=
   k.ok && m.trace.toList.all (fun e => e.strand == []) &&
-    decide (m.ended = some (.owned (exitStatusValue 0))) && !m.endedByHost
+    decide (m.ended = some [(.owned (exitStatusValue 0))]) && !m.endedByHost
 
 /-- A depth bound is checked by the walk itself. Fuel zero rejects even
 a terminal node. -/

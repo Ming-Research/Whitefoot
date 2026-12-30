@@ -86,11 +86,11 @@ theorem number_range {src : RangeSource} {base : Option Place} {parent : Option 
     (found : src.number σ base parent (some (.range ⟨m, true⟩ es ks)) ty rootTy version path mapPath = some w) :
     (∃ u, version = some u) ∧ ∃ t, ty.bind σ.referent = some t ∧
       EntriesWord.ofView σ t (.range ⟨m, true⟩ es ks) path = some w := by
-  have atMap : ∀ {base : Option Place} {parent : Option Held} {rootTy : Option σ.Ty} {version : Option Owned},
+  have atMap : ∀ {src : RangeSource} {base : Option Place} {parent : Option Held} {rootTy : Option σ.Ty} {version : Option Owned},
       src.numberAtMap σ base parent (some (.range ⟨m, true⟩ es ks)) (ty.bind σ.referent) rootTy version path = some w →
       (∃ u, version = some u) ∧ ∃ t, ty.bind σ.referent = some t ∧
         EntriesWord.ofView σ t (.range ⟨m, true⟩ es ks) path = some w := by
-    intro base parent rootTy version at_
+    intro src base parent rootTy version at_
     cases type : ty.bind σ.referent with
     | none =>
       rw [type] at at_
@@ -108,7 +108,7 @@ theorem number_range {src : RangeSource} {base : Option Place} {parent : Option 
           | none => simp [RangeSource.numberAtMap, steps, view] at at_
           | some w' =>
             cases parent <;> simp [RangeSource.numberAtMap, steps, view, Option.bind_eq_some_iff] at at_ <;> grind
-  obtain ⟨_, _, _, _, has_, at_⟩ := StateProof.number_at_map found
+  obtain ⟨_, _, _, _, _, has_, at_⟩ := StateProof.number_at_map found
   exact ⟨has_ (atMap at_).1, (atMap at_).2⟩
 
 /-- No path leads from a selection to its length to write there. -/
@@ -156,7 +156,7 @@ the target has, known to the source or not, it is this version that has the numb
 structure EntriesFacts (st : State σ) (a : ArrivalAt σ) (v : SValuation) (ref : String) (m : Place)
     (es ks : List Place) : Prop where
   valid : referenceValid st a v ref = true
-  resolves : TemporaryResolves σ st v a.store ref
+  resolves : TemporarySelects σ st v a.store ref
   table : (ownedAt a.store m).any (EntriesWord.inMap ⟨m, es.length, ks⟩) = true
   source : ∃ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
     t.capture.isRun = true ∧ ∀ ver, st.rootVer t.root = some ver →

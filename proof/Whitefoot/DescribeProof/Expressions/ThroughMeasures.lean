@@ -117,7 +117,8 @@ theorem through_measure_taken (laws : StateLaws σ)
     (kept : TargetKept σ st v ref) {q : Place}
     (place : ∃ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
       throughPlace σ st v a.store ref t path = some q)
-    {u : Owned} (got : a.store.get? q = some (.owned u)) (based : VersionsTyped st v)
+    {u : Owned} (got : a.store.get? q = some (.owned u))
+    (based : ∀ t ∈ (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)), VersionTyped st v t.root)
     (fits : ∀ ty, pathTy σ rty (path.canonical st.canon) = some ty → σ.typed u ty = true ∧ σ.hasMeasure ty m = true) :
     ActTaken σ st v a a (.measureThrough name ref path m) ∧
       ∃ ty z, pathTy σ rty (path.canonical st.canon) = some ty ∧ σ.measure ty m u = some z ∧
@@ -229,7 +230,7 @@ theorem through_measure_taken (laws : StateLaws σ)
           · exact ok.operands y listed) held refers resolves
         leads got (fun k is_ => by
           cases is_
-          exact ⟨based, z, value⟩) read
+          exact ⟨based t inside, z, value⟩) read
       obtain ⟨typedX, sameX⟩ : σ.typed x ty = true ∧ σ.measure ty m x = σ.measure ty m u := by
         rcases alike with rfl | ⟨typedX, _, is_, sameX⟩
         · exact ⟨typed, rfl⟩
@@ -242,10 +243,10 @@ theorem through_measure_taken (laws : StateLaws σ)
         (fun y inside => tyOf_cases well wellW named.spec.sub (.inl (reads_ y inside))), refReadValue_content kind only]
       exact content
   subst ofType
-  obtain ⟨nodes, z', value', content', isVal⟩ := measured_done laws counts wellW named
+  obtain ⟨nodes, source, z', value', content', isVal⟩ := measured_done laws counts wellW named
     (named.has apart (fresh_parts fresh).1) ((named.aliases name apart).trans (fresh_alias fresh)) (fresh_ne_entry fresh)
     mem called content typedV measured next
-  refine ⟨⟨rfl, nodes, valid, ⟨_, chosen⟩, ?_⟩, n.ty, z', type, by rw [← same]; exact value', content', isVal⟩
+  refine ⟨⟨rfl, nodes, valid, ⟨_, chosen⟩, ?_, source⟩, n.ty, z', type, by rw [← same]; exact value', content', isVal⟩
   show (contentIn (evalAll σ v ((st.readMeasuredThrough (st.measuredName name) ref path m).measureOf name
     (st.measuredName name) m)) (((st.readMeasuredThrough (st.measuredName name) ref path m).measureOf name
     (st.measuredName name) m).canon name)).isSome = true

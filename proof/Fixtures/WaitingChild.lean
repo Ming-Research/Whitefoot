@@ -92,9 +92,9 @@ def levelSizes (c : SourceCodeK) : Nat → List (LevelEntry SourcePt) → List N
     ls.length :: levelSizes c n (levelAfter c ({} : Env).unordered
       (Machine.fixUp (atomicHeaderAt c.params c.source) firstCaseWalk) Machine.sameKeyB ls)
 
--- Each of the 1081 distinct machines is kept once, in 56 levels. A change of
--- the machine that keeps some twice shows here before it costs the kernel.
-#guard (levelSizes relayCode 100 (startLevel relayCode)).sum == 1081
+-- The 1081 machines of the original walk plus 646 at the separate join
+-- (phase 14 of run). The one-level-short control below checks the depth.
+#guard (levelSizes relayCode 100 (startLevel relayCode)).sum == 1081 + 646
 #guard (levelSizes relayCode 100 (startLevel relayCode)).length == relayLevelCount
 
 /-- The check of a code with the relay case's parameters, level by level. -/
