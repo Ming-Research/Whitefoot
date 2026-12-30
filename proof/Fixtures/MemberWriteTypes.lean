@@ -1,5 +1,4 @@
-import Whitefoot.CallProof.MemberFrozen
-import Whitefoot.CallProof.WriteSelection
+import Whitefoot.CallProof.WriteSources
 import Fixtures.SourceHandles
 
 /-! # External writes of parallel members [PAR-1, PAR-4] -/

@@ -1710,6 +1710,7 @@ import Whitefoot.CallProof.WriteConflicts
 import Whitefoot.CallProof.WriteCopies
 import Whitefoot.CallProof.WriteCover
 import Whitefoot.CallProof.WriteSelection
+import Whitefoot.CallProof.WriteSources
 import Whitefoot.CallProof.WriteTurns
 import Whitefoot.LiveRootTypes
 import Whitefoot.ConcurrencyProof.StandingFrames
