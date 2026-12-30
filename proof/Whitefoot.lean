@@ -2358,6 +2358,7 @@ import Whitefoot.DescribeProof.Returns.ResultPath
 import Whitefoot.DescribeProof.Returns.UpdateDestination
 import Whitefoot.DescribeProof.Returns.SavedSelection
 import Whitefoot.DescribeProof.Returns.FirstTarget
+import Whitefoot.DescribeProof.Returns.SavedWalk
 import Whitefoot.DescribeProof.Returns.Ancestors
 import Whitefoot.DescribeProof.Returns.Arrival
 import Whitefoot.DescribeProof.Returns.BeforeCall
