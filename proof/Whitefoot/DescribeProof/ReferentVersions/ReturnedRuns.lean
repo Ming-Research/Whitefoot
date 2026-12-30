@@ -129,6 +129,48 @@ private theorem no_selected_write {params : List (RootEntry σ.toRelSetting)}
   rw [empty] at mem
   cases mem
 
+/-- With the measure comparison supplied by the interval, a strict
+ordinary write below a whole read needs no occupancy witness. -/
+theorem RowStart.stores_with_measures {α : Type} {body : Body α} {act : ActId}
+    {known : List (String × FormalReads)} {last : Store}
+    {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
+    (S : RowStart known body act st a) (laws : StateLaws σ)
+    (selected : RowsSelected σ st body.row) (formed : info.formedIn st = true)
+    (cover : CoversUnder σ st a v) (ret : CallReturned σ st info v a b params result)
+    (before : AtFormals st v (ValueAt σ body.row alive a.store))
+    (atEnd : ∀ w ∈ callPlaces σ st info v a.store, b.store.get? w.2 = last.get? w.2)
+    (kept : MeasuresKeptAtReturn body.row st info v a last)
+    (facts : ∀ r d h, st.formal? r = some d → Tracked body.row alive r d → a.capture d = some h →
+      (d.reads ≠ [] ∧ d.writes = []) ∨ OccupiedCapture st info v a last r d h ∨
+      ((∃ z keys, h = .ref z keys) ∧ ({ path := [] } : RowRegion) ∈ d.reads ∧
+        ({ path := [] } : RowRegion) ∉ d.writes)) :
+    ReturnStoreFacts body.row alive st info v a b last where
+  measures := kept
+  present := by
+    intro r d h old new ty formal tracked cap root type next changed
+    rcases facts r d h formal tracked cap with ⟨reads, empty⟩ | ⟨shape, stored⟩ | partialWrite
+    · have seen : d.regions σ (frozenIndex st a.entry (evalAll σ v st) d) false ≠ [] := by
+        obtain ⟨region, mem⟩ := List.exists_mem_of_ne_nil _ reads
+        let eval := frozenIndex st a.entry (evalAll σ v st) d
+        have member : region.region eval ∈ d.regions σ eval false := by
+          unfold FormalReads.regions
+          exact List.mem_append_left _ (List.mem_append_left _
+            (List.mem_map.mpr ⟨region, List.mem_append_left _ mem, rfl⟩))
+        intro noneSeen
+        change d.regions σ eval false = [] at noneSeen
+        rw [noneSeen] at member
+        cases member
+      exact (changed (S.unchanged_unselected laws selected formed cover ret before formal cap root type next
+        tracked seen (no_selected_write ret formal cap root type empty))).elim
+    · rcases shape with declared | ⟨base, es, keys, rfl, indexed⟩
+      · exact S.returned_whole_parameter laws selected formed cover ret before formal cap root type
+          next changed declared atEnd stored
+      · exact S.returned_indexed_range laws selected formed cover ret before formal cap root type
+          next changed indexed atEnd stored
+    obtain ⟨⟨z, keys, rfl⟩, read, strict⟩ := partialWrite
+    exact S.returned_partial_parameter laws selected formed cover ret before formal cap root type next
+      changed tracked read strict
+
 theorem RowStart.stores_with_reads {α : Type} {body : Body α} {act : ActId}
     {known : List (String × FormalReads)} {last : Store}
     {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
@@ -138,8 +180,8 @@ theorem RowStart.stores_with_reads {α : Type} {body : Body α} {act : ActId}
     (before : AtFormals st v (ValueAt σ body.row alive a.store))
     (atEnd : ∀ w ∈ callPlaces σ st info v a.store, b.store.get? w.2 = last.get? w.2)
     (facts : SelectionsWithReads σ body.row alive st info v a b last) :
-    ReturnStoreFacts body.row alive st info v a b last where
-  measures := by
+    ReturnStoreFacts body.row alive st info v a b last := by
+  have kept : MeasuresKeptAtReturn body.row st info v a last := by
     intro r d z keys formal cap e mem write param measured isolated
     have tracked : Tracked body.row alive r d := tracked_row mem write param
     rcases facts r d _ formal tracked cap with ⟨_, empty⟩ | occupied
@@ -158,27 +200,9 @@ theorem RowStart.stores_with_reads {α : Type} {body : Body α} {act : ActId}
       rw [← same, nil] at member
       cases member
     · cases eq
-  present := by
-    intro r d h old new ty formal tracked cap root type next changed
-    rcases facts r d h formal tracked cap with ⟨reads, empty⟩ | ⟨shape, stored⟩
-    · have seen : d.regions σ (frozenIndex st a.entry (evalAll σ v st) d) false ≠ [] := by
-        obtain ⟨region, mem⟩ := List.exists_mem_of_ne_nil _ reads
-        let eval := frozenIndex st a.entry (evalAll σ v st) d
-        have member : region.region eval ∈ d.regions σ eval false := by
-          unfold FormalReads.regions
-          exact List.mem_append_left _ (List.mem_append_left _
-            (List.mem_map.mpr ⟨region, List.mem_append_left _ mem, rfl⟩))
-        intro noneSeen
-        change d.regions σ eval false = [] at noneSeen
-        rw [noneSeen] at member
-        cases member
-      exact (changed (S.unchanged_unselected laws selected formed cover ret before formal cap root type next
-        tracked seen (no_selected_write ret formal cap root type empty))).elim
-    rcases shape with declared | ⟨base, es, keys, rfl, indexed⟩
-    · exact S.returned_whole_parameter laws selected formed cover ret before formal cap root type
-        next changed declared atEnd stored
-    · exact S.returned_indexed_range laws selected formed cover ret before formal cap root type
-        next changed indexed atEnd stored
+  refine S.stores_with_measures laws selected formed cover ret before atEnd kept ?_
+  intro r d h formal tracked cap
+  exact (facts r d h formal tracked cap).imp_right Or.inl
 
 theorem RowStart.stores_of_occupied {α : Type} {body : Body α} {act : ActId}
     {known : List (String × FormalReads)} {last : Store}
