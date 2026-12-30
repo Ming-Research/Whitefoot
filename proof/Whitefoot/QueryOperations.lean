@@ -71,6 +71,57 @@ theorem offset_mem [DecidableEq T] {op : Operation T} {q : Query T} (test : op.t
   obtain ⟨k, _, atK⟩ := List.mem_map.mp mem
   exact List.mem_of_getElem? atK
 
+/-- One step of a resolved operand. Its base is the path up to,
+but excluding, this particular step. -/
+structure Position (T : Type) where
+  place : RPlace T
+  atStep : Nat
+  step : StepR T
+  found : place.steps[atStep]? = some step
+
+def Position.index (p : Position T) : Option Sym :=
+  match p.step with
+  | .index _ i | .page _ i | .segment _ i => some i
+  | _ => none
+
+def Position.ends (p : Position T) : Option (Sym × Sym) :=
+  match p.step with
+  | .range _ lo hi => some (lo, hi)
+  | _ => none
+
+/-- Operands recorded for a use, before picking a comparison direction. -/
+inductive Use (T : Type) where
+  | distinct (left right : Position T)
+  | disjoint (left right : Position T)
+  | outside (index range : Position T)
+  | ordered (range : Position T)
+  | bound (slot : Position T)
+
+def Use.operation : Use T → Option (Operation T)
+  | .distinct x y => do return .distinct (← x.index) (← y.index)
+  | .disjoint x y => do
+    let (l, h) ← x.ends
+    let (s, t) ← y.ends
+    return .disjoint l h s t
+  | .outside x y => do
+    let (l, h) ← y.ends
+    return .outside (← x.index) l h
+  | .ordered x => do
+    let (l, h) ← x.ends
+    return .ordered l h
+  | .bound x =>
+    match x.step with
+    | .index _ i | .segment _ i => some (.index (x.place.take x.atStep) i)
+    | .range _ l h => some (.range (x.place.take x.atStep) l h)
+    | _ => none
+
+theorem boundBase [DecidableEq T] {x : Position T} {op : Operation T} {q : Query T} {p : RPlace T}
+    (source : (Use.bound x).operation = some op) (test : op.tests q = true)
+    (length : q.compared.2 = some p) : p = x.place.take x.atStep := by
+  have base := (positions test).2 p length
+  unfold Use.operation at source
+  split at source <;> cases source <;> exact (Option.some.inj base).symm
+
 /-- A use belongs to one event at its actual split. The reader records
 the primitive inputs before selecting a question. -/
 structure Site (b : Body T) (j : Nat) where
@@ -80,7 +131,9 @@ structure Site (b : Body T) (j : Nat) where
   after : List (Ev T)
   lookup : b.nodes[j]? = some node
   split : node.evs = before ++ event :: after
+  operands : Use T
   op : Operation T
+  source : operands.operation = some op
 
 variable {σ : StateSetting}
 
@@ -89,10 +142,10 @@ only finds one of them, never a correspondence of integers or lengths. -/
 structure Coverage [DecidableEq T] (tc : TypeCells T) (prog : OwnProgram T)
     (heads : Nat → Nat → Option String) (pr : Nat → Nat → Query T → Bool)
     (fn j : Nat) (st : State σ) where
-  uses : ∀ b : Body T, Site b j → Prop
+  recorded : Body T → List (Ev T) → Ev T → Use T → Prop
   covers : ∀ b q clause, prog[fn]? = some b → pr fn j q = true → q.toObligation b j st = none →
     q.toValues (heads fn) b j st = some clause →
-    ∃ s : Site b j, uses b s ∧ s.op.tests q = true ∧
+    ∃ s : Site b j, recorded b s.before s.event s.operands ∧ s.op.tests q = true ∧
       ((directBound s.before s.event q && beforeWrites tc (pr fn) b j s.before) ||
         usedAt tc (pr fn) b j s.before s.event q) = true
 

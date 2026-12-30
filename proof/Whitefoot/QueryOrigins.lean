@@ -241,13 +241,13 @@ Only a final pair of converted range endpoints can name a saved length. -/
 structure Paths (asked : Coverage tc prog heads pr fn j st) (a : ArrivalAt σ)
     (u : SValuation) (act : ActId) (val : Valuation) where
   history : Nat → Option (VisitAt σ T)
-  fixed : ∀ b s, asked.uses b s → ∀ n, Sym.at n ∈ s.op.offsets →
+  fixed : ∀ b (s : Site b j), asked.recorded b s.before s.event s.operands → ∀ n, Sym.at n ∈ s.op.offsets →
     OffsetAt b j st (.at n) ∧ ∀ r, b.syms.lookup (.at n) = some r → st.formal? r = none
-  indices : ∀ b s, asked.uses b s → ∀ l g root path e,
+  indices : ∀ b (s : Site b j), asked.recorded b s.before s.event s.operands → ∀ l g root path e,
     Sym.header l g root path e ∈ s.op.offsets →
     (identityIn (heads fn) st (.header l g root path e)).isSome = true →
     ∃ cut, history l = some cut ∧ Nonempty (Published tc cut st u (heads fn) val l g root path e)
-  ranges : ∀ b s, asked.uses b s → ∀ p, s.op.base = some p →
+  ranges : ∀ b (s : Site b j), asked.recorded b s.before s.event s.operands → ∀ p, s.op.base = some p →
     ∀ t l g root path l' g' root' path' head,
       p.steps.getLast? = some (.range t (.header l g root path 0) (.header l' g' root' path' 1)) →
       heads fn l = some head → (rangeLength (heads fn) st p).isSome = true →
@@ -266,11 +266,11 @@ theorem inputs (pt : AtPoint st a u)
     refine ⟨(val i : Int), ?_, Int.natCast_nonneg _, ?_⟩
     · cases i with
       | «at» n =>
-        obtain ⟨typed, plain⟩ := paths.fixed _ _ used n mem
+        obtain ⟨typed, plain⟩ := paths.fixed b s used n mem
         exact ordinary pt (reads _ hb) typed plain name
       | header l g root path e =>
         change identityIn (heads fn) st (.header l g root path e) = some x at name
-        obtain ⟨_, _, ⟨r⟩⟩ := paths.indices _ _ used _ _ _ _ _ mem (by rw [name]; rfl)
+        obtain ⟨_, _, ⟨r⟩⟩ := paths.indices b s used _ _ _ _ _ mem (by rw [name]; rfl)
         exact published r name
     · suffices i.keyed = false by simpa using keys i this
       cases i with
@@ -290,7 +290,7 @@ theorem inputs (pt : AtPoint st a u)
       · split at lookup
         · cases lookup
         · next head known =>
-          obtain ⟨_, _, ⟨r⟩⟩ := paths.ranges _ _ used p base _ _ _ _ _ _ _ _ _ _ last known present
+          obtain ⟨_, _, ⟨r⟩⟩ := paths.ranges b s used p base _ _ _ _ _ _ _ _ _ _ last known present
           split at lookup
           · split at lookup
             · exact count pt.wf r keys lookup
