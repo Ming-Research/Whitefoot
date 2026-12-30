@@ -381,14 +381,14 @@ private def takeAtSite (indirect : Bool) : Option (Bool × Bool) := do
 #guard takeAtSite false == some (true, false)
 #guard takeAtSite true == some (false, true)
 
-/-- Stop after the supplied return, before the member finishes or joins.
-The member names the starter's window, but initializes and takes from its
-own copy. The result destination belongs to the member too. -/
-private def memberTake : Option (Owned × List (AccessKind × Place)) := do
+/-- At the supplied return the operand is the member's copy when the site
+overlaps and the original window otherwise. The next step completes the
+member. In order, the starter below it is not an ordinary caller. -/
+private def memberTake (overlap : Bool) : Option (Owned × List (AccessKind × Place)) := do
   let w := here "w"
   let initial := window 2 0 [byte 9]
   let localWindow := window 2 0 (bytes [1, 2])
-  let env : Env := { overlap := fun _ _ => true }
+  let env : Env := { overlap := fun _ _ => overlap }
   let c ← LinkedCode.ofInstances (Inventory.of []) {} 0
       [{ id := "take", name := "take_back", types := [slotsTy 2, u8] }] fun ds i act =>
     match ds, i with
@@ -398,11 +398,13 @@ private def memberTake : Option (Owned × List (AccessKind × Place)) := do
         d.invoke [borrow "w"] (Place.binding act "result") (.source 2)
     | _, _ => .finish (.ret [.unit])
   let launched ← stepBy c env (Machine.start c) []
-  let entered ← stepBy c env launched [0]
-  let taken ← stepBy c env entered [0]
+  let strand : StrandId := if overlap then [0] else []
+  let entered ← stepBy c env launched strand
+  let taken ← stepBy c env entered strand
   let act : ActId := ([0], 0)
-  let copy := copyPlace act 0
-  guard (entered.store.get? copy == own localWindow && taken.store.get? w == own initial)
+  let copy := if overlap then copyPlace act 0 else w
+  guard (entered.store.get? copy == own localWindow)
+  guard (!overlap || taken.store.get? w == own initial)
   guard (taken.store.get? copy == own (window 2 0 [byte 1]))
   let some (.owned v) := taken.store.get? (Place.binding act "result") | none
   let [b] := boundaries taken.trace | none
@@ -411,11 +413,15 @@ private def memberTake : Option (Owned × List (AccessKind × Place)) := do
   let accesses := (taken.trace.toList.drop entered.trace.size).filterMap fun e => match e.kind with
     | .access a => if a.place.root == copy.root || a.place.root == w.root then some (a.kind, a.place) else none
     | _ => none
+  let completed ← stepBy c env taken strand
+  let resumed ← completed.strand? strand
+  guard (resumed.windows.isEmpty && boundaries completed.trace == [b])
   return (v, accesses)
 
-#guard memberTake.isSome
-#guard let copy := copyPlace ([0], 0) 0
-  memberTake == some (byte 2, [(.read, copy.below [Layout.len]), (.read, copy.below [Layout.cap]),
+#guard [false, true].all fun overlap => (memberTake overlap).isSome
+#guard [false, true].all fun overlap =>
+  let copy := if overlap then copyPlace ([0], 0) 0 else here "w"
+  memberTake overlap == some (byte 2, [(.read, copy.below [Layout.len]), (.read, copy.below [Layout.cap]),
     (.read, copy.below [Layout.head]), (.consume, copy.below (Layout.slotPath 1)), (.write, copy.below [Layout.len])])
 
 /-- Check the digest at every event, including intermediate consumptions
