@@ -146,6 +146,7 @@ theorem InScope.caller {now : Prop} {K : Machine SourcePt → Prop}
   | owned => rfl
   | ref | range => cases owned
 
+omit [DecidableEq Ty] in
 theorem initialCaller {x : String} {q : Place}
     (points : Parameters.PointsTo
       ((Machine.start Q.code : Machine SourcePt).asStatements Q.code.code).store act x q)
