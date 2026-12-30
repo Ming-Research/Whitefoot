@@ -15,12 +15,13 @@ variable {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
 /-- After the read comparison, the actual row supplies a reference.
 An earlier touch would then be a program write of this very member,
 including when both accesses were issued in one turn. -/
-theorem Reading.member_clean (F : Reading prog c r env ms p t n s x a)
+theorem Reading.member_writers (F : Reading prog c r env ms p t n s x a)
     (L : MemberLaunch c env ms p j st g members cells next y k)
     (from_ : BegunFrom c env ms p (y, 0) x)
     (passed : PassedTo c env r ms p (y, 0) t a.place)
-    (fresh : FreshIn ms j t n y a) (jt : j < t) :
-    RefersTo (ms (j + 1)).store (y, 0) a.place.root ∧ ¬ Touched ms (j + 1) t n a.place := by
+    (jt : j < t) :
+    RefersTo (ms (j + 1)).store (y, 0) a.place.root ∧ ∀ i m v w d, j < i → Precedes i m t n → MadeAt ms i m v w d → d.writes = true →
+      d.place.covers a.place = true → ¬ OwnRelease (ms i) v d ∧ y <+: v := by
   have R := F.all
   obtain ⟨q, _, _, fr, _, _, _, _, qt, run, _, at_, en, he, _, cov⟩ :=
     (F.member L from_ passed).1
@@ -29,7 +30,7 @@ theorem Reading.member_clean (F : Reading prog c r env ms p t n s x a)
   have refers : RefersTo (ms (j + 1)).store (y, 0) a.place.root :=
     ⟨en.root, u, hu, roots⟩
   refine ⟨refers, ?_⟩
-  rintro ⟨i, m, v, w, d, after, pre, prior, writes, covers⟩
+  intro i m v w d after pre prior writes covers
   have tp := F.lt
   have bound : i ≤ p := by unfold Precedes at pre; omega
   obtain ⟨mine, program⟩ := F.outside j st.id st g (y, 0) L.begins.begins L.begins.lt
@@ -40,8 +41,19 @@ theorem Reading.member_clean (F : Reading prog c r env ms p t n s x a)
   rw [Lineage.foundId lookup] at ran
   have owner := ran.owner (R.run.before bound) ⟨writer, lookup⟩
   have here := (StrandTrace.growth (R.run.started L.begins.lt) (R.run.reaches after bound)).present y L.child
-  exact fresh ⟨i, m, v, w, d, after, pre, prior, writes, program,
-    owner.longest y here (begun_prefix mine), covers⟩
+  exact ⟨program, owner.longest y here (begun_prefix mine)⟩
+
+theorem Reading.member_clean (F : Reading prog c r env ms p t n s x a)
+    (L : MemberLaunch c env ms p j st g members cells next y k)
+    (from_ : BegunFrom c env ms p (y, 0) x)
+    (passed : PassedTo c env r ms p (y, 0) t a.place)
+    (fresh : FreshIn ms j t n y a) (jt : j < t) :
+    RefersTo (ms (j + 1)).store (y, 0) a.place.root ∧ ¬ Touched ms (j + 1) t n a.place := by
+  obtain ⟨refers, writers⟩ := F.member_writers L from_ passed jt
+  refine ⟨refers, ?_⟩
+  rintro ⟨i, m, v, w, d, after, pre, prior, writes, covers⟩
+  obtain ⟨program, below⟩ := writers i m v w d after pre prior writes covers
+  exact fresh ⟨i, m, v, w, d, after, pre, prior, writes, program, below, covers⟩
 
 /-- Preserve the full substituted path, including any suffix after a
 captured target. A returned value belongs to the destination branch. -/
