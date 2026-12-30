@@ -430,3 +430,140 @@ theorem pathFrom_walk {actual : String} {f : RelFrame σ.toRelSetting}
   | .sub .., _, _, h, _, _ | .mul .., _, _, h, _, _ | .row .., _, _, h, _, _ => by cases h
 
 end Kernel.ContractMeasures
+
+namespace Kernel.ContractMeasures
+
+open StateProof StateProof.Growing
+
+variable {σ : StateSetting} {st s t : State σ} {v : SValuation}
+
+/-- A mapped subscript is read from content. A default inserted into a
+frame is insufficient to establish the position on the version path. -/
+theorem mapped_position {entry now : Store} {history : σ.History} {i : String} {z : Int}
+    (mapped : MappedContent σ t v (frameOf σ t (evalAll σ v t) entry now history) i)
+    (pos : (evalVal σ.toRelSetting (frameOf σ t (evalAll σ v t) entry now history)
+      (.name i)).bind Val.asInt = some z) :
+    contentIndex (evalAll σ v t) i = some z := by
+  obtain ⟨e, lookup, _, content⟩ := mapped
+  have empty : (frameOf σ t (evalAll σ v t) entry now history).bound = [] := rfl
+  simp only [evalVal, empty, List.lookup_nil, lookup] at pos
+  unfold contentIndex contentValue
+  rw [content]
+  cases h : e.held with
+  | owned w => rw [h] at pos; cases w <;> exact pos
+  | ref .. | range .. => rw [h] at pos; cases pos
+
+/-- A defined mapped measure has a concrete walk starting at the actual
+observation. This also identifies the type at its end, independently of
+the types of any hidden contents in the version. -/
+theorem actual_walk {actual label : String} {W : Owned} {base : σ.Ty}
+    {entry now : Store} {history : σ.History} {term : Term} {path : SPath}
+    (well : t.WellFormed = true) (held : Holds1 t v actual W base)
+    (found : pathFrom actual term = some path)
+    (positions : ∀ i ∈ path.subscripts,
+      MappedContent σ t v (frameOf σ t (evalAll σ v t) entry now history) i)
+    (defined : (evalVal σ.toRelSetting (frameOf σ t (evalAll σ v t) entry now history)
+      (.measure term label)).isSome = true) :
+    ∃ q ty u, walkPath σ (contentIndex (evalAll σ v t)) W base path = some (q, ty) ∧
+      W.at? q = some u ∧ evalVal σ.toRelSetting (frameOf σ t (evalAll σ v t) entry now history)
+        (.measure term label) = (σ.measure ty label u).map Val.int := by
+  let f := frameOf σ t (evalAll σ v t) entry now history
+  have root : ∀ r, readAt σ.toRelSetting f false (.name actual) = some r →
+      WalkRead σ (contentIndex (evalAll σ v t)) W base [] r := by
+    obtain ⟨e, lookup, value, ty⟩ := holds1_lookup well held entry now history
+    have empty : f.bound = [] := rfl
+    change f.lookup actual = some e at lookup
+    intro r read
+    simp only [readAt, empty, List.lookup_nil, lookup, value, ty, Option.some.injEq] at read
+    subst r
+    exact ⟨.inl ⟨_, _, rfl⟩, [], W, rfl, rfl, rfl⟩
+  rw [evalVal] at defined ⊢
+  cases h : readAt σ.toRelSetting (frameOf σ t (evalAll σ v t) entry now history) false term with
+  | none => rw [h] at defined; cases defined
+  | some r =>
+    obtain ⟨c, ty, flag⟩ := r
+    have walk := pathFrom_walk root id term path _ found
+      (fun i hi _ hz => mapped_position (positions i hi) hz) h
+    rw [canonical_self path (fun _ _ => rfl)] at walk
+    obtain ⟨plain, q, u, walked, part, val⟩ := walk
+    refine ⟨q, ty, u, walked, part, ?_⟩
+    change c.value? = some u at val
+    change (c.measure σ.toRelSetting ty label).map Val.int = _
+    rcases plain with ⟨r, hd, eq⟩ | ⟨b, eq⟩
+    · change c = .held r hd at eq
+      subst c
+      rw [Cursor.measure, val, Option.bind_some]
+    · change c = .value b at eq
+      subst c
+      rw [Cursor.measure, val, Option.bind_some]
+
+end Kernel.ContractMeasures
+
+namespace Kernel.ContractMeasures
+
+open StateProof StateProof.Growing
+
+variable {σ : StateSetting} {st s t : State σ} {v : SValuation}
+
+/-- In a plain reference the selected path ends at the place from which
+the batch took its observation. Extend that path by exactly the steps
+of this numerical occurrence, using the version map for its moment. -/
+theorem plain_occurrence (laws : StateLaws σ)
+    {entry now S : Store} {history : σ.History} {versions : String → Option String}
+    {ref actual : String} {b : Binding} {suffix : SPath} {W : Owned} {src base ty : σ.Ty}
+    {target : RefTarget} {p q : Place} {whole : Bool}
+    (well : st.WellFormed = true) (later : t.WellFormed = true) (more : Grow s t)
+    (made : st.checkedBase versions ref actual suffix b.label = some (s, b.checked))
+    (found : pathFrom actual b.base = some suffix)
+    (indices : suffix.subscripts.all st.isVal = true)
+    (positions : ∀ i ∈ suffix.subscripts,
+      MappedContent σ t v (frameOf σ t (evalAll σ v t) entry now history) i)
+    (typeOf : st.tyOf actual = some base)
+    (partType : pathTy σ base (suffix.canonical st.canon) = some ty)
+    (absent : defaultHeld σ ty = none)
+    (held : Holds1 t v actual W base) (typed : σ.typed W base = true)
+    (defined : (evalVal σ.toRelSetting (frameOf σ t (evalAll σ v t) entry now history)
+      (.measure b.base b.label)).isSome = true)
+    (chooses : v.choosesIn st)
+    (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [target])
+    (version : ∀ ver, versions target.root = some ver →
+      VersionOf st (evalAll σ v st) entry S target.root ver p whole ∧ st.tyOf ver = some src)
+    (capture : target.capture = .plain) (plain : st.projectionOf target.root = none)
+    (first : selectedPlace σ S (contentIndex (evalAll σ v st)) src (.ref p) target.path = some q)
+    (leads : pathTy σ src target.path = some base) (stored : ownedAt S q = some W)
+    (older : ∀ sv, st.measureSource versions ref suffix b.label = some (ty, sv) →
+      ∀ n : SNode σ, n.kind = .val sv → n.ty = ty → ∀ y ∈ n.reads, st.has y = true) :
+    ∃ u, Holds1 t v b.checked u ty ∧ σ.typed u ty = true ∧
+      evalVal σ.toRelSetting (frameOf σ t (evalAll σ v t) entry now history)
+        (.measure b.base b.label) = (σ.measure ty b.label u).map Val.int := by
+  obtain ⟨r, ty', u, walk, part, number⟩ := actual_walk later held found positions defined
+  have named : ∀ i ∈ suffix.subscripts, st.has i = true :=
+    fun i hi => has_of_isVal (List.all_eq_true.1 indices i hi)
+  have fixed := canonical_self (f := st.canon) suffix (fun i hi => canon_of_has well (named i hi))
+  rw [fixed] at partType
+  have same := Option.some.inj ((Writes.walk_type walk).symm.trans partType)
+  subst ty'
+  have grow := (checkedBase_spec laws made).1.trans more
+  have stable : ∀ i ∈ suffix.subscripts,
+      contentIndex (evalAll σ v t) i = contentIndex (evalAll σ v st) i := by
+    intro i hi
+    obtain ⟨n, mem, rfl⟩ := node_of_has (named i hi)
+    unfold contentIndex contentValue
+    rw [content_sub v well later grow.mem n mem]
+  have prior := walk
+  rw [walkPath_congr W base suffix stable] at prior
+  refine ⟨u, ?_⟩
+  have kept : Holds1 t v b.checked u ty ∧ σ.typed u ty = true := by
+    refine checkedBase_keeps laws (q := r) made well later more typeOf absent (contentValue_of held.content) typed
+      (by rw [fixed]; exact walk) part ?_
+    intro sv source n kind nty
+    refine ⟨older sv source n kind nty, ?_⟩
+    intro z value
+    refine plain_measure_source laws well chooses one source version capture plain first leads
+      (ks := []) (e := ⟨q.root, q.path ++ r⟩) ?_ ?_ value n kind
+    · rw [fixed]
+      exact FormsProof.selected_of_walk stored prior
+    · rw [ownedAt_suffix, stored, Option.bind_some, part]
+  exact ⟨kept.1, kept.2, number⟩
+
+end Kernel.ContractMeasures
