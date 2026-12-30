@@ -9,9 +9,11 @@ including on the selected payload of a checked result. -/
 
 namespace Kernel.QuotientProof
 
-def division (j : Nat) : ResultFact :=
-  .whenG (rLe (.sub (tOpd 0) (.mul (tK ((j : Int) + 1)) (tOpd 1))) (tK (-1)))
-    (.plain (rLe tR (tK j)))
+def divisionAt (x y result : Term) (j : Nat) : ResultFact :=
+  .whenG (rLe (.sub x (.mul (tK ((j : Int) + 1)) y)) (tK (-1)))
+    (.plain (rLe result (tK j)))
+
+def division := divisionAt (tOpd 0) (tOpd 1) tR
 
 private def idx : String := "%quotient bound"
 
@@ -26,26 +28,33 @@ inductive Argument : Term → Prop where
   | literal (w : Nat) (s : Bool) (z : Int) : Argument (.lit w s z)
   | named {x : String} : x ≠ "%quotient bound" → Argument (.name x)
   | payload {x : String} : x ≠ "%quotient bound" → Argument (.payload (.name x) "Ok" "value")
+  | binary {op : String} {a b : Term} : Argument a → Argument b →
+      Argument (.row op [] (.cons a (.cons b .nil)))
 
 variable {ρ : RelSetting} {fr : RelFrame ρ} {a b q : Term}
 
-private theorem outside {x : String} (fresh : x ≠ "%quotient bound") (z : Int) :
-    List.lookup x [(idx, z)] = none := by
-  simp [List.lookup, idx, beq_iff_eq, fresh]
+private theorem admissible {t : Term} (arg : Argument t) :
+    CertSubstOk [idx] t ∧ CertTyOk [idx] t := by
+  induction arg with
+  | literal => exact ⟨trivial, trivial⟩
+  | named fresh => exact ⟨trivial, by simpa [CertTyOk, idx] using fresh⟩
+  | payload fresh =>
+    exact ⟨⟨trivial, by simpa [Term.isBoundIn, idx] using fresh⟩,
+      by simpa [CertTyOk, idx] using fresh⟩
+  | binary _ _ left right =>
+    exact ⟨⟨⟨left.1, right.1, trivial⟩, left.2, right.2, trivial⟩, left.2, right.2, trivial⟩
 
 private theorem unchanged {t : Term} (arg : Argument t) (z : Int) :
     evalVal ρ (fr.bind idx z) t = evalVal ρ fr t := by
-  cases arg with
-  | literal => rfl
-  | named fresh => exact cert_evalVal_name_out (outside fresh z)
-  | @payload x fresh =>
-    change evalVal ρ (certFrame fr [(idx, z)]) (.payload (.name x) "Ok" "value") = _
-    rw [evalVal, evalVal, cert_readAt_name_out (f := fr) false (outside fresh z)]
-
-private theorem admissible {t : Term} (arg : Argument t) : CertSubstOk [idx] t := by
-  cases arg with
-  | literal | named => trivial
-  | payload fresh => exact ⟨trivial, by simpa [Term.isBoundIn, idx] using fresh⟩
+  have agree : CertAgree ρ fr [idx] [(idx, z)] [(idx, tK z)] :=
+    cert_agree_cons (x := idx) (v := tK z) (z := z) cert_agree_nil (by simp) rfl
+  have same : t.substMany [(idx, tK z)] = t := by
+    induction arg with
+    | literal => rfl
+    | named fresh | payload fresh =>
+      simp [Term.substMany, List.lookup, idx, fresh]
+    | binary _ _ left right => simp only [Term.substMany, Terms.substMany, left, right]
+  exact (cert_subst_term agree t (admissible arg).1).1.trans (congrArg (evalVal ρ fr) same)
 
 theorem clause_ok (ha : Argument a) (hb : Argument b) (hq : Argument q) :
     ∀ r ∈ (clause a b q).guards ++ (clause a b q).concl, CertRelOk ["%quotient bound"] r := by
@@ -53,16 +62,17 @@ theorem clause_ok (ha : Argument a) (hb : Argument b) (hq : Argument q) :
   simp only [clause, List.cons_append, List.nil_append, List.mem_cons, List.not_mem_nil,
     or_false] at hr
   rcases hr with rfl | rfl
-  · exact ⟨⟨admissible ha, ⟨⟨trivial, trivial⟩, admissible hb⟩⟩, trivial⟩
-  · exact ⟨admissible hq, trivial⟩
+  · exact ⟨⟨(admissible ha).1, ⟨⟨trivial, trivial⟩, (admissible hb).1⟩⟩, trivial⟩
+  · exact ⟨(admissible hq).1, trivial⟩
 
 variable {inv : Inventory} {ctx : List Bound} {lay : Layouts} {env : FactEnv}
 
-theorem division_holds (table : ResultFact.Holds inv ctx lay (.family division) env)
+theorem division_holds {x y resultTerm : Term}
+    (table : ResultFact.Holds inv ctx lay (.family (divisionAt x y resultTerm)) env)
     (ha : Argument a) (hb : Argument b) (hq : Argument q)
-    (va : evalVal ρ fr a = evalVal _ (factFrame inv ctx lay env) (tOpd 0))
-    (vb : evalVal ρ fr b = evalVal _ (factFrame inv ctx lay env) (tOpd 1))
-    (vq : evalVal ρ fr q = evalVal _ (factFrame inv ctx lay env) tR) :
+    (va : evalVal ρ fr a = evalVal _ (factFrame inv ctx lay env) x)
+    (vb : evalVal ρ fr b = evalVal _ (factFrame inv ctx lay env) y)
+    (vq : evalVal ρ fr q = evalVal _ (factFrame inv ctx lay env) resultTerm) :
     holdsRange ρ fr (clause a b q) := by
   refine ⟨0, (2 : Int) ^ 64, rfl, rfl, ?_⟩
   intro z lower _ r hr
@@ -77,13 +87,13 @@ theorem division_holds (table : ResultFact.Holds inv ctx lay (.family division) 
     rfl
   have nat : (z.toNat : Int) = z := Int.toNat_of_nonneg lower
   have premise : relHolds inv ctx lay env
-      (rLe (.sub (tOpd 0) (.mul (tK ((z.toNat : Int) + 1)) (tOpd 1))) (tK (-1))) := by
+      (rLe (.sub x (.mul (tK ((z.toNat : Int) + 1)) y)) (tK (-1))) := by
     change evalRel ρ (fr.bind idx z)
       (.cmp .le (.sub a (.mul (.add (.name idx) (tK 1)) b)) (tK (-1))) = some true at guard
     rw [evalRel, evalVal, evalVal, next, unchanged ha z, unchanged hb z, va, vb] at guard
     rw [nat]
     exact guard
-  have result : relHolds inv ctx lay env (rLe tR (tK z.toNat)) := table z.toNat premise
+  have result : relHolds inv ctx lay env (rLe resultTerm (tK z.toNat)) := table z.toNat premise
   rw [nat] at result
   change evalRel ρ (fr.bind idx z) (.cmp .le q (.name idx)) = some true
   rw [evalRel, unchanged hq z, vq, value]
@@ -105,7 +115,8 @@ theorem checked_publication {z : Owned}
   change (Stated.range c, some (v, "Ok")) ∈
     [(Stated.range (clause a b (.payload (.name v) "Ok" "value")), some (v, "Ok"))] at published
   obtain rfl := Stated.range.inj (Prod.mk.inj (List.mem_singleton.mp published)).1
-  exact division_holds (table z route) ha hb (.payload fresh) va vb vq
+  exact division_holds (x := tOpd 0) (y := tOpd 1) (resultTerm := tR)
+    (table z route) ha hb (.payload fresh) va vb vq
 
 theorem plain_publication
     (table : ResultFact.Holds inv ctx lay (.family division) env)
@@ -119,7 +130,8 @@ theorem plain_publication
   change (Stated.range c, (none : Option (String × String))) ∈
     [(Stated.range (clause a b (.name v)), none)] at published
   obtain rfl := Stated.range.inj (Prod.mk.inj (List.mem_singleton.mp published)).1
-  exact division_holds table ha hb (.named fresh) va vb vq
+  exact division_holds (x := tOpd 0) (y := tOpd 1) (resultTerm := tR)
+    table ha hb (.named fresh) va vb vq
 
 end Kernel.QuotientProof
 
