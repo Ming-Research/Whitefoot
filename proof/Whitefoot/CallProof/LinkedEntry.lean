@@ -1,13 +1,14 @@
 import Whitefoot.CallProof.IncomingPaths
 import Whitefoot.Prelude.LinkedPoints
 import Whitefoot.DescribeStatements.Premises
+import Whitefoot.DescribeProof.EntryRows
 import Whitefoot.ViewsAgree
 
 /-! # One supplied entry for the path, declaration and waiting proofs -/
 
 namespace Kernel.CallProof.Incoming
 
-open Prelude DescribeProof.EntryCalls DescribeProof.EntryArguments
+open Prelude Prelude.LinkedPoints DescribeProof.EntryCalls DescribeProof.EntryArguments
 
 abbrev Point := CallPoint SourcePt
 
@@ -113,6 +114,34 @@ theorem stored (edge : Edge.Eligible c env prog r e) :
     exact (push edge.1.running ran edge.1.step).1
   · rw [act]
     exact (spawn edge.1.running ran edge.1.step).1
+
+/-- The two coordinates of the source projection, and the installed
+argument check of the declaration proof, on the same incoming row. -/
+theorem projected (edge : Edge.Eligible c env prog r e) :
+    (frameOf e.frame).point = d.point ∧
+    pointOf (.enter d.index) = suppliedPt d.index ∧
+    pointOf (.resume d.index) ≠ suppliedPt d.index ∧
+    d.target.bindsValues d.values d.passed = true ∧
+    (d.passed.all fun (x, v) =>
+      (machineOf e.next).store.root? (.binding e.activation x) == some v) = true := by
+  refine ⟨?_, rfl, ?_, CallTarget.bindsValues_iff.mpr ⟨_, d.pass, d.exactArgs⟩, ?_⟩
+  · change pointOf e.frame.point = d.point
+    rw [d.caller]
+    rfl
+  · intro eq
+    have bad : (1 : Nat) = 0 := congrArg SourcePt.phase eq
+    cases bad
+  · apply List.all_eq_true.mpr
+    rintro ⟨x,v⟩ mem
+    exact beq_iff_eq.mpr ((installed (d.stored edge) d.distinct d.fresh x v).mpr mem)
+
+/-- Reference validity is an independent obligation of the trace proof.
+All other fields of the Reader's Bound come from this row. -/
+theorem bound (edge : Edge.Eligible c env prog r e)
+    (valid : ∀ x v ts, (x,v) ∈ d.passed → v.targets = some ts →
+      refValid e.next.trace (.binding e.activation x) = true) :
+    DescribeProof.EntryRows.Bound (machineOf e.next) d.evaluated e.activation d.passed :=
+  ⟨d.stored edge, d.distinct, d.fresh, valid⟩
 
 theorem standing (edge : Edge.Eligible c env prog r e) :
     PassedPaths r e.prior e.frame e.fn e.node d.actual.boundary e.written.args e.next e.activation d.ch ∧
@@ -271,5 +300,7 @@ end Edge
 #print axioms Reading.reverse
 #print axioms Reading.waiting
 #print axioms Reading.started
+#print axioms Reading.projected
+#print axioms Reading.bound
 
 end Kernel.CallProof.Incoming
