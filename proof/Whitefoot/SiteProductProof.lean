@@ -249,3 +249,81 @@ theorem representative (wf : st.WellFormed = true) (sv : SValuation)
 #print axioms representative
 
 end Kernel.SiteProductProof
+
+namespace Kernel.SiteProductProof
+
+private theorem evaluated_mul {args : List String} {a b w : Owned}
+    (run : (tableOperation "*" args [a,b]).toOption = some w) :
+    ∃ t : IntTy, ∃ i j, a = t.val i ∧ b = t.val j ∧ w = t.val (i*j) := by
+  unfold tableOperation at run
+  rw [FactsExact.spell_mul] at run
+  dsimp only at run
+  cases types : args.mapM numTyNamed? with
+  | none => rw [types] at run; cases run
+  | some ts =>
+    rw [types] at run
+    cases applied : Op.apply .mul ts [a,b] with
+    | none =>
+      rw [applied] at run
+      cases domain : Op.domainAt .mul ts [a,b] with
+      | none => rw [domain] at run; cases run
+      | some ok => rw [domain] at run; cases ok <;> cases run
+    | some value =>
+      rw [applied] at run
+      change some value = some w at run
+      cases run
+      rw [Op.apply_single rows_mul] at applied
+      unfold ScalarRow.eval at applied
+      have decode : rowMul.decode .mul ts [a,b] = int2? [a,b] := rfl
+      rw [decode] at applied
+      cases got : int2? [a,b] with
+      | none => rw [got] at applied; cases applied
+      | some triple =>
+        obtain ⟨t,i,j⟩ := triple
+        rw [got] at applied
+        change (if rowMul.domain .mul (t,i,j) then some (t.val (i*j)) else none) =
+          some value at applied
+        split at applied
+        · obtain ⟨inputs, _, _⟩ := int2?_some got
+          obtain ⟨ha, hb⟩ : a = t.val i ∧ b = t.val j := by simpa using inputs
+          exact ⟨t, i, j, ha, hb, (Option.some.inj applied).symm⟩
+        · cases applied
+
+/-- The node may be the result of a prior application reached by
+aliasing. Recover its typed operands from the node's own evaluation. -/
+theorem defined_product {src : Source} {st : SiteState src} (wf : st.WellFormed = true)
+    (sv : SValuation) {x y v r : String} {ty : (siteStateSetting src).Ty}
+    (key : (rowKeyParts r).1 = "*") (node : ⟨v, .val (.row r [x,y]), ty⟩ ∈ st.nodes)
+    (present : ∃ w, contentValue (evalAll _ sv st) v = some w) :
+    ValidProducts (contentIndex (evalAll _ sv st)) [(x,y,v)] := by
+  obtain ⟨w, value⟩ := present
+  have result := StateProof.Growing.val_content wf node rfl
+    (StateProof.Growing.contentValue_some value)
+  let operand := operandValue (siteStateSetting src) (evalAll _ sv st) st.tyOf
+  change ((([x,y].mapM operand).bind ((siteStateSetting src).apply r)).map Held.owned) =
+    some (.owned w) at result
+  obtain ⟨out, made, eq⟩ := Option.map_eq_some_iff.mp result
+  cases eq
+  have parts : rowKeyParts r = ("*", (rowKeyParts r).2) := Prod.ext key rfl
+  rw [pair_eval (src := src) parts] at made
+  obtain ⟨a, ax, rest⟩ := Option.bind_eq_some_iff.mp made
+  obtain ⟨b, by', run⟩ := Option.bind_eq_some_iff.mp rest
+  obtain ⟨t, i, j, rfl, rfl, rfl⟩ := evaluated_mul run
+  unfold operand at ax by'
+  have hx := (StateProof.operandValue_some ax).1
+  have hy := (StateProof.operandValue_some by').1
+  intro u w z mem left right hleft hright
+  cases List.mem_singleton.mp mem
+  unfold contentIndex at hleft hright ⊢
+  rw [hx] at hleft
+  rw [hy] at hright
+  rw [value]
+  change some i = some left at hleft
+  change some j = some right at hright
+  cases hleft
+  cases hright
+  rfl
+
+#print axioms defined_product
+
+end Kernel.SiteProductProof
