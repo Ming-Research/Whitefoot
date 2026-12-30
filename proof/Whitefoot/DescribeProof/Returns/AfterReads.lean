@@ -150,7 +150,7 @@ theorem index_kept {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
   rcases Nat.lt_trichotomy n m with up | eq | down
   · obtain ⟨windows, growth⟩ := grow up
     have bound := windows v x y xs ys (.index baseTy i) rest t part w n head cap cx cy ne growth left right desc
-    exact growth_keeps (step := .index baseTy i) (val := val) old now up.le bound rfl
+    exact growth_keeps (step := .index baseTy i) (val := val) old now (Nat.le_of_lt up) bound rfl
   · rw [admission_at_length old, admission_at_length now, eq]
   · obtain ⟨apart, last⟩ := shrink down
     have out := removal_excludes_index (xs := xs) (ys := ys) (rest := rest) (baseTy := baseTy)
