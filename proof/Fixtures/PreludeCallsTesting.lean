@@ -372,7 +372,7 @@ private def takeAtSite (indirect : Bool) : Option (Bool × Bool) := do
     | [d], 1 => d.invoke [borrow "w"] (here "result") (.source 2)
     | _, _ => returned (here "result")
   let code := { c with indirect := fun q => indirect && q == 2 }
-  let .ended (.owned v) m := run code {} 10 | none
+  let .ended [(.owned v)] m := run code {} 10 | none
   guard (v == byte 2 && m.store.get? w == own (window 2 0 [byte 1]))
   let [b] := boundaries m.trace | none
   guard (b.operation == some .takeBack && b.operands == [w])
@@ -430,7 +430,7 @@ private def replaceLast (wrapped : Bool) (xs : List Nat) : Option Bool := do
   guard (mid.store.get? w == own (window 2 0 (bytes xs.dropLast)))
   let holder := if wrapped then Place.binding act "local" else here "first"
   guard (mid.store.get? holder == some (.ref slot) && !refValid mid.trace holder.root)
-  let .ended (.owned .unit) m := runFrom c {} 20 mid | none
+  let .ended [(.owned .unit)] m := runFrom c {} 20 mid | none
   guard (m.store.get? w == own (window 2 0 (bytes (xs.dropLast ++ [7]))))
   guard (m.store.get? (here "first") == some (.ref slot))
   guard (wrapped || refValid m.trace (here "fresh").root)
@@ -474,8 +474,8 @@ private def nestedTake (restore : Bool) : Option (Bool × Bool × Bool) := do
   let root := fun n => Root.binding ([], n) "first"
   guard (cut.store.get? w == own (window 2 0 []) && cut.store.get? (Place.binding ([], 2) "old") == own (byte 3))
   let .outOfFuel back := runFrom c {} 1 cut | none
-  let .ended (.owned .unit) full := runFrom c {} 20 cut | none
-  let .ended (.owned .unit) reduced := runFrom c {} 20 cut.dropTrace | none
+  let .ended [(.owned .unit)] full := runFrom c {} 20 cut | none
+  let .ended [(.owned .unit)] reduced := runFrom c {} 20 cut.dropTrace | none
   let tail := full.trace.toList.drop cut.trace.size
   guard (tail == reduced.trace.toList.drop cut.dropTrace.trace.size)
   guard (full.dropTrace.sameKeyB reduced.dropTrace)
@@ -518,7 +518,7 @@ private def slotOnly (xs : List Nat) : Option (Bool × Bool × Bool) := do
     | _ => .write (w.below (Layout.slotPath xs.dropLast.length)) (.owned (byte 7)) <|
         .write (w.below [Layout.len]) (.owned (word xs.length)) (.finish (.ret [.unit]))
   let .outOfFuel mid := run c {} 2 | none
-  let .ended (.owned .unit) m := runFrom c {} 3 mid | none
+  let .ended [(.owned .unit)] m := runFrom c {} 3 mid | none
   guard (mid.store.get? w == own short && mid.store.placeExists first && m.store.get? w == own final)
   let fit := fun s => selFitsExcept cells s [] u8 (some (.one first))
   return (fit mid.store, fit m.store, refValid m.trace (here "first").root)
