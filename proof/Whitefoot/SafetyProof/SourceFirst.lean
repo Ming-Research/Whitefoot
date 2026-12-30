@@ -1,3 +1,4 @@
+import Whitefoot.SafetyProof.FirstDestination
 import Whitefoot.SafetyProof.FirstScope
 import Whitefoot.SafetyProof.FirstShare
 import Whitefoot.SafetyProof.FirstReturn
@@ -5,11 +6,6 @@ import Whitefoot.SafetyProof.SourceValues
 
 namespace Kernel.MemberEntry
 open CallProof
-
-/-- Only an external activation needs a liveness argument. An actual
-source launch redirects a whole binding to another whole binding. -/
-def ExternalLive (t : Store) (child : Strand SourcePt) (dest : Place) : Prop :=
-  ∀ a name, child.reached dest = Place.binding a name → a ≠ (child.id, 0) → a ∈ t.acts
 
 /-- Data at a completed cut. Host values and handle counts are obtained
 from the original execution, and waiting and tail controls are excluded

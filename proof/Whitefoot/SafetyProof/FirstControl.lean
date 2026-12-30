@@ -26,12 +26,22 @@ private theorem loopPhase {fn : SourceFn} {pos : SPos} {pi : PosInfo} {a : Arriv
       simp only [key] at into <;> split at into <;> cases into <;>
       simp [InitialPhase]
 
-private theorem nextPhase (w : MemberAt) (pt : SourcePt) (h : InitialPhase pt.phase) :
-    InitialPhase (w.next pt).phase := by
+/-- A relocated first point carries exactly the names selected at the
+starter's frame. A direct call entry has no member table. -/
+def LaunchNames (g : Frame SourcePt) (point : SourcePt) : Prop :=
+  ∀ w, point.caller = some (.member w) →
+    ∃ names, w.seen = seenNames g.point.inside g.act names
+
+private theorem nextPhase (w : MemberAt) (pt : SourcePt) (h : InitialPhase pt.phase)
+    {g : Frame SourcePt} (seen : ∃ names, w.seen = seenNames g.point.inside g.act names) :
+    InitialPhase (w.next pt).phase ∧ LaunchNames g (w.next pt) := by
   unfold MemberAt.next
   split
-  · split <;> exact h
-  · exact show InitialPhase memberReturnPhase from by unfold InitialPhase; decide
+  · split
+    · exact ⟨h, fun _ eq => by cases eq⟩
+    · exact ⟨h, fun _ eq => by cases eq; exact seen⟩
+  · exact ⟨show InitialPhase memberReturnPhase from by unfold InitialPhase; decide,
+      fun _ eq => by cases eq; exact seen⟩
 
 variable {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
   {j : Nat} {st child : Strand SourcePt} {g f : Frame SourcePt} {es : Launch.Entries SourcePt}
@@ -39,7 +49,8 @@ variable {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
 
 private theorem launchPhase (formed : SitesFormed code.code)
     (batch : SourceBatch code (ms j) (ms (j+1)) st g es cs q)
-    (e : SourcePt × List (String × Held)) (mem : e ∈ es) : InitialPhase e.1.phase := by
+    (e : SourcePt × List (String × Held)) (mem : e ∈ es) :
+    InitialPhase e.1.phase ∧ LaunchNames g e.1 := by
   obtain ⟨site, hit, ⟨fn, found, launch⟩, _, row⟩ := batch.source
   obtain ⟨fn', found', _, sound⟩ := formed site (List.mem_of_find?_eq_some hit)
   obtain rfl := Option.some.inj (found.symm.trans found')
@@ -52,9 +63,9 @@ private theorem launchPhase (formed : SitesFormed code.code)
     obtain ⟨_, _, eq⟩ := each e mem
     obtain ⟨_, _, ⟨_, _, entry⟩ | entry⟩ := RowReasons.siteMember_entry eq
     · rw [entry]
-      exact show InitialPhase 0 from by unfold InitialPhase; decide
+      exact ⟨show InitialPhase 0 from by unfold InitialPhase; decide, fun _ eq => by cases eq⟩
     · rw [entry]
-      exact nextPhase _ _ (show InitialPhase 0 from by unfold InitialPhase; decide)
+      exact nextPhase _ _ (show InitialPhase 0 from by unfold InitialPhase; decide) ⟨_, rfl⟩
   | loop | certified =>
     simp only [form] at sound
     obtain ⟨pi, info, prod, body⟩ := sound
@@ -75,7 +86,12 @@ private theorem launchPhase (formed : SitesFormed code.code)
           obtain ⟨lo, hi⟩ := bounds
           cases row
           obtain ⟨_, _, rfl⟩ := List.mem_map.mp mem
-          exact nextPhase _ _ phase
+          exact nextPhase _ _ phase ⟨_, rfl⟩
+
+theorem launchNames (formed : SitesFormed code.code)
+    (batch : SourceBatch code (ms j) (ms (j+1)) st g es cs q)
+    (e : SourcePt × List (String × Held)) (mem : e ∈ es) : LaunchNames g e.1 :=
+  (launchPhase formed batch e mem).2
 
 private theorem plain (c : SiteCode) (pt : SourcePt) (act : ActId) (h : InitialPhase pt.phase) :
     RowFinishes AtomicEnds.Stays (c.plainRow pt act) := by
@@ -126,7 +142,7 @@ private theorem Edge.firstPoint {Q : Type} {J : Judges Q} {views : SourcePt → 
   rw [same] at frames
   have point := congrArg (fun fs : List (Frame SourcePt) => fs.head?.map Frame.point) frames
   have eq : (es[k.index]'L.index).1 = f.point := Option.some.inj point
-  have phase := launchPhase formed batch _ (List.getElem_mem L.index)
+  have phase := (launchPhase formed batch _ (List.getElem_mem L.index)).1
   rw [eq] at phase
   obtain ⟨_, _, _, _, _, _, launches⟩ := L.site
   have own : f.point.OfMember := by
