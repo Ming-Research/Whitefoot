@@ -424,6 +424,34 @@ private def closed (p : Prog) (l : Linked) (m n : Machine SourcePt) (st : Strand
     return false
   | _, _, _ => return false
 
+/-- Re-run the linked continuation and the child's actual return
+control before comparing the next machine. The parent must receive
+nothing until its join. -/
+private def finishClose (p : Prog) (l : Linked) (m n : Machine SourcePt)
+    (st : Strand SourcePt) (dest : Place) (expected : Held) : Bool := Id.run do
+  let [f] := st.frames | return false
+  let some (.ok out events (.ret [v])) := rowOf l m st.id f | return false
+  let r := resultPlace f.act
+  unless Held.owned v == expected && m.store.get? r == some expected && (out.get? r).isNone &&
+      (n.store.get? dest).isNone do return false
+  let [access] := RowEvent.accesses events | return false
+  unless access.kind == .consume && access.place == r do return false
+  let before := m.afterRow st.id out events
+  let x := { st with steps := st.steps + 1 }
+  if child : x.id ≠ [] then
+    if to : x.resultTo = some dest then
+      match step : applyControl p.env before x f [] (.ret [v]) [access]
+          (([access].filter Access.shared).map fun _ => Effect.shared) with
+      | .next after _ =>
+        let checked : { u : Machine SourcePt // u = (before.lastReturn x.id f.act).setStrand
+            { x with completed := true, frames := [], result := some (.owned v) } } :=
+          ⟨after, Kernel.SuppliedWaiting.completed child to step⟩
+        return checked.val.store.roots == n.store.roots &&
+          (checked.val.strand? st.id).any fun done => done.completed && done.frames.isEmpty &&
+            done.result == some expected && done.resultTo == some dest
+      | _ => return false
+  return false
+
 /-- Check the waiting parent and the receiver through delivery on the given run. -/
 def closeTraceAt (p : Prog) (l : Linked) (ms : List (Machine SourcePt)) : Option Bool := do
   let edges := ms.zip (ms.drop 1)
@@ -457,13 +485,20 @@ def closeTraceAt (p : Prog) (l : Linked) (ms : List (Machine SourcePt)) : Option
       (handBack p m x o).any fun w =>
         w.store.roots == n.store.roots && n.store.get? receiver == some v &&
         (n.obj? o).any (!·.live)) &&
-    (edge fun m x _ y => atPoint x f.point && x.pending.isEmpty && m.store.get? receiver == some v &&
+    (edge fun m x n y => atPoint x f.point && x.pending.isEmpty && m.store.get? receiver == some v &&
+      finishClose p l m n x dest v && !finishClose p l m n x dest (.owned (.agg false 0 .nil)) &&
       y.completed && y.frames.isEmpty && y.result == some v && y.resultTo == some dest) &&
     edges.any fun (m, n) => (m.strand? s).any fun x =>
       x.completed && x.result == some v && m.store.get? dest == none && n.store.get? dest == some v &&
       (m.strand? []).any fun parent =>
         match parent.mode with
-        | .joining [i] [] _ => i == s && (joinedStore m parent i dest v).isSome
+        | .joining [i] [] next =>
+          i == s && (joinedStore m parent i dest v).any fun joined =>
+            (joined.val.dropActivations [(i, 0)]).store.roots == n.store.roots &&
+            (n.strand? []).any fun resumed =>
+              match resumed.mode, resumed.frames with
+              | .run, [top] => top.act == act && top.point == next
+              | _, _ => false
         | _ => false
 
 private def closeTrace (p : Prog) : Option Bool := do
