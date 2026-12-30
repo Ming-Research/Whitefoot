@@ -358,7 +358,7 @@ theorem away (ok : ReferenceRun c.code) (tested : checked c.code = true)
       simp only [SiteCode.rowAt, noSite, role, member, last, beq_self_eq_true, ↓reduceIte]
       exact w.handBack_finishes f.act trivial
     · rcases transfer ok tested before stage run noSite role last with
-        ⟨q, rfl, valid⟩ | ⟨_, _, q, rfl, valid⟩ <;> exact next (.inl valid)
+        ⟨q, rfl, valid⟩ | ⟨_, _, q, rfl, valid⟩ <;> exact next (a := f.act) (.inl valid)
 
 theorem site {s : SourceSite} (tested : checked c.code = true)
     (point : f.point.RunPoint c.code) (run : Launch.Running c env m t f fs store evs ctl)
@@ -402,8 +402,10 @@ theorem site {s : SourceSite} (tested : checked c.code = true)
             unfold resume at valid
             rw [endsAt, Option.all_some] at valid
             apply back point here form rfl
-            simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at valid
-            exact valid
+            rcases Bool.or_eq_true_iff.mp valid with ordinary | leave
+            · exact .inl ordinary
+            · obtain ⟨stage, group⟩ := Bool.and_eq_true_iff.mp leave
+              exact .inr ⟨eq_of_beq stage, group⟩
           · intro j e entry _ _ _
             obtain ⟨p, _, created⟩ :=
               (ReferenceChecks.runEntries (c := c.code) (pt := f.point) form made).2 j e entry
@@ -487,14 +489,14 @@ theorem listedOfReturns {c : Started SiteCode} {env : Env} {m : Machine SourcePt
           ∀ p ∈ value.places, ∀ x, p.root ≠ .binding f.act x) ∧
         ∀ y ∈ u.strands, ∀ g ∈ y.facing, g.act = d.recipient →
           RefersAsListed.Fits R f.act c.code g.point name) : RefersAsListed c env m L := by
-  have sites := ok.checks.runSteps (List.all_eq_true.mpr fun s mem =>
+  have sites : ReferenceChecks.RunSteps c.code := ok.checks.runSteps (List.all_eq_true.mpr fun s mem =>
     (Bool.and_eq_true_iff.mp (List.all_eq_true.mp ok.rows s mem)).1)
   apply past.listedOfRows live sites
   intro u n R t f fs store evs ctl before listed run step active away
   have actual := ok.running before run
   rcases actual.2.1 away with role | ⟨v, role⟩
   · have outer : f.point.inside = none := by simp [SourcePt.inside, role]
-    exact listed.outerStep before run step active away outer (RunFrame.free actual outer) ok.rows ok.texts
+    exact listed.outerStep before run step active away outer (RunFrame.free (f := f) actual outer) ok.rows ok.texts
   · have inside : f.point.inside = some v := by simp [SourcePt.inside, role]
     obtain ⟨origin, same, _⟩ := actual.1 v inside
     have member := origin.hasMember ok.rows
