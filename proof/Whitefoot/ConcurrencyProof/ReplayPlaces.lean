@@ -467,6 +467,31 @@ theorem outsideWindows_back {z : StrandId} {s current : Strand P}
     Bool.eq_false_iff.mpr fun h => done x hx (List.isPrefixOf_iff_prefix.mp h)
   simp [outsideWindow, away]
 
+/-- When the last helper returns to the member's only frame, all local
+entries are owed to that frame. No change can pass into the paused suffix. -/
+theorem lastHelperWindows {C : Type} [Code C P] {z : StrandId} (c : C)
+    (before after : Store) (s current : Strand P) (f g : Frame P) (rest : List (Frame P))
+    (results : List Owned) (same : f.origin = g.origin) (inside : z <+: g.origin)
+    (act : g.act.1 = g.origin) (apart : ∀ p ∈ rest, ¬ z <+: p.origin)
+    (kept : s.windows.filter (outsideWindow z) = current.windows)
+    (owed : ∀ x ∈ s.windows, z <+: x.1.1 → x.1 = g.act) :
+    (windowStrand { s with steps := s.steps + 1 } (g :: rest) (.ret results)
+      (windowBoundary c before after s f (g :: rest) (.ret results))).windows =
+      current.windows := by
+  have away (p : Frame P) (hp : p ∈ rest) (eq : g.origin = p.origin) : False :=
+    apart p hp (eq ▸ inside)
+  apply outsideWindows_back (z := z)
+  · refine (outsideWindows_row c before after s f (g :: rest) (.ret results) ?_).trans kept
+    intro p hp eq
+    rcases List.mem_cons.mp hp with rfl | tail
+    · exact act.symm ▸ inside
+    · exact (away p tail (same.symm.trans eq)).elim
+  · intro x hx localKey
+    rcases returnWindowKey c before after s f g rest results same x hx with
+      ⟨old, diff⟩ | ⟨p, ps, tail, eq, _⟩
+    · exact diff (owed x old localKey)
+    · exact away p (by rw [tail]; exact List.mem_cons_self) eq
+
 /-- The starter's record keeps following the child's frames and mode. -/
 theorem stackMove {current s t : Strand P} {rest F tf : List (Frame P)} {tm : Mode P}
     (hs : s = { current with
