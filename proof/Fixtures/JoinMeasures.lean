@@ -9,7 +9,8 @@ open Kernel Fixture DeclaredPlaces StateJudgmentsProbe
 -- Separate the conditional comparison from the same comparison given
 -- unconditionally before the fork. Check the actual skipped-arm valuation.
 section
-open StateCounter StateCounter.ConditionalFact StateCounter.UntakenValue RelProbe StateProbe
+open StateCounter StateCounter.ConditionalFact RelProbe StateProbe
+open StateCounter.UntakenValue (CxI cxI)
 
 private def unconditional (s : CxI) : CxI :=
   { s with facts := s.facts.map fun f => if f.id == "ordered" then { f with cond := [] } else f }
@@ -112,6 +113,12 @@ private def check (i : Nat) (text : String) (strong : Bool) : IO Unit := do
   let refused := refusalsOf sp src c srcDerives
   let calls := callRejections c srcDerives
   IO.println s!"join {i}, stronger {strong}, unformed {repr bad}, calls {calls.length}, {repr refused}"
+  IO.println s!"missing {repr (missingCalls prm sp src c)}, gaps {repr ((incompleteFlow prm src c states).map SPt.of)}"
+  for x in entryRejections c srcDerives ++ invariantRejections c srcDerives do
+    match x.fault with
+    | .obligation (.defined _ j _) => IO.println s!"undefined read in clause {j} at {repr x.point}"
+    | .obligation (.holds _ j _ _) => IO.println s!"unproved clause {j} at {repr x.point}"
+    | _ => IO.println s!"other refusal at {repr x.point}"
   let mut found := false
   let mut joins := 0
   for (q, edge) in c.table do
@@ -127,6 +134,7 @@ private def check (i : Nat) (text : String) (strong : Bool) : IO Unit := do
         throw (IO.userError s!"join {i} needs both arms")
     | .invariant .. => found := true
     | _ => pure ()
+  IO.println s!"joins {joins}, invariant {found}"
   unless joins > 0 && found && bad.isEmpty && calls.isEmpty && (missingCalls prm sp src c).isEmpty &&
       (incompleteFlow prm src c states).isEmpty && refused == { invariant := refused.invariant } do
     throw (IO.userError s!"join {i} failed before the comparison")
@@ -138,8 +146,12 @@ private def check (i : Nat) (text : String) (strong : Bool) : IO Unit := do
     unless refused.invariant == 0 do throw (IO.userError s!"join {i} lost the upper bound")
 
 #eval show IO Unit from do
+  let mut failures := #[]
   for (text, i) in ((include_str "../../tests/conformance/JoinMeasures.txt").splitOn "---\n").zipIdx do
-    check i text false
-    check i (text.replace "<= 2_u64;" "<= 1_u64;") true
+    for strong in [false, true] do
+      try
+        check i (if strong then text.replace "<= 2_u64;" "<= 1_u64;" else text) strong
+      catch e => failures := failures.push e.toString
+  unless failures.isEmpty do throw (IO.userError (String.intercalate "\n" failures.toList))
 
 end JoinMeasures

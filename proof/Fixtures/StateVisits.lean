@@ -73,7 +73,11 @@ theorem scheduled (ss : List StrandId) (m : M) (rest : List M)
       simpa [FirstCaseStates.stepsThrough, h] using ih n (m :: rest) (Execution.cons_strand h ex)
 
 theorem executed : Execution guardedDivisionCode firstCaseEnv.unordered machines.reverse := by
-  simpa [machines] using scheduled schedule (Machine.start guardedDivisionCode) [] rfl
+  have h := scheduled schedule (Machine.start guardedDivisionCode) [] (by
+    unfold Execution
+    rfl)
+  exact (congrArg (Execution guardedDivisionCode firstCaseEnv.unordered)
+    (List.append_nil machines.reverse)).mp h
 
 example (i : Nat) (m : M) (atTurn : machines[i]? = some m) (live : m.ended = none)
     (ready : readyAtDivision m.dropTrace = true) : closed (omitDivision guardedDivisionKeys) ≠ true :=

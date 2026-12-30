@@ -265,11 +265,7 @@ fn joined_element_lengths_respect_the_growing_arm() {
         assert_ne!(source, stronger);
         let upper = outcome(source, "bound");
         let false_bound = outcome(&stronger, "bound");
-        use std::io::Write;
-        writeln!(std::io::stderr(), "join {index} upper {upper:?}, stronger {false_bound:?}").unwrap();
-        assert_ne!(false_bound, Outcome::Proved, "{stronger}");
-        if index == 0 || index == 6 {
-            assert_eq!(upper, Outcome::Proved, "{source}");
-        }
+        assert_eq!(upper, Outcome::Proved, "{index}: {source}");
+        assert_ne!(false_bound, Outcome::Proved, "{index}: {stronger}");
     }
 }
