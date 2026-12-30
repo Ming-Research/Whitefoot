@@ -170,6 +170,20 @@ theorem direct_width (map base p upper : Place) :
     simp [withRun, Row.mapEntry, Row.readKeyBytes] at missing
     cases missing
 
+/-- An empty key leaves no boundary in a machine row. A following byte
+read could equally well have been part of the key. -/
+theorem adjacent_keys {P : Type} (p : Place) (k : Prelude.MapKey → Row P) :
+    Row.readKeyBytes [] (fun _ => Row.readKeyBytes [p] k) =
+      Row.readKeyBytes [p] (fun bs => Row.readKeyBytes [] (fun _ => k bs)) := rfl
+
+/-- The two separate judgments for reads and row ends do not by themselves
+check that an empty key was assigned zero reads. -/
+theorem empty_with_surplus (r : StrandReach) (s : Store) :
+    let row : Row Unit := Row.readKeyBytes [] fun _ => .finish (.goto ())
+    let tape : Tape OwnFixture.T := [some .keyByte]
+    Goes OwnFixture.cells tape row ∧ RowAnswers OwnFixture.cells r row tape s :=
+  ⟨.finish _ _, True.intro⟩
+
 /-! ## Where the map and the set lie
 
 Each program is one borrow. `s` is a struct of a map and a set, `held` a reference
