@@ -79,11 +79,8 @@ def NamedInputs (l : CertifiedAt) (prm : RowParams) (r : SoloReads src)
   | .range c, args =>
     ∀ pair, (l.ranges prm src).find? (·.1.name == c.name) = some pair →
       ∀ a xs, heldRange st c.name pair.2 = some (a, xs) → LexicalInputs st f w a xs args
-  | .typeRange .., v :: args =>
-    st.WellFormed = true ∧ ∀ hs, r.captured.get = some hs → ∀ h ∈ hs,
-      LaunchRange.BoundReads (siteStateSetting src) f h ∧ ReadMapProof.StatedShaped h.fact.stated ∧
-      ∀ subs actual, h.indices st v = some subs → h.savedRange (siteStateSetting src) = some actual →
-        LaunchRange.InstanceInputs (siteStateSetting src) f actual (subs ++ args)
+  | .typeRange b c, v :: args =>
+    st.WellFormed = true ∧ l.CapturedInputs r prm st f b c v args
   | _, _ => True
 
 structure StepInputs (l : CertifiedAt) (prm : RowParams) (r : SoloReads src)
@@ -96,7 +93,7 @@ structure StepInputs (l : CertifiedAt) (prm : RowParams) (r : SoloReads src)
     frameReads (siteStateSetting src) f o.rootReads = true ∧
       FrameSources (siteStateSetting src) st w f o.readUses
   scale : ∀ m e k, s.scaled = some (m, e, k) →
-    FoldAt (l.settingWith prm src r) st f ∧ ScaleInputs (l.scope prm src) f s m
+    FoldInputs (l.settingWith prm src r) st f m e ∧ ScaleInputs (l.scope prm src) f s m
 
 theorem stepAt (laws : StateLaws (siteStateSetting src))
     (ints : (siteStateSetting src).toRelSetting.IntsHaveNoParts)
@@ -112,7 +109,7 @@ theorem stepAt (laws : StateLaws (siteStateSetting src))
     | typeRange b c =>
       cases args with
       | nil => cases got
-      | cons v args => exact l.held_type_range r laws ints source.1 model source.2 got
+      | cons v args => exact l.held_selected r laws ints source.1 model source.2 got
     | range c =>
       simp only [settingWith] at got
       obtain ⟨pair, hit, got⟩ := Option.bind_eq_some_iff.mp got

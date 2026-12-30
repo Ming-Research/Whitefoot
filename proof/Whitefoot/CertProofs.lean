@@ -207,7 +207,29 @@ theorem cert_fold_value {w r : Term} {z v : Int} (hF : FoldAt C st f)
       exact hprod v z ex ey
   · cases hg
 
-theorem cert_foldOrFail {t e' : Term} {z v : Int} (hF : FoldAt C st f)
+/-- Leaves where scaleTerm consults the state's product table. -/
+def FoldLeaf (σ : RelSetting) : Term → Term → Prop
+  | .add a b, t | .sub a b, t => FoldLeaf σ a t ∨ FoldLeaf σ b t
+  | .mul a b, t =>
+    if ((Term.mul a b).foldConst σ).isSome then False
+    else if (a.foldConst σ).isSome then FoldLeaf σ b t
+    else if (b.foldConst σ).isSome then FoldLeaf σ a t
+    else t = .mul a b
+  | e, t => t = e ∧ (e.foldConst σ).isSome = false
+
+/-- Only the written operands and the returned product need frame values.
+An internal name used to match a node need not be a frame root. -/
+def ProductAt (C : CertSetting σ D) (st : D.State) (f : RelFrame σ) (m : String) (t : Term) : Prop :=
+  ∀ r, foldValue C st m t = some r → ∀ z v, evalInt σ f (.name m) = some z →
+    evalInt σ f t = some v → evalInt σ f r = some (z * v)
+
+def FoldInputs (C : CertSetting σ D) (st : D.State) (f : RelFrame σ) (m : String) (e : Term) : Prop :=
+  ∀ t, FoldLeaf σ e t → ProductAt C st f m t
+
+theorem FoldAt.inputs (all : FoldAt C st f) (m : String) (e : Term) : FoldInputs C st f m e :=
+  fun _ _ _ found _ _ hz hv => cert_fold_value all found hz hv
+
+theorem cert_foldOrFail {t e' : Term} {z v : Int} (hF : ProductAt C st f m t)
     (h : foldOrFail C st m t = .ok e') (hz : evalInt σ f (.name m) = some z)
     (hv : evalInt σ f t = some v) : evalInt σ f e' = some (z * v) := by
   unfold foldOrFail at h
@@ -218,11 +240,12 @@ theorem cert_foldOrFail {t e' : Term} {z v : Int} (hF : FoldAt C st f)
   | some r =>
     rw [hfv] at h
     cases h
-    exact cert_fold_value hF hfv hz hv
+    exact hF _ hfv _ _ hz hv
 
 /-- A value of `e` that is no sum, difference or product scales to its
 constant times the multiplicity, or to the result its product folds to. -/
-theorem cert_scale_leaf {t e' : Term} {z v : Int} (hF : FoldAt C st f)
+theorem cert_scale_leaf {t e' : Term} {z v : Int}
+    (hF : (t.foldConst σ).isSome = false → ProductAt C st f m t)
     (h : (if (t.foldConst σ).isSome then (.ok (.mul t (.name m)) : Except Term Term)
       else foldOrFail C st m t) = .ok e')
     (hz : evalInt σ f (.name m) = some z) (hv : evalInt σ f t = some v) :
@@ -230,13 +253,15 @@ theorem cert_scale_leaf {t e' : Term} {z v : Int} (hF : FoldAt C st f)
   split at h
   · cases h
     rw [evalInt_mul hv hz, Int.mul_comm v z]
-  · exact cert_foldOrFail hF h hz hv
+  · rename_i nc
+    exact cert_foldOrFail (hF (by simpa using nc)) h hz hv
 
-theorem cert_fold_keeps (hF : FoldAt C st f) {z : Int}
+theorem cert_fold_keeps {z : Int}
     (hz : evalInt σ f (.name m) = some z) :
-    ∀ (e e' : Term) (v : Int), scaleTerm C st m e = .ok e' → evalInt σ f e = some v →
+    ∀ (e e' : Term) (v : Int), FoldInputs C st f m e →
+      scaleTerm C st m e = .ok e' → evalInt σ f e = some v →
       evalInt σ f e' = some (z * v)
-  | .add a b, e', v, hs, hv => by
+  | .add a b, e', v, hF, hs, hv => by
     obtain ⟨x, y, hx, hy, rfl⟩ := cert_evalInt_add_inv hv
     cases ha : scaleTerm C st m a with
     | error w => simp [scaleTerm, ha] at hs
@@ -246,9 +271,9 @@ theorem cert_fold_keeps (hF : FoldAt C st f) {z : Int}
       | ok b' =>
         simp only [scaleTerm, ha, hb] at hs
         cases hs
-        rw [evalInt_add (cert_fold_keeps hF hz a a' x ha hx)
-          (cert_fold_keeps hF hz b b' y hb hy), Int.mul_add]
-  | .sub a b, e', v, hs, hv => by
+        rw [evalInt_add (cert_fold_keeps hz a a' x (fun t ht => hF t (.inl ht)) ha hx)
+          (cert_fold_keeps hz b b' y (fun t ht => hF t (.inr ht)) hb hy), Int.mul_add]
+  | .sub a b, e', v, hF, hs, hv => by
     obtain ⟨x, y, hx, hy, rfl⟩ := cert_evalInt_sub_inv hv
     cases ha : scaleTerm C st m a with
     | error w => simp [scaleTerm, ha] at hs
@@ -258,45 +283,55 @@ theorem cert_fold_keeps (hF : FoldAt C st f) {z : Int}
       | ok b' =>
         simp only [scaleTerm, ha, hb] at hs
         cases hs
-        rw [evalInt_sub (cert_fold_keeps hF hz a a' x ha hx)
-          (cert_fold_keeps hF hz b b' y hb hy), Int.mul_sub]
-  | .mul a b, e', v, hs, hv => by
+        rw [evalInt_sub (cert_fold_keeps hz a a' x (fun t ht => hF t (.inl ht)) ha hx)
+          (cert_fold_keeps hz b b' y (fun t ht => hF t (.inr ht)) hb hy), Int.mul_sub]
+  | .mul a b, e', v, hF, hs, hv => by
     obtain ⟨x, y, hx, hy, rfl⟩ := cert_evalInt_mul_inv hv
     simp only [scaleTerm] at hs
     split at hs
     · cases hs
       rw [evalInt_mul (evalInt_mul hx hy) hz, Int.mul_comm (x * y) z]
-    · split at hs
-      · cases hb : scaleTerm C st m b with
+    · rename_i nc
+      split at hs
+      · rename_i ca
+        have right : FoldInputs C st f m b := fun t ht => hF t (by simpa only [FoldLeaf, if_neg nc, if_pos ca] using ht)
+        cases hb : scaleTerm C st m b with
         | error w => simp [hb] at hs
         | ok b' =>
           simp only [hb] at hs
           cases hs
-          rw [evalInt_mul hx (cert_fold_keeps hF hz b b' y hb hy), Int.mul_left_comm]
-      · split at hs
-        · cases ha : scaleTerm C st m a with
+          rw [evalInt_mul hx (cert_fold_keeps hz b b' y right hb hy), Int.mul_left_comm]
+      · rename_i na
+        split at hs
+        · rename_i cb
+          have left : FoldInputs C st f m a := fun t ht => hF t (by
+            simpa only [FoldLeaf, if_neg nc, if_neg na, if_pos cb] using ht)
+          cases ha : scaleTerm C st m a with
           | error w => simp [ha] at hs
           | ok a' =>
             simp only [ha] at hs
             cases hs
-            rw [evalInt_mul (cert_fold_keeps hF hz a a' x ha hx) hy, Int.mul_assoc]
-        · exact cert_foldOrFail hF hs hz (evalInt_mul hx hy)
-  | .lit b s k, _, _, hs, hv => cert_scale_leaf hF hs hz hv
-  | .flt b p, _, _, hs, hv => cert_scale_leaf hF hs hz hv
-  | .name x, _, _, hs, hv => cert_scale_leaf hF hs hz hv
-  | .entry t, _, _, hs, hv => cert_scale_leaf hF hs hz hv
-  | .field t fl, _, _, hs, hv => cert_scale_leaf hF hs hz hv
-  | .payload t vr fl, _, _, hs, hv => cert_scale_leaf hF hs hz hv
-  | .deref t, _, _, hs, hv => cert_scale_leaf hF hs hz hv
-  | .index t i, _, _, hs, hv => cert_scale_leaf hF hs hz hv
-  | .measure t k, _, _, hs, hv => cert_scale_leaf hF hs hz hv
-  | .row r tys args, _, _, hs, hv => cert_scale_leaf hF hs hz hv
+            rw [evalInt_mul (cert_fold_keeps hz a a' x left ha hx) hy, Int.mul_assoc]
+        · rename_i nb
+          have leaf : FoldLeaf σ (.mul a b) (.mul a b) := by
+            simp only [FoldLeaf, if_neg nc, if_neg na, if_neg nb]
+          exact cert_foldOrFail (hF _ leaf) hs hz (evalInt_mul hx hy)
+  | .lit b s k, _, _, hF, hs, hv => cert_scale_leaf (fun nc => hF _ ⟨rfl, nc⟩) hs hz hv
+  | .flt b p, _, _, hF, hs, hv => cert_scale_leaf (fun nc => hF _ ⟨rfl, nc⟩) hs hz hv
+  | .name x, _, _, hF, hs, hv => cert_scale_leaf (fun nc => hF _ ⟨rfl, nc⟩) hs hz hv
+  | .entry t, _, _, hF, hs, hv => cert_scale_leaf (fun nc => hF _ ⟨rfl, nc⟩) hs hz hv
+  | .field t fl, _, _, hF, hs, hv => cert_scale_leaf (fun nc => hF _ ⟨rfl, nc⟩) hs hz hv
+  | .payload t vr fl, _, _, hF, hs, hv => cert_scale_leaf (fun nc => hF _ ⟨rfl, nc⟩) hs hz hv
+  | .deref t, _, _, hF, hs, hv => cert_scale_leaf (fun nc => hF _ ⟨rfl, nc⟩) hs hz hv
+  | .index t i, _, _, hF, hs, hv => cert_scale_leaf (fun nc => hF _ ⟨rfl, nc⟩) hs hz hv
+  | .measure t k, _, _, hF, hs, hv => cert_scale_leaf (fun nc => hF _ ⟨rfl, nc⟩) hs hz hv
+  | .row r tys args, _, _, hF, hs, hv => cert_scale_leaf (fun nc => hF _ ⟨rfl, nc⟩) hs hz hv
 
 end Fold
 
 theorem foldKeepsMeaning : FoldKeepsMeaning := by
   intro σ D C st f m e e' z v hF hM hs hz hv
-  exact cert_fold_keeps (hF st f hM) hz e e' v hs hv
+  exact cert_fold_keeps hz e e' v ((hF st f hM).inputs m e) hs hv
 
 /-! ## StepsHoldInEnteringState -/
 
@@ -452,7 +487,7 @@ def ScaleInputs (sc : Scope σ) (f : RelFrame σ) (s : FormedStep) (m : String) 
 holds where its comparison does. -/
 theorem cert_scaled_holds {C : CertSetting σ D} {sc : Scope σ} {st : D.State}
     {steps : List ProofUse} {formed : List FormedStep} {s : FormedStep} {m : String} {e e' : Term}
-    {k : CmpForm} (hF : FoldAt C st f) (hV : ScaleInputs sc f s m)
+    {k : CmpForm} (hF : FoldInputs C st f m e) (hV : ScaleInputs sc f s m)
     (hform : formSteps C sc steps = .ok formed) (hs : s ∈ formed) (hsc : s.scaled = some (m, e, k))
     (hheld : Holds σ f s.derived) (hse : scaleTerm C st m e = .ok e') :
     Holds σ f (.rel (.cmp k.cmp e' (.lit 64 true 0))) := by
@@ -485,7 +520,7 @@ theorem cert_scaled_holds {C : CertSetting σ D} {sc : Scope σ} {st : D.State}
         (cert_unfolded_scaled hne)
       have hmw : evalInt σ f (.mul (.name m) (Cmp.written op a b).1) = some (z * w) := evalInt_mul hz hw
       have hev := (holds_cmp_ints hmw evalInt_lit).1 hs1
-      have he' : evalInt σ f e' = some (z * w) := cert_fold_keeps hF hz _ _ w hse hw
+      have he' : evalInt σ f e' = some (z * w) := cert_fold_keeps hz _ _ w hF hse hw
       exact (holds_cmp_ints he' evalInt_lit).2 hev
 
 end Steps
@@ -496,7 +531,7 @@ structure CertStepAt {σ : RelSetting} {D : Derivation σ} (C : CertSetting σ D
   held : ∀ fact vals r, s.named = some (fact, vals) → C.held st fact vals = some r → Holds σ f r
   derived : s.heldInstance C st = none →
     D.derives st (.holds .localInvariant 0 s.derived none) = true → Holds σ f s.derived
-  scaled : ∀ m e k, s.scaled = some (m, e, k) → FoldAt C st f ∧ ScaleInputs sc f s m
+  scaled : ∀ m e k, s.scaled = some (m, e, k) → FoldInputs C st f m e ∧ ScaleInputs sc f s m
 
 /-- Formation covers all steps. Only the active ones reach derivation. -/
 theorem cert_steps_of_subset {σ : RelSetting} {D : Derivation σ} (C : CertSetting σ D)
@@ -551,9 +586,9 @@ theorem stepsHoldInEnteringState : StepsHoldInEnteringState := by
   intro s _
   refine ⟨fun fact vals q _ => hH st f fact vals q hM, ?_, ?_⟩
   · exact fun _ hd => hB st (.holds .localInvariant 0 s.derived none) f rfl hd hM
-  · intro m _ _ _
+  · intro m e _ _
     obtain ⟨mul, integer⟩ := hV st f hM
-    exact ⟨hF st f hM, mul m, fun _ _ _ _ t _ => integer t⟩
+    exact ⟨(hF st f hM).inputs m e, mul m, fun _ _ _ _ t _ => integer t⟩
 
 /-! ## CertifiedTargetHolds -/
 

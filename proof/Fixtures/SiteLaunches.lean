@@ -171,18 +171,14 @@ theorem starts : MemberStarts code env atLaunch (frameOf atLaunch) 1 second star
     obtain ⟨⟨⟨rfl, new⟩, taken⟩, index⟩ := ok
     exact ⟨key, mem, new, taken, index⟩
 
-/-- The view's `a[k]` stands, for the second iteration, for the element that
-iteration writes when it reaches the statement: the array's last. -/
-theorem second_element : launchDenotes reading atLaunch (frameOf atLaunch) 1 element (slot 2) ∧
-    written = [slot 2] := by
+example : ¬ NoneTaken started := by
+  obtain ⟨_, _, _, taken⟩ := starts.entryAt launching.1
+  exact taken
+
+private theorem second_value : SiteValue code env atLaunch (frameOf atLaunch) 1 element two := by
   obtain ⟨L, trace⟩ := alone_seen (initial := (ledgerAt code env atLaunch).step code.code.base.params
     code.code.base.source atLaunch (.strand (frameOf atLaunch).act.1) started) toWrite _ _ _ .start
-  refine ⟨⟨?_, element.loc, two, rfl, ⟨?_, second, started, writing.1, writing.2, starts, L, trace, ?_, ?_⟩,
-    ⟨by decide +kernel, by decide +kernel⟩, ?_⟩, by decide +kernel⟩
-  · have listed : (((reading.views (frameOf atLaunch).point).member 1).accesses.any (·.place == some element)) = true := by
-      decide +kernel
-    obtain ⟨u, mem, same⟩ := List.any_eq_true.mp listed
-    exact ⟨u, mem, beq_iff_eq.mp same⟩
+  refine ⟨?_, second, started, writing.1, writing.2, starts, L, trace, ?_, ?_⟩
   · intro i o at_ given
     have read : element.offsets.all element.localOffset = true := by decide +kernel
     have own := List.all_eq_true.mp read o (List.mem_of_getElem? at_)
@@ -196,6 +192,23 @@ theorem second_element : launchDenotes reading atLaunch (frameOf atLaunch) 1 ele
     have read : element.offsets.all SiteOffset.isRead = true := by decide +kernel
     rw [memberOffset, ite_eq_left (List.all_eq_true.mp read o (List.mem_of_getElem? at_))]
     decide +kernel
+
+example : ∃ y u, offsetAt y element.fn u (.value (binderName "k" [1, 0, 0]) [1, 0, 1]) = some 2 := by
+  obtain ⟨a, values⟩ := SoloOffset.actual second_value
+  have hit : element.offsets[0]? = some (.value (binderName "k" [1, 0, 0]) [1, 0, 1]) := rfl
+  obtain ⟨u, _, _, _, read, _⟩ := a.origin hit rfl (values 0 _ hit)
+  exact ⟨a.strand, u, read⟩
+
+/-- The view's `a[k]` stands, for the second iteration, for the element that
+iteration writes when it reaches the statement: the array's last. -/
+theorem second_element : launchDenotes reading atLaunch (frameOf atLaunch) 1 element (slot 2) ∧
+    written = [slot 2] := by
+  refine ⟨⟨?_, element.loc, two, rfl, second_value,
+    ⟨by decide +kernel, by decide +kernel⟩, ?_⟩, by decide +kernel⟩
+  · have listed : (((reading.views (frameOf atLaunch).point).member 1).accesses.any (·.place == some element)) = true := by
+      decide +kernel
+    obtain ⟨u, mem, same⟩ := List.any_eq_true.mp listed
+    exact ⟨u, mem, beq_iff_eq.mp same⟩
   · have selected : ((element.loc.duringCall.select (reading.cells (frameOf atLaunch).point) two
         (reading.store atLaunch (frameOf atLaunch)) (frameOf atLaunch).act
         (reading.targets atLaunch (frameOf atLaunch))).any fun sel =>

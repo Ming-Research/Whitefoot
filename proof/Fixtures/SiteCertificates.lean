@@ -912,8 +912,8 @@ def rowCode : SiteCode :=
   siteCodeOf { source := fill row ("let o = words * i;" :: guarded "o"), params := secondCaseParams }
 
 /-- What the judges separate at the certified loop's launch is apart, whatever
-the entry receives, given that the derivation's answers are true (#2088, at the
-states #1881 describes), that what the row keeps apart is apart (#1967) and that
+the entry receives, given that the derivation's answers are true (#2088, in the
+merged states at the accesses), that what the row keeps apart is apart (#1967) and that
 the references are well formed (#814). -/
 theorem rowSites_separate (env : Env) (start : EntryStart) (received : start.Formed)
     (answers : SiteAnswersHold ⟨rowCode, start, received⟩ env)
