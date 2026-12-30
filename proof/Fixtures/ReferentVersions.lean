@@ -526,12 +526,18 @@ private def removalReads (p : SuppliedCallStates.Prog) : List String := Id.run d
 
 open Kernel.ObligationProblem in
 private def lengthProblem {σ : StateSetting} (st : State σ) (root : String)
-    (goal : Stated) : Option (Bool × Nat × Nat) := do
+    (goal : Stated) (prepare : Bool := false) : Option (Bool × Nat × Nat) := do
   let us := goal.readUses
   let (t, m) := st.valuesFor (us.map (·.root)) (entryVersion st) (some us)
   let g ← goal.checkedValues σ m []
   let typed := mappedTyped st t m us
-  let made := mappedMade m us
+  let (t, bs) := if prepare then ContractMeasures.prepare t m (entryVersion st) us else (t, [])
+  let g := match g with
+    | .rel r => Stated.rel (ContractMeasures.relation bs r)
+    | other => other
+  let made := mappedMade m us ++ bs.filterMap fun b => match b.base with
+    | .name _ => some b.checked
+    | _ => none
   let p ← problemOf t typed [] true g [] made
   let E := envOf t typed made t.facts [] true g
   let ver ← st.rootVer root
@@ -545,7 +551,7 @@ private def lengthProblem {σ : StateSetting} (st : State σ) (root : String)
 
 /-- A forwarded first read must use the length already named by the
 requirement. Compare the actual problem with the direct read in that view. -/
-private def takeProblems (p : SuppliedCallStates.Prog) : Option ((Bool × Nat × Nat) × (Bool × Nat × Nat)) := do
+private def takeProblems (p : SuppliedCallStates.Prog) (prepare : Bool := false) : Option ((Bool × Nat × Nat) × (Bool × Nat × Nat)) := do
   let l ← p.linked
   let c := p.sym l
   let (pt, before, info) ← c.owedCalls.find? fun (pt, _, info) => pt.fn == "f" && info.callee == "take_back#0"
@@ -554,13 +560,20 @@ private def takeProblems (p : SuppliedCallStates.Prog) : Option ((Bool × Nat ×
   let (view, args) := callArgView st info
   let [.holds _ _ direct _] := info.owed [.name d.parameter] | none
   let [.holds _ _ forwarded _] := info.owed args | none
-  return (← lengthProblem view root direct, ← lengthProblem view root forwarded)
+  return (← lengthProblem view root direct, ← lengthProblem view root forwarded prepare)
 
 #eval show IO Unit from do
   for p in [takingWhole, takingStates] do
     let some (direct, forwarded) := takeProblems p | throw (IO.userError s!"{p.what}: no length problem")
     IO.println s!"{p.what}: direct {repr direct}, forwarded {repr forwarded}"
     unless direct.1 && direct == forwarded do throw (IO.userError s!"{p.what}: length problem changed")
+
+-- Compare the prepared point independently of the production derivation.
+#eval show IO Unit from do
+  for p in [takingWhole, takingStates] do
+    let some (direct, checked) := takeProblems p true | throw (IO.userError s!"{p.what}: missing prepared point")
+    unless direct.1 && direct == checked do
+      throw (IO.userError s!"{p.what}: prepared point {repr checked} differs from direct {repr direct}")
 
 open Kernel.ObligationProblem in
 private def readKeys {σ : StateSetting} (E : Env σ) : List String :=
@@ -672,6 +685,23 @@ private def mappedTake (p : SuppliedCallStates.Prog) : Option Bool := do
 #eval show IO Unit from do
   unless mappedTake takingStates == some true do
     throw (IO.userError "repeated mapped take did not keep its two checked measures")
+
+-- A deliberately mismatched batch still has both moments, but the named
+-- observations now supply the opposite legs. Neither may be reused.
+#eval show IO Unit from do
+  let p := takingStates
+  let some l := p.linked | throw (IO.userError "missing linked take")
+  let c := p.sym l
+  let some (pt, acts, info) := c.owedCalls.find? fun (pt, _, info) =>
+      pt.fn == "f" && info.callee == "take_back#0" | throw (IO.userError "missing take call")
+  let some start := Kernel.stateAt c p.derives pt | throw (IO.userError "missing call state")
+  let before := start.applyAll acts
+  let (st, m) := callReadMap p.setting before info
+  let [(body, none)] := info.returnClauses | throw (IO.userError "missing return clause")
+  let swapped := { m with inputs := m.inputs.map fun i => { i with atEntry := !i.atEntry } }
+  let (t, bs) := ContractMeasures.prepare st swapped before.rootVer body.readUses
+  unless m.inputs.length == 2 && bs.isEmpty && t.nodes.length == st.nodes.length do
+    throw (IO.userError "a different input at the same moment authorized a checked measure")
 
 -- Inspect the stored clause from the production continuation independently
 -- of the hand-selected map in the two controls.

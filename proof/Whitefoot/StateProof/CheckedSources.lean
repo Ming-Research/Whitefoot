@@ -154,3 +154,96 @@ theorem Chosen.agrees (laws : StateLaws σ) {st s t : State σ} {v : SValuation}
     exact (held_number later actualPart entry now history b.label).trans (number.symm.trans original)
 
 end Kernel.ContractMeasures
+
+namespace Kernel.ContractMeasures
+
+open StateProof StateProof.Growing
+
+variable {σ : StateSetting} {t : State σ} {v : SValuation}
+  {f g : RelFrame σ.toRelSetting} {m : ReadMap} {u : ReadUse} {time : Bool} {actual : String}
+
+/-- A batch supplies the observation itself or the input inside a
+single-target guard. An alternative with its own guard reads its own
+batch slot. The time and root alone do not identify that slot. -/
+inductive InputAt (t : State σ) (actual input : String) : Prop where
+  | own (ty : σ.Ty) (same : actual = input)
+      (node : ⟨actual, .val .own, ty⟩ ∈ t.nodes)
+  | alternatives (ty : σ.Ty) (ts : List RefTarget) (same : actual = input)
+      (node : ⟨actual, .val (.guarded ts none), ty⟩ ∈ t.nodes)
+  | guarded (ty src : σ.Ty) (ts : List RefTarget)
+      (node : ⟨actual, .val (.guarded ts (some input)), ty⟩ ∈ t.nodes)
+      (source : ⟨input, .val .own, src⟩ ∈ t.nodes)
+
+theorem InputAt.supplied {input : String} {h : Held}
+    (origin : InputAt t actual input) (well : t.WellFormed = true)
+    (content : contentIn (evalAll σ v t) actual = some h) :
+    v.own input = some h := by
+  cases origin with
+  | own ty same node =>
+    subst input
+    exact val_content well node rfl content
+  | alternatives ty ts same node =>
+    subst input
+    have got := val_content well node rfl content
+    simp only [nodeContent] at got
+    split at got
+    · exact got
+    · contradiction
+  | guarded ty src ts node source =>
+    have got := val_content well node rfl content
+    simp only [nodeContent] at got
+    split at got
+    · exact val_content well source rfl got
+    · contradiction
+
+theorem supplied_actual (well : t.WellFormed = true)
+    (timeOf : u.selection = some time) (mapped : u.mapped m = some actual)
+    (length : m.length u.root = none) (available : u.available σ f)
+    (agrees : u.Agrees σ m f g) (content : MappedContent σ t v g actual)
+    (slot : ∃ input, (⟨input, u.root, time⟩ : ReadInput) ∈ m.inputs ∧ InputAt t actual input)
+    (supply : ∀ i ∈ m.inputs, v.own i.name = i.content σ f) :
+    ∃ e q ks W ty, f.lookup u.root = some e ∧ e.held = .ref q ks ∧ σ.referent e.ty = some ty ∧
+      ownedAt (if time then f.entry else f.now) q = some W ∧
+      Holds1 t v actual W ty ∧ σ.typed W ty = true := by
+  obtain ⟨input, mem, origin⟩ := slot
+  obtain ⟨e, ty, W, lookup, valid, referent, stored, fits, _⟩ := available_selection timeOf available
+  obtain ⟨other, root, decl, held⟩ := content
+  have supplied := origin.supplied well held
+  have installed := supply ⟨input, u.root, time⟩ mem
+  have equal : other.held = .owned W := by
+    have got : (⟨input, u.root, time⟩ : ReadInput).content σ f = some (.owned W) := by
+      simp [ReadInput.content, lookup, valid, referent, stored]
+    exact Option.some.inj (supplied.symm.trans (installed.trans got))
+  unfold ReadUse.Agrees at agrees
+  rw [timeOf, mapped] at agrees
+  obtain ⟨e', ty', other', h1, _, h2, h3, selection⟩ := agrees
+  rw [lookup] at h1
+  cases h1
+  rw [referent] at h2
+  cases h2
+  rw [root] at h3
+  cases h3
+  unfold ReadUse.selectionAgrees at selection
+  cases shape : e.held with
+  | owned _ => rw [shape] at fits; cases fits
+  | range _ _ _ =>
+    rw [shape] at selection
+    have yes := selection.2.2.2.1
+    rw [length] at yes
+    cases yes
+  | ref q ks =>
+    rw [shape] at stored fits selection
+    rw [equal] at held
+    have val : t.isVal actual = true := by
+      cases origin with
+      | own _ _ node | alternatives _ _ _ node | guarded _ _ _ node _ =>
+        exact isVal_of_node (wf_parts well).1 node rfl
+    obtain ⟨n, hn, name, sv, kind⟩ := isVal_mem val
+    have typeOf := tyOf_of_mem (wf_parts well).1 hn
+    rw [name, decl, selection.2.1] at typeOf
+    refine ⟨e, q, ks, W, ty, lookup, shape, referent, stored,
+      ⟨⟨n, hn, name, (Option.some.inj typeOf).symm, sv, kind⟩, held⟩, ?_⟩
+    unfold typedHeld at fits
+    exact (Bool.and_eq_true_iff.1 fits).2
+
+end Kernel.ContractMeasures
