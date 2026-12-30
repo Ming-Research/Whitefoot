@@ -1,3 +1,4 @@
+import Whitefoot.ConcurrencyProof.ReplaySteps
 import Whitefoot.OwnProofs.CaptureOther
 import Whitefoot.OwnProofs.StepSharesOwed
 
@@ -235,5 +236,77 @@ theorem Landing.delivery {o : ObjId} {d : Place} {tail : List Pending}
   have both := Paths.account (R := R) (m := m) (old := v) result free (before.tail (s := .strand s) step)
     found mem site code state account.operands (.inl rfl)
   exact ⟨both.1, both.2, fun _ _ => rfl, .kept⟩
+
+omit [PointReading P] in
+/-- A pending step updates a strand record in place. In particular it
+cannot add a strand, even when the last drop completes this one. -/
+private theorem pending_record {c : C} {env : Env}
+    (step : stepBy c env m s = some n) (look : m.strand? s = some st) (due : st.pending ≠ []) :
+    ∃ x : Strand P, x.id = s ∧ x.frames = st.frames ∧ n.strands = Strands.setL m.strands x := by
+  obtain ⟨u, e, taken, eq⟩ := ConsumeKeeps.stepBy_commit step
+  obtain ⟨live, ⟨y, found, busy⟩, room⟩ := stepStrand_next_shape taken
+  have equal := Option.some.inj (found.symm.trans look)
+  subst st
+  cases hp : y.pending with
+  | nil => exact (due hp).elim
+  | cons head tail =>
+    rw [stepStrand_pending live found busy room hp] at taken
+    rw [eq]
+    have id := ExitOthers.strand_id found
+    rcases ReplaySteps.pending_strands taken with ⟨_, _, _, strands⟩ | ⟨_, _, strands⟩
+    all_goals
+      refine ⟨_, ?_, ?_, strands⟩
+      · exact id
+      · rfl
+
+/-- All activations on a cleanup turn, including one about to read a
+row at the same program point. Only source arrival evidence is used. -/
+theorem pending_landings {past future : ActId → List (Nat × Nat)} {old : ActId → Valuation}
+    {origins : ActId → Holder Ty → Loc Ty → Prop}
+    (accounts : ∀ act, Account R.toRealized m act (origins act) (past act) (old act))
+    (free : R.toRealized.MemberFree) (before : Reaches R.code R.env (Machine.start R.code) m)
+    (reach : R.Reached m) (start : R.Arrival m) (live : m.ended = none)
+    (step : stepBy R.code R.env m s = some n) (goes : R.Goes m (.strand s) n)
+    (look : m.strand? s = some st) (due : st.pending ≠ [])
+    (shape : ∀ (fn : Nat) (b : Body Ty), R.prog[fn]? = some b → CaptureFresh.sourceShape b = true)
+    (same : ∀ act i z w, (i, z) ∈ future act → (i, w) ∈ future act → z = w)
+    (present : ∀ act, future act ≠ [] → ∃ t ∈ n.strands, ∃ h ∈ t.frames, h.act = act)
+    (reading : ∀ t ∈ n.strands, ∀ h ∈ t.frames, future h.act ≠ [] →
+      (∃ rest, t.frames = h :: rest) ∧ t.mode = .run ∧
+      ∀ fn j b, R.nodeOf h.point = some (fn, j) → R.prog[fn]? = some b →
+        ∀ i z, (i, z) ∈ future h.act → CaptureFresh.freshAt b j i = true)
+    : ∀ act, ∃ next origin, Landing R.toRealized m n (.strand s) act (old act)
+      (origins act) (future act) next origin := by
+  obtain ⟨x, id, frames, strands⟩ := pending_record step look due
+  have after := before.tail (s := .strand s) step
+  refine turn_landings (src := .strand s) accounts free before reach start live step goes
+    shape same present reading ?_ ?_
+  · intro t found h mem
+    change n.strand? s = some t at found
+    have equal : t = x := (strand_after strands id found).elim And.right (fun h => (h.1 rfl).elim)
+    subst t
+    have kept : Landing R.toRealized m n (.strand s) h.act (old h.act) (origins h.act)
+        (past h.act) (old h.act) (origins h.act) := by
+      by_cases delivery : ∃ o p tail, st.pending = .endOfLife o (some p) :: tail
+      · obtain ⟨o, p, tail, hp⟩ := delivery
+        exact Landing.delivery (R := R) (accounts _) free before reach start live step look found hp mem
+      exact Landing.pending (R := R) (accounts _) free before reach start live step look found due
+        (fun o p tail hp => delivery ⟨o, p, tail, hp⟩) mem
+    by_cases empty : future h.act = []
+    · rw [empty]
+      exact ⟨_, _, ⟨by simp, kept.account.paths⟩, kept.update, kept.waiting, kept.history⟩
+    obtain ⟨⟨rest, stack⟩, run, fresh⟩ := reading _ (List.mem_of_find?_eq_some found) h mem empty
+    have was : h ∈ st.frames := frames ▸ mem
+    obtain ⟨fn, j, b, a, _, point, body, state, _⟩ := start.agreed.share live s st look h was
+    obtain ⟨next, land⟩ := Landing.resume (R := R) kept free after found stack run point body state
+      (shape fn b body) (fresh fn j b point body) (same h.act)
+    exact ⟨next, _, land⟩
+  · intro t ht missing
+    have now := strand?_of_nodup (strandIds_nodup after) ht
+    rcases strand_after strands id now with ⟨eq, _⟩ | ⟨_, prior⟩
+    · rw [eq, look] at missing
+      contradiction
+    · rw [prior] at missing
+      contradiction
 
 end Kernel.CaptureArrival
