@@ -77,7 +77,7 @@ theorem held_open (running : m.ended = none) :
     simp only [running]
     cases m.endedByHost <;> rfl
   rw [same, StrandCount.held_eq { m with endedByHost := false } rfl o]
-  simp [running, HandleCount.heldCount]
+  simp [running]
 
 section
 variable [Code C P] {c : C} {env : Env} {src : StepSource}
