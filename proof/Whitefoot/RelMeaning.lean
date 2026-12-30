@@ -49,6 +49,30 @@ variable {σ : RelSetting}
 def lookup (f : RelFrame σ) (x : String) : Option (RootEntry σ) :=
   f.roots.find? (·.name == x)
 
+/-- The count of a retained argument [REF-4, EFF-5]. A keyed selection
+also stores an ordered list, but its length depends on its KeySet [PRE-1].
+The two versions of the argument agree on its count [MSR-3]. -/
+def retainedLength (f : RelFrame σ) (x : String) : Option Int := do
+  guard (List.lookup x f.bound).isNone
+  let e ← f.lookup x
+  let _ ← σ.referent e.ty
+  let .range b es _ := e.held | none
+  guard (!b.keyed)
+  return Int.ofNat es.length
+
+theorem retainedLength_of_range {f : RelFrame σ} {x : String} {e : RootEntry σ}
+    {ty : σ.Ty} {b : RunBase} {es ks : List Place}
+    (free : List.lookup x f.bound = none) (found : f.lookup x = some e)
+    (ref : σ.referent e.ty = some ty) (held : e.held = .range b es ks) (ordinary : b.keyed = false) :
+    f.retainedLength x = some (Int.ofNat es.length) := by
+  unfold retainedLength
+  rw [free, found]
+  simp [ref, held, ordinary]
+
+theorem retainedLength_stores (f : RelFrame σ) (x : String) (before after : Store) (trace : σ.History) :
+    ({ f with entry := before, now := after, history := trace } : RelFrame σ).retainedLength x =
+      f.retainedLength x := rfl
+
 /-- The frame with a range clause's bound variable taking a value. -/
 def bind (f : RelFrame σ) (x : String) (z : Int) : RelFrame σ :=
   { f with bound := (x, z) :: f.bound }

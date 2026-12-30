@@ -75,10 +75,16 @@ def observe : Except String Seen := do
   unless (ExitOccurrence.ofList owed).map (·.lengthPrefix) == [some ("r", false), none, none] do
     throw "missing standalone prefix or unexpected exit obligations"
   let empty := { last.store with roots := [] }
+  let lost := { frame with roots := frame.roots.filter (·.name != "r") }
+  let keyed := { frame with roots := frame.roots.map fun e =>
+    if e.name == "r" then { e with held := .range p.keyedBase es [p] } else e }
+  unless frame.retainedLength "r" == some 2 && (frame.bind "r" 7).retainedLength "r" == none &&
+      (lost.retainedLength "r").isNone && (keyed.retainedLength "r").isNone do
+    throw "the retained argument must be an unshadowed ordinary range"
   return {
     count := evalInt σ.toRelSetting frame len
     emptyStore := evalInt σ.toRelSetting { frame with entry := empty, now := empty } len
-    missing := evalInt σ.toRelSetting { frame with roots := frame.roots.filter (·.name != "r") } len
+    missing := evalInt σ.toRelSetting lost len
     reads := owed.map (exitReads σ c frame)
     holds := owed.map fun o => match o with
       | .defined _ _ t => t.definedIn σ.toRelSetting frame
