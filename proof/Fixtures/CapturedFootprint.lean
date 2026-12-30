@@ -7,6 +7,8 @@ namespace CapturedFootprint
 
 open Kernel Probe.Calls
 
+local instance : DecidableEq Ty := Ty.decEq
+
 def boundary (ty : Ty) : Boundary Ty Clause :=
   { params := [l3Param "r" ty .rangeRef, l3Param "owner" arrayU8x4]
     results := [], row := [ent .writes "owner" []], waits := false, requires := []
