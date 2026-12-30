@@ -43,7 +43,7 @@ theorem ContextPremises.faithful (h : ContextPremises w src env start received) 
     have D : CallProof.RedirectInputs (R.started src start received) env (R.judges src) (w.launchReading src) :=
       ⟨fits, waits, copies, choice, h.launchCells⟩
     have covered := D.covered_of_local (prog := R.functions src) (r := w.realization src)
-      h.places h.counted tails (siteCode_startArgsAreValues (R.code src))
+      h.places h.counted tails (siteCode_startArgsAreValues (R.code src)) h.facts h.own7
       (fun m f launch => (h.facts m f launch).grounds (h.apart m f launch)
         (own7_at_launch (c := R.started src start received) (r := w.launchReading src) h.own7 m f launch))
       h.spared h.members

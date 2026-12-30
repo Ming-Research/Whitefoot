@@ -231,6 +231,9 @@ theorem apply_call (I : MemberInputs c env r c.code.judges (siteReading c env) m
     (R : RowPremises prog c r env ms p) {before last} (cut : TraceCut (ms p) before last)
     (end_ : MemberEndpoint c env c.code.judges (siteReading c env) (ms p))
     (tails : FirstFrameTailsIn c (viewsAt c c.code.launchView (ms p)) env (ms p))
+    (facts : LaunchFactsHold c env c.code.judges (siteReading c env))
+    (own7 : SeparatesAsOwn7 c.code c.code.judges (siteReading c env))
+    (M : MixedInputs prog c env r c.code.judges (siteReading c env) ms p)
     (inputs : CallLocal prog c env r (siteReading c env) ms p)
     (lt : t < p) (made : MadeAt ms t n s x a) (named : ¬ OwnRelease (ms t) s a)
     (history : EarlierWrites prog c r env ms p t n (Layers c env (siteReading c env) ms p))
@@ -247,7 +250,7 @@ theorem apply_call (I : MemberInputs c env r c.code.judges (siteReading c env) m
   rw [beq_iff_eq.mpr actor, Bool.and_true] at checked
   simp only [checkedWrite, Bool.and_eq_true, Bool.not_eq_true'] at probe
   have mutable := probe.1.1.2
-  have call := I.mutable_step R cut end_ tails lt made named history mutable inputs
+  have call := I.mutable_step R cut end_ tails (I.mixed R cut end_ facts own7 M) lt made named history mutable inputs
   have other : LayerStepAt false prog c env r (siteReading c env) ms p t n s x a := by
     intro i z f entries cells pc v l M _ _ under _ _ _ _
     have listed := write_of_check R.run M (event_at R.run recorded M under ok).2

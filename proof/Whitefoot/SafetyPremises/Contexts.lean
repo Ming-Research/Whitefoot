@@ -91,7 +91,7 @@ structure ContextPremises : Prop where
       CallProof.MemberEndpoint (R.started src start received) env (R.judges src) (w.launchReading src) (ms p) →
       ∀ before last, CallProof.TraceCut (ms p) before last →
         CallProof.MemberLocals (R.functions src) (R.started src start received) env
-          (w.realization src) (w.launchReading src) ms p
+          (w.realization src) (R.judges src) (w.launchReading src) ms p
   places : RowsNameTheirPlaces (P := SourcePt) (R.started src start received) env
   tellsWaits : ViewsTellWaits (R.code src) (R.views src)
   callsWait : CallsDeclareWaits (R.code src).base.params (R.code src).base.source = true
