@@ -206,6 +206,64 @@ private theorem finalLog {left : Bool} {events : List RowEvent}
     cases List.mem_singleton.mp saved
     exact apart
 
+/-- The operand of this expression, the old value's physical source,
+and the stores on either side of saving the displaced value. -/
+structure Delivery (r : StrandReach) (s t : Store) (es : List RowEvent)
+    (left : Bool) (eval : List Owned → Except String Owned) (E : Row Held)
+    (old q temp : Place) (u d : Owned) (op : Owned → Owned → Owned) (T : Owned → Prop)
+    (mid saved : Store) (events : List RowEvent) : Prop where
+  operand : execRow r E s [] = .ok mid events (.goto (.owned d))
+  operandType : T d
+  result : eval (pairOf left u d) = .ok (op u d)
+  resultType : T (op u d)
+  source : s.get? old = some (.owned u)
+  current : mid.get? q = some (.owned u)
+  save : mid.put temp (some (.owned u)) = some saved
+  unchanged : saved.get? q = some (.owned u)
+  put : saved.put q (some (.owned (op u d))) = some t
+  log : es = ((operandEvents left old events ++ [accessAt .read q]) ++
+    [accessAt .write temp]) ++ [accessAt .write q]
+  finalWrite : FinalWrite q es
+  displacedValue : t.get? temp = some (.owned u)
+
+section
+variable {left : Bool} {eval : List Owned → Except String Owned} {E : Row Held}
+  {old : Place} {d : Owned} {op : Owned → Owned → Owned}
+  {mid saved : Store} {events : List RowEvent}
+
+/-- An alternative operand must come from the same execution of the
+source expression. No cancellation property of the operation is used. -/
+theorem operandUnique {d' : Owned} {mid' : Store} {events' : List RowEvent}
+    (actual : execRow r E s [] = .ok mid events (.goto (.owned d)))
+    (other : execRow r E s [] = .ok mid' events' (.goto (.owned d'))) :
+    d = d' ∧ mid = mid' ∧ events = events' := by
+  obtain ⟨stores, records, control⟩ := RowResult.ok.inj (actual.symm.trans other)
+  cases control
+  exact ⟨rfl, stores, records⟩
+
+theorem Delivery.atEdit {row : Row P} {i : Nat} {w : Option Held}
+    (h : Delivery r s t es left eval E old q temp u d op T mid saved events)
+    (edit : CellWriteValues.At r row s t es ctl i q w) :
+    i = ((operandEvents left old events ++ [accessAt .read q]) ++ [accessAt .write temp]).length ∧
+    w = some (.owned (op u d)) ∧ T (op u d) := by
+  refine ⟨?_, (h.finalWrite.installed edit).trans (StateProof.get?_put_self h.put), h.resultType⟩
+  obtain ⟨prior, log, quiet⟩ := h.finalWrite
+  obtain ⟨a, v, seen, place, writes, _⟩ := edit.record
+  have lt := (List.getElem?_eq_some_iff.mp seen).1
+  have lower : prior.length ≤ i := by
+    apply Nat.le_of_not_gt
+    intro early
+    rw [log, List.getElem?_append_left early] at seen
+    have off := quiet a (List.mem_filterMap.mpr ⟨_, List.mem_of_getElem? seen, rfl⟩) writes
+    rw [place, Place.overlaps, ov_covers_refl] at off
+    cases off
+  have size := congrArg List.length (log.symm.trans h.log)
+  rw [log, List.length_append, List.length_singleton] at lt
+  simp only [List.length_append, List.length_singleton] at size ⊢
+  omega
+
+end
+
 /-- Includes the case where a temporary supplies the old value. In that
 case the source proof must show it still holds the current value. -/
 theorem accumulate {old : Place} {left : Bool} {eval : List Owned → Except String Owned}
@@ -218,21 +276,21 @@ theorem accumulate {old : Place} {left : Bool} {eval : List Owned → Except Str
       ∀ a ∈ RowEvent.accesses events, a.place.overlaps (old.redirectBy r.redirect) = false ∧
         a.place.overlaps q = false)
     (run : execRow r (accRow left eval old E (displace hold p temp finish)) s [] = .ok t es ctl) :
-    FinalWrite q es ∧ ctl = finish ∧ ∃ d mid events, T d ∧
-      execRow r E s [] = .ok mid events (.goto (.owned d)) ∧
-      T (op u d) ∧ t.get? q = some (.owned (op u d)) ∧
-      t.get? (temp.redirectBy r.redirect) = some (.owned u) := by
+    ctl = finish ∧ ∃ d mid beforePut events,
+      Delivery r s t es left eval E (old.redirectBy r.redirect) q (temp.redirectBy r.redirect)
+        u d op T mid beforePut events := by
   subst q
   obtain ⟨mid, events, d, operand, td, _, tail⟩ :=
     operation saved typed rule (fun _ _ _ h a ha => (free _ _ _ h a ha).1) run
   have quiet := fun a ha => (free _ _ _ operand a ha).2
   have same := row_preserves operand quiet
   have current := (same.1.2 _ (ov_covers_refl _)).symm.trans get
-  obtain ⟨_, save, _, last, eq, log⟩ := displaced owned current apart tail
+  obtain ⟨beforePut, save, unchanged, last, eq, log⟩ := displaced owned current apart tail
   have back : (p.redirectBy r.redirect).overlaps (temp.redirectBy r.redirect) = false := by
     rw [Place.overlaps, Bool.or_comm]
     exact apart
-  refine ⟨?_, eq, d, mid, events, td, operand, law.2.1 u d typed td, StateProof.get?_put_self last,
+  refine ⟨eq, d, mid, beforePut, events, operand, td, rule.value u d typed td,
+    law.2.1 u d typed td, saved, current, save, unchanged, last, log, ?_,
     (FrameStep.get?_put_apart last back).trans (StateProof.get?_put_self save)⟩
   rw [log]
   exact finalLog quiet apart
@@ -272,19 +330,21 @@ theorem memberOperation {c : SiteCode} {w : MemberAt} {pt : SourcePt} {f : Sourc
         a.place.overlaps ((w.place act (.binding act o)).redirectBy r.redirect) = false ∧
         a.place.overlaps q = false)
     (run : execRow r (Code.rowAt c pt act) s [] = .ok t es result) :
-    FinalWrite q es ∧ Transfers result ∧ ∃ d mid events, T d ∧
-      execRow r (c.operandRow pt act pi atom) s [] = .ok mid events (.goto (.owned d)) ∧
-      T (op u d) ∧ t.get? q = some (.owned (op u d)) ∧
-      t.get? ((Place.binding act displacedName).redirectBy r.redirect) = some (.owned u) := by
+    Transfers result ∧ ∃ d mid beforePut events,
+      Delivery r s t es left (c.base.params.operation row []) (c.operandRow pt act pi atom)
+        ((w.place act (.binding act o)).redirectBy r.redirect) q
+        ((Place.binding act displacedName).redirectBy r.redirect) u d op T mid beforePut events := by
   rcases point.accumulates found binary source held local_ home with dead | ⟨_, _, _, _, _, made⟩
   · exact (dead.no run).elim
   rw [made] at run
-  obtain ⟨exact_, eq, delivery⟩ := accumulate hit get saved typed law rule (fun _ => rfl) apart free run
-  exact ⟨exact_, .inr ⟨_, _, _, eq⟩, delivery⟩
+  obtain ⟨eq, delivery⟩ := accumulate hit get saved typed law rule (fun _ => rfl) apart free run
+  exact ⟨.inr ⟨_, _, _, eq⟩, delivery⟩
 
 #print axioms FinalWrite.installed
 #print axioms FinalWrite.exact
 #print axioms FinalWrite.typedEdits
+#print axioms operandUnique
+#print axioms Delivery.atEdit
 #print axioms memberOperation
 #print axioms accumulate
 #print axioms memberMark

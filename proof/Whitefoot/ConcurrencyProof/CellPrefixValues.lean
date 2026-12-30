@@ -14,14 +14,30 @@ variable {P : Type} {r : StrandReach} {start row : Row P} {initial s final : Sto
   {acc events : List RowEvent} {ctl : Control P}
   {q : Place} {F : Family} {T : Owned → Prop} {w : Option Held}
 
-/-- The source classification must supply the actual operation and its
-successful evaluation, or identify the declared mark. -/
+/-- Only the information needed for type preservation. An existential
+operand here does not identify a source expression. Retain the stronger
+`Delivery` alongside this projection for comparison of executions. -/
 def Supplied (F : Family) (T : Owned → Prop) (old w : Option Held) : Prop :=
   match F with
   | .mark v => w = some (.owned v)
   | .op _ op => ∃ u d v left spelling, old = some (.owned u) ∧
       Combines left (tableOperation spelling []) op T ∧
       tableOperation spelling [] (pairOf left u d) = .ok v ∧ w = some (.owned v)
+
+/-- Project a source operation at its exact write index. The evaluation
+is the same one that supplied the operand, in its original order. -/
+theorem suppliedAtEdit {i : Nat} {left : Bool} {eval : List Owned → Except String Owned}
+    {E : Row Held} {old temp : Place} {u d identity : Owned} {op : Owned → Owned → Owned}
+    {mid saved : Store} {es : List RowEvent} {spelling : String}
+    (delivery : CellDelivery.Delivery r initial final events left eval E old q temp
+      u d op T mid saved es)
+    (edit : At r start initial final events ctl i q w)
+    (rule : Combines left eval op T)
+    (table : eval = tableOperation spelling []) :
+    Supplied (.op identity op) T (saved.get? q) w := by
+  subst eval
+  exact ⟨u, d, op u d, left, spelling, delivery.unchanged, rule, delivery.result,
+    (delivery.atEdit edit).2.1⟩
 
 def Classifies (r : StrandReach) (start : Row P) (initial : Store)
     (q : Place) (F : Family) (T : Owned → Prop) : Prop :=
@@ -118,6 +134,7 @@ theorem repeatedStep {C : Type} [Code C P] {c : C} {env : Env} {m n : Machine P}
   rw [store]
   exact repeatedEdits run log law mark first source
 
+#print axioms suppliedAtEdit
 #print axioms repeatedStep
 #print axioms At.typed
 #print axioms repeatedEdits
