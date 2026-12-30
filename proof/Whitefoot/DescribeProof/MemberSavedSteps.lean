@@ -54,12 +54,12 @@ private theorem resume {q : SourcePt} (mode : x.mode = .run) (tail : Clear x.fra
   unfold Strand.goto
   split
   · rename_i fr
+    rw [fr] at tail
+    exact running mode (above next tail)
+  · rename_i fr
     apply running mode
     rw [fr]
     exact empty
-  · rename_i fr
-    rw [fr] at tail
-    exact running mode (above next tail)
 
 def All (m : Machine SourcePt) := ∀ x ∈ m.strands, Carries m.store x
 
@@ -78,7 +78,8 @@ private theorem strand (accepts : sourceRejections b.code.base.params b.code.bas
     rw [hp] at h
     dsimp only at h
     rcases px with good | ⟨_, nil, _⟩
-    · exact pending ⟨good.waits, good.rest, good.running⟩ h
+    · refine pending ?_ h
+      exact ⟨good.waits, good.rest, good.running⟩
     · rw [nil] at hp
       cases hp
   | nil =>
@@ -101,7 +102,7 @@ private theorem strand (accepts : sourceRejections b.code.base.params b.code.bas
         · cases h
         · rename_i t evs ctl row
           have values := saves (b := b) accepts texts once good (here.straight st mem) row
-          have left := control h hm fr hp tail (by
+          have left := control h rfl fr rfl tail (by
             rw [Machine.noteClaims_store, Machine.emit_store]
             exact values) none_
           rw [Machine.noteClaims_strands, Machine.emit_strands] at left
@@ -162,7 +163,7 @@ theorem changed {src : StepSource} (accepts : sourceRejections b.code.base.param
     have taken : stepBy b env m s = some n := step
     obtain ⟨u, eff, raw⟩ := stepBy_next taken
     rw [ReplaySteps.commitOf taken raw] at none_ ⊢
-    exact strand accepts texts once settle reach here old none_ raw
+    exact strand (n := u) accepts texts once settle reach here old none_ raw
   | host s =>
     obtain ⟨st, k, dest, writes, next, u, _, seen, _, mode, made, rfl⟩ := Strands.stepAt_host step
     have px := old st (List.mem_of_find?_eq_some seen)

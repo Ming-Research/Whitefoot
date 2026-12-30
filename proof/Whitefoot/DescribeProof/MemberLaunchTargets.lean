@@ -109,7 +109,7 @@ theorem introduced (h : Located b.code m) (rows : RowsStayLocalIn b env last)
     (refs : Refs b env m) (reach : Reaches b env (Machine.start b) m)
     (step : stepAt b env m src = some u) (rest : Reaches b env u last)
     (good : ∀ x ∈ m.strands, ∀ g ∈ x.frames, b.code.Good g.point)
-    (saved : ∀ x ∈ m.strands, ∀ (g : Frame SourcePt) gs, x.frames = g :: gs → x.pending = [] →
+    (saved : ∀ x ∈ m.strands, ∀ (g : Frame SourcePt) gs, x.frames = g :: gs → x.mode = .run → x.pending = [] →
       b.code.siteAt g.point ≠ none → Saved m.store (homeIn g.point.inside g.act) g.point.refs)
     {d : ActId} (new : Mentions u (.binding d n)) (old : ¬ Mentions m (.binding d n)) :
     ∃ x f fs, m.strand? src.concerns = some x ∧ x.frames = f :: fs ∧ f.act = d ∧
@@ -118,11 +118,12 @@ theorem introduced (h : Located b.code m) (rows : RowsStayLocalIn b env last)
     newTarget h rows refs reach step rest new old
   have hx : x ∈ m.strands := List.mem_of_find?_eq_some found
   have valid := good x hx f (by rw [head]; exact List.mem_cons_self)
-  refine ⟨x, f, fs, found, head, rfl, ?_, ?_⟩
-  · obtain ⟨_, _, _, _, _, _, mode, _⟩ := made
-    exact mode
+  have mode : x.mode = .run := by
+    obtain ⟨_, _, _, _, _, _, run, _⟩ := made
+    exact run
+  refine ⟨x, f, fs, found, head, rfl, mode, ?_⟩
   cases site : b.code.siteAt f.point with
-  | some s => exact siteTarget head site (saved x hx f fs head clear (by simp [site])) made hp root old
+  | some s => exact siteTarget head site (saved x hx f fs head mode clear (by simp [site])) made hp root old
   | none =>
     cases role : f.point.caller with
     | none => simp [SourcePt.inside, role, homeIn]
