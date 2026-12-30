@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.MemberPieces
+import Whitefoot.ConcurrencyProof.FrameStep
 
 /-!
 # A launch in turns
@@ -201,6 +202,19 @@ theorem enter_mid {B : Machine (Point P)} {k : Nat} (live : u.ended = none) (fou
   mid_moving R sizes (h := own f) (p := entry) live found active
     ((congrArg (stack R.nodeOf) frames).trans (own_push R.nodeOf f _ here)) kept node lo hi objects
 
+/-- Installing a sibling leaves every pending input at the original
+activation, even when its target is in an earlier frame. -/
+theorem input_after_begin {Q : Type} {B : Machine Q} {a : ActId} {z : String × Held}
+    (s o : StrandId) (site i : Nat) (args : List (String × Held))
+    (fresh : a ≠ (o ++ [(B.counts o).started], 0)) (input : SeqRun.MemberInput B.store a z) :
+    SeqRun.MemberInput (beginNext s o site B i args).store a z := by
+  rcases input with direct | ⟨lookup, ref, shape⟩
+  · exact .inl direct
+  refine .inr ⟨?_, ref, shape⟩
+  rw [beginNext, FrameStep.emit_store]
+  change (bindArgs B.store (o ++ [(B.counts o).started], 0) args).root? (.binding a z.1) = _
+  rwa [(FrameStep.bindArgs_roots _ _ _).2 _ (fun _ eq => fresh (Root.binding.inj eq).1)]
+
 /-- One turn begins each member, and records its bindings. -/
 theorem begins_path {pieces : Machine (Point P) → StepSource → Machine (Point P) → Prop}
     (start : startTo u) (timed : Timed R.code R.env sizes u (.strand t.id) v) (finish : Reaches R.code R.env v last)
@@ -213,7 +227,7 @@ theorem begins_path {pieces : Machine (Point P) → StepSource → Machine (Poin
     (kept : B.strands = (view u).strands) (alive : B.ended = none) (objects : B.objects = u.objects)
     (same : (B.counts f.origin).started = (m.counts f.origin).started)
     (homes : ∀ g ∈ (inOrderMembers m f.origin site i es).2, (order last).home g.origin = t.id)
-    (passed : ∀ e ∈ es, (e.2.map Prod.fst).Nodup ∧ ∀ z ∈ e.2, ∃ y, z.2 = .ref (Place.binding f.act y))
+    (passed : ∀ e ∈ es, (e.2.map Prod.fst).Nodup ∧ ∀ z ∈ e.2, SeqRun.MemberInput B.store f.act z)
     (lo : boundary sizes t.id t.steps < k) (hi : k + es.length < boundary sizes t.id (t.steps + 1)) :
     StepPath pieces
       (B.setStrand (entering R sizes t f fs (installing R u f entry) k))
@@ -233,7 +247,7 @@ theorem begins_path {pieces : Machine (Point P) → StepSource → Machine (Poin
       refine enter_shift alive kept found active md node rfl ?_
       rw [← begun]
       obtain ⟨names, refs⟩ := passed (pt, args) List.mem_cons_self
-      refine .begins (.own pt) site i args names (fun z hz => .inl (refs z hz)) ?_ fun g mem => above g mem _
+      refine .begins (.own pt) site i args names refs ?_ fun g mem => above g mem _
       change (order last).home (f.origin ++ [(B.counts f.origin).started]) = t.id
       rw [same]
       exact homes { point := pt, act := (f.origin ++ [(m.counts f.origin).started], 0),
@@ -251,12 +265,18 @@ theorem begins_path {pieces : Machine (Point P) → StepSource → Machine (Poin
         (m.counts f.origin).started + 1 := by
       unfold inOrderNext
       rw [StepWalk.counts_setCounts]
+    have fresh : f.act ≠ (f.origin ++ [(B.counts f.origin).started], 0) := by
+      have lt : (order last).rank f.act < (order last).rank (f.origin ++ [(B.counts f.origin).started], 0) :=
+        above _ List.mem_cons_self _
+      exact fun eq => (ne_of_lt lt) (congrArg (order last).rank eq)
     have rest := ih (inOrderNext m f.origin site i args) (beginNext t.id f.origin site B i args) (i + 1) (k + 1)
       after ((begin_ended B i args).trans alive) ((begin_objects B i args).trans objects)
       ((begin_started B i args).trans ((congrArg (· + 1) same).trans
         started.symm))
       (fun g mem => homes g (by rw [inOrderMembers_cons]; exact List.mem_cons_of_mem _ mem))
-      (fun e mem => passed e (List.mem_cons_of_mem _ mem)) (by omega) (by omega)
+      (fun e mem =>
+        let old := passed e (List.mem_cons_of_mem _ mem)
+        ⟨old.1, fun z hz => input_after_begin _ _ _ _ _ fresh (old.2 z hz)⟩) (by omega) (by omega)
     rw [show k + 1 + es.length = k + (es.length + 1) by omega] at rest
     exact rest
 
@@ -436,7 +456,8 @@ theorem launch_passes {pieces : Machine (Point P) → StepSource → Machine (Po
   have homes : ∀ g ∈ made.2, (order last).home g.origin = t.id := fun g mem =>
     home_frame reachV finish lookV (List.mem_append_left _ mem)
   have begun := begins_path start timed finish given live found running.active running.mode frames here known above
-    (u.counts f.origin).sites ((entry, args) :: ms) counted B₁ 0 (k₁ + 1) rfl live rfl rfl homes passed
+    (u.counts f.origin).sites ((entry, args) :: ms) counted B₁ 0 (k₁ + 1) rfl live rfl rfl homes
+    (fun e mem => ⟨(passed e mem).1, fun z hz => .inl ((passed e mem).2 z hz)⟩)
     (by omega) (by rw [count]; omega)
   -- the last turn
   let B₂ := beginEach t.id f.origin (u.counts f.origin).sites B₁ 0 (((entry, args) :: ms).map Prod.snd)
