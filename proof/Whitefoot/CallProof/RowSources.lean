@@ -259,6 +259,117 @@ theorem _root_.Kernel.PassedTo.not_own (h : PassedTo c env r ms p A t q) {d : Ac
   · rw [root] at root'
     cases root'
 
+/-- State of the transfer at an event boundary. A skipped name advances
+directly to the suffix. A pending write keeps the value of the read in
+the very store in which the write will be attempted. -/
+private inductive ReturnCursor {P : Type} (st : Strand P) (own : ActId)
+    (owner : String → ActId) (names : List String) : Row P → Store → Prop where
+  | ready {ns : List String} {u : Store} (left : ∀ x ∈ ns, x ∈ names) :
+      ReturnCursor st own owner names (Row.handBackEach own owner ns) u
+  | pending {x : String} {ns : List String} {u : Store} {v : Held}
+      (mem : x ∈ names) (left : ∀ y ∈ ns, y ∈ names)
+      (get : u.get? (st.reached (Place.binding own x)) = some v)
+      (keep : HandBack.departing own v = false) :
+      ReturnCursor st own owner names
+        (.write (Place.binding (owner x) x) v (Row.handBackEach own owner ns)) u
+
+private theorem return_cursor {P : Type} {st : Strand P} {own : ActId}
+    {owner : String → ActId} {names : List String} {initial u : Store} {row : Row P} {acc : List RowEvent}
+    (pre : RowPrefix st.reach (Row.handBackEach own owner names) initial row u acc) :
+    ReturnCursor st own owner names row u := by
+  induction pre with
+  | entry => exact .ready (fun _ h => h)
+  | step _ move ih =>
+    cases ih with
+    | @ready ns _ left =>
+      cases ns with
+      | nil => rw [Row.handBackEach] at move; cases move
+      | cons x xs =>
+        rw [Row.handBackEach] at move
+        cases move with
+        | @read _ _ _ _ v eq _ get =>
+          subst eq
+          have tail : ∀ y ∈ xs, y ∈ names := fun y h => left y (List.mem_cons_of_mem _ h)
+          by_cases skip : HandBack.departing own v = true
+          · simp only [if_pos skip]
+            exact .ready tail
+          · simp only [if_neg skip]
+            exact .pending (left x List.mem_cons_self) tail get (Bool.eq_false_iff.mpr skip)
+    | pending _ left _ _ =>
+      cases move
+      exact .ready left
+
+/-- The physical write at index n, including the prefix, the actual
+receiver after redirection, and any binding event after the access. -/
+def ReturnPut {P : Type} (st : Strand P) (own : ActId) (owner : String → ActId)
+    (names : List String) (initial : Store) (events : List RowEvent) (n : Nat) (a : Access) (u : Store) : Prop :=
+  ∃ x ∈ names, ∃ v ns acc after rest,
+    RowPrefix st.reach (Row.handBackEach (P := P) own owner names) initial
+      (.write (Place.binding (owner x) x) v (Row.handBackEach own owner ns)) u acc ∧
+    (RowEvent.accesses acc).length = n ∧
+    u.get? (st.reached (Place.binding own x)) = some v ∧ HandBack.departing own v = false ∧
+    a = { kind := .write, place := st.reached (Place.binding (owner x) x) } ∧
+    a.place = Place.binding (owner x) x ∧
+    u.put a.place (some v) = some after ∧
+    events = (acc ++ RowEvent.ofWrite a a.place v) ++ rest
+
+/-- A passed event cannot be a private read, even on a strand with
+redirects. At the receiver and its ancestors this write is local too. -/
+theorem passed_return {s : StrandId} {st : Strand P} {fr : Frame P}
+    {owner : String → ActId} {names : List String} {store : Store} {evs : List RowEvent}
+    {n : Nat} {a : Access} (run : RunningFrame c env (ms t) s st fr)
+    (shape : Code.rowAt c fr.point fr.act = Row.handBackEach fr.act owner names)
+    (trace : execRow st.reach (Row.handBackEach (P := P) fr.act owner names) (ms t).store [] =
+      .ok store evs (.ret []))
+    (hit : (RowEvent.accesses evs)[n]? = some a)
+    (passed : PassedTo c env r ms p fr.act t a.place) :
+    ∃ u, rowStoreBefore c (ms t) st fr n = some u ∧
+      ReturnPut st fr.act owner names (ms t).store evs n a u := by
+  obtain ⟨_, path⟩ := execRow_induction _ _ _ _ _ _ trace
+    (fun u acc => ∃ next, RowPrefix st.reach (Row.handBackEach (P := P) fr.act owner names)
+      (ms t).store next u acc) ⟨_, .entry⟩ (fun pre move _ _ => ⟨_, .step pre move⟩)
+  obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp hit
+  obtain ⟨row, u, acc, b, added, next, after, rest, pre, move, len, all⟩ := CutRow.cut_at path lt
+  rw [all, RowEvent.accesses_append, RowEvent.accesses_append, move.one_access,
+    List.append_assoc, ← len, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self] at hit
+  have same : b = a := Option.some.inj (show some b = some a from hit)
+  subst b
+  have actual : ∀ d x, a.place = st.reached (Place.binding d x) → a.place = Place.binding d x := by
+    intro d x eq
+    rcases reached_or_copy run.1 (running_mem run).1 (Place.binding d x) with orig | copy
+    · exact eq.trans orig
+    · rw [← eq] at copy
+      exact (passed.1 copy).elim
+  refine ⟨u, ?_, ?_⟩
+  · change (Code.rowAt c fr.point fr.act).storeBefore st.reach fr.point (ms t).store n = some u
+    rw [shape, ← len]
+    exact pre.storeBefore
+  cases return_cursor (st := st) pre with
+  | @ready ns _ left =>
+    cases ns with
+    | nil => rw [Row.handBackEach] at move; cases move
+    | cons x xs =>
+      rw [Row.handBackEach] at move
+      cases move with
+      | read eq _ _ =>
+        have root := actual fr.act x (congrArg Access.place eq)
+        exact (passed.not_own (congrArg Place.root root) .self).elim
+  | @pending x ns _ v mem _ get keep =>
+    cases move with
+    | write eq _ put =>
+      exact ⟨x, mem, v, ns, acc, after, rest, pre, len, get, keep, eq,
+        actual (owner x) x (congrArg Access.place eq), put, all⟩
+
+/-- The receiver and every activation above it see a local binding.
+A layer that still sees a passed place must be below or outside it. -/
+theorem ReturnPut.receiver {st : Strand P} {own : ActId} {owner : String → ActId}
+    {names : List String} {initial u : Store} {events : List RowEvent} {n : Nat} {a : Access}
+    (put : ReturnPut st own owner names initial events n a u)
+    (passed : PassedTo c env r ms p A t a.place) :
+    ∃ x ∈ names, a.place = Place.binding (owner x) x ∧ ¬ BegunFrom c env ms p A (owner x) := by
+  obtain ⟨x, mem, _, _, _, _, _, _, _, _, _, _, place, _⟩ := put
+  exact ⟨x, mem, place, fun below => passed.not_own (congrArg Place.root place) below⟩
+
 /-- A place passed is a binding's or an object's state. -/
 theorem _root_.Kernel.PassedTo.kind (h : PassedTo c env r ms p A t q) :
     (∃ d x, q.root = .binding d x) ∨ ∃ o, q.root = .state o := by
