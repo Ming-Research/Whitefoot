@@ -1060,6 +1060,31 @@ private def joinedWindows (both : Bool) : State ChapterSettingCases.σ :=
     roots := [("a", "a0"), ("b", "b0")], known := [desc "a" true, desc "b" both]
     joins := [([], "j", [0, 1])] }
 
+-- A local mapping control. Both versions allow the read. Changing
+-- only the second layout must never turn the first arm into a singleton.
+private def joinedLayout (layout : Ty) (reuse : Bool) : Bool := Id.run do
+  let st := joinedWindows true
+  let d : FormalReads :=
+    { parameter := "b", capture := "capture", mode := some .run, params := ["a", "b"]
+      byValue := [], result := "out", reads := [{ path := [], selection := .whole }]
+      writes := [], requirements := [], postconditions := [] }
+  let target : RefTarget :=
+    { cond := [], root := "b", ver := "b0", path := [.index "i"], projection := some "capture" }
+  let nodes := st.nodes.map fun n =>
+    if n.name == "&b" then { n with kind := .val (.ref [target]) }
+    else if n.name == "b0" then { n with ty := .owned layout }
+    else n
+  let st := { st with
+    nodes := nodes ++ [⟨"i", .val .own, .owned Ty.u64⟩]
+    known := ("b", d) :: st.known.filter (fun pair => pair.1 != "b") }
+  let some (_, _, reads) := st.refReads "arg" [] (some "len") | return false
+  return reads.length == 2 && (st.measureSource st.rootVer "arg" [] "len").isSome == reuse &&
+    (st.checkedBase st.rootVer "arg" "observation" [] "len").isSome == reuse
+
+#guard joinedLayout (.run false slotsT) true
+#guard joinedLayout (.run true slotsT) true
+#guard joinedLayout (Ty.prelude "Slots" [slotsT]) false
+
 private def checkJoined : Bool := Id.run do
   let st := joinedWindows true
   let missing := joinedWindows false
