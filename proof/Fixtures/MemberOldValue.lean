@@ -360,3 +360,19 @@ example {c : MemberCtx} {i : Nat} {states : HeldStates} {σ τ : HeldState}
   · exact result how h
 
 end Probe.MemberOldValue
+
+namespace Probe.MemberOldValue
+open Kernel Kernel.MemberEntry
+
+/-- A saved value cannot be supplied by value to a resolved function
+on the right of a checked assignment. -/
+example {c : MemberCtx} {i : Nat} {p : SPos} {σ : HeldState}
+    {n : Tree} {r : SRoot} {ck : List Tree} {fn x : String} {arg : Tree}
+    (checked : c.misuses p n i = false) (state : c.stateAt i p = some σ)
+    (assign : c.assigned? p n = some (r, .node "expr" [.node "call" ck]))
+    (call : resolveCall c.prm c.src (.node "call" ck) = .function fn)
+    (evaluated : arg ∈ c.evaluatedKids p ck) (named : x ∈ c.namedIn p arg)
+    (saved : σ.held x ≠ .clean) : False :=
+  saved (functionInputsClean checked state assign call evaluated named)
+
+end Probe.MemberOldValue
