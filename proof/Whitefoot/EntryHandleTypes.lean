@@ -581,7 +581,7 @@ theorem entry_readonly_source [Code C P] {c : C} {prog : OwnProgram T} {b : Body
       rw [now]
       exact Machine.start_arg direct
     obtain ⟨r, target, eq⟩ := heldRowPlaces_target selected
-    exact absent r (by rw [eq]; rfl) (EntryWriteObserved.whole formed meets declared place value whole target)
+    exact absent r ((congrArg Place.root eq).trans rfl) (EntryWriteObserved.whole formed meets declared place value whole target)
   · cases selected
 
 /-- The strict static conclusion for readers which also supply a writing
@@ -776,6 +776,23 @@ theorem StartFormed.frozen_source {tc : TypeCells T} [DecidableEq T] {b : Body T
   obtain ⟨y, t, param, which, direct⟩ := reference_parameter formed.formed names copies owned arg ref
   exact ⟨y, t, param, which, direct, formed.kept b rfl y t h param direct p part o root⟩
 
+/-- The entry selection uses the declared object and constant types.
+Keep the key address checks with it. Existence of the key descriptor
+in the running store is a separate obligation. -/
+theorem StartTyped.declared_selection {tc : TypeCells T} [DecidableEq T] {b : Body T}
+    {start : EntryStart} {ct : String → T} {ot : Nat → T} {constants : List (String × T × Owned)}
+    (typed : StartTyped tc (some b) constants start ct ot)
+    {x : String} {t : T} {h : Held}
+    (param : (x, t, BindMode.ref) ∈ b.params) (arg : (x, h) ∈ start.args) :
+    (∃ z, h.sel? = some z ∧
+      argPlaced tc (startStore constants start) (startRootTy constants ct ot) b x t z = true) ∧
+    ∀ q ∈ h.selectors,
+      (RowEdit.addressTy tc (startStore constants start) (startRootTy constants ct ot) q).any tc.keySet = true := by
+  have check := typed.refs b rfl x t param h arg
+  unfold startSelects at check
+  obtain ⟨selection, keys⟩ := Bool.and_eq_true_iff.mp check
+  exact ⟨(Option.any_eq_true _ _).mp selection, List.all_eq_true.mp keys⟩
+
 /-- A range keeps its base even when it selects no elements. The reference
 check uses the declared object typing, and the retention check uses the
 original parameter's row membership, independently of the element list. -/
@@ -789,8 +806,10 @@ theorem StartTyped.frozen_range {tc : TypeCells T} [DecidableEq T] {b : Body T}
     RowEdit.selectionTyped tc (startStore constants start) (startRootTy constants ct ot) t (.elems base es) = true ∧
     HandleKept start (if b.inRow x then startWrites b start else []) o := by
   refine ⟨?_, kept x t _ param arg base.toPlace (.inr List.mem_cons_self) o root⟩
-  have selected := (Bool.and_eq_true_iff.mp (typed.refs b rfl x t param _ arg)).1
-  simp only [Held.sel?, Option.any, argPlaced, RowEdit.selectionPlaced, Bool.or_false] at selected
+  obtain ⟨z, found, selected⟩ := (typed.declared_selection param arg).1
+  change some (Sel.elems base es) = some z at found
+  obtain rfl := Option.some.inj found
+  simp only [argPlaced, RowEdit.selectionPlaced, Bool.or_false] at selected
   rcases Bool.or_eq_true_iff.mp selected with direct | readonly
   · exact direct
   · exact (Bool.and_eq_true_iff.mp readonly).2
