@@ -155,15 +155,21 @@ _check-runtime:
 STATIC_STAGES := repository-invariants test-fast-state test-change-scope spec-archives spec-form reference-table readme-translation spec-prose-integrity guidance source-size design-lint safety-claims
 .PHONY: _check-static
 static _check-static:
-	@failed=; \
+	@failed=; pending=; parallel=$${WHITEFOOT_PARALLEL_STATIC:-}; unset WHITEFOOT_PARALLEL_STATIC; \
+	run_stage() { \
+		label=$$1; shift; \
+		if [ "$$parallel" = 1 ]; then \
+			"$$@" & pending="$$pending $$!:$$label"; \
+		else "$$@" || failed="$$failed $$label"; fi; \
+	}; \
 	$(SELECT_REVIEW_BASE_SH) || base=; \
 	for stage in $(STATIC_STAGES) $(if $(filter _check-static,$@),conformance performance-instrument); do \
-		$(CHECK_RUN) "$$stage" $(MAKE) --no-print-directory "$$stage" REVIEW_BASE="$$base" STATIC_BASE_SELECTED=1 \
-			|| failed="$$failed $$stage"; \
+		run_stage "$$stage" $(CHECK_RUN) "$$stage" $(MAKE) --no-print-directory "$$stage" REVIEW_BASE="$$base" STATIC_BASE_SELECTED=1; \
 	done; \
 	if [ "$@" = _check-static ]; then \
-		$(MAKE) -C compiler lint || failed="$$failed compiler/lint"; \
+		run_stage compiler/lint $(MAKE) -C compiler lint; \
 	fi; \
+	for job in $$pending; do wait "$${job%%:*}" || failed="$$failed $${job#*:}"; done; \
 	if [ -n "$$failed" ]; then echo "Failed stages:$$failed" >&2; exit 1; fi
 
 # The checks that compare the branch with main read one base: the merge base of
@@ -239,6 +245,7 @@ _repository-files:
 	@perl .github/shard-tests.pl --self-test
 	@sh .github/test-gate-matrix.sh
 	@sh .github/test-static.sh
+	@$(PY) .github/test-direct-check.py
 	@# The self-tests build their own fixture repositories, so they must not read
 	@# the batch an engine check names in WHITEFOOT_LOT_MANIFEST; a value that no
 	@# fixture satisfies makes a self-test that reads it fail.

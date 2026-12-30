@@ -1,0 +1,655 @@
+#!/usr/bin/env python3
+"""Whitefoot's direct checks. Copy this file outside the checkout.
+
+Run from the ssh login directory. WF_DIRECT_ROOT defaults to ~/wf-direct.
+The engine locks the work and sends one line to run or remove. Only the
+operator calls main REVISION DIRECTORY, with a complete, stopped build
+on the same filesystem, including design/skill and the offline caches.
+"""
+
+import ctypes
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import resource
+import runpy
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import xml.etree.ElementTree as ET
+
+
+ROOT = Path(os.environ.get("WF_DIRECT_ROOT", Path.home() / "wf-direct")).absolute()
+MAIN = ROOT / "main"
+HELPERS = Path("/main/.github")
+RUN = ["perl", "/w/.github/run-check.pl"]
+START = time.monotonic()
+LIMIT = 300
+REV = r"[0-9a-f]{40}(?:[0-9a-f]{24})?"
+
+
+def require(value, pattern, field):
+    if not isinstance(value, str) or not re.fullmatch(pattern, value):
+        raise ValueError(f"invalid {field}")
+    return value
+
+
+def location(q):
+    repo = require(q["repository"], r"wf-checks/[\w-][\w.-]*/[\w-][\w.-]*\.git", "repository")
+    installation = require(q["installation"], r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", "installation")
+    if type(q["work"]) is not int or q["work"] < 0:
+        raise ValueError("invalid work")
+    key = f"{installation}/{q['work']}"
+    return Path(repo).absolute(), ROOT / "works" / key, f"refs/wf/{key}/"
+
+
+def validate(q):
+    require(q["call"], r"[0-9a-f]{32}", "call")
+    for key in ("commit", "base"):
+        require(q[key], REV, key)
+    for key in ("tests", "checks"):
+        if not isinstance(q[key], list) or not all(isinstance(s, str) for s in q[key]):
+            raise ValueError(f"invalid {key}")
+    if type(q["seconds"]) is not int or q["seconds"] < 0:
+        raise ValueError("invalid seconds")
+
+
+def document(deferred=0):
+    root = ET.Element("testsuites")
+    ET.SubElement(ET.SubElement(root, "properties"), "property",
+                  name="wf.deferred", value=str(deferred))
+    return root
+
+
+def error(root, unit, message):
+    suite = ET.SubElement(root, "testsuite", name=unit)
+    ET.SubElement(suite, "error").text = message
+
+
+def xml(root):
+    return re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]", "�",
+                  ET.tostring(root, encoding="unicode"))
+
+
+def failed(root):
+    return any(node.tag in ("error", "failure") for node in root.iter())
+
+
+def atomic(path, text):
+    temp = path.with_suffix(".tmp")
+    temp.write_text(text, encoding="utf-8")
+    temp.replace(path)
+
+
+def command(args, **kwargs):
+    result = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            encoding="utf-8", errors="replace", **kwargs)
+    if result.returncode:
+        raise RuntimeError(f"{args[0]} exited {result.returncode}\n{result.stdout}")
+    return result.stdout
+
+
+def remove(repo, work, prefix):
+    if work.exists():
+        shutil.rmtree(work)
+    git = ["git", "-C", repo]
+    refs = command([*git, "for-each-ref", "--format=%(refname)", prefix])
+    if refs:
+        command([*git, "update-ref", "--stdin"],
+                input="".join(f"delete {ref}\n" for ref in refs.splitlines()))
+
+
+def promote(commit, directory):
+    require(commit, REV, "commit")
+    source = Path(directory).resolve(strict=True)
+    if (not source.is_dir() or source == MAIN or source in MAIN.parents
+            or MAIN in source.parents or source.is_relative_to(ROOT / "works")):
+        raise ValueError("main needs a separate finished build")
+    ROOT.mkdir(parents=True, exist_ok=True)
+    atomic(source / ".wf-revision", commit)
+    with (ROOT / "main.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if not MAIN.exists():
+            source.rename(MAIN)
+            return
+        # RENAME_EXCHANGE puts the previous build at the operator's old path.
+        libc = ctypes.CDLL(None, use_errno=True)
+        if libc.renameat2(-100, os.fsencode(source), -100, os.fsencode(MAIN), 2):
+            raise OSError(ctypes.get_errno(), "cannot exchange main and the finished build")
+    # New works can already begin. Wait only for readers of the old inode.
+    fd = os.open(source, os.O_DIRECTORY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        shutil.rmtree(source)
+    finally:
+        os.close(fd)
+
+
+def serve_scopes(server, group, stop):
+    """Give the lock tests real child cgroups without exposing the user bus.
+
+    The only request is a scope name. Never take a PID or a command from the
+    sandbox. The caller writes 0 (itself in its PID namespace) to cgroup.procs.
+    Removal succeeds only after the last descendant leaves the group.
+    """
+    children = set()
+    server.settimeout(.02)
+    while not stop.is_set():
+        for child in children.copy():
+            try:
+                child.rmdir()
+                children.remove(child)
+            except OSError:
+                pass
+        try:
+            conn, _ = server.accept()
+            with conn:
+                conn.settimeout(1)
+                name = conn.recv(128)
+                if not re.fullmatch(rb"whitefoot-measure-[0-9a-f]{32}\.scope", name):
+                    continue
+                child = group / name.decode()
+                child.mkdir()
+                children.add(child)
+                with (child / "cgroup.procs").open("w") as procs:
+                    socket.send_fds(conn, [b"enter"], [procs.fileno()])
+                    conn.recv(1)
+        except OSError:
+            pass
+
+
+def nested_scope(args):
+    unit = next(a for a in args if a.startswith("--unit="))
+    with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as client:
+        client.connect("/manager/request")
+        client.sendall(unit[7:].encode())
+        _, fds, _, _ = socket.recv_fds(client, 32, 1)
+        with os.fdopen(fds[0], "w") as procs:
+            procs.write("0")
+    command_line = args[args.index("--") + 1:]
+    os.execvp(command_line[0], command_line)
+
+
+def static_scope(fd, work, args):
+    # This runs under systemd on the host. Only the installed command
+    # supplies args. The test payload always execs inside bwrap.
+    path = Path("/proc/self/cgroup").read_text().strip().removeprefix("0::")
+    group = Path("/sys/fs/cgroup") / path.lstrip("/")
+    with tempfile.TemporaryDirectory(dir=work) as tmp, socket.socket(
+            socket.AF_UNIX, socket.SOCK_SEQPACKET) as server:
+        server.bind(tmp + "/request")
+        server.listen()
+        stop = threading.Event()
+        thread = threading.Thread(target=serve_scopes, args=(server, group, stop), daemon=True)
+        thread.start()
+        before = args.index("--remount-ro")
+        mounts = ["--ro-bind", group, "/sys/fs/cgroup", "--ro-bind", tmp, "/manager",
+                  "--ro-bind", Path(__file__).resolve(), "/tools/systemd-run"]
+        try:
+            return subprocess.call(args[:before] + mounts + args[before:], pass_fds=(int(fd),))
+        finally:
+            stop.set()
+            thread.join()
+
+
+def sandbox(repo, tree, main_fd, static):
+    home = Path.home()
+    rust = (MAIN / "rust-toolchain.toml").read_text()
+    channel = re.search(r'^channel\s*=\s*"([\w.-]+)"', rust, re.M)[1]
+    lean = (MAIN / "proof/lean-toolchain").read_text().strip().replace("/", "--").replace(":", "---")
+    threads = str(len(os.sched_getaffinity(0)))
+    scope = [
+        "systemd-run", "--user", "--scope", "--quiet", "-p", "CPUWeight=100",
+        "-p", "MemoryMax=" + os.environ.get("WF_DIRECT_MEMORY", "16G"), "-p", "MemorySwapMax=0",
+        "-p", "TasksMax=" + os.environ.get("WF_DIRECT_TASKS", "1024"),
+    ]
+    if static:
+        scope += ["-p", "Delegate=yes", sys.executable, "-I", Path(__file__).resolve(),
+                  "_scope", str(main_fd), tree.parent]
+    return scope + [
+        "setpriv", "--no-new-privs", "bwrap", "--unshare-all", "--unshare-user",
+        "--disable-userns", "--new-session", "--die-with-parent", "--clearenv",
+        "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin",
+        "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
+        "--ro-bind", "/etc/alternatives", "/etc/alternatives",
+        "--ro-bind", "/etc/ld.so.cache", "/etc/ld.so.cache",
+        "--ro-bind", home / ".rustup/toolchains" / (channel + "-x86_64-unknown-linux-gnu"), "/rust",
+        "--ro-bind", home / ".elan/toolchains" / lean, "/lean",
+        "--ro-bind", home / ".cargo/registry", "/registry",
+        "--ro-bind", repo / "objects", "/objects",
+        "--ro-bind", f"/proc/self/fd/{main_fd}", "/main",
+        "--ro-bind", Path(__file__).resolve(), "/direct",
+        "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
+        "--bind", tree, "/w", "--chdir", "/w", "--remount-ro", "/",
+        "--setenv", "PATH", "/rust/bin:/usr/bin:/lean/bin",
+        "--setenv", "HOME", "/tmp/user", "--setenv", "LANG", "C.UTF-8",
+        "--setenv", "CARGO_HOME", "/tmp/cargo", "--setenv", "CARGO_INCREMENTAL", "1",
+        "--setenv", "CARGO_BUILD_JOBS", threads, "--setenv", "LEAN_NUM_THREADS", threads,
+        "--setenv", "RUST_TEST_THREADS", threads,
+        "--", "python3", "-I", "/direct", "_inside",
+    ]
+
+
+def run(q, repo, work):
+    validate(q)
+    work.mkdir(parents=True, exist_ok=True)
+    saved = work / q["call"]
+    if saved.exists():
+        return tuple(json.loads(saved.read_text()))
+    passed = work / "proof"
+    q["since"] = passed.read_text() if passed.exists() else q["base"]
+    # Allow for saving and printing the document before the five-second
+    # margin. Under memory pressure even a small write can take a second.
+    limit = min(LIMIT, int(os.environ.get("WF_DIRECT_LIMIT", LIMIT)))
+    q["deadline"] = START + limit - 5 - min(1.5, limit / 100)
+    try:
+        root = build(q, repo, work)
+    except Exception as exc:
+        root = document()
+        error(root, "direct", str(exc))
+    properties = root.find("properties")
+    ET.SubElement(properties, "property", name="wf.call", value=q["call"])
+    ET.SubElement(properties, "property", name="wf.commit", value=q["commit"])
+    result = int(failed(root)), xml(root)
+    proof = root.find("./testsuite[@name='checks']/testcase[@name='proof']")
+    if proof is not None and not failed(proof):
+        atomic(passed, q["commit"])
+    atomic(saved, json.dumps(result))
+    return result
+
+
+def build(q, repo, work):
+    tree = work / "tree"
+    # The work sees only tree. Its Git metadata, sources and build products
+    # are untrusted even on a retry. Only the host writes the result files.
+    with (ROOT / "main.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_SH)
+        if not tree.exists():
+            new = work / "copy"
+            if new.exists():
+                shutil.rmtree(new)
+            command(["cp", "-a", "--reflink=auto", MAIN, new],
+                    timeout=max(.01, q["deadline"] - time.monotonic()))
+            new.rename(tree)
+        fd = os.open(MAIN, os.O_DIRECTORY)
+        fcntl.flock(fd, fcntl.LOCK_SH)
+        args = sandbox(repo, tree, fd, "static" in q["checks"])
+    try:
+        proc = subprocess.Popen(args, pass_fds=(fd,), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, text=True, errors="replace")
+        out, err = proc.communicate(json.dumps(q), timeout=max(.01, q["deadline"] - time.monotonic()))
+    except subprocess.TimeoutExpired as exc:
+        proc.kill()
+        # A child stuck in filesystem I/O can hold the pipes open after
+        # the inner alarm already wrote the result. Don't wait for EOF.
+        proc.poll()
+        out = (exc.stdout or b"").decode(errors="replace")
+        err = (exc.stderr or b"").decode(errors="replace")
+        if not out:
+            raise TimeoutError("Direct check timed out during " + (err.strip() or "checkout")) from None
+    finally:
+        os.close(fd)
+    try:
+        root = ET.fromstring(out)
+    except ET.ParseError:
+        raise RuntimeError(f"sandbox exited {proc.returncode}\n{err}\n{out}") from None
+    if proc.returncode and not failed(root):
+        error(root, "direct", err or f"sandbox exited {proc.returncode}")
+    return root
+
+
+# Everything below that touches a checkout runs in the new namespaces.
+def git(*args):
+    return command(["git", *args]).rstrip("\n")
+
+
+def checkout(q):
+    Path("/tmp/user").mkdir()
+    Path("/tmp/cargo").mkdir()
+    Path("/tmp/cargo/registry").symlink_to("/registry")
+    # Refresh the copied files once. On subsequent runs keep the stat cache.
+    # A killed checkout can leave locks, or an index ahead of HEAD.
+    dot = Path(".git")
+    revision = Path(".wf-revision")
+    if revision.exists():
+        old = require(revision.read_text(), REV, "initial revision")
+        command(["rm", "-rf", ".git"])
+        git("init", "-q")
+        (dot / "objects/info/alternates").write_text("/objects\n")
+        git("read-tree", old)
+        git("update-index", "-q", "--refresh")
+        revision.unlink()
+    for path in ("index.lock", "HEAD.lock", "refs/remotes/origin/main.lock"):
+        (dot / path).unlink(missing_ok=True)
+    git("checkout", "-q", "--force", "--detach", q["commit"])
+    if git("rev-parse", "HEAD") != q["commit"]:
+        raise ValueError("checkout did not reach the requested commit")
+    git("clean", "-ffdxq", "-e", "/compiler/target/", "-e", "/compiler/.scratch/", "-e", "/proof/.lake/")
+    git("update-ref", "refs/remotes/origin/main", q["base"])
+
+
+def closure(graph, start):
+    seen = set(start)
+    pending = list(seen)
+    while pending:
+        for name in graph.get(pending.pop(), ()):
+            if name not in seen:
+                pending.append(name)
+                seen.add(name)
+    return seen
+
+
+def module(path):
+    return path[:-5].replace("/", ".")
+
+
+def imports(paths):
+    # The pinned Lean exposes Lake's header parser for a list of sources.
+    raw = command(["lean", "--deps-json", "--stdin"], cwd="proof",
+                  input="".join(f"{p}\n" for p in paths))
+    rows = json.loads(raw)["imports"]
+    if len(rows) != len(paths):
+        raise ValueError("Lean did not read every header")
+    graph = {}
+    for path, row in zip(paths, rows):
+        if row["errors"]:
+            raise ValueError("\n".join(row["errors"]))
+        graph[module(path)] = {i["module"] for i in row["result"]["imports"]}
+    return graph
+
+
+def plan(graph, changed, deleted):
+    roots = {"Whitefoot", "Fixtures", "StandardAxioms", "Coverage", "Theorems", "Runs", "Syntax"}
+    reachable = closure(graph, roots)
+    users = {}
+    errors = [f"deleted build target {name}" for name in sorted(roots & deleted)]
+    for name, deps in graph.items():
+        for dep in deps:
+            users.setdefault(dep, set()).add(name)
+            if dep in deleted:
+                errors.append(f"{name} still imports deleted module {dep}")
+        root = name.partition(".")[0]
+        if root in ("Whitefoot", "Fixtures") and name != root and name not in graph.get(root, ()):
+            errors.append(f"{name} is not imported by {root}.lean")
+    for name in sorted(changed - reachable):
+        errors.append(f"no build target imports {name}")
+    if errors:
+        raise ValueError("\n".join(errors))
+    return len((closure(users, changed) & graph.keys()) - closure(graph, changed))
+
+
+def axioms(names):
+    # As in StandardAxioms.lean, ask Lean for the transitive axioms of
+    # declarations, including private declarations. No scan of source text.
+    names = sorted(n for n in names if n.split(".")[0] in ("Whitefoot", "Fixtures"))
+    if not names:
+        return
+    source = "import Lean\n" + "".join(f"import {n}\n" for n in names)
+    source += """
+open Lean Elab Command
+run_cmd do
+  let env ← getEnv
+  let modules := [%s]
+  for i in [:env.header.moduleNames.size] do
+    if modules.contains env.header.moduleNames[i]! then
+      for name in env.header.moduleData[i]!.constNames do
+        let axioms ← liftCoreM <| collectAxioms name
+        let extra := axioms.toList.filter (fun a => ![``propext, ``Classical.choice, ``Quot.sound].contains a)
+        unless extra.isEmpty do
+          logError m!"{name} depends on {extra}"
+""" % ", ".join("`" + name for name in names)
+    command(["lake", "env", "lean", "--stdin"], cwd="proof", input=source)
+
+
+def proof(q, state):
+    diff = git("diff", "--no-renames", "--name-only", "-z", q["since"], "HEAD", "--", "proof")
+    if not diff:
+        return "No changes under proof/ since " + q["since"]
+    files = {p[6:] for p in diff.split("\0") if p}
+    state["building"] = ", ".join(sorted(files))
+    print("proof build of " + state["building"], file=sys.stderr, flush=True)
+    paths = [p[6:] for p in git("ls-files", "-z", "proof").split("\0")
+             if p.endswith(".lean") and p != "proof/lakefile.lean"]
+    changed = {module(p) for p in files.intersection(paths)}
+    deleted = {module(p) for p in files.difference(paths) if p.endswith(".lean") and p != "lakefile.lean"}
+    graph = imports(paths)
+    state["deferred"] = plan(graph, changed, deleted)
+    targets = ["+" + n for n in sorted(changed)]
+    if deleted:
+        command(["perl", HELPERS / "proof-cache.pl"], cwd="proof")
+    if "lean-toolchain" in files and Path("proof/lean-toolchain").read_bytes() != Path("/main/proof/lean-toolchain").read_bytes():
+        raise ValueError("proof/lean-toolchain differs from the installed Lean")
+    if "lakefile.lean" in files:
+        command(["lake", "resolve-deps"], cwd="proof")
+    if not targets:
+        return "No changed Lean module to build."
+    output = command([*RUN, "proof-build-unestimated", "lake", "build", "--wfail", *targets],
+                     cwd="proof", env=dict(os.environ, WHITEFOOT_CHECK_LOCK_DIR="/tmp/proof.lock"))
+    axioms(changed)
+    return output
+
+
+def group(name, q):
+    print("make check-group GROUP=" + name, file=sys.stderr, flush=True)
+    if name == "static":
+        main = Path("/main/.wf-revision").read_text()
+        if git("ls-tree", main, "design/skill") != git("ls-tree", "HEAD", "design/skill"):
+            raise ValueError("design/skill differs from the installed submodule")
+        command(["rm", "-rf", "design/skill"])
+        command(["cp", "-a", "/main/design/skill", "design/skill"])
+        if not Path("design/skill/test_lint.py").is_file():
+            raise ValueError("main was built without design/skill")
+    record = f"/tmp/{name}.budget"
+    env = dict(os.environ, WHITEFOOT_CHECK_LOCK_DIR=f"/tmp/{name}.lock",
+               WHITEFOOT_TIME_BUDGET_RECORD=record, REVIEW_BASE=q["base"],
+               DESIGN_REVIEW_BASE=q["base"], WHITEFOOT_PARALLEL_STATIC="1",
+               GITHUB_ACTIONS="true", PATH="/tools:" + os.environ["PATH"])
+    log = command(["make", "check-group", "GROUP=" + name], env=env)
+    command([*RUN, "--budget-verdict", record])
+    return "\n".join(line for line in log.splitlines() if line.startswith("== END "))
+
+
+def test_sources(selection):
+    paths = []
+    for arg in selection:
+        kind, _, name = arg.partition("=")
+        if kind == "--lib":
+            paths.append("compiler/src/lib.rs")
+        elif kind == "--bin":
+            paths.append(f"compiler/src/bin/{name}.rs")
+        elif kind == "--test":
+            paths.append(f"compiler/tests/{name}.rs")
+    return ", ".join(paths) or "compiler/Cargo.toml"
+
+
+def tests(q, tmp=Path("/tmp/tests"), state=None):
+    # Run main's selector and result reader, including its refusal list for
+    # whole walks. Names never become shell text or options to the harness.
+    tmp.mkdir()
+    script = ["bash", HELPERS / "fast-state.sh"]
+    given = tmp / "given"
+    given.write_text("".join(n + "\n" for n in q["tests"] if "\n" not in n and "\r" not in n))
+    command([*script, "names", given, HELPERS / "fast-whole-walks.txt", tmp])
+    selected = subprocess.run([*script, "select", tmp / "names", tmp / "cases"],
+                              check=True, stdout=subprocess.PIPE, text=True)
+    selection = selected.stdout.splitlines()
+    names = (tmp / "names").read_text().splitlines()
+    cases = (tmp / "cases").read_text().splitlines()
+    log = tmp / "tests.log"
+    listed = tmp / "list.log"
+    case_log = tmp / "cases.log"
+    timed_out = None
+    bad = False
+    if selection:
+        sources = test_sources(selection)
+        if state is not None:
+            state["tests"] = sources
+        print("test build of " + sources, file=sys.stderr, flush=True)
+        cargo = ["cargo", "test", "--manifest-path", "compiler/Cargo.toml",
+                 *command([*script, "cargo-args"]).splitlines(), "--config", 'profile.gate.lto="off"',
+                 "--locked", "--offline"]
+        env = dict(os.environ, WHITEFOOT_CHECK_LOCK_DIR="/tmp/tests.lock")
+        record = str(tmp / "build.budget")
+        build_env = dict(env, WHITEFOOT_TIME_BUDGET_RECORD=record)
+        log.write_text(command([*RUN, "fast/test-build", *cargo, *selection, "--no-run"], env=build_env))
+        command([*RUN, "--budget-verdict", record])
+        cargo += ["--config", "target.'cfg(unix)'.runner=['env','RUSTC_BOOTSTRAP=1']"]
+        times = ["--", "-Z", "unstable-options", "--report-time", "--exact"]
+        jobs = []
+        if names:
+            with listed.open("w") as out:
+                subprocess.run([*RUN, "fast/list", *cargo, *selection,
+                                "--", "--list", "--exact", "--include-ignored", *names],
+                               stdout=out, stderr=subprocess.STDOUT, env=env)
+            jobs.append((log, "fast/tests", [*selection, "--no-fail-fast", *times, "--include-ignored", *names]))
+        if cases:
+            walk = "conformance::adapter::the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path"
+            jobs.append((case_log, "fast/cases", ["--test", "corpus", *times, "--nocapture", walk]))
+        # As in fast.yml, libtest runs the names together. Its stop applies
+        # to the whole run. Listing and compilation are outside that time.
+        deadline = time.monotonic() + q["seconds"]
+        env["WHITEFOOT_CHECK_KILL_AFTER"] = "0"
+        for path, label, args in jobs:
+            if path == case_log:
+                env["WHITEFOOT_CONFORMANCE_CASES"] = " ".join(cases)
+            left = deadline - time.monotonic()
+            if left <= 0:
+                timed_out = q["seconds"]
+                break
+            with path.open("a") as out:
+                proc = subprocess.Popen([*RUN, label, *cargo, *args], env=env,
+                                        stdout=out, stderr=subprocess.STDOUT)
+                try:
+                    bad |= proc.wait(timeout=left) != 0
+                except subprocess.TimeoutExpired:
+                    proc.terminate()  # run-check stops the entire process group
+                    proc.wait()
+                    timed_out = q["seconds"]
+                    break
+    reader = runpy.run_path(str(HELPERS / "junit.py"))
+
+    def reasons(file):
+        return [line.split("\t", 1) for line in (tmp / file).read_text().splitlines()]
+
+    suites = reader["job_results"](
+        "tests", [log], False, [("failure" if bad or timed_out is not None else "success", "run")], "run",
+        named=(tmp / "named").read_text().splitlines(), held=reader["listed"]([listed]),
+        cases_log=case_log if cases else None, budget_out=timed_out,
+        skipped=reasons("skipped"), refused=reasons("refused"))
+    result = [ET.fromstring(s) for s in suites]
+    if timed_out is not None and not any(failed(s) for s in result):
+        result.append(ET.fromstring(reader["suite"]("tests", error=f"tests used up {timed_out} s")))
+    return result
+
+
+def compiling(state):
+    names = set()
+    for path in Path("/proc").glob("[0-9]*/cmdline"):
+        try:
+            args = path.read_bytes().decode(errors="replace").split("\0")
+        except OSError:
+            continue
+        names.update(a for a in args if a.endswith((".lean", ".rs", ".c", ".py", ".sh")))
+    return ", ".join(sorted(names)) or ", ".join(
+        state[key] for key in ("building", "tests") if key in state) or "checkout"
+
+
+def inside(q):
+    state = {}
+    results = {}
+    requested = list(dict.fromkeys(q["checks"]))
+
+    def finish(timeout=None):
+        root = document(state.get("deferred", 0))
+        if requested:
+            suite = ET.SubElement(root, "testsuite", name="checks")
+            for name in requested:
+                duration, ok, log = results.get(name, (time.monotonic() - START, False, timeout))
+                case = ET.SubElement(suite, "testcase", name=name, time=f"{duration:.3f}")
+                ET.SubElement(case, "system-out" if ok else "failure").text = log
+        if q["tests"]:
+            if None in results:
+                root.extend(results[None])
+            else:
+                error(root, "tests", timeout)
+        if timeout and not failed(root):
+            error(root, "direct", timeout)
+        print(xml(root), flush=True)
+        # Exiting tears down the PID namespace, including any process that
+        # started a new session. Never wait for an overdue worker at shutdown.
+        os._exit(int(failed(root)))
+
+    def alarm(*_):
+        finish("Direct check timed out while building " + compiling(state))
+
+    signal.signal(signal.SIGALRM, alarm)
+    signal.setitimer(signal.ITIMER_REAL, max(.01, q["deadline"] - time.monotonic() - 1))
+    checkout(q)
+
+    def check(name):
+        began = time.monotonic()
+        try:
+            if name == "proof":
+                log = proof(q, state)
+            elif name in ("static", "runtime"):
+                log = group(name, q)
+            elif name is None:
+                results[None] = tests(q, state=state)
+                return
+            else:
+                raise ValueError(f"unknown check {name}")
+            results[name] = time.monotonic() - began, True, log
+        except Exception as exc:
+            if name is None:
+                root = document()
+                error(root, "tests", str(exc))
+                results[None] = root.findall("testsuite")
+            else:
+                results[name] = time.monotonic() - began, False, str(exc)
+
+    jobs = [threading.Thread(target=check, args=(n,)) for n in requested + ([None] if q["tests"] else [])]
+    for job in jobs:
+        job.start()
+    for job in jobs:
+        job.join()
+    finish()
+
+
+def main():
+    if sys.argv[0] == "/tools/systemd-run":
+        nested_scope(sys.argv[1:])
+    if sys.argv[1:2] == ["_scope"]:
+        return static_scope(sys.argv[2], sys.argv[3], sys.argv[4:])
+    if sys.argv[1:2] == ["main"]:
+        promote(*sys.argv[2:])
+        return 0
+    q = json.loads(sys.stdin.buffer.readline())
+    if sys.argv[1:] == ["_inside"]:
+        inside(q)
+    repo, work, prefix = location(q)
+    if sys.argv[1:] == ["remove"]:
+        remove(repo, work, prefix)
+        return 0
+    if sys.argv[1:] != ["run"]:
+        raise ValueError("expected run, remove or main REVISION DIRECTORY")
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    status, result = run(q, repo, work)
+    print(result)
+    return status
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Exception as exc:
+        root = document()
+        error(root, "direct", str(exc))
+        print(xml(root))
+        sys.exit(1)
