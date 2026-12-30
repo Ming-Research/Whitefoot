@@ -61,11 +61,11 @@ private def originalExit : Except String Result := do
   if checked [pre] || checked [pre, otherClause] || checked [pre, otherScope] ||
       checked [pre, otherVersion] || checked [pre, element] then
     throw "unrelated occurrence justified the range prefix"
-  let scoped := fun (prior : Binder) =>
+  let scopedPair := fun (prior : Binder) =>
     [Obligation.scopedDefined .postcondition 0 [prior] t,
      Obligation.scopedDefined .postcondition 0 [prior] (.measure t "len")]
-  if checked (scoped { b with var := "r" }) ||
-      checked (scoped { b with hi := .name "unbound" }) then
+  if checked (scopedPair { b with var := "r" }) ||
+      checked (scopedPair { b with hi := .name "unbound" }) then
     throw "a shadowed parameter or undefined earlier endpoint justified the prefix"
   if occurrence.derived { sig with ranges := [] } derive view then
     throw "a formal without a range declaration justified the prefix"

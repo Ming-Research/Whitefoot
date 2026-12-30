@@ -646,7 +646,7 @@ def ExitDerived {σ : StateSetting} (sig : EntrySig σ) (derives : State σ → 
 theorem ExitDerived.ordinary {σ : StateSetting} {sig : EntrySig σ}
     {derives : State σ → Obligation → Bool} {asked : Obligation → State σ} {os : List Obligation}
     (checked : ExitDerived sig derives asked os) {o : Obligation} (mem : o ∈ os)
-    (plain : ∀ prefix, (ExitOccurrence.mk o prefix).countDomain sig derives (asked o) = false) :
+    (plain : ∀ purpose, (ExitOccurrence.mk o purpose).countDomain sig derives (asked o) = false) :
     derives (asked o) o = true := by
   rw [← ExitOccurrence.obligations os] at mem
   obtain ⟨⟨item, purpose⟩, here, eq⟩ := List.mem_map.mp mem

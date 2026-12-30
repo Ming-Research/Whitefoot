@@ -27,6 +27,24 @@ open StateProof
 
 /-! ## What an exit owes -/
 
+/-- The endpoint part of owedSelections, at any position in an exit
+batch. In particular the lower endpoint and the earlier binders may
+have contributed arbitrary checks before this upper endpoint. -/
+theorem count_endpoint (before rest : List Obligation) (bs : List Binder)
+    (i : Nat) (x : String) (early : Bool) :
+    let t := Term.deref (if early then .entry (.name x) else .name x)
+    let checks := ((Term.measure t "len").formedReads.filter Term.hasStep).map
+      fun u => ScopedRead.obligation .postcondition i ⟨bs, u⟩
+    let preCheck := ScopedRead.obligation .postcondition i ⟨bs, t⟩
+    let upper := ScopedRead.obligation .postcondition i ⟨bs, .measure t "len"⟩
+    (ExitOccurrence.ofList (before ++ (checks ++ rest))).drop before.length =
+      ⟨preCheck, some (x, early)⟩ :: ExitOccurrence.ofList (upper :: rest) := by
+  dsimp only
+  rw [ExitOccurrence.drop_before]
+  cases early
+  · exact ExitOccurrence.count_pair term_beq_refl bs i (.deref (.name x)) (x, false) rfl rest
+  · exact ExitOccurrence.count_pair term_beq_refl bs i (.deref (.entry (.name x))) (x, true) rfl rest
+
 theorem owed_go_mem (ex : ExitInfo) (variantOf : Route → Option Nat) :
     ∀ (es : List Ensures) (j k : Nat) (e : Ensures), es[k]? = some e →
       (e.route = none → Obligation.holds .postcondition (j + k) e.body none ∈

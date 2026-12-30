@@ -110,7 +110,7 @@ theorem derived (laws : StateLaws σ) {derives : State σ → Obligation → Boo
     exitDerivedGivesInvariants σ derives sig info st r a v params result sound laws record.wf read names unique
       (fun o h => proved.ordinary (List.mem_append_right _ h) (by
         obtain ⟨⟨s, i⟩, _, rfl⟩ := List.mem_map.mp h
-        intro prefix
+        intro _purpose
         rfl)) (fun o h => (both o (List.mem_append_right _ h)).1)
       (fun o h => (both o (List.mem_append_right _ h)).2) fold cover kept frame⟩
   · intro e he rt route
