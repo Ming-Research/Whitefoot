@@ -1,3 +1,5 @@
+import Whitefoot.DescribeProof.HeldReferences.Proved
+import Whitefoot.DescribeProof.SavedPlaces.Whole
 import Whitefoot.HeaderPaths
 import Fixtures.MapMeasures
 import Fixtures.ChapterSetting
@@ -5,7 +7,7 @@ import Fixtures.NumberChecks
 import Whitefoot.DescribeProof.HeldReferences.NumberFlow
 import Whitefoot.DescribeProof.HeldReferences.NumberHeader
 import Whitefoot.DescribeProof.HeldReferences.NumberWrites
-import Whitefoot.DescribeProof.HeldReferences.NumberTaken
+import Whitefoot.DescribeProof.HeldReferences.NumberActs
 import Whitefoot.DescribeProof.HeldReferences.NumberArrival
 
 /-! Selection and borrowing in the opening of the entries length loop [PRE-1, MSR-1]. -/
@@ -13,6 +15,32 @@ import Whitefoot.DescribeProof.HeldReferences.NumberArrival
 namespace SelectedLength
 
 open Kernel
+
+/-- info: 'Kernel.selectsSources_of' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Kernel.selectsSources_of
+
+/-- info: 'Kernel.selectsReferences_of' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Kernel.selectsReferences_of
+
+/-- info: 'Kernel.typesReferents_of' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Kernel.typesReferents_of
+
+/-- info: 'Kernel.waysKept_of' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Kernel.waysKept_of
+
+/-- info: 'Kernel.DescribeProof.SavedPlaces.savedPlaces_of' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Kernel.DescribeProof.SavedPlaces.savedPlaces_of
+
+/-- info: 'Kernel.DescribeProof.HeldReferences.WithNumbers.ordinary_paths_on_edge' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound] -/
+#guard_msgs in
+#print axioms Kernel.DescribeProof.HeldReferences.WithNumbers.ordinary_paths_on_edge
 
 #print axioms Kernel.WaysKept.target_moves_with_tables
 
@@ -26,6 +54,13 @@ open Kernel
 #print axioms Kernel.DescribeProof.HeldReferences.taken_projected
 #print axioms Kernel.DescribeProof.HeldReferences.projected_arrival
 #print axioms Kernel.DescribeProof.HeldReferences.projected_input
+
+#print axioms Kernel.DescribeProof.HeldReferences.numbers_borrow
+#print axioms Kernel.DescribeProof.HeldReferences.numberEntry_holds
+#print axioms Kernel.DescribeProof.HeldReferences.aliveNumbers_join
+#print axioms Kernel.DescribeProof.HeldReferences.numberPoint_wait
+#print axioms Kernel.DescribeProof.HeldReferences.aliveNumbers_put
+#print axioms Kernel.DescribeProof.HeldReferences.opening_numbers
 
 namespace Numbers
 
@@ -229,6 +264,16 @@ private def changedStore (value : Owned) (map : Place) : Option Store := do
   guard (changed.at? p.path != value.at? p.path)
   return { acts := [([], 0)], roots := [(m.root, .owned changed)] }
 
+-- A call that updates the unrelated entry keeps the whole table,
+-- including when the projected run has no slots.
+example (ks : Prelude.KeySet) (after : Store) (edit : changedStore (.emptyMap 0) m = some after) :
+    WaysKept.TablesKept store after (EntriesWord.mk m ks.keys.length [first]).held := by
+  intro w eq _ _ _
+  obtain rfl := WaysKept.MapPaths.held_inj eq
+  have same : after = (changedStore (.emptyMap 0) m).getD store := by rw [edit]; rfl
+  rw [same]
+  rfl
+
 /-- At the level of the path search, a sparse sequence lists stored keys,
 even past its aggregate part count. -/
 private def sparsePaths (s : Sparse) : List Path :=
@@ -323,6 +368,14 @@ private def scope (acts : List (Act (ctx true))) : Bool × Bool :=
 #guard scope (project true "initial").dropLast == (true, true)
 #guard scope (project true "initial") == (false, true)
 
+open Kernel.DescribeProof.HeldReferences in
+example : ActsKeptWith (fun _ _ _ => True) (stateAtEntry (ctx true) (signature true)) []
+    (project true "initial") := by
+  apply actsKept_of
+  · decide +kernel
+  · rfl
+  · simp [project, Act.selectsEntries]
+
 private def headPt : SPt := { fn := "walk", pos := [1] }
 
 private def loopCode (observes : Bool) : FnCode (ctx observes) :=
@@ -343,6 +396,73 @@ private def valuation (ks : Prelude.KeySet) : SValuation :=
       else none
     place := fun x => if x == "es^" then some m else some (.binding ([], 0) x)
     took := fun _ => none }
+
+/-- A call to a function returning zero with no arguments, between
+binding the length of the incoming range and reading it again. -/
+private def pause : CallInfo (ctx true) :=
+  { callee := "pause", refs := [], values := [], result := "answer", resultTy := .owned Ty.u64,
+    site := "pause", ctx := {},
+    contract := { params := [], result := "result", requires := [], ensures := [] } }
+
+private def beforePause : State (ctx true) :=
+  (stateAtEntry (ctx true) (signature true)).applyAll
+    (project true "initial" ++ [.declare "r" "r" "initial" "start r"])
+
+private def zero : EntriesWord := ⟨m, 0, [first]⟩
+
+private def atPause : ArrivalAt (ctx true) :=
+  let run := (Sel.entries m {}).capture [first]
+  let entry := { store with roots := (.binding ([], 1) "es", run) :: store.roots, acts := [([], 1), ([], 0)] }
+  let holder := Place.binding ([], 1) "r"
+  { store := { entry with roots := (holder.root, zero.held) :: entry.roots }, entry,
+    history := [⟨holder.root, [zero.place], zero.held.support, true⟩,
+      ⟨.binding ([], 1) "es", [], run.support, true⟩],
+    place := fun x => if x == "es^" then some m else some (.binding ([], 1) x), took := fun _ => none }
+
+private def pauseValues := { valuation {} with place := atPause.place }
+
+private def answer : RootEntry (ctx true).toRelSetting :=
+  ⟨"result", .binding ([], 2) "result", .owned (u64V 0), .owned Ty.u64⟩
+
+#guard pause.formedIn beforePause
+#guard (ctx true).refValid atPause.history (.binding ([], 1) "r")
+#guard (beforePause.rootVer "r").any fun ver =>
+  let memo := evalAll (ctx true) pauseValues beforePause
+  contentIn memo ver == some zero.held &&
+    match (beforePause.targetsOf beforePause.nodes.length ver).filter (RefTarget.selected pauseValues memo) with
+    | [t] => t.entriesLength && targetAt (ctx true) beforePause pauseValues atPause.store t zero.held (.owned Ty.u64)
+    | _ => false
+
+private def afterPause := callContinuation (ctx true) beforePause pause
+private def savedName := (afterPause.rootVer "r").getD ""
+private def savedTargets := (afterPause.targetsOf afterPause.nodes.length savedName).filter
+    (RefTarget.selected pauseValues (evalAll (ctx true) pauseValues afterPause))
+
+open Kernel.DescribeProof.HeldReferences in
+example : SelectsLength afterPause pauseValues atPause.store savedName zero.place zero.keys (.owned Ty.u64) := by
+  exact ⟨savedTargets[0]'(by decide +kernel), rfl, rfl, (by decide +kernel), rfl⟩
+
+open Kernel.DescribeProof.HeldReferences in
+example : ¬ SelectsLength afterPause pauseValues miscounted savedName zero.place zero.keys (.owned Ty.u64) := by
+  rintro ⟨t, one, _, _, hit⟩
+  have eq : savedTargets = [savedTargets[0]'(by decide +kernel)] := rfl
+  obtain rfl := List.singleton_inj.mp (one.symm.trans eq)
+  cases hit
+
+example : CallReturned (ctx true) beforePause pause pauseValues atPause atPause [] answer ∧
+    WaysKept.TablesKept atPause.store atPause.store zero.held := by
+  constructor
+  · refine ⟨⟨rfl, rfl, rfl, fun _ _ _ _ => rfl⟩, rfl, fun _ _ => rfl, ?_, rfl, rfl, ?_,
+      ?_, fun _ _ _ _ => rfl, rfl, rfl⟩
+    · intro w h
+      exact nomatch (show w ∈ ([] : List (String × RowRegion)) from h)
+    · intro s tag h
+      exact nomatch (show (s, tag) ∈ [] from h)
+    · change storeTyped _ _ _ = true
+      rfl
+  · intro w eq _ _ _
+    obtain rfl := WaysKept.MapPaths.held_inj eq
+    rfl
 
 private def loopCheck (observes : Bool) (ks : Prelude.KeySet) : Option String := do
   let code := loopCode observes

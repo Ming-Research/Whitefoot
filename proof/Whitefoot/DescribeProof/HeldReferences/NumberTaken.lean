@@ -1,4 +1,4 @@
-import Whitefoot.DescribeProof.HeldReferences.ProjectedNumbers
+import Whitefoot.DescribeProof.HeldReferences.NumberTracking
 
 /-! # Recovering the length from an act on a transfer
 
@@ -14,17 +14,17 @@ open StateProof StateProof.Growing StateProof.Extend
 variable {σ : StateSetting} {st : State σ} {v : SValuation} {a b : ArrivalAt σ}
   {tg : RefTarget} {name ref : String} {ty : σ.Ty} {m : Place} {es ks : List Place}
 
-theorem taken_run_number (wf : st.WellFormed = true)
+theorem taken_run_at (wf : st.WellFormed = true)
     (formed : (Act.refPart name ref [.field "len"] ty : Act σ).formedIn st = true)
     (taken : ActTaken σ st v a b (.refPart name ref [.field "len"] ty))
     (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [tg])
-    (run : tg.capture.isRun = true) (resolves : TemporarySelects σ st v a.store ref)
+    (run : tg.capture.isRun = true)
     (held : contentIn (evalAll σ v st) (st.canon ref) = some (.range ⟨m, true⟩ es ks)) :
-    ∃ ver, NumberFound st a v ref [.field "len"] tg ver ⟨m, es.length, ks⟩ := by
+    ∃ ver, NumberAt st v a.store ref tg [.field "len"] ver ⟨m, es.length, ks⟩ := by
   simp only [Act.formedIn, Bool.and_eq_true] at formed
   obtain ⟨⟨⟨⟨⟨_, read⟩, _⟩, _⟩, _⟩, _⟩ := formed
   have canon := canon_of_has wf (has_of_isVal read)
-  obtain ⟨_, _, valid, t, p, selected, place, _⟩ := taken
+  obtain ⟨_, _, _, t, p, selected, place, _⟩ := taken
   obtain rfl : t = tg := List.singleton_inj.mp (selected.symm.trans one)
   have immune := FormsProof.run_immutable (s := a.store) (t := t) held "len" []
   unfold throughReadPlace at place
@@ -55,10 +55,7 @@ theorem taken_run_number (wf : st.WellFormed = true)
     have map := (RunBase.mk.inj base).1
     rw [map, elements, selectors, ← size]
   rw [← identity]
-  refine ⟨ver, one, valid, resolves, fun plain => ?_, fun no => absurd run (by simp [no]),
-    .inl run, canon, hv, present, ⟨g, u, hg, hu, ?_, eq_of_beq keys⟩, table, immune, ?_, number⟩
-  · rw [plain] at run
-    cases run
+  refine ⟨ver, .inl run, canon, hv, present, ⟨g, u, hg, hu, ?_, eq_of_beq keys⟩, table, immune, ?_, number⟩
   · rw [eq_of_beq addr]
     exact physical
   · intro r address
@@ -66,13 +63,24 @@ theorem taken_run_number (wf : st.WellFormed = true)
     rw [src.1, src.2, canon, held] at address
     cases address
 
-/-- For a projected run the act itself supplies the table. Formation
-also determines the type of the new reference node. -/
-theorem taken_projected (laws : StateLaws σ) (wf : st.WellFormed = true)
+theorem taken_run_number (wf : st.WellFormed = true)
     (formed : (Act.refPart name ref [.field "len"] ty : Act σ).formedIn st = true)
     (taken : ActTaken σ st v a b (.refPart name ref [.field "len"] ty))
     (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [tg])
     (run : tg.capture.isRun = true) (resolves : TemporarySelects σ st v a.store ref)
+    (held : contentIn (evalAll σ v st) (st.canon ref) = some (.range ⟨m, true⟩ es ks)) :
+    ∃ ver, NumberFound st a v ref [.field "len"] tg ver ⟨m, es.length, ks⟩ := by
+  obtain ⟨ver, at_⟩ := taken_run_at wf formed taken one run held
+  exact ⟨ver, one, taken.2.2.1, resolves, (by intro plain; rw [plain] at run; cases run),
+    fun no => absurd run (by simp [no]), at_⟩
+
+/-- For a projected run the act itself supplies the table. Formation
+also determines the type of the new reference node. -/
+theorem taken_projected_data (laws : StateLaws σ) (wf : st.WellFormed = true)
+    (formed : (Act.refPart name ref [.field "len"] ty : Act σ).formedIn st = true)
+    (taken : ActTaken σ st v a b (.refPart name ref [.field "len"] ty))
+    (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [tg])
+    (run : tg.capture.isRun = true)
     (held : contentIn (evalAll σ v st) (st.canon ref) = some (.range ⟨m, true⟩ es ks))
     (place : v.place tg.root = some m) (base : (st.rootVer tg.root).bind st.tyOf =
       (st.tyOf (st.canon ref)).bind σ.referent)
@@ -83,14 +91,26 @@ theorem taken_projected (laws : StateLaws σ) (wf : st.WellFormed = true)
     let word : EntriesWord := ⟨m, es.length, ks⟩
     contentIn (evalAll σ v next) (next.canon name) = some word.held ∧
       SelectsLength next v b.store (next.canon name) word.place ks (σ.int 64 false) ∧
-      TypedName next v b.store (next.canon name) := by
-  obtain ⟨ver, found⟩ := taken_run_number wf formed taken one run resolves held
-  rw [found.number.version, Option.bind_some] at base
-  obtain ⟨_, value, sel, there⟩ := projected_borrow laws wf formed found run held place base proj parent path
+      TypedName next v b.store (next.canon name) ∧
+      (∀ t u, next.tyOf (next.canon name) = some t → σ.referent t = some u → σ.int 64 false = u) ∧
+      ∀ t ∈ (next.targetsOf next.nodes.length (next.canon name)).filter (RefTarget.selected v (evalAll σ v next)),
+        t.path = [] ∧ t.root = tg.root ∧ t.projection = st.projectionOf tg.root := by
+  obtain ⟨ver, found⟩ := taken_run_at wf formed taken one run held
+  rw [found.version, Option.bind_some] at base
+  obtain ⟨_, value, sel, there, empty⟩ := projected_borrow_at laws wf formed one taken.2.2.1 found run held
+    place base proj parent path
   rw [taken.1]
   refine ⟨value, sel, ?_⟩
-  intro g t u content typed refers _
-  obtain rfl := Option.some.inj (value.symm.trans content)
+  suffices type : ∀ t u, (st.perform (.refPart name ref [.field "len"] ty)).tyOf
+      ((st.perform (.refPart name ref [.field "len"] ty)).canon name) = some t →
+      σ.referent t = some u → σ.int 64 false = u by
+    constructor
+    · intro g t u content typed refers _
+      obtain rfl := Option.some.inj (value.symm.trans content)
+      rw [← type t u typed refers]
+      exact there
+    · exact ⟨type, empty⟩
+  intro t u typed refers
   obtain ⟨_, well⟩ := perform_quiet laws (wellFormed_iff.mp wf) _ formed rfl
   let next := st.perform (.refPart name ref [.field "len"] ty)
   let ts := (st.targetsOf st.nodes.length ref).filterMap (st.partTarget (st.canon ref) [.field "len"])
@@ -113,11 +133,66 @@ theorem taken_projected (laws : StateLaws σ) (wf : st.WellFormed = true)
     all_goals rw [hc] at run; cases run
   unfold State.placeFormed at ok
   rw [cap] at ok
-  obtain ⟨source, type, view⟩ := run_view found run held
+  obtain ⟨source, type, view⟩ := run_view_at found run held
   obtain ⟨_, _, _, _, len⟩ := view_count view
   have eq := any_typed laws (Bool.and_eq_true_iff.mp ok).2 refers
   simp [State.placeTy, cap, type, len] at eq
-  rw [← eq]
-  exact there
+  exact eq
+
+theorem taken_projected_tracks (laws : StateLaws σ) (wf : st.WellFormed = true)
+    (formed : (Act.refPart name ref [.field "len"] ty : Act σ).formedIn st = true)
+    (taken : ActTaken σ st v a b (.refPart name ref [.field "len"] ty))
+    (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [tg])
+    (run : tg.capture.isRun = true)
+    (held : contentIn (evalAll σ v st) (st.canon ref) = some (.range ⟨m, true⟩ es ks))
+    (place : v.place tg.root = some m) (base : (st.rootVer tg.root).bind st.tyOf =
+      (st.tyOf (st.canon ref)).bind σ.referent)
+    {c : String} (proj : st.projectionOf tg.root = some c)
+    (parent : contentIn (evalAll σ v st) c = some (.range ⟨m, true⟩ es ks))
+    (path : tg.path = []) {A : Place → σ.Ty → Prop}
+    (separate : ∀ y ∈ es, y.overlaps (m.below [Layout.lengths, es.length]) = false)
+    (beside : Wordlike σ b.store A (m.below [Layout.lengths])) :
+    let next := st.perform (.refPart name ref [.field "len"] ty)
+    let word : EntriesWord := ⟨m, es.length, ks⟩
+    contentIn (evalAll σ v next) (next.canon name) = some word.held ∧
+      SelectsLength next v b.store (next.canon name) word.place ks (σ.int 64 false) ∧
+      TypedName next v b.store (next.canon name) ∧
+      TracksNumber next v b.store A (next.canon name) := by
+  obtain ⟨value, sel, typed, type, empty⟩ := taken_projected_data laws wf formed taken one run held place base proj parent path
+  obtain ⟨quiet, well⟩ := perform_quiet laws (wellFormed_iff.mp wf) _ formed rfl
+  have has : st.has c = true := by
+    cases e : st.has c with
+    | true => rfl
+    | false => rw [contentIn_of_not_has e] at parent; cases parent
+  refine ⟨value, sel, typed, _, _, value, fun t u ht hr _ => ?_⟩
+  rw [← type t u ht hr]
+  refine ⟨sel, fun y mem => ⟨?_, fun z eq => ?_⟩⟩
+  · obtain ⟨nil, root, recorded⟩ := empty y mem
+    refine ⟨nil, ?_, c, _, ?_, (content_kept wf well.wellFormed quiet.adds.nodes (fun _ _ => rfl) has).trans parent, separate⟩
+    all_goals unfold State.projectionOf; rw [quiet.formal?, root]
+    · exact recorded
+    · exact proj
+  · obtain rfl := Kernel.WaysKept.MapPaths.held_inj (w := z)
+      (show z.held = (EntriesWord.mk m es.length ks).held from eq)
+    exact beside
+
+theorem taken_projected (laws : StateLaws σ) (wf : st.WellFormed = true)
+    (formed : (Act.refPart name ref [.field "len"] ty : Act σ).formedIn st = true)
+    (taken : ActTaken σ st v a b (.refPart name ref [.field "len"] ty))
+    (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [tg])
+    (run : tg.capture.isRun = true) (_resolves : TemporarySelects σ st v a.store ref)
+    (held : contentIn (evalAll σ v st) (st.canon ref) = some (.range ⟨m, true⟩ es ks))
+    (place : v.place tg.root = some m) (base : (st.rootVer tg.root).bind st.tyOf =
+      (st.tyOf (st.canon ref)).bind σ.referent)
+    {c : String} (proj : st.projectionOf tg.root = some c)
+    (parent : contentIn (evalAll σ v st) c = some (.range ⟨m, true⟩ es ks))
+    (path : tg.path = []) :
+    let next := st.perform (.refPart name ref [.field "len"] ty)
+    let word : EntriesWord := ⟨m, es.length, ks⟩
+    contentIn (evalAll σ v next) (next.canon name) = some word.held ∧
+      SelectsLength next v b.store (next.canon name) word.place ks (σ.int 64 false) ∧
+      TypedName next v b.store (next.canon name) := by
+  obtain ⟨value, sel, typed, _⟩ := taken_projected_data laws wf formed taken one run held place base proj parent path
+  exact ⟨value, sel, typed⟩
 
 end Kernel.DescribeProof.HeldReferences

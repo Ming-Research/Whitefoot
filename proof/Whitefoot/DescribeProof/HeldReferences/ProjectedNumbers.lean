@@ -128,8 +128,8 @@ theorem selected_part (laws : StateLaws σ) (wf : st.WellFormed = true) {name re
   exact (List.filter_congr fun x hx => selected_alike wf wf wt (fun _ h => h) quiet.adds.nodes
     (fun _ _ => rfl) rfl (ok x hx)).trans active
 
-theorem run_view {ref : String} {a : ArrivalAt σ}
-    (found : NumberFound st a v ref [.field "len"] tg ver w) (run : tg.capture.isRun = true)
+theorem run_view_at {ref : String}
+    (at_ : NumberAt st v s ref tg [.field "len"] ver w) (run : tg.capture.isRun = true)
     (held : contentIn (evalAll σ v st) (st.canon ref) = some (.range ⟨m, true⟩ es ks)) :
     ∃ ty, (st.tyOf (st.canon ref)).bind σ.referent = some ty ∧
       EntriesWord.ofView σ ty (.range ⟨m, true⟩ es ks) [.field "len"] = some w := by
@@ -137,10 +137,65 @@ theorem run_view {ref : String} {a : ArrivalAt σ}
     cases cap : tg.capture <;> try exact ⟨rfl, rfl⟩
     rw [cap] at run
     cases run
-  have number := found.number.source.2
+  have number := at_.source.2
   dsimp only [State.rangeSource] at number
-  rw [src.1, src.2, found.number.canonical, held] at number
+  rw [src.1, src.2, at_.canonical, held] at number
   exact (FormsProof.number_range (path := [.field "len"]) rfl number).2
+
+theorem run_view {ref : String} {a : ArrivalAt σ}
+    (found : NumberFound st a v ref [.field "len"] tg ver w) (run : tg.capture.isRun = true)
+    (held : contentIn (evalAll σ v st) (st.canon ref) = some (.range ⟨m, true⟩ es ks)) :
+    ∃ ty, (st.tyOf (st.canon ref)).bind σ.referent = some ty ∧
+      EntriesWord.ofView σ ty (.range ⟨m, true⟩ es ks) [.field "len"] = some w := by
+  exact run_view_at found.number run held
+
+theorem projected_borrow_at (laws : StateLaws σ) (wf : st.WellFormed = true)
+    {a : ArrivalAt σ} {name ref : String} {ty : σ.Ty}
+    (formed : (Act.refPart name ref [.field "len"] ty : Act σ).formedIn st = true)
+    (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [tg])
+    (valid : referenceValid st a v ref = true)
+    (at_ : NumberAt st v a.store ref tg [.field "len"] ver w)
+    (run : tg.capture.isRun = true)
+    (held : contentIn (evalAll σ v st) (st.canon ref) = some (.range ⟨m, true⟩ es ks))
+    (place : v.place tg.root = some w.map) (base : st.tyOf ver = (st.tyOf (st.canon ref)).bind σ.referent)
+    (proj : st.projectionOf tg.root = some c) (parent : contentIn (evalAll σ v st) c = some (.range ⟨m, true⟩ es ks))
+    (path : tg.path = []) :
+    let act := Act.refPart (σ := σ) name ref [.field "len"] ty
+    let next := st.perform act
+    ActTaken σ st v a a act ∧ contentIn (evalAll σ v next) (next.canon name) = some w.held ∧
+      SelectsLength next v a.store (next.canon name) w.place w.keys (σ.int 64 false) ∧
+      ReferentThere σ a.store (σ.int 64 false) w.held ∧
+      ∀ t ∈ (next.targetsOf next.nodes.length (next.canon name)).filter (RefTarget.selected v (evalAll σ v next)),
+        t.path = [] ∧ t.root = tg.root ∧ t.projection = st.projectionOf tg.root := by
+  obtain ⟨u, type, view⟩ := run_view_at at_ run held
+  rw [type] at base
+  obtain ⟨taken, content, _⟩ := FormsProof.number_form_at laws wf formed one valid
+    (by intro plain; rw [plain] at run; cases run) (fun no => absurd run (by simp [no]))
+    at_ (FormsProof.counted_field _)
+  let part := FormsProof.elementPart st (st.canon ref) [.field "len"] ver tg
+  have root := at_.version
+  have made : st.partTarget (st.canon ref) [.field "len"] tg = some part := by
+    unfold part FormsProof.elementPart
+    unfold State.partTarget
+    rw [root, Option.map_some]
+    cases cap : tg.capture <;> try rfl
+    all_goals rw [cap] at run; cases run
+  have declared : σ.entriesLength u [.field "len"] = true := by
+    unfold EntriesWord.ofView at view
+    obtain ⟨_, test, _⟩ := Option.bind_eq_some_iff.mp view
+    exact of_guard_some test
+  have length : part.entriesLength = true := by
+    simp [part, FormsProof.elementPart, run, type, declared]
+  have hit := projected_element laws view at_.table place root
+    (wf_rootVer wf _ (mem_of_lookup _ root)) base proj parent (tg := part) length path
+    (par := st.canon ref) (below := [.field "len"]) rfl (.inl ⟨rfl, type, held⟩)
+  obtain ⟨one, good⟩ := selected_part laws wf formed one made hit
+  have other : part.capture ≠ .plain := by change Capture.element (st.canon ref) [.field "len"] ≠ .plain; nofun
+  refine ⟨taken, content, ⟨part, one, length, other, good⟩, length_typed laws length other hit, ?_⟩
+  intro t mem
+  rw [one, List.mem_singleton] at mem
+  subst t
+  exact ⟨path, rfl, rfl⟩
 
 /-- Borrowing the length of a projected selection. The binding that
 supplied it need not have the same name as the formal. -/
@@ -158,29 +213,9 @@ theorem projected_borrow (laws : StateLaws σ) (wf : st.WellFormed = true)
     ActTaken σ st v a a act ∧ contentIn (evalAll σ v next) (next.canon name) = some w.held ∧
       SelectsLength next v a.store (next.canon name) w.place w.keys (σ.int 64 false) ∧
       ReferentThere σ a.store (σ.int 64 false) w.held := by
-  obtain ⟨u, type, view⟩ := run_view found run held
-  rw [type] at base
-  obtain ⟨taken, content, _⟩ := FormsProof.number_form laws wf formed found (FormsProof.counted_field _)
-  let part := FormsProof.elementPart st (st.canon ref) [.field "len"] ver tg
-  have root := found.number.version
-  have made : st.partTarget (st.canon ref) [.field "len"] tg = some part := by
-    unfold part FormsProof.elementPart
-    unfold State.partTarget
-    rw [root, Option.map_some]
-    cases cap : tg.capture <;> try rfl
-    all_goals rw [cap] at run; cases run
-  have declared : σ.entriesLength u [.field "len"] = true := by
-    unfold EntriesWord.ofView at view
-    obtain ⟨_, test, _⟩ := Option.bind_eq_some_iff.mp view
-    exact of_guard_some test
-  have length : part.entriesLength = true := by
-    simp [part, FormsProof.elementPart, run, type, declared]
-  have hit := projected_element laws view found.number.table place root
-    (wf_rootVer wf _ (mem_of_lookup _ root)) base proj parent (tg := part) length path
-    (par := st.canon ref) (below := [.field "len"]) rfl (.inl ⟨rfl, type, held⟩)
-  obtain ⟨one, good⟩ := selected_part laws wf formed found.one made hit
-  have other : part.capture ≠ .plain := by change Capture.element (st.canon ref) [.field "len"] ≠ .plain; nofun
-  exact ⟨taken, content, ⟨part, one, length, other, good⟩, length_typed laws length other hit⟩
+  obtain ⟨taken, value, sel, there, _⟩ := projected_borrow_at laws wf formed found.one found.valid
+    found.number run held place base proj parent path
+  exact ⟨taken, value, sel, there⟩
 
 /-- Recover the original view from a projected target. This uses the
 capture of the formal, even if the holder used to borrow it has changed. -/
@@ -217,6 +252,58 @@ theorem projected_view (proj : st.projectionOf tg.root = some c) (path : tg.path
 
 /-- Reborrowing a length through an empty path. A saved choice changes
 the source of the element capture. An existing element keeps its source. -/
+theorem projected_alias_at (laws : StateLaws σ) (wf : st.WellFormed = true)
+    {a : ArrivalAt σ} {name ref : String} {ty : σ.Ty}
+    (formed : (Act.refPart name ref [] ty : Act σ).formedIn st = true)
+    (chosen : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [tg])
+    (valid : referenceValid st a v ref = true) (nonplain : tg.capture ≠ .plain)
+    (recorded : tg.capture.isRun = false → tg.capture.isSaved = false → tg.projection = st.projectionOf tg.root)
+    (number : NumberAt st v a.store ref tg [] ver w)
+    (type : (st.tyOf (st.canon ref)).bind σ.referent = some (σ.int 64 false))
+    (proj : st.projectionOf tg.root = some c) (path : tg.path = []) (length : tg.entriesLength = true)
+    (hit : targetAt σ st v a.store tg w.held (σ.int 64 false) = true) :
+    let act := Act.refPart (σ := σ) name ref [] ty
+    let next := st.perform act
+    ActTaken σ st v a a act ∧ contentIn (evalAll σ v next) (next.canon name) = some w.held ∧
+      SelectsLength next v a.store (next.canon name) w.place w.keys (σ.int 64 false) ∧
+        ∀ t ∈ (next.targetsOf next.nodes.length (next.canon name)).filter (RefTarget.selected v (evalAll σ v next)),
+          t.path = [] ∧ t.root = tg.root ∧ t.projection = st.projectionOf tg.root := by
+  obtain ⟨taken, content, _⟩ := FormsProof.number_form_at laws wf formed chosen valid nonplain recorded number FormsProof.counted_nil
+  have held := FormsProof.NumberRef.content (st := st) (v := v) (s := a.store) (ref := ref) (w := w)
+    ⟨tg, ver, chosen, nonplain, by simp [RefTarget.writable, length], number⟩
+  obtain ⟨k, b, par, hp, hr, hv, ht, hb, view, table⟩ := projected_view proj path length nonplain hit
+  refine ⟨taken, content, ?_⟩
+  have give : ∀ part, st.partTarget (st.canon ref) [] tg = some part → part.entriesLength = true →
+      part.capture ≠ .plain → targetAt σ st v a.store part w.held (σ.int 64 false) = true →
+      let next := st.perform (.refPart name ref [] ty)
+      SelectsLength next v a.store (next.canon name) w.place w.keys (σ.int 64 false) ∧
+        ∀ t ∈ (next.targetsOf next.nodes.length (next.canon name)).filter (RefTarget.selected v (evalAll σ v next)),
+          t.path = [] ∧ t.root = tg.root ∧ t.projection = st.projectionOf tg.root := by
+    intro part made mark other ok
+    obtain ⟨one, good⟩ := selected_part laws wf formed chosen made ok
+    refine ⟨⟨part, one, mark, other, good⟩, fun t mem => ?_⟩
+    rw [one, List.mem_singleton] at mem
+    subst t
+    unfold State.partTarget at made
+    obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp made
+    cases cap : tg.capture
+    case plain => exact absurd cap nonplain
+    case element => exact ⟨path, rfl, recorded (by rw [cap]; rfl) (by rw [cap]; rfl)⟩
+    all_goals exact ⟨path, rfl, rfl⟩
+  cases cap : tg.capture with
+  | plain => exact absurd cap nonplain
+  | element parent below =>
+    refine give { tg with ver := k } ?_ length nonplain hit
+    simp [State.partTarget, hr, cap]
+  | saved l =>
+    let part := FormsProof.elementPart st (st.canon ref) [] k tg
+    have mark : part.entriesLength = true := by simp [part, FormsProof.elementPart, length]
+    refine give part ?_ mark (by change Capture.element (st.canon ref) [] ≠ .plain; nofun) ?_
+    · simp only [State.partTarget, hr, Option.map_some, cap, part, FormsProof.elementPart]
+    · exact projected_element laws view table hp hr hv ht proj hb mark path (par := st.canon ref)
+        (below := []) rfl (.inr ⟨rfl, type, held⟩)
+  | _ => simp [targetAt, hp, hr, hv, ht, proj, parentIn, hb, cap, Capture.isSaved, EntriesWord.held] at hit
+
 theorem projected_alias (laws : StateLaws σ) (wf : st.WellFormed = true)
     {a : ArrivalAt σ} {name ref : String} {ty : σ.Ty}
     (formed : (Act.refPart name ref [] ty : Act σ).formedIn st = true)
@@ -228,30 +315,8 @@ theorem projected_alias (laws : StateLaws σ) (wf : st.WellFormed = true)
     let next := st.perform act
     ActTaken σ st v a a act ∧ contentIn (evalAll σ v next) (next.canon name) = some w.held ∧
       SelectsLength next v a.store (next.canon name) w.place w.keys (σ.int 64 false) := by
-  obtain ⟨taken, content, _⟩ := FormsProof.number_form laws wf formed found FormsProof.counted_nil
-  have held := FormsProof.NumberRef.content (st := st) (v := v) (s := a.store) (ref := ref) (w := w)
-    ⟨tg, ver, found.one, found.other, by simp [RefTarget.writable, length], found.number⟩
-  obtain ⟨k, b, par, hp, hr, hv, ht, hb, view, table⟩ := projected_view proj path length found.other hit
-  refine ⟨taken, content, ?_⟩
-  have give : ∀ part, st.partTarget (st.canon ref) [] tg = some part → part.entriesLength = true →
-      part.capture ≠ .plain → targetAt σ st v a.store part w.held (σ.int 64 false) = true →
-      let next := st.perform (.refPart name ref [] ty)
-      SelectsLength next v a.store (next.canon name) w.place w.keys (σ.int 64 false) := by
-    intro part made mark other ok
-    obtain ⟨one, good⟩ := selected_part laws wf formed found.one made ok
-    exact ⟨part, one, mark, other, good⟩
-  cases cap : tg.capture with
-  | plain => exact absurd cap found.other
-  | element parent below =>
-    refine give { tg with ver := k } ?_ length found.other hit
-    simp [State.partTarget, hr, cap]
-  | saved l =>
-    let part := FormsProof.elementPart st (st.canon ref) [] k tg
-    have mark : part.entriesLength = true := by simp [part, FormsProof.elementPart, length]
-    refine give part ?_ mark (by change Capture.element (st.canon ref) [] ≠ .plain; nofun) ?_
-    · simp only [State.partTarget, hr, Option.map_some, cap, part, FormsProof.elementPart]
-    · exact projected_element laws view table hp hr hv ht proj hb mark path (par := st.canon ref)
-        (below := []) rfl (.inr ⟨rfl, type, held⟩)
-  | _ => simp [targetAt, hp, hr, hv, ht, proj, parentIn, hb, cap, Capture.isSaved, EntriesWord.held] at hit
+  obtain ⟨taken, value, sel, _⟩ := projected_alias_at laws wf formed found.one found.valid found.other
+    found.recorded found.number type proj path length hit
+  exact ⟨taken, value, sel⟩
 
 end Kernel.DescribeProof.HeldReferences

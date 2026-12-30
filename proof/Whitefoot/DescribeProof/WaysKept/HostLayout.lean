@@ -314,26 +314,38 @@ theorem WalkStart.typed {σ : StateSetting} {idx : String → Option Int} {ty : 
     simp only [Held.typedPlaces, element, Option.toList_some, List.flatMap_singleton]
     exact List.mem_map.mpr ⟨p, List.mem_of_getElem? at_, rfl⟩
 
+/-- A nonempty walk above the reference starts in the aligned set
+or at a descriptor word. -/
+def WalkPlaced {σ : StateSetting} (st : State σ) (v : SValuation) (s : Store)
+    (A : Place → σ.Ty → Prop) (tg : RefTarget) (held : Held) : Prop :=
+  ∀ {base el path r}, WalkOrigin st v tg base el path → path ≠ [] → AboveAnchor held (base.below r) →
+    DescribeProof.HeldReferences.Placed σ s A (base, el)
+
+theorem walkPlaced_of_settled {σ : StateSetting} {st : State σ} {v : SValuation}
+    {s : Store} {A : Place → σ.Ty → Prop} {tg : RefTarget} {held : Held} {ty : σ.Ty} (settled : DescribeProof.HeldReferences.Settled σ st v s A tg held ty) :
+    WalkPlaced st v s A tg held := by
+  intro base el path r origin ne anchor
+  obtain ⟨baseTy, parent, full, source, start⟩ := origin
+  obtain ⟨nonempty, member⟩ := start.typed ne
+  obtain ⟨x, hx, above⟩ := anchor
+  have anchored := ov_covers_trans (ov_covers_below base r) above
+  cases source with
+  | root p ver _ _ hp hr _ ht hb =>
+    exact settled.base nonempty p ver _ _ hp hr ht hb _ member ⟨x, hx, anchored⟩
+  | element par _ _ _ hc ht hg =>
+    exact settled.source par _ _ _ hc ht hg _ member ⟨x, hx, anchored⟩
+
 /-- Steps lead from the aligned places to each storage a settled target's walk
 passes. The walk does not start at a descriptor word, since a word's type has
 no elements. -/
 theorem settled_container {σ : StateSetting} {st : State σ} {v : SValuation}
     {s : Store} {A : Place → σ.Ty → Prop}
-    {tg : RefTarget} {held : Held} {ty : σ.Ty} (settled : DescribeProof.HeldReferences.Settled σ st v s A tg held ty)
+    {tg : RefTarget} {held : Held} (settled : WalkPlaced st v s A tg held)
     {base : Place} {el : σ.Ty} {path : SPath} {a : Owned} {r : Path}
     (origin : WalkOrigin st v tg base el path) (ne : path ≠ []) (anchor : AboveAnchor held (base.below r))
     (here : ownedAt s base = some a) {u : Path} {t : σ.Ty} (leads : TypeLeads σ (tagsIn a) el u t)
     (element : (σ.element t).isSome = true) : Reached σ s A (base.below u) t := by
-  obtain ⟨baseTy, parent, full, source, start⟩ := origin
-  obtain ⟨nonempty, member⟩ := start.typed ne
-  obtain ⟨x, hx, above⟩ := anchor
-  have anchored := ov_covers_trans (ov_covers_below base r) above
-  have placed : DescribeProof.HeldReferences.Placed σ s A (base, el) := by
-    cases source with
-    | root p ver _ _ hp hr _ ht hb =>
-      exact settled.base nonempty p ver _ _ hp hr ht hb _ member ⟨x, hx, anchored⟩
-    | element par _ _ _ hc ht hg =>
-      exact settled.source par _ _ _ hc ht hg _ member ⟨x, hx, anchored⟩
+  have placed := settled origin ne anchor
   rcases placed with atBase | word
   · rw [← tagsAt_owned here] at leads
     exact ⟨base, el, atBase, u, rfl, leads⟩
@@ -348,22 +360,13 @@ theorem settled_container {σ : StateSetting} {st : State σ} {v : SValuation}
 at the start of the walk. Both paths then belong to one aligned set. -/
 theorem settled_below {σ : StateSetting} (laws : StateLaws σ) {st : State σ} {v : SValuation}
     {s : Store} {A : Place → σ.Ty → Prop} (aligned : Aligned σ s A)
-    {tg : RefTarget} {held : Held} {ty : σ.Ty} (settled : DescribeProof.HeldReferences.Settled σ st v s A tg held ty)
+    {tg : RefTarget} {held : Held} (settled : WalkPlaced st v s A tg held)
     {base : Place} {el : σ.Ty} {path : SPath} {a : Owned} {r : Path}
     (origin : WalkOrigin st v tg base el path) (ne : path ≠ []) (anchor : AboveAnchor held (base.below r))
     (here : ownedAt s base = some a) {u : Path} {t : σ.Ty} (leads : TypeLeads σ (tagsIn a) el u t)
     {d : Place} {td : σ.Ty} (written : Reached σ s A d td) (over : (base.below u).covers d = true) :
     LedFrom σ s (base.below u) t d td := by
-  obtain ⟨baseTy, parent, full, source, start⟩ := origin
-  obtain ⟨nonempty, member⟩ := start.typed ne
-  obtain ⟨x, hx, above⟩ := anchor
-  have anchored := ov_covers_trans (ov_covers_below base r) above
-  have placed : DescribeProof.HeldReferences.Placed σ s A (base, el) := by
-    cases source with
-    | root p ver _ _ hp hr _ ht hb =>
-      exact settled.base nonempty p ver _ _ hp hr ht hb _ member ⟨x, hx, anchored⟩
-    | element par _ _ _ hc ht hg =>
-      exact settled.source par _ _ _ hc ht hg _ member ⟨x, hx, anchored⟩
+  have placed := settled origin ne anchor
   have covers := ov_covers_trans (ov_covers_below base u) over
   rcases placed with atBase | word
   · rw [← tagsAt_owned here] at leads
@@ -392,13 +395,15 @@ theorem host_settled_target (h : DescribePremises w permits src env start receiv
     (host : HostReturn R src ms s act p q a a1 a2 args (st.applyAll before) info v)
     (heads : HeadsKept a1.store a2.store held) {tg : RefTarget} {ty : (R.setting src).Ty}
     {A : Place → (R.setting src).Ty → Prop} (aligned : Aligned (R.setting src) a1.store A)
-    (settled : DescribeProof.HeldReferences.Settled (R.setting src) (st.applyAll before) v a1.store A tg held ty)
+    (settled : WalkPlaced (st.applyAll before) v a1.store A tg held)
+    (tables : tg.entriesLength = true → TablesKept a1.store a2.store held)
+    (hit : targetAt (R.setting src) (st.applyAll before) v a1.store tg held ty = true)
     (written : ∀ arg t rty, (R.setting src).referent t = some rty →
       ∀ d, WritesPlace (R.setting src) (st.applyAll before) info v a1.store arg t d →
       ∀ p tp, (p, tp) ∈ arg.typedPlaces rty → A p tp) :
     targetAt (R.setting src) (st.applyAll before) v a2.store tg held ty = true := by
   refine host_target h know free ex into state taken admits covers returned mem place holds valid1 valid2
-    host heads ?_ (fun mark => by cases mark.symm.trans settled.fixed.noLength) settled.at_
+    host heads ?_ tables hit
   intro base el path a r tp origin ne anchor here _ u t leads _ _ _ x hx over _
   obtain ⟨label, d⟩ := x
   obtain ⟨arg, t', rty, td, writes, refers, listed, _⟩ :=

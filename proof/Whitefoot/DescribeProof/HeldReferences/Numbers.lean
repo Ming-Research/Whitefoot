@@ -190,8 +190,8 @@ private theorem shared_number {parent : Held} {tp : Option σ.Ty} {m : Place} {p
 /-- During a wait, agreement at the covered places gives the root walk and
 all the projected slots. Only the length of a projected root needs
 separate evidence about its fixed table. -/
-theorem length_shared (laws : StateLaws σ) {a : ArrivalAt σ}
-    (cover : CoversUnder σ st a v) (same : Shared (coverPlaces σ st v a) s t)
+theorem length_shared_root (laws : StateLaws σ) {a : ArrivalAt σ}
+    (cover : CoversUnder σ st a v) (same : ∀ y ∈ coverPlaces σ st v a, y.root = q.root → ∀ x : Place, y.covers x = true → ownedAt t x = ownedAt s x)
     (tables : ((st.projectionOf tg.root).isSome && tg.path.isEmpty) = true → TablesKept s t (.ref q ks))
     (length : tg.entriesLength = true) (other : tg.capture ≠ .plain)
     (at_ : targetAt σ st v s tg (.ref q ks) ty = true) :
@@ -206,8 +206,13 @@ theorem length_shared (laws : StateLaws σ) {a : ArrivalAt σ}
   rotate_left
   · cases length.symm.trans no
   have inside := parent_inside cover hr hp hb
+  have roots : ∀ y ∈ heldPlaces parent, y.root = q.root := by
+    obtain ⟨p', _, place, _, under⟩ := target_root cover at_
+    rw [cover.2.1] at hp
+    obtain rfl := Option.some.inj (place.symm.trans hp)
+    exact fun y hy => (parent_roots cover hr place hb y hy).trans (under q (.inl List.mem_cons_self)).symm
   have equal : ∀ y ∈ heldPlaces parent, ownedAt t y = ownedAt s y :=
-    fun y hy => same y (inside y hy) y (covers_self _)
+    fun y hy => same y (inside y hy) (roots y hy) y (covers_self _)
   let src := st.rangeSource tg.root ""
   have stored : src.stored (some p) (some parent) t = src.stored (some p) (some parent) s := by
     simp only [src, State.rangeSource, RangeSource.stored, Option.bind_some]
@@ -239,7 +244,7 @@ theorem length_shared (laws : StateLaws σ) {a : ArrivalAt σ}
       cases Option.some.inj hb
       exact equal _ List.mem_cons_self
     · obtain ⟨y, hy, over⟩ := source_covers named
-      exact same _ (inside _ (places_held hy)) _ over) check
+      exact same _ (inside _ (places_held hy)) (roots _ (places_held hy)) _ over) check
   have found : (pathPlace σ st v t tg p b parent).any
       (numberAt σ t (st.projectionOf tg.root).isSome tg.path.isEmpty parent (pathTy σ b tg.path) (.ref q ks) q) = true := by
     unfold pathPlace
@@ -265,5 +270,13 @@ theorem length_shared (laws : StateLaws σ) {a : ArrivalAt σ}
         simp [targetAt, hp, hr, hv, ht, hb, cap, ht', hg, length, Capture.isSaved, stored] at at_ ⊢
         exact ⟨at_.1, by simpa using found⟩
     | _ => simp [targetAt, hp, hr, hv, ht, hb, cap, Capture.isSaved] at at_
+
+theorem length_shared (laws : StateLaws σ) {a : ArrivalAt σ}
+    (cover : CoversUnder σ st a v) (same : Shared (coverPlaces σ st v a) s t)
+    (tables : ((st.projectionOf tg.root).isSome && tg.path.isEmpty) = true → TablesKept s t (.ref q ks))
+    (length : tg.entriesLength = true) (other : tg.capture ≠ .plain)
+    (at_ : targetAt σ st v s tg (.ref q ks) ty = true) :
+    targetAt σ st v t tg (.ref q ks) ty = true ∧ ReferentThere σ t ty (.ref q ks) := by
+  exact length_shared_root laws cover (fun y hy _ => same y hy) tables length other at_
 
 end Kernel.DescribeProof.HeldReferences

@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.HeldReferences.NumberStanding
 import Whitefoot.DescribeProof.ClauseReads.PassedReferences
 import Whitefoot.DescribeProof.HeldReferences.ArgumentsHeld
 import Whitefoot.DescribeProof.WaysKept.Enters
@@ -13,8 +14,8 @@ from the run up to the call, whose own calls ended before it (`return_points`,
 `run_points`), so no part of the proof takes `KeepsWays` itself. With the references an
 activation begins with (`enters`), both parts of `KeepsWays` follow (`keeps_ways`).
 The references a call writes through are live at the call (`arguments_held`), so
-`waysKept_of` uses the run induction's two conditions, `Reader.NoLengthReferences`
-(#2268) and `Reader.NoEntrySelections` (#2257). The unrestricted statement stays open.
+`waysKept_of` takes the table comparisons at calls and waits, and the
+restriction on forming entry selections. The unrestricted statement stays open.
 -/
 
 namespace Kernel.WaysKept
@@ -31,7 +32,7 @@ variable {σ : StateSetting}
 /-- A root placed at the activation's binding of its own name stands for no
 parameter's referent: the references an activation is passed refer outside it. -/
 theorem binding_ordinary {st : State σ} {v : SValuation} {a : ArrivalAt σ} {A : Place → σ.Ty → Prop} {act : ActId}
-    (cover : CoversUnder σ st a v) (rooted : st.formalsRooted = true) (al : Alive σ st v a A)
+    (cover : CoversUnder σ st a v) (rooted : st.formalsRooted = true) {tr : String → Prop} (al : DescribeProof.HeldReferences.AliveWith σ st v a A tr)
     (outside : EntryRecords.OutsideRefs a.entry act)
     (binding : ∀ r, referentBinding r = none → a.place r = some (Place.binding act r)) {r ver : String}
     (mem : (r, ver) ∈ st.roots) (at_ : a.place r = some (Place.binding act r)) : st.formal? r = none := by
@@ -71,6 +72,62 @@ end Bindings
 variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env} {start : EntryStart}
   {received : start.Formed}
 
+open DescribeProof.HeldReferences (NumberReturns SelectsLength returned_length)
+
+/-- The fixed table used by a surviving selection is still a number
+table at this call's return. Only the caller's marked targets matter. -/
+def CallTables (R : Reader) (src : SourceProgram) (ms : List (Machine SourcePt)) : Prop :=
+  ∀ s act p q a a1 args a2, R.CallEnded src s act ms p q a a1 args a2 →
+    ∀ pre info post S, SymCode.into (R.symbolic src) q = .continuation p pre info post →
+    R.stateAt src p = some S → ∀ inputs, R.Traced src s act ms p a inputs →
+    ActsTaken (R.setting src) S pre a a1 inputs args →
+    ∀ v, args v → CoversUnder (R.setting src) (S.applyAll pre) a1 v →
+    ∀ params result, CallReturned (R.setting src) (S.applyAll pre) info v a1 a2 params result →
+    ∀ r ver addr keys, (r, ver) ∈ (S.applyAll pre).roots → a1.place r = some (.binding act r) →
+      a1.store.get? (.binding act r) = some (.ref addr keys) →
+      (R.setting src).refValid a1.history (.binding act r) = true →
+      (R.setting src).refValid a2.history (.binding act r) = true →
+      contentIn (evalAll (R.setting src) v (S.applyAll pre)) ver = some (.ref addr keys) →
+      ∀ t ty, (S.applyAll pre).placesKnown ver = true → (S.applyAll pre).tyOf ver = some t →
+      (R.setting src).referent t = some ty → SelectsLength (S.applyAll pre) v a1.store ver addr keys ty →
+      TablesKept a1.store a2.store (.ref addr keys)
+
+/-- Both the selection and the referent survive an actual return. -/
+theorem returns_keep_numbers (h : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (free : RaceFreeRuns (R.started src start received) env)
+    {m : Machine SourcePt} {ms : List (Machine SourcePt)}
+    (ex : Execution (R.started src start received) env (m :: ms))
+    (direct : ∀ k l, (k :: l) <:+ ms → CallWrites.Direct (R.started src start received) env k)
+    (tables : CallTables R src (m :: ms)) :
+    NumberReturns R src (m :: ms) := by
+  intro s act p q a a1 args a2 ended pre info post S into state inputs trace taken params result back v A hv cover al
+    written r ver held mem place holds before still content
+  have returned := (back v hv cover).1
+  have heads := return_heads h covered formed free ex ended into state taken hv cover returned mem place holds
+    before still
+  refine ⟨fun t ty known typed refers => ?_, fun x hx d over ne => heads.tags x hx d over ne⟩
+  rcases al.held r ver _ mem place before with ordinary | ⟨addr, keys, value, number⟩
+  · obtain ⟨tg, one, settled⟩ := ordinary.1 held t ty content typed refers known
+    obtain ⟨target, there⟩ := return_keeps h covered formed free ex direct ended into state taken hv cover returned
+      mem place holds before still al.aligned written settled
+    refine ⟨fun tg' listed chosen _ => ?_, there⟩
+    have among : tg' ∈ [tg] := one ▸ List.mem_filter.2 ⟨listed, chosen⟩
+    rw [List.mem_singleton.1 among]
+    exact target
+  obtain rfl := Option.some.inj (content.symm.trans value)
+  obtain ⟨sel, empty⟩ := number t ty typed refers known
+  have table := tables s act p q a a1 args a2 ended pre info post S into state inputs trace taken v hv cover
+    params result returned r ver addr keys mem place holds before still value t ty known typed refers sel
+  obtain ⟨⟨tg, one, _, _, hit⟩, there⟩ := returned_length h covered formed free ex ended into state taken hv cover
+    returned mem place holds before still table sel (fun tg eq => (empty tg (by rw [eq]; exact List.mem_cons_self)).1.1)
+  refine ⟨fun tg' listed chosen _ => ?_, fun _ => there⟩
+  have among : tg' ∈ [tg] := by
+    rw [← one]
+    exact List.mem_filter.2 ⟨listed, chosen⟩
+  rw [List.mem_singleton.1 among]
+  exact hit
+
 /-- What `return_keeps` says of one return, of every call that ended. -/
 theorem returns_keep (h : DescribePremises w permits src env start received)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
@@ -102,24 +159,27 @@ theorem keeps_ways (h : DescribePremises w permits src env start received)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src) (so : DescribedSoFar (R := R) src env start received m prior) (sources : ArgumentsHeld R src (m :: prior)) :
+    (tables : CallTables R src (m :: prior))
+    (waits : HeldReferences.ActiveCallTables R src (m :: prior))
+    (plain : R.NoEntrySelections src) (so : DescribedSoFar (R := R) src env start received m prior) (sources : ArgumentsHeld R src (m :: prior)) :
     KeepsWays R src env start m prior := by
   have know := FormalsApart.runsKnown covered formed h.static
   have noTail := EntryRows.noTransfer_before (h.lands free so.execution) covered so
   have direct := ClauseReads.direct_before (h.lands free so.execution) covered so
   have entries : EntersLed R src (m :: prior) := fun _ _ _ _ _ into arrived begins =>
     DescribeProof.WaysKept.enters h free so.execution noTail into arrived begins
-  have keep := returns_keep h covered formed free so.execution direct
-  have points := DescribeProof.HeldReferences.return_points (P := False) h covered formed free so.execution keep
+  have keep := returns_keep_numbers h covered formed free so.execution direct tables
+  have points := DescribeProof.HeldReferences.WithNumbers.return_points (P := False) h covered formed free so.execution keep
     sources plain (fun no => no.elim) (DescribeProof.HeldReferences.returning_validity h covered formed free so.execution)
   refine ⟨entries, ?_⟩
   intro s act p q a a1 a2 inputs args trace ended pre info post S into state taken params result back v hv cover
     r ver held mem place holds before still content
-  have run := DescribeProof.HeldReferences.run_points h free noTail so.execution know entries plain (fun no => no.elim)
+  have run := DescribeProof.HeldReferences.WithNumbers.run_points h free noTail so.execution know waits plain (fun no => no.elim)
     points s act
   have here := DescribeProof.HeldReferences.traced_keeps run trace (List.suffix_refl _)
   have returned := (back v hv cover).1
-  obtain ⟨A, al, written⟩ := DescribeProof.HeldReferences.call_written know h.accepts plain into state taken
+  obtain ⟨A, al, written⟩ := DescribeProof.HeldReferences.number_call_written know h.accepts plain into state taken
+    (fun _ act _ _ => HeldReferences.number_act know.laws act)
     (fun u hu cu => (here S state u hu cu).2.1) hv cover returned
     (sources s act p q a a1 args a2 ended pre info post S into state inputs trace taken v hv cover)
   obtain ⟨kept, _⟩ := keep s act p q a a1 args a2 ended pre info post S into state inputs trace taken params result
@@ -140,19 +200,20 @@ theorem keeps_ways (h : DescribePremises w permits src env start received)
     rintro o rfl
     rw [StateProof.HeaderBinder.targetAt_owned] at at_
     cases at_)
-  obtain ⟨tg0, one, settled⟩ := al.held r ver _ mem place before held t ty0 content typed refers known
+  obtain ⟨tg0, one, hit⟩ := ((al.held r ver _ mem place before).selected know.laws content typed refers known).1
   have among : tg ∈ [tg0] := by
     rw [← one]
     exact List.mem_filter.2 ⟨listed, chosen⟩
   have same := List.mem_singleton.1 among
   exact target_retyped at_
-    ((kept t ty0 known typed refers).1 tg listed chosen (by rw [same]; exact settled.at_))
+    ((kept t ty0 known typed refers).1 tg listed chosen (by rw [same]; exact hit))
 
 /-- **Each write of an execution keeps the ways to what the valid references select.** -/
 theorem _root_.Kernel.waysKept_of : StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped →
-    EveryDescribed fun R src env start m prior => R.NoLengthReferences src ∧ R.NoEntrySelections src → KeepsWays R src env start m prior := by
-  intro covered formed _ R w permits src env start received h free m prior so plain
-  exact keeps_ways h covered formed free plain so
+    EveryDescribed fun R src env start m prior => CallTables R src (m :: prior) →
+      HeldReferences.ActiveCallTables R src (m :: prior) → R.NoEntrySelections src → KeepsWays R src env start m prior := by
+  intro covered formed _ R w permits src env start received h free m prior so tables waits plain
+  exact keeps_ways h covered formed free tables waits plain so
     (DescribeProof.HeldReferences.arguments_held h covered formed free so.execution)
 
 end Kernel.WaysKept
