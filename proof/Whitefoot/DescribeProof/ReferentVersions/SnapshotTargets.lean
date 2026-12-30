@@ -1,3 +1,5 @@
+import Whitefoot.StateProof.PlacesAgree
+import Whitefoot.StateProof.ValuesFor
 import Whitefoot.DescribeProof.Returns.Shown
 import Whitefoot.DescribeProof.ReferentVersions.TrackedTargets
 import Whitefoot.DescribeProof.ReferentVersions.ParameterRoots
@@ -101,6 +103,75 @@ theorem observed_original_slot (laws : StateLaws σ) (cover : CoversUnder σ st 
   have eq := congrArg ObservedPart.value part.symm
   change x.at? [j] = (projectRange a.store es).at? [j] at eq
   rw [eq, projectRange_get, slot, Option.bind_some]
+
+/-- An indexed observation also compares the captured ordinal directly,
+without requiring the rest of the range to be observed. -/
+theorem observed_indexed_slot (laws : StateLaws σ) (cover : CoversUnder σ st a v)
+    (formal : st.formal? r = some d) (root : st.rootVer r = some ver)
+    {base : RunBase} {es : List Place} {j : Nat} {w : Owned}
+    (seen : [.index (Int.ofNat j)] ∈ d.regions σ (frozenIndex st a.entry (evalAll σ v st) d) false)
+    (cap : contentIn (evalAll σ v st) d.capture = some (.range base es ks))
+    (slot : es[j]? = some z) (value : contentValue (evalAll σ v st) ver = some w) :
+    w.at? [j] = ownedAt a.store z := by
+  obtain ⟨_, ty, F⟩ := current_parts laws cover formal root cap
+  obtain ⟨x, got, count⟩ := F.count base es ks rfl
+  have sameValue := Option.some.inj (got.symm.trans value)
+  subst w
+  have held := F.held
+  simp only [captureTyped, Bool.and_eq_true, Option.any_eq_true] at held
+  obtain ⟨⟨⟨⟨mode, _⟩, _⟩, _⟩, el, elem, _⟩ := held
+  have same := (region_agrees seen F.agree F.typed).1
+  have inside := (List.getElem?_eq_some_iff.mp slot).1
+  have ok : 0 ≤ Int.ofNat j ∧ (Int.ofNat j).toNat < x.partCount :=
+    ⟨Int.natCast_nonneg j, by rw [count]; exact inside⟩
+  rw [mode, captureContents, value, PlacesAgree.observe_run a.store es elem [] [] inside,
+    observe_slot _ _ _ _ _ _ _ elem, ite_eq_left ok] at same
+  have tail := (List.cons.inj same).2
+  rw [observe_nil, observe_nil, projectRange_get, slot, Option.bind_some] at tail
+  exact (congrArg ObservedPart.value (List.cons.inj tail).1).symm
+
+/-- Type the complete version from observations of its original slots.
+A nonempty capture forces a positive part count, excluding keyed values
+whose lookups need not be bounded by that count. -/
+theorem observed_range_content (laws : StateLaws σ) (cover : CoversUnder σ st a v)
+    (formal : st.formal? r = some d) (root : st.rootVer r = some ver)
+    {base : RunBase} {es : List Place}
+    (cap : contentIn (evalAll σ v st) d.capture = some (.range base es ks))
+    (nonempty : es ≠ [])
+    (seen : ∀ (j : Nat) p, es[j]? = some p →
+      [] ∈ d.regions σ (frozenIndex st a.entry (evalAll σ v st) d) false ∨
+      [.index (Int.ofNat j)] ∈ d.regions σ (frozenIndex st a.entry (evalAll σ v st) d) false) :
+    ReferentContent st v r := by
+  obtain ⟨_, ty, F⟩ := current_parts laws cover formal root cap
+  obtain ⟨x, value, count⟩ := F.count base es ks rfl
+  have held := F.held
+  simp only [captureTyped, Bool.and_eq_true, Option.any_eq_true] at held
+  obtain ⟨⟨⟨⟨mode, _⟩, _⟩, _⟩, el, elem, _⟩ := held
+  refine ⟨ver, ty, x, root, F.verTy, value, ?_⟩
+  rw [Iterations.projection_mode formal, mode]
+  refine ⟨el, x, elem, rfl, fun j w found => ?_⟩
+  have plain : ∀ m, x ≠ .keyed m := by
+    intro m eq
+    rw [eq] at count
+    exact nonempty (List.length_eq_zero_iff.mp count.symm)
+  have inside : j < x.partCount := by
+    apply Classical.byContradiction
+    intro outside
+    rw [PointValues.at_beyond plain (Nat.le_of_not_gt outside)] at found
+    cases found
+  have bound : j < es.length := count ▸ inside
+  apply typed_of_typedHeld
+  rcases seen j es[j] (List.getElem?_eq_getElem bound) with whole | indexed
+  · obtain ⟨same, typed⟩ := region_agrees whole F.agree F.typed
+    rw [same, mode, value, observe_elements _ _ _ _ _ elem] at typed
+    have ok := typed _ (List.mem_map_of_mem (List.mem_range.mpr inside))
+    simpa only [found, Option.all_some] using ok
+  · obtain ⟨same, typed⟩ := region_agrees indexed F.agree F.typed
+    have ok : 0 ≤ Int.ofNat j ∧ (Int.ofNat j).toNat < x.partCount := ⟨Int.natCast_nonneg j, inside⟩
+    rw [same, mode, value, observe_slot _ _ _ _ _ _ _ elem, ite_eq_left ok] at typed
+    dsimp only at typed
+    rw [observe_nil, found] at typed
+    exact typed _ (List.mem_cons_of_mem List.mem_cons_self)
 
 end Observed
 
