@@ -2,6 +2,7 @@ import Fixtures.OwnershipStrands
 import Fixtures.OwnershipAtomic
 import Fixtures.OwnershipHostTesting
 import Whitefoot.OwnProofs.CaptureFinalEdge
+import Whitefoot.OwnProofs.CaptureBound
 import Whitefoot.OwnProofs.CaptureDelayed
 import Whitefoot.OwnProofs.CaptureHostEdits
 import Whitefoot.OwnProofs.CaptureHostTurns
@@ -90,7 +91,7 @@ private def endsHere : Option Bool := do
 #print axioms Kernel.CaptureArrival.Chosen.finish
 #print axioms Kernel.CaptureArrival.delivery_of_row
 #print axioms Kernel.CaptureArrival.Delivery.kept
-#print axioms Kernel.CaptureArrival.Delivery.put
+#print axioms Kernel.CaptureArrival.Delivery.bound
 #print axioms Kernel.CaptureArrival.enter_wait
 #print axioms Kernel.CaptureArrival.WaitingOn.atomic_delivery
 #print axioms Kernel.CaptureArrival.WaitingOn.land

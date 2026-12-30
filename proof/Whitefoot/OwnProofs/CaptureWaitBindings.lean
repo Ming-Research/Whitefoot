@@ -52,17 +52,12 @@ theorem WaitingOn.bindings (history : WaitingOn d p ms ss start i y)
     · cases wait.mode with
       | all _ mode | one _ _ _ _ mode | guard _ mode => rw [run] at mode; contradiction
 
-private theorem Paused.types (wait : Paused d p y) (s : Store) :
+theorem Paused.types (wait : Paused d p y) (s : Store) :
     d.R.rootTy y.frames s = d.R.rootTy d.st.frames s := by
   obtain ⟨f, rest, frames, act, point, stack⟩ := wait.stack
   rw [frames, stack]
-  funext r
-  cases r with
-  | binding a x =>
-    simp only [SeqRun.rootTy, stackRootTy, List.find?_cons, act]
-    split <;> simp [point]
-  | state o => simp only [SeqRun.rootTy, stackRootTy, List.findSome?_cons, act, point]
-  | _ => rfl
+  have pos : d.R.nodeOf f.point = some (d.fn, d.j) := by rw [point]; exact d.point
+  rw [SharesKept.rootTy_top (R := d.R) act d.point pos]
 
 /-- Follow an older witness at the waiting input, keeping its original
 target map. This applies equally to join waits and guard observations. -/
