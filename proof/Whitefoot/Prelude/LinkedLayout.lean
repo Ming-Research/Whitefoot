@@ -114,34 +114,67 @@ theorem shared_context {base : Source} {calls : List ((String × Nat) × CallNam
   cases Option.some.inj read
   exact ⟨rfl, List.mem_cons_self⟩
 
-/-- Read the actual test on the effect roots during specialization.
-A declaration with just one owned parameter cannot write through it.
-The same substituted parameter list supplies the contract names. -/
-theorem owned_boundary {inv : Inventory} {app : Application} {sel : Specialization}
-    {p : BoundaryParam Ty}
+/-- The literal declaration has one value parameter. Check its mode
+before substitution, leaving its concrete type to the actual reader. -/
+private theorem shared_header {f : Function} (found : function? "shared_new" = some f) :
+    ∃ p, f.header.params = [p] ∧ p.name = "value" ∧ (p.kind == "&") = false := by
+  have shape : (function? "shared_new").map (fun fn =>
+      fn.header.params.map fun p => (p.name, p.kind == "&")) = some [("value", false)] := by decide
+  rw [found, Option.map_some] at shape
+  cases h : f.header.params with
+  | nil => simp [h] at shape
+  | cons p ps =>
+    cases ps with
+    | nil =>
+      simp only [h, List.map_cons, List.map_nil, Option.some.injEq, List.cons.injEq,
+        Prod.mk.injEq] at shape
+      exact ⟨p, rfl, shape.1⟩
+    | cons => simp [h] at shape
+
+/-- Recover the value parameter and contract from the successful
+specialization. Its effect roots must all be reference parameters,
+so the single owned parameter forces an empty row. -/
+theorem shared_boundary {inv : Inventory} {app : Application} {sel : Specialization}
     (chosen : specializationOf app.name app.types app.consts inv = some sel)
-    (params : sel.fn.boundary.params = [p]) (owned : p.mode = .owned) :
-    sel.fn.boundary.supplied = true ∧ sel.fn.boundary.row = [] ∧
-    sel.contract.params = [p.name] ∧ ∃ result, sel.fn.boundary.results = [result] := by
-  obtain ⟨f, _, built⟩ := Option.bind_eq_some_iff.mp chosen
+    (creator : sel.fn.name = "shared_new") :
+    ∃ p : BoundaryParam Ty, sel.fn.boundary.params = [p] ∧ p.name = "value" ∧
+      p.mode = .owned ∧ sel.fn.boundary.supplied = true ∧ sel.fn.boundary.row = [] ∧
+      sel.contract.params = [p.name] ∧ ∃ result, sel.fn.boundary.results = [result] := by
+  unfold specializationOf at chosen
+  obtain ⟨f, found, built⟩ := Option.bind_eq_some_iff.mp chosen
+  have same : f.name = app.name := by
+    unfold function? at found
+    exact eq_of_beq (List.find?_some found)
   unfold Function.instantiate Function.instantiateIn at built
   obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
   obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
   obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
-  obtain ⟨ps, _, built⟩ := Option.bind_eq_some_iff.mp built
+  obtain ⟨ps, read, built⟩ := Option.bind_eq_some_iff.mp built
   split at built
   · obtain ⟨ty, _, built⟩ := Option.bind_eq_some_iff.mp built
     obtain ⟨row, _, built⟩ := Option.bind_eq_some_iff.mp built
     obtain ⟨_, check, built⟩ := Option.bind_eq_some_iff.mp built
-    obtain ⟨block, _, built⟩ := Option.bind_eq_some_iff.mp built
+    obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
     cases Option.some.inj built
-    change ps = [p] at params
+    change f.name = "shared_new" at creator
+    rw [← same, creator] at found
+    obtain ⟨param, header, named, value⟩ := shared_header found
+    rw [header, List.mapM_cons] at read
+    obtain ⟨p, arg, read⟩ := Option.bind_eq_some_iff.mp read
+    obtain ⟨_, _, arg⟩ := Option.bind_eq_some_iff.mp arg
+    have mode : p.mode = .owned := by
+      rw [← Option.some.inj arg]
+      simp [value]
+    have name : p.name = "value" := by
+      rw [← Option.some.inj arg]
+      exact named
+    have single : [p] = ps := Option.some.inj read
     subst ps
     have empty : row = [] := by
       cases row with
       | nil => rfl
-      | cons e es => simp [guard, owned] at check
-    exact ⟨rfl, empty, rfl, ty, rfl⟩
+      | cons e es => simp [guard, mode] at check
+    exact ⟨p, rfl, name, mode, rfl, empty, rfl, ty, rfl⟩
   · cases built
 
 /-- For the pure constructor the empty row always projects. Exhibit
@@ -152,14 +185,14 @@ theorem shared_declared {base : Source} {calls : List ((String × Nat) × CallNa
     {i : Nat} {app : Application} {sel : Specialization}
     (index : apps[i]? = some app)
     (chosen : specializationOf app.name app.types app.consts inv = some sel)
-    {p : BoundaryParam Ty}
-    (creator : sel.fn.name = "shared_new") (params : sel.fn.boundary.params = [p])
-    (owned : p.mode = .owned)
+    (creator : sel.fn.name = "shared_new")
     (prm : RowParams) {src : Source} (source : src = sourceWithDefinitions c.definitions base calls) :
-    ∃ d, (siteStateParams src prm).declared app.id = some d ∧
+    ∃ (p : BoundaryParam Ty) d, sel.fn.boundary.params = [p] ∧ p.name = "value" ∧ p.mode = .owned ∧
+      (siteStateParams src prm).declared app.id = some d ∧
       sel.declared (siteStateSetting src) some = some d ∧ d.ctx.supplied = true ∧
       (d.sig app.id).ctx.exchange = false ∧ (p.name, MT.owned p.type) ∈ (d.sig app.id).ctx.params := by
-  obtain ⟨supplied, empty, contract, result, results⟩ := owned_boundary chosen params owned
+  obtain ⟨p, params, name, owned, supplied, empty, contract, result, results⟩ :=
+    shared_boundary (app := app) chosen creator
   let constants := sel.consts.flatMap fun a => (constTerm a).names
   let decl : LinkedDecl := {
     params := [(p.name, p.mode, p.type)], results := [result], waits := sel.fn.boundary.waits,
@@ -175,7 +208,8 @@ theorem shared_declared {base : Source} {calls : List ((String × Nat) × CallNa
     simp only [siteStateParams, lookup, decl]
     exact ⟨_, rfl⟩
   obtain ⟨d, read⟩ := existsDecl
-  refine ⟨d, read, ?_, ?_, shared_context linked index chosen projected creator params owned results source read⟩
+  refine ⟨p, d, params, name, owned, read, ?_, ?_,
+    shared_context linked index chosen projected creator params owned results source read⟩
   · rw [← read]
     simp only [Specialization.declared, siteStateParams, lookup, decl, Boundary.refParams,
       params, owned, results, supplied, constants]
