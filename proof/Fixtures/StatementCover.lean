@@ -3,6 +3,7 @@ import Whitefoot.Delivery
 import Fixtures.MemberProbe
 import Whitefoot.CallProof.MemberTrace
 import Whitefoot.SiteLaunches
+import Whitefoot.SoloOffsets
 import Whitefoot.StatementCover
 
 /-! # The statement each access of a member belongs to, along executions
@@ -363,16 +364,16 @@ theorem samePoint (m : Machine SourcePt) (y : StrandId) (fn : String) (pos : SPo
 /-- A sufficient invariant for ruling out a valuation. The invariant must
 start at every eligible birth, and must exclude the statement at every
 finite prefix, including the empty one. -/
-theorem noValue {c : Started SiteCode} {env : Env} {m : Machine SourcePt}
+theorem noOuterVisit {c : Started SiteCode} {env : Env} {m : Machine SourcePt}
     {g : Frame SourcePt} {k : Nat} {q : SitePlace}
     (I : StrandId → Machine SourcePt → Prop)
     (birth : ∀ y start, MemberStarts c env m g k y start → I y start.forget)
     (closed : ∀ y u v, I y u → (stepBy c env.solo u y).map Machine.forget = some v → I y v)
     (miss : ∀ y u, I y u → standsAt y q.fn q.here u = false) :
-    ∀ v, ¬ SiteValue c env m g k q v := by
-  rintro v ⟨_, y, start, u, seen, begins, L, path, here, values⟩
+    ∀ history, ¬ Nonempty (SoloOffset.Visit c env m g k q history) := by
+  rintro history ⟨⟨y, start, u, seen, L, begins, path, here⟩⟩
   have kept : I y u.forget := by
-    clear here values
+    clear here
     induction path with
     | start => exact birth y start begins
     | step _ edge ih =>
@@ -380,6 +381,19 @@ theorem noValue {c : Started SiteCode} {env : Env} {m : Machine SourcePt}
       rw [stepBy_forget c env.solo _ y (fun _ _ => rfl)]
       exact congrArg (Option.map Machine.forget) edge
   exact Bool.false_ne_true ((miss y _ kept).symm.trans ((samePoint u y q.fn q.here).trans here))
+
+theorem noValue {c : Started SiteCode} {env : Env} {m : Machine SourcePt}
+    {g : Frame SourcePt} {k : Nat} {q : SitePlace}
+    (I : StrandId → Machine SourcePt → Prop)
+    (birth : ∀ y start, MemberStarts c env m g k y start → I y start.forget)
+    (closed : ∀ y u v, I y u → (stepBy c env.solo u y).map Machine.forget = some v → I y v)
+    (miss : ∀ y u, I y u → standsAt y q.fn q.here u = false) :
+    ∀ v, ¬ SiteValue c env m g k q v := by
+  intro v value
+  obtain ⟨visit, _⟩ := SoloOffset.actual value
+  exact noOuterVisit (q := q) I birth closed miss _ ⟨visit⟩
+
+#print axioms noOuterVisit
 
 /-- Any external write covered under the taken reading needs either an
 unresolved write or a valuation at the launch chosen for this endpoint. -/
@@ -418,14 +432,17 @@ def later : SPos := [1, 0, 1]
 /-- A repeated key in spin is a candidate cycle. The comparison forgets
 walks and needs their restoration proof before it gives equality.
 Neither exhaustion of the search nor a stuck step counts as a cycle. -/
-def soloProbe (c : Started SiteCode) (y : StrandId) : Nat → Machine SourcePt → Option Bool
+def spinRepeat (y : StrandId) (m u : Machine SourcePt) : Bool :=
+  (rowFrame? m (.strand y)).any (fun f => f.point.fn == "spin" && f.point.phase == emptyBodyPhase)
+    && m.forget.sameKeyB u.forget
+
+def soloProbe (c : Started SiteCode) (env : Env) (y : StrandId) : Nat → Machine SourcePt → Option Bool
   | 0, _ => none
-  | n + 1, m => do
-    if standsAt y "main" later m then return true
-    let u ← stepBy c taking.unordered.solo m y
-    if (rowFrame? m (.strand y)).any (fun f => f.point.fn == "spin" && f.point.phase == emptyBodyPhase)
-        && m.forget.sameKeyB u.forget then return false
-    soloProbe c y n u
+  | n + 1, m =>
+    if standsAt y "main" later m then some true
+    else match stepBy c env.solo m y with
+      | none => none
+      | some u => if spinRepeat y m u then some false else soloProbe c env y n u
 
 /-- Advance just the starter until it creates member 1 at the expected
 site. Require the actual launch view to be permitted. -/
@@ -492,7 +509,7 @@ def probe (returns : Bool) : Except String Unit := do
     let some onlyLater := untilWrite c env ordinary y z child 16 children (tab.after y start y)
       | throw s!"{label} has no expected external write before the join"
     unless onlyLater do throw s!"{label} has a different statement or candidate"
-  let some arrived := soloProbe c y 32 start | throw "no arrival or cycle identified"
+  let some arrived := soloProbe c taking.unordered y 32 start | throw "no arrival or cycle identified"
   unless arrived == returns do throw s!"unexpected outer solo arrival result {arrived}"
 
 #eval show IO Unit from do

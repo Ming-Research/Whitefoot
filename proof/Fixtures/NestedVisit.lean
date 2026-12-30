@@ -14,10 +14,89 @@ variable {c : Started SiteCode} {env : Env} {y z : StrandId} {k : MemberKey}
 successful successor, including the edge from the last state back into the set. -/
 def ClosedBeforePut (c : Started SiteCode) (env : Env) (last : Machine SourcePt) (k : MemberKey) : Prop :=
   ∀ b g, Launched c env last k.origin k.site b g →
-    ∃ states : StrandId → List (Machine SourcePt),
-      (∀ w start, MemberStarts c env b g k.index w start → start.forget ∈ states w) ∧
-      (∀ w u, u ∈ states w → ∀ v, (stepBy c env.solo u w).map Machine.forget = some v → v ∈ states w) ∧
-      ∀ w u, u ∈ states w → standsAt w "main" later u = false
+    ∃ states : StrandId → Machine SourcePt → Prop,
+      (∀ w start, MemberStarts c env b g k.index w start → states w start.forget) ∧
+      (∀ w u, states w u → ∀ v, (stepBy c env.solo u w).map Machine.forget = some v → states w v) ∧
+      ∀ w u, states w u → standsAt w "main" later u = false
+
+/-- A detected repeat gives a closed set only after restoring both
+machines. The restoration premise is on the isolated continuation from
+birth, which need not be an ordinary run from the program entry. -/
+theorem probe_closed {birth : Machine SourcePt} {fuel : Nat}
+    {hdr : SourcePt → ActId → Atomic} {walk : Owned → List ObjId}
+    (restore : ∀ u, Reaches c env.solo birth u → u.fixUp hdr walk = u)
+    (path : Reaches c env.solo birth m) (looped : soloProbe c env y fuel m = some false) :
+    ∃ states : List (Machine SourcePt), m.forget ∈ states ∧
+      (∀ u ∈ states, ∀ v, (stepBy c env.solo u y).map Machine.forget = some v → v ∈ states) ∧
+      ∀ u ∈ states, standsAt y "main" later u = false := by
+  induction fuel generalizing m with
+  | zero => cases looped
+  | succ fuel ih =>
+    cases here : standsAt y "main" later m with
+    | true => simp [soloProbe, here] at looped
+    | false =>
+      have miss := (samePoint m y "main" later).trans here
+      cases edge : stepBy c env.solo m y with
+      | none => simp [soloProbe, here, edge] at looped
+      | some u =>
+        have next := path.tail (s := .strand y) edge
+        have unique : ∀ v, (stepBy c env.solo m.forget y).map Machine.forget = some v →
+            v = u.forget := by
+          intro v eq
+          rw [stepBy_forget c env.solo m y (fun _ _ => rfl), edge] at eq
+          exact (Option.some.inj eq).symm
+        cases repeat_ : spinRepeat y m u with
+        | true =>
+          have key := (Bool.and_eq_true_iff.mp repeat_).2
+          have eq := fixUp_of_sameKeyB hdr walk key
+          rw [fixUp_forget, fixUp_forget, restore m path, restore u next] at eq
+          refine ⟨[m.forget], List.mem_singleton.mpr rfl, ?_, ?_⟩
+          · intro w mem v step
+            rw [List.mem_singleton.mp mem] at step
+            exact List.mem_singleton.mpr ((unique v step).trans eq.symm)
+          · intro w mem
+            rw [List.mem_singleton.mp mem]
+            exact miss
+        | false =>
+          have rest : soloProbe c env y fuel u = some false := by
+            simpa [soloProbe, here, edge, repeat_] using looped
+          obtain ⟨states, first, closed, absent⟩ := ih next rest
+          refine ⟨m.forget :: states, List.mem_cons_self, ?_, ?_⟩
+          · intro w mem v step
+            apply List.mem_cons_of_mem
+            rcases List.mem_cons.mp mem with rfl | old
+            · rw [unique v step]
+              exact first
+            · exact closed w old v step
+          · intro w mem
+            rcases List.mem_cons.mp mem with rfl | old
+            · exact miss
+            · exact absent w old
+
+/-- Take the union of the certified sets for the eligible births.
+No particular launch history or first matching child is privileged. -/
+theorem closed_of_probes
+    (checks : ∀ b g, Launched c env last k.origin k.site b g →
+      ∀ w birth, MemberStarts c env b g k.index w birth →
+        ∃ fuel hdr walk, soloProbe c env w fuel birth = some false ∧
+          ∀ u, Reaches c env.solo birth u → u.fixUp hdr walk = u) :
+    ClosedBeforePut c env last k := by
+  intro b g launched
+  let safe := fun (w : StrandId) (u : Machine SourcePt) =>
+    ∃ states : List (Machine SourcePt), u ∈ states ∧
+      (∀ t ∈ states, ∀ v, (stepBy c env.solo t w).map Machine.forget = some v → v ∈ states) ∧
+      ∀ t ∈ states, standsAt w "main" later t = false
+  refine ⟨safe, ?_, ?_, ?_⟩
+  · intro w birth begins
+    obtain ⟨fuel, hdr, walk, looped, restore⟩ := checks b g launched w birth begins
+    exact probe_closed restore (.refl _) looped
+  · rintro w u ⟨states, mem, closed, miss⟩ v edge
+    exact ⟨states, closed u mem v edge, closed, miss⟩
+  · rintro w u ⟨_, mem, _, miss⟩
+    exact miss u mem
+
+#print axioms closed_of_probes
+#print axioms probe_closed
 
 /-- Observations of one write, including every external writing entry of
 the actual statement. The ordinal counts events added by the step. -/
@@ -48,7 +127,7 @@ theorem ChildWrite.excludes (w : ChildWrite c m post y z tab n e a)
   · have eq := Option.some.inj (place.symm.trans loc)
     subst r
     obtain ⟨states, births, steps, miss⟩ := closed b g launched
-    refine noValue (c := c) (env := env) (m := b) (g := g) (k := k.index) (q := q) (fun s t => t ∈ states s) births
+    refine noValue (c := c) (env := env) (m := b) (g := g) (k := k.index) (q := q) states births
       (fun s t u h edge => steps s t h u edge) ?_ v value
     intro s t h
     rw [fn, pos]
