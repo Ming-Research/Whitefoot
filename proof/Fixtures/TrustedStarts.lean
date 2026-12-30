@@ -1,3 +1,4 @@
+import Whitefoot.Prelude.ReaderCode
 import Whitefoot.ReadBodies.Body
 import Fixtures.CalleeNames
 import Fixtures.SuppliedCallConditions
@@ -428,6 +429,32 @@ private def inspectClose (direct : Bool) : Bool := Id.run do
 
 #guard inspectClose false
 #guard inspectClose true
+
+/-- Execute the reader's own sites and resolved targets. Compare the
+bare reader above and the independently linked CallPoint run. -/
+private def preparedClose (direct : Bool) : Bool := Id.run do
+  let p := test direct
+  let some l := p.linked | return false
+  let src := SafetyControls.program
+  let R := { SafetyControls.reader ⟨l.src, l.prm⟩ with
+    sites := fun _ => sitesOf l.prm l.src }
+  let apps : List Prelude.Application := p.picks.zipIdx.map fun ((name, types, consts), i) =>
+    { id := s!"{name}#{i}", name, types, consts }
+  let inv := Inventory.of p.own
+  let some c := R.executionCode src inv apps p.env.inputs | return false
+  let layout := c.layout (R.layout src)
+  let i := if direct then 0 else 1
+  let name := s!"shared_close#{i}"
+  let ms := traceFrom c p.env (if direct then handleInput else {})
+  let hit := fun q => ms.any fun m => (readyOf m).any fun (s, f) =>
+    !s.isEmpty && f.point == q && layout.supplied f.point == some name
+  return layout.entry name == some (suppliedPt i) && hit (suppliedPt i) && hit (resumePt i) &&
+    (ms.any fun m => m.strands.any fun st => !st.id.isEmpty && !st.pending.isEmpty) &&
+    ms.getLast?.any fun last => last.ended.isSome &&
+      hostCalls last.trace.toList == [("std::process::exit_status", [codeV 5])]
+
+#guard preparedClose false
+#guard preparedClose true
 
 /-! A reference to the last occupied slot, the first spare slot and the
 first slot past capacity. All three have the same admitted root. -/
