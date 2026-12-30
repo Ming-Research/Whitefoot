@@ -355,6 +355,27 @@ private theorem member (h : EntryBindings b store act args) {x : String} {v : He
   · cases he
     exact hw
 
+/-- A reference in the initial bindings comes from a reference
+parameter, including when found under its saved name. -/
+theorem reference_arg [DecidableEq Ty] {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
+    {support : String → Held → Prop} (h : EntryBindings b store act args)
+    (values : ArgumentValues tc s rt b args support) {x : String} {e : Held}
+    (found : (bindArgs store act args).root? (.binding act x) = some e)
+    (ref : e.targets.isSome = true) :
+    ∃ y t, (y, t, BindMode.ref) ∈ b.params ∧ (y, e) ∈ args := by
+  have arg := h.member (ov_root?_mem found)
+  have name : x ∈ b.boundNames := by
+    rw [← h.names]
+    exact List.mem_map_of_mem arg
+  rcases bound_name_cases name with ⟨t, param⟩ | ⟨y, t, param, eq⟩
+  · obtain ⟨v, owned, _⟩ := values.owned x t param
+    obtain rfl := Option.some.inj (found.symm.trans (h.lookup owned))
+    cases ref
+  obtain ⟨v, original, copy, _⟩ := entry_pair h.names h.copies param
+  have same : (x, v) ∈ args := eq.elim (fun a => a.symm ▸ original) (fun a => a.symm ▸ copy)
+  have equal := Option.some.inj ((h.lookup same).symm.trans found)
+  exact ⟨y, t, param, equal ▸ original⟩
+
 private theorem root (h : EntryBindings b store act args) {r : Root}
     (hr : r ∈ (bindArgs store act args).activationRoots act) :
     ∃ x v, r = .binding act x ∧ (x, v) ∈ args ∧ x ∈ b.boundNames := by

@@ -48,14 +48,25 @@ def InnerBoundary (d : RowInput C P Ty) (pre : List (Ev Ty)) : Prop :=
 /-- The key sets a reference of the activation depends on are held in store
 `s`, whatever the reference selects, and none lies in a reference variable of
 the activation [PRE-1]. A formation through the reference records them again. -/
-def KeySetsHeld (d : RowInput C P Ty) (s : Store) (held : Held) : Prop :=
-  selectorRootsLive s held = true ∧
+def KeySetsHeld (d : RowInput C P Ty) (s : Store) (held : Held)
+    (backing : Prop := selectorRootsLive s held = true) : Prop :=
+  backing ∧
   ∀ q ∈ held.selectors, ∀ y t, d.b.decl? y = some (t, .ref) → q.root ≠ .binding d.f.act y
 
 /-- The key sets each reference parameter of the running body was passed with
 are held in store `s` [PRE-1]. -/
-def EntryKeySetsHeld (d : RowInput C P Ty) (s : Store) : Prop :=
-  ∀ p ∈ d.b.params, ∀ held, s.root? (.binding d.f.act (entryName p.1)) = some held → KeySetsHeld d s held
+def EntryKeySetsHeld (d : RowInput C P Ty) (s : Store)
+    (backing : String → Held → Prop := fun _ e => selectorRootsLive s e = true) : Prop :=
+  ∀ p ∈ d.b.params, ∀ held, s.root? (.binding d.f.act (entryName p.1)) = some held →
+    KeySetsHeld d s held (backing p.1 held)
+
+/-- Backing of the external entry's saved copy only. Structural exclusion
+still applies to every selector. Current holders have their own support,
+even when the formal does not occur in the row. -/
+def SavedBacking (b : Body Ty) (s : Store) (x : String) (e : Held) : Prop :=
+  ∀ q ∈ e.selectors, (q.root.isFrozen = false ∨
+    (∃ ty, (x, ty, BindMode.ref) ∈ b.params) ∧ b.inRow x = true) →
+    selectorBacked (s.get? q) = true
 
 /-- At the event boundary `pre`, in store `s`, apart from the row's pending
 destination after the node's last event (`boundaryHoles`): each live own-mode

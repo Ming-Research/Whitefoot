@@ -291,6 +291,12 @@ theorem entry_keys (d : RowInput C P Ty) (keys : EntryKeySetsHeld d d.m.store) {
   obtain ⟨rfl, rfl⟩ := RowShape.start_cut start
   exact RowShape.entry_keys_kept start cut keys
 
+theorem saved_keys (d : RowInput C P Ty) (keys : EntryKeySetsHeld d d.m.store (SavedBacking d.b d.m.store)) {pre : List (Ev Ty)} {s : Store}
+    {prior : List RowEvent} (cut : d.boundary pre s prior) : EntryKeySetsHeld d s (SavedBacking d.b s) := by
+  obtain ⟨_, _, start⟩ := d.toRowRun.boundary_exists [] ⟨d.node.evs, rfl⟩
+  obtain ⟨rfl, rfl⟩ := RowShape.start_cut start
+  exact RowShape.saved_keys_kept start cut keys
+
 /-- The key sets a reference valid when the row starts depends on are held
 then, since its referent fits, and none is in a reference variable: each is an
 argument's or one a dependency selects at a typed place (`keysShared`). -/

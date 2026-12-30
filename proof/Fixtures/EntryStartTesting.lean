@@ -789,6 +789,14 @@ example (val : Valuation) :
       loanRT loanBody lentFrozen :=
   StartState.external_frame loanCode loanArguments (kept_of_check (by decide +kernel)) val
 
+example (R : SeqRun (Started Lowered) Pt T) (cellsEq : R.tc = frozenCells)
+    (g : Frame Pt) (act : g.act = lentFrozen.act) :
+    EntryKeys.ExternalKeys R loanBody lentFrozen loanStore [g] := by
+  apply EntryKeys.external_start loanCode R (rt := loanRT) act
+  · rw [cellsEq]
+    exact loanArguments
+  · exact kept_of_check (by decide +kernel)
+
 #guard !heldFits frozenCells loanStore [] loanBody "r" (.ref frozenValue)
 #guard heldFits frozenCells loanStore [] loanBody "r" (.ref frozenValue)
   (fun v => v.selectors.all fun q => selectorBacked (loanStore.get? q))
@@ -960,6 +968,35 @@ example : used "copy" :=
 example : ¬ used "r" := by
   intro occurrence
   cases occurrence.2.2.2.2
+
+-- Keep both saved bindings, but remove the backing of the selected key.
+private def released : Store := saved.setRoot frozenValue.root none
+
+example : SavedBacking (replaceKey [rowReads "copy"]) released "r" entries := by
+  intro q member demand
+  change q ∈ [frozenValue] at member
+  obtain rfl := List.mem_singleton.mp member
+  rcases demand with ordinary | ⟨_, read⟩
+  · cases ordinary
+  · cases read
+
+example : ¬ SavedBacking (replaceKey [rowReads "copy"]) released "copy" entries := by
+  intro back
+  have present := back frozenValue List.mem_cons_self
+    (.inr ⟨⟨"Entries<u8>", List.mem_cons_of_mem _ List.mem_cons_self⟩, rfl⟩)
+  cases present
+
+example : SavedBacking (replaceKey [rowReads "copy"]) saved "copy" entries := by
+  intro q member _
+  change q ∈ [frozenValue] at member
+  obtain rfl := List.mem_singleton.mp member
+  rfl
+
+example : ¬ SavedBacking (replaceKey []) {} "r"
+    ((Sel.entries (lent "table") keys).capture [lent "ordinary"]) := by
+  intro back
+  have present := back (lent "ordinary") List.mem_cons_self (.inl rfl)
+  cases present
 
 private def invalidated (x : String) : Bool :=
   let b := replaceKey []

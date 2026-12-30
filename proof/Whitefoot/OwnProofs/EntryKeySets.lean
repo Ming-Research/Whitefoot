@@ -168,6 +168,28 @@ theorem StackKeys.external {s : Store} {g : Frame P} {b : Body Ty} {start : Entr
     obtain rfl := List.mem_singleton.mp hf
     exact ⟨paired e passed, fun x ty param arg => (values.selectors x ty param e arg).uses⟩
 
+/-- Instantiate the external stack at the machine start. The argument
+pairing follows from the actual binding lookup, independently of the
+row that will use it. -/
+theorem external_start (c : C) (R : SeqRun C P Ty) {b : Body Ty} {rt : Root → Option Ty}
+    {g : Frame P} (act : g.act = (Code.entryStart c).act)
+    (args : EntryArguments R.tc (Machine.start c : Machine P).store rt b
+      (Code.entryStart c).act (Code.entryStart c).args
+      (fun _ h => ∀ a ∈ h.selectors, selectorBacked ((Machine.start c : Machine P).store.get? a) = true))
+    (kept : FrozenKept b (Code.entryStart c)) :
+    ExternalKeys R b (Code.entryStart c) (Machine.start c : Machine P).store [g] := by
+  have values := (EntryArguments.external (c := c) args kept).1.values
+  have distinct : b.boundNames.Nodup := by
+    rw [← args.names]
+    exact (Code.entryStart_formed (P := P) c).args
+  have bound : EntryBindings b (StartState.before (P := P) c)
+      (Code.entryStart c).act (Code.entryStart c).args :=
+    ⟨StartState.before_fresh c, distinct, args.names, args.copies⟩
+  apply StackKeys.external values
+  rintro e ⟨_, _, _, _, _, p, _, saved⟩ ref
+  rw [act, StartState.store_eq c] at saved
+  exact bound.reference_arg values saved ref
+
 omit [Code C P] [DecidableEq Ty] in
 theorem Passed.back {s t : Store} {g : Frame P} {e : Held} {ts : List Place} (came : EntriesFrom s t g.act)
     (targets : e.targets = some ts) (h : Passed R t g e) : Passed R s g e :=
@@ -426,6 +448,60 @@ theorem entry_sets (d : RowInput C P Ty)
     fun q hq y t _ same => ?_⟩
   have out := (apart q (key q hq)).1
   simp [outsideAct, same] at out
+
+/-- Recover the actual original argument under the saved name. A different
+parameter with an equal value cannot supply this use. -/
+theorem external_sets (d : RowInput C P Ty) {start : EntryStart}
+    {tc : TypeCells Ty} {val : Valuation} {initial : Store} {trace : History} {rt : Root → Option Ty}
+    (frame : EntryAnchors.InitialFrame tc val initial trace rt d.b start)
+    (act : d.f.act = start.act) (came : EntriesFrom initial d.m.store d.f.act)
+    {stack : List (Frame P)} (keys : ExternalKeys d.R d.b start d.m.store stack) (mem : d.f ∈ stack) :
+    EntryKeySetsHeld d d.m.store (SavedBacking d.b d.m.store) ∧
+      ∀ x ty, (x, ty, BindMode.ref) ∈ d.b.params → ∀ e,
+        d.m.store.root? (.binding d.f.act (entryName x)) = some e →
+        EntryAnchors.Uses d.b start d.m.store x e := by
+  have original (x : String) (ty : Ty) (param : (x, ty, BindMode.ref) ∈ d.b.params)
+      (e : Held) (saved : d.m.store.root? (.binding d.f.act (entryName x)) = some e)
+      (ts : List Place) (target : e.targets = some ts) : (x, e) ∈ start.args := by
+    obtain ⟨v, arg, _, copy, _⟩ := frame.2 x ty param
+    have old := came x e ts saved target
+    rw [act, copy] at old
+    exact Option.some.inj old ▸ arg
+  constructor
+  · intro p hp e saved
+    have passed : Passed d.R d.m.store d.f e := ⟨d.fn, d.j, d.b, d.point, d.body, p, hp, saved⟩
+    refine ⟨fun q member demand => keys.live _ mem q ⟨passed.key member, ?_⟩,
+      fun q member y t _ same => ?_⟩
+    · rcases demand with ordinary | ⟨⟨ty, param⟩, read⟩
+      · exact .inl ordinary
+      obtain ⟨ts, target⟩ := selectors_targets member
+      exact .inr ⟨p.1, e, passed, ⟨ty, param⟩, original _ _ param e saved ts target, saved, member, read⟩
+    · obtain ⟨_, _, _, apart⟩ := d.shared
+      have out := (apart q ⟨p, hp, e, saved, member⟩).1
+      simp [outsideAct, same] at out
+  · intro x ty param e saved
+    have passed : Passed d.R d.m.store d.f e :=
+      ⟨d.fn, d.j, d.b, d.point, d.body, (x, ty, .ref), param, saved⟩
+    cases target : e.targets with
+    | some ts => exact (keys.anchored _ mem e passed).2 x ty param (original x ty param e saved ts target)
+    | none =>
+      cases e with
+      | owned =>
+        intro _ z named
+        change z ∈ ([] : List Place) at named
+        cases named
+      | ref | range => cases target
+
+/-- The same exclusion and required backing at any event boundary, even
+if a later event stops. The original use permission remains separate. -/
+theorem external_boundary (d : RowInput C P Ty) {start : EntryStart}
+    {tc : TypeCells Ty} {val : Valuation} {initial : Store} {trace : History} {rt : Root → Option Ty}
+    (frame : EntryAnchors.InitialFrame tc val initial trace rt d.b start)
+    (act : d.f.act = start.act) (came : EntriesFrom initial d.m.store d.f.act)
+    {stack : List (Frame P)} (keys : ExternalKeys d.R d.b start d.m.store stack) (mem : d.f ∈ stack)
+    {pre : List (Ev Ty)} {u : Store} {prior : List RowEvent} (cut : d.boundary pre u prior) :
+    EntryKeySetsHeld d u (SavedBacking d.b u) :=
+  RowBoundary.saved_keys d (external_sets d frame act came keys mem).1 cut
 
 theorem running_live (live : ∀ e, Passed d.R d.m.store d.f e → selectorRootsLive d.m.store e = true) :
     ∀ e, Passed d.R d.store d.f e → selectorRootsLive d.store e = true := by
