@@ -11,6 +11,7 @@ variable {C P Ty : Type} [Code C P] [PointReading P] [DecidableEq Ty]
   {R : SeqRun C P Ty} {m n : Machine P} {s : StrandId} {st dest : Strand P} {g : Frame P}
   {prior : Holder Ty → Loc Ty → Prop} {rs : List (Nat × Nat)} {v : Valuation}
 
+omit [PointReading P] in
 private theorem stack_of_replace {x : Strand P} {u : Machine P} {e : List Effect}
     (look : m.strand? s = some st) (found : n.strand? s = some dest)
     (id : x.id = s) (stack : x.frames = st.frames) (strands : u.strands = m.strands)
