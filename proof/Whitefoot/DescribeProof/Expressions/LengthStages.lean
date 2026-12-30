@@ -154,6 +154,36 @@ theorem expr_stages {prm : RowParams} {sp : SourceStateParams σ} {src : Source}
     exact exchange_stages found
   · exact .operands (expr_operands (fun ck kids ex => exchange ⟨ck, kids, ex⟩) h) (expr_lengths h)
 
+theorem call_stages {fuel : Nat} {dc : DeclaredCall σ} {nm : String → String}
+    {result site : String} {info : CallInfo σ}
+    (made : callInfoOf rd fuel dc nm result site = some (xs, info)) : LengthStages rd st xs :=
+  .operands (WaysKept.given_operands made).operands (call_lengths made)
+
+theorem update_stages {fuel : Nat} {dc : DeclaredCall σ} {nm : String → String}
+    {param result site ver : String} {place : Tree} {info : CallInfo σ} {put : Act σ}
+    (made : updateActs rd fuel dc param place nm result site ver = some (xs, info, put)) :
+    LengthStages rd st xs :=
+  .operands (WaysKept.update_operands made).operands (update_lengths made)
+
+theorem part_move_stages (laws : StateLaws σ) {fuel : Nat} {pos : SPos} {nm : String → String}
+    {move : PartMove} (made : partMoveActs rd fuel pos move nm = some xs)
+    (well : st.WellFormed = true) (formed : st.actsFormed xs = true)
+    (counts : ∀ item ∈ move.held, ∀ S : State σ, (∃ before after, xs = before ++ after ∧ S = st.applyAll before) →
+      S.WellFormed = true → ∀ as x y r ver, heldActs rd fuel pos nm item = some (as ++ [.declare y r x ver]) →
+      S.actsFormed as = true → (S.applyAll as).readsVal x = true → OperandCount S as x) :
+    LengthStages rd st xs := by
+  obtain ⟨holds, held, rfl⟩ := partMoveActs_some made
+  rw [actsFormed_append, Bool.and_eq_true] at formed
+  have front := held_length_stages laws held well formed.1 (by
+    intro i mem S cut
+    obtain ⟨before, after, split, eq⟩ := cut
+    refine counts i mem S ⟨before, _, ?_, eq⟩
+    rw [split, List.append_assoc])
+  apply front.1.ending
+  intro act mem
+  obtain ⟨_, _, rfl⟩ := List.mem_map.1 mem
+  rfl
+
 /-- Select the reading at the occurrence. The handles and the guard of
 one atomic statement use different scopes. -/
 def LengthAt (rd : ActReads σ) (st : State σ) (before : List (Act σ)) (name ref : String) : Prop :=
@@ -169,7 +199,8 @@ theorem LengthAt.after {first inside : List (Act σ)} {name ref : String}
 theorem stages_counted {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {past : List (Machine SourcePt)}
     {s : StrandId} {f : Frame SourcePt} (accepts : R.Accepts src) (reads : R.Reads src)
     (laws : StateLaws (R.setting src)) (counts : StoreCounts m.store)
-    (stages : ∀ S (before after : List (Act (R.setting src))) name ref,
+    (stages : ∀ (S : State (R.setting src)) (before after : List (Act (R.setting src))) (name ref : String),
+      S.WellFormed = true → Referents S →
       (SPt.of f.point, some S, before ++ .lengthOf name ref :: after) ∈ (R.symbolic src).transfers (R.derives src) →
       ∃ fn tree reading fuel q written, (R.source src).fn? f.point.fn = some fn ∧
         (tree, reading, fuel, q, written) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point ∧
@@ -177,8 +208,8 @@ theorem stages_counted {R : Reader} {src : SourceProgram} {m : Machine SourcePt}
     LengthsCounted R src m past s f := by
   apply lengths_of_producers accepts reads laws counts
   apply length_producers_of_walks
-  intro S before after name ref listed
-  obtain ⟨fn, tree, reading, fuel, q, written, found, row, stage⟩ := stages S before after name ref listed
+  intro S before after name ref well roots listed
+  obtain ⟨fn, tree, reading, fuel, q, written, found, row, stage⟩ := stages S before after name ref well roots listed
   obtain ⟨pre, inside, tail, split, kept, ops, walk⟩ := stage
   exact ⟨fn, tree, reading, fuel, q, written, pre, inside, tail, found, row, split, kept, ops, walk⟩
 

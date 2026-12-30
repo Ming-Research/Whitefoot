@@ -296,6 +296,7 @@ theorem measured_on_edge (accepts : R.Accepts src) (reads : R.Reads src)
 transfer. The split fixes the same occurrence even if a name recurs. -/
 def LengthProducers (R : Reader) (src : SourceProgram) (f : Frame SourcePt) : Prop :=
   ∀ (S : State (R.setting src)) (before after : List (Act (R.setting src))) (name ref : String),
+    S.WellFormed = true → Referents S →
     (SPt.of f.point, some S, before ++ Act.lengthOf name ref :: after) ∈
       (R.symbolic src).transfers (R.derives src) →
     ∃ fn tree rd fuel q written fl p base, ∃ (how : MeasureRead) (pre acts : List (Act (R.setting src))),
@@ -310,6 +311,7 @@ Keep the prefix before that sequence separate, since it can contain
 declarations from an earlier part of the row. -/
 theorem length_producers_of_walks
     (locate : ∀ (S : State (R.setting src)) (before after : List (Act (R.setting src))) (name ref : String),
+      S.WellFormed = true → Referents S →
       (SPt.of f.point, some S, before ++ Act.lengthOf name ref :: after) ∈
         (R.symbolic src).transfers (R.derives src) →
       ∃ fn tree rd fuel q written, ∃ (prior inside rest : List (Act (R.setting src))),
@@ -318,9 +320,9 @@ theorem length_producers_of_walks
         before = prior ++ inside ∧ KeepsCounts S prior ∧ Formed.OperandActs inside ∧
         Formed.LengthWalk rd (inside ++ .lengthOf name ref :: rest)) :
     LengthProducers R src f := by
-  intro S before after n x transfer
+  intro S before after n x well roots transfer
   obtain ⟨fn, tree, rd, fuel, q, written, prior, inside, rest, found, listed, rfl, kept, ops, walk⟩ :=
-    locate S before after n x transfer
+    locate S before after n x well roots transfer
   obtain ⟨fl, p, base, how, pre, acts, length, gives, rfl⟩ := walk inside rest n x rfl
   refine ⟨fn, tree, rd, fuel, q, written, fl, p, base, how, prior ++ pre, acts, found, listed, length, gives,
     (List.append_assoc _ _ _).symm, kept.append (.operands ?_)⟩
@@ -333,9 +335,10 @@ theorem lengths_of_producers (accepts : R.Accepts src) (reads : R.Reads src)
     (producers : LengthProducers R src f) : LengthsCounted R src m past s f := by
   rintro recorded n x later S c vals ⟨edge, _⟩ v given cover rb es ks value
   obtain ⟨initial, atStart, before, after, initialVals, listed, rfl, origin, taken⟩ := edge
+  obtain ⟨well, roots⟩ := origin.formals accepts reads laws
   rw [List.append_assoc, List.cons_append] at listed
   obtain ⟨_, _, _, _, _, _, _, _, _, _, pre, acts, fn, row, length, gives, rfl, keeps⟩ :=
-    producers initial before (later ++ after) n x listed
+    producers initial before (later ++ after) n x well roots listed
   obtain ⟨mid, midVals, left, right⟩ := taken_split pre taken
   rw [State.applyAll_append] at cover value
   have admitted := (acts_back right ⟨v, given, cover⟩).1
