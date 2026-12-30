@@ -714,7 +714,9 @@ def proof(q, state):
     outdated, now = outdated_modules(graph, record)
     needed = outdated & closure(graph, changed)
     work, chain = cost(graph, needed, Path("/main/proof/whitefoot-times"))
-    if work > WORK_LIMIT or chain > CHAIN_LIMIT:
+    # An idle machine may take more. What it builds before its time is up is kept for the work's next request.
+    idle = os.getloadavg()[0] < (os.cpu_count() or 1) / 4
+    if work > WORK_LIMIT * (4 if idle else 1) or chain > CHAIN_LIMIT * (1.4 if idle else 1):
         raise TooWide(f"{len(needed)} modules would be built, some {work:.0f} module seconds, "
                       f"{chain:.0f} of them one after another")
     state["outdated"] = outdated, now, record

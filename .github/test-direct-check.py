@@ -490,9 +490,15 @@ print('b'*50000)"""
         every = {name: name for name in ("Whitefoot", "Whitefoot.A", "Whitefoot.B", "Whitefoot.C")}
         stage = Mock(return_value="")
         # A changed and C with it, so B between them is built too: three modules without a known time.
-        with self.assertRaisesRegex(direct["TooWide"], "3 modules would be built, some 30 module seconds, 30 of them one"):
+        busy, idle = patch("os.getloadavg", return_value=(99, 0, 0)), patch("os.getloadavg", return_value=(0, 0, 0))
+        with busy, patch("os.cpu_count", return_value=32), \
+                self.assertRaisesRegex(direct["TooWide"], "3 modules would be built, some 30 module seconds, 30 of them one"):
             self.small_proof({"Whitefoot.A": "new", "Whitefoot.C": "new"}, every, stage=stage, WORK_LIMIT=29)
         stage.assert_not_called()
+        with idle:
+            self.small_proof({"Whitefoot.A": "new", "Whitefoot.C": "new"}, every, stage=stage, WORK_LIMIT=29)
+        stage.assert_called_once()
+        stage.reset_mock()
         self.small_proof({"Whitefoot.A": "new"}, every, stage=stage, WORK_LIMIT=29)
         stage.assert_called_once()
 
