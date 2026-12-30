@@ -84,7 +84,9 @@ private theorem previous {u v : Machine SourcePt} {l : Ledger}
       (l.atLaunch c.code.base.params c.code.base.source f).headers (y, 0) key = some e := by
   unfold Ledger.step Ledger.stepIn at lookup
   cases frame : rowFrame? u (.strand y) with
-  | none => rw [frame] at lookup; exact .inl lookup
+  | none =>
+    rw [frame] at lookup
+    exact .inl ⟨by simp [NoBinding, frame], lookup⟩
   | some f =>
     have absent := not_reinstalled valid step frame
     refine .inr ⟨f, frame, ?_⟩
@@ -197,9 +199,17 @@ def EvaluatedOffset (L : Ledger) (f : Frame SourcePt) (st : Store)
       q.offsets[i]? = some (.value root here) ∧
       st.get? (memberBinding f root) = some (.owned (.int 64 false v)) ∧ v.toNat = z)
 
+/-- A rebind takes its prefix only from the indicated source. The
+lookup after leaves excludes positions removed by truncation. -/
+def Retains (n : FlowNode) (now : String → LastBound) (r : String) (i z : Nat)
+    (x : String) : Prop :=
+  let step := w.reads.stepAt w.names n
+  (w.leaves n now x).values[i]?.join = some z ∧
+    (if step.forms.map (·.1) = some r then step.through = some x else x = r)
+
 theorem binding_source
     (hit : (w.binds (w.nodeAt f.point) st f (L.now w.reads f.act) r).values[i]?.join = some z) :
-    (∃ x, (x = r ∨ (w.reads.stepAt w.names (w.nodeAt f.point)).through = some x) ∧
+    (∃ x, w.Retains (w.nodeAt f.point) (L.now w.reads f.act) r i z x ∧
       ∃ e, L.refs f.act x = some e ∧ e.values[i]?.join = some z) ∨
     w.EvaluatedOffset L f st r i z := by
   let n := w.nodeAt f.point
@@ -211,7 +221,9 @@ theorem binding_source
   cases forms : step.forms with
   | none =>
     simp only [binds, show (w.reads.stepAt w.names (w.nodeAt f.point)).forms = none from forms] at hit
-    exact .inl ⟨r, .inl rfl, unchanged hit⟩
+    exact .inl ⟨r, ⟨hit, by
+      change if step.forms.map (·.1) = some r then step.through = some r else r = r
+      simp [forms]⟩, unchanged hit⟩
   | some pair =>
     obtain ⟨x, t⟩ := pair
     simp only [binds, show (w.reads.stepAt w.names (w.nodeAt f.point)).forms = some (x, t) from forms] at hit
@@ -224,9 +236,11 @@ theorem binding_source
         cases through : step.through with
         | none => simp [kept, base, through] at hit
         | some src =>
-          refine .inl ⟨src, .inr through, ?_⟩
-          apply w.leaves_source (n := n)
-          simpa only [kept, base, through, Option.map_some, Option.getD_some] using hit
+          have saved : (w.leaves n (L.now w.reads f.act) src).values[i]?.join = some z := by
+            simpa only [kept, base, through, Option.map_some, Option.getD_some] using hit
+          refine .inl ⟨src, ⟨saved, ?_⟩, w.leaves_source saved⟩
+          change if step.forms.map (·.1) = some r then step.through = some src else src = r
+          simp [forms, through]
       · rw [List.getElem?_append_right suffix, List.getElem?_map] at hit
         cases t with
         | none => simp at hit
@@ -256,7 +270,9 @@ theorem binding_source
                 · cases hit
               | captured | header => cases hit
     · simp only [ite_eq_right same] at hit
-      exact .inl ⟨r, .inl rfl, unchanged hit⟩
+      exact .inl ⟨r, ⟨hit, by
+        change if step.forms.map (·.1) = some r then step.through = some r else r = r
+        simp [forms, same]⟩, unchanged hit⟩
 
 end Kernel.RefFlow
 
@@ -266,22 +282,28 @@ variable {c : Started SiteCode} {env : Env} {y : StrandId} {fn : String} {os : L
     {start last : Machine SourcePt} {initial final : Ledger} {seen : List (Option Nat)}
     {r : String} {e : LastBound} {i z : Nat}
 
+def NoBinding (c : Started SiteCode) (u : Machine SourcePt) (y : StrandId) : Prop :=
+  ∀ f, rowFrame? u (.strand y) = some f → f.act = (y, 0) →
+    flowOf c.code.base.params c.code.base.source f.point = none
+
 private theorem reference_step {u v : Machine SourcePt} {l : Ledger}
     (valid : Launch.Valid u) (step : stepBy c env.solo u y = some v)
     (lookup : (l.step c.code.base.params c.code.base.source u (.strand y) v).refs (y, 0) r = some e) :
-    l.refs (y, 0) r = some e ∨
+    (NoBinding c u y ∧ l.refs (y, 0) r = some e) ∨
     ∃ f w, rowFrame? u (.strand y) = some f ∧ f.act = (y, 0) ∧
       flowOf c.code.base.params c.code.base.source f.point = some w ∧
       w.binds (w.nodeAt f.point) u.store f (l.now w.reads f.act) r = e := by
   unfold Ledger.step Ledger.stepIn at lookup
   cases frame : rowFrame? u (.strand y) with
-  | none => rw [frame] at lookup; exact .inl lookup
+  | none =>
+    rw [frame] at lookup
+    exact .inl ⟨by simp [NoBinding, frame], lookup⟩
   | some f =>
     have absent := not_reinstalled valid step frame
     rw [frame] at lookup
     cases flow : flowOf c.code.base.params c.code.base.source f.point with
     | none =>
-      left
+      refine .inl ⟨by simp [NoBinding, frame, flow], ?_⟩
       by_cases live : (y, 0) ∈ u.store.acts <;>
         simp [Ledger.stepFrame, flow, live] at lookup <;> exact lookup
     | some w =>
@@ -290,9 +312,81 @@ private theorem reference_step {u v : Machine SourcePt} {l : Ledger}
         · refine .inr ⟨f, w, frame, own.symm, flow, ?_⟩
           simpa only [Ledger.stepFrame, flow, ite_eq_left live, ite_eq_left own, Option.some.injEq]
             using lookup
-        · exact .inl (by simpa only [Ledger.stepFrame, flow, ite_eq_left live, ite_eq_right own]
-            using lookup)
+        · refine .inl ⟨?_, ?_⟩
+          · intro g atRow act
+            rw [frame] at atRow
+            cases Option.some.inj atRow
+            exact False.elim (own act.symm)
+          · simpa only [Ledger.stepFrame, flow, ite_eq_left live, ite_eq_right own] using lookup
       · simp [Ledger.stepFrame, flow, live, absent] at lookup
+
+/-- Each link records the full incoming and outgoing bindings. A fresh
+suffix ends the backwards walk at the row that evaluated it. -/
+inductive ReferenceTrace (c : Started SiteCode) (env : Env) (y : StrandId) (fn : String)
+    (os : List SiteOffset) (start : Machine SourcePt) (initial : Ledger) (i z : Nat) :
+    Machine SourcePt → Ledger → String → LastBound → Prop where
+  | saved {r e} : initial.refs (y, 0) r = some e → e.values[i]?.join = some z →
+      ReferenceTrace c env y fn os start initial i z start initial r e
+  | unchanged {u v l r e} :
+      ReferenceTrace c env y fn os start initial i z u l r e →
+      NoBinding c u y →
+      stepBy c env.solo u y = some v →
+      (l.step c.code.base.params c.code.base.source u (.strand y) v).refs (y, 0) r = some e →
+      ReferenceTrace c env y fn os start initial i z v
+        (l.step c.code.base.params c.code.base.source u (.strand y) v) r e
+  | retained {x old u v prior l r e f w} :
+      OffsetsSeen c env y fn os start initial u prior l →
+      stepBy c env.solo u y = some v →
+      rowFrame? u (.strand y) = some f → f.act = (y, 0) →
+      flowOf c.code.base.params c.code.base.source f.point = some w →
+      w.binds (w.nodeAt f.point) u.store f (l.now w.reads f.act) r = e →
+      (l.step c.code.base.params c.code.base.source u (.strand y) v).refs (y, 0) r = some e →
+      w.Retains (w.nodeAt f.point) (l.now w.reads f.act) r i z x →
+      l.refs (y, 0) x = some old →
+      ReferenceTrace c env y fn os start initial i z u l x old →
+      ReferenceTrace c env y fn os start initial i z v
+        (l.step c.code.base.params c.code.base.source u (.strand y) v) r e
+  | formed {u v prior l r e f w} :
+      OffsetsSeen c env y fn os start initial u prior l →
+      stepBy c env.solo u y = some v →
+      rowFrame? u (.strand y) = some f → f.act = (y, 0) →
+      flowOf c.code.base.params c.code.base.source f.point = some w →
+      w.binds (w.nodeAt f.point) u.store f (l.now w.reads f.act) r = e →
+      (l.step c.code.base.params c.code.base.source u (.strand y) v).refs (y, 0) r = some e →
+      w.EvaluatedOffset l f u.store r i z →
+      ReferenceTrace c env y fn os start initial i z v
+        (l.step c.code.base.params c.code.base.source u (.strand y) v) r e
+
+theorem reference_trace (path : OffsetsSeen c env y fn os start initial last seen final)
+    (valid : Launch.Valid start) (lookup : final.refs (y, 0) r = some e)
+    (value : e.values[i]?.join = some z) :
+    ReferenceTrace c env y fn os start initial i z last final r e := by
+  induction path generalizing r e with
+  | start => exact .saved lookup value
+  | @step u v prior l cut step ih =>
+    rcases reference_step (cut.valid_at valid) step lookup with old | ⟨f, w, frame, own, flow, eq⟩
+    · exact .unchanged (ih old.2 value) old.1 step lookup
+    rw [← eq] at value
+    rcases w.binding_source value with ⟨x, kept, old, found, hit⟩ | made
+    · rw [own] at found
+      exact .retained cut step frame own flow eq lookup kept found (ih found hit)
+    · exact .formed cut step frame own flow eq lookup made
+
+#print axioms reference_trace
+
+theorem ReferenceTrace.origin
+    (trace : ReferenceTrace c env y fn os start initial i z last final r e) :
+    (∃ x old, initial.refs (y, 0) x = some old ∧ old.values[i]?.join = some z) ∨
+    ∃ u prior l, OffsetsSeen c env y fn os start initial u prior l ∧
+      ∃ f w x, rowFrame? u (.strand y) = some f ∧ f.act = (y, 0) ∧
+        flowOf c.code.base.params c.code.base.source f.point = some w ∧
+        w.EvaluatedOffset l f u.store x i z := by
+  induction trace with
+  | saved old hit => exact .inl ⟨_, _, old, hit⟩
+  | unchanged _ _ _ _ ih => exact ih
+  | retained _ _ _ _ _ _ _ _ _ _ ih => exact ih
+  | formed cut _ frame own flow _ _ made =>
+    exact .inr ⟨_, _, _, cut, _, _, _, frame, own, flow, made⟩
 
 /-- Copying through another holder may change the name but cannot
 change the index of a retained number. Only a formation can add it. -/
@@ -304,16 +398,7 @@ theorem reference_origin (path : OffsetsSeen c env y fn os start initial last se
       ∃ f w x, rowFrame? u (.strand y) = some f ∧ f.act = (y, 0) ∧
         flowOf c.code.base.params c.code.base.source f.point = some w ∧
         w.EvaluatedOffset l f u.store x i z := by
-  induction path generalizing r e with
-  | start => exact .inl ⟨r, e, lookup, value⟩
-  | @step u v prior l cut step ih =>
-    rcases reference_step (cut.valid_at valid) step lookup with old | ⟨f, w, frame, own, flow, eq⟩
-    · exact ih old value
-    rw [← eq] at value
-    rcases w.binding_source value with ⟨x, _, old, found, hit⟩ | made
-    · rw [own] at found
-      exact ih found hit
-    · exact .inr ⟨u, prior, l, cut, f, w, r, frame, own, flow, made⟩
+  (path.reference_trace valid lookup value).origin
 
 #print axioms reference_origin
 
@@ -321,6 +406,42 @@ end Kernel.OffsetsSeen
 
 namespace Kernel.SoloOffset.Visit
 open CallProof
+
+/-- The incoming reference at the exact header arrival has the observed
+root and number. Follow that binding back through each retained prefix. -/
+theorem header_trace {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {n j : Nat} {st f es cs next k p h key} (a : Visit c env (ms j) f k p h)
+    (L : MemberLaunch c env ms n j st f es cs next a.strand key)
+    (first : a.first = ms (j+1))
+    {launch : Ledger} {i v pos : Nat} {loop : SPos} {holder : String} {root : SRoot}
+    (inside : p.localHeader loop = true)
+    (read : a.observed launch i (.header loop holder root pos) = some v) :
+    ∃ e : LastBound, e.target.place.map (·.place.root) = some root ∧ e.values[pos]?.join = some v ∧
+      ((h.atLaunch c.code.base.params c.code.base.source f).headers f.act
+        (targetName loop holder) = some e ∨
+      ∃ u prior l, OffsetsSeen c env a.strand p.fn p.offsets a.first
+        (h.handoff c.code.base.params c.code.base.source (ms j) f a.first) u prior l ∧
+        ∃ g w q rs r, rowFrame? u (.strand a.strand) = some g ∧ g.act = (a.strand, 0) ∧
+          flowOf c.code.base.params c.code.base.source g.point = some w ∧
+          (w.reads.stepAt w.names (w.nodeAt g.point)).header = some (q, rs) ∧
+          rs.find? (fun x => targetName q x == targetName loop holder) = some r ∧
+          l.refs g.act r = some e ∧ e.target.loop ≠ some q ∧
+          OffsetsSeen.ReferenceTrace c env a.strand p.fn p.offsets a.first
+            (h.handoff c.code.base.params c.code.base.source (ms j) f a.first) pos v u l r e) := by
+  obtain ⟨e, target, value, source⟩ := a.header_source L first inside read
+  refine ⟨e, target, value, ?_⟩
+  rcases source with inherited |
+    ⟨u, prior, l, cut, g, w, q, rs, r, frame, own, flow, head, found, binding, fresh⟩
+  · exact .inl inherited
+  refine .inr ⟨u, prior, l, cut, g, w, q, rs, r, frame, own, flow, head, found, binding, fresh, ?_⟩
+  rw [own] at binding
+  have valid : Launch.Valid a.first := by
+    rw [first]
+    exact (Launch.progress (Launch.reachedValid L.begins.begins.running.1)
+      L.begins.begins.step).valid
+  exact cut.reference_trace valid binding value
+
+#print axioms header_trace
 
 /-- Trace a local header's number one step further than header_source.
 A new header can use an old reference. In that case recover the saved
@@ -341,16 +462,12 @@ theorem header_number {c : Started SiteCode} {env : Env} {ms : Nat → Machine S
       ∃ g w x, rowFrame? u (.strand a.strand) = some g ∧ g.act = (a.strand, 0) ∧
         flowOf c.code.base.params c.code.base.source g.point = some w ∧
         w.EvaluatedOffset l g u.store x pos v := by
-  obtain ⟨e, target, value, source⟩ := a.header_source L first inside read
-  rcases source with inherited | ⟨u, prior, l, cut, g, _, _, _, r, _, own, _, _, _, binding, _⟩
+  obtain ⟨e, target, value, source⟩ := a.header_trace L first inside read
+  rcases source with inherited |
+    ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, trace⟩
   · exact .inl ⟨e, inherited, target, value⟩
   right
-  rw [own] at binding
-  have valid : Launch.Valid a.first := by
-    rw [first]
-    exact (Launch.progress (Launch.reachedValid L.begins.begins.running.1)
-      L.begins.begins.step).valid
-  rcases cut.reference_origin valid binding value with ⟨x, saved, old, hit⟩ | made
+  rcases trace.origin with ⟨x, saved, old, hit⟩ | made
   · left
     rw [first] at old
     cases flow : flowOf c.code.base.params c.code.base.source f.point with
