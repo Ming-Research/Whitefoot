@@ -183,6 +183,13 @@ too_long = "215m"
 # filter. Set this to false to recognize engine merges by shape (see `lot_most`).
 publish_runs = true
 
+# For a batch the builder runs the whole proof check, going on from the build
+# it kept; the other workflows run hosted beside it. Hosted proof runs take its
+# place where the builder gives no verdict.
+[ci.full.whole]
+workflows = ["proof.yml"]
+too_long = "40m"
+
 # The workflow the engine starts once a week: the gate, the I/O hosts, the
 # sanitizers and the runtime's model check, which no merge runs, on main's head
 # (`.github/workflows/weekly.yml`). The first three check what
@@ -196,14 +203,6 @@ publish_runs = true
 # other workflow may be named here: the runs the engine asks of `ci.full` are
 # on main too. It reports no JUnit file, and the engine says so where a run
 # fails.
-
-# For a batch the builder runs the whole proof check, going on from the build
-# it kept; the other workflows run hosted beside it. Hosted proof runs take its
-# place where the builder gives no verdict.
-[ci.full.whole]
-workflows = ["proof.yml"]
-too_long = "40m"
-
 [ci.nightly]
 workflows = ["weekly.yml"]
 start_every = { "weekly.yml" = "7d" }
