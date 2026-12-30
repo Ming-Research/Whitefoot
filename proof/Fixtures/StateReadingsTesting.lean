@@ -5,8 +5,8 @@ import Fixtures.StateReadings
 
 Each reading or setting here is one the library proves true
 (`StateReadingProof.lean`) with one part changed, or a small program's of its
-own that a parameter is misread of, and the condition on that part
-(`RowsRead`) refuses it.
+own that a parameter is misread of or that writes a call no rule admits, and
+the condition on that part (`RowsRead`, `ArgumentsWritten`) refuses it.
 -/
 
 namespace StateReadingsTesting
@@ -415,5 +415,83 @@ def promised (route : Option Route) (body : Term) : Option Term :=
   (.field (.name "k") "len") == some (.measure (.name "k") "len")
 #guard promised (some { result := none, variant := "Empty", binds := [{ field := "kept", bound := "k" }] })
   (.field (.name "k") "len") == some (.field (.name "k") "len")
+
+/-! ## A start whose arguments are not its function's parameters
+
+`spawnOf` pairs the arguments a call writes with the parameters of its
+function. One argument more would be left out of the pairs, and one less leaves a
+parameter with none; a call writes one for each parameter [GRAM-8]. -/
+
+/-- A program that starts a function of two parameters by the statement `start`. -/
+def startLines (start : String) : List String := [
+  "fn first(a: u64, b: u64) -> r: u64 pure {",
+  "  return a;",
+  "}",
+  "",
+  "fn main() -> status: std::process::ExitStatus pure waits {",
+  "  " ++ start,
+  "  return std::process::exit_status(code: 0_u8);",
+  "}"
+]
+
+def pairedItems : List CTree := lit% CTree.ofTreeList (judgedItems (linesBytes
+  (startLines "let r = spawn first(a: 1_u64, b: 2_u64);")))
+def longerItems : List CTree := lit% CTree.ofTreeList (judgedItems (linesBytes
+  (startLines "let r = spawn first(a: 1_u64, b: 2_u64, c: 3_u64);")))
+def shorterItems : List CTree := lit% CTree.ofTreeList (judgedItems (linesBytes
+  (startLines "let r = spawn first(a: 1_u64);")))
+
+def sourceOf (items : List CTree) : Source := readSource (.node "program" (CTree.toTreeList items))
+
+/-- Whether each call of a function a row of the source evaluates writes an
+argument for each parameter, as `ReadingFacts` decides it. -/
+def argumentsPaired (src : Source) : Bool :=
+  src.fns.all fun f => (statementsOf f).all fun x => (rowExprs x.2.stmt).all (argumentsRead firstCaseParams src)
+
+/-- The functions the source's rows start, with the number of arguments. -/
+def started (src : Source) : List (String × Nat) :=
+  src.fns.flatMap fun f => (statementsOf f).flatMap fun x => (rowExprs x.2.stmt).filterMap fun e =>
+    (spawnOf firstCaseParams src e).map fun (g, args) => (g.name, args.length)
+
+/-- What the condition asks is what is decided. -/
+theorem paired_of_reading {sp : SourceStateParams firstCaseStateSetting} {src : Source}
+    {bound : List (String × Owned)} (reading : StateReading src firstCaseParams sp bound) :
+    argumentsPaired src = true := by
+  refine List.all_eq_true.mpr fun f hf => List.all_eq_true.mpr fun x hx => List.all_eq_true.mpr fun e he => ?_
+  unfold argumentsRead
+  split
+  · rename_i ck kids
+    split
+    · rename_i name callee
+      cases found : src.fn? name with
+      | none => rfl
+      | some g => exact beq_iff_eq.mpr (reading.arguments f hf x hx e he ck kids name g callee found)
+    · rfl
+  · rfl
+
+/-- The start with an argument for each parameter is as the condition asks, and
+starts the function with both. -/
+theorem paired_arguments :
+    argumentsPaired (sourceOf pairedItems) = true ∧ started (sourceOf pairedItems) = [("first", 2)] := by
+  constructor <;> decide +kernel
+
+/-- The start with one argument more starts the function too, its last argument
+left out: no true reading of any program has it. -/
+theorem longer_not_reading (sp : SourceStateParams firstCaseStateSetting) (bound : List (String × Owned)) :
+    started (sourceOf longerItems) = [("first", 2)] ∧
+      ¬ StateReading (sourceOf longerItems) firstCaseParams sp bound := by
+  refine ⟨by decide +kernel, fun reading => ?_⟩
+  have all := paired_of_reading reading
+  revert all
+  decide +kernel
+
+/-- Nor has one the start with one argument less, which leaves a parameter with none. -/
+theorem shorter_not_reading (sp : SourceStateParams firstCaseStateSetting) (bound : List (String × Owned)) :
+    started (sourceOf shorterItems) = [("first", 1)] ∧
+      ¬ StateReading (sourceOf shorterItems) firstCaseParams sp bound := by
+  refine ⟨by decide +kernel, fun reading => ?_⟩
+  have all := paired_of_reading reading
+  revert all
+  decide +kernel
 
 end StateReadingsTesting
