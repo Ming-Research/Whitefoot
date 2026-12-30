@@ -165,7 +165,7 @@ private theorem Queued.step {src : StepSource} (old : Queued m)
       change (z.setStrand {st with mode := .host k dest writes next (some (env.inputs.hostOutcome st.origin k))}).strand? s = some y at found
       rw [ChildEvents.strand?_setStrand
         (st := {st with mode := .host k dest writes next (some (env.inputs.hostOutcome st.origin k))})
-        (found_id seen) found]
+        (show st.id = s from found_id seen) found]
       exact old st (List.mem_of_find?_eq_some seen)
   · exact old y mem
   · rw [(Struct.moved_born moved y born).pending]
