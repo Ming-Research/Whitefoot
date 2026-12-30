@@ -132,7 +132,7 @@ example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : star
     {e : SPt} {acts : List (Act (siteStateSetting (R.code src).base.source))} {h : HeaderInfo}
     (lookup : (siteSym (R.code src).base.params (R.code src).base.source fn).table.lookup
       {fn := fn.name, pos := site.first, tag := "header"} = some (.header e acts h))
-    {b : Counted} (counts : DescribeProof.RootTypes.Counts fn site.first h)
+    {b : Counted}
     (counter : h.counted = some b) {lower upper : Int} {refs inside}
     (caller : g.point.caller = some (.launch (some (lower,upper)) refs inside)) :
     let σ := siteStateSetting (R.code src).base.source
@@ -163,6 +163,6 @@ example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : star
         (∀ r, r ≠ Root.binding (y,0) b.root → model.store.root? r = a.store.root? r) ∧
         CoversUnder σ T model (({w with place := model.place} : SValuation).supply
           [(b.value, some (.owned (.int 64 false (lower + k.index))))]) :=
-  iterationHeaderModel values atSite loop found lookup counts counter caller
+  iterationHeaderModel values atSite loop found lookup counter caller
 
 end Probe.MemberBinder
