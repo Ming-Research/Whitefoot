@@ -1,5 +1,5 @@
 import Whitefoot.ObligationProblem.ClauseProof
-import Whitefoot.ObligationProblem.LeftProof
+import Whitefoot.ObligationProblem.SlotProof
 import Whitefoot.DerivationProof.Compose
 
 /-!
@@ -50,6 +50,7 @@ theorem settleEach_same {α β : Type} (tr : Env σ → α → Tr σ β) : ∀ (
 theorem fill_same (facts : List Fact) (held : List Stated) (shown : Bool) (goal : Stated) (E : Env σ) :
     Same E (E.fill facts held shown goal) := by
   unfold Env.fill
+  refine Same.trans ?_ (settleEach_same _ _ _)
   refine Same.trans ?_ (settleEach_same _ _ _)
   refine Same.trans ?_ (settleEach_same _ _ _)
   refine Same.trans ?_ (settleEach_same _ _ _)
@@ -166,14 +167,23 @@ theorem Base.defs_pass (B : Base E v entry now hist) {f : RelFrame σ.toRelSetti
   obtain ⟨ds, ho, h⟩ := orNone_mem h
   exact B.passes hJ (reached_mem hn) ho d h
 
+theorem Base.originDefs_pass (B : Base E v entry now hist) {f : RelFrame σ.toRelSetting} {J : Interp}
+    (hJ : Below E f v (evalAll σ v E.st) J) : ∀ d ∈ E.originDefs, Passes J d := by
+  intro d hd
+  obtain ⟨n, hn, h⟩ := List.mem_flatMap.1 hd
+  rcases List.mem_append.1 h with frame | ordinary
+  · obtain ⟨_, ok, mem⟩ := orNone_mem frame
+    exact B.slot_pass hJ (reached_mem hn) ok d mem
+  · exact B.defs_pass hJ d (List.mem_flatMap.2 ⟨n, hn, ordinary⟩)
+
 /-- What a problem states of the parts versions left as they were holds. -/
 theorem Base.left_facts (B : Base E v entry now hist) {f : RelFrame σ.toRelSetting} {J : Interp}
     (hJ : Below E f v (evalAll σ v E.st) J) : ∀ l ∈ E.leftFacts, l.holds J := by
   intro l hl
   obtain ⟨k, _, hl⟩ := List.mem_flatMap.1
-    (show l ∈ E.keys.flatMap (fun k => orNone (leftTr E E.defs (plainDefs E.defs) k)) from hl)
+    (show l ∈ E.keys.flatMap (fun k => orNone (leftTr E E.originDefs (plainDefs E.defs) k)) from hl)
   obtain ⟨ls, ho, hl⟩ := orNone_mem hl
-  exact B.left_holds hJ (B.defs_pass hJ) ho l hl
+  exact B.left_holds hJ (B.originDefs_pass hJ) ho l hl
 
 /-- The facts of a problem hold. -/
 theorem Base.problem_facts (B : Base E v entry now hist) {J : Interp}
