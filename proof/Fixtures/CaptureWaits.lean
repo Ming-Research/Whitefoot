@@ -214,6 +214,9 @@ theorem finalRange (old : Valuation) (s : Store) (rt : Root → Option T) (act :
 #print axioms Kernel.CaptureArrival.LocalEdit.frames
 #print axioms Kernel.CaptureArrival.Direct.landings
 #print axioms Kernel.CaptureArrival.Continuing.install
+#print axioms Kernel.CaptureArrival.Continuing.row
+#print axioms Kernel.CaptureArrival.Continuing.waiting
+#print axioms Kernel.CaptureArrival.WaitingOn.intervening
 #print axioms Kernel.CaptureArrival.Chosen.advance_or_finish
 
 end CaptureWaits

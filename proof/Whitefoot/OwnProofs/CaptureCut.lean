@@ -148,6 +148,88 @@ def Continuing (R : SeqRun C P Ty) (ms : Nat → Machine P) (ss : Nat → StepSo
     (WaitingOn d p ms ss start (i+1) y ∨
       (WaitingOn d p ms ss start i y ∧ ∃ z, (ms (i+1)).strand? d.strand = some z ∧ z.mode = .run))
 
+omit [PointReading P] in
+theorem WaitingOn.intervening {d : RowDone C P Ty} {p : P} {start : Nat} {y : Strand P}
+    (wait : WaitingOn d p ms ss start i y) (away : (ss i).concerns ≠ d.strand)
+    (before : Reaches d.R.code d.R.env (Machine.start d.R.code) (ms i))
+    (step : stepAt d.R.code d.R.env (ms i) (ss i) = some (ms (i+1))) :
+    WaitingOn d p ms ss start (i+1) y := by
+  obtain ⟨_, _, _, look, _⟩ := wait.current
+  refine .other wait away step ?_
+  by_cases changed : (ms (i+1)).strand? d.strand ≠ (ms i).strand? d.strand
+  · have missing := ((frameRecords C P d.R.code d.R.env _ _ _ before step).1 d.strand
+      (Ne.symm away) changed).1
+    rw [look] at missing
+    contradiction
+  · exact (Classical.byContradiction changed).trans look
+
+omit [PointReading P] in
+/-- Classify the actual row. A successful endExecution cannot supply a
+continuing cut, and the existing control check excludes overlap. -/
+theorem Continuing.row {d : RowDone C P Ty} {rest : List (Frame P)}
+    (source : ms i = d.m) (turn : ss i = .strand d.strand)
+    (before : Reaches d.R.code d.R.env (Machine.start d.R.code) d.m)
+    (stack : d.st.frames = d.f :: rest)
+    (values : ∀ g ∈ d.st.frames, d.R.val d.m g = vs i g.act)
+    (below : d.R.SuspendedAgree d.m d.st.frames [] d.f rest)
+    (step : stepBy d.R.code d.R.env d.m d.strand = some (ms (i+1)))
+    (live : (ms (i+1)).ended = none) :
+    Continuing d.R ms ss tracks vs i := by
+  have direct (kind : Direct d) : Continuing d.R ms ss tracks vs i := by
+    left
+    rw [source, turn]
+    exact .row kind stack values below
+  have entering (p : P) (kind : d.ctl = .join p ∨ (∃ q, d.ctl = .joinOne q p) ∨
+      (∃ o hd, d.ctl = .atomicBegin o hd p)) : Continuing d.R ms ss tracks vs i := by
+    obtain ⟨y, found, paused⟩ := enter_wait d step kind
+    exact .inr ⟨d, p, i, y, rfl, turn, before, fun _ lo hi => (Nat.not_le_of_lt lo
+      (Nat.le_of_lt_succ hi)).elim, fun g hg => ⟨values g hg, rfl, rfl⟩,
+      .inl (.enter source turn step found paused)⟩
+  cases ctl : d.ctl with
+  | goto _ => exact direct (.advance (.jump ctl))
+  | scopeExit .. => exact direct (.advance (.leave ctl))
+  | atomicEnd _ => exact direct (.advance (.endBlock ctl))
+  | input .. => exact direct (.advance (.input ctl))
+  | create .. => exact direct (.advance (.create ctl))
+  | share .. => exact direct (.advance (.share ctl))
+  | close .. => exact direct (.advance (.close ctl))
+  | host .. => exact direct (.advance (.host ctl))
+  | call .. => exact direct (.call ctl)
+  | ret .. => exact direct (.returned ctl)
+  | tail .. => exact direct (.tail ctl)
+  | start .. => exact direct (.start ctl)
+  | join p => exact entering p (.inl ctl)
+  | joinOne q p => exact entering p (.inr (.inl ⟨q, ctl⟩))
+  | atomicBegin o hd p => exact entering p (.inr (.inr ⟨o, hd, ctl⟩))
+  | overlap .. =>
+    have edge := RowControl.control_edge d
+    rw [ctl] at edge
+    exact False.elim edge
+  | endExecution .. =>
+    obtain ⟨u, e, control, done⟩ := actual_control d stack step
+    rw [ctl] at control
+    have running : u.ended = none := by rw [done] at live; exact live
+    rw [HostSteps.ended_of control] at running
+    contradiction
+
+omit [PointReading P] in
+/-- Both outcomes come from the observed mode of this turn. A blocked
+attempt supplies no step and therefore never extends the prefix. -/
+theorem Continuing.waiting {d : RowDone C P Ty} {p : P} {start : Nat} {y : Strand P}
+    (wait : WaitingOn d p ms ss start i y) (turn : ss i = .strand d.strand)
+    (entry : Reaches d.R.code d.R.env (Machine.start d.R.code) d.m)
+    (past : ∀ j, start < j → j < i → d.R.Reached (ms j) ∧ d.R.Arrival (ms j) ∧
+      (ms j).ended = none ∧ d.R.Goes (ms j) (ss j) (ms (j+1)))
+    (saved : ∀ g ∈ d.st.frames, d.R.val d.m g = vs start g.act ∧
+      vs start g.act = vs i g.act ∧ tracks start g.act = tracks i g.act)
+    (step : stepBy d.R.code d.R.env (ms i) d.strand = some (ms (i+1))) :
+    Continuing d.R ms ss tracks vs i := by
+  obtain ⟨_, _, _, look, paused⟩ := wait.current
+  obtain ⟨z, hit, result⟩ := paused.turn look step
+  rcases result with ⟨again, _⟩ | ⟨run, _⟩
+  · exact .inr ⟨d, p, start, z, rfl, turn, entry, past, saved, .inl (.retry wait turn step hit again)⟩
+  · exact .inr ⟨d, p, start, y, rfl, turn, entry, past, saved, .inr ⟨wait, z, hit, run⟩⟩
+
 def Installed (R : SeqRun C P Ty) (ms : Nat → Machine P) (ss : Nat → StepSource)
     (tracks : Nat → ActId → Holder Ty → Loc Ty → Prop) (reads : Nat → ActId → List (Nat × Nat))
     (vs : Nat → ActId → Valuation) (i : Nat) : Prop :=
