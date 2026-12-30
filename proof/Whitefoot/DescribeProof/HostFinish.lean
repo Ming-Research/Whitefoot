@@ -438,6 +438,30 @@ theorem host_receives {R : Reader} {src : SourceProgram} {env : Env} {start : En
 
 open CallProof PrefixInduction EntryArguments ReadyArrivalsProof
 
+open ReferentVersions
+
+/-- The remaining root comparison is local to the selected argument.
+Empty ranges need only the caller's declared write. A complete field
+prefix already determines the physical cut from the operand. -/
+def ResidualHostRoots {R : Reader} (w : Witness R) (src : SourceProgram)
+    (made : Machine SourcePt) (g : Frame SourcePt) (store : Store)
+    (state : State (R.setting src)) (info : CallInfo (R.setting src))
+    (a : ArrivalAt (R.setting src)) (out : SValuation → Prop)
+    (params : List (RootEntry (R.setting src).toRelSetting)) : Prop :=
+  ∀ v, out v → CoversUnder (R.setting src) state a v →
+    ∀ e ∈ params, heldPlaces e.held ≠ [] →
+    ∀ region, (e.name, region) ∈ (R.setting src).rowWrites info.callee →
+    ∀ x, info.actualWrite state.canon (e.name, region) = some x →
+    ∀ t, StateProof.CallWrites.chosenTargets state v x = [t] →
+    ∀ d, state.formal? t.root = some d → ¬ RootWrite state t x.2 → ¬ FieldWrite state t x.2 →
+    ∀ fn i f b site, AtNode (R.functions src) (w.realization src) g.point fn i f b →
+      (b.node i).callSite? = some site → site.callee = info.callee →
+      ∀ (k : Nat) paths path l ts, params[k]? = some e → site.args[k]? = some (.ref paths) →
+        path ∈ paths → (R.nodeStates src fn i).resolve path = some l → e.held.targets = some ts →
+        argLocHolds (R.cells src) (w.callVal made g) store g.act l ts e.held.base = true →
+        l.root = .refParam d.parameter ∨
+          ∀ p ∈ heldPlaces e.held, attributedWrite state a t.root p = true
+
 set_option maxHeartbeats 1000000 in
 /-- Use one production for the parameter writes, the postcondition and
 the result write. The replay ends immediately before result delivery. -/
@@ -495,13 +519,15 @@ theorem written_delivery {R : Reader} {src : SourceProgram} {env : Env} {start :
       actual.waits = waits → Captures sig made.store params →
       ∃ (tyOf : R.BodyTy → (R.setting src).Ty) (o : OverlapAt R.BodyTy), LawfulCells o.tc ∧ SuppliedRegions sig tyOf actual o ∧
         Interpreted (w.realization src) made g fn i site actual sig tyOf o params)
-    (resolve : (R.setting src).rowWrites c.info.callee ≠ [] →
+    (sources : (R.setting src).rowWrites c.info.callee ≠ [] →
+      EveryDescribed ThroughWritesFilled ∧
+      (∀ caller ∈ (R.source src).fns, ∀ body : Body R.BodyTy, FnRow R w src caller body →
+        RunCuts R src s g.readAct caller.name body.row (knownOf R src caller) (UsedIn R src caller.name)
+          (made :: earlier)) ∧
+      HostNameStart st e.acts (R.reading src made earlier s g) inputs ∧
       ∀ params, HostArgumentsAt (st.applyAll e.acts) c.info a1 out args writes params →
         ∀ targets, HostPassed (R.setting src) sig args writes params targets →
-        HostWriteSites w src made g store events (.host fn args waits dest writes next) sig params →
-        (∀ v, out v → CoversUnder (R.setting src) (st.applyAll e.acts) a1 v →
-          ReturnArgs (R.setting src) (st.applyAll e.acts) c.info v params) →
-        HostWriteSources (R := R) (src := src) st e.acts (R.reading src made earlier s g) inputs c.info a1 out params) :
+        ResidualHostRoots w src made g store (st.applyAll e.acts) c.info a1 out params) :
     ∃ a2 params result atEnd,
       StoreKept R src (m :: prior) s made earlier g store events (.host fn args waits dest writes next)
         (st.applyAll e.acts) c.info a1 out a2 params result atEnd ∧
@@ -534,9 +560,35 @@ theorem written_delivery {R : Reader} {src : SourceProgram} {env : Env} {start :
     unfold callCompared
     rw [InPlaceCalls.accesses_none (R := R) (src := src) call, List.mapM_nil]
     exact compared
+  have resolve : (R.setting src).rowWrites c.info.callee ≠ [] →
+      HostWriteSources (R := R) (src := src) st e.acts (R.reading src made earlier s g) inputs c.info a1 out params := by
+    intro nonempty
+    obtain ⟨filled, cuts, namesAtStart, roots⟩ := sources nonempty
+    refine host_sources_of h covered free so row at_ reachRows filled cuts namesAtStart returned ?_
+    intro state u hu cover arg mem region listed x actual t only formal isFormal noRoot noField
+    by_cases empty : heldPlaces arg.held = []
+    · right
+      intro p hp
+      rw [empty] at hp
+      cases hp
+    have ref : arg.held.targets.isSome = true := by
+      cases eq : arg.held with
+      | owned => exact (empty (by simp [eq, heldPlaces])).elim
+      | ref | range => rfl
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, fnName, i, f', b, site,
+      node, callAt, atName, _, writtenAt⟩ := sites
+    have sigWrite : (arg.name, region) ∈ (R.setting src).rowWrites sig.fn := by
+      rw [agree.name, ← callee]
+      exact listed
+    obtain ⟨k, paths, path, l, ts, pos, atSite, inside, resolved, held, holds, under⟩ :=
+      writtenAt arg mem ref region sigWrite
+    have calledName := atName.trans (agree.name.trans callee.symm)
+    exact (roots params initial targets passed u hu cover arg mem empty region listed x actual t only
+      formal isFormal noRoot noField fnName i f' b site node callAt calledName k paths path l ts
+      pos atSite inside resolved held holds).imp_left (under formal)
   have kept := written_kept h covered free reachRows led selects so apart ready arrives row at_ five
     given ended first puts kind agree callee contract ctx passed fit captures selected returned checked result
-      (fun nonempty => resolve nonempty params initial targets passed sites returned)
+      resolve
   have point : e.dst = f.point := dst.trans (congrArg Frame.point frame).symm
   refine ⟨_, params, result, atEnd, kept, ?_⟩
   refine host_goes_on h covered accepted free known parts so reads ready arrives row closed moment

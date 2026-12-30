@@ -325,7 +325,7 @@ def HostWrittenArgument {R : Reader} (w : Witness R) (src : SourceProgram)
     (m : Machine SourcePt) (g : Frame SourcePt) (store : Store) (fn : String)
     (i : Nat) (site : CallSite) (params : List (RootEntry (R.setting src).toRelSetting))
     (e : RootEntry (R.setting src).toRelSetting) : Prop :=
-  ∃ k paths path l ts, params[k]? = some e ∧ site.args[k]? = some (.ref paths) ∧ path ∈ paths ∧
+  ∃ (k : Nat) paths path l ts, params[k]? = some e ∧ site.args[k]? = some (.ref paths) ∧ path ∈ paths ∧
     (R.nodeStates src fn i).resolve path = some l ∧ e.held.targets = some ts ∧
     argLocHolds (R.cells src) (w.callVal m g) store g.act l ts e.held.base = true ∧
     ∀ d : FormalReads, l.root = .refParam d.parameter → HostCallerCoverage w src m g d e.held
@@ -341,7 +341,7 @@ def HostWriteSites {R : Reader} (w : Witness R) (src : SourceProgram) (m : Machi
     (R.bodies src)[hc.f]? = some hc.cb ∧ HostReferenceParameters w src hc.f hc.cb sig ∧
     HostReferencesAt params hc.hs ∧ ∃ fn n f b site,
       AtNode (R.functions src) (w.realization src) g.point fn n f b ∧ (b.node n).callSite? = some site ∧
-      HostSelections r.b.row hc.cb.row w src m g store fn n site sig params ∧
+      site.callee = sig.fn ∧ HostSelections r.b.row hc.cb.row w src m g store fn n site sig params ∧
       ∀ e ∈ params, e.held.targets.isSome = true → ∀ region,
         (e.name, region) ∈ (R.setting src).rowWrites sig.fn →
           HostWrittenArgument w src m g store fn n site params e
@@ -745,7 +745,8 @@ theorem host_row_compared {R : Reader} {w : Witness R} {permits : HostPermits}
     (actual := actual) (by rw [name]; exact lookup) regions.views.params regions.views.regions
   have sites : HostWriteSites w src made g store events (.host host args waits dest writes next) sig params :=
     ⟨r, dest, writes, hc, rfl, rfl, rfl, rfl, rfl, r.point, r.body, hc.body, declared,
-      order hc.e hc.hs hc.last (hc.passed host args waits next rfl), fn, i, f, b, site, node, call, paths, writtenAt⟩
+      order hc.e hc.hs hc.last (hc.passed host args waits next rfl), fn, i, f, b, site, node, call,
+      name.trans agree.name.symm, paths, writtenAt⟩
   refine ⟨targets, passed, sites, captured, ?_, returned⟩
   exact compared_signature agree kind callee contract ctx clauses
     (compared_at_arguments (a1 := a1) h.laws lawful agree.formed regions caps operands judged moves)

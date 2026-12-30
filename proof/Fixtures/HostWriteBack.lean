@@ -1,3 +1,4 @@
+import Fixtures.Calls
 import Whitefoot.DescribeProof.HostComparison
 import Whitefoot.DescribeProof.HostInputs
 import Whitefoot.DescribeProof.HostStore
@@ -104,6 +105,25 @@ example {σ : StateSetting} {st : State σ} {v : SValuation} {a : ArrivalAt σ}
   apply HostCalls.resolve_whole laws formed bare mem cover only target held type typed
   intro _ _ _ other
   exact (other ⟨q, ks, rfl, ordinary, plain, root, empty⟩).elim
+
+namespace HostEffects
+
+open Probe.Calls
+
+-- Two reference positions name the same location. An extra write
+-- through the second position still needs its own event contribution.
+private def matchesRow (extra : Bool) (offset : Nat) : Bool :=
+  let effects := [ent .writes "out" []] ++ if extra then [ent .writes "other" []] else []
+  let boundary := bnd [refP "out", refP "other"] effects
+  let args := [CallArg.ref [loc "p"], CallArg.ref [loc "p"]]
+  (overlapAt []).sameEffects {} offset (boundary.cut.substRow args)
+    [(0, .writes, { root := .binding "p" })]
+
+#guard matchesRow false 0
+#guard !matchesRow true 0
+#guard !matchesRow false 1
+
+end HostEffects
 
 namespace CallerField
 
