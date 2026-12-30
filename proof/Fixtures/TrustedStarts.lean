@@ -419,7 +419,7 @@ private def input (occupied : Bool) : EntryStart :=
 
 example (occupied : Bool) :
     StartFormed actual (some body) (input occupied) ∧
-    selectorBacked ((startStore [] (input occupied)).get? slot) = occupied := by
+    selectorBacked ((startStore (Ty := Ty) [] (input occupied)).get? slot) = occupied := by
   constructor
   · refine startFormed_of_check (callerTy := ct) (objectTy := fun _ => .unit)
       (by cases occupied <;> decide +kernel) ?_
@@ -428,6 +428,12 @@ example (occupied : Bool) :
   · cases occupied <;> decide +kernel
 
 end SelectorSlot
+
+-- An empty range still needs both the declaration and the installed value.
+private def rangeConstant := storageConstant (bodyOf (readsAt 0))
+#guard constantCheck rangeConstant (constantRange [])
+#guard !constantCheck { rangeConstant with consts := [] } (constantRange [])
+#guard !constantCheck { rangeConstant with prog := [(bodyOf (readsAt 0))] } (constantRange [])
 
 namespace InitialObjects
 
@@ -1124,7 +1130,7 @@ example {σ : StateSetting} {sig : EntrySig σ} {a : ArrivalAt σ} {ps : List Co
     obtain ⟨p, mem, flag, _⟩ := seen.compared result
     exact no p mem flag
 
-private def compareLast (full : Bool) := do
+private def compareLast (full : Bool) : Option (Bool × List Place) := do
   let l ← program.linked
   let m := startWith (siteCodeOf ⟨l.src, l.prm⟩) (input full)
   let st ← m.strand? []
