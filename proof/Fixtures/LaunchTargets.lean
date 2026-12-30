@@ -587,6 +587,7 @@ private theorem selection {s : Option Sel} {p : Sel}
   exact (back s).symm.trans ((congrArg (fun x : Option Held => x.bind Held.sel?) eq).trans
     (back (some p)))
 
+set_option maxHeartbeats 1800000 in
 theorem aliasTargets {history : Machine SourcePt → Ledger}
     (path : Ledger.OnPrefix code env ms (fun _ => .strand []) turn history) :
     ∃ i < turn, ∃ g f,
@@ -612,9 +613,7 @@ theorem aliasTargets {history : Machine SourcePt → Ledger}
     exact ⟨w, rs, flow, both.1 ▸ atHead, both.2⟩
   · apply selection
     decide +kernel
-  · change headerTarget ((history (ms turn)).atLaunch code.code.base.params code.code.base.source launchFrame)
-      (launchStore (ms turn) launchFrame) launchFrame.act (targetName [4] holder) = _
-    rw [path.recorded turn (Nat.le_refl _)]
+  · refine (LaunchTarget.targetAt path launchFrame (0, targetName [4] holder)).trans ?_
     apply selection
     decide +kernel
   · apply selection
@@ -644,34 +643,20 @@ example (values : Nat → Frame SourcePt → Valuation) :
   obtain ⟨i, lt, g, f, row, launch, _, old, saved, copy, changed⟩ := aliasTargets path
   exact ⟨history, val, path, assigned, i, lt, g, f, row, launch, old, saved, copy, changed⟩
 
+set_option maxHeartbeats 1000000 in
 /-- Extend the chosen history by the very transition taking permission.
-Each fresh child receives the launcher's old records, including headers. -/
-private theorem childRecords {history : Machine SourcePt → Ledger}
-    (path : Ledger.OnPrefix code env ms (fun _ => .strand []) turn history)
-    (child : ActId) (fresh : child ∉ (ms turn).store.acts)
-    (born : firstAmong ((ms (turn + 1)).members.drop (ms turn).members.length) child = true) :
-    ∃ later, Ledger.OnPrefix code env ms (fun _ => .strand []) (turn + 1) later ∧
-      (∀ i ≤ turn, later (ms i) = history (ms i)) ∧
-      (later (ms (turn + 1))).refs child = (launchLedger code env (ms turn) launchFrame history).refs launchFrame.act ∧
-      (later (ms (turn + 1))).headers child = (launchLedger code env (ms turn) launchFrame history).headers launchFrame.act := by
-  obtain ⟨later, ext, kept⟩ := path.extend boundary.2.2.1
-  obtain ⟨st, f, members, cells, next, _, _, row, receive⟩ := ext.handoff child fresh born
-  have same : f = launchFrame := Option.some.inj (row.symm.trans
-    (found (rowFrame? (ms turn) (.strand [])) (by decide +kernel)))
-  subst f
-  have flow : (flowOf code.code.base.params code.code.base.source launchFrame.point).isSome = true :=
-    by decide +kernel
-  have saved := receive _ (found _ flow)
-  rw [kept turn (Nat.le_refl _)] at saved
-  exact ⟨later, ext, kept, saved⟩
-
+The first child receives all offsets from the pending launch. -/
 example {history : Machine SourcePt → Ledger}
     (path : Ledger.OnPrefix code env ms (fun _ => .strand []) turn history) :
     ∃ later, Ledger.OnPrefix code env ms (fun _ => .strand []) (turn + 1) later ∧
       ∀ o, launchOffset (later (ms (turn + 1))) ([0], 0) o =
         launchOffset (launchLedger code env (ms turn) launchFrame history) launchFrame.act o := by
+  have flow : (flowOf code.code.base.params code.code.base.source launchFrame.point).isSome = true :=
+    by decide +kernel
   obtain ⟨later, ext, _, refs, headers⟩ :=
-    childRecords path ([0], 0) (by decide +kernel) (by decide +kernel)
+    LaunchTarget.childRecords path boundary.2.2.1 (f := launchFrame)
+      (found (rowFrame? (ms turn) (.strand [])) (by decide +kernel))
+      (found _ flow) ([0], 0) (by decide +kernel) (by decide +kernel)
   exact ⟨later, ext, LaunchTarget.inheritedOffsets refs headers⟩
 
 end AliasRun

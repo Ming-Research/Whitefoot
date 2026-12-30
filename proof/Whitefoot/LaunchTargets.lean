@@ -10,6 +10,39 @@ import Whitefoot.OwnProofs.RowBoundary
 
 namespace Kernel.LaunchTarget
 
+variable {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {src : Nat → StepSource} {n : Nat} {history : Machine SourcePt → Ledger}
+
+theorem targetAt (path : Ledger.OnPrefix c env ms src n history)
+    (f : Frame SourcePt) (t : Nat × String) :
+    (siteReading c env history).targets (ms n) f t =
+      headerTarget ((Ledger.along c ms src n).atLaunch c.code.base.params c.code.base.source f)
+        (launchStore (ms n) f) f.act t.2 := by
+  rw [← path.recorded n (Nat.le_refl _)]
+  rfl
+
+/-- Relate the new records to the original assignment, even when the
+extension chooses a different ledger at unvisited machines. -/
+theorem childRecords (path : Ledger.OnPrefix c env ms src n history)
+    (next : stepAt c env (ms n) (src n) = some (ms (n + 1)))
+    {f : Frame SourcePt} (row : rowFrame? (ms n) (src n) = some f)
+    {w : RefFlow} (flow : flowOf c.code.base.params c.code.base.source f.point = some w)
+    (child : ActId) (fresh : child ∉ (ms n).store.acts)
+    (born : firstAmong ((ms (n + 1)).members.drop (ms n).members.length) child = true) :
+    ∃ later, Ledger.OnPrefix c env ms src (n + 1) later ∧
+      (∀ i ≤ n, later (ms i) = history (ms i)) ∧
+      (later (ms (n + 1))).refs child = (launchLedger c env (ms n) f history).refs f.act ∧
+      (later (ms (n + 1))).headers child = (launchLedger c env (ms n) f history).headers f.act := by
+  obtain ⟨later, ext, kept⟩ := path.extend next
+  obtain ⟨_, g, _, _, _, _, _, actual, receive⟩ := ext.handoff child fresh born
+  have same : g = f := Option.some.inj (actual.symm.trans row)
+  subst g
+  have saved := receive w flow
+  rw [kept n (Nat.le_refl _)] at saved
+  exact ⟨later, ext, kept, saved⟩
+
+#print axioms childRecords
+
 /-- Both captured indices and saved header endpoints use the inherited
 records. This says nothing about the child's later local arrivals. -/
 theorem inheritedOffsets {L B : Ledger} {parent child : ActId}
