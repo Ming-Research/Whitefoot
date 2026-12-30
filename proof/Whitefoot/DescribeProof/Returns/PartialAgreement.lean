@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Returns.PairedOperands
 import Whitefoot.DescribeProof.Returns.WindowComparison
 import Whitefoot.DescribeProof.Returns.PartialObservations
 
@@ -13,18 +14,17 @@ def WindowComparisonLaw (σ : StateSetting)
     (related : WinOp → List (σ.Ty × Owned) → List (σ.Ty × Owned) → Prop) : Prop :=
   ∀ op row, windowRows.find? (·.op.spelling == op) = some row →
     ∀ xs ys ws us x y, σ.rowStored op xs = some (ws, x) → σ.rowStored op ys = some (us, y) →
-    related row.op xs ys → x = y ∧ ws.length = (windowRefs row.op).length ∧
+    xs.map Prod.fst = ys.map Prod.fst → related row.op xs ys → x = y ∧ ws.length = (windowRefs row.op).length ∧
       us.length = (windowRefs row.op).length ∧ ComparedOutputs row.op (xs.map Prod.snd) ws us
 
 def ChapterOperands (I : ChapterInput) (op : WinOp) (xs ys : List (MT × Owned)) : Prop :=
-  xs.map Prod.fst = ys.map Prod.fst ∧
-    ∀ ts, (xs.map Prod.fst).mapM MT.ownedTy? = some ts →
+  ∀ ts, (xs.map Prod.fst).mapM MT.ownedTy? = some ts →
       ComparedOperands I op ts (xs.map Prod.snd) (ys.map Prod.snd)
 
 theorem chapter_comparison (I : ChapterInput) :
     WindowComparisonLaw I.chapterSetting (ChapterOperands I) := by
-  intro op row found xs ys ws us x y left right inputs
-  exact stored_comparison (I := I) found left right inputs.1 inputs.2
+  intro op row found xs ys ws us x y left right types inputs
+  exact stored_comparison (I := I) found left right types inputs
 
 variable {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : SValuation}
   {a a' : ArrivalAt σ} {params : List (RootEntry σ.toRelSetting)} {op : String}
@@ -37,19 +37,17 @@ theorem partial_agreement (law : WindowComparisonLaw σ related)
     (found : windowRows.find? (·.op.spelling == op) = some row)
     (exactRecord : σ.changesLess info.callee = false)
     (complete : completeWindows σ op a.store params = true)
-    (unique : (tableCall st info op).operands.all (TableOperand.picksOne v (evalAll σ v st)) = true)
+    (ordered : OrderedOperands σ st v a.store (tableCall st info op).operands params)
     (bounds : ∀ k t, (k, t) ∈ (tableCall st info op).windows →
       t.target.selected v (evalAll σ v st) = true →
       t.src.within σ (v.place t.src.root) (t.src.projection.bind (contentIn (evalAll σ v st)))
         (contentIn (evalAll σ v st) t.src.ref) (st.tyOf t.src.ref) (st.tyOf t.before)
         (contentValue (evalAll σ v st) t.before) = true)
-    (inputs : ∀ xs ys, (tableCall st info op).operands.mapM
-        (TableOperand.operand σ v (evalAll σ v st) st.tyOf) = some xs →
-      params.mapM (storeOperand σ a.store) = some ys → related row.op xs ys)
-    (positions : ∀ k t, (k, t) ∈ (tableCall st info op).windows → ∀ p q,
+    (inputs : ∀ xs ys, PairedOperands σ st v a.store (tableCall st info op).operands params xs ys →
+      related row.op xs ys)
+    (roots : ∀ k t, (k, t) ∈ (tableCall st info op).windows → ∀ p q,
       t.place v (evalAll σ v st) = some (p, q) →
-      (windowPlaces params)[k]? = some p ∧
-        WindowRoot st a (callPlaces σ st info v a.store) t.src.root)
+      WindowRoot st a (callPlaces σ st info v a.store) t.src.root)
     (shapes : ∀ us y, storeGives σ op a.store params = some (us, y) →
       ∀ w ∈ us, w.shape.isSome = true)
     (retained : ∀ k t, (k, t) ∈ (tableCall st info op).windows → ∀ p q,
@@ -74,7 +72,7 @@ theorem partial_agreement (law : WindowComparisonLaw σ related)
     cases chosen : t.target.selected v (evalAll σ v st) with
     | false => rfl
     | true =>
-      rw [unique, bounds k t mem chosen]
+      rw [ordered.unique, bounds k t mem chosen]
       have full : σ.changesLess (tableCall st info op).callee = false := exactRecord
       rw [full]
       rfl
@@ -82,7 +80,8 @@ theorem partial_agreement (law : WindowComparisonLaw σ related)
   rintro ⟨ws, x⟩ gave
   obtain ⟨xs, left, ver⟩ := Option.bind_eq_some_iff.mp gave
   obtain ⟨ys, right, machine⟩ := Option.bind_eq_some_iff.mp store
-  obtain ⟨eq, count, _, outputs⟩ := law op row found xs ys ws us x y ver machine (inputs xs ys left right)
+  have pair := ordered.paired left right
+  obtain ⟨eq, count, _, outputs⟩ := law op row found xs ys ws us x y ver machine pair.types (inputs xs ys pair)
   rw [store, Option.any_some, Bool.and_eq_true]
   refine ⟨decide_eq_true eq, List.all_eq_true.mpr ?_⟩
   rintro ⟨k, t⟩ mem
@@ -90,7 +89,8 @@ theorem partial_agreement (law : WindowComparisonLaw σ related)
   rintro ⟨p, q⟩ placed
   rw [Option.all_eq_true]
   intro out atOutput
-  obtain ⟨index, root⟩ := positions k t mem p q placed
+  have index := pair.position mem placed
+  have root := roots k t mem p q placed
   obtain ⟨actual, atActual, held⟩ := delivered k p index
   rw [Bool.and_eq_true, atActual, Option.any_some]
   refine ⟨decide_eq_true index, ?_⟩
