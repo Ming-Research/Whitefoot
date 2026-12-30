@@ -3225,7 +3225,7 @@ theorem recordedByRow {m : Machine P} {sid : StrandId} {st : Strand P} {f : Fram
   · obtain ⟨rfl, rfl⟩ := Root.binding.inj eq
     exact lim.roots
   · obtain ⟨_, _, _, _, eq⟩ := atomicBindMatches_root atm
-    obtain ⟨rfl, rfl⟩ := Root.binding.inj eq
+    rw [(Root.binding.inj eq).1]
     exact (atomic_targets (ord := R.order) (x := x) (idle h run) (fun _ _ => trivial) atm).roots
 
 /-- A frame with the next activation of a strand's first frame's origin replaces
