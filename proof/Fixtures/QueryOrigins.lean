@@ -229,3 +229,42 @@ example : duplicated.op.tests (.le 0 0) = true ∧ duplicated.recorded rangeCell
     exact pair.1 rfl
 
 end Kernel.ArrivalValues.QueryOrigins
+
+namespace Kernel.ArrivalValues.QueryOrigins
+
+open PageProbe
+
+private def afterSwap (step : StepR String) : Body String :=
+  { swapped with nodes := [{ evs := [.swap base other, .formRef "r" (base.extend [step])],
+                             succ := [], back := none, counted := none }] }
+
+private def exchangeSite (step : StepR String) (op : Operation String)
+    (src : (Use.bound ⟨other.extend [step], 0, step, rfl⟩).operation = some op) :
+    Site (afterSwap step) 0 :=
+  { node := { evs := [.swap base other, .formRef "r" (base.extend [step])],
+              succ := [], back := none, counted := none }
+    before := [.swap base other], event := .formRef "r" (base.extend [step]), after := []
+    lookup := rfl, split := rfl
+    operands := .bound ⟨other.extend [step], 0, step, rfl⟩, op := op, source := src }
+
+private def exchangedIndex := exchangeSite (.index "small" 0) (.index other 0) rfl
+private def exchangedRange := exchangeSite (.range "small" 0 1) (.range other 0 1) rfl
+
+-- Only the donor's entry length affects the formation after the exchange.
+example : generated rangeCells yes (afterSwap (.index "small" 0)) 0 (.ltLen 0 other) = true ∧
+    generated rangeCells yes (afterSwap (.index "small" 0)) 0 (.ltLen 0 base) = false ∧
+    generated rangeCells yes (afterSwap (.range "small" 0 1)) 0 (.leLen 1 other) = true ∧
+    generated rangeCells yes (afterSwap (.range "small" 0 1)) 0 (.leLen 1 base) = false := by
+  decide +kernel
+
+example : exchangedIndex.asks rangeCells yes (.ltLen 0 other) := by
+  refine ⟨⟨_, rfl, ?_⟩, ⟨_, rfl, ?_⟩, rfl, by decide +kernel⟩
+  · exact Or.inl (by decide +kernel)
+  · exact Or.inl ⟨rfl, Or.inr (by decide +kernel)⟩
+
+example : exchangedRange.asks rangeCells yes (.leLen 1 other) := by
+  refine ⟨⟨_, rfl, ?_⟩, ⟨_, rfl, ?_⟩, rfl, by decide +kernel⟩
+  · exact Or.inl (by decide +kernel)
+  · exact Or.inl ⟨rfl, Or.inr (by decide +kernel)⟩
+
+end Kernel.ArrivalValues.QueryOrigins
