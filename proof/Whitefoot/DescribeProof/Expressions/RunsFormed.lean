@@ -341,7 +341,7 @@ theorem place_taken (given : OperandPremises env start received m prior s f K fn
     exact referent_taken given atoms (by omega) scope one gives through
       (fun k hk => typed k (List.mem_cons_of_mem _ hk)) edge placed (needs.past r) stands
   · rw [reached_ranged range (steps_shapes gives)]
-    have mem := ranged above step rest rfl plain range
+    have mem := ranged above step rest rfl range
     cases fuel' with
     | zero =>
       unfold runActs at formed

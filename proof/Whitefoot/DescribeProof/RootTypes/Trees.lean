@@ -496,6 +496,18 @@ theorem mem_runsWithin {p w : Tree} : w ∈ runsWithin p ↔ ∃ k, k < p.kids.l
   · rintro ⟨k, lt, here, rfl⟩
     exact List.mem_map.2 ⟨k, List.mem_filter.2 ⟨List.mem_range.2 lt, here⟩, rfl⟩
 
+/-- Every range step contributes a borrow, including one whose prefix
+already contains other ranges. -/
+theorem run_at_step {p step : Tree} {front rest : List Tree} (kids : p.kids = front ++ step :: rest)
+    (range : hasNode step.kids "range_tail" = true) :
+    Tree.node p.prod (front ++ [step]) ∈ runsWithin p := by
+  refine mem_runsWithin.2 ⟨front.length, ?_, ?_, ?_⟩
+  · rw [kids, List.length_append, List.length_cons]
+    omega
+  · rw [kids, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
+    exact range
+  · rw [kids, List.take_append, List.take_of_length_le (Nat.le_succ _), Nat.add_sub_cancel_left] <;> rfl
+
 /-- The run a place's first range step forms is one of them. -/
 theorem first_within {p w : Tree} (within : runWithin? p = some w) : w ∈ runsWithin p := by
   unfold runWithin? at within
