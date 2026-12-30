@@ -3279,6 +3279,7 @@ theorem replacedBelow {now : Prop} {m : Machine P} {K : Machine P → Prop} (h :
     have pre : Before R.order k.act r := by
       cases r with
       | state => exact True.intro
+      | frozen => exact ⟨True.intro, acc⟩
       | _ => exact acc
     have below := Before.below pre (same.trans own.symm) lt
     exact ⟨below.1.accessible, below.off⟩
