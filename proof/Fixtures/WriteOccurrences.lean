@@ -114,4 +114,23 @@ example {P : Type} (st : Strand P) (q : Place) (v w : Held) (ne : v ≠ w) :
     (ds := [q, q]) (vs := [v, w]) (i := 1) (st := st) (d := st.reached q) (v := w) rfl
   exact ⟨target, pos, value, equal, fun h => ne (Option.some.inj h)⟩
 
+-- Two equal destinations emit equal accesses. Only the result ordinal
+-- distinguishes their values, even if the row already wrote this place.
+example {P : Type} {m u n : Machine P} {env : Env} {st : Strand P}
+    {f g : Frame P} {gs : List (Frame P)} {q : Place} {v w : Owned}
+    {row : List RowEvent} {eff es : List Effect} {a : Access}
+    (prefixEvents : StepUses.Lists m u (row.map RowEvent.toEvKind))
+    (record : u.record = true) (dests : f.dests = [q, q])
+    (step : applyControl env u st f (g :: gs) (.ret [v, w]) (RowEvent.accesses row) eff = .next n es)
+    (hit : (stepAccesses m n)[(RowEvent.accesses row).length + 1]? = some (st.id, a)) :
+    a = { kind := .write, place := st.reached q } ∧
+      ((f.dests.map st.reached).zip [Held.owned v, Held.owned w])[1]? =
+        some (a.place, Held.owned w) := by
+  obtain ⟨p, r, target, value, access⟩ :=
+    return_destination_at prefixEvents record step (Nat.le_succ _) hit
+  simp [dests] at target value
+  subst p r
+  rw [access, dests]
+  exact ⟨rfl, rfl⟩
+
 end WriteOccurrences
