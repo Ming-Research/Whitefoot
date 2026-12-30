@@ -551,3 +551,115 @@ theorem launchedCallWrite {code : Started SiteCode} {env : Env} {ms : Nat → Ma
 #print axioms launchedCallWrite
 
 end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+open CallProof
+
+private theorem prependScope {xs ys : List (String × String)} (zs : List (String × String))
+    (sub : xs ⊆ ys) : zs ++ xs ⊆ zs ++ ys := by
+  intro a mem
+  exact List.mem_append.mpr ((List.mem_append.mp mem).imp_right (fun h => sub h))
+
+private theorem letsScope (ss : List Tree) (b : SPos) (j i : Nat)
+    {xs ys : List (String × String)} (sub : xs ⊆ ys) :
+    letsBefore ss b j i xs ⊆ letsBefore ss b j i ys := by
+  induction ss generalizing j xs ys with
+  | nil => exact sub
+  | cons s rest ih =>
+    simp only [letsBefore]
+    split
+    · exact ih _ (prependScope _ sub)
+    · exact sub
+
+/-- Captures insert names but do not remove the source binding. Only
+membership is preserved here, not a lookup by the spelling of a name. -/
+private theorem scopeWithCaptures (keep : Tree → SPos → List (String × String)) :
+    ∀ (pos : SPos) (ss : List Tree) (b : SPos) (xs ys : List (String × String)),
+    xs ⊆ ys → scopeIn (fun _ _ => []) ss b pos xs ⊆ scopeIn keep ss b pos ys
+  | [], _, _, _, _, sub => sub
+  | [i], ss, b, _, _, sub => letsScope ss b 0 i sub
+  | i :: k :: rest, ss, b, xs, ys, sub => by
+    have before := letsScope ss b 0 i sub
+    simp only [scopeIn]
+    split
+    · rename_i s _
+      have more : letsBefore ss b 0 i xs ⊆ keep s (b ++ [i]) ++ letsBefore ss b 0 i ys :=
+        by intro a mem; exact List.mem_append_right _ (before mem)
+      split
+      · exact scopeWithCaptures keep rest _ _ _ _ (prependScope _ more)
+      · exact prependScope _ more
+    · exact before
+
+private theorem scopedHere {fn : SourceFn} {pos : SPos} {pi : PosInfo} {name root : String}
+    (info : posInfo fn pos = some pi) (scope : (scopeAt fn pos).lookup name = some root) :
+    root ∈ pi.here := by
+  unfold posInfo at info
+  obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp info
+  change root ∈ scopeOfPoint fn pos 0
+  apply List.mem_append_right
+  unfold rootsBefore
+  refine List.mem_map.mpr ⟨(name,root), ?_, rfl⟩
+  exact scopeWithCaptures _ pos fn.body [] (fn.params.reverse.map fun p => (p, p)) _ (by intro a h; exact h)
+    (DescribeProof.Opening.mem_of_lookup scope)
+
+private theorem statementNames {fn : SourceFn} {pos : SPos} {pi : PosInfo} {name root : String}
+    (info : posInfo fn pos = some pi) (scope : (scopeAt fn pos).lookup name = some root)
+    (plain : isReference fn ((fnPositions fn).length + 1) root = false)
+    (fnName : String) (outer : Option MemberAt) (act : ActId) (refs : List String) :
+    let w := runMember fnName fn outer act pos pi refs
+    root ∈ w.seen.map Prod.fst ∧ w.keeps root = false := by
+  have visible : root ∈ namesOutside fn pos pi.here :=
+    List.mem_append_left _ (List.mem_append_left _ (scopedHere info scope))
+  have unused : (usedRefs fn [pos]).contains root = false := by
+    apply Bool.eq_false_iff.mpr
+    intro used
+    have mem := List.contains_iff_mem.mp used
+    unfold usedRefs at mem
+    exact Bool.false_ne_true (plain.symm.trans (List.mem_filter.mp mem).2)
+  have given : (refs.filter (usedRefs fn [pos]).contains).contains root = false := by
+    apply Bool.eq_false_iff.mpr
+    intro kept
+    exact Bool.false_ne_true (unused.symm.trans (List.mem_filter.mp (List.contains_iff_mem.mp kept)).2)
+  have bound : (boundRefs fn pos pi.here).contains root = false := by
+    apply Bool.eq_false_iff.mpr
+    intro kept
+    have test := (List.mem_filter.mp (List.contains_iff_mem.mp kept)).2
+    exact Bool.false_ne_true (plain.symm.trans (Bool.and_eq_true_iff.mp test).2)
+  constructor
+  · exact List.mem_map.mpr ⟨(root,homeIn outer act root),
+      List.mem_map.mpr ⟨root,visible,rfl⟩,rfl⟩
+  · simp only [MemberAt.keeps, runMember, given, bound, Bool.or_self]
+
+theorem statementCellName {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st child : Strand SourcePt} {g f : Frame SourcePt} {es : Entries}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+    (L : MemberLaunch code env ms p j st g es cs q y k)
+    (batch : SourceBatch code (ms j) (ms (j+1)) st g es cs q)
+    (lookup : (ms (j+1)).strand? y = some child) (top : child.frames = [f])
+    {site : SourceSite} (atSite : code.code.siteAt g.point = some site)
+    (run : site.form = .run) {fn : SourceFn} (found : code.code.base.source.fn? site.fn = some fn)
+    {w : MemberAt} (inside : f.point.inside = some w)
+    {name root : String} (scope : (scopeAt fn f.point.pos).lookup name = some root)
+    (plain : isReference fn ((fnPositions fn).length + 1) root = false) :
+    root ∈ w.seen.map Prod.fst ∧ w.keeps root = false := by
+  obtain ⟨actual, pos, source, _, made⟩ := runAt L atSite run
+  have eq := Option.some.inj (source.symm.trans found)
+  subst actual
+  have point := (firstFrame (f := f) L batch lookup (by rw [top]; rfl)).1
+  rw [point] at scope inside
+  obtain ⟨pi, info, ⟨_, _, entry⟩ | entry⟩ := RowReasons.siteMember_entry made
+  · rw [entry] at inside
+    cases inside
+  · rw [entry, DescribeProof.MemberStacks.next_inside] at inside
+    rw [← Option.some.inj inside]
+    rw [entry] at scope
+    have posEq : ((runMember site.fn fn g.point.inside g.act pos pi (g.point.refs.map (·.1))).next
+        { fn := site.fn, pos }).pos = pos := by
+      unfold MemberAt.next
+      split <;> rfl
+    rw [posEq] at scope
+    exact statementNames info scope plain _ _ _ _
+
+#print axioms statementCellName
+
+end Kernel.MemberEntry
