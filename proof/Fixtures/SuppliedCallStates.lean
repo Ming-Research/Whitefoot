@@ -455,6 +455,29 @@ example {tc : TypeCells Ty} {tys : List Ty} {a : ActId} {vs : List Owned}
     ownedAt t (q.redirectBy r.redirect) = some v :=
   whole_window_written (by rfl) one (fun _ => apart) ran
 
+example {a : ActId} {vs : List Owned} {walk : Owned → List ObjId} {next : SourcePt}
+    {r : StrandReach} {s t : Store} {acc events : List RowEvent} {ctl : Control SourcePt}
+    (apart : placesApart ((clearedOwners vs).map fun x =>
+      (Place.binding a x.1).redirectBy r.redirect) = true)
+    (ran : execRow r (clearExit a walk vs next) s acc = .ok t events ctl) :
+    ∀ x ∈ clearedOwners vs,
+      t.get? ((Place.binding a x.1).redirectBy r.redirect) = some (.owned x.2) :=
+  clear_owners_written apart ran
+
+example {σ : StateSetting} {params : List (RootEntry σ.toRelSetting)}
+    {result : RootEntry σ.toRelSetting} {callee : String} {before s t : Store}
+    {tc : TypeCells Ty} {tys : List Ty} {a : ActId} {vs : List Owned}
+    {q : Place} {old : Owned} {out : WinResult} {next : SourcePt}
+    {r : StrandReach} {acc events : List RowEvent} {ctl : Control SourcePt}
+    (op : σ.rowOp callee = some "take_back")
+    (gives : storeGives σ "take_back" before params = some (out.windows, out.result))
+    (places : windowPlaces (σ := σ) params = [q])
+    (target : q.redirectBy r.redirect = q)
+    (held : ownedOf (some result.held) = some out.result)
+    (ran : execRow r (windowEdits tc winTakeBack tys a vs [(q, old)] out next) s acc = .ok t events ctl) :
+    out.windows.length = 1 ∧ rowExecuted σ callee params result before t = true :=
+  whole_window_executed op gives places target held (by rfl) (by decide) ran
+
 private def freeAtSource : Bool := Id.run do
   let app : Prelude.Application := { id := "dispose", name := "free_empty", types := [slots1] }
   let some c := LinkedSites.ofSource (Inventory.of []) {} (CallForms.params [])
