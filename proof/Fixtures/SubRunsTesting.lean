@@ -14,8 +14,7 @@ are apart.
 
 Of each program it is decided that
 
-- every edge is formed and followed. The state judgments refuse only the two
-  variant tests described below for `payloadRun`;
+- every edge is formed and followed, and every state judgment passes;
 - its run ends with status 0, each state on the way covers the store, and each act of each
   edge of the run is taken;
 - each reference that a loop's header saved is at a place the header names, and there is one
@@ -56,23 +55,10 @@ def payloadRun :=
   ["if 0_u64 < x^.len {", "  let rest = &x^[0_u64..1_u64];", "  set rest^[0_u64].right = 5_u64;", "}",
   "let last = &part^[1_u64..2_u64];", "set last^[0_u64].right = 4_u64;"]) ++ crateReads))
 
-private def judgments (what text : String) : List String :=
-  if text != payloadRun then refused (what, text, 0, 0) else
-  match treeOf text with
-  | none => [s!"{what}: no tree"]
-  | some tree =>
-    let code := symOf tree
-    let failures := StateJudgmentsProbe.refusalsOf (declaredParams tree none) (readSource tree) code srcDerives
-    let sites := (payloadRejections code srcDerives).filterMap fun r => match r.fault with
-      | .obligation (.entails [] (.rel (.isV (.name "the base") false "Held"))) => some r.point
-      | _ => none
-    if failures == { payload := 2 } && sites == [⟨"main", [5, 1, 2, 0, 2], 0, ""⟩, ⟨"main", [5, 1, 4], 0, ""⟩]
-    then [] else [s!"{what}: {repr failures}, Held tests at {repr sites}"]
-
 /-- What an accepted program does not meet. -/
 def unmet (what text : String) : List String :=
   let loops := (text.splitOn "for (").length > 1
-  DeclaredPlaces.problems what text ++ unfinished what text ++ judgments what text ++
+  DeclaredPlaces.problems what text ++ unfinished what text ++ refused (what, text, 0, 0) ++
     ((SelectedRuns.wrong text).map (s!"{what}: " ++ ·)) ++
     match placesAlong text with
     | .error e => [s!"{what}: {e}"]
