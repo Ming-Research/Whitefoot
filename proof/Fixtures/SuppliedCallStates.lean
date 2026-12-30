@@ -297,7 +297,7 @@ private def clearAtSource : Bool := Id.run do
   let some target := prm.target "main" 7 | return false
   let .supplied entry := target.kind | return false
   let sites : SiteCode := { base := { source := { aliases := [], fns := [] }, params := prm }, sites := [] }
-  let dispatch := sites.rowAt
+  let dispatch := linkedRow defs sites.rowAt
   let a : ActId := ([], 1)
   let caller : ActId := ([], 0)
   let p := Place.binding caller "w"

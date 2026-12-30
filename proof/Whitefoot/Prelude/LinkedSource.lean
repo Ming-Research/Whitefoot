@@ -92,6 +92,34 @@ theorem suppliedRow?_origin {defs : List (Definition SourcePt)} {q : SourcePt}
   · exact .inr ⟨suppliedPoint?_eq.mp pt, selected⟩
   · exact .inl ⟨suppliedPoint?_eq.mp pt, Option.some.inj selected⟩
 
+/-- Select a supplied row only where the layout can name it. Preserve
+the site's own dispatch, including member redirection, everywhere else. -/
+def linkedRow (defs : List (Definition SourcePt)) (site : SourcePt → ActId → Row SourcePt)
+    (q : SourcePt) (a : ActId) : Row SourcePt :=
+  match suppliedRow? defs q with
+  | some (_, row) => row a
+  | none => site q a
+
+theorem linkedRow_at {defs : List (Definition SourcePt)} {q : SourcePt}
+    {name : String} {row : ActId → Row SourcePt} (found : suppliedRow? defs q = some (name, row))
+    (site : SourcePt → ActId → Row SourcePt) (a : ActId) : linkedRow defs site q a = row a := by
+  rw [linkedRow, found]
+
+theorem linkedRow_site (defs : List (Definition SourcePt)) (site : SourcePt → ActId → Row SourcePt)
+    {q : SourcePt} (ordinary : q.fn ≠ suppliedFn) (a : ActId) :
+    linkedRow defs site q a = site q a := by
+  simp [linkedRow, suppliedRow?, suppliedPoint?, ordinary]
+
+theorem linkedRow_member (defs : List (Definition SourcePt)) (site : SourcePt → ActId → Row SourcePt)
+    {q : SourcePt} (member : q.caller ≠ none) (a : ActId) :
+    linkedRow defs site q a = site q a := by
+  cases h : suppliedRow? defs q with
+  | none => rw [linkedRow, h]
+  | some pair =>
+    obtain ⟨name, row⟩ := pair
+    obtain ⟨i, _, _, _, phase⟩ := suppliedRow?_origin h
+    rcases phase with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> exact (member rfl).elim
+
 /-- What the rows read of a function with no source body, from its boundary
 and its name, which for a supplied function is the instance's
 (`LinkedCode.ofInstances`). Several results come back as one value, which has
