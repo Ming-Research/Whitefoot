@@ -1,5 +1,6 @@
 import Whitefoot.SiteWithdrawal
 import Whitefoot.DescribeProof.Returns.Signature
+import Whitefoot.DescribeProof.InPlaceCalls
 import Whitefoot.DescribeProof.CallEdges
 import Whitefoot.DescribeProof.StartEdges
 import Whitefoot.DescribeProof.Forms.Coded
@@ -341,5 +342,34 @@ theorem compared_without_posts {σ : StateSetting} {st : State σ} {info : CallI
   exact (Option.any_eq_true _ _).mpr ⟨kept, resolved, separated_retained order values apart⟩
 
 #print axioms compared_without_posts
+
+/-- Compare a declared source call using the callee's installed parameters.
+The caller and callee can use different bindings. Only the passed referents
+and named constants must agree across the installation. -/
+theorem compared_from_installation {R : Reader} {src : SourceProgram}
+    (accepts : R.Accepts src) (reads : R.Reads src)
+    {g : SourceFn} (hg : g ∈ (R.source src).fns) {sig : EntrySig (R.setting src)}
+    (entry : (R.stateParams src).entry g = some sig)
+    (clauses : ∀ d, (R.stateParams src).declared g.name = some d → ParameterClausesAgree sig d)
+    {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    (given : DescribeProof.CallEdges.Given (R.stateParams src) before info) (callee : info.callee = g.name)
+    {st : State (R.setting src)} {v : SValuation} {params : List (RootEntry (R.setting src).toRelSetting)}
+    {a : ArrivalAt (R.setting src)} (args : ReturnArgs (R.setting src) st info v params)
+    (arrived : EntryFrame.Arrived params sig a) {s : Store}
+    (held : ∀ e ∈ params, FramesAlike.HeldAgree s a.store e.held)
+    (constants : ConstantsKept (R.setting src).toRelSetting s a.store)
+    (apart : comparedApart (R.setting src) sig a.entry (entryFrame (R.setting src) sig a).roots = true) :
+    callCompared (R.setting src) st info.withoutPosts v s params = true := by
+  have entered := DescribeProof.EntryRows.entered_signature accepts reads hg entry given callee
+  have checked := DescribeProof.Returns.compared_at_entry entered args arrived apart
+  refine compared_without_posts (values := []) ?_ ?_ entered.formed entered.same
+  · rw [DescribeProof.InPlaceCalls.accesses_none given]
+    rfl
+  · unfold comparedApart at checked ⊢
+    rw [DescribeProof.Returns.declared_comparison reads hg entry clauses given callee entered,
+      DescribeProof.Returns.comparison_same sig held constants]
+    exact checked
+
+#print axioms compared_from_installation
 
 end Kernel.SiteWithdrawal

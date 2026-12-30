@@ -105,6 +105,34 @@ theorem comparison_signature (formed : sig.formed = true) (same : other.params =
   rw [eval]
   rfl
 
+/-- Relate the two signatures before considering a particular run. Only
+the clauses of the declaration selected by the call are needed. -/
+theorem declared_comparison {R : Reader} {src : SourceProgram} (reads : R.Reads src)
+    {g : SourceFn} (hg : g ∈ (R.source src).fns) {sig : EntrySig (R.setting src)}
+    (entry : (R.stateParams src).entry g = some sig)
+    (agreement : ∀ d, (R.stateParams src).declared g.name = some d → ParameterClausesAgree sig d)
+    {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    (given : CallEdges.Given (R.stateParams src) before info) (callee : info.callee = g.name)
+    (entered : EntryFrame.Entered sig info) (s : Store) (params : List (RootEntry (R.setting src).toRelSetting)) :
+    comparisonParts (R.setting src) info.sig s params = comparisonParts (R.setting src) sig s params := by
+  obtain ⟨_, found, name, _⟩ := reads.entry g hg
+  rw [entry] at found
+  cases found
+  obtain ⟨d, declared, contract, ctx, _⟩ := given.contract
+  rw [callee] at declared
+  obtain ⟨_, entry', _, sameContract, _⟩ := reads.declared g hg d declared
+  rw [entry] at entry'
+  cases entry'
+  have clauses := agreement d declared
+  refine comparison_signature entered.formed entered.same (callee.trans name.symm) (contract.trans sameContract)
+    ?_ s params
+  · rintro ⟨x, ty, ref⟩ mem flag k kind
+    change ref = true at flag
+    subst ref
+    change (invariantPositions _ info.ctx).filterMap (carriedAt _ x k) = _
+    rw [ctx]
+    exact clauses x ty mem k kind
+
 /-- The comparison of a source function at entry also holds with
 the signature the calling row made from the declaration. -/
 theorem compared_from_entry {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
@@ -121,24 +149,9 @@ theorem compared_from_entry {R : Reader} {w : Witness R} {permits : HostPermits}
     comparedApart (R.setting src) info.sig a.store params = true := by
   have entered := EntryRows.entered_signature h.accepts h.reads hg entry given callee
   have result := compared_at_entry entered args arrived compared
-  obtain ⟨_, found, name, _⟩ := h.reads.entry g hg
-  rw [entry] at found
-  cases found
-  obtain ⟨d, declared, contract, ctx, _⟩ := given.contract
-  rw [callee] at declared
-  obtain ⟨_, entry', _, sameContract, _⟩ := h.reads.declared g hg d declared
-  rw [entry] at entry'
-  cases entry'
-  have clauses := h.parameterClauses g hg sig entry d declared
   unfold comparedApart at result ⊢
-  rw [comparison_signature entered.formed entered.same (callee.trans name.symm) (contract.trans sameContract)]
-  · exact result
-  · rintro ⟨x, ty, ref⟩ mem flag k kind
-    change ref = true at flag
-    subst ref
-    change (invariantPositions _ info.ctx).filterMap (carriedAt _ x k) = _
-    rw [ctx]
-    exact clauses x ty mem k kind
+  rw [declared_comparison h.reads hg entry (h.parameterClauses g hg sig entry) given callee entered]
+  exact result
 
 /-- Transfer the entry comparison to the store left by the calling row.
 The intermediate arrival sees the same arguments as the entry, even
