@@ -1858,6 +1858,13 @@ private theorem RowRun.formation_binding (d : RowRun C P Ty)
   rw [empty, none] at formed
   contradiction
 
+omit [Code C P] [DecidableEq Ty] in
+private theorem restored_root {entry now : Store} {act : ActId} {x : String}
+    (same : entry.root? (.binding act (entryName x)) = now.root? (.binding act (entryName x))) :
+    rootSel (formationStore entry now act (.refParam x)) act (.refParam x) =
+      rootSel now act (.refParam x) := by
+  simp only [formationStore, rootSel, Store.root?_setRoot_self, same]
+
 private theorem RowRun.formation_entry_agrees (d : RowRun C P Ty)
     {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent} (boundary : d.boundary pre s prior)
     {source : String} (hs : source ∈ d.node.evs.flatMap Ev.boundRefs)
@@ -1869,8 +1876,12 @@ private theorem RowRun.formation_entry_agrees (d : RowRun C P Ty)
   rcases p with ⟨r, steps⟩
   cases r with
   | refParam name =>
-    simpa only [resolveFormation, resolvePlaceWith, formationStore, rootSel,
-      Store.root?_setRoot_self, same name rfl] using formed
+    let walk := fun (o : Option Sel) step =>
+      o.bind fun z => formationStep d.R.tc (d.R.val d.m d.f) s z step
+    change steps.foldl walk
+      (rootSel (formationStore d.m.store s d.f.act (.refParam name)) d.f.act (.refParam name)) = some sel
+    rw [restored_root (same name rfl)]
+    exact formed
   | _ => exact formed
 
 /-- Restoring a saved parameter for the type check preserves the entire
@@ -1888,8 +1899,11 @@ theorem RowRun.formation_heads (d : RowRun C P Ty)
   rcases p with ⟨r, steps⟩
   cases r with
   | refParam name =>
-    simp only [RowEdit.writtenHeads, formationStore, pathSelectors, crossedHandle,
-      resolvePlaceWith, RowEdit.inheritedFrozen, rootSel, Store.root?_setRoot_self, same name rfl]
+    have saved : (formationStore d.m.store s d.f.act (.refParam name)).root?
+        (.binding d.f.act (entryName name)) = s.root? (.binding d.f.act (entryName name)) := by
+      simp only [formationStore, Store.root?_setRoot_self, same name rfl]
+    simp only [RowEdit.writtenHeads, pathSelectors, crossedHandle, resolvePlaceWith,
+      RowEdit.inheritedFrozen, restored_root (same name rfl), saved]
   | _ => rfl
 
 omit [DecidableEq Ty] in

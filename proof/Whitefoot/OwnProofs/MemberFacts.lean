@@ -538,6 +538,7 @@ theorem mid_live {t : Strand P} {b : Machine (Point P)} (mid : Mid R sizes u t b
   · rw [mid.others x.id eq] at look
     exact there x (List.mem_of_find?_eq_some look) o holds
 
+omit [DecidableEq Ty] in
 /-- A control translation leaves both the row's final store and the
 inventory of handles against which it is checked unchanged. -/
 theorem Faces.rowHandles {s : StrandId} {t : Strand (Point P)} {g : Frame (Point P)}

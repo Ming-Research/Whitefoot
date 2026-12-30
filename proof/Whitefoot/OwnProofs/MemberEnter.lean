@@ -82,6 +82,7 @@ private theorem next_handles {Q : Type} {a : ActId} (m : Machine Q) (i : Nat)
     · cases has
     · exact (List.mem_filter.mp old).1
 
+omit [PointReading P] in
 private theorem each_handles {Q : Type} {a : ActId} (m : Machine Q) (i : Nat)
     (es : Launch.Entries P) (refs : ∀ e ∈ es, ∀ z ∈ e.2, ∃ y, z.2 = .ref (Place.binding a y)) :
     ∀ z ∈ (beginEach s o site m i (es.map Prod.snd)).store.roots, ∀ x ∈ z.2.handleList, z ∈ m.store.roots := by
