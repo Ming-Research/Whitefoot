@@ -1,3 +1,4 @@
+import Whitefoot.CallProof.ReturnBindings
 import Whitefoot.OwnProofs.ReadsTyped
 import Whitefoot.SafetyProof.PrefixFrames
 import Whitefoot.CallProof.Progress
@@ -413,9 +414,8 @@ def HandBackValues {R : Reader} (i : Input R) (w : Witness R) : Prop :=
     MemberControl.resumes w.nodeOf f below = true →
     (a.bound.filter fun x => (Place.binding f.act x).outsideCopies) = n :: ns →
     ∃ fn j b, w.nodeOf.memberEnd f.point = some (fn, j) ∧ (R.bodies i.src)[fn]? = some b ∧
-      (∀ x ∈ n :: ns, ∃ ty, b.decl? x = some (ty, .ref)) ∧
-      RowAnswers (R.cells i.src) st.reach (Code.rowAt i.code f.point f.act)
-        ((n :: ns).map (bindingKind b (w.types.runs fn))) m.store
+      ∀ x ∈ n :: ns, ∀ v, m.store.root? (.binding f.act x) = some v →
+        DescribeProof.Loop.ReturnValue b (w.types.runs fn) x v
 
 structure OrderedLaunchParts : Prop where
   handBack : OnLaunch false HandBackValues
@@ -447,12 +447,14 @@ theorem OrderedLaunchParts.readTapes (p : OrderedLaunchParts) :
         rcases ends with ⟨empty, ends⟩ | ⟨a, role, placed, phase, resumes, plain, n, ns, u, es, names, steps⟩
         · rw [empty] at ends
           exact ⟨ends, .inl empty⟩
-        · obtain ⟨fn, j, b, _, body, declared, answers⟩ :=
+        · obtain ⟨fn, j, b, _, body, values⟩ :=
             p.handBack i w h free launched mode m s st f below tail name a n ns
               ⟨running, limit⟩ (by rw [frames, stack]) marked role placed phase resumes names
+          have handed := DescribeProof.Loop.handedOfSteps (w := a) steps
+          obtain ⟨declared, answers⟩ := handed.readsAt plain h free reach values
           have eq := DescribeProof.Loop.returnRow role placed phase f.act
           rw [names] at eq
-          exact ⟨resumes, .inr ⟨a.owner f.act, n, ns, u, es, fn, b, eq, plain, steps, body, declared, answers⟩⟩
+          exact ⟨resumes, .inr ⟨a.owner f.act, n, ns, u, es, fn, b, eq, plain, steps, body, declared, by rw [eq]; exact answers⟩⟩
       obtain ⟨resumes, reads⟩ := returned
       simp only [MemberControl.resumes, Bool.and_eq_true, Option.isNone_iff_eq_none] at resumes
       refine .inr ⟨resumes.1.1.1, reads, ?_⟩
