@@ -1,3 +1,4 @@
+import Fixtures.ProgramStates
 import Fixtures.SafetyControls
 import Fixtures.EntryArguments
 import Fixtures.ChapterSetting
@@ -123,3 +124,42 @@ private def argument (h : Held) : Store := { roots := [(.binding ([], 0) "$inbyt
 #guard !passedRefsOutside (argument (.ref localPlace [])) ([], 0)
 
 end Probe.HostEntry
+
+namespace Kernel.ReadProgram.Fixtures
+open SafetyControls
+
+/-- Read the constant and entry signature together. The bad selection
+is supplied by the entry caller, so no source expression indexes a
+descriptor word. -/
+private def rangeEntry := bundle
+  "const data: Array<u64, 1> = [7_u64];\nfn main(bytes: &[u64]) -> result: unit pure {\n  return unit;\n}\n"
+
+private def checkConstantSlot (install : Bool) (path : List Nat) : Option (Bool × Bool × Bool) := do
+  let b := builtOf given rangeEntry
+  let o := outerOf b
+  let .ok points := readPointsChecked b o [] | none
+  let prm := points.code.base.params
+  let input := chapterInput b o prm
+  let f ← b.source.fn? "main"
+  let sig ← (stateParams b o prm input).entry f
+  let [c] := b.constants | none
+  let name := constantName c.id
+  let base : Place := ⟨.constant name, []⟩
+  let h := Held.range base.run [base.below path] []
+  let start : EntryStart := { args := [("bytes", h), (entryName "bytes", h)] }
+  let m := if install then Machine.startAt (Code.entry points.code) [(name, c.value)] start
+    else startWith points.code start
+  let a : ArrivalAt input.chapterSetting :=
+    { store := m.store, entry := m.store, history := ValidityDigest.ofTrace m.trace
+      place := placesAt m.store [] start.act referentBinding, took := fun _ => none }
+  return (sig.formed && OwnFixture.EntryArguments.formedCheck start,
+    meetsChecked sig start.args a && writesChecked sig a, rangesWellFormed m.store)
+
+#guard typingRefusals rangeEntry == []
+#guard checkConstantSlot true (Layout.slotPath 0) == some (true, true, true)
+#guard checkConstantSlot true [0] == some (true, true, false)
+
+#guard checkConstantSlot false (Layout.slotPath 0) == some (true, false, true)
+#guard checkConstantSlot false [0] == some (true, false, false)
+
+end Kernel.ReadProgram.Fixtures

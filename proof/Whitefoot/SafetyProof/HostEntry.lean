@@ -78,6 +78,38 @@ theorem startRangeShape {T : Type} [DecidableEq T] {tc : TypeCells T}
       simpa [RowEdit.selectionPlaced] using h
   exact (Bool.and_eq_true_iff.mp sel).2
 
+/-- SiteCode gives rows a constant lookup but supplies no constant
+roots to Machine.start. A captured nonempty range therefore has an
+ordinary base. An empty capture needs no root lookup for its shape. -/
+theorem startCapturedRange {T : Type} [DecidableEq T] {tc : TypeCells T}
+    {c : Started SiteCode} {caller : String → T} {objects : Nat → T} {b : Body T}
+    {x : String} {ty : T} {base : RunBase} {es keys : List Place}
+    {σ : StateSetting} {a : σ.Ty} {mode : Option RangeMode} {p : Place}
+    (typed : StartTyped tc (some b) c.start caller objects)
+    (param : (x, ty, BindMode.ref) ∈ b.params)
+    (arg : (x, Held.range base es keys) ∈ c.start.args)
+    (captured : captureTyped σ a mode (Machine.start c : Machine SourcePt).store p
+      (.range base es keys) = true) (r : Root) :
+    rangeHeldOk (r, .range base es keys) = true := by
+  cases es with
+  | nil => rfl
+  | cons q qs =>
+    refine startRangeShape typed param arg ?_ r
+    intro name eq
+    simp only [captureTyped, Bool.and_eq_true] at captured
+    obtain ⟨_, _, all⟩ := (Option.any_eq_true _ _).mp captured.2
+    obtain ⟨cover, value⟩ := Bool.and_eq_true_iff.mp (List.all_eq_true.mp all q List.mem_cons_self)
+    have same := (ov_covers_iff.mp cover).1.trans eq
+    have absent : (Machine.start c : Machine SourcePt).store.root? q.root = none := by
+      cases get : (Machine.start c : Machine SourcePt).store.root? q.root with
+      | none => rfl
+      | some h =>
+        rcases Machine.start_root?_some get with held | ⟨_, _, mem, _⟩
+        · exact False.elim (held.ne_constant name same)
+        · cases mem
+    cases path : q.path <;> simp [ownedAt, Store.get?, path, absent] at value
+
+#print axioms startCapturedRange
 #print axioms startRangeShape
 #print axioms entryPassedOutside
 #print axioms entryRanges

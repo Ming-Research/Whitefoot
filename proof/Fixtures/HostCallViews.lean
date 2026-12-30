@@ -1,3 +1,4 @@
+import Fixtures.ProgramStates
 import Whitefoot.ReadBodies.Exprs
 import Whitefoot.ViewsProof.Arguments
 
@@ -58,3 +59,46 @@ theorem extraWrite [DecidableEq T] (o : OverlapAt T) (st : AState T) (off : Nat)
 #print axioms extraWrite
 
 end Probe.HostCallViews
+
+namespace Kernel.ReadProgram.Fixtures
+
+/-- The direct call and the application of the generic caller use the
+same declaration without a body. Only the formal names its input slot. -/
+private def hostTwice (member : Bool) : SourceProgram :=
+  let (decl, formal, call, actual) := if member then
+    ("interface Stage {\n  fn op(slot: &u64) -> result: u64 writes(slot);\n}\n" ++
+     "binding Acting : Stage {\n  op = pkg::a::probe;\n}\n",
+     "interface Stage", "Stage::op", "Acting")
+    else ("", "fn op(slot: &u64) -> result: u64 writes(slot)", "op", "fn pkg::a::probe")
+  modules (decl ++
+    "fn apply<" ++ formal ++ ">(x: &u64) -> result: u64 writes(x) {\n" ++
+    "  let y = " ++ call ++ "(slot: x);\n  return y;\n}\n" ++
+    "fn run() -> result: unit pure {\n  let x = 1_u64;\n" ++
+    "  let a = pkg::a::probe(p: &x);\n  let b = apply::<" ++ actual ++
+    ">(x: &x);\n  return unit;\n}\n")
+    "public fn probe(p: &u64) -> result: u64 writes(p) doc \"Asks.\";\n" "" "" ""
+
+/-- Check the caller's actual instance before inspecting the missing
+boundary. A failure to instantiate the generic is a different failure. -/
+private def checkHostSites (member : Bool) : IO Unit := do
+  let src := hostTwice member
+  let b := builtOf given src
+  let o := outerOf b
+  let key : Modules.Inst := ⟨.decl moduleA "probe", [], []⟩
+  let applied : Modules.Inst := ⟨.decl ⟨[], []⟩ "apply", [], [key]⟩
+  let [c] := o.calls | throw (IO.userError s!"outer calls: {o.calls.length}, instances: {repr b.parts.instances}")
+  let some t := (rowInputs b o (selectedOf b)).target c.caller c.offset
+    | throw (IO.userError "missing direct target")
+  let direct := lineAt src c.site
+  let gaps := o.unread.map fun u => (u.form, lineAt src u.site)
+  let call := if member then "Stage::op" else "op"
+  unless b.parts.instances.contains applied && direct == "pkg::a::probe(p: &x);" &&
+      c.caller == "main" && t.name == b.parts.name key && !t.waits &&
+      (t.kind matches .host _ ["p"] false) &&
+      gaps == [(.boundCall, call ++ "(slot: x);")] && (typingRefusals src).isEmpty do
+    throw (IO.userError s!"instances {repr b.parts.instances}, direct {direct} {c.caller} {t.name}, gaps {repr gaps}, typing {typingRefusals src}")
+
+#eval checkHostSites false
+#eval checkHostSites true
+
+end Kernel.ReadProgram.Fixtures
