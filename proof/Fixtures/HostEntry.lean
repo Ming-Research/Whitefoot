@@ -20,7 +20,7 @@ theorem constantShape {T : Type} [DecidableEq T] (tc : TypeCells T)
     rangesWellFormed { roots := entry.roots } = false := by
   have same : ∀ x h, (x, h) ∈ entry.args → h = bad := by
     intro x h mem
-    simp only [entry, List.mem_cons, List.mem_singleton, Prod.mk.injEq] at mem
+    simp only [entry, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at mem
     rcases mem with ⟨_, eq⟩ | ⟨_, eq⟩ <;> exact eq
   refine ⟨⟨rfl, rfl⟩, ⟨OwnFixture.EntryArguments.formed_of_check (by decide +kernel), ?_, ?_⟩, rfl⟩
   · intro _ _ x _ h _ mem p hp _ frozen

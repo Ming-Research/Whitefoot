@@ -76,7 +76,7 @@ private theorem makeParams (act : ActId) (sig : EntrySig σ)
             rcases List.mem_cons.mp mem with eq | mem
             · cases eq
               exact ⟨first, List.mem_cons_self, rfl, ref.trans isRef, by simp [first],
-                fun rest => by simp [first, List.lookup]⟩
+                fun rest => by simp [first]⟩
             · have ne : y ≠ z := by
                 intro eq
                 apply fresh
@@ -149,20 +149,20 @@ theorem hostPassedOfBindings {R : Reader} {src : SourceProgram} {target : CallTa
   simp only [Option.bind_some]
   cases held : e.held with
   | owned => simp [held, Held.targets] at ref
-  | ref p _ => exact ⟨[(p, rt)], by simp [refer], rfl⟩
+  | ref p _ => exact ⟨[(p, rt)], by simp [refer, held], rfl⟩
   | range b es _ =>
     have range : (sig.ranges.lookup e.name).isSome = true := by
       rw [← bases e he, held]
       rfl
     obtain ⟨el, element⟩ := Option.isSome_iff_exists.mp
       (DescribeProof.EntryRows.written_element ag.formed param refer range)
-    refine ⟨es.map (·, el), by simp [refer, element], ?_⟩
+    refine ⟨es.map (·, el), by simp [refer, held, element], ?_⟩
     simp [List.map_map, Function.comp_def, Held.targets]
 
 private theorem flattenedAt {α β : Type} {f : α → Option (List β)}
     {xs : List α} {gs : List (List β)} {i : Nat} {v : β}
     (made : xs.mapM f = some gs) (atIndex : gs.flatten[i]? = some v) :
-    ∃ (row : Nat) x group (j : Nat) prior, xs[row]? = some x ∧ f x = some group ∧
+    ∃ (row : Nat) (x : α) (group : List β) (j : Nat) (prior : List (List β)), xs[row]? = some x ∧ f x = some group ∧
       group[j]? = some v ∧ (xs.take row).mapM f = some prior ∧ i = prior.flatten.length + j := by
   induction xs generalizing gs i with
   | nil =>
@@ -193,7 +193,7 @@ theorem hostTargetAt {params : List (RootEntry σ.toRelSetting)} {names : List S
     {targets : List (Place × σ.Ty)} {i : Nat} {p : Place} {ty : σ.Ty}
     (made : hostTargets? σ params names = some targets) (atIndex : targets[i]? = some (p, ty)) :
     ∃ (row : Nat) (x : String) (arg : Nat) (e : RootEntry σ.toRelSetting)
-      (selected : List Place) (j : Nat) prior,
+      (selected : List Place) (j : Nat) (prior : List (Place × σ.Ty)),
       names[row]? = some x ∧ params[arg]? = some e ∧ params.find? (·.name == x) = some e ∧
       e.held.targets = some selected ∧ selected[j]? = some p ∧
       hostTargets? σ params (names.take row) = some prior ∧ i = prior.length + j := by

@@ -90,7 +90,7 @@ theorem Edge.hostSlots {code : Started SiteCode} {env : Env} {Q : Type} {J : Jud
     _ _ _ _ _ batch.batch.resources.plain (by simp) success).2.2.2.1
   have outside : ∀ q ∈ dest :: ps, q.outsideCopies = true := by
     intro q hq
-    exact List.all_eq_true.mp (Bool.and_eq_true.mp plain).1 q (List.mem_append_left _ hq)
+    exact List.all_eq_true.mp (Bool.and_eq_true_iff.mp plain).1 q (List.mem_append_left _ hq)
   have valid := (CallProof.copy_origins (edge.reached.tail (s := .strand s) edge.step) child
     (List.mem_of_find?_eq_some lookup)).valid
   have kept : ∀ a ∈ ps, ∀ z ∈ dest :: ps, (a.covers z = true → a = z) →
@@ -101,7 +101,7 @@ theorem Edge.hostSlots {code : Started SiteCode} {env : Env} {Q : Type} {J : Jud
     rw [Strand.reach_redirect] at cover
     have eq := same (JoinProtection.original valid
       (outside a (List.mem_cons_of_mem _ ha)) (outside z hz) cover)
-    exact le_of_eq (congrArg (fun p => (child.reached p).path.length) eq.symm)
+    exact Nat.le_of_eq (congrArg (fun p => (child.reached p).path.length) eq.symm)
   apply HostSlots.ofOrdered last initial
   · intro x hx
     have mem : x.1 ∈ ps := places ▸ List.mem_map_of_mem (f := Prod.fst) hx

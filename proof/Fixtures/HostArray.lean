@@ -91,7 +91,7 @@ example : ∃ groups : List (List (Place × rangeSetting.Ty)),
   exact ⟨[pair, pair], rfl, rfl, rfl⟩
 
 example : ∃ (row : Nat) (x : String) (arg : Nat) (e : RootEntry rangeSetting.toRelSetting)
-      (selected : List Place) (j : Nat) prior,
+      (selected : List Place) (j : Nat) (prior : List (Place × rangeSetting.Ty)),
     ["dest", "dest"][row]? = some x ∧
     (params 3)[arg]? = some e ∧ (params 3).find? (·.name == x) = some e ∧
     e.held.targets = some selected ∧ selected[j]? = some (slot 1) ∧

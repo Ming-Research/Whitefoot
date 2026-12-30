@@ -10,7 +10,9 @@ variable {T K : Type} {bodies : OwnProgram T} {prog : Prog T K} {vm : ViewMap}
 The two occurrences below need not have the same caller or phase. -/
 def IndexedCall (inp : ReadBodies.Inputs T) (name : String) (bodies : OwnProgram T)
     (prog : Prog T K) (vm : ViewMap) (site : CallSite) : Prop :=
-  ∃ (i fn j : Nat) (b : Body T) (node : Node T) (e : Ev T) states f (v : BodyView T) n o d,
+  ∃ (i fn j : Nat) (b : Body T) (node : Node T) (e : Ev T)
+    (states : String → Nat → OverlapAt T) (f : Fn T K) (v : BodyView T) (n : Nat)
+    (o : OverlapAt T) (d : Nat),
     inp.index name = some i ∧ bodies[fn]? = some b ∧ b.nodes[j]? = some node ∧
     e ∈ node.evs ∧ viewAt prog states vm fn j = some (f, v, n, o) ∧ v.node n = .call site d ∧
     ((∃ args writes ds, e = .call i args writes ds false) ∨
@@ -47,8 +49,8 @@ theorem extraWrite [DecidableEq T] (o : OverlapAt T) (st : AState T) (off : Nat)
     o.sameEffects st off effects sub ≠ true := by
   intro h
   obtain ⟨⟨i, k, p⟩, entry, matchAt⟩ :=
-    List.any_eq_true.mp (List.all_eq_true.mp (Bool.and_eq_true.mp h).2 e mem)
-  have pair := (Bool.and_eq_true.mp (Bool.and_eq_true.mp matchAt).1)
+    List.any_eq_true.mp (List.all_eq_true.mp (Bool.and_eq_true_iff.mp h).2 e mem)
+  have pair := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp matchAt).1)
   have mode : e.access.write = (k == .writes) := beq_iff_eq.mp pair.2
   exact missing i k p entry (beq_iff_eq.mp pair.1) (beq_iff_eq.mp (mode.symm.trans write))
 
