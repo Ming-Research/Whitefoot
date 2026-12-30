@@ -25,46 +25,45 @@ private def operandFor (st : State σ) (info : CallInfo σ) (x : String) : Optio
       (st.rootVer t.root).map fun before => { target := t, src := st.writeSource (st.locationsOf t) t.root r, before }))
   | none => (info.values.lookup x).map fun y => .value (st.canon y)
 
-/-- Match successful target operands only. No agreement of the enclosing
-root or of an alternative with no place is needed. -/
-private theorem target_value {t : TableTarget} {e : RootEntry σ.toRelSetting} {s : Store}
+/-- A reference that actually selects a complete window cannot lose its
+operand in the pre-call version. -/
+private theorem target_operand_eq {t : TableTarget} {e : RootEntry σ.toRelSetting} {s : Store}
+    {p : Place} {q : Path}
     (held : contentIn (evalAll σ v st) t.src.ref = some e.held)
     (type : st.tyOf t.src.ref = some e.ty)
-    (window : ∀ p q, t.place v (evalAll σ v st) = some (p, q) →
-      (contentValue (evalAll σ v st) t.before).bind (·.at? q) = ownedAt s p)
-    {x : σ.Ty × Owned} (hit : t.operand σ v (evalAll σ v st) st.tyOf = some x) :
-    storeOperand σ s e = some x := by
-  unfold TableTarget.operand at hit
-  cases place : t.place v (evalAll σ v st) with
-  | none => rw [place] at hit; cases hit
-  | some pq =>
-    obtain ⟨p, q⟩ := pq
-    have same := window p q place
-    have ref : ∃ ks, e.held = .ref p ks := by
-      unfold TableTarget.place at place
-      rw [held] at place
-      split at place
-      · cases h : e.held with
-        | ref z ks =>
-          rw [h] at place
-          obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.1 place
-          cases eq
-          exact ⟨ks, rfl⟩
-        | owned => rw [h] at place; cases place
-        | range => rw [h] at place; cases place
-      · cases place
-    obtain ⟨ks, ref⟩ := ref
-    rw [place, type, Option.bind_some] at hit
-    unfold storeOperand
-    rw [ref]
-    cases r : σ.referent e.ty with
-    | none => rw [r] at hit; cases hit
-    | some ty =>
-      change (ownedAt s p).map (fun w => (ty, w)) = some x
-      rw [← same]
-      cases w : contentValue (evalAll σ v st) t.before with
-      | none => rw [r, w] at hit; cases hit
-      | some val => rw [r, w] at hit; exact hit
+    (place : t.place v (evalAll σ v st) = some (p, q))
+    (whole : (contentValue (evalAll σ v st) t.before).bind (·.at? q) = ownedAt s p) :
+    t.operand σ v (evalAll σ v st) st.tyOf = storeOperand σ s e := by
+  have ref : ∃ ks, e.held = .ref p ks := by
+    unfold TableTarget.place at place
+    rw [held] at place
+    split at place
+    · cases h : e.held with
+      | ref z ks =>
+        rw [h] at place
+        obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.1 place
+        cases eq
+        exact ⟨ks, rfl⟩
+      | owned => rw [h] at place; cases place
+      | range => rw [h] at place; cases place
+    · cases place
+  obtain ⟨ks, ref⟩ := ref
+  unfold TableTarget.operand
+  rw [place, type, Option.bind_some]
+  unfold storeOperand
+  rw [ref]
+  cases r : σ.referent e.ty with
+  | none => rfl
+  | some ty =>
+    change _ = (ownedAt s p).map (fun w => (ty, w))
+    rw [← whole]
+    cases contentValue (evalAll σ v st) t.before <;> rfl
+
+/-- Presence is a separate obligation. An empty target list cannot
+supply a window merely because all its alternatives agree. -/
+private def Located (v : SValuation) (memo : List (String × Option Held)) : TableOperand → Prop
+  | .value _ => True
+  | .ref ts => ∃ t ∈ ts, ∃ p q, t.place v memo = some (p, q)
 
 private theorem operand_value (wf : st.WellFormed = true) (formed : info.formedIn st = true)
     (args : ReturnArgs σ st info v params) {e : RootEntry σ.toRelSetting} (he : e ∈ params)
@@ -72,8 +71,10 @@ private theorem operand_value (wf : st.WellFormed = true) (formed : info.formedI
     (windows : ∀ target ∈ (tableCall st info op).targets, ∀ p q,
       target.place v (evalAll σ v st) = some (p, q) →
       (contentValue (evalAll σ v st) target.before).bind (·.at? q) = ownedAt s p) :
-    ∃ o, operandFor st info e.name = some o ∧ ∀ x,
-      o.operand σ v (evalAll σ v st) st.tyOf = some x → storeOperand σ s e = some x := by
+    ∃ o, operandFor st info e.name = some o ∧
+      (∀ x, o.operand σ v (evalAll σ v st) st.tyOf = some x → storeOperand σ s e = some x) ∧
+      (Located v (evalAll σ v st) o →
+        o.operand σ v (evalAll σ v st) st.tyOf = storeOperand σ s e) := by
   have fm := formed_of formed
   obtain ⟨_, passed | passed⟩ := args.2.2 e he
   · obtain ⟨y, w, bound, held, content, type⟩ := passed
@@ -83,31 +84,83 @@ private theorem operand_value (wf : st.WellFormed = true) (formed : info.formedI
       | some r =>
         exact absurd (List.mem_map.2 ⟨_, mem_of_lookup _ h, rfl⟩)
           (nodup_apart fm.keys e.name (List.mem_map.2 ⟨_, mem_of_lookup _ bound, rfl⟩))
-    refine ⟨.value (st.canon y), by rw [operandFor, no, bound]; rfl, fun x hit => ?_⟩
-    simp only [TableOperand.operand, type, contentValue, content, held] at hit
-    unfold storeOperand
-    rw [held]
-    exact hit
+    have same : (TableOperand.value (st.canon y)).operand σ v (evalAll σ v st) st.tyOf =
+        storeOperand σ s e := by
+      simp only [TableOperand.operand, type, contentValue, content, held, storeOperand]
+    exact ⟨.value (st.canon y), by rw [operandFor, no, bound]; rfl,
+      fun _ hit => same.symm.trans hit, fun _ => same⟩
   · obtain ⟨r, _, bound, content, type, _⟩ := passed
     let ts := (st.targetsOf st.nodes.length (st.canon r)).filterMap fun tg =>
       (st.rootVer tg.root).map fun ver =>
         (⟨tg, st.writeSource (st.locationsOf tg) tg.root (st.canon r), ver⟩ : TableTarget)
-    refine ⟨.ref ts, by rw [operandFor, bound], fun x hit => ?_⟩
-    rw [TableOperand.operand] at hit
-    obtain ⟨t, mem, selected⟩ := List.exists_of_findSome?_eq_some hit
-    have member : t ∈ (tableCall st info op).targets := by
-      have name : e.name ∈ info.contract.params := by
-        rw [← fm.params, ← args.1]
-        exact List.mem_map.2 ⟨_, List.mem_map.2 ⟨e, he, rfl⟩, rfl⟩
-      apply List.mem_flatMap.2
-      refine ⟨.ref ts, List.mem_filterMap.2 ⟨e.name, name, ?_⟩, mem⟩
-      rw [bound]
-    have canon : t.src.ref = st.canon r := by
-      obtain ⟨tg, _, mk⟩ := List.mem_filterMap.1 mem
-      obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 mk
-      exact canon_of_has wf (has_of_tyOf type)
-    exact target_value (v := v) (t := t) (e := e) (by rw [canon]; exact content) (by rw [canon]; exact type)
-      (windows t member) selected
+    have same : ∀ t ∈ ts, ∀ p q, t.place v (evalAll σ v st) = some (p, q) →
+        t.operand σ v (evalAll σ v st) st.tyOf = storeOperand σ s e := by
+      intro t mem p q place
+      have member : t ∈ (tableCall st info op).targets := by
+        have name : e.name ∈ info.contract.params := by
+          rw [← fm.params, ← args.1]
+          exact List.mem_map.2 ⟨_, List.mem_map.2 ⟨e, he, rfl⟩, rfl⟩
+        apply List.mem_flatMap.2
+        refine ⟨.ref ts, List.mem_filterMap.2 ⟨e.name, name, ?_⟩, mem⟩
+        rw [bound]
+      have canon : t.src.ref = st.canon r := by
+        obtain ⟨tg, _, mk⟩ := List.mem_filterMap.1 mem
+        obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 mk
+        exact canon_of_has wf (has_of_tyOf type)
+      exact target_operand_eq (v := v) (t := t) (e := e) (by rw [canon]; exact content)
+        (by rw [canon]; exact type) place (windows t member p q place)
+    have one : ∀ x, ts.findSome? (TableTarget.operand σ v (evalAll σ v st) st.tyOf) = some x →
+        storeOperand σ s e = some x := by
+      intro x hit
+      obtain ⟨t, mem, selected⟩ := List.exists_of_findSome?_eq_some hit
+      cases place : t.place v (evalAll σ v st) with
+      | none => simp [TableTarget.operand, place] at selected
+      | some pq => exact (same t mem pq.1 pq.2 place).symm.trans selected
+    refine ⟨.ref ts, by rw [operandFor, bound], one, ?_⟩
+    rintro ⟨t, mem, p, q, place⟩
+    rw [TableOperand.operand]
+    cases found : ts.findSome? (TableTarget.operand σ v (evalAll σ v st) st.tyOf) with
+    | some x => exact (one x found).symm
+    | none => exact (List.findSome?_eq_none_iff.mp found t mem).symm.trans (same t mem p q place)
+
+/-- At a call with a selected place per reference and agreement on the
+entire selected window, the two evaluations use identical operand lists.
+The induction follows the declaration order, before filtering any names. -/
+theorem table_gives_eq {op : String} (wf : st.WellFormed = true) (formed : info.formedIn st = true)
+    (args : ReturnArgs σ st info v params) {s : Store}
+    (located : ∀ ts, TableOperand.ref ts ∈ (tableCall st info op).operands →
+      ∃ t ∈ ts, ∃ p q, t.place v (evalAll σ v st) = some (p, q))
+    (windows : ∀ target ∈ (tableCall st info op).targets, ∀ p q,
+      target.place v (evalAll σ v st) = some (p, q) →
+      (contentValue (evalAll σ v st) target.before).bind (·.at? q) = ownedAt s p) :
+    (tableCall st info op).gives σ v (evalAll σ v st) st.tyOf = storeGives σ op s params := by
+  have names : params.map (·.name) = info.contract.params := by
+    rw [← (formed_of formed).params, ← args.1, List.map_map]
+    rfl
+  have same : ∀ ps : List (RootEntry σ.toRelSetting), ps ⊆ params →
+      ((ps.map (·.name)).filterMap (operandFor st info)).mapM
+        (TableOperand.operand σ v (evalAll σ v st) st.tyOf) = ps.mapM (storeOperand σ s) := by
+    intro ps
+    induction ps with
+    | nil => intro; rfl
+    | cons e ps ih =>
+      intro sub
+      have he := sub List.mem_cons_self
+      obtain ⟨o, eq, _, agree⟩ := operand_value wf formed args he windows
+      have present : Located v (evalAll σ v st) o := by
+        cases o with
+        | value => trivial
+        | ref ts =>
+          apply located ts
+          have name : e.name ∈ info.contract.params := by
+            rw [← names]
+            exact List.mem_map.2 ⟨e, he, rfl⟩
+          exact List.mem_filterMap.2 ⟨e.name, name, eq⟩
+      simp only [List.map_cons, List.filterMap_cons, eq]
+      rw [List.mapM_cons, List.mapM_cons, agree present, ih (fun _ m => sub (List.mem_cons_of_mem _ m))]
+  have inputs := same params (fun _ h => h)
+  rw [names] at inputs
+  exact congrArg (fun os : Option (List (σ.Ty × Owned)) => os.bind (σ.rowStored op)) inputs
 
 theorem table_gives_at {op : String} (wf : st.WellFormed = true) (formed : info.formedIn st = true)
     (args : ReturnArgs σ st info v params) {s : Store}
@@ -125,7 +178,7 @@ theorem table_gives_at {op : String} (wf : st.WellFormed = true) (formed : info.
     | nil => exact fun _ _ h => h
     | cons e ps ih =>
       intro sub xs h
-      obtain ⟨o, eq, one⟩ := operand_value wf formed args (sub List.mem_cons_self) windows
+      obtain ⟨o, eq, one, _⟩ := operand_value wf formed args (sub List.mem_cons_self) windows
       simp only [List.map_cons, List.filterMap_cons, eq] at h
       obtain ⟨x, rest, rfl, hx, tail⟩ := DomainAtom.mapM_cons_some h
       rw [List.mapM_cons, one x hx, ih (fun _ m => sub (List.mem_cons_of_mem _ m)) rest tail]
