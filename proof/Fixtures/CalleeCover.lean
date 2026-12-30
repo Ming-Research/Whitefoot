@@ -251,6 +251,14 @@ def externalOperand : Source :=
     ["  let x = 0_u64;", "  let y = 0_u64;", "  let d = 2_u64;",
      "  plus(p: &x, q: &d);", "  plus(p: &y, q: &d);"]
 
+/-- The first element of a slice is the second element of the caller's array.
+The call writes it and then uses it as the other operand of an addition. -/
+def sliced : Source :=
+  wrapped ["fn paint(r: &[u64], p: &u64) -> result: unit writes(r), writes(p) contract {",
+    "  requires 1_u64 <= r^.len;", "} {", "  set r^[0_u64] = 7_u64;",
+    "  set p^ = p^ +wrap r^[0_u64];", "  return unit;", "}"]
+    "  paint(r: &h[1_u64..3_u64], p: s);"
+
 /-- Programs whose members call without accumulating. -/
 def shown : List (String × Source) := [
   ("a call that writes an element", elements put (ownElement "put")),
@@ -343,6 +351,7 @@ def missed (what : String) (source : Source) (when_ : When) : List String :=
 
 #eval show IO Unit from do
   let found := shown.flatMap (fun (what, source) => problems what source) ++
+    problems "shifted slice" sliced ++
     missed "call members counted as function bodies" nestedCalls .oldFrames ++
     problems "two calls inside a called function" nestedCalls (checkParent := true) ++
     problems "another parameter beside a saved value" externalOperand (checkOperand := true) ++
