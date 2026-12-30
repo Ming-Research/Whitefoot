@@ -335,6 +335,67 @@ structure CallFrameFacts (prog : Prog T K) (c : Started SiteCode) (env : Env)
   operands : ∀ z fr fn i f b, RunningFrame c env (ms t) s z fr → fr.act = (y, 0) →
     AtNode prog r fr.point fn i f b → OperandMatch prog c r (ms t) z fr fn i b n a
 
+/-- A wrapper reads through a private reference to the starter's binding.
+The launch list determines the owner. The operand trace identifies the
+activation used for selection, including any position-word read. -/
+def WrapperRoute (view : LaunchReading SourcePt Q T) (ms : Nat → Machine SourcePt)
+    (j : Nat) (g : Frame SourcePt) (y : StrandId) (index : Nat)
+    (entry : SourcePt × List (String × Held)) (cells : List Cell) (a : Access) : Prop :=
+  entry.1.caller = some (.call g.act) ∧
+  (∀ d name, a.place.root = .binding d name → FrameStep.Allocated (ms j) d) ∧
+  (∀ o, a.place.root = .state o → Lineage.Reserved (ms j) o.1) ∧
+  ∃ name, ∃ tc : TypeCells T, ∃ val targets, ∃ steps : List (StepR T), ∃ l : Loc T,
+    let key := "%arg." ++ name
+    let whole : Loc T := .path ⟨.binding name, steps⟩
+    (∀ arg ∈ Launch.copies cells, arg.1 ≠ key) ∧
+    (bindArgs {} (y, 0) entry.2).root? (.binding (y, 0) key) = some (.ref (Place.binding g.act name)) ∧
+    ContributionReading view (ms j) g index tc val targets whole a.writes ∧
+    (l = whole ∨ a.writes = false ∧ l ∈ whole.positionReads tc) ∧
+    ∀ caller, (ms (j + 1)).store.root? (.binding (y, 0) key) = some (.ref (Place.binding caller name)) →
+      Hit tc val (ms j).store caller targets a.writes a.place l.duringCall
+
+omit [TypeSys T] [ContractReads K] in
+/-- The same operand that gives the launch listing supplies the row
+induction when the first store contains no saved formals. -/
+theorem MemberLaunch.wrapper_layer (L : MemberLaunch c env ms p j st g members cells next y k)
+    (run : RunTo c env ms p) (jt : j < t) (lt : t < p)
+    (ordinary : ¬ PassedHandBack c r env ms t n s x a)
+    (empty : ∀ key, (ms (j + 1)).store.root? (.binding (y, 0) (entryName key)) = none)
+    (route : WrapperRoute view ms j g y k.index (members[k.index]'L.index) cells a) :
+    WrapperLayer c r env ms j st g (y, 0) t n s x a := by
+  obtain ⟨_, _, _, name, tc, val, targets, steps, l, apart, bound, _, path, operand⟩ := route
+  have installed := (L.argument ("%arg." ++ name) apart).trans bound
+  exact ⟨ordinary, L.first run (Nat.lt_of_le_of_lt jt lt), empty, members, cells, next, L.site,
+    k.index, _, name, List.getElem?_eq_getElem L.index, congrArg (fun v => (v, 0)) L.id,
+    bound, installed, tc, val, targets, steps, l, path, operand g.act installed⟩
+
+omit [TypeSys T] [ContractReads K] in
+/-- Recover the actual caller before comparing a wrapper selection.
+The resulting read layer participates in the earlier-write comparison
+in MemberInputs.outside even if no function parameter has been bound. -/
+theorem MemberLaunch.wrapper_listed (L : MemberLaunch c env ms p j st g members cells next y k)
+    (run : RunTo c env ms p) (mutable : a.place.root.immutableB = false)
+    (passed : PassedTo c env r ms p (y, 0) t a.place)
+    (route : WrapperRoute view ms j g y k.index (members[k.index]'L.index) cells a) :
+    ListedAt view.views (launchDenotes view) (ms p) (ms j) g y k a := by
+  obtain ⟨_, allocated, reserved, name, tc, val, targets, steps, l,
+    apart, bound, reading, path, operand⟩ := route
+  have installed := (L.argument ("%arg." ++ name) apart).trans bound
+  have hit := operand g.act installed
+  obtain ⟨_, _, _, _, _, listed, ordinary, mode, together⟩ := reading
+  refine listed.of_hit together ?_ ordinary mutable mode path hit
+  intro v h mem origin site
+  have V := L.group run mem origin site
+  rcases passed.kind with ⟨d, key, root⟩ | ⟨o, root⟩
+  · rw [root]
+    exact V.not_old (allocated d key root) key
+  · rw [root]
+    intro own
+    have sub := List.isPrefixOf_iff_prefix.mp (show v.isPrefixOf o.1 = true from own)
+    rw [V.id] at sub
+    have := reserved o root _ _ sub
+    omega
+
 /-- Intermediate obligations for an external mutable access at one
 call layer. The same access can be private to an enclosing iteration. -/
 def CallLocal (prog : Prog T K) (c : Started SiteCode) (env : Env)

@@ -451,6 +451,26 @@ def ReturnLayer (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine 
     (j : Nat) (st : Strand P) (g : Frame P) (t n : Nat) (s : StrandId) (x : ActId) (a : Access) : Prop :=
   PassedHandBack c r env ms t n s x a ∧ ∃ members cells next, AtSite c (ms j) st g members cells next
 
+/-- A wrapper has no saved function parameters. Its installed reference
+names the starter's operand. Check the actual launch index, access mode
+and the selected place, including the read of a position word. -/
+def WrapperLayer [DecidableEq T] (c : C) (r : Realization T P) (env : Env)
+    (ms : Nat → Machine P) (j : Nat) (st : Strand P) (g : Frame P) (A : ActId)
+    (t n : Nat) (s : StrandId) (x : ActId) (a : Access) : Prop :=
+  ¬ PassedHandBack c r env ms t n s x a ∧
+  FirstRuns c env ms j A (j + 1) ∧
+  (∀ key, (ms (j + 1)).store.root? (.binding A (entryName key)) = none) ∧
+  ∃ members cells next, AtSite c (ms j) st g members cells next ∧
+    ∃ i : Nat, ∃ entry name, members[i]? = some entry ∧
+      A = (g.origin ++ [((ms j).counts g.origin).started + i], 0) ∧
+      (bindArgs {} A entry.2).root? (.binding A ("%arg." ++ name)) = some (.ref (Place.binding g.act name)) ∧
+      (ms (j + 1)).store.root? (.binding A ("%arg." ++ name)) = some (.ref (Place.binding g.act name)) ∧
+      ∃ tc : TypeCells T, ∃ val targets, ∃ steps : List (StepR T), ∃ l : Loc T,
+        let whole : Loc T := .path ⟨.binding name, steps⟩
+        (l = whole ∨ a.writes = false ∧ l ∈ whole.positionReads tc) ∧
+        ∃ sel, l.duringCall.select tc val (ms j).store g.act targets = some sel ∧
+          ∃ z ∈ sel.accessed a.writes, z.covers a.place = true
+
 end
 end CallProof
 
