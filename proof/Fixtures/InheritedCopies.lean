@@ -356,7 +356,7 @@ private theorem beforeLaunch_eq {c : Started SiteCode} {env : Env} {o : StrandId
         subst v
         have le := CallProof.sites_rise rest o
         rw [count] at le
-        rw [if_neg (Nat.not_lt.mpr le)] at ok
+        rw [ite_eq_right (Nat.not_lt.mpr le)] at ok
         exact ih step count ok
       · cases ok
 
@@ -371,7 +371,7 @@ theorem launch_unique {c : Started SiteCode} {env : Env} {o : StrandId} {n fuel 
     intro x h launch
     obtain ⟨_, _, _, _, _, site, step, _⟩ := launch.passed
     refine beforeLaunch_eq launch.reached step launch.count ?_ ok
-    rw [(LaunchViews.launch_recorded site step).sites, launch.origin, if_pos rfl, launch.count]
+    rw [(LaunchViews.launch_recorded site step).sites, launch.origin, ite_eq_left rfl, launch.count]
     exact Nat.lt_succ_self _
   have eq := (fixed a f left).symm.trans (fixed b g right)
   subst b
@@ -411,7 +411,7 @@ theorem skipped_listings {c : Started SiteCode} {env : Env} {endpoint pre m : Ma
   have checks := skipped x p ctx point
   unfold allSkipped at checks
   have ok := List.all_eq_true.mp checks u mem
-  rw [if_pos (And.intro how.1 how.2.1)] at ok
+  rw [ite_eq_left (And.intro how.1 how.2.1)] at ok
   have absent : ∀ b g, Launched c env endpoint k.origin k.site b g →
       ∀ r, u.place = some r → ∀ v, ¬ SiteValue c env b g k.index r v := by
     intro b g selected r listed v
@@ -467,20 +467,20 @@ def joinWrites (c : Started SiteCode) (env : Env) (steps : List Turn) :
     return (exactCell, checkedWrite c env.unordered t.post launch.pre launch.post g s k original, positions)
 
 /-- The first pair ends at the first event that makes a prefix race. -/
-private def racePairs (trace : Array Event) :=
-  (List.range trace.size).flatMap fun j =>
+private def racePairs (tr : Array Event) :=
+  (List.range tr.size).flatMap fun j =>
     (List.range j).filterMap fun i => do
-      guard (conflict trace i j && !hb trace i j)
-      let some ⟨s, .access a, _, _⟩ := trace[i]? | none
-      let some ⟨t, .access b, _, _⟩ := trace[j]? | none
+      guard (conflict tr i j && !hb tr i j)
+      let some ⟨s, .access a, _, _⟩ := tr[i]? | none
+      let some ⟨t, .access b, _, _⟩ := tr[j]? | none
       return ((i, s, a), (j, t, b))
 
-private def firstRace (trace : Array Event) : IO String := do
-  let some (a, b) := (racePairs trace).head? | do
-    if races trace then throw <| IO.userError "race without an access pair"
+private def firstRace (tr : Array Event) : IO String := do
+  let some (a, b) := (racePairs tr).head? | do
+    if races tr then throw <| IO.userError "race without an access pair"
     return "none"
-  let shorter := trace.extract 0 b.1
-  let through := trace.extract 0 (b.1 + 1)
+  let shorter := tr.extract 0 b.1
+  let through := tr.extract 0 (b.1 + 1)
   unless !races shorter && races through && conflict through a.1 b.1 &&
       !hb through a.1 b.1 && !hb through b.1 a.1 do
     throw <| IO.userError "inconsistent first racing prefix"
@@ -502,7 +502,8 @@ private def sumEvents (steps : List Turn) : List String :=
 
 private def choices (c : SiteCode) (m : Machine SourcePt) :=
   m.launches.map fun (key, pt) =>
-    let taken := m.members.filterMap fun (y, k) =>
+    let taken := m.members.filterMap fun (entry : StrandId × MemberKey) =>
+      let (y, k) := entry
       if (k.origin, k.site) == key then some (y, k.index, k.taken) else none
     (key, pt.pos, pt.phase, (c.launchView pt).permits c.judges, taken)
 
@@ -550,24 +551,25 @@ private def loopModes (p : Program) (c : Started SiteCode) (ref : Machine Source
   let outerKeys := loopKeys c.code base.post outer.1
   let mut failures := []
   for takeOuter in [false, true] do
-    let first : Env := { overlap := fun o i => takeOuter && outerKeys.contains (o, i) }
-    let some prefixRun := traceWith c first pick fuel start | throw <| IO.userError "outer trace exhausted"
+    let outerEnv : Env := { overlap := fun o i => takeOuter && outerKeys.contains (o, i) }
+    let some prefixRun := traceWith c outerEnv pick fuel start | throw <| IO.userError "outer trace exhausted"
     let some before := prefixRun.getLast? | throw <| IO.userError "empty outer trace"
     let innerKeys := loopKeys c.code before.post inner.1
     for takeInner in [false, true] do
-      let env : Env := { overlap := fun o i =>
-        first.overlap o i || (takeInner && innerKeys.contains (o, i)) }
+      let env : Env := {
+        overlap := fun o i => outerEnv.overlap o i || (takeInner && innerKeys.contains (o, i)) }
       let some steps := traceWith c env pick fuel start | throw <| IO.userError "loop trace exhausted"
       let some stop := steps.getLast? | throw <| IO.userError "empty loop trace"
       let m := stop.post
       let ps := p.watching
       let seen := steps.foldl (fun vs t => last ps vs t.post) (last ps ps.none start)
       let correct := seen.values == p.watch.map (fun (_, _, v) => some v) && endsAlike (some ref) m
-      let visits := fun pos keys count take =>
+      let visits := fun (pos : SPos) (keys : List (StrandId × Nat)) (count : Nat) (take : Bool) =>
         let actual := loopKeys c.code m pos
         actual.length == count && actual.eraseDups.length == count &&
           actual.all fun key =>
-            let indices := m.members.filterMap fun (_, k) =>
+            let indices := m.members.filterMap fun (entry : StrandId × MemberKey) =>
+              let k := entry.2
               if (k.origin, k.site) == key && k.taken == take then some k.index else none
             List.contains keys key && indices.length == 2 && indices.contains 0 && indices.contains 1
       let launched := visits outer.1 outerKeys 1 takeOuter && visits inner.1 innerKeys 2 takeInner &&
