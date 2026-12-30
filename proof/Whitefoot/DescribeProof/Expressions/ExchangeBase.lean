@@ -58,6 +58,14 @@ theorem referent (keys : rd.key = prm.key src) (atoms : ∀ m < n, AtomWords Q r
     obtain ⟨u, p, events, words, done⟩ := below keys atoms (Nat.le_of_succ_le le) made (h := h) next
     exact ⟨u, p, events, words.reading _ _, done⟩
 
+private theorem empty_steps {name : String} {depth : Nat} {as : List (Act σ)} {path : SPath}
+    (made : stepsActs rd name depth 0 [] = some (as, path)) : as = [] := by
+  cases depth with
+  | zero => rw [stepsActs] at made; cases made
+  | succ _ =>
+    rw [stepsActs] at made
+    exact (congrArg Prod.fst (Option.some.inj made)).symm
+
 /-- The remaining machine fuel is computed from the branch actually
 taken. It bounds the endpoint walks that follow the base. -/
 theorem base {R : Reader} {program : SourceProgram} {rd : ActReads (R.setting program)}
@@ -75,7 +83,7 @@ theorem base {R : Reader} {program : SourceProgram} {rd : ActReads (R.setting pr
     rcases parts with ⟨depth, made, _⟩ | ⟨tok, step, mid, tail, depth, rfl, kids, made, rfl, _⟩
     · cases above with
       | nil =>
-        cases depth <;> rw [stepsActs] at made <;> cases made
+        obtain rfl := empty_steps made
         rw [withBase] at ok
         exact ⟨s, .ref (Place.binding act root) [], fuel, acc, Nat.lt_succ_self _, ⟨Emptied.refl _, fun _ _ mem => by cases mem⟩, ok⟩
       | cons step mid =>
@@ -88,7 +96,7 @@ theorem base {R : Reader} {program : SourceProgram} {rd : ActReads (R.setting pr
       obtain ⟨h, a, next⟩ := read_ran ok
       cases mid with
       | nil =>
-        cases depth <;> rw [stepsActs] at made <;> cases made
+        obtain rfl := empty_steps made
         have empty : ExchangeWords act s s ([] : List (Act (R.setting program))) :=
           ⟨Emptied.refl _, fun _ _ mem => by cases mem⟩
         exact ⟨s, h, leftBelow fuel h, _, Nat.lt_succ_of_le (left_below fuel h), empty.reading _ _, next⟩

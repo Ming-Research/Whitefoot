@@ -31,7 +31,7 @@ private theorem exchange_formal_read (covered : StepStaysCovered) (formed : Acce
     (versions : ReferentVersionsHeld R src env start m prior)
     {r : String} {path : SPath} {d : FormalReads}
     (row : InRow R src m prior s f acc [.read name r path] st a held)
-    (given : held v) (cv : CoversUnder (R.setting src) st a v) (types : TypedAt st v a)
+    (given : held v) (cv : CoversUnder (R.setting src) st a v) (types : HeldReferences.TypedAt st v a)
     (formal : st.formal? r = some d) (place : placeUnder (R.setting src) st v r path = some p) :
     formalValid st a r = true ∧ a.capture d = contentIn (evalAll (R.setting src) v st) d.capture ∧
       formalPlace (R.setting src) st v a r path = some p ∧
@@ -87,7 +87,7 @@ theorem exchange_read_at (covered : StepStaysCovered) (formed : AcceptedCodeForm
     (row : InRow R src m prior s f acc (act :: rest) st a held)
     (given : held v) (cv : CoversUnder (R.setting src) st a v)
     {A : Place → (R.setting src).Ty → Prop} (al : Alive (R.setting src) st v a A)
-    (types : TypedAt st v a) {u : Owned} (atPlace : q.Is st a v p)
+    (types : HeldReferences.TypedAt st v a) {u : Owned} (atPlace : q.Is st a v p)
     (got : a.store.get? p = some (.owned u)) : FormsProof.ReadsAt st a v q p u := by
   refine FormsProof.reads_at pr.laws cv atPlace got ?_ ?_
   · intro r d root formal
