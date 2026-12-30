@@ -98,18 +98,38 @@ theorem calls_of_stores : EveryRun fun R src s id fn row known used history =>
   exact S.return_writes h.laws (fn.selected h hg listed name) call cover ret (before v hv cover)
     windows (leaves.2 pre info post st into state v hv cover) facts.measures facts.present
 
+def OccupiedCapture (st : State σ) (info : CallInfo σ) (v : SValuation) (a : ArrivalAt σ)
+    (last : Store) (r : String) (d : FormalReads) (h : Held) : Prop :=
+    (({ path := [] } : RowRegion) ∈ d.writes ∨
+      (∃ base es keys, h = .range base es keys ∧
+        ∀ region ∈ d.writes, ∃ x, region = { path := [.index x] })) ∧
+    ∀ z ∈ heldPlaces h, (r, z) ∈ callPlaces σ st info v a.store → (ownedAt last z).isSome = true
+
 /-- For this class of calls the actual end store need only supply
 occupied original places explicitly selected for writing. The caller
 may name the entire parameter or individual indices of a range. -/
 def OccupiedSelections (σ : StateSetting) (entries : List RowEntry) (alive : String → Prop)
     (st : State σ) (info : CallInfo σ) (v : SValuation) (a _b : ArrivalAt σ) (last : Store) : Prop :=
   ∀ r d h, st.formal? r = some d → Tracked entries alive r d → a.capture d = some h →
-    (({ path := [] } : RowRegion) ∈ d.writes ∨
-      (∃ base es keys, h = .range base es keys ∧
-        ∀ region ∈ d.writes, ∃ x, region = { path := [.index x] })) ∧
-    ∀ z ∈ heldPlaces h, (r, z) ∈ callPlaces σ st info v a.store → (ownedAt last z).isSome = true
+    OccupiedCapture st info v a last r d h
 
-theorem RowStart.stores_of_occupied {α : Type} {body : Body α} {act : ActId}
+def SelectionsWithReads (σ : StateSetting) (entries : List RowEntry) (alive : String → Prop)
+    (st : State σ) (info : CallInfo σ) (v : SValuation) (a _b : ArrivalAt σ) (last : Store) : Prop :=
+  ∀ r d h, st.formal? r = some d → Tracked entries alive r d → a.capture d = some h →
+    (d.reads ≠ [] ∧ d.writes = []) ∨ OccupiedCapture st info v a last r d h
+
+private theorem no_selected_write {params : List (RootEntry σ.toRelSetting)}
+    {result : RootEntry σ.toRelSetting} {r old : String} {d : FormalReads} {h : Held} {ty : σ.Ty}
+    (ret : CallReturned σ st info v a b params result)
+    (formal : st.formal? r = some d) (cap : a.capture d = some h)
+    (root : st.rootVer r = some old) (type : st.tyOf old = some ty)
+    (empty : d.writes = []) : ∀ p, (r, p) ∉ callPlaces σ st info v a.store := by
+  intro p listed
+  obtain ⟨_, mem, _⟩ := attributed_selection formal cap root type (returned_attribution ret listed)
+  rw [empty] at mem
+  cases mem
+
+theorem RowStart.stores_with_reads {α : Type} {body : Body α} {act : ActId}
     {known : List (String × FormalReads)} {last : Store}
     {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
     (S : RowStart known body act st a) (laws : StateLaws σ)
@@ -117,12 +137,16 @@ theorem RowStart.stores_of_occupied {α : Type} {body : Body α} {act : ActId}
     (cover : CoversUnder σ st a v) (ret : CallReturned σ st info v a b params result)
     (before : AtFormals st v (ValueAt σ body.row alive a.store))
     (atEnd : ∀ w ∈ callPlaces σ st info v a.store, b.store.get? w.2 = last.get? w.2)
-    (facts : OccupiedSelections σ body.row alive st info v a b last) :
+    (facts : SelectionsWithReads σ body.row alive st info v a b last) :
     ReturnStoreFacts body.row alive st info v a b last where
   measures := by
     intro r d z keys formal cap e mem write param measured isolated
     have tracked : Tracked body.row alive r d := tracked_row mem write param
-    rcases (facts r d _ formal tracked cap).1 with declared | ⟨_, _, _, eq, _⟩
+    rcases facts r d _ formal tracked cap with ⟨_, empty⟩ | occupied
+    · obtain ⟨old, ty, _, root, type, _, _⟩ := before.current laws cover formal
+      intro p listed
+      exact (no_selected_write ret formal cap root type empty p listed).elim
+    rcases occupied.1 with declared | ⟨_, _, _, eq, _⟩
     · obtain ⟨old, ty, _, root, type, _, _⟩ := before.current laws cover formal
       have reached := (S.rows laws selected cover (call_rooted formed)).2
       obtain ⟨other, listed, cat, name, cut⟩ := reached r d old ty _ formal root type cap _ declared
@@ -136,17 +160,43 @@ theorem RowStart.stores_of_occupied {α : Type} {body : Body α} {act : ActId}
     · cases eq
   present := by
     intro r d h old new ty formal tracked cap root type next changed
-    obtain ⟨shape, stored⟩ := facts r d h formal tracked cap
+    rcases facts r d h formal tracked cap with ⟨reads, empty⟩ | ⟨shape, stored⟩
+    · have seen : d.regions σ (frozenIndex st a.entry (evalAll σ v st) d) false ≠ [] := by
+        obtain ⟨region, mem⟩ := List.exists_mem_of_ne_nil _ reads
+        let eval := frozenIndex st a.entry (evalAll σ v st) d
+        have member : region.region eval ∈ d.regions σ eval false := by
+          unfold FormalReads.regions
+          exact List.mem_append_left _ (List.mem_append_left _
+            (List.mem_map.mpr ⟨region, List.mem_append_left _ mem, rfl⟩))
+        intro noneSeen
+        change d.regions σ eval false = [] at noneSeen
+        rw [noneSeen] at member
+        cases member
+      exact (changed (S.unchanged_unselected laws selected formed cover ret before formal cap root type next
+        tracked seen (no_selected_write ret formal cap root type empty))).elim
     rcases shape with declared | ⟨base, es, keys, rfl, indexed⟩
     · exact S.returned_whole_parameter laws selected formed cover ret before formal cap root type
         next changed declared atEnd stored
     · exact S.returned_indexed_range laws selected formed cover ret before formal cap root type
         next changed indexed atEnd stored
 
+theorem RowStart.stores_of_occupied {α : Type} {body : Body α} {act : ActId}
+    {known : List (String × FormalReads)} {last : Store}
+    {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
+    (S : RowStart known body act st a) (laws : StateLaws σ)
+    (selected : RowsSelected σ st body.row) (formed : info.formedIn st = true)
+    (cover : CoversUnder σ st a v) (ret : CallReturned σ st info v a b params result)
+    (before : AtFormals st v (ValueAt σ body.row alive a.store))
+    (atEnd : ∀ w ∈ callPlaces σ st info v a.store, b.store.get? w.2 = last.get? w.2)
+    (facts : OccupiedSelections σ body.row alive st info v a b last) :
+    ReturnStoreFacts body.row alive st info v a b last := by
+  exact S.stores_with_reads laws selected formed cover ret before atEnd
+    (fun r d h formal tracked cap => Or.inr (facts r d h formal tracked cap))
+
 /-- Specialize the store reduction at the very same call interval,
 including the actual parameter list and the supplied valuation. -/
-theorem calls_of_occupied : EveryRun fun R src s id fn row known used history =>
-    ReturnsWith OccupiedSelections R src s id fn row known used history →
+theorem calls_with_reads : EveryRun fun R src s id fn row known used history =>
+    ReturnsWith SelectionsWithReads R src s id fn row known used history →
     CallsUnderCuts R src s id fn row known used history := by
   intro covered code roots ways refs typed R w permits src env start received h free m prior so s id g hg body fn facts
   refine calls_of_stores covered code roots ways refs typed R w permits src env start received h free m prior
@@ -164,7 +214,22 @@ theorem calls_of_occupied : EveryRun fun R src s id fn row known used history =>
     rw [List.append_nil]
     exact edge
   have S := (begins st state).acts h.laws formed (known_along h hg listed name).2 taken ⟨v, hv⟩
-  exact S.stores_of_occupied h.laws (fn.selected h hg listed name) call cover ret (before v hv cover)
+  exact S.stores_with_reads h.laws (fn.selected h hg listed name) call cover ret (before v hv cover)
     (leaves.2 pre info post st into state v hv cover) occupied
+
+theorem calls_of_occupied : EveryRun fun R src s id fn row known used history =>
+    ReturnsWith OccupiedSelections R src s id fn row known used history →
+    CallsUnderCuts R src s id fn row known used history := by
+  intro covered code roots ways refs typed R w permits src env start received h free m prior so s id g hg body fn facts
+  refine calls_with_reads covered code roots ways refs typed R w permits src env start received h free m prior
+    so s id g hg body fn ?_
+  intro ms p a inputs within trace name q a1 args a2 now past made earlier frame strand
+    store events c atEnd passed suffix ran point reading ends given leaves pre post info st into state taken
+    alive lasts before params result v hv cover ret entry nonempty
+  have occupied := facts ms p a inputs within trace name q a1 args a2 now past made earlier frame strand
+    store events c atEnd passed suffix ran point reading ends given leaves pre post info st into state taken
+    alive lasts before params result v hv cover ret entry nonempty
+  intro r d h formal tracked cap
+  exact Or.inr (occupied r d h formal tracked cap)
 
 end Kernel.ReferentVersions
