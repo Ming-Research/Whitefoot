@@ -60,7 +60,8 @@ private theorem lexical {c : RangeClause} {xs : List String} {name id : String}
       · rename_i actual eq
         obtain ⟨⟨ctx, form⟩, distinct, argsInt⟩ := values actual eq
         rw [eq] at saved
-        unfold NamedFact.instanceAt? at got
+        change (if args.length == actual.binders.length then
+          some (rangeInstance actual [] args) else none) = some out at got
         split at got
         · rename_i count
           cases got
