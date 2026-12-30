@@ -175,3 +175,22 @@ example {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
   exact L.inheritsLedger h flow
 
 end SoloReadSources
+
+namespace SoloReadSources
+open Kernel CallProof
+
+example {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {ss : Nat → StepSource} {j : Nat} {st f es cs next ka kb p q h k l}
+    (a : SoloOffset.Visit c env (ms j) f k p h) (b : SoloOffset.Visit c env (ms j) f l q h)
+    (left : MemberLaunch c env ms (j+1) j st f es cs next a.strand ka)
+    (right : MemberLaunch c env ms (j+1) j st f es cs next b.strand kb)
+    (chosen : ss j = .strand st.id) (first : a.first = ms (j+1)) (second : b.first = ms (j+1))
+    (records : Nat → Ledger) (before : h = records j)
+    (extend : records (j+1) = (records j).step c.code.base.params c.code.base.source
+      (ms j) (ss j) (ms (j+1))) :
+    OffsetsSeen c env a.strand p.fn p.offsets a.first (records (j+1)) a.last a.seen a.ledger ∧
+    OffsetsSeen c env b.strand q.fn q.offsets b.first (records (j+1)) b.last b.seen b.ledger :=
+  ⟨a.recorded_path left chosen first records before extend,
+    b.recorded_path right chosen second records before extend⟩
+
+end SoloReadSources
