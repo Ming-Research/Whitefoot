@@ -388,11 +388,18 @@ private def inspectClose (direct : Bool) : Bool := Id.run do
   let layout := CalleeNames.layoutOf l
   let bare := traceFrom c p.env input
   unless bare.head?.any (sourceEntry p l input) do return false
-  let linked := (traceFrom l.code p.env input).map machineOf
+  let machines := traceFrom l.code p.env input
+  let linked := machines.map machineOf
   if !direct then
     let [((start,parent,creator), (_,_,[result]))] := SuppliedCallConditions.definitionRuns l linked 0
       | return false
     let some d := p.declared l.src "shared_new#0" | return false
+    let window := (machines.dropWhile fun m =>
+      !(m.strand? parent).any fun st => st.frames.head?.any (·.point == .enter 0)).take 3
+    let check := creationReturn l parent
+    unless check creator.act 0 window && !check input.act 0 window &&
+        !check creator.act 1 window && !check creator.act 0 (window.take 2) &&
+        !check creator.act 0 (window.take 1 ++ window.drop 2 ++ window.drop 1) do return false
     unless parent.isEmpty && layout.entry "shared_new#0" == some creator.point &&
         meetsAt p l "shared_new#0" start parent creator &&
         definitionRows l linked parent creator.act "shared_new#0" &&
