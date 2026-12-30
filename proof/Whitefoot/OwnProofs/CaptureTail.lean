@@ -55,6 +55,7 @@ theorem tail_control (stack : d.st.frames = d.f :: rest) (ctl : d.ctl = .tail en
   refine ⟨store, _, strands, ExitOthers.strand_id (st := d.st) d.running.2.2.1, d.running.2.2.2.2.1, rfl, ?_⟩
   change d.st.pending ++ _ ++ _ = _
   rw [d.running.2.2.2.1, List.nil_append]
+  rfl
 
 theorem tail_paths (stack : d.st.frames = d.f :: rest) (ctl : d.ctl = .tail entry args rel)
     (stored : n.store = bindArgs d.store (TailSteps.fresh d) args) (v : Valuation) :

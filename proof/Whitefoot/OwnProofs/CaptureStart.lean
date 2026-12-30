@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.CaptureOther
 import Whitefoot.OwnProofs.CaptureHostNow
 import Whitefoot.OwnProofs.StepSharesBinds
 
