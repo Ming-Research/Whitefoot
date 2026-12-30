@@ -345,6 +345,20 @@ example (apart : CoversApart (fun _ => True) (boundary .filled) point (atIndex 0
     (by decide) trivial trivial rfl ⟨rfl, rfl⟩ ⟨rfl, rfl⟩
     (by simp [PlainSteps]) rfl rfl rfl (by decide)
 
+/-- A change of length from two to three at the disputed index
+contradicts the boundary comparison, without a bound on that index. -/
+example (part : WinPart) (growth : part = .next ∨ part = .free)
+    (windows : RowWindowsApartOn (boundary part) point (atIndex 2) shared act) : False := by
+  have kept := index_kept (xs := []) (ys := []) (rest := []) (x := "x") (y := "y")
+    (v := false) (t := "Slots<u64>") (baseTy := "Slots<u64>") (part := part) (w := w)
+    (n := 2) (m := 3) (head := 0) (cap := 4) (i := .at 100) (a := shared) (b := grown)
+    (self := boundary part) (o := point) (val := atIndex 2) (s := shared) (act := act)
+    ⟨par "x" [.index "i"], List.mem_append_left _ (List.Mem.head _), rfl, rfl⟩
+    ⟨par "y" [.part part], List.mem_append_left _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))), rfl, rfl⟩
+    (by decide) ⟨rfl, rfl⟩ ⟨rfl, rfl⟩ (by simp [PlainSteps]) rfl rfl rfl (by decide)
+    rfl rfl (fun _ => ⟨windows, growth⟩) (by omega)
+  cases kept
+
 example (after : CallWritesApartAfter) (frames : FramesAgree) (reach : ParametersReachStorage)
     (windows : WindowComparisonsAtCalls) : OfEntries CallWriteApartAfter :=
   after frames reach windows
