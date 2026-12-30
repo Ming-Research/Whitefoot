@@ -21,10 +21,10 @@ variable {P : Type} {c : LinkedCode P} {env : Env} {tc : TypeCells Ty}
 
 /-- Linkage after specialization and the linker's renaming of the instance. -/
 def Entry (c : LinkedCode P) (tc : TypeCells Ty) (p : CallPoint P) : Prop :=
-  ∃ (i : Nat) (inputs : Inputs) (fn : Fn Ty RelClause) (d : Definition (CallPoint P)) (name : String),
-    p = .enter i ∧ fn.name = "decision_cell_new" ∧
-    supplyNamed tc inputs fn (.enter i : CallPoint P) (.resume i) = some d ∧
-    c.definitions[i]? = some { d with fn := { d.fn with name } }
+  ∃ (i : Nat) (inputs : Inputs) (selected : Specialization) (d : Definition (CallPoint P)) (name : String),
+    p = .enter i ∧ selected.fn.name = "decision_cell_new" ∧
+    supplyNamed tc inputs selected.fn (.enter i : CallPoint P) (.resume i) = some d ∧
+    c.definitions[i]? = some { d with fn := { d.fn with name }, selected := some selected }
 
 /-- Recover the private creation row from the selected signature and
 the actual instance table, even when several instances share a name stem. -/
@@ -39,7 +39,7 @@ theorem linked {inv : Inventory} {inputs : Inputs} {start : P} {apps : List Appl
   obtain ⟨a, b, orig, ha, hb, supply, rename⟩ := linkedDefinition built found
   cases Option.some.inj (ha.symm.trans index)
   cases Option.some.inj (hb.symm.trans spec)
-  refine ⟨i, inputs, selected.fn, orig, app.id, rfl, op, ?_, found.trans (congrArg some rename)⟩
+  refine ⟨i, inputs, selected, orig, app.id, rfl, op, ?_, found.trans (congrArg some rename)⟩
   unfold Prelude.supply at supply
   split at supply
   · have noWindow : windowRows.find? (fun r => r.op.spelling == "decision_cell_new") = none := by rfl

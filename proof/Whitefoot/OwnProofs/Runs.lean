@@ -566,7 +566,7 @@ def RealizesOn (R : SeqRun C P Ty) (on : Machine P → Prop) (over : Machine P �
   callsTyped R.tc R.prog = true ∧ tailArgsFromParams R.tc R.pr R.prog = true ∧
   rowsCover R.tc R.pr R.prog = true ∧ writesFromRows R.prog = true ∧ refArgsApart R.tc R.pr R.prog = true ∧
   namesFormed R.prog = true ∧ R.nodeOf (Code.entry R.code) = some (0, 0) ∧
-  (EntryRealized R.code R.tc R.prog R.nodeOf ∧ entryReturnsOne R.prog = true) ∧
+  EntryRealized R.code R.tc R.prog R.nodeOf ∧
   (∀ m, on m → R.rowsRealizeAt m) ∧
   ((∀ m, on m → R.creationsWalkAt m) ∧ ∀ m, on m → R.hostValuesFitAt m) ∧
     (∀ m m' src, over m src m' → R.capturesKeptOn m m' src) ∧ LawfulCells R.tc

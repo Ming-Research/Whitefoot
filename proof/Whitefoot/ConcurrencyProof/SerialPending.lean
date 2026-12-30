@@ -226,7 +226,7 @@ end steps
 /-! ## The running member's -/
 
 section running
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop} {L : Nat}
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : CellDomain} {L : Nat}
   {m n m₁ n₁ v₁ : Machine P} {os : List (LevelSite P)} {o : LevelSite P} {x y st t : Strand P}
   {later : List (Strand P)} {k : MemberKey} {q : Pending} {rest : List Pending} {e : List Effect}
 

@@ -103,6 +103,9 @@ structure StaticPremises (w : Witness R) (permits : HostPermits) (src : SourcePr
   entryReads : EntryReadsApart w src start received
   writes : WriteActsListed ((R.symbolic src).transfers (R.derives src)) w.nodeOf.node (R.bodies src)
     (writtenPaths (R.functions src) (R.nodeStates src) w.views)
+  tableOperands : TableOperandsListed ((R.symbolic src).calls (R.derives src))
+  tablePaths : TablePathsListed ((R.symbolic src).calls (R.derives src)) (R.source src).fns w.nodeOf.node
+    (R.functions src) (R.nodeStates src) w.views
   callWrites : CallWritesListed ((R.symbolic src).calls (R.derives src)) w.nodeOf.node
     (contributedPaths (R.functions src) (R.nodeStates src) w.views)
   regions : letI := R.bodyTypes src
@@ -149,6 +152,8 @@ theorem DescribePremises.static (h : DescribePremises w permits src env start re
   typed := h.typed
   entryReads := h.entryReads
   writes := h.writes
+  tableOperands := h.tableOperands
+  tablePaths := h.tablePaths
   callWrites := h.callWrites
   regions := h.regions
   ends := h.ends

@@ -713,7 +713,7 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
     if !f.children.isEmpty then
       .stop (.stuck whyReturnUnjoined)
     else if s.isEmpty && callers.isEmpty then
-      .next (({ m with ended := some (.owned (results.head?.getD .unit)) } : Machine P).emit s
+      .next (({ m with ended := some (results.map Held.owned) } : Machine P).emit s
         [.ended]) (eff ++ [.host, .ending])
     else if received && results.length != dests.length then
       .stop (.stuck whyResults)
@@ -872,7 +872,7 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
     if st.member then .stop (.stuck whyMemberHost)
     else
       let c := m.counts o
-      .next ((({ m with ended := some status } : Machine P).emit s
+      .next ((({ m with ended := some [status] } : Machine P).emit s
         [.hostCall fn args c.hostCalls, .ended]).setCounts o { c with hostCalls := c.hostCalls + 1 })
         (eff ++ [.host, .host, .ending])
 
@@ -1138,7 +1138,7 @@ def terminateStep (env : Env) (m : Machine P) : Option (Machine P) :=
     if k ≤ m.hostDone then
       let e : Event := { strand := [], kind := .hostTermination status, origin := [], byHost := true }
       some (commit { m with
-        ended := some status
+        ended := some [status]
         endedByHost := true
         trace := if m.record then m.trace.push e else m.trace } [.host, .ending])
     else none
@@ -1761,7 +1761,7 @@ def StarvationFree (drivers : Nat) (env : Env) (ms : Nat → Machine P) : Prop :
 /-- How a run of the interpreter ends. -/
 inductive Outcome (P : Type) where
   /-- The execution ended with a status. -/
-  | ended (status : Held) (m : Machine P)
+  | ended (results : List Held) (m : Machine P)
   /-- No strand takes a further step that the inputs allow; `stops` gives the
   stop of each strand that has not completed and takes no step at all. -/
   | stopped (stops : List (StrandId × Stop)) (m : Machine P)

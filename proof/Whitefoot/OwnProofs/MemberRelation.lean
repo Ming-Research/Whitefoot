@@ -267,8 +267,8 @@ symbols. -/
 theorem Ordered.realizes (h : Ordered R sizes last)
     (real : RealizesOn (UpTo R.code R.env last) (Crossed R.code R.env last) R.code R.env R.tc R.pr R.prog R.nodeOf R.val) (kept : ∀ a b src, (S).capturesKeptOn a b src) :
     (S).realizes := by
-  obtain ⟨a, b, c, d, e, f, g, i, k, ⟨entry, _⟩, ⟨start, one⟩, rows, ⟨walks, host⟩, _, lawful⟩ := real
-  exact ⟨a, b, c, d, e, f, g, i, k, entry, ⟨entry_read start, one⟩, fun _ _ _ _ _ running => h.rows_realize rows running,
+  obtain ⟨a, b, c, d, e, f, g, i, k, ⟨entry, _⟩, start, rows, ⟨walks, host⟩, _, lawful⟩ := real
+  exact ⟨a, b, c, d, e, f, g, i, k, entry, entry_read start, fun _ _ _ _ _ running => h.rows_realize rows running,
     ⟨fun v _ => h.creations walks v, fun v _ => h.hostValues host v⟩, fun a b src _ => kept a b src, lawful⟩
 
 /-! ## The premises about rows -/
