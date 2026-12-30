@@ -1,0 +1,22 @@
+      - name: Build both independent modules
+        run: |
+          git restore Fixtures/MemberClauses.lean
+          export WHITEFOOT_CHECK_TIMEOUT=3600
+          perl ../.github/run-check.pl proof-build-unestimated lake build --wfail Fixtures.MemberClauses Fixtures.MemberClauseCases
+      - name: Edit ordinary cases only
+        run: |
+          slow=.lake/build/lib/lean/Fixtures/MemberClauses.olean
+          before=$(stat -c %y "$slow")
+          echo '-- ordinary edit' >> Fixtures/MemberClauseCases.lean
+          perl ../.github/run-check.pl proof-build-unestimated lake build --wfail Fixtures.MemberClauses Fixtures.MemberClauseCases
+          test "$before" = "$(stat -c %y "$slow")"
+      - name: Exercise both diagnostics
+        run: |
+          sed -i 's/a requirement of limit/wrong limit/' Fixtures/MemberClauseCases.lean
+          sed -i 's/a \/ 2_u64/a \/ 3_u64/' Fixtures/MemberClauseChecks.lean
+          for target in Fixtures.MemberClauseCases Fixtures.MemberClauses; do
+            status=0
+            perl ../.github/run-check.pl proof-build-unestimated lake build --wfail "$target" || status=$?
+            echo "$target exited $status"
+            test "$status" -ne 0
+          done
