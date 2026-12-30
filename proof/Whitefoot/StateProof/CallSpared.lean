@@ -228,19 +228,11 @@ theorem formal_spared_call (lawful : LawfulCells tc) (cells : o.tc = tc) {D : Li
     (since : ∀ e ∈ D, ∃ z, Placed self o val s act z e) {ver : String} (hty : S.tyOf ver = some ty) {p : Place}
     (writable : CallWritable tc rt a.store p) {y : String} (ne : y ≠ d.parameter)
     (source : Placed self o val s act y p) : protectedApart S a d ver p (atCall := true) = true := by
-  subst cells
-  obtain ⟨q, entered, under⟩ := source
-  refine protectedApart_call F.held hty F.typed fun y hy ht z hz => ?_
-  obtain ⟨ts, typed, sidesteps, found⟩ := observed_found (val := val) lawful wrote F.sel F.mode F.fit F.comes
-    (P := Sidesteps o.tc val s D q x) (formal_paths F whole below since ne entered) y hy ht z hz
-  rcases spared_or_word sidesteps.1 sidesteps.2.1 under found with spared | word
-  · exact Or.inr spared
-  · rcases writable with address | ⟨c, b, e, addr, elem, rfl⟩
-    · exact Or.inr (Spared.of_apart (word_away sidesteps.1 under address word))
-    · rcases length_spared typed sidesteps under addr elem word with
-        ⟨_, _, _, _, _, _, _, _, lookup, _⟩ | off
-      · exact .inl (by rw [lookup]; rfl)
-      · exact .inr (Spared.of_apart off)
+  refine protectedApart_call F.held hty F.typed fun part member _ z physical => ?_
+  rcases formal_call_observation lawful cells wrote F whole below since writable ne source member physical with
+    spared | ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, lookup, _⟩
+  · exact .inr spared
+  · exact .inl (by rw [lookup]; rfl)
 
 end UnderRow
 end StateProof
