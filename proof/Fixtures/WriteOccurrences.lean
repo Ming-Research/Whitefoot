@@ -82,4 +82,19 @@ example (s : Store) (q : Place) (ty : String) : ¬ PositionTyped cells s q (some
   rintro ⟨_, _, _, _, eq, _⟩
   cases eq
 
+-- The prefix for an earlier covering occurrence includes earlier
+-- accesses in its own turn, even when the disputed turn is the same.
+example {ms : Nat → Machine SourcePt} {j t h n : Nat} {y z : StrandId}
+    {x : ActId} {a b : Access} (writers : CoverWriters ms j t n y a)
+    (hit : CoveringWrite ms j t n y a t h z x b) :
+    CoverWriters ms j t h y b :=
+  writers.restrict hit
+
+example {ms : Nat → Machine SourcePt} {j t h n : Nat} {y z : StrandId}
+    {x : ActId} {a b : Access} (writers : CoverWriters ms j t n y a)
+    (after : j < t) (before : h < n) (made : MadeAt ms t h z x b)
+    (writes : b.writes = true) (covers : b.place.covers a.place = true) :
+    ¬ FreshIn ms j t n y a :=
+  fun fresh => writers.exclude fresh after (.inr ⟨rfl, before⟩) made writes covers
+
 end WriteOccurrences
