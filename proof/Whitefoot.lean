@@ -1196,6 +1196,7 @@ import Whitefoot.CallProof.WriteOccurrences
 import Whitefoot.CallProof.WriteContributions
 import Whitefoot.CallProof.WriteCover
 import Whitefoot.CallProof.WriteCopies
+import Whitefoot.CallProof.WriteVisits
 import Whitefoot.CallProof.WriteTurns
 import Whitefoot.CallProof.WriteSources
 import Whitefoot.CallProof.WriteTransport
