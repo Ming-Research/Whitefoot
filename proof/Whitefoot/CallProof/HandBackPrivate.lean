@@ -148,6 +148,22 @@ theorem selectedSince {ms : Nat → Machine SourcePt} {j t : Nat} {x : ActId}
 
 #print axioms selectedSince
 
+/-- Only a change since installation of this name needs a new
+selection. The retained suffix makes this the last value change. -/
+def ChangedSelection (c : Started SiteCode) (env : Env) (ms : Nat → Machine SourcePt)
+    (t : Nat) (s : StrandId) (x : ActId) (a : Access) : Prop :=
+  ∀ st fr (w : MemberAt) f outside key,
+      RunningFrame c env (ms t) s st fr → fr.act = x →
+      fr.point.caller = some (.member w) → fr.point.phase = memberReturnPhase →
+      c.code.hasMember w = true → c.code.base.source.fn? w.fn = some f →
+      w.bound = boundRefs f w.region outside → key ∈ w.bound →
+      a.place = Place.binding (w.owner x key) key →
+      ∀ j s₀ st₀ g, BeginsAt c env (ms j) s₀ st₀ g (ms (j+1)) x →
+      ∀ v i, j < i → i < t → ∀ src, stepAt c env (ms i) src = some (ms (i+1)) →
+      (ms i).store.root? (.binding x key) ≠ some v →
+      (∀ k, i < k → k ≤ t → (ms k).store.root? (.binding x key) = some v) →
+      ∃ z, v.sel? = some z
+
 /-- Specialize at the actual return turn, using the launch reading for
 that prefix. Only a subsequent change of the returned value requires
 a classification from the producer of that change. -/
@@ -163,17 +179,7 @@ theorem retainedAt {Q T : Type} [DecidableEq T] {J : Judges Q}
     (below : BegunFrom c env ms p A x) (passed : PassedTo c env r ms p A t a.place)
     (ends : ∀ s st fr name, RunningFrame c env (ms t) s st fr →
       r.memberEnd fr.point = some name → c.code.memberEnd fr.point = some name)
-    (classify : ∀ st fr (w : MemberAt) f outside key,
-      RunningFrame c env (ms t) s st fr → fr.act = x →
-      fr.point.caller = some (.member w) → fr.point.phase = memberReturnPhase →
-      c.code.hasMember w = true → c.code.base.source.fn? w.fn = some f →
-      w.bound = boundRefs f w.region outside → key ∈ w.bound →
-      a.place = Place.binding (w.owner x key) key →
-      ∀ j s₀ st₀ g, BeginsAt c env (ms j) s₀ st₀ g (ms (j+1)) x →
-      ∀ v i, j < i → i < t → ∀ src, stepAt c env (ms i) src = some (ms (i+1)) →
-      (ms i).store.root? (.binding x key) ≠ some v →
-      (∀ k, i < k → k ≤ t → (ms k).store.root? (.binding x key) = some v) →
-      ∃ z, v.sel? = some z) :
+    (classify : ChangedSelection c env ms t s x a) :
     (ms (t+1)).store.holdsReference a.place.root = true := by
   have occurrence := back
   obtain ⟨_, _, _, owner, _, _, _, _, _, _, key, _, _, _, _, dest⟩ := occurrence
@@ -202,6 +208,32 @@ theorem retainedAt {Q T : Type} [DecidableEq T] {J : Judges Q}
       (LaunchViews.permittedChoice_viewsAt redirects.permitted (reach.tail step))
       back run lt made below passed dest selected
 
+/-- Apply separation at the earlier write, including an earlier
+access of the same turn. Only the root passes across the covering
+relation. The later access keeps its own evaluation store. -/
+theorem separate {Q T K : Type} [DecidableEq T] {J : Judges Q}
+    {view : LaunchReading SourcePt Q T} {ty : SourceTyping} {prog : Prog T K}
+    {r : Realization T SourcePt} {ms : Nat → Machine SourcePt}
+    {p t n j e u i : Nat} {s : StrandId} {x A : ActId} {a b : Access}
+    {st : Strand SourcePt} {g : Frame SourcePt}
+    (inputs : CalleeRows.Inputs c ty)
+    (places : RowsNameTheirPlaces (P := SourcePt) c env)
+    (redirects : RedirectInputs c env J view)
+    (run : RunTo c env ms p) (refs : ReferencesKept c env prog r ms p)
+    (lt : u < p) (prior : Precedes t n u i) (free : ∀ k, k < t → ¬ Race (ms k).trace)
+    (made : MadeAt ms t n s x a) (layer : ReturnLayer c r env ms j st g t n s x a)
+    (below : BegunFrom c env ms p A x) (passed : PassedTo c env r ms p A t a.place)
+    (ends : ∀ s st fr name, RunningFrame c env (ms t) s st fr →
+      r.memberEnd fr.point = some name → c.code.memberEnd fr.point = some name)
+    (classify : ChangedSelection c env ms t s x a)
+    (first : FirstRuns c env ms j A e) (et : e ≤ t) (covers : a.place.covers b.place = true) :
+    ¬ RefersTo (ms e).store A b.place.root := by
+  have tp : t < p := by unfold Precedes at prior; omega
+  have held := retainedAt inputs places redirects run tp free made layer.1 below passed ends classify
+  rw [(ov_covers_iff.mp covers).1]
+  exact handBack_separate refs tp first et held
+
+#print axioms separate
 #print axioms retainedAt
 #print axioms direct
 #print axioms retained

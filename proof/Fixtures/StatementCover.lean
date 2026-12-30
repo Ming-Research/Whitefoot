@@ -337,9 +337,51 @@ def orderedWrites (c : Started SiteCode) : Nat → Table → Machine SourcePt �
         return (k.index, a.place, check (stands {} m y [] pt), check (fun _ => none))
     return writes ++ (← orderedWrites c n (t.after m post []) post)
 
+/-- Follow the same root strand from installation to the first
+runnable turn of the second call. Only its private input stays fixed. -/
+private def waitingCall (c : Started SiteCode) (second : Frame SourcePt) :
+    Nat → Machine SourcePt → Bool
+  | 0, _ => false
+  | n+1, m => Id.run do
+    let top : ActId := ([], 0)
+    let x := Place.binding top (binderName "x" [0])
+    let y := Place.binding top (binderName "y" [1])
+    let slot := Root.binding second.act ("%arg." ++ binderName "y" [1])
+    unless (m.strand? second.origin).isNone &&
+      m.store.root? slot == some (Held.ref y) &&
+      m.store.root? (.binding second.act (entryName "s")) == none do return false
+    let some post := stepBy c ({} : Env).inOrder m [] | return false
+    let some st := m.strand? [] | return false
+    unless st.pending.isEmpty && (st.mode matches .run) && st.frames.head?.any (·.act == second.act) do
+      return waitingCall c second n post
+    let some callee := (post.strand? []).bind (·.frames.head?) | return false
+    return m.store.get? x == some (u64V 1) && m.store.get? y == some (u64V 0) &&
+      callee.point.fn == "put" && callee.act != second.act &&
+      post.store.root? (.binding callee.act (entryName "s")) == some (Held.ref y)
+
+private def orderedInstallation (c : Started SiteCode) : Nat → Machine SourcePt → Bool
+  | 0, _ => false
+  | n+1, m => Id.run do
+    let some post := stepBy c ({} : Env).inOrder m [] | return false
+    let some st := post.strand? [] | return false
+    let first :: second :: _ := st.frames | return orderedInstallation c n post
+    unless first.point.pos == [2] && second.point.pos == [3] &&
+      first.point.callAct?.isSome && second.point.callAct?.isSome do
+      return orderedInstallation c n post
+    let some a := post.members.lookup first.origin | return false
+    let some b := post.members.lookup second.origin | return false
+    let x := Place.binding ([], 0) (binderName "x" [0])
+    return !a.taken && !b.taken && a.index == 0 && b.index == 1 && a.origin == b.origin &&
+      a.site == b.site && (m.members.lookup first.origin).isNone &&
+      (m.members.lookup second.origin).isNone && first.act != second.act &&
+      post.store.root? (.binding first.act ("%arg." ++ binderName "x" [0])) == some (Held.ref x) &&
+      post.store.get? x == some (u64V 0) && waitingCall c second n post
+
 #eval show IO Unit from do
   let src := mainWith putFn (words ++ ["  put(s: &x, v: 1_u64);", "  put(s: &y, v: 2_u64);"])
   let c : Started SiteCode := ⟨siteCodeOf (codeOf src), {}, EntryStart.formed_empty⟩
+  unless orderedInstallation c fuel (Machine.start c) do
+    throw <| IO.userError "ordered call installation, waiting input or first runnable turn"
   let got := orderedWrites c fuel [] (Machine.start c)
   unless got == some [(0, Place.binding ([], 0) (binderName "x" [0]), true, false),
       (1, Place.binding ([], 0) (binderName "y" [1]), true, false)] do

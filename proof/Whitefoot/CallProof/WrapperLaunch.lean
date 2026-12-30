@@ -17,20 +17,39 @@ variable {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
   {A : ActId} {entries : Launch.Entries SourcePt} {cells : List Cell} {next : SourcePt}
   {k : MemberKey}
 
+/-- Both schedules install the whole batch. An ordered member has
+its own logical origin but waits on the starter's physical stack. -/
+def InstalledAt (c : Started SiteCode) (env : Env) (ms : Nat → Machine SourcePt)
+    (p j : Nat) (st : Strand SourcePt) (g : Frame SourcePt)
+    (entries : Launch.Entries SourcePt) (cells : List Cell) (next : SourcePt)
+    (y : StrandId) (i : Nat) : Prop :=
+  let count := (ms j).counts g.origin
+  AtSite c (ms j) st g entries cells next ∧
+  y = g.origin ++ [count.started + i] ∧
+  ((∃ k : MemberKey, MemberLaunch c env ms p j st g entries cells next y k ∧ k.index = i) ∨
+    (env.overlap g.origin count.sites = false ∧
+      (y, ⟨g.origin, count.sites, i, false⟩) ∈ (ms (j+1)).members ∧
+      ∃ store fs, Launch.Installed (ms j) (ms (j+1)) g.origin false entries [] store ∧
+        st.frames = g :: fs ∧
+        (ms (j+1)).strand? st.id = some { Launch.tick st with
+          frames := Launch.column (Launch.childFrame g.origin) count.started entries ++
+            { g with point := next } :: fs }))
+
 /-- Align the recorded installation with the beginning asked about.
 The two strand lookups also fix the physical strand, even at a nested site. -/
 theorem launchOfWrapper (run : RunTo c env ms p)
     (begins : BeginsAt c env (ms j) z st g (ms (j+1)) A) (jp : j < p)
     (wrapper : ¬ FunctionAt c env ms p A) :
-    ∃ entries cells next y k, ∃ L : MemberLaunch c env ms p j st g entries cells next y k,
-      A = (y, 0) ∧
+    ∃ entries cells next y i entry name home,
+      InstalledAt c env ms p j st g entries cells next y i ∧
+      entries[i]? = some entry ∧ A = (y, 0) ∧
       (∀ key, (ms (j+1)).store.root? (.binding A (entryName key)) = none) ∧
-      ∃ name, (bindArgs {} A (entries[k.index]'L.index).2).root? (.binding A ("%arg." ++ name)) =
-        some (.ref (Place.binding g.act name)) ∧
-        (ms (j+1)).store.root? (.binding A ("%arg." ++ name)) =
-          some (.ref (Place.binding g.act name)) := by
+      (bindArgs {} A entry.2).root? (.binding A ("%arg." ++ name)) =
+        some (.ref (Place.binding home name)) ∧
+      (ms (j+1)).store.root? (.binding A ("%arg." ++ name)) =
+        some (.ref (Place.binding home name)) := by
   unfold FunctionAt at wrapper
-  obtain ⟨i, s, other, f, es, cs, pc, ip, start, site, choice, idx, entry, name,
+  obtain ⟨i, s, other, f, es, cs, pc, ip, start, site, idx, entry, name, home,
     atIndex, actor, bound, installed, empty⟩ := Classical.byContradiction wrapper
   obtain ⟨time, strand, frame⟩ := begins_once run begins jp start ip
   subst i s f
@@ -48,14 +67,73 @@ theorem launchOfWrapper (run : RunTo c env ms p)
   have ready : Launch.Running c env (ms j) st g fs store evs (.overlap es cs pc) :=
     ⟨live, look, active, room, pend, mode, frames, row⟩
   have ok := Launch.reachedValid begins.running.1
+  refine ⟨es, cs, pc, _, idx, _, name, home, ⟨site, rfl, ?_⟩, atIndex, rfl, empty, bound, installed⟩
+  cases choice : env.overlap g.origin ((ms j).counts g.origin).sites
+  · obtain ⟨batch, stack⟩ := Launch.orderedLaunch ok ready choice step
+    exact .inr ⟨choice, (batch.entry idx _ atIndex).1, store, fs, batch, frames, stack⟩
   have left := Launch.takenExact ready choice step
   have child := left.childAt ok (ok.strands _ (List.mem_of_find?_eq_some look)).1 atIndex
   have parent := left.parentAt (List.mem_of_find?_eq_some look) rfl
   have batch := (Launch.takenLaunch ok ready choice step parent rfl).1
   have member := (batch.entry idx _ atIndex).1
   let key : MemberKey := ⟨g.origin, ((ms j).counts g.origin).sites, idx, true⟩
-  refine ⟨es, cs, pc, _, key, ⟨⟨jp, begins, member, rfl⟩, site, choice, rfl, rfl,
-    ⟨_, child⟩, lt, rfl⟩, rfl, empty, name, bound, installed⟩
+  exact .inl ⟨key, ⟨⟨jp, begins, member, rfl⟩, site, choice, rfl, rfl,
+    ⟨_, child⟩, lt, rfl⟩, rfl⟩
+
+/-- A proper descendant can only have been started after the
+ancestor ran a row. Use the first edge out of the ancestor, even
+if several intermediate activations have already returned. -/
+private theorem ancestorRan {t : Nat} {x : ActId} (below : BegunFrom c env ms t A x) :
+    x = A ∨ ∃ q < t, ∃ s u f, RunningFrame c env (ms q) s u f ∧ f.act = A := by
+  induction below with
+  | self => exact .inl rfl
+  | step _ begins early ih =>
+    rcases ih with same | ran
+    · exact .inr ⟨_, early, _, _, _, begins.running, same⟩
+    · exact .inr ran
+
+/-- Direct actors need a running row. For a descendant, the actual
+beginning of the next activation on its chain supplies one. -/
+theorem readyBy {t : Nat} {x : ActId} (run : RunTo c env ms p)
+    (begins : BeginsAt c env (ms j) z st g (ms (j+1)) A) (jp : j < p)
+    (tp : t ≤ p) (below : BegunFrom c env ms p A x)
+    (present : FrameStep.Allocated (ms t) x)
+    (direct : x = A → ∃ q ≤ t, ∃ s u f, RunningFrame c env (ms q) s u f ∧ f.act = A) :
+    ∃ e ≤ t, FirstRuns c env ms j A e := by
+  have occurrence : ∃ q ≤ t, ∃ s u f, RunningFrame c env (ms q) s u f ∧ f.act = A := by
+    rcases ancestorRan (begun_at run tp below present) with same | ⟨q, qt, ran⟩
+    · exact direct same
+    · exact ⟨q, Nat.le_of_lt qt, ran⟩
+  obtain ⟨q, qt, _, _, f, ran, eq⟩ := occurrence
+  have jq := begun_later run begins jp (show BegunFrom c env ms p A f.act from
+    by rw [eq]; exact .self) (Nat.le_trans qt tp) (running_allocated ran)
+  obtain ⟨e, le, first⟩ := first_exists (ms := ms) jq ran eq
+  exact ⟨e, Nat.le_trans le qt, first⟩
+
+/-- Transport only the saved formal slots. An earlier sibling can
+change the caller's other bindings while the member waits. -/
+theorem firstWithoutFormals {T K : Type} {prog : Prog T K} {r : Realization T SourcePt}
+    {e : Nat} (refs : ReferencesKept c env prog r ms p)
+    (begins : BeginsAt c env (ms j) z st g (ms (j+1)) A)
+    (empty : ∀ key, (ms (j+1)).store.root? (.binding A (entryName key)) = none)
+    (first : FirstRuns c env ms j A e) (le : e ≤ p) :
+    (∀ key, (ms e).store.root? (.binding A (entryName key)) = none) ∧
+    (∀ root, ¬ RefersTo (ms e).store A root) ∧
+    ∀ u, FirstRuns c env ms j A u → u = e := by
+  have absent := fun key =>
+    (refs.entries (j+1) e A key first.after le begins.begun first.has).trans (empty key)
+  refine ⟨absent, ?_, ?_⟩
+  · rintro root ⟨key, sel, get, _⟩
+    simp [rootSel, absent] at get
+  intro u other
+  obtain ⟨s, strand, f, active, act⟩ := first.runs
+  obtain ⟨s', strand', f', active', act'⟩ := other.runs
+  exact Nat.le_antisymm
+    (Nat.le_of_not_lt fun lt => other.first e s strand f first.after lt active act)
+    (Nat.le_of_not_lt fun lt => first.first u s' strand' f' other.after lt active' act')
+
+#print axioms readyBy
+#print axioms firstWithoutFormals
 
 /-- Binding another argument can replace a value but never removes a
 slot. This holds even when the input list contains repeated names. -/
