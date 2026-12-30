@@ -1,4 +1,4 @@
-import Fixtures.OwnershipCases
+import Fixtures.ViewsAgree
 import Whitefoot.Attempts
 
 /-!
@@ -57,5 +57,32 @@ private def admitted (target : String) : Bool :=
 
 #eval expectEq "a direct borrow cannot read a field of an earlier take"
   (["j", "s"].map admitted) [true, false]
+
+open ViewsFixture
+
+/- Compare EFF-5 independently of the later-argument judgment. The copied
+   element is in a different array from the target. Only its offset can
+   conflict, and omitting that offset must break the view agreement. -/
+private def comparison (same distinct : Bool) : Bool × Bool × Bool × Bool :=
+  let src := at_ "v" [slot (if same then 100 else 101), .field 0]
+  let b : Body T := {
+    locals := [("v", "Slots<Box<u64>>", .own), ("a", "Slots<u64>", .own)]
+    offsets := (Array.replicate 103 none).push (some (src, .bare)) }
+  let c := ctxAt cells (fun _ q => distinct && q == .ne 100 101) b 0
+  let st : AState T := { live := ["v", "a"], scope := ["v", "a"] }
+  let o : OverlapAt T := ⟨cells, c.proves, resolveIn cells b [], []⟩
+  let arg := Arg.own (bare (at_ "a" [.index "Slots<u64>" 103]))
+  let e := Ev.update (at_ "v" [slot 100]) 1 [arg] []
+  let path := own "a" [.index "zero"]
+  let read := own "v" [.index (if same then "i" else "j"), .field "0"]
+  let copy := CallArg.byValue false (some path) [read] "n"
+  let site : CallSite := { callee := "keep", args := [moveArg (own "v" [.index "i"]), copy] }
+  let callee := bnd [valP "old" "Box<u64>", valP "seen" "u64"] [] ["Box<u64>"]
+  (o.sameOffsets b st arg copy, o.sameOffsets b st arg (copyArg path),
+    accessesApart callee o site, argumentsApart c st e)
+
+#eval expectEq "a by-value selector participates in the call at its argument"
+  [comparison true false, comparison false false, comparison false true]
+  [(true, false, false, false), (true, false, false, false), (true, false, true, true)]
 
 end UpdateOffset

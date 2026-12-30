@@ -1112,7 +1112,7 @@ theorem inner_apart (J : EventJudged c a (.update p f args ws)) (take : targetCo
       simp only [updateValuesApart, take, ↓reduceIte] at all
       have at_ := List.all_eq_true.mp all (.own (.use v sp)) hx
       dsimp only at at_
-      exact Bool.not_eq_true'.mp (List.all_eq_true.mp (List.all_eq_true.mp (List.all_eq_true.mp at_ u hu) l hl) r hr)
+      exact (Bool.not_eq_true' _).mp (List.all_eq_true.mp (List.all_eq_true.mp (List.all_eq_true.mp at_ u hu) l hl) r hr)
 
 /-- The state that judges an argument after the target and the arguments `l`,
 and what it says of the argument's place: no symbol of it is captured from the
@@ -1222,7 +1222,7 @@ theorem Names.source {outer : RPlace Ty} (h : Names kw c a outer sa) :
       · exact .itself .read false (by simp) (valueRead_mem val)
     · intro physical yes
       right
-      refine List.mem_filter.mpr ⟨hq, Bool.not_eq_true'.mpr (Bool.eq_false_iff.mpr fun len => ?_)⟩
+      refine List.mem_filter.mpr ⟨hq, (Bool.not_eq_true' _).mpr (Bool.eq_false_iff.mpr fun len => ?_)⟩
       obtain ⟨r, only⟩ := (captured_resolve (kw := kw) (st := a) (c := c) len).2
       have empty : valueRead kw c a q = [] := by simp [valueRead, lengthOmitted, physical, len]
       rw [empty, List.append_nil] at at_

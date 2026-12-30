@@ -81,7 +81,7 @@ theorem call_at {fn : Nat} {c : Ctx T} {st : AState T} {e : Ev T}
     (h : argumentsAt tc bodies prog states vm fn c st e = true) {g off : Nat} {args : List (Arg T)}
     (hm : e.madeCall c = some (g, args, off)) :
     ∃ f v n o site callee, CallAt tc bodies prog states vm fn c.node st e args off f v n o site callee ∧
-      ∀ i a x, args[i]? = some a → site.args[i]? = some x → o.sameOffsets c.body st a x = true := by
+      ∀ (i : Nat) a x, args[i]? = some a → site.args[i]? = some x → o.sameOffsets c.body st a x = true := by
   unfold argumentsAt at h
   rw [hm] at h
   dsimp only at h
