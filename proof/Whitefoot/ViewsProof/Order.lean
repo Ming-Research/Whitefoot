@@ -266,20 +266,34 @@ theorem judgeLoc_comm (apart : ∀ p q, pr (.apart p q) = pr (.apart q p)) {l m 
       rw [eqb_comm t u, judgeSteps_comm hl.2 hm.2 (plain_distinct hl.1) (plain_distinct hm.1) true,
         separatedBefore_comm apart hl.1 hm.1]
 
-variable {K : Type} [ContractReads K]
+variable {K : Type} [TypeSys T] [ContractReads K]
 
 private theorem swapPairs (a b c d : Bool) : ((a && b) || (c && d)) = ((d && c) || (b && a)) := by
   cases a <;> cases b <;> cases c <;> cases d <;> rfl
+
+omit [TypeSys T] in
+/-- States the opened statements' types separate are separated in either order. -/
+private theorem statesApart_comm (o : OverlapAt T) (p q : RPlace T) : statesApart o p q = statesApart o q p := by
+  unfold statesApart
+  rw [Bool.and_comm (!q.hasDeref) (!p.hasDeref)]
+  cases p.root <;> cases q.root <;> first
+    | rfl
+    | (refine congrArg (_ && ·) (Bool.eq_iff_iff.mpr ?_)
+       simp only [List.any_eq_true, Bool.and_eq_true, bne_iff_ne, ne_eq]
+       exact ⟨fun ⟨names, z, hz, h, w, hw, g, ne⟩ => ⟨Ne.symm names, w, hw, g, z, hz, h, Ne.symm ne⟩,
+         fun ⟨names, z, hz, h, w, hw, g, ne⟩ => ⟨Ne.symm names, w, hw, g, z, hz, h, Ne.symm ne⟩⟩)
 
 /-- A function's row answers whether two places are apart alike in either
 order. -/
 theorem rowApart_comm (self : Boundary T K) (o : OverlapAt T) (p q : RPlace T) :
     rowApart self o p q = rowApart self o q p := by
-  unfold rowApart
+  unfold rowApart coversApart
   dsimp only
   rw [Bool.and_comm (!q.hasDeref) (!p.hasDeref)]
   cases p.root <;> cases q.root <;> first
     | rfl
+    | exact congrArg (_ && ·) (statesApart_comm o p q)
+    | exact statesApart_comm o p q
     | (dsimp only
        rw [neb_comm]
        exact congrArg (fun z => _ && (_ && z)) (swapPairs _ _ _ _))

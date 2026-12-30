@@ -71,9 +71,29 @@ def slotCell (row : TypeRow) : Subscript :=
     reads := ring
     slot := fun h c => if ring then slotOf (some h) (some c) else slotOf none none }
 
-def rowPrimitive : Ty → Bool
+def payloadTypes (inv : Inventory) (t : Ty) : List (List Ty) :=
+  match (rowOf inv t).parts, inv.declOf t, t with
+  | .fieldsOwned, some d, .named id ts cs fs
+  | .payloadFieldsOwned, some d, .named id ts cs fs =>
+    (d.variantsByTag id).map fun v => v.fields.map fun f => f.ty.subst ts cs fs
+  | _, _, _ => []
+
+/-- The types no place selects a part of: the primitives, and an enum its
+declaration gives no variant, which has no value [TYPE-1, GRAM-4]. The second
+is one here since a type with no payload variants reads as a struct in the
+cells, and a struct with no fields has a value. -/
+def rowPrimitive (inv : Inventory) : Ty → Bool
   | .int .. | .float _ | .unit => true
-  | _ => false
+  | t => (rowOf inv t).parts == .payloadFieldsOwned && (payloadTypes inv t).isEmpty
+
+/-- The values of a primitive type [TYPE-1], decided: those `HasType` gives it
+(`scalarOf_iff`, `CellTypes.lean`). -/
+def scalarOf : Ty → Owned → Bool
+  | .int bits signed, v => v.isInt bits signed
+  | .float bits, .float b x =>
+    b == bits && [FloatFmt.f32, FloatFmt.f64].any fun f => f.width == bits && isFloatValue f x
+  | .unit, v => v.isUnit
+  | _, _ => false
 
 def rowHandle (inv : Inventory) (t : Ty) : Bool :=
   (rowOf inv t).release == .handle
@@ -93,7 +113,8 @@ page subscript admits a page selection. -/
 def rowCells (inv : Inventory) (page : Ty → Nat) (lengths : Owned → Option (List Nat))
     (rest : TypeCells Ty) : TypeCells Ty :=
   { rest with
-    primitive := rowPrimitive
+    primitive := rowPrimitive inv
+    scalar := scalarOf
     keySet := fun t => (rowOf inv t).measures.contains .bytesBounded
     handle := rowHandle inv
     word := Ty.u64
@@ -116,13 +137,6 @@ def fieldTypes (inv : Inventory) (t : Ty) : List Ty :=
   | .payloadFieldsOwned, some d, .named _ ts cs fs => d.fields.map fun f => f.ty.subst ts cs fs
   | _, _, _ => []
 
-def payloadTypes (inv : Inventory) (t : Ty) : List (List Ty) :=
-  match (rowOf inv t).parts, inv.declOf t, t with
-  | .fieldsOwned, some d, .named id ts cs fs
-  | .payloadFieldsOwned, some d, .named id ts cs fs =>
-    (d.variantsByTag id).map fun v => v.fields.map fun f => f.ty.subst ts cs fs
-  | _, _, _ => []
-
 /-- The entry type is independent of whether a subscript names a
 byte key of an owned map or an offset in a captured selection. -/
 def slotType (inv : Inventory) (t : Ty) : Option Ty :=
@@ -131,14 +145,34 @@ def slotType (inv : Inventory) (t : Ty) : Option Ty :=
   | .entriesReached, .named _ (v :: _) _ _ => some (Ty.option v)
   | _, _ => elementType inv t
 
-/-- A shared handle's state type: the type argument of a row whose release
-ends a handle and whose parts reach a shared state, `Shared<T>` and
-`SharedRead<T>` [TYPE-12]. A frozen object's value is no state an atomic
-statement reaches, so `Frozen<T>` has none. -/
-def stateType (inv : Inventory) (t : Ty) : Option Ty :=
-  match (rowOf inv t).release, (rowOf inv t).parts, t with
-  | .handle, .stateReached, .named _ (s :: _) _ _ => some s
-  | _, _, _ => none
+/-- The object a handle of the type names, by its kind, with the type of its
+state or value: of the four rows whose release ends a handle, `Shared<T>` and
+`SharedRead<T>` reach a shared state and `Frozen<T>` a frozen value, each of the
+type argument, and a `DecisionCell` is a one-word cell, whose value is a
+`DecisionState` [TYPE-12, SHARE-1, PRE-1]. -/
+def objectType (inv : Inventory) (t : Ty) : Option (ObjKind × Ty) :=
+  match (rowOf inv t).release, (rowOf inv t).parts, (rowOf inv t).shared, t with
+  | .handle, .stateReached, _, .named _ (s :: _) _ _ => some (.shared, s)
+  | .handle, .valueReached, _, .named _ (s :: _) _ _ => some (.frozen, s)
+  | .handle, .noStep, .oneWordCell, _ => some (.word, Ty.prelude "DecisionState" [])
+  | _, _, _, _ => none
+
+/-- The const argument that a type's `len` or `cap` equals in every state,
+where its Measures cell gives a constant one: `Array<T, N>`, `Slots<T, N>` and
+`Ring<T, N>` [TYPE-12]. -/
+def constantSize (inv : Inventory) (t : Ty) : Option Nat :=
+  if (rowOf inv t).measures.any fun c => c == .lenConstant || c == .capConstant then
+    match t with
+    | .named _ _ [.lit n] _ => some n
+    | _ => none
+  else none
+
+/-- The types that have no value of their own: the run a reference to elements
+names, and an enum its declaration gives no variant [TYPE-12]. -/
+def rowNoValue (inv : Inventory) (t : Ty) : Bool :=
+  match t with
+  | .run .. => true
+  | _ => (rowOf inv t).parts == .payloadFieldsOwned && (payloadTypes inv t).isEmpty
 
 /-- Whether a type is a read-only handle, a `SharedRead<T>` [SHARE-1]. -/
 def readOnlyHandle : Ty → Bool
@@ -163,16 +197,23 @@ def actualCells (inv : Inventory) (lengths : Owned → Option (List Nat)) : Type
     variants := payloadTypes inv
     elem := slotType inv
     canHoldElements := fun t => !hasZeroElementCapacity inv t
+    cell := isCell inv
     keyed := fun t => (rowOf inv t).parts == .entriesOwned
     keySet := fun t => (rowOf inv t).measures.contains .bytesBounded
     entryView := fun t => if (rowOf inv t).parts == .entriesReached then slotType inv t else none
     window := fun t => rowWindow (rowOf inv t)
     handle := rowHandle inv
-    state := stateType inv
+    object := objectType inv
     readOnly := readOnlyHandle
-    primitive := rowPrimitive
+    run := fun t => match t with
+      | .run .. => true
+      | _ => false
+    primitive := rowPrimitive inv
+    scalar := scalarOf
     releaseAction := releaseAction inv []
     word := Ty.u64
+    size := constantSize inv
+    noValue := rowNoValue inv
     subscript := fun t => slotCell (rowOf inv t)
     rangeKind := rowRange inv
     pageSize := fun t => if (rowOf inv t).subscript.contains .page then pageFor inv t else 0
@@ -206,11 +247,11 @@ def ReadsBack (op : SegmentOps) : Prop :=
         descriptor st q = some (ns.length, 0, ns.sum) ∧
         ∀ val : Valuation,
           selStep tc val st (.one q) (.segAll t) =
-            some (.elems q (slotPlaces (tc.subscript t) q 0 ns.sum (offsets 0 ns.sum))) ∧
+            some (.elems q.run (slotPlaces (tc.subscript t) q 0 ns.sum (offsets 0 ns.sum))) ∧
           (∀ i n, ns[val i]? = some n →
             let a := (ns.take (val i)).sum
             selStep tc val st (.one q) (.segment t i) =
-              some (.elems q (slotPlaces (tc.subscript t) q 0 ns.sum (offsets a (a + n))))) ∧
+              some (.elems q.run (slotPlaces (tc.subscript t) q 0 ns.sum (offsets a (a + n))))) ∧
           ∀ act b, concretize tc val st act b = some (.one q) →
             lenOf tc val st act b = some ns.length ∧
             lenOf tc val st act (b.extend [.segAll t]) = some ns.sum ∧

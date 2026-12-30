@@ -1,6 +1,6 @@
 # Whitefoot
 
-> **`main` 正在换成重新设计的规范。** 重新设计直接在 `main` 上进行。换规范之前的 `main`（规范 v0.176）是 git 标签 `pre-spec-redesign`，`main` 可以重置到这个标签。下文描述的是该标签处的语言。
+> **从[规范 v1.0](spec/log.md) 起，编译器使用新检查器。** Whitefoot 仍是一门研究性质的语言，以后的版本可能改变哪些程序能通过检查。标签 `pre-spec-redesign` 保留了 v0.176 和当时的编译器。
 
 本文译自 [README.md](README.md)，如有出入，以英文版为准。文中链接的文档均为英文。
 
@@ -10,7 +10,7 @@ Whitefoot 是一门研究性质的系统编程语言，围绕三个特性设计�
 - **快。** 安全来自编译期检查的证明，而不是运行时的检查；同样的证明让编译器可以去掉边界检查和溢出检查、告诉 LLVM 哪些引用互不别名（alias），并把互相独立的代码并行执行。
 - **小。** 函数、结构体、枚举和显式泛型，接近 C。没有生命周期（lifetime），没有方法，没有 trait，没有异常。
 
-大多数证明由编译器自己找到。它用的是一套固定的过程，而不是 SMT 求解器（SMT solver），也就是 SPARK、Dafny 和 Verus 等工具背后的自动定理证明器。判定过程中没有超时，也没有工作量上限，所以两台机器对一个程序是否被接受永远不会给出不同的结论（[ENT-1](spec/kernel-spec.md#15-obligation-discharge-deterministic-facts-invariants-and-local-certificates-normative)）。剩下的部分由你写成循环不变式（loop invariant），偶尔再写一小段证明步骤，由编译器来检查。
+大多数证明由编译器自己找到。它用的是一套固定的过程，而不是 SMT 求解器（SMT solver），也就是 SPARK、Dafny 和 Verus 等工具背后的自动定理证明器。判定过程中没有超时，也没有工作量上限，所以两台机器对一个程序是否被接受永远不会给出不同的结论（[DER-1](spec/kernel-spec.md#the-one-derivation)）。剩下的部分由你写成循环不变式（loop invariant），偶尔再写一小段证明步骤，由编译器来检查。
 
 ## 安全：没有未定义行为，没有 panic，没有会失败的检查
 
@@ -28,7 +28,7 @@ Whitefoot 是一门研究性质的系统编程语言，围绕三个特性设计�
 - 耗尽栈空间。这时程序以固定的记录 `{"resource":"stack"}` 停止，每次运行都一样；`--stack-ledger` 会报告每个函数的栈帧，以及每个递归环能容纳多少层；
 - 耗尽堆内存。分配器会停止程序；在开启了 overcommit 的 Linux 上，内核的 OOM killer 可能会先动手；
 - 陷入死循环，或者算出错误的结果。契约（contract）描述的是写下来的东西，而不是本来想要的东西；
-- 被错误地编译。可信基包括 Whitefoot 编译器及其检查器、LLVM 和 clang、运行时和分配器、作为可信定义链接进来的 C 函数、libc 以及操作系统（[SCOPE-3](spec/kernel-spec.md#1-scope-and-conformance)）。
+- 被错误地编译。可信基包括 Whitefoot 编译器及其检查器、LLVM 和 clang、运行时和分配器、作为可信定义链接进来的 C 函数、libc 以及操作系统（[SCOPE-3](spec/kernel-spec.md#1-scope-trusted-base-and-safety-statement)）。
 
 [安全说法](docs/safety-claims.md)把上面的每一条说法，连同它依据的规范规则和检验它的一致性用例逐条列出，引用规范原文说明哪些不在保证之内，并给出可信基的规模。
 
@@ -40,7 +40,7 @@ Whitefoot 是一门研究性质的系统编程语言，围绕三个特性设计�
 
 目前：
 
-- **堆是可选的。** 以 `program no_heap;` 开头的程序，或者模块程序中用 `no_heap` 声明的入口（entry），都不能分配内存：在该程序或入口所运行的代码中，编译器会拒绝所有堆类型和所有会分配内存的调用（[STOR-8](spec/kernel-spec.md#6-storage)）。
+- **堆是可选的。** 以 `program no_heap;` 开头的程序，或者模块程序中用 `no_heap` 声明的入口（entry），都不能分配内存：在该程序或入口所运行的代码中，编译器会拒绝所有堆类型和所有会分配内存的调用（[PROG-5、MOD-17](spec/kernel-spec.md#5-modules-packages-and-programs)）。
 - **必须释放的资源是线性的。** 线性值（linear value）不能被复制，编译器也从不自行丢弃它：程序必须把它传下去，或者交给一个会消耗它的函数。标准库里的文件、目录、监听器以及连接的收发两端都是线性的，所以每一个都恰好被关闭一次，由 `close_read` 这样的显式调用完成；可能丢失其中任何一个的代码都会被拒绝。
 - **栈的使用会被报告，尾调用不会让栈增长。** 栈耗尽时，程序以上文那条固定记录停止；`--stack-ledger` 报告每个函数的栈帧；标注了 `musttail` 的自调用会直接跳转，不会让栈增长。
 
@@ -135,13 +135,13 @@ C 程序员一眼就能读懂其中大部分。不同之处在于，Whitefoot �
 - `reads(input), writes(cursor)`：函数可以读和写什么，也就是它的效应（effects），写在签名里。没有 `&mut`：只有效应中写明了，函数才能通过引用写入；
 - `cursor^` 和 `set`：每一次通过引用读取，以及每一次赋值；
 - `1_u64` 和 `value: byte`：每个数字的类型，以及传给函数或构造器的每个参数的名字；
-- 每个表达式只做一步运算，较长的计算每一步用一个 `let`，所以没有运算符优先级（[GRAM-6](spec/kernel-spec.md#3-grammar)）。
+- 每个表达式只做一步运算，较长的计算每一步用一个 `let`，所以没有运算符优先级（[GRAM-6](spec/kernel-spec.md#4-grammar-and-the-construct-table)）。
 
 写出来的代码比同样的 C 代码长，而每种构造只有一种写法。
 
-没有生命周期。引用可以绑定到局部变量，也可以作为参数传给调用，但永远不会被存进结构体或被返回（[REF-3](spec/kernel-spec.md#5-ownership-and-references)），所以它不可能比它指向的东西活得更久。这就是为什么 `Cursor` 保存的是位置而不是缓冲区，也是为什么查找某样东西的函数返回的是下标而不是引用。按这种方式写的 Rust 代码同样不需要生命周期标注。Rust 也允许游标持有它的缓冲区，即 `struct Cursor<'a> { input: &'a [u8], position: usize }`，这时每个包含这种游标的结构体也都需要生命周期标注。Whitefoot 只有第一种方式，所以没有生命周期需要学习。代价是函数不能返回指向其输入内部的引用：词法分析器（tokenizer）返回的是各个 token 的位置，而不是借用的切片，由调用方来构造引用。
+没有生命周期。引用可以绑定到局部变量，也可以作为参数传给调用，但永远不会被存进结构体或被返回（[REF-3](spec/kernel-spec.md#references)），所以它不可能比它指向的东西活得更久。这就是为什么 `Cursor` 保存的是位置而不是缓冲区，也是为什么查找某样东西的函数返回的是下标而不是引用。按这种方式写的 Rust 代码同样不需要生命周期标注。Rust 也允许游标持有它的缓冲区，即 `struct Cursor<'a> { input: &'a [u8], position: usize }`，这时每个包含这种游标的结构体也都需要生命周期标注。Whitefoot 只有第一种方式，所以没有生命周期需要学习。代价是函数不能返回指向其输入内部的引用：词法分析器（tokenizer）返回的是各个 token 的位置，而不是借用的切片，由调用方来构造引用。
 
-泛型是显式的：泛型函数在每次调用时都接收类型参数，比如 `array_filled::<u8, 4>(value: 0_u8)`，并且针对每一组参数各编译一次（[FN-2](spec/kernel-spec.md#8-functions-generics-contracts)）。
+泛型是显式的：泛型函数在每次调用时都接收类型参数，比如 `array_filled::<u8, 4>(value: 0_u8)`，并且针对每一组参数各编译一次（[FN-2](spec/kernel-spec.md#generics)）。
 
 语言中没有：
 
@@ -197,6 +197,7 @@ C 程序员一眼就能读懂其中大部分。不同之处在于，Whitefoot �
 11. 不用 async 的 I/O——普通的调用，以及它们何时可以重叠。
 12. 一个布局引擎——第一个大型程序。
 13. 这个项目如何借助 agent 构建。
+14. [Whitefoot 为什么拒绝结果已能判定的条件判断](docs/articles/redundant-conditions.md)。
 
 其余文章正在撰写中；文章发表后，对应的标题会变成链接。
 
@@ -217,12 +218,12 @@ compiler/target/release/whitefootc tests/conformance/cases/op4-neg-index-undisch
 构建编译器大约需要一分钟，编译这个 grep 大约需要四秒。最后一条命令展示了一次拒绝：位置、引用的规则及其类别、标出问题的源代码行，以及每个载荷字段，都带有固定的标签。
 
 ```text
-tests/conformance/cases/op4-neg-index-undischarged.wf:6:12: error[OP-4]: UndischargedBoundsObligation
+tests/conformance/cases/op4-neg-index-undischarged.wf:6:12: error[OP-4]: UnprovedObligation
   source:   return b^[i];
   marker:            ^^^
-  residual: i < b^.len
+  obligation: i < b^.len
   disposition: Unproved
-  mechanical_fix: add `requires i < b^.len;` to the `contract` of `get`, which each caller then establishes; or guard the access with `if i < b^.len` where skipping it is the intended behavior, adding to the effect row any read that condition makes which the row does not yet declare
+  mechanical_fix: add `requires i < b^.len;` to the function, so that each caller establishes it; or guard `b^[i]` with `if i < b^.len { ... }`, so that it is reached only where `i < b^.len` holds
 ```
 
 其他选项：

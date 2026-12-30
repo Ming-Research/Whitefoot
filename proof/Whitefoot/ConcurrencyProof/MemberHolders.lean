@@ -52,7 +52,7 @@ theorem holder (reach : Reaches c env (Machine.start c) u) (counted : HandlesCou
     | some v =>
       have has : o ∈ v.handleList := by simpa [res] using has
       simp [Machine.heldAt, later, look, res, has]
-  · have none : (if u.endedByHost then 0 else (u.ended.toList.flatMap Held.handleList).count o) = 0 := by
+  · have none : (if u.endedByHost then 0 else (returnedHandles u.ended).count o) = 0 := by
       simp [runs]
     rw [none] at pos
     have rest : 0 < (u.strands.filter fun st => st.holding.contains o || st.mode.begun o).length := by omega
@@ -136,19 +136,20 @@ theorem heldShared (rows : ∀ v : Machine P, Reaches c env (Machine.start c) v 
   have begun {v : Machine P} (reach : Reaches c env (Machine.start c) v) {x : Strand P} (mem : x ∈ v.strands)
       {o : ObjId} (h : x.mode.begun o = true) : OfShared v o := by
     cases mode : x.mode with
-    | atomic i h' seen next =>
-      have eq : i = o := by simpa [mode, Mode.begun] using h
-      subst eq
+    | atomic t h' seen next =>
+      have named : o ∈ h'.held t := by
+        rw [mode] at h
+        exact List.contains_iff_mem.mp h
       obtain ⟨_, m₀, m₁, x₀, f, callers, store, evs, on, look, ran, _⟩ :=
         StepHistory.beganAt reach _ _ _ _ _ _
         (strand?_of_nodup (strandIds_nodup reach) mem) mode
       have id : x₀.id = x.id := StepWalk.found_id look
       have row := (rows v reach).1 m₀ x₀ _ _ _ _ _ (by rw [id]; exact ⟨on.before, m₁, on.step, on.after⟩)
         (List.mem_of_find?_eq_some look) ran.mode ran.owes ran.frames ran.row
-      have root : m₀.liveRoot i (.state i) = true := row.2.2.2.1.2
+      have root : m₀.liveRoot o (.state o) = true := (row.2.2.2.1 o named).2
       refine sharedAlong on.before (.step _ _ _ _ on.step on.after) ?_
       unfold Machine.liveRoot at root
-      cases found : m₀.obj? i with
+      cases found : m₀.obj? o with
       | none => simp [found] at root
       | some ob =>
         refine ⟨ob, found, ?_⟩
@@ -210,7 +211,7 @@ theorem joined (state : Lineage.State c env u u) (reach : Reaches c env (Machine
     (step : stepAt c env u src = some n) (he : e ∈ stepEvents u n) (kind : e.kind = .join w) :
     ∃ x, u.strand? src.concerns = some x ∧ x.pending = [] ∧ x.mode.joins w = true ∧
       Child u (u.originOf src.concerns) w := by
-  obtain ⟨j, low, hj⟩ := index he
+  obtain ⟨j, low, hj⟩ := HandleOrder.step_index he
   rcases StepUses.sources reach step with ⟨s, x, rfl, look, path⟩ | ⟨hs, _, es, tr, each⟩
   · obtain ⟨before, here, _⟩ := StepUses.eventAt path low hj
     have from' := here.src

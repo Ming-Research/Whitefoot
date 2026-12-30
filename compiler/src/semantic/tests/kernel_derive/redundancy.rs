@@ -159,7 +159,7 @@ fn judge_form(kept: &KeptForm, instance: Instance, judged: &mut Judged) -> Resul
             if proved && answered.is_some_and(|answer| answer.contradictory == Some(true)) {
                 judged.contradictory_successes.push(format!("{name}: {}", proof.name));
             }
-            if proof.uses.is_empty() {
+            if context.contracts.certificate(kept.function.id, &proof.node_path).is_none() {
                 if !proved {
                     judged.unproved.push(format!("{name}: {}", proof.name));
                 }
@@ -171,7 +171,7 @@ fn judge_form(kept: &KeptForm, instance: Instance, judged: &mut Judged) -> Resul
             };
             let judgment = redundancy::certificate(&proof.node_path, &certified.verdict);
             // A redundant certificate's target is derived without it.
-            if !matches!(certified.verdict, Ok(Certificate::Holds)) && !matches!(judgment, Posed::Judged(Some(_))) {
+            if !matches!(certified.verdict, Certificate::Holds) && !matches!(judgment, Posed::Judged(Some(_))) {
                 judged.unproved.push(format!("{name}: {}", proof.name));
             }
             if instance == Instance::Concrete {
@@ -188,7 +188,7 @@ fn judge_form(kept: &KeptForm, instance: Instance, judged: &mut Judged) -> Resul
     Ok(())
 }
 
-/// The new checker's judgment of the unit `items` and a `main`.
+/// The checker's judgment of the unit `items` and a `main`.
 fn judged(items: &str) -> Judged {
     let source = format!("{items}{MAIN}");
     let judged = judge_unit(|| with_semantics(source.as_bytes(), |_| ())).expect("the states form");
@@ -269,32 +269,30 @@ fn a_contradictory_state_admits_its_condition() {
     assert_eq!(found.admitted, 1, "{found:?}");
 }
 
-/// [DER-3, STATE-2] a combination of flags a requirement states decides the
-/// condition whose edge publishes that relation. A flag states that it holds
-/// the true variant and `bnot(p)` that relation's negation, so
-/// `bnot(p is True)` in a contract is what `bnot(p)` states in a body. The
-/// front end has no `is` yet, and the active rules' bare flag states it.
+/// [DER-3, STATE-2] a combination of flags a requirement states decides the condition whose edge
+/// publishes that relation. A flag states that it holds the true variant and `bnot(p)` that
+/// relation's negation, so `bnot(p is True)` in a contract is what `bnot(p)` states in a body.
 #[test]
 fn a_combination_of_flags_a_requirement_states_decides_its_condition() {
     let probe = |defines: &str, stated: &str, before: &str, test: &str| {
         format!("fn probe(p: Bool, q: Bool, x: u64) -> r: u64 pure contract {{\n{defines}  requires {stated};\n}} {{\n{before}  let y = x;\n  if {test} {{\n    set y = 1_u64;\n  }}\n  return y;\n}}\n")
     };
-    let either = "  define either = bor(p, q);\n";
-    let both = "  define both = band(p, q);\n";
-    let one = "  define one = bxor(p, q);\n";
-    let negated = "  define not_p = bnot(p);\n";
+    let either = "  define either = bor(p is True, q is True);\n";
+    let both = "  define both = band(p is True, q is True);\n";
+    let one = "  define one = bxor(p is True, q is True);\n";
+    let negated = "  define not_p = bnot(p is True);\n";
     let low = "  define low = x < 2_u64;\n";
     let off = "  let off = bnot(p);\n";
     let wrong = [
-        ("a flag", probe("", "p", "", "p"), Some(true)),
-        ("a negated flag", probe("", "bnot(p)", "", "p"), Some(false)),
+        ("a flag", probe("", "p is True", "", "p"), Some(true)),
+        ("a negated flag", probe("", "p is False", "", "p"), Some(false)),
         ("a disjunction", probe(either, "either", "", "bor(p, q)"), Some(true)),
         ("a negated disjunction", probe(either, "bnot(either)", "", "bor(p, q)"), Some(false)),
         ("a negated conjunction", probe(both, "bnot(both)", "", "band(p, q)"), Some(false)),
-        ("a disjunction of a negated flag", probe(negated, "bor(not_p, q)", off, "bor(off, q)"), Some(true)),
+        ("a disjunction of a negated flag", probe(negated, "bor(not_p, q is True)", off, "bor(off, q)"), Some(true)),
         ("an exclusive disjunction", probe(one, "one", "", "bxor(p, q)"), Some(true)),
         ("a negated exclusive disjunction", probe(one, "bnot(one)", "", "bxor(p, q)"), Some(false)),
-        ("a disjunction of others", probe(low, "bor(p, low)", "", "bor(p, q)"), None),
+        ("a disjunction of others", probe(low, "bor(p is True, low)", "", "bor(p, q)"), None),
     ]
     .into_iter()
     .filter_map(|(name, items, expected)| {
@@ -310,7 +308,7 @@ fn a_combination_of_flags_a_requirement_states_decides_its_condition() {
 
 /// [DER-3, STATE-2] a fact about a computed flag alone states the relation the
 /// flag states, or its negation. The active front end forms no such fact: an
-/// invariant compares, and FN-9 refuses a postcondition over a `Bool`. So the
+/// invariant compares, and REL-3 refuses a postcondition over a `Bool`. So the
 /// fact is added by hand at the second condition, over the flag the first
 /// tests.
 #[test]
@@ -437,23 +435,22 @@ fn a_certificate_is_redundant_where_its_basis_decides_the_target() {
     assert_eq!(kept.admitted, 1, "{kept:?}");
 }
 
-/// [PRF-1] a certificate's redundancy is read from the certificate check in
-/// PRF-1's order: a certificate the check rejects at a step's formation,
-/// before its redundancy, is not judged redundant though its basis decides
-/// the target; so is one with a step the draft retires; one rejected after
-/// its redundancy, at a repeated step, is admitted by it.
+/// [PRF-1] a certificate's redundancy is read from the certificate check in PRF-1's order: a
+/// certificate the check rejects at a step's formation, before its redundancy, is not judged
+/// redundant though its basis decides the target;
+/// one rejected after its redundancy, at a repeated step, is admitted by it.
 #[test]
 fn a_certificate_s_redundancy_is_read_in_prf1_order() {
     use crate::semantic::kernel::certificate::rejection::{Condition, Prf1, Rejection};
     let node = NodePath { components: vec![0] };
     let rejected = |condition: Condition| {
-        Ok(Certificate::Rejected(Rejection::Prf1(Prf1 {
+        Certificate::Rejected(Rejection::Prf1(Prf1 {
             node: node.clone(),
             step: None,
             condition,
             derivation: None,
             repair: Vec::new(),
-        })))
+        }))
     };
     let judgment = |verdict| match redundancy::certificate(&node, &verdict) {
         Posed::Judged(found) => Ok(found.map(|found| found.rule)),
@@ -467,19 +464,12 @@ fn a_certificate_s_redundancy_is_read_in_prf1_order() {
     );
     assert_eq!(judgment(rejected(Condition::Repeated { earlier: "(j < n)".to_owned() })), Ok(None));
     assert_eq!(judgment(rejected(Condition::Count { steps: 4097 })), Ok(None));
-    assert_eq!(judgment(Ok(Certificate::Holds)), Ok(None));
-    let stopped = |stage| Ok(Certificate::Unsupported { stage, why: "a gap".to_owned() });
+    assert_eq!(judgment(Certificate::Holds), Ok(None));
+    let stopped = |stage| Certificate::Unsupported { stage, why: "a gap".to_owned() };
     assert_eq!(judgment(stopped(Stage::Formation)), Err(NotPosed::Unsupported));
     for later in [Stage::Repetition, Stage::Derivation, Stage::Target] {
         assert_eq!(judgment(stopped(later)), Ok(None), "{later:?}");
     }
-    // A decimal multiplicity is a spelling the draft retires, so the
-    // certificate is not posed, where the basis would decide its target.
-    let retired = judged(
-        "fn retain(value: u64, limit: u64) -> result: unit pure contract {\n  requires value <= limit;\n} {\n  invariant upper_bound: value <= limit {\n    use 2 times (value <= limit);\n  }\n  return unit;\n}\n",
-    );
-    assert!(retired.redundant.is_empty(), "{retired:?}");
-    assert_eq!(retired.not_posed, vec![("retain".to_owned(), NotPosed::RetiredStep)]);
 }
 
 /// [EFF-1, EFF-2] an effect-row entry the structural checker judged

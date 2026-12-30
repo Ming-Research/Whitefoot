@@ -6,7 +6,7 @@ import Whitefoot.OwnProofs.StackOrder
 
 Two frames of a strand that have one activation are one frame
 (`StackOrdered` of every strand of a reached machine), and a frame of one
-strand has the strand's identity in its activation (`FramesOwn`), so two
+strand has an activation of that strand (`FramesOwn`), so two
 frames of a reached machine with one activation are one frame of one strand.
 A root of a binding of a frame's activation is therefore the binding of that
 frame alone, whichever strand's step names it.
@@ -15,7 +15,7 @@ frame alone, whichever strand's step names it.
 namespace Kernel
 namespace ExitActs
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P}
 
 /-- A frame older than another in a strand's stack has another activation. -/
 theorem older_ne {store : Store} {younger older : List (Frame P)} {f g : Frame P}
@@ -44,7 +44,7 @@ theorem frames_eq {store : Store} {frames : List (Frame P)} (h : StackOrdered st
 
 /-- Two frames of a reached machine's strands with one activation are one
 frame of one strand. -/
-theorem frames_unique {K : Machine P → Prop} (reach : R.ReachedWith K m) {y z : Strand P} (hy : y ∈ m.strands)
+theorem frames_unique {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m) {y z : Strand P} (hy : y ∈ m.strands)
     (hz : z ∈ m.strands) {g k : Frame P} (hg : g ∈ y.frames) (hk : k ∈ z.frames)
     (same : g.act = k.act) : y = z ∧ g = k := by
   have both := reached_inv1 reach.1 reach.2.2.1
@@ -61,7 +61,7 @@ theorem frames_unique {K : Machine P → Prop} (reach : R.ReachedWith K m) {y z 
     rw [e] at h1
     exact Option.some.inj (h1.symm.trans h2)
   subst yz
-  exact ⟨rfl, frames_eq ((waitingStackOrder C P Ty R m reach).1 y hy) hg hk same⟩
+  exact ⟨rfl, frames_eq (StackOrder.atStrand reach hy) hg hk same⟩
 
 end ExitActs
 end Kernel

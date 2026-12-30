@@ -74,13 +74,13 @@ def EndsOnlyByItsSource : Prop :=
     src = .terminate ∨
     ∃ s callers ctl, src = .strand s ∧ EndsRowWith c m s callers ctl ∧
       ((s = [] ∧ callers = [] ∧ ∃ results, ctl = .ret results) ∨
-        ∃ fn args status, ctl = .endExecution fn args status)
+        ∃ fn args status dest, ctl = .endExecution fn args status dest)
 
 /-- What only the end of an execution and the launch of an overlap site
 change: the end's status, the record of launches, the sites' members and how
 many sites each origin reached. -/
 def Machine.kept (m : Machine P) :
-    Option Held × List ((StrandId × Nat) × P) × List (StrandId × MemberKey) × (StrandId → Nat) :=
+    Option (List Held) × List ((StrandId × Nat) × P) × List (StrandId × MemberKey) × (StrandId → Nat) :=
   (m.ended, m.launches, m.members, fun o => (m.counts o).sites)
 
 theorem Machine.ended_of_kept {m n : Machine P} (h : n.kept = m.kept) : n.ended = m.ended := congrArg Prod.fst h
@@ -260,6 +260,11 @@ theorem beginStatement_kept {m m' : Machine P} {s : StrandId} {o : ObjId}
     · cases h
   · cases h
 
+theorem beginStatements_kept {m m' : Machine P} {s : StrandId} {os : List ObjId}
+    (h : beginStatements m s os = .ok m') : m'.kept = m.kept :=
+  beginStatements_keeps (R := fun n => n.kept = m.kept)
+    (fun _ kept one => (beginStatement_kept one).trans kept) rfl h
+
 theorem completeStatement_kept {s : StrandId} :
     ∀ {os : List ObjId} {m m' : Machine P} {ps : List Pending},
       completeStatement m s os = .ok (m', ps) → m'.kept = m.kept
@@ -327,8 +332,7 @@ theorem inOrderMembers_begins {origin : StrandId} {site : Nat} :
       ?_ ⟨rfl, rfl⟩ (inOrderMembers_begins rest _ (k + 1))
     (rw [setCounts_kept]) <;> kept_close
 
-theorem reduceCell_kept {m m' : Machine P} {s : StrandId} {r : StrandReach} {acts : List ActId} {i : Nat}
-    {cl : Cell} (h : reduceCell m s r acts i cl = .ok m') : m'.kept = m.kept := by
+theorem reduceCell_kept {m m' : Machine P} {s : StrandId} {r : StrandReach} {acts : List ActId} {cl : CellPart} (h : reduceCell m s r acts cl = .ok m') : m'.kept = m.kept := by
   simp only [reduceCell] at h
   split at h
   · split at h
@@ -341,16 +345,10 @@ theorem reduceCell_kept {m m' : Machine P} {s : StrandId} {r : StrandReach} {act
     · cases h
       (rw [emit_kept]) <;> kept_close
 
-theorem reduceCells_kept {s : StrandId} {r : StrandReach} {acts : List ActId} :
-    ∀ {cs : List Cell} {m m' : Machine P} {i : Nat},
-      reduceCells m s r acts i cs = .ok m' → m'.kept = m.kept
-  | [], m, m', i, h => by cases h; rfl
-  | cl :: cs, m, m', i, h => by
-    simp only [reduceCells] at h
-    split at h
-    · rename_i n hn
-      (rw [reduceCells_kept h, reduceCell_kept hn]) <;> kept_close
-    · cases h
+theorem reduceCells_kept {s : StrandId} {r : StrandReach} {acts : List ActId} {cs : List Cell}
+    {m m' : Machine P} {i : Nat} (h : reduceCells m s r acts i cs = .ok m') : m'.kept = m.kept :=
+  reduceCells_keeps (R := fun n => n.kept = m.kept) h (fun ks _ => emit_kept m s ks)
+    (fun _ _ _ _ g first => (reduceCell_kept first).trans g)
 
 theorem joinResults_kept {s : StrandId} {r : StrandReach} :
     ∀ {is : List StrandId} {m m' : Machine P}, joinResults m s r is = .ok m' → m'.kept = m.kept
@@ -374,7 +372,7 @@ theorem applyControl_kept {m n : Machine P} {st : Strand P} {f : Frame P} {calle
     {ctl : Control P} {accs : List Access} {eff e : List Effect}
     (h : applyControl env m st f callers ctl accs eff = .next n e)
     (root : ¬(st.id = [] ∧ callers = [] ∧ ∃ results, ctl = .ret results))
-    (stop : ¬∃ fn args status, ctl = .endExecution fn args status)
+    (stop : ¬∃ fn args status dest, ctl = .endExecution fn args status dest)
     (site : ¬∃ members cells next, ctl = .overlap members cells next) : n.kept = m.kept := by
   cases ctl with
   | ret results =>
@@ -394,7 +392,7 @@ theorem applyControl_kept {m n : Machine P} {st : Strand P} {f : Frame P} {calle
            | (rw [setStrand_kept, writePairs_kept hw, dropActivation_kept, emit_kept]) <;> kept_close)
       | (cases h
          (rw [setStrand_kept, lastReturn_kept]) <;> kept_close)
-  | endExecution fn args status => exact (stop ⟨fn, args, status, rfl⟩).elim
+  | endExecution fn args status dest => exact (stop ⟨fn, args, status, dest, rfl⟩).elim
   | goto next =>
     cases h
     (rw [setStrand_kept]) <;> kept_close
@@ -459,7 +457,7 @@ theorem applyControl_kept {m n : Machine P} {st : Strand P} {f : Frame P} {calle
     · split at h
       · rename_i n' hc
         cases h
-        (rw [setStrand_kept, beginStatement_kept hc]) <;> kept_close
+        (rw [setStrand_kept, beginStatements_kept hc]) <;> kept_close
       · cases h
   | atomicEnd next =>
     simp only [applyControl] at h
@@ -537,10 +535,10 @@ theorem applyControl_ended {m n : Machine P} {st : Strand P} {f : Frame P} {call
     {ctl : Control P} {accs : List Access} {eff e : List Effect}
     (h : applyControl env m st f callers ctl accs eff = .next n e) (hm : m.ended = none) (hn : n.ended ≠ none) :
     (st.id = [] ∧ callers = [] ∧ ∃ results, ctl = .ret results) ∨
-      ∃ fn args status, ctl = .endExecution fn args status := by
+      ∃ fn args status dest, ctl = .endExecution fn args status dest := by
   by_cases root : st.id = [] ∧ callers = [] ∧ ∃ results, ctl = .ret results
   · exact .inl root
-  by_cases stop : ∃ fn args status, ctl = .endExecution fn args status
+  by_cases stop : ∃ fn args status dest, ctl = .endExecution fn args status dest
   · exact .inr stop
   exfalso
   apply hn
@@ -562,8 +560,8 @@ theorem applyControl_sites {m n : Machine P} {st : Strand P} {f : Frame P} {call
     · cases h
     · cases h
       exact (congrArg Prod.snd (emit_kept _ _ _)).trans rfl
-  by_cases stop : ∃ fn args status, ctl = .endExecution fn args status
-  · obtain ⟨fn, args, status, rfl⟩ := stop
+  by_cases stop : ∃ fn args status dest, ctl = .endExecution fn args status dest
+  · obtain ⟨fn, args, status, dest, rfl⟩ := stop
     simp only [applyControl] at h
     split at h
     · cases h

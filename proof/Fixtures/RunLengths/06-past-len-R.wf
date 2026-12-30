@@ -1,0 +1,13 @@
+fn outer(q: &[u64], i: u64) -> r: u64 reads(q) contract {
+  requires i > q^.len;
+} {
+  doc "Forms a run of its parameter.";
+  let t = &q^[0_u64..i];
+  let m = t^.len;
+  return 3_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  doc "Ends with success.";
+  return std::process::exit_status(code: 0_u8);
+}

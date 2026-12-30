@@ -109,7 +109,7 @@ def places (inputs : List Rx) : Bool := ((join rx "J" start inputs).valueOf "J p
 the second of `L`. -/
 
 def elements (k : Nat) : Held :=
-  .range (pl "xs") ((List.range k).map fun i => (pl "xs").below [Layout.slots, i])
+  .range (pl "xs").run ((List.range k).map fun i => (pl "xs").below [Layout.slots, i])
 
 def a : ArrivalAt rx :=
   let store := storeOf [("n", o 1), ("a", o 1), ("b", o 2), ("xs", .owned (arrV [5, 6, 7])), ("p", elements 1),

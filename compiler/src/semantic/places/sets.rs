@@ -13,7 +13,7 @@ use std::ops::ControlFlow;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use super::compare::{Comparison, Containment, KeptRoot, KeptStep, Meeting};
+use super::compare::{Comparison, Containment, KeptRoot, KeptStep, Meeting, Reached};
 use super::{
     CaptureId, CapturedRange, CapturedTerm, CapturedValue, PlaceRoot, PlaceStep, ResolvedPlace,
 };
@@ -23,8 +23,7 @@ use crate::semantic::place_graph::{Chain, Fold, OrderedSteps, Pairing, PlaceGrap
 /// Why a reader lists the paths of a set.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Listing {
-    /// A loop header describes a rebound holder [REF-1]: by each location on
-    /// its own under the active rules, by one for each root under the draft's.
+    /// A loop header describes a rebound holder [REF-1]: by one location for each root.
     LoopHeader,
     /// A rejection names the places it is about.
     Rejection,
@@ -99,6 +98,7 @@ impl Kept {
                     PlaceStep::Index(value) => PlaceStep::Index(one_index(value)),
                     PlaceStep::Page(value) => PlaceStep::Page(one_index(value)),
                     PlaceStep::Entries(value) => PlaceStep::Entries(one_value(value)),
+                    PlaceStep::Range(range) if range.all => PlaceStep::Range(range.goal_identity()),
                     PlaceStep::Range(range) => PlaceStep::Range(CapturedRange {
                         start: one_value(range.start),
                         end: one_value(range.end),
@@ -161,6 +161,16 @@ pub(crate) struct OrderedPath {
 pub(crate) struct PlaceSets {
     kept: Mutex<Kept>,
 }
+
+/// A set is told by its node ([`Places`]), so the graph that holds it tells
+/// two functions no more apart.
+impl PartialEq for PlaceSets {
+    fn eq(&self, _other: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for PlaceSets {}
 
 impl std::fmt::Debug for PlaceSets {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -486,8 +496,7 @@ impl Places {
         left == right
             && steps
                 .iter()
-                .flat_map(|kept| kept.step.captured())
-                .all(|value| value.provably_same(value))
+                .all(|kept| super::steps_provably_same(kept.step, kept.step))
     }
 
     /// Where the whole storage of `root` stands in the set's order, when it
@@ -521,6 +530,19 @@ impl Places {
         self.read(Vec::new(), |kept, id| {
             let paths = kept.graph.covering(id).into_iter();
             paths.map(|path| kept.ordered(path)).collect()
+        })
+    }
+
+    /// What the reading of each place from its root down ends in, each value
+    /// once: `root` reads the root and `step` one step below a value.
+    pub(crate) fn endings<T: Copy + Eq + std::hash::Hash>(
+        &self,
+        root: &dyn Fn(PlaceRoot) -> T,
+        step: &dyn Fn(T, PlaceStep) -> T,
+    ) -> Vec<T> {
+        self.read(Vec::new(), |kept, id| {
+            kept.graph
+                .ends(id, &|kept| root(kept.root), &|above, kept| step(above, kept.step))
         })
     }
 
@@ -713,6 +735,26 @@ impl Places {
     /// Whether some place of this set may overlap one of `other` [OWN-7].
     pub(crate) fn overlaps(&self, other: &Self, comparison: &Comparison<'_>) -> bool {
         self.any(other, comparison, |_| true)
+    }
+
+    /// Whether each place of this set below a root `asked` holds of overlaps
+    /// some place of `other` [OWN-7], both sets of one state. No place is
+    /// listed; [`PlaceGraph::each_meets`] says what it costs.
+    pub(crate) fn each_overlaps(&self, other: &Self, asked: &dyn Fn(PlaceRoot) -> bool) -> bool {
+        let Some((sets, left)) = &self.0 else {
+            return true;
+        };
+        let Some((_, right)) = &other.0 else {
+            return !self.roots().into_iter().any(asked);
+        };
+        let kept = sets.kept();
+        let reached = Reached {
+            asked,
+            aliases: &kept.aliases,
+        };
+        let (each, compared) = kept.graph.each_meets(&reached, *left, *right);
+        counted::pairs(compared);
+        each
     }
 
     /// Whether some place of this set contains one of `other`

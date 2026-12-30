@@ -35,20 +35,21 @@ variable {C P Q : Type}
 
 /-! ## The region of a site -/
 
-/-- Whether a cell of the site is in root `r`, as the starter reaches it. -/
-def MemberSite.targets (b : MemberSite P) (r : Root) : Prop :=
-  ∃ cl ∈ b.cells, (b.starter.reached cl.cell).root = r
+/-- Whether a part the site is compared at is in root `r`, as the starter
+reaches it. -/
+def LevelSite.targets (o : LevelSite P) (r : Root) : Prop :=
+  ∃ x ∈ o.parts, (o.site.starter.reached x.cell).root = r
 
 /-- The activations of the site's members, those they called included, and
 those with a binding that holds a cell. -/
 def LevelSite.actRegion (o : LevelSite P) (a : ActId) : Prop :=
-  (∃ z ∈ o.ids, z <+: a.1) ∨ ∃ name, o.site.targets (.binding a name)
+  (∃ z ∈ o.ids, z <+: a.1) ∨ ∃ name, o.targets (.binding a name)
 
 /-- The roots the site is put back at: the bindings of its activations, and an
 object's state where a cell is in it. -/
 def LevelSite.region (o : LevelSite P) : Root → Prop
   | .binding a _ => o.actRegion a
-  | r => o.site.targets r
+  | r => o.targets r
 
 /-- Two machines hold the same at the site: at its roots and activations, and
 in the records of its starter and its members. -/
@@ -268,15 +269,14 @@ step and those it has begun, one it has ended included, `log` the program
 accesses the run has made in the step, and `freed` the root the step has emptied
 to clean up an object, which the run need not do.
 
-Each cell holds what the copy holds, the member's bindings are the same, its
+Each part of a cell in `parts` holds what the copy holds, the member's bindings are the same, its
 copies have no binding below, and a place accessed holds the same in both. A
 place that no write covers, a record around a written part included, shows what
 it showed before the step. Nothing is said of the places of `alone` that the
 step has not touched. -/
-structure MemberSite.Beside (b : MemberSite P) (z : StrandId) (base : Store) (acts : ActId → Prop)
+structure MemberSite.Beside (b : MemberSite P) (parts : List CellPart) (z : StrandId) (base : Store) (acts : ActId → Prop)
     (log : List Access) (freed : Root → Prop) (below alone : Store) : Prop where
-  cells : ∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
-    PlaceProjects below (b.starter.reached cl.cell) alone (copyPlace (z, 0) i)
+  cells : ∀ x ∈ parts, PlaceProjects below (b.starter.reached x.cell) alone (x.copy (z, 0))
   own : ∀ a, acts a → (a ∈ below.acts ↔ a ∈ alone.acts) ∧
     ∀ name, ¬ (Root.binding a name).copyOf z → below.root? (.binding a name) = alone.root? (.binding a name)
   copies : ∀ r : Root, r.copyOf z → below.root? r = none
@@ -319,7 +319,7 @@ def MemberStands : Prop :=
     ChoiceFaithful (P := P) c env J T → m.Running c env T L n os o x later y →
       (n.levelMember L x.id = true ∧ x.starter = o.site.starter.id ∧ x.completed = false ∧
         x.id ∈ o.ids ∧ x.redirect = (((List.range o.site.cells.length).zip o.site.cells).map fun (i, cl) =>
-          (cl.cell, copyPlace (x.id, 0) i)) ++ o.site.starter.reach.redirect) ∧
+          (cl.places, copyPlace (x.id, 0) i)) ++ o.site.starter.reach.redirect) ∧
       y.frames = x.frames ++ later.flatMap (·.frames) ++ (Strand.goto o.site.starter o.site.next).frames ∧
       (y.mode = x.mode ∧ y.pending = x.pending.map (Pending.onStack o.site x.id) ∧ y.completed = false) ∧
       (y.reach.holding = x.reach.holding ∧ y.reach.readOnly = x.reach.readOnly ∧
@@ -336,22 +336,24 @@ step of the same kind.
 The stores are not those of the site put back until the control is applied. A
 row may write a value it read from a copy outside the member's own bindings and
 its control overwrite it, and `MemberSite.Contributions` compares the two runs
-only after a whole step (`carriedOver`, `Fixtures/SerialShared.lean`). -/
+only after a whole step (`carriedOver`, `Fixtures/SerialShared.lean`). The site
+is compared at what the row accesses. -/
 def MemberRowLowers : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) (L : Nat)
-    (m n : Machine P) (os : List (LevelSite P)) (o : LevelSite P) (x : Strand P) (later : List (Strand P))
+    (m n n' : Machine P) (os : List (LevelSite P)) (o : LevelSite P) (x : Strand P) (later : List (Strand P))
     (y : Strand P) (f : Frame P) (fs : List (Frame P)) (above : Store) (evs : List RowEvent)
-    (ctl : Control P),
+    (ctl : Control P) (e : List Effect),
     ChoiceFaithful (P := P) c env J T → m.Running c env T L n os o x later y →
     x.pending = [] → x.mode = .run → x.frames = f :: fs →
     execRow x.reach (Code.rowAt c f.point f.act) n.store [] = .ok above evs ctl →
+    stepStrand c (env.below (L + 1)) n x.id = .next n' e → o.Holds c env n'.touches →
       ∃ (v : Strand P) (alone below : Store) (evs' : List RowEvent) (ctl' : Control P),
         o.varied.strand? x.id = some v ∧ v.pending = [] ∧ v.frames = x.frames ∧ v.reach = x.reach ∧
         execRow v.reach (Code.rowAt c f.point f.act) o.varied.store [] = .ok alone evs' ctl' ∧
         execRow y.reach (Code.rowAt c f.point f.act) m.store [] =
           .ok below (evs'.map (RowEvent.onStack o.site x.id)) ctl' ∧
         ctl'.serialKind = ctl.serialKind ∧
-        o.site.Beside x.id m.store (· ∈ x.activations) (RowEvent.accesses evs') (fun _ => False) below alone
+        o.site.Beside o.parts x.id m.store (· ∈ x.activations) (RowEvent.accesses evs') (fun _ => False) below alone
 
 /-- Where the running member owes a program release or a drop next, the run
 `varied` owes it next too. For a release the place the starter releases holds
@@ -360,17 +362,18 @@ the run's. For a drop the starter's activation has the run's bindings, the
 copies aside. -/
 def MemberPendingLowers : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) (L : Nat)
-    (m n : Machine P) (os : List (LevelSite P)) (o : LevelSite P) (x : Strand P) (later : List (Strand P))
-    (y : Strand P) (owed : Pending) (rest : List Pending),
+    (m n n' : Machine P) (os : List (LevelSite P)) (o : LevelSite P) (x : Strand P) (later : List (Strand P))
+    (y : Strand P) (owed : Pending) (rest : List Pending) (e : List Effect),
     ChoiceFaithful (P := P) c env J T → m.Running c env T L n os o x later y →
     x.pending = owed :: rest → owed.programPlace n = true →
+    stepStrand c (env.below (L + 1)) n x.id = .next n' e → o.Holds c env n'.touches →
       (∃ v tail, o.varied.strand? x.id = some v ∧ v.pending = owed :: tail) ∧
       (∀ p walk, owed = .release p walk →
         m.cleanupObject? (o.site.onStack x.id p) = none ∧
         m.store.get? (o.site.onStack x.id p) = o.varied.store.get? p ∧
         ∃ alone below, o.varied.store.put p none = some alone ∧
           m.store.put (o.site.onStack x.id p) none = some below ∧
-          o.site.Beside x.id m.store (· ∈ x.activations) [{ kind := .consume, place := p }]
+          o.site.Beside o.parts x.id m.store (· ∈ x.activations) [{ kind := .consume, place := p }]
             (fun _ => False) below alone) ∧
       ∀ a, owed = .drop a →
         (a ∈ m.store.acts ↔ a ∈ o.varied.store.acts) ∧
@@ -412,9 +415,9 @@ def MemberRunsExtend : Prop :=
         (∃ k, o.site.Starts x.id k ∧
           MemberPosition c (env.below (L + 1)) n' x.id k x' o.site.start actual) ∧
         (x'.completed = false →
-          (∀ r, o.reduced n' = some r → ∀ i cl, o.site.cells[i]? = some cl →
-            (r.store.put (o.site.starter.reached cl.cell)
-              (varied.store.get? (copyPlace (x.id, 0) i))).isSome = true) →
+          (∀ r, o.reduced n' = some r → ∀ X ∈ o.parts,
+            (r.store.put (o.site.starter.reached X.cell)
+              (varied.store.get? (X.copy (x.id, 0)))).isSome = true) →
           ({ o with actual, varied } : LevelSite P).OpenAt c env T L n')
 
 /-- After a whole step of the running member that leaves it not completed, any
@@ -432,10 +435,11 @@ def MemberLevelRebuilt : Prop :=
     (later : List (Strand P)) (y y' : Strand P) (actual₁ varied₁ actual varied : Machine P)
     (log : List Access),
     ChoiceFaithful (P := P) c env J T → m.Running c env T L n os o x later y →
-    stepBy c (env.below (L + 1)) n x.id = some n' → n'.strand? x.id = some x' → x'.completed = false →
+    stepBy c (env.below (L + 1)) n x.id = some n' → o.Holds c env n'.touches →
+    n'.strand? x.id = some x' → x'.completed = false →
     o.GoesOn c env x.id n actual₁ varied₁ actual varied →
     (∀ a, a ∈ log ↔ ∃ e ∈ stepEvents o.varied varied₁, e.kind = .access a) →
-    o.site.Beside x.id m.store (fun a => a ∈ x.activations ∨ a ∈ x'.activations) log (n.Frees x)
+    o.site.Beside o.parts x.id m.store (fun a => a ∈ x.activations ∨ a ∈ x'.activations) log (n.Frees x)
       m'.store varied₁.store →
     (∀ r, n.Frees x r → m'.store.root? r = n'.store.root? r ∧ ∀ q ∈ os, ¬ q.region r) →
     m'.strand? o.site.starter.id = some y' →

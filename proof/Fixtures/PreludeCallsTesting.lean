@@ -2,7 +2,7 @@ import Whitefoot.Prelude.Supplied
 import Whitefoot.Interface.Relations
 import Whitefoot.TypeProof.Storage
 
-/-! # Supplied storage, key-set and scan calls against the draft's rules
+/-! # Supplied storage, key-set and scan calls against the specification's rules
 
 Each run links one PRE-1 function, calls it from a caller's bindings and
 compares what the call leaves with OP-10, OP-11, OP-13 and PRE-1. A window is
@@ -41,7 +41,7 @@ def exec (name : String) (types : List Ty) (roots : List (String × Owned))
       | _, 0 => roots.foldr (fun (n, v) rest => .write (here n) (.owned v) rest) (form (.finish (.goto (.source 1))))
       | [d], 1 => d.invoke args (here "res") (.source 2)
       | _, _ => returned (here "res")
-  let .ended (.owned v) m := run c env 40 | none
+  let .ended [(.owned v)] m := run c env 40 | none
   return (v, m)
 
 private def left (r : Option (Owned × Machine PC)) (names : List String) :
@@ -144,7 +144,7 @@ private def clearOrder : Option (List ObjId) := do
         | _, _ => .outside "expected two handles"
       | [_, clear], 3 => clear.invoke [borrow "w"] (here "res") (.source 4)
       | _, _ => returned (here "res")
-  let .ended (.owned .unit) m := run c {} 40 | none
+  let .ended [(.owned .unit)] m := run c {} 40 | none
   guard (m.store.get? (here "w") == own (window 2 1 []))
   return m.trace.toList.filterMap fun e =>
     match e.kind with
@@ -161,7 +161,7 @@ private def swapped (second : String) := exec "swap" [boxU8]
 #guard left (swapped "a") ["a", "b"] == some (.unit, [own (rebox (byte 1)), own (rebox (byte 2))])
 
 private def segments (ns : List Nat) : Option (List Nat × Option Held) := do
-  let from_ := Held.range (here "ns") ((List.range ns.length).map fun i => (here "ns").below (Layout.slotPath i))
+  let from_ := Held.range (here "ns").run ((List.range ns.length).map fun i => (here "ns").below (Layout.slotPath i))
   let (v, m) ← exec "box_segments_filled" [u8] [("ns", .fullArray (ns.map word))] [ref "ns" from_, value (byte 7)]
   let .agg true 0 (.full inner .nil) := v | none
   let some (.agg _ _ slots) := inner.at? [Layout.slots] | none
@@ -217,7 +217,7 @@ private def held97 : KeySet := { keys := [[97]], bytes := 5 }
 
 -- A new key takes the index `len` had; a key the set holds keeps its own.
 private def insertKey (n : Nat) := left (exec "key_set_insert" [] [("ks", held97.owned), ("k", .fullArray [byte n])]
-  [borrow "ks", ref "k" (.range (here "k") [(here "k").below (Layout.slotPath 0)])]
+  [borrow "ks", ref "k" (.range (here "k").run [(here "k").below (Layout.slotPath 0)])]
   { inputs := { maps := { cost := fun _ fresh =>
       if fresh.isEmpty then {} else { required := [2], moves := [.acquire 2] } } } }) ["ks"]
 #guard insertKey 97 == some (word 0, [own held97.owned])

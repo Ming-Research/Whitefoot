@@ -88,7 +88,7 @@ def pendingPlace : Place := Place.binding ([], 0) (binderName "pending" [1, 0, 1
 -- context's atomic effect, the started context's, the end of one of its
 -- handles, the join, the shared object's end of life and the end, in order.
 #guard match Kernel.run firstCaseCode firstCaseEnv 2000 with
-  | .ended h m => h == .owned (exitStatusValue 0) && eventsInOrder m.trace.toList firstCaseOrder
+  | .ended h m => h == [.owned (exitStatusValue 0)] && eventsInOrder m.trace.toList firstCaseOrder
   | _ => false
 
 -- The interpreter's own execution is the first schedule of
@@ -99,6 +99,21 @@ def pendingPlace : Place := Place.binding ([], 0) (binderName "pending" [1, 0, 1
 -- check, are kernel theorems of `Whitefoot/FirstCaseSchedules.lean`.
 #guard (firstMachines.zip firstMachines.tail).any fun (m, m') => waitsAtZero? firstCaseEnv m m'
 #guard !((firstMachines.zip firstMachines.tail).any fun (m, m') => beginsAtOne? m m')
+
+-- The starter and child each own one handle. The child's unfinished
+-- statement counts from its begin, even while its guard is false [EXEC-2].
+#guard (childStepAfter waitsAtZeroSchedule).any fun (before, after) =>
+  waitsAtZero? firstCaseEnv before after && (atAtomic after [0]).any fun o =>
+    (before.obj? o).any (fun ob => ob.live && ob.handles == 2) &&
+    (after.obj? o).any (fun ob => ob.live && ob.handles == 3) &&
+    handlesHeld before o == 2 && handlesHeld after o == 3
+
+-- The one object's handles over the whole execution [EXEC-2]: made by the
+-- creation and the share, held by each statement from its begin to its
+-- completion, the starter's completing first, then ended with the child's
+-- `cell` and the starter's. The start has no object, and the join moves none.
+#guard (firstMachines.filterMap fun m => (m.obj? ([], 0)).map (·.handles)).eraseReps == [1, 2, 3, 4, 3, 2, 1, 0]
+#guard firstMachines.all fun m => (m.obj? ([], 0)).all fun ob => !ob.live || ob.handles == handlesHeld m ([], 0)
 
 private def invertTest : Test → Test
   | .read p k => .read p fun v => invertTest (k v)
@@ -418,7 +433,7 @@ def controlText : Control SourcePt → String
   | .tail e _ _ => s!"tail {reprStr e}"
   | .host _ _ waits _ _ n => s!"host {waits} {reprStr n}"
   | .input _ n => s!"input {reprStr n}"
-  | .endExecution _ _ _ => "endExecution"
+  | .endExecution _ _ _ _ => "endExecution"
 
 /-- Whether two rows begin alike: the same first step on the same place, or
 the same control to the same point. -/
@@ -457,7 +472,7 @@ def twoStarts : String :=
   | some src =>
     match Kernel.run (Fixture.codeOf src) {} 2000 with
     | .ended h m =>
-      Fixture.statusOf h == some 3 &&
+      Fixture.resultStatus h == some 3 &&
         eventsInOrder m.trace.toList [fun e => e.kind == .start [0], fun e => e.kind == .start [1],
           fun e => e.kind == .join [0], fun e => e.kind == .join [1]]
     | _ => false
@@ -476,7 +491,7 @@ def startInArm : String :=
   | some src =>
     let ms := picked (Fixture.codeOf src) {} 2000 (Machine.start (Fixture.codeOf src))
     (match ms.getLast? with
-      | some m => m.ended.bind Fixture.statusOf == some 5
+      | some m => m.ended.bind Fixture.resultStatus == some 5
       | none => false) &&
       inOrder (arrivedPoints ms []) [sp "main" [0, 0, 0] 5, sp "main" [0, 0, 0] 6, sp "main" [0, 0, 1]]
   | none => false
@@ -516,7 +531,7 @@ def joinBeforeUseParams : RowParams :=
     let code : SourceCodeK := { source := src, params := joinBeforeUseParams }
     let ms := picked code {} 2000 (Machine.start code)
     (match ms.getLast? with
-      | some m => m.ended.bind Fixture.statusOf == some 6
+      | some m => m.ended.bind Fixture.resultStatus == some 6
       | none => false) &&
       inOrder (arrivedPoints ms []) [sp "observe" [2] 5, sp "observe" [2] 6, sp "observe" [4]]
   | none => false
@@ -547,6 +562,6 @@ clause of `GuardedDivisionSafe` take `m.endedByHost = false`. -/
 def hostEndsAtOnce : Env := { inputs := { termination := some (0, .owned (exitStatusValue 7)) } }
 
 #guard (stepAt firstCaseCode hostEndsAtOnce.unordered (Machine.start firstCaseCode) .terminate).any fun m =>
-  m.endedByHost && m.ended == some (.owned (exitStatusValue 7))
+  m.endedByHost && m.ended == some [(.owned (exitStatusValue 7))]
 
 end FirstCaseProbe

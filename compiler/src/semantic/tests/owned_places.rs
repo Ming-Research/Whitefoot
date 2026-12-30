@@ -72,7 +72,7 @@ fn a_consuming_use_kills_the_whole_binding_a_separated_index_pair_included() {
     let source = include_bytes!(
         "../../../../tests/conformance/cases/own1-neg-an-unproved-candidate-index-pair-does-not-separate-a-cross-path.wf"
     );
-    assert_rule_kind(source, SemanticRule::Own1, |kind| {
+    assert_rule_kind(source, SemanticRule::Own17, |kind| {
         matches!(kind, SemanticIssueKind::UseAfterMove { .. })
     });
 }
@@ -132,7 +132,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     assert_rule_kind(unproved_bound, SemanticRule::Op4, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedBoundsObligation { .. })
+        matches!(kind, SemanticIssueKind::UnprovedObligation { .. })
     });
 }
 
@@ -148,7 +148,7 @@ fn main() -> status: std::process::ExitStatus pure {
 fn assigning_over_a_linear_owned_place_is_refused() {
     let source =
         include_bytes!("../../../../tests/conformance/cases/win3-neg-overwrite-linear-place.wf");
-    assert_rule_kind(source, SemanticRule::Win3, |kind| {
+    assert_rule_kind(source, SemanticRule::Win4, |kind| {
         matches!(kind, SemanticIssueKind::LinearAssignmentTarget { .. })
     });
 }
@@ -191,7 +191,7 @@ fn a_field_move_cannot_discharge_a_declared_nodrop_owner() {
     let source = include_bytes!(
         "../../../../tests/conformance/cases/prov6-neg-nodrop-field-move.wf"
     );
-    assert_rule_at(source, SemanticRule::Prov6, "guard.value");
+    assert_rule_at(source, SemanticRule::Prov7, "guard.value");
 }
 
 /// Both proper ancestors have their own obligations. Report the outer
@@ -249,7 +249,7 @@ fn assert_partial_consume(source: &[u8], place: &str, expected_obligation: &str)
         let crate::SemanticOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("expected a source rejection at {place}");
         };
-        assert_eq!(issue.rule(), SemanticRule::Prov6);
+        assert_eq!(issue.rule(), SemanticRule::Prov7);
         let super::SemanticLocation::SourceNode(_, coordinate) = issue.location();
         let start = usize::try_from(coordinate.start().value()).expect("offset fits");
         let end = usize::try_from(coordinate.end().value()).expect("offset fits");
@@ -289,7 +289,7 @@ fn a_field_consume_cannot_hide_a_linear_residual_without_a_drop_action() {
         let source = format!(
             "{declarations}struct Holder{generic} {{\n  value: Box<u64>;\n  residual: {residual};\n}}\n\nfn take{generic}(holder: Holder{generic}) -> value: Box<u64> pure {{\n  return move holder.value;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
         );
-        assert_rule_kind(source.as_bytes(), SemanticRule::Prov6, |kind| {
+        assert_rule_kind(source.as_bytes(), SemanticRule::Prov7, |kind| {
             matches!(kind, SemanticIssueKind::LinearValuePartiallyConsumed { .. })
         });
     }
@@ -307,8 +307,8 @@ fn boxed_field_consumes_judge_linear_residuals_before_empty_releases() {
         let source = format!(
             "{declaration}struct Holder {{\n  value: Box<u64>;\n  residual: {residual};\n}}\n\nfn take(holder: Box<Holder>) -> value: Box<u64> pure {{\n  return move holder.inner.value;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
         );
-        assert_rule_at(source.as_bytes(), SemanticRule::Prov6, "holder.inner.value");
-        assert_rule_kind(source.as_bytes(), SemanticRule::Prov6, |kind| {
+        assert_rule_at(source.as_bytes(), SemanticRule::Prov7, "holder.inner.value");
+        assert_rule_kind(source.as_bytes(), SemanticRule::Prov7, |kind| {
             matches!(
                 kind,
                 SemanticIssueKind::LinearValuePartiallyConsumed {
@@ -351,7 +351,7 @@ fn moving_an_array_or_window_element_still_reports_a_hole() {
 fn copy_destructuring_preserves_its_source_and_noncopy_requires_move() {
     for source in [
         include_bytes!(
-            "../../../../tests/conformance/cases/prov6-pos-copy-destructuring-source-live.wf"
+            "../../../../tests/conformance/cases/prov6-pos-copy-destructuring-source-live-test-undecided.wf"
         )
         .as_slice(),
         include_bytes!(
@@ -365,12 +365,14 @@ fn copy_destructuring_preserves_its_source_and_noncopy_requires_move() {
     ] {
         assert_accepts(source);
     }
-    for source in [
-        include_bytes!("../../../../tests/conformance/cases/own1-neg-affine-destructuring-without-move.wf").as_slice(),
-        include_bytes!("../../../../tests/conformance/cases/own1-neg-linear-destructuring-without-move.wf").as_slice(),
-        include_bytes!("../../../../tests/conformance/cases/own1-neg-affine-destructuring-reference-without-move.wf").as_slice(),
+    for (source, rule) in [
+        (include_bytes!("../../../../tests/conformance/cases/own1-neg-affine-destructuring-without-move.wf").as_slice(), SemanticRule::Own16),
+        (include_bytes!("../../../../tests/conformance/cases/own1-neg-linear-destructuring-without-move.wf").as_slice(), SemanticRule::Own16),
+        // No own-mode binding holds what a reference reaches, so nothing there
+        // may be consumed, with `move` or without.
+        (include_bytes!("../../../../tests/conformance/cases/own1-neg-affine-destructuring-reference-without-move.wf").as_slice(), SemanticRule::Own1),
     ] {
-        assert_rule_kind(source, SemanticRule::Own1, |kind| {
+        assert_rule_kind(source, rule, |kind| {
             matches!(kind, SemanticIssueKind::BareAffineUse { .. })
         });
     }
@@ -378,7 +380,7 @@ fn copy_destructuring_preserves_its_source_and_noncopy_requires_move() {
         include_bytes!(
             "../../../../tests/conformance/cases/own1-neg-copy-destructuring-with-move.wf"
         ),
-        SemanticRule::Own1,
+        SemanticRule::Own16,
         |kind| {
             matches!(kind, SemanticIssueKind::MoveOfCopy { mechanical_fix, .. }
             if *mechanical_fix == "write `rebuilt` without `move`")
@@ -391,7 +393,7 @@ fn copy_destructuring_preserves_its_source_and_noncopy_requires_move() {
 #[test]
 fn copy_destructuring_preserves_nested_copy_struct_and_array_fields() {
     assert_accepts(include_bytes!(
-        "../../../../tests/conformance/cases/prov6-pos-copy-destructuring-nested-array.wf"
+        "../../../../tests/conformance/cases/prov6-pos-copy-destructuring-nested-array-test-undecided.wf"
     ));
 }
 
@@ -415,12 +417,12 @@ fn release_consumes_drop_values_and_cannot_release_linear_values() {
     }
     assert_rule_kind(
         include_bytes!("../../../../tests/conformance/cases/own1-neg-use-after-release.wf"),
-        SemanticRule::Own1,
+        SemanticRule::Own17,
         |kind| matches!(kind, SemanticIssueKind::UseAfterMove { .. }),
     );
     assert_rule_kind(
         include_bytes!("../../../../tests/conformance/cases/pre1-neg-release-linear.wf"),
-        SemanticRule::Prov6,
+        SemanticRule::Fn2,
         |kind| matches!(kind, SemanticIssueKind::LinearityBoundMismatch { .. }),
     );
 }
@@ -499,7 +501,7 @@ fn a_payload_move_cannot_discharge_a_declared_nodrop_owner() {
     let source = include_bytes!(
         "../../../../tests/conformance/cases/prov6-neg-nodrop-payload-move.wf"
     );
-    assert_rule_at(source, SemanticRule::Prov6, "parcel.Packed.value");
+    assert_rule_at(source, SemanticRule::Prov7, "parcel.Packed.value");
 }
 
 /// [WIN-3, GRAM-5] a payload move takes the selected part of the active

@@ -1,5 +1,6 @@
 import Whitefoot.ConcurrencyLemmas
 import Whitefoot.ConcurrencyProof.StepWalk
+import Whitefoot.MemberKinds
 
 /-! # Restricting the member premises to an earlier machine
 
@@ -79,7 +80,7 @@ private theorem Progress.counts (h : Progress a m) (y : StrandId) (c : Counts) :
     Progress a (m.setCounts y c) :=
   ⟨h.trace, h.members, h.keeps, h.queued, h.ended⟩
 
-private theorem Progress.finish (h : Progress a m) (v : Held) :
+private theorem Progress.finish (h : Progress a m) (v : List Held) :
     Progress a { m with ended := some v } :=
   ⟨h.trace, h.members, h.keeps, h.queued, h.ended⟩
 
@@ -464,8 +465,8 @@ private theorem Progress.inOrder (h : Progress a m) (y : StrandId) (site i : Nat
     exact (h.store _).member _
 
 private theorem Progress.reduce (h : Progress a m) {reach : StrandReach} {acts : List ActId}
-    {i : Nat} {cl : Cell} (ok : reduceCell m s reach acts i cl = .ok n) : Progress a n := by
-  let reads := acts.map fun act => EvKind.access { kind := .read, place := copyPlace act i }
+    {cl : CellPart} (ok : reduceCell m s reach acts cl = .ok n) : Progress a n := by
+  let reads := acts.map fun act => EvKind.access { kind := .read, place := cl.copy act }
   have quiet : ∀ k ∈ reads, Quiet k := by
     intro k hk
     obtain ⟨_, _, rfl⟩ := List.mem_map.mp hk
@@ -490,15 +491,12 @@ private theorem Progress.reduce (h : Progress a m) {reach : StrandReach} {acts :
 
 private theorem Progress.reduceAll (h : Progress a m) {reach : StrandReach} {acts : List ActId}
     {i : Nat} {cells : List Cell} (ok : reduceCells m s reach acts i cells = .ok n) :
-    Progress a n := by
-  induction cells generalizing m i with
-  | nil => cases ok; exact h
-  | cons cl cs ih =>
-    rw [reduceCells] at ok
-    split at ok
-    · rename_i _ first
-      exact ih (h.reduce first) ok
-    · cases ok
+    Progress a n :=
+  reduceCells_keeps (R := Progress a) ok
+    (fun ks reads => h.emit s ks fun k hk => by
+      obtain ⟨_, _, _, rfl⟩ := reads k hk
+      trivial)
+    (fun _ _ _ _ g first => g.reduce first)
 
 private theorem Progress.results (h : Progress a m) {reach : StrandReach} {ids : List StrandId}
     (ok : joinResults m s reach ids = .ok n) : Progress a n := by
@@ -532,7 +530,7 @@ private theorem Progress.mark (h : Progress a m) : Progress a (m.markHost a.trac
     exact h.ended v (by rw [← eq]; exact List.mem_append_right _ hv) o r life
 
 private theorem Progress.termination (h : Progress a m) (v : Held) :
-    Progress a { m with ended := some v, endedByHost := true,
+    Progress a { m with ended := some [v], endedByHost := true,
                         trace := if m.record then m.trace.push
                           { strand := [], kind := .hostTermination v, origin := [], byHost := true } else m.trace } := by
   refine ⟨?_, h.members, h.keeps, h.queued, ?_⟩
@@ -621,7 +619,8 @@ private theorem Progress.path (h : Progress a m) (path : Reaches c env m n) :
   | step _ _ _ _ first _ ih => exact ih (h.source first)
 
 private theorem initial (c : C) : Progress (Machine.start c) (Machine.start c) :=
-  ⟨⟨[], by simp⟩, fun _ hx => hx, .refl _, by simp [Machine.start, Queued], by simp [Machine.start]⟩
+  ⟨⟨[], by simp⟩, fun _ hx => hx, .refl _, by simp [Machine.start, Machine.startAt, Queued],
+    fun _ he o r k => absurd k (Machine.start_event_keeps he o r)⟩
 
 /-! ## Earlier accesses keep their classification -/
 
@@ -725,6 +724,7 @@ through. -/
 theorem faithful (path : PassesThrough c env m u) (h : StepsFaithful c env J V den m) :
     StepsFaithful c env J V den u where
   covered := covered path h.covered
+  positions := h.positions
   sites := ⟨fun n x f fs t evs entries cells pt hp =>
       h.sites.1 n x f fs t evs entries cells pt (through path.2 hp),
     fun n x f fs t evs ctl y k hp =>
@@ -757,6 +757,13 @@ open MemberRestriction in
 theorem members_of_reaches {C P : Type} [Code C P] {c : C} {env : Env} {m n : Machine P}
     (start : Reaches c env (Machine.start c) m) (path : Reaches c env m n) : m.members ⊆ n.members :=
   (((initial c).path start).current.path path).members
+
+/-- If no site was taken up to a machine, none was taken up to any
+earlier machine of that execution. -/
+theorem NoneTaken.before {C P : Type} [Code C P] {c : C} {env : Env} {m n : Machine P}
+    (h : NoneTaken n) (start : Reaches c env (Machine.start c) m) (path : Reaches c env m n) :
+    NoneTaken m :=
+  fun x hx => h x (members_of_reaches start path hx)
 
 open MemberRestriction in
 theorem memberFactsRestrict : MemberFactsRestrict := by

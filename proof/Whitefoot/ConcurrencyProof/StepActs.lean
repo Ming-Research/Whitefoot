@@ -88,6 +88,9 @@ theorem even_begin {y : StrandId} {x : ObjId} (ok : beginStatement m y x = .ok n
     | (cases ok; done)
     | (cases ok; exact ReplaySteps.emitOrigins _ _ _)
 
+theorem even_begins {y : StrandId} {xs : List ObjId} (ok : beginStatements m y xs = .ok n) : Even m n :=
+  beginStatements_keeps (R := fun u => Even m u) (fun _ kept one => kept.trans (even_begin one)) (.refl _) ok
+
 theorem even_complete {y : StrandId} : ∀ {is : List ObjId} {m n : Machine P} {ps : List Pending},
     completeStatement m y is = .ok (n, ps) → Even m n
   | [], m, n, ps, ok => by
@@ -116,8 +119,8 @@ theorem even_close {y : StrandId} {hs : List ObjId} {h d : Place} {ps : List Pen
   · cases ok
   · cases ok
 
-theorem even_reduceCell {y : StrandId} {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
-    (ok : reduceCell m y r acts i cl = .ok n) : Even m n := by
+theorem even_reduceCell {y : StrandId} {r : StrandReach} {acts : List ActId} {cl : CellPart}
+    (ok : reduceCell m y r acts cl = .ok n) : Even m n := by
   simp only [reduceCell] at ok
   repeat' split at ok
   all_goals first
@@ -125,18 +128,10 @@ theorem even_reduceCell {y : StrandId} {r : StrandReach} {acts : List ActId} {i 
     | exact (even_emit _ _ _).trans (even_write ok)
     | (cases ok; exact even_emit _ _ _)
 
-theorem even_reduceCells {y : StrandId} {r : StrandReach} {acts : List ActId} :
-    ∀ {cells : List Cell} {m n : Machine P} {i : Nat}, reduceCells m y r acts i cells = .ok n → Even m n
-  | [], m, n, i, ok => by
-    simp only [reduceCells, Except.ok.injEq] at ok
-    rw [ok]
-    exact .refl _
-  | cl :: cs, m, n, i, ok => by
-    cases h1 : reduceCell m y r acts i cl with
-    | error e => simp [reduceCells, h1] at ok
-    | ok m1 =>
-      simp only [reduceCells, h1] at ok
-      exact (even_reduceCell h1).trans (even_reduceCells ok)
+theorem even_reduceCells {y : StrandId} {r : StrandReach} {acts : List ActId} {cells : List Cell} {m n : Machine P}
+    {i : Nat} (ok : reduceCells m y r acts i cells = .ok n) : Even m n :=
+  reduceCells_keeps (R := Even m) ok (fun _ _ => even_emit _ _ _)
+    (fun _ _ _ _ h first => h.trans (even_reduceCell first))
 
 theorem even_results {y : StrandId} {r : StrandReach} :
     ∀ {ids : List StrandId} {m n : Machine P}, joinResults m y r ids = .ok n → Even m n

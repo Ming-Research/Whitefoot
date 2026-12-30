@@ -1,4 +1,5 @@
-import Whitefoot.StateProof.OwnWrite
+import Whitefoot.DescribeProof.WaysKept.Slots
+import Whitefoot.StateProof.Entry
 import Fixtures.StateCounterexamples
 import Fixtures.CallsTesting
 import Fixtures.DeclaredPlaces
@@ -88,11 +89,13 @@ def partSlots (n : Nat) : String → Option (List Nat)
   | _ => none
 
 /-- Windows whose word 0 is the length, the slots after it. `grow` reads
-through `a` what `shown` lists. `place_back` has the prelude's row; `resize`
-writes the length alone, and `put_first` element 0. -/
+through `a` what `shown` lists. `place_back` is the prelude's operation table
+row, whose `next` is the one slot; `resize` writes the length alone, and
+`put_first` element 0. -/
 def windows (shown : List RowRegion) : StateSetting :=
   { IndexSupport.layout with
     rowPaths := fun fn x => if fn == "grow" && x == "a" then shown else []
+    rowOp := fun fn => if fn == "place_back" then some fn else none
     rowWrites := fun fn => match fn with
       | "grow" => [("b", next), ("b", len)]
       | "place_back" => [("window", next), ("window", len)]
@@ -227,6 +230,56 @@ which the two differ. -/
 #guard !shownAlike (windows [element]) (body [element]) (values [element]) (holding [element] 0 [2, 3])
   (holding [element] 0 [2, 4]) (places [element] 0 "put_first" "a")
 
+/-! ### A shorter length
+
+A length that took `a[1]` from view is a change `WaysKept.LengthChange` admits
+only where the element was consumed since the reference was bound. -/
+
+/-- A history whose second event takes the element out of the slot. -/
+def removed : History :=
+  let took : Event := { strand := [], kind := .access { kind := .consume, place := slot 2 }, origin := [] }
+  #[took, took]
+
+theorem length_followed : WaysKept.LengthChange (windows [element]) removed 0 (slot 2) window
+    (projV [2, 3, 9]) (projV [1, 3, 9]) 1 :=
+  .inr ⟨2, 1, rfl, rfl, by decide, fun _ => ⟨1, _, by decide, rfl, rfl⟩⟩
+
+theorem length_lost : ¬ WaysKept.LengthChange (windows [element]) #[] 0 (slot 2) window
+    (projV [2, 3, 9]) (projV [1, 3, 9]) 1 := by
+  rintro (same | ⟨_, n, _, after, _, lost⟩)
+  · have eq : (some 2 : Option Int) = some 1 :=
+      congrArg (fun x : Option Owned => match x with | some (.int _ _ z) => some z | _ => none) (same [0] rfl)
+    exact absurd eq (by decide)
+  · have eq : (some 1 : Option Int) = some n := after
+    cases eq
+    obtain ⟨j, e, _, there, _⟩ := lost (by decide)
+    simp at there
+
+/-! ### The length of a selection of a map's entries
+
+A reference to it selects its target only while the map's table holds every
+number at its own index, which `BodyReturn.Lengths` asks of the store after the
+call. A table with an entry of its own no longer selects it. -/
+
+/-- A map whose table of numbers is as given. -/
+def tabled (table : Sparse) : Owned :=
+  .agg false 0 (.full .unit (.full (.int 64 false 4) (.full .unit
+    (.full (.keyed (.nil false)) (.full (.keyed table) .nil)))))
+
+#guard (EntriesWord.mk (pl "w") 2 []).inMap (tabled (.nil true))
+#guard !(EntriesWord.mk (pl "w") 2 []).inMap (tabled (.cell 1 .nil (.nil true)))
+#guard !(EntriesWord.mk (pl "w") 2 []).inMap (tabled (.nil false))
+
+/-- A hole elsewhere leaves the selected scalar unchanged. -/
+private def selectedAtTwo (table : Sparse) : Bool :=
+  let map := pl "w"
+  let w := EntriesWord.mk map 2 []
+  let value := tabled table
+  value.at? [Layout.lengths, 2] == some w.value
+
+#guard selectedAtTwo (.nil true)
+#guard selectedAtTwo (.cell 1 .nil (.nil true))
+
 /-! ### A clause's read beside the growth
 
 A clause that reads `a^[z]` reads the same before the growth and after it, but
@@ -253,10 +306,10 @@ theorem clause_found : ¬ (clause 1).sameObservation (windows [element]) window 
 /-! ### The laws of the length
 
 The windows above give a subscript its slot by the length's guard alone, as
-`StateLaws.len_path` and `StateLaws.slot_admitted` ask of a layout. -/
+`StateLaws.measure_path` and `StateLaws.slot_admitted` ask of a layout. -/
 
-theorem windows_len_path (shown : List RowRegion) (ty : (windows shown).Ty) (a b : Owned) :
-    (windows shown).measurePath ty a "len" = (windows shown).measurePath ty b "len" := rfl
+theorem windows_measure_path (shown : List RowRegion) (ty : (windows shown).Ty) (m : String) (a b : Owned) :
+    (windows shown).measurePath ty a m = (windows shown).measurePath ty b m := rfl
 
 theorem windows_slot (shown : List RowRegion) (ty : (windows shown).Ty) (a : Owned) (z : Int) :
     (windows shown).slot ty a z = if lengthAdmits (a.at? [0]) z then some (z.toNat + 1) else none := by
@@ -280,17 +333,129 @@ theorem windows_slot_admitted (shown : List RowRegion) (ty : (windows shown).Ty)
 
 end LengthBesideElement
 
+/-! ## A length beside a segment
+
+`rows` reads a segment through `a`, and a call writes the count of segments
+through `b`. In the store the segment's slots are told by the boundaries, and
+the count says only whether the segment is there, which is all that its lookup
+takes of the word (`lookupOf`). -/
+namespace LengthBesideSegment
+
+open RelProbe StateProbe StateCounter
+
+def segment : RowRegion := { path := [], selection := .segment "i" }
+
+/-- The integer a word holds. -/
+def number : Option Owned → Option Int
+  | some (.int _ _ z) => some z
+  | _ => none
+
+/-- Where segment `z` begins and ends among the elements, by the ends of the
+first and the second. -/
+def bounds (first second : Option Owned) (z : Int) : Option (Int × Int) :=
+  if z = 0 then (number first).map (0, ·)
+  else if z = 1 then (number first).bind fun lo => (number second).map (lo, ·)
+  else none
+
+/-- The slots of segment `z`: word 0 counts the segments, words 1 and 2 are the
+ends of the two there may be, and the elements lie after them. -/
+def segmentSlots (w : Owned) (z : Int) : Option (List Nat) :=
+  if lengthAdmits (w.at? [0]) z then
+    (bounds (w.at? [1]) (w.at? [2]) z).map fun (lo, hi) => (List.range' lo.toNat (hi - lo).toNat).map (· + 3)
+  else none
+
+def segments : StateSetting :=
+  { IndexSupport.layout with
+    rowPaths := fun _ x => if x == "a" then [segment] else []
+    rowWrites := fun _ => []
+    layoutSupport := fun _ _ _ => [[1], [2]]
+    rowSlots := fun _ w sel idx => match sel with
+      | .segment x => (idx x).bind (segmentSlots w)
+      | _ => none }
+
+def storage : T := T.arr u64
+
+def sig : EntrySig segments :=
+  { fn := "rows", params := [("a", T.ref storage, true), ("b", T.ref storage, true), ("i", u64, false)],
+    ctx := { params := [("a", T.ref storage), ("b", T.ref storage), ("i", u64)] },
+    contract := { params := ["a", "b", "i"], result := "out", requires := [], ensures := [] } }
+
+/-- `rows` entered at the segment `i` of two, of one element and of two. -/
+def entered (i : Int) : ArrivalAt segments :=
+  let s := storeOf [("w", .owned (projV [2, 1, 3, 5, 6, 7])), ("a", .ref (pl "w")), ("b", .ref (pl "w")), ("i", o i)]
+  { store := s, entry := s, history := ([] : List Root), took := fun _ => none,
+    place := fun r => some (pl (if r == "a^" || r == "b^" then "w" else r)) }
+
+/-- The arrival at which the storage counts `n` segments. -/
+def counting (i n : Int) : ArrivalAt segments :=
+  { entered i with store := (entered i).store.setRoot (rootOf "w") (some (.owned (projV [n, 1, 3, 5, 6, 7]))) }
+
+def body : State segments := entryRoots segments sig
+
+/-- Whether a call's write of word `k` through `b` is apart from the segment `a`
+shows. -/
+def apart (i : Int) (k : Nat) : Bool := placeApart body (entered i) "b^" ((pl "w").below [k]) (atCall := true)
+
+/-- Whether the segment is found where it was after a call that leaves `n`. -/
+def found (i n : Int) : Bool := lookupsKept body (entered i) (counting i n) [("b^", (pl "w").below [0])]
+
+/-! These two test the definitions. No accepted program has such a call: EFF-1
+admits no write of the count of a run of segments, whose storage has no `cap`
+of its own [OP-13]. -/
+
+-- The count is apart from the segment, and the boundaries and its elements are not.
+#guard apart 1 0 && !apart 1 1 && !apart 1 2 && !apart 1 4 && apart 1 3
+-- A count that leaves the segment out changes what the lookup finds.
+#guard !found 1 1 && found 0 1
+-- A position below neither count finds no segment before or after.
+#guard found 5 1
+
+/-- These segments meet `StateLaws.segment_admitted`: the count bears on a
+segment's slots only by whether it admits the position. -/
+theorem segments_admitted (ty : segments.Ty) (a b : Owned) (z : Int)
+    (count : ∀ p, segments.measurePath ty a "len" = some p → lengthAdmits (a.at? p) z = lengthAdmits (b.at? p) z)
+    (words : ∀ p ∈ layoutPaths segments ty a (.segment z), segments.measurePath ty a "len" ≠ some p →
+      a.at? p = b.at? p) :
+    SameLayout segments ty a b (.segment z) := by
+  have first : a.at? [1] = b.at? [1] :=
+    words [1] (List.mem_cons_of_mem _ List.mem_cons_self) fun e =>
+      absurd (show some ([0] : Path) = some [1] from e) (by decide)
+  have second : a.at? [2] = b.at? [2] :=
+    words [2] (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)) fun e =>
+      absurd (show some ([0] : Path) = some [2] from e) (by decide)
+  refine ⟨rfl, fun x idx hx => ?_⟩
+  show (idx x).bind (segmentSlots a) = (idx x).bind (segmentSlots b)
+  rw [hx]
+  show segmentSlots a z = segmentSlots b z
+  unfold segmentSlots
+  rw [count [0] rfl, first, second]
+
+end LengthBesideSegment
+
 /-! ## A step's own write beside a lookup
 
 `put` has the row `reads(a[i]), writes(b[j])` and is entered with one window of
 two elements for both, `i` being 0 and `j` 1. The lookup through `a` reads the
 length, which the row does not declare. The step `set b^[j] = ..` is apart from
-that word because the comparison of the arguments still speaks of what `a`
-shows (`stillCompared`), before the write and after it: what `ownWrite_words`
-takes. -/
+that word all the same (`word_away`, `StateProof/AwayMidRow.lean`). Here the
+comparison of the arguments still speaks of what `a` shows (`stillCompared`),
+before the write and after it. After an element of the window is taken it does not
+(`Fixtures/OwnWrites.lean`), so no proof can rest on it. -/
 namespace OwnWriteBesideLookup
 
-open StateProbe RelProbe StateCounter StateProof.OwnWrite
+open StateProbe RelProbe StateCounter
+
+/-- What the comparison of the arguments at entry (`comparisonParts`) still
+says where a step writes under the declared place `q` of the parameter
+`writer`: the place lies under one the comparison had as written, and each
+part the observations of the parameter `d` show now, but for the words of
+lookups, is one it compared. -/
+def stillCompared {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (parts : List ComparedPart) (writer : String)
+    (q : Place) (d : FormalReads) (ty : σ.Ty) (h : Held) : Bool :=
+  parts.any (fun e => e.argument == writer && e.writes && !e.descriptor && !e.support && e.place.covers q) &&
+    (observed st d (a.inputs d) a.entry ty (captureContents a.store h)).all fun part => part.descriptor ||
+      (physicalObservation h part).all fun z =>
+        parts.any fun e => e.argument == d.parameter && !e.descriptor && e.place == z && e.support == part.support
 
 def slot (x : String) : RowRegion := { path := [.index x] }
 
@@ -320,7 +485,7 @@ def after : ArrivalAt windows :=
 def body : State windows := entryRoots windows sig
 
 /-- Whether the arguments are apart at entry, and whether the comparison still
-says at the arrival `a` what `ownWrite_words` takes of a write at `q`. -/
+speaks at the arrival `a` of a write at `q`. -/
 def compared (i j : Int) (a : ArrivalAt windows) (q : Place) : Option (Bool × Bool) := do
   let parts ← comparisonParts windows sig (entered i j).entry (entryFrame windows sig (entered i j)).roots
   let d ← body.formal? "a^"

@@ -6,7 +6,7 @@ use super::types::Named;
 use super::values::{Node, Step, ValueId};
 use super::{State, StateFailure, truth_tag};
 use crate::DeclarationId;
-use crate::semantic::entailment::integer_value;
+use crate::semantic::constant_conversion::integer_value;
 use crate::semantic::model::{CheckedConstant, CheckedConstantId, CheckedNominalKind, CheckedType, CheckedValue};
 
 /// One step the source writes below a named constant's name.
@@ -73,6 +73,10 @@ impl<'f> State<'f> {
                         None => below.extend(elements),
                     },
                     (Step::Field(field), CheckedValue::Struct { fields, .. }) => below.extend(fields.get(*field as usize)),
+                    // A value that holds another variant has no such payload.
+                    (Step::Payload { variant, field }, CheckedValue::Enum { variant: held, fields, .. }) if variant == held => {
+                        below.extend(fields.get(*field as usize));
+                    }
                     _ => {}
                 }
             }
@@ -133,6 +137,7 @@ impl<'f> State<'f> {
             .map(|held| match held {
                 CheckedValue::Integer { ty, bits } if !tag => Some(integer_value(*ty, *bits)),
                 CheckedValue::Bool(truth) if tag => Some(i128::from(truth_tag(*truth))),
+                CheckedValue::Enum { variant, .. } if tag => Some(i128::from(*variant)),
                 _ => None,
             })
             .collect::<Option<Vec<_>>>();
@@ -148,6 +153,7 @@ impl<'f> State<'f> {
     pub(crate) fn known_integer(&self, value: ValueId) -> Option<i128> {
         match (self.values.node(value), self.constant_value(value)) {
             (Node::Constant(constant), _) => Some(*constant),
+            (Node::Identity { one, .. }, _) => Some(i128::from(*one)),
             (_, Some(CheckedValue::Integer { ty, bits })) => Some(integer_value(ty, bits)),
             _ => match self.declared_values(value)?.as_slice() {
                 [CheckedValue::Integer { ty, bits }] => Some(integer_value(*ty, *bits)),

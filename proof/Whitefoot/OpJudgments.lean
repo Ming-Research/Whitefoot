@@ -55,7 +55,7 @@ def obligationOf (row : ScalarRow) (occ : Occurrence) : Option OpObligation :=
     | _ => some (.domain occ.op.spelling)
 
 -- spec OP-17 6fdb795c94c7db46
--- spec OP-17 5f5d2400eb831788
+-- spec OP-17 554e243d000fb80d
 /-- How an occurrence's obligation stands: when every operand is constant, the
 domain atom has its predicate's value at those values, of either sign;
 otherwise a positive domain atom is derived from a positive fact with the
@@ -749,7 +749,7 @@ def InPlace.noFailureExit (u : InPlace) : Bool :=
 -- spec OP-12 e30496f2571b8ed7
 -- spec OP-12 092803ea2d31e51b
 -- spec OP-12 8c5694d81bcf46d1
--- spec OP-12 49e502cc4c608599
+-- spec OP-12 b99377fb9028b53d
 -- spec OP-12 21ab60044be41602
 -- spec OP-12 8bf8e50f7640587a
 /-- OP-12 at a call whose first argument is the owned place p it assigns, in

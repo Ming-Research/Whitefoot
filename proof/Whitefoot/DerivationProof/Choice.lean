@@ -298,6 +298,18 @@ theorem append_sub (h : ∀ l ∈ ls, l ∈ ls') (w : List Lit) : ∀ l ∈ ls +
   · exact List.mem_append_left _ (h l h1)
   · exact List.mem_append_right _ h1
 
+/-- Inclusion of all the inputs to settling and trials. The clash field
+allows both a change of strategy and additional reads and bounds. -/
+structure Included (c d : Ctx) : Prop where
+  clash : ∀ (s s' : Strategy) (l m : List Lit), (∀ x ∈ l, x ∈ m) →
+    (under c s).clash l = true → (under d s').clash m = true
+  facts : c.facts ⊆ d.facts
+  insts : c.insts ⊆ d.insts
+  defs : c.defs ⊆ d.defs
+  choices : c.choices ⊆ d.choices
+  pairs : c.pairs ⊆ d.pairs
+  gains : c.gains ⊆ d.gains
+
 theorem clash_mono (H : DerTheorySetMonotone) (h : ∀ l ∈ ls, l ∈ ls')
     (hc : (under c s).clash ls = true) : (under c s').clash ls' = true := by
   refine H s.theory s'.theory c.reads (c.bounds ++ ls) (c.bounds ++ ls') (fun l hl => ?_) hc
@@ -305,30 +317,32 @@ theorem clash_mono (H : DerTheorySetMonotone) (h : ∀ l ∈ ls, l ∈ ls')
   · exact List.mem_append_left _ h1
   · exact List.mem_append_right _ (h l h1)
 
-theorem contra_mono (H : DerTheorySetMonotone) (h : ∀ l ∈ ls, l ∈ ls') (w : List Lit)
-    (hc : (under c s).contra ls w = true) : (under c s').contra ls' w = true := by
-  unfold Ctx.contra at hc ⊢
-  rcases Bool.or_eq_true_iff.1 hc with h1 | h1
-  · obtain ⟨l, hl, h2⟩ := List.any_eq_true.1 h1
-    exact Bool.or_eq_true_iff.2 (Or.inl (List.any_eq_true.2
-      ⟨l, hl, List.contains_iff_mem.2 (h _ (List.contains_iff_mem.1 h2))⟩))
-  · exact Bool.or_eq_true_iff.2 (Or.inr (clash_mono H (append_sub h w) h1))
+theorem Included.self (H : DerTheorySetMonotone) (c : Ctx) : Included c c :=
+  ⟨fun _ _ _ _ h => clash_mono H h, fun _ h => h, fun _ h => h, fun _ h => h,
+    fun _ h => h, fun _ h => h, fun _ h => h⟩
 
-theorem entails_mono (H : DerTheorySetMonotone) (h : ∀ l ∈ ls, l ∈ ls') (l : Lit)
-    (hc : (under c s).entails ls l = true) : (under c s').entails ls' l = true :=
+variable {d : Ctx}
+
+theorem contra_mono (H : Included c d) (h : ∀ l ∈ ls, l ∈ ls') (w : List Lit)
+    (hc : (under c s).contra ls w = true) : (under d s').contra ls' w = true := by
+  unfold Ctx.contra at hc ⊢
+  exact H.clash s s' _ _ (append_sub h w) hc
+
+theorem entails_mono (H : Included c d) (h : ∀ l ∈ ls, l ∈ ls') (l : Lit)
+    (hc : (under c s).entails ls l = true) : (under d s').entails ls' l = true :=
   List.all_eq_true.2 (fun w hw => contra_mono H h w (List.all_eq_true.1 hc w hw))
 
 /-- An instance that takes part at some literals does at more. -/
-theorem live_mono (H : DerTheorySetMonotone) (h : ∀ l ∈ ls, l ∈ ls') :
-    ∀ i ∈ (under c s).live ls, i ∈ (under c s').live ls' := by
+theorem live_mono (H : Included c d) (h : ∀ l ∈ ls, l ∈ ls') :
+    ∀ i ∈ (under c s).live ls, i ∈ (under d s').live ls' := by
   intro i hi
   unfold Ctx.live at hi ⊢
   obtain ⟨h1, h2⟩ := List.mem_filter.1 hi
-  exact List.mem_filter.2 ⟨h1, List.all_eq_true.2
+  exact List.mem_filter.2 ⟨H.insts h1, List.all_eq_true.2
     (fun q hq => entails_mono H h q (List.all_eq_true.1 h2 q hq))⟩
 
-theorem near_mono (H : DerTheorySetMonotone) (h : ∀ l ∈ ls, l ∈ ls') (ch : Choice)
-    (hn : (under c s).near ls ch = true) : (under c s').near ls' ch = true := by
+theorem near_mono (H : Included c d) (h : ∀ l ∈ ls, l ∈ ls') (ch : Choice)
+    (hn : (under c s).near ls ch = true) : (under d s').near ls' ch = true := by
   unfold Ctx.near at hn ⊢
   obtain ⟨a, ha, h1⟩ := List.any_eq_true.1 hn
   refine List.any_eq_true.2 ⟨a, ha, List.contains_iff_mem.2 ?_⟩
@@ -342,13 +356,15 @@ theorem near_mono (H : DerTheorySetMonotone) (h : ∀ l ∈ ls, l ∈ ls') (ch :
       rcases List.mem_append.1 h3 with h3 | h3
       · obtain ⟨i, hi, h4⟩ := List.mem_flatMap.1 h3
         exact List.mem_append_left _ (List.mem_flatMap.2 ⟨i, live_mono H h i hi, h4⟩)
-      · exact List.mem_append_right _ h3
-    · exact List.mem_append_right _ h3
+      · obtain ⟨cs, hm, hx⟩ := List.mem_flatMap.1 h3
+        exact List.mem_append_right _ (List.mem_flatMap.2 ⟨cs, H.defs hm, hx⟩)
+    · obtain ⟨pr, hm, hx⟩ := List.mem_flatMap.1 h3
+      exact List.mem_append_right _ (List.mem_flatMap.2 ⟨pr, H.pairs hm, hx⟩)
 
 /-- A source at some literals is one at more, and where trials are made. -/
-theorem sources_mono (H : DerTheorySetMonotone) (h : ∀ l ∈ ls, l ∈ ls') {t t' : Bool}
+theorem sources_included (H : Included c d) (h : ∀ l ∈ ls, l ∈ ls') {t t' : Bool}
     (ht : t = true → t' = true) :
-    ∀ src ∈ (under c s).sources t ls, src ∈ (under c s').sources t' ls' := by
+    ∀ src ∈ (under c s).sources t ls, src ∈ (under d s').sources t' ls' := by
   intro src hs
   unfold Ctx.sources at hs ⊢
   rcases List.mem_append.1 hs with hs | hs
@@ -368,12 +384,14 @@ theorem sources_mono (H : DerTheorySetMonotone) (h : ∀ l ∈ ls, l ∈ ls') {t
             refine List.mem_map.2 ⟨i, List.mem_filter.2
               ⟨live_mono H h i h1, List.all_eq_true.2 (fun q hq => ?_)⟩, he⟩
             exact List.contains_iff_mem.2 (h q (List.contains_iff_mem.1 (List.all_eq_true.1 h2 q hq)))
-        · exact List.mem_append_right _ hs
-      · exact List.mem_append_right _ hs
+        · obtain ⟨i, hm, hx⟩ := List.mem_map.1 hs
+          exact List.mem_append_right _ (List.mem_map.2 ⟨i, H.facts hm, hx⟩)
+      · obtain ⟨cs, hm, hx⟩ := List.mem_map.1 hs
+        exact List.mem_append_right _ (List.mem_map.2 ⟨cs, H.defs hm, hx⟩)
     · refine List.mem_append_right _ ?_
       obtain ⟨ch, hch, he⟩ := List.mem_map.1 hs
       obtain ⟨h1, h2⟩ := List.mem_filter.1 hch
-      exact List.mem_map.2 ⟨ch, List.mem_filter.2 ⟨h1, near_mono H h ch h2⟩, he⟩
+      exact List.mem_map.2 ⟨ch, List.mem_filter.2 ⟨H.choices h1, near_mono H h ch h2⟩, he⟩
   · refine List.mem_append_right _ ?_
     cases t with
     | false => exact absurd hs List.not_mem_nil
@@ -389,10 +407,16 @@ theorem sources_mono (H : DerTheorySetMonotone) (h : ∀ l ∈ ls, l ∈ ls') {t
           rcases List.mem_append.1 h1 with h1 | h1
           · obtain ⟨i, hi, h2⟩ := List.mem_map.1 h1
             exact List.mem_append_left _ (List.mem_map.2 ⟨i, live_mono H h i hi, h2⟩)
-          · exact List.mem_append_right _ h1
-        · exact List.mem_append_right _ h1
+          · exact List.mem_append_right _ (H.defs h1)
+        · obtain ⟨pr, hm, hx⟩ := List.mem_map.1 h1
+          exact List.mem_append_right _ (List.mem_map.2 ⟨pr, H.pairs hm, hx⟩)
       · obtain ⟨l, hl, h2⟩ := List.mem_filterMap.1 h1
         exact List.mem_append_right _ (List.mem_filterMap.2 ⟨l, h l hl, h2⟩)
+
+theorem sources_mono (H : DerTheorySetMonotone) (h : ∀ l ∈ ls, l ∈ ls') {t t' : Bool}
+    (ht : t = true → t' = true) :
+    ∀ src ∈ (under c s).sources t ls, src ∈ (under c s').sources t' ls' :=
+  sources_included (Included.self H c) h ht
 
 end
 
@@ -450,10 +474,10 @@ theorem not_mono {a b : Bool} (h : a = true → b = true) : (!b) = true → (!a)
 
 /-- At more literals, and with trials that refute no less, a source leaves
 fewer of the same cases. -/
-theorem left_fewer (H : DerTheorySetMonotone) {c : Ctx} {s s' : Strategy} {ls ls' : List Lit}
+theorem left_fewer {c d : Ctx} (H : Included c d) {s s' : Strategy} {ls ls' : List Lit}
     (h : ∀ l ∈ ls, l ∈ ls') {lower lower' : List Lit → Bool}
     (hlow : ∀ m m', (∀ l ∈ m, l ∈ m') → lower m = true → lower' m' = true) (src : Source) :
-    Fewer ((under c s').left lower' ls' src) ((under c s).left lower ls src) := by
+    Fewer ((under d s').left lower' ls' src) ((under c s).left lower ls src) := by
   cases src with
   | prem q =>
     exact Fewer.append (Fewer.unless (contra_mono H h [q]) _) (Fewer.unless (entails_mono H h q) _)
@@ -466,27 +490,27 @@ theorem left_fewer (H : DerTheorySetMonotone) {c : Ctx} {s s' : Strategy} {ls ls
 
 /-! ## Settling within a settled set -/
 
-theorem close_within (H : DerTheorySetMonotone) {c : Ctx} {s s' : Strategy} {t t' : Bool}
+theorem close_within {c d : Ctx} (H : Included c d) {s s' : Strategy} {t t' : Bool}
     (ht : t = true → t' = true) {lower lower' : List Lit → Bool}
     (hlow : ∀ m m', (∀ l ∈ m, l ∈ m') → lower m = true → lower' m' = true) {M : List Lit}
-    (hM : Decide.Settled (under c s') t' lower' M) :
+    (hM : Decide.Settled (under d s') t' lower' M) :
     ∀ (n : Nat) (ls : List Lit), c.room ls < n → (∀ l ∈ ls, l ∈ M) →
       ∃ N, (under c s).close t lower ls = some N ∧ ∀ l ∈ N, l ∈ M
   | 0, _, hn, _ => absurd hn (Nat.not_lt_zero _)
   | n + 1, ls, hn, hls => by
     rcases Decide.close_step (under c s) t lower ls with
       ⟨h1, _⟩ | ⟨_, ⟨_, e⟩ | ⟨hx, _⟩ | ⟨w, rest, hx, hr, e⟩ | ⟨w, rest, _, _, e⟩⟩
-    · have h2 := clash_mono (s' := s') H hls h1
+    · have h2 := H.clash s s' _ _ hls h1
       rw [hM.clash] at h2
       cases h2
     · exact ⟨ls, e, hls⟩
     · obtain ⟨src, hs, h1, _⟩ := Decide.next_some hx
-      have hs' : src ∈ (under c s').sources t' M := sources_mono (c := c) H hls ht src hs
+      have hs' : src ∈ (under d s').sources t' M := sources_included H hls ht src hs
       have hf := left_fewer (c := c) (s := s) (s' := s') H hls hlow src
       rw [h1] at hf
       exact absurd (List.eq_nil_of_length_eq_zero (Nat.le_zero.1 hf.len)) (hM.keeps hs').1
     · obtain ⟨src, hs, h1, hch⟩ := Decide.next_some hx
-      have hs' : src ∈ (under c s').sources t' M := sources_mono (c := c) H hls ht src hs
+      have hs' : src ∈ (under d s').sources t' M := sources_included H hls ht src hs
       have hf := left_fewer (c := c) (s := s) (s' := s') H hls hlow src
       obtain ⟨hk1, hk2⟩ := hM.keeps hs'
       rcases Decide.changes_true hch with h2 | ⟨v, h2, hu, _⟩
@@ -494,11 +518,11 @@ theorem close_within (H : DerTheorySetMonotone) {c : Ctx} {s s' : Strategy} {t t
       · cases h2
         rw [h1] at hf
         have hw : ∀ l ∈ w, l ∈ M := by
-          rcases hl : (under c s').left lower' M src with _ | ⟨x, _ | ⟨y, zs⟩⟩
+          rcases hl : (under d s').left lower' M src with _ | ⟨x, _ | ⟨y, zs⟩⟩
           · exact absurd hl hk1
           · have hxw : x = w := List.mem_singleton.1 (hf.sub x (by rw [hl]; exact List.mem_cons_self))
             rw [hxw] at hl
-            exact hk2 w hl hu
+            exact hk2 w hl (fun l hm => H.gains (hu l hm))
           · have h3 := hf.len
             rw [hl] at h3
             simp at h3
@@ -514,16 +538,16 @@ theorem isNone_false {α : Type} {o : Option α} (h : o.isNone = false) : ∃ a,
 
 /-- A set refuted at a level is refuted at every higher one, with every
 literal added and under every strategy. -/
-theorem refutes_mono (H : DerTheorySetMonotone) (c : Ctx) : ∀ (n m : Nat) (s s' : Strategy)
+theorem refutes_included {c d : Ctx} (H : Included c d) : ∀ (n m : Nat) (s s' : Strategy)
     (ls ls' : List Lit), n ≤ m → (∀ l ∈ ls, l ∈ ls') → (under c s).refutes n ls = true →
-      (under c s').refutes m ls' = true := by
+      (under d s').refutes m ls' = true := by
   have key : ∀ {s s' : Strategy} {t t' : Bool} {lower lower' : List Lit → Bool} {ls ls' : List Lit},
       (t = true → t' = true) →
       (∀ m m', (∀ l ∈ m, l ∈ m') → lower m = true → lower' m' = true) → (∀ l ∈ ls, l ∈ ls') →
       ((under c s).close t lower ls).isNone = true →
-      ((under c s').close t' lower' ls').isNone = true := by
+      ((under d s').close t' lower' ls').isNone = true := by
     intro s s' t t' lower lower' ls ls' ht hlow hsub h
-    cases h1 : ((under c s').close t' lower' ls').isNone with
+    cases h1 : ((under d s').close t' lower' ls').isNone with
     | true => rfl
     | false =>
       obtain ⟨M, hM⟩ := isNone_false h1
@@ -547,6 +571,11 @@ theorem refutes_mono (H : DerTheorySetMonotone) (c : Ctx) : ∀ (n m : Nat) (s s
       exact key (t := true) (t' := true) (fun h => h)
         (fun a b hab h1 => ih m s s' a b (Nat.le_of_succ_le_succ hle) hab h1) hsub h
 
+theorem refutes_mono (H : DerTheorySetMonotone) (c : Ctx) : ∀ (n m : Nat) (s s' : Strategy)
+    (ls ls' : List Lit), n ≤ m → (∀ l ∈ ls, l ∈ ls') → (under c s).refutes n ls = true →
+      (under c s').refutes m ls' = true :=
+  refutes_included (Included.self H c)
+
 /-! ## The joins left undecided -/
 
 theorem bool_eq {a b : Bool} (h : a = true → b = true) (h' : b = true → a = true) : a = b := by
@@ -557,12 +586,12 @@ theorem decided_eq (H : DerTheorySetMonotone) {c : Ctx} {s s' : Strategy} {ls ls
     (under c s).decided ls ch = (under c s').decided ls' ch := by
   unfold Ctx.decided
   have h1 : (under c s).near ls ch = (under c s').near ls' ch :=
-    bool_eq (near_mono (c := c) H h ch) (near_mono (c := c) H h' ch)
+    bool_eq (near_mono (Included.self H c) h ch) (near_mono (Included.self H c) h' ch)
   have h2 : ch.cases.filter (fun w => !(under c s).contra ls w) =
       ch.cases.filter (fun w => !(under c s').contra ls' w) := by
     apply List.filter_congr
     intro w _
-    rw [bool_eq (contra_mono (s := s) (s' := s') H h w) (contra_mono (s := s') (s' := s) H h' w)]
+    rw [bool_eq (contra_mono (s := s) (s' := s') (Included.self H c) h w) (contra_mono (s := s') (s' := s) (Included.self H c) h' w)]
   rw [h1, h2]
 
 theorem undecided_same (H : DerTheorySetMonotone) (HS : DerSolvedSetMonotone) (e : Elab)
@@ -581,7 +610,7 @@ theorem undecided_same (H : DerTheorySetMonotone) (HS : DerSolvedSetMonotone) (e
     | none => rfl
     | some M =>
       obtain ⟨h2, h3⟩ := Decide.close_settled _ _ (Nat.lt_succ_self _) M h1
-      obtain ⟨N, h4, _⟩ := close_within (s := s') (t := false) H (fun h => h) hlow h3
+      obtain ⟨N, h4, _⟩ := close_within (s := s') (t := false) (Included.self H c) (fun h => h) hlow h3
         (c.room e.st.lits + 1) e.st.lits (Nat.lt_succ_self _) h2
       rw [h] at h4
       cases h4
@@ -595,7 +624,7 @@ theorem undecided_same (H : DerTheorySetMonotone) (HS : DerSolvedSetMonotone) (e
           (under c s').close false (fun _ => false) e.st.lits = some M' → ∀ l ∈ M, l ∈ M' := by
         intro s s' M M' h h'
         obtain ⟨h3, h4⟩ := Decide.close_settled _ _ (Nat.lt_succ_self _) M' h'
-        obtain ⟨N, h5, h6⟩ := close_within (s := s) (t := false) H (fun h => h) hlow h4
+        obtain ⟨N, h5, h6⟩ := close_within (s := s) (t := false) (Included.self H c) (fun h => h) hlow h4
           (c.room e.st.lits + 1) e.st.lits (Nat.lt_succ_self _) h3
         rw [h] at h5
         cases h5

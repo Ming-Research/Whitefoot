@@ -1,3 +1,4 @@
+import Whitefoot.PremiseFormsProof
 import Whitefoot.SourceCopies
 import Whitefoot.RowReasons
 import Fixtures.SiteViews
@@ -56,6 +57,7 @@ def listed : Callee → Callee
   | .construction t fs => .construction t fs
   | .exchange => .exchange
   | .object op => .object op
+  | .external name => .external name
 
 theorem listed_text {c : Callee} {why : String} (h : listed c = .unresolved why) : why = "a call with no callee" := by
   cases c <;> simp only [listed, Callee.unresolved.injEq, reduceCtorEq] at h
@@ -82,6 +84,21 @@ theorem listed_texts (src : Source) : ReaderTexts listedParams src where
     intro v why h
     cases h
     decide +kernel
+  supplied := by
+    intro caller at_ t entry given
+    have given : (none : Option CallTarget) = some t := given
+    cases given
+  host := by
+    intro caller at_ t fn writes ends given
+    have given : (none : Option CallTarget) = some t := given
+    cases given
+
+/-- A host function that waits and takes no reference is one WAIT-3 lets a
+call start, so no reader gives one. -/
+theorem started_host (src : Source) : ¬ ReaderTexts
+    { listedParams with
+      target := fun _ _ => some { name := "f", params := [], waits := true, copy := true, kind := .host "f" [] false } }
+    src := fun h => h.host "" 0 _ "f" [] false rfl rfl rfl rfl
 
 /-- The case's own parameters give a reason that is not listed. -/
 theorem unlisted_texts (src : Source) : ¬ ReaderTexts overlapCaseParams src := fun h =>
@@ -91,13 +108,15 @@ theorem unlisted_texts (src : Source) : ¬ ReaderTexts overlapCaseParams src := 
 
 /-- `FnNames` decided. -/
 def namesPlain (f : SourceFn) : Bool :=
-  (f.params ++ (f.body.flatMap Tree.tokens).map (·.text)).all fun x => !copyPrefix.toList.isPrefixOf x.toList
+  (f.params ++ (f.body.flatMap Tree.tokens).map (·.text)).all fun x =>
+    ((copyPrefix :: temporaryStarts).all fun w => !w.toList.isPrefixOf x.toList) && !namesOpened x
 
 theorem fnNames_of {f : SourceFn} (h : namesPlain f = true) : FnNames f := by
-  have plain : ∀ x ∈ f.params ++ (f.body.flatMap Tree.tokens).map (·.text), PlainName x := by
+  have plain : ∀ x ∈ f.params ++ (f.body.flatMap Tree.tokens).map (·.text), OpenName x := by
     intro x hx
-    have free : (!copyPrefix.toList.isPrefixOf x.toList) = true := List.all_eq_true.mp h x hx
-    refine plainName_of fun p => ?_
+    obtain ⟨starts, bound⟩ := Bool.and_eq_true_iff.mp (List.all_eq_true.mp h x hx)
+    refine openName_of (fun w mem p => ?_) (by simpa using bound)
+    have free : (!w.toList.isPrefixOf x.toList) = true := List.all_eq_true.mp starts w mem
     rw [List.isPrefixOf_iff_prefix.mpr p] at free
     cases free
   exact
@@ -110,6 +129,10 @@ theorem case_names : ReaderNames overlapCaseParams overlapCaseSource where
     intro f hf
     have all : overlapCaseSource.fns.all namesPlain = true := by decide +kernel
     exact fnNames_of (List.all_eq_true.mp all f hf)
+  target := by
+    intro caller at_ t given
+    have given : (none : Option CallTarget) = some t := given
+    cases given
   release := by
     intro pt act gone _ e he
     have he : e ∈ ([] : List (Place × (Owned → List ObjId))) := he
@@ -124,8 +147,27 @@ def copyNamed : Source :=
   { overlapCaseSource with fns := [{ name := "f", params := [copyPrefix], results := [], body := [] }] }
 
 theorem copy_names : ¬ ReaderNames overlapCaseParams copyNamed := fun h =>
-  PlainName.apart ((h.source _ (List.mem_singleton.mpr rfl)).params copyPrefix (List.mem_singleton.mpr rfl))
-    (List.prefix_refl _)
+  ((h.source _ (List.mem_singleton.mpr rfl)).params copyPrefix (List.mem_singleton.mpr rfl)).apart copyPrefix
+    List.mem_cons_self (List.prefix_refl _)
+
+/-- A source with a function whose parameter has the name of the temporary an
+assignment's row keeps the value it displaces in. -/
+def temporaryNamed : Source :=
+  { overlapCaseSource with fns := [{ name := "f", params := [displacedName], results := [], body := [] }] }
+
+theorem temporary_names : ¬ ReaderNames overlapCaseParams temporaryNamed := fun h =>
+  displaced_reserved ((h.source _ (List.mem_singleton.mpr rfl)).params displacedName (List.mem_singleton.mpr rfl))
+
+/-- A source with a function whose parameter has the name the symbolic code
+gives the state of a statement's binding. -/
+def openedNamed : Source :=
+  { overlapCaseSource with fns := [{ name := "f", params := ["x@[0]^"], results := [], body := [] }] }
+
+#guard "x@[0]^" == referentName (binderName "x" [0])
+
+theorem opened_names : ¬ ReaderNames overlapCaseParams openedNamed := fun h =>
+  absurd ((h.source _ (List.mem_singleton.mpr rfl)).params "x@[0]^" (List.mem_singleton.mpr rfl)).bound
+    (by decide +kernel)
 
 /-! ## The views -/
 
@@ -133,16 +175,9 @@ theorem copy_names : ¬ ReaderNames overlapCaseParams copyNamed := fun h =>
 none. -/
 theorem acc_none {Q : Type} (J : Judges Q) (serves : Serves) (i : Nat) {uses : List Use}
     (h : ∀ u ∈ uses, u.cell? = none) : J.cellAcc serves uses i = none := by
-  unfold Judges.cellAcc
-  dsimp only
-  induction uses with
-  | nil => rfl
-  | cons u us ih =>
-    have other : (u.cell? != some i) = true := by
-      rw [h u List.mem_cons_self]
-      rfl
-    simp only [List.foldl_cons, other, ↓reduceIte]
-    exact ih fun x hx => h x (List.mem_cons_of_mem _ hx)
+  apply cellAcc_none
+  intro u hu
+  simp [h u hu]
 
 theorem run_acc_none {Q : Type} (J : Judges Q) {ms : List (Member Q)}
     (h : ∀ m ∈ ms, ∀ a ∈ m.accesses, a.use.cell? = none) (i : Nat) : (SiteView.run ms).acc J i = none := by
@@ -157,15 +192,20 @@ theorem case_site {s : SourceSite} {pt : SourcePt} (h : overlapCaseCode.siteAt p
   List.mem_singleton.mp (show s ∈ overlapCaseSites from List.mem_of_find?_eq_some h)
 
 theorem case_views : ViewsHaveTheirMembers overlapCaseCode overlapCaseCode.judges (pointViews overlapCaseCode) := by
-  intro pt s here _ _
+  intro pt s here
   obtain rfl := case_site here
   have view : pointViews overlapCaseCode pt = .run
       (((SourceSite.members overlapCaseCode.base.params overlapCaseCode.base.source
         { fn := "main", first := [2], count := 2 }).getD []).map (·.1)) := by
-    simp only [pointViews, here]
-  refine ⟨⟨_, view, by decide +kernel⟩, fun i => ?_⟩
-  rw [view]
-  exact run_acc_none _ (by decide +kernel) i
+    simp only [pointViews, here, SourceSite.view, Option.getD_some]
+  have none : SourceSite.cells overlapCaseCode.base.params overlapCaseCode.base.source
+      { fn := "main", first := [2], count := 2 } = [] :=
+    List.eq_nil_of_length_eq_zero (by decide +kernel)
+  dsimp only
+  rw [none]
+  refine ⟨⟨_, view, by decide +kernel⟩, fun i => ?_, fun i x h => by simp at h⟩
+  rw [view, run_acc_none _ (by decide +kernel) i]
+  simp
 
 /-- The same views, each without its first member. -/
 def shortViews (pt : SourcePt) : SiteView SitePlace :=
@@ -183,8 +223,8 @@ theorem short_views : ¬ ViewsHaveTheirMembers overlapCaseCode overlapCaseCode.j
   let pt : SourcePt := { fn := "main", pos := [2], phase := 0 }
   have there : (overlapCaseCode.siteAt pt).isSome = true := by decide +kernel
   obtain ⟨s, here⟩ := Option.isSome_iff_exists.mp there
-  obtain ⟨⟨ms, view, length⟩, _⟩ := h pt s here rfl (by decide)
   obtain rfl := case_site here
+  obtain ⟨⟨ms, view, length⟩, _⟩ := h pt _ here
   have one : runCount (shortViews pt) = 1 := by decide +kernel
   rw [view] at one
   have one : ms.length = 1 := one
