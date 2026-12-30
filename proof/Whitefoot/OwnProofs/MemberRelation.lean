@@ -79,14 +79,17 @@ variable {R : Realized C P Ty}
 /-- The member simulation needs a checked source statement, a handover
 or the control facts of the executing definition. All three refer to the
 same top frame and the same stack below it. -/
-theorem rows_of_turns {u : Machine P} (stood : Stood R.nodeOf R.prog u)
-    (turns : ∀ s st f rest, RunningFrame R.code R.env u s st f → st.frames = f :: rest →
+def TurnsAt (R : Realized C P Ty) (u : Machine P) : Prop :=
+  ∀ s st f rest, RunningFrame R.code R.env u s st f → st.frames = f :: rest →
       (∃ fn j, R.nodeOf f.point = some (fn, j) ∧
         frameRealizes R.tc (R.val u f) R.prog R.nodeOf R.pr fn j u.store (rowStoreBefore R.code u st f)
           f rest (u.counts f.origin).started (R.result u st f) = true) ∨
       (∃ below tail, rest = below :: tail ∧
         MemberControl.ends R.nodeOf f below (Code.rowAt R.code f.point f.act) = true) ∨
-      SuppliedTurn R u st f) : RowsAt R u := by
+      SuppliedTurn R u st f
+
+theorem rows_of_turns {u : Machine P} (stood : Stood R.nodeOf R.prog u)
+    (turns : TurnsAt R u) : RowsAt R u := by
   intro s st f rest running frames
   rcases turns s st f rest running frames with ⟨fn, j, at_, ok⟩ | other
   · obtain ⟨c, a, node, inBody⟩ := reads_node ok
@@ -95,14 +98,17 @@ theorem rows_of_turns {u : Machine P} (stood : Stood R.nodeOf R.prog u)
     exact .inl ⟨fn, j, c, a, node, at_, inBody, checked_of_read R.code stand inBody ok⟩
   · exact .inr other
 
-/-- A machine's rows as the relation reads them are as the simulation asks. -/
-theorem rows_of_read {u : Machine P} (stood : Stood R.nodeOf R.prog u)
-    (rows : RowsRealize R.code R.env R.tc R.pr R.prog R.nodeOf R.val u) : RowsAt R u := by
-  apply rows_of_turns stood
+theorem turns_of_read {u : Machine P}
+    (rows : RowsRealize R.code R.env R.tc R.pr R.prog R.nodeOf R.val u) : TurnsAt R u := by
   intro s st f rest running frames
   rcases (rows s st f rest running frames).2 with ⟨fn, j, at_, ok, _⟩ | ends
   · exact .inl ⟨fn, j, at_, ok⟩
   · exact .inr (.inl ends)
+
+/-- A machine's rows as the relation reads them are as the simulation asks. -/
+theorem rows_of_read {u : Machine P} (stood : Stood R.nodeOf R.prog u)
+    (rows : RowsRealize R.code R.env R.tc R.pr R.prog R.nodeOf R.val u) : RowsAt R u :=
+  rows_of_turns stood (turns_of_read rows)
 
 theorem points_of_read {u : Machine P}
     (rows : RowsRealize R.code R.env R.tc R.pr R.prog R.nodeOf R.val u) : PointsRead R u := by
@@ -111,6 +117,22 @@ theorem points_of_read {u : Machine P}
   rw [show execRow st.reach (Code.rowAt R.code f.point f.act) u.store [] = .ok store events ctl from ran] at stay
   exact stay
 
+/-- Establish standing on each prefix before using it to read the next
+turn. Private turns need no source-node witness in this induction. -/
+theorem ordered_of_turns {sizes : Extra} {last : Machine P}
+    (path : StepPath (Timed R.code R.env sizes) (Machine.start R.code) last) (limit : NoneTaken last)
+    (entry : ∀ a, PointReading.act (Code.entry (P := P) R.code) a = a)
+    (read : ∀ u, UpTo R.code R.env last u → NoneTaken u → TurnsAt R u ∧ PointsRead R u) :
+    Ordered R sizes last := by
+  have rows : ∀ u, Reaches R.code R.env (Machine.start R.code) u → Reaches R.code R.env u last →
+      NoneTaken u → Stood R.nodeOf R.prog u → RowsAt R u :=
+    fun u reach finish free stood => rows_of_turns stood (read u (.of_path reach finish) free).1
+  have points : ∀ u, Reaches R.code R.env (Machine.start R.code) u → Reaches R.code R.env u last →
+      NoneTaken u → PointsRead R u :=
+    fun u reach finish free => (read u (.of_path reach finish) free).2
+  exact ⟨path, limit, entry, fun u reach finish free =>
+    rows u reach finish free (stood_of entry rows points reach finish free), points⟩
+
 /-- An execution whose rows realize the program is one a run of the induction
 reads. -/
 theorem ordered_of_read {sizes : Extra} {last : Machine P}
@@ -118,14 +140,10 @@ theorem ordered_of_read {sizes : Extra} {last : Machine P}
     (entry : ∀ a, PointReading.act (Code.entry (P := P) R.code) a = a)
     (rows : ∀ u, UpTo R.code R.env last u → RowsRealizeAt R.code R.env R.tc R.pr R.prog R.nodeOf R.val u) :
     Ordered R sizes last := by
-  have points : ∀ u, Reaches R.code R.env (Machine.start R.code) u → Reaches R.code R.env u last → NoneTaken u → PointsRead R u :=
-    fun u reach finish none_ => points_of_read ((rows u (.of_path reach finish)).1 none_)
-  have stands : ∀ u, Reaches R.code R.env (Machine.start R.code) u → Reaches R.code R.env u last → NoneTaken u → Stood R.nodeOf R.prog u :=
-    fun u reach finish none_ => stood_of entry
-      (fun u reach finish none_ stood => rows_of_read stood ((rows u (.of_path reach finish)).1 none_)) points
-      reach finish none_
-  exact ⟨path, limit, entry, fun u reach finish none_ =>
-    rows_of_read (stands u reach finish none_) ((rows u (.of_path reach finish)).1 none_), points⟩
+  apply ordered_of_turns path limit entry
+  intro u passed free
+  have realized := (rows u passed).1 free
+  exact ⟨turns_of_read realized, points_of_read realized⟩
 
 /-! ## The rows of the run -/
 
@@ -170,6 +188,44 @@ theorem Faces.joins (k : Faces R sizes u s t g gs st f rest)
     | _ => rfl
 
 end
+
+/-- A site-less executing frame in the projection comes from the same
+private turn. A member handover cannot appear as a running row. -/
+theorem Ordered.supplied_source (h : Ordered R sizes last)
+    {v : Machine (Point P)} {s : StrandId} {t : Strand (Point P)} {g : Frame (Point P)}
+    (running : (S).Running v s t g) (absent : (S).nodeOf g.point = none) :
+    ∃ u st f rest gs, v = view u ∧ Passed R sizes last u ∧ Faces R sizes u s t g gs st f rest ∧
+      SuppliedTurn R u st f ∧ g = own f ∧
+      (S).nodeOf.supplied g.point = R.nodeOf.supplied f.point := by
+  obtain ⟨u, st, f, rest, gs, rfl, p, k⟩ := h.source running
+  rcases h.rows u p.reach p.finish (h.untaken p) s st f rest k.running k.frames with
+    ⟨fn, j, _, _, _, at_, _⟩ | ⟨below, tail, eq, ends⟩ | turn
+  · have no : R.nodeOf f.point = none := k.node.symm.trans absent
+    rw [at_] at no
+    cases no
+  · subst eq
+    exact (ends_silent k.top ends).elim
+  · exact ⟨u, st, f, rest, gs, rfl, p, k, turn, k.own_ turn.own, k.supplied⟩
+
+/-- Recover the executed row with its exact event list and output store.
+The ordinary activation has no saved member continuation. -/
+theorem Ordered.supplied_result (h : Ordered R sizes last)
+    {v : Machine (Point P)} {s : StrandId} {t : Strand (Point P)} {g : Frame (Point P)}
+    {out : Store} {events : List RowEvent} {ctl : Control (Point P)}
+    (running : (S).Running v s t g) (absent : (S).nodeOf g.point = none)
+    (ran : (S).result v t g = .ok out events ctl) :
+    ∃ u st f a originalCtl, v = view u ∧ Passed R sizes last u ∧
+      RunningFrame R.code R.env u s st f ∧ g = own f ∧
+      (S).nodeOf.supplied g.point = some a ∧ R.nodeOf.supplied f.point = some a ∧
+      R.result u st f = .ok out events originalCtl ∧ ctl = control f.point none originalCtl ∧
+      (ownedByNoKind originalCtl ∨ ∃ values, originalCtl = .ret values) ∧
+      ∀ ms cells next, originalCtl ≠ .overlap ms cells next := by
+  obtain ⟨u, st, f, rest, gs, rfl, p, k, turn, frame, same⟩ := h.supplied_source running absent
+  obtain ⟨a, marked⟩ := turn.marked
+  obtain ⟨originalCtl, row, eq⟩ := k.ran ran
+  rw [show saved R.nodeOf f rest = none by simp [saved, turn.own]] at eq
+  exact ⟨u, st, f, a, originalCtl, rfl, p, k.running, frame, same.trans marked, marked,
+    row, eq, turn.ends row⟩
 
 /-- Each frame the run executes realizes its node. -/
 theorem Ordered.rows_realize (h : Ordered R sizes last)

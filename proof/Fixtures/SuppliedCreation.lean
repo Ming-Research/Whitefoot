@@ -195,5 +195,7 @@ private def linkedTrial : Bool :=
 #print axioms Kernel.InOrder.Ordered.supplied_step
 #print axioms Kernel.InOrder.SuppliedTurn.of_confined
 #print axioms Kernel.InOrder.rows_of_turns
+#print axioms Kernel.InOrder.ordered_of_turns
+#print axioms Kernel.InOrder.Ordered.supplied_result
 
 end CellCreation
