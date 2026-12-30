@@ -1708,6 +1708,7 @@ import Whitefoot.CreationTypes
 import Whitefoot.RetainedHandles
 import Whitefoot.CallProof.WriteCopies
 import Whitefoot.CallProof.WriteCover
+import Whitefoot.CallProof.WriteSelection
 import Whitefoot.CallProof.WriteTurns
 import Whitefoot.LiveRootTypes
 import Whitefoot.ConcurrencyProof.StandingFrames
