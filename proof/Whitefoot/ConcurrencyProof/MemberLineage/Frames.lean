@@ -46,14 +46,14 @@ theorem Sound.withPending (h : Sound m st) {ps : List Pending} (frames : st.fram
 
 theorem Executing.enter (r : Executing c env last m n u st f fs ctl)
     (entry : P) (args : List (String × Held)) (dests : List Place) (rest : List (Frame P))
-    (ps : List Pending) (argsOk : Args f.origin args)
+    (ps : List Pending) (windows : List WindowExtent) (argsOk : Args f.origin args)
     (destOk : ∀ p ∈ dests, Local f.origin p) (callers : Stack m st.id rest)
     (queue : Queue f.origin ((f.origin, (u.counts f.origin).acts) :: rest.map Frame.act) ps)
     (run : let counts := u.counts f.origin
            let a := (f.origin, counts.acts)
            let v := { u with store := bindArgs u.store a args }
            let w := v.emit st.id (bindEvents a args)
-           let top : Frame P := { point := entry, act := a, dests, origin := f.origin }
+           let top : Frame P := { point := entry, act := a, dests, origin := f.origin, windows }
            n = commit ((w.setCounts f.origin { counts with acts := counts.acts + 1 }).setStrand
              { resumeWith st (top :: rest) with pending := ps }) eff) :
     Advance c env last m n st.id := by
@@ -62,7 +62,7 @@ theorem Executing.enter (r : Executing c env last m n u st f fs ctl)
   let a : ActId := (o, counts.acts)
   let v : Machine P := { u with store := bindArgs u.store a args }
   let w := v.emit st.id (bindEvents a args)
-  let top : Frame P := { point := entry, act := a, dests, origin := o }
+  let top : Frame P := { point := entry, act := a, dests, origin := o, windows }
   let t := { resumeWith st (top :: rest) with pending := ps }
   change n = commit ((w.setCounts o { counts with acts := counts.acts + 1 }).setStrand t) eff at run
   have q : Quiet Any st.origin [] v w :=
@@ -135,7 +135,7 @@ theorem Executing.call {entry pt : P} {args : List (String × Held)} {dests : Li
     (r : Executing c env last m n u st f fs (.call entry args dests pt))
     (run : Yields n (applyControl env u (running st) f fs (.call entry args dests pt) accs eff)) :
     Advance c env last m n st.id := by
-  refine r.enter (eff := eff) entry args dests _ [] ?_ r.operands.places (r.stack.point pt)
+  refine r.enter (eff := eff) entry args dests _ [] [] ?_ r.operands.places (r.stack.point pt)
     (by simp [Queue]) run
   intro d hd
   exact r.operands.args _ (List.mem_map.mpr ⟨d, hd, rfl⟩)
@@ -153,7 +153,7 @@ theorem Executing.tail {entry : P} {args : List (String × Held)}
   -- The pending work is the step's own, read off `run`: the strand's
   -- (none, as it runs), the releases the transfer owes, and the drop of the
   -- replaced activation.
-  refine r.enter (eff := eff) entry args f.dests fs _ ?_ r.stack.head.dest r.stack.tail ?_ run
+  refine r.enter (eff := eff) entry args f.dests fs _ f.windows ?_ r.stack.head.dest r.stack.tail ?_ run
   · intro d hd
     exact r.operands.args _ (List.mem_map.mpr ⟨d, hd, rfl⟩)
   · apply Queue.append

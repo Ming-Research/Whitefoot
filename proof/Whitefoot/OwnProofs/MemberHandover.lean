@@ -21,10 +21,10 @@ local notation "mapped" => strand Point.own (stack R.nodeOf) (boundary sizes)
 local notation "S" => run R (ofExtra sizes) (order last) goes
 
 def returningFrame (f : Frame P) (g : Frame (Point P)) : Frame (Point P) :=
-  { g with point := .returning f.point f.act (expand g), origin := f.origin }
+  { g with point := .returning f.point f.act (expand g), origin := f.origin, windows := f.windows }
 
 def movingFrame (m : Machine P) (f : Frame P) (g : Frame (Point P)) (p : P) : Frame (Point P) :=
-  { g with point := .moving p m (R.val m f), origin := f.origin }
+  { g with point := .moving p m (R.val m f), origin := f.origin, windows := f.windows }
 
 def betweenStrand (m : Machine P) (t : Strand P) (f : Frame P) (g : Frame (Point P))
     (gs : List (Frame (Point P))) (p : P) : Strand (Point P) :=

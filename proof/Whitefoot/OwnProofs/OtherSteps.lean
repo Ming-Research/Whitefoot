@@ -55,7 +55,7 @@ def Unbinding (e : Event) : Prop := ∀ r ts b, e.kind ≠ .refBind r ts b
 
 /-- The event does not end a reference of root `r` to the places `ts`. -/
 def Spares (r : Root) (ts : List Place) (base : RefSupport) (e : Event) : Prop :=
-  ∀ ev, invEvOf (fun _ => none) e = some ev →
+  ∀ ev, invEvOf (fun _ => none) e (some (r, ts, base)) = some ev →
     ts.any (invalidates machineRel ev) = false ∧ base.endedBy ev = false ∧
       (match ev with | .scopeEnd rs => rs.contains r | _ => false) = false
 
@@ -166,7 +166,7 @@ theorem unbinding_of_inert (h : ConsumeKeeps.InertKind e.kind) : Unbinding e := 
   exact h
 
 theorem apart_of_inert {Z : Root → Prop} (h : ConsumeKeeps.InertKind e.kind) : StrandLocal.EvApart Z e := by
-  refine ⟨fun q ts b kind => ?_, fun a kind => ?_, fun rs kind => ?_, fun o kind => ?_⟩
+  refine ⟨fun q ts b kind => ?_, fun a kind => ?_, fun rs kind => ?_, fun o kind => ?_, fun w kind => ?_⟩
   all_goals
     rw [kind] at h
     exact False.elim h

@@ -91,13 +91,20 @@ theorem completes_other {r : Root} {ts : List Place} {base : RefSupport} {e : Ev
     rw [beq_false_of_ne (h o kind), Bool.false_and]
   · rfl
 
+theorem inv_none {e : Event} (h : invEvOf (fun _ => none) e = none)
+    (binding : Option (Root × List Place × RefSupport)) :
+    invEvOf (fun _ => none) e binding = none := by
+  cases k : e.kind with
+  | access a => cases ak : a.kind <;> simp [invEvOf, k, ak] at h ⊢
+  | _ => simp [invEvOf, k] at h ⊢
+
 /-- A new event that neither binds nor invalidates the reference, and does not
 complete its statement, keeps validity. The index recorded for the binding is
 unchanged. -/
 theorem valid_push {t : History} {r : Root} {i : Nat} {ts : List Place} {base : RefSupport}
     (hb : lastBind t r = some (i, ts, base)) (hv : refValid t r = true) (e : Event)
     (same : lastBind (t.push e) r = lastBind t r)
-    (ok : ∀ ev, invEvOf (fun _ => none) e = some ev →
+    (ok : ∀ ev, invEvOf (fun _ => none) e (some (r, ts, base)) = some ev →
       ts.any (invalidates machineRel ev) = false ∧ base.endedBy ev = false ∧
         (match ev with | .scopeEnd rs => rs.contains r | _ => false) = false)
     (calm : completesState r ts base e = false := by rfl) :
@@ -110,7 +117,7 @@ theorem valid_push {t : History} {r : Root} {i : Nat} {ts : List Place} {base : 
     exact hv k ⟨lt, hk.2⟩
   · subst k
     simp only [get_new, calm, Bool.not_false, Bool.true_and]
-    cases h : invEvOf (fun _ => none) e with
+    cases h : invEvOf (fun _ => none) e (some (r, ts, base)) with
     | none => rfl
     | some ev =>
       obtain ⟨h₁, h₂, h₃⟩ := ok ev h

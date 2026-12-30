@@ -58,7 +58,7 @@ theorem Exposes.handover {f below : Frame P} {tail : List (Frame P)}
       original g = below ∧ g.act = f.readAct ∧
       nodes R.nodeOf g.point = R.nodeOf below.point ∧
       stack R.nodeOf (f :: below :: tail) =
-        { g with point := .returning f.point f.act (expand g), origin := f.origin } :: gs ∧
+        { g with point := .returning f.point f.act (expand g), origin := f.origin, windows := f.windows } :: gs ∧
       nodes R.nodeOf (.returning f.point f.act (expand g)) = nodes R.nodeOf g.point := by
   obtain ⟨ds, cs, next⟩ := exposed
   obtain ⟨g, gs, frames, orig, act, pointEq, _⟩ := speaking_head R.code next

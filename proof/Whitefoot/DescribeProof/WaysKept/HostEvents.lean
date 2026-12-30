@@ -100,7 +100,7 @@ theorem host_spares {r : Root} {i : Nat} {h : Held} (wrote : SerialRowStore.Wrot
   intro x hx covers
   obtain ⟨e, he, kind⟩ := (wrote.logs.events (writeAt x.1)).mp (List.mem_map.mpr ⟨x, hx, rfl⟩)
   rcases hz with ⟨mem, ne⟩ | mem
-  · obtain ⟨ev, is, ends⟩ := StepHeads.covered_ends kind rfl covers above (covers_lt above ne)
+  · obtain ⟨ev, is, ends⟩ := StepHeads.covered_ends r (heldPlaces h) h.support kind rfl covers above (covers_lt above ne)
     rw [StepHeads.spared_since valid bound old mem e he ev is] at ends
     cases ends
   · exact StepHeads.spared_support valid bound old mem he kind rfl (ov_covers_trans covers above)

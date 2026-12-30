@@ -55,7 +55,8 @@ takes no object's state away whole, and completes no atomic statement. -/
 def KindApart (Z : Root → Prop) (k : EvKind) : Prop :=
   ((∀ q ts b, k = .refBind q ts b → ¬ Z q) ∧
     (∀ a, k = .access a → a.kind ≠ .read → ¬ Z a.place.root) ∧
-    (∀ rs, k = .scopeEnd rs → ∀ x ∈ rs, ¬ Z x)) ∧ SparesStates k ∧ ∀ o, k ≠ .atomicEnd o
+    (∀ rs, k = .scopeEnd rs → ∀ x ∈ rs, ¬ Z x)) ∧ SparesStates k ∧ (∀ o, k ≠ .atomicEnd o) ∧
+    ∀ w, k = .window w → ∀ r ∈ w.holders, ¬ Z r
 
 /-- An event apart from the roots `Z` names, which takes no object's state away
 whole, and completes a statement only as a strand whose bindings `Z` does not
@@ -66,17 +67,18 @@ def EventApart (Z : Root → Prop) (e : Event) : Prop :=
 variable {Z : Root → Prop}
 
 private theorem eventApart_of_kind {e : Event} (h : KindApart Z e.kind) : EventApart Z e :=
-  ⟨⟨h.1.1, h.1.2.1, h.1.2.2, fun o ends => (h.2.2 o ends).elim⟩, h.2.1, fun o ends => (h.2.2 o ends).elim⟩
+  ⟨⟨h.1.1, h.1.2.1, h.1.2.2, fun o ends => (h.2.2.1 o ends).elim, h.2.2.2⟩, h.2.1, fun o ends => (h.2.2.1 o ends).elim⟩
 
 private theorem plain_kind {k : EvKind} (bind : ∀ q ts b, k ≠ .refBind q ts b) (access : ∀ a, k ≠ .access a)
-    (scope : ∀ rs, k ≠ .scopeEnd rs) (completes : ∀ o, k ≠ .atomicEnd o := by simp) : KindApart Z k :=
+    (scope : ∀ rs, k ≠ .scopeEnd rs) (completes : ∀ o, k ≠ .atomicEnd o := by simp)
+    (window : ∀ w, k ≠ .window w := by simp) : KindApart Z k :=
   ⟨⟨fun q ts b h => (bind q ts b h).elim, fun a h => (access a h).elim, fun rs h => (scope rs h).elim⟩,
-    ⟨fun a h => (access a h).elim, fun rs h => (scope rs h).elim⟩, completes⟩
+    ⟨fun a h => (access a h).elim, fun rs h => (scope rs h).elim⟩, completes, fun w eq => (window w eq).elim⟩
 
 private theorem access_kind {a : Access} (h : a.kind ≠ .read → ¬ Z a.place.root) (stays : a.kind ≠ .consume) :
     KindApart Z (.access a) := by
   refine ⟨⟨fun _ _ _ e => (by cases e), fun b e => ?_, fun _ e => (by cases e)⟩, ⟨fun b e => ?_,
-    fun _ e => (by cases e)⟩, fun _ e => (by cases e)⟩
+    fun _ e => (by cases e)⟩, fun _ e => (by cases e), fun _ e => (by cases e)⟩
   · cases e
     exact h
   · cases e
@@ -85,7 +87,7 @@ private theorem access_kind {a : Access} (h : a.kind ≠ .read → ¬ Z a.place.
 private theorem scope_kind {rs : List Root} (h : ∀ x ∈ rs, ¬ Z x) (states : ∀ x ∈ rs, ∀ o, x ≠ Root.state o) :
     KindApart Z (.scopeEnd rs) := by
   refine ⟨⟨fun _ _ _ e => (by cases e), fun _ e => (by cases e), fun ss e => ?_⟩, ⟨fun _ e => (by cases e),
-    fun ss e => ?_⟩, fun _ e => (by cases e)⟩
+    fun ss e => ?_⟩, fun _ e => (by cases e), fun _ e => (by cases e)⟩
   · cases e
     exact h
   · cases e
@@ -97,7 +99,7 @@ private theorem bind_kind {act : ActId} {args : List (String × Held)} (h : ∀ 
   obtain ⟨⟨x, v⟩, _, eq⟩ := List.mem_filterMap.mp hk
   obtain ⟨ts, _, rfl⟩ := Option.map_eq_some_iff.mp eq
   refine ⟨⟨fun q us b e => ?_, fun _ e => (by cases e), fun _ e => (by cases e)⟩, ⟨fun _ e => (by cases e),
-    fun _ e => (by cases e)⟩, fun _ e => (by cases e)⟩
+    fun _ e => (by cases e)⟩, fun _ e => (by cases e), fun _ e => (by cases e)⟩
   cases e
   exact h x
 
@@ -412,7 +414,7 @@ theorem closed (h : Quiet Z a m) {p d : Place} {ps : List Pending}
     · rw [FrameStep.put_acts put]
     · rcases List.mem_cons.mp hk with rfl | hk
       · refine ⟨⟨fun _ _ _ e => (by cases e), fun b e => ?_, fun _ e => (by cases e)⟩, ⟨fun b e => ?_,
-          fun _ e => (by cases e)⟩, fun _ e => (by cases e)⟩
+          fun _ e => (by cases e)⟩, fun _ e => (by cases e), fun _ e => (by cases e)⟩
         · cases e
           exact fun _ => unread
         · cases e
@@ -440,7 +442,7 @@ private theorem completes (h : Quiet Z a m) {o : ObjId} (own : ∀ b x, b.1 = y 
   · rcases List.mem_append.mp he with he | he
     · exact quiet e he
     · rw [List.mem_singleton.mp he]
-      refine ⟨⟨nofun, nofun, nofun, fun o' eq => ?_⟩, ⟨nofun, nofun⟩, fun _ _ b x same => own b x same⟩
+      refine ⟨⟨nofun, nofun, nofun, fun o' eq => ?_, nofun⟩, ⟨nofun, nofun⟩, fun _ _ b x same => own b x same⟩
       cases eq
       exact state
   · rw [Machine.emit_store]
@@ -1581,7 +1583,7 @@ theorem other_events_apart (hfrom : R.StepFrom m s st m') (ne : t ≠ s)
           · exact .inl (by rw [kind]; trivial)
           · exact .inr (by rw [kind]; exact ⟨rfl, rfl, rfl⟩)
         · rw [List.mem_singleton.mp he]
-          refine ⟨fun _ _ _ e => (by cases e), fun w e _ => ?_, fun _ e => (by cases e), fun _ e => (by cases e)⟩
+          refine ⟨fun _ _ _ e => (by cases e), fun w e _ => ?_, fun _ e => (by cases e), fun _ e => (by cases e), fun _ e => (by cases e)⟩
           have e : EvKind.access { kind := .write, place := Place.binding f.act x } = .access w := e
           cases e
           exact OwedRetire.own_unread own ne

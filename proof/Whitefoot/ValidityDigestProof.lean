@@ -79,7 +79,7 @@ theorem Keeps.quiet {d : ValidityDigest} {t : History} (k : Keeps d t) {e : Even
     · intro valid
       obtain ⟨i, ts, base, bound⟩ := ConsumeKeeps.lastBind_of_valid valid
       refine Creation.valid_push bound valid e (last r) (fun ev h => ?_) (Creation.completes_none going)
-      rw [none_] at h
+      rw [Creation.inv_none none_] at h
       cases h
   constructor
   · intro x mem

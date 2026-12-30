@@ -941,8 +941,10 @@ def rowStep [Code C P] (c : C) (env : Env) (m : Machine P) (st : Strand P) : Str
     | .stuck why => .stop (.stuck why)
     | .ok store evs ctl =>
       let accs := RowEvent.accesses evs
-      let m1 := (({ m with store } : Machine P).emit st.id (evs.map RowEvent.toEvKind)).noteClaims accs
-      applyControl env m1 st f callers ctl accs ((accs.filter Access.shared).map fun _ => Effect.shared)
+      let boundary := windowBoundary c m.store store st f callers ctl
+      let kinds := windowKinds m.store callers evs boundary
+      let m1 := (({ m with store } : Machine P).emit st.id kinds).noteClaims accs
+      applyControl env m1 st f (windowCallers callers boundary) ctl accs ((accs.filter Access.shared).map fun _ => Effect.shared)
 
 /-- A step the strand owes: a release, or an end of life. -/
 def pendingStep (m : Machine P) (st : Strand P) : Pending → StrandStep P

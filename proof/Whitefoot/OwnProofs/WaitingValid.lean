@@ -42,9 +42,9 @@ def Keeps (r : Root) (o : ObjId) (e : Event) : Prop :=
 
 theorem keeps_of_quiet {Z : Root → Prop} {r : Root} {o : ObjId} {e : Event}
     (h : OtherStrands.EventApart Z e) (named : Z r) : Keeps r o e := by
-  obtain ⟨⟨binds, accesses, ends, completes⟩, ⟨takes, states⟩, foreign⟩ := h
+  obtain ⟨⟨binds, accesses, ends, completes, windows⟩, ⟨takes, states⟩, foreign⟩ := h
   refine ⟨⟨fun q ts b kind same => ?_, fun a kind changes same => ?_, fun rs kind x hx same => ?_,
-    fun o' kind same => ?_⟩, fun a kind consumes mark => takes a kind consumes mark o, fun rs kind => states rs kind o,
+    fun o' kind same => ?_, fun b kind x hx same => windows b kind x hx (by rw [show x = r from same]; exact named)⟩, fun a kind consumes mark => takes a kind consumes mark o, fun rs kind => states rs kind o,
     fun o' kind mine => ?_⟩
   · have same : q = r := same
     exact binds q ts b kind (by rw [same]; exact named)
@@ -59,7 +59,7 @@ theorem keeps_of_quiet {Z : Root → Prop} {r : Root} {o : ObjId} {e : Event}
     | _ => exact absurd mine (by simp [Root.strand?])
 
 theorem keeps_of_inert {r : Root} {o : ObjId} {e : Event} (h : ConsumeKeeps.InertKind e.kind) : Keeps r o e := by
-  refine ⟨⟨fun q ts b kind => ?_, fun a kind => ?_, fun rs kind => ?_, fun o' kind => ?_⟩, fun a kind => ?_,
+  refine ⟨⟨fun q ts b kind => ?_, fun a kind => ?_, fun rs kind => ?_, fun o' kind => ?_, fun b kind => ?_⟩, fun a kind => ?_,
     fun rs kind => ?_, fun o' kind => ?_⟩
   all_goals
     rw [kind] at h
@@ -80,7 +80,7 @@ theorem keeps_of_harmless {d r : Root} {o : ObjId} {e : Event} (h : ConsumeKeeps
       exact False.elim h
 
 private theorem ends_nothing {r : Root} {o : ObjId} {e : Event} (keeps : Keeps r o e) {ev : InvEv Place Root}
-    (hev : invEvOf (fun _ => none) e = some ev) :
+    (hev : invEvOf (fun _ => none) e (some (r, [⟨.state o, []⟩], ⟨none, []⟩)) = some ev) :
     ([⟨.state o, []⟩] : List Place).any (invalidates machineRel ev) = false ∧
       (⟨none, []⟩ : RefSupport).endedBy ev = false ∧
       (match ev with | .scopeEnd rs => rs.contains r | _ => false) = false := by
@@ -98,7 +98,7 @@ private theorem ends_nothing {r : Root} {o : ObjId} {e : Event} (keeps : Keeps r
       · rename_i mark
         cases hev
         refine ⟨?_, base, rfl⟩
-        have away := keeps.2.1 a kind takes (by simpa using mark)
+        have away := keeps.2.1 a kind takes (by exact Bool.eq_false_iff.mpr fun ha => mark (by simp [ha]))
         apply StrandLocal.any_eq_false_of
         intro q hq
         rw [List.mem_singleton.mp hq]
@@ -129,12 +129,16 @@ private theorem ends_nothing {r : Root} {o : ObjId} {e : Event} (keeps : Keeps r
       cases has : rs.contains r with
       | false => rfl
       | true => exact absurd rfl (keeps.1.2.2.1 rs kind r (List.contains_iff_mem.mp has))
+  · rename_i b kind
+    have off : b.holders.contains r = false :=
+      Bool.eq_false_iff.mpr fun hit => keeps.1.2.2.2.2 b kind r (List.contains_iff_mem.mp hit) rfl
+    simp [off] at hev
   · simp at hev
 
 /-- An access at another root than `r`, and not of the whole state of `o`. -/
 theorem keeps_of_access {r : Root} {o : ObjId} {e : Event} {a : Access} (kind : e.kind = .access a)
     (other : a.place.root ≠ r) (state : a.place ≠ ⟨.state o, []⟩) : Keeps r o e := by
-  refine ⟨⟨fun q ts b k => ?_, fun b k _ => ?_, fun rs k => ?_, fun o' k => ?_⟩, fun b k _ _ => ?_, fun rs k => ?_,
+  refine ⟨⟨fun q ts b k => ?_, fun b k _ => ?_, fun rs k => ?_, fun o' k => ?_, fun w k => ?_⟩, fun b k _ _ => ?_, fun rs k => ?_,
     fun o' k => ?_⟩
   all_goals
     rw [kind] at k

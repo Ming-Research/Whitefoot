@@ -537,6 +537,62 @@ private theorem contains_renamed (inj : ∀ a b, g a = g b → a = b) (rs : List
   | nil => rfl
   | cons x xs ih => simp only [List.map_cons, List.contains_cons, beq_names inj, ih]
 
+private theorem window_renamed (inj : ∀ a b, g a = g b → a = b)
+    (w : WindowBoundary) (r : Root) (ts : List Place) (b : RefSupport) :
+    (w.renamed g).ends (g r) (ts.map (Place.renamed g)) (support g b) = w.ends r ts b := by
+  have equal : ∀ p q : Place, (p.renamed g == q.renamed g) = (p == q) := by
+    intro p q
+    rw [Bool.eq_iff_iff, beq_iff_eq, beq_iff_eq]
+    constructor
+    · intro h
+      have roots := inj p.root q.root (congrArg Place.root h)
+      have paths : p.path = q.path := congrArg Place.path h
+      cases p; cases q
+      rw [Place.mk.injEq]
+      exact ⟨roots, paths⟩
+    · exact congrArg (Place.renamed g)
+  have matchBase : ∀ (o : Option Place) (p : Place),
+      (o.map (Place.renamed g) == some (p.renamed g)) = (o == some p) := by
+    intro o p
+    cases o with
+    | none => rfl
+    | some q => rw [Bool.eq_iff_iff, beq_iff_eq, beq_iff_eq, Option.map_some, Option.some.injEq,
+        Option.some.injEq, ← beq_iff_eq, equal, beq_iff_eq]
+  have inside : ∀ (o : Option Place) (p : Place),
+      (o.map (Place.renamed g)).any (fun q => intoWindowAt q (p.renamed g)) =
+        o.any (fun q => intoWindowAt q p) := by
+    intro o p
+    cases o <;> simp [Option.any, intoWindowAt, Place.renamed, beq_names inj]
+  have lost : ∀ (x : WindowExtent) (p : Place), (x.renamed g).lost (p.renamed g) = x.lost p := by
+    intro x p
+    simp only [WindowExtent.lost, WindowExtent.renamed, intoWindowAt, Place.renamed, beq_names inj]
+  have atPlace : ∀ p : Place, (w.renamed g).endsAt (p.renamed g) = w.endsAt p := by
+    intro p
+    cases op : w.operation <;>
+      simp [WindowBoundary.endsAt, WindowBoundary.renamed, op, Option.any, WinOp.invalidation,
+        List.any_map, Function.comp_def, inside, lost]
+  have lostRun : ∀ (y : WindowExtent) (x : RunBase),
+      (y.renamed g).lostRun ⟨x.toPlace.renamed g, x.start⟩ ts.length = y.lostRun x ts.length := by
+    intro y x
+    unfold WindowExtent.lostRun
+    rw [lost]
+    change (_ || (y.base.renamed g == x.toPlace.renamed g && _)) = _
+    rw [equal]
+  have atRun : ∀ x : RunBase,
+      (w.renamed g).endsRun ⟨x.toPlace.renamed g, x.start⟩ ts.length = w.endsRun x ts.length := by
+    intro x
+    unfold WindowBoundary.endsRun
+    rw [atPlace]
+    cases op : w.operation <;>
+      simp [WindowBoundary.renamed, op, Option.any, List.any_map, Function.comp_def, matchBase, lostRun]
+  unfold WindowBoundary.ends
+  have holders : (w.renamed g).holders.contains (g r) = w.holders.contains r :=
+    contains_renamed inj _ _
+  rw [holders, any_renamed ts atPlace]
+  obtain ⟨base, selectors⟩ := b
+  cases base <;> simp only [support, any_renamed selectors atPlace, List.length_map,
+    Option.map_none, Option.map_some, Option.any, atRun]
+
 private theorem atomic_of_renamed {k : EvKind} {o : ObjId} (h : k.renamed g = .atomicEnd o) :
     k = .atomicEnd o := by
   cases k with
@@ -604,7 +660,19 @@ theorem survives_renamed (inj : ∀ a b, g a = g b → a = b) (r : Root) (ts : L
     | consume =>
       cases mark with
       | true => exact written
-      | false => exact consumed
+      | false =>
+        simp only [Event.renamed, EvKind.renamed, EvKind.renameRoots, Access.renamed,
+          invEvOf, contains_renamed inj, Bool.false_or]
+        cases h : deferred.contains r
+        · exact consumed
+        · exact written
+  | window w =>
+    have holders : (w.renamed g).holders.contains (g r) = w.holders.contains r :=
+      contains_renamed inj _ _
+    simp only [Event.renamed, EvKind.renamed, EvKind.renameRoots, invEvOf, holders,
+      window_renamed inj]
+    cases w.holders.contains r <;>
+      simp [RefSupport.endedBy, support_places, List.any_map, Function.comp_def, invalidates]
   | scopeEnd rs =>
     have ended := both (scope rs) (contains_renamed inj rs r)
     exact ended

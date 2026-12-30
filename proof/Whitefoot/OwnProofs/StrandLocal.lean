@@ -543,7 +543,8 @@ def EvApart (Z : Root → Prop) (e : Event) : Prop :=
   (∀ q ts b, e.kind = .refBind q ts b → ¬ Z q) ∧
   (∀ a, e.kind = .access a → a.kind ≠ .read → ¬ Z a.place.root) ∧
   (∀ rs, e.kind = .scopeEnd rs → ∀ x ∈ rs, ¬ Z x) ∧
-  (∀ o, e.kind = .atomicEnd o → ¬ Z (.state o))
+  (∀ o, e.kind = .atomicEnd o → ¬ Z (.state o)) ∧
+  (∀ b, e.kind = .window b → ∀ r ∈ b.holders, ¬ Z r)
 
 theorem any_eq_false_of {α : Type} {l : List α} {p : α → Bool} (h : ∀ x ∈ l, p x = false) :
     l.any p = false := by
@@ -605,7 +606,8 @@ theorem ok_of_invApart {Z : Root → Prop} {ev : InvEv Place Root} (hev : InvApa
   | other hit => exact hev.elim
 
 theorem invApart_of_apart {Z : Root → Prop} {e : Event} (he : EvApart Z e) {ev : InvEv Place Root}
-    (hev : invEvOf (fun _ => none) e = some ev) : InvApart Z ev := by
+    {r : Root} {ts : List Place} {base : RefSupport} (hr : Z r)
+    (hev : invEvOf (fun _ => none) e (some (r, ts, base)) = some ev) : InvApart Z ev := by
   unfold invEvOf at hev
   split at hev
   · rename_i a hk
@@ -624,6 +626,10 @@ theorem invApart_of_apart {Z : Root → Prop} {e : Event} (he : EvApart Z e) {ev
   · rename_i rs hk
     cases hev
     exact he.2.2.1 rs hk
+  · rename_i b hk
+    have away : b.holders.contains r = false :=
+      Bool.eq_false_iff.mpr fun hit => he.2.2.2.2 b hk r (List.contains_iff_mem.mp hit) hr
+    simp [away] at hev
   · simp at hev
 
 /-- An event apart from the roots `Z` names completes no statement that a
@@ -635,7 +641,7 @@ theorem calm_of_apart {Z : Root → Prop} {e : Event} (he : EvApart Z e) {ts : L
   split
   · rename_i o kind
     have none : ((ts ++ base.places).any fun q => q.root == .state o) = false :=
-      any_eq_false_of fun q hq => beq_false_of_ne fun same => he.2.2.2 o kind (by
+      any_eq_false_of fun q hq => beq_false_of_ne fun same => he.2.2.2.1 o kind (by
         rw [← same]
         exact (List.mem_append.mp hq).elim (hts q) (hbs q))
     rw [none, Bool.and_false]
@@ -665,7 +671,7 @@ theorem valid_extend {Z : Root → Prop} {r : Root} {ts : List Place} {base : Re
     have hv' := Creation.valid_push hb hv e same
       (by
         intro ev hev
-        obtain ⟨h1, h2, h3⟩ := ok_of_invApart (invApart_of_apart he hev) hts hbs hr
+        obtain ⟨h1, h2, h3⟩ := ok_of_invApart (invApart_of_apart he hr hev) hts hbs hr
         refine ⟨h1, h2, ?_⟩
         cases ev <;> exact h3) (calm_of_apart he r hts hbs)
     have eq : t ++ (e :: es).toArray = t.push e ++ es.toArray := by

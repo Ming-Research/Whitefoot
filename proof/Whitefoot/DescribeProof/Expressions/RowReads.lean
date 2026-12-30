@@ -32,7 +32,7 @@ theorem valid_after_quiet {t : History} {r : Root} {e : Event} (none_ : invEvOf 
   · intro valid
     obtain ⟨i, ts, base, last⟩ := ConsumeKeeps.lastBind_of_valid valid
     refine Creation.valid_push last valid e same (fun ev h => ?_) (Creation.completes_none stays)
-    rw [none_] at h
+    rw [Creation.inv_none none_] at h
     cases h
 
 /-- The record is that of a read. -/

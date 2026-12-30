@@ -365,9 +365,9 @@ private theorem once_stays {tc : TypeCells Ty} {fn : Fn Ty RelClause} (one : fn.
       · exact .inl ⟨x, y, fun n hn => (z n hn).2.elim⟩
       · exact .inr r) (h hs), fun _ h => nomatch h⟩
 
-private theorem two_stays {fn : Fn Ty RelClause} (one : fn.boundary.results.length = 1)
+private theorem two_stays (windowOp : Option WinOp) {fn : Fn Ty RelClause} (one : fn.boundary.results.length = 1)
     {first after : ActId → Row P} (entry next : P) (h : ∀ a, Fine (Ends next True) (first a))
-    (k : ∀ a, Fine (Ends next True) (after a)) (windowOp : Option WinOp := none) :
+    (k : ∀ a, Fine (Ends next True) (after a)) :
     Stays { fn, entry, first, after := some after, windowOp } fn entry next :=
   ⟨rfl, rfl, one, fun a => RowEnds.weaken (by
       rintro c (⟨x, y, z⟩ | r)
@@ -386,14 +386,14 @@ private theorem object_supply {tc : TypeCells Ty} {fn : Fn Ty RelClause} {p : Bo
     exact object_stays one _ _ _ _
   split at h
   · obtain rfl := Option.some.inj h
-    exact two_stays one _ _ (fun _ => .write _ _ _
+    exact two_stays none one _ _ (fun _ => .write _ _ _
       (.finish _ (.inl ⟨trivial, rfl, fun _ hn => ⟨List.mem_singleton.mp hn, trivial⟩⟩))) takeResult_ends
   split at h
   · obtain rfl := Option.some.inj h
-    exact two_stays one _ _ (fun _ => exit_ends trivial _ _) leave_ends
+    exact two_stays none one _ _ (fun _ => exit_ends trivial _ _) leave_ends
   split at h
   · obtain rfl := Option.some.inj h
-    exact two_stays one _ _ (fun _ => .read _ _ fun _ => clearMap_ends trivial _ _ _) leave_ends
+    exact two_stays none one _ _ (fun _ => .read _ _ fun _ => clearMap_ends trivial _ _ _) leave_ends
   · cases h
 
 private theorem window_supply {tc : TypeCells Ty} {fn : Fn Ty RelClause} {types : List Ty} {row : WindowRow}
@@ -405,12 +405,12 @@ private theorem window_supply {tc : TypeCells Ty} {fn : Fn Ty RelClause} {types 
   · split at h
     · split at h
       · obtain rfl := Option.some.inj h
-        exact two_stays one _ _ (fun _ => freeEmpty_ends trivial _ _ _ _) leave_ends (some row.op)
+        exact two_stays (some row.op) one _ _ (fun _ => freeEmpty_ends trivial _ _ _ _) leave_ends
       · cases h
     · split at h
       · obtain rfl := Option.some.inj h
-        exact two_stays one _ _ (fun _ => takeArgs_ends _ _ _ _ fun _ => window_ends _ _ _ _ _ fun _ => trivial)
-          leave_ends (some row.op)
+        exact two_stays (some row.op) one _ _ (fun _ => takeArgs_ends _ _ _ _ fun _ => window_ends _ _ _ _ _ fun _ => trivial)
+          leave_ends
       · rename_i other
         obtain rfl := Option.some.inj h
         exact ⟨rfl, rfl, one, fun _ => takeArgs_ends _ _ _ _ fun _ =>
@@ -436,7 +436,7 @@ private theorem named_supply {tc : TypeCells Ty} {inputs : Inputs} {fn : Fn Ty R
         first := fun a => Row.finish (.input (resultPlace a) next)
         after := some fun a => Row.consume (resultPlace a) fun report =>
           takeArgs tc a fn.boundary.params fun args => withReport inputs fn.name args report } fn entry next :=
-    two_stays one _ _ (fun _ => control _ trivial rfl rfl)
+    two_stays none one _ _ (fun _ => control _ trivial rfl rfl)
       fun _ => .consume _ _ fun _ => takeArgs_ends _ _ _ _ fun _ => withReport_ends _ _ _ _
   unfold supplyNamed at h
   split at h
@@ -446,7 +446,7 @@ private theorem named_supply {tc : TypeCells Ty} {inputs : Inputs} {fn : Fn Ty R
     · exact .read _ _ fun _ => .read _ _ fun _ => .write _ _ _ (.write _ _ _ (ret_ends _))
     · row_ends
   · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp h
-    exact two_stays one _ _ (fun _ => control _ trivial rfl rfl) takeResult_ends
+    exact two_stays none one _ _ (fun _ => control _ trivial rfl rfl) takeResult_ends
   · obtain rfl := Option.some.inj h
     exact claimed none
   · obtain ⟨v, _, rfl⟩ := Option.map_eq_some_iff.mp h

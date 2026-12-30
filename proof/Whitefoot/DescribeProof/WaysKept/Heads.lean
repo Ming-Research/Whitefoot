@@ -134,10 +134,10 @@ theorem Path.heads (p : Path m n) (q : Place) (live : Alive m n q) :
 
 /-- An event that writes or consumes a strict ancestor of `z` ends a reference
 to `z` [REF-2]. -/
-theorem covered_ends {e : Event} {x : Access} {q z : Place} (kind : e.kind = .access x)
+theorem covered_ends (r : Root) (ts : List Place) (base : RefSupport) {e : Event} {x : Access} {q z : Place} (kind : e.kind = .access x)
     (writes : x.writes = true) (covers : x.place.covers q = true) (above : q.covers z = true)
     (lt : q.path.length < z.path.length) :
-    ∃ ev, invEvOf (fun _ => none) e = some ev ∧ invalidates machineRel ev z = true := by
+    ∃ ev, invEvOf (fun _ => none) e (some (r, ts, base)) = some ev ∧ invalidates machineRel ev z = true := by
   have over := ov_covers_trans covers above
   have shorter : x.place.path.length < z.path.length :=
     Nat.lt_of_le_of_lt (ov_covers_iff.mp covers).2.length_le lt
@@ -159,8 +159,8 @@ theorem covered_ends {e : Event} {x : Access} {q z : Place} (kind : e.kind = .ac
 
 /-- On the way from one machine to another, the head of every place above `z` is
 kept where no event between them ends a reference to `z`. -/
-theorem Path.above (path : Path m n) {z : Place} (live : Alive m n z)
-    (spared : ∀ e ∈ stepEvents m n, ∀ ev, invEvOf (fun _ => none) e = some ev →
+theorem Path.above {r : Root} {ts : List Place} {base : RefSupport} (path : Path m n) {z : Place} (live : Alive m n z)
+    (spared : ∀ e ∈ stepEvents m n, ∀ ev, invEvOf (fun _ => none) e (some (r, ts, base)) = some ev →
       invalidates machineRel ev z = false)
     {q : Place} (above : q.covers z = true) (lt : q.path.length < z.path.length) :
     SameHead (m.store.get? q) (n.store.get? q) := by
@@ -168,7 +168,7 @@ theorem Path.above (path : Path m n) {z : Place} (live : Alive m n z)
   rcases path.heads q (fun act name r => live act name (root.trans r)) with
     same | ⟨e, he, x, kind, writes, covers⟩
   · exact same
-  · obtain ⟨ev, is, ends⟩ := covered_ends kind writes covers above lt
+  · obtain ⟨ev, is, ends⟩ := covered_ends r ts base kind writes covers above lt
     rw [spared e he ev is] at ends
     cases ends
 
@@ -176,7 +176,7 @@ theorem Path.above (path : Path m n) {z : Place} (live : Alive m n z)
 reference is valid [REF-2]. -/
 theorem spared_after {h : History} {r : Root} {i : Nat} {ts : List Place} {base : RefSupport}
     (valid : refValid h r = true) (last : lastBind h r = some (i, ts, base)) {k : Nat} (later : i < k)
-    {e : Event} (at_ : h[k]? = some e) {ev : InvEv Place Root} (is : invEvOf (fun _ => none) e = some ev)
+    {e : Event} (at_ : h[k]? = some e) {ev : InvEv Place Root} (is : invEvOf (fun _ => none) e (some (r, ts, base)) = some ev)
     {z : Place} (mem : z ∈ ts) : invalidates machineRel ev z = false := by
   simp only [refValid, refValidWith, survivesWith, last, List.all_eq_true, List.mem_filter, List.mem_range] at valid
   have inside : k < h.size := (Array.getElem?_eq_some_iff.1 at_).1
@@ -189,7 +189,7 @@ theorem spared_after {h : History} {r : Root} {i : Nat} {ts : List Place} {base 
 whose last binding predates those events. -/
 theorem spared_since {r : Root} {i : Nat} {ts : List Place} {base : RefSupport}
     (valid : refValid n.trace r = true) (last : lastBind n.trace r = some (i, ts, base)) (old : i < m.trace.size)
-    {z : Place} (mem : z ∈ ts) : ∀ e ∈ stepEvents m n, ∀ ev, invEvOf (fun _ => none) e = some ev →
+    {z : Place} (mem : z ∈ ts) : ∀ e ∈ stepEvents m n, ∀ ev, invEvOf (fun _ => none) e (some (r, ts, base)) = some ev →
       invalidates machineRel ev z = false := by
   intro e he ev is
   obtain ⟨j, at_⟩ := List.getElem?_of_mem he
@@ -217,7 +217,7 @@ theorem spared_support {r : Root} {i : Nat} {ts : List Place} {base : RefSupport
   have later := Nat.lt_of_lt_of_le old (Nat.le_add_right m.trace.size j)
   simp only [refValid, refValidWith, survivesWith, last, List.all_eq_true, List.mem_filter, List.mem_range] at valid
   have here := valid _ ⟨inside, decide_eq_true later⟩
-  have ends : ∃ ev, invEvOf (fun _ => none) e = some ev ∧ base.endedBy ev = true := by
+  have ends : ∃ ev, invEvOf (fun _ => none) e (some (r, ts, base)) = some ev ∧ base.endedBy ev = true := by
     unfold invEvOf
     rw [kind]
     dsimp only

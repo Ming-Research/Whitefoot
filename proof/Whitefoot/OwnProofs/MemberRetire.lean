@@ -126,9 +126,9 @@ theorem inside_return
     (g : Frame (Point P)) (gs : List (Frame (Point P))) (q : Point P)
     (node : moving R q = true) :
     Inside R sizes m ((retireBase (view m) t.id f.act).setStrand
-      { mapped t with frames := { g with point := q, origin := f.origin } :: gs,
+      { mapped t with frames := { g with point := q, origin := f.origin, windows := f.windows } :: gs,
                       pending := [], steps := (mapped t).steps + 1 }) := by
-  refine inside_set R sizes (t := t) (g := { g with point := q, origin := f.origin })
+  refine inside_set R sizes (t := t) (g := { g with point := q, origin := f.origin, windows := f.windows })
     (gs := gs) running.live running.lookup ?_ rfl running.active rfl node ?_ ?_
   · unfold retireBase
     rw [Machine.dropActivation_strands, Machine.emit_strands]

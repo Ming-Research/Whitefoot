@@ -76,7 +76,7 @@ theorem refValid_kinds {t t' : History} (h : t'.toList.map Event.kind = t.toList
         have calm : completesState r ts base a = completesState r ts base b := by
           unfold completesState
           rw [k', s']
-        have same : invEvOf (fun _ => none) a = invEvOf (fun _ => none) b := by
+        have same : invEvOf (fun _ => none) a (some (r, ts, base)) = invEvOf (fun _ => none) b (some (r, ts, base)) := by
           unfold invEvOf
           rw [k']
         dsimp only [survivesWith]
