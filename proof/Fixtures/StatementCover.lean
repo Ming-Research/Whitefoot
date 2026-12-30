@@ -416,8 +416,8 @@ def code (returns : Bool) : Started SiteCode :=
 def later : SPos := [1, 0, 1]
 
 /-- A repeated key in spin is a candidate cycle. The comparison forgets
-walks and needs their restoration proof before it gives equality. Fuel
-exhaustion and a stuck machine are separate failures. -/
+walks and needs their restoration proof before it gives equality.
+Neither exhaustion of the search nor a stuck step counts as a cycle. -/
 def soloProbe (c : Started SiteCode) (y : StrandId) : Nat → Machine SourcePt → Option Bool
   | 0, _ => none
   | n + 1, m => do
@@ -442,40 +442,58 @@ def launch (c : Started SiteCode) (s : StrandId) (pos : SPos) :
 
 /-- Take only the later child's steps, stopping on its first array
 write. Inspect every candidate of the retained outer statement. -/
-def untilWrite (c : Started SiteCode) (y z : StrandId) (k : MemberKey) :
+def untilWrite (c : Started SiteCode) (env : Env) (ordinary : Bool) (y z : StrandId) (k : MemberKey) :
     Nat → Machine SourcePt → ExecutingStatements → Option Bool
   | 0, _, _ => none
   | n + 1, m, tab => do
-    let post ← stepBy c taking.unordered m z
+    let post ← stepBy c env m z
     let arr := Place.binding ([], 0) (binderName "a" [0])
     let some a := (memberStepAccesses m post y).find? (fun a => a.writes && a.place.root == arr.root)
-      | return ← untilWrite c y z k n post (tab.after y m z)
+      | return ← untilWrite c env ordinary y z k n post (tab.after y m z)
     let ctx ← c.code.ctxOf? m y
     let pt ← tab.next y m z
     let candidates := (c.code.tells ctx pt).filter fun u => !u.own && u.use.writes
     let choices := m.members.filter fun e => e.2.origin == y
     guard (choices.length == 2 && choices.all (·.2.taken) && choices.contains (z, k))
-    guard (!races m.trace && a.kind == .write && a.place == arr.below (Layout.slotPath 1) &&
+    let parent ← m.strand? y
+    let .joining ids _ _ := parent.mode | none
+    guard (ids.contains z && (!ordinary || !races m.trace))
+    guard (a.kind == .write && a.place == arr.below (Layout.slotPath 1) &&
       m.standsFor a.place == a.place && !ownRootB y a.place.root && !a.place.root.immutableB)
     return pt.fn == "main" && pt.pos == later && pt.phase == 0 && !candidates.isEmpty &&
       candidates.all fun u => u.place.any fun q => q.fn == "main" && q.here == later
 
-def probe (returns : Bool) : Option (Bool × Bool × Bool) := do
+def probe (returns : Bool) : Except String Unit := do
   let c := code returns
   let base := c.code.base
-  let outer ← c.code.sites.find? fun s => s.fn == "main" && s.first == [1] && s.form == .loop
-  let inner ← c.code.sites.find? fun s => s.fn == "main" && s.first == [1, 0, 0] && s.count == 2 && s.form == .run
-  guard (inner.outer == outer.solo && outer.inner == inner.solo.map (fun w => inner.outer ++ [w]))
-  guard ((sourceRejections base.params base.source secondCaseTyping).isEmpty &&
-    sitePermitted base.params base.source outer && sitePermitted base.params base.source inner)
-  let (g, start, y, key) ← launch c [] [1] 32 (Machine.start c)
-  let (_, children, z, child) ← launch c y [1, 0, 0] 1 start
+  unless (sourceRejections base.params base.source secondCaseTyping).isEmpty do
+    throw "chapter 12 rejected the source"
+  let some outer := c.code.sites.find? (fun s => s.fn == "main" && s.first == [1] && s.form == .loop)
+    | throw "no derived outer loop"
+  let some inner := c.code.sites.find? (fun s =>
+      s.fn == "main" && s.first == [1, 0, 0] && s.count == 2 && s.form == .run)
+    | throw "no derived inner run"
+  unless inner.outer == outer.solo && outer.inner == inner.solo.map (fun w => inner.outer ++ [w]) do
+    throw "the loop does not hold this run"
+  unless sitePermitted base.params base.source outer && sitePermitted base.params base.source inner do
+    throw "the nested permissions did not hold together"
+  let some (g, start, y, key) := launch c [] [1] 32 (Machine.start c)
+    | throw "missing permitted outer start"
+  let some (_, children, z, child) := launch c y [1, 0, 0] 1 start
+    | throw "missing permitted inner start"
+  if races start.trace then throw "race before inner launch"
   let entries := ((c.code.launchView g.point).member key.index).accesses.filter fun u => !u.own && u.use.writes
-  let allAtLater := !entries.isEmpty && entries.all fun u => u.place.any fun q => q.fn == "main" && q.here == later
+  unless !entries.isEmpty && entries.all (fun u => u.place.any fun q => q.fn == "main" && q.here == later) do
+    throw "another candidate in the outer view"
   let tab : ExecutingStatements := fun _ => none
-  let actual ← untilWrite c y z child 16 children (tab.after y start y)
-  let solo ← soloProbe c y 32 start
-  return (actual, allAtLater, solo)
+  for ordinary in [true, false] do
+    let label := if ordinary then "ordinary" else "child alone"
+    let env := if ordinary then taking.unordered else taking.unordered.solo
+    let some onlyLater := untilWrite c env ordinary y z child 16 children (tab.after y start y)
+      | throw s!"{label} has no expected external write before the join"
+    unless onlyLater do throw s!"{label} has a different statement or candidate"
+  let some arrived := soloProbe c y 32 start | throw "no arrival or cycle identified"
+  unless arrived == returns do throw s!"unexpected outer solo arrival result {arrived}"
 
 #eval show IO Unit from do
   for returns in [true, false] do
@@ -483,8 +501,7 @@ def probe (returns : Bool) : Option (Bool × Bool × Bool) := do
     let .derived tree _ := judgeRecord .source bytes | throw <| IO.userError "nested stall did not parse"
     unless canonical tree bytes && (giveFailures tree).isEmpty do
       throw <| IO.userError s!"nested stall record failed, rendering={rendering tree}"
-    let got := probe returns
-    unless got == some (true, true, returns) do
-      throw <| IO.userError s!"nested stall, returns={returns}, sites={reprStr (code returns).code.sites}, got={reprStr got}"
+    if let .error why := probe returns then
+      throw <| IO.userError s!"nested stall, returns={returns}, sites={reprStr (code returns).code.sites}, {why}"
 
 end StatementCover.NestedStall
