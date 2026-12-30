@@ -355,7 +355,7 @@ private def frameChecks (l : Linked) (env : Env) (input : EntryStart) (formed : 
 
 /-- Witness the successful private creation before checking the ownership
 reading. The creator is not the source frame that invoked shared_new. -/
-private def sharedBirth : Option Bool := do
+private def sharedBirthAt (candidate : LP) : Option Bool := do
   let p := test false
   let l ← p.linked
   let c : LC := ⟨l.code, {}, formed_of_check (by decide +kernel)⟩
@@ -379,10 +379,15 @@ private def sharedBirth : Option Bool := do
     let obj ← next.obj? o
     let .shared := obj.kind | none
     guard (next.store.root? (.state o) == some (.owned v))
-    return strandCreation c [] points m st == some (o, byte)
+    return strandCreation c [] points m st == some (o, byte) &&
+      r.supplied candidate == some "shared_new#0"
+
+private def sharedBirth := sharedBirthAt (.resume 0)
 
 #guard sharedBirth.isSome
 #guard sharedBirth == some true
+#guard sharedBirthAt (.resume 1) == some false
+#guard sharedBirthAt (.enter 0) == some false
 
 /-- Inspect each ready row of the definition on the linked code. Local
 bindings cannot be PassedIn, and a close continues in the same instance. -/
