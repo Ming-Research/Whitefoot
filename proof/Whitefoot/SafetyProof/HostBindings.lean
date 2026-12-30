@@ -159,6 +159,72 @@ theorem hostPassedOfBindings {R : Reader} {src : SourceProgram} {target : CallTa
     refine ⟨es.map (·, el), by simp [refer, element], ?_⟩
     simp [List.map_map, Function.comp_def, Held.targets]
 
+private theorem flattenedAt {α β : Type} {f : α → Option (List β)}
+    {xs : List α} {gs : List (List β)} {i : Nat} {v : β}
+    (made : xs.mapM f = some gs) (atIndex : gs.flatten[i]? = some v) :
+    ∃ (row : Nat) x group (j : Nat) prior, xs[row]? = some x ∧ f x = some group ∧
+      group[j]? = some v ∧ (xs.take row).mapM f = some prior ∧ i = prior.flatten.length + j := by
+  induction xs generalizing gs i with
+  | nil =>
+    cases made
+    cases atIndex
+  | cons a xs ih =>
+    rw [List.mapM_cons] at made
+    obtain ⟨front, head, tail⟩ := Option.bind_eq_some_iff.mp made
+    obtain ⟨rest, more, eq⟩ := Option.bind_eq_some_iff.mp tail
+    cases eq
+    rw [List.flatten_cons] at atIndex
+    by_cases small : i < front.length
+    · rw [List.getElem?_append_left small] at atIndex
+      exact ⟨0, a, front, i, [], rfl, head, atIndex, rfl, by simp⟩
+    · rw [List.getElem?_append_right (Nat.le_of_not_lt small)] at atIndex
+      obtain ⟨r, x, group, j, prior, hx, hg, hj, hp, hi⟩ := ih more atIndex
+      refine ⟨r+1, x, group, j, front :: prior, ?_, hg, hj, ?_, ?_⟩
+      · exact hx
+      · rw [List.take_succ_cons, List.mapM_cons, head, hp]
+        rfl
+      · rw [List.flatten_cons, List.length_append]
+        omega
+
+/-- Recover the occurrence of a write, its parameter, and the position
+within that parameter's captured selection. The offset counts all earlier
+groups, including empty groups and repeated names. -/
+theorem hostTargetAt {params : List (RootEntry σ.toRelSetting)} {names : List String}
+    {targets : List (Place × σ.Ty)} {i : Nat} {p : Place} {ty : σ.Ty}
+    (made : hostTargets? σ params names = some targets) (atIndex : targets[i]? = some (p, ty)) :
+    ∃ (row : Nat) (x : String) (arg : Nat) (e : RootEntry σ.toRelSetting)
+      (selected : List Place) (j : Nat) prior,
+      names[row]? = some x ∧ params[arg]? = some e ∧ params.find? (·.name == x) = some e ∧
+      e.held.targets = some selected ∧ selected[j]? = some p ∧
+      hostTargets? σ params (names.take row) = some prior ∧ i = prior.length + j := by
+  unfold hostTargets? at made
+  obtain ⟨groups, built, eq⟩ := Option.bind_eq_some_iff.mp made
+  cases eq
+  obtain ⟨row, x, group, j, prior, hx, hg, hj, prefix, offset⟩ := flattenedAt built atIndex
+  obtain ⟨e, found, rest⟩ := Option.bind_eq_some_iff.mp hg
+  obtain ⟨arg, argAt⟩ := List.mem_iff_getElem?.mp (List.mem_of_find?_eq_some found)
+  obtain ⟨rt, _, shape⟩ := Option.bind_eq_some_iff.mp rest
+  have places : e.held.targets = some (group.map Prod.fst) := by
+    cases h : e.held with
+    | owned => rw [h] at shape; cases shape
+    | ref =>
+      rw [h] at shape
+      cases shape
+      rfl
+    | range =>
+      rw [h] at shape
+      obtain ⟨el, _, eq⟩ := Option.bind_eq_some_iff.mp shape
+      cases eq
+      simp [Held.targets, List.map_map, Function.comp_def]
+  refine ⟨row, x, arg, e, _, j, prior.flatten, hx, argAt, found, places, ?_, ?_, offset⟩
+  · rw [List.getElem?_map, hj]
+    rfl
+  · unfold hostTargets?
+    rw [prefix]
+    rfl
+
+#print axioms hostTargetAt
+
 #print axioms hostPassedOfBindings
 
 end Kernel.MemberEntry
