@@ -11,6 +11,50 @@ The release walk belongs to the row even if no transition is scheduled.
 Only a taken step contributes an object to the execution's history.
 -/
 
+namespace Kernel
+
+/-- Check the ownership marks at the two points of an actual linked
+constructor. The linked row supplies the index and the continuation. -/
+def NodeMap.creationResume {P T : Type} (points : NodeMap P T) (i : Nat) (entry next : P) : Bool :=
+  match points.node entry, points.node next, points.supplied entry, points.supplied next with
+  | none, none, some a, some b =>
+    a.entry && !b.entry && a.instanceIndex == i && b.instanceIndex == i &&
+      b.creation.isNone && b.fn == a.fn
+  | _, _, _, _ => false
+
+theorem NodeMap.creationResume_function {P T : Type} {points : NodeMap P T} {i : Nat} {entry next : P}
+    (ok : points.creationResume i entry next = true) :
+    points.functionAt next = points.functionAt entry ∧ points.entryFunction next = none := by
+  unfold NodeMap.creationResume at ok
+  cases first : points.node entry with
+  | some => simp [first] at ok
+  | none =>
+    cases last : points.node next with
+    | some => simp [first, last] at ok
+    | none =>
+      cases left : points.supplied entry with
+      | none => simp [first, last, left] at ok
+      | some a =>
+        cases right : points.supplied next with
+        | none => simp [first, last, left, right] at ok
+        | some b =>
+          simp only [first, last, left, right, Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at ok
+          obtain ⟨⟨⟨⟨⟨_, phase⟩, _⟩, _⟩, _⟩, same⟩ := ok
+          simp [NodeMap.functionAt, NodeMap.entryFunction, first, last, left, right, same, phase]
+
+/-- The caller keeps the selected edge and result positions as the
+constructor advances. Store changes are handled before this point change. -/
+theorem creationResume_waiting {C P T : Type} [DecidableEq T] {R : SeqRun C P T}
+    {i : Nat} {m : Machine P} {f g : Frame P} {rest : List (Frame P)} {holes : List Place}
+    {edge : Option WaitEdge} {next : P} (ok : R.nodeOf.creationResume i f.point next = true)
+    (held : R.WaitsHeldAt m g f edge) (ready : R.PendingHeld m g rest holes f) :
+    R.WaitsHeldAt m g { f with point := next } edge ∧
+      R.PendingHeld m g rest holes { f with point := next } := by
+  have same := (NodeMap.creationResume_function ok).1
+  exact ⟨(waitsHeldAt_point same).mpr held, (pendingHeld_point same).mpr ready⟩
+
+end Kernel
+
 namespace Kernel.SuppliedCreation
 open Prelude
 
@@ -280,6 +324,9 @@ theorem createdAs {later : Machine (CallPoint P)} (link : Entry c tc f.point)
 end Kernel.SuppliedCreation
 
 namespace Kernel.InOrder
+
+theorem creation_resume {P T : Type} (points : NodeMap P T) (i : Nat) (entry next : P) :
+    (nodes points).creationResume i (.own entry) (.own next) = points.creationResume i entry next := rfl
 
 variable {C P : Type} [Code C P] {code : C}
 

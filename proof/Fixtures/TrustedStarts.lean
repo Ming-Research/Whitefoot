@@ -10,6 +10,7 @@ import Whitefoot.TypeProof.ActualCells
 import Whitefoot.HandlePremises
 import Whitefoot.OwnProofs.MemberFrames
 import Whitefoot.OwnProofs.MemberTails
+import Whitefoot.OwnProofs.SuppliedCreation
 
 /-! # Entry storage and the first supplied frame
 
@@ -462,9 +463,7 @@ private def sharedBirthAt (candidate : LP) : Option Bool := do
   let c : LC := ⟨l.code, {}, formed_of_check (by decide +kernel)⟩
   let r := l.code.realization (sourceSites l.src) fun _ _ _ => 0
   let start : Machine LP := Machine.start c
-  let points : NodeMap LP Ty :=
-    { node := fun _ => none
-      supplied := fun | .enter 0 => some ⟨1, 0, true, some ("shared_new", byte)⟩ | _ => none }
+  let points := turnMap l
   (walk c p.env start 64 ⟨start, .refl _⟩).findSome? fun u => do
     let m := u.val
     let st ← m.strand? []
@@ -487,7 +486,9 @@ private def sharedBirthAt (candidate : LP) : Option Bool := do
       execRow resumed.reach (Code.rowAt c top.point top.act) next.store [] | none
     guard (returned == o)
     return strandCreation c [] points m st == some (o, byte) &&
-      r.supplied candidate == some "shared_new#0" && candidate == resume && candidate != f.point
+      r.supplied candidate == some "shared_new#0" && candidate == resume && candidate != f.point &&
+      points.creationResume 0 f.point candidate &&
+      (InOrder.nodes points).creationResume 0 (.own f.point) (.own candidate)
 
 private def sharedBirth := sharedBirthAt (.resume 0)
 

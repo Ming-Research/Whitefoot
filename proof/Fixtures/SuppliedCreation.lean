@@ -133,7 +133,9 @@ private def matchesCreation (m : M) (origin : StrandId) (prior : Nat) (act : Act
 
 /-- A duplicate declaration index can hide a wrong instance or phase. -/
 private def resumeOK (map : NodeMap Pt Ty) (entry next : Pt) : Bool :=
-  map.functionAt next == map.functionAt entry
+  match entry, next with
+  | .enter i, .resume j => i == j && map.creationResume i entry next
+  | _, _ => false
 
 private def badResume (i : Nat) (first : Bool) : NodeMap Pt Ty :=
   { points with supplied := fun p => match p with
@@ -162,6 +164,7 @@ private def observe (c : LinkedCode Nat) (m : M) (st : Strand Pt) (f : Frame Pt)
       match extend c o 5 ⟨birth.val, birth.property.1, typed.1⟩ with
       | some last =>
         resumeOK points f.point next &&
+        (InOrder.nodes points).creationResume 0 (.own f.point) (.own next) &&
         (n.strand? []).any (fun st' => st'.frames.head?.any fun top =>
           top.point == next && top.act == f.act && top.dests == f.dests) &&
         (InOrder.nodes points).creationType [] (.own f.point) .word == some content &&
@@ -206,6 +209,8 @@ private def linkedTrial : Bool :=
 
 #print axioms Kernel.SuppliedCreation.ObjectEntry.flow
 #print axioms Kernel.CreationFlow.at_source
+#print axioms Kernel.creationResume_waiting
+#print axioms Kernel.InOrder.creation_resume
 #print axioms Kernel.InOrder.creation_flow
 #print axioms Kernel.InOrder.Faces.function_at
 #print axioms Kernel.InOrder.Ordered.supplied_step
