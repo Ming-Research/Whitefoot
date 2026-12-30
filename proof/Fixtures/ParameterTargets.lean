@@ -62,6 +62,23 @@ example {base : RunBase} {es : List Place} {j : Nat} {w : Owned}
   rw [observed_original_slot laws cover formal root whole cap slot value]
   exact present
 
+-- One actual ordinal suffices to exclude a zero-sized keyed version.
+-- The returned type covers every original element, even outside the slice.
+include laws cover formal root whole in
+example {base : RunBase} {es : List Place} {j : Nat}
+    (cap : contentIn (evalAll σ v st) d.capture = some (.range base es ks))
+    (slot : es[j]? = some z) : ReferentContent st v r :=
+  observed_range_content laws cover formal root cap
+    (by intro empty; rw [empty] at slot; cases slot) (fun _ _ _ => Or.inl whole)
+
+include laws cover formal root in
+example {base : RunBase} {es : List Place} {j : Nat} {w : Owned}
+    (cap : contentIn (evalAll σ v st) d.capture = some (.range base es ks))
+    (slot : es[j]? = some z) (value : contentValue (evalAll σ v st) ver = some w)
+    (seen : [.index (Int.ofNat j)] ∈ d.regions σ (frozenIndex st a.entry (evalAll σ v st) d) false) :
+    w.at? [j] = ownedAt a.store z :=
+  observed_indexed_slot laws cover formal root seen cap slot value
+
 end Observed
 
 private def slot : Place := .binding ([], 0) "slot"
