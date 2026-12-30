@@ -321,6 +321,17 @@ example : lengthAdmits (ownedAt shared (w.below [Layout.len])) 1 =
 example : lengthAdmits (ownedAt shared (w.below [Layout.len])) 2 ≠
     lengthAdmits (ownedAt grown (w.below [Layout.len])) 2 := by decide +kernel
 
+/-- A read continuing below a scalar length still has no value.
+The changed integer at the prefix has the same shape. -/
+example : LookupAgreement shared grown (w.below [Layout.len]) 1 :=
+  length_agreement (n := 2) (m := 3) (w := w) rfl rfl (by decide +kernel)
+
+example : ¬ LookupAgreement shared grown (w.below [Layout.len]) 2 := by
+  intro same
+  have admits := (same _ (ov_covers_refl _)).2
+  exact (by decide +kernel : lengthAdmits (ownedAt shared (w.below [Layout.len])) 2 ≠
+    lengthAdmits (ownedAt grown (w.below [Layout.len])) 2) admits
+
 /-- The first filled slot already stands. A removal under another
 parameter would have to leave that prefix outside the window. -/
 example : ¬ CoversApart (fun _ => True) (boundary .last) point (atIndex 0) shared act := by
