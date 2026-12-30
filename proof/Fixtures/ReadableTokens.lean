@@ -54,7 +54,8 @@ theorem base_ok : (Tree.node "epbase" [.leaf baseWord]).Readable := by
     change t ∈ [baseWord] at h
     obtain rfl := List.mem_singleton.mp h
     decide +kernel
-  · exact List.nodup_singleton _
+  · change [baseWord].Nodup
+    simp
   · intro t h
     change t ∈ [baseWord] at h
     obtain rfl := List.mem_singleton.mp h
