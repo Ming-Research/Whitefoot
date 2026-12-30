@@ -1226,27 +1226,32 @@ impl<'unit> Checker<'_, 'unit> {
         bindings: &mut HashMap<DeclarationId, LocalBinding>,
         loop_depth: usize,
     ) -> Result<MutationTarget, CheckStop> {
-        // A field after a range still has a run for its base. An element
-        // subscript must select a place before a field can project from it.
-        if let Some(last) = self.types.declarations.tree.last_subscript(suffixes)?
-            && matches!(
-                self.types.declarations.tree.place_suffix(suffixes[last])?,
-                crate::syntax::views::PlaceSuffix::Range { .. }
-            )
-        {
-            return self.types.declarations.issue_node(
-                SemanticRule::Op4,
-                suffixes[last],
-                SemanticIssueKind::type_mismatch(
-                    "an element place as the assignment target",
-                    "a run selector",
-                ),
-            );
+        use crate::syntax::views::PlaceSuffix;
+
+        // A field projects from one element, never directly from a run.
+        // Check every range before the element walk can take its lower
+        // endpoint for an index.
+        let tree = &self.types.declarations.tree;
+        for (index, &suffix) in suffixes.iter().enumerate() {
+            if !matches!(tree.place_suffix(suffix)?, PlaceSuffix::Range { .. }) {
+                continue;
+            }
+            let next = suffixes.get(index + 1).map(|&node| tree.place_suffix(node)).transpose()?;
+            if !matches!(next, Some(PlaceSuffix::Index { .. } | PlaceSuffix::Range { .. })) {
+                return self.types.declarations.issue_node(
+                    SemanticRule::Op4,
+                    suffix,
+                    SemanticIssueKind::type_mismatch(
+                        "an element place as the assignment target",
+                        "a run selector",
+                    ),
+                );
+            }
         }
         let subscript = self.run_element_subscript(context, node, suffixes, bindings, subscript)?;
         let FunctionContext { check_context, .. } = context;
         let suffix = suffixes[subscript];
-        let crate::syntax::views::PlaceSuffix::Index { offset: offset_node } =
+        let PlaceSuffix::Index { offset: offset_node } =
             self.types.declarations.tree.place_suffix(suffix)?
         else {
             return Err(SemanticCompilerFailure::InvalidCanonicalTree.into());
