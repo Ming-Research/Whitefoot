@@ -282,3 +282,34 @@ example {code : SiteCode} {g pt : SourcePt} {act : ActId} {site : SourceSite}
   markingAt atSite same found member here listed how assigned
 
 end Probe.MemberOldValue
+
+namespace Probe.MemberOldValue
+open Kernel Kernel.CallProof Kernel.MemberEntry
+
+/-- The value comes from the statement at the selected frame. Neither
+the copy number in the redirect nor a displaced read is an input. -/
+example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st child : Strand SourcePt} {g f : Frame SourcePt} {es : Entries}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+    (L : MemberLaunch code env ms p j st g es cs q y k)
+    (batch : SourceBatch code (ms j) (ms (j+1)) st g es cs q)
+    (lookup : (ms (j+1)).strand? y = some child) (top : child.frames = [f])
+    {site : SourceSite} (atSite : code.code.siteAt g.point = some site)
+    {fn : SourceFn} (found : code.code.base.source.fn? site.fn = some fn)
+    {m : SoloMember} (member : site.solo[if site.form == .run then k.index else 0]? = some m)
+    (here : f.point.pos ∈ m.positions fn)
+    {i : Nat} {x : SiteCell} (listed : (site.cells code.code.base.params code.code.base.source)[i]? = some x)
+    {v w : Owned} (how : x.how = .mark v)
+    (assigned : let c := MemberCtx.of code.code.base.params code.code.base.source fn site.outer m
+                (c.stmt? f.point.pos).bind (c.markAt f.point.pos) = some (x.root, w))
+    {next : Row SourcePt} {s : Store} {events : List RowEvent}
+    (path : RowPrefix child.reach (Code.rowAt code f.point f.act) (ms (j+1)).store
+      (.write (Place.binding (homeIn g.point.inside g.act x.root) x.root) (.owned w) next) s events) :
+    let dest := Place.binding (homeIn g.point.inside g.act x.root) x.root
+    w = v ∧ code.code.marking.base.params.displaced code.code.base.source f.point f.act = some .vacant ∧
+    (ms (j+1)).store.get? (child.reached dest) = none ∧
+    ({kind := .write, place := child.reached dest} : Access).defined s child.writes = true ∧
+    s.takesAt (child.reached dest) w = true :=
+  indexedMark L batch lookup top atSite found member here listed how assigned path
+
+end Probe.MemberOldValue
