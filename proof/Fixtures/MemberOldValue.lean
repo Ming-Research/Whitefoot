@@ -313,3 +313,27 @@ example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
   indexedMark L batch lookup top atSite found member here listed how assigned path
 
 end Probe.MemberOldValue
+
+namespace Probe.MemberOldValue
+open Kernel Kernel.MemberEntry
+
+/-- Choosing another branch or traversing a loop after a write cannot
+make the same saved temporary an old operand again. -/
+example {c : MemberCtx} {i : Nat} {p q r : SPos} {states : HeldStates} {σ τ : HeldState}
+    {x : String} {edge : Option (SPos × Nat)}
+    (checked : c.holdsAlong i states = true) (atP : states.lookup p = some σ)
+    (written : c.writesCell i p = true) (temp : x ∈ c.kept)
+    (other : ∀ e, (c.stmt? p).bind (c.assigned? p) ≠ some (.binding x,e))
+    (go : edge ∈ c.goesTo p) (arrive : c.reaches edge = some (some q))
+    (later : Relation.TransGen (fun a b =>
+      (∀ e, (c.stmt? a).bind (c.assigned? a) ≠ some (.binding x,e)) ∧
+      ∃ t ∈ c.goesTo a, c.reaches t = some (some b)) q r)
+    (atR : states.lookup r = some τ) (used : τ.held x = .old ∨ ∃ how, τ.held x = .result how) :
+    False := by
+  obtain ⟨_, found, old, result⟩ := spoiledAlong checked atP written temp other go arrive later
+  cases Option.some.inj (found.symm.trans atR)
+  rcases used with h | ⟨how,h⟩
+  · exact old h
+  · exact result how h
+
+end Probe.MemberOldValue
