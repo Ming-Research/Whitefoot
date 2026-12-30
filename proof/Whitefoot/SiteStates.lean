@@ -373,6 +373,12 @@ def quotientInstance (f : Fact) (c : RangeClause) (var : String) (j : Nat) : Fac
     concl := c.concl.map (·.substMany sub) }
   { f with id := s!"{f.id} at {j}", stated := .range given }
 
+/-- DER-2 counts a bound only once, even if both rounds select it. -/
+def quotientIndices (first second : List Nat) : Option (List Nat) := do
+  let js := (first ++ second).eraseDups
+  guard (js.length <= 256)
+  return js
+
 open ObligationProblem in
 def selectedFamilies {σ : StateSetting} (st : State σ) (ps : List Stated) (g : Stated)
     (families : List (Fact × RangeClause × String × Term)) : Option (State σ) := do
@@ -398,8 +404,7 @@ def selectedFamilies {σ : StateSetting} (st : State σ) (ps : List Stated) (g :
     let some r := (termTr E ctx q).toOption | continue
     let some e := (r.num E ctx).toOption | continue
     let [(a, 1)] := e.coeffs | continue
-    let js := (first.flatMap (quotientBounds a)).eraseDups
-    guard (js.length <= 256)
+    let js ← quotientIndices (first.flatMap (quotientBounds a)) []
     rows := (f, c, var, a, js) :: rows
     for j in js.filter (· < 2 ^ 64) do
       let some schema := (schemaTr E (quotientInstance f c var j)).toOption | continue
@@ -409,8 +414,7 @@ def selectedFamilies {σ : StateSetting} (st : State σ) (ps : List Stated) (g :
   let mut out := st
   for (f, c, var, a, js) in rows.reverse do
     -- DER-2 counts distinct instances of the original fact across both rounds.
-    let all := (js ++ second.flatMap (quotientBounds a)).eraseDups
-    guard (all.length <= 256)
+    let all ← quotientIndices js (second.flatMap (quotientBounds a))
     for j in all.filter (· < 2 ^ 64) do
       let given := quotientInstance f c var j
       out := out.addFact given.id given.cond given.stated given.source given.route

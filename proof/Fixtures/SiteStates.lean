@@ -178,7 +178,6 @@ def selected (limit : Nat) : Source :=
     ("only one arm forms the product",
       owed (branchedProduct ["      let u = z;"]) "rows" (.iteration [0])),
     ("a computed offset past the end", owed (computed 2) "main" (.iteration [1])),
-    ("a wrapping sum past the end", owed (computed 2 "+wrap") "main" (.iteration [1])),
     ("fill without its requirement", owed secondCaseUnboundSource "fill" (.iteration [0])),
     ("an inner invariant that says nothing of the subscript", owed (inner ["q in 0_u64..3_u64,", "invariant some: 0_u64 <= q"]) "main" (.iteration [1])),
     ("a subscript that needs a local invariant the member does not derive",
@@ -196,9 +195,12 @@ def selected (limit : Nat) : Source :=
   -- needs, and not the one that the iterations before it say.
   let one := owed innerOfStopping "fill" (.iteration [0])
   let kept := one.length == 1 && one.all fun x => x.startsWith "an invariant of a header at [0, 0, 2],"
+  let short := owed (computed 2 "+wrap") "main" (.iteration [1])
   let bad := owed (indexedUpdate 5) "main" (.iteration [1])
   let both := bad.length == 2 && [1, 4].all fun i => bad.any fun x => x.startsWith s!"an obligation at [1, 0, {i}],"
-  let problems := (if both then [] else [s!"expected two out-of-bounds subscripts: {bad}"]) ++
+  let problems := (if short == ["an obligation at [1, 0, 1], phase 0"] then []
+      else [s!"expected only the wrapping subscript: {short}"]) ++
+    (if both then [] else [s!"expected two out-of-bounds subscripts: {bad}"]) ++
     (if kept then [] else [s!"an inner invariant that only the iterations before it give: {one}"]) ++
     (if named then [] else [s!"a bound only the loop's own invariant gives: {own}"]) ++
     (proved.filter fun x => !x.2.isEmpty).map (fun x => s!"{x.1}: {x.2}") ++
