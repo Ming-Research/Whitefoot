@@ -1426,6 +1426,39 @@ def Ev.guardPlaces : Ev Ty → List (RPlace Ty)
   | .atomicBegin _ _ g => g.guard
   | _ => []
 
+/-- A nested key can use an earlier direct formation or one saved
+reference. Two captures of the same variable have different symbols. -/
+def keyAvailable (tc : TypeCells Ty) (b : Body Ty) (prior : List Sym) (i : Sym) : Bool :=
+  match b.syms.filter (·.1 == i) with
+  | [] => prior.contains i
+  | [(_, x)] =>
+    match b.decl? x with
+    | some (t, .ref) => tc.byteKeyRun t
+    | _ => false
+  | _ => false
+
+/-- Segment and page selectors give contiguous runs in their own
+right. A slice inherits its base's range kind [REF-4]. -/
+def directByteRange (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) : Bool :=
+  p.formsRange && stepsTyped tc b p && layoutTyped tc b p &&
+    (b.placeTy tc p).any fun t =>
+      (tc.elem t).any (fun e => tc.scalar e (.int 8 false 0)) &&
+        match p.steps.getLast? with
+        | some (.range ..) => tc.rangeKind t == some .contiguous
+        | _ => true
+
+/-- Check the entire list, even definitions that no event uses.
+The current symbol becomes available only after its operand. -/
+def directKeysOrdered (tc : TypeCells Ty) (b : Body Ty) :
+    List Sym → List (Sym × RPlace Ty) → Bool
+  | _, [] => true
+  | prior, (i, p) :: rest =>
+    !prior.contains i && (b.keyVar? i).isNone && directByteRange tc b p &&
+      (p.steps.all fun
+        | .key j => keyAvailable tc b prior j
+        | _ => true) &&
+      directKeysOrdered tc b (i :: prior) rest
+
 /-- Whether the symbol of each key step a place writes is captured from a
 declared reference to a range of primitive elements, the byte run a map's
 subscript takes [OP-4]. Every other step takes no key. -/
@@ -1464,10 +1497,19 @@ path there, names a parameter its row reaches [EFF-1]. -/
 def callsTyped (tc : TypeCells Ty) (prog : OwnProgram Ty) : Bool :=
   (List.range prog.length).all fun fn =>
     match prog[fn]? with
-    | some b => b.nodes.all fun node => node.evs.all fun e =>
+    | some b => directKeysOrdered tc b [] b.directKeys && b.nodes.all fun node => node.evs.all fun e =>
         evTyped tc prog fn b e && e.places.all (stepsTyped tc b) && e.places.all (layoutTyped tc b) &&
           (e.places ++ e.guardPlaces).all (keysTyped tc b)
     | none => true
+
+/-- Formation checks the direct operands even in a body with no nodes. -/
+theorem callsTyped_origins {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn : Nat}
+    {b : Body Ty} (ht : callsTyped tc prog = true) (hb : prog[fn]? = some b) :
+    directKeysOrdered tc b [] b.directKeys = true := by
+  unfold callsTyped at ht
+  have h := List.all_eq_true.mp ht fn (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hb).1)
+  simp only [hb] at h
+  exact (Bool.and_eq_true_iff.mp h).1
 
 /-- The event and each of its operands are typed at the same program point. -/
 theorem callsTyped_at {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn : Nat}
@@ -1480,7 +1522,7 @@ theorem callsTyped_at {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn : Nat}
   unfold callsTyped at ht
   have h := List.all_eq_true.mp ht fn (List.mem_range.mpr hfn)
   simp only [hb, List.all_eq_true, Bool.and_eq_true] at h
-  have hx := h node hn e he
+  have hx := h.2 node hn e he
   exact ⟨hx.1.1.1, hx.1.1.2, hx.1.2⟩
 
 /-- Each key step an event names takes a reference to bytes. -/
@@ -1493,7 +1535,8 @@ theorem keysTyped_at {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn : Nat}
   unfold callsTyped at ht
   have h := List.all_eq_true.mp ht fn (List.mem_range.mpr hfn)
   simp only [hb] at h
-  have hx := List.all_eq_true.mp (List.all_eq_true.mp h node hn) e he
+  have events := (Bool.and_eq_true_iff.mp h).2
+  have hx := List.all_eq_true.mp (List.all_eq_true.mp events node hn) e he
   exact List.all_eq_true.mp (Bool.and_eq_true_iff.mp hx).2 p hp
 
 /-- Whether a location names a place under a reference parameter's target. -/

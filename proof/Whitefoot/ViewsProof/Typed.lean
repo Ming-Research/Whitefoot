@@ -215,9 +215,11 @@ theorem callsTyped_of_views (va : ViewsAgree tc pr bodies prog states vm) (accep
   cases hb : bodies[fn]? with
   | none => rfl
   | some b =>
-    rw [hb] at other
+    simp only [hb] at other
+    obtain ⟨ordered, events⟩ := Bool.and_eq_true_iff.mp other
+    refine Bool.and_eq_true_iff.mpr ⟨ordered, ?_⟩
     refine List.all_eq_true.mpr fun node hnode => List.all_eq_true.mpr fun e he => ?_
-    have mine := List.all_eq_true.mp (List.all_eq_true.mp other node hnode) e he
+    have mine := List.all_eq_true.mp (List.all_eq_true.mp events node hnode) e he
     simp only [Bool.and_eq_true] at mine ⊢
     obtain ⟨⟨⟨typed, steps⟩, layout⟩, keys⟩ := mine
     refine ⟨⟨⟨?_, steps⟩, layout⟩, keys⟩
