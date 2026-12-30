@@ -60,7 +60,7 @@ private theorem replaceNames {m u : Machine SourcePt} {x y : Strand SourcePt}
         rw [eq, id, found] at here
         have zx := Option.some.inj here
         subst z
-        simp only [id, beq_self_eq_true, ↓reduceIte]
+        simp only [beq_iff_eq.mpr id.symm, ↓reduceIte]
         exact ⟨by rw [same, keep], fun e => by rw [e, all e]⟩
       · simp only [beq_eq_false_iff_ne.mpr eq, Bool.false_eq_true, ↓reduceIte]
         exact ⟨by rw [keep], fun e => by rw [all e]⟩
@@ -112,6 +112,98 @@ theorem RunTurn.names (turn : RunTurn b env m u s f g x fs site fn es next) (h :
   obtain ⟨j, e, he, rfl⟩ := Launch.columnMem hz
   exact ⟨j, e, w, he, inside, eq, running⟩
 
+/-- Factor the running map into one exchange followed by all other families. -/
+theorem Located.factor {c : SiteCode} (h : Located c m) {a : ActId} (here : Family m a a) :
+    ∃ home : String → ActId,
+      viewNames m.running = viewNames (exceptBase a m.running) ∘ swapOwner a home ∧
+      ∀ n, viewNames m.running (.binding (home n) n) = .binding a n := by
+  by_cases present : ∃ z ∈ m.running, z.2.base = a
+  · obtain ⟨⟨own, w⟩, mem, rfl⟩ := present
+    obtain ⟨xs, ys, split⟩ := List.append_of_mem mem
+    have apart := h.apart split
+    obtain ⟨exchange, _⟩ := viewNames_member apart
+    have keep : exceptBase w.base (xs ++ ys) = xs ++ ys :=
+      List.filter_eq_self.mpr fun y hy => bne_iff_ne.mpr (Ne.symm (apart y hy "").1)
+    have remove : exceptBase w.base m.running = xs ++ ys := by
+      rw [split, exceptAppend]
+      rw [exceptAppend] at keep
+      simpa [exceptBase] using keep
+    refine ⟨w.home own, ?_, fun n => ?_⟩
+    · change viewNames m.running = viewNames (exceptBase w.base m.running) ∘ w.exchange own
+      rw [remove, split, exchange]
+    · have place := MemberSelections.home split apart n
+      simp only [MemberAt.place, Place.binding, ↓reduceIte] at place
+      exact congrArg Place.root place
+  · have keep : exceptBase a m.running = m.running :=
+      List.filter_eq_self.mpr fun y hy => bne_iff_ne.mpr fun eq => present ⟨y, hy, eq⟩
+    have identity : swapOwner a (fun _ => a) = id := by
+      funext r
+      cases r with
+      | binding d n => by_cases eq : d = a <;> simp [swapOwner, eq]
+      | _ => rfl
+    refine ⟨fun _ => a, by simp only [keep, identity, Function.comp_id], fun n => ?_⟩
+    suffices ∀ zs : Members, zs ⊆ m.running → viewNames zs (.binding a n) = .binding a n from
+      this _ (List.Subset.refl _)
+    intro zs
+    induction zs with
+    | nil => exact fun _ => rfl
+    | cons z zs ih =>
+      intro sub
+      have hz := sub List.mem_cons_self
+      have off : a ≠ z.2.base := fun eq => present ⟨z, hz, eq.symm⟩
+      have away : a ≠ z.2.home z.1 n := fun eq =>
+        off (h.unique (eq ▸ here : Family m a (z.2.home z.1 n)) ((h.family hz).2 n))
+      simp only [viewNames, Function.comp_apply, MemberAt.exchange, swapOwner,
+        ite_eq_right off, ite_eq_right away]
+      exact ih fun _ hz => sub (List.mem_cons_of_mem _ hz)
+
+theorem Located.factorHome {c : SiteCode} (h : Located c m) {a : ActId} (here : Family m a a)
+    {home : String → ActId} (maps : ∀ n, viewNames m.running (.binding (home n) n) = .binding a n) :
+    viewNames m.running = viewNames (exceptBase a m.running) ∘ swapOwner a home := by
+  obtain ⟨other, eq, old⟩ := h.factor here
+  have same : other = home := by
+    funext n
+    exact (Root.binding.inj (viewNames_injective m.running _ _ ((old n).trans (maps n).symm))).1
+  exact same ▸ eq
+
+theorem RunTurn.oldHome (turn : RunTurn b env m u s f g x fs site fn es next) (h : Located b.code m) :
+    ∀ n, viewNames m.running (.binding (homeIn g.point.inside g.act n) n) =
+      .binding (reaching g.point.inside g.act) n := by
+  intro n
+  have mem := List.mem_of_find?_eq_some turn.running.lookup
+  cases inside : g.point.inside with
+  | none => exact h.fixed mem turn.running.frames inside n
+  | some w =>
+    obtain ⟨xs, ys, split, apart⟩ := h.running mem turn.running.frames inside
+    have place := MemberSelections.home split apart n
+    simp only [MemberAt.place, Place.binding, ↓reduceIte] at place
+    exact congrArg Place.root place
+
+theorem RunTurn.exchanges (turn : RunTurn b env m u s f g x fs site fn es next)
+    (h : Located b.code m) (post : Located b.code u)
+    {own : ActId} {w : MemberAt} (base : w.base = reaching g.point.inside g.act)
+    (member : (own, w) ∈ u.running) :
+    let rest := viewNames (exceptBase w.base m.running)
+    viewNames m.running = rest ∘ swapOwner w.base (homeIn g.point.inside g.act) ∧
+    viewNames u.running = rest ∘ w.exchange own := by
+  have hx := List.mem_of_find?_eq_some turn.running.lookup
+  have top : g ∈ x.frames := by rw [turn.running.frames]; exact List.mem_cons_self
+  have here : Family m (reaching g.point.inside g.act) (reaching g.point.inside g.act) :=
+    ⟨x, hx, (locations (h.stack x hx) top).1⟩
+  have old := h.factorHome here (turn.oldHome h)
+  have new : ∀ n, viewNames u.running (.binding (w.home own n) n) = .binding w.base n := by
+    intro n
+    obtain ⟨xs, ys, split⟩ := List.append_of_mem member
+    have place := MemberSelections.home split (post.apart split) n
+    simp only [MemberAt.place, Place.binding, ↓reduceIte] at place
+    exact congrArg Place.root place
+  have after := post.factorHome (post.family member).1 new
+  have same := (turn.names h).1
+  rw [← base] at same old
+  rw [same] at after
+  exact ⟨old, after⟩
+
 #print axioms RunTurn.names
+#print axioms RunTurn.exchanges
 
 end Kernel.DescribeProof.MemberStacks
