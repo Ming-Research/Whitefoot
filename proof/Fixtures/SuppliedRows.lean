@@ -46,10 +46,12 @@ private def updateWrites (present : Bool) (target : String) (writes : List Strin
     { name := "main", boundary := bnd [] [], body := some view },
     { name := "change", boundary := { sig with supplied := true }, body := none }]
   let ev : Ev FTy := .update (wholeOf target) 1 [.ref (wholeOf "w")] (writes.map wholeOf)
-  let caller : Body FTy := { nodes := [{ evs := [ev] }],
-    locals := [("x", .u64, .own), ("y", .u64, .own), ("w", .record, .own)] }
-  let callee : Body FTy := { params := sig.bodyParams, results := sig.results,
-    row := [⟨.writes, ⟨"out", []⟩⟩] }
+  let caller : Body FTy :=
+    { nodes := [{ evs := [ev] }]
+      locals := [("x", .u64, .own), ("y", .u64, .own), ("w", .record, .own)] }
+  let callee : Body FTy :=
+    { params := sig.bodyParams, results := sig.results
+      row := [⟨.writes, ⟨"out", []⟩⟩] }
   let bs := if present then [caller, callee] else [caller]
   let vm : ViewMap := ⟨fun i => if i == 0 then "main" else "change", fun _ j => j⟩
   let tc := (call.states "main" 0).tc
