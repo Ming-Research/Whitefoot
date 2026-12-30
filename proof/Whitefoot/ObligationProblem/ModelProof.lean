@@ -4719,6 +4719,29 @@ theorem Base.vers_hold (B : Base E v entry now hist) {f : RelFrame σ.toRelSetti
     obtain ⟨name, kind, ty⟩ := n
     dsimp only at h hself
     split at h
+    · split at h
+      · next x source =>
+        obtain ⟨o, ho, h⟩ := bind_ok h
+        cases pure_ok h
+        intro d hd
+        cases List.mem_singleton.1 hd
+        refine write_holds (fun q h1 _ => Bool.noConfusion (show true = false from h1))
+          (fun ver' path rest he => ?_) (fun a he => by cases he)
+        cases he
+        rw [ver_mem hJ hself, ver_mem hJ ho]
+        obtain ⟨link, check⟩ := Option.filter_eq_some_iff.mp source
+        obtain ⟨w, input, result⟩ := B.facts.back_source B.laws link
+        have typed : E.st.tyOf x = some ty := by
+          cases ht : E.st.tyOf x with
+          | none => rw [ht] at check; cases check
+          | some t =>
+            rw [ht, Option.any_some] at check
+            exact congrArg some (B.laws.same_ty ty t check).symm
+        exact (B.mem_content hn (Growing.contentValue_of result) rest).trans
+          (B.mem_named (Growing.contentValue_of input) typed rest).symm
+      · cases pure_ok h
+        intro d hd
+        cases hd
     · next tag fields =>
       split at h
       · next hb => exact B.fields_hold hJ hn hb js fields 0 ds rfl h

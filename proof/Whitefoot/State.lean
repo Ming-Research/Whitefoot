@@ -2617,6 +2617,10 @@ def backSource (st : State σ) (result : String) : Option String :=
       f.cond.isEmpty && put.exitName == take.entryName &&
         put.postVersion == take.target.before).bind (·.placed)
 
+/-- Both the state and the obligation use the source at the result type. -/
+def backSourceAt (st : State σ) (result : String) (ty : σ.Ty) : Option String :=
+  (st.backSource result).filter fun x => (st.tyOf x).any (σ.sameTy ty)
+
 -- spec STATE-3 615ddf22e2e33a95
 /-- Where the value of the read of `src` along `p` comes from, `src` a
 version or a value: past each write the steps alone separate from the path
@@ -2629,8 +2633,8 @@ def readSource (st : State σ) : Nat → String → SPath → String × SPath
     | some old, _, _ => st.readSource n old p
     | none, some (x, rest), _ => st.readSource n x rest
     | none, none, some ⟨_, .val (.read u q), _⟩ => st.readSource n u (q ++ p)
-    | none, none, some ⟨_, .val (.handed _), _⟩ =>
-      match st.backSource src with
+    | none, none, some ⟨_, .val (.handed _), ty⟩ =>
+      match st.backSourceAt src ty with
       | some x => st.readSource n x p
       | none => (src, p)
     | none, none, some ⟨_, .ver (.value x), _⟩ => st.readSource n x p

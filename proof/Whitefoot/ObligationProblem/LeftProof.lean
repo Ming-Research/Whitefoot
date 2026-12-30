@@ -263,6 +263,12 @@ theorem Base.vers_one (B : Base E v entry now hist) {f : RelFrame σ.toRelSettin
     obtain ⟨name, kind, ty⟩ := n
     dsimp only at h hself
     split at h
+    · split at h
+      · obtain ⟨_, _, h⟩ := bind_ok h
+        cases pure_ok h
+        cases List.mem_singleton.1 hd
+      · cases pure_ok h
+        cases hd
     · next tag fields =>
       split at h
       · exact (fieldsTr_writes fields 0 h hd).elim

@@ -1797,6 +1797,12 @@ def verTr (E : Env σ) (n : SNode σ) : Tr σ (List (Nat × VerDef)) := do
     return [(self, .write self [] (.read v p))]
   | none =>
   match n.kind with
+  | .val (.handed _) =>
+    match E.st.backSourceAt n.name n.ty with
+    | some x => do
+      let source ← E.ver (.node x)
+      return [(self, .write self [] (.read source []))]
+    | none => return []
   | .val (.construct tag fields) =>
     if E.builds n.ty tag fields then fieldsTr E n.name 0 fields else .error .none
   | .ver (.write old place w) =>
