@@ -88,6 +88,49 @@ theorem callerFixed (xs : List (ActId × MemberAt)) (a : ActId) (x : String)
 
 #print axioms callerFixed
 
+/-- In a direct call whose saved parameter is outside the exchanges,
+the actual entry supplies both the selection and its keys. A suffix
+still has to walk the later store, even when its root is fixed. -/
+theorem directParameterPath {T : Type} [DecidableEq T] (tc : TypeCells T) (val : Valuation)
+    (m : Machine SourcePt) (g : Frame SourcePt) (a : ActId) (x : String)
+    (direct : g.point.callAct? = some a)
+    (away : ∀ y ∈ m.running, a ≠ y.2.base ∧ a ≠ y.2.home y.1 (entryName x))
+    (u : Sel) (keys : List Place)
+    (entry : m.store.root? (.binding a (entryName x)) = some (u.capture keys)) :
+    ∃ viewed : Sel, viewed.capture [] = (u.capture []).renamed (viewNames m.running) ∧
+      ∀ now : Store,
+        let names := viewNames m.running
+        let s := (m.store.renamed names).recall (now.renamed names) g.readAct
+        s.root? (.binding g.readAct (entryName x)) = some ((u.capture keys).renamed names) ∧
+        ∀ (ts : List (StepR T)) (z : Sel),
+          (⟨.refParam x, ts⟩ : RPlace T).Stands tc val s g.readAct z ↔
+            .deref ∉ ts ∧ stepsFrom tc val s viewed ts = some z := by
+  have read : g.readAct = a := by
+    change g.point.callAct?.getD ((g.point.inside.map (·.base)).getD g.act) = a
+    simp [direct]
+  rw [read]
+  have named := callerFixed m.running a (entryName x) away
+  have sel : rootSel m.store a (.refParam x) = some u := by
+    simp only [rootSel, entry]
+    cases u <;> rfl
+  obtain ⟨viewed, capture, root⟩ := recallParameter m a a a x named rfl sel
+  refine ⟨viewed, capture, fun now => ⟨?_, ?_⟩⟩
+  · have ref : m.store.holdsReference (.binding a (entryName x)) = true := by
+      unfold Store.holdsReference
+      rw [entry]
+      cases u <;> rfl
+    rw [recallBinding m now a _ _ named]
+    simp [ref, entry]
+  · intro ts z
+    constructor
+    · intro stands
+      obtain ⟨nd, start, found, walk⟩ := steps_of_stands stands
+      obtain rfl := Option.some.inj (found.symm.trans (root now))
+      exact ⟨nd, walk⟩
+    · exact fun h => stands_of_steps h.1 (root now) h.2
+
+#print axioms directParameterPath
+
 theorem handBackStop (w : MemberAt) (a : ActId) {reach : StrandReach} {s : Store}
     {es : List RowEvent} {why : String} (stop : execRow reach (w.handBack a) s es = .stuck why) :
     stuckOwner why = some .ownership := by

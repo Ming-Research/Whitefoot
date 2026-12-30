@@ -357,8 +357,13 @@ private def pathProbe (txt : String) (sites : List SourceSite) (want : Nat) : Ex
         let source := (m.asStatements c).store
         let named := target.renamed names
         if let .refParam x := root then
+          let savedRoot := Root.binding atHome (entryName x)
+          let some original := m.store.root? savedRoot | throw "no physical parameter entry"
           for u in later do
             let recalled := source.recall (u.store.renamed names) g.readAct
+            if names savedRoot == .binding g.readAct (entryName x) then
+              unless recalled.root? (names savedRoot) == some (original.renamed names) do
+                throw "recalled entry lost its target or selectors"
             let some (.one q) := rootSel recalled g.readAct (.refParam x) |
               throw "lost forwarded parameter"
             unless q == named do throw "forwarded parameter changed target"
