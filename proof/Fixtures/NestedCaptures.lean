@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.CaptureOther
+import Whitefoot.OwnProofs.CapturePending
 import Whitefoot.OwnProofs.CaptureRenewal
 import Whitefoot.OwnProofs.Continuing
 import Fixtures.OwnershipCounterexamples
