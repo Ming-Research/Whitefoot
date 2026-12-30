@@ -52,7 +52,7 @@ def LookupPosition (r : StepR T) (i : Int) : Prop :=
   match r with
   | .index _ s => ∀ j : Nat, i = j → val s = j
   | .range _ l h => ∃ j : Nat, i = j ∧ val l ≤ j ∧ j < val h
-  | .segment _ s => i = (val s : Int)
+  | .segment b s => tc.segmented b = true ∧ i = (val s : Int)
   | _ => False
 
 /-- How a state came to observe the word `wd` of a window in the part `y`, `r` being
@@ -60,7 +60,7 @@ the step that is taken from the window. Where it is the length, an element or a
 segment is looked up by it, or the step selects by it or is its measure. -/
 def LengthRead (y : ObservedPart) (r : StepR T) (wd : Path) : Prop :=
   wd.head? = some Layout.len →
-    (∃ i bit, y.lookup = some (i, bit) ∧ LookupPosition val r i) ∨
+    (∃ i bit, y.lookup = some (i, bit) ∧ LookupPosition tc val r i) ∨
     lengthStep r = true ∨ ∃ k, r = .measure k ∧ wd = [k]
 
 /-- The place is a word of the layout of a window the path passes: the value a
@@ -69,7 +69,7 @@ measure of. The word is outside the window's slots. -/
 def WordOn [DecidableEq T] (x : Sel) (ts : List (StepR T)) (y : ObservedPart) (z : Place) : Prop :=
   ∃ k c r a i rest, StandsFrom tc val st x (ts.take k) (.one c) ∧ VariantsHeld tc val st x (ts.take k) ∧
     ts[k]? = some r ∧ (r.baseTy?.isSome = true ∨ ∃ m, r = .measure m) ∧ ownedAt st c = some a ∧ i ≠ Layout.slots ∧
-    LengthRead val y r (i :: rest) ∧ z = c.below (i :: rest)
+    LengthRead tc val y r (i :: rest) ∧ z = c.below (i :: rest)
 
 /-- The part `y`, observed at the place `z`, lies on the path, or is a word of the
 layout of a window the path passes. -/
@@ -128,7 +128,7 @@ omit [DecidableEq T] in
 theorem looked_up {t : σ.Ty} (words : WordsBesideSlots σ t) {a : Owned} {wd : Path} {q : LayoutQuery}
     (hwd : wd ∈ layoutPaths σ t a q) {x : ObservedPart} (hl : x.lookup = lookupOf σ t a q wd)
     (r : StepR T) {z : Int} (query : q = .slot z ∨ q = .segment z)
-    (pos : LookupPosition val r z) : LengthRead val x r wd := by
+    (pos : LookupPosition tc val r z) : LengthRead tc val x r wd := by
   intro head
   obtain ⟨i, rest, rfl, _, read⟩ := words a q wd hwd
   rcases read (Option.some.inj head) with h | ⟨sel, h⟩ | ⟨m, h, _⟩
@@ -143,7 +143,7 @@ theorem looked_up {t : σ.Ty} (words : WordsBesideSlots σ t) {a : Owned} {wd : 
 theorem word_here {t : σ.Ty} (words : WordsBesideSlots σ t) {p : Place} {a : Owned} (ha : ownedAt st p = some a)
     {s : StepR T} {ts : List (StepR T)} (hs : s.baseTy?.isSome = true ∨ ∃ m, s = .measure m) {base wd : Path}
     {q : LayoutQuery} (hwd : wd ∈ layoutPaths σ t a q) {x : ObservedPart} (hd : x.descriptor = true)
-    (read : LengthRead val x s wd) (hx : x.path = base ++ wd) : ∃ r, x.path = base ++ r ∧ FoundOn tc val st (.one p) (s :: ts) x (p.below r) := by
+    (read : LengthRead tc val x s wd) (hx : x.path = base ++ wd) : ∃ r, x.path = base ++ r ∧ FoundOn tc val st (.one p) (s :: ts) x (p.below r) := by
   obtain ⟨i, rest, rfl, hi, _⟩ := words a q wd hwd
   exact ⟨_, hx, Or.inr ⟨hd, 0, p, s, a, i, rest, ⟨rfl, rfl⟩, trivial, rfl, hs, ha, hi, read, rfl⟩⟩
 
@@ -480,7 +480,7 @@ theorem seen_found {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alik
         have query : LayoutQuery.group idx (.segment y) = .segment ((val s : Nat) : Int) := by
           simp only [LayoutQuery.group, hy]
         rw [query] at hq hl
-        exact looked_up he.layout hq hl (.segment b s) (z := (val s : Int)) (.inr rfl) rfl
+        exact looked_up he.layout hq hl (.segment b s) (z := (val s : Int)) (.inr rfl) ⟨runs, rfl⟩
       · exact mark _ rfl hs hp
       · rcases he.segment runs a n d c fit wn wh wc y idx (val s) ks hy hks with
           ⟨_, none_⟩ | ⟨below, lo, hi, ext, ord, top, rfl⟩

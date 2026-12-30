@@ -137,7 +137,7 @@ theorem length_spared {rt : Root → Option T} {s t : Store} {D : List Place} {x
     (addr' : RowEdit.addressTy tc t rt c' = some b') (elem' : tc.elem b' = some e')
     (word : WordIn tc rt val s t x ts y z) :
     (∃ k r rest i bit, StandsFrom tc val s x (ts.take k) (.one c') ∧ ts[k]? = some r ∧
-      z = c'.below (Layout.len :: rest) ∧ y.lookup = some (i, bit) ∧ LookupPosition val r i) ∨
+      z = c'.below (Layout.len :: rest) ∧ y.lookup = some (i, bit) ∧ LookupPosition tc val r i) ∨
       (c'.below [Layout.len]).overlaps z = false := by
   obtain ⟨k, c, b, e, r, i, rest, hc, addr, elem, hr, hi, read, rfl⟩ := word
   cases ov : (c'.below [Layout.len]).overlaps (c.below (i :: rest)) with
@@ -238,7 +238,7 @@ theorem formal_call_observation (lawful : LawfulCells tc) (cells : o.tc = tc) {D
       (v, code) ∈ comparedCovers self ∧ o.resolve code = some (.path ⟨.refParam d.parameter, ts⟩) ∧
       FromTyped tc u x ts ∧ (⟨.refParam d.parameter, ts.take k⟩ : RPlace T).Stands tc val s act (.one c) ∧
       ts[k]? = some r ∧ z = c.below (Layout.len :: rest) ∧ part.lookup = some (i, bit) ∧
-      LookupPosition val r i := by
+      LookupPosition tc val r i := by
   subst cells
   obtain ⟨q, entered, under⟩ := source
   obtain ⟨ts, typed, ⟨sidesteps, origin⟩, found⟩ := observed_found (val := val) lawful wrote F.sel F.mode F.fit F.comes

@@ -379,10 +379,12 @@ example (x : Sel) (u : T) (tail : List (StepR T))
 including a negative offset that selects no element in either store. -/
 example (part : WinPart) (growth : part = .next ∨ part = .free)
     (windows : RowWindowsApartOn (boundary part) point (atIndex 1) shared act)
-    (path : FromTyped cells "Slots<u64>" (.one w) [index])
     (i : Int) (offset : i = -1 ∨ i = 1) :
     lengthAdmits (ownedAt shared (w.below [Layout.len])) i =
       lengthAdmits (ownedAt grown (w.below [Layout.len])) i := by
+  have path : FromTyped cells "Slots<u64>" (.one w) [index] :=
+    PathTyped.index (tc := cells) (b := "Slots<u64>") (u := "u64") (k := .at 100)
+      (by decide +kernel) (by decide +kernel) (by decide +kernel) (.nil _)
   have pos : StateProof.PlacesSeen.LookupPosition cells (atIndex 1) index i := by
     change ∀ j : Nat, i = j → 1 = j
     intro j hj

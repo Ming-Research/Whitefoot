@@ -278,6 +278,54 @@ theorem range_kept {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
     simp only [decide_eq_true_eq]
     omega
 
+/-- Compare the offset of an actual lookup with a change at the same
+window. The base type rules out a segment lookup on this window. -/
+theorem lookup_kept {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
+    {self : Boundary T K} {o : OverlapAt T} {val : Valuation}
+    {s a b : Store} {act : ActId} {v : Bool} {x y : String} {xs ys rest : List (StepR T)}
+    {t u : T} {sel : Sel} {r : StepR T} {part : WinPart} {w : Place} {i : Int} {n m head cap : Nat}
+    (cx : o.CoverAt self v x (xs ++ r :: rest))
+    (cy : o.CoverAt self true y (ys ++ [.part t part]))
+    (ne : x ≠ y)
+    (left : (⟨.refParam x, xs⟩ : RPlace T).Stands o.tc val s act (.one w))
+    (right : (⟨.refParam y, ys⟩ : RPlace T).Stands o.tc val s act (.one w))
+    (path : RegionReads.FromTyped o.tc u sel (xs ++ r :: rest))
+    (pos : PlacesSeen.LookupPosition o.tc val r i) (base : r.baseTy? = some t)
+    (storage : o.tc.segmented t = false)
+    (desc : descriptor s w = some (n, head, cap)) (len : wordAt s w Layout.len = some n)
+    (fit : n ≤ cap) (old : wordAt a w Layout.len = some n) (now : wordAt b w Layout.len = some m)
+    (grow : n < m → RowWindowsApartOn self o val s act ∧ (part = .next ∨ part = .free))
+    (shrink : m < n → CoversApart (fun _ => True) self o val s act ∧ part.holdsLast = true) :
+    lengthAdmits (ownedAt a (w.below [Layout.len])) i =
+      lengthAdmits (ownedAt b (w.below [Layout.len])) i := by
+  obtain ⟨plain, last⟩ := lookup_path path
+  cases r with
+  | index b j =>
+    change some b = some t at base
+    obtain rfl := Option.some.inj base
+    change ∀ k : Nat, i = k → val j = k at pos
+    by_cases negative : i < 0
+    · rw [admission_at_length old, admission_at_length now]
+      have no : ¬ 0 ≤ i := by omega
+      simp [no]
+    have eq : i = (val j : Int) := by
+      have natural : i = (i.toNat : Int) := by omega
+      exact natural.trans (congrArg Int.ofNat (pos i.toNat natural).symm)
+    rw [eq]
+    exact index_kept cx cy ne left right plain storage desc len fit old now grow shrink
+  | range b lo hi =>
+    change some b = some t at base
+    obtain rfl := Option.some.inj base
+    obtain rfl := last _ lo hi rfl
+    obtain ⟨j, rfl, lower, upper⟩ := pos
+    exact range_kept cx cy ne left right storage desc fit old now grow shrink lower upper
+  | segment b j =>
+    change some b = some t at base
+    obtain rfl := Option.some.inj base
+    obtain ⟨runs, _⟩ := pos
+    exact Bool.false_ne_true (storage.symm.trans runs)
+  | _ => cases pos
+
 variable {σ : StateSetting} {st : State σ} {a b : ArrivalAt σ} {u : SValuation}
   {ws : List (String × Place)}
 
