@@ -88,7 +88,7 @@ theorem finished [Code C P] {c : C} {from_ : StepSource}
     obtain ⟨_, ⟨x, found, active⟩, _⟩ := stepStrand_next_shape raw
     have here : y ∈ u.strands := by rw [eq] at mem; exact mem
     have moves := (strand_moves (new := fun _ => True) found (fun _ _ _ _ _ => trivial) raw y here).resolve_left fresh
-    obtain ⟨move, toX⟩ := moves.resolve_right fun born => by
+    obtain ⟨move, toX, _⟩ := moves.resolve_right fun born => by
       obtain ⟨_, _, _, _, _, single, _⟩ := born
       rw [empty] at single
       cases single
