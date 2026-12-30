@@ -157,6 +157,69 @@ private theorem producer_prefix {S : State σ} {init tail : List (Act σ)} {act 
   obtain rfl := List.mem_singleton.mp hx
   exact not_given laws (acts_wellFormed laws wf formed.1) formed.2 (made.known laws wf formed.1) b mem
 
+private theorem align_producer {S : State σ} {init after : List (Act σ)} {act : Act σ}
+    (laws : StateLaws σ) (wf : S.WellFormed = true)
+    (formed : S.actsFormed ((init ++ [act]) ++ after) = true)
+    (main : mainName act = some ref) (pre : List (Act σ)) (last : Act σ) (tail : List (Act σ))
+    (eq : (init ++ [act]) ++ after = (pre ++ [last]) ++ tail) (gives : mainName last = some ref) :
+    init = pre ∧ act = last := by
+  have left := producer_prefix laws wf formed main
+  rw [eq] at left formed
+  have right := producer_prefix laws wf formed gives
+  obtain ⟨first, final⟩ := List.append_inj' (left.symm.trans right) rfl
+  exact ⟨first, (List.cons.inj final).1⟩
+
+/-- Align the forming act with the run of the place. The parent's
+name comes from the base, strictly before both endpoints. -/
+theorem interval_parent_made {S : State σ} {rd : ActReads σ} {p : Tree} {at_ : PlaceAt}
+    {fuel : Nat} {init after : List (Act σ)} {act : Act σ} {parent : String}
+    (laws : StateLaws σ) (wf : S.WellFormed = true)
+    (formed : S.actsFormed ((init ++ [act]) ++ after) = true)
+    (found : placeActs rd name fuel p = some ((init ++ [act]) ++ after, at_))
+    (through : at_.through = some ref) (main : mainName act = some ref)
+    {len root : String} {path : SPath} {tr : σ.Ty} {mode : RangeMode} {e : Term}
+    (interval : act = .formRange ref len root path tr (.interval mode lo hi (some parent)) e) :
+    ActsMake init parent := by
+  subst act
+  have align := align_producer laws wf formed main
+  cases fuel with
+  | zero => unfold placeActs at found; cases found
+  | succ fuel =>
+    obtain ⟨_, r, _, _, _, ways⟩ := place_cases found
+    rcases ways with ⟨_, _, _, none_, _⟩ | ⟨_, _, _, tail, _, _, _, eq, _, goes, _⟩ |
+      ⟨_, _, _, _, _, made, tail, _, _, _, _, ran, _, eq, _, goes, _⟩
+    · cases through.symm.trans none_
+    · cases (align [] (.read (name ++ " reference") r []) tail eq (goes.symm.trans through)).2
+    have named : name ++ " run" = ref := Option.some.inj (goes.symm.trans through)
+    rw [named] at ran
+    cases fuel with
+    | zero => unfold runActs at ran; cases ran
+    | succ fuel =>
+      obtain ⟨bs, at1, ls, lower, us, upper, ty, form, parts, rfl⟩ := run_cases ran
+      have forms := parts.forms
+      cases forms with
+      | known =>
+        obtain ⟨first, final⟩ := align (bs ++ ls ++ us) _ tail eq rfl
+        have same : some parent = made.parent :=
+          congrArg (fun a : Act σ => a.interval?.bind (fun t => t.2.2)) final
+        rw [first]
+        apply ActsMake.left
+        apply ActsMake.left
+        apply (place_made parts.base).2
+        obtain ⟨_, _, _, _, _, _, _, ways⟩ := source_cases parts.source
+        rcases ways with ⟨_, _, _, ⟨x, atX, from_⟩, _⟩ | ⟨_, other⟩
+        · exact atX.trans (from_.symm.trans same.symm)
+        rcases other with ⟨_, _, _, none_⟩ | ⟨_, none_, _⟩ | ⟨_, _, _, x, atX, from_⟩
+        · cases same.trans none_
+        · cases same.trans none_
+        · exact atX.trans (from_.symm.trans same.symm)
+      | part => cases (align (bs ++ ls ++ us) _ tail eq rfl).2
+      | below =>
+        have regroup : ∀ (ys : List (Act σ)) u v,
+            ys ++ [u, v] = (ys ++ [u]) ++ [v] := fun ys u v => (List.append_assoc ys [u] [v]).symm
+        rw [regroup (bs ++ ls ++ us)] at eq
+        cases (align _ _ tail eq rfl).2
+
 /-- A freshly projected value cannot already be held. The projection
 does not bind a root, and every value mentioned by an old version was
 already present before the fresh name was added. -/
@@ -220,17 +283,7 @@ theorem GivenCut.slice_remainder (given : OperandPremises env start received m p
   obtain ⟨_, _, prem⟩ := given.premises
   obtain ⟨wf, formed⟩ := edge.formed prem.accepts prem.reads prem.laws
   rw [← List.append_assoc, FormsProof.actsFormed_append, Bool.and_eq_true] at formed
-  have align : ∀ pre last tail,
-      (init ++ [Act.slice ref len parent mode lower upper ty extent]) ++ after = (pre ++ [last]) ++ tail →
-      mainName last = some ref → init = pre ∧ Act.slice ref len parent mode lower upper ty extent = last := by
-    intro pre last tail eq gives
-    have left := producer_prefix prem.laws wf formed.1 main
-    rw [eq] at left
-    have ok := formed.1
-    rw [eq] at ok
-    have right := producer_prefix prem.laws wf ok gives
-    obtain ⟨first, final⟩ := List.append_inj' (left.symm.trans right) rfl
-    exact ⟨first, (List.cons.inj final).1⟩
+  have align := align_producer prem.laws wf formed.1 main
   cases fuel with
   | zero => unfold placeActs at found; cases found
   | succ fuel =>

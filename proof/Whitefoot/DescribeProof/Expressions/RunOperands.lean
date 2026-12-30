@@ -67,13 +67,6 @@ theorem RunOrigins.held (laws : StateLaws σ) (wf : st.WellFormed = true)
   change a.place r = some p at place
   simp [value, typeVer, refers, selected, place, live, knownVer, hx]
 
-/-- A projection of an element from a bound range. The projected
-reference itself need not have a holder. -/
-def HeldRunPart (S : State σ) (act : Act σ) (w : SValuation) : Prop :=
-  ∃ name parent path result, act = .refPart name parent path result ∧
-    S.holdersOf parent ≠ [] ∧ PartOrdinary S parent path ∧
-    SelectedRunAt (S.perform act) w parent
-
 /-- Even when its input is a range, a part node returns a single
 reference. In particular it cannot supply the subrange case of slice. -/
 theorem RunOrigins.part_not_range (laws : StateLaws σ) (wf : st.WellFormed = true)
@@ -385,6 +378,7 @@ theorem OperandPremises.parent_paths (given : OperandPremises env start received
       (∀ len root path result mode lo hi e,
         producer ≠ .formRange name len root path result (.interval mode lo hi none) e) ∧
       ¬ HeldRunPart (S.applyAll pre) producer v ∧
+      ((S.applyAll pre).perform producer).canon name = (S.applyAll init).canon ref ∧
       ActsTaken (R.setting src) S pre a b inputs mid ∧
       FromAct (S.applyAll pre) producer b c mid v ∧
       let T := (S.applyAll pre).perform producer
@@ -420,6 +414,7 @@ theorem OperandPremises.parent_paths (given : OperandPremises env start received
     RootTypes.applyAll_append S pre (producer :: since)
   rw [split] at covered
   obtain ⟨v, hv, cv, later⟩ := later_of_acts prem.laws remaining well' restOk still w holds covered
+  have canonical := same
   rw [split] at same value typed one
   obtain ⟨_, typeAt⟩ := main_typed prem.laws well main stepOk
   unfold RootTypes.valueTy at typeAt
@@ -472,7 +467,7 @@ theorem OperandPremises.parent_paths (given : OperandPremises env start received
       exact (RunOrigins.projected_run prem.laws well ready.plain stepOk holders ordinary runs
         produced cv value refers one).later later
     · right
-      refine ⟨pre, producer, since, name, b, mid, v, rfl, main, ?_, projected, first, produced, ?_⟩
+      refine ⟨pre, producer, since, name, b, mid, v, rfl, main, ?_, projected, canonical, first, produced, ?_⟩
       · exact fun len root path result mode lo hi e eq => direct ⟨len, root, path, result, mode, lo, hi, e, eq⟩
       · rw [split]
         exact ⟨cv, later, value, typed, one, fun origin => origin.later later⟩
@@ -485,16 +480,17 @@ variable {σ : StateSetting} {st : State σ} {a : ArrivalAt σ} {v : SValuation}
 /-- Every target of a parented root interval is unconditional. The
 operand invariant bounds the filtered list by one, and formation
 excludes an empty list. -/
-theorem RunOrigins.bound_parent (laws : StateLaws σ) (wf : st.WellFormed = true)
+theorem RunOrigins.interval_parent (laws : StateLaws σ) (wf : st.WellFormed = true)
     {name len root lo hi : String} {path : SPath} {mode : RangeMode} {e : Term}
     {names : List String} {tail : List (Act σ)}
     (ready : ReadyOperands st v names)
     (kept : st.temporariesKept names (.formRange name len root path tr (.interval mode lo hi (some ref)) e :: tail) = true)
     (formed : (Act.formRange name len root path tr (.interval mode lo hi (some ref)) e).formedIn st = true)
-    (valid : PassedLive.ParentValid st a v ref) (holders : st.holdersOf ref ≠ [])
     (refers : σ.referent tr = some ty)
     (content : contentIn (evalAll σ v st) (st.canon ref) = some h) :
-    RunOrigins st v a root h ty := by
+    st.placesKnown ref = true ∧ st.tyOf (st.canon ref) = some tr ∧
+    ∃ target, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [target] ∧
+      target.root = root ∧ ∃ ver, st.rootVer target.root = some ver := by
   obtain ⟨ver, current, _⟩ := KnownReferents.FixedSource.interval formed
   have checks := formed
   simp only [Act.formedIn, Bool.and_eq_true] at checks
@@ -528,8 +524,8 @@ theorem RunOrigins.bound_parent (laws : StateLaws σ) (wf : st.WellFormed = true
     (List.mem_filter.1 (by rw [one]; exact List.mem_cons_self :
       target ∈ (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)))).1
   have eq := (all target mem).1
-  rw [← eq] at current ⊢
-  exact RunOrigins.held laws wf ready.plain valid holders known content type refers one current
+  rw [← eq] at current
+  exact ⟨known, type, target, one, eq, ver, current⟩
 
 /-- The earlier operand is asked for at its original covered valuation.
 The fresh inputs supplied for the slice cannot select another parent. -/

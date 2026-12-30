@@ -278,12 +278,40 @@ def MeasuredRootsHeld : Prop :=
     at_.through = none → at_.root = some r → at_.InUse st later →
     ∀ v, out v → CoversUnder (R.setting src) st c v → ∃ w, ownedAt c.store (Place.binding f.readAct r) = some w
 
-/-- The source is available at this cut from the root or a parent
-still held by a binding. -/
-def BoundInterval {σ : StateSetting} (st : State σ) (act : Act σ) : Prop :=
+/-- Only the target selected at this cut needs a run capture. An
+unselected alternative may be a plain reference. -/
+def SelectedRunAt {σ : StateSetting} (T : State σ) (w : SValuation) (source : String) : Prop :=
+  ∀ t, (T.targetsOf T.nodes.length source).filter (RefTarget.selected w (evalAll σ w T)) = [t] →
+    t.capture.isRun = true
+
+/-- A projection of an element from a bound range. The projected
+reference itself need not have a holder. -/
+def HeldRunPart {σ : StateSetting} (S : State σ) (act : Act σ) (w : SValuation) : Prop :=
+  ∃ name parent path result, act = .refPart name parent path result ∧
+    S.holdersOf parent ≠ [] ∧ HeldReferences.PartOrdinary S parent path ∧
+    SelectedRunAt (S.perform act) w parent
+
+/-- The remaining producer must have given the very name used at
+division, up to canonicalization. An endpoint's unrelated reference
+does not suffice. -/
+def PendingParent {σ : StateSetting} (S : State σ) (init : List (Act σ))
+    (a c : ArrivalAt σ) (inputs : SValuation → Prop) (ref : String) : Prop :=
+  ∃ pre producer since name b mid v,
+    init = pre ++ producer :: since ∧ mainName producer = some name ∧
+    (∀ len root path result mode lo hi e,
+      producer ≠ .formRange name len root path result (.interval mode lo hi none) e) ∧
+    ¬ HeldRunPart (S.applyAll pre) producer v ∧
+    ((S.applyAll pre).perform producer).canon name = (S.applyAll init).canon ref ∧
+    ActsTaken σ S pre a b inputs mid ∧ FromAct (S.applyAll pre) producer b c mid v ∧
+    CoversUnder σ ((S.applyAll pre).perform producer) c v
+
+/-- A parent without a holder is handled locally whenever the prefix
+walk can only reach producers with established origins. -/
+def BoundInterval {σ : StateSetting} (S : State σ) (init : List (Act σ))
+    (a c : ArrivalAt σ) (inputs : SValuation → Prop) (act : Act σ) : Prop :=
   ∃ name len root path tr mode lo hi parent e,
     act = .formRange name len root path tr (.interval mode lo hi parent) e ∧
-    ∀ ref, parent = some ref → st.holdersOf ref ≠ []
+    ∀ ref, parent = some ref → (S.applyAll init).holdersOf ref ≠ [] ∨ ¬ PendingParent S init a c inputs ref
 
 /-- A held slice can use the holder's type directly for storage.
 For a range, a run target supplies the type equality in sliceFormed. -/
@@ -294,12 +322,6 @@ def BoundSlice {σ : StateSetting} (st : State σ) (a : ArrivalAt σ)
     ∀ v, inputs v → CoversUnder σ st a v → ∀ b es ks,
       contentIn (evalAll σ v st) (st.canon ref) = some (.range b es ks) →
         ∃ t ∈ st.targetsOf st.nodes.length ref, t.capture.isRun = true
-
-/-- Only the target selected at this cut needs a run capture. An
-unselected alternative may be a plain reference. -/
-def SelectedRunAt {σ : StateSetting} (T : State σ) (w : SValuation) (source : String) : Prop :=
-  ∀ t, (T.targetsOf T.nodes.length source).filter (RefTarget.selected w (evalAll σ w T)) = [t] →
-    t.capture.isRun = true
 
 /-- The last act before division projected the storage from a held range. -/
 def ProjectedSlice {σ : StateSetting} (S : State σ) (init : List (Act σ)) (act : Act σ)
@@ -324,7 +346,7 @@ def SpotStarts : Prop :=
     ∀ v, out v → CoversUnder (R.setting src) st c v →
     (∃ name fuel init act st0 b held a inputs,
       placeActs rd name fuel p = some ((init ++ [act]) ++ after, at_) ∧
-      mainName act = some ref ∧ ¬ BoundInterval (st0.applyAll init) act ∧
+      mainName act = some ref ∧ ¬ BoundInterval st0 init b a held act ∧
       ¬ BoundSlice (st0.applyAll init) a inputs act ∧
       ¬ ProjectedSlice st0 init act v ∧ SliceRemainder (st0.applyAll init) act ∧
       ActsTaken (R.setting src) st0 init b a held inputs ∧

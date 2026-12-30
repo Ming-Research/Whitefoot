@@ -209,7 +209,7 @@ private theorem starts_at (given : OperandPremises env start received m prior s 
   obtain ⟨name, fuel, init, act, st0, b, held, a, inputs, found, main, full, placed, prefixTaken,
       edge, wf, formed, last, made, eq⟩ :=
     cut.producer given holds
-  by_cases direct : BoundInterval (st0.applyAll init) act
+  by_cases direct : BoundInterval st0 init b a held act
   · obtain ⟨x, len, root, path, result, mode, lo, hi, parent, e, rfl, bound⟩ := direct
     have nameEq : x = ref := Option.some.inj main
     subst x
@@ -237,11 +237,34 @@ private theorem starts_at (given : OperandPremises env start received m prior s 
       obtain ⟨names, tail, ready, kept⟩ := given.run_operands_at edge admitted before
       have valid : PassedLive.ParentValid (st0.applyAll init) a u parent :=
         PassedLive.parent_valid List.mem_cons_self fresh taken
+      have foundPlace := found
       have supplied : Later (st0.applyAll init) (st0.applyAll init) u (u.supply batch) := .supply wf fresh
       obtain ⟨_, selected, _, _, _, origin⟩ :=
         RunOrigins.parent_taken prem.laws formed taken afterAct value (ty := ty) (fun b es ks found => by
           rw [evalAll_supply u _ batch fresh] at found
-          exact (RunOrigins.bound_parent prem.laws wf ready kept formed valid (bound parent rfl) refers found).later supplied)
+          obtain ⟨known, typed, target, picked, rootEq, _, current⟩ :=
+            RunOrigins.interval_parent prem.laws wf ready kept formed refers found
+          rw [← rootEq]
+          refine RunOrigins.later ?_ supplied
+          by_cases hasHolder : (st0.applyAll init).holdersOf parent ≠ []
+          · exact RunOrigins.held prem.laws wf ready.plain valid hasHolder known found typed refers picked current
+          have pending := (bound parent rfl).resolve_left hasHolder
+          have evals : Formed.ArgumentActs init := fun x mem =>
+            (Formed.argument_walks rd fuel).place name p _ foundPlace x
+              (List.mem_append_left _ (List.mem_append_left _ mem))
+          obtain ⟨initial, checked⟩ := full.formed prem.accepts prem.reads prem.laws
+          rw [← List.append_assoc] at checked
+          have makes := interval_parent_made (parent := parent) prem.laws initial
+            (RootTypes.formed_append checked).1 foundPlace cut.cut.through main rfl
+          rw [List.append_assoc] at full
+          rcases given.parent_paths (act := .formRange ref len root path tr (.interval mode lo hi (some parent)) e)
+              full prefixTaken evals makes List.mem_cons_self
+              (Classical.byContradiction hasHolder) admitted before found typed refers picked with
+            origin | ⟨pre, producer, since, n, d, mid, w, split, named, indirect, other, canonical,
+              prefixActs, produced, covered, _⟩
+          · exact origin
+          · exact False.elim (pending ⟨pre, producer, since, n, d, mid, w, split, named, indirect, other,
+              canonical, prefixActs, produced, covered⟩))
       exact RunOrigins.at_selected selected origin one
   · by_cases slice : BoundSlice (st0.applyAll init) a inputs act
     · obtain ⟨x, len, parent, mode, lo, hi, result, e, rfl, holders, runs⟩ := slice
