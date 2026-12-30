@@ -256,7 +256,7 @@ def keyBlock (operand : Tree) (start : Nat) (evaluate : ActId → Row Held) : Wa
   let st ← get
   match st.rest with
   | some .keyByte :: rest =>
-    set { rest, offset := st.offset + 1, sites := st.sites ++ [⟨operand, start, st.offset, evaluate⟩] }
+    set ({ rest, offset := st.offset + 1, sites := st.sites ++ [⟨operand, start, st.offset, evaluate⟩] } : WalkState T)
   | _ => untyped
 
 /-- The next read gives a word, or the row ends with the text. -/
