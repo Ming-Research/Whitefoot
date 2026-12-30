@@ -72,4 +72,21 @@ example {ctx : MemberCtx} {p : SPos} {name : String} {i : Nat}
       ∃ key, u.place = some key ∧ key.place = ⟨.binding name, []⟩ :=
   let_view_at positions stmt simple kind bound outer
 
+example
+    {ctx : MemberCtx} {pos : SPos} {name : String} {i : Nat}
+    {before after : List SPos} {x y z : Tok} {kids : List Tree}
+    (positions : ctx.member.positions ctx.f = before ++ pos :: after)
+    (stmt : ctx.stmt? pos = some (.node "let_stmt"
+      [.leaf x, .leaf y, .leaf z, .node "ordinary_let_rhs" kids]))
+    (simple : formOf (.node "let_stmt"
+      [.leaf x, .leaf y, .leaf z, .node "ordinary_let_rhs" kids]) = none)
+    (kind : ownKinds .function (.node "ordinary_let_rhs" kids) = some [.write])
+    (bound : (declaredBy ctx.f pos)[i]? = some name) (outer : ctx.inner.contains name = false) :
+    ∃ u, ctx.view.accesses[(before.flatMap ctx.statementAccesses).length + i]? = some u ∧
+      u.place = some (declaredKey ctx pos name) ∧ u.own = false ∧ u.defines = true ∧
+      u.use.writes = true ∧ (declaredKey ctx pos name).here = pos := by
+  obtain ⟨u, listed, own, flag, mode, place⟩ :=
+    let_key_at positions stmt simple kind bound outer
+  exact ⟨u, listed, place, own, flag, mode, rfl⟩
+
 end WriteDefinitions
