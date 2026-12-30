@@ -77,12 +77,12 @@ theorem taken_after_writes (h : DescribePremises w permits src env start receive
     (row : CallRow R src prior s act made earlier g strand store events (.host fn args waits dest writes next))
     {a1 : ArrivalAt (R.setting src)} {params : List (RootEntry (R.setting src).toRelSetting)}
     (initially : ArgumentStoresAgree a1.store store events (.host fn args waits dest writes next))
-    (ended : CallEnds R src prior s made earlier g store events params atEnd (.host fn args waits dest writes next))
+    {m : Machine SourcePt} (ended : CallEnds R src (m :: prior) s made earlier g store events params atEnd (.host fn args waits dest writes next))
     (ordered : ws.map Prod.snd = writes)
     {values : List Held} (kept : SameOn (Readable id s strand.holding) store before)
     (actual : Puts before (writes.zip values) atEnd.store) :
     let a2 := { a1 with store := hostWritten a1.store (writes.zip values), history := R.history src atEnd.trace }
-    TakenAfter R src prior s made earlier g store events (.host fn args waits dest writes next)
+    TakenAfter R src (m :: prior) s made earlier g store events (.host fn args waits dest writes next)
       ws a1 a2 params atEnd := by
   obtain ⟨apart, filled⟩ := before_writes h free reach row initially kept
   obtain ⟨puts, readback, _, outside⟩ := replay_writes h free reach row initially kept actual
