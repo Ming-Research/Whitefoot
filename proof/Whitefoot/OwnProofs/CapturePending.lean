@@ -153,10 +153,10 @@ theorem Landing.delivery {o : ObjId} {d : Place} {tail : List Pending}
   obtain ⟨u, pend, ends, eq⟩ := ConsumeKeeps.endOfLife_step_shape step look hp
   obtain ⟨ob, value, _, _, _, _, put, rfl⟩ := life_put ends
   have stack := stack_of_replace look found
-    (x := { st with steps := st.steps + 1, pending := [] }) (ExitOthers.strand_id look) rfl
+    (x := { st with steps := st.steps + 1, pending := [] }) (show st.id = s from ExitOthers.strand_id look) rfl
     (endOfLife_strands ends) eq
   have was : g ∈ st.frames := stack ▸ mem
-  have member := List.mem_of_find?_eq_some look
+  have member : st ∈ m.strands := List.mem_of_find?_eq_some look
   obtain ⟨_, empty, clears⟩ := Receivers.delivery_held reach start.agreed st member o _
     (by rw [hp]; exact List.mem_cons_self)
   change m.store.root? (.binding f.act x) = some (.owned (.agg false 0 .nil)) at empty
