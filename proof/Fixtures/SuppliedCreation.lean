@@ -1,5 +1,6 @@
 import Whitefoot.OwnProofs.SuppliedCreation
 import Whitefoot.TypeProof.Storage
+import Whitefoot.OwnProofs.MemberRows
 
 /-!
 # A linked cell from the call through the release of its word
@@ -79,6 +80,10 @@ private def observe (c : LinkedCode Nat) (m : M) (st : Strand Pt) (f : Frame Pt)
       let check := fun (origin : StrandId) (count : Nat) => matchesCreation n origin count f.act
       match extend c o 5 ⟨birth.val, birth.property.1, typed.1⟩ with
       | some last =>
+        (InOrder.nodes points).creationType [] (.own f.point) .word == some content &&
+        (InOrder.nodes points).creationType [] (.own f.point) .shared == none &&
+        (InOrder.nodes points).creationType [] (.own (.resume 0)) .word == none &&
+        (InOrder.nodes points).creationType [] (.returning f.point f.act []) .word == none &&
         check o.1 o.2 content && !check (1 :: o.1) o.2 content && !check o.1 (o.2 + 1) content &&
         !check o.1 o.2 cell && (last.val.obj? o).any (fun ob => !ob.live && ob.ended == 1) &&
         last.val.store.get? ⟨.word o, []⟩ == none
