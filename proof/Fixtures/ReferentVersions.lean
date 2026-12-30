@@ -525,6 +525,17 @@ private def removalReads (p : SuppliedCallStates.Prog) : List String := Id.run d
 #eval SuppliedCallStates.report "linked window return" [takingStates, takingWhole]
 
 open Kernel.ObligationProblem in
+private def readKeys {σ : StateSetting} (E : Env σ) : List String :=
+  E.keys.filterMap fun
+    | .read v path =>
+      let labels := path.map fun
+        | .sel i => reprStr E.labels[i]?
+        | .sub _ => "index"
+      some (reprStr E.vers[v]? ++ " " ++ String.intercalate "/" labels)
+    | .ex x => some ("exists " ++ x)
+    | _ => none
+
+open Kernel.ObligationProblem in
 private def lengthProblem {σ : StateSetting} (st : State σ) (root : String)
     (goal : Stated) (prepare : Bool := false) : Option (Bool × Nat × Nat) := do
   let us := goal.readUses
@@ -547,6 +558,10 @@ private def lengthProblem {σ : StateSetting} (st : State σ) (root : String)
   let eqs := p.facts.filter fun f => match f.2 with
     | .eq _ => true
     | _ => false
+  let sources := E.reached.filterMap fun n =>
+    let ls := ((nodeFacts E n).toOption.getD []).map (·.atoms)
+    if ls.isEmpty then none else some (n.name, ls)
+  dbg_trace "point keys {repr (readKeys E)}, typed {repr typed}, made {repr made}, equations {repr (eqs.map fun e => e.2.atoms)}, node facts {repr sources}, left {repr (E.leftFacts.map (·.atoms))}"
   return (lit.atoms.contains a, eqs.length, (Der.complete p .negated).1.atomCount)
 
 /-- A forwarded first read must use the length already named by the
@@ -574,17 +589,6 @@ private def takeProblems (p : SuppliedCallStates.Prog) (prepare : Bool := false)
     let some (direct, checked) := takeProblems p true | throw (IO.userError s!"{p.what}: missing prepared point")
     unless direct.1 && direct == checked do
       throw (IO.userError s!"{p.what}: prepared point {repr checked} differs from direct {repr direct}")
-
-open Kernel.ObligationProblem in
-private def readKeys {σ : StateSetting} (E : Env σ) : List String :=
-  E.keys.filterMap fun
-    | .read v path =>
-      let labels := path.map fun
-        | .sel i => reprStr E.labels[i]?
-        | .sub _ => "index"
-      some (reprStr E.vers[v]? ++ " " ++ String.intercalate "/" labels)
-    | .ex x => some ("exists " ++ x)
-    | _ => none
 
 open Kernel.ObligationProblem in
 private def returnProblem (p : SuppliedCallStates.Prog) (checked : Bool) (integrated := false) :

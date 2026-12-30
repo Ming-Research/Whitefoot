@@ -46,9 +46,10 @@ def prepareOne (st : State σ) (m : ReadMap) (entry : String → Option String)
     (u : ReadUse) : Option (State σ × Binding) := do
   let moment ← u.selection
   guard (m.length u.root).isNone
-  guard (m.inputs.any fun i => i.root == u.root && i.atEntry == moment)
   let ref ← m.name u.root
   let actual ← u.mapped m
+  let input ← inputKey st actual
+  guard (m.inputs.any fun i => i.root == u.root && i.atEntry == moment && i.name == input)
   let .measure base label := Term.toValues m [] u.term | none
   guard (!(u.scope.any fun b => u.term.names.contains b.var))
   let path ← pathFrom actual base

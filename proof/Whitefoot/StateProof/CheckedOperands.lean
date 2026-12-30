@@ -222,7 +222,8 @@ theorem prepareOne_spec {st s : State σ} {u : ReadUse} {b : Binding}
     (made : prepareOne st m entry u = some (s, b)) :
     ∃ moment ref actual path ty,
       u.selection = some moment ∧ m.length u.root = none ∧
-      (m.inputs.any fun i => i.root == u.root && i.atEntry == moment) = true ∧
+      (∃ input, inputKey st actual = some input ∧
+        (⟨input, u.root, moment⟩ : ReadInput) ∈ m.inputs) ∧
       m.name u.root = some ref ∧ u.mapped m = some actual ∧
       Term.toValues m [] u.term = .measure b.base b.label ∧
       (u.scope.any fun d => u.term.names.contains d.var) = false ∧
@@ -234,9 +235,16 @@ theorem prepareOne_spec {st s : State σ} {u : ReadUse} {b : Binding}
   unfold prepareOne at made
   obtain ⟨moment, time, made⟩ := Option.bind_eq_some_iff.1 made
   obtain ⟨_, len, made⟩ := Option.bind_eq_some_iff.1 made
-  obtain ⟨_, input, made⟩ := Option.bind_eq_some_iff.1 made
   obtain ⟨ref, name, made⟩ := Option.bind_eq_some_iff.1 made
   obtain ⟨actual, mapped, made⟩ := Option.bind_eq_some_iff.1 made
+  obtain ⟨input, key, made⟩ := Option.bind_eq_some_iff.1 made
+  obtain ⟨_, valid, made⟩ := Option.bind_eq_some_iff.1 made
+  obtain ⟨⟨n, x, a⟩, mem, same⟩ := List.any_eq_true.1 (of_guard_some valid)
+  simp only [Bool.and_eq_true, beq_iff_eq] at same
+  obtain ⟨⟨hx, ha⟩, hn⟩ := same
+  subst x
+  subst a
+  subst n
   split at made
   · next base label term =>
     obtain ⟨_, free, made⟩ := Option.bind_eq_some_iff.1 made
@@ -247,7 +255,7 @@ theorem prepareOne_spec {st s : State σ} {u : ReadUse} {b : Binding}
     obtain ⟨⟨t, k⟩, checked, made⟩ := Option.bind_eq_some_iff.1 made
     cases Option.some.inj made
     exact ⟨moment, ref, actual, path, ty, time, Option.isNone_iff_eq_none.1 (of_guard_some len),
-      of_guard_some input, name, mapped, term, (Bool.not_eq_true' _).mp (of_guard_some free),
+      ⟨input, key, mem⟩, name, mapped, term, (Bool.not_eq_true' _).mp (of_guard_some free),
       found, of_guard_some indices, typed, Option.isNone_iff_eq_none.1 (of_guard_some absent), checked⟩
   · contradiction
 

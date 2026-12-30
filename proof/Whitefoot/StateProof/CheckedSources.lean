@@ -290,3 +290,47 @@ theorem InputAt.grow (origin : InputAt t actual input) (grow : Grow t s) : Input
   | guarded ty src ts node source => exact .guarded ty src ts (grow.mem _ node) (grow.mem _ source)
 
 end Kernel.ContractMeasures
+
+namespace Kernel.ContractMeasures
+
+open StateProof StateProof.Growing
+
+variable {σ : StateSetting} {st s t : State σ} {v : SValuation}
+
+/-- Invert a prepared occurrence using the common map guarantees.
+The whole input remains available even though the replacement is typed
+at the end of the suffix. -/
+theorem prepared_actual (laws : StateLaws σ) {b : Binding} {m : ReadMap}
+    {u : ReadUse} {entry : String → Option String} {f g : RelFrame σ.toRelSetting}
+    (made : prepareOne st m entry u = some (s, b))
+    (well : st.WellFormed = true) (later : t.WellFormed = true) (more : Grow s t)
+    (available : u.available σ f)
+    (mapped : ∀ y, u.mapped m = some y → MappedContent σ t v g y ∧ u.Agrees σ m f g)
+    (supply : ∀ i ∈ m.inputs, v.own i.name = i.content σ f) :
+    ∃ moment ref actual path ty base e q ks W,
+      u.selection = some moment ∧ m.name u.root = some ref ∧ u.mapped m = some actual ∧
+      pathFrom actual b.base = some path ∧ st.isVal actual = true ∧ path.subscripts.all st.isVal = true ∧
+      st.tyOf actual = some base ∧ pathTy σ base (path.canonical st.canon) = some ty ∧
+      defaultHeld σ ty = none ∧
+      st.checkedBase (if moment then entry else st.rootVer) ref actual path b.label = some (s, b.checked) ∧
+      f.lookup u.root = some e ∧ e.held = .ref q ks ∧ σ.referent e.ty = some base ∧
+      ownedAt (if moment then f.entry else f.now) q = some W ∧
+      Holds1 t v actual W base ∧ σ.typed W base = true := by
+  obtain ⟨moment, ref, actual, path, ty, time, length, ⟨input, key, slot⟩, name, target, _, _,
+    found, indices, pathType, absent, checked⟩ := prepareOne_spec made
+  have grow := (checkedBase_spec laws checked).1.trans more
+  have origin := inputKey_spec key
+  obtain ⟨content, agrees⟩ := mapped _ target
+  obtain ⟨e, q, ks, W, base, lookup, shape, refers, stored, held, fits⟩ :=
+    supplied_actual later time target length available agrees content
+      ⟨input, slot, origin.grow grow⟩ supply
+  have named : st.isVal actual = true := by
+    cases origin with
+    | own _ _ node | alternatives _ _ _ node | guarded _ _ _ node _ =>
+      exact isVal_of_node (wf_parts well).1 node rfl
+  have declared := (grow.tyOf later (has_of_isVal named)).symm.trans (Holds1.tyOf later held)
+  rw [declared, Option.bind_some] at pathType
+  exact ⟨moment, ref, actual, path, ty, base, e, q, ks, W, time, name, target, found, named,
+    indices, declared, pathType, absent, checked, lookup, shape, refers, stored, held, fits⟩
+
+end Kernel.ContractMeasures
