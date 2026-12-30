@@ -112,6 +112,8 @@ theorem fixed {j : Nat} {q : SitePlace} (a : Visit c env m f k p history)
     a.observed launch i o = b.observed launch t o := by
   simp [Visit.observed, left, right]
 
+#print axioms MemberStarts.entryAt
+#print axioms fixed
 #print axioms Visit.origin
 #print axioms actual
 

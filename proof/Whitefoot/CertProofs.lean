@@ -294,7 +294,8 @@ theorem cert_fold_keeps {z : Int}
     · rename_i nc
       split at hs
       · rename_i ca
-        have right : FoldInputs C st f m b := fun t ht => hF t (by simpa only [FoldLeaf, if_neg nc, if_pos ca] using ht)
+        have right : FoldInputs C st f m b := fun t ht => hF t (by
+          simpa only [FoldLeaf, ite_eq_right nc, ite_eq_left ca] using ht)
         cases hb : scaleTerm C st m b with
         | error w => simp [hb] at hs
         | ok b' =>
@@ -305,7 +306,7 @@ theorem cert_fold_keeps {z : Int}
         split at hs
         · rename_i cb
           have left : FoldInputs C st f m a := fun t ht => hF t (by
-            simpa only [FoldLeaf, if_neg nc, if_neg na, if_pos cb] using ht)
+            simpa only [FoldLeaf, ite_eq_right nc, ite_eq_right na, ite_eq_left cb] using ht)
           cases ha : scaleTerm C st m a with
           | error w => simp [ha] at hs
           | ok a' =>
@@ -314,7 +315,7 @@ theorem cert_fold_keeps {z : Int}
             rw [evalInt_mul (cert_fold_keeps hz a a' x left ha hx) hy, Int.mul_assoc]
         · rename_i nb
           have leaf : FoldLeaf σ (.mul a b) (.mul a b) := by
-            simp only [FoldLeaf, if_neg nc, if_neg na, if_neg nb]
+            simp only [FoldLeaf, ite_eq_right nc, ite_eq_right na, ite_eq_right nb]
           exact cert_foldOrFail (hF _ leaf) hs hz (evalInt_mul hx hy)
   | .lit b s k, _, _, hF, hs, hv => cert_scale_leaf (fun nc => hF _ ⟨rfl, nc⟩) hs hz hv
   | .flt b p, _, _, hF, hs, hv => cert_scale_leaf (fun nc => hF _ ⟨rfl, nc⟩) hs hz hv
