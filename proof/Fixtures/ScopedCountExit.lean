@@ -35,7 +35,8 @@ private def originalExit : Except String Result := do
   let some st := stateAt sym derive x.point | throw "no state at the exit"
   unless st.readsVal x.value do throw "unread return value"
   let view := exitState sig st (st.canon x.value)
-  let [pre, upper, goal] := owedAtExit sig.contract x.info false (fun _ => none)
+  let owed := owedAtExit sig.contract x.info false (fun _ => none)
+  let [pre, upper, goal] := owed
     | throw "expected two endpoint obligations and one clause"
   let .scopedDefined .postcondition 0 [b] (.deref (.name "r")) := pre
     | throw "missing scoped dereference"
@@ -46,13 +47,32 @@ private def originalExit : Except String Result := do
   let t := Term.deref (.name "r")
   let paired := Stated.range { name := "", binders := [b], guards := [], concl := [.paired t t] }
   let us := paired.readUses
+  let some occurrence := (ExitOccurrence.ofList owed).head? | throw "missing prefix occurrence"
   let s := view pre
   let (_, m) := s.valuesFor (us.map (·.root)) (ObligationProblem.entryVersion s) (some us)
   unless (m.length "r").isSome && (m.deref "r").isSome do throw "no range mapping"
+  let checked := fun (os : List Obligation) =>
+    (ExitOccurrence.ofList os).head?.any (ExitOccurrence.derived sig derive view)
+  let otherClause := Obligation.scopedDefined .postcondition 1 [b] (.measure t "len")
+  let otherScope := Obligation.scopedDefined .postcondition 0 [{ b with var := "k" }] (.measure t "len")
+  let otherVersion := Obligation.scopedDefined .postcondition 0 [b]
+    (.measure (.deref (.entry (.name "r"))) "len")
+  let element := Obligation.scopedDefined .postcondition 0 [b] (.index t (.lit 64 false 0))
+  if checked [pre] || checked [pre, otherClause] || checked [pre, otherScope] ||
+      checked [pre, otherVersion] || checked [pre, element] then
+    throw "unrelated occurrence justified the range prefix"
+  let scoped := fun (prior : Binder) =>
+    [Obligation.scopedDefined .postcondition 0 [prior] t,
+     Obligation.scopedDefined .postcondition 0 [prior] (.measure t "len")]
+  if checked (scoped { b with var := "r" }) ||
+      checked (scoped { b with hi := .name "unbound" }) then
+    throw "a shadowed parameter or undefined earlier endpoint justified the prefix"
+  if occurrence.derived { sig with ranges := [] } derive view then
+    throw "a formal without a range declaration justified the prefix"
   return {
     ordinaryPrefix := derive s (.defined .postcondition 0 t)
     pairedPrefixMapped := (paired.checkedValues σ m []).isSome
-    scopedPrefix := derive s pre
+    scopedPrefix := occurrence.derived sig derive view
     upperBound := derive (view upper) upper
     clause := derive (view goal) goal
     exitAccepted := !(exitRejections sp src sym derive).any (·.point.fn == "check_count") }

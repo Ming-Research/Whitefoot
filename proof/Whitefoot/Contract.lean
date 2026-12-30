@@ -817,6 +817,20 @@ private def domain : Obligation → Option Term
   | .defined _ _ t | .scopedDefined _ _ _ t => some t
   | _ => none
 
+/-- Consecutive domain checks can share a prefix only inside one clause
+and under exactly the same preceding binders. -/
+private def sameScope : List Binder → List Binder → Bool
+  | [], [] => true
+  | a :: as, b :: bs =>
+    a.var == b.var && a.lo == b.lo && a.hi == b.hi && sameScope as bs
+  | _, _ => false
+
+private def sameClause : Obligation → Obligation → Bool
+  | .defined k i _, .defined l j _ => decide (k = l) && i == j
+  | .scopedDefined k i bs _, .scopedDefined l j cs _ =>
+    decide (k = l) && i == j && sameScope bs cs
+  | _, _ => false
+
 /-- In formation order a direct measure follows its dereference immediately.
 The dereference itself has a step, so filtering the reads by `hasStep`
 keeps it. Every later direct measure has its own such predecessor, even
@@ -826,7 +840,9 @@ def ofList : List Obligation → List ExitOccurrence
   | o :: rest =>
     let use : Option (String × Bool) := do
       let root ← (domain o).bind Term.throughParameter?
-      let next ← (rest.head?.bind domain).bind Term.directLength?
+      let following ← rest.head?
+      guard (sameClause o following)
+      let next ← (domain following).bind Term.directLength?
       guard (root == next)
       pure root
     ⟨o, use⟩ :: ofList rest

@@ -46,8 +46,8 @@ theorem derived (laws : StateLaws σ) {derives : State σ → Obligation → Boo
     {ex : ExitInfo} {number : Route → Option Nat}
     (numbers : ∀ rt, number rt = (σ.variants info.resultTy).bind (indexIn rt.variant))
     (tags : ∀ ns, ex.mayHold = some ns → ∃ w n, result.held = .owned w ∧ w.tag? = some n ∧ n ∈ ns)
-    (proved : ∀ o ∈ owedAtExit sig.contract ex false number ++ invariantsOwedAtExit info,
-      derives (exitState sig st r o) o = true)
+    (proved : ExitDerived sig derives (exitState sig st r)
+      (owedAtExit sig.contract ex false number ++ invariantsOwedAtExit info))
     (valid : ∀ o ∈ owedAtExit sig.contract ex false number ++ invariantsOwedAtExit info,
       ∀ t ∈ o.rootReads, ∀ x early, t.throughParameter? = some (x, early) → x ∈ sig.params.map (·.1) →
       (∀ i rt, exitRoute sig.contract o = some (i, rt) → ∀ b ∈ rt.binds, b.bound ≠ x) →
@@ -104,11 +104,14 @@ theorem derived (laws : StateLaws σ) {derives : State σ → Obligation → Boo
       exact owed.available laws types distinct (frame.2.2.2.1.trans (congrArg Contract.result contract.symm))
         value (fun x h => (stand x h).2) values there
   refine ⟨exitDerivedGivesReturn σ derives { sig with ctx := info.returnCtx } info ex number st r a v params result
-    sound laws record.wf read contract names unique ?_ (fun o h => proved o (List.mem_append_left _ h))
+    sound laws record.wf read contract names unique ?_ proved
     (fun o h => (both o (List.mem_append_left _ h)).1) (fun o h => (both o (List.mem_append_left _ h)).2)
     fold cover kept frame ?_ ?_ tags,
     exitDerivedGivesInvariants σ derives sig info st r a v params result sound laws record.wf read names unique
-      (fun o h => proved o (List.mem_append_right _ h)) (fun o h => (both o (List.mem_append_right _ h)).1)
+      (fun o h => proved.ordinary (List.mem_append_right _ h) (by
+        obtain ⟨⟨s, i⟩, _, rfl⟩ := List.mem_map.mp h
+        intro prefix
+        rfl)) (fun o h => (both o (List.mem_append_right _ h)).1)
       (fun o h => (both o (List.mem_append_right _ h)).2) fold cover kept frame⟩
   · intro e he rt route
     change e ∈ sig.contract.ensures at he

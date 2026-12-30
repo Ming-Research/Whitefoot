@@ -1,5 +1,6 @@
 import Fixtures.BodyReturns
 import Fixtures.SelectedReferences
+import Whitefoot.StateJudgments
 
 /-! # A postcondition on the count that a call argument captured [REF-4] -/
 
@@ -66,6 +67,15 @@ def observe : Except String Seen := do
       return (n, f)
     return (store, passed, h, rs, last, back, caller)
     | throw "no completed call of replace"
+  let some sig := (r.src.fn? "replace").bind r.params.entry | throw "no entry signature"
+  let [exitPoint] := r.sym.exits.filter (·.point.fn == "replace") | throw "expected one replace exit"
+  let derive : State σ → Obligation → Bool := ObligationProblem.derives
+  let some st := stateAt r.sym derive exitPoint.point | throw "missing replace exit state"
+  let view := exitState sig st (st.canon exitPoint.value)
+  let original := owedAtExit sig.contract exitPoint.info false (fun _ => none)
+  unless original.length == 3 && (ExitOccurrence.ofList original).all (ExitOccurrence.derived sig derive view) &&
+      !(exitRejections r.params r.src r.sym derive).any (·.point.fn == "replace") do
+    throw "an original exit obligation failed before count substitution"
   let resumed ← r.stateOf caller
   let memo := evalAll σ (r.value back caller) resumed
   let arrival := r.read back caller

@@ -312,7 +312,8 @@ def ExitDerivedGivesReturn : Prop :=
     (∀ e ∈ sig.contract.ensures, ∀ rt, e.route = some rt →
       routeFailure σ.toRelSetting sig.ctx rt = none ∧
       statedFailure σ.toRelSetting (routedCtx σ.toRelSetting sig.ctx rt) .postcondition e.body = none) →
-    (∀ o ∈ owedAtExit sig.contract ex false variantOf, derives (exitState sig st r o) o = true) →
+    ExitDerived sig derives (exitState sig st r)
+      (owedAtExit sig.contract ex false variantOf ++ invariantsOwedAtExit info) →
     (∀ o ∈ owedAtExit sig.contract ex false variantOf,
       exitReads σ sig.contract (returnFrame σ params result a.entry a.store a.history) o = true) →
     (∀ o ∈ owedAtExit sig.contract ex false variantOf, ExitSources σ sig st r v (returnFrame σ params result a.entry a.store a.history) o) →

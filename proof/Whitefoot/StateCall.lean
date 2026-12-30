@@ -555,6 +555,40 @@ def ExitOccurrence.instantiate (counts : ArgumentCounts) (o : ExitOccurrence) : 
   | .routed i n s => .routed i n (s.withCounts counts)
   | other => other
 
+/-- The prefix has the very same scoped domain as the measure that
+justifies it. In particular the preceding ranges must still evaluate,
+even when one of them is empty. -/
+theorem ExitOccurrence.scoped_count_domain {counts : ArgumentCounts} {x : String} {early : Bool}
+    {i : Nat} {bs : List Binder} {t : Term} {n : Int}
+    (through : t.throughParameter? = some (x, early))
+    (retained : ArgumentCounts.under counts bs x = some n) :
+    (ExitOccurrence.mk (.scopedDefined .postcondition i bs t) (some (x, early))).instantiate counts =
+      (ExitOccurrence.mk (.scopedDefined .postcondition i bs (.measure t "len")) none).instantiate counts := by
+  have norm : (Term.measure t "len").norm = .measure t "len" := by
+    unfold Term.throughParameter? at through
+    split at through
+    · rfl
+    · rfl
+    · cases through
+  simp [ExitOccurrence.instantiate, through, retained, norm]
+
+theorem ExitOccurrence.scoped_count_holds {σ : StateSetting} {c : Contract} {f : RelFrame σ.toRelSetting}
+    {x : String} {early : Bool} {i : Nat} {bs : List Binder} {t : Term} {n : Int}
+    (through : t.throughParameter? = some (x, early))
+    (free : ∀ b ∈ bs, b.var ≠ x) (retained : contractCount σ c f x = some n)
+    (upper : ObligationHolds σ.toRelSetting f
+      ((ExitOccurrence.mk (.scopedDefined .postcondition i bs (.measure t "len")) none).instantiate
+        (contractCount σ c f))) :
+    ObligationHolds σ.toRelSetting f
+      ((ExitOccurrence.mk (.scopedDefined .postcondition i bs t) (some (x, early))).instantiate
+        (contractCount σ c f)) := by
+  have under : ArgumentCounts.under (contractCount σ c f) bs x = some n := by
+    have outside : bs.any (·.var == x) = false := by
+      simp [List.any_eq_false, free]
+    simpa only [ArgumentCounts.under, outside, Bool.false_eq_true, ↓reduceIte] using retained
+  rw [ExitOccurrence.scoped_count_domain through under]
+  exact upper
+
 /-- Check a root in its own clause or domain obligation. The entry and
 current versions use the same retained count, but their other reads
 remain separate. -/
@@ -581,6 +615,46 @@ def exitState {σ : StateSetting} (sig : EntrySig σ) (st : State σ) (r : Strin
   match exitRoute sig.contract o with
   | some (i, rt) => st.onRoute r rt.variant rt.binds s!"exit route {i}"
   | none => st
+
+/-- A scoped range prefix is not a comparable value. Its unscoped
+domain check resolves the reference leg. The matching measure must
+derive under the original binders, including their endpoint obligations.
+Only a written postcondition on an ordinary REF-4 parameter can use this
+rule. The occurrence list keeps the measure's own obligation as well. -/
+def ExitOccurrence.countDomain {σ : StateSetting} (sig : EntrySig σ)
+    (derives : State σ → Obligation → Bool) (view : State σ) (o : ExitOccurrence) : Bool :=
+  match o.obligation, o.lengthPrefix with
+  | .scopedDefined .postcondition i bs t, some (x, early) =>
+    !bs.isEmpty && t.throughParameter? == some (x, early) &&
+      bs.all (·.var != x) && (sig.ranges.lookup x).isSome &&
+      (sig.params.any fun (y, ty, ref) => y == x && ref && (σ.referent ty).any fun target =>
+        (σ.entryElement target).isNone && (σ.element target).isSome) &&
+      derives view (.defined .postcondition i t) &&
+      derives view (.scopedDefined .postcondition i bs (.measure t "len"))
+  | _, _ => false
+
+def ExitOccurrence.derived {σ : StateSetting} (sig : EntrySig σ)
+    (derives : State σ → Obligation → Bool) (asked : Obligation → State σ) (o : ExitOccurrence) : Bool :=
+  let view := asked o.obligation
+  derives view o.obligation || o.countDomain sig derives view
+
+/-- The original ordered batch, including every separate prefix. -/
+def ExitDerived {σ : StateSetting} (sig : EntrySig σ) (derives : State σ → Obligation → Bool)
+    (asked : Obligation → State σ) (os : List Obligation) : Prop :=
+  ∀ o ∈ ExitOccurrence.ofList os, o.derived sig derives asked = true
+
+theorem ExitDerived.ordinary {σ : StateSetting} {sig : EntrySig σ}
+    {derives : State σ → Obligation → Bool} {asked : Obligation → State σ} {os : List Obligation}
+    (checked : ExitDerived sig derives asked os) {o : Obligation} (mem : o ∈ os)
+    (plain : ∀ prefix, (ExitOccurrence.mk o prefix).countDomain sig derives (asked o) = false) :
+    derives (asked o) o = true := by
+  rw [← ExitOccurrence.obligations os] at mem
+  obtain ⟨⟨item, purpose⟩, here, eq⟩ := List.mem_map.mp mem
+  change item = o at eq
+  subst item
+  have h := checked _ here
+  change (derives (asked o) o || (ExitOccurrence.mk o purpose).countDomain sig derives (asked o)) = true at h
+  rwa [plain, Bool.or_false] at h
 
 -- spec CALL-6 462ec65049a03fc7
 /-- The state a route of a contract is judged in: the function's entry

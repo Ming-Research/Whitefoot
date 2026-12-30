@@ -152,7 +152,7 @@ theorem exitDerivedGivesReturn : ExitDerivedGivesReturn := by
   cases hr : e.route with
   | none =>
     have ho := owed_holds (ex := ex) (variantOf := variantOf) hi hr
-    have hd := hder _ ho
+    have hd := hder.ordinary (List.mem_append_left _ ho) (fun _ => rfl)
     have hrd := hreads _ ho
     have hes : exitState sig st r (.holds .postcondition i e.body none) = exitView sig st r := rfl
     have hs := hsrc _ ho
@@ -175,7 +175,7 @@ theorem exitDerivedGivesReturn : ExitDerivedGivesReturn := by
       simp [exitRoute, hi, hr]
     by_cases hs : ex.selects (some n) = true
     · have ho := owed_routed (ex := ex) hi hr hn hs
-      have hd := hder _ ho
+      have hd := hder.ordinary (List.mem_append_left _ ho) (fun _ => rfl)
       have hrd := hreads _ ho
       have hes : exitState sig st r (.routed i n e.body) =
           (exitView sig st r).onRoute r rt.variant rt.binds s!"exit route {i}" := by
