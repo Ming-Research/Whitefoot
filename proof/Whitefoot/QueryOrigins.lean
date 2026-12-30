@@ -302,9 +302,9 @@ structure Paths (_asked : Coverage tc prog heads pr fn j st) (a : ArrivalAt σ)
   history : Nat → Option (VisitAt σ T)
   reading : ∀ l cut, history l = some cut → ∀ b, prog[fn]? = some b →
     HeaderPaths.Reading tc cut.own b (pr fn) l (heads fn) cut.entering cut.input cut.info cut.ownerState
-  fixed : ∀ b (s : Site b j), s.recorded tc (pr fn) → ∀ k n, s.op.offsets[k]? = some (Sym.at n) →
+  fixed : ∀ b (s : Site b j), s.recorded tc (pr fn) → ∀ (k : Nat) n, s.op.offsets[k]? = some (Sym.at n) →
     OffsetAt b j st (.at n) ∧ ∀ r, b.syms.lookup (.at n) = some r → st.formal? r = none
-  indices : ∀ b (s : Site b j), s.recorded tc (pr fn) → ∀ k l g root path e,
+  indices : ∀ b (s : Site b j), s.recorded tc (pr fn) → ∀ (k : Nat) l g root path e,
     s.op.offsets[k]? = some (Sym.header l g root path e) →
     (identityIn (heads fn) st (.header l g root path e)).isSome = true →
     ∃ cut, history l = some cut ∧ Nonempty (Published tc cut act st u (heads fn) val l g root path e)
