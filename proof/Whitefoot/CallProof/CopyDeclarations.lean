@@ -1,4 +1,7 @@
-import Whitefoot.SafetyProof.LaunchBatch
+import Whitefoot.CallProof.MemberRedirect
+import Whitefoot.ConcurrencyProof.JoinAvailable
+import Whitefoot.ConcurrencyProof.MemberLineage.Controls
+import Whitefoot.ConcurrencyProof.MemberLineage.Schedule
 import Whitefoot.SafetyProof.LaunchCopies
 import Whitefoot.ConcurrencyProof.MemberLineage.Paths
 import Whitefoot.CallProof.MemberHistory
@@ -11,6 +14,20 @@ open MemberEntry
 
 variable {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
   {p t : Nat} {z : Strand SourcePt} {d dst : Place} {cell : CellPlaces}
+
+/-- Waiting rows suffice here because no word is classified by this induction. -/
+theorem copyLineage {Q : Type} {m : Machine SourcePt}
+    {J : Judges Q} {V : Views Q} {den : Denotes Q}
+    (rows : RowsStayLocalIn c env m) (running : m.ended = none)
+    (fit : LaunchesFitIn c J V den env m) (waits : WaitingRowsIn c V env m)
+    (permission : PermittedChoice J V env) :
+    Lineage.Preserves c env m := by
+  apply Lineage.preservesOfRows rows running
+  intro u v st turn mode pending run
+  exact turn.rowOfWaitingRows rows fit waits permission
+    (Lineage.controls c env running) mode pending run
+
+#print axioms copyLineage
 
 /-- A strand retains the ordered list installed at birth even after returning.
 A miss in the new entries therefore uses the starter's first hit before birth. -/
@@ -66,14 +83,16 @@ or the lifetime of the activation follows from the redirect. -/
 theorem numberedOrigin (run : RunTo c env ms p) (steps : Lineage.Preserves c env (ms p))
     (le : t ≤ p) (look : (ms t).strand? z.id = some z)
     (hit : z.redirect.find? (fun e => e.1.covers d) = some (cell, dst))
-    (batches : ∀ i st g es cs q y k, MemberLaunch c env ms p i st g es cs q y k →
-      Batch (ms i) (ms (i+1)) st g es cs q) :
+    (names : CopiesUnnamedIn c env (ms p)) :
     ∃ i st g es cs q y k n cl, i < t ∧ MemberLaunch c env ms p i st g es cs q y k ∧
       cs[n]? = some cl ∧ cell = cl.places ∧ dst = copyPlace (y,0) n ∧
       (ms (i+1)).store.root? dst.root = cl.family.initialCopy := by
   obtain ⟨i, st, g, es, cs, q, y, k, lt, L, first⟩ := firstCopyLaunch run steps le look hit
-  have copies := (batches i st g es cs q y k L).copies k.index _ (List.getElem?_eq_getElem L.index)
-  rw [← L.id] at copies
+  obtain ⟨b, occurs, starts, start, _, _, cells⟩ := L.occurs run L.begins.lt (Nat.le_refl p)
+  have copies (n : Nat) (cl : Cell) (atCell : cs[n]? = some cl) :
+      (ms (i+1)).store.root? (copyPlace (y,0) n).root = cl.initialCopy := by
+    rw [← start]
+    exact JoinProtection.copyRoot names occurs starts (by rw [cells]; exact atCell)
   obtain ⟨n, cl, atCell, same, dest, initial⟩ := copyHit L copies d cell dst first
   exact ⟨i, st, g, es, cs, q, y, k, n, cl, lt, L, atCell, same, dest, initial⟩
 
@@ -85,8 +104,7 @@ theorem LayerRecord.numberedWrite {Q T : Type} {view : LaunchReading SourcePt Q 
     (record : LayerRecord c env view last start (ms t) g y s k a)
     (run : RunTo c env ms p) (steps : Lineage.Preserves c env (ms p)) (le : t ≤ p)
     (copy : CopyRoot a.place.root) (write : a.writes = true)
-    (batches : ∀ i st f es cs q w l, MemberLaunch c env ms p i st f es cs q w l →
-      Batch (ms i) (ms (i+1)) st f es cs q) :
+    (names : CopiesUnnamedIn c env (ms p)) :
     ∃ i st f es cs q w l n cl, i < t ∧ MemberLaunch c env ms p i st f es cs q w l ∧
       cs[n]? = some cl ∧ a.place.root = (copyPlace (w,0) n).root ∧
       (ms (i+1)).store.root? a.place.root = cl.family.initialCopy ∧
@@ -98,7 +116,7 @@ theorem LayerRecord.numberedWrite {Q T : Type} {view : LaunchReading SourcePt Q 
       ⟨_, _, _, _, _, _, _, _, _, _, eq, _⟩
   · have here : (ms t).strand? actor.id = some actor := by rw [Lineage.foundId look, look]
     obtain ⟨i, st, f, es, cs, q, w, l, n, cl, lt, L, atCell, rfl, rfl, initial⟩ :=
-      numberedOrigin run steps le here hit batches
+      numberedOrigin run steps le here hit names
     exact ⟨i, st, f, es, cs, q, w, l, n, cl, lt, L, atCell, root, root.symm ▸ initial,
       actor, look, by rw [original]; exact hit⟩
   · rw [eq] at write
@@ -215,8 +233,7 @@ theorem physicalCopyOrigin {original physical : Place} {allow : Prop}
     (le : t ≤ p) (look : (ms t).strand? z.id = some z)
     (image : Physical.Image z.redirect allow original physical)
     (copy : CopyRoot physical.root) (path : physical.path = original.path)
-    (batches : ∀ i st g es cs q y k, MemberLaunch c env ms p i st g es cs q y k →
-      Batch (ms i) (ms (i+1)) st g es cs q) :
+    (names : CopiesUnnamedIn c env (ms p)) :
     ∃ i st g es cs q y k n cl, i < t ∧ MemberLaunch c env ms p i st g es cs q y k ∧
       cs[n]? = some cl ∧ original.root = cl.cell.root ∧
       physical.root = (copyPlace (y,0) n).root ∧
@@ -236,7 +253,7 @@ theorem physicalCopyOrigin {original physical : Place} {allow : Prop}
     | some pair =>
       obtain ⟨cell, dst⟩ := pair
       obtain ⟨i, st, g, es, cs, q, y, k, n, cl, lt, L, atCell, rfl, rfl, _⟩ :=
-        numberedOrigin run steps le look hit batches
+        numberedOrigin run steps le look hit names
       obtain ⟨_, _, _, _, eq⟩ := L.sourceCopyCell atCell
       have whole : cl.cell.path = [] := by rw [eq]; rfl
       have single : cl.elements = none := by rw [eq]; rfl
