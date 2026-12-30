@@ -382,8 +382,8 @@ theorem SelectedCallArrival.replaceValues
     (path : SelectedPrefix c env ms sources n)
     (same : ∀ i ≤ n, v (ms i) = r.val (ms i)) (now : v (ms n) = val (ms n)) :
     SelectedCallArrival prog c { r with val := v } J R env e tc pr nodeOf v ms n sources := by
-  refine ⟨a.rows, ⟨a.refs.entries, a.refs.referents, ?_⟩, ?_, a.states, a.opened, ?_, a.formed, ?_,
-    ?_, a.separates, a.permitted, ?_⟩
+  refine ⟨⟨a.rows, ⟨a.refs.entries, a.refs.referents, ?_⟩, ?_, a.states, a.opened, ?_, a.formed, ?_,
+    ?_, a.separates, a.permitted⟩, ?_⟩
   · intro j s st g act gn k gf gb x u begins lt at_
     exact a.refs.members j s st g act gn k gf gb x u begins lt ⟨at_.site,at_.fn,at_.body⟩
   · intro j eq s st g act gn k gf gb site callee begins source at_ call boundary
