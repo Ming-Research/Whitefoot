@@ -64,15 +64,6 @@ theorem stamped_obj (m : Machine P) (s : StrandId) (store : Store) (evs : List R
   exact (noted i (RowEvent.accesses evs) _).trans
     (congrArg (Option.map _) (HeldLive.obj?_emit ({ m with store } : Machine P) s (stamp.kinds evs) i))
 
-theorem quiet_stamped (stamp : WindowStamp) (evs : List RowEvent) :
-    ∀ k ∈ stamp.kinds evs, SerialJoins.hostKind k = false := by
-  intro k hk
-  rcases List.mem_append.mp hk with row | boundary
-  · obtain ⟨e, _, rfl⟩ := List.mem_map.mp row
-    cases e <;> rfl
-  · obtain ⟨_, _, rfl⟩ := List.mem_map.mp boundary
-    rfl
-
 /-- The rows of two strands that claim each word as often leave alike what the
 levels share, no root compared. -/
 theorem row_like (left right : WindowStamp) {G : StrandId → Bool} {L : Nat} {S : StrandId}
@@ -82,7 +73,7 @@ theorem row_like (left right : WindowStamp) {G : StrandId → Bool} {L : Nat} {S
     SerialLike.Like (fun _ => False) (fun _ => False) G L S (m.afterStampedRow s below evs' left)
       (n.afterStampedRow t above evs right) := by
   have first := (h.store (s := below) (t := above) (fun _ no => no.elim) fun _ no => no.elim).quietBoth s t
-    (quiet_stamped left evs') (quiet_stamped right evs)
+    (SerialLike.quiet_stamped left evs') (SerialLike.quiet_stamped right evs)
   have objects : ∀ i, (m.afterStampedRow s below evs' left).obj? i =
       (n.afterStampedRow t above evs right).obj? i := by
     intro i

@@ -139,6 +139,15 @@ private theorem none_host {y : StrandId} {ks : List EvKind} (quiet : ∀ k ∈ k
   simp only [hostKind, Event.host] at q ⊢
   simp [q]
 
+theorem quiet_stamped (stamp : WindowStamp) (evs : List RowEvent) :
+    ∀ k ∈ stamp.kinds evs, SerialJoins.hostKind k = false := by
+  intro k hk
+  rcases List.mem_append.mp hk with row | boundary
+  · obtain ⟨e, _, rfl⟩ := List.mem_map.mp row
+    cases e <;> rfl
+  · obtain ⟨_, _, rfl⟩ := List.mem_map.mp boundary
+    rfl
+
 namespace Like
 variable (h : Like Z K G L S m n)
 include h

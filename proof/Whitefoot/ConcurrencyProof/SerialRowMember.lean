@@ -35,7 +35,7 @@ theorem row_rest (m : Machine P) (s : StrandId) (store : Store) (evs : List RowE
         (Kernel.history m.trace).map Event.proj := by
   obtain ⟨_, eq⟩ := FrameReads.noteClaims_objects (RowEvent.accesses evs)
     (({ m with store } : Machine P).emit s (stamp.kinds evs))
-  have same := (same_store m store).trans (same_emit _ s (quiet_stamped stamp evs))
+  have same := (same_store m store).trans (same_emit _ s (SerialLike.quiet_stamped stamp evs))
   simp only [Machine.afterStampedRow_eq, eq]
   exact ⟨same.record, same.walks, same.origins, same.history⟩
 
