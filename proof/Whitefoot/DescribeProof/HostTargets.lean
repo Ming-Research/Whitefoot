@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.HostParts
 import Whitefoot.DescribeProof.HostStore
 import Whitefoot.DescribeProof.EntryArguments
 
@@ -81,5 +82,81 @@ theorem target_at_host {R : Reader} {w : Witness R} {permits : HostPermits} {src
   rw [FormsProof.lookup_named (List.nodup_cons.mp ret.2.1).2 he] at found
   obtain rfl := Option.some.inj found
   exact ⟨_, he, region, listed, t, ty, p, refers, only, target, content, type, cap, EntryArguments.there_of_captured cap, leads⟩
+
+/-- The replay supplies the changed values and the shapes outside
+the writes. Identify each part with its original parameter, so the
+caller can use the type path of that very argument. -/
+theorem typed_after_host {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
+    {env : Env} {start : EntryStart} {received : start.Formed}
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (covered : StepStaysCovered) (frames : FramesAgree) (reach : ParametersReachStorage)
+    (led : EveryDescribed CallLed) (selects : EveryDescribed SelectsReferences)
+    {m made : Machine SourcePt} {prior earlier : List (Machine SourcePt)}
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    {s : StrandId} {f : Frame SourcePt} {g : Frame SourcePt} {strand : Strand SourcePt}
+    {store : Store} {events : List RowEvent} {fn : HostFn} {args : List Owned}
+    {waits : Bool} {dest : Place} {writes : List Place} {next : SourcePt}
+    (row : CallRow R src prior s f.readAct made earlier g strand store events (.host fn args waits dest writes next))
+    {q : SPt} {pre post : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    {st : State (R.setting src)} {inputs out : SValuation → Prop} {a1 : ArrivalAt (R.setting src)}
+    (at_ : ArgumentsAt R src made earlier s g q pre info post st inputs a1 out)
+    (five : (SPt.of g.point).phase ≠ 5) (well : (st.applyAll pre).WellFormed = true)
+    {v : SValuation} (hv : out v) (cov : CoversUnder (R.setting src) (st.applyAll pre) a1 v)
+    {params : List (RootEntry (R.setting src).toRelSetting)} {sig : EntrySig (R.setting src)}
+    {targets : List (Place × (R.setting src).Ty)}
+    (passed : HostPassed (R.setting src) sig args writes params targets)
+    (ret : ReturnArgs (R.setting src) (st.applyAll pre) info v params)
+    (captures : EntryArguments.Captures sig a1.store params)
+    (live : ∀ x r held ty rty, info.refs.lookup x = some r →
+      contentIn (evalAll (R.setting src) v (st.applyAll pre)) ((st.applyAll pre).canon r) = some held →
+      (st.applyAll pre).tyOf ((st.applyAll pre).canon r) = some ty → (R.setting src).referent ty = some rty →
+      LiveReference st (R.reading src made earlier s g) inputs pre a1 out v r)
+    {a2 : ArrivalAt (R.setting src)} {atEnd : Machine SourcePt} {values : List Held}
+    (callee : info.callee = sig.fn)
+    (fit : hostWritesFit (R.setting src) targets values = true)
+    (puts : SerialMemberCalls.Puts a1.store (writes.zip values) a2.store)
+    (order : (callPlaces (R.setting src) (st.applyAll pre) info v a1.store).map Prod.snd = writes) :
+    let S := st.applyAll pre
+    let ws := callPlaces (R.setting src) S info v a1.store
+    TakenAfter R src (m :: prior) s made earlier g store events (.host fn args waits dest writes next)
+      ws a1 a2 params atEnd →
+    (∀ z ∈ ws, PlaceApart S a2 z.1 z.2 true) → lookupsKept S a1 a2 ws = true →
+    StoreTyped (R.setting src) S a2 := by
+  intro S ws taken apart lookups
+  have reached := newest_reached (soFar_before so row.before).execution
+  have pairwise : writes.Pairwise (fun p q => p.overlaps q = false) :=
+    WaysKept.host_apart h free reached row
+  refine Returns.typed_at_call h covered free so frames reach row at_ well cov taken ?_
+    (separate_targets (by rw [order]; exact pairwise)) apart lookups ?_
+  · intro z off
+    refine ((prefix_frames _ puts).2 z ?_).symm
+    intro x hx
+    have mem : x.1 ∈ writes := (List.of_mem_zip hx).1
+    rw [← order] at mem
+    obtain ⟨y, hy, eq⟩ := List.mem_map.mp mem
+    rw [← eq]
+    exact Bool.eq_false_iff.mp (off y hy)
+  · rintro ⟨r, z⟩ hz
+    obtain ⟨x, hx, t, chosen, rfl, among⟩ := mem_callPlaces.mp hz
+    obtain ⟨e, he, region, listed, target, ty, _, refers, only, _, content, type, _, there, paths, cap⟩ :=
+      target_at_host h free led selects so row at_ five well hv cov passed ret captures live hx
+    rw [only] at chosen
+    have targetEq : t = target := List.mem_singleton.mp chosen
+    subst target
+    rw [callee] at listed
+    have parts := parameter_parts passed listed (FormsProof.lookup_named (List.nodup_cons.mp ret.2.1).2 he)
+      refers there fit pairwise puts
+    refine ⟨e.held, ty, ?_, there, parts, paths, cap⟩
+    cases found : rowPlaces (R.setting src) (st.applyAll pre) v a1.store x.1 t x.2 with
+    | none => rw [found] at among; cases among
+    | some ps =>
+      rw [found] at among
+      have places := Returns.physical_places found content type
+      unfold RowRegion.places at places
+      dsimp only at places
+      obtain ⟨_, _, mapped⟩ := Option.bind_eq_some_iff.mp places
+      obtain ⟨_, _, physical⟩ := Extend.mapM_mem _ mapped z among
+      exact FollowsProof.physical_held physical
 
 end Kernel.DescribeProof.HostCalls

@@ -33,7 +33,7 @@ private theorem prefix_edits : ∀ (ps : List Place) (vs : List Held) {a b : Sto
       (prefix_edits ps vs rest (fun q hq => listed q (List.mem_cons_of_mem _ hq)) r trivial)
     exact ⟨p, listed p List.mem_cons_self, ov_covers_refl p⟩
 
-private theorem separate_targets
+theorem separate_targets
     (apart : (ws.map Prod.snd).Pairwise (fun p q => p.overlaps q = false)) :
     ∀ w ∈ ws, ∀ v ∈ ws, v.2.covers w.2 = true → v.1 = w.1 := by
   induction ws with
