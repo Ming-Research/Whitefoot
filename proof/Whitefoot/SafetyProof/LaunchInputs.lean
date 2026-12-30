@@ -159,6 +159,38 @@ structure PreparedReads (r : StrandReach) (s : Store) (home : String → ActId)
 variable {r : StrandReach} {s : Store} {home : String → ActId} {names : List String}
   {value : String → Held}
 
+/-- On an ordered strand only the holder needs to be present.
+No assumption about the validity of its target enters the permission. -/
+theorem PreparedReads.ofBindings (straight : r.redirect = [])
+    (live : ∀ x ∈ names, home x ∈ s.acts)
+    (bound : ∀ x ∈ names, s.root? (.binding (home x) x) = some (value x))
+    (refs : ∀ x ∈ names, (value x).targets.isSome = true) :
+    PreparedReads r s home names value := by
+  have get : ∀ x ∈ names, s.get? (holderRead r home x).place = some (value x) := by
+    intro x hx
+    rw [holderRead, straight]
+    exact bound x hx
+  refine ⟨?_, get, refs⟩
+  intro x hx
+  have exists_ : s.placeExists (holderRead r home x).place = true := by
+    rw [holderRead, straight]
+    change s.placeExists (Place.binding (home x) x) = true
+    simp [Store.placeExists, Store.rootExists, Place.binding, live x hx]
+  have allowed : (holderRead r home x).admitted r.holding = true := by
+    rw [holderRead, straight]
+    rfl
+  rw [Access.defined, exists_, Store.holds, get x hx, allowed]
+  simp
+
+/-- A missing binding cannot provide preparation evidence, even at a
+later index whose predecessors have already been read. -/
+theorem PreparedReads.missing {x : String} (mem : x ∈ names)
+    (absent : s.get? (holderRead r home x).place = none) :
+    ¬ PreparedReads r s home names value := by
+  intro h
+  rw [h.lookup x mem] at absent
+  cases absent
+
 /-- All cuts use the entry store, including a cut after repeated reads. -/
 theorem PreparedReads.starts (h : PreparedReads r s home names value)
     (next : List (String × Held) → SourcePt) {row : Row SourcePt} {u : Store} {acc : List RowEvent}
@@ -204,5 +236,17 @@ theorem PreparedReads.run (h : PreparedReads r s home names value)
     rw [readRefs, execRow]
     simp only [allowed, lookup, ih tail, List.map_cons, List.append_assoc,
       List.cons_append, List.nil_append, holderRead]
+
+/-- The local stop exclusion applies before any launch has occurred. -/
+theorem PreparedReads.not_stuck (h : PreparedReads r s home names value)
+    (next : List (String × Held) → SourcePt) :
+    ∀ why, execRow r (readRefs home names [] fun refs => .finish (.goto (next refs))) s [] =
+      .stuck why → stuckOwner why ≠ some .ownership :=
+  Row.not_stuck (fun _ _ _ path => h.starts next path) _ _ _ .entry
+
+#print axioms PreparedReads.ofBindings
+#print axioms PreparedReads.starts
+#print axioms PreparedReads.run
+#print axioms PreparedReads.not_stuck
 
 end Kernel.MemberEntry
