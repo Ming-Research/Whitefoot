@@ -1,6 +1,7 @@
 mod reserved_words;
 
 use std::any::Any;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -775,6 +776,73 @@ fn documentation_examples() {
         "documentation examples failed ({} failures):\n{}",
         failures.len(),
         failures.join("\n\n")
+    );
+}
+
+fn missing_manual_rejections<'a>(
+    specification: &'a str,
+    examples: &BTreeSet<String>,
+) -> Vec<&'a str> {
+    let required: BTreeSet<_> = specification
+        .lines()
+        .filter_map(|line| line.strip_prefix("Rejection: ["))
+        .filter_map(|line| line.split_once(']'))
+        .map(|(rule, _)| rule)
+        .collect();
+    required
+        .into_iter()
+        .filter(|rule| !examples.contains(*rule))
+        .collect()
+}
+
+#[test]
+fn missing_manual_rejections_reports_uncovered_rules_in_order() {
+    let specification = "Rejection: [WAIT-3] at the call, payload its name.\n\
+                         Rejection: none.\n\
+                         Rejection: [OP-5] at the condition, payload its type.";
+    assert_eq!(
+        missing_manual_rejections(specification, &BTreeSet::new()),
+        ["OP-5", "WAIT-3"]
+    );
+    let examples = BTreeSet::from(["OP-5".to_owned(), "WAIT-3".to_owned()]);
+    assert!(missing_manual_rejections(specification, &examples).is_empty());
+}
+
+#[test]
+fn the_manual_has_an_example_for_every_rejecting_rule() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("compiler package lives directly under the repository root");
+    let mut failures = Vec::new();
+    let mut examples = BTreeSet::new();
+    for path in documentation_files(root, &mut failures) {
+        if !path.starts_with(root.join("docs/manual")) {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path)
+            .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        let lines: Vec<_> = text.split_inclusive('\n').collect();
+        for block in fences(&lines) {
+            if block.closed
+                && block.error.is_none()
+                && let Ok(example) = parse_example(&block.info)
+                && let Expectation::Reject(rule) = example.expectation
+            {
+                examples.insert(rule);
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    let specification = concat!(
+        include_str!("../../../spec/kernel-spec.md"),
+        "\n",
+        include_str!("../../../spec/kernel-appendix.md"),
+    );
+    let missing = missing_manual_rejections(specification, &examples);
+    assert!(
+        missing.is_empty(),
+        "manual lacks rejected examples for: {}",
+        missing.join(", ")
     );
 }
 
