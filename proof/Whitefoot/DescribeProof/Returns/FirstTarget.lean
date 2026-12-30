@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.Expressions.LaterReads
 import Whitefoot.DescribeProof.Expressions.PlaceReads
+import Whitefoot.DescribeProof.HeldReferences.Kept
 import Whitefoot.DescribeProof.PassedLive
 import Whitefoot.DescribeProof.Returns.SavedSelection
 
@@ -199,6 +200,17 @@ theorem first_selected_from_arguments (accepts : R.Accepts src) (reads : R.Reads
   obtain ⟨read, walk⟩ := operand c mid prefixTaken w hw earlierCover
   exact first_selected (carried.trans kept) read through write.1 walk selected
 
+theorem OperandKept.named {σ : StateSetting} {S T : State σ} {v u : SValuation}
+    {name : String} {h : Held} (kept : OperandKept S T v u)
+    (value : contentIn (evalAll σ v S) (S.canon name) = some h) :
+    contentIn (evalAll σ u T) (T.canon name) = some h := by
+  have known : S.has (S.canon name) = true := by
+    obtain ⟨_, mem, eq⟩ := node_of_content value
+    rw [← eq]
+    exact has_of_mem mem
+  rw [kept.names.canon (known_of_content value), kept.content known]
+  exact value
+
 /-- Identify the operand from its holder at the first read. The
 remaining arguments and the continuation need only keep its name
 and content, not the holder or the store. -/
@@ -216,12 +228,7 @@ theorem read_operand {σ : StateSetting} {S T : State σ} {a c : ArrivalAt σ}
   have named := (named_after (a := a) (prior := prior) fun _ _ covers =>
     whole_named laws wf formed plain version covers placed stored valid).2
   have value := (named w (from_one one w hw)).1
-  have known : (S.perform (.read ref root [])).has ((S.perform (.read ref root [])).canon ref) = true := by
-    obtain ⟨_, mem, name⟩ := node_of_content value
-    rw [← name]
-    exact has_of_mem mem
-  rw [kept.names.canon (known_of_content value), kept.content known]
-  exact value
+  exact kept.named value
 
 /-- A bare dereference selects the saved place even if the result
 part is vacant and the original holder has since been consumed. -/
@@ -249,6 +256,46 @@ theorem bare_result (accepts : R.Accepts src) (reads : R.Reads src)
   obtain ⟨_, ty, _, type⟩ := through_held selected
   have same : some dest = some p := selected_through content type selected
   exact (Option.some.inj same).symm
+
+/-- Freeze an integer using the same act and input that produced
+the offset. A later binding of the same source name is irrelevant. -/
+theorem offset_operand {σ : StateSetting} {S T : State σ} {a c : ArrivalAt σ}
+    {index : String} {offset : Act σ} {bits : Nat} {signed : Bool} {z : Int}
+    {prior mid : SValuation → Prop} {w u : SValuation}
+    (laws : StateLaws σ) (wf : S.WellFormed = true) (formed : offset.formedIn S = true)
+    (source : (∃ ty, offset = .lit index (.int bits signed z) ty ∧
+        typedHeld σ (.owned (.int bits signed z)) ty = true) ∨
+      ∃ r d, offset = .read index r [] ∧ S.formal? r = none ∧ a.place r = some d ∧
+        a.store.get? d = some (.owned (.int bits signed z)))
+    (one : ActsTaken σ S [offset] a c prior mid) (hw : mid w)
+    (kept : OperandKept (S.perform offset) T w u) :
+    contentIndex (evalAll σ u T) (T.canon index) = some z := by
+  have value : contentIn (evalAll σ u T) (T.canon index) = some (.owned (.int bits signed z)) := by
+    rcases source with ⟨ty, rfl, typed⟩ | ⟨r, d, rfl, plain, placed, stored⟩
+    · obtain ⟨_, _, _, _, _, took, _⟩ := from_one one w hw
+      obtain ⟨rfl, _⟩ := took
+      have named := (named_after (a := a) (prior := prior) fun v _ _ =>
+        lit_named laws wf formed typed a v).2
+      exact kept.named (named w (from_one one w hw)).1
+    · exact read_operand laws wf formed plain placed stored one hw kept
+  unfold contentIndex contentValue
+  rw [value]
+
+theorem range_index {σ : StateSetting} {T : State σ} {u : SValuation} {store : Store}
+    {ref index : String} {base : RunBase} {es ks : List Place} {ty : σ.Ty}
+    {t : RefTarget} {p : Place} {z : Int}
+    (held : contentIn (evalAll σ u T) (T.canon ref) = some (.range base es ks))
+    (type : (T.tyOf (T.canon ref)).bind σ.referent = some ty)
+    (selected : throughPlace σ T u store ref t [.index index] = some p)
+    (frozen : contentIndex (evalAll σ u T) (T.canon index) = some z) :
+    0 ≤ z ∧ es[z.toNat]? = some p := by
+  obtain ⟨i, suffix, j, el, e, path, read, low, _, here, rest⟩ :=
+    HeldReferences.selected_run.mp (selected_through held type selected)
+  change [SStep.index (T.canon index)] = .index i :: suffix at path
+  cases path
+  obtain rfl := Option.some.inj (read.symm.trans frozen)
+  have eq : e = p := Option.some.inj (show some e = some p from rest)
+  exact ⟨low, eq ▸ here⟩
 
 /-- A captured range already names its elements. For a single
 subscript there is no further walk in the returned store, even if
@@ -283,10 +330,9 @@ theorem range_result (accepts : R.Accepts src) (reads : R.Reads src)
   have next := RootTypes.perform_wf laws (wellFormed_iff.mp wf) ok.1
   obtain ⟨a, held, one, two⟩ := taken_split [.read ref root []] (ys := [offset]) pair
   obtain ⟨w0, hw0, step, _⟩ := operand_acts_with_cover laws next two
-    (by rw [State.actsFormed, ok.2.1]; rfl) hw
+    (by simp only [State.actsFormed, ok.2.1, Bool.true_and]) hw
   obtain ⟨_, _, _, _, _, read, _⟩ := from_one one w0 hw0
-  have same : a = R.reading src made earlier s g := read.1
-  subst a
+  obtain ⟨rfl, _⟩ := read
   have carried := earlierKept.trans kept
   have content := read_operand laws wf ok.1 plain placed stored one hw0 (step.trans carried)
   have frozen := offset_operand laws next.wellFormed ok.2.1 source two hw carried
