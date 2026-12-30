@@ -353,6 +353,23 @@ private def layoutRows : Bool := Id.run do
 
 #guard layoutRows
 
+-- A fabricated begin cannot use a supplied continuation, even if its
+-- test is always defined and its next point is a real resume.
+example (o : ObjId) (h : Atomic) (i : Nat) :
+    ¬ SuppliedAction (.atomicBegin o h (resumePt i)) := by
+  intro bad
+  cases bad
+
+example {c : LinkedSites} {inv : Inventory} {env : Env} {apps : List Prelude.Application}
+    (link : sourceDefinitions inv env.inputs apps = some c.definitions)
+    {m : Machine SourcePt} (reach : Reaches c env (Machine.start c) m)
+    {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt} {rest : List (Frame SourcePt)}
+    (at_ : m.strand? s = some st) (frames : st.frames = f :: rest)
+    {base : PointLayout SourcePt} {fn : String} (mark : (c.layout base).supplied f.point = some fn)
+    (o : ObjId) (h : Atomic) (seen : List (Held × Nat)) (next : SourcePt) :
+    st.mode ≠ .atomic o h seen next :=
+  LinkedSites.not_waiting link reach at_ frames mark
+
 -- The supplied name at a resume is present only when its row exists.
 example {a b : LinkedSites} {inv : Inventory} {left right : Inputs} {apps : List Prelude.Application}
     (l : sourceDefinitions inv left apps = some a.definitions)
