@@ -294,10 +294,20 @@ private def nestedTypes (decl : String) : Except String (Bool × Bool × Bool) :
     if node.name == parent then { node with ty := wrong } else node }
   let some actual := st.tyOf ref | throw "missing actual type"
   let some run := σ.referent actual | throw "missing run type"
+  let some backing := st.versionType target.root target.path | throw "missing backing storage"
+  let some base := (st.tyOf parent).bind σ.referent | throw "missing parent storage"
+  let some el := σ.element run | throw "missing actual element type"
   unless write.1 == x && target.writable && row.typedAt σ run &&
       st.tyOf parent == refTy (.array .u64 3) && changed.tyOf parent == some wrong &&
       changed.tyOf ref == some actual && changed.placesKnown ref &&
       (changed.versionType target.root target.path).isSome do throw "invalid type control"
+  if σ.sameTy ty actual && !info.argumentsFormed st then
+    let names := fun t => (typeNames t).getD []
+    let elem := fun t => ((σ.element t).bind typeNames).getD []
+    throw (s!"mark writes {write.1} via {ref}, parent {parent}, root {target.root} " ++
+      s!"version {(st.rootVer target.root).getD "missing"}, path {pathText target.path}, " ++
+      s!"root path type {names backing} with element {elem backing}, " ++
+      s!"parent type {names base} with element {elem base}, argument element {names el}")
   return (σ.sameTy ty actual, info.argumentsFormed st, info.argumentsFormed changed)
 
 #eval expectRun "only the parent has the wrong element type"
