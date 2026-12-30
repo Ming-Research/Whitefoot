@@ -362,6 +362,7 @@ import Whitefoot.Prelude.LinkedLayout
 import Whitefoot.Prelude.LinkInputs
 import Whitefoot.Prelude.LinkedWait
 import Whitefoot.Prelude.LinkedPlaces
+import Whitefoot.Prelude.LinkedWindows
 import Whitefoot.SecondCaseState
 import Whitefoot.StateAnswers
 import Whitefoot.StateAcceptance

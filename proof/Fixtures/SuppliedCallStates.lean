@@ -8,6 +8,7 @@ import Whitefoot.Prelude.LinkedLayout
 import Whitefoot.Prelude.LinkInputs
 import Whitefoot.Prelude.LinkedWait
 import Whitefoot.Prelude.LinkedPlaces
+import Whitefoot.Prelude.LinkedWindows
 
 /-!
 # States over calls of library and host functions (#2023)
