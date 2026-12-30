@@ -91,7 +91,7 @@ def check (entries : Array (Name × Name)) : CommandElabM Unit := do
       let mut found := #[]
       for (modName, n) in entries do
         let some ci := original.find? n | throwError "missing declaration {modName} {n}"
-        if ci.isTheorem then continue
+        if let .thmInfo _ := ci then continue
         let matchesType ← forallTelescopeReducing ci.type fun _ ty => do
           return (← candidate? ty).isSome
         if matchesType then found := found.push (modName, ci)
