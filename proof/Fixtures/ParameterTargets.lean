@@ -39,6 +39,31 @@ open Kernel Kernel.ReferentVersions
 #print axioms capture_local_edit
 #print axioms FixedUse.local_edits
 
+-- A bare slice need not have an act.place? witness. The observation
+-- and physical presence are both at the current prefix.
+section Observed
+
+variable {σ : StateSetting} {st : State σ} {v : SValuation} {a : ArrivalAt σ}
+    {r ver : String} {d : FormalReads} {z : Place} {ks : List Place}
+    (laws : StateLaws σ) (cover : CoversUnder σ st a v)
+    (formal : st.formal? r = some d) (root : st.rootVer r = some ver)
+    (whole : [] ∈ d.regions σ (frozenIndex st a.entry (evalAll σ v st) d) false)
+
+include laws cover formal root whole in
+example (cap : contentIn (evalAll σ v st) d.capture = some (.ref z ks))
+    (present : (ownedAt a.store z).isSome = true) : ReferentContent st v r :=
+  observed_reference_content laws cover formal root whole cap present
+
+include laws cover formal root whole in
+example {base : RunBase} {es : List Place} {j : Nat} {w : Owned}
+    (cap : contentIn (evalAll σ v st) d.capture = some (.range base es ks))
+    (slot : es[j]? = some z) (value : contentValue (evalAll σ v st) ver = some w)
+    (present : (ownedAt a.store z).isSome = true) : (w.at? [j]).isSome = true := by
+  rw [observed_original_slot laws cover formal root whole cap slot value]
+  exact present
+
+end Observed
+
 private def slot : Place := .binding ([], 0) "slot"
 private def refRoot : Root := .binding ([], 1) "p"
 private def saved (ts keys : List Place) : History :=
