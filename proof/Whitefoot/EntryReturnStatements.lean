@@ -237,16 +237,21 @@ def BeforeReads (S : ∀ (_ : Reader) (_ : SourceProgram) (_ : Env) (_ : EntrySt
 those the row writes is as it was, the values around those keep their shape
 where no written place covers them, and those hold what they hold in the
 machine in which the call ended. -/
+structure ReplayedWrites {σ : StateSetting} (written : List (String × Place))
+    (a1 a2 : ArrivalAt σ) (finish : Store) : Prop where
+  same : a1.sameBut a2
+  outside : ∀ p, (∀ w ∈ written, ¬ w.2.overlaps p) → a2.store.get? p = a1.store.get? p
+  around : ∀ w ∈ written, ancestorsKept written a1.store a2.store w = true
+  taken : ∀ w ∈ written, a2.store.get? w.2 = finish.get? w.2
+
+/-- A physical caller additionally has an end at which it can resume. -/
 structure TakenAfter (R : Reader) (src : SourceProgram) (ms : List (Machine SourcePt)) (s : StrandId)
     (made : Machine SourcePt) (earlier : List (Machine SourcePt)) (g : Frame SourcePt) (store : Store)
     (events : List RowEvent) (c : Control SourcePt) (written : List (String × Place))
     (a1 a2 : ArrivalAt (R.setting src)) (params : List (RootEntry (R.setting src).toRelSetting))
-    (atEnd : Machine SourcePt) : Prop where
-  same : a1.sameBut a2
+    (atEnd : Machine SourcePt) : Prop
+    extends ReplayedWrites written a1 a2 atEnd.store where
   ended : CallEnds R src ms s made earlier g store events params atEnd c
-  outside : ∀ p, (∀ w ∈ written, ¬ w.2.overlaps p) → a2.store.get? p = a1.store.get? p
-  around : ∀ w ∈ written, ancestorsKept written a1.store a2.store w = true
-  taken : ∀ w ∈ written, a2.store.get? w.2 = atEnd.store.get? w.2
 
 /-- The place an act writes is one the function's own row declares it writes,
 and is apart from what every other root of the state reads, as the act asks to
