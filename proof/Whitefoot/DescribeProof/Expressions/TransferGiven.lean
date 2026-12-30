@@ -245,7 +245,8 @@ theorem transfer_taken (H : Known w permits src env start received m prior) (rea
       obtain ⟨unstaged, rewritten⟩ := CallPoints.read_rewritten stmt pos stage stmtRead
       have name : fn.name = f.point.fn := by
         unfold Source.fn? at fn_
-        exact eq_of_beq (List.find?_some fn_)
+        have matchesName := List.find?_some fn_
+        exact eq_of_beq matchesName
       rw [← name] at unstaged
       exact CallPoints.rewritten_inside H.base.reads hf stmt unstaged rewritten named (.returned kind sole) kids
   have typed := call_typed H.base.reads hf reading kids inside

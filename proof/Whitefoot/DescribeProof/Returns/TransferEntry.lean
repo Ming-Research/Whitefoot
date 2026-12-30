@@ -40,7 +40,8 @@ theorem transfer_entry {R : Reader} {w : Witness R} {permits : HostPermits}
   have found := strand?_of_nodup (strandIds_nodup (runs.suffix ex sub).reaches) mem
   rw [id] at found
   obtain ⟨active, x, look, _, empty, mode, _⟩ := row.ready
-  obtain rfl := Option.some.inj (look.symm.trans row.found)
+  have sameStrand := Option.some.inj (look.symm.trans row.found)
+  subst x
   have own := FrameLevels.own_step atRow.reaches row.ready step live (by
     intro same
     obtain rfl := Option.some.inj (found.symm.trans (same.trans look))
