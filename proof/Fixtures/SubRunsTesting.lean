@@ -106,27 +106,55 @@ private def replaced {σ : StateSetting} (st : State σ) (root : String) : Bool 
       joinFormed j st inputs && inputs.all (·.knownRooted) && inputs.all (·.sameRoots merged) &&
         (joinRemaining σ inputs).length == 2 && selectsHeld merged root false
 
-/-- Use the locations of the actual conditional write. On the tag path
-the frame must win even over a singleton choice. On the written path
-the ordinary cases must still be available. -/
-private def frameCheck {σ : StateSetting} (st : State σ) (ver : String) : Bool := Id.run do
+/-- The right-field write goes through a slice of the run saved for x.
+Check the capture that supplied its choice, independently of translation. -/
+private def savedParent {σ : StateSetting} (st : State σ) (src : RangeSource) (key : String) : Bool :=
+  (st.targetsOf st.nodes.length src.ref).any fun t =>
+    t.root == src.root && t.choice == some key && t.capture.parent?.any fun parent =>
+      (st.targetsOf st.nodes.length parent).any fun p =>
+        p.root == src.root && p.choice == some key && p.capture.isSaved
+
+/-- Use the generated definitions of the two writes. A singleton resolves
+directly to the new version. A saved choice leaves two alternatives, in
+write and skip order. Neither write leaves its field at the old origin. -/
+private def frameCheck {σ : StateSetting} (st : State σ) (ver : String) (saved : Bool) : Bool := Id.run do
   let some n := st.node? ver | return false
-  let .ver (.cond c choice yes no) := n.kind | return false
+  let .ver (.cond [] choice yes no) := n.kind | return false
   let some m := st.node? yes | return false
-  let .ver (.slots old _ (.index _ :: [.field field]) _) := m.kind | return false
-  let E : Env σ := { st, typed := [], vers := [.node ver, .node yes, .node no],
+  let .ver (.slots old src [.index _, .field field] _) := m.kind | return false
+  unless old == no && yes != no do return false
+  if saved then
+    unless field == "right" && choice.any (savedParent st src) do return false
+  else
+    unless field == "left" && choice.isNone do return false
+  let seed : Env σ := { st, typed := [], vers := [.node ver],
     labels := [.field "side", .tag, .payload "Held" "cells", .field field] }
-  let frame := orNone (slotFrame E n)
-  let mismatch := { n with kind := .ver (.cond c choice yes yes) }
+  let E := settleEach slotFrame seed.reached (settleEach verTr seed.reached seed)
+  let .ok self := E.ver (.node ver) | return false
+  let .ok written := E.ver (.node yes) | return false
+  let .ok prior := E.ver (.node no) | return false
+  let .ok selector := E.key (.select ver) | return false
+  let .ok [(v, .joined a inputs)] := verTr E n | return false
+  let expected := if saved then [some written, some prior] else [some written]
+  unless v == self && a == selector && inputs == expected do return false
+  let .ok [(out, .kept fromVer shapes none)] := slotFrame E n | return false
+  let mismatch := { n with kind := .ver (.cond [] choice yes yes) }
+  unless out == self && fromVer == prior && (orNone (slotFrame E mismatch)).isEmpty do return false
   let tag : List Der.Step := [.sel 0, .sel 1]
   let part : List Der.Step := [.sel 0, .sel 2, .sub (Der.Affine.ofConst 0), .sel 3]
-  return old == no && yes != no && frame.length == 1 && (orNone (slotFrame E mismatch)).isEmpty &&
-    [[some 1], [some 1, some 2]].all fun inputs =>
-      let ordinary : List (Nat × Der.VerDef) := [(0, .joined 0 inputs)]
-      let ds := frame ++ ordinary
-      seenAs (leftAs ds tag) 0 == 2 && !(leftPairs ds (plainDefs ordinary) 0 tag).isEmpty &&
-        seenAs (leftAs ds part) 0 != 2 &&
-        decide (leftSources ds 0 part = leftSources ordinary 0 part)
+  let ds := E.originDefs
+  let tags := leftAs ds tag
+  let fields := leftAs ds part
+  let sources := if saved then [(self, part), (written, part), (prior, part)] else [(self, part)]
+  return !shapes.any (·.covers (tag.map Der.Step.shape)) && shapes.any (·.covers (part.map Der.Step.shape)) &&
+    seenAs tags self == seenAs tags prior && seenAs tags self != self &&
+    !(leftPairs ds (plainDefs E.defs) self tag).isEmpty &&
+    seenAs fields self == (if saved then self else written) &&
+    seenAs fields written == written && written != prior &&
+    seenAs fields self != seenAs fields prior &&
+    decide (leftSources ds self part = sources) &&
+    decide (leftOrigin ds ds.length written part ≠ leftOrigin ds ds.length prior part) &&
+    decide (leftOrigin ds ds.length self part ≠ leftOrigin ds ds.length prior part)
 
 /-- Reopen the same settled obligation without the locations supplied to
 the origin calculation. Ordinary version definitions do not inspect locs.
@@ -157,7 +185,7 @@ private def traceHeld {σ : StateSetting} (code : SrcCode σ) (site : SPt) (st :
     let states := statesOf code derives
     let atVersion := fun version => states.any fun (_, s) =>
       s.rootVer root == some version && (s.node? ver).isNone && selectsHeld s root true
-    return site.pos == [5, 1, 2, 0, 2] && frameCheck st ver &&
+    return site.pos == [5, 1, 2, 0, 2] && frameCheck st ver false &&
       atVersion entering && atVersion old &&
       replaced st root
   | .ver (.joined j versions) =>
@@ -167,7 +195,7 @@ private def traceHeld {σ : StateSetting} (code : SrcCode σ) (site : SPt) (st :
     let live := joinRemaining σ ends_
     return site.pos == [5, 1, 4] && key == j && live.length == 2 &&
       (live.all fun (i, s) => (s.rootVer root) == versions[i]? && selectsHeld s root true) &&
-      (live.any fun (_, s) => (s.rootVer root).any (frameCheck s))
+      (live.any fun (_, s) => (s.rootVer root).any (fun v => frameCheck s v true))
   | _ => return false
 
 private def heldChecks : List String :=
