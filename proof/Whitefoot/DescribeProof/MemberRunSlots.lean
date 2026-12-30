@@ -74,10 +74,9 @@ theorem RunTurn.arguments (turn : RunTurn b env m u s f g x fs site fn es next)
 theorem RunTurn.slot (turn : RunTurn b env m u s f g x fs site fn es next)
     (reach : Reaches b env (Machine.start b) m) (h : Located b.code m) (copies : Copies.All m)
     (atIndex : es[j]? = some e) (inside : e.1.inside = some w) (n : String)
-    (ordinary : ∀ z, "%arg." ++ z ≠ n)
     (source : n ∈ g.point.refs.map Prod.fst ∨
       (w.seen.lookup n = some (homeIn g.point.inside g.act n) ∧ n ∉ w.bound) ∨
-      m.store.root? (.binding (homeIn g.point.inside g.act n) n) = none) :
+      ((∀ z, "%arg." ++ z ≠ n) ∧ m.store.root? (.binding (homeIn g.point.inside g.act n) n) = none)) :
     let own : ActId := (g.origin ++ [(m.counts g.origin).started + j], 0)
     u.store.root? (.binding (w.home own n) n) =
       m.store.root? (.binding (homeIn g.point.inside g.act n) n) := by
@@ -91,17 +90,12 @@ theorem RunTurn.slot (turn : RunTurn b env m u s f g x fs site fn es next)
   dsimp only
   rcases MemberInputs.home (own := own) link n with local_ | inherited
   · rw [local_, launch.argsAll j e atIndex n (by simp), args]
-    refine foldSlot own n _ (w.inputs ++ g.point.refs) ?_ _ ?_
+    rw [bindArgs, List.foldl_append]
+    refine foldSlot own n _ g.point.refs ?_ _ ?_
     · intro a ha eq
-      rcases List.mem_append.mp ha with private_ | ref
-      · obtain ⟨z, _, rfl⟩ := List.mem_map.mp private_
-        exact False.elim (ordinary z.1 eq)
-      · subst n
-        exact saved a ref
-    · intro missing
-      have absent : n ∉ g.point.refs.map Prod.fst := by
-        intro mem
-        exact missing (by rw [List.map_append]; exact List.mem_append_right _ mem)
+      subst n
+      exact saved a ha
+    · intro absent
       rcases source with mem | ⟨seen, unbound⟩ | empty
       · exact False.elim (absent mem)
       · have notGiven : n ∉ w.given := fun mem => absent (given n mem)
@@ -114,7 +108,12 @@ theorem RunTurn.slot (turn : RunTurn b env m u s f g x fs site fn es next)
         change old ∈ m.store.acts at live
         rw [← same, local_] at live
         exact False.elim ((launch.entry j e atIndex).2.1 live)
-      · exact empty.symm
+      · obtain ⟨ordinary, empty⟩ := empty
+        rw [empty]
+        refine foldSlot own n none w.inputs ?_ _ (fun _ => rfl)
+        intro a ha eq
+        obtain ⟨z, _, rfl⟩ := List.mem_map.mp ha
+        exact False.elim (ordinary z.1 eq)
   · rw [inherited]
     have top : g ∈ x.frames := by rw [turn.running.frames]; exact List.mem_cons_self
     obtain ⟨z, hz, act, _⟩ := ((locations (h.stack x hx) top).2 n).base

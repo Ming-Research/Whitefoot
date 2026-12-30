@@ -116,10 +116,10 @@ theorem RunTurn.baseRoot (turn : RunTurn b env m u s f g x fs site fn es next)
     (copies : Copies.All m) (allocated : TargetsAllocated m)
     (index : es[j]? = some e) (inside : e.1.inside = some w)
     (base : w.base = reaching g.point.inside g.act) (member : (childAct m g j, w) ∈ u.running)
-    (n : String) (ordinary : ∀ z, "%arg." ++ z ≠ n)
+    (n : String)
     (source : n ∈ g.point.refs.map Prod.fst ∨
       (w.seen.lookup n = some (homeIn g.point.inside g.act n) ∧ n ∉ w.bound) ∨
-      m.store.root? (.binding (homeIn g.point.inside g.act n) n) = none)
+      ((∀ z, "%arg." ++ z ≠ n) ∧ m.store.root? (.binding (homeIn g.point.inside g.act n) n) = none))
     (targets : ∀ v, m.store.root? (.binding (homeIn g.point.inside g.act n) n) = some v →
       ∀ a name, .binding a name ∈ v.rootsNamed → (a = w.base ∨ a = homeIn g.point.inside g.act name) →
         w.keeps name = false ∧ w.seen.lookup name = some (homeIn g.point.inside g.act name)) :
@@ -131,7 +131,7 @@ theorem RunTurn.baseRoot (turn : RunTurn b env m u s f g x fs site fn es next)
   have before := turn.oldHome h n
   rw [← base] at before
   refine viewedRoot turn.sites before (congrArg Place.root place)
-    (turn.slot reach h copies index inside n ordinary source) ?_
+    (turn.slot reach h copies index inside n source) ?_
   intro v get t mem
   apply turn.target h post reach index inside base member
   · rintro a name rfl

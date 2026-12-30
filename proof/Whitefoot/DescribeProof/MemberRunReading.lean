@@ -32,9 +32,9 @@ def InScope (m : Machine SourcePt) (g : Frame SourcePt) (fn : SourceFn)
   let base := reaching g.point.inside g.act
   let home := homeIn g.point.inside g.act
   let outside := namesOutside fn p pi.here
-  (a = base ∧ (∀ z, "%arg." ++ z ≠ n) ∧
+  (a = base ∧
     (n ∈ g.point.refs.map Prod.fst ∨ (n ∈ outside ∧ n ∉ boundRefs fn p pi.here) ∨
-      m.store.root? (.binding (home n) n) = none) ∧
+      ((∀ z, "%arg." ++ z ≠ n) ∧ m.store.root? (.binding (home n) n) = none)) ∧
     ∀ v, m.store.root? (.binding (home n) n) = some v →
       ∀ d name, .binding d name ∈ v.rootsNamed → (d = base ∨ d = home name) →
         isReference fn ((fnPositions fn).length + 1) name = false ∧ name ∈ outside) ∨
@@ -88,10 +88,10 @@ theorem runReading {ty : SourceTyping} {prior : ReadOrigins.History}
     obtain ⟨live, lookup, active, _, pending, mode, head, _⟩ := turn.running
     exact ⟨live, x, lookup, active, pending, mode, fs, head⟩
   have facts := scope g turn.view raw site turn.atSite turn.form fn turn.body turn.prepared p hp pi info a n read
-  rcases facts with ⟨eq, ordinary, source, targets⟩ | ⟨outside, plain⟩
+  rcases facts with ⟨eq, source, targets⟩ | ⟨outside, plain⟩
   · have same : a = w.base := eq.trans base.symm
     rw [same]
-    refine turn.baseRoot h post reach copies (allocatedTargets entry rows reach) index inside base mem n ordinary ?_ ?_
+    refine turn.baseRoot h post reach copies (allocatedTargets entry rows reach) index inside base mem n ?_ ?_
     · rw [made]
       rcases source with saved | ⟨seen, free⟩ | empty
       · exact .inl saved
