@@ -220,7 +220,8 @@ theorem linked_window_stored {c : Prelude.LinkedSites} {inputs : Inputs}
       storeGives I.chapterSetting sel.fn.name a.entry (entryFrame I.chapterSetting sig a).roots =
         some (out.windows, out.result) ∧
       out.windows.length = (windowPlaces (σ := I.chapterSetting) (entryFrame I.chapterSetting sig a).roots).length ∧
-      Prelude.WindowExit row out (Prelude.resumePt i) ctl := by
+      Prelude.WindowExit (Prelude.executionCells I.inv inputs) act
+        (sel.fn.boundary.params.map (·.type)) row out (Prelude.resumePt i) ctl := by
   obtain ⟨admits, hs, es, u, vs, ws, reads, out, steps, got, evaluated, count, exit⟩ :=
     Prelude.LinkedSites.window_entry linked index chosen lookup kept ran
   subst sig

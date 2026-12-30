@@ -368,8 +368,13 @@ theorem operands_ran {reach : StrandReach} {s t : Store} {acc events : List RowE
 
 /-- Only clear stages releases. Other non-consuming rows return the
 evaluator's own result in the same step. -/
-def WindowExit (row : WindowRow) (out : WinResult) (next : P) (ctl : Control P) : Prop :=
-  if row.op == .clear then ∃ ends work, ctl = .scopeExit ends work next
+def WindowExit (tc : TypeCells Ty) (a : ActId) (tys : List Ty) (row : WindowRow)
+    (out : WinResult) (next : P) (ctl : Control P) : Prop :=
+  if row.op == .clear then
+    let owners := clearedOwners out.released
+    ∃ elem, tys.head?.bind winElem = some elem ∧
+      ctl = .scopeExit (owners.map (·.1))
+        (owners.map fun x => (Place.binding a x.1, releaseWalk tc elem)) next
   else ctl = .ret [out.result]
 
 /-- The actual non-consuming operation ran its evaluator on precisely
@@ -381,7 +386,7 @@ theorem window_evaluated {tc : TypeCells Ty} {row : WindowRow} {tys : List Ty}
     (ran : execRow reach (window tc row tys a args next) s acc = .ok t events c) :
     ∃ vs ws es out, OperandReads reach s args vs ws es ∧
       row.eval Layouts.machine tys vs = some out ∧ out.windows.length = ws.length ∧
-      WindowExit row out next c := by
+      WindowExit tc a tys row out next c := by
   unfold window at ran
   obtain ⟨vs, ws, es, reads, rest⟩ := operands_ran ran
   dsimp only at rest
@@ -389,13 +394,14 @@ theorem window_evaluated {tc : TypeCells Ty} {row : WindowRow} {tys : List Ty}
   · cases rest
   · rename_i out evaluated
     refine ⟨vs, ws, es, out, reads, evaluated, writeWindows_count rest, ?_⟩
-    refine RowEnds.exec (writeWindows_ends (ctl := WindowExit row out next) _ _ _ _ _ _ ?_) rest
+    refine RowEnds.exec (writeWindows_ends (ctl := WindowExit tc a tys row out next) _ _ _ _ _ _ ?_) rest
     intro _
     unfold WindowExit
     split
     · split
-      · unfold clearExit
-        exact foldr_ends (fun _ _ h => .write _ _ _ h) (.finish _ ⟨_, _, rfl⟩) _
+      · rename_i elem found
+        unfold clearExit
+        exact foldr_ends (fun _ _ h => .write _ _ _ h) (.finish _ ⟨elem, found, rfl⟩) _
       · row_ends
     · exact .finish _ rfl
 

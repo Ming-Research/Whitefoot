@@ -83,7 +83,8 @@ theorem LinkedSites.window_entry {c : LinkedSites} {inv : Inventory} {inputs : I
       ArgumentSteps (executionCells inv inputs) a reach s sel.fn.boundary.params hs es u ∧
       OperandReads reach u hs vs ws reads ∧
       row.eval Layouts.machine (sel.fn.boundary.params.map (·.type)) vs = some out ∧
-      out.windows.length = ws.length ∧ WindowExit row out (resumePt i) ctl := by
+      out.windows.length = ws.length ∧ WindowExit (executionCells inv inputs) a
+        (sel.fn.boundary.params.map (·.type)) row out (resumePt i) ctl := by
   obtain ⟨orig, built, hd⟩ := linkDefinitions_selected linked index chosen
   have one : sel.fn.boundary.results.length = 1 := by
     have count := (sourceDefinition_boundary linked hd).2

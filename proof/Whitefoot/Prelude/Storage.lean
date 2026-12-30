@@ -143,11 +143,14 @@ def writeWindows (op : WinOp) (index : Option Nat) : Nat → List (Place × Owne
     else extendWindow q old v index rest
   | _, _, _, _ => .outside "window result count"
 
+def clearedOwners (vs : List Owned) : List (String × Owned) :=
+  vs.zipIdx.map fun (v, i) => (s!"%cleared{i}", v)
+
 /-- The clear row gives the elements with nonempty releases in logical
 order. Stage each as an owner and let pending releases run before return. -/
 def clearExit (a : ActId) (walk : Owned → List ObjId) (vs : List Owned) (next : P) :
     Row P :=
-  let work := vs.zipIdx.map fun (v, i) => (s!"%cleared{i}", v)
+  let work := clearedOwners vs
   let ctl := Control.scopeExit (work.map (·.1)) (work.map fun x => (Place.binding a x.1, walk)) next
   work.foldr (fun x rest => Row.write (Place.binding a x.1) (.owned x.2) rest) (.finish ctl)
 
