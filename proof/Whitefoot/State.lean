@@ -1148,6 +1148,15 @@ theorem read_of_exit {σ : StateSetting} {get : String → Option Held} {types :
     d.read σ get types = if d.agrees σ get types then σ.measure ty "len" w else none := by
   cases eq : d.agrees σ get types <;> simp [read, eq, exit, typed, guard]
 
+/-- A defined length cannot come from a failed row check. -/
+theorem agrees_of_read {σ : StateSetting} {get : String → Option Held}
+    {types : String → Option σ.Ty} {d : BackExit}
+    (present : (d.read σ get types).isSome = true) :
+    d.agrees σ get types = true := by
+  cases h : d.agrees σ get types with
+  | true => rfl
+  | false => simp [read, h, guard] at present
+
 /-- The contents supplied at return suffice for the checked reading.
 The value list is empty for a take and a singleton for a placement. -/
 theorem read_of_return {σ : StateSetting} {get : String → Option Held}
@@ -1898,6 +1907,18 @@ def FactsHold (σ : StateSetting) (st : State σ) (v : SValuation) (entry now : 
     (fact.source = .type → ∀ x ∈ fact.stated.names, st.isVal x = true →
       (contentIn (evalAll σ v st) x).isSome = true) ∧
     fact.exitDefined σ st (evalAll σ v st) = true
+
+/-- Only the matching active occurrence supplies the operation check.
+A clause with the same id or the same length terms is insufficient. -/
+theorem FactsHold.back_agrees {σ : StateSetting} {st : State σ} {v : SValuation}
+    {entry now : Store} {history : σ.History} (h : FactsHold σ st v entry now history)
+    {fact : Fact} (member : fact ∈ st.facts) (active : v.holds fact.cond = true)
+    {d : BackExit} (link : fact.backExit = some d) :
+    d.agrees σ (contentIn (evalAll σ v st)) st.tyOf = true := by
+  have defined := (h fact member active).2.2
+  unfold Fact.exitDefined at defined
+  rw [link] at defined
+  exact BackExit.agrees_of_read (d := d) defined
 
 /-! ## Observations of a formal referent
 

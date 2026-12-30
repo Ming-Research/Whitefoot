@@ -177,6 +177,14 @@ structure Base (E : Env σ) (v : SValuation) (entry now : Store) (hist : σ.Hist
 
 variable {E : Env σ} {v : SValuation} {entry now : Store} {hist : σ.History}
 
+/-- Recover the row check from the active fact itself. No additional
+equation or valuation hypothesis is needed by the problem. -/
+theorem Base.back_agrees (B : Base E v entry now hist) {fact : Fact}
+    (member : fact ∈ E.st.facts) (active : v.holds fact.cond = true)
+    {d : BackExit} (link : fact.backExit = some d) :
+    d.agrees σ (contentIn (evalAll σ v E.st)) E.st.tyOf = true :=
+  FactsHold.back_agrees B.facts member active link
+
 theorem Base.ordered (B : Base E v entry now hist) : keysOrdered E.keys = true := by
   have h := B.sound
   unfold Env.sound at h
