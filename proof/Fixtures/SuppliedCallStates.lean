@@ -1,3 +1,4 @@
+import Whitefoot.Prelude.InstanceApplications
 import Whitefoot.Prelude.LinkedPoints
 import Fixtures.CallFormsTesting
 import Fixtures.CallValues
@@ -305,6 +306,30 @@ private def retainedTargets : Bool := Id.run do
     (stale.target "other" 1).isNone && (renamed.target "other" 1).isNone
 
 #guard retainedTargets
+
+/-- Direct exchange has no written type arguments. The two calls
+need different definitions even when the declaration name is the same. -/
+private def concreteApplications : Bool := Id.run do
+  let entry : Modules.Inst := { fn := .decl bundleModule "main" }
+  let inv := Inventory.of []
+  let read := Prelude.Application.ofKey inv entry
+  let bare : Modules.Inst := { fn := .prel "swap" }
+  let some small := implicitKey? "swap" [u8, u8] | return false
+  let some wide := implicitKey? "swap" [u64, u64] | return false
+  let some a := read small | return false
+  let some b := read wide | return false
+  let key := fun n => ({ fn := .prel "array_filled", tys := [u64.toTyRef 0, [.const n]] } : Modules.Inst)
+  let some c := read (key 1) | return false
+  let some d := read (key 2) | return false
+  let some defs := sourceDefinitions inv {} [a, b, c, d] | return false
+  return (read bare).isNone && (read entry).isNone && (read { wide with fns := [small] }).isNone &&
+    (implicitKey? "array_filled" [u64]).isNone &&
+    a.id == ReadRecords.unitName entry small && a.id != b.id && a.types == [u8] && b.types == [u64] &&
+    c.id != d.id && c.consts == [.lit 1] && d.consts == [.lit 2] &&
+    defs.map (·.fn.name) == [a.id, b.id, c.id, d.id] &&
+    (sourceDefinitions inv {} [a, b, a]).isNone
+
+#guard concreteApplications
 
 /-- Two dispatches at one row-visible activation number. These are
 isolated row executions. The guard machine still has to produce the
