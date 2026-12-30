@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Returns.Shown
 import Whitefoot.DescribeProof.ReferentVersions.TrackedTargets
 import Whitefoot.DescribeProof.ReferentVersions.ParameterRoots
 
@@ -40,6 +41,68 @@ theorem snapshot_targets (laws : StateLaws σ) (cover : CoversUnder σ st a v)
     obtain ⟨_, _, parts⟩ := Iterations.formalParts_of laws agree
     rw [equal _ _ root same, parts.snapshot] at value
     exact filled_capture parts.held b es ks (Option.some.inj (parts.capture.symm.trans cap)) j p slot w value
+
+section Observed
+
+variable {r ver : String} {d : FormalReads} {z : Place} {ks : List Place}
+
+private theorem current_parts (laws : StateLaws σ) (cover : CoversUnder σ st a v)
+    (formal : st.formal? r = some d) (root : st.rootVer r = some ver)
+    {h : Held} (cap : contentIn (evalAll σ v st) d.capture = some h) :
+    ∃ p ty, Iterations.FormalParts st d (evalAll σ v st) a.entry a.store r ver p h ty := by
+  obtain ⟨p, _, agree⟩ := cover.2.2.2.1 (r, ver) (mem_of_lookup _ root)
+  dsimp only at agree
+  unfold RootAgreement at agree
+  rw [formal] at agree
+  obtain ⟨c, ty, parts⟩ := Iterations.formalParts_of laws agree
+  cases Option.some.inj (parts.capture.symm.trans cap)
+  exact ⟨p, ty, parts⟩
+
+/-- The current whole observation types a present ordinary capture
+even if its entry snapshot has changed and its holder was reassigned. -/
+theorem observed_reference_content (laws : StateLaws σ) (cover : CoversUnder σ st a v)
+    (formal : st.formal? r = some d) (root : st.rootVer r = some ver)
+    (whole : [] ∈ d.regions σ (frozenIndex st a.entry (evalAll σ v st) d) false)
+    (cap : contentIn (evalAll σ v st) d.capture = some (.ref z ks))
+    (present : (ownedAt a.store z).isSome = true) : ReferentContent st v r := by
+  obtain ⟨_, ty, F⟩ := current_parts laws cover formal root cap
+  have plain : d.mode.isSome = false := (Writes.capture_mode F.held).symm
+  obtain ⟨w, found⟩ := Option.isSome_iff_exists.mp present
+  have same := Returns.whole_observed F plain whole
+  have typed := (region_agrees whole F.agree F.typed).2
+  rw [plain, captureContents, found, observe_nil] at typed
+  refine ⟨ver, ty, w, root, F.verTy, same.trans found, ?_⟩
+  rw [Iterations.projection_mode formal, plain]
+  change ∀ x, some w = some x → σ.typed x ty = true
+  intro x eq
+  cases eq
+  exact typed_of_typedHeld (typed _ List.mem_cons_self)
+
+/-- The empty observation on a projection compares original ordinals.
+The selected subrange may start elsewhere or have no elements. -/
+theorem observed_original_slot (laws : StateLaws σ) (cover : CoversUnder σ st a v)
+    (formal : st.formal? r = some d) (root : st.rootVer r = some ver)
+    (whole : [] ∈ d.regions σ (frozenIndex st a.entry (evalAll σ v st) d) false)
+    {base : RunBase} {es : List Place} {j : Nat} {w : Owned}
+    (cap : contentIn (evalAll σ v st) d.capture = some (.range base es ks))
+    (slot : es[j]? = some z) (value : contentValue (evalAll σ v st) ver = some w) :
+    w.at? [j] = ownedAt a.store z := by
+  obtain ⟨_, ty, F⟩ := current_parts laws cover formal root cap
+  obtain ⟨x, got, count⟩ := F.count base es ks rfl
+  have sameValue := Option.some.inj (got.symm.trans value)
+  subst w
+  have held := F.held
+  simp only [captureTyped, Bool.and_eq_true, Option.any_eq_true] at held
+  obtain ⟨⟨⟨⟨mode, _⟩, _⟩, _⟩, el, elem, _⟩ := held
+  have same := (region_agrees whole F.agree F.typed).1
+  rw [mode, captureContents, value, observe_elements _ _ _ _ _ elem,
+    observe_elements _ _ _ _ _ elem, projectRange_count, count] at same
+  have part := List.map_inj_left.mp same j (List.mem_range.mpr (List.getElem?_eq_some_iff.mp slot).1)
+  have eq := congrArg ObservedPart.value part.symm
+  change x.at? [j] = (projectRange a.store es).at? [j] at eq
+  rw [eq, projectRange_get, slot, Option.bind_some]
+
+end Observed
 
 /-- Partition by root, keeping the original selection and the same
 future act and slot on both sides. -/
