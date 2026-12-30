@@ -233,18 +233,26 @@ theorem passed_part (h : DescribePremises w permits src env start received) (cov
     (state : R.stateAt src (SPt.of g.point) = some st)
     (stores : ArgumentStoresAgree a1.store store events (.call entry passed dests resume))
     (ends : CalleeEnds R src prior s g.act earlier k rs atEnd)
-    (kept : StrandLocal.SameOn (KeptRoot s under.holding k.act) atEnd.store
-      (a2.store.emptied ((Control.call entry passed dests resume).vacated store)))
+    {ws : List (String × Place)} (changed : Changed (Listed ws) a1.store a2.store)
+    (taken : ∀ z ∈ ws, a2.store.get? z.2 = atEnd.store.get? z.2)
+    (edits : CallProof.KeptOutside (KeptRoot s under.holding k.act) D
+      (a1.store.emptied ((Control.call entry passed dests resume).vacated store)) atEnd.store)
+    (listed : ∀ d, D d → ∃ z ∈ ws, z.2.covers d = true)
     {x : String} {region : RowRegion} (writes : (x, region) ∈ (R.setting src).rowWrites info.callee)
     {ty rty : (R.setting src).Ty} (param : (x, ty) ∈ info.ctx.params) (referent : (R.setting src).referent ty = some rty)
     {v : Held} (given : (x, v) ∈ passed)
     (roots : ∀ p ∈ heldPlaces v, KeptRoot s under.holding k.act p.root ∧
       ∀ d ∈ dests, store.get? d = none → d.overlaps p = false) :
     ReferentThere (R.setting src) a1.store rty v ∧ ∀ y ∈ v.typedPlaces rty, Part a1.store a2.store y := by
-  exact part_of_fit (under := under) (k := k) (s := s) (a1 := a1) (a2 := a2) h.static stores kept
+  refine part_of_agreement (atEnd := atEnd) (a1 := a1) (a2 := a2) h.static stores ?_
     (written_passed h (acceptedCodeFormed R src h.accepts h.reads) free so.execution
       (ClauseReads.direct_before (h.lands free so.execution) covered so) row into state ends writes param referent given)
-    roots
+    fun p hp => (roots p hp).2
+  intro p hp
+  refine selected_agreement changed taken edits listed (roots p hp).1 fun d hd => ?_
+  change d ∈ dests.filter (fun x => (store.get? x).isNone) at hd
+  obtain ⟨dest, empty⟩ := List.mem_filter.mp hd
+  exact (roots p hp).2 d dest (Option.isNone_iff_eq_none.mp empty)
 
 /-- The acts that evaluate a call's arguments are formed in the state they start from. -/
 theorem arguments_formed (h : DescribePremises w permits src env start received)
@@ -259,9 +267,9 @@ theorem arguments_formed (h : DescribePremises w permits src env start received)
   simp only [Into.formedIn, state, Option.map_some, Option.getD_some, Bool.and_eq_true] at formed
   exact formed.1.1
 
-/-- After a body call the state observes values of their types in the store restored for
-the caller. -/
-theorem restored_typed (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+/-- Any candidate for this body return holds typed observations. Only the
+physical comparison is required, so typing can complete the place check. -/
+theorem taken_typed (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (frames : FramesAgree) (reach : ParametersReachStorage) (led : CallLed R src env start made earlier)
@@ -269,20 +277,24 @@ theorem restored_typed (h : DescribePremises w permits src env start received) (
     (at_ : ArgumentsAt R src made earlier s g q before info after st inputs a1 args)
     (stores : ArgumentStoresAgree a1.store store events (.call entry passed dests resume))
     (gives : ArgumentsPassed R src st before info (R.reading src made earlier s g) inputs store entry passed a1 args)
-    (ends : CalleeEnds R src prior s g.act earlier k rs atEnd) (running : atEnd.strand? s = some under)
+    (ends : CalleeEnds R src prior s g.act earlier k rs atEnd)
     (roots : ∀ x v, (x, v) ∈ passed → ∀ p ∈ heldPlaces v, KeptRoot s under.holding k.act p.root ∧
       ∀ d ∈ dests, store.get? d = none → d.overlaps p = false)
     (well : (st.applyAll before).WellFormed = true)
-    (restored : Restored R src (m :: prior) s made earlier g store events (.call entry passed dests resume)
-      k.act D (st.applyAll before) info passed args a1 a2 atEnd)
     {v : SValuation} (hv : args v) (cov : CoversUnder (R.setting src) (st.applyAll before) a1 v)
+    {params : List (RootEntry (R.setting src).toRelSetting)}
+    (taken : TakenAfter R src (m :: prior) s made earlier g store events (.call entry passed dests resume)
+      (callPlaces (R.setting src) (st.applyAll before) info v a1.store) a1 a2 params atEnd)
+    (edits : CallProof.KeptOutside (KeptRoot s under.holding k.act) D
+      (a1.store.emptied ((Control.call entry passed dests resume).vacated store)) atEnd.store)
+    (listed : ListedAt D (st.applyAll before) info a1 v)
     (values : ReturnArgs (R.setting src) (st.applyAll before) info v (parameters k.act info passed))
     (one : ∀ x ∈ callWrites (R.setting src) info (st.applyAll before).canon, ∃ t,
       chosenTargets (st.applyAll before) v x = [t])
     (separate : let ws := callPlaces (R.setting src) (st.applyAll before) info v a1.store
       ∀ x ∈ ws, ∀ y ∈ ws, y.2.covers x.2 = true → y.1 = x.1)
     (apart : ∀ z ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store,
-      PlaceApart (st.applyAll before) a2 z.1 z.2 (atCall := true))
+      PhysicalApart (st.applyAll before) a2 z.1 z.2)
     (lookups : lookupsKept (st.applyAll before) a1 a2
       (callPlaces (R.setting src) (st.applyAll before) info v a1.store) = true) :
     StoreTyped (R.setting src) (st.applyAll before) a2 := by
@@ -290,8 +302,7 @@ theorem restored_typed (h : DescribePremises w permits src env start received) (
   have laws := h.laws
   have formed := (CallWriteApart.call_formed h.accepts h.reads at_.into at_.state).1
   have rooted := CallWriteApart.formed_roots formed
-  have taken := restored.taken v hv cov
-  have kept := restored.kept under running
+  have changed := changed_at_return taken.outside taken.around
   have once : OneEach (st.applyAll before) := by
     have state : stateAt (R.symbolic src) (R.derives src) (SPt.of g.point) = some st := at_.state
     have wf := Formed.accepted_wellFormed R src h.accepts h.reads laws _ _ state
@@ -320,8 +331,9 @@ theorem restored_typed (h : DescribePremises w permits src env start received) (
     have param : (e.name, e.ty) ∈ info.ctx.params := by
       rw [← values.1]
       exact List.mem_map.2 ⟨e, he, rfl⟩
-    obtain ⟨there, parts⟩ := passed_part h covered free so row at_.into at_.state stores ends kept writes param refers mem
-      (roots e.name e.held mem)
+    obtain ⟨there, parts⟩ := passed_part (under := under) (a1 := a1) (a2 := a2) h covered free so
+      row at_.into at_.state stores ends
+      changed taken.taken edits listed writes param refers mem (roots e.name e.held mem)
     have held' : contentIn (evalAll (R.setting src) v (st.applyAll before)) ((st.applyAll before).canon ref) = some e.held := by
       rw [← eq]
       exact held
@@ -352,9 +364,8 @@ theorem restored_typed (h : DescribePremises w permits src env start received) (
       obtain ⟨_, _, physical⟩ := Extend.mapM_mem _ mapped z among
       exact FollowsProof.physical_held physical
   obtain ⟨_, on, _, _, _, _, _, _, _, _, K⟩ := facts_at_call h frames reach covered free so row at_
-  have changed := changed_at_return taken.outside taken.around
-  refine store_typed laws cov well once rooted restored.same changed (quiet_shape changed) separate lookups
-    (fun z hz => PhysicalApart.of_place (apart z hz)) (fun z hz => ?_) fun z hz d c ty hd cap hty => ?_
+  refine store_typed laws cov well once rooted taken.same changed (quiet_shape changed) separate lookups
+    apart (fun z hz => ?_) fun z hz d c ty hd cap hty => ?_
   · obtain ⟨c, rty, ⟨p, hp, over⟩, there, parts, leads, _⟩ := source z hz
     obtain ⟨el, mem⟩ := (named_typed there).1 p hp
     exact ⟨(p, el), over, parts _ mem, leads _ mem⟩
