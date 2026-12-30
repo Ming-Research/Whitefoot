@@ -1,4 +1,4 @@
-import Whitefoot.StateProof.CallReads
+import Whitefoot.StateProof.CallReadInputs
 import Whitefoot.StateProof.Extend.Acts
 
 /-!

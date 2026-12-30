@@ -1,6 +1,6 @@
 import Whitefoot.CoverCheck
 import Whitefoot.StateProof.Call
-import Whitefoot.StateProof.CallReads
+import Whitefoot.StateProof.CallReadInputs
 import Whitefoot.StateProof.Fits
 
 /-!
@@ -23,7 +23,7 @@ fails this file's build.
 
 The file reads the lemmas of `StateProof/Basics.lean`,
 `StateProof/Growing.lean`, `StateProof/Call.lean`,
-`StateProof/Selections.lean` and `StateProof/CallReads.lean`.
+`StateProof/Selections.lean` and `StateProof/CallReadInputs.lean`.
 `research/investigations/spec-redesign/LEAN-L8.md`,
 "The pieces of the proofs", says what the piece may take.
 -/
