@@ -566,6 +566,71 @@ theorem compared_of_check (run : RunTo code taking.unordered schedule p)
 
 end
 
+/-- At entry to put, compare the Chapter 9 reading in the member's
+activation with the source reading at the home of the saved argument.
+The selected element must be the one actually handed to put. -/
+def entryGap (m : Machine SourcePt) (g : Frame SourcePt) (i : Nat) (slot : Place) : Bool :=
+  let home := homeIn g.point.inside g.act (entryName "a")
+  (rootSel m.store g.act (.refParam "a")).isNone &&
+    (concretize siteCells (fun _ => i) m.store home (element "a")).any fun
+      | .one q => q == slot
+      | _ => false
+
+section
+attribute [local instance] PointReading.own
+
+/-- No choice of the captured index can repair a missing entry root.
+The failure precedes any step of the assignment sibling. -/
+theorem entryGap_not_standing {K : Type} {r : Realization String SourcePt}
+    {m u : Machine SourcePt} {g : Frame SourcePt} {i n : Nat} {slot : Place}
+    {callee : Boundary String K} {args : List CallArg} {act : ActId} {path : CodePath}
+    (gap : entryGap m g i slot = true)
+    (arg : callee.argument args "s" = some (.ref [path]))
+    (resolved : (r.states "work" n).resolve path = some (.path (element "a"))) :
+    ¬ PassedPathsStand r m g "work" n callee args u act := by
+  have missing : rootSel m.store g.act (.refParam "a") = none :=
+    Option.isNone_iff_eq_none.mp (Bool.and_eq_true_iff.mp gap).1
+  rintro ⟨⟨ch, passed, _⟩, _⟩
+  obtain ⟨mem, _, selected, sel, _⟩ := passed "s" [path] arg
+  rw [List.mem_singleton.mp mem, Realization.selectedAt, OverlapAt.selected, resolved] at sel
+  change concretize (r.states "work" n).tc (r.val m g) m.store g.act (element "a") = some selected at sel
+  unfold concretize at sel
+  rw [show (element "a").root = .refParam "a" from rfl, missing] at sel
+  cases sel
+
+/-- In particular, the execution premise of the mixed theorem fails
+at this call even if the rest of the execution is race-free. -/
+theorem entryGap_not_rows {K : Type} [TypeSys String] [ContractReads K]
+    {prog : Prog String K} {r : Realization String SourcePt} {p j i n : Nat}
+    {s : StrandId} {st : Strand SourcePt} {g : Frame SourcePt} {slot : Place}
+    {f : Fn String K} {b : BodyView String} {site : CallSite} {callee : Boundary String K}
+    {act : ActId} {path : CodePath} (lt : j < p)
+    (start : BeginsAt code taking.unordered (schedule j) s st g (schedule (j + 1)) act)
+    (node : AtNode prog r g.point "work" n f b)
+    (call : (b.node n).callSite? = some site) (target : boundaryOf prog site.callee = some callee)
+    (gap : entryGap (schedule j) g i slot = true)
+    (arg : callee.argument site.args "s" = some (.ref [path]))
+    (resolved : (r.states "work" n).resolve path = some (.path (element "a"))) :
+    ¬ RowPremises prog code r taking.unordered schedule p := by
+  intro R
+  exact entryGap_not_standing gap arg resolved (R.passed _ _ _ _ _ _ _ _ _ _ _ _ start
+    (R.run.reaches lt (Nat.le_refl _)) node call target)
+
+#print axioms entryGap_not_rows
+#print axioms entryGap_not_standing
+
+end
+
+def entryOf (steps : List Turn) (y : StrandId) (act : ActId) (i : Nat) (slot : Place) : Bool := Id.run do
+  let some beginCall := steps.find? (fun t => t.who == y && !waiting t.pre y && waiting t.post y)
+    | return false
+  let some caller := beginCall.pre.strand? y | return false
+  let some g := caller.frames.head? | return false
+  let some st := beginCall.post.strand? y | return false
+  let some f := st.frames.head? | return false
+  let some (.one actual) := rootSel beginCall.post.store f.act (.refParam "s") | return false
+  return f.act == act && actual == slot && g.point.fn == "work" && entryGap beginCall.pre g i slot
+
 def pendingAt (steps : List Turn) (t : Turn) : Bool := Id.run do
   let m := t.pre
   let some (y, k) := m.members.find? (fun (y, k) =>
@@ -589,6 +654,7 @@ def pendingAt (steps : List Turn) (t : Turn) : Bool := Id.run do
   let paired := pairOK launch.post y t.who i
   return parent.taken && k.taken && l.taken && k.index != l.index &&
     (code.code.launchView loop.point).permits code.code.judges && view.permits code.code.judges &&
+    entryOf steps y f.act i slot &&
     slot.root == .binding ([], 0) (binderName "a" [0]) && waiting t.post y &&
     ((rootSel t.post.store f.act (.refParam "s")).any fun
       | .one q => q == slot
