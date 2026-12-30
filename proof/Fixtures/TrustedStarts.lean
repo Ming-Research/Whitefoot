@@ -1,4 +1,4 @@
-import Whitefoot.Prelude.ReaderCode
+import Whitefoot.Prelude.InstanceApplications
 import Whitefoot.ReadBodies.Body
 import Fixtures.CalleeNames
 import Fixtures.SuppliedCallConditions
@@ -429,6 +429,36 @@ private def inspectClose (direct : Bool) : Bool := Id.run do
 
 #guard inspectClose false
 #guard inspectClose true
+
+/-- A different type or length at the same index must not steal a
+resolved call. The unrelated definitions still link on their own. -/
+private def chosenArray : Bool := Id.run do
+  let entry : Modules.Inst := { fn := .decl bundleModule "main" }
+  let key := fun (ty : Ty) n =>
+    ({ fn := .prel "array_filled", tys := [ty.toTyRef 0, [.const n]] } : Modules.Inst)
+  let inv := Inventory.of []
+  let wanted := key Ty.u64 1
+  let some app := Prelude.Application.ofKey inv entry wanted | return false
+  let some defs := sourceDefinitions inv {} [app] | return false
+  let prm := linkedParams (CallForms.params []) (executionCells inv {}) [app] (defs.map (·.fn))
+    [(("main", 7), .supplied 0)]
+  let R := SafetyControls.reader ⟨{ aliases := [], fns := [] }, prm⟩
+  let build := fun keys => R.executionOf SafetyControls.program inv entry keys {}
+  let some a := build [wanted] | return false
+  let some b := build [key Ty.u8 1] | return false
+  let some c := build [key Ty.u64 2] | return false
+  let some target := a.sites.base.params.target "main" 7 | return false
+  let .supplied q := target.kind | return false
+  let act : ActId := ([], 1)
+  let x := Owned.int 64 false 7
+  let store : Store := { roots := [(.binding act "value", .owned x)], acts := [act] }
+  let .ok _ _ (.ret [v]) := execRow {} (Code.rowAt a q act) store [] | return false
+  return q == suppliedPt 0 && target.name == ReadRecords.unitName entry wanted &&
+    v == Owned.fullArray [x] && (a.sites.base.params.target "main" 8).isNone &&
+    (b.sites.base.params.target "main" 7).isNone && (c.sites.base.params.target "main" 7).isNone &&
+    (build [wanted, wanted]).isNone && (build []).isSome
+
+#guard chosenArray
 
 /-- Execute the reader's own sites and resolved targets. Compare the
 bare reader above and the independently linked CallPoint run. -/
