@@ -711,6 +711,7 @@ import Whitefoot.DescribeProof.MemberRunPhysical
 import Whitefoot.DescribeProof.MemberRunPassed
 import Whitefoot.DescribeProof.MemberRunLower
 import Whitefoot.DescribeProof.MemberRunOrder
+import Whitefoot.DescribeProof.MemberRunContext
 import Whitefoot.DescribeProof.MemberRunEntry
 import Whitefoot.DescribeProof.MemberRunBinding
 import Whitefoot.DescribeProof.MemberInputNames

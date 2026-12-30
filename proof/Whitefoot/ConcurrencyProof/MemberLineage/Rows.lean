@@ -108,8 +108,10 @@ def Controls (c : C) (env : Env) (last : Machine P) : Prop :=
     Yields n (applyControl env u (running st) f fs ctl accs eff) →
       Advance c env last m n st.id
 
-theorem Turn.row (d : Turn c env last m n st) (localRows : RowsStayLocalIn c env last)
-    (sites : SitesFaithfulIn c J V den env last) (permitted : PermittedChoice J V env)
+theorem Turn.rowWithWait (d : Turn c env last m n st) (localRows : RowsStayLocalIn c env last)
+    (waits : ∀ f fs, st.frames = f :: fs → ∀ store evs ctl,
+      execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl →
+      ctl.waits = true → st.member = false)
     (controls : Controls c env last) (mode : st.mode = .run) (pending : st.pending = [])
     (run : Yields n (rowStep c env m { st with steps := st.steps + 1 })) :
     Advance c env last m n st.id := by
@@ -132,9 +134,18 @@ theorem Turn.row (d : Turn c env last m n st) (localRows : RowsStayLocalIn c env
     obtain ⟨ops, q⟩ := rowQuiet (N := Any) d.state.roots act safe row src
     rw [← origin] at q
     refine controls m n _ st f fs control _ _
-      ⟨d, frames, pending, q, ops, d.contextOfWait sites permitted mode pending frames row, ?_⟩ run
+      ⟨d, frames, pending, q, ops, waits f fs frames store evs control row, ?_⟩ run
     intro entries cells next eq take
     subst control
     exact ⟨store, d.before, d.get, mode, pending, ⟨fs, frames⟩, ⟨evs, row⟩, take, d.rowRun mode, d.after⟩
+
+theorem Turn.row (d : Turn c env last m n st) (localRows : RowsStayLocalIn c env last)
+    (sites : SitesFaithfulIn c J V den env last) (permitted : PermittedChoice J V env)
+    (controls : Controls c env last) (mode : st.mode = .run) (pending : st.pending = [])
+    (run : Yields n (rowStep c env m { st with steps := st.steps + 1 })) :
+    Advance c env last m n st.id := by
+  exact d.rowWithWait localRows
+    (fun _ _ frames _ _ _ row => d.contextOfWait sites permitted mode pending frames row)
+    controls mode pending run
 
 end Kernel.Lineage
