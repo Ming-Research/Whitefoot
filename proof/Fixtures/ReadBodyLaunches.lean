@@ -1,3 +1,4 @@
+import Whitefoot.EventReads
 import Whitefoot.State
 import Whitefoot.TypingStatements
 import Fixtures.ReadBodyRows
@@ -20,6 +21,22 @@ open Kernel.Modules.Fixtures.Forms (headText)
 open OwnFixture (expectEq expectNone)
 
 local instance launchTyDecEq : DecidableEq Ty := Ty.decEq
+
+/-- The reference-kind table alone cannot type a preparation read.
+This is a store-level control, with no reachability claim. -/
+example (c : Ctx Ty) (runs : String → Option Bool) (s : Store) (act : ActId)
+    (x : String) (v : Owned) (found : s.root? (.binding act x) = some (.owned v))
+    (decl : bindingKind c.body runs x = some .ref) :
+    RefKinded c.tc c.body runs s act x ∧
+      ¬ Kind.admitsAt c.tc (accessKind c runs ⟨.read, [bindingLoc x], false, none, none⟩) (.owned v) := by
+  constructor
+  · intro κ h sel _ _ got selected
+    obtain rfl := Option.some.inj (got.symm.trans found)
+    cases selected
+  · change ¬ Kind.admitsAt c.tc (bindingKind c.body runs x) (.owned v)
+    rw [decl]
+    exact id
+
 
 /-- The machines of one schedule: at each step the next that `pick` takes. -/
 def schedule (c : SiteCode) (env : Env) (pick : Nat → Nat → Nat) :
