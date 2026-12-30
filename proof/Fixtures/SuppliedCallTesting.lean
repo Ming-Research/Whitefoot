@@ -116,27 +116,61 @@ private def twoSlots : Prog :=
 
 #eval report "last filled slot" [twoSlots]
 
-/-- A successful row equation cannot be applied to every handed node.
-With no pre-call contents even the sole target cannot supply its operand.
-The result then depends on the valuation. This is not a machine arrival. -/
+/-- Supply physical slots independently of View.slots so the oracle
+does not use the rotation being checked. -/
+private def physical (n c h : Nat) (slots : List (Option Owned)) : Owned :=
+  .agg false 0 (.full (u64V n) (.full (u64V c) (.full (u64V h)
+    (.full (.agg false 0 (Parts.ofList slots)) .nil))))
+
+private def seven : Owned := .int 8 false 7
+private def nine : Owned := .int 8 false 9
+
+#guard (WindowLayout.machine false).view (physical 0 0 0 []) = some ⟨[], 0, 0⟩
+#guard (WindowLayout.machine true).view (physical 2 3 2 [some nine, none, some seven]) =
+  some ⟨[seven, nine], 3, 2⟩
+-- Same descriptors and count, but the hole is inside the logical window.
+#guard ((WindowLayout.machine true).view (physical 2 3 2 [none, some nine, some seven])).isNone
+-- All logical elements are present, with an extra occupied physical slot.
+#guard ((WindowLayout.machine true).view (physical 2 3 2 [some nine, some nine, some seven])).isNone
+
+/-- A missing capture alone prevents reading the operand. The independent
+valuation fallback is a property of nodeContent, not a machine arrival. -/
+private theorem uncaptured (σ : StateSetting) (target : TableTarget) (ty : σ.Ty)
+    (v : SValuation) (memo : List (String × Option Held)) (types : String → Option σ.Ty)
+    (missing : contentIn memo target.src.ref = none) :
+    let call : TableCall := ⟨"take_back", "take_back", [.ref [target]]⟩
+    nodeContent σ v memo types ⟨"taken", .val (.handed call), ty⟩ = v.own "taken" := by
+  intro call
+  have absent : target.place v memo = none := by
+    simp [TableTarget.place, missing]
+  have operand : target.operand σ v memo types = none := by
+    unfold TableTarget.operand
+    rw [absent]
+    rfl
+  have noRow : call.gives σ v memo types = none := by
+    have noRef : TableOperand.operand σ v memo types (.ref [target]) = none := by
+      simp [TableOperand.operand, List.findSome?, operand]
+    unfold TableCall.gives
+    simp [call, List.mapM_cons, noRef]
+  simp only [nodeContent, noRow] <;> rfl
+
 example (σ : StateSetting) (target : TableTarget) (ty : σ.Ty) (result : Owned) :
     let call : TableCall := ⟨"take_back", "take_back", [.ref [target]]⟩
     let v : SValuation := ⟨fun _ => none, fun _ => some (.owned result), fun _ => none, fun _ => none⟩
     nodeContent σ v [] (fun _ => none) ⟨"taken", .val (.handed call), ty⟩ = some (.owned result) := by
   intro call v
-  have missing : target.place v [] = none := by
-    unfold TableTarget.place
-    split <;> rfl
-  have operand : target.operand σ v [] (fun _ => none) = none := by
-    unfold TableTarget.operand
-    rw [missing]
-    rfl
-  have noRow : call.gives σ v [] (fun _ => none) = none := by
-    have absent : TableOperand.operand σ v [] (fun _ => none) (.ref [target]) = none := by
-      simp [TableOperand.operand, List.findSome?, operand]
-    unfold TableCall.gives
-    simp [call, List.mapM_cons, absent]
-  simp only [nodeContent, noRow] <;> rfl
+  exact uncaptured σ target ty v [] (fun _ => none) rfl
+
+example (σ : StateSetting) (ty : σ.Ty) (types : String → Option σ.Ty) (v : SValuation) :
+    let target : TableTarget :=
+      { target := { cond := [], root := "w", ver := "before", path := [] }
+        src := { root := "w", ref := "capture", projection := none }, before := "before" }
+    let call : TableCall := ⟨"take_back", "take_back", [.ref [target]]⟩
+    let memo := [("before", some (Held.owned (physical 1 1 0 [some seven]))), ("value", some (.owned seven))]
+    target.target.selected v memo = true ∧
+      nodeContent σ v memo types ⟨"taken", .val (.handed call), ty⟩ = v.own "taken" := by
+  intro target call memo
+  exact ⟨rfl, uncaptured σ target ty v memo types (by decide +kernel)⟩
 
 /-- Compare the actual result with a placement operand, independently of
 the obligations the derivation can prove about their values [STATE-3]. -/
