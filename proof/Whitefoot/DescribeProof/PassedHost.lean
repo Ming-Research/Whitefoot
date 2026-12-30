@@ -1,3 +1,4 @@
+import Whitefoot.RowActsStatements.HostReferences
 import Whitefoot.DescribeProof.PassedBase
 import Whitefoot.OwnProofs.EntryKeySets
 import Whitefoot.OwnProofs.HostPlaces
@@ -19,6 +20,37 @@ namespace Kernel.DescribeProof
 open CallAccess (callActuals)
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
+
+/-- The full argument index counts the owned operand of an update. -/
+def HostReferencesAt {σ : RelSetting} (params : List (RootEntry σ)) (hs : List Held) : Prop :=
+  ∀ (i : Nat) u, (params.map (·.held))[i]? = some u → u.targets.isSome = true → hs[i]? = some u
+
+theorem HostReferencesAt.mem {σ : RelSetting} {params : List (RootEntry σ)} {hs : List Held}
+    (order : HostReferencesAt params hs) : HostReferencesIn params hs := by
+  intro e he ref
+  obtain ⟨i, at_⟩ := List.getElem?_of_mem he
+  exact List.mem_of_getElem? (order i e.held (by rw [List.getElem?_map, at_, Option.map_some]) ref)
+
+/-- Resolve the operand at the same index as its checked parameter.
+Only the event's explicit actuals omit an update's leading value. -/
+theorem host_reference_at {σ : RelSetting} {params : List (RootEntry σ)}
+    (d : RowDone C P Ty) {dest : Place} {writes : List Place} (call : HostPlaces.HostCall d dest writes)
+    {fn : HostFn} {args : List Owned} {waits : Bool} {next : P}
+    (ctl : d.ctl = .host fn args waits dest writes next)
+    (order : ∀ last hs, d.node.evs.getLast? = some last →
+      hostPassed d.context (d.R.val d.m d.f) d.store d.f.act last args = some hs → HostReferencesAt params hs)
+    {k : Nat} {x : String} {t : Ty} {u : Held}
+    (param : call.cb.params[k]? = some (x, t, .ref))
+    (at_ : (params.map (·.held))[k]? = some u) (ref : u.targets.isSome = true) :
+    ∃ i p, k = i + callOffset call.e ∧ (callActuals call.e)[i]? = some (.ref p) ∧
+      TypedArgument d.context t p ∧ SelectedArgument d.context (d.R.val d.m d.f) d.store d.f.act
+        (stateBeforeLast d.context d.input d.node.evs) p u ∧
+      (u.base.isNone || (d.context.tc.rangeElem? t).isSome) = true := by
+  have held := order call.e call.hs call.last (call.passed fn args waits next ctl) k u at_ ref
+  have value : (((call.hs.map fun h => (("" : String), h)).take call.cb.params.length).map Prod.snd)[k]? = some u := by
+    rw [List.take_of_length_le (by rw [List.length_map, call.length]; exact Nat.le_refl _), List.map_map]
+    exact (congrArg (·[k]?) (List.map_id call.hs)).trans held
+  exact call.check.atIndex param value fun _ => ref
 
 /-- An empty binding spares the reference. If the row emptied a field
 or slot for an update, that destination also lies off its targets. -/

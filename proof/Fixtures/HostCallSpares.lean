@@ -140,4 +140,27 @@ example {σ : RelSetting} (ty : σ.Ty) (table entry a b : Place) (different : a 
   have mem := h _ List.mem_cons_self rfl
   simp [different] at mem
 
+-- The two read-only parameters have the same type. Swapping them
+-- preserves membership even with the owned update operand in front.
+open Kernel.DescribeProof in
+example {σ : RelSetting} (ty : σ.Ty) (a b : Place) (old : Owned) (different : a ≠ b) :
+    let ps : List (RootEntry σ) :=
+      [⟨"old", a.root, .owned old, ty⟩, ⟨"left", a.root, .ref a [], ty⟩, ⟨"right", b.root, .ref b [], ty⟩]
+    let swapped := [Held.owned old, .ref b [], .ref a []]
+    HostReferencesAt ps [.owned old, .ref a [], .ref b []] ∧
+      HostReferencesIn ps swapped ∧ ¬ HostReferencesAt ps swapped := by
+  intro ps swapped
+  refine ⟨?_, ?_, fun order => ?_⟩
+  · intro i u found _
+    exact found
+  · intro e he ref
+    simp only [ps, List.mem_cons, List.not_mem_nil, or_false] at he
+    rcases he with rfl | rfl | rfl
+    · cases ref
+    · exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)
+    · exact List.mem_cons_of_mem _ List.mem_cons_self
+  · have bad := order 1 (.ref a []) rfl rfl
+    have eq : Held.ref b [] = Held.ref a [] := Option.some.inj bad
+    exact different (Held.ref.inj eq).1.symm
+
 end HostCallSpares
