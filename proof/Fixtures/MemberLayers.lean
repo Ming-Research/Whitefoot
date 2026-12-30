@@ -83,3 +83,30 @@ example (missing : (views g.point).permits J = false) (_kept : (views f.point).p
   contradiction
 
 end Probe.MemberLayers
+
+namespace Probe.MemberLayers
+open Kernel Kernel.CallProof Kernel.MemberEntry
+
+/-- Start before any enclosing member edits the table. The selected
+iteration retains the counted descriptor but has no sequential edge. -/
+example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st : Strand SourcePt} {g : Frame SourcePt} {es : Launch.Entries SourcePt}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+    (L : MemberLaunch code env ms p j st g es cs q y k)
+    {site : SourceSite} (atSite : code.code.siteAt g.point = some site)
+    (loop : site.form ≠ .run) {fn : SourceFn}
+    (found : code.code.base.source.fn? site.fn = some fn)
+    {e : SPt} {acts : List (Act (siteStateSetting code.code.base.source))} {h : HeaderInfo}
+    (header : (siteSym code.code.base.params code.code.base.source fn).table.lookup
+      {fn := fn.name, pos := site.first, tag := "header"} = some (.header e acts h)) :
+    let pt : SPt := {fn := fn.name, pos := site.first, tag := "header"}
+    let read := soloCode code.code.base.params code.code.base.source fn
+    (∃ before, (read site.outer).table.lookup pt = some (.header e acts before) ∧
+      before.counted = h.counted ∧ before.invariants.Sublist h.invariants) ∧
+    (read (site.outer ++ [.iteration site.first])).table.lookup pt =
+      some (.header e acts {h with writes := [], summaries := [], invariants := []}) ∧
+    (read (site.outer ++ [.iteration site.first])).nexts.lookup pt = none := by
+  obtain ⟨_, _, _, result⟩ := launchedHeader L atSite loop found header
+  exact result
+
+end Probe.MemberLayers
