@@ -69,9 +69,12 @@ private def withSources (L : Lowered) (offsets : Sources) : Lowered :=
   { L with prog := L.prog.modify 0 fun b => { b with offsets } }
 
 private def compareAt (evs : List (Ev T)) (args : String) (dest : Option String := none)
-    (update : Bool := false) (offsets : Sources := #[]) : Option Report := do
+    (update : Bool := false) (offsets : Sources := #[])
+    (values : List (Sym × Nat) := []) (bounds : List (Query T) := []) : Option Report := do
   let L := withSources (setup evs update) offsets
+  let L := if bounds.isEmpty then L else { L with facts := bounds.map fun q => (0, q) }
   let x ← (sitesOf L).find? (·.frame.point == (0, 4))
+  let x := { x with val := fun i => ((values.find? (·.1 == i)).map (·.2)).getD (x.val i) }
   let row ← sourceRow x args dest update
   let cs := x.cutsOf row
   let accesses := cs.filterMap fun (rest, _, _) =>
@@ -129,8 +132,10 @@ private def nested : Sources := fromRef.push (some (at_ "a" [.index slotsTy 0], 
 #eval expectEq "each selector reads its own operand, once"
   [compareAt [bind (element 0)] "a: p^[r^]" (some "x") false fromRef,
    compareAt [bind (element 1)] "a: p^[a[r^]]" (some "x") false nested,
-   compareAt [.formRange "slice" (via "p") 0 1] "a: &p^[r^..a[0_u64]]" (some "slice") false
-     #[some (via "r", .bare), some (at_ "a" [.index slotsTy 0], .bare)],
+   -- The literal and r^ both give zero, but only the latter reads a reference.
+   compareAt [.formRange "slice" (via "p") 0 2] "a: &p^[r^..a[0_u64]]" (some "slice") false
+     #[some (via "r", .bare), none, some (at_ "a" [.index slotsTy 1], .bare)]
+     [(1, 0), (2, 1)] [.le 0 2, .leLen 2 (via "p"), .leLen 2 (B "a")],
    compareAt [through, bind (element 0)] "a: p^[r^]" (some "x") false fromRef]
   [some ([], ["p", "r", field, slot 0, "write x"], none, none),
    some ([], ["p", "r", field, slot 0, slot 1, "write x"], none, none),
@@ -145,7 +150,30 @@ private def nested : Sources := fromRef.push (some (at_ "a" [.index slotsTy 0], 
   ([false, true].flatMap fun update =>
     let op := if update then "take " else "move "
     [some ([], [op ++ "j", "r", field, slot 0], none, none),
-     some (["REF-2 at node 4"], [op ++ "s", "r", field], none, some OwnStuck.noRead)])
+     some (["REF-2 at node 4"], [op ++ "s", "r", field], some 2, some OwnStuck.noRead)])
+
+/-- Realization also checks availability. On the rejected rows above it
+fails at the missing field. Compare order independently through that cut,
+including the location attempted by the machine and the update mark. -/
+private def stoppedOrder (update : Bool) : Option Bool := do
+  let e := if update then Ev.update (B "s") 1 [offsetRead] []
+    else .call 1 [.own (mv (B "s")), offsetRead] [] [] false
+  let L := withSources (setup [e] update) fromRef
+  let x ← (sitesOf L).find? (·.frame.point == (0, 4))
+  let row ← sourceRow x (if update then "s" else "a: move s, b: a[r^]") none update
+  let cuts := x.cutsOf row
+  let reads := nodeAccesses (keyWidths x.val) x.ctx x.input x.node.evs
+  let paths := [B "s", B "r", at_ "s" [.field 0]]
+  return cuts.length == paths.length && cuts.zipIdx.all fun (cut, i) =>
+    match cut.1.attempt x.strand.reach, reads[i]?, paths[i]? with
+    | .access a _, some sa, some p =>
+      a.kind == sa.kind && a.updateTarget == sa.updateTarget && sa.locs == [.path p] &&
+        label a == (if i == 0 then (if update then "take s" else "move s")
+          else if i == 1 then "r" else field)
+    | _, _, _ => false
+
+#eval expectEq "the stopped prefix includes the attempted field read"
+  ([false, true].map stoppedOrder) [some true, some true]
 
 /-! A guard is tested in the state bound at the begin, separately from the row. -/
 
@@ -215,7 +243,8 @@ private def described (e : Ev T) (sp : Spell := .bare) (take : Bool := false) : 
 /-- A launch must supply r even when the only use of r in the member
 is inside the inner index. A substituted write is not another use. -/
 private def memberHolders (e : Ev T) : List String :=
-  let b : Body T := { locals := [("r", "u64", .ref), ("p", slotsTy, .ref), ("unused", "u64", .ref)],
+  let b : Body T := {
+    locals := [("r", "u64", .ref), ("p", slotsTy, .ref), ("unused", "u64", .ref)]
     offsets := #[some (via "r", .bare), some (at_ "a" [.index slotsTy 0], .bare)] }
   (e.memberPlaces b).filterMap (holderOf (ctxAt cells (fun _ _ => true) b 0))
 
