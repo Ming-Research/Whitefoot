@@ -1459,6 +1459,46 @@ def directKeysOrdered (tc : TypeCells Ty) (b : Body Ty) :
         | _ => true) &&
       directKeysOrdered tc b (i :: prior) rest
 
+/-- An extension of a checked table cannot replace a previous result.
+This applies to judgments at a use as well as to lists of reads. -/
+theorem directKeysOrdered_keeps {α : Type} {tc : TypeCells Ty} {b : Body Ty}
+    (make : (Sym → α) → Sym → RPlace Ty → α) (env : Sym → α)
+    {prior : List Sym} {rest : List (Sym × RPlace Ty)} {i : Sym}
+    (ordered : directKeysOrdered tc b prior rest = true) (earlier : i ∈ prior) :
+    foldKeyOrigins make rest env i = env i := by
+  induction rest generalizing prior env with
+  | nil => rfl
+  | cons pair rest ih =>
+    obtain ⟨j, q⟩ := pair
+    simp only [directKeysOrdered, Bool.and_eq_true] at ordered
+    have different : i ≠ j := by
+      intro same
+      subst j
+      have fresh := ordered.1.1.1.1
+      rw [List.contains_iff_mem.mpr earlier] at fresh
+      cases fresh
+    rw [foldKeyOrigins, ih _ ordered.2 (List.mem_cons_of_mem _ earlier)]
+    exact if_neg different
+
+/-- At a definition, the complete interpretation uses exactly the
+preceding prefix for its dependencies, regardless of the suffix. -/
+theorem directKeysOrdered_at {α : Type} {tc : TypeCells Ty} {b : Body Ty}
+    (make : (Sym → α) → Sym → RPlace Ty → α) (env : Sym → α)
+    {prior : List Sym} (before after : List (Sym × RPlace Ty)) (i : Sym) (p : RPlace Ty)
+    (ordered : directKeysOrdered tc b prior (before ++ (i, p) :: after) = true) :
+    foldKeyOrigins make (before ++ (i, p) :: after) env i =
+      make (foldKeyOrigins make before env) i p := by
+  induction before generalizing prior env with
+  | nil =>
+    simp only [List.nil_append, directKeysOrdered, Bool.and_eq_true] at ordered
+    simp only [List.nil_append, foldKeyOrigins]
+    exact (directKeysOrdered_keeps make _ ordered.2 (List.mem_cons_self ..)).trans (if_pos rfl)
+  | cons pair before ih =>
+    obtain ⟨j, q⟩ := pair
+    simp only [List.cons_append, directKeysOrdered, Bool.and_eq_true] at ordered
+    simp only [List.cons_append, foldKeyOrigins]
+    exact ih _ ordered.2
+
 /-- Whether the symbol of each key step a place writes is captured from a
 declared reference to a range of primitive elements, the byte run a map's
 subscript takes [OP-4]. Every other step takes no key. -/
