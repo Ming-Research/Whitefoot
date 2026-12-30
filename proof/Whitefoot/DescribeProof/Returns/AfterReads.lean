@@ -171,6 +171,48 @@ theorem removal_excludes_range {T K : Type} [DecidableEq T] [TypeSys T] [Contrac
   have overlap := sep.beside.1 p (found (val lo) (min (val hi) n) lower (by omega)) p (found 0 n (Nat.zero_le _) inside)
   exact Bool.false_ne_true (overlap.symm.trans (meets (ov_covers_refl p) (ov_covers_refl p)))
 
+open RegionReads in
+/-- Every non-final step of an observed path traverses storage. The
+suffix is typed from a single value even when the first step indexes a run. -/
+private theorem lookup_tail {T : Type} {tc : TypeCells T} {u : T} {x : Sel}
+    {a b : StepR T} {ts : List (StepR T)} (path : FromTyped tc u x (a :: b :: ts)) :
+    a.isNamed = false ∧ (∀ t l h, a ≠ .range t l h) ∧ ∃ v y, FromTyped tc v y (b :: ts) := by
+  cases x with
+  | one p =>
+    change PathTyped tc u (a :: b :: ts) at path
+    cases path with
+    | field _ _ _ _ tail | payload _ _ _ _ tail | index _ _ _ tail =>
+      exact ⟨rfl, fun _ _ _ eq => by cases eq, _, .one p, tail⟩
+  | elems base es =>
+    change RunTyped tc u (a :: b :: ts) at path
+    cases path with
+    | index tail => exact ⟨rfl, fun _ _ _ eq => by cases eq, u, .one base.toPlace, tail⟩
+
+/-- The prefix up to a lookup is plain, and a range lookup ends the
+compared path. Neither fact needs a selected element at the offset. -/
+theorem lookup_path {T : Type} {tc : TypeCells T} {u : T} {x : Sel}
+    {xs rest : List (StepR T)} {r : StepR T}
+    (path : RegionReads.FromTyped tc u x (xs ++ r :: rest)) :
+    PlainSteps xs ∧ (∀ t l h, r = .range t l h → rest = []) := by
+  induction xs generalizing x u with
+  | nil =>
+    refine ⟨by simp [PlainSteps], fun t l h eq => ?_⟩
+    cases rest with
+    | nil => rfl
+    | cons b ts => exact absurd eq ((lookup_tail path).2.1 t l h)
+  | cons a xs ih =>
+    have more : ∃ b ts, xs ++ r :: rest = b :: ts := by
+      cases xs <;> exact ⟨_, _, rfl⟩
+    obtain ⟨b, ts, eq⟩ := more
+    rw [List.cons_append, eq] at path
+    obtain ⟨head, _, v, y, tail⟩ := lookup_tail path
+    rw [← eq] at tail
+    obtain ⟨plain, last⟩ := ih (x := y) (u := v) tail
+    refine ⟨fun step member => ?_, last⟩
+    rcases List.mem_cons.mp member with rfl | mem
+    · exact head
+    · exact plain step mem
+
 /-- The two paths are compared in the running frame. The argument
 store need only have the same length there. An unchanged length needs
 neither direction of the window comparison. -/
