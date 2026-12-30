@@ -42,7 +42,7 @@ theorem VersionTyped.quiet {root : String} (typed : VersionTyped st v root) (wf 
 namespace NoDemand
 
 theorem measureRead (cells : SourceCells σ) (s : State σ) (name x m : String) :
-    NoDemand s (s.measureRead name x m) := by
+    NoDemand s (s.measureRead name x m false) := by
   unfold State.measureRead
   dsimp only
   split

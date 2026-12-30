@@ -46,6 +46,8 @@ import Fixtures.CallPlaces
 import Fixtures.CallViews
 import Fixtures.CallReadings
 import Fixtures.ComparedCalls
+import Fixtures.BoundAppend
+import Fixtures.CheckedWindow
 import Fixtures.EntryRanges
 import Fixtures.EntryPositions
 import Fixtures.CallConditions
@@ -92,6 +94,7 @@ import Fixtures.OverlapArguments
 import Fixtures.MemberProbe
 import Fixtures.CellDomains
 import Fixtures.RowPlaces
+import Fixtures.FrozenBorrow
 import Fixtures.AccumulatedForms
 import Fixtures.CalleeCover
 import Fixtures.MemberCopies
@@ -275,6 +278,7 @@ import Fixtures.ConcurrencyPremises
 import Fixtures.ConcurrencyCounterexamples
 import Fixtures.StatementsOnSeveral
 import Fixtures.SourceStatementsOnSeveral
+import Fixtures.ObjectNamedTwice
 import Fixtures.CancellationBesideTesting
 import Fixtures.CancellationBesideRealizes
 import Fixtures.CancellationBesideCornersTesting
@@ -426,6 +430,7 @@ import Fixtures.InvariantFormationTesting
 import Fixtures.StartedCallsTesting
 import Fixtures.CallForms
 import Fixtures.CallFormsTesting
+import Fixtures.LinkedRegions
 import Fixtures.SuppliedInvariants
 import Fixtures.SuppliedCallConditions
 import Fixtures.SuppliedCallEnds
@@ -478,6 +483,7 @@ import Fixtures.CertificateTypesTesting
 import Fixtures.LoopFormsTesting
 import Fixtures.ArrivalFormsTesting
 import Fixtures.UnreachedReads
+import Fixtures.InstanceArguments
 import Fixtures.CallOperandGap
 import Fixtures.OperandsFollow
 import Fixtures.OperandsFollowTesting
@@ -491,6 +497,7 @@ import Fixtures.WriteActs
 import Fixtures.OperationSites
 import Fixtures.TypedWalks
 import Fixtures.GuardEntry
+import Fixtures.GuardHeldElsewhere
 import Fixtures.WaitingReads
 import Fixtures.HandleTransfers
 import Fixtures.WaitingRange
@@ -499,6 +506,7 @@ import Fixtures.MovedMeasures
 import Fixtures.RangeElements
 import Fixtures.HiddenSlots
 import Fixtures.EdgesTaken
+import Fixtures.ObjectEdges
 import Fixtures.CountedEndpoints
 import Fixtures.RowGroups
 import Fixtures.StartedArguments
@@ -579,6 +587,7 @@ import Fixtures.OuterReferencesTesting
 import Fixtures.OuterReferencesRunTesting
 import Fixtures.KnownReferents
 import Fixtures.MeasureJoin
+import Fixtures.MeasuredSelections
 import Fixtures.ReferentVersions
 import Fixtures.ReferentCombinations
 import Fixtures.ParameterReads

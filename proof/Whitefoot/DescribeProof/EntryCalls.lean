@@ -189,13 +189,6 @@ section Row
 
 variable {prm : RowParams} {src : Source} {f : SourceFn} {p : SourcePt} {s0 : Tree}
 
-/-- Where the row at the point `p` of the statement `s0` evaluates `e`: the
-statement's first row, or a stage of its result list. -/
-def Placed (prm : RowParams) (src : Source) (f : SourceFn) (p : SourcePt) (s0 e : Tree) : Prop :=
-  (∃ s, Rowed f p s0 s ∧ RowCall s e) ∨
-    ∃ es i second, listStage? prm src f.name s0.stmt p.phase = some (es, i, second) ∧
-      listedExpr (scopeAt f p.pos) es i second = some e
-
 /-- What a control that begins an activation, calls the host, transfers or joins a started
 call says of the row at `p`. -/
 def Fired (prm : RowParams) (src : Source) (f : SourceFn) (p : SourcePt) (s0 : Tree) : Control SourcePt → Prop

@@ -1078,6 +1078,12 @@ theorem sharedType_two {ty : MT} {s : String} (h : sharedType carriedType ty = s
 
 /-- The premise holds of the right map. -/
 theorem rightTypes_match : TypesMatch carryingStates sharedCells (sharedType carriedType) where
+  state_injective := by
+    intro h s t u state ht hu
+    have eq : "u8" = s := by
+      by_cases handle : h = "Shared" <;> simp [TypeCells.state, sharedCells, handle] at state <;> exact state
+    subst s
+    exact (sharedType_byte ht).trans (sharedType_byte hu).symm
   invariants := by
     intro t u s ht hu history store root w met c mem
     have byte : u = .owned (.int 8 false) := carrying_byte mem
@@ -1144,6 +1150,13 @@ theorem mergedTypes_refused :
       have same : MT.owned (.int 8 true) = MT.owned (.int 8 false) := carrying_byte mem
       simp at same)
   exact absurd (holds_rel (met () List.mem_cons_self)) (by decide +kernel)
+
+/-- The shared state type alone also rules out merging the two bytes. -/
+theorem mergedStates_refused {map : MT → Option String} (signed : map (.owned (.int 8 true)) = some "u8")
+    (unsigned : map (.owned (.int 8 false)) = some "u8") : ¬ TypesMatch carryingStates sharedCells map := by
+  intro right
+  have eq := right.state_injective "Shared" "u8" _ _ rfl signed unsigned
+  cases eq
 
 /-- With no invariants on either type, the same map still fails the
 condition on values alone. The unsigned byte 200 is no signed byte. -/
