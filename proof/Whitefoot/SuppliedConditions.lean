@@ -298,13 +298,18 @@ def SuppliedKeepsParameters : Prop :=
 undefined for a reason of an operation's. `SuppliedConfined` says it for
 chapter 9's reasons alone, and `SuppliedMeets` speaks of a strand at a row. A
 definition that begins no atomic statement gives nothing to prove. -/
-def SuppliedGuardsDefined : Prop :=
+def SuppliedGuardsDefinedFor {C : Type} [Code C SourcePt] (code : C)
+    (layout : PointLayout SourcePt) (env : Env) (start : EntryStart) : Prop :=
   ∀ (m : Machine SourcePt) (s : StrandId) (st : Strand SourcePt) (f : Frame SourcePt) (rest : List (Frame SourcePt))
     (fn : String) (o : ObjId) (header : Atomic) (seen : List (Held × Nat)) (next : SourcePt),
-    Reaches (R.code src) env (R.startOf src start) m → m.strand? s = some st → st.frames = f :: rest →
-      (R.layout src).supplied f.point = some fn → st.mode = .atomic o header seen next →
+    Reaches code env (startWith code start) m → m.strand? s = some st → st.frames = f :: rest →
+      layout.supplied f.point = some fn → st.mode = .atomic o header seen next →
       ∀ why, evalTest (header.held o) (header.test (seen.map (·.1))) m.store [] = .error why →
         stuckOwner why ≠ some .operations
+
+/-- The safety premise uses exactly the code and point lookup of this reader. -/
+def SuppliedGuardsDefined : Prop :=
+  SuppliedGuardsDefinedFor (R.code src) (R.layout src) env start
 
 /-! ## What the host gives -/
 

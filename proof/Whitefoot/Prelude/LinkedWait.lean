@@ -1,4 +1,5 @@
 import Whitefoot.Prelude.LinkedLayout
+import Whitefoot.SuppliedConditions
 import Whitefoot.DescribeProof.Forms.Waiting
 
 /-! # A supplied frame cannot be waiting at an atomic statement
@@ -48,5 +49,13 @@ theorem not_waiting_started {start : EntryStart} (received : start.Formed)
     st.mode ≠ .atomic o h seen next :=
   no_begin (code := (⟨c, start, received⟩ : Started LinkedSites)) link
     (reaches_started.mpr reach) at_ frames mark rfl
+
+/-- No source membership, successful return, or guard conclusion
+is needed to classify the begin row of a reachable wait. -/
+theorem guards_defined {start : EntryStart}
+    (link : sourceDefinitions inv env.inputs apps = some c.definitions)
+    (received : start.Formed) : SuppliedGuardsDefinedFor c (c.layout base) env start := by
+  intro m s st f rest fn o header seen next reach at_ frames mark mode
+  exact (not_waiting_started received link reach at_ frames mark mode).elim
 
 end Kernel.Prelude.LinkedSites
