@@ -288,3 +288,71 @@ theorem replay_values {c : Started SiteCode} {env : Env} {y : StrandId} {fn : St
     exact ⟨_, .step prior step⟩
 
 end Kernel.OffsetsSeen
+
+namespace Kernel.Ledger
+
+variable {L : Ledger} {w : RefFlow} {f : Frame SourcePt} {key r : String}
+    {loop : SPos} {rs : List String} {e : LastBound}
+
+theorem header_repeat
+    (header : (w.reads.stepAt w.names (w.nodeAt f.point)).header = some (loop, rs))
+    (holder : rs.find? (fun x => targetName loop x == key) = some r)
+    (same : (L.now w.reads f.act r).target.loop = some loop) :
+    (L.leave w f).headers f.act key = L.headers f.act key := by
+  simp [leave, RefFlow.arrives, header, holder, same]
+
+theorem header_rebound
+    (header : (w.reads.stepAt w.names (w.nodeAt f.point)).header = some (loop, rs))
+    (holder : rs.find? (fun x => targetName loop x == key) = some r)
+    (binding : L.refs f.act r = some e) (changed : e.target.loop ≠ some loop) :
+    (L.leave w f).headers f.act key = some e := by
+  simp [leave, RefFlow.arrives, header, holder, now, binding, changed]
+
+/-- A saved integer rules out the fallback to atEntry. Recover the
+actual holder selected by the flow at this arrival. -/
+theorem arrival_source {i z : Nat}
+    (arrived : w.arrives (w.nodeAt f.point) (L.now w.reads f.act) key = some e)
+    (value : e.values[i]?.join = some z) :
+    ∃ loop rs r, (w.reads.stepAt w.names (w.nodeAt f.point)).header = some (loop, rs) ∧
+      rs.find? (fun x => targetName loop x == key) = some r ∧
+      L.refs f.act r = some e ∧ e.target.loop ≠ some loop := by
+  unfold RefFlow.arrives at arrived
+  obtain ⟨⟨loop, rs⟩, header, found⟩ := Option.bind_eq_some_iff.mp arrived
+  obtain ⟨r, holder, used⟩ := Option.bind_eq_some_iff.mp found
+  split at used
+  · cases used
+  · rename_i changed
+    cases Option.some.inj used
+    refine ⟨loop, rs, r, header, holder, ?_, changed⟩
+    cases binding : L.refs f.act r with
+    | none => simp [now, binding] at value
+    | some saved => simp [now, binding]
+
+/-- The current row's arrival has priority, followed by the previous
+ledger only when this row supplies no new entry. -/
+theorem pending_source {prm : RowParams} {src : Source} {act : ActId} {i z : Nat}
+    (observed : (L.atLaunch prm src f).headers act key = some e)
+    (value : e.values[i]?.join = some z) :
+    L.headers act key = some e ∨
+    ∃ w loop rs r, flowOf prm src f.point = some w ∧ act = f.act ∧
+      (w.reads.stepAt w.names (w.nodeAt f.point)).header = some (loop, rs) ∧
+      rs.find? (fun x => targetName loop x == key) = some r ∧
+      L.refs f.act r = some e ∧ e.target.loop ≠ some loop := by
+  unfold atLaunch at observed
+  split at observed
+  · rename_i w flow
+    by_cases owner : act = f.act
+    · subst act
+      simp only [leave, ite_eq_left rfl] at observed
+      cases arr : w.arrives (w.nodeAt f.point) (L.now w.reads f.act) key with
+      | none => rw [arr] at observed; exact .inl observed
+      | some saved =>
+        rw [arr] at observed
+        have eq : saved = e := Option.some.inj observed
+        subst saved
+        obtain ⟨loop, rs, r, details⟩ := arrival_source arr value
+        exact .inr ⟨w, loop, rs, r, flow, rfl, details⟩
+    · exact .inl (by simpa only [leave, ite_eq_right owner] using observed)
+  · exact .inl observed
+
+end Kernel.Ledger
