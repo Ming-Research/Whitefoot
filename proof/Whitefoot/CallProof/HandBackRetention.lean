@@ -116,13 +116,13 @@ private theorem retainedRow
       have next := RowPrefix.step (a := rd) pre (.read (v := v) rfl valid get)
       split at run
       · rename_i skip
-        simp only [if_pos skip] at next
+        simp only [skip, ↓reduceIte] at next
         obtain ⟨tail, eq, keep⟩ := ih (values.imp_right (fun h => h.tail)) next run
         refine ⟨rd :: tail, ?_, ?_⟩
         · rw [eq, RowEvent.accesses_append, List.append_assoc] <;> rfl
         · simpa only [List.mem_cons, notRead, false_or] using keep
       · rename_i stay
-        simp only [if_neg stay] at next
+        simp only [stay, ↓reduceIte] at next
         rw [execRow] at run
         split at run
         · rename_i after writable put
@@ -142,8 +142,8 @@ private theorem retainedRow
           by_cases hit : wr.place.root = a.place.root
           · left
             have selected : ∃ z, v.sel? = some z := by
-              rcases values with prefix | entry
-              · exact prefix key rest u acc v before get (Bool.eq_false_iff.mpr stay) hit
+              rcases values with priorPart | entry
+              · exact priorPart key rest u acc v before get (Bool.eq_false_iff.mpr stay) hit
               obtain ⟨direct, known⟩ := entry key List.mem_cons_self hit
               have read : u.get? rd.place = some v := get
               change rd.place = Place.binding x key at direct

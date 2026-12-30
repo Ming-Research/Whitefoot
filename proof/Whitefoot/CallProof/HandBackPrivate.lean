@@ -51,10 +51,10 @@ private theorem above (preserves : Preserves c env last)
       have state := preserves.state (m := n) ⟨past.tail step, rest⟩
       have sound := state.sound X (by rw [foundId found]; exact found)
       have localCell := (sound.joining ids cells next mode).2 cells[j] (List.getElem_mem hj)
-      have prefix := chain under (localCell act key root)
+      have priorPart := chain under (localCell act key root)
       have live : Present n z.id :=
         ⟨z, strand?_of_nodup (strandIds_nodup (past.tail step)) hz⟩
-      have back := sound.owner.longest z.id live prefix
+      have back := sound.owner.longest z.id live priorPart
       rw [fol.same.id] at back
       have small := lengthLe back
       have large := lengthLe pre

@@ -425,7 +425,7 @@ theorem nonSiteContinues {b : Started SiteCode} {f : Frame SourcePt} {r : Strand
         apply same
         · rw [here]
           rfl
-        · simp [SourcePt.inside, role]
+        · simp [SourcePt.inside, role, memberReturn]
     | member w =>
       have placed := good.placed
       unfold SiteCode.Placed at placed
