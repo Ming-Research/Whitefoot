@@ -1,4 +1,4 @@
-import Whitefoot.DescribeProof.Expressions.RunOrigins
+import Whitefoot.DescribeProof.Expressions.RunOperands
 import Whitefoot.DescribeProof.Expressions.PlacePremises
 import Whitefoot.DescribeProof.HeldReferences.Spots
 
@@ -206,8 +206,8 @@ private theorem starts_at (given : OperandPremises env start received m prior s 
       ∃ u ∈ rootSpots (R.setting src) st v c t.root, LedFrom (R.setting src) c.store u.1 u.2 x.1 x.2 := by
   obtain ⟨name, fuel, init, act, st0, b, held, a, inputs, found, main, _, prefixTaken, edge, wf, formed, last, made, eq⟩ :=
     cut.producer given holds
-  by_cases direct : StorageInterval act
-  · obtain ⟨x, len, root, path, result, mode, lo, hi, e, rfl⟩ := direct
+  by_cases direct : BoundInterval (st0.applyAll init) act
+  · obtain ⟨x, len, root, path, result, mode, lo, hi, parent, e, rfl, bound⟩ := direct
     have nameEq : x = ref := Option.some.inj main
     subst x
     subst st
@@ -222,9 +222,24 @@ private theorem starts_at (given : OperandPremises env start received m prior s 
     rw [source.canon, source.node] at type
     have resultEq : result = tr := Option.some.inj type
     subst result
-    obtain ⟨_, selected, _, _, _, origin⟩ :=
-      RunOrigins.direct_taken prem.laws entry formed made covers content refers
-    exact RunOrigins.at_selected selected origin one
+    cases parent with
+    | none =>
+      obtain ⟨_, selected, _, _, _, origin⟩ :=
+        RunOrigins.direct_taken prem.laws entry formed made covers content refers
+      exact RunOrigins.at_selected selected origin one
+    | some parent =>
+      obtain ⟨same, u, batch, admitted, before, fresh, taken, afterAct, value⟩ :=
+        IntervalInput.formRange prem.laws wf formed made covers content
+      subst c
+      obtain ⟨names, tail, ready, kept⟩ := given.run_operands_at edge admitted before
+      have valid : PassedLive.ParentValid (st0.applyAll init) a u parent :=
+        PassedLive.parent_valid List.mem_cons_self fresh taken
+      have supplied : Later (st0.applyAll init) (st0.applyAll init) u (u.supply batch) := .supply wf fresh
+      obtain ⟨_, selected, _, _, _, origin⟩ :=
+        RunOrigins.parent_taken prem.laws formed taken afterAct value (ty := ty) (fun b es ks found => by
+          rw [evalAll_supply u _ batch fresh] at found
+          exact (RunOrigins.bound_parent prem.laws wf ready kept formed valid (bound parent rfl) refers found).later supplied)
+      exact RunOrigins.at_selected selected origin one
   · exact starts cut ⟨name, fuel, init, act, st0, b, held, a, inputs, found, main, direct,
       prefixTaken, edge, last, eq⟩ v holds covers h tr ty content type refers ordinary t one
 

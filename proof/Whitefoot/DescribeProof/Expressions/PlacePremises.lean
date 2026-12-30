@@ -277,21 +277,22 @@ def MeasuredRootsHeld : Prop :=
     at_.through = none → at_.root = some r → at_.InUse st later →
     ∀ v, out v → CoversUnder (R.setting src) st c v → ∃ w, ownedAt c.store (Place.binding f.readAct r) = some w
 
-/-- A storage interval is formed directly from a root, including a
-formal root. Parented intervals need the earlier operand as well. -/
-def StorageInterval {σ : StateSetting} (act : Act σ) : Prop :=
-  ∃ name len root path tr mode lo hi e,
-    act = .formRange name len root path tr (.interval mode lo hi none) e
+/-- The source is available at this cut from the root or a parent
+still held by a binding. -/
+def BoundInterval {σ : StateSetting} (st : State σ) (act : Act σ) : Prop :=
+  ∃ name len root path tr mode lo hi parent e,
+    act = .formRange name len root path tr (.interval mode lo hi parent) e ∧
+    ∀ ref, parent = some ref → st.holdersOf ref ≠ []
 
 /-- At production only, the version of the selected root and a typed path
 from one of its spots to each element. GivenCut carries the actual row.
-Storage intervals are proved in the caller. #2272 supplies the remaining
+Bound intervals are proved in the caller. #2272 supplies the remaining
 run sources and #2259 the other sources. -/
 def SpotStarts : Prop :=
   ∀ {p at_ ref after later st c out}, GivenCut R src m prior s f fn rd q written p at_ ref after later st c out →
     (∃ name fuel init act st0 b held a inputs,
       placeActs rd name fuel p = some ((init ++ [act]) ++ after, at_) ∧
-      mainName act = some ref ∧ ¬ StorageInterval act ∧
+      mainName act = some ref ∧ ¬ BoundInterval (st0.applyAll init) act ∧
       ActsTaken (R.setting src) st0 init b a held inputs ∧
       OnEdge R src m prior s f (act :: (after ++ later)) (st0.applyAll init) a inputs ∧
       ActsTaken (R.setting src) (st0.applyAll init) [act] a c inputs out ∧

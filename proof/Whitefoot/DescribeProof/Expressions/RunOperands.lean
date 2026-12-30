@@ -1,0 +1,153 @@
+import Whitefoot.DescribeProof.Expressions.RunOrigins
+import Whitefoot.DescribeProof.Expressions.PlacePremises
+import Whitefoot.DescribeProof.PassedParents
+import Whitefoot.DescribeProof.ReferentVersions.RunOperands
+
+/-! # Parent operands at the formation cut (#2272)
+
+A divided reference either has a valid holder at this cut or needs
+paths from its earlier producer. Only the latter case needs a walk
+back over the intervening acts.
+-/
+
+namespace Kernel.DescribeProof
+
+open FormsProof StateProof StateProof.Growing StateProof.Extend HeldReferences ReferentVersions
+
+section Edge
+
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt} {Q : Type} {E : Prop}
+  {K : Walking (R.setting src) Q f.readAct E} {fn : SourceFn} {rd : ActReads (R.setting src)} {q : SPos}
+  {written : Tree → Tree}
+
+theorem OperandPremises.run_operands_at (given : OperandPremises env start received m prior s f K fn rd q written)
+    {st : State (R.setting src)} {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop}
+    {act : Act (R.setting src)} {rest : List (Act (R.setting src))} {v : SValuation}
+    (edge : OnEdge R src m prior s f (act :: rest) st a inputs) (holds : inputs v)
+    (cover : CoversUnder (R.setting src) st a v) :
+    ∃ names tail, ReadyOperands st v names ∧ st.temporariesKept names (act :: (rest ++ tail)) = true := by
+  obtain ⟨_, _, h⟩ := given.premises
+  have hg : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some given.fn_
+  have name : (SPt.of f.point).fn = fn.name := (RootTypes.named_fn given.fn_).symm
+  obtain ⟨S, b, pre, tail, priorVals, listed, rfl, origin, taken⟩ := edge
+  rw [List.append_assoc, List.cons_append] at listed
+  have was : OperandsAt S b priorVals := by
+    cases origin with
+    | point _ _ state stands => exact run_operands h hg (standing_run stands) name _ state
+    | called _ before _ info initial _ _ _ _ _ _ into state stands first _ _ _ =>
+      obtain ⟨call, transfer⟩ := CallWriteApart.call_formed h.accepts h.reads into state
+      have well := Formed.accepted_wellFormed R src h.accepts h.reads h.laws _ _ state
+      have ok := transfers_formed R src h.accepts h.reads _ initial before transfer
+      have grown := (Identities.acts_ok h.laws before initial well ok).2
+      have point := run_operands h hg (standing_run stands) name _ state
+      intro w from_ took place _
+      obtain ⟨u, hu, cov, keeps⟩ := from_.1
+      have old := (transfer_operands h hg name transfer first point u hu cov.1 cov.2.1 cov.2.2.1).1
+      exact (old.returned h.laws (wellFormed_iff.mp grown) call keeps
+        (took.trans cov.1.symm) (place.trans cov.2.1.symm)).restart
+  obtain ⟨names, ready, kept⟩ :=
+    (prefix_operands h hg name listed taken was v holds cover.1 cover.2.1 cover.2.2.1).1
+  exact ⟨names, tail, ready, kept⟩
+
+end Edge
+
+variable {σ : StateSetting} {st : State σ} {a : ArrivalAt σ} {v : SValuation}
+  {ref : String} {t : RefTarget} {h : Held} {tr ty : σ.Ty}
+
+/-- For a held source the holder itself is a spot. A different binding
+with equal content cannot supply the target or the validity guard. -/
+theorem RunOrigins.held (laws : StateLaws σ) (wf : st.WellFormed = true)
+    (plain : PlainBindings st) (valid : PassedLive.ParentValid st a v ref)
+    (holders : st.holdersOf ref ≠ []) (known : st.placesKnown ref = true)
+    (content : contentIn (evalAll σ v st) (st.canon ref) = some h)
+    (typed : st.tyOf (st.canon ref) = some tr) (refers : σ.referent tr = some ty)
+    (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t])
+    {version : String} (current : st.rootVer t.root = some version) :
+    RunOrigins st v a t.root h ty := by
+  have canon := canon_of_has wf (has_of_tyOf typed)
+  obtain ⟨⟨r, ver⟩, mem, p, place, live, _⟩ :=
+    heldReferenceValid_source (PassedLive.holder_valid_of valid canon holders) holders
+  obtain ⟨root, targets, places, types⟩ := holder_link_of_plain laws wf plain mem
+  have value : contentIn (evalAll σ v st) ver = some h := by
+    rcases (holder_kind mem).2 with ⟨n, node, kind⟩ | ⟨n, node, kind | ⟨old, kind⟩⟩
+    · obtain ⟨among, named⟩ := node?_mem node
+      rw [← named] at content
+      have read := val_content wf among kind content
+      unfold nodeContent at read
+      rw [kind] at read
+      exact read
+    · obtain ⟨among, named⟩ := node?_mem node
+      have read := node_content wf v among
+      unfold evalNode nodeContent at read
+      rw [kind] at read
+      rw [← named]
+      exact read.trans content
+    · exact absurd kind (plain r ver n old _ root node)
+  have selected := one
+  rw [← targetsOf_canon _ canon, targets] at selected
+  have knownVer : st.placesKnown ver = true := by
+    rw [← places]
+    unfold State.placesKnown
+    rw [known_canon st _ canon]
+    exact known
+  have typeVer := types.symm.trans typed
+  obtain ⟨base, type⟩ := tyOf_of_has (has_of_isVer (wf_rootVer wf _ (mem_of_lookup _ current)))
+  refine ⟨version, base, current, type, ?_⟩
+  intro x hx
+  refine ⟨x, ?_, ledFrom_self _ _ _⟩
+  unfold rootSpots
+  apply List.mem_append_right
+  refine List.mem_flatMap.2 ⟨(r, ver), root, ?_⟩
+  change a.place r = some p at place
+  simp [value, typeVer, refers, selected, place, live, knownVer, hx]
+
+/-- Every target of a parented root interval is unconditional. The
+operand invariant bounds the filtered list by one, and formation
+excludes an empty list. -/
+theorem RunOrigins.bound_parent (laws : StateLaws σ) (wf : st.WellFormed = true)
+    {name len root lo hi : String} {path : SPath} {mode : RangeMode} {e : Term}
+    {names : List String} {tail : List (Act σ)}
+    (ready : ReadyOperands st v names)
+    (kept : st.temporariesKept names (.formRange name len root path tr (.interval mode lo hi (some ref)) e :: tail) = true)
+    (formed : (Act.formRange name len root path tr (.interval mode lo hi (some ref)) e).formedIn st = true)
+    (valid : PassedLive.ParentValid st a v ref) (holders : st.holdersOf ref ≠ [])
+    (refers : σ.referent tr = some ty)
+    (content : contentIn (evalAll σ v st) (st.canon ref) = some h) :
+    RunOrigins st v a root h ty := by
+  obtain ⟨ver, current, _⟩ := KnownReferents.FixedSource.interval formed
+  have checks := formed
+  simp only [Act.formedIn, Bool.and_eq_true] at checks
+  have selector := checks.2.2
+  dsimp only at selector
+  simp only [Bool.and_eq_true] at selector
+  obtain ⟨⟨⟨some_, known⟩, same⟩, each⟩ := selector
+  have type := sameTy_some laws same
+  have reads : st.readsVal ref = true := List.all_eq_true.1 checks.1.1.2 ref List.mem_cons_self
+  have atRef := ready.divided laws (wellFormed_iff.mp wf) kept
+    (ref := ref) List.mem_cons_self reads known (by rw [type, Option.bind_some, refers]; rfl)
+  have canon := canon_of_has wf (has_of_tyOf type)
+  have selected := atRef h content
+  dsimp only at selected
+  rw [targetsOf_canon _ canon] at selected
+  have all : ∀ x ∈ st.targetsOf st.nodes.length ref,
+      x.root = root ∧ x.selected v (evalAll σ v st) = true := by
+    intro x mem
+    have ok := List.all_eq_true.1 each x mem
+    simp only [Bool.and_eq_true, beq_iff_eq] at ok
+    refine ⟨ok.1.1.1.1, ?_⟩
+    unfold RefTarget.selected
+    rw [List.isEmpty_iff.1 ok.1.2, Option.isNone_iff_eq_none.1 ok.2]
+    rfl
+  rcases selected with empty | ⟨target, one, _⟩
+  · rw [List.filter_eq_self.mpr (fun x mem => (all x mem).2)] at empty
+    rw [empty] at some_
+    cases some_
+  have mem : target ∈ st.targetsOf st.nodes.length ref :=
+    (List.mem_filter.1 (by rw [one]; exact List.mem_cons_self :
+      target ∈ (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)))).1
+  have eq := (all target mem).1
+  rw [← eq] at current ⊢
+  exact RunOrigins.held laws wf ready.plain valid holders known content type refers one current
+
+end Kernel.DescribeProof
