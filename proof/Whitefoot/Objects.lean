@@ -133,18 +133,46 @@ def noteBindingEvent (ended : List Root) : EvKind → List Root
   | .refBind r _ _ => ended.filter (· != r)
   | _ => ended
 
-/-- Remember one key per waiting activation and physical window. A
-member's private roots disappear with it and never name caller storage. -/
+namespace Notices
+
+abbrev Key := ActId × Place
+
+-- Length prefixes separate the variable-length origin, name and path.
+def pack (xs rest : List Nat) := xs.length :: (xs ++ rest)
+
+def rootCode : Root → List Nat
+  | .binding a n => 0 :: a.2 :: pack a.1 (n.toList.map Char.toNat)
+  | .state o => 1 :: o.2 :: o.1
+  | .constant n => 2 :: n.toList.map Char.toNat
+  | .frozen o => 3 :: o.2 :: o.1
+  | .word o => 4 :: o.2 :: o.1
+
+def code (k : Key) := k.1.2 :: pack k.1.1 (pack k.2.path (rootCode k.2.root))
+
+def before : List Nat → List Nat → Bool
+  | [], _ => true
+  | _ :: _, [] => false
+  | a :: as, b :: bs => if a = b then before as bs else decide (a < b)
+
+def le (a b : Key) := before (code a) (code b)
+
+def canonical (xs : List Key) := xs.eraseDups.mergeSort le
+
+def added (b : WindowBoundary) : List Key :=
+  b.receivers.flatMap fun a => b.changes.filterMap fun w =>
+    let shared := match w.base.root with
+      | .binding act _ => act.1.isPrefixOf a.1
+      | _ => true
+    if shared then some (a, w.base) else none
+
+def keeps (b : WindowBoundary) (k : Key) := !(b.delivered && k.1 == b.caller)
+
+end Notices
+
+/-- Keep a single notification per waiting activation and physical window.
+A member's private roots never name storage in an ancestor origin. -/
 def noteMemberWindow (pending : List (ActId × Place)) : EvKind → List (ActId × Place)
-  | .window b =>
-    let kept := if b.delivered then pending.filter (·.1 != b.caller) else pending
-    let updated := b.receivers.foldl (fun acc a => b.changes.foldl (fun seen w =>
-      let shared := match w.base.root with
-        | .binding act _ => act.1.isPrefixOf a.1
-        | _ => true
-      if !shared || seen.contains (a, w.base) then seen else (a, w.base) :: seen) acc) kept
-    -- Sibling members may announce distinct bases in either order.
-    updated.mergeSort (fun x y => compare x y != .gt)
+  | .window b => Notices.canonical (pending.filter (Notices.keeps b) ++ Notices.added b)
   | _ => pending
 
 /-- Keep binding lifetimes even when tracing is disabled. -/

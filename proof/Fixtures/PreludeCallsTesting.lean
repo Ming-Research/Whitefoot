@@ -371,6 +371,22 @@ private def noticeOrder (same : Bool) : Bool :=
 #guard noticeOrder false
 #guard noticeOrder true
 
+-- Siblings can name a common base more than once. Preserve both
+-- distinct bases of the same caller, regardless of notification order.
+private def repeatedNotices : Bool :=
+  let caller : ActId := ([], 0)
+  let send := fun (i : Nat) (base : Place) => EvKind.window {
+    caller := ([i], 0), holders := [], operation := some .takeBack,
+    direct := true, operands := [base], changes := [⟨base, 0, 0, 2⟩], receivers := [caller] }
+  let first := send 0 (here "w")
+  let second := send 1 (here "d")
+  let left := [first, second, first].foldl Machine.noteMemberWindow []
+  let right := [second, first, second].foldl Machine.noteMemberWindow []
+  left == right && left.length == 2 && left.contains (caller, here "w") &&
+    left.contains (caller, here "d")
+
+#guard repeatedNotices
+
 private def recorded (result : Option (Owned × Machine PC)) (op : WinOp) (names : List String) : Bool :=
   result.any fun (_, m) => match boundaries m.trace with
     | [b] => b.operation == some op && b.operands == names.map here && b.direct &&
