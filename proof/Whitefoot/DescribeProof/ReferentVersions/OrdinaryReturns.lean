@@ -25,12 +25,12 @@ theorem returned_under_root {p : Place} (ret : CallReturned σ st info v a b par
 
 /-- A terminal observation covering the root cannot be a field,
 measure or window selector. Keep the very row used for attribution. -/
-theorem written_root_observed (laws : StateLaws σ)
+theorem written_root_declared (laws : StateLaws σ)
     (ret : CallReturned σ st info v a b params result)
     (formal : st.formal? r = some d) (cap : a.capture d = some (.ref z keys))
     (root : st.rootVer r = some old) (type : st.tyOf old = some ty)
     (listed : (r, z) ∈ callPlaces σ st info v a.store) :
-    [] ∈ d.regions σ (frozenIndex st a.entry (a.inputs d) d) false := by
+    ({ path := [] } : RowRegion) ∈ d.writes := by
   obtain ⟨row, written, _, part, mem, terminal, y, physical, above⟩ :=
     attributed_selection formal cap root type (returned_attribution ret listed)
   have atRoot : y = ⟨z.root, z.path ++ part.path⟩ := (Option.some.inj physical).symm
@@ -41,9 +41,24 @@ theorem written_root_observed (laws : StateLaws σ)
   have whole : row.reached.region eval = [] :=
     terminal_whole laws (fun x => eval (.name x)) _ [] ty _ part mem terminal empty
   rw [reached_whole whole] at whole
+  obtain ⟨path, sel, suffix⟩ := row
+  cases sel with
+  | whole =>
+    simp [RowRegion.region] at whole
+    obtain ⟨rfl, rfl⟩ := whole
+    exact written
+  | _ => simp [RowRegion.region] at whole
+
+theorem written_root_observed (laws : StateLaws σ)
+    (ret : CallReturned σ st info v a b params result)
+    (formal : st.formal? r = some d) (cap : a.capture d = some (.ref z keys))
+    (root : st.rootVer r = some old) (type : st.tyOf old = some ty)
+    (listed : (r, z) ∈ callPlaces σ st info v a.store) :
+    [] ∈ d.regions σ (frozenIndex st a.entry (a.inputs d) d) false := by
+  have declared := written_root_declared laws ret formal cap root type listed
   unfold FormalReads.regions
-  refine List.mem_append_left _ (List.mem_append_left _ (List.mem_map.mpr ⟨row, ?_, whole⟩))
-  exact List.mem_append_right _ written
+  exact List.mem_append_left _ (List.mem_append_left _ (List.mem_map.mpr
+    ⟨{ path := [] }, List.mem_append_right _ declared, rfl⟩))
 
 /-- StoreTyped checks the type of a present value. The occupancy
 argument comes separately from the selected write or its parent. -/
@@ -220,6 +235,34 @@ theorem RowStart.returned_observed_parameter {new : String}
       cases whole
     exact (changed (S.unchanged_unselected laws selected formed cover ret before formal cap root type next
       tracked seen (fun p listed => someWrite ⟨p, listed⟩))).elim
+
+/-- The whole read gives the root type. A strict write cannot select
+the root, so the changed version needs no end-store occupancy input. -/
+theorem RowStart.returned_partial_parameter {new : String}
+    {α : Type} {body : Body α} {act : ActId} {known : List (String × FormalReads)}
+    {alive : String → Prop}
+    (S : RowStart known body act st a) (laws : StateLaws σ)
+    (selected : RowsSelected σ st body.row) (formed : info.formedIn st = true)
+    (cover : CoversUnder σ st a v) (ret : CallReturned σ st info v a b params result)
+    (before : AtFormals st v (ValueAt σ body.row alive a.store))
+    (formal : st.formal? r = some d) (cap : a.capture d = some (.ref z keys))
+    (root : st.rootVer r = some old) (type : st.tyOf old = some ty)
+    (next : (callWritten σ st info).rootVer r = some new)
+    (changed : contentIn (evalAll σ (v.supply (newInputs st (callWritten σ st info) (rootContent st b)))
+      (callWritten σ st info)) new ≠ contentIn (evalAll σ v st) old)
+    (tracked : Tracked body.row alive r d)
+    (read : ({ path := [] } : RowRegion) ∈ d.reads)
+    (strict : ({ path := [] } : RowRegion) ∉ d.writes) :
+    ReferentThere σ b.store ty (.ref z keys) := by
+  refine S.returned_observed_parameter (last := b.store) laws selected formed cover ret before formal cap
+    root type next changed tracked ?_ (fun _ _ => rfl) ?_
+  · unfold FormalReads.regions
+    exact List.mem_append_left _ (List.mem_append_left _ (List.mem_map.mpr
+      ⟨{ path := [] }, List.mem_append_left _ read, rfl⟩))
+  intro p mem listed
+  have eq : p = z := List.mem_singleton.mp mem
+  subst p
+  exact (strict (written_root_declared laws ret formal cap root type listed)).elim
 
 /-- A whole write supplies both the observation and the tracking row. -/
 theorem RowStart.returned_whole_parameter {new : String}
