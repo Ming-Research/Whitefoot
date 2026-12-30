@@ -636,3 +636,8 @@ import Fixtures.RootKeys
 import Fixtures.FormationCuts
 import Fixtures.SourceWaits
 import Fixtures.SelectionCuts
+import Fixtures.ActualPlaces
+import Fixtures.LocalRanges
+import Fixtures.ReadRegions
+import Fixtures.WindowInputs
+import Fixtures.BoundaryWalk
