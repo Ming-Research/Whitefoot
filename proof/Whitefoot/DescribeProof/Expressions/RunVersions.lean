@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Expressions.RunForms
 import Whitefoot.DescribeProof.Expressions.StepWalks
 import Whitefoot.DescribeProof.SavedPlaces.Slots
 import Whitefoot.StateProof.Beside
@@ -50,6 +51,23 @@ private theorem prefix_tags {x y : Option Owned} {q : Path} (tags : TagsKept x y
     (List.take_append_drop i q).symm.trans (congrArg (q.take i ++ ·) (List.drop_eq_getElem_cons lt))
   exact beq_iff_eq.2 (tags _ _ _ split)
 
+/-- Apply the length bound to the version itself. This needs no
+equality between its elements and those in the current store. -/
+theorem version_slots (laws : StateLaws σ) {tc : TypeCells σ.Ty} (cells : σ.rangeCells = some tc)
+    {el : σ.Ty} {w : Owned} (kind : tc.rangeKind ty ≠ none)
+    (element : σ.element ty = some el) (typed : σ.typed w ty = true)
+    {l u : Nat} (within : ∀ n, σ.measure ty "len" w = some n → (u : Int) ≤ n)
+    {j : Nat} (mem : j ∈ offsets l u) :
+    Stands (some w) (σ.toRelSetting.slotPath ty j) := by
+  obtain ⟨_, n, _, _, _, _, _, len⟩ := laws.range_words tc ty el w cells kind element typed
+  have most := within n len
+  have lt := (Kernel.mem_offsets.1 mem).2
+  obtain ⟨x, at_, _⟩ := slot_value laws cells kind element typed len (j := j) (by omega)
+  refine stands_of_present ?_ (Option.isSome_iff_exists.2 ⟨x, at_⟩)
+  intro y eq
+  cases eq
+  exact (laws.parts_unmapped ty w typed).2 el j element
+
 /-- For every actual element use the same landing of the base and the
 same version. A bare slice need not read through its source again. -/
 theorem storage_run_version (laws : StateLaws σ) (cover : CoversUnder σ st a v)
@@ -57,8 +75,9 @@ theorem storage_run_version (laws : StateLaws σ) (cover : CoversUnder σ st a v
     {q : Path} (lands : LandsFrom (st.projectionOf root) (v.place root)
       ((st.projectionOf root).bind (contentIn (evalAll σ v st))) b.toPlace q)
     (base : Stands (some w) q)
-    (slots : ∀ p ∈ es, ∃ k, p = b.below (σ.toRelSetting.slotPath ty k))
-    (present : SlotsPresent st v a root b es ty) :
+    (slots : ∀ p ∈ es, ∃ k, p = b.below (σ.toRelSetting.slotPath ty k) ∧
+      Stands (w.at? q) (σ.toRelSetting.slotPath ty k) ∧
+      TagsKept (ownedOf (rootContent st a root)) (some w) (q ++ σ.toRelSetting.slotPath ty k)) :
     runInVersion σ st v a root (some (.range b es keys)) = true := by
   let src : RangeSource := ⟨root, "", st.projectionOf root, []⟩
   have path : ∀ k, src.versionPath (v.place root) (src.projection.bind (contentIn (evalAll σ v st)))
@@ -70,18 +89,42 @@ theorem storage_run_version (laws : StateLaws σ) (cover : CoversUnder σ st a v
     current, Option.bind_some, value]
   refine Bool.and_eq_true_iff.2 ⟨Bool.or_eq_true_iff.2 (.inr ?_), Bool.or_eq_true_iff.2 (.inr ?_)⟩
   · refine List.all_eq_true.2 fun p mem => ?_
-    obtain ⟨k, rfl⟩ := slots p mem
-    have below := (present ver current q lands k mem).2 w (List.mem_cons.2 (.inl value.symm))
+    obtain ⟨k, rfl, below, _⟩ := slots p mem
     rw [Option.any_some, path k, Option.any_some]
     exact slot_in_version (base.join below) (by
       intro eq
       exact Writes.slotPath_ne_nil ty k (List.append_eq_nil_iff.1 eq).2)
   · refine List.all_eq_true.2 fun p mem => ?_
-    obtain ⟨k, rfl⟩ := slots p mem
-    have same := (present ver current q lands k mem).1
-    rw [value] at same
+    obtain ⟨k, rfl, _, same⟩ := slots p mem
     rw [path k, Option.all_some]
-    exact prefix_tags (same _ (List.mem_cons_of_mem _ List.mem_cons_self) _ List.mem_cons_self)
+    exact prefix_tags same
+
+/-- The offsets come from this execution. Only the storage reached
+in the version needs a second length comparison. -/
+theorem made_run_version (laws : StateLaws σ) (cover : CoversUnder σ st a v)
+    {tc : TypeCells σ.Ty} (cells : σ.rangeCells = some tc) {el : σ.Ty}
+    (kind : tc.rangeKind ty ≠ none) (element : σ.element ty = some el)
+    {z u : Int} {p : Place} {run : Held}
+    (made : RunMade (some (tc.subscript ty)) a.store z u (.ref p keys) run)
+    (current : st.rootVer root = some ver) {w : Owned} (value : contentValue (evalAll σ v st) ver = some w)
+    {q : Path} (lands : LandsFrom (st.projectionOf root) (v.place root)
+      ((st.projectionOf root).bind (contentIn (evalAll σ v st))) p q)
+    (base : Stands (some w) q) {y : Owned} (found : w.at? q = some y)
+    (typed : σ.typed y ty = true)
+    (within : ∀ n, σ.measure ty "len" y = some n → (u.toNat : Int) ≤ n)
+    (tags : ∀ j ∈ offsets z.toNat u.toNat,
+      TagsKept (ownedOf (rootContent st a root)) (some w) (q ++ σ.toRelSetting.slotPath ty j)) :
+    runInVersion σ st v a root (some run) = true := by
+  rw [made_slots laws cells kind made]
+  refine storage_run_version (ty := ty) laws cover current value lands base ?_
+  intro e mem
+  obtain ⟨j, hj, rfl⟩ := List.mem_map.1 mem
+  refine ⟨j, ?_, ?_, tags j hj⟩
+  · unfold RelSetting.slotPath
+    rw [show σ.slotsPath ty = [Layout.slots] from (laws.run_slots tc ty cells).1 (.inl kind) ⟨y, typed⟩]
+    rfl
+  · rw [found]
+    exact version_slots laws cells kind element typed within hj
 
 /-- The walk types every evaluated offset. Convert the integer to the
 count type using its actual value, preserving any canonical alias. -/
