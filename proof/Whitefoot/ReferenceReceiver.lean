@@ -7,6 +7,20 @@ in a joining strand. No other activation can take its place while the
 writer is outstanding.
 -/
 
+namespace Kernel
+
+/-- A nested group completes within the enclosing statement. In
+particular the leave row, when present, precedes the enclosing return. -/
+def SiteCode.visibleResume (code : SiteCode) : Bool :=
+  code.sites.all fun s => (code.base.source.fn? s.fn).any fun fn =>
+    (s.positions.getLast?.bind fun last =>
+      (followingWith fn.body last).map (stmtContinuation posInfo fn last)).all fun next =>
+        code.sites.all fun outer => outer.fn != s.fn || outer.solo.all fun parent =>
+          parent.region == s.first || !parent.region.isPrefixOf s.first ||
+            parent.region.isPrefixOf next.1.1
+
+end Kernel
+
 namespace Kernel.ReferenceDelivery
 
 variable {c : Started SiteCode} {env : Env} {m n : Machine SourcePt} {L : Ledger}
@@ -119,13 +133,56 @@ variable {c : Started SiteCode} {env : Env} {m : Machine SourcePt} {L : Ledger}
   {store : Store} {evs : List RowEvent} {s : SourceSite} {fn : SourceFn}
   {a : ActId} {d : ReferenceDelivery} {q : SourcePt}
 
+def Visible (pt : SourcePt) : Prop :=
+  ∀ v, pt.caller = some (.member v) → pt.phase ≠ memberReturnPhase
+
+theorem visibleBack {pt : SourcePt} {code : SiteCode} {last : SPos} {target : Arrival}
+    (point : pt.RunPoint code) (here : code.siteAt pt = some s)
+    (found : code.base.source.fn? s.fn = some fn) (form : s.form = .run)
+    (final : s.positions.getLast? = some last) (follows : followingWith fn.body last = some target)
+    (tested : ReferenceControls.checked code = true) (visible : code.visibleResume = true) :
+    let next := stmtContinuation posInfo fn last target
+    let called := (posInfo fn last).any fun pi => callStatement code.base.params code.base.source pi.stmt
+    let k := if next.1 == (last, 1) && !called then runLeavePhase else next.1.2
+    Visible (backTo pt.inside {fn := s.fn, pos := next.1.1, phase := k}) := by
+  intro next called k
+  cases inside : pt.inside with
+  | none =>
+    intro _ role
+    cases role
+  | some v =>
+    obtain ⟨⟨outer, mem, name, parent, part, region, _⟩, same, within, strict⟩ :=
+      point.enclosing here form v inside
+    have check := List.all_eq_true.mp visible s (List.mem_of_find?_eq_some here)
+    simp only [found, Option.any_some, final, Option.bind_some, follows, Option.map_some,
+      Option.all_some] at check
+    have group := List.all_eq_true.mp check outer mem
+    simp only [name, same, bne_self_eq_false, Bool.false_or] at group
+    have stay := List.all_eq_true.mp group parent part
+    simp only [region, beq_eq_false_iff_ne.mpr strict, List.isPrefixOf_iff_prefix.mpr within,
+      Bool.not_true, Bool.false_or] at stay
+    have allowed := List.all_eq_true.mp tested s (List.mem_of_find?_eq_some here)
+    rw [found, Option.any_some] at allowed
+    have resume := (Bool.and_eq_true_iff.mp allowed).1
+    simp only [ReferenceControls.resume, final, Option.bind_some, follows, Option.map_some,
+      Option.all_some] at resume
+    have active : k ≠ memberReturnPhase := by
+      intro lastPhase
+      change (ReferenceControls.phase k || (k == runLeavePhase && code.inRun s.fn next.1.1)) = true at resume
+      rw [lastPhase] at resume
+      cases resume
+    change v.region.isPrefixOf next.1.1 = true at stay
+    simp only [backTo, MemberAt.next, stay, ↓reduceIte]
+    exact fun _ _ => active
+
 /-- The destination is fixed at launch, before an enclosing member
 can hide the continuation behind its own return phase. -/
 def Destination (code : SiteCode) (s : SourceSite) (fn : SourceFn) (q : SourcePt) : Prop :=
   let w := RefFlow.of (.of code.base.params code.base.source fn)
   flowOf code.base.params code.base.source q = some w ∧
     ((∀ v, q.caller = some (.member v) → q.phase ≠ memberReturnPhase) →
-      w.resume s = some (w.nodeAt q))
+      w.resume s = some (w.nodeAt q)) ∧
+    (ReferenceControls.checked code = true → code.visibleResume = true → Visible q)
 
 theorem destination {es : Launch.Entries SourcePt} {cells : List Cell}
     (point : f.point.RunPoint c.code)
@@ -154,7 +211,7 @@ theorem destination {es : Launch.Entries SourcePt} {cells : List Cell}
         (if (stmtContinuation posInfo fn last target).1 == (last, 1) &&
           !(posInfo fn last).any (fun pi => callStatement c.code.base.params c.code.base.source pi.stmt)
         then runLeavePhase else (stmtContinuation posInfo fn last target).1.2) w
-      constructor
+      refine ⟨?_, ?_, visibleBack point here found form final follows⟩
       · unfold flowOf
         rw [back.2.1, found]
         rfl
@@ -173,7 +230,7 @@ theorem Receiver.fits {code : SiteCode} {r : String} {node : FlowNode}
   rw [receiver.2 y hy g hg same]
   intro _ stays w flow _
   cases Option.some.inj (flow.symm.trans dest.1)
-  rw [← Option.some.inj (result.1.symm.trans (dest.2 stays))]
+  rw [← Option.some.inj (result.1.symm.trans (dest.2.1 stays))]
   exact result.2
 
 #print axioms destination
@@ -182,16 +239,6 @@ theorem Receiver.fits {code : SiteCode} {r : String} {node : FlowNode}
 end Kernel.ReferenceDelivery
 
 namespace Kernel
-
-/-- A nested group completes within the enclosing statement. In
-particular the leave row, when present, precedes the enclosing return. -/
-def SiteCode.visibleResume (code : SiteCode) : Bool :=
-  code.sites.all fun s => (code.base.source.fn? s.fn).any fun fn =>
-    (s.positions.getLast?.bind fun last =>
-      (followingWith fn.body last).map (stmtContinuation posInfo fn last)).all fun next =>
-        code.sites.all fun outer => outer.fn != s.fn || outer.solo.all fun parent =>
-          parent.region == s.first || !parent.region.isPrefixOf s.first ||
-            parent.region.isPrefixOf next.1.1
 
 namespace ReferenceDelivery
 
@@ -489,11 +536,66 @@ theorem Routed.exit (ok : ReferenceRun c.code) (tested : ReferenceControls.check
     start (edge w flow) stop
   intro _ stays table lookup _
   cases Option.some.inj (lookup.symm.trans dest.1)
-  have eq : node = w.nodeAt p := Option.some.inj (resume.symm.trans (dest.2 stays))
+  have eq : node = w.nodeAt p := Option.some.inj (resume.symm.trans (dest.2.1 stays))
   unfold Ledger.now
   rw [record, ← eq]
   exact target
 
 #print axioms Routed.exit
+
+end Kernel.ReferenceDelivery
+
+namespace Kernel.ReferenceDelivery
+
+variable {c : Started SiteCode} {env : Env} {m n : Machine SourcePt} {L : Ledger}
+  {src : StepSource} {y : Strand SourcePt} {g : Frame SourcePt} {v : MemberAt}
+
+/-- A nested delivery has a visible successor. It cannot overwrite a
+result already at the enclosing member's hand-back point. -/
+theorem noWriteAtExit (ok : ReferenceRun c.code) (tested : ReferenceControls.checked c.code = true)
+    (visible : c.code.visibleResume = true) (past : Followed c env m L)
+    (step : stepAt c env m src = some n) (hy : y ∈ m.strands) (hg : g ∈ y.facing)
+    (role : g.point.caller = some (.member v)) (last : g.point.phase = memberReturnPhase)
+    (r : String) : ¬ Writes c.code m L src g.act r := by
+  rintro ⟨f, w, d, frame, _, tag, _, _, due, owner, sends⟩
+  obtain ⟨t, fs, store, evs, ctl, _, run, _⟩ := Followed.runningAt frame step
+  have facing : f ∈ t.facing := by
+    unfold Strand.facing
+    rw [run.mode, run.frames]
+    exact List.mem_cons_self
+  have actual := ok.running past run
+  have inside : f.point.inside = some w := by simp [SourcePt.inside, tag]
+  obtain ⟨x, atPoint, direct⟩ := actual.2.2 d due
+  cases Option.some.inj (inside.symm.trans atPoint)
+  have bound := List.contains_iff_mem.mp
+    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp sends).1).1
+  rw [direct.2.1] at bound
+  have same := owner.trans (direct.2.2 r bound).1
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, q, wait, dest⟩ :=
+    Routed.reached ok tested past run.live t (List.mem_of_find?_eq_some run.lookup) f facing d due
+  have eq := wait.2 y hy g hg same
+  exact dest.2.2 tested visible v (eq ▸ role) (eq ▸ last)
+
+def AtExit (code : SiteCode) (m : Machine SourcePt) (L : Ledger) (a : ActId) (p : SourcePt) : Prop :=
+  ∀ v, p.caller = some (.member v) → p.phase = memberReturnPhase → Finished code m L a
+
+theorem AtExit.beside (ok : ReferenceRun c.code) (tested : ReferenceControls.checked c.code = true)
+    (visible : c.code.visibleResume = true) (past : Followed c env m L)
+    (step : stepAt c env m src = some n) (live : n.ended = none)
+    (hy : y ∈ m.strands) (hg : g ∈ y.facing)
+    (old : g.act ∈ m.store.acts) (other : ∀ f, rowFrame? m src = some f → g.act ≠ f.act)
+    (prior : AtExit c.code m L g.act g.point) :
+    AtExit c.code n (L.step c.code m src n) g.act g.point := by
+  intro w tag last d due
+  obtain ⟨p, wait, fits⟩ := prior w tag last d (Ledger.owedBefore old due)
+  refine ⟨p, wait.beside past step live (fun f frame => (other f frame).symm), ?_⟩
+  intro r mem calls ends table found closed
+  have eq := keepsBeside (c := c) (n := n) old other
+    (noWriteAtExit ok tested visible past step hy hg tag last r)
+  unfold Ledger.now
+  rw [eq]
+  exact fits r mem calls ends table found closed
+
+#print axioms AtExit.beside
 
 end Kernel.ReferenceDelivery
