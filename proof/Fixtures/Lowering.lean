@@ -199,6 +199,7 @@ def rows : List TRow := [
   { name := "Slots<WinNode>", elem := some "WinNode", window := true, rangeKind := some .contiguous },
   { name := "HandlePair", fields := ["Shared", "Shared<u8>"] },
   { name := "HandleChoice", variants := [["Shared"], ["Shared<u8>"]] },
+  { name := "Frozen<KeySet>", handle := true, releaseAction := true, object := some (.frozen, "KeySet") },
   { name := "Frozen<u64>", handle := true, releaseAction := true, object := some (.frozen, "u64") },
   { name := "Frozen<Frozen<u64>>", handle := true, releaseAction := true, object := some (.frozen, "Frozen<u64>") },
   { name := "DecisionState", copy := true, variants := [[], [], []] },

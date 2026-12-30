@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.EntryKeySets
 import Whitefoot.EntryHandleTypes
 import Whitefoot.OwnProofs.StackOrder
 import Whitefoot.OwnProofs.EntryAnchors
@@ -841,5 +842,84 @@ theorem unused_copy_after_write (after : Store) :
 
 #guard accepted cells (fun _ _ _ => true) readsLentState.prog
 #guard accepted frozenCells (fun _ _ _ => true) readsAfterRelease.prog
+
+/-! ## A saved ordinary map range with a frozen selecting key set -/
+
+namespace SavedKeys
+
+private def keys := Prelude.KeySet.mk 1 9 [[97]]
+private def entries := (Sel.entries (lent "table") keys).capture [frozenValue]
+
+private def loan (second : Bool) : EntryStart :=
+  { args := [("r", entries), ("copy", entries), ("q", .ref (lent "k")),
+      (entryName "r", entries), (entryName "copy", entries), (entryName "q", .ref (lent "k"))]
+    caller := [("table", .emptyMap 0), ("k", .handle ([], 0))] ++
+      if second then [("other", .handle ([], 0))] else []
+    objects := [⟨.frozen, if second then 2 else 1, keys.owned, releaseWalk cells "KeySet"⟩] }
+
+private def replaceKey (reads : List RowEntry) : Body T :=
+  { params := [("r", "Entries<u8>", .ref), ("copy", "Entries<u8>", .ref), ("q", "Frozen<KeySet>", .ref)]
+    row := rowWrites "q" :: reads
+    locals := [("n", "Frozen<KeySet>", .own)]
+    nodes := [
+      nd [.share "n" (.leaf (lit keys.owned)) "KeySet"] [1],
+      nd [.assign (via "q") (.leaf (mv (B "n"))), .scopeExit []] [2],
+      nd [retStatus 0] []] }
+
+private def check (second : Bool) (reads : List RowEntry) : Bool :=
+  startCheck cells (replaceKey reads) (loan second)
+    (fun x => if x == "table" then "Map<u8>" else "Frozen<KeySet>") (fun _ => "KeySet")
+
+#guard check false []
+#guard !check false [rowReads "r"]
+#guard !check false [rowReads "copy"]
+#guard check true [rowReads "copy"]
+#guard entries.selectors == [frozenValue]
+#guard entries.basePlace == some (lent "table")
+#guard startWrites (replaceKey []) (loan false) == [lent "k"]
+
+-- The two names have equal saved values. Only the second name occurs in
+-- this row. Its backing cannot be discharged by looking at the first.
+private def saved : Store := { roots := (loan true).roots }
+private def used (x : String) :=
+  EntryKeys.UsedSelector (replaceKey [rowReads "copy"]) (loan true) saved (loan true).act x entries frozenValue
+
+example : used "copy" :=
+  ⟨⟨"Entries<u8>", List.mem_cons_of_mem _ List.mem_cons_self⟩,
+    List.mem_cons_of_mem _ List.mem_cons_self, rfl, List.mem_cons_self, rfl⟩
+
+example : ¬ used "r" := by
+  intro occurrence
+  cases occurrence.2.2.2.2
+
+private def invalidated (x : String) : Bool :=
+  let b := replaceKey []
+  let c : Ctx T := { tc := cells, body := b, node := 1, pr := fun _ _ => false }
+  let initial := entryState b
+  let after := writeEffect c initial (via "q")
+  initial.holders.any (fun h => h.name == x && h.invalid.isNone) &&
+    after.holders.any (fun h => h.name == x && h.invalid.isSome)
+
+#guard invalidated "r" && invalidated "copy"
+
+-- Observe the boundary after releasing the old key and before retiring
+-- the entry frame. The saved names alone do not keep the object alive.
+private def boundary (second : Bool) : Bool :=
+  let code : Lowered := { prog := [replaceKey []] }
+  let a := loan second
+  (List.range 12).any fun n =>
+    let m := runTo code n (startWith code a)
+    let old := m.obj? ([], 0)
+    m.store.get? (lent "k") == some (.owned (.handle ([], 1))) &&
+    old.any (fun obj => obj.ended == 1 && obj.live == second) &&
+    m.store.root? (.binding a.act (entryName "r")) == some entries &&
+    m.store.root? (.binding a.act (entryName "copy")) == some entries &&
+    selectorBacked (m.store.get? frozenValue) == second &&
+    (second || (m.store.get? frozenValue).isNone)
+
+#guard boundary false
+#guard boundary true
+
+end SavedKeys
 
 end OwnFixture.EntryStartTesting
