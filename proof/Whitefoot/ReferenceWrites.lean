@@ -345,3 +345,90 @@ theorem value (homes : Homes roots a pt)
 
 end Keeps
 end Kernel.ReferenceRoots
+
+namespace Kernel.ReferenceRoots
+
+def writesChecked (code : SiteCode) (roots : List String) (prm : RowParams) (src : Source)
+    (pos : SPos) (pi : PosInfo) : Bool :=
+  let s := pi.stmt
+  let expr := fun t : Tree => t.kids.find? (·.prod == "expr")
+  let check := checkedValue code roots prm src pi.scope
+  if s.prod = "let_stmt" then
+    let x := match s.kids with
+      | _ :: .leaf t :: _ => t.text
+      | _ => ""
+    (s.kids.find? (·.prod == "ordinary_let_rhs")).any fun rhs =>
+      (expr rhs).any (check (binderName x pos))
+  else if s.prod = "set_stmt" then
+    outsideOutputs code displacedName &&
+      (s.kids.find? (·.prod == "place")).any fun p =>
+        (wholeName pi.scope p).any fun dest => (expr s).any (check dest)
+  else (expr s).any (noExchange prm src)
+
+namespace Keeps
+
+variable {code : SiteCode} {roots : List String} {prm : RowParams} {src : Source}
+  {pt : SourcePt} {a : ActId} {fn : SourceFn} {pi : PosInfo}
+
+theorem zero (homes : Homes roots a pt)
+    (ok : ReferenceControls.statement prm src pt.fn fn pt.pos pi = true)
+    (checked : writesChecked code roots prm src pt.pos pi = true) (start : pt.phase = 0) :
+    Keeps code pt.inside a (stmtRow (fun q _ => q) prm src posInfo pt a fn pi) := by
+  unfold ReferenceControls.statement at ok
+  simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, Option.isNone_iff_eq_none] at ok
+  have low : ¬ leavePhase 0 ≤ 0 := by decide
+  have other : ((0 : Nat) == 1) = false := rfl
+  rcases ok.2 with (⟨⟨⟨kind, form⟩, init⟩, rhs⟩ | ⟨⟨⟨kind, update⟩, target⟩, expr⟩) |
+      ⟨⟨⟨kind, expr⟩, _⟩, _⟩
+  · obtain ⟨r, found, expr⟩ := (Option.any_eq_true _ _).mp rhs
+    obtain ⟨e, atExpr, plain⟩ := (Option.any_eq_true _ _).mp expr
+    simp only [ReferenceControls.expression, Bool.and_eq_true, Option.isNone_iff_eq_none] at plain
+    obtain ⟨⟨⟨⟨call, object⟩, instance_⟩, spawn⟩, fork⟩ := plain
+    simp only [writesChecked, kind, ↓reduceIte, found, Option.any_some, atExpr] at checked
+    simp only [stmtRow, start, low, ↓reduceIte, kind, form, init, found, other,
+      Bool.false_eq_true, atExpr, call, spawn, object, instance_, fork]
+    exact value homes checked fun _ safe => write safe edgeKeeps
+  · obtain ⟨e, atExpr, plain⟩ := (Option.any_eq_true _ _).mp expr
+    simp only [ReferenceControls.expression, Bool.and_eq_true, Option.isNone_iff_eq_none] at plain
+    obtain ⟨⟨⟨⟨call, object⟩, instance_⟩, _⟩, _⟩ := plain
+    simp only [writesChecked, kind, show "set_stmt" ≠ "let_stmt" from by decide,
+      ↓reduceIte, Bool.and_eq_true, atExpr, Option.any_some] at checked
+    obtain ⟨temp, place⟩ := checked
+    obtain ⟨p, found, wholeCheck⟩ := (Option.any_eq_true _ _).mp place
+    obtain ⟨dest, name, test⟩ := (Option.any_eq_true _ _).mp wholeCheck
+    simp only [stmtRow, start, kind, update, target, atExpr, call, object, instance_,
+      beq_self_eq_true, ↓reduceIte, low, other, Bool.false_eq_true, found]
+    apply value homes test
+    intro h safe
+    apply whole name
+    exact assign temp safe fun _ => edgeKeeps
+  · obtain ⟨e, atExpr, plain⟩ := (Option.any_eq_true _ _).mp expr
+    simp only [ReferenceControls.expression, Bool.and_eq_true, Option.isNone_iff_eq_none] at plain
+    obtain ⟨⟨⟨⟨call, object⟩, instance_⟩, _⟩, _⟩ := plain
+    simp only [writesChecked, kind, show "if_stmt" ≠ "let_stmt" from by decide,
+      show "if_stmt" ≠ "set_stmt" from by decide, ↓reduceIte, atExpr, Option.any_some] at checked
+    simp only [stmtRow, start, kind, atExpr, call, object, instance_, beq_self_eq_true,
+      ↓reduceIte, low, other, Bool.false_eq_true, List.append_nil]
+    apply expression checked
+    intro h
+    repeat' first | exact outside _ | exact finish _ | split
+
+theorem ordinary (homes : Homes roots a pt)
+    (ok : ReferenceControls.statement prm src pt.fn fn pt.pos pi = true)
+    (checked : writesChecked code roots prm src pt.pos pi = true)
+    (stage : ReferenceControls.phase pt.phase = true) :
+    Keeps code pt.inside a (stmtRow (fun q _ => q) prm src posInfo pt a fn pi) := by
+  simp only [ReferenceControls.phase, Bool.or_eq_true, beq_iff_eq] at stage
+  rcases stage with (start | first) | second
+  · exact zero homes ok checked start
+  · simp only [stmtRow, first, Nat.le_refl, ↓reduceIte, Nat.sub_self]
+    exact edgeKeeps
+  · simp only [stmtRow, second, show leavePhase 0 ≤ leavePhase 1 from by decide, ↓reduceIte,
+      show leavePhase 1 - leavePhase 0 = 1 from rfl]
+    exact edgeKeeps
+
+#print axioms zero
+#print axioms ordinary
+
+end Keeps
+end Kernel.ReferenceRoots
