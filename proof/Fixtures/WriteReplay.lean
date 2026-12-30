@@ -104,4 +104,64 @@ example {ms : Nat → Machine SourcePt} {j t n : Nat} {y : StrandId} {a : Access
     (checked : checkWriters ms j t n y a = true) : CoverWriters ms j t n y a :=
   checkWriters_sound checked
 
+open DerivedSites
+
+private def twice : Program :=
+  { afterLoop with
+    name := "two writes in one actual call after a loop"
+    source := programOf (["fn put(s: &u64, v: u64) -> result: unit writes(s) {",
+      "  set s^ = v;", "  set s^ = v;", "  return unit;", "}",
+      "fn main() -> result: u64 pure {", "  let s = 10_u64;", "  let dst = 0_u64;",
+      "  let y = 0_u64;"] ++ times 4 ["    set s = s +wrap i;"] ++
+      ["  put(s: &dst, v: s);", "  set y = s;", "  return dst;", "}"]) }
+
+private def observed (program : Program) (repeatWrite : Bool) : Option Bool := do
+  let c : Started SiteCode := ⟨program.code, {}, EntryStart.formed_empty⟩
+  let steps ← traceOf c (fun _ k => k - 1) fuel (Machine.start c)
+  let ms := machines (Machine.start c) steps
+  let last ← steps.getLast?
+  let (key, _) ← last.post.launches.find? fun (_, pt) => pt.pos == [4]
+  let group := last.post.members.filter fun (_, k) => (k.origin, k.site) == key
+  let (y, k) ← group.find? fun (_, k) => k.index == 0
+  let (sibling, _) ← group.find? fun (_, k) => k.index == 1
+  let (_, j) ← steps.zipIdx.find? fun (e, _) =>
+    e.post.members.contains (y, k) && !e.pre.members.contains (y, k)
+  let dst := binderName "dst" [1]
+  let q := Place.binding ([], 0) dst
+  let other := Place.binding ([], 0) (binderName "y" [2])
+  let wrapper := (y, 0)
+  let initial := (ms (j+1)).store
+  guard (initial.root? (.binding wrapper ("%arg." ++ dst)) == some (Held.ref q))
+  guard (initial.roots.all fun (r, _) => match r with
+    | .binding owner name => owner != wrapper || !name.startsWith "$in"
+    | _ => true)
+  let hits := (List.range steps.length).flatMap fun t =>
+    (stepAccesses (ms t) (ms (t+1))).zipIdx.filterMap fun ((z, a), n) => do
+      guard (j < t && a.kind == .write && ((z == y && a.place == q) ||
+        (z == sibling && a.place == other)))
+      let st ← (ms t).strand? z
+      let act ← st.actor
+      return (t, n, z, act, a)
+  let (u, _, z, _, b) :: writes := hits | none
+  guard (z == sibling && !b.place.covers q && writes.length == (if repeatWrite then 2 else 1))
+  let (i, h, _, firstAct, first) ← writes.head?
+  let (t, n, _, act, a) ← writes.getLast?
+  guard (u < i && firstAct == act && act != wrapper && a.place == q && first.place == q)
+  guard (!repeatWrite || (i < t && first.place.covers a.place && !checkWriters ms j t n sibling a))
+  for (turn, index, who, actor, access) in writes do
+    guard (who == y && actor == act && checkWriters ms j turn index y access)
+    let st ← (ms turn).strand? who
+    let f ← st.frames.head?
+    guard (f.act == act && f.point.fn == "put")
+    let before ← rowStoreBefore c (ms turn) st f index
+    let .ok _ evs _ := execRow st.reach (Code.rowAt c f.point f.act) (ms turn).store [] | none
+    guard ((RowEvent.accesses evs)[index]? == some access &&
+      before.root? (.binding act (entryName "s")) == some (Held.ref q) &&
+      before.get? q == some (u64V (if turn == i then 0 else 16)) &&
+      (ms (turn+1)).store.get? q == some (u64V 16))
+  return checkWriters ms j i h y first
+
+#guard observed afterLoop false == some true
+#guard observed twice true == some true
+
 end MemberProbe.CopyCases
