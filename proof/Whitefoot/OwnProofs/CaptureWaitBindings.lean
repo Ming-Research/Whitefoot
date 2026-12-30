@@ -219,7 +219,7 @@ theorem WaitingOn.atomic_delivery {o : ObjId} {hd : Atomic} {seen : List (Held �
     rw [d.leaves, only] at mem
     exact mem
   by_cases named : h.name ∈ (Ev.atomicBegin x place guard).begun
-  · obtain ⟨obj, _, bound⟩ := (RowBegins.begin_waits (d := d.toRowContext) only).2 h.name named
+  · obtain ⟨obj, _, bound⟩ := (RowBegins.begin_waits (d := d.toRowContext.toInput) only).2 h.name named
     have binder := RowShares.binder_mem (d := d.toRowRun) only named
     obtain ⟨stored, t, decl, ty⟩ := wait.acquired past reach mode turn step found run binder bound
     have targets := (RowBegins.begin_holder d.context d.input x place guard).1 h member named

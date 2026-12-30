@@ -126,7 +126,7 @@ theorem Paths.tail_lower {g : Frame P} {fn j : Nat} {b : Body Ty} {a : AState Ty
   refine (TailSteps.entered_types (d := d) (g := TailSteps.next d entry) rfl rfl (TailSteps.enters ctl)
     (tail_bindings ctl) low (free r named)).trans ?_
   have types : d.R.rootTy rest d.store = d.R.rootTy rest d.m.store := row_types (d := d) stack fun _ hx => hx
-  rw [types, RowShares.boundary_types d.toRowContext (TailSteps.quiet ctl) d.finalBoundary]
+  rw [types, RowShares.boundary_types d.toRowContext.toInput (TailSteps.quiet ctl) d.finalBoundary]
   exact shorter_types d.reached d.running stack d.point d.body mem named
 
 /-- The new activation starts from the argument copies. Every caller

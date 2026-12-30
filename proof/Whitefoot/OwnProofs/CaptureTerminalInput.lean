@@ -14,7 +14,7 @@ from the positions used to select a holder's own targets. -/
 private def Excludes (i : Sym) (x : String) (xs : List (Holder Ty)) :=
   ∀ g ∈ xs, g.name = x → CaptureFresh.Paths i g.targets
 
-private theorem converted (xs : List (Holder Ty)) {rb : List String} (reb : x ∈ rb)
+private theorem converted [DecidableEq Ty] (xs : List (Holder Ty)) {rb : List String} (reb : x ∈ rb)
     (away : ∀ r p e, i ≠ .header j x r p e) :
     Excludes i x (xs.map (Holder.atHeader j rb)) := by
   intro g hg eq
@@ -64,6 +64,7 @@ private theorem summarized {xs cur : List (Holder Ty)} {backs : List (AState Ty)
   exact fold_inv (CaptureFresh.Paths i) (before eq)
     (fun _ acc l hl => acc.add (found l (List.mem_filter.mp hl).1))
 
+omit [DecidableEq Ty] in
 private theorem kept_excludes {xs ys : List (Holder Ty)} (old : Excludes i x xs)
     (now : Excludes i x ys) : Excludes i x (keepHolders xs ys) := by
   intro h hh

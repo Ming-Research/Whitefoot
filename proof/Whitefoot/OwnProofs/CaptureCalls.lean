@@ -346,7 +346,7 @@ theorem Paths.through_row (d : RowDone C P Ty) {callers : List (Frame P)}
   by_cases stateful : ∃ o, q.root = .state o
   · obtain ⟨o, root⟩ := stateful
     have quiet := h.holder_no_begin hz valid hw.1.1 (by rw [hw.1.2.1]; exact hq) root
-    exact congrFun (boundary_types d.toRowContext quiet d.finalBoundary) _
+    exact congrFun (boundary_types d.toRowContext.toInput quiet d.finalBoundary) _
   · exact rootTy_off_state d.R d.st.frames d.m.store d.store fun o eq => stateful ⟨o, eq⟩
 
 /-- From a caller's paths before the returning row, obtain its paths
