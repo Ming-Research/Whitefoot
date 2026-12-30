@@ -555,6 +555,43 @@ theorem selector_segment (d : RowInput C P Ty) (noBegin : d.node.beginsAtomic = 
   · rw [all]
     simp [RowEvent.accesses]
 
+/-- A recorded selector supplies the binding's type through the last
+surviving access. When lookup instead used a caller path, retain the exact
+formation and its snapshot for the inherited-source proof. The lookup
+alone gives no permission to keep that caller handle. -/
+theorem recorded_at_boundary (d : RowInput C P Ty) (noBegin : d.node.beginsAtomic = false)
+    {h : Holder Ty} {T : Ty} (bound : h.name ∈ d.node.evs.flatMap Ev.boundRefs)
+    (decl : d.b.decl? h.name = some (T, .ref))
+    (x : RowAccess d.toRowRun) {ts : List Place} {support : RefSupport} {z : Sel}
+    (record : .refBind (.binding d.f.act h.name) ts support ∈ x.added)
+    (picked : recordSel ts support.base = some z)
+    (before : RowFrozen d.toRowRun h x.after (x.prior ++ x.added) (z.capture support.selectors))
+    {pre : List (Ev Ty)} {u : Store} {later tail : List RowEvent}
+    (cut : d.boundary pre u later) (mem : h ∈ (d.captures pre).input.holders) (valid : h.invalid = none)
+    (whole : later = (x.prior ++ x.added) ++ tail) (free : ¬ BindsRoot (.binding d.f.act h.name) tail) :
+    (EntriesTyped.FrozenBinding d.R.tc u (d.R.rootTy d.st.frames u) d.f.act h.name T ∧
+      ∃ q k a, q ∈ support.selectors ∧
+        EntriesTyped.PositionAt d.R.tc u (d.R.rootTy d.st.frames u) q k a T z) ∨
+    ∃ q k a es e i s p, x.sourceAt es e i h.name ts support ∧
+      d.snapshot (d.captures es).accesses = some s ∧ e.formedPlace d.context h.name = some p ∧
+      RowEdit.inheritedFrozen s d.f.act (d.captures es).refs p = true ∧
+      q ∈ RowEdit.callerPaths s ∧ q ∉ support.selectors ∧
+      EntriesTyped.PositionAt d.R.tc x.after (d.R.rootTy d.st.frames x.after) q k a T z := by
+  have inside := before.inside
+  rw [RowBinding.capture_frozen] at inside
+  obtain ⟨q, k, a, pos, source⟩ := RowFormedStep.position_after_record d bound decl x record picked inside
+  by_cases listed : q ∈ support.selectors
+  · have member : q ∈ (z.capture support.selectors).selectors := by cases z <;> exact listed
+    obtain ⟨held, current⟩ := selector_segment d noBegin (RowPrefix.step x.path x.advance)
+      before member pos cut mem valid whole free
+    refine .inl ⟨EntriesTyped.FrozenBinding.of_selection held.root (z := z) (by cases z <;> rfl)
+      ?_ (fun _ => current.current), q, k, a, listed, current⟩
+    cases z with
+    | one => rfl
+    | elems b es => exact List.all_eq_true.mp (RowBinding.boundary_ranges (d := d) cut) _ (ov_root?_mem held.root)
+  obtain ⟨es, e, i, s, p, atSource, snap, place, inherited, caller⟩ := source.resolve_left listed
+  exact .inr ⟨q, k, a, es, e, i, s, p, atSource, snap, place, inherited, caller, listed, pos⟩
+
 /-- A reference valid after an event that records no binding of it was valid
 before the event. -/
 theorem holder_before (d : RowInput C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty} {s s' : Store}
