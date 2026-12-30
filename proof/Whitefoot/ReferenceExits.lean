@@ -88,7 +88,8 @@ theorem AtExit.ordinary (ok : ReferenceRun c.code) (tested : ReferenceControls.c
     have result := next p valid flow (.inl ⟨_, move⟩)
     rw [move]
     exact result
-  · have move : ctl = .scopeExit ends rel (v.next p) := eq
+  · have move : ctl = .scopeExit (ends.filter fun name => !v.isOuter name)
+        (v.releases f.act ends rel) (v.next p) := eq
     have result := next p valid flow (.inr (.inr ⟨_, _, _, move⟩))
     rw [move]
     exact result
