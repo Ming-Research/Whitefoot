@@ -616,7 +616,7 @@ private theorem begins_hold {pi : PosInfo} (hs : ScopeAt N act pi.scope) {pt : S
   · exact begins_outside _
   · exact begins_holdAll hs (begins_finish _)
 
-private theorem begins_list {pi : PosInfo} (hs : ScopeAt N act pi.scope) {pt : SourcePt} {es : List Tree} {i : Nat} :
+theorem begins_list {pi : PosInfo} (hs : ScopeAt N act pi.scope) {pt : SourcePt} {es : List Tree} {i : Nat} :
     Begins N (listRow mk prm src pt act pi es i false) := by
   unfold listRow
   simp only [Bool.false_eq_true, ↓reduceIte]
@@ -777,13 +777,13 @@ theorem fresh_begins {prm : RowParams} {src : Source} (names : ∀ f ∈ src.fns
     | some pi =>
       have fine := fresh f pi hf hi
       have own := names f (List.mem_of_find?_eq_some hf)
-      have counter := counter_apart (pt := pt) own hi act
-      obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.mp hi
+      obtain ⟨s0, at_, eq⟩ := Option.map_eq_some_iff.mp hi
       have scope : ScopeAt (fun r => r ≠ .binding act (hiddenName "result" pt.pos)) act pi.scope := by
         intro y r found_ same
         cases same
         rw [← eq] at found_
         exact hidden_hashed "result" pt.pos ((SourceNames.scopeAt own pt.pos).lookup found_)
+      have counter := counter_apart (pt := pt) own hi act
       by_cases zero : pt.phase = 0
       · cases stage : listStage? prm src pt.fn pi.stmt pt.phase with
         | some found =>
