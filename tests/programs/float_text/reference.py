@@ -172,6 +172,8 @@ def check(count, seed):
 
 def shortest_from_repr(d):
     """Python's repr digits (David Gay's shortest) as (negative, c, n, q, 17)."""
+    if d == 0:
+        return bits(d) >> 63, 0, 1, 0, 17
     text = repr(abs(d))
     mantissa, _, exponent = text.partition('e')
     whole, _, part = mantissa.partition('.')
@@ -333,7 +335,7 @@ def selfcheck():
 
 def nonfinite_text(pattern):
     sign = '-' if pattern >> 63 else ''
-    return sign + ('inf' if (pattern & FRACTION_MASK) == 0 else 'nan')
+    return sign + 'inf' if (pattern & FRACTION_MASK) == 0 else 'nan'
 
 
 def shortest_reply(pattern):
@@ -363,11 +365,31 @@ def window_reply(pattern, capacity):
     text = shortest_text(double_of(pattern))
     if len(text) <= capacity:
         return text
-    return 'small %02d' % len(text)
+    return 'small ' + hex16(len(text))
 
 
 def read_pair(text):
-    return 'R' + text, read_expected(text)
+    reply = read_expected(text)
+    # Python also accepts whitespace, underscores and nonfinite names.
+    # The module accepts only decimal tokens consuming the entire window.
+    expected = 'syntax'
+    if text.isascii() and text.strip() == text and set(text) <= set('0123456789eE+-.'):
+        try:
+            value = float(text)
+        except ValueError:
+            pass
+        else:
+            mantissa = text.lower().partition('e')[0]
+            if math.isinf(value):
+                kind = 'overflow'
+            elif value == 0 and any(c in '123456789' for c in mantissa):
+                kind = 'underflow'
+            else:
+                kind = 'ok'
+            expected = f'{kind} {bits(value):016x}'
+    if reply != expected:
+        raise SystemExit(f'read {text!r}: expected {expected}, got {reply}')
+    return 'R' + text, reply
 
 
 def shortest_pair(pattern):
@@ -536,6 +558,29 @@ def sweep_midpoints(random_count):
     return pairs
 
 
+def check_writers(families):
+    """Cross-check the actual writer inputs, including values used only by G or W."""
+    checked = set()
+    for _, pairs in families:
+        for request, reply in pairs:
+            if request.startswith('R'):
+                continue
+            pattern = int(request[-16:], 16)
+            if not finite_pattern(pattern) or pattern in checked:
+                continue
+            checked.add(pattern)
+            value = double_of(pattern)
+            sign, coefficient, count, exponent, _ = shortest_from_repr(value)
+            digits = (0, 1, 0) if value == 0 else shortest(value)
+            if (pattern >> 63, *digits) != (sign, coefficient, count, exponent):
+                raise SystemExit(f'shortest {pattern:016x}: repr {value!r}, got {digits}')
+            for precision in (1, 6, 14, 17):
+                expected = format(value, f'.{precision}g')
+                actual = significant_text(value, precision)
+                if actual != expected:
+                    raise SystemExit(f'{pattern:016x} precision {precision}: expected {expected}, got {actual}')
+
+
 def generate(directory, scale):
     os.makedirs(directory, exist_ok=True)
     if hasattr(sys, 'set_int_max_str_digits'):
@@ -549,6 +594,20 @@ def generate(directory, scale):
         ('sweep_powers', sweep_powers()),
         ('sweep_midpoints', sweep_midpoints(100 * scale)),
     ]
+    grid = 999 * 61
+    sizes = {
+        'sweep_random': 7 * 10000 * scale,
+        'sweep_decimal_reads': grid,
+        'sweep_decimal_writes': 2 * grid,
+        'sweep_powers': 2 * 3 * (1024 + 1074),
+        'sweep_midpoints': 4 * (15 + 100 * scale),
+    }
+    if len(CASES) != 23:
+        raise SystemExit('incomplete named float cases')
+    for name, pairs in families:
+        if name in sizes and len(pairs) != sizes[name]:
+            raise SystemExit(f'{name}: expected {sizes[name]} requests, got {len(pairs)}')
+    check_writers(families)
     for name, pairs in families:
         with open(os.path.join(directory, name + '.in'), 'w',
                   newline='\n') as requests, \
