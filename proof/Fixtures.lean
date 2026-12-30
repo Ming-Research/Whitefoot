@@ -470,6 +470,7 @@ import Fixtures.LoopStretches
 import Fixtures.CountedLoops
 import Fixtures.SummaryCover
 import Fixtures.SummaryCoverTesting
+import Fixtures.ParentPlaces
 import Fixtures.WaitingArrivals
 import Fixtures.JoinRootsTesting
 import Fixtures.SelectedReferencesTesting
@@ -530,7 +531,9 @@ import Fixtures.StartedArgumentsTesting
 import Fixtures.ConstantBindingsTesting
 import Fixtures.TakenParts
 import Fixtures.JoinHistories
+import Fixtures.WaitingJoins
 import Fixtures.BodyReturns
+import Fixtures.ReturnedWrites
 import Fixtures.ArgumentStores
 import Fixtures.FunctionEnds
 import Fixtures.RowPrefixes
@@ -595,6 +598,10 @@ import Fixtures.LedAlike
 import Fixtures.PartReadsListed
 import Fixtures.EndedTemporaries
 import Fixtures.TemporaryWays
+import Fixtures.EndedTemporariesTesting
+import Fixtures.KeptWays
+import Fixtures.WaysAcrossCalls
+import Fixtures.HostCallSpares
 import Fixtures.WrittenValues
 import Fixtures.FoundReads
 import Fixtures.OffsetReads
@@ -604,7 +611,6 @@ import Fixtures.PlacePremises
 import Fixtures.PayloadPlaces
 import Fixtures.EndedTemporariesTesting
 import Fixtures.HeldSubscriptsTesting
-import Fixtures.KeptWays
 import Fixtures.OuterReferencesTesting
 import Fixtures.OuterReferencesRunTesting
 import Fixtures.KnownReferents

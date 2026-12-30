@@ -468,13 +468,18 @@ structure Arrives (prm : RowParams) (src : Source) (f : SourceFn) (pt : SourcePt
   result : phase = 1 → prodAt f.body pos = some "loop_stmt" ∨ prodAt f.body pos = some "expr_stmt" ∨
     pos = pt.pos ∧ pt.phase = evalPhase f pt.pos
 
+  /-- A return list begins at zero, skips phase 20, and reaches an
+  odd list phase only after holding moved operands. -/
+  listed : 20 ≤ phase → prodAt f.body pos = some "return_stmt" →
+    phase ≠ 20 ∧ (phase % 2 = 1 → heldMoves prm src f pos phase ≠ [])
+
 variable {prm : RowParams} {sp : SourceStateParams σ} {src : Source}
 
 theorem Lands.arrives {pos : SPos} {phase : Nat} {pt' : SourcePt} (h : Lands f.body pt' pos phase)
     (here : pt'.pos = pt.pos) (first : pt'.phase = 0 → pt.phase = evalPhase f pt.pos) :
     Arrives prm src f pt σ pos phase := by
   obtain ⟨own, pack, part, big, one⟩ := h
-  refine ⟨fun e => absurd e pack, fun e => (own e).trans here, fun leaves => ?_, fun e => ?_⟩
+  refine ⟨fun e => absurd e pack, fun e => (own e).trans here, fun leaves => ?_, fun e => ?_, fun le kind => absurd kind (big le)⟩
   · unfold leavingSlots at leaves
     rcases Bool.or_eq_true_iff.1 leaves with e | e
     · exact absurd (eq_of_beq e) part
@@ -517,12 +522,13 @@ theorem list_arrives {rd : ActReads σ} {fuel : Nat} {s0 : Tree} {x : List Tree 
         (throughCompletion f.body pt.pos pt.phase a).1.2 := by
     intro a h
     cases h
-    have away : ∀ p, p ≠ 1 → leavingSlots prm src f pt.pos p = false → Arrives prm src f pt σ pt.pos p :=
-      fun p one no => ⟨fun _ => packed, fun _ => rfl, fun leaves => (by rw [no] at leaves; cases leaves),
-        fun e => absurd e one⟩
+    have away : ∀ p, p ≠ 1 → p ≠ 20 → (20 ≤ p → p % 2 ≠ 1) →
+        leavingSlots prm src f pt.pos p = false → Arrives prm src f pt σ pt.pos p :=
+      fun p one skip even no => ⟨fun _ => packed, fun _ => rfl, fun leaves => (by rw [no] at leaves; cases leaves), fun e => absurd e one,
+        fun large _ => ⟨skip, fun odd => absurd odd (even large)⟩⟩
     unfold throughCompletion
     split
-    · refine away 12 (by decide) ?_
+    · refine away 12 (by decide) (by decide) (by decide) ?_
       unfold leavingSlots
       rw [hs, Option.bind_some]
       cases found : listStage? prm src f.name s0.stmt 12 with
@@ -531,7 +537,11 @@ theorem list_arrives {rd : ActReads σ} {fuel : Nat} {s0 : Tree} {x : List Tree 
         rcases (stage_return found).2.1 with e | e
         · exact absurd e (by decide)
         · exact absurd e (by decide)
-    · refine away (afterListed es.length i) ?_ ?_
+    · refine away (afterListed es.length i) ?_ ?_ ?_ ?_
+      · unfold afterListed
+        split <;> omega
+      · unfold afterListed
+        split <;> omega
       · unfold afterListed
         split <;> omega
       · unfold leavingSlots afterListed
@@ -585,7 +595,8 @@ theorem list_arrives {rd : ActReads σ} {fuel : Nat} {s0 : Tree} {x : List Tree 
           cases h
           unfold throughCompletion
           split
-          · refine ⟨fun _ => packed, fun _ => rfl, fun leaves => ?_, fun e => absurd (show (12 : Nat) = 1 from e) (by decide)⟩
+          · refine ⟨fun _ => packed, fun _ => rfl, fun leaves => ?_, fun e => absurd (show (12 : Nat) = 1 from e) (by decide),
+              fun le => absurd (show 20 ≤ (12 : Nat) from le) (by decide)⟩
             exfalso
             unfold leavingSlots at leaves
             rw [hs, Option.bind_some] at leaves
@@ -597,7 +608,7 @@ theorem list_arrives {rd : ActReads σ} {fuel : Nat} {s0 : Tree} {x : List Tree 
               rcases (stage_return found).2.1 with e | e
               · exact absurd e (by decide)
               · exact absurd e (by decide)
-          · refine ⟨fun _ => packed, fun _ => rfl, fun _ => ⟨rfl, fun m' hm' => ?_⟩, fun e => ?_⟩
+          · refine ⟨fun _ => packed, fun _ => rfl, fun _ => ⟨rfl, fun m' hm' => ?_⟩, fun e => ?_, ?_⟩
             · have hm' : m' ∈ heldMoves prm src f pt.pos (20 + 2 * i + 1) := hm'
               have here : (20 + 2 * i + 1 - 20) / 2 = i := by omega
               unfold heldMoves at hm'
@@ -610,6 +621,17 @@ theorem list_arrives {rd : ActReads σ} {fuel : Nat} {s0 : Tree} {x : List Tree 
               exact acts_parts measure (fun _ => by rw [names]) made
             · have e : 20 + 2 * i + 1 = 1 := e
               omega
+            · change 20 ≤ 20 + 2 * i + 1 → prodAt f.body pt.pos = some "return_stmt" →
+                20 + 2 * i + 1 ≠ 20 ∧ (_ → heldMoves prm src f pt.pos (20 + 2 * i + 1) ≠ [])
+              refine fun _ _ => ⟨by omega, fun _ => ?_⟩
+              have here : (20 + 2 * i + 1 - 20) / 2 = i := by omega
+              unfold heldMoves
+              rw [hs]
+              dsimp only
+              rw [next _ (by omega), here]
+              dsimp only
+              rw [he, Option.bind_some, ← names, moves, Option.toList_some]
+              exact List.cons_ne_nil _ _
         · exact to_nil
 
 /-- Each edge of a point that goes to a point of the machine arrives at a
@@ -646,7 +668,8 @@ theorem symEdges_land (prm : RowParams) (sp : SourceStateParams σ) (src : Sourc
             intro e he _
             cases List.mem_singleton.1 he
             refine ⟨fun e => absurd (show (11 : Nat) = 17 from e) (by decide), fun _ => rfl,
-              fun _ => ⟨rfl, fun m' hm' => ?_⟩, fun e => absurd (show (11 : Nat) = 1 from e) (by decide)⟩
+              fun _ => ⟨rfl, fun m' hm' => ?_⟩, fun e => absurd (show (11 : Nat) = 1 from e) (by decide),
+              fun le => absurd (show 20 ≤ (11 : Nat) from le) (by decide)⟩
             have hm' : m' ∈ heldMoves prm src f pt.pos 11 := hm'
             unfold heldMoves at hm'
             rw [hs] at hm'
