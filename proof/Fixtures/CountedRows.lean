@@ -159,6 +159,20 @@ theorem evidence_of_rows (reached : R.run.Reached m) (agreed : R.run.AgreedRun m
   evidence_of_exits (walks := fun _ => false) rfl reached agreed
     (fun _ _ _ _ _ _ no => (Bool.false_ne_true no).elim) all
 
+/-- A mismatched walk fails at the creation row even without a later
+machine or any source node at that point. -/
+example {s : StrandId} {st : Strand P} {f : Frame P} {out : Store} {events : List RowEvent}
+    {kind : ObjKind} {walk : Owned → List ObjId} {v : Owned} {dest : Place} {next : P} {ty : Ty}
+    (law : LawfulCells R.tc) (running : R.run.Running m s st f)
+    (ran : R.result m st f = .ok out events (.create kind walk v dest next))
+    (mapped : R.nodeOf.creationType R.prog f.point kind = some ty)
+    (fit : fitsTy R.tc ty v = true) (bad : ¬ (walk v).Perm v.handles) :
+    ¬ R.run.creationsWalkAt m := by
+  intro walks
+  exact bad (CountRows.creation_visits_of_fit law walks running ran mapped fit).1
+
+#print axioms Kernel.CountRows.creation_visits_of_fit
+#print axioms Kernel.CountControls.creation_moves
 #print axioms Kernel.CountRows.binding_moves
 
 end OwnFixture
