@@ -1,4 +1,5 @@
 import Whitefoot.Prelude.LinkedSites
+import Whitefoot.OpProof.WindowFacts
 
 /-! # Window evaluation at the selected supplied entry -/
 
@@ -100,6 +101,60 @@ theorem LinkedSites.window_entry {c : LinkedSites} {inv : Inventory} {inputs : I
   obtain ⟨hs, es, u, args, body⟩ := takeArgs_ran ran
   obtain ⟨vs, ws, reads, out, got, evaluated, count, exit⟩ := window_evaluated body
   exact ⟨admits, hs, es, u, vs, ws, reads, out, args, got, evaluated, count, exit⟩
+
+/-- Keep the logical order, including on a ring with a nonzero head. -/
+theorem clear_result {tys : List Ty} {vs : List Owned} {out : WinResult}
+    (admits : (winClear.admits tys).isSome = true)
+    (ev : winClear.eval Layouts.machine tys vs = some out) :
+    out.result = .unit ∧ ∃ ty w L v, tys = [ty] ∧ vs = [w] ∧
+      viewOf Layouts.machine ty w = some (L, v) ∧ out.released = v.elems.filter Owned.releaseWork := by
+  obtain ⟨ty, _, rfl, _⟩ := WinFacts.clear_admits admits
+  obtain ⟨w, L, v, w', rfl, view, store, _⟩ := WinFacts.clear_eval ev
+  simp only [winClear, view, Option.bind_eq_bind, Option.bind_some, store, Option.pure_def] at ev
+  cases Option.some.inj ev
+  exact ⟨rfl, ty, w, L, v, rfl, rfl, view, rfl⟩
+
+/-- A leaving definition has an actual unit continuation. Apply the
+general return theorem to the indexed row before identifying its value. -/
+theorem LinkedSites.unit_resume {c : LinkedSites} {inv : Inventory} {inputs : Inputs}
+    {apps : List Application} {i : Nat} {name : String}
+    (linked : sourceDefinitions inv inputs apps = some c.definitions)
+    (resume : suppliedRow? c.definitions (resumePt i) = some (name, fun _ => .finish (.ret [.unit])))
+    {act : ActId} {r : StrandReach} {u v : Store} {events : List RowEvent} {ret : Control SourcePt}
+    (returned : execRow r (Code.rowAt c (resumePt i) act) u [] = .ok v events ret) :
+    ret = .ret [.unit] ∧ v = u ∧ events = [] := by
+  rw [rowAt_supplied resume] at returned
+  obtain ⟨value, eq⟩ := sourceResume_returns linked resume (a := act) returned
+  rw [eq] at returned
+  simp only [execRow] at returned
+  cases returned
+  exact ⟨eq, rfl, rfl⟩
+
+theorem LinkedSites.clear_resume {c : LinkedSites} {inv : Inventory} {inputs : Inputs}
+    {apps : List Application} {i : Nat} {app : Application} {sel : Specialization}
+    (linked : sourceDefinitions inv inputs apps = some c.definitions)
+    (index : apps[i]? = some app)
+    (chosen : specializationOf app.name app.types app.consts inv = some sel)
+    (name : sel.fn.name = "clear")
+    {act : ActId} {r : StrandReach} {u v : Store} {events : List RowEvent} {ret : Control SourcePt}
+    (returned : execRow r (Code.rowAt c (resumePt i) act) u [] = .ok v events ret) :
+    ret = .ret [.unit] ∧ v = u ∧ events = [] := by
+  obtain ⟨orig, built, hd⟩ := linkDefinitions_selected linked index chosen
+  have lookup : windowRows.find? (·.op.spelling == sel.fn.name) = some winClear := by
+    rw [name]
+    rfl
+  have made := window_builder lookup built
+  refine unit_resume linked (name := app.id) ?_ returned
+  unfold supplyWindow at made
+  dsimp only at made
+  split at made
+  · have kept : winClear.consumes = false := rfl
+    have clear : (winClear.op == .clear) = true := rfl
+    simp only [kept, Bool.false_eq_true, clear, ↓reduceIte] at made
+    obtain rfl := Option.some.inj made
+    rw [suppliedRow?_resume, hd]
+    rfl
+  · cases made
 
 /-- The consuming operation reads its owner before the pending release.
 The continuation belongs to the same instance. No claim is made here

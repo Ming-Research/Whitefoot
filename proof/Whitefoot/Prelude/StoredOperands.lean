@@ -304,11 +304,6 @@ theorem linked_free_stored {c : Prelude.LinkedSites} {inputs : Inputs} {apps : L
     exact stored
   · simp [one, windowPlaces, owned]
   · intro r u v events ret returned
-    rw [Prelude.LinkedSites.rowAt_supplied resume] at returned
-    obtain ⟨value, eq⟩ := Prelude.sourceResume_returns linked resume (a := act) returned
-    rw [eq] at returned
-    simp only [execRow] at returned
-    cases returned
-    exact ⟨eq, rfl, rfl⟩
+    exact Prelude.LinkedSites.unit_resume linked resume returned
 
 end Kernel.ChapterInput
