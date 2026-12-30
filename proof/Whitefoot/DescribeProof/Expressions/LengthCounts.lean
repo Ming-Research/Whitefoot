@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Expressions.PlacePremises
 import Whitefoot.DescribeProof.Expressions.EdgeTypes
 import Whitefoot.DescribeProof.Expressions.MeasureActs
 import Whitefoot.DescribeProof.Forms.ReferencesHome
@@ -150,6 +151,26 @@ theorem StoreCounts.bind (counts : StoreCounts a.store) {act : Act σ} {x : Stri
   · obtain ⟨_, _, _, _, _, _, _, _, gives, put, _⟩ := step
     exact counts.put put fun h eq => new h (gives.1.symm.trans eq)
 
+/-- A segment of generated code preserves counts whenever its output
+has an actual covered valuation. This condition does not require a
+future act to execute. -/
+def KeepsCounts (st : State σ) (acts : List (Act σ)) : Prop :=
+  ∀ {a b : ArrivalAt σ} {prior out : SValuation → Prop},
+    ActsTaken σ st acts a b prior out → (∃ v, out v ∧ CoversUnder σ (st.applyAll acts) b v) →
+    StoreCounts a.store → StoreCounts b.store
+
+theorem KeepsCounts.operands {acts : List (Act σ)} (ops : Formed.OperandActs acts) :
+    KeepsCounts st acts := by
+  intro _ _ _ _ taken admitted counts
+  exact counts.operands taken ops admitted
+
+theorem KeepsCounts.append {xs ys : List (Act σ)} (first : KeepsCounts st xs)
+    (second : KeepsCounts (st.applyAll xs) ys) : KeepsCounts st (xs ++ ys) := by
+  intro _ _ _ _ taken admitted counts
+  obtain ⟨_, _, left, right⟩ := taken_split xs taken
+  rw [State.applyAll_append] at admitted
+  exact second right admitted (first left (acts_back right admitted).1 counts)
+
 section Prefix
 
 variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {past : List (Machine SourcePt)}
@@ -186,6 +207,39 @@ theorem measured_on_edge (accepts : R.Accepts src) (reads : R.Reads src)
   obtain ⟨well, formed⟩ := edge.formed accepts reads laws
   exact measure_counted laws length gives well
     (fun _ _ scope => (edge.named accepts reads laws found listed scope).1) counts formed taken holds value
+
+/-- Locate the producer by the position of the length act in the
+transfer. The split fixes the same occurrence even if a name recurs. -/
+def LengthProducers (R : Reader) (src : SourceProgram) (f : Frame SourcePt) : Prop :=
+  ∀ (S : State (R.setting src)) (before after : List (Act (R.setting src))) (name ref : String),
+    (SPt.of f.point, some S, before ++ Act.lengthOf name ref :: after) ∈
+      (R.symbolic src).transfers (R.derives src) →
+    ∃ fn tree rd fuel q written fl p base (how : MeasureRead) (pre acts : List (Act (R.setting src))),
+      (R.source src).fn? f.point.fn = some fn ∧
+      (tree, rd, fuel, q, written) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point ∧
+      (how = .elements ∨ how = .entries) ∧
+      measureActs rd name fl p base how = some (acts ++ [.lengthOf name ref]) ∧
+      before = pre ++ acts ∧ KeepsCounts S pre
+
+/-- Reduce the full row statement to decomposition of the generated
+transfer. Start at the reached machine even in the continuation case. -/
+theorem lengths_of_producers (accepts : R.Accepts src) (reads : R.Reads src)
+    (laws : StateLaws (R.setting src)) (counts : StoreCounts m.store)
+    (producers : LengthProducers R src f) : LengthsCounted R src m past s f := by
+  rintro recorded n x later S c vals ⟨edge, _⟩ v given cover rb es ks value
+  obtain ⟨initial, atStart, before, after, initialVals, listed, rfl, origin, taken⟩ := edge
+  rw [List.append_assoc, List.cons_append] at listed
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, pre, acts, fn, row, length, gives, rfl, keeps⟩ :=
+    producers initial before (later ++ after) n x listed
+  obtain ⟨mid, midVals, left, right⟩ := taken_split pre taken
+  rw [State.applyAll_append] at cover value
+  have admitted := (acts_back right ⟨v, given, cover⟩).1
+  obtain ⟨u, first, _⟩ := (acts_back left admitted).1
+  have counted := keeps left admitted (edge_counts reads counts origin ⟨u, first⟩)
+  have segment : Kernel.OnEdge R src m past s f (acts ++ [.lengthOf n x]) (initial.applyAll pre) mid midVals := by
+    refine ⟨initial, atStart, pre, later ++ after, initialVals, ?_, rfl, origin, left⟩
+    simpa only [List.append_assoc, List.cons_append, List.nil_append] using listed
+  exact measured_on_edge accepts reads laws fn row length gives segment counted right given value
 
 end Prefix
 
