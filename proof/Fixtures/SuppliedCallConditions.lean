@@ -789,6 +789,29 @@ private def inserting : Prog := {
 
 #guard keptReference inserting 2 "key_set_insert#2" "keys" false == some true
 
+/-- The input instruction and the returning row are different steps.
+The second input would give a different byte count. -/
+private def keySetReport (bytes : Nat) : Option Bool := do
+  let report := Held.owned (.int 64 false (Int.ofNat bytes))
+  let inputs := { inserting.env.inputs with inputValue := fun _ k =>
+    if k == 0 then report else .owned (.int 64 false 99) }
+  let p := { inserting with env := { inserting.env with inputs } }
+  let l ← p.linked
+  let [((before, s, f), (after, out, values))] := definitionRuns l (p.run l) 0 | none
+  let some (.ok _ [] (.input dest (.resume 0))) := rowOf l before s f | none
+  guard (dest == resultPlace f.act && (before.counts f.origin).inputs == 0 &&
+    (after.counts f.origin).inputs == 1)
+  let st ← after.strand? s
+  let g ← st.frames.head?
+  guard (g.act == f.act && g.point == resumePt 0 && after.store.get? dest == some report)
+  let some (.ok _ [.access take none, .access read none] (.ret [v])) := rowOf l after s g | none
+  return take.kind == .consume && take.place == dest && (out.get? dest).isNone &&
+    read.kind == .read && read.place == Place.binding f.act "capacity" &&
+    values == [v] && v == KeySet.owned { capacity := 1, bytes }
+
+#guard keySetReport 0 == some true
+#guard keySetReport 17 == some true
+
 /-- Whether each close `metered` makes hands back the state its object held
 (`ClosesHandBackState`): the value is that of the state of the object the
 handle names, in a machine of the definition's run in which no strand holds the
