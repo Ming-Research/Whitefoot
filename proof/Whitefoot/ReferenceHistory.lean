@@ -328,3 +328,124 @@ theorem exitRecord {c : Started SiteCode} {env : Env} {m n : Machine SourcePt}
 #print axioms exitRecord
 
 end Kernel.RefersAsListed
+
+namespace Kernel
+
+/-- A launch always installs an explicit record, even if the starter
+was using an entry default. Its captured prefix fits the passed target. -/
+theorem InheritedReference.captured {c : Started SiteCode} {env : Env} {m : Machine SourcePt}
+    {L : Ledger} {a : ActId} {member : SoloMember} {r : String} {input : Option LastBound}
+    (copy : InheritedReference c env r m L a member input) :
+    ∃ x, input = some x ∧ x.values.length ≤ (x.target.place.map (·.offsets.length)).getD 0 := by
+  induction copy with
+  | keep _ _ _ ih => exact ih
+  | @entry m n L t f fs store evs es cells next j e site fn member past run step live entry here found source =>
+    have name := List.find?_some here
+    simp only [Bool.and_eq_true, beq_iff_eq] at name
+    have flow : flowOf c.code.base.params c.code.base.source f.point =
+        some (RefFlow.of (.of c.code.base.params c.code.base.source fn)) := by
+      unfold flowOf
+      rw [← name.1.1, found]
+      rfl
+    simp only [Ledger.atLaunch, flow, Ledger.leave, ↓reduceIte]
+    refine ⟨_, rfl, ?_⟩
+    simp only [RefFlow.leaves, List.length_take]
+    exact Nat.min_le_left _ _
+
+/-- A discarded copy keeps its entire binding through an ordinary row.
+In particular no truncation occurs when the holder has captured indices. -/
+theorem UnusedAt.ordinary {c : Started SiteCode} {env : Env} {m : Machine SourcePt}
+    {L : Ledger} {f : Frame SourcePt} {w : RefFlow} {r : String}
+    (unused : UnusedAt c env m L f.act f.point w r) :
+    (L.ordinary w f m.store).refs f.act r = L.refs f.act r := by
+  obtain ⟨member, _, _, inherited, _, _, pos, _, stable, _⟩ := unused
+  obtain ⟨x, eq, size⟩ := inherited.captured
+  have record := inherited.record.trans eq
+  have quiet := stable.step pos w.names (w.nodeAt f.point).2
+  have unchanged : w.binds (w.nodeAt f.point) m.store f (L.now w.reads f.act) r =
+      w.leaves (w.nodeAt f.point) (L.now w.reads f.act) r := by
+    unfold RefFlow.binds
+    cases formed : (w.reads.stepAt w.names (w.nodeAt f.point)).forms with
+    | none => rfl
+    | some pair =>
+      obtain ⟨name, value⟩ := pair
+      have other : name ≠ r := by
+        intro same
+        subst name
+        exact quiet.1 value formed
+      simp [other]
+  have header : (w.reads.stepAt w.names (w.nodeAt f.point)).header = none := quiet.2
+  simp only [Ledger.ordinary, ↓reduceIte, unchanged, RefFlow.leaves, FlowStep.passed,
+    header, Ledger.now, record, Option.getD_some, List.take_of_length_le size]
+
+#print axioms InheritedReference.captured
+#print axioms UnusedAt.ordinary
+
+end Kernel
+
+namespace Kernel.RefersAsListed
+
+/-- Transfer each name separately on an ordinary edge inside a member.
+A sibling's discarded copy can stay at the same statement through its
+intermediate phases without ever entering the statement's input table. -/
+theorem memberEdge {c : Started SiteCode} {env : Env} {m n : Machine SourcePt}
+    {L : Ledger} {t : Strand SourcePt} {f : Frame SourcePt} {fs : List (Frame SourcePt)}
+    {store : Store} {evs : List RowEvent} {ctl : Control SourcePt} {v : MemberAt} {q : SourcePt}
+    (listed : RefersAsListed c env m L) (past : Followed c env m L)
+    (run : Launch.Running c env m t f fs store evs ctl)
+    (step : stepBy c env m t.id = some n) (live : n.ended = none)
+    (away : c.code.siteAt f.point = none) (role : f.point.caller = some (.member v))
+    (ordinary : f.point.phase ≠ memberReturnPhase)
+    (rooted : q.Rooted) (same : q.fn = f.point.fn)
+    (edge : ∀ w, flowOf c.code.base.params c.code.base.source f.point = some w →
+      w.nodeAt q ∈ w.reads.flowEdges (w.nodeAt f.point))
+    (within : ∀ w, flowOf c.code.base.params c.code.base.source f.point = some w →
+      ∀ r, UnusedAt c env m L f.act f.point w r →
+        q.pos = f.point.pos ∧ q.inside = f.point.inside ∧
+        ∀ site, c.code.siteAt q = some site → site.form ≠ .run) :
+    ListedFrame c env n (L.step c.code m (.strand t.id) n) f.act q := by
+  refine ⟨rooted, ?_⟩
+  intro _ _ w found closed r
+  have flow : flowOf c.code.base.params c.code.base.source f.point = some w := by
+    simpa only [flowOf, same] using found
+  have frame : rowFrame? m (.strand t.id) = some f := by
+    simp [rowFrame?, run.lookup, run.empty, run.mode, run.frames]
+  have alive : f.act ∈ m.store.acts := by
+    apply (FrameReach.struct_reaches past.reached).alive t (List.mem_of_find?_eq_some run.lookup)
+    apply List.mem_append_left
+    simp only [FrameReach.keys, run.frames, List.map_cons, FrameReach.key]
+    exact List.mem_cons_self
+  have record : (L.step c.code m (.strand t.id) n).refs f.act r =
+      (L.ordinary w f m.store).refs f.act r := by
+    simp [Ledger.step, Ledger.stepIn, live, frame, flow, alive, Ledger.row, away, role, ordinary]
+  by_cases unused : UnusedAt c env m L f.act f.point w r
+  · obtain ⟨pos, inside, guard⟩ := within w flow r unused
+    have kept := record.trans (UnusedAt.ordinary (f := f) unused)
+    obtain ⟨member, holder, input, copy, holds, keeps, mem, safe, stable, _⟩ := unused
+    exact .inr (.inr ⟨member, holder, input, copy.keep (src := .strand t.id) step kept,
+      inside.trans holds, keeps, pos.symm ▸ mem, safe, stable, guard⟩)
+  have calls : ∀ b, f.point.caller ≠ some (.call b) := by simp [role]
+  have ends : ∀ x, f.point.caller = some (.member x) → f.point.phase ≠ memberReturnPhase :=
+    fun _ _ => ordinary
+  have present : (w.at_ (w.nodeAt f.point) r).isEmpty = false := by
+    have mem := (listed.running past run calls ends flow closed r).resolve_right unused
+    cases h : w.at_ (w.nodeAt f.point) r with
+    | nil => rw [h] at mem; cases mem
+    | cons => rfl
+  have closes : w.Closes := by
+    unfold flowOf at flow
+    cases fn : c.code.base.source.fn? f.point.fn with
+    | none => rw [fn] at flow; cases flow
+    | some body =>
+      rw [fn] at flow
+      cases flow
+      exact RefFlow.of_closes closed
+  left
+  unfold Ledger.now
+  rw [record]
+  exact goes (m := m) (f := f) (L := L) closes
+    (listed.inputs past run calls ends flow closed present (fun _ => unused)) (edge w flow)
+
+#print axioms memberEdge
+
+end Kernel.RefersAsListed

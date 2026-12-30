@@ -404,13 +404,43 @@ end Kernel
 
 namespace Kernel
 
+/-- The raw record of an unused sibling copy is kept across these
+positions. Neither a binding of that name nor a header changes it. -/
+def FnReads.copyStable (c : FnReads) (m : SoloMember) (r : String) : Bool :=
+  (m.positions c.f).all fun p =>
+    (c.formsAt p).map Prod.fst != some r &&
+    (c.headerAt (p, 0)).isNone && (c.headerAt (p, 1)).isNone
+
+theorem FnReads.copyStable.step {c : FnReads} {m : SoloMember} {r : String}
+    (stable : c.copyStable m r = true) {p : SPos} (mem : p ∈ m.positions c.f)
+    (names : List String) (ph : Nat) :
+    (∀ value, (c.stepAt names (p, ph)).forms ≠ some (r, value)) ∧
+    (c.stepAt names (p, ph)).header = none := by
+  have checked := List.all_eq_true.mp stable p mem
+  simp only [Bool.and_eq_true, bne_iff_ne, Option.isNone_iff_eq_none] at checked
+  obtain ⟨⟨other, zero⟩, later⟩ := checked
+  constructor
+  · intro value eq
+    cases ph with
+    | zero =>
+      change c.formsAt p = some (r, value) at eq
+      exact other (by rw [eq]; rfl)
+    | succ k => simp [stepAt] at eq
+  · have empty : c.headerAt (p, ph) = none := by
+      by_cases first : ph = 0
+      · subst ph; exact zero
+      by_cases last : ph = 4
+      · subst ph; rfl
+      simpa [headerAt, first, last] using later
+    simp [stepAt, empty]
+
 /-- Classify every name at each entry, including those with no use there.
 A name that cannot pass the entry table must be unused throughout this
 member. The position check gives the domain of that exclusion proof. -/
 def RefFlow.entryCopies (w : RefFlow) (sites : List SourceSite) (s : SourceSite) : Bool :=
   s.solo.all fun m => (w.memberEntry m).any fun entry =>
     w.names.all fun r => w.passesTo s.launchNode entry r ||
-      ((m.positions w.reads.f).contains entry.1 && w.reads.untouched sites m r)
+      ((m.positions w.reads.f).contains entry.1 && (w.reads.untouched sites m r && w.reads.copyStable m r))
 
 def SiteCode.entryCopies (c : SiteCode) : Bool :=
   c.sites.all fun s => (c.base.source.fn? s.fn).any fun f =>
@@ -422,7 +452,8 @@ theorem RefFlow.entryCopies.classify {w : RefFlow} {sites : List SourceSite}
     (mem : member ∈ s.solo) (start : w.memberEntry member = some entry)
     (here : (now name).target ∈ w.at_ s.launchNode name) :
     (w.leaves s.launchNode now name).target ∈ w.at_ entry name ∨
-      entry.1 ∈ member.positions w.reads.f ∧ w.reads.untouched sites member name = true := by
+      entry.1 ∈ member.positions w.reads.f ∧ w.reads.untouched sites member name = true ∧
+      w.reads.copyStable member name = true := by
   cases named : w.names.contains name with
   | false =>
     left

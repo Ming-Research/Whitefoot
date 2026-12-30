@@ -53,14 +53,14 @@ def UnusedAt (c : Started SiteCode) (env : Env) (m : Machine SourcePt) (L : Ledg
     (a : ActId) (pt : SourcePt) (w : RefFlow) (r : String) : Prop :=
   ∃ member v input, InheritedReference c env r m L a member input ∧
     pt.inside = some v ∧ v.keeps r = false ∧ pt.pos ∈ member.positions w.reads.f ∧
-    w.reads.untouched c.code.sites member r = true ∧
+    w.reads.untouched c.code.sites member r = true ∧ w.reads.copyStable member r = true ∧
     ∀ site, c.code.siteAt pt = some site → site.form ≠ .run
 
 theorem UnusedAt.excludes (unused : UnusedAt c env m L a pt w r) :
     r ∉ usedRefs w.reads.f [pt.pos] ∧ (w.reads.stepAt w.names (w.nodeAt pt)).through ≠ some r ∧
     (∀ v, pt.inside = some v → r ∉ v.bound) ∧
     (∀ site, c.code.siteAt pt = some site → r ∉ usedRefs w.reads.f site.positions) := by
-  obtain ⟨member, v, _, _, inside, keeps, pos, safe, guard⟩ := unused
+  obtain ⟨member, v, _, _, inside, keeps, pos, safe, _, guard⟩ := unused
   obtain ⟨use, through, nested⟩ := FnReads.untouched.at_position safe pos
   refine ⟨use, through w.names (w.nodeAt pt).2, ?_, ?_⟩
   · intro y role mem
@@ -594,7 +594,7 @@ theorem memberFrame {c : Started SiteCode} {env : Env} {m n : Machine SourcePt} 
     subst table
     have start : w.memberEntry member = some (w.reads.node p 0) := rfl
     rcases RefFlow.entryCopies.classify (now := L.now w.reads f.act) check
-        (List.mem_of_getElem? source) start (inputs r) with passed | ⟨pos, unused⟩
+        (List.mem_of_getElem? source) start (inputs r) with passed | ⟨pos, unused, stable⟩
     · left
       unfold Ledger.now
       rw [copies]
@@ -609,7 +609,7 @@ theorem memberFrame {c : Started SiteCode} {env : Env} {m n : Machine SourcePt} 
       have kept : v.keeps r = false :=
         (FnReads.untouched.in_member safe agrees info s.fn inside f.act given).1
       refine ⟨member, v, _, .entry past run step live entry here found indexed,
-        rfl, kept, pos, unused, ?_⟩
+        rfl, kept, pos, unused, stable, ?_⟩
       intro site atPoint isRun
       have data := List.find?_some atPoint
       simp only [isRun, Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at data
@@ -846,7 +846,7 @@ theorem preparation {s : SourceSite} {refs : List (String × Held)}
     unfold Ledger.now
     rw [kept]
     exact ok
-  · obtain ⟨_, _, _, _, _, _, _, _, guard⟩ := unused
+  · obtain ⟨_, _, _, _, _, _, _, _, _, guard⟩ := unused
     exact (guard s here form).elim
 
 #print axioms preparation
@@ -904,7 +904,7 @@ theorem launchRun {c : Started SiteCode} {env : Env} {m n : Machine SourcePt} {L
     intro r
     rw [← node]
     apply (listed.running past run calls ends initial closed r).resolve_right
-    rintro ⟨_, _, _, _, _, _, _, _, guard⟩
+    rintro ⟨_, _, _, _, _, _, _, _, _, guard⟩
     exact guard s here form
   have same : ∀ v, f.point.inside = some v → v.fn = s.fn :=
     fun v h => (rooted.1 v h).trans name.symm
