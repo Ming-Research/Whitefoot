@@ -368,7 +368,7 @@ theorem object (x : ObjId) (ob : Obj) (w : Owned → List ObjId) :
     unfold Machine.walk? at old ⊢
     simp only [List.find?_append, Option.map_or, old]
 
-theorem finish (v : Held) : Like Z K G L S { m with ended := some v } { n with ended := some v } :=
+theorem finish (v : List Held) : Like Z K G L S { m with ended := some v } { n with ended := some v } :=
   ⟨h.recordL, h.recordR, ⟨rfl, h.ended.2⟩, h.taken, h.objects, h.walks, h.counts, h.history, h.roots, h.live,
     h.strands, h.gone, h.members, h.level, h.here⟩
 
