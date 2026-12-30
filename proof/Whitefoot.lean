@@ -1766,6 +1766,13 @@ import Whitefoot.SafetyProof.SelectedPrefix
 import Whitefoot.SafetyProof.SelectedLanding
 import Whitefoot.SafetyProof.MemberOwnership
 import Whitefoot.SafetyProof.MemberEntry
+import Whitefoot.SafetyProof.MemberFirst
+import Whitefoot.SafetyProof.MemberControl
+import Whitefoot.SafetyProof.MemberControlOrder
+import Whitefoot.SafetyProof.MemberOccurrence
+import Whitefoot.SafetyProof.FirstControl
+import Whitefoot.SafetyProof.FirstHost
+import Whitefoot.SafetyProof.FirstLaunch
 import Whitefoot.SafetyProof.LaunchBindings
 import Whitefoot.SafetyProof.LaunchPositions
 import Whitefoot.SafetyProof.LaunchActions
@@ -1778,6 +1785,12 @@ import Whitefoot.SafetyProof.LaunchInputs
 import Whitefoot.SafetyProof.LaunchValues
 import Whitefoot.SafetyProof.LaunchCopies
 import Whitefoot.SafetyProof.LaunchCapture
+import Whitefoot.SafetyProof.FirstCopies
+import Whitefoot.SafetyProof.FirstDestination
+import Whitefoot.SafetyProof.SourceFirst
+import Whitefoot.SafetyProof.FirstReturn
+import Whitefoot.SafetyProof.FirstScope
+import Whitefoot.SafetyProof.FirstShare
 import Whitefoot.SafetyProof.SourceValues
 import Whitefoot.SafetyProof.MemberLaunch
 import Whitefoot.SafetyProof.LaunchResources
