@@ -149,6 +149,10 @@ for job, name, script in (('proof-start', 'Tell a small build', 'fast-size.sh'),
                           ('proof-part', 'Put the log with the products', 'fast-log.sh'),
                           ('proof', 'Find main builds after a join cache miss', 'fast-main.sh'),
                           ('proof', 'Name the kept build directory', 'fast-base.sh'),
+                          ('proof', 'Name the build to keep', 'fast-keep.sh'),
+                          ('proof', 'Report what the parts found', 'fast-report.sh'),
+                          ('proof', 'Require every part', 'fast-require.sh'),
+                          ('proof', 'Name the results', 'fast-result.sh'),
                           ('proof', 'Say that a divided build was broad', 'fast-broad.sh')):
     [steps] = junit['results_job_steps'](fast, job)
     [step] = [step for step in steps if step[0].strip() == f'- name: {name}']
@@ -2159,7 +2163,8 @@ STANDIN
     # expect_kept CASE KEY: the key the directory is saved under, for the tree.
     expect_kept() {
         rm -f "$work/kept-output"
-        GITHUB_OUTPUT=$work/kept-output perl "$sources" keep "$FAKE_JOIN/last/proof-logs" Linux-cfg fast none '' > "$work/kept.txt" \
+        GITHUB_OUTPUT=$work/kept-output RUNNER_TEMP=$FAKE_JOIN/last CONFIG=Linux-cfg KEPT=${3:-none} MATCHED=${4:-} FALLBACK=${5:-skipped} \
+            bash -e "$work/fast-keep.sh" > "$work/kept.txt" \
             || fail "$1: naming the build failed: $(cat "$work/kept.txt")"
         got=$(sed -n '/^key<<END_OF_KEYS$/{n;p;}' "$work/kept-output" | sed "s/$(git rev-parse HEAD:proof)/TREE/")
         [ "$got" = "$2" ] || fail "$1: kept as '$got', not '$2': $(cat "$work/kept.txt" "$work/kept-output")"
@@ -2267,6 +2272,71 @@ STANDIN
             'from lake' 'library Checks.lean Sub.Right' 'unreached Sub/Right.lean' 'unreached Whitefoot.lean'
     done
 
+    # Even when Lake accepts every file from a replacement base, the
+    # actual fast report and final XML must retain the part failure.
+    failed_result() (
+        export RUNNER_TEMP=$FAKE_JOIN/last PROOF_CHECK=$(dirname "$script") RESULT=$1
+        export GITHUB_OUTPUT=$RUNNER_TEMP/require-output
+        bash -e "$work/fast-report.sh"
+        status=0
+        bash -e "$work/fast-require.sh" > "$RUNNER_TEMP/required" || status=$?
+        [ "$status" = 1 ] || fail "Require every part returned $status"
+        export SAID=$(sed -n 's/^said=//p' "$GITHUB_OUTPUT")
+        [[ $SAID = *"$2"* ]] || fail "expected $2 in $SAID"
+        grep -Fq 'Modules not built: 0' "$RUNNER_TEMP/required" || fail 'missing Lake answer'
+        CHOSEN=skipped JOIN=success REPORT=success PARTS=failure STAGE=skipped TIMING=skipped BUDGET=skipped \
+            bash -e "$work/fast-result.sh"
+        python3 -B - "$RUNNER_TEMP/junit" "$3" <<'PY_RESULT'
+import os
+import sys
+import xml.etree.ElementTree as ET
+
+directory, diagnostic = sys.argv[1:]
+error = ET.parse(os.path.join(directory, 'proof.xml')).find('testsuite/error')
+if error is None or os.environ['SAID'] not in error.get('message', ''):
+    raise SystemExit('the final report lost the part failure')
+parts = ET.parse(os.path.join(directory, 'proof-parts.xml'))
+if not parts.findall('testsuite/error') or diagnostic not in ET.tostring(parts.getroot(), encoding='unicode'):
+    raise SystemExit(f'the parts report lost {diagnostic}')
+PY_RESULT
+    )
+    for ended in failure cancelled unknown success; do
+        new_join "complete-$ended"
+        restored_far
+        perl "$sources" record
+        answered
+        matrix=success
+        waits='0 5 10 20 40'
+        missing='0 '
+        reason="0 ended in $ended"
+        diagnostic="Lean part 0 ended in $ended"
+        case $ended in
+        failure|cancelled)
+            matrix=$ended
+            waits=0
+            missing=''
+            ;;
+        success)
+            reason='products of these Lean parts were not found: 0'
+            diagnostic='Lean part 0 passed'
+            ;;
+        esac
+        if [ "$ended" = failure ]; then
+            logged_part 0 failure Sub.Right
+            diagnostic='Sub/Right.lean:2:0'
+            listed 0 1
+        else
+            [ "$ended" = unknown ] || echo "Lean part (0) $ended" > "$FAKE_JOIN/parts"
+            listed 1
+        fi
+        logged_part 1 success -
+        failed=true
+        [ "$matrix" != success ] || failed=false
+        MATRIX_FAILED=$failed FALLBACK=1 FAKE_START=other FAKE_ANSWER=0 expect_failed \
+            "complete fallback, $ended" classify '' "$waits" 0 "$missing" 'from lake'
+        failed_result "$matrix" "$reason" "$diagnostic"
+    done
+
     new_join absent
     logged_part 1 failure Sub.Right Mid Sub/Left
     answered Sub.Right
@@ -2318,7 +2388,8 @@ STANDIN
         [ "$answer" = 3 ] || origin='from times: lake ended with 127'
         FALLBACK=1 FAKE_START=other FAKE_ANSWER=$answer expect_failed 'mixed fallback' classify \
             'Checks.lean Sub/Right.lean Whitefoot.lean ' 0 2 '' "$origin" "${broken[@]}"
-        expect_kept 'mixed fallback' "fast-proof-v3-Linux-cfg-TREE-partial-4-$roots"
+        # The original listing said full, but its entry disappeared before the join.
+        expect_kept 'mixed fallback' "fast-proof-v3-Linux-cfg-TREE-partial-4-$roots" full "proof-lake-v2-Linux-cfg-$far_tree" success
         tar --format=posix -cf "$work/saved.tar" -C proof .lake
         rm -rf proof/.lake
         tar -xf "$work/saved.tar" -C proof
