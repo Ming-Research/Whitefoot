@@ -1738,22 +1738,22 @@ impl<'input> ModuleCheck<'input> {
                 .collect())
         };
         let scope = crate::VerdictScope::Module(self.target);
-        match prepared {
-            Some(canonical) => with_canonical_program_using(
-                canonical,
-                scope,
-                cache.map(|cache| cache as &dyn ProofReceipts),
-                continuation,
-            ),
-            None => with_checked_program_using(
-                &self.selected,
-                Some(graph.modules()),
-                limits,
-                cache,
-                scope,
-                continuation,
-            ),
-        }
+        let canonical = match prepared {
+            Some(canonical) => canonical,
+            None => {
+                let canonical = canonical_program(&self.selected, Some(graph.modules()), limits)?;
+                if let Some(cache) = cache {
+                    entry_records::remember_meanings(cache, self.target, &canonical);
+                }
+                canonical
+            }
+        };
+        with_canonical_program_using(
+            canonical,
+            scope,
+            cache.map(|cache| cache as &dyn ProofReceipts),
+            continuation,
+        )
     }
 
     /// Records an acceptance under the module's own records and graph facts,
@@ -2160,8 +2160,9 @@ fn composition_material(
     graph: &crate::ModuleGraph,
     selection: &Selection<'_>,
     (modules, selected): (&[crate::ModuleId], &[SourceInput<'_>]),
+    limits: CompilerLimits,
 ) -> Vec<u8> {
-    let mut material = format!("{family} 2\n").into_bytes();
+    let mut material = format!("{family} 3\nlimits {limits:?}\n").into_bytes();
     push_selection(&mut material, graph, selection);
     push_graph_facts(&mut material, graph, modules);
     push_records(&mut material, graph, selected);
@@ -2296,6 +2297,7 @@ pub fn entry_verdict(
         graph,
         &selection,
         (&modules, &selected),
+        limits,
     );
     // Program-wide syntax diagnostics retain the input unit's source ordinals,
     // so even records outside this entry fix their mapping in a cached rejection.
@@ -2308,22 +2310,8 @@ pub fn entry_verdict(
         reading.extend_from_slice(&fields.into_bytes());
         reading.push(b'\n');
     }
-    // [MOD-8] an acceptance stands while every implementation record is
-    // unchanged and every interface record means what it meant: an edited
-    // `doc` string decides nothing a composition concludes.
-    let acceptance = composition_acceptance(graph, &selection, (&modules, &selected), limits);
-    if let Some(cache) = cache
-        && cache.load(COMPOSITION_VERDICTS, &acceptance).is_some()
-    {
-        return Ok(CheckVerdict {
-            subject,
-            outcome: CheckOutcome::Accepted {
-                pending: Vec::new(),
-            },
-            reused: true,
-        });
-    }
-    let verdict = recorded_verdict(
+    let mut reused_meaning = false;
+    let mut verdict = recorded_verdict(
         &subject,
         cache,
         COMPOSITION_VERDICTS,
@@ -2374,7 +2362,28 @@ pub fn entry_verdict(
                     return Ok(verdict.outcome);
                 }
             }
-            outcome_of(
+            // Custom syntax work limits can distinguish two different doc
+            // spellings, so only their exact composition can be reused.
+            let acceptance = cache
+                .filter(|_| limits == CompilerLimits::default())
+                .map(|cache| {
+                    composition_acceptance(graph, &selection, (&modules, &selected), limits, cache)
+                });
+            if let Some((cache, acceptance)) = cache.zip(acceptance.as_ref())
+                && cache.load(COMPOSITION_VERDICTS, acceptance).as_deref() == Some(b"accepted")
+            {
+                // Composition combines records that separate module checks
+                // admitted. Validate its aggregate source limits as well.
+                crate::SourceBundle::with_prelude_and_modules(
+                    &selected,
+                    graph.modules().to_vec(),
+                    limits.source,
+                )
+                .map_err(CompilationFailure::source_envelope)?;
+                reused_meaning = true;
+                return Ok(CheckOutcome::Accepted { pending: Vec::new() });
+            }
+            let outcome = outcome_of(
                 with_checked_program_using(
                     &selected,
                     Some(graph.modules()),
@@ -2385,38 +2394,32 @@ pub fn entry_verdict(
                 )
                 .map(|()| Vec::new()),
                 &selected,
-            )
+            )?;
+            if let Some((cache, acceptance)) = cache.zip(acceptance.as_ref())
+                && matches!(outcome, CheckOutcome::Accepted { .. })
+            {
+                let _ = cache.store(COMPOSITION_VERDICTS, acceptance, b"accepted");
+            }
+            Ok(outcome)
         },
     )?;
-    if let Some(cache) = cache
-        && matches!(verdict.outcome, CheckOutcome::Accepted { .. })
-    {
-        // A failed publication costs only a later recomputation.
-        let _ = cache.store(COMPOSITION_VERDICTS, &acceptance, b"accepted");
-    }
+    verdict.reused |= reused_meaning;
     Ok(verdict)
 }
 
 /// [MOD-8] the key material of an accepted composition: the selection and
-/// its requirement, the graph facts its modules read, every implementation
-/// record exactly, and every interface record by its text with each `doc`
-/// string emptied, which only a reworded `doc` string leaves unchanged. An
-/// interface record the syntax stages refuse enters exactly.
+/// its requirement, the graph facts its modules read, and only the meanings
+/// of the already admitted records. Records whose meaning is unavailable
+/// can match only their exact bytes.
 fn composition_acceptance(
     graph: &crate::ModuleGraph,
     selection: &Selection<'_>,
     (modules, selected): (&[crate::ModuleId], &[SourceInput<'_>]),
     limits: CompilerLimits,
+    cache: &BuildCache,
 ) -> Vec<u8> {
-    let mut material = b"composition-acceptance 2\n".to_vec();
-    push_module_line(&mut material, "entry-module", graph, selection.module);
-    material.extend_from_slice(
-        format!(
-            "function {}\nno_heap {}\nnamed {}\n",
-            selection.name, selection.no_heap, selection.public
-        )
-        .as_bytes(),
-    );
+    let mut material = format!("composition-acceptance 3\nlimits {limits:?}\n").into_bytes();
+    push_selection(&mut material, graph, selection);
     push_graph_facts(&mut material, graph, modules);
     let mut records = selected
         .iter()
@@ -2424,13 +2427,14 @@ fn composition_acceptance(
             let mut fields = Fields::default();
             fields
                 .push(module_name(graph, input.module()).as_bytes())
-                .push(input.logical_path().as_bytes());
-            let meaning = (input.role() == crate::SourceRole::Interface)
-                .then(|| reads::record_meaning(input.bytes(), limits))
-                .flatten();
-            match meaning {
+                .push(input.logical_path().as_bytes())
+                .push(match input.role() {
+                    crate::SourceRole::Interface => b"interface".as_slice(),
+                    crate::SourceRole::Implementation => b"implementation".as_slice(),
+                });
+            match entry_records::recorded_meaning(cache, input.bytes()) {
                 Some(meaning) => {
-                    fields.push(b"interface").push(&meaning);
+                    fields.push(b"meaning").push(&meaning);
                 }
                 None => {
                     fields.push(b"exact").push(input.bytes());
@@ -3606,6 +3610,15 @@ fn with_program_receipts<T, F>(
 where
     F: FnOnce(CheckedProgram, &ResolvedSyntaxUnit) -> Result<T, CompilationFailure>,
 {
+    let canonical = canonical_program(inputs, modules, limits)?;
+    with_canonical_program_using(canonical, scope, receipts, continuation)
+}
+
+fn canonical_program(
+    inputs: &[SourceInput<'_>],
+    modules: Option<&[crate::ModuleRecord]>,
+    limits: CompilerLimits,
+) -> Result<CanonicalSyntaxUnit, CompilationFailure> {
     let bundle = match modules {
         Some(modules) => SourceBundle::with_prelude_and_modules(
             inputs,
@@ -3615,8 +3628,7 @@ where
         None => SourceBundle::with_prelude(inputs, limits.source),
     }
     .map_err(CompilationFailure::source_envelope)?;
-    let canonical = canonical_syntax(&bundle, limits, false)?;
-    with_canonical_program_using(canonical, scope, receipts, continuation)
+    canonical_syntax(&bundle, limits, false)
 }
 
 /// Resumes the ordinary front end after all records have passed DIAG-1's

@@ -189,15 +189,59 @@ fn check(graph: &crate::ModuleGraph, program: &Program, cache: &BuildCache) {
 /// Every module's verdict and the entry's, as `--check` reports them, with
 /// the cache or without it.
 fn outcomes(program: &Program, cache: Option<&BuildCache>) -> Vec<(String, CheckOutcome)> {
+    reported_verdicts(program, cache)
+        .into_iter()
+        .map(|(subject, outcome, _)| (subject, outcome))
+        .collect()
+}
+
+fn reported_verdicts(
+    program: &Program,
+    cache: Option<&BuildCache>,
+) -> Vec<(String, CheckOutcome, bool)> {
     let records = program.records();
     let slices: Vec<(&str, &[u8])> = records
         .iter()
         .map(|(path, text)| (*path, text.as_bytes()))
         .collect();
     verdicts(GRAPH, &slices, cache)
-        .into_iter()
-        .map(|(subject, outcome, _)| (subject, outcome))
-        .collect()
+}
+
+#[test]
+fn entry_check_reuses_composition_after_admitting_an_implementation_doc_edit() {
+    let directory = CacheDirectory::new("entry-composition-doc-edit");
+    let cache = directory.open();
+    let plain = Program::plain();
+    let cold = reported_verdicts(&plain, Some(&cache));
+    let entry = |result: &[(String, CheckOutcome, bool)]| {
+        let (_, outcome, reused) = &result[result.len() - 1];
+        assert!(matches!(outcome, CheckOutcome::Accepted { .. }));
+        *reused
+    };
+    assert!(!entry(&cold));
+    assert!(entry(&reported_verdicts(&plain, Some(&cache))));
+
+    for (place, module) in [(3, "pkg::lib"), (0, "pkg::base")] {
+        let edited = plain.with_doc(place, REWORDED);
+        let before = cache.receipt_counts();
+        let checked = reported_verdicts(&edited, Some(&cache));
+        let (_, verdict, reused) = checked.iter().find(|(name, _, _)| name == module).unwrap();
+        assert!(matches!(verdict, CheckOutcome::Accepted { .. }));
+        assert!(!reused, "the edited module still needs its own verdict");
+        assert!(entry(&checked), "the doc edit changed no composition claim");
+        assert_eq!(cache.receipt_counts().1, before.1, "the edit records no new proof");
+        assert_eq!(outcomes(&edited, Some(&cache)), outcomes(&edited, None));
+    }
+
+    let mut code = plain.with_doc(3, REWORDED);
+    code.arg = 6;
+    assert!(!entry(&reported_verdicts(&code, Some(&cache))));
+    assert_eq!(outcomes(&code, Some(&cache)), outcomes(&code, None));
+
+    let malformed = plain.with_doc(3, "bad \\q escape");
+    let result = reported_verdicts(&malformed, Some(&cache));
+    assert!(matches!(result.last().unwrap().1, CheckOutcome::Rejected { .. }));
+    assert_eq!(outcomes(&malformed, Some(&cache)), outcomes(&malformed, None));
 }
 
 /// A `doc` string of each of the places is reworded, one place at a time and
