@@ -44,9 +44,8 @@ end Probe.MemberBinder
 namespace Probe.MemberBinder
 open Kernel Kernel.CallProof Kernel.MemberEntry Kernel.StateProof Kernel.StateProof.HeaderBinder
 
-/-- Instantiate the logical binder at the launched index. The old model
-supplies captures, while the physical counter comes from the child row. -/
-example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
+section
+variable {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
     {env : Env} {ms : Nat → Machine SourcePt} {p j : Nat} {st : Strand SourcePt}
     {g : Frame SourcePt} {es : Entries} {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
     {witness : Witness R} {run : RunTo (R.started src start received) env ms p}
@@ -69,7 +68,14 @@ example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : star
     {h : HeaderInfo} (counts : DescribeProof.RootTypes.Counts fn site.first h)
     (counter : h.counted = some b) (apart : FreshPlacement s a (.binding (y,0) b.root))
     (typed : ∀ z : Int, 0 ≤ z → z < 2^64 → typedHeld σ (.owned (.int 64 false z)) (σ.int 64 false) = true)
-    {refs inside} (caller : g.point.caller = some (.launch (some (lower,upper)) refs inside)) :
+    {refs inside} (caller : g.point.caller = some (.launch (some (lower,upper)) refs inside))
+
+include values atSite loop found hl hw hw' added fresh val ver localRoot noEntry low high
+  lv uv prior free counts counter apart typed caller
+
+/-- Instantiate the logical binder at the launched index. The old model
+supplies captures, while the physical counter comes from the child row. -/
+example :
     ∃ model : ArrivalAt σ,
       model.place b.root = some (.binding (y,0) b.root) ∧
       model.store.root? (.binding (y,0) b.root) = (ms (j+1)).store.root? (.binding (y,0) b.root) ∧
@@ -78,6 +84,20 @@ example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : star
         [(b.value, some (.owned (.int 64 false (lower + k.index))))]) :=
   launchedBinder values atSite loop found hl hw hw' added fresh val ver localRoot noEntry low high
     lv uv prior free counts counter apart typed caller
+
+/-- Fresh placement alone keeps all other names at their earlier places,
+including names for which the source makes no physical read. -/
+example : ∃ model : ArrivalAt σ,
+    (∀ x, x ≠ b.root → model.place x = a.place x) ∧
+    ReadsKept s (evalAll σ w s) a model (fun _ => false) ∧
+    CoversUnder σ T model (({w with place := model.place} : SValuation).supply
+      [(b.value, some (.owned (.int 64 false (lower + k.index))))]) := by
+  obtain ⟨model, _, _, _, _, places, _, reads, covers⟩ :=
+    placedBinder values atSite loop found hl hw hw' added fresh val ver localRoot noEntry low high
+      lv uv prior free counts counter apart typed caller
+  exact ⟨model, places, reads, covers⟩
+
+end
 
 /-- The final member of [7,10) gets 9, even though the sequential base
 would supply 7. Prior roots need only exist at the starter. -/
@@ -151,7 +171,8 @@ example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : star
       a.store.get? pu = some (.owned (.int 64 false upper)) →
       entering.has (entryVerName b.root) = false →
       (∀ n ∈ T.nodes, b.root ∉ n.placeRoots) →
-      (∀ r ∈ entering.roots, ∀ d, a.place r.1 = some d → (ms j).store.rootExists d.root = true) →
+      (∀ r ∈ entering.roots, ∀ d, a.place r.1 = some d →
+        ∃ i ≤ j, (ms i).store.rootExists d.root = true) →
       (es[k.index]'L.index).2.head? = some (b.root, Held.owned (.int 64 false (lower + k.index))) ∧
       c.table.lookup {fn := fn.name, pos := site.first, tag := "header"} = some (.header e acts clean) ∧
       c.nexts.lookup {fn := fn.name, pos := site.first, tag := "header"} = none ∧
