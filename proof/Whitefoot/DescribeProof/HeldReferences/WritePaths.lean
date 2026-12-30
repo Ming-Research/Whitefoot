@@ -161,6 +161,52 @@ theorem whole_copy_paths {S : State σ} {v : SValuation} {a : ArrivalAt σ}
     · rw [plain] at element
       cases element
 
+/-- Recover the typed places of the target's parent from the entry
+capture. Only the element type is needed from the entry store. -/
+private theorem parent_places {S : State σ} {v : SValuation} {a : ArrivalAt σ}
+    (laws : StateLaws σ) (cover : CoversUnder σ S a v) (rooted : S.formalsRooted = true)
+    {root ver : String} {d : FormalReads} (formal : S.formal? root = some d)
+    {p : Place} {parent : Held} {base : σ.Ty}
+    (hp : v.place root = some p) (hr : S.rootVer root = some ver) (ht : S.tyOf ver = some base)
+    (hb : parentIn (evalAll σ v S) (S.projectionOf root) p = some parent) :
+    rootPlaces S a root = parent.typedPlaces base ∧
+      ∀ z ∈ heldPlaces parent, ∃ el, (z, el) ∈ parent.typedPlaces base := by
+  cases mode : d.mode with
+  | none =>
+    obtain ⟨rfl, keys, cap⟩ := single_snapshot cover rooted formal mode hp hr hb
+    refine ⟨by simp [rootPlaces, hr, ht, formal, cap, Held.typedPlaces], ?_⟩
+    intro z hz
+    rw [List.mem_singleton.1 hz]
+    exact ⟨base, List.mem_cons_self⟩
+  | some m =>
+    have mem := mem_of_lookup _ hr
+    obtain ⟨q, _, agree⟩ := cover.2.2.2.1 (root, ver) mem
+    dsimp only at agree
+    unfold RootAgreement at agree
+    rw [formal] at agree
+    dsimp only at agree
+    obtain ⟨c, ty, parts⟩ := Iterations.formalParts_of laws agree
+    rw [projection_of_formal formal, mode] at hb
+    have same : c = parent := Option.some.inj (parts.capture.symm.trans hb)
+    subst c
+    have cap := (capture_held cover rooted mem formal).symm.trans parts.capture
+    refine ⟨by simp [rootPlaces, hr, ht, formal, cap], ?_⟩
+    have typed := parts.held
+    have eq := Option.some.inj (parts.verTy.symm.trans ht)
+    subst ty
+    intro z hz
+    cases parent with
+    | owned _ => cases hz
+    | ref _ _ =>
+      rw [List.mem_singleton.1 hz]
+      exact ⟨base, List.mem_cons_self⟩
+    | range b es ks =>
+      simp only [captureTyped, Bool.and_eq_true] at typed
+      obtain ⟨el, he, _⟩ := (Option.any_eq_true _ _).1 typed.2
+      refine ⟨el, List.mem_flatMap.2 ⟨el, ?_, List.mem_map.2 ⟨z, hz, rfl⟩⟩⟩
+      rw [he]
+      exact List.mem_cons_self
+
 /-- A nonempty path preserves its base in the aligned set. A word
 cannot cover a reached slot. For a range use its anchor to recover the
 base, and each element separately to derive the type paths. -/
@@ -168,12 +214,12 @@ theorem projected_copy_paths {S : State σ} {v : SValuation} {a : ArrivalAt σ}
     (laws : StateLaws σ) (cover : CoversUnder σ S a v)
     {A : Place → σ.Ty → Prop} (al : Alive σ S v a A)
     {t : RefTarget} {h : Held} {ty : σ.Ty} (settled : Settled σ S v a.store A t h ty)
-    {d : FormalReads} (formal : S.formal? t.root = some d) (mode : d.mode = none)
+    {d : FormalReads} (formal : S.formal? t.root = some d)
     (rooted : S.formalsRooted = true)
     (writes : d.writes ≠ []) (ne : t.path ≠ []) :
     ∀ x ∈ h.typedPlaces ty, ∃ y ∈ rootPlaces S a t.root, LedFrom σ a.store y.1 y.2 x.1 x.2 := by
   obtain ⟨p, ver, base, parent, hp, hr, _, ht, hb, way⟩ := targetAt_open settled.at_ settled.fixed.noLength
-  obtain ⟨rfl, keys, cap⟩ := single_snapshot cover rooted formal mode hp hr hb
+  obtain ⟨roots, types⟩ := parent_places laws cover rooted formal hp hr ht hb
   have stand := stand_of cover hp hr ht hb
   intro x hx
   have reached : Reached σ a.store A x.1 x.2 := by
@@ -182,27 +228,27 @@ theorem projected_copy_paths {S : State σ} {v : SValuation} {a : ArrivalAt σ}
     obtain ⟨other, found, empty⟩ := settled.word x hx word
     obtain rfl := Option.some.inj (formal.symm.trans found)
     exact False.elim (writes empty)
-  have under : ∀ {z}, Inside S t p (Held.ref p) z → p.covers z = true := by
-    intro z inside
-    obtain ⟨y, mem, above⟩ := (inside_iff stand).1 inside
-    rwa [List.mem_singleton.1 mem] at above
-  have both : (∃ z ∈ anchors h, p.covers z = true) ∧ p.covers x.1 = true := by
+  have both : ∃ y ∈ parent.typedPlaces base, (∃ z ∈ anchors h, y.1.covers z = true) ∧
+      y.1.covers x.1 = true := by
     cases h with
     | owned _ => cases hx
     | ref q ks =>
-      have above := under (way_inside stand way)
+      obtain ⟨z, mem, above⟩ := (inside_iff stand).1 (way_inside stand way)
+      obtain ⟨el, typed⟩ := types z mem
       rw [List.mem_singleton.1 hx]
-      exact ⟨⟨q, List.mem_cons_self, above⟩, above⟩
+      exact ⟨(z, el), typed, ⟨q, List.mem_cons_self, above⟩, above⟩
     | range b es ks =>
       obtain ⟨q, selected, leads⟩ := way.2.leads
       unfold pathPlace at selected
       rw [ite_eq_right fun e => ne (List.isEmpty_iff.1 e)] at selected
-      have above := covers_through (under (inside_selected stand selected)) (leadsTo_covers leads)
-      exact ⟨⟨b.toPlace, List.mem_cons_self, above⟩, covers_through above (way.2.each _ (places_held hx)).1⟩
-  refine ⟨(p, base), by simp [rootPlaces, hr, ht, formal, cap, Held.typedPlaces], ?_⟩
-  rcases settled.base ne p ver base _ hp hr ht hb (p, base) List.mem_cons_self both.1 with place | word
-  · exact aligned_leads laws al.aligned place reached both.2
-  exact False.elim (Bool.eq_false_iff.1 (word _ _ reached) both.2)
+      obtain ⟨y, mem, over⟩ := source_covers selected
+      have above := covers_through over (leadsTo_covers leads)
+      exact ⟨y, mem, ⟨b.toPlace, List.mem_cons_self, above⟩, covers_through above (way.2.each _ (places_held hx)).1⟩
+  obtain ⟨y, mem, anchor, above⟩ := both
+  refine ⟨y, by rw [roots]; exact mem, ?_⟩
+  rcases settled.base ne p ver base parent hp hr ht hb y mem anchor with place | word
+  · exact aligned_leads laws al.aligned place reached above
+  exact False.elim (Bool.eq_false_iff.1 (word _ _ reached) above)
 
 /-- Recover the actual capture behind the parent used by targetAt.
 A single-place parent may omit the selectors of the captured value. -/
