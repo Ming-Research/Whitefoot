@@ -37,7 +37,7 @@ theorem Here.several_step (h : Here R src m prior s f strand fn s0 st0 inputs)
   have exprs : s0.stmt.kids.filter (·.prod == "expr") = es := by rw [← same, listed]
   refine h.returning_statement premises free ex expressions writes read statement phase (.inl rfl)
     (.inl original) jumps fun _ ret row begun => several_takes ret row kind listed
-      (fun e is => many (by rw [is]; rfl)) ?_ (fun e mem => values e (by rw [exprs]; exact mem)) ?_ owned begun
+      (fun e is => many (by rw [is]; rfl)) ?_ (fun _ _ => by rw [eq]; exact .plain) (fun e mem => values e (by rw [exprs]; exact mem)) ?_ owned begun
   · intro e mem
     rw [eq, id_eq]
     exact h.return_typed premises.accepts premises.reads original (by rw [exprs]; exact mem)

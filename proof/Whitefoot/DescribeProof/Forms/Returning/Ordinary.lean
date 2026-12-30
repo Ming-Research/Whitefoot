@@ -77,7 +77,8 @@ theorem Here.single_step (h : Here R src m prior s f strand fn s0 st0 inputs)
     (jumps : PlainJump R src m f strand) : ReturningStep R src m prior s f strand fn st0 inputs := by
   have original := read.kind.symm.trans kind
   refine h.returning_statement premises free ex expressions writes read statement phase (.inl rfl)
-    (.inl original) jumps fun _ ret row begun => one_takes ret row kind one ?_ call declared ?_
+    (.inl original) jumps fun _ ret row begun => one_takes ret row kind one ?_
+      (by rw [(read.whole phase).2]; exact .plain) call declared ?_
       (values e (by rw [← (read.whole phase).1, one]; exact List.mem_singleton.2 rfl)) begun
   · obtain ⟨same, eq⟩ := read.whole phase
     rw [eq, id_eq]

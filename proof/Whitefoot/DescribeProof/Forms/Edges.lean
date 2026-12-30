@@ -1,4 +1,5 @@
 import Whitefoot.CopyNames
+import Whitefoot.DescribeProof.Expressions.HeldOrigins
 import Whitefoot.DescribeProof.Forms.Held
 import Whitefoot.DescribeProof.Forms.Points
 import Whitefoot.DescribeProof.Forms.Stores
@@ -561,11 +562,66 @@ structure AtRow (R : Reader) (src : SourceProgram) (env : Env) (entryStart : Ent
     (strand : Strand SourcePt) (fn : SourceFn) (pt : SourcePt) (pi : PosInfo) (rd : ActReads (R.setting src))
     (fuel : Nat) (written : Tree → Tree) : Prop
     extends AtPoint R src m s f st0 strand fn pt pi rd fuel where
-  whole : pt.phase = 0 → written = id
+  opening : pt.phase = 0 → written = id ∨ f.point.phase = afterPartMove ∧
+    ∃ move, (none, move) ∈ heldRows (R.params src) (R.source src) fn f.point.pos ∧
+      f.point.pos ∈ fnPositions fn ∧ pi.stmt = move.stmt ∧ written = move.written
   expressions : ExpressionsTake R src env entryStart m prior
   writes : WritesTake R src env entryStart m prior
   reads : (pi.stmt, rd, fuel, f.point.pos, written) ∈
     rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point
+
+section Origins
+
+open DescribeProof
+
+theorem AtRow.whole (row : AtRow R src env entryStart m prior s f st0 strand fn pt pi rd fuel written)
+    (localPhase : pt.phase = 0) (first : f.point.phase = 0) : written = id := by
+  rcases row.opening localPhase with direct | ⟨second, _⟩
+  · exact direct
+  · rw [first] at second
+    exact absurd second (by decide)
+
+/-- Use only evaluated nodes of the selected statement. In particular, a
+subscript from another item with the same held name cannot be used here. -/
+theorem AtRow.origin (row : AtRow R src env entryStart m prior s f st0 strand fn pt pi rd fuel written)
+    (first : pt.phase = 0) {e : Tree} (inside : RootTypes.Each (HeldOrigin.Contains pi.stmt) e) :
+    RowOrigin R src f fn rd f.point.pos written e := by
+  have source : HeldOrigin.FromRow (R.params src) (R.source src) fn f.point pi.stmt written e := by
+    rcases row.opening first with direct | ⟨_, move, mem, pos, stmt, back⟩
+    · exact .inl direct
+    · exact .inr ⟨(none, move), mem, fun _ eq => nomatch eq, pos, back, stmt, inside⟩
+  exact source.origin row.reads
+
+theorem AtRow.nodeOrigin (row : AtRow R src env entryStart m prior s f st0 strand fn pt pi rd fuel written)
+    (first : pt.phase = 0) {e : Tree} (mem : e ∈ ownNodes true (pi.stmt.size + 1) pi.stmt)
+    (kind : ["call", "expr", "place"].contains e.prod = true) :
+    RowOrigin R src f fn rd f.point.pos written e :=
+  row.origin first fun _ below _ => ⟨e, mem, kind, below⟩
+
+theorem AtRow.childOrigin (row : AtRow R src env entryStart m prior s f st0 strand fn pt pi rd fuel written)
+    (first : pt.phase = 0) (live : Listed.erased true pi.stmt.prod = false)
+    {e : Tree} (mem : e ∈ pi.stmt.kids) (kind : e.prod = "expr" ∨ e.prod = "call" ∨ e.prod = "place") :
+    RowOrigin R src f fn rd f.point.pos written e := by
+  refine row.nodeOrigin first (RootTypes.own_child (Nat.le_succ _) (Listed.own_self live) mem ?_ ?_) ?_
+  · rcases kind with eq | eq | eq <;> rw [eq] <;> decide
+  · rcases kind with eq | eq | eq <;> simp [Listed.nestedIn, eq]
+  · rcases kind with eq | eq | eq <;> rw [eq] <;> decide
+
+theorem AtRow.sideOrigin (row : AtRow R src env entryStart m prior s f st0 strand fn pt pi rd fuel written)
+    (first : pt.phase = 0) (kind : pi.stmt.prod = "let_stmt") {rhs e : Tree} (mem : rhs ∈ pi.stmt.kids)
+    (tag : rhs.prod = "ordinary_let_rhs" ∨ rhs.prod = "propagate_let_rhs" ∨
+      rhs.prod = "value_if" ∨ rhs.prod = "value_match")
+    (expr : rhs.kids.find? (·.prod == "expr") = some e) :
+    RowOrigin R src f fn rd f.point.pos written e := by
+  have own : rhs ∈ ownNodes true (pi.stmt.size + 1) pi.stmt := by
+    refine RootTypes.own_child (Nat.le_succ _) (Listed.own_self (by rw [kind]; decide)) mem ?_ ?_
+    · rcases tag with eq | eq | eq | eq <;> rw [eq] <;> decide
+    · rcases tag with eq | eq | eq | eq <;> rw [kind] <;> simp [Listed.nestedIn, eq]
+  have value := RootTypes.found_prod expr
+  exact row.nodeOrigin first (RootTypes.own_child (Nat.le_succ _) own (List.mem_of_find?_eq_some expr)
+    (by rw [value]; decide) (by simp [Listed.nestedIn, value])) (by rw [value]; decide)
+
+end Origins
 
 variable (R src m prior s f st0 inputs strand fn pt pi rd fuel) in
 /-- The row of the statement goes on by an edge of its point, or it reached an

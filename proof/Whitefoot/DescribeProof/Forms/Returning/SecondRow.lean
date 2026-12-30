@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.Expressions.AtomShapes
+import Whitefoot.DescribeProof.Forms.ListArrival
 import Whitefoot.DescribeProof.Forms.Returning.Group
 import Whitefoot.DescribeProof.Forms.Returning.HeldLeave
 import Whitefoot.DescribeProof.Forms.Returning.ListRows
@@ -162,6 +163,9 @@ theorem Here.second_row (h : Here R src m prior s f strand fn s0 st0 inputs)
       some_ := fun none_ => ?_
       expressions
       writes
+      opening := fun _ => .inr ⟨second, move,
+        ListStage.second_held h premises.accepts premises.reads premises.laws second moves,
+        (h.listed premises.accepts premises.reads).2.2, rfl, rfl⟩
       reads := ?_ }, fun e mem call => ?_⟩
   · unfold sourceRowOf sourceRowWith
     simp only [h.caller, h.fn_, info, stmt, scope, none_, moves, first, ↓reduceIte]
@@ -365,15 +369,21 @@ theorem Here.second_return (h : Here R src m prior s f strand fn s0 st0 inputs)
     exact List.mem_map_of_mem mem
   refine h.second_step premises free ex others expressions writes none_ moves second (.inl kind) spent jumps
     fun pi fuel stmt returns row begun => ?_
+  have origins : ∀ e ∈ move.stmt.kids.filter (·.prod == "expr"),
+      RowOrigin R src f fn (secondReads R src fn f.point move) f.point.pos move.written e := by
+    intro e he
+    obtain ⟨mem, tag⟩ := List.mem_filter.mp he
+    exact row.childOrigin rfl (by rw [stmt, ret]; decide) (by rw [stmt]; exact mem) (.inl (eq_of_beq tag))
   by_cases single : (move.stmt.kids.filter (·.prod == "expr")).length = 1
   · obtain ⟨e, only⟩ := List.length_eq_one_iff.1 single
     refine one_takes returns row (by rw [stmt]; exact ret) (e := e) (by rw [stmt]; exact only)
-      (inside e (by rw [only]; exact List.mem_singleton.2 rfl)) (calls e only).1 (calls e only).2 ?_
+      (inside e (by rw [only]; exact List.mem_singleton.2 rfl))
+      (origins e (by rw [only]; exact List.mem_singleton.2 rfl)) (calls e only).1 (calls e only).2 ?_
       (plain e (by rw [only]; exact List.mem_singleton.2 rfl)) begun
     refine ((returning_opening opening).1 e ?_).1
     simp [rowExprs, ret, only]
   · refine several_takes returns row (by rw [stmt]; exact ret) (es := move.stmt.kids.filter (·.prod == "expr"))
-      (by rw [stmt]) (fun e is => single (by rw [is]; rfl)) inside plain (fun count d decl => ?_)
+      (by rw [stmt]) (fun e is => single (by rw [is]; rfl)) inside origins plain (fun count d decl => ?_)
       (h.stored_results premises free (newest_reached ex)) begun
     have fields := return_fields premises.reads.types premises.reads.places h.mem
       (h.listed premises.accepts premises.reads).2.2 h.stands kind written.symm

@@ -129,7 +129,7 @@ theorem stage_opens (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
       premises.validity
     rw [holds] at stood
     rw [edges, holds]
-    refine does_expr (a := R.reading src m prior s f) (done := []) expressions h.ready h.at_ h.fn_ reads inside gives
+    refine does_expr (a := R.reading src m prior s f) (done := []) expressions h.ready h.at_ h.fn_ reads inside .plain gives
       h.along edge stood (fun borrow => absurd value borrow) ?_
     intro v b out acc along _ stood value
     refine does_slots (s := s) h.reach_plain apart [(s!"#list{0}", v)]

@@ -750,7 +750,8 @@ theorem propagates (h : Returns R src m prior s f st0 inputs strand fn pi rd fue
     (ordinary : (k :: .leaf x :: rest).find? (·.prod == "ordinary_let_rhs") = none)
     (right : (k :: .leaf x :: rest).find? (·.prod == "propagate_let_rhs") = some rhs)
     (expr : rhs.kids.find? (·.prod == "expr") = some e) (binds : bindsAfter pi.stmt = [x.text])
-    (inside : (f.point.pos, written e) ∈ typedExprs fn) (call : callOf (R.params src) (R.source src) e = none)
+    (inside : (f.point.pos, written e) ∈ typedExprs fn)
+    (origin : RowOrigin R src f fn rd f.point.pos written e) (call : callOf (R.params src) (R.source src) e = none)
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = none)
     (object : objectOf (R.params src) (R.source src) e = none)
     {ty : (R.setting src).Ty} (type : rd.exprTy e = some ty)
@@ -805,10 +806,10 @@ theorem propagates (h : Returns R src m prior s f st0 inputs strand fn pi rd fue
       intro _ _ _ eq
       cases eq
       exact does_outside fun owner => absurd owner forwarded_apart
-    refine does_expr_typed row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun.along edge stood
+    refine does_expr_typed row.expressions row.ready row.at_ row.fn_ row.reads inside origin gives begun.along edge stood
       (fun _ t events p keys walk => (ref ⟨t, events, p, keys, walk⟩).elim) ?_
     intro o b out acc along _ stood says
-    have typed := (row.expressions.values s f strand row.ready row.at_ fn row.fn_ _ _ _ _ _ row.reads e inside _ acts v
+    have typed := (row.expressions.values s f strand row.ready row.at_ fn row.fn_ _ _ _ _ _ row.reads e inside origin _ acts v
       gives _ _ _ _ (begun.along.inRow begun.stood.valid.validWith edge)).1 ty type
     cases o with
     | owned w =>

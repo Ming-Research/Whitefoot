@@ -204,7 +204,8 @@ theorem Here.second_outcome (h : Here R src m prior s f strand fn s0 st0 inputs)
     (h.spent_outcome premises free reach expressions writes none_ moves second passed call declared object jumps)
     jumps fun pi fuel stmt ret row begun => ?_
   rw [← stmt] at kind form noValue kids binds fresh
-  exact propagates ret row kind form noValue kids plain found expr binds inside call declared object (ty := ty) type
+  exact propagates ret row kind form noValue kids plain found expr binds inside
+    (row.sideOrigin rfl kind (rhs := rhs) (by rw [kids]; simp) (.inr (.inl right)) expr) call declared object (ty := ty) type
     (premises.reads.places.outcomes fn h.mem (f.point.pos, s0)
       (List.mem_filterMap.2 ⟨f.point.pos, here, by rw [h.stands]; rfl⟩) _ _ prop type)
     (h.outcome_spared others (reached_plain premises free reach))
