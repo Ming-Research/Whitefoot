@@ -26,6 +26,52 @@ inductive UpdateTail (dest : Place) : Row SourcePt → Prop
       UpdateTail dest (withArgs prm src act names fuel args fun xs =>
         finishTarget t dest resume ((param, old) :: xs))
 
+/-- A terminal host control records the destination but cannot
+supply a returning continuation. Host effect writes never enter this list. -/
+private def Saves (dest : Place) (ctl : Control SourcePt) : Prop :=
+  ctl.pendingDest = [dest] ∧
+    match ctl with
+    | .call .. | .host .. | .endExecution .. => True
+    | _ => False
+
+private theorem target_saves {t : CallTarget} {hs : List Held} {dest : Place} {resume : Option SourcePt} :
+    RowFinishes (Saves dest) (enterTarget (fun q _ => q) t hs dest resume) := by
+  unfold enterTarget
+  refine RowFinishes.of_withPassed fun args => ?_
+  repeat' first
+    | exact .outside _
+    | exact .finish _ ⟨rfl, trivial⟩
+    | dsimp only
+    | split
+
+private theorem UpdateTail.saves {dest : Place} {tail : Row SourcePt} (update : UpdateTail dest tail) :
+    RowFinishes (Saves dest) tail := by
+  cases update with
+  | source _ _ _ _ _ _ resume _ =>
+    refine RowFinishes.of_withArgs fun _ => ?_
+    cases resume with
+    | none => exact .outside _
+    | some _ => exact .finish _ ⟨rfl, trivial⟩
+  | target .. => exact RowFinishes.of_withAtoms fun _ => target_saves
+  | paired .. =>
+    refine RowFinishes.of_withArgs fun _ => ?_
+    unfold finishTarget
+    split
+    · exact target_saves
+    · exact .outside _
+
+theorem UpdateTail.single {dest : Place} {tail : Row SourcePt} (update : UpdateTail dest tail)
+    (reach : StrandReach) {t store : Store} {acc events : List RowEvent} {ctl : Control SourcePt}
+    (ran : execRow reach tail t acc = .ok store events ctl)
+    (returns : ∀ fn vs status d, ctl ≠ .endExecution fn vs status d) :
+    SingleDestination dest ctl := by
+  obtain ⟨saved, kind⟩ := own_execRow_finishes reach update.saves ran
+  cases ctl with
+  | call .. => exact saved
+  | host _ _ _ d _ _ => exact (List.cons.inj (show [d] = [dest] from saved)).1
+  | endExecution .. => exact False.elim (returns _ _ _ _ rfl)
+  | _ => cases kind
+
 theorem update_destination {R : Reader} {src : SourceProgram} {made : Machine SourcePt}
     {earlier prior : List (Machine SourcePt)} {s : StrandId} {act : ActId} {g : Frame SourcePt}
     {strand : Strand SourcePt} {store t : Store} {events acc : List RowEvent} {ctl : Control SourcePt}
