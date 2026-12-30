@@ -65,6 +65,23 @@ example {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : SValuation
   obtain ⟨w, found⟩ := Option.isSome_iff_exists.mp (occupied z hz)
   exact ⟨w, found, returned_observed_slot ret formal cap root type mode whole elem hz found⟩
 
+-- Descendant writes need no separate occupancy witness when the
+-- observation covers the range and no write covers an entire slot.
+example {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : SValuation}
+    {a b : ArrivalAt σ} {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
+    {r old : String} {d : FormalReads} {ty el : σ.Ty} {base : RunBase} {es keys : List Place}
+    (ret : CallReturned σ st info v a b params result)
+    (formal : st.formal? r = some d) (cap : a.capture d = some (.range base es keys))
+    (root : st.rootVer r = some old) (type : st.tyOf old = some ty)
+    (mode : d.mode.isSome = true) (whole : [] ∈ d.regions σ (frozenIndex st a.entry (a.inputs d) d) false)
+    (elem : σ.element ty = some el) {z p : Place} (hz : z ∈ es)
+    (listed : (r, p) ∈ callPlaces σ st info v a.store) (hit : p.overlaps z = true)
+    (below : ∀ q, (r, q) ∈ callPlaces σ st info v a.store → q.covers z = false) :
+    ∃ w, ownedAt b.store z = some w ∧ typedHeld σ (.owned w) el = true :=
+  returned_observed_edit ret formal cap root type mode whole elem hz listed hit
+    (fun q mem covers => by rw [below q mem] at covers; cases covers)
+
+#print axioms Kernel.ReferentVersions.RowStart.returned_observed_range
 #print axioms Kernel.ReferentVersions.returned_observed_slot
 #print axioms Kernel.ReferentVersions.RowStart.changed_range
 #print axioms Kernel.ReferentVersions.RowStart.returned_range
