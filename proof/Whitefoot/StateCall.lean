@@ -472,6 +472,89 @@ def contractCount (σ : StateSetting) (c : Contract) (f : RelFrame σ.toRelSetti
   guard ((σ.entryElement ty).isNone && (σ.element ty).isSome)
   f.retainedLength x
 
+/-- Instantiation at return uses the argument value [REL-3]. Only the
+two direct count forms in formation order can turn into literals. In
+particular an index below the same root still goes through stepDeref. -/
+abbrev ArgumentCounts := String → Option Int
+
+mutual
+def Term.withCounts (counts : ArgumentCounts) : Term → Term
+  | .lit b s z => .lit b s z
+  | .flt b p => .flt b p
+  | .name x => .name x
+  | .entry t => .entry (Term.withCounts counts t)
+  | .field t k => .field (Term.withCounts counts t) k
+  | .payload t v k => .payload (Term.withCounts counts t) v k
+  | .deref t => .deref (Term.withCounts counts t)
+  | .index t i => .index (Term.withCounts counts t) (Term.withCounts counts i)
+  | .measure t k =>
+    match (Term.measure t k).directLength?.bind (fun p => counts p.1) with
+    | some n => .lit 64 false n
+    | none => .measure (Term.withCounts counts t) k
+  | .row r tys args => .row r tys (Terms.withCounts counts args)
+  | .add a b => .add (Term.withCounts counts a) (Term.withCounts counts b)
+  | .sub a b => .sub (Term.withCounts counts a) (Term.withCounts counts b)
+  | .mul a b => .mul (Term.withCounts counts a) (Term.withCounts counts b)
+
+def Terms.withCounts (counts : ArgumentCounts) : Terms → Terms
+  | .nil => .nil
+  | .cons t ts => .cons (Term.withCounts counts t) (Terms.withCounts counts ts)
+end
+
+theorem Term.withCounts_direct {counts : ArgumentCounts} {x : String} {early : Bool}
+    {t : Term} {n : Int} (direct : t.directLength? = some (x, early)) (count : counts x = some n) :
+    t.withCounts counts = .lit 64 false n := by
+  have shape : ∃ a, t = .measure a "len" := by
+    unfold Term.directLength? at direct
+    split at direct
+    · exact ⟨_, rfl⟩
+    · cases direct
+  obtain ⟨a, rfl⟩ := shape
+  simp only [Term.withCounts, direct, Option.bind_some, count]
+
+def Rel.withCounts (counts : ArgumentCounts) : Rel → Rel
+  | .truth1 op a => .truth1 op (Rel.withCounts counts a)
+  | .truth2 op a b => .truth2 op (Rel.withCounts counts a) (Rel.withCounts counts b)
+  | .cmp op a b => .cmp op (a.norm.withCounts counts) (b.norm.withCounts counts)
+  | .defined q a b => .defined q (a.norm.withCounts counts) (b.norm.withCounts counts)
+  | .paired a b => .paired (a.norm.withCounts counts) (b.norm.withCounts counts)
+  | .unchanged t => .paired ((t.normAt false).withCounts counts) ((t.normAt true).withCounts counts)
+  | .isV t neg v => .isV (t.norm.withCounts counts) neg v
+  | .bare t => .bare (t.norm.withCounts counts)
+
+/-- A binder takes its name only after both endpoints have been read. -/
+def ArgumentCounts.under (counts : ArgumentCounts) (bs : List Binder) : ArgumentCounts :=
+  fun x => if bs.any (·.var == x) then none else counts x
+
+def bindersWithCounts (counts : ArgumentCounts) : List Binder → List Binder
+  | [] => []
+  | b :: bs =>
+    { b with lo := b.lo.norm.withCounts counts, hi := b.hi.norm.withCounts counts } ::
+      bindersWithCounts (ArgumentCounts.under counts [b]) bs
+
+def Stated.withCounts (counts : ArgumentCounts) : Stated → Stated
+  | .rel r => .rel (r.withCounts counts)
+  | .range c =>
+    let inside := ArgumentCounts.under counts c.binders
+    .range { c with binders := bindersWithCounts counts c.binders,
+      guards := c.guards.map (·.withCounts inside), concl := c.concl.map (·.withCounts inside) }
+
+/-- Interpret the standalone prefix at the same occurrence as its measure.
+Without a retained count the original domain check is still required. -/
+def ExitOccurrence.instantiate (counts : ArgumentCounts) (o : ExitOccurrence) : Obligation :=
+  let domain := fun (cs : ArgumentCounts) (t : Term) =>
+    if t.throughParameter? == o.lengthPrefix &&
+        (o.lengthPrefix.bind fun p => cs p.1).isSome then
+      (Term.measure t "len").withCounts cs
+    else t.norm.withCounts cs
+  match o.obligation with
+  | .defined p i t => .defined p i (domain counts t)
+  | .scopedDefined p i bs t =>
+    .scopedDefined p i (bindersWithCounts counts bs) (domain (ArgumentCounts.under counts bs) t)
+  | .holds p i s cert => .holds p i (s.withCounts counts) cert
+  | .routed i n s => .routed i n (s.withCounts counts)
+  | other => other
+
 /-- Check a root in its own clause or domain obligation. The entry and
 current versions use the same retained count, but their other reads
 remain separate. -/

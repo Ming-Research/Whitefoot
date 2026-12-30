@@ -52,7 +52,7 @@ def observe : Except String Seen := do
   let σ := tracedOf r.d
   let code : SourceCode := { source := r.src, params := r.prm }
   let some decl := r.params.declared "replace" | throw "missing declaration"
-  let some (store, passed, h, rs, last) := r.carries.zipIdx.findSome? fun (k, i) => do
+  let some (store, passed, h, rs, last, back, caller) := r.carries.zipIdx.findSome? fun (k, i) => do
     let g ← atPoint k.prev
     let strand ← k.prev.strand? []
     let .ok store _ (.call entry passed _ resume) :=
@@ -60,9 +60,27 @@ def observe : Except String Seen := do
     guard (entry.fn == "replace")
     let later := r.carries.drop (i + 1)
     let (h, rs, last) ← BodyReturns.calleeEnd code g.act later
-    guard (later.any fun n => (atPoint n.prev).any fun f => f.act == g.act && f.point == resume)
-    return (store, passed, h, rs, last)
+    let (back, caller) ← later.findSome? fun n => do
+      let f ← atPoint n.prev
+      guard (f.act == g.act && f.point == resume)
+      return (n, f)
+    return (store, passed, h, rs, last, back, caller)
     | throw "no completed call of replace"
+  let resumed ← r.stateOf caller
+  let memo := evalAll σ (r.value back caller) resumed
+  let arrival := r.read back caller
+  let values := frameOf σ resumed memo arrival.entry arrival.store arrival.history
+  let supplied := resumed.facts.any fun fact =>
+    match fact.source, fact.stated with
+    | .call, .rel (.cmp .eq (.name x) (.lit 64 false 2)) =>
+      fact.plain && fact.id.endsWith "postcondition 0" && contentIndex memo x == some 2 &&
+        decideStated σ.toRelSetting values fact.stated &&
+        resumed.nodes.any fun node => match node.kind with
+          | .val (.extent arg) =>
+            node.name == x && sameHeld (contentIn memo arg) (passed.lookup "r")
+          | _ => false
+    | _, _ => false
+  unless supplied do throw "the caller lacks the instantiated count of the passed range"
   let some (.range base es _) := passed.lookup "r" | throw "missing range"
   let some (.ref p _) := passed.lookup "v" | throw "missing array"
   unless base.toPlace == p && es.length == 2 && es.all (fun q =>
@@ -96,15 +114,19 @@ def observe : Except String Seen := do
       !(ExitOccurrence.ofList owed).any (ExitOccurrence.readsHeld σ c lost) &&
       !(ExitOccurrence.ofList owed).any (ExitOccurrence.readsHeld σ c keyed) do
     throw "a count cannot justify an element, missing argument or invalid Entries read"
+  let evalCount := fun (g : RelFrame σ.toRelSetting) (t : Term) =>
+    evalInt σ.toRelSetting g (t.norm.withCounts (contractCount σ c g))
+  unless evalCount frame (.entry len) == some 2 &&
+      (evalCount frame firstOfR).isNone && (evalCount keyed len).isNone &&
+      (evalInt σ.toRelSetting frame len).isNone do
+    throw "only contract counts can outlive the selection"
   return {
-    count := evalInt σ.toRelSetting frame len
-    emptyStore := evalInt σ.toRelSetting { frame with entry := empty, now := empty } len
-    missing := evalInt σ.toRelSetting lost len
+    count := evalCount frame len
+    emptyStore := evalCount { frame with entry := empty, now := empty } len
+    missing := evalCount lost len
     reads := (ExitOccurrence.ofList owed).map (ExitOccurrence.readsHeld σ c frame)
-    holds := owed.map fun o => match o with
-      | .defined _ _ t => t.definedIn σ.toRelSetting frame
-      | .holds _ _ s _ => decideStated σ.toRelSetting frame s
-      | _ => false }
+    holds := (ExitOccurrence.ofList owed).map fun o =>
+      (o.instantiate (contractCount σ c frame)).decideIn σ.toRelSetting frame }
 
 #eval expectRun "captured count after whole replacement" (fun (s : Seen) =>
   s.count == some 2 && s.emptyStore == some 2 && s.missing.isNone &&
