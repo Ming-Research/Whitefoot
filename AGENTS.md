@@ -118,7 +118,7 @@ Whitefoot's extra merge preconditions:
    against the exact revision being merged. The specification's bytes are its
    identity, the released archives are immutable, and git is the history.
 6. When the merge changes the specification, `proof/`, the conformance
-   cases, or either program whose bytes the Lean model states
+   cases, `lib/std/process/module.wfm` or either program whose bytes the Lean model states
    (`tests/programs/bound_context_block_end.wf` and `tests/programs/heap_run.wf`), `proof.yml` passes on the exact revision being merged.
 
 **Conformance evidence** is `tests/conformance` case source and manifest
@@ -331,7 +331,7 @@ program execution.
   runtime or its test (that test under AddressSanitizer and ThreadSanitizer, on
   the PR's head),
   `proof.yml` on every push to a PR that changes the specification, `proof/`,
-  the conformance cases, `tests/programs/bound_context_block_end.wf`,
+  the conformance cases, `lib/std/process/module.wfm`, `tests/programs/bound_context_block_end.wf`,
   `tests/programs/heap_run.wf`, that
   workflow or its scripts for proof checking and cache cleanup, drafts included,
   and on such a push to `main` without a verified result (the Lean model's sentence coverage, proofs,
@@ -351,8 +351,24 @@ program execution.
   `compute-bench.yml` and `par-default-accept.yml` on request, on hosted
   machines, which are experiments and never a gate; their seconds carry the
   runner's noise. A comparison of a change against its base is a measurement
-  the engine runs on the NUC. Nothing is timed on the 14900K.
-- The wf-agents engine (`wf-agents.toml`) starts `fast.yml` by hand to run
+  the engine runs on the NUC.
+- While an agent writes, the engine can send named tests and checks to
+  the builder's installed copy of `.github/direct-check` over ssh.
+  Each work keeps its own build. Direct `proof`
+  checks the Lean modules changed since its last pass or the base and
+  their imports. List the files a fixture reads during elaboration in
+  `proof/fixture-inputs`, one repository path followed by its readers under
+  `Fixtures`. Lake traces their bytes. A change to one counts as a change
+  to its readers. Direct proof reports how many importers it deferred.
+  Before review the engine asks for `reach` from the base. It runs static,
+  the other groups the gate selects and, when the change touches an input
+  of the proof workflow, all five proof stages. Direct `static` names the
+  script self-tests it leaves out when their inputs are unchanged. `reach`
+  runs those tests too. Both leave the measurement lock and memory group
+  tests to hosted CI. The hosted fallback for `reach` runs `static`,
+  `runtime` and `proof` in `fast.yml`. Measurements, workflows,
+  requests for job logs and checks before a merge stay hosted.
+- For hosted requests the wf-agents engine (`wf-agents.toml`) starts `fast.yml` by hand to run
   the Rust tests and conformance cases an agent names, and the `static` and
   `runtime` groups and the Lean check `proof` (the stages of `proof.yml`, run
   on GitHub's machine and, where one fails, listing each Lean error's file,
@@ -415,7 +431,8 @@ program execution.
   ([downstream releases](design/decisions/development/releases.md), decisions
   `releases-are-made-by-hand-and-expire`, `bundled-main-releases-never-expire`
   and `pinned-releases-are-kept-by-name`).
-Every build, check, test and measurement runs in CI. Use the existing named
+Use the engine for direct checks and CI for all other builds, checks,
+tests and measurements. Use the existing named
 tests, checks and measurements where they give the result, including the
 `proof` check for the Lean model. For a focused result they cannot give,
 such as a compiler probe over a set of cases, commit a
