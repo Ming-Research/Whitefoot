@@ -82,4 +82,23 @@ example : HostValuesAgree (params 3) [byte 3] ∧ ¬ HostValuesAgree (params 4) 
   change ¬ [byte 4] = [byte 3]
   decide
 
+/-- The second occurrence of the same write starts after two elements. -/
+example : ∃ groups : List (List (Place × rangeSetting.Ty)),
+    groups[1]? = some [(slot 0, MT.owned (.int 8 false)), (slot 1, MT.owned (.int 8 false))] ∧
+    (groups.take 1).flatten.length = 2 ∧
+    hostTargets? rangeSetting (params 3) ["dest", "dest"] = some groups.flatten := by
+  let pair := [(slot 0, MT.owned (.int 8 false)), (slot 1, MT.owned (.int 8 false))]
+  exact ⟨[pair, pair], rfl, rfl, rfl⟩
+
+example : ∃ (row : Nat) (x : String) (arg : Nat) (e : RootEntry rangeSetting.toRelSetting)
+      (selected : List Place) (j : Nat) prior,
+    ["dest", "dest"][row]? = some x ∧
+    (params 3)[arg]? = some e ∧ (params 3).find? (·.name == x) = some e ∧
+    e.held.targets = some selected ∧ selected[j]? = some (slot 1) ∧
+    hostTargets? rangeSetting (params 3) (["dest", "dest"].take row) = some prior ∧
+    3 = prior.length + j := by
+  let pair := [(slot 0, MT.owned (.int 8 false)), (slot 1, MT.owned (.int 8 false))]
+  exact hostTargetAt (σ := rangeSetting) (params := params 3) (names := ["dest", "dest"])
+    (targets := pair ++ pair) (i := 3) (p := slot 1) (ty := MT.owned (.int 8 false)) rfl rfl
+
 end Probe.HostArray
