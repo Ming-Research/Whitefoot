@@ -642,6 +642,10 @@ Chapter 7's fit judges that a value is of its exact type, its scalars, flags, ta
 - replaced: a fit that left a value's allocation flag, tag, head, constant capacity and segment boundaries unjudged was on main; the architect changed it for the owner, because chapter 8's judgment asks them and a second premise had to say them of what a call's references name.
 - rejected: an agent proposed a second invariant for exact types beside the shape; the architect rejected it for the owner, because the merged proofs that each step keeps the shape would be done again for it.
 
+### decision l4-frozen-fit-follows-every-typed-handle
+L4 requires exact fit at every typed frozen handle, including each nested path to the same object, at ordered machines and successful row cuts. Actual overlap and later joins need separate evidence.
+- rejected: an agent proposed deriving fit after overlap from the same row checks; the architect rejected it for the owner, because a member can install an object after its row without those checks comparing its creation control (data: `research/investigations/spec-redesign/LEAN-L4/2121.md`).
+
 ### decision lean-source-rows-are-typed-by-a-walk-over-types
 Whether a source's rows are typed is judged by a walk that follows the machine's order of reads over the types alone, beside the acceptance judgment.
 - rejected: an agent proposed adding the missing requirements to the fact chapter's type table; the architect rejected it for the owner, because the order of a row's reads would still have to be written apart and the finished composition proved again.
