@@ -775,7 +775,7 @@ private theorem Inv.finish (h : Inv d m) (b : Bound m s) (l : d.allow s)
     (by rw [id]; exact fun k hk tk => fl k (a.keys b k hk) tk) (by rw [id]; exact fs)
     (by rw [id]; exact ps)
 
-private theorem Inv.ended (h : Inv d m) (v : Held) :
+private theorem Inv.ended (h : Inv d m) (v : List Held) :
     Inv d { m with ended := some v } :=
   ⟨h.record, h.bounds, h.seen, h.fresh, h.members, h.keyed, h.flags, h.frames, h.pending, h.idle⟩
 
@@ -1933,7 +1933,7 @@ private theorem dropActs {f : Frame P} (store : Store) (eq : f.act.1 = f.origin)
     exact outside ⟨[], by simp⟩
   simp [Store.dropActivation, ne]
 
-private theorem endedOutput {st : Strand P} {f : Frame P} {ctl : Control P} {v : Held}
+private theorem endedOutput {st : Strand P} {f : Frame P} {ctl : Control P} {v : List Held}
     (running : ∀ t, m.strand? st.id = some t → t.mode = .run) :
     Output m (({ m with ended := some v } : Machine P).emit st.id [.ended]) st f ctl := by
   refine quietOutput (ks := [.ended]) (by simp [Quiet, Clean]) ?_ ?_ ?_

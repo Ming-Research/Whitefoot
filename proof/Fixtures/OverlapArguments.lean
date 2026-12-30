@@ -44,7 +44,7 @@ def forwards {P : Type} (m : Machine P) : Bool :=
     match e.kind with
     | .refBind (.binding _ "actual_slot") ts _ => some ts
     | _ => none
-  m.ended == some (.owned (exitStatusValue 0)) && targets == [[target], [target]]
+  m.ended == some [(.owned (exitStatusValue 0))] && targets == [[target], [target]]
 
 def reads {P : Type} (binding : Place) (m : Machine P) : List StrandId :=
   m.trace.toList.filterMap fun e =>

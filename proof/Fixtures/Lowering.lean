@@ -1837,7 +1837,7 @@ def WalkReport.of (r : WalkReport) (kind : String) : List String :=
 /-- The exit code of a machine whose execution ended. -/
 def exitOf (m : Machine Pt) : Option Nat :=
   match m.ended with
-  | some (.owned (.agg _ _ (.full (.int _ _ n) .nil))) => some n.toNat
+  | some [(.owned (.agg _ _ (.full (.int _ _ n) .nil)))] => some n.toNat
   | _ => none
 
 /-- Follow every step each strand has from `m` (`nextMachines`), for at most
@@ -1881,7 +1881,7 @@ def checkWalk (L : Lowered) (fuel : Nat := 60) (cells : TypeCells T := OwnFixtur
 /-- The code a run ended with, if it ended. -/
 def Report.exit (r : Report) : Option Nat :=
   match r.machine.ended with
-  | some (.owned (.agg _ _ (.full (.int _ _ n) .nil))) => some n.toNat
+  | some [(.owned (.agg _ _ (.full (.int _ _ n) .nil)))] => some n.toNat
   | _ => none
 
 /-- Whether some strand is stuck at the run's end. -/
@@ -1904,11 +1904,13 @@ def Report.rowStatements (r : Report) : List Finding :=
       "RowBindingOccupied", "RowFormedPlacesPresent", "RowInvalidationSound", "RowSelectionKept",
       "RowBoundarySelected"].contains k
 
-/-- `HandlesEndedOrKept`'s two conclusions over the objects `objs`, for an
-entry that started with `start`. -/
-def endedOrKept (t : Array Event) (s : Store) (objs : List ObjId) (start : EntryStart := {}) : Bool :=
-  objs.all (fun o => handlesGiven t o == handlesEnded t o + (stateHandles s).count o +
-      (start.callerHandles s).count o) &&
+/-- Check the terminal balance for registered objects and every identity
+in the results, even if no creation registered it. Count each occurrence. -/
+def endedOrKept (t : Array Event) (s : Store) (objs : List ObjId) (start : EntryStart := {})
+    (results : List ObjId := []) : Bool :=
+  let extra := (results.filter fun o => !objs.contains o).eraseDups
+  (objs ++ extra).all (fun o => handlesGiven t o == handlesEnded t o + (stateHandles s).count o +
+      (start.callerHandles s).count o + results.count o) &&
     s.roots.all fun (r, v) =>
       match r.object? with
       | some o => v.handleList.isEmpty || decide (handlesEnded t o < handlesGiven t o)
@@ -1923,9 +1925,8 @@ def endsByHost (t : Array Event) : Bool :=
       | _, _ => false
 
 /-- `ReleasedExactlyOnce`'s conclusions over the run's trace: no handle ended
-twice; when the execution ended by the root context's return, with a status
-holding no handle, every handle ended but those the states of objects and the
-storage of the entry's caller hold (`endedOrKept`); and every free comes just after a
+twice; when the execution ended by the root context's return, every handle ended but those
+in the results, the states of objects and the storage of the entry's caller (`endedOrKept`); and every free comes just after a
 consumption by the same strand, the release whose value owned what it frees.
 As in the statement, the end clause speaks of no trace that says the host
 ended the execution (`endsByHost`): one the host terminates or a host call
@@ -1949,7 +1950,7 @@ def Report.releasedOnce (r : Report) (start : EntryStart := {}) : Bool :=
     | none => true
   objs.all (fun o => decide (handlesEnded t o ≤ handlesGiven t o)) &&
     (r.machine.ended.isNone || endsByHost t ||
-      endedOrKept t r.machine.store objs start) && freesReleased
+      endedOrKept t r.machine.store objs start (returnedHandles r.machine.ended)) && freesReleased
 
 /-- The objects whose handles the trace ends, in order. -/
 def Report.handleEnds (r : Report) : List ObjId :=

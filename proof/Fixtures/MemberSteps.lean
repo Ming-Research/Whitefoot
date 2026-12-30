@@ -818,7 +818,7 @@ def sameEndpoint (left right : Option (Machine Pt)) : Bool :=
     listSame strandSame m.strands n.strands && m.trace == n.trace &&
     listSame (fun a b => a.1 == b.1 && countsSame a.2 b.2) m.origins n.origins &&
     m.objects == n.objects && m.members == n.members && m.record == n.record &&
-    optHeldSame m.ended n.ended && m.endedByHost == n.endedByHost &&
+    (m.ended == n.ended) && m.endedByHost == n.endedByHost &&
     m.shared == n.shared && m.hostDone == n.hostDone && m.ends == n.ends
   | _, _ => false
 
@@ -843,7 +843,7 @@ def launchOrder (reads : Bool) (args : List (String × Held) := [("x", .owned (u
 -- Isolate the source of an identical end status with recording off.
 #guard
   let m : Machine Pt := Machine.start (launchOrder false) false
-  let terminal := { m with ended := some (.owned (u8 1)) }
+  let terminal := { m with ended := some [(.owned (u8 1))] }
   sameEndpoint (some terminal) (some terminal) &&
     !sameEndpoint (some terminal) (some { terminal with endedByHost := true })
 
@@ -1043,8 +1043,8 @@ def tailMarkLeavingViews : List (Member Path') :=
 
 #guard (pathJudges).runPermits tailMarkViews
 -- The two choices end differently: the machine loses the copy.
-#guard (finals tailMark {}).map (·.ended) == [some (renderHeld (status 1))]
-#guard (finals tailMark takeAll).map (·.ended) == [some (renderHeld (status 0))]
+#guard (finals tailMark {}).map (·.ended) == [some [renderHeld (status 1)]]
+#guard (finals tailMark takeAll).map (·.ended) == [some [renderHeld (status 0)]]
 -- Every other premise holds of both choices; the first frames' fails of both,
 -- the member in order on its starter's stack included.
 #guard premisesBesideFirstFrames pathJudges (oneSite tailMarkViews) tailMark {}
@@ -1082,8 +1082,8 @@ def tailMarkNested : Script := ⟨[
     fun _ => .finish (.ret []) ]
 ]⟩
 
-#guard (finals tailMarkNested {}).map (·.ended) == [some (renderHeld (status 1))]
-#guard (finals tailMarkNested takeAll).map (·.ended) == [some (renderHeld (status 1))]
+#guard (finals tailMarkNested {}).map (·.ended) == [some [renderHeld (status 1)]]
+#guard (finals tailMarkNested takeAll).map (·.ended) == [some [renderHeld (status 1)]]
 #guard premisesHold pathJudges (oneSite tailMarkViews) tailMarkNested {}
 #guard premisesHold pathJudges (oneSite tailMarkViews) tailMarkNested takeAll
 
@@ -1111,7 +1111,7 @@ def tailNoTouchViews : List (Member Path') :=
                   { use := .opWrite 0 "tens" true true, place := some ["C", "0"] }] }]
 
 #guard (pathJudges).runPermits tailNoTouchViews
-#guard (finals tailNoTouch {}).map (·.ended) == [some (renderHeld (status 0))]
+#guard (finals tailNoTouch {}).map (·.ended) == [some [renderHeld (status 0)]]
 #guard (finals tailNoTouch takeAll).map (·.ended) == [none]
 -- Both members have returned, the first one's copy is gone and the other's
 -- is there, and the starter's join is stuck.
