@@ -389,12 +389,17 @@ theorem Reading.climb (F : Reading prog c r env ms p t n s x a) {A y : ActId} (a
     exact fun below passed h => ih ((BegunFrom.step .self begins lt).trans below) passed
       (F.rise begins lt below (passed.under above) h)
 
-/-- Both claims follow from earlier writes and local exclusion. -/
+/-- A wrapper uses its launch route. For a function, both claims follow
+from earlier writes and local exclusion. -/
 theorem Reading.both (F : Reading prog c r env ms p t n s x a)
     (ordinary : ¬ PassedHandBack c r env ms t n s x a) {j : Nat} {s₀ : StrandId} {st₀ : Strand P} {g : Frame P} {A : ActId}
     (begins : BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) A) (ltj : j < p) (no : ¬ SuppliedRun r ms p A)
     (from_ : BegunFrom c env ms p A x) (passed : PassedTo c env r ms p A t a.place) :
+    WrapperLayer c r env ms j st₀ g A t n s x a ∨
     Claim prog c r env ms t n j A a.writes a.place ∧ NodeClaim prog c r env ms p t s x j A a.writes a.place := by
+  by_cases wrapper : WrapperLayer c r env ms j st₀ g A t n s x a
+  · exact .inl wrapper
+  right
   rcases F.climb from_ .self passed (F.over_base ordinary (passed.under from_)) j s₀ st₀ g begins ltj with both | ⟨supplied, _⟩
   · exact both
   · exact absurd supplied no
@@ -402,8 +407,10 @@ theorem Reading.both (F : Reading prog c r env ms p t n s x a)
 theorem Reading.row (F : Reading prog c r env ms p t n s x a) : RowAtAccess prog c r env ms p t n s x a := by
   intro j s₀ st₀ g A begins lt no from_ passed
   by_cases transfer : PassedHandBack c r env ms t n s x a
-  · exact .inr (transfer.atLayer F.all.run F.lt from_ passed begins lt)
-  · exact .inl (F.both transfer begins lt no from_ passed).1
+  · exact .inr (.inl (transfer.atLayer F.all.run F.lt from_ passed begins lt))
+  rcases F.both transfer begins lt no from_ passed with wrapper | ⟨claim, _⟩
+  · exact .inr (.inr wrapper)
+  · exact .inl claim
 
 /-- Only earlier program writes and consumptions contribute to the next
 comparison. `listed` records what each enclosing launch says of that access. -/
@@ -482,7 +489,8 @@ theorem coveredUntilLeft : ∀ (j : Nat) (s₀ : StrandId) (st₀ : Strand P) (g
     (s : StrandId) (x : ActId) (a : Access), BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) A → j < p →
     ¬ SuppliedRun r ms p A → t < p → MadeAt ms t n s x a → BegunFrom c env ms p A x →
     PassedTo c env r ms p A t a.place → ¬ OwnRelease (ms t) s a →
-    Claim prog c r env ms t n j A a.writes a.place ∨ ReturnLayer c r env ms j st₀ g t n s x a := by
+    Claim prog c r env ms t n j A a.writes a.place ∨ ReturnLayer c r env ms j st₀ g t n s x a ∨
+      WrapperLayer c r env ms j st₀ g A t n s x a := by
   have R : RowPremises prog c r env ms p := ⟨⟨(fun q _ => realized.2.1 (ms q)),
     refs, passed, positions, written, stored, arguments, rows, guards, joins, supplied, controls, parts, crossing⟩,
     run, ⟨accepted, realized.1, structural, members, confined⟩, paths, unnamed, handBack⟩
@@ -490,18 +498,19 @@ theorem coveredUntilLeft : ∀ (j : Nat) (s₀ : StrandId) (st₀ : Strand P) (g
   exact R.done outside t lt n s x a made named j s₀ st₀ g A begins ltj no from_ told
 
 /-- An access to a passed place by the activation or a descendant can be
-a handback at the indexed access when the activation began at a member
+a wrapper operand or a handback at the indexed access when the activation began at a member
 launch. Otherwise it must fall in a result destination or under a row entry
 read in the store where the activation first runs [EFF-2, EFF-5]. -/
 theorem rowCoveredFromStart : RowCoveredFromStart c env prog r ms p := by
   intro j s₀ st₀ g A t n s x a begins ltj no lt made from_ told named
   rcases (coveredUntilLeft run accepted realized structural members confined paths unnamed parts written refs passed
     positions stored arguments rows handBack guards joins supplied controls crossing outside j s₀ st₀ g A t n s x a begins ltj no
-    lt made from_ told named) with claim | transfer
-  · exact .inr (claim.imp (·.1) id)
-  · exact .inl transfer
+    lt made from_ told named) with claim | transfer | wrapper
+  · exact .inr (.inr (claim.imp (·.1) id))
+  · exact .inr (.inl transfer)
+  · exact .inl wrapper
 
-/-- Apart from a handback at a launch, each such access in no destination lies under a path of the node that the
+/-- Apart from wrapper operands and handbacks at a launch, each such access in no destination lies under a path of the node that the
 activation, or one that runs its function for it, executes [EFF-2]. -/
 theorem nodesCoverAccesses : NodesCoverAccesses c env prog r ms p := by
   have R : RowPremises prog c r env ms p := ⟨⟨(fun q _ => realized.2.1 (ms q)),
@@ -509,9 +518,12 @@ theorem nodesCoverAccesses : NodesCoverAccesses c env prog r ms p := by
     run, ⟨accepted, realized.1, structural, members, confined⟩, paths, unnamed, handBack⟩
   intro j s₀ st₀ g A t n s x a begins ltj no lt made from_ told named other
   by_cases transfer : PassedHandBack c r env ms t n s x a
-  · exact .inl (transfer.atLayer run lt from_ told begins ltj)
+  · exact .inr (.inl (transfer.atLayer run lt from_ told begins ltj))
+  rcases (R.reading outside lt made named).both transfer begins ltj no from_ told with wrapper | ⟨_, nodes⟩
+  · exact .inl wrapper
   right
-  rcases ((R.reading outside lt made named).both transfer begins ltj no from_ told).2 with res | red | node
+  right
+  rcases nodes with res | red | node
   · exact .inl res
   · exact absurd red other
   · exact .inr node

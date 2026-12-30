@@ -16,7 +16,8 @@ variable {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
 An earlier touch would then be a program write of this very member,
 including when both accesses were issued in one turn. -/
 theorem Reading.member_clean (F : Reading prog c r env ms p t n s x a)
-    (ordinary : ¬ PassedHandBack c r env ms t n s x a)
+    (ordinary : (¬ PassedHandBack c r env ms t n s x a) ∧
+      ¬ WrapperLayer c r env ms j st g (y, 0) t n s x a)
     (L : MemberLaunch c env ms p j st g members cells next y k)
     (from_ : BegunFrom c env ms p (y, 0) x)
     (passed : PassedTo c env r ms p (y, 0) t a.place)
@@ -24,7 +25,7 @@ theorem Reading.member_clean (F : Reading prog c r env ms p t n s x a)
     RefersTo (ms (j + 1)).store (y, 0) a.place.root ∧ ¬ Touched ms (j + 1) t n a.place := by
   have R := F.all
   obtain ⟨q, _, _, fr, _, _, _, _, qt, run, _, at_, en, he, _, cov⟩ :=
-    (F.member ordinary L from_ passed).1
+    ((F.member ordinary.1 L from_ passed).resolve_left ordinary.2).1
   obtain ⟨_, _, E⟩ := R.entry (Nat.le_trans qt (Nat.le_of_lt F.lt)) run at_ he
   obtain ⟨u, hu, roots⟩ := entry_root E cov
   have refers : RefersTo (ms (j + 1)).store (y, 0) a.place.root :=
@@ -47,7 +48,8 @@ theorem Reading.member_clean (F : Reading prog c r env ms p t n s x a)
 /-- Preserve the full substituted path, including any suffix after a
 captured target. A returned value belongs to the destination branch. -/
 theorem Reading.child_call (F : Reading prog c r env ms p t n s x a)
-    (ordinary : ¬ PassedHandBack c r env ms t n s x a)
+    (ordinary : (¬ PassedHandBack c r env ms t n s x a) ∧
+      ¬ WrapperLayer c r env ms j st g (y, 0) t n s x a)
     (L : MemberLaunch c env ms p j st g members cells next y k)
     (passed : PassedTo c env r ms p (y, 0) t a.place)
     (fresh : FreshIn ms j t n y a)
@@ -81,7 +83,7 @@ theorem Reading.child_call (F : Reading prog c r env ms p t n s x a)
         (r.states gn h).CoversDuring (r.val (ms q) fr)
           (rootStore (ms q).store (ms (q + 1)).store fr.act X.path) fr.act
           (r.targets (ms q) fr) a.writes X.path a.place := by
-    rcases F.climb below .self (passed.under above) (F.over_base ordinary (passed.under from_))
+    rcases F.climb below .self (passed.under above) (F.over_base ordinary.1 (passed.under from_))
         q s' z fr begins lt with ⟨⟨res, _⟩ | ⟨e, et, runs, row⟩, _⟩ |
         ⟨_, res | ⟨gn, h, gf, gb, X, at', bound, mem, mode, root, cov⟩⟩
     · exact .inl res
@@ -106,7 +108,8 @@ theorem Reading.child_call (F : Reading prog c r env ms p t n s x a)
 control already named the destination. The initial member has no
 inherited destinations, so a tail transfer cannot add one here. -/
 theorem Reading.child_node (F : Reading prog c r env ms p t n s x a)
-    (ordinary : ¬ PassedHandBack c r env ms t n s x a)
+    (ordinary : (¬ PassedHandBack c r env ms t n s x a) ∧
+      ¬ WrapperLayer c r env ms j st g (y, 0) t n s x a)
     (L : MemberLaunch c env ms p j st g members cells next y k)
     (passed : PassedTo c env r ms p (y, 0) t a.place)
     (fresh : FreshIn ms j t n y a)

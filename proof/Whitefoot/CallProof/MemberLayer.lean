@@ -356,6 +356,21 @@ def WrapperRoute (view : LaunchReading SourcePt Q T) (ms : Nat → Machine Sourc
       Hit tc val (ms j).store caller targets a.writes a.place l.duringCall
 
 omit [TypeSys T] [ContractReads K] in
+/-- The same operand that gives the launch listing supplies the row
+induction when the first store contains no saved formals. -/
+theorem MemberLaunch.wrapper_layer (L : MemberLaunch c env ms p j st g members cells next y k)
+    (run : RunTo c env ms p) (jt : j < t) (lt : t < p)
+    (ordinary : ¬ PassedHandBack c r env ms t n s x a)
+    (empty : ∀ key, (ms (j + 1)).store.root? (.binding (y, 0) (entryName key)) = none)
+    (route : WrapperRoute view ms j g y k.index (members[k.index]'L.index) cells a) :
+    WrapperLayer c r env ms j st g (y, 0) t n s x a := by
+  obtain ⟨_, _, _, name, tc, val, targets, steps, l, apart, bound, _, path, operand⟩ := route
+  have installed := (L.argument ("%arg." ++ name) apart).trans bound
+  exact ⟨ordinary, L.first run (Nat.lt_of_le_of_lt jt lt), empty, members, cells, next, L.site,
+    k.index, _, name, List.getElem?_eq_getElem L.index, congrArg (fun v => (v, 0)) L.id,
+    bound, installed, tc, val, targets, steps, l, path, operand g.act installed⟩
+
+omit [TypeSys T] [ContractReads K] in
 /-- Recover the actual caller before comparing a wrapper selection.
 The resulting read layer participates in the earlier-write comparison
 in MemberInputs.outside even if no function parameter has been bound. -/
@@ -395,7 +410,8 @@ def CallLocal (prog : Prog T K) (c : Started SiteCode) (env : Env)
       ¬ CopyRoot a.place.root → FreshIn ms j t n y a → OuterReads c env view ms p t y a → ¬ OwnRoot y a.place.root →
       (PassedTo c env r ms p (y, 0) t a.place ∧ ¬ PassedHandBack c r env ms t n s x a ∧
         WrapperRoute view ms j g y k.index (members[k.index]'L.index) cells a) ∨
-      ((∀ o, a.place.root = .state o → ¬ InitialOpening c r ms y t o) ∧
+      ((¬ WrapperLayer c r env ms j st g (y, 0) t n s x a) ∧
+        (∀ o, a.place.root = .state o → ¬ InitialOpening c r ms y t o) ∧
         CallFrameFacts prog c env r view ms p j t n g y k.index s x a)
 
 /-- A mutable holder read can be reconstructed without tracing any
@@ -415,14 +431,14 @@ theorem MemberInputs.mutable_step (I : MemberInputs c env r J view ms p)
   · exact ⟨⟨a, ov_covers_refl _, .inl own⟩, fun _ => .inl own⟩
   rcases inputs t n s x a lt made named history mutable
     _ _ _ _ _ _ _ _ L jt free ys form plain fresh outer own with
-      ⟨passed, _, route⟩ | ⟨closed, frame⟩
+      ⟨passed, _, route⟩ | ⟨functionRow, closed, frame⟩
   · have listed := L.wrapper_listed R.run mutable passed route
     exact ⟨⟨a, ov_covers_refl _, listed⟩, fun _ => listed⟩
   rcases end_.classify R L jt lt made named ys with listed | passed | copy | ⟨o, root, opened⟩ |
       ⟨o, root, _⟩
   · exact ⟨⟨a, ov_covers_refl _, listed⟩, fun _ => listed⟩
   · exact I.passed_step R cut end_ tails lt made named history L jt ys fresh outer passed free
-      frame.calls frame.frames frame.keeps frame.readings frame.returns frame.join
+      frame.calls frame.frames frame.keeps frame.readings functionRow frame.returns frame.join
       (fun z o h seen pc look mode => (end_.no_guard R.run L jt (Nat.le_of_lt lt) ys
         z o h seen pc look mode).elim) (fun z fr fn i f b run own at_ => (frame.operands z fr fn i f b run own at_).summary)
   · exact (plain copy).elim

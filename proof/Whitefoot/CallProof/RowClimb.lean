@@ -267,12 +267,28 @@ theorem Claim.less {t' n' t n j : Nat} {A : ActId} {v w : Bool} {q d : Place} (h
   · exact .inr ⟨e₀, Nat.le_trans le₀ le, first, q', s, st, fr, fn, i, f, b, Nat.le_trans le' le, run, is, at_, e, he, fun k => wr (write k),
       covers_less write cov cover⟩
 
+omit [TypeSys T] [ContractReads K] in
+/-- An earlier wrapper write cannot serve as a write through a saved
+formal. Compare first turns before consulting the binding table. -/
+theorem WrapperLayer.not_refers {j t n e : Nat} {st : Strand P} {g : Frame P}
+    {A x : ActId} {s : StrandId} {a : Access} {root : Root}
+    (h : WrapperLayer c r env ms j st g A t n s x a)
+    (first : FirstRuns c env ms j A e) : ¬ RefersTo (ms e).store A root := by
+  have eq : e = j + 1 := by
+    obtain ⟨z, u, f, running, same⟩ := h.2.1.runs
+    exact Nat.le_antisymm (Nat.le_of_not_gt fun later =>
+      first.first _ _ _ _ (Nat.lt_succ_self _) later running same) first.after
+  subst e
+  rintro ⟨key, sel, selected, _⟩
+  simp [rootSel, h.2.2.1 key] at selected
+
 /-- The row part of the induction result for one program access. -/
 def RowAtAccess (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P)
     (p t n : Nat) (s : StrandId) (x : ActId) (a : Access) : Prop :=
     ∀ (j : Nat) (s₀ : StrandId) (st₀ : Strand P) (g : Frame P) (A : ActId), BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) A →
       j < p → ¬ SuppliedRun r ms p A → BegunFrom c env ms p A x → PassedTo c env r ms p A t a.place →
-      Claim prog c r env ms t n j A a.writes a.place ∨ ReturnLayer c r env ms j st₀ g t n s x a
+      Claim prog c r env ms t n j A a.writes a.place ∨ ReturnLayer c r env ms j st₀ g t n s x a ∨
+        WrapperLayer c r env ms j st₀ g A t n s x a
 
 /-- The statement for access `n` of the step after turn `t`. -/
 def Done (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P) (p t n : Nat) : Prop :=
@@ -500,12 +516,13 @@ theorem Reading.answer (F : Reading prog c r env ms p t n s x a) {j : Nat} {s₀
     from_ passed refers after pre made writes cov
   have got := F.before t' n' pre s' x' a' made writes named j s₀ st₀ g A begins lt no from'
     ((passed.root (covers_root cov).symm).less less)
-  rcases got with claim | transfer
+  rcases got with claim | transfer | wrapper
   · exact claim.less pre (fun _ => writes) cov
   · have split := (F.all.handBack t' (Nat.lt_of_le_of_lt less F.lt)).separate
       n' s' x' a' j s₀ st₀ g A e begins no made transfer from' ((passed.root (covers_root cov).symm).less less) first after
     rw [← covers_root cov] at split
     exact (split refers).elim
+  · exact (wrapper.not_refers first refers).elim
 
 /-- An entry of a frame's row under which the access lies in a later store covers
 it in the store the activation first ran in. -/

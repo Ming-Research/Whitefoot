@@ -52,7 +52,8 @@ def FrameContributions (prog : Prog T K) (c : Started SiteCode) (env : Env) (r :
 live, the initial call gives the mode of this physical access. -/
 theorem MemberInputs.listed_child (I : MemberInputs c env r J view ms p)
     (F : Reading prog c r env ms p t n s x a)
-    (ordinary : ¬ PassedHandBack c r env ms t n s x a)
+    (ordinary : (¬ PassedHandBack c r env ms t n s x a) ∧
+      ¬ WrapperLayer c r env ms j st g (y, 0) t n s x a)
     (L : MemberLaunch c env ms p j st g members cells next y k)
     (calls : CallNodes prog c env r ms p y)
     (readings : FrameContributions prog c env r view ms p j g y k.index t x a)

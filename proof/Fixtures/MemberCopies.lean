@@ -230,31 +230,52 @@ def noEntries (store : Store) (act : ActId) : Bool :=
     | .binding owner name => owner != act || !name.startsWith "$in"
     | _ => true
 
-/-- Test the first-store requirement independently of the name of
-the formal chosen by a proposed realization. -/
-theorem noEntries_excludes_passed (F : Reading prog c r env ms p t n s x a)
-    (ordinary : ¬ PassedHandBack c r env ms t n s x a)
-    (L : MemberLaunch c env ms p j st g xs cs next y k)
-    (below : BegunFrom c env ms p (y, 0) x)
-    (empty : noEntries (ms (j + 1)).store (y, 0) = true) :
-    ¬ PassedTo c env r ms p (y, 0) t a.place := by
-  intro passed
-  obtain ⟨q, _, _, _, _, _, _, _, qt, run, _, at_, en, he, _, cov⟩ :=
-    (F.member ordinary L below passed).1
-  obtain ⟨_, _, E⟩ := F.all.entry (Nat.le_trans qt (Nat.le_of_lt F.lt)) run at_ he
-  obtain ⟨_, selected, _⟩ := entry_root E cov
-  cases h : (ms (j + 1)).store.root? (.binding (y, 0) (entryName en.root)) with
-  | none => simp [rootSel, h] at selected
+private theorem no_saved {store : Store} {act : ActId}
+    (empty : noEntries store act = true) (key : String) :
+    store.root? (.binding act (entryName key)) = none := by
+  cases h : store.root? (.binding act (entryName key)) with
+  | none => rfl
   | some v =>
-    have mem := StrandLocal.mem_of_root? h
-    have missing := List.all_eq_true.mp empty _ mem
-    have saved : (entryName en.root).startsWith "$in" = true := by
-      change ("$in" ++ en.root).startsWith "$in" = true
+    have missing := List.all_eq_true.mp empty _ (StrandLocal.mem_of_root? h)
+    have saved : (entryName key).startsWith "$in" = true := by
+      change ("$in" ++ key).startsWith "$in" = true
       rw [String.startsWith_string_iff, String.toList_append]
       exact ⟨_, rfl⟩
     simp [saved] at missing
 
-#print axioms noEntries_excludes_passed
+/-- Construct the row evidence directly from the launch and operand,
+without a Reading or a function row for the wrapper. -/
+theorem wrapper_without_entries {Q : Type} {view : LaunchReading SourcePt Q String}
+    (run : RunTo c env ms p) (jt : j < t) (lt : t < p)
+    (ordinary : ¬ PassedHandBack c r env ms t n s x a)
+    (L : MemberLaunch c env ms p j st g xs cs next y k)
+    (empty : noEntries (ms (j + 1)).store (y, 0) = true)
+    (route : WrapperRoute view ms j g y k.index (xs[k.index]'L.index) cs a) :
+    WrapperLayer c r env ms j st g (y, 0) t n s x a :=
+  L.wrapper_layer run jt lt ordinary (no_saved empty) route
+
+#print axioms wrapper_without_entries
+
+/-- Test the first-store requirement independently of the name of
+the formal chosen by a proposed realization. -/
+theorem noEntries_requires_wrapper (F : Reading prog c r env ms p t n s x a)
+    (ordinary : ¬ PassedHandBack c r env ms t n s x a)
+    (L : MemberLaunch c env ms p j st g xs cs next y k)
+    (below : BegunFrom c env ms p (y, 0) x)
+    (empty : noEntries (ms (j + 1)).store (y, 0) = true) :
+    PassedTo c env r ms p (y, 0) t a.place →
+      WrapperLayer c r env ms j st g (y, 0) t n s x a := by
+  intro passed
+  rcases F.member ordinary L below passed with wrapper | ⟨row, _⟩
+  · exact wrapper
+  exfalso
+  obtain ⟨q, _, _, _, _, _, _, _, qt, run, _, at_, en, he, _, cov⟩ :=
+    row
+  obtain ⟨_, _, E⟩ := F.all.entry (Nat.le_trans qt (Nat.le_of_lt F.lt)) run at_ he
+  obtain ⟨_, selected, _⟩ := entry_root E cov
+  simp [rootSel, no_saved empty en.root] at selected
+
+#print axioms noEntries_requires_wrapper
 
 /-- At the call write, use the induction's earlier writes and the
 checked iteration, if present. The call's own listing is never an

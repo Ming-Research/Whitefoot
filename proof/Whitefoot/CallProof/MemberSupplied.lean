@@ -116,6 +116,7 @@ theorem MemberInputs.passed_step (I : MemberInputs c env r J view ms p)
     (readings : ∀ q u s' z fr fn i f b, j < q → q ≤ u → u ≤ t → RunningFrame c env (ms q) s' z fr →
       fr.act = (y, 0) → AtNode prog r fr.point fn i f b →
       NodeReadings prog r view ms j q u g fr k.index fn i b (if q = u then a.writes else false) a.place)
+    (functionRow : ¬ WrapperLayer c r env ms j st g (y, 0) t n s x a)
     (returns : ReceiverListing c env r view ms p j t n g y k.index s x a)
     (join : JoinReduces (ms t) s a.place → x ≠ (y, 0))
     (guarded : ∀ z o h seen next, (ms t).strand? s = some z → z.mode = .atomic o h seen next → x ≠ (y, 0))
@@ -145,7 +146,7 @@ theorem MemberInputs.passed_step (I : MemberInputs c env r J view ms p)
     exact ⟨⟨a, ov_covers_refl _, listed⟩, fun _ => listed⟩
 
   apply I.source_step R cut end_ tails lt made named history L jt ys fresh outer passed free
-    calls frames keeps readings transfer
+    calls frames keeps readings ⟨transfer, functionRow⟩
   by_cases supplied : SuppliedRun r ms p x
   · exact R.supplied_source L lt made named fresh above passed supplied
   · exact (R.ordinary_source L lt made named jt ys fresh above passed supplied join guarded summary).resolve_right transfer
