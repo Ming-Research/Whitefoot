@@ -313,15 +313,21 @@ def BoundInterval {σ : StateSetting} (S : State σ) (init : List (Act σ))
     act = .formRange name len root path tr (.interval mode lo hi parent) e ∧
     ∀ ref, parent = some ref → (S.applyAll init).holdersOf ref ≠ [] ∨ ¬ PendingParent S init a c inputs ref
 
-/-- A held slice can use the holder's type directly for storage.
-For a range, a run target supplies the type equality in sliceFormed. -/
-def BoundSlice {σ : StateSetting} (st : State σ) (a : ArrivalAt σ)
-    (inputs : SValuation → Prop) (act : Act σ) : Prop :=
+/-- The range case of a slice needs a target witnessing its type.
+This fact follows from the base cut independently of any holder. -/
+def SliceRuns {σ : StateSetting} (st : State σ) (a : ArrivalAt σ)
+    (inputs : SValuation → Prop) (ref : String) : Prop :=
+  ∀ v, inputs v → CoversUnder σ st a v → ∀ b es ks,
+    contentIn (evalAll σ v st) (st.canon ref) = some (.range b es ks) →
+      ∃ t ∈ st.targetsOf st.nodes.length ref, t.capture.isRun = true
+
+/-- As for a root interval, a temporary source can be traced locally
+when every matching producer has a path proof. -/
+def BoundSlice {σ : StateSetting} (S : State σ) (init : List (Act σ))
+    (a c : ArrivalAt σ) (inputs : SValuation → Prop) (act : Act σ) : Prop :=
   ∃ name len ref mode lo hi tr e,
-    act = .slice name len ref mode lo hi tr e ∧ st.holdersOf ref ≠ [] ∧
-    ∀ v, inputs v → CoversUnder σ st a v → ∀ b es ks,
-      contentIn (evalAll σ v st) (st.canon ref) = some (.range b es ks) →
-        ∃ t ∈ st.targetsOf st.nodes.length ref, t.capture.isRun = true
+    act = .slice name len ref mode lo hi tr e ∧
+    ((S.applyAll init).holdersOf ref ≠ [] ∨ ¬ PendingParent S init a c inputs ref)
 
 /-- The last act before division projected the storage from a held range. -/
 def ProjectedSlice {σ : StateSetting} (S : State σ) (init : List (Act σ)) (act : Act σ)
@@ -331,11 +337,6 @@ def ProjectedSlice {σ : StateSetting} (S : State σ) (init : List (Act σ)) (ac
     act = .slice result len parent mode lo hi resultTy e ∧
     (S.applyAll pre).holdersOf source ≠ [] ∧ HeldReferences.PartOrdinary (S.applyAll pre) source path ∧
     SelectedRunAt ((S.applyAll init).perform act) w source
-
-/-- Slices still awaiting paths must divide a temporary reference. -/
-def SliceRemainder {σ : StateSetting} (st : State σ) (act : Act σ) : Prop :=
-  ∀ name len parent mode lo hi ty e, act = .slice name len parent mode lo hi ty e →
-    st.holdersOf parent = []
 
 /-- At production only, the version of the selected root and a typed path
 from one of its spots to each element. GivenCut carries the actual row.
@@ -347,8 +348,8 @@ def SpotStarts : Prop :=
     (∃ name fuel init act st0 b held a inputs,
       placeActs rd name fuel p = some ((init ++ [act]) ++ after, at_) ∧
       mainName act = some ref ∧ ¬ BoundInterval st0 init b a held act ∧
-      ¬ BoundSlice (st0.applyAll init) a inputs act ∧
-      ¬ ProjectedSlice st0 init act v ∧ SliceRemainder (st0.applyAll init) act ∧
+      ¬ BoundSlice st0 init b a held act ∧
+      ¬ ProjectedSlice st0 init act v ∧
       ActsTaken (R.setting src) st0 init b a held inputs ∧
       OnEdge R src m prior s f (act :: (after ++ later)) (st0.applyAll init) a inputs ∧
       ActsTaken (R.setting src) (st0.applyAll init) [act] a c inputs out ∧
@@ -455,19 +456,6 @@ theorem RunTargets.after_operands (targets : RunTargets R src m prior s f fn rd 
   obtain ⟨_, _, _, _, _, u, hu, cu, _, kept⟩ := operands_after given here taken empty final holds covers
   exact targets.carried cut hu cu kept.carried (ActsMake.known prem.laws wf formed.1 makes)
     (has_of_tyOf typed) value
-
-/-- A held slice of an unprojected parent needs no separate
-classification premise once its place cut is recovered. -/
-theorem BoundSlice.of_made (given : OperandPremises env start received m prior s f K fn rd q written)
-    (targets : RunTargets R src m prior s f fn rd q written)
-    {name len lo hi : String} {mode : RangeMode} {ty : (R.setting src).Ty} {e : Term}
-    (cut : MadeCut R src m prior s f fn rd q written p at_ ref []
-      (after ++ .slice name len ref mode lo hi ty e :: later) st c out)
-    {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop}
-    (taken : ActsTaken (R.setting src) st after c a out inputs) (empty : EmptiesAll rd.names after)
-    (held : (st.applyAll after).holdersOf ref ≠ []) :
-    BoundSlice (st.applyAll after) a inputs (.slice name len ref mode lo hi ty e) :=
-  ⟨name, len, ref, mode, lo, hi, ty, e, rfl, held, targets.after_operands given cut taken empty⟩
 
 /-- The names in scope are placed at each cut of a place's acts. -/
 theorem ThroughCut.placed (cut : ThroughCut R src m prior s f fn rd q written p at_ ref after later st c out) :

@@ -472,6 +472,39 @@ theorem OperandPremises.parent_paths (given : OperandPremises env start received
       · rw [split]
         exact ⟨cv, later, value, typed, one, fun origin => origin.later later⟩
 
+/-- Both kinds of division use the same holder or earlier producer.
+The selected target supplies the root even for an empty parent. -/
+theorem OperandPremises.divided_paths (given : OperandPremises env start received m prior s f K fn rd q written)
+    {S : State (R.setting src)} {init rest : List (Act (R.setting src))} {act : Act (R.setting src)}
+    {a c : ArrivalAt (R.setting src)} {inputs out : SValuation → Prop} {w : SValuation}
+    {ref : String} {tr ty : (R.setting src).Ty} {h : Held} {t : RefTarget}
+    (edge : OnEdge R src m prior s f (init ++ act :: rest) S a inputs)
+    (taken : ActsTaken (R.setting src) S init a c inputs out)
+    (evals : Formed.ArgumentActs init) (made : ActsMake init ref)
+    (parent : ref ∈ act.divides) (available : (S.applyAll init).holdersOf ref ≠ [] ∨
+      ¬ PendingParent S init a c inputs ref)
+    (laws : StateLaws (R.setting src)) (wf : (S.applyAll init).WellFormed = true)
+    (plain : PlainBindings (S.applyAll init)) (valid : PassedLive.ParentValid (S.applyAll init) c w ref)
+    (known : (S.applyAll init).placesKnown ref = true)
+    {ver : String} (current : (S.applyAll init).rootVer t.root = some ver)
+    (holds : out w) (covered : CoversUnder (R.setting src) (S.applyAll init) c w)
+    (value : contentIn (evalAll (R.setting src) w (S.applyAll init)) ((S.applyAll init).canon ref) = some h)
+    (typed : (S.applyAll init).tyOf ((S.applyAll init).canon ref) = some tr)
+    (refers : (R.setting src).referent tr = some ty)
+    (one : ((S.applyAll init).targetsOf (S.applyAll init).nodes.length ref).filter
+      (RefTarget.selected w (evalAll (R.setting src) w (S.applyAll init))) = [t]) :
+    RunOrigins (S.applyAll init) w c t.root h ty := by
+  by_cases holders : (S.applyAll init).holdersOf ref ≠ []
+  · exact RunOrigins.held laws wf plain valid holders known value typed refers one current
+  have pending := available.resolve_left holders
+  rcases given.parent_paths edge taken evals made parent (Classical.byContradiction holders)
+      holds covered value typed refers one with
+    origin | ⟨pre, producer, since, n, d, mid, v, split, named, indirect, other, canonical,
+      prefixActs, produced, cv, _⟩
+  · exact origin
+  · exact False.elim (pending ⟨pre, producer, since, n, d, mid, v, split, named, indirect, other,
+      canonical, prefixActs, produced, cv⟩)
+
 end Edge
 
 variable {σ : StateSetting} {st : State σ} {a : ArrivalAt σ} {v : SValuation}

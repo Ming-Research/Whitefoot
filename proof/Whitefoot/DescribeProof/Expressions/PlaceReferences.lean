@@ -209,6 +209,9 @@ private theorem starts_at (given : OperandPremises env start received m prior s 
   obtain ⟨name, fuel, init, act, st0, b, held, a, inputs, found, main, full, placed, prefixTaken,
       edge, wf, formed, last, made, eq⟩ :=
     cut.producer given holds
+  have evals : Formed.ArgumentActs init := fun x mem =>
+    (Formed.argument_walks rd fuel).place name p _ found x
+      (List.mem_append_left _ (List.mem_append_left _ mem))
   by_cases direct : BoundInterval st0 init b a held act
   · obtain ⟨x, len, root, path, result, mode, lo, hi, parent, e, rfl, bound⟩ := direct
     have nameEq : x = ref := Option.some.inj main
@@ -246,28 +249,17 @@ private theorem starts_at (given : OperandPremises env start received m prior s 
             RunOrigins.interval_parent prem.laws wf ready kept formed refers found
           rw [← rootEq]
           refine RunOrigins.later ?_ supplied
-          by_cases hasHolder : (st0.applyAll init).holdersOf parent ≠ []
-          · exact RunOrigins.held prem.laws wf ready.plain valid hasHolder known found typed refers picked current
-          have pending := (bound parent rfl).resolve_left hasHolder
-          have evals : Formed.ArgumentActs init := fun x mem =>
-            (Formed.argument_walks rd fuel).place name p _ foundPlace x
-              (List.mem_append_left _ (List.mem_append_left _ mem))
           obtain ⟨initial, checked⟩ := full.formed prem.accepts prem.reads prem.laws
           rw [← List.append_assoc] at checked
           have makes := interval_parent_made (parent := parent) prem.laws initial
             (RootTypes.formed_append checked).1 foundPlace cut.cut.through main rfl
           rw [List.append_assoc] at full
-          rcases given.parent_paths (act := .formRange ref len root path tr (.interval mode lo hi (some parent)) e)
-              full prefixTaken evals makes List.mem_cons_self
-              (Classical.byContradiction hasHolder) admitted before found typed refers picked with
-            origin | ⟨pre, producer, since, n, d, mid, w, split, named, indirect, other, canonical,
-              prefixActs, produced, covered, _⟩
-          · exact origin
-          · exact False.elim (pending ⟨pre, producer, since, n, d, mid, w, split, named, indirect, other,
-              canonical, prefixActs, produced, covered⟩))
+          exact given.divided_paths (act := .formRange ref len root path tr (.interval mode lo hi (some parent)) e)
+            full prefixTaken evals makes List.mem_cons_self (bound parent rfl) prem.laws wf ready.plain
+            valid known current admitted before found typed refers picked)
       exact RunOrigins.at_selected selected origin one
-  · by_cases slice : BoundSlice (st0.applyAll init) a inputs act
-    · obtain ⟨x, len, parent, mode, lo, hi, result, e, rfl, holders, runs⟩ := slice
+  · by_cases slice : BoundSlice st0 init b a held act
+    · obtain ⟨x, len, parent, mode, lo, hi, result, e, rfl, available⟩ := slice
       have nameEq : x = ref := Option.some.inj main
       subst x
       subst st
@@ -277,6 +269,9 @@ private theorem starts_at (given : OperandPremises env start received m prior s 
       rw [source.canon, source.node] at type
       have resultEq : result = tr := Option.some.inj type
       subst result
+      obtain ⟨makes, runs⟩ := cut.slice_operands given runTargets found main full placed prefixTaken
+        ref len parent mode lo hi tr e rfl
+      rw [List.append_assoc] at full
       refine RunOrigins.at_selected one ?_ one
       refine (RunOrigins.slice_output prem.laws wf formed made covers content refers one ?_).2
       intro u admitted before _ valid target selected
@@ -299,10 +294,14 @@ private theorem starts_at (given : OperandPremises env start received m prior s 
         rw [capture] at ok
         dsimp only at ok
         have typed := HeldReferences.sameTy_some prem.laws (Bool.and_eq_true_iff.1 ok).2
-        exact RunOrigins.held prem.laws wf ready.plain valid holders checks.1.2 value typed refers selected current
+        exact given.divided_paths (act := .slice ref len parent mode lo hi tr e)
+          full prefixTaken evals makes List.mem_cons_self available prem.laws wf ready.plain valid
+          checks.1.2 current admitted before value typed refers selected
       · intro base ks storage value typed
         obtain ⟨_, parentType, parentRef⟩ := Option.bind_eq_some_iff.1 typed
-        exact RunOrigins.held prem.laws wf ready.plain valid holders checks.1.2 value parentType parentRef selected current
+        exact given.divided_paths (act := .slice ref len parent mode lo hi tr e)
+          full prefixTaken evals makes List.mem_cons_self available prem.laws wf ready.plain valid
+          checks.1.2 current admitted before value parentType parentRef selected
     · by_cases projected : ProjectedSlice st0 init act v
       · obtain ⟨pre, parent, source, path, partTy, len, result, mode, lo, hi, resultTy, e,
           rfl, rfl, holders, partOrdinary, runs⟩ := projected
@@ -351,8 +350,7 @@ private theorem starts_at (given : OperandPremises env start received m prior s 
           exact RunOrigins.projected_run prem.laws well ready.plain partOk holders partOrdinary atPart
             produced before value refersPart selected
       · exact starts cut v holds covers ⟨name, fuel, init, act, st0, b, held, a, inputs, found, main, direct, slice,
-          projected, cut.slice_remainder given runTargets found main full placed prefixTaken slice,
-          prefixTaken, edge, last, eq⟩ h tr ty content type refers ordinary t one
+          projected, prefixTaken, edge, last, eq⟩ h tr ty content type refers ordinary t one
 
 /-- What a reference was found to be where it was given it still is, where storage it refers
 to is still there, or where no step follows it and it is to no number of selected entries. -/

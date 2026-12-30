@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Expressions.RunOperands
 import Whitefoot.DescribeProof.Expressions.ElementsKnown
 import Whitefoot.DescribeProof.Expressions.PlacesJoined
 import Whitefoot.DescribeProof.HeldReferences.Access
@@ -113,7 +114,7 @@ theorem RunActsOf.parent_cut (given : OperandPremises env start received m prior
 /-- A slice without an intervening refPart divides exactly the
 reference produced by the base. No assumption about the parent's
 contents before the endpoints is required. -/
-theorem BoundSlice.of_parts (given : OperandPremises env start received m prior s f K fn rd q written)
+theorem SliceRuns.of_parts (given : OperandPremises env start received m prior s f K fn rd q written)
     (targets : RunTargets R src m prior s f fn rd q written)
     {fuel : Nat} {run : RunBorrow} {e : Tree} {bs ls us form later : List (Act (R.setting src))}
     {at1 : PlaceAt} {ty : (R.setting src).Ty} {made : RunSource}
@@ -126,10 +127,8 @@ theorem BoundSlice.of_parts (given : OperandPremises env start received m prior 
     (base : ActsTaken (R.setting src) st bs b c0 held out0)
     (ends : ActsTaken (R.setting src) (st.applyAll bs) (ls ++ us) c0 c out0 out)
     (parent : made.parent = some ref)
-    (slice : form = [.slice name (name ++ " length") ref made.mode lo hi ty (.sub (.name hi) (.name lo))])
-    (heldRef : ((st.applyAll bs).applyAll (ls ++ us)).holdersOf ref ≠ []) :
-    BoundSlice ((st.applyAll bs).applyAll (ls ++ us)) c out
-      (.slice name (name ++ " length") ref made.mode lo hi ty (.sub (.name hi) (.name lo))) := by
+    (slice : form = [.slice name (name ++ " length") ref made.mode lo hi ty (.sub (.name hi) (.name lo))]) :
+    ActsMake bs ref ∧ SliceRuns ((st.applyAll bs).applyAll (ls ++ us)) c out ref := by
   have through : at1.through = some ref := by
     obtain ⟨_, _, _, _, _, _, _, ways⟩ := source_cases parts.source
     rcases ways with ⟨_, _, _, ⟨x, atX, same⟩, _⟩ | ⟨_, other⟩
@@ -140,7 +139,7 @@ theorem BoundSlice.of_parts (given : OperandPremises env start received m prior 
     · exact atX.trans (same.symm.trans parent)
   obtain ⟨cut, empties⟩ := parts.parent_cut given is borrowed mem origin edge placed base through
   subst form
-  exact BoundSlice.of_made given targets (later := later) cut ends empties heldRef
+  exact ⟨(place_made parts.base).2 ref through, targets.after_operands given cut ends empties⟩
 
 /-- Once the producer has given its name, freshness prevents any
 suffix of this transfer from giving it again. -/
@@ -223,7 +222,7 @@ theorem interval_parent_made {S : State σ} {rd : ActReads σ} {p : Tree} {at_ :
 /-- A freshly projected value cannot already be held. The projection
 does not bind a root, and every value mentioned by an old version was
 already present before the fresh name was added. -/
-private theorem projected_unheld {S : State σ} {path : SPath} {ty : σ.Ty}
+theorem projected_unheld {S : State σ} {path : SPath} {ty : σ.Ty}
     (wf : S.WellFormed = true) (formed : (Act.refPart name ref path ty).formedIn S = true) :
     (S.perform (.refPart name ref path ty)).holdersOf name = [] := by
   have source := (KnownReferents.FixedSource.part formed).1
@@ -261,7 +260,7 @@ private theorem projected_unheld {S : State σ} {path : SPath} {ty : σ.Ty}
 /-- Align the cut with the range step of the place, even if later
 subscripts of the place evaluate other slices. Split the taken prefix
 at the base and both endpoints, before asking for the run target. -/
-theorem GivenCut.slice_remainder (given : OperandPremises env start received m prior s f K fn rd q written)
+theorem GivenCut.slice_operands (given : OperandPremises env start received m prior s f K fn rd q written)
     (targets : RunTargets R src m prior s f fn rd q written)
     {p : Tree} {at_ : PlaceAt} {fuel : Nat} {init after later : List (Act (R.setting src))}
     {act : Act (R.setting src)} {S T : State (R.setting src)} {b a c : ArrivalAt (R.setting src)}
@@ -271,12 +270,11 @@ theorem GivenCut.slice_remainder (given : OperandPremises env start received m p
     (main : mainName act = some ref)
     (edge : Kernel.OnEdge R src m prior s f ((init ++ [act]) ++ (after ++ later)) S b held)
     (placed : NamesPlaced rd.names f.readAct S b held)
-    (taken : ActsTaken (R.setting src) S init b a held inputs)
-    (missing : ¬ BoundSlice (S.applyAll init) a inputs act) :
-    SliceRemainder (S.applyAll init) act := by
+    (taken : ActsTaken (R.setting src) S init b a held inputs) :
+    ∀ result len parent mode lower upper ty extent,
+      act = .slice result len parent mode lower upper ty extent →
+      ActsMake init parent ∧ SliceRuns (S.applyAll init) a inputs parent := by
   intro result len parent mode lower upper ty extent isSlice
-  apply Classical.byContradiction
-  intro holders
   subst act
   have same : result = ref := Option.some.inj main
   subst result
@@ -315,20 +313,24 @@ theorem GivenCut.slice_remainder (given : OperandPremises env start received m p
         obtain ⟨first, final⟩ := align _ _ tail eq rfl
         cases final
         subst init
-        rw [State.applyAll_append] at holders
+        refine ⟨⟨_, List.mem_append_right _ List.mem_cons_self, rfl⟩, ?_⟩
+        rw [State.applyAll_append]
         obtain ⟨pre, _⟩ := RootTypes.formed_append (RootTypes.formed_append formed.1).1
         obtain ⟨before, part⟩ := RootTypes.formed_append pre
-        exact holders (projected_unheld (acts_wellFormed prem.laws wf before) (RootTypes.formed_cons part).1)
+        intro v _ _ rb es ks value
+        exact False.elim (RunOrigins.part_not_range prem.laws (acts_wellFormed prem.laws wf before)
+          (RootTypes.formed_cons part).1 value)
       | part par _ source _ =>
         obtain ⟨first, final⟩ := align (bs ++ ls ++ us) _ tail eq rfl
         cases final
         subst init
-        rw [List.append_assoc bs ls us] at taken missing holders
+        rw [List.append_assoc bs ls us] at taken ⊢
         obtain ⟨c0, out0, base, ends⟩ := taken_split bs taken
-        rw [State.applyAll_append] at missing holders
-        apply missing
-        refine BoundSlice.of_parts given targets parts rfl borrowed mem origin (later := after ++ later)
-          ?_ placed base ends source rfl holders
+        rw [State.applyAll_append]
+        suffices h : ActsMake bs par ∧ SliceRuns ((S.applyAll bs).applyAll (ls ++ us)) a inputs par from
+          ⟨h.1.left, h.2⟩
+        refine SliceRuns.of_parts given targets parts rfl borrowed mem origin
+          (later := after ++ later) ?_ placed base ends source rfl
         simpa only [List.append_assoc] using edge
 
 /-- Recover the same parent, including its base and keys, for every
