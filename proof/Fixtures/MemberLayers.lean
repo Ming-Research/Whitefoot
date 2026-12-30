@@ -1,3 +1,4 @@
+import Whitefoot.SafetyProof.SourceBirth
 import Whitefoot.SafetyProof.MemberLayers
 
 namespace Probe.MemberLayers
@@ -39,5 +40,46 @@ example {prm : RowParams} {src : Source} {f : SourceFn} {outer : List SoloMember
     ∃ made, derivesWith src made st (.holds place n goal (some steps)) = true := by
   obtain ⟨⟨made,found⟩,all⟩ := MemberEntry.scaledHistory scaled derived
   exact ⟨made, all made found⟩
+
+end Probe.MemberLayers
+
+namespace Probe.MemberLayers
+open Kernel Kernel.CallProof Kernel.MemberEntry
+
+variable {code : Started SiteCode} {env : Env} {Q : Type} {J : Judges Q}
+  {views : SourcePt → SiteView Q} {ms : Nat → Machine SourcePt} {p i j : Nat}
+  {st t : Strand SourcePt} {g f : Frame SourcePt} {es entries : Entries}
+  {cs cells : List Cell} {q next : SourcePt} {z y : StrandId} {l k : MemberKey}
+  (run : RunTo code env ms p)
+  (outer : MemberLaunch code env ms p i t f entries cells next z l)
+  (inner : MemberLaunch code env ms p j st g es cs q y k)
+  (earlier : i < j) (below : z <+: y)
+
+include run outer inner earlier below in
+example (formed : SitesFormed code.code) (read : ViewsHaveTheirMembers code.code J views)
+    (layers : Layers code env J views ms p j y) :
+    J.obligations ((views f.point).member l.index) = .proved ∧
+    J.obligations ((viewsAt code views (ms p) k.origin k.site).member k.index) = .proved := by
+  have a := layerJudgment run layers outer (Nat.le_of_lt earlier) below formed read
+  have b := layerJudgment run layers inner (Nat.le_refl _) (by exact ⟨[], by simp⟩) formed read
+  exact ⟨a.1, b.2⟩
+
+/-- Reject either missing permission at its actual frame, with both
+launches and the other site's permission still present. -/
+include run outer inner earlier below in
+example (missing : (views f.point).permits J = false) (_kept : (views g.point).permits J = true) :
+    ¬ Layers code env J views ms p j y := by
+  intro layers
+  have ok := layerPermission run layers outer (Nat.le_of_lt earlier) below
+  rw [missing] at ok
+  contradiction
+
+include run inner in
+example (missing : (views g.point).permits J = false) (_kept : (views f.point).permits J = true) :
+    ¬ Layers code env J views ms p j y := by
+  intro layers
+  have ok := layerPermission run layers inner (Nat.le_refl _) (by exact ⟨[], by simp⟩)
+  rw [missing] at ok
+  contradiction
 
 end Probe.MemberLayers
