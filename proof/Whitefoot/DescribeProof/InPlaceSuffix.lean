@@ -336,4 +336,126 @@ theorem SecondSpent.after_operation {R : Reader} {src : SourceProgram}
   obtain ⟨suffix, rfl, later⟩ := quiet _ _ _ _ _ ran
   exact fun name member => spent name member suffix later
 
+section SecondArrival
+
+open Arrivals
+open _root_.Kernel.DescribeProof.Formed (liveEdges walkLeaves)
+
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+  {m made : Machine SourcePt} {prior earlier : List (Machine SourcePt)} {s : StrandId}
+  {f g : Frame SourcePt} {strand : Strand SourcePt} {store : Store} {events : List RowEvent}
+  {ctl : Control SourcePt} {w : Witness R} {permits : HostPermits} {fn : SourceFn} {s0 : Tree}
+  {initial : State (R.setting src)} {inputs domain args : SValuation → Prop}
+  {a : ArrivalAt (R.setting src)} {move : PartMove} {ed e : SymEdge (R.setting src)}
+  {c actual : SymCall (R.setting src)} {before : List (Act (R.setting src))}
+
+/-- A second row runs the local statement at its opening point, but its
+continuation and the history used to remove held names belong to the
+actual edge. Keep the valuation from that call through both sets of leaves. -/
+theorem second_receives {names : List String} {k : Nat} {target : Option Arrival}
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) (known : CodeKnown R src)
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    (row : CallRow R src prior s f.readAct made earlier g strand store events ctl)
+    (here : Here R src made earlier s g strand fn s0 initial inputs)
+    (kept : OthersKeep R src env made earlier) (writes : WritesTake R src env start made earlier)
+    (mem : ed ∈ mkEdge fn (opening g.point) names k target before (some c) [])
+    (lift : e = leaving g.point (move.held.map fun z => binderName z.1 g.point.pos) ed)
+    (live : e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) fn)
+    (call : e.call = some actual)
+    (at_ : ArgumentsAt R src made earlier s g e.callPoint e.acts actual.info
+      (walkLeaves e actual.after).2 initial domain a args)
+    (empty : hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
+      (Code.rowAt (R.code src) f.point f.act) f.point f.readAct = [])
+    (resume : ∀ own r targs, CalledInPlace R src made s g actual.info.callee targs a.store own r →
+      let b := { a with history := R.history src (made.afterRow s a.store own).trace }
+      let S := callContinuation (R.setting src) (initial.applyAll e.acts) actual.info
+      let vs := FromCall (initial.applyAll e.acts) actual.info a b (.owned r) args
+      EdgeFrom R src made earlier s g S b vs →
+      ∀ result, ResultEntry (R.setting src) actual.info result → result.held = .owned r →
+      (∀ name ∈ move.names g.point.pos,
+        Unselected (made.emit s (events.map RowEvent.toEvKind)).trace (.binding g.readAct name.2)) ∧
+      ∃ first extra, Formed.Within first ∧ Opening.Closed first ∧
+        WentBy R src made earlier s g S vs (some b) strand.reach
+          (mkEdge fn (opening g.point) names k target c.after none []) first [] extra store events ctl) :
+    Receives R src m prior s f made earlier g e actual initial a args := by
+  have ends : e.src = g.point ∧ e.dst.caller = none := by
+    obtain ⟨_, shape, _⟩ := resumed_edge mem
+    rw [lift, leaving, shape]
+    obtain ⟨⟨⟨pos, ph⟩, passed⟩, _, eq⟩ := List.mem_map.mp mem
+    rw [← eq]
+    exact ⟨rfl, rfl⟩
+  intro own r targs called b S vs T origin result typed held admits follow
+  obtain ⟨off, first, extra, within_, closed, went⟩ := resume own r targs called origin result typed held
+  have lifted := call
+  rw [lift] at lifted
+  obtain ⟨d, roots, taken, late, aside, last, out, dst, _, split, whole, going⟩ :=
+    second_resumed_walk mem lifted within_ went
+  rw [← lift] at dst split
+  have arg := at_
+  rw [split] at arg
+  change ArgumentsAt R src made earlier s g e.callPoint e.acts actual.info
+    (first ++ taken) initial domain a args at arg
+  have onEdge : FormsProof.OnEdge R src g S first := ⟨taken, after_listed arg⟩
+  obtain ⟨_, _, _, wf, _⟩ := call_continues_of_reads h.accepts h.reads h.laws arg.into arg.state
+  obtain ⟨same, versions⟩ := write_keeps h.accepts h.reads h.laws writes here.ready wf admits follow
+    going.along onEdge within_ closed (show b.place = _ from at_.place)
+  exact operation_walk_with (extra := extra) h free known ex ready arrives row here kept live
+    ends.1 dst (by rw [dst, ends.2, here.caller]) call at_ _ (second_spent_names (move := move) (f := g) off)
+    split whole (SlotsAfterLeaves.empty empty) going closed same versions
+
+/-- Discard has no post-call action before the leaves. The concrete
+edge still runs at local phase zero, including on the second row. -/
+theorem second_discard_receives {expr : Tree} {fuel : Nat} {scope : List (String × String)}
+    {callee : String} {targs : List String} {u : Store} {own : List RowEvent} {r : Owned}
+    (operation : CalledInPlace R src made s g callee targs u own r)
+    (spent : SecondSpent made s g move own)
+    (read : statementRead (R.params src) (R.source src) fn g.point = some (move.stmt, scope, fuel))
+    (item : (rowExprs move.stmt).head? = some expr)
+    (shape : Code.rowAt (R.code src) g.point g.act =
+      withExpr (R.params src) (R.source src) g.readAct scope fuel expr fun _ =>
+        assignmentEdge (R.params src) fn g.point g.readAct [])
+    (discard : c.after = [])
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) (known : CodeKnown R src)
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    (row : CallRow R src prior s f.readAct made earlier g strand store events ctl)
+    (here : Here R src made earlier s g strand fn s0 initial inputs)
+    (kept : OthersKeep R src env made earlier) (writes : WritesTake R src env start made earlier)
+    (mem : ed ∈ mkEdge fn (opening g.point) [] 0 (followingWith fn.body g.point.pos) before (some c) [])
+    (lift : e = leaving g.point (move.held.map fun z => binderName z.1 g.point.pos) ed)
+    (live : e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) fn)
+    (call : e.call = some actual)
+    (at_ : ArgumentsAt R src made earlier s g e.callPoint e.acts actual.info
+      (walkLeaves e actual.after).2 initial domain a args)
+    (empty : hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
+      (Code.rowAt (R.code src) f.point f.act) f.point f.readAct = [])
+    : Receives R src m prior s f made earlier g e actual initial a args := by
+  refine second_receives h free known ex ready arrives row here kept writes mem lift live call at_ empty ?_
+  intro ev value ts called b S vs origin result typed held
+  have off := spent.after_operation here.at_ row.row here.fn_ read item shape operation
+    (quiet_discard _ _ _ _)
+  refine ⟨off, [], [], Formed.within_nil, Opening.closed_nil, ?_⟩
+  obtain ⟨exec, stood⟩ := stood_after_call (a := a) (st := S) h.validity here.at_ here.fn_
+    read item shape called
+  have ran := row.row
+  rw [exec] at ran
+  have along := after_call origin (show b.place = _ from at_.place)
+  rw [discard]
+  suffices Does strand.reach (WentBy R src made earlier s g S vs (some b) strand.reach
+      (mkEdge fn (opening g.point) [] 0 (followingWith fn.body g.point.pos) [] none []) [] [] [])
+      True (assignmentEdge (R.params src) fn g.point g.readAct []) a.store ev from this.1 _ _ _ ran
+  exact does_edge (pt := opening g.point) (k := 0) (owns := []) (hidden := []) (established := [])
+    (extra := []) (first := []) (target := followingWith fn.body g.point.pos)
+    (prm := R.params src) here.named rfl
+    (fun pt gone _ member => h.reads.places.releases.leaving pt g.readAct gone member)
+    (fun _ member => by cases member) (fun _ member => by cases member)
+    (fun q ph x member => (leaving_own (params_own h.reads here.mem) g.point.pos 0 q ph x member).1)
+    (fun _ member => by cases member) Formed.within_nil (congrFun at_.place)
+    along (.same stood.valid []) (fun _ member => member)
+
+end SecondArrival
+
 end Kernel.DescribeProof.InPlaceCalls
