@@ -231,13 +231,53 @@ class Direct(unittest.TestCase):
         for part in ("before", "truncated", "after"):
             self.assertIn(part, xml)
 
-    def test_task_exhaustion_is_not_a_rejection(self):
-        for why in ("Cannot fork", "No space left on device", "Resource temporarily unavailable"):
-            with self.assertRaises(direct["BuilderFault"]):
-                direct["stage"]([sys.executable, "-c", f"print({why!r}); exit(1)"])
-        with self.assertRaisesRegex(RuntimeError, "unknown declaration") as raised:
-            direct["stage"]([sys.executable, "-c", "print('unknown declaration'); exit(1)"])
-        self.assertNotIsInstance(raised.exception, direct["BuilderFault"])
+    def test_large_diagnostic_between_progress_lines_survives_both_limits(self):
+        stage = direct["stage"]
+        code = """print('a'*50000)
+print('error: File.lean:2:3: first', '<'*100000, 'last')
+print('b'*50000)"""
+        with patch.dict(stage.__globals__, OUTPUT_LIMIT=65536):
+            root = direct["document"]()
+            direct["error"](root, "proof", stage([sys.executable, "-c", code]))
+            xml = direct["bounded"](root)
+        self.assertLess(len(xml.encode()), 65536)
+        for part in ("error: File.lean:2:3: first", "truncated", "last"):
+            self.assertIn(part, ET.fromstring(xml).findtext(".//error"))
+
+    def test_builder_faults_need_signals_or_kernel_events_not_diagnostics(self):
+        for run in (direct["stage"], direct["command"]):
+            with self.assertRaisesRegex(RuntimeError, "out of memory") as raised:
+                run([sys.executable, "-c", "print('out of memory: Cannot fork'); exit(1)"])
+            self.assertNotIsInstance(raised.exception, direct["BuilderFault"])
+            with self.assertRaisesRegex(direct["BuilderFault"], "signal"):
+                run([sys.executable, "-c", "import os; os.kill(os.getpid(), 15)"])
+        with patch.object(Path, "read_text", side_effect=["oom_kill 0", "max 0", "oom_kill 1",
+                                                         "oom_kill 0", "max 1"]):
+            self.assertIsNone(direct["resource_fault"]())
+            self.assertIn("killed", direct["resource_fault"]())
+            self.assertIn("process limit", direct["resource_fault"]())
+
+    def test_timeout_keeps_the_failure_and_reason(self):
+        run = direct["run"]
+        for name in ("proof", "proof.yml"):
+            root = direct["document"]()
+            direct["error"](root, "direct", "timed out building B.lean")
+            suite = ET.SubElement(root, "testsuite", name="checks")
+            case = ET.SubElement(suite, "testcase", name=name)
+            ET.SubElement(case, "failure").text = "error: A.lean:1:2: out of memory"
+            with tempfile.TemporaryDirectory() as tmp, patch.dict(run.__globals__, build=Mock(return_value=root)):
+                status, xml = run(dict(REQUEST, checks=[name]), None, Path(tmp), whole=name == "proof.yml")
+            self.assertEqual(status, 124)
+            self.assertIn("A.lean", ET.fromstring(xml).findtext(".//failure"))
+            self.assertIn("timed out building B.lean", xml)
+
+    def test_added_deleted_and_changed_submodules_need_hosted_checks(self):
+        changed = direct["changed_submodule"]
+        for modes in ("000000 160000", "160000 000000", "160000 160000", "100644 100644"):
+            diff = Mock(return_value=f":{modes} dbadbb77 3a1dcb00 M\tdesign/skill")
+            with patch.dict(changed.__globals__, git=diff):
+                self.assertEqual(changed("seed"), "design/skill" if "160000" in modes else None)
+                self.assertEqual(diff.call_args.args[-2:], ("seed", "HEAD"))
 
     def test_whole_builder_failure_leaves_the_workflow_unjudged(self):
         run = direct["run"]
@@ -251,7 +291,7 @@ class Direct(unittest.TestCase):
             self.assertIsNone(root.find(".//error"))
             self.assertIsNone(root.find(".//failure"))
             self.assertIn("Cannot fork", root.find(".//testcase[@name='proof.yml']/skipped").get("message"))
-            self.assertFalse((work / "ready").exists())
+            self.assertFalse((work / "ready-v2").exists())
 
     def test_configuration_builds_everything_and_only_a_pass_clears_deferred(self):
         proof = direct["proof"]
@@ -392,6 +432,9 @@ class Direct(unittest.TestCase):
                 self.assertNotEqual(work, direct["location"](request)[1])
                 passed = run(request, None, work, whole=True)
                 self.assertEqual(passed[0], 0)
+                (work / "ready-v2").rename(work / "ready")
+                with self.assertRaises(ValueError):
+                    direct["landed"](request)
                 second = dict(request, call="c"*32, commit="f"*40)
                 run(second, None, work, whole=True)
                 self.assertEqual(run(request, None, work, whole=True), passed)
