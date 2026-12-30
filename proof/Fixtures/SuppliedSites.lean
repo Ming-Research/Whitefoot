@@ -30,6 +30,27 @@ def projections : Option Bool := do
 
 #guard projections == some true
 
+/-- Exchange is determined by the declaration before renaming. Each
+constructor has its own concrete value type in the entry context. -/
+private def constructorContexts : Option Bool := do
+  let byte := Ty.int 8 false
+  let apps : List Prelude.Application := [
+    { id := "shared_new", name := "swap", types := [byte] },
+    { id := "swap", name := "shared_new", types := [Ty.u64] },
+    { id := "small", name := "shared_new", types := [byte] }]
+  let c ← LinkedSites.ofSource (Inventory.of []) {} (CallForms.params [])
+    { aliases := [], fns := [] } apps []
+  let read := siteStateParams c.sites.base.source c.sites.base.params
+  let exchange ← read.declared "shared_new"
+  let large ← read.declared "swap"
+  let small ← read.declared "small"
+  return exchange.ctx.exchange && !large.ctx.exchange && !small.ctx.exchange &&
+    large.ctx.params == [("value", MT.owned Ty.u64)] &&
+    small.ctx.params == [("value", MT.owned byte)] &&
+    small.ctx.params != large.ctx.params
+
+#guard constructorContexts == some true
+
 private def windowWrites (ctx : MemberCtx) (root : SRoot) (shape : String) : Bool :=
   (ctx.accesses.filter (·.use.writes)).map (fun a => a.place.map (·.place)) ==
     [some ⟨root, [.measure Layout.len]⟩, some ⟨root, [.part shape .next]⟩]
