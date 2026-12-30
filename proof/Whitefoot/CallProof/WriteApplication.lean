@@ -27,6 +27,56 @@ variable {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
   {y : StrandId} {k : MemberKey} {a b : Access} {typeOf : SitePlace → Option T}
   {view : LaunchReading SourcePt SitePlace T}
 
+/-- An actual whole-binding installation on the original launch. Keep
+the launch selection and declared type even though there is no value
+from which to start an owned path walk in the predecessor. -/
+theorem MemberLaunch.let_installation
+    (L : MemberLaunch c env ms p j st g members cells next y k)
+    (run : RunTo c env ms p) (lt : t < p)
+    {h : Nat} {who : StrandId} {actor : ActId}
+    (hit : CoveringWrite ms j t n y a t h who actor b)
+    (writers : CoverWriters ms j t n y a) (fresh : FreshIn ms j t h y b)
+    (live : ∀ u, j ≤ u → u ≤ t → b.place.root.inLifetime (ms u))
+    (empty : (ms j).store.root? b.place.root = none)
+    {ctx : MemberCtx} {pos : SPos} {name : String} {i : Nat}
+    {before after : List SPos} {x y z : Tok} {kids : List Tree}
+    (positions : ctx.member.positions ctx.f = before ++ pos :: after)
+    (stmt : ctx.stmt? pos = some (.node "let_stmt"
+      [.leaf x, .leaf y, .leaf z, .node "ordinary_let_rhs" kids]))
+    (simple : formOf (.node "let_stmt"
+      [.leaf x, .leaf y, .leaf z, .node "ordinary_let_rhs" kids]) = none)
+    (kind : ownKinds .function (.node "ordinary_let_rhs" kids) = some [.write])
+    (bound : (declaredBy ctx.f pos)[i]? = some name) (outer : ctx.inner.contains name = false)
+    (member : (view.views g.point).member k.index = ctx.view)
+    (owner : b.place = Place.binding g.act name)
+    (plain : ¬ CopyRoot b.place.root)
+    (typed : typeOf (declaredKey ctx pos name) = some ty)
+    (selects : ∃ loc v sel base,
+      view.loc g.point (declaredKey ctx pos name) = some loc ∧
+      view.value (ms j) g k.index (declaredKey ctx pos name) v ∧
+      view.Stands (ms j) g v loc.duringCall ∧
+      loc.duringCall.select (view.cells g.point) v (view.store (ms j) g) g.act
+        (view.targets (ms j) g) = some sel ∧ base ∈ sel.reach ∧
+      view.place g.point g.act base = Place.binding g.act name) :
+    WriteAtLaunch view.views (physical c view.views (launchDenotes view)) tc typeOf
+      (ms j) (ms t) g k a ty := by
+  obtain ⟨u, at_, own, _, writes, place⟩ := let_key_at positions stmt simple kind bound outer
+  have mem : u ∈ ((view.views g.point).member k.index).accesses := by
+    rw [member]
+    exact List.mem_of_getElem? at_
+  have vacant := L.empty_at_installation run lt hit writers fresh live empty
+  obtain ⟨loc, v, sel, base, lookup, value, stands, selected, reached, eq⟩ := selects
+  have denotes : launchDenotes view (ms j) g k.index (declaredKey ctx pos name) b.place :=
+    ⟨⟨u, mem, place⟩, loc, v, lookup, value, stands, sel, selected, base, reached,
+      owner.trans eq.symm⟩
+  refine ⟨u, mem, own, writes, fun _ => vacant, .inr ⟨_, b.place, place,
+    ⟨b.place, denotes, .plain plain⟩, hit.cover, ⟨ty, typed⟩, ?_⟩⟩
+  intro v' occupied
+  rw [vacant] at occupied
+  cases occupied
+
+#print axioms MemberLaunch.let_installation
+
 variable {rootTy : Machine SourcePt → Root → Option T}
   {declared : Machine SourcePt → Root → T → Prop}
   {outside : T → Prop} {ext : Machine SourcePt → Root → Prop}

@@ -30,15 +30,18 @@ theorem external_statement {f : SourceFn} {m : SoloMember} {pos : SPos} {name : 
       rw [eq, List.length_append, List.length_singleton] at len
       omega
 
+def declaredKey (ctx : MemberCtx) (pos : SPos) (name : String) : SitePlace :=
+  ctx.name pos { place := ⟨.binding name, []⟩, ty := ctx.tys.lookup name }
+
 /-- The cell case may change the use, but naming a whole binding
 cannot add a path, an offset or a current target. -/
-theorem declared_binding_at {ctx : MemberCtx} {p : SPos} {name : String} {i : Nat}
+theorem declared_key_at {ctx : MemberCtx} {p : SPos} {name : String} {i : Nat}
     (bound : (declaredBy ctx.f p)[i]? = some name) (outer : ctx.inner.contains name = false) :
     ∃ u, (ctx.declares p .write)[i]? = some u ∧ u.own = false ∧ u.defines = true ∧
-      u.use.writes = true ∧ ∃ key, u.place = some key ∧ key.place = ⟨.binding name, []⟩ := by
+      u.use.writes = true ∧ u.place = some (declaredKey ctx p name) := by
   let q : ResolvedPlace := { place := ⟨.binding name, []⟩, ty := ctx.tys.lookup name }
   refine ⟨{ ctx.access p .write q with defines := !ctx.inner.contains name }, ?_, ?_, ?_, ?_,
-    ctx.name p q, ?_, rfl⟩
+    ?_⟩
   · unfold MemberCtx.declares
     cases decl : declaredBy ctx.f p with
     | nil => simp [decl] at bound
@@ -51,10 +54,17 @@ theorem declared_binding_at {ctx : MemberCtx} {p : SPos} {name : String} {i : Na
   · cases cell : ctx.cellOf q <;> simp [MemberCtx.access, cell, MemberCtx.otherUse, Use.writes]
   · cases cell : ctx.cellOf q <;> simp only [MemberCtx.access, cell] <;> rfl
 
+theorem declared_binding_at {ctx : MemberCtx} {p : SPos} {name : String} {i : Nat}
+    (bound : (declaredBy ctx.f p)[i]? = some name) (outer : ctx.inner.contains name = false) :
+    ∃ u, (ctx.declares p .write)[i]? = some u ∧ u.own = false ∧ u.defines = true ∧
+      u.use.writes = true ∧ ∃ key, u.place = some key ∧ key.place = ⟨.binding name, []⟩ := by
+  obtain ⟨u, listed, own, flag, mode, place⟩ := declared_key_at bound outer
+  exact ⟨u, listed, own, flag, mode, _, place, rfl⟩
+
 /-- In a simple let the first three children are tokens. The first
 contributions of its right side are the declarations, before any
 effects of the expression. -/
-theorem let_view_at {ctx : MemberCtx} {p : SPos} {name : String} {i : Nat}
+theorem let_key_at {ctx : MemberCtx} {p : SPos} {name : String} {i : Nat}
     {before after : List SPos} {x y z : Tok} {kids : List Tree}
     (positions : ctx.member.positions ctx.f = before ++ p :: after)
     (stmt : ctx.stmt? p = some (.node "let_stmt"
@@ -65,8 +75,8 @@ theorem let_view_at {ctx : MemberCtx} {p : SPos} {name : String} {i : Nat}
     (bound : (declaredBy ctx.f p)[i]? = some name) (outer : ctx.inner.contains name = false) :
     ∃ u, ctx.view.accesses[(before.flatMap ctx.statementAccesses).length + i]? = some u ∧
       u.own = false ∧ u.defines = true ∧ u.use.writes = true ∧
-      ∃ key, u.place = some key ∧ key.place = ⟨.binding name, []⟩ := by
-  obtain ⟨u, raw, own, flag, mode, key, place, path⟩ := declared_binding_at bound outer
+      u.place = some (declaredKey ctx p name) := by
+  obtain ⟨u, raw, own, flag, mode, place⟩ := declared_key_at bound outer
   let rhs := Tree.node "ordinary_let_rhs" kids
   let t := Tree.node "let_stmt" [.leaf x, .leaf y, .leaf z, rhs]
   have fuel : (t.tokens.length + 1) * 128 = (t.tokens.length * 128 + 126) + 1 + 1 := by omega
@@ -90,7 +100,22 @@ theorem let_view_at {ctx : MemberCtx} {p : SPos} {name : String} {i : Nat}
     simp only [kindsAt, List.flatMap_cons, List.flatMap_nil, List.append_nil]
     rwa [List.getElem?_append_left (List.getElem?_eq_some_iff.mp raw).1]
   obtain ⟨v, at_, eq, owner, defines, writes⟩ := entry_at positions stmt index
-  exact ⟨v, at_, owner.trans own, defines.trans flag, writes.trans mode, key, eq.trans place, path⟩
+  exact ⟨v, at_, owner.trans own, defines.trans flag, writes.trans mode, eq.trans place⟩
+
+theorem let_view_at {ctx : MemberCtx} {p : SPos} {name : String} {i : Nat}
+    {before after : List SPos} {x y z : Tok} {kids : List Tree}
+    (positions : ctx.member.positions ctx.f = before ++ p :: after)
+    (stmt : ctx.stmt? p = some (.node "let_stmt"
+      [.leaf x, .leaf y, .leaf z, .node "ordinary_let_rhs" kids]))
+    (simple : formOf (.node "let_stmt"
+      [.leaf x, .leaf y, .leaf z, .node "ordinary_let_rhs" kids]) = none)
+    (kind : ownKinds .function (.node "ordinary_let_rhs" kids) = some [.write])
+    (bound : (declaredBy ctx.f p)[i]? = some name) (outer : ctx.inner.contains name = false) :
+    ∃ u, ctx.view.accesses[(before.flatMap ctx.statementAccesses).length + i]? = some u ∧
+      u.own = false ∧ u.defines = true ∧ u.use.writes = true ∧
+      ∃ key, u.place = some key ∧ key.place = ⟨.binding name, []⟩ := by
+  obtain ⟨u, listed, own, flag, mode, place⟩ := let_key_at positions stmt simple kind bound outer
+  exact ⟨u, listed, own, flag, mode, _, place, rfl⟩
 
 #print axioms let_view_at
 
