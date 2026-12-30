@@ -132,6 +132,46 @@ private def nestedIssue (saved live : Bool) : Option String :=
 
 /-! ## The reads the source alone gives -/
 
+/-- Check the entire prefix and the guard's final value read. The
+inner selector reads its index and extent even at width zero. -/
+private def expanded (selector : StepR T) (extent : Nat) (indexed saved : Bool)
+    (kw : ReadWidths) : Bool :=
+  let inner := at_ "data" [selector]
+  let outer := nestedSlice 5
+  let target := at_ "result" [.key 6]
+  let b : Body T := {
+    locals := [("k", "Range<u8>", .ref), ("i", "u64", .own)]
+    syms := (9, "i") :: (if saved then [(5, "k")] else [])
+    directKeys := (if saved then [] else [(5, inner)]) ++ [(6, outer)] }
+  let c := ctxAt cells (fun _ _ => false) b 0
+  let bytes := fun (i : Sym) (x : Option String) (p : RPlace T) =>
+    (List.range (kw.key i)).map fun n =>
+      (⟨.read, resolve {} p, false, none, some (.key ⟨x, i, some n⟩)⟩ : SAccess T)
+  let first : List (SAccess T) := if saved then
+      ⟨.read, [bindingLoc "k"], false, none, some (.key ⟨some "k", 5, none⟩)⟩ ::
+        bytes 5 (some "k") (keyPlace "k")
+    else
+      (if indexed then [⟨.read, [bindingLoc "i"], false, none, none⟩] else []) ++
+        [wordRead (resolve {} (B "data")) (B "data") extent] ++ bytes 5 none inner
+  let expected := first ++ bytes 6 none outer
+  let same := fun (xs ys : List (SAccess T)) =>
+    xs.length == ys.length && (xs.zip ys).all fun (x, y) =>
+      x.kind == .read && !x.updateTarget && x.place == y.place &&
+        decide (x.locs = y.locs) && decide (x.subject = y.subject)
+  let guardEvent : Ev T := .atomicBegin "v" (B "h") { guard := [target] }
+  same (resolveAccesses kw c {} target) expected &&
+    same (guardEvent.guardAccesses kw c {})
+      (expected ++ [⟨.read, resolve {} target, false, some target, none⟩])
+
+#eval expectEq "nested operands in places and guards precede the outer bytes"
+  ([oneRead, ⟨fun i => if i == 5 then 0 else 2, false⟩,
+    ⟨fun i => if i == 5 then 2 else 0, false⟩].map fun kw =>
+    [expanded (.segment "Segments<u8>" 9) Layout.bounds true false kw,
+     expanded (.segAll "Segments<u8>") Layout.cap false false kw,
+     expanded (.page "Paged<u8>" 9) Layout.len true false kw,
+     expanded (.segment "Segments<u8>" 9) Layout.bounds true true kw])
+  (List.replicate 3 [true, true, true, true])
+
 /-- The locations and the key reads of the first `n` accesses of the use's
 node, with `kw` reads of each key's bytes. -/
 private def listed (kw : ReadWidths) (use : Use) (n : Nat) : Option (List (List (Loc T) × Option (Subject T))) := do
