@@ -67,16 +67,23 @@ private theorem release_empty (each : ReleasesEach prm) (pt : SourcePt) (act : A
 /-- A single result which continues through cleanup, waiting or atomic
 completion has actually been written. Slot agreement alone would also
 accept an absent value. For a failed propagation `v` is the enclosing error. -/
-theorem deferred_written {act : ActId} {reach : StrandReach} {u store : Store}
+theorem deferred_delivery {act : ActId} {reach : StrandReach} {u store : Store}
     {own events : List RowEvent} {v : Owned} {ctl : Control SourcePt}
     (each : ReleasesEach prm) (named : pt.fn = fn.name) (plain : reach.redirect = []) (phase : pt.phase = 0)
     (later : ∀ rs, ctl ≠ .ret rs)
     (ran : execRow reach (returningRow prm src fn pt act stmt [.owned v]) u own = .ok store events ctl) :
-    (∃ p, leavesVia prm fn stmt pt (takenAt prm src fn.name fn.body stmt pt.pos pt.phase) = some p) ∧
-      store.get? (returnedSlot act pt.pos 0) = some (.owned v) := by
+    let slot := returnedSlot act pt.pos 0
+    let scope := returnScope posInfo fn stmt pt.pos pt.phase []
+    ∃ p, leavesVia prm fn stmt pt (takenAt prm src fn.name fn.body stmt pt.pos pt.phase) = some p ∧
+      u.put slot (some (.owned v)) = some store ∧
+      events = own ++ [.access { kind := .write, place := slot } none] ∧
+      (p = 4 → ctl = .scopeExit scope (prm.release pt act scope) { pt with phase := 4 }) ∧
+      (p = 14 → ctl = .goto { pt with phase := 14 }) := by
+  intro slot scope
   have write : ∀ c : Control SourcePt,
-      execRow reach (.write (returnedSlot act pt.pos 0) (.owned v) (.finish c)) u own =
-        .ok store events ctl → store.get? (returnedSlot act pt.pos 0) = some (.owned v) := by
+      execRow reach (.write slot (.owned v) (.finish c)) u own = .ok store events ctl →
+      u.put slot (some (.owned v)) = some store ∧
+      events = own ++ [.access { kind := .write, place := slot } none] ∧ ctl = c := by
     intro c row
     rw [execRow] at row
     dsimp only at row
@@ -86,7 +93,11 @@ theorem deferred_written {act : ActId} {reach : StrandReach} {u store : Store}
       rw [plain] at put
       rw [execRow] at row
       cases row
-      exact StateProof.get?_put_self (p := returnedSlot act pt.pos 0) put
+      refine ⟨put, ?_, rfl⟩
+      change own ++ RowEvent.ofWrite { kind := .write, place := slot.redirectBy reach.redirect }
+        (slot.redirectBy reach.redirect) (.owned v) = _
+      rw [plain]
+      rfl
     · cases row
   unfold returningRow at ran
   split at ran
@@ -99,7 +110,7 @@ theorem deferred_written {act : ActId} {reach : StrandReach} {u store : Store}
     rw [one, single, routeReturn] at ran
     split at ran
     · rename_i atomic
-      refine ⟨⟨12, by simp only [leavesVia, phase, routeReturn, atomic, ↓reduceIte]⟩, ?_⟩
+      refine ⟨12, by simp only [leavesVia, phase, routeReturn, atomic, ↓reduceIte], ?_⟩
       rw [ite_eq_right (by simp [phase])] at ran
       unfold edge at ran
       simp only [Option.map_some] at ran
@@ -108,12 +119,14 @@ theorem deferred_written {act : ActId} {reach : StrandReach} {u store : Store}
         obtain ⟨pos, ph⟩ := point
         rw [dest] at ran
         dsimp only at ran
-        split at ran <;> exact write _ ran
+        split at ran <;> obtain ⟨put, log, _⟩ := write _ ran <;>
+          exact ⟨put, log, fun h => nomatch h, fun h => nomatch h⟩
     · rename_i atomic
       split at ran
       · rename_i starts
-        exact ⟨⟨14, by simp only [leavesVia, phase, routeReturn, atomic, starts, Bool.false_eq_true, ↓reduceIte]⟩,
-          write _ ran⟩
+        obtain ⟨put, log, dest⟩ := write _ ran
+        exact ⟨14, by simp only [leavesVia, phase, routeReturn, atomic, starts, Bool.false_eq_true, ↓reduceIte],
+          put, log, fun h => nomatch h, fun _ => dest⟩
       · rename_i starts
         split at ran
         · change execRow reach (.finish (.ret [v])) u own = .ok store events ctl at ran
@@ -121,9 +134,47 @@ theorem deferred_written {act : ActId} {reach : StrandReach} {u store : Store}
           cases ran
           exact False.elim (later _ rfl)
         · rename_i release
-          refine ⟨⟨4, ?_⟩, write _ ran⟩
+          obtain ⟨put, log, dest⟩ := write _ ran
+          have empty : takenAt prm src pt.fn fn.body stmt pt.pos pt.phase = [] := by simp [takenAt, phase]
+          rw [empty] at dest
+          refine ⟨4, ?_, put, log, fun _ => dest, fun h => nomatch h⟩
           rw [release_empty each pt act, named, phase] at release
           simp only [leavesVia, phase, routeReturn, atomic, starts, release, Bool.false_eq_true, ↓reduceIte]
+
+/-- Specialize the write to the edge selected by the caller. The ordinary
+result starts with equal stores. The error construction may already have
+a symbolic temporary in the exception list. -/
+theorem deferred_delivery_at {act : ActId} {reach : StrandReach} {u store symbolic : Store}
+    {own events : List RowEvent} {v : Owned} {ctl : Control SourcePt} {aside : List String} {p : Nat}
+    (each : ReleasesEach prm) (named : pt.fn = fn.name) (plain : reach.redirect = []) (phase : pt.phase = 0)
+    (later : ∀ rs, ctl ≠ .ret rs)
+    (ran : execRow reach (returningRow prm src fn pt act stmt [.owned v]) u own = .ok store events ctl)
+    (via : leavesVia prm fn stmt pt (takenAt prm src fn.name fn.body stmt pt.pos pt.phase) = some p)
+    (before : FormsProof.Beside act aside symbolic u) :
+    let scope := returnScope posInfo fn stmt pt.pos pt.phase []
+    FormsProof.Beside act (hiddenName s!"ret{0}" pt.pos :: aside) symbolic store ∧
+      events = own ++ [.access { kind := .write, place := returnedSlot act pt.pos 0 } none] ∧
+      (p = 4 → ctl = .scopeExit scope (prm.release pt act scope) { pt with phase := 4 }) ∧
+      (p = 14 → ctl = .goto { pt with phase := 14 }) := by
+  intro scope
+  obtain ⟨q, route, put, log, cleanup, wait⟩ := deferred_delivery each named plain phase later ran
+  have eq := Option.some.inj (route.symm.trans via)
+  subst q
+  refine ⟨?_, log, cleanup, wait⟩
+  have kept : FormsProof.Beside act (hiddenName s!"ret{0}" pt.pos :: aside) symbolic u :=
+    sameOn_fewer before fun _ away x hx => away x (List.mem_cons_of_mem _ hx)
+  exact kept.trans (sameOn_fewer (sameOn_put put) fun _ away => away _ List.mem_cons_self)
+
+/-- The exact write gives slot presence independently of slotsAgree. -/
+theorem deferred_written {act : ActId} {reach : StrandReach} {u store : Store}
+    {own events : List RowEvent} {v : Owned} {ctl : Control SourcePt}
+    (each : ReleasesEach prm) (named : pt.fn = fn.name) (plain : reach.redirect = []) (phase : pt.phase = 0)
+    (later : ∀ rs, ctl ≠ .ret rs)
+    (ran : execRow reach (returningRow prm src fn pt act stmt [.owned v]) u own = .ok store events ctl) :
+    (∃ p, leavesVia prm fn stmt pt (takenAt prm src fn.name fn.body stmt pt.pos pt.phase) = some p) ∧
+      store.get? (returnedSlot act pt.pos 0) = some (.owned v) := by
+  obtain ⟨p, via, put, _⟩ := deferred_delivery each named plain phase later ran
+  exact ⟨⟨p, via⟩, StateProof.get?_put_self (p := returnedSlot act pt.pos 0) put⟩
 
 /-- Every release from a source binding misses a reserved slot. The
 concrete activation matters for the places, even though the names are
