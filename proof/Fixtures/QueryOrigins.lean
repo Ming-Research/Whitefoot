@@ -133,3 +133,63 @@ example {T P : Type} (vm : ViewMap) (node : P → Option (Nat × Nat))
   ⟨forward, back, fun _ _ => rfl⟩
 
 end Kernel.ArrivalValues.QueryOrigins
+
+namespace Kernel.ArrivalValues.QueryOrigins
+
+open PageProbe
+
+-- The real range order is asked here. The same endpoints on another
+-- storage would pass the primitive comparison in isolation.
+private def orderAt (root : SRoot) : Site rangeBody 0 :=
+  { asking with
+    operands := .ordered ⟨⟨root, [.range "small" 0 1]⟩, 0, .range "small" 0 1, rfl⟩
+    op := .ordered 0 1
+    source := rfl }
+
+example : (orderAt (.binding "xs")).asks rangeCells yes (.le 0 1) := by
+  refine ⟨⟨_, rfl, ?_⟩, rfl, by decide +kernel⟩
+  exact List.mem_cons_self
+
+example : (orderAt (.binding "ys")).op.tests (.le 0 1) = true ∧
+    ¬ (orderAt (.binding "ys")).recorded rangeCells yes := by
+  refine ⟨rfl, ?_⟩
+  rintro ⟨entry, _, mem⟩
+  change (⟨.binding "ys", [.range "small" 0 1]⟩ : RPlace String) ∈
+    (orderAt (.binding "ys")).places (ctxAt rangeCells yes rangeBody 0) entry at mem
+  have absent : (⟨.binding "ys", [.range "small" 0 1]⟩ : RPlace String) ∉
+      (orderAt (.binding "ys")).places (ctxAt rangeCells yes rangeBody 0) entry := by
+    simp [Site.places, orderAt, asking, written, Ev.formedPlaces, Ev.places, resolve, Loc.known]
+  exact absent mem
+
+-- Once the edge has recorded its two reads, changing both the old
+-- valuation and the converted valuation cannot change those reads.
+example {σ : StateSetting} {cut : VisitAt σ String} {target : RefTarget} {loc : Loc String}
+    (fixed : cut.records "r" = some ⟨⟨.binding "xs", ends⟩, target, loc,
+      captureList ⟨.binding "xs", ends⟩ (emptyAt 0)⟩)
+    (swap : cut.old = emptyAt 1) :
+    ¬ Delivered OwnFixture.cells cut a 2 "r" ⟨.binding "xs", ends⟩ target loc := by
+  intro d
+  have reads := congrArg Delivery.operands (Option.some.inj (fixed.symm.trans d.recorded))
+  rw [swap] at reads
+  cases reads
+
+-- The retained index agrees while a discarded subscript deliberately differs.
+private def short : Valuation := fun _ => 0
+private def previous : Valuation := fun i => if i == Sym.at 1 then 1 else 0
+
+example : Joins.HeaderAgree short previous 2 "c" (.binding "xs") []
+    [.index "Array<u64>" 0] ∧
+    ¬ Joins.HeaderAgree short previous 2 "c" (.binding "xs") []
+      [.index "Array<u64>" 0, .index "Array<u64>" 1] := by
+  simp only [Joins.HeaderAgree]
+  constructor
+  · refine ⟨?_, trivial⟩
+    intro e i pos
+    cases e <;> simp [Joins.symAt] at pos
+    subst i
+    rfl
+  · intro all
+    have bad : (0 : Nat) = 1 := all.2.1 0 1 rfl
+    contradiction
+
+end Kernel.ArrivalValues.QueryOrigins
