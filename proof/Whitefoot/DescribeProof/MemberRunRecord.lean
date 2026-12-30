@@ -80,8 +80,7 @@ private theorem fromRecord {r : ArrivalRecord SourcePt}
       cases found : r.opened.lookup key with
       | some q =>
         rw [found] at place
-        cases place
-        exact .inr ⟨q, rfl, root⟩
+        exact .inr ⟨p, place, root⟩
       | none =>
         obtain ⟨_, y, _, _, _, _, id⟩ := origin
         have keyEq : key = referentName (binderName y (b ++ [0])) := id
