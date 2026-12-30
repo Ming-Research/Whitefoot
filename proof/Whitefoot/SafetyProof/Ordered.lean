@@ -328,6 +328,25 @@ theorem Received.objects {i : Input R} {d : Reading R} (e : i.Received d) :
   exact HandleOrigin.entry_objects (callerTy := ct) (objectTy := ot)
     typed types caller fun b found => (e.args b found).names
 
+/-- Recover the formal that protects a frozen target or selector, including
+when the observed binding is the saved entry copy. This uses the declarations
+of the reading and does not require the stack access restriction. -/
+theorem Received.frozen_source {i : Input R} {d : Reading R} (e : i.Received d)
+    {b : Body R.BodyTy} (found : (R.bodies i.src)[0]? = some b)
+    {x : String} {h : Held} (arg : (x, h) ∈ i.start.args) (ref : h.targets.isSome = true)
+    {p : Place} (part : p ∈ h.targets.getD [] ∨ p ∈ h.support.places)
+    {o : ObjId} (root : p.root = .frozen o) :
+    ∃ y t, (y, t, BindMode.ref) ∈ b.params ∧ (x = y ∨ x = entryName y) ∧ (y, h) ∈ i.start.args ∧
+      HandleKept i.start (if b.inRow y then startWrites b i.start else []) o := by
+  obtain ⟨ct, ot, typed, meets, _, _⟩ := e.declarations
+  have formed := i.base.entry.2
+  have same : StartFormed (R.cells i.src) (R.bodies i.src)[0]? i.start
+      (StatesMeet (σ := R.setting i.src) (R.ownType i.src) (R.history i.src (R.startOf i.src i.start).trace)
+        (R.startOf i.src i.start).store i.start) :=
+    ⟨formed.formed, formed.kept, ct, ot, typed, meets⟩
+  rw [found] at same
+  exact same.frozen_source (e.args b found).names (e.args b found).copies arg ref part root
+
 /-- Both consumers take the same root evidence for the actual arguments. -/
 theorem Received.realized {i : Input R} {d : Reading R} (e : i.Received d)
     (stack : EntryStackRoots i.start) :
