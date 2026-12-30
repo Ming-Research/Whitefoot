@@ -561,7 +561,7 @@ def walkTy (cx : TCtx) (pt : Point) (p : PlaceW) (how : PlaceUse) (offsets : Lis
             else
               match fieldOf cx.inv t name with
               | some (ft, ro, owner) =>
-                note cx.sc owner (fun r => .field r name) p.site
+                note cx.sc owner (fun r => .field r none name) p.site
                 if how.writing && ro && !readonlyOrdinary cx.sc.m owner then
                   emit .semantic (condRej "TYPE-2" 3 p.site [owner.text, name])
                   ok := false
@@ -589,7 +589,7 @@ def walkTy (cx : TCtx) (pt : Point) (p : PlaceW) (how : PlaceUse) (offsets : Lis
           | .payload v f, .owned t =>
             match fieldOf cx.inv t f (some v) with
             | some (ft, _, owner) =>
-              note cx.sc owner (fun r => .field r f) p.site
+              note cx.sc owner (fun r => .field r (some v) f) p.site
               cur := { cur with mt := fieldMode cx.inv t f (some v) ft }
             | none =>
               emit .semantic (condRej "TYPE-5" 3 p.site [t.text, s!"{v}.{f}"])
@@ -1024,7 +1024,7 @@ def constructedTy (cx : TCtx) (pt : Point) (c : CallW) (id : DeclId) (variant : 
       if let some r := fault then emit .semantic r
       pure none
     else
-      note cx.sc id (fun r => .construct r (c.args.map (·.1))) c.site
+      note cx.sc id (fun r => .construct r variant (c.args.map (·.1))) c.site
       let some header := L3.constructionHeader cx.sc id | do
         checkOperands cx pt c.args
         return none
@@ -1771,12 +1771,13 @@ def matchTy (cx : TCtx) (i : Nat) (scope : List Nat) (e : ExprW) (arms : List Ar
       emit .semantic (condRej "TYPE-5" 4 e.site ["an enum or an integer type", t.text])
     for a in arms do
       match a.head with
-      | .variant name binds _ =>
+      | .variant name binds rest =>
         match enumDecl with
         | some (d, decl) =>
           match armVariant? d decl name with
           | none => emit .semantic (type6Rej 10 a.site [name, d.text])
           | some vname =>
+            note cx.sc d (fun r => .destructure r (some vname) (binds.map Prod.fst) rest) a.site
             for (fld, b) in binds do
               match fieldOf cx.inv t fld (some vname) with
               | some (ft, _, _) =>
@@ -1837,7 +1838,7 @@ def destrTy (cx : TCtx) (i : Nat) (scope : List Nat) (site : Site) (q : Modules.
         emit .semantic (condRej "TYPE-2" 2 site [id.text])
         pure []
       else
-        note cx.sc id (fun r => .destructure r (binds.map (·.1)) rest) site
+        note cx.sc id (fun r => .destructure r none (binds.map (·.1)) rest) site
         let some pl := operand | return []
         let some ty ← destructureOperand id src.site pl.mt | return []
         pure (binds.filterMap fun (fld, b) =>

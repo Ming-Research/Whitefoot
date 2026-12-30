@@ -191,7 +191,7 @@ theorem mod5UseEq {f : FileId} (hf : q.view f = p.view f) (u : Use) : mod5Use q 
   unfold mod5Use
   cases u.kind with
   | path dom path => exact a.mod5PathEq hf dom path u.site
-  | field owner name =>
+  | field owner _ name =>
     cases owner with
     | prel _ => rfl
     | decl n s =>
@@ -199,7 +199,7 @@ theorem mod5UseEq {f : FileId} (hf : q.view f = p.view f) (u : Use) : mod5Use q 
       cases hn : (p.deps m).contains n
       · simp only [Bool.not_false, ↓reduceIte]
       · simp only [a.publishedEq hn]
-  | construct owner named =>
+  | construct owner _ named =>
     cases owner with
     | prel _ => rfl
     | decl n s =>
@@ -207,7 +207,7 @@ theorem mod5UseEq {f : FileId} (hf : q.view f = p.view f) (u : Use) : mod5Use q 
       cases hn : (p.deps m).contains n
       · simp only [Bool.not_false, ↓reduceIte]
       · simp only [a.publishedEq hn]
-  | destructure owner named rest =>
+  | destructure owner _ named rest =>
     cases owner with
     | prel _ => rfl
     | decl n s =>
@@ -222,8 +222,8 @@ theorem clientTargetEq (t : Target) : clientTarget q m t = clientTarget p m t :=
   | variant r d n => cases r <;> simp only [clientTarget, a.deps]
   | _ => rfl
 
-theorem clientFieldEq (owner : DeclRef) (name : String) :
-    clientField q m owner name = clientField p m owner name := by
+theorem clientFieldEq (owner : DeclRef) (v : Option String) (name : String) :
+    clientField q m owner v name = clientField p m owner v name := by
   cases owner with
   | prel _ => rfl
   | decl n s =>
@@ -241,7 +241,7 @@ theorem clientUseEq {f : FileId} (hf : q.view f = p.view f) (pr : Params) (u : U
   | path dom path =>
     have same : clientTarget q m = clientTarget p m := funext a.clientTargetEq
     simp only [a.resolvePathEq hf, same]
-  | field owner name => exact a.clientFieldEq owner name
+  | field owner v name => exact a.clientFieldEq owner v name
   | _ => rfl
 
 /-! ## The judgments -/

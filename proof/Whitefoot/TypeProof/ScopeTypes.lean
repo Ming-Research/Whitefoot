@@ -1556,7 +1556,7 @@ private theorem matchArms {i scope e arms}
         split
         · split
           · exact returnsAfter fun _ => returnsPure ok
-          · refine returnsYield (returnsLoop ok ?_)
+          · refine returnsAfter fun _ => returnsYield (returnsLoop ok ?_)
             rintro ⟨fld, b⟩ _ acc valid
             try dsimp only
             split

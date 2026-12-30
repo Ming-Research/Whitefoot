@@ -489,9 +489,9 @@ position selects; the field forms name the struct or enum whose fields they
 select, which typing gives (TYPE-2, part L3), and the fields they name. -/
 inductive UseKind where
   | path (domain : Domain) (p : Path)
-  | field (owner : DeclRef) (name : String)
-  | construct (owner : DeclRef) (named : List String)
-  | destructure (owner : DeclRef) (named : List String) (rest : Bool)
+  | field (owner : DeclRef) (variant : Option String) (name : String)
+  | construct (owner : DeclRef) (variant : Option String) (named : List String)
+  | destructure (owner : DeclRef) (variant : Option String) (named : List String) (rest : Bool)
   deriving Repr, BEq, DecidableEq, Inhabited
 
 structure Use where
@@ -746,7 +746,7 @@ structure DeclView where
   and result types, bounds, effect row, contract clauses and function-kind
   formals of a function, the type of a field or the type of a const write,
   each with the field it belongs to when it is a field's type. -/
-  clientNames : List (Use × Option String) := []
+  clientNames : List (Use × Option (Option String × String)) := []
   typing : List (ModId × DeclTyping) := []
   /-- A struct's or enum's capability modifier, and whether a struct is
   `opaque` [TYPE-2]. -/

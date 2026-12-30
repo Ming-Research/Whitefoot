@@ -1362,7 +1362,7 @@ theorem matchEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals
   unfold matchTy
   rw [exprEq R L E]
   refine bind_congr' (exprKnown R L E) fun st kst => ?_
-  simp only [lift_inv, lift_bounds, selectionEq A kst, armNameTy, lift_sc, R.singleMk]
+  simp only [lift_inv, lift_bounds, selectionEq A kst, armNameTy, lift_sc, R.singleMk, noteEq R.std]
   cases sel : st.bind (selection cx.inv e) with
   | none => rfl
   | some x =>
@@ -1395,7 +1395,7 @@ theorem matchKnown (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.loc
         split
         · split
           · exact returnsAfter fun _ => returnsPure ok
-          · refine returnsYield (returnsLoop ok ?_)
+          · refine returnsAfter fun _ => returnsYield (returnsLoop ok ?_)
             rintro ⟨fld, b⟩ _ acc valid
             try dsimp only
             split

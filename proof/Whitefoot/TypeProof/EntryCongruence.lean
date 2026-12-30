@@ -554,7 +554,7 @@ private theorem jumpEq (i : Nat) (label : Option String) (site : Site) :
 
 private theorem matchEq (i : Nat) (block : List Nat) (e : ExprW) (arms : List ArmW) :
     matchTy (inContext es cx) i block e arms = matchTy cx i block e arms := by
-  simp only [matchTy, armNameTy, exprEq, cxInv, cxBounds, cxScope, lookupEq]
+  simp only [matchTy, armNameTy, exprEq, cxInv, cxBounds, cxScope, lookupEq, noteEq]
 
 private theorem destrEq (i : Nat) (block : List Nat) (site : Site) (q : Modules.Path)
     (binds : List (String × String)) (rest : Bool) (src : PlaceW) :

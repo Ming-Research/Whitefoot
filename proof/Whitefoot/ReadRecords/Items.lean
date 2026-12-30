@@ -78,12 +78,12 @@ def readModifier (n : Tree) : Modifier :=
 /-- A `field` or a `vfield`, `own` being the binders of its declaration, with
 the names its type gives a client. -/
 def readField (w : Where) (own : Binders) (variant : Option String) (n : Tree) :
-    Got (Option (FieldView × List (Use × Option String))) :=
+    Got (Option (FieldView × List (Use × Option (Option String × String)))) :=
   match leaf? n .ident with
   | some x =>
     let t := typeOf w n
     (some ({ name := x.text, isPublic := writes n "public", readonly := writes n "readonly",
-             ty := spelledToks t.1, variant, site := nodeSpan w.file n }, clientNames own (some x.text) t.2.names),
+             ty := spelledToks t.1, variant, site := nodeSpan w.file n }, clientNames own (some (variant, x.text)) t.2.names),
       t.2 ++ { roots := [{ cls := .field, items := t.1 }] })
   | none => missing w n
 
@@ -102,7 +102,7 @@ def readStruct (w : Where) (n : Tree) (x : Tok) : Got DeclView :=
 
 /-- A `variant`: its name and its payload fields. -/
 def readVariant (w : Where) (own : Binders) (n : Tree) :
-    Got (Option (String × List (FieldView × List (Use × Option String)))) :=
+    Got (Option (String × List (FieldView × List (Use × Option (Option String × String))))) :=
   match leaf? n .typeid with
   | some v =>
     let fs := gather (readField w own (some v.text)) (((child? n "vfield_list").map (children · "vfield")).getD [])

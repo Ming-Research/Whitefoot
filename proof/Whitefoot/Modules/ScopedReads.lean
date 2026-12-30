@@ -125,7 +125,7 @@ private theorem clientUseEq (pr : Params) (f : FileId) (u : Use) :
     congr 2
     funext t
     exact clientTargetEq p m t
-  | field owner name =>
+  | field owner _ name =>
     cases owner with
     | prel _ => rfl
     | decl n s =>
@@ -147,12 +147,12 @@ theorem mod5UseEq (f : FileId) (u : Use) : mod5Use p.untyped m f u = mod5Use p m
   unfold mod5Use
   cases u.kind with
   | path dom q => exact path p m f dom q u.site
-  | field owner name =>
+  | field owner _ name =>
     cases owner with
     | prel _ => rfl
     | decl n s =>
       simp only [mod5Field, publishedEq] <;> rfl
-  | construct owner _ | destructure owner _ _ =>
+  | construct owner _ _ | destructure owner _ _ _ =>
     cases owner with
     | prel _ => rfl
     | decl n s =>
