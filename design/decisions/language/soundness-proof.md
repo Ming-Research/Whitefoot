@@ -292,7 +292,7 @@ In an L4 body with an atomic begin or end, every backedge from a node labelled b
 
 ### decision l4-exit-history-bounds-reference-roots
 L4's exit history admits constants, shared state, registered frozen roots and bindings on the same strand up to the current activation, strictly older for entry copies.
-- replaced: bounds on constants, shared state and bindings alone were on main; the architect changed them for the owner, because a reference can enter frozen storage and be overwritten before the row ends, so its target, empty base and selecting keys need registration at formation (data: `research/investigations/spec-redesign/LEAN-L4/2121.md`).
+- replaced: A bound limited to constants, shared state and bindings was on main; the architect changed it for the owner, because a row may overwrite a reference before it ends, so its frozen targets, empty bases and selecting keys need registration at formation.
 - rejected: an agent proposed also relating every valid state reference to an unfinished atomic statement; the architect rejected it for the owner, because this would add tracking through calls and widen the interface of the parallel exit proofs.
 
 ### decision call-aliasing-covers-by-the-selection-at-the-call
@@ -740,7 +740,7 @@ L4 requires distinct parameters and L3's `LawfulCells`: slot maps bounded and in
 - rejected: an agent proposed recording segment boundaries in the Lean model so that increasing boundaries keep segments apart; the architect rejected it for the owner, because that rewrites the shared segment description and other blocks' proofs and fixtures, and delays the call proofs.
 
 ### decision l4-call-bindings-are-checked-in-the-shared-premises
-L4 checks argument steps, storage and element types, bounds, new variants, exact ordered targets, bases and selectors, and physical layout stopping at primitives and restarting only at frozen crossings.
+L4 checks argument steps, storage and element types, bounds, new variants, exact ordered targets, bases and selectors, and layout stopping at primitives and restarting only at frozen crossings.
 - rejected: an agent proposed extra premises on the call proof alone until composition; the architect rejected it for the owner, because other blocks would still admit overwritten parameters and changed ranges, and composition would require changing and checking the call proof's interface again.
 - rejected: an agent proposed deferring shared checks of storage types and argument bounds by assuming them in the call proof; the architect rejected it for the owner, because other blocks would still admit vacant slots and composition would need to redo the checks.
 - rejected: an agent proposed assuming correct referent steps in the call proof alone; the architect rejected it for the owner, because other blocks could still pass nonexistent fields and composition would have to change and recheck the call proof's interface.
