@@ -163,6 +163,17 @@ end Probe.FirstLaunch
 namespace Probe.FirstLaunch
 open Kernel Kernel.MemberEntry Kernel.CallProof
 
+/-- The release input of sourceFirst uses the actual reader's parameter
+table and type cells for both kinds of release. -/
+theorem readerReleaseRoots {R : Reader} {src : SourceProgram}
+    (bodies : ReadBodies.ReadBodies R.BodyTy)
+    (release : (R.params src).release = releaseParam (R.cells src) bodies.edge)
+    (remaining : (R.params src).remaining = fun pt act _ => bodies.remaining (R.cells src) pt act) :
+    ReleaseRoots (R.code src).base.params :=
+  bodyReleases (prm := R.params src) bodies (R.cells src) release remaining
+
+#print axioms readerReleaseRoots
+
 theorem sourceStep {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
     {env : Env} {permits : HostPermits} {m b : Machine SourcePt} {y : StrandId} {k : MemberKey}
     (w : Witness R) (accepted : R.Accepts src) (base : R.TrustedBase permits src env start)
