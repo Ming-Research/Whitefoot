@@ -306,7 +306,7 @@ private def sourceExecution (takeSite : Bool) : Option Bool := do
 /-- Follow the scheduled lifetime step itself. No other strand can
 supply the result, even when the close runs on a child. -/
 private def watchClose (c : LinkedSites) (env : Env) (started : Bool) :
-    Nat → Option Owned → List (Machine SourcePt) → Machine SourcePt → Option Owned
+    Nat → Option (Owned × FrameSlot × Nat × Bool) → List (Machine SourcePt) → Machine SourcePt → Option Owned
   | 0, _, _, _ => none
   | n + 1, seen, prior, m => do
     match m.strands.find? (fun st => match st.pending with
@@ -331,26 +331,27 @@ private def watchClose (c : LinkedSites) (env : Env) (started : Bool) :
       let first ← slot.frame? entered
       guard (first.act == f.act && suppliedPoint? first.point == some (1, true) &&
         slot.born? (next :: m :: prior) == some birth)
-      -- Locate the actual pop. Other strands can run before it.
-      let rec retired : Nat → Machine SourcePt → List (Machine SourcePt) → Bool
-        | 0, _, _ => false
-        | fuel + 1, here, past => Id.run do
-          let some after := (nextMachines c env here).head? | return false
-          if slot.live after then return retired fuel after (here :: past)
-          let some owner := here.strand? st.id | return false
-          let some top := owner.frames.head? | return false
-          return owner.pending.isEmpty && top.act == f.act &&
-            suppliedPoint? top.point == some (1, false) &&
-            owner.frames.tail.isEmpty == started &&
-            slot.born? (here :: past) == some birth &&
-            (slot.born? (after :: here :: past)).isNone
-      guard (retired n next (m :: prior))
-      watchClose c env started n (some v) (m :: prior) next
+      watchClose c env started n (some (v, slot, birth, false)) (m :: prior) next
     | none =>
       match (nextMachines c env m).head? with
-      | some next => watchClose c env started n seen (m :: prior) next
+      | some next =>
+        match seen with
+        | some (v, slot, birth, false) =>
+          guard (slot.born? (m :: prior) == some birth)
+          if slot.live next then
+            watchClose c env started n seen (m :: prior) next
+          else
+            let owner ← m.strand? slot.strand
+            let top ← owner.frames.head?
+            guard (owner.pending.isEmpty && top.act == slot.act &&
+              suppliedPoint? top.point == some (1, false) &&
+              owner.frames.tail.isEmpty == started &&
+              (slot.born? (next :: m :: prior)).isNone)
+            watchClose c env started n (some (v, slot, birth, true)) (m :: prior) next
+        | _ => watchClose c env started n seen (m :: prior) next
       | none =>
-        let v ← seen
+        let some (v, slot, birth, true) := seen | none
+        guard (slot.born? (m :: prior) != some birth)
         guard (m.ended == some [.owned (Fixture.statusV 5)] &&
           CallForms.hostCalls m.trace.toList == [("std::process::exit_status", [v])])
         return v
