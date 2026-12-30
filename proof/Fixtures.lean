@@ -1,3 +1,6 @@
+import Fixtures.ReadingAfter
+import Fixtures.ReadingEdges
+import Fixtures.ReadingRows
 import Fixtures.DescriptorBorrows
 import Fixtures.DescriptorPrograms
 import Fixtures.Provisional

@@ -1,3 +1,7 @@
+import Whitefoot.ReadProgram.RowReading
+import Whitefoot.ReadProgram.ScalarReading
+import Whitefoot.ReadProgram.SelectionReading
+import Whitefoot.ReadProgram.OperationNames
 import Whitefoot.ChapterSettingProof.OwnSteps
 import Whitefoot.DescribeProof.Expressions.DescriptorActs
 import Whitefoot.DescribeProof.Expressions.DescriptorCase
