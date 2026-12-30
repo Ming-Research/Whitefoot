@@ -306,6 +306,58 @@ private abbrev LC := Started (LinkedCode SourcePt)
 -- These linked calls have no overlap sites. Each supplied frame reads its own activation.
 local instance : PointReading LP := .own _
 
+/-- The fixture numbers main first, followed by the linked instances.
+The phase and the table index are checked independently of the name. -/
+private def turnMap (l : Linked) : NodeMap LP Ty where
+  node
+    | .source q => ((sourceSites l.src).site q).map fun x => (0, x.2)
+    | _ => none
+  supplied
+    | .source _ => none
+    | .enter i => l.code.definitions[i]?.map fun d =>
+      let creation := d.selected.bind fun sel => do
+        guard (sel.fn.name == "shared_new")
+        let [param] := sel.fn.boundary.params | none
+        return (sel.fn.name, param.type)
+      ⟨i+1, i, true, creation⟩
+    | .resume i => l.code.definitions[i]?.bind fun d =>
+      d.after.map fun _ => ⟨i+1, i, false, none⟩
+
+private def turnMatches (l : Linked) (pt : LP) (a : SuppliedPoint Ty) : Bool := Id.run do
+  let r := l.code.realization (sourceSites l.src) fun _ _ _ => 0
+  let i := a.instanceIndex
+  let some d := l.code.definitions[i]? | return false
+  let some sel := d.selected | return false
+  let expected : LP := if a.entry then .enter i else .resume i
+  return pt == expected && a.fn == i+1 && d.entry == .enter i &&
+    d.fn.name == s!"{sel.fn.name}#{i}" && !d.fn.host && d.fn.body.isNone &&
+    r.site pt == none && r.supplied pt == some d.fn.name &&
+    r.entry d.fn.name == some d.entry && (a.entry || d.after.isSome)
+
+private def readyTurn (l : Linked) (c : LC) (m : Machine LP) (st : Strand LP) (f : Frame LP) : Bool :=
+  frameRealizedB c actual [] (fun _ _ _ => false) (turnMap l) (fun _ => 0) (fun _ _ => []) m st f
+
+private def linkedTurns (p : SuppliedCallStates.Prog) (expected : List LP) : Bool := Id.run do
+  let some l := p.linked | return false
+  let c : LC := ⟨l.code, {}, formed_of_check (by decide +kernel)⟩
+  let start : Machine LP := Machine.start c
+  let ms := walk c p.env start 64 ⟨start, .refl _⟩
+  let frames := ms.flatMap fun u => (readyOf u.val).filterMap fun (s,f) =>
+    match f.point with
+    | .source _ => none
+    | _ => some (u.val, s, f)
+  return expected.all (fun pt => frames.any fun (_,_,f) => f.point == pt) &&
+    frames.all fun (m,s,f) =>
+      (m.strand? s).any fun st => ((turnMap l).supplied f.point).any fun a =>
+        turnMatches l f.point a &&
+        !turnMatches l f.point { a with entry := !a.entry } &&
+        !turnMatches l f.point { a with fn := 0 } &&
+        !turnMatches l f.point { a with instanceIndex := a.instanceIndex + 1 } &&
+        readyTurn l c m st f
+
+#guard linkedTurns (placing 1) [.enter 0, .enter 1]
+#guard linkedTurns (test false) [.enter 0, .resume 0, .enter 1, .resume 1]
+
 private def Conflict (c : LC) (env : Env) (r : Realization Ty LP) : Prop :=
   ∀ (vm : ViewMap) (nodes : NodeMap LP Ty) val pr bodies,
     RunsAgree vm nodes r val → ¬ RealizesRest c env actual pr bodies nodes val
