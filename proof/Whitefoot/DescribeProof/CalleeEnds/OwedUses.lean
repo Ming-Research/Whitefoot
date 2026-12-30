@@ -18,23 +18,58 @@ open ClauseRoots ClauseReads
 
 variable {σ : StateSetting} {info : CallInfo σ}
 
+/-- Existence of a selection in the continuation, before classifying
+the use of the selected parameter. A bare domain prefix alone proves
+only this fact. -/
+def Mentions (info : CallInfo σ) (x : String) : Prop :=
+  ∃ s tag, (s, tag) ∈ info.returnClauses ∧ UsedThrough x s.readUses
+
+/-- When the continuation needs no storage for this parameter, *every*
+selection of it has the exact direct-length shape at its own version.
+This covers both orders of a mixed clause without choosing a witness
+by the parameter name. -/
+theorem only_counts (laws : StateLaws σ)
+    (plain : ∀ x ty k, σ.constant x = some (ty, k) → σ.referent ty = none)
+    (shape : ReturnShape info) {x : String} (absent : ¬ info.readsThrough x)
+    {s : Stated} {tag : Option String} (hc : (s, tag) ∈ info.returnClauses)
+    {u : ReadUse} (hu : u ∈ s.readUses) (root : u.root = x) (sel : u.selection.isSome = true) :
+    info.sig.captures x = true ∧ (∀ b ∈ u.scope, b.var ≠ x) ∧
+      ∃ early, u.selection = some early ∧ u.term.directLength? = some (x, early) := by
+  have count : info.capturedCount u = true := by
+    cases h : info.capturedCount u with
+    | true => rfl
+    | false => exact False.elim (absent ⟨s, tag, hc, u, hu, root, sel, h⟩)
+  obtain ⟨direct, kind⟩ := Bool.and_eq_true_iff.mp count
+  have loc := located_uses (return_rooted laws plain shape hc) u hu
+  subst x
+  exact ⟨kind, loc.2.1, loc.direct direct⟩
+
+theorem Mentions.storage_or_range (laws : StateLaws σ)
+    (plain : ∀ x ty k, σ.constant x = some (ty, k) → σ.referent ty = none)
+    (shape : ReturnShape info) {x : String} (mentioned : Mentions info x) :
+    info.readsThrough x ∨ info.sig.captures x = true := by
+  by_cases physical : info.readsThrough x
+  · exact Or.inl physical
+  obtain ⟨_, _, hc, _, hu, root, sel⟩ := mentioned
+  exact Or.inr (only_counts laws plain shape physical hc hu root sel).1
+
 /-- What an obligation of an exit reads: which names, and through which. -/
 structure OwedReads (info : CallInfo σ) (o : Obligation) : Prop where
   roots : ∀ t ∈ o.rootReads, ∃ x, t.rootName? = some x ∧
     ((∃ i rt, exitRoute info.contract o = some (i, rt) ∧ ∃ b ∈ rt.binds, b.bound = x) ∨ ReturnName σ info x)
   through : ∀ t ∈ o.rootReads, ∀ x atEntry, t.throughParameter? = some (x, atEntry) →
-    ReturnReference σ info x ∧ info.readsThrough x
+    ReturnReference σ info x ∧ Mentions info x
   uses : ∀ u ∈ o.readUses,
     ((∃ i rt, exitRoute info.contract o = some (i, rt) ∧ ∃ b ∈ rt.binds, b.bound = u.root) ∨
       ReturnName σ info u.root) ∧
-    (u.selection.isSome = true → ReturnReference σ info u.root ∧ info.readsThrough u.root)
+    (u.selection.isSome = true → ReturnReference σ info u.root ∧ Mentions info u.root)
 
 /-- An obligation that reads as a clause does reads what the clause may. -/
 private theorem reads_as {o : Obligation} {s : Stated} (roots : o.rootReads = s.rootReads)
     (uses : o.readUses = s.readUses) {A : String → Prop} (rooted : StatedRooted A (ReturnReference σ info) s)
     (names : ∀ x, A x →
       (∃ i rt, exitRoute info.contract o = some (i, rt) ∧ ∃ b ∈ rt.binds, b.bound = x) ∨ ReturnName σ info x)
-    (used : ∀ x, ReturnReference σ info x → StatedThrough x s → info.readsThrough x) : OwedReads info o := by
+    (used : ∀ x, ReturnReference σ info x → StatedThrough x s → Mentions info x) : OwedReads info o := by
   refine ⟨fun t ht => ?_, fun t ht x atEntry through => ?_, fun u hu => ⟨?_, fun selects => ?_⟩⟩
   · obtain ⟨x, name, here⟩ := stated_named s rooted (roots ▸ ht)
     exact ⟨x, name, names x here⟩
@@ -63,7 +98,7 @@ theorem owed_reads (laws : StateLaws σ) (plain : ∀ x ty k, σ.constant x = so
   have names : ∀ x, ((∃ rt, e.route = some rt ∧ ∃ b ∈ rt.binds, b.bound = x) ∨ ReturnName σ info x) →
       (∃ i rt, exitRoute info.contract o = some (i, rt) ∧ ∃ b ∈ rt.binds, b.bound = x) ∨ ReturnName σ info x :=
     fun x h => h.imp (fun ⟨rt, route, bound⟩ => ⟨i, rt, routed rt route, bound⟩) id
-  have used : ∀ x, ReturnReference σ info x → StatedThrough x e.body → info.readsThrough x := by
+  have used : ∀ x, ReturnReference σ info x → StatedThrough x e.body → Mentions info x := by
     rintro x ⟨ty, param, _⟩ clause
     obtain ⟨u, mem, name, selects⟩ := result_used (result := info.contract.result) clause fun rt route b hb eq =>
       fresh e he rt route b hb ty (by rw [eq]; exact param)
