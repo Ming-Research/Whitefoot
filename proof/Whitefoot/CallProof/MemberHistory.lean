@@ -242,14 +242,7 @@ theorem MemberInputs.common_write (I : MemberInputs c env r J view ms p)
   obtain ⟨l, k, mv, my, tl, tk, origin, site, ne⟩ := siblings
   have bound := Nat.lt_trans less lt
   have path := run.before (Nat.le_of_lt bound)
-  obtain ⟨j, st, g, members, cells, next, L⟩ := member_launched path my tk
-  obtain ⟨j', st', g', members', cells', next', R⟩ := member_launched path mv tl
-  obtain ⟨sameTime, sameStrand, sameFrame⟩ := launched_together path R L origin site
-  subst j' st' g'
-  obtain ⟨_, _, _, _, _, _, row⟩ := L.site
-  obtain ⟨_, _, _, _, _, _, row'⟩ := R.site
-  rw [row] at row'
-  cases row'
+  obtain ⟨j, st, g, members, cells, next, R, L⟩ := common_launch path mv my tl tk origin site
   have distinct : z ≠ s := by
     intro same
     rw [same] at vz

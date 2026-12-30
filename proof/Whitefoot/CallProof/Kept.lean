@@ -638,9 +638,7 @@ theorem Given.beside (G : Given prog c r J R env e ms n) : SiblingStep prog c r 
   have top : fr.act ∈ framed sty := head_framed frames
   have mem := List.mem_of_find?_eq_some look
   obtain ⟨key, key', hv, hv', tk, tk', origin, at_, _⟩ := both
-  obtain ⟨j₁, st₁, g₁, members, cells, next, launch⟩ := member_launched G.run hv tk
-  obtain ⟨j₂, st₂, g₂, members', cells', next', launch'⟩ := member_launched G.run hv' tk'
-  obtain ⟨rfl, rfl, rfl⟩ := launched_together G.run launch launch' origin at_
+  obtain ⟨j₁, st₁, g₁, members, cells, next, launch, launch'⟩ := common_launch G.run hv hv' tk tk' origin at_
   rw [firstAct_of_ne (started_ne_root launch.begins.begins)] at all
   rw [firstAct_of_ne (started_ne_root launch'.begins.begins)] at pre
   have lt₁ := launch.begins.lt
