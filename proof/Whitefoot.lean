@@ -834,6 +834,7 @@ import Whitefoot.OwnProofs.CaptureCalls
 import Whitefoot.OwnProofs.CaptureEdges
 import Whitefoot.OwnProofs.CaptureEvents
 import Whitefoot.OwnProofs.CaptureFrames
+import Whitefoot.OwnProofs.CaptureHistory
 import Whitefoot.OwnProofs.CaptureJoins
 import Whitefoot.OwnProofs.CapturePass
 import Whitefoot.OwnProofs.CapturePrefix

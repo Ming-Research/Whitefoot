@@ -100,6 +100,39 @@ theorem Chosen.cut {k n : Nat} {vs : Nat → ActId → Valuation}
     fun i hi => chosen.edges i (Nat.lt_of_lt_of_le hi le)⟩
 
 
+theorem Chosen.install {new : ActId → Valuation} {k : Nat} {vs : Nat → ActId → Valuation}
+    (chosen : Chosen own ms ss tracks reads k vs)
+    (step : stepAt own.code own.env (ms k) (ss k) = some (ms (k+1)))
+    (localValues : ∀ act, let v := new act;
+      Account own (ms (k+1)) act (tracks (k+1) act) (reads (k+1) act) v ∧
+      Advances own (ms k) (ms (k+1)) act (vs k act) v ∧
+      (act ∈ waitingActs (ms k) → act ∈ waitingActs (ms (k+1)) → v = vs k act)) :
+    ∃ ws, Chosen own ms ss tracks reads (k+1) ws ∧ ws (k+1) = new ∧ ∀ i ≤ k, ws i = vs i := by
+  let ws := fun j => if j ≤ k then vs j else new
+  have earlier (j) (le : j ≤ k) : ws j = vs j := ite_eq_left le
+  have last : ws (k+1) = new := ite_eq_right (Nat.not_succ_le_self _)
+  refine ⟨ws, ⟨?_, ?_⟩, last, earlier⟩
+  · intro j le
+    rcases Nat.eq_or_lt_of_le le with rfl | lt
+    · rw [last]
+      exact fun act => (localValues act).1
+    · rw [earlier j (Nat.le_of_lt_succ lt)]
+      exact chosen.accounts j (Nat.le_of_lt_succ lt)
+  · intro j lt
+    rcases Nat.eq_or_lt_of_le (Nat.le_of_lt_succ lt) with eq | before
+    · subst j
+      rw [last, earlier _ (Nat.le_refl _)]
+      refine ⟨step, new, ?_, fun act => (localValues act).2.1⟩
+      funext act
+      by_cases h : act ∈ waitingActs (ms k) ∧ act ∈ waitingActs (ms (k+1))
+      · rw [nextValues_wait h.1 h.2]
+        exact (localValues act).2.2 h.1 h.2
+      · by_cases first : act ∈ waitingActs (ms k)
+        · rw [nextValues_renew (.inr (fun second => h ⟨first, second⟩))]
+        · rw [nextValues_renew (.inl first)]
+    · rw [earlier (j+1) before, earlier j (Nat.le_of_lt before)]
+      exact chosen.edges j before
+
 /-- Choose one result per activation. Every holder of the activation
 uses it, and continuous waiting keeps the entire previous assignment. -/
 theorem Chosen.extend {k : Nat} {vs : Nat → ActId → Valuation}
@@ -110,31 +143,9 @@ theorem Chosen.extend {k : Nat} {vs : Nat → ActId → Valuation}
       Advances own (ms k) (ms (k+1)) act (vs k act) v ∧
       (act ∈ waitingActs (ms k) → act ∈ waitingActs (ms (k+1)) → v = vs k act)) :
     ∃ ws, Chosen own ms ss tracks reads (k+1) ws ∧ ∀ i ≤ k, ws i = vs i := by
-  let new := fun act => (localValues act).choose
-  let ws := fun j => if j ≤ k then vs j else new
-  have earlier (j) (le : j ≤ k) : ws j = vs j := ite_eq_left le
-  have last : ws (k+1) = new := ite_eq_right (Nat.not_succ_le_self _)
-  refine ⟨ws, ⟨?_, ?_⟩, earlier⟩
-  · intro j le
-    rcases Nat.eq_or_lt_of_le le with rfl | lt
-    · rw [last]
-      exact fun act => (localValues act).choose_spec.1
-    · rw [earlier j (Nat.le_of_lt_succ lt)]
-      exact chosen.accounts j (Nat.le_of_lt_succ lt)
-  · intro j lt
-    rcases Nat.eq_or_lt_of_le (Nat.le_of_lt_succ lt) with eq | before
-    · subst j
-      rw [last, earlier _ (Nat.le_refl _)]
-      refine ⟨step, new, ?_, fun act => (localValues act).choose_spec.2.1⟩
-      funext act
-      by_cases h : act ∈ waitingActs (ms k) ∧ act ∈ waitingActs (ms (k+1))
-      · rw [nextValues_wait h.1 h.2]
-        exact (localValues act).choose_spec.2.2 h.1 h.2
-      · by_cases first : act ∈ waitingActs (ms k)
-        · rw [nextValues_renew (.inr (fun second => h ⟨first, second⟩))]
-        · rw [nextValues_renew (.inl first)]
-    · rw [earlier (j+1) before, earlier j (Nat.le_of_lt before)]
-      exact chosen.edges j before
+  obtain ⟨ws, result, _, earlier⟩ := chosen.install (new := fun act => (localValues act).choose)
+    step (fun act => (localValues act).choose_spec)
+  exact ⟨ws, result, earlier⟩
 
 /-- At turn i the row provider may use all earlier capture judgments
 under the valuation restricted to i. The induction produces a single
