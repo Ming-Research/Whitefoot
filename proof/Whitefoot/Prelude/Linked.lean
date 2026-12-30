@@ -17,17 +17,19 @@ variable {P : Type}
 
 /-- The complete set of non-returning controls of PRE-1 rows. In
 particular, a well-defined atomic test is not a supplied action. -/
-def SuppliedAction : Control P → Prop
-  | .create .. | .share .. | .close .. | .scopeExit .. | .input .. => True
+def SuppliedAction (a : ActId) : Control P → Prop
+  | .create _ _ _ dest _ | .share _ dest _ | .input dest _ => dest = resultPlace a
+  | .close handle dest _ => (∃ x, handle = Place.binding a x) ∧ dest = resultPlace a
+  | .scopeExit _ work _ => ∀ p ∈ work, ∃ x, p.1 = Place.binding a x
   | _ => False
 
-theorem SuppliedAction.own {ctl : Control P} (h : SuppliedAction ctl) : ownedByNoKind ctl := by
+theorem SuppliedAction.own {a : ActId} {ctl : Control P} (h : SuppliedAction a ctl) : ownedByNoKind ctl := by
   cases ctl <;> simp [SuppliedAction, ownedByNoKind] at h ⊢
 
 /-- How a supplied row may end: one value returned, or a control of no node
 kind that goes on only at `next`, which `cont` says exists. -/
-private def Ends (next : P) (cont : Prop) (ctl : Control P) : Prop :=
-  (SuppliedAction ctl ∧ ctl.memberEntries = [] ∧ ∀ n ∈ ctl.continuations, n = next ∧ cont) ∨
+private def Ends (next : P) (cont : Prop) (a : ActId) (ctl : Control P) : Prop :=
+  (SuppliedAction a ctl ∧ ctl.memberEntries = [] ∧ ∀ n ∈ ctl.continuations, n = next ∧ cont) ∨
     ∃ v, ctl = .ret [v]
 
 private abbrev Fine (ctl : Control P → Prop) (row : Row P) : Prop :=
@@ -39,8 +41,6 @@ local macro "row_ends" : tactic => `(tactic|
     | assumption
     | exact .outside _ (by unfold L6Stuck; decide)
     | exact .finish _ (.inr ⟨_, rfl⟩)
-    | exact .finish _ (.inl ⟨trivial, rfl, fun _ hn => ⟨List.mem_singleton.mp hn, rfl⟩⟩)
-    | exact .finish _ (.inl ⟨trivial, rfl, fun _ hn => ⟨List.mem_singleton.mp hn, trivial⟩⟩)
     | refine RowEnds.read _ _ fun _ => ?_
     | refine RowEnds.consume _ _ fun _ => ?_
     | refine RowEnds.claim _ _ _ fun _ => ?_
@@ -418,41 +418,41 @@ theorem freeEmpty_evaluated {tc : TypeCells Ty} {ty : Ty} {a : ActId} {x : Strin
 /-! ## The operations -/
 
 section operations
-variable {next : P} {cont : Prop}
+variable {next : P} {cont : Prop} {a : ActId}
 
-private theorem ret_ends (v : Owned) : Fine (Ends next cont) (ret v) := .finish _ (.inr ⟨_, rfl⟩)
+private theorem ret_ends (v : Owned) : Fine (Ends next cont a) (ret v) := .finish _ (.inr ⟨_, rfl⟩)
 
 private theorem variantResult_ends (n : String) (vs : List Owned) :
-    Fine (Ends next cont) (variantResult n vs) := by
+    Fine (Ends next cont a) (variantResult n vs) := by
   unfold variantResult
   split
   · exact ret_ends _
   · row_ends
 
-private theorem takeResult_ends (a : ActId) : Fine (Ends next cont) (takeResult a) := by
+private theorem takeResult_ends (a : ActId) : Fine (Ends next cont a) (takeResult a) := by
   unfold takeResult
   refine .consume _ _ fun _ => ?_
   split
   · exact ret_ends _
   · row_ends
 
-private theorem objectOp_ends (hc : cont) (op : ObjectOp) (h : Held) (dest : Place) :
-    Fine (Ends next cont) (op.apply h dest next) := by
-  have go : ∀ c : Control P, SuppliedAction c → c.memberEntries = [] → c.continuations = [next] →
-      Fine (Ends next cont) (.finish c) := fun c a b e =>
+private theorem objectOp_ends (hc : cont) (op : ObjectOp) (h : Held) (a : ActId) :
+    Fine (Ends next cont a) (op.apply h (resultPlace a) next) := by
+  have go : ∀ c : Control P, SuppliedAction a c → c.memberEntries = [] → c.continuations = [next] →
+      Fine (Ends next cont a) (.finish c) := fun c a b e =>
     .finish _ (.inl ⟨a, b, fun n hn => ⟨List.mem_singleton.mp (e ▸ hn), hc⟩⟩)
   unfold ObjectOp.apply
   split
-  · exact go _ trivial rfl rfl
+  · exact go _ rfl rfl rfl
   · row_ends
   · refine .read _ _ fun _ => ?_
     split
-    · exact go _ trivial rfl rfl
+    · exact go _ rfl rfl rfl
     · row_ends
   · row_ends
 
-private theorem decision_ends (h : Held) (wish : Option Owned) : Fine (Ends next cont) (decision h wish) := by
-  have done : ∀ x : Held, Fine (Ends next cont) (match x with
+private theorem decision_ends (h : Held) (wish : Option Owned) : Fine (Ends next cont a) (decision h wish) := by
+  have done : ∀ x : Held, Fine (Ends next cont a) (match x with
       | .owned v => ret (P := P) v
       | _ => .outside "invalid decision word") := by
     intro x
@@ -470,23 +470,31 @@ private theorem decision_ends (h : Held) (wish : Option Owned) : Fine (Ends next
     · row_ends
   · row_ends
 
-private theorem exit_ends (hc : cont) (ends : List String) (work : List (Place × (Owned → List ObjId))) :
-    Fine (Ends next cont) (.finish (.scopeExit ends work next)) :=
-  .finish _ (.inl ⟨trivial, rfl, fun _ hn => ⟨List.mem_singleton.mp hn, hc⟩⟩)
+private theorem exit_ends (hc : cont) (ends : List String) (work : List (Place × (Owned → List ObjId)))
+    (own : ∀ p ∈ work, ∃ x, p.1 = Place.binding a x) :
+    Fine (Ends next cont a) (.finish (.scopeExit ends work next)) :=
+  .finish _ (.inl ⟨own, rfl, fun _ hn => ⟨List.mem_singleton.mp hn, hc⟩⟩)
+
+private theorem one_exit (hc : cont) (ends : List String) (x : String) (walk : Owned → List ObjId) :
+    Fine (Ends next cont a) (.finish (.scopeExit ends [(Place.binding a x, walk)] next)) := by
+  refine exit_ends hc _ _ ?_
+  intro p hp
+  obtain rfl := List.mem_singleton.mp hp
+  exact ⟨x, rfl⟩
 
 private theorem clearMap_ends (hc : cont) (a : ActId) (m : Held) (walk : Owned → List ObjId) :
-    Fine (Ends next cont) (clearMap a m walk next) := by
+    Fine (Ends next cont a) (clearMap a m walk next) := by
   unfold clearMap
   split
   · refine .read _ _ fun _ => ?_
     split
     · split
-      · exact .write _ _ _ (.write _ _ _ (exit_ends hc _ _))
+      · exact .write _ _ _ (.write _ _ _ (one_exit hc _ resultName _))
       · row_ends
     · row_ends
   · row_ends
 
-private theorem scanResult_ends (within : Bool) (s : ScanStep) : Fine (Ends next cont) (scanResult within s) := by
+private theorem scanResult_ends (within : Bool) (s : ScanStep) : Fine (Ends next cont a) (scanResult within s) := by
   unfold scanResult
   split
   · split
@@ -495,14 +503,14 @@ private theorem scanResult_ends (within : Bool) (s : ScanStep) : Fine (Ends next
   · exact variantResult_ends _ _
 
 private theorem scan_ends (inputs : Inputs) (m c ks : Held) (limit : Option Nat) (e : Held) :
-    Fine (Ends next cont) (scan inputs m c ks limit e) := by
+    Fine (Ends next cont a) (scan inputs m c ks limit e) := by
   unfold scan
   split
   · exact natArg_ends _ _ fun _ => mapScan_ends _ _ _ _ _ _ _ (scanResult_ends _)
   · row_ends
 
 private theorem withReport_ends (inputs : Inputs) (name : String) (args : List Held) (r : Held) :
-    Fine (Ends next cont) (withReport inputs name args r) := by
+    Fine (Ends next cont a) (withReport inputs name args r) := by
   unfold withReport
   split
   · exact natArg_ends _ _ fun _ => natArg_ends _ _ fun _ => ret_ends _
@@ -514,17 +522,20 @@ private theorem withReport_ends (inputs : Inputs) (name : String) (args : List H
   · exact natArg_ends _ _ fun _ => scan_ends _ _ _ _ _ _
   · row_ends
 
-private theorem constructed_ends (v : Option Owned) : Fine (Ends next cont) (constructed v) := by
+private theorem constructed_ends (v : Option Owned) : Fine (Ends next cont a) (constructed v) := by
   unfold constructed
   row_ends
 
 private theorem clearExit_ends (hc : cont) (a : ActId) (walk : Owned → List ObjId) (vs : List Owned) :
-    Fine (Ends next cont) (clearExit a walk vs next) := by
+    Fine (Ends next cont a) (clearExit a walk vs next) := by
   unfold clearExit
-  exact foldr_ends (fun _ _ h => .write _ _ _ h) (exit_ends hc _ _) _
+  refine foldr_ends (fun _ _ h => .write _ _ _ h) (exit_ends hc _ _ ?_) _
+  intro p hp
+  obtain ⟨x, _, rfl⟩ := List.mem_map.mp hp
+  exact ⟨x.1, rfl⟩
 
 private theorem window_ends (tc : TypeCells Ty) (row : WindowRow) (tys : List Ty) (a : ActId) (args : List Held)
-    (hc : (row.op == .clear) = true → cont) : Fine (Ends next cont) (window tc row tys a args next) := by
+    (hc : (row.op == .clear) = true → cont) : Fine (Ends next cont a) (window tc row tys a args next) := by
   unfold window
   refine operands_ends _ _ fun vs ws => ?_
   split
@@ -538,18 +549,18 @@ private theorem window_ends (tc : TypeCells Ty) (row : WindowRow) (tys : List Ty
     · exact ret_ends _
 
 private theorem freeEmpty_ends (hc : cont) (tc : TypeCells Ty) (t : Ty) (a : ActId) (x : String) :
-    Fine (Ends next cont) (freeEmpty tc t a x next) := by
+    Fine (Ends next cont a) (freeEmpty tc t a x next) := by
   unfold freeEmpty
   refine .read _ _ fun _ => ?_
   split
   · split
-    · exact exit_ends hc _ _
+    · exact one_exit hc _ x _
     · row_ends
   · row_ends
 
 private theorem construction_ends {tc : TypeCells Ty} {name : String} {ts : List Ty} {cs : List CArg}
     {result : Ty} {build : List Held → Row P} (h : construction tc name ts cs result = some build)
-    (args : List Held) : Fine (Ends next cont) (build args) := by
+    (args : List Held) : Fine (Ends next cont a) (build args) := by
   unfold construction at h
   split at h
   · cases Option.some.inj h
@@ -598,8 +609,8 @@ private structure Stays (d : Definition P) (fn : Fn Ty RelClause) (entry next : 
   same : d.fn = fn
   at_ : d.entry = entry
   results : fn.boundary.results.length = 1
-  first : ∀ a, Fine (Ends next (d.after.isSome = true)) (d.first a)
-  after : ∀ row, d.after = some row → ∀ a, Fine (Ends next False) (row a)
+  first : ∀ a, Fine (Ends next (d.after.isSome = true) a) (d.first a)
+  after : ∀ row, d.after = some row → ∀ a, Fine (Ends next False a) (row a)
 
 private theorem object_stays {tc : TypeCells Ty} {fn : Fn Ty RelClause} (one : fn.boundary.results.length = 1)
     (p : BoundaryParam Ty) (op : ObjectOp) (entry next : P) : Stays (objectDefinition tc fn p op entry next) fn entry next := by
@@ -610,23 +621,23 @@ private theorem object_stays {tc : TypeCells Ty} {fn : Fn Ty RelClause} (one : f
     exact takeResult_ends a
 
 private theorem once_stays {tc : TypeCells Ty} {fn : Fn Ty RelClause} (one : fn.boundary.results.length = 1)
-    {row : List Held → Row P} (entry next : P) (h : ∀ hs, Fine (Ends next False) (row hs)) :
+    {row : List Held → Row P} (entry next : P) (h : ∀ (a : ActId) hs, Fine (Ends next False a) (row hs)) :
     Stays { fn, entry, first := fun a => takeArgs tc a fn.boundary.params row } fn entry next :=
   ⟨rfl, rfl, one, fun a => takeArgs_ends _ _ _ _ fun hs => RowEnds.weaken (by
       rintro c (⟨x, y, z⟩ | r)
       · exact .inl ⟨x, y, fun n hn => (z n hn).2.elim⟩
-      · exact .inr r) (h hs), fun _ h => nomatch h⟩
+      · exact .inr r) (h a hs), fun _ h => nomatch h⟩
 
 private theorem two_stays {fn : Fn Ty RelClause} (one : fn.boundary.results.length = 1)
-    {first after : ActId → Row P} (entry next : P) (h : ∀ a, Fine (Ends next True) (first a))
-    (k : ∀ a, Fine (Ends next False) (after a)) :
+    {first after : ActId → Row P} (entry next : P) (h : ∀ a, Fine (Ends next True a) (first a))
+    (k : ∀ a, Fine (Ends next False a) (after a)) :
     Stays { fn, entry, first, after := some after } fn entry next :=
   ⟨rfl, rfl, one, fun a => RowEnds.weaken (by
       rintro c (⟨x, y, z⟩ | r)
       · exact .inl ⟨x, y, fun n hn => ⟨(z n hn).1, rfl⟩⟩
       · exact .inr r) (h a), fun _ h => by cases h; exact k⟩
 
-private theorem leave_ends {next : P} (_ : ActId) : Fine (Ends next False) (ret .unit) := ret_ends _
+private theorem leave_ends {next : P} (a : ActId) : Fine (Ends next False a) (ret .unit) := ret_ends _
 
 private theorem object_supply {tc : TypeCells Ty} {fn : Fn Ty RelClause} {p : BoundaryParam Ty} {entry next : P}
     {d : Definition P} (one : fn.boundary.results.length = 1)
@@ -639,10 +650,10 @@ private theorem object_supply {tc : TypeCells Ty} {fn : Fn Ty RelClause} {p : Bo
   split at h
   · obtain rfl := Option.some.inj h
     exact two_stays one _ _ (fun _ => .write _ _ _
-      (.finish _ (.inl ⟨trivial, rfl, fun _ hn => ⟨List.mem_singleton.mp hn, trivial⟩⟩))) takeResult_ends
+      (.finish _ (.inl ⟨⟨⟨_, rfl⟩, rfl⟩, rfl, fun _ hn => ⟨List.mem_singleton.mp hn, trivial⟩⟩))) takeResult_ends
   split at h
   · obtain rfl := Option.some.inj h
-    exact two_stays one _ _ (fun _ => exit_ends trivial _ _) leave_ends
+    exact two_stays one _ _ (fun _ => one_exit trivial _ p.name _) leave_ends
   split at h
   · obtain rfl := Option.some.inj h
     exact two_stays one _ _ (fun _ => .read _ _ fun _ => clearMap_ends trivial _ _ _) leave_ends
@@ -672,14 +683,14 @@ private theorem window_supply {tc : TypeCells Ty} {fn : Fn Ty RelClause} {types 
 private theorem named_supply {tc : TypeCells Ty} {inputs : Inputs} {fn : Fn Ty RelClause} {entry next : P}
     {d : Definition P} (one : fn.boundary.results.length = 1)
     (h : supplyNamed tc inputs fn entry next = some d) : Stays d fn entry next := by
-  have control : ∀ c : Control P, SuppliedAction c → c.memberEntries = [] → c.continuations = [next] →
-      Fine (Ends next True) (.finish c) := fun c a b e =>
+  have control : ∀ (a : ActId) (c : Control P), SuppliedAction a c → c.memberEntries = [] → c.continuations = [next] →
+      Fine (Ends next True a) (.finish c) := fun _ c a b e =>
     .finish _ (.inl ⟨a, b, fun n hn => ⟨List.mem_singleton.mp (e ▸ hn), trivial⟩⟩)
   have claimed : ∀ v : Option Owned, Stays (once tc fn entry fun
       | [h] => decision h v
       | _ => .outside "decision argument count") fn entry next := by
     intro v
-    refine once_stays one _ _ fun hs => ?_
+    refine once_stays one _ _ fun _ hs => ?_
     split
     · exact decision_ends _ _
     · row_ends
@@ -688,17 +699,17 @@ private theorem named_supply {tc : TypeCells Ty} {inputs : Inputs} {fn : Fn Ty R
         first := fun a => Row.finish (.input (resultPlace a) next)
         after := some fun a => Row.consume (resultPlace a) fun report =>
           takeArgs tc a fn.boundary.params fun args => withReport inputs fn.name args report } fn entry next :=
-    two_stays one _ _ (fun _ => control _ trivial rfl rfl)
+    two_stays one _ _ (fun _ => control _ _ rfl rfl rfl)
       fun _ => .consume _ _ fun _ => takeArgs_ends _ _ _ _ fun _ => withReport_ends _ _ _ _
   unfold supplyNamed at h
   split at h
   · obtain rfl := Option.some.inj h
-    refine once_stays one _ _ fun hs => ?_
+    refine once_stays one _ _ fun _ hs => ?_
     split
     · exact .read _ _ fun _ => .read _ _ fun _ => .write _ _ _ (.write _ _ _ (ret_ends _))
     · row_ends
   · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp h
-    exact two_stays one _ _ (fun _ => control _ trivial rfl rfl) takeResult_ends
+    exact two_stays one _ _ (fun _ => control _ _ rfl rfl rfl) takeResult_ends
   · obtain rfl := Option.some.inj h
     exact claimed none
   · obtain ⟨v, _, rfl⟩ := Option.map_eq_some_iff.mp h
@@ -706,22 +717,22 @@ private theorem named_supply {tc : TypeCells Ty} {inputs : Inputs} {fn : Fn Ty R
   · obtain ⟨v, _, rfl⟩ := Option.map_eq_some_iff.mp h
     exact claimed (some v)
   · obtain rfl := Option.some.inj h
-    refine once_stays one _ _ fun hs => ?_
+    refine once_stays one _ _ fun _ hs => ?_
     split
     · exact natArg_ends _ _ fun _ => ret_ends _
     · row_ends
   · obtain rfl := Option.some.inj h
-    refine once_stays one _ _ fun hs => ?_
+    refine once_stays one _ _ fun _ hs => ?_
     split
     · exact mapCount_ends _ _ fun _ => ret_ends _
     · row_ends
   · obtain rfl := Option.some.inj h
-    refine once_stays one _ _ fun hs => ?_
+    refine once_stays one _ _ fun _ hs => ?_
     split
     · exact keySetInsert_ends _ _ _ _ fun _ => ret_ends _
     · row_ends
   · obtain rfl := Option.some.inj h
-    refine once_stays one _ _ fun hs => ?_
+    refine once_stays one _ _ fun _ hs => ?_
     split
     · exact natArg_ends _ _ fun _ => keySetReadKey_ends _ _ _ _ fun _ => ret_ends _
     · row_ends
@@ -752,7 +763,7 @@ private theorem supply_stays {tc : TypeCells Ty} {inputs : Inputs} {fn : Fn Ty R
       split at h
       · rename_i built
         obtain rfl := Option.some.inj h
-        exact once_stays one _ _ (construction_ends built)
+        exact once_stays one _ _ (fun _ => construction_ends built)
       · exact named_supply one h
   · cases h
 
@@ -970,7 +981,7 @@ theorem suppliedRow_action {inv : Inventory} {inputs : Inputs} {apps : List Appl
     (found : suppliedRow? defs q = some (name, row))
     {a : ActId} {reach : StrandReach} {store out : Store} {acc events : List RowEvent} {ctl : Control SourcePt}
     (ran : execRow reach (row a) store acc = .ok out events ctl) :
-    SuppliedAction ctl ∨ ∃ v, ctl = .ret [v] := by
+    SuppliedAction a ctl ∨ ∃ v, ctl = .ret [v] := by
   obtain ⟨_, _, _, _, _, _, built, _, _, _, _, phase⟩ := sourceDefinition_at linked found
   rcases phase with ⟨_, rfl⟩ | ⟨_, after⟩
   · rcases RowEnds.exec ((supply_stays built).first a) ran with ⟨action, _⟩ | ret
@@ -990,7 +1001,7 @@ theorem sourceRow_confined {inv : Inventory} {inputs : Inputs} {apps : List Appl
       ∃ rs : List Owned, ctl = .ret rs ∧ rs.length = 1)
       (fun why => ¬ L6Stuck why) (row a) := by
   obtain ⟨i, app, sel, orig, _, _, built, hd, rfl, _, _, phase⟩ := sourceDefinition_at linked found
-  have ends : Fine (Ends (resumePt i) (orig.after.isSome = true)) (row a) := by
+  have ends : Fine (Ends (resumePt i) (orig.after.isSome = true) a) (row a) := by
     rcases phase with ⟨_, rfl⟩ | ⟨_, after⟩
     · exact (supply_stays built).first a
     · refine RowEnds.weaken ?_ ((supply_stays built).after row after a)
@@ -1166,7 +1177,7 @@ theorem linkedEntriesConfined : LinkedEntriesConfined := by
     exact (stays i d (by rw [List.getElem?_eq_getElem hi, at_])).results
   have close : ∀ (i : Nat) (d : Definition (CallPoint P)) (cont : Prop) (row : Row (CallPoint P)),
       code.definitions[i]? = some d → d.fn.name = name → (cont → d.after.isSome = true) →
-      Fine (Ends (.resume i) cont) row →
+      Fine (Ends (.resume i) cont act) row →
       RowEnds (fun ctl =>
         (ownedByNoKind ctl ∧ ctl.memberEntries = [] ∧
           ∀ n ∈ ctl.continuations, (code.realization src val).supplied n = some name) ∨
