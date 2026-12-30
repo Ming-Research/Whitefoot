@@ -113,14 +113,4 @@ theorem chapter_window_shapes {I : ChapterInput} {row : WindowRow} {op : String}
   cases Option.some.inj (read.symm.trans ha)
   exact fits
 
-/-- The shape obligation at both comparison sites, for the caller's
-ordered arguments and store. -/
-theorem chapter_store_shapes (I : ChapterInput) {row : WindowRow} {op : String}
-    (found : windowRows.find? (·.op.spelling == op) = some row)
-    (s : Store) (params : List (RootEntry I.chapterSetting.toRelSetting))
-    (ws : List Owned) (r : Owned) (ran : storeGives I.chapterSetting op s params = some (ws, r)) :
-    ∀ w ∈ ws, w.shape.isSome = true := by
-  obtain ⟨os, _, answer⟩ := Option.bind_eq_some_iff.mp ran
-  exact chapter_window_shapes (I := I) (os := os) found answer
-
 end Kernel.DescribeProof.Returns

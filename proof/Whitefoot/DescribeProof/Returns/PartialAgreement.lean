@@ -4,6 +4,7 @@ import Whitefoot.DescribeProof.Returns.PairedOperands
 import Whitefoot.DescribeProof.Returns.WindowComparison
 import Whitefoot.DescribeProof.Returns.PartialObservations
 import Whitefoot.DescribeProof.Returns.WindowDeclaration
+import Whitefoot.DescribeProof.Returns.WindowShapes
 import Whitefoot.DescribeProof.Returns.WindowWrites
 
 /-! # Comparing table calls that may retain different hidden elements -/
@@ -14,9 +15,11 @@ open WindowRecords
 
 /-- The evaluator compares two ordered vectors independently of the
 caller's state. The index in the output counts only references. -/
-def WindowComparisonLaw (σ : StateSetting)
-    (related : WinOp → List (σ.Ty × Owned) → List (σ.Ty × Owned) → Prop) : Prop :=
-  ∀ op row, windowRows.find? (·.op.spelling == op) = some row →
+structure WindowComparisonLaw (σ : StateSetting)
+    (related : WinOp → List (σ.Ty × Owned) → List (σ.Ty × Owned) → Prop) : Prop where
+  shapes : ∀ op row, windowRows.find? (·.op.spelling == op) = some row →
+    ∀ xs ws x, σ.rowStored op xs = some (ws, x) → ∀ w ∈ ws, w.shape.isSome = true
+  compare : ∀ op row, windowRows.find? (·.op.spelling == op) = some row →
     ∀ xs ys ws us x y, σ.rowStored op xs = some (ws, x) → σ.rowStored op ys = some (us, y) →
     xs.map Prod.fst = ys.map Prod.fst → related row.op xs ys → x = y ∧ ws.length = (windowRefs row.op).length ∧
       us.length = (windowRefs row.op).length ∧ ComparedOutputs row.op (xs.map Prod.snd) ws us
@@ -27,8 +30,11 @@ def ChapterOperands (I : ChapterInput) (op : WinOp) (xs ys : List (MT × Owned))
 
 theorem chapter_comparison (I : ChapterInput) :
     WindowComparisonLaw I.chapterSetting (ChapterOperands I) := by
-  intro op row found xs ys ws us x y left right types inputs
-  exact stored_comparison (I := I) found left right types inputs
+  constructor
+  · intro op row found xs ws x ran
+    exact chapter_window_shapes (I := I) (os := xs) found ran
+  · intro op row found xs ys ws us x y left right types inputs
+    exact stored_comparison (I := I) found left right types inputs
 
 variable {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : SValuation}
   {a a' : ArrivalAt σ} {params : List (RootEntry σ.toRelSetting)} {op : String}
@@ -74,8 +80,6 @@ theorem retained_agreement (law : WindowComparisonLaw σ related)
     (inputs : σ.changesLess info.callee = false → ∀ xs ys,
       PairedOperands σ st v a.store (tableCall st info op).operands params xs ys →
       related row.op xs ys)
-    (shapes : ∀ us y, storeGives σ op a.store params = some (us, y) →
-      ∀ w ∈ us, w.shape.isSome = true)
     (retained : σ.changesLess info.callee = false → ∀ k t, (k, t) ∈ (tableCall st info op).windows → ∀ p q,
       t.place v (evalAll σ v st) = some (p, q) →
       ∀ xs, (tableCall st info op).operands.mapM
@@ -88,6 +92,11 @@ theorem retained_agreement (law : WindowComparisonLaw σ related)
     (result : RootEntry σ.toRelSetting)
     (ran : rowExecuted σ info.callee params result a.store a'.store = true) :
     rowAgrees σ st info v a a' params = true := by
+  have shapes : ∀ ws x, storeGives σ op a.store params = some (ws, x) →
+      ∀ w ∈ ws, w.shape.isSome = true := by
+    intro ws x store
+    obtain ⟨xs, _, answer⟩ := Option.bind_eq_some_iff.mp store
+    exact law.shapes op row found xs ws x answer
   have complete := (stores.complete op).trans executed
   obtain ⟨well, formed, args, initial, one⟩ := call
   have rooted := CallWriteApart.formed_roots formed
@@ -124,7 +133,8 @@ theorem retained_agreement (law : WindowComparisonLaw σ related)
   obtain ⟨xs, left, ver⟩ := Option.bind_eq_some_iff.mp gave
   obtain ⟨ys, right, machine⟩ := Option.bind_eq_some_iff.mp store
   have pair := ordered.paired left right
-  obtain ⟨eq, count, _, outputs⟩ := law op row found xs ys ws us x y ver machine pair.types (inputs exactRecord xs ys pair)
+  obtain ⟨eq, count, _, outputs⟩ :=
+    law.compare op row found xs ys ws us x y ver machine pair.types (inputs exactRecord xs ys pair)
   rw [store, Option.any_some, Bool.and_eq_true]
   refine ⟨decide_eq_true eq, List.all_eq_true.mpr ?_⟩
   rintro ⟨k, t⟩ mem
