@@ -287,3 +287,61 @@ theorem assign {h : Held} {old : Option TargetValue}
 
 end Keeps
 end Kernel.ReferenceRoots
+
+namespace Kernel.ReferenceRoots
+
+/-- Exchange can install a reference in either operand before the
+continuation runs. All other expression forms only evaluate operands. -/
+def noExchange (prm : RowParams) (src : Source) (e : Tree) : Bool :=
+  match e.kids with
+  | [.node "call" ck] =>
+    match resolveCall prm src (.node "call" ck) with
+    | .exchange => false
+    | _ => true
+  | _ => true
+
+def checkedValue (code : SiteCode) (roots : List String) (prm : RowParams)
+    (src : Source) (scope : List (String × String)) (dest : String) (e : Tree) : Bool :=
+  if outsideOutputs code dest then noExchange prm src e
+  else (borrowedRoot prm src scope e).any roots.contains
+
+namespace Keeps
+
+variable {code : SiteCode} {inside : Option MemberAt} {a : ActId} {roots : List String}
+  {prm : RowParams} {src : Source} {scope : List (String × String)} {fuel : Nat}
+  {k : Held → Row SourcePt} {e : Tree} {dest : String} {pt : SourcePt}
+
+theorem expression (ok : noExchange prm src e = true)
+    (rest : ∀ h, Keeps code inside a (k h)) :
+    Keeps code inside a (withExpr prm src a scope fuel e k) := by
+  have forbidden : ∀ ck, e.kids = [.node "call" ck] →
+      resolveCall prm src (.node "call" ck) = .exchange → False := by
+    intro ck shape op
+    simp [noExchange, shape, op] at ok
+  simp only [withExpr, fromResult]
+  repeat' first
+    | exact outside _
+    | exact rest _
+    | exact atom rest
+    | (apply atoms; intro)
+    | (exfalso; apply forbidden <;> assumption)
+    | split
+
+theorem value (homes : Homes roots a pt)
+    (ok : checkedValue code roots prm src scope dest e = true)
+    (rest : ∀ h, (Output code dest → External (match pt.inside with
+      | none => h
+      | some v => v.held a h)) → Keeps code pt.inside a (k h)) :
+    Keeps code pt.inside a (withExpr prm src a scope fuel e k) := by
+  unfold checkedValue at ok
+  split at ok
+  · rename_i absent
+    exact expression ok fun h => rest h fun out => (outsideOutputs.absent absent out).elim
+  · obtain ⟨r, resolved, mem⟩ := (Option.any_eq_true _ _).mp ok
+    exact borrow resolved fun path => rest _ fun _ => homes.borrow (by simpa using mem) path
+
+#print axioms expression
+#print axioms value
+
+end Keeps
+end Kernel.ReferenceRoots
