@@ -1,4 +1,4 @@
-import Whitefoot.CallProof.WriteSources
+import Whitefoot.CallProof.MemberWriteTypes
 import Fixtures.SourceHandles
 
 /-! # External writes of parallel members [PAR-1, PAR-4] -/
