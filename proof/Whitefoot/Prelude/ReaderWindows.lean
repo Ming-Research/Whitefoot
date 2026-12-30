@@ -1,6 +1,8 @@
 import Whitefoot.Prelude.InstanceApplications
 import Whitefoot.Prelude.LinkedWindows
 import Whitefoot.DescribeStatements.Began
+import Whitefoot.DescribeProof.TargetInstallation
+import Whitefoot.Prelude.StoredOperands
 
 /-! # Window edits of the instance selected at a reader call -/
 
@@ -50,5 +52,65 @@ theorem execution_window {R : Reader} {src : SourceProgram} {inv : Inventory} {i
   rw [atEntry, point] at result
   exact ⟨apps, i, read, linked, index, keyAt, point, targetEq,
     LinkedSites.window_entry (c := c) linked index chosen lookup kept result⟩
+
+private theorem zipped_values {ps : List (BoundaryParam Ty)} {hs : List Held}
+    {read : String → Option Held} (count : hs.length = ps.length)
+    (present : ∀ x h, (x, h) ∈ (ps.map (·.name)).zip hs → read x = some h) :
+    ps.map (fun p => read p.name) = hs.map some := by
+  induction ps generalizing hs with
+  | nil =>
+    cases hs with
+    | nil => rfl
+    | cons => cases count
+  | cons p ps ih =>
+    cases hs with
+    | nil => cases count
+    | cons h hs =>
+      simp only [List.map_cons, List.zip_cons_cons] at present
+      rw [List.map_cons, List.map_cons, present p.name h (List.mem_cons_self ..)]
+      exact congrArg (List.cons (some h)) (ih (Nat.succ.inj count)
+        fun x v mem => present x v (List.mem_cons_of_mem _ mem))
+
+/-- Connect the vector from TargetInstallation.call or start to the
+ArgumentSteps of execution_window. The intervening store need agree
+only on the actual parameter bindings, including any redirection.
+The entry copies alone would not identify the values read by the row. -/
+theorem window_arguments {tc : TypeCells Ty} {app : Application} {sel : Specialization}
+    {i : Nat} {target : CallTarget} {sent hs : List Held} {act : ActId}
+    {before installed s u : Store} {r : StrandReach} {es : List RowEvent}
+    (selected : target = suppliedTarget tc app i { sel.fn with name := app.id })
+    (count : sent.length = target.params.length)
+    (bound : installed = bindArgs before act (TargetInstallation.bindings target sent))
+    (distinct : ((TargetInstallation.bindings target sent).map Prod.fst).Nodup)
+    (retained : ∀ p ∈ sel.fn.boundary.params,
+      s.get? ((Place.binding act p.name).redirectBy r.redirect) =
+        installed.get? (Place.binding act p.name))
+    (apart : placesApart (sel.fn.boundary.params.map fun p =>
+      (Place.binding act p.name).redirectBy r.redirect) = true)
+    (taken : ArgumentSteps tc act r s sel.fn.boundary.params hs es u) :
+    hs = sent := by
+  have names : target.params.map Prod.fst = sel.fn.boundary.params.map (·.name) := by
+    rw [selected]
+    simp only [suppliedTarget, boundaryTarget, List.map_map, Function.comp_def]
+  have len : sent.length = sel.fn.boundary.params.length := by
+    have eq := congrArg List.length names
+    simp only [List.length_map] at eq
+    exact count.trans eq
+  have read := ChapterInput.argument_reads taken apart
+  apply (List.map_inj_right (f := some) (fun _ _ => Option.some.inj)).mp
+  rw [← read.1]
+  have agree : (sel.fn.boundary.params.map fun p =>
+      s.get? ((Place.binding act p.name).redirectBy r.redirect)) =
+      (sel.fn.boundary.params.map fun p => installed.get? (Place.binding act p.name)) :=
+    List.map_inj_left.mpr retained
+  rw [agree]
+  apply zipped_values (read := fun x => installed.get? (Place.binding act x)) len
+  intro x h mem
+  rw [bound]
+  change (bindArgs before act (TargetInstallation.bindings target sent)).root? (.binding act x) = _
+  apply bindArgs_root distinct
+  unfold TargetInstallation.bindings boundArgs
+  rw [names]
+  exact List.mem_append_left _ mem
 
 end Kernel.Reader
