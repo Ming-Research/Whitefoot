@@ -323,7 +323,6 @@ structure PlacesPremises : Prop where
   held : RunsHeld R src m prior s f fn rd q written
   runs : RunsNamed R src m prior s f fn rd q written
   valid : LengthsValid R src m prior s f
-  counted : LengthsCounted R src m prior s f
   entries : EntriesCounted R src m prior s f
   there : MeasuredRootsHeld R src m prior s f fn rd q written
 

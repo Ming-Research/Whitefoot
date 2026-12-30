@@ -136,7 +136,7 @@ theorem measure_facts (given : OperandPremises env start received m prior s f K 
     intro recorded name ref later st c out row v holds covers rb es ks content
     obtain ⟨_, _, prem⟩ := given.premises
     refine ⟨P.valid row v holds covers rb es ks content, prem.laws.count_words.whole _ ?_, fun p base u got => ?_⟩
-    · have few : es.length < 2 ^ 64 := P.counted row v holds covers rb es ks content
+    · have few : es.length < 2 ^ 64 := given.lengths row v holds covers rb es ks content
       have within : (0 : Int) ≤ (es.length : Int) ∧ (es.length : Int) < (2 : Int) ^ 64 := by omega
       simp only [inRange, Bool.false_eq_true, ite_false, decide_eq_true_eq]
       exact within

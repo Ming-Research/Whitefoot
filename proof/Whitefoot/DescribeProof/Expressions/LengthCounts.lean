@@ -23,10 +23,6 @@ open FormsProof StateProof StateProof.Growing StateProof.Extend StateProof.Value
 variable {σ : StateSetting} {st : State σ} {a b : ArrivalAt σ}
   {prior out : SValuation → Prop} {name ref root : String} {w : SValuation}
 
-/-- The count at a cut is about the actual store at that cut. -/
-def StoreCounts (s : Store) : Prop :=
-  ∀ p h, s.get? p = some h → h.counted
-
 /-- A whole binding's read has the count of its source version.
 This applies to aliases too, without assuming a subsequent use. -/
 theorem read_counted (laws : StateLaws σ) (well : st.WellFormed = true)
