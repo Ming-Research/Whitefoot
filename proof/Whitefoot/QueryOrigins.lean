@@ -71,36 +71,56 @@ theorem atStep {w old : Valuation} {l : Nat} {g : String} {root : SRoot}
     simp only [List.cons_append, Joins.HeaderAgree] at agreement
     simpa [List.append_assoc] using ih (tags ++ [t.tag]) agreement.2
 
-/-- The same incoming index in the two descriptions. The prefix may stop
-before an unknown tail. The named index is paired by the header's zip. -/
-structure Published (T : Type) (st : State σ) (u : SValuation) (heads : Nat → Option String)
-    (val : Valuation) (l : Nat) (g : String) (root : SRoot) (path : List StepTag) (e : Nat) where
+/-- One prefix supplies all visits used at this frame. A visit fixes
+the entering and published states and the delivered path for each holder. -/
+structure VisitAt (σ : StateSetting) (T : Type) where
   input : State σ
   prior : SValuation
   summary : State σ
   visit : SValuation
+  arrival : ArrivalAt σ
+  cover : CoversUnder σ summary arrival visit
+  old : Valuation
+  delivered : String → RPlace T
+  own : σ.Ty → Option T
+  types : Root → Option T
+
+/-- The same incoming index in the two descriptions. The prefix may stop
+before an unknown tail. The named index is paired by the header's zip. -/
+structure Published (tc : TypeCells T) (cut : VisitAt σ T) (st : State σ) (u : SValuation) (heads : Nat → Option String)
+    (val : Valuation) (l : Nat) (g : String) (root : SRoot) (path : List StepTag) (e : Nat) where
   incoming : RefTarget
   target : RefTarget
-  selected : target.selected visit (evalAll σ visit summary) = true
-  recorded : HeaderPaths.Recorded input summary prior visit incoming target
-  old : Valuation
+  head : String
+  loopName : heads l = some head
+  chosen : incomingTargets cut.input cut.prior g = [incoming]
+  selected : ((cut.summary.targetsOf cut.summary.nodes.length (headSummary head g)).filter
+    (RefTarget.selected cut.visit (evalAll σ cut.visit cut.summary))) = [target]
+  recorded : HeaderPaths.Recorded cut.input cut.summary cut.prior cut.visit incoming target
   pre : List (StepR T)
   step : StepR T
   tail : List (StepR T)
   atPath : path = pre.map StepR.tag ++ [step.tag]
   operand : Sym
   atEnd : Joins.symAt step e = some operand
-  converted : Joins.HeaderAgree val old l g root [] (pre ++ step :: tail)
+  delivered : cut.delivered g = ⟨root, pre ++ step :: tail⟩
+  desc : HeaderLoc
+  describes : desc.describes incoming = true
+  sameRoot : desc.root = incoming.root
+  location : Loc T
+  matched : HeaderPaths.Matches tc cut.own cut.summary l g desc location
+  known : ∃ suffix, location.known = (RPlace.atHeader l g ⟨root, pre ++ step :: suffix⟩)
+  converted : Joins.HeaderAgree val cut.old l g root [] (pre ++ step :: tail)
   source : String
   published : String
   pair : (published, source) ∈ target.path.subscripts.zip incoming.path.subscripts
-  names : identityIn heads summary (.header l g root path e) = some published
-  read : contentIndex (evalAll σ prior input) source = some (old operand : Int)
-  retained : identityIn heads st (.header l g root path e) = identityIn heads summary (.header l g root path e)
-  kept : contentIn (evalAll σ u st) published = contentIn (evalAll σ visit summary) published
+  names : identityIn heads cut.summary (.header l g root path e) = some published
+  read : contentIndex (evalAll σ cut.prior cut.input) source = some (cut.old operand : Int)
+  retained : identityIn heads st (.header l g root path e) = identityIn heads cut.summary (.header l g root path e)
+  kept : contentIn (evalAll σ u st) published = contentIn (evalAll σ cut.visit cut.summary) published
 
-theorem published {l g root path e x}
-    (r : Published T st u heads val l g root path e)
+theorem published {tc : TypeCells T} {cut : VisitAt σ T} {l g root path e x}
+    (r : Published tc cut st u heads val l g root path e)
     (name : identityIn heads st (.header l g root path e) = some x) :
     contentIndex (evalAll σ u st) x = some (val (.header l g root path e) : Int) := by
   obtain ⟨z, before, _, after⟩ := r.recorded _ _ r.pair
@@ -109,7 +129,7 @@ theorem published {l g root path e x}
   have turn := atStep r.pre r.step r.tail [] r.converted r.atEnd
   rw [r.retained, r.names] at name
   cases name
-  have eq : val (.header l g root path e) = r.old r.operand := by
+  have eq : val (.header l g root path e) = cut.old r.operand := by
     exact (congrArg (fun tags => val (.header l g root tags e)) r.atPath).trans turn
   simp [contentIndex, contentValue, r.kept, after, read, eq]
 
@@ -185,24 +205,25 @@ theorem extent {ref x base es ks} (wf : st.WellFormed = true)
 
 /-- A range read through the path delivered by this holder. The original
 symbols survive even when no element of the range is selected. -/
-structure Saved (tc : TypeCells T) (st : State σ) (a : ArrivalAt σ) (u : SValuation)
+structure Saved (tc : TypeCells T) (cut : VisitAt σ T) (st : State σ) (a : ArrivalAt σ) (u : SValuation)
     (act : ActId) (val : Valuation) (l : Nat) (g head : String) (p : RPlace T) where
-  old : Valuation
   incoming : RPlace T
+  delivered : cut.delivered g = incoming
+  typed : (Loc.path incoming).knownTyped tc cut.old a.store cut.types act = true
   path : p = incoming.atHeader l g
-  converted : Joins.HeaderAgree val old l g incoming.root [] incoming.steps
+  converted : Joins.HeaderAgree val cut.old l g incoming.root [] incoming.steps
   unkeyed : ∀ i ∈ p.steps.flatMap StepR.syms, i.keyed = false
   base : RunBase
   elements : List Place
   selectors : List Place
-  selected : concretize tc old a.store act incoming = some (.elems base elements)
-  placement : a.place g = some (Place.binding act g)
-  held : a.store.get? (Place.binding act g) = some (.range base elements selectors)
-  retained : contentIn (evalAll σ u st) (headSummary head g) = a.store.get? (Place.binding act g)
+  selected : concretize tc cut.old a.store act incoming = some (.elems base elements)
+  placement : cut.arrival.place g = some (Place.binding act g)
+  held : cut.arrival.store.get? (Place.binding act g) = some (.range base elements selectors)
+  retained : contentIn (evalAll σ u st) (headSummary head g) = cut.arrival.store.get? (Place.binding act g)
   facts : ExtentFacts st u (headSummary head g) elements.length
 
-theorem count {l g head p x} (wf : st.WellFormed = true)
-    (r : Saved tc st a u act val l g head p) (keys : KeyVals val v)
+theorem count {cut : VisitAt σ T} {l g head p x} (wf : st.WellFormed = true)
+    (r : Saved tc cut st a u act val l g head p) (keys : KeyVals val v)
     (lookup : st.extentOf (headSummary head g) = some x) :
     ∃ z, contentIndex (evalAll σ u st) x = some z ∧ 0 ≤ z ∧ lenOf tc v a.store act p = some z.toNat := by
   refine ⟨_, extent wf (r.retained.trans r.held) r.facts lookup, Int.natCast_nonneg _, ?_⟩
@@ -218,18 +239,19 @@ variable [DecidableEq T] {prog : OwnProgram T} {pr : Nat → Nat → Query T →
 /-- Operands of each recorded operation, indexed before the question.
 Only a final pair of converted range endpoints can name a saved length. -/
 structure Paths (asked : Coverage tc prog heads pr fn j st) (a : ArrivalAt σ)
-    (u : SValuation) (act : ActId) (val : Valuation) : Prop where
+    (u : SValuation) (act : ActId) (val : Valuation) where
+  history : Nat → Option (VisitAt σ T)
   fixed : ∀ b s, asked.uses b s → ∀ n, Sym.at n ∈ s.op.offsets →
     OffsetAt b j st (.at n) ∧ ∀ r, b.syms.lookup (.at n) = some r → st.formal? r = none
   indices : ∀ b s, asked.uses b s → ∀ l g root path e,
     Sym.header l g root path e ∈ s.op.offsets →
     (identityIn (heads fn) st (.header l g root path e)).isSome = true →
-    Nonempty (Published T st u (heads fn) val l g root path e)
+    ∃ cut, history l = some cut ∧ Nonempty (Published tc cut st u (heads fn) val l g root path e)
   ranges : ∀ b s, asked.uses b s → ∀ p, s.op.base = some p →
     ∀ t l g root path l' g' root' path' head,
       p.steps.getLast? = some (.range t (.header l g root path 0) (.header l' g' root' path' 1)) →
       heads fn l = some head → (rangeLength (heads fn) st p).isSome = true →
-      Nonempty (Saved tc st a u act val l g head p)
+      ∃ cut, history l = some cut ∧ Nonempty (Saved tc cut st a u act val l g head p)
 
 theorem inputs (pt : AtPoint st a u)
     (coverage : Coverage tc prog heads pr fn j st)
@@ -248,7 +270,7 @@ theorem inputs (pt : AtPoint st a u)
         exact ordinary pt (reads _ hb) typed plain name
       | header l g root path e =>
         change identityIn (heads fn) st (.header l g root path e) = some x at name
-        obtain ⟨r⟩ := paths.indices _ _ used _ _ _ _ _ mem (by rw [name]; rfl)
+        obtain ⟨_, _, ⟨r⟩⟩ := paths.indices _ _ used _ _ _ _ _ mem (by rw [name]; rfl)
         exact published r name
     · suffices i.keyed = false by simpa using keys i this
       cases i with
@@ -268,7 +290,7 @@ theorem inputs (pt : AtPoint st a u)
       · split at lookup
         · cases lookup
         · next head known =>
-          obtain ⟨r⟩ := paths.ranges _ _ used p base _ _ _ _ _ _ _ _ _ _ last known present
+          obtain ⟨_, _, ⟨r⟩⟩ := paths.ranges _ _ used p base _ _ _ _ _ _ _ _ _ _ last known present
           split at lookup
           · split at lookup
             · exact count pt.wf r keys lookup
@@ -278,5 +300,36 @@ theorem inputs (pt : AtPoint st a u)
     · cases lookup
 
 #print axioms inputs
+
+end Kernel.ArrivalValues.QueryOrigins
+
+namespace Kernel.ArrivalValues.QueryOrigins
+
+variable {σ : StateSetting} {T P : Type} [DecidableEq T] {tc : TypeCells T}
+  {prog : OwnProgram T} {pr : Nat → Nat → Query T → Bool}
+  {heads : Nat → Nat → Option String} {fn j : Nat} {st : State σ} {a : ArrivalAt σ}
+  {m : Machine P} {f : Frame P} {u : SValuation}
+
+/-- The body of HeadersAgree at the given arrival. Source readings may
+use a different activation, so take the observations at that activation. -/
+theorem atFrame [PointReading P] (val : Machine P → Frame P → Valuation)
+    (store : a.store = m.store) (pt : AtPoint st a u)
+    (asked : Coverage tc prog heads pr fn j st)
+    (paths : Paths asked a u f.readAct (val m f))
+    (reads : ∀ b, prog[fn]? = some b → Formation b j st a f.readAct (val m f)) :
+    ∀ b q clause, prog[fn]? = some b → pr fn j q = true → q.toObligation b j st = none →
+    q.toValues (heads fn) b j st = some clause →
+    ∃ w, CoversUnder σ st a w ∧
+      (Holds σ.toRelSetting (Kernel.frameOf σ st (evalAll σ w st) a.entry a.store a.history) clause →
+        ∀ v, KeyVals (val m f) v → q.holds tc v m.store f.readAct = true) := by
+  intro b q clause hb yes none_ tr
+  refine ⟨u, pt.cover, ?_⟩
+  intro holds v keys
+  obtain ⟨syms, length⟩ := inputs pt asked paths reads b q clause hb yes none_ tr v keys
+  rw [← store]
+  exact StateProof.Identities.headAnswersAgree σ T tc (heads fn) b j st u a.entry a.store a.history
+    v f.readAct q clause pt.wf tr syms length holds
+
+#print axioms atFrame
 
 end Kernel.ArrivalValues.QueryOrigins
