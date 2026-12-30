@@ -230,4 +230,26 @@ def leftIn (s : SourceProgram) : List (FileId × ReadRecords.Form) := (unreadPro
 #guard leftIn (packaged false (without (["geo"], "go.wf"))) == []
 #guard (leftIn (packaged true (twice (["geo"], "modules.wfg")))).contains ((["geo"], "modules.wfg"), .repeatedRecord)
 
+-- TYPE-6 gives each variant its own field inventory. MOD-5 checks the
+-- selected one, even when the other variant has a field of the same name.
+private def armAccess (reverse expose : Bool) : Option (List String) := do
+  let a := "Known(public code: u8); "
+  let b := "Hidden(code: u8); "
+  let iface := "public enum Outcome { " ++ (if reverse then b ++ a else a ++ b) ++ " }"
+  let arm := if expose then "code: secret" else ".."
+  let body := "fn inspect(x: pkg::data::Outcome) -> result: u8 pure { match x { " ++
+    "Known(code: answer) => { return answer; } Hidden(" ++ arm ++ ") => { return 0_u8; } } }"
+  let files := [(graphFile, "pkg::data: [];\npkg: [pkg::data];\n"), (dataIface, iface),
+                (rootIface, ""), (rootMain, body)]
+  let p := readProgram (inputOf (.graph []) [[], ["data"]] files)
+  let typed := p.typed fixtureParams l3Fixture
+  let [d] := (typed.view rootMain).decls | none
+  guard (d.stmts.length == 3)
+  return (mod5 typed rootMod).map (·.rule)
+
+#guard armAccess false false == some []
+#guard armAccess true false == some []
+#guard armAccess false true == some ["MOD-5"]
+#guard armAccess true true == some ["MOD-5"]
+
 end Kernel.Modules.Fixtures.ReadRecordsTesting
