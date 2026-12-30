@@ -197,4 +197,35 @@ def firstReads : Option (List (List (Option Nat))) := do
   unless reads == some [[some 0], [some 1]] do
     throw <| IO.userError s!"plain loop first statement offsets {repr reads}"
 
+/-- Two incoming paths name the same product in opposite orders.
+Withholding the second row leaves its result but removes its equality
+and the product that would otherwise survive the join. -/
+private def productCheck (withheld : Bool) : Bool :=
+  let src : Source := { aliases := [], fns := [] }
+  let ty := MT.owned Ty.u64
+  let s : SiteState src := siteActs {} [.lit "a" (.int 64 false 2) ty, .lit "b" (.int 64 false 3) ty]
+  let p : SPt := { fn := "probe", pos := [0] }
+  let q : SPt := { fn := "probe", pos := [1] }
+  let left : Act (siteStateSetting src) := .row "left" "*" ["a", "b"] ty
+  let right : Act (siteStateSetting src) := .row "right" "*" ["b", "a"] ty
+  let act := right.withholding (if withheld then ["right"] else [])
+  let out := siteAct s act
+  let app := out.facts.any fun f => f.id == "right:application0"
+  let made := productsInto src [(p, s), (q, s)] [] (.join "j" p [(p, [left]), (q, [act])])
+  if withheld then !app && made.isEmpty && out.has "right"
+  else app && made == [("a", "b", "left")]
+
+#guard productCheck true
+#guard productCheck false
+
+example {src : Source} {states : List (SPt × SiteState src)} {available : List (SPt × HeldProducts)}
+    {j : String} {fork p : SPt} {inputs : List (SPt × List (Act (siteStateSetting src)))}
+    {acts : List (Act (siteStateSetting src))} {x y v : String}
+    (product : (x, y, v) ∈ productsInto src states available (.join j fork inputs))
+    (chosen : (p, acts) ∈ inputs) :
+    ∃ st, states.lookup p = some st ∧ ∃ w,
+      (x, y, w) ∈ productsAfter src st acts ((available.lookup p).getD []) ∨
+      (y, x, w) ∈ productsAfter src st acts ((available.lookup p).getD []) :=
+  SiteProductProof.join_input product chosen
+
 end SharedOffsets
