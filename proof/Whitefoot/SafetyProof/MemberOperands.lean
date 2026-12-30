@@ -1,3 +1,5 @@
+import Whitefoot.OwnProofs.FormedFit
+import Whitefoot.RelProofs
 import Whitefoot.ConcurrencyProof.JoinCopies
 import Whitefoot.SafetyProof.SourceValues
 import Whitefoot.SafetyProof.MemberFirstRow
@@ -203,5 +205,46 @@ theorem firstAdmission (access : Access)
 #print axioms firstAdmission
 #print axioms firstHit
 #print axioms firstMiss
+
+end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+
+/-- The earlier write grants write access at this root. The new parent
+determines both slot existence and the absence of a keyed-entry check. -/
+theorem slotAfterWrite {child : Strand SourcePt} {start next rest : Row SourcePt}
+    {x dest : Place} {hp : Bool} {tag i : Nat} {parts : Parts} {v : Owned}
+    {initial s t u : Store} {pre added events : List RowEvent} {a : Access}
+    (before : RowPrefix child.reach start initial (.write x (.owned (.agg hp tag parts)) next) s pre)
+    (edit : RowAdvance child.reach (.write x (.owned (.agg hp tag parts)) next) s a added next t)
+    (later : RowPrefix child.reach start initial (.write dest (.owned v) rest) u events)
+    (lt : (RowEvent.accesses pre).length < (RowEvent.accesses events).length)
+    (apart : ∀ b ∈ (RowEvent.accesses events).drop ((RowEvent.accesses pre).length + 1),
+      b.writes = true → b.place.overlaps a.place = false)
+    (slot : child.reached dest = a.place.below [i]) (bound : i < parts.length) :
+    ({kind := .write, place := child.reached dest} : Access).defined u child.writes = true ∧
+    u.takesAt (child.reached dest) v = true := by
+  have parent : u.get? a.place = some (.owned (.agg hp tag parts)) := by
+    simpa only [List.append_nil, StorePut.descend] using
+      afterWrite before edit later lt [] (by simpa only [List.append_nil] using apart)
+  have allowed : s.rootExists a.place.root = true ∧
+      ({kind := .write, place := a.place.below [i]} : Access).admitted child.writes = true := by
+    cases edit with
+    | write eq defined _ =>
+      have live : s.placeExists a.place = true := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp defined).1).1
+      have permit := (Bool.and_eq_true_iff.mp defined).2
+      rw [eq] at permit ⊢
+      rw [eq] at live
+      exact ⟨(Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp live).1).1, permit⟩
+  have root : u.rootExists a.place.root = true := by
+    rw [rootAtCut later, ← rootAtCut before]
+    exact allowed.1
+  have existsAt := FormedFit.child_exists (rel_placeExists_of_root root parent).1 parent bound
+  rw [slot]
+  constructor
+  · exact Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨existsAt, rfl⟩, allowed.2⟩
+  · simp [Store.takesAt, Store.selectsEntry, Place.below, parent, keyedRead]
+
+#print axioms slotAfterWrite
 
 end Kernel.MemberEntry
