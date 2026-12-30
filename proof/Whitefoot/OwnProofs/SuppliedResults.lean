@@ -222,6 +222,30 @@ theorem resume_delivery {C : Type} [Code C P] {c : C} {rest : List (Frame P)}
     obtain ⟨value, got, _, _, rfl⟩ := SuppliedCreation.consume_result ran
     exact ⟨value, got, (returned to step).1⟩
 
+/-- When the scheduler accepts this return, the commit updates
+counters only. The value at the destination is the one held at the
+start of this step, including changes made by earlier pending work. -/
+theorem resume_step {C : Type} [Code C P] {c : C} {rest : List (Frame P)}
+    (found : m.strand? s = some st) (pending : st.pending = []) (mode : st.mode = .run)
+    (frames : st.frames = f :: g :: rest) (to : f.dests = [d])
+    (resume : Code.rowAt c f.point f.act = takeResult f.act)
+    (got : m.store.get? ((resultPlace f.act).redirectBy st.reach.redirect) = some (.owned v))
+    (step : stepBy c env m s = some n) :
+    n.store.get? (st.reached d) = some (.owned v) := by
+  obtain ⟨out, effects, ss⟩ := stepBy_next step
+  unfold stepBy at step
+  simp only [ss] at step
+  split at step
+  · cases step
+    obtain ⟨live, ⟨_, atStrand, going⟩, fuel⟩ := stepStrand_next_shape ss
+    rw [Option.some.inj (atStrand.symm.trans found)] at going
+    rw [stepStrand_row live found going fuel pending mode] at ss
+    obtain ⟨value, read, delivered⟩ :=
+      resume_delivery (st := { st with steps := st.steps + 1 }) frames to resume ss
+    obtain rfl := Held.owned.inj (Option.some.inj (got.symm.trans read))
+    exact delivered
+  · cases step
+
 /-- An observed child leaves the value on the completed strand. -/
 theorem completed (child : st.id ≠ []) (to : st.resultTo = some d)
     (step : applyControl env m st f [] (.ret [v]) as eff = .next n e) :

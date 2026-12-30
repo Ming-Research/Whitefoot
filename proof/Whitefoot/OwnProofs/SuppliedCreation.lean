@@ -486,6 +486,18 @@ private theorem own_result {p : P} {a : ActId} {reach : StrandReach} {store out 
     cases ran
     exact ⟨raw, rfl, rfl⟩
 
+/-- A private continuation above a member still executes the same
+consumer. Neither the activation nor the caller's result is remapped. -/
+theorem takeResult_row {p : P} {a : ActId} (resume : Code.rowAt code p a = Prelude.takeResult a) :
+    Code.rowAt (Program.mk code) (Point.own p) a = Prelude.takeResult a := by
+  change row (control p none) (Code.rowAt code p a) = _
+  rw [resume]
+  unfold Prelude.takeResult
+  rw [row]
+  congr 1
+  funext h
+  cases h <;> rfl
+
 /-- Projection preserves the exact value removed from the result
 place and the event that took it, including its redirection. -/
 theorem creation_return {p : P} {a : ActId} {reach : StrandReach} {store out : Store}
@@ -496,10 +508,8 @@ theorem creation_return {p : P} {a : ActId} {reach : StrandReach} {store out : S
     let q := (Prelude.resultPlace a).redirectBy reach.redirect
     ∃ v, store.get? q = some (.owned v) ∧ store.put q none = some out ∧
       events = [.access { kind := .consume, place := q } none] ∧ ctl = .ret [v] := by
-  obtain ⟨raw, done, rfl⟩ := own_result ran
-  rw [resume] at done
-  obtain ⟨v, got, put, access, rfl⟩ := SuppliedCreation.consume_result done
-  exact ⟨v, got, put, access, rfl⟩
+  rw [takeResult_row resume] at ran
+  exact SuppliedCreation.consume_result ran
 
 /-- A supplied constructor entered above a member keeps its creation and
 private return controls, independently of the caller's saved stack. -/

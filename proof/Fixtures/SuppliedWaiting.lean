@@ -490,6 +490,24 @@ private def withAlias : Prog :=
       (m.obj? ([], 0)).any (·.handles == 2) && (n.obj? ([], 0)).any (fun ob => ob.handles == 1 && ob.live)
     | _, _ => false
 
+/-- A projected return cannot deliver another object of the same
+type in place of the one held at the start of this turn. -/
+example {C P : Type} [Code C P] {c : C} {p : P} {env : Env}
+    {m n : Machine (InOrder.Point P)} {s : StrandId} {st : Strand (InOrder.Point P)}
+    {f g : Frame (InOrder.Point P)} {rest : List (Frame (InOrder.Point P))} {d : Place}
+    {o other : ObjId} (different : o ≠ other)
+    (found : m.strand? s = some st) (pending : st.pending = []) (mode : st.mode = .run)
+    (frames : st.frames = f :: g :: rest) (to : f.dests = [d]) (pt : f.point = .own p)
+    (resume : Code.rowAt c p f.act = takeResult f.act)
+    (got : m.store.get? ((resultPlace f.act).redirectBy st.reach.redirect) = some (.owned (.handle o)))
+    (step : stepBy (InOrder.Program.mk c) env m s = some n) :
+    n.store.get? (st.reached d) ≠ some (.owned (.handle other)) := by
+  have actual := Kernel.SuppliedWaiting.resume_step (c := InOrder.Program.mk c) found pending mode frames to
+    (by rw [pt]; exact InOrder.takeResult_row resume) got step
+  intro wrong
+  exact different (Owned.handle.inj (Held.owned.inj (Option.some.inj (actual.symm.trans wrong))))
+
 #print axioms Kernel.SuppliedWaiting.resume_delivery
+#print axioms Kernel.SuppliedWaiting.resume_step
 
 end SuppliedWaiting
