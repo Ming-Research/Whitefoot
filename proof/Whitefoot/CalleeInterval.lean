@@ -184,6 +184,19 @@ theorem During.descendant (during : During m y s a d b t) (shape : Struct m)
         exact eq.trans (ih found active parent)
       · cases parent
 
+/-- Carry a call across the switch to isolated execution, retaining the
+inheritance relation needed for a live descendant on another strand. -/
+theorem During.alone {solo : StrandId} (during : During m y s a d b t)
+    (inputs : Inputs c ty)
+    (pre : FollowedRuns c env (Machine.beginning? y a) (fun _ => True)
+      (Machine.start c) (fun _ => none) m t)
+    (path : FollowedRuns c env.solo (Machine.beginning? y a) (· = solo) m t n now) :
+    During n y s a d b now ∧ Inherited n y a now :=
+  ⟨during.follow (E := fun e => e = env ∨ e = env.solo)
+    (Account.initial.follow (.inl rfl) pre) inputs (.inr rfl) path,
+    inheritedAlone inputs pre path⟩
+
+#print axioms During.alone
 #print axioms During.call
 #print axioms During.follow
 #print axioms During.descendant
