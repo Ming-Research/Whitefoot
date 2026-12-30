@@ -34,3 +34,38 @@ example {r : StrandReach} {prm : RowParams} {src : Source} {act own : ActId}
   (arguments.member w own).outsideCut path
 
 end Probe.MemberArguments
+
+namespace Probe.MemberArguments
+open Kernel Kernel.MemberEntry
+
+/-- Domain evidence is requested only at the actual cut and in source
+operand order. A later failure must belong to the continuation. -/
+example {r : StrandReach} {prm : RowParams} {src : Source} {act own : ActId}
+    {scope : List (String × String)} {fuel : Nat} {e a op b : Tree} {w : MemberAt}
+    {k : Held → Row SourcePt} {s t : Store} {events : List RowEvent} {why : String}
+    (kids : e.kids = [a, .node "infix_tail" [op,b]])
+    (path : RowPrefix r (w.row own (withExpr prm src act scope fuel e k)) s (.outside why) t events) :
+    let marked := argumentHomes w own
+      (withAtoms prm src act scope fuel [a,b] (fun hs => Row.finish (.goto hs)))
+    let name := String.join (op.tokens.map (·.text))
+    (∀ hs u pre, RowPrefix r marked s (.finish (.goto hs)) u pre →
+      ∃ vs v, ownedAll hs = some vs ∧ prm.operation name [] vs = .ok v) →
+    RowPrefix r marked s (.outside why) t events ∨
+      ∃ hs u pre rest vs v, events = pre ++ rest ∧
+        RowPrefix r marked s (.finish (.goto hs)) u pre ∧
+        ownedAll hs = some vs ∧ prm.operation name [] vs = .ok v ∧
+        RowPrefix r (w.row own (k (.owned v))) u (.outside why) t rest :=
+  infixOutside kids path
+
+/-- Literal operands may expose an operation failure at entry. -/
+example {r : StrandReach} {prm : RowParams} {src : Source} {act : ActId}
+    {scope : List (String × String)} {fuel : Nat} {e a op b : Tree} {x y : Tok}
+    {k : Held → Row SourcePt} {s : Store} {why : String} {l h : Owned}
+    (kids : e.kids = [a, .node "infix_tail" [op,b]])
+    (left : a.kids = [.leaf x]) (right : b.kids = [.leaf y])
+    (lv : literalValue x = .ok l) (rv : literalValue y = .ok h)
+    (outside : prm.operation (String.join (op.tokens.map (·.text))) [] [l,h] = .error why) :
+    RowPrefix r (withExpr prm src act scope (fuel+1) e k) s (.outside why) s [] :=
+  literalOutside kids left right lv rv outside
+
+end Probe.MemberArguments
