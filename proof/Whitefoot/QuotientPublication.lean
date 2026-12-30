@@ -308,3 +308,124 @@ theorem result_bounds (occ : Occurrence) (v : String) (args : List Term) (fs : L
 #print axioms result_bounds
 
 end Kernel.QuotientProof
+
+namespace Kernel.QuotientProof
+
+variable {σ : StateSetting}
+
+private theorem added {st : State σ} {f : Fact} {id : String} {cond : Cond}
+    {s : Stated} {source : FactSource} {route : Option (String × String)}
+    (hit : f ∈ (st.addFact id cond s source route).facts) :
+    f ∈ st.facts ∨ f = ⟨id, cond, s, source, route⟩ := by
+  unfold State.addFact at hit
+  split at hit
+  · exact .inl hit
+  · simpa only [List.mem_append, List.mem_singleton] using hit
+
+private abbrev ResultEntry := Stated × Option (String × String)
+
+private def putResult (name : String) (x : ResultEntry × Nat) (out : State σ) :
+    Id (ForInStep (State σ)) :=
+  let ((s, route), i) := x
+  if !out.facts.any (fun f => f.plain && route.isNone && f.stated.same s) then
+    pure (.yield (out.addFact s!"{name}:result{i}" [] s .row route))
+  else pure (.yield out)
+
+private def putApplication (name v : String) (x : (Cond × Term) × Nat) (out : State σ) :
+    Id (ForInStep (State σ)) :=
+  let ((cond, app), i) := x
+  pure (.yield (out.addFact s!"{name}:application{i}" cond (.rel (rEq (.name v) app)) .row))
+
+private theorem from_results (name : String) (xs : List (ResultEntry × Nat)) (st : State σ)
+    (f : Fact) (hit : f ∈ (Id.run (forIn xs st (putResult name))).facts) :
+    f ∈ st.facts ∨ ∃ i, ((f.stated, f.route), i) ∈ xs ∧ f.id = s!"{name}:result{i}" ∧
+      f.cond = [] ∧ f.source = .row := by
+  induction xs generalizing st with
+  | nil => exact .inl hit
+  | cons x xs ih =>
+    obtain ⟨⟨s, route⟩, i⟩ := x
+    have tail (t : State σ) (h : f ∈ (Id.run (forIn xs t (putResult name))).facts)
+        (kept : f ∈ t.facts → f ∈ st.facts ∨ f = ⟨s!"{name}:result{i}", [], s, .row, route⟩) :
+        f ∈ st.facts ∨ ∃ j, ((f.stated, f.route), j) ∈ ((s, route), i) :: xs ∧
+          f.id = s!"{name}:result{j}" ∧ f.cond = [] ∧ f.source = .row := by
+      rcases ih t h with old | ⟨j, mem, rest⟩
+      · rcases kept old with prev | rfl
+        · exact .inl prev
+        · exact .inr ⟨i, List.mem_cons_self, rfl, rfl, rfl⟩
+      · exact .inr ⟨j, List.mem_cons_of_mem _ mem, rest⟩
+    rw [List.forIn_cons] at hit
+    simp only [putResult] at hit
+    split at hit
+    · exact tail (st.addFact s!"{name}:result{i}" [] s .row route) hit added
+    · exact tail st hit Or.inl
+
+private theorem before_applications (name v : String) (xs : List ((Cond × Term) × Nat))
+    (st : State σ) (f : Fact) (c : RangeClause) (shape : f.stated = .range c)
+    (hit : f ∈ (Id.run (forIn xs st (putApplication name v))).facts) : f ∈ st.facts := by
+  induction xs generalizing st with
+  | nil => exact hit
+  | cons x xs ih =>
+    obtain ⟨⟨cond, app⟩, i⟩ := x
+    rw [List.forIn_cons] at hit
+    have prev := ih (st.addFact s!"{name}:application{i}" cond (.rel (rEq (.name v) app)) .row) hit
+    rcases added prev with old | eq
+    · exact old
+    · rw [eq] at shape
+      cases shape
+
+/-- Read back the exact index that generated a fresh range. The old
+facts of a colliding insertion can only enter via the first alternative
+of from_results. An application contributes a relation, never a range. -/
+theorem row_origin {src : Source} (st : SiteState src) (name r : String) (args : List String)
+    (ty : (siteStateSetting src).Ty) (occ : Occurrence) (row : ScalarRow) (result : Ty)
+    (read : readOccurrence (σ := siteStateSetting src) MT.ownedTy? st r args = some occ)
+    (selected : occ.op.select? (Inventory.of []) [] occ.targs occ.tys = some (row, result))
+    (f : Fact) (c : RangeClause) (shape : f.stated = .range c)
+    (hit : f ∈ (siteAct st (.row name r args ty)).facts)
+    (fresh : f ∉ (st.perform (.row name r args ty)).facts)
+    (absent : f ∉ (st.perform (.own name (.owned result))).facts) :
+    let next := st.perform (.row name r args ty)
+    let enriched := allIntervals st args occ
+    let given := (row.stepFacts enriched.op enriched.ctx).flatMap
+      (resultClauses enriched (next.canon name) (args.map st.termOf) [] false)
+    ∃ i, given[i]? = some (.range c, f.route) ∧ f.id = s!"{name}:result{i}" ∧
+      f.cond = [] ∧ f.source = .row := by
+  intro next enriched given
+  let v := next.canon name
+  let apps := resultApplications st r (args.map st.termOf)
+  let mid := Id.run (forIn given.zipIdx next (putResult name))
+  simp only [siteAct, read, selected] at hit
+  split at hit
+  · exact False.elim (fresh hit)
+  split at hit
+  · exact False.elim (absent hit)
+  split at hit
+  · exact False.elim (fresh hit)
+  have prev := before_applications name v apps.zipIdx mid f c shape hit
+  rcases from_results name given.zipIdx next f prev with old | ⟨i, mem, rest⟩
+  · exact False.elim (fresh old)
+  · rw [shape] at mem
+    exact ⟨i, List.mem_zipIdx_iff_getElem?.mp mem, rest⟩
+
+theorem row_bounds {src : Source} (st : SiteState src) (name r : String) (args : List String)
+    (ty : (siteStateSetting src).Ty) (occ : Occurrence) (row : ScalarRow) (result : Ty)
+    (read : readOccurrence (σ := siteStateSetting src) MT.ownedTy? st r args = some occ)
+    (selected : occ.op.select? (Inventory.of []) [] occ.targs occ.tys = some (row, result))
+    (f : Fact) (c : RangeClause) (shape : f.stated = .range c) (bound : c.binders ≠ [])
+    (hit : f ∈ (siteAct st (.row name r args ty)).facts)
+    (fresh : f ∉ (st.perform (.row name r args ty)).facts)
+    (absent : f ∉ (st.perform (.own name (.owned result))).facts) :
+    c.binders = [⟨"%quotient bound", tK 0, tK (2^64)⟩] ∧ f.cond = [] ∧ f.source = .row ∧
+    (f.route = none ∨ f.route = some ((st.perform (.row name r args ty)).canon name, "Ok")) := by
+  obtain ⟨i, entry, _, cond, source⟩ :=
+    row_origin st name r args ty occ row result read selected f c shape hit fresh absent
+  have mem := List.mem_of_getElem? entry
+  obtain ⟨bounds, route⟩ := result_bounds (allIntervals st args occ)
+    ((st.perform (.row name r args ty)).canon name) (args.map st.termOf)
+    (row.stepFacts (allIntervals st args occ).op (allIntervals st args occ).ctx) mem bound
+  exact ⟨bounds, cond, source, route⟩
+
+#print axioms row_origin
+#print axioms row_bounds
+
+end Kernel.QuotientProof
