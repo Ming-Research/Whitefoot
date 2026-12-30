@@ -1,4 +1,4 @@
-import Whitefoot.GuardAllocation
+import Whitefoot.GuardDispatch
 import Whitefoot.Determinism
 import Whitefoot.FrameHistory
 import Whitefoot.PremiseForms
@@ -1040,5 +1040,16 @@ private def allocationBoundary (record : Bool) : Option Bool := do
     (GuardAllocation.between? final base).isNone
 
 #guard [false, true].all fun record => allocationBoundary record == some true
+
+example {P C : Type} [Code C P] {c : C} {env : Env} {m n : Machine P}
+    {s : StrandId} {st : Strand P} {f : Frame P} {below : List (Frame P)}
+    {out : Store} {events : List RowEvent} {entry resume : P}
+    (step : stepBy c env m s = some n) (found : m.strand? s = some st)
+    (empty : st.pending = []) (mode : st.mode = .run) (stack : st.frames = f :: below)
+    (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] =
+      .ok out events (.call entry [] [] resume)) :
+    history n.trace = history m.trace ∧
+      (GuardAllocation.between? (m.counts f.origin) (n.counts f.origin)).isSome = true :=
+  (GuardAllocation.call step found empty mode stack row).checked
 
 end Probe.Determinism
