@@ -117,7 +117,7 @@ theorem hostPassedOfBindings {R : Reader} {src : SourceProgram} {target : CallTa
     ∃ params targets, HostPassed (R.setting src) sig
       (hs.filterMap fun | .owned v => some v | _ => none)
       (writes.flatMap fun x => (((boundArgs (referencesOf target.params) xs).lookup x).bind
-        (·.targets)).getD []) params targets := by
+        (·.targets)).getD []) params targets ∧ params.map (·.held) = hs := by
   have unique : (target.params.map Prod.fst).Nodup := by
     rw [← ag.params.1]
     exact List.pairwise_map.mpr (StateProof.params_apart ag.formed).1
@@ -134,7 +134,7 @@ theorem hostPassedOfBindings {R : Reader} {src : SourceProgram} {target : CallTa
       targets.map Prod.fst = (((R.setting src).rowWrites target.name).map Prod.fst).flatMap
         (fun x => (((boundArgs (referencesOf target.params) xs).lookup x).bind (·.targets)).getD []) by
     obtain ⟨targets, made, eq⟩ := this
-    exact ⟨params, targets, typed, bases, owned, by rw [ag.name]; exact made, eq⟩
+    exact ⟨params, targets, ⟨typed, bases, owned, by rw [ag.name]; exact made, eq⟩, values⟩
   unfold hostTargets?
   apply collect
   intro x hx

@@ -5,8 +5,8 @@ namespace Kernel.MemberEntry
 /-- A later write needs the shape of its proper ancestors. Replacing the
 slot itself, even by a different value, does not change those ancestors. -/
 theorem Writable.afterPut {s u : Store} {p q : Place} {allowed : List ObjId}
-    {h : Held} {v : Owned} (ready : Writable s allowed q (.owned v))
-    (put : s.put p (some h) = some u)
+    {h : Option Held} {v : Owned} (ready : Writable s allowed q (.owned v))
+    (put : s.put p h = some u)
     (kept : p.covers q = true → q.path.length ≤ p.path.length) :
     Writable u allowed q (.owned v) := by
   refine ⟨(PlaceFrame.put_exists_of_not_above put kept).trans ready.1, ready.2.1, ?_⟩
