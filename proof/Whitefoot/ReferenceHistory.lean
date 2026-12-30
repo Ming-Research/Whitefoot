@@ -509,30 +509,29 @@ end Kernel.RefersAsListed
 
 namespace Kernel.SiteCode
 
-/-- Recover the original source edges for the row a member executes.
+/-- Recover the original source edges for a plain row.
 At the end of a nested run the frame resumes at the special leave phase. -/
-theorem markingFlows {code : SiteCode} {pt : SourcePt} {fn : SourceFn} {a : ActId}
+theorem plainFlows {prm : RowParams} {code : SiteCode} {pt : SourcePt} {fn : SourceFn} {a : ActId}
+    (stages : listStage? code.base.params = listStage? prm)
     (rows : code.hasRunRows = true)
     (texts : OwedRows.TargetEntries code.base.params code.base.source)
     (known : code.base.source.fn? pt.fn = some fn) :
-    let reads := FnReads.of code.base.params code.base.source fn
+    let reads := FnReads.of prm code.base.source fn
     RowFinishes (FlowRows.Flows reads code.base.source (reads.node pt.pos pt.phase))
-      (code.marking.plainRow { pt with caller := none } a) := by
-  let reads := FnReads.of code.base.params code.base.source fn
-  have noLoop : code.marking.isLoop pt.fn pt.pos = false := by
-    cases h : code.marking.isLoop pt.fn pt.pos with
+      (code.plainRow { pt with caller := none } a) := by
+  let reads := FnReads.of prm code.base.source fn
+  have noLoop : code.isLoop pt.fn pt.pos = false := by
+    cases h : code.isLoop pt.fn pt.pos with
     | false => rfl
     | true =>
       obtain ⟨s, mem, test⟩ := List.any_eq_true.mp h
       have form := eq_of_beq (Bool.and_eq_true_iff.mp (List.all_eq_true.mp rows s mem)).1
       simp [form] at test
-  have marked : OwedRows.TargetEntries code.marking.base.params code.base.source :=
-    ⟨texts.supplied⟩
   have source := FlowRows.sourceRow_flows_of_entries (c := reads) (act := a)
-    (pt := { pt with caller := none }) (prm := code.marking.base.params) marked rfl known
+    (pt := { pt with caller := none }) (prm := code.base.params) texts stages known
   change RowFinishes (FlowRows.Flows reads code.base.source (reads.node pt.pos pt.phase)) _
   unfold plainRow
-  have found : code.marking.base.source.fn? pt.fn = some fn := known
+  have found : code.base.source.fn? pt.fn = some fn := known
   simp only [found, noLoop, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
   split
   · rename_i leaving
@@ -551,6 +550,17 @@ theorem markingFlows {code : SiteCode} {pt : SourcePt} {fn : SourceFn} {a : ActI
       (target := followingWith fn.body pt.pos) rfl (FlowRows.to_other atPos)
       (fun _ eq => FlowRows.to_after atPos eq)
   · exact source
+
+/-- Recover the original source edges for the row a member executes.
+At the end of a nested run the frame resumes at the special leave phase. -/
+theorem markingFlows {code : SiteCode} {pt : SourcePt} {fn : SourceFn} {a : ActId}
+    (rows : code.hasRunRows = true)
+    (texts : OwedRows.TargetEntries code.base.params code.base.source)
+    (known : code.base.source.fn? pt.fn = some fn) :
+    let reads := FnReads.of code.base.params code.base.source fn
+    RowFinishes (FlowRows.Flows reads code.base.source (reads.node pt.pos pt.phase))
+      (code.marking.plainRow { pt with caller := none } a) := by
+  exact plainFlows (prm := code.base.params) (code := code.marking) (pt := pt) (a := a) rfl rows ⟨texts.supplied⟩ known
 
 end Kernel.SiteCode
 

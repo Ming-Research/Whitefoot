@@ -42,8 +42,18 @@ theorem Ledger.owedBefore {code : SiteCode} {m n : Machine SourcePt} {src : Step
           · exact due
   · exact due
 
+def SourcePt.RunRole (pt : SourcePt) (code : SiteCode) : Prop :=
+  code.siteAt pt = none → pt.caller = none ∨ ∃ v, pt.caller = some (.member v)
+
+theorem MemberAt.runRole {v : MemberAt} {q : SourcePt} {code : SiteCode}
+    (plain : q.caller = none) : (v.next q).RunRole code := by
+  intro _
+  unfold MemberAt.next
+  rw [plain]
+  split <;> exact .inr ⟨v, rfl⟩
+
 def RunFrame (code : SiteCode) (L : Ledger) (a : ActId) (p : SourcePt) : Prop :=
-  p.RunPoint code ∧ ∀ d, L.owed a = some d →
+  p.RunPoint code ∧ p.RunRole code ∧ ∀ d, L.owed a = some d →
     ∃ v, p.inside = some v ∧ v.DueTo a d d.recipient
 
 namespace RunFrame
@@ -52,16 +62,16 @@ variable {code : SiteCode} {L : Ledger} {a : ActId} {pt q : SourcePt}
   {m n : Machine SourcePt} {src : StepSource}
 
 theorem move (before : RunFrame code L a pt) (old : a ∈ m.store.acts)
-    (point : q.RunPoint code) (same : q.inside = pt.inside) :
+    (point : q.RunPoint code) (role : q.RunRole code) (same : q.inside = pt.inside) :
     RunFrame code (L.step code m src n) a q := by
-  refine ⟨point, ?_⟩
+  refine ⟨point, role, ?_⟩
   intro d due
-  obtain ⟨v, inside, sends⟩ := before.2 d (Ledger.owedBefore old due)
+  obtain ⟨v, inside, sends⟩ := before.2.2 d (Ledger.owedBefore old due)
   exact ⟨v, same.trans inside, sends⟩
 
 theorem beside (before : RunFrame code L a pt) (old : a ∈ m.store.acts) :
     RunFrame code (L.step code m src n) a pt :=
-  before.move old before.1 rfl
+  before.move old before.1 before.2.1 rfl
 
 theorem back (before : RunFrame code L a pt) (old : a ∈ m.store.acts)
     (plain : q.caller = none) :
@@ -72,6 +82,9 @@ theorem back (before : RunFrame code L a pt) (old : a ∈ m.store.acts)
       intro v role
       simp [backTo, SourcePt.inside, plain] at role
     | some v => exact SourcePt.RunPoint.next (before.1 v inside).1 plain
+  · cases pt.inside with
+    | none => exact fun _ => .inl plain
+    | some v => exact MemberAt.runRole plain
   · cases pt.inside with
     | none => simp [backTo, SourcePt.inside, plain]
     | some v =>
@@ -110,7 +123,7 @@ theorem entries (before : RunFrame c.code L f.act f.point)
     simp [info, called] at allowed
   · obtain ⟨origin, due⟩ := checks.runOrigin nested past run step live entry here found form source info before.1
     rw [own]
-    refine ⟨SourcePt.RunPoint.next origin rfl, ?_⟩
+    refine ⟨SourcePt.RunPoint.next origin rfl, MemberAt.runRole rfl, ?_⟩
     intro d owed
     have sends := (due d owed).2
     refine ⟨runMember s.fn fn f.point.inside f.act p pi (f.point.refs.map (·.1)), ?_, ?_⟩
@@ -146,7 +159,11 @@ theorem site {ctl : Control SourcePt} (before : RunFrame c.code L f.act f.point)
             (k := fun refs => .finish (.goto { f.point with caller := some (.launch none refs f.point.inside) }))
             (fun refs => .finish _ ⟨refs, rfl⟩) (usedRefs fn s.positions) []) row
       obtain ⟨refs, rfl⟩ := prep
-      exact before.move old (before.1.prepare here form refs) rfl
+      refine before.move old (before.1.prepare here form refs) ?_ rfl
+      intro absent
+      have present := RowReasons.relaunch_site here form refs
+      rw [absent] at present
+      cases present
     | true =>
       simp only [SiteCode.rowAt, here, siteRow, found, form, ready, ↓reduceIte] at row
       split at row
@@ -194,7 +211,7 @@ theorem start (c : Started SiteCode) :
   refine StandingFrames.at_run rfl fun g hg => ?_
   rw [List.mem_singleton.mp hg]
   show RunFrame c.code {} c.start.act (Code.entry c.code)
-  refine ⟨fun v inside => ?_, fun _ due => by cases due⟩
+  refine ⟨fun v inside => ?_, fun _ => .inl c.code.entry_caller, fun _ due => by cases due⟩
   simp [SourcePt.inside, c.code.entry_caller] at inside
 
 theorem free (before : RunFrame c.code L f.act f.point) (outer : f.point.inside = none) :
@@ -202,7 +219,7 @@ theorem free (before : RunFrame c.code L f.act f.point) (outer : f.point.inside 
   cases due : L.owed f.act with
   | none => rfl
   | some d =>
-    obtain ⟨_, inside, _⟩ := before.2 d due
+    obtain ⟨_, inside, _⟩ := before.2.2 d due
     rw [outer] at inside
     cases inside
 
@@ -277,3 +294,97 @@ theorem along (past : Followed c env m L) (live : m.ended = none)
 
 end RunFrame
 end Kernel
+
+namespace Kernel.RunFrame
+
+variable {c : Started SiteCode} {env : Env} {m n : Machine SourcePt} {L : Ledger}
+  {t : Strand SourcePt} {f : Frame SourcePt} {fs : List (Frame SourcePt)}
+  {store : Store} {evs : List RowEvent} {ctl : Control SourcePt}
+
+private theorem plain {code : SiteCode} {p : SourcePt} {a : ActId}
+    (role : p.caller = none) (free : L.owed a = none) : RunFrame code L a p := by
+  refine ⟨?_, fun _ => .inl role, ?_⟩
+  · intro v inside
+    simp [SourcePt.inside, role] at inside
+  · intro d due
+    rw [free] at due
+    cases due
+
+private theorem liftControl {v : MemberAt} {own : ActId} {P F M : SourcePt → Prop}
+    {reads : FnReads} {src : Source} {node : FlowNode}
+    (now : ∀ q : SourcePt, q.caller = none → P (v.next q))
+    (fresh : ∀ q : SourcePt, q.caller = none → F q)
+    (flow : FlowRows.Flows reads src node ctl) :
+    (v.control own ctl).LeadsTo P F M := by
+  cases ctl <;> simp only [MemberAt.control, Control.LeadsTo, FlowRows.Flows] at flow ⊢
+  all_goals first
+    | exact now _ flow.1
+    | exact fresh _ flow.1
+    | exact ⟨now _ flow.1.1, fresh _ flow.2.1⟩
+    | exact True.intro
+    | skip
+  refine ⟨now _ flow.1.1, ?_⟩
+  intro e mem
+  obtain ⟨x, hx, _⟩ := List.mem_map.mp mem
+  exact (flow.2 x hx).elim
+
+/-- A non-site row can enter a fresh function but cannot create
+a member obligation. All continuations of a member use its own next. -/
+theorem away (before : RunFrame c.code L f.act f.point) (old : f.act ∈ m.store.acts)
+    (rows : c.code.hasRunRows = true)
+    (texts : OwedRows.TargetEntries c.code.base.params c.code.base.source)
+    (run : Launch.Running c env m t f fs store evs ctl) (live : n.ended = none)
+    (noSite : c.code.siteAt f.point = none) :
+    StandingFrames.LeadsAt (RunFrame c.code (L.step c.code m (.strand t.id) n)) f
+      (m.counts f.origin) m.store.acts (n.members.drop m.members.length) ctl := by
+  apply StandingFrames.leadsAt_of_leadsTo
+  refine own_execRow_finishes t.reach ?_ run.row
+  cases known : c.code.base.source.fn? f.point.fn with
+  | none => exact FollowedRefs.unknown_row (c := c.code) known trivial
+  | some fn =>
+    have frame : rowFrame? m (.strand t.id) = some f := by
+      simp [rowFrame?, run.lookup, run.empty, run.mode, run.frames]
+    have fresh : ∀ q : SourcePt, q.caller = none → ∀ a, a ∉ m.store.acts →
+        firstAmong (n.members.drop m.members.length) a = false →
+        RunFrame c.code (L.step c.code m (.strand t.id) n) a q := by
+      intro q role a new_ _
+      apply plain role
+      have absent : c.code.delivery f (n.members.drop m.members.length) a = none := by
+        cases get : (n.members.drop m.members.length).lookup a.1 <;>
+          simp [SiteCode.delivery, get, noSite]
+      simp [Ledger.step, Ledger.stepIn, live, frame, flowOf, known, new_, absent]
+    rw [show Code.rowAt c f.point f.act = c.code.rowAt f.point f.act from rfl]
+    rcases before.2.1 noSite with role | ⟨v, role⟩
+    · simp only [SiteCode.rowAt, noSite, role]
+      have flows := SiteCode.plainFlows (code := c.code) (pt := f.point)
+        (a := f.act) (prm := c.code.base.params) rfl rows texts known
+      have eq : { f.point with caller := none } = f.point := by rw [← role]
+      rw [eq] at flows
+      refine flows.mono fun _ h => h.mono ?_ (fun q enter => fresh q enter.1) (fun _ h => h.elim)
+      intro q lead
+      have next := before.back (n := n) (src := .strand t.id) old lead.1
+      simpa only [SourcePt.inside, role, backTo] using next
+    · have inside : f.point.inside = some v := by simp [SourcePt.inside, role]
+      have member := (before.1 v inside).1.hasMember rows
+      simp only [SiteCode.rowAt, noSite, role, member, ↓reduceIte]
+      split
+      · exact v.handBack_finishes f.act trivial
+      · refine v.row_finishes f.act (fun raw flow => liftControl (v := v) (own := f.act) (ctl := raw) ?_ fresh flow)
+          (SiteCode.markingFlows (pt := f.point) (a := f.act) rows texts known)
+        intro q plainQ
+        have next := before.back (n := n) (src := .strand t.id) old plainQ
+        rw [inside] at next
+        exact next
+
+theorem reached (past : Followed c env m L) (live : m.ended = none)
+    (checks : ReferenceChecks c.code) (rows : c.code.hasRunRows = true)
+    (nested : c.code.nestedOutputs = true) (local_ : c.code.localEntries = true)
+    (texts : OwedRows.TargetEntries c.code.base.params c.code.base.source) :
+    StandingFrames.On (RunFrame c.code L) m := by
+  apply along past live checks rows nested local_
+  intro u v R st g rest out events control _ prior old run _ active noSite
+  exact prior.away old rows texts run active noSite
+
+#print axioms reached
+
+end Kernel.RunFrame
