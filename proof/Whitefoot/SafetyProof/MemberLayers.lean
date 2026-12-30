@@ -1,3 +1,4 @@
+import Whitefoot.SafetyProof.SourceBirth
 import Whitefoot.SiteStates
 
 namespace Kernel.MemberEntry
@@ -149,5 +150,64 @@ theorem scaledHistory {src : Source} {code : SrcCode (siteStateSetting src)}
     exact List.all_eq_true.mp all (productHistory st,made) (List.mem_filter.mpr ⟨listed,beq_self_eq_true _⟩)
 
 #print axioms scaledHistory
+
+end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+open CallProof
+
+variable {code : Started SiteCode} {env : Env} {Q : Type} {J : Judges Q}
+  {views : SourcePt → SiteView Q} {ms : Nat → Machine SourcePt} {p i j : Nat}
+  {t : Strand SourcePt} {f : Frame SourcePt} {es : Launch.Entries SourcePt}
+  {cs : List Cell} {q : SourcePt} {z y : StrandId} {l : MemberKey}
+  (run : RunTo code env ms p) (layers : Layers code env J views ms p j y) (lt : j < p)
+  (L : MemberLaunch code env ms p i t f es cs q z l) (earlier : i ≤ j) (below : z <+: y)
+
+include run layers lt L earlier below
+
+/-- The earlier member is still recorded at the inner birth. Uniqueness
+on this run identifies the frame whose permission the layer supplies. -/
+theorem layerPermission : (views f.point).permits J = true := by
+  have mem := members_of_reaches (run.started L.begins.lt)
+    (run.reaches (Nat.succ_le_succ earlier) lt) L.begins.listed
+  obtain ⟨_, _, _, _, _, _, _, other, _, ok, _⟩ := layers z l mem L.begins.taken below
+  rw [(L.same run other).2.2.1] at ok
+  exact ok
+
+/-- For a statement check the actual entry count before using the
+indexed judgment. Each iteration instead has the loop's common view. -/
+theorem layerJudgment (formed : SitesFormed code.code) (read : ViewsHaveTheirMembers code.code J views) :
+    J.obligations ((views f.point).member l.index) = .proved ∧
+    J.obligations ((viewsAt code views (ms p) l.origin l.site).member l.index) = .proved := by
+  have ok := layerPermission run layers lt L earlier below
+  obtain ⟨_, _, _, _, _, _, row⟩ := L.site
+  obtain ⟨s, here, ⟨_, _, entries⟩, _, _⟩ := SiteCode.launch_row (c := code.code) row
+  have view := (read f.point s here).1
+  have fits : (views f.point).fitsLaunch true es.length = true := by
+    unfold SourceSite.HasView at view
+    cases form : s.form with
+    | run =>
+      obtain ⟨_, _, _, sound⟩ := formed s (List.mem_of_find?_eq_some here)
+      simp only [form] at view entries sound
+      obtain ⟨items, eq, length⟩ := view
+      have two := sound.1
+      have count : es.length = s.count := by
+        rw [mapM_ok_length entries]
+        simp [SourceSite.positions]
+      have more : s.count ≠ 1 := by omega
+      rw [eq]
+      simp [SiteView.fitsLaunch, length, count, more]
+    | loop | certified =>
+      simp only [form] at view
+      obtain ⟨_, eq⟩ := view
+      rw [eq]
+      rfl
+  have free := (views f.point).unbarred J fits ok L.index
+  simp [Member.barred] at free
+  rw [L.origin, L.count, launch_view (views := views) run L.site L.begins.begins.step L.begins.lt]
+  exact ⟨free.2, free.2⟩
+
+#print axioms layerPermission
+#print axioms layerJudgment
 
 end Kernel.MemberEntry
