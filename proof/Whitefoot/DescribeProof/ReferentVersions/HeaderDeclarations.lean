@@ -18,6 +18,7 @@ private theorem header_formal (H : StaticPremises w permits src env start receiv
     (hg : g ∈ (R.source src).fns) (name : e.fn = g.name)
     (into : SymCode.into (R.symbolic src) q = .header e acts h)
     (entry : R.stateAt src e = some st) (formal : (st.applyAll acts).formal? r = some d) :
+    (e, some st, acts ++ []) ∈ (R.symbolic src).transfers (R.derives src) ∧
     ∃ sig, (R.stateParams src).entry g = some sig ∧ sig.fn = g.name ∧
       ∃ x ty rty, (x, ty, true) ∈ sig.params ∧ (R.setting src).referent ty = some rty ∧
         d = formalReads (R.setting src) sig x := by
@@ -35,7 +36,7 @@ private theorem header_formal (H : StaticPremises w permits src env start receiv
   have here : knownOf R src g = (entryRoots (R.setting src) sig).known :=
     (KnownReferents.source_entry H.reads hg initial).known
   rw [here] at member
-  exact ⟨sig, initial, named, EntryArguments.known_param formed member⟩
+  exact ⟨listed, sig, initial, named, EntryArguments.known_param formed member⟩
 
 /-- The entry transfer identifies the formal by the function signature.
 The writing statement itself need not have a symbolic edge. Keep the
@@ -52,7 +53,7 @@ theorem FnRow.header_region
         (d.mode.isSome = true → b.path.steps = [] ∨
           ∃ m rest, region.region (fun _ => some 0) = .measure m :: rest) := by
   letI := R.bodyTypes src
-  obtain ⟨sig, initial, named, x, xty, ty, param, referent, rfl⟩ :=
+  obtain ⟨listed, sig, initial, named, x, xty, ty, param, referent, rfl⟩ :=
     header_formal H hg name into entry formal
   obtain ⟨i, j, f, b, n, o, node, code, view, same⟩ := row
   obtain ⟨_, _, regions⟩ := H.entries (entryOf g) sig
@@ -109,7 +110,7 @@ theorem FnRow.contribution_region
   have eff := (ViewsProof.accepted_function H.accepts.calls (ViewsProof.fn_name hf).1 hb).2.2
   obtain ⟨cut, mem, write, key, pre⟩ := contribution_entry eff bound member root
   obtain ⟨region, rowMem, written⟩ := boundary_region H hg node view mem write
-  obtain ⟨sig, _, named, x, _, _, _, _, rfl⟩ := header_formal H hg name into entry formal
+  obtain ⟨_, sig, _, named, x, _, _, _, _, rfl⟩ := header_formal H hg name into entry formal
   refine ⟨region, ?_, cut.steps, written, pre⟩
   change cut.root = x at key
   rw [key, ← named] at rowMem
