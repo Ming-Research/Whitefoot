@@ -1159,6 +1159,15 @@ private def withoutRestriction (parents i : Nat) : Bool :=
 #guard sharedRead (sharedWindows 1 none) "outer" 1 1 1 "b"
 #guard sharedRead (sharedWindows 2 none) "outer" 2 1 1 "b"
 
+-- The map knows both names, but only i has a requested observation.
+private def indexMap : ReadMap :=
+  { name := fun x => some ("mapped " ++ x)
+    requests := some [⟨[], "i", .name "i", none⟩] }
+
+#guard ContractMeasures.mappedIndices indexMap [.field "head"]
+#guard ContractMeasures.mappedIndices indexMap [.index "mapped i", .index "mapped i"]
+#guard !(ContractMeasures.mappedIndices indexMap [.index "mapped i", .index "mapped j"])
+
 #eval show IO Unit from do
   let ty := ChapterSettingCases.pairT
   let st : State ChapterSettingCases.σ :=
