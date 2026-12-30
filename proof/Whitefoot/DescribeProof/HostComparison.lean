@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.HostEffects
 import Whitefoot.DescribeProof.HostCuts
 import Whitefoot.DescribeProof.HostInputs
 import Whitefoot.OwnProofs.CallReplay
@@ -312,7 +313,10 @@ def HostSelections (caller callee : List RowEntry) {R : Reader} (w : Witness R) 
     ∃ paths path l ts, site.args[k]? = some (.ref paths) ∧ path ∈ paths ∧
       (R.nodeStates src fn i).resolve path = some l ∧ u.targets = some ts ∧
       argLocHolds (R.cells src) (w.callVal m g) store g.act l ts u.base = true ∧
-      HostSelectedWrite caller callee m.store g.act x u l.root
+      HostSelectedWrite caller callee m.store g.act x u l.root ∧
+      ∀ actual, boundaryOf (R.functions src) site.callee = some actual →
+        actual.params.findIdx? (·.name == x) = some k →
+        (x, []) ∈ actual.entriesOf .writes → BareWrite callee x
 
 /-- Both rows belong to the completed host event. The callee index is
 the host declaration's index, with no callee frame in the trace. -/
@@ -325,7 +329,9 @@ def HostWriteSites {R : Reader} (w : Witness R) (src : SourceProgram) (m : Machi
     (R.bodies src)[hc.f]? = some hc.cb ∧ HostReferenceParameters w src hc.f hc.cb sig ∧
     HostReferencesAt params hc.hs ∧ ∃ fn n f b site,
       AtNode (R.functions src) (w.realization src) g.point fn n f b ∧ (b.node n).callSite? = some site ∧
-      HostSelections r.b.row hc.cb.row w src m g store fn n site sig params
+      HostSelections r.b.row hc.cb.row w src m g store fn n site sig params ∧
+      ∀ e ∈ params, e.held.targets.isSome = true → ∀ region,
+        (e.name, region) ∈ (R.setting src).rowWrites sig.fn → BareWrite hc.cb.row e.name
 
 private theorem first_named {α β : Type} (left : α → String) (right : β → String)
     {x : String} {e : α} {xs : List α} {ys : List β}
@@ -347,6 +353,44 @@ private theorem first_named {α β : Type} (left : α → String) (right : β �
         simp only [List.find?_cons, hit, Bool.false_eq_true, ↓reduceIte] at found
         obtain ⟨k, index, value⟩ := ih tail found
         exact ⟨k + 1, by simp [List.findIdx?_cons, ← same, hit, index], value⟩
+
+/-- A declared host write has no suffix. Relate it to the event by the
+complete argument index, even if the argument has no physical elements. -/
+theorem HostSelections.written {R : Reader} {w : Witness R} {src : SourceProgram}
+    {m : Machine SourcePt} {g : Frame SourcePt} {store : Store} {fn : String}
+    {i : Nat} {site : CallSite} {sig : EntrySig (R.setting src)}
+    {params : List (RootEntry (R.setting src).toRelSetting)} {caller callee : List RowEntry}
+    (selected : HostSelections caller callee w src m g store fn i site sig params)
+    {args : List Owned} {writes : List Place} {targets : List (Place × (R.setting src).Ty)}
+    (passed : HostPassed (R.setting src) sig args writes params targets)
+    (formed : sig.formed = true) (unique : (params.map (·.name)).Nodup)
+    (whole : ∀ w ∈ (R.setting src).rowWrites sig.fn, w.2 = { path := [] })
+    {actual : Boundary R.BodyTy R.Clause} (lookup : boundaryOf (R.functions src) site.callee = some actual)
+    (names : sig.params.map (·.1) = actual.params.map (·.name))
+    (regions : actual.regionsRead (R.setting src) sig.fn = true) :
+    ∀ e ∈ params, e.held.targets.isSome = true → ∀ region,
+      (e.name, region) ∈ (R.setting src).rowWrites sig.fn → BareWrite callee e.name := by
+  intro e he ref region listed
+  have order : params.map (·.name) = actual.params.map (·.name) := by
+    simp only [← names, ← passed.1, List.map_map, Function.comp_def]
+  obtain ⟨k, index, entry⟩ := first_named (xs := params) (ys := actual.params) (x := e.name)
+    (·.name) (·.name) order (FormsProof.lookup_named unique he)
+  have param : sig.params[k]? = some (e.name, e.ty, true) := by
+    rw [← passed.1, List.getElem?_map, entry, Option.map_some, ref]
+  obtain ⟨ty, refers⟩ := Option.isSome_iff_exists.mp
+    (EntrySig.formed_refs formed _ (List.mem_of_getElem? param))
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, bare⟩ :=
+    selected k e.name e.ty ty e.held param refers (by rw [List.getElem?_map, entry]; rfl) ref
+  unfold Boundary.regionsRead at regions
+  obtain ⟨steps, member, written⟩ := regionsWritten_left (Bool.and_eq_true_iff.mp regions).2 listed
+  have empty : region = { path := [] } := whole _ listed
+  rw [empty] at written
+  unfold writtenAs at written
+  have nil := of_decide_eq_true written
+  change steps.map declaredStep = [] at nil
+  have zero : steps = [] := by simpa using nil
+  subst steps
+  exact bare actual lookup index member
 
 /-- Read the same argument by parameter name and by position. In particular,
 an empty range has a selection even though it has no first element. -/
@@ -512,7 +556,7 @@ theorem host_node {R : Reader} {w : Witness R} {permits : HostPermits}
   obtain ⟨paths, rfl, names, _⟩ := ViewsProof.ref_arg same
   obtain ⟨ts, l, targets, loc, holds⟩ := selected.location
   obtain ⟨path, mem, resolved⟩ := names l loc
-  refine ⟨paths, path, l, ts, found, mem, ?_, targets, ?_, ?_⟩
+  refine ⟨paths, path, l, ts, found, mem, ?_, targets, ?_, ?_, ?_⟩
   · rw [num]
     rw [state] at resolved
     exact resolved
@@ -522,6 +566,10 @@ theorem host_node {R : Reader} {w : Witness R} {permits : HostPermits}
     exact holds
   · apply selected_write r hc slot used typed selected loc
     simpa only [targets, Option.getD_some] using holds
+  · intro boundary lookup position written
+    have eq := Option.some.inj (lookup.symm.trans view.calls)
+    subst boundary
+    exact bare_of_effects slot used loc names found (view.effects _ _ hc.called) position written
 
 /-- The argument evidence at one covered valuation, before identifying
 the same operands at all valuations. -/
@@ -661,10 +709,6 @@ theorem host_row_compared {R : Reader} {w : Witness R} {permits : HostPermits}
       ⟨⟨u, hu, cover, otherRet⟩, owned, places⟩ otherRet
   obtain ⟨fn, i, f, b, site, node, call, paths⟩ := host_node h r rfl hc (host := host) (args := args)
     (waits := waits) (next := next) rfl declared order
-  have sites : HostWriteSites w src made g store events (.host host args waits dest writes next) sig params :=
-    ⟨r, dest, writes, hc, rfl, rfl, rfl, rfl, rfl, r.point, r.body, hc.body, declared,
-      order hc.e hc.hs hc.last (hc.passed host args waits next rfl), fn, i, f, b, site, node, call, paths⟩
-  refine ⟨targets, passed, sites, captured, ?_, returned⟩
   obtain ⟨_, _, _, _, dc, own, byCall⟩ := InPlaceCalls.continuation_scoped h.reads at_.into five
   have given : CallEdges.Given (R.stateParams src) before info := ⟨_, _, _, _, dc, byCall⟩
   have formed := (call_transfer h.accepts h.reads at_.into at_.state).2.1
@@ -675,6 +719,15 @@ theorem host_row_compared {R : Reader} {w : Witness R} {permits : HostPermits}
   rw [selected] at name lookup
   obtain ⟨_, _, lawful, regions, operands⟩ :=
     read _ _ fn i f b site node call paths name actual lookup mode caps
+  have whole : ∀ entry ∈ (R.setting src).rowWrites sig.fn, entry.2 = { path := [] } := by
+    rw [agree.name]
+    exact (agree.host host names false kind).2.2.2.1
+  have bare := paths.written passed agree.formed (List.nodup_cons.mp ret.2.1).2 whole
+    (actual := actual) (by rw [name]; exact lookup) regions.views.params regions.views.regions
+  have sites : HostWriteSites w src made g store events (.host host args waits dest writes next) sig params :=
+    ⟨r, dest, writes, hc, rfl, rfl, rfl, rfl, rfl, r.point, r.body, hc.body, declared,
+      order hc.e hc.hs hc.last (hc.passed host args waits next rfl), fn, i, f, b, site, node, call, paths, bare⟩
+  refine ⟨targets, passed, sites, captured, ?_, returned⟩
   exact compared_signature agree kind callee contract ctx clauses
     (compared_at_arguments (a1 := a1) h.laws lawful agree.formed regions caps operands judged moves)
 

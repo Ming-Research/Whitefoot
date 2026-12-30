@@ -113,6 +113,19 @@ private def saved : Store :=
 private def fieldWrite (i : Nat) : RowEntry := ⟨.writes, ⟨"pair", [.field i]⟩⟩
 private def hostWrite : RowEntry := ⟨.writes, ⟨"out", []⟩⟩
 
+example : HostCalls.BareWrite [hostWrite] "out" :=
+  ⟨hostWrite, List.mem_cons_self, rfl, rfl, rfl⟩
+
+example : ¬ HostCalls.BareWrite [fieldWrite 1] "pair" := by
+  rintro ⟨item, mem, _, _, empty⟩
+  obtain rfl := List.mem_singleton.mp mem
+  cases empty
+
+example : ¬ HostCalls.BareWrite [hostWrite] "pair" := by
+  rintro ⟨item, mem, _, name, _⟩
+  obtain rfl := List.mem_singleton.mp mem
+  exact (by decide : "out" ≠ "pair") name
+
 -- The host writes the whole argument, but that argument is only the
 -- second field of the caller's saved reference.
 private def coveredBy (i : Nat) : Prop :=
