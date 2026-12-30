@@ -827,6 +827,17 @@ theorem mapped (s : State σ) (id : String) (body : Stated) (m : ReadMap)
     · exact refl _
   · exact refl _
 
+theorem localInvariant (derive : State σ → Obligation → Bool) (s : State σ)
+    (inv : LocalInvariant) (site : String) :
+    RowsFrom s (State.localInvariant derive s inv site) := by
+  unfold State.localInvariant
+  split
+  · let body := Stated.rel inv.rel
+    let r := s.valuesFor body.names (requests := some body.readUses)
+    exact (valuesFor s body.names (fun _ => none) (some body.readUses)).trans
+      (mapped r.1 site body r.2 .invariant (by decide))
+  · exact refl _
+
 private theorem roots (sig : EntrySig σ) : RowsFrom ({} : State σ) (entryRoots σ sig) := by
   intro g mem row
   unfold entryRoots at mem
@@ -912,6 +923,57 @@ def EarlierRow (pre : List SPt) (point : SPt) (fact : Fact) : Prop :=
   ∃ d ∈ (SymCode.into code point).deps, ∃ s,
     (SoloTable.prefixTable code derive pre).lookup d = some s ∧
       ∃ g ∈ s.facts, ∃ extra : Cond, fact = { g with cond := extra ++ g.cond }
+
+/-- Locate a change from absent to present inside one action list.
+The prefix is evaluated on this edge's input, including any earlier actions. -/
+private theorem action_origin (s : SiteState src) (acts : List (Act (siteStateSetting src)))
+    (absent : f ∉ s.facts) (present : f ∈ (siteActs s acts).facts) :
+    ∃ (before : List (Act (siteStateSetting src))) act after, acts = before ++ act :: after ∧
+      f ∉ (siteActs s before).facts ∧ f ∈ (siteAct (siteActs s before) act).facts := by
+  induction acts generalizing s with
+  | nil => exact False.elim (absent present)
+  | cons a acts ih =>
+    by_cases hit : f ∈ (siteAct s a).facts
+    · exact ⟨[], a, acts, rfl, absent, hit⟩
+    obtain ⟨before, act, after, eq, missing, found⟩ := ih (siteAct s a) hit present
+    exact ⟨a :: before, act, after, congrArg (List.cons a) eq, missing, found⟩
+
+/-- On a step or invariant edge, a row with no matching predecessor must
+appear during the incoming actions. This identifies a structural insertion,
+without selecting the branch of a concrete execution. -/
+theorem edge_origin {pre : List SPt} {point pred : SPt} {acts : List (Act (siteStateSetting src))}
+    {raw : SiteState src}
+    (edge : SymCode.into code point = .step pred acts ∨
+      ∃ inv site, SymCode.into code point = .invariant pred acts inv site)
+    (made : siteTransferRule derive (fun d => (SoloTable.prefixTable code derive pre).lookup d)
+      (SymCode.into code point) = some raw)
+    (mem : f ∈ raw.facts) (row : f.source = .row) (fresh : ¬ EarlierRow code derive pre point f) :
+    ∃ s, (SoloTable.prefixTable code derive pre).lookup pred = some s ∧
+      ∃ (before : List (Act (siteStateSetting src))) act after, acts = before ++ act :: after ∧
+        f ∉ (siteActs s before).facts ∧ f ∈ (siteAct (siteActs s before) act).facts := by
+  have dep : pred ∈ (SymCode.into code point).deps := by
+    rcases edge with eq | ⟨inv, site, eq⟩ <;> rw [eq] <;> exact List.mem_cons_self
+  have incoming : ∃ s, (SoloTable.prefixTable code derive pre).lookup pred = some s ∧
+      f ∈ (siteActs s acts).facts := by
+    rcases edge with eq | ⟨inv, site, eq⟩
+    · rw [eq] at made
+      change ((SoloTable.prefixTable code derive pre).lookup pred).map
+        (fun s => siteActs s acts) = some raw at made
+      obtain ⟨s, found, rfl⟩ := Option.map_eq_some_iff.mp made
+      exact ⟨s, found, mem⟩
+    · rw [eq] at made
+      change (((SoloTable.prefixTable code derive pre).lookup pred).map
+        (fun s => siteActs s acts)).map (fun s => State.localInvariant derive s inv site) =
+          some raw at made
+      obtain ⟨t, got, rfl⟩ := Option.map_eq_some_iff.mp made
+      obtain ⟨s, found, rfl⟩ := Option.map_eq_some_iff.mp got
+      exact ⟨s, found, RowsFrom.localInvariant derive _ inv site f mem row⟩
+  obtain ⟨s, found, present⟩ := incoming
+  refine ⟨s, found, action_origin s acts ?_ present⟩
+  intro old
+  exact fresh ⟨pred, dep, s, found, f, old, [], rfl⟩
+
+#print axioms edge_origin
 
 /-- Some transfer in the table outputs this row before reading measures
 and has no matching input row. Its prefix distinguishes repeated points.

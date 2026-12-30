@@ -30,9 +30,10 @@ example {src : Source} (code : SrcCode (siteStateSetting src))
       (SymCode.into code point) = some raw)
     (mem : g ∈ raw.facts) (row : g.source = .row) :
     QuotientProof.EarlierRow code derive pre point g := by
-  by_contra fresh
+  apply Classical.byContradiction
+  intro fresh
   obtain ⟨_, _, before, act, after, eq, _⟩ :=
-    QuotientProof.edge_origin code derive (pred := pred) (acts := [])
+    QuotientProof.edge_origin code derive (pre := pre) (point := point) (pred := pred) (acts := [])
       (Or.inr ⟨inv, site, edge⟩) made mem row fresh
   cases before <;> cases eq
 
