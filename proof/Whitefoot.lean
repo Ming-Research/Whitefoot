@@ -1726,6 +1726,7 @@ import Whitefoot.Safety
 import Whitefoot.FrameSlot
 import Whitefoot.FrameHistory
 import Whitefoot.FrameRetirement
+import Whitefoot.GuardAllocation
 import Whitefoot.SafetyMachine
 import Whitefoot.InvariantReads
 import Whitefoot.WriteActs
