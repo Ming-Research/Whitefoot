@@ -51,6 +51,49 @@ theorem declared_binding_at {ctx : MemberCtx} {p : SPos} {name : String} {i : Na
   · cases cell : ctx.cellOf q <;> simp [MemberCtx.access, cell, MemberCtx.otherUse, Use.writes]
   · cases cell : ctx.cellOf q <;> simp only [MemberCtx.access, cell] <;> rfl
 
+/-- In a simple let the first three children are tokens. The first
+contributions of its right side are the declarations, before any
+effects of the expression. -/
+theorem let_view_at {ctx : MemberCtx} {p : SPos} {name : String} {i : Nat}
+    {before after : List SPos} {x y z : Tok} {kids : List Tree}
+    (positions : ctx.member.positions ctx.f = before ++ p :: after)
+    (stmt : ctx.stmt? p = some (.node "let_stmt"
+      [.leaf x, .leaf y, .leaf z, .node "ordinary_let_rhs" kids]))
+    (simple : formOf (.node "let_stmt"
+      [.leaf x, .leaf y, .leaf z, .node "ordinary_let_rhs" kids]) = none)
+    (kind : ownKinds .function (.node "ordinary_let_rhs" kids) = some [.write])
+    (bound : (declaredBy ctx.f p)[i]? = some name) (outer : ctx.inner.contains name = false) :
+    ∃ u, ctx.view.accesses[(before.flatMap ctx.statementAccesses).length + i]? = some u ∧
+      u.own = false ∧ u.defines = true ∧ u.use.writes = true ∧
+      ∃ key, u.place = some key ∧ key.place = ⟨.binding name, []⟩ := by
+  obtain ⟨u, raw, own, flag, mode, key, place, path⟩ := declared_binding_at bound outer
+  let rhs := Tree.node "ordinary_let_rhs" kids
+  let t := Tree.node "let_stmt" [.leaf x, .leaf y, .leaf z, rhs]
+  have fuel : (t.tokens.length + 1) * 128 = (t.tokens.length * 128 + 126) + 1 + 1 := by omega
+  have index : (ctx.plainAccesses p t)[i]? = some u := by
+    unfold MemberCtx.plainAccesses
+    rw [fuel]
+    let n := t.tokens.length * 128 + 126
+    let visits := ctx.treeAccesses p (n+1) true rhs ++ []
+    change (match formOf t with
+      | none => visits
+      | some _ => kindsAt (ownKinds .function t) unplaced ++ visits)[i]? = some u
+    change formOf t = none at simple
+    rw [simple]
+    change (ctx.treeAccesses p (n+1) true rhs ++ [])[i]? = some u
+    rw [List.append_nil]
+    let more := kids.flatMap fun child =>
+      if isNested "ordinary_let_rhs" child then [] else ctx.treeAccesses p n true child
+    change (kindsAt (ownKinds .function rhs) (ctx.declares p) ++ more)[i]? = some u
+    change ownKinds .function rhs = some [.write] at kind
+    rw [kind]
+    simp only [kindsAt, List.flatMap_cons, List.flatMap_nil, List.append_nil]
+    rwa [List.getElem?_append_left (List.getElem?_eq_some_iff.mp raw).1]
+  obtain ⟨v, at_, eq, owner, defines, writes⟩ := entry_at positions stmt index
+  exact ⟨v, at_, owner.trans own, defines.trans flag, writes.trans mode, key, eq.trans place, path⟩
+
+#print axioms let_view_at
+
 /-- Declaration correspondence gives an equality of optional types.
 Require a concrete selected type as well as the physical last bound.
 Neither test follows from presence of all proper prefixes. -/

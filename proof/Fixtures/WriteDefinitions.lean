@@ -38,22 +38,6 @@ example : ∃ d, d = 1 ∧ LastCompleted (fun i => i = 1 ∨ i = 7) 1 7 d := by
   have before := h.before
   exact ⟨d, by omega, h⟩
 
--- The declaring node is below the statement. Its index still includes
--- the other statements in this member and excludes its initializer.
-example {ctx : MemberCtx} {p : SPos} {name : String} {i : Nat}
-    {before after : List SPos} {x y z : Tok} {kids : List Tree}
-    (positions : ctx.member.positions ctx.f = before ++ p :: after)
-    (stmt : ctx.stmt? p = some (.node "let_stmt"
-      [.leaf x, .leaf y, .leaf z, .node "ordinary_let_rhs" kids]))
-    (simple : formOf (.node "let_stmt"
-      [.leaf x, .leaf y, .leaf z, .node "ordinary_let_rhs" kids]) = none)
-    (kind : ownKinds .function (.node "ordinary_let_rhs" kids) = some [.write])
-    (bound : (declaredBy ctx.f p)[i]? = some name) (outer : ctx.inner.contains name = false) :
-    ∃ u, ctx.view.accesses[(before.flatMap ctx.statementAccesses).length + i]? = some u ∧
-      u.own = false ∧ u.defines = true ∧ u.use.writes = true ∧
-      ∃ key, u.place = some key ∧ key.place = ⟨.binding name, []⟩ :=
-  let_view_at positions stmt simple kind bound outer
-
 end WriteDefinitions
 
 namespace WriteDefinitions
