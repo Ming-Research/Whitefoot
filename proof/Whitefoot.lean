@@ -698,6 +698,7 @@ import Whitefoot.DescribeProof.MemberReleasePrefix
 import Whitefoot.DescribeProof.MemberReadOrigins
 import Whitefoot.DescribeProof.MemberReadActs
 import Whitefoot.DescribeProof.MemberRunTurn
+import Whitefoot.DescribeProof.MemberRunNames
 import Whitefoot.DescribeProof.MemberReleaseRows
 import Whitefoot.DescribeProof.MemberQueue
 import Whitefoot.DescribeProof.MemberPreparation

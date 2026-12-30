@@ -66,6 +66,7 @@ structure RunTurn (b : Started SiteCode) (env : Env) (m u : Machine SourcePt)
     (siteMember b.code.base.params b.code.base.source site fn g.point.inside g.act g.point.refs) = .ok es
   running : Launch.Running b env m x g fs m.store []
     (.overlap es (site.launchCells b.code.base.params b.code.base.source g.point g.act) next)
+  continuation : next.inside = g.point.inside
   choice : env.overlap g.origin (m.counts g.origin).sites = false
   step : stepBy b env m x.id = some u
 
@@ -123,7 +124,7 @@ theorem runTurn (h : Located b.code m) (formed : SitesFormed b.code)
     have byId : stepBy b env m x.id = some u := by rw [id]; exact own
     have here : m.strand? x.id = some x := by rw [id]; exact found
     refine ⟨g, x, fs, site, fn, es, _, rfl, id, at_, form, body, prepared, ok,
-      ⟨live, here, active, room, pending, mode, head, row⟩, ?_, byId⟩
+      ⟨live, here, active, room, pending, mode, head, row⟩, (back_inside _ rfl).1, ?_, byId⟩
     apply Bool.eq_false_iff.mpr
     intro taken
     obtain ⟨_, batch, _, all, _⟩ := (Launch.takenExact
