@@ -1,0 +1,82 @@
+import Whitefoot.DescribeProof.CallWriteApart
+import Whitefoot.DescribeProof.HeldReferences.WriteCut
+import Whitefoot.DescribeProof.Returns.Written
+
+/-!
+# Paths of references passed to a writing parameter
+-/
+
+namespace Kernel.DescribeProof.HeldReferences
+
+open StateProof StateProof.Growing
+
+/-- A written parameter contributes a writable target even when its
+substituted region contains no physical places. -/
+theorem call_target_ordinary {σ : StateSetting} {S : State σ} {info : CallInfo σ}
+    {y ref : String} {region : RowRegion} {v : SValuation} {t : RefTarget}
+    (formed : info.formedIn S = true) (mem : (y, region) ∈ σ.rowWrites info.callee)
+    (passed : info.refs.lookup y = some ref) (canon : S.canon (S.canon ref) = S.canon ref)
+    (one : (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) = [t]) :
+    t.entriesLength = false := by
+  have args := (Bool.and_eq_true_iff.mp formed).1
+  simp only [CallInfo.argumentsFormed, Bool.and_eq_true] at args
+  obtain ⟨⟨⟨⟨⟨⟨⟨_, writes⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := args
+  obtain ⟨x, actual, _⟩ := (Option.any_eq_true _ _).mp (List.all_eq_true.mp writes _ mem)
+  obtain ⟨r, lookup, eq⟩ := Returns.actual_ref (st := S) actual
+  obtain rfl := Option.some.inj (lookup.symm.trans passed)
+  have listed : x ∈ callWrites σ info S.canon := List.mem_filterMap.mpr ⟨_, mem, actual⟩
+  apply Returns.written_ordinary (v := v) formed listed
+  unfold StateProof.CallWrites.chosenTargets
+  rw [eq, targetsOf_canon _ canon]
+  exact one
+
+/-- The argument evidence is obtained before the return. In particular
+the live reference need not still have a holder at this cut. -/
+theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
+    {received : start.Formed} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    {s : StrandId} {f : Frame SourcePt} {w : Witness R} {permits : HostPermits}
+    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (ways : EveryDescribed KeepsWays)
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src)
+    {q : SPt} {pre post : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    {S : State (R.setting src)} {a : ArrivalAt (R.setting src)} {inputs args : SValuation → Prop}
+    (at_ : ArgumentsAt R src m prior s f q pre info post S inputs a args)
+    {v : SValuation} (given : args v) (cover : CoversUnder (R.setting src) (S.applyAll pre) a v)
+    {y ref : String} {region : RowRegion} (mem : (y, region) ∈ (R.setting src).rowWrites info.callee)
+    (passed : info.refs.lookup y = some ref)
+    (live : LiveReference S (R.reading src m prior s f) inputs pre a args v ref)
+    {t : RefTarget} (one : ((S.applyAll pre).targetsOf (S.applyAll pre).nodes.length ref).filter
+      (RefTarget.selected v (evalAll (R.setting src) v (S.applyAll pre))) = [t])
+    {g : Held} {ty : (R.setting src).Ty}
+    (content : contentIn (evalAll (R.setting src) v (S.applyAll pre)) ((S.applyAll pre).canon ref) = some g)
+    (typed : ((S.applyAll pre).tyOf ((S.applyAll pre).canon ref)).bind (R.setting src).referent = some ty) :
+    let T := S.applyAll pre
+    HasEntry T ∧ TypedAt T v a ∧ t.entriesLength = false ∧
+      ∃ A, Alive (R.setting src) T v a A ∧ Settled (R.setting src) T v a.store A t g ty := by
+  have know := FormalsApart.runsKnown covered formed h.static
+  have keeps := ways R w permits src env start received h free m prior so
+  have types : True → TypesStep R src := fun _ => typed_steps know h.accepts
+  have returns := return_points h covered formed free so keeps plain types
+    (returning_validity h covered formed free so.execution)
+  have stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs :=
+    ⟨_, at_.traced, .inl rfl⟩
+  have points := standing_points h covered free so know keeps plain types returns stands
+  obtain ⟨called, transfer⟩ := CallWriteApart.call_formed h.accepts h.reads at_.into at_.state
+  have wf := know.states _ _ at_.state
+  have listed : (SPt.of f.point, some S, pre ++ []) ∈ (R.symbolic src).transfers (R.derives src) := by
+    rw [List.append_nil]
+    exact transfer
+  obtain ⟨_, ok, init, here⟩ := prefix_points know h.accepts plain types (pre := pre) (post := [])
+    listed wf at_.taken (points S at_.state)
+  obtain ⟨A, al, tracked⟩ := live_tracked h.laws wf ok init at_.taken given cover live
+  have entry := transfer_entry know h.accepts (pre := pre) (post := []) listed
+  have known := EntryRows.references_known (Bool.and_eq_true_iff.mp called).1 passed
+  obtain ⟨tr, type, refers⟩ := Option.bind_eq_some_iff.mp typed
+  have canon := canon_of_has entry.1 (has_of_tyOf type)
+  obtain ⟨tg, only, settled⟩ := tracked_name canon tracked content type refers known
+  obtain rfl := (List.cons.inj (only.symm.trans one)).1
+  exact ⟨entry, (here v given cover).2 trivial, call_target_ordinary called mem passed canon one, A, al, settled⟩
+
+end Kernel.DescribeProof.HeldReferences

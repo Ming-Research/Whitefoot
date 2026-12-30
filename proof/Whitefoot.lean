@@ -2051,6 +2051,7 @@ import Whitefoot.DescribeProof.HeldReferences.ConsumedRows
 import Whitefoot.DescribeProof.HeldReferences.WritePaths
 import Whitefoot.DescribeProof.HeldReferences.Proved
 import Whitefoot.DescribeProof.HeldReferences.WriteCut
+import Whitefoot.DescribeProof.HeldReferences.CallCut
 import Whitefoot.DescribeProof.Headers.Apart
 import Whitefoot.DescribeProof.Headers.Back
 import Whitefoot.DescribeProof.Headers.Binder
