@@ -138,7 +138,7 @@ theorem Supplied.passed_part (h : StaticPremises w permits src env start receive
     b.given.2.2.2.2.1 (restored.kept b.under b.running) (Supplied.written_passed h c writes)
     fun p hp => ⟨roots p hp, fun d hd gone => fit.taken d hd gone p hp⟩
 
-theorem passed_part (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+theorem passed_part (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (row : CallRow R src prior s f.readAct made earlier g strand store events (.call entry passed dests resume))
@@ -156,7 +156,7 @@ theorem passed_part (h : DescribePremises w permits src env start received) (cov
     ReferentThere (R.setting src) a1.store rty v ∧ ∀ y ∈ v.typedPlaces rty, Part a1.store a2.store y := by
   exact part_of_fit (under := under) (k := k) (s := s) (a1 := a1) (a2 := a2) h.static stores kept
     (written_passed h (acceptedCodeFormed R src h.accepts h.reads) free so.execution
-      (ClauseReads.direct_before (h.lands free so.execution) covered so) row into state ends writes param referent given)
+      row into state ends writes param referent given)
     roots
 
 /-- The acts that evaluate a call's arguments are formed in the state they start from. -/
@@ -234,7 +234,7 @@ theorem restored_typed (h : DescribePremises w permits src env start received) (
     have param : (e.name, e.ty) ∈ info.ctx.params := by
       rw [← values.1]
       exact List.mem_map.2 ⟨e, he, rfl⟩
-    obtain ⟨there, parts⟩ := passed_part h covered free so row at_.into at_.state stores ends kept writes param refers mem
+    obtain ⟨there, parts⟩ := passed_part h free so row at_.into at_.state stores ends kept writes param refers mem
       (roots e.name e.held mem)
     have held' : contentIn (evalAll (R.setting src) v (st.applyAll before)) ((st.applyAll before).canon ref) = some e.held := by
       rw [← eq]

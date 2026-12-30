@@ -200,7 +200,7 @@ theorem replacement_kept {Ty : Type} [DecidableEq Ty] {A : Realized C P Ty}
       rw [eq] at old
       simp only [Ongoing.Old] at old
       have same : x.holding = w.held := holding old.2
-      exact ⟨by rw [same]; exact old.1, old.2⟩
+      exact ⟨show o ∈ x.holding by rw [same]; exact old.1, old.2⟩
     | constant => trivial
     | frozen | word => rw [eq] at old; cases old
   · cases eq : q.root with

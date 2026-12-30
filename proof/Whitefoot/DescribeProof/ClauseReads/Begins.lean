@@ -1,5 +1,7 @@
 import Whitefoot.CallProof.Standing
-import Whitefoot.DescribeProof.ClauseReads.PassedReferences
+import Whitefoot.DescribeProof.CallPath
+import Whitefoot.DescribeProof.EntryRows
+import Whitefoot.DescribeProof.Returns.EntryCopies
 import Whitefoot.OwnProofs.StartBegun
 import Whitefoot.OwnProofs.StartStep
 
@@ -21,6 +23,21 @@ namespace Kernel
 namespace ClauseReads
 
 open DescribeProof ReadyArrivalsProof
+
+/-- A strand that runs rows and owes nothing executes its running frame's row
+next. -/
+theorem ready_of_running {C P : Type} [Code C P] {c : C} {env : Env} {m : Machine P} {s : StrandId}
+    {st : Strand P} {f : Frame P}
+    (run : RunningFrame c env m s st f) : Ready m s f := by
+  obtain ⟨reach, live, found, pending, mode, rest, frames⟩ := run
+  refine ⟨live, st, found, ?_, pending, mode, rest, frames⟩
+  cases done : st.completed with
+  | false => rfl
+  | true =>
+    have none_ := (FrameReach.struct_reaches reach).done st (List.mem_of_find?_eq_some found) done
+    unfold FrameReach.owned FrameReach.keys at none_
+    rw [frames] at none_
+    simp at none_
 
 section Origin
 

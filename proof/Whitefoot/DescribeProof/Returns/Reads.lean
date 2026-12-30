@@ -52,7 +52,7 @@ theorem read_places {R : Reader} {w : Witness R} {permits : HostPermits} {src : 
   obtain ⟨_, _, _, _, _, _, _, _, _, _, ts, at_, caller, atNode, last, called, callee,
     inBody, two, targets, _, read⟩ := read_compared lands code ex row into
       (fun _ => CalleeNames.source_of_node h) state hc hu sel param referent mem
-  obtain ⟨first, f, sub, ready, act₁, bound, _, selection, clear, paths⟩ :=
+  obtain ⟨first, f, sub, ready, act₁, bound, _, selection, fit, paths⟩ :=
     passed_selection lands ex row ends at_ caller atNode last called callee inBody two targets read
   have eq : heldPlaces e.held = ts := by
     cases held : e.held <;> rw [held] at targets <;> cases targets <;> rfl
@@ -60,6 +60,7 @@ theorem read_places {R : Reader} {w : Witness R} {permits : HostPermits} {src : 
   rw [name] at bound
   obtain ⟨i, _, recorded, _⟩ := selection.recorded
   obtain ⟨kept, heads⟩ := paths under running
+  have clear := fit.taken
   rw [← eq] at kept clear
   refine ⟨kept, ?_, heads, i, first, f, sub, ready, act₁, bound, recorded, selection⟩
   intro p hp d hd

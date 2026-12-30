@@ -1,13 +1,15 @@
 import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
 import Whitefoot.OwnProofs.WrittenFits
+import Whitefoot.DescribeProof.ClauseReads.WrittenChain
+import Whitefoot.DescribeProof.Returns.CallerRoots
 
 /-!
 # The arguments a call writes through, at its end
 
 Chapter 8 lists what a call writes by the callee's row (`rowWrites`). The same
 row in chapter 7 names the parameter (`writesParam`), so what the call passed
-for it holds values of its type at the callee's end (`written_fits`), and the
-values above it keep their shape (`written_above`).
+for it holds values of its type at the callee's end (`written_chain`), and the
+values above it keep their shape (`ReadyArgs.written_shape`).
 -/
 
 namespace Kernel.DescribeProof.Returns
@@ -25,7 +27,6 @@ theorem written_passed (h : DescribePremises w permits src env start received)
     (code : CodeFormed (R.setting src) (R.symbolic src) (R.derives src))
     (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: prior))
-    (direct : ∀ k l, (k :: l) <:+ prior → CallWrites.Direct (R.started src start received) env k)
     {s : StrandId} {act : ActId}
     {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
     {store : Store} {events : List RowEvent} {entry resume : SourcePt} {passed : List (String × Held)}
@@ -54,7 +55,7 @@ theorem written_passed (h : DescribePremises w permits src env start received)
     intro k l there g' now eq
     rw [Others.read_ready (h.lands free (execution_suffix _ k l ex (there.trans (List.suffix_cons m prior)))) now,
       Others.read_ready (h.runsAt free reach₀).toLandsAt row.ready, eq]
-  obtain ⟨n₁, step, path⟩ := callee_path ex direct row returns afterRow frames waits same
+  obtain ⟨n₁, step, path, segment⟩ := callee_segment ex row returns afterRow frames waits same
   obtain ⟨owned₀, run₀⟩ := (h.runsAt free reach₀).owned
   have owned₁ := (h.runsAt free (reach₀.tail (s := .strand s) step)).source
   have ownedₙ := (h.runsAt free reachₙ).source
@@ -71,8 +72,11 @@ theorem written_passed (h : DescribePremises w permits src env start received)
       under k := ⟨reachₙ, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩
   obtain ⟨fn, j, b, node, e, fa, ws, cb, boundary, at_, caller, atNode, last, called, enter, callee, ⟨_, bound⟩,
     of_name, params, _⟩ := call_sides h.static owned₀ run₀ running stack row.row
-  have began := CallWrites.callee_act from_ pending mode stack row.row at_ caller atNode last called path ownedₙ
-    returns.running frames waits
+  obtain ⟨_, begun, checked, clear, _⟩ := CallWrites.call_checked_with_destinations from_ owned₁ pending mode stack
+    row.row at_ caller atNode last called callee
+  obtain ⟨number, le, current⟩ := begun.under.along owned₁.2.2.1 path ownedₙ
+  obtain ⟨lastAct, lastStack, i, inside⟩ := waiting_top current ownedₙ runₙ
+    ⟨below, callers, frames, { g with point := resume }, List.mem_cons_self, waits⟩
   -- The function the symbolic code declares, and its boundary.
   have readyAt : g.point.caller = none := Others.ready_plain (h.runsAt free reach₀) row.ready
   obtain ⟨calledName, enters, _⟩ := EntryCalls.row_begins h.accepts h.reads readyAt state
@@ -126,9 +130,6 @@ theorem written_passed (h : DescribePremises w permits src env start received)
   obtain ⟨g₉, hg, rfl⟩ := Option.map_eq_some_iff.mp of_name
   have here := ViewsProof.functionsAll_at (ViewsProof.clauses h.ownership.views.agree.program).rows callee hg
   have written : cb.writesParam e₉.root = true := by
-    obtain ⟨_, begun, _⟩ := CallWrites.call_checked_with_destinations from_ owned₁ pending mode stack row.row at_ caller atNode
-      last called callee
-    obtain ⟨i, inside⟩ := begun.ready.point path.above ownedₙ runₙ resₙ began
     obtain ⟨_, _, _, _, _, _, place⟩ := SharesKept.at_of ownedₙ runₙ resₙ
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (inside.symm.trans place.point))
     obtain rfl := Option.some.inj (callee.symm.trans place.body)
@@ -146,14 +147,22 @@ theorem written_passed (h : DescribePremises w permits src env start received)
   obtain ⟨ts, targets⟩ := Option.isSome_iff_exists.1 refers'
   have own := decls e₉.root ty a.type .ref rooted (StructuralRow.param_decl bound.distinct inBody)
   rw [referent] at own
-  obtain ⟨_, begun, _⟩ := CallWrites.call_checked_with_destinations from_ owned₁ pending mode stack row.row at_ caller atNode
-    last called callee
   have counted := h.ownership.counted free n₁ (reach₀.tail (s := .strand s) step) ⟨_, []⟩ v
     ((Store.get?_root _ _).trans (begun.root given))
   rw [Machine.afterRow_store]
-  exact ⟨counted, a.type, ts, own, targets, CallWrites.written_fits from_ pending mode stack row.row at_ caller atNode
-    last called callee path ownedₙ runₙ resₙ began inBody two targets written, fun p hp z above strict =>
-      CallWrites.written_above from_ pending mode stack row.row at_ caller atNode last called callee path ownedₙ runₙ
-        resₙ began inBody two targets written hp above strict⟩
+  have endEx := execution_suffix _ n later ex (returns.before.trans (List.suffix_cons m prior))
+  have fits := written_chain (h.runsAt free reachₙ) endEx segment begun.ready checked runₙ lastStack resₙ rfl
+    e₉.root a.type inBody written v two
+  obtain ⟨value, ranged⟩ := checked.values.reference e₉.root a.type inBody v one
+  refine ⟨counted, a.type, ts, own, targets, ⟨clear _ _ inBody v ts two targets,
+    ⟨.binding g.act e₉.root, checked.whole _ two _⟩, value.fits ranged, fits⟩, ?_⟩
+  intro p hp z above strict
+  have present : store.holds p = true := by
+    obtain ⟨u, held⟩ := CallWrites.occupied_of value targets p hp
+    unfold Store.holds
+    rw [held]
+    rfl
+  exact begun.ready.written_shape checked path ownedₙ runₙ resₙ rfl ⟨number, le, current, lastAct⟩
+    two targets written hp present above strict
 
 end Kernel.DescribeProof.Returns
