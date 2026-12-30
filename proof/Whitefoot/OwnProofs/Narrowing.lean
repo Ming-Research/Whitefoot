@@ -605,9 +605,8 @@ private theorem control {g j : Nat} {node : Node Ty} {env : Env} {accs : List Ac
   case call entry args dests resume =>
     have fresh : (f.origin, (m.counts f.origin).acts) ≠ w.act := by
       intro eq
-      have count := numbered.1
-      rw [← eq] at count
-      exact Nat.lt_irrefl _ count
+      rw [← eq] at numbered
+      exact Nat.lt_irrefl _ numbered.1
     refine ⟨?_, replace _ (call_strands hc) id
       (.push (.top rfl (nextPoint point stays.2)) rfl fresh)⟩
     simp only [applyControl] at hc
@@ -632,7 +631,7 @@ private theorem control {g j : Nat} {node : Node Ty} {env : Env} {accs : List Ac
       exact .put_plain .refl (Store.put_root _ _ _) (fun _ e => by cases e; rfl)
     · cases hc
   case start entry args dest n walk =>
-    obtain ⟨z, hz, child, start, _⟩ := start_strands hc
+    obtain ⟨z, hz, zid, start, _⟩ := start_strands hc
     have fresh : (f.origin ++ [(m.counts f.origin).started], 0) ≠ w.act := by
       intro eq
       have reserved := numbered.2
@@ -647,9 +646,8 @@ private theorem control {g j : Nat} {node : Node Ty} {env : Env} {accs : List Ac
         intro a ha
         rw [start] at ha
         cases List.mem_singleton.mp ha
-        show (z.id, 0) ≠ w.act
-        rw [child]
-        exact fresh
+        intro same
+        exact fresh (by rw [← zid]; exact same)
       rw [hz] at deep ⊢
       refine (loc.append away).set (sid := sid) (FrameStep.find?_append_some hs) id ?_ deep
       rw [fr]
@@ -902,9 +900,9 @@ private theorem step_at (h : R.Reached m)
           obtain ⟨kept, there⟩ := control (w := w) (b := b) (chosen := chosen) (sid := sid) (st := st)
             (m := M) (x := { st with frames := f :: callers, steps := st.steps + 1 })
             (by rw [hMt]; exact post) (by rw [hMs]; exact loc) (by
-              unfold FrameStep.Allocated Lineage.Reserved
-              rw [funext hMc]
-              exact loc.allocated h)
+              have old := loc.allocated h
+              exact ⟨by rw [hMc]; exact old.1,
+                FrameStep.reservedGrow old.2 fun o => Nat.le_of_eq (by rw [hMc])⟩)
             (by rw [hMs]; exact hs) hfr rfl hfr.symm point stays
             (HostCalls.supplied_counts (funext hMc) (HostCalls.supplied_at h.1 run hc res)) applyCtl deep
             (fun entry args rel eq => tail ⟨entry, args, rel, eq⟩)
