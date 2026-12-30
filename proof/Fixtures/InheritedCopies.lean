@@ -382,6 +382,15 @@ theorem launch_unique {c : Started SiteCode} {env : Env} {o : StrandId} {n fuel 
 
 #print axioms launch_unique
 
+private def allSkipped (c : Started SiteCode) (env : Env) (pre : Machine SourcePt)
+    (f : Frame SourcePt) (index : Nat) (a : Access) (entries : List (FootAccess SitePlace)) :=
+  entries.all fun u =>
+    if u.own = false ∧ (a.writes = true → u.use.writes = true) then
+      match u.place with
+      | none => false
+      | some q => skipsAll c env pre f index q fuel
+    else true
+
 /-- For a mutable external access, rule out every eligible listing at
 the statement. A word read needs a valuation even before the extra
 joint selection required of a cell. -/
@@ -393,27 +402,59 @@ theorem skipped_listings {c : Started SiteCode} {env : Env} {endpoint pre m : Ma
     (outside : ¬ OwnRoot y (m.standsFor a.place).root)
     (mutable : (m.standsFor a.place).root.immutableB = false)
     (skipped : ∀ x p, c.code.ctxOf? m y = some x → pt = some p →
-      ∀ u ∈ c.code.tells x p, u.own = false → ((m.asCell a).writes = true → u.use.writes = true) →
-        ∃ q limit, u.place = some q ∧ skipsAll c env pre f k.index q limit = true) :
+      allSkipped c env pre f k.index (m.asCell a) (c.code.tells x p) = true) :
     ¬ StatementAccessCovered c.code (denotesAt c env (launchDenotes (siteReading c env)) endpoint)
       m y s k pt a := by
   intro covered
-  obtain ⟨x, p, ctx, point, u, mem, _, own, writes, how⟩ :=
+  obtain ⟨x, p, ctx, point, u, mem, _, how⟩ :=
     ((covered.resolve_left outside).2.listed mutable)
-  obtain ⟨q, limit, place, ok⟩ := skipped x p ctx point u mem own writes
-  have absent : ∀ b g, Launched c env endpoint k.origin k.site b g →
-      ∀ r, u.place = some r → ∀ v, ¬ SiteValue c env b g k.index r v := by
-    intro b g selected r listed v
-    obtain ⟨rfl, rfl⟩ := launch_unique prefixCheck launch selected
-    cases Option.some.inj (place.symm.trans listed)
-    exact no_value_of_skipsAll ok v
-  rcases how with missing | ⟨r, _, listed, ⟨h, _, _, v, _, value, _⟩, _⟩ |
-      ⟨_, r, _, listed, ⟨h, _, _, v, _, value, _⟩, _⟩
-  · cases place.symm.trans missing
-  · exact absent _ _ h.choose_spec r listed v value
-  · exact absent _ _ h.choose_spec r listed v value
+  have checks := skipped x p ctx point
+  unfold allSkipped at checks
+  have ok := List.all_eq_true.mp checks u mem
+  rw [if_pos (And.intro how.1 how.2.1)] at ok
+  cases place : u.place with
+  | none => simp [place] at ok
+  | some q =>
+    rw [place] at ok
+    exact noListing q place ok how
+where
+  noListing (q : SitePlace) {u : FootAccess SitePlace} (place : u.place = some q)
+      (ok : skipsAll c env pre f k.index q fuel = true)
+      (how : u.Covers (denotesAt c env (launchDenotes (siteReading c env)) endpoint k.origin k.site)
+        k.index (m.asCell a)) : False := by
+    have absent : ∀ b g, Launched c env endpoint k.origin k.site b g →
+        ∀ r, u.place = some r → ∀ v, ¬ SiteValue c env b g k.index r v := by
+      intro b g selected r listed v
+      obtain ⟨rfl, rfl⟩ := launch_unique prefixCheck launch selected
+      cases Option.some.inj (place.symm.trans listed)
+      exact no_value_of_skipsAll ok v
+    rcases how.2.2 with missing | ⟨r, _, listed, ⟨h, _, _, v, _, value, _⟩, _⟩ |
+        ⟨_, r, _, listed, ⟨h, _, _, v, _, value, _⟩, _⟩
+    · cases place.symm.trans missing
+    · exact absent _ _ h.choose_spec r listed v value
+    · exact absent _ _ h.choose_spec r listed v value
 
 #print axioms skipped_listings
+
+/-- Replay the statement tracking from entry for the actual actor of each
+inner join. Keep the target read and write separate from child copy reads. -/
+private def joinListings (c : Started SiteCode) (env : Env) (steps : List Turn) :=
+  steps.zipIdx.filterMap fun (t, i) => do
+    let st ← t.pre.strand? t.who
+    let .joining _ (_ :: _) _ := st.mode | none
+    let k ← t.pre.members.lookup t.who
+    guard k.taken
+    let (launch, f) ← starts steps t.who k
+    let now := (steps.take i).foldl (fun (current : ExecutingStatements) u =>
+      current.after t.who u.pre u.who) (fun _ => none)
+    let pt ← now.next t.who t.pre t.who
+    let x ← c.code.ctxOf? t.pre t.who
+    let entries := c.code.tells x pt
+    let observations := (memberStepAccesses t.pre t.post t.who).map fun a =>
+      let original := t.pre.asCell a
+      (a.kind, a.place, original.place, ownRootB t.who original.place.root,
+        original.place.root.immutableB, allSkipped c env launch.pre f k.index original entries)
+    return (t.who, k.index, pt.pos, entries.length, observations)
 
 def joinWrites (c : Started SiteCode) (env : Env) (steps : List Turn) :
     List (Bool × Bool × List (SPos × Bool × Bool × Bool)) :=
@@ -483,6 +524,33 @@ private def loopKeys (c : SiteCode) (m : Machine SourcePt) (pos : SPos) :=
     guard (site.fn == "main" && site.first == pos && site.form == .loop)
     return key
 
+/-- Exercise the reduction of an actual inner site with alternative copy
+contents. Distinguish opposite contributions from two untouched copies by
+their values before the join, even though both leave the target unchanged. -/
+private def reductionControls (t : Turn) : Bool := Id.run do
+  let some st := t.pre.strand? t.who | return false
+  let .joining [left, right] [cell] _ := st.mode | return false
+  let .op .. := cell.family | return false
+  let acts := [(left, 0), (right, 0)]
+  let x := copyPlace (left, 0) 0
+  let y := copyPlace (right, 0) 0
+  let target := st.reached cell.cell
+  let reads : List Access := [{ kind := .read, place := x }, { kind := .read, place := y }]
+  let combined : List Access := [{ kind := .read, place := target }] ++
+    reads ++ [{ kind := .write, place := target }]
+  let check := fun (cl : Cell) (vx vy : Option Held) (expected : List Access) => Id.run do
+    let store := (t.pre.store.setRoot x.root vx).setRoot y.root vy
+    let input := { t.pre with store }
+    let .ok out := reduceCells input t.who st.reach acts 0 [cl] | return false
+    return store.get? x == vx && store.get? y == vy && (store.get? target).isSome &&
+      out.store.get? target == store.get? target &&
+      stepAccesses input out == expected.map (t.who, ·)
+  let mark : Cell := { cell with family := .mark (.int 64 false 7) }
+  return target == copyPlace (t.who, 0) 0 && x != y &&
+    check cell (some (u64V 0)) (some (u64V 0)) combined &&
+    check cell (some (u64V 1)) (some (u64V 18446744073709551615)) combined &&
+    check mark none none reads
+
 private def loopModes (p : Program) (c : Started SiteCode) (ref : Machine SourcePt)
     (pick : Nat → Nat → Nat) (schedule : Nat) : IO (List String) := do
   let [outer, inner] := p.among | throw <| IO.userError "expected two loop positions"
@@ -517,6 +585,9 @@ private def loopModes (p : Program) (c : Started SiteCode) (ref : Machine Source
           (!env.overlap key.1 key.2 || (c.code.launchView pt).permits c.code.judges) &&
             (c.code.siteAt pt).any fun site => site.form == .loop || !env.overlap key.1 key.2
       if takeOuter && takeInner && schedule == 0 then
+        IO.println s!"{p.name} statement listings {reprStr (joinListings c env.unordered steps)}"
+        if p.name == (conditionalSum 1).name && !steps.any reductionControls then
+          failures := "inner reduction did not distinguish operation and mark accesses" :: failures
         for (o, n) in outerKeys do
           let pre := beforeLaunch c env.unordered o n fuel start
           IO.println s!"{p.name} unique prefix to {(reprStr (o, n))}: {pre.isSome}"
@@ -605,9 +676,12 @@ def familyChecks : Bool :=
   let scalar : Cell := { cell := Place.binding ([], 0) "s", family := .mark .unit }
   let rows : Cell := { cell := base, family := .mark .unit, elements := some { steps := [none, some 3] } }
   let copy := copyPlace child 1
+  let empty := ({ acts := [child] } : Store).setRoot copy.root rows.initialCopy
   let part := base.below [2, 3]
   match familyReads [child] 0 [scalar, rows] with
   | [.access a] =>
+    rows.initialCopy.isSome && empty.get? copy == rows.initialCopy &&
+    (rows.joined empty [child] 1).isEmpty &&
     a.place == copy && a.place != copyPlace child 0 && a.place != copyPlace ([1], 0) 1 &&
     rows.places.above [] == base && rows.places.above [2, 0] == part &&
     rows.places.above [1, 0] != part && rows.places.below part == some [2, 0]
