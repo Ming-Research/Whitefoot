@@ -48,10 +48,12 @@ theorem lifecycle_join_write {P : Type} {m n : Machine P} {s : StrandId}
   unfold lifecycleWrite at put
   dsimp only at put
   split at put <;> cases put
-  rw [emit_write _ _ _ _ (by exact record)]
-  refine ⟨new, [], ⟨s, .access { kind := .write, place := p }, m.originOf s, false⟩,
-    ?_, rfl, apart, by simp⟩
-  simp [trace]
+  rw [emit_write]
+  · refine ⟨new, [], ⟨s, .access { kind := .write, place := p }, m.originOf s, false⟩,
+      ?_, rfl, apart, by simp⟩
+    change m.trace.push ⟨s, .access { kind := .write, place := p }, m.originOf s, false⟩ = _
+    simp [trace]
+  · exact record
 
 /-- From the row that began the wait to the machine that resumes the
 caller, including the child's retirement. -/
