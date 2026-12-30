@@ -135,7 +135,7 @@ variable {w : Witness R} {permits : HostPermits} {fn : SourceFn} {s0 : Tree}
 
 /-- A root read after cleanup is either at this activation's own binding
 or was already readable at the start of the row. -/
-theorem operation_store {extra : List String} (h : DescribePremises w permits src env start received)
+theorem operation_store {own extra : List String} (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (ex : Execution (R.started src start received) env (m :: prior))
     (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
@@ -143,7 +143,7 @@ theorem operation_store {extra : List String} (h : DescribePremises w permits sr
     (here : Here R src made earlier s g strand fn s0 initial inputs)
     (kept : OthersKeep R src env made earlier)
     (going : GoingFrom R src made earlier s g S args (some a) strand.reach d store events ctl
-      first [] extra roots aside b out)
+      first own extra roots aside b out)
     (fromRow : ∀ r ∈ (S.applyAll first).roots, referentBinding r.1 = none ∨ ∃ y ∈ initial.roots, y.1 = r.1) :
     f.point = d.dst ∧ (OwnPlaces g.readAct (S.applyAll first) b →
       SameOn (ReadUnder ((S.applyAll first).applyAll ((extra ++ roots).map Act.leave)) b) b.store m.store) := by
@@ -153,9 +153,9 @@ theorem operation_store {extra : List String} (h : DescribePremises w permits sr
   obtain ⟨n, sub, step, _⟩ := left_by (h.lands free ex) ex ready arrives row
   obtain ⟨z, _, found, _, _, _, beside⟩ :=
     end_step recording row.ready row.running here.reach_plain row.row step going
-  obtain ⟨dst, same⟩ := operation_since h free ex ready arrives row going.leads sub step found
+  obtain ⟨dst, same⟩ := operation_since (roots := own ++ roots) h free ex ready arrives row going.leads sub step found
   refine ⟨dst, fun places => ?_⟩
-  have ended : ∀ x ∈ goneNames S d [] roots,
+  have ended : ∀ x ∈ goneNames S d own roots,
       ∀ y ∈ ((S.applyAll first).applyAll ((extra ++ roots).map Act.leave)).roots, y.1 ≠ x := by
     intro x mem
     rw [← State.applyAll_append]
@@ -509,7 +509,7 @@ theorem operation_list_receives (h : DescribePremises w permits src env start re
 /-- Finish the acts of a statement that resumes after an operation, with
 the slot comparison for its destination. The edge used for the row proof and
 the original call edge share a destination and the same scope ends. -/
-theorem operation_walk {extra : List String} (h : DescribePremises w permits src env start received)
+theorem operation_walk {own extra : List String} (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env) (known : CodeKnown R src)
     (ex : Execution (R.started src start received) env (m :: prior))
     (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
@@ -528,7 +528,7 @@ theorem operation_walk {extra : List String} (h : DescribePremises w permits src
       ((callContinuation (R.setting src) (initial.applyAll e.acts) c.info).applyAll first) taken b out) :
     let C := callContinuation (R.setting src) (initial.applyAll e.acts) c.info
     GoingFrom R src made earlier s g C args (some a) strand.reach d store events ctl
-      first [] extra roots aside b out →
+      first own extra roots aside b out →
     Opening.Closed first → a.sameBut b →
     (∀ v, out v → CoversUnder (R.setting src) (C.applyAll first) b v →
       versionsFollow (R.setting src) (C.applyAll first) v b = true) →
@@ -562,11 +562,15 @@ theorem operation_walk {extra : List String} (h : DescribePremises w permits src
   obtain ⟨point, saved⟩ := operation_store h free ex ready arrives row here kept going fromRow
   obtain ⟨present, U, state, fewer⟩ := operation_next (roots := extra ++ roots) h.accepts h.reads known here.mem live source
     (dst.symm.trans point.symm) called at_ split whole
-  have moment := operation_moment h free ex ready arrives row going caller state (by rw [going.acts]; exact fewer)
+  have moment := operation_moment h free ex ready arrives row going caller point state (by rw [going.acts]; exact fewer)
   have reach := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons _ _)))
   obtain ⟨places, holds, leaves⟩ := operation_cleanup h free reach here kept row.row going fromRow
     (fun x mem => present x (List.mem_append_right _ mem))
-  refine finish_walk (extra := extra) (roots := roots) h.laws split whole going.along.taken same wf formal follow moment ?_ holds (saved places) slots
+  have survive := fun U (atU : R.stateAt src (SPt.of f.point) = some U) =>
+    going.kept_versions (T := U) (by rw [← point]; exact atU)
+  rw [going.acts] at survive
+  refine finish_walk (own := own) (extra := extra) (roots := roots) h.laws split whole going.along.taken same wf
+    formal follow survive moment ?_ holds (saved places) slots
   rw [← row.own]
   exact leaves
 

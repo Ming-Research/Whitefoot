@@ -222,6 +222,21 @@ theorem going_taken (reads : ReadsTrace (R.setting src) (R.history src)) (record
     rw [← eq] at kept
     exact ⟨kept, closes.slots _ found v holds covers⟩
 
+/-- If a machine scope end still has a symbolic root after the edge,
+the destination retains its version. This also applies after a call. -/
+theorem GoingFrom.kept_versions {origin : Option (ArrivalAt (R.setting src))} {r : StrandReach}
+    (going : GoingFrom R src m prior s f st0 inputs origin r e t events c made own extra roots aside a out)
+    {T : State (R.setting src)} (state : R.stateAt src (SPt.of e.dst) = some T) :
+    ∀ x ∈ own ++ roots, ∀ y ∈ (st0.applyAll e.acts).roots, y.1 = x → (T.rootVer x).isSome = true := by
+  intro x mem y hy eq
+  rw [going.acts] at hy
+  obtain ⟨before, off⟩ := left_roots hy
+  rcases List.mem_append.1 mem with hn | hn
+  · rcases going.hidden x hn with ⟨_, none_⟩ | ⟨_, there⟩
+    · exact absurd eq (none_ y before)
+    · exact there T state
+  · exact absurd (List.mem_append_right _ (by rw [eq]; exact hn)) off
+
 /-- The consumptions the state at the next point says the strand owes
 (`Reader.leftView`) are those the state after the edge does. -/
 theorem owed_next {r : StrandReach} {names : List String} {rel : List (Place × (Owned → List ObjId))} {q : SourcePt}
@@ -297,15 +312,7 @@ theorem went_taken (reads : ReadsTrace (R.setting src) (R.history src)) (recordi
     rw [view]
     exact ⟨inputs, taken⟩
   · obtain ⟨T, state, fewer⟩ := closes.next
-    have kept : ∀ x ∈ own ++ roots, ∀ y ∈ (st0.applyAll e.acts).roots, y.1 = x → (T.rootVer x).isSome = true := by
-      intro x mem y hy eq
-      rw [going.acts] at hy
-      obtain ⟨before, off⟩ := left_roots hy
-      rcases List.mem_append.1 mem with hn | hn
-      · rcases going.hidden x hn with ⟨_, none_⟩ | ⟨_, there⟩
-        · exact absurd eq (none_ y before)
-        · exact there T state
-      · exact absurd (List.mem_append_right _ (by rw [eq]; exact hn)) off
+    have kept := going.kept_versions state
     have owes := owed_next (r := strand.reach) (rel := rel) (act := f.readAct) state fewer kept
     show R.EdgeTaken src m prior s f g m1 st1
       (R.leftView src m s g strand.reach t events ((own ++ roots).map (Root.binding f.act)) rel)
