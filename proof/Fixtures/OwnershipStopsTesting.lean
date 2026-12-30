@@ -52,6 +52,44 @@ def missed (L : Lowered) : List String :=
   (premises.filterMap fun (n, ok) => if ok then none else some n) ++ premisesMissed L ++
     ofRun.filter fun n => !(report.of n).isEmpty
 
+/-! ## Consumption through an atomic binding -/
+
+/-- The same explicit move directly through the binding or through a local
+alias. Check the ownership judgment at the move separately from the accesses
+that the read-only state check sees [OWN-1, SHARE-2]. -/
+private def stateMove (handle state : T) (indirect : Bool) : List String × Bool :=
+  let holder := if indirect then "r" else "v"
+  let refs := if indirect then [("r", state, BindMode.ref)] else []
+  let takeState : Ev T := .init "taken" (.leaf (mv (via holder)))
+  let block := if indirect then [.formRef "r" (via "v"), takeState] else [takeState]
+  let b : Body T :=
+    { params := [("h", handle, .own)], results := ["unit"]
+      locals := [("v", state, .ref), ("taken", state, .own)] ++ refs
+      nodes := [
+        nd [.atomicBegin "v" (B "h") {}] [1],
+        nd block [2],
+        nd [.scopeExit [["taken"] ++ refs.map (·.1)]] [3],
+        nd [.atomicEnd "v"] [4],
+        nd [.scopeExit [["v"]]] [5],
+        nd [.scopeExit [["h"]]] [6],
+        nd [retUnit] []] }
+  let L : Lowered := { prog := [b] }
+  let issues := (analyzeBody cells (L.pr 0) b).rejections.filter (·.node == 1)
+  (issues.map (·.rule), readOnlyStatesKept cells L.pr L.prog)
+
+-- The ordinary handle gives write authority, never ownership of the state.
+#guard stateMove "Shared<Slots<u64>>" "Slots<u64>" false == (["OWN-1"], true)
+#guard stateMove "Shared<Slots<u64>>" "Slots<u64>" true == (["OWN-1"], true)
+
+-- The access must violate readOnlyStatesKept without a competing OWN-1.
+-- The source judgment separately checks that SHARE-2 rejects the move.
+private def protectedStateMove (indirect : Bool) : Bool :=
+  let (issues, kept) := stateMove "SharedRead<CancelState>" "CancelState" indirect
+  !kept && (issues.isEmpty || issues == ["SHARE-2"])
+
+#guard protectedStateMove false
+#guard protectedStateMove true
+
 /-! ## The suspects -/
 
 /-- An atomic statement on a handle of the given type whose block runs
