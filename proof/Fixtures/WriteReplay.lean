@@ -1,4 +1,5 @@
 import Fixtures.MemberCopies
+import Whitefoot.CallProof.WriteCalls
 import Whitefoot.CallProof.WriteTransport
 
 /-! # Ordered edges and covering writes of the member schedules [PAR-1] -/
@@ -161,7 +162,7 @@ private def observed (program : Program) (repeatWrite : Bool) : Option Bool := d
   let steps ← traceOf c (fun _ k => k - 1) fuel (Machine.start c)
   let ms := machines (Machine.start c) steps
   let last ← steps.getLast?
-  let (key, _) ← last.post.launches.find? fun (_, pt) => pt.pos == [4]
+  let (key, point) ← last.post.launches.find? fun (_, pt) => pt.pos == [4]
   let group := last.post.members.filter fun (_, k) => (k.origin, k.site) == key
   let (y, k) ← group.find? fun (_, k) => k.index == 0
   let (sibling, _) ← group.find? fun (_, k) => k.index == 1
@@ -170,9 +171,39 @@ private def observed (program : Program) (repeatWrite : Bool) : Option Bool := d
   let dst := binderName "dst" [1]
   let q := Place.binding ([], 0) dst
   let other := Place.binding ([], 0) (binderName "y" [2])
+  -- Recover the source actual and its declaration at this launch,
+  -- before inspecting either the wrapper or the saved formal.
+  let site ← c.code.siteAt point
+  let main ← c.code.base.source.fn? site.fn
+  let member ← site.solo[k.index]?
+  let ctx := site.ctx c.code.base.params c.code.base.source main member
+  guard (ctx.member.positions main == [[4]])
+  let some (.node "expr_stmt" [.node "call" kids, .leaf _]) := ctx.stmt? [4] | none
+  let .function fn := resolveCall ctx.prm ctx.src (.node "call" kids) | none
+  guard (fn == "put")
+  let callee ← ctx.src.fn? fn
+  let decl ← ctx.src.fnDecl? fn
+  let entry ← (rowEntries decl)[0]?
+  guard (entry.writes && !entry.below && entry.param == "s")
+  let formal ← callee.params[0]?
+  let (label, actual) ← (callArgs kids)[0]?
+  guard (label.getD formal == entry.param && formal == "s")
+  let [some target] := ctx.referredPlaces [4] true actual | none
+  guard (target.place == ⟨.binding dst, []⟩)
+  let index := functionIndex ctx [4] [] kids fn callee decl 0 0
+  let u ← ((c.code.launchView point).member k.index).accesses[index]?
+  let sourceKey ← u.place
+  guard (sourceKey.place == target.place && sourceKey.here == [4] &&
+    !u.own && !u.defines && u.use.writes)
+  let starter ← rowFrame? (ms j) (.strand k.origin)
+  let selection ← sourceKey.loc.duringCall.select siteCells (fun _ => 0)
+    (launchStore (ms j) starter) starter.act (fun _ => none)
+  guard (selection.reach == [q] && !selection.reach.contains other)
   let wrapper := (y, 0)
   let initial := (ms (j+1)).store
   guard (initial.root? (.binding wrapper ("%arg." ++ dst)) == some (Held.ref q))
+  guard (initial.root? (.binding wrapper ("%arg." ++ dst)) != some (Held.ref other) &&
+    (initial.root? (.binding wrapper (entryName formal))).isNone)
   guard (initial.roots.all fun (r, _) => match r with
     | .binding owner name => owner != wrapper || !name.startsWith "$in"
     | _ => true)
@@ -194,11 +225,11 @@ private def observed (program : Program) (repeatWrite : Bool) : Option Bool := d
       checkWriters ms j turn index y access)
     let st ← (ms turn).strand? who
     let f ← st.frames.head?
-    guard (f.act == act && f.point.fn == "put")
+    guard (f.act == act && f.point.fn == fn)
     let before ← rowStoreBefore c (ms turn) st f index
     let .ok _ evs _ := execRow st.reach (Code.rowAt c f.point f.act) (ms turn).store [] | none
     guard ((RowEvent.accesses evs)[index]? == some access &&
-      before.root? (.binding act (entryName "s")) == some (Held.ref q) &&
+      before.root? (.binding act (entryName formal)) == some (Held.ref q) &&
       before.get? q == some (u64V (if turn == i then 0 else 16)) &&
       (ms (turn+1)).store.get? q == some (u64V 16))
   return checkWriters ms j i h y first
