@@ -1,5 +1,6 @@
 import Whitefoot.ConcurrencyProof.BorrowCleanup
 import Whitefoot.ConcurrencyProof.MemberPlaces
+import Whitefoot.ConcurrencyProof.ReplayStorage
 
 /-! # Prospective frozen paths at a member position
 
@@ -15,6 +16,27 @@ variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q}
   {m start n : Machine P} {y : StrandId} {k : MemberKey} {st : Strand P}
   {bounds : MemberSite P → Frame P → List Place → Prop}
   {ls : List Link} {o : ObjId}
+
+/-- Project only after fixing the route. The stored handle at return
+is the last crossing of that very chain. -/
+theorem Chain.returnStorage (chain : Chain ls o) {p : Place} {t : Strand P}
+    (root : p.root = .frozen o) (links : ∀ l ∈ ls, l.atStore m.store) :
+    ReplayStorageProof.ReturnStorage m t p := by
+  obtain ⟨l, hl, eq⟩ := chain.last
+  subst o
+  simp only [ReplayStorageProof.ReturnStorage, root]
+  exact ⟨l.place, .owned (.handle l.obj), links l hl, List.mem_cons_self⟩
+
+theorem Source.returnStorage {ctx : Context P} {es store p route}
+    (source : Source ctx es store p route o) :
+    ReplayStorageProof.ReturnStorage ctx.machine ctx.strand p :=
+  source.chain.1.returnStorage source.root fun l hl => (source.chain.2 l hl).1
+
+theorem Protected.returnStorage {store h loan} (safe : Protected m store h loan)
+    {idx : Nat} {d : Dependency} (occ : loan.others[idx]? = some d) (t : Strand P) :
+    ReplayStorageProof.ReturnStorage m t d.place := by
+  obtain ⟨⟨_, root, chain⟩, _, _, _, look⟩ := safe.dependencies d (List.mem_of_getElem? occ)
+  exact chain.returnStorage root fun l hl => (look l hl).2.1
 
 /-- Keep the agreed physical occurrence as well as the count. -/
 def Link.agreed (l : Link) (m n : Machine P) : Prop :=

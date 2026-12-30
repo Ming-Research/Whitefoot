@@ -42,10 +42,27 @@ theorem selectsStored {s : Store} {t : Strand P} {f : Frame P} {source : Place �
   | selected _ _ get has _ => exact ⟨_, _, get, has⟩
   | frozen _ _ _ get has => exact ⟨_, _, get, has⟩
 
+/-- At return a frozen value needs a stored handle. A concrete read
+and a retained occurrence supply it in different ways. -/
+def ReturnStorage (out : Machine P) (t : Strand P) (p : Place) : Prop :=
+  match p.root with
+  | .frozen o => ∃ q hd, out.store.get? q = some hd ∧ o ∈ hd.handleList
+  | _ => MemberStorage out t p
+
+theorem ReturnStorage.ofMember {out : Machine P} {t : Strand P} {p : Place}
+    (need : MemberStorage out t p) : ReturnStorage out t p := by
+  unfold ReturnStorage
+  cases root : p.root with
+  | frozen o =>
+    simp only [MemberStorage, root] at need
+    obtain ⟨_, _, sel⟩ := need
+    exact selectsStored sel
+  | _ => exact need
+
 /-- The clauses of `MemberReplayStorage` at one return, given that no
 ordinary write of the child's execution after its launch reaches the frozen
 value or the word of an object older than the replay. -/
-theorem storageOf (frk : FrozenRootKept)
+theorem storageAtReturn (frk : FrozenRootKept)
     (g : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest)
     {out : Machine P}
     (path : StepsAlone c env.solo b.starter.id (fun a => z <+: a.originOf b.starter.id) q out)
@@ -55,7 +72,7 @@ theorem storageOf (frk : FrozenRootKept)
       (a.place.root = .frozen o ∨ a.place.root = .word o) → z <+: o.1) :
     (∀ x : CellPart, b.Uses c env x →
         out.store.get? (b.starter.reached x.cell) = v.store.get? (x.copy (z, 0))) ∧
-      ∀ t, out.strand? b.starter.id = some t → ∀ p, MemberStorage out t p →
+      ∀ t, out.strand? b.starter.id = some t → ∀ p, ReturnStorage out t p →
         (∀ name, p.root ≠ .binding (z, 0) name) →
         (∀ x : CellPart, b.Uses c env x → p.overlaps (b.starter.reached x.cell) = false) →
         (¬ InFootprint b.start v p → PlaceAgrees q.store out.store p) ∧
@@ -84,11 +101,11 @@ theorem storageOf (frk : FrozenRootKept)
     exact ⟨final.storage.untouched p away apart (by rw [hr]; trivial),
       final.storage.written p away apart (by rw [hr]; trivial)⟩
   | state o =>
-    simp only [MemberStorage, hr] at need
+    simp only [ReturnStorage, MemberStorage, hr] at need
     exact ⟨final.storage.untouched p away apart (by rw [hr]; exact .inr need),
       final.storage.written p away apart (by rw [hr]; exact .inr need)⟩
   | word o =>
-    simp only [MemberStorage, hr] at need
+    simp only [ReturnStorage, MemberStorage, hr] at need
     obtain ⟨ob, hob, hl⟩ := ReplaySides.liveRoot_live need.2
     have alive : (out.obj? o).all Obj.live = true := by rw [hob]; simp [hl]
     refine ⟨final.storage.untouched p away apart (by rw [hr]; exact .inr alive),
@@ -103,9 +120,8 @@ theorem storageOf (frk : FrozenRootKept)
         final.storage.written p away apart (by rw [hr]; exact mine)⟩
     refine ⟨fun _ => ?_, fun i e a le seen kind ordinary writes cov =>
       (mine (older i e a o le seen kind ordinary writes (.inl ((rootOf a cov).trans hr)))).elim⟩
-    simp only [MemberStorage, hr] at need
-    obtain ⟨f, _, sel⟩ := need
-    obtain ⟨held, h, get, has⟩ := selectsStored sel
+    simp only [ReturnStorage, hr] at need
+    obtain ⟨held, h, get, has⟩ := need
     obtain ⟨w, mem, has'⟩ := Store.handleAtRoot get has
     obtain ⟨_, birth, toOut, _⟩ := ReplaySides.starterPath g path
     have facts := ReplaySides.soloFacts g.facts birth g.ready.live toOut
@@ -120,6 +136,31 @@ theorem storageOf (frk : FrozenRootKept)
         (by rw [hob]; simp [hl])
       exact agreesRoot (.inl hr) (by rw [hr]; exact kept.symm)
     · exact (mine (born ▸ inside)).elim
+
+/-- The clauses of `MemberReplayStorage` at one return, given that no
+ordinary write of the child's execution after its launch reaches the frozen
+value or the word of an object older than the replay. -/
+theorem storageOf (frk : FrozenRootKept)
+    (g : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest)
+    {out : Machine P}
+    (path : StepsAlone c env.solo b.starter.id (fun a => z <+: a.originOf b.starter.id) q out)
+    (final : ReplayAt c env b z varied v q current rest v out)
+    (older : ∀ i (e : Event) (a : Access) (o : ObjId), b.start.trace.size ≤ i →
+      v.trace[i]? = some e → e.kind = .access a → v.objectReleaseAt i = false → a.writes = true →
+      (a.place.root = .frozen o ∨ a.place.root = .word o) → z <+: o.1) :
+    (∀ x : CellPart, b.Uses c env x →
+        out.store.get? (b.starter.reached x.cell) = v.store.get? (x.copy (z, 0))) ∧
+      ∀ t, out.strand? b.starter.id = some t → ∀ p, MemberStorage out t p →
+        (∀ name, p.root ≠ .binding (z, 0) name) →
+        (∀ x : CellPart, b.Uses c env x → p.overlaps (b.starter.reached x.cell) = false) →
+        (¬ InFootprint b.start v p → PlaceAgrees q.store out.store p) ∧
+        (∀ i (e : Event) (a : Access), b.start.trace.size ≤ i → v.trace[i]? = some e →
+          e.kind = .access a → v.objectReleaseAt i = false → a.writes = true →
+          a.place.covers p = true → PlaceAgrees v.store out.store p) := by
+  obtain ⟨copies, places⟩ := storageAtReturn frk g path final older
+  refine ⟨copies, ?_⟩
+  intro t found p need
+  exact places t found p (ReturnStorage.ofMember need)
 
 end ReplayStorageProof
 
