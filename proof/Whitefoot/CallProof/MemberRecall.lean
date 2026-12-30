@@ -39,7 +39,7 @@ theorem recallCurrent (m : Machine SourcePt) (now : Store) (act : ActId) (r : Ro
     (other : ∀ x, viewNames m.running r ≠ .binding act x) :
     ((m.store.renamed (viewNames m.running)).recall (now.renamed (viewNames m.running)) act).root?
       (viewNames m.running r) = (now.root? r).map (Held.renamed (viewNames m.running)) := by
-  rw [recall_root, if_neg, Store.root?_renamed (viewNames_injective m.running)]
+  rw [recall_root, ite_eq_right, Store.root?_renamed (viewNames_injective m.running)]
   cases h : viewNames m.running r with
   | binding a x =>
     have ne : a ≠ act := fun e => other x (by rw [h, e])
@@ -207,19 +207,19 @@ theorem memberPathStep {T : Type} [DecidableEq T] (o : OverlapAt T)
     (m : Machine SourcePt) (g : Frame SourcePt) (a : CodePath) (now next : Store)
     (viewed : Sel) :
     let names := viewNames m.running
-    let recall := fun s : Store => (m.store.renamed names).recall (s.renamed names) g.readAct
+    let recalledStore := fun s : Store => (m.store.renamed names).recall (s.renamed names) g.readAct
     let stands := fun s : Store => ∃ l later, o.resolve a = some l ∧
-      l.heldAt o.tc val (recall s) g.readAct targets = true ∧
-      l.targetHeld o.tc val (recall s) g.readAct targets = true ∧
-      l.select o.tc val (recall s) g.readAct targets = some later ∧ viewed.IsPrefix later
+      l.heldAt o.tc val (recalledStore s) g.readAct targets = true ∧
+      l.targetHeld o.tc val (recalledStore s) g.readAct targets = true ∧
+      l.select o.tc val (recalledStore s) g.readAct targets = some later ∧ viewed.IsPrefix later
     (∀ l, o.resolve a = some l → PlainSteps l.allSteps) →
     (∀ l, o.resolve a = some l → ∀ (p : Loc T) (step : StepR T) (ts : List (StepR T)) (w : Place),
       ((p.extend [step]).extend ts = l ∨ (p.extend [step]).extend ts = .path l.known) →
       step.readsStorage = true →
-      p.select o.tc val (recall now) g.readAct targets = some (.one w) →
-      Store.KeepsStorage o.tc (recall now) (recall next) w) →
+      p.select o.tc val (recalledStore now) g.readAct targets = some (.one w) →
+      Store.KeepsStorage o.tc (recalledStore now) (recalledStore next) w) →
     stands now → stands next := by
-  intro names recall stands plain kept current
+  intro names recalledStore stands plain kept current
   obtain ⟨l, x, res, held, target, sel, pre⟩ := current
   obtain ⟨h, t, y, hy, grows⟩ := recalled_keeps (before := m.store.renamed names)
     (s := now.renamed names) (u := next.renamed names) (act := g.readAct)
@@ -235,22 +235,22 @@ theorem memberPathAlong {T : Type} [DecidableEq T] (o : OverlapAt T)
     (ms : Nat → Machine SourcePt) (j n : Nat) (g : Frame SourcePt)
     (a : CodePath) (viewed : Sel) :
     let names := viewNames (ms j).running
-    let recall := fun t : Nat =>
+    let recalledStore := fun t : Nat =>
       ((ms j).store.renamed names).recall ((ms t).store.renamed names) g.readAct
     let stands := fun t : Nat => ∃ l later, o.resolve a = some l ∧
-      l.heldAt o.tc val (recall t) g.readAct targets = true ∧
-      l.targetHeld o.tc val (recall t) g.readAct targets = true ∧
-      l.select o.tc val (recall t) g.readAct targets = some later ∧ viewed.IsPrefix later
+      l.heldAt o.tc val (recalledStore t) g.readAct targets = true ∧
+      l.targetHeld o.tc val (recalledStore t) g.readAct targets = true ∧
+      l.select o.tc val (recalledStore t) g.readAct targets = some later ∧ viewed.IsPrefix later
     (∀ l, o.resolve a = some l → PlainSteps l.allSteps) →
     stands (j + 1) →
     (∀ t, j < t → t < n → stands t → ∀ l, o.resolve a = some l →
       ∀ (p : Loc T) (step : StepR T) (ts : List (StepR T)) (w : Place),
       ((p.extend [step]).extend ts = l ∨ (p.extend [step]).extend ts = .path l.known) →
       step.readsStorage = true →
-      p.select o.tc val (recall t) g.readAct targets = some (.one w) →
-      Store.KeepsStorage o.tc (recall t) (recall (t + 1)) w) →
+      p.select o.tc val (recalledStore t) g.readAct targets = some (.one w) →
+      Store.KeepsStorage o.tc (recalledStore t) (recalledStore (t + 1)) w) →
     ∀ t, j < t → t ≤ n → stands t := by
-  intro names recall stands plain first kept t
+  intro names recalledStore stands plain first kept t
   induction t with
   | zero => intro h; exact False.elim (Nat.not_lt_zero _ h)
   | succ t ih =>

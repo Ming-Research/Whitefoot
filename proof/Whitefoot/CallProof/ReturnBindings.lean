@@ -36,9 +36,10 @@ theorem Handed.result (steps : Handed w own ns t u) (x : String) (mem : x ∈ ns
   | @skip n names s last v get leaves tail ih =>
     by_cases later : x ∈ names
     · exact ih later
-    obtain rfl := (List.mem_cons.mp mem).resolve_right later
+    have same : x = n := (List.mem_cons.mp mem).resolve_right later
+    subst n
     refine ⟨v, get, ?_⟩
-    rw [if_pos leaves]
+    rw [ite_eq_left leaves]
     exact tail.keeps _ fun y hy eq => later ((Root.binding.inj eq).2.symm ▸ hy)
   | @put n names s last v get stays tail ih =>
     by_cases later : x ∈ names
@@ -52,12 +53,15 @@ theorem Handed.result (steps : Handed w own ns t u) (x : String) (mem : x ∈ ns
         cases eq
         simp only [stays, Bool.false_eq_true, ↓reduceIte]
       · rw [Store.root?_setRoot_other _ _ (fun eq => same (Root.binding.inj eq).2)]
-    obtain rfl := (List.mem_cons.mp mem).resolve_right later
+    have same : x = n := (List.mem_cons.mp mem).resolve_right later
+    subst n
     refine ⟨v, get, ?_⟩
-    rw [if_neg (Bool.eq_false_iff.mp stays), tail.keeps _ (fun y hy eq => later ((Root.binding.inj eq).2.symm ▸ hy))]
-    exact Store.root?_setRoot_self _ _ _
+    rw [ite_eq_right (Bool.eq_false_iff.mp stays)]
+    refine (tail.keeps (.binding (w.owner own x) x) ?_).trans (Store.root?_setRoot_self _ _ _)
+    intro y hy eq
+    exact later ((Root.binding.inj eq).2.symm ▸ hy)
 
-variable {T : Type} [DecidableEq T] {tc : TypeCells T} {b : Body T} {runs : String → Option Bool}
+variable {T : Type} {tc : TypeCells T} {b : Body T} {runs : String → Option Bool}
 
 private theorem kindNamed (g : Root → Root) (k : Option (Kind T)) (v : Held) :
     Kind.admitsAt tc k (v.renamed g) ↔ Kind.admitsAt tc k v := by
