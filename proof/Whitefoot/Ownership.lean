@@ -59,6 +59,9 @@ structure AtomicHead (Ty : Type) where
   guard : List (RPlace Ty) := []
   beside : List (String × RPlace Ty) := []
   before : Nat := 0
+  /-- Bindings of settling states opened outside the declaring module.
+  Keep their names separate from the machine's choice of a target. -/
+  externalSettling : List String := []
 
 /-- Every binding of a statement with its handle's place, in written order. -/
 def AtomicHead.named {Ty : Type} (g : AtomicHead Ty) (x : String) (h : RPlace Ty) : List (String × RPlace Ty) :=
