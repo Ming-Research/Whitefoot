@@ -496,7 +496,8 @@ private def projected (operation : String) (event : String → Ev T)
     (writer : Option Modules.ModId := some caller) (duplicate : Bool := false)
     (missingPoint : Bool := false) (ro : Bool := false)
     (ordinary : Bool := false) (replaceState : Bool := false) (helper : Bool := false)
-    (workOrdinal : Option Nat := none) (allSites : Bool := false) : Option (List (String × String)) := do
+    (workOrdinal : Option Nat := none) (allSites : Bool := false) (severalArgs : Bool := false) :
+    Option (List (String × String)) := do
   let second := if duplicate then ", y = &h" else ""
   let targets := match workOrdinal with
     | some 0 => "work = &a, x = &h"
@@ -535,9 +536,10 @@ private def projected (operation : String) (event : String → Ev T)
   let q := if missingPoint then [99] else [0, 0, 0]
   let part : ReadBodies.ReadBody T :=
     { body := b, points := [(([0], 0), 0), ((q, 0), 1)] }
-  let callee : Body T := {
-    params := [("p", "bool", .ref), ("skip", "bool", .ref), ("q", "bool", .ref)]
-    row := [rowWrites "p", rowReads "skip", rowWrites "q"] }
+  let callee : Body T := if severalArgs then
+      { params := [("p", "bool", .ref), ("skip", "bool", .ref), ("q", "bool", .ref)]
+        row := [rowWrites "p", rowReads "skip", rowWrites "q"] }
+    else { params := [("p", "bool", .ref)], row := [rowWrites "p"] }
   let r : ReadBodies.ReadBodies T :=
     { prog := if helper then [b, callee] else [b]
       parts := if helper then [("main", some part), ("change", none)] else [("main", some part)] }
@@ -579,14 +581,17 @@ private def sameSwap (x : String) : Ev T := .swap (via x) (via x)
 
 #guard projected "set x^ = move fresh;" (fun x => .assign (via x) (.leaf (mv (B "fresh"))))
   (replaceState := true) == some [("SHARE-2", site ++ " access 2")]
+#guard projected "change(p: &x^.fired);" (fun x => .call 1 [.ref (fired x)] [fired x] [] false)
+  (helper := true) == some [("SHARE-2", site ++ " access 0 argument 1 (p)")]
+
 -- Isolate SHARE-2 from the separate call-overlap judgment. A read
 -- between two writes must not renumber the last written argument.
 private def multiple := "change(p: &x^.fired, skip: &x^.fired, q: &x^.fired);"
 private def multiCall (x : String) : Ev T :=
   .call 1 [.ref (fired x), .ref (fired x), .ref (fired x)] [fired x, fired x] [] false
-#guard projected multiple multiCall (helper := true) ==
+#guard projected multiple multiCall (helper := true) (severalArgs := true) ==
   some [("SHARE-2", site ++ " access 0 argument 1 (p)")]
-#guard projected multiple multiCall (helper := true) (allSites := true) ==
+#guard projected multiple multiCall (helper := true) (severalArgs := true) (allSites := true) ==
   some [("site", site ++ " access 0 argument 1 (p)"), ("site", site ++ " access 1 argument 3 (q)")]
 #guard projected "set x^ = 1_u64;" (fun x => .assign (via x) (.leaf (lit (u 1))))
   (ordinary := true) == some []

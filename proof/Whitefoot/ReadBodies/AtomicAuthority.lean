@@ -7,6 +7,21 @@ namespace Kernel.ReadBodies
 
 variable {Ty : Type} [DecidableEq Ty]
 
+/-- The argument ordinal addresses the original call, including arguments
+that only read. Use its written label when present. -/
+private def operandSite (src : Source) (pt : SourcePt) (access : WriteAccess) : String :=
+  let site := s!" access {access.ordinal}"
+  match access.argument with
+  | none => site
+  | some i =>
+    let label : Option String := do
+      let f ← src.fn? pt.fn
+      let t ← stmtAt f.body pt.pos
+      let call ← t.stmt.own.find? (·.prod == "call")
+      let (name, _) ← (callArgs call.kids)[i]?
+      name
+    site ++ s!" argument {i + 1}" ++ ((label.map fun n => s!" ({n})").getD "")
+
 /-- The ordinal is local to the statement in this function instance.
 Keep the phase and event number when two writes have one statement. -/
 def ReadBodies.bindingSites (r : ReadBodies Ty) (inp : Inputs Ty)
@@ -15,7 +30,7 @@ def ReadBodies.bindingSites (r : ReadBodies Ty) (inp : Inputs Ty)
   let outside ← inp.externalSettling { fn, pos } i
   let ws ← r.locatedAtomicWrites inp.tc pr inp.src fn pos i
   return (outside, ws.map fun (pt, w) =>
-    s!"{pt.fn} {pt.pos} phase {pt.phase} node {w.node} event {w.event}")
+    s!"{pt.fn} {pt.pos} phase {pt.phase} node {w.node} event {w.event}" ++ operandSite inp.src pt w.access)
 
 /-- Assemble the two fields consumed by atomicStmtAt. The source walk
 enumerates all binding keys. Failure at any key leaves the whole reading

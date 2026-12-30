@@ -13,11 +13,21 @@ namespace Kernel.ReadBodies
 
 variable {Ty : Type} [DecidableEq Ty]
 
+/-- Zero-based non-read group within the event, before expanding aliases,
+and the original argument position when the write is through an operand. -/
+structure WriteAccess where
+  kind : AccessKind
+  ordinal : Nat
+  argument : Option Nat
+
 structure BindingWrite (Ty : Type) where
   node : Nat
   event : Nat
-  kind : AccessKind
+  access : WriteAccess
   loc : Loc Ty
+
+/-- The kind is still available without unpacking the source identity. -/
+def BindingWrite.kind {Ty : Type} (w : BindingWrite Ty) : AccessKind := w.access.kind
 
 /-- A missing holder leaves a dereference in the path returned by
 `resolve`. Neither that nor an empty target set establishes absence of writes. -/
@@ -26,23 +36,39 @@ private def resolved (ls : List (Loc Ty)) : Bool :=
     | .path _ => true
     | .cover _ _ suffix _ => !suffix.contains .deref
 
+/-- Direct consumptions of call operands follow the moved arguments.
+The first operand of an update has been taken out of its argument list. -/
+private def movedArguments (args : List (Arg Ty)) (offset : Nat) : List Nat :=
+  args.zipIdx.filterMap fun (arg, i) => match arg with
+    | .own (.use _ .move) => some (i + offset)
+    | _ => none
+
 /-- Direct writes and consumptions, callee writes after substitution, and
 the result destination. A word claim changes the cell, not the storage
 containing its handle. It has no locations. -/
 def writeGroups (prog : OwnProgram Ty) (c : Ctx Ty) (st : AState Ty) (e : Ev Ty) :
-    List (AccessKind × List (Loc Ty)) :=
-  let direct := (evAccesses oneRead c st 0 e).filterMap fun a =>
-    if a.kind == .read || (a.isWord && a.locs.isEmpty) then none else some (a.kind, a.locs)
-  let called := ((e.calledRow prog).map (·.1)).getD []
-  let effects := called.filterMap fun (_, k, p) =>
-    if k == .writes then some (AccessKind.write, resolve st p) else none
-  let result := match e with
-    | .update p .. => [(AccessKind.write, resolve st p)]
+    List (WriteAccess × List (Loc Ty)) :=
+  let operands := match e with
+    | .swap .. => [0, 1]
+    | .call _ args .. => movedArguments args 0
+    | .update p _ args _ =>
+      (if targetConsumed c p then [0] else []) ++ movedArguments args 1
     | _ => []
-  direct ++ effects ++ result
+  let direct := (evAccesses oneRead c st 0 e).filter fun a =>
+    a.kind != .read && !(a.isWord && a.locs.isEmpty)
+  let groups := direct.zipIdx.map fun (a, i) => (a.kind, operands[i]?, a.locs)
+  let called := ((e.calledRow prog).map (·.1)).getD []
+  let offset := match e with | .update .. => 1 | _ => 0
+  let effects := called.filterMap fun (i, k, p) =>
+    if k == .writes then some (AccessKind.write, some (i + offset), resolve st p) else none
+  let result : List (AccessKind × Option Nat × List (Loc Ty)) := match e with
+    | .update p .. => [(AccessKind.write, none, resolve st p)]
+    | _ => []
+  (groups ++ effects ++ result).zipIdx.map fun ((kind, argument, locs), ordinal) =>
+    ({ kind, ordinal, argument }, locs)
 
 def eventWrites (prog : OwnProgram Ty) (c : Ctx Ty) (st : AState Ty) (e : Ev Ty) :
-    Option (List (AccessKind × Loc Ty)) := do
+    Option (List (WriteAccess × Loc Ty)) := do
   let linked := match e with
     | .call .. | .update .. => (e.calledRow prog).isSome
     | _ => true
@@ -54,9 +80,9 @@ def eventWrites (prog : OwnProgram Ty) (c : Ctx Ty) (st : AState Ty) (e : Ev Ty)
 /-- A successful projection records exactly the locations of the groups,
 including every alternative in a joined reference. -/
 theorem eventWrites_iff {prog : OwnProgram Ty} {c : Ctx Ty} {st : AState Ty} {e : Ev Ty}
-    {ws : List (AccessKind × Loc Ty)} (read : eventWrites prog c st e = some ws)
-    (kind : AccessKind) (loc : Loc Ty) :
-    (kind, loc) ∈ ws ↔ ∃ g ∈ writeGroups prog c st e, g.1 = kind ∧ loc ∈ g.2 := by
+    {ws : List (WriteAccess × Loc Ty)} (read : eventWrites prog c st e = some ws)
+    (access : WriteAccess) (loc : Loc Ty) :
+    (access, loc) ∈ ws ↔ ∃ g ∈ writeGroups prog c st e, g.1 = access ∧ loc ∈ g.2 := by
   unfold eventWrites at read
   dsimp only at read
   split at read
@@ -83,7 +109,7 @@ def bodyWrites (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (pro
     let (_, writes) ← node.evs.zipIdx.foldlM (init := (initial, ([] : List (BindingWrite Ty))))
       fun (st, acc) (e, i) => do
         let ws ← eventWrites prog c st e
-        return ((evStep c st e).1, acc ++ ws.map fun (kind, loc) => (⟨j, i, kind, loc⟩ : BindingWrite Ty))
+        return ((evStep c st e).1, acc ++ ws.map fun (access, loc) => (⟨j, i, access, loc⟩ : BindingWrite Ty))
     return writes
   return nodes.flatten
 
