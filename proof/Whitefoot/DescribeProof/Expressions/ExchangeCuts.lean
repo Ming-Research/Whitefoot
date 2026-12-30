@@ -18,7 +18,7 @@ variable {Q : Type}
 stops. -/
 inductive Cut : Row Q → Row Q → Prop
   | same (r : Row Q) : Cut r r
-  | outside (r : Row Q) (why : String) : Cut r (.outside why)
+  | outside (r : Row Q) (why : String) (other : why ≠ "the selecting key set is malformed") : Cut r (.outside why)
   | read {p : Place} {k k' : Held → Row Q} (each : ∀ h, Cut (k h) (k' h)) : Cut (.read p k) (.read p k')
   | consume {p : Place} {k k' : Held → Row Q} (each : ∀ h, Cut (k h) (k' h)) :
       Cut (.consume p k) (.consume p k')
@@ -43,7 +43,7 @@ theorem Cut.at_write {r next : Row Q} {p : Place} {v : Held} (h : Cut r (.write 
 theorem Cut.trans {a b c : Row Q} (first : Cut a b) (second : Cut b c) : Cut a c := by
   induction second generalizing a with
   | same => exact first
-  | outside => exact .outside _ _
+  | outside _ _ other => exact .outside _ _ other
   | read _ ih =>
     obtain ⟨_, rfl, each⟩ := first.at_read
     exact .read fun x => ih x (each x)
@@ -81,13 +81,13 @@ def cutting {σ : StateSetting} {act : ActId} {E : Prop} (K : Walking σ Q act E
   left_after := K.left_after
   edge_after := K.edge_after
   edge_first := K.edge_first
-  own := K.own
+  stays := K.stays
   read := by
     rintro p k acc st a ⟨r, stands, cut⟩
     obtain ⟨k₀, rfl, each⟩ := cut.at_read
-    rcases K.read stands with stop | ⟨evs, x, y, there, walk, alike, next, left, valid⟩
+    rcases K.read stands with stop | ⟨evs, x, y, there, exists_, walk, alike, next, left, valid⟩
     · exact .inl stop
-    · exact .inr ⟨evs, x, y, there, walk, alike, ⟨_, next, each y⟩, left, valid⟩
+    · exact .inr ⟨evs, x, y, there, exists_, walk, alike, ⟨_, next, each y⟩, left, valid⟩
   consume := by
     rintro p k acc st a ⟨r, stands, cut⟩
     obtain ⟨k₀, rfl, each⟩ := cut.at_consume

@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Expressions.CallRows
 import Whitefoot.DescribeProof.Expressions.ExchangeOperands
 import Whitefoot.DescribeProof.Expressions.ExchangeTypes
 
@@ -41,17 +42,18 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
 
 /-- The exchange is taken where its reads and writes are once both operands
 are located (`finish`). -/
-theorem exchange_of_located (places : PlacesStep) (forms : ReferencesForm)
+theorem exchange_of_located (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
+    (selections : SelectionForm)
     {h : DescribePremises w permits src env start received} {free : RaceFreeRuns (R.started src start received) env}
     {reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m}
     {ready : Ready m s f} {found : m.strand? s = some strand} {plain : strand.reach.redirect = []}
     {writes : WritesTake R src env start m prior}
     (given : OperandPremises env start received m prior s f
-      (cutting (rowWalking h free reach ready found plain writes False)) fn rd q written)
+      (cutting (rowWalking (h.runsAt free reach) (h.tries free) ready found plain writes False)) fn rd q written)
     {tree : Tree} {fuel depth : Nat}
     (listed : (tree, rd, fuel, q, written) ∈
       rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point) {e : Tree}
-    (mem : (q, written e) ∈ typedExprs fn) {ck : List Tree} (kids : e.kids = [.node "call" ck])
+    (mem : (q, written e) ∈ typedExprs fn) (origin : RowOrigin R src f fn rd q written e) {ck : List Tree} (kids : e.kids = [.node "call" ck])
     (swap : resolveCall (R.params src) (R.source src) (.node "call" ck) = .exchange)
     {n n' : Option String} {l r : Tree} (args : callArgs ck = [(n, l), (n', r)]) {tl tr : Tree}
     (left : referredPlace? l = some tl) (right : referredPlace? r = some tr)
@@ -68,7 +70,7 @@ theorem exchange_of_located (places : PlacesStep) (forms : ReferencesForm)
     (finish : ∀ b mid c' out es es' p q ks ks' o₁ o₂ t t',
       Located R src m prior s f strand lz rz as bs [i, j, c, d, .lit result .unit ty] st a b c' held mid out acc
         es es' p q ks ks' (k (.owned .unit)) →
-      c'.store.get? p = some o₁ → c'.store.get? q = some o₂ → c'.store.placeExists q = true →
+      c'.store.get? p = some o₁ → c'.store.get? q = some o₂ → c'.store.placeExists p = true → c'.store.placeExists q = true →
       c'.store.put p (some o₂) = some t → t.put q (some o₁) = some t' →
       WalkTaken ((st.applyAll as).applyAll bs) [i, j, c, d, Act.lit result .unit ty] c' out
         (fun more a' => ValidOn m s f.readAct (acc ++ es ++ es') more ((st.applyAll as).applyAll bs) c'
@@ -84,11 +86,12 @@ theorem exchange_of_located (places : PlacesStep) (forms : ReferencesForm)
           (st.applyAll (as ++ bs ++ [i, j, c, d, Act.lit result .unit ty])) a1)
         (fun _ v value => StandsFor rd (st.applyAll (as ++ bs ++ [i, j, c, d, Act.lit result .unit ty])) e result v value)
         [] fin := by
-  let K := cutting (rowWalking h free reach ready found plain writes False)
+  let K := cutting (rowWalking (h.runsAt free reach) (h.tries free) ready found plain writes False)
   let five := [i, j, c, d, Act.lit (σ := R.setting src) result .unit ty]
   obtain ⟨_, _, mv, _, _, _, _, back, typed, _⟩ :=
     exchange_source h.accepts h.reads h.laws given.fn_ row.1 listed mem kids swap args
-  rw [args] at typed
+  have origins := Arguments.call_origins origin kids
+  rw [args] at typed origins
   have typedL := typed l List.mem_cons_self
   have typedR := typed r (List.mem_cons_of_mem _ List.mem_cons_self)
   rw [← back] at typedL typedR
@@ -123,14 +126,14 @@ theorem exchange_of_located (places : PlacesStep) (forms : ReferencesForm)
       (held := held) (l := lz) (why := why) h.laws secondActs ri rj wf' formed stop
       (fun events a1 => ValidOn m s f.readAct acc events st a (st.applyAll (as ++ bs ++ five)) a1)
       (fun _ v value => StandsFor rd (st.applyAll (as ++ bs ++ five)) e result v value)
-  have first := referred_evaluated places forms given typedL.1 typedL.2 left singleL firstActs
+  have first := referred_evaluated places forms entries selections given typedL.1 typedL.2 (origins l List.mem_cons_self) left singleL firstActs
     (later := bs ++ five) (k := fun u => V u k) edge placed start_
   cases first with
   | stops why walk undefined =>
     exact ⟨.stops why, K.bind_stops (V := V) walk, stopped why (.inl undefined)⟩
   | gives es u u' b mid walk taken left_ value alike next =>
   have edge' : EdgeOf R src m prior s f (bs ++ five) (st.applyAll as) b mid := edge.after rootlessL taken
-  have next' := referred_evaluated places forms given typedR.1 typedR.2 right singleR secondActs
+  have next' := referred_evaluated places forms entries selections given typedR.1 typedR.2 (origins r (List.mem_cons_of_mem _ List.mem_cons_self)) right singleR secondActs
     (later := five) (k := fun v => after k u' v) edge' (placed.after taken rootlessL) next
   cases next' with
   | stops why walk' undefined =>
@@ -160,9 +163,9 @@ theorem exchange_of_located (places : PlacesStep) (forms : ReferencesForm)
         (fun k : Held → Row SourcePt => Row.exchange p q (k (.owned .unit))) e →
         K.Ends c'.store (fun k => after k (.ref p ks) (.ref q ks')) e := fun walk => walk
     rcases exchange_walk (Q := SourcePt) strand.reach plain c'.store p q with
-      ⟨o₁, o₂, t, t', po, qo, there, one, two, ends⟩ | ⟨why, owner, ends⟩
+      ⟨o₁, o₂, t, t', po, qo, here, there, one, two, ends⟩ | ⟨why, owner, ends⟩
     · refine ⟨_, both (e := .gives t' _ (Held.owned .unit)) (lift ends), ?_⟩
-      have rest := finish b mid c' out es es' p q ks ks' o₁ o₂ t t' at_ po qo there one two
+      have rest := finish b mid c' out es es' p q ks ks' o₁ o₂ t t' at_ po qo here there one two
       have valid := at_.valid
       have whole : st.applyAll (as ++ bs ++ [i, j, c, d, Act.lit result .unit ty]) =
           ((st.applyAll as).applyAll bs).applyAll [i, j, c, d, Act.lit result .unit ty] := by

@@ -85,6 +85,41 @@ theorem exchange_in_use (laws : StateLaws σ) {st : State σ} (well : st.WellFor
     rw [← before, ← HeldReferences.known_in well (wellFormed_iff.2 wf) quiet.adds.nodes has_, ← same, after]
     exact known
 
+/-- The write may be separated from the walk by the other operand, the
+two reads and a write. Its formation still checks every original target.
+In particular the located operand cannot be the readonly number of entries. -/
+theorem exchange_storage (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true)
+    {a : ArrivalAt σ} {v : SValuation} {q : PlaceAt} {p : KeyedPlace} (reads : q.Reads st a v p)
+    {x ver : String} {act : Act σ} (writes : q.writing x ver = some act)
+    {before : List (Act σ)} (formed : st.actsFormed before = true)
+    (write : act.formedIn (st.applyAll before) = true) : q.Is st a v p.place := by
+  rcases reads with is | ⟨_, _, _, _, _, ref, through, t, _, number, found⟩
+  · exact is
+  obtain ⟨_, _, _, ty, _⟩ := found.number.physical
+  obtain ⟨_, type, _⟩ := Option.bind_eq_some_iff.1 ty
+  have has_ := has_of_tyOf type
+  have kept := RootTypes.keeps_acts laws (wellFormed_iff.1 well) formed
+  have names := kept.names.canon (RootTypes.known_of_ty type)
+  have wf := FormsProof.acts_wellFormed laws well formed
+  have sub : ∀ n ∈ st.nodes, n ∈ (st.applyAll before).nodes := fun n mem =>
+    List.mem_of_find?_eq_some (kept.nodes _ _ (node?_of_mem (wf_parts well).1 mem))
+  have same := ClauseReads.targets_in well wf sub has_
+  have canon : (st.applyAll before).canon ((st.applyAll before).canon ref) =
+      (st.applyAll before).canon ref := by
+    rw [names]
+    exact canon_of_has wf (has_of_sub sub has_)
+  rw [FormsProof.targets_canon _ (canon_of_has well has_), ← names, FormsProof.targets_canon _ canon] at same
+  simp only [PlaceAt.writing, through, Option.some.injEq] at writes
+  subst act
+  simp only [Act.formedIn, Bool.and_eq_true, List.all_eq_true] at write
+  have mem : t ∈ (st.applyAll before).targetsOf (st.applyAll before).nodes.length ref := by
+    rw [same]
+    exact (List.mem_filter.1 (found.one.symm ▸ List.mem_singleton.2 rfl :
+      t ∈ (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)))).1
+  have writable := (write.1.1.1.2 t mem).2.2
+  rw [number] at writable
+  cases writable
+
 end Use
 
 /-- A read that comes next on an edge, at a place the walk has found, finds there what
@@ -129,23 +164,30 @@ def ExchangeFound (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
     ∀ st a b c' held mid out acc es es' p q ks ks' next x y,
       Located R src m prior s f strand l r as bs [i, j, c, d, .lit result .unit ty] st a b c' held mid out acc es es'
         p q ks ks' next →
-      c'.store.get? p = some (.owned x) → c'.store.get? q = some (.owned y) → (p.covers q = true → p = q) →
+      c'.store.placeExists p = true → c'.store.get? p = some (.owned x) → c'.store.get? q = some (.owned y) → (p.covers q = true → p = q) →
       OperandsFound R src m prior s f l r i j c d result ty ((st.applyAll as).applyAll bs) c' out (acc ++ es ++ es')
         p q y
 
 /-- A row that exchanges two places and its acts take the exchange together. -/
-theorem exchanges_of_found (places : PlacesStep) (forms : ReferencesForm)
+theorem exchanges_of_found (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
+    (selections : SelectionForm) (whole : SelectingSetsWhole)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
-    (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys) (others : OthersAndAtomic)
-    (written_ : EveryDescribed WritesLed)
+    (known : ReferentsKnown) (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys) (others : OthersAndAtomic)
+    (written_ : WrittenPlacesLed)
     (read : EveryDescribed PlacesRead) (found_ : EveryDescribed ExchangeFound) : EveryDescribed RowExchanges := by
   intro R w permits src env start received h free m prior so s f strand ready found plain fn fn_ tree rd fuel q written
-    listed e inside ck kids swap _ _ _ gives st a held acc row k stands takes
+    listed e inside origin ck kids swap _ _ _ gives st a held acc row k stands takes
   have reach := newest_reached so.execution
-  have given := at_reading (s := s) (f := f) covered formed typed ways selects refs led keys others h free so
-    (cutting (rowWalking h free reach ready found plain takes False)) fn_ listed (.inl ready) (fun edge => edge)
+  have given := at_reading (s := s) (f := f) covered formed typed ways selects refs known led keys others h free so
+    (cutting (rowWalking (h.runsAt free reach) (h.tries free) ready found plain takes False)) fn_ listed (.inl ready) (fun edge => edge)
     (fun ⟨_, stands, _⟩ => ⟨_, RowAt.valid stands⟩)
+    (fun _ {_ _ _} ⟨_, stands, cut⟩ => by
+      cases cut with
+      | outside _ _ other => exact other rfl
+      | same =>
+        obtain ⟨u, path, _⟩ := RowAt.stands stands
+        exact whole R w permits src env start received h free m prior so s f strand ready found u _ path)
   obtain ⟨_, _, _, _, _, _, args, left, right, made⟩ := exchange_arguments kids swap gives
   obtain ⟨as, bs, l, r, i, j, c, d, ty, firstActs, secondActs, unit, ri, rj, wc, wd, rfl, rfl⟩ := exchange_acts made
   have four : OnEdge R src m prior s f (as ++ bs ++ [i, j, c, d]) st a held :=
@@ -156,18 +198,20 @@ theorem exchanges_of_found (places : PlacesStep) (forms : ReferencesForm)
   have typedUnit := exchange_result_type h.accepts h.reads h.laws fn_ row.1 listed inside kids swap args unit
   have ordinary : OrdinaryExchangePaths R src m prior s f :=
     fun ref steps right ver st a held edge v hv cover valid resolves t only c ty hc hty _ =>
-      (written_ R w permits src env start received h free m prior so s f ready ref steps (.value right) ver st a held edge
+      (written_ covered formed ways selects R w permits src env start received h free m prior so s f ready ref steps (.value right) ver st a held edge
         v hv cover valid resolves t only c ty hc hty).2.1
-  refine exchange_of_located places forms given listed inside kids swap args left right firstActs secondActs ri rj wc wd
-    row stands fun b mid c' out es es' p p' ks ks' _ _ _ _ at_ po qo there one two => ?_
+  refine exchange_of_located places forms entries selections given listed inside origin kids swap args left right firstActs secondActs ri rj wc wd
+    row stands fun b mid c' out es es' p p' ks ks' _ _ _ _ at_ po qo existsP there one two => ?_
   obtain ⟨x, y, rfl, rfl, safe⟩ := exchange_places_apart h free reach ready found plain at_.stands po qo
   have both := found_ R w permits src env start received h free m prior so s f strand ready found plain fn fn_ tree rd
     fuel q written listed _ _ _ _ _ _ _ _ _ as bs l r i j c d firstActs secondActs ri rj wc wd st a b c' held mid out
-    acc es es' p p' ks ks' _ x y at_ po qo safe
+    acc es es' p p' ks ks' _ x y at_ existsP po qo safe
   have inRow : InRow R src m prior s f (acc ++ es ++ es') [i, j, c, d, .lit _ .unit ty]
       ((st.applyAll as).applyAll bs) c' out :=
     ⟨at_.last.on, by rw [List.append_assoc]; exact at_.valid.1, at_.last.placed⟩
   obtain ⟨well, formedLast⟩ := inRow.1.formed h.accepts h.reads h.laws
+  have beforeD := RootTypes.formed_append (xs := [i, j, c]) (ys := [d, .lit _ .unit ty]) formedLast
+  have fd := (Bool.and_eq_true_iff.mp beforeD.2).1
   simp only [State.actsFormed, Bool.and_eq_true] at formedLast
   obtain ⟨fi, fj, _⟩ := formedLast
   have reads := read R w permits src env start received h free m prior so s f ready
@@ -179,7 +223,9 @@ theorem exchanges_of_found (places : PlacesStep) (forms : ReferencesForm)
     obtain ⟨second, keys⟩ := at_.refersSecond v hv cover p' ks' rfl
     have used := fun later inside => exchange_in_use h.laws well ri rj fi fj keys (later := later) inside
     have here := both.kept v hv cover
-    exact ⟨here, second there (used _ (List.mem_cons_of_mem _ List.mem_cons_self)),
+    have storage := exchange_storage h.laws well
+      (second there (used _ (List.mem_cons_of_mem _ List.mem_cons_self))) wd beforeD.1 fd
+    exact ⟨here, storage,
       reads l _ i ri _ _ _ _ _ inRow v hv cover p x here po⟩
   exact exchange_completed (e := e) h free reach ready found plain takes ordinary inRow at_.stands ri rj wc wd po qo
     one two safe runs found₂
@@ -188,14 +234,15 @@ theorem exchanges_of_found (places : PlacesStep) (forms : ReferencesForm)
 
 /-- The value of each expression of a row and what its acts name are the same, with
 the exchange supplied by the theorem above. -/
-theorem values_of_found (places : PlacesStep) (forms : ReferencesForm)
+theorem values_of_found (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
+    (selections : SelectionForm) (whole : SelectingSetsWhole)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
-    (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys) (writes : EveryDescribed WritesTake)
-    (others : OthersAndAtomic) (written_ : EveryDescribed WritesLed)
+    (known : ReferentsKnown) (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys) (writes : EveryDescribed WritesTake)
+    (others : OthersAndAtomic) (written_ : WrittenPlacesLed)
     (read : EveryDescribed PlacesRead) (found_ : EveryDescribed ExchangeFound) :
     EveryDescribed ValuesTake :=
-  values_of_exchange places forms covered formed typed ways selects refs led keys writes others
-    (exchanges_of_found places forms covered formed typed ways selects refs led keys others written_ read found_)
+  values_of_exchange places forms entries selections whole covered formed typed ways selects refs known led keys writes others
+    (exchanges_of_found places forms entries selections whole covered formed typed ways selects refs known led keys others written_ read found_)
 
 end Kernel.DescribeProof

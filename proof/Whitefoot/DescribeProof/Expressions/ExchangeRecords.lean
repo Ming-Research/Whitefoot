@@ -86,17 +86,17 @@ theorem exchange_records (h : DescribePremises w permits src env start received)
       RowPrefix strand.reach initial m.store next v
         (before ++ changeRecords p (some y) ++ changeRecords q (some x)) := by
   unfold Row.exchange at row
-  obtain ⟨x', alike, row⟩ := RowAt.read h free reach ready found row
-  obtain ⟨y', alike', row⟩ := RowAt.read h free reach ready found row
+  obtain ⟨x', alike, row⟩ := RowAt.read (h.runsAt free reach) (h.tries free) ready found row
+  obtain ⟨y', alike', row⟩ := RowAt.read (h.runsAt free reach) (h.tries free) ready found row
   obtain ⟨t, path, kept, _⟩ := row.stands
   have rp : p.redirectBy strand.reach.redirect = p := by rw [plain]; rfl
   have rq : q.redirectBy strand.reach.redirect = q := by rw [plain]; rfl
   rw [rp] at alike
   rw [rq] at alike'
   rw [rp, rq, List.append_assoc] at path
-  obtain ⟨u, one, refs, cut⟩ := crossed_record plain path (row_goes h free reach ready found path)
+  obtain ⟨u, one, refs, cut⟩ := crossed_record plain path (row_goes (h.runsAt free reach) (h.tries free) ready found path)
     kept.references (alike' y right) first
-  obtain ⟨v, two, refs', done⟩ := crossed_record plain cut (row_goes h free reach ready found cut)
+  obtain ⟨v, two, refs', done⟩ := crossed_record plain cut (row_goes (h.runsAt free reach) (h.tries free) ready found cut)
     refs (alike x left) second
   exact ⟨u, v, one, fun _ _ _ => refs _, two, fun _ _ _ => refs' _, done⟩
 

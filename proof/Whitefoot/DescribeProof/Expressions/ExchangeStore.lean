@@ -47,7 +47,7 @@ def OrdinaryExchangePaths (R : Reader) (src : SourceProgram) (m : Machine Source
   ∀ ref steps right ver st a held,
     OnEdge R src m prior s f [.through ref steps (.value right) ver] st a held →
     ∀ v, held v → CoversUnder (R.setting src) st a v → referenceValid st a v ref = true →
-    TemporaryResolves (R.setting src) st v a.store ref →
+    TemporaryResolves (R.setting src) st v a ref →
     ∀ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll (R.setting src) v st)) = [t] →
     ∀ c ty, contentIn (evalAll (R.setting src) v st) (st.canon ref) = some c →
     (st.tyOf (st.canon ref)).bind (R.setting src).referent = some ty → st.formal? t.root = none →
@@ -81,7 +81,7 @@ private theorem exchange_capture (led : OrdinaryExchangePaths R src m prior s f)
     (hv : held v) (before : CoversUnder (R.setting src) st a v)
     (same : evalAll (R.setting src) z st = evalAll (R.setting src) v st)
     (valid : referenceValid st a v ref = true)
-    (resolves : TemporaryResolves (R.setting src) st v a.store ref)
+    (resolves : TemporaryResolves (R.setting src) st v a ref)
     (only : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll (R.setting src) v st)) = [t])
     (place : throughPlace (R.setting src) st v a.store ref t steps = some p)
     {T : State (R.setting src)} {old : String} {ty : (R.setting src).Ty} {base : Place} {path : Path} {y : Owned}

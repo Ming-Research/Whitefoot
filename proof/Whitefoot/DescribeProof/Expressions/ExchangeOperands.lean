@@ -19,7 +19,7 @@ open StateProof RootTypes
 /-- What the acts say of an operand's value where it is a reference. -/
 def Refers {σ : StateSetting} (q : PlaceAt) (later : List (Act σ)) : Says σ Held := fun st c v h =>
   ∀ p ks, h = .ref p ks →
-    (c.store.placeExists p = true → q.InUse st later → q.Is st c v p) ∧ q.Keys st v ks
+    (c.store.placeExists p = true → q.InUse st later → q.Reads st c v ⟨p, ks⟩) ∧ q.Keys st v ks
 
 section Bare
 
@@ -124,26 +124,28 @@ private theorem bare_evaluated {Q : Type} {E : Prop} {K : Walking (R.setting src
 
 /-- Either form of an operand is taken, and its value refers to the place
 the acts name. -/
-theorem referred_evaluated (places : PlacesStep) (forms : ReferencesForm)
+theorem referred_evaluated (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
+    (selections : SelectionForm)
     {h : DescribePremises w permits src env start received} {free : RaceFreeRuns (R.started src start received) env}
     {reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m}
     {ready : Ready m s f} {found : m.strand? s = some strand} {plain : strand.reach.redirect = []}
     {writes : WritesTake R src env start m prior}
     (given : OperandPremises env start received m prior s f
-      (cutting (rowWalking h free reach ready found plain writes False)) fn rd q written)
+      (cutting (rowWalking (h.runsAt free reach) (h.tries free) ready found plain writes False)) fn rd q written)
     {a p : Tree} (atom : a.prod = "atom") (typed : (q, written (atomExpr a)) ∈ typedExprs fn)
+    (origin : RowOrigin R src f fn rd q written a)
     (refers : referredPlace? a = some p) (single : runBorrow? p = none)
     {fuel fuel' : Nat} {name : String} {acts : List (Act (R.setting src))} {z : PlaceAt}
     (made : placeActs rd name fuel' p = some (acts, z)) {later : List (Act (R.setting src))}
     {st : State (R.setting src)} {b : ArrivalAt (R.setting src)} {held : SValuation → Prop}
     {acc : List RowEvent} {k : Held → Row SourcePt} (edge : EdgeOf R src m prior s f (acts ++ later) st b held)
     (placed : NamesPlaced rd.names f.readAct st b held)
-    (row : (cutting (rowWalking h free reach ready found plain writes False)).Stands
+    (row : (cutting (rowWalking (h.runsAt free reach) (h.tries free) ready found plain writes False)).Stands
       (withAtom (R.params src) (R.source src) f.readAct rd.names fuel a k) acc st b) :
-    Evaluated (cutting (rowWalking h free reach ready found plain writes False))
+    Evaluated (cutting (rowWalking (h.runsAt free reach) (h.tries free) ready found plain writes False))
       (withAtom (R.params src) (R.source src) f.readAct rd.names fuel a) k acts (Refers z later) (Alike False)
       z.paths acc st b held := by
-  let K := cutting (rowWalking h free reach ready found plain writes False)
+  let K := cutting (rowWalking (h.runsAt free reach) (h.tries free) ready found plain writes False)
   obtain ⟨_, _, listed⟩ := given.reads
   have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some given.fn_
   obtain ⟨mv, held_, back, _, _⟩ := reading_written h.reads hf listed
@@ -182,7 +184,9 @@ theorem referred_evaluated (places : PlacesStep) (forms : ReferencesForm)
         fun k => withPlace (R.params src) (R.source src) f.readAct rd.names fuel p fun y => k y.borrowed :=
       funext fun k => withAtom_borrow rfl single measure k
     rw [walk] at row ⊢
-    have first := (operands_taken places forms given fuel).1.places fuel (Nat.le_refl _) p isPlace (.inl typedPlace)
+    have fromRow : RowOrigin R src f fn rd q written p :=
+      (origin.kid (u := .node "borrow_expr" [o, p]) List.mem_cons_self).kid (List.mem_cons_of_mem _ List.mem_cons_self)
+    have first := (operands_taken places forms entries selections given fuel).1.places fuel (Nat.le_refl _) p isPlace (.inl typedPlace) fromRow
       fuel' name acts z made later st b held acc _ edge placed row
     exact Evaluated.map (g := KeyedPlace.borrowed) (g' := KeyedPlace.borrowed) first
       (fun st c v place says p' ks' eq => by cases eq; exact says)
@@ -231,7 +235,7 @@ theorem referred_evaluated (places : PlacesStep) (forms : ReferencesForm)
     change K.Stands (withAtom (R.params src) (R.source src) f.readAct rd.names (fuel + 3) (bareAtom x) k) acc st b at row
     show Evaluated K (withAtom (R.params src) (R.source src) f.readAct rd.names (fuel + 3) (bareAtom x)) k _ _ _ _ _ _ _ _
     rw [walk] at whole row ⊢
-    rcases K.read row with ⟨why, owner, stop⟩ | ⟨evs, y, y', _, ends, _, _, _, _⟩
+    rcases K.read row with ⟨why, owner, stop⟩ | ⟨evs, y, y', _, _, ends, _, _, _, _⟩
     · exact .stops why stop fun operation => absurd operation owner
     have same : ∀ {α : Type} {W : (α → Row SourcePt) → Row SourcePt} {e e' : WalkEnd α},
         K.Ends b.store W e → K.Ends b.store W e' → e = e' := by
@@ -248,8 +252,24 @@ theorem referred_evaluated (places : PlacesStep) (forms : ReferencesForm)
         refine .read fun h => ?_
         cases h with
         | ref => exact .same _
-        | _ => exact .outside _ _
-      have first := (operands_taken places forms given 3).1.places 3 (Nat.le_refl _) (bareReferent x) rfl (.inr rfl)
+        | owned _ => exact .outside _ _ (by decide)
+        | range => exact .outside _ _ (by decide)
+      have fromRow : RowOrigin R src f fn rd q written (bareReferent x) := by
+        apply RowOrigin.node (by decide)
+        intro k hk
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
+        rcases hk with rfl | rfl
+        · exact RowOrigin.wrap RowOrigin.leaf (by decide)
+        · intro step desc is
+          rcases desc.node_inv with rfl | ⟨word, hw, below⟩
+          · left
+            rw [back]
+            exact written_words fun a ha => ⟨_, List.mem_singleton.mp ha⟩
+          · have eq := List.mem_singleton.mp hw
+            subst word
+            cases below.leaf_inv
+            cases is
+      have first := (operands_taken places forms entries selections given 3).1.places 3 (Nat.le_refl _) (bareReferent x) rfl (.inr (.inl rfl)) fromRow
         fuel' name _ z made later st b held acc _ edge placed cut
       have there : K.Ends b.store
           (withPlace (R.params src) (R.source src) f.readAct rd.names 3 (bareReferent x) :

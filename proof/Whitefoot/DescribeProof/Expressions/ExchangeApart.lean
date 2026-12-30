@@ -147,7 +147,7 @@ theorem exchange_places_apart (h : DescribePremises w permits src env start rece
     {o₁ o₂ : Held} (left : a.store.get? p = some o₁) (right : a.store.get? q = some o₂) :
     ∃ x y, o₁ = .owned x ∧ o₂ = .owned y ∧ (p.covers q = true → p = q) := by
   obtain ⟨u, path, keeps, same⟩ := row.stands
-  obtain ⟨good, run⟩ := row_runs h free reach ready found
+  obtain ⟨good, run⟩ := row_runs (h.runsAt free reach) ready found
   obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of good run
   obtain ⟨x, y, gx, gy, safe⟩ := EventCut.exchange_apart
     (RowPart.ofPrefix good (h.ownership.attempts free) run point body atNode state path) (h.ownership.headers free)
