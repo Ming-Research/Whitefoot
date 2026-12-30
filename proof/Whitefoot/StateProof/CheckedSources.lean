@@ -1,5 +1,5 @@
 import Whitefoot.StateProof.CheckedOperands
-import Whitefoot.StateProof.PointReads
+import Whitefoot.StateProof.ValuesFor
 import Whitefoot.StateProof.CallReads
 
 /-!
@@ -68,6 +68,40 @@ theorem point_choice {a : ArrivalAt σ} {ev : String → Option String} {time : 
     change s.rootVer root = some ver at hv
     rw [State.rootVer, C.grow.kept.roots] at hv
     exact Option.some.inj (hv.symm.trans current)
+
+/-- The existence of a mapped leg excludes the no-target branch of
+valuesFor. Recover the source from the original frame, then follow it
+through the renamed argument and any earlier private operands. -/
+theorem mapped_point_choice {a : ArrivalAt σ} {ev : String → Option String} {time : Bool}
+    {t : State σ} {rs : List (RootEntry σ.toRelSetting)} {us : List ReadUse} {u : ReadUse}
+    {m : ReadMap} {actual : String} {e : RootEntry σ.toRelSetting}
+    (C : PointReads.AroundPoint st s v a)
+    (roots : ∀ r ver, st.rootVer r = some ver → ∀ p, v.place r = some p →
+      RootAgreement s (evalAll σ v s) a.entry a.store r ver p)
+    (saved : PointReads.EntryVers st ev) (well : t.WellFormed = true) (more : Grow t s)
+    (sources : FrameSources σ st v (PointReads.overRoots a rs) us)
+    (use : u ∈ us) (moment : u.selection = some time)
+    (name : PointValues.NameValue st t v a rs m u.root ref) (mapped : u.mapped m = some actual)
+    (lookup : (PointReads.overRoots a rs).lookup u.root = some e)
+    (shape : e.held = .ref q ks) (refers : σ.referent e.ty = some ty) :
+    ∃ tg p base, Chosen s v a.entry (PointReads.legStore a time) (if time then ev else s.rootVer)
+      time ref q ks ty tg p base := by
+  obtain ⟨r, ver, root, version, present, targets, absent⟩ := name.route
+  have reads : st.readsTarget ver = true := by
+    cases status : st.readsTarget ver with
+    | true => rfl
+    | false =>
+      obtain ⟨cur, old⟩ := absent status
+      obtain ⟨_, leg, _⟩ := mapped_selection moment mapped
+      rw [cur, old, ite_self] at leg
+      contradiction
+  obtain ⟨e', ty', found, referent, selected⟩ := (sources.2 u use).2 time moment r ver root version reads
+  rw [lookup] at found
+  cases found
+  rw [refers] at referent
+  cases referent
+  rw [shape] at selected
+  exact point_choice C roots saved ((PointReads.named_targets well C.wf' more present).trans targets) selected
 
 /-- At return, entry refers to the state immediately before the call.
 The exit version is the one installed by the call's writes. -/
