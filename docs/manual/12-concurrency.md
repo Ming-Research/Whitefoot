@@ -2,7 +2,7 @@
 
 ## 在证明里提到 `spawn` 的结果不会让调用提前汇合
 
-执行语句决定汇合点。汇合后才能用结果及启动时实参的 `ensures`。局部证明跟着下一条执行语句，在它入口的汇合后验证。块尾的证明在块尾汇合后、释放局部值前验证。
+绑定式 `spawn` 在同块的首条引用结果或可能离开该块的执行语句入口汇合，否则在块末释放前汇合。独立语句式在启动函数退出时汇合。汇合后才能用结果和启动时实参的 `ensures`。局部证明在下一条语句或块末的汇合后验证。
 
 能过：
 
@@ -21,7 +21,7 @@ fn main() -> status: std::process::ExitStatus pure waits {
 }
 ```
 
-被拒：多了一条 `let other`，证明跟着它验证，这时还没到 `let seen` 入口的汇合点。
+被拒：证明跟着 `let other` 验证，早于 `let seen` 入口的汇合。
 
 ```whitefoot reject REL-5
 fn worker() -> out: u8 pure waits contract {

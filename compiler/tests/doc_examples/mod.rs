@@ -366,18 +366,21 @@ struct Program {
     files: Vec<(String, String)>,
 }
 
-/// The index after the last fence of the group that starts at `start`: the
-/// consecutive `part=` fences that only blank lines separate.
+fn is_program_part(info: &str) -> bool {
+    let mut words = info.split_whitespace();
+    words.next() == Some("whitefoot") && words.any(|word| word.starts_with("part="))
+}
+
+/// Consecutive `part=` fences that only blank lines separate belong to one group.
 fn group_end(lines: &[&str], blocks: &[Fence], start: usize) -> usize {
     let mut end = start + 1;
     while let Some(next) = blocks.get(end) {
         let previous = &blocks[end - 1];
         if !previous.closed
-            || next.error.is_some()
             || !lines[previous.closing + 1..next.opening]
                 .iter()
                 .all(|line| markdown_blank(line))
-            || !parse_example(&next.info).is_ok_and(|example| example.part.is_some())
+            || !is_program_part(&next.info)
         {
             break;
         }
@@ -392,6 +395,9 @@ fn resolve_group(group: &[Fence], base: Option<&Program>) -> Result<Program, Str
     let mut written: Vec<(String, String)> = Vec::new();
     let mut head = None;
     for (position, block) in group.iter().enumerate() {
+        if let Some(error) = block.error {
+            return Err(format!("part at line {}: {error}", block.opening + 1));
+        }
         if !block.closed {
             return Err(format!(
                 "expected closing fence for part at line {}; actual end of file",
@@ -657,6 +663,9 @@ fn check_document(path: &Path, text: &str) -> DocumentCheck {
         let example = match parse_example(&block.info) {
             Ok(example) => example,
             Err(error) => {
+                if is_program_part(&block.info) {
+                    resume = group_end(&lines, &blocks, index);
+                }
                 report.failures.push(format!(
                     "{location}: expected valid whitefoot attributes; actual {error}"
                 ));
@@ -699,8 +708,7 @@ fn check_document(path: &Path, text: &str) -> DocumentCheck {
             continue;
         }
         let next = blocks.get(index + 1).filter(|next| {
-            block.closed
-                && next.info == "whitefoot-output"
+            next.info.split_whitespace().next() == Some("whitefoot-output")
                 && lines[block.closing + 1..next.opening]
                     .iter()
                     .all(|line| markdown_blank(line))
@@ -708,6 +716,9 @@ fn check_document(path: &Path, text: &str) -> DocumentCheck {
         let expected_output = match (&example.expectation, next) {
             (Expectation::Reject(_), Some(output)) => {
                 attached_output = Some(index + 1);
+                if !output.closed || output.error.is_some() || output.info != "whitefoot-output" {
+                    continue;
+                }
                 Some(output.body.as_str())
             }
             _ => None,
@@ -1296,6 +1307,36 @@ fn coverage_records_the_verified_first_rule_of_a_module_example() {
     let report = check_document(Path::new("fixture.md"), &text);
     assert!(report.failures.is_empty(), "{:?}", report.failures);
     assert_eq!(report.verified_rejections, BTreeSet::from(["MOD-5".to_owned()]));
+
+    let malformed = format!(
+        "{text}\n```whitefoot part=../main.wf\n{APP_BODY}```\n"
+    );
+    let report = check_document(Path::new("fixture.md"), &malformed);
+    assert_eq!(report.failures.len(), 1, "{:?}", report.failures);
+    assert!(report.failures[0].contains("../main.wf"));
+    assert!(report.verified_rejections.is_empty());
+}
+
+#[test]
+fn an_unclosed_diagnostic_fence_provides_no_rejection_coverage() {
+    let source = include_str!("../../../tests/conformance/cases/op5-neg-redundant-proved.wf");
+    let info = "whitefoot reject OP-5";
+    let example = parse_example(info).expect("valid test fence");
+    let input = SourceInput::new(&example.file, source.as_bytes());
+    let failure = check(&[input], CompilerLimits::default()).expect_err("OP-5");
+    assert_eq!(failure.rule_id(), Some("OP-5"));
+    let text = format!(
+        "```{info}\n{source}```\n\n```whitefoot-output\n{}\n",
+        failure.render(DiagnosticFormat::Text)
+    );
+    let path = Path::new("fixture.md");
+    let closed = check_document(path, &format!("{text}```\n"));
+    assert!(closed.failures.is_empty(), "{:?}", closed.failures);
+    assert!(closed.verified_rejections.contains("OP-5"));
+    let unclosed = check_document(path, &text);
+    assert_eq!(unclosed.failures.len(), 1, "{:?}", unclosed.failures);
+    assert!(unclosed.failures[0].contains("expected closing fence"));
+    assert!(unclosed.verified_rejections.is_empty());
 }
 
 #[test]
