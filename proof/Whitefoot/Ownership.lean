@@ -272,10 +272,11 @@ def Body.offset? {Ty : Type} (b : Body Ty) : Sym → Option (RPlace Ty × Spell)
   | .at n => b.offsets[n]?.join
   | .header .. => none
 
-/-- Children are captured before their containing selector. This also
-excludes cyclic descriptions, including in an unreachable node. -/
+/-- Simple captures have unique identifiers, including sparse ones.
+Children precede the containing selector, excluding cycles even in
+unreachable nodes. -/
 def Body.offsetsFormed {Ty : Type} (b : Body Ty) : Bool :=
-  (List.range b.offsets.size).all fun n =>
+  decide (b.syms.map Prod.fst).Nodup && (List.range b.offsets.size).all fun n =>
     (b.offset? (.at n)).all fun (p, _) =>
       !(b.syms.any (·.1 == .at n)) &&
       (p.steps.flatMap StepR.syms).all fun

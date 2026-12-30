@@ -223,6 +223,16 @@ private def formed (i : Sym) (x : Sym) : Bool :=
 #eval expectEq "earlier offsets only, without a conflicting binding"
   ([formed 0 100, formed 0 0, formed 1 100, formed 2 100]) [true, false, false, false]
 
+private def simpleChild (syms : List (Sym × String)) : Bool :=
+  let b : Body T := {
+    syms
+    offsets := #[none, some (at_ "a" [.index slotsTy 0], .bare)] }
+  accepted cells (fun _ _ _ => true) [b]
+
+#eval expectEq "a nested selector has one simple source regardless of declaration order"
+  [simpleChild [(0, "i"), (200, "j")], simpleChild [(0, "i"), (0, "j")],
+   simpleChild [(0, "j"), (0, "i")]] [true, false, false]
+
 private def described (e : Ev T) (sp : Spell := .bare) (take : Bool := false) : List String :=
   let L := setup ((if take then [Ev.destructure (mv (B "s")) [] []] else []) ++ [e])
   let prog := L.prog.modify 0 fun b => { b with offsets := #[some (via "r", sp),
