@@ -266,3 +266,36 @@ example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : star
   launchedClaim w L batch words handle address names lookup top path
 
 end Probe.MemberOperands
+
+namespace Probe.MemberOperands
+open Kernel Kernel.CallProof Kernel.MemberEntry
+
+/-- The same index selects a statement's source position and its frame.
+Loop iterations share a static member but receive different bindings. -/
+example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st child : Strand SourcePt} {g f : Frame SourcePt} {es : Entries}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+    (L : MemberLaunch code env ms p j st g es cs q y k)
+    (batch : SourceBatch code (ms j) (ms (j+1)) st g es cs q)
+    (lookup : (ms (j+1)).strand? y = some child) (top : child.frames = [f])
+    {site : SourceSite} (atSite : code.code.siteAt g.point = some site) :
+    ∃ fn m, code.code.base.source.fn? site.fn = some fn ∧
+      site.solo[if site.form == .run then k.index else 0]? = some m ∧
+      f.act = (y,0) ∧
+      ((∃ pos, site.form = .run ∧ m = .statement site.first pos ∧
+        site.positions[k.index]? = some pos ∧
+        siteMember code.code.base.params code.code.base.source site fn g.point.inside g.act
+          g.point.refs pos = .ok (f.point, (es[k.index]'L.index).2)) ∨
+       (site.form ≠ .run ∧ m = .iteration site.first ∧
+        ∃ pi pos phase passed lo hi refs inside,
+          posInfo fn site.first = some pi ∧
+          enterWith fn.body site.first 0 = some ((pos,phase),passed) ∧
+          g.point.caller = some (.launch (some (lo,hi)) refs inside) ∧
+          k.index < (hi - lo).toNat ∧
+          let w := loopMember site.fn fn g.point.inside g.act site.first pi (g.point.refs.map (·.1))
+          f.point = w.next {fn := site.fn, pos, phase} ∧
+          (es[k.index]'L.index).2 = (loopBinder pi.stmt site.first, Held.owned (.int 64 false (lo + k.index))) ::
+            (w.inputs ++ g.point.refs))) :=
+  indexedEntry L batch lookup top atSite
+
+end Probe.MemberOperands
