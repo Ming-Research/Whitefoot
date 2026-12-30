@@ -99,7 +99,7 @@ theorem prefix_bound {block : KeyFormation} {r : StrandReach} {seen : List Acces
     (h : block.prefixReads r seen) : seen.length ≤ block.places.length := by
   have count := congrArg List.length h
   rw [List.length_map, List.length_take] at count
-  exact count.le.trans (Nat.min_le_right _ _)
+  exact Nat.le_trans (Nat.le_of_eq count) (Nat.min_le_right _ _)
 
 /-- The byte at each reached position is the corresponding ownership
 access, and the full expansion has exactly the selected width. -/
@@ -132,7 +132,7 @@ theorem tape_expansion {T : Type} [DecidableEq T] (block : KeyFormation)
       List.replicate block.places.length (some .keyByte) ++ tapeOf c runs rest := by
   suffices ∀ ns : List Nat, tapeOf c runs (ns.map (byteAccess x i locs) ++ rest) =
       List.replicate ns.length (some .keyByte) ++ tapeOf c runs rest by
-    simpa only [List.length_range] using this (List.range block.places.length)
+    simpa only [expansion, List.length_range] using this (List.range block.places.length)
   intro ns
   induction ns with
   | nil => rfl
