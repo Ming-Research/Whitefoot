@@ -30,13 +30,13 @@ structure Incoming (w : Witness R) (src : SourceProgram) (env : Env) (start : En
   inputs : SValuation → Prop
   a1 : ArrivalAt (R.setting src)
   values : SValuation → Prop
-  row : PassedTo R src made earlier sid g strand store events c f.point args st before info inputs a1 values
+  row : EntryRows.PassedTo R src made earlier sid g strand store events c f.point args st before info inputs a1 values
   step : stepBy (R.started src start received) env made sid = some m
   ready : Ready m s f
   arrives : Reader.Arrives (m :: made :: earlier) s f
   first : R.lastPoint src (made :: earlier) s f = none
   read : f.readAct = f.act
-  bound : Bound m store f.act args
+  bound : EntryRows.Bound m store f.act args
   caller : g.point.caller = none
   k : Nat
   j : Nat
@@ -97,7 +97,7 @@ theorem Incoming.installed (a : Incoming w src env start received m made earlier
     | error why => rw [eq] at binds; cases binds
     | ok xs =>
       rw [eq] at binds
-      exact ⟨xs, eq, of_decide_eq_true (Bool.and_eq_true_iff.mp binds).1⟩
+      exact ⟨xs, rfl, of_decide_eq_true (Bool.and_eq_true_iff.mp binds).1⟩
   · intro x h mem
     rw [a.bound.stored]
     exact bindArgs_lookup a.store f.act a.args a.bound.distinct mem
