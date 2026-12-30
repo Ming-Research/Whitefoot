@@ -747,6 +747,10 @@ private theorem supply_stays {tc : TypeCells Ty} {inputs : Inputs} {fn : Fn Ty R
       · exact named_supply one h
   · cases h
 
+private theorem noContinuation {ctl : Control P} (own : ownedByNoKind ctl)
+    (edges : ∀ p ∈ ctl.continuations, False) : False := by
+  cases ctl <;> simp [ownedByNoKind, Control.continuations] at own edges
+
 /-- A supplied continuation finishes the invocation, even when it has
 to consume a report and read the parameters before returning. -/
 theorem supply_after_returns {tc : TypeCells Ty} {inputs : Inputs} {fn : Fn Ty RelClause}
@@ -757,7 +761,7 @@ theorem supply_after_returns {tc : TypeCells Ty} {inputs : Inputs} {fn : Fn Ty R
     (ran : execRow reach (row a) store acc = .ok out events ctl) :
     ∃ value, ctl = .ret [value] := by
   rcases RowEnds.exec ((supply_stays built).after row after a) ran with ⟨own, _, edges⟩ | returned
-  · cases ctl <;> simp [ownedByNoKind, Control.continuations] at own edges
+  · exact (noContinuation own fun p hp => (edges p hp).2).elim
   · exact returned
 
 /-! ## Linking -/
@@ -911,6 +915,35 @@ theorem sourceResume_returns {inv : Inventory} {inputs : Inputs} {apps : List Ap
   cases eq
   obtain ⟨_, _, _, _, _, built, rfl⟩ := linkDefinitions_at linked at_
   exact supply_after_returns built after ran
+
+/-- Follow one actual row at a supplied address. Every continuation
+belongs to this instance and has a row. A successful execution there
+returns a single value, even with intervening pending work. -/
+theorem linkedRow_control {inv : Inventory} {inputs : Inputs} {apps : List Application}
+    {defs : List (Definition SourcePt)} (linked : sourceDefinitions inv inputs apps = some defs)
+    {site : SourcePt → ActId → Row SourcePt} {q : SourcePt} {name : String}
+    {row : ActId → Row SourcePt} (found : suppliedRow? defs q = some (name, row))
+    {a : ActId} {reach : StrandReach} {store out : Store} {acc events : List RowEvent} {ctl : Control SourcePt}
+    (ran : execRow reach (linkedRow defs site q a) store acc = .ok out events ctl) :
+    (∃ value, ctl = .ret [value]) ∨
+      (ownedByNoKind ctl ∧ ctl.memberEntries = [] ∧
+        ∃ i after, q = suppliedPt i ∧ suppliedRow? defs (resumePt i) = some (name, after) ∧
+          ∀ p ∈ ctl.continuations, p = resumePt i) := by
+  rw [linkedRow_at found] at ran
+  obtain ⟨i, app, sel, orig, _, _, built, hd, rfl, _, _, phase⟩ := sourceDefinition_at linked found
+  rcases phase with ⟨rfl, rfl⟩ | ⟨rfl, after⟩
+  · rcases RowEnds.exec ((supply_stays built).first a) ran with ⟨own, members, edges⟩ | ret
+    · cases more : orig.after with
+      | none =>
+        exact (noContinuation own fun p hp => by
+          have exists_ := (edges p hp).2
+          simp [more] at exists_).elim
+      | some after =>
+        refine .inr ⟨own, members, i, after, rfl, ?_, fun p hp => (edges p hp).1⟩
+        rw [suppliedRow?_resume, hd]
+        simp [more]
+    · exact .inl ret
+  · exact .inl (supply_after_returns built after ran)
 
 /-- Recover the selected declaration and the row builder before the
 linker renamed the definition. The index is the one in the call point. -/
