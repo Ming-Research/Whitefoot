@@ -176,7 +176,7 @@ theorem second_return_ends {R : Reader} {src : SourceProgram}
   have logged := row_logged (h.runsAt free (newest_reached ex)) here.ready here.at_ row
   refine single_ends_with_leaves (gone := gone) (c := { c with after := gone.map Act.leave })
     h covered formed known ex described walks here row member (x := x)
-    (by simp only [leaving, called, exit]) (by simp [leaving, called, empty]) rfl ?_ result same
+    (by simp only [leaving, called, exit]) (by simp [gone, leaving, called, empty]) rfl ?_ result same
   intro y hy
   have off := second_spent_names (f := f) (move := move) (m := m) (s := s) (events := events)
     (fun z hz => by rw [← eq]; simpa only [List.append_nil] using spent z hz [] (fun _ h => nomatch h)) y hy
@@ -200,7 +200,7 @@ theorem second_failure_ends {R : Reader} {src : SourceProgram}
     (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events (.ret rs))
     {move : PartMove} (phase : f.point.phase = afterPartMove)
     (moved : partMove? (scopeAt fn f.point.pos) s0.stmt = some move)
-    {x : Tree} (kids : RowKids x s0.stmt) (passed : propagated? move.stmt = some expr)
+    {x rhs : Tree} (kids : RowKids x s0.stmt) (passed : propagated? move.stmt = some rhs)
     (item : (rowExprs move.stmt).head? = some expr)
     {dc : DeclaredCall (R.setting src)}
     (decl : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name expr = some dc)
@@ -227,7 +227,7 @@ theorem second_failure_ends {R : Reader} {src : SourceProgram}
   refine failure_ends (gone := gone) (c := { c with after := c.after ++ gone.map Act.leave })
     (x := { value := s!"{f.point.pos}.0 {"failed"}", info := .propagated tag })
     h covered formed known free so plain described walks others here row member
-    (by simp only [leaving, called]; exact exit) (by simp only [leaving, called])
+    (by simp only [leaving, called]; exact exit) (by simp only [gone, leaving, called])
     selected (congrArg (fun xs => xs ++ gone.map Act.leave) after) ?_ rfl ?_
   · refine second_spent_names (f := f) (move := move) (m := m) (s := s) (events := events) ?_
     intro z hz
@@ -238,5 +238,71 @@ theorem second_failure_ends {R : Reader} {src : SourceProgram}
     dsimp only
     rw [sameValue, typeEq]
     exact ⟨outcome, failed, decoded, sameStore.trans storeEq, sameEvents.trans eventsEq, result⟩
+
+/-- Recover the operation from the returning row itself. Both kinds of
+exit use that row, including when the operands were held earlier. -/
+theorem opening_ends {R : Reader} {src : SourceProgram}
+    {w : Witness R} {permits : HostPermits} {env : Env} {start : EntryStart} {received : start.Formed}
+    {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId}
+    {f : Frame SourcePt} {strand : Strand SourcePt} {fn : SourceFn} {s0 stmt expr : Tree}
+    {st : State (R.setting src)} {inputs : SValuation → Prop}
+    (h : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (known : CodeKnown R src)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior) (plain : m.Plain)
+    (described : R.Described src env start (m :: prior)) (walks : ExpressionsTake R src env start m prior)
+    (here : Here R src m prior s f strand fn s0 st inputs)
+    (others : OthersKeep R src env m prior)
+    {store : Store} {events : List RowEvent} {rs : List Owned}
+    (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events (.ret rs))
+    (passes : PassesCall (R.symbolic src) (SPt.of f.point))
+    {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree}
+    (point : CallPoints.At R src f.point fn stmt rd fuel written) (called : RowCall stmt expr)
+    (kind : stmt.prod = "return_stmt" ∨ ∃ rhs, propagated? stmt = some rhs) :
+    R.EndsAt src m prior s f rs (m.afterRow s store events) := by
+  obtain ⟨_, _, _, read, _⟩ := point.row
+  obtain ⟨tree, scope, n, e, dc, ts, u, own, r, actual, item, decl, inside, op, typed⟩ :=
+    return_operation h covered formed so.execution described walks here passes row
+  have same := congrArg Prod.fst (Option.some.inj (actual.symm.trans read))
+  change tree = stmt at same
+  subst tree
+  obtain ⟨_, callKids, _⟩ := RootTypes.declared_decl decl
+  have matched := HeldReferences.row_first point.one called item callKids
+  subst expr
+  have form := fun k => opening_let_form here point k called decl inside row (fun _ eq => nomatch eq)
+  have route : (stmt.prod = "return_stmt" ∧ stmt.kids.filter (·.prod == "expr") = [e]) ∨
+      ∃ rhs, propagated? stmt = some rhs := by
+    rcases kind with ret | prop
+    · obtain ⟨x, one⟩ := ObjectRows.call_exprs called ret
+      have eq : x = e := by simpa [rowExprs, ret, one] using item
+      exact .inl ⟨ret, eq ▸ one⟩
+    · exact .inr prop
+  rcases opening_source h.accepts h.reads h.laws here passes point with ⟨phase, moved, rfl⟩ |
+    ⟨phase, move, moved, rfl, _⟩
+  · rcases route with ⟨ret, one⟩ | ⟨rhs, passed⟩
+    · exact ordinary_return_ends h covered formed known so.execution described walks here row phase
+        ret one decl inside moved
+    have isLet : s0.stmt.prod = "let_stmt" := by
+      refine Classical.byContradiction fun other => ?_
+      have no := row_unpropagated h.reads here.mem here.stands other
+      rw [RootTypes.rowStmt_none moved, passed] at no
+      cases no
+    have first := (propagation_shape (grown_at h.reads here.mem here.stands) isLet (form isLet) passed).2.1
+    obtain rfl := Option.some.inj (first.symm.trans item)
+    exact propagation_return_ends h covered formed known free so plain described walks others here row passes
+      phase isLet (form isLet) passed decl inside moved
+  · obtain ⟨x, kids⟩ := second_operation_kids h.reads here.mem here.stands moved called form
+    have listed : listStage? (R.params src) (R.source src) fn.name s0.stmt f.point.phase = none := by
+      rw [phase]
+      exact RootTypes.second_unstaged _ _ _ _
+    have spent : SecondSpent m s f move own := by
+      intro name member suffix quiet
+      have recording := ExitHistory.recording (h.runsAt free (newest_reached so.execution)).source
+      exact second_operation_spent h here listed op moved kids member recording quiet
+    rcases route with ⟨ret, one⟩ | ⟨rhs, passed⟩
+    · exact second_return_ends h covered formed known free so.execution described walks here others row
+        phase moved ret one decl inside op spent
+    · exact second_failure_ends h covered formed known free so plain described walks here others row
+        phase moved kids passed item decl inside op typed spent
 
 end Kernel.DescribeProof.InPlaceCalls
