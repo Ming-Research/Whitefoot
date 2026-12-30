@@ -149,6 +149,7 @@ private def endsHere : Option Bool := do
 #print axioms Kernel.CaptureArrival.input_edit
 #print axioms Kernel.CaptureArrival.share_edit
 #print axioms Kernel.CaptureArrival.close_edit
+#print axioms Kernel.CaptureArrival.create_edit
 #print axioms Kernel.CaptureArrival.LocalEdit.frames
 
 end CaptureWaits
