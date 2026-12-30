@@ -226,6 +226,31 @@ private def writesAlias := guarded (stating head
 
 #guard writeNodes writesAlias 1 == some [5]
 
+-- The same mutable handle occurs twice. The written binding is the
+-- selected one even though both references will denote the same object.
+private def aliasWrite : Lowered := guarded {
+  locals := [("s", "Shared<CancelState>", .own), ("x", "CancelState", .ref), ("y", "CancelState", .ref)]
+  nodes := [
+    nd [.share "s" (.agg false 0 [lit (bool false)]) "CancelState"] [1],
+    nd [.atomicBegin "x" (B "s") { beside := [("y", B "s")] }] [2],
+    nd [.assign (fired "x") (.leaf (lit (bool true)))] [3],
+    nd [.read (fired "y")] [4],
+    nd [.atomicEnd "x"] [5],
+    nd [.scopeExit [["x", "y"]]] [6],
+    nd [.scopeExit [["s"]]] [7],
+    nd [retStatus 0] []] }
+
+#guard (ReadBodies.bindingWrites cells aliasWrite.pr aliasWrite.prog 0 1 0).map List.length == some 1
+#guard (ReadBodies.bindingWrites cells aliasWrite.pr aliasWrite.prog 0 1 1).map List.length == some 0
+#guard readOnlyStatesKept cells aliasWrite.pr aliasWrite.prog
+
+private def numbered : ReadBodies.ReadBody T :=
+  { body := cancelledMain, points := [(([1], 0), 3), (([1, 0, 0], 0), 4), (([1], 7), 6)] }
+
+#guard numbered.pointOf? 5 == some ([1, 0, 0], 0)
+#guard (numbered.pointOf? 2).isNone
+#guard (numbered.pointOf? cancelledMain.nodes.length).isNone
+
 -- Check each operation at the same entry to the block, independently
 -- of whether the source has permission to perform it.
 private def touches (e : Ev T) (name : String) : Option Bool := do
