@@ -150,7 +150,8 @@ theorem operation_store (h : DescribePremises w permits src env start received)
     obtain rfl := Option.some.inj at_
     exact mine
   · rw [← eq] at at_
-    exact placed_readable (R := R) (src := src) (f := g) (state := initial) (stores_within h free before) mine
+    exact placed_readable (R := R) (src := src) (f := g) (state := initial)
+      (stores_within (h.lands free before) before) mine
       (fun o no => kept.apart s g _ callers o foundZ frames no initial here.state) r hr p at_
 
 open _root_.Kernel.DescribeProof.Formed (liveEdges walkLeaves)
