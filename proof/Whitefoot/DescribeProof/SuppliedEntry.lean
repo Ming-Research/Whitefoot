@@ -364,7 +364,7 @@ structure LibraryRun (R : Reader) (src : SourceProgram) (env : Env) (start : Ent
   what it was passed. -/
   references : ∀ x xty, (x, xty, true) ∈ sig.params →
     ∃ v ts, (x, v) ∈ args ∧ (entryName x, v) ∈ args ∧ v.targets = some ts
-  stays : FrameSlot.Same (m₀ :: before) ms s₀ s st₀ st f₀ f
+  stays : FrameSlot.FromEntry m₀ before ms s₀ s st₀ st f₀ f
 
 /-- A frame that executes a row of no function of the source runs a library
 definition from an entry of the execution (`LibraryRun`). -/
@@ -426,7 +426,7 @@ theorem libraryEntered : RowsPassArguments → EntryArgumentsApart → BeforeRea
   have entered := runs.later so.execution sub run installation.same marked
   refine ⟨next, made :: earlier, t, strand, g, _, sig, ty, written, store, args, sub,
     ⟨received, made, earlier, rfl, began⟩, entered, bound,
-    fun x xty param => ?_, installation.same⟩
+    fun x xty param => ?_, installation⟩
   · rcases passed.binds h.accepts h.reads
         (Others.ready_plain (h.runsAt free (newest_reached before.execution)) passed.ready) with
       ⟨g', hg', eq⟩ | ⟨offset, t', there, kind, binds⟩

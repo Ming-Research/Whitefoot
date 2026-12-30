@@ -224,7 +224,7 @@ theorem suppliedReferencesValid :
   obtain rfl : s₀ = s := entered.stays.strand.symm
   -- its entry bound the reference
   obtain ⟨v, ts, given, copy, targets⟩ := entered.references x xty param
-  refine (kept_at_return (sig := sig) (xty := xty) h free so'.execution returns run entered.stays own₀ entered.bound
+  refine (kept_at_return (sig := sig) (xty := xty) h free so'.execution returns run entered.stays.same own₀ entered.bound
     given copy targets ?_).imp_right And.left
   exact h.keeps m₀ _ st₀ f₀ _ _ _ _
     ⟨entered.run.began, entered.run.entry, entered.run.first, .refl _, entered.run.began,

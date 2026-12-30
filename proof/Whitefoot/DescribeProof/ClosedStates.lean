@@ -50,9 +50,9 @@ theorem handback (passes : RowsPassArguments) (apart : EntryArgumentsApart) (obj
   obtain ⟨_, made, earlier, rfl, began⟩ := entered.began
   obtain ⟨store, events, row, endEq⟩ := returns.row
   obtain ⟨o, atClose, past, back⟩ := h.closes _ _ _ _ _ _ _ _ _ _ _ _ close entered.run
-    made earlier later began so'.execution entered.stays store events rs row vs tag i state variants tagged index field
+    made earlier later began so'.execution entered.stays.same store events rs row vs tag i state variants tagged index field
   obtain ⟨own, one, type⟩ := h.closeTypes _ _ _ _ _ _ _ _ _ _ _ _ close entered.run
-    made earlier later began so'.execution entered.stays store events rs row vs tag i state variants tagged index field
+    made earlier later began so'.execution entered.stays.same store events rs row vs tag i state variants tagged index field
     o atClose past back
   have here := soFar_before so (back.untilReturn.trans returns.before)
   have reach := newest_reached here.execution

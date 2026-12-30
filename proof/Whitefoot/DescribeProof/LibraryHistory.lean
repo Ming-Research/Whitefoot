@@ -25,49 +25,36 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
     {ty : (R.setting src).Ty} {written : List (R.setting src).Ty} {store : Store}
     {args : List (String × Held)}
 
-theorem LibraryRun.installation {received : start.Formed}
-    (h : LibraryRun R src env start (m :: prior) m s st f m₀ before s₀ st₀ f₀ fn sig ty written store args)
-    (ex : Execution (R.started src start received) env (m :: prior)) :
+theorem LibraryRun.installation
+    (h : LibraryRun R src env start (m :: prior) m s st f m₀ before s₀ st₀ f₀ fn sig ty written store args) :
     (FrameSlot.mk s st.frames.tail.length f.act).InstalledAt m₀ before (m :: prior) := by
-  let slot := FrameSlot.mk s₀ st₀.frames.tail.length f₀.act
-  have through : slot.Through (m₀ :: before) (m :: prior) := h.stays.through
-  have absent : slot.born? before = none := by
-    obtain ⟨_, made, earlier, eq, began⟩ := h.began
-    have entry := execution_suffix _ _ _ ex h.within
-    rw [eq] at entry ⊢
-    have reach := newest_reached (execution_tail entry).2
-    cases live : slot.live made with
-    | false => simp [FrameSlot.born?, live]
-    | true => exact (began.fresh (FrameSlot.allocated reach live)).elim
   rw [h.stays.strand, h.stays.depth, h.stays.number]
-  exact ⟨absent, through⟩
+  exact h.stays.installed
 
 /-- Two entry witnesses for this running row must agree on the whole
 installation cut, even if they were obtained from different predicates. -/
-theorem LibraryRun.same_entry {received : start.Formed}
+theorem LibraryRun.same_entry
     {u : Machine SourcePt} {past : List (Machine SourcePt)} {t : StrandId}
     {x : Strand SourcePt} {g : Frame SourcePt} {name : String} {other : EntrySig (R.setting src)}
     {result : (R.setting src).Ty} {writes : List (R.setting src).Ty} {initial : Store}
     {values : List (String × Held)}
     (h : LibraryRun R src env start (m :: prior) m s st f m₀ before s₀ st₀ f₀ fn sig ty written store args)
-    (k : LibraryRun R src env start (m :: prior) m s st f u past t x g name other result writes initial values)
-    (ex : Execution (R.started src start received) env (m :: prior)) :
+    (k : LibraryRun R src env start (m :: prior) m s st f u past t x g name other result writes initial values) :
     m₀ = u ∧ before = past :=
-  List.cons.inj ((h.installation ex).unique (k.installation ex))
+  List.cons.inj (h.installation.unique k.installation)
 
 /-- Compare the full installations, including the order of the arguments
 and entry copies. The declaration comes from the common executing point. -/
-theorem LibraryRun.same_call {received : start.Formed}
+theorem LibraryRun.same_call
     {u : Machine SourcePt} {past : List (Machine SourcePt)} {t : StrandId}
     {x : Strand SourcePt} {g : Frame SourcePt} {name : String} {other : EntrySig (R.setting src)}
     {result : (R.setting src).Ty} {writes : List (R.setting src).Ty} {initial : Store}
     {values : List (String × Held)}
     (h : LibraryRun R src env start (m :: prior) m s st f m₀ before s₀ st₀ f₀ fn sig ty written store args)
-    (k : LibraryRun R src env start (m :: prior) m s st f u past t x g name other result writes initial values)
-    (ex : Execution (R.started src start received) env (m :: prior)) :
+    (k : LibraryRun R src env start (m :: prior) m s st f u past t x g name other result writes initial values) :
     m₀ = u ∧ before = past ∧ s₀ = t ∧ st₀ = x ∧ f₀ = g ∧
     args = values ∧ store = initial ∧ fn = name ∧ sig = other ∧ ty = result ∧ written = writes := by
-  obtain ⟨rfl, rfl⟩ := h.same_entry k ex
+  obtain ⟨rfl, rfl⟩ := h.same_entry k
   have sid : s₀ = t := h.stays.strand.symm.trans k.stays.strand
   subst t
   obtain ⟨_, _, left, _, _, below, stack⟩ := h.run.began
@@ -82,15 +69,13 @@ theorem LibraryRun.same_call {received : start.Formed}
   have decl := Prod.mk.inj (Option.some.inj (h.run.declared.symm.trans k.run.declared))
   exact ⟨rfl, rfl, rfl, rfl, rfl, bindings, stored, rfl, decl.1, Prod.mk.inj decl.2⟩
 
-theorem LibraryRun.birth {received : start.Formed}
-    (h : LibraryRun R src env start (m :: prior) m s st f m₀ before s₀ st₀ f₀ fn sig ty written store args)
-    (ex : Execution (R.started src start received) env (m :: prior)) :
+theorem LibraryRun.birth
+    (h : LibraryRun R src env start (m :: prior) m s st f m₀ before s₀ st₀ f₀ fn sig ty written store args) :
     ∃ depth,
       let slot := FrameSlot.mk s₀ depth f₀.act
       slot.born? (m₀ :: before) = some before.length ∧
       slot.Through (m₀ :: before) (m :: prior) ∧ slot.born? (m :: prior) = some before.length := by
-  have cut := h.installation ex
-  rw [h.stays.strand, h.stays.depth, h.stays.number] at cut
+  have cut := h.stays.installed
   have active := cut.stays.present m₀ before (List.suffix_refl _) h.within
   exact ⟨st₀.frames.tail.length, by simp [FrameSlot.born?, active, cut.absent], cut.stays, cut.ordinal⟩
 

@@ -83,16 +83,14 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
     {ty : (R.setting src).Ty} {written : List (R.setting src).Ty} {store : Store}
     {args : List (String × Held)}
 
-example {received : start.Formed}
-    {u : Machine SourcePt} {past : List (Machine SourcePt)} {t : StrandId}
+example {u : Machine SourcePt} {past : List (Machine SourcePt)} {t : StrandId}
     {x : Strand SourcePt} {g : Frame SourcePt} {name : String} {other : EntrySig (R.setting src)}
     {result : (R.setting src).Ty} {writes : List (R.setting src).Ty} {initial : Store}
     {values : List (String × Held)}
     (h : LibraryRun R src env start (m :: prior) m s st f m₀ before s₀ st₀ f₀ fn sig ty written store args)
-    (k : LibraryRun R src env start (m :: prior) m s st f u past t x g name other result writes initial values)
-    (ex : Execution (R.started src start received) env (m :: prior)) :
+    (k : LibraryRun R src env start (m :: prior) m s st f u past t x g name other result writes initial values) :
     args = values ∧ store = initial ∧ fn = name := by
-  obtain ⟨_, _, _, _, _, bindings, stored, called, _⟩ := h.same_call k ex
+  obtain ⟨_, _, _, _, _, bindings, stored, called, _⟩ := h.same_call k
   exact ⟨bindings, stored, called⟩
 
 end
