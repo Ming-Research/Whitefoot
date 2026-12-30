@@ -50,6 +50,9 @@ theorem first_target {R : Reader} {src : SourceProgram} {env : Env} {start : Ent
       cases moves
       · exact .read _ fun _ => .done _
       · exact .taken z.place (enter z.place))
+  have asWalk {e : WalkEnd KeyedPlace} {W : (KeyedPlace → Row SourcePt) → Row SourcePt}
+      (walk : (takingWalk h tries ready found plain writes).Ends b.store W e) :
+      Walks strand.reach b.store W e := walk
   obtain ⟨u, path, _, same⟩ := row.stands
   obtain rfl := same trivial
   unfold takeUpdated at path
@@ -64,9 +67,9 @@ theorem first_target {R : Reader} {src : SourceProgram} {env : Env} {start : Ent
     obtain ⟨y, t, a, v, there, _, rest, _, off⟩ :=
       target_access h tries ready found plain (moves := moves) (p := z.place) (k := enter z.place) next
     cases evaluated with
-    | stops why walk _ => cases Walks.unique one walk
+    | stops why walk _ => cases Walks.unique one (asWalk walk)
     | gives es z' _ c out walk taken _ says _ _ =>
-      have eq := Walks.unique one walk
+      have eq := Walks.unique one (asWalk walk)
       obtain ⟨stores, _, key⟩ := WalkEnd.gives.inj eq
       rw [← key] at says
       rw [stores] at there off

@@ -52,8 +52,8 @@ private theorem UpdateTail.saves {dest : Place} {tail : Row SourcePt} (update : 
     cases resume with
     | none => exact .outside _
     | some _ => exact .finish _ ⟨rfl, trivial⟩
-  | target .. => exact RowFinishes.of_withAtoms fun _ => target_saves
-  | paired .. =>
+  | target => exact RowFinishes.of_withAtoms fun _ => target_saves
+  | paired =>
     refine RowFinishes.of_withArgs fun _ => ?_
     unfold finishTarget
     split
@@ -67,9 +67,9 @@ theorem UpdateTail.single {dest : Place} {tail : Row SourcePt} (update : UpdateT
     SingleDestination dest ctl := by
   obtain ⟨saved, kind⟩ := own_execRow_finishes reach update.saves ran
   cases ctl with
-  | call .. => exact saved
+  | call => exact saved
   | host _ _ _ d _ _ => exact (List.cons.inj (show [d] = [dest] from saved)).1
-  | endExecution .. => exact False.elim (returns _ _ _ _ rfl)
+  | endExecution => exact False.elim (returns _ _ _ _ rfl)
   | _ => cases kind
 
 theorem update_destination {R : Reader} {src : SourceProgram} {made : Machine SourcePt}
