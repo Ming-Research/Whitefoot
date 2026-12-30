@@ -70,6 +70,35 @@ theorem copies (bound : t.bindsValues values passed = true)
   exact ⟨v, u, bindArgs_lookup _ _ _ distinct (List.mem_append_left _ hv),
     bindArgs_lookup _ _ _ distinct copy, hu⟩
 
+/-- The declaration reader can use the same list of evaluated operands.
+Distinct installed names make its first match the unique value. -/
+theorem read_operand {σ : StateSetting} {params : List (RootEntry σ.toRelSetting)}
+    (ordered : xs = params.map fun e => (e.name, e.held))
+    (exactArgs : passed = boundArgs t.referenceParams xs)
+    (stored : n.store = bindArgs store act passed) (distinct : (passed.map Prod.fst).Nodup)
+    (x : String) (v : Held) (mem : (x, v) ∈ xs) :
+    targetOf (σ := σ) params x = v.sel? := by
+  have read : ∀ y w, (y, w) ∈ xs → n.store.root? (.binding act y) = some w := by
+    intro y w hw
+    rw [stored]
+    apply bindArgs_lookup _ _ _ distinct
+    rw [exactArgs]
+    exact List.mem_append_left _ hw
+  unfold targetOf
+  cases found : params.find? (fun e => e.name == x) with
+  | none =>
+    rw [ordered] at mem
+    obtain ⟨e, inside, eq⟩ := List.mem_map.mp mem
+    exact absurd (beq_iff_eq.mpr (Prod.mk.inj eq).1) (List.find?_eq_none.mp found e inside)
+  | some e =>
+    have hit := List.find?_some found
+    have name : e.name = x := by simpa using hit
+    have other : (x, e.held) ∈ xs := by
+      rw [ordered, ← name]
+      exact List.mem_map.mpr ⟨e, List.mem_of_find?_eq_some found, rfl⟩
+    have eq := Option.some.inj ((read _ _ other).symm.trans (read _ _ mem))
+    exact congrArg Held.sel? eq
+
 attribute [local instance] PointReading.own
 
 section
@@ -142,5 +171,81 @@ theorem stand (pass : passArgs t.params values = .ok xs)
       exact ⟨ps, arg⟩
 
 end
+
+/-- The domain is determined before looking up either the target or its
+bindings. A missing lookup cannot remove an edge from the domain. -/
+structure Edge (T K P : Type) where
+  prior : Machine P
+  strand : StrandId
+  caller : Strand P
+  frame : Frame P
+  next : Machine P
+  activation : ActId
+  fn : String
+  node : Nat
+  decl : Fn T K
+  body : BodyView T
+  written : CallSite
+
+namespace Edge
+
+variable [Code C P] {c : C} {env : Env} {prog : Prog T K} {e : Edge T K P}
+  {scope smaller claim : Edge T K P → Prop}
+
+def Eligible (c : C) (env : Env) (prog : Prog T K) (r : Realization T P) (e : Edge T K P) : Prop :=
+  BeginsAt c env e.prior e.strand e.caller e.frame e.next e.activation ∧
+  AtNode prog r e.frame.point e.fn e.node e.decl e.body ∧
+  (e.body.node e.node).callSite? = some e.written
+
+def On (c : C) (env : Env) (prog : Prog T K) (r : Realization T P)
+    (scope claim : Edge T K P → Prop) : Prop :=
+  ∀ e, Eligible c env prog r e → scope e → claim e
+
+theorem restrict (all : On c env prog r scope claim) (sub : ∀ e, smaller e → scope e) :
+    On c env prog r smaller claim :=
+  fun edge eligible inScope => all edge eligible (sub edge inScope)
+
+theorem single (eligible : Eligible c env prog r e) :
+    On c env prog r (· = e) claim ↔ claim e := by
+  exact ⟨fun all => all e eligible rfl, fun h _ _ eq => eq.symm ▸ h⟩
+
+def Through (ms : Nat → Machine P) (i : Nat) (e : Edge T K P) : Prop :=
+  ∃ j < i, e.prior = ms j ∧ e.next = ms (j+1)
+
+theorem on_prefix {ms : Nat → Machine P} {i : Nat} (run : RunTo c env ms i)
+    (all : On c env prog r (fun e => Reaches c env e.next (ms i)) claim) :
+    On c env prog r (Through ms i) claim := by
+  apply restrict all
+  rintro edge ⟨j, lt, _, eq⟩
+  rw [eq]
+  exact run.reaches lt (Nat.le_refl i)
+
+variable [DecidableEq T]
+
+def Direct (prog : Prog T K) (r : Realization T P) (e : Edge T K P) : Prop :=
+  ∀ b, boundaryOf prog e.written.callee = some b →
+    PassedPathsStand r e.prior e.frame e.fn e.node b e.written.args e.next e.activation
+
+theorem standing :
+    On c env prog r (fun e => Reaches c env e.next m) (Direct prog r) ↔
+      PassedPathsStandAt c env prog r m := by
+  constructor
+  · intro all a s st f b id fn i d body call callee begins reaches node here lookup
+    exact all ⟨a,s,st,f,b,id,fn,i,d,body,call⟩ ⟨begins,node,here⟩ reaches callee lookup
+  · rintro all edge ⟨begins,node,here⟩ reaches callee lookup
+    exact all _ _ _ _ _ _ _ _ _ _ _ _ begins reaches node here lookup
+
+theorem arriving :
+    On c env prog r (fun e => e.next = m) (Direct prog r) ↔
+      PassedPathsArriveAt c env prog r m := by
+  constructor
+  · intro all a s st f id fn i d body call callee begins node here lookup
+    exact all ⟨a,s,st,f,m,id,fn,i,d,body,call⟩ ⟨begins,node,here⟩ rfl callee lookup
+  · rintro all ⟨a,s,st,f,b,id,fn,i,d,body,call⟩ ⟨begins,node,here⟩ eq callee lookup
+    change b = m at eq
+    subst b
+    exact all _ _ _ _ _ _ _ _ _ _ _ begins node here lookup
+
+end Edge
 
 end Kernel.CallProof.Incoming

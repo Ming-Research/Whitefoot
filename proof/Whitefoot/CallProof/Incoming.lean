@@ -75,7 +75,8 @@ private theorem applied {ctl : Control P} (running : RunningFrame c env m s st g
   refine ⟨callers, m', e, frames, eq, ?_⟩
   have id : st.id = s := by
     have look : m.strands.find? (·.id == s) = some st := found
-    exact eq_of_beq (List.find?_some look)
+    have hit := List.find?_some look
+    simpa using hit
   rw [← id]
   exact raw
 
