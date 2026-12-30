@@ -115,4 +115,61 @@ theorem continuation_contribution {R : Reader} {w : Witness R} {permits : HostPe
   rw [Act.writeListed, Bool.and_eq_true] at one
   exact selected_contribution one.2 only formal
 
+section Authority
+
+variable {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
+  {prog : Prog T K} {self : Boundary T K} {view : BodyView T} {n : Nat}
+  {o : OverlapAt T} {tc : TypeCells T} {d : FormalReads} {ty : σ.Ty} {base : T}
+  {ref : String} {v : SValuation} {t : RefTarget}
+
+/-- At a through act the write belongs to the node itself. -/
+theorem edge_authority {path : SPath}
+    (eff : eff2Check prog self view = none) (bound : n < view.nodes.length)
+    (regions : RegionReads.ParameterListed σ tc self o d ty base)
+    (listed : st.writtenListed ref path (view.written n) = true)
+    (only : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t])
+    (formal : st.formal? t.root = some d)
+    (resolved : ∀ p ∈ view.written n, p.root = .refParam d.parameter →
+      o.stepwise p = true ∧ ∃ l, o.resolve p = some l) : d.writes ≠ [] := by
+  obtain ⟨p, mem, root, _⟩ := selected_contribution listed only formal
+  obtain ⟨steps, l, res⟩ := resolved p mem root
+  unfold BodyView.written at mem
+  obtain ⟨y, hy, rfl⟩ := List.mem_map.mp mem
+  obtain ⟨own, write⟩ := List.mem_filter.mp hy
+  exact contribution_authority eff bound regions (List.mem_append_left _ own) write root steps res
+
+/-- At a call use the substituted row, even if it designates no slot.
+The contribution can be a callee effect or the node's own write. -/
+theorem call_authority {info : CallInfo σ} {row : RowRegion}
+    (eff : eff2Check prog self view = none) (bound : n < view.nodes.length)
+    (regions : RegionReads.ParameterListed σ tc self o d ty base)
+    (listed : info.writesListed st (((nodeContributes prog view n).filter (·.write)).map (·.path)) = true)
+    (actual : (ref, row) ∈ callWrites σ info st.canon)
+    (only : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t])
+    (formal : st.formal? t.root = some d)
+    (resolved : ∀ y ∈ nodeContributes prog view n, y.write = true → y.path.root = .refParam d.parameter →
+      o.stepwise y.path = true ∧ ∃ l, o.resolve y.path = some l) : d.writes ≠ [] := by
+  have mem := (List.mem_filter.mp (only.symm ▸ List.mem_singleton_self t :
+    t ∈ (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)))).1
+  unfold CallInfo.writesListed at listed
+  have targets := List.all_eq_true.mp listed (ref, row) actual
+  dsimp only at targets
+  have check := List.all_eq_true.mp targets t mem
+  rw [formal] at check
+  dsimp only at check
+  obtain ⟨_, _, all⟩ := (Option.any_eq_true _ _).mp check
+  obtain ⟨x, hx⟩ := capture_choice st (st.nodes.length + 1) t
+  have choice : ∃ pair, pair ∈ st.targetSteps t [] := by
+    unfold State.targetSteps
+    exact ⟨_, List.mem_map_of_mem hx⟩
+  obtain ⟨⟨known, whole⟩, got⟩ := choice
+  obtain ⟨p, hp, matched⟩ := List.any_eq_true.mp (List.all_eq_true.mp all (known, whole) got)
+  obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hp
+  obtain ⟨member, write⟩ := List.mem_filter.mp hy
+  have root : y.path.root = .refParam d.parameter := beq_iff_eq.mp (Bool.and_eq_true_iff.mp matched).1
+  obtain ⟨steps, l, res⟩ := resolved y member write root
+  exact contribution_authority eff bound regions member write root steps res
+
+end Authority
+
 end Kernel.DescribeProof.Returns
