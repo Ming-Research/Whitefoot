@@ -1,3 +1,4 @@
+import Whitefoot.SafetyProof.OverlapStops
 import Whitefoot.OpTable
 import Whitefoot.DescribeProof.Operations
 import Fixtures.AppendBirth
@@ -387,3 +388,5 @@ example : ¬ Guard [] store Targets.why (member.test own (rowTest row))
   exact (by decide +kernel : [Targets.x, v own "y"] ≠ [Targets.x, Targets.y]) eq
 
 end OverlapAttempts.GuardHomes
+
+#print axioms Kernel.AttemptReplay.locate
