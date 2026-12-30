@@ -4,7 +4,7 @@ import Fixtures.CallValues
 import Fixtures.ChapterSetting
 import Fixtures.StatementStepsCorners
 import Whitefoot.StateJudgments
-import Whitefoot.SourceSites
+import Whitefoot.Prelude.LinkedSites
 
 /-!
 # States over calls of library and host functions (#2023)
@@ -318,6 +318,34 @@ private def clearAtSource : Bool := Id.run do
     view.len == 0 && view.cap == 1 && next == resumePt 1
 
 #guard clearAtSource
+
+/-- The constructors share their argument name. Only the selected
+definition determines the kind and the instance to resume. -/
+private def creationRows : Bool := Id.run do
+  let apps : List Prelude.Application := [
+    { id := "one", name := "shared_new", types := [u8] },
+    { id := "two", name := "frozen_new", types := [u8] },
+    { id := "three", name := "decision_cell_new", types := [] }]
+  let some c := LinkedSites.ofSource (Inventory.of []) {} (CallForms.params [])
+    { aliases := [], fns := [] } apps [] | return false
+  let a : ActId := ([], 1)
+  let arg : Owned := .int 8 false 7
+  let st : Store := { roots := [(.binding a "value", .owned arg)], acts := [a] }
+  let runAt := fun pt => execRow {} (Code.rowAt c pt a) st []
+  let .ok _ _ (.create .shared _ x p s) := runAt (suppliedPt 0) | return false
+  let .ok _ _ (.create .frozen _ y q f) := runAt (suppliedPt 1) | return false
+  let .ok _ _ (.create .word _ z r d) := runAt (suppliedPt 2) | return false
+  let h := Owned.handle ([], 4)
+  let returned : Store := { roots := [(.binding a resultName, .owned h)], acts := [a] }
+  return x == arg && y == arg && z == .agg false 0 .nil &&
+    p == resultPlace a && q == p && r == p &&
+    s == resumePt 0 && f == resumePt 1 && d == resumePt 2 &&
+    [s, f, d].all fun pt =>
+      match execRow {} (Code.rowAt c pt a) returned [] with
+      | .ok out _ (.ret [v]) => v == h && (out.get? p).isNone
+      | _ => false
+
+#guard creationRows
 
 /-- The caller's creation walk and the callee's actual control must both
 use the release order of this run, even for the same specialization. -/
