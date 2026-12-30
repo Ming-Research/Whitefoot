@@ -15,10 +15,19 @@ namespace Kernel.Prelude
 
 variable {P : Type}
 
+/-- The complete set of non-returning controls of PRE-1 rows. In
+particular, a well-defined atomic test is not a supplied action. -/
+def SuppliedAction : Control P → Prop
+  | .create .. | .share .. | .close .. | .scopeExit .. | .input .. => True
+  | _ => False
+
+theorem SuppliedAction.own {ctl : Control P} (h : SuppliedAction ctl) : ownedByNoKind ctl := by
+  cases ctl <;> simp [SuppliedAction, ownedByNoKind] at h ⊢
+
 /-- How a supplied row may end: one value returned, or a control of no node
 kind that goes on only at `next`, which `cont` says exists. -/
 private def Ends (next : P) (cont : Prop) (ctl : Control P) : Prop :=
-  (ownedByNoKind ctl ∧ ctl.memberEntries = [] ∧ ∀ n ∈ ctl.continuations, n = next ∧ cont) ∨
+  (SuppliedAction ctl ∧ ctl.memberEntries = [] ∧ ∀ n ∈ ctl.continuations, n = next ∧ cont) ∨
     ∃ v, ctl = .ret [v]
 
 private abbrev Fine (ctl : Control P → Prop) (row : Row P) : Prop :=
@@ -429,7 +438,7 @@ private theorem takeResult_ends (a : ActId) : Fine (Ends next cont) (takeResult 
 
 private theorem objectOp_ends (hc : cont) (op : ObjectOp) (h : Held) (dest : Place) :
     Fine (Ends next cont) (op.apply h dest next) := by
-  have go : ∀ c : Control P, ownedByNoKind c → c.memberEntries = [] → c.continuations = [next] →
+  have go : ∀ c : Control P, SuppliedAction c → c.memberEntries = [] → c.continuations = [next] →
       Fine (Ends next cont) (.finish c) := fun c a b e =>
     .finish _ (.inl ⟨a, b, fun n hn => ⟨List.mem_singleton.mp (e ▸ hn), hc⟩⟩)
   unfold ObjectOp.apply
@@ -663,7 +672,7 @@ private theorem window_supply {tc : TypeCells Ty} {fn : Fn Ty RelClause} {types 
 private theorem named_supply {tc : TypeCells Ty} {inputs : Inputs} {fn : Fn Ty RelClause} {entry next : P}
     {d : Definition P} (one : fn.boundary.results.length = 1)
     (h : supplyNamed tc inputs fn entry next = some d) : Stays d fn entry next := by
-  have control : ∀ c : Control P, ownedByNoKind c → c.memberEntries = [] → c.continuations = [next] →
+  have control : ∀ c : Control P, SuppliedAction c → c.memberEntries = [] → c.continuations = [next] →
       Fine (Ends next True) (.finish c) := fun c a b e =>
     .finish _ (.inl ⟨a, b, fun n hn => ⟨List.mem_singleton.mp (e ▸ hn), trivial⟩⟩)
   have claimed : ∀ v : Option Owned, Stays (once tc fn entry fun
@@ -761,7 +770,7 @@ theorem supply_after_returns {tc : TypeCells Ty} {inputs : Inputs} {fn : Fn Ty R
     (ran : execRow reach (row a) store acc = .ok out events ctl) :
     ∃ value, ctl = .ret [value] := by
   rcases RowEnds.exec ((supply_stays built).after row after a) ran with ⟨own, _, edges⟩ | returned
-  · exact (noContinuation own fun p hp => (edges p hp).2).elim
+  · exact (noContinuation own.own fun p hp => (edges p hp).2).elim
   · exact returned
 
 /-! ## Linking -/
@@ -953,6 +962,22 @@ theorem sourceDefinition_boundary {inv : Inventory} {inputs : Inputs} {apps : Li
   rw [stays.same]
   exact stays.results
 
+/-- Both phases are classified on the actual row, including rows
+reached via a member and stores containing a pending result. -/
+theorem suppliedRow_action {inv : Inventory} {inputs : Inputs} {apps : List Application}
+    {defs : List (Definition SourcePt)} (linked : sourceDefinitions inv inputs apps = some defs)
+    {q : SourcePt} {name : String} {row : ActId → Row SourcePt}
+    (found : suppliedRow? defs q = some (name, row))
+    {a : ActId} {reach : StrandReach} {store out : Store} {acc events : List RowEvent} {ctl : Control SourcePt}
+    (ran : execRow reach (row a) store acc = .ok out events ctl) :
+    SuppliedAction ctl ∨ ∃ v, ctl = .ret [v] := by
+  obtain ⟨_, _, _, _, _, _, built, _, _, _, _, phase⟩ := sourceDefinition_at linked found
+  rcases phase with ⟨_, rfl⟩ | ⟨_, after⟩
+  · rcases RowEnds.exec ((supply_stays built).first a) ran with ⟨action, _⟩ | ret
+    · exact .inl action
+    · exact .inr ret
+  · exact .inr (supply_after_returns built after ran)
+
 /-- Structural confinement also covers rows ending outside the
 machine and the branches of a read that this store did not take. -/
 theorem sourceRow_confined {inv : Inventory} {inputs : Inputs} {apps : List Application}
@@ -974,7 +999,7 @@ theorem sourceRow_confined {inv : Inventory} {inputs : Inputs} {apps : List Appl
       · exact .inr ret
   refine RowEnds.weaken ?_ ends
   rintro ctl (⟨own, members, edges⟩ | ⟨v, rfl⟩)
-  · refine .inl ⟨own, members, fun n hn => ?_⟩
+  · refine .inl ⟨own.own, members, fun n hn => ?_⟩
     obtain ⟨rfl, more⟩ := edges n hn
     obtain ⟨after, existsRow⟩ := Option.isSome_iff_exists.mp more
     rw [suppliedRow?_resume, hd]
@@ -1000,11 +1025,11 @@ theorem linkedRow_control {inv : Inventory} {inputs : Inputs} {apps : List Appli
   · rcases RowEnds.exec ((supply_stays built).first a) ran with ⟨own, members, edges⟩ | ret
     · cases more : orig.after with
       | none =>
-        exact (noContinuation own fun p hp => by
+        exact (noContinuation own.own fun p hp => by
           have exists_ := (edges p hp).2
           simp [more] at exists_).elim
       | some after =>
-        refine .inr ⟨own, members, i, after, rfl, ?_, fun p hp => (edges p hp).1⟩
+        refine .inr ⟨own.own, members, i, after, rfl, ?_, fun p hp => (edges p hp).1⟩
         rw [suppliedRow?_resume, hd]
         simp [more]
     · exact .inl ret
@@ -1150,7 +1175,7 @@ theorem linkedEntriesConfined : LinkedEntriesConfined := by
     intro i d cont row at_ named has h
     refine RowEnds.weaken ?_ h
     rintro c (⟨x, y, z⟩ | ⟨v, rfl⟩)
-    · refine .inl ⟨x, y, fun n hn => ?_⟩
+    · refine .inl ⟨x.own, y, fun n hn => ?_⟩
       obtain ⟨rfl, k⟩ := z n hn
       obtain ⟨row, hr⟩ := Option.isSome_iff_exists.mp (has k)
       change (code.definitions[i]?.bind fun d => d.after.map fun _ => d.fn.name) = some name

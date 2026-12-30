@@ -6,6 +6,7 @@ import Fixtures.StatementStepsCorners
 import Whitefoot.StateJudgments
 import Whitefoot.Prelude.LinkedLayout
 import Whitefoot.Prelude.LinkInputs
+import Whitefoot.Prelude.LinkedWait
 
 /-!
 # States over calls of library and host functions (#2023)
