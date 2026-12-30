@@ -153,7 +153,7 @@ theorem discard_returns {w : Witness R} {permits : HostPermits} {env : Env}
     rw [← eq]
     exact ⟨rfl, rfl⟩
   exact operation_walk h free known so.execution ready arrives row here kept live source.1 dst
-    (by rw [dst, source.2, here.caller]) call at_ split whole empty going
+    (by rw [dst, source.2, here.caller]) call at_ split whole (SlotsAfterLeaves.empty empty) going
     Opening.closed_nil ⟨rfl, rfl, rfl, fun _ _ _ _ => rfl⟩ follow
 
 end Kernel.DescribeProof.InPlaceCalls

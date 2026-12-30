@@ -157,7 +157,7 @@ theorem operation_store (h : DescribePremises w permits src env start received)
 open _root_.Kernel.DescribeProof.Formed (liveEdges walkLeaves)
 
 /-- Finish the acts of a statement that resumes after an operation, with
-no hidden slots at the destination. The edge used for the row proof and
+the slot comparison for its destination. The edge used for the row proof and
 the original call edge share a destination and the same scope ends. -/
 theorem operation_walk (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env) (known : CodeKnown R src)
@@ -174,8 +174,8 @@ theorem operation_walk (h : DescribePremises w permits src env start received)
     (at_ : ArgumentsAt R src made earlier s g e.callPoint e.acts c.info (walkLeaves e c.after).2 initial domain given values)
     {taken late : List (Act (R.setting src))}
     (split : walkLeaves e c.after = (late, first ++ taken)) (whole : taken ++ late = roots.map Act.leave)
-    (empty : hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
-      (Code.rowAt (R.code src) f.point f.act) f.point f.readAct = []) :
+    (slots : SlotsAfterLeaves R src m prior s f
+      ((callContinuation (R.setting src) (initial.applyAll e.acts) c.info).applyAll first) taken b out) :
     let C := callContinuation (R.setting src) (initial.applyAll e.acts) c.info
     GoingFrom R src made earlier s g C args (some a) strand.reach d store events ctl
       first [] [] roots aside b out →
@@ -215,7 +215,7 @@ theorem operation_walk (h : DescribePremises w permits src env start received)
   have moment := operation_moment h free ex ready arrives row going caller state (by rw [going.acts]; exact fewer)
   have reach := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons _ _)))
   obtain ⟨places, holds, leaves⟩ := operation_cleanup h free reach here kept row.row going fromRow present
-  refine finish_walk h.laws split whole going.along.taken same wf formal follow moment ?_ holds (saved places) empty
+  refine finish_walk h.laws split whole going.along.taken same wf formal follow moment ?_ holds (saved places) slots
   rw [← row.own]
   exact leaves
 

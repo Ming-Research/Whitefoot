@@ -211,6 +211,6 @@ theorem binding_returns {w : Witness R} {permits : HostPermits} {env : Env}
     exact ⟨rfl, rfl⟩
   rw [held] at going
   exact operation_walk h free known so.execution ready arrives row here kept live source.1 dst
-    (by rw [dst, source.2, here.caller]) call at_ split leaves empty going closed same follows
+    (by rw [dst, source.2, here.caller]) call at_ split leaves (SlotsAfterLeaves.empty empty) going closed same follows
 
 end Kernel.DescribeProof.InPlaceCalls

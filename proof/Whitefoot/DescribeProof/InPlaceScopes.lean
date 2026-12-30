@@ -170,6 +170,26 @@ theorem operation_moment {env : Env} {start : EntryStart} {received : start.Form
     dsimp only [leftOwed, List.nil_append]
     rw [row.own, owes]
 
+/-- Compare the slots at the measured state, using the valuations admitted
+by the very acts which take the early scope ends. -/
+def SlotsAfterLeaves (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
+    (prior : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt)
+    (S : State (R.setting src)) (taken : List (Act (R.setting src)))
+    (b : ArrivalAt (R.setting src)) (out : SValuation → Prop) : Prop :=
+  ∀ last vs, ActsTaken (R.setting src) S taken b last out vs →
+    ∀ v, vs v → CoversUnder (R.setting src) (S.applyAll taken).readMeasures last v →
+      slotsAgree (R.setting src) (S.applyAll taken).readMeasures v (R.reading src m prior s f) f.readAct
+        (hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
+          (Code.rowAt (R.code src) f.point f.act) f.point f.readAct) = true
+
+theorem SlotsAfterLeaves.empty {taken : List (Act (R.setting src))}
+    (empty : hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
+      (Code.rowAt (R.code src) f.point f.act) f.point f.readAct = []) :
+    SlotsAfterLeaves R src m prior s f S taken b out := by
+  intro last vs acts v hv cover
+  rw [empty]
+  rfl
+
 theorem measured_at (laws : StateLaws (R.setting src)) (wf : S.WellFormed = true)
     {late : List (Act (R.setting src))} (all : AllLeave late)
     (leaves : ∀ rest, List.Perm rest late → ∃ last, LeavesIn f.readAct t.trace ends S rest b last)
@@ -177,14 +197,16 @@ theorem measured_at (laws : StateLaws (R.setting src)) (wf : S.WellFormed = true
     (same : SameOn (ReadUnder (S.applyAll late) b) b.store m.store)
     (versions : ∀ v, out v → CoversUnder (R.setting src) S b v →
       versionsFollow (R.setting src) (S.applyAll late) v b = true)
-    (empty : hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
-      (Code.rowAt (R.code src) f.point f.act) f.point f.readAct = []) :
+    (slots : ∀ v, out v → CoversUnder (R.setting src) S.readMeasures b v →
+      slotsAgree (R.setting src) S.readMeasures v (R.reading src m prior s f) f.readAct
+        (hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
+          (Code.rowAt (R.code src) f.point f.act) f.point f.readAct) = true) :
     TakenAt R src m prior s f S.readMeasures late b out t ends := by
   have kept := readMeasures_kept S
   have more := StateProof.measuresCover laws wf
   have narrow := narrows_same wf more.1 kept.roots kept.known
   obtain ⟨roots, known⟩ := leaves_same all kept.roots kept.known
-  refine ⟨?_, holds_down narrow holds, ?_, ?_, ?_⟩
+  refine ⟨?_, holds_down narrow holds, ?_, ?_, slots⟩
   · intro rest perm
     obtain ⟨last, chain⟩ := leaves rest perm
     exact ⟨last, leavesIn_down chain narrow fun x mem _ => ⟨x.2, by rw [kept.roots]; exact mem⟩⟩
@@ -196,9 +218,6 @@ theorem measured_at (laws : StateLaws (R.setting src)) (wf : S.WellFormed = true
       (fun _ _ => rfl) (versions v hv (covers_down laws wf cover)) (leaves_covers all cover)
     rw [(leaves_state all S).1, (leaves_state all S.readMeasures).1]
     exact more.2.1.1.1
-  · intro v hv cover
-    rw [empty]
-    rfl
 
 /-- Every leaving on an edge uses the same decision about passing a header. -/
 theorem scopes_together {σ : StateSetting} {e : SymEdge σ} {first acts taken late : List (Act σ)}
@@ -230,21 +249,21 @@ theorem finish_scopes (laws : StateLaws (R.setting src)) (wf : S.WellFormed = tr
     (same : SameOn (ReadUnder (S.applyAll (taken ++ late)) b) b.store m.store)
     (versions : ∀ v, out v → CoversUnder (R.setting src) S b v →
       versionsFollow (R.setting src) (S.applyAll (taken ++ late)) v b = true)
-    (empty : hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
-      (Code.rowAt (R.code src) f.point f.act) f.point f.readAct = []) :
+    (slots : SlotsAfterLeaves R src m prior s f S taken b out) :
     ∃ last vs, ActsTaken (R.setting src) S taken b last out vs ∧
       last = { b with history := last.history } ∧
       TakenAt R src m prior s f (S.applyAll taken).readMeasures late last vs t ends := by
   rcases together with rfl | rfl
   · obtain ⟨_, chain⟩ := leaves late (.refl _)
-    exact ⟨b, out, .nil _ _ _, rfl, measured_at laws wf (leavesIn_all chain) leaves holds same versions empty⟩
+    exact ⟨b, out, .nil _ _ _, rfl, measured_at laws wf (leavesIn_all chain) leaves holds same versions
+      (slots b out (.nil _ _ _))⟩
   rw [List.append_nil] at leaves same versions
   obtain ⟨last, chain⟩ := leaves taken (.refl _)
   obtain ⟨vs, acts⟩ := leaves_taken chain (.refl _) out
   have formed := leaves_wellFormed (leavesIn_all chain) wf
   have eq := leavesIn_same chain
   refine ⟨last, vs, acts, eq, measured_at laws formed (fun _ mem => by cases mem) ?_
-    (leavesIn_holds chain holds) ?_ ?_ empty⟩
+    (leavesIn_holds chain holds) ?_ ?_ (slots last vs acts)⟩
   · intro rest perm
     obtain rfl := perm.eq_nil
     exact ⟨last, .nil _ _ (leavesIn_last chain)⟩
@@ -269,8 +288,7 @@ theorem finish_walk (laws : StateLaws (R.setting src))
       LeavesIn f.readAct t.trace (roots.map (Root.binding f.readAct)) (S.applyAll first) rest b last)
     (holds : Reader.holdsAt (S.applyAll first) t.store b = true)
     (same : SameOn (ReadUnder ((S.applyAll first).applyAll (roots.map Act.leave)) b) b.store m.store)
-    (empty : hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
-      (Code.rowAt (R.code src) f.point f.act) f.point f.readAct = []) :
+    (slots : SlotsAfterLeaves R src m prior s f (S.applyAll first) taken b out) :
     let T := (S.applyAll (walkLeaves e acts).2).readMeasures
     ∃ last vs view gone, ActsTaken (R.setting src) S (walkLeaves e acts).2 a last inputs vs ∧
       a.sameBut last ∧ R.Moment src m prior s f view gone ∧
@@ -286,7 +304,7 @@ theorem finish_walk (laws : StateLaws (R.setting src))
   have together := scopes_together split (fun act mem => all act (List.mem_append_left _ mem))
   rw [← whole] at leaves same
   obtain ⟨last, vs, more, eq, landed⟩ := finish_scopes (prior := prior) laws wf together leaves holds same
-    (fun v hv cover => by rw [whole]; exact leaves_follow roots formal (follow v hv cover)) empty
+    (fun v hv cover => by rw [whole]; exact leaves_follow roots formal (follow v hv cover)) slots
   rw [split]
   dsimp only
   rw [State.applyAll_append]
