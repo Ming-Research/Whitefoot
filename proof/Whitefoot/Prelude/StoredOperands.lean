@@ -95,4 +95,56 @@ theorem entry_operand_types (met : EntryMeets I.chapterSetting sig a) {os : List
     · rw [List.mapM_cons, types, ty]
       rfl
 
+/-- The evaluation of this very entry row supplies the state result.
+The caller still owes correspondence with the installed arguments and
+preservation up to the operand reads. Neither assumption mentions the
+result, the post-store, or another execution of the operation. -/
+theorem linked_window_stored {c : Prelude.LinkedSites} {inputs : Inputs}
+    {apps : List Prelude.Application} {i : Nat} {app : Prelude.Application}
+    {sel : Prelude.Specialization} {row : WindowRow}
+    (linked : Prelude.sourceDefinitions I.inv inputs apps = some c.definitions)
+    (index : apps[i]? = some app)
+    (chosen : Prelude.specializationOf app.name app.types app.consts I.inv = some sel)
+    (lookup : windowRows.find? (·.op.spelling == sel.fn.name) = some row)
+    (kept : row.consumes = false)
+    {act : ActId} {reach : StrandReach} {s t : Store} {events : List RowEvent} {ctl : Control SourcePt}
+    (ran : execRow reach (Code.rowAt c (Prelude.suppliedPt i) act) s [] = .ok t events ctl)
+    (met : EntryMeets I.chapterSetting sig a)
+    (ordered : ((entryFrame I.chapterSetting sig a).roots.map fun p => Prelude.actualType p.ty) =
+      sel.fn.boundary.params.map (·.type))
+    (legal : ∀ ty ∈ sel.fn.boundary.params.map (·.type), ∀ w, w = ty ∨ boxContent ty = some w →
+      ∀ pg e, winElem w ≠ some (.run pg e))
+    (installed : ∀ hs es u, Prelude.ArgumentSteps (Prelude.executionCells I.inv inputs) act reach s
+        sel.fn.boundary.params hs es u →
+      (entryFrame I.chapterSetting sig a).roots.map (·.held) = hs ∧
+      ∀ e ∈ (entryFrame I.chapterSetting sig a).roots, ∀ p ks, e.held = .ref p ks →
+        a.entry.get? p = u.get? (p.redirectBy reach.redirect)) :
+    ∃ os out, (entryFrame I.chapterSetting sig a).roots.mapM (storeOperand I.chapterSetting a.entry) = some os ∧
+      row.eval Layouts.machine (sel.fn.boundary.params.map (·.type)) (os.map Prod.snd) = some out ∧
+      storeGives I.chapterSetting sel.fn.name a.entry (entryFrame I.chapterSetting sig a).roots =
+        some (out.windows, out.result) ∧
+      out.windows.length = (windowPlaces (σ := I.chapterSetting) (entryFrame I.chapterSetting sig a).roots).length ∧
+      Prelude.WindowExit row out (Prelude.resumePt i) ctl := by
+  obtain ⟨admits, hs, es, u, vs, ws, reads, out, steps, got, evaluated, count, exit⟩ :=
+    Prelude.LinkedSites.window_entry linked index chosen lookup kept ran
+  obtain ⟨args, same⟩ := installed hs es u steps
+  have refs : ∀ e ∈ (entryFrame I.chapterSetting sig a).roots, ∀ p ks, e.held = .ref p ks →
+      (∃ ty, I.chapterSetting.referent e.ty = some ty) ∧ a.entry.get? p = u.get? (p.redirectBy reach.redirect) := by
+    intro e mem p ks eq
+    obtain ⟨ty, _, ref, _⟩ := (entry_held met mem).2 p ks eq
+    exact ⟨⟨ty, ref⟩, same e mem p ks eq⟩
+  obtain ⟨os, read, values, places⟩ := Prelude.OperandReads.at_entry
+    (σ := I.chapterSetting) (entry := a.entry) got args refs
+  obtain ⟨fits, types⟩ := entry_operand_types met read
+  rw [ordered] at types
+  have elements := selectable_of_eval (I := I) (List.mem_of_find?_eq_some lookup) admits evaluated legal
+  have stored := stored_eval lookup fits types admits elements
+  rw [values, evaluated] at stored
+  refine ⟨os, out, read, ?_, ?_, ?_, exit⟩
+  · exact values.symm ▸ evaluated
+  · unfold storeGives
+    rw [read, Option.bind_some]
+    exact stored
+  · rw [places, List.length_map, count]
+
 end Kernel.ChapterInput
