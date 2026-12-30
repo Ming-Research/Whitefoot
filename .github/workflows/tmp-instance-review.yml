@@ -4,6 +4,7 @@ on:
     branches: ['wf-try/**']
 permissions:
   contents: read
+  actions: read
 jobs:
   probe:
     runs-on: ubuntu-24.04
@@ -74,34 +75,77 @@ jobs:
           import Fixtures
           open Lean Meta Elab Command
           #synth BEq Bool
-          attribute [-instance] Probe.good Other.globalBad
-          #synth BEq Bool
           run_cmd do
-            let env ← getEnv
-            for i in [0:env.header.moduleNames.size] do
-              let root := env.header.moduleNames[i]!
+            let original ← getEnv
+            let mut blocked := #[]
+            for i in [0:original.header.moduleNames.size] do
+              let root := original.header.moduleNames[i]!
               unless root == `Whitefoot || root == `Fixtures do continue
-              for n in env.header.moduleData[i]!.constNames do
-                let some ci := env.find? n | throwError m!"missing {n}"
-                let some val := ci.value? | continue
-                liftTermElabM do
+              for n in original.header.moduleData[i]!.constNames do
+                unless isInstanceCore original n do continue
+                let some ci := original.find? n | throwError m!"missing {n}"
+                let block ← liftTermElabM do
                   withTransparency .all do
-                    forallTelescopeReducing ci.type fun xs ty => do
+                    forallTelescopeReducing ci.type fun _ ty => do
                       let t ← whnf ty
                       let c := if t.isAppOf ``Decidable then t.getAppArgs[0]! else t
-                      let eq := c.isAppOf ``Eq && t.isAppOf ``Decidable
-                      unless eq || c.isAppOf ``BEq do return
-                      let carrier ← whnf c.getAppArgs[0]!
-                      unless carrier.getAppFn.isFVar || [``Nat, ``List, ``Bool].contains (carrier.getAppFn.constName?.getD .anonymous) do
-                        logInfo m!"outside {n} on {carrier}"
-                        return
-                      let applied := (mkAppN val xs).headBeta
-                      let target ← mkAppM (if eq then ``DecidableEq else ``BEq) #[carrier]
-                      let some ref ← synthInstance? target | logInfo m!"reject {n} on {carrier} (no reference)"; return
-                      let reference := if eq then mkApp2 ref c.getAppArgs[1]! c.getAppArgs[2]! else ref
-                      let same ← isDefEq applied reference
-                      logInfo m!"{if same then "pass" else "reject"} {n} on {carrier}, reference {ref}"
+                      unless c.isAppOf ``Eq || c.isAppOf ``BEq do return false
+                      let a ← whnf c.getAppArgs[0]!
+                      return a.getAppFn.isFVar || [``Nat, ``List, ``Bool].contains (a.getAppFn.constName?.getD .anonymous)
+                if block then blocked := blocked.push n
+            logInfo m!"removing {blocked}"
+            try
+              modifyEnv fun env => instanceExtension.modifyState env fun state =>
+                blocked.foldl (fun s n => s.eraseCore n) state
+              let env ← getEnv
+              for i in [0:env.header.moduleNames.size] do
+                let root := env.header.moduleNames[i]!
+                unless root == `Whitefoot || root == `Fixtures do continue
+                for n in env.header.moduleData[i]!.constNames do
+                  let some ci := env.find? n | throwError m!"missing {n}"
+                  let some val := ci.value? | continue
+                  liftTermElabM do
+                    withTransparency .all do
+                      forallTelescopeReducing ci.type fun xs ty => do
+                        let t ← whnf ty
+                        let c := if t.isAppOf ``Decidable then t.getAppArgs[0]! else t
+                        let eq := c.isAppOf ``Eq && t.isAppOf ``Decidable
+                        unless eq || c.isAppOf ``BEq do return
+                        let carrier ← whnf c.getAppArgs[0]!
+                        unless carrier.getAppFn.isFVar || [``Nat, ``List, ``Bool].contains (carrier.getAppFn.constName?.getD .anonymous) do
+                          logInfo m!"outside {n} on {carrier}"
+                          return
+                        let applied := (mkAppN val xs).headBeta
+                        let target ← mkAppM (if eq then ``DecidableEq else ``BEq) #[carrier]
+                        let some ref ← synthInstance? target | logInfo m!"reject {n} on {carrier} (no reference)"; return
+                        let reference := if eq then mkApp2 ref c.getAppArgs[1]! c.getAppArgs[2]! else ref
+                        let same ← isDefEq applied reference
+                        logInfo m!"{if same then "pass" else "reject"} {n} on {carrier}, reference {ref}"
+            finally
+              setEnv original
+          #synth BEq Bool
           EOF
           for source in Whitefoot Fixtures StandardAxioms Read; do
             perl "$GITHUB_WORKSPACE/.github/run-check.pl" proof-build-unestimated lean -j1 -o "$source.olean" "$source.lean"
           done
+      - name: Read existing fast proof selection and recovery logs for 52697729662
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import io,os,re,subprocess,zipfile
+          path='repos/'+os.environ['GITHUB_REPOSITORY']+'/actions/runs/52697729662/logs'
+          z=zipfile.ZipFile(io.BytesIO(subprocess.check_output(['gh','api',path])))
+          for f in sorted(z.namelist()):
+              if '/' in f or not re.search(r'_(proof-start|proof|Delete superseded Lean builds|Lean part \(\d+\))\.txt$',f):
+                  continue
+              print(f)
+              data=z.read(f).decode('utf-8-sig','replace')
+              for l in data.splitlines():
+                  msg=l[29:].strip()
+                  if msg.startswith(('##[group]Run','echo ', 'printf ', 'if ', 'elif ', '#', 'run: ')): continue
+                  if re.search(r'^(Cache (restored|not found|saved|hit|Size)|The build directory|The start was chosen|One machine|Asking for|No kept build|Machine [0-9]|proof-check:|== (START|STOP|END|BUDGET) proof-(build|coverage)|key: |Restored |The build is |Deleted )|modules changed or import|jobs of fast|CPU model|failure to restore|Failed to save|[Ww]aited .* s|[Ee]stimated .* s',msg):
+                      print(l[11:19],re.sub(r'Linux-\w{64}-','',msg)[:200])
+              print('located errors',len(re.findall(r'error: [^\n]*?\.lean:\d+:\d+:',data)))
+          PY
