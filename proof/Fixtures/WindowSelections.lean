@@ -160,7 +160,38 @@ private def segments : SuppliedCallStates.Prog :=
   CallForms.check (segments.linked.map (·.code)) segments.env 7
     [("std::process::exit_status", [CallForms.codeV 7])]
 
-#eval SuppliedCallStates.report "read-only lengths" [segments]
+-- The fragment cannot establish the nested quantified postcondition.
+-- Check its complete report separately from execution and range selection.
+#eval show IO Unit from do
+  let expected := [
+    "main at [1], phase 0, call 0: the transfer into it is not formed in the states before it",
+    "main at [2], phase 0: the fact [1].0 call postcondition 2 (a call) is not true",
+    "main at [2], phase 1: the fact [1].0 call postcondition 2 (a call) is not true"]
+  let actual := segments.failures
+  unless actual == expected.map (segments.what ++ ": " ++ ·) do
+    throw (IO.userError s!"unexpected segment diagnostics: {repr actual}")
+
+private def readRange := ReferentVersions.calling "" "x: &[u64], i: u64"
+  "reads(x) contract {\n  requires i < x^.len;\n}"
+  ["let n = x^[i];", "return n;"]
+  ["  let v = array_filled::<u64, 3>(value: 2_u64);"] "x: &v[1_u64..3_u64], i: 1_u64"
+
+#eval show IO Unit from do
+  let symbolic := DeclaredPlaces.unfinished "read-only range" readRange
+  unless symbolic.isEmpty do throw (IO.userError (reprStr symbolic))
+  let execution := DeclaredPlaces.problems "read-only range" readRange
+  unless execution.isEmpty do throw (IO.userError (reprStr execution))
+  let .ok run := followRun DeclaredPlaces.params readRange | throw (IO.userError "no range run")
+  for k in run.carries do
+    let some f := atPoint k.prev | continue
+    if f.point.fn != "f" then continue
+    let .ok st := run.stateOf f | throw (IO.userError "no range state")
+    let some d := st.formal? "x^" | throw (IO.userError "no range parameter")
+    let some (.range _ es _) := (run.read k f).capture d | throw (IO.userError "no range capture")
+    unless d.writes.isEmpty && es.map (·.path) == [Layout.slotPath 1, Layout.slotPath 2] do
+      throw (IO.userError "expected two interior slots and no writes")
+    return ()
+  throw (IO.userError "no read-only call")
 
 private def inspectLengths (p : SuppliedCallStates.Prog) : Except String Unit := do
   let some l := p.linked | throw "missing link"
