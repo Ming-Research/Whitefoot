@@ -33,7 +33,7 @@ private theorem temporary_step (laws : StateLaws σ) (wf : S.WellFormed = true)
         split
         · exact old
         · simp only [List.all_cons, Bool.and_eq_true]
-          exact ⟨by split <;> rfl, old⟩
+          exact ⟨by cases h : S.projectionOf root <;> rfl, old⟩
       · exact old
     · exact old
   · have keeps := (perform_quiet laws (wellFormed_iff.1 wf) op formed quiet).1

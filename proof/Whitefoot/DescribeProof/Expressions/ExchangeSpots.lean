@@ -100,7 +100,7 @@ theorem exchange_spot_after (after : AfterTaken act S T a.store b.store v w)
         rw [carry.content has_, carry.type has_, filter_carried carry (.inl has_) canon,
           content, typed, one]
         dsimp only
-        rw [if_pos (by
+        rw [ite_eq_left (by
           rw [Bool.and_eq_true, Bool.and_eq_true, placed,
             known_in carry.before carry.after carry.adds.nodes has_]
           exact ⟨⟨(Option.any_eq_true _ _).2 ⟨p, hp, valid⟩, ok.1.2⟩, ok.2⟩)]

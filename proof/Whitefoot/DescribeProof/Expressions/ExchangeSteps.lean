@@ -50,34 +50,30 @@ def AtomWords (Q : Type) (r : StrandReach) (prm : RowParams) (src : Source)
     ∀ s u es h, Walks (Q := Q) r s (withAtom prm src act rd.names fuel a)
       (.gives u es h) → (∃ z, h = .owned (.int 64 false z)) → ExchangeWords act s u as
 
-private theorem run_ran {sub : Option Subscript} {base : Held} {lo hi : Int} {k : Held → Row Q}
-    (ok : execRow r (withRun sub base (.owned (.int 64 false lo)) (.owned (.int 64 false hi)) k)
+private theorem run_ran {sub : Option Subscript} {base : Held} {lo hi : Held} {k : Held → Row Q}
+    (ok : execRow r (withRun sub base lo hi k)
       s acc = .ok t evs c) : ∃ run more, execRow r (k run) s more = .ok t evs c := by
   unfold withRun at ok
-  dsimp only at ok
   split at ok
-  · cases ok
-  · cases base with
-    | owned _ => cases ok
-    | range b es ks =>
-      dsimp only at ok
-      split at ok
-      · cases ok
-      · exact ⟨_, _, ok⟩
-    | ref q ks =>
-      cases sub with
-      | none => cases ok
-      | some sub =>
-        dsimp only at ok
-        split at ok
-        · obtain ⟨_, _, first⟩ := read_ran ok
-          split at first
-          · obtain ⟨_, _, second⟩ := read_ran first
-            split at second
-            · exact ⟨_, _, second⟩
-            · cases second
-          · cases first
+  · split at ok
+    · cases ok
+    · split at ok
+      · split at ok
+        · cases ok
         · exact ⟨_, _, ok⟩
+      · split at ok
+        · split at ok
+          · obtain ⟨_, _, first⟩ := read_ran ok
+            split at first
+            · obtain ⟨_, _, second⟩ := read_ran first
+              split at second
+              · exact ⟨_, _, second⟩
+              · cases second
+            · cases first
+          · exact ⟨_, _, ok⟩
+        · cases ok
+      · cases ok
+  · cases ok
 
 /-- Keep the lower endpoint across the upper endpoint's moves.
 Reading a ring's head and capacity adds events after both walks. -/
@@ -133,14 +129,14 @@ theorem steps (keys : rd.key = prm.key src) {n : Nat}
         · rw [keys] at key
           rw [withSteps_offset kids plain key] at ok
           obtain ⟨u, es, h, walk, later⟩ := atom_ran (rd := rd) ok
-          obtain ⟨z, rfl⟩ := exchange_offset_word later
-          have first := atoms fuel le _ _ _ _ _ one _ _ _ _ walk ⟨z, rfl⟩
+          have first := atoms fuel le _ _ _ _ _ one _ _ _ _ walk (exchange_offset_word later)
           unfold afterOffset at later
-          dsimp only at later
           split at later
-          · obtain ⟨_, _, ran⟩ := slot_ran later
-            obtain ⟨v, p, more, second, done⟩ := ih (Nat.le_of_succ_le le) _ _ _ _ _ _ two _ _ _ _ ran
-            exact ⟨v, p, more, first.append second, done⟩
+          · split at later
+            · obtain ⟨_, _, ran⟩ := slot_ran later
+              obtain ⟨v, p, more, second, done⟩ := ih (Nat.le_of_succ_le le) _ _ _ _ _ _ two _ _ _ _ ran
+              exact ⟨v, p, more, first.append second, done⟩
+            · cases later
           · cases later
         · rcases withSteps_part (Q := Q) (prm := prm) (source := src) (act := act) (names := rd.names)
             (fuel := fuel) (rest := tail) wild other base with ⟨_, _, eq⟩ | ⟨_, _, eq⟩
@@ -168,14 +164,14 @@ theorem element (keys : rd.key = prm.key src) {fuel : Nat}
         ⟨part, suffix, wild, other, next, rfl⟩
       · rw [withElement_offset kids plain] at ok
         obtain ⟨u, es, h, walk, later⟩ := atom_ran (rd := rd) ok
-        obtain ⟨z, rfl⟩ := exchange_element_word later
-        have first := atoms fuel (Nat.le_refl _) _ _ _ _ _ one _ _ _ _ walk ⟨z, rfl⟩
+        have first := atoms fuel (Nat.le_refl _) _ _ _ _ _ one _ _ _ _ walk (exchange_element_word later)
         unfold afterElement at later
-        dsimp only at later
         split at later
-        · obtain ⟨v, p, more, second, done⟩ := steps keys (n := fuel) (fun m lt => atoms m (Nat.le_of_lt lt))
-            fuel (Nat.le_refl _) _ _ _ _ _ _ two _ _ _ _ later
-          exact ⟨v, p, more, first.append second, done⟩
+        · split at later
+          · obtain ⟨v, p, more, second, done⟩ := steps keys (n := fuel) (fun m lt => atoms m (Nat.le_of_lt lt))
+              fuel (Nat.le_refl _) _ _ _ _ _ _ two _ _ _ _ later
+            exact ⟨v, p, more, first.append second, done⟩
+          · cases later
         · cases later
       · rw [withElement_other wild other, execRow] at ok
         cases ok

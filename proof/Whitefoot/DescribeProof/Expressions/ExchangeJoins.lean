@@ -35,7 +35,7 @@ theorem exchange_roots_once (know : FormalsApart.RunsKnown R src) (accepts : R.A
   | called q before after info S inputs args a1 targs own r into state stands first _ _ refs =>
     obtain ⟨_, ok, call⟩ := call_transfer accepts know.reads into state
     have wf := wellFormed_iff.1 (know.states _ _ state)
-    have quiet := callContinuation_quiet know.laws (applyAll_wf know.laws wf ok) call
+    have quiet := callContinuation_quiet know.laws (RootTypes.applyAll_wf know.laws wf ok) call
     rw [callValued_values refs] at quiet
     unfold RootsMade.OneEach
     rw [quiet.1.roots]
