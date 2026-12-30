@@ -373,6 +373,14 @@ example : RowEdit.selectionTyped cells { roots := (input keys).roots } (startRoo
   exact typed.frozen_range kept (x := "r") (t := "Range<u8>") (base := frozenValue.run)
     (es := []) (ks := [keys]) (o := ([], 0)) List.mem_cons_self List.mem_cons_self rfl
 
+-- An observation used for write coverage must survive the comparison.
+example {σ : StateSetting} {sig : EntrySig σ} {a : ArrivalAt σ}
+    (empty : comparisonParts σ sig a.entry (entryFrame σ sig a).roots = some []) :
+    ¬ EntryWriteObserved σ sig a frozenValue := by
+  intro seen
+  obtain ⟨_, mem, _⟩ := seen.compared empty
+  cases mem
+
 private theorem supported {p : Place} {o : ObjId} (part : p ∈ (rangeArg keys).support.places)
     (root : p.root = .frozen o) :
     HandleKept (input keys) (startWrites body (input keys)) o ∧

@@ -1,4 +1,5 @@
 import Whitefoot.Safety
+import Whitefoot.SourceSitesFormed
 import Whitefoot.SourceHandles
 import Whitefoot.ConcurrencyProof.HandleBridges
 import Whitefoot.ConcurrencyProof.StarterPlaces
@@ -407,17 +408,60 @@ theorem entry_writes_eq_start [Code C P] {c : C} {prog : OwnProgram T} {b : Body
     Machine.start_arg copy
   simp only [root, argument_lookup (Code.entryStart_formed c).args direct]
 
+/-- A declared write observes a physical ancestor of the machine place.
+The observation must be a written part, not just support for finding it. -/
+def EntryWriteObserved (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) (q : Place) : Prop :=
+  let params := (entryFrame σ sig a).roots
+  let st := entryRoots σ sig
+  ∃ name d, (name, d) ∈ st.known ∧
+    ∃ e ty, params.find? (fun x => x.name == d.parameter) = some e ∧ σ.referent e.ty = some ty ∧
+    ∃ row ∈ d.writes,
+      let eval := frozenIndex st a.entry (params.map fun v => (entryVerName v.name, some v.held)) d
+      ∃ y ∈ observePath σ (fun x => eval (.name x)) (row.region eval) [] ty (captureContents a.entry e.held)
+          (match e.held with | .range .. => true | _ => false),
+        y.support = false ∧ ∃ p, physicalObservation e.held y = some p ∧ p.covers q = true
+
+/-- Follow the row into the comparison result, retaining its write flag
+and its place through both list traversals and the physical projection. -/
+theorem EntryWriteObserved.compared {σ : StateSetting} {sig : EntrySig σ} {a : ArrivalAt σ}
+    {q : Place} {parts : List ComparedPart} (seen : EntryWriteObserved σ sig a q)
+    (result : comparisonParts σ sig a.entry (entryFrame σ sig a).roots = some parts) :
+    ∃ p ∈ parts, p.writes = true ∧ p.place.covers q = true := by
+  obtain ⟨name, d, known, e, ty, found, ref, row, written, y, observed, direct, p, physical, cover⟩ := seen
+  unfold comparisonParts at result
+  obtain ⟨groups, mapped, done⟩ := Option.bind_eq_some_iff.mp result
+  obtain ⟨group, member, step⟩ := (mapM_some_each mapped).2 (name, d) known
+  obtain ⟨v, lookup, step⟩ := Option.bind_eq_some_iff.mp step
+  obtain rfl := Option.some.inj (lookup.symm.trans found)
+  obtain ⟨t, referent, step⟩ := Option.bind_eq_some_iff.mp step
+  obtain rfl := Option.some.inj (referent.symm.trans ref)
+  obtain ⟨rows, rowMap, step⟩ := Option.bind_eq_some_iff.mp step
+  obtain ⟨contracts, _, finish⟩ := Option.bind_eq_some_iff.mp step
+  have listed : row ∈ d.rows := List.mem_append_right _ written
+  obtain ⟨items, inside, locate⟩ := (mapM_some_each rowMap).2 row listed
+  obtain ⟨_, _, located⟩ := Option.bind_eq_some_iff.mp locate
+  have out : groups.flatten = parts := Option.some.inj done
+  have inner : (rows ++ contracts).flatten = group := Option.some.inj finish
+  rw [← out]
+  refine ⟨⟨d.parameter, p, true, y.prefixOnly, y.descriptor, false, some row⟩,
+    List.mem_flatten.mpr ⟨group, member, ?_⟩, rfl, cover⟩
+  rw [← inner]
+  refine List.mem_flatten.mpr ⟨items, List.mem_append_left _ inside, ?_⟩
+  rw [← Option.some.inj located]
+  refine List.mem_filterMap.mpr ⟨y, observed, ?_⟩
+  have flag : d.writes.contains row = true := List.contains_iff_mem.mpr written
+  simp [physical, direct, flag]
+
 /-- Transfer the entry comparison to actual machine writes. The reader
-must relate each written row place to its compared part. An empty range
-has no such place, so this gives no conclusion about its base. -/
+must match each written row place to a declared observation. An empty
+range has no such place, so this gives no conclusion about its base. -/
 theorem entry_writes_readonly [Code C P] {c : C} {prog : OwnProgram T} {b : Body T}
     {σ : StateSetting} {sig : EntrySig σ} {a : ArrivalAt σ}
     (rows : rowsOnRefParams prog = true) (entry : prog[0]? = some b)
     (names : (Code.entryStart (P := P) c).args.map Prod.fst = b.boundNames)
     (copies : entriesPaired b (Code.entryStart c).args = true)
     (meets : EntryMeets σ sig a) (readonly : WritesNoFrozen σ sig a)
-    (compared : ∀ parts, comparisonParts σ sig a.entry (entryFrame σ sig a).roots = some parts →
-      ∀ q ∈ startWrites b (Code.entryStart c), ∃ p ∈ parts, p.writes = true ∧ p.place.covers q = true)
+    (observed : ∀ q ∈ startWrites b (Code.entryStart c), EntryWriteObserved σ sig a q)
     {q : Place} (written : q ∈ writeEntryPlaces (Machine.start c : Machine P).store b (Code.entryStart c).act) :
     (∀ x, q.root ≠ .constant x) ∧ ∀ o, q.root ≠ .frozen o := by
   rw [entry_writes_eq_start (c := c) rows entry names copies] at written
@@ -426,7 +470,7 @@ theorem entry_writes_readonly [Code C P] {c : C} {prog : OwnProgram T} {b : Body
     have apart := meets.2.1
     simp [comparedApart, result] at apart
   | some parts =>
-    obtain ⟨p, mem, writes, cover⟩ := compared parts result q written
+    obtain ⟨p, mem, writes, cover⟩ := (observed q written).compared result
     rw [(ov_covers_iff.mp cover).1]
     exact readonly parts result p mem writes
 
