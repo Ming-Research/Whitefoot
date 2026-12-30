@@ -2336,6 +2336,7 @@ import Whitefoot.DescribeProof.RangeOrigins
 import Whitefoot.DescribeProof.PassedRows
 import Whitefoot.DescribeProof.CallPoints
 import Whitefoot.DescribeProof.EntryRows
+import Whitefoot.DescribeProof.InstalledArguments
 import Whitefoot.DescribeProof.EntryFrame
 import Whitefoot.DescribeProof.EntryGiven
 import Whitefoot.DescribeProof.EntryArrivals
