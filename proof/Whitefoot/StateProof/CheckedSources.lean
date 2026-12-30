@@ -1138,3 +1138,91 @@ theorem batch_realized {σ : StateSetting} (laws : StateLaws σ) {st s t : State
       (fun y mapped => (inputs u allUses y mapped).1)
 
 end Kernel.ContractMeasures
+
+namespace Kernel.ContractMeasures
+
+open StateProof
+
+variable {σ : StateSetting} {a : ArrivalAt σ} {w : SValuation}
+  {t : State σ} {m : ReadMap} {bs : List Binding}
+
+private theorem addPost_covers {s : State σ} {id : String} {clause : Stated}
+    {route : Option (String × String)}
+    (agree : Agrees (frameOf σ t (evalAll σ w t) a.entry a.store a.history) bs)
+    (same : s.nodes = t.nodes) (covered : CoversUnder σ s a w)
+    (holds : ∀ body, clause.checkedValues σ m (route.toList.map Prod.fst) = some body →
+      RouteSelected route (frameOf σ t (evalAll σ w t) a.entry a.store a.history) →
+        Holds σ.toRelSetting (frameOf σ t (evalAll σ w t) a.entry a.store a.history) body) :
+    (addPost s bs id clause m route).nodes = t.nodes ∧
+      CoversUnder σ (addPost s bs id clause m route) a w := by
+  unfold addPost
+  cases checked : clause.checkedValues σ m (route.toList.map Prod.fst) with
+  | none => exact ⟨same, covered⟩
+  | some body =>
+    exact ⟨(addRead_nodes_eq _ _ _ _ _ _).trans same,
+      coversUnder_addRead covered (newFactHolds_call same fun active =>
+        (stated_holds agree body).2 (holds body checked active))⟩
+
+/-- The selected clause is needed only under its result tag. Preparing
+a checked field does not require an inactive clause to have a value. -/
+theorem posts_cover {info : CallInfo σ} (covered : CoversUnder σ t a w)
+    (realized : ∀ b ∈ bs, Realized t w (frameOf σ t (evalAll σ w t) a.entry a.store a.history) b)
+    (facts : ReturnFactsHold info m (frameOf σ t (evalAll σ w t) a.entry a.store a.history)) :
+    (posts t info m bs).nodes = t.nodes ∧ CoversUnder σ (posts t info m bs) a w := by
+  have agree : Agrees (frameOf σ t (evalAll σ w t) a.entry a.store a.history) bs :=
+    fun b hb => (realized b hb).1
+  unfold posts
+  refine coversUnder_foldl t _ _ ?_ _ (coversUnder_foldl t _ _ ?_ t ⟨rfl, covered⟩)
+  · intro s x hx h
+    obtain ⟨c, k⟩ := x
+    exact addPost_covers agree h.1 h.2 fun body checked _ =>
+      facts.2 c (mem_of_mem_zipIdx hx) body checked
+  · intro s x hx h
+    obtain ⟨e, k⟩ := x
+    have post := facts.1 e (mem_of_mem_zipIdx hx)
+    dsimp only
+    cases hat : e.atResult info.contract.result with
+    | mk body tag =>
+      rw [hat] at post
+      dsimp only at post
+      exact addPost_covers agree h.1 h.2 post
+
+end Kernel.ContractMeasures
+
+namespace Kernel.ContractMeasures
+
+open StateProof
+
+/-- Add both groups of return clauses under the valuation of the
+original batch. Retain the checked observations for measure typing. -/
+theorem batch_posts {σ : StateSetting} (means : ReadMapMeans) (laws : StateLaws σ) {st s t : State σ}
+    {a a' : ArrivalAt σ} {info : CallInfo σ} {v w : SValuation}
+    {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
+    {m : ReadMap} {bs : List Binding}
+    (formed : info.formedIn st = true) (returned : CallReturned σ st info v a a' params result)
+    (args : ReturnArgs σ st info v params) (res : ResultEntry σ info result)
+    (postconditions : PostconditionsAtReturn σ info (returnFrame σ params result a.store a'.store a'.history))
+    (invariants : InvariantsAtReturn σ info (returnFrame σ params result a.store a'.store a'.history))
+    (batch : CallReads.ReturnBatch st info a a' v w params result s m)
+    (selected : ∀ u ∈ info.returnClauses.flatMap (fun p => p.1.readUses), ∀ b, u.selection = some b →
+      ∀ e ty, (returnFrame σ params result a.store a'.store a'.history).lookup u.root = some e →
+      σ.referent e.ty = some ty → (∀ x, e.held ≠ .owned x) →
+      Mapped s w (fun b => if b then a.store else a'.store) m u.root e.held ty (fun _ _ => False))
+    (covered : CoversUnder σ s a' w)
+    (lookup : ∃ e, (frameOf σ s (evalAll σ w s) a'.entry a'.store a'.history).lookup info.result = some e ∧
+      e.held = result.held ∧ e.ty = result.ty)
+    (agrees : ∀ c ∈ info.returnClauses, ReturnClauseAgrees σ m
+      (returnFrame σ params result a.store a'.store a'.history)
+      (frameOf σ s (evalAll σ w s) a'.entry a'.store a'.history) info.contract.result c)
+    (prepared : Prepared s m st.rootVer (info.returnClauses.flatMap fun p => p.1.readUses) (t, bs))
+    (later : t.WellFormed = true) :
+    (posts t info m bs).nodes = t.nodes ∧ CoversUnder σ (posts t info m bs) a' w ∧
+      ∀ b ∈ bs, Realized t w (frameOf σ t (evalAll σ w t) a'.entry a'.store a'.history) b := by
+  obtain ⟨more, realized, found, clauses⟩ :=
+    batch_realized laws formed returned args res batch selected covered lookup agrees prepared later
+  have facts := return_facts_hold (a := a) (a' := a') (w' := w) (t := t) (m := m)
+    means laws formed res postconditions invariants found clauses
+  obtain ⟨nodes, coverage⟩ := posts_cover more realized facts
+  exact ⟨nodes, coverage, realized⟩
+
+end Kernel.ContractMeasures

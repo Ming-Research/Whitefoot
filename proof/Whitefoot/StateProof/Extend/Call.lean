@@ -357,6 +357,38 @@ theorem callReadMap_inv (hl : StateLaws σ) {st : State σ} (w : WF st) {info : 
 
 /-! ## The statement -/
 
+private theorem addPost_wf {st : State σ} (w : WF st) (bs : List ContractMeasures.Binding)
+    (id : String) (body : Stated) (m : ReadMap) (route : Option (String × String)) :
+    FactsWF st (ContractMeasures.addPost st bs id body m route) := by
+  unfold ContractMeasures.addPost
+  split
+  · exact addRead_wf w id [] _ .call route (.inr rfl)
+  · exact ⟨Facts.refl st, w⟩
+
+/-- After private operands have been prepared, installing the checked
+clauses changes only facts, including under result tags. -/
+theorem posts_wf {st : State σ} (w : WF st) (info : CallInfo σ) (m : ReadMap)
+    (bs : List ContractMeasures.Binding) : FactsWF st (ContractMeasures.posts st info m bs) := by
+  unfold ContractMeasures.posts
+  have written := factsWF_foldl w info.contract.ensures.zipIdx
+    (g := fun (s : State σ) ((e, k) : Ensures × Nat) =>
+      let (body, tag) := e.atResult info.contract.result
+      ContractMeasures.addPost s bs s!"{info.site} postcondition {k}" body m
+        (tag.map fun v => (info.result, v)))
+    fun s _ ws a _ => by
+      obtain ⟨e, k⟩ := a
+      dsimp only
+      generalize e.atResult info.contract.result = q
+      obtain ⟨body, tag⟩ := q
+      exact addPost_wf ws _ _ _ _ _
+  have carried := factsWF_foldl written.2 info.carriedPosts.zipIdx
+    (g := fun (s : State σ) ((c, k) : Stated × Nat) =>
+      ContractMeasures.addPost s bs s!"{info.site} invariant {k}" c m)
+    fun s _ ws a _ => by
+      obtain ⟨c, k⟩ := a
+      exact addPost_wf ws _ _ _ _ none
+  exact ⟨written.1.trans carried.1, carried.2⟩
+
 /-- The promises of the callee only add facts to the state that has the
 result. -/
 theorem callFacts_quiet (hl : StateLaws σ) {st : State σ} (w : WF st) {info : CallInfo σ}

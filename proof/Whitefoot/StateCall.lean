@@ -1,4 +1,4 @@
-import Whitefoot.StateJoin
+import Whitefoot.ContractMeasures
 import Whitefoot.RelStatements
 
 /-!
@@ -223,6 +223,28 @@ def callReadMap (σ : StateSetting) (st : State σ) (info : CallInfo σ) : State
         let old := (before.rootVer t.root).map fun ov => (ov, s!"{info.site} {p}^ at entry")
         st.mapSelections m p r t old s!"{info.site} {p}^ at the exit" false
       | none => st.mapAlternatives m p r before.rootVer) (st, m)
+
+namespace ContractMeasures
+
+variable {σ : StateSetting}
+
+/-- Keep the route and the capture-avoiding mapping of the original
+clause. Only its mapped numerical occurrences may change. -/
+def addPost (st : State σ) (bs : List Binding) (id : String) (s : Stated) (m : ReadMap)
+    (route : Option (String × String) := none) : State σ :=
+  match s.checkedValues σ m (route.toList.map Prod.fst) with
+  | some body => st.addRead id [] (stated bs body) .call route
+  | none => st
+
+/-- Written and carried postconditions use the same prepared observations. -/
+def posts (st : State σ) (info : CallInfo σ) (m : ReadMap) (bs : List Binding) : State σ :=
+  let st := info.contract.ensures.zipIdx.foldl (fun (st : State σ) (e, k) =>
+    let (body, tag) := e.atResult info.contract.result
+    addPost st bs s!"{info.site} postcondition {k}" body m (tag.map fun v => (info.result, v))) st
+  info.carriedPosts.zipIdx.foldl (fun (st : State σ) (s, k) =>
+    addPost st bs s!"{info.site} invariant {k}" s m) st
+
+end ContractMeasures
 
 -- spec CALL-6 79cae568936784f8
 -- spec CALL-6 cf24398f5de6bfe1
