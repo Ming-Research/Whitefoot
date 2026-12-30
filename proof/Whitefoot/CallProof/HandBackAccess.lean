@@ -12,18 +12,6 @@ namespace Kernel.CallProof
 
 variable {C P T : Type} [Code C P]
 
-/-- Every edge between the receiving activation and the departing
-member must come from a site, including sites run in order. -/
-inductive HandBackPath (c : C) (env : Env) (ms : Nat → Machine P) (t : Nat)
-    (d : ActId) : ActId → Prop
-  | self : HandBackPath c env ms t d d
-  | launch {j : Nat} {s : StrandId} {st : Strand P} {g : Frame P} {child : ActId}
-      {members : List (P × List (String × Held))} {cells : List Cell} {next : P} :
-      HandBackPath c env ms t d g.act →
-      BeginsAt c env (ms j) s st g (ms (j + 1)) child →
-      AtSite c (ms j) st g members cells next → j < t →
-      HandBackPath c env ms t d child
-
 variable {c : C} {r : Realization T P} {env : Env} {ms : Nat → Machine P}
   {p t : Nat} {q : Place} {x d A : ActId}
 
