@@ -328,14 +328,14 @@ def StateContentsFit {C P Ty : Type} [Code C P] [PointReading P] [DecidableEq Ty
   ∀ m : Machine P, OrderedAt R.code R.env m →
     StatesFit R.code R.env R.tc R.pr R.prog R.nodeOf m
 
-/-- At each reachable machine the handles determine types that their frozen
-values fit, including in stores preceding each access of a row. -/
-def FrozenValuesFit {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) : Prop :=
-  ∀ m, Reaches R.code R.env (Machine.start R.code) m →
+/-- Through the first taken launch, every typed frozen occurrence fits,
+including ordered terminal machines and successful cuts of stopped rows. -/
+def FrozenValuesFit {C P Ty : Type} [Code C P] [PointReading P] [DecidableEq Ty] (R : Realized C P Ty) : Prop :=
+  ∀ m, OrderedAt R.code R.env m →
     FrozenContentsFit R.code R.env R.tc R.prog R.nodeOf m
 
 /-- The row and entry obligations suffice to establish frozen value fit
-throughout the execution [SHARE-1, SHARE-3]. -/
+at ordered machines [SHARE-1, SHARE-3]. -/
 def FrozenContentsFitOfRealization : Prop :=
   ∀ (C P Ty : Type) [Code C P] [PointReading P] [DecidableEq Ty] (R : Realized C P Ty),
     RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val →

@@ -1,3 +1,5 @@
+import Whitefoot.ConcurrencyProof.HandleLeaves
+import Whitefoot.OwnProofs.RowPart
 import Whitefoot.WalkRealizes
 import Whitefoot.OwnProofs.Store
 import Whitefoot.OwnProofs.MemberConclusions
@@ -76,6 +78,87 @@ theorem running_at {c : C} {env : Env} {m : Machine P} {s : StrandId} {st : Stra
     (List.mem_of_find?_eq_some found)
   rw [pending, mode, frames] at here
   exact here
+
+/-- These fixtures supply both obligations independently of the row verdict. -/
+def FrozenEvidence (R : Realized C P Ty) : Prop :=
+  FrozenValuesFit R ∧ ∀ m, PrefixHandleOrigins R m
+
+theorem FrozenEvidence.noTypes {R : Realized C P Ty} (none_ : ∀ t, R.tc.frozenType t = none) :
+    FrozenEvidence R := by
+  refine ⟨fun _ _ => FrozenContentsFit.of_no_handles none_, ?_⟩
+  intro m s st f run n u cut q o t head
+  have absent : ∀ a : Option Ty, a.bind R.tc.frozenType = none := by
+    intro a
+    cases a <;> simp [none_]
+  unfold RowEdit.handleHead at head
+  rw [absent] at head
+  split at head <;> contradiction
+
+def noStoredHandles (c : C) (m : Machine P) : Bool :=
+  (storeHandles m.store).isEmpty && running m fun st f =>
+    (Code.rowAt c f.point f.act).attemptsAll st.reach (fun _ u _ => (storeHandles u).isEmpty) m.store []
+
+omit [PointReading P] in
+private theorem emptyCut {r : StrandReach} {pt : P} {u : Store} {evs : List RowEvent} {ctl : Control P}
+    (n : Nat) (row : Row P) (s : Store) (acc : List RowEvent)
+    (checked : row.attemptsAll r (fun _ w _ => (storeHandles w).isEmpty) s acc = true)
+    (ok : execRow r (Row.beforeAccess pt n row) s acc = .ok u evs ctl) :
+    (storeHandles u).isEmpty = true := by
+  induction n generalizing row s acc with
+  | zero =>
+    simp only [Row.beforeAccess, execRow, RowResult.ok.injEq] at ok
+    rw [← ok.1]
+    exact Row.attempts_here checked
+  | succ n ih =>
+    cases row <;> simp only [Row.beforeAccess, execRow] at ok
+    case outside => cases ok
+    case finish =>
+      cases ok
+      exact Row.attempts_here checked
+    all_goals
+      simp only [Row.attemptsAll, Bool.and_eq_true] at checked
+      repeat' split at ok <;> try contradiction
+      all_goals
+        apply ih _ _ _ _ ok
+        simp_all only [reduceCtorEq]
+
+omit [PointReading P] [DecidableEq Ty] in
+private theorem noHead {tc : TypeCells Ty} {u : Store} {rt : Root → Option Ty} {q : Place} {o : ObjId} {t : Ty}
+    (empty : (storeHandles u).isEmpty = true) (head : RowEdit.handleHead tc u rt q = some (o, t)) : False := by
+  unfold RowEdit.handleHead at head
+  split at head
+  · rename_i x _ get _
+    have mem := HandleLeaves.Leaf.held (s := u) (p := q) (o := x) get
+    rw [List.isEmpty_iff.mp empty] at mem
+    cases mem
+  · cases head
+
+theorem FrozenEvidence.of_walk {R : Realized C P Ty} {steps : Nat}
+    (test : walk R.code R.env (noStoredHandles R.code) (fun a _ => a) (fun _ _ => true)
+      steps () (Machine.start R.code) = true) : FrozenEvidence R := by
+  have cuts : ∀ m s st f, RunningFrame R.code R.env m s st f →
+      ∀ n u, rowStoreBefore R.code m st f n = some u → (storeHandles u).isEmpty = true := by
+    intro m s st f run n u cut
+    have both := Bool.and_eq_true_iff.mp (walk_reaches test run.1)
+    unfold rowStoreBefore at cut
+    split at cut
+    · cases cut
+      exact both.1
+    dsimp only at cut
+    split at cut
+    · rename_i ok
+      cases cut
+      exact emptyCut n _ _ _ (running_at both.2 run) ok
+    · cases cut
+  have fit : ∀ u rt, (storeHandles u).isEmpty = true → FrozenFits R.tc rt u := by
+    intro u rt empty o t found
+    exfalso
+    induction found with
+    | head h => exact noHead empty h
+    | nested _ _ _ _ _ ih => exact ih
+  exact ⟨fun m ordered => ⟨fun _ _ _ => fit _ _ (Bool.and_eq_true_iff.mp (walk_reaches test ordered.1)).1,
+    fun s st f run n u cut => fit _ _ (cuts m s st f run n u cut)⟩,
+    fun m s st f run n u cut _ _ _ head => (noHead (cuts m s st f run n u cut) head).elim⟩
 
 /-- A control that makes no object and starts no context. -/
 def quiet : Control P → Bool
@@ -167,6 +250,7 @@ def passes (c : C) (env : Env) (tc : TypeCells Ty) (prog : OwnProgram Ty) (pr : 
 the parts that compare functions or answers. -/
 structure Tests (R : Realized C P Ty) (v : Valuation) (ins : Nat → Body Ty → List (Option (AState Ty)))
     (known : List (Loc Ty × Ty) → Bool) (steps : Nat) : Prop where
+  frozen : FrozenEvidence R
   valuation : R.val = fun _ _ => v
   static : staticPremises R.tc R.pr R.prog = true
   entry : R.nodeOf (Code.entry R.code) = some (0, 0)
@@ -396,7 +480,9 @@ theorem contents (h : Tests R v ins known steps) : StateContentsFit R := by
     fun live st mem => (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (states live st mem)).1).2⟩
 
 theorem types (h : Tests R v ins known steps) : RowsKeepHandleTypes R := by
-  intro m s st f fn j k a node store evs ctl run at_ found ran
+  intro m
+  refine ⟨?_, h.frozen.2 m⟩
+  intro s st f fn j k a node store evs ctl run at_ found ran
   rw [h.valuation]
   exact ((h.attempted run at_ found).2 store evs ctl ran).2.1
 
@@ -404,14 +490,14 @@ theorem types (h : Tests R v ins known steps) : RowsKeepHandleTypes R := by
 stuck for an ownership reason before a taken launch, nor at it. -/
 theorem stops (h : Tests R v ins known steps) : OwnershipStopsIn R.code R.env NoneTaken :=
   ownershipStepsProgress C P Ty R h.realizes h.answers h.constants h.raceFree h.attempts h.headers h.named h.readOnly
-    h.results h.handles h.quietHost h.exits h.starts h.edges h.owners h.copies h.waits h.contents h.types h.literals
+    h.results h.handles h.quietHost h.exits h.starts h.edges h.owners h.copies h.waits h.contents h.frozen.1 h.types h.literals
 
 /-- Every machine up to a taken launch meets the premises of chapter 7's
 conclusions. -/
 theorem premises (h : Tests R v ins known steps) {m : Machine P} (reach : Reaches R.code R.env (Machine.start R.code) m)
     (none_ : NoneTaken m) : R.premises m :=
   InOrder.premises_of_realizes h.realizes h.answers h.constants h.handles h.quietHost h.exits h.starts h.waits
-    h.contents h.types h.literals reach none_ (h.raceFree m ⟨reach, none_⟩)
+    h.contents h.frozen.1 h.types h.literals reach none_ (h.raceFree m ⟨reach, none_⟩)
 
 /-- `EffectCover` applied to the run: a row writes outside the activation its
 frame is read in only what its function's row names. -/

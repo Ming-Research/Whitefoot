@@ -69,15 +69,15 @@ theorem head_of_stored (listed : (o, ObjKind.frozen, t) ∈ storedHandles tc rt 
 
 /-- Checking the actual roots at each successful cut discharges the
 prefix clause independently of the control the row ultimately returns. -/
-theorem origins_of_roots {C P : Type} [Code C P] {R : Realized C P Ty} {m : Machine P}
+theorem origins_of_roots {C P : Type} [Code C P] [PointReading P] {R : Realized C P Ty} {m : Machine P}
     (checks : ∀ s st f, RunningFrame R.code R.env m s st f →
       ∀ n u, rowStoreBefore R.code m st f n = some u →
-        (u.roots.all fun x => rootKeepsTypes R.tc (stackRootTy R.prog R.nodeOf st.frames m.store)
-          (stackRootTy R.prog R.nodeOf st.frames u) m.store u x.1) = true) : PrefixHandleOrigins R m := by
+        (u.roots.all fun x => rootKeepsTypes R.tc (stackRootTy R.prog R.nodeOf (readFrames R.nodeOf st.frames) m.store)
+          (stackRootTy R.prog R.nodeOf (readFrames R.nodeOf st.frames) u) m.store u x.1) = true) : PrefixHandleOrigins R m := by
   intro s st f run n u cut q x T head
   obtain ⟨⟨_, here⟩, mem⟩ := head_in_root head
   have ok := List.all_eq_true.mp (checks s st f run n u cut) _ (ov_root?_mem here)
-  change rootKeepsTypes R.tc (stackRootTy R.prog R.nodeOf st.frames m.store) (stackRootTy R.prog R.nodeOf st.frames u) m.store u q.root = true at ok
+  change rootKeepsTypes R.tc (stackRootTy R.prog R.nodeOf (readFrames R.nodeOf st.frames) m.store) (stackRootTy R.prog R.nodeOf (readFrames R.nodeOf st.frames) u) m.store u q.root = true at ok
   unfold rootKeepsTypes at ok
   rcases Bool.or_eq_true_iff.mp ok with listed | state
   · exact .inl (head_of_stored (List.contains_iff_mem.mp (List.all_eq_true.mp listed _ mem)))

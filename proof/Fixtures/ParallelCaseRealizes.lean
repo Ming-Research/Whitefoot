@@ -172,6 +172,12 @@ theorem walks (env : Env) (st : Strand SourcePt) (f : Frame SourcePt) (s after :
 private theorem tests (env : Env)
     (tested : upTo code env (passes code env firstCaseCells bodies firstCaseNoFacts nodeOf firstCaseValues ins words) 60
       (Machine.start code) = true) : Tests (run env) firstCaseValues ins words 60 where
+  frozen := FrozenEvidence.noTypes fun t => by
+    change firstCaseCells.frozenType t = none
+    simp only [TypeCells.frozenType, firstCaseCells]
+    by_cases h : (t == "Shared<u64>") = true
+    · simp [h]
+    · by_cases k : (t == "Shared<u8>") = true <;> simp [h, k]
   valuation := rfl
   static := by change staticPremises firstCaseCells firstCaseNoFacts bodies = true; decide +kernel
   entry := by change nodeOf (Code.entry code) = some (0, 0); decide +kernel

@@ -533,7 +533,7 @@ structure ContentsFit (R : SeqRun C P Ty) (m : Machine P) : Prop extends R.State
 
 /-- Frozen contents on each stack and at each successful cut of a running row. -/
 def FrozenFitAt (R : SeqRun C P Ty) (m : Machine P) : Prop :=
-  (∀ s st, m.strand? s = some st →
+  (R.Calm m → ∀ s st, m.strand? s = some st →
     FrozenFits R.tc (stackRootTy R.prog R.nodeOf st.frames m.store) m.store) ∧
   ∀ s st f, R.Running m s st f → ∀ n u, rowStoreBefore R.code m st f n = some u →
     FrozenFits R.tc (stackRootTy R.prog R.nodeOf st.frames u) u
@@ -662,7 +662,7 @@ def RowsKeepHandleTypesAt (R : SeqRun C P Ty) (m : Machine P) : Prop :=
     R.result m st f = .ok store evs ctl →
     handleTypesKeptFrom (keyWidths (R.val m f)) c R.prog (rowStoreBefore R.code m st f) (RowEvent.accesses evs) ctl
       0 0 a node.evs = true) ∧
-  PrefixHandleOriginsOn R.toRealized m (R.Running m)
+  PrefixHandleOriginsOn R.toRealized m (·.frames) (R.Running m)
 
 /-- `Kernel.RowsKeepHandleTypes` at the machines of the run. -/
 def RowsKeepHandleTypes (R : SeqRun C P Ty) : Prop := ∀ m, R.RowsKeepHandleTypesAt m

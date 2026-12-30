@@ -452,7 +452,7 @@ theorem GuardReads.attempts_checked {C P Ty : Type} [Code C P] [DecidableEq Ty] 
         rw [root, Option.bind_some, selects] at hz
         obtain rfl := Option.some.inj hz
         exact ⟨(good.1 d hd).1, (good.1 d hd).2.1⟩
-      contents := reach.known.frozen.1 s st hs }, ?_, ?_, ?_, valid⟩
+      contents := reach.known.frozen.1 calm s st hs }, ?_, ?_, ?_, valid⟩
     · cases parts : namesPart q with
       | false => rfl
       | true => simp [accessRejection, placeRejection, parts] at ok

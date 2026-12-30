@@ -561,7 +561,7 @@ theorem guard_read {R : Realized C P T} {m : Machine P} {at_ : Nat × Nat} {s : 
       agrees := agree
       shared := ⟨G, shared⟩ },
     x, p, guard, h.held o, sa, q, v, only, bound, plainRefs_kinded plain, List.mem_of_getElem? index,
-    ⟨fun claim => by simp at claim, matched, held⟩, reached.known.frozen.1 s st look, defined, got, of_decide_eq_true kind, admitsB_sound ok⟩
+    ⟨fun claim => by simp at claim, matched, held⟩, reached.known.frozen.1 Realized.run_calm s st look, defined, got, of_decide_eq_true kind, admitsB_sound ok⟩
 
 end
 

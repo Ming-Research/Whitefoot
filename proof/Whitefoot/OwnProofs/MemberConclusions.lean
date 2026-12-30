@@ -322,7 +322,8 @@ theorem reached_of_realizes (real : RealizesProgram R.code R.env R.tc R.pr R.pro
     reached_view (made limit path) real holds constants keeps bare exits starts waiting contents frozen rows plain
   refine ⟨agreed.agree.1, fun u start finish => ?_, fun o ob look alive => ?_⟩
   · have before := limit.before start finish
-    exact facts_of_runs (fun path => made before path) start before (contents u ⟨start, before⟩) fun sizes h =>
+    exact facts_of_runs (fun path => made before path) start before (contents u ⟨start, before⟩)
+      (frozen u ⟨start, before⟩) fun sizes h =>
       (reached_view h real holds constants keeps bare exits starts waiting contents frozen rows plain).1.2.1.toMachineFacts
   · exact (counted o ob look alive).trans (held_view m o)
 

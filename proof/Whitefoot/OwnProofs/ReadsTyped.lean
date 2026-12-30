@@ -452,6 +452,6 @@ theorem readsTyped_of (boundaries : PartBoundariesHold) {C P Ty : Type} [Code C 
       cases kind
     · exact (eventReadsTyped P Ty d entered).2 y p guard (h.held o) sa q v only bound
         (refs m s x f fs fn j b reach live look none_ frames point body).1 (List.mem_of_getElem? index)
-        ⟨fun claim => by simp at claim, matched, held⟩ (here.known.frozen.1 s x look) defined got
+        ⟨fun claim => by simp at claim, matched, held⟩ (here.known.frozen.1 Realized.run_calm s x look) defined got
 
 end Kernel

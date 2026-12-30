@@ -83,7 +83,7 @@ def rowCounted (R : Realized C P Ty) (m : Machine P) (st : Strand P) (f : Frame 
 variable {R : Realized C P Ty} {m : Machine P}
 
 theorem prefixOrigins_of_no_handles (none_ : ∀ t, R.tc.frozenType t = none) :
-    PrefixHandleOrigins R m := by
+    PrefixHandleOriginsOn R m (·.frames) (RunningFrame R.code R.env m) := by
   intro s st f run n u cut q o t head
   have absent : ∀ a : Option Ty, a.bind R.tc.frozenType = none := by
     intro a
@@ -94,7 +94,7 @@ theorem prefixOrigins_of_no_handles (none_ : ∀ t, R.tc.frozenType t = none) :
 
 theorem evidence_of_exits {walks : P → Bool} {look : Nat → Nat → Option (Ctx Ty × AState Ty × Node Ty)}
     (looks : look = nodeAt? R.tc R.prog R.pr) (reached : R.run.Reached m) (agreed : R.run.AgreedRun m)
-    (origins : PrefixHandleOrigins R m)
+    (origins : PrefixHandleOriginsOn R m (·.frames) (RunningFrame R.code R.env m))
     (same : ∀ (st : Strand P) (f : Frame P) (store : Store) (evs : List RowEvent) (ctl : Control P)
       (rel : List (Place × (Owned → List ObjId))), walks f.point = true → R.result m st f = .ok store evs ctl →
       ctl.exitReleases = some rel → ∀ (fn j : Nat) (b : Body Ty) (node : Node Ty) (a : AState Ty),
@@ -152,7 +152,7 @@ theorem evidence_of_exits {walks : P → Bool} {look : Nat → Nat → Option (C
     exact (Bool.and_eq_true_iff.mp both).1
 
 theorem evidence_of_rows (reached : R.run.Reached m) (agreed : R.run.AgreedRun m)
-    (origins : PrefixHandleOrigins R m)
+    (origins : PrefixHandleOriginsOn R m (·.frames) (RunningFrame R.code R.env m))
     (all : ∀ s st f, RunningFrame R.code R.env m s st f → rowCounted R m st f = true) :
     CountSteps.SourceEvidence R.run m ∧ R.run.RowsKeepHandleTypesAt m :=
   evidence_of_exits (walks := fun _ => false) rfl reached agreed origins

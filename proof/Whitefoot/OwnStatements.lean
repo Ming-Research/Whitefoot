@@ -631,24 +631,24 @@ row has the identity and content type of one present on entry. A newly
 opened state can supply it at the type of the shared handle that opened
 that unchanged state. The continuation may have stopped [SHARE-1]. -/
 def PrefixHandleOriginsOn (R : Realized C P Ty) (m : Machine P)
-    (runs : StrandId → Strand P → Frame P → Prop) : Prop :=
+    (frames : Strand P → List (Frame P)) (runs : StrandId → Strand P → Frame P → Prop) : Prop :=
   ∀ s st f, runs s st f →
     ∀ n u, rowStoreBefore R.code m st f n = some u →
-      ∀ q o t, RowEdit.handleHead R.tc u (stackRootTy R.prog R.nodeOf st.frames u) q = some (o, t) →
-        (∃ p, RowEdit.handleHead R.tc m.store (stackRootTy R.prog R.nodeOf st.frames m.store) p = some (o, t)) ∨
+      ∀ q o t, RowEdit.handleHead R.tc u (stackRootTy R.prog R.nodeOf (frames st) u) q = some (o, t) →
+        (∃ p, RowEdit.handleHead R.tc m.store (stackRootTy R.prog R.nodeOf (frames st) m.store) p = some (o, t)) ∨
         ∃ i a, q.root = .state i ∧ u.root? (.state i) = m.store.root? (.state i) ∧
-          stackRootTy R.prog R.nodeOf st.frames u (.state i) = some a ∧
-          (i, ObjKind.shared, a) ∈ storedHandles R.tc (stackRootTy R.prog R.nodeOf st.frames m.store) m.store ∧
+          stackRootTy R.prog R.nodeOf (frames st) u (.state i) = some a ∧
+          (i, ObjKind.shared, a) ∈ storedHandles R.tc (stackRootTy R.prog R.nodeOf (frames st) m.store) m.store ∧
           RowEdit.handleHead R.tc m.store (fun r => if r = .state i then some a else none) q = some (o, t)
 
 /-- Include every running frame, even when the row stops. -/
-def PrefixHandleOrigins (R : Realized C P Ty) (m : Machine P) : Prop :=
-  PrefixHandleOriginsOn R m (RunningFrame R.code R.env m)
+def PrefixHandleOrigins [PointReading P] (R : Realized C P Ty) (m : Machine P) : Prop :=
+  PrefixHandleOriginsOn R m (fun st => readFrames R.nodeOf st.frames) (RunningFrame R.code R.env m)
 
 /-- A completed row hands on only handles found at their declared types.
 The operation and construct tables also account for intermediate storage,
 including the successful accesses preceding a stop. -/
-def RowsKeepHandleTypesAt (R : Realized C P Ty) (m : Machine P) : Prop :=
+def RowsKeepHandleTypesAt [PointReading P] (R : Realized C P Ty) (m : Machine P) : Prop :=
   (∀ (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (c : Ctx Ty) (a : AState Ty)
     (node : Node Ty) (store : Store) (evs : List RowEvent) (ctl : Control P),
     OrderedFrame R.code R.env m s st f → R.nodeOf f.point = some (fn, j) →
@@ -658,7 +658,7 @@ def RowsKeepHandleTypesAt (R : Realized C P Ty) (m : Machine P) : Prop :=
       0 0 a node.evs = true) ∧
   PrefixHandleOrigins R m
 
-def RowsKeepHandleTypes (R : Realized C P Ty) : Prop := ∀ m, RowsKeepHandleTypesAt R m
+def RowsKeepHandleTypes [PointReading P] (R : Realized C P Ty) : Prop := ∀ m, RowsKeepHandleTypesAt R m
 
 /-- The store a scope exit's `k`th release meets: the row's, each place an
 earlier release of the exit names consumed. -/

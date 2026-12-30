@@ -188,20 +188,20 @@ theorem rowStoreBefore_frozen {C : Type} [Code C P] {c : C} {m : Machine P} {st 
 /-- Transfer a property of object identities and content types from row
 entry to every type found at a cut. The only additional entry sources are
 the states of typed shared handles. Nested handles are read at entry too. -/
-theorem PrefixHandleOrigins.transfer {C Ty : Type} [Code C P] [DecidableEq Ty]
+theorem PrefixHandleOrigins.transfer {C Ty : Type} [Code C P] [PointReading P] [DecidableEq Ty]
     {R : Realized C P Ty} {m : Machine P} (origins : PrefixHandleOrigins R m)
     {s : StrandId} {st : Strand P} {f : Frame P} (run : RunningFrame R.code R.env m s st f)
     {n : Nat} {u : Store} (cut : rowStoreBefore R.code m st f n = some u)
     (A : ObjId → Ty → Prop)
-    (entry : ∀ p o t, RowEdit.handleHead R.tc m.store (stackRootTy R.prog R.nodeOf st.frames m.store) p = some (o, t) → A o t)
-    (opened : ∀ i a, (i, ObjKind.shared, a) ∈ storedHandles R.tc (stackRootTy R.prog R.nodeOf st.frames m.store) m.store →
+    (entry : ∀ p o t, RowEdit.handleHead R.tc m.store (stackRootTy R.prog R.nodeOf (readFrames R.nodeOf st.frames) m.store) p = some (o, t) → A o t)
+    (opened : ∀ i a, (i, ObjKind.shared, a) ∈ storedHandles R.tc (stackRootTy R.prog R.nodeOf (readFrames R.nodeOf st.frames) m.store) m.store →
       ∀ (q : Place) (o : ObjId) (t : Ty), q.root = .state i →
         RowEdit.handleHead R.tc m.store (fun r => if r = .state i then some a else none) q = some (o, t) → A o t)
     (nested : ∀ x t, A x t → ∀ v, m.store.root? (.frozen x) = some (.owned v) →
       ∀ l y e w, v.at? l = some (.handle y) → typeAtPath R.tc t v l = some e →
         R.tc.frozenType e = some w → A y w)
     {o : ObjId} {t : Ty}
-    (found : RowEdit.FrozenOccurrence R.tc u (stackRootTy R.prog R.nodeOf st.frames u) o t) : A o t := by
+    (found : RowEdit.FrozenOccurrence R.tc u (stackRootTy R.prog R.nodeOf (readFrames R.nodeOf st.frames) u) o t) : A o t := by
   induction found with
   | @head q x w head =>
     rcases origins s st f run n u cut q x w head with ⟨p, h⟩ | ⟨i, b, root, _, _, named, h⟩

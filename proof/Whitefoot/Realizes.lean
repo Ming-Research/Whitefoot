@@ -3029,7 +3029,7 @@ theorem FrozenOccurrence.prove {tc : TypeCells Ty} {s : Store} {rt : Root → Op
     · rename_i x u get typed
       obtain ⟨a, addr, ty⟩ := Option.bind_eq_some_iff.mp typed
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj h)
-      exact first q x a u get addr ty
+      exact first q _ a _ get addr ty
     · cases h
   | nested _ root get addr ty ih => exact next _ _ ih _ root _ _ _ _ get addr ty
 
@@ -5635,12 +5635,12 @@ theorem FrozenFits.of_reachTy {tc : TypeCells Ty} {rt : Root → Option Ty} {s :
 /-- In the store of machine `m`, seen from any strand, and between the accesses
 of a row of it, the value of a frozen object fits the type each stored handle of it names [SHARE-1, SHARE-3]: no access writes the value, and an object with a
 handle lives. -/
-def FrozenContentsFit {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
+def FrozenContentsFit {C P : Type} [Code C P] [PointReading P] (c : C) (env : Env) (tc : TypeCells Ty)
     (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty) (m : Machine P) : Prop :=
   (∀ (s : StrandId) (st : Strand P), m.strand? s = some st →
-    FrozenFits tc (stackRootTy prog nodeOf st.frames m.store) m.store) ∧
+    FrozenFits tc (stackRootTy prog nodeOf (readFrames nodeOf st.frames) m.store) m.store) ∧
   ∀ (s : StrandId) (st : Strand P) (f : Frame P), RunningFrame c env m s st f →
-    ∀ n u, rowStoreBefore c m st f n = some u → FrozenFits tc (stackRootTy prog nodeOf st.frames u) u
+    ∀ n u, rowStoreBefore c m st f n = some u → FrozenFits tc (stackRootTy prog nodeOf (readFrames nodeOf st.frames) u) u
 
 /-- At machine `m` the word of a cell is there for as long as a handle of it is
 [SHARE-3, STOR-3]: a handle stored at a place whose type, on the stack of a

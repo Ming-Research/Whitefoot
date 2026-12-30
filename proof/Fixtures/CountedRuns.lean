@@ -564,7 +564,7 @@ example (env : Env) (keeps : RowsKeepHandles (firstCaseRun env))
     firstCase_consts keeps bare exits starts
     ⟨_, firstCase_waits⟩
     (fun x here => ((firstCase_premises env x here.1).2.2.2.2.2.2 x here.1 (.refl _)).contents.toStatesFit)
-    (fun x hx => ((firstCase_premises env x hx).2.2.2.2.2.2 x hx (.refl _)).frozen)
+    (fun x hx => ((firstCase_premises env x hx.1).2.2.2.2.2.2 x hx.1 (.refl _)).frozen)
     rows firstCase_literals m reach
 
 end OwnFixture

@@ -31,7 +31,7 @@ node, before the guard's additional bindings. -/
 theorem waiting_resolution {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P}
     {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {o : ObjId} {h : Atomic}
     {seen : List (Held × Nat)} {next : P} (reach : R.Reached m)
-    (named : programPlacesNamed R.tc R.pr R.prog = true) (live : m.ended = none) (hs : m.strand? s = some st)
+    (named : programPlacesNamed R.tc R.pr R.prog = true) (live : m.ended = none) (calm : R.Calm m) (hs : m.strand? s = some st)
     (hp : st.pending = []) (hm : st.mode = .atomic o h seen next) (hf : st.frames = f :: callers) :
     ∃ fn j b node a x p guard, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧
       b.nodes[j]? = some node ∧ R.stateAt fn j = some a ∧ node.evs = [.atomicBegin x p guard] ∧
@@ -158,7 +158,7 @@ theorem waiting_resolution {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqR
         exact readable z.2 alive
       frozen := fun z through sel eq d hd _ =>
         ⟨(selected z through sel eq d hd).1, (selected z through sel eq d hd).2.1⟩
-      contents := reach.known.frozen.1 s st hs }
+      contents := reach.known.frozen.1 calm s st hs }
     have names := reference_named (acc := acc) at_ (by rw [← at_, get]; simp) (fun u owned => by
       rw [← at_, get] at owned
       cases owned
