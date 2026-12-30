@@ -1510,9 +1510,18 @@ def Ev.writtenEvent : Ev Ty → Ev Ty
   | .update p f args _ => .update p f args []
   | e => e
 
+/-- A written byte-key step reads the range through its holder [OP-4].
+The steps of the holder's captured target are never walked again. -/
+def RPlace.keyOperands (p : RPlace Ty) (b : Body Ty) : List (RPlace Ty) :=
+  p.steps.filterMap fun
+    | .key i => (b.keyVar? i).map keyPlace
+    | _ => none
+
 def Ev.memberPlaces (e : Ev Ty) (b : Body Ty) : List (RPlace Ty) :=
-  e.places ++ e.writtenEvent.operandPlaces b ++
+  let written := e.writtenEvent
+  let operands := written.operandPlaces b ++
     e.guardPlaces.flatMap fun p => p :: p.innerPlaces b
+  e.places ++ operands ++ (written.places ++ operands).flatMap (·.keyOperands b)
 
 /-- Whether the symbol of each key step a place writes is captured from a
 declared reference to a range of primitive elements, the byte run a map's

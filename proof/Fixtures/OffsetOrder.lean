@@ -263,6 +263,20 @@ private def memberHolders (e : Ev T) : List String :=
 #eval expectEq "a substituted write never evaluates the argument again"
   (memberHolders (.call 1 [] [element 1] [] false)) ["p"]
 
+private def keyHolders (e : Ev T) : List String :=
+  let b : Body T := {
+    locals := [("k", "Range<u8>", .ref), ("other", "Range<u8>", .ref)]
+    syms := [(0, "k"), (200, "other")]
+    offsets := #[none, some (at_ "m" [.key 0, .payload 1 0], .bare),
+      some (at_ "a" [.index slotsTy 1], .bare)] }
+  (e.memberPlaces b).filterMap (holderOf (ctxAt cells (fun _ _ => false) b 0))
+
+#eval expectEq "member entry supplies a key used only in a nested operand or guard"
+  (let p := at_ "a" [.index slotsTy 2]
+   [keyHolders (.read p), keyHolders (.atomicBegin "v" (B "h") { guard := [p] }),
+    keyHolders (.call 1 [] [p] [] false), keyHolders (.read (at_ "m" [.key 0]))])
+  [["k"], ["k"], [], ["k"]]
+
 open Kernel.ReadBodies
 
 local instance : DecidableEq Ty := Ty.decEq
