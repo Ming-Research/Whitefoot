@@ -41,7 +41,7 @@ structure ReadAt (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f
 def actReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (fn : SourceFn) (pt : SourcePt) :
     ActReads σ :=
   { names := scopeAt fn pt.pos, referent := referentAt fn pt.pos, place := referentPlaceAt fn pt.pos,
-    litTy := sp.litTy, exprTy := sp.exprTy fn pt.pos, measure := measured? prm src, key := prm.key src,
+    litTy := sp.litTy, exprTy := sp.exprTy fn pt.pos, measure := measured? prm src, key := prm.key src, storage := prm.storage src,
     fixed := knownReference fn }
 
 /-- What a position's data are of the statement there. -/

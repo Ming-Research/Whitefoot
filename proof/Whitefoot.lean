@@ -1,8 +1,12 @@
 import Whitefoot.ChapterSettingProof.OwnSteps
+import Whitefoot.DescribeProof.Expressions.DescriptorCuts
 import Whitefoot.DescribeProof.WaysKept.WindowLayout
 import Whitefoot.DescribeProof.WaysKept.WindowEnds
 import Whitefoot.DescribeProof.WaysKept.ContainerTypes
 import Whitefoot.DescribeProof.WaysKept.Bridge
+import Whitefoot.DescriptorBorrow
+import Whitefoot.DescriptorFormation
+import Whitefoot.DescriptorShape
 import Whitefoot.PlaceTypes
 import Whitefoot.LayoutWords
 import Whitefoot.Value

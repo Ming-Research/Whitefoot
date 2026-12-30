@@ -264,6 +264,15 @@ def keySet (tc : TypeCells T) : Walk T Unit := do
   | .value t => if tc.keySet t then pure () else outside "the selecting key set is malformed"
   | _ => outside "the selector must name a key set"
 
+/-- Segment boundaries have no scalar kind in the tape. Both the total
+element count and the initialized page length are words. -/
+def descriptor (tc : TypeCells T) (d : DescriptorBorrow) : Walk T (Kind T) := do
+  match d.selector with
+  | .segment => skip
+  | _ => word tc "a run endpoint that is no u64"
+  slot tc d.sub
+  pure (.run false)
+
 variable (x : SourceTypes T) (tc : TypeCells T) (prm : RowParams) (src : Source) (scope : List (String × String))
 
 mutual
@@ -289,7 +298,14 @@ def atom : Nat → Tree → Walk T (Kind T)
             match referentHolder? b with
             | some holder => do place fuel holder; selected; pure .ref
             | none => outside "a length of a place that selects no entries"
-          | _ => do place fuel p; pure .ref
+          | _ =>
+            match descriptorBorrow? (prm.storage src) p with
+            | some d => do
+              place fuel d.base
+              if let some a := d.index then
+                if (← atom fuel a) != .value tc.word then outside "a subscript offset that is no u64"
+              descriptor tc d
+            | none => do place fuel p; pure .ref
     | [p] =>
       match measured? prm src p with
       | some (b, .constant n) => do place fuel b; wordOf tc n

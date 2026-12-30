@@ -1,3 +1,4 @@
+import Fixtures.DescriptorBorrows
 import Fixtures.Provisional
 import Fixtures.Prelude
 import Fixtures.PreludeCalls
