@@ -24,4 +24,13 @@ example {σ : StateSetting} {s t : State σ} {o : Obligation}
     (QuotientProof.origin picked mem).resolve_left newFact
   exact ⟨f, hf, c, x, q, j, found, bound, rfl, rfl, rfl, rfl⟩
 
+example {σ : StateSetting} {s t : State σ} {o : Obligation} {v : SValuation}
+    {entry now : Store} {history : σ.History}
+    (picked : rowProblem s o = some t)
+    (published : ∀ f ∈ s.facts, ∀ c x q, rowFamily f = some (c, x, q) →
+      c.binders = [⟨x, tK 0, tK (2 ^ 64)⟩] ∧ ∀ r ∈ c.guards ++ c.concl, CertRelOk [x] r)
+    (holds : FactsHold σ s v entry now history) :
+    FactsHold σ t v entry now history :=
+  QuotientProof.selected_hold picked published holds
+
 end QuotientSelection
