@@ -122,19 +122,37 @@ variable {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
   {o : OverlapAt T} {tc : TypeCells T} {d : FormalReads} {ty : σ.Ty} {base : T}
   {ref : String} {v : SValuation} {t : RefTarget}
 
+/-- Only declared entries need to resolve. A target can have an
+unresolved suffix below the static prefix. -/
+def DeclaredAt (boundary : Boundary T K) (site : OverlapAt T) : Prop :=
+  ∀ e ∈ boundary.row, ∃ ts, site.resolve ⟨.refParam e.root, e.steps⟩ = some (.path ⟨.refParam e.root, ts⟩)
+
+theorem declared_at {P : Type} {r : Realization T P} {fn : Fn T K} {name : String}
+    (paths : PathsResolveByStep prog r) (unnamed : fn.boundary.NamesNoSummary)
+    (found : prog.fn? name = some fn) (body : fn.body = some view) (reached : n ∈ reachableVertices view) :
+    DeclaredAt fn.boundary (r.states name n) := by
+  intro e mem
+  have cover : (e.cat == .writes, (⟨.refParam e.root, e.steps⟩ : CodePath)) ∈ comparedCovers fn.boundary :=
+    List.mem_append_left _ (List.mem_map.mpr ⟨e, mem, rfl⟩)
+  obtain ⟨l, res⟩ := paths.covers name fn view n _ _ found body reached cover (unnamed.1 e mem)
+  obtain ⟨ts, rfl, _⟩ := paths.own name fn view n _ _ e.root l found body reached cover rfl res
+  exact ⟨ts, res⟩
+
 /-- Nonemptiness needs no physical selection. The universal counting
 clause can be instantiated with constant readings for this purpose.
 No position or coverage fact about the actual execution follows here. -/
-theorem contribution_authority {y : PathAccess} {l : Loc T}
+theorem contribution_authority {y : PathAccess}
     (eff : eff2Check prog self view = none) (bound : n < view.nodes.length)
     (regions : RegionReads.ParameterListed σ tc self o d ty base)
     (member : y ∈ nodeContributes prog view n) (write : y.write = true)
-    (root : y.path.root = .refParam d.parameter)
-    (steps : o.stepwise y.path = true) (res : o.resolve y.path = some l) : d.writes ≠ [] := by
-  obtain ⟨c, k, entry, cut⟩ := StateProof.OwnEntry.written_entry eff bound member write root steps res
-  have same : l.known.root = .refParam d.parameter := by
-    have here : l.known.root = l.root := by cases l <;> rfl
-    exact here.trans ((ViewsProof.stepwise_at steps res).1.trans root)
+    (root : y.path.root = .refParam d.parameter) (atNode : DeclaredAt self o) : d.writes ≠ [] := by
+  obtain ⟨e, mem, cat, param⟩ := declared_contribution eff bound member write root
+  obtain ⟨ts, res⟩ := atNode e mem
+  have entry : (true, (⟨.refParam e.root, e.steps⟩ : CodePath)) ∈ comparedCovers self := by
+    refine List.mem_append_left _ (List.mem_map.mpr ⟨e, mem, ?_⟩)
+    change (e.cat == .writes, (⟨.refParam e.root, e.steps⟩ : CodePath)) = _
+    rw [cat]
+    rfl
   have read : RegionReads.CoversRead self o (RegionReads.positionTerms σ d)
       (fun _ => some 0) (fun _ => 0) := by
     intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
@@ -143,10 +161,10 @@ theorem contribution_authority {y : PathAccess} {l : Loc T}
     have zero : (0 : Int) = (i : Int) := Option.some.inj eq
     change 0 = i
     omega
-  have resolved : o.resolve c = some (.path ⟨.refParam d.parameter, l.known.steps.take k⟩) := by
-    rw [cut, ← same]
-    rfl
-  obtain ⟨row, mem, _⟩ := regions.counted _ _ read c _ entry resolved
+  have resolved : o.resolve ⟨.refParam e.root, e.steps⟩ = some (.path ⟨.refParam d.parameter, ts⟩) := by
+    rw [← param]
+    exact res
+  obtain ⟨row, mem, _⟩ := regions.counted _ _ read _ _ entry resolved
   intro empty
   rw [empty] at mem
   cases mem
@@ -158,14 +176,12 @@ theorem edge_authority {path : SPath}
     (listed : st.writtenListed ref path (view.written n) = true)
     (only : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t])
     (formal : st.formal? t.root = some d)
-    (resolved : ∀ p ∈ view.written n, p.root = .refParam d.parameter →
-      o.stepwise p = true ∧ ∃ l, o.resolve p = some l) : d.writes ≠ [] := by
+    (atNode : DeclaredAt self o) : d.writes ≠ [] := by
   obtain ⟨p, mem, root, _⟩ := selected_contribution listed only formal
-  obtain ⟨steps, l, res⟩ := resolved p mem root
   unfold BodyView.written at mem
   obtain ⟨y, hy, rfl⟩ := List.mem_map.mp mem
   obtain ⟨own, write⟩ := List.mem_filter.mp hy
-  exact contribution_authority eff bound regions (y := y) (List.mem_append_left _ own) write root steps res
+  exact contribution_authority eff bound regions (y := y) (List.mem_append_left _ own) write root atNode
 
 /-- At a call use the substituted row, even if it designates no slot.
 The contribution can be a callee effect or the node's own write. -/
@@ -176,8 +192,7 @@ theorem call_authority {info : CallInfo σ} {row : RowRegion}
     (actual : (ref, row) ∈ callWrites σ info st.canon)
     (only : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t])
     (formal : st.formal? t.root = some d)
-    (resolved : ∀ y ∈ nodeContributes prog view n, y.write = true → y.path.root = .refParam d.parameter →
-      o.stepwise y.path = true ∧ ∃ l, o.resolve y.path = some l) : d.writes ≠ [] := by
+    (atNode : DeclaredAt self o) : d.writes ≠ [] := by
   have mem := (List.mem_filter.mp (only.symm ▸ List.mem_singleton_self t :
     t ∈ (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)))).1
   unfold CallInfo.writesListed at listed
@@ -196,8 +211,7 @@ theorem call_authority {info : CallInfo σ} {row : RowRegion}
   obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hp
   obtain ⟨member, write⟩ := List.mem_filter.mp hy
   have root : y.path.root = .refParam d.parameter := beq_iff_eq.mp (Bool.and_eq_true_iff.mp matched).1
-  obtain ⟨steps, l, res⟩ := resolved y member write root
-  exact contribution_authority eff bound regions member write root steps res
+  exact contribution_authority eff bound regions member write root atNode
 
 end Authority
 
