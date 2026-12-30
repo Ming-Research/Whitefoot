@@ -14,7 +14,7 @@ A downstream pins by name a release made on request for a main commit whose gate
 
 ### decision releases-carry-their-language-files
 A release holds `whitefoot-language.tar.gz` with its commit's specification, standard library graph, interfaces and implementations, and manual, listed in the manifest and `SHA256SUMS`.
-- replaced: The language archive carried only the standard library interfaces; the owner added implementations because a diagnostic can cite a clause in an implementation and users need the exact source to read it offline.
+- replaced: A language archive with only standard library interfaces was on main; the owner changed it, because a diagnostic can cite an implementation clause and users need the exact source to read it offline.
 - rejected: an agent proposed making diagnostics cite corresponding interface clauses; the owner rejected it, because it would change actual source locations and would leave clauses that only appear in implementations unavailable.
 - replaced: A release that carries no documents, with writers reading this repository at the release's commit, was on main; the owner changed it, because writers then depend on this repository's layout and network access to it, which an external user lacks.
 - rejected: an agent proposed a copy of the newest specification kept in Whitefoot-kit; the owner rejected it, because each downstream pins a different release, so the newest specification differs from the one its compiler takes.
