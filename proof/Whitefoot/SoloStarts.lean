@@ -1,4 +1,5 @@
 import Whitefoot.SiteWithdrawal
+import Whitefoot.StateCallsAgree
 import Whitefoot.DescribeProof.CallEdges
 import Whitefoot.DescribeProof.StartEdges
 import Whitefoot.DescribeProof.Forms.Coded
@@ -124,6 +125,64 @@ theorem return_without_posts {σ : StateSetting} {st : State σ} {info : CallInf
     cases member
 
 #print axioms return_without_posts
+
+private theorem carried_kind (σ : StateSetting) (x : String) (k : PlaceKind)
+    (ps : List (String × σ.Carried × PlaceKind)) :
+    ps.filterMap (carriedAt σ x k) =
+      (ps.filter (·.2.2 == k)).filterMap (carriedAt σ x k) := by
+  induction ps with
+  | nil => rfl
+  | cons p ps ih =>
+    by_cases h : (p.2.2 == k) = true
+    · rw [List.filter_cons_of_pos h, List.filterMap_cons, List.filterMap_cons, ih]
+    · have none : carriedAt σ x k p = none := by
+        unfold carriedAt
+        split
+        · rename_i both
+          exact (h ((Bool.and_eq_true _ _).mp both).2).elim
+        · rfl
+      rw [List.filter_cons_of_neg h, List.filterMap_cons, none]
+      exact ih
+
+/-- The written guarantees and the result and written-referent invariants
+disappear together. All arguments used to interpret requirements stay. -/
+theorem retained_formal {σ : StateSetting} (info : CallInfo σ) (x : String) :
+    formalReads σ info.withoutPosts.sig x =
+      { formalReads σ info.sig x with postconditions := [] } := by
+  have req : (formalReads σ info.withoutPosts.sig x).requirements =
+      (formalReads σ info.sig x).requirements := by
+    rw [formalReads_requirements, formalReads_requirements]
+    unfold clauseReads
+    simp only [CallInfo.sig]
+    rw [carried_kind σ x .requirement (invariantPositions σ.toRelSetting info.withoutPosts.ctx),
+      info.withoutPosts_requirements, ← carried_kind]
+    rfl
+  have post : (formalReads σ info.withoutPosts.sig x).postconditions = [] := by
+    have gone := info.withoutPosts_carried
+    unfold CallInfo.carriedPosts at gone
+    rw [List.map_eq_nil_iff] at gone
+    rw [formalReads_postconditions]
+    unfold clauseReads
+    simp only [CallInfo.sig]
+    rw [carried_kind, gone]
+    rfl
+  generalize eq : formalReads σ info.withoutPosts.sig x = d at req post ⊢
+  have base : d = { formalReads σ info.sig x with
+      requirements := d.requirements, postconditions := d.postconditions } := by
+    subst d
+    rfl
+  rw [req, post] at base
+  exact base
+
+theorem retained_regions {σ : StateSetting} (info : CallInfo σ) (x : String)
+    (eval : Term → Option Int) (entry : Bool) :
+    ((formalReads σ info.withoutPosts.sig x).regions σ eval entry).Sublist
+      ((formalReads σ info.sig x).regions σ eval entry) := by
+  rw [retained_formal]
+  simp only [FormalReads.regions, List.filter_nil, List.map_nil, List.append_nil]
+  exact List.sublist_append_left _ _
+
+#print axioms retained_regions
 
 /-- Keep the order of the comparison, including the entire suffix of
 by-value accesses. No symmetry of compatibility is needed. -/
