@@ -270,6 +270,42 @@ private def nestedFormation : Except String (List (Bool × Bool × Bool)) := do
 
 #eval expectRun "forming the writable slice of a selected row" (· == [(true, true, true)]) nestedFormation
 
+/-- Check the argument before entering the callee. A wrong formal can
+fail before the comparison with the storage behind the slice. -/
+private def nestedTypes (decl : String) : Except String (Bool × Bool × Bool) := do
+  let some tree := treeOf (program decl (grid ++ ["  let x = mark(part: " ++ nestedPart ++ ");"]))
+    | throw "no source tree"
+  let code := symOf tree
+  let σ := sourceStateSettingOf (typeDeclsOf tree)
+  let [(point, before, info)] := code.table.filterMap (fun (_, input) => do
+      let .continuation p acts call _ := input | none
+      guard (call.callee == "mark")
+      return (p, acts, call)) | throw "expected one mark call"
+  let some start := stateAt code srcDerives point | throw "missing input"
+  unless start.actsFormed before do throw "unformed argument acts"
+  let st := start.applyAll before
+  let [(x, ty)] := info.ctx.params | throw "expected one formal"
+  let [write] := σ.rowWrites info.callee | throw "missing write"
+  let some (ref, row) := info.actualWrite st.canon write | throw "missing actual"
+  let [target] := st.targetsOf st.nodes.length ref | throw "expected one target"
+  let .interval .contiguous _ _ (some parent) := target.capture | throw "missing parent"
+  let some wrong := refTy (.array .u8 3) | throw "missing byte array reference type"
+  let changed := { st with nodes := st.nodes.map fun node =>
+    if node.name == parent then { node with ty := wrong } else node }
+  let some actual := st.tyOf ref | throw "missing actual type"
+  let some run := σ.referent actual | throw "missing run type"
+  unless write.1 == x && target.writable && row.typedAt σ run &&
+      st.tyOf parent == refTy (.array .u64 3) && changed.tyOf parent == some wrong &&
+      changed.tyOf ref == some actual && changed.placesKnown ref &&
+      (changed.versionType target.root target.path).isSome do throw "invalid type control"
+  return (σ.sameTy ty actual, info.argumentsFormed st, info.argumentsFormed changed)
+
+#eval expectRun "only the parent has the wrong element type"
+  (· == (true, true, false)) (nestedTypes markDecl)
+#eval expectRun "a u64 slice passed to a byte slice parameter"
+  (· == (false, false, false)) (nestedTypes
+    "fn mark(part: &[u8]) -> made: u64 writes(part) {\n  set part^[0_u64] = 9_u8;\n  return 3_u64;\n}\n\n")
+
 -- Keep the binding in both programs so only the actual argument changes.
 #eval show IO Unit from do
   let decl := "fn mark(part: &[u64]) -> made: unit writes(part) {\n  set part^[0_u64] = 9_u64;\n  return unit;\n}\n\n"
