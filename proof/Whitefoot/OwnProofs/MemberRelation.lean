@@ -286,8 +286,8 @@ theorem Ordered.rows_realize (h : Ordered R sizes last)
       ∀ p q, R.pr fn j (.apart p q) = true → ∃ b, R.prog[fn]? = some b ∧
         apartGround R.tc (R.pr fn j) b ((S).val v g) v.store g.act p q = true := by
   obtain ⟨u, st, f, rest, gs, rfl, p, k⟩ := h.source running
-  rcases ((rows u p.upTo).1 (h.untaken p) s st f rest k.running k.frames).2 with
-    ⟨fn, j, at_, ok, joins⟩ | ⟨below, tail, eq, ends⟩
+  rcases RowsRealizeAt.turn (rows u p.upTo) ⟨k.running, h.untaken p⟩ k.frames with
+    ⟨fn, j, at_, ok, joins, grounds⟩ | ⟨below, tail, eq, ends⟩
   · obtain ⟨c, a, node, inBody⟩ := reads_node ok
     have check := checked_of_read R.code k.stand inBody ok
     refine ⟨fn, j, k.node.trans at_, ?_, k.joins ?_ joins, ?_⟩
@@ -307,7 +307,7 @@ theorem Ordered.rows_realize (h : Ordered R sizes last)
       simp [MemberControl.read, beq_eq_false_iff_ne.mpr diff] at read
     · intro x y apart
       rw [k.val_eq, k.act]
-      exact (rows u p.upTo).2 s st f fn j ⟨k.running, h.untaken p⟩ at_ x y apart
+      exact grounds x y apart
   · subst eq
     exact (ends_silent k.top ends).elim
 

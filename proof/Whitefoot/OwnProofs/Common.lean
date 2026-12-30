@@ -825,6 +825,26 @@ theorem stepRealizes_realizable {P : Type} {tc : TypeCells Ty} {val : Valuation}
       rw [hce] at this
       cases this
 
+/-- Both projections use the grounds of this frame's source node.
+A member handover has no source answers to transport. -/
+theorem RowsRealizeAt.turn {C P : Type} [Code C P] [PointReading P] {c : C} {env : Env} {tc : TypeCells Ty}
+    {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
+    {val : Machine P → Frame P → Valuation} {m : Machine P} {s : StrandId} {st : Strand P}
+    {f : Frame P} {rest : List (Frame P)}
+    (rows : RowsRealizeAt c env tc pr prog nodeOf val m)
+    (run : OrderedFrame c env m s st f) (frames : st.frames = f :: rest) :
+    (∃ fn j, nodeOf f.point = some (fn, j) ∧
+      frameRealizes tc (val m f) prog nodeOf pr fn j m.store (rowStoreBefore c m st f) f rest
+        (m.counts f.origin).started (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true ∧
+      joinsTakeUnboundStarts m f (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true ∧
+      ∀ p q, pr fn j (.apart p q) = true → ∃ b, prog[fn]? = some b ∧
+        apartGround tc (pr fn j) b (val m f) m.store f.readAct p q = true) ∨
+    ∃ below tail, rest = below :: tail ∧
+      MemberControl.ends nodeOf f below (Code.rowAt c f.point f.act) = true := by
+  rcases (rows.1 run.2 s st f rest run.1 frames).2 with ⟨fn, j, point, ok, joins⟩ | ends
+  · exact .inl ⟨fn, j, point, ok, joins, rows.2 s st f fn j run point⟩
+  · exact .inr ends
+
 /-- The step clause of `RealizesProgram` at a running frame that is at a node, with
 the row as the activation the frame is read in sees it. -/
 theorem RealizesProgram.running {C P : Type} [Code C P] [PointReading P] {c : C} {env : Env} {tc : TypeCells Ty}
@@ -839,7 +859,7 @@ theorem RealizesProgram.running {C P : Type} [Code C P] [PointReading P] {c : C}
         (readFrames nodeOf st.frames) seen = true := by
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, rows, _⟩ := hreal
   obtain ⟨rest, frames⟩ := hrun.1.2.2.2.2.2
-  rcases ((rows m trivial).1 hrun.2 s st f rest hrun.1 frames).2 with ⟨fn', j', at', ok, _⟩ | ⟨below, tail, _, ends⟩
+  rcases RowsRealizeAt.turn (rows m trivial) hrun frames with ⟨fn', j', at', ok, _⟩ | ⟨below, tail, _, ends⟩
   · obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans at'))
     unfold frameRealizes frameRealizesAt at ok
     obtain ⟨at_, found, ok⟩ := (Option.any_eq_true _ _).mp ok
@@ -879,6 +899,22 @@ theorem realizes_at {C P : Type} [Code C P] {on : Machine P → Prop}
 
 /-- Read the step at a known source node. Callers with this lookup
 need no assertion that every running point has a node. -/
+theorem source_row_at {C P : Type} [Code C P] {on : Machine P → Prop}
+    {over : Machine P → StepSource → Machine P → Prop} {R : SeqRun C P Ty}
+    {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {fn j : Nat}
+    (hreal : R.RealizesOn on over) (hrun : R.Running m s st f)
+    (point : R.nodeOf f.point = some (fn, j)) (here : R.At m → on m := by realized_here) :
+    stepRealizes R.tc (R.val m f) R.prog R.nodeOf R.pr fn j m.store f.act
+      (rowStoreBefore R.code m st f) st.frames
+      (execRow st.reach (Code.rowAt R.code f.point f.act) m.store []) = true ∧
+    joinsTakeUnboundStarts m f (execRow st.reach (Code.rowAt R.code f.point f.act) m.store []) = true ∧
+    ∀ p q, R.pr fn j (.apart p q) = true → ∃ b, R.prog[fn]? = some b ∧
+      apartGround R.tc (R.pr fn j) b (R.val m f) m.store f.act p q = true := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, rows, _⟩ := hreal
+  obtain ⟨g, i, at_, step⟩ := rows m (here hrun.1.1) s st f hrun
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (at_.symm.trans point))
+  exact step
+
 theorem realizes_at_node {C P : Type} [Code C P] {on : Machine P → Prop}
     {over : Machine P → StepSource → Machine P → Prop} {R : SeqRun C P Ty}
     {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {fn j : Nat}
@@ -886,11 +922,24 @@ theorem realizes_at_node {C P : Type} [Code C P] {on : Machine P → Prop}
     (point : R.nodeOf f.point = some (fn, j)) (here : R.At m → on m := by realized_here) :
     stepRealizes R.tc (R.val m f) R.prog R.nodeOf R.pr fn j m.store f.act
       (rowStoreBefore R.code m st f) st.frames
-      (execRow st.reach (Code.rowAt R.code f.point f.act) m.store []) = true := by
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, rows, _⟩ := hreal
-  obtain ⟨g, i, at_, step, _⟩ := rows m (here hrun.1.1) s st f hrun
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (at_.symm.trans point))
-  exact step
+      (execRow st.reach (Code.rowAt R.code f.point f.act) m.store []) = true :=
+  (source_row_at hreal hrun point here).1
+
+/-- A comparison at a source access uses the very body named by
+the running point, at the store and activation of that frame. -/
+theorem source_ground_at {C P : Type} [Code C P] {on : Machine P → Prop}
+    {over : Machine P → StepSource → Machine P → Prop} {R : SeqRun C P Ty}
+    {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {fn j : Nat} {b : Body Ty}
+    (real : R.RealizesOn on over) (run : R.Running m s st f)
+    (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
+    (here : R.At m → on m := by realized_here) :
+    ∀ p q, R.pr fn j (.apart p q) = true →
+      apartGround R.tc (R.pr fn j) b (R.val m f) m.store f.act p q = true := by
+  intro p q yes
+  obtain ⟨_, lookup, ground⟩ := (source_row_at real run point here).2.2 p q yes
+  rw [body] at lookup
+  cases lookup
+  exact ground
 
 /-- A strand that owes nothing and runs has its top frame at a node of the
 program, whether a row runs there or not. -/
