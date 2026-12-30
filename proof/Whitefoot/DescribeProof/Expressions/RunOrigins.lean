@@ -120,6 +120,86 @@ private theorem RunOrigins.subrange {b : RunBase} {whole es ks : List Place} {l 
     ⟨by omega, congrArg (fun xs => Held.range b xs ks) slots⟩
   exact (from_.part made).2
 
+/-- Input and output of a single interval producer at the cut. -/
+def IntervalInput (st : State σ) (act : Act σ) (a c : ArrivalAt σ) (inputs : SValuation → Prop)
+    (w : SValuation) (name : String) (h : Held) : Prop :=
+    c = a ∧ ∃ v, ∃ batch : List (String × Option Held), inputs v ∧ CoversUnder σ st a v ∧
+      (∀ n ∈ st.nodes, batch.lookup n.name = none) ∧
+      ActTaken σ st (v.supply batch) a a act ∧ Later st (st.perform act) (v.supply batch) w ∧
+      (v.supply batch).own name = some h
+
+/-- Recover the supplied valuation of the producer from the output
+constraint. The output need only agree on values, not on its own
+assignment to the freshly allocated name. -/
+private theorem supplied_interval (laws : StateLaws σ) (wf : st.WellFormed = true)
+    {act : Act σ} {name : String} {tr : σ.Ty} {ts : List RefTarget}
+    {c : ArrivalAt σ} {inputs : SValuation → Prop} {w : SValuation}
+    (formed : act.formedIn st = true) (quiet : act.quiet = true) (named : naming act = true)
+    (source : KnownReferents.FixedSource (st.perform act) name tr ts)
+    (runs : ∀ t ∈ ts, t.capture.isRun = true)
+    (made : FromAct st act a c inputs w) (covered : CoversUnder σ (st.perform act) c w)
+    (content : contentIn (evalAll σ w (st.perform act)) ((st.perform act).canon name) = some h) :
+    IntervalInput st act a c inputs w name h := by
+  obtain ⟨v, batch, admitted, before, fresh, taken, output⟩ := made
+  have same := HeldReferences.quiet_same quiet taken
+  subst c
+  have supplied := coversUnder_supply batch fresh before
+  obtain ⟨q, well⟩ := perform_quiet laws (wellFormed_iff.1 wf) act formed quiet
+  have wf' := wellFormed_iff.2 well
+  refine ⟨rfl, v, batch, admitted, before, fresh, taken, ⟨wf, wf', q, ?_, output.1,
+    covered.1.trans supplied.1.symm, covered.2.1.trans supplied.2.1.symm⟩, ?_⟩
+  · intro y known
+    unfold State.canon
+    rw [FormsProof.act_names laws wf formed named known]
+  · have val : (st.perform act).isVal name = true := isVal_iff.2 ⟨_, _, source.node, rfl⟩
+    rw [source.canon, ← output.2 name val] at content
+    have result := val_content wf' (node?_mem source.node).1 rfl content
+    unfold nodeContent at result
+    dsimp only at result
+    split at result
+    · next t found =>
+      have run := runs t (List.mem_of_find?_eq_some found)
+      unfold RefTarget.given at result
+      rw [ite_eq_left run] at result
+      split at result
+      · next b es ks own =>
+        split at result
+        · exact own.trans result
+        · cases result
+      · cases result
+    · cases result
+
+theorem IntervalInput.formRange (laws : StateLaws σ) (wf : st.WellFormed = true)
+    {name len lo hi : String} {path : SPath} {mode : RangeMode} {tr : σ.Ty} {e : Term}
+    {parent : Option String} {c : ArrivalAt σ} {inputs : SValuation → Prop} {w : SValuation}
+    (formed : (Act.formRange name len root path tr (.interval mode lo hi parent) e).formedIn st = true)
+    (made : FromAct st (.formRange name len root path tr (.interval mode lo hi parent) e) a c inputs w)
+    (covered : CoversUnder σ (st.perform (.formRange name len root path tr (.interval mode lo hi parent) e)) c w)
+    (content : let T := st.perform (.formRange name len root path tr (.interval mode lo hi parent) e);
+               contentIn (evalAll σ w T) (T.canon name) = some h) :
+    IntervalInput st (.formRange name len root path tr (.interval mode lo hi parent) e) a c inputs w name h := by
+  obtain ⟨_, _, source⟩ := KnownReferents.FixedSource.interval formed
+  refine supplied_interval laws wf formed rfl rfl source ?_ made covered content
+  intro t mem
+  rw [List.mem_singleton.1 mem]
+  rfl
+
+theorem IntervalInput.slice (laws : StateLaws σ) (wf : st.WellFormed = true)
+    {name len ref lo hi : String} {mode : RangeMode} {tr : σ.Ty} {e : Term}
+    {c : ArrivalAt σ} {inputs : SValuation → Prop} {w : SValuation}
+    (formed : (Act.slice name len ref mode lo hi tr e).formedIn st = true)
+    (made : FromAct st (.slice name len ref mode lo hi tr e) a c inputs w)
+    (covered : CoversUnder σ (st.perform (.slice name len ref mode lo hi tr e)) c w)
+    (content : let T := st.perform (.slice name len ref mode lo hi tr e);
+               contentIn (evalAll σ w T) (T.canon name) = some h) :
+    IntervalInput st (.slice name len ref mode lo hi tr e) a c inputs w name h := by
+  refine supplied_interval laws wf formed rfl rfl (KnownReferents.FixedSource.slice formed) ?_ made covered content
+  intro t mem
+  obtain ⟨parent, _, part⟩ := List.mem_filterMap.1 mem
+  unfold State.sliceTarget at part
+  obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 part
+  rfl
+
 private theorem produced_targets {T : State σ} {name : String} {ts : List RefTarget} {tr : σ.Ty}
     (well : T.WellFormed = true) (node : T.node? name = some ⟨name, .val (.ref ts), tr⟩) :
     T.targetsOf T.nodes.length name = ts := by
@@ -161,13 +241,19 @@ theorem RunOrigins.direct_taken (laws : StateLaws σ)
     {b : RunBase} {es ks : List Place} {w : SValuation}
     (own : st.formal? root = none)
     (formed : (Act.formRange name len root path tr (.interval mode lo hi none) e).formedIn st = true)
-    (taken : ActTaken σ st v a a (.formRange name len root path tr (.interval mode lo hi none) e))
-    (after : Later st (st.perform (.formRange name len root path tr (.interval mode lo hi none) e)) v w)
-    (value : v.own name = some (.range b es ks)) (refers : σ.referent tr = some ty) :
+    {c : ArrivalAt σ} {inputs : SValuation → Prop}
+    (wf : st.WellFormed = true)
+    (made : FromAct st (.formRange name len root path tr (.interval mode lo hi none) e) a c inputs w)
+    (covered : CoversUnder σ (st.perform (.formRange name len root path tr (.interval mode lo hi none) e)) c w)
+    (content : let T := st.perform (.formRange name len root path tr (.interval mode lo hi none) e);
+               contentIn (evalAll σ w T) (T.canon name) = some (.range b es ks))
+    (refers : σ.referent tr = some ty) :
     let T := st.perform (.formRange name len root path tr (.interval mode lo hi none) e)
     ∃ t, (T.targetsOf T.nodes.length name).filter (RefTarget.selected w (evalAll σ w T)) = [t] ∧
       t.root = root ∧ t.path = path.canonical st.canon ∧ T.rootVer t.root = some t.ver ∧
-      RunOrigins T w a t.root (.range b es ks) ty := by
+      RunOrigins T w c t.root (.range b es ks) ty := by
+  obtain ⟨rfl, v, batch, _, _, _, taken, after, value⟩ :=
+    IntervalInput.formRange laws wf formed made covered content
   obtain ⟨_, _, range, slots, _⟩ := taken
   obtain ⟨slots, _, _⟩ := slots (fun _ _ _ _ impossible => by cases impossible)
   rw [value] at slots
@@ -185,7 +271,7 @@ theorem RunOrigins.direct_taken (laws : StateLaws σ)
   subst q
   simp only [rootSource, own, place, Option.map_some, Option.some.injEq] at src
   subst source
-  have selected : selectedPlace σ a.store (contentIndex (evalAll σ v st)) start (.ref p [])
+  have selected : selectedPlace σ a.store (contentIndex (evalAll σ (v.supply batch) st)) start (.ref p [])
       (path.canonical st.canon) = some b.toPlace := by
     unfold runBase at found
     cases hp : path.canonical st.canon with
@@ -194,7 +280,7 @@ theorem RunOrigins.direct_taken (laws : StateLaws σ)
   have pathType : pathTy σ start (path.canonical st.canon) = some base := by
     rw [ValueActs.pathTy_canonical]
     exact walk
-  have initial := RunOrigins.ordinary (v := v) (keys := []) own place current typed
+  have initial := RunOrigins.ordinary (v := v.supply batch) (keys := []) own place current typed
   have storage := initial.project laws (keys := []) selected pathType
   exact RunOrigins.root_target formed after (storage.slots refers slots)
 
