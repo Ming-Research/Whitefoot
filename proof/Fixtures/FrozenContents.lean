@@ -86,6 +86,62 @@ def readsThroughReference : Script := ⟨[
     fun _ => .finish (.ret [statusOwned 0]),
     fun _ => .finish (.ret [statusOwned 1]) ] ]⟩
 
+namespace DirectRead
+
+private def creation : Ev String := .share "f" (.leaf (.lit (u8 7))) "u8"
+
+private def walkAt (p : Pt) : Control Pt → Prop
+  | .create _ w _ _ _ => p = (0, 0) ∧ w = releaseWalk cells "u8"
+  | _ => True
+
+-- Check every continuation, including the two failure exits and the
+-- response to a read returning a value of the wrong shape.
+private theorem finishes (p : Pt) (a : ActId) :
+    RowFinishes (walkAt p) (Code.rowAt readsFrozen p a) := by
+  change RowFinishes (walkAt p) (readsFrozen.rowOf p a)
+  rcases p with ⟨_ | fn, j⟩
+  · rcases j with _ | _ | _ | _ | _ | j <;>
+      simp only [Script.rowOf, readsFrozen, List.getElem?_cons_zero, List.getElem?_cons_succ,
+        List.getElem?_nil]
+    · exact .finish _ ⟨rfl, rfl⟩
+    · apply RowFinishes.read
+      intro h
+      unfold handleOf
+      split
+      · exact .read _ _ fun _ => .write _ _ _ (.finish _ trivial)
+      · exact .outside _
+    · apply RowFinishes.read
+      intro h
+      split
+      · exact .finish _ trivial
+      · exact .outside _
+    · exact .finish _ trivial
+    · exact .finish _ trivial
+    · exact .outside _
+  · simp only [Script.rowOf, readsFrozen, List.getElem?_cons_succ, List.getElem?_nil]
+    exact .outside _
+
+/-- Only the first node creates an object. The remaining nodes need no
+restriction on their source events for this particular obligation. -/
+theorem creation_walk (env : Env) {b : Body String} {node : Node String}
+    (first : b.nodes[0]? = some node) (last : node.evs.getLast? = some creation) :
+    CreationsWalkTheirType readsFrozen env cells [b] { node := some } := by
+  intro m s st f store evs k w value dest next _ result
+  have check : f.point = (0, 0) ∧ w = releaseWalk cells "u8" :=
+    own_execRow_finishes st.reach (finishes f.point f.act) result
+  exact ⟨0, 0, b, node, "f", .leaf (.lit (u8 7)), "u8",
+    congrArg some check.1, rfl, first, last, check.2⟩
+
+-- Comparing the result on the created byte alone misses the wrong walk.
+example : Owned.handles (u8 7) = releaseWalk cells "u8" (u8 7) ∧
+    Owned.handles ≠ releaseWalk cells "u8" := by
+  refine ⟨rfl, fun eq => ?_⟩
+  have same := congrFun eq (.agg false 0 (.full (.handle ([], 0)) .nil))
+  change [(([], 0) : ObjId)] = [] at same
+  cases same
+
+end DirectRead
+
 /-- `g = frozen_new(7); f = frozen_new(move g); x = f.inner.inner`: a read
 through a handle that lies in a frozen value. -/
 def readsNested : Script := ⟨[
