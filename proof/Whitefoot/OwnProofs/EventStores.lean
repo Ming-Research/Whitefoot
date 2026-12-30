@@ -1199,17 +1199,41 @@ theorem read_kind (En : d.Entered) (H : Holds d a s prior) (U : Judges d.context
     obtain ⟨plain, root, through, self, locs⟩ := named_by U names makes place
     exact place_kind En H U good B plain root through self place locs under makes get
   | none =>
-    have subject_kind : ∀ {k : Subject Ty}, sa.subject = some k → Kind.admitsAt d.tc (accessKind d.context d.runs sa) h := by
-      intro k key
-      unfold accessKind
-      rw [place, key]
+    have binding : sa.subject = none ∨ (∃ x i, sa.subject = some (.key ⟨x, i, none⟩)) →
+        Kind.admitsAt d.tc (accessKind d.context d.runs sa) h := by
+      intro subject
+      cases names with
+      | itself _ _ _ eq => rw [eq] at place; cases place
+      | resolves mem =>
+        rcases resolve_kinds mem with ⟨x, locs, _, why⟩ | ⟨m, w, e, eq, _⟩ | ⟨⟨k, i, n, byte⟩, _⟩
+        · obtain ⟨_, matched, _⟩ := makes
+          rw [at_binding matched locs] at get
+          have kind : accessKind d.context d.runs sa = bindingKind d.b d.runs x := by
+            unfold accessKind
+            rcases subject with key | ⟨_, _, key⟩ <;> rw [place, key, locs] <;> rfl
+          rw [kind]
+          rcases why with holder | captured | state
+          · obtain ⟨g, found, ok⟩ := U.valid x (.inl holder)
+            refine whole_value H ?_ (B.refs x (RowOperands.holder_some holder).1) get
+            simp [AState.readable, found, ok]
+          · obtain ⟨readable, stays⟩ := U.captured x captured
+            exact whole_value H readable (B.captured x captured stays) get
+          · exact absurd state (U.no_state x)
+        · rw [eq] at place
+          cases place
+        · rcases subject with key | ⟨_, _, key⟩ <;> rw [key] at byte <;> cases byte
+    cases key : sa.subject with
+    | none => exact binding (.inl key)
+    | some k =>
       cases k with
-      | word => trivial
+      | word => unfold accessKind; rw [place, key]; trivial
       | key r =>
         obtain ⟨x, i, n⟩ := r
         cases n with
-        | none => trivial
+        | none => exact binding (.inr ⟨x, i, key⟩)
         | some n =>
+          unfold accessKind
+          rw [place, key]
           have held := makes.2.2
           simp only [accessHeld, place, key, Option.all_some, keyHeld] at held
           cases fresh : RowEdit.fresh d.context d.val d.entry u (d.types u) d.f.act
@@ -1228,30 +1252,6 @@ theorem read_kind (En : d.Entered) (H : Holds d a s prior) (U : Judges d.context
                 rw [eq]
                 rfl
               | ref | range => cases valid
-    cases key : sa.subject with
-    | some k => exact subject_kind key
-    | none =>
-      cases names with
-      | itself _ _ _ eq => rw [eq] at place; cases place
-      | resolves mem =>
-        rcases resolve_kinds mem with ⟨x, locs, _, why⟩ | ⟨m, w, e, eq, _⟩ | ⟨⟨k, i, n, byte⟩, _⟩
-        · obtain ⟨_, matched, _⟩ := makes
-          rw [at_binding matched locs] at get
-          have kind : accessKind d.context d.runs sa = bindingKind d.b d.runs x := by
-            unfold accessKind
-            rw [place, key, locs]
-            rfl
-          rw [kind]
-          rcases why with holder | captured | state
-          · obtain ⟨g, found, ok⟩ := U.valid x (.inl holder)
-            refine whole_value H ?_ (B.refs x (RowOperands.holder_some holder).1) get
-            simp [AState.readable, found, ok]
-          · obtain ⟨readable, stays⟩ := U.captured x captured
-            exact whole_value H readable (B.captured x captured stays) get
-          · exact absurd state (U.no_state x)
-        · rw [eq] at place
-          cases place
-        · exact subject_kind byte
 
 end Site
 
