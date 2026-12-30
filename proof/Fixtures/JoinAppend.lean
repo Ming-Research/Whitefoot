@@ -35,11 +35,11 @@ local instance : DecidableEq Ty := Ty.decEq
 private abbrev Pt := CallPoint SourcePt
 
 private def checkedWait (R : SeqRun (LinkedCode SourcePt) Pt Ty)
-    (m : Machine Pt) (g f : Frame Pt) : Option (PLift (R.WaitsHeldAt m g f)) :=
+    (m : Machine Pt) (g f : Frame Pt) (edge : WaitEdge) : Option (PLift (R.WaitsHeldAt m g f (some edge))) :=
   match caller : R.nodeOf g.point, upper : R.nodeOf.functionAt f.point with
   | some (fn, r), some fa =>
-    if ok : waitsHeld R.tc R.prog R.pr m.store fn r g.act fa f.act f.dests then
-      some ⟨fn, r, fa, caller, upper, ok⟩
+    if ok : waitsHeld R.tc R.prog R.pr m.store fn r g.act fa f.act f.dests (some edge) then
+      some ⟨⟨fn, r, fa, caller, upper, ok⟩⟩
     else none
   | _, _ => none
 
@@ -94,7 +94,8 @@ private def waitingChecks (p : Prog) (direct : Bool) (name : String)
     writesFromRows prog && !writesFromRows (graph (if direct then whole else expanded)) &&
     !writesFromRows (graph [wholeOf x]) &&
     writeEntryPlaces s actual f.act == expected && writeEntryPlaces t actual f.act == expected &&
-    (checkedWait (run 2) before g f).isSome && (checkedWait (run 2) after g f).isSome &&
+    (checkedWait (run 2) before g f edge).isSome && (checkedWait (run 2) after g f edge).isSome &&
+    (checkedWait (run 3) before g f edge).isNone && (checkedWait (run 3) after g f edge).isNone &&
     held s 2 (some edge) && held t 2 (some edge) && (held s 2 none == direct) &&
     !held s 3 (some edge) && !held s 2 (some { edge with node := 0 }) &&
     !held s 2 (some { edge with formal := 3 })

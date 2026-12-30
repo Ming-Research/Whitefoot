@@ -263,8 +263,8 @@ section Waiting
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 omit [Code C P] in
-theorem waitsHeldAt_store {R : SeqRun C P Ty} {x y : Machine P} {g above : Frame P}
-    (hs : y.store = x.store) : R.WaitsHeldAt y g above ↔ R.WaitsHeldAt x g above := by
+theorem waitsHeldAt_store {edge : Option WaitEdge} {R : SeqRun C P Ty} {x y : Machine P} {g above : Frame P}
+    (hs : y.store = x.store) : R.WaitsHeldAt y g above edge ↔ R.WaitsHeldAt x g above edge := by
   unfold SeqRun.WaitsHeldAt
   rw [hs] <;> exact Iff.rfl
 

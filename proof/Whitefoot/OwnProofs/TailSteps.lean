@@ -333,13 +333,13 @@ theorem keys_apart (ctl : d.ctl = .tail entry bindings rel) (bind : EntryBinding
 
 /-- The condition a waiting frame was called under stays under a frame above it
 that may write less. -/
-theorem waits_narrow {tc : TypeCells Ty} {prog : OwnProgram Ty} {pr : Nat → Nat → Query Ty → Bool} {store : Store}
+theorem waits_narrow {edge : Option WaitEdge} {tc : TypeCells Ty} {prog : OwnProgram Ty} {pr : Nat → Nat → Query Ty → Bool} {store : Store}
     {fn r fa : Nat} {actg old new : ActId} {dests : List Place} {b : Body Ty} (body : prog[fa]? = some b)
     (writes : WritesNarrow (writeEntryPlaces store b old) (writeEntryPlaces store b new))
     (parts : WritesNarrow (writeEntryPlaces store (b.structuralRow tc) old)
       (writeEntryPlaces store (b.structuralRow tc) new))
-    (held : waitsHeld tc prog pr store fn r actg fa old dests = true) :
-    waitsHeld tc prog pr store fn r actg fa new dests = true := by
+    (held : waitsHeld tc prog pr store fn r actg fa old dests edge = true) :
+    waitsHeld tc prog pr store fn r actg fa new dests edge = true := by
   unfold waitsHeld at held ⊢
   cases hb : prog[fn]? with
   | none => simp [hb] at held

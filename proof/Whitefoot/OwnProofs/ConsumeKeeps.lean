@@ -1286,12 +1286,12 @@ theorem protectHeld_release (h : Released d s s') {a : AState Ty} {act : ActId} 
     refine List.mem_filterMap.mpr ⟨hh, hhm, ?_⟩
     simp [hx'.1, ← h.root _ hr, hx'.2]
 
-theorem waitsHeld_release (h : Released d s s') {tc : TypeCells Ty} {prog : OwnProgram Ty}
+theorem waitsHeld_release {edge : Option WaitEdge} (h : Released d s s') {tc : TypeCells Ty} {prog : OwnProgram Ty}
     {pr : Nat → Nat → Query Ty → Bool} {fn r : Nat} {actg : ActId} {fa : Nat} {acta : ActId}
     {dests : List Place}
     (hge : ∀ y, Root.binding actg (entryName y) ≠ d) (hae : ∀ y, Root.binding acta (entryName y) ≠ d)
-    (hw : waitsHeld tc prog pr s fn r actg fa acta dests = true) :
-    waitsHeld tc prog pr s' fn r actg fa acta dests = true := by
+    (hw : waitsHeld tc prog pr s fn r actg fa acta dests edge = true) :
+    waitsHeld tc prog pr s' fn r actg fa acta dests edge = true := by
   unfold waitsHeld at hw ⊢
   cases hbg : prog[fn]? with
   | none => simp [hbg] at hw
@@ -1323,10 +1323,10 @@ section Stacks
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 omit [Code C P] in
-theorem waitsHeldAt_release {R : SeqRun C P Ty} {m m' : Machine P} {d : Root}
+theorem waitsHeldAt_release {edge : Option WaitEdge} {R : SeqRun C P Ty} {m m' : Machine P} {d : Root}
     (h : Released d m.store m'.store) {g above : Frame P}
     (hg : ∀ y, Root.binding g.act (entryName y) ≠ d) (ha : ∀ y, Root.binding above.act (entryName y) ≠ d)
-    (hw : R.WaitsHeldAt m g above) : R.WaitsHeldAt m' g above := by
+    (hw : R.WaitsHeldAt m g above edge) : R.WaitsHeldAt m' g above edge := by
   obtain ⟨fn, r, fa, h1, h2, h3⟩ := hw
   exact ⟨fn, r, fa, h1, h2, waitsHeld_release h hg ha h3⟩
 

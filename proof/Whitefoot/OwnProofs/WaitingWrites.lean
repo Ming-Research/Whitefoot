@@ -141,7 +141,7 @@ structure Waits (R : SeqRun C P Ty) (m : Machine P) (g above : Frame P) (fn r : 
     coverHeld g.act (b.openBinder r).isSome (writeEntryPlaces m.store (parts R b) g.act) w = true ∧
       protectHeld (waitingRefs m.store a g.act) w = true
 
-theorem waits_of (reach : R.Reached m) (h : R.WaitsHeldAt m g above) : ∃ fn r b a, Waits R m g above fn r b a := by
+theorem waits_of {edge : Option WaitEdge} (reach : R.Reached m) (h : R.WaitsHeldAt m g above edge) : ∃ fn r b a, Waits R m g above fn r b a := by
   obtain ⟨fn, r, fa, point, pointA, held⟩ := h
   unfold waitsHeld at held
   cases hb : R.prog[fn]? with
