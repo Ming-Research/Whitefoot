@@ -91,3 +91,23 @@ example {σ : StateSetting} {j : String} {fork first : State σ} {inputs : List 
   (QuotientProof.join_origin mem).resolve_left branch
 
 end QuotientSelection
+
+namespace QuotientSelection
+open Kernel Kernel.QuotientProof
+
+/-- The quotient behind a right shift divides by a computed power.
+The shift count and the dividend must both survive substitution. -/
+example {a b : Term} (ha : Argument a) (hb : Argument b) (t : IntTy) :
+    let p := Term.row "ishl" [] (.cons (tOne t) (.cons b .nil))
+    let q := Term.row "/" [] (.cons a (.cons p .nil))
+    Published [⟨"shift", [], .range (clause a p q), .row, none⟩] := by
+  intro p q
+  have hp : Argument p := .binary (.literal ..) hb
+  exact published_clause ha hp (.binary ha hp) _ _ _
+
+example : ¬ Argument (.name "%quotient bound") := by
+  intro h
+  cases h with
+  | named fresh => exact fresh rfl
+
+end QuotientSelection
