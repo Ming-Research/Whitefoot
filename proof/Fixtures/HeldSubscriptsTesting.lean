@@ -44,6 +44,25 @@ def judged (call : String) : Option (Bool × Bool × Bool × Nat × Nat × Nat) 
       c.starts.all fun (p, acts, _) => (states.lookup p).all (·.temporariesKept [] acts),
       c.starts.length, (unformedCalls c states).length, (incompleteFlow DeclaredPlaces.params (readSource tree) c states).length)
 
+/-- Give the two inner offsets the same in-bounds value. The second
+row alone cannot distinguish the two sources of the offset. -/
+private def beside (offset : String) : String :=
+  (text s!"look(at: &v[s.lo..s.hi][{offset}], token: move s.token)").replace "number: 6_u64" "number: 1_u64"
+
+private def captured (offset : String) : Option (List String × List String) := do
+  let tree ← treeOf (beside offset)
+  let src := readSource tree
+  let f ← src.fn? "main"
+  let [m] := heldMoves DeclaredPlaces.params src f [3] afterPartMove | none
+  let tokens := fun (t : Tree) => t.tokens.map (·.text)
+  return (tokens m.stmt, (m.held.map fun p => " ".intercalate (tokens p.2)))
+
+#guard match captured "s.k", captured "s.token.number" with
+  | some (a, left), some (b, right) =>
+    a == b && left == ["s . lo", "s . hi", "s . k", "move s . token"] &&
+      right == ["s . lo", "s . hi", "s . token . number", "move s . token"]
+  | _, _ => false
+
 def cases : List (String × (Bool × Bool × Bool × Nat × Nat × Nat)) := [
   ("take(x: v[s.lo..s.hi][s.k], token: move s.token)", (true, true, true, 0, 0, 0)),
   ("spawn take(x: v[s.lo..s.hi][s.k], token: move s.token)", (true, true, true, 1, 0, 0)),
