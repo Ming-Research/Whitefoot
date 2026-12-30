@@ -293,27 +293,17 @@ def reachedTy (pageTy : σ.Ty → Option σ.Ty) (base : Option σ.Ty) (held : Bo
 /-- Each intermediate base is listed as a place in `typedTrees`, so it
 has its own equation. The final suffix starts from the last run's referent.
 `TypesRead.runs` ties each run to the elements of its own base [OP-4, REF-4]. -/
-def laterRunTy (sp : SourceStateParams σ) (pageTy : σ.Ty → Option σ.Ty) (f : SourceFn) (pos : SPos)
-    (formed : Tree) (rest : List Tree) : Option (Option σ.Ty) := do
-  let (last, tail) ← laterRun? formed rest
-  let _ ← runBorrow? last
-  if tail.any selectsMany then none
-  else
-    let path ← wildPath tail
-    return reachedTy pageTy (sp.exprTy f pos (borrowOf last)) true path
-
-/-- Read the first run from an ordinary place, then continue from its
-borrow, or from a later run below a selected element. -/
 def afterRunTy (sp : SourceStateParams σ) (pageTy : σ.Ty → Option σ.Ty) (f : SourceFn) (pos : SPos) (p : Tree) :
     Option (Option σ.Ty) := do
   let formed ← runWithin? p
   let run ← runBorrow? formed
   let _ ← placeParts f pos run.base
-  let rest := p.kids.drop formed.kids.length
-  if rest.any selectsMany then laterRunTy sp pageTy f pos formed rest
+  let (last, tail) ← runSuffix? formed (p.kids.drop formed.kids.length)
+  let _ ← runBorrow? last
+  if tail.any selectsMany then none
   else
-    let path ← wildPath rest
-    return reachedTy pageTy (sp.exprTy f pos (borrowOf formed)) true path
+    let path ← wildPath tail
+    return reachedTy pageTy (sp.exprTy f pos (borrowOf last)) true path
 
 /-- The type of a place at a position, `rootTy` giving each binding's, where
 its form fixes one: what its path reaches from its base, or from the run it

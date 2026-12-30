@@ -295,12 +295,15 @@ theorem cut_steps {held : Bool} {path : SPath} (notRef : isReferentStep s = fals
 
 /-- The type the source gives a place that goes on from a run: what its path
 reaches from what the run's borrow refers to. -/
-theorem selected_after (fit : Fit s) (hk : p.kids = .node "pbase" [.leaf x] :: (above ++ s :: rest))
+theorem selected_suffix (fit : Fit s) (hk : p.kids = .node "pbase" [.leaf x] :: (above ++ s :: rest))
     (hb : (scopeAt f q).lookup x.text = some b) (no : ∀ a ∈ above, hasNode a.kids "range_tail" = false)
     (range : hasNode s.kids "range_tail" = true) {held : Bool} {path path' : SPath} (reach : Below above held path)
     {run : RunBorrow} (forms : runBorrow? (.node p.prod (.node "pbase" [.leaf x] :: (above ++ [s]))) = some run)
-    (as : StepsAs rest path') : selectedTy sp rootTy pageTy f q p = some (reachedTy pageTy
-      (sp.exprTy f q (borrowOf (.node p.prod (.node "pbase" [.leaf x] :: (above ++ [s]))))) true (anyOffset path')) := by
+    {last : Tree} {tail : List Tree} {finalRun : RunBorrow}
+    (cut : runSuffix? (.node p.prod (.node "pbase" [.leaf x] :: (above ++ [s]))) rest = some (last, tail))
+    (final : runBorrow? last = some finalRun) (as : StepsAs tail path') :
+    selectedTy sp rootTy pageTy f q p =
+      some (reachedTy pageTy (sp.exprTy f q (borrowOf last)) true (anyOffset path')) := by
   have within := run_within hk no range
   obtain ⟨many, notRef⟩ := range_many fit range
   have base : run.base = .node p.prod (.node "pbase" [.leaf x] :: above) := by
@@ -327,14 +330,24 @@ theorem selected_after (fit : Fit s) (hk : p.kids = .node "pbase" [.leaf x] :: (
   rw [forms, Option.bind_some]
   show (placeParts f q run.base).bind _ = _
   rw [base, parts, Option.bind_some]
-  show (if (p.kids.drop (Tree.node p.prod (.node "pbase" [.leaf x] :: (above ++ [s]))).kids.length).any
-      selectsMany = true then laterRunTy sp pageTy f q
-        (.node p.prod (.node "pbase" [.leaf x] :: (above ++ [s])))
-        (p.kids.drop (Tree.node p.prod (.node "pbase" [.leaf x] :: (above ++ [s]))).kids.length)
-    else (wildPath (p.kids.drop (Tree.node p.prod (.node "pbase" [.leaf x] :: (above ++ [s]))).kids.length)).bind
-      fun path => some (reachedTy pageTy
-        (sp.exprTy f q (borrowOf (.node p.prod (.node "pbase" [.leaf x] :: (above ++ [s]))))) true path)) = _
-  rw [dropped, one, wild] <;> rfl
+  show (runSuffix? (.node p.prod (.node "pbase" [.leaf x] :: (above ++ [s])))
+    (p.kids.drop (Tree.node p.prod (.node "pbase" [.leaf x] :: (above ++ [s]))).kids.length)).bind _ = _
+  rw [dropped, cut, Option.bind_some]
+  show (runBorrow? last).bind _ = _
+  rw [final, Option.bind_some]
+  show (if tail.any selectsMany = true then none else
+    (wildPath tail).bind fun path => some (reachedTy pageTy (sp.exprTy f q (borrowOf last)) true path)) = _
+  rw [one, wild] <;> rfl
+
+theorem selected_after (fit : Fit s) (hk : p.kids = .node "pbase" [.leaf x] :: (above ++ s :: rest))
+    (hb : (scopeAt f q).lookup x.text = some b) (no : ∀ a ∈ above, hasNode a.kids "range_tail" = false)
+    (range : hasNode s.kids "range_tail" = true) {held : Bool} {path path' : SPath} (reach : Below above held path)
+    {run : RunBorrow} (forms : runBorrow? (.node p.prod (.node "pbase" [.leaf x] :: (above ++ [s]))) = some run)
+    (as : StepsAs rest path') : selectedTy sp rootTy pageTy f q p = some (reachedTy pageTy
+      (sp.exprTy f q (borrowOf (.node p.prod (.node "pbase" [.leaf x] :: (above ++ [s]))))) true (anyOffset path')) := by
+  refine selected_suffix fit hk hb no range reach forms ?_ forms as
+  unfold runSuffix?
+  rw [as.wildPath.2.2] <;> rfl
 
 /-- The type of the borrow of a run that a place goes on from is a reference's. -/
 theorem run_refers (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) (typed : (q, placeExpr p) ∈ typedExprs f)

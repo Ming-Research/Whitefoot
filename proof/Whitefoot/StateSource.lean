@@ -279,6 +279,12 @@ def laterRun? (formed : Tree) (rest : List Tree) : Option (Tree × List Tree) :=
   let last := Tree.node formed.prod (formed.kids ++ rest.take (i + 1))
   return (last, rest.drop (i + 1))
 
+/-- Starting at the first range of a place, return the borrow used for
+its final selection and the steps relative to that borrow. -/
+def runSuffix? (first : Tree) (rest : List Tree) : Option (Tree × List Tree) :=
+  if rest.any (fun s => hasNode s.kids "range_tail") then laterRun? first rest
+  else some (first, rest)
+
 /-- The expression that borrows a place: the source's types give its type, a
 reference to the place or to the run of elements it ends in. -/
 def borrowOf (p : Tree) : Tree := .node "expr" [.node "atom" [.node "borrow_expr" [wordLeaf "&", p]]]
