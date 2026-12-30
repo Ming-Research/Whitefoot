@@ -119,7 +119,7 @@ theorem boundBase [DecidableEq T] {x : Position T} {op : Operation T} {q : Query
     (source : (Use.bound x).operation = some op) (test : op.tests q = true)
     (length : q.compared.2 = some p) : p = x.place.take x.atStep := by
   have base := (positions test).2 p length
-  unfold Use.operation at source
+  simp only [Use.operation] at source
   split at source <;> cases source <;> exact (Option.some.inj base).symm
 
 /-- A use belongs to one event at its actual split. The reader records
