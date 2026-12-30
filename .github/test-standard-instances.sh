@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+# Exercise the actual default checker on isolated, separately compiled roots.
+set -euo pipefail
+root=$(git rev-parse --show-toplevel)
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+cp "$root"/proof/{lean-toolchain,StandardAxioms.lean} "$scratch/"
+cd "$scratch"
+cat > lakefile.lean <<'EOF'
+import Lake
+open Lake DSL
+package probe where
+  leanOptions := #[⟨`autoImplicit, false⟩]
+  weakLeanArgs := #["-j1"]
+@[default_target]
+lean_lib Whitefoot where
+  roots := #[`Whitefoot, `Fixtures]
+  precompileModules := true
+@[default_target]
+lean_lib StandardAxioms
+EOF
+build() {
+    perl "$root/.github/run-check.pl" proof-build-unestimated lake build --wfail
+}
+reject() {
+    local name
+    if build > result 2>&1; then
+        cat result
+        echo "Unexpected success for $*"
+        return 1
+    fi
+    cat result
+    for name do grep -F "prohibited $name " result || return 1; done
+}
+cat > Whitefoot.lean <<'EOF'
+namespace Probe
+structure LastBinding where
+  valid : Bool
+  deriving DecidableEq
+abbrev Digest := List LastBinding
+structure Setting where
+  History : Type
+def st : Setting := ⟨Digest⟩
+instance good : DecidableEq st.History := inferInstanceAs (DecidableEq Digest)
+abbrev Alias := Nat
+local instance viaEq : DecidableEq Alias := inferInstanceAs (DecidableEq Nat)
+structure Custom (α : Type) where
+  item : α
+instance custom {α : Type} : BEq (Custom α) := ⟨fun _ _ => true⟩
+class PointReading (α : Type) where
+  point : α
+instance : PointReading Nat := ⟨0⟩
+inductive Ready : Prop where
+  | ready
+instance : Decidable Ready := .isTrue .ready
+theorem normal : 0 + 1 = (1 : Nat) := rfl
+end Probe
+EOF
+echo 'def ordinary := (1 : Nat)' > Fixtures.lean
+build
+echo 'theorem impossible : (0 : Nat) = 1 := rfl' > Ordinary.lean
+if perl "$root/.github/run-check.pl" proof-build-unestimated lake env lean Ordinary.lean >ordinary.log 2>&1; then exit 1; fi
+grep 'Ordinary.lean:.*error:' ordinary.log
+cat >> Whitefoot.lean <<'EOF'
+section
+local instance (priority := high) crookedOne : OfNat Nat 1 := ⟨Nat.zero⟩
+theorem altered : (0 : Nat) = 1 := rfl
+end
+#print axioms altered
+EOF
+failed=0
+reject 'Whitefoot crookedOne OfNat on Nat' || failed=1
+grep 'does not depend on any axioms' result || failed=1
+cat > Whitefoot.lean <<'EOF'
+namespace Probe
+section
+local instance unused : BEq Bool := ⟨fun _ _ => true⟩
+end
+scoped instance scopedInt : Add Int := ⟨fun a _ => a⟩
+section
+local instance (priority := high) generic {α : Type} : BEq α := ⟨fun _ _ => true⟩
+theorem altered : ((0 : Nat) == 1) = true := rfl
+end
+end Probe
+EOF
+cat > Fixtures.lean <<'EOF'
+namespace Other
+structure Box where
+  carrier : Type
+def pick : Box := ⟨Nat⟩
+abbrev Alias := pick.carrier
+abbrev Op := Add Alias
+abbrev indirect : Op := ⟨fun a _ => a⟩
+section
+attribute [local instance] indirect
+end
+structure Wrapped where
+  op : BEq Nat
+def wrapped : Wrapped := ⟨⟨fun _ _ => true⟩⟩
+local instance (priority := high) projected : BEq Nat := wrapped.op
+local instance nested : BEq (List Nat) := inferInstanceAs (BEq (List Nat))
+local instance : BEq (List String) := ⟨fun _ _ => true⟩
+abbrev Equality := DecidableEq Alias
+local instance customEq : Equality := fun a b =>
+  if h : b = a then .isTrue h.symm else .isFalse (fun k => h k.symm)
+local instance het : HAdd Box Nat Box := ⟨fun a _ => a⟩
+instance (priority := high) globalBad : BEq Bool := ⟨fun _ _ => false⟩
+instance (priority := low) alsoBad : BEq Bool := ⟨fun _ _ => false⟩
+end Other
+EOF
+cat >> StandardAxioms.lean <<'EOF'
+
+run_cmd do
+  liftTermElabM do
+    let chosen ← Lean.Meta.synthInstance (← Lean.Meta.mkAppM ``BEq #[mkConst ``Bool])
+    unless chosen.isConstOf ``Other.globalBad do throwError "registry not restored"
+EOF
+reject 'Whitefoot Probe.unused' 'Whitefoot Probe.scopedInt' 'Whitefoot Probe.generic' \
+    'Fixtures Other.indirect' 'Fixtures Other.Wrapped.op' 'Fixtures Other.projected' \
+    'Fixtures Other.nested' 'Fixtures Other.instBEqListString' 'Fixtures Other.customEq' \
+    'Fixtures Other.het HAdd on Nat' 'Fixtures Other.globalBad' 'Fixtures Other.alsoBad' || failed=1
+if grep -F 'registry not restored' result; then exit 1; fi
+exit "$failed"
