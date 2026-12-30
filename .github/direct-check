@@ -10,6 +10,8 @@ on the same filesystem, including design/skill and the offline caches.
 import codecs
 import ctypes
 import fcntl
+import graphlib
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -33,6 +35,12 @@ HELPERS = Path("/main/.github")
 RUN = ["perl", "/w/.github/run-check.pl"]
 START = time.monotonic()
 LIMIT = 300
+# Exit status that hands a request over to the hosted workflow. EX_TEMPFAIL of sysexits.h.
+HAND_OVER = 75
+# Module seconds, as whitefoot-times gives them, that one run may take: in all, and one after another.
+WORK_LIMIT = 1200
+CHAIN_LIMIT = 200
+UNTIMED = 10
 REACH_LIMIT = 1800
 WHOLE_LIMIT = 2400
 RUN_MEMORY = 10
@@ -370,6 +378,10 @@ def run(q, repo, work, reach=False, whole=False):
             raise ValueError("invalid sandbox result")
         reply = document(len(pending), q)
         reply.extend(root.findall("testsuite"))
+        if root.get("hand-over"):
+            print("handed over: " + root.get("hand-over"), file=sys.stderr)
+            atomic(saved, json.dumps((HAND_OVER, bounded(reply))))
+            return HAND_OVER, bounded(reply)
     except Exception as exc:
         reply = document(len(q["pending"]), q)
         error(reply, "direct", str(exc))
@@ -614,6 +626,54 @@ run_cmd do
     command(["lake", "env", "lean", "--stdin"], cwd="proof", input=source)
 
 
+class TooWide(Exception):
+    pass
+
+
+def outdated_modules(graph, record):
+    # The record gives the source each kept module was built from. A module is
+    # out of date when that differs, or when one it imports is out of date.
+    kept = {}
+    if record.exists():
+        kept = {path: sha for sha, path in (line.split(" ", 1) for line in record.read_text().splitlines())}
+    now = {name: hashlib.sha1(Path("proof", name.replace(".", "/") + ".lean").read_bytes()).hexdigest()
+           for name in graph}
+    users = {}
+    for name, deps in graph.items():
+        for dep in deps & graph.keys():
+            users.setdefault(dep, set()).add(name)
+    changed = {name for name in graph if kept.get(name.replace(".", "/") + ".lean") != now[name]}
+    return closure(users, changed), now
+
+
+def cost(graph, needed, times):
+    known = {}
+    if times.exists():
+        known = {path: int(ms) / 1000 for ms, path in (line.split(" ", 1) for line in times.read_text().splitlines())}
+    seconds = {name: known.get(name.replace(".", "/") + ".lean", UNTIMED) for name in needed}
+    chain = {}
+    for name in graphlib.TopologicalSorter({name: graph[name] & needed for name in needed}).static_order():
+        chain[name] = seconds[name] + max((chain[dep] for dep in graph[name] & needed), default=0)
+    return sum(seconds.values()), max(chain.values(), default=0)
+
+
+def record_built(state, log):
+    # A module left out of date must not pass for built once what it imports is.
+    if "outdated" not in state:
+        return
+    outdated, now, record = state.pop("outdated")
+    built = set(re.findall(r"\] (?:Built|Replayed) ([\w.]+)(?: \(|\n)", log))
+    lines = {}
+    if record.exists():
+        lines = {path: sha for sha, path in (line.split(" ", 1) for line in record.read_text().splitlines())}
+    for name in outdated:
+        path = name.replace(".", "/") + ".lean"
+        lines.pop(path, None)
+        if name in built:
+            lines[path] = now[name]
+    atomic(record, "".join(f"{sha} {path}\n" for path, sha in sorted(lines.items())))
+
+
 def proof(q, state):
     table = Path("proof/fixture-inputs")
     rows = [line.removeprefix("?").split() for line in table.read_text().splitlines()] if table.exists() else []
@@ -650,8 +710,23 @@ def proof(q, state):
     if not targets:
         state["pending"] = remaining
         return "No changed Lean module to build."
-    output = stage([*RUN, "proof-build-unestimated", "lake", "build", "--wfail", *targets],
-                   cwd="proof", env=dict(os.environ, WHITEFOOT_CHECK_LOCK_DIR="/tmp/proof.lock"))
+    record = Path("proof/.lake/whitefoot-sources")
+    outdated, now = outdated_modules(graph, record)
+    needed = outdated & closure(graph, changed)
+    work, chain = cost(graph, needed, Path("/main/proof/whitefoot-times"))
+    if work > WORK_LIMIT or chain > CHAIN_LIMIT:
+        raise TooWide(f"{len(needed)} modules would be built, some {work:.0f} module seconds, "
+                      f"{chain:.0f} of them one after another")
+    state["outdated"] = outdated, now, record
+    output = ""
+    try:
+        output = stage([*RUN, "proof-build-unestimated", "lake", "build", "--wfail", *targets],
+                       cwd="proof", env=dict(os.environ, WHITEFOOT_CHECK_LOCK_DIR="/tmp/proof.lock"))
+    except RuntimeError as exc:
+        output = str(exc)
+        raise
+    finally:
+        record_built(state, output)
     axioms(changed)
     state["pending"] = remaining
     return output
@@ -912,10 +987,19 @@ def inside(q):
     units = {}
     requested = list(dict.fromkeys(q["checks"]))
 
-    def finish(timeout=None):
+    def finish(timeout=None, timed_out=False):
         signal.setitimer(signal.ITIMER_REAL, 0)
         root = document(len(state["pending"]), q)
         ET.SubElement(root, "pending").text = json.dumps(state["pending"])
+        try:
+            record_built(state, logs.get(proof_name, ""))
+        except (OSError, ValueError) as exc:
+            print(exc, file=sys.stderr)
+        # Hosted machines finish what this one cannot. A fault already found is the better answer.
+        broken = any(not ok for _, ok, _ in results.values()) or re.search(
+            r"(?m)^error: .*?\.lean:\d+:\d+:", logs.get(proof_name, ""))
+        if timed_out and not q["reach"] and not q["whole"] and not broken:
+            root.set("hand-over", timeout)
         if timeout:
             error(root, "direct", timeout)
             log = logs.get(proof_name, "")
@@ -949,7 +1033,7 @@ def inside(q):
         os._exit(int(failed(root)))
 
     def alarm(*_):
-        finish("Direct check timed out while building " + compiling(state))
+        finish("Direct check timed out while building " + compiling(state), True)
 
     signal.signal(signal.SIGALRM, alarm)
     signal.setitimer(signal.ITIMER_REAL, max(.01, q["deadline"] - time.monotonic() - 1))
@@ -996,6 +1080,8 @@ def inside(q):
             else:
                 raise ValueError(f"unknown check {name}")
             results[name] = time.monotonic() - began, True, log
+        except TooWide as exc:
+            state["wide"] = str(exc)
         except Exception as exc:
             if resource_fault():
                 return
@@ -1017,12 +1103,14 @@ def inside(q):
             finish(f"Builder could not start a check: {exc}")
     limit = REACH_MEMORY if q["reach"] or q["whole"] else RUN_MEMORY
     for job in jobs:
-        while job.is_alive() and not resource_fault():
+        while job.is_alive() and not resource_fault() and "wide" not in state:
             problem = lean_over_limit(min(LEAN_MEMORY, limit), state)
             if problem:
                 results[proof_name] = time.monotonic() - START, False, problem
                 finish(problem if len(jobs) > 1 else None)
             job.join(.1)
+    if "wide" in state:
+        finish("Too much for a direct check: " + state["wide"], True)
     if fault := resource_fault():
         where = state.get("last_lean") or compiling(state)
         finish(f"{fault} in the {limit} GiB build. Last seen building {where}")

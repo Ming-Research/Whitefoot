@@ -444,18 +444,74 @@ print('b'*50000)"""
             finally:
                 os.chdir(before)
 
-    def test_the_lists_of_modules_are_read_and_left_to_the_whole_build(self):
+    def small_proof(self, files, kept, **replace):
+        """Runs `proof` over sources of the given text, of which `kept` were built as they stand in it."""
         proof = direct["proof"]
-        graph = {"Whitefoot": {"Whitefoot.A", "Whitefoot.B"}, "Whitefoot.A": set(), "Whitefoot.B": {"Whitefoot.A"}}
-        files = "proof/Whitefoot.lean\0proof/Whitefoot/A.lean\0proof/Whitefoot/B.lean"
-        stage, state = Mock(return_value="built"), dict(pending=[])
-        with patch.dict(proof.__globals__, git=Mock(side_effect=["proof/Whitefoot.lean\0proof/Whitefoot/B.lean", files]),
-                        command=Mock(), stage=stage, axioms=Mock(), imports=Mock(return_value=graph)):
-            proof(dict(since=REQUEST["base"], reach=False, pending=[]), state)
+        graph = {"Whitefoot": {"Whitefoot.A", "Whitefoot.B", "Whitefoot.C"}, "Whitefoot.A": {"Init"},
+                 "Whitefoot.B": {"Whitefoot.A"}, "Whitefoot.C": {"Whitefoot.B"}}
+        path = lambda name: name.replace(".", "/") + ".lean"
+        sha = lambda text: direct["hashlib"].sha1(text.encode()).hexdigest()
+        state, before = dict(pending=[]), os.getcwd()
+        with tempfile.TemporaryDirectory() as tmp:
+            os.chdir(tmp)
+            try:
+                for name in graph:
+                    Path("proof", path(name)).parent.mkdir(parents=True, exist_ok=True)
+                    Path("proof", path(name)).write_text(files.get(name, name))
+                Path("proof/.lake").mkdir()
+                record = Path("proof/.lake/whitefoot-sources")
+                record.write_text("".join(f"{sha(text)} {path(name)}\n" for name, text in kept.items()))
+                changed = "\0".join("proof/" + path(name) for name in files)
+                every = "\0".join("proof/" + path(name) for name in graph)
+                try:
+                    with patch.dict(proof.__globals__, git=Mock(side_effect=[changed, every]), command=Mock(),
+                                    axioms=Mock(), imports=Mock(return_value=graph), **replace):
+                        proof(dict(since=REQUEST["base"], reach=False, pending=[]), state)
+                finally:
+                    built = {line.split(" ")[1]: line.split(" ")[0] for line in record.read_text().splitlines()}
+                    self.left = {name for name in graph
+                                 if built.get(path(name)) != sha(files.get(name, name))}
+            finally:
+                os.chdir(before)
+        return state
+
+    def test_the_lists_of_modules_are_read_and_left_to_the_whole_build(self):
+        stage = Mock(return_value="\u2714 [1/2] Built Whitefoot.B (3s)\n")
+        every = {name: name for name in ("Whitefoot", "Whitefoot.A", "Whitefoot.B", "Whitefoot.C")}
+        state = self.small_proof({"Whitefoot": "new", "Whitefoot.B": "new"}, every, stage=stage)
         self.assertEqual(stage.call_args.args[0][-1:], ["+Whitefoot.B"])
-        self.assertEqual(state["pending"], ["Whitefoot"])
+        self.assertEqual(state["pending"], ["Whitefoot", "Whitefoot.C"])
+        # C is out of date though its own text is not new, so it must not be recorded as built.
+        self.assertEqual(self.left, {"Whitefoot", "Whitefoot.C"})
         with self.assertRaisesRegex(ValueError, "imports Whitefoot.C, which has no file"):
             direct["plan"]({"Whitefoot": {"Whitefoot.C"}}, set(), set())
+
+    def test_a_build_too_wide_is_handed_over_before_it_starts(self):
+        every = {name: name for name in ("Whitefoot", "Whitefoot.A", "Whitefoot.B", "Whitefoot.C")}
+        stage = Mock(return_value="")
+        # A changed and C with it, so B between them is built too: three modules without a known time.
+        with self.assertRaisesRegex(direct["TooWide"], "3 modules would be built, some 30 module seconds, 30 of them one"):
+            self.small_proof({"Whitefoot.A": "new", "Whitefoot.C": "new"}, every, stage=stage, WORK_LIMIT=29)
+        stage.assert_not_called()
+        self.small_proof({"Whitefoot.A": "new"}, every, stage=stage, WORK_LIMIT=29)
+        stage.assert_called_once()
+
+    def test_a_failed_build_records_what_it_finished(self):
+        stage = Mock(side_effect=RuntimeError("lake exited 1\n\u2714 [1/3] Built Whitefoot.A (3s)\nerror: Whitefoot/B.lean:1:1: no"))
+        every = {name: name for name in ("Whitefoot", "Whitefoot.A", "Whitefoot.B", "Whitefoot.C")}
+        with self.assertRaises(RuntimeError):
+            self.small_proof({"Whitefoot.A": "new", "Whitefoot.B": "new"}, every, stage=stage)
+        self.assertEqual(self.left, {"Whitefoot", "Whitefoot.B", "Whitefoot.C"})
+
+    def test_a_request_handed_over_has_its_own_status_and_is_replayed(self):
+        run = direct["run"]
+        build = Mock(return_value=ET.fromstring('<testsuites hand-over="too wide"><pending>[]</pending></testsuites>'))
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(run.__globals__, build=build):
+            first = run(REQUEST, None, Path(tmp))
+            self.assertEqual(first[0], 75)
+            self.assertEqual(first, run(REQUEST, None, Path(tmp)))
+            build.assert_called_once()
+            self.assertFalse((Path(tmp) / "proof").exists())
 
     def test_space_check_refuses_a_new_tree(self):
         run = direct["run"]
