@@ -157,7 +157,7 @@ theorem host_sources_of (h : DescribePremises w permits src env start received)
     {q : SPt} {pre post : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     {st : State (R.setting src)} {inputs out : SValuation → Prop} {a1 : ArrivalAt (R.setting src)}
     (at_ : ArgumentsAt R src made earlier s g q pre info post st inputs a1 out)
-    (filled : EveryDescribed ThroughWritesFilled)
+    (reach : ParametersReachAtRows) (filled : EveryDescribed ThroughWritesFilled)
     (cuts : ∀ caller ∈ (R.source src).fns, ∀ body : Body R.BodyTy, FnRow R w src caller body →
       RunCuts R src s g.readAct caller.name body.row (knownOf R src caller) (UsedIn R src caller.name)
         (made :: earlier))
@@ -168,7 +168,8 @@ theorem host_sources_of (h : DescribePremises w permits src env start received)
       ∀ e ∈ params, ∀ region, (e.name, region) ∈ (R.setting src).rowWrites info.callee →
       ∀ x, info.actualWrite state.canon (e.name, region) = some x →
       ∀ t, chosenTargets state v x = [t] → ∀ d, state.formal? t.root = some d →
-        ¬ RootWrite state t x.2 → ∀ p ∈ heldPlaces e.held, attributedWrite state a1 t.root p = true) :
+        ¬ RootWrite state t x.2 → HostCallerCoverage w src made g d e.held ∨
+          (∀ p ∈ heldPlaces e.held, attributedWrite state a1 t.root p = true)) :
     HostWriteSources (R := R) (src := src) st pre (R.reading src made earlier s g) inputs info a1 out params := by
   obtain ⟨formed, transfer⟩ := CallWriteApart.call_formed h.accepts h.reads at_.into at_.state
   have edge : OnEdge R src made earlier s g [] (st.applyAll pre) a1 out :=
@@ -184,7 +185,7 @@ theorem host_sources_of (h : DescribePremises w permits src env start received)
   have chosen : t ∈ chosenTargets (st.applyAll pre) v x := by rw [only]; exact List.mem_cons_self
   obtain ⟨empty, whole⟩ := host_writer h covered free (soFar_before so row.before) row.ready at_ write
     (List.mem_filter.mp chosen).1 formal
-  refine formal_source_at_host (ref := x.1) h covered free (soFar_before so row.before) filled cuts edge
+  refine formal_source_at_host (ref := x.1) h covered free (soFar_before so row.before) row.ready reach filled cuts edge
     (CallWriteApart.formed_roots formed) hv cov formal (fun _ => empty) ?_
   by_cases forced : RootWrite state t x.2
   · exact Or.inl (whole forced)

@@ -214,12 +214,21 @@ theorem cut_below_selected {rows : List RowEntry} {e : RowEntry} {d : FormalRead
 
 open FormalsApart
 
+/-- A physical cut must be in the caller row used by the version
+induction. Each captured element can have its own covering entry. -/
+def HostCallerCoverage {R : Reader} (w : Witness R) (src : SourceProgram) (made : Machine SourcePt)
+    (g : Frame SourcePt) (d : FormalReads) (arg : Held) : Prop :=
+  ∀ f ∈ (R.source src).fns, (SPt.of g.point).fn = f.name →
+    ∀ body, FnRow R w src f body → ∀ p ∈ heldPlaces arg,
+      ∃ e ∈ body.row, e.cat = .writes ∧ e.path.param = d.parameter ∧ UnderEntry made.store g.act e p
+
 /-- Take the version comparison and the reached rows from one caller
 entry. Attribution here concerns the actual argument, before rowPlaces
 can enumerate any writes. Empty ranges need a writer but no element. -/
 theorem formal_source_at_host (h : DescribePremises w permits src env start received)
     (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received made earlier)
+    (ready : Ready made s g) (reach : ParametersReachAtRows)
     (filled : EveryDescribed ThroughWritesFilled)
     (cuts : ∀ fn ∈ (R.source src).fns, ∀ body : Body R.BodyTy, FnRow R w src fn body →
       RunCuts R src s g.readAct fn.name body.row (knownOf R src fn) (UsedIn R src fn.name) (made :: earlier))
@@ -232,12 +241,13 @@ theorem formal_source_at_host (h : DescribePremises w permits src env start rece
     (source : (∀ f ∈ (R.source src).fns, (SPt.of g.point).fn = f.name →
         ∀ body, FnRow R w src f body →
           ∃ e ∈ body.row, e.cat = .writes ∧ e.path.param = d.parameter ∧ e.path.steps = []) ∨
+      HostCallerCoverage w src made g d arg ∨
       (∀ p ∈ heldPlaces arg, attributedWrite st a root p = true)) :
     ∃ rows alive, AtFormals st v (ValueAt (R.setting src) rows alive a.store) ∧
       (heldPlaces arg = [] → Tracked rows alive root d) ∧
       ∀ c, a.capture d = some c → ∀ p ∈ heldPlaces arg,
         (∃ path, CallWrites.pathOf st v root ref p = some path) → ∃ path, BelowCut rows d c p path := by
-  obtain ⟨initial, first, pre, post, inputs, listed, rfl, from_, taken⟩ := edge
+  obtain ⟨initial, first, pre, post, inputs, listed, rfl, from_, taken⟩ := id edge
   rw [List.append_nil] at listed
   have origin : Origin R src made earlier s g.readAct (SPt.of g.point) initial first inputs :=
     .inr ⟨g, rfl, rfl, from_⟩
@@ -272,7 +282,7 @@ theorem formal_source_at_host (h : DescribePremises w permits src env start rece
   intro other held p hp named
   have eq := Option.some.inj (held.symm.trans cap)
   subst other
-  rcases source with whole | attr
+  rcases source with whole | physical | attr
   · obtain ⟨e, he, write, param, all⟩ := whole fn hg name body row
     obtain ⟨path, selected⟩ := named
     have same : a.sameBut a := ⟨rfl, rfl, rfl, fun _ _ _ _ => rfl⟩
@@ -280,6 +290,15 @@ theorem formal_source_at_host (h : DescribePremises w permits src env start rece
     have equal := Option.some.inj ((savedAt d formal).symm.trans cap)
     subst original
     exact ⟨path, below_whole he write param all (frame.path ref p path selected)⟩
+  · obtain ⟨e, he, write, param, z, selected, covers⟩ := physical fn hg name body row p hp
+    have runs := h.runsAt free (newest_reached so.execution)
+    obtain ⟨i, j, b, f, view, n, o, node⟩ :=
+      OwnWriteApart.nodeRow_of runs (h.rowsApart free so.inOrder) ready
+    obtain ⟨_, reaches⟩ := reach R w permits src env start received h free made earlier so s g ready
+      i j node.node b f view n o node.code node.view
+    have entry := reaches.entered _ _ _ _ edge root d c formal cap
+    rw [param, entry] at selected
+    exact cut_below_selected he write param selected covers
   have under : ∃ e ∈ body.row, e.cat = .writes ∧ e.path.param = d.parameter ∧
       UnderEntry a.entry g.readAct e p := by
     refine attributed_region formal cap found parts.verTy ?_ (attr p hp)

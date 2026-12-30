@@ -489,15 +489,17 @@ theorem written_delivery {R : Reader} {src : SourceProgram} {env : Env} {start :
           ∀ ps, HostArgumentsAt (st.applyAll e.acts) c.info a1 out args writes ps → HostReferencesAt ps hs)
     (read : ∀ params, HostArgumentsAt (st.applyAll e.acts) c.info a1 out args writes params →
       letI := R.bodyTypes src
-      ∀ fn i f b site, AtNode (R.functions src) (w.realization src) g.point fn i f b →
-      (b.node i).callSite? = some site → HostSelections w src made g store fn i site sig params →
+      ∀ callerRow calleeRow fn i f b site, AtNode (R.functions src) (w.realization src) g.point fn i f b →
+      (b.node i).callSite? = some site → HostSelections callerRow calleeRow w src made g store fn i site sig params →
       site.callee = target.name → ∀ actual, boundaryOf (R.functions src) target.name = some actual →
       actual.waits = waits → Captures sig made.store params →
       ∃ (tyOf : R.BodyTy → (R.setting src).Ty) (o : OverlapAt R.BodyTy), LawfulCells o.tc ∧ SuppliedRegions sig tyOf actual o ∧
         Interpreted (w.realization src) made g fn i site actual sig tyOf o params)
     (resolve : (R.setting src).rowWrites c.info.callee ≠ [] →
-      ∀ params, HostArgumentsAt (st.applyAll e.acts) c.info a1 out args writes params → HostWriteSources (R := R) (src := src)
-      st e.acts (R.reading src made earlier s g) inputs c.info a1 out params) :
+      ∀ params, HostArgumentsAt (st.applyAll e.acts) c.info a1 out args writes params →
+        ∀ targets, HostPassed (R.setting src) sig args writes params targets →
+        HostWriteSites w src made g store events (.host fn args waits dest writes next) sig params →
+        HostWriteSources (R := R) (src := src) st e.acts (R.reading src made earlier s g) inputs c.info a1 out params) :
     ∃ a2 params result atEnd,
       StoreKept R src (m :: prior) s made earlier g store events (.host fn args waits dest writes next)
         (st.applyAll e.acts) c.info a1 out a2 params result atEnd ∧
@@ -517,7 +519,7 @@ theorem written_delivery {R : Reader} {src : SourceProgram} {env : Env} {start :
   obtain ⟨params, ret, _, owned, selected, _⟩ := given.2.2.2.2.2 v hv cov
   have initial : HostArgumentsAt (st.applyAll e.acts) c.info a1 out args writes params :=
     ⟨⟨v, hv, cov, ret⟩, owned, selected⟩
-  obtain ⟨targets, passed, captures, compared, returned⟩ := host_row_compared h free so row at_ five
+  obtain ⟨targets, passed, sites, captures, compared, returned⟩ := host_row_compared h free so row at_ five
     agree kind callee contract ctx clauses hv ret initial given indexed (read params initial)
   obtain ⟨frame, moment, fit, meets, fixed, atEnd, before, after, production, ended,
       first, puts, _, _, last, delivery, write⟩ :=
@@ -532,7 +534,7 @@ theorem written_delivery {R : Reader} {src : SourceProgram} {env : Env} {start :
     exact compared
   have kept := written_kept h covered free reachRows led selects so apart ready arrives row at_ five
     given ended first puts kind agree callee contract ctx passed fit captures selected returned checked result
-      (fun nonempty => resolve nonempty params initial)
+      (fun nonempty => resolve nonempty params initial targets passed sites)
   have point : e.dst = f.point := dst.trans (congrArg Frame.point frame).symm
   refine ⟨_, params, result, atEnd, kept, ?_⟩
   refine host_goes_on h covered accepted free known parts so reads ready arrives row closed moment

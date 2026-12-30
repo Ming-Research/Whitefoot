@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.HostComparison
 import Whitefoot.DescribeProof.HostInputs
 import Whitefoot.DescribeProof.HostStore
 import Whitefoot.DescribeProof.HostParts
@@ -103,6 +104,40 @@ example {σ : StateSetting} {st : State σ} {v : SValuation} {a : ArrivalAt σ}
   apply HostCalls.resolve_whole laws formed bare mem cover only target held type typed
   intro _ _ _ other
   exact (other ⟨q, ks, rfl, ordinary, plain, root, empty⟩).elim
+
+namespace CallerField
+
+private def basePlace := Place.binding ([], 0) "pair"
+private def saved : Store :=
+  { roots := [(.binding ([], 1) (entryName "pair"), .ref basePlace [])] }
+private def fieldWrite (i : Nat) : RowEntry := ⟨.writes, ⟨"pair", [.field i]⟩⟩
+private def hostWrite : RowEntry := ⟨.writes, ⟨"out", []⟩⟩
+
+-- The host writes the whole argument, but that argument is only the
+-- second field of the caller's saved reference.
+private def coveredBy (i : Nat) : Prop :=
+  HostCalls.HostSelectedWrite [fieldWrite i] [hostWrite] saved ([], 1)
+    "out" (.ref (basePlace.below [1]) []) (.refParam "pair")
+
+example : coveredBy 1 := by
+  intro item mem _ _ x root p hp
+  obtain rfl := List.mem_singleton.mp mem
+  cases root
+  rw [heldRowPlaces_ref, List.mem_singleton] at hp
+  subst p
+  exact ⟨fieldWrite 1, List.mem_cons_self, rfl, rfl, basePlace.below [1],
+    List.mem_cons_self, ov_covers_refl _⟩
+
+example : ¬ coveredBy 0 := by
+  intro covered
+  obtain ⟨e, mem, _, _, z, selected, covers⟩ :=
+    covered hostWrite List.mem_cons_self rfl rfl "pair" rfl (basePlace.below [1]) List.mem_cons_self
+  obtain rfl := List.mem_singleton.mp mem
+  change z ∈ [basePlace.below [0]] at selected
+  obtain rfl := List.mem_singleton.mp selected
+  exact Bool.false_ne_true covers
+
+end CallerField
 
 -- A caller write covers a descendant of the saved place, even when
 -- the version path is not yet known.
