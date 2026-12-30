@@ -141,3 +141,66 @@ theorem savedSelection (L : MemberLaunch code env ms p j st g es cs q y k)
 #print axioms savedSelection
 
 end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+
+/-- A preparation reads the holder itself. Its target need not be usable. -/
+def holderRead (r : StrandReach) (home : String → ActId) (x : String) : Access :=
+  { kind := .read, place := (Place.binding (home x) x).redirectBy r.redirect }
+
+/-- Evidence at entry, before the first attempt. -/
+structure PreparedReads (r : StrandReach) (s : Store) (home : String → ActId)
+    (names : List String) (value : String → Held) : Prop where
+  allowed : ∀ x ∈ names, (holderRead r home x).defined s r.holding = true
+  lookup : ∀ x ∈ names, s.get? (holderRead r home x).place = some (value x)
+  reference : ∀ x ∈ names, (value x).targets.isSome = true
+
+variable {r : StrandReach} {s : Store} {home : String → ActId} {names : List String}
+  {value : String → Held}
+
+/-- All cuts use the entry store, including a cut after repeated reads. -/
+theorem PreparedReads.starts (h : PreparedReads r s home names value)
+    (next : List (String × Held) → SourcePt) {row : Row SourcePt} {u : Store} {acc : List RowEvent}
+    (path : RowPrefix r (readRefs home names [] fun xs => .finish (.goto (next xs))) s row u acc) :
+    row.StartsDefined r u := by
+  have rest : u = s ∧ ∃ todo seen, (∀ x ∈ todo, x ∈ names) ∧
+      row = readRefs home todo seen (fun xs => .finish (.goto (next xs))) := by
+    induction path with
+    | entry => exact ⟨rfl, names, [], fun _ hx => hx, rfl⟩
+    | step _ move ih =>
+      obtain ⟨rfl, todo, seen, sub, rfl⟩ := ih
+      cases todo with
+      | nil => simp only [readRefs] at move; cases move
+      | cons x xs =>
+        simp only [readRefs] at move
+        cases move with
+        | read _ _ _ =>
+          exact ⟨rfl, xs, _, fun _ hx => sub _ (List.mem_cons_of_mem _ hx), rfl⟩
+  obtain ⟨rfl, todo, seen, sub, rfl⟩ := rest
+  cases todo with
+  | nil => exact True.intro
+  | cons x xs =>
+    have hx := sub x (List.mem_cons_self ..)
+    exact ⟨_, _, _, RowAdvance.read rfl (h.allowed x hx) (h.lookup x hx)⟩
+
+/-- The continuation receives exactly the values read, in source order. -/
+theorem PreparedReads.run (h : PreparedReads r s home names value)
+    (next : List (String × Held) → SourcePt) (seen : List (String × Held)) (before : List RowEvent) :
+    execRow r (readRefs home names seen fun xs => .finish (.goto (next xs))) s before =
+      .ok s (before ++ names.map (fun x => RowEvent.access (holderRead r home x) none))
+        (.goto (next (seen ++ names.map (fun x => (x, value x))))) := by
+  induction names generalizing seen before with
+  | nil => simp [readRefs, execRow]
+  | cons x xs ih =>
+    have hx : x ∈ x :: xs := List.mem_cons_self ..
+    have tail : PreparedReads r s home xs value :=
+      ⟨fun y hy => h.allowed y (List.mem_cons_of_mem _ hy),
+       fun y hy => h.lookup y (List.mem_cons_of_mem _ hy),
+       fun y hy => h.reference y (List.mem_cons_of_mem _ hy)⟩
+    have allowed := h.allowed x hx
+    have lookup := h.lookup x hx
+    unfold holderRead at allowed lookup
+    simp only [readRefs, execRow, allowed, lookup, ih tail, List.map_cons, List.append_assoc,
+      List.cons_append, List.nil_append, holderRead]
+
+end Kernel.MemberEntry
