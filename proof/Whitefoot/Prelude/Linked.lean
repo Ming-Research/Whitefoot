@@ -386,6 +386,7 @@ theorem window_evaluated {tc : TypeCells Ty} {row : WindowRow} {tys : List Ty}
     (ran : execRow reach (window tc row tys a args next) s acc = .ok t events c) :
     ∃ vs ws es out, OperandReads reach s args vs ws es ∧
       row.eval Layouts.machine tys vs = some out ∧ out.windows.length = ws.length ∧
+      execRow reach (windowEdits tc row tys a vs ws out next) s (acc ++ es) = .ok t events c ∧
       WindowExit tc a tys row out next c := by
   unfold window at ran
   obtain ⟨vs, ws, es, reads, rest⟩ := operands_ran ran
@@ -393,7 +394,10 @@ theorem window_evaluated {tc : TypeCells Ty} {row : WindowRow} {tys : List Ty}
   split at rest
   · cases rest
   · rename_i out evaluated
-    refine ⟨vs, ws, es, out, reads, evaluated, writeWindows_count rest, ?_⟩
+    refine ⟨vs, ws, es, out, reads, evaluated, ?_, rest, ?_⟩
+    · unfold windowEdits at rest
+      exact writeWindows_count rest
+    unfold windowEdits at rest
     refine RowEnds.exec (writeWindows_ends (ctl := WindowExit tc a tys row out next) _ _ _ _ _ _ ?_) rest
     intro _
     unfold WindowExit
@@ -562,7 +566,8 @@ private theorem window_ends (tc : TypeCells Ty) (row : WindowRow) (tys : List Ty
   refine operands_ends _ _ fun vs ws => ?_
   split
   · row_ends
-  · refine writeWindows_ends _ _ _ _ _ _ fun _ => ?_
+  · unfold windowEdits
+    refine writeWindows_ends _ _ _ _ _ _ fun _ => ?_
     split
     next clear =>
       split

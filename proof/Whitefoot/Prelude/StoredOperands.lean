@@ -220,9 +220,19 @@ theorem linked_window_stored {c : Prelude.LinkedSites} {inputs : Inputs}
       storeGives I.chapterSetting sel.fn.name a.entry (entryFrame I.chapterSetting sig a).roots =
         some (out.windows, out.result) ∧
       out.windows.length = (windowPlaces (σ := I.chapterSetting) (entryFrame I.chapterSetting sig a).roots).length ∧
+      (∃ (ws : List (Place × Owned)) u es reads,
+        Prelude.ArgumentSteps (Prelude.executionCells I.inv inputs) act reach s sel.fn.boundary.params
+          ((entryFrame I.chapterSetting sig a).roots.map (·.held)) es u ∧
+        Prelude.OperandReads reach u ((entryFrame I.chapterSetting sig a).roots.map (·.held))
+          (os.map Prod.snd) ws reads ∧
+        windowPlaces (σ := I.chapterSetting) (entryFrame I.chapterSetting sig a).roots =
+          ws.map Prod.fst ∧
+        execRow reach (Prelude.windowEdits (Prelude.executionCells I.inv inputs) row
+          (sel.fn.boundary.params.map (·.type)) act (os.map Prod.snd) ws out (Prelude.resumePt i))
+          u (([] ++ es) ++ reads) = .ok t events ctl) ∧
       Prelude.WindowExit (Prelude.executionCells I.inv inputs) act
         (sel.fn.boundary.params.map (·.type)) row out (Prelude.resumePt i) ctl := by
-  obtain ⟨admits, hs, es, u, vs, ws, reads, out, steps, got, evaluated, count, exit⟩ :=
+  obtain ⟨admits, hs, es, u, vs, ws, reads, out, steps, got, evaluated, count, edits, exit⟩ :=
     Prelude.LinkedSites.window_entry linked index chosen lookup kept ran
   subst sig
   obtain ⟨initial, stable⟩ := argument_reads steps apart
@@ -249,12 +259,15 @@ theorem linked_window_stored {c : Prelude.LinkedSites} {inputs : Inputs}
   have elements := selectable_of_eval (I := I) (List.mem_of_find?_eq_some lookup) admits evaluated legal
   have stored := stored_eval lookup fits types admits elements
   rw [values, evaluated] at stored
-  refine ⟨os, out, read, ?_, ?_, ?_, exit⟩
+  refine ⟨os, out, read, ?_, ?_, ?_, ?_, exit⟩
   · exact values.symm ▸ evaluated
   · unfold storeGives
     rw [read, Option.bind_some]
     exact stored
   · rw [places, List.length_map, count]
+  · refine ⟨ws, u, es, reads, ?_⟩
+    rw [values, args]
+    exact ⟨steps, got, places, edits⟩
 
 /-- The consuming entry leaves no retained window. Its release runs
 between the two rows. The return implication applies to any store after

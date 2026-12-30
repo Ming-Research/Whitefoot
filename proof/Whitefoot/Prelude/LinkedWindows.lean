@@ -84,7 +84,11 @@ theorem LinkedSites.window_entry {c : LinkedSites} {inv : Inventory} {inputs : I
       ArgumentSteps (executionCells inv inputs) a reach s sel.fn.boundary.params hs es u ∧
       OperandReads reach u hs vs ws reads ∧
       row.eval Layouts.machine (sel.fn.boundary.params.map (·.type)) vs = some out ∧
-      out.windows.length = ws.length ∧ WindowExit (executionCells inv inputs) a
+      out.windows.length = ws.length ∧
+      execRow reach (windowEdits (executionCells inv inputs) row
+        (sel.fn.boundary.params.map (·.type)) a vs ws out (resumePt i)) u (([] ++ es) ++ reads) =
+          .ok t events ctl ∧
+      WindowExit (executionCells inv inputs) a
         (sel.fn.boundary.params.map (·.type)) row out (resumePt i) ctl := by
   obtain ⟨orig, built, hd⟩ := linkDefinitions_selected linked index chosen
   have one : sel.fn.boundary.results.length = 1 := by
@@ -99,8 +103,8 @@ theorem LinkedSites.window_entry {c : LinkedSites} {inv : Inventory} {inputs : I
     rfl
   rw [dispatch, first] at ran
   obtain ⟨hs, es, u, args, body⟩ := takeArgs_ran ran
-  obtain ⟨vs, ws, reads, out, got, evaluated, count, exit⟩ := window_evaluated body
-  exact ⟨admits, hs, es, u, vs, ws, reads, out, args, got, evaluated, count, exit⟩
+  obtain ⟨vs, ws, reads, out, got, evaluated, count, edits, exit⟩ := window_evaluated body
+  exact ⟨admits, hs, es, u, vs, ws, reads, out, args, got, evaluated, count, edits, exit⟩
 
 /-- Keep the logical order, including on a ring with a nonzero head. -/
 theorem clear_result {tys : List Ty} {vs : List Owned} {out : WinResult}
