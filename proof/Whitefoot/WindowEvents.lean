@@ -82,6 +82,9 @@ structure WindowBoundary where
   direct : Bool
   operands : List Place
   changes : List WindowExtent
+  /-- A member is inside an ordinary call. Its starter waits for the same
+  return as the member, including through a temporary slot consumption. -/
+  waitingStarter : Option ActId := none
   deriving DecidableEq, Repr
 
 def WindowBoundary.endsAt (b : WindowBoundary) (p : Place) : Bool :=

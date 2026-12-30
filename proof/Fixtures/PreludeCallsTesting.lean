@@ -439,6 +439,71 @@ private def memberTake (overlap : Bool) : Option (Owned × List (AccessKind × P
   memberTake overlap == some (byte 2, [(.read, copy.below [Layout.len]), (.read, copy.below [Layout.cap]),
     (.read, copy.below [Layout.head]), (.consume, copy.below (Layout.slotPath 1)), (.write, copy.below [Layout.len])])
 
+/-- Empty clear has no slot consumption. Only the boundary can end the
+starter's empty range, and a private copy has a different physical root. -/
+private def starterClear (overlap copied : Bool) : Option (Bool × Bool) := do
+  let w := here "w"
+  let v := here "v"
+  let empty := window 2 0 []
+  let env : Env := { overlap := fun _ _ => overlap }
+  let c ← LinkedCode.ofInstances (Inventory.of []) {} 0
+      [{ id := "clear", name := "clear", types := [slotsTy 2, u8] }] fun ds i act =>
+    match ds, i with
+    | _, 0 => .write w (.owned empty) <| .write v (.owned empty) <|
+        .write (here "old") (.range w.run []) <| .write (here "other") (.range v.run []) <|
+        .finish (.overlap [(.source 1, [])]
+          (if copied then [{ cell := w, family := .mark empty }] else []) (.source 3))
+    | [d], 1 =>
+      let row := d.invoke [borrow "w"] (Place.binding act "result") (.source 2)
+      if copied then .write w (.owned empty) row else row
+    | _, _ => .finish (.ret [.unit])
+  let launched ← stepBy c env (Machine.start c) []
+  let strand : StrandId := if overlap then [0] else []
+  let entered ← stepBy c env launched strand
+  guard (refValid entered.trace (here "old").root)
+  let cleared ← stepBy c env entered strand
+  let [b] := boundaries cleared.trace | none
+  let target := if copied && overlap then copyPlace ([0], 0) 0 else w
+  guard (b.direct && b.operation == some .clear && b.operands == [target] &&
+    cleared.store.get? target == own empty && cleared.store.get? w == own empty)
+  return (refValid cleared.trace (here "old").root, refValid cleared.trace (here "other").root)
+
+#guard starterClear false false == some (false, true)
+#guard starterClear true false == some (false, true)
+#guard starterClear true true == some (true, true)
+
+/-- A helper takes the only slot. The starter waits through consumption
+and sees the final length when the helper returns to the member. -/
+private def starterTake (overlap : Bool) : Option (Bool × Bool) := do
+  let w := here "w"
+  let env : Env := { overlap := fun _ _ => overlap }
+  let c ← LinkedCode.ofInstances (Inventory.of []) {} 0
+      [{ id := "take", name := "take_back", types := [slotsTy 2, u8] }] fun ds i act =>
+    let dest := Place.binding act "result"
+    match ds, i with
+    | _, 0 => .write w (.owned (window 2 0 [byte 9])) <|
+        .write (here "old") (.ref (slotAt "w" 0)) <|
+        .finish (.overlap [(.source 1, [])] [] (.source 5))
+    | _, 1 => .finish (.call (.source 2) [] [dest] (.source 4))
+    | [d], 2 => d.invoke [borrow "w"] dest (.source 3)
+    | _, 3 => returned dest
+    | _, _ => .finish (.ret [.unit])
+  let launched ← stepBy c env (Machine.start c) []
+  let strand : StrandId := if overlap then [0] else []
+  let helper ← stepBy c env launched strand
+  let entered ← stepBy c env helper strand
+  let cut ← stepBy c env entered strand
+  let back ← stepBy c env cut strand
+  let [take, delivered] := boundaries back.trace | none
+  guard (take.operation == some .takeBack && take.waitingStarter == some ([], 0) &&
+    delivered.operation.isNone && delivered.caller == ([0], 0) &&
+    back.store.get? w == own (window 2 0 []) &&
+    back.store.get? (Place.binding ([0], 0) "result") == own (byte 9))
+  return (refValid cut.trace (here "old").root, refValid back.trace (here "old").root)
+
+#guard starterTake false == some (true, false)
+#guard starterTake true == some (true, false)
+
 /-- A starter already owes the outer caller a change to "prior". Inside
 the member a helper takes from "w". In order both changes occupy the same
 strand until the helper returns. With overlap the member has its own list. -/

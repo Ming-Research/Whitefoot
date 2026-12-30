@@ -921,6 +921,19 @@ def Control.returnsWindow : Control P → Bool
   | .ret _ => true
   | _ => false
 
+/-- Member origins extend the launching origin by one component. That
+origin is suspended, so its highest live activation is the one at the
+launch. A separately started context running on its own strand is not
+a member. Use the physical operand places in the boundary unchanged:
+a redirected copy cannot match a reference into the original storage. -/
+def Store.windowStarter (s : Store) (strand : StrandId) (member : Bool)
+    (origin : StrandId) : Option ActId :=
+  if member || strand != origin then
+    let parent := origin.dropLast
+    let top := s.acts.foldr (fun a n => if a.1 == parent then max a.2 n else n) 0
+    some (parent, top)
+  else none
+
 /-- A tail transfer preserves the receiving activation. Even when the
 last row is supplied it must deliver earlier changes owed to that caller.
 Scope exit records the operation while its continuation still runs. -/
@@ -928,8 +941,13 @@ def windowBoundary [Code C P] (c : C) (before after : Store) (st : Strand P)
     (f : Frame P) (callers : List (Frame P)) (ctl : Control P) : Option WindowBoundary :=
   match ctl with
   | .ret .. | .scopeExit .. => do
-    let g :: _ := callers | none
+    let g :: rest := callers | none
     guard (f.origin == g.origin)
+    let starter := before.windowStarter st.id st.member g.origin
+    let nested := rest.head?.any fun h => h.origin == g.origin
+    let holders := before.windowHolders g.act ++
+      (if nested then [] else starter.toList.flatMap before.windowHolders)
+    let waiting := if nested then starter else none
     let prior := if ctl.returnsWindow then st.windows.lookup g.act else none
     match windowApplication c before st f g with
     | some (op, operands, direct) =>
@@ -937,10 +955,10 @@ def windowBoundary [Code C P] (c : C) (before after : Store) (st : Strand P)
       let final := match prior with
         | none => changes
         | some old => mergeExtents old changes
-      return ⟨g.act, before.windowHolders g.act, some op, direct, operands, final⟩
+      return ⟨g.act, holders, some op, direct, operands, final, waiting⟩
     | none =>
       let changes ← prior
-      return ⟨g.act, before.windowHolders g.act, none, false, [], changes⟩
+      return ⟨g.act, holders, none, false, [], changes, waiting⟩
   | _ => none
 
 structure WindowStamp where
@@ -949,7 +967,10 @@ structure WindowStamp where
 
 def windowStamp (before : Store) (callers : List (Frame P)) (b : Option WindowBoundary) : WindowStamp :=
   let waiting := callers.tail.takeWhile fun f => callers.head?.any fun g => g.origin == f.origin
-  ⟨b, if b.isSome then waiting.flatMap fun f => before.windowHolders f.act else []⟩
+  ⟨b, if b.isSome then
+    (waiting.flatMap fun f => before.windowHolders f.act) ++
+      (b.bind (·.waitingStarter)).toList.flatMap before.windowHolders
+    else []⟩
 
 /-- Mark only the actual slot consumptions of an application. Preserve all
 physical access fields, including the independent in-place update mark. -/

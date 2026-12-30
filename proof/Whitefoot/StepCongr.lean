@@ -70,6 +70,26 @@ theorem StoreLike.windowHolders (h : StoreLike s t) (act : ActId) :
   refine unique ?_ (sorted _) (sorted _)
   exact (List.mergeSort_perm _ _).trans ((h.roots.filterMap _).trans (List.mergeSort_perm _ _).symm)
 
+private theorem top_le (origin : StrandId) (as : List ActId) (k : Nat) :
+    as.foldr (fun a n => if a.1 == origin then max a.2 n else n) 0 ≤ k ↔
+      ∀ a ∈ as, a.1 = origin → a.2 ≤ k := by
+  induction as with
+  | nil => simp
+  | cons a as ih =>
+    by_cases same : a.1 = origin
+    · simp [same, Nat.max_le, ih]
+    · simp [same, ih]
+
+theorem StoreLike.windowStarter (h : StoreLike s t) (id : StrandId) (member : Bool) (o : StrandId) :
+    s.windowStarter id member o = t.windowStarter id member o := by
+  let top := fun (xs : List ActId) =>
+    xs.foldr (fun a n => if a.1 == o.dropLast then max a.2 n else n) 0
+  have le (k : Nat) : top s.acts ≤ k ↔ top t.acts ≤ k := by
+    simp only [top, top_le, h.acts]
+  have eq : top s.acts = top t.acts := Nat.le_antisymm ((le _).mpr (Nat.le_refl _)) ((le _).mp (Nat.le_refl _))
+  dsimp only [top] at eq
+  simp only [Store.windowStarter, eq]
+
 theorem StoreLike.windows [Code C P] (h : StoreLike s t) {u v : Store} (post : StoreLike u v)
     (code : C) (st : Strand P) (f : Frame P) (fs : List (Frame P)) (ctl : Control P) :
     windowBoundary code s u st f fs ctl = windowBoundary code t v st f fs ctl := by
@@ -82,11 +102,11 @@ theorem StoreLike.windows [Code C P] (h : StoreLike s t) {u v : Store} (post : S
   have changes : windowChange u st = windowChange v st := by
     funext p
     simp only [windowChange, extents]
-  cases fs <;> simp only [windowBoundary, windowApplication, operands, changes, h.windowHolders]
+  cases fs <;> simp only [windowBoundary, windowApplication, operands, changes, h.windowStarter, funext h.windowHolders]
 
 theorem StoreLike.stamp (h : StoreLike s t) (fs : List (Frame P)) (b : Option WindowBoundary) :
     windowStamp s fs b = windowStamp t fs b := by
-  simp only [windowStamp, h.windowHolders]
+  simp only [windowStamp, funext h.windowHolders]
 
 theorem StoreLike.holds (h : StoreLike s t) (p : Place) : s.holds p = t.holds p := by
   simp only [Store.holds, h.get]
