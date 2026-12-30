@@ -205,6 +205,29 @@ private theorem apart {g : Given} {src : SourceProgram} {i : Modules.Inst} {n : 
       contradiction
     · contradiction
 
+/-- Recover the original boundary and exclude source lookup at this application.
+The instance identifier can be the distinguished unit entry. -/
+theorem suppliedApplication {g : Given} {src : SourceProgram} {fn : String}
+    {a : Prelude.Application} {s : Prelude.Specialization}
+    (found : (outerOf (builtOf g src)).app? fn = some (a, s)) :
+    (builtOf g src).callable? fn = none ∧
+    (∃ i : Modules.Inst, a.id = "main" ∨ a.id = ReadRecords.instanceName i) ∧
+    ∃ z, Prelude.specializationOf a.name a.types a.consts (partsOf g src).inv = some z ∧
+      s.fn.boundary = z.fn.boundary := by
+  obtain ⟨⟨i, pre, name⟩, original⟩ := origin found
+  have eq : a.id = fn := by simpa using List.find?_some found
+  refine ⟨?_, ⟨i, ?_⟩, original⟩
+  · rw [← eq, name]
+    exact apart pre
+  · rw [name]
+    unfold Parts.name
+    split
+    · unfold ReadRecords.unitName
+      split
+      · exact .inl rfl
+      · exact .inr rfl
+    · exact .inr rfl
+
 private theorem distinct (b : Parts) (i : Modules.Inst) (op : WinOp) : b.name i ≠ op.spelling := by
   have other : ReadRecords.instanceName i ≠ op.spelling :=
     ReadRecords.instanceName_apart i (by cases op <;> decide +kernel)

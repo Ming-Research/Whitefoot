@@ -1,6 +1,7 @@
 import Whitefoot.DescribeProof.Returns.ConstructionRanges
 import Whitefoot.DescribeProof.Returns.PartialAgreement
 import Whitefoot.Prelude.Supplied
+import Whitefoot.ReadProgram.StateInputs
 import Whitefoot.ReadRecords.InstanceNamesProof
 
 /-! # The operation selected by a supplied application -/
@@ -25,32 +26,24 @@ theorem instance_outside {id : String} {i : Modules.Inst}
     have same : row.op.spelling = id := beq_iff_eq.mp (List.find?_some found)
     exact (distinct row.op same.symm).elim
 
-private def retainedRow (application : Application) (app : Specialization) : Option WindowRow :=
-  if (referenceOrdinals app).isEmpty then none else windowRows.find? (·.op.spelling == application.name)
-
-/-- The expression in ReadProgram.operationOf, with the reference
-ordinals read directly from the specialized boundary. -/
-def operationKey (tc : TypeCells Ty) (application : Application) (app : Specialization) : Option String :=
-  if (retainedRow application app).isSome then some application.name else
-    (app.fn.boundary.results.head?.bind (construction (P := Unit) tc application.name
-      application.types application.consts)).map fun _ => application.id
-
 /-- Invert the two branches of the reader's operationOf. The
 reference test is necessary even when the spelling is in the table. -/
 theorem operation_cases {tc : TypeCells Ty} {application : Application} {app : Specialization}
     {i : Modules.Inst} {op : String}
     (key : application.id = "main" ∨ application.id = ReadRecords.instanceName i)
-    (read : operationKey tc application app = some op) :
+    (read : ReadProgram.operationOf tc application app = some op) :
     (∃ row, windowRows.find? (·.op.spelling == op) = some row ∧
       referenceOrdinals app ≠ [] ∧ op = application.name) ∨
     (windowRows.find? (·.op.spelling == op) = none ∧ op = application.id ∧
       ∃ result run, app.fn.boundary.results.head? = some result ∧
         construction (P := Unit) tc application.name application.types application.consts result = some run) := by
-  unfold operationKey at read
+  unfold ReadProgram.operationOf at read
   split at read
   · rename_i window
     have spelling := (Option.some.inj read).symm
-    unfold retainedRow at window
+    unfold ReadProgram.windowRow? at window
+    change (if (referenceOrdinals app).isEmpty then none else
+      windowRows.find? (·.op.spelling == application.name)).isSome = true at window
     split at window
     · contradiction
     · rename_i refs
@@ -78,7 +71,7 @@ theorem supplied_operation {R : Reader} {src : SourceProgram} {env : Env} {start
     (key : application.id = "main" ∨ application.id = ReadRecords.instanceName i)
     (built : specializationOf application.name application.types application.consts inv ctx = some original)
     (boundary : app.fn.boundary = original.fn.boundary)
-    (read : operationKey tc application app = some op)
+    (read : ReadProgram.operationOf tc application app = some op)
     (refs : (R.setting src).rowRefs info.callee = referenceOrdinals app)
     (declared : ({ app with fn := { app.fn with name := application.name } } : Specialization).declared
       (R.setting src) toTy = some d)
