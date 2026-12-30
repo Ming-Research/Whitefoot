@@ -2350,6 +2350,7 @@ import Whitefoot.DescribeProof.FrameLevels
 import Whitefoot.DescribeProof.ReturnEntry
 import Whitefoot.DescribeProof.SuppliedClose
 import Whitefoot.DescribeProof.ReportInterval
+import Whitefoot.DescribeProof.WindowInterval
 import Whitefoot.DescribeProof.SuppliedEntry
 import Whitefoot.DescribeProof.OrdinaryFrames
 import Whitefoot.DescribeProof.OrdinarySupply
