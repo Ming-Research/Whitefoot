@@ -181,6 +181,25 @@ theorem guardReads : Guard [] store why test [(x, .owned (u8 7)), (x, .owned (u8
 theorem guardFailure : evalTest [] test store [] = .error why :=
   (guardReads.replay (u := store) (fun p _ _ => (StorePut.Agrees.refl store p).1)).failure []
 
+def testRow : Row Bool :=
+  .read x fun _ => .read x fun _ => .outside why
+
+theorem guardPrefix :
+    RowPrefix {} testRow store (.outside why) store [event x, event x] :=
+  Guard.toRow (row := testRow) sameFailure.2.2 guardReads
+
+theorem guardWrong : ¬ Guard [] store why (rowTest testRow)
+    [(x, .owned (u8 7)), (y, .owned (u8 7))] := by
+  intro path
+  change Guard [] store why test _ at path
+  cases path with
+  | read _ _ _ tail =>
+    cases tail
+
+#guard match rowTest (.write x (.owned (u8 7)) (.outside why)) with
+  | .outside reason => stuckOwner reason != some .operations
+  | _ => false
+
 theorem guardMissing : ¬ Guard [] store why test [(x, .owned (u8 7))] := by
   intro path
   cases path with
