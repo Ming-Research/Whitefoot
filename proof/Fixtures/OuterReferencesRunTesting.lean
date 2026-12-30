@@ -2,7 +2,7 @@ import Fixtures.MemberProbe
 import Fixtures.OuterReferencesTesting
 import Whitefoot.SiteLaunches
 import Whitefoot.ReferenceListing
-import Whitefoot.ReferenceHistory
+import Whitefoot.ReferenceProgress
 import Whitefoot.ConcurrencyProof.JoinsOwed
 
 /-! # Accesses through outer references, on the machine
@@ -265,6 +265,21 @@ theorem reboundFiveChecks : ReferenceChecks (rebound 5).code :=
 
 theorem indexedChecks : ReferenceChecks indexed.code :=
   ⟨indexedOutputs, indexedCopies, indexedTransfers, indexedEntries⟩
+
+set_option maxRecDepth 16384 in
+theorem reboundFourDirect : (rebound 4).code.noAccumulations = true := by decide +kernel
+
+#print axioms reboundFourDirect
+
+set_option maxRecDepth 16384 in
+theorem reboundFiveDirect : (rebound 5).code.noAccumulations = true := by decide +kernel
+
+#print axioms reboundFiveDirect
+
+set_option maxRecDepth 16384 in
+theorem indexedDirect : indexed.code.noAccumulations = true := by decide +kernel
+
+#print axioms indexedDirect
 
 set_option maxRecDepth 16384 in
 theorem reboundFourRows : (rebound 4).code.hasRunRows = true := by decide +kernel
