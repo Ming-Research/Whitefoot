@@ -851,6 +851,34 @@ theorem linkDefinitions_same_instance {inv : Inventory} {left right : Inputs} {a
   show { orig.fn with name := app.id } = { orig'.fn with name := app.id }
   rw [(supply_stays built).same, (supply_stays built').same]
 
+/-- A resolved call at this token enters the first row of the selected
+application. Retain the original declaration for object and operation
+classification, even if several instances have the same boundary. -/
+theorem sourceTarget_entry {inv : Inventory} {inputs : Inputs} {apps : List Application}
+    {defs : List (Definition SourcePt)} (linked : sourceDefinitions inv inputs apps = some defs)
+    {prm : RowParams} {calls : List ((String × Nat) × CallName)}
+    {caller : String} {token i : Nat} (site : calls.lookup (caller, token) = some (.supplied i))
+    {t : CallTarget} (resolved : (linkedParams prm (executionCells inv inputs) apps
+      (defs.map (·.fn)) calls).target caller token = some t) :
+    ∃ app selected orig, apps[i]? = some app ∧
+      specializationOf app.name app.types app.consts inv = some selected ∧
+      supply (executionCells inv inputs) inputs selected.fn app.types selected.consts
+        (suppliedPt i) (resumePt i) = some orig ∧
+      t = suppliedTarget (executionCells inv inputs) app i { selected.fn with name := app.id } ∧
+      t.kind = .supplied (suppliedPt i) ∧
+      suppliedRow? defs (suppliedPt i) = some (t.name, orig.first) := by
+  simp only [linkedParams, site] at resolved
+  obtain ⟨app, fn, index, named, _, rfl⟩ := targetAtIndex_origin resolved
+  rw [List.getElem?_map] at named
+  obtain ⟨d, hd, rfl⟩ := Option.map_eq_some_iff.mp named
+  obtain ⟨app', selected, orig, index', chosen, built, rfl⟩ := linkDefinitions_at linked hd
+  cases Option.some.inj (index.symm.trans index')
+  refine ⟨app, selected, orig, index, chosen, built, ?_, rfl, ?_⟩
+  · change suppliedTarget _ _ _ { orig.fn with name := app.id } = _
+    rw [(supply_stays built).same]
+  · rw [suppliedRow?_entry, hd]
+    rfl
+
 /-- From the address used by the source machine, recover the selected
 declaration, the unrenamed definition and the exact phase of that row. -/
 theorem sourceDefinition_at {inv : Inventory} {inputs : Inputs} {apps : List Application}
