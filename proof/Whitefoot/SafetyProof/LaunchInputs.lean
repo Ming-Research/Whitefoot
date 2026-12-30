@@ -92,6 +92,21 @@ inductive Copies (code : Started SiteCode) (env : Env) (ms : Nat → Machine Sou
       (fresh : (ms j).trace.size ≤ d)
       (current : lastBind (ms n).trace (.binding (y,0) x) = some (d,ts,v.support)) :
       Copies code env ms root x v ts i bound n (.binding (y,0) x)
+  | ordered {n j st g es cs q fs prior rest d fromN fromRoot index entry args act}
+      (running : Launch.Running code env (ms j) st g fs (ms j).store [] (.overlap es cs q))
+      (choice : env.overlap g.origin ((ms j).counts g.origin).sites = false)
+      (step : stepBy code env (ms j) st.id = some (ms (j+1)))
+      (earlier : j < n)
+      (member : es[index]? = some (entry, args ++ g.point.refs))
+      (frame : act = (g.origin ++ [((ms j).counts g.origin).started + index], 0))
+      (saved : g.point.refs = prior ++ (x,v)::rest) (last : x ∉ rest.map Prod.fst)
+      (read : ReadAt code env ms j st g x v fromN fromRoot)
+      (source : Copies code env ms root x v ts i bound fromN fromRoot)
+      (installed : (ms (j+1)).store.root? (.binding act x) = some v)
+      (born : lastBind (ms (j+1)).trace (.binding act x) = some (d,ts,v.support))
+      (fresh : (ms j).trace.size ≤ d)
+      (current : lastBind (ms n).trace (.binding act x) = some (d,ts,v.support)) :
+      Copies code env ms root x v ts i bound n (.binding act x)
 
 variable {R : Reader} {w : Witness R} {src : SourceProgram}
 
@@ -145,6 +160,8 @@ theorem Copies.useAtCut {n bound i : Nat} {root physical : Root} {x : String}
     {access : Access}
     {store : Store} {events : List RowEvent}
     (copies : Copies code env ms root x v ts i bound n physical)
+    (running : RunningFrame code env (ms n) strand st frame)
+    (quiet : NoRebind physical (events.map RowEvent.toEvKind))
     (targets : v.targets = some ts)
     (cut : RowPrefix st.reach (Code.rowAt code frame.point frame.act) (ms n).store (.read place next) store events)
     (atPlace : access = { kind := .read, place := place.redirectBy st.reach.redirect })
@@ -157,20 +174,30 @@ theorem Copies.useAtCut {n bound i : Nat} {root physical : Root} {x : String}
     (∃ first state, BindingSource w src code env ms bound root v ts i first state) ∧
     (∀ candidate index, useAt ((ms n).emit strand (events.map RowEvent.toEvKind)).trace
       root i v candidate index = true ↔ candidate = root ∧ index = i) ∧
-    (∃ d, lastBind (ms n).trace physical = some (d, ts, v.support)) ∧
+    (∃ d, lastBind ((ms n).emit strand (events.map RowEvent.toEvKind)).trace physical =
+      some (d, ts, v.support)) ∧
+    (ms n).strand? strand = some st ∧
     RowPrefix st.reach (Code.rowAt code frame.point frame.act) (ms n).store
       (next v) store (events ++ [.access access none]) := by
   obtain ⟨sel, source⟩ := path.selection ok mem
   have get : store.get? access.place = some v := by
     rw [binding]
     exact lookup
-  refine ⟨source, ?_, ?_, cut.step (.read atPlace allowed get)⟩
+  refine ⟨source, ?_, ?_, running.2.2.1, cut.step (.read atPlace allowed get)⟩
   · intro candidate index
     rw [useAt_iff targets]
     exact ⟨fun test => ⟨test.1, test.2.1⟩, fun test => ⟨test.1, test.2, sel⟩⟩
-  · cases copies with
+  · have keep : lastBind ((ms n).emit strand (events.map RowEvent.toEvKind)).trace physical =
+        lastBind (ms n).trace physical := by
+      unfold Machine.emit
+      split
+      · exact noRebind_last _ _ _ _ _ quiet
+      · rfl
+    rw [keep]
+    cases copies with
     | original record => exact ⟨_, record⟩
     | copy _ _ _ _ _ _ _ _ current => exact ⟨_, current⟩
+    | ordered _ _ _ _ _ _ _ _ _ _ _ _ _ current => exact ⟨_, current⟩
 
 #print axioms Copies.useAtCut
 #print axioms ReadAt.lookup
