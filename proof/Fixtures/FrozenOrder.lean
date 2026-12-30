@@ -376,16 +376,17 @@ private theorem firstFrame {p : Place} {m : Machine SourcePt}
   rw [List.mem_singleton.mp (List.mem_of_find?_eq_some look)] at frames
   exact congrArg Frame.point (List.cons.inj frames).1.symm
 
-/-- A source entry which does not immediately invoke the host leaves
-the later outcome stream unconstrained when exhausted at entry. -/
-theorem stoppedBase (base : R.TrustedBase permits src env start)
+private theorem stoppedWith (base : R.TrustedBase permits src env start)
+    (other : Env) (inputs : other.inputs.inputValue = env.inputs.inputValue)
+    (choice : other.overlap = env.overlap)
+    (status : ∀ k h, other.inputs.termination = some (k, h) → ∃ v, h = .owned v)
     (source : (R.layout src).supplied (Code.entry (R.code src)) = none)
     (first : ∀ (r : StrandReach) a store out es fn args waits dest writes next,
       execRow r (Code.rowAt (R.code src) (Code.entry (R.code src)) a) store [] ≠
         .ok out es (.host fn args waits dest writes next)) (p : Place) :
-    R.TrustedBase permits src (stopped env p) start := by
+    R.TrustedBase permits src (stopped other p) start := by
   refine ⟨base.entry, ?_, base.supplied, ?_, ?_⟩
-  · refine ⟨?_, ?_, ?_, base.host.status⟩
+  · refine ⟨?_, ?_, ?_, status⟩
     · intro m path
       rw [onlyStart path]
       exact base.host.histories _ (.refl _)
@@ -396,15 +397,29 @@ theorem stoppedBase (base : R.TrustedBase permits src env start)
       have path : Reaches (R.code src) env (R.startOf src start) m := by
         rw [onlyStart run.1]
         exact .refl _
-      exact base.host.inputs m s x f store es dest next ty ⟨path, run.2⟩ row declared
+      have before := base.host.inputs m s x f store es dest next ty ⟨path, run.2⟩ row declared
+      change (∃ w, other.inputs.inputValue f.origin (m.counts f.origin).inputs = .owned w) ∧
+        typedHeld (R.setting src) (other.inputs.inputValue f.origin (m.counts f.origin).inputs) ty = true
+      rw [inputs]
+      exact before
   · intro m₀ m s₀ s x₀ x f₀ f fn sig ty written run _ supplied
     rw [firstFrame run, source] at supplied
     cases supplied
-  · intro m x f members cells next path site choice
+  · intro m x f members cells next path site picked
     have old : Reaches (R.code src) env (R.startOf src start) m := by
       rw [onlyStart path]
       exact .refl _
-    exact base.choice m x f members cells next old site choice
+    exact base.choice m x f members cells next old site (by rw [← choice]; exact picked)
+
+/-- A source entry which does not immediately invoke the host leaves
+the later outcome stream unconstrained when exhausted at entry. -/
+theorem stoppedBase (base : R.TrustedBase permits src env start)
+    (source : (R.layout src).supplied (Code.entry (R.code src)) = none)
+    (first : ∀ (r : StrandReach) a store out es fn args waits dest writes next,
+      execRow r (Code.rowAt (R.code src) (Code.entry (R.code src)) a) store [] ≠
+        .ok out es (.host fn args waits dest writes next)) (p : Place) :
+    R.TrustedBase permits src (stopped env p) start :=
+  stoppedWith base env rfl rfl base.host.status source first p
 
 /-- The remaining execution obligation for an accepted example is a
 successful immediate call with a race-free predecessor. No later
@@ -556,12 +571,13 @@ open Kernel
 /-- The production alone suffices, even with no resumption or
 subsequent reads. Retain the termination restriction on host turns. -/
 theorem waitingDelivery {C P : Type} [Code C P] {c : C} {env : Env}
-    {m : Machine P} {x : Strand P} {k : Nat} {dest : Place} {next : P}
+    {m : Machine P} {x : Strand P} {k : Nat} {dest : Place} {next : P} {writes : List Place}
     (path : Reaches c env.unordered (Machine.start c) m) (free : ¬ Race m.trace)
     (running : m.ended = none) (lookup : m.strand? x.id = some x)
-    (active : x.completed = false) (mode : x.mode = .host k dest [] next none)
+    (active : x.completed = false) (mode : x.mode = .host k dest writes next none)
+    (empty : (writes.map x.reached).zip (env.unordered.inputs.hostWrites x.origin k) = [])
     (turn : terminatesBy env.unordered m.hostDone = false)
-    (bad : env.unordered.inputs.hostValues x.origin k [] = false) :
+    (bad : env.unordered.inputs.hostValues x.origin k writes = false) :
     ¬ RowsNameTheirPlaces c env.unordered := by
   have host : m.hostMay env.unordered = true := by
     simp [Machine.hostMay, running, exhausted_unordered]
@@ -572,12 +588,12 @@ theorem waitingDelivery {C P : Type} [Code C P] {c : C} {env : Env}
     rw [stepAt, if_pos host]
     unfold produceStep
     rw [lookup]
-    simp only [mode, active, allowed, Bool.not_false, Bool.true_and, ↓reduceIte]
+    simp only [mode, active, allowed, Bool.not_false, Bool.true_and, ↓reduceIte, empty]
     rfl
   obtain ⟨n, step⟩ := Option.isSome_iff_exists.mp enabled
   intro places
   have rows := places m n (.host x.id) path free step
-  have ok := (CopiesUnnamed.deliveries_of_local rows).waiting m n x k dest [] next
+  have ok := (CopiesUnnamed.deliveries_of_local rows).waiting m n x k dest writes next
     path step (.refl _) lookup mode
   exact Bool.noConfusion (bad.symm.trans ok)
 
@@ -598,7 +614,45 @@ theorem openedWaiting : ¬ RowsNameTheirPlaces (P := Pt) waits closed.unordered 
   have path : Reaches waits closed.unordered (Machine.start waits) suspended :=
     .step _ _ _ _ first (.step _ _ _ _ second (.refl _))
   have free : ¬ Race suspended.trace := by unfold Race; decide +kernel
-  exact waitingDelivery (x := caller) (k := 0) (dest := v g.act "r") (next := (0, 2))
-    path free rfl rfl rfl rfl rfl rfl
+  exact waitingDelivery (x := caller) (k := 0) (dest := v g.act "r") (next := (0, 2)) (writes := [])
+    path free rfl rfl rfl rfl rfl rfl rfl
+
+end Probe.OpenDelivery
+
+namespace Probe.OpenDelivery
+
+open Kernel
+
+def waitingEnv (env : Env) (p : Place) : Env :=
+  stopped { env with inputs := { env.inputs with
+    hostWrites := fun _ _ => [], termination := none } } p
+
+/-- The same selected program and entry suffice. It remains to exhibit
+the reachable waiting caller in the open environment. The closed
+environment is checked against the original trusted-base definition. -/
+theorem waitingBase {R : Reader} {src : SourceProgram} {start : EntryStart}
+    {env : Env} {permits : HostPermits} {p : Place}
+    (base : R.TrustedBase permits src env start)
+    (source : (R.layout src).supplied (Code.entry (R.code src)) = none)
+    (first : ∀ (r : StrandReach) a store out es fn args waits dest writes next,
+      execRow r (Code.rowAt (R.code src) (Code.entry (R.code src)) a) store [] ≠
+        .ok out es (.host fn args waits dest writes next))
+    {m : Machine SourcePt} {x : Strand SourcePt} {k : Nat} {dest : Place}
+    {writes : List Place} {next : SourcePt}
+    (path : Reaches (R.started src start base.entry.2.formed) (waitingEnv env p).unordered
+      (R.startOf src start) m)
+    (free : ¬ Race m.trace) (running : m.ended = none) (lookup : m.strand? x.id = some x)
+    (active : x.completed = false) (mode : x.mode = .host k dest writes next none) :
+    R.TrustedBase permits src (waitingEnv env p) start ∧
+      ¬ RowsNameTheirPlaces (P := SourcePt) (R.started src start base.entry.2.formed)
+        (waitingEnv env p).unordered := by
+  constructor
+  · exact stoppedWith base { env with inputs := { env.inputs with
+      hostWrites := fun _ _ => [], termination := none } } rfl rfl
+      (fun _ _ h => by cases h) source first p
+  · refine waitingDelivery (c := R.started src start base.entry.2.formed)
+      (env := waitingEnv env p) path free running lookup active mode ?_ rfl rfl
+    change (writes.map x.reached).zip ([] : List Held) = []
+    simp
 
 end Probe.OpenDelivery
