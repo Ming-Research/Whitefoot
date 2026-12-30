@@ -275,6 +275,13 @@ def BackExit.recordOk {σ : StateSetting} (d : BackExit) (st : State σ)
     writes.all (fun q => st.canon q.1 == st.canon r && (q.2 == len || q.2 == slot)) &&
     d.argumentsOk st info ty
 
+/-- Both ends of the occurrence belong to this very table call. -/
+def BackExit.linkedNodes {σ : StateSetting} (d : BackExit) (s : State σ) (call : TableCall) : Bool :=
+  match s.node? d.postVersion, s.node? d.result with
+  | some ⟨_, .ver (.stored _ stored 0 location), _⟩, some ⟨_, .val (.handed returned), _⟩ =>
+    decide (stored = call ∧ location = d.target ∧ returned = call)
+  | _, _ => false
+
 /-- Match a written, unrouted return in the state of its mapped reads.
 Both row nodes must refer to this call. The overlay underneath the
 stored node is deliberately distinct from the version before the call. -/
@@ -291,10 +298,8 @@ def BackExit.atReturn {σ : StateSetting} (st s : State σ) (info : CallInfo σ)
   let d : BackExit := ⟨target, post, before, after, info.result, placed⟩
   guard (d.matchesLength p m written mapped && d.recordOk st info p)
   guard (st.rootVer target.src.root == some target.before)
-  let some ⟨_, .ver (.stored _ stored 0 location), _⟩ := s.node? post | none
-  guard (decide (stored = call ∧ location = target))
-  let some ⟨_, .val (.handed returned), _⟩ := s.node? info.result | none
-  guard (decide (returned = call) && s.isVer target.before && s.isVer post && d.names.all s.isVal)
+  guard (d.linkedNodes s call && s.isVer target.before && s.isVer post && d.names.all s.isVal)
+  guard ((s.tyOf info.result).any (σ.sameTy info.resultTy))
   return d
 
 -- spec CALL-6 79cae568936784f8

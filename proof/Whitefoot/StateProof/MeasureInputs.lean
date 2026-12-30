@@ -1,6 +1,7 @@
 import Whitefoot.StateProof.Bounds.Contents
 import Whitefoot.StateProof.CallWrites
 import Whitefoot.StateProof.Entry
+import Whitefoot.StateProof.JoinStages
 import Whitefoot.StateProof.Extend
 import Whitefoot.StateProof.ReadMap
 import Whitefoot.StateProof.ValuesFor
@@ -411,6 +412,48 @@ theorem back_arguments {st : State σ} {info : CallInfo σ} {d : BackExit}
         rcases Bool.or_eq_true.mp region with len | slot
         · exact .inl (beq_iff_eq.mp len)
         · exact .inr (beq_iff_eq.mp slot)
+
+private theorem back_op {call : TableCall} {target : TableTarget} {placed : Option String}
+    (h : BackExit.operandsOf call = some (target, placed)) :
+    call.op = if placed.isSome then "place_back" else "take_back" := by
+  unfold BackExit.operandsOf at h
+  generalize call.op = op at h ⊢
+  split at h <;> cases h <;> rfl
+
+/-- Invert the occurrence check before using the equation. Neither
+the source spelling alone nor the mapped relation alone suffices. -/
+theorem back_occurrence {st s : State σ} {info : CallInfo σ} {m : ReadMap}
+    {written mapped : Stated} {d : BackExit} (laws : StateLaws σ)
+    (found : BackExit.atReturn st s info m written mapped = some d) :
+    ∃ p, info.contract.params.head? = some p ∧ d.recordOk st info p = true ∧
+      σ.rowOp info.callee = some (if d.placed.isSome then "place_back" else "take_back") ∧
+      d.result = info.result ∧ s.isVal info.result = true ∧ s.tyOf info.result = some info.resultTy ∧
+      written = d.writtenLength p ∧ mapped = d.lengthClause ∧ m.length p = none ∧
+      m.entryDeref p = some d.entryName ∧ m.deref p = some d.exitName := by
+  unfold BackExit.atReturn at found
+  obtain ⟨op, row, found⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨p, first, found⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨⟨target, placed⟩, operands, found⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨before, entry, found⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨after, current, found⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨post, _, found⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨_, checked, found⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨_, nodes, found⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨_, type, found⟩ := Option.bind_eq_some_iff.mp found
+  have eq : (⟨target, post, before, after, info.result, placed⟩ : BackExit) = d := Option.some.inj found
+  subst d
+  obtain ⟨matching, record⟩ := Bool.and_eq_true_iff.mp (of_guard_some checked)
+  simp only [BackExit.matchesLength, Bool.and_eq_true, beq_iff_eq] at matching
+  obtain ⟨⟨⟨⟨⟨original, ordinary⟩, _⟩, _⟩, _⟩, image⟩ := matching
+  obtain ⟨t, ty, same⟩ := CallWrites.any_some (of_guard_some type)
+  have opEq : op = if placed.isSome then "place_back" else "take_back" := back_op operands
+  refine ⟨p, first, record, row.trans (congrArg some opEq), rfl, ?_,
+    ty.trans (congrArg some (laws.same_ty _ _ same).symm), JoinStages.stated_same_eq _ _ original,
+    JoinStages.stated_same_eq _ _ image, ordinary, entry, current⟩
+  have names := (Bool.and_eq_true_iff.mp (of_guard_some nodes)).2
+  exact List.all_eq_true.mp names info.result (by simp [BackExit.names])
 
 /-- Interpret a checked written equation with the witnesses from the
 return batch. The reference and the placed operand are read at the
