@@ -28,7 +28,7 @@ def noMove : PartMove := { ended := [], held := [], stmt := .node "" [] }
 
 /-- What a row reads the names of a statement by. -/
 def scopeReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (pos : SPos) : ActReads σ :=
-  { names := scopeAt f pos, referent := referentAt f pos, place := referentPlaceAt f pos, litTy := sp.litTy,
+  { names := scopeAt f pos, referent := referentAt f pos, place := selectedReferent (prm.storage src) f pos, litTy := sp.litTy,
     exprTy := sp.exprTy f pos, measure := measured? prm src, key := prm.key src, storage := prm.storage src,
     fixed := knownReference f }
 

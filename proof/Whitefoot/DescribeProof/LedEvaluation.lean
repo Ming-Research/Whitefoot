@@ -61,11 +61,12 @@ theorem evaluation_row {src : Source} {prm : RowParams} {sp : SourceStateParams 
     {tree : Tree} {n : Nat} {pos : SPos} {w : Tree → Tree} {pt : SourcePt}
     (mem : (tree, rd, n, pos, w) ∈ rowReads prm sp src f pt) : EvaluationSources f rd := by
   refine ⟨direct_row reads hf mem, ?_⟩
-  have plain : ∀ r rp, referentPlaceAt f pt.pos r = some rp → Wild rp.path ∧
+  have plain : ∀ r rp, selectedReferent (prm.storage src) f pt.pos r = some rp → Wild rp.path ∧
       ∀ y ∈ f.params, rp.root = referentName y → ∃ x, Points f x rp.root := by
     intro r rp hit
-    obtain ⟨wild, base⟩ := within_source reads hf _ (Nat.le_refl _) pt.pos r rp hit
-    exact ⟨wild, fun y _ => base y⟩
+    obtain ⟨old, hit, same, sub⟩ := selectedReferent_source hit
+    obtain ⟨wild, base⟩ := within_source reads hf _ (Nat.le_refl _) pt.pos r old hit
+    exact ⟨fun i h => wild i (sub h), fun y _ e => by rw [← same]; exact base y (same.trans e)⟩
   unfold rowReads at mem
   split at mem
   · cases mem
@@ -83,7 +84,7 @@ theorem evaluation_row {src : Source} {prm : RowParams} {sp : SourceStateParams 
     intro r rp hit
     let locals := boundIn s.stmt 0 (pt.pos ++ [0])
     change (if locals.any (·.2 == r) then some { root := referentName r } else
-      referentPlaceAt f pt.pos r) = some rp at hit
+      selectedReferent (prm.storage src) f pt.pos r) = some rp at hit
     split at hit
     · next inside =>
       cases hit

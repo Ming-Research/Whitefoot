@@ -40,7 +40,7 @@ structure ReadAt (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f
 /-- What the acts of a point read, as `symEdgesOf` gives it. -/
 def actReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (fn : SourceFn) (pt : SourcePt) :
     ActReads σ :=
-  { names := scopeAt fn pt.pos, referent := referentAt fn pt.pos, place := referentPlaceAt fn pt.pos,
+  { names := scopeAt fn pt.pos, referent := referentAt fn pt.pos, place := selectedReferent (prm.storage src) fn pt.pos,
     litTy := sp.litTy, exprTy := sp.exprTy fn pt.pos, measure := measured? prm src, key := prm.key src, storage := prm.storage src,
     fixed := knownReference fn }
 

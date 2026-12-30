@@ -450,9 +450,11 @@ theorem places_of_facts (given : OperandPremises env start received m prior s f 
     intro events x y c out walk taken _ value same row
     subst y
     obtain ⟨_,_,prem⟩ := given.premises
-    have formed := ((given.edge (K.edge_first edge)).formed prem.accepts prem.reads prem.laws).2
+    obtain ⟨well, formed⟩ := (given.edge (K.edge_first edge)).formed prem.accepts prem.reads prem.laws
     rw [actsFormed_append, Bool.and_eq_true] at formed
-    exact descriptor_evaluated prem.laws (descriptor_refers formed.2) typed (named x c out events walk row taken value) row
+    have atCut := StateProof.Extend.wellFormed_iff.2 (RootTypes.applyAll_wf prem.laws (StateProof.Extend.wellFormed_iff.1 well) formed.1)
+    exact descriptor_evaluated prem.laws (descriptor_refers formed.2) typed
+      (descriptor_named prem.laws atCut formed.2 (named x c out events walk row taken value)) row
   reads := fun _ le _ is mem origin => reads_found given facts measures atoms le is mem origin
 
 end Measures

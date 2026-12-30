@@ -514,7 +514,7 @@ theorem symEdges_inside (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
             obtain ⟨e0, mem, rfl⟩ := List.mem_map.1 he
             have inner := stmtEdges_inside (f := f) (pt := { pt with phase := 0 }) prm sp src m.stmt
               { names := m.names pt.pos ++ scopeAt f pt.pos, referent := referentAt f pt.pos,
-                place := referentPlaceAt f pt.pos, litTy := sp.litTy,
+                place := selectedReferent (prm.storage src) f pt.pos, litTy := sp.litTy,
                 exprTy := fun e => sp.exprTy f pt.pos (m.written e),
                 measure := measured? prm src, key := prm.key src, storage := prm.storage src,
                 fixed := knownReference f }

@@ -1,5 +1,9 @@
 import Whitefoot.ChapterSettingProof.OwnSteps
+import Whitefoot.DescribeProof.Expressions.DescriptorActs
+import Whitefoot.DescribeProof.Expressions.DescriptorCase
 import Whitefoot.DescribeProof.Expressions.DescriptorCuts
+import Whitefoot.DescribeProof.Expressions.DescriptorReplay
+import Whitefoot.DescribeProof.MeasureBound
 import Whitefoot.DescribeProof.WaysKept.WindowLayout
 import Whitefoot.DescribeProof.WaysKept.WindowEnds
 import Whitefoot.DescribeProof.WaysKept.ContainerTypes

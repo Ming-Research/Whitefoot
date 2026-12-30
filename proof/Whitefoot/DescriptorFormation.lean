@@ -1,3 +1,4 @@
+import Whitefoot.StateTypes
 import Whitefoot.CoverCheck
 import Whitefoot.StateProof.Basics
 import Whitefoot.TypeProof.Segments
@@ -89,6 +90,19 @@ theorem page {size : Nat} (small : n < 2^64) :
     (RunSelector.page size).extent i (.owned (.int 64 false n)) =
       if 0 < size ∧ i * size < n then some (i * size,min ((i+1)*size) n) else none := by
   by_cases ok : 0 < size ∧ i * size < n <;> simp [RunSelector.extent, word small, ok, guard]
+
+/-- A proved index bound rules out the missing-extent branch for a
+constructed table. This includes a last segment of length zero. -/
+theorem segment_present (ns : List Nat) (fill : Owned) (small : ns.sum < 2^64) (inside : i < ns.length) :
+    ((segmentsMake ns fill).at? [Layout.bounds]).bind
+      (fun v => RunSelector.segment.extent i (.owned v)) =
+        some ((ns.take i).sum, (ns.take i).sum + ns[i]) := by
+  rw [constructed ns fill i small, checked_make, extent_get ns i ns[i] (List.getElem?_eq_getElem inside)]
+
+theorem page_present {size : Nat} (small : n < 2^64) (positive : 0 < size) (inside : i * size < n) :
+    (RunSelector.page size).extent i (.owned (.int 64 false n)) =
+      some (i * size, min ((i+1)*size) n) := by
+  rw [page small, ite_eq_left ⟨positive,inside⟩]
 
 theorem read {d : DescriptorBorrow} {q : KeyedPlace} {idx : Held}
     (ok : selectorWord idx = some i) (k : Held → Row Q) :
@@ -196,6 +210,63 @@ theorem checked {σ : StateSetting} {st : State σ} {v : SValuation} {a : Arriva
   simp only [Bool.and_eq_true, beq_iff_eq, contiguous] at valid
   exact ⟨tc,ver,t,target,cell,el,b,source.selectors,run,len,cells,version,baseTy,ref,cellTy,elem,
     valid.1.1.1,selected,sameHeld_eq valid.1.2,valid.1.1.2,length,valid.2⟩
+
+/-- Formation combines the source kind with the state capture. The
+ordinary state check alone only compares element types. -/
+def descriptorAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ)
+    (name root : String) (path : SPath) (ty : σ.Ty) (sel : RunSelector) (index : String) (extent : Term) : Bool :=
+  (σ.referent ty).any (contiguousTarget σ) &&
+    rangeAt σ st v a name root path ty (sel.capture index) extent
+
+theorem kind {σ : StateSetting} {st : State σ} {v : SValuation} {a : ArrivalAt σ}
+    {name root : String} {path : SPath} {ty : σ.Ty} {sel : RunSelector} {extent : Term}
+    (valid : descriptorAt σ st v a name root path ty sel x extent = true) :
+    ∃ target tc, σ.referent ty = some target ∧ σ.rangeCells = some tc ∧ tc.run target = true ∧
+      tc.rangeKind target = some .contiguous ∧
+      rangeAt σ st v a name root path ty (sel.capture x) extent = true := by
+  obtain ⟨typed, capture⟩ := Bool.and_eq_true_iff.mp valid
+  obtain ⟨target, ref, view⟩ := (Option.any_eq_true _ _).mp typed
+  obtain ⟨tc, cells, both⟩ := (Option.any_eq_true _ _).mp view
+  obtain ⟨run, k⟩ := Bool.and_eq_true_iff.mp both
+  exact ⟨target, tc, ref, cells, run, eq_of_beq k, capture⟩
+
+/-- In a reading of a parameter, the place equation independently
+gives the slot type for a segment and the run type for a page. Both
+agree with the expression by the source borrow equation. -/
+theorem parameter_descriptor {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
+    (types : TypesRead src prm sp) {f : SourceFn} (hf : f ∈ src.fns) {sig : EntrySig σ} (he : sp.entry f = some sig)
+    {b : String} {ty : σ.Ty} {byRef : Bool} (hb : (b, ty, byRef) ∈ sig.params) {pos : SPos} {ks : List Tree}
+    (hx : (pos, placeExpr (.node "place" ks)) ∈ typedExprs f) (hm : measured? prm src (.node "place" ks) = none)
+    (he' : entriesBorrow? (prm.key src) (.node "place" ks) = none) {held : Bool} {path : SPath}
+    (hp : placeParts f pos (.node "place" ks) = some (b, held, path))
+    {e : Tree} {bt : σ.Ty} {d : DescriptorBorrow} (mem : (pos,e) ∈ typedExprs f)
+    (bor : borrowedOutright e = some (.node "place" ks))
+    (desc : descriptorBorrow? (prm.storage src) (.node "place" ks) = some d)
+    (typed : sp.exprTy f pos e = some bt) :
+    ∃ pageTy target el, PageTypes (σ := σ) pageTy ∧ σ.referent bt = some target ∧
+      contiguousTarget σ target = true ∧ σ.element target = some el ∧
+      reachedTy pageTy (some ty) held path = some (match d.selector with | .page _ => target | _ => el) := by
+  obtain ⟨pageTy,pages,t,reached,stored⟩ := types.parameter_place hf he hb hx hm he' hp
+  obtain ⟨target,ref,view⟩ := types.borrows f hf _ mem _ _ bor typed
+  unfold BorrowTarget at view
+  rw [desc] at view
+  obtain ⟨kind,el,same,place⟩ := view
+  exact ⟨pageTy,target,el,pages,ref,kind,same,reached.trans (stored.symm.trans place)⟩
+
+/-- The type component is discharged by the source borrow equation. -/
+theorem of_borrow {σ : StateSetting} {st : State σ} {v : SValuation} {a : ArrivalAt σ}
+    {name root : String} {path : SPath} {ty : σ.Ty} {extent : Term} {d : DescriptorBorrow}
+    {src : Source} {prm : RowParams} {sp : SourceStateParams σ} (types : TypesRead src prm sp)
+    {f : SourceFn} (hf : f ∈ src.fns) {pos : SPos} {e p : Tree} (mem : (pos,e) ∈ typedExprs f)
+    (borrow : borrowedOutright e = some p) (desc : descriptorBorrow? (prm.storage src) p = some d)
+    (typed : sp.exprTy f pos e = some ty)
+    (valid : rangeAt σ st v a name root path ty (d.selector.capture x) extent = true) :
+    descriptorAt σ st v a name root path ty d.selector x extent = true := by
+  obtain ⟨target, ref, view⟩ := types.borrows f hf _ mem p ty borrow typed
+  change BorrowTarget prm sp src f pos p target at view
+  unfold BorrowTarget at view
+  rw [desc] at view
+  exact Bool.and_eq_true_iff.mpr ⟨(Option.any_eq_true _ _).mpr ⟨target,ref,view.1⟩,valid⟩
 
 theorem tape [DecidableEq T] (tc : TypeCells T) (d : DescriptorBorrow) (rest : Tape T) :
     let w := some (Kind.value tc.word)
