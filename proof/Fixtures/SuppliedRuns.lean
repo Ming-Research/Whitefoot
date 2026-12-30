@@ -18,10 +18,10 @@ private def overlaps (body : List String) (picks : List CallForms.Pick) (last : 
 
 /- Appendix B gives both calls reads(exit). The returned capabilities
 are independent bindings even when the input is the very same place. -/
-#guard overlaps [
+private def shares := overlaps [
   "fn sample(e: &std::process::ProcessExit) -> result: unit reads(e) {",
   "  let a = std::process::exit_share(exit: e);",
-  "  let b = std::process::exit_share(exit: e);"] [] 1 == some true
+  "  let b = std::process::exit_share(exit: e);"] [] 1
 
 /-- Each take is legal even in sequence on a single full window. Appendix A
 writes last and len. The intervening clock write conflicts with neither,
@@ -39,8 +39,13 @@ private def takes (other : String) (last : Nat) : Option Bool :=
     "  let t = std::time::now(clock: c);",
     s!"  let y = take_back(window: {other});"] [take, take] last
 
-#guard takes "a" 2 == some false
-#guard takes "a" 1 == some true
-#guard takes "b" 2 == some true
+#eval show IO Unit from do
+  let cases := [("shared reads", shares, true), ("same window", takes "a" 2, false),
+    ("mixed prefix", takes "a" 1, true), ("distinct windows", takes "b" 2, true)]
+  let errors := cases.filterMap fun (label, actual, expected) =>
+    match actual with
+    | none => some (label ++ " failed to link or find the statements")
+    | some got => if got == expected then none else some s!"{label} expected {expected}, got {got}"
+  unless errors.isEmpty do throw (IO.userError (String.intercalate "\n" errors))
 
 end SuppliedRuns
