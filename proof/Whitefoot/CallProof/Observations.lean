@@ -95,3 +95,87 @@ theorem contract_access (agree : CallViewsAgree name sig tyOf b)
   · cases chosen
 
 end Kernel.CallViewsAgree
+
+namespace Kernel.ViewsProof
+
+variable {T : Type} [DecidableEq T] {o : OverlapAt T} {st : AState T} {off : Nat}
+  {effects : List CallEffect} {sub : List (Nat × RowCat × RPlace T)}
+
+/-- The converse of effect_of. Even a wider formal boundary must have
+an ownership operand for every effect used at this occurrence. -/
+theorem effect_has_operand (same : o.sameEffects st off effects sub = true)
+    {e : CallEffect} (mem : e ∈ effects) :
+    ∃ a ∈ sub, e.arg = a.1 + off ∧ e.access.write = (a.2.1 == .writes) ∧
+      ∃ l ∈ resolve st a.2.2, o.resolve e.access.path = some l := by
+  unfold OverlapAt.sameEffects at same
+  obtain ⟨⟨i, k, p⟩, ha, yes⟩ :=
+    List.any_eq_true.mp (List.all_eq_true.mp (Bool.and_eq_true_iff.mp same).2 e mem)
+  obtain ⟨both, locations⟩ := Bool.and_eq_true_iff.mp yes
+  obtain ⟨arg, kind⟩ := Bool.and_eq_true_iff.mp both
+  obtain ⟨l, hl, atLoc⟩ := List.any_eq_true.mp locations
+  exact ⟨(i, k, p), ha, beq_iff_eq.mp arg, beq_iff_eq.mp kind, l, hl, beq_iff_eq.mp atLoc⟩
+
+/-- Prove the comparison on the substituted rows. No ordering of the
+entries is needed, but the argument indices must include the update offset. -/
+theorem sameEffects_iff :
+    o.sameEffects st off effects sub = true ↔
+      (∀ a ∈ sub, ∀ l ∈ resolve st a.2.2, ∃ e ∈ effects, e.arg = a.1 + off ∧
+        e.access.write = (a.2.1 == .writes) ∧ o.resolve e.access.path = some l) ∧
+      (∀ e ∈ effects, ∃ a ∈ sub, e.arg = a.1 + off ∧ e.access.write = (a.2.1 == .writes) ∧
+        ∃ l ∈ resolve st a.2.2, o.resolve e.access.path = some l) := by
+  constructor
+  · intro same
+    refine ⟨?_, fun _ h => effect_has_operand same h⟩
+    rintro ⟨i, k, p⟩ ha l hl
+    exact effect_of same ha hl
+  · rintro ⟨forward, backward⟩
+    unfold OverlapAt.sameEffects
+    refine Bool.and_eq_true_iff.mpr ⟨List.all_eq_true.mpr ?_, List.all_eq_true.mpr ?_⟩
+    · rintro ⟨i, k, p⟩ ha
+      refine List.all_eq_true.mpr fun l hl => ?_
+      obtain ⟨e, he, arg, kind, loc⟩ := forward _ ha l hl
+      exact List.any_eq_true.mpr ⟨e, he, Bool.and_eq_true_iff.mpr
+        ⟨Bool.and_eq_true_iff.mpr ⟨beq_iff_eq.mpr arg, beq_iff_eq.mpr kind⟩, beq_iff_eq.mpr loc⟩⟩
+    · intro e he
+      obtain ⟨⟨i, k, p⟩, ha, arg, kind, l, hl, loc⟩ := backward e he
+      exact List.any_eq_true.mpr ⟨(i, k, p), ha, Bool.and_eq_true_iff.mpr
+        ⟨Bool.and_eq_true_iff.mpr ⟨beq_iff_eq.mpr arg, beq_iff_eq.mpr kind⟩,
+          List.any_eq_true.mpr ⟨l, hl, beq_iff_eq.mpr loc⟩⟩⟩
+
+end Kernel.ViewsProof
+
+namespace Kernel.CallViewsAgree
+
+/-- Transport the selected host signature to the numbered ownership
+body. The table is used only at declared range parameters. In particular
+the argument need not contain a first element to determine its kind. -/
+theorem host_declared {σ : StateSetting} {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
+    {sig : EntrySig σ} {tyOf : T → σ.Ty} {ownType : σ.Ty → Option T}
+    {tc : TypeCells T} {pr : Nat → Nat → Query T → Bool} {bodies : OwnProgram T}
+    {prog : Prog T K} {states : String → Nat → OverlapAt T} {vm : ViewMap}
+    {f : Nat} {cb : Body T} {b : Boundary T K} {runs : Nat → String → Option Bool}
+    (va : ViewsAgree tc pr bodies prog states vm) (body : bodies[f]? = some cb)
+    (selected : boundaryOf prog (vm.name f) = some b)
+    (agree : CallViewsAgree sig.fn sig tyOf b)
+    (ranges : ∀ p ∈ b.params, (p.mode == .rangeRef) = (sig.ranges.lookup p.name).isSome)
+    (translate : ∀ p ∈ b.params, p.mode ≠ .owned → ownType (tyOf p.type) = some p.type)
+    (recorded : ∀ p ∈ b.params, p.mode = .rangeRef →
+      runs f p.name = some (σ.entryElement (tyOf p.type)).isSome)
+    (k : Nat) (x : String) (ty rty : σ.Ty)
+    (atSig : sig.params[k]? = some (x, ty, true)) (refers : σ.referent ty = some rty) :
+    ∃ t, cb.params[k]? = some (x, t, BindMode.ref) ∧ ownType rty = some t ∧
+      ((sig.ranges.lookup x).isSome = true → runs f x = some (σ.entryElement rty).isSome) := by
+  obtain ⟨other, lookup, layout, _⟩ := ViewsProof.body_view va body
+  have eq := Option.some.inj (lookup.symm.trans selected)
+  subst other
+  obtain ⟨p, atParam, name, mode, typeEq⟩ := agree.reference_at atSig
+  have hp := List.mem_of_getElem? atParam
+  have typeSame := Option.some.inj (refers.symm.trans typeEq)
+  subst rty
+  refine ⟨p.type, ?_, translate p hp mode, ?_⟩
+  · rw [layout, Boundary.bodyParams, List.getElem?_map, atParam]
+    simp [name, mode]
+  · rw [← name, ← ranges p hp]
+    exact fun h => recorded p hp (beq_iff_eq.mp h)
+
+end Kernel.CallViewsAgree
