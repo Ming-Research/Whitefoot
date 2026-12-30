@@ -1133,13 +1133,11 @@ def agrees (σ : StateSetting) (get : String → Option Held) (types : String �
   let some a := owned σ get types d.entryName | return false
   let some b := owned σ get types d.exitName | return false
   let some r := owned σ get types d.result | return false
-  if !(σ.sameTy ty a.1 && σ.sameTy ty b.1) then return false
-  let value := d.placed.bind (owned σ get types)
-  match d.placed with
-  | none => return decide (σ.rowStored "take_back" [a] = some ([b.2], r.2))
-  | some _ =>
-    let some value := value | return false
-    return decide (σ.rowStored "place_back" [a, value] = some ([b.2], r.2))
+  return (σ.sameTy ty a.1 && σ.sameTy ty b.1) &&
+    match d.placed with
+    | none => decide (σ.rowStored "take_back" [a] = some ([b.2], r.2))
+    | some x => (owned σ get types x).any fun v =>
+        decide (σ.rowStored "place_back" [a, v] = some ([b.2], r.2))
 
 /-- Protect only the exit occurrence. A failed check supplies no length,
 even if the descriptor on its own is readable. -/
@@ -1206,6 +1204,74 @@ theorem read_of_return {σ : StateSetting} {get : String → Option Held}
       simp [agrees, capture, reference, target, valid, old, new, out, same, h, arg, answer]
   rw [read_of_exit current currentTy, if_pos ok, length]
 
+private theorem owned_content {σ : StateSetting} {get : String → Option Held}
+    {types : String → Option σ.Ty} {x : String} {a : σ.Ty × Owned}
+    (h : owned σ get types x = some a) :
+    get x = some (.owned a.2) ∧ types x = some a.1 := by
+  unfold owned at h
+  cases hx : get x with
+  | none => rw [hx] at h; cases h
+  | some held =>
+    rw [hx] at h
+    cases held with
+    | ref .. | range .. => cases h
+    | owned w =>
+      cases ht : types x with
+      | none => rw [ht] at h; cases h
+      | some ty =>
+        cases ok : typedHeld σ (.owned w) ty <;> simp [ht, ok, guard] at h
+        subst a
+        exact ⟨rfl, rfl⟩
+
+/-- An active check supplies the exact typed operands of the operation.
+The output window and the input have the same type. -/
+theorem operands {σ : StateSetting} {get : String → Option Held}
+    {types : String → Option σ.Ty} {d : BackExit}
+    (same : ∀ t u, σ.sameTy t u = true → t = u)
+    (ok : d.agrees σ get types = true) :
+    ∃ ty a b r, get d.entryName = some (.owned a) ∧ types d.entryName = some ty ∧
+      get d.exitName = some (.owned b) ∧ types d.exitName = some ty ∧
+      get d.result = some (.owned r) ∧
+      match d.placed with
+      | none => σ.rowStored "take_back" [(ty, a)] = some ([b], r)
+      | some x => ∃ e v, get x = some (.owned v) ∧ types x = some e ∧
+          σ.rowStored "place_back" [(ty, a), (e, v)] = some ([b], r) := by
+  unfold agrees at ok
+  dsimp only [Id.run, pure, bind] at ok
+  split at ok <;> try contradiction
+  split at ok <;> try contradiction
+  split at ok <;> try contradiction
+  split at ok <;> try contradiction
+  cases ha : owned σ get types d.entryName with
+  | none => rw [ha] at ok; cases ok
+  | some a =>
+    rw [ha] at ok
+    cases hb : owned σ get types d.exitName with
+    | none => rw [hb] at ok; cases ok
+    | some b =>
+      rw [hb] at ok
+      cases hr : owned σ get types d.result with
+      | none => rw [hr] at ok; cases ok
+      | some r =>
+        rw [hr] at ok
+        obtain ⟨agree, answer⟩ := Bool.and_eq_true_iff.mp ok
+        rw [Bool.and_eq_true] at agree
+        have equal := (same _ _ agree.1).symm.trans (same _ _ agree.2)
+        obtain ⟨old, oldTy⟩ := owned_content ha
+        obtain ⟨new, newTy⟩ := owned_content hb
+        refine ⟨a.1, a.2, b.2, r.2, old, oldTy, new, newTy.trans (congrArg some equal.symm),
+          (owned_content hr).1, ?_⟩
+        cases h : d.placed with
+        | none => rw [h] at answer; exact of_decide_eq_true answer
+        | some x =>
+          rw [h] at answer
+          cases hv : owned σ get types x with
+          | none => simp [hv] at answer
+          | some v =>
+            obtain ⟨value, ty⟩ := owned_content hv
+            refine ⟨v.1, v.2, value, ty, ?_⟩
+            simpa [hv] using answer
+
 /-- Extension and branch transport require agreement only at the frozen
 names. In particular the valuation's current root places may change. -/
 theorem read_congr {σ : StateSetting} {get get' : String → Option Held}
@@ -1217,15 +1283,14 @@ theorem read_congr {σ : StateSetting} {get get' : String → Option Held}
     intro x hx
     unfold owned
     rw [values x hx, tys x hx]
-  have arg : d.placed.bind (owned σ get types) = d.placed.bind (owned σ get' types') := by
-    cases h : d.placed with
-    | none => rfl
-    | some x => exact same x (by simp [names, h])
   have op : d.agrees σ get types = d.agrees σ get' types' := by
     unfold agrees
     rw [values d.target.src.ref (by simp [names]), tys d.target.src.ref (by simp [names]),
       same d.entryName (by simp [names]), same d.exitName (by simp [names]),
-      same d.result (by simp [names]), arg]
+      same d.result (by simp [names])]
+    cases h : d.placed with
+    | none => rfl
+    | some x => simp only [same x (by simp [names, h])]
   unfold read
   rw [op, values d.exitName (by simp [names]), tys d.exitName (by simp [names])]
 

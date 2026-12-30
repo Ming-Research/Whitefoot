@@ -2337,7 +2337,6 @@ structure BackRows (σ : StateSetting) : Prop where
     ∃ m after, σ.measure ty "len" b = some m ∧
       σ.rowStored "place_back" [(ty, a), (e, x)] = some ([after], .unit)
   pair : ∀ (ty e : σ.Ty) (a x b u r : Owned) (ws : List Owned),
-    σ.backAdmits ty (some e) = true →
     σ.rowStored "place_back" [(ty, a), (e, x)] = some ([b], u) →
     σ.rowStored "take_back" [(ty, b)] = some (ws, r) → r = x
 
@@ -2652,6 +2651,30 @@ structure StateLaws (σ : StateSetting) : Prop where
   same_ty : ∀ a b : σ.Ty, σ.sameTy a b = true → a = b
   same_ty_refl : ∀ a : σ.Ty, σ.sameTy a a = true
   const_names : ∀ x, (σ.constant x).isSome = true → ∀ c ∈ x.toList, c ∉ [' ', '#', '?', '^', '&']
+
+/-- A checked placement followed by a checked take of the same intermediate
+window hands back the placed operand. Both facts must be active at this
+valuation. The intermediate content and type come from one frozen name. -/
+theorem FactsHold.back_pair {σ : StateSetting} {st : State σ} {v : SValuation}
+    {entry now : Store} {history : σ.History} (facts : FactsHold σ st v entry now history)
+    (laws : StateLaws σ) {f g : Fact} {put take : BackExit} {x : String}
+    (first : f ∈ st.facts) (active : v.holds f.cond = true) (placed : f.backExit = some put)
+    (second : g ∈ st.facts) (selected : v.holds g.cond = true) (taken : g.backExit = some take)
+    (arg : put.placed = some x) (last : take.placed = none) (middle : put.exitName = take.entryName) :
+    ∃ w, contentIn (evalAll σ v st) x = some (.owned w) ∧
+      contentIn (evalAll σ v st) take.result = some (.owned w) := by
+  obtain ⟨ty, a, b, u, _, _, stored, storedTy, _, write⟩ :=
+    BackExit.operands laws.same_ty (facts.back_agrees first active placed)
+  obtain ⟨ty', c, d, r, input, inputTy, _, _, result, read⟩ :=
+    BackExit.operands laws.same_ty (facts.back_agrees second selected taken)
+  rw [arg] at write
+  rw [last] at read
+  rw [middle, input] at stored
+  rw [middle, inputTy] at storedTy
+  cases stored
+  cases storedTy
+  obtain ⟨e, w, value, _, answer⟩ := write
+  exact ⟨w, value, by rw [result, laws.back_rows.pair _ _ _ _ _ _ _ _ answer read]⟩
 
 /-- A symbolic code's order lists no point twice, lists each point after the
 points its state is computed from, includes the entries and is closed

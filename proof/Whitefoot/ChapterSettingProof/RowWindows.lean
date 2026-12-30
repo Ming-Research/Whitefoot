@@ -127,13 +127,14 @@ theorem back_rows (I : ChapterInput) : BackRows I.chapterSetting where
           (domain n m before after c (by rw [equal]; exact bound))
         exact ⟨_, w, after, answer⟩
   pair := by
-    intro ty e a x b u r ws admitted put take
-    change I.backAdmits ty (some e) = true at admitted
+    intro ty e a x b u r ws put take
+    change I.rowStored "place_back" [(ty, a), (e, x)] = some ([b], u) at put
+    have typed := (stored_some (row := winPlaceBack) rfl put).1
     cases ty with
-    | ref _ | unread _ => cases admitted
+    | ref _ | unread _ => cases typed
     | owned t =>
       cases e with
-      | ref _ | unread _ => cases admitted
+      | ref _ | unread _ => simp [ChapterInput.typed] at typed
       | owned elem => exact stored_takeBack_after_placeBack (I := I) (t := t) (e := elem) put take
 
 /-- Fix the operation before reading the record's operands. -/
