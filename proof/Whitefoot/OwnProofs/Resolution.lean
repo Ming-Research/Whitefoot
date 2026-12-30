@@ -98,8 +98,7 @@ theorem no_owner (hh : holderOf c p ≠ none) : ownRoot c p = none := by
   cases step <;> try exact (hh rfl).elim
   simp [ownRoot]
 
-theorem access (h : accessRejection c a p = none) : Ready c a p := by
-  replace h := access_placed h
+theorem placed (h : placeRejection c a p = none) : Ready c a p := by
   unfold placeRejection at h
   split at h
   · contradiction
@@ -123,6 +122,8 @@ theorem access (h : accessRejection c a p = none) : Ready c a p := by
       cases hi : g.invalid with
       | none => rfl
       | some why => simp [hh, hf, hi] at h
+
+theorem access (h : accessRejection c a p = none) : Ready c a p := placed (access_placed h)
 
 theorem formation (h : formationRejection c a p = none) : Ready c a p := by
   unfold formationRejection at h

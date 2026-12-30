@@ -181,7 +181,7 @@ theorem readApart_of_views (va : ViewsAgree tc pr bodies prog states vm) (limit 
     {j₀ : Nat} (at_ : callee.params.findIdx? (·.name == rd.read.param) = some (j₀ + callOffset e)) :
     CallWrites.ReadApart (ctxAt tc (pr fn) b j) st cb (callActuals e) (callOffset e) j₀ := by
   obtain ⟨args, hm, listed, later⟩ := made_args called (ctxAt tc (pr fn) b j)
-  obtain ⟨f', v', n', o', site', callee', ca⟩ := call_at arg hm
+  obtain ⟨f', v', n', o', site', callee', ca, _⟩ := call_at arg hm
   have view' : viewAt prog states vm fn j = some (f', v', n', o') := ca.view
   obtain ⟨rfl, rfl, rfl, rfl⟩ : f = f' ∧ v = v' ∧ n = n' ∧ o = o' := by
     have eq := Option.some.inj (view.symm.trans view')
@@ -315,7 +315,7 @@ theorem call_view (va : ViewsAgree tc pr bodies prog states vm) {fn j : Nat} {b 
       boundaryOf prog site.callee = some callee ∧ site.callee = vm.name fa ∧ cb.params = callee.bodyParams ∧
       (callee.params.map (·.name)).Nodup := by
   obtain ⟨args, hm, _⟩ := made_args called (ctxAt tc (pr fn) b j)
-  obtain ⟨f, v, n, o, site, callee, ca⟩ := call_at arg hm
+  obtain ⟨f, v, n, o, site, callee, ca, _⟩ := call_at arg hm
   have view : viewAt prog states vm fn j = some (f, v, n, o) := ca.view
   have makes := ca.makes
   have cl := clauses va.program

@@ -111,18 +111,6 @@ storage written place `p` names. -/
 def wordRead (ls : List (Loc Ty)) (p : RPlace Ty) (w : Nat) : SAccess Ty :=
   ⟨.read, ls.map (·.extend [.measure w]), false, some (p.extend [.measure w]), none⟩
 
-/-- Whether a written place is the length of the run of elements a reference
-variable names, `r^.len`: the count the reference captured when it was formed,
-which no place holds. -/
-def isCapturedLength (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) : Bool :=
-  match p.root, p.steps with
-  | .binding r, [.deref, .measure w] =>
-    w == Layout.len &&
-      match b.decl? r with
-      | some (t, .ref) => tc.run t
-      | _ => false
-  | _, _ => false
-
 /-- Whether a list with the widths `kw` holds no read at `p` itself. -/
 def lengthOmitted (kw : ReadWidths) (c : Ctx Ty) (p : RPlace Ty) : Bool :=
   !kw.length && isCapturedLength c.tc c.body p
@@ -861,6 +849,18 @@ def exchangeKept (c : Ctx Ty) (st : AState Ty) : Ev Ty → Bool
   | .swap p q => exchangeTargetsApart c st p q
   | _ => true
 
+/-- EFF-5.2 compares each later by-value selector read with the
+consumption at argument zero, retaining its original argument index. -/
+def updateValuesApart (c : Ctx Ty) (st : AState Ty) : Ev Ty → Bool
+  | .update p _ args _ =>
+    if targetConsumed c p then
+      args.all fun
+        | .own (.use q _) => (updateSources c q).all fun u =>
+          (resolve st p).all fun l => (resolve st u).all fun m => !overlapsLoc c.tc c.proves l m
+        | _ => true
+    else true
+  | _ => true
+
 /-- Whether every argument of an event that consumes its place is apart, by
 the one overlap judgment [OWN-7], from every other argument's place or
 target, each resolved in the state before the event, and whether an exchange's
@@ -872,7 +872,7 @@ def argumentsApart (c : Ctx Ty) (st : AState Ty) (e : Ev Ty) : Bool :=
     | some (true, ls), some (_, ms) => ls.all fun l => ms.all fun m => !overlapsLoc c.tc c.proves l m
     | _, _ => true
   ((List.range sel.length).all fun i => (List.range sel.length).all fun j => i == j || pairApart i j) &&
-    exchangeKept c st e
+    (exchangeKept c st e && updateValuesApart c st e)
 
 /-- Whether the arguments of every call and update of a node's events are
 apart and the targets of every exchange are equal or disjoint
@@ -1495,21 +1495,6 @@ def evTyped (tc : TypeCells Ty) (prog : OwnProgram Ty) (fn : Nat) (b : Body Ty) 
 def Ev.guardPlaces : Ev Ty → List (RPlace Ty)
   | .atomicBegin _ _ g => g.guard
   | _ => []
-
-/-- The captured values a step takes as offsets or endpoints: all but the
-reference a map's key is read through [OP-4]. -/
-def StepR.offsets : StepR Ty → List Sym
-  | .key _ => []
-  | s => s.syms
-
-/-- Written operands, including the operands of their own selectors.
-A key holder supplies bytes directly and has no integer operand. -/
-def Body.offsetPlaces (b : Body Ty) : Sym → List (RPlace Ty) :=
-  b.foldOffset (fun _ => []) fun p _ child =>
-    p :: (p.steps.flatMap StepR.offsets).flatMap child
-
-def RPlace.innerPlaces (p : RPlace Ty) (b : Body Ty) : List (RPlace Ty) :=
-  (p.steps.flatMap StepR.offsets).flatMap b.offsetPlaces
 
 def Ev.endsOfRange : Ev Ty → List Sym
   | .formRange _ _ lo hi => [lo, hi]

@@ -265,7 +265,7 @@ omit [DecidableEq Ty] in
 is of. -/
 theorem symbol_read {p : RPlace Ty} {s : StepR Ty} (hs : s ∈ p.steps) (written : ∀ k, s ≠ .keys k) {i : Sym}
     (hi : i ∈ s.syms) {x : Sym × String} (found : c.body.syms.find? (·.1 == i) = some x) :
-    ∃ sa ∈ resolveAccesses kw c a p, sa.kind = .read ∧ bindingLoc x.2 ∈ sa.locs := by
+    ∃ sa ∈ directAccesses kw c a p, sa.kind = .read ∧ bindingLoc x.2 ∈ sa.locs := by
   have mem : s ∈ (writtenSteps c p).2 := by
     cases through : holderOf c p with
     | none =>
@@ -279,13 +279,12 @@ theorem symbol_read {p : RPlace Ty} {s : StepR Ty} (hs : s ∈ p.steps) (written
       · simp [StepR.syms] at hi
       · exact hs
   have read : ∀ j, j = i →
-      (⟨.read, [bindingLoc x.2], false, none, none⟩ : SAccess Ty) ∈ offsetReads kw c a j := by
+      (⟨.read, [bindingLoc x.2], false, none, none⟩ : SAccess Ty) ∈ symRead c.body j := by
     rintro j rfl
-    apply List.mem_append_left
     unfold symRead
     rw [found]
     exact List.mem_singleton_self _
-  unfold resolveAccesses resolveWith
+  unfold directAccesses resolveWith
   generalize writtenSteps c p = w at mem ⊢
   obtain ⟨d, below⟩ := w
   obtain ⟨n, lt, at_⟩ := List.mem_iff_getElem.mp mem

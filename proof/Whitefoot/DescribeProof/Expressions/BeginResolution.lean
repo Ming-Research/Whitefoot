@@ -47,7 +47,7 @@ theorem resolution_holder (d : RowPart C P Ty) (headers : d.R.HeadersMatchTheirS
       operands := by
         intro xs rest right' made clean places inside
         obtain ⟨l, y, r, left', q, hx, before, reads, hq, at_⟩ := attempted_operand inside
-        obtain ⟨b, U⟩ := operand_usable I made clean places eq count hx before reads hq
+        obtain ⟨b, U, _⟩ := operand_usable I made clean places eq count hx before reads hq
         rcases at_ with res | ⟨kind, _, rfl⟩
         · exact (U.reads_named read T res).imp_right And.left
         · exact .inl (U.reads_owned read (by rw [eq]; simp) T (by simp))

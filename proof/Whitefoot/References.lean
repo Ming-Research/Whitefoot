@@ -1601,23 +1601,85 @@ OWN-16]. -/
 def targetConsumed (c : Ctx Ty) (p : RPlace Ty) : Bool :=
   !((c.body.placeTy c.tc p).map c.tc.copy).getD false
 
+/-- The captured values a step takes as offsets or endpoints: all but the
+map key and key-set selectors [OP-4]. -/
+def StepR.offsets : StepR Ty → List Sym
+  | .key _ | .keys _ => []
+  | s => s.syms
+
+/-- Written operands, including the operands of their own selectors.
+A key holder supplies bytes directly and has no integer operand. -/
+def Body.offsetPlaces (b : Body Ty) : Sym → List (RPlace Ty) :=
+  b.foldOffset (fun _ => []) fun p _ child =>
+    p :: (p.steps.flatMap StepR.offsets).flatMap child
+
+def RPlace.innerPlaces (p : RPlace Ty) (b : Body Ty) : List (RPlace Ty) :=
+  (p.steps.flatMap StepR.offsets).flatMap b.offsetPlaces
+
+/-- Whether a written place is the length of the run of elements a reference
+variable names, `r^.len`: the count the reference captured when it was formed,
+which no place holds. -/
+def isCapturedLength (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) : Bool :=
+  match p.root, p.steps with
+  | .binding r, [.deref, .measure w] =>
+    w == Layout.len &&
+      match b.decl? r with
+      | some (t, .ref) => tc.run t
+      | _ => false
+  | _, _ => false
+
+/-- The scalar reads of a later argument, excluding lengths held in
+the reference itself. The ordinary operand check still judges its holder. -/
+def updateSources (c : Ctx Ty) (q : RPlace Ty) : List (RPlace Ty) :=
+  (q.innerPlaces c.body).filter fun u => !isCapturedLength c.tc c.body u
+
+/-- A definite prefix leaves no value at the source [OWN-17]. For
+a direct borrow the ownership judgment must also establish separation.
+By-value arguments have the additional comparison in EFF-5.2. -/
+def updateSourcesLive (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) (args : List (Arg Ty)) : Bool :=
+  args.all fun arg =>
+    let check := fun (q : RPlace Ty) (borrow : Bool) =>
+      (updateSources c q).all fun u =>
+        (resolve st p).all fun l => (resolve st u).all fun m =>
+          (boundSuffix l m).isNone && (!borrow || !overlapsLoc c.tc c.proves l m)
+    match arg with
+    | .ref q => check q true
+    | .own (.use q _) => check q false
+    | .own (.lit _) => true
+
 /-- What an in-place update's later arguments are judged by, in the state
 before the update. Its first argument takes the target before they are
 evaluated [OP-12], so a reference whose path or a prefix of it was taken is
 invalid there [REF-2]: they are judged as a call's arguments after a
 consumption of the target. The callee's result then goes to the target, so no
 place holds no value after the update, and its effect on the state after it is
-a write (`evStep`). A target whose type has copy is only read. A place the
-take emptied and an argument names without a reference is the comparison of
-part L6 [EFF-5], as `evStep` says. -/
+a write (`evStep`). A target whose type has copy is only read. The later selectors also check
+for a read of the absent value. A by-value argument still contributes its
+offset reads to the EFF-5 comparison. -/
 def laterArgumentRejections (c : Ctx Ty) (st : AState Ty) : Ev Ty → List OwnRejection
   | .update p _ args _ =>
     if targetConsumed c p then
       let taken := (resolve st p).foldl (fun s l =>
         s.invalidate c (.consume l) "the update took its path or a prefix of it before this argument") st
-      (callStep c taken args [] []).2
+      let errors := (callStep c taken args [] []).2
+      if errors.isEmpty && !updateSourcesLive c st p args then
+        [c.reject "OWN-17" "a later argument reads an offset from the taken update target"]
+      else errors
     else []
   | _ => []
+
+theorem later_clean {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty} {f : Nat}
+    {args : List (Arg Ty)} {ws : List (RPlace Ty)} (take : targetConsumed c p = true)
+    (h : laterArgumentRejections c st (.update p f args ws) = []) :
+    (callStep c ((resolve st p).foldl (fun s l =>
+      s.invalidate c (.consume l) "the update took its path or a prefix of it before this argument") st)
+      args [] []).2 = [] ∧ updateSourcesLive c st p args = true := by
+  simp only [laterArgumentRejections, take, ↓reduceIte] at h
+  split at h
+  · cases h
+  · rename_i notBoth
+    rw [h] at notBoth
+    exact ⟨h, by simpa using notBoth⟩
 
 /-- The rejections of the later arguments of a body's in-place updates, each
 at the state its event is reached in, over the settled pass. -/

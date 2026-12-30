@@ -183,7 +183,7 @@ structure Usable (I : Inside d pre post e) (b : AState Ty) (gone left : List Str
   carries : Carries d I.s₁ d.store left K
   ready : FirstEvent.Ready d.context b p
   keys : ∀ x, KeyRef d.context p x → FirstEvent.Valid b.holders x
-  named : Named d.context (d.after pre) p
+  named : DirectNamed d.context (d.after pre) p
   parts : namesPart p = false
   captured : CapturesLeft d (d.after pre) left K p
 
@@ -342,7 +342,7 @@ theorem resolves {sa : SAccess Ty} (mem : sa ∈ resolveAccesses d.widths d.cont
     (inside : sa ∈ accs d pre e) {acc : Access} {value : Option Held} (T : Tries d acc value sa)
     (beside : ∀ g ∈ K, g.covers acc.place = false)
     (inner : ∀ q ∈ p.innerPlaces d.b, Usable I b gone left K q) : GoesOn d acc := by
-  obtain ⟨q, hq, names⟩ := (Names.resolves mem).source
+  obtain ⟨q, hq, names, _⟩ := (Names.resolves mem).source
   have V : Usable I b gone left K q := by
     rcases List.mem_cons.mp hq with eq | hq
     · exact eq.symm ▸ U
@@ -352,6 +352,15 @@ theorem resolves {sa : SAccess Ty} (mem : sa ∈ resolveAccesses d.widths d.cont
   | itself kind mark nw eq =>
     subst sa
     exact V.takes nw inside T beside
+
+omit U in
+/-- At the same cut, all inner operands have the same earlier takes. -/
+theorem nested {p : RPlace Ty} {b : AState Ty} {gone : List String}
+    (outer : Usable I b gone gone [] p) (inner : InnerJudges d.context (d.after pre) b gone p)
+    (q : RPlace Ty) (hq : q ∈ p.innerPlaces d.b) : Usable I b gone gone [] q := by
+  obtain ⟨V, parts⟩ := inner q hq
+  exact ⟨V.operands, outer.dead, outer.carries, V.ready, V.keys, V.named, parts,
+    fun y cap => ⟨(V.captured y cap).1, (V.captured y cap).2, by simp⟩⟩
 
 end Usable
 
@@ -369,7 +378,7 @@ theorem bare_usable (I : Inside d pre post e) {left right : List (SAccess Ty)} {
   have roots := roots_since (gone := []) (N := d.made) I.path₁ (fun i s low high at_ nonread =>
     absurd (reads s (I.since eq count low high at_)) nonread) d.path le (Nat.le_refl _)
   refine ⟨.start I.inv I.good.liveNodup, by simp, .of_roots (by simp) (d.acts.trans (d.cut I.path₁).acts.symm) roots,
-    ready, named_keys I.inv named, named, parts, ?_⟩
+    ready, named_keys I.inv named, direct_named named, parts, ?_⟩
   rintro x ⟨s, hs, i, hi, y, found, rfl⟩
   exact ⟨named.syms s hs i hi y found, by simp, by simp⟩
 
@@ -395,8 +404,9 @@ theorem operand_usable (I : Inside d pre post e) {xs : List (Arg Ty)} {rest : Re
     {x : Arg Ty} (hx : xs = l ++ x :: r) {left' : List (SAccess Ty)}
     (before : left = l.flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) ++ left')
     (reads : ∀ s ∈ left', s.kind = .read) {p : RPlace Ty} (hp : FirstEvent.argPlace x = some p) :
-    ∃ b, Usable I b (l.flatMap (takes d.context)) (l.flatMap (takes d.context)) [] p := by
-  obtain ⟨⟨b, J⟩, parts, struck⟩ := I.judged.operand (lead := fun _ => []) (rest := rest) (fun kw k => made kw k) clean
+    ∃ b, Usable I b (l.flatMap (takes d.context)) (l.flatMap (takes d.context)) [] p ∧
+      InnerJudges d.context (d.after pre) b (l.flatMap (takes d.context)) p := by
+  obtain ⟨⟨b, J, inner⟩, parts, struck⟩ := I.judged.operand (lead := fun _ => []) (rest := rest) (fun kw k => made kw k) clean
     places hx hp d.widths
   have le : (RowEvent.accesses I.acc₁).length ≤ (RowEvent.accesses d.events).length := by
     have : (RowEvent.accesses d.events).length = _ := count
@@ -406,9 +416,9 @@ theorem operand_usable (I : Inside d pre post e) {xs : List (Arg Ty)} {rest : Re
     have hs := I.since eq count low high at_
     rw [before] at hs
     exact (struck.append (Struck.reads reads) s hs nonread).2) d.path le (Nat.le_refl _)
-  exact ⟨b, J.operands, fun y hy => (J.operands.dead y hy).2,
+  exact ⟨b, ⟨J.operands, fun y hy => (J.operands.dead y hy).2,
     .of_roots (fun y hy => J.operands.plain hy) (d.acts.trans (d.cut I.path₁).acts.symm) roots, J.ready, J.keys, J.named, parts,
-    fun y cap => ⟨(J.captured y cap).1, (J.captured y cap).2, by simp⟩⟩
+    fun y cap => ⟨(J.captured y cap).1, (J.captured y cap).2, by simp⟩⟩, inner⟩
 
 /-- Each access of an event's operands goes on. -/
 theorem operands_go (I : Inside d pre post e) {xs : List (Arg Ty)} {rest : ReadWidths → Nat → List (SAccess Ty)}
@@ -421,10 +431,10 @@ theorem operands_go (I : Inside d pre post e) {xs : List (Arg Ty)} {rest : ReadW
     (inside : xs.flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) = left ++ sa :: right')
     {acc : Access} {value : Option Held} (T : Tries d acc value sa) : GoesOn d acc := by
   obtain ⟨l, x, r, left', p, hx, before, reads, hp, at_⟩ := attempted_operand inside
-  obtain ⟨b, U⟩ := operand_usable I made clean places eq count hx before reads hp
+  obtain ⟨b, U, inner⟩ := operand_usable I made clean places eq count hx before reads hp
   have mem : sa ∈ accs d pre e := by rw [eq]; simp
   rcases at_ with res | ⟨kind, nw, rfl⟩
-  · exact U.resolves res mem T (fun _ => by simp) (by simp)
+  · exact U.resolves res mem T (by simp) (U.nested inner)
   · exact U.takes nw mem T (by simp)
 
 /-- An access of a cell's word goes on where the store is the one the row
@@ -533,8 +543,10 @@ theorem Tries.handles {left right : List (SAccess Ty)} {sa : SAccess Ty} {acc : 
     rintro ⟨write, _, locs⟩
     exact bound_goes I T write locs
   operands := fun _ _ _ made clean places inside => operands_go I made clean places eq count inside T
-  resolves := fun _ ready parts named reads mem =>
-    (bare_usable I eq count reads ready parts named).resolves mem (by rw [eq]; simp) T (fun _ => by simp) (by simp)
+  resolves := by
+    intro p ready parts named reads mem
+    have U := bare_usable I eq count reads ready parts named
+    exact U.resolves mem (by rw [eq]; simp) T (by simp) (U.nested (bare_inner U.operands named))
   takes := by
     rintro p kind mark nw ready parts named reads rfl
     exact (bare_usable I eq count reads ready parts named).takes nw (by rw [eq]; simp) T (by simp)

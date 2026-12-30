@@ -46,7 +46,9 @@ def usedAt (tc : TypeCells T) (pr : Nat → Query T → Bool) (b : Body T) (j : 
   let without : Nat → Query T → Bool := fun n r => if n = j ∧ r = q then false else pr n r
   ((analyzeBody tc pr b).pass.ins[j]?.join).any fun entry =>
     let st := (passEvents c entry before).1
-    decide (evStep c st e ≠ evStep { c with pr := without } st e)
+    let reduced := { c with pr := without }
+    decide (evStep c st e ≠ evStep reduced st e) ||
+      decide (laterArgumentRejections c st e ≠ laterArgumentRejections reduced st e)
 
 /-- The asking event need not be the first event capturing the symbol.
 A page bound at entry uses the written prefix directly. A changed subject

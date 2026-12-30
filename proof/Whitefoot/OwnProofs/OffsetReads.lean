@@ -188,5 +188,122 @@ theorem range {b : RPlace Ty} {r : String} {lo hi : Sym} (t : Ty)
   simpa only [Ev.operandPlaces, Ev.places, Ev.endsOfRange, RPlace.innerPlaces, RPlace.extend,
     List.flatMap_cons, List.flatMap_nil, List.flatMap_append, List.append_nil, StepR.offsets, StepR.syms] using hq
 
+open PlaceReads
+
+/-- The selector walk, its static judgment and its typed operands use
+the same child at the same step. -/
+structure Checked (c : Ctx Ty) (a b : AState Ty) (kw : ReadWidths)
+    (ps : List (RPlace Ty)) (xs : List (SAccess Ty)) (error : Option OwnRejection) : Prop where
+  projection : Projects kw c a ps xs []
+  sources : error = none → ∀ q ∈ ps, FirstEvent.Ready c b q ∧
+    (∀ x, KeyRef c q x → FirstEvent.Valid b.holders x) ∧
+    ∀ s ∈ directAccesses kw c a q, s ∈ xs
+
+variable {b : AState Ty}
+
+theorem Checked.empty : Checked c a b kw [] [] none :=
+  ⟨.same, by simp⟩
+
+theorem checked_walk {ps : Sym → List (RPlace Ty)} {xs : Sym → ReadWidths → List (SAccess Ty)}
+    {err : Sym → Option OwnRejection} (children : ∀ i, Checked c a b kw (ps i) (xs i kw) (err i))
+    (p : RPlace Ty) (clean : (writtenSteps c p).2.findSome? (stepOperandRejection c b err) = none)
+    {q : RPlace Ty} (hq : q ∈ (p.steps.flatMap StepR.offsets).flatMap ps) :
+    FirstEvent.Ready c b q ∧ (∀ x, KeyRef c q x → FirstEvent.Valid b.holders x) ∧
+    ∀ s ∈ directAccesses kw c a q, s ∈ resolveWith (fun i => symRead c.body i ++ xs i kw) kw c a p := by
+  obtain ⟨i, hi, hq⟩ := List.mem_flatMap.mp hq
+  obtain ⟨step, hs, hi⟩ := List.mem_flatMap.mp hi
+  have mem : step ∈ (writtenSteps c p).2 := by
+    cases through : holderOf c p with
+    | none => rw [written_none through]; exact hs
+    | some r =>
+      obtain ⟨_, _, rest, steps⟩ := RowOperands.holder_some through
+      simp only [writtenSteps, through, steps]
+      rw [steps] at hs
+      rcases List.mem_cons.mp hs with rfl | h
+      · simp [StepR.offsets, StepR.syms] at hi
+      · exact h
+  have ok := List.findSome?_eq_none_iff.mp clean step mem
+  have good : err i = none := by
+    cases step <;> simp [StepR.offsets, StepR.syms] at hi
+    all_goals simp only [stepOperandRejection] at ok
+    case range t lo upper =>
+      cases low : err lo with
+      | some r => simp [low] at ok
+      | none =>
+        rcases hi with rfl | rfl
+        · exact low
+        · simpa [low] using ok
+    all_goals subst i; exact ok
+  obtain ⟨ready, keys, sub⟩ := (children i).sources good q hq
+  refine ⟨ready, keys, fun s h => ?_⟩
+  have read := sub s h
+  unfold resolveWith
+  generalize writtenSteps c p = w at mem ⊢
+  obtain ⟨d, below⟩ := w
+  obtain ⟨n, at_⟩ := List.mem_iff_getElem?.mp mem
+  refine List.mem_append_right _ (List.mem_flatMap.mpr ⟨n,
+    List.mem_range.mpr (List.getElem?_eq_some_iff.mp at_).1, ?_⟩)
+  dsimp only at at_ ⊢
+  rw [at_]
+  cases step <;> simp [StepR.offsets, StepR.syms] at hi
+  case range => rcases hi with rfl | rfl <;> simp [read]
+  all_goals subst i; simp [read]
+
+theorem checked_operand {ps : Sym → List (RPlace Ty)} {xs : Sym → ReadWidths → List (SAccess Ty)}
+    {err : Sym → Option OwnRejection} (children : ∀ i, Checked c a b kw (ps i) (xs i kw) (err i))
+    (p : RPlace Ty) (sp : Spell) :
+    Checked c a b kw (p :: (p.steps.flatMap StepR.offsets).flatMap ps)
+      (resolveWith (fun i => symRead c.body i ++ xs i kw) kw c a p ++ valueRead kw c a p)
+      ((placeRejection c b p).orElse fun _ =>
+        ((writtenSteps c p).2.findSome? (stepOperandRejection c b err)).orElse fun _ =>
+          spellingRejection c p sp) := by
+  have proj := walk (child := fun i => xs i kw) (fun i => (children i).projection) p
+  refine ⟨(proj.append .same).operand, ?_⟩
+  intro ok q hq
+  cases place : placeRejection c b p with
+  | some r => simp [place] at ok
+  | none =>
+    cases keys : (writtenSteps c p).2.findSome? (stepOperandRejection c b err) with
+    | some r => simp [place, keys] at ok
+    | none =>
+      rcases List.mem_cons.mp hq with rfl | hq
+      · refine ⟨FirstEvent.placed place, ?_, fun _ h => List.mem_append_left _ (proj.keep h)⟩
+        rintro x ⟨i, step, var, through⟩
+        have good : (c.body.keyVar? i).bind (fun k => placeRejection c b (keyPlace k)) = none :=
+          List.findSome?_eq_none_iff.mp keys (.key i) step
+        rw [var] at good
+        exact (FirstEvent.placed (c := c) (a := b) (p := keyPlace x) good).1 x through
+      · obtain ⟨ready, valid, sub⟩ := checked_walk children p keys hq
+        exact ⟨ready, valid, fun s h => List.mem_append_left _ (sub s h)⟩
+
+theorem checked (i : Sym) :
+    Checked c a b kw (c.body.offsetPlaces i) (nestedReads c a i kw) (offsetRejection c b i) := by
+  unfold Body.offsetPlaces nestedReads offsetRejection
+  cases i with
+  | header => rw [Body.foldOffset, Body.foldOffset, Body.foldOffset]; exact .empty
+  | «at» n =>
+    induction n using Nat.strongRecOn with
+    | ind n ih =>
+      rw [Body.foldOffset, Body.foldOffset, Body.foldOffset]
+      cases c.body.offset? (.at n) with
+      | none => exact .empty
+      | some pair =>
+        obtain ⟨p, sp⟩ := pair
+        dsimp only
+        apply checked_operand
+        intro j
+        cases j with
+        | header => exact .empty
+        | «at» m =>
+          by_cases lt : m < n
+          · simp only [dite_eq_left lt]; exact ih m lt
+          · simp only [dite_eq_right lt]; exact .empty
+
+theorem checked_source {p q : RPlace Ty} (ok : keyRejection c b p = none) (hq : q ∈ p.innerPlaces c.body) :
+    FirstEvent.Ready c b q ∧ (∀ x, KeyRef c q x → FirstEvent.Valid b.holders x) ∧
+    ∀ s ∈ directAccesses kw c a q, s ∈ resolveAccesses kw c a p :=
+  checked_walk (xs := nestedReads c a) (ps := c.body.offsetPlaces) (err := offsetRejection c b)
+    (fun i => checked i) p ok hq
+
 end OffsetReads
 end Kernel

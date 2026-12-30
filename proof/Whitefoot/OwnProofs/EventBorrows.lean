@@ -290,7 +290,7 @@ theorem EventJudged.argument_place (J : EventJudged c a e) (mem : (k, q) ∈ e.a
       exact ⟨List.mem_cons_self, no_part ok, ready.1, ready.2⟩
     · obtain ⟨y, hy, hq⟩ := listed_argument mem
       obtain ⟨l, r, hx⟩ := List.append_of_mem hy
-      obtain ⟨⟨b, U⟩, parts, _⟩ := argument_state J hx hq oneRead
+      obtain ⟨⟨b, U, _⟩, parts, _⟩ := argument_state J hx hq oneRead
       exact ⟨(update_judged J).1 y hy q hq, parts, fun x hx => U.valid x (.inl hx),
         fun x hx => U.operands.restricts.live x (U.ready.2 x hx)⟩
   | _ => simp [Ev.argPlaces] at mem

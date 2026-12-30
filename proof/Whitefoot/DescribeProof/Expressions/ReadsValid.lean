@@ -164,7 +164,7 @@ theorem ReadsBinding.handles (R : ReadsBinding d acc x h) (I : Inside d pre post
   operands := by
     intro xs rest right' made clean places inside
     obtain ⟨l, y, r, left', p, hx, before, reads, hp, at_⟩ := attempted_operand inside
-    obtain ⟨b, U⟩ := operand_usable I made clean places eq count hx before reads hp
+    obtain ⟨b, U, _⟩ := operand_usable I made clean places eq count hx before reads hp
     rcases at_ with res | ⟨kind, _, rfl⟩
     · exact (U.reads_through R T res (owned p (places y (by rw [hx]; simp) p hp))).imp_right fun through =>
         operand_valid I clean places eq count hx before reads hp through
@@ -331,11 +331,11 @@ theorem update_reads {p : RPlace Ty} {f : Nat} {args : List (Arg Ty)} {ws : List
   obtain ⟨b, K, U, beside⟩ : ∃ b K, Usable I b (l.flatMap (takes d.context)) (l.flatMap (takes d.context)) K q ∧
       ∀ g ∈ K, g.covers acc.place = false := by
     by_cases take : targetConsumed d.context p = true
-    · obtain ⟨b, a, U, _, apart⟩ := taken_left I take eq count hx before reads hq at_ T
+    · obtain ⟨b, a, U, _, _, apart⟩ := taken_left I take eq count hx before reads hq at_ T
       refine ⟨b, [a.place], U, fun g hg => ?_⟩
       rw [List.mem_singleton.mp hg]
       exact (Bool.or_eq_false_iff.mp apart).1
-    · obtain ⟨b, U⟩ := read_left I take eq count hx before reads hq
+    · obtain ⟨b, U, _⟩ := read_left I take eq count hx before reads hq
       exact ⟨b, [], U, by simp⟩
   rcases at_ with res | ⟨kind, _, rfl⟩
   · exact (U.reads_through R T res (owned q ((update_judged I.judged).1 y (by rw [hx]; simp) q hq))).imp_right fun through =>
