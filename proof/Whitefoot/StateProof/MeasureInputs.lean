@@ -359,6 +359,86 @@ theorem checked_back_return {st s : State σ} {info : CallInfo σ} {a' : Arrival
     rw [h]
     exact ⟨e.ty, x, operand.content, operand.tyOf wf, ok, actual⟩
 
+/-- Interpret a checked written equation with the witnesses from the
+return batch. The reference and the placed operand are read at the
+call. Only their saved contents are used in the extended state. -/
+theorem checked_return_of_mapping {st s : State σ} {info : CallInfo σ} {a' : ArrivalAt σ}
+    {w : SValuation} {m : ReadMap} {d : BackExit} {r : String} {ty : σ.Ty}
+    {ref result : RootEntry σ.toRelSetting} {rest : List (RootEntry σ.toRelSetting)}
+    (laws : StateLaws σ) (wf : st.WellFormed = true) (next : s.WellFormed = true)
+    (formed : info.formedIn st = true)
+    (returned : CallReturned σ st info v a a' (ref :: rest) result)
+    (args : ReturnArgs σ st info v (ref :: rest)) (res : ResultEntry σ info result)
+    (sub : ∀ n ∈ st.nodes, n ∈ s.nodes) (keep : KeepsInputs st v w)
+    (resultContent : contentIn (evalAll σ w s) info.result = some result.held)
+    (resultNode : s.isVal info.result = true) (resultTy : s.tyOf info.result = some info.resultTy)
+    (selected : let f := returnFrame σ (ref :: rest) result a.store a'.store a'.history
+      ∀ u ∈ info.returnClauses.flatMap (fun c => c.1.readUses), ∀ b, u.selection = some b →
+        ∀ e t, f.lookup u.root = some e → σ.referent e.ty = some t → (∀ x, e.held ≠ .owned x) →
+          Mapped s w (fun b => if b then a.store else a'.store) m u.root e.held t (fun _ _ => False))
+    (source : info.refs.lookup ref.name = some r) (named : st.canon r = d.target.src.ref)
+    (target : (st.tyOf (st.canon r)).bind σ.referent = some ty)
+    (binder : d.result = info.result)
+    (written : (d.writtenLength ref.name, none) ∈ info.returnClauses)
+    (entry : m.entryDeref ref.name = some d.entryName) (current : m.deref ref.name = some d.exitName)
+    (ordinary : m.length ref.name = none)
+    (clause : Holds σ.toRelSetting (frameOf σ s (evalAll σ w s) a'.entry a'.store a'.history)
+      d.lengthClause)
+    (record : match d.placed with
+      | none => rest = [] ∧ σ.rowOp info.callee = some "take_back" ∧ σ.backAdmits ty none = true
+      | some name => ∃ e y t, rest = [e] ∧ info.values.lookup e.name = some y ∧ st.canon y = name ∧
+          st.tyOf name = some t ∧ σ.rowOp info.callee = some "place_back" ∧
+          σ.backAdmits ty (some t) = true ∧
+          ∀ q ∈ callWrites σ info st.canon, st.canon q.1 = st.canon r ∧
+            (q.2 = { path := [], selection := .measure "len" } ∨
+             q.2 = { path := [], selection := .window "next" })) :
+    ∃ z, d.read σ (contentIn (evalAll σ w s)) s.tyOf = some z := by
+  obtain ⟨lookup, passed, notOwned, capture, reference⟩ :=
+    back_reference (a := a) (a' := a') formed args res source wf next sub keep
+  have referent : σ.referent ref.ty = some ty := by
+    rw [passed.type] at target
+    exact target
+  let u : ReadUse := ⟨[], ref.name, .measure (.deref (.name ref.name)) "len", some false⟩
+  have use : u ∈ (d.writtenLength ref.name).readUses := by rw [back_uses]; exact List.mem_cons_self
+  have mapped := selected u (List.mem_flatMap.mpr ⟨_, written, use⟩) false rfl ref ty lookup referent notOwned
+  have available := fun (x : ReadUse) (hx : x ∈ (d.writtenLength ref.name).readUses) =>
+    (returned.2.2.2.2.2.2.1 _ _ written x hx).1
+  obtain ⟨p, ks, initial, exit, held, before, after, old, new, oldOk, newOk⟩ :=
+    Mapped.return_windows (d := d) (p := ref.name)
+      (f := returnFrame σ (ref :: rest) result a.store a'.store a'.history)
+      mapped lookup referent available entry current ordinary
+  obtain ⟨value, output, typed⟩ := res.2.2
+  rw [output] at resultContent
+  have out := held_at_name next resultNode resultTy resultContent
+  have outOk : typedHeld σ (.owned value) info.resultTy = true :=
+    Bool.and_eq_true_iff.mpr ⟨out.range next, typed⟩
+  rw [← res.2.1] at out outOk
+  rw [← binder] at out
+  rw [named, held] at capture
+  rw [named] at reference
+  have valid := passed.typed
+  rw [held] at valid
+  suffices proof : ∃ z, σ.measure ty "len" exit = some z ∧
+      d.read σ (contentIn (evalAll σ w s)) s.tyOf = some z by
+    obtain ⟨z, _, read⟩ := proof
+    exact ⟨z, read⟩
+  refine checked_back_return laws next returned held referent before after output capture reference
+    valid old new out oldOk newOk outOk clause ?_
+  cases h : d.placed with
+  | none => rw [h] at record; exact record
+  | some name =>
+    rw [h] at record
+    obtain ⟨e, y, t, rfl, found, eq, type, op, admitted, writes⟩ := record
+    obtain ⟨x, given, argTy, operand, ok⟩ := placed_operand formed args
+      (List.mem_cons_of_mem _ List.mem_cons_self) found wf next sub keep
+    rw [eq] at argTy operand
+    rw [Option.some.inj (type.symm.trans argTy)] at admitted
+    refine ⟨e, x, rfl, given, op, admitted, operand, ok, ?_⟩
+    intro q hq
+    obtain ⟨same, region⟩ := writes q hq
+    rw [same]
+    exact ⟨passed.held.trans (congrArg some held), target, region⟩
+
 /-- A call's clause batch is installed only after its writes and its
 table result. Keep the intermediate valuation to connect the completed
 versions to the same witness as the result and selected clause values. -/
