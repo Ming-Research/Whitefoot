@@ -605,7 +605,7 @@ struct TypeContext<'unit> {
     /// Changing the selected view separately invalidates the layout judgment
     /// in [`TypeContext::reject_recursive_nominal_layouts`].
     nominal_generation: u64,
-    #[cfg(test)]
+    /// Completed roots with an immutable acyclic inline closure.
     layout_complete: std::collections::HashSet<NominalId>,
     /// The generation at which the table was last judged to hold no
     /// recursive layout.
@@ -1496,13 +1496,16 @@ impl<'check, 'unit> Checker<'check, 'unit> {
 
         let (nominal_lowering_alias, nominal_physical_alias) = self.types.nominal_aliases()?;
         let mut displays = expressions::DisplayMemo::target_layout();
+        let mut nominal_spellings = vec![None; self.types.nominals.len()];
         let mut nominal_displays = vec![None; self.types.nominals.len()];
         for &id in &executable_nominals {
+            nominal_spellings[id.0 as usize] = self.types.stable_type_spelling(CheckedType::Nominal(id));
             nominal_displays[id.0 as usize] = Some(
                 self.types.type_display(CheckedType::Nominal(id), &mut displays)?,
             );
         }
         Ok(CheckedProgramData {
+            nominal_spellings,
             nominal_displays,
             nominals: self.types.nominals.clone(),
             nominal_confinement: self
@@ -1519,14 +1522,6 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             nominal_lowering_alias,
             nominal_physical_alias,
             constants: self.types.checked_constants.clone(),
-            nominal_spellings: (0..self.types.nominals.len())
-                .map(|index| {
-                    u32::try_from(index).ok().and_then(|index| {
-                        self.types
-                            .stable_type_spelling(CheckedType::Nominal(NominalId(index)))
-                    })
-                })
-                .collect(),
             constant_spellings: self
                 .types
                 .checked_constants
@@ -3263,7 +3258,6 @@ impl<'unit> TypeContext<'unit> {
             nominal_layouts_acyclic_at: Default::default(),
             #[cfg(test)]
             layout_view_invalidated: false,
-            #[cfg(test)]
             layout_complete: Default::default(),
             nominals: Default::default(),
             templates_by_declaration: Default::default(),

@@ -160,42 +160,47 @@ impl<'unit> TypeContext<'unit> {
             c.layout_passes += 1;
             c.layout_view_misses += usize::from(self.layout_view_invalidated);
             self.layout_view_invalidated = false;
-            c.layout_slots += self.nominals.len();
+
         });
-        let mut colors = vec![0_u8; self.nominals.len()];
-        for root in self.view.nominals.iter().map(|id| id.0 as usize) {
+        let mut colors = std::collections::HashMap::new();
+        for &id in &self.view.layout_pending {
+            let root = id.0 as usize;
             #[cfg(test)]
             super::instance_work::add(|c| c.layout_roots += 1);
-            if colors[root] != 0 {
+            if self.layout_complete.contains(&id) || colors.contains_key(&root) {
                 continue;
             }
-            colors[root] = 1;
+            colors.insert(root, 1_u8);
             let mut stack = vec![(root, 0_usize, self.nominal_dependencies(root)?)];
             while let Some((current, next, dependencies)) = stack.last_mut() {
                 if *next == dependencies.len() {
                     #[cfg(test)]
+                    super::instance_work::add(|c| c.layout_nodes += 1);
+                    // A pending head can acquire a back edge on completion.
+                    // Cache only closed subgraphs, independent of the view.
+                    if self.nominal_states[*current] == 2
+                        && dependencies.iter().all(|id| self.layout_complete.contains(id))
                     {
-                        super::instance_work::add(|c| c.layout_nodes += 1);
-                        if self.nominal_states[*current] == 2
-                            && dependencies.iter().all(|id| self.layout_complete.contains(id))
-                        {
-                            let id = NominalId(u32::try_from(*current).expect("nominal id"));
-                            if !self.layout_complete.insert(id) {
-                                super::instance_work::add(|c| c.layout_revisits += 1);
-                            }
-                        }
+                        let fresh = self.layout_complete.insert(self.nominals[*current].id);
+                        #[cfg(test)]
+                        super::instance_work::add(|c| c.layout_revisits += usize::from(!fresh));
+                        debug_assert!(fresh);
                     }
-                    colors[*current] = 2;
+                    colors.insert(*current, 2);
                     stack.pop();
                     continue;
                 }
                 #[cfg(test)]
                 super::instance_work::add(|c| c.layout_edges += 1);
-                let dependency = dependencies[*next].0 as usize;
+                let child = dependencies[*next];
                 *next += 1;
-                match colors.get(dependency).copied() {
-                    Some(0) => {
-                        colors[dependency] = 1;
+                if self.layout_complete.contains(&child) {
+                    continue;
+                }
+                let dependency = child.0 as usize;
+                match colors.get(&dependency).copied() {
+                    None => {
+                        colors.insert(dependency, 1);
                         stack.push((dependency, 0, self.nominal_dependencies(dependency)?));
                     }
                     Some(1) => {
@@ -206,6 +211,12 @@ impl<'unit> TypeContext<'unit> {
                 }
             }
         }
+        #[cfg(test)]
+        super::instance_work::add(|c| {
+            c.layout_slots += colors.len();
+            c.layout_roots += self.view.layout_pending.len();
+        });
+        self.view.layout_pending.retain(|id| !self.layout_complete.contains(id));
         self.nominal_layouts_acyclic_at = Some(self.nominal_generation);
         Ok(())
     }
