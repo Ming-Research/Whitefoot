@@ -220,7 +220,7 @@ theorem continuing_cases {w : Witness R} {permits : HostPermits} {env : Env}
   obtain ⟨other, stmt, rd, fuel, written, point, x, _, called, _⟩ := opening
   have eq := Option.some.inj (point.found.symm.trans here.fn_)
   subst other
-  obtain ⟨_, _, read, _⟩ := point.row
+  obtain ⟨_, _, _, read, _⟩ := point.row
   obtain ⟨tree, scope, n, e, dc, targs, u, own, r, actual, first, decl, inside, op, typed⟩ :=
     continuing_operation h covered formed free expressions so ready arrives row noCall noJoin noHost here pass
   have same := congrArg Prod.fst (Option.some.inj (actual.symm.trans read))
