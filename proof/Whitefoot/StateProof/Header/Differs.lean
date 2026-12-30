@@ -332,10 +332,11 @@ part and `x` the value the part is directly in. -/
 def TakesAt (N : PlaceSet) (z x : Owned) : Prop :=
   ∀ p, N (tagsTo (some z) p) → Reaches z p → HasAbove x p → z.at? p = x.at? p
 
-/-- The sequences of `z` at the places of `R` are as long as those of `x`. -/
+/-- The sequences of `z` at the places of `R` are as long as those of `x` with the same
+tag, however each is stored. -/
 def Roomy (R : PlaceSet) (z x : Owned) : Prop :=
-  ∀ p hp t ps qs, R (tagsTo (some z) p) → Reaches z p → z.at? p = some (.agg hp t ps) →
-    x.at? p = some (.agg hp t qs) → qs.length ≤ ps.length
+  ∀ p hp hp' t ps qs, R (tagsTo (some z) p) → Reaches z p → z.at? p = some (.agg hp t ps) →
+    x.at? p = some (.agg hp' t qs) → qs.length ≤ ps.length
 
 theorem Reaches.nil (w : Owned) : Reaches w [] := fun q i h => by simp at h
 
@@ -457,8 +458,8 @@ theorem TakesAt.at_one {hp : Bool} {t i : Nat} {rs : Parts} {x : Owned} (h : Tak
 theorem Roomy.child {hp : Bool} {t i : Nat} {rs : Parts} {w u x : Owned}
     (h : Roomy R (.agg hp t rs) x) (hw : (rs.get? i).join = some w) (hu : x.at? [i] = some u) :
     Roomy (placesBelow R [(some t, i)]) w u := by
-  intro p hp1 t1 ps qs r r1 h1 h2
-  refine h (i :: p) hp1 t1 ps qs (by rw [tagsTo_agg, hw]; exact r) (r1.cons hw) ?_ ?_
+  intro p hp1 hp2 t1 ps qs r r1 h1 h2
+  refine h (i :: p) hp1 hp2 t1 ps qs (by rw [tagsTo_agg, hw]; exact r) (r1.cons hw) ?_ ?_
   · rw [at_cons, at_part, hw]
     exact h1
   · rw [at_cons, hu]
@@ -483,7 +484,7 @@ theorem DiffersAt.settled {o x : Owned} (d : DiffersAt N R o x) : TakesAt N o x 
     have len : ps.length = qs.length := by
       rcases room with h | ⟨r, h⟩
       · exact h
-      · exact Nat.le_antisymm h (roomy [] hp t ps qs r (.nil _) (by simp [Owned.at?]) (by simp [Owned.at?]))
+      · exact Nat.le_antisymm h (roomy [] hp hp t ps qs r (.nil _) (by simp [Owned.at?]) (by simp [Owned.at?]))
     refine congrArg (Owned.agg hp t) (parts_ext ps qs len fun i => ?_)
     by_cases n : N [(some t, i)]
     · rcases takes.at_one n with h | ⟨le, h⟩
@@ -507,19 +508,19 @@ theorem Mix.settled {o x z : Owned} (m : Mix o x z) : ∀ {N R : PlaceSet}, Diff
   induction m with
   | left o x => exact fun d _ takes roomy => d.settled takes roomy
   | right => exact fun _ _ _ _ => rfl
-  | parts o x z head one both mixed ih =>
+  | parts o x z head heap one both mixed ih =>
     intro N R d laid takes roomy
     by_cases here : N []
     · simpa [Owned.at?] using takes [] here (.nil _) (.nil _)
     cases d with
     | named h => exact absurd h here
-    | same => exact Mix.self (.parts _ _ _ head one both mixed) rfl
+    | same => exact Mix.self (.parts _ _ _ head heap one both mixed) rfl
     | @parts _ _ hp t ps qs room one1 kids =>
       rcases laid.from_agg with h | ⟨rs, rfl, _, one2, kids2⟩
       · exact absurd h here
       have len : rs.length = qs.length := by
         have grow : R [] → qs.length ≤ rs.length := fun r =>
-          roomy [] hp t rs qs r (.nil _) (by simp [Owned.at?]) (by simp [Owned.at?])
+          roomy [] hp hp t rs qs r (.nil _) (by simp [Owned.at?]) (by simp [Owned.at?])
         have e : ps.length = rs.length ∨ qs.length = rs.length := by
           rcases head with h | h
           · exact .inl h.header.2

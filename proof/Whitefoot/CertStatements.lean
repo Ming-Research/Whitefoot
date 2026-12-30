@@ -19,15 +19,19 @@ def BareSound (σ : RelSetting) (D : Derivation σ) : Prop :=
   ∀ (st : D.State) (o : Obligation) (f : RelFrame σ),
     o.certificateFree = true → D.derives st o = true → D.models st f → ObligationHolds σ f o
 
+/-- The product and identity tables at one entering frame. -/
+def FoldAt {σ : RelSetting} {D : Derivation σ} (C : CertSetting σ D) (st : D.State) (f : RelFrame σ) : Prop :=
+    (∀ a b r, (a, b, r) ∈ C.products st → ∀ x y, evalInt σ f a = some x → evalInt σ f b = some y →
+      evalInt σ f r = some (x * y)) ∧
+    ∀ a b, C.same st a b = true → evalVal σ f a = evalVal σ f b
+
 /-- The setting's folds and identities hold in every frame a state
 describes: each application of the exact multiplication row it gives has the
 product of its operands' values as its result, and two values it calls one
 are one value. Parts L8 and L5 owe it. -/
 def FoldSound {σ : RelSetting} {D : Derivation σ} (C : CertSetting σ D) : Prop :=
   ∀ (st : D.State) (f : RelFrame σ), D.models st f →
-    (∀ a b r, (a, b, r) ∈ C.products st → ∀ x y, evalInt σ f a = some x → evalInt σ f b = some y →
-      evalInt σ f r = some (x * y)) ∧
-    ∀ a b, C.same st a b = true → evalVal σ f a = evalVal σ f b
+    FoldAt C st f
 
 /-- An instance the setting says a state holds holds in every frame the state
 describes: the state holds a fact at the versions its reads name, and a later
