@@ -40,7 +40,7 @@ private theorem distinct_ids (linked : sourceDefinitions inv inputs apps = some 
     (apps.map (·.id)).Nodup := by
   by_cases bad : (apps.map (·.id)).Nodup
   · exact bad
-  simp [sourceDefinitions, linkDefinitions, guard, bad] at linked
+  simp [sourceDefinitions, linkDefinitions, guard, bad, show (failure : Option Unit) = none from rfl] at linked
 
 theorem entry_at (linked : sourceDefinitions inv inputs apps = some c.definitions)
     {i : Nat} {app : Application} (index : apps[i]? = some app) (src : PointLayout SourcePt) :
@@ -211,7 +211,7 @@ theorem shared_boundary {inv : Inventory} {app : Application} {sel : Specializat
     have empty : row = [] := by
       cases row with
       | nil => rfl
-      | cons e es => simp [guard, mode] at check
+      | cons e es => simp [guard, mode, show (failure : Option Unit) = none from rfl] at check
     exact ⟨same.trans creator, p, rfl, name, mode, rfl, empty, rfl, ty, rfl⟩
   · cases built
 

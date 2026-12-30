@@ -268,7 +268,7 @@ theorem takeArgs_ran {tc : TypeCells Ty} {a : ActId} {reach : StrandReach}
       · rename_i h s' _ got put
         obtain ⟨hs, es, u, steps, last⟩ := ih ran
         refine ⟨h :: hs, _, u, .cons (kind := .consume) rfl got ?_ steps, ?_⟩
-        · rw [if_pos moves]
+        · rw [ite_eq_left moves]
           exact ⟨rfl, put⟩
         · simpa only [List.append_assoc, List.singleton_append] using last
       · cases ran
@@ -278,7 +278,7 @@ theorem takeArgs_ran {tc : TypeCells Ty} {a : ActId} {reach : StrandReach}
       · rename_i h _ got
         obtain ⟨hs, es, u, steps, last⟩ := ih ran
         refine ⟨h :: hs, _, u, .cons (kind := .read) rfl got ?_ steps, ?_⟩
-        · rw [if_neg reads]
+        · rw [ite_eq_right reads]
           exact ⟨rfl, rfl⟩
         · simpa only [List.append_assoc, List.singleton_append] using last
       · cases ran

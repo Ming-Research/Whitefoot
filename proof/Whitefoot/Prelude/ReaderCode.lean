@@ -74,7 +74,7 @@ theorem execution_entry (prepared : R.executionCode src inv apps inputs = some c
     have kept : new.name = old.name := by
       by_cases eq : new.name = old.name
       · exact eq
-      · simp [guard, eq] at ok
+      · simp [guard, eq, show (failure : Option Unit) = none from rfl] at ok
     have eq : new = t := by simpa [guard, kept] using ok
     subst new
     obtain ⟨app, sel, orig, found, chosen, built, target, kind, row⟩ := indexedTarget_entry linked index

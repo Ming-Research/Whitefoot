@@ -45,7 +45,7 @@ theorem Application.key_origin (read : Application.ofKey inv entry key = some ap
     have noFns : key.fns = [] := by
       cases h : key.fns with
       | nil => rfl
-      | cons => simp [h, guard] at empty
+      | cons => simp [h, guard, show (failure : Option Unit) = none from rfl] at empty
     exact ⟨rfl, fn, noFns, f, found, args⟩
   · cases read
 
