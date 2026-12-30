@@ -1,6 +1,6 @@
 import Whitefoot.OwnProofs.SuppliedCreation
 import Whitefoot.TypeProof.Storage
-import Whitefoot.OwnProofs.MemberSource
+import Whitefoot.OwnProofs.MemberFacts
 
 /-!
 # A linked cell from the call through the release of its word
@@ -64,6 +64,30 @@ example {c : LinkedCode Nat} {mapping : NodeMap Pt Ty} {p next : Pt}
       .ok out events (.create kind walk value dest next)) :
     CreationFlow (InOrder.Program.mk c) (InOrder.Point.own p) (InOrder.Point.own next) kind walk :=
   InOrder.creation_flow (link.flow ran)
+
+section
+local instance : PointReading Pt := .own _
+
+/-- Check the row actually executed, before asking whether its step
+succeeds. A constructor reads its own activation above any caller. -/
+example {c : LinkedCode Nat} {f : Frame Pt} {rest : List (Frame Pt)}
+    {reach : StrandReach} {store out : Store} {events : List RowEvent} {ctl : Control Pt}
+    (entry : SuppliedCreation.Entry c cells f.point)
+    (ran : execRow reach (Code.rowAt c f.point f.act) store [] = .ok out events ctl) :
+    InOrder.SingleControl points f rest ctl := by
+  obtain ⟨_, _, first⟩ := SuppliedCreation.entryRow (f := f) entry reach store
+  rw [first] at ran
+  cases ran
+  exact InOrder.SingleControl.of_supplied rfl (.inl trivial) (fun _ _ _ eq => by cases eq)
+
+/-- An empty overlap has no member entries either. It must not take the
+single-step route used by the supplied constructor. -/
+example (f : Frame Pt) (rest : List (Frame Pt)) (p : Pt) :
+    (Control.overlap [] [] p).memberEntries = [] ∧
+    ¬ InOrder.SingleControl points f rest (.overlap [] [] p) :=
+  ⟨rfl, fun bad => bad⟩
+
+end
 
 private theorem entryMapped : Mapped points (.enter 0) := ⟨0, 1, rfl, rfl, rfl⟩
 
@@ -152,5 +176,6 @@ private def linkedTrial : Bool :=
 #print axioms Kernel.CreationFlow.at_source
 #print axioms Kernel.InOrder.creation_flow
 #print axioms Kernel.InOrder.Faces.function_at
+#print axioms Kernel.InOrder.Ordered.supplied_step
 
 end CellCreation
