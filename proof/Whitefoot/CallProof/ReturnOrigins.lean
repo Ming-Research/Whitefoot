@@ -19,6 +19,22 @@ namespace Kernel.DescribeProof.Loop
 variable {T : Type} {b : Body T} {runs : String → Option Bool} {x : String}
   {v : Held} {own : ActId} {tr : Kernel.History} {t u : Store} {e : Event}
 
+/-- The preparation point saves the exact list, in order, when the
+read values are references and their names, targets and support are
+open. A range with no elements still needs its base to be open. -/
+theorem preparedReferences (pt : SourcePt) (args : List (String × Held))
+    (typed : ∀ arg ∈ args, ReturnValue b runs arg.1 arg.2)
+    (names : ∀ arg ∈ args, arg.1.startsWith copyPrefix = false)
+    (places : ∀ arg ∈ args, arg.2.places.all Place.isOpen = true) :
+    ({ pt with caller := some (.launch none args pt.inside) } : SourcePt).refs = args := by
+  unfold SourcePt.refs
+  apply List.filter_eq_self.mpr
+  intro arg mem
+  obtain ⟨_, z, selected, _⟩ := typed arg mem
+  change (arg.2.targets.isSome && !arg.1.startsWith copyPrefix && arg.2.places.all Place.isOpen) = true
+  rw [(RowFormedStep.held_parts selected).1, names arg mem, places arg mem]
+  rfl
+
 /-- Keep the selection of the last write, including the base of an
 empty range. Do not require a node at the member's return. -/
 def ReturnRecord (b : Body T) (runs : String → Option Bool) (own : ActId) (x : String) (tr : Kernel.History) : Prop :=
@@ -344,18 +360,14 @@ theorem lastReturnBinding (run : RunTo c env ms n) (member : own.1 ≠ [])
       exact (member (congrArg Prod.fst eq)).elim
   · exact step
 
-/-- Classify the value at its producing step. Recover the last event
-from the final log only after ruling out an owned value. -/
+/-- A same-value write may have replaced the binding event. Read the
+last record from the final log after independently classifying the value. -/
 theorem returnRecordAlong (run : RunTo c env ms n) (member : own.1 ≠ [])
     (log : ExitHistory.Logged (ms n).store (ms n).trace)
     (get : (ms n).store.root? (.binding own x) = some v)
-    (classify : ∀ j < n, ∀ src, stepAt c env (ms j) src = some (ms (j + 1)) →
-      (ms j).store.root? (.binding own x) ≠ some v →
-      (∀ k, j < k → k ≤ n → (ms k).store.root? (.binding own x) = some v) →
-      ReturnValue b runs x v) :
+    (classified : ReturnValue b runs x v) :
     ReturnRecord b runs own x (ms n).trace ∧ v.targets.isSome = true := by
-  obtain ⟨j, lt, src, step, changed, kept⟩ := lastValueChange run member get
-  obtain ⟨decl, z, sel, kind⟩ := classify j lt src step changed kept
+  obtain ⟨decl, z, sel, kind⟩ := classified
   have targets := (RowFormedStep.held_parts sel).1
   obtain ⟨i, _, last, _, _⟩ := lastReturnBinding run member log get targets
   refine ⟨⟨decl, i, _, v.support, z, last, (WritableStates.record_sel targets).trans sel, kind⟩, ?_⟩
@@ -363,21 +375,19 @@ theorem returnRecordAlong (run : RunTo c env ms n) (member : own.1 ≠ [])
 
 end Prefix
 
-/-- Classify one private lookup from its actual producer and the last
-record. A row prefix needs this even when the return has no successor. -/
+/-- Classify the private lookup before the return starts. Its selection
+comes from the producing step, independently of the return's redirections
+and of whether the last event wrote an equal value. -/
 theorem returnValueAlong [DecidableEq T] {code : Started SiteCode} {env : Env}
     {ms : Nat → Machine SourcePt} {n : Nat}
     (run : RunTo code env ms n) (member : own.1 ≠ [])
-    (log : ExitHistory.Logged (ms n).store (ms n).trace)
     (get : (ms n).store.root? (.binding own x) = some v)
     (origins : ∀ j < n, ∀ source, stepAt code env (ms j) source = some (ms (j + 1)) →
       (ms j).store.root? (.binding own x) ≠ some v →
       (∀ k, j < k → k ≤ n → (ms k).store.root? (.binding own x) = some v) →
       ReturnOrigin code source fn b runs own x (ms j) v) : ReturnValue b runs x v := by
-  obtain ⟨record, ref⟩ := returnRecordAlong (b := b) (runs := runs)
-    run member log get (fun j lt source step changed kept =>
-      ReturnOrigin.value (before := ms j) changed (origins j lt source step changed kept))
-  exact record.value log get ref
+  obtain ⟨j, lt, source, step, changed, kept⟩ := lastValueChange run member get
+  exact ReturnOrigin.value changed (origins j lt source step changed kept)
 
 /-- At a member end the body belongs to the node about to be
 exposed. Use the last records for this very frame and the actual tape
@@ -411,9 +421,12 @@ theorem Handed.returnAnswers {R : Reader} {wit : Witness R} {src : SourceProgram
   subst m
   apply handed.readsAt (m := ms n) (fn := fn) (body := body) plain chapters free frame.1.1
   intro x hx v get
-  exact returnValueAlong (fn := fn) run member log get fun j lt source step =>
-    origins x hx j lt source step v
+  have value := returnValueAlong (fn := fn) (b := body) (runs := wit.types.runs fn)
+    run member get fun j lt source step => origins x hx j lt source step v
+  obtain ⟨record, ref⟩ := returnRecordAlong run member log get value
+  exact record.value log get ref
 
+#print axioms preparedReferences
 #print axioms returnValueAlong
 #print axioms formationKindsOfRow
 #print axioms ReturnOrigin.value
