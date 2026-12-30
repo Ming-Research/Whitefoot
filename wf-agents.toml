@@ -183,6 +183,13 @@ too_long = "215m"
 # filter. Set this to false to recognize engine merges by shape (see `lot_most`).
 publish_runs = true
 
+# For a batch the builder runs the whole proof check, going on from the build
+# it kept; the other workflows run hosted beside it. Hosted proof runs take its
+# place where the builder gives no verdict.
+[ci.full.whole]
+workflows = ["proof.yml"]
+too_long = "40m"
+
 # The workflow the engine starts once a week: the gate, the I/O hosts, the
 # sanitizers and the runtime's model check, which no merge runs, on main's head
 # (`.github/workflows/weekly.yml`). The first three check what
@@ -447,6 +454,11 @@ delete_branch = false
 # (for example, the GitHub App lacks Checks write permission), no lot merges.
 # Fix publication or have the owner merge the rollback outside the engine.
 lot_most = 6
+# Once the project has an item on the flow `batch`, works whose reviews passed
+# go into the branch `mq`, are checked together, and an agent mends what fails;
+# main moves by one push. The way back is in wf-agents'
+# docs/direct-checks-and-batches.md: this line alone does not undo it.
+batches = true
 
 # The paths that govern the project's agents and checks, which the owner
 # changes: where a work's change touches one, the work says why, and the
