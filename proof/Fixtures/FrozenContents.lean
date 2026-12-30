@@ -798,4 +798,184 @@ private def guardAttempt (h : Held) (next : Test) : Bool :=
 #guard guardAttempt (.owned (.handle child)) (.read (byte child) fun _ => .result true)
 #guard !guardAttempt (.owned (.handle child)) (.read (byte other) fun _ => .result true)
 
+/-! The same member calls the creator in both schedules. Only the
+environment changes. The incompatible value is a local machine probe. -/
+namespace MemberCreation
+
+private def env (taken : Bool) : Env := { overlap := fun _ _ => taken }
+private def sid (taken : Bool) : StrandId := if taken then [0] else []
+private def creator : ActId := ([0], 1)
+private def number : ObjId := ([0], 0)
+private def dest := v creator "f"
+private def bad : Owned := .int 64 false 7
+
+private def make (x : Owned) (a : ActId) : Control Pt :=
+  .create .frozen (releaseWalk cells "u8") x (v a "f") (3, 1)
+
+private def script (x : Owned) : Script := ⟨[
+  [fun _ => .finish (.overlap [((1, 0), []), ((2, 0), [])] [] (0, 1)),
+   fun _ => .finish (.ret [statusOwned 0])],
+  [fun _ => .finish (.call (3, 0) [] [] (1, 1)), fun _ => .finish (.ret [])],
+  [fun _ => .finish (.ret [])],
+  [fun a => .finish (make x a),
+   fun a => .finish (.scopeExit ["f"] [(v a "f", releaseWalk cells "Frozen<u8>")] (3, 2)),
+   fun _ => .finish (.ret [])]]⟩
+
+private def launched (x : Owned) (b : Bool) : Machine Pt :=
+  (stepAt (script x) (env b) (Machine.start (script x)) (.strand [])).get (by cases b <;> rfl)
+
+private def called (x : Owned) (b : Bool) : Machine Pt :=
+  (stepAt (script x) (env b) (launched x b) (.strand (sid b))).get (by cases b <;> rfl)
+
+private def installed (x : Owned) (b : Bool) : Machine Pt :=
+  (stepAt (script x) (env b) (called x b) (.strand (sid b))).get (by cases b <;> rfl)
+
+private def current (x : Owned) (b : Bool) : Strand Pt :=
+  ((called x b).strand? (sid b)).get (by cases b <;> rfl)
+
+private def frame : Frame Pt := { point := (3, 0), act := creator, origin := [0] }
+
+example (x : Owned) (b : Bool) : OrderedAt (script x) (env b) (Machine.start (script x)) :=
+  ⟨.refl _, by intro a h; cases h⟩
+
+example (x : Owned) (b : Bool) : (launched x b).members =
+    [([0], ⟨[], 0, 0, b⟩), ([1], ⟨[], 0, 1, b⟩)] := by cases b <;> rfl
+
+private theorem running (x : Owned) (b : Bool) :
+    RunningFrame (script x) (env b) (called x b) (sid b) (current x b) frame := by
+  refine ⟨.step _ (launched x b) _ (.strand []) ?_
+    (.step _ (called x b) _ (.strand (sid b)) ?_ (.refl _)), ?_, ?_, ?_, ?_, ?_⟩
+  all_goals cases b <;> first | rfl | exact ⟨_, rfl⟩
+
+private theorem orderedCall (x : Owned) : OrderedFrame (script x) (env false) (called x false) [] (current x false) frame := by
+  refine ⟨running x false, ?_⟩
+  intro a h
+  change a ∈ [([0], ⟨[], 0, 0, false⟩), ([1], ⟨[], 0, 1, false⟩)] at h
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at h
+  rcases h with rfl | rfl <;> rfl
+
+private theorem takenCall (x : Owned) : ¬ NoneTaken (called x true) := by
+  intro ordered
+  have h := ordered ([0], ⟨[], 0, 0, true⟩) (.head _)
+  cases h
+
+example (x : Owned) (b : Bool) :
+    execRow (current x b).reach (Code.rowAt (script x) frame.point frame.act) (called x b).store [] =
+      .ok (called x b).store [] (make x creator) := by rfl
+
+example (x : Owned) (b : Bool) :
+    ∃ m, applyControl (env b) (called x b) (current x b) frame (current x b).frames.tail
+      (make x creator) [] [] = .next m [] ∧ commit m [] = installed x b := by
+  cases b <;> exact ⟨_, rfl, rfl⟩
+
+example (x : Owned) (b : Bool) :
+    stepAt (script x) (env b) (called x b) (.strand (sid b)) = some (installed x b) := by
+  cases b <;> rfl
+
+private theorem cut (x : Owned) (b : Bool) (n : Nat) :
+    rowStoreBefore (script x) (called x b) (current x b) frame n = some (called x b).store := by
+  cases n <;> rfl
+
+example (x : Owned) (b : Bool) (n : Nat) (s : Store) (rt : Store → Root → Option String)
+    (q : Place) (o : ObjId) (t : String)
+    (atCut : rowStoreBefore (script x) (called x b) (current x b) frame n = some s)
+    (head : RowEdit.handleHead cells s (rt s) q = some (o, t)) :
+    ∃ p, RowEdit.handleHead cells (called x b).store (rt (called x b).store) p = some (o, t) := by
+  rw [cut] at atCut
+  cases atCut
+  exact ⟨q, head⟩
+
+private def events : List (Ev String) := [.share "f" (.leaf (.lit (u8 7))) "u8"]
+
+private def body : Body String :=
+  { locals := [("f", "Frozen<u8>", .own)]
+    nodes := [{ evs := events, succ := [1] }, {}, {}] }
+
+private def prog : OwnProgram String := [{}, {}, {}, body]
+private def points : NodeMap Pt String := { node := some }
+
+private def matchesCreation (x : Owned) (b : Bool) :=
+  controlMatches { ctx with body := body } 3 prog points Sym.own {} events
+    (called x b).store creator (make x creator)
+
+private def afterTypes (x : Owned) (b : Bool) :=
+  let m := installed x b
+  stackRootTy prog points ((m.strand? (sid b)).map Strand.frames |>.getD []) m.store
+
+private def transition (x : Owned) (b : Bool) : Bool :=
+  let m := called x b
+  let st := current x b
+  let u := installed x b
+  m.store.placeExists dest && (m.store.get? dest).isNone && st.reached dest == dest &&
+    (m.counts [0]).creations == 0 && (m.obj? number).isNone &&
+    (u.counts [0]).creations == 1 && u.obj? number == some { kind := .frozen, handles := 1 } &&
+    u.store.root? (.frozen number) == some (.owned x) &&
+    u.store.get? dest == some (.owned (.handle number)) &&
+    RowEdit.handleHead cells u.store (afterTypes x b) dest == some (number, "u8")
+
+#guard !fitsTy cells "u8" bad
+#guard fitsTy cells "u8" (u8 7)
+#guard [false, true].all fun b =>
+  transition bad b && transition (u8 7) b && !matchesCreation bad b && matchesCreation (u8 7) b
+
+example (b : Bool) : ¬ FrozenFits cells (afterTypes bad b) (installed bad b).store := by
+  intro fit
+  have head : RowEdit.handleHead cells (installed bad b).store (afterTypes bad b) dest =
+      some (number, "u8") := by cases b <;> rfl
+  obtain ⟨v, root, ok⟩ := fit number "u8" (.head head)
+  have stored : (installed bad b).store.root? (.frozen number) = some (.owned bad) := by
+    cases b <;> rfl
+  have eq := Held.owned.inj (Option.some.inj (root.symm.trans stored))
+  subst v
+  exact absurd ok (by decide +kernel)
+
+private def rows (b : Bool) :=
+  RowsRealizeAt (script bad) (env b) cells (fun _ _ _ => false) prog points
+    (fun _ _ => Sym.own) (called bad b)
+
+-- Both guarded comparisons lose their ordered antecedent at this launch.
+example : rows true := by
+  constructor
+  · intro h
+    exact (takenCall bad h).elim
+  · intro _ _ _ _ _ h
+    exact (takenCall bad h.2).elim
+
+example : CreationsWalkAt (script bad) (env true) cells prog points (called bad true) := by
+  intro _ _ _ _ _ _ _ _ _ _ h
+  exact (takenCall bad h.2).elim
+
+example : ¬ rows false := by
+  intro h
+  have ordered := orderedCall bad
+  let st := current bad false
+  let m := called bad false
+  have frames : st.frames = frame :: st.frames.tail := by rfl
+  have check := (h.1 ordered.2 [] st frame st.frames.tail ordered.1 frames).2
+  rcases check with ⟨fn, j, pt, ok, _⟩ | ⟨below, tail, _, ends⟩
+  · change some (3, 0) = some (fn, j) at pt
+    cases pt
+    have refused : frameRealizes cells Sym.own prog points (fun _ _ _ => false) 3 0 m.store
+        (rowStoreBefore (script bad) m st frame) frame st.frames.tail (m.counts frame.origin).started
+        (execRow st.reach (Code.rowAt (script bad) frame.point frame.act) m.store []) = false := by
+      decide +kernel
+    exact Bool.noConfusion (refused.symm.trans ok)
+  · change false = true at ends
+    cases ends
+
+example (b : Bool) : FrozenFits cells (afterTypes (u8 7) b) (installed (u8 7) b).store := by
+  apply HandleTypes.fits_of_closed (claims := [(number, "u8")])
+  cases b <;> decide +kernel
+
+private def completed (b : Bool) : Bool :=
+  match run (script (u8 7)) (env b) 40 with
+  | .ended xs m => xs == [status 0] && m.members.contains ([0], ⟨[], 0, 0, b⟩) &&
+      m.members.contains ([1], ⟨[], 0, 1, b⟩)
+  | _ => false
+
+#guard completed false
+#guard completed true
+
+end MemberCreation
+
 end Probe.FrozenContents
