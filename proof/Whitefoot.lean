@@ -723,6 +723,7 @@ import Whitefoot.ReferenceFlow
 import Whitefoot.ReferenceLedger
 import Whitefoot.SiteReading
 import Whitefoot.SiteStates
+import Whitefoot.QuotientProof
 import Whitefoot.SiteTypes
 import Whitefoot.SiteTypesProof
 import Whitefoot.SiteHeld
