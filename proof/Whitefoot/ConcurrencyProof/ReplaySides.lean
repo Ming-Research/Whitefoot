@@ -175,7 +175,7 @@ theorem dropOne (h : Adds R m n) (act : ActId) : Adds R m (n.dropActivation act)
   obtain ⟨es, eq, each⟩ := h
   exact ⟨es, eq, each⟩
 
-theorem finish (h : Adds R m n) (v : Held) : Adds R m { n with ended := some v } := by
+theorem finish (h : Adds R m n) (v : List Held) : Adds R m { n with ended := some v } := by
   obtain ⟨es, eq, each⟩ := h
   exact ⟨es, eq, each⟩
 
