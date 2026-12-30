@@ -1708,6 +1708,7 @@ import Whitefoot.EntryBindings
 import Whitefoot.EntryOccurrences
 import Whitefoot.EntrySelections
 import Whitefoot.EntryWritePlaces
+import Whitefoot.EntryCapture
 import Whitefoot.CreationTypes
 import Whitefoot.RetainedHandles
 import Whitefoot.LiveRootTypes
