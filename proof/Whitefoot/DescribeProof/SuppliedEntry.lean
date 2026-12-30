@@ -450,7 +450,7 @@ theorem suppliedEntriesMeet : SuppliedEntriesMeet := by
         h free m prior so s st f run outside
     exact ⟨m₀, s₀, st₀, f₀, fn, sig, ty, written, entered.run⟩
   · rcases StepReasons.stop_operations stop owner with
-      ⟨f, st, ready, found, _⟩ | ⟨st, o, header, seen, next, found, _, _, mode, _, test⟩
+      ⟨f, st, ready, found, _⟩ | ⟨st, o, header, seen, next, found, _, _, mode, _, _, test⟩
     · obtain ⟨live, st', found', _, owes, mode, rest, frames⟩ := ready
       obtain rfl := Option.some.inj (found'.symm.trans found)
       refine ⟨st', f, ⟨reach', live, found, owes, mode, rest, frames⟩, fun source => notSource ?_⟩
