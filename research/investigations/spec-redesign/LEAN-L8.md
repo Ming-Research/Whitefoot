@@ -9,6 +9,13 @@ the premise or passage when reading its current account.
 The current statement inventory comes from `lake exe theorems` and
 `proof/Whitefoot/open/`.
 
+The [component audit](LEAN-L8/893.md#component-applications) separates
+the ten component proofs from coverage along a run. At a STATE-4 join,
+the model looks up an element measure on a version read, including
+a reference resolved to that read. A projected slot or an unresolved
+reference read does not supply that lookup. The [measure comparison](LEAN-L8/893.md#state-4-below-a-subscript)
+distinguishes this limit from a source verdict and from the length of a range itself.
+
 Item 496 (L8) models the state of chapter 11 of `spec/next/kernel-spec.md`:
 STATE-1, STATE-3, STATE-6, STATE-2, STATE-4 and STATE-5, and CALL-6, which
 `proof/Whitefoot/coverage.txt` gives to this part. The part is ten files
