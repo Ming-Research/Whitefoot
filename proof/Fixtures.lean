@@ -621,3 +621,4 @@ import Fixtures.RootKeys
 import Fixtures.FormationCuts
 import Fixtures.SourceWaits
 import Fixtures.SelectionCuts
+import Fixtures.WriteOccurrences
