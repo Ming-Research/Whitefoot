@@ -1,3 +1,4 @@
+import Whitefoot.StampedRow
 import Whitefoot.OwnProofs.ExitFacts
 import Whitefoot.OwnProofs.Store
 import Whitefoot.OwnProofs.NodeAcceptance
@@ -69,31 +70,6 @@ theorem Machine.noteClaims_origins : ∀ (accs : List Access) (m : Machine P),
     unfold Machine.noteClaims at ih ⊢
     rw [List.foldl_cons, ih]
     split <;> (try split) <;> rfl
-
-/-- The control receives the row's physical claims and its attributed events.
-For a row without a boundary this reduces to the ordinary row machine. -/
-def Machine.afterStampedRow (m : Machine P) (s : StrandId) (store : Store)
-    (evs : List RowEvent) (w : WindowStamp) : Machine P :=
-  match w.boundary with
-  | none => m.afterRow s store evs
-  | some _ => (({ m with store } : Machine P).emit s (w.kinds evs)).noteClaims (RowEvent.accesses evs)
-
-theorem Machine.afterStampedRow_eq (m : Machine P) (s : StrandId) (store : Store)
-    (evs : List RowEvent) (w : WindowStamp) :
-    m.afterStampedRow s store evs w =
-      (({ m with store } : Machine P).emit s (w.kinds evs)).noteClaims (RowEvent.accesses evs) := by
-  obtain ⟨boundary, waiting⟩ := w
-  cases boundary with
-  | some => rfl
-  | none =>
-    have same : (WindowStamp.mk none waiting).kind = RowEvent.toEvKind := by
-      funext e
-      cases e with
-      | refBind => rfl
-      | access a v =>
-        obtain ⟨kind, place, claim, update, deferred⟩ := a
-        cases kind <;> rfl
-    simp [Machine.afterStampedRow, Machine.afterRow, WindowStamp.kinds, same]
 
 theorem Machine.afterStampedRow_counts (m : Machine P) (s : StrandId) (store : Store)
     (evs : List RowEvent) (w : WindowStamp) (o : StrandId) :

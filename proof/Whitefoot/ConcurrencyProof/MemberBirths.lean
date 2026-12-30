@@ -567,7 +567,8 @@ private theorem rowStep_shape {t : Strand P} {f : Frame P} {fs : List (Frame P)}
     (hr : execRow t.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl) :
     ∃ (v : Machine P) (accs : List Access) (eff' : List Effect),
       (∀ o, v.counts o = m.counts o) ∧ v.members = m.members ∧
-        applyControl env v t f fs ctl accs eff' = .next w eff := by
+        applyControl env v (windowStrand t fs ctl (windowBoundary c m.store store t f fs ctl))
+          f fs ctl accs eff' = .next w eff := by
   simp only [rowStep, hf, hr] at ok
   refine ⟨_, _, _, ?_, ?_, ok⟩
   · exact row_counts m store t.id _ _

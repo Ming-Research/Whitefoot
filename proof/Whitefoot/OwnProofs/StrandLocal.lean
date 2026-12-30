@@ -617,11 +617,8 @@ theorem invApart_of_apart {Z : Root → Prop} {e : Event} (he : EvApart Z e) {ev
       cases hev
       exact hz (by rw [hak]; decide)
     · rename_i hak
-      split at hev
-      · cases hev
-        exact hz (by rw [hak]; decide)
-      · cases hev
-        exact hz (by rw [hak]; decide)
+      cases hev
+      split <;> exact hz (by rw [hak]; decide)
     · simp at hev
   · rename_i rs hk
     cases hev
@@ -629,7 +626,7 @@ theorem invApart_of_apart {Z : Root → Prop} {e : Event} (he : EvApart Z e) {ev
   · rename_i b hk
     have away : b.holders.contains r = false :=
       Bool.eq_false_iff.mpr fun hit => he.2.2.2.2 b hk r (List.contains_iff_mem.mp hit) hr
-    simp [away] at hev
+    simp only [away, Bool.false_eq_true, ↓reduceIte, reduceCtorEq] at hev
   · simp at hev
 
 /-- An event apart from the roots `Z` names completes no statement that a

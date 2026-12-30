@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.Cover
+import Whitefoot.StampedRow
 
 /-!
 # Part L4, block F, part 4 (#1148): what a call selects for its callee
@@ -792,8 +793,9 @@ private theorem call_applied {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandI
     (hres : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok store evs ctl)
     (hstep : stepBy R.code R.env m s = some m') :
     ∃ callers m'' e, st.frames = f :: callers ∧ m' = commit m'' e ∧
-      applyControl R.env (m.afterRow s store evs) { st with steps := st.steps + 1, frames := f :: callers }
-        f callers ctl (RowEvent.accesses evs)
+      applyControl R.env (m.afterStampedRow s store evs (rowStamp R.code m.store store st f callers ctl))
+        (windowStrand { st with steps := st.steps + 1, frames := f :: callers } callers ctl
+          (windowBoundary R.code m.store store st f callers ctl)) f callers ctl (RowEvent.accesses evs)
         (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) = .next m'' e := by
   obtain ⟨_, hend, hs, hp, hm, callers, hfr⟩ := hrun
   have hid : st.id = s := by
@@ -816,7 +818,7 @@ private theorem call_applied {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandI
   rw [hreach] at hss
   simp only [hfr, hres] at hss
   refine ⟨callers, m'', e, hfr, hm', ?_⟩
-  rw [← hid]
+  rw [← hid, Machine.afterStampedRow_eq]
   exact hss
 
 /-- A call binds its arguments in the next activation of its frame's origin. -/
