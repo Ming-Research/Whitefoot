@@ -98,6 +98,7 @@ impl Kept {
                     PlaceStep::Index(value) => PlaceStep::Index(one_index(value)),
                     PlaceStep::Page(value) => PlaceStep::Page(one_index(value)),
                     PlaceStep::Entries(value) => PlaceStep::Entries(one_value(value)),
+                    PlaceStep::Range(range) if range.all => PlaceStep::Range(range.goal_identity()),
                     PlaceStep::Range(range) => PlaceStep::Range(CapturedRange {
                         start: one_value(range.start),
                         end: one_value(range.end),
@@ -495,8 +496,7 @@ impl Places {
         left == right
             && steps
                 .iter()
-                .flat_map(|kept| kept.step.captured())
-                .all(|value| value.provably_same(value))
+                .all(|kept| super::steps_provably_same(kept.step, kept.step))
     }
 
     /// Where the whole storage of `root` stands in the set's order, when it

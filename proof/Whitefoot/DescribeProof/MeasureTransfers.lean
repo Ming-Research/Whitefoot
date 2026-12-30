@@ -76,6 +76,20 @@ theorem acts_inputs {acts : List (Act σ)} (laws : StateLaws σ)
     have eq := output.1 n hn
     rw [evalAll_supply v s batch fresh] at eq
     exact eq.trans (Identities.keeps_down wf next sub kept n hn)
+  | known s act acts a b c prior x h out isVal here rest ih =>
+    simp only [State.actsFormed, Bool.and_eq_true] at formed
+    obtain ⟨batch, fresh, one, knows⟩ := here v input cover
+    obtain ⟨u, raw, output⟩ := FormsProof.act_covered laws wf formed.1
+      (coversUnder_supply batch fresh cover) one
+    obtain ⟨sub, next⟩ := Identities.perform_ok laws wf formed.1
+    obtain ⟨w, done, kept, after, steps⟩ := ih next formed.2
+      (show FromKnown s act a b prior x h u from
+        ⟨⟨v, batch, input, cover, fresh, one, output⟩, (output.2 x isVal).symm.trans knows⟩) raw
+    refine ⟨w, done, ?_, after, .cons fresh one output raw steps⟩
+    intro n hn
+    have eq := output.1 n hn
+    rw [evalAll_supply v s batch fresh] at eq
+    exact eq.trans (Identities.keeps_down wf next sub kept n hn)
 
 /-- Changing the physical store off the observed places keeps the symbolic
 values at the same valuation, even for a partially observed formal. -/
@@ -109,9 +123,9 @@ theorem header_inputs {derives : State σ → Obligation → Bool} {h : HeaderIn
              let m := (t.valuesFor (clauseNames h) (fun _ => none) (some (h.stated.flatMap Stated.readUses))).2
              CoversUnder σ t a mid ∧ FromHeader st s h a prior mid ∧ KeepsHeaderValues σ st h u mid ∧
                KeepsInputs t mid w ∧ w = mid.supply (m.batch σ (pointFrame σ t mid a)) ∧
-               (SingleBases t mid → ∀ use ∈ h.stated.flatMap Stated.readUses, ∀ b y,
+               (∀ use ∈ h.stated.flatMap Stated.readUses, ∀ b y,
                  use.selection = some b → use.mapped m = some y → m.length use.root = none →
-                 ∃ x ty, Holds1 (header σ derives st h) w y x ty ∧ typedHeld σ (.owned x) ty = true) := by
+                 SelectedBases t mid use.root → ∃ x ty, Holds1 (header σ derives st h) w y x ty ∧ typedHeld σ (.owned x) ty = true) := by
   obtain ⟨u, summaries, kept, fromSummary, roots⟩ :=
     headerSummaries_covered headerExtends headerIterationsKept headerSummariesAgree arrived
   obtain ⟨mid, values, same⟩ := headerBinderCovered σ derives st h nexts s a v u sound arrived kept summaries
@@ -119,7 +133,7 @@ theorem header_inputs {derives : State σ → Obligation → Bool} {h : HeaderIn
   have carry : ∀ {z w}, CoversUnder σ z a w → KeepsHeaderValues σ st h u w →
       FromHeader st s h a prior w := by
     intro z w raw eq
-    refine ⟨v, input, headerArrival_covers arrived.2.2.2.2, ?_,
+    refine ⟨v, input, headerArrival_covers arrived.2.2.2.2.2, ?_,
       summaryFrom_of_values (raw.1.trans summaries.1.symm) (raw.2.1.trans summaries.2.1.symm)
         eq names fromSummary, fun x hx => (eq.2.2 _ (rootValues_has arrived.2.1 x hx)).trans (roots x hx)⟩
     intro n hn
@@ -140,13 +154,13 @@ open HeaderPlaces
 -- A partial version at the actual input, before overlaying from the store.
 theorem header_input_differs {h : HeaderInfo} {nexts : List (State σ)} {s : State σ} {r old now : String}
     {ty : σ.Ty} {x y : Owned} (arrived : ArrivesAtHeader σ st h nexts s a v)
-    (kept : h.keptByNexts st nexts = true) (part : h.takesPart r = true)
+    (part : h.takesPart r = true)
     (first : st.rootVer r = some old) (last : s.rootVer r = some now) (type : st.tyOf old = some ty)
     (start : contentValue (evalAll σ v st) old = some x)
     (finish : contentValue (evalAll σ v s) now = some y) :
     DiffersAt (namedAt σ (h.placesOf r) (st.projectionOf r).isSome ty)
       (roomsAt σ (h.placesOf r) (st.projectionOf r).isSome ty) x y := by
-    obtain ⟨laws, wf, all, formed, edge⟩ := arrived
+    obtain ⟨laws, wf, all, formed, kept, edge⟩ := arrived
     cases edge with
     | base =>
       have eq := Option.some.inj (first.symm.trans last)
@@ -156,16 +170,6 @@ theorem header_input_differs {h : HeaderInfo} {nexts : List (State σ)} {s : Sta
       exact .same x
     | next _ _ _ _ _ _ _ member raw _ _ _ _ _ _ _ _ _ =>
       exact backedge_differs laws wf (all _ member) formed kept member raw part first last type start finish
-
-/-- The overlay fold keeps its original left operand as a source for
-retained parts, even when a later pattern crosses an earlier one. -/
-theorem header_overlay_mix (projected : Bool) (old actual : Owned) (ty : σ.Ty)
-    (patterns : List ChangedPlace) :
-    Mix old actual (headerOverlay σ projected old actual ty patterns) := by
-  induction patterns generalizing old with
-  | nil => exact .left _ _
-  | cons c cs ih =>
-    exact (ih (overlayPlace σ projected old actual ty c)).trans (overlayPlace_mix projected old actual ty c)
 
 open Iterations Growing
 open HeaderSummary (versionName)
@@ -201,6 +205,6 @@ theorem header_overlay_at {h : HeaderInfo} {nexts : List (State σ)} {s : State 
   have value := header_over ok u node (Bool.eq_false_iff.1 part) before
     ((tyOf_cases wf ok sub (.inl has)).trans type) (actual.trans physical)
   obtain ⟨takes, room⟩ := overlay_takes laws listed (st.projectionOf r).isSome x z ty
-  exact ⟨_, value, overlay_differs _ _ _ _ _, takes, room, header_overlay_mix _ _ _ _ _⟩
+  exact ⟨_, value, overlay_differs _ _ _ _ _, takes, room, headerOverlay_mix _ _ _ _ _⟩
 
 end Kernel.StateProof

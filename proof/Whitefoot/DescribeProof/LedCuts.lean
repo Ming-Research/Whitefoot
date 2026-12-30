@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Forms.Taken
 import Whitefoot.DescribeProof.LedLengths
 import Whitefoot.DescribeProof.Forms.NamesKept
 import Whitefoot.DescribeProof.Transfers
@@ -26,13 +27,14 @@ theorem earlier (laws : StateLaws σ) {st : State σ} {acts : List (Act σ)} {a 
     (taken : ActsTaken σ st acts a b prior out) (well : st.WellFormed = true)
     (formed : st.actsFormed acts = true) (held : out w) (covers : CoversUnder σ (st.applyAll acts) b w) :
     ∃ v, prior v ∧ CoversUnder σ st a v ∧ Earlier st v (st.applyAll acts) w := by
-  induction taken with
-  | nil => exact ⟨w, held, covers, fun _ h => h, fun _ _ => rfl⟩
-  | cons st act acts a a' b prior out here rest ih =>
+  induction acts generalizing st a prior with
+  | nil => cases taken; exact ⟨w, held, covers, fun _ h => h, fun _ _ => rfl⟩
+  | cons act acts ih =>
+    obtain ⟨mid, inputs, first, rest⟩ := FormsProof.taken_split [act] (ys := acts) taken
     simp only [State.actsFormed, Bool.and_eq_true] at formed
     obtain ⟨extends_, next⟩ := (transfersExtend σ (fun _ _ => false) laws).2.1 st act well formed.1
-    obtain ⟨u, from_, _, kept⟩ := ih next formed.2 held covers
-    obtain ⟨v, before, covered, inputs⟩ := fromAct_keeps from_
+    obtain ⟨u, from_, _, kept⟩ := ih rest next formed.2 covers
+    obtain ⟨v, before, covered, inputs⟩ := fromAct_keeps (from_one first u from_)
     refine ⟨v, before, covered, fun n mem => kept.sub n (extends_.1.1 n mem), ?_⟩
     intro n mem
     exact (inputs n mem).trans ((content_sub u well next extends_.1.1 n mem).symm.trans

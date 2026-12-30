@@ -68,13 +68,14 @@ def read (src : Source) : SiteTypes :=
 /-- Only the type cells, fields, slots and value judgment are taken from
 this input. Row effects and carried clauses are supplied by the site. -/
 def cellsOf (d : SiteTypes) : ChapterInput where
+  symbolicLayout _ := (1, 1)
   inv := d.inv
   order := {}
   consts := secondCaseRelSetting.constant
   rowPaths := secondCaseStateSetting.rowPaths
   rowWrites := secondCaseStateSetting.rowWrites
   rowOp := secondCaseStateSetting.rowOp
-  rowStored := secondCaseStateSetting.rowStored
+  constructed _ _ := none
   rowRefs := secondCaseStateSetting.rowRefs
   component := secondCaseStateSetting.component
   Carried := Lifted MT

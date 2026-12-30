@@ -277,7 +277,7 @@ theorem recording (K : RunsAt w permits src env start received m) (ready : Ready
 /-- After the change the row makes, the last reference the trace records at a root
 that holds one is the one it holds. -/
 theorem makes_recorded (K : RunsAt w permits src env start received m)
-    (attempts : RowsAttemptTheirNode (w.realized src env start received)) (ready : Ready m s f)
+    (attempts : (w.realized src env start received).run.RowsAttemptTheirNode) (ready : Ready m s f)
     (found : m.strand? s = some strand)
     (makes : RowMakes strand.reach (Code.rowAt (R.code src) f.point f.act) m.store acc p h t) :
     ∀ r x ts, t.root? r = some x → x.targets = some ts → ∃ i,

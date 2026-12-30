@@ -2,6 +2,7 @@ import Whitefoot.ConcurrencyProof.ReplaySteps
 import Whitefoot.OwnProofs.ConsumeKeeps
 import Whitefoot.OwnProofs.HostCalls
 import Whitefoot.OwnProofs.OtherRoots
+import Whitefoot.OwnProofs.WholeRuns
 import Whitefoot.ConcurrencyProof.FrameStep
 import Whitefoot.ConcurrencyProof.OwnStep
 
@@ -35,7 +36,7 @@ theorem goto_same (st : Strand P) (p : P) : (st.goto p).id = st.id ∧ (st.goto 
 
 /-- Where the step of a strand leaves an object it held held by none, the strand
 ran the row that completes its atomic statement. -/
-theorem ends_step (reach : R.Reached m) (hss : stepStrand R.code R.env m s = .next m₂ e) {st : Strand P}
+theorem ends_step (reach : R.run.Reached m) (hss : stepStrand R.code R.env m s = .next m₂ e) {st : Strand P}
     (hs : m.strand? s = some st) (held : o ∈ st.holding) (free : ∀ y ∈ m₂.strands, o ∉ y.holding) :
     ∃ f store evs n, RunningFrame R.code R.env m s st f ∧
       execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok store evs (.atomicEnd n) ∧
@@ -64,10 +65,11 @@ theorem ends_step (reach : R.Reached m) (hss : stepStrand R.code R.env m s = .ne
         unfold rowStep at hss
         simp [hfr] at hss
       | cons f callers =>
-        have running : RunningFrame R.code R.env m s st f := ⟨reach.2.2.1, hend, hs, hp, hmode, callers, hfr⟩
+        have running : RunningFrame R.code R.env m s st f :=
+          ⟨Realized.run_at.mp reach.2.2.1, hend, hs, hp, hmode, callers, hfr⟩
         obtain ⟨store, evs, ctl, hex, hss⟩ := ReplaySteps.rowRaw hss hs hp hmode hfr
         have res : R.result m st f = .ok store evs ctl := hex
-        obtain ⟨fn, j, b, node, rf⟩ := Hold.row_facts reach running res
+        obtain ⟨fn, j, b, node, rf⟩ := Hold.row_facts reach (Realized.run_running.mpr running) res
         have never : ∀ {X : Strand P}, m₂.strands = setL (ReplaySteps.rowMachine m st.id store evs).strands X →
             X.id = st.id → X.holding = st.holding → False := by
           intro X same
@@ -122,7 +124,7 @@ theorem ends_step (reach : R.Reached m) (hss : stepStrand R.code R.env m s = .ne
 
 /-- The same of any step: one of the host or of the end of the execution leaves
 each strand what it holds. -/
-theorem ends_at {source : StepSource} (reach : R.Reached m) (step : stepAt R.code R.env m source = some m') {y : Strand P}
+theorem ends_at {source : StepSource} (reach : R.run.Reached m) (step : stepAt R.code R.env m source = some m') {y : Strand P}
     (mem : y ∈ m.strands) (held : o ∈ y.holding) (free : ∀ y ∈ m'.strands, o ∉ y.holding) :
     ∃ s st f store evs n, source = .strand s ∧ o ∈ st.holding ∧ RunningFrame R.code R.env m s st f ∧
       execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok store evs (.atomicEnd n) ∧
@@ -142,7 +144,7 @@ theorem ends_at {source : StepSource} (reach : R.Reached m) (step : stepAt R.cod
       apply Classical.byContradiction
       intro ne
       have other : y.id ≠ s := fun e => ne (Option.some.inj ((e ▸ found).symm.trans there))
-      have gone := ((frameRecords C P R.code R.env m m' (.host s) reach.2.2.1 step).1 y.id other changed).1
+      have gone := ((frameRecords C P R.code R.env m m' (.host s) (Realized.run_at.mp reach.2.2.1) step).1 y.id other changed).1
       rw [found] at gone
       cases gone
     subst eq
@@ -153,7 +155,7 @@ theorem ends_at {source : StepSource} (reach : R.Reached m) (step : stepAt R.cod
     have eq : y.id = s := by
       apply Classical.byContradiction
       intro other
-      have gone := ((frameRecords C P R.code R.env m m' (.strand s) reach.2.2.1 step).1 y.id other changed).1
+      have gone := ((frameRecords C P R.code R.env m m' (.strand s) (Realized.run_at.mp reach.2.2.1) step).1 y.id other changed).1
       rw [found] at gone
       cases gone
     subst eq

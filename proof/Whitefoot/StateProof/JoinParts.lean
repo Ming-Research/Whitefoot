@@ -783,6 +783,24 @@ theorem partBound_ge {T st : State σ} {inputs : List (State σ × List (String 
     · exact (foldl_max l a).2 d hd
   · cases h
 
+/-- Recover the supremum on the input taken, even if a different input
+proposed this form. For an unconditional bound every input qualifies. -/
+theorem selectedPartSup {st fork : State σ} {remaining : List (Nat × State σ)}
+    {ver : JoinedVer σ} {placed : State σ × List (PartKey × String)} {i : Nat}
+    {b : PartForm × Int} (hb : b ∈ verBounds σ fork remaining ver placed)
+    (hst : (i, st) ∈ remaining)
+    (eligible : partInput st (partEnds placed.1 st ver.2.1 ver.2.2 i placed.2) b.1 = true) :
+    ∃ d, partSup σ st (partEnds placed.1 st ver.2.1 ver.2.2 i placed.2) b.1 = some d ∧ d ≤ b.2 := by
+  unfold verBounds at hb
+  dsimp only at hb
+  obtain ⟨f, _, hf⟩ := List.mem_filterMap.1 hb
+  rw [Option.map_eq_some_iff] at hf
+  obtain ⟨c, hc, e⟩ := hf
+  subst e
+  have hin : (st, partEnds placed.1 st ver.2.1 ver.2.2 i placed.2) ∈ verInputs remaining ver placed :=
+    List.mem_map.2 ⟨(i, st), hst, rfl⟩
+  exact partBound_ge hc hin eligible
+
 theorem bounds_true {st fork : State σ} {v : SValuation} {entry now : Store} {history : σ.History}
     {remaining : List (Nat × State σ)} {ver : JoinedVer σ} {placed : State σ × List (PartKey × String)}
     (A : Arrived st placed.1 v entry now history []) (laws : StateLaws σ) {i : Nat} (hst : (i, st) ∈ remaining)
@@ -793,15 +811,7 @@ theorem bounds_true {st fork : State σ} {v : SValuation} {entry now : Store} {h
       evalRel σ.toRelSetting (frameOf σ placed.1 (evalAll σ v placed.1) entry now history)
         (.cmp .le b.1.F.toTerm (.lit 128 true b.2)) = some true := by
   intro b hb hsel
-  unfold verBounds at hb
-  dsimp only at hb
-  obtain ⟨f, _, hf⟩ := List.mem_filterMap.1 hb
-  rw [Option.map_eq_some_iff] at hf
-  obtain ⟨c, hc, e⟩ := hf
-  subst e
-  have hin : (st, partEnds placed.1 st ver.2.1 ver.2.2 i placed.2) ∈ verInputs remaining ver placed :=
-    List.mem_map.2 ⟨(i, st), hst, rfl⟩
-  obtain ⟨d, hd, hle⟩ := partBound_ge hc hin (input_selected A hE hsel)
+  obtain ⟨d, hd, hle⟩ := selectedPartSup hb hst (input_selected A hE hsel)
   have h := holds_le.1 (part_sup A laws hE hsel hd)
   exact holds_le.2 ⟨h.1, Int.le_trans h.2 hle⟩
 

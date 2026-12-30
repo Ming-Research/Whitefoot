@@ -101,9 +101,9 @@ def seen (both : Bool) (d : FormalReads) (w : Option Owned) : List (List Observe
   observedEach (entering both) d (before.inputs d) before.entry T.pair w
 
 theorem unseen {d : FormalReads} (known : (entering false).formal? "p^" = some d) :
-    seen false d (some (pairV 4 5 6)) = [] ∧ seen false d none = [] := by
+    seen false d none = [] := by
   have found : ((entering false).formal? "p^").all (fun d =>
-      decide (seen false d (some (pairV 4 5 6)) = [] ∧ seen false d none = [])) = true := by decide +kernel
+      decide (seen false d none = [])) = true := by decide +kernel
   rw [known] at found
   exact of_decide_eq_true found
 theorem absent_seen {d : FormalReads} (known : (entering true).formal? "p^" = some d) : seen true d none ≠ [] := by
@@ -147,21 +147,13 @@ theorem unobservedKept : UnwrittenKept cx (entering false) h before after := by
   · obtain ⟨d, known⟩ := formal_q false
     rw [known]
     refine ⟨_, _, capture_q known, type_q false, ?_⟩
-    have whole : ({ path := [] } : ChangedPlace) ∈ (h.writes.filter (·.1 == "q^")).map (·.2) := by decide +kernel
-    have over : ∀ o o', headerOverlay cx ((entering false).projectionOf "q^").isSome o o' ty
-        ((h.writes.filter (·.1 == "q^")).map (·.2)) = o' := fun o o' =>
-      StateProof.headerOverlay_of_nil_mem (σ := cx) ((entering false).projectionOf "q^").isSome o o' ty _ whole
-    try dsimp only
     rw [object_before, object_after]
-    try dsimp only
-    refine ⟨.inl rfl, ?_, fun o o' o0 _ _ _ => ?_⟩
-    · rw [over]
-    · rw [over]
+    exact Or.inl rfl
   · obtain ⟨d, known⟩ := formal_p false
     rw [known]
     refine ⟨_, _, capture_p known, type_p false, ?_⟩
     rw [pair_before, pair_after, not_replaced]
-    exact ⟨.inr (.inr (unseen known).2), (unseen known).1.trans (unseen known).2.symm, fun _ _ _ _ gone => by cases gone⟩
+    exact Or.inr (Or.inr (unseen known))
 
 /-- Where the state observes the pair, the loop may not. -/
 theorem observedNotKept : ¬ UnwrittenKept cx (entering true) h before after := by
@@ -172,7 +164,7 @@ theorem observedNotKept : ¬ UnwrittenKept cx (entering true) h before after := 
   obtain ⟨d, known⟩ := formal_p true
   dsimp only at clause
   rw [known] at clause
-  obtain ⟨ref, rty, captured, typed, presence, _⟩ := clause
+  obtain ⟨ref, rty, captured, typed, presence⟩ := clause
   obtain rfl := Option.some.inj ((capture_p known).symm.trans captured)
   obtain rfl := Option.some.inj ((type_p true).symm.trans typed)
   rw [pair_before, pair_after, not_replaced] at presence

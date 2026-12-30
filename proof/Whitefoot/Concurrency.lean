@@ -503,18 +503,23 @@ def LaunchesFitIn {C P Q : Type} [Code C P] (c : C) (J : Judges Q) (V : Views Q)
         u.use.cell? = some i →
         ∃ q, u.place = some q ∧ cl.NamedBy (den f.origin (m₀.counts f.origin).sites) k q
 
+/-- A waiting row below a member is marked at that member's index,
+including a member run in order [PAR-1, WAIT-1]. -/
+def WaitingRowsIn {C P Q : Type} [Code C P] (c : C) (V : Views Q) (env : Env) (m : Machine P) : Prop :=
+  ∀ (m₀ : Machine P) (st : Strand P) (f : Frame P) (callers : List (Frame P)) (s' : Store)
+      (accs : List RowEvent) (ctl : Control P) (y : StrandId) (k : MemberKey),
+    PassesThrough c env m m₀ → st ∈ m₀.strands → st.mode = .run → st.pending = [] →
+    st.frames = f :: callers →
+    execRow st.reach (Code.rowAt c f.point f.act) m₀.store [] = .ok s' accs ctl → ctl.waits = true →
+    (y, k) ∈ m₀.members → y <+: f.origin → ((V k.origin k.site).member k.index).mayWait = true
+
 /-- What the rows and the calls below a member give of its waits, at every
 machine that the execution reaching `m` passes. A waiting step requires a view
 that contains one [PAR-1, WAIT-1], and each external word read or claim requires a
 call boundary reaching a one-word cell. -/
 def WaitsInViewIn {C P Q : Type} [Code C P] (c : C) (J : Judges Q) (V : Views Q) (env : Env)
     (m : Machine P) : Prop :=
-  (∀ (m₀ : Machine P) (st : Strand P) (f : Frame P) (callers : List (Frame P)) (s' : Store)
-      (accs : List RowEvent) (ctl : Control P) (y : StrandId) (k : MemberKey),
-    PassesThrough c env m m₀ → st ∈ m₀.strands → st.mode = .run → st.pending = [] →
-    st.frames = f :: callers →
-    execRow st.reach (Code.rowAt c f.point f.act) m₀.store [] = .ok s' accs ctl → ctl.waits = true →
-    (y, k) ∈ m₀.members → y <+: f.origin → ((V k.origin k.site).member k.index).mayWait = true) ∧
+  WaitingRowsIn c V env m ∧
   ∀ n, PassesThrough c env m n → wordCallsIn J V n = true
 
 /-- What chapter 12's statements take of the sites besides the effect cover
@@ -1117,19 +1122,35 @@ def ObligationsSound {C P Q : Type} [Code C P] (c : C) (J : Judges Q) (V : Views
       ∀ (i : Nat) (e : Event) (a : Access), n.trace[i]? = some e → y <+: e.origin →
         e.kind = .access a → n.objectReleaseAt i = false → EnclosingCover V den n y a
 
+/-- The record installed at offset k of the new members, before any
+later launch can extend the list. -/
+def OrderedMember {P : Type} (m after : Machine P) (o y : StrandId) (k : Nat) : Prop :=
+  after.members[m.members.length + k]? = some (y, ⟨o, (m.counts o).sites, k, false⟩)
+
+/-- Until the first turn of this frame, earlier members may run and leave
+cleanup pending. No step starting with this frame ready belongs to the prefix,
+even if the step emits no event and leaves the point unchanged. -/
+inductive BeforeMember {C P : Type} [Code C P] (c : C) (env : Env) (s : StrandId)
+    (stack : List (Frame P)) : Machine P → Machine P → Prop where
+  | here (m : Machine P) (st : Strand P) : m.strand? s = some st → st.frames = stack →
+      st.pending = [] → st.mode = .run → BeforeMember c env s stack m m
+  | earlier (m u n : Machine P) (src : StepSource) (st : Strand P) (above : List (Frame P)) :
+      m.strand? s = some st → st.frames = above ++ stack → (above ≠ [] ∨ st.pending ≠ []) →
+      stepAt c env m src = some u → BeforeMember c env s stack u n → BeforeMember c env s stack m n
+
 /-- What part L2 gives of each cell a site lists, from the construct table's
 dataflow [PAR-4], with `T` the values of each cell's type: a write of the
 cell is the row applied to the value read from it and to a value that reads
 no cell the members accumulate, or the one mark, and a read of the cell
 reaches only those writes. Stated of the machine: in an execution that
-overlaps nothing, member `k` of a site, from before its first event until it
+overlaps nothing, member `k` of a site, from its first turn until it
 returns, executed alone once with the cell holding `w₁` and once with it
 holding `w₂`, any two values its copy may start from (`Family.Starts`), makes
 the same events, leaves every place apart from the cell the same, and leaves
 the cell as its family says (`Family.Leaves`). Of a family of cells it varies
 one cell at a time. It is a fact of the code, not
 of one execution: it runs a member apart from the execution that reaches its
-site. For `SiteCode` it is owed (#2186): `siteCode_touchesAccumulate` gives
+site. For `SiteCode` it is owed (#2152): `siteCode_touchesAccumulate` gives
 which statements touch a listed cell, and `follow_runs` compares the runs once
 each step is known to be one of those or to touch none. -/
 def CellsAccumulate {C P : Type} [Code C P] (c : C) (T : Place → Owned → Prop) : Prop :=
@@ -1140,7 +1161,9 @@ def CellsAccumulate {C P : Type} [Code C P] (c : C) (T : Place → Owned → Pro
     Reaches c env.inOrder (Machine.start c) m → m.strand? st.id = some st → st.mode = .run →
     st.pending = [] → st.frames = f :: callers →
     execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok s' accs (.overlap members cells next) →
-    stepBy c env.inOrder m st.id = some m₀ → Reaches c env.inOrder m₀ m₁ →
+    stepBy c env.inOrder m st.id = some m₀ →
+    OrderedMember m m₀ f.origin g.origin k →
+    BeforeMember c env.inOrder st.id (g :: rest) m₀ m₁ →
     m₁.strand? st.id = some st₁ → st₁.frames = g :: rest →
     g.origin = f.origin ++ [(m.counts f.origin).started + k] → g.act = (g.origin, 0) →
     (∀ e ∈ m₁.trace.toList, ¬ g.origin <+: e.origin) →
@@ -1339,7 +1362,7 @@ theorem MemberSite.targets_none {b : MemberSite P} (none_ : b.cells = []) {c : C
 
 /-- Change only the initial copies. Include the actual launch verbatim:
 rewriting an unchanged binding can reorder the store's roots. A family's copy
-keeps the place of each element's value, which the member may write. -/
+keeps each element's payload slot. A map entry can exist but refuse a scalar write. -/
 def MemberSite.CopyStarts (b : MemberSite P) (T : Place → Owned → Prop) (y : StrandId)
     (s : Store) : Prop :=
   (s = b.start.store ∨ ∃ init : Nat → Option Held,
@@ -1348,7 +1371,7 @@ def MemberSite.CopyStarts (b : MemberSite P) (T : Place → Owned → Prop) (y :
   ∀ x : CellPart, x.In b.cells →
     let w := s.get? (x.copy (y, 0))
     x.family.Starts (T x.cell) w ∧ (w = none ∨ ∃ v, w = some (.owned v) ∧ T x.cell v) ∧
-      (x.sub = [] ∨ s.placeExists (x.copy (y, 0)) = true)
+      (x.sub = [] ∨ s.placeExists (x.copy (y, 0)) = true ∧ s.selectsEntry (x.copy (y, 0)) = none)
 
 /-- A child leaves the starter's target alone. For an access under its
 own copy, putting the suffix back on the original cell and then reaching

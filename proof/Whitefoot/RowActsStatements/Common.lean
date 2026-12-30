@@ -66,7 +66,7 @@ def PlaceAt.Is (q : PlaceAt) (st : State σ) (a : ArrivalAt σ) (v : SValuation)
     ∀ ref, q.through = some ref → (∃ t,
       (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
         throughPlace σ st v a.store ref t q.path = some p) ∧
-      referenceValid st a v ref = true ∧ TemporaryResolves σ st v a.store ref
+      referenceValid st a v ref = true ∧ TemporaryResolves σ st v a ref
 
 /-- The key sets a place is reached with: those of the reference it is reached
 through, and none where no reference leads to it [REF-2]. -/
@@ -109,7 +109,7 @@ structure NumberFound (st : State σ) (a : ArrivalAt σ) (v : SValuation) (ref :
     (t : RefTarget) (ver : String) (w : EntriesWord) : Prop where
   one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t]
   valid : referenceValid st a v ref = true
-  resolves : TemporaryResolves σ st v a.store ref
+  resolves : TemporarySelects σ st v a.store ref
   other : t.capture ≠ .plain
   recorded : t.capture.isRun = false → t.capture.isSaved = false → t.projection = st.projectionOf t.root
   number : NumberAt st v a.store ref t path ver w
@@ -179,7 +179,8 @@ def rowReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : S
     let fuel := s.tokens.length * 4 + 8
     let rd : ActReads σ :=
       { names := scopeAt f pt.pos, referent := referentAt f pt.pos, place := referentPlaceAt f pt.pos,
-        litTy := sp.litTy, exprTy := sp.exprTy f pt.pos, measure := measured? prm src }
+        litTy := sp.litTy, exprTy := sp.exprTy f pt.pos, measure := measured? prm src, key := prm.key src,
+        fixed := knownReference f }
     (s, rd, fuel, pt.pos, id) ::
       ((heldMoves prm src f pt.pos (SPt.of pt).phase).map fun m =>
         (m.stmt, { rd with names := m.names pt.pos ++ rd.names, exprTy := fun e => rd.exprTy (m.written e) },
@@ -201,10 +202,14 @@ def barePlace (p : Tree) : Bool :=
   | _ => false
 
 /-- A place whose steps the reading speaks of at the position `q`, `written`
-giving the tree the source wrote: one it types there, or one with no steps to
-speak of. -/
+giving the tree the source wrote: one it types there, one with no steps to
+speak of, or the map or the key set of a place it types there that ends in a
+subscript holding a place [OP-4]. A borrow of the entries walks those two, and
+their steps are steps of the place it borrows. -/
 def Walked (f : SourceFn) (q : SPos) (written : Tree → Tree) (p : Tree) : Prop :=
-  (q, written (placeExpr p)) ∈ typedExprs f ∨ barePlace p = true
+  (q, written (placeExpr p)) ∈ typedExprs f ∨ barePlace p = true ∨
+    ∃ whole map step set, (q, written (placeExpr whole)) ∈ typedExprs f ∧
+      placedLast? whole = some (map, step, set) ∧ (p = map ∨ p = set)
 
 /-- The value named `x` after the acts has the type the reading gives the
 expression `e`, where it gives one. -/
@@ -228,7 +233,8 @@ state `st0` there, the arrival and the valuations.
 - `called`: after the call the frame's row makes in place, at the call's
   continuation. The acts that evaluate its arguments lead to `a1`, where the
   call's evaluation leaves the row (`CalledInPlace`), and the arrival after the
-  call is that one with the history the evaluation's records leave. The acts
+  call is that one with the history the evaluation's records leave. The
+  operands are all owned, so the call has no reference arguments. The acts
   that follow are the row's own still: it takes the result, and may read more
   places before it writes. -/
 inductive EdgeFrom (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt))
@@ -246,6 +252,7 @@ inductive EdgeFrom (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (pr
       R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs →
       ActsTaken (R.setting src) st before (R.reading src m prior s f) a1 inputs args →
       CalledInPlace R src m s f info.callee targs a1.store own r → ValidAs m s f.readAct own (st.applyAll before) a1 →
+      info.refs = [] →
       EdgeFrom R src m prior s f (callContinuation (R.setting src) (st.applyAll before) info)
         { a1 with history := R.history src (m.afterRow s a1.store own).trace }
         (FromCall (st.applyAll before) info a1 { a1 with history := R.history src (m.afterRow s a1.store own).trace }

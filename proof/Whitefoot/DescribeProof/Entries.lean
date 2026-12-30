@@ -61,6 +61,7 @@ theorem soFar_before {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (sub : (n :: later) <:+ prior) : DescribedSoFar (R := R) src env entryStart received n later :=
   { execution := execution_suffix _ n later so.execution (sub.trans (List.suffix_cons _ _))
     inOrder := noneTaken_suffix prior m n later so.execution so.inOrder (sub.trans (List.suffix_cons _ _))
+    calls := fun x hx => so.calls x ((sub.trans (List.suffix_cons _ _)).subset hx)
     before := fun ms shorter => so.before ms ((shorter.trans (List.suffix_cons _ _)).trans sub) }
 
 /-- The run at a call goes on after it, by the arrival after the call that a
@@ -90,6 +91,10 @@ theorem reached_after {m : Machine SourcePt} {prior : List (Machine SourcePt)} (
     have h := traced_later at_.traced (m :: more)
     rw [row.own, List.cons_append, eq] at h
     exact h
+  have called : R.Traced src s f.readAct (made :: earlier) (SPt.of g.point) (R.reading src made earlier s g) inputs := by
+    have h := at_.traced
+    rw [row.own] at h
+    exact h
   have back : SymReturn (R.symbolic src) (R.derives src) (SPt.of g.point) (R.reading src made earlier s g) inputs
       a1 args a2 start b out := by
     refine .mk start (SPt.of g.point) before after info st (R.reading src made earlier s g) a1 a2 b inputs args out
@@ -97,7 +102,7 @@ theorem reached_after {m : Machine SourcePt} {prior : List (Machine SourcePt)} (
     have given := kept.given v hv covers
     refine ⟨kept.call v hv covers ?_, given⟩
     exact reads.returns s f.readAct made earlier g strand store events c row start before after info st a1 a2
-      inputs args params result v at_.into at_.state traced trivial at_.taken argued hv covers given goes.typed kept.same.2.2.2
+      inputs args params result v at_.into at_.state called trivial at_.taken argued hv covers given goes.typed kept.same.2.2.2
       ⟨atEnd, kept.ended, kept.history, kept.reads⟩ goes.posts
   have leaves : R.CallLeaves src (c.goesOnFrom made atEnd) atEnd (SPt.of g.point) start a1 args a2 := by
     refine ⟨kept.history, fun before' info' after' st' into state => ?_⟩
@@ -288,14 +293,18 @@ end DescribeProof
 
 /-- What returned calls guarantee, from what their callees guarantee, the way on
 from the return, and that a join is in the reach of its start. -/
-theorem returnsGiveGuarantees (reach : JoinsReachTheirStarts) (callees : CalleesGuarantee) (on : ReturnsGoOn) :
+theorem returnsGiveGuarantees (passed : RowsPassArguments) (apart : EntryArgumentsApart)
+    (entered : SuppliedEntriesMeet) (objects : ObjectStatesKept)
+    (reach : JoinsReachTheirStarts) (callees : CalleesGuarantee) (on : ReturnsGoOn) :
     ReturnsGiveGuarantees := by
   intro returned suppliedReads closed inPlace parts writes covered formed typed others rows ways references reads R w
     permits src env start received h free m prior so
+  have entries := entered passed apart
+  have closes := closed objects entered
   exact DescribeProof.returnGives
-    (callees reach returned suppliedReads closed inPlace writes covered formed typed others rows ways references reads R
+    (callees reach returned suppliedReads entries closes inPlace writes covered formed typed others rows ways references reads R
       w permits src env start received h free m prior so)
-    (on callees reach returned suppliedReads closed inPlace parts writes covered formed typed others rows ways references
+    (on callees reach returned suppliedReads entries closes inPlace parts writes covered formed typed others rows ways references
       reads R w permits src env start received h free m prior so)
 
 open DescribeProof in

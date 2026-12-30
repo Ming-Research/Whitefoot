@@ -271,6 +271,8 @@ theorem act_names (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = tr
   | refPart name ref path ty => exact same (addValue_aliases _ _ _ _)
   | slice name len ref mode lo hi ty e =>
     exact same ((addFact_aliases _ _ _ _ _).trans ((addValue_aliases _ _ _ _).trans (addValue_aliases _ _ _ _)))
+  | entries name len map set ty e =>
+    exact same ((addFact_aliases _ _ _ _ _).trans ((addValue_aliases _ _ _ _).trans (addValue_aliases _ _ _ _)))
   | declare x root v ver =>
     refine same ?_
     show (st.declare x root v ver).aliases = _
@@ -311,6 +313,18 @@ theorem value_kept (laws : StateLaws σ) {st : State σ} {acts : List (Act σ)} 
     obtain ⟨extends_, wf'⟩ := (transfersExtend σ (fun _ _ => false) laws).2.1 st act wf formed.1
     refine ih wf' formed.2 (fun act' mem => named act' (List.mem_cons_of_mem _ mem)) fun w from_ _ => ?_
     obtain ⟨v, holds, covers, keeps⟩ := fromAct_keeps from_
+    have before := value v holds covers
+    obtain ⟨n, mem, eq⟩ := node_of_content before
+    have canon : (st.perform act).canon x = st.canon x := by
+      unfold State.canon
+      rw [act_names laws wf formed.1 (named act List.mem_cons_self) (known_of_content before)]
+    rw [canon, ← eq, content_sub w wf wf' extends_.1.1 n mem, ← keeps n mem, eq]
+    exact before
+  | known st act acts a a' a'' prior y g out _ here rest ih =>
+    simp only [State.actsFormed, Bool.and_eq_true] at formed
+    obtain ⟨extends_, wf'⟩ := (transfersExtend σ (fun _ _ => false) laws).2.1 st act wf formed.1
+    refine ih wf' formed.2 (fun act' mem => named act' (List.mem_cons_of_mem _ mem)) fun w from_ _ => ?_
+    obtain ⟨v, holds, covers, keeps⟩ := fromAct_keeps from_.1
     have before := value v holds covers
     obtain ⟨n, mem, eq⟩ := node_of_content before
     have canon : (st.perform act).canon x = st.canon x := by
