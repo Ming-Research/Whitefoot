@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Returns.ObservationEnd
 import Whitefoot.DescribeProof.ReferentVersions.MeasureEdits
 import Whitefoot.DescribeProof.ReferentVersions.Remaining
 import Whitefoot.DescribeProof.ReferentVersions.ReturnFields
@@ -373,5 +374,16 @@ example {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : SValuation
   S.measures_of_typed_edits tc rt windows edits
 
 #print axioms Kernel.ReferentVersions.RowStart.measures_of_typed_edits
+
+-- Include the length word itself in a chain that permits layout edits.
+example {T : Type} [DecidableEq T] {tc : TypeCells T} {rt : Root → Option T}
+    {k : StoreEdits.Limits} {s t : Store} {c : Place} {b u : T}
+    (chain : StoreEdits.Chain k tc rt s t) (kept : k.kept (c.below [Layout.len]))
+    (addr : RowEdit.addressTy tc s rt c = some b) (elem : tc.elem b = some u) :
+    RowEdit.addressTy tc t rt c = some b ∧
+      ownedAt t (c.below [Layout.len]) = ownedAt s (c.below [Layout.len]) :=
+  support_chain chain kept addr elem (by decide)
+
+#print axioms Kernel.ReferentVersions.support_machine_end
 
 end ReturnedWriteCuts
