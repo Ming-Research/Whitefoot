@@ -463,12 +463,12 @@ end lower
 /-! ## The machine an execution's strands are read at -/
 
 section execution
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop}
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : CellDomain}
   {a m n u : Machine P} {b : MemberSite P} {o p : LevelSite P} {s t : StrandId} {st x y : Strand P}
 
 /-- The facts of a member at every machine the execution's code can reach
 under `env`. -/
-def Everywhere (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) : Prop :=
+def Everywhere (c : C) (env : Env) (J : Judges Q) (T : CellDomain) : Prop :=
   ∀ u : Machine P, Reaches c env (Machine.start c) u →
     ∃ (V : Views Q) (den : Denotes Q), MemberFacts c env J V den T u
 
@@ -1112,7 +1112,7 @@ theorem relatedByRegion : RelatedByRegion := by
 namespace SerialSites
 
 section
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop} {L : Nat}
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : CellDomain} {L : Nat}
   {m n : Machine P}
 
 /-- The sites `LevelRelated` gives, with the relation read site by site. -/

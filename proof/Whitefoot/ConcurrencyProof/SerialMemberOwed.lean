@@ -21,7 +21,7 @@ open SerialSites SerialMember SerialMemberStart SerialMemberPlaces SerialMemberT
 
 section solo
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q} {den : Denotes Q}
-  {T : Place → Owned → Prop} {m start u u' : Machine P} {z : StrandId} {k : MemberKey} {t : Strand P}
+  {T : CellDomain} {m start u u' : Machine P} {z : StrandId} {k : MemberKey} {t : Strand P}
 
 /-- A release the strand owes under a copy of `z` is of a place that names no
 copy, as the strand reaches it. -/
@@ -161,7 +161,7 @@ end solo
 /-! ## The running member's -/
 
 section running
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop} {L : Nat}
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : CellDomain} {L : Nat}
   {m n n' a₁ : Machine P} {os : List (LevelSite P)} {o : LevelSite P} {x y st t : Strand P} {later : List (Strand P)}
   {k : MemberKey}
 

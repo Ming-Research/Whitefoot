@@ -25,6 +25,10 @@ private def cells := ChapterSettingCases.input.cells
 private def setting := ChapterSettingCases.input.chapterSetting
 private def store : Store := { acts := [([], 0)], roots := [(m.root, .owned (.emptyMap 0))] }
 
+/-- The count at the selection's own word (EntriesCounted, supplied by #2259). -/
+private def countAgrees (a : Store) (base : Place) (n : Nat) : Bool :=
+  a.get? (base.below [Layout.lengths, n]) == some (.owned (.int 64 false n))
+
 /-- L4 locates the length even for an empty selection. A second key set
 of equal size gives the same number place with different dependencies. -/
 private def wordAgrees (ks : Prelude.KeySet) : Bool :=
@@ -38,10 +42,23 @@ private def wordAgrees (ks : Prelude.KeySet) : Bool :=
     RowEdit.lengthPlace cells store root q &&
     word.map (·.capture [first]) == some (.ref q [first]) &&
     word.map (·.capture [other]) == some (.ref q [other]) &&
-    store.get? q == some (.owned (.int 64 false n))
+    countAgrees store m n
 
 private def sets : List Prelude.KeySet := [{}, MapMeasures.oneKey, MapMeasures.twoKeys]
 #guard sets.all wordAgrees
+
+/-- A value that is no map, with another number where a map keeps the number of no entries.
+The premise about that number (`EntriesCounted`) is false of it. -/
+private def miscounted : Store :=
+  let zero := some (u64V 0)
+  { acts := [([], 0)], roots := [(m.root,
+    .owned (.agg false 0 (.ofList [zero, zero, zero, zero, some (.agg false 0 (.ofList [some (u64V 7)]))])))] }
+
+#guard store.get? (m.below [Layout.lengths, 0]) == some (.owned (u64V 0))
+#guard miscounted.get? (m.below [Layout.lengths, 0]) == some (.owned (u64V 7))
+
+#guard countAgrees store m 0
+#guard !countAgrees miscounted m 0
 
 /-- The state must find the same place using the declared type. A run of
 ordinary elements has no such place. -/
@@ -236,6 +253,7 @@ private def ownedUses (σ : StateSetting) (root : σ.Ty) (ref one : σ.Ty) (num 
   let st := ((st.perform borrow).addNode "holder" (.val .own) one).addNode "kept" (.val (.ref [saved])) one
   let check := fun (ok : Bool) (what : String) => if ok then [] else [what]
   check formed "formation" ++ check refused "premise" ++
+  check (!borrow.selectsEntries) "length borrow selects entries" ++
   check (!st.formsNoLength [.refPart "again" "kept" [] one]) "premise of a part" ++ ["length", "kept"].flatMap fun x =>
     match st.targetsOf st.nodes.length x with
     | [t] =>
