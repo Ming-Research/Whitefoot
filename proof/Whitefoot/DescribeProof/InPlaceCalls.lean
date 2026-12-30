@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.PassedRows
 import Whitefoot.DescribeProof.EntryArrivals
 import Whitefoot.DescribeProof.CallPoints
 import Whitefoot.DescribeProof.ClauseReads.Invariants
@@ -523,19 +524,20 @@ theorem edge_stands {f : SourceFn} {e : SymEdge (R.setting src)}
 
 /-- The acts of a continuation evaluate the arguments of a call its point's edge
 makes, but at the join of a started call. -/
-theorem continuation_by (reads : R.Reads src) {q p : SPt} {before after : List (Act (R.setting src))}
+theorem continuation_scoped (reads : R.Reads src) {q p : SPt} {before after : List (Act (R.setting src))}
     {info : CallInfo (R.setting src)} (into : SymCode.into (R.symbolic src) q = .continuation p before info after)
     (five : p.phase ≠ 5) : ∃ f ∈ (R.source src).fns, p.fn = f.name ∧ ∃ names dc,
-      CallEdges.GivenBy (R.params src) (R.source src) names (referentPlaceAt f p.pos) (R.stateParams src) dc before
+      FormsProof.ScopeOwn names ∧ CallEdges.GivenBy (R.params src) (R.source src) names (referentPlaceAt f p.pos) (R.stateParams src) dc before
         info := by
   obtain ⟨f, hf, e, he, at_, acts, c, called, given⟩ := continuation_edge reads into
   obtain ⟨here, named, caller⟩ := edge_from he
   rw [SPt.of_plain caller] at at_
   obtain ⟨s0, stands⟩ := edge_stands here
   subst at_
+  have own := FormsProof.params_own reads hf
   refine ⟨f, hf, named, ?_⟩
   rcases CallEdges.symEdges_sited stands here (.inl (by rw [called]; exact Option.some_ne_none _)) with
-    ⟨joins, _⟩ | ⟨_, _, _, _, _, ⟨place, measure⟩, _, x, sited, _, callEq, actsEq⟩ | ⟨_, _, _, stage⟩
+    ⟨joins, _⟩ | ⟨_, _, _, _, _, ⟨place, measure⟩, ⟨_, scope, _⟩, x, sited, _, callEq, actsEq⟩ | ⟨_, _, _, stage⟩
   · exact absurd joins five
   · rw [called] at callEq
     obtain ⟨c', called', infoEq⟩ := Option.map_eq_some_iff.1 callEq
@@ -545,10 +547,20 @@ theorem continuation_by (reads : R.Reads src) {q p : SPt} {before after : List (
       have one := read.given measure making
       rw [place] at one
       rw [acts, given]
-      exact ⟨_, dc, one⟩
+      refine ⟨_, dc, ?_, one⟩
+      rw [scope.names]
+      exact EntryCalls.rowNames_own own _ s0
   · obtain ⟨_, dc, _, _, one⟩ := (CallEdges.symEdges_stage stands stage here).2.1 c called
     rw [acts, given]
-    exact ⟨_, dc, one⟩
+    exact ⟨_, dc, EntryCalls.stageNames_own own _ _ _, one⟩
+
+theorem continuation_by (reads : R.Reads src) {q p : SPt} {before after : List (Act (R.setting src))}
+    {info : CallInfo (R.setting src)} (into : SymCode.into (R.symbolic src) q = .continuation p before info after)
+    (five : p.phase ≠ 5) : ∃ f ∈ (R.source src).fns, p.fn = f.name ∧ ∃ names dc,
+      CallEdges.GivenBy (R.params src) (R.source src) names (referentPlaceAt f p.pos) (R.stateParams src) dc before
+        info := by
+  obtain ⟨f, hf, name, names, dc, _, given⟩ := continuation_scoped reads into five
+  exact ⟨f, hf, name, names, dc, given⟩
 
 /-- A join does not repeat the argument acts. At other calls the
 argument acts neither place a root nor end its scope. -/
