@@ -740,11 +740,21 @@ fn the_invariants_of_the_state_an_atomic_statement_holds_are_facts_at_its_entry(
     }
 }
 
+const JOINED_LABELS: &str = "fn probe(a: u64, b: u64) -> r: u64 pure {
+  let m = if a < b {
+    give 1_u64;
+  } else {
+    give 2_u64;
+  }
+  return m;
+}
+";
+
 /// [DER-1, DER-2] The first comparison exists only on one input of a
 /// join. Its instance selects 3 for q, even though its guard is not given.
 #[test]
 fn join_input_selects_a_second_quotient_bound() {
-    let forms = forms_of("fn probe(a: u64, b: u64) -> r: u64 pure {\n  let x = a;\n  if a < b {\n    set x = b;\n  }\n  return x;\n}\n", &["probe"]);
+    let forms = forms_of(JOINED_LABELS, &["probe"]);
     let form = kept(&forms, "probe");
     let mut state = form.state().unwrap();
     let join = (0..state.form().blocks.len()).map(super::block_id)
@@ -757,6 +767,7 @@ fn join_input_selects_a_second_quotient_bound() {
     let k = quotient_of(&mut state, q, two, ty);
     let trigger = state.on_arms(join, vec![0], Fact::Relation(atom(&[(k, 1)], Written::Greater, &[], 1))).unwrap();
     let guarded = state.on_arms(join, vec![0], quotient_family(a, b, q)).unwrap();
+    let bound = |value: &Lin, j: i128| Literal::at_most(value, &Lin::constant(Num::from(j)));
     for (count, repeated) in [(253, false), (254, false), (253, true)] {
         let mut former = Former::new(&mut state, super::point(0, 0));
         for fact in [guarded.clone(), quotient_family(q, two, k), trigger.clone()] {
@@ -764,7 +775,6 @@ fn join_input_selects_a_second_quotient_bound() {
         }
         let inner = former.lin(AtomKey::Value(q)).unwrap();
         let outer = former.lin(AtomKey::Value(k)).unwrap();
-        let bound = |value: &Lin, j: i128| Literal::at_most(value, &Lin::constant(Num::from(j)));
         // Two additional indices come from the u64 maxima of q and k.
         let mut goal = (10..10 + count).map(|j| bound(&inner, j)).collect::<Vec<_>>();
         if repeated {
@@ -781,6 +791,39 @@ fn join_input_selects_a_second_quotient_bound() {
         assert!(selected.next().is_none());
         assert!(!problem.given.iter().any(|g| g.literal == guard || g.literal == Literal::below(&Lin::constant(Num::ONE), &outer)));
         assert_eq!(former.over_instances, count == 254);
+    }
+
+    // Refute the same negated goal with the same arithmetic on both
+    // inputs. Only input zero supplies the inner quotient family.
+    for arm in [0, 1] {
+        let mut former = Former::new(&mut state, super::point(0, 0));
+        former.fact(&guarded).unwrap();
+        former.fact(&quotient_family(q, two, k)).unwrap();
+        former.fact(&holds(&[(a, 1)], Written::Less, &[(b, 4)], 0)).unwrap();
+        let selector = former.lin(AtomKey::Selector(join)).unwrap();
+        let outer = former.lin(AtomKey::Value(k)).unwrap();
+        let chosen = Literal::equal(&selector, &Lin::constant(Num::from(arm)));
+        former.hold(vec![vec![chosen, bound(&outer, 1).complement()]], true);
+        former.open_with(&[]).unwrap();
+        assert_eq!(former.problem.contradictory().0, arm == 0);
+    }
+
+    // Have the basis omit the sole triggering input. Keep its conditional
+    // comparison in the problem so selection must consult the omitted arms.
+    let first = state.arm_sources(join)[0];
+    state.add(Point { block: first, index: 0 }, holds(&[(a, 1)], Written::Less, &[], 0));
+    let at = Point { block: join, index: 0 };
+    state.facts_at(at).unwrap();
+    assert_eq!(state.left_out(join), &[0]);
+    let mut former = Former::new(&mut state, at);
+    for fact in [quotient_family(a, b, q), quotient_family(q, two, k), trigger] {
+        former.fact(&fact).unwrap();
+    }
+    let inner = former.lin(AtomKey::Value(q)).unwrap();
+    let outer = former.lin(AtomKey::Value(k)).unwrap();
+    former.open_with(&[]).unwrap();
+    for missing in [bound(&outer, 1), bound(&inner, 3)] {
+        assert!(!former.problem.rules.iter().any(|r| r.conclusions.contains(&missing)));
     }
 }
 
@@ -810,4 +853,43 @@ fn nested_quotient_goals_use_both_polarities() {
             }
         }
     });
+}
+
+/// [DER-1] Opening the joined value after the first round leaves only
+/// one round for its input equalities. Naming it up front leaves two.
+#[test]
+fn a_joined_value_selects_bounds_only_after_its_definition_opens() {
+    let forms = forms_of(JOINED_LABELS, &["probe"]);
+    let form = kept(&forms, "probe");
+    let mut state = form.state().unwrap();
+    let delivered = form.form.blocks.iter().find_map(|block| {
+        block.parameters.iter().zip(&block.parameter_roles).find_map(|((value, _), role)| {
+            matches!(role.of, crate::ir::IrParameterOf::Delivered).then_some(*value)
+        })
+    }).expect("the if expression delivers its value");
+    let joined = state.class(delivered).unwrap();
+    let a = entry_of(form, &mut state, "a");
+    let b = entry_of(form, &mut state, "b");
+    let ty = state.ir_type(CheckedType::Integer(IntegerType::U64)).unwrap();
+    let two = state.constant(IntegerType::U64, 2).unwrap().unwrap();
+    let q = quotient_of(&mut state, a, b, ty);
+    let k = quotient_of(&mut state, joined, b, ty);
+    for early in [false, true] {
+        let mut former = Former::new(&mut state, super::point(0, 0));
+        for fact in [quotient_family(a, b, q), quotient_family(q, two, joined), quotient_family(joined, b, k)] {
+            former.fact(&fact).unwrap();
+        }
+        if early {
+            former.lin(AtomKey::Value(joined)).unwrap();
+        }
+        // The first guard compares joined with 2*b, never a constant.
+        let outer = former.lin(AtomKey::Value(k)).unwrap();
+        let one = Lin::constant(Num::ONE);
+        former.open_with(&[vec![Literal::at_most(&outer, &one)]]).unwrap();
+        let middle = former.lin(AtomKey::Value(joined)).unwrap();
+        let inner = former.lin(AtomKey::Value(q)).unwrap();
+        let selected = |bound| former.problem.rules.iter().any(|r| r.conclusions.contains(&bound));
+        assert!(selected(Literal::at_most(&middle, &one)));
+        assert_eq!(selected(Literal::at_most(&inner, &Lin::constant(Num::from(3)))), early);
+    }
 }
