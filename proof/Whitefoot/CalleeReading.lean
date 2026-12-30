@@ -63,29 +63,41 @@ private theorem pass {f : Frame SourcePt} {fs : Frames} (ch : Chain c (f :: fs))
 
 /-- The reading activation is on the member line at issue. This also
 allows it to be on another strand, reached through one or more starters. -/
-theorem Issued.reading (i : Issued c E y a s v X) (inputs : Inputs c ty)
-    (read : i.head.readAct = a) (inside : y <+: i.head.origin)
-    (present : ∃ g ∈ i.before.memberLine y s, g.act = a) :
-    v = some ⟨i.head.point, i.before, s⟩ := by
-  apply i.recorded
+theorem reading_selected {m n : Machine SourcePt} {env : Env} {h : Frame SourcePt}
+    (shape : FrameReach.Struct m) (ok : Aligned m.members c m)
+    (step : stepBy c env m s = some n) (head : rowFrame? m (.strand s) = some h)
+    (read : h.readAct = a) (inside : y <+: h.origin)
+    (present : ∃ g ∈ m.memberLine y s, g.act = a) :
+    m.rowOf y s a h = true := by
   have pre : y <+: a.1 := by
     obtain ⟨g, mem, eq⟩ := present
     obtain ⟨here, sel⟩ := List.mem_filter.mp mem
-    rw [← eq, line_origin i.shape here]
+    rw [← eq, line_origin shape here]
     exact List.isPrefixOf_iff_prefix.mp sel
-  obtain ⟨_, _, raw⟩ := stepBy_next i.step
+  obtain ⟨_, _, raw⟩ := stepBy_next step
   obtain ⟨_, ⟨st, look, live⟩, _⟩ := stepStrand_next_shape raw
-  have same := Option.some.inj (look.symm.trans i.look)
-  rw [same] at live
-  have chain := (i.ready inputs).line (i.before.strands.length + 1) i.look live
-  have org : ∀ g ∈ i.before.frameLine (i.before.strands.length + 1) s, g.act.1 = g.origin :=
-    fun _ h => line_origin i.shape h
-  unfold Machine.rowOf
-  simp only [Bool.and_eq_true, List.any_eq_true, beq_iff_eq]
-  refine ⟨⟨List.isPrefixOf_iff_prefix.mpr inside, present⟩, ?_⟩
-  simp only [Machine.memberLine, Machine.frameLine, i.look, i.ran.frames, List.cons_append]
-    at present chain org ⊢
-  exact pass chain org pre read present
+  have chain := ok.line (m.strands.length + 1) look live
+  have org : ∀ g ∈ m.frameLine (m.strands.length + 1) s, g.act.1 = g.origin :=
+    fun _ mem => line_origin shape mem
+  simp only [rowFrame?, look, Option.bind_some] at head
+  split at head <;> try contradiction
+  cases frames : st.frames with
+  | nil => simp [frames] at head
+  | cons f fs =>
+    simp only [frames, List.head?_cons, Option.some.injEq] at head
+    subst f
+    unfold Machine.rowOf
+    simp only [Bool.and_eq_true, List.any_eq_true, beq_iff_eq]
+    refine ⟨⟨List.isPrefixOf_iff_prefix.mpr inside, present⟩, ?_⟩
+    simp only [Machine.memberLine, Machine.frameLine, look, frames, List.cons_append]
+      at present chain org ⊢
+    exact pass chain org pre read present
+
+theorem Issued.reading (i : Issued c E y a s v X) (inputs : Inputs c ty)
+    (read : i.head.readAct = a) (inside : y <+: i.head.origin)
+    (present : ∃ g ∈ i.before.memberLine y s, g.act = a) :
+    v = some ⟨i.head.point, i.before, s⟩ :=
+  i.recorded (reading_selected i.shape (i.ready inputs) i.step i.headAt read inside present)
 
 /-- The issue witness refers to the reading activation's slot at the
 end of the history. Neither table lookup is a premise. -/

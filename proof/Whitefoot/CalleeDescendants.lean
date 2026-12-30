@@ -69,7 +69,7 @@ private theorem blocked {xs rest : Frames} {g : Frame SourcePt}
       exact pass.2
     · exact pass
 
-theorem Behind.none (h : Behind m y a s) (shape : FrameReach.Struct m)
+theorem Behind.noRow (h : Behind m y a s) (shape : FrameReach.Struct m)
     (aligned : Aligned m.members c m) (look : m.strand? s = some x) (live : x.completed = false) :
     m.beginning? y a s = none := by
   cases hit : m.beginning? y a s with
@@ -151,7 +151,7 @@ private theorem records (step : stepAt c env m src = some n) (shape : FrameReach
         · rw [diff, pre] at changed
           have hw := List.mem_of_find?_eq_some pre
           exact (was ((Option.some.inj changed) ▸ hw)).elim
-        exact (rel.strands _ same diff).1
+        exact pre.symm.trans (rel.strands _ same diff).1
     cases src with
     | strand s =>
       refine .inr ⟨s, rfl, fresh, fun member => ?_⟩
@@ -187,8 +187,8 @@ private theorem Inherited.next {t' : Table} (h : Inherited m y a t)
       exact List.mem_append_right _ line
     obtain ⟨_, waits, _⟩ := ok _ _ look
     obtain ⟨_, _, _, _, _, _, _, found, ready, _⟩ := waits isMember active
-    rw [same.id, same.starter, kept _ _ look (child.none shape ok look active),
-      kept _ _ found (parent.none shape ok found ready)]
+    rw [same.id, same.starter, kept _ _ look (child.noRow shape ok look active),
+      kept _ _ found (parent.noRow shape ok found ready)]
     exact h _ old isMember active parent
   · rw [starter member]
     exact new X.id s eq fresh

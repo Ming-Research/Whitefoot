@@ -1716,6 +1716,7 @@ import Whitefoot.CalleeSuspension
 import Whitefoot.CalleeWaiting
 import Whitefoot.CalleeReading
 import Whitefoot.CalleeDescendants
+import Whitefoot.CalleeInterval
 import Whitefoot.CellStatements
 import Whitefoot.CalleeStatements
 import Whitefoot.SourceSiblings
