@@ -93,12 +93,14 @@ variable {R : Reader} {src : SourceProgram} {inv : Inventory} {inputs : Inputs}
 
 /-- The instance named by the caller must be the one that produced
 the actual entry row. Only the common name is taken from the caller. -/
-theorem execution_selected (prepared : R.executionOf src inv entry keys inputs = some c)
+theorem execution_selection (prepared : R.executionOf src inv entry keys inputs = some c)
     {caller : String} {token : Nat} {old t : CallTarget} {pt : SourcePt} {key : Modules.Inst}
     (resolved : (R.params src).target caller token = some old)
     (supplied : old.kind = .supplied pt) (named : old.name = unitName entry key)
     (actual : c.sites.base.params.target caller token = some t) :
-    ∃ i app sel orig, keys[i]? = some key ∧ pt = suppliedPt i ∧
+    ∃ apps i app sel orig, keys.mapM (Application.ofKey inv entry) = some apps ∧
+      sourceDefinitions inv inputs apps = some c.definitions ∧ apps[i]? = some app ∧
+      keys[i]? = some key ∧ pt = suppliedPt i ∧
       Application.ofKey inv entry key = some app ∧
       specializationOf app.name app.types app.consts inv = some sel ∧
       supply (executionCells inv inputs) inputs sel.fn app.types sel.consts
@@ -115,7 +117,25 @@ theorem execution_selected (prepared : R.executionOf src inv entry keys inputs =
   have same : key = other :=
     unitName_injective (named.symm.trans (id.trans (Application.key_origin decoded).1))
   subst other
-  exact ⟨i, app, sel, orig, at_, point, decoded, chosen, built, target, layout, mark, row⟩
+  exact ⟨apps, i, app, sel, orig, read, (execution_parts code).1, index, at_, point, decoded, chosen, built, target, layout, mark, row⟩
+
+theorem execution_selected (prepared : R.executionOf src inv entry keys inputs = some c)
+    {caller : String} {token : Nat} {old t : CallTarget} {pt : SourcePt} {key : Modules.Inst}
+    (resolved : (R.params src).target caller token = some old)
+    (supplied : old.kind = .supplied pt) (named : old.name = unitName entry key)
+    (actual : c.sites.base.params.target caller token = some t) :
+    ∃ i app sel orig, keys[i]? = some key ∧ pt = suppliedPt i ∧
+      Application.ofKey inv entry key = some app ∧
+      specializationOf app.name app.types app.consts inv = some sel ∧
+      supply (executionCells inv inputs) inputs sel.fn app.types sel.consts
+        (suppliedPt i) (resumePt i) = some (orig : Definition SourcePt) ∧
+      t = suppliedTarget (executionCells inv inputs) app i { sel.fn with name := app.id } ∧
+      (c.layout (R.layout src)).entry old.name = some pt ∧
+      (c.layout (R.layout src)).supplied pt = some old.name ∧
+      ∀ a, Code.rowAt c pt a = orig.first a := by
+  obtain ⟨_, i, app, sel, orig, _, _, _, rest⟩ :=
+    execution_selection prepared resolved supplied named actual
+  exact ⟨i, app, sel, orig, rest⟩
 
 theorem executionOf_projection (R : Reader) (src : SourceProgram) (inv : Inventory)
     (entry : Modules.Inst) (keys : List Modules.Inst) (left right : Inputs) :
