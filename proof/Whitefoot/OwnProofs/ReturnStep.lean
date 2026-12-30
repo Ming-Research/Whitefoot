@@ -246,6 +246,68 @@ theorem dest_source (stack : d.st.frames = d.f :: g :: fs) {fi next : Nat} {b : 
   · exact .inr (.inl ⟨name, rfl, fun _ => d.reached.result_live body atNodeg edge last mem state⟩)
   · exact site_source called runs pointSite body atNodeg edge act res kept last state entries
 
+/-- A result going to the entry caller's storage goes through an actual
+write of the waiting frame. A result local to that frame cannot be in the
+reserved caller activation. -/
+theorem destination_write (stack : d.st.frames = d.f :: g :: fs)
+    {b : Body Ty} (entry : d.R.prog[0]? = some b) {q : Place} (dest : q ∈ d.f.dests) :
+    EntryKeys.CallerWrites b (Code.entryStart d.R.code) q := by
+  have mem := List.mem_of_find?_eq_some d.running.2.2.1
+  have below := d.reached.stack d.running.2.1 d.running.2.2.1
+  rw [stack, StackBelow] at below
+  have waits := (SharesKept.agrees_top d.history.agree d.running stack d.point d.body d.state).2
+  simp only [SeqRun.SuspendedAgree, List.nil_append] at waits
+  obtain ⟨⟨fn, j, caller, a, point, body, state, agree⟩, _, _, older⟩ := waits
+  have src := dest_source stack point body state (fun _ _ param row => entry_reference agree param row) dest
+  intro y v arg root
+  rcases src with ⟨e, he, writes, z, hz, cover⟩ | ⟨x, localRoot, _⟩ | ⟨o, sharedRoot, _⟩
+  · have attributed := EntryKeys.caller_write entry d.reached mem fs g _ _
+      (fun k hk => by rw [stack]; exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hk))
+      older below.2.2.2 z ⟨fn, j, caller, point, body, WriteSource.entry_place he writes hz⟩
+    obtain ⟨w, written, over⟩ := attributed y v arg ((ov_covers_iff.mp cover).1.symm.trans root)
+    exact ⟨w, written, ov_covers_trans over cover⟩
+  · have hg : g ∈ d.st.frames := by rw [stack]; exact List.mem_cons_of_mem _ List.mem_cons_self
+    exact (StackOrder.callerAct_apart d.reached mem hg
+      ⟨(Root.binding.inj (localRoot.symm.trans root)).1, fun empty => by rw [empty] at arg; cases arg⟩).elim
+  · rw [root] at sharedRoot
+    cases sharedRoot
+
+/-- Replay the same external route through the returning row, removal of
+the activation, and the concrete result writes in their execution order. -/
+theorem inherited_return (stack : d.st.frames = d.f :: g :: fs)
+    {b : Body Ty} {name : String} {ty : Ty} {z : Sel}
+    (entry : d.R.prog[0]? = some b) (read : b.inRow name = true)
+    (old : EntryAnchors.TypedSelection d.R.tc b (Code.entryStart d.R.code) name d.m.store
+      (d.R.rootTy d.st.frames d.m.store) ty z)
+    {out : Store} (writes : HostPlaces.Written d.f.dests (dropped d).store out) :
+    EntryAnchors.TypedSelection d.R.tc b (Code.entryStart d.R.code) name out
+      (d.R.rootTy (g :: fs) out) ty z := by
+  have mem := List.mem_of_find?_eq_some d.running.2.2.1
+  have row := EntryKeys.inherited_at_boundary d.toRowContext entry read old d.toRowContext.finalBoundary
+  have caller {y : String} {v : Owned} (arg : (y, v) ∈ (Code.entryStart d.R.code).caller) :
+      CallerAct d.R ([], 0) := ⟨rfl, fun empty => by rw [empty] at arg; cases arg⟩
+  have sub : ∀ k ∈ g :: fs, k ∈ d.st.frames :=
+    fun _ hk => by rw [stack]; exact List.mem_cons_of_mem _ hk
+  have popped : EntryAnchors.TypedSelection d.R.tc b (Code.entryStart d.R.code) name (dropped d).store
+      (d.R.rootTy (g :: fs) (dropped d).store) ty z := by
+    refine row.moved (.of_roots (RowEdit.frozen_drop d.f.act)) ?_
+    intro q k a src _ head
+    obtain ⟨y, v, arg, root, _⟩ := src.caller
+    have top : d.f ∈ d.st.frames := by rw [stack]; exact List.mem_cons_self
+    have same : (dropped d).store.root? q.root = d.store.root? q.root := by
+      refine RootKept.dropActivation_same d.store d.f.act (r := q.root) ?_
+      intro x eq
+      have act := (Root.binding.inj (eq.symm.trans root)).1
+      exact StackOrder.callerAct_apart d.reached mem top (by rw [act]; exact caller arg)
+    have decl : d.R.rootTy (g :: fs) (dropped d).store q.root = d.R.rootTy d.st.frames d.store q.root := by
+      rw [root]
+      exact (ReturnPlaces.caller_type d.reached mem sub (caller arg) _ y).trans
+        (EntryKeys.caller_type d.reached mem arg d.store).symm
+    exact ⟨RowOperands.get_congr same, (RowEdit.handleHead_root same decl).trans head⟩
+  exact EntryKeys.written_selection_at popped read writes
+    (FrozenSteps.dests_unfrozen d.history d.running stack)
+    (fun _ hp => destination_write stack entry hp) (fun _ _ _ => rfl)
+
 /-- A place with a source in the caller is no constant. -/
 theorem source_fixed (stack : d.st.frames = d.f :: g :: fs)
     (before : d.R.SuspendedAgree d.m d.st.frames [] d.f (g :: fs)) {fi next : Nat} {b : Body Ty} {a : AState Ty}
@@ -511,6 +573,28 @@ private theorem resumed (h : R.StepFrom m s st m') (hs : st.frames = f :: g :: f
     have mem : x ∈ g :: fs := List.mem_cons_of_mem _ hx
     exact (capturesKept_step m m' s h.carries s s st X x x h.1.2.2.1 h.goes h.2.2.1
       (by rw [hs]; exact List.mem_cons_of_mem _ mem) found rfl).2.2 f (g :: fs) g fs hs mem frames hx
+
+/-- A return to a waiting caller preserves the typed selection in the
+successor's actual store and the stack found there. -/
+theorem inherited_after_return {d : RowDone C P Ty} {out : Machine P} {results : List Owned}
+    (step : d.R.StepFrom d.m d.strand d.st out) (ctl : d.ctl = .ret results)
+    (stack : d.st.frames = d.f :: g :: fs) {b : Body Ty} {name : String} {ty : Ty} {z : Sel}
+    (entry : d.R.prog[0]? = some b) (read : b.inRow name = true)
+    (old : EntryAnchors.TypedSelection d.R.tc b (Code.entryStart d.R.code) name d.m.store
+      (d.R.rootTy d.st.frames d.m.store) ty z) :
+    ∃ next, out.strand? d.strand = some next ∧ next.frames = g :: fs ∧
+      EntryAnchors.TypedSelection d.R.tc b (Code.entryStart d.R.code) name out.store
+        (d.R.rootTy next.frames out.store) ty z := by
+  have ran := d.ran
+  rw [ctl] at ran
+  obtain ⟨⟨found, _⟩, y, held, wrote, stored, _⟩ :=
+    returned step d.running.2.2.2.1 d.running.2.2.2.2.1 stack ran
+  refine ⟨_, found, rfl, inherited_return stack entry read old ?_⟩
+  have writes := HostPlaces.pairs_written (ps := d.f.dests) _ wrote
+    (fun _ hp => (List.of_mem_zip hp).1)
+  rw [Machine.dropActivation_store, Machine.emit_store, Machine.afterRow_store] at writes
+  rw [stored]
+  exact writes
 
 /-- The last return of a strand leaves it no frame. -/
 private theorem last_agrees {results : List Owned} (h : R.StepFrom m s st m') (hp : st.pending = [])

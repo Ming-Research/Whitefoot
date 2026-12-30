@@ -106,6 +106,50 @@ activation of the root context. -/
 def Lent (R : SeqRun C P Ty) (a : ActId) (q : Place) : Prop :=
   R.order.home a.1 = [] ∧ ∃ x, q.root = .binding ([], 0) x ∧ CallerAct R ([], 0)
 
+omit [Code C P] [DecidableEq Ty] in
+private theorem original_lookup {name : String} {h : Held} :
+    ∀ {args : List (String × Held)}, (args.map Prod.fst).Nodup → (name, h) ∈ args →
+      args.lookup name = some h
+  | [], _, mem => by cases mem
+  | (y, v) :: rest, names, mem => by
+    rw [List.map_cons, List.nodup_cons] at names
+    rcases List.mem_cons.mp mem with same | tail
+    · cases same
+      simp [List.lookup]
+    have ne : name ≠ y := by
+      intro eq
+      subst y
+      exact names.1 (List.mem_map_of_mem tail)
+    simp [List.lookup, ne, original_lookup names.2 tail]
+
+omit [Code C P] [DecidableEq Ty] in
+/-- A physical member of the original argument's write is listed even
+when the argument has other, empty projections. -/
+theorem entryWrite_of_arg {start : EntryStart} {b : Body Ty} {e : RowEntry} {v : Held} {q : Place}
+    (formed : start.Formed) (mem : e ∈ b.row) (writes : e.cat = .writes)
+    (arg : (e.path.param, v) ∈ start.args) (selected : q ∈ heldRowPlaces e.path (some v)) :
+    q ∈ startWrites b start := by
+  unfold startWrites
+  refine List.mem_flatMap.mpr ⟨e, mem, ?_⟩
+  simp only [writes, beq_self_eq_true, ↓reduceIte, original_lookup formed.args arg]
+  exact selected
+
+/-- The physical write keeps its original covering member through a
+self-tail transfer, even when the new activation's selection is narrower. -/
+private def LentPart (R : SeqRun C P Ty) (a : ActId) (p : Place) : Prop :=
+  Lent R a p ∧ ∀ b, R.prog[0]? = some b →
+    ∃ w ∈ startWrites b (Code.entryStart R.code), w.covers p = true
+
+omit [DecidableEq Ty] in
+private theorem LentPart.below {a a' : ActId} {p q : Place} (h : LentPart R a p)
+    (home : R.order.home a'.1 = R.order.home a.1) (cover : p.covers q = true) :
+    LentPart R a' q := by
+  obtain ⟨⟨id, x, root, lent⟩, part⟩ := h
+  refine ⟨⟨home.trans id, x, (ov_covers_iff.mp cover).1.trans root, lent⟩, ?_⟩
+  intro b body
+  obtain ⟨w, mem, over⟩ := part b body
+  exact ⟨w, mem, ov_covers_trans over cover⟩
+
 /-- Binding `n` of activation `a` holds a reference, and `w` is the one its
 last record names. -/
 private def LastRef (u : Store) (t : History) (a : ActId) (n : String) (w : Held) : Prop :=
@@ -140,12 +184,12 @@ private theorem lastRef_of (logged : ExitHistory.Logged u t) {a : ActId} {n : St
 /-- Each place the row of function `fn` may write in activation `a` is one of
 the entry's caller. -/
 private def WritesLent (R : SeqRun C P Ty) (u : Store) (a : ActId) (fn : Option Nat) : Prop :=
-  ∀ i b, fn = some i → R.prog[i]? = some b → ∀ q ∈ writeEntryPlaces u b a, Lent R a q
+  ∀ i b, fn = some i → R.prog[i]? = some b → ∀ q ∈ writeEntryPlaces u b a, LentPart R a q
 
 /-- The same, read from the records of the references. -/
 private def WritesRecorded (R : SeqRun C P Ty) (u : Store) (t : History) (a : ActId) (fn : Option Nat) : Prop :=
   ∀ i b, fn = some i → R.prog[i]? = some b → ∀ e ∈ b.row, e.cat = .writes →
-    ∀ w, LastRef u t a (entryName e.path.param) w → ∀ q ∈ heldRowPlaces e.path (some w), Lent R a q
+    ∀ w, LastRef u t a (entryName e.path.param) w → ∀ q ∈ heldRowPlaces e.path (some w), LentPart R a q
 
 omit [DecidableEq Ty] in
 private theorem WritesRecorded.keep {a : ActId} {fn : Option Nat} (h : WritesRecorded R u t a fn)
@@ -310,7 +354,21 @@ private theorem start_lent {now : Prop} {K : Machine P → Prop} (reach : R.Reac
   rw [point] at eq
   obtain rfl : 0 = i := Option.some.inj eq
   have real := StartState.realized reach.1
-  obtain ⟨_, _, _, w, get, places⟩ := writeEntry_held hq
+  obtain ⟨e, he, hw, w, get, places⟩ := writeEntry_held hq
+  have listed : q ∈ startWrites b (Code.entryStart R.code) := by
+    have rows : rowsOnRefParams R.prog = true :=
+      (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp reach.1.2.1).2).1
+    obtain ⟨ty, param⟩ := rowParameter rows (List.mem_of_getElem? body) he
+    have args := real.args b body
+    obtain ⟨v, arg, copy, _⟩ := entry_pair args.names args.copies param
+    have bound := Machine.start_root?_of_holds (P := P) (c := R.code) (record := true) (.arg copy)
+    obtain rfl := Option.some.inj (bound.symm.trans get)
+    exact entryWrite_of_arg (Code.entryStart_formed R.code) he hw arg places
+  have original : ∀ b', R.prog[0]? = some b' → q ∈ startWrites b' (Code.entryStart R.code) := by
+    intro b' body'
+    rw [← Option.some.inj (body.symm.trans body')]
+    exact listed
+  refine ⟨?_, fun b' body' => ⟨q, original b' body', ov_covers_refl q⟩⟩
   obtain ⟨x, hx, rfl⟩ := heldRowPlaces_target places
   cases targets : w.targets with
   | none => simp [targets] at hx
@@ -348,8 +406,7 @@ private theorem row_lent {ctl : Control P} (reach : R.Reached m) (run : R.Runnin
     have same : fn = i := by simpa [point] using eq
     subst same
     obtain ⟨p, hp, cover⟩ := row_narrow b f.act reach run res q hq
-    obtain ⟨id, x, root, lent⟩ := h fn b eq body p hp
-    exact ⟨id, x, (ov_covers_iff.mp cover).1.trans root, lent⟩
+    exact (h fn b eq body p hp).below rfl cover
 
 /-- The activation a self-tail transfer begins may write, through what it is
 passed, no more than the one it replaces (`CallScope.Within.tail`). -/
@@ -370,7 +427,7 @@ private theorem tail_lent {entry : P} {args : List (String × Held)} {rel : List
   obtain rfl : fn = i := Option.some.inj eq
   obtain rfl : body = b := Option.some.inj (hb.symm.trans here)
   obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 hb
-  have before : CallScope.Within (Lent R f.act) body f.act m.store := fun e he hw v root p mem =>
+  have before : CallScope.Within (LentPart R f.act) body f.act m.store := fun e he hw v root p mem =>
     ⟨p, h fn body (by rw [point]; rfl) hb p (writeEntry_iff.mpr ⟨e, he, hw, v, root, mem⟩), ov_covers_refl p⟩
   have passed := CallScope.Within.tail (StepRow.whole
     { R := R, m := m, strand := s, st := st, f := f, fn := fn, j := j, b := body
@@ -380,11 +437,11 @@ private theorem tail_lent {entry : P} {args : List (String × Held)} {rel : List
       out := SeqRun.outAt_of (R := R) hb (pass.atNode (List.getElem?_eq_some_iff.mp hnd).1).after
       result := res }) rfl before (f.origin, (m.counts f.origin).acts)
   obtain ⟨e, he, hw, v, root, mem⟩ := writeEntry_iff.mp hq
-  obtain ⟨p, ⟨id, x, at_, lent⟩, cover⟩ := passed e he hw v root q mem
+  obtain ⟨p, part, cover⟩ := passed e he hw v root q mem
   obtain ⟨rest, frames⟩ := run.2.2.2.2.2
   have same := StackOrder.frameOrigin reach (List.mem_of_find?_eq_some run.2.2.1) f
     (by rw [frames]; exact List.mem_cons_self)
-  exact ⟨same.trans id, x, (ov_covers_iff.mp cover).1.trans at_, lent⟩
+  exact part.below same cover
 
 /-- The saved call as a fact of the induction over a run. -/
 private def callTracking (R : SeqRun C P Ty) : FrameSteps.Tracking R R.SourceFacts where
@@ -546,7 +603,16 @@ theorem StackBelow.first {n : Nat} {above : Frame P} (stack : StackBelow R m.sto
   rw [StackBelow] at stack
   obtain ⟨_, _, saved, _⟩ := stack
   obtain ⟨none_, lent⟩ := saved
-  exact ⟨none_, lent fa ba (by rw [point]; rfl) body⟩
+  exact ⟨none_, fun q mem => (lent fa ba (by rw [point]; rfl) body q mem).1⟩
+
+theorem StackBelow.first_write {n : Nat} {above : Frame P} (stack : StackBelow R m.store n [above])
+    {fa ja : Nat} {ba b : Body Ty} (point : R.nodeOf above.point = some (fa, ja))
+    (body : R.prog[fa]? = some ba) (entry : R.prog[0]? = some b)
+    {q : Place} (mem : q ∈ writeEntryPlaces m.store ba above.act) :
+    ∃ w ∈ startWrites b (Code.entryStart R.code), w.covers q = true := by
+  rw [StackBelow] at stack
+  obtain ⟨_, _, ⟨_, lent⟩, _⟩ := stack
+  exact (lent fa ba (by rw [point]; rfl) body q mem).2 b entry
 
 /-- No frame of a reached stack writes a place of a kind of root `bad` that a
 waiting frame's row covers by writes alone: down the waiting frames, such a
