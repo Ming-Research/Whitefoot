@@ -545,6 +545,26 @@ theorem later_within {p first last : Tree} {rest tail : List Tree}
     rw [List.length_dropLast, List.length_append, List.length_take, List.length_append]
     omega
 
+/-- Both cuts leave a strictly smaller place to evaluate before the
+endpoints. This also covers an empty suffix of a terminal borrow. -/
+theorem suffix_within {p first last : Tree} {rest tail : List Tree}
+    (initial : runWithin? p = some first) (whole : p.kids = first.kids ++ rest)
+    (cut : runSuffix? first rest = some (last, tail)) :
+    last ∈ runsWithin p ∧ p.kids = last.kids ++ tail ∧
+      ∀ run, runBorrow? last = some run → run.base.kids.length < p.kids.length := by
+  have mem := first_within initial
+  obtain ⟨k, lt, _, shape⟩ := mem_runsWithin.1 mem
+  unfold runSuffix? at cut
+  split at cut
+  · exact later_within (first := first) (by rw [shape] <;> rfl) whole cut
+  · cases cut
+    refine ⟨mem, whole, ?_⟩
+    intro run h
+    rw [run_base h, shape]
+    change (p.kids.take (k + 1)).dropLast.length < p.kids.length
+    rw [List.length_dropLast, List.length_take]
+    omega
+
 /-- What a statement types is fit where the statement is. -/
 theorem source_trees_fit {s : Tree} (h : Each Fit s) : ∀ e ∈ sourceTrees s, Each Fit e := by
   have own : ∀ {x}, x ∈ ownNodes true ((s.tokens.length + 1) * 128) s → Each Fit x := fun hx => h.below (own_desc hx)
