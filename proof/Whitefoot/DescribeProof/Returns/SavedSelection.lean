@@ -21,8 +21,18 @@ variable {σ : StateSetting} {S T : State σ} {v w : SValuation} {before after :
 placements and history unrelated to the saved operand. -/
 structure OperandKept (S T : State σ) (v w : SValuation) : Prop where
   names : KeepsNames S T
+  paths : ∀ {ref}, Known S ref → S.has (S.canon ref) = true →
+    T.targetsOf T.nodes.length ref = S.targetsOf S.nodes.length ref
   content : ∀ {x}, S.has x = true → contentIn (evalAll σ w T) x = contentIn (evalAll σ v S) x
   type : ∀ {x}, S.has x = true → T.tyOf x = S.tyOf x
+
+theorem OperandKept.targets (kept : OperandKept S T v w) {base : Held}
+    (held : contentIn (evalAll σ v S) (S.canon ref) = some base) :
+    T.targetsOf T.nodes.length ref = S.targetsOf S.nodes.length ref := by
+  apply kept.paths (known_of_content held)
+  obtain ⟨_, mem, eq⟩ := node_of_content held
+  rw [← eq]
+  exact has_of_mem mem
 
 theorem OperandKept.index (kept : OperandKept S T v w) {x : String} (known : S.has x = true) :
     contentIndex (evalAll σ w T) x = contentIndex (evalAll σ v S) x := by
@@ -32,12 +42,18 @@ theorem OperandKept.index (kept : OperandKept S T v w) {x : String} (known : S.h
 theorem OperandKept.trans {U : State σ} {u : SValuation}
     (left : OperandKept S T v w) (right : OperandKept T U w u) : OperandKept S U v u where
   names := left.names.trans right.names
+  paths := by
+    intro ref known has_
+    have next := left.names.has _ has_
+    rw [← left.names.canon known] at next
+    exact (right.paths (left.names.known known) next).trans (left.paths known has_)
   content := fun {x} known => (right.content (left.names.has x known)).trans (left.content known)
   type := fun {x} known => (right.type (left.names.has x known)).trans (left.type known)
 
 theorem operand_step (wf : WF S) (more : AddsWF S T) (names : KeepsNames S T)
     (inputs : KeepsInputs S v w) : OperandKept S T v w := by
-  refine ⟨names, ?_, fun known => tyOf_cases wf.wellFormed more.2.wellFormed more.1.nodes (.inl known)⟩
+  refine ⟨names, fun known has_ => targets_of_adds wf.wellFormed more.2.wellFormed more.1 has_
+    (names.canon known), ?_, fun known => tyOf_cases wf.wellFormed more.2.wellFormed more.1.nodes (.inl known)⟩
   intro x known
   obtain ⟨n, mem, rfl⟩ := node_of_has known
   rw [content_sub w wf.wellFormed more.2.wellFormed more.1.nodes n mem]
@@ -50,7 +66,7 @@ theorem operand_acts (laws : StateLaws σ) (wf : WF S) {xs : List (Act σ)} {a b
   induction xs generalizing S a prior with
   | nil =>
     cases taken
-    exact ⟨w, hw, KeepsNames.refl S, fun _ => rfl, fun _ => rfl⟩
+    exact ⟨w, hw, KeepsNames.refl S, fun _ _ => rfl, fun _ => rfl, fun _ => rfl⟩
   | cons act xs ih =>
     obtain ⟨mid, held, one, rest⟩ := taken_split [act] (ys := xs) taken
     simp only [State.actsFormed, Bool.and_eq_true] at ok

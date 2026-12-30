@@ -82,12 +82,13 @@ variable {σ : StateSetting} {S T : State σ} {a b : ArrivalAt σ} {v u : SValua
 a readonly entries word even when the first operand was only read. -/
 theorem first_is_storage (kept : OperandKept S T v u) (reads : at_.Reads S a v z)
     (through : at_.through = some ref)
-    (formed : (Act.through ref at_.path (.value x) ver).formedIn T = true) :
+    (formed : Act.formedIn T (.through ref at_.path (.value x) ver) = true) :
     at_.Is S a v z.place := by
   rcases reads with storage | ⟨word, _, _, number⟩
   · exact storage
   obtain ⟨_, r, through', number⟩ := number.numberRef
-  obtain rfl := Option.some.inj (through'.symm.trans through)
+  have eq : r = ref := Option.some.inj (through'.symm.trans through)
+  subst r
   have content := number.content
   obtain ⟨target, _, one, _, mark, _⟩ := number
   have mem : target ∈ S.targetsOf S.nodes.length ref :=
@@ -103,7 +104,7 @@ theorem first_is_storage (kept : OperandKept S T v u) (reads : at_.Reads S a v z
 first_target. Neither the returned value nor the old slot value occurs. -/
 theorem first_selected (kept : OperandKept S T v u) (reads : at_.Reads S a v z)
     (through : at_.through = some ref)
-    (formed : (Act.through ref at_.path (.value x) ver).formedIn T = true)
+    (formed : Act.formedIn T (.through ref at_.path (.value x) ver) = true)
     (walk : ∀ h ty, contentIn (evalAll σ v S) (S.canon ref) = some h →
       (S.tyOf (S.canon ref)).bind σ.referent = some ty →
       SavedWalk σ a.store b.store (contentIndex (evalAll σ v S)) ty h (at_.path.canonical S.canon) z.place)
