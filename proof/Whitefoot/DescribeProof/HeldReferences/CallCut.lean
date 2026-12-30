@@ -56,7 +56,7 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
     HasEntry T ∧ TypedAt T v a ∧ t.entriesLength = false ∧ ProjectedPaths T v a t g ty ∧
       ((∀ d, T.formal? t.root = some d →
         (d.writes ≠ [] ∧ formalValid T a t.root = true ∧ T.passedKept t.root = true) ∨
-        (WholeCopy d t ∧ ((heldReferenceValid T a v ref = true ∧ T.holdersOf ref ≠ []) ∨
+        (WholeCopy T a d t g ty ∧ ((heldReferenceValid T a v ref = true ∧ T.holdersOf ref ≠ []) ∨
           T.canon ref ∈ madeAfter S [] pre)) ∨
         (d.writes ≠ [] ∧ t.path ≠ [] ∧ CaptureHolder T v a d)) →
       (∀ x ∈ g.typedPlaces ty, ∃ u ∈ rootPlaces T a t.root,

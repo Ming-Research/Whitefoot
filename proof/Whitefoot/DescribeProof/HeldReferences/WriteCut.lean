@@ -88,8 +88,9 @@ theorem projected_at_cut {σ : StateSetting} {T : State σ} {u : SValuation} {b 
 
 /-- The target uses the whole original cell. Its holder may now have
 another version and its current binding need not be valid. -/
-def WholeCopy (d : FormalReads) (t : RefTarget) : Prop :=
-  d.mode = none ∧ t.path = [] ∧ t.capture = .plain
+def WholeCopy {σ : StateSetting} (T : State σ) (b : ArrivalAt σ) (d : FormalReads)
+    (t : RefTarget) (g : Held) (ty : σ.Ty) : Prop :=
+  t.path = [] ∧ ((d.mode = none ∧ t.capture = .plain) ∨ CopiedRun T b d t.root g ty)
 
 /-- Both kinds of write supply a selected target and the physical
 places it reaches. The proof below uses neither result values nor
@@ -103,7 +104,7 @@ theorem paths_from_target {σ : StateSetting} {T : State σ} {u : SValuation} {b
     (ordinary : t.entriesLength = false) (rooted : T.formalsRooted = true)
     (casesAt : ∀ d, T.formal? t.root = some d →
       (d.writes ≠ [] ∧ formalValid T b t.root = true ∧ T.passedKept t.root = true) ∨
-      (WholeCopy d t ∧ ReferentThere σ b.store ty g) ∨
+      (WholeCopy T b d t g ty ∧ ReferentThere σ b.store ty g) ∨
       (d.writes ≠ [] ∧ t.path ≠ [] ∧ ProjectedPaths T u b t g ty ∧ CaptureHolder T u b d)) :
     (∀ x ∈ g.typedPlaces ty, ∃ y ∈ rootPlaces T b t.root, LedFrom σ b.store y.1 y.2 x.1 x.2) ∧
     ∀ d c base, T.formal? t.root = some d → b.capture d = some c →
@@ -122,11 +123,13 @@ theorem paths_from_target {σ : StateSetting} {T : State σ} {u : SValuation} {b
       intro other c base found
       obtain rfl := Option.some.inj (formal.symm.trans found)
       exact localPaths.2 c base
-    rcases casesAt d formal with ⟨writes, live, kept⟩ | ⟨⟨mode, empty, plain⟩, there⟩ |
+    rcases casesAt d formal with ⟨writes, live, kept⟩ | ⟨⟨empty, copy⟩, there⟩ |
         ⟨writes, ne, projected, holder⟩
     · exact formal_from_target laws entry.1 cover al (entry.params laws cover) was
         target spots formal writes live kept ordinary
-    · exact whole_copy_paths laws cover rooted target formal mode ordinary empty plain there
+    · rcases copy with ⟨mode, plain⟩ | run
+      · exact whole_copy_paths laws cover rooted target formal mode ordinary empty plain there
+      · exact copied_run_paths laws cover rooted formal run there
     · obtain ⟨paths, typed⟩ := projected d formal writes ne
       exact ⟨paths, typed holder⟩
 
@@ -149,7 +152,7 @@ theorem edge_write_paths (covered : StepStaysCovered) (formed : AcceptedCodeForm
     ReferentThere (R.setting src) a.store ty g ∧
     (S.holdersOf ref ≠ [] → ProjectedPaths S v a t g ty) ∧
     ((∀ d, S.formal? t.root = some d →
-        (d.writes ≠ [] ∧ formalValid S a t.root = true ∧ S.passedKept t.root = true) ∨ WholeCopy d t ∨
+        (d.writes ≠ [] ∧ formalValid S a t.root = true ∧ S.passedKept t.root = true) ∨ WholeCopy S a d t g ty ∨
         (d.writes ≠ [] ∧ t.path ≠ [] ∧ S.holdersOf ref ≠ [] ∧ CaptureHolder S v a d)) →
       (∀ x ∈ g.typedPlaces ty, ∃ u ∈ rootPlaces S a t.root,
         LedFrom (R.setting src) a.store u.1 u.2 x.1 x.2) ∧
