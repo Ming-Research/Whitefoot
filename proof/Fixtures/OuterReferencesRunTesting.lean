@@ -4,6 +4,7 @@ import Whitefoot.SiteLaunches
 import Whitefoot.ReferenceListing
 import Whitefoot.ReferenceProgress
 import Whitefoot.ReferenceOrigins
+import Whitefoot.ReferenceControls
 import Whitefoot.ConcurrencyProof.JoinsOwed
 
 /-! # Accesses through outer references, on the machine
@@ -326,6 +327,21 @@ set_option maxRecDepth 16384 in
 theorem indexedRows : indexed.code.hasRunRows = true := by decide +kernel
 
 #print axioms indexedRows
+
+set_option maxRecDepth 16384 in
+theorem reboundFourControls : ReferenceControls.checked (rebound 4).code = true := by decide +kernel
+
+#print axioms reboundFourControls
+
+set_option maxRecDepth 16384 in
+theorem reboundFiveControls : ReferenceControls.checked (rebound 5).code = true := by decide +kernel
+
+#print axioms reboundFiveControls
+
+set_option maxRecDepth 16384 in
+theorem indexedControls : ReferenceControls.checked indexed.code = true := by decide +kernel
+
+#print axioms indexedControls
 
 theorem reboundFourRun : ReferenceRun (rebound 4).code :=
   ⟨reboundFourChecks, reboundFourRows, reboundFourNested, reboundFourLocal, reboundFourDirect, entries (rebound 4)⟩
