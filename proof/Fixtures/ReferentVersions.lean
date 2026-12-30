@@ -1,3 +1,4 @@
+import Whitefoot.StateProof.CheckedOperands
 import Fixtures.SuppliedCallStates
 import Fixtures.CallValues
 import Fixtures.LedAlike
@@ -573,7 +574,7 @@ private def readKeys {σ : StateSetting} (E : Env σ) : List String :=
     | _ => none
 
 open Kernel.ObligationProblem in
-private def returnProblem (p : SuppliedCallStates.Prog) (checked : Bool) :
+private def returnProblem (p : SuppliedCallStates.Prog) (checked : Bool) (integrated := false) :
     Option ((Bool × Nat × Nat) × Bool × List String) := do
   let l ← p.linked
   let c := p.sym l
@@ -589,8 +590,18 @@ private def returnProblem (p : SuppliedCallStates.Prog) (checked : Bool) :
   let selected := { m with
     deref := fun _ => some (if checked then cur else last)
     entryDeref := fun _ => some (if checked then old else first) }
-  let post ← body.checkedValues p.setting selected []
-  let u := (t.addMapped (info.site ++ " postcondition 0") body selected .call).readMeasures
+  let id := info.site ++ " postcondition 0"
+  let (u, post) ← if integrated then do
+      let continuation := callContinuation p.setting before info
+      let fact ← continuation.facts.find? (·.id == id)
+      let bases := fact.stated.reads.filterMap fun
+        | .measure (.name y) "len" => some y
+        | _ => none
+      guard (bases.contains old && bases.contains cur)
+      pure (continuation.readMeasures, fact.stated)
+    else do
+      let post ← body.checkedValues p.setting selected []
+      pure ((t.addMapped id body selected .call).readMeasures, post)
   let problem ← problemOf u [] [] true post
   let E := envOf u [] [] u.facts [] true post
   let eqs := problem.facts.filter fun f => match f.2 with
@@ -610,6 +621,9 @@ private def returnProblem (p : SuppliedCallStates.Prog) (checked : Bool) :
     return a != existingAtom && eqs.any fun f => f.2.atoms.contains a && f.2.atoms.contains b
   let exitScalar ← u.measureValue? last "len"
   guard (existing != exitScalar && u.measureValue? first "len" == some existing)
+  let again := u.readMeasures
+  guard (again.nodes.length == u.nodes.length && again.measureValue? first "len" == some existing &&
+    again.measureValue? last "len" == some exitScalar)
   let .rel goal := problem.goal | none
   let mut lengths : List Der.Atom := []
   let mut eligible := true
@@ -633,6 +647,15 @@ private def returnProblem (p : SuppliedCallStates.Prog) (checked : Bool) :
 eligible {okD} {okC}
 direct only {repr onlyDirect}
 checked only {repr onlyChecked}")
+
+-- Inspect the stored clause from the production continuation independently
+-- of the hand-selected map in the two controls.
+#eval show IO Unit from do
+  let some (direct, okD, _) := returnProblem takingStates false | throw (IO.userError "missing direct control")
+  let some (actual, okA, _) := returnProblem takingStates true true
+    | throw (IO.userError "stored return lacks checked entry and exit reads or their direct scalars")
+  unless okD && okA && !actual.1 && actual == direct do
+    throw (IO.userError s!"stored return differs from direct control {repr actual} vs {repr direct}")
 
 local instance (p : SuppliedCallStates.Prog) : DecidableEq p.setting.Ty :=
   inferInstanceAs (DecidableEq MT)
@@ -1062,6 +1085,8 @@ private def withoutRestriction (parents i : Nat) : Bool :=
     | throw (IO.userError "field measure not resolved")
   unless t.WellFormed do throw (IO.userError "field read of the private observation is not well formed")
 
+#print axioms Kernel.StateProof.plain_measure_source
+#print axioms Kernel.StateProof.checkedBase_keeps
 #print axioms Kernel.StateProof.Growing.checkedMeasure_keeps
 #print axioms Kernel.StateProof.Growing.checkedMeasure_agrees
 

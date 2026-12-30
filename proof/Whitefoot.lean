@@ -170,6 +170,7 @@ import Whitefoot.StateProof.ReadMap
 import Whitefoot.StateProof.Frozen
 import Whitefoot.StateProof.FrozenValue
 import Whitefoot.StateProof.CheckedReads
+import Whitefoot.StateProof.CheckedOperands
 import Whitefoot.StateProof.ReadKey
 import Whitefoot.StateProof.PointReads
 import Whitefoot.StateProof.ValuesFor
