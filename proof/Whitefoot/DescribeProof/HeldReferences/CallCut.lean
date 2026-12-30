@@ -321,4 +321,39 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
       exact known
     · exact .inr (.inr ⟨writes, holder⟩)
 
+open ReferentVersions in
+/-- Recover the parent of a projected copy from the chosen argument
+prefix, before any callee step or result write. -/
+theorem ProjectedPaths.at_arguments {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
+    {received : start.Formed} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    {s : StrandId} {f : Frame SourcePt} {w : Witness R} {permits : HostPermits}
+    (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (filled : EveryDescribed ThroughWritesFilled)
+    (cuts : ∀ g ∈ (R.source src).fns, ∀ body : Body R.BodyTy, FnRow R w src g body →
+      RunCuts R src s f.readAct g.name body.row (knownOf R src g) (UsedIn R src g.name) (m :: prior))
+    {q : SPt} {pre post : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    {S : State (R.setting src)} {a : ArrivalAt (R.setting src)} {inputs args : SValuation → Prop}
+    (at_ : ArgumentsAt R src m prior s f q pre info post S inputs a args)
+    {v : SValuation} (given : args v) (cover : CoversUnder (R.setting src) (S.applyAll pre) a v)
+    {t : RefTarget} {g : Held} {ty : (R.setting src).Ty}
+    (paths : ProjectedPaths (S.applyAll pre) v a t g ty)
+    {d : FormalReads} (formal : (S.applyAll pre).formal? t.root = some d) (child : t.path ≠ [])
+    {r : RowRegion} (member : r ∈ d.writes) (plain : r.measured = false)
+    {c : Held} (cap : a.capture d = some c)
+    (front : ∀ p ks, c = .ref p ks → match r.region (fun _ => none) with
+      | .field _ :: _ | .payload _ _ :: _ => False
+      | _ => True)
+    {base : (R.setting src).Ty} (type : ((S.applyAll pre).rootVer t.root).bind (S.applyAll pre).tyOf = some base) :
+    (∀ x ∈ g.typedPlaces ty, ∃ y ∈ rootPlaces (S.applyAll pre) a t.root,
+      LedFrom (R.setting src) a.store y.1 y.2 x.1 x.2) ∧
+    ReferentThere (R.setting src) a.store base c := by
+  obtain ⟨formed, listed⟩ := CallWriteApart.call_formed h.accepts h.reads at_.into at_.state
+  have edge : OnEdge R src m prior s f [] (S.applyAll pre) a args :=
+    ⟨S, R.reading src m prior s f, pre, [], inputs, by simpa using listed, rfl,
+      .point S inputs at_.state ⟨_, at_.traced, .inl rfl⟩, at_.taken⟩
+  exact paths.on_edge h covered free so filled cuts edge given cover (CallWriteApart.formed_roots formed)
+    formal child member plain cap front type
+
 end Kernel.DescribeProof.HeldReferences
