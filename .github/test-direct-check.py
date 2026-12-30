@@ -421,22 +421,26 @@ print('b'*50000)"""
 
     def test_a_branch_from_before_the_build_changed_is_told_to_take_in_main(self):
         outdated = direct["outdated"]
+        lakefile = "proof/lakefile.lean\0"
+        q = dict(REQUEST, behind=True, seed="f" * 40)
         with tempfile.TemporaryDirectory() as tmp:
             main = Path(tmp)
-            (main / "proof").mkdir()
+            for since, own, checks, told in ((lakefile, "", ["proof"], True), (lakefile, lakefile, ["proof"], False),
+                                             ("", "", ["proof"], False), (lakefile, "", ["runtime"], False)):
+                changes = {q["seed"]: since, q["base"]: own}
+                with patch.dict(outdated.__globals__, git=lambda *a: changes[a[4]]):
+                    answer = outdated(q, checks, main)
+                    self.assertEqual("main changed proof/lakefile.lean after" in (answer or ""), told)
+                    self.assertIsNone(outdated(dict(q, behind=False), checks, main))
             (main / ".github").mkdir()
-            lakefile = SCRIPT.resolve().parents[1] / "proof/lakefile.lean"
-            (main / "proof/lakefile.lean").write_text("newer")
+            (main / ".github/direct-static.sh").write_text("")
             before = os.getcwd()
-            os.chdir(lakefile.parents[1])
+            os.chdir(tmp)
             try:
-                with patch.dict(outdated.__globals__, git=Mock(return_value="")):
-                    q = dict(REQUEST, behind=True)
-                    self.assertIn("main changed proof/lakefile.lean after", outdated(q, ["proof"], main))
-                    self.assertIsNone(outdated(q, ["static"], main))
-                    self.assertIsNone(outdated(dict(q, behind=False), ["proof"], main))
-                with patch.dict(outdated.__globals__, git=Mock(return_value="proof/lakefile.lean\0")):
-                    self.assertIsNone(outdated(q, ["proof"], main))
+                self.assertIsNone(outdated(q, ["static"], main))
+                (main / "work").mkdir()
+                os.chdir("work")
+                self.assertIn("direct-static.sh", outdated(q, ["static"], main))
             finally:
                 os.chdir(before)
 

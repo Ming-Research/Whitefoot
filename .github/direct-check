@@ -661,12 +661,12 @@ def outdated(q, checks, main=Path("/main")):
     # A branch from before such a change would compile every proof again, or lacks the script.
     if not q["behind"]:
         return None
-    paths = ["proof/lakefile.lean", "proof/lake-manifest.json"] if "proof" in checks else []
-    paths += [".github/direct-static.sh"] if "static" in checks else []
-    own = git("diff", "--no-renames", "--name-only", "-z", q["base"], "HEAD", "--", *paths).split("\0") if paths else []
-    old = [path for path in paths if path not in own and (main / path).exists()
-           and (not Path(path).exists() or path.startswith("proof/")
-                and Path(path).read_bytes() != (main / path).read_bytes())]
+    built = ("proof/lakefile.lean", "proof/lake-manifest.json")
+    changed = lambda since: set(git("diff", "--no-renames", "--name-only", "-z", since, "HEAD", "--", *built).split("\0"))
+    old = sorted(changed(q["seed"]) - changed(q["base"])) if "proof" in checks else []
+    script = ".github/direct-static.sh"
+    if "static" in checks and (main / script).exists() and not Path(script).exists():
+        old.append(script)
     if old:
         return ("Nothing was checked: main changed " + ", ".join(old) + " after this branch left it. "
                 "Merge origin/main, commit, and ask again.")
