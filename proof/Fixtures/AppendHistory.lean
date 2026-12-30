@@ -39,13 +39,13 @@ private def expected : List (BoundaryParam Ty) :=
 
 private def choose (x : String) := if x == "destination" then path a else path b
 
-private def onlyCopies (n : Machine Point) (id : ActId) : Bool :=
+private def onlyCopies (n : Machine Incoming.Point) (id : ActId) : Bool :=
   n.store.roots.all fun pair => match pair.1 with
     | .binding act name => act != id || !name.startsWith "$in" ||
         name == entryName "destination" || name == entryName "source"
     | _ => true
 
-private theorem exhaustive {n : Machine Point} {id : ActId} (all : onlyCopies n id = true)
+private theorem exhaustive {n : Machine Incoming.Point} {id : ActId} (all : onlyCopies n id = true)
     {x : String} {u : Sel} (root : rootSel n.store id (.refParam x) = some u) :
     x = "destination" ∨ x = "source" := by
   cases got : n.store.root? (.binding id (entryName x)) with
@@ -63,7 +63,7 @@ private theorem exhaustive {n : Machine Point} {id : ActId} (all : onlyCopies n 
     simp [pre] at test
     exact test.imp (String.append_right_inj "$in").mp (String.append_right_inj "$in").mp
 
-private theorem paths (p : SuppliedCallStates.Prog) (l : Linked) (m n : Machine Point) (g : Frame Point)
+private theorem paths (p : SuppliedCallStates.Prog) (l : Linked) (m n : Machine Incoming.Point) (g : Frame Incoming.Point)
     (id : ActId) (actual : Boundary Ty RelClause) (params : actual.params = expected)
     (left : n.store.root? (.binding id (entryName "destination")) = some (.ref (.binding g.act a)))
     (right : n.store.root? (.binding id (entryName "source")) = some (.ref (.binding g.act b)))
@@ -110,22 +110,22 @@ private theorem paths (p : SuppliedCallStates.Prog) (l : Linked) (m n : Machine 
 
 
 private def mainFn (actual : Boundary Ty RelClause) : Fn Ty RelClause :=
-  { name := "main", body := some caller, boundary := { actual with params := [], row := [], supplied := false,
-      requires := [], ensures := [], results := [] } }
+  { name := "main", body := some caller, boundary :=
+    { actual with params := [], row := [], supplied := false, requires := [], ensures := [], results := [] } }
 
 private def programOf (actual : Boundary Ty RelClause) : Kernel.Prog Ty RelClause :=
   [mainFn actual, { name := "append#4", body := none, boundary := actual }]
 
-private def target (_ : Point) (s : CallSite) : String :=
+private def target (_ : Incoming.Point) (s : CallSite) : String :=
   if s.callee == "join" then "append#4" else s.callee
 
 private structure Trace (p : SuppliedCallStates.Prog) (l : Linked) where
-  ms : Nat → Machine Point
+  ms : Nat → Machine Incoming.Point
   i : Nat
   run : RunTo l.code p.env ms i
 
 private def Trace.add {p : SuppliedCallStates.Prog} {l : Linked} (t : Trace p l)
-    (n : Machine Point) (step : stepBy l.code p.env (t.ms t.i) [] = some n) : Trace p l :=
+    (n : Machine Incoming.Point) (step : stepBy l.code p.env (t.ms t.i) [] = some n) : Trace p l :=
   ⟨fun j => if j ≤ t.i then t.ms j else n, t.i+1, by
     constructor
     · simp [t.run.1]
@@ -137,16 +137,17 @@ private def Trace.add {p : SuppliedCallStates.Prog} {l : Linked} (t : Trace p l)
       exact ⟨s, by simpa [show j ≤ t.i by omega, show j+1 ≤ t.i by omega] using hs⟩⟩
 
 private def certified (p : SuppliedCallStates.Prog) (l : Linked) (actual : Boundary Ty RelClause)
-    (t : Trace p l) (n : Machine Point) (step : stepBy l.code p.env (t.ms t.i) [] = some n)
-    (st : Strand Point) (g : Frame Point) (id : ActId)
+    (t : Trace p l) (n : Machine Incoming.Point) (step : stepBy l.code p.env (t.ms t.i) [] = some n)
+    (st : Strand Incoming.Point) (g : Frame Incoming.Point) (id : ActId)
     (begins : BeginsAt l.code p.env (t.ms t.i) [] st g n id) :
     Option (PLift (∃ ms, RunTo l.code p.env ms (t.i+1) ∧
       BeganWith target (programOf actual) (view p l) l.code p.env ms (t.i+1) id "append#4" ∧
+      (view p l).entry "append#4" = some (.enter 4) ∧
       At (programOf actual) (view p l) (.enter 4) "append#4" ∧
       PassedPathsStand (view p l) (t.ms t.i) g "main" 4 actual site.args n id)) :=
   if he : (view p l).site (Code.entry l.code) = some ("main", 0) then
   if hg : (view p l).site g.point = some ("main", 4) then
-  if ha : g.act = (startFrame (P := Point) l.code).act then
+  if ha : g.act = (startFrame (P := Incoming.Point) l.code).act then
   if marked : (view p l).supplied (.enter 4) = some "append#4" then
   if entry : (view p l).entry "append#4" = some (.enter 4) then
   if shape : actual.params = expected then
@@ -164,8 +165,62 @@ private def certified (p : SuppliedCallStates.Prog) (l : Linked) (actual : Bound
         ⟨hg, rfl, rfl⟩
       have reached : 4 ∈ reachableVertices caller := by decide
       refine ⟨next.ms, next.run, .call (site := site) before edge node reached rfl (Nat.lt_succ_self _),
-        .supplied (f := { name := "append#4", body := none, boundary := actual }) rfl rfl rfl marked,
+        entry, .supplied (f := { name := "append#4", body := none, boundary := actual }) rfl rfl rfl marked,
         paths p l _ _ _ _ actual shape left right all⟩⟩
   else none else none else none else none else none else none else none else none else none
+
+
+private def check (p : SuppliedCallStates.Prog) (l : Linked) (actual : Boundary Ty RelClause)
+    (t : Trace p l) (n : Machine Incoming.Point) (step : stepBy l.code p.env (t.ms t.i) [] = some n)
+    (selected : Option CallTarget) : Bool :=
+  let m := t.ms t.i
+  match ended : m.ended, get : m.strand? [] with
+  | none, some st =>
+    match pending : st.pending, mode : st.mode, frames : st.frames with
+    | [], .run, g :: rest =>
+      match ran : execRow st.reach (Code.rowAt l.code g.point g.act) m.store [] with
+      | .ok _ _ (.call (.enter 4) args _ _) =>
+        let id := (g.origin, (m.counts g.origin).acts)
+        if fresh : (m.strands.all fun y => y.frames.all fun f => f.act != id) then
+          have running : RunningFrame l.code p.env m [] st g :=
+            ⟨t.run.started (Nat.le_refl _), ended, get, pending, mode, rest, frames⟩
+          have begins : BeginsAt l.code p.env m [] st g n id := by
+            refine ⟨running, step, ?_, ?_⟩
+            · intro y hy f hf
+              exact bne_iff_ne.mp (List.all_eq_true.mp (List.all_eq_true.mp fresh y hy) f hf)
+            · obtain ⟨_, _, stack⟩ := (push running ran step).2
+              exact ⟨_, List.mem_of_find?_eq_some stack, _, .head _, rfl⟩
+          let values := [Held.ref (.binding g.act a), Held.ref (.binding g.act b)]
+          let accepts := fun (choice : Option CallTarget) (bindings : List (String × Held)) =>
+            choice.any fun x => x.name == "append#4" && x.bindsValues values bindings &&
+              match x.kind with
+              | .supplied pt => pt == suppliedPt 4
+              | _ => false
+          (certified p l actual t n step st g id begins).isSome &&
+            accepts selected args && !accepts none args && !accepts selected args.tail
+        else false
+      | _ => false
+    | _, _, _ => false
+  | _, _ => false
+
+private def walk (p : SuppliedCallStates.Prog) (l : Linked) (actual : Boundary Ty RelClause)
+    (selected : Option CallTarget) : Nat → Trace p l → Bool
+  | 0, _ => false
+  | k+1, t =>
+    match step : stepBy l.code p.env (t.ms t.i) [] with
+    | none => false
+    | some n => check p l actual t n step selected || walk p l actual selected k (t.add n step)
+
+private def joined : Option Bool := do
+  let p := program false false
+  let l ← p.linked
+  let main ← l.src.fn? "main"
+  let tok ← (Tree.tokensList main.body).find? (·.text == "join")
+  let actual ← p.spec? "append#4"
+  return walk p l actual.fn.boundary (l.prm.target main.name tok.start) 200
+    ⟨fun _ => Machine.start l.code, 0, rfl, fun i lt => False.elim (Nat.not_lt_zero i lt)⟩
+
+#guard joined == some true
+#print axioms certified
 
 end CallEntry.History
