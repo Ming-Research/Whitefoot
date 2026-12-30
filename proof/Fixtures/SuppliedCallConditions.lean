@@ -192,7 +192,7 @@ only the invariants of a closed state beside it. -/
 theorem declared_contract {app : Specialization} {σ : StateSetting} {ty : MT → Option σ.Ty} {d : DeclaredFn σ}
     (h : app.declared σ ty = some d) :
     d.contract = app.contract.promising (if app.fn.name == "shared_close" then closedInvariants σ d.resultTy else []) := by
-  simp only [Specialization.declared, bind, Option.bind, pure] at h
+  simp only [Specialization.declared, declaredAt, bind, Option.bind, pure] at h
   split at h
   · cases h
   · split at h

@@ -36,7 +36,7 @@ def stateValue (m : Machine Pt) : Option Int :=
 /-- The code of the exit status the execution ended with, if any. -/
 def exitCode (m : Machine Pt) : Option Int :=
   match m.ended with
-  | some (.owned (.agg _ _ (.full (.int _ _ k) .nil))) => some k
+  | some [(.owned (.agg _ _ (.full (.int _ _ k) .nil)))] => some k
   | _ => none
 
 /-- How far the shared state has got: 1 once it has held 1, then 2 once it
@@ -167,7 +167,7 @@ theorem twoWrites_never_stuck (env : Env) :
 -- Both choices end with status 0, the members' writes in `A` and `B`.
 #guard [Probe.Concurrency.takeAll, ({} : Env)].all fun e =>
   match run twoWrites e with
-  | .ended (.owned s) m =>
+  | .ended [(.owned s)] m =>
     s == statusOwned 0 && m.store.get? (v ([], 0) "A") == some (.owned (u8 1)) &&
       m.store.get? (v ([], 0) "B") == some (.owned (u8 2))
   | _ => false

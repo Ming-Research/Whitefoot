@@ -126,7 +126,7 @@ structure Both {C P : Type} [Code C P] (c : C) (m n : Machine P) (y : StrandId) 
   named : t.id.isEmpty = false
 
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
-  {den : Denotes Q} {T : Place → Owned → Prop} {start m n : Machine P} {y : StrandId}
+  {den : Denotes Q} {T : CellDomain} {start m n : Machine P} {y : StrandId}
   {k : MemberKey} {st t : Strand P} {f : Frame P} {fs : List (Frame P)} {a' b' : Store}
   {evs : List RowEvent} {ctl : Control P} {u₂ v₂ : Machine P} {e e₂ : List Effect}
 

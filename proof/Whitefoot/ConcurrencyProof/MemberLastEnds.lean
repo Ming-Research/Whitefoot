@@ -24,7 +24,7 @@ open Lineage HeldLive StrandTrace StrandOrder MemberBeside MemberObjects MemberS
 open MemberHolders MemberOutside MemberSharedHandles
 open MemberStands.InTurn (Uses)
 
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {R : Place → Owned → Prop}
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {R : CellDomain}
   {u m n m₁ m₂ : Machine P} {src src' : StepSource} {s t w v z : StrandId} {k : MemberKey}
   {o : ObjId} {p : Place}
 
