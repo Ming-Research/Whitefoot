@@ -418,12 +418,47 @@ def earlierAssignment (code : Started SiteCode) (steps : List Turn) (m : Machine
     !checkEvent code taking.unordered steps m caller first true &&
     !checkEvent code taking.unordered steps m writer first true
 
-/-- On the very same write, compare the member just launched with
-the function that actually writes through its saved parameter. -/
-private def putEntries (steps : List Turn) : Bool := Id.run do
+/-- Replay the row that entered this particular put. Vary only the
+launch evidence for the earlier read, leaving the access fixed. -/
+private def readsS (code : Started SiteCode) (before : List Turn) (launch : Turn)
+    (caller : ActId) (y : StrandId) (k : MemberKey) (callee : ActId) : Bool := Id.run do
+  let name := binderName "s" [0]
+  let wrapper := (y, 0)
+  let key := Root.binding wrapper ("%arg." ++ name)
+  let some starter := launch.pre.strand? launch.who | return false
+  let some g := starter.frames.head? | return false
+  let .ok _ _ (.overlap entries _ _) :=
+    execRow starter.reach (Code.rowAt code g.point g.act) launch.pre.store [] | return false
+  let some (point, args) := entries[k.index]? | return false
+  unless g.act == caller && point.callAct? == some caller do return false
+  let hits := before.flatMap fun t => (stepAccesses t.pre t.post).zipIdx.filterMap fun ((s, a), n) => do
+    guard (s == y && a.kind == .read && a.place == Place.binding caller name)
+    let st ← t.pre.strand? s
+    let f ← st.frames.head?
+    let child ← (← t.post.strand? s).frames.head?
+    let .ok _ evs (.call ..) := execRow st.reach (Code.rowAt code f.point f.act) t.pre.store []
+      | none
+    let now ← rowStoreBefore code t.pre st f n
+    let matchesRead := fun (store : Store) => store.root? key == some (Held.ref a.place)
+    let given := launch.post.store
+    let wrong := Place.binding caller (binderName "dst" [1])
+    return t.who == y && t.pre.members.lookup y == some k && k.index == 0 &&
+      st.actor == some wrapper && f.act == wrapper && caller != wrapper &&
+      f.point == point && f.point.pos == [4] && f.point.phase == 0 &&
+      args.lookup ("%arg." ++ name) == some (Held.ref a.place) &&
+      child.act == callee && child.point.fn == "put" &&
+      (RowEvent.accesses evs)[n]? == some a && a.place.outsideCopies &&
+      now.get? a.place == some (u64V 16) && noEntries t.pre.store wrapper &&
+      matchesRead given && matchesRead now && !matchesRead (given.setRoot key none) &&
+      !matchesRead (given.setRoot key (some (Held.ref wrong)))
+  return hits == [true]
+
+/-- Link the wrapper's argument read to the later write through
+the saved reference parameter of the function it entered. -/
+private def putEntries (code : Started SiteCode) (steps : List Turn) : Bool := Id.run do
   let dst := binderName "dst" [1]
   let place := Place.binding ([], 0) dst
-  let hits := steps.flatMap fun t => (stepAccesses t.pre t.post).filterMap fun (s, a) => do
+  let hits := steps.zipIdx.flatMap fun (t, i) => (stepAccesses t.pre t.post).filterMap fun (s, a) => do
     guard (a.kind == .write && a.place == place)
     let k ← t.pre.members.lookup s
     let (launch, g) ← starts steps s k
@@ -433,7 +468,8 @@ private def putEntries (steps : List Turn) : Bool := Id.run do
     return k.taken && !races t.pre.trace && noEntries launch.post.store wrapper &&
       launch.post.store.root? (.binding wrapper ("%arg." ++ dst)) == some (Held.ref place) &&
       f.act != wrapper && f.point.fn == "put" &&
-      t.pre.store.root? (.binding f.act (entryName "s")) == some (Held.ref place)
+      t.pre.store.root? (.binding f.act (entryName "s")) == some (Held.ref place) &&
+      readsS code (steps.take i) launch g.act s k f.act
   return hits == [true]
 
 #eval show IO Unit from do
@@ -445,7 +481,7 @@ private def putEntries (steps : List Turn) : Bool := Id.run do
   let some last := steps.getLast? | throw <| IO.userError "missing loop steps"
   unless earlierAssignment c steps last.post do
     throw <| IO.userError s!"expected a taken loop then covered assignment and call {details c steps last.post}"
-  unless putEntries steps do
+  unless putEntries c steps do
     throw <| IO.userError s!"unexpected parameter roots at put {details c steps last.post}"
 
 /-- This control checks every access below every member, including
