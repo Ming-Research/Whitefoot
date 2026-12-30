@@ -1213,18 +1213,17 @@ end SiteCertificates
 namespace SiteCertificates
 open Kernel
 
-/-- A dropped guarantee needs no proof at return. Every fresh region
-still takes the content of its root from this very return store. -/
+/-- Only the projected return is available, with no sources for dropped
+clauses. Each original written region still uses this return store. -/
 example {σ : StateSetting} {st : State σ} {info : CallInfo σ} {a b : ArrivalAt σ}
     {v : SValuation} {args : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
     (laws : StateLaws σ) (wf : st.WellFormed = true) (formed : info.formedIn st = true)
-    (cover : CoversUnder σ st a v) (returned : CallReturned σ st info v a b args result)
-    (apart : callCompared σ st info.withoutPosts v a.store args = true)
+    (cover : CoversUnder σ st a v) (returned : CallReturned σ st info.withoutPosts v a b args result)
     (passed : ReturnArgs σ st info v args) (typed : ResultEntry σ info result) :
     ∃ w, CoversUnder σ (callContinuation σ st info.withoutPosts) b w ∧
       FromCall st info.withoutPosts a b result.held (· = v) w ∧ CallInputs st info b w := by
   obtain ⟨w, covered, kept, value, inputs⟩ :=
-    SiteWithdrawal.return_without_posts laws wf formed cover returned apart passed typed
+    SiteWithdrawal.return_without_posts laws wf formed cover returned passed typed
   exact ⟨w, covered, ⟨⟨v, rfl, cover, kept⟩, value, inputs⟩, inputs⟩
 
 end SiteCertificates
