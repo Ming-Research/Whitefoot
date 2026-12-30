@@ -33,6 +33,9 @@ def nodes (n : NodeMap P Ty) : NodeMap (Point P) Ty where
   node
     | .own p | .member p _ _ | .launching _ p | .moving p _ _ => n p
     | .returning p _ _ => n.memberEnd p
+  supplied
+    | .own p | .member p _ _ => n.supplied p
+    | .returning .. | .launching .. | .moving .. => none
   caller := n.caller
   object := n.object
 

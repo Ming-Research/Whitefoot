@@ -203,12 +203,7 @@ theorem Ordered.created_of_view (h : Ordered R sizes last) {u : Machine P} {o : 
     rw [base_project, base_project] at after
     refine .inr ⟨u₁, w₁, s, st, f, store, es, kind, w, val, d, q', k.running, row,
       ?_, ?_, timed.1, after⟩
-    · obtain ⟨pos, at_⟩ := h.creation_node p k.running k.frames row
-      change (nodes R.nodeOf).creationType R.prog g.point kind = some t at origin
-      unfold NodeMap.creationType at origin ⊢
-      rw [k.node, at_] at origin
-      rw [at_]
-      exact origin
+    · exact (k.creation_type kind).symm.trans origin
     rw [key, k.origin_eq]
     rfl
 
@@ -222,8 +217,7 @@ theorem Ordered.created_to_view (h : Ordered R sizes last) {before next : Machin
     (path : StepPath (Timed R.code R.env sizes) next last) :
     (S).CreatedAs (view last) (f.origin, (before.counts f.origin).creations) t := by
   obtain ⟨rest, frames⟩ := running.2.2.2.2.2
-  obtain ⟨pos, at_⟩ := h.creation_node p running frames row
-  have top := h.speaks_at p running frames (by rw [at_]; simp)
+  have top := h.creation_speaks p running frames row
   obtain ⟨g, gs, runs, k⟩ := h.view_faces p running frames top
   have ran := k.runs (last := last) row
   have single := h.single p running frames top row (fun _ _ _ e => by cases e) timed
@@ -232,11 +226,7 @@ theorem Ordered.created_to_view (h : Ordered R sizes last) {before next : Machin
   refine .inr ⟨view before, view next, s, _, g, store, es, kind, w, val, d, .own q, runs, ran,
     ?_, ?_, .inl ⟨before, next, p.start, timed, finish, rfl, rfl, single⟩,
     sim.between path (p.start.tail timed) (.refl _)⟩
-  · change (nodes R.nodeOf).creationType R.prog g.point kind = some t
-    unfold NodeMap.creationType at origin ⊢
-    rw [k.node, at_]
-    rw [at_] at origin
-    exact origin
+  · exact (k.creation_type kind).trans origin
   rw [k.origin_eq]
   rfl
 

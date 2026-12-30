@@ -217,13 +217,7 @@ theorem Ordered.creations (h : Ordered R sizes last)
   obtain ⟨q', rfl⟩ := control_create eq
   obtain ⟨ty, origin, facts⟩ :=
     walks u p.upTo s st f store evs kind w x d q' ⟨k.running, h.untaken p⟩ row
-  obtain ⟨pos, at_⟩ := h.creation_node p k.running k.frames row
-  refine ⟨ty, ?_, facts⟩
-  change (nodes R.nodeOf).creationType R.prog g.point kind = some ty
-  unfold NodeMap.creationType at origin ⊢
-  rw [k.node, at_]
-  rw [at_] at origin
-  exact origin
+  exact ⟨ty, (k.creation_type kind).trans origin, facts⟩
 
 omit [DecidableEq Ty] in
 /-- What the environment gives a step depends on the origin of its frame. -/
