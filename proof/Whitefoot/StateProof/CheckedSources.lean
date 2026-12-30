@@ -23,6 +23,7 @@ The path may start at a projection. -/
 structure Chosen (s : State σ) (w : SValuation) (entry store : Store)
     (versions : String → Option String) (whole : Bool) (ref : String)
     (q : Place) (ks : List Place) (ty : σ.Ty) (tg : RefTarget) (p : Place) (base : σ.Ty) : Prop where
+  projected : ∀ c, s.projectionOf tg.root = some c → (s.tyOf c).bind σ.referent = some base
   one : (s.targetsOf s.nodes.length ref).filter (RefTarget.selected w (evalAll σ w s)) = [tg]
   source : SourceAt (evalAll σ w s) s.tyOf store (s.projectionOf tg.root) p base ty tg (.ref q ks)
   version : ∀ ver, versions tg.root = some ver →
@@ -41,7 +42,13 @@ theorem choose (C : Around st b s v w entry S)
         (RefTarget.selected v (evalAll σ v st)) := by rw [one]; exact List.mem_cons_self
     exact (List.mem_filter.1 mem).1
   obtain ⟨p, ver, base, place, current, decl, source⟩ := C.source member physical
-  refine ⟨tg, p, base, ?_, source, version _ _ _ _ place current decl⟩
+  have projected : ∀ c, s.projectionOf tg.root = some c → (s.tyOf c).bind σ.referent = some base := by
+    intro c projection
+    rw [C.projectionOf] at projection
+    obtain ⟨has, refers⟩ := C.base _ _ _ _ current decl projection
+    rw [C.tyOf C.grow (Grow.refl s) has]
+    exact refers
+  refine ⟨tg, p, base, projected, ?_, source, version _ _ _ _ place current decl⟩
   rw [targets]
   refine Eq.trans ?_ one
   exact List.filter_congr (fun _ h => C.selected h)
@@ -227,14 +234,13 @@ theorem return_mapped_content {info : CallInfo σ} {m : ReadMap} {uses : List Re
 
 theorem Chosen.plain (laws : StateLaws σ) {tg : RefTarget} {p : Place} {base : σ.Ty}
     (choice : Chosen s w entry store versions whole ref q ks ty tg p base)
-    (capture : tg.capture = .plain) (plain : s.projectionOf tg.root = none) :
-    selectedPlace σ store (contentIndex (evalAll σ w s)) base (.ref p) tg.path = some q ∧
+    (capture : tg.capture = .plain) :
+    ∃ parent, parentIn (evalAll σ w s) (s.projectionOf tg.root) p = some parent ∧
+      selectedPlace σ store (contentIndex (evalAll σ w s)) base parent tg.path = some q ∧
       pathTy σ base tg.path = some ty := by
   rcases choice.source with ⟨_, ⟨t, path, same⟩, parent, held, selects⟩ |
     ⟨saved, _⟩ | ⟨_, other, _⟩ | ⟨_, _, _, _, element, _⟩
-  · rw [plain] at held
-    cases Option.some.inj held
-    exact ⟨selects, by rw [laws.same_ty _ _ same]; exact path⟩
+  · exact ⟨parent, held, selects, by rw [laws.same_ty _ _ same]; exact path⟩
   · rw [capture] at saved
     cases saved
   · exact absurd capture other
@@ -284,7 +290,7 @@ theorem Chosen.agrees (laws : StateLaws σ) {st s t : State σ} {v : SValuation}
     {whole : Bool} {ref actual : String} {b : Binding} {suffix : SPath}
     {target : RefTarget} {p q : Place} {ks : List Place} {W : Owned} {src base ty : σ.Ty}
     (choice : Chosen st v entry store versions whole ref q ks base target p src)
-    (capture : target.capture = .plain) (plain : st.projectionOf target.root = none)
+    (capture : target.capture = .plain) (view : ∀ c, st.projectionOf target.root = some c → (σ.entryElement src).isSome = true)
     (well : st.WellFormed = true) (later : t.WellFormed = true) (more : Grow s t)
     (made : st.checkedBase versions ref actual suffix b.label = some (s, b.checked))
     (found : pathFrom actual b.base = some suffix)
@@ -326,10 +332,11 @@ theorem Chosen.agrees (laws : StateLaws σ) {st s t : State σ} {v : SValuation}
         · contradiction
       · contradiction
   | some z =>
-    obtain ⟨first, leads⟩ := choice.plain laws capture plain
+    obtain ⟨_, parentHeld, first, leads⟩ := choice.plain laws capture
     obtain ⟨u, actualPart, fits, number⟩ := plain_occurrence laws well later more made found indices
       positions typeOf partType absent held typed (Option.isSome_iff_exists.2 ⟨z, original⟩)
-      chooses choice.one choice.version capture plain first leads stored
+      chooses choice.one choice.version capture (fun c h => ⟨choice.projected c h, view c h⟩)
+      parentHeld first leads stored
     exact ⟨(held_number later actualPart entry now history b.label).trans (number.symm.trans original),
       fun _ => ⟨u, ty, actualPart, fits⟩⟩
 
@@ -574,7 +581,7 @@ theorem Prepared.keeps {m : ReadMap} {versions : String → Option String}
     obtain ⟨n, mem, rfl⟩ := node_of_content held
     exact contentValue_of ((content_sub v well later grow.mem n mem).trans held)
 
-/-- For a reference without a projection the same argument works at
+/-- For a plain reference, including one into Entries, the same argument works at
 both moments. The caller supplies the selected route for this use and
 the mapped index values, independently of the private observation. -/
 theorem prepared_plain (laws : StateLaws σ) {b : Binding} {m : ReadMap}
@@ -593,7 +600,7 @@ theorem prepared_plain (laws : StateLaws σ) {b : Binding} {m : ReadMap}
       f.lookup u.root = some e → e.held = .ref q ks → σ.referent e.ty = some base →
       ∃ whole target p src, Chosen st v entry (if moment then f.entry else f.now)
         (if moment then versions else st.rootVer) whole ref q ks base target p src ∧
-        target.capture = .plain ∧ st.projectionOf target.root = none)
+        target.capture = .plain ∧ ∀ c, st.projectionOf target.root = some c → (σ.entryElement src).isSome = true)
     (dependencies : ∀ dep ∈ m.requests.getD [], ∀ i, dep.mapped m = some i →
       MappedContent σ initial v (frameOf σ initial (evalAll σ v initial) entry now history) i) :
     Realized t v (frameOf σ t (evalAll σ v t) entry now history) b := by
@@ -601,8 +608,8 @@ theorem prepared_plain (laws : StateLaws σ) {b : Binding} {m : ReadMap}
     indices, positions, declared, pathType, absent, checked, lookup, shape, refers, stored, held, fits⟩ :=
     prepared_actual laws made well later more available
       (fun y hy => mapped_agreement_grow start later extension hy (mapped y hy)) supply
-  obtain ⟨_, _, _, _, selected, capture, plain⟩ := route moment ref e q ks base time name lookup shape refers
-  exact Chosen.agrees laws selected capture plain well later more checked found named indices
+  obtain ⟨_, _, _, _, selected, capture, view⟩ := route moment ref e q ks base time name lookup shape refers
+  exact Chosen.agrees laws selected capture view well later more checked found named indices
     (fun i hi => mapped_grow start later extension (mapped_positions positions dependencies i hi))
     declared pathType absent held fits chooses stored
 

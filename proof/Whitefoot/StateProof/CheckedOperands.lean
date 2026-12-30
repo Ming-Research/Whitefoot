@@ -587,8 +587,11 @@ theorem plain_occurrence (laws : StateLaws σ)
     (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [target])
     (version : ∀ ver, versions target.root = some ver →
       VersionOf st (evalAll σ v st) entry S target.root ver p whole ∧ st.tyOf ver = some src)
-    (capture : target.capture = .plain) (plain : st.projectionOf target.root = none)
-    (first : selectedPlace σ S (contentIndex (evalAll σ v st)) src (.ref p) target.path = some q)
+    (capture : target.capture = .plain)
+    (view : ∀ c, st.projectionOf target.root = some c →
+      (st.tyOf c).bind σ.referent = some src ∧ (σ.entryElement src).isSome = true)
+    {parent : Held} (parentHeld : parentIn (evalAll σ v st) (st.projectionOf target.root) p = some parent)
+    (first : selectedPlace σ S (contentIndex (evalAll σ v st)) src parent target.path = some q)
     (leads : pathTy σ src target.path = some base) (stored : ownedAt S q = some W) :
     ∃ u, Holds1 t v b.checked u ty ∧ σ.typed u ty = true ∧
       evalVal σ.toRelSetting (frameOf σ t (evalAll σ v t) entry now history)
@@ -614,7 +617,7 @@ theorem plain_occurrence (laws : StateLaws σ)
     refine checkedBase_keeps laws (q := r) made well later more typeOf absent (contentValue_of held.content) typed
       (by rw [fixed]; exact walk) part ?_
     intro sv source n kind _ z value
-    refine plain_measure_source laws well chooses one source version capture plain first leads
+    refine plain_measure_source laws well chooses one source version capture view parentHeld first leads
       (ks := []) (e := ⟨q.root, q.path ++ r⟩) ?_ ?_ value n kind
     · rw [fixed]
       exact FormsProof.selected_of_walk stored prior
