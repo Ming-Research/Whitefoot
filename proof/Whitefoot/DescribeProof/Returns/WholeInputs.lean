@@ -27,8 +27,9 @@ theorem selected_operand (σ : StateSetting) (v : SValuation) (memo : List (Stri
 single owned value. This also covers a range of length one. -/
 theorem range_operand (σ : StateSetting) (v : SValuation) (memo : List (String × Option Held))
     (tyOf : String → Option σ.Ty) {ts : List TableTarget} {base : RunBase} {ps ks : List Place}
-    (captured : ∀ t ∈ ts, contentIn memo t.src.ref = some (.range base ps ks)) :
+    (captured : ∀ t ∈ ts.filter (fun u => u.target.selected v memo), contentIn memo t.src.ref = some (.range base ps ks)) :
     TableOperand.operand σ v memo tyOf (.ref ts) = none := by
+  rw [selected_operand]
   apply List.findSome?_eq_none_iff.mpr
   intro t mem
   simp [TableTarget.operand, TableTarget.place, captured t mem]
@@ -53,7 +54,7 @@ inductive WholeInputs (σ : StateSetting) (v : SValuation) (memo : List (String 
   | range {args params base ps ks} {ts : List TableTarget} {e : RootEntry σ.toRelSetting}
       (held : e.held = .range base ps ks)
       (one : (ts.filter fun t => t.target.selected v memo).length ≤ 1)
-      (captured : ∀ t ∈ ts, contentIn memo t.src.ref = some (.range base ps ks))
+      (captured : ∀ t ∈ ts.filter (fun u => u.target.selected v memo), contentIn memo t.src.ref = some (.range base ps ks))
       (rest : WholeInputs σ v memo tyOf s args params) :
       WholeInputs σ v memo tyOf s (.ref ts :: args) (e :: params)
 

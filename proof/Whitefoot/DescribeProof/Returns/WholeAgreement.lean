@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Returns.WholeSelection
 import Whitefoot.DescribeProof.Returns.WholePositions
 
 /-! # Row agreement when the observed operands agree whole -/
@@ -54,7 +55,9 @@ private theorem place_selected {t : TableTarget} {memo : List (String × Option 
 evaluator. For a row that changes less than it writes, the actual
 evaluation and its count supply an output at every selected target. -/
 theorem whole_agreement (selected : σ.rowOp info.callee = some op)
-    (inputs : WholeInputs σ v (evalAll σ v st) st.tyOf a.store (tableCall st info op).operands params)
+    (order : OrderedOperands σ st v a.store (tableCall st info op).operands params)
+    (whole : ∀ t ∈ (tableCall st info op).targets, t.target.selected v (evalAll σ v st) = true →
+      WholeSelection σ st v a.store t)
     (bounds : ∀ k t, (k, t) ∈ (tableCall st info op).windows →
       t.target.selected v (evalAll σ v st) = true →
       t.src.within σ (v.place t.src.root) (t.src.projection.bind (contentIn (evalAll σ v st)))
@@ -66,6 +69,7 @@ theorem whole_agreement (selected : σ.rowOp info.callee = some op)
       storeGives σ op a.store params = some (ws, r) → ∀ w, ws[k]? = some w →
       WindowRoot st a (callPlaces σ st info v a.store) t.src.root ∧ w.shape.isSome = true) :
     rowAgrees σ st info v a a' params = true := by
+  have inputs := order.whole (call := tableCall st info op) whole
   simp only [rowAgrees, selected, Option.all_some, Bool.and_eq_true]
   constructor
   · apply List.all_eq_true.mpr
@@ -101,8 +105,10 @@ theorem construction_agreement {I : ChapterInput} {st : State I.chapterSetting}
     {params : List (RootEntry I.chapterSetting.toRelSetting)}
     (selected : I.chapterSetting.rowOp info.callee = some op)
     (outside : windowRows.find? (·.op.spelling == op) = none)
-    (inputs : WholeInputs I.chapterSetting v (evalAll I.chapterSetting v st) st.tyOf a.store
-      (tableCall st info op).operands params)
+    (order : OrderedOperands I.chapterSetting st v a.store (tableCall st info op).operands params)
+    (whole : ∀ t ∈ (tableCall st info op).targets,
+      t.target.selected v (evalAll I.chapterSetting v st) = true →
+      WholeSelection I.chapterSetting st v a.store t)
     (bounds : ∀ k t, (k, t) ∈ (tableCall st info op).windows →
       t.target.selected v (evalAll I.chapterSetting v st) = true →
       t.src.within I.chapterSetting (v.place t.src.root)
@@ -110,7 +116,7 @@ theorem construction_agreement {I : ChapterInput} {st : State I.chapterSetting}
         (contentIn (evalAll I.chapterSetting v st) t.src.ref) (st.tyOf t.src.ref) (st.tyOf t.before)
         (contentValue (evalAll I.chapterSetting v st) t.before) = true) :
     rowAgrees I.chapterSetting st info v a a' params = true := by
-  apply whole_agreement selected inputs bounds
+  apply whole_agreement selected order whole bounds
   · intro less
     simp [StateSetting.changesLess, StateSetting.rowChanges, selected, unchanged_record outside] at less
   intro k _ _ _ ws r store w found

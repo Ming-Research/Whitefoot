@@ -2239,6 +2239,7 @@ import Whitefoot.DescribeProof.Returns.WholeInputs
 import Whitefoot.DescribeProof.Returns.OrderedOperands
 import Whitefoot.DescribeProof.Returns.PairedOperands
 import Whitefoot.DescribeProof.Returns.WholePositions
+import Whitefoot.DescribeProof.Returns.WholeSelection
 import Whitefoot.DescribeProof.Returns.WholeAgreement
 import Whitefoot.DescribeProof.Returns.WindowObservations
 import Whitefoot.DescribeProof.Returns.PartialObservations
