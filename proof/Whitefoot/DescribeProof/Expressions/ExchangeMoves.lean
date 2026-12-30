@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.Expressions.ExchangeConsumed
+import Whitefoot.DescribeProof.Expressions.ExchangeOffsets
 import Whitefoot.DescribeProof.Expressions.StoresLeft
 import Whitefoot.DescribeProof.PassedLive
 
@@ -15,6 +16,47 @@ open FormsProof PassedLive
 
 variable {σ : StateSetting} {act : ActId} {bs : List (Act σ)}
   {S : State σ} {a b : ArrivalAt σ} {prior out : SValuation → Prop}
+
+/-- Each consumption is witnessed in the store at its own subwalk.
+The next subwalk starts in the store left by the preceding one. -/
+structure ExchangeWords (act : ActId) (s t : Store) (acts : List (Act σ)) : Prop where
+  emptied : Emptied s t
+  word : ∀ x k, Act.write x [] .consumed k ∈ acts → ∃ u z, Emptied s u ∧
+    u.root? (.binding act x) = some (.owned (.int 64 false z))
+
+namespace ExchangeWords
+
+variable {s t u : Store} {cs : List (Act σ)}
+
+theorem append (first : ExchangeWords act s t bs) (second : ExchangeWords act t u cs) :
+    ExchangeWords act s u (bs ++ cs) := by
+  refine ⟨first.emptied.trans second.emptied, ?_⟩
+  intro x k mem
+  rcases List.mem_append.1 mem with left | right
+  · exact first.word x k left
+  · obtain ⟨atMove, z, before, old⟩ := second.word x k right
+    exact ⟨atMove, z, first.emptied.trans before, old⟩
+
+theorem moved {Q : Type} {rd : ActReads σ} {name x : String} {depth fuel : Nat}
+    {o : Tok} {p : Tree} {reach : StrandReach} {prm : RowParams} {src : Source}
+    {events : List RowEvent} {h : Held}
+    (made : atomActs rd name depth (.node "atom" [.leaf o, p]) = some (bs, x))
+    (plain : reach.redirect = [])
+    (walk : Walks (Q := Q) reach s (withAtom prm src act rd.names fuel (.node "atom" [.leaf o, p]))
+      (.gives t events h))
+    (demand : ∃ z, h = .owned (.int 64 false z)) : ExchangeWords act s t bs := by
+  obtain ⟨z, rfl⟩ := demand
+  obtain ⟨root, rfl, _, old, put, _⟩ := exchange_moved_atom made plain walk
+  have set : s.setRoot (.binding act root) none = t := Option.some.inj put
+  subst t
+  refine ⟨Emptied.take _ _, ?_⟩
+  intro r k mem
+  rcases List.mem_cons.1 mem with impossible | rest
+  · cases impossible
+  · cases List.mem_singleton.1 rest
+    exact ⟨s, z, Emptied.refl s, old⟩
+
+end ExchangeWords
 
 private theorem exchange_survived {q : Place} {h : Held} :
     ∀ {as : List (Act σ)} {st : State σ} {c : ArrivalAt σ} {inputs : SValuation → Prop},
@@ -79,8 +121,7 @@ theorem exchange_moves {rd : ActReads σ} {name : String} {fuel : Nat} {operand 
     {v : SValuation} (input : prior v) (cv : CoversUnder σ S a v)
     (formed : S.actsFormed bs = true) (taken : ActsTaken σ S bs a b prior out) (given : ∃ w, out w)
     {q : Place} {h : Held} (read : b.store.get? q = some h)
-    (words : ∀ x k, Act.write x [] .consumed k ∈ bs → ∃ s z, Emptied a.store s ∧
-      s.root? (.binding act x) = some (.owned (.int 64 false z)))
+    (words : ExchangeWords act a.store b.store bs)
     {Ty : Type} [DecidableEq Ty] {entry : Store} {body : Body Ty} (apart : entryKeysApart entry body act)
     {g : Held} (sources : ∀ t ∈ g.selectors, EntryKey entry body act t ∨
       ∃ s, Emptied s a.store ∧ selectorBacked (s.get? t) = true) :
@@ -91,7 +132,7 @@ theorem exchange_moves {rd : ActReads σ} {name : String} {fuel : Nat} {operand 
   obtain ⟨location, away⟩ := exchange_move_root made placed input cv formed taken given read used
   have eq : y = Place.binding act x := Option.some.inj (pos.symm.trans location)
   subst y
-  obtain ⟨s, z, before, integer⟩ := words x k used
+  obtain ⟨s, z, before, integer⟩ := words.word x k used
   have old : a.store.root? (.binding act x) = some (.owned (.int 64 false z)) := by
     rcases before.roots (.binding act x) with same | gone
     · exact same.symm.trans integer
