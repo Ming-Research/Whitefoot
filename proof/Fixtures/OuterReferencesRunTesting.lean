@@ -4,7 +4,7 @@ import Whitefoot.SiteLaunches
 import Whitefoot.ReferenceListing
 import Whitefoot.ReferenceProgress
 import Whitefoot.ReferenceOrigins
-import Whitefoot.ReferenceRoots
+import Whitefoot.ReferenceHomes
 import Whitefoot.ConcurrencyProof.JoinsOwed
 
 /-! # Accesses through outer references, on the machine
@@ -372,6 +372,28 @@ set_option maxRecDepth 16384 in
 theorem indexedSourceNames : ReferenceRoots.sourceNames indexed.code = true := by decide +kernel
 
 #print axioms indexedSourceNames
+
+def reboundRoots := [binderName "x" [0], binderName "y" [1]]
+def indexedRoots := [binderName "a" [0], binderName "i" [1]]
+
+set_option maxRecDepth 16384 in
+theorem reboundFourHomes : ReferenceRoots.sharedNames (rebound 4).code reboundRoots = true :=
+  by decide +kernel
+
+set_option maxRecDepth 16384 in
+theorem reboundFiveHomes : ReferenceRoots.sharedNames (rebound 5).code reboundRoots = true :=
+  by decide +kernel
+
+set_option maxRecDepth 16384 in
+theorem indexedHomes : ReferenceRoots.sharedNames indexed.code indexedRoots = true :=
+  by decide +kernel
+
+#guard !(ReferenceRoots.sharedNames indexed.code [binderName "r" [2]])
+#guard !(ReferenceRoots.sharedNames (rebound 5).code [binderName "k" [6]])
+
+#print axioms reboundFourHomes
+#print axioms reboundFiveHomes
+#print axioms indexedHomes
 
 theorem reboundFourRun : ReferenceRun (rebound 4).code :=
   ⟨reboundFourChecks, reboundFourRows, reboundFourNested, reboundFourLocal, reboundFourDirect, entries (rebound 4)⟩

@@ -169,7 +169,7 @@ end Kernel
 
 namespace Kernel
 
-private theorem outer_lookup {r : String} {names : List String} (mem : r ∈ names)
+theorem outerNames.lookup_of_mem {r : String} {names : List String} (mem : r ∈ names)
     (inside : Option MemberAt) (starter : ActId) :
     (outerNames inside starter names).lookup r = some (homeIn inside starter r) := by
   induction names with
@@ -200,7 +200,7 @@ theorem FnReads.agreesOnOutputs.direct {c : FnReads} {first p : SPos}
   obtain ⟨mem, plain⟩ := valid r bound
   refine ⟨?_, bound, by simp [Place.outsideCopies, Place.binding, plain]⟩
   change ((outerNames inside starter pi.here).lookup r).getD own = starter
-  rw [outer_lookup mem]
+  rw [outerNames.lookup_of_mem mem]
   cases inside with
   | none => rfl
   | some v =>
@@ -385,7 +385,7 @@ theorem RefFlow.outsideRoot.home {w : RefFlow} {first p : SPos} {pi : PosInfo}
   change (posInfo w.reads.f p).any _ = true at outside
   rw [info, Option.any_some] at outside
   change (namesOutside w.reads.f p pi.here).contains name = true at outside
-  have seen := outer_lookup (List.mem_of_elem_eq_true outside) inside starter
+  have seen := outerNames.lookup_of_mem (List.mem_of_elem_eq_true outside) inside starter
   have bound := (FnReads.agreesOnOutputs.run ok info fn inside starter given).1
   have kept : (runMember fn w.reads.f inside starter p pi given).keeps name = false := by
     unfold MemberAt.keeps
