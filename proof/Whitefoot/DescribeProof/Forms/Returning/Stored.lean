@@ -44,9 +44,9 @@ private theorem named_result {Ty : Type} {b : Body Ty} {u : Store} {a : ActId} {
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
-private theorem completed_names {R : Realized C P Ty} {m : Machine P} {s : StrandId}
+private theorem completed_names {R : SeqRun C P Ty} {m : Machine P} {s : StrandId}
     {st : Strand P} {f : Frame P} {u : Store} {es : List RowEvent} {ctl : Control P}
-    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    (reach : R.Reached m) (run : R.Running m s st f)
     (res : R.result m st f = .ok u es ctl) :
     ∃ fn j b, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ Names u f.act b := by
   have ready := FrameSteps.ready (nameTracking R) reach run.2.1 (List.mem_of_find?_eq_some run.2.2.1)
@@ -65,7 +65,7 @@ private theorem completed_names {R : Realized C P Ty} {m : Machine P} {s : Stran
     { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
       store := u, events := es, ctl, runs := reach.bare, running := run, point, body
       atNode := hn, state := Realized.stateAt_of body hi
-      out := Realized.outAt_of (R := R) body (pass.atNode lt).after, result := res }
+      out := SeqRun.outAt_of (R := R) body (pass.atNode lt).after, result := res }
   exact ⟨fn, j, b, point, body, ordinary_names d (input fn j b point body)⟩
 
 theorem Here.stored_results {R : Reader} {src : SourceProgram} {env : Env}
@@ -84,7 +84,8 @@ theorem Here.stored_results {R : Reader} {src : SourceProgram} {env : Env}
   obtain rfl := Option.some.inj (here.at_.symm.trans found)
   have run : RunningFrame (R.started src start received) env m s strand f :=
     ⟨reach, live, here.at_, pending, mode, rest, stack⟩
-  obtain ⟨k, j, b, point, body, names⟩ := completed_names (h.runsAt free reach).source run
+  obtain ⟨k, j, b, point, body, names⟩ := completed_names (h.runsAt free reach).source
+    (Realized.run_running.mpr run)
     (u := u) (es := events) (ctl := ctl) ran
   rw [here.own] at got
   exact named_result names got (h.returnSlots fn here.mem f.point k j b here.named point body many i lt)

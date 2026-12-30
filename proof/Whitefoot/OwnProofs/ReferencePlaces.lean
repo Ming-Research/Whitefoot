@@ -135,11 +135,11 @@ theorem recorded_variable (d : RowDone C P Ty) {r : Root} {ts : List Place} {bas
     rw [nodeCaptures_names] at named
     obtain ⟨e, mem, bound⟩ := List.mem_flatMap.1 named
     obtain ⟨pre, post, split⟩ := List.append_of_mem mem
-    obtain ⟨t, decl⟩ := (RowEditEvents.ev_facts d.toRowContext split).refs _ bound
+    obtain ⟨t, decl⟩ := (RowEditEvents.ev_facts_run d.toRowRun split).refs _ bound
     exact ⟨_, t, is, decl⟩
   · obtain ⟨x, _, last, begun, is⟩ := atomicBindMatches_root atomic
     obtain ⟨pre, post, split⟩ := List.append_of_mem (Ev.mem_of_getLast? last)
-    obtain ⟨t, decl⟩ := (RowEditEvents.ev_facts d.toRowContext split).begin x begun
+    obtain ⟨t, decl⟩ := (RowEditEvents.ev_facts_run d.toRowRun split).begin x begun
     exact ⟨x, t, is, decl⟩
 
 variable (d : RowPart C P Ty)

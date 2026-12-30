@@ -18,13 +18,14 @@ namespace ReferenceNames
 
 open ExitHistory
 
-variable {C P Ty : Type} [DecidableEq Ty] [Code C P] {R : Realized C P Ty} {m : Machine P} {s : StrandId}
+variable {C P Ty : Type} [DecidableEq Ty] [Code C P] {R : SeqRun C P Ty} {m : Machine P} {s : StrandId}
   {st : Strand P} {f : Frame P} {u : Store} {es : List RowEvent}
 
 /-- The binding of a release a scope exit queues holds no reference in the
 store the row leaves. -/
-theorem scope_owned {ends : List String} {rs : List (Place × (Owned → List ObjId))} {n : P} (reach : R.Reached m)
-    (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok u es (.scopeExit ends rs n)) :
+theorem scope_owned {ends : List String} {rs : List (Place × (Owned → List ObjId))} {n : P}
+    {K : Machine P → Prop} (reach : R.ReachedWith K m)
+    (run : R.Running m s st f) (res : R.result m st f = .ok u es (.scopeExit ends rs n)) :
     ∀ x ∈ rs, ∀ h, u.root? x.1.root = some h → h.targets = none := by
   intro x mem h held
   obtain ⟨callers, frames⟩ := run.2.2.2.2.2

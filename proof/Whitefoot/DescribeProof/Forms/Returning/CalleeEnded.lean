@@ -22,7 +22,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {s : 
 /-- One step keeps a callee above the frame that waits for it, or is the
 callee's return to that frame. -/
 theorem above_step {y0 y : Machine P} {from_ : StepSource} {below : Frame P} {callers : List (Frame P)}
-    {dests : List Place} {st1 : Strand P} (reach : R.Reached y0) (history : R.AgreedRun y0)
+    {dests : List Place} {st1 : Strand P} (reach : R.run.Reached y0) (history : R.run.AgreedRun y0)
     (reached : Reaches R.code R.env (Machine.start R.code) y) (step : stepAt R.code R.env y0 from_ = some y)
     (live : y.ended = none) (found : y0.strand? s = some st1) (on : Above below callers dests st1.frames) :
     (∃ st, y.strand? s = some st ∧ Above below callers dests st.frames) ∨
@@ -44,7 +44,7 @@ theorem above_step {y0 y : Machine P} {from_ : StepSource} {below : Frame P} {ca
     obtain ⟨_, ⟨z, hz, active⟩, _⟩ := stepStrand_next_shape raw
     obtain rfl := Option.some.inj (found.symm.trans hz)
     obtain ⟨X, here, count⟩ : ∃ X, y.strand? s = some X ∧ X.steps = st1.steps + 1 := by
-      rcases StrandSteps.ownCount reach.2.2.1 step found with ended | own
+      rcases StrandSteps.ownCount (Realized.run_at.mp reach.2.2.1) step found with ended | own
       · rw [live] at ended
         cases ended
       · exact own
@@ -54,7 +54,7 @@ theorem above_step {y0 y : Machine P} {from_ : StepSource} {below : Frame P} {ca
       exact mem
     have moved_ : ∀ z ∈ y0.strands, z.id = s → z ≠ X := by
       intro z mem own same
-      obtain rfl := Option.some.inj (found.symm.trans (strand_listed reach.2.2.1 mem own))
+      obtain rfl := Option.some.inj (found.symm.trans (strand_listed (Realized.run_at.mp reach.2.2.1) mem own))
       rw [← same] at count
       omega
     have own := ExitOthers.strand_id here
@@ -110,7 +110,7 @@ theorem callee_ended {w : Witness R} {permits : HostPermits} (h : DescribePremis
     (row : CallRow R src prior s f.readAct made earlier g strand store events (.call entry given dests resume)) :
     ∃ k rs atEnd, CalleeEnds R src prior s g.act earlier k rs atEnd := by
   have good : ∀ n, Reaches (R.started src start received) env (Machine.start (R.started src start received)) n →
-      (w.realized src env start received).Reached n ∧ (w.realized src env start received).AgreedRun n :=
+      (w.realized src env start received).run.Reached n ∧ (w.realized src env start received).run.AgreedRun n :=
     fun n reach => (h.runsAt free reach).owned
   have reachMade := newest_reached (execution_suffix (m :: prior) made earlier ex
     (row.before.trans (List.suffix_cons m prior)))

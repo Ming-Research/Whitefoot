@@ -5,6 +5,7 @@ import Whitefoot.DescribeProof.Forms.ListDelivery
 import Whitefoot.DescribeProof.Forms.Returning.Single
 import Whitefoot.DescribeProof.Forms.Hidden
 import Whitefoot.DescribeProof.Others
+import Whitefoot.OwnProofs.DirectRuns
 import Whitefoot.OwnProofs.PassedFits
 import Whitefoot.ConcurrencyProof.StepActs
 
@@ -22,7 +23,7 @@ namespace Kernel.FormsProof.ListStage
 open CallWrites
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
-  {w : Ongoing R} {m n : Machine P} {st : Strand P} {f caller : Frame P}
+  {w : Ongoing R.run} {m n : Machine P} {st : Strand P} {f caller : Frame P}
   {before store : Store} {args : List (String × Held)} {rt : Root → Option Ty}
   {evs : List RowEvent} {rs : List Owned}
 
@@ -38,7 +39,7 @@ theorem waiting_slot (begun : CallWrites.Begun w m before args) (waiting : calle
   intro a x eq
   have same : caller.act = a := (Root.binding.inj eq).1
   rw [← same]
-  exact frameActivationsExist C P R.code R.env m w.call.strand strand begun.reached.2.2.1 run.2.2.1 caller
+  exact frameActivationsExist C P R.code R.env m w.call.strand strand (Realized.run_at.mp begun.reached.2.2.1) run.2.2.1 caller
     (by rw [stack]; exact List.mem_append_right _ (List.mem_cons_of_mem _ waiting))
 
 /-- The same argument applies to a source body and a supplied body.
@@ -47,10 +48,11 @@ theorem earlier_through_body (begun : CallWrites.Begun w m before args) (checked
     (plain : StorePlain m.store) {callers : List (Frame P)}
     (frames : st.frames = f :: caller :: callers)
     (path : DirectPath R.code R.env w.call.strand w.call.depth m n)
-    (reach : R.Reached n) (history : R.AgreedRun n)
+    (reach : R.run.Reached n) (history : R.run.AgreedRun n)
     (run : RunningFrame R.code R.env n w.call.strand st f)
     (ran : R.result n st f = .ok store evs (.ret rs)) (act : f.act = w.call.act) (i : Nat) :
     Earlier caller.act i before (n.afterRow w.call.strand store evs).store := by
+  have path := path.onRun R
   have last := (begun.under.steps begun.reached.2.2.1 path reach (fun _ => run.2.1)).1
   obtain ⟨above, g, splitAt, same, _⟩ := last.parts run.2.2.1
   have order := StackOrder.activationOrder reach (List.mem_of_find?_eq_some run.2.2.1)
@@ -67,7 +69,7 @@ theorem earlier_through_body (begun : CallWrites.Begun w m before args) (checked
     rw [eq] at old
     exact Nat.lt_irrefl _ old.2
   have edits := (begun.under.moves begun.reached.2.2.1 path reach (fun _ => run.2.1) old standing).2.1
-  have final := (last.last reach history run ran act old).1
+  have final := (last.last reach history (Realized.run_running.mpr run) ran act old).1
   rw [Machine.afterRow_store]
   refine Eq.trans (b := m.store.get? (listSlot caller.act j)) ?_ ?_
   · apply Classical.byContradiction
@@ -93,7 +95,7 @@ theorem earlier_at_end {reader : Reader} {src : SourceProgram} {env : Env}
     (free : RaceFreeRuns (reader.started src start received) env)
     {first lastMachine now atEnd : Machine SourcePt} {prior later : List (Machine SourcePt)}
     (ex : Execution (reader.started src start received) env (now :: prior))
-    {call : Ongoing (wit.realized src env start received)} {types : Root → Option reader.BodyTy}
+    {call : Ongoing (wit.realized src env start received).run} {types : Root → Option reader.BodyTy}
     (begun : CallWrites.Begun call first before args) (checked : CallWrites.Checked call before args types)
     (path : DirectPath (reader.started src start received) env call.call.strand call.call.depth first lastMachine)
     {under : Strand SourcePt} {callee below : Frame SourcePt} {rest : List (Frame SourcePt)}
@@ -106,7 +108,7 @@ theorem earlier_at_end {reader : Reader} {src : SourceProgram} {env : Env}
   obtain ⟨live, strand, found, _, due, mode, _⟩ := returns_.ready
   obtain rfl := Option.some.inj (returns_.running.symm.trans found)
   obtain ⟨u, events, ran, rfl⟩ := returns_.row
-  exact earlier_through_body begun checked (reached_plain h free begun.reached.2.2.1).store frames
+  exact earlier_through_body begun checked (reached_plain h free (Realized.run_at.mp begun.reached.2.2.1)).store frames
     path owned history ⟨reach, live, returns_.running, due, mode, _, frames⟩ ran act i
 
 /-- Both source and supplied entries run the same call control. Use the
@@ -137,8 +139,8 @@ theorem body_keeps_slots {reader : Reader} {src : SourceProgram} {env : Env}
   obtain ⟨owned, history⟩ := (h.runsAt free reach).owned
   have firstOwned := (h.runsAt free (reach.tail (s := .strand s) step)).source
   have lastOwned := (h.runsAt free (newest_reached (soFar_before so returns_.before).execution)).source
-  have from_ : (wit.realized src env start received).StepFrom made s strand first :=
-    ⟨owned, history.agree, row.running, step, history.share, history, firstOwned.edge owned.2.2.1 step⟩
+  have from_ : (wit.realized src env start received).run.StepFrom made s strand first :=
+    ⟨owned, history.agree, row.running, step, history.share, history, firstOwned.edge owned.2.2.1 (src := .strand s) step, step⟩
   obtain ⟨live, _, found, _, pending, mode, rest, stack⟩ := row.ready
   obtain rfl := Option.some.inj (row.running.symm.trans found)
   have running : RunningFrame (reader.started src start received) env made s strand g :=
@@ -146,7 +148,7 @@ theorem body_keeps_slots {reader : Reader} {src : SourceProgram} {env : Env}
   obtain ⟨_, _, _, _, _, _, _, _, _, point, body, node, last, called, _, callee, _⟩ :=
     ClauseReads.call_sides h.static owned history running stack row.row
   have activation := CallWrites.callee_act from_ pending mode stack row.row point body node last called
-    path lastOwned returns_.running frames waits
+    (path.onRun (wit.realized src env start received)) lastOwned returns_.running frames waits
   obtain ⟨_, begun, checked, _⟩ :=
     CallWrites.call_checked from_ firstOwned pending mode stack row.row point body node last called callee
   rw [← waits]
