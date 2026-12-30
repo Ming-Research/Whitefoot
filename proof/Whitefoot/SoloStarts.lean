@@ -1,5 +1,5 @@
 import Whitefoot.SiteWithdrawal
-import Whitefoot.QuotientProof
+import Whitefoot.QuotientPublication
 import Whitefoot.DescribeProof.Returns.Signature
 import Whitefoot.DescribeProof.InPlaceCalls
 import Whitefoot.DescribeProof.CallEdges
@@ -497,6 +497,63 @@ theorem solo_call_checked (prm : RowParams) (src : Source) (f : SourceFn) (path 
   intro w code owed retained lookup
   exact retained_call (stable_solo prm src f path m).2 inside owed retained lookup
 
+private theorem argument_rows {src : Source} (s : SiteState src)
+    (a : Act (siteStateSetting src)) (arg : argumentAct a = true) :
+    QuotientProof.RowsFrom s (siteAct s a) := by
+  cases a with
+  | lit => exact QuotientProof.RowsFrom.value _ _ _ _
+  | read => exact QuotientProof.RowsFrom.place _ _ _ _
+  | readThrough => exact QuotientProof.RowsFrom.readThrough _ _ _ _
+  | measureAt x root path m =>
+    exact (QuotientProof.RowsFrom.measured s (s.measuredName x) root path m).trans
+      (QuotientProof.RowsFrom.measure _ x (s.measuredName x) m)
+  | measureThrough x ref path m =>
+    exact (QuotientProof.RowsFrom.measuredThrough s (s.measuredName x) ref path m).trans
+      (QuotientProof.RowsFrom.measure _ x (s.measuredName x) m)
+  | lengthOf => exact QuotientProof.RowsFrom.addSame _ _ _ _
+  | form name root path ty extent =>
+    cases extent with
+    | some e => cases arg
+    | none =>
+      change QuotientProof.RowsFrom s (s.formRef name root path ty none)
+      unfold State.formRef
+      cases s.rootVer root with
+      | some => exact QuotientProof.RowsFrom.value _ _ _ _
+      | none => exact QuotientProof.RowsFrom.refl _
+  | formRange name len root path ty sel e =>
+    change QuotientProof.RowsFrom s (s.formRange name len root path ty sel (s.canonTerm e))
+    unfold State.formRange
+    cases s.rootVer root with
+    | none => exact QuotientProof.RowsFrom.refl _
+    | some => exact QuotientProof.RowsFrom.range _ _ _ _ _ _
+  | refPart => exact QuotientProof.RowsFrom.value _ _ _ _
+  | slice => exact QuotientProof.RowsFrom.range _ _ _ _ _ _
+  | entries => exact QuotientProof.RowsFrom.range _ _ _ _ _ _
+  | write => exact QuotientProof.RowsFrom.write _ _ _ _ _
+  | _ => cases arg
+
+/-- Argument evaluation may add type, formation and measure facts. Any
+operation row in its output was already present before the first act. -/
+theorem arguments_rows {src : Source} {acts : List (Act (siteStateSetting src))}
+    (s : SiteState src) (eval : ArgumentActs acts) :
+    QuotientProof.RowsFrom s (siteActs s acts) := by
+  induction acts generalizing s with
+  | nil => exact QuotientProof.RowsFrom.refl _
+  | cons a rest ih =>
+    exact (argument_rows s a (eval a List.mem_cons_self)).trans
+      (ih (siteAct s a) (fun b hb => eval b (List.mem_cons_of_mem _ hb)))
+
+theorem published_arguments {src : Source} {prm : RowParams} {st : SiteState src}
+    {before : List (Act (siteStateSetting src))} {info : CallInfo (siteStateSetting src)}
+    (given : DescribeProof.CallEdges.Given (siteStateParams src prm) before info)
+    (published : QuotientProof.Published st.facts) :
+    QuotientProof.Published (siteActs st before).facts := by
+  intro g mem c x q found
+  have prior := arguments_rows st given.evaluated.1 g mem (QuotientProof.recognized found).1
+  exact published g prior c x q found
+
+#print axioms published_arguments
+
 open DescribeProof.InPlaceCalls in
 /-- At a surviving value-only call the actual arguments form the entry
 frame. Use the same store, operands and row history for the requirements
@@ -531,7 +588,7 @@ theorem retained_operation (prm : RowParams) (src : Source) (f : SourceFn) (path
     (SPt.of pt, before, info) ∈ code.owedCalls → SPt.of pt ∉ w.calls →
     (siteStatesOf code (siteDerivationFor src code)).lookup (SPt.of pt) = some st →
     here.WellFormed = true → CoversUnder (siteStateSetting src) here a v →
-    QuotientProof.Published here.facts → here.bindingsApart (here.names.map (·.1)) = true →
+    QuotientProof.Published st.facts → here.bindingsApart (here.names.map (·.1)) = true →
     info.argumentsFormed here = true → ReturnArgs (siteStateSetting src) here info v params →
     ResultEntry (siteStateSetting src) info result ∧
     PostconditionsAtReturn (siteStateSetting src) info frame ∧
@@ -553,7 +610,8 @@ theorem retained_operation (prm : RowParams) (src : Source) (f : SourceFn) (path
     dsimp only
     rw [List.map_map, ctx]
     exact List.map_id _
-  have holds := site_entry code laws read published wf cover folds stand apart formed entered checked
+  have herePublished := published_arguments (st := st) given published
+  have holds := site_entry code laws read herePublished wf cover folds stand apart formed entered checked
     (handed_values (a := a) formed args (values_owned helds) result trace)
   have tys : params.map (·.ty) = dc.decl.ctx.params.map (·.2) := by
     have same := congrArg (List.map Prod.snd) (args.1.trans (by rw [ctx]))

@@ -558,6 +558,137 @@ theorem row_introduced {src : Source} (st : SiteState src) (name r : String) (ar
 
 #print axioms row_introduced
 
+/-- Every row fact survives with its original identifier, conditions and
+result route when traced backwards across this transfer. -/
+def RowsFrom (st t : State σ) : Prop := ∀ g ∈ t.facts, g.source = .row → g ∈ st.facts
+
+namespace RowsFrom
+
+open StateProof
+
+variable {st t u : State σ}
+
+theorem refl (s : State σ) : RowsFrom s s := fun _ mem _ => mem
+
+theorem trans (h : RowsFrom st t) (k : RowsFrom t u) : RowsFrom st u :=
+  fun g mem row => h g (k g mem row) row
+
+theorem same (eq : t.facts = st.facts) : RowsFrom st t := by
+  intro g mem _
+  rwa [eq] at mem
+
+theorem value (s : State σ) (x : String) (sv : SVal) (ty : σ.Ty) :
+    RowsFrom s (s.addValue x sv ty) :=
+  fun _ mem row => before_value s x sv ty row mem
+
+theorem alias (s : State σ) (site x : String) (ty : σ.Ty) :
+    RowsFrom s ((s.alias site x).addTypeFacts site x ty) := by
+  intro g mem row
+  rcases Growing.addTypeFacts_mem _ _ _ _ mem with old | typed
+  · rwa [alias_facts] at old
+  · cases row.symm.trans typed.2.1
+
+theorem readVer (s : State σ) (name ver : String) (path : SPath) :
+    RowsFrom s (s.readVer name ver path) := by
+  unfold State.readVer
+  dsimp only
+  split
+  · exact refl _
+  · split
+    · exact alias _ _ _ _
+    · exact value _ _ _ _
+
+theorem readInto (s : State σ) (name root : String) (path : SPath) :
+    RowsFrom s (s.readInto name root path) := by
+  unfold State.readInto
+  split
+  · split
+    · exact readVer _ _ _ _
+    · split
+      · exact value _ _ _ _
+      · exact refl _
+  · exact refl _
+
+theorem write (st : State σ) (root : String) (path : SPath) (edit : WriteKind) (ver : String) :
+    RowsFrom st (st.write root path edit ver) := by
+  unfold State.write
+  repeat' split
+  all_goals first | exact refl _ | exact same (addNode_facts st ver _ _)
+
+theorem addSame (st : State σ) (x : String) (sv : SVal) (ty : σ.Ty) :
+    RowsFrom st (st.addSame x sv ty) := by
+  unfold State.addSame
+  split
+  · exact alias _ _ _ _
+  · exact value _ _ _ _
+
+theorem place (st : State σ) (x root : String) (path : SPath) :
+    RowsFrom st (st.readPlace x root path) := by
+  unfold State.readPlace
+  split
+  · exact readInto _ _ _ _
+  · split
+    · exact value _ _ _ _
+    · exact refl _
+
+theorem readThrough (st : State σ) (x ref : String) (path : SPath) :
+    RowsFrom st (st.readThrough x ref path) := by
+  unfold State.readThrough
+  dsimp only [Id.run, pure, bind]
+  repeat' split
+  all_goals first | exact refl _ | exact readVer _ _ _ _ | exact alias _ _ _ _ | exact value _ _ _ _
+
+theorem measured (st : State σ) (x root : String) (path : SPath) (m : String) :
+    RowsFrom st (st.readMeasured x root path m) := by
+  unfold State.readMeasured
+  split
+  · exact place _ _ _ _
+  · split
+    · exact refl _
+    · split
+      · exact refl _
+      · dsimp only
+        split
+        · exact same (alias_facts _ _ _)
+        · exact same (addNode_facts _ _ _ _)
+
+theorem measuredThrough (st : State σ) (x ref : String) (path : SPath) (m : String) :
+    RowsFrom st (st.readMeasuredThrough x ref path m) := by
+  unfold State.readMeasuredThrough
+  split
+  · exact readThrough _ _ _ _
+  · split
+    · exact refl _
+    · split
+      · exact same (alias_facts _ _ _)
+      · exact same (addNode_facts _ _ _ _)
+
+theorem measure (s : State σ) (name x m : String) :
+    RowsFrom s (s.measureOf name x m) := by
+  intro g hit row
+  unfold State.measureOf at hit
+  dsimp only at hit
+  split at hit
+  · refine addSame s name (.measure (s.canon x) m) (σ.int 64 false) g ?_ row
+    refine before_fold ?_ hit
+    rintro a ⟨r, i⟩ mem
+    rcases added mem with old | rfl
+    · exact old
+    · cases row
+  · exact hit
+
+theorem range (s : State σ) (name len : String) (ts : List RefTarget) (ty : σ.Ty)
+    (extent : Term) :
+    RowsFrom s (((s.addValue name (.ref ts) ty).addValue len (.extent name) (σ.int 64 false)).addFact
+      s!"{name}:formation" [] (.rel (.cmp .eq (.name len) extent)) .formation) := by
+  intro g mem row
+  rcases added mem with old | rfl
+  · exact before_value s name (.ref ts) ty row
+      (before_value _ len (.extent name) (σ.int 64 false) row old)
+  · cases row
+
+end RowsFrom
+
 section Table
 
 variable {src : Source} (code : SrcCode (siteStateSetting src))
