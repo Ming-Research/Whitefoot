@@ -159,6 +159,58 @@ theorem SourceSite.permittedFormation {base : SourceCodeK} {s : SourceSite} {f :
 
 #print axioms SourceSite.permittedFormation
 
+/-- Invert the actual list used by the wrapper. A delivery can be
+inside the region even though the declaration it delivers to is p. -/
+theorem boundRefs_origin {f : SourceFn} {p : SPos} {names : List String} {x : String}
+    (mem : x ∈ boundRefs f p names) :
+    isReference f ((fnPositions f).length + 1) x = true ∧
+    ∃ q ∈ (SoloMember.statement p p).positions f, ∃ b,
+      sourceBindingAt f q = some b ∧ b.name = x ∧ b.declaration.all (· == p) = true := by
+  obtain ⟨listed, test⟩ := List.mem_filter.mp mem
+  refine ⟨(Bool.and_eq_true_iff.mp test).2, ?_⟩
+  obtain ⟨q, atQ, found⟩ := List.mem_filterMap.mp (List.mem_eraseDups.mp listed)
+  cases prefix : p.isPrefixOf q with
+  | false => simp [prefix] at found
+  | true =>
+    refine ⟨q, List.mem_filter.mpr ⟨atQ, prefix⟩, ?_⟩
+    cases binding : sourceBindingAt f q with
+    | none => simp [prefix, binding] at found
+    | some b =>
+      cases decl : b.declaration.all (· == p) with
+      | false => simp [prefix, binding, decl] at found
+      | true => exact ⟨b, binding, by simpa [prefix, binding, decl] using found, decl⟩
+
+/-- A name on a permitted member's hand-back list that is not
+declared inside must have been classified as owned by the site table.
+This isolates the remaining type agreement obligation. -/
+theorem SourceSite.outerBoundOwned {c : SiteCode} {pt : SourcePt} {s : SourceSite}
+    {f : SourceFn} {p : SPos} {names : List String} {x : String}
+    (allowed : ∀ site ∈ c.sites, sitePermitted c.base.params c.base.source site = true)
+    (atSite : c.siteAt pt = some s) (form : s.form = .run)
+    (fn : c.base.source.fn? s.fn = some f) (member : p ∈ s.positions)
+    (bound : x ∈ boundRefs f p names)
+    (outer : x ∉ declaredInside (.statement p p) f) :
+    ∃ ty, (siteBindings c.base.source f c.base.params).lookup x = some (.owned ty) := by
+  obtain ⟨_, q, inside, b, atQ, name, _⟩ := boundRefs_origin bound
+  have permit := allowed s (List.mem_of_find?_eq_some atSite)
+  apply Classical.byContradiction
+  intro missing
+  have formed : (FnReads.of c.base.params c.base.source f).formsAt q =
+      some (x, b.value.bind borrowedBy) := by
+    unfold FnReads.formsAt
+    change (sourceBindingAt f q).bind _ = _
+    rw [atQ]
+    simp only [Option.bind_some, name, FnReads.of]
+    cases ty : (siteBindings c.base.source f c.base.params).lookup x with
+    | none => rfl
+    | some t =>
+      cases t with
+      | owned t => exact False.elim (missing ⟨t, ty⟩)
+      | _ => rfl
+  exact outer (SourceSite.permittedFormation (base := c.base) permit form fn member inside formed).2
+
+#print axioms SourceSite.outerBoundOwned
+
 /-- The sites derived for a source are such. -/
 theorem sitesKeepReferences (base : SourceCodeK) :
     ∀ s ∈ (siteCodeOf base).sites, s.KeepsReferences base.params base.source := by
