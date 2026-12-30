@@ -101,6 +101,7 @@ import Fixtures.MemberCopies
 import Fixtures.InheritedCopies
 import Fixtures.CellControls
 import Fixtures.StatementCover
+import Fixtures.NestedVisit
 import Fixtures.CellComparison
 import Fixtures.CellSiblings
 import Fixtures.CellSelection
