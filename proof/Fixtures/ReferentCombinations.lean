@@ -105,15 +105,16 @@ def expected (c : Choice) (fixed : List String) (ss : List (String × List Refer
   [("every claim holds", cuts.all (claimsHold fixed)),
     ("q is fixed where never assigned", fixed.contains "p^" && fixed.contains "q^" == !c.assigned)] ++
   if c.ended then
-    [("q ends", c.assigned || cuts.any fun s => !s.holding.contains "q^"),
-      -- A header takes the version from the store. A call of another function leaves it.
-      ("the version is lost in the loop alone", gone.isEmpty == c.called),
-      ("what the version holds", gone.all fun s => s.mistyped.contains "q^" == c.small),
-      ("nothing is claimed of a lost version", gone.all fun s => !s.named.contains "q^" && !s.aimed.any (·.1 == "q^") &&
+    let after := cuts.filter fun s => s.stored.contains ("q^", if c.small then some false else none)
+    [("q ends", after.any fun s => !s.holding.contains "q^"),
+      ("the version stays typed", gone.isEmpty),
+      ("the original place stays empty or changes type", ss.getLast?.any fun last =>
+        last.2.any fun s => s.stored.contains ("q^", if c.small then some false else none)),
+      ("nothing is claimed of the ended place", after.all fun s => !s.named.contains "q^" && !s.aimed.any (·.1 == "q^") &&
         !(fixed.contains "q^" && s.holding.contains "q^"))] ++
     if c.assigned && !c.copied then
       [("the new reference is used", ss.any (·.2.any (reads "q"))), ("no act goes to q^", elsewhere),
-        ("q is valid again", c.called || gone.any (·.holding.contains "q^"))]
+        ("q is valid again", after.any (·.holding.contains "q^"))]
     else []
   else
     [("no version is lost", gone.isEmpty)] ++
@@ -132,7 +133,7 @@ def differs (what text : String) (want : List String → List (String × List Re
       let fixed := fixedRoots text
       let bad := (want fixed ss).filterMap fun x => if x.2 then none else some x.1
       if bad.isEmpty then [] else
-        let cuts := (ss.flatMap (·.2)).map fun s => (s.named, s.holding, s.unheld, s.mistyped, s.aimed, s.through)
+        let cuts := (ss.flatMap (·.2)).map fun s => (s.named, s.holding, s.unheld, s.stored, s.aimed, s.through)
         [s!"{what}: {bad}, fixed {fixed}, named, valid, without content, of another type, aimed at, through:\n{repr cuts.eraseDups}"]
 
 /-- The combinations. Where what `q` was passed has ended, each is run with a value of

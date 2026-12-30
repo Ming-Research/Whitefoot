@@ -18,6 +18,15 @@ structure CallWriteReached {σ : StateSetting} {T : Type} [DecidableEq T] (tc : 
     RegionReads.CallEntryMatches σ tc compared resolve d eval val ty t row (ts.take k) →
       (row.reached.places σ (fun x => eval (.name x)) ty h (captureContents a.store h)).isSome = true
 
+/-- At most one of the roots a state observes no referent at, and whose names stand
+for referents, is at a store root. Such a root is the state of an object an atomic
+statement opened. Two names of one statement can be of one object, whose state
+settles once [SHARE-2]. -/
+def OpenedOnce {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (r : Root) : Prop :=
+  ∀ x ∈ st.roots, ∀ y ∈ st.roots, st.formal? x.1 = none → st.formal? y.1 = none →
+    referentBinding x.1 ≠ none → referentBinding y.1 ≠ none → ∀ p q, a.place x.1 = some p → a.place y.1 = some q →
+      p.root = r → q.root = r → x.1 = y.1
+
 /-- What chapters 7 and 9 say of the storage the reference parameters of a running
 frame lead to, at the machine that runs its row and at each arrival part of the way
 along an edge from there. `fn` is chapter 9's function, `n` its node with the
@@ -52,6 +61,11 @@ answers `o`, `body` chapter 7's body, and `rt` the types of the roots of the sto
   formation of a write asks.
 - `opened`: what the record of the activation has for the root of a state that an
   atomic statement opened is the state of an object.
+- `writtenOnce`: an object's state that an act writes in has one name alone. Of the
+  objects a statement names, one may change more than once, and the block writes no
+  other: two names of one object are of a state that settles once, which changes by a
+  function of the host module alone [SHARE-2, TYPE-12].
+- `calledOnce`: so has one that a call of the row writes in.
 
 `placed` and `reached` speak of acts, where chapter 9's `RowCovers` speaks of the
 accesses of a row: that lists the write, but not the parameter it is made through.
@@ -105,6 +119,14 @@ structure ParametersReach (R : Reader) (w : Witness R) (src : SourceProgram) (m 
     st.formalsRooted = true
   opened : ∀ w, R.recordsOf src (m :: prior) = some w → ∀ record, w.get (recordKey s f) = some record →
     ∀ r p, record.opened.lookup r = some p → ∃ o, p = { root := .state o, path := [] }
+  writtenOnce : ∀ act st a held, OnEdge R src m prior s f [act] st a held → ∀ v, held v →
+    CoversUnder (R.setting src) st a v → ∀ p h, WrittenAt st v a p h act → OpenedOnce st a p.root
+  calledOnce : ∀ start before info after st0 a held,
+    SymCode.into (R.symbolic src) start = .continuation (SPt.of f.point) before info after →
+    R.stateAt src (SPt.of f.point) = some st0 → OnEdge R src m prior s f [] (st0.applyAll before) a held → ∀ v,
+    held v → CoversUnder (R.setting src) (st0.applyAll before) a v →
+      ∀ z ∈ callPlaces (R.setting src) (st0.applyAll before) info v a.store,
+        OpenedOnce (st0.applyAll before) a z.2.root
 
 /-- `ParametersReach` holds at each running frame of an execution whose machines so
 far are described, under one typing of the store's roots. The frames agree with
@@ -119,6 +141,33 @@ def ParametersReachStorage : Prop :=
           ∀ body fn b n o, (R.bodies src)[i]? = some body →
             viewAt (R.functions src) (R.nodeStates src) w.views i j = some (fn, b, n, o) →
               ∃ rt, ParametersReach R w src m prior s f body fn b n o rt
+
+/-- At the actual prefix of either transfer of a row, a valid held
+reference with known places selects one target. Its condition names
+inputs the current state records, including after an in-place call. -/
+def SelectsReferencesOnEdge (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
+  ∀ s f acts st a held, OnEdge R src m prior s f acts st a held →
+    ∀ v, held v → CoversUnder (R.setting src) st a v →
+    ∀ ref h t ty, contentIn (evalAll (R.setting src) v st) (st.canon ref) = some h →
+      st.tyOf (st.canon ref) = some t → (R.setting src).referent t = some ty →
+      st.placesKnown ref = true → heldReferenceValid st a v ref = true → st.holdersOf ref ≠ [] →
+      SelectedSource (R.setting src) st v a.store ref h ty ∧ TargetKept (R.setting src) st v ref
+
+/-- The store types the referent of a valid binding before the next acts of
+the row. In particular, when an assignment calls an operation and then reads
+its target's subscript [SET-1], `OnEdge` starts the second transfer at
+`callContinuation` with the history of the evaluation and the valuation
+given by `FromCall`. Only the prefix up to the read has to be taken. -/
+def TypesReferentsOnEdge (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
+  ∀ s f acts st a held, OnEdge R src m prior s f acts st a held →
+    ∀ v, held v → CoversUnder (R.setting src) st a v →
+    ∀ root ver p h t ty, (root, ver) ∈ st.roots → a.place root = some p →
+      (R.setting src).refValid a.history p.root = true →
+      contentIn (evalAll (R.setting src) v st) ver = some h →
+      st.tyOf ver = some t → (R.setting src).referent t = some ty →
+      st.placesKnown ver = true → ReferentThere (R.setting src) a.store ty h
 
 /-- The places a root's version stands for, each with its type: the root's own, or
 where the root is a parameter's referent those the parameter's reference selects. -/
@@ -140,7 +189,7 @@ def WritesLed (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart) (m :
   ∀ s f, Ready m s f → ∀ ref path what ver st a held,
     OnEdge R src m prior s f [.through ref path what ver] st a held →
     ∀ v, held v → CoversUnder (R.setting src) st a v → referenceValid st a v ref = true →
-      TemporaryResolves (R.setting src) st v a.store ref →
+      TemporaryResolves (R.setting src) st v a ref →
     ∀ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll (R.setting src) v st)) = [t] →
     ∀ h rty, contentIn (evalAll (R.setting src) v st) (st.canon ref) = some h →
       (st.tyOf (st.canon ref)).bind (R.setting src).referent = some rty →

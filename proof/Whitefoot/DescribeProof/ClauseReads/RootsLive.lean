@@ -147,13 +147,13 @@ theorem way_live (covered : StepStaysCovered) {w : Witness R} {permits : HostPer
     (toward : Formed.Toward (R.params src) (R.stateParams src) (R.source src) g q d)
     {T : State (R.setting src)} (wfT : T.WellFormed = true) {v : SValuation}
     (covers : CoversUnder (R.setting src) T b v)
-    (refers : ∀ root ver q held ty rty, (root, ver) ∈ T.roots → b.place root = some q →
+    {through : Bool} (refers : through = true → ∀ root ver q held ty rty, (root, ver) ∈ T.roots → b.place root = some q →
       (R.setting src).refValid b.history q.root = true → contentIn (evalAll (R.setting src) v T) ver = some held →
       T.tyOf ver = some ty → (R.setting src).referent ty = some rty → T.placesKnown ver = true →
       ReferentThere (R.setting src) b.store rty held)
     (known : ∀ S, R.stateAt src q = some S → S.known = T.known) {here : String → Prop}
     (kept : ∀ S, R.stateAt src q = some S → ∀ y, here y → (S.rootVer y).isSome = true) {pl : RPlace R.BodyTy}
-    {x ver : String} {ty : (R.setting src).Ty} {through : Bool}
+    {x ver : String} {ty : (R.setting src).Ty}
     (listed : R.ListedAt src g w.nodeOf (R.bodies src) p here d pl (T.modeOf x)) (at_ : pl.root = .binding x)
     (steps : through = true → pl.steps ≠ []) (root : T.rootVer x = some ver) (typed : T.tyOf ver = some ty)
     (places : through = true → ((R.setting src).referent ty).isSome = true → T.placesKnown ver = true)
@@ -206,7 +206,7 @@ theorem invariant_live (covered : StepStaysCovered) {w : Witness R} {permits : H
     have one := listed_transfer (R.symbolic src) (R.derives src) (p := p) (acts := acts)
       (.inl ⟨_, inTable, List.mem_singleton.2 rfl⟩)
     rwa [show (statesOf (R.symbolic src) (R.derives src)).lookup p = some st from state] at one
-  obtain ⟨wfT, v, covers, refers⟩ := acts_cover h.static covered selects way.1 state transfer taken
+  obtain ⟨wfT, v, _, covers, refers⟩ := acts_cover h.static covered way.1 state transfer taken
   have quiet : ∀ S, R.stateAt src q = some S → StateProof.Extend.Quiet (st.applyAll acts) S := by
     intro S stateS
     obtain ⟨st', state', rfl⟩ := invariant_made h.static into stateS
@@ -234,7 +234,7 @@ theorem invariant_live (covered : StepStaysCovered) {w : Witness R} {permits : H
       refine ⟨q0, _, place, held, fun _ _ _ _ _ => ⟨val, rfl⟩, fun yes => ?_⟩
       rw [none_] at yes
       cases yes
-  · refine way_live covered h so ready plain arrives way hg named toward wfT covers refers
+  · refine way_live covered h so ready plain arrives way hg named toward wfT covers (fun _ => refers selects)
       (fun S stateS => (quiet S stateS).known) (here := RootAt (R.stateAt src) (p, acts)) (fun S stateS y here => ?_)
       (listed st state u inSite unbound own x name) rfl (fun yes => ?_) root typed (fun _ => places)
       (formal_named name) (fun S stateS => ?_)
@@ -280,7 +280,7 @@ enters it and in that of a further iteration; and in the second the root the
 counter takes its next value from. -/
 theorem header_live (covered : StepStaysCovered) {w : Witness R} {permits : HostPermits}
     {m : Machine SourcePt} (h : LandsAt w permits src env start received m) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior)
-    (selects : TypesReferents R src env start m prior) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) (ordinary : f.point.caller = none)
+    {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) (ordinary : f.point.caller = none)
     (arrives : Reader.Arrives (m :: prior) s f) {q p e : SPt} {acts eacts : List (Act (R.setting src))} {i : HeaderInfo}
     {st est : State (R.setting src)} {a a' : ArrivalAt (R.setting src)} {inputs out after : SValuation → Prop}
     (into : SymCode.into (R.symbolic src) q = .header e eacts i)
@@ -288,10 +288,11 @@ theorem header_live (covered : StepStaysCovered) {w : Witness R} {permits : Host
     (stateE : R.stateAt src e = some est) (state : R.stateAt src p = some st)
     (taken : ActsTaken (R.setting src) st acts a a' inputs out)
     (way : R.OnTheWay src m prior s f p a inputs q a' after) :
-    UsesLive (R.setting src) (st.applyAll acts) a' i.stated (i.counted.map (·.name)) ∧
+    (TypesReferents R src env start m prior → UsesLive (R.setting src) (st.applyAll acts) a' i.stated (i.counted.map (·.name))) ∧
       EndpointsLive (R.setting src) (st.applyAll acts) a' i ∧
       ((p, acts) ∈ SymCode.nextInputs (R.symbolic src) q →
-        ∀ b ∈ i.counted, RootLive (R.setting src) (st.applyAll acts) a' b.next false) := by
+        ∀ b ∈ i.counted, RootLive (R.setting src) (st.applyAll acts) a' b.next false) ∧
+      (∃ v, out v ∧ CoversUnder (R.setting src) (st.applyAll acts) a' v) := by
   have inTable := into_listed h.reads into fun eq => by cases eq
   obtain ⟨g, hg, named, mem⟩ := in_function h.reads into fun eq => by cases eq
   obtain ⟨settled, table, nextTable, sites⟩ := site_listed h.ownership.invariantReads h.reads hg
@@ -330,8 +331,8 @@ theorem header_live (covered : StepStaysCovered) {w : Witness R} {permits : Host
       · obtain ⟨ins, listed, input⟩ := next_listed next
         exact .inr ⟨_, listed, input⟩)
     rwa [show (statesOf (R.symbolic src) (R.derives src)).lookup p = some st from state] at one
-  obtain ⟨wfT, v, covers, refers⟩ := acts_cover h.static covered selects way.1 state transfer taken
-  obtain ⟨nexts, further, wfE, formed, reads, again⟩ := header_formed h.static into stateE
+  obtain ⟨wfT, v, admits, covers, refers⟩ := acts_cover h.static covered way.1 state transfer taken
+  obtain ⟨nexts, further, wfE, formed, reads, again, _⟩ := header_formed h.static into stateE
   have among : st.applyAll acts = est.applyAll eacts ∨ st.applyAll acts ∈ nexts := by
     refine which.imp (fun same => ?_) fun next => further p acts st next state
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj same
@@ -366,25 +367,26 @@ theorem header_live (covered : StepStaysCovered) {w : Witness R} {permits : Host
     rintro S stateS y ⟨est', stateE', some_⟩
     obtain rfl := Option.some.inj (stateE.symm.trans stateE')
     exact (keeps S stateS).1.roots y some_
-  refine ⟨fun s' hs u hu unbound apart x name => ?_, fun y hy x name => ?_, fun next b hb => ?_⟩
+  refine ⟨fun selects s' hs u hu unbound apart x name => ?_, fun y hy x name => ?_, fun next b hb => ?_,
+    v, admits, covers⟩
   · have readName : u.root ∈ i.stated.flatMap Stated.readNames := List.mem_flatMap.2 ⟨s', hs, read_named hu unbound⟩
     obtain ⟨ver, ty, root, typed, places⟩ := named_known readsT readName name
     obtain ⟨verE, _, rootE, _⟩ :=
       named_known readsE readName ((names _ (.inr ⟨readName, apart⟩)).symm.trans name)
-    refine way_live covered h so ready ordinary arrives way hg named toward wfT covers refers knownS kept
+    refine way_live covered h so ready ordinary arrives way hg named toward wfT covers (fun _ => refers selects) knownS kept
       (listed st state u (List.mem_append_left _ (List.mem_flatMap.2 ⟨s', hs, hu⟩)) unbound apart x name) rfl
       (fun yes => ?_) root typed (fun _ => places) (formal_named name)
       (fun S stateS => (keeps S stateS).1.roots x (by rw [rootE]; rfl))
     simp [ReadUse.placeOf, yes]
   · obtain ⟨ver, ty, root, typed⟩ := ends y hy x name
     obtain ⟨verE, _, rootE, _⟩ := endpoints_typed h.laws formed y hy x ((names y (.inl hy)).symm.trans name)
-    exact way_live covered h so ready ordinary arrives way hg named toward wfT covers refers knownS kept
+    exact way_live covered h so ready ordinary arrives way hg named toward wfT covers (fun no => by cases no) knownS kept
       (beside st state x false (.endpoint y x hy name)) rfl (fun no => by cases no) root typed
       (fun no => by cases no) (formal_named name) (fun S stateS => (keeps S stateS).1.roots x (by rw [rootE]; rfl))
   · have hb : i.counted = some b := hb
     obtain ⟨_, _, _, _, _, ok⟩ := StateProof.HeaderBinder.countedOk_of h.laws formed hb
     obtain ⟨plain, ver, root, typed⟩ := ok.next _ (further p acts st next state)
-    exact way_live covered h so ready ordinary arrives way hg named toward wfT covers refers knownS kept
+    exact way_live covered h so ready ordinary arrives way hg named toward wfT covers (fun no => by cases no) knownS kept
       (beside st state b.next false (.counter b hb (by rw [root]; rfl))) rfl (fun no => by cases no) root typed
       (fun no => by cases no) plain
       (fun S stateS => by rw [counter_next h.reads inTable b hb]; exact (keeps S stateS).2 b hb)
@@ -396,13 +398,13 @@ theorem invariant_roots (covered : StepStaysCovered) {w : Witness R} {permits : 
     (selects : TypesReferents R src env start m prior) : InvariantRoots R src m prior := by
   refine ⟨?_, ?_, ?_⟩
   · intro s f ready arrives q p acts i st a a' inputs out into state taken way
-    obtain ⟨uses, ends, _⟩ := header_live covered h so selects ready (Others.arrives_plain h ready arrives) arrives into (.inl rfl)
+    obtain ⟨uses, ends, _⟩ := header_live covered h so ready (Others.arrives_plain h ready arrives) arrives into (.inl rfl)
       state state taken way
-    exact ⟨uses, ends⟩
+    exact ⟨uses selects, ends⟩
   · intro s f ready arrives q p e acts eacts i st est a a' inputs out into next stateE state taken way
-    obtain ⟨uses, ends, counter⟩ := header_live covered h so selects ready (Others.arrives_plain h ready arrives) arrives into (.inr next)
+    obtain ⟨uses, ends, counter, _⟩ := header_live covered h so ready (Others.arrives_plain h ready arrives) arrives into (.inr next)
       stateE state taken way
-    exact ⟨uses, ends, counter next⟩
+    exact ⟨uses selects, ends, counter next⟩
   · intro s f ready arrives q p acts inv site st a a' inputs out into state taken way
     exact invariant_live covered h so selects ready (Others.arrives_plain h ready arrives) arrives into state taken way
 

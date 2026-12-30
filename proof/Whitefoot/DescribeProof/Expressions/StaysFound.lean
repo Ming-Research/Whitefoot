@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.HeldReferences.Known
 import Whitefoot.DescribeProof.ClauseReads.Selected
 import Whitefoot.DescribeProof.Forms.Names
 
@@ -44,9 +45,13 @@ theorem later_of_acts (laws : StateLaws σ) {st : State σ} {acts : List (Act σ
     (formed : st.actsFormed acts = true) (still : ∀ act ∈ acts, steady act = true) :
     ∀ w, out w → CoversUnder σ (st.applyAll acts) b w →
       ∃ v, prior v ∧ CoversUnder σ st a v ∧ Later st (st.applyAll acts) v w := by
-  induction taken with
-  | nil => exact fun w holds covers => ⟨w, holds, covers, .refl wf w⟩
-  | cons st act acts a a' a'' prior out here rest ih =>
+  induction acts generalizing st a prior with
+  | nil =>
+    cases taken
+    exact fun w holds covers => ⟨w, holds, covers, .refl wf w⟩
+  | cons act acts ih =>
+    obtain ⟨a', mid, head, rest⟩ := taken_split [act] taken
+    change ActsTaken σ (st.perform act) acts a' b mid out at rest
     intro w holds covers
     simp only [State.actsFormed, Bool.and_eq_true] at formed
     have first := still act List.mem_cons_self
@@ -54,10 +59,10 @@ theorem later_of_acts (laws : StateLaws σ) {st : State σ} {acts : List (Act σ
     rw [Bool.and_eq_true] at first
     obtain ⟨quiet, next⟩ := perform_quiet laws (wellFormed_iff.1 wf) act formed.1 first.1
     have wf' := wellFormed_iff.2 next
-    obtain ⟨u, from_, covers', later⟩ := ih wf' formed.2 (fun act' mem => still act' (List.mem_cons_of_mem _ mem)) w holds
+    obtain ⟨u, admitted, covers', later⟩ := ih rest wf' formed.2 (fun act' mem => still act' (List.mem_cons_of_mem _ mem)) w holds
       covers
-    obtain ⟨v, holds', before, keeps⟩ := fromAct_keeps from_
-    obtain ⟨batch, _, one⟩ := here v holds' before
+    obtain ⟨v, holds', before, keeps⟩ := fromAct_keeps (from_one head u admitted)
+    obtain ⟨batch, _, one⟩ := prepare_one head v holds' before
     obtain ⟨_, took, place⟩ := act_keeps one
     have unplaced_ : ∀ r, placed act ≠ some r := by
       intro r
@@ -477,6 +482,9 @@ private theorem locations_later (h : Later S T v w) (keep : RefTarget → Bool) 
           | some p =>
             have eq := recurse p (by rw [cap]; rfl)
             simp only [Capture.parent?, eq]
+        | entries p set =>
+          have eq := recurse p (by rw [cap]; rfl)
+          simp only [Capture.parent?, eq]
         | _ => rfl
 
 theorem heldWithin_later (h : Later S T v w) {x : String} (has_ : S.has x = true) (t : RefTarget) :
@@ -674,10 +682,45 @@ theorem kept_later (h : Later S T v w) {ref : String} (known : Known S ref) (has
   rw [filter_later h known has_] at one
   exact inputs_later h (kept t one)
 
+/-- A read adds no binding or version from which a temporary can be taken. -/
+theorem rootSpots_later (h : Later S T v w) (a : ArrivalAt σ) (root : String) :
+    rootSpots σ T w a root = rootSpots σ S v a root := by
+  have type : (T.rootVer root).bind T.tyOf = (S.rootVer root).bind S.tyOf := by
+    rw [h.quiet.rootVer]
+    cases at_ : S.rootVer root with
+    | none => rfl
+    | some ver => exact h.type (h.version at_)
+  unfold rootSpots
+  dsimp only
+  rw [h.quiet.formal?, type, h.quiet.roots]
+  apply congrArg (List.append _)
+  refine flatMap_same _ ?_
+  rintro ⟨r, ver⟩ mem
+  have has_ : S.has ver = true := has_of_isVer (wf_rootVer h.before (r, ver) mem)
+  have canon : S.has (S.canon ver) = true := by rw [canon_of_has h.before has_]; exact has_
+  dsimp only
+  rw [h.content has_, h.type has_, filter_later h (.inl has_) canon,
+    DescribeProof.HeldReferences.known_in h.before h.after h.quiet.adds.nodes has_]
+
 /-- What a reference no binding holds asks of the store (`TemporaryResolves`) it asks
 later. -/
 theorem resolves_later (h : Later S T v w) {ref : String} (known : Known S ref) (has_ : S.has (S.canon ref) = true)
-    {s : Store} (resolves : TemporaryResolves σ S v s ref) : TemporaryResolves σ T w s ref := by
+    {a : ArrivalAt σ} (resolves : TemporaryResolves σ S v a ref) : TemporaryResolves σ T w a ref := by
+  intro unheld held t ty content type refers
+  rw [holders_later h known has_] at unheld
+  rw [h.names ref known, h.content has_] at content
+  rw [h.names ref known, h.type has_] at type
+  obtain ⟨tg, one, at_, inputs, paths⟩ := resolves unheld held t ty content type refers
+  obtain ⟨tg', one', at'⟩ := source_later h known has_ (s := a.store) (held := held) (ty := ty) ⟨tg, one, at_⟩
+  rw [filter_later h known has_, one] at one'
+  cases one'
+  refine ⟨tg, by rw [filter_later h known has_, one], at', inputs_later h inputs, ?_⟩
+  rw [rootSpots_later h]
+  exact paths
+
+/-- So does what a reference to a length asks (`TemporarySelects`). -/
+theorem selects_later (h : Later S T v w) {ref : String} (known : Known S ref) (has_ : S.has (S.canon ref) = true)
+    {s : Store} (resolves : TemporarySelects σ S v s ref) : TemporarySelects σ T w s ref := by
   intro unheld held t ty content type refers
   rw [holders_later h known has_] at unheld
   rw [h.names ref known, h.content has_] at content

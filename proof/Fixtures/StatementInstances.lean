@@ -33,6 +33,11 @@ section Acts
 
 variable {σ : StateSetting}
 
+theorem any_some {α : Type} {o : Option α} {p : α → Bool} (h : o.any p = true) : ∃ x, o = some x ∧ p x = true := by
+  cases o with
+  | none => cases h
+  | some x => exact ⟨x, rfl, h⟩
+
 /-- A valuation whose places and join choices are an arrival's. -/
 def placed (v : SValuation) (a : ArrivalAt σ) : SValuation := { v with took := a.took, place := a.place }
 
@@ -60,6 +65,24 @@ theorem newNodesB_sound {st : State σ} {v : SValuation} {act : Act σ} (h : new
     refine ⟨rfl, fun y hy => ?_⟩
     cases hy
     simpa [hc] using e
+
+/-- Check the selected base even if it was named before this act. -/
+def measuredSourceB (st : State σ) (v : SValuation) (x : String) : Bool :=
+  let memo := evalAll σ v st
+  st.isVal x && st.nodes.all fun n =>
+    if n.name = x then
+      match contentIn memo n.name with
+      | some (.owned c) => σ.typed c n.ty
+      | _ => true
+    else true
+
+theorem measuredSourceB_sound {st : State σ} {v : SValuation} {x : String}
+    (h : measuredSourceB st v x = true) : MeasuredSourceTyped st v x := by
+  obtain ⟨val, allNodes⟩ := Bool.and_eq_true_iff.mp h
+  refine ⟨val, fun n hn eq c hc => ?_⟩
+  have ok := List.all_eq_true.mp allNodes n hn
+  simp only [ite_eq_left eq, hc] at ok
+  exact ok
 
 /-- `ValueTyped`, decided. -/
 def valueTypedB (st : State σ) (v : SValuation) (x : String) : Bool :=
@@ -91,31 +114,6 @@ theorem freshB_sound {st : State σ} {a : ArrivalAt σ} {p : Place} (h : freshB 
   have e := List.all_eq_true.mp h r hr
   simpa [hq] using e
 
-/-- `TemporaryResolves`, decided. -/
-def resolvesB (st : State σ) (v : SValuation) (s : Store) (ref : String) : Bool :=
-  !(st.holdersOf ref).isEmpty ||
-    match contentIn (evalAll σ v st) (st.canon ref), (st.tyOf (st.canon ref)).bind σ.referent,
-        (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) with
-    | some h, some ty, [t] => targetAt σ st v s t h ty && decide (InputsKept st t.cond)
-    | _, _, _ => false
-
-theorem resolvesB_sound {st : State σ} {v : SValuation} {s : Store} {ref : String} (h : resolvesB st v s ref = true) :
-    TemporaryResolves σ st v s ref := by
-  intro none_ x t ty content type referent
-  unfold resolvesB at h
-  rw [none_, content, type, Option.bind_some, referent] at h
-  generalize one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = l at h
-  match l, one, h with
-  | [t], one, h =>
-    have h : (targetAt σ st v s t x ty && decide (InputsKept st t.cond)) = true := h
-    rw [Bool.and_eq_true, decide_eq_true_eq] at h
-    refine ⟨⟨t, one, h.1⟩, fun u other => ?_⟩
-    rw [one] at other
-    cases other
-    exact h.2
-  | [], _, h => exact absurd h Bool.false_ne_true
-  | _ :: _ :: _, _, h => exact absurd h Bool.false_ne_true
-
 /-- What a write puts at its place. -/
 def written (st : State σ) (v : SValuation) : WriteKind → Option Held
   | .value x => contentIn (evalAll σ v st) (st.canon x)
@@ -146,6 +144,224 @@ theorem historyKept_same {st : State σ} {a a' : ArrivalAt σ} (h : a'.history =
     | some held => simp [h]
 
 variable [DecidableEq σ.Ty]
+
+/-- `TypeLeads`, decided, for paths of at most `n` steps. -/
+def leadsB (σ : StateSetting) [DecidableEq σ.Ty] : Nat → (Path → Option Nat) → σ.Ty → Path → σ.Ty → Bool
+  | 0, _, ty, q, el => q.isEmpty && decide (ty = el)
+  | n + 1, tags, ty, q, el =>
+    ((q.isEmpty && decide (ty = el)) ||
+      (σ.partSteps ty).any fun s =>
+        match s.1, q with
+        | .field f, i :: rest =>
+          (σ.field ty f).any fun x => x.1 == i && leadsB σ n (fun r => tags ([i] ++ r)) x.2 rest el
+        | .payload vn f, i :: rest =>
+          (σ.variants ty).any (fun vs => (tags []).isSome && decide (indexIn vn vs = tags [])) &&
+            (σ.payloadField ty vn f).any fun x => x.1 == i && leadsB σ n (fun r => tags ([i] ++ r)) x.2 rest el
+        | _, _ => false) ||
+    (σ.element ty).any fun mid =>
+      decide (q.take ((σ.slotsPath ty).length + 1) =
+        σ.toRelSetting.slotPath ty ((q.take ((σ.slotsPath ty).length + 1)).getLast?.getD 0)) &&
+      leadsB σ n (fun r => tags (q.take ((σ.slotsPath ty).length + 1) ++ r)) mid
+        (q.drop ((σ.slotsPath ty).length + 1)) el
+
+theorem leadsB_sound : ∀ (n : Nat) (tags : Path → Option Nat) (ty : σ.Ty) (q : Path) (el : σ.Ty),
+    leadsB σ n tags ty q el = true → TypeLeads σ tags ty q el := by
+  intro n
+  induction n with
+  | zero =>
+    intro tags ty q el h
+    simp only [leadsB, Bool.and_eq_true, List.isEmpty_iff, decide_eq_true_eq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    exact .nil _ _
+  | succ n ih =>
+    intro tags ty q el h
+    rw [leadsB, Bool.or_eq_true, Bool.or_eq_true] at h
+    rcases h with (h | h) | h
+    · simp only [Bool.and_eq_true, List.isEmpty_iff, decide_eq_true_eq] at h
+      obtain ⟨rfl, rfl⟩ := h
+      exact .nil _ _
+    · obtain ⟨⟨s, t⟩, _, h⟩ := List.any_eq_true.1 h
+      cases q with
+      | nil => cases s <;> exact absurd h Bool.false_ne_true
+      | cons i rest =>
+        cases s with
+        | field f =>
+          have h : ((σ.field ty f).any fun x => x.1 == i && leadsB σ n (fun r => tags ([i] ++ r)) x.2 rest el) = true := h
+          obtain ⟨⟨j, mid⟩, at_, h⟩ := any_some h
+          simp only [Bool.and_eq_true, beq_iff_eq] at h
+          obtain ⟨rfl, h⟩ := h
+          exact .cons [j] rest mid el (.field f j mid at_) (ih _ _ _ _ h)
+        | payload vn f =>
+          have h : ((σ.variants ty).any (fun vs => (tags []).isSome && decide (indexIn vn vs = tags [])) &&
+            (σ.payloadField ty vn f).any fun x =>
+              x.1 == i && leadsB σ n (fun r => tags ([i] ++ r)) x.2 rest el) = true := h
+          rw [Bool.and_eq_true] at h
+          obtain ⟨variant, h⟩ := h
+          obtain ⟨vs, names, variant⟩ := any_some variant
+          simp only [Bool.and_eq_true, decide_eq_true_eq] at variant
+          obtain ⟨⟨j, mid⟩, at_, h⟩ := any_some h
+          simp only [Bool.and_eq_true, beq_iff_eq] at h
+          obtain ⟨rfl, h⟩ := h
+          exact .cons [j] rest mid el (.payload vn f vs j mid names at_ variant.1 variant.2) (ih _ _ _ _ h)
+        | _ => exact absurd h Bool.false_ne_true
+    · obtain ⟨mid, elem, h⟩ := any_some h
+      rw [Bool.and_eq_true, decide_eq_true_eq] at h
+      obtain ⟨slot, h⟩ := h
+      have step : TypeStep σ (tags []) ty (q.take ((σ.slotsPath ty).length + 1)) mid := by
+        rw [slot]
+        exact .slot _ mid elem
+      have way := TypeLeads.cons _ _ mid el step (ih _ _ _ _ h)
+      rwa [List.take_append_drop] at way
+
+/-- `leadsB` finds every way, where `partSteps` lists the fields and the payloads' fields
+(`StateLaws.steps_fields`, `StateLaws.steps_payloads`). -/
+theorem leadsB_complete
+    (fields : ∀ (ty : σ.Ty) f i el, σ.field ty f = some (i, el) → (.field f, el) ∈ σ.partSteps ty)
+    (payloads : ∀ (ty : σ.Ty) vn f i el, σ.payloadField ty vn f = some (i, el) → (.payload vn f, el) ∈ σ.partSteps ty)
+    {tags : Path → Option Nat} {ty : σ.Ty} {q : Path} {el : σ.Ty} (way : TypeLeads σ tags ty q el) :
+    ∀ n, q.length ≤ n → leadsB σ n tags ty q el = true := by
+  induction way with
+  | nil tags ty =>
+    intro n _
+    cases n <;> simp [leadsB]
+  | @cons tags ty t q mid el step _ ih =>
+    intro n bound
+    cases n with
+    | zero =>
+      cases step with
+      | field => simp at bound
+      | payload => simp at bound
+      | slot => simp [RelSetting.slotPath] at bound
+    | succ n =>
+      rw [leadsB, Bool.or_eq_true, Bool.or_eq_true]
+      cases step with
+      | field f i _ at_ =>
+        refine .inl (.inr (List.any_eq_true.2 ⟨(.field f, _), fields _ _ _ _ at_, ?_⟩))
+        show ((σ.field ty f).any fun x => x.1 == i && leadsB σ n (fun r => tags ([i] ++ r)) x.2 q el) = true
+        rw [at_]
+        show (i == i && leadsB σ n (fun r => tags ([i] ++ r)) _ q el) = true
+        rw [ih n (by simpa using bound), beq_self_eq_true, Bool.true_and]
+      | payload vn f vs i _ names at_ some_ variant =>
+        refine .inl (.inr (List.any_eq_true.2 ⟨(.payload vn f, _), payloads _ _ _ _ _ at_, ?_⟩))
+        show ((σ.variants ty).any (fun vs => (tags []).isSome && decide (indexIn vn vs = tags [])) &&
+          (σ.payloadField ty vn f).any fun x =>
+            x.1 == i && leadsB σ n (fun r => tags ([i] ++ r)) x.2 q el) = true
+        rw [at_, names]
+        show (((tags []).isSome && decide (indexIn vn vs = tags [])) &&
+          (i == i && leadsB σ n (fun r => tags ([i] ++ r)) _ q el)) = true
+        rw [ih n (by simpa using bound), beq_self_eq_true, some_, decide_eq_true variant]
+        rfl
+      | slot k _ elem =>
+        have size : (σ.toRelSetting.slotPath ty k).length = (σ.slotsPath ty).length + 1 := by
+          simp [RelSetting.slotPath]
+        refine .inr ?_
+        rw [elem, List.take_left' size, List.drop_left' size]
+        show (decide _ && _) = true
+        rw [Bool.and_eq_true, decide_eq_true_eq]
+        refine ⟨by simp [RelSetting.slotPath], ih n ?_⟩
+        rw [List.length_append, size] at bound
+        omega
+
+/-- `LedFrom`, decided. -/
+def ledB (σ : StateSetting) [DecidableEq σ.Ty] (s : Store) (u : Place) (tu : σ.Ty) (x : Place) (tx : σ.Ty) : Bool :=
+  decide (x = u.below (x.path.drop u.path.length)) &&
+    leadsB σ x.path.length (tagsAt s u) tu (x.path.drop u.path.length) tx
+
+theorem ledB_sound {s : Store} {u x : Place} {tu tx : σ.Ty} (h : ledB σ s u tu x tx = true) :
+    LedFrom σ s u tu x tx := by
+  rw [ledB, Bool.and_eq_true, decide_eq_true_eq] at h
+  exact ⟨_, h.1, leadsB_sound _ _ _ _ _ h.2⟩
+
+theorem ledB_complete
+    (fields : ∀ (ty : σ.Ty) f i el, σ.field ty f = some (i, el) → (.field f, el) ∈ σ.partSteps ty)
+    (payloads : ∀ (ty : σ.Ty) vn f i el, σ.payloadField ty vn f = some (i, el) → (.payload vn f, el) ∈ σ.partSteps ty)
+    {s : Store} {u x : Place} {tu tx : σ.Ty} (h : LedFrom σ s u tu x tx) : ledB σ s u tu x tx = true := by
+  obtain ⟨q, rfl, way⟩ := h
+  have rest : (u.below q).path.drop u.path.length = q := List.drop_left' rfl
+  rw [ledB, rest, Bool.and_eq_true, decide_eq_true_eq]
+  exact ⟨rfl, leadsB_complete fields payloads way _ (by simp [Place.below])⟩
+
+/-- `SelectedSource`, decided for the content and type a reference value has. -/
+def selectsB (st : State σ) (v : SValuation) (s : Store) (ref : String) : Bool :=
+  match contentIn (evalAll σ v st) (st.canon ref), (st.tyOf (st.canon ref)).bind σ.referent,
+      (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) with
+  | some h, some ty, [t] => targetAt σ st v s t h ty
+  | _, _, _ => false
+
+/-- `TemporaryResolves`, decided. -/
+def resolvesB (st : State σ) (v : SValuation) (a : ArrivalAt σ) (ref : String) : Bool :=
+  !(st.holdersOf ref).isEmpty ||
+    match contentIn (evalAll σ v st) (st.canon ref), (st.tyOf (st.canon ref)).bind σ.referent,
+        (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) with
+    | some h, some ty, [t] => targetAt σ st v a.store t h ty && decide (InputsKept st t.cond) &&
+        (h.typedPlaces ty).all fun x => (ownedAt a.store x.1).isSome &&
+          (rootSpots σ st v a t.root).any fun u => ledB σ a.store u.1 u.2 x.1 x.2
+    | _, _, _ => false
+
+theorem resolvesB_sound {st : State σ} {v : SValuation} {a : ArrivalAt σ} {ref : String}
+    (h : resolvesB st v a ref = true) : TemporaryResolves σ st v a ref := by
+  intro none_ x t ty content type referent
+  unfold resolvesB at h
+  rw [none_, content, type, Option.bind_some, referent] at h
+  generalize one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = l at h
+  match l, one, h with
+  | [t], one, h =>
+    have h : (targetAt σ st v a.store t x ty && decide (InputsKept st t.cond) &&
+      (x.typedPlaces ty).all fun y => (ownedAt a.store y.1).isSome &&
+        (rootSpots σ st v a t.root).any fun u => ledB σ a.store u.1 u.2 y.1 y.2) = true := h
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+    refine ⟨t, rfl, h.1.1, h.1.2, fun y at_ => ?_⟩
+    obtain ⟨there, led⟩ := Bool.and_eq_true_iff.1 (List.all_eq_true.1 h.2 y at_)
+    obtain ⟨u, from_, led⟩ := List.any_eq_true.1 led
+    exact ⟨there, u, from_, ledB_sound led⟩
+  | [], _, h => exact absurd h Bool.false_ne_true
+  | _ :: _ :: _, _, h => exact absurd h Bool.false_ne_true
+
+theorem resolvesB_complete
+    (fields : ∀ (ty : σ.Ty) f i el, σ.field ty f = some (i, el) → (.field f, el) ∈ σ.partSteps ty)
+    (payloads : ∀ (ty : σ.Ty) vn f i el, σ.payloadField ty vn f = some (i, el) → (.payload vn f, el) ∈ σ.partSteps ty)
+    {st : State σ} {v : SValuation} {a : ArrivalAt σ} {ref : String} (holds : TemporaryResolves σ st v a ref)
+    {h : Held} {t ty : σ.Ty} (content : contentIn (evalAll σ v st) (st.canon ref) = some h)
+    (type : st.tyOf (st.canon ref) = some t) (referent : σ.referent t = some ty) : resolvesB st v a ref = true := by
+  by_cases none_ : st.holdersOf ref = []
+  · obtain ⟨target, one, leads, inputs, led⟩ := holds none_ h t ty content type referent
+    unfold resolvesB
+    rw [content, type, Option.bind_some, referent, one]
+    show (_ || (targetAt σ st v a.store target h ty && decide (InputsKept st target.cond) && _)) = true
+    rw [leads, decide_eq_true inputs, Bool.true_and, Bool.true_and, Bool.or_eq_true]
+    refine .inr (List.all_eq_true.2 fun x at_ => ?_)
+    obtain ⟨there, u, from_, way⟩ := led x at_
+    exact Bool.and_eq_true_iff.2 ⟨there, List.any_eq_true.2 ⟨u, from_, ledB_complete fields payloads way⟩⟩
+  · unfold resolvesB
+    rw [Bool.eq_false_iff.2 fun e => none_ (List.isEmpty_iff.1 e)]
+    rfl
+
+/-- `LeavesTyped`, decided. -/
+def leavesB (ty : Option σ.Ty) (h : Option Held) : Bool :=
+  h.all fun g => ty.any fun t => typedHeld σ g t
+
+omit [DecidableEq σ.Ty] in
+theorem leavesB_sound {ty : Option σ.Ty} {h : Option Held} (holds : leavesB ty h = true) : LeavesTyped σ ty h := by
+  rintro g rfl
+  cases ty with
+  | none => exact nomatch (show false = true from holds)
+  | some t => exact ⟨t, rfl, holds⟩
+
+/-- `PathCounted`, decided. -/
+def countedB (st : State σ) (v : SValuation) (path : SPath) : Bool :=
+  (path.canonical st.canon).subscripts.all fun x =>
+    match contentIn (evalAll σ v st) x with
+    | some (.owned (.int 64 false z)) => typedHeld σ (.owned (.int 64 false z)) (σ.int 64 false)
+    | _ => false
+
+omit [DecidableEq σ.Ty] in
+theorem countedB_sound {st : State σ} {v : SValuation} {path : SPath} (holds : countedB st v path = true) :
+    PathCounted σ st v path := by
+  intro x mem
+  have one := List.all_eq_true.1 holds x mem
+  split at one
+  · next z eq => exact ⟨z, eq, one⟩
+  · cases one
 
 /-- The history after an act, by the place it changes or that of the root it
 takes out of scope, and what it puts there. -/
@@ -195,7 +411,7 @@ theorem hasRange_sound {x : Option Held} (h : hasRange x = true) :
 places its state where `later` does and leaves the store as it is, so the
 arrival before it is one of the machine that enters. `history` gives the
 history after an act that changes the store or takes a root out of scope.
-There is no case for the acts no program here makes. -/
+There is no case for the read of a named constant, which no program here makes. -/
 def takeAct (history : HistoryOf σ) (later : SValuation) (st : State σ) (v : SValuation)
     (a : ArrivalAt σ) : Act σ → Option (ArrivalAt σ)
   | .write root place w ver =>
@@ -207,7 +423,7 @@ def takeAct (history : HistoryOf σ) (later : SValuation) (st : State σ) (v : S
             (changed history a (.write root place w ver) p (written st v w) s) &&
           historyAfter st a (changed history a (.write root place w ver) p (written st v w) s) p
             (written st v w) (w.event p) &&
-          leadsAlike σ st v a root place
+          leadsAlike σ st v a root place && leavesB (st.versionType root place) (written st v w)
         then some (changed history a (.write root place w ver) p (written st v w) s) else none
   | .through ref place w ver =>
     match (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) with
@@ -220,7 +436,8 @@ def takeAct (history : HistoryOf σ) (later : SValuation) (st : State σ) (v : S
             (changed history a (.through ref place w ver) p (written st v w) s) &&
             historyAfter st a (changed history a (.through ref place w ver) p (written st v w) s) p
               (written st v w) (w.event p) &&
-            resolvesB st v a.store ref
+            resolvesB st v a ref &&
+            leavesB (((st.tyOf (st.canon ref)).bind σ.referent).bind (pathTy σ · place)) (written st v w)
           then some (changed history a (.through ref place w ver) p (written st v w) s) else none
     | _ => none
   | .declare y root x ver =>
@@ -268,7 +485,7 @@ def takeAct (history : HistoryOf σ) (later : SValuation) (st : State σ) (v : S
       (extent.isNone || st.versionRead root path ||
         independentRead σ st v a (st.formationTarget name) root path) &&
       decide ((contentIn (evalAll σ v (st.perform (.form name root path ty extent))) name).map Held.selectors =
-        some (rootKeys st a root))
+        some (rootKeys st a root)) && countedB st v path
     then some a else none
   | .refPart name ref path ty =>
     match (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) with
@@ -276,11 +493,12 @@ def takeAct (history : HistoryOf σ) (later : SValuation) (st : State σ) (v : S
       if newNodesB st v (.refPart name ref path ty) && referenceValid st a v ref &&
         (throughReadPlace σ st v a.store ref t path).isSome &&
         decide ((contentIn (evalAll σ v (st.perform (.refPart name ref path ty))) name).map Held.selectors =
-          (contentIn (evalAll σ v st) (st.canon ref)).map Held.selectors) then some a else none
+          (contentIn (evalAll σ v st) (st.canon ref)).map Held.selectors) && countedB st v path then some a else none
     | _ => none
   | .atomic root ver ty site =>
     (later.place root).bind fun p =>
-      if storeRootApart st a p.root &&
+      if (st.roots.all fun rv => (st.formal? rv.1).isSome || a.place rv.1 != some p ||
+          decide (st.tyOf rv.2 = some ty)) && referentsApart st a p.root &&
         sameHeld (a.store.get? p) (contentIn (evalAll σ v (st.perform (.atomic root ver ty site))) ver) &&
         newNodesB st v (.atomic root ver ty site) &&
         storeTyped σ (st.perform (.atomic root ver ty site))
@@ -301,7 +519,7 @@ def takeAct (history : HistoryOf σ) (later : SValuation) (st : State σ) (v : S
     if newNodesB st v (.formRange name len root path ty sel e) &&
       rangeAt σ st v a name root path ty sel (st.canonTerm e) &&
       (hasRange ((sel.canonical st.canon).parent?.bind (contentIn (evalAll σ v st))) ||
-        slotsB σ (st.versionType root path) ty (v.own name)) then some a else none
+        slotsB σ (st.versionType root path) ty (v.own name)) && countedB st v path then some a else none
   | .slice name len ref mode lo hi ty e =>
     if newNodesB st v (.slice name len ref mode lo hi ty e) &&
       sliceAt σ st v a name ref mode lo hi ty (st.canonTerm e) &&
@@ -312,20 +530,24 @@ def takeAct (history : HistoryOf σ) (later : SValuation) (st : State σ) (v : S
     match st.selectedReadTargets ref v (evalAll σ v st) with
     | [_] =>
       if newNodesB st v (.measureThrough name ref path m) && referenceValid st a v ref &&
-        (contentIn (evalAll σ v next) (next.canon name)).isSome then some a else none
+        (contentIn (evalAll σ v next) (next.canon name)).isSome &&
+        measuredSourceB next v ((st.readMeasuredThrough (st.measuredName name) ref path m).canon (st.measuredName name))
+      then some a else none
     | _ => none
   | .lengthOf name ref =>
     let next := st.perform (.lengthOf name ref)
     if newNodesB st v (.lengthOf name ref) && referenceValid st a v ref &&
       (contentIn (evalAll σ v next) (next.canon name)).isSome then some a else none
   | .measureAt name root path m =>
-    let next := st.perform (.measureAt name root path m)
     if newNodesB st v (.measureAt name root path m) && formalValid st a root &&
       (st.versionRead root path || st.measureKnown root path m ||
         independentRead σ st v a (st.measuredName name) root path) &&
-      (contentIn (evalAll σ v next) (next.canon name)).isSome
+      (contentIn (evalAll σ v (st.perform (.measureAt name root path m)))
+        ((st.perform (.measureAt name root path m)).canon name)).isSome &&
+      measuredSourceB (st.perform (.measureAt name root path m)) v
+        ((st.readMeasured (st.measuredName name) root path m).canon (st.measuredName name))
     then some a else none
-  | .constant .. => none
+  | .constant .. | .entries .. => none
   | .lit n x t => if newNodesB st v (.lit n x t) then some a else none
   | .row n r xs t => if newNodesB st v (.row n r xs t) then some a else none
   | .construct n k fs t => if newNodesB st v (.construct n k fs t) then some a else none
@@ -334,7 +556,8 @@ def takeAct (history : HistoryOf σ) (later : SValuation) (st : State σ) (v : S
     if newNodesB st v (.leave r) && historyLeft st a { a with history := history (.leave r) (a.place r) none a.history } r
     then some { a with history := history (.leave r) (a.place r) none a.history } else none
 
-theorem takeAct_sound (constants : ∀ x, σ.constant x = none) {history : HistoryOf σ}
+theorem takeAct_sound (constants : ∀ x, σ.constant x = none)
+    {history : HistoryOf σ}
     {later : SValuation} {st : State σ} {v : SValuation}
     {a b : ArrivalAt σ} {act : Act σ} (h : takeAct history later st v a act = some b) : ActTaken σ st v a b act := by
   have kept : ∀ s t : Store, ConstantsKept σ.toRelSetting s t := by
@@ -349,8 +572,9 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none) {history : Histo
     · rename_i c
       cases h
       simp only [Bool.and_eq_true] at c
-      obtain ⟨⟨⟨⟨⟨⟨c0, c1⟩, c2⟩, c3⟩, c4⟩, c5⟩, c6⟩ := c
-      exact ⟨p, written st v w, c1, hp, written_gives c0, hs, ⟨rfl, rfl, rfl, kept _ _⟩, c2, c3, c4, c5, c6⟩
+      obtain ⟨⟨⟨⟨⟨⟨⟨c0, c1⟩, c2⟩, c3⟩, c4⟩, c5⟩, c6⟩, c7⟩ := c
+      exact ⟨p, written st v w, c1, hp, written_gives c0, hs, ⟨rfl, rfl, rfl, kept _ _⟩, c2, c3, c4, c5, c6,
+        leavesB_sound c7⟩
     · cases h
   | through ref place w ver =>
     simp only [takeAct] at h
@@ -362,13 +586,13 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none) {history : Histo
       · rename_i c
         cases h
         simp only [Bool.and_eq_true] at c
-        obtain ⟨⟨⟨⟨⟨⟨c0, c1⟩, c2⟩, c3⟩, c4⟩, c5⟩, c6⟩ := c
+        obtain ⟨⟨⟨⟨⟨⟨⟨c0, c1⟩, c2⟩, c3⟩, c4⟩, c5⟩, c6⟩, c7⟩ := c
         have hm : t ∈ (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) := by
           rw [ht]
           exact List.mem_singleton.mpr rfl
         obtain ⟨hm, sel⟩ := List.mem_filter.mp hm
         exact ⟨t, p, written st v w, hm, sel, ht, c1, hp, written_gives c0, hs, ⟨rfl, rfl, rfl, kept _ _⟩, c2, c3,
-          c4, c5, resolvesB_sound c6⟩
+          c4, c5, resolvesB_sound c6, leavesB_sound c7⟩
       · cases h
     · cases h
   | declare y root x ver =>
@@ -429,7 +653,8 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none) {history : Histo
     · rename_i e
       cases h
       simp only [Bool.and_eq_true] at e
-      exact ⟨rfl, newNodesB_sound e.1.1.1.1, e.1.1.1.2, e.1.1.2, e.1.2, of_decide_eq_true e.2⟩
+      exact ⟨rfl, newNodesB_sound e.1.1.1.1.1, e.1.1.1.1.2, e.1.1.1.2, e.1.1.2, of_decide_eq_true e.1.2,
+        countedB_sound e.2⟩
     · cases h
   | refPart name ref path ty =>
     simp only [takeAct] at h
@@ -439,8 +664,8 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none) {history : Histo
       · rename_i e
         cases h
         simp only [Bool.and_eq_true, Option.isSome_iff_exists] at e
-        obtain ⟨p, hp⟩ := e.1.2
-        exact ⟨rfl, newNodesB_sound e.1.1.1, e.1.1.2, t, p, ht, hp, of_decide_eq_true e.2⟩
+        obtain ⟨p, hp⟩ := e.1.1.2
+        exact ⟨rfl, newNodesB_sound e.1.1.1.1, e.1.1.1.2, t, p, ht, hp, of_decide_eq_true e.1.2, countedB_sound e.2⟩
       · cases h
     · cases h
   | atomic root ver ty site =>
@@ -451,12 +676,16 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none) {history : Histo
       cases h
       simp only [Bool.and_eq_true] at c
       obtain ⟨⟨⟨⟨⟨c1, c2⟩, c3⟩, c4⟩, c5⟩, c6⟩ := c
-      refine ⟨p, ⟨ite_eq_left rfl, c1⟩, sameHeld_eq c2, rfl, rfl, fun r hr => ite_eq_right hr, fun _ _ => rfl, kept _ _,
-        newNodesB_sound c3, c4, fun fact hf new => ?_, ?_, List.isEmpty_iff.1 c6⟩
+      obtain ⟨matches_, c1⟩ := c1
+      refine ⟨p, ⟨ite_eq_left rfl, c1, .inr rfl⟩, sameHeld_eq c2, rfl, rfl, fun r hr => ite_eq_right hr, fun _ _ => rfl, kept _ _,
+        newNodesB_sound c3, c4, fun fact hf new => ?_, ?_, List.isEmpty_iff.1 c6, ?_⟩
       · have d := List.all_eq_true.mp c5 fact hf
         simp only [new, Bool.not_true, Bool.false_or] at d
         exact decideStated_holds d
       · exact historyKept_same rfl
+      · intro rv mem ordinary placed
+        have checked := List.all_eq_true.mp matches_ rv mem
+        simpa [ordinary, placed] using checked
     · cases h
   | arm s arms k site =>
     simp only [takeAct] at h
@@ -474,8 +703,8 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none) {history : Histo
     · rename_i ok
       cases h
       simp only [Bool.and_eq_true, Bool.or_eq_true] at ok
-      refine ⟨rfl, newNodesB_sound ok.1.1, ok.1.2, fun noRun => ?_⟩
-      rcases ok.2 with parent | slots
+      refine ⟨rfl, newNodesB_sound ok.1.1.1, ok.1.1.2, fun noRun => ?_, countedB_sound ok.2⟩
+      rcases ok.1.2 with parent | slots
       · obtain ⟨b, es, ks, hb⟩ := hasRange_sound parent
         obtain ⟨r, hr, held⟩ := Option.bind_eq_some_iff.mp hb
         exact (noRun r b es ks hr held).elim
@@ -501,7 +730,7 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none) {history : Histo
       · rename_i e
         cases h
         simp only [Bool.and_eq_true] at e
-        exact ⟨rfl, newNodesB_sound e.1.1, e.1.2, ⟨t, selected⟩, e.2⟩
+        exact ⟨rfl, newNodesB_sound e.1.1.1, e.1.1.2, ⟨t, selected⟩, e.1.2, measuredSourceB_sound e.2⟩
       · cases h
     · cases h
   | lengthOf name ref =>
@@ -515,12 +744,12 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none) {history : Histo
   | measureAt name root path m =>
     simp only [takeAct] at h
     split at h
-    · rename_i e
+    · rename_i c
       cases h
-      simp only [Bool.and_eq_true] at e
-      exact ⟨rfl, newNodesB_sound e.1.1.1, e.1.1.2, e.1.2, e.2⟩
+      simp only [Bool.and_eq_true] at c
+      exact ⟨rfl, newNodesB_sound c.1.1.1.1, c.1.1.1.2, c.1.1.2, c.1.2, measuredSourceB_sound c.2⟩
     · cases h
-  | constant => simp [takeAct] at h
+  | constant | entries => simp [takeAct] at h
   | leave root =>
     simp only [takeAct] at h
     split at h
@@ -563,7 +792,8 @@ abbrev takeActs (later : SValuation) :
     State σ → List (Act σ) → ArrivalAt σ → SValuation → Option (ArrivalAt σ × SValuation) :=
   takeActsWith (fun _ _ _ h => h) later
 
-theorem takeActs_sound (constants : ∀ x, σ.constant x = none) {history : HistoryOf σ}
+theorem takeActs_sound (constants : ∀ x, σ.constant x = none)
+    {history : HistoryOf σ}
     {later : SValuation} :
     ∀ {acts : List (Act σ)} {st : State σ} {a : ArrivalAt σ} {v : SValuation} {x : ArrivalAt σ × SValuation},
       takeActsWith history later st acts a v = some x → TakenUnder st acts a v x.1 x.2
@@ -732,7 +962,8 @@ def reach (c : SrcCode σ) (derives : State σ → Obligation → Bool) (returne
           else none
     | _ => none
 
-theorem reach_sound (constants : ∀ x, σ.constant x = none) {c : SrcCode σ}
+theorem reach_sound (constants : ∀ x, σ.constant x = none)
+    {c : SrcCode σ}
     {derives : State σ → Obligation → Bool} {returned : String → List Owned → Option Owned} {store : Option Store}
     {later : SValuation} {p : SPt} {a0 : ArrivalAt σ} {v0 : SValuation} :
     ∀ {n : Nat} {q : SPt} {x : ArrivalAt σ × SValuation},

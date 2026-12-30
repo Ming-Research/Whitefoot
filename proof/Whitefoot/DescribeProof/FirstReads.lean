@@ -219,6 +219,12 @@ private theorem begins_count {k : Held → Row P} (hk : ∀ h : Held, At N h →
   · exact hk _ (owned_at _)
   · exact begins_outside _
 
+private theorem begins_keyBytes {ps : List Place} {k : Prelude.MapKey → Row P} (hp : ∀ p ∈ ps, N p.root)
+    (hk : ∀ key, Begins N (k key)) : Begins N (Row.readKeyBytes ps k) := by
+  cases ps with
+  | nil => exact hk []
+  | cons p ps => exact hp p List.mem_cons_self
+
 /-- Each binding a scope gives is, of the activation `act`, at a root of `N`. -/
 def ScopeAt (N : Root → Prop) (act : ActId) (scope : List (String × String)) : Prop :=
   ∀ x r, List.lookup x scope = some r → N (.binding act r)
@@ -256,11 +262,15 @@ private theorem begins_operands (prm : RowParams) (src : Source) (act : ActId) {
         cases runBorrow? p with
         | none =>
           dsimp only
-          repeat' first
-            | exact begins_outside _
-            | exact place _ _ fun q hq => hk _ hq
-            | exact place _ _ fun q hq => at_ref hq
-            | split
+          cases entriesBorrow? (prm.key src) p with
+          | some ends => exact place _ _ fun q _ => place _ _ fun s hs => show N s.place.root from at_ref hs
+          | none =>
+            dsimp only
+            repeat' first
+              | exact begins_outside _
+              | exact place _ _ fun q hq => hk _ hq
+              | exact place _ _ fun q hq => at_ref hq
+              | split
         | some r => exact runOf _ _ hk
       · repeat' first
           | exact begins_outside _
@@ -290,6 +300,7 @@ private theorem begins_operands (prm : RowParams) (src : Source) (act : ActId) {
           | exact base
           | exact steps _ _ _ (keyed_at base keys) hk
           | exact range _ _ _ _ hp hk
+          | (refine begins_keyBytes (fun q hq => (by assumption : At N _) q (range_places.mpr (.inl hq))) ?_; intro _)
           | (apply atom; intro _ _)
           | split
     · intro r k hk
@@ -605,7 +616,7 @@ private theorem begins_hold {pi : PosInfo} (hs : ScopeAt N act pi.scope) {pt : S
   · exact begins_outside _
   · exact begins_holdAll hs (begins_finish _)
 
-private theorem begins_list {pi : PosInfo} (hs : ScopeAt N act pi.scope) {pt : SourcePt} {es : List Tree} {i : Nat} :
+theorem begins_list {pi : PosInfo} (hs : ScopeAt N act pi.scope) {pt : SourcePt} {es : List Tree} {i : Nat} :
     Begins N (listRow mk prm src pt act pi es i false) := by
   unfold listRow
   simp only [Bool.false_eq_true, ↓reduceIte]
@@ -656,7 +667,7 @@ private theorem stmt_begins {pt : SourcePt} {f : SourceFn} {pi : PosInfo} (fine 
     (hs : ScopeAt N act pi.scope)
     (counter : N (Place.binding act (binderName ((bindsIn pi.stmt 0).headD "") (pt.pos ++ [0]))).root) :
     Begins N (stmtRow mk prm src posInfo pt act f pi) := by
-  simp only [stmtRow]
+  simp only [stmtRow, routeReturn]
   refine begins_ite begins_edge ?_
   repeat' first
     | with_reducible exact begins_outside _
@@ -766,13 +777,13 @@ theorem fresh_begins {prm : RowParams} {src : Source} (names : ∀ f ∈ src.fns
     | some pi =>
       have fine := fresh f pi hf hi
       have own := names f (List.mem_of_find?_eq_some hf)
-      have counter := counter_apart (pt := pt) own hi act
-      obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.mp hi
+      obtain ⟨s0, at_, eq⟩ := Option.map_eq_some_iff.mp hi
       have scope : ScopeAt (fun r => r ≠ .binding act (hiddenName "result" pt.pos)) act pi.scope := by
         intro y r found_ same
         cases same
         rw [← eq] at found_
         exact hidden_hashed "result" pt.pos ((SourceNames.scopeAt own pt.pos).lookup found_)
+      have counter := counter_apart (pt := pt) own hi act
       by_cases zero : pt.phase = 0
       · cases stage : listStage? prm src pt.fn pi.stmt pt.phase with
         | some found =>

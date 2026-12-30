@@ -1,3 +1,4 @@
+import Whitefoot.PointReading
 import Whitefoot.Statements
 
 /-!
@@ -18,6 +19,8 @@ namespace Probe
 open Kernel
 
 abbrev Pt := Nat × Nat
+
+instance : PointReading Pt := {}
 
 /-- Code whose functions are lists of probe rows; function 0 is the entry. -/
 structure Script where
@@ -55,7 +58,7 @@ def handleOf (k : ObjId → Row Pt) : Held → Row Pt
 
 /-- The code an execution ended with. -/
 def exitOf : Outcome Pt → Option Int
-  | .ended (.owned (.agg _ _ (.full (.int _ _ c) .nil))) _ => some c
+  | .ended [(.owned (.agg _ _ (.full (.int _ _ c) .nil)))] _ => some c
   | _ => none
 
 /-- The trace of a run. -/

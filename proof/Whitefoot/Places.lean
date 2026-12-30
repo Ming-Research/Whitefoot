@@ -75,13 +75,13 @@ instance : ToString Sym where
     | .at n => toString n
     | .header l h _ p e => s!"header({l}, {h}, {p.length}, {e})"
 
--- spec OWN-7 8f6de7c35169de31
+-- spec OWN-7 7616227064c56b90
 /-- A step of a path. A written place may hold the referent step `deref`
 directly after a reference variable; a resolved place holds none. An index,
 segment, range or page step carries the type of its base, whose subscript
 cell and reference-origin column the judgment reads, and its captured
 symbols; two steps are identical exactly when they are equal, of one kind and
-selecting by the same field, variant and field, or captured symbols. `measure`
+selecting by the same field, variant and field, captured symbols or selector. `measure`
 is a word of a storage's descriptor (`Layout`), `part` a window's named part,
 and `segAll` the selector `all` over a run of segments [REF-4]. -/
 inductive StepR (Ty : Type) where

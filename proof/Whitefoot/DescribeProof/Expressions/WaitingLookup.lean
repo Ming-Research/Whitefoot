@@ -30,12 +30,14 @@ def Unwritten : Row P → Prop
   | .outside _ | .finish _ => True
   | .write .. | .claim .. => False
 
-private theorem unwritten_row : OperandRelation (fun (r : Row P) (_ : Row P) => Unwritten r) where
+theorem unwritten_row : OperandRelation (fun (r : Row P) (_ : Row P) => Unwritten r) where
   outside := fun _ => trivial
   read := fun _ {_ _} h => h
   consume := fun _ {_ _} _ h => h
 
-private theorem prefix_unwritten {r : StrandReach} {start row : Row P} {s u : Store} {es : List RowEvent}
+/-- A row whose operands do not write has written nothing on the way to any of
+its instructions. -/
+theorem prefix_unwritten {r : StrandReach} {start row : Row P} {s u : Store} {es : List RowEvent}
     (path : RowPrefix r start s row u es) (first : Unwritten start) :
     Unwritten row ∧ ∀ a ∈ RowEvent.accesses es, a.kind ≠ .write := by
   induction path with
@@ -226,8 +228,8 @@ wait. Only the begin machine must have executed a row. The later store may
 differ from the waiting machine's at the bindings just written and at the
 reserved names, since the prefix reads none of them. -/
 theorem resolution_done {D Ty : Type} [Code D SourcePt] [DecidableEq Ty]
-    (d : RowDone D SourcePt Ty) (attempts : RowsAttemptTheirNode d.R)
-    (headers : HeadersMatchTheirStatements d.R)
+    (d : RowDone D SourcePt Ty) (attempts : d.R.RowsAttemptTheirNode)
+    (headers : d.R.HeadersMatchTheirStatements)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
     {n : String} {p : RPlace Ty} {guard : AtomicHead Ty} (only : d.node.evs = [.atomicBegin n p guard])
@@ -245,10 +247,10 @@ theorem resolution_done {D Ty : Type} [Code D SourcePt] [DecidableEq Ty]
     {binders : List String}
     (written : ∀ a ∈ RowEvent.accesses d.events, a.kind = .write → ∃ b ∈ binders, a.place = Place.binding d.f.act b)
     (made : ∀ b ∈ binders, { kind := .write, place := Place.binding d.f.act b } ∈ RowEvent.accesses d.events)
-    (since : SameOn (Readable d.f.act.1 []) d.store m.store)
+    (since : SameOn (Readable d.R.order.home (d.R.order.home d.f.act.1) []) d.store m.store)
     (within : ReadsOpen (W fun _ => .outside "end of handle resolution")) (store : StorePlain d.m.store)
-    {t : Store} (cut : ∀ q : Place, Readable d.f.act.1 [] q.root → (∀ b ∈ binders, q.root ≠ .binding d.f.act b) →
-      q.Open → ∀ v, t.get? q = some v → m.store.get? q = some v) :
+    {t : Store} (cut : ∀ q : Place, Readable d.R.order.home (d.R.order.home d.f.act.1) [] q.root →
+      (∀ b ∈ binders, q.root ≠ .binding d.f.act b) → q.Open → ∀ v, t.get? q = some v → m.store.get? q = some v) :
     HandleReads m d.f.readAct t (W fun _ => .outside "end of handle resolution") := by
   have reads : ∀ a ∈ RowEvent.accesses (lead ++ es), a.kind = .read := fun a mem =>
     (begin_kinds d.toRowRun only (inside a mem).1).resolve_right (inside a mem).2
@@ -260,7 +262,7 @@ theorem resolution_done {D Ty : Type} [Code D SourcePt] [DecidableEq Ty]
     rw [eq] at dest
     rw [show b = y from (Root.binding.inj (congrArg Place.root dest)).2]
     exact hy
-  let Z := fun r => Readable d.f.act.1 [] r ∧ ∀ b ∈ binders, r ≠ Root.binding d.f.act b
+  let Z := fun r => Readable d.R.order.home (d.R.order.home d.f.act.1) [] r ∧ ∀ b ∈ binders, r ≠ Root.binding d.f.act b
   have row := d.result
   rw [d.starts] at row
   have kept : SameOn Z d.m.store d.store := by
