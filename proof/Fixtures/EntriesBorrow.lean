@@ -2,6 +2,7 @@ import Fixtures.ChapterSetting
 import Fixtures.RowActsInstances
 import Fixtures.MapMeasures
 import Fixtures.NumberChecks
+import Whitefoot.StateReadingProof
 
 /-!
 # Borrowing the length of selected entries [PRE-1, MSR-1, REF-2]
@@ -39,6 +40,64 @@ private def second : String :=
 private def act : ActId := ([], 0)
 private def table := Place.binding act "table"
 private def keySet := Place.binding act "keys"
+
+/-! ## The transfers of the entire function -/
+
+private def walkSetting : StateSetting :=
+  { ChapterSettingCases.input.chapterSetting with
+    constant := fun _ => none
+    rowPaths := fun fn x =>
+      if fn == "walk" && x == "before" then [{ path := [], selection := .measure "len" }] else [] }
+
+private def walkRows : RowParams :=
+  { Fixture.params with
+    step := fun _ _ => none
+    measure := fun _ s => if s.tokens.map (·.text) == [".", "len"] then some .entries else none }
+
+private def walkSig : EntrySig walkSetting :=
+  { fn := "walk", params := [("before", entriesTy, true)], ranges := [("before", .run)],
+    contract := { params := ["before"], result := "result", requires := [], ensures := [] },
+    ctx := { params := [("before", entriesTy)], results := [("result", .owned Ty.u64)] } }
+
+private def walkParams : SourceStateParams walkSetting where
+  entry f := if f.name == "walk" then some walkSig else none
+  declared x := if x == "walk" then some { params := ["before"], resultTy := .owned Ty.u64,
+    ctx := walkSig.ctx, contract := walkSig.contract } else none
+  litTy := firstCaseLitTy
+  exprTy _ _ e := match e.tokens.map (·.text) with
+    | ["&", "before", "^", ".", "len"] | ["length"] => some scalar
+    | ["before"] => some entriesTy
+    | ["before", "^", ".", "len"] | ["length", "^"] | ["0_u64"] => some (.owned Ty.u64)
+    | _ => none
+  refOf := firstCaseRefOf
+  stateOf _ := none
+  headerInvariants _ _ := []
+  localInvariant _ _ := none
+  separation _ _ := none
+  rowReading _ _ _ := none
+
+private def walkFormation (source : String) : Option (Bool × Bool × Bool × Bool) := do
+  let .derived tree _ := judgeRecord .source (bytesOf source) | none
+  let src := readSource tree
+  let code := Kernel.srcCode walkRows walkParams src
+  let transfers := code.transfers ObligationProblem.derives
+  let steps := transfers.flatMap fun (_, st, acts) => (st.map (·.walkActs acts)).getD []
+  let borrowed := steps.any fun (st, a) => match a with
+    | .refPart _ _ [.field "len"] _ => a.formedIn st
+    | _ => false
+  let read := steps.any fun (st, a) => match a with
+    | .readThrough _ ref [] => a.formedIn st && (st.targetsOf st.nodes.length ref).any (·.entriesLength)
+    | _ => false
+  let refused := steps.any fun (st, a) => match a with
+    | .through ref [] _ _ => !a.formedIn st && (st.targetsOf st.nodes.length ref).any (·.entriesLength)
+    | _ => false
+  return (borrowed, read, refused, transfers.all fun (_, st, acts) => st.any (·.actsFormed acts))
+
+#eval OwnFixture.expectEq "read through the borrowed length in walk"
+  (walkFormation text) (some (true, true, false, true))
+#eval OwnFixture.expectEq "write through the borrowed length in walk"
+  (walkFormation (text.replace "return length^;" "set length^ = 0_u64;\n  return length^;") |>.map
+    (fun (borrowed, _, refused, formed) => (borrowed, refused, formed))) (some (true, true, false))
 
 /-- Compare the row with the map's number word and check the generated acts
 at the declared entry type, both with and without a known referent root. -/
