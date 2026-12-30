@@ -306,6 +306,50 @@ private def retainedTargets : Bool := Id.run do
 
 #guard retainedTargets
 
+/-- Two dispatches at one row-visible activation number. These are
+isolated row executions. The guard machine still has to produce the
+installation and retirement history between them. -/
+private def filledPairs : Option (List Bool) := do
+  let app : Prelude.Application :=
+    { id := "filled", name := "array_filled", types := [Ty.u64], consts := [.lit 1] }
+  let c ← LinkedSites.ofSource ChapterSettingCases.input.inv {} (CallForms.params [])
+    { aliases := [], fns := [] } [app] []
+  let [defn] := c.definitions | none
+  let sel ← defn.selected
+  let σ := ChapterSettingCases.σ
+  let d ← sel.declared σ some
+  let [("value", .owned ty)] := d.ctx.params | none
+  let [⟨none, .rel len⟩, ⟨none, .range filled⟩] := d.contract.ensures | none
+  let [binder] := filled.binders | none
+  guard (defn.fn.name == app.id && sel.fn.name == app.name && defn.after.isNone &&
+    ty == Ty.u64 && filled.name == "filled" && filled.guards.isEmpty && filled.concl.length == 1)
+  let act : ActId := ([], 1)
+  let atValue := Place.binding act "value"
+  let runRow := fun (n : Nat) => do
+    let v := Owned.int 64 false (Int.ofNat n)
+    let s : Store := { roots := [(atValue.root, .owned v),
+      (.binding act (entryName "value"), .owned v)], acts := [act] }
+    let .ok after _ (.ret [arr]) := execRow {} (Code.rowAt c (suppliedPt 0) act) s [] | none
+    guard (after.get? atValue == some (.owned v) && arr == Owned.fullArray [v] &&
+      σ.typed v (.owned ty) && σ.typed arr d.resultTy)
+    return (s, v, after, arr)
+  let (s0, v0, t0, arr0) ← runRow 0
+  let (s1, v1, t1, arr1) ← runRow 1
+  let holds := fun (before : Store) (value : Owned) (after : Store) (arr : Owned) => do
+    let result := d.contract.result
+    let frame := returnFrame σ [⟨"value", atValue.root, .owned value, .owned ty⟩]
+      ⟨result, .binding act result, .owned arr, d.resultTy⟩ before after (ValidityDigest.ofTrace #[])
+    guard (evalRel σ.toRelSetting frame len == some true &&
+      evalInt σ.toRelSetting frame binder.lo == some 0 && evalInt σ.toRelSetting frame binder.hi == some 1)
+    let [eq] := filled.concl | none
+    let atZero ← evalRel σ.toRelSetting (frame.bind binder.var 0) eq
+    guard (atZero == decideRange σ.toRelSetting frame filled)
+    return atZero
+  return [← holds s0 v0 t0 arr0, ← holds s1 v1 t1 arr1,
+    ← holds s0 v0 t1 arr1, ← holds s1 v1 t0 arr0]
+
+#guard filledPairs == some [true, true, false, false]
+
 /-- The second instance clears a one-element window at its caller's
 place. The first instance has no continuation. -/
 private def clearAtSource : Bool := Id.run do
