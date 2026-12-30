@@ -53,19 +53,39 @@ theorem ReturnRecord.value (record : ReturnRecord b runs own x tr) (log : ExitHi
   obtain ⟨_, rfl, rfl⟩ := eq
   exact ⟨decl, z, (WritableStates.record_sel targets).symm.trans sel, kind⟩
 
-variable {prog : OwnProgram T} {table : Nat → String → Option Bool}
-  {start : List (String × Held)} {fn j : Nat} {node : Node T}
+variable {table : Nat → String → Option Bool}
+  {start : List (String × Held)} {fn : Nat}
 
-/-- Only the holder read by a formation needs a run classification.
-Earlier bindings in this row take precedence over the entry store. -/
-def HolderKinds [DecidableEq T] (d : RowRun (Started SiteCode) SourcePt T)
+/-- Classify each actual formation at its event boundary, where an
+earlier binder of this row can already supply its holder. -/
+def FormationKinds [DecidableEq T] (d : RowRun (Started SiteCode) SourcePt T)
     (runs : String → Option Bool) : Prop :=
   ∀ pre s prior, d.boundary pre s prior → ∀ e post, d.node.evs = pre ++ e :: post →
-    ∀ x p, e.formedPlace d.context x = some p →
-      ((∃ r, p.root = .binding r) ∨ ∃ r, p.root = .constant r) ∧
-      ∀ r, holderOf d.context p = some r → ∀ z,
-        RowOperands.startSel d.context s d.f.act (boundSoFar d.f.act prior) p = some z →
-        z.run? = runs r
+    ∀ x ∈ e.boundRefs, ∀ p z reads, e.formedPlace d.context x = some p →
+      captureSelection d.context (d.R.val d.m d.f) d.f.act (d.captures pre) (some s) e x =
+        some (s, z, reads) →
+      RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.R.rootTy d.st.frames s)
+        d.f.act (boundSoFar d.f.act prior) p = some z → z.run? = runs x
+
+theorem formationKindsOfRow [DecidableEq T] (d : RowDone (Started SiteCode) SourcePt T)
+    (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
+    (formed : referencesFormed d.R.prog table start = true)
+    (counted : ∀ p h, d.m.store.get? p = some h → h.counted)
+    (held : ReferenceKinds.HeldSo d.b (table d.fn) d.m.store d.f.act) :
+    FormationKinds d.toRowRun (table d.fn) := by
+  have checked : ReferenceKinds.Checked d.toRowContext table :=
+    ReferenceKinds.events_formed formed d.body d.atWhole
+  have initial := ReferenceKinds.kinds_of d.toRowContext (runs := table) counted held
+  have shape := RowShape.endShaped d
+  intro pre s prior cut e post split x bound p z reads place capture fresh
+  have pos := d.toRowRun.position_of_boundary _ _ _ cut
+  have le := RowShares.accesses_le d.toRowRun pre (e :: post)
+  have total := (d.toRowRun.position_of_boundary _ _ _ d.toRowRun.finalBoundary).2.1
+  rw [← split, total] at le
+  have before := ReferenceKinds.snapshots d.toRowContext shape named checked initial
+    _ s le pos.2.2.2.1
+  exact (ReferenceKinds.formed_ok d.toRowContext shape named checked split cut before
+    bound place capture fresh).1
 
 /-- Walk backwards from the row's actual final store until the access
 which supplied this reference. A skipped write cannot supply it. -/
@@ -104,12 +124,11 @@ theorem changedAccess [DecidableEq T] (d : RowRun (Started SiteCode) SourcePt T)
 /-- Recover the exact selection from the binding record at the access.
 The two captures use the same snapshot, including for an empty range. -/
 theorem returnAtAccess [DecidableEq T] (d : RowRun (Started SiteCode) SourcePt T)
-    (formed : referencesFormed prog table start = true)
-    (body : prog[fn]? = some d.b) (kinds : HolderKinds d (table fn))
+    (kinds : FormationKinds d runs)
     (access : RowAccess d) {ts : List Place} (targets : v.targets = some ts)
     (record : RowEvent.refBind (.binding d.f.act x) ts v.support ∈ access.added)
     (ordinary : atomicBindMatches d.f.act d.node.evs (.binding d.f.act x) ts v.support = false) :
-    ReturnValue d.b (table fn) x v := by
+    ReturnValue d.b runs x v := by
   rcases d.source_records.2 access _ _ _ record with atomic | ⟨pre, ev, post, i, name, split, slot, eq, atSource⟩
   · rw [ordinary] at atomic
     cases atomic
@@ -120,35 +139,13 @@ theorem returnAtAccess [DecidableEq T] (d : RowRun (Started SiteCode) SourcePt T
   have here := (d.position_of_boundary pre s prior cut).2.2.2.1
   have sameStore : now = s := Option.some.inj (snap.symm.trans here)
   subst now
-  obtain ⟨p, z, _, place, captured, hit, _, ⟨ty, decl, _⟩, _, fresh⟩ :=
+  obtain ⟨p, z, _, place, captured, _, _, ⟨ty, decl, _⟩, _, fresh⟩ :=
     d.formation_checked split cut _ (List.mem_of_getElem? slot)
   have sameSelection : z = selected := congrArg (fun y : Store × Sel × List (Nat × Place) => y.2.1)
     (Option.some.inj (captured.symm.trans capture))
   subst selected
   refine ⟨⟨ty, decl⟩, z, (WritableStates.record_sel targets).symm.trans pick, ?_⟩
-  have checked := ReferenceKinds.events_formed formed body d.atWhole ev (d.mem_whole (by simp [split]))
-  rw [← ReferenceKinds.formed_table checked place]
-  obtain ⟨root, holder⟩ := kinds pre _ prior cut ev post split _ _ place
-  unfold resolveFormation at hit
-  rw [RowOperands.resolve_split] at hit
-  cases first : RowOperands.startSel d.context s d.f.act (boundSoFar d.f.act prior) p with
-  | none =>
-    rw [first, RowOperands.foldl_none] at hit
-    cases hit
-  | some initial =>
-    rw [first] at hit
-    refine ReferenceKinds.place_run (f := formationStep d.context.tc (d.R.val d.m d.f) s)
-      (fun _ _ _ h => RowOperands.formation_sel h) hit (RowOperands.fresh_noDeref fresh)
-      (fun r through => holder r through initial first) ?_
-    intro through
-    simp only [RowOperands.startSel, through] at first
-    rcases root with ⟨r, eq⟩ | ⟨r, eq⟩
-    · rw [eq] at first
-      obtain rfl := Option.some.inj first
-      rfl
-    · rw [eq] at first
-      obtain rfl := Option.some.inj first
-      rfl
+  exact kinds pre s prior cut ev post split x (List.mem_of_getElem? slot) p z _ place captured fresh
 
 /-- An inner member changes the classification evidence of the outer
 binding only when it actually writes. An outer value is not required
@@ -202,47 +199,52 @@ inductive ReturnOrigin [DecidableEq T] (code : Started SiteCode) (sourceStep : S
       (targets : v.targets = some ts)
       (written : d.store.root? (.binding d.f.act x) = some v)
       (bound : x ∈ d.node.evs.flatMap Ev.boundRefs)
-      (kinds : HolderKinds d.toRowRun runs) : ReturnOrigin code sourceStep fn b runs own x before v
+      (kinds : FormationKinds d.toRowRun runs) : ReturnOrigin code sourceStep fn b runs own x before v
 
 /-- If the row ends with this binder, recover its value from the last
 actual write. No lookup in the store before the declaration is needed. -/
 theorem ReturnOrigin.finalBinder [DecidableEq T] {before : Machine SourcePt}
     {code : Started SiteCode} {sourceStep : StepSource}
-    (d : RowWhole (Started SiteCode) SourcePt T)
+    (d : RowDone (Started SiteCode) SourcePt T)
     (program : d.R.code = code) (turn : sourceStep = .strand d.strand) (function : d.fn = fn)
     (machine : d.m = before) (act : d.f.act = own) (body : d.b = b)
     {pre : List (Ev T)} {ev : Ev T} {names : List String}
     (last : d.node.evs = pre ++ [ev]) (binders : ev.boundRefs = names ++ [x])
     (written : d.store.root? (.binding d.f.act x) = some v)
-    (kinds : HolderKinds d.toRowRun runs) :
-    ReturnOrigin code sourceStep fn b runs own x before v := by
+    (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
+    (formed : referencesFormed d.R.prog table start = true)
+    (counted : ∀ p h, d.m.store.get? p = some h → h.counted)
+    (held : ReferenceKinds.HeldSo d.b (table d.fn) d.m.store d.f.act) :
+    ReturnOrigin code sourceStep fn b (table fn) own x before v := by
+  have kinds := formationKindsOfRow d named formed counted held
+  rw [function] at kinds
   have slot : ev.boundRefs[names.length]? = some x := by simp [binders]
-  obtain ⟨a, ts, support, _, index, record, _, sel, _, _, _, pick, _⟩ :=
+  obtain ⟨a, ts, support, lower, index, record, _, sel, _, _, _, pick, _⟩ :=
     d.toRowRun.source_records.1 pre ev [] last names.length x slot
   have pos := d.toRowRun.position_of_boundary _ _ _ d.toRowRun.finalBoundary
   have count := pos.2.1
   rw [last] at count
   have next := a.snapshot_after
   have ends : (RowEvent.accesses a.prior).length + 1 = (RowEvent.accesses d.events).length := by
-    rw [index, count, binders, List.length_append, List.length_singleton]
+    rw [binders, List.length_append, List.length_singleton] at lower
+    rw [index, ← count, binders, List.length_append, List.length_singleton]
     omega
   rw [ends, ← pos.2.1, pos.2.2.2.1] at next
   have put := RowBinding.recorded_write a.advance record pick
   have value := written
-  rw [← Option.some.inj next, put, Store.root?_setRoot_self] at value
+  rw [Option.some.inj next, put, Store.root?_setRoot_self] at value
   obtain rfl := Option.some.inj value
   have bound : x ∈ d.node.evs.flatMap Ev.boundRefs :=
     List.mem_flatMap.mpr ⟨ev, by simp [last], List.mem_of_getElem? slot⟩
-  refine .form (ts := sel.places) d program turn function machine act body ?_ written bound kinds
+  refine .form (ts := sel.places) d.toRowWhole program turn function machine act body ?_ written bound kinds
   cases sel <;> rfl
 
 private theorem capturedRef (z : Sel) (ks : List Place) : (z.capture ks).targets.isSome = true := by
   cases z <;> rfl
 
 theorem ReturnOrigin.value [DecidableEq T] {code : Started SiteCode} {sourceStep : StepSource}
-    {before : Machine SourcePt} (formed : referencesFormed prog table start = true)
-    (body : prog[fn]? = some b) (changed : before.store.root? (.binding own x) ≠ some v)
-    (origin : ReturnOrigin code sourceStep fn b (table fn) own x before v) : ReturnValue b (table fn) x v := by
+    {before : Machine SourcePt} (changed : before.store.root? (.binding own x) ≠ some v)
+    (origin : ReturnOrigin code sourceStep fn b runs own x before v) : ReturnValue b runs x v := by
   cases origin with
   | copy read log record => exact record.value log read (capturedRef _ _)
   | writeBack steps mem dest written log record =>
@@ -252,7 +254,7 @@ theorem ReturnOrigin.value [DecidableEq T] {code : Started SiteCode} {sourceStep
     subst b
     rw [← machine, ← act] at changed
     obtain ⟨access, record⟩ := changedAccess d.toRowRun targets changed written
-    refine returnAtAccess d.toRowRun formed body kinds access targets record ?_
+    refine returnAtAccess d.toRowRun kinds access targets record ?_
     apply Bool.eq_false_iff.mpr
     intro atomic
     obtain ⟨_, _, last, begun, _⟩ := atomicBindMatches_root atomic
@@ -395,10 +397,11 @@ theorem Handed.returnAnswers {R : Reader} {wit : Witness R} {src : SourceProgram
   intro x hx v get
   obtain ⟨record, ref⟩ := returnRecordAlong (b := body) (runs := wit.types.runs fn)
     run member log get (fun j lt source step changed kept =>
-      ReturnOrigin.value (before := ms j) chapters.rows.references found changed
+      ReturnOrigin.value (before := ms j) changed
         (origins x hx j lt source step v changed kept))
   exact record.value log get ref
 
+#print axioms formationKindsOfRow
 #print axioms ReturnOrigin.value
 #print axioms ReturnOrigin.finalBinder
 #print axioms Handed.returnAnswers
