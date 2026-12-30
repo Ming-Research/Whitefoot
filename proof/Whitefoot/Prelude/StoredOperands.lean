@@ -255,4 +255,59 @@ theorem linked_window_stored {c : Prelude.LinkedSites} {inputs : Inputs}
     exact stored
   · rw [places, List.length_map, count]
 
+/-- The consuming entry leaves no retained window. Its release runs
+between the two rows. The return implication applies to any store after
+that work, without supplying a return step or bounding its delay. -/
+theorem linked_free_stored {c : Prelude.LinkedSites} {inputs : Inputs} {apps : List Prelude.Application}
+    {i : Nat} {app : Prelude.Application} {sel : Prelude.Specialization}
+    (linked : Prelude.sourceDefinitions I.inv inputs apps = some c.definitions)
+    (index : apps[i]? = some app)
+    (chosen : Prelude.specializationOf app.name app.types app.consts I.inv = some sel)
+    (free : sel.fn.name = "free_empty")
+    {act : ActId} {reach : StrandReach} {s t : Store} {es : List RowEvent} {ctl : Control SourcePt}
+    (ran : execRow reach (Code.rowAt c (Prelude.suppliedPt i) act) s [] = .ok t es ctl)
+    {d : DeclaredFn I.chapterSetting}
+    (decl : sel.declared I.chapterSetting some = some d)
+    (met : EntryMeets I.chapterSetting (d.sig app.id) a)
+    (bindings : ∀ e ∈ (entryFrame I.chapterSetting (d.sig app.id) a).roots,
+      s.get? ((Place.binding act e.name).redirectBy reach.redirect) = some e.held) :
+    storeGives I.chapterSetting "free_empty" a.entry
+      (entryFrame I.chapterSetting (d.sig app.id) a).roots = some ([], .unit) ∧
+    windowPlaces (σ := I.chapterSetting) (entryFrame I.chapterSetting (d.sig app.id) a).roots = [] ∧
+    (∃ p : BoundaryParam Ty, sel.fn.boundary.params = [p] ∧ t = s ∧ ctl = .scopeExit [p.name]
+      [(Place.binding act p.name, releaseWalk (Prelude.executionCells I.inv inputs) p.type)] (Prelude.resumePt i)) ∧
+    ∀ r u v events ret, execRow r (Code.rowAt c (Prelude.resumePt i) act) u [] = .ok v events ret →
+      ret = .ret [.unit] ∧ v = u ∧ events = [] := by
+  obtain ⟨p, w, ps, admits, got, eval, unchanged, exit, resume⟩ :=
+    Prelude.LinkedSites.free_entry linked index chosen free ran
+  have order := entry_operand_order decl met
+  rw [ps, List.map_cons, List.map_nil] at order
+  obtain ⟨e, one, pair⟩ := List.map_eq_singleton_iff.mp order
+  have held := bindings e (by rw [one]; exact List.mem_cons_self ..)
+  rw [(Prod.mk.inj pair).1] at held
+  have owned := Option.some.inj (held.symm.trans got)
+  have read : (entryFrame I.chapterSetting (d.sig app.id) a).roots.mapM
+      (storeOperand I.chapterSetting a.entry) = some [(e.ty, w)] := by
+    rw [one, List.mapM_cons]
+    simp only [storeOperand, owned] <;> rfl
+  obtain ⟨fits, types⟩ := entry_operand_types met read
+  rw [one, List.map_cons, List.map_nil, (Prod.mk.inj pair).2] at types
+  have lookup : windowRows.find? (·.op.spelling == "free_empty") = some winFreeEmpty := rfl
+  have stored := stored_eval (I := I) lookup fits types admits (by rfl)
+  change I.rowStored "free_empty" [(e.ty, w)] =
+    (winFreeEmpty.eval Layouts.machine [p.type] [w]).map (fun out => (out.windows, out.result)) at stored
+  rw [eval] at stored
+  refine ⟨?_, ?_, ⟨p, ps, unchanged, exit⟩, ?_⟩
+  · unfold storeGives
+    rw [read, Option.bind_some]
+    exact stored
+  · simp [one, windowPlaces, owned]
+  · intro r u v events ret returned
+    rw [Prelude.LinkedSites.rowAt_supplied resume] at returned
+    obtain ⟨value, eq⟩ := Prelude.sourceResume_returns linked resume (a := act) returned
+    rw [eq] at returned
+    simp only [execRow] at returned
+    cases returned
+    exact ⟨eq, rfl, rfl⟩
+
 end Kernel.ChapterInput

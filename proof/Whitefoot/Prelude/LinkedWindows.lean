@@ -117,7 +117,7 @@ theorem LinkedSites.free_entry {c : LinkedSites} {inv : Inventory} {inputs : Inp
       winFreeEmpty.eval Layouts.machine [p.type] [v] = some { windows := [], result := .unit } ∧
       t = s ∧ ctl = .scopeExit [p.name]
         [(Place.binding a p.name, releaseWalk (executionCells inv inputs) p.type)] (resumePt i) ∧
-      ∀ b, Code.rowAt c (resumePt i) b = .finish (.ret [.unit]) := by
+      suppliedRow? c.definitions (resumePt i) = some (app.id, fun _ => .finish (.ret [.unit])) := by
   obtain ⟨orig, built, hd⟩ := linkDefinitions_selected linked index chosen
   have lookup : windowRows.find? (·.op.spelling == sel.fn.name) = some winFreeEmpty := by
     rw [name]
@@ -144,9 +144,7 @@ theorem LinkedSites.free_entry {c : LinkedSites} {inv : Inventory} {inputs : Inp
           s [] = .ok t events ctl := ran
       obtain ⟨v, got, evaluated, same, exit⟩ := freeEmpty_evaluated body
       refine ⟨p, v, ps, admits, got, evaluated, same, exit, ?_⟩
-      intro b
-      change linkedRow c.definitions c.sites.rowAt (resumePt i) b = _
-      rw [linkedRow, suppliedRow?_resume, hd]
+      rw [suppliedRow?_resume, hd]
       rfl
     · cases made
   · cases made
