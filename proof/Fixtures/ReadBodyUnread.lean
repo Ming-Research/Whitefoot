@@ -52,7 +52,9 @@ def leaving : List (String × List (String × String)) := [
   ("fn f(p: &Slots<u64, 4>) -> result: u64 reads(p) { return p^[0_u64..2_u64].len; }",
     [("runLength", "return p^[0_u64..2_u64].len;")]),
   ("fn f(m: &ConcurrentHashMap<u8>, keys: KeySet) -> result: unit reads(m) { let e = &m^[keys]; return unit; }",
-    [("key", "let e = &m^[keys];")]),
+    []),
+  ("fn f(m: &ConcurrentHashMap<u8>, ks: &KeySet) -> result: unit reads(m), reads(ks) { let e = &m^[ks^]; return unit; }",
+    []),
   ("fn f(p: &Paged<u64>) -> result: u64 reads(p) { return p^.pages.len; }",
     [("pages", "return p^.pages.len;")]),
   ("fn f(p: &u64) -> result: u64 reads(p) { let a = 1_u64; return entry(p)^; }",
@@ -68,6 +70,37 @@ def leaving : List (String × List (String × String)) := [
   | some inp =>
     let got := listed (headText ++ text ++ mainText) inp
     if got == forms then none else some s!"{text}: {got}\n"
+
+/-- Read the selector from the source event, including the reads that
+resolve it. The library declaration follows the convention of ReadCases. -/
+private def setReads (text : String) (selector : RPlace Ty) (through : Bool) : Bool := Id.run do
+  let whole := headText ++ text ++ mainText
+  let some inp := inputsWith whole "fn key_set_new_at(capacity: u64) -> result: KeySet pure { loop { } }" []
+    | return false
+  let .ok bodies := readBodies inp | return false
+  let some (some part) := bodies.parts.lookup "f" | return false
+  let [(i, q)] := part.selections | return false
+  let [e] := (part.body.nodes.flatMap (·.evs)).filter (fun
+    | .formEntries .. => true
+    | _ => false) | return false
+  let .formEntries r m keys sym := e | return false
+  let c := ctxAt inp.tc (fun _ _ => false) part.body 0
+  let accesses := evAccesses oneRead c {} 0 e
+  let bindings := if through then ["m", "ks"] else ["m"]
+  let expected : List (SAccess Ty) := bindings.map (fun x => ⟨.read, [bindingLoc x], false, none, none⟩) ++
+    [⟨.read, resolve {} selector, false, some selector, none⟩, ⟨.write, [bindingLoc r], false, none, none⟩]
+  return (unreadBodies inp).isEmpty && q == selector && keys == selector && sym == i &&
+    m == ⟨.binding "m", [.deref]⟩ && decide (accesses = expected)
+
+#eval expectEq "a set is read once after its map and any reference binding"
+  [setReads "fn f(m: &ConcurrentHashMap<u8>, keys: KeySet) -> result: unit reads(m) { let e = &m^[keys]; return unit; }"
+     ⟨.binding "keys", []⟩ false,
+   setReads "fn f(m: &ConcurrentHashMap<u8>, ks: &KeySet) -> result: unit reads(m), reads(ks) { let e = &m^[ks^]; return unit; }"
+     ⟨.binding "ks", [.deref]⟩ true,
+   setReads ("fn f(m: &ConcurrentHashMap<u8>) -> result: unit reads(m) { " ++
+     "let keys = key_set_new(capacity: 0_u64); let e = &m^[keys]; return unit; }")
+     ⟨.binding (binderName "keys" [0]), []⟩ false]
+  [true, true, true]
 
 /-! ## Forms the records leave without types
 
