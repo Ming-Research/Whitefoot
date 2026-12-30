@@ -15,6 +15,16 @@ namespace FormsProof
 
 open DescribeProof.Formed
 
+/-- What a statement takes its value through is the slot of its result. -/
+theorem taken_slot {prm : RowParams} {source : Source} {caller : String} {stmt : Tree} {pos : SPos} {x : String}
+    (mem : x ∈ takenNames prm source caller stmt pos) : x = hiddenName "result" pos := by
+  unfold takenNames at mem
+  split at mem
+  · split at mem
+    · exact List.mem_singleton.1 mem
+    · cases mem
+  · cases mem
+
 section Simple
 
 variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {m : Machine SourcePt}

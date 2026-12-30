@@ -98,6 +98,27 @@ theorem instance_reading (inst : instanceOf? prm src caller none e = some (t, ts
   · rw [inst] at none_
     cases none_
 
+/-- The operands of an update by an instance: the target's value for the first
+parameter, and the others in the parameters' order. -/
+theorem updated_operands {u : TargetUpdate} {a : Tree} {param : String}
+    (inst : instanceOf? prm src caller none e = some (u.target, a :: u.rest))
+    (declared : declaredCall? prm sp src caller e = some dc) (count : (a :: u.rest).length = u.target.params.length)
+    (first : u.target.params.head?.map (·.1) = some param) :
+    ∃ others, dc.args = (param, a) :: others ∧ others.map (·.2) = u.rest ∧
+      param :: others.map (·.1) = u.target.params.map (·.1) := by
+  obtain ⟨argsEq, _⟩ := instance_reading inst declared
+  cases ps : u.target.params with
+  | nil => rw [ps] at first; cases first
+  | cons p ps' =>
+    rw [ps] at first count argsEq
+    have eq : p.1 = param := Option.some.inj first
+    have size : u.rest.length = (ps'.map (·.1)).length := by
+      rw [List.length_map]
+      exact Nat.succ.inj count
+    refine ⟨(ps'.map (·.1)).zip u.rest, ?_, List.map_snd_zip (Nat.le_of_eq size), ?_⟩
+    · rw [argsEq, ← eq, List.map_cons, List.zip_cons_cons]
+    · rw [List.map_fst_zip (Nat.le_of_eq size.symm), ← eq, List.map_cons]
+
 theorem instance_target (inst : instanceOf? prm src caller none e = some (t, ts)) :
     ∃ offset, prm.target caller offset = some t := by
   obtain ⟨_, _, _, _, _, at_⟩ := instance_shape inst
@@ -355,21 +376,9 @@ theorem instance_updated (borrows : HostArgumentBorrowsPresent) (H : Known w per
   obtain ⟨e', a, expr, inst, updated, test⟩ := target_update update
   obtain rfl := EntryCalls.rowCall_same at_.one call (.assigned kind expr)
   have count := at_.arity (.inl ⟨rfl, call⟩) inst
-  obtain ⟨argsEq, callee⟩ := instance_reading inst declared
+  obtain ⟨_, callee⟩ := instance_reading inst declared
   obtain ⟨_, order⟩ := instance_operands inst declared count
-  obtain ⟨others, args, values, params⟩ : ∃ others, dc.args = (param, a) :: others ∧ others.map (·.2) = u.rest ∧
-      param :: others.map (·.1) = u.target.params.map (·.1) := by
-    cases ps : u.target.params with
-    | nil => rw [ps] at first; cases first
-    | cons p ps' =>
-      rw [ps] at first count argsEq
-      have eq : p.1 = param := Option.some.inj first
-      have size : u.rest.length = (ps'.map (·.1)).length := by
-        rw [List.length_map]
-        exact Nat.succ.inj count
-      refine ⟨(ps'.map (·.1)).zip u.rest, ?_, List.map_snd_zip (Nat.le_of_eq size), ?_⟩
-      · rw [argsEq, ← eq, List.map_cons, List.zip_cons_cons]
-      · rw [List.map_fst_zip (Nat.le_of_eq size.symm), ← eq, List.map_cons]
+  obtain ⟨others, args, values, params⟩ := updated_operands inst declared count first
   obtain ⟨ck, _, kids, _⟩ := instance_shape inst
   obtain ⟨offset, target⟩ := instance_target inst
   have trees := instance_values kids inst

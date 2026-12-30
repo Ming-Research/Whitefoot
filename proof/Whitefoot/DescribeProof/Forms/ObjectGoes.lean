@@ -230,7 +230,7 @@ theorem taken_goes
     (e := leaving f.point gone (handleEdge (opening f.point) q made owns (some (acts, x))))
     rfl taken (fun _ => refs) (spent_left h H making.spent free reach ran ends (making.whole h H) places) h.validity
     (no_start H.at_ ran quiet _) H.fn_ making.mem rfl rfl (within.opens (roots := gone) rfl) H.started
-    (fun root mem => ?_) ?_ rfl (((SourcePt.reading_plain rfl).1 f.act).trans H.own.symm) slots found on
+    (fun root mem => ?_) ?_ rfl (((SourcePt.reading_plain rfl).1 f.act).trans H.own.symm) (fun v h _ => slots v h) found on
   · exact nomatch making.quiet _ mem
   · refine along_follows h.laws writes H.ready H.wellFormed H.formed H.follows taken.along (making.onEdge h H)
       (fun act mem => closed_no_effect (shut act mem))

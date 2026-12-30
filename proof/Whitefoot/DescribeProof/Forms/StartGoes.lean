@@ -446,7 +446,7 @@ theorem launch_goes {w : Witness R} {permits : HostPermits} (h : DescribePremise
         (e := leaving f.point gone (launchEdge (opening f.point) q (argumentActs ps) info)) rfl taken
         (fun _ => ends.last refs) (spent_left h H spent free reach ran ends formed places) h.validity gives H.fn_ edge_
         rfl rfl (rootless.within.opens (roots := gone) rfl) H.started (fun root mem => ?_) ?_ rfl
-        (((SourcePt.reading_plain rfl).1 f.act).trans H.own.symm) (fun v _ => ?_) found on
+        (((SourcePt.reading_plain rfl).1 f.act).trans H.own.symm) (fun v _ _ => ?_) found on
       · exact nomatch rootless.plain _ mem
       · refine along_follows h.laws writes H.ready H.wellFormed H.formed H.follows along onEdge
           (fun act mem => closed_no_effect (Opening.closed_rootless rootless act mem))

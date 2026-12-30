@@ -2,10 +2,10 @@ import Whitefoot.ClauseReadStatements
 import Whitefoot.EntryReturnStatements
 import Whitefoot.RowActsStatements
 import Whitefoot.DescribeProof.ClauseReads.Entry
-import Whitefoot.DescribeProof.ClauseReads.PassedTyped
 import Whitefoot.ConcurrencyProof.StepReasons
 import Whitefoot.DescribeProof.CallerRecords
 import Whitefoot.SafetyProof
+import Whitefoot.DescribeProof.ClauseReads.PassedTyped
 
 /-!
 # The parts give the statements about rows and reads (part L8)

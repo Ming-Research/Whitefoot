@@ -127,6 +127,54 @@ theorem headerValues_keeps (laws : StateLaws σ) (derives : State σ → Obligat
         rw [addFact_rootVer, addFact_names]
         exact ⟨lookup_first _ _ _, binder⟩
 
+/-- A name of the state on entering the loop reads the root it did there, but the
+binder's, which reads the binder's root. -/
+theorem headerValues_names (laws : StateLaws σ) (derives : State σ → Obligation → Bool) {h : HeaderInfo}
+    {st : State σ} {nexts : List (State σ)} (wf : st.WellFormed = true) (formed : h.formedIn st nexts = true)
+    {y r : String} (name : st.names.lookup y = some r) : (headerValues σ derives st h).names.lookup y = some r ∨
+      ∃ b, h.counted = some b ∧ b.name = y ∧ (headerValues σ derives st h).names.lookup y = some b.root := by
+  cases hc : h.counted with
+  | some b =>
+    by_cases same : b.name = y
+    · refine .inr ⟨b, rfl, same, ?_⟩
+      rw [← same]
+      exact ((headerValues_keeps laws derives wf formed).2 b hc).1
+    · left
+      have made := headerSummaries_made laws (wellFormed_iff.1 wf) (headerOk_of formed)
+      have quiet := (valuesFor_inv laws made.wf [b.lower, b.upper] (fun _ => none) (some [])).quiet
+      have base := (congrArg (List.lookup y) (quiet.names.trans made.rooted.names)).trans name
+      unfold headerValues
+      dsimp only
+      rw [hc]
+      dsimp only
+      generalize (headerSummaries st h).valuesFor [b.lower, b.upper] (fun _ => none) (some []) = R at quiet base ⊢
+      obtain ⟨s, m⟩ := R
+      have base : s.names.lookup y = some r := base
+      have kept : ((b.name, b.root) :: s.names.filter (·.1 != b.name)).lookup y = some r := by
+        rw [List.lookup_cons, beq_false_of_ne (Ne.symm same)]
+        exact (lookup_filter_ne _ _ (Ne.symm same) s.names).trans base
+      have after : ∀ ty, ((b.name, b.root) :: ((s.addValue b.value .own ty).addNode b.ver (.ver (.value b.value))
+          ty).names.filter (·.1 != b.name)).lookup y = some r := fun ty => by
+        rw [addNode_names, addValue_names]
+        exact kept
+      dsimp only
+      split
+      · split
+        · split
+          · rw [addFact_names, addFact_names]
+            exact after _
+          · rw [addFact_names]
+            exact after _
+        · exact base
+      · exact base
+  | none =>
+    left
+    have made := headerSummaries_made laws (wellFormed_iff.1 wf) (headerOk_of formed)
+    unfold headerValues
+    dsimp only
+    rw [hc]
+    exact (congrArg (List.lookup y) made.rooted.names).trans name
+
 /-- The invariants a header publishes read its values and add facts. -/
 theorem header_quiet (laws : StateLaws σ) (derives : State σ → Obligation → Bool) {h : HeaderInfo} {st : State σ}
     (wf : WF (headerValues σ derives st h)) : Quiet (headerValues σ derives st h) (header σ derives st h) := by
@@ -159,6 +207,18 @@ theorem header_keeps (laws : StateLaws σ) (derives : State σ → Obligation �
     (readMeasures_more laws (header_wf laws derives values).2).quiet
   obtain ⟨kept, binder⟩ := headerValues_keeps laws derives wf formed
   exact ⟨kept.trans (.of_quiet quiet), fun b eq => by rw [quiet.rootVer, quiet.names]; exact binder b eq⟩
+
+/-- A header's state, with the measures its relations read, has the names of the
+state on entering the loop, but the binder's. -/
+theorem header_names (laws : StateLaws σ) (derives : State σ → Obligation → Bool) {h : HeaderInfo} {st : State σ}
+    {nexts : List (State σ)} (wf : st.WellFormed = true) (formed : h.formedIn st nexts = true) {y r : String}
+    (name : st.names.lookup y = some r) : (header σ derives st h).readMeasures.names.lookup y = some r ∨
+      ∃ b, h.counted = some b ∧ b.name = y ∧ (header σ derives st h).readMeasures.names.lookup y = some b.root := by
+  have values := (headerValues_wf laws derives (wellFormed_iff.1 wf) (headerOk_of formed)).2
+  have quiet := (header_quiet laws derives values).trans
+    (readMeasures_more laws (header_wf laws derives values).2).quiet
+  rw [quiet.names]
+  exact headerValues_names laws derives wf formed name
 
 /-- An invariant statement's state, with the measures its relations read, has the
 names and roots there were. -/

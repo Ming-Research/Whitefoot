@@ -105,7 +105,7 @@ private theorem list_slots {R : Reader} {src : SourceProgram} (reads : R.Reads s
         some (e :: rest, 1, false) := by rw [stmt]; exact second
     have named : (R.source src).fn? pt.fn = some fn := fn_
     simp only [sourceRowOf, sourceRowWith, show pt.caller = none from rfl, named, info, listed]
-    refine begins_list ?_
+    refine begins_list ?_ (by intro eq; cases eq)
     rw [scope]
     intro y r found same
     cases same

@@ -245,7 +245,7 @@ theorem update_tail (H : Known w permits src env start received m prior) (ready 
       refine ⟨old :: hs, ?_, _, .cons (operand_kept H.base.laws taken wf formed tail here v holds covers) stands⟩
       rw [eq, List.map_cons, List.zip_cons_cons]
 
-private theorem at_measure (at_ : At R src f.point fn tree rd fuel written) :
+theorem at_measure (at_ : At R src f.point fn tree rd fuel written) :
     rd.measure = measured? (R.params src) (R.source src) := by
   have listed := at_.listed
   unfold rowReads at listed
