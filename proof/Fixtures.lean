@@ -127,6 +127,7 @@ import Fixtures.SiteLaunches
 import Fixtures.LaunchReferences
 import Fixtures.FormedReferences
 import Fixtures.SharedOffsets
+import Fixtures.SoloReadSources
 import Fixtures.OverlapStall
 import Fixtures.WaitingChild
 import Fixtures.RaceByEvents
