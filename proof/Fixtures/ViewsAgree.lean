@@ -24,11 +24,22 @@ instance fixtureTypes : TypeSys T where
   variants _ := none
   resultParts _ := none
   step t s :=
+    -- A group is a run even when its element is itself a window.
+    if t.startsWith "Range<" && t.endsWith ">" then
+      match s with
+      | .measure "len" => some "u64"
+      | .index _ => some (String.ofList (t.toList.drop 6).dropLast)
+      | .range .. => some t
+      | _ => none
+    else
     match s with
     | .field n => n.toNat?.bind fun i => (cells.fields t)[i]?
     | .payload v n => v.toNat?.bind fun k => n.toNat?.bind fun i => (cells.variants t)[k]?.bind (·[i]?)
     | .measure _ => some "u64"
-    | .part _ | .index _ => cells.elem t
+    | .part .free | .part .filled =>
+      if cells.window t then (cells.elem t).map fun e => "Range<" ++ e ++ ">" else none
+    | .part .last | .part .next => if cells.window t then cells.elem t else none
+    | .index _ => cells.elem t
     | .range _ _ | .page _ => some t
     | .below _ _ => none
   invariantReads _ _ _ := []
