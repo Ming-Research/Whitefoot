@@ -2,6 +2,7 @@ import Fixtures.Review2427
 import Fixtures.Review2427Laws
 import Fixtures.Review2427Again
 import Fixtures.Review2427Third
+import Fixtures.Review2427Fourth
 import Fixtures.ReadingLaws
 import Fixtures.ReadingProbe
 import Fixtures.ReadingAdmission
