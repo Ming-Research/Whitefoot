@@ -59,9 +59,9 @@ theorem each_objects {Q : Type} (as : List (List (String × Held))) (m : Machine
   | cons args rest ih => exact (ih (beginNext s o site m i args) (i + 1)).trans (begin_objects m i args)
 
 /-- A checked chain passes each member references to the starter's bindings. -/
-theorem chain_arguments {b : Body Ty} {fn : Nat} {starter : Frame P} {next : P} {ms : Launch.Entries P}
-    {prev : Node Ty} {k : Nat} (check : MemberControl.chain b fn n starter next prev k ms = true) :
-    ∀ e ∈ ms, MemberControl.arguments b starter.act e.2 = true := by
+theorem chain_arguments {store : Store} {b : Body Ty} {fn : Nat} {starter : Frame P} {next : P} {ms : Launch.Entries P}
+    {prev : Node Ty} {k : Nat} (check : MemberControl.chain store b fn n starter next prev k ms = true) :
+    ∀ e ∈ ms, MemberControl.arguments store b starter.act e.2 = true := by
   induction ms generalizing prev k with
   | nil => exact fun _ mem => by cases mem
   | cons first ms ih =>
@@ -286,7 +286,7 @@ theorem launch_passes {pieces : Machine (Point P) → StepSource → Machine (Po
     (start : startTo u) (timed : Timed R.code R.env sizes u (.strand t.id) v) (finish : Reaches R.code R.env v last)
     (running : Launch.Running R.code R.env u t f fs u.store [] (.overlap ms cells next))
     {b : Body Ty} {fn : Nat} {node : Node Ty} (body : R.prog[fn]? = some b)
-    (check : MemberControl.launch b fn R.nodeOf f (u.counts f.origin).started node ms next = true)
+    (check : MemberControl.launch u.store b fn R.nodeOf f (u.counts f.origin).started node ms next = true)
     (ordered : NoneTaken v) (stood : Stood R.nodeOf R.prog u)
     (stands : Stood R.nodeOf R.prog v) :
     StepPath pieces (view u) (view v) := by
@@ -314,7 +314,7 @@ theorem launch_passes {pieces : Machine (Point P) → StepSource → Machine (Po
     have there : Known R.nodeOf R.prog entry := follows_known body edge
     exact there
   have passed : ∀ e ∈ (entry, args) :: ms,
-      (e.2.map Prod.fst).Nodup ∧ ∀ z ∈ e.2, ∃ y, z.2 = .ref (Place.binding f.act y) :=
+      (e.2.map Prod.fst).Nodup ∧ ∀ z ∈ e.2, SeqRun.MemberInput u.store f.act z :=
     fun e mem => MemberControl.bindings (chain_arguments R.nodeOf chain e mem)
   -- the strand at the next boundary
   let counted := u.setCounts f.origin { u.counts f.origin with sites := (u.counts f.origin).sites + 1 }
@@ -456,8 +456,7 @@ theorem launch_passes {pieces : Machine (Point P) → StepSource → Machine (Po
   have homes : ∀ g ∈ made.2, (order last).home g.origin = t.id := fun g mem =>
     home_frame reachV finish lookV (List.mem_append_left _ mem)
   have begun := begins_path start timed finish given live found running.active running.mode frames here known above
-    (u.counts f.origin).sites ((entry, args) :: ms) counted B₁ 0 (k₁ + 1) rfl live rfl rfl homes
-    (fun e mem => ⟨(passed e mem).1, fun z hz => .inl ((passed e mem).2 z hz)⟩)
+    (u.counts f.origin).sites ((entry, args) :: ms) counted B₁ 0 (k₁ + 1) rfl live rfl rfl homes passed
     (by omega) (by rw [count]; omega)
   -- the last turn
   let B₂ := beginEach t.id f.origin (u.counts f.origin).sites B₁ 0 (((entry, args) :: ms).map Prod.snd)

@@ -43,7 +43,7 @@ theorem call_matches {resume below : P} (entry : P) (args : List (String × Held
 must have passed the source chain check before its first edge is used. -/
 theorem starter_matches [PointReading P] {f : Frame P} {rest : List (Frame P)} {k : Nat} {node : Node Ty}
     {ctl seen : Control P} (ownAct : f.readAct = f.act)
-    (ok : MemberControl.read c.body fn n f rest k node ctl = some seen) :
+    {checkedStore : Store} (ok : MemberControl.read checkedStore c.body fn n f rest k node ctl = some seen) :
     controlMatches c fn prog (nodes n) val a evs store act (control f.point none ctl) =
     controlMatches c fn prog n val a evs store act seen := by
   cases ctl with
@@ -71,7 +71,7 @@ Its argument names, callee and edge are checked exactly as at the source
 point, including when the source check rejects one of them. -/
 theorem member_matches [PointReading P] {f : Frame P} {rest hidden : List (Frame P)} {k : Nat} {node : Node Ty}
     {ctl seen : Control P} (member : f.readAct ≠ f.act)
-    (ok : MemberControl.read c.body fn n f rest k node ctl = some seen) :
+    {checkedStore : Store} (ok : MemberControl.read checkedStore c.body fn n f rest k node ctl = some seen) :
     controlMatches c fn prog (nodes n) val a evs store act (control f.point (some (f.act, hidden)) ctl) =
     controlMatches c fn prog n val a evs store act seen := by
   have different : (f.readAct == f.act) = false := beq_eq_false_iff_ne.mpr member
@@ -117,7 +117,7 @@ def checkedRow (c : Ctx Ty) (fn : Nat) (prog : OwnProgram Ty) (n : NodeMap P Ty)
     (f : Frame P) (rest : List (Frame P)) (started : Nat) (res : RowResult P) : Bool :=
   let allowed := match res with
     | .stuck _ => true
-    | .ok _ _ ctl => (MemberControl.read c.body fn n f rest started node ctl).isSome
+    | .ok store _ ctl => (MemberControl.read store c.body fn n f rest started node ctl).isSome
   allowed && stepRealizesAt (some (c, a, node)) val prog (nodes n) fn st f.readAct before
     (stack n (f :: rest)) (result (control f.point (saved n f rest)) res)
 
@@ -127,7 +127,7 @@ theorem checked_control {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {val : Va
     {a : AState Ty} {node : Node Ty} {st store : Store} {before : Nat → Option Store}
     {f : Frame P} {rest : List (Frame P)} {started : Nat} {es : List RowEvent} {ctl : Control P}
     (ok : checkedRow c fn prog n val a node st before f rest started (.ok store es ctl) = true) :
-    ∃ seen, MemberControl.read c.body fn n f rest started node ctl = some seen ∧
+    ∃ seen, MemberControl.read store c.body fn n f rest started node ctl = some seen ∧
       controlMatches c fn prog n val a node.evs store f.readAct seen = true := by
   obtain ⟨allowed, acts⟩ := Bool.and_eq_true_iff.mp ok
   obtain ⟨seen, read⟩ := Option.isSome_iff_exists.mp allowed

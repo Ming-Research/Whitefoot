@@ -194,7 +194,7 @@ theorem seen_own {b : Body Ty} {fn k : Nat} {n : NodeMap P Ty} {f : Frame P} {re
   cases res with
   | stuck => exact (Option.some.inj saw).symm
   | ok store evs ctl =>
-    have read : MemberControl.read b fn n f rest k node ctl = some ctl := by
+    have read : MemberControl.read store b fn n f rest k node ctl = some ctl := by
       cases ctl with
       | overlap ms cells next => exact (quiet _ _ _ _ _ rfl).elim
       | _ => simp [MemberControl.read, own]

@@ -120,7 +120,7 @@ A member can only make a call. Its resume point is checked by the member
 relation itself, while ordinary continuations stay in their own frame. -/
 theorem same_checked {ctl seen : Control P} {b : Body Ty} {fn k : Nat} {node : Node Ty}
     (top : speaks n f rest)
-    (read : MemberControl.read b fn n f rest k node ctl = some seen)
+    {checkedStore : Store} (read : MemberControl.read checkedStore b fn n f rest k node ctl = some seen)
     (single : ∀ ms cells next, ctl ≠ .overlap ms cells next)
     (entry : EntryReadsOwn ctl)
     (continues : f.readAct = f.act → ∀ p ∈ ctl.continuations,

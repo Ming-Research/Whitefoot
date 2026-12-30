@@ -399,6 +399,22 @@ private def callCopies (param : Bool) : Except String Unit := do
         failures := failures ++ ["source copies"]
       if accepted repeated then failures := failures ++ ["accepted duplicate copies"]
       if accepted forged then failures := failures ++ ["accepted holder as target"]
+      -- Vary only the candidate input at a declared holder. These
+      -- store-level checks do not authorize a use through the reference.
+      let sourceRoot := Root.binding f.act arg.1
+      let acceptsCopy := fun (old : Option Held) (candidate : Held) =>
+        MemberControl.arguments (m.store.setRoot sourceRoot old) b f.act [(arg.1, candidate)]
+      let first := x.below [Layout.slots, 0]
+      let second := x.below [Layout.slots, 1]
+      let span := Held.range x.run [first, second] [y]
+      let empty := Held.range x.run [] [y]
+      unless acceptsCopy (some span) span && acceptsCopy (some empty) empty &&
+          !acceptsCopy none span && !acceptsCopy (some span) (.range x.run [second, first] [y]) &&
+          !acceptsCopy (some span) (.range x.run [first, second]) &&
+          !acceptsCopy (some empty) (.range y.run [] [y]) &&
+          !acceptsCopy (some empty) (.range x.keyedBase [] [y]) &&
+          !acceptsCopy (some empty) (.range x.run [] [x]) &&
+          !acceptsCopy (some arg.2) (.ref y) do throw "incorrect copy provenance"
       begun := true
     | .ok after [.access a none] (.goto q) =>
       if c.bodyPoint pt == some (site.first, runReadPoint) && pt.fn == site.fn then

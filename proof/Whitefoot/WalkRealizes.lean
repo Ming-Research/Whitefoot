@@ -308,7 +308,7 @@ theorem stepRealizes_of_frame {fn j : Nat} {st : Store} {before : Nat → Option
   unfold frameRealizes frameRealizesAt at h
   obtain ⟨at_, found, h⟩ := (Option.any_eq_true _ _).mp h
   obtain ⟨seen, saw, acts⟩ := (Option.any_eq_true _ _).mp h
-  have read : MemberControl.read at_.1.body fn nodeOf f rest started at_.2.2 ctl = some ctl := by
+  have read : MemberControl.read store at_.1.body fn nodeOf f rest started at_.2.2 ctl = some ctl := by
     cases ctl with
     | overlap ms cells next => exact absurd rfl (plain ms cells next)
     | _ => simp [MemberControl.read, own]
