@@ -1290,6 +1290,8 @@ fn compile_executable(
 ) -> Result<(), String> {
     whitefoot::require_executable_runner(llvm)?;
     let probe = whitefoot::runtime_stack_probe_arguments()?;
+    let target = std::path::absolute(output)
+        .map_err(|error| format!("cannot resolve output {}: {error}", output.display()))?;
     // The ordinary prelude implementation library links its private engine.
     // Each build stages in its own directory, so two builds of one process
     // never share or remove each other's inputs.
@@ -1315,23 +1317,24 @@ fn compile_executable(
         }
         if let Some(cache) = cache {
             return link_cached_objects(
-                cache, &directory, &staged, &compiled, llvm, output, fragments, sanitizer, probe,
+                cache, &directory, &staged, &compiled, llvm, &target, fragments, sanitizer, probe,
                 report,
             );
         }
         let linking = std::time::Instant::now();
         let mut command = resolved_toolchain()?.link_command();
-        unit_arguments(&mut command, &directory, sanitizer, probe);
+        command.current_dir(&directory);
+        unit_arguments(&mut command, sanitizer, probe);
         for relative_path in &compiled {
             command
                 .arg("-x")
                 .arg(unit_language(relative_path))
-                .arg(directory.join(relative_path));
+                .arg(relative_path);
         }
         if full_lto {
             command.args(LTO_LINKER).arg("-flto=full");
         }
-        let linked = link(&mut command, llvm, output);
+        let linked = link(&mut command, llvm, &target);
         report.link = linking.elapsed();
         linked
     })();
@@ -1345,7 +1348,6 @@ fn compile_executable(
 /// (design decision `runtime-c-units-carry-the-generated-probe-method`).
 fn unit_arguments(
     command: &mut Command,
-    directory: &Path,
     sanitizer: Option<Sanitizer>,
     probe: &[&str],
 ) {
@@ -1358,9 +1360,9 @@ fn unit_arguments(
         .arg("-std=c11")
         .args(TARGET_COMPILE_ARGUMENTS)
         .arg("-I")
-        .arg(directory)
+        .arg(".")
         .arg("-I")
-        .arg(directory.join("completion"))
+        .arg("completion")
         .args(sanitizer_arguments(sanitizer))
         .args(probe);
 }
@@ -1445,13 +1447,13 @@ fn link_cached_objects(
                         .args(sanitizing)
                         .arg("-Wno-override-module");
                 } else {
-                    unit_arguments(command, directory, sanitizer, probe);
+                    unit_arguments(command, sanitizer, probe);
                 }
                 command
                     .args(thin)
                     .arg("-x")
                     .arg(unit_language(relative_path))
-                    .arg(directory.join(relative_path));
+                    .arg(relative_path);
                 Ok(())
             },
         )?;
@@ -1498,7 +1500,6 @@ fn link_cached_objects(
                     .map_err(|error| format!("cannot write {}: {error}", part.display()))?;
                 report.fragment_text_bytes += text.len();
                 command
-                    .current_dir(directory)
                     .args(TARGET_COMPILE_ARGUMENTS)
                     .args(sanitizing)
                     .args(thin)
@@ -1516,15 +1517,18 @@ fn link_cached_objects(
     let linking = std::time::Instant::now();
     let mut command = resolved_toolchain()?.link_command();
     command
+        .current_dir(directory)
         .args(TARGET_COMPILE_ARGUMENTS)
         .args(sanitizing)
         .args(HOST_OPTIMIZATION_ARGUMENTS)
-        .args(&objects)
+        .args(objects.iter().map(|object| object.file_name().expect("staged object name")))
         .args(TARGET_LINK_LIBRARIES);
     if fragments.is_some() {
         let optimized = cache
             .area("thinlto")
             .map_err(|error| format!("cannot open the ThinLTO cache: {error}"))?;
+        let optimized = std::path::absolute(&optimized)
+            .map_err(|error| format!("cannot resolve ThinLTO cache {}: {error}", optimized.display()))?;
         let mut cache_argument = std::ffi::OsString::from(THIN_LINK_CACHE);
         cache_argument.push(&optimized);
         command
@@ -1668,10 +1672,11 @@ fn cached_object(
     let mut command = resolved_toolchain()?.command();
     configure(&mut command)?;
     command
+        .current_dir(object.parent().expect("staged object directory"))
         .args(HOST_OPTIMIZATION_ARGUMENTS)
         .arg("-c")
         .arg("-o")
-        .arg(object)
+        .arg(object.file_name().expect("staged object name"))
         .stdin(Stdio::null());
     #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
     let mut child = command.spawn().map_err(|error| {

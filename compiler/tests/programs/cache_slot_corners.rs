@@ -194,6 +194,60 @@ fn graph_check_without_entry_retains_module_verdicts() {
     std::fs::remove_dir_all(&root).expect("remove graph check directory");
 }
 
+#[cfg(target_os = "linux")]
+fn relocated_cold_builds_match(options: &[&str]) {
+    let root = scratch(options.last().copied().unwrap_or("plain").trim_start_matches('-'));
+    let build = |checkout: &str, relative_output: bool| {
+        let source_root = root.join(checkout);
+        std::fs::create_dir(&source_root).expect("create source root");
+        let source = source_root.join("deadlock_loop_join.wf");
+        std::fs::write(&source, include_bytes!("../../../tests/programs/deadlock_loop_join.wf"))
+            .expect("write waiting program");
+        let output_name = Path::new("waiting program");
+        let output = source_root.join(output_name);
+        let mut command = Command::new(crate::compiler_under_test());
+        command.current_dir(&source_root).args(options).arg(&source).arg("-o");
+        command.arg(if relative_output { output_name } else { &output });
+        let built = output_within(&mut command, Duration::from_secs(60)).expect("build program");
+        assert!(built.status.success(), "{built:?}");
+        std::fs::read(output).expect("read built program")
+    };
+    let first = build("one", true);
+    let second = build("another checkout", false);
+    let first_difference = first.iter().zip(&second).position(|(a, b)| a != b);
+    assert!(
+        first == second,
+        "images differ at {first_difference:?}, lengths {} and {}",
+        first.len(),
+        second.len()
+    );
+    std::fs::remove_dir_all(root).expect("remove reproduced programs");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn plain_native_build_is_byte_identical_across_roots() {
+    relocated_cold_builds_match(&[]);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn cached_native_build_is_byte_identical_across_roots() {
+    relocated_cold_builds_match(&["--cache", "cache"]);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn full_lto_build_is_byte_identical_across_roots() {
+    relocated_cold_builds_match(&["--full-lto"]);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn function_fragment_build_is_byte_identical_across_roots() {
+    relocated_cold_builds_match(&["--cache", "cache", "--fragments", "function"]);
+}
+
 /// The `"fragments":N` of a build report.
 fn fragment_count(report: &str) -> usize {
     let tail = report
