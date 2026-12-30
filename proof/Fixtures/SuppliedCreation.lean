@@ -237,7 +237,10 @@ private def linkedTrial : Bool :=
     | _, _ => false
   | _, _ => false
 
+#guard fitsTy cells content initial && !fitsTy cells cell initial
 #guard linkedTrial
+
+#print axioms Kernel.SuppliedCreation.Classified.contents
 
 /-- The initial cell contains no handle. In contrast, an object
 argument that is itself a handle must occur at its declared type. -/

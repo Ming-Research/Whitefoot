@@ -352,6 +352,32 @@ def Classified (c : LinkedCode P) (tc : TypeCells Ty) (points : NodeMap (CallPoi
     execRow reach (Code.rowAt c p act) store [] = .ok out events (.create kind walk value dest next) →
     (Entry c tc p ∧ Mapped points p) ∨ ObjectEntry c tc points p
 
+/-- Recover the inputs to the handle count from the same private row.
+The cell starts with Open. A shared or frozen value comes from the
+pre-row store and retains the types of all its handles. -/
+theorem Classified.contents {store : Store} {events : List RowEvent} {kind : ObjKind}
+    {walk : Owned → List ObjId} {value : Owned} {dest : Place} {next : CallPoint P}
+    {H : List (ObjId × ObjKind × Ty)}
+    (classified : Classified c tc points) (absent : points.node f.point = none)
+    (ran : execRow st.reach (Code.rowAt c f.point f.act) m.store [] =
+      .ok store events (.create kind walk value dest next))
+    (word : Entry c tc f.point → fitsTy tc content initial = true)
+    (input : ObjectEntry c tc points f.point →
+      ∀ (i : Nat) (sel : Specialization) (param : BoundaryParam Ty), f.point = .enter i →
+        (c.definitions[i]?.bind (·.selected)) = some sel → sel.fn.boundary.params = [param] →
+        let q := (Place.binding f.act param.name).redirectBy st.reach.redirect
+        holdsFitExcept tc m.store param.type q [] = true ∧
+        ∀ o u, HandleTypes.HeldAt tc m.store q param.type o u → (o, u) ∈ H) :
+    ∃ ty, points.creationType prog f.point kind = some ty ∧ walk = releaseWalk tc ty ∧
+      fitsTy tc ty value = true ∧ HandleTypes.GoodHeld tc H ty (.owned value) := by
+  rcases classified _ _ _ _ _ _ _ _ _ _ _ absent ran with ⟨link, mapped⟩ | object
+  · obtain ⟨_, _, rfl, eq, rfl, _⟩ := row (m := m) (st := st) (f := f) link ran
+    exact ⟨content, mapped.lookup, eq, word link, initial_handed⟩
+  obtain ⟨ty, mapped, eq, fit⟩ := object.fits (prog := prog) (m := m) (st := st) (f := f)
+    (fun i sel p pt selected params => (input object i sel p pt selected params).1) ran
+  exact ⟨ty, mapped, eq, fit, object.handed (m := m) (st := st) (f := f)
+    (fun i sel p pt selected params => (input object i sel p pt selected params).2) ran mapped⟩
+
 /-- Source nodes keep their event-based walk. The private case follows
 from the actual linked row, even when there is no successor machine. -/
 theorem walks (classified : Classified c tc points)
