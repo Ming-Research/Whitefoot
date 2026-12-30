@@ -97,38 +97,19 @@ theorem held_place_type {s : Store} {h : Held} {ty : σ.Ty} (there : ReferentThe
     rw [he]
     exact List.mem_cons_self
 
-/-- A parameter can change versions without changing the entry snapshot.
-Its present binding locates the cell in the entry store. -/
-theorem parameter_snapshot {S : State σ} {v : SValuation} {a : ArrivalAt σ}
-    (cover : CoversUnder σ S a v) {A : Place → σ.Ty → Prop} (al : Alive σ S v a A)
-    {root current : String} {d : FormalReads} (formal : S.formal? root = some d)
-    (bound : S.rootVer d.parameter = some current) {h : Held}
-    (entry : contentIn (evalAll σ v S) (entryVerName d.parameter) = some h) :
-    a.capture d = some h := by
-  have mem := mem_of_lookup _ bound
-  obtain ⟨q, place, _⟩ := cover.2.2.2.1 (d.parameter, current) mem
-  dsimp only at place
-  have has : S.has (entryVerName d.parameter) = true := by
-    obtain ⟨n, hn, eq⟩ := node_of_content entry
-    rw [← eq]
-    exact has_of_mem hn
-  unfold ArrivalAt.capture
-  rw [place]
-  exact ((ordinary_held cover mem (al.own root d formal).1 place).2 has).trans entry
-
 private theorem single_snapshot {S : State σ} {v : SValuation} {a : ArrivalAt σ}
-    (cover : CoversUnder σ S a v) {A : Place → σ.Ty → Prop} (al : Alive σ S v a A)
-    {root current ver : String} {d : FormalReads} (formal : S.formal? root = some d)
-    (mode : d.mode = none) (bound : S.rootVer d.parameter = some current)
+    (cover : CoversUnder σ S a v) (rooted : S.formalsRooted = true)
+    {root ver : String} {d : FormalReads} (formal : S.formal? root = some d)
+    (mode : d.mode = none)
     {p : Place} {parent : Held} (hp : v.place root = some p) (hr : S.rootVer root = some ver)
     (hb : parentIn (evalAll σ v S) (S.projectionOf root) p = some parent) :
     parent = Held.ref p ∧ ∃ ks, a.capture d = some (.ref p ks) := by
   rw [projection_of_formal formal, mode] at hb
   refine ⟨(Option.some.inj (show some (Held.ref p) = some parent from hb)).symm, ?_⟩
-  obtain ⟨q, h, ty, place, _, entry, typed⟩ := formal_captured cover (mem_of_lookup _ hr) formal
+  obtain ⟨q, h, ty, place, content, _, typed⟩ := formal_captured cover (mem_of_lookup _ hr) formal
   rw [cover.2.1, place] at hp
   obtain rfl := Option.some.inj hp
-  have cap := parameter_snapshot cover al formal bound entry
+  have cap : a.capture d = some h := (capture_held cover rooted (mem_of_lookup _ hr) formal).symm.trans content
   rw [mode] at typed
   cases h with
   | owned _ => cases typed
@@ -141,17 +122,16 @@ private theorem single_snapshot {S : State σ} {v : SValuation} {a : ArrivalAt �
 in the present store, even when the two lists of selector keys differ. -/
 theorem whole_copy_paths {S : State σ} {v : SValuation} {a : ArrivalAt σ}
     (laws : StateLaws σ) (cover : CoversUnder σ S a v)
-    {A : Place → σ.Ty → Prop} (al : Alive σ S v a A)
+    (rooted : S.formalsRooted = true)
     {t : RefTarget} {h : Held} {ty : σ.Ty} (target : targetAt σ S v a.store t h ty = true)
     {d : FormalReads} (formal : S.formal? t.root = some d) (mode : d.mode = none)
-    {current : String} (bound : S.rootVer d.parameter = some current)
     (ordinary : t.entriesLength = false) (empty : t.path = []) (plain : t.capture = .plain)
     (there : ReferentThere σ a.store ty h) :
     (∀ x ∈ h.typedPlaces ty, ∃ y ∈ rootPlaces S a t.root, LedFrom σ a.store y.1 y.2 x.1 x.2) ∧
     ∀ c base, a.capture d = some c → (S.rootVer t.root).bind S.tyOf = some base →
       ReferentThere σ a.store base c := by
   obtain ⟨p, ver, base, parent, hp, hr, _, ht, hb, way⟩ := targetAt_open target ordinary
-  obtain ⟨rfl, keys, cap⟩ := single_snapshot cover al formal mode bound hp hr hb
+  obtain ⟨rfl, keys, cap⟩ := single_snapshot cover rooted formal mode hp hr hb
   cases h with
   | owned _ => cases way
   | range b es ks =>
@@ -189,11 +169,11 @@ theorem projected_copy_paths {S : State σ} {v : SValuation} {a : ArrivalAt σ}
     {A : Place → σ.Ty → Prop} (al : Alive σ S v a A)
     {t : RefTarget} {h : Held} {ty : σ.Ty} (settled : Settled σ S v a.store A t h ty)
     {d : FormalReads} (formal : S.formal? t.root = some d) (mode : d.mode = none)
-    {current : String} (bound : S.rootVer d.parameter = some current)
+    (rooted : S.formalsRooted = true)
     (writes : d.writes ≠ []) (ne : t.path ≠ []) :
     ∀ x ∈ h.typedPlaces ty, ∃ y ∈ rootPlaces S a t.root, LedFrom σ a.store y.1 y.2 x.1 x.2 := by
   obtain ⟨p, ver, base, parent, hp, hr, _, ht, hb, way⟩ := targetAt_open settled.at_ settled.fixed.noLength
-  obtain ⟨rfl, keys, cap⟩ := single_snapshot cover al formal mode bound hp hr hb
+  obtain ⟨rfl, keys, cap⟩ := single_snapshot cover rooted formal mode hp hr hb
   have stand := stand_of cover hp hr ht hb
   intro x hx
   have reached : Reached σ a.store A x.1 x.2 := by
