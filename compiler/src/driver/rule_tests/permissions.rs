@@ -558,12 +558,12 @@ fn member_result_guards_and_row_operands() {
 
 /// [PAR-1..3] Compare the same pair with and without an empty certificate.
 /// The ledger and the source verdict come from one check per program.
-fn quotient_writes(body: &str, apart: bool, granted: bool) {
+fn quotient_writes(factor: u64, body: &str, apart: bool, granted: bool) {
     let head = if apart { "\n    i in 0_u64..8_u64,\n    apart(p, q) {\n    }\n  " } else { "i in 0_u64..8_u64" };
     let source = format!("fn probe(a: &Array<u64, 24>, n: u64, d: u64) -> result: unit writes(a) contract {{
   requires 1_u64 <= d;
   requires d <= 16_u64;
-  requires n < 4_u64 * d;
+  requires n < {factor}_u64 * d;
 }} {{
   for ({head}) {{
     let k = n / d;
@@ -590,14 +590,14 @@ fn quotient_writes(body: &str, apart: bool, granted: bool) {
 fn quotient_branch_controls_identical_writes() {
     for limit in [2, 3] {
         for apart in [true, false] {
-            quotient_writes(&format!("if k > {limit}_u64 {{\n      set a^[0_u64] = i;\n    }}"), apart, limit == 3);
+            quotient_writes(4, &format!("if k > {limit}_u64 {{\n      set a^[0_u64] = i;\n    }}"), apart, limit == 3);
         }
     }
 }
 
 #[test]
 fn a_varying_offset_selects_no_constant_quotient_bound() {
-    quotient_writes("let seen = a^[k];\n    let w = i + 16_u64;\n    set a^[w] = i;", false, false);
+    quotient_writes(4, "let seen = a^[k];\n    let w = i + 16_u64;\n    set a^[w] = i;", false, false);
 }
 
 /// [PAR-1, PAR-2] Either access is possible alone in all four programs.
@@ -637,4 +637,24 @@ fn both_access_conditions_decide_ordinary_overlap() {
         let record = record.unwrap();
         assert_eq!(overlaps(&record, "if k <", "if k >="), granted, "{}", report(&record));
     }
+}
+
+/// [PAR-2, DER-1, OP-17] Only the else edge excludes both 0 and 1.
+/// With the weaker bound, n = 4 and d = 1 take it in every iteration.
+#[test]
+fn excluded_match_labels_select_nested_quotient_bounds() {
+    let body = "let h = k / 2_u64;
+    match h {
+      0_u64 => {
+        let x = 0_u64;
+      }
+      1_u64 => {
+        let y = 1_u64;
+      }
+      else => {
+        set a^[0_u64] = i;
+      }
+    }";
+    quotient_writes(5, body, false, false);
+    quotient_writes(4, body, false, true);
 }

@@ -1685,3 +1685,15 @@ fn join_selectors_follow_the_round_and_the_retained_inputs() {
     assert_eq!(compared_bounds(&k, &literals[0]), vec![Num::ONE, Num::ZERO]);
     assert!(compared_bounds(&k, &literals[1]).is_empty());
 }
+
+/// [DER-1] Both polarities compare 7 - 2*k with each label. Only 1 and
+/// 5 have integer solutions, k = 3 and k = 1 respectively.
+#[test]
+fn set_comparisons_select_adjacent_integral_bounds() {
+    let k = Lin::atom(0);
+    let expression = k.scaled(&Num::from(-2)).plus_constant(&Num::from(7));
+    let excluded = Literal::excluded(expression, [Num::ONE, Num::from(2), Num::from(5)]);
+    for literal in [excluded.clone(), excluded.complement()] {
+        assert_eq!(compared_bounds(&k, &literal), vec![Num::from(3), Num::from(2), Num::ONE, Num::ZERO]);
+    }
+}
