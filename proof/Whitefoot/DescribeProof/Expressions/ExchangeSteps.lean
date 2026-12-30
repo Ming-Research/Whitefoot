@@ -50,6 +50,54 @@ def AtomWords (Q : Type) (r : StrandReach) (prm : RowParams) (src : Source)
     ∀ s u es h, Walks (Q := Q) r s (withAtom prm src act rd.names fuel (.node "atom" ak))
       (.gives u es h) → (∃ z, h = .owned (.int 64 false z)) → ExchangeWords act s u as
 
+private theorem run_ran {sub : Option Subscript} {base : Held} {lo hi : Int} {k : Held → Row Q}
+    (ok : execRow r (withRun sub base (.owned (.int 64 false lo)) (.owned (.int 64 false hi)) k)
+      s acc = .ok t evs c) : ∃ run more, execRow r (k run) s more = .ok t evs c := by
+  unfold withRun at ok
+  dsimp only at ok
+  split at ok
+  · cases ok
+  · cases base with
+    | owned _ => cases ok
+    | range b es ks =>
+      dsimp only at ok
+      split at ok
+      · cases ok
+      · exact ⟨_, _, ok⟩
+    | ref q ks =>
+      cases sub with
+      | none => cases ok
+      | some sub =>
+        dsimp only at ok
+        split at ok
+        · obtain ⟨_, _, first⟩ := read_ran ok
+          split at first
+          · obtain ⟨_, _, second⟩ := read_ran first
+            split at second
+            · exact ⟨_, _, second⟩
+            · cases second
+          · cases first
+        · exact ⟨_, _, ok⟩
+
+/-- Keep the lower endpoint across the upper endpoint's moves.
+Reading a ring's head and capacity adds events after both walks. -/
+theorem endpoints {fuel : Nat} (atoms : AtomWords Q r prm src act rd fuel)
+    {lower upper : List Tree} {ls us : List (Act σ)} {left right i j : String} {fl fu : Nat}
+    (one : atomActs rd left fl (.node "atom" lower) = some (ls, i))
+    (two : atomActs rd right fu (.node "atom" upper) = some (us, j))
+    {sub : Option Subscript} {base : Held} {k : Held → Row Q}
+    (ok : execRow r (withAtom prm src act rd.names fuel (.node "atom" lower) fun lo =>
+      withAtom prm src act rd.names fuel (.node "atom" upper) fun hi =>
+        withRun sub base lo hi k) s acc = .ok t evs c) :
+    ∃ u run more, ExchangeWords act s u (ls ++ us) ∧ execRow r (k run) u more = .ok t evs c := by
+  obtain ⟨mid, first, lo, low, next⟩ := atom_ran (rd := rd) ok
+  obtain ⟨u, second, hi, high, last⟩ := atom_ran (rd := rd) next
+  obtain ⟨l, h, rfl, rfl⟩ := exchange_endpoint_words last
+  obtain ⟨run, more, ran⟩ := run_ran last
+  have lowerWords := atoms _ _ _ _ _ one _ _ _ _ low ⟨l, rfl⟩
+  have upperWords := atoms _ _ _ _ _ two _ _ _ _ high ⟨h, rfl⟩
+  exact ⟨u, run, more, lowerWords.append upperWords, ran⟩
+
 theorem steps (keys : rd.key = prm.key src) {n : Nat}
     (atoms : ∀ m < n, AtomWords Q r prm src act rd m) :
     ∀ fuel ≤ n, ∀ depth name j rest as path, stepsActs rd name depth j rest = some (as, path) →
