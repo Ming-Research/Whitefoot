@@ -49,13 +49,12 @@ private theorem ordinary_root {S : State σ} {v : SValuation} {r : String} {base
 
 /-- A changed version would mean this binding was taken, but it still
 has a value. No assumption that the offsets were quiet is needed. -/
-theorem ordinary_after_operand {act : ActId} {S T : State σ} {s t : Store} {v w : SValuation}
+theorem root_after_operand {act : ActId} {S T : State σ} {s t : Store} {v w : SValuation}
     (after : AfterTaken act S T s t v w) {r : String} {p : Place} {path : SPath}
-    (own : S.formal? r = none)
     (named : placeUnder σ S v r path = some p) (there : (t.root? p.root).isSome = true) :
     placeUnder σ T w r path = some p := by
   have same : T.rootVer r = S.rootVer r := by
-    rcases after.roots r with eq | ⟨gone, _, at_⟩
+    rcases after.roots r with eq | ⟨gone, own, at_⟩
     · exact eq
     · rw [ordinary_root own at_ named, gone] at there
       cases there
@@ -139,18 +138,13 @@ theorem exchange_in_use (laws : StateLaws σ) {st : State σ} (wf : st.WellForme
       exact tyOf_of_mem (wf_parts wf).1 mem
     exact placesKnown_before laws wf formed type known
 
-/-- The write may be separated from the walk by the other operand, the
-two reads and a write. Its formation still checks every original target.
-In particular the located operand cannot be the readonly number of entries. -/
-theorem exchange_storage (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true)
-    {a : ArrivalAt σ} {v : SValuation} {q : PlaceAt} {p : KeyedPlace} (reads : q.Reads st a v p)
-    {x ver : String} {act : Act σ} (writes : q.writing x ver = some act)
+private theorem exchange_writable (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true)
+    {q : PlaceAt} {x ver ref : String} {act : Act σ} (writes : q.writing x ver = some act)
     {before : List (Act σ)} (formed : st.actsFormed before = true)
-    (write : act.formedIn (st.applyAll before) = true) : q.Is st a v p.place := by
-  rcases reads with is | ⟨_, _, _, _, _, ref, through, t, _, number, found⟩
-  · exact is
-  obtain ⟨_, _, _, ty, _⟩ := found.number.physical
-  obtain ⟨_, type, _⟩ := Option.bind_eq_some_iff.1 ty
+    (write : act.formedIn (st.applyAll before) = true) (through : q.through = some ref)
+    {ty : σ.Ty} (type : st.tyOf (st.canon ref) = some ty) {v : SValuation} {t : RefTarget}
+    (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t]) :
+    t.writable = true := by
   have has_ := has_of_tyOf type
   have kept := RootTypes.keeps_acts laws (wellFormed_iff.1 well) formed
   have names := kept.names.canon (RootTypes.known_of_ty type)
@@ -168,9 +162,23 @@ theorem exchange_storage (laws : StateLaws σ) {st : State σ} (well : st.WellFo
   simp only [Act.formedIn, Bool.and_eq_true, List.all_eq_true] at write
   have mem : t ∈ (st.applyAll before).targetsOf (st.applyAll before).nodes.length ref := by
     rw [same]
-    exact (List.mem_filter.1 (found.one.symm ▸ List.mem_singleton.2 rfl :
+    exact (List.mem_filter.1 (one.symm ▸ List.mem_singleton.2 rfl :
       t ∈ (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)))).1
-  have writable := (write.1.1.1.2 t mem).2.2
+  exact (write.1.1.1.2 t mem).2.2
+
+/-- The write may be separated from the walk by the other operand, the
+two reads and a write. Its formation still checks every original target.
+In particular the located operand cannot be the readonly number of entries. -/
+theorem exchange_storage (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true)
+    {a : ArrivalAt σ} {v : SValuation} {q : PlaceAt} {p : KeyedPlace} (reads : q.Reads st a v p)
+    {x ver : String} {act : Act σ} (writes : q.writing x ver = some act)
+    {before : List (Act σ)} (formed : st.actsFormed before = true)
+    (write : act.formedIn (st.applyAll before) = true) : q.Is st a v p.place := by
+  rcases reads with is | ⟨_, _, _, _, _, ref, through, t, _, number, found⟩
+  · exact is
+  obtain ⟨_, _, _, ty, _⟩ := found.number.physical
+  obtain ⟨_, type, _⟩ := Option.bind_eq_some_iff.1 ty
+  have writable := exchange_writable laws well writes formed write through type found.one
   rw [number] at writable
   cases writable
 
@@ -221,41 +229,113 @@ theorem exchange_quiet (laws : StateLaws σ) {st : State σ} {bs : List (Act σ)
   obtain ⟨prefix_, write⟩ := formed_append all
   exact is_later later (exchange_storage laws edge.1 (says there use) wc prefix_ (Bool.and_eq_true_iff.mp write).1)
 
-/-- The first operand when it is reached directly from a binding. -/
-theorem exchange_direct {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
+/-- Evidence at the two ends of the second walk. A temporary at
+the first cut already has its source and inputs from TemporaryResolves.
+At the last cut only the current validity, occupancy and typed paths
+are needed, since the target and its inputs can be transported. -/
+structure ExchangeCuts (l : PlaceAt) (S : State σ) (a : ArrivalAt σ) (prior : SValuation → Prop)
+    (T : State σ) (b : ArrivalAt σ) (out : SValuation → Prop) : Prop where
+  source : ∀ v, prior v → CoversUnder σ S a v → ∀ ref, l.through = some ref →
+    S.holdersOf ref ≠ [] → heldReferenceValid S a v ref = true → ∀ g tr ty,
+    contentIn (evalAll σ v S) (S.canon ref) = some g → S.tyOf (S.canon ref) = some tr →
+    σ.referent tr = some ty → SelectedSource σ S v a.store ref g ty ∧ TargetKept σ S v ref
+  valid : ∀ w, out w → CoversUnder σ T b w → ∀ ref, l.through = some ref → referenceValid T b w ref = true
+  paths : ∀ w, out w → CoversUnder σ T b w → ∀ ref, l.through = some ref → T.holdersOf ref = [] →
+    ∀ g tr ty, contentIn (evalAll σ w T) (T.canon ref) = some g → T.tyOf (T.canon ref) = some tr →
+    σ.referent tr = some ty → ∀ t,
+    (T.targetsOf T.nodes.length ref).filter (RefTarget.selected w (evalAll σ w T)) = [t] →
+    targetAt σ T w b.store t g ty = true → ∀ x ∈ g.typedPlaces ty, (ownedAt b.store x.1).isSome = true ∧
+      ∃ u ∈ rootSpots σ T w b t.root, LedFrom σ b.store u.1 u.2 x.1 x.2
+
+/-- The first selection survives even a whole-binding take in the
+second operand. A root used by the read may coexist with the reference
+used by the write. -/
+theorem exchange_across {act : ActId} {S T : State σ} {a b : ArrivalAt σ} {v w : SValuation}
+    {prior out : SValuation → Prop} {l : PlaceAt} {p : Place}
+    (cuts : ExchangeCuts l S a prior T b out) (hv : prior v) (before : CoversUnder σ S a v)
+    (hw : out w) (cover : CoversUnder σ T b w) (after : AfterTaken act S T a.store b.store v w)
+    (found : l.Is S a v p) (there : (b.store.root? p.root).isSome = true)
+    (writable : ∀ ref, l.through = some ref → ∀ tr, S.tyOf (S.canon ref) = some tr → ∀ t,
+      (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) = [t] →
+      t.writable = true) : l.Is T b w p := by
+  refine ⟨fun root hr => ⟨root_after_operand after (found.1 root hr).1 there, (found.1 root hr).2⟩, ?_⟩
+  intro ref through
+  obtain ⟨⟨t, one, place⟩, valid, temp⟩ := found.2 ref through
+  obtain ⟨g, ty, content, type⟩ := through_held place
+  obtain ⟨tr, typed, refers⟩ := Option.bind_eq_some_iff.1 type
+  have src : SelectedSource σ S v a.store ref g ty ∧ TargetKept σ S v ref := by
+    by_cases empty : S.holdersOf ref = []
+    · obtain ⟨u, only, at_, kept, _⟩ := temp empty g tr ty content typed refers
+      refine ⟨⟨u, only, at_⟩, fun other chosen => ?_⟩
+      rw [only] at chosen
+      cases chosen
+      exact kept
+    · refine cuts.source v hv before ref through empty ?_ g tr ty content typed refers
+      rcases Bool.or_eq_true_iff.1 valid with held | tmp
+      · exact held
+      · exact absurd (temporary_unheld (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 tmp).1).1) empty
+  have ordinary : ∀ u, (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) = [u] →
+      u.capture ≠ .plain → u.entriesLength = false := by
+    intro u only _
+    simpa only [Bool.not_eq_true'] using (Bool.and_eq_true_iff.1 (writable ref through tr typed u only)).1
+  obtain ⟨⟨u, only, at_⟩, kept⟩ := src
+  have eq : u = t := List.singleton_inj.mp (only.symm.trans one)
+  subst u
+  refine ⟨exchange_reference_after after one place content type at_ (ordinary t one) there,
+    cuts.valid w hw cover ref through, ?_⟩
+  intro empty h r el value ht he
+  have known := known_of_content content
+  have has_ := has_of_tyOf typed
+  rw [after.carried.names ref known, after.carried.content has_, content] at value
+  rw [after.carried.names ref known, after.carried.type has_, typed] at ht
+  obtain rfl : h = g := Option.some.inj value.symm
+  obtain rfl : r = tr := Option.some.inj ht.symm
+  obtain rfl : el = ty := Option.some.inj (he.symm.trans refers)
+  obtain ⟨e, shape, over⟩ := selected_below (selected_through content type place)
+  have mem : e ∈ heldPlaces g := by
+    rcases shape with ⟨_, rfl⟩ | ⟨_, _, _, rfl, inside⟩
+    · exact List.mem_singleton_self _
+    · exact inside
+  obtain ⟨tg, selected, target⟩ := after.source_after known has_ (held := g) (ty := ty) ⟨t, one, at_⟩ ordinary mem
+    (by rw [← covers_root over]; exact there)
+  refine ⟨tg, selected, target, after.kept_after known has_ kept tg selected, ?_⟩
+  exact cuts.paths w hw cover ref through empty g tr ty
+    (by rw [after.carried.names ref known, after.carried.content has_]; exact content)
+    (by rw [after.carried.names ref known, after.carried.type has_]; exact typed) refers tg selected target
+
+/-- Connect both cuts to the very acts that found the second operand. -/
+theorem exchange_first {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
     {received : start.Formed} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt} {fn : SourceFn}
     {rd : ActReads (R.setting src)} {pos : SPos} {written : Tree → Tree}
     {K : Walking (R.setting src) SourcePt f.readAct False}
     (given : OperandPremises env start received m prior s f K fn rd pos written)
-    {depth : Nat} {first second : Tree} {left right : String} {l r : PlaceAt}
-    {as bs rest : List (Act (R.setting src))} {i : Act (R.setting src)}
-    (firstActs : placeActs rd left depth first = some (as, l))
+    {depth : Nat} {second : Tree} {left right ver : String} {l r : PlaceAt}
+    {as bs rest : List (Act (R.setting src))} {i j wc : Act (R.setting src)}
     (secondActs : placeActs rd right depth second = some (bs, r))
-    (read : l.reading left = some i) (direct : l.through = none)
+    (read : l.reading left = some i) (write : l.writing right ver = some wc)
     {st : State (R.setting src)} {a b c : ArrivalAt (R.setting src)} {held mid out : SValuation → Prop}
     {acc es es' : List RowEvent} {p q : Place} {ks ks' : List Place} {next : Row SourcePt}
-    (loc : Located R src m prior s f strand l r as bs (i :: rest) st a b c held mid out acc es es' p q ks ks' next)
+    (loc : Located R src m prior s f strand l r as bs (i :: j :: wc :: rest) st a b c held mid out acc es es' p q ks ks' next)
+    (cuts : ExchangeCuts l (st.applyAll as) b mid ((st.applyAll as).applyAll bs) c out)
     (placed : NamesPlaced rd.names f.readAct ((st.applyAll as).applyAll bs) c out)
     (exists_ : c.store.placeExists p = true) {x : Owned} (got : c.store.get? p = some (.owned x))
     {v : SValuation} (hv : out v) (cover : CoversUnder (R.setting src) ((st.applyAll as).applyAll bs) c v) :
     l.Is ((st.applyAll as).applyAll bs) c v p := by
   obtain ⟨_, _, h⟩ := given.premises
-  obtain ⟨_, _, listed⟩ := given.reads
   obtain ⟨wf, formed, last, _, _, u, hu, before, _, after⟩ :=
     operands_after given loc.edge.on loc.second ((operands_empty rd depth).place _ _ _ secondActs) placed hv cover
   have fi := (Bool.and_eq_true_iff.mp last).1
   have there := owned_root (owned_of_get got)
-  have used := exchange_in_use (later := rest) h.laws wf formed (Formed.place_rootless secondActs) read fi
+  have used := exchange_in_use (later := j :: wc :: rest) h.laws wf formed (Formed.place_rootless secondActs) read fi
     (loc.refersFirst u hu before p ks rfl).2
   have found := (loc.refersFirst u hu before p ks rfl).1 (after.store.exists_before there exists_) used
-  rcases found with storage | ⟨_, _, _, _, _, _, through, _⟩
-  · refine ⟨fun root hr => ?_, fun _ through => by rw [direct] at through; cases through⟩
-    obtain ⟨_, scope⟩ := direct_root firstActs direct hr
-    have own := (loc.edge.on.named h.accepts h.reads h.laws given.fn_ listed scope).1
-    obtain ⟨named, binding⟩ := storage.1 root hr
-    exact ⟨ordinary_after_operand after own named there, binding⟩
-  · rw [direct] at through
-    cases through
+  have all : (st.applyAll as).actsFormed ((bs ++ [i, j]) ++ wc :: rest) = true := by
+    rw [List.append_assoc]
+    exact (loc.edge.on.formed h.accepts h.reads h.laws).2
+  obtain ⟨prefix_, tail⟩ := formed_append all
+  have ready := (Bool.and_eq_true_iff.mp tail).1
+  exact exchange_across cuts hu before hv cover after (exchange_storage h.laws wf found write prefix_ ready)
+    there fun _ through _ type _ one => exchange_writable h.laws wf write prefix_ ready through type one
 
 end Kernel.DescribeProof

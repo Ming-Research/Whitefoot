@@ -39,9 +39,10 @@ def PlacesRead (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart) (m 
 structure OperandsFound (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt))
     (s : StrandId) (f : Frame SourcePt) (l r : PlaceAt) (i j c d : Act (R.setting src)) (result : String)
     (ty : (R.setting src).Ty) (st : State (R.setting src)) (a : ArrivalAt (R.setting src)) (held : SValuation → Prop)
-    (acc : List RowEvent) (p q : Place) (y : Owned) (offsets : List (Act (R.setting src))) : Prop where
+    (acc : List RowEvent) (p q : Place) (y : Owned) (offsets : List (Act (R.setting src)))
+    (firstState : State (R.setting src)) (b : ArrivalAt (R.setting src)) (mid : SValuation → Prop) : Prop where
   kept : l.through ≠ none → (∃ root ver, Act.write root [] .consumed ver ∈ offsets) →
-    ∀ v, held v → CoversUnder (R.setting src) st a v → l.Is st a v p
+    ExchangeCuts l firstState b mid st a held
   through : ∀ mid out, a.store.put p (some (.owned y)) = some mid → ActsTaken (R.setting src) st [i, j] a a held out →
     (∀ z, out z → CoversUnder (R.setting src) ((st.perform i).perform j) a z →
       l.Is ((st.perform i).perform j) a z p ∧ r.Is ((st.perform i).perform j) a z q) →
@@ -65,7 +66,7 @@ def ExchangeFound (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
         p q ks ks' next →
       c'.store.placeExists p = true → c'.store.get? p = some (.owned x) → c'.store.get? q = some (.owned y) → (p.covers q = true → p = q) →
       OperandsFound R src m prior s f l r i j c d result ty ((st.applyAll as).applyAll bs) c' out (acc ++ es ++ es')
-        p q y bs
+        p q y bs (st.applyAll as) b mid
 
 /-- A row that exchanges two places and its acts take the exchange together. -/
 theorem exchanges_of_found (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
@@ -125,9 +126,11 @@ theorem exchanges_of_found (places : PlacesStep) (forms : ReferencesForm) (entri
       (Formed.rootless_one (Formed.reading_rootless _ _ _ ri)) rj fj keys
     have here : l.Is ((st.applyAll as).applyAll bs) c' v p := by
       by_cases direct : l.through = none
-      · exact exchange_direct given firstActs secondActs ri direct at_ (given.namesPlaced inRow) existsP po hv cover
+      · have cuts : ExchangeCuts l (st.applyAll as) b mid ((st.applyAll as).applyAll bs) c' out := by
+          constructor <;> intro _ _ _ _ through <;> rw [direct] at through <;> cases through
+        exact exchange_first given secondActs ri wc at_ cuts (given.namesPlaced inRow) existsP po hv cover
       · by_cases takes : ∃ root ver, Act.write root [] .consumed ver ∈ bs
-        · exact both.kept direct takes v hv cover
+        · exact exchange_first given secondActs ri wc at_ (both.kept direct takes) (given.namesPlaced inRow) existsP po hv cover
         · exact exchange_quiet h.laws (at_.edge.on.formed h.accepts h.reads h.laws) secondActs ri wc
             at_.second at_.refersFirst takes existsP hv cover
     have storage := exchange_storage h.laws well
