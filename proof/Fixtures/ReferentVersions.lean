@@ -3,6 +3,7 @@ import Fixtures.CallValues
 import Fixtures.LedAlike
 import Fixtures.SelectedReferences
 import Whitefoot.StateTypesProof
+import Whitefoot.StateProof.CallWrites.Fold
 
 /-!
 # What the version of a parameter's referent holds along real runs (#2199)
@@ -249,7 +250,13 @@ def seen (fn text : String) : Except String (List (String × List Seen)) := do
         return root
       let checked := shownAlike (tracedOf r.d) before w b atReturn writes
       let paths := writes.map fun (root, p) => (root, p.path)
+      let projected := (callWrites (tracedOf r.d) c.info before.canon).flatMap fun entry =>
+        (StateProof.CallWrites.chosenTargets before w entry).flatMap fun t =>
+          if (before.projectionOf t.root).isNone then [] else
+            ((rowPlaces (tracedOf r.d) before w b.store entry.1 t entry.2).getD []).map fun z =>
+              (t.root, z.path, StateProof.CallWrites.pathOf before w t.root entry.1 z)
       let returned := { first with
+        projectedWrites := projected
         beforeWriteback := raw.unlike
         returnedWrites := some (paths, differ, checked) }
       return (edge, passed ++ (returned :: more))
