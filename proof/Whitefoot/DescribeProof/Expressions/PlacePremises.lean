@@ -295,13 +295,20 @@ def BoundSlice {σ : StateSetting} (st : State σ) (a : ArrivalAt σ)
       contentIn (evalAll σ v st) (st.canon ref) = some (.range b es ks) →
         ∃ t ∈ st.targetsOf st.nodes.length ref, t.capture.isRun = true
 
+/-- Only the target selected at this cut needs a run capture. An
+unselected alternative may be a plain reference. -/
+def SelectedRunAt {σ : StateSetting} (T : State σ) (w : SValuation) (source : String) : Prop :=
+  ∀ t, (T.targetsOf T.nodes.length source).filter (RefTarget.selected w (evalAll σ w T)) = [t] →
+    t.capture.isRun = true
+
 /-- The last act before division projected the storage from a held range. -/
-def ProjectedSlice {σ : StateSetting} (S : State σ) (init : List (Act σ)) (act : Act σ) : Prop :=
+def ProjectedSlice {σ : StateSetting} (S : State σ) (init : List (Act σ)) (act : Act σ)
+    (w : SValuation) : Prop :=
   ∃ pre parent source path partTy len result mode lo hi resultTy e,
     init = pre ++ [Act.refPart parent source path partTy] ∧
     act = .slice result len parent mode lo hi resultTy e ∧
     (S.applyAll pre).holdersOf source ≠ [] ∧ HeldReferences.PartOrdinary (S.applyAll pre) source path ∧
-    ∀ t ∈ (S.applyAll pre).targetsOf (S.applyAll pre).nodes.length source, t.capture.isRun = true
+    SelectedRunAt ((S.applyAll init).perform act) w source
 
 /-- Slices still awaiting paths must divide a temporary reference. -/
 def SliceRemainder {σ : StateSetting} (st : State σ) (act : Act σ) : Prop :=
@@ -314,16 +321,17 @@ Bound intervals and slices are proved in the caller. #2272 supplies the remainin
 run sources and #2259 the other sources. -/
 def SpotStarts : Prop :=
   ∀ {p at_ ref after later st c out}, GivenCut R src m prior s f fn rd q written p at_ ref after later st c out →
+    ∀ v, out v → CoversUnder (R.setting src) st c v →
     (∃ name fuel init act st0 b held a inputs,
       placeActs rd name fuel p = some ((init ++ [act]) ++ after, at_) ∧
       mainName act = some ref ∧ ¬ BoundInterval (st0.applyAll init) act ∧
       ¬ BoundSlice (st0.applyAll init) a inputs act ∧
-      ¬ ProjectedSlice st0 init act ∧ SliceRemainder (st0.applyAll init) act ∧
+      ¬ ProjectedSlice st0 init act v ∧ SliceRemainder (st0.applyAll init) act ∧
       ActsTaken (R.setting src) st0 init b a held inputs ∧
       OnEdge R src m prior s f (act :: (after ++ later)) (st0.applyAll init) a inputs ∧
       ActsTaken (R.setting src) (st0.applyAll init) [act] a c inputs out ∧
       st = (st0.applyAll init).perform act) →
-    ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ h tr ty,
+    ∀ h tr ty,
     contentIn (evalAll (R.setting src) v st) (st.canon ref) = some h →
     st.tyOf (st.canon ref) = some tr → (R.setting src).referent tr = some ty →
     (at_.path = [] → ∀ w, ¬ NumberRef (R.setting src) st v c.store ref w) →

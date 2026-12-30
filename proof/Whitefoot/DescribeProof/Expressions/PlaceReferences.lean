@@ -256,7 +256,7 @@ private theorem starts_at (given : OperandPremises env start received m prior s 
       subst result
       refine RunOrigins.at_selected one ?_ one
       refine (RunOrigins.slice_output prem.laws wf formed made covers content refers one ?_).2
-      intro u admitted before valid target selected
+      intro u admitted before _ valid target selected
       obtain ⟨_, _, ready, _⟩ := given.run_operands_at edge admitted before
       have checks := formed
       simp only [Act.formedIn, Bool.and_eq_true] at checks
@@ -280,7 +280,7 @@ private theorem starts_at (given : OperandPremises env start received m prior s 
       · intro base ks storage value typed
         obtain ⟨_, parentType, parentRef⟩ := Option.bind_eq_some_iff.1 typed
         exact RunOrigins.held prem.laws wf ready.plain valid holders checks.1.2 value parentType parentRef selected current
-    · by_cases projected : ProjectedSlice st0 init act
+    · by_cases projected : ProjectedSlice st0 init act v
       · obtain ⟨pre, parent, source, path, partTy, len, result, mode, lo, hi, resultTy, e,
           rfl, rfl, holders, partOrdinary, runs⟩ := projected
         have nameEq : result = ref := Option.some.inj main
@@ -294,7 +294,7 @@ private theorem starts_at (given : OperandPremises env start received m prior s 
         subst resultTy
         refine RunOrigins.at_selected one ?_ one
         refine (RunOrigins.slice_output prem.laws wf formed made covers content refers one ?_).2
-        intro u admitted before _ target selected
+        intro u admitted before back _ target selected
         obtain ⟨d, mid, first, step⟩ := taken_split pre prefixTaken
         have produced := from_one step u admitted
         rw [List.append_assoc, List.append_assoc] at full
@@ -303,7 +303,16 @@ private theorem starts_at (given : OperandPremises env start received m prior s 
         have partOk := (RootTypes.formed_cons ok).1
         obtain ⟨_, _, input, cover, _⟩ := id produced
         obtain ⟨_, _, ready, _⟩ := given.run_operands_at earlier input cover
-        rw [RootTypes.applyAll_append] at before selected ⊢
+        rw [RootTypes.applyAll_append] at before selected back runs ⊢
+        have checks := partOk
+        simp only [Act.formedIn, Bool.and_eq_true] at checks
+        have hasSource := has_of_isVal checks.1.1.1.1.2
+        have present := has_of_sub (perform_quiet prem.laws (wellFormed_iff.mp well) _ partOk rfl).1.adds.nodes hasSource
+        obtain ⟨_, sourceType⟩ := tyOf_of_has hasSource
+        have known : Known (st0.applyAll pre) source := RootTypes.known_of_ty (x := source) sourceType
+        unfold State.canon at present
+        rw [← FormsProof.act_names prem.laws well partOk rfl known] at present
+        have atPart := back source present runs
         constructor
         · intro base es ks value
           exact False.elim (RunOrigins.part_not_range prem.laws well partOk value)
@@ -316,11 +325,11 @@ private theorem starts_at (given : OperandPremises env start received m prior s 
           rw [node.canon, node.node] at parentType
           have refersPart : (R.setting src).referent partTy = some storage := by
             rw [Option.some.inj parentType, parentRef]
-          exact RunOrigins.projected_run prem.laws well ready.plain partOk holders partOrdinary runs
+          exact RunOrigins.projected_run prem.laws well ready.plain partOk holders partOrdinary atPart
             produced before value refersPart selected
-      · exact starts cut ⟨name, fuel, init, act, st0, b, held, a, inputs, found, main, direct, slice,
+      · exact starts cut v holds covers ⟨name, fuel, init, act, st0, b, held, a, inputs, found, main, direct, slice,
           projected, cut.slice_remainder given runTargets found main full placed prefixTaken slice,
-          prefixTaken, edge, last, eq⟩ v holds covers h tr ty content type refers ordinary t one
+          prefixTaken, edge, last, eq⟩ h tr ty content type refers ordinary t one
 
 /-- What a reference was found to be where it was given it still is, where storage it refers
 to is still there, or where no step follows it and it is to no number of selected entries. -/

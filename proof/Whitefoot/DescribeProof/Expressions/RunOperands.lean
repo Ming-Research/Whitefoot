@@ -69,10 +69,10 @@ theorem RunOrigins.held (laws : StateLaws σ) (wf : st.WellFormed = true)
 
 /-- A projection of an element from a bound range. The projected
 reference itself need not have a holder. -/
-def HeldRunPart (S : State σ) (act : Act σ) : Prop :=
+def HeldRunPart (S : State σ) (act : Act σ) (w : SValuation) : Prop :=
   ∃ name parent path result, act = .refPart name parent path result ∧
     S.holdersOf parent ≠ [] ∧ PartOrdinary S parent path ∧
-    ∀ x ∈ S.targetsOf S.nodes.length parent, x.capture.isRun = true
+    SelectedRunAt (S.perform act) w parent
 
 /-- Even when its input is a range, a part node returns a single
 reference. In particular it cannot supply the subrange case of slice. -/
@@ -104,8 +104,8 @@ theorem RunOrigins.projected_run (laws : StateLaws σ) (wf : st.WellFormed = tru
     (plain : PlainBindings st) {name : String} {path : SPath}
     (formed : (Act.refPart name ref path tr).formedIn st = true)
     (holders : st.holdersOf ref ≠ []) (ordinary : PartOrdinary st ref path)
-    (runs : ∀ x ∈ st.targetsOf st.nodes.length ref, x.capture.isRun = true)
     {c : ArrivalAt σ} {inputs : SValuation → Prop} {w : SValuation}
+    (runs : SelectedRunAt (st.perform (.refPart name ref path tr)) w ref)
     (made : FromAct st (.refPart name ref path tr) a c inputs w)
     (covered : CoversUnder σ (st.perform (.refPart name ref path tr)) c w)
     (content : let T := st.perform (.refPart name ref path tr)
@@ -134,7 +134,6 @@ theorem RunOrigins.projected_run (laws : StateLaws σ) (wf : st.WellFormed = tru
   have mem : parent ∈ st.targetsOf st.nodes.length ref :=
     (List.mem_filter.1 (show parent ∈ (st.targetsOf st.nodes.length ref).filter
       (RefTarget.selected z (evalAll σ z st)) by rw [selected]; exact List.mem_cons_self)).1
-  have run := runs parent mem
   obtain ⟨writable, noLength⟩ := ordinary parent mem
   have canon := canon_of_has wf (has_of_isVal read)
   have through := readPlace_through canon writable noLength (fun isRun empty => by
@@ -170,6 +169,7 @@ theorem RunOrigins.projected_run (laws : StateLaws σ) (wf : st.WellFormed = tru
     rfl
   have k : Known st ref := RootTypes.known_of_ty (st := st) (x := ref) typed
   have kept := filter_later after k (has_of_isVal read)
+  have run := runs parent (kept.trans selected)
   rw [targets_later after k (has_of_isVal read), selected] at kept
   change (T.targetsOf T.nodes.length name).filter (RefTarget.selected w (evalAll σ w T)) = [t] at one
   rw [produced_targets after.after source.node, filtered w _ kept] at one
@@ -384,7 +384,7 @@ theorem OperandPremises.parent_paths (given : OperandPremises env start received
       init = pre ++ producer :: since ∧ mainName producer = some name ∧
       (∀ len root path result mode lo hi e,
         producer ≠ .formRange name len root path result (.interval mode lo hi none) e) ∧
-      ¬ HeldRunPart (S.applyAll pre) producer ∧
+      ¬ HeldRunPart (S.applyAll pre) producer v ∧
       ActsTaken (R.setting src) S pre a b inputs mid ∧
       FromAct (S.applyAll pre) producer b c mid v ∧
       let T := (S.applyAll pre).perform producer
@@ -455,7 +455,7 @@ theorem OperandPremises.parent_paths (given : OperandPremises env start received
       RunOrigins.direct_taken prem.laws entry stepOk produced cv value refers
     obtain rfl : target = t := (List.cons.inj (selected.symm.trans one)).1
     exact origin.later later
-  · by_cases projected : HeldRunPart (S.applyAll pre) producer
+  · by_cases projected : HeldRunPart (S.applyAll pre) producer v
     · left
       rw [split]
       obtain ⟨x, ref', path, result, rfl, holders, ordinary, runs⟩ := projected
@@ -544,7 +544,10 @@ theorem RunOrigins.slice_output (laws : StateLaws σ) (wf : st.WellFormed = true
     (refers : σ.referent tr = some ty)
     (one : let T := st.perform (.slice name len ref mode lo hi tr e);
       (T.targetsOf T.nodes.length name).filter (RefTarget.selected w (evalAll σ w T)) = [t])
-    (earlier : ∀ v, inputs v → CoversUnder σ st a v → PassedLive.ParentValid st a v ref → ∀ parent,
+    (earlier : ∀ v, inputs v → CoversUnder σ st a v →
+      (∀ source, st.has (st.canon source) = true →
+        SelectedRunAt (st.perform (.slice name len ref mode lo hi tr e)) w source → SelectedRunAt st v source) →
+      PassedLive.ParentValid st a v ref → ∀ parent,
       (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [parent] →
       (∀ b es ks, contentIn (evalAll σ v st) (st.canon ref) = some (.range b es ks) →
         RunOrigins st v a parent.root (.range b es ks) ty) ∧
@@ -563,7 +566,13 @@ theorem RunOrigins.slice_output (laws : StateLaws σ) (wf : st.WellFormed = true
   have has_ : st.has (st.canon ref) = true := has_of_isVal read.1.1.1.1.1.2
   obtain ⟨_, type⟩ := tyOf_of_has has_
   have known : Known st ref := RootTypes.known_of_ty (st := st) (x := ref) type
-  obtain ⟨range, storage⟩ := earlier v admitted before
+  have back : ∀ source, st.has (st.canon source) = true →
+      SelectedRunAt (st.perform (.slice name len ref mode lo hi tr e)) w source → SelectedRunAt st v source := by
+    intro source present runs target picked
+    obtain ⟨_, typed⟩ := tyOf_of_has present
+    have k : Known st source := RootTypes.known_of_ty (st := st) (x := source) typed
+    exact runs target ((filter_later after k present).trans ((filter_later supplied k present).trans picked))
+  obtain ⟨range, storage⟩ := earlier v admitted before back
     (PassedLive.parent_valid List.mem_cons_self fresh taken) parent
     ((filter_later supplied known has_).symm.trans selected)
   obtain ⟨target, unique, _, _, current, origin⟩ := RunOrigins.slice_taken laws formed taken after value refers selected
