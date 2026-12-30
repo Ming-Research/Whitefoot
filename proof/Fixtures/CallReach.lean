@@ -359,6 +359,22 @@ example (part : WinPart) (growth : part = .next ∨ part = .free)
     rfl rfl (fun _ => ⟨windows, growth⟩) (by omega)
   cases kept
 
+/-- A range may finish an observation through a captured run. No
+further field can be part of the same typed path after that range. -/
+example (x : Sel) (u : T) (front : List (StepR T))
+    (path : FromTyped cells u x (front ++ [.range "Slots<u64>" (.at 103) (.at 100), .field 0])) :
+    False := by
+  have last := (lookup_path (xs := front) (rest := [.field 0])
+    (r := .range "Slots<u64>" (.at 103) (.at 100)) path).2 _ _ _ rfl
+  cases last
+
+example (x : Sel) (u : T) (tail : List (StepR T))
+    (path : FromTyped cells u x (.measure Layout.len :: .index "Slots<u64>" (.at 100) :: tail)) :
+    False := by
+  have plain := (lookup_path (xs := [.measure Layout.len]) (rest := tail)
+    (r := .index "Slots<u64>" (.at 100)) path).1
+  exact Bool.true_ne_false (plain _ (List.Mem.head _))
+
 def rangeBoundary (part : WinPart) :=
   bnd [refP "x" "Slots<u64>", refP "y" "Slots<u64>", valP "zero" "u64", valP "i" "u64"]
     [ent .reads "x" [.range "zero" "i"], ent .writes "y" [.measure "len"], ent .writes "y" [.part part]]
