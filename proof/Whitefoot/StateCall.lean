@@ -627,8 +627,8 @@ def exitState {σ : StateSetting} (sig : EntrySig σ) (st : State σ) (r : Strin
   | some (i, rt) => st.onRoute r rt.variant rt.binds s!"exit route {i}"
   | none => st
 
-/-- A scoped range prefix is not a comparable value. Its unscoped
-domain check resolves the reference leg. The matching measure must
+/-- A scoped range prefix is not a comparable value. Its domain check
+resolves the reference leg and the extent. The matching measure must
 derive under the original binders, including their endpoint obligations.
 Only a written postcondition on an ordinary REF-4 parameter can use this
 rule. The occurrence list keeps the measure's own obligation as well. -/
@@ -639,7 +639,7 @@ def ExitOccurrence.countDomain {σ : StateSetting} (sig : EntrySig σ)
     !bs.isEmpty && t.throughParameter? == some (x, early) &&
       bs.all (·.var != x) && (sig.ranges.lookup x).isSome &&
       sig.captures x &&
-      derives view (.defined .postcondition i t) &&
+      ObligationProblem.rangeReferent view t &&
       derives view (.scopedDefined .postcondition i bs (.measure t "len"))
   | _, _ => false
 

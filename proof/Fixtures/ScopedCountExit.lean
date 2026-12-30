@@ -51,6 +51,10 @@ private def originalExit : Except String Result := do
   let s := view pre
   let (_, m) := s.valuesFor (us.map (·.root)) (ObligationProblem.entryVersion s) (some us)
   unless (m.length "r").isSome && (m.deref "r").isSome do throw "no range mapping"
+  unless ObligationProblem.rangeReferent s t do throw "unresolved range prefix"
+  let missing := { s with names := [] }
+  if ObligationProblem.rangeReferent missing t || occurrence.countDomain sig derive missing then
+    throw "missing range mapping justified the prefix"
   let checked := fun (os : List Obligation) =>
     (ExitOccurrence.ofList os).head?.any (ExitOccurrence.derived sig derive view)
   let otherClause := Obligation.scopedDefined .postcondition 1 [b] (.measure t "len")
