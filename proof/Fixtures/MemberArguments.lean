@@ -309,3 +309,41 @@ example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
     (n := n) starter head pos row ran
 
 end Probe.MemberArguments
+
+namespace Probe.MemberArguments
+open Kernel Kernel.CallProof Kernel.MemberEntry
+
+/-- Read the name at the first executable statement after any leading
+invariants. The cell table must exclude the iteration binder. -/
+example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st child : Strand SourcePt} {g f : Frame SourcePt} {es : Entries}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+    (L : MemberLaunch code env ms p j st g es cs q y k)
+    (batch : SourceBatch code (ms j) (ms (j+1)) st g es cs q)
+    (lookup : (ms (j+1)).strand? y = some child) (top : child.frames = [f])
+    {site : SourceSite} (atSite : code.code.siteAt g.point = some site)
+    (loop : site.form ≠ .run) {fn : SourceFn} (found : code.code.base.source.fn? site.fn = some fn)
+    {w : MemberAt} (inside : f.point.inside = some w)
+    {i : Nat} {x : SiteCell} (listed : (site.cells code.code.base.params code.code.base.source)[i]? = some x)
+    {pi : PosInfo} (info : posInfo fn site.first = some pi)
+    {h : HeaderInfo} {b : Counted} (counts : DescribeProof.RootTypes.Counts fn site.first h)
+    (counter : h.counted = some b)
+    {body : List Tree} {idx : Nat} (block : blockAt fn.body (site.first ++ [0]) = some body)
+    (first : firstRunnable body 0 = some idx) (atBody : f.point.pos = site.first ++ [0,idx])
+    {name : String} (scope : (scopeAt fn f.point.pos).lookup name = some x.root)
+    (plain : isReference fn ((fnPositions fn).length + 1) x.root = false)
+    {n : Fin j} {parent : Strand SourcePt} {frame : Frame SourcePt}
+    (starter : (ms n.val).strand? st.id = some parent) (head : parent.frames.head? = some frame)
+    (pos : frame.point.pos = site.first)
+    (row : Code.rowAt code frame.point frame.act = DescribeProof.Loop.withinFrame frame.point.inside
+      frame.act (loopHeaderRow fn {frame.point with caller := none} frame.act))
+    {events : List RowEvent}
+    (ran : execRow parent.reach (Code.rowAt code frame.point frame.act) (ms n.val).store [] =
+      .ok (ms n.val).store events (.goto g.point)) :
+    child.reached (Place.binding (w.home f.act x.root) x.root) = copyPlace (y,0) i := by
+  rw [atBody] at scope
+  obtain ⟨outer, other⟩ := iterationScope loop found listed info counts counter block first scope
+  exact iterationCellHome L batch lookup top atSite loop found inside listed info outer other plain
+    (n := n) starter head pos row ran
+
+end Probe.MemberArguments
