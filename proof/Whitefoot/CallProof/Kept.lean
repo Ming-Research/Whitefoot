@@ -243,8 +243,8 @@ theorem passedOn (run : RunTo c env ms p) (all : PassedPathsStandAt c env prog r
   fun s st g act gn k gf gb site callee begins =>
     all _ s st g _ act gn k gf gb site callee begins (run.reaches lt (Nat.le_refl _))
 
-/-- The premises of `ArgumentsStillSelect` at turn `p` of an execution. -/
-structure Given (prog : Prog T K) (c : C) (r : Realization T P) (J : Judges Q) (R : RunReading P Q T) (env : Env)
+/-- Execution facts independent of the reading of parallel sites. -/
+structure ArgumentPrefix (prog : Prog T K) (c : C) (r : Realization T P) (env : Env)
     (e : EntryCall T) (ms : Nat → Machine P) (p : Nat) : Prop where
   laid : Laid prog c r
   consts : ConstArgsUnwritten prog
@@ -256,10 +256,6 @@ structure Given (prog : Prog T K) (c : C) (r : Realization T P) (J : Judges Q) (
   run : RunTo c env ms p
   rows : RowsStayLocalIn c env (ms p)
   refs : ReferencesKept c env prog r ms p
-  launched : ∀ j st g members cells next, j < p → AtSite c (ms j) st g members cells next →
-    env.overlap g.origin ((ms j).counts g.origin).sites = true →
-    stepAt c env (ms j) (.strand st.id) = some (ms (j + 1)) → (R.views g.point).permits J = true
-  runs : RunsRead c env prog r J R ms p
   passed : ∀ j, j < p → PassedOn c env prog r ms j
   states : ∀ q, q ≤ p → PassedStatesHeldAt c env r ms q
   changes : ∀ q, q < p → StorageChangesNamedAt c env prog r e ms q
@@ -267,6 +263,14 @@ structure Given (prog : Prog T K) (c : C) (r : Realization T P) (J : Judges Q) (
   nodes : ∀ n, n ≤ p →
     PositionsOn c env prog r ms n ∧ ParametersMissOpenedStatesAt c env prog r (ms n) ∧ OpenedStatesApartAt c env r (ms n)
   answers : ∀ n, n < p → CallsJudgedTrulyAt c env prog r (ms n)
+
+/-- The premises of `ArgumentsStillSelect` at turn `p` of an execution. -/
+structure Given (prog : Prog T K) (c : C) (r : Realization T P) (J : Judges Q) (R : RunReading P Q T) (env : Env)
+    (e : EntryCall T) (ms : Nat → Machine P) (p : Nat) : Prop extends ArgumentPrefix prog c r env e ms p where
+  launched : ∀ j st g members cells next, j < p → AtSite c (ms j) st g members cells next →
+    env.overlap g.origin ((ms j).counts g.origin).sites = true →
+    stepAt c env (ms j) (.strand st.id) = some (ms (j + 1)) → (R.views g.point).permits J = true
+  runs : RunsRead c env prog r J R ms p
 
 omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 /-- A parameter whose argument is kept up to a turn has it kept up to an
@@ -314,7 +318,7 @@ theorem _root_.Kernel.RunsRead.before (h : RunsRead c env prog r J R ms p) {q : 
 theorem Given.shut (G : Given prog c r J R env e ms p) : CalleesOpenNoStateAt c env r ms p :=
   calleesOpenNoState G.laid G.paths.selfTail G.run G.launched G.runs
 
-theorem Given.before (G : Given prog c r J R env e ms p) {q : Nat} (le : q ≤ p) : Given prog c r J R env e ms q := by
+theorem ArgumentPrefix.before (G : ArgumentPrefix prog c r env e ms p) {q : Nat} (le : q ≤ p) : ArgumentPrefix prog c r env e ms q := by
   have path := G.run.reaches le (Nat.le_refl _)
   exact {
     laid := G.laid
@@ -327,8 +331,6 @@ theorem Given.before (G : Given prog c r J R env e ms p) {q : Nat} (le : q ≤ p
     run := G.run.before le
     rows := MemberRestriction.localRows path G.rows
     refs := G.refs.before le
-    launched := fun j st g members cells next lt => G.launched j st g members cells next (Nat.lt_of_lt_of_le lt le)
-    runs := G.runs.before le
     passed := fun j lt => G.passed j (Nat.lt_of_lt_of_le lt le)
     states := fun i upto => G.states i (Nat.le_trans upto le)
     changes := fun i lt => G.changes i (Nat.lt_of_lt_of_le lt le)
@@ -336,9 +338,14 @@ theorem Given.before (G : Given prog c r J R env e ms p) {q : Nat} (le : q ≤ p
     nodes := fun n on => G.nodes n (Nat.le_trans on le)
     answers := fun n lt => G.answers n (Nat.lt_of_lt_of_le lt le) }
 
+theorem Given.before (G : Given prog c r J R env e ms p) {q : Nat} (le : q ≤ p) : Given prog c r J R env e ms q :=
+  { toArgumentPrefix := G.toArgumentPrefix.before le
+    launched := fun j st g members cells next lt => G.launched j st g members cells next (Nat.lt_of_lt_of_le lt le)
+    runs := G.runs.before le }
+
 /-- The references a frame held as it ran, put back in the store of a later
 turn at which its activation is in use, are well formed for it. -/
-theorem Given.formed_at (G : Given prog c r J R env e ms p) {act : ActId} (used : InUse c env ms p act) {j : Nat}
+theorem ArgumentPrefix.formed_at (G : ArgumentPrefix prog c r env e ms p) {act : ActId} (used : InUse c env ms p act) {j : Nat}
     (le : j ≤ p) {s : StrandId} {st : Strand P} {g : Frame P} (run : RunningFrame c env (ms j) s st g) :
     heldWellFormed ((ms j).store.recall (ms p).store g.act) g.act = true := by
   obtain ⟨_, _, look, _, _, _, frames⟩ := run
@@ -349,7 +356,7 @@ theorem Given.formed_at (G : Given prog c r J R env e ms p) {act : ActId} (used 
 
 /-- What a parameter of an activation refers to holds no reference of its
 caller or of itself, at any turn. -/
-theorem Given.unrecalled (G : Given prog c r J R env e ms p) {q i j : Nat} {act a b : ActId} {x : String} {u : Sel}
+theorem ArgumentPrefix.unrecalled (G : ArgumentPrefix prog c r env e ms p) {q i j : Nat} {act a b : ActId} {x : String} {u : Sel}
     (has : (ms q).hasFrame act) (hq : q ≤ p) (hi : i ≤ p) (hj : j ≤ p)
     (hu : rootSel (ms q).store act (.refParam x) = some u) :
     u.RootsIn fun R => (ms i).store.recalls (ms p).store a R = false ∧
@@ -360,7 +367,7 @@ theorem Given.unrecalled (G : Given prog c r J R env e ms p) {q i j : Nat} {act 
 
 /-- What `ArgumentsStillSelectAt` says of a turn, where the paths of each
 activation in use select what was passed. -/
-theorem Given.select (G : Given prog c r J R env e ms p) (old : PathsKept prog c r env e ms p) :
+theorem ArgumentPrefix.select (G : ArgumentPrefix prog c r env e ms p) (old : PathsKept prog c r env e ms p) :
     ArgumentsStillSelectAt c env prog r e ms p := by
   -- What a parameter refers to is what it did as the activation began.
   have was : ∀ {i q : Nat} {s : StrandId} {st : Strand P} {fr : Frame P} {x : String} {u : Sel}, i ≤ q → q ≤ p →
@@ -393,7 +400,7 @@ theorem Given.select (G : Given prog c r J R env e ms p) (old : PathsKept prog c
       rw [← first]
       exact ⟨hu₀, roots⟩
 
-theorem Given.setting (G : Given prog c r J R env e ms p) (old : PathsKept prog c r env e ms p) :
+theorem ArgumentPrefix.setting (G : ArgumentPrefix prog c r env e ms p) (old : PathsKept prog c r env e ms p) :
     Setting prog c r env e ms p where
   run := G.run
   laid := G.laid
@@ -407,7 +414,7 @@ theorem Given.setting (G : Given prog c r J R env e ms p) (old : PathsKept prog 
 
 /-- An activation a call node began is the only one its step began on its
 strand. -/
-theorem Given.alone (G : Given prog c r J R env e ms p) {j : Nat} {s : StrandId} {st : Strand P} {g : Frame P}
+theorem ArgumentPrefix.alone (G : ArgumentPrefix prog c r env e ms p) {j : Nat} {s : StrandId} {st : Strand P} {g : Frame P}
     {act : ActId} {gn : String} {k : Nat} {gf : Fn T K} {gb : BodyView T} {site : CallSite}
     (begins : BeginsAt c env (ms j) s st g (ms (j + 1)) act) (lt : j < p) (at₀ : AtNode prog r g.point gn k gf gb)
     (node : (gb.node k).callSite? = some site) : ∀ g', ¬ Twin c env ms p g' act := by
@@ -442,7 +449,7 @@ theorem Given.alone (G : Given prog c r J R env e ms p) {j : Nat} {s : StrandId}
 
 /-- A started context that contains a strand contains the activations whose
 bindings a frame the strand ran names by its paths, and no others. -/
-theorem Given.named_context (G : Given prog c r J R env e ms p) {t : Nat} (le : t ≤ p) {s : StrandId} {st : Strand P}
+theorem ArgumentPrefix.named_context (G : ArgumentPrefix prog c r env e ms p) {t : Nat} (le : t ≤ p) {s : StrandId} {st : Strand P}
     {g : Frame P} (run : RunningFrame c env (ms t) s st g) {fn : String} {i : Nat} {a : CodePath} {w : Place}
     {now : Store} (reaches : (r.states fn i).ReachesStorage (r.val (ms t) g) ((ms t).store.recall now g.act) g.act
       (r.targets (ms t) g) a w) {x : StrandId} (ne : x ≠ []) (context : IsContext (ms p) x) {d : ActId} {y : String}
@@ -504,7 +511,7 @@ variable {n j : Nat} {act : ActId} {f : Fn T K} {x : String} {u : Sel} {w : Plac
 
 /-- No write shown at a node of a frame begun from the callee names a storage
 that an argument's path steps through. -/
-theorem Given.unwritten (G : Given prog c r J R env e ms n) (old : PathsKept prog c r env e ms n)
+theorem ArgumentPrefix.unwritten (G : ArgumentPrefix prog c r env e ms n) (old : PathsKept prog c r env e ms n)
     (P' : Passing prog r c env ms n j act f x u w) {t : Nat} (le : t ≤ n) {s : StrandId} {st : Strand P} {g : Frame P}
     (run : RunningFrame c env (ms t) s st g) (from_ : BegunFrom c env ms n act g.act) (used : InUse c env ms n g.act) :
     ¬ r.WriteNames prog (ms t) g (ms n).store w := by
@@ -521,7 +528,7 @@ theorem framed_used {s : StrandId} {y : Strand P} (look : (ms n).strand? s = som
 
 /-- A step of a frame begun from the callee keeps each storage that an
 argument's path steps through. -/
-theorem Given.own (G : Given prog c r J R env e ms (n + 1)) (old : PathsKept prog c r env e ms n)
+theorem ArgumentPrefix.own (G : ArgumentPrefix prog c r env e ms (n + 1)) (old : PathsKept prog c r env e ms n)
     (P' : Passing prog r c env ms n j act f x u w) (body : f.body ≠ none) (used : InUse c env ms (n + 1) act)
     (alone : ∀ g, ¬ Twin c env ms (n + 1) g act) {y : StrandId}
     {sty : Strand P} {fr : Frame P} {rest : List (Frame P)} (look : (ms n).strand? y = some sty)
@@ -585,10 +592,11 @@ theorem Given.own (G : Given prog c r J R env e ms (n + 1)) (old : PathsKept pro
       rw [same] at up hb
       exact G'.unwritten old P' (Nat.le_of_lt lt) begins'.running up (framed_used look hb) names
 
-/-- A step of a frame under one member of an overlapped run names no storage
-that the path of an argument passed under another steps through. The call shows
-an access that touches the storage (`lent_touches`), and so does the member. -/
-theorem Given.beside (G : Given prog c r J R env e ms n) (old : PathsKept prog c r env e ms n)
+/-- The remaining case of the prefix induction. The writing strand and
+its step are retained independently of the node that named the write. -/
+structure SiblingStep (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (e : EntryCall T)
+    (ms : Nat → Machine P) (n : Nat) : Prop where
+  exclude (old : PathsKept prog c r env e ms n) {j : Nat} {act : ActId} {f : Fn T K} {x : String} {u : Sel} {w : Place}
     (P' : Passing prog r c env ms n (j + 1) act f x u w) (used : InUse c env ms n act) {s : StrandId} {st : Strand P}
     {g : Frame P} {gn : String} {k : Nat} {gf : Fn T K} {gb b : BodyView T} {site : CallSite}
     (begins : BeginsAt c env (ms j) s st g (ms (j + 1)) act) (at₀ : AtNode prog r g.point gn k gf gb)
@@ -604,6 +612,8 @@ theorem Given.beside (G : Given prog c r J R env e ms n) (old : PathsKept prog c
       (r.targets (ms j) g) = some u') (plain : PlainSteps l.allSteps) (inside : Inside u' w)
     {y : StrandId} {sty : Strand P} {fr : Frame P} {rest : List (Frame P)} (look : (ms n).strand? y = some sty)
     (frames : sty.frames = fr :: rest) {v v' : StrandId} (ne : v ≠ v') (both : Siblings (ms n) v v')
+    (under : v <+: y) {src : StepSource} (taken : stepAt c env (ms n) src = some (ms (n + 1)))
+    (actor : src.concerns = y) (changed : ¬ Store.KeepsStorage (r.states gn k).tc (ms n).store (ms (n + 1)).store w)
     (all : ∀ a ∈ framed sty, BegunFrom c env ms n (firstAct (P := P) c v) a)
     (pre : BegunFrom c env ms n (firstAct (P := P) c v') act)
     (how : (∃ i, w.root = .binding fr.act i) ∨
@@ -615,7 +625,15 @@ theorem Given.beside (G : Given prog c r J R env e ms n) (old : PathsKept prog c
         ((next = fr.act ∧ ∃ fn, r.supplied fr.point = some fn) ∨
           ∃ below rest', rest = below :: rest' ∧ below.act = g.act ∧
             ∃ st', (ms (n + 1)).strand? y = some st' ∧ st'.frames = rest) ∧
-        r.WriteNames prog (ms i) g (ms n).store w) : False := by
+        r.WriteNames prog (ms i) g (ms n).store w) : False
+
+/-- A step of a frame under one member of an overlapped run names no storage
+that the path of an argument passed under another steps through. The call shows
+an access that touches the storage (`lent_touches`), and so does the member. -/
+theorem Given.beside (G : Given prog c r J R env e ms n) : SiblingStep prog c r env e ms n := by
+  constructor
+  intro old j act f x u w P' used s st g gn k gf gb b site begins at₀ node hf hb ch chosen paths arg l u'
+    res held target sel plain inside y sty fr rest look frames v v' ne both _ _ _ _ _ all pre how
   have H := G.setting old
   have top : fr.act ∈ framed sty := head_framed frames
   have mem := List.mem_of_find?_eq_some look
@@ -693,7 +711,7 @@ theorem Given.beside (G : Given prog c r J R env e ms n) (old : PathsKept prog c
 
 /-- A step of a frame that a started context parts from the callee's strand
 names no storage that an argument's path steps through. -/
-theorem Given.parted (G : Given prog c r J R env e ms n) (P' : Passing prog r c env ms n j act f x u w) {y t : StrandId}
+theorem ArgumentPrefix.parted (G : ArgumentPrefix prog c r env e ms n) (P' : Passing prog r c env ms n j act f x u w) {y t : StrandId}
     {sty yt : Strand P} {fr h : Frame P} {rest : List (Frame P)} (look : (ms n).strand? y = some sty)
     (frames : sty.frames = fr :: rest) (active : sty.completed = false)
     (look' : (ms n).strand? t = some yt) (active' : yt.completed = false)
@@ -737,7 +755,8 @@ end
 
 /-- One step of an execution: where the paths passed for each activation in
 use select what was passed, those a call node passed do after it. -/
-theorem Given.step_called {n : Nat} (G : Given prog c r J R env e ms (n + 1)) (old : PathsKept prog c r env e ms n) :
+theorem ArgumentPrefix.step_called {n : Nat} (G : ArgumentPrefix prog c r env e ms (n + 1))
+    (siblings : SiblingStep prog c r env e ms n) (old : PathsKept prog c r env e ms n) :
     ∀ act, InUse c env ms (n + 1) act → ActivationPathsKept c env prog r ms (n + 1) act := by
   intro act used
   have less : n ≤ n + 1 := Nat.le_succ _
@@ -799,7 +818,8 @@ theorem Given.step_called {n : Nat} (G : Given prog c r J R env e ms (n + 1)) (o
     at₀, node, argument_mem arg, (named x paths arg).1, l, l', step, ts, res, held, target, through, reads, hw⟩) with
     keeps | ⟨src, y, sty, fr, rest, taken, source, look, _, frames, holds, how⟩
   · exact keeps gn k
-  exfalso
+  apply Classical.byContradiction
+  intro changed
   have P' : Passing prog r c env ms n (j + 1) act f x u w := by
     refine .called G'.run begins lt' at₀ node hf ⟨w₀, cv, cover, root⟩ kept₀ hu inside ?_ ?_
     · obtain ⟨v, hv, roots⟩ := select_roots held target sel
@@ -822,10 +842,10 @@ theorem Given.step_called {n : Nat} (G : Given prog c r J R env e ms (n + 1)) (o
     exact Option.some_ne_none _
   obtain ⟨_, _, mv⟩ := StrandTrace.moves (G'.run.started (Nat.le_refl _)) taken live
   rcases standing G'.run usedn (G'.alone begins lt' at₀ node) live taken look frames with
-    from_ | ⟨t, yt, h, look', active', hh, from_, ran, ⟨v, v', apart, both, pre₁, pre₂⟩ | ⟨z, ne, context, parts⟩⟩
+    from_ | ⟨t, yt, h, look', active', hh, from_, ran, ⟨v, v', apart, both, under, _, pre₁, pre₂⟩ | ⟨z, ne, context, parts⟩⟩
   · exact G.own old P' body used (G.alone begins lt at₀ node) look frames from_ how
-  · exact G'.beside old P' usedn begins at₀ node hf hb (fun y paths arg => (named y paths arg).1) arg res held target sel
-      plain inside' look frames apart both pre₁ pre₂ how
+  · exact siblings.exclude old P' usedn begins at₀ node hf hb (fun y paths arg => (named y paths arg).1) arg res held target sel
+      plain inside' look frames apart both (under.pre (StrandTrace.logged (G'.run.started (Nat.le_refl _)))) taken rfl changed pre₁ pre₂ how
   · refine G'.parted P' look frames (mv.adds.active _ sty rfl look) look' active' hh from_ ran ne context parts holds ?_
     rcases how with own | ⟨q, st₀, g₀, le, run, _, _, names⟩ | ⟨i, st₀, g₀, _, lt₀, begins', _, names⟩
     · exact .inl own
@@ -835,7 +855,7 @@ theorem Given.step_called {n : Nat} (G : Given prog c r J R env e ms (n + 1)) (o
 /-- The same step keeps what the call that starts the execution passed the
 entry. Every activation was begun from the entry's, so no strand steps beside
 it, and what the call passed is the caller's, whose activation no step began. -/
-theorem Given.step_entry {n : Nat} (G : Given prog c r J R env e ms (n + 1)) (old : PathsKept prog c r env e ms n) :
+theorem ArgumentPrefix.step_entry {n : Nat} (G : ArgumentPrefix prog c r env e ms (n + 1)) (old : PathsKept prog c r env e ms n) :
     EntryCallKeptAt c env prog r e ms (n + 1) := by
   intro used fn f b at₀
   have less : n ≤ n + 1 := Nat.le_succ _
@@ -923,11 +943,13 @@ theorem Given.step_entry {n : Nat} (G : Given prog c r J R env e ms (n + 1)) (ol
 
 /-- One step of an execution: where the paths passed for each activation in
 use select what was passed, they do after it. -/
-theorem Given.step {n : Nat} (G : Given prog c r J R env e ms (n + 1)) (old : PathsKept prog c r env e ms n) :
+theorem ArgumentPrefix.step {n : Nat} (G : ArgumentPrefix prog c r env e ms (n + 1))
+    (siblings : SiblingStep prog c r env e ms n) (old : PathsKept prog c r env e ms n) :
     PathsKept prog c r env e ms (n + 1) :=
-  ⟨G.step_called old, G.step_entry old⟩
+  ⟨G.step_called siblings old, G.step_entry old⟩
 
-theorem Given.kept (G : Given prog c r J R env e ms p) : PathsKept prog c r env e ms p := by
+theorem ArgumentPrefix.kept (G : ArgumentPrefix prog c r env e ms p)
+    (siblings : ∀ n, n < p → SiblingStep prog c r env e ms n) : PathsKept prog c r env e ms p := by
   induction p with
   | zero =>
     refine ⟨fun _ _ j _ _ _ _ _ _ _ _ _ _ _ lt => absurd lt (Nat.not_lt_zero j), fun _ fn f b at₀ => ?_⟩
@@ -936,7 +958,23 @@ theorem Given.kept (G : Given prog c r J R env e ms p) : PathsKept prog c r env 
     refine ⟨formed, fun w cv x u cover root hu => ?_⟩
     obtain ⟨arg, roots, still⟩ := selects w cv x u cover root hu
     exact ⟨arg, roots, fun _ => still trivial⟩
-  | succ n ih => exact G.step (ih (G.before (Nat.le_succ n)))
+  | succ n ih =>
+    exact G.step (siblings n (Nat.lt_succ_self _)) (ih (G.before (Nat.le_succ n))
+      (fun i lt => siblings i (Nat.lt_succ_of_lt lt)))
+
+theorem ArgumentPrefix.select_at (G : ArgumentPrefix prog c r env e ms p)
+    (siblings : ∀ n, n < p → SiblingStep prog c r env e ms n) {q : Nat} (le : q ≤ p) :
+    ArgumentsStillSelectAt c env prog r e ms q :=
+  (G.before le).select ((G.before le).kept fun n lt => siblings n (Nat.lt_of_lt_of_le lt le))
+
+theorem Given.step {n : Nat} (G : Given prog c r J R env e ms (n + 1)) (old : PathsKept prog c r env e ms n) :
+    PathsKept prog c r env e ms (n + 1) :=
+  G.toArgumentPrefix.step (G.before (Nat.le_succ n)).beside old
+
+theorem Given.kept (G : Given prog c r J R env e ms p) : PathsKept prog c r env e ms p :=
+  G.toArgumentPrefix.kept fun n lt => (G.before (Nat.le_of_lt lt)).beside
+
+#print axioms ArgumentPrefix.select_at
 
 /-- What a step makes of what `ArgumentsStillSelect` concludes: where the
 paths of each activation in use select what was passed at a turn, they do at
