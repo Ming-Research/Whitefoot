@@ -271,28 +271,107 @@ private theorem term_argument {σ : StateSetting} (st : State σ) (x : String)
   · exact .literal _ _ _
   · exact .named fresh
 
+/-- Only payload bases and the typed operands of nested rows need
+freshness for substitution. Evaluation under a binder has separate
+agreement obligations. -/
+inductive BinaryPositions (a b : Term) (v : String) : Op → Prop where
+  | division : BinaryPositions a b v .div
+  | remainder : Argument a → Argument b → BinaryPositions a b v .rem
+  | shift : Argument a → Argument b → BinaryPositions a b v .ishr
+  | checkedDivision : v ≠ "%quotient bound" → BinaryPositions a b v .divChecked
+  | checkedRemainder : Argument a → Argument b → BinaryPositions a b v .remChecked
+
+private theorem term_position {σ : StateSetting} (st : State σ) (x : String) :
+    CertSubstOk ["%quotient bound"] (st.termOf x) := by
+  unfold State.termOf
+  split <;> exact trivial
+
 private theorem shapes (op : Op) (occ : Occurrence) (ctx : FactCtx) (v : String)
-    (a b : Term) (ha : Argument a) (hb : Argument b) (fresh : v ≠ "%quotient bound")
+    (a b : Term) (hb : CertSubstOk ["%quotient bound"] b)
     {row : ScalarRow} {result : Ty} {ts tys : List Ty}
     (selected : op.select? (Inventory.of []) [] ts tys = some (row, result))
-    (kind : op = .div ∨ op = .rem ∨ op = .ishr ∨ op = .divChecked ∨ op = .remChecked)
+    (positions : BinaryPositions a b v op)
     {c : RangeClause} {route : Option (String × String)}
     (mem : (Stated.range c, route) ∈ (row.stepFacts op ctx).flatMap
       (resultClauses occ v [a, b] [] false)) (bound : c.binders ≠ []) :
-    ∃ d q, Argument d ∧ Argument q ∧ c = clause a d q := by
-  rcases kind with rfl | rfl | rfl | rfl | rfl
-  · rw [one_row (expected := rowDiv) selected rfl] at mem
-    exact ⟨b, .name v, hb, .named fresh, (division_source occ ctx v a b mem bound).2.1⟩
-  · rw [one_row (expected := rowRem) selected rfl] at mem
-    exact ⟨b, quotient a b, hb, .binary ha hb, (remainder_source occ ctx v a b mem bound).2.1⟩
-  · rw [one_row (expected := rowIshr) selected rfl] at mem
+    ∃ d q, CertSubstOk ["%quotient bound"] d ∧ CertSubstOk ["%quotient bound"] q ∧
+      c = clause a d q := by
+  cases positions with
+  | division =>
+    rw [one_row (expected := rowDiv) selected rfl] at mem
+    exact ⟨b, .name v, hb, trivial, (division_source occ ctx v a b mem bound).2.1⟩
+  | remainder left right =>
+    rw [one_row (expected := rowRem) selected rfl] at mem
+    exact ⟨b, quotient a b, hb, (Argument.binary (op := "/") left right).subst_ok,
+      (remainder_source occ ctx v a b mem bound).2.1⟩
+  | shift left right =>
+    rw [one_row (expected := rowIshr) selected rfl] at mem
     obtain ⟨t, _, _, eq, _⟩ := shifted occ ctx v a b mem bound
-    have p : Argument (power t b) := .binary (.literal _ _ _) hb
-    exact ⟨power t b, quotient a (power t b), p, .binary ha p, eq⟩
-  · rw [one_row (expected := rowCheckedDiv) selected rfl] at mem
-    exact ⟨b, _, hb, .payload fresh, (checked_division_source occ ctx v a b mem bound).2.1⟩
-  · rw [one_row (expected := rowCheckedDiv) selected rfl] at mem
-    exact ⟨b, quotient a b, hb, .binary ha hb, (checked_remainder occ ctx v a b mem bound).1⟩
+    have p : Argument (power t b) := .binary (.literal _ _ _) right
+    exact ⟨power t b, quotient a (power t b), p.subst_ok,
+      (Argument.binary (op := "/") left p).subst_ok, eq⟩
+  | checkedDivision fresh =>
+    rw [one_row (expected := rowCheckedDiv) selected rfl] at mem
+    exact ⟨b, .payload (.name v) "Ok" "value", hb, (Argument.payload fresh).subst_ok,
+      (checked_division_source occ ctx v a b mem bound).2.1⟩
+  | checkedRemainder left right =>
+    rw [one_row (expected := rowCheckedDiv) selected rfl] at mem
+    exact ⟨b, quotient a b, hb, (Argument.binary (op := "/") left right).subst_ok,
+      (checked_remainder occ ctx v a b mem bound).1⟩
+
+/-- A single new record needs no publication hypothesis on the input. -/
+theorem published_new_binary {src : Source} (st : SiteState src) (name r a b : String)
+    (ty : (siteStateSetting src).Ty) {f : Fact}
+    (hit : f ∈ (siteAct st (.row name r [a,b] ty)).facts) (old : f ∉ st.facts)
+    (positions : ∀ occ, readOccurrence (σ := siteStateSetting src) MT.ownedTy? st r [a,b] = some occ →
+      BinaryPositions (st.termOf a) (st.termOf b) ((st.perform (.row name r [a,b] ty)).canon name) occ.op) :
+    Published [f] := by
+  intro g mem c x q found
+  obtain rfl := List.mem_singleton.mp mem
+  obtain ⟨source, shape⟩ := recognized found
+  have bound : c.binders ≠ [] := by
+    intro empty
+    simp [rowFamily, source, shape, empty] at found
+  obtain ⟨occ, row, result, read, selected, newRow, newOwn⟩ :=
+    row_introduced st name r [a,b] ty f c source shape hit old
+  obtain ⟨_, entry, _⟩ :=
+    row_origin st name r [a,b] ty occ row result read selected f c shape hit newRow newOwn
+  let enriched := allIntervals st [a,b] occ
+  let v := (st.perform (.row name r [a,b] ty)).canon name
+  obtain ⟨d, resultTerm, hd, hq, eq⟩ := shapes occ.op enriched enriched.ctx v _ _ (term_position st b)
+    selected (positions occ read) (route := f.route) (c := c) (List.mem_of_getElem? entry) bound
+  rw [eq] at shape
+  unfold rowFamily at found
+  rw [source, shape] at found
+  change some (clause (st.termOf a) d resultTerm, "%quotient bound", resultTerm) = some (c, x, q) at found
+  cases found
+  exact ⟨rfl, clause_positions (term_position st a) hd hq⟩
+
+#print axioms published_new_binary
+
+/-- At a single binary step the absence of a matching predecessor in
+RowPath.first supplies freshness of the fact. The operand restrictions
+refer to the state at that exact prefix. -/
+theorem published_binary_step {src : Source} (code : SrcCode (siteStateSetting src))
+    (derive : SiteState src → Obligation → Bool) (pre : List SPt) (point d : SPt)
+    (name r a b : String) (ty : (siteStateSetting src).Ty) {raw : SiteState src} {f : Fact}
+    (edge : SymCode.into code point = .step d [.row name r [a,b] ty])
+    (made : siteTransferRule derive (fun q => (SoloTable.prefixTable code derive pre).lookup q)
+      (SymCode.into code point) = some raw)
+    (hit : f ∈ raw.facts) (fresh : ¬ EarlierRow code derive pre point f)
+    (positions : ∀ st, (SoloTable.prefixTable code derive pre).lookup d = some st →
+      ∀ occ, readOccurrence (σ := siteStateSetting src) MT.ownedTy? st r [a,b] = some occ →
+        BinaryPositions (st.termOf a) (st.termOf b) ((st.perform (.row name r [a,b] ty)).canon name) occ.op) :
+    Published [f] := by
+  rw [edge] at made
+  change ((SoloTable.prefixTable code derive pre).lookup d).map
+    (fun st => siteAct st (.row name r [a,b] ty)) = some raw at made
+  obtain ⟨st, lookup, rfl⟩ := Option.map_eq_some_iff.mp made
+  refine published_new_binary st name r a b ty hit ?_ (positions st lookup)
+  intro old
+  exact fresh ⟨d, by rw [edge]; exact List.mem_cons_self, st, lookup, f, old, [], rfl⟩
+
+#print axioms published_binary_step
 
 /-- Only the canonical operand and result names need freshness at this
 step. The row lookup and the range of substitution follow from the
@@ -307,24 +386,16 @@ theorem published_binary {src : Source} (st : SiteState src) (name r a b : Strin
   intro f hit c x q found
   by_cases old : f ∈ st.facts
   · exact prior f old c x q found
-  obtain ⟨source, shape⟩ := recognized found
-  have bound : c.binders ≠ [] := by
-    intro empty
-    simp [rowFamily, source, shape, empty] at found
-  obtain ⟨occ, row, result, read, selected, newRow, newOwn⟩ :=
-    row_introduced st name r [a,b] ty f c source shape hit old
-  obtain ⟨_, entry, _⟩ :=
-    row_origin st name r [a,b] ty occ row result read selected f c shape hit newRow newOwn
+  refine published_new_binary st name r a b ty hit old ?_ f List.mem_cons_self c x q found
+  intro occ read
   have ha := term_argument st a left
   have hb := term_argument st b right
-  let enriched := allIntervals st [a,b] occ
-  let v := (st.perform (.row name r [a,b] ty)).canon name
-  obtain ⟨d, resultTerm, hd, hq, eq⟩ := shapes occ.op enriched enriched.ctx v _ _ ha hb fresh
-    selected (kind occ read) (route := f.route) (c := c) (List.mem_of_getElem? entry) bound
-  have originalFact : f = ⟨f.id, f.cond, .range (clause (st.termOf a) d resultTerm), .row, f.route⟩ := by
-    rw [← eq, ← shape, ← source]
-  exact published_clause ha hd hq f.id f.cond f.route f
-    (List.mem_singleton.mpr originalFact) c x q found
+  rcases kind occ read with h | h | h | h | h <;> rw [h]
+  · exact .division
+  · exact .remainder ha hb
+  · exact .shift ha hb
+  · exact .checkedDivision fresh
+  · exact .checkedRemainder ha hb
 
 #print axioms published_binary
 

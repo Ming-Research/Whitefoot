@@ -58,14 +58,22 @@ private theorem unchanged {t : Term} (arg : Argument t) (z : Int) :
     | binary _ _ left right => simp only [Term.substMany, Terms.substMany, left, right]
   exact (cert_subst_term agree t (admissible arg).1).1.trans (congrArg (evalVal ρ fr) same)
 
-theorem clause_ok (ha : Argument a) (hb : Argument b) (hq : Argument q) :
+theorem Argument.subst_ok {t : Term} (arg : Argument t) :
+    CertSubstOk ["%quotient bound"] t := (admissible arg).1
+
+theorem clause_positions (ha : CertSubstOk ["%quotient bound"] a)
+    (hb : CertSubstOk ["%quotient bound"] b) (hq : CertSubstOk ["%quotient bound"] q) :
     ∀ r ∈ (clause a b q).guards ++ (clause a b q).concl, CertRelOk ["%quotient bound"] r := by
   intro r hr
   simp only [clause, List.cons_append, List.nil_append, List.mem_cons, List.not_mem_nil,
     or_false] at hr
   rcases hr with rfl | rfl
-  · exact ⟨⟨(admissible ha).1, ⟨⟨trivial, trivial⟩, (admissible hb).1⟩⟩, trivial⟩
-  · exact ⟨(admissible hq).1, trivial⟩
+  · exact ⟨⟨ha, ⟨⟨trivial, trivial⟩, hb⟩⟩, trivial⟩
+  · exact ⟨hq, trivial⟩
+
+theorem clause_ok (ha : Argument a) (hb : Argument b) (hq : Argument q) :
+    ∀ r ∈ (clause a b q).guards ++ (clause a b q).concl, CertRelOk ["%quotient bound"] r :=
+  clause_positions ha.subst_ok hb.subst_ok hq.subst_ok
 
 variable {inv : Inventory} {ctx : List Bound} {lay : Layouts} {env : FactEnv}
 
