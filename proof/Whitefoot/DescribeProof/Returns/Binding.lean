@@ -15,6 +15,73 @@ theorem nonwriting_apart {act : Act σ} (no : act.writes = false) :
     WriteBackApart st v a act := by
   cases act <;> first | exact True.intro | cases no
 
+private theorem ordinary_root {r : String} {base p : Place} {path : SPath}
+    (ordinary : st.formal? r = none) (here : v.place r = some base)
+    (found : placeUnder σ st v r path = some p) : p.root = base.root := by
+  have plain : st.projectionOf r = none := by
+    cases proj : st.projectionOf r with
+    | none => rfl
+    | some ref =>
+      obtain ⟨_, formal, _⟩ := projection_formal proj
+      rw [ordinary] at formal
+      cases formal
+  unfold placeUnder placeAtPath at found
+  rw [here] at found
+  cases version : st.rootVer r with
+  | none => rw [version] at found; cases found
+  | some old =>
+    rw [version] at found
+    simp only [plain] at found
+    split at found
+    · cases found
+      rfl
+    · split at found
+      · obtain ⟨⟨_, _⟩, _, eq⟩ := Option.bind_eq_some_iff.mp found
+        split at eq <;> cases eq
+        rfl
+      · cases found
+
+/-- The valuation already covers every formal at this cut. Use those
+typed observations even when the continuation has no actual result. -/
+theorem ordinary_writeback (laws : StateLaws σ) (cov : CoversUnder σ st a v)
+    (rooted : st.formalsRooted = true) {r : String} {base : Place}
+    (ordinary : st.formal? r = none) (here : a.place r = some base)
+    (off : ∀ other, r ≠ other → ∀ q, a.place other = some q → base.root ≠ q.root)
+    (path : SPath) (kind : WriteKind) (ver : String) :
+    WriteBackApart st v a (.write r path kind ver) := by
+  intro p found
+  have root := ordinary_root ordinary (show v.place r = some base by rw [cov.2.1, here]) found
+  refine ⟨by simp [attributedWrite, ordinary], List.all_eq_true.mpr fun ⟨other, version⟩ mem => ?_⟩
+  show (other == r || match st.formal? other with
+    | none => (a.place other).all fun q => !q.overlaps p
+    | some d => protectedApart st a d version p) = true
+  by_cases same : other = r
+  · simp [same]
+  rw [beq_eq_false_iff_ne.mpr same, Bool.false_or]
+  obtain ⟨q, place, agree⟩ := cov.2.2.2.1 (other, version) mem
+  dsimp only at place agree
+  have ne : p.root ≠ q.root := by rw [root]; exact off other (Ne.symm same) q place
+  cases hd : st.formal? other with
+  | none => simp [place, apart_of_root (Ne.symm ne)]
+  | some d =>
+    unfold RootAgreement at agree
+    rw [hd] at agree
+    dsimp only at agree
+    obtain ⟨c, ty, parts⟩ := Iterations.formalParts_of laws agree
+    obtain ⟨cap, idx⟩ := CallWrites.formal_frame cov rooted mem hd parts
+    refine protectedApart_of cap parts.verTy ?_ ?_
+    · intro y hy
+      change y ∈ (observedEach st d (a.inputs d) a.entry ty (captureContents a.store c)).flatten at hy
+      unfold observedEach at hy
+      rw [idx] at hy
+      obtain ⟨ps, hps, member⟩ := List.mem_flatten.mp hy
+      exact parts.typed ps hps y member
+    · intro y _ _ z hz
+      obtain ⟨e, he, eq⟩ := physical_root hz
+      refine Spared.of_apart (apart_of_root ?_)
+      rw [eq, (ov_covers_iff.mp (held_covered parts.held e he)).1]
+      exact ne
+
 /-- Both consumption and assignment use the placement at the given
 continuation cut. Neither requires a value to have been put there. -/
 theorem binding_writeback {R : Reader} {w : Witness R} {src : SourceProgram}
