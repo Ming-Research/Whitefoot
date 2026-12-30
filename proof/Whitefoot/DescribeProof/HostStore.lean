@@ -220,8 +220,9 @@ theorem written_kept (h : DescribePremises w permits src env start received)
     (result : RootEntry (R.setting src).toRelSetting) :
     let state := st.applyAll pre
     let a2 := { a1 with store := hostWritten a1.store (writes.zip values), history := R.history src atEnd.trace }
-    HostWriteSources (R := R) (src := src) st pre (R.reading src made earlier s g) inputs
-      info a1 out params →
+    ((R.setting src).rowWrites info.callee ≠ [] →
+      HostWriteSources (R := R) (src := src) st pre (R.reading src made earlier s g) inputs
+        info a1 out params) →
     StoreKept R src (m :: prior) s made earlier g store events (.host fn args waits dest writes next)
       state info a1 out a2 params result atEnd := by
   intro state a2 resolve
@@ -233,6 +234,15 @@ theorem written_kept (h : DescribePremises w permits src env start received)
     rw [contract, agree.contract, ordinary]
     simp [Contract.promising]
   have noReads := host_no_reads (info := info) (by rw [ctx]; exact agree.supplied) same plain
+  by_cases empty : (R.setting src).rowWrites info.callee = []
+  · have noneWritten : writes = [] := by rw [places, empty, List.flatMap_nil]
+    have unchanged : a2 = { a1 with history := R.history src atEnd.trace } := by
+      simp [a2, noneWritten, hostWritten]
+    rw [unchanged]
+    exact read_only_kept ended kind agree callee empty (.inl noReads) folds
+      (InPlaceCalls.covered_typed h.laws well (CallWriteApart.formed_roots formed) cu)
+      given (fun v _ _ => checked v) result
+  have resolve := resolve empty
   have reach := newest_reached (soFar_before so row.before).execution
   have initially := arguments.2.2.2.2.1
   have whole : ∀ w ∈ (R.setting src).rowWrites info.callee, w.2 = { path := [] } := by

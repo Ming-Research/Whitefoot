@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.HostInputs
 import Whitefoot.DescribeProof.HostStore
 import Whitefoot.DescribeProof.HostParts
 import Whitefoot.DescribeProof.BodyEdges
@@ -29,6 +30,32 @@ namespace HostWriteBack
 open Kernel Fixture CallForms CallFormsTesting SuppliedCallStates ReturnedWrites
 
 open Kernel.DescribeProof
+
+-- The event checks the references, while the control supplies the owned
+-- argument. Changing just that argument preserves the event comparison.
+example (p : Place) (a b : Owned) (different : a ≠ b) :
+    let xs := [Held.owned a, Held.ref p [], Held.ref p []]
+    let ys := [Held.owned b, Held.ref p [], Held.ref p []]
+    (∀ (i : Nat) u, xs[i]? = some u → u.targets.isSome = true → ys[i]? = some u) ∧
+      HostCalls.ownedInputs xs ≠ HostCalls.ownedInputs ys := by
+  intro xs ys
+  constructor
+  · intro i u at_ ref
+    cases i with
+    | zero =>
+      have eq : Held.owned a = u := Option.some.inj at_
+      subst u
+      cases ref
+    | succ => exact at_
+  · simp [HostCalls.ownedInputs, xs, ys, different]
+
+example {xs ys checked : List Held}
+    (flags : xs.map (·.targets.isSome) = ys.map (·.targets.isSome))
+    (owned : HostCalls.ownedInputs xs = HostCalls.ownedInputs ys)
+    (left : ∀ (i : Nat) u, xs[i]? = some u → u.targets.isSome = true → checked[i]? = some u)
+    (right : ∀ (i : Nat) u, ys[i]? = some u → u.targets.isSome = true → checked[i]? = some u) :
+    xs = ys :=
+  HostCalls.same_host_inputs flags owned left right
 
 -- The answer can stop after one of two writes. A reference still
 -- present after that prefix must have been present before the call.
