@@ -43,7 +43,8 @@ theorem host_captures {R : Reader} {w : Witness R} {permits : HostPermits} {src 
     (passed : HostPassed (R.setting src) sig args writes params targets)
     (ret : ReturnArgs (R.setting src) st info v params)
     (located : ∀ (i : Nat) x ty (u : Held) rty, sig.params[i]? = some (x, ty, true) → (params.map (·.held))[i]? = some u →
-      u.targets.isSome = true → (R.setting src).referent ty = some rty → ∃ rt t, R.ownType src rty = some t ∧
+      u.targets.isSome = true → u.base.isSome = (sig.ranges.lookup x).isSome →
+      (R.setting src).referent ty = some rty → ∃ rt t, R.ownType src rty = some t ∧
         ReferenceAt (R.cells src) store rt t u ∧ (u.base.isNone || ((R.cells src).rangeElem? t).isSome) = true ∧
         ∀ b, u.base = some b → ((R.setting src).entryElement rty).isSome = b.keyed) :
     EntryArguments.Captures sig store params := by
@@ -57,7 +58,7 @@ theorem host_captures {R : Reader} {w : Witness R} {permits : HostPermits} {src 
     rw [← passed.1, List.getElem?_map, at_, Option.map_some]
     exact congrArg some eq
   obtain ⟨rt, t, own, ref, kind, keyed⟩ := located i e.name e.ty e.held rty param
-    (by rw [List.getElem?_map, at_, Option.map_some]) (congrArg (fun a => a.2.2) eq) refers
+    (by rw [List.getElem?_map, at_, Option.map_some]) (congrArg (fun a => a.2.2) eq) (passed.2.1 e he) refers
   obtain ⟨q, cap⟩ := passed_capture h own ref kind (passed.2.1 e he) keyed
   obtain ⟨y, sel⟩ : ∃ y, e.held.sel? = some y := by
     cases held : e.held with
@@ -78,19 +79,19 @@ theorem host_captures_at_row {R : Reader} {w : Witness R} {permits : HostPermits
     {s : Store} (same : BodyStoresAgree s d.store [dest])
     {params : List (RootEntry (R.setting src).toRelSetting)} {targets : List (Place × (R.setting src).Ty)}
     {st : State (R.setting src)} {info : CallInfo (R.setting src)} {v : SValuation}
-    {sig : EntrySig (R.setting src)} (formed : sig.formed = true)
+    {sig : EntrySig (R.setting src)}
     (passed : HostPassed (R.setting src) sig args writes params targets)
     (ret : ReturnArgs (R.setting src) st info v params)
     (order : ∀ last hs, d.node.evs.getLast? = some last →
       hostPassed d.context (d.R.val d.m d.f) d.store d.f.act last args = some hs → HostReferencesAt params hs)
     (declared : ∀ (k : Nat) x ty rty, sig.params[k]? = some (x, ty, true) →
       (R.setting src).referent ty = some rty → ∃ t, call.cb.params[k]? = some (x, t, BindMode.ref) ∧
-        R.ownType src rty = some t ∧ parameterRunMatches ((R.setting src).element rty).isSome
-          ((R.setting src).entryElement rty).isSome (sig.ranges.lookup x) (w.types.runs call.f x) = true) :
+        R.ownType src rty = some t ∧ ((sig.ranges.lookup x).isSome = true →
+          w.types.runs call.f x = some ((R.setting src).entryElement rty).isSome)) :
     EntryArguments.Captures sig s params := by
   apply captures_at_host d call same (order call.e call.hs call.last (call.passed fn args waits next ctl)).mem
   refine host_captures h.static passed ret ?_
-  intro k x ty u rty param at_ ref refers
+  intro k x ty u rty param at_ ref mode refers
   obtain ⟨t, slot, own, table⟩ := declared k x ty rty param refers
   obtain ⟨i, p, pos, actual, typed, selected, kind⟩ := host_reference_at d call ctl order slot at_ ref
   subst k
@@ -110,8 +111,11 @@ theorem host_captures_at_row {R : Reader} {w : Witness R} {permits : HostPermits
   have cells : d.R.tc = R.cells src := by rw [run]; rfl
   change (u.base.isNone || (d.R.tc.rangeElem? t).isSome) = true at kind
   rw [cells] at kind fit
-  exact ⟨_, t, own, fit, kind, (EntryRows.passed_mode (v := u) h.static own kind
-    (EntryRows.written_element formed (List.mem_of_getElem? param) refers) table keyed).2⟩
+  refine ⟨_, t, own, fit, kind, ?_⟩
+  intro b base
+  have range : (sig.ranges.lookup x).isSome = true := by rw [← mode, base]; rfl
+  rw [base, Option.map_some, table range] at keyed
+  exact (Option.some.inj keyed).symm
 
 /-- Even when moving an argument empties a binding, the host row
 leaves every reference argument live at the argument arrival. -/

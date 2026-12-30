@@ -73,7 +73,7 @@ private theorem passed_kind {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : Row
 /-- With no element type neither a written range nor a selected range
 is possible, even if the list of selected elements is empty. With one,
 the table gives both the mode and whether the elements are entries. -/
-theorem passed_mode (h : StaticPremises w permits src env start received)
+private theorem passed_mode (h : StaticPremises w permits src env start received)
     {rty : (R.setting src).Ty} {t : R.BodyTy} {v : Held} {mode : Option RangeMode} {recorded : Option Bool}
     (own : R.ownType src rty = some t)
     (kind : (v.base.isNone || ((R.cells src).rangeElem? t).isSome) = true)
