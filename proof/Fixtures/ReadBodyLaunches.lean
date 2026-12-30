@@ -28,7 +28,7 @@ example (c : Ctx Ty) (runs : String → Option Bool) (s : Store) (act : ActId)
     (x : String) (v : Owned) (found : s.root? (.binding act x) = some (.owned v))
     (decl : bindingKind c.body runs x = some .ref) :
     RefKinded c.tc c.body runs s act x ∧
-      ¬ Kind.admitsAt c.tc (accessKind c runs ⟨.read, [bindingLoc x], false, none, none⟩) (.owned v) := by
+      ¬ Kind.admitsAt c.tc (accessKind c runs ⟨.read, [bindingLoc x], false, none, some (.preparation x)⟩) (.owned v) := by
   constructor
   · intro κ h sel _ _ got selected
     obtain rfl := Option.some.inj (got.symm.trans found)
@@ -36,6 +36,15 @@ example (c : Ctx Ty) (runs : String → Option Bool) (s : Store) (act : ActId)
   · change ¬ Kind.admitsAt c.tc (bindingKind c.body runs x) (.owned v)
     rw [decl]
     exact id
+
+/-- A preparation attempt checks the stored shape without requiring the read
+to have succeeded or the target to remain valid. -/
+example (c : Ctx Ty) (v : Valuation) (s : Store) (act : ActId) (x : String)
+    (decl : c.body.isRef x = true) (kw : ReadWidths) (st : AState Ty) (n : Nat) :
+    ((evAccesses kw c st n (.prepareRef x)).all
+      (accessHeld c v s s (fun _ => none) act [] { kind := .read, place := Place.binding act x })) =
+      (s.root? (.binding act x)).all (fun h => h.sel?.isSome) := by
+  simp [evAccesses, accessHeld, decl]
 
 
 /-- The machines of one schedule: at each step the next that `pick` takes. -/

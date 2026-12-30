@@ -34,6 +34,7 @@ locations do not say: a read of a map's key, or the one access of the word of
 the one-word cell that the handle at `handle` names, a claim where `claim`
 says so [SHARE-3]. -/
 inductive Subject (Ty : Type) where
+  | preparation (name : String)
   | key (read : KeyRead)
   | word (handle : RPlace Ty) (claim : Bool)
   deriving DecidableEq
@@ -426,7 +427,7 @@ def evAccesses (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (k : Nat) : Ev Ty
       [⟨.read, resolve st p, false, some p, none⟩, ⟨.read, resolve st q, false, some q, none⟩,
        ⟨.write, resolve st p, false, some p, none⟩, ⟨.write, resolve st q, false, some q, none⟩]
   | .read p => resolveAccesses kw c st p ++ valueRead kw c st p
-  | .prepareRef x => [⟨.read, [bindingLoc x], false, none, none⟩]
+  | .prepareRef x => [⟨.read, [bindingLoc x], false, none, some (.preparation x)⟩]
   | .formRef r p => resolveAccesses kw c st p ++ [⟨.write, [bindingLoc r], false, none, none⟩]
   | .formEntries r m keys _ =>
     resolveAccesses kw c st m ++ resolveAccesses kw c st keys ++
@@ -3100,6 +3101,8 @@ def accessHeld (c : Ctx Ty) (val : Valuation) (entry now : Store) (rt : Root →
           s.locs.any fun l => l.stored c.tc val (formationStore entry now act l.known.root) act a.place)
     | none => false
   | none => s.subject.all fun
+    | .preparation x => c.body.isRef x && a.place == Place.binding act x &&
+        (now.root? (.binding act x)).all fun v => v.sel?.isSome
     | .key r => keyHeld c val entry now rt act prior a r
     | .word h _ => wordHeld c val entry now rt act prior a h
 
