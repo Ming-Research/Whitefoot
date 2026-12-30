@@ -1,3 +1,4 @@
+import Whitefoot.SourceCopies
 import Whitefoot.OwnProofs.RowPart
 import Whitefoot.SafetyProof.LaunchTrace
 import Whitefoot.SafetyProof.Contexts
@@ -239,6 +240,62 @@ theorem PreparedReads.not_stuck (h : PreparedReads r s home names value)
       .stuck why → stuckOwner why ≠ some .ownership :=
   Row.not_stuck (fun _ _ _ path => h.starts next path) _ _ _ .entry
 
+/-- Recover the list independently of the member table. In particular,
+agreement among all the members cannot hide an omitted reference. -/
+theorem PreparedReads.saved {f : SourceFn} {site : SourceSite} {pt : SourcePt}
+    (h : PreparedReads r s home (usedRefs f site.positions) value)
+    (straight : r.redirect = []) (plain : StorePlain s) (decl : FnNames f)
+    {after : Store} {events : List RowEvent} {q : SourcePt}
+    (ran : execRow r (readRefs home (usedRefs f site.positions) [] fun refs =>
+      .finish (.goto { pt with caller := some (.launch none refs pt.inside) })) s [] =
+        .ok after events (.goto q)) :
+    after = s ∧ events = (usedRefs f site.positions).map (fun x => .access (holderRead r home x) none) ∧
+      q.refs = (usedRefs f site.positions).map (fun x => (x, value x)) := by
+  have result := h.run (fun refs => { pt with caller := some (.launch none refs pt.inside) }) [] []
+  rw [result, List.nil_append, List.nil_append] at ran
+  cases ran
+  refine ⟨rfl, rfl, SourceCopies.preparedRefs (site := site) (home := home) decl
+    (by simp [List.map_map, Function.comp_def]) plain ?_ ?_⟩
+  · intro z mem
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.mp mem
+    have got := h.lookup x hx
+    rw [holderRead, straight] at got
+    exact got
+  · intro z mem
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.mp mem
+    exact h.reference x hx
+
+/-- The direct and nested member constructors append the same complete
+list, even for a member that will wait before executing. -/
+theorem memberInputs {prm : RowParams} {src : Source} {f : SourceFn} {site : SourceSite}
+    {q : SourcePt} {act : ActId} {entries : List (SourcePt × List (String × Held))}
+    (saved : q.refs = (usedRefs f site.positions).map (fun x => (x, value x)))
+    (made : site.positions.mapM (siteMember prm src site f q.inside act q.refs) = .ok entries)
+    {entry : SourcePt × List (String × Held)} (mem : entry ∈ entries) :
+    ∃ p ∈ site.positions, ∃ pi, posInfo f p = some pi ∧
+      let refs := (usedRefs f site.positions).map (fun x => (x, value x))
+      let w := runMember site.fn f q.inside act p pi (refs.map Prod.fst)
+      entry = if q.inside.isNone && callStatement prm src pi.stmt then
+        (site.entry act p, memberBindings act pi ++ refs)
+      else (w.next { fn := site.fn, pos := p }, w.inputs ++ refs) := by
+  obtain ⟨p, hp, built⟩ := SourceCopies.mapM_ok_mem made entry mem
+  rw [saved] at built
+  unfold siteMember at built
+  cases info : posInfo f p with
+  | none => simp [info] at built
+  | some pi =>
+    refine ⟨p, hp, pi, info, ?_⟩
+    cases moves : partMove? pi.scope pi.stmt with
+    | some _ => simp [info, moves] at built
+    | none =>
+      cases leads : site.leadsOn f p with
+      | false => simp [info, moves, leads] at built
+      | true =>
+        by_cases call : (q.inside.isNone && callStatement prm src pi.stmt) = true <;>
+          simpa [info, moves, leads, call] using built.symm
+
+#print axioms PreparedReads.saved
+#print axioms memberInputs
 #print axioms PreparedReads.ofBindings
 #print axioms PreparedReads.starts
 #print axioms PreparedReads.run
