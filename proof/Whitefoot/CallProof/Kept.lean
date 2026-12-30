@@ -630,10 +630,23 @@ structure SiblingStep (prog : Prog T K) (c : C) (r : Realization T P) (env : Env
 /-- A step of a frame under one member of an overlapped run names no storage
 that the path of an argument passed under another steps through. The call shows
 an access that touches the storage (`lent_touches`), and so does the member. -/
-theorem Given.beside (G : Given prog c r J R env e ms n) : SiblingStep prog c r env e ms n := by
+theorem ArgumentPrefix.beside (G : ArgumentPrefix prog c r env e ms n)
+    (shut : CalleesOpenNoStateAt c env r ms n) (passes : MembersPassNoStateAt c env prog r ms n)
+    (compare : Setting prog c r env e ms n → ∀ j st g members cells next v v' key key',
+      MemberLaunch c env ms n j st g members cells next v key →
+      MemberLaunch c env ms n j st g members cells next v' key' → v ≠ v' →
+      heldWellFormed ((ms j).store.recall (ms n).store g.act) g.act = true →
+      InUse c env ms n (v, 0) → InUse c env ms n (v', 0) →
+      ∀ (w : Place) (tc : TypeCells T) (src : StepSource) (actor : Strand P),
+      (ms n).strand? src.concerns = some actor → v <+: src.concerns →
+      stepAt c env (ms n) src = some (ms (n + 1)) →
+      (¬ Store.KeepsStorage tc (ms n).store (ms (n + 1)).store w) →
+      MemberTouches true prog r c env ms n v w → MemberTouches false prog r c env ms n v' w → False) :
+    SiblingStep prog c r env e ms n := by
   constructor
   intro old j act f x u w P' used s st g gn k gf gb b site begins at₀ node hf hb ch chosen paths arg l u'
-    res held target sel plain inside y sty fr rest look frames v v' ne both _ _ _ _ _ all pre how
+    res held target sel plain inside y sty fr rest look frames v v' ne both under src taken actor changed all pre how
+  subst y
   have H := G.setting old
   have top : fr.act ∈ framed sty := head_framed frames
   have mem := List.mem_of_find?_eq_some look
@@ -649,14 +662,14 @@ theorem Given.beside (G : Given prog c r J R env e ms n) : SiblingStep prog c r 
     obtain ⟨z, hz, h, hh, from_⟩ := id used
     exact ⟨z, hz, h, hh, pre.trans from_⟩
   obtain ⟨fn₁, k₁, gf₁, gb₁, at₁, _, node₁⟩ := launch.node G.laid G.paths G.run
-  refine H.members_apart (w := w) G.rows G.runs launch launch' ne
-    (G.launched _ _ _ _ _ _ lt₁ launch.site launch.choice launch.begins.begins.step)
-    (G.formed_at usedv (Nat.le_of_lt lt₁) launch.begins.begins.running) usedv usedv' ?_ ?_
+  refine compare H _ _ _ _ _ _ _ _ _ _ launch launch' ne
+    (G.formed_at usedv (Nat.le_of_lt lt₁) launch.begins.begins.running) usedv usedv'
+    w _ src sty look under taken changed ?_ ?_
   · -- What the step takes is of a binding of the first member, or a write under it names it.
-    have wrote : ∀ {q : Nat} {st₀ : Strand P} {g : Frame P}, q ≤ n → RunningFrame c env (ms q) y st₀ g →
+    have wrote : ∀ {q : Nat} {st₀ : Strand P} {g : Frame P}, q ≤ n → RunningFrame c env (ms q) src.concerns st₀ g →
         BegunFrom c env ms n (v, 0) g.act → InUse c env ms n g.act → r.WriteNames prog (ms q) g (ms n).store w →
         MemberTouches true prog r c env ms n v w := fun le run from_ used names =>
-      H.wrote G.shut G.runs.passes G.runs.calls P'.const launch.begins from_ used le run names
+      H.wrote shut passes P'.const launch.begins from_ used le run names
     rcases how with ⟨i, root⟩ | ⟨q, st₀, g', le, run, same, _, names⟩ |
         ⟨i, st₀, g', next₀, lt, begins', which, names⟩
     · exact .inl ⟨fr.act, i, root, all _ top⟩
@@ -700,12 +713,18 @@ theorem Given.beside (G : Given prog c r J R env e ms n) : SiblingStep prog c r 
     have usedg := InUse.before used begins lt
     obtain ⟨a, ha, start, touches⟩ := lent_touches G.paths (G.written f (List.mem_of_find?_eq_some hf)) at₀ reached node
       hf hb chosen arg named res held target sel plain inside
-    refine H.enter (k := false) G.shut G.runs.passes P'.const launch'.begins before (Nat.le_of_lt lt) begins.running at₀
-      (call_bound node) ha (fun no => by cases no) (fun o root => ?_) (fun no cover => ?_) touches
+    refine H.enter (k := false) shut passes P'.const launch'.begins before (Nat.le_of_lt lt) begins.running at₀
+      (call_bound node) ha (fun no => by cases no) (fun o root => ?_) usedg (fun no cover => ?_) touches
     · exact H.paths.opened gn gf gb k site paths (ch x) o at₀.fn at₀.body reached node (argument_mem arg)
         (chosen x paths arg) (start.symm.trans root)
-    · exact H.climb G.shut G.runs.passes G.runs.calls P'.const launch'.begins before usedg no j s st g gn k gf gb
+    · exact H.climb shut passes P'.const launch'.begins before usedg no j s st g gn k gf gb
         (Nat.le_of_lt lt) begins.running rfl at₀ cover
+
+theorem Given.beside (G : Given prog c r J R env e ms n) : SiblingStep prog c r env e ms n := by
+  apply G.toArgumentPrefix.beside G.shut G.runs.passes
+  intro H j st g members cells next v v' key key' L R' ne held left right w _ _ _ _ _ _ _ writes steps
+  exact H.members_apart G.rows G.runs L R' ne
+    (G.launched _ _ _ _ _ _ L.begins.lt L.site L.choice L.begins.begins.step) held left right writes steps
 
 /-- A step of a frame that a started context parts from the callee's strand
 names no storage that an argument's path steps through. -/
