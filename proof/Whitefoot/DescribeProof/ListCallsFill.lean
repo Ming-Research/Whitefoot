@@ -135,7 +135,7 @@ theorem host_slot_values {R : Reader} {src : SourceProgram} {env : Env} {start :
     (apart : ∀ j, j < i → ∀ p ∈ writes, p.overlaps (listSlot f.readAct j) = false) :
     Earlier f.readAct i made.store m.store ∧
       m.store.get? (listSlot f.readAct i) = some (env.inputs.hostOutcome g.origin (made.counts g.origin).hostCalls) := by
-  obtain ⟨_, _, _, _, before, after, first, puts, second, _, put⟩ :=
+  obtain ⟨_, _, _, _, _, before, after, first, puts, second, _, put⟩ :=
     HostCalls.host_arrived h free ex ready arrives row same
   have mine : f.readAct.1 = s := by
     rw [Others.read_ready (h.lands free ex) ready]

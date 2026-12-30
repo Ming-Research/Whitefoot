@@ -194,6 +194,20 @@ end Waits
 
 /-! ## The step of the row -/
 
+/-- Neither production nor delivery pushes or drops a caller frame. -/
+def Resumed (m : Machine SourcePt) (s : StrandId) (strand : Strand SourcePt)
+    (g f : Frame SourcePt) : Prop :=
+  ∃ now callers, m.strand? s = some now ∧ strand.frames = g :: callers ∧
+    now.frames = f :: callers ∧ now.holding = strand.holding
+
+private theorem resumed_ready {m : Machine SourcePt} {s : StrandId} {strand : Strand SourcePt}
+    {g f : Frame SourcePt} {callers : List (Frame SourcePt)}
+    (now : Strand SourcePt) (live : m.ended = none) (stack : strand.frames = g :: callers)
+    (going : now.completed = false) (idle : now.pending = []) (run : now.mode = .run)
+    (frames : now.frames = f :: callers) (holding : now.holding = strand.holding)
+    (found : m.strand? s = some now) : Ready m s f ∧ Resumed m s strand g f :=
+  ⟨⟨live, now, found, going, idle, run, callers, frames⟩, now, callers, found, stack, frames, holding⟩
+
 section Row
 
 private theorem committed {a b : Machine SourcePt} {s : StrandId} {z st : Strand SourcePt}
@@ -220,10 +234,10 @@ theorem waits_after (ready : Ready made s g) (running : made.strand? s = some st
     ∃ st, n1.strand? s = some st ∧ st.completed = false ∧ st.pending = [] ∧
       st.mode = .host (made.counts g.origin).hostCalls dest writes next none ∧ st.origin = g.origin ∧
       st.writes = strand.writes ∧ st.reached = strand.reached ∧ st.holding = strand.holding ∧
-      (∃ callers, st.frames = { g with point := next } :: callers) ∧ n1.store = store := by
+      (∃ callers, strand.frames = g :: callers ∧ st.frames = { g with point := next } :: callers) ∧ n1.store = store := by
   obtain ⟨_, z, hz, going, _⟩ := id ready
   obtain rfl := Option.some.inj (running.symm.trans hz)
-  obtain ⟨sid, _, idle, callers, _, N, es, raw, rfl⟩ := row_step ready running row step
+  obtain ⟨sid, _, idle, callers, _, N, es, stack, raw, rfl⟩ := row_step_stack ready running row step
   have set_ : ∀ {X : Strand SourcePt}, N.strands = Strands.setL (made.afterRow s store events).strands X →
       X.id = s → (commit N es).strand? s = some X := by
     intro X strands id_
@@ -237,7 +251,7 @@ theorem waits_after (ready : Ready made s g) (running : made.strand? s = some st
   · cases raw
     refine ⟨Kernel.HostCalls.waiting strand g callers
       ((made.afterRow s store events).counts g.origin).hostCalls dest writes next none,
-      set_ ?_ sid, going, idle, rfl, rfl, rfl, rfl, rfl, ⟨callers, rfl⟩, ?_⟩
+      set_ ?_ sid, going, idle, rfl, rfl, rfl, rfl, rfl, ⟨callers, stack, rfl⟩, ?_⟩
     · rw [Strands.setStrand_strands, Machine.emit_strands, Strands.setCounts_strands]
       rfl
     · rw [waiting_store]
@@ -259,10 +273,11 @@ theorem now_wrote (ready : Ready made s g) (running : made.strand? s = some stra
       n1.store = last.store ∧ n1.trace = last.trace ∧
       Puts store ((writes.map strand.reached).zip (env.inputs.hostWrites g.origin
         (made.counts g.origin).hostCalls)) atEnd.store ∧
-      (n1.ended = none → Ready n1 s { g with point := next }) := by
+      (n1.ended = none → Ready n1 s { g with point := next } ∧
+        Resumed n1 s strand g { g with point := next }) := by
   obtain ⟨_, z, hz, going, idle, run, _, frames⟩ := id ready
   obtain rfl := Option.some.inj (running.symm.trans hz)
-  obtain ⟨sid, _, _, callers, _, N, es, raw, rfl⟩ := row_step ready running row step
+  obtain ⟨sid, _, _, callers, _, N, es, stack, raw, rfl⟩ := row_step_stack ready running row step
   subst sid
   rw [← Machine.afterRow_counts made strand.id store events g.origin]
   have look : (made.afterRow strand.id store events).strand? strand.id = some strand :=
@@ -312,8 +327,8 @@ theorem now_wrote (ready : Ready made s g) (running : made.strand? s = some stra
         exact puts
       case refine_3 =>
         intro live
-        refine ⟨live, { strand with steps := strand.steps + 1, frames := { g with point := next } :: callers },
-          ?_, going, idle, run, callers, rfl⟩
+        let now := { strand with steps := strand.steps + 1, frames := { g with point := next } :: callers }
+        refine resumed_ready now live stack going idle run rfl rfl ?_
         refine committed look ?_ rfl
         rw [lifecycleWrite_strands put, writePairs_strands wrote, Machine.emit_strands, Strands.setCounts_strands]
       unfold hostNowEnd?
@@ -349,7 +364,7 @@ theorem host_delivered {R : Reader} {src : SourceProgram} {env : Env} {start : E
           (env.inputs.hostWrites g.origin (made.counts g.origin).hostCalls)) atEnd.store ∧
         SameOn (Readable id s strand.holding) atEnd.store after ∧
         (delivered :: rest) <:+ (m :: prior) ∧ earlier.length < rest.length ∧
-        Ready delivered s { g with point := next } ∧
+        (Ready delivered s { g with point := next } ∧ Resumed delivered s strand g { g with point := next }) ∧
         (∀ x between, (x :: between) <:+ (m :: prior) → earlier.length < between.length →
           between.length < rest.length → ¬ Reader.RunsIn x s f.readAct) ∧
         (∀ c, (strand.reached dest).root ≠ .constant c) ∧
@@ -373,7 +388,7 @@ theorem host_delivered {R : Reader} {src : SourceProgram} {env : Env} {start : E
     simp only [HostWrote, Bool.false_eq_true, ↓reduceIte]
     exact ⟨n1, sub, done⟩
   | true =>
-    obtain ⟨st, found, going, idle, mode, origin, holds, reached, holding, ⟨callers, frames⟩, store1⟩ :=
+    obtain ⟨st, found, going, idle, mode, origin, holds, reached, holding, ⟨callers, stack, frames⟩, store1⟩ :=
       waits_after row.ready row.running row.row step
     have busy : st.frames ≠ [] := by rw [frames]; exact List.cons_ne_nil _ _
     obtain ⟨live, z, hz, _, _, run, _⟩ := id ready
@@ -413,10 +428,11 @@ theorem host_delivered {R : Reader} {src : SourceProgram} {env : Env} {start : E
         omega
       · rw [delivered] at liveD ⊢
         simp only [Strand.goto, frames] at liveD ⊢
-        refine ⟨liveD, { st with
+        let now := { st with
           steps := st.steps + 1
           mode := .run
-          frames := { g with point := next } :: callers }, ?_, going, idle, rfl, callers, rfl⟩
+          frames := { g with point := next } :: callers }
+        refine resumed_ready now liveD stack going idle rfl rfl holding ?_
         refine committed foundD ?_ rfl
         rw [lifecycleWrite_strands put, Machine.emit_strands]
       · rintro x between subX lo hi ⟨z, _, _, seen, runs, _⟩
@@ -544,6 +560,7 @@ theorem host_arrived {R : Reader} {src : SourceProgram} {env : Env} {start : Ent
       (.host fn args waits dest writes next))
     (same : next.caller = g.point.caller) :
     f = { g with point := next } ∧ R.Moment src m prior s f m.view [] ∧
+    Resumed m s strand g f ∧
     ∃ atEnd, HostWrote (m :: prior) s made earlier g strand store events fn args waits dest writes next
       (env.inputs.hostOutcome g.origin (made.counts g.origin).hostCalls)
       (env.inputs.hostWrites g.origin (made.counts g.origin).hostCalls) atEnd ∧
@@ -555,7 +572,7 @@ theorem host_arrived {R : Reader} {src : SourceProgram} {env : Env} {start : Ent
         (∀ c, dest.root ≠ .constant c) ∧
         after.put (strand.reached dest) (some (env.inputs.hostOutcome g.origin
           (made.counts g.origin).hostCalls)) = some m.store := by
-  obtain ⟨atEnd, wrote, before, after, delivered, rest, first, puts, second, sub, later, runs, paused, fixed, put⟩ :=
+  obtain ⟨atEnd, wrote, before, after, delivered, rest, first, puts, second, sub, later, ⟨runs, resumed⟩, paused, fixed, put⟩ :=
     host_delivered h free ex ready arrives row
   have reach := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons _ _)))
   have source := (h.runsAt free reach).source
@@ -574,7 +591,8 @@ theorem host_arrived {R : Reader} {src : SourceProgram} {env : Env} {start : Ent
     have moment : R.Moment src m prior s f m.view [] :=
       .inr ⟨made, earlier, g, strand, store, events, .host fn args waits dest writes next, row,
         rfl, m, prior, List.suffix_refl _, later, ⟨_, _, _, found, mode, frames, rfl⟩, paused, rfl⟩
-    exact ⟨(List.cons.inj (frames.symm.trans frames')).1, moment, atEnd, wrote, before, after,
+    have frame := (List.cons.inj (frames.symm.trans frames')).1
+    exact ⟨frame, moment, by rw [frame]; exact resumed, atEnd, wrote, before, after,
       first, puts, second, fixed, put⟩
   · exact absurd runs (row.last delivered rest shorter later _ own)
 
@@ -670,7 +688,7 @@ theorem host_ended {R : Reader} {src : SourceProgram} {env : Env} {start : Entry
   have straight := ((reached_strands real.1 real.2.2.1).2.2 strand (List.mem_of_find?_eq_some row.running)).redirect
   have direct : strand.reached = id := funext (Strand.reached_nil straight)
   have gives := hostGives_of_base h.base h.hostArguments running row.row declared passed
-  obtain ⟨frame, moment, atEnd, wrote, before, after, first, puts, second, fixed, put⟩ :=
+  obtain ⟨frame, moment, _, atEnd, wrote, before, after, first, puts, second, fixed, put⟩ :=
     host_arrived h free ex ready arrives row same
   have ended : CallEnds R src (m :: prior) s made earlier g store events params atEnd
       (.host fn args waits dest writes next) := .host _ _ _ _ _ _ _ _ _ row.running gives wrote
