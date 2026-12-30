@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Forms.SecondStatement
 import Whitefoot.DescribeProof.Expressions.ReadingRoots
 import Whitefoot.DescribeProof.HeldReferences.Edges
 import Whitefoot.DescribeProof.TupleResult
@@ -396,6 +397,27 @@ theorem failure_edge (phase : pt.phase = 0) (kind : s.prod = "let_stmt") (form :
   simp only [edges, failureEdges, direct, failedExit, failureOf_some result index, Option.map_some,
     Option.toList_some, List.map_cons, List.map_nil]
   refine ⟨_, List.mem_append_right _ (List.mem_cons_self ..), _, rfl, rfl, typed, rfl⟩
+
+/-- Recover the binder and the one operand from the same propagation
+child. Both the row and the edge must use this name. -/
+theorem propagation_shape (grown : Grown s) (kind : s.prod = "let_stmt")
+    (form : formOf s = none) (passed : propagated? s = some e) :
+    valueForm? s = none ∧ (rowExprs s).head? = some e ∧
+      ∃ k x rest, s.kids = k :: .leaf x :: rest ∧
+        (k :: .leaf x :: rest).find? (·.prod == "ordinary_let_rhs") = none ∧ bindsAfter s = [x.text] := by
+  obtain ⟨ks, eq⟩ := node_of_prod (by decide) kind
+  obtain ⟨a, x, b, v, cs, rfl, _, _, _, right⟩ := FormsProof.let_kids (grown _ _ eq) (by rw [← eq]; exact form)
+  subst s
+  have side : v = "propagate_let_rhs" := by
+    by_contra ne
+    simp [propagated?, Tree.kids, Tree.prod, ne] at passed
+  subst v
+  have found : cs.find? (·.prod == "expr") = some e := by
+    simpa [propagated?, Tree.kids, Tree.prod] using passed
+  have kids := RowKids.lets a x b _ cs right found form
+  refine ⟨by simp [valueForm?, Tree.kids, Tree.prod], by rw [kids.rows]; rfl,
+    .leaf a, x, [.leaf b, .node "propagate_let_rhs" cs], rfl, by simp [Tree.prod], ?_⟩
+  simp [bindsAfter, Tree.stmt, Tree.prod, form, Tree.kids]
 
 /-- Read a propagation at its original position. Both outcomes resume
 the same expression walk at the concrete settling continuation. -/
@@ -935,6 +957,35 @@ theorem propagated_ends (h : DescribePremises w permits source env start receive
   obtain ⟨_, sameStore, sameEvents, sameValue⟩ := called'.same op
   rw [sameValue, ty]
   exact ⟨outcome, failed, decoded, sameStore, sameEvents, result⟩
+
+/-- Dispatch the unrewritten propagation directly from the statement
+reading and the actual return control. -/
+theorem propagation_return_ends (h : DescribePremises w permits source env start received)
+    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (known : CodeKnown R source)
+    (free : RaceFreeRuns (R.started source start received) env)
+    (so : DescribedSoFar (R := R) source env start received m prior) (plain : m.Plain)
+    (described : R.Described source env start (m :: prior))
+    (walks : ExpressionsTake R source env start m prior) (others : OthersKeep R source env m prior)
+    (here : Here R source m prior sid f strand fn stmt initial inputs)
+    {store : Store} {events : List RowEvent} {rs : List Owned}
+    (row : execRow strand.reach (Code.rowAt (R.code source) f.point f.act) m.store [] = .ok store events (.ret rs))
+    (passes : PassesCall (R.symbolic source) (SPt.of f.point))
+    (phase : f.point.phase = 0) (kind : stmt.stmt.prod = "let_stmt")
+    (form : formOf stmt.stmt = none) {expr : Tree} (passed : propagated? stmt.stmt = some expr)
+    {dc : DeclaredCall (R.setting source)}
+    (decl : declaredCall? (R.params source) (R.stateParams source) (R.source source) fn.name expr = some dc)
+    (inside : dc.endsRow = false) (moved : partMove? (scopeAt fn f.point.pos) stmt.stmt = none) :
+    R.EndsAt source m prior sid f rs (m.afterRow sid store events) := by
+  obtain ⟨noValue, item, _, _, _, kids, ordinary, binds⟩ :=
+    propagation_shape (grown_at h.reads here.mem here.stands) kind form passed
+  obtain ⟨⟨_, atRow⟩, read, shape⟩ := propagating_source here.caller here.fn_ here.stands phase moved kind
+    form noValue kids ordinary passed decl inside f.readAct
+  have startRow : Code.rowAt (R.code source) f.point f.act =
+      sourceRowOf (R.params source) (R.source source) posInfo f.point f.readAct := by
+    rw [here.own]
+    exact (here.row row (fun _ eq => nomatch eq)).resolve_right (by simp [phase])
+  exact propagated_ends h covered formed known free so plain described walks others here row passes phase kind
+    form noValue passed item binds atRow read (startRow.trans shape)
 
 /-- Both propagation branches read the same result node at the operation
 cut. No later write or release enters its validity history. -/
