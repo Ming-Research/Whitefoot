@@ -344,6 +344,19 @@ example : ∃ p v, Sel.one (byte child) = .one p ∧
     parentRoute.extend (l := [1]) rfl
   exact atSecond.content (val := fun _ => 0) sharedFits rfl rfl
 
+-- The formation type must reach the base even when no element is selected.
+private def childRange (es : List Place) : Sel := .elems (byte child).run es
+
+example : EntriesTyped.SupportedPosition twoArrays sharedChild rt "Bytes" (childRange []) :=
+  .of_placed (hs := [Place.binding act "f"]) (by decide +kernel)
+
+example : EntriesTyped.SupportedPosition twoArrays sharedChild rt "Bytes"
+    (childRange [(byte child).below (Layout.slotPath 0)]) :=
+  .of_placed (hs := [Place.binding act "f"]) (by decide +kernel)
+
+#guard !RowEdit.selectionPlaced twoArrays sharedChild
+  (RowEdit.reachTy twoArrays sharedChild rt []) "Bytes" (childRange [])
+
 private def indexed : RPlace String :=
   ⟨.binding "f", [.content, .field 1, .content, .index "Bytes" 0]⟩
 

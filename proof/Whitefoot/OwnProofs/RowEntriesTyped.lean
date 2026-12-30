@@ -251,6 +251,38 @@ theorem elem_of_rangeElem {tc : TypeCells Ty} {t e : Ty} (h : tc.rangeElem? t = 
   · cases h
   · exact h
 
+/-- The physical typing carried onward from a formation. A descriptor
+word keeps its parent's route. Even an empty range has a typed base. -/
+def SupportedPosition (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty)
+    (t : Ty) : Sel → Prop
+  | .one q => SupportedRoute tc s rt q t ∨
+      t = tc.word ∧ ∃ n u, n < q.path.length ∧
+        SupportedRoute tc s rt ⟨q.root, q.path.take n⟩ u ∧ wordPath tc u (q.path.drop n) = true
+  | .elems base es => ∃ a e, SupportedRoute tc s rt base a ∧ tc.elem a = some e ∧
+      tc.rangeElem? t = some e ∧ ∀ q ∈ es, SupportedRoute tc s rt q e
+
+theorem SupportedPosition.of_placed {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
+    {hs : List Place} {t : Ty} {z : Sel}
+    (placed : RowEdit.selectionPlaced tc s (RowEdit.reachTy tc s rt hs) t z = true) :
+    SupportedPosition tc s rt t z := by
+  cases z with
+  | one q =>
+    simp only [RowEdit.selectionPlaced, RowEdit.selectionTyped, Bool.or_eq_true,
+      Bool.and_eq_true, beq_iff_eq] at placed
+    rcases placed with addr | ⟨word, parent⟩
+    · exact .inl (.of_lookup addr)
+    obtain ⟨n, mem, found⟩ := List.any_eq_true.mp parent
+    cases addr : RowEdit.addressTy tc s (RowEdit.reachTy tc s rt hs) ⟨q.root, q.path.take n⟩ with
+    | none => simp [addr] at found
+    | some u =>
+      exact .inr ⟨word, n, u, List.mem_range.mp mem, .of_lookup addr, by simpa [addr] using found⟩
+  | elems base es =>
+    have typed : RowEdit.selectionTyped tc s (RowEdit.reachTy tc s rt hs) t (.elems base es) = true := by
+      simpa only [RowEdit.selectionPlaced, Bool.or_false] using placed
+    obtain ⟨a, e, storage, elem, decl, _, slots⟩ := RowEdit.range_types typed
+    exact ⟨a, e, .of_lookup (RowEdit.storage_facts storage).1, elem, decl,
+      fun q mem => .of_lookup (slots q mem)⟩
+
 /-- What `bindingTyped` asks of an entry binding, read from its selection. -/
 private def selTyped (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (t : Ty) : Option Sel → Bool
   | some (.one q) => typedAt tc s rt t q
