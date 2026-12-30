@@ -1,0 +1,249 @@
+import Whitefoot.ConcurrencyProof.PartRows
+import Whitefoot.ConcurrencyProof.MemberAccumulates
+import Whitefoot.ConcurrencyProof.CellLaws
+
+/-! # From an executed accumulation to its operand and final put [PAR-4]
+
+Work in one execution. In particular, the operand need not be known to
+finish until the actual row has reached its continuation. -/
+
+namespace Kernel.CellDelivery
+
+open Varied Operand
+
+variable {P : Type} {r : StrandReach} {s t : Store} {es acc : List RowEvent}
+  {ctl finish : Control P} {p q temp : Place} {u v : Owned} {T : Owned → Prop}
+
+private theorem readOld {k : Held → Row P}
+    (get : s.get? (p.redirectBy r.redirect) = some (.owned u))
+    (row : execRow r (.read p k) s acc = .ok t es ctl) :
+    execRow r (k (.owned u)) s (acc ++ [accessAt .read (p.redirectBy r.redirect)]) = .ok t es ctl := by
+  rw [execRow] at row
+  split at row
+  · rename_i _ _ got
+    cases get.symm.trans got
+    exact row
+  · cases row
+
+/-- The same operand judgment is used when the saved old value is the
+right operand. Its accesses have to spare the place supplying that value. -/
+theorem operation {old : Place} {left : Bool} {eval : List Owned → Except String Owned}
+    {op : Owned → Owned → Owned} {E : Row Held} {k : Held → Row P}
+    (get : s.get? (old.redirectBy r.redirect) = some (.owned u)) (typed : T u)
+    (rule : Combines left eval op T)
+    (free : ∀ mid events h, execRow r E s [] = .ok mid events (.goto h) →
+      ∀ a ∈ RowEvent.accesses events, a.place.overlaps (old.redirectBy r.redirect) = false)
+    (run : execRow r (accRow left eval old E k) s [] = .ok t es ctl) :
+    ∃ mid events d, execRow r E s [] = .ok mid events (.goto (.owned d)) ∧
+      T d ∧ mid.get? (old.redirectBy r.redirect) = some (.owned u) ∧
+      execRow r (k (.owned (op u d))) mid (operandEvents left (old.redirectBy r.redirect) events) =
+        .ok t es ctl := by
+  have keep : ∀ mid events h, execRow r E s [] = .ok mid events (.goto h) →
+      mid.get? (old.redirectBy r.redirect) = some (.owned u) := by
+    intro mid events h operand
+    have same := row_preserves operand (free mid events h operand)
+    exact (same.1.2 _ (ov_covers_refl _)).symm.trans get
+  have finishOp : ∀ mid events h, execRow r E s [] = .ok mid events (.goto h) →
+      execRow r (operated left eval k (.owned u) h) mid
+        (operandEvents left (old.redirectBy r.redirect) events) = .ok t es ctl →
+      ∃ d, h = .owned d ∧ T d ∧
+        execRow r (k (.owned (op u d))) mid (operandEvents left (old.redirectBy r.redirect) events) =
+          .ok t es ctl := by
+    intro mid events h _ rest
+    obtain ⟨d, result, eq, got, tail⟩ := operated_ok rest
+    have td := rule.operand u d result typed got
+    cases got.symm.trans (rule.value u d typed td)
+    exact ⟨d, eq, td, tail⟩
+  cases left with
+  | true =>
+    simp only [accRow, ↓reduceIte] at run
+    obtain ⟨mid, before, h, first, rest⟩ := of_execRow_graft (readOld get run)
+    obtain ⟨events, eq, all⟩ := execRow_after E first
+    rw [eq] at rest
+    have operand := all []
+    obtain ⟨d, rfl, td, tail⟩ := finishOp mid events h operand rest
+    exact ⟨mid, events, d, operand, td, keep _ _ _ operand, tail⟩
+  | false =>
+    simp only [accRow, Bool.false_eq_true, ↓reduceIte] at run
+    obtain ⟨mid, events, h, operand, rest⟩ := of_execRow_graft run
+    have same := keep _ _ _ operand
+    obtain ⟨d, rfl, td, tail⟩ := finishOp mid events h operand (readOld same rest)
+    exact ⟨mid, events, d, operand, td, same, tail⟩
+
+/-- The last instruction of a mark or a delivery from a temporary. -/
+theorem put (run : execRow r (.write p (.owned v) (.finish finish)) s acc = .ok t es ctl) :
+    ctl = finish ∧ s.put (p.redirectBy r.redirect) (some (.owned v)) = some t ∧
+    es = acc ++ [accessAt .write (p.redirectBy r.redirect)] := by
+  rw [execRow] at run
+  split at run
+  · rename_i _ _ done
+    simp only [execRow, RowResult.ok.injEq] at run
+    obtain ⟨rfl, rfl, rfl⟩ := run
+    refine ⟨rfl, done, ?_⟩
+    unfold RowEvent.ofWrite
+    cases (p.redirectBy r.redirect).path <;> rfl
+  · cases run
+
+/-- The displaced value goes to a separate temporary. Both puts are
+from this execution, including the store immediately between them. -/
+theorem displaced {hold : Held → Held} (owned : ∀ w, hold (.owned w) = .owned w)
+    (get : s.get? (p.redirectBy r.redirect) = some (.owned u))
+    (apart : (temp.redirectBy r.redirect).overlaps (p.redirectBy r.redirect) = false)
+    (run : execRow r (displace hold p temp finish (.owned v)) s acc = .ok t es ctl) :
+    ∃ mid, s.put (temp.redirectBy r.redirect) (some (.owned u)) = some mid ∧
+      mid.get? (p.redirectBy r.redirect) = some (.owned u) ∧
+      mid.put (p.redirectBy r.redirect) (some (.owned v)) = some t ∧ ctl = finish ∧
+      es = ((acc ++ [accessAt .read (p.redirectBy r.redirect)]) ++
+        [accessAt .write (temp.redirectBy r.redirect)]) ++ [accessAt .write (p.redirectBy r.redirect)] := by
+  unfold displace at run
+  have rest := readOld get run
+  rw [owned, execRow] at rest
+  split at rest
+  · rename_i mid _ save
+    obtain ⟨eq, last, log⟩ := put rest
+    refine ⟨mid, save, (FrameStep.get?_put_apart save apart).trans get, last, eq, ?_⟩
+    rw [log]
+    unfold RowEvent.ofWrite
+    cases (temp.redirectBy r.redirect).path <;> rfl
+  · cases rest
+
+/-- Restrictions on every write access in the executed row, including
+claims that would leave no edit. -/
+def Exact (q : Place) (events : List RowEvent) : Prop :=
+  ∀ a ∈ RowEvent.accesses events, a.writes = true → a.place.overlaps q = true →
+    a.place = q ∧ a.kind ≠ .consume
+
+theorem mark (hit : p.redirectBy r.redirect = q)
+    (run : execRow r (.write p (.owned v) (.finish finish)) s [] = .ok t es ctl) :
+    Exact q es ∧ t.get? q = some (.owned v) := by
+  obtain ⟨_, write, log⟩ := put run
+  subst q
+  refine ⟨?_, StateProof.get?_put_self write⟩
+  rw [log]
+  intro a mem _ _
+  cases List.mem_singleton.mp (show a ∈ [({ kind := .write, place := p.redirectBy r.redirect } : Access)] from mem)
+  exact ⟨rfl, by intro h; cases h⟩
+
+private theorem exactLog {left : Bool} {events : List RowEvent}
+    (free : ∀ a ∈ RowEvent.accesses events, a.place.overlaps q = false)
+    (apart : temp.overlaps q = false) :
+    Exact q (((operandEvents left p events ++ [accessAt .read q]) ++
+      [accessAt .write temp]) ++ [accessAt .write q]) := by
+  have first : Exact q (operandEvents left p events) := by
+    intro a mem write hit
+    cases left with
+    | false =>
+      change a ∈ RowEvent.accesses (events ++ [accessAt .read p]) at mem
+      rw [RowEvent.accesses_append] at mem
+      rcases List.mem_append.mp mem with seen | read
+      · rw [free a seen] at hit
+        cases hit
+      · change a ∈ [({ kind := .read, place := p } : Access)] at read
+        cases List.mem_singleton.mp read
+        cases write
+    | true =>
+      change a ∈ ({ kind := .read, place := p } : Access) :: RowEvent.accesses events at mem
+      rcases List.mem_cons.mp mem with rfl | seen
+      · cases write
+      · rw [free a seen] at hit
+        cases hit
+  intro a mem write hit
+  rw [RowEvent.accesses_append, RowEvent.accesses_append, RowEvent.accesses_append] at mem
+  rcases List.mem_append.mp mem with prior | last
+  · rcases List.mem_append.mp prior with before | saved
+    · rcases List.mem_append.mp before with earlier | read
+      · exact first a earlier write hit
+      · change a ∈ [({ kind := .read, place := q } : Access)] at read
+        cases List.mem_singleton.mp read
+        cases write
+    · change a ∈ [({ kind := .write, place := temp } : Access)] at saved
+      cases List.mem_singleton.mp saved
+      cases apart.symm.trans hit
+  · change a ∈ [({ kind := .write, place := q } : Access)] at last
+    cases List.mem_singleton.mp last
+    exact ⟨rfl, by intro h; cases h⟩
+
+/-- Includes the case where a temporary supplies the old value. In that
+case the source proof must show it still holds the current value. -/
+theorem accumulate {old : Place} {left : Bool} {eval : List Owned → Except String Owned}
+    {op : Owned → Owned → Owned} {E : Row Held} {hold : Held → Held} {identity : Owned}
+    (hit : p.redirectBy r.redirect = q)
+    (get : s.get? q = some (.owned u)) (saved : s.get? (old.redirectBy r.redirect) = some (.owned u))
+    (typed : T u) (law : (AccRow.mk op identity).Lawful T) (rule : Combines left eval op T)
+    (owned : ∀ w, hold (.owned w) = .owned w) (apart : (temp.redirectBy r.redirect).overlaps q = false)
+    (free : ∀ mid events h, execRow r E s [] = .ok mid events (.goto h) →
+      ∀ a ∈ RowEvent.accesses events, a.place.overlaps (old.redirectBy r.redirect) = false ∧
+        a.place.overlaps q = false)
+    (run : execRow r (accRow left eval old E (displace hold p temp finish)) s [] = .ok t es ctl) :
+    Exact q es ∧ ctl = finish ∧ ∃ d mid events, T d ∧
+      execRow r E s [] = .ok mid events (.goto (.owned d)) ∧
+      T (op u d) ∧ t.get? q = some (.owned (op u d)) ∧
+      t.get? (temp.redirectBy r.redirect) = some (.owned u) := by
+  subst q
+  obtain ⟨mid, events, d, operand, td, _, tail⟩ :=
+    operation saved typed rule (fun _ _ _ h a ha => (free _ _ _ h a ha).1) run
+  have quiet := fun a ha => (free _ _ _ operand a ha).2
+  have same := row_preserves operand quiet
+  have current := (same.1.2 _ (ov_covers_refl _)).symm.trans get
+  obtain ⟨_, save, _, last, eq, log⟩ := displaced owned current apart tail
+  have back : (p.redirectBy r.redirect).overlaps (temp.redirectBy r.redirect) = false := by
+    rw [Place.overlaps, Bool.or_comm]
+    exact apart
+  refine ⟨?_, eq, d, mid, events, td, operand, law.2.1 u d typed td, StateProof.get?_put_self last,
+    (FrameStep.get?_put_apart last back).trans (StateProof.get?_put_self save)⟩
+  rw [log]
+  exact exactLog quiet apart
+
+theorem memberMark {c : SiteCode} {w : MemberAt} {pt : SourcePt} {f : SourceFn} {pi : PosInfo}
+    {x name : String} {e : Tree} {act : ActId} {result : Control SourcePt}
+    (point : SetPoint c w pt f pi x e) (found : pi.scope.lookup x = some name)
+    (constant : constant? c.base.params c.base.source e = some v) (marked : c.marks pt.fn pt.pos = true)
+    (hit : (w.place act (.binding act name)).redirectBy r.redirect = q)
+    (run : execRow r (Code.rowAt c pt act) s [] = .ok t es result) :
+    Exact q es ∧ t.get? q = some (.owned v) ∧ Transfers result := by
+  rcases point.marks (act := act) found constant marked with dead | ⟨control, transfer, row⟩
+  · exact (dead.no run).elim
+  rw [row] at run
+  obtain ⟨exact_, value⟩ := mark hit run
+  exact ⟨exact_, value, (put run).1.symm ▸ transfer⟩
+
+/-- Use the source point's own row and its independent operand execution.
+The binding supplying the old value may be a temporary. -/
+theorem memberOperation {c : SiteCode} {w : MemberAt} {pt : SourcePt} {f : SourceFn} {pi : PosInfo}
+    {x name o row : String} {e atom : Tree} {act : ActId} {result : Control SourcePt}
+    {tok : Tok} {left : Bool} {op : Owned → Owned → Owned} {identity : Owned}
+    (point : SetPoint c w pt f pi x e) (found : pi.scope.lookup x = some name)
+    (binary : binaryRow? c.base.params c.base.source e =
+      some (row, if left then named tok else atom, if left then atom else named tok))
+    (source : pi.scope.lookup tok.text = some o)
+    (held : c.base.params.displaced c.base.source { pt with caller := none } act ≠ some .vacant)
+    (local_ : w.isOuter displacedName = false) (home : w.home act displacedName = act)
+    (hit : (w.place act (.binding act name)).redirectBy r.redirect = q)
+    (get : s.get? q = some (.owned u))
+    (saved : s.get? ((w.place act (.binding act o)).redirectBy r.redirect) = some (.owned u))
+    (typed : T u) (law : (AccRow.mk op identity).Lawful T)
+    (rule : Combines left (c.base.params.operation row []) op T)
+    (apart : ((Place.binding act displacedName).redirectBy r.redirect).overlaps q = false)
+    (free : ∀ mid events h, execRow r (c.operandRow pt act pi atom) s [] = .ok mid events (.goto h) →
+      ∀ a ∈ RowEvent.accesses events,
+        a.place.overlaps ((w.place act (.binding act o)).redirectBy r.redirect) = false ∧
+        a.place.overlaps q = false)
+    (run : execRow r (Code.rowAt c pt act) s [] = .ok t es result) :
+    Exact q es ∧ Transfers result ∧ ∃ d mid events, T d ∧
+      execRow r (c.operandRow pt act pi atom) s [] = .ok mid events (.goto (.owned d)) ∧
+      T (op u d) ∧ t.get? q = some (.owned (op u d)) ∧
+      t.get? ((Place.binding act displacedName).redirectBy r.redirect) = some (.owned u) := by
+  rcases point.accumulates found binary source held local_ home with dead | ⟨_, _, _, _, _, made⟩
+  · exact (dead.no run).elim
+  rw [made] at run
+  obtain ⟨exact_, eq, delivery⟩ := accumulate hit get saved typed law rule (fun _ => rfl) apart free run
+  exact ⟨exact_, .inr ⟨_, _, _, eq⟩, delivery⟩
+
+#print axioms memberOperation
+#print axioms accumulate
+#print axioms memberMark
+#print axioms operation
+#print axioms displaced
+#print axioms mark
+
+end Kernel.CellDelivery
