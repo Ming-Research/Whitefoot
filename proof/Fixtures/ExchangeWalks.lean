@@ -70,6 +70,38 @@ def missingIndex (name : String) : Bool :=
 #guard missingIndex "i" && missingIndex "j"
 #guard !missingIndex "unused"
 
+/-! ## Taking a whole binding during the second walk
+
+This exercises the model's operand grammar. OWN-16 does not admit
+an explicit move on a copy index in an accepted source program. -/
+
+private def movingElement : Tree :=
+  .node "place" [.node "pbase" [wordLeaf "p"], .node "psuffix" [wordLeaf "^"],
+    .node "psuffix" [wordLeaf "[", moveOf "j", wordLeaf "]"]]
+
+private def consumingWalk (want : Place) : Bool := Id.run do
+  let rd : ActReads (elements true) :=
+    { names := [("p", "p"), ("i", "i"), ("j", "j")], referent := fun r => if r == "p" then some "p^" else none,
+      litTy := fun _ => some unitTy, exprTy := fun _ => none }
+  let some (as, l) := placeActs rd "left" 20 (element "i") | return false
+  let some (bs, _) := placeActs rd "right" 20 movingElement | return false
+  let some ref := l.through | return false
+  let some (.write "j" [] .consumed _) := bs.getLast? | return false
+  let (st, a, v) := exchanging 0 2
+  let first := st.applyAll as
+  let last := first.applyAll bs
+  let some store := a.store.put (pl "j") none | return false
+  let atSlot := fun (state : State (elements true)) (s : Store) => Id.run do
+    let [t] := state.targetsOf state.nodes.length ref | return false
+    return throughPlace (elements true) state v s ref t l.path == some want &&
+      s.get? want == some (.owned (u 7))
+  return st.actsFormed (as ++ bs) && atSlot first a.store && atSlot last store &&
+    first.rootVer "j" != last.rootVer "j" && (store.get? (pl "j")).isNone
+
+#guard consumingWalk (slot 0)
+#guard !consumingWalk (slot 2)
+#guard !consumingWalk (pl "j")
+
 /-! ## Formation and write typing
 
 This tests the local implication from formation to write typing, without

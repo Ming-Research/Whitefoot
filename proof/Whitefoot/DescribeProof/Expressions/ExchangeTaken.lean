@@ -42,6 +42,8 @@ theorem exchange_completed {R : Reader} {src : SourceProgram} {env : Env} {start
     (td : d.WritesTyped (((st.perform i).perform j).perform c))
     (unit : rd.exprTy e = some ty ∧ (R.setting src).typed .unit ty = true)
     (through : ∀ out, ActsTaken (R.setting src) st [i, j] a a held out →
+      Saved ((st.perform i).perform j) a out left (.owned x) →
+      Saved ((st.perform i).perform j) a out right (.owned y) →
       (∀ z, out z → CoversUnder (R.setting src) ((st.perform i).perform j) a z →
         l.Is ((st.perform i).perform j) a z p ∧ r.Is ((st.perform i).perform j) a z q) →
       ExchangeThrough R src m prior s f
@@ -58,7 +60,7 @@ theorem exchange_completed {R : Reader} {src : SourceProgram} {env : Env} {start
   obtain ⟨b, final, taken, store, _, after, value⟩ :=
     exchange_store h writes led ready found wc wd edge tc td unit.2 sx sy px one two made (kept _)
       made' (kept' _) (fun z hz cover => (both z hz cover).1) (fun z hz cover => (both z hz cover).2)
-      safe (through out reads both)
+      safe (through out reads sx sy both)
   refine ⟨b, final, reads.append taken, store, ?_, ?_⟩
   · have all := validOn_after valid after
     simp only [List.append_assoc] at all ⊢

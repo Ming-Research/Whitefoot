@@ -128,6 +128,8 @@ def ExchangeThrough (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
   ∀ b out, ActsTaken (R.setting src) st [i] a b held out → b.store = mid → b.place = a.place →
       InRow R src m prior s f (acc ++ changeRecords p (some (.owned y))) [j, .lit result .unit ty] (st.perform i) b out →
       ∀ z, out z → CoversUnder (R.setting src) (st.perform i) b z →
+      ∀ v, held v → CoversUnder (R.setting src) st a v →
+      evalAll (R.setting src) z st = evalAll (R.setting src) v st → z.place = v.place → z.took = v.took →
       ∀ root old ty base path, Writes.Wrote st (st.perform i) a z root old ty base p path (some (.owned y)) →
       r.through ≠ none → ({ r with root := none } : PlaceAt).Is (st.perform i) b z q
 
@@ -170,7 +172,7 @@ theorem exchange_store (h : DescribePremises w permits src env start received)
   have target : ∀ z, after z → CoversUnder (R.setting src) (st.perform i) b z →
       Kernel.WrittenAt (st.perform i) z b q (some (.owned x)) j ∧ WriteStands (st.perform i) z b j := by
     intro z hz covers
-    obtain ⟨v, hv, before, memo, same, _, root, address, old, t, base, path, change⟩ :=
+    obtain ⟨v, hv, before, memo, same, took, root, address, old, t, base, path, change⟩ :=
       exchange_wrote h.laws wf wi (RootTypes.formed_one fi) taken places (p := p) (y := .owned y) (by rw [store]; exact one)
         (fun u hu cu => (FormsProof.writing_written wi (first u hu cu) (sy u hu cu)).1) hz covers
     by_cases direct : r.through = none
@@ -205,7 +207,7 @@ theorem exchange_store (h : DescribePremises w permits src env start received)
         | none => exact absurd hr direct
         | some ref => simpa only [PlaceAt.writing, hr] using wj
       exact FormsProof.writing_written through
-        (second b after taken store places next z hz covers root old t base path change direct)
+        (second b after taken store places next z hz covers v hv before memo same took root old t base path change direct)
         (saved z hz covers)
   obtain ⟨c, out, written, final, placed, valid', done⟩ :=
     exchange_write writes ready found next tj target

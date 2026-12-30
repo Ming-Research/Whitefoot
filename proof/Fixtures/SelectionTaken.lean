@@ -347,7 +347,7 @@ private def swapTrace (input : Option Prelude.KeySet) : Option (Bool × Bool × 
 /-- Calculate the actual holder lists at the two writes. Only the
 payload binding and declarations are supplied here. The borrow and
 exchange acts are derived from the two expressions in the parsed arm. -/
-private def swapHolders : Option (Bool × Bool × Bool) := do
+private def swapHolders : Option (Bool × Bool × Bool × List Bool) := do
   let src ← swapSource
   let f ← src.fn? "main"
   let spelled := fun (e : Tree) => String.join (e.tokens.map (·.text))
@@ -379,7 +379,7 @@ private def swapHolders : Option (Bool × Bool × Bool) := do
      .declare "keys" keys "payload" "keys version"]
   let selected := (bound.applyAll pickActs).perform (.declare "entries" entries "selection" "entries version")
   let priorActs := swapActs.take (swapActs.length - 3)
-  let [first, .through ref path (.value "swap operand 0") _, .lit "swap" .unit _] :=
+  let [first, .through ref path (.value "swap operand 0") ver, .lit "swap" .unit _] :=
     swapActs.drop priorActs.length | none
   let .write "spare" [] (.value "swap operand 1") _ := first | none
   let [.read "swap operand 0" "spare" [], second] := priorActs.drop (priorActs.length - 2) | none
@@ -390,9 +390,19 @@ private def swapHolders : Option (Bool × Bool × Bool) := do
   let beforeWrite := selected.applyAll priorActs
   let afterWrite := beforeWrite.perform first
   let expected := [(entries, "entries version")]
+  let [target] := afterWrite.targetsOf afterWrite.nodes.length ref | none
+  let .entries _ _ := target.capture | none
+  let secondWrite : Act σ := .through ref path (.value "swap operand 0") ver
+  let prefixActs := priorActs.take (priorActs.length - 1)
   return (beforeWrite.holdersOf ref == expected, afterWrite.holdersOf ref == expected,
-    afterWrite.rootVer "spare" != beforeWrite.rootVer "spare")
+    afterWrite.rootVer "spare" != beforeWrite.rootVer "spare",
+    [target.capture.isRun, afterWrite.fromMap target, afterWrite.offsetHeld target path,
+     selected.actsFormed prefixActs, second.formedIn (selected.applyAll prefixActs),
+     first.formedIn beforeWrite, secondWrite.formedIn afterWrite, selected.actsFormed swapActs])
 
-#guard swapHolders == some (true, true, true)
+-- The local selection is a map run. Its element has no version offset.
+-- The second read fails formation already. Performing unformed acts
+-- above only inspects the holder names and does not establish an edge.
+#guard swapHolders == some (true, true, true, [true, true, false, true, false, false, false, false])
 
 end SelectionTaken
