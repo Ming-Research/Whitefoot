@@ -122,3 +122,28 @@ example {prm : RowParams} {src : Source} {s : SourceSite} (site : s ∈ sitesOf 
   temporaryOrigins here stmt save other read kind (sitesOf_accumulates site fn member listed)
 
 end Probe.MemberOldValue
+
+namespace Probe.MemberOldValue
+open Kernel Kernel.MemberEntry
+
+/-- The unclassified read of the actual cell must pass through a saved
+atom or a recognized operation, even if execution stops before the save. -/
+example {prm : RowParams} {src : Source} {s : SourceSite} (site : s ∈ sitesOf prm src)
+    {f : SourceFn} (fn : src.fn? s.fn = some f) {m : SoloMember} (member : m ∈ s.solo)
+    {i : Nat} (listed : i < (s.cells prm src).length)
+    {p : SPos} (here : p ∈ m.positions f) {t e : Tree} {x : String}
+    (stmt : (s.ctx prm src f m).stmt? p = some t)
+    (save : (s.ctx prm src f m).assigned? p t = some (.binding x,e))
+    (other : (s.ctx prm src f m).isCell (.binding x) ≠ some i)
+    {a : FootAccess SitePlace} (read : a ∈ (s.ctx prm src f m).plainAccesses p t)
+    (kind : a.use = .cellRead i false) :
+    let c := s.ctx prm src f m
+    x ∈ c.kept ∧ c.valueTaken i p = true ∧
+      ∃ σ, c.stateAt i p = some σ ∧ c.independent i σ p e = false ∧
+        (c.valueAt i σ p e = some .old ∨ ∃ how, c.valueAt i σ p e = some (.result how)) ∧
+        ((∃ ks, e.kids = [.node "atom" ks]) ∨
+          ∃ row, c.rowOver? i σ p e = some row ∧ c.atomHolds i σ p row.value = some .old ∧
+            c.independent i σ p row.operand = true) :=
+  temporaryUse here stmt save other read kind (sitesOf_accumulates site fn member listed)
+
+end Probe.MemberOldValue
