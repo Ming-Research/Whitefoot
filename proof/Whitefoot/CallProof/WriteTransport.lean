@@ -116,13 +116,46 @@ theorem PositionTyped.keep {tc : TypeCells T} {A : Place → Option Held → Pro
     have kept := protected_type edits safe held new typed.project
     exact .inr ⟨w, new, u, rfl, kept.imp_right fun h => ⟨Option.some.inj h.1, h.2⟩⟩
 
+/-- The projection of the common induction needed for a particular write.
+Its lower bound remains the launch even after a defining installation. -/
+def CoverWriters (ms : Nat → Machine SourcePt) (j t n : Nat) (y : StrandId) (a : Access) : Prop :=
+  ∀ i h z x e, j < i → Precedes i h t n → MadeAt ms i h z x e →
+    e.writes = true → e.place.covers a.place = true → ¬ OwnRelease (ms i) z e ∧ y <+: z
+
+theorem CoverWriters.restrict {d u m : Nat} {z : StrandId} {x : ActId} {a b : Access}
+    (writers : CoverWriters ms j t n y a) (hit : CoveringWrite ms d t n y a u m z x b) :
+    CoverWriters ms j u m y b := by
+  intro i h v w e after before made write covers
+  have bound := hit.within
+  have prior : Precedes i h t n := by unfold Precedes at before ⊢; omega
+  exact writers i h v w e after prior made write (ov_covers_trans covers hit.cover)
+
+theorem CoverWriters.exclude {i h : Nat} {z : StrandId} {x : ActId} {a e : Access}
+    (writers : CoverWriters ms j t n y a) (fresh : FreshIn ms j t n y a)
+    (after : j < i) (prior : Precedes i h t n) (made : MadeAt ms i h z x e)
+    (write : e.writes = true) (covers : e.place.covers a.place = true) : False := by
+  obtain ⟨program, below⟩ := writers i h z x e after prior made write covers
+  exact fresh ⟨i, h, z, x, e, after, prior, made, write, program, below, covers⟩
+
+/-- Emptiness after the launch step survives until a fresh installation.
+This needs freshness from the launch, never just from a suffix. -/
+theorem CoverWriters.empty {a : Access} (writers : CoverWriters ms j t n y a)
+    (fresh : FreshIn ms j t n y a) (run : RunTo c env ms p) (after : j < t) (lt : t < p)
+    (active : ∀ act name, a.place.root = .binding act name →
+      act ∈ (ms (j + 1)).store.acts ∧ act ∈ (ms t).store.acts)
+    (empty : (ms (j + 1)).store.root? a.place.root = none) :
+    (ms t).store.root? a.place.root = none := by
+  apply empty_before_definition (prior_edits run after lt active) empty
+  intro i h z x e lo hi made write root path
+  exact writers.exclude fresh lo (.inl hi) made write
+    (ov_covers_iff.mpr ⟨root, by rw [path]; exact List.nil_prefix⟩)
+
 /-- Writer attribution is for the original launch j. Only the minimum
 and edits start after the completed installation d. -/
 theorem after_installation {d : Nat} {a b : Access} {q : Place} {tc : TypeCells T}
     {root selected : Option T} (run : RunTo c env ms p) (start : j ≤ d) (later : d < t) (lt : t < p)
     (active : ∀ i, d < i → i ≤ t → q.root.inLifetime (ms i))
-    (writers : ∀ i h z x e, j < i → Precedes i h t n → MadeAt ms i h z x e →
-      e.writes = true → e.place.covers a.place = true → ¬ OwnRelease (ms i) z e ∧ y <+: z)
+    (writers : CoverWriters ms j t n y a)
     (shortest : ∀ i h z x e, CoveringWrite ms d t n y a i h z x e →
       b.place.path.length ≤ e.place.path.length)
     (covers : q.covers b.place = true) (hit : b.place.covers a.place = true)
@@ -145,6 +178,8 @@ theorem after_installation {d : Nat} {a b : Access} {q : Place} {tc : TypeCells 
       simpa [Store.rootExists] using last
     | _ => rfl
 
+#print axioms CoverWriters.restrict
+#print axioms CoverWriters.empty
 #print axioms after_installation
 #print axioms MemberLaunch.selected_write
 #print axioms PositionTyped.keep
