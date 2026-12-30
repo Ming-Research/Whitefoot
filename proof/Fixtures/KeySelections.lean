@@ -263,7 +263,7 @@ private def paired : RowParams :=
 private def names_ : List (String × String) :=
   ["s", "table", "twin", "a", "b", "bad", "p", "held", "kept", "again", "far"].map fun x => (x, x)
 
-/-- The atom a one-line program borrows or reads. -/
+/-- The expression on the right of a one-line binding. -/
 private def expressionOf (text : String) : Option (Source × Tree) := do
   let src := readSource (← DeclaredPlaces.treeOf s!"fn main() -> result: u64 pure \{\n  let x = {text};\n  return 0_u64;\n}\n")
   let f ← src.fn? "main"

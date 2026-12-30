@@ -636,8 +636,9 @@ def evalThen (caller : String) (fuel : Nat) (e : Tree) (k : Kind T → Walk T Un
     match instanceOf? prm src caller none e with
     | some (t, as) => target x tc prm src scope fuel t as
     | none => do
+      let start := (← get).offset
       let κ ← expr x tc prm src scope fuel e
-      k κ
+      afterOperand start (fun act => withExpr prm src act scope fuel e) (k κ)
 
 /-- A value taken back out of the binding that holds it (`takeOne`). -/
 def takeOne : Option Bool → Walk T (Kind T)
