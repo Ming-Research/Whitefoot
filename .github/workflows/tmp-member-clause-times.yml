@@ -1,0 +1,105 @@
+name: MemberClauses case timings
+
+on:
+  push:
+    branches: ['wf-try/**']
+
+permissions:
+  contents: read
+
+jobs:
+  timings:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 110
+    defaults:
+      run:
+        working-directory: proof
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install pinned Lean and record host
+        run: |
+          git rev-parse HEAD
+          git rev-parse HEAD:proof/Fixtures/MemberClauses.lean
+          lscpu
+          nproc
+          sudo sysctl -w kernel.core_pattern=core
+          curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
+      - name: Prepare original imports from an empty Lake cache
+        run: |
+          export WHITEFOOT_CHECK_TIMEOUT=2700
+          perl ../.github/run-check.pl proof-build-unestimated lake build --wfail Fixtures.MemberResultCases
+      - name: Build the original fixture
+        run: |
+          test ! -e .lake/build/lib/lean/Fixtures/MemberClauses.olean
+          export WHITEFOOT_CHECK_TIMEOUT=2700
+          perl ../.github/run-check.pl proof-build-unestimated lake build --wfail Fixtures.MemberClauses
+      - name: Rebuild the fixture with per-case and per-phase clocks
+        run: |
+          set -o pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          path = Path("Fixtures/MemberClauses.lean")
+          source = path.read_text()
+          definitions, evaluation = source.split("#eval show IO Unit from do\n")
+          clock = '''@[noinline] def clock {α : Type} (phase : String) (act : Unit → α) : IO α := do
+            let started ← IO.monoMsNow
+            let result ← IO.mkRef (act ())
+            let ended ← IO.monoMsNow
+            IO.println s!"member phase {phase} {ended - started} ms"
+            result.get
+
+          def timed (label : String) (run : IO (List String)) : IO (List String) := do
+            IO.println s!"member start {label}"
+            let started ← IO.monoMsNow
+            let faults ← run
+            let ended ← IO.monoMsNow
+            IO.println s!"member end {label} {ended - started} ms"
+            return faults
+
+          '''
+          definitions = definitions.replace("def check ", clock + "def check ", 1)
+          definitions = definitions.replace(": List String :=", ": IO (List String) :=")
+          definitions = definitions.replace(":= Id.run do", ":= do", 1)
+          replacements = {
+              '  let src := readSource (.node "program" (judgedItems (linesBytes lines)))':
+                  '  let src ← clock "source" fun () => readSource (.node "program" (judgedItems (linesBytes lines)))',
+              '  let owed := m.unproved params src f (soloCode params src f [m])':
+                  '  let code ← clock "soloCode" fun () => soloCode params src f [m]\n'
+                  '  let owed ← clock "unproved" fun () => m.unproved params src f code',
+          }
+          for before, after in replacements.items():
+              assert definitions.count(before) == 1, before
+              definitions = definitions.replace(before, after)
+          finish, ending = evaluation.split("  unless faults.isEmpty", 1)
+          repeated, direct = finish.split("    [0, 1, 2].flatMap checkedDomain ++\n", 1)
+          group, = re.findall(r"flatMap fun same =>\n(.*)\) \+\+\n$", repeated, flags=re.S)
+          calls = re.split(r"\s+\+\+\s+", group.strip())
+          assert len(calls) == 8
+          entries = []
+          for same in ("true", "false"):
+              for call in calls:
+                  invocation = call.replace("same", same)
+                  entries.append((invocation.replace('"', ""), invocation))
+          for arm in range(3):
+              call = f"checkedDomain {arm}"
+              entries.append((call, call))
+          comment, *tail = direct.split("\n    check ")
+          assert "third family round" in comment and len(tail) == 3
+          for label, arguments in zip(("third family round", "division domain", "index bound"), tail):
+              entries.append((label, "check " + arguments.strip().removesuffix(" ++")))
+          assert len(entries) == 22 and len(set(label for label, _ in entries)) == 22
+          lines = ["#eval show IO Unit from do", "  let mut faults := []"]
+          for label, call in entries:
+              lines.append(f'  faults := faults ++ (← timed "{label}" ({call}))')
+          lines.append("  unless faults.isEmpty" + ending)
+          path.write_text(definitions + "\n".join(lines))
+          PY
+          export WHITEFOOT_CHECK_TIMEOUT=2700
+          perl ../.github/run-check.pl proof-build-unestimated lake build --wfail Fixtures.MemberClauses | tee "$RUNNER_TEMP/member-clause-times.log"
+          test "$(grep -c 'member end ' "$RUNNER_TEMP/member-clause-times.log")" -eq 22
+          test "$(grep -c 'member phase ' "$RUNNER_TEMP/member-clause-times.log")" -eq 66
