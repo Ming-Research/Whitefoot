@@ -43,6 +43,34 @@ private def slot (i : Sym) := StepR.index "Slots<Box<u64>>" i
     laterRules (at_ "v" [slot 0]) (at_ "v" [slot 1, .field 0]) true facts)
   [["OWN-17"], []]
 
+/- The holder of the array survives an element take. Check the scalar read
+   through that holder, including a join with an independent alternative.
+   A reference to the element itself instead becomes invalid. -/
+private def projected (target src : RPlace T) (borrow joined : Bool) : List String :=
+  let b : Body T := {
+    locals := [("v", "Slots<Box<u64>>", .own), ("w", "Slots<Box<u64>>", .own),
+      ("a", "Slots<u64>", .own), ("r", "Slots<Box<u64>>", .ref),
+      ("item", "Box<u64>", .ref), ("h", "Shelves", .own)]
+    offsets := #[none, none, some (src, .bare)] }
+  let c := ctxAt cells (fun _ q => q == .ltLen 2 (B "a")) b 0
+  let st : AState T := { live := ["v", "w", "a", "h"], scope := ["v", "w", "a", "h", "r", "item"] }
+  let paths := if joined then [Loc.path (B "w"), .path (B "v")] else [.path (B "v")]
+  let st := (st.bindRef "r" paths).bindRef "item" [.path (at_ "v" [slot 0])]
+  let p := at_ "a" [.index "Slots<u64>" 2]
+  let e := Ev.update target 1 [if borrow then .ref p else .own (bare p)] []
+  (laterArgumentRejections c st e).map (·.rule)
+
+#eval expectEq "availability through a surviving ancestor, a join and an invalidated holder"
+  ([false, true].map fun borrow =>
+    let target := at_ "v" [slot 0]
+    let field := via "r" [slot 0, .field 0]
+    [projected target field borrow false, projected target field borrow true,
+     projected target (via "item" [.field 0]) borrow false,
+     projected target (via "r" [.measure Layout.len]) borrow false,
+     projected (at_ "h" [.field 0]) (at_ "h" [.field 1, .measure Layout.len]) borrow false,
+     projected (at_ "v" [slot 0, .field 0]) field borrow false])
+  (List.replicate 2 [["OWN-17"], ["OWN-17"], ["REF-2"], [], [], []])
+
 private def admitted (target : String) : Bool :=
   let src := at_ "s" [.field 0]
   let b : Body T := {

@@ -294,7 +294,7 @@ theorem guard_read (h : d.Entered) (only : d.node.evs = [.atomicBegin x p guard]
     exact accessUnderRow_loc (c := d.context) (List.all_eq_true.mp covered sb (List.mem_flatMap.mpr ⟨q, hq, inside⟩))
       (locs ▸ hl)
   have H := guard_holds h U.operands.inv.own bound refs
-  exact read_kind h H U good ⟨fun _ _ => rfl, rfl, rfl, fun _ _ _ => rfl, fun _ _ at_ get _ => ⟨at_, get⟩⟩ names under makes get
+  exact read_kind h H U good ⟨fun _ _ => rfl, rfl, rfl, fun _ _ _ => rfl, fun _ {_ _ _} _ at_ get _ => ⟨at_, get⟩⟩ names under makes get
 
 /-! ## The handle an atomic statement begins on -/
 

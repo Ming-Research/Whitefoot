@@ -810,7 +810,7 @@ theorem bridge_took {need : Prop} (H : Holds d a s prior) (O : Operands d.contex
   have before := taken_values H O
   obtain ⟨same, none_, bound⟩ := moves_taken M struck before
   have types := types_taken before none_ same
-  refine ⟨fun x ref => same _ fun y hy eq => ?_, types, bound, fun x _ no => same _ fun y hy eq => ?_, fun _ off at_ get _ => ?_⟩
+  refine ⟨fun x ref => same _ fun y hy eq => ?_, types, bound, fun x _ no => same _ fun y hy eq => ?_, fun _ {_ _ _} off at_ get _ => ?_⟩
   · have plain : d.b.isRef y = false := O.plain hy
     rw [(Root.binding.inj eq).2, plain] at ref
     cases ref
