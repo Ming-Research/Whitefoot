@@ -30,6 +30,101 @@ theorem call_target_ordinary {σ : StateSetting} {S : State σ} {info : CallInfo
   rw [eq, targetsOf_canon _ canon]
   exact one
 
+open StateProof.Extend ReferencesSelect
+
+/-- A later operand may remove a whole ordinary binding. A surviving
+reference has no selected place in that root, even for a captured run. -/
+private theorem consumed_typed {σ : StateSetting} {S : State σ} {v : SValuation}
+    {a b : ArrivalAt σ} {A : Place → σ.Ty → Prop} {r ver : String} {g : Held} {ty : σ.Ty}
+    (wf : S.WellFormed = true) (al : Alive σ S v a A)
+    (formed : (Act.write r [] .consumed ver).formedIn S = true) (plain : S.formal? r = none)
+    {u : SValuation} (same : u.place = a.place)
+    (taken : ActTaken σ S u a b (.write r [] .consumed ver))
+    (spare : ∀ p, a.place r = some p → g.endedBy (.consume p) = false)
+    (was : ReferentThere σ a.store ty g) : ReferentThere σ b.store ty g := by
+  obtain ⟨p, y, _, under, _, put, _⟩ := taken
+  have noProjection : S.projectionOf r = none := by
+    simp only [Act.formedIn, Bool.and_eq_true] at formed
+    have both : S.projectionOf r = none ∧ S.passedKept r = true := by simpa using formed.1.2
+    exact both.1
+  change placeAtPath σ S u r [] = some p at under
+  unfold placeAtPath at under
+  rw [same] at under
+  split at under
+  · next q old at_ hr =>
+    rw [noProjection] at under
+    have eq : q = p := by simpa using under
+    subst p
+    obtain ⟨t, ht⟩ := Writes.version_typed (wellFormed_iff.1 wf) hr
+    have empty := (al.root r old q t (mem_of_lookup _ hr) plain at_ ht).1
+    have off : Spares q none (some g) :=
+      spares_of_event (w := .consumed) (fun _ => rfl) (spare q at_)
+    refine referent_move was ?_
+    intro x mem z read typed
+    have outside := off.out rfl g rfl x.1 (.inr (places_held mem))
+    have other : x.1.covers q = false := Bool.eq_false_iff.mpr fun over => by
+      have reverse : q.covers x.1 = true :=
+        covers_iff.mpr ⟨(covers_iff.mp over).1.symm, by rw [empty]; exact List.nil_prefix⟩
+      exact Bool.noConfusion (outside.symm.trans reverse)
+    have apart : q.overlaps x.1 = false := by simp [Place.overlaps, outside, other]
+    exact ⟨z, (ownedAt_put put apart).trans read, typed⟩
+  · cases under
+
+/-- Follow a named operand past the point where madeNext may forget it.
+Only the value used at the call needs to survive the intervening events. -/
+theorem typed_operands {σ : StateSetting} (laws : StateLaws σ) {S : State σ}
+    {acts : List (Act σ)} {a b : ArrivalAt σ} {prior out : SValuation → Prop}
+    {made : List String} {x : String} {g : Held}
+    (taken : ActsTaken σ S acts a b prior out) (wf : S.WellFormed = true)
+    (ok : ActsKept S made acts)
+    (start : ∀ v, prior v → CoversUnder σ S a v → Lasts σ S v a made)
+    (here : ∀ v, prior v → CoversUnder σ S a v → S.has x = true ∧
+      (v.place = b.place → contentIn (evalAll σ v S) x = some g → TypedName S v a.store x))
+    (operands : ∀ z ∈ acts, z.quiet = true ∨ ∃ r ver, z = .write r [] .consumed ver)
+    (spare : ∀ r ver p, Act.write r [] .consumed ver ∈ acts → b.place r = some p →
+      g.endedBy (.consume p) = false) :
+    ∀ w, out w → CoversUnder σ (S.applyAll acts) b w →
+      contentIn (evalAll σ w (S.applyAll acts)) x = some g → TypedName (S.applyAll acts) w b.store x := by
+  induction acts generalizing S a prior made with
+  | nil =>
+    cases taken
+    intro w hw cw
+    exact (here w hw cw).2 cw.2.1
+  | cons act acts ih =>
+    obtain ⟨a', _, origin, rest⟩ := FormsProof.taken_cons taken
+    obtain ⟨formed, coded, kept, tail⟩ := ok
+    obtain ⟨adds, well⟩ := perform_addsWF laws (wellFormed_iff.1 wf) act formed
+    refine ih rest well.wellFormed tail ?_ ?_
+      (fun z hz => operands z (List.mem_cons_of_mem _ hz))
+      (fun r ver p mem => spare r ver p (List.mem_cons_of_mem _ mem))
+    · intro w hw cw
+      obtain ⟨u, hu, cu, _, step⟩ := act_follows laws wf formed coded kept (origin w hw) cw
+      obtain ⟨A, al, follows⟩ := start u hu cu
+      obtain ⟨B, after, stay, makes, _⟩ := step A al follows
+      exact ⟨B, after, next_follows follows stay makes⟩
+    intro w hw cw
+    obtain ⟨v, batch, hv, cv, fresh, step, output⟩ := origin w hw
+    obtain ⟨has, before⟩ := here v hv cv
+    refine ⟨adds.kept.has has, fun same content => ?_⟩
+    have supply : KeepsInputs S v (v.supply batch) := fun _ _ => by rw [evalAll_supply v S batch fresh]
+    have keeps : KeepsInputs S v w := fun n mem => (supply n mem).trans (output.1 n mem)
+    have old := (content_kept wf well.wellFormed adds.nodes keeps has).symm.trans content
+    apply typed_name_move wf well.wellFormed adds.nodes keeps has
+    rcases operands act List.mem_cons_self with quiet | ⟨r, ver, rfl⟩
+    · have eq := quiet_same quiet step
+      subst a'
+      exact before (cv.2.1.trans (cw.2.1.symm.trans same)) old
+    have places : a.place = b.place := by
+      obtain ⟨_, _, _, _, _, _, equal, _⟩ := step
+      rw [← same, cw.2.1, equal.2.1]
+    obtain ⟨A, al, _⟩ := start v hv cv
+    intro h t ty value type ref known
+    have eq : g = h := Option.some.inj (old.symm.trans value)
+    subst h
+    exact consumed_typed (u := v.supply batch) wf al formed (coded.2 rfl).2 cv.2.1 step
+      (fun p hp => spare r ver p List.mem_cons_self (by rw [← places]; exact hp))
+      (before (cv.2.1.trans places) old _ t ty old type ref known)
+
 /-- The argument evidence is obtained before the return. In particular
 the live reference need not still have a holder at this cut. -/
 theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
@@ -114,7 +209,10 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
           have value := content
           generalize (S.applyAll pre).canon ref = x at early value ⊢
           rw [eq] at taken listedEarly ok
-          rw [eq, State.applyAll_append] at cut value ⊢
+          have split : S.applyAll pre = (S.applyAll before).applyAll since := by
+            rw [eq]
+            exact List.foldl_append
+          rw [split] at cut value ⊢
           obtain ⟨_, _, first, rest⟩ := FormsProof.taken_split before taken
           obtain ⟨left, right⟩ := actsKept_append (xs := before) ok
           obtain ⟨initial, _, _, typedEarly⟩ := prefix_with_names know h.accepts plain types
