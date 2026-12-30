@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Forms.ReferencesHome
 import Whitefoot.ConcurrencyProof.JoinStorage
 import Whitefoot.DescribeProof.HostWriteBack
 import Whitefoot.DescribeProof.Returns.Typed
@@ -9,6 +10,29 @@ namespace Kernel.DescribeProof.HostCalls
 open SerialMemberCalls (Puts)
 
 variable {σ : StateSetting} {a b : Store}
+
+/-- Each paired answer is owned. Unpaired targets and excess values
+do not run a put, so neither can supply a fresh reference. -/
+theorem reference_before_answer {p : Place} {ref : Held} :
+    ∀ (targets : List (Place × σ.Ty)) (values : List Held), hostWritesFit σ targets values = true →
+      (hostWritten a ((targets.map Prod.fst).zip values)).get? p = some ref →
+      ref.targets.isNone = false → a.get? p = some ref
+  | [], _, _, found, _ => found
+  | _ :: _, [], _, found, _ => found
+  | (q, ty) :: rest, v :: vs, fit, found, isRef => by
+    simp only [hostWritesFit, List.zip_cons_cons, List.all_cons, Bool.and_eq_true] at fit
+    have before := reference_before_answer (a := (a.put q (some v)).getD a) rest vs fit.2 found isRef
+    cases put : a.put q (some v) with
+    | none => simpa only [put, Option.getD_none] using before
+    | some b =>
+      rw [put, Option.getD_some] at before
+      refine FormsProof.put_no_reference put ?_ before isRef
+      intro x eq
+      rw [← Option.some.inj eq]
+      have typed := fit.1
+      cases v with
+      | owned => rfl
+      | _ => cases typed
 
 /-- The value at one listed place either comes from the response at
 that position or survives from the original store. -/
