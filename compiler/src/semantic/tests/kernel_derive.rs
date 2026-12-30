@@ -1451,3 +1451,54 @@ fn domain_values_come_from_the_complete_state_before_the_goal() {
         }
     }
 }
+
+/// [OP-17, DER-3] The ordinary goal sees both equalities. A subsequent
+/// support calculation at that same point must respect each exclusion,
+/// even when the complete problem has already been cached.
+#[test]
+fn domain_support_uses_only_the_included_operand_equalities() {
+    use crate::semantic::kernel::derive::constant_atom;
+    use crate::semantic::kernel::derive::theory::Tags;
+    use crate::semantic::kernel::sources::operations::domain_atom;
+    use crate::semantic::model::IntegerType;
+
+    for (divisor, defined) in [(2, true), (0, false)] {
+        let operands = std::cell::Cell::new(None);
+        let equalities = |y, z| {
+            [
+                Fact::Relation(compare(&Sum::term(y), Written::Equal, &constant(divisor))),
+                Fact::Relation(compare(&Sum::term(z), Written::Equal, &constant(5))),
+            ]
+        };
+        at_close(
+            |_, y, z| {
+                operands.set(Some((y, z)));
+                equalities(y, z).to_vec()
+            },
+            |state, point, _| {
+                let (y, z) = operands.get().expect("parameters at close");
+                let known = equalities(y, z);
+                let facts = [&known[0], &known[1]];
+                for positive in [true, false] {
+                    let query = domain_atom("%defined", vec![CheckedType::Integer(IntegerType::U64)], &[z, y], positive);
+                    let expected = if defined == positive { Outcome::Proved } else { Outcome::Refuted };
+                    let result = judge_with(state, point, &[], &query, Shortcuts::Off).expect("domain goal");
+                    assert_eq!(result.outcome, expected);
+                    let Relation::Atom(Atom::Domain(atom)) = query else {
+                        panic!("expected a domain atom");
+                    };
+                    let (holds, support) = constant_atom(state, point, &facts, &Tags::default(), &atom)
+                        .expect("intervals")
+                        .expect("two fixed operands");
+                    assert_eq!(holds, defined);
+                    for omitted in 0..2 {
+                        assert!(support.contains(omitted));
+                        assert!(constant_atom(state, point, &facts, &Tags::single(omitted), &atom)
+                            .expect("restricted intervals")
+                            .is_none());
+                    }
+                }
+            },
+        );
+    }
+}
