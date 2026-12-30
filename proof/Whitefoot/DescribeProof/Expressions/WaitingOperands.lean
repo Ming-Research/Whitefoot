@@ -228,9 +228,9 @@ theorem expr_quiet {prm : RowParams} {sp : SourceStateParams σ} {src : Source} 
     · exact gives_none
   · exact gives_none
 
-theorem handles_quiet {rd : ActReads σ} (ordinary : Ordinary rd) {fuel : Nat}
+theorem handles_quiet {inner : List (String × String)} {rd : ActReads σ} (ordinary : Ordinary rd) {fuel : Nat}
     {nm : Nat → String → String} {xs : List (Tree × Nat)} {acts : List (Act σ)}
-    (read : handleReads rd fuel nm xs = some acts) : Quiet acts := by
+    (read : handleReads inner rd fuel nm xs = some acts) : Quiet acts := by
   induction xs generalizing acts with
   | nil => cases read; exact quiet_nil
   | cons y xs ih =>
@@ -239,9 +239,11 @@ theorem handles_quiet {rd : ActReads σ} (ordinary : Ordinary rd) {fuel : Nat}
     obtain ⟨⟨as, q⟩, made, read⟩ := Option.bind_eq_some_iff.mp read
     dsimp only at read
     split at read
-    · obtain ⟨rest, more, eq⟩ := Option.bind_eq_some_iff.mp read
+    · obtain ⟨_, hr, restRead⟩ := Option.bind_eq_some_iff.mp read
+      obtain ⟨_, tail, eq⟩ := Option.bind_eq_some_iff.mp restRead
       cases eq
-      exact quiet_append ((walks_quiet rd ordinary fuel).place _ _ _ made) (quiet_cons rfl (ih more))
+      exact quiet_append ((walks_quiet rd ordinary fuel).place _ _ _ made)
+        (quiet_cons (reading_quiet _ _ _ hr) (ih tail))
     · cases read
 
 end Kernel.DescribeProof.WaitingCuts
