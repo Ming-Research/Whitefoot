@@ -71,7 +71,8 @@ def Strand.compareWith [DecidableEq P] (mode : List (Frame P) → Mode P → Mod
     decide (x.member = y.member) && decide (x.starter = y.starter) &&
     listSameB redirectSameB x.redirect y.redirect && decide (x.within = y.within) &&
     decide (x.withinReadOnly = y.withinReadOnly) && decide (x.resultTo = y.resultTo) &&
-    decide (x.result = y.result) && walk x.resultRelease y.resultRelease && decide (x.steps = y.steps)
+    decide (x.result = y.result) && walk x.resultRelease y.resultRelease && decide (x.steps = y.steps) &&
+    decide (x.windows = y.windows)
 
 /-- Compare all machine fields, specifying how to compare the two that can hold functions. -/
 def Machine.compareWith [DecidableEq P] (strand : Strand P → Strand P → Bool)
