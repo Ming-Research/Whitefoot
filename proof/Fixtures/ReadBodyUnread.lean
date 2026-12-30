@@ -118,6 +118,10 @@ private def byteReads (text : String) (saved : Bool) (width : Nat) : Bool := Id.
     | _ => false) | return false
   let .formRef r p := e | return false
   let [.deref, .key i] := p.steps | return false
+  let some fn := bodies.parts.findIdx? (·.1 == "f") | return false
+  let [(_, pos, phase, _)] := (bodies.capturesAt fn).filter (·.1 == i) | return false
+  let some (owner, _) := bodies.nodeAt "f" (pos, phase) | return false
+  if owner != fn then return false
   let some q := part.body.keyOperand? i | return false
   let c := ctxAt inp.tc (fun _ _ => false) part.body 0
   let got := evAccesses ⟨fun _ => width, false⟩ c {} 0 e
