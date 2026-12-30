@@ -866,17 +866,18 @@ pub(crate) fn meeting_basis(
 }
 
 /// Whether the facts two accesses are judged with are contradictory, so that
-/// no two iterations of `iterations` make both [PAR-1, DER-1]: with the facts
+/// the members cannot make both [PAR-1, DER-1]: with the facts
 /// of `steps` as [`meeting_with`] forms them, and with none by the basis as
 /// [`meeting_basis`] asks it. Facts over a ceiling, which is given beside the
 /// answer, or with a range clause no problem expresses, are not [DER-2].
 pub(crate) fn never_together(
     state: &mut State<'_>,
-    iterations: &CountedLoop,
+    point: Point,
+    iterations: Option<&CountedLoop>,
     reached: &[(u8, Point)],
     steps: Option<&[Fact]>,
 ) -> Result<(bool, Option<Ceiling>), StateFailure> {
-    let (_, mut former) = meeting_former(state, iterations.entry, Some(iterations), reached, steps.unwrap_or_default())?;
+    let (_, mut former) = meeting_former(state, point, iterations, reached, steps.unwrap_or_default())?;
     if steps.is_none() {
         former.ranges()?;
         let theory = Theory {

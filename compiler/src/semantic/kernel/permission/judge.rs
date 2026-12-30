@@ -20,9 +20,9 @@
 //! are disjoint where some position separates every pair of paths, refuted
 //! where some pair surely meets at every position, and open otherwise. Two
 //! members' accesses are judged with the facts each member has at its own
-//! access as well, its branch conditions among them. A certificate's
-//! obligation for a pair is proved, too, where those facts are contradictory
-//! together: no two iterations make both accesses [DER-1]. A loop whose
+//! access as well, its branch conditions among them. Contradictory facts
+//! separate even identical places, since the two accesses cannot both
+//! occur [DER-1]. A loop whose
 //! certificate holds needs no judgment of its pairs [PAR-3]. Two
 //! iterations' values are named once per iteration, so a value of the loop
 //! is never the same in both. Nor is a value of a loop inside one of two
@@ -584,6 +584,11 @@ pub(super) fn pairs(
             if !one.access.kind.writes() && !other.access.kind.writes() {
                 continue;
             }
+            // Before sourcing the members we cannot rule out a branch
+            // condition separating the accesses, even at identical places.
+            if matches!(decide, Decide::Surely) && (one.point.block != at.block || other.point.block != at.block) {
+                continue;
+            }
             if accumulate_one_cell(tags, one, other) {
                 continue;
             }
@@ -667,32 +672,26 @@ impl<'s, 'f, 'a> Pairing<'s, 'f, 'a> {
             Members::Statements { facts: Facts::AtEach, .. } => vec![(0, one.point), (0, other.point)],
             Members::Statements { facts: Facts::BeforeFirst, .. } => Vec::new(),
         };
-        self.met = false;
-        let Some(disposition) = self.of_places(one, other)? else {
-            return Ok(None);
-        };
-        if self.met {
-            return Ok(Some(disposition));
-        }
-        let (together, ceiling) = self.together()?;
-        Ok(together.then(|| ceiling.map_or(disposition, Disposition::OverCeiling)))
+        self.of_places(one, other)
     }
 
-    /// Whether some two iterations may make the accesses at `reached`, by the
-    /// facts both hold there, asked once of two points and for a certificate
-    /// alone; and the ceiling those facts exceed.
+    /// Whether both accesses can occur, asked once per pair of points
+    /// when no position has already tested the facts together.
     fn together(&mut self) -> Result<(bool, Option<Ceiling>), StateFailure> {
-        let (Members::Iterations(counted), Decide::WithSteps(_) | Decide::Basis) = (self.members, self.decide) else {
-            return Ok((true, None));
+        let counted = match self.members {
+            Members::Iterations(counted) => Some(counted),
+            Members::Statements { .. } => None,
         };
         if let Some(together) = self.together.get(&self.reached) {
             return Ok(*together);
         }
         let steps = match self.decide {
             Decide::WithSteps(steps) => Some(steps),
-            _ => None,
+            Decide::Standard => Some(&[][..]),
+            Decide::Basis => None,
+            Decide::Surely => return Ok((true, None)),
         };
-        let (never, ceiling) = derive::never_together(self.state, counted, &self.reached, steps)?;
+        let (never, ceiling) = derive::never_together(self.state, self.at, counted, &self.reached, steps)?;
         let together = (!never, ceiling);
         self.together.insert(self.reached.clone(), together);
         Ok(together)
@@ -748,6 +747,7 @@ impl<'s, 'f, 'a> Pairing<'s, 'f, 'a> {
         pages: [Pages; 2],
         either_order: bool,
     ) -> Result<Option<Disposition>, StateFailure> {
+        self.met = false;
         self.ceiling = None;
         let walked = &mut Walked {
             pairing: self,
@@ -756,9 +756,17 @@ impl<'s, 'f, 'a> Pairing<'s, 'f, 'a> {
             either_order,
         };
         let stands = place_graph::stands(walked, left, right)?;
-        Ok(if !stands.overlap {
-            None
-        } else if stands.surely {
+        if !stands.overlap {
+            return Ok(None);
+        }
+        if !self.met {
+            match self.together()? {
+                (false, _) => return Ok(None),
+                (true, Some(ceiling)) => return Ok(Some(Disposition::OverCeiling(ceiling))),
+                (true, None) => {}
+            }
+        }
+        Ok(if stands.surely {
             Some(Disposition::Refuted)
         } else if let (true, Some(ceiling)) = (stands.over, self.ceiling) {
             Some(Disposition::OverCeiling(ceiling))
