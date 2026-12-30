@@ -1226,15 +1226,17 @@ impl<'unit> Checker<'_, 'unit> {
         bindings: &mut HashMap<DeclarationId, LocalBinding>,
         loop_depth: usize,
     ) -> Result<MutationTarget, CheckStop> {
-        if let Some(&last) = suffixes.last()
+        // A field after a range still has a run for its base. An element
+        // subscript must select a place before a field can project from it.
+        if let Some(last) = self.types.declarations.tree.last_subscript(suffixes)?
             && matches!(
-                self.types.declarations.tree.place_suffix(last)?,
+                self.types.declarations.tree.place_suffix(suffixes[last])?,
                 crate::syntax::views::PlaceSuffix::Range { .. }
             )
         {
             return self.types.declarations.issue_node(
                 SemanticRule::Op4,
-                last,
+                suffixes[last],
                 SemanticIssueKind::type_mismatch(
                     "an element place as the assignment target",
                     "a run selector",
@@ -1244,6 +1246,11 @@ impl<'unit> Checker<'_, 'unit> {
         let subscript = self.run_element_subscript(context, node, suffixes, bindings, subscript)?;
         let FunctionContext { check_context, .. } = context;
         let suffix = suffixes[subscript];
+        let crate::syntax::views::PlaceSuffix::Index { offset: offset_node } =
+            self.types.declarations.tree.place_suffix(suffix)?
+        else {
+            return Err(SemanticCompilerFailure::InvalidCanonicalTree.into());
+        };
         let indexed = self
             .check_indexed_place(
                 context,
@@ -1342,12 +1349,6 @@ impl<'unit> Checker<'_, 'unit> {
         if matches!(indexed, CheckedIndexedPlace::Container(_)) {
             return Err(SemanticCompilerFailure::InvalidResolution.into());
         }
-        let offset_node = self
-            .types
-            .declarations
-            .tree
-            .subscript_offset(suffix)?
-            .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
         let offset = self.check_atom(context, offset_node, bindings, loop_depth)?;
         self.check_place_offset(offset_node, &offset)?;
         // As in the read path, retain only the psuffix identity for [DER-1];
