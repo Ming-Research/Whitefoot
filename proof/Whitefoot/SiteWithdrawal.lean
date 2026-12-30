@@ -344,3 +344,111 @@ theorem retained_row {name r : String} {args : List String} {ty : (siteStateSett
   cases bad
 
 end Kernel.SiteWithdrawal
+
+namespace Kernel.SiteWithdrawal
+
+variable {src : Source} {fn : String} {m : SoloMember} {c : SrcCode (siteStateSetting src)}
+  {dropped : List (SPt × Nat)} {before after : List SPt} {p e q : SPt}
+  {acts back : List (Act (siteStateSetting src))} {h : HeaderInfo} {inv : HeaderInvariant} {k : Nat}
+
+private theorem failures (s : HeaderWalkState src) (point : SPt) :
+    (headerWalker src fn m c s point).2.2 =
+      (headerBase (src := src) fn m (siteDerivationFor src c) s.1 s.2.2 point
+        (SymCode.into c point)).2 := by
+  obtain ⟨states, available, failed⟩ := s
+  simp only [headerWalker]
+  cases headerBase (src := src) fn m (siteDerivationFor src c) states failed point
+    (SymCode.into c point) with
+  | mk into lost =>
+    dsimp only
+    split <;> rfl
+
+private theorem persist (xs : List SPt) (s : HeaderWalkState src) :
+    s.2.2 ⊆ (xs.foldl (headerWalker src fn m c) s).2.2 := by
+  induction xs generalizing s with
+  | nil => exact List.Subset.refl _
+  | cons x xs ih =>
+    intro index mem
+    apply ih (headerWalker src fn m c s x)
+    rw [failures]
+    cases SymCode.into c x <;> simp only [headerBase] <;> try exact mem
+    split
+    · exact mem
+    · rw [List.partition_eq_filter_filter]
+      exact List.mem_append_left _ mem
+
+private theorem nonempty (candidate : (inv, k) ∈ h.invariants.zipIdx) :
+    h.invariants.isEmpty = false := by
+  cases eq : h.invariants with
+  | nil => simp [eq] at candidate
+  | cons => rfl
+
+private theorem survived (kept : (p, k) ∉ underived src fn m c dropped) :
+    (p, k) ∉ (headerWalk src fn m c dropped c.order).2.2 :=
+  fun mem => kept (List.mem_append_left _ mem)
+
+/-- Only the prefix before this occurrence is available at the base.
+Even an empty batch needs a successful predecessor lookup. -/
+theorem base_checked (order : c.order = before ++ p :: after)
+    (edge : SymCode.into c p = .header e acts h)
+    (mine : m.holds fn p = true) (candidate : (inv, k) ∈ h.invariants.zipIdx)
+    (kept : (p, k) ∉ underived src fn m c dropped) :
+    ∃ st, (headerWalk src fn m c dropped before).1.lookup e = some st ∧
+      ({ h with invariants := [inv] } : HeaderInfo).batch.all
+        (siteDerivationFor src c (baseBatchState (siteActs st acts) h)) = true := by
+  let s := headerWalk src fn m c dropped before
+  have afterBase : (p, k) ∉ (headerWalker src fn m c s p).2.2 := by
+    intro lost
+    apply survived kept
+    rw [order, headerWalk, List.foldl_append, List.foldl_cons]
+    exact persist (fn := fn) (m := m) (c := c) after (headerWalker src fn m c s p) lost
+  have fresh : (p, k) ∉ s.2.2 := fun mem =>
+    afterBase (persist (fn := fn) (m := m) (c := c) [p] s mem)
+  rw [failures, edge] at afterBase
+  simp only [headerBase, mine, nonempty candidate, Bool.not_true, Bool.or_self,
+    Bool.false_eq_true, ↓reduceIte, List.partition_eq_filter_filter] at afterBase
+  refine Classical.byContradiction fun bad => ?_
+  apply afterBase
+  apply List.mem_append_right
+  refine List.mem_filter.mpr ⟨List.mem_map.mpr ⟨(inv, k), List.mem_filter.mpr
+    ⟨candidate, ?_⟩, rfl⟩, by simp [fresh]⟩
+  cases found : s.1.lookup e with
+  | none => simp [found]
+  | some st =>
+    have rejected : ({ h with invariants := [inv] } : HeaderInfo).batch.all
+        (siteDerivationFor src c (baseBatchState (siteActs st acts) h)) ≠ true :=
+      fun ok => bad ⟨st, found, ok⟩
+    simp [found, rejected]
+
+/-- Each listed back edge must supply its own input. The next check
+sees the completed walk, including all failures at earlier bases. -/
+theorem next_checked (listed : (p, Into.header e acts h) ∈ c.table)
+    (mine : m.holds fn p = true) (candidate : (inv, k) ∈ h.invariants.zipIdx)
+    (kept : (p, k) ∉ underived src fn m c dropped)
+    (next : (q, back) ∈ (c.nexts.lookup p).getD []) :
+    ∃ st, (headerWalk src fn m c dropped c.order).1.lookup q = some st ∧
+      ({ h with invariants := [inv] } : HeaderInfo).batch.all
+        (siteDerivationFor src c (nextBatchState (siteActs st back) h)) = true := by
+  have fresh := survived kept
+  refine Classical.byContradiction fun bad => ?_
+  apply kept
+  simp only [underived]
+  apply List.mem_append_right
+  refine List.mem_flatMap.mpr ⟨_, listed, ?_⟩
+  simp only [mine, nonempty candidate, Bool.not_true, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
+  refine List.mem_filterMap.mpr ⟨(inv, k), candidate, ?_⟩
+  dsimp only
+  split
+  · rename_i rejected
+    rcases Bool.or_eq_true_iff.mp rejected with lost | checked
+    · exact False.elim (fresh (by simpa using lost))
+    have ok := List.all_eq_true.mp checked _ (List.mem_map.mpr ⟨(q, back), next, rfl⟩)
+    cases found : (headerWalk src fn m c dropped c.order).1.lookup q with
+    | none => simp [found] at ok
+    | some st => exact False.elim (bad ⟨st, found, by simpa [found] using ok⟩)
+  · rfl
+
+#print axioms base_checked
+#print axioms next_checked
+
+end Kernel.SiteWithdrawal
