@@ -484,4 +484,87 @@ theorem in_place_without_posts {R : Reader} {src : SourceProgram} {st : State (R
 
 #print axioms in_place_without_posts
 
+/-- Use the final round for this member, keeping the program point and
+argument prefix of its lookup. -/
+theorem solo_call_checked (prm : RowParams) (src : Source) (f : SourceFn) (path : List SoloMember)
+    (m : SoloMember) {p : SPt} (inside : m.holds f.name p = true)
+    {before : List (Act (siteStateSetting src))} {info : CallInfo (siteStateSetting src)} {st : SiteState src} :
+    let w := m.withheld src f.name (soloCode prm src f path)
+    let code := withheldCode prm src f path w
+    (p, before, info) ∈ code.owedCalls → p ∉ w.calls →
+    (siteStatesOf code (siteDerivationFor src code)).lookup p = some st →
+    callRejection (siteDerivationFor src code) (some (siteActs st before)) [] info = none := by
+  intro w code owed retained lookup
+  exact retained_call (stable_solo prm src f path m).2 inside owed retained lookup
+
+open DescribeProof.InPlaceCalls in
+/-- At a surviving value-only call the actual arguments form the entry
+frame. Use the same store, operands and row history for the requirements
+and for the table result and guarantees. -/
+theorem retained_operation (prm : RowParams) (src : Source) (f : SourceFn) (path : List SoloMember)
+    (m : SoloMember) (pt : SourcePt) (inside : m.holds f.name (SPt.of pt) = true)
+    (rows : RowsRead src prm (siteStateParams src prm)) (mem : f ∈ src.fns)
+    {stmt e : Tree} {scope : List (String × String)} {fuel : Nat} {ck : List Tree}
+    {dc : DeclaredCall (siteStateSetting src)}
+    (readStmt : statementRead prm src f pt = some (stmt, scope, fuel))
+    (first : (rowExprs stmt).head? = some e)
+    (decl : declaredCall? prm (siteStateParams src prm) src pt.fn e = some dc)
+    (runs : dc.endsRow = false) (kids : e.kids = [.node "call" ck])
+    {before : List (Act (siteStateSetting src))} {info : CallInfo (siteStateSetting src)}
+    (given : DescribeProof.CallEdges.Given (siteStateParams src prm) before info)
+    (callee : info.callee = dc.callee)
+    {st : SiteState src} {v : SValuation} {a : ArrivalAt (siteStateSetting src)}
+    {params : List (RootEntry (siteStateSetting src).toRelSetting)}
+    {ws : List Owned} {r : Owned} (helds : params.map (·.held) = ws.map Held.owned)
+    (ran : prm.operation info.callee (callTargs ck) ws = .ok r)
+    (trace : (siteStateSetting src).History) (root : Root)
+    (laws : StateLaws (siteStateSetting src)) (read : EntryFrame.Read (siteStateSetting src))
+    (folds : StoresFold a)
+    (stand : ∀ x, ((siteStateSetting src).constant x).isSome = true →
+      (a.store.get? ⟨.constant x, []⟩).isSome = true) :
+    let w := m.withheld src f.name (soloCode prm src f path)
+    let code := withheldCode prm src f path w
+    let here := siteActs st before
+    let result : RootEntry (siteStateSetting src).toRelSetting :=
+      { name := info.contract.result, root, held := .owned r, ty := info.resultTy }
+    let frame := returnFrame (siteStateSetting src) params result a.store a.store trace
+    (SPt.of pt, before, info) ∈ code.owedCalls → SPt.of pt ∉ w.calls →
+    (siteStatesOf code (siteDerivationFor src code)).lookup (SPt.of pt) = some st →
+    here.WellFormed = true → CoversUnder (siteStateSetting src) here a v →
+    QuotientProof.Published here.facts → here.bindingsApart (here.names.map (·.1)) = true →
+    info.argumentsFormed here = true → ReturnArgs (siteStateSetting src) here info v params →
+    ResultEntry (siteStateSetting src) info result ∧
+    PostconditionsAtReturn (siteStateSetting src) info frame ∧
+    InvariantsAtReturn (siteStateSetting src) info frame ∧
+    rowExecuted (siteStateSetting src) info.callee params result a.store a.store = true := by
+  intro w code here result frame owed kept lookup wf cover published apart formed args
+  have checked := solo_call_checked prm src f path m inside owed kept lookup
+  obtain ⟨absent, signature, _, typed⟩ := rows.inPlace f mem pt stmt scope fuel e dc ck
+    readStmt first decl runs kids
+  rw [← callee] at absent signature typed
+  have declared := DescribeProof.CallEdges.declared_of decl
+  rw [← callee] at declared
+  obtain ⟨_, found, contract, ctx, resultTy⟩ := given.contract
+  cases declared.symm.trans found
+  have entered : EntryFrame.Entered (dc.decl.sig info.callee) info := by
+    refine ⟨signature, ?_, congrArg (·.params) contract, congrArg (·.requires) contract,
+      fun x c h => by rw [ctx]; exact h⟩
+    unfold DeclaredFn.sig
+    dsimp only
+    rw [List.map_map, ctx]
+    exact List.map_id _
+  have holds := site_entry code laws read published wf cover folds stand apart formed entered checked
+    (handed_values (a := a) formed args (values_owned helds) result trace)
+  have tys : params.map (·.ty) = dc.decl.ctx.params.map (·.2) := by
+    have same := congrArg (List.map Prod.snd) (args.1.trans (by rw [ctx]))
+    rw [List.map_map] at same
+    exact same
+  have resultTyped := typed ws r (by
+    rw [← tys]
+    exact operands_typed helds fun e he => (args.2.2 e he).1) ran
+  exact supplied_of_entry rows folds formed declared absent contract ctx resultTy args helds ran
+    resultTyped root trace holds
+
+#print axioms retained_operation
+
 end Kernel.SiteWithdrawal
