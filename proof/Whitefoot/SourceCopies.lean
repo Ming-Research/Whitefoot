@@ -1489,16 +1489,27 @@ private theorem refs_plain (pt : SourcePt) : ArgsPlain pt.refs := by
 private theorem args_append {as bs : List (String × Held)} (h : ArgsPlain as) (h' : ArgsPlain bs) :
     ArgsPlain (as ++ bs) := fun a ha => (List.mem_append.mp ha).elim (h a) (h' a)
 
-private theorem usedRefs_plain {f : SourceFn} (hf : FnNames f) (ps : List SPos) : NamesPlain (usedRefs f ps) := by
-  unfold usedRefs
-  split
-  · exact fun _ no => nomatch no
-  · intro n hn
-    obtain ⟨t, _, e⟩ := List.mem_filterMap.mp (List.mem_eraseDups.mp (List.mem_filter.mp hn).1)
+/-- Resolve each outer name in the scope at the start of the group,
+even when only a later statement mentions it. -/
+theorem usedRefs_scope {f : SourceFn} {ps : List SPos} {n : String}
+    (listed : n ∈ usedRefs f ps) :
+    ∃ p rest spelling, ps = p :: rest ∧ List.lookup spelling (scopeAt f p) = some n ∧
+      isReference f ((fnPositions f).length + 1) n = true := by
+  cases ps with
+  | nil => cases listed
+  | cons p rest =>
+    simp only [usedRefs] at listed
+    obtain ⟨names, ref⟩ := List.mem_filter.mp listed
+    obtain ⟨t, _, e⟩ := List.mem_filterMap.mp (List.mem_eraseDups.mp names)
     try dsimp only at e
     split at e
-    · exact ((SourceNames.scopeAt hf _).lookup e).plain
+    · exact ⟨p, rest, _, rfl, e, ref⟩
     · cases e
+
+private theorem usedRefs_plain {f : SourceFn} (hf : FnNames f) (ps : List SPos) : NamesPlain (usedRefs f ps) := by
+  intro n hn
+  obtain ⟨p, _, _, _, found, _⟩ := usedRefs_scope hn
+  exact ((SourceNames.scopeAt hf p).lookup found).plain
 
 /-- The launch filter keeps the entire pre-read list. The lookup is at
 the binding's physical home. No dereference or target validity is needed. -/
