@@ -120,6 +120,39 @@ theorem return_choice {time : Bool}
     rw [State.rootVer, C.grow.kept.roots] at hv
     exact hv
 
+/-- The return map starts with empty legs. A supplied parameter
+therefore has a recorded target, and only the requested leg needs a
+source. The entry version is the one from before callValued. -/
+theorem mapped_return_choice {time : Bool} {actual : String} {u : ReadUse}
+    {info : CallInfo σ} {t : State σ} {f : RelFrame σ.toRelSetting} {uses : List ReadUse}
+    (C : Around st b s v w entry S)
+    (site : State.madeByTransfer (info.site ++ " ") = false)
+    (distinct : ((CallReads.callRefs st info).map (·.1)).Nodup)
+    (member : (u.root, ref) ∈ CallReads.callRefs st info)
+    (facts : CallReads.RefFacts st v f S uses u.root ref (.ref q ks) ty)
+    (prior : Grow b t)
+    (later : Grow ((CallReads.callRefs st info).foldl (CallReads.refStep st info)
+      (t, CallReads.startMap st info)).1 s)
+    (used : u ∈ uses) (moment : u.selection = some time)
+    (mapped : u.mapped ((CallReads.callRefs st info).foldl (CallReads.refStep st info)
+      (t, CallReads.startMap st info)).2 = some actual) :
+    ∃ tg p base, Chosen s w entry (S time) (if time then st.rootVer else s.rootVer)
+      false ref q ks ty tg p base := by
+  have reads : st.readsTarget ref = true := by
+    cases status : st.readsTarget ref with
+    | true => rfl
+    | false =>
+      obtain ⟨cur, old⟩ := CallReads.refs_no_target C site facts.val status
+        (CallReads.callRefs st info) t (CallReads.startMap st info) distinct member prior later
+      obtain ⟨_, leg, _⟩ := mapped_selection moment mapped
+      rw [cur, old] at leg
+      cases time <;> cases leg
+  rcases facts.leg time with idle | ⟨_, _, _, _, selected⟩
+  · have asked : u ∈ reqs uses u.root time := mem_reqs.2 ⟨used, rfl, moment⟩
+    rw [idle] at asked
+    exact False.elim (List.not_mem_nil asked)
+  · exact return_choice C facts.val (selected reads)
+
 theorem Chosen.plain (laws : StateLaws σ) {tg : RefTarget} {p : Place} {base : σ.Ty}
     (choice : Chosen s w entry store versions whole ref q ks ty tg p base)
     (capture : tg.capture = .plain) (plain : s.projectionOf tg.root = none) :

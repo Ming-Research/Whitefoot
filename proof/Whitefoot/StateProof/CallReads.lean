@@ -1391,6 +1391,55 @@ theorem refs_grow (st : State σ) (info : CallInfo σ) (hm : State.madeByTransfe
     obtain ⟨j1, j2, j3⟩ := k6 y hy.2
     exact ⟨j1.trans (g2.deref y hy.1), j2.trans (g2.entryDeref y hy.1), j3.trans (g2.length y hy.1)⟩
 
+/-- The fold cannot supply either leg of a parameter without a recorded
+target. Later parameters have distinct names and cannot fill that gap. -/
+theorem refs_no_target {st b s : State σ} {v w : SValuation} {entry : Store}
+    {S : Bool → Store} (C : Around st b s v w entry S) {info : CallInfo σ}
+    (site : State.madeByTransfer (info.site ++ " ") = false) {p r : String}
+    (valid : st.readsVal r = true) (absent : st.readsTarget r = false) :
+    ∀ (l : List (String × String)) (t : State σ) (m : ReadMap), (l.map (·.1)).Nodup →
+      (p, r) ∈ l → Grow b t → Grow (l.foldl (refStep st info) (t, m)).1 s →
+      (l.foldl (refStep st info) (t, m)).2.deref p = m.deref p ∧
+      (l.foldl (refStep st info) (t, m)).2.entryDeref p = m.entryDeref p
+  | [], _, _, _, mem, _, _ => nomatch mem
+  | (x, y) :: rest, t, m, distinct, mem, prior, later => by
+    rw [List.map_cons, List.nodup_cons] at distinct
+    rw [List.foldl_cons] at later ⊢
+    rcases List.mem_cons.1 mem with eq | inside
+    · obtain ⟨ex, ey⟩ := Prod.mk.inj eq
+      subst x
+      subst y
+      have grow := (refs_grow st info site ((p, r) :: rest) t m).1
+      rw [List.foldl_cons] at grow
+      have targets := C.targets prior (grow.trans later) valid
+      have single : st.singleTarget r = none := by
+        unfold State.readsTarget at absent
+        cases h : st.singleTarget r with
+        | none => rfl
+        | some _ => rw [h] at absent; cases absent
+      have no : t.hasAlternatives r = false := by
+        unfold State.readsTarget at absent
+        rw [single] at absent
+        unfold State.hasAlternatives
+        rw [targets]
+        simpa using absent
+      have idle : refStep st info (t, m) (p, r) = (t, m) := by
+        unfold refStep
+        dsimp only
+        split
+        · rfl
+        · simp only [single, State.mapAlternatives, no, Bool.not_false, ↓reduceIte]
+      rw [idle]
+      obtain ⟨_, _, _, _, _, keep, _⟩ := refs_grow st info site rest t m
+      exact ⟨(keep p distinct.1).1, (keep p distinct.1).2.1⟩
+    · have ne : p ≠ x := fun eq => distinct.1 (List.mem_map.2 ⟨(p, r), inside, eq⟩)
+      obtain ⟨grow, step, _⟩ := refStep_grow st info site t m x y
+      generalize refStep st info (t, m) (x, y) = pair at grow step later ⊢
+      obtain ⟨nextState, nextMap⟩ := pair
+      obtain ⟨cur, old⟩ := refs_no_target C site valid absent rest nextState nextMap distinct.2
+        inside (prior.trans grow) later
+      exact ⟨cur.trans (step.deref p ne), old.trans (step.entryDeref p ne)⟩
+
 /-- **The references of a call.** The map the steps give maps each reference
 the clauses read the referent of as `refStep_value` says. -/
 theorem refs_value (hl : StateLaws σ) {st b s : State σ} {v w : SValuation} {entry : Store}
