@@ -115,9 +115,7 @@ def wordRead (ls : List (Loc Ty)) (p : RPlace Ty) (w : Nat) : SAccess Ty :=
 variable it reads through, or the atomic statement's binding whose reference
 names the state it is rooted at [SHARE-2], then, step by step, the binding each
 captured symbol is read from, and the descriptor words a subscript, range,
-page or part step reads from the storage before it. A key step reads the
-binding of its reference and the bytes it names, as many as `kw` gives
-(`keyAccesses`); a segment step reads its index.
+page or part step reads from the storage before it. A key step takes its reads from `keys`; a segment step reads its index.
 
 A segment index or `all` as the last written step is the formation of the
 reference, for OP-4 admits a run selector only there, below its length and
@@ -131,7 +129,7 @@ words, a ring's `head` or a segment's boundaries: each is one of
 (`resolveAccesses_position`), so a row that covers a read of the location
 covers them. The `len` a page or a window part reads is not, and a path names
 it. -/
-def resolveAccesses (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : List (SAccess Ty) :=
+def resolveWithKeys (keys : Sym → List (SAccess Ty)) (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : List (SAccess Ty) :=
   let head : List (SAccess Ty) :=
     match holderOf c p, p.root with
     | some r, _ => [⟨.read, [bindingLoc r], false, none, none⟩]
@@ -147,7 +145,7 @@ def resolveAccesses (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (p : RPlace 
       if one && (c.tc.subscript t).reads then [wordRead pre base Layout.head, wordRead pre base Layout.cap] else []
     match written[n]? with
     | some (.index t i) => symRead c.body i ++ reads t
-    | some (.key i) => keyAccesses kw c.body st i
+    | some (.key i) => keys i
     | some (.segment _ i) => symRead c.body i ++ (if last then [wordRead pre base Layout.bounds] else [])
     | some (.segAll _) => if last then [wordRead pre base Layout.cap] else []
     | some (.range t lo hi) => symRead c.body lo ++ symRead c.body hi ++ reads t
@@ -156,26 +154,31 @@ def resolveAccesses (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (p : RPlace 
       [wordRead pre base Layout.len, wordRead pre base Layout.head, wordRead pre base Layout.cap]
     | _ => []
 
+/-- Resolve the operand against the prior captures, then read its
+bytes. The static list uses the same operation at width one. -/
+def directAccesses (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty)
+    (prior : Sym → List (SAccess Ty)) (i : Sym) (p : RPlace Ty) : List (SAccess Ty) :=
+  resolveWithKeys prior c st p ++ (List.range (kw.key i)).map fun n =>
+    ⟨.read, resolve st p, false, none, some (.key ⟨none, i, some n⟩)⟩
+
+def originAccesses (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) : Sym → List (SAccess Ty) :=
+  foldKeyOrigins (directAccesses kw c st) c.body.directKeys (keyAccesses kw c.body st)
+
+def resolveAccesses (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : List (SAccess Ty) :=
+  resolveWithKeys (keyAccesses kw c.body st) c st p
+
 omit [DecidableEq Ty] in
-/-- Resolving a place only reads. -/
-theorem resolveAccesses_read {kw : ReadWidths} {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty}
-    {sa : SAccess Ty} (h : sa ∈ resolveAccesses kw c st p) : sa.kind = .read := by
+theorem resolveWithKeys_read {keys : Sym → List (SAccess Ty)} {c : Ctx Ty} {st : AState Ty}
+    {p : RPlace Ty} {sa : SAccess Ty}
+    (key : ∀ i, (keys i).all (fun x => x.kind == .read) = true)
+    (h : sa ∈ resolveWithKeys keys c st p) : sa.kind = .read := by
   have sym (i : Sym) : (symRead (Ty := Ty) c.body i).all (fun sa => sa.kind == .read) = true := by
     unfold symRead
     split <;> rfl
-  have key (i : Sym) : (keyAccesses kw c.body st i).all (fun sa => sa.kind == .read) = true := by
-    unfold keyAccesses
-    split
-    · refine List.all_eq_true.mpr fun x hx => ?_
-      rcases List.mem_cons.mp hx with rfl | hx
-      · rfl
-      · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hx
-        rfl
-    · rfl
   have reads {xs : List (SAccess Ty)} (mem : sa ∈ xs)
       (all : xs.all (fun sa => sa.kind == .read) = true) : sa.kind = .read := by
     simpa using List.all_eq_true.mp all sa mem
-  unfold resolveAccesses at h
+  unfold resolveWithKeys at h
   generalize writtenSteps c p = w at h
   obtain ⟨d, written⟩ := w
   dsimp only at h
@@ -191,6 +194,49 @@ theorem resolveAccesses_read {kw : ReadWidths} {c : Ctx Ty} {st : AState Ty} {p 
       | rfl
       | (split <;> rfl)
       | (simp only [List.all_append, sym, Bool.true_and] <;> first | rfl | split <;> rfl)
+
+omit [DecidableEq Ty] in
+theorem savedAccesses_read (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (i : Sym) :
+    (keyAccesses kw c.body st i).all (fun sa => sa.kind == .read) = true := by
+  unfold keyAccesses
+  split
+  · refine List.all_eq_true.mpr fun x hx => ?_
+    rcases List.mem_cons.mp hx with rfl | hx
+    · rfl
+    · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hx
+      rfl
+  · rfl
+
+omit [DecidableEq Ty] in
+theorem originAccesses_read (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) :
+    ∀ i, (originAccesses kw c st i).all (fun sa => sa.kind == .read) = true := by
+  suffices ∀ defs (env : Sym → List (SAccess Ty)), (∀ i, (env i).all (fun sa => sa.kind == .read) = true) →
+      ∀ i, (foldKeyOrigins (directAccesses kw c st) defs env i).all (fun sa => sa.kind == .read) = true from
+    this _ _ (savedAccesses_read kw c st)
+  intro defs
+  induction defs with
+  | nil => exact fun _ h => h
+  | cons pair rest ih =>
+    obtain ⟨j, p⟩ := pair
+    intro env h
+    rw [foldKeyOrigins]
+    apply ih
+    intro i
+    split
+    · apply List.all_eq_true.mpr
+      intro sa mem
+      rcases List.mem_append.mp mem with before | byte
+      · rw [resolveWithKeys_read h before]
+        rfl
+      · obtain ⟨_, _, rfl⟩ := List.mem_map.mp byte
+        rfl
+    · exact h i
+
+omit [DecidableEq Ty] in
+/-- Resolving a place only reads. -/
+theorem resolveAccesses_read {kw : ReadWidths} {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty}
+    {sa : SAccess Ty} (h : sa ∈ resolveAccesses kw c st p) : sa.kind = .read := by
+  exact resolveWithKeys_read (savedAccesses_read kw c st) h
 
 /-- Whether a written place is the length of the run of elements a reference
 variable names, `r^.len`: the count the reference captured when it was formed,
@@ -261,7 +307,7 @@ theorem captured_resolve {kw : ReadWidths} {c : Ctx Ty} {st : AState Ty} {p : RP
     have holder : holderOf c p = some r := by simp [holderOf, root, steps, ref]
     have parts : writtenSteps c p = (1, [.measure Layout.len]) := by simp only [writtenSteps, holder, steps]
     refine ⟨by simp [steps], r, ?_⟩
-    unfold resolveAccesses
+    unfold resolveAccesses resolveWithKeys
     rw [parts, holder]
     rfl
   · cases h
@@ -1478,7 +1524,7 @@ theorem directKeysOrdered_keeps {α : Type} {tc : TypeCells Ty} {b : Body Ty}
       rw [List.contains_iff_mem.mpr earlier] at fresh
       cases fresh
     rw [foldKeyOrigins, ih _ ordered.2 (List.mem_cons_of_mem _ earlier)]
-    exact if_neg different
+    exact ite_eq_right different
 
 /-- At a definition, the complete interpretation uses exactly the
 preceding prefix for its dependencies, regardless of the suffix. -/
@@ -1494,7 +1540,7 @@ theorem directKeysOrdered_at {α : Type} {tc : TypeCells Ty} {b : Body Ty}
     simp only [List.nil_append, foldKeyOrigins]
     let extended := fun j : Sym => if j = i then make env i p else env j
     have kept := directKeysOrdered_keeps make extended ordered.2 (List.mem_cons_self ..)
-    exact kept.trans (show extended i = make env i p from if_pos rfl)
+    exact kept.trans (show extended i = make env i p from ite_eq_left rfl)
   | cons pair before ih =>
     obtain ⟨j, q⟩ := pair
     simp only [List.cons_append, directKeysOrdered, Bool.and_eq_true] at ordered

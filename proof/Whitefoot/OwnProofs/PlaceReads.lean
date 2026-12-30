@@ -948,7 +948,7 @@ theorem resolved_there (law : LawfulCells c.tc) {kw : ReadWidths} {val : Valuati
     rintro none_ ⟨_, _, _, eq⟩
     rw [none_] at eq
     cases eq
-  unfold resolveAccesses at mem
+  unfold resolveAccesses resolveWithKeys at mem
   rcases written : writtenSteps c p with ⟨d, below⟩
   have cut : d = (writtenSteps c p).1 := by rw [written]
   simp only [written] at mem

@@ -83,10 +83,11 @@ private def selectedOrigin (storage selector : String) (keyed : Bool) : Option (
     ", i: u64) -> result: unit reads(m), reads(s) { let e = " ++ expr ++ "; return unit; }")
   guard (unreadBodies inp).isEmpty
   let .ok bodies := readBodies inp | none
-  let some part ← bodies.parts.lookup "f" | none
-  let [.formRef _ p] := (part.body.nodes.flatMap (·.evs)).filter (fun
+  let some (some part) := bodies.parts.lookup "f" | none
+  let [ev] := (part.body.nodes.flatMap (·.evs)).filter (fun
     | .formRef .. => true
     | _ => false) | none
+  let .formRef _ p := ev | none
   if keyed then
     let [.deref, .key k] := p.steps | none
     let [(i, q)] := part.body.directKeys | none

@@ -302,7 +302,7 @@ theorem assign_reads {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.assig
       have whole := ExitPlaces.reinit_whole judged
       rcases p with ⟨r, steps⟩
       cases r <;> cases steps <;> simp [RPlace.wholeBinding] at whole
-      simp [resolveAccesses, writtenSteps, holderOf] at res
+      simp [resolveAccesses, resolveWithKeys, writtenSteps, holderOf] at res
     | displaces =>
       exact ((usable judged reads).reads_through R T res (owned p List.mem_cons_self)).imp_right fun through =>
         assign_valid I eq count before reads through

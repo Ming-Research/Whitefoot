@@ -66,7 +66,7 @@ theorem byte_place (mem : sa ∈ resolveAccesses kw c a p) (byte : KeyByte sa) {
     · simp only [List.mem_cons, List.not_mem_nil, or_false] at h
       rcases h with h | h <;> exact word _ _ _ h
     · cases h
-  unfold resolveAccesses at mem
+  unfold resolveAccesses resolveWithKeys at mem
   rcases written : writtenSteps c p with ⟨m, below⟩
   simp only [written] at mem
   rcases List.mem_append.mp mem with head | later

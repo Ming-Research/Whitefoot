@@ -63,7 +63,7 @@ theorem OffWord.resolve {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty} : OffWord 
     split
     · exact .cons rfl (.map fun _ => rfl)
     · exact .nil
-  unfold resolveAccesses
+  unfold resolveAccesses resolveWithKeys
   generalize writtenSteps c p = w
   obtain ⟨d, written⟩ := w
   dsimp only

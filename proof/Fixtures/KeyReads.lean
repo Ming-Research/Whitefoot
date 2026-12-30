@@ -135,7 +135,7 @@ private def nestedIssue (saved live : Bool) : Option String :=
 /-- Check the entire prefix and the guard's final value read. The
 inner selector reads its index and extent even at width zero. -/
 private def expanded (selector : StepR T) (extent : Nat) (indexed saved : Bool)
-    (kw : ReadWidths) : Bool :=
+    (kw : ReadWidths) : Bool × Bool :=
   let inner := at_ "data" [selector]
   let outer := nestedSlice 5
   let target := at_ "result" [.key 6]
@@ -159,9 +159,10 @@ private def expanded (selector : StepR T) (extent : Nat) (indexed saved : Bool)
       x.kind == .read && !x.updateTarget && x.place == y.place &&
         decide (x.locs = y.locs) && decide (x.subject = y.subject)
   let guardEvent : Ev T := .atomicBegin "v" (B "h") { guard := [target] }
-  same (resolveAccesses kw c {} target) expected &&
+  (same (originAccesses kw c {} 6) expected,
+    same (resolveAccesses kw c {} target) expected &&
     same (guardEvent.guardAccesses kw c {})
-      (expected ++ [⟨.read, resolve {} target, false, some target, none⟩])
+      (expected ++ [⟨.read, resolve {} target, false, some target, none⟩]))
 
 #eval expectEq "nested operands in places and guards precede the outer bytes"
   ([oneRead, ⟨fun i => if i == 5 then 0 else 2, false⟩,
@@ -170,7 +171,7 @@ private def expanded (selector : StepR T) (extent : Nat) (indexed saved : Bool)
      expanded (.segAll "Segments<u8>") Layout.cap false false kw,
      expanded (.page "Paged<u8>" 9) Layout.len true false kw,
      expanded (.segment "Segments<u8>" 9) Layout.bounds true true kw])
-  (List.replicate 3 [true, true, true, true])
+  (List.replicate 3 (List.replicate 4 (true, true)))
 
 /-- The locations and the key reads of the first `n` accesses of the use's
 node, with `kw` reads of each key's bytes. -/

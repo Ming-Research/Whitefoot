@@ -63,7 +63,7 @@ omit [DecidableEq Ty] in
 private theorem unmarked_resolve (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
     Unmarked (resolveAccesses kw c st p) := by
   obtain ⟨d, ss, he⟩ : ∃ d ss, writtenSteps c p = (d, ss) := ⟨(writtenSteps c p).1, (writtenSteps c p).2, rfl⟩
-  simp only [resolveAccesses, he, unmarked_append, unmarked_flatMap]
+  simp only [resolveAccesses, resolveWithKeys, he, unmarked_append, unmarked_flatMap]
   constructor
   · split <;> simp
   · intro n _

@@ -160,6 +160,23 @@ theorem saved_expansion {T : Type} [DecidableEq T] (block : KeyFormation)
   simp only [keyAccesses, name, width]
   rfl
 
+/-- A direct key resolves its own operand against the preceding
+captures and contributes no reference-variable access of its own. -/
+theorem direct_expansion {T : Type} [DecidableEq T] (block : KeyFormation)
+    (c : Ctx T) (st : AState T) (i : Sym) (p : RPlace T) (kw : KeyWidths)
+    (before after : List (Sym × RPlace T))
+    (defs : c.body.directKeys = before ++ (i, p) :: after)
+    (ordered : directKeysOrdered c.tc c.body [] c.body.directKeys = true)
+    (width : kw i = block.places.length) :
+    originAccesses ⟨kw, false⟩ c st i =
+      resolveWithKeys (foldKeyOrigins (directAccesses ⟨kw, false⟩ c st) before
+        (keyAccesses ⟨kw, false⟩ c.body st)) c st p ++
+        block.expansion none i (resolve st p) := by
+  rw [defs] at ordered
+  rw [originAccesses, defs, directKeysOrdered_at _ _ before after i p ordered]
+  simp only [directAccesses, width]
+  rfl
+
 theorem tape_expansion {T : Type} [DecidableEq T] (block : KeyFormation)
     (x : Option String) (i : Sym) (locs : List (Loc T)) (c : Ctx T) (runs : String → Option Bool)
     (rest : List (SAccess T)) :

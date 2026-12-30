@@ -263,7 +263,7 @@ omit [DecidableEq Ty] in
 /-- A place resolves alike in states whose variables name the same locations. -/
 theorem resolve_same {kw : ReadWidths} {c : Ctx Ty} {a a' : AState Ty} (same : ∀ q, resolve a' q = resolve a q)
     (p : RPlace Ty) : resolveAccesses kw c a' p = resolveAccesses kw c a p := by
-  unfold resolveAccesses keyAccesses
+  unfold resolveAccesses resolveWithKeys keyAccesses
   simp only [same]
 
 /-- An accepted assignment's target has its keys read through references that
@@ -1116,7 +1116,7 @@ theorem judged_place (J : EventJudged c a e) (eq : evAccesses kw c a n e = left 
         rfl
       have none_ : ∀ kw, resolveAccesses kw c a (wholeOf x) = [] := by
         intro kw
-        simp [resolveAccesses, writtenSteps, holderOf, wholeOf]
+        simp [resolveAccesses, resolveWithKeys, writtenSteps, holderOf, wholeOf]
       rcases leaves_split s.leaves (fun _ _ => [⟨.write, [bindingLoc x], false, some (wholeOf x), none⟩])
         (fun kw k => by
           simp only [evAccesses, judged, same, resolve_same same, none_, List.append_assoc, List.nil_append]

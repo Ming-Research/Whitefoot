@@ -1,3 +1,4 @@
+import Fixtures.RowPrograms
 import Fixtures.RowActsInstances
 import Fixtures.MapMeasures
 import Fixtures.DeclaredPlaces
@@ -407,7 +408,8 @@ private def afterDivision (divisor : Nat) : Option (Bool × Nat × Nat) := do
   let (_, atom) ← atomOf "table[&names[0_u64..0_u64]]"
   let [p] := atom.kids | none
   let scope := [("table", "table"), ("names", "names")]
-  let x := { types with literal := fun _ => some OwnFixture.cells.word,
+  let x := { types with
+    literal := fun _ => some OwnFixture.cells.word
     row := fun op _ _ => if op == "/" then some OwnFixture.cells.word else none }
   let tape : Tape OwnFixture.T := [some .keyByte]
   let walk := Walk.evalThen x OwnFixture.cells params src scope "main" 60 e fun _ =>
@@ -497,3 +499,120 @@ private def array := Ty.prelude "Array" [Ty.u8] [.lit 2]
   | _ => false
 
 end KeySelections
+
+namespace KeyDispatch
+open Kernel hiding Cell
+open Probe.TypedRows
+
+-- A synthetic dispatch with a nonempty key after a potentially failing index.
+private def items : List CTree := lit% CTree.ofTreeList (judgedItems (linesBytes [
+      "fn main() -> result: u64 pure {",
+      "  let maps = 1_u8;",
+      "  let names = 2_u8;",
+      "  match maps^[0_u64][&names[0_u64..1_u64]] {",
+      "    else => { }",
+      "  }",
+      "  return 0_u64;",
+      "}"]))
+private def code : SiteCode :=
+  ⟨{ source := readSource (.node "program" (CTree.toTreeList items))
+     params := { prm with
+       subscript := Fixture.params.subscript
+       key := fun _ s => match s.kids with
+         | [_, .node "atom" [.node "borrow_expr" _], _] => some .bytes
+         | _ => none } }, []⟩
+private def a : ActId := ([],0)
+private def pt : SourcePt := {fn := "main",pos := [2]}
+private def mapP := Place.binding a "map"
+private def srcTape : Tape Cell := [some (.run false), some .keyByte, some (.value .byte)]
+private def walk := operandWalk types cells code pt
+private def sites := Walk.sites walk srcTape
+private def ret (v : Option Place × Held) : Row SourcePt := .finish (.tail pt [("v",v.2)] [])
+private def row := sourceOperand code pt a ret
+private def store (maps : List Place) (v : Owned) : Store :=
+  let s : Store := {acts := [a]}
+  let s := s.setRoot (Place.binding a (binderName "maps" [0])).root (some (.range mapP.run maps))
+  let s := s.setRoot (Place.binding a (binderName "names" [1])).root (some (.owned (OwnFixture.storage 1 1 0 [some v])))
+  s.setRoot mapP.root (some (.owned (.emptyMap 0)))
+private def good := Owned.int 8 false 97
+private def bad := Owned.int 64 false 97
+private def inputs (s : Store) := row.keyInputs {} s
+private def widths (s : Store) :=
+  (KeySite.formations pt a ((inputs s).map Prod.snd) sites []).map (·.2.places.length)
+
+#guard match Walk.run walk srcTape with
+  | .ok (.value .byte, []) => true
+  | _ => false
+#guard match execRow {} row (store [] bad) [] with
+  | .stuck why => why == "a subscript past the elements of a range reference"
+  | _ => false
+#guard widths (store [] bad) == []
+#guard (inputs (store [] bad)).length == 1
+#guard match execRow {} row (store [mapP] bad) [] with
+  | .stuck why => why == "a key element must be a byte" && stuckOwner why == some .typing
+  | _ => false
+#guard widths (store [mapP] bad) == [1]
+#guard (inputs (store [mapP] bad)).length == 2
+#guard (inputs (store [mapP] good)).length >= 2
+
+
+/-- Replay just the atom as a control. The index has already supplied
+one answer, so this replay can select a byte even when the index failed. -/
+private def isolated : List KeySite :=
+  sites.map fun site => { site with
+    start := site.stop
+    evaluate := fun act => withAtom code.base.params code.base.source act
+      [("names", binderName "names" [1])] 60 site.operand fun h => .finish (.goto h) }
+
+private def oldWidths :=
+  (KeySite.formations pt a ((inputs (store [] bad)).map Prod.snd) isolated []).map (·.2.places.length)
+
+private def flat : Tape Cell := [some (.run false), some (.value .byte)]
+example : expandBlocks srcTape [0] = some flat := rfl
+theorem stoppedWidth : ¬ KeyExpansion pt a isolated (inputs (store [] bad)) srcTape flat [0] := by
+  intro h
+  have one : oldWidths = [1] := by kernel_rfl
+  have mem : 1 ∈ oldWidths := by rw [one]; simp
+  obtain ⟨⟨n,b⟩,inList,length⟩ := List.mem_map.mp mem
+  have e := h.reached n b inList
+  change b.places.length = 1 at length
+  rw [length] at e
+  cases ix : b.ordinal <;> simp [ix] at e
+
+-- The forced (but never read) extra byte does not make the premises impossible.
+theorem stoppedOK :
+    KeyExpansion pt a isolated (inputs (store [] bad)) srcTape srcTape [1] ∧
+    RowAnswers cells {} row srcTape (store [] bad) := by
+  refine ⟨⟨rfl,?_⟩,?_⟩
+  · let found := KeySite.formations pt a ((inputs (store [] bad)).map Prod.snd) isolated []
+    let summary := fun x : Nat × KeyFormation => (x.2.ordinal,x.2.places.length)
+    have one : found.map summary = [(0,1)] := by kernel_rfl
+    intro n b h
+    have mem : summary (n,b) ∈ found.map summary := List.mem_map_of_mem h
+    rw [one,List.mem_singleton] at mem
+    change (b.ordinal,b.places.length) = (0,1) at mem
+    rw [(Prod.mk.inj mem).1,(Prod.mk.inj mem).2]
+    rfl
+  · intro h _ got
+    have e : some (Held.range mapP.run []) = some h := got
+    cases e
+    exact ⟨⟨rfl,rfl⟩,trivial⟩
+
+/-- Neither choice of width for an unreached occurrence constrains the
+actual prefix. Once the index succeeds, the selected byte is compulsory. -/
+theorem stoppedPrefix :
+    KeyExpansion pt a sites (inputs (store [] bad)) srcTape flat [0] ∧
+    RowAnswers cells {} row flat (store [] bad) := by
+  refine ⟨⟨rfl, ?_⟩, ?_⟩
+  · have empty : widths (store [] bad) = [] := by kernel_rfl
+    intro n b h
+    have mem : b.places.length ∈ widths (store [] bad) :=
+      List.mem_map.mpr ⟨(n, b), h, rfl⟩
+    rw [empty] at mem
+    cases mem
+  · intro h _ got
+    have e : some (Held.range mapP.run []) = some h := got
+    cases e
+    exact ⟨⟨rfl,rfl⟩,trivial⟩
+
+end KeyDispatch

@@ -58,7 +58,7 @@ theorem reference_named {kw : ReadWidths} {dests : List Place} (at_ : acc.place 
     intro x locs
     have eq := (at_binding matched locs).symm.trans at_
     simpa [Place.binding] using eq
-  unfold resolveAccesses at mem
+  unfold resolveAccesses resolveWithKeys at mem
   rcases written : writtenSteps c p with ⟨d, below⟩
   simp only [written] at mem
   rcases List.mem_append.mp mem with head | later

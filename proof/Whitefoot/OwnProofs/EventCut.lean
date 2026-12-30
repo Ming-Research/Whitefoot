@@ -284,7 +284,7 @@ theorem symbol_read {p : RPlace Ty} {s : StepR Ty} (hs : s ∈ p.steps) (written
     unfold symRead
     rw [found]
     exact List.mem_singleton_self _
-  unfold resolveAccesses
+  unfold resolveAccesses resolveWithKeys
   generalize writtenSteps c p = w at mem ⊢
   obtain ⟨d, below⟩ := w
   obtain ⟨n, lt, at_⟩ := List.mem_iff_getElem.mp mem
@@ -349,7 +349,7 @@ theorem resolve_kinds (mem : sa ∈ resolveAccesses kw c st p) :
         (holderOf c p = some x ∨ Captured c p x ∨ p.root = .state x)) ∨
       (∃ m w e, sa = wordRead (resolve st (p.take m)) (p.take m) w ∧ p.steps[m]? = some e ∧ e.isSlot = true ∧
         holderOf c ((p.take m).extend [.measure w]) = holderOf c p) ∨ KeyByte sa ∧ sa.place = none := by
-  unfold resolveAccesses at mem
+  unfold resolveAccesses resolveWithKeys at mem
   rcases written : writtenSteps c p with ⟨d, below⟩
   have cut : d = (writtenSteps c p).1 := by rw [written]
   simp only [written] at mem
