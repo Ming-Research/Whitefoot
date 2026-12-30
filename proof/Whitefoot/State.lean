@@ -25,7 +25,7 @@ namespace Kernel
 
 -- spec STATE-2 c56a9666fae18916
 -- spec STATE-2 953d76235c5d08e6
--- spec STATE-2 940ecf60246802cb
+-- spec STATE-2 333a951f2f75fcfe
 /-- The rows of STATE-2's table, the sources of facts. Each fact carries the
 row it entered by; the definition that forms a row's fact admits it at the
 point or on the edge the row's second column names, and nowhere else. -/
@@ -694,20 +694,30 @@ def RangeSource.numberAtMap (src : RangeSource) (σ : StateSetting) (base : Opti
   guard (if parent.isSome then v.partCount == w.count else w.inMap v)
   return w
 
+/-- The place of the part at a path of a root's version. A range formal's version
+lists the elements its reference captured (`parent`), so there the first step says
+which of them the part lies in [REF-4]. -/
+def partPlace (base : Option Place) (parent : Option Held) (q : Path) : Option Place :=
+  match parent, q with
+  | none, q => base.map (·.below q)
+  | some (.range _ es _), k :: rest => (es[k]?).map (·.below rest)
+  | _, _ => none
+
 /-- A captured selection fixes the physical map. Check its declared path
-and the corresponding part of the current version before reading the table. -/
+and the corresponding part of the current version before reading the table. A map
+below the root, or below an element of a range formal's capture, is a value of its
+own there, with its whole table. -/
 def RangeSource.numberFor (src : RangeSource) (σ : StateSetting) (base : Option Place)
     (parent capture : Option Held) (ty rootTy : Option σ.Ty)
     (version : Option Owned) (path : SPath) (mapPath : SPath := []) : Option EntriesWord := do
   if mapPath.isEmpty then
     src.numberAtMap σ base parent capture ty rootTy version path
   else do
-    guard parent.isNone
-    let b ← base
+    guard (src.projection.isSome == parent.isSome)
     let u ← rootTy
     let v ← version
-    (wildParts σ false version u mapPath).findSome? fun (q, el) =>
-      src.numberAtMap σ (some (b.below q)) none capture ty (some el) (v.at? q) path
+    (wildParts σ parent.isSome version u mapPath).findSome? fun (q, el) =>
+      { src with projection := none }.numberAtMap σ (partPlace base parent q) none capture ty (some el) (v.at? q) path
 
 /-- `numberFor`, or, where the path is only a known prefix of the map's own,
 as below a cover a header saved, the number of a map the types' steps lead to
@@ -716,12 +726,11 @@ def RangeSource.numberUnder (src : RangeSource) (σ : StateSetting) (base : Opti
     (parent capture : Option Held) (ty rootTy : Option σ.Ty)
     (version : Option Owned) (path mapPath : SPath) : Option EntriesWord :=
   src.numberFor σ base parent capture ty rootTy version path mapPath <|> do
-    guard parent.isNone
-    let b ← base
+    guard (src.projection.isSome == parent.isSome)
     let u ← rootTy
     let v ← version
-    (valuesBelow σ false v u mapPath).findSome? fun (q, w, el) =>
-      src.numberAtMap σ (some (b.below q)) none capture ty (some el) (some w) path
+    (valuesBelow σ parent.isSome v u mapPath).findSome? fun (q, w, el) =>
+      { src with projection := none }.numberAtMap σ (partPlace base parent q) none capture ty (some el) (some w) path
 
 def RangeSource.number (src : RangeSource) (σ : StateSetting) (base : Option Place)
     (parent capture : Option Held) (ty rootTy : Option σ.Ty)
@@ -961,7 +970,9 @@ def RangeSource.within (src : RangeSource) (σ : StateSetting) (base : Option Pl
 an interval are the slots from its lower endpoint up to its upper one, in
 order, or that part of the run, or of the slots of the place, that the
 reference it was taken through leads to; those of a page, a segment or
-the whole storage are slots there; and what a header saved lies at or below
+the whole storage are slots there; those a key set selects are entries of the map,
+with the key sets both references carry and the set itself, in that order, which
+entries the set selected being asked where the run is formed (`mapEntriesAt`); and what a header saved lies at or below
 the place of the path, an element of a run in a slot of that place where it has
 elements, and at a place the header's location names (`RefTarget.placed`), so
 that what is written through it is a place the header lists. A formal's run is the one the entry gives, and the place
@@ -990,11 +1001,17 @@ def RefTarget.fits (t : RefTarget) (σ : StateSetting) (v : SValuation) (memo : 
     | _, _ => false
   | .page _, .range _ es _ | .segment _, .range _ es _ | .all, .range _ es _ =>
     es.all fun p => (t.slotAt σ idx base parent (tyOf t.ver) p).isSome
+  | .entries map set, .range b es ks =>
+    match contentIn memo map, contentIn memo set with
+    | some (.ref p ms), some (.ref q ss) =>
+      decide (b = p.keyedBase ∧ ks = ms ++ ss ++ [q]) &&
+        es.all fun x => x.path.getLast?.any fun k => x == p.below [Layout.slots, k]
+    | _, _ => false
   | .saved l, .range _ es _ =>
     es.all fun p => (t.leadsTo σ idx base parent (tyOf t.ver) p && t.inSlot σ idx base parent (tyOf t.ver) p) &&
       t.placed σ l base parent (tyOf t.ver) (contentValue memo t.ver) (referent.bind σ.element) p
   | .saved l, .ref p ks =>
-    (if t.entriesLength && t.projection.isSome then
+    (if t.entriesLength && (t.path.isEmpty && t.projection.isSome) then
       t.projection.isSome == parent.isSome &&
         (EntriesWord.saved σ base parent (tyOf t.ver) (.ref p ks)).isSome
     else t.leadsTo σ idx base parent (tyOf t.ver) p) &&

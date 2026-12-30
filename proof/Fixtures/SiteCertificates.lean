@@ -67,7 +67,7 @@ def readsSecond (first : List String) : Source :=
 /-- A certified loop over three elements with the line `body`, in a loop whose
 rounds after the first have `r` lead to elements of a part of `c` and not of
 `c`: two shapes. -/
-def unlike (body : String) : Source :=
+def unlike (body : String) (next : String := "&w^[1_u64..5_u64]") : Source :=
   readSource (.node "program" (judgedItems (linesBytes ([
     "fn fill(count: u64) -> result: unit pure {"] ++ outer.take 1 ++ [
     "  let w = &c[0_u64..6_u64];",
@@ -82,10 +82,51 @@ def unlike (body : String) : Source :=
     "        " ++ body,
     "      }",
     "    }",
-    "    set r = &w^[1_u64..5_u64];",
+    "    set r = " ++ next ++ ";",
     "  }",
     "  return unit;",
     "}"]))))
+
+/-- Each outer iteration declares its own reference. Its inner loop changes
+the selected range, and the two iterations can reach the same element. -/
+def localRange (access : String) : Source :=
+  fill [] ["let r = &c[0_u64..4_u64];", "for (k in 0_u64..2_u64) {",
+    "  if i < r^.len {", "    " ++ access, "  }", "  set r = &c[1_u64..5_u64];", "}"]
+    (first := outer.take 1) (range := "2_u64")
+
+/-- Only the second root can collide with the direct write. The copy still
+selects the range from the beginning of this inner iteration. -/
+def localRoots (next : String) : Source :=
+  fill [] (DerivedSites.localReads next ++ ["set d[i] = i;"])
+    (first := [DerivedSites.array "c" 6, DerivedSites.array "d" 6]) (range := "2_u64")
+
+#guard (DerivedSites.derived (DerivedSites.localLoop "c")).contains ([2], 1, .loop)
+#guard !(DerivedSites.derived (DerivedSites.localLoop "d")).contains ([2], 1, .loop)
+
+/-- The first slice has an opaque start at the inner header. Both slices
+and the final element must still address the same kind of storage. -/
+def slicedHeader (ty : String) (kind : RangeKind) : Bool := Id.run do
+  let src := DerivedSites.pourRuns "reads(a)" [("a", ty)] (DerivedSites.times 2 [
+    "    let r = &a^[0_u64..2_u64];", "    for (k in 0_u64..2_u64) {",
+    "      if 1_u64 <= r^.len {", "        let q = &r^[0_u64..1_u64];",
+    "        let x = q^[0_u64];", "      }", "      set r = &a^[1_u64..3_u64];", "    }"])
+  let some f := src.fn? "pour" | return false
+  let ctx := MemberCtx.of params src f [] (.iteration [0])
+  return ctx.accesses.any fun a => a.place.any fun p =>
+    match p.place.steps with
+    | [.range x .., .range y .., .index z _] =>
+      [x, y, z].all (fun cell => siteCells.rangeKind cell == some kind) && p.offsets.any p.localOffset
+    | _ => false
+
+#guard slicedHeader "&Run<u64>" .run
+#guard slicedHeader "&[u64]" .contiguous
+
+/-- The same private holder has two shapes. Neither the header's target
+nor its endpoints can be shared across the outer iterations. -/
+def localCover (access : String) : Source :=
+  fill [] ["let r = &c[0_u64..4_u64];", "for (k in 0_u64..2_u64) {",
+    "  if i < r^.len {", "    " ++ access, "  }", "  set r = &w^[1_u64..5_u64];", "}"]
+    (first := outer.take 1 ++ ["  let w = &c[0_u64..6_u64];"]) (range := "2_u64")
 
 /-- The inner range repeats both endpoints of the outer range. -/
 def nestedRun (index : String) : Source :=
@@ -632,7 +673,31 @@ private def splitAccess (test : String) : Source :=
   unless verdict == "left out" || verdict.startsWith "PAR-3:" do
     throw <| IO.userError s!"a certificate for a sum read by its members: {verdict}"
 
+/-- Both members use the same saved range. [OWN-7] admits the column
+comparison, and [PAR-3] can use the step multiplying the binder order. -/
+def sharedStride (steps : List String) (index : String) : Source :=
+  fill steps (["let o = words * i;", "if " ++ index ++ " < r^.len {",
+    "  set r^[" ++ index ++ "] = i;", "}"])
+    (first := outer.take 1 ++ ["  let r = &c[0_u64..4_u64];", "  for (k in 0_u64..2_u64) {"])
+    (last := ["    set r = &c[1_u64..5_u64];", "  }"]) (range := "2_u64")
+
+/-- [REF-1] At normal exit the lower iteration has shifted the range.
+Its copy writes c[1], as does the higher iteration's unshifted copy. -/
+def copiedExit : Source :=
+  fill [] ["let r = &c[0_u64..2_u64];", "for (k in 0_u64..2_u64) {",
+    "  if i == 0_u64 {", "    set r = &c[1_u64..3_u64];", "  }", "}",
+    "let saved = r;", "set r = &c[0_u64..2_u64];",
+    "if i < saved^.len {", "  set saved^[i] = i;", "}"]
+    (first := outer.take 1) (range := "2_u64")
+
 def expected : List (String × Source × List (String × Bool)) := [
+  ("a step separates writes through a shared header", sharedStride row "o", [("holds", true)]),
+  ("the shared header alone cannot separate products", sharedStride [] "o",
+    [("PAR-3: write c[r 0][r 1][o], write c[r 0][r 1][o]", false)]),
+  ("the basis separates binder indices through a shared header",
+    sharedStride row "i", [("PRF-1", false)]),
+  ("copy after normal exit before resetting the holder", copiedExit,
+    [("PAR-3: write c[r 0][r 1][i], write c[r 0][r 1][i]", false)]),
   ("an external write of an aggregate of integers", externalWrite "u64", [("holds", true)]),
   ("an external write of an aggregate of handles", externalWrite "Shared<Bool>", [("holds", false)]),
   ("ordered range arguments", orderedBound "p, q", [("holds", true)]),
@@ -727,7 +792,20 @@ def expected : List (String × Source × List (String × Bool)) := [
   ("the binder's element through a reference that each round of a loop around this one rebinds to another shape",
     unlike "set r^[i] = i;", [("holds", true)]),
   ("one element through it, of whose target the reading says only what the rounds share",
-    unlike "set r^[0_u64] = i;", [("left out", false)]),
+    unlike "set r^[0_u64] = i;", [("PAR-3: write c[r 0][r 1][0], write c[r 0][r 1][0]", false)]),
+  ("two reads through ranges rebound inside each iteration",
+    localRange "let seen = r^[i];", [("holds", true)]),
+  ("two reads through private covers", localCover "let seen = r^[i];", [("holds", true)]),
+  ("different suffixes below private covers", localCover "set r^[i] = i;",
+    [("PAR-3: write c[r 0][r 1][i], write c[r 0][r 1][i]", false)]),
+  ("iteration zero after rebinding can write iteration one's first element",
+    localRange "set r^[i] = i;", [("PAR-3: write c[r 0][r 1][i], write c[r 0][r 1][i]", false)]),
+  ("a shared header with one range shape", unlike "set r^[i] = i;" "&c[1_u64..5_u64]", [("holds", true)]),
+  ("one element of the shared range", unlike "set r^[0_u64] = i;" "&c[1_u64..5_u64]",
+    [("PAR-3: write c[r 0][r 1][0], write c[r 0][r 1][0]", false)]),
+  ("a copied inner range beside another array", localRoots "c", [("holds", true)]),
+  ("a copied inner range may reach the written array", localRoots "d",
+    [("PAR-3: read d[r 0][r 1][0], write d[i]", false)]),
   ("the binder's element of a parameter that is a run",
     fill [] (guarded "i") (clause := ["  requires 64_u64 <= a^.len;"]) (of := "&[u64]"), [("holds", true)]),
   ("one element of such a parameter",

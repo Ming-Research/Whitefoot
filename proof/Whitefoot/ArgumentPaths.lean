@@ -343,7 +343,7 @@ one of them may end an answer another's state still gives [PAR-1], and only
 the answers that separate the arguments are asked for. #1967 owes it of a
 machine at which no permission was taken (`NoneTaken`), and #2118 of every
 machine of an execution that took one, after the members' join too. -/
-def CallsJudgedTrulyAt [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
+def CallsJudgedTrulyAt [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] [PointReading P] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) (m : Machine P) : Prop :=
   ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T)
     (site : CallSite) (callee : Boundary T K) (x y : CallEffect) (l l' : Loc T),
@@ -353,7 +353,14 @@ def CallsJudgedTrulyAt [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] 
     (x.access.write || y.access.write) = true →
     (r.states fn i).resolve x.access.path = some l → (r.states fn i).resolve y.access.path = some l' →
     judgeLoc (r.states fn i).tc ((r.states fn i).withRow f.boundary).pr l l' = .disjoint →
-    SeparatedByTrue (r.states fn i).tc ((r.states fn i).withRow f.boundary).pr (r.val m fr) m.store fr.act l l'
+    SeparatedByTrue (r.states fn i).tc ((r.states fn i).withRow f.boundary).pr (r.val m fr) m.store fr.readAct l l'
+
+/-! From here on the activations are the machine's, each frame's own: a call, a
+start and a launch each begin one, and what it was passed is read from there. -/
+
+attribute [local instance] PointReading.own
+set_option allowUnsafeReducibility true
+attribute [local reducible] Frame.readAct
 
 /-- The step of strand `s` at machine `m₀` runs a row of frame `g` and gives
 machine `m₁`, in which activation `act` has begun: no frame of `m₀` is of it
@@ -508,18 +515,18 @@ an overlapped run's start of its members [WAIT-2], the value for the starter;
 and in the entry's first activation, the value at the body's entry node.
 Where the body assigns a value parameter that a position names, the reading
 names the assigned value apart. -/
-def CoverPositionsKeptAt [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
-    (r : Realization T P) (n : Machine P) : Prop :=
+def CoverPositionsBy [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
+    (r : Realization T P) (n : Machine P) (earlier : Machine P → StrandId → Machine P → Prop) : Prop :=
   ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T),
     RunningFrame c env n s st fr → AtNode prog r fr.point fn i f b →
     (∀ m₀ s₀ st₀ g m₁ gn k gf gb site ch w cv q x ts l us, BeginsAt c env m₀ s₀ st₀ g m₁ fr.act →
-      Reaches c env m₁ n → AtNode prog r g.point gn k gf gb → (gb.node k).callSite? = some site →
+      earlier m₀ s₀ m₁ → AtNode prog r g.point gn k gf gb → (gb.node k).callSite? = some site →
       site.callee = fn → PassedPaths r m₀ g gn k f.boundary site.args m₁ fr.act ch →
       ComparedAs f.boundary site.args ch w cv q → cv.root = .refParam x →
       (r.states fn i).resolve cv = some (.path ⟨.refParam x, ts⟩) →
       (r.states gn k).resolve (ch x) = some l → (r.states gn k).resolve q = some (l.extend us) →
       SamePositions (r.val n fr) (r.val m₀ g) ts us) ∧
-    (∀ m₀ s₀ st₀ g m₁ k w cv x ts us, BeginsAt c env m₀ s₀ st₀ g m₁ fr.act → Reaches c env m₁ n →
+    (∀ m₀ s₀ st₀ g m₁ k w cv x ts us, BeginsAt c env m₀ s₀ st₀ g m₁ fr.act → earlier m₀ s₀ m₁ →
       AtNode prog r g.point fn k f b → (b.node k).callSite? = none → (w, cv) ∈ comparedCovers f.boundary →
       (r.states fn i).resolve cv = some (.path ⟨.refParam x, ts⟩) →
       (r.states fn k).resolve cv = some (.path ⟨.refParam x, us⟩) →
@@ -528,6 +535,14 @@ def CoverPositionsKeptAt [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P
       (r.states fn i).resolve cv = some (.path ⟨.refParam x, ts⟩) →
       (r.states fn b.entry).resolve cv = some (.path ⟨.refParam x, us⟩) →
       SamePositions (r.val n fr) (r.val (Machine.start c) (startFrame c)) ts us)
+
+def CoverPositionsFrom [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
+    (r : Realization T P) (n : Machine P) (earlier : Machine P → Machine P → Prop) : Prop :=
+  CoverPositionsBy c env prog r n fun u _ v => earlier u v
+
+def CoverPositionsKeptAt [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
+    (r : Realization T P) (n : Machine P) : Prop :=
+  CoverPositionsFrom c env prog r n (fun _ m₁ => Reaches c env m₁ n)
 
 /-- Whether the covers' parameters refer, in activation `act` of store
 `later`, to what they did in activation `first` of store `before`, and what

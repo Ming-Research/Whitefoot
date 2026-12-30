@@ -12,6 +12,11 @@ views select which pairs to compare by the declared paths, each on its own
 form of them (`overlapEverywhere`, `overlapAtEveryPosition`); `written_agree`
 shows that one never compares a pair the other leaves out. A word a lookup
 reads takes no part in the comparison (`ComparedPart.compatible`).
+
+`DescribeProof.EntryArguments.direct_apart` uses the same separation lemmas
+with individual path witnesses derived from the declaration and operands.
+`SuppliedComparison.transfer` also handles a wider formal effect, with
+separate layout evidence for internal pairs the formal does not compare.
 -/
 
 namespace Kernel
@@ -170,7 +175,7 @@ theorem footprint_reads [TypeSys T] [ContractReads K] {callee : Boundary T K} {a
 
 section Compared
 
-variable [DecidableEq T] [TypeSys T] [ContractReads K] (r : Realization T P) (m : Machine P) (fr : Frame P) (fn : String)
+variable [DecidableEq T] [TypeSys T] [ContractReads K] [PointReading P] (r : Realization T P) (m : Machine P) (fr : Frame P) (fn : String)
   (i : Nat) (site : CallSite) (callee : Boundary T K)
 
 /-- Whether effect `e` of the call chooses the place `x` the states compare: it
@@ -199,6 +204,26 @@ def chosen (parts : List ComparedPart) : Bool :=
 
 variable {r m fr fn i site callee}
 
+/-- A place below a formal effect, including the in-bounds part
+of a range whose full extent does not stand. -/
+def UnderEffect (r : Realization T P) (m : Machine P) (fr : Frame P) (fn : String) (i : Nat)
+    (e : CallEffect) (p : Place) : Prop :=
+  ∃ z, ((r.standsAt m fr fn i e.access.path = true ∧
+    r.selectedAt m fr fn i e.access.path = some z) ∨ r.belowAt m fr fn i e.access.path = some z) ∧
+      ∃ q ∈ z.places, q.covers p = true
+
+/-- How a single effect reaches an observation. The declaration and argument
+name are checked separately, so the same proof works for a covering formal
+effect with a different parameter name. -/
+structure Selection (r : Realization T P) (m : Machine P) (fr : Frame P) (fn : String) (i : Nat)
+    (x : ComparedPart) (e : CallEffect) : Prop where
+  writes : x.writes = true → x.support = false ∧ e.access.write = true
+  support : x.support = true →
+    (∃ n z, r.standsAt m fr fn i (e.access.path.upTo n) = true ∧
+      r.selectedAt m fr fn i (e.access.path.upTo n) = some z ∧ z.storage = x.place) ∨
+    UnderEffect r m fr fn i e x.place
+  place : x.support = false → UnderEffect r m fr fn i e x.place
+
 private structure Chosen (r : Realization T P) (m : Machine P) (fr : Frame P) (fn : String) (i : Nat)
     (site : CallSite) (callee : Boundary T K) (x : ComparedPart) (e : CallEffect) : Prop where
   argument : callee.params.findIdx? (·.name == x.argument) = some e.arg
@@ -211,6 +236,10 @@ private structure Chosen (r : Realization T P) (m : Machine P) (fr : Frame P) (f
   place : x.support = false → ∃ z, ((r.standsAt m fr fn i e.access.path = true ∧
     r.selectedAt m fr fn i e.access.path = some z) ∨ r.belowAt m fr fn i e.access.path = some z) ∧
       ∃ q ∈ z.places, q.covers x.place = true
+
+private theorem Chosen.selection {a : ComparedPart} {e : CallEffect}
+    (h : Chosen r m fr fn i site callee a e) : Selection r m fr fn i a e :=
+  ⟨h.writes, fun hs => .inl (h.support hs), h.place⟩
 
 private theorem of_any {α : Type} {o : Option α} {f : α → Bool} (h : o.any f = true) :
     ∃ x, o = some x ∧ f x = true := by
@@ -283,6 +312,46 @@ private theorem overlap_up {p q a b : Place} (hp : p.covers a = true) (hq : q.co
     · exact (up (ov_covers_trans hp c) hq).elim
     · exact (up hp (ov_covers_trans hq c)).elim
 
+/-- A traversal reads the window root as support. A terminal observation
+lies below the indicated branch, possibly below a slot in it. -/
+def Branch (p : Place) (pre : Path) (u : Nat) (xs : Path) (a : ComparedPart) : Prop :=
+  if a.support then a.place = p ∧ a.writes = false
+  else (p.below (pre ++ u :: xs)).covers a.place = true
+
+private theorem misses_root {p q : Place} {pre xs : Path} {u : Nat}
+    (h : (p.below (pre ++ u :: xs)).covers q = true) : q.covers p = false := by
+  cases e : q.covers p with
+  | false => rfl
+  | true =>
+    have le := (ov_covers_iff.mp (ov_covers_trans h e)).2.length_le
+    simp only [Place.below, List.length_append, List.length_cons] at le
+    omega
+
+/-- A single formal write of a window supplies no comparison of its own
+slots with its length. Distinct branches of the storage do. For two
+slots this requires distinct physical indices even if the row names
+different logical positions. -/
+theorem window_compatible {p : Place} {pre xs ys : Path} {u v : Nat} {a b : ComparedPart}
+    (ha : Branch p pre u xs a) (hb : Branch p pre v ys b) (ne : u ≠ v) :
+    a.compatible b = true := by
+  unfold Branch at ha hb
+  unfold ComparedPart.compatible
+  split
+  · rfl
+  rename_i writes
+  split
+  · rfl
+  split
+  · rfl
+  split at ha <;> split at hb
+  · simp [ha.2, hb.2] at writes
+  · rename_i sa sb
+    simp [sa, ha.1, misses_root hb]
+  · rename_i sa sb
+    simp [sa, sb, hb.1, misses_root ha]
+  · rename_i sa sb
+    simp [sa, sb, overlap_up ha hb (ov_below_apart p pre xs ys ne)]
+
 /-- What two effects of a compared pair select is apart, of a range past the
 length what it has below. -/
 private theorem chosen_apart (h : ArgumentsApart r m fr fn i site callee args) {ea eb : CallEffect}
@@ -326,6 +395,64 @@ private theorem chosen_around (h : ArgumentsApart r m fr fn i site callee args) 
     rw [hy]
     exact hq
   · exact (h.below eb ea pair.symm (by rw [write, Bool.true_or]) y hy q hq).2 n z stands hz
+
+/-- The formal can stop before a traversal in the actual. In that
+case the whole selected place protects the traversal too. -/
+private theorem support_away (h : ArgumentsApart r m fr fn i site callee args) {a b : ComparedPart}
+    {ea eb : CallEffect} (ha : Selection r m fr fn i a ea) (hb : Selection r m fr fn i b eb)
+    (pair : (ea, eb) ∈ comparedPairs (callAccesses callee site.args) (footprint callee site.args) (keySetReads site) ∨
+      (eb, ea) ∈ comparedPairs (callAccesses callee site.args) (footprint callee site.args) (keySetReads site))
+    (sa : a.support = true) (wb : b.writes = true) : b.place.covers a.place = false := by
+  obtain ⟨sb, web⟩ := hb.writes wb
+  obtain ⟨y, hy, q, hq, cov⟩ := hb.place sb
+  rcases ha.support sa with ⟨n, z, stands, hz, ends⟩ | ⟨x, hx, p, hp, cover⟩
+  · have no := chosen_around h pair web hy hq stands hz
+    rw [ends] at no
+    cases c : b.place.covers a.place with
+    | false => rfl
+    | true => rw [ov_covers_trans cov c] at no; cases no
+  · have no := overlap_up cov cover (chosen_apart h pair.symm (by rw [web, Bool.true_or]) hy hx hq hp)
+    exact (Bool.or_eq_false_iff.mp no).1
+
+/-- Use the caller's pair only after establishing that it was compared.
+Selection may be by a wider path than the actual declaration names. -/
+theorem selected_apart (h : ArgumentsApart r m fr fn i site callee args) {a b : ComparedPart}
+    {ea eb : CallEffect} (ha : Selection r m fr fn i a ea) (hb : Selection r m fr fn i b eb)
+    (pair : (ea, eb) ∈ comparedPairs (callAccesses callee site.args) (footprint callee site.args) (keySetReads site) ∨
+      (eb, ea) ∈ comparedPairs (callAccesses callee site.args) (footprint callee site.args) (keySetReads site))
+    (oneWrites : a.writes = true ∨ b.writes = true) :
+    (if a.support then !b.place.covers a.place else if b.support then !a.place.covers b.place
+      else !a.place.overlaps b.place) = true := by
+  have write : (ea.access.write || eb.access.write) = true := by
+    rcases oneWrites with w | w
+    · rw [(ha.writes w).2, Bool.true_or]
+    · rw [(hb.writes w).2, Bool.or_true]
+  cases sa : a.support with
+  | true =>
+    have wa : a.writes = false := by
+      cases w : a.writes with
+      | false => rfl
+      | true => rw [(ha.writes w).1] at sa; cases sa
+    have wb : b.writes = true := oneWrites.resolve_left (by simp [wa])
+    rw [support_away h ha hb pair sa wb]
+    rfl
+  | false =>
+    cases sb : b.support with
+    | true =>
+      have wb : b.writes = false := by
+        cases w : b.writes with
+        | false => rfl
+        | true => rw [(hb.writes w).1] at sb; cases sb
+      have wa : a.writes = true := oneWrites.resolve_right (by simp [wb])
+      rw [support_away h hb ha pair.symm sb wa]
+      rfl
+    | false =>
+      obtain ⟨x, hx, p, hp, covA⟩ := ha.place sa
+      obtain ⟨y, hy, q, hq, covB⟩ := hb.place sb
+      have no := overlap_up covA covB (chosen_apart h pair write hx hy hp hq)
+      show (!a.place.overlaps b.place) = true
+      rw [no]
+      rfl
 
 private theorem compatible_of (h : ArgumentsApart r m fr fn i site callee args) {a b : ComparedPart}
     {ea eb : CallEffect} (ha : Chosen r m fr fn i site callee a ea) (hb : Chosen r m fr fn i site callee b eb) :
@@ -384,46 +511,7 @@ private theorem compatible_of (h : ArgumentsApart r m fr fn i site callee args) 
           rcases oneWrites with w | w
           · exact absurd ((ha.writes w).2) (by rw [footprint_reads (ha.contract ca)]; simp)
           · exact absurd ((hb.writes w).2) (by rw [footprint_reads (hb.contract cb)]; simp)
-  have write : (ea.access.write || eb.access.write) = true := by
-    rcases oneWrites with w | w
-    · rw [(ha.writes w).2, Bool.true_or]
-    · rw [(hb.writes w).2, Bool.or_true]
-  cases sa : a.support with
-  | true =>
-    have wa : a.writes = false := by
-      cases w : a.writes with
-      | false => rfl
-      | true => rw [(ha.writes w).1] at sa; cases sa
-    have wb : b.writes = true := oneWrites.resolve_left (by simp [wa])
-    obtain ⟨sb, web⟩ := hb.writes wb
-    obtain ⟨n, z, stands, hz, ends⟩ := ha.support sa
-    obtain ⟨y, hy, q, hq, cov⟩ := hb.place sb
-    have no := chosen_around h pair web hy hq stands hz
-    rw [ends] at no
-    cases c : b.place.covers a.place with
-    | false => rfl
-    | true => rw [ov_covers_trans cov c] at no; cases no
-  | false =>
-    obtain ⟨x, hx, p, hp, covA⟩ := ha.place sa
-    cases sb : b.support with
-    | true =>
-      have wb : b.writes = false := by
-        cases w : b.writes with
-        | false => rfl
-        | true => rw [(hb.writes w).1] at sb; cases sb
-      have wa : a.writes = true := oneWrites.resolve_right (by simp [wb])
-      obtain ⟨n, z, stands, hz, ends⟩ := hb.support sb
-      have no := chosen_around h pair.symm (ha.writes wa).2 hx hp stands hz
-      rw [ends] at no
-      cases c : a.place.covers b.place with
-      | false => rfl
-      | true => rw [ov_covers_trans covA c] at no; cases no
-    | false =>
-      obtain ⟨y, hy, q, hq, covB⟩ := hb.place sb
-      have no := overlap_up covA covB (chosen_apart h pair write hx hy hp hq)
-      show (!a.place.overlaps b.place) = true
-      rw [no]
-      rfl
+  exact selected_apart h ha.selection hb.selection pair oneWrites
 
 /-- Parts any two of which are compatible are separated. -/
 theorem separated_of : ∀ {parts : List ComparedPart},
