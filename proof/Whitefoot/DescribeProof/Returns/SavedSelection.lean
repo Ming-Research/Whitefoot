@@ -216,7 +216,6 @@ theorem selected_result_entry {R : Reader} {w : Witness R} {permits : HostPermit
     result = dest ∧ ∃ e ∈ fn.boundary.row, e.cat = .writes ∧ e.root = d.parameter ∧
       ∃ z ∈ (w.realization src).placesAt made g (w.views.name i) n ⟨.refParam e.root, e.steps⟩,
         z.covers result = true := by
-  letI := R.bodyTypes src
   have single := update_destination row reached update returns
   obtain ⟨v, hv, cover, carried⟩ := continuation_operand h.accepts h.reads h.laws at_ cut taken admitted
   obtain ⟨held, type, saved, walk⟩ := operand v hv cover

@@ -69,33 +69,29 @@ private theorem single_result {T K P : Type} {prog : Prog T K} {places : CodePat
     exact (show _ ∧ _ from named).1
   | _ => cases single
 
-set_option maxHeartbeats 800000 in
-theorem result_path {R : Reader} {w : Witness R} {permits : HostPermits}
-    {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
-    {made : Machine SourcePt} {earlier prior : List (Machine SourcePt)} {s : StrandId} {g : Frame SourcePt}
-    {i j n : Nat} {body : Body R.BodyTy} {fn : Fn R.BodyTy R.Clause} {view : BodyView R.BodyTy}
-    {o : OverlapAt R.BodyTy} {act : ActId} {strand : Strand SourcePt}
-    {store : Store} {events : List RowEvent} {ctl : Control SourcePt} {dest : Place} {p : CodePath}
-    (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env)
-    (past : DescribedSoFar (R := R) src env start received made earlier)
-    (row : CallRow R src prior s act made earlier g strand store events ctl)
-    (node : OwnWriteApart.NodeRow R w src made g i j body fn view n o)
-    (single : SingleDestination dest ctl) (written : p ∈ view.written n) :
-    dest ∈ (w.realization src).placesAt made g (w.views.name i) n p := by
-  letI := R.bodyTypes src
-  have run := (FormsProof.ready_running (R := R) (src := src) (newest_reached past.execution)
-    row.ready row.running).1
-  obtain ⟨hf, hb, hn, _⟩ := ViewsProof.viewAt_some node.view
-  subst n
-  have site := h.runs.1 g.point i j node.node
-  have realizes := h.calls.realizes free
-  have named := realizes.2.1 made s strand g (w.views.name i) (w.views.node i j) fn view store events ctl run site hf hb row.row
+/-- The node and its execution determine the result and its enclosing
+cuts together. This uses the realization of the calling row alone. -/
+theorem result_path {C P T K : Type} [Code C P] [PointReading P]
+    [DecidableEq T] [TypeSys T] [ContractReads K]
+    {c : C} {env : Env} {prog : Prog T K} {r : Realization T P} {m : Machine P}
+    {s : StrandId} {st : Strand P} {fr : Frame P} {fn : String} {i : Nat}
+    {f : Fn T K} {b : BodyView T} {store : Store} {evs : List RowEvent}
+    {ctl : Control P} {dest : Place} {p : CodePath}
+    (accepts : Accepted prog r.states) (realizes : RealizesCalls c env prog r)
+    (paths : writtenPathsResolve prog r.states = true) (targets : CoverTargetsStoredAt c env prog r m)
+    (run : RunningFrame c env m s st fr) (site : r.site fr.point = some (fn, i))
+    (hf : prog.fn? fn = some f) (hb : f.body = some b)
+    (row : execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl)
+    (single : SingleDestination dest ctl) (written : p ∈ b.written i) :
+    dest ∈ r.placesAt m fr fn i p ∧ ∀ k ≤ (anchorSteps p.steps).length,
+      ∃ z ∈ r.placesAt m fr fn i (p.upTo k), z.covers dest = true := by
+  have control := realizes.2.1 m s st fr fn i f b store evs ctl run site hf hb row
   have member := single_member single
   obtain ⟨_, _, _, call, _⟩ :=
-    CallProof.node_of_control_write (fr := g) h.accepts.calls realizes.1 site hf hb row.row member
-  rw [call] at named
-  exact singleton_destination written (single_result single named)
+    CallProof.node_of_control_write (r := r) (fr := fr) accepts realizes.1 site hf hb row member
+  rw [call] at control
+  have named := singleton_destination written (single_result single control)
+  exact ⟨named, CallProof.result_cuts (r := r) accepts realizes.1 paths targets run site hf hb row member written named⟩
 
 set_option maxHeartbeats 800000 in
 /-- Keep one and the same path for the parameter, the saved place
@@ -130,8 +126,7 @@ theorem selected_result_cuts {R : Reader} {w : Witness R} {permits : HostPermits
   letI := R.bodyTypes src
   have past := soFar_before so row.before
   obtain ⟨p, written, root, pair⟩ := continuation_contribution h node at_ cut atCut only formal
-  have named := result_path h free past row node single written
-  refine ⟨p, written, root, pair, named, ?_⟩
+  refine ⟨p, written, root, pair, ?_⟩
   have newest : turn m prior prior.length = m := turn_eq (List.suffix_refl _)
   have ordered : NoneTaken (turn m prior prior.length) := by rw [newest]; exact so.inOrder
   have lt : earlier.length < prior.length := row.before.length_le
@@ -140,9 +135,12 @@ theorem selected_result_cuts {R : Reader} {w : Witness R} {permits : HostPermits
   have run := (FormsProof.ready_running (R := R) (src := src) (newest_reached past.execution)
     row.ready row.running).1
   obtain ⟨hf, hb, hn, _⟩ := ViewsProof.viewAt_some node.view
-  subst n
+  rw [hn] at written ⊢
   have site := h.runs.1 g.point i j node.node
-  exact CallProof.result_cuts h.accepts.calls (h.calls.realizes free).1 h.callPaths.written
-    targets run site hf hb row.row (single_member single) written named
+  have executed : execRow strand.reach (Code.rowAt (R.started src start received) g.point g.act)
+      made.store [] = .ok store events ctl := row.row
+  exact result_path (c := R.started src start received) (r := w.realization src) (prog := R.functions src)
+    (fn := w.views.name i) (i := w.views.node i j) h.accepts.calls
+    (h.calls.realizes free) h.callPaths.written targets run site hf hb executed single written
 
 end Kernel.DescribeProof.Returns
