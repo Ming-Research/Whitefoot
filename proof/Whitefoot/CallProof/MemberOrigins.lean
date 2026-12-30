@@ -99,7 +99,7 @@ theorem Reading.member (F : Reading prog c r env ms p t n s x a)
     (L : MemberLaunch c env ms p j st g members cells next y k)
     (from_ : BegunFrom c env ms p (y, 0) x)
     (passed : PassedTo c env r ms p (y, 0) t a.place) :
-    WrapperLayer c r env ms j st g (y, 0) t n s x a ∨
+    InstalledLayer c r env ms j st g (y, 0) t n s x a ∨
     RowCovers c env prog r ms t (y, 0) (ms (j + 1)).store a.writes a.place ∧
     NodeClaim prog c r env ms p t s x j (y, 0) a.writes a.place := by
   rcases F.both ordinary L.begins.begins L.begins.lt (F.all.member_body L) from_ passed with

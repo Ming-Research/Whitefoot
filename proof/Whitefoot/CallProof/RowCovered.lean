@@ -247,7 +247,7 @@ def Followed (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : N
     (FunctionAt c env ms p y ∧ Claim prog c r env ms t n q y a.writes a.place ∧
       NodeClaim prog c r env ms p t s' x q y a.writes a.place) ∨
     (SuppliedRun r ms p y ∧ InResult (ms (q + 1)) y a.place) ∨
-    (SuppliedRun r ms p y ∨ WrapperLayer c r env ms q st g y t n s' x a) ∧
+    (SuppliedRun r ms p y ∨ InstalledLayer c r env ms q st g y t n s' x a) ∧
       ParentPath prog c r env ms p q t g a
 
 theorem Reading.over_base (F : Reading prog c r env ms p t n s x a)
@@ -406,7 +406,7 @@ theorem Reading.both (F : Reading prog c r env ms p t n s x a)
     (ordinary : ¬ PassedHandBack c r env ms t n s x a) {j : Nat} {s₀ : StrandId} {st₀ : Strand P} {g : Frame P} {A : ActId}
     (begins : BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) A) (ltj : j < p) (no : ¬ SuppliedRun r ms p A)
     (from_ : BegunFrom c env ms p A x) (passed : PassedTo c env r ms p A t a.place) :
-    WrapperLayer c r env ms j st₀ g A t n s x a ∨
+    InstalledLayer c r env ms j st₀ g A t n s x a ∨
     Claim prog c r env ms t n j A a.writes a.place ∧ NodeClaim prog c r env ms p t s x j A a.writes a.place := by
   rcases F.climb ordinary from_ .self passed (F.over_base ordinary (passed.under from_))
       j s₀ st₀ g begins ltj with ⟨_, both⟩ | ⟨supplied, _⟩ | ⟨supplied | wrapper, _⟩
@@ -502,7 +502,7 @@ theorem coveredUntilLeft : ∀ (j : Nat) (s₀ : StrandId) (st₀ : Strand P) (g
     ¬ SuppliedRun r ms p A → t < p → MadeAt ms t n s x a → BegunFrom c env ms p A x →
     PassedTo c env r ms p A t a.place → ¬ OwnRelease (ms t) s a →
     Claim prog c r env ms t n j A a.writes a.place ∨ ReturnLayer c r env ms j st₀ g t n s x a ∨
-      WrapperLayer c r env ms j st₀ g A t n s x a := by
+      InstalledLayer c r env ms j st₀ g A t n s x a := by
   have R : RowPremises prog c r env ms p := ⟨⟨(fun q _ => realized.2.1 (ms q)),
     refs, passed, positions, written, stored, arguments, rows, guards, joins, supplied, controls, parts, crossing⟩,
     run, ⟨accepted, realized.1, structural, members, confined⟩, paths, unnamed, wrappers, handBack⟩

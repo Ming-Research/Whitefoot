@@ -198,7 +198,7 @@ theorem MemberInputs.source_step (I : MemberInputs c env r J view ms p)
       fr.act = (y, 0) → AtNode prog r fr.point fn i f b →
       NodeReadings prog r view ms j q u g fr k.index fn i b (if q = u then a.writes else false) a.place)
     (ordinary : (¬ PassedHandBack c r env ms t n s x a) ∧
-      ¬ WrapperLayer c r env ms j st g (y, 0) t n s x a)
+      ¬ InstalledLayer c r env ms j st g (y, 0) t n s x a)
     (source : MemberSource prog c env r ms p t y x a) :
     ReadLayer view (ms p) (ms j) g y k a ∧
       (Reading prog c r env ms p t n s x a → ListedAt view.views (launchDenotes view) (ms p) (ms j) g y k a) := by

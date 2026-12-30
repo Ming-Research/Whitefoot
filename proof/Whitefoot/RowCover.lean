@@ -7,7 +7,7 @@ import Whitefoot.WrittenPaths
 A caller compares a call by substituting actual paths into the callee's row
 in the store where the call begins. `RowCoveredFromStart` classifies accesses
 to places passed to an activation (`PassedTo`), including accesses made by
-activations begun from it. An access can use an installed wrapper operand, be a member handback, fall in a
+activations begun from it. An access can use an installed member operand, be a member handback, fall in a
 result destination chosen by the caller, or lie under a declared row path.
 The handback case (`CallProof.ReturnLayer`) records the write at its access
 index and requires a member launch at the step that began the activation
@@ -198,8 +198,9 @@ def NodeReaches [DecidableEq T] [ContractReads K] (prog : Prog T K) (r : Realiza
   i < b.nodes.length ∧ ∃ x ∈ nodeContributes prog b i, (∃ y, x.path.root = .refParam y) ∧
     (write = true → x.write = true) ∧ ∀ n ≤ (anchorSteps x.path.steps).length, ∃ z ∈ r.reachedAt m S fr fn i write (x.path.upTo n), z.covers d = true
 
-/-- Identify wrappers by the installation step, independently of a
-particular access. A later call in the same strand has a different act. -/
+/-- Separate installed member inputs from function rows. Both ordinary
+iterations and call wrappers can have these inputs. Their source roles
+are distinguished at the indexed entry in InstalledRoute. -/
 def FunctionAt [Code C P] (c : C) (env : Env) (ms : Nat → Machine P) (p : Nat) (A : ActId) : Prop :=
   ¬ ∃ j s st g members cells next, j < p ∧ BeginsAt c env (ms j) s st g (ms (j + 1)) A ∧
     AtSite c (ms j) st g members cells next ∧ env.overlap g.origin ((ms j).counts g.origin).sites = true ∧
@@ -465,10 +466,10 @@ def ReturnLayer (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine 
     (j : Nat) (st : Strand P) (g : Frame P) (t n : Nat) (s : StrandId) (x : ActId) (a : Access) : Prop :=
   PassedHandBack c r env ms t n s x a ∧ ∃ members cells next, AtSite c (ms j) st g members cells next
 
-/-- A wrapper has no saved function parameters. Its installed reference
+/-- This member has no saved function parameters. Its installed reference
 names the starter's operand. Check the actual launch index, access mode
 and the selected place, including the read of a position word. -/
-def WrapperLayer [DecidableEq T] (c : C) (r : Realization T P) (env : Env)
+def InstalledLayer [DecidableEq T] (c : C) (r : Realization T P) (env : Env)
     (ms : Nat → Machine P) (j : Nat) (st : Strand P) (g : Frame P) (A : ActId)
     (t n : Nat) (s : StrandId) (x : ActId) (a : Access) : Prop :=
   ¬ PassedHandBack c r env ms t n s x a ∧
@@ -499,7 +500,7 @@ end CallProof
 /-- Each access made for activation `A`, which begins in the step from turn `j`
 and is of a function with a body, or made for one begun from it, at a place `A`
 was passed, a guard's reads, a host's production and what a join combines
-included, except an object's own release, uses an installed wrapper operand, is a recorded handback at a
+included, except an object's own release, uses an installed member operand, is a recorded handback at a
 member launch, is in a destination of `A`'s own results,
 or lies under an entry of its function's row read in the
 store in which it first runs (`FirstRuns`, `RowCovers`), the one its beginning
@@ -510,7 +511,7 @@ def RowCoveredFromStart [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
     (a : Access), BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) A → j < p → ¬ SuppliedRun r ms p A →
     t < p → MadeAt ms t n s x a → BegunFrom c env ms p A x → PassedTo c env r ms p A t a.place →
     ¬ OwnRelease (ms t) s a →
-    CallProof.WrapperLayer c r env ms j st₀ g A t n s x a ∨
+    CallProof.InstalledLayer c r env ms j st₀ g A t n s x a ∨
     CallProof.ReturnLayer c r env ms j st₀ g t n s x a ∨
     InResult (ms (j + 1)) A a.place ∨
       ∃ e ≤ t, FirstRuns c env ms j A e ∧ RowCovers c env prog r ms t A (ms e).store a.writes a.place
@@ -569,14 +570,14 @@ before the step at which its statement takes effect, since other statements may
 have changed the state until then. What a join combines is left out where the
 joining activation is itself one that runs `A`'s function: it executes no node
 that names the cell. In a function called from there the call's node covers it.
-A wrapper uses its installed argument. A handback at a member launch carries its own source and access index. -/
+A member can use its installed argument. A handback at a member launch carries its own source and access index. -/
 def NodesCoverAccesses [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) (ms : Nat → Machine P) (p : Nat) : Prop :=
   ∀ (j : Nat) (s₀ : StrandId) (st₀ : Strand P) (g : Frame P) (A : ActId) (t n : Nat) (s : StrandId) (x : ActId)
     (a : Access), BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) A → j < p → ¬ SuppliedRun r ms p A →
     t < p → MadeAt ms t n s x a → BegunFrom c env ms p A x → PassedTo c env r ms p A t a.place →
     ¬ OwnRelease (ms t) s a → ¬ (JoinReduces (ms t) s a.place ∧ RunsFor c env prog r ms p A x) →
-    CallProof.WrapperLayer c r env ms j st₀ g A t n s x a ∨
+    CallProof.InstalledLayer c r env ms j st₀ g A t n s x a ∨
     CallProof.ReturnLayer c r env ms j st₀ g t n s x a ∨
     InResult (ms (j + 1)) A a.place ∨
       ∃ q s₁ st fr fn i f b, RunningFrame c env (ms q) s₁ st fr ∧ RunsFor c env prog r ms p A fr.act ∧

@@ -337,16 +337,21 @@ structure CallFrameFacts (prog : Prog T K) (c : Started SiteCode) (env : Env)
   operands : ∀ z fr fn i f b, RunningFrame c env (ms t) s z fr → fr.act = (y, 0) →
     AtNode prog r fr.point fn i f b → OperandMatch prog c r (ms t) z fr fn i b n a
 
-/-- A wrapper reads through a private reference to the starter's binding.
+/-- The source point determines the role. An iteration or ordinary
+statement gets its private input from the outer binding list. -/
+def InputRole (pt : SourcePt) (starter : ActId) (name : String) : Prop :=
+  pt.caller = some (.call starter) ∨
+    ∃ w, pt.caller = some (.member w) ∧ (name, starter) ∈ w.outer
+
+/-- A member reads through a private reference to the starter's binding.
 The launch list determines the owner. The operand trace identifies the
 activation used for selection, including any position-word read. -/
-def WrapperRoute (r : Realization T SourcePt) (view : LaunchReading SourcePt Q T) (ms : Nat → Machine SourcePt)
+def InstalledRoute (r : Realization T SourcePt) (view : LaunchReading SourcePt Q T) (ms : Nat → Machine SourcePt)
     (j : Nat) (g : Frame SourcePt) (y : StrandId) (index : Nat)
     (entry : SourcePt × List (String × Held)) (cells : List Cell) (a : Access) : Prop :=
-  entry.1.caller = some (.call g.act) ∧
   (∀ d name, a.place.root = .binding d name → FrameStep.Allocated (ms j) d) ∧
   (∀ o, a.place.root = .state o → Lineage.Reserved (ms j) o.1) ∧
-  ∃ name fn i raw, r.site g.point = some (fn, i) ∧
+  ∃ name fn i raw, InputRole entry.1 g.act name ∧ r.site g.point = some (fn, i) ∧
     ∃ steps : List (StepR T), ∃ l : Loc T,
     let tc := (r.states fn i).tc
     let val := r.val (ms j) g
@@ -368,9 +373,9 @@ theorem MemberLaunch.wrapper_layer (L : MemberLaunch c env ms p j st g members c
     (run : RunTo c env ms p) (jt : j < t) (lt : t < p)
     (ordinary : ¬ PassedHandBack c r env ms t n s x a)
     (empty : ∀ key, (ms (j + 1)).store.root? (.binding (y, 0) (entryName key)) = none)
-    (route : WrapperRoute r view ms j g y k.index (members[k.index]'L.index) cells a) :
-    WrapperLayer c r env ms j st g (y, 0) t n s x a := by
-  obtain ⟨_, _, _, name, fn, i, raw, site, steps, l, resolved, apart, bound, _, path, operand⟩ := route
+    (route : InstalledRoute r view ms j g y k.index (members[k.index]'L.index) cells a) :
+    InstalledLayer c r env ms j st g (y, 0) t n s x a := by
+  obtain ⟨_, _, name, fn, i, raw, _, site, steps, l, resolved, apart, bound, _, path, operand⟩ := route
   have installed := (L.argument ("%arg." ++ name) apart).trans bound
   exact ⟨ordinary, L.first run (Nat.lt_of_le_of_lt jt lt), empty, members, cells, next, L.site, L.choice,
     k.index, _, name, List.getElem?_eq_getElem L.index, congrArg (fun v => (v, 0)) L.id,
@@ -383,9 +388,9 @@ in MemberInputs.outside even if no function parameter has been bound. -/
 theorem MemberLaunch.wrapper_listed (L : MemberLaunch c env ms p j st g members cells next y k)
     (run : RunTo c env ms p) (mutable : a.place.root.immutableB = false)
     (passed : PassedTo c env r ms p (y, 0) t a.place)
-    (route : WrapperRoute r view ms j g y k.index (members[k.index]'L.index) cells a) :
+    (route : InstalledRoute r view ms j g y k.index (members[k.index]'L.index) cells a) :
     ListedAt view.views (launchDenotes view) (ms p) (ms j) g y k a := by
-  obtain ⟨_, allocated, reserved, name, _, _, _, _, _, _, _,
+  obtain ⟨allocated, reserved, name, _, _, _, _, _, _, _, _,
     apart, bound, reading, path, operand⟩ := route
   have installed := (L.argument ("%arg." ++ name) apart).trans bound
   have hit := operand g.act installed
@@ -415,8 +420,8 @@ def CallLocal (prog : Prog T K) (c : Started SiteCode) (env : Env)
       j < t → ¬ Race (ms j).trace → y <+: s → SourceMember c.code g members k.index L.index true →
       ¬ CopyRoot a.place.root → FreshIn ms j t n y a → OuterReads c env view ms p t y a → ¬ OwnRoot y a.place.root →
       (PassedTo c env r ms p (y, 0) t a.place ∧ ¬ PassedHandBack c r env ms t n s x a ∧
-        WrapperRoute r view ms j g y k.index (members[k.index]'L.index) cells a) ∨
-      ((¬ WrapperLayer c r env ms j st g (y, 0) t n s x a) ∧
+        InstalledRoute r view ms j g y k.index (members[k.index]'L.index) cells a) ∨
+      ((¬ InstalledLayer c r env ms j st g (y, 0) t n s x a) ∧
         (∀ o, a.place.root = .state o → ¬ InitialOpening c r ms y t o) ∧
         CallFrameFacts prog c env r view ms p j t n g y k.index s x a)
 

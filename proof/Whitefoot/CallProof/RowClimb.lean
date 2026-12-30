@@ -215,7 +215,7 @@ def WrapperInputs (prog : Prog T K) (c : C) (r : Realization T P) (env : Env)
     BeginsAt c env (ms j) z st g (ms (j + 1)) A → j < p →
     BegunFrom c env ms p A x → PassedTo c env r ms p A t a.place →
     ¬ FunctionAt c env ms p A →
-    WrapperLayer c r env ms j st g A t n s x a ∧ ParentPath prog c r env ms p j t g a
+    InstalledLayer c r env ms j st g A t n s x a ∧ ParentPath prog c r env ms p j t g a
 
 /-- Evidence local to this prefix, before adding the static program
 checks, execution and the sources of member transfers. -/
@@ -294,9 +294,9 @@ theorem Claim.less {t' n' t n j : Nat} {A : ActId} {v w : Bool} {q d : Place} (h
 omit [TypeSys T] [ContractReads K] in
 /-- At the same start, the node premise cannot be instantiated for
 the wrapper. This exclusion precedes the choice of a covering path. -/
-theorem WrapperLayer.not_function {j t n : Nat} {st : Strand P} {g : Frame P}
+theorem InstalledLayer.not_function {j t n : Nat} {st : Strand P} {g : Frame P}
     {A x : ActId} {s z : StrandId} {a : Access}
-    (h : WrapperLayer c r env ms j st g A t n s x a)
+    (h : InstalledLayer c r env ms j st g A t n s x a)
     (begins : BeginsAt c env (ms j) z st g (ms (j + 1)) A) (lt : j < p) :
     ¬ FunctionAt c env ms p A := by
   obtain ⟨_, _, empty, members, cells, next, site, choice, i, entry, name, at_, act, bound, installed, _⟩ := h
@@ -306,9 +306,9 @@ theorem WrapperLayer.not_function {j t n : Nat} {st : Strand P} {g : Frame P}
 omit [TypeSys T] [ContractReads K] in
 /-- An earlier wrapper write cannot serve as a write through a saved
 formal. Compare first turns before consulting the binding table. -/
-theorem WrapperLayer.not_refers {j t n e : Nat} {st : Strand P} {g : Frame P}
+theorem InstalledLayer.not_refers {j t n e : Nat} {st : Strand P} {g : Frame P}
     {A x : ActId} {s : StrandId} {a : Access} {root : Root}
-    (h : WrapperLayer c r env ms j st g A t n s x a)
+    (h : InstalledLayer c r env ms j st g A t n s x a)
     (first : FirstRuns c env ms j A e) : ¬ RefersTo (ms e).store A root := by
   have eq : e = j + 1 := by
     obtain ⟨z, u, f, running, same⟩ := h.2.1.runs
@@ -324,7 +324,7 @@ def RowAtAccess (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms 
     ∀ (j : Nat) (s₀ : StrandId) (st₀ : Strand P) (g : Frame P) (A : ActId), BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) A →
       j < p → ¬ SuppliedRun r ms p A → BegunFrom c env ms p A x → PassedTo c env r ms p A t a.place →
       Claim prog c r env ms t n j A a.writes a.place ∨ ReturnLayer c r env ms j st₀ g t n s x a ∨
-        WrapperLayer c r env ms j st₀ g A t n s x a
+        InstalledLayer c r env ms j st₀ g A t n s x a
 
 /-- The statement for access `n` of the step after turn `t`. -/
 def Done (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P) (p t n : Nat) : Prop :=

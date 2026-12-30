@@ -17,7 +17,7 @@ An earlier touch would then be a program write of this very member,
 including when both accesses were issued in one turn. -/
 theorem Reading.member_clean (F : Reading prog c r env ms p t n s x a)
     (ordinary : (¬ PassedHandBack c r env ms t n s x a) ∧
-      ¬ WrapperLayer c r env ms j st g (y, 0) t n s x a)
+      ¬ InstalledLayer c r env ms j st g (y, 0) t n s x a)
     (L : MemberLaunch c env ms p j st g members cells next y k)
     (from_ : BegunFrom c env ms p (y, 0) x)
     (passed : PassedTo c env r ms p (y, 0) t a.place)
@@ -49,7 +49,7 @@ theorem Reading.member_clean (F : Reading prog c r env ms p t n s x a)
 captured target. A returned value belongs to the destination branch. -/
 theorem Reading.child_call (F : Reading prog c r env ms p t n s x a)
     (ordinary : (¬ PassedHandBack c r env ms t n s x a) ∧
-      ¬ WrapperLayer c r env ms j st g (y, 0) t n s x a)
+      ¬ InstalledLayer c r env ms j st g (y, 0) t n s x a)
     (L : MemberLaunch c env ms p j st g members cells next y k)
     (passed : PassedTo c env r ms p (y, 0) t a.place)
     (fresh : FreshIn ms j t n y a)
@@ -113,7 +113,7 @@ control already named the destination. The initial member has no
 inherited destinations, so a tail transfer cannot add one here. -/
 theorem Reading.child_node (F : Reading prog c r env ms p t n s x a)
     (ordinary : (¬ PassedHandBack c r env ms t n s x a) ∧
-      ¬ WrapperLayer c r env ms j st g (y, 0) t n s x a)
+      ¬ InstalledLayer c r env ms j st g (y, 0) t n s x a)
     (L : MemberLaunch c env ms p j st g members cells next y k)
     (passed : PassedTo c env r ms p (y, 0) t a.place)
     (fresh : FreshIn ms j t n y a)
