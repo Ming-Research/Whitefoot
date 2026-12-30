@@ -49,26 +49,26 @@ theorem recallCurrent (m : Machine SourcePt) (now : Store) (act : ActId) (r : Ro
 #print axioms recallBinding
 #print axioms recallCurrent
 
-/-- A forwarded reference can be evaluated at one activation while a
-waiting copy supplies the source name. Only the entry selected by this
-argument needs to agree. The later machine supplies no new names. -/
-theorem recallParameter (m : Machine SourcePt) (act home copy : ActId) (x : String)
-    (named : viewNames m.running (.binding copy (entryName x)) = .binding act (entryName x))
-    (same : rootSel m.store copy (.refParam x) = rootSel m.store home (.refParam x))
-    {u : Sel} (selected : rootSel m.store home (.refParam x) = some u) :
+/-- The saved parameter belongs to the function activation. A member
+copy of the current variable may already hold another reference. -/
+theorem recallParameter (m : Machine SourcePt) (act : ActId) (x : String)
+    (named : viewNames m.running (.binding act (entryName x)) = .binding act (entryName x))
+    {u : Sel} (selected : rootSel m.store act (.refParam x) = some u) :
     ∃ viewed : Sel, viewed.capture [] = (u.capture []).renamed (viewNames m.running) ∧
       ∀ now : Store, rootSel ((m.store.renamed (viewNames m.running)).recall
         (now.renamed (viewNames m.running)) act) act (.refParam x) = some viewed := by
   refine ⟨MemberSelections.renamed (viewNames m.running) u, MemberSelections.capture u, ?_⟩
   intro now
   rw [rootSel_recall]
-  have atCopy := same.trans selected
-  simp only [rootSel, ← named, Store.root?_renamed (viewNames_injective m.running)]
-  simp only [rootSel] at atCopy
-  cases h : m.store.root? (.binding copy (entryName x)) with
-  | none => simp [h] at atCopy
+  have read := Store.root?_renamed (viewNames_injective m.running) m.store
+    (.binding act (entryName x))
+  rw [named] at read
+  simp only [rootSel, read]
+  simp only [rootSel] at selected
+  cases h : m.store.root? (.binding act (entryName x)) with
+  | none => simp [h] at selected
   | some v =>
-    cases v <;> simp [h] at atCopy
+    cases v <;> simp [h] at selected
     all_goals subst u; rfl
 
 #print axioms recallParameter
@@ -113,7 +113,7 @@ theorem directParameterPath {T : Type} [DecidableEq T] (tc : TypeCells T) (val :
   have sel : rootSel m.store a (.refParam x) = some u := by
     simp only [rootSel, entry]
     cases u <;> rfl
-  obtain ⟨viewed, capture, root⟩ := recallParameter m a a a x named rfl sel
+  obtain ⟨viewed, capture, root⟩ := recallParameter m a x named sel
   refine ⟨viewed, capture, fun now => ⟨?_, ?_⟩⟩
   · have ref : m.store.holdsReference (.binding a (entryName x)) = true := by
       unfold Store.holdsReference
@@ -132,7 +132,7 @@ theorem directParameterPath {T : Type} [DecidableEq T] (tc : TypeCells T) (val :
 #print axioms directParameterPath
 
 /-- The exact roots in the call probes need no later storage premise.
-The initial source selection may have come from a waiting copy. -/
+A parameter root denotes the saved entry even after a rebind. -/
 theorem memberRootKept {T : Type} [DecidableEq T] (o : OverlapAt T)
     (val : Valuation) (targets : Nat × String → Option Sel)
     (m : Machine SourcePt) (g : Frame SourcePt) (a : CodePath) (r : SRoot)
@@ -154,6 +154,51 @@ theorem memberRootKept {T : Type} [DecidableEq T] (o : OverlapAt T)
     (now.renamed (viewNames m.running)) g.readAct r).trans selected
 
 #print axioms memberRootKept
+
+/-- Read the saved argument and the current reference at the same call.
+Only the current name can be supplied by a waiting member. The two
+captures need not agree in target, range base or selectors. -/
+theorem memberEntryKept {T : Type} [DecidableEq T] (o : OverlapAt T)
+    (val : Valuation) (targets : Nat × String → Option Sel)
+    (m : Machine SourcePt) (g : Frame SourcePt) (a : CodePath) (x : String)
+    (resolved : o.resolve a = some (.path ⟨.refParam x, []⟩))
+    (fixed : viewNames m.running (.binding g.readAct (entryName x)) =
+      .binding g.readAct (entryName x))
+    (owner : ActId) (named : viewNames m.running (.binding owner x) = .binding g.readAct x)
+    (original current : Sel) (ks cs : List Place)
+    (saved : m.store.root? (.binding g.readAct (entryName x)) = some (original.capture ks))
+    (live : m.store.root? (.binding owner x) = some (current.capture cs)) (now : Store) :
+    let names := viewNames m.running
+    let s := (m.store.renamed names).recall (now.renamed names) g.readAct
+    s.root? (.binding g.readAct x) = some ((current.capture cs).renamed names) ∧
+    s.root? (.binding g.readAct (entryName x)) = some ((original.capture ks).renamed names) ∧
+    ∃ l later, o.resolve a = some l ∧
+      l.heldAt o.tc val s g.readAct targets = true ∧
+      l.targetHeld o.tc val s g.readAct targets = true ∧
+      l.select o.tc val s g.readAct targets = some later ∧
+      (MemberSelections.renamed names original).IsPrefix later := by
+  have ref (r : Root) (u : Sel) (keys : List Place)
+      (h : m.store.root? r = some (u.capture keys)) : m.store.holdsReference r = true := by
+    unfold Store.holdsReference
+    rw [h]
+    cases u <;> rfl
+  refine ⟨?_, ?_, ?_⟩
+  · rw [recallBinding m now _ _ _ named]
+    simp [ref _ current cs live, live]
+  · rw [recallBinding m now _ _ _ fixed]
+    simp [ref _ original ks saved, saved]
+  · have read := Store.root?_renamed (viewNames_injective m.running) m.store
+      (.binding g.readAct (entryName x))
+    rw [fixed, saved] at read
+    refine memberRootKept o val targets m g a (.refParam x) resolved ?_
+      (Sel.IsPrefix.refl (MemberSelections.renamed (viewNames m.running) original)) now
+    unfold OverlapAt.selected
+    rw [resolved]
+    change rootSel (m.store.renamed (viewNames m.running)) g.readAct (.refParam x) = _
+    simp only [rootSel, read]
+    cases original <;> rfl
+
+#print axioms memberEntryKept
 
 /-- Advance the later-selection part of MemberCalls. Both sides use the
 exchange at the call, including after another member has returned. -/
@@ -182,6 +227,41 @@ theorem memberPathStep {T : Type} [DecidableEq T] (o : OverlapAt T)
   exact ⟨l, y, res, h, t, hy, grows⟩
 
 #print axioms memberPathStep
+
+/-- Start at the actual successor. Reuse the calling frame's reading
+through the interval, including steps where the caller is waiting. -/
+theorem memberPathAlong {T : Type} [DecidableEq T] (o : OverlapAt T)
+    (val : Valuation) (targets : Nat × String → Option Sel)
+    (ms : Nat → Machine SourcePt) (j n : Nat) (g : Frame SourcePt)
+    (a : CodePath) (viewed : Sel) :
+    let names := viewNames (ms j).running
+    let recall := fun t : Nat =>
+      ((ms j).store.renamed names).recall ((ms t).store.renamed names) g.readAct
+    let stands := fun t : Nat => ∃ l later, o.resolve a = some l ∧
+      l.heldAt o.tc val (recall t) g.readAct targets = true ∧
+      l.targetHeld o.tc val (recall t) g.readAct targets = true ∧
+      l.select o.tc val (recall t) g.readAct targets = some later ∧ viewed.IsPrefix later
+    (∀ l, o.resolve a = some l → PlainSteps l.allSteps) →
+    stands (j + 1) →
+    (∀ t, j < t → t < n → stands t → ∀ l, o.resolve a = some l →
+      ∀ (p : Loc T) (step : StepR T) (ts : List (StepR T)) (w : Place),
+      ((p.extend [step]).extend ts = l ∨ (p.extend [step]).extend ts = .path l.known) →
+      step.readsStorage = true →
+      p.select o.tc val (recall t) g.readAct targets = some (.one w) →
+      Store.KeepsStorage o.tc (recall t) (recall (t + 1)) w) →
+    ∀ t, j < t → t ≤ n → stands t := by
+  intro names recall stands plain first kept t
+  induction t with
+  | zero => intro h; exact False.elim (Nat.not_lt_zero _ h)
+  | succ t ih =>
+    intro after le
+    rcases Nat.eq_or_lt_of_le (Nat.le_of_lt_succ after) with eq | lt
+    · subst t; exact first
+    have prior := ih lt (Nat.le_of_lt le)
+    exact memberPathStep o val targets (ms j) g a (ms t).store (ms (t + 1)).store viewed
+      plain (kept t lt le prior) prior
+
+#print axioms memberPathAlong
 
 theorem handBackStop (w : MemberAt) (a : ActId) {reach : StrandReach} {s : Store}
     {es : List RowEvent} {why : String} (stop : execRow reach (w.handBack a) s es = .stuck why) :

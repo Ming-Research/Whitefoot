@@ -357,13 +357,14 @@ private def pathProbe (txt : String) (sites : List SourceSite) (want : Nat) : Ex
         let source := (m.asStatements c).store
         let named := target.renamed names
         if let .refParam x := root then
-          let savedRoot := Root.binding atHome (entryName x)
+          let savedRoot := Root.binding g.readAct (entryName x)
+          unless atHome == g.readAct && names savedRoot == savedRoot do
+            throw "parameter entry left its function activation"
           let some original := m.store.root? savedRoot | throw "no physical parameter entry"
           for u in later do
             let recalled := source.recall (u.store.renamed names) g.readAct
-            if names savedRoot == .binding g.readAct (entryName x) then
-              unless recalled.root? (names savedRoot) == some (original.renamed names) do
-                throw "recalled entry lost its target or selectors"
+            unless recalled.root? savedRoot == some (original.renamed names) do
+              throw "recalled entry lost its target or selectors"
             let some (.one q) := rootSel recalled g.readAct (.refParam x) |
               throw "lost forwarded parameter"
             unless q == named do throw "forwarded parameter changed target"
@@ -456,6 +457,50 @@ private def directIndex (mixed : Bool) : Except String Unit := do
 #eval show IO Unit from do
   for mixed in [false, true] do
     if let .error why := directIndex mixed then throw (IO.userError s!"mixed={mixed}: {why}")
+
+/-- The waiting member holds the rebound r. Only the function owns its
+entry image. Check both during each call and across its first step. -/
+private def reboundParameter : Except String Unit := do
+  let txt := withMain (store ++ " fn f(r: &u64) -> result: unit pure { " ++
+    "let y = 7_u64; let b = 0_u64; let c = 0_u64; set r = &y; " ++
+    "store(slot: &b, value: r^); store(slot: &c, value: r^); let d = r^; return unit; }")
+    "let x = 1_u64; f(r: &x);"
+  let some inp := inputsFrom (headText ++ txt) | throw "no inputs"
+  let .ok plain := readBodies inp | throw "no plain body"
+  let c : SiteCode := ⟨{ source := inp.src, params := plain.params inp.tc inp.prm },
+    [{ fn := "f", first := [4], count := 3 }]⟩
+  let ms := schedule c {} (fun _ _ => 0) 120 (Machine.start c)
+  let mut seen := []
+  for (m, next) in ms.zip (ms.drop 1) do
+    let some st := m.strand? [] | continue
+    let f :: _ := st.frames | continue
+    let some (.call a) := f.point.caller | continue
+    if f.point.phase != 0 || !st.pending.isEmpty then continue
+    let [(waiting, w)] := m.running | throw "no waiting member"
+    let names := viewNames m.running
+    let saved := Root.binding a (entryName "r")
+    let current := Root.binding a "r"
+    let copy := Root.binding waiting "r"
+    unless f.readAct == a && w.base == a && w.region == [6] && waiting != a &&
+        names saved == saved && names copy == current && names current != current do
+      throw "wrong source of entry or current binding"
+    let some (.ref x ks) := m.store.root? saved | throw "missing function entry"
+    let some (.ref y cs) := m.store.root? copy | throw "missing waiting copy"
+    unless x == Place.binding ([], 0) (binderName "x" [0]) && y == Place.binding a (binderName "y" [0]) &&
+        x != y && m.store.root? current == some (.ref y cs) do throw "lost rebind"
+    let .ok _ es (.call _ args _ _) := execRow st.reach (Code.rowAt c f.point f.act) m.store [] |
+      throw "no store call"
+    unless args.lookup "value" == some (.owned (.int 64 false 7)) &&
+        (RowEvent.accesses es).any (fun ac => ac.kind == .read && ac.place == y) do
+      throw "call read the saved target"
+    let recalled := (m.asStatements c).store.recall (next.store.renamed names) a
+    unless recalled.root? saved == some ((Held.ref x ks).renamed names) &&
+        recalled.root? current == some ((Held.ref y cs).renamed names) do throw "recall mixed the bindings"
+    seen := seen ++ [f.point.pos]
+  unless seen == [[4], [5]] && (ms.getLast?.bind (·.ended)).isSome do throw "incomplete rebound calls"
+
+#eval show IO Unit from do
+  if let .error why := reboundParameter then throw (IO.userError why)
 
 private def callCopies (param : Bool) : Except String Unit := do
   let source := if param then
