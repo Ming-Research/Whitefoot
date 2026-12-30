@@ -862,7 +862,7 @@ namespace Kernel.ReferenceChecks
 
 /-- A nested launch may hide the source successor at its enclosing
 member's return. Otherwise the displayed point has that exact node. -/
-private theorem backNode {inside : Option MemberAt} {fn : String}
+theorem backNode {inside : Option MemberAt} {fn : String}
     (same : ∀ v, inside = some v → v.fn = fn) (p : SPos) (phase : Nat) (w : RefFlow) :
     let q := backTo inside { fn, pos := p, phase }
     q.Rooted ∧ q.fn = fn ∧
