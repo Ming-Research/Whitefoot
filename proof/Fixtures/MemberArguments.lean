@@ -221,3 +221,26 @@ example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
     call fn decl effect write whole arg borrow scope row path
 
 end Probe.MemberArguments
+
+namespace Probe.MemberArguments
+open Kernel Kernel.CallProof Kernel.MemberEntry
+
+/-- For a run, the selected statement's own scope supplies the seen
+name. The launch must leave a non-reference binding at its old home. -/
+example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st child : Strand SourcePt} {g f : Frame SourcePt} {es : Entries}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+    (L : MemberLaunch code env ms p j st g es cs q y k)
+    (batch : SourceBatch code (ms j) (ms (j+1)) st g es cs q)
+    (lookup : (ms (j+1)).strand? y = some child) (top : child.frames = [f])
+    {site : SourceSite} (atSite : code.code.siteAt g.point = some site)
+    (run : site.form = .run) {fn : SourceFn} (found : code.code.base.source.fn? site.fn = some fn)
+    {w : MemberAt} (inside : f.point.inside = some w)
+    {i : Nat} {x : SiteCell} (listed : (site.cells code.code.base.params code.code.base.source)[i]? = some x)
+    {name : String} (scope : (scopeAt fn f.point.pos).lookup name = some x.root)
+    (plain : isReference fn ((fnPositions fn).length + 1) x.root = false) :
+    child.reached (Place.binding (w.home f.act x.root) x.root) = copyPlace (y,0) i := by
+  obtain ⟨seen, shared⟩ := statementCellName L batch lookup top atSite run found inside scope plain
+  exact (launchedCellHome L batch lookup top atSite inside listed seen shared).2
+
+end Probe.MemberArguments
