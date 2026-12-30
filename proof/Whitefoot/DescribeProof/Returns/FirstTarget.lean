@@ -114,6 +114,26 @@ theorem first_selected (kept : OperandKept S T v u) (reads : at_.Reads S a v z)
   obtain ⟨h, ty, held, type⟩ := through_held place
   exact saved_selection kept held type (selected_through held type place) (walk h ty held type) selected
 
+/-- Starting at the arrival of the place acts, use the very argument
+and return valuations of this cut. A separate argument evaluation
+with the same held values does not establish this premise. -/
+theorem first_selected_at_cut (laws : StateLaws σ) (wf : StateProof.Extend.WF S)
+    {tail : List (Act σ)} {a1 : ArrivalAt σ} {out args : SValuation → Prop}
+    (taken : ActsTaken σ S tail a a1 out args) (ok : S.actsFormed tail = true)
+    (permits : args v) (covers : CoversUnder σ (S.applyAll tail) a1 v)
+    (kept : OperandKept (S.applyAll tail) T v u)
+    (reads : ∀ w, out w → CoversUnder σ S a w → at_.Reads S a w z)
+    (through : at_.through = some ref)
+    (formed : Act.formedIn T (.through ref at_.path (.value x) ver) = true)
+    (walk : ∀ w, out w → CoversUnder σ S a w → ∀ h ty,
+      contentIn (evalAll σ w S) (S.canon ref) = some h →
+      (S.tyOf (S.canon ref)).bind σ.referent = some ty →
+      SavedWalk σ a.store b.store (contentIndex (evalAll σ w S)) ty h (at_.path.canonical S.canon) z.place)
+    (selected : throughPlace σ T u b.store ref t at_.path = some p) : p = z.place := by
+  obtain ⟨w, hw, earlier, back⟩ := operand_acts_with_cover laws wf taken ok permits
+  exact first_selected (earlier.trans kept) (reads w hw (back covers)) through formed
+    (walk w hw (back covers)) selected
+
 end Selection
 
 end Kernel.DescribeProof.Returns
