@@ -251,18 +251,67 @@ def HostSelections {R : Reader} (w : Witness R) (src : SourceProgram) (m : Machi
       (R.nodeStates src fn i).resolve path = some l ∧ u.targets = some ts ∧
       argLocHolds (R.cells src) (w.callVal m g) store g.act l ts u.base = true
 
+private theorem first_named {α β : Type} (left : α → String) (right : β → String)
+    {x : String} {e : α} {xs : List α} {ys : List β}
+    (names : xs.map left = ys.map right) (found : xs.find? (fun a => left a == x) = some e) :
+    ∃ k, ys.findIdx? (fun b => right b == x) = some k ∧ xs[k]? = some e := by
+  induction xs generalizing ys with
+  | nil => cases found
+  | cons a as_ ih =>
+    cases ys with
+    | nil => cases names
+    | cons b bs =>
+      simp only [List.map_cons, List.cons.injEq] at names
+      obtain ⟨same, tail⟩ := names
+      cases hit : left a == x with
+      | true =>
+        simp only [List.find?_cons, hit, ↓reduceIte, Option.some.injEq] at found
+        exact ⟨0, by simp [List.findIdx?_cons, ← same, hit], by simp [found]⟩
+      | false =>
+        simp only [List.find?_cons, hit, Bool.false_eq_true, ↓reduceIte] at found
+        obtain ⟨k, index, value⟩ := ih tail found
+        exact ⟨k + 1, by simp [List.findIdx?_cons, ← same, hit, index], value⟩
+
+/-- Read the same argument by parameter name and by position. In particular,
+an empty range has a selection even though it has no first element. -/
+theorem HostSelections.named {R : Reader} {w : Witness R} {src : SourceProgram}
+    {m : Machine SourcePt} {g : Frame SourcePt} {store : Store} {fn : String}
+    {i : Nat} {site : CallSite} {sig : EntrySig (R.setting src)}
+    {params : List (RootEntry (R.setting src).toRelSetting)}
+    (selected : HostSelections w src m g store fn i site sig params)
+    {args : List Owned} {writes : List Place} {targets : List (Place × (R.setting src).Ty)}
+    (passed : HostPassed (R.setting src) sig args writes params targets) (formed : sig.formed = true)
+    {T K : Type} {actual : Boundary T K} (names : sig.params.map (·.1) = actual.params.map (·.name))
+    {x : String} {cap : Sel} (lookup : targetOf (σ := R.setting src) params x = some cap) :
+    ∃ paths path l, actual.argument site.args x = some (.ref paths) ∧ path ∈ paths ∧
+      (R.nodeStates src fn i).resolve path = some l ∧
+      argLocHolds (R.cells src) (w.callVal m g) store g.act l cap.places cap.base? = true := by
+  unfold targetOf at lookup
+  obtain ⟨e, found, sel⟩ := Option.bind_eq_some_iff.mp lookup
+  have name : e.name = x := eq_of_beq (List.find?_some found)
+  have order : params.map (·.name) = actual.params.map (·.name) := by
+    simp only [← names, ← passed.1, List.map_map, Function.comp_def]
+  obtain ⟨k, index, entry⟩ := first_named (xs := params) (ys := actual.params) (x := x)
+    (·.name) (·.name) order found
+  have shape : e.held.targets = some cap.places ∧ e.held.base = cap.base? := by
+    cases h : e.held <;> rw [h] at sel <;> cases sel <;> exact ⟨rfl, rfl⟩
+  have ref : e.held.targets.isSome = true := by rw [shape.1]; rfl
+  have param : sig.params[k]? = some (x, e.ty, true) := by
+    rw [← passed.1, List.getElem?_map, entry, Option.map_some, ref, name]
+  obtain ⟨ty, refers⟩ := Option.isSome_iff_exists.mp
+    (EntrySig.formed_refs formed _ (List.mem_of_getElem? param))
+  obtain ⟨paths, path, l, ts, arg, mem, resolved, places, holds⟩ :=
+    selected k x e.ty ty e.held param refers (by simp only [List.getElem?_map, entry, Option.map_some]) ref
+  rw [Option.some.inj (places.symm.trans shape.1), shape.2] at holds
+  exact ⟨paths, path, l, by simpa only [Boundary.argument, index, Option.bind_some] using arg, mem, resolved, holds⟩
+
 /-- An exact operand has a concrete selection in the row store.
 For a page the capture can be a prefix of the selected elements. -/
 theorem host_exact_stands {T : Type} [DecidableEq T] {tc : TypeCells T}
-    {val : Valuation} {store : Store} {act : ActId} {p : RPlace T} {u : Held}
-    {cap : Sel} {ts : List Place} (sel : u.sel? = some cap) (targets : u.targets = some ts)
-    (holds : argLocHolds tc val store act (.path p) ts u.base = true)
+    {val : Valuation} {store : Store} {act : ActId} {p : RPlace T} {cap : Sel}
+    (holds : argLocHolds tc val store act (.path p) cap.places cap.base? = true)
     (saved : Nat × String → Option Sel) :
     ∃ walk, LocStands tc val store act saved (.path p) walk ∧ cap.IsPrefix walk := by
-  have same : ts = cap.places ∧ u.base = cap.base? := by
-    cases u with
-    | owned => cases sel
-    | ref | range => cases sel; cases targets; exact ⟨rfl, rfl⟩
   have plain := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp
     (Bool.and_eq_true_iff.mp holds).1).1).1
   obtain ⟨selected, bounded⟩ := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp holds).2
@@ -270,7 +319,6 @@ theorem host_exact_stands {T : Type} [DecidableEq T] {tc : TypeCells T}
     change (!p.hasDeref && boundsHold tc val store act p && shapedAlong tc val store act p) = true
     rw [Bool.and_eq_true, Bool.and_eq_true]
     exact ⟨⟨plain, (Bool.and_eq_true_iff.mp bounded).1⟩, (Bool.and_eq_true_iff.mp bounded).2⟩
-  rw [same.1, same.2] at selected
   unfold locSelects at selected
   cases found : concretize tc val store act p with
   | none => simp [found] at selected
@@ -322,10 +370,9 @@ theorem exact_from_row {σ : StateSetting} {st : State σ} {before : List (Act �
     (taken : ActsTaken σ st before a a1 inputs values) (inhabited : ∃ v, values v)
     (whole : ∀ x ver p, Act.write x [] .consumed ver ∈ before → a.place x = some p → p.path = [])
     {T : Type} [DecidableEq T] {tc : TypeCells T} {val : Valuation} {act : ActId}
-    {store : Store} {dest : Place} {p : RPlace T} {u : Held} {cap : Sel} {ts : List Place}
+    {store : Store} {dest : Place} {p : RPlace T} {cap : Sel}
     (law : LawfulCells tc) (same : BodyStoresAgree a1.store store [dest])
-    (sel : u.sel? = some cap) (targets : u.targets = some ts)
-    (holds : argLocHolds tc val store act (.path p) ts u.base = true)
+    (holds : argLocHolds tc val store act (.path p) cap.places cap.base? = true)
     (hole : store.get? dest = none → ∀ z, rootSel store act p.root = some z →
       rootSel a1.store act p.root = some z ∧
         (z.RootsIn (fun r => store.root? r = a1.store.root? r) ∨
@@ -333,7 +380,7 @@ theorem exact_from_row {σ : StateSetting} {st : State σ} {before : List (Act �
             ∀ y, stepsFrom tc val store z p.steps = some y → CallReplay.Walk tc val store rt z p.steps y))
     (saved : Nat × String → Option Sel) :
     ∃ walk, LocStands tc val a.store act saved (.path p) walk ∧ cap.IsPrefix walk := by
-  obtain ⟨walk, last, prefix⟩ := host_exact_stands sel targets holds saved
+  obtain ⟨walk, last, prefix⟩ := host_exact_stands (cap := cap) holds saved
   refine ⟨walk, exact_before_arguments acts formed taken inhabited whole law ?_, prefix⟩
   obtain ⟨r, ss⟩ := p
   have now : (⟨r, ss⟩ : RPlace T).Stands tc val store act walk := ⟨last.held, last.select⟩
