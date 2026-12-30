@@ -88,6 +88,68 @@ theorem StoreCounts.operands {acts : List (Act σ)} (counts : StoreCounts a.stor
   | owned | ref => trivial
   | range => exact counts p _ (eaten_references taken operands admitted p _ got rfl)
 
+/-- A partial write rebuilds an owned root. Only a whole-root write
+can add a range to the store. -/
+theorem StoreCounts.setRoot {s : Store} (counts : StoreCounts s) {r : Root} {h : Option Held}
+    (new : ∀ g, h = some g → g.counted) : StoreCounts (s.setRoot r h) := by
+  rintro ⟨q, path⟩ g got
+  cases path with
+  | nil =>
+    change (s.setRoot r h).root? q = some g at got
+    by_cases eq : q = r
+    · subst q
+      rw [Store.root?_setRoot_self] at got
+      exact new g got
+    · rw [Store.root?_setRoot_other _ _ eq] at got
+      exact counts ⟨q, []⟩ g got
+  | cons i rest =>
+    cases val : (s.setRoot r h).root? q with
+    | none => simp [Store.get?, val] at got
+    | some x =>
+      cases x with
+      | ref | range => simp [Store.get?, val] at got
+      | owned =>
+        simp only [Store.get?, val] at got
+        obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 got
+        trivial
+
+theorem StoreCounts.put {s t : Store} (counts : StoreCounts s) {p : Place} {h : Option Held}
+    (put : s.put p h = some t) (new : ∀ g, h = some g → g.counted) : StoreCounts t := by
+  obtain ⟨r, path⟩ := p
+  cases path with
+  | nil =>
+    change some (s.setRoot r h) = some t at put
+    cases put
+    exact counts.setRoot new
+  | cons i rest =>
+    obtain ⟨_, _, _, _, _, _, rfl⟩ := StateProof.put_part put
+    apply counts.setRoot
+    rintro _ rfl
+    trivial
+
+/-- The canonical operand at the write is evaluated before supplying
+the fresh names of this act. In particular a copied range keeps its count. -/
+theorem StoreCounts.bind (counts : StoreCounts a.store) {act : Act σ} {x : String}
+    (kind : (∃ y r ver, act = .declare y r x ver) ∨
+      (∃ r path ver, act = .write r path (.value x) ver) ∨
+      (∃ ref path ver, act = .through ref path (.value x) ver))
+    (source : ∀ v, prior v → CoversUnder σ st a v → CountedValue st v (st.canon x))
+    (taken : ActsTaken σ st [act] a b prior out) (holds : out w) : StoreCounts b.store := by
+  obtain ⟨v, batch, given, cover, fresh, step, _⟩ := from_one taken w holds
+  obtain ⟨_, g, value, counted⟩ := source v given cover
+  have new : ∀ h, contentIn (evalAll σ (v.supply batch) st) (st.canon x) = some h → h.counted := by
+    intro h eq
+    rw [evalAll_supply v st batch fresh, value] at eq
+    cases eq
+    exact counted
+  rcases kind with ⟨_, _, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, _, _, rfl⟩
+  · obtain ⟨_, _, put, _⟩ := step
+    exact counts.put put new
+  · obtain ⟨_, _, _, _, gives, put, _⟩ := step
+    exact counts.put put fun h eq => new h (gives.1.symm.trans eq)
+  · obtain ⟨_, _, _, _, _, _, _, _, gives, put, _⟩ := step
+    exact counts.put put fun h eq => new h (gives.1.symm.trans eq)
+
 section Prefix
 
 variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {past : List (Machine SourcePt)}
