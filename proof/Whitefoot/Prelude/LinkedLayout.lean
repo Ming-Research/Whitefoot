@@ -136,8 +136,8 @@ specialization. Its effect roots must all be reference parameters,
 so the single owned parameter forces an empty row. -/
 theorem shared_boundary {inv : Inventory} {app : Application} {sel : Specialization}
     (chosen : specializationOf app.name app.types app.consts inv = some sel)
-    (creator : sel.fn.name = "shared_new") :
-    ∃ p : BoundaryParam Ty, sel.fn.boundary.params = [p] ∧ p.name = "value" ∧
+    (creator : app.name = "shared_new") :
+    sel.fn.name = "shared_new" ∧ ∃ p : BoundaryParam Ty, sel.fn.boundary.params = [p] ∧ p.name = "value" ∧
       p.mode = .owned ∧ sel.fn.boundary.supplied = true ∧ sel.fn.boundary.row = [] ∧
       sel.contract.params = [p.name] ∧ ∃ result, sel.fn.boundary.results = [result] := by
   unfold specializationOf at chosen
@@ -156,8 +156,7 @@ theorem shared_boundary {inv : Inventory} {app : Application} {sel : Specializat
     obtain ⟨_, check, built⟩ := Option.bind_eq_some_iff.mp built
     obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
     cases Option.some.inj built
-    change f.name = "shared_new" at creator
-    rw [← same, creator] at found
+    rw [creator] at found
     obtain ⟨param, header, named, value⟩ := shared_header found
     rw [header, List.mapM_cons] at read
     obtain ⟨p, arg, read⟩ := Option.bind_eq_some_iff.mp read
@@ -174,7 +173,7 @@ theorem shared_boundary {inv : Inventory} {app : Application} {sel : Specializat
       cases row with
       | nil => rfl
       | cons e es => simp [guard, mode] at check
-    exact ⟨p, rfl, name, mode, rfl, empty, rfl, ty, rfl⟩
+    exact ⟨same.trans creator, p, rfl, name, mode, rfl, empty, rfl, ty, rfl⟩
   · cases built
 
 /-- For the pure constructor the empty row always projects. Exhibit
@@ -185,13 +184,14 @@ theorem shared_declared {base : Source} {calls : List ((String × Nat) × CallNa
     {i : Nat} {app : Application} {sel : Specialization}
     (index : apps[i]? = some app)
     (chosen : specializationOf app.name app.types app.consts inv = some sel)
-    (creator : sel.fn.name = "shared_new")
+    (creator : app.name = "shared_new")
     (prm : RowParams) {src : Source} (source : src = sourceWithDefinitions c.definitions base calls) :
-    ∃ (p : BoundaryParam Ty) d, sel.fn.boundary.params = [p] ∧ p.name = "value" ∧ p.mode = .owned ∧
+    sel.fn.name = "shared_new" ∧ ∃ (p : BoundaryParam Ty) d,
+      sel.fn.boundary.params = [p] ∧ p.name = "value" ∧ p.mode = .owned ∧
       (siteStateParams src prm).declared app.id = some d ∧
       sel.declared (siteStateSetting src) some = some d ∧ d.ctx.supplied = true ∧
       (d.sig app.id).ctx.exchange = false ∧ (p.name, MT.owned p.type) ∈ (d.sig app.id).ctx.params := by
-  obtain ⟨p, params, name, owned, supplied, empty, contract, result, results⟩ :=
+  obtain ⟨original, p, params, name, owned, supplied, empty, contract, result, results⟩ :=
     shared_boundary (app := app) chosen creator
   let constants := sel.consts.flatMap fun a => (constTerm a).names
   let decl : LinkedDecl := {
@@ -208,8 +208,8 @@ theorem shared_declared {base : Source} {calls : List ((String × Nat) × CallNa
     simp only [siteStateParams, lookup, decl]
     exact ⟨_, rfl⟩
   obtain ⟨d, read⟩ := existsDecl
-  refine ⟨p, d, params, name, owned, read, ?_, ?_,
-    shared_context linked index chosen projected creator params owned results source read⟩
+  refine ⟨original, p, d, params, name, owned, read, ?_, ?_,
+    shared_context linked index chosen projected original params owned results source read⟩
   · rw [← read]
     simp only [Specialization.declared, siteStateParams, lookup, decl, Boundary.refParams,
       params, owned, results, supplied, constants]
@@ -246,6 +246,49 @@ theorem rowsFromSupply (linked : sourceDefinitions inv inputs apps = some c.defi
   refine ⟨i, app, sel, orig, row, index, rfl, chosen, built, ?_, rowAt_supplied found, ?_⟩
   · exact phase.imp (fun h => ⟨h.1, h.2.symm⟩) id
   · cases after : orig.after <;> simp [layout, suppliedRow?_resume, hd, after]
+
+/-- The same installed application supplies the symbolic context,
+the two layout marks and the two rows used by the creation proof. -/
+theorem shared_rows {base : Source} {calls : List ((String × Nat) × CallName)} {prm : RowParams}
+    (built : ofSource inv inputs prm base apps calls = some c)
+    {i : Nat} {app : Application} (index : apps[i]? = some app)
+    (creator : app.name = "shared_new") (layoutOfSource : PointLayout SourcePt) :
+    ∃ (sel : Specialization) (p : BoundaryParam Ty) d,
+      specializationOf app.name app.types app.consts inv = some sel ∧
+      sel.fn.name = "shared_new" ∧ sel.fn.boundary.params = [p] ∧ p.name = "value" ∧ p.mode = .owned ∧
+      (siteStateParams c.sites.base.source c.sites.base.params).declared app.id = some d ∧
+      sel.declared (siteStateSetting c.sites.base.source) some = some d ∧ d.ctx.supplied = true ∧
+      (d.sig app.id).ctx.exchange = false ∧ (p.name, MT.owned p.type) ∈ (d.sig app.id).ctx.params ∧
+      (c.layout layoutOfSource).entry app.id = some (suppliedPt i) ∧
+      (c.layout layoutOfSource).supplied (suppliedPt i) = some app.id ∧
+      (c.layout layoutOfSource).supplied (resumePt i) = some app.id ∧
+      (∀ a, Code.rowAt c (suppliedPt i) a = takeArg (executionCells inv inputs) a p fun h =>
+        (ObjectOp.create .shared (releaseWalk (executionCells inv inputs) p.type)).apply h
+          (resultPlace a) (resumePt i)) ∧
+      (∀ a, Code.rowAt c (resumePt i) a = takeResult a) := by
+  have parts : sourceDefinitions inv inputs apps = some c.definitions ∧
+      c.sites.base.source = sourceWithDefinitions c.definitions base calls := by
+    unfold ofSource at built
+    obtain ⟨_, linked, built⟩ := Option.bind_eq_some_iff.mp built
+    cases Option.some.inj built
+    exact ⟨linked, rfl⟩
+  obtain ⟨linked, source⟩ := parts
+  have bound : i < c.definitions.length := by
+    rw [linkDefinitions_length linked]
+    exact (List.getElem?_eq_some_iff.mp index).1
+  obtain ⟨_, sel, _, at_, chosen, _, _⟩ := linkDefinitions_at linked (List.getElem?_eq_getElem bound)
+  cases Option.some.inj (at_.symm.trans index)
+  obtain ⟨original, p, d, params, name, owned, read, declared, supplied, ordinary, param⟩ :=
+    shared_declared linked index chosen creator c.sites.base.params source
+  let walk := releaseWalk (executionCells inv inputs) p.type
+  have op : objectOp sel.fn.name walk = some (.create .shared walk) := by
+    rw [original]
+    rfl
+  have hd := linkDefinitions_object linked index chosen params op
+  refine ⟨sel, p, d, chosen, original, params, name, owned, read, declared, supplied, ordinary, param,
+    entry_at linked index layoutOfSource, ?_, ?_, object_rows linked index chosen params op⟩
+  · simp [layout, suppliedRow?_entry, hd]
+  · simp [layout, suppliedRow?_resume, hd, objectDefinition]
 
 /-- The program may contain other source and host functions. Only its
 bodyless non-host declarations need entries in the supply table. -/
