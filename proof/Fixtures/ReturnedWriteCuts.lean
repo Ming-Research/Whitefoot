@@ -99,6 +99,21 @@ example {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : SValuation
 #print axioms Kernel.ReferentVersions.covering_slot_eq
 #print axioms Kernel.ReferentVersions.returned_slot_from_end
 #print axioms Kernel.ReferentVersions.RowStart.returned_observed_range
+-- A single frozen index suffices for the element at that ordinal.
+example {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : SValuation}
+    {a b : ArrivalAt σ} {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
+    {r old : String} {d : FormalReads} {ty el : σ.Ty} {base : RunBase} {es keys : List Place}
+    {i : Nat} {z : Place} {w : Owned}
+    (ret : CallReturned σ st info v a b params result)
+    (formal : st.formal? r = some d) (cap : a.capture d = some (.range base es keys))
+    (root : st.rootVer r = some old) (type : st.tyOf old = some ty)
+    (mode : d.mode.isSome = true)
+    (seen : [.index (Int.ofNat i)] ∈ d.regions σ (frozenIndex st a.entry (a.inputs d) d) false)
+    (elem : σ.element ty = some el) (slot : es[i]? = some z) (found : ownedAt b.store z = some w) :
+    typedHeld σ (.owned w) el = true :=
+  returned_indexed_slot ret formal cap root type mode seen elem slot found
+
+#print axioms Kernel.ReferentVersions.returned_indexed_slot
 #print axioms Kernel.ReferentVersions.returned_observed_slot
 #print axioms Kernel.ReferentVersions.RowStart.changed_range
 #print axioms Kernel.ReferentVersions.RowStart.returned_range
