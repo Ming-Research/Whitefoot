@@ -95,7 +95,7 @@ theorem Incoming.installed (a : Incoming w src env start received m made earlier
   · unfold installedArgs at binds
     split at binds
     · cases binds
-    · exact ⟨_, by assumption, of_decide_eq_true (Bool.and_eq_true.mp binds).1⟩
+    · exact ⟨_, by assumption, of_decide_eq_true (Bool.and_eq_true_iff.mp binds).1⟩
   · intro x h mem
     rw [a.bound.stored]
     exact bindArgs_lookup a.store f.act a.args a.bound.distinct mem
@@ -115,7 +115,7 @@ theorem Incoming.writes (a : Incoming w src env start received m made earlier s 
 
 private theorem empty_of_valueRow {T K : Type} [TypeSys T] {b : Boundary T K}
     (h : valueRow b = true) : b.row = [] := by
-  obtain ⟨all, formed⟩ := Bool.and_eq_true.mp h
+  obtain ⟨all, formed⟩ := Bool.and_eq_true_iff.mp h
   exact start_row_empty (fun p hp => by simpa using List.all_eq_true.mp all p hp)
     (Option.isNone_iff_eq_none.mp formed)
 

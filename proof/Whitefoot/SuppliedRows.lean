@@ -131,6 +131,6 @@ theorem event_writes [TypeSys T] {tc : TypeCells T} {bs : OwnProgram T} {fs : Pr
   have here := List.all_eq_true.mp (List.all_eq_true.mp (List.all_eq_true.mp all b
     (List.mem_of_getElem? body)) n (List.mem_of_getElem? node)) e (List.mem_of_getLast? last)
   rw [eq] at here
-  exact ⟨sub, ws, eq, Bool.and_eq_true.mp here⟩
+  exact ⟨sub, ws, eq, Bool.and_eq_true_iff.mp here⟩
 
 end Kernel
