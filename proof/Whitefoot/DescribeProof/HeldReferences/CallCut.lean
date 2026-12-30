@@ -55,7 +55,8 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
     let T := S.applyAll pre
     HasEntry T ∧ TypedAt T v a ∧ t.entriesLength = false ∧
       ((∀ d, T.formal? t.root = some d →
-        d.writes ≠ [] ∧ formalValid T a t.root = true ∧ T.passedKept t.root = true) →
+        (d.writes ≠ [] ∧ formalValid T a t.root = true ∧ T.passedKept t.root = true) ∨
+        (WholeCopy T d t ∧ heldReferenceValid T a v ref = true ∧ T.holdersOf ref ≠ [])) →
       (∀ x ∈ g.typedPlaces ty, ∃ u ∈ rootPlaces T a t.root,
         LedFrom (R.setting src) a.store u.1 u.2 x.1 x.2) ∧
       ∀ d c base, T.formal? t.root = some d → a.capture d = some c →
@@ -85,10 +86,18 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
   have ordinary := call_target_ordinary called mem passed canon one
   have was := (here v given cover).2 trivial
   refine ⟨entry, was, ordinary, ?_⟩
-  refine paths_from_target h.laws entry cover al was settled.at_ ?_ ordinary
-  intro x hx
-  rcases settled.places x hx with place | word
-  · exact .inl (reached_mem place)
-  · exact .inr ⟨word, settled.word x hx word⟩
+  intro casesAt
+  refine paths_from_target h.laws entry cover al was settled.at_ ?_ ordinary ?_
+  · intro x hx
+    rcases settled.places x hx with place | word
+    · exact .inl (reached_mem place)
+    · exact .inr ⟨word, settled.word x hx word⟩
+  · intro d formal
+    rcases casesAt d formal with retained | ⟨whole, valid, held⟩
+    · exact .inl retained
+    · refine .inr ⟨whole, typed_holder h.laws entry.1 cover al was valid held g tr ty content type refers ?_⟩
+      unfold State.placesKnown
+      rw [known_canon _ _ canon]
+      exact known
 
 end Kernel.DescribeProof.HeldReferences

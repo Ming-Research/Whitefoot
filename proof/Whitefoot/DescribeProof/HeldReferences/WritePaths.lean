@@ -199,9 +199,9 @@ theorem projected_copy_paths {S : State σ} {v : SValuation} {a : ArrivalAt σ}
   have reached : Reached σ a.store A x.1 x.2 := by
     rcases settled.places x hx with place | word
     · exact reached_mem place
-    obtain ⟨other, found, none⟩ := settled.word x hx word
+    obtain ⟨other, found, empty⟩ := settled.word x hx word
     obtain rfl := Option.some.inj (formal.symm.trans found)
-    exact False.elim (writes none)
+    exact False.elim (writes empty)
   have under : ∀ {z}, Inside S t p (Held.ref p) z → p.covers z = true := by
     intro z inside
     obtain ⟨y, mem, above⟩ := (inside_iff stand).1 inside

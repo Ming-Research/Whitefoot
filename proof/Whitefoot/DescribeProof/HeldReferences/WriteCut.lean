@@ -68,6 +68,11 @@ theorem settled_copy_paths {σ : StateSetting} {S : State σ} {v : SValuation} {
   · exact ⟨projected_copy_paths laws cover al settled formal mode bound writes empty,
       fun e => False.elim (empty e)⟩
 
+/-- The target uses the whole original cell. Its holder may now have
+another version and its current binding need not be valid. -/
+def WholeCopy {σ : StateSetting} (S : State σ) (d : FormalReads) (t : RefTarget) : Prop :=
+  d.mode = none ∧ (∃ current, S.rootVer d.parameter = some current) ∧ t.path = [] ∧ t.capture = .plain
+
 /-- Both kinds of write supply a selected target and the physical
 places it reaches. The proof below uses neither result values nor
 any evidence of a successful store update. -/
@@ -78,8 +83,9 @@ theorem paths_from_target {σ : StateSetting} {T : State σ} {u : SValuation} {b
     (spots : ∀ x ∈ g.typedPlaces ty, Reached σ b.store A x.1 x.2 ∨
       (Wordlike σ b.store A x.1 ∧ ReadOnly T t.root))
     (ordinary : t.entriesLength = false)
-    (retained : ∀ d, T.formal? t.root = some d →
-      d.writes ≠ [] ∧ formalValid T b t.root = true ∧ T.passedKept t.root = true) :
+    (casesAt : ∀ d, T.formal? t.root = some d →
+      (d.writes ≠ [] ∧ formalValid T b t.root = true ∧ T.passedKept t.root = true) ∨
+      (WholeCopy T d t ∧ ReferentThere σ b.store ty g)) :
     (∀ x ∈ g.typedPlaces ty, ∃ y ∈ rootPlaces T b t.root, LedFrom σ b.store y.1 y.2 x.1 x.2) ∧
     ∀ d c base, T.formal? t.root = some d → b.capture d = some c →
       (T.rootVer t.root).bind T.tyOf = some base → ReferentThere σ b.store base c := by
@@ -89,17 +95,22 @@ theorem paths_from_target {σ : StateSetting} {T : State σ} {u : SValuation} {b
     rw [formal] at found
     cases found
   · obtain ⟨d, formal⟩ := Option.ne_none_iff_exists'.mp formal
-    obtain ⟨writes, live, kept⟩ := retained d formal
-    obtain ⟨paths, captures⟩ := formal_from_target laws entry.1 cover al (entry.params laws cover) was
-      target spots formal writes live kept ordinary
-    refine ⟨paths, ?_⟩
-    intro other c base found
-    obtain rfl := Option.some.inj (formal.symm.trans found)
-    exact captures c base
+    suffices localPaths :
+        (∀ x ∈ g.typedPlaces ty, ∃ y ∈ rootPlaces T b t.root, LedFrom σ b.store y.1 y.2 x.1 x.2) ∧
+        ∀ c base, b.capture d = some c → (T.rootVer t.root).bind T.tyOf = some base →
+          ReferentThere σ b.store base c by
+      refine ⟨localPaths.1, ?_⟩
+      intro other c base found
+      obtain rfl := Option.some.inj (formal.symm.trans found)
+      exact localPaths.2 c base
+    rcases casesAt d formal with ⟨writes, live, kept⟩ | ⟨⟨mode, ⟨_, bound⟩, empty, plain⟩, there⟩
+    · exact formal_from_target laws entry.1 cover al (entry.params laws cover) was
+        target spots formal writes live kept ordinary
+    · exact whole_copy_paths laws cover al target formal mode bound ordinary empty plain there
 
 /-- The referent is typed independently of the current parameter binding.
-For the paths from a formal root this version uses the entry binding
-when it is still live. Neither conclusion takes the write's execution. -/
+A whole copy uses that referent directly. Other formal paths still
+use the retained entry binding. Neither case takes the write's execution. -/
 theorem edge_write_paths (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
     (ways : EveryDescribed KeepsWays) (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
@@ -115,7 +126,7 @@ theorem edge_write_paths (covered : StepStaysCovered) (formed : AcceptedCodeForm
     (typed : (S.tyOf (S.canon ref)).bind (R.setting src).referent = some ty) :
     ReferentThere (R.setting src) a.store ty g ∧
     ((∀ d, S.formal? t.root = some d →
-        d.writes ≠ [] ∧ formalValid S a t.root = true ∧ S.passedKept t.root = true) →
+        (d.writes ≠ [] ∧ formalValid S a t.root = true ∧ S.passedKept t.root = true) ∨ WholeCopy S d t) →
       (∀ x ∈ g.typedPlaces ty, ∃ u ∈ rootPlaces S a t.root,
         LedFrom (R.setting src) a.store u.1 u.2 x.1 x.2) ∧
       ∀ d c base, S.formal? t.root = some d → a.capture d = some c →
@@ -124,8 +135,11 @@ theorem edge_write_paths (covered : StepStaysCovered) (formed : AcceptedCodeForm
   have ordinary := through_ordinary write one
   simp only [Act.formedIn, Bool.and_eq_true] at write
   obtain ⟨tr, type, refers⟩ := Option.bind_eq_some_iff.mp typed
-  refine ⟨used_there h.laws entry.1 cover al was valid resolves write.2 content type refers, ?_⟩
+  have there := used_there h.laws entry.1 cover al was valid resolves write.2 content type refers
+  refine ⟨there, ?_⟩
   obtain ⟨target, spots⟩ := write_target h.laws entry.1 cover al valid resolves write.2 one content typed
-  exact paths_from_target h.laws entry cover al was target spots ordinary
+  intro casesAt
+  exact paths_from_target h.laws entry cover al was target spots ordinary fun d formal =>
+    (casesAt d formal).imp_right fun whole => ⟨whole, there⟩
 
 end Kernel.DescribeProof.HeldReferences
