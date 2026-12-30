@@ -1076,22 +1076,34 @@ impl<'unit> DeclarationInventory<'unit> {
         declaration: DeclarationId,
         name: &str,
     ) -> String {
-        match self.declaration_home(declaration) {
-            Some((crate::PackageKey::Standard, path)) => format!("std.{}.{name}", path.join(".")),
-            // [MOD-11] `package` is reserved, so no program module path
-            // begins with it and a bound package's symbols stay apart.
-            Some((crate::PackageKey::Bound(label), path)) => {
-                let mut base = format!("package.{label}.");
-                for component in path {
-                    base.push_str(component);
-                    base.push('.');
-                }
-                base.push_str(name);
-                base
-            }
-            Some((_, path)) if !path.is_empty() => format!("{}.{name}", path.join(".")),
-            _ => name.to_owned(),
+        let Some((package, path)) = self.declaration_home(declaration) else {
+            return name.to_owned();
+        };
+        // Build the name in one buffer, including the module path. Target
+        // diagnostics extend this same string with the displayed arguments.
+        let prefix = match package {
+            crate::PackageKey::Standard => "std.",
+            // [MOD-11] No program module path begins with reserved `package`.
+            crate::PackageKey::Bound(_) => "package.",
+            crate::PackageKey::Program => "",
+        };
+        let mut base = String::with_capacity(
+            prefix.len() + name.len() + path.iter().map(|part| part.len() + 1).sum::<usize>(),
+        );
+        base.push_str(prefix);
+        if let crate::PackageKey::Bound(label) = package {
+            base.push_str(label);
+            base.push('.');
+        } else if matches!(package, crate::PackageKey::Standard) && path.is_empty() {
+            // Preserve the separator after the empty standard module path.
+            base.push('.');
         }
+        for part in path {
+            base.push_str(part);
+            base.push('.');
+        }
+        base.push_str(name);
+        base
     }
     /// The package and path of the module whose records declare a
     /// declaration, as its key names them; `None` for a PRE-1 declaration

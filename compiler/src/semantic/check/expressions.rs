@@ -2304,7 +2304,8 @@ impl<'unit> TypeContext<'unit> {
             // that list, so the two sides of a [TYPE-5] mismatch between
             // `BlockPool<'a>` and `BlockPool<'b>` are not the same word twice.
             CheckedType::Nominal(id) => {
-                if let CheckedNominalKind::Box { content, .. } = self.nominal(id)?.kind {
+                let nominal = self.nominal(id)?;
+                if let CheckedNominalKind::Box { content, .. } = nominal.kind {
                     let name = if content.is_frozen() { "Frozen" } else { "Box" };
                     return Ok(Display::applied(name, vec![self.type_display(content.read(), memo)?]));
                 }
@@ -2319,14 +2320,15 @@ impl<'unit> TypeContext<'unit> {
                     }
                     _ => {}
                 }
-                let nominal = self.nominal(id)?;
-                let mut name = nominal.name.clone();
+                let mut name = std::borrow::Cow::Borrowed(nominal.name.as_str());
                 let mut arguments = Vec::new();
                 if let Some((index, substitution)) = self.source_nominal_instance_entry(id)?
                     && let Some(template) = self.nominal_templates.get(index)
                 {
                     if memo.qualified {
-                        name = self.declarations.module_symbol_base(template.declaration, &template.name);
+                        name = std::borrow::Cow::Owned(
+                            self.declarations.module_symbol_base(template.declaration, &template.name),
+                        );
                     }
                     if substitution.len() > 0
                         && let Some(written) = self.generic_argument_spellings(
@@ -2334,7 +2336,7 @@ impl<'unit> TypeContext<'unit> {
                         )?
                     {
                         if !memo.qualified {
-                            name.clone_from(&template.name);
+                            name = std::borrow::Cow::Borrowed(template.name.as_str());
                         }
                         arguments = written;
                     }
@@ -2346,7 +2348,7 @@ impl<'unit> TypeContext<'unit> {
                         .filter(|spelling| !spelling.is_empty());
                     arguments = regions.map(Display::written).chain(arguments).collect();
                 }
-                return Ok(Display::applied(&name, arguments));
+                return Ok(Display::applied(name, arguments));
             }
             CheckedType::Array { element, length } => {
                 return Ok(Display::applied("Array", vec![

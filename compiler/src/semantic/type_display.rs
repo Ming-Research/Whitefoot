@@ -17,16 +17,17 @@ impl TypeDisplay {
         Self { text, shortened: false }
     }
 
-    pub(crate) fn applied(name: &str, arguments: Vec<Self>) -> Self {
+    pub(crate) fn applied(name: impl Into<String>, arguments: Vec<Self>) -> Self {
+        // Extend the qualified name in place, or copy a borrowed name once.
+        let mut text = name.into();
         if arguments.is_empty() {
-            return Self::written(name.to_owned());
+            return Self::written(text);
         }
         let mut bytes = (arguments.len() - 1).saturating_mul(2);
         for argument in &arguments {
             bytes = bytes.saturating_add(argument.text.len());
         }
         let shortened = bytes > WRITTEN_ARGUMENTS || arguments.iter().any(|arg| arg.shortened);
-        let mut text = name.to_owned();
         text.push('<');
         if shortened {
             use sha2::{Digest, Sha256};
