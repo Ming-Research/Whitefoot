@@ -387,12 +387,12 @@ private def sharedBirth (instanceName := "shared_new#0") (expected := byte) (arg
 
 #guard (sharedBirth (missing := false)).isSome
 #guard sharedBirth (missing := false) == some true
-#guard (sharedBirth (instanceName := "shared_new#1")).isSome
-#guard sharedBirth (expected := Ty.u64) == some true
-#guard (sharedBirth (argument := codeV 6)).isSome
-#guard (sharedBirth (missing := true)).isSome
-#guard sharedBirth (op := "frozen_new") == some true
-#guard sharedBirth (op := "decision_cell_new") == some true
+#guard (sharedBirth (instanceName := "shared_new#1")).isNone
+#guard sharedBirth (expected := Ty.u64) == some false
+#guard (sharedBirth (argument := codeV 6)).isNone
+#guard (sharedBirth (missing := true)).isNone
+#guard sharedBirth (op := "frozen_new") == some false
+#guard sharedBirth (op := "decision_cell_new") == some false
 
 /-- Inspect each ready row of the definition on the linked code. Local
 bindings cannot be PassedIn, and a close continues in the same instance. -/
