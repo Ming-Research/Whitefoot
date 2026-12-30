@@ -1,4 +1,6 @@
 import Whitefoot.DescribeProof.CallWriteApart
+import Whitefoot.DescribeProof.Expressions.Atoms
+import Whitefoot.RowActsStatements.Writes
 import Whitefoot.DescribeProof.Forms.Formals
 import Whitefoot.DescribeProof.KnownReferents.Proved
 import Whitefoot.DescribeProof.Others.Roots
@@ -121,6 +123,58 @@ private theorem direct_binding (accepts : R.Accepts src) (reads : R.Reads src)
     (StateProof.CallReads.callValued_versions argsWF.wellFormed info
       (StateProof.Extend.callFormed_of called).formed.nodes).known)
   exact ⟨(names.acts laws quiet.2 prefixFormed).own binding, binding⟩
+
+/-- An assignment of the result to a whole binding checks its type
+during formation, even when no valuation covers the continuation. -/
+theorem whole_binding_typed {σ : StateSetting} {S : State σ} {r x ver : String}
+    (laws : StateLaws σ) (formed : (Act.write r [] (.value x) ver).formedIn S = true) :
+    (Act.write r [] (.value x) ver).WritesTyped S := by
+  simp only [Act.formedIn, Bool.and_eq_true] at formed
+  have checked : (S.versionType r []).any (fun ty => (S.tyOf (S.canon x)).any (σ.sameTy ty)) = true :=
+    formed.1.1.2
+  intro ty found
+  rw [found] at checked
+  obtain ⟨tp, value, same⟩ := (Option.any_eq_true _ _).mp
+    (show (S.tyOf (S.canon x)).any (σ.sameTy ty) = true from checked)
+  exact value.trans (congrArg some (laws.same_ty _ _ same).symm)
+
+/-- At an update of a whole binding the result goes to the caller's
+original binding even when the call consumed its previous contents. -/
+theorem whole_binding_destination (accepts : R.Accepts src) (reads : R.Reads src)
+    (laws : StateLaws (R.setting src))
+    (at_ : ArgumentsAt R src made earlier s g q before info after st inputs a1 args)
+    (same : a1.sameBut a2) {held : Held} {first rest : List (Act (R.setting src))}
+    {r x ver : String} (cut : after = first ++ .write r [] (.value x) ver :: rest)
+    {out : SValuation → Prop}
+    (taken : ActsTaken (R.setting src) (callContinuation (R.setting src) (st.applyAll before) info) first a2 b
+      (FromCall (st.applyAll before) info a1 a2 held args) out)
+    {u : SValuation} (hu : out u)
+    (cov : CoversUnder (R.setting src) ((callContinuation (R.setting src) (st.applyAll before) info).applyAll first) b u) :
+    let S := (callContinuation (R.setting src) (st.applyAll before) info).applyAll first
+    referentBinding r = none ∧ placeUnder (R.setting src) S u r [] = some (Place.binding g.readAct r) := by
+  obtain ⟨closed, formed⟩ := continuation_acts accepts reads at_
+  rw [cut, FormsProof.actsFormed_append, Bool.and_eq_true] at formed
+  rw [cut] at closed
+  have shut : Opening.Closed first := fun act mem => closed act (List.mem_append_left _ mem)
+  have placed := closed_places taken shut (same.2.1.trans at_.place) ⟨u, hu, cov⟩
+  obtain ⟨ordinary, binding⟩ := direct_binding accepts reads laws at_ cut formed.1
+  intro S
+  refine ⟨binding, ?_⟩
+  have here : u.place r = some (Place.binding g.readAct r) :=
+    (congrFun (cov.2.1.trans placed) r).trans (FormsProof.reading_place binding)
+  have ok := formed.2
+  rw [State.actsFormed, Bool.and_eq_true] at ok
+  have write : (Act.write r [] (.value x) ver).formedIn S = true := ok.1
+  simp only [Act.formedIn, Bool.and_eq_true] at write
+  obtain ⟨_, root⟩ := version_of_captured (st := S) (r := r) write.1.1.1.1.2
+  change S.formal? r = none at ordinary
+  have proj : S.projectionOf r = none := by
+    unfold State.projectionOf
+    rw [ordinary]
+    rfl
+  unfold placeUnder placeAtPath
+  rw [here, root, proj]
+  rfl
 
 /-- Only the calling machine needs a description here. No value or
 history of an actual return is used to obtain the binding placement. -/

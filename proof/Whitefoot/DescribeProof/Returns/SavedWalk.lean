@@ -139,7 +139,7 @@ theorem saved_slots {Z : Root → Prop} {D : Place → Prop} {p : Place} {a b : 
   obtain ⟨d', at_, tag, count⟩ := headIn_some same left
   have eq := Option.some.inj (at_.symm.trans right)
   subst d'
-  have protected := words u el c d z k leads left right element selected pre
+  have wordHit := words u el c d z k leads left right element selected pre
   suffices fixed : σ.slot el c z = σ.slot el d z from fixed.symm.trans selected
   refine (laws.slot_admitted el c d z tag.symm count.symm ?_ ?_).2
   · intro word len
@@ -149,10 +149,10 @@ theorem saved_slots {Z : Root → Prop} {D : Place → Prop} {p : Place} {a b : 
       rw [len]
       exact List.mem_append_left _ List.mem_cons_self
     exact saved_admission word kept root here there left right (fun edit hd hit =>
-      (protected word mem edit hd hit).2)
+      (wordHit word mem edit hd hit).2)
   · intro word mem other
     exact saved_word word kept root here there left right fun edit hd =>
-      Bool.eq_false_iff.mpr fun hit => other (protected word mem edit hd hit).1
+      Bool.eq_false_iff.mpr fun hit => other (wordHit word mem edit hd hit).1
 
 /-- Recover the route using only strict ancestors. The last step can
 end at a vacant part. The slot premise concerns each actual offset,

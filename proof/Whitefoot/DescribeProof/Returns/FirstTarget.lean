@@ -19,7 +19,7 @@ theorem first_target {R : Reader} {src : SourceProgram} {env : Env} {start : Ent
     {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
     {fn : SourceFn} {rd : ActReads (R.setting src)} {q : SPos} {written : Tree → Tree}
-    {h : RunsAt w permits src env start received m} {tries : AttemptsMatch w src env start received}
+    {h : Kernel.RunsAt w permits src env start received m} {tries : AttemptsMatch w src env start received}
     {ready : Ready m s f} {found : m.strand? s = some strand} {plain : strand.reach.redirect = []}
     {writes : WritesTake R src env start m prior} {fuel fuel' : Nat}
     (reads : PlacesTo (takingWalk h tries ready found plain writes) fn rd q written fuel)
