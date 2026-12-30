@@ -201,6 +201,22 @@ example {σ : StateSetting} {st : State σ} {a b : ArrivalAt σ} {v : SValuation
 #print axioms Kernel.ReferentVersions.RowStart.returned_range
 #print axioms Kernel.ReferentVersions.ReturnWrites.of_empty
 #print axioms Kernel.ReferentVersions.MeasuresKeptAtReturn.of_enclosing
+-- Supply only the declaration shapes and occupancy at selected
+-- places in the actual end store. All valuations and original paths
+-- remain quantified by the run application.
+example : EveryRun fun R src s id fn row known used history =>
+    ReturnsWith (fun σ entries alive st info v a _ last =>
+      ∀ r d h, st.formal? r = some d → Tracked entries alive r d → a.capture d = some h →
+        (({ path := [] } : RowRegion) ∈ d.writes ∨
+          (∃ base es keys, h = .range base es keys ∧
+            ∀ region ∈ d.writes, ∃ x, region = { path := [.index x] })) ∧
+        ∀ z ∈ heldPlaces h, (r, z) ∈ callPlaces σ st info v a.store → (ownedAt last z).isSome = true)
+      R src s id fn row known used history →
+    CallsUnderCuts R src s id fn row known used history :=
+  calls_of_occupied
+
+#print axioms Kernel.ReferentVersions.RowStart.stores_of_occupied
+#print axioms Kernel.ReferentVersions.calls_of_occupied
 #print axioms Kernel.ReferentVersions.calls_of_stores
 #print axioms Kernel.ReferentVersions.RowStart.return_writes
 #print axioms Kernel.ReferentVersions.return_shapes
