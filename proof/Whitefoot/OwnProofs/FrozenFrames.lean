@@ -476,7 +476,7 @@ caller handle. Even at a nested crossing, a handle names the final object,
 so it cannot be the root due for release. -/
 theorem external_forward {b : Body Ty} {start : EntryStart} {x : String} {ty : Ty}
     {e : Held} {p r : Place} {i o : ObjId}
-    (keys : EntryKeys.StackKeys R m.store y.frames (fun _ => EntryKeys.External b start m.store))
+    (keys : EntryKeys.ExternalKeys R b start m.store y.frames)
     (hg : g ∈ y.frames) (passed : EntryKeys.Passed R m.store g e)
     (param : (x, ty, BindMode.ref) ∈ b.params) (arg : (x, e) ∈ start.args)
     (read : b.inRow x = true) (named : p ∈ e.named) (root : p.root = .frozen i)

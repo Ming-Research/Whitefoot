@@ -10,7 +10,9 @@ import Whitefoot.OwnProofs.TailArguments
 /-!
 # The key sets an activation's arguments were passed with stay held (#766)
 
-A call passes a reference only with its key sets live [PRE-1], and they are
+A call passes a reference only with its key sets live [PRE-1]. For an
+external argument, `ExternalKeys` separates structural clearance from
+backing at a use of the original formal. For ordinary calls the key sets are
 live on entry to each later row of the activation (`entryKeySetsHeld`). It holds
 of every frame of every machine of an agreed run (`keysHeld`), by induction on
 the run, together with a second fact: no place a frame writes on its return
@@ -73,8 +75,9 @@ structure Stays (s t : Store) (q : Place) : Prop where
 held, the arguments name no frozen value but through such a handle, and no
 place a frame writes on its return covers one of a frame below it. -/
 structure StackKeys (R : SeqRun C P Ty) (s : Store) (gs : List (Frame P))
-    (anchor : Frame P → Held → Prop := fun _ e => e.anchored s = true) : Prop where
-  live : ∀ g ∈ gs, ∀ q, Key R s g q → Backed s q
+    (anchor : Frame P → Held → Prop := fun _ e => e.anchored s = true)
+    (required : Frame P → Place → Prop := Key R s) : Prop where
+  live : ∀ g ∈ gs, ∀ q, required g q → Backed s q
   clear : gs.Pairwise fun above g => ∀ q, Key R s g q → ∀ d ∈ above.dests, d.covers q = false
   anchored : ∀ g ∈ gs, ∀ e, Passed R s g e → anchor g e
 
@@ -127,6 +130,24 @@ def External (b : Body Ty) (start : EntryStart) (s : Store) (e : Held) : Prop :=
   ∀ x ty, (x, ty, BindMode.ref) ∈ b.params → (x, e) ∈ start.args →
     EntryAnchors.Uses b start s x e
 
+/-- A use names both the original formal and its saved binding. An equal
+argument under a different name cannot witness that formal's row use. -/
+def UsedSelector (b : Body Ty) (start : EntryStart) (s : Store) (act : ActId)
+    (x : String) (e : Held) (q : Place) : Prop :=
+  (∃ ty, (x, ty, BindMode.ref) ∈ b.params) ∧ (x, e) ∈ start.args ∧
+    s.root? (.binding act (entryName x)) = some e ∧ q ∈ e.selectors ∧ b.inRow x = true
+
+/-- Structural clearance still concerns every key. Only a frozen key of
+an unused saved occurrence may outlast its backing. -/
+def ExternalKey (R : SeqRun C P Ty) (b : Body Ty) (start : EntryStart) (s : Store)
+    (g : Frame P) (q : Place) : Prop :=
+  Key R s g q ∧ (q.root.isFrozen = false ∨
+    ∃ x e, Passed R s g e ∧ UsedSelector b start s g.act x e q)
+
+abbrev ExternalKeys (R : SeqRun C P Ty) (b : Body Ty) (start : EntryStart) (s : Store)
+    (gs : List (Frame P)) :=
+  StackKeys R s gs (fun _ => External b start s) (ExternalKey R b start s)
+
 omit [Code C P] in
 /-- At the entry frame, backing still applies to every selector. An
 external handle is required to persist only for a used parameter. -/
@@ -135,10 +156,10 @@ theorem StackKeys.external {s : Store} {g : Frame P} {b : Body Ty} {start : Entr
     (values : ArgumentValues tc s rt b start.args (EntryAnchors.Supports b start s))
     (paired : ∀ e, Passed R s g e → e.targets.isSome = true →
       ∃ x ty, (x, ty, BindMode.ref) ∈ b.params ∧ (x, e) ∈ start.args) :
-    StackKeys R s [g] (fun _ => External b start s) where
+    ExternalKeys R b start s [g] where
   live f hf q key := by
     obtain rfl := List.mem_singleton.mp hf
-    obtain ⟨e, passed, mem⟩ := key.passed
+    obtain ⟨e, passed, mem⟩ := key.1.passed
     obtain ⟨ts, targets⟩ := selectors_targets mem
     obtain ⟨x, ty, param, arg⟩ := paired e passed (by rw [targets]; rfl)
     exact (values.selectors x ty param e arg).1 q mem
@@ -894,18 +915,49 @@ theorem written_stays {ps : List Place} {s t : Store} (wrote : HostPlaces.Writte
     fun o => wrote.heads away (Q := fun x => x = some (.owned (.handle o))) fun same held => same.handle held⟩
 
 omit [Code C P] [DecidableEq Ty] in
-/-- A write below an entry write cannot replace the external handle of a
-used parameter. An unused copy needs no such guarantee. -/
-theorem StackKeys.external_written {b : Body Ty} {start : EntryStart} {s t : Store}
-    {ps : List Place} (h : StackKeys R s gs (fun _ => External b start s))
-    (came : ∀ g ∈ gs, EntriesFrom s t g.act)
-    (wrote : HostPlaces.Written ps s t) (nf : ∀ p ∈ ps, p.root.isFrozen = false)
-    (under : ∀ p ∈ ps, ∃ w ∈ startWrites b start, w.covers p = true)
-    (off : ∀ p ∈ ps, ∀ g ∈ gs, ∀ q, Key R s g q → p.covers q = false) :
-    StackKeys R t gs (fun _ => External b start t) where
+theorem ExternalKey.back {s t : Store} {g : Frame P} {b : Body Ty} {start : EntryStart} {q : Place}
+    (came : EntriesFrom s t g.act) (key : ExternalKey R b start t g q) : ExternalKey R b start s g q := by
+  refine ⟨key.1.back came, key.2.imp_right ?_⟩
+  rintro ⟨x, e, passed, param, arg, saved, mem, used⟩
+  obtain ⟨ts, targets⟩ := selectors_targets mem
+  exact ⟨x, e, passed.back came targets, param, arg, came x e ts saved targets, mem, used⟩
+
+omit [Code C P] [DecidableEq Ty] in
+theorem StackKeys.external_used {s : Store} {b : Body Ty} {start : EntryStart}
+    (h : ExternalKeys R b start s gs) {g : Frame P} (hg : g ∈ gs)
+    {x : String} {e : Held} {q : Place} (passed : Passed R s g e)
+    (use : UsedSelector b start s g.act x e q) : Backed s q :=
+  h.live g hg q ⟨passed.key use.2.2.2.1, .inr ⟨x, e, passed, use⟩⟩
+
+omit [Code C P] [DecidableEq Ty] in
+/-- Preserve backing through a release as well as through writes. The
+used occurrence itself supplies the handle protecting its frozen key. -/
+theorem StackKeys.external_keep {s t : Store} {b : Body Ty} {start : EntryStart}
+    (h : ExternalKeys R b start s gs) (came : ∀ g ∈ gs, EntriesFrom s t g.act)
+    (vals : Anchors.ValuesKept s t)
+    (ordinary : ∀ g ∈ gs, ∀ q, Key R s g q → q.root.isFrozen = false → Stays s t q)
+    (spared : ∀ a i, EntryAnchors.Source start (startWrites b start) a i →
+      s.get? a = some (.owned (.handle i)) → t.get? a = some (.owned (.handle i))) :
+    ExternalKeys R b start t gs where
   live g hg q key := by
     have before := key.back (came g hg)
-    exact (written_stays wrote fun p hp _ => off p hp g hg q before).backed (h.live g hg q before)
+    have backed := h.live g hg q before
+    cases inside : q.root.isFrozen with
+    | false => exact (ordinary g hg q before.1 inside).backed backed
+    | true =>
+      obtain ⟨x, e, passed, ⟨ty, param⟩, arg, _, mem, used⟩ :=
+        before.2.resolve_left (by simp [inside])
+      obtain ⟨v, value⟩ := backed.owned
+      cases root : q.root with
+      | frozen o =>
+        obtain ⟨_, _, src⟩ := (h.anchored g hg e passed).2 x ty param arg used q
+          (List.mem_append_right _ mem) o root
+        rw [root] at value
+        have same : RootKept.Same q.root s t := by
+          rw [root]
+          exact (vals o v value (src.live.held root)).trans value.symm
+        exact (Stays.same same).backed backed
+      | _ => rw [root] at inside; cases inside
   clear := h.clear.imp_of_mem fun {_ _} _ hb apart q key => apart q (key.back (came _ hb))
   anchored g hg e passed := by
     cases targets : e.targets with
@@ -915,16 +967,28 @@ theorem StackKeys.external_written {b : Body Ty} {start : EntryStart} {s t : Sto
       | ref | range => cases targets
     | some ts =>
       have old := h.anchored g hg e (passed.back (came g hg) targets)
-      refine ⟨old.1, fun x ty param arg =>
-        (old.2 x ty param arg).moved (written_values wrote nf) ?_⟩
-      intro a i src get
-      refine (written_stays wrote (q := a) ?_).handle i get
-      intro p hp _
-      obtain ⟨w, hw, cover⟩ := under p hp
-      exact Bool.eq_false_iff.mpr fun hit => by
-        have free := src.free w hw
-        rw [ov_covers_trans cover hit] at free
-        cases free
+      exact ⟨old.1, fun x ty param arg => (old.2 x ty param arg).moved vals spared⟩
+
+omit [Code C P] [DecidableEq Ty] in
+/-- A write below an entry write cannot replace the external handle of a
+used parameter. An unused copy needs no such guarantee. -/
+theorem StackKeys.external_written {b : Body Ty} {start : EntryStart} {s t : Store}
+    {ps : List Place} (h : ExternalKeys R b start s gs)
+    (came : ∀ g ∈ gs, EntriesFrom s t g.act)
+    (wrote : HostPlaces.Written ps s t) (nf : ∀ p ∈ ps, p.root.isFrozen = false)
+    (under : ∀ p ∈ ps, ∃ w ∈ startWrites b start, w.covers p = true)
+    (off : ∀ p ∈ ps, ∀ g ∈ gs, ∀ q, Key R s g q → p.covers q = false) :
+    ExternalKeys R b start t gs := by
+  refine h.external_keep came (written_values wrote nf)
+    (fun g hg q key _ => written_stays wrote fun p hp _ => off p hp g hg q key) ?_
+  intro a i src get
+  refine (written_stays wrote (q := a) ?_).handle i get
+  intro p hp _
+  obtain ⟨w, hw, cover⟩ := under p hp
+  exact Bool.eq_false_iff.mpr fun hit => by
+    have free := src.free w hw
+    rw [ov_covers_trans cover hit] at free
+    cases free
 
 /-- Writes of values at places strand `st` reads, which cover no key set its
 stack's arguments depend on, keep the key sets of every frame's arguments. -/
