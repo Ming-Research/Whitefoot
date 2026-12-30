@@ -946,6 +946,13 @@ def RPlace.formsRange (p : RPlace Ty) : Bool :=
   | some (.range ..) | some (.page ..) | some (.segment ..) | some (.segAll _) => true
   | _ => false
 
+/-- The run type of a byte key [OP-4]. A page gives a contiguous
+run even though a slice of its paged storage gives a paged run.
+The scalar cell distinguishes unsigned bytes from other primitives. -/
+def TypeCells.byteKeyRun (tc : TypeCells Ty) (t : Ty) : Bool :=
+  tc.run t && tc.rangeKind t == some .contiguous &&
+    (tc.elem t).any fun e => tc.scalar e (.int 8 false 0)
+
 /-- The element type for a reference holding selected elements [TYPE-7,
 TYPE-12]. Entries admits offsets within the captured selection. A map
 reference names the entire map, even when it has no present keys. -/

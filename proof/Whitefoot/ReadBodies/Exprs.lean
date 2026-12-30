@@ -313,7 +313,7 @@ def stepsOf (at_ : At Ty) : Nat → Tree → Nat → RPlace Ty → List Tree →
       | some _ => throw (.form "a range of no endpoint")
       | none =>
         if at_.inp.tc.keyed t then
-          let (k, _) ← need (at_.types.atom at_.pos (at_.source a)) (.untyped "a key")
+          let (k, mode) ← need (at_.types.atom at_.pos (at_.source a)) (.untyped "a key")
           if at_.inp.tc.keySet k then
             -- As in placedLast?, the set is a place. formEntries resolves
             -- that place and reads it once, without moving its value.
@@ -325,12 +325,14 @@ def stepsOf (at_ : At Ty) : Nat → Tree → Nat → RPlace Ty → List Tree →
             modify fun m => { m with selections := m.selections ++ [(i, q)] }
             go (.keys i)
           else
+            let .ref := mode | throw .key
+            if !at_.inp.tc.byteKeyRun k then throw .key
             let .ref q ← atomOf at_ fuel a | throw .key
             access
             match q.root, q.steps with
             | .binding r, [.deref] => do go (.key (← capture at_ a (some r)))
             | _, _ =>
-              let some (.range ..) := q.steps.getLast? | throw .key
+              if !q.formsRange then throw .key
               let i ← capture at_ a none
               modify fun m => { m with directKeys := m.directKeys ++ [(i, q)] }
               go (.key i)
