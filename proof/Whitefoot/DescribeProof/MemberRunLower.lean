@@ -69,6 +69,7 @@ theorem RunTurn.lowerRoot {s : StrandId} {f g : Frame SourcePt} {x : Strand Sour
     apply Nat.not_le_of_gt (Nat.lt_of_le_of_lt (old d name eq).2 lower)
     rcases hit with same | home
     · rw [same]
+      exact Nat.le_refl _
     rw [home, base]
     exact h.familyRank arrived ⟨x, hx, ((locations (h.stack x hx) top).2 name).base⟩
   have old : ∀ d name, Root.binding b n = .binding d name →
