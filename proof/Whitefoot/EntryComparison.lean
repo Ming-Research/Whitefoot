@@ -51,7 +51,7 @@ theorem compared_places (meets : EntryMeets σ sig arrival)
   | true =>
     rcases pair with ab | ba
     · simp [ComparedPart.compatible, write, full, ad, bd, ne, h, cover] at ab
-    · simp [ComparedPart.compatible, write, full, ad, bd, Ne.symm ne, h, cover] at ba
+    · simp [ComparedPart.compatible, write, ad, bd, Ne.symm ne, h, cover] at ba
 
 /-- A widened observation suffices for both root exclusions, provided
 it retained the write flag. -/
