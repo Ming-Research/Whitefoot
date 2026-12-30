@@ -361,7 +361,7 @@ theorem row_bound {w : Witness R} {permits : HostPermits} {made : Machine Source
       h.source row.ran new x,
     valid (PlaceFrame.reached h.reaches).1⟩
 
-private theorem replacement_bound {w : Witness R} {permits : HostPermits} {made installed : Machine SourcePt}
+theorem replacement_bound {w : Witness R} {permits : HostPermits} {made installed : Machine SourcePt}
     {s : StrandId} {g : Frame SourcePt} {ps : List Pending} {held : List ObjId}
     (runs : RunsAt w permits src env entryStart received made)
     (replacement : Replaced (R.started src entryStart received) made installed s g ps held)
