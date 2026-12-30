@@ -595,6 +595,10 @@ import Fixtures.LedAlike
 import Fixtures.PartReadsListed
 import Fixtures.EndedTemporaries
 import Fixtures.TemporaryWays
+import Fixtures.EndedTemporariesTesting
+import Fixtures.KeptWays
+import Fixtures.WaysAcrossCalls
+import Fixtures.HostCallSpares
 import Fixtures.WrittenValues
 import Fixtures.FoundReads
 import Fixtures.OffsetReads

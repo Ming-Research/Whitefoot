@@ -2389,6 +2389,10 @@ structure StateLaws (σ : StateSetting) : Prop where
   part_replaced : ∀ (w w' w'' : Owned) (ty ty' : σ.Ty) (q : Path),
     σ.typed w ty = true → TypeLeads σ (tagsIn w) ty q ty' → (w.at? q).isSome = true → σ.typed w' ty' = true →
     w.setAt q (some w') = some w'' → σ.typed w'' ty = true
+  /-- A map has its entries as its only parts [TYPE-12] (L3). A setting that
+  names no entries meets it. -/
+  entry_alone : ∀ (ty el : σ.Ty), σ.entry ty = some el → σ.element ty = none ∧ (∀ f, σ.field ty f = none) ∧
+      ∀ vn f, σ.payloadField ty vn f = none := by exact fun _ _ h => nomatch h
   literal_measures : ∀ (ty : σ.Ty) (m : String) (x y : Term) (f : RelFrame σ.toRelSetting) (w : Owned) (z : Int),
     evalVal σ.toRelSetting f x = some (Val.ofOwned w) → σ.measure ty m w = some z →
     evalVal σ.toRelSetting f y = some (.int z) →
@@ -2536,6 +2540,10 @@ structure StateLaws (σ : StateSetting) : Prop where
   or not an offset selects the slot: a row's selector may name one that none does,
   as `next` of a window [TYPE-12, WIN-2] (L3). -/
   slots_typed : ∀ (ty el : σ.Ty) (a c : Owned) (k : Nat), σ.typed a ty = true → σ.element ty = some el →
+    a.at? (σ.toRelSetting.slotPath ty k) = some c → σ.typed c el = true
+  /-- A value found in a map's entry slot has the entry type [TYPE-12].
+  This says nothing about which slots are present. -/
+  entries_typed : ∀ (ty el : σ.Ty) (a c : Owned) (k : Nat), σ.typed a ty = true → σ.entry ty = some el →
     a.at? (σ.toRelSetting.slotPath ty k) = some c → σ.typed c el = true
   /-- In a value of a type whose subscript selects one element, each offset
   below the measure `len` selects a slot [TYPE-12] (L3). The `len` of a run of
