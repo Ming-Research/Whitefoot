@@ -79,7 +79,7 @@ private theorem fold_write (xs : List MemberCtx.Accumulation) (l : List (FootAcc
 
 /-- An indexed statement and raw contribution determine the offset
 in the final member, including misuses on preceding statements. -/
-theorem entry_at {before after : List SPos} {t : Tree} {i : Nat}
+theorem statement_entry_at {before after : List SPos} {t : Tree} {i : Nat}
     (positions : c.member.positions c.f = before ++ p :: after)
     (stmt : c.stmt? p = some t) (raw : (c.plainAccesses p t)[i]? = some a) :
     ∃ b, c.view.accesses[(before.flatMap c.statementAccesses).length + i]? = some b ∧
@@ -143,7 +143,7 @@ theorem launch_entry_at {base : SourceCodeK} {pt : SourcePt} {s : SourceSite}
   obtain ⟨x, made, eq⟩ := launchView_memberOf here fn (i := i) atIndex
   have same : x.1 = c.view := by rw [ctx]; exact memberOf_view made
   rw [eq, same]
-  exact entry_at positions stmt raw
+  exact statement_entry_at positions stmt raw
 
 #print axioms launch_entry_at
 #print axioms external_declaration

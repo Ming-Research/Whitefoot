@@ -93,7 +93,7 @@ theorem set_view_at {before after : List SPos}
         (((setTargets c p s target rest).take h).flatMap (targetEntries c p)).length]? = some b ∧
       b.place = (regionAccess c p .write q).place ∧ b.own = (regionAccess c p .write q).own ∧
       b.defines = false ∧ b.use.writes = true := by
-  obtain ⟨b, index, place, own, flag, mode⟩ := entry_at positions stmt (set_target_at kind operand)
+  obtain ⟨b, index, place, own, flag, mode⟩ := statement_entry_at positions stmt (set_target_at kind operand)
   obtain ⟨ordinary, write⟩ := target_flags c p q
   exact ⟨b, index, place, own, flag.trans ordinary, mode.trans write⟩
 

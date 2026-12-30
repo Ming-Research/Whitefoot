@@ -197,7 +197,7 @@ theorem linkedView_at {kids : List Tree} {semi : Tok}
   have argAt := linkedArgument_at names param actual
   have effect := linkedTarget_at inst decl argAt operand
   have raw := callStatement_at (semi := semi) (fun fuel => linkedTree_at (fuel := fuel) resolve effect)
-  obtain ⟨u, at_, place, own, flag, mode⟩ := entry_at positions stmt raw
+  obtain ⟨u, at_, place, own, flag, mode⟩ := statement_entry_at positions stmt raw
   obtain ⟨ordinary, write⟩ := target_flags c p (q.bind (c.selectedRegion r))
   exact ⟨u, at_, place, own, flag.trans ordinary, mode.trans write⟩
 
@@ -228,7 +228,7 @@ theorem functionView_at
   rw [name] at argAt
   obtain ⟨effect, ordinary, mode⟩ := parameterWrite_at decl selected writes whole argAt operand
   have raw := callStatement_at (semi := semi) (fun fuel => callTree_at (fuel := fuel) resolve source effect)
-  obtain ⟨u, at_, place, own, flag, writesAt⟩ := entry_at positions stmt raw
+  obtain ⟨u, at_, place, own, flag, writesAt⟩ := statement_entry_at positions stmt raw
   exact ⟨u, at_, place, own, flag.trans ordinary.nondefining, writesAt.trans mode⟩
 
 /-- Source data before footprint construction. A suffix which the
@@ -303,7 +303,7 @@ theorem WriteSyntax.in_view {before after : List SPos} {stmt : Tree} {q : Option
   | @unresolved kids semi name g tree effect number resolve source decl selected writes below =>
     have row := belowWrite_at (p := p) (entry := true) (args := namedArgs g kids) decl selected writes below
     have raw := callStatement_at (semi := semi) (fun fuel => callTree_at (fuel := fuel) resolve source row)
-    obtain ⟨u, at_, place, owner, flag, mode⟩ := entry_at positions lookup raw
+    obtain ⟨u, at_, place, owner, flag, mode⟩ := statement_entry_at positions lookup raw
     exact ⟨_, u, at_, place, owner, flag, mode⟩
 
 #print axioms WriteSyntax.in_view

@@ -43,7 +43,7 @@ theorem whole_redirects (reach : Reaches c env (Machine.start c) m) :
   refine reaches_invariant (fun a => ∀ z ∈ a.strands, WholeCells z.redirect) ?_ ?_ reach
   · intro z hz
     cases List.mem_singleton.mp hz
-    simp [WholeCells, Machine.start]
+    simp [WholeCells]
   intro a b src past ih step z hz
   rcases HeldLive.stepRecords step with ⟨x, X, get, _, now, fol, all⟩ | same
   · have prior := ih x (List.mem_of_find?_eq_some get)
@@ -74,6 +74,7 @@ private theorem same_entry (whole : WholeCells r) (root : d.root = p.root) :
     have tail := ih fun t mem => whole t (List.mem_cons_of_mem _ mem)
     have eq : e.1.covers p = e.1.covers d := by
       simp [CellPlaces.covers, CellPlaces.below, Place.covers, empty, plain, root]
+      split <;> rfl
     rw [List.find?_cons, List.find?_cons, tail]
     cases e
     simp only [eq]
@@ -84,13 +85,18 @@ private theorem redirect_path (whole : WholeCells r) (ok : Redirects r) (q : Pla
   cases found : r.find? (fun (x, _) => x.covers q) with
   | none => rfl
   | some e =>
+    obtain ⟨cell, copy⟩ := e
     have mem := List.mem_of_find?_eq_some found
-    obtain ⟨empty, plain⟩ := whole e mem
-    have hit : e.1.covers q = true := List.find?_some found
-    have covers : e.1.toPlace.covers q = true := by
+    obtain ⟨empty, plain⟩ := whole (cell, copy) mem
+    have hit := List.find?_some found
+    change cell.covers q = true at hit
+    have covers : cell.toPlace.covers q = true := by
       refine Classical.byContradiction fun miss => ?_
       simp [CellPlaces.covers, CellPlaces.below, miss] at hit
-    simp [CellPlaces.below, covers, empty, plain, (ok.copies e mem).2]
+    have path : copy.path = [] := (ok.copies _ mem).2
+    change cell.path = [] at empty
+    change cell.elements = none at plain
+    simp [CellPlaces.below, covers, empty, plain, path]
 
 /-- Keep the first matching destination, even if another iteration
 also has a copy of the same source. Only the suffix changes. -/

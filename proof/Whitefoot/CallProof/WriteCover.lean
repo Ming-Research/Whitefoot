@@ -236,15 +236,15 @@ theorem protected_walk {A : Place → Option Held → Prop}
     (edits : FrameStep.Edits A p.root S U)
     (safe : ∀ q w, A q w → q.root = p.root → Protected q p)
     (table : TypeCells T) (root : T) :
-    walk table S ⟨p.root, []⟩ root p.path = walk table U ⟨p.root, []⟩ root p.path := by
+    RowKept.walk table S ⟨p.root, []⟩ root p.path = RowKept.walk table U ⟨p.root, []⟩ root p.path := by
   induction edits with
   | refl => rfl
   | @put v w q value _ at_ same put ih =>
     have change : Edit v w q := .inr ⟨value, put⟩
-    exact ih.trans (change.walk (safe _ _ at_ same) table p.path _ root (by cases p; rfl))
+    exact ih.trans (change.walk (safe _ _ at_ same) table p.path ⟨p.root, []⟩ root rfl)
   | same _ eq ih =>
     rw [ih]
-    simp only [walk, Store.get?, eq]
+    simp only [RowKept.walk, Store.get?, eq]
 
 theorem protected_type {A : Place → Option Held → Prop} {v v' : Owned} {want : Option T}
     (edits : FrameStep.Edits A p.root S U)
@@ -255,7 +255,7 @@ theorem protected_type {A : Place → Option Held → Prop} {v v' : Owned} {want
   have same (q : Place) (root : q.root = p.root) (above : ∀ d, Protected d p → Protected d q) :
       typeAtPath tc ty v q.path = typeAtPath tc ty v' q.path := by
     have changes : FrameStep.Edits A q.root S U := root.symm ▸ edits
-    have eq := protected_walk changes (fun d w h e => above d (safe d w h (e.trans root))) tc ty
+    have eq := protected_walk (p := q) changes (fun d w h e => above d (safe d w h (e.trans root))) tc ty
     rw [walk_owned (show S.get? ⟨q.root, []⟩ = some (.owned v) by change S.root? q.root = _; rw [root]; exact old),
         walk_owned (show U.get? ⟨q.root, []⟩ = some (.owned v') by change U.root? q.root = _; rw [root]; exact now)] at eq
     exact eq

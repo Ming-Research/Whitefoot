@@ -191,7 +191,7 @@ theorem let_key_at {ctx : MemberCtx} {p : SPos} {name : String} {i : Nat}
     rw [kind]
     simp only [kindsAt, List.flatMap_cons, List.flatMap_nil, List.append_nil]
     rwa [List.getElem?_append_left (List.getElem?_eq_some_iff.mp raw).1]
-  obtain ⟨v, at_, eq, owner, defines, writes⟩ := entry_at positions stmt index
+  obtain ⟨v, at_, eq, owner, defines, writes⟩ := statement_entry_at positions stmt index
   exact ⟨v, at_, owner.trans own, defines.trans flag, writes.trans mode, eq.trans place⟩
 
 theorem let_view_at {ctx : MemberCtx} {p : SPos} {name : String} {i : Nat}
