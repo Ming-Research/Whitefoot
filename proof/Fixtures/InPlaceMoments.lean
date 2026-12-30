@@ -296,8 +296,9 @@ private def directFailure : Option (Bool × Bool) := do
 
 /-- Keep the call and its result fixed. Only the selected block may
 receive the payload, and changing just its binder loses agreement. -/
-private def matchedChecks : Option (Bool × Bool × Bool × Bool) := do
-  let text ← InPlaceResults.programs.lookup "scrutinee"
+private def matchedChecks (binds : Bool) : Option (Bool × Bool × Bool × Bool) := do
+  let text ← if binds then InPlaceResults.programs.lookup "scrutinee"
+    else some (InPlaceResults.scrutinee InPlaceResults.most)
   let tree ← treeOf text
   let σ := sourceStateSettingOf (typeDeclsOf tree)
   let src := readSource tree
@@ -311,26 +312,38 @@ private def matchedChecks : Option (Bool × Bool × Bool × Bool) := do
   let f ← atPoint k.prev
   let g ← atPoint later.prev
   let strand ← k.prev.strand? []
-  let (_, _, result, _) ← evaluated code sp k.prev strand f
+  let (before, own, result, _) ← evaluated code sp k.prev strand f
   let payload := Owned.int 64 false 3
-  guard (sameHeld (some (.owned result)) (some (.owned (okValue payload))))
-  let .ok _ _ (.goto dst) := execRow strand.reach (Code.rowAt code f.point f.act) k.prev.store [] | none
+  let expected := if binds then okValue payload else errValue (tagValue 0)
+  guard (sameHeld (some (.owned result)) (some (.owned expected)))
+  let .ok after events (.goto dst) := execRow strand.reach (Code.rowAt code f.point f.act) k.prev.store [] | none
   guard (g.act == f.act && g.point == dst && g.point.fn == "main")
   let fn ← src.fn? f.point.fn
   let (stmt, _, _) ← statementRead prm src fn f.point
   let .ok arm := selectArm prm src (armsOf stmt) result | none
-  guard (arm == 0 && (armsOf stmt).length == 2)
+  let other := if binds then 1 else 0
+  guard (arm == (if binds then 0 else 1) && (armsOf stmt).length == 2)
   let st ← stateAt facts.sym facts.derives (SPt.of g.point)
   let a := arrivalRead σ facts.hist facts.referent (some later.records) [] g later.prev
   let v := witnessValuation src a g.act g.point ((later.wits.lookup g.act).getD { last := g.point })
-  let root := binderName "v" (f.point.pos ++ [arm])
+  let root := binderName "v" (f.point.pos ++ [0])
+  if !binds then
+    -- The failed operation selected Err(..). No binder was written.
+    guard (EntryReturnInstances.sameStore before after && decide (RowEvent.accesses own = RowEvent.accesses events))
+    guard ((a.store.get? (Place.binding g.act root)).isNone)
+    let .ok wrong := selectArm prm src (armsOf stmt) (okValue payload) | none
+    return (inBlock (f.point.pos ++ [arm]) dst.pos, inBlock (f.point.pos ++ [other]) dst.pos,
+      coversB st a v, inBlock (f.point.pos ++ [wrong]) dst.pos)
   let p := Place.binding g.act root
   guard (sameHeld (a.store.get? p) (some (.owned payload)))
   let changed := { a with store := a.store.setRoot p.root (some (.owned (.int 64 false 4))) }
-  return (inBlock (f.point.pos ++ [arm]) dst.pos, inBlock (f.point.pos ++ [1]) dst.pos,
+  return (inBlock (f.point.pos ++ [arm]) dst.pos, inBlock (f.point.pos ++ [other]) dst.pos,
     coversB st a v, coversB st changed v)
 
-#eval expect "match result, wrong arm and changed payload" matchedChecks (some (true, false, true, false))
+#eval expect "match result, wrong arm and changed payload" (matchedChecks true) (some (true, false, true, false))
+
+#eval expect "overflow enters the bare arm without a write, Ok selects the other arm"
+  (matchedChecks false) (some (true, false, true, false))
 
 /-- The last statement updates n twice. At each backedge compare the
 same valuation with the actual store and with the previous n restored. -/
