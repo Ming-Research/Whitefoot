@@ -47,26 +47,19 @@ theorem edge_write_cut (covered : StepStaysCovered) (formed : AcceptedCodeFormed
   obtain ⟨alive, was⟩ := here v given cover
   exact ⟨entry, write.1, alive, was trivial⟩
 
-/-- A saved single-place parameter needs no validity test on its
-present holder. For a whole copy the referent also types the capture.
-For a proper path the alignment gives the path to each selected slot. -/
-theorem settled_copy_paths {σ : StateSetting} {S : State σ} {v : SValuation} {a : ArrivalAt σ}
-    (laws : StateLaws σ) (cover : CoversUnder σ S a v)
-    {A : Place → σ.Ty → Prop} (al : Alive σ S v a A)
-    {t : RefTarget} {h : Held} {ty : σ.Ty} (settled : Settled σ S v a.store A t h ty)
-    {d : FormalReads} (formal : S.formal? t.root = some d) (mode : d.mode = none)
-    (rooted : S.formalsRooted = true)
-    (writes : d.writes ≠ []) (kind : t.path ≠ [] ∨ t.capture = .plain)
-    (there : ReferentThere σ a.store ty h) :
-    (∀ x ∈ h.typedPlaces ty, ∃ y ∈ rootPlaces S a t.root, LedFrom σ a.store y.1 y.2 x.1 x.2) ∧
-    (t.path = [] → ∀ c base, a.capture d = some c → (S.rootVer t.root).bind S.tyOf = some base →
-      ReferentThere σ a.store base c) := by
-  by_cases empty : t.path = []
-  · obtain ⟨paths, typed⟩ := whole_copy_paths laws cover rooted settled.at_ formal mode
-      settled.fixed.noLength empty (kind.resolve_left (fun ne => ne empty)) there
-    exact ⟨paths, fun _ => typed⟩
-  · exact ⟨projected_copy_paths laws cover al settled formal mode rooted writes empty,
-      fun e => False.elim (empty e)⟩
+/-- For a projection through a copy, the path to the selected part
+can be recovered before proving occupancy of the complete parent. -/
+def ProjectedPaths {σ : StateSetting} (T : State σ) (b : ArrivalAt σ) (t : RefTarget)
+    (g : Held) (ty : σ.Ty) : Prop :=
+  ∀ d, T.formal? t.root = some d → d.mode = none → d.writes ≠ [] → t.path ≠ [] →
+    ∀ x ∈ g.typedPlaces ty, ∃ y ∈ rootPlaces T b t.root, LedFrom σ b.store y.1 y.2 x.1 x.2
+
+theorem projected_at_cut {σ : StateSetting} {T : State σ} {u : SValuation} {b : ArrivalAt σ}
+    {A : Place → σ.Ty → Prop} {t : RefTarget} {g : Held} {ty : σ.Ty}
+    (laws : StateLaws σ) (cover : CoversUnder σ T b u) (al : Alive σ T u b A)
+    (settled : Settled σ T u b.store A t g ty) (rooted : T.formalsRooted = true) :
+    ProjectedPaths T b t g ty :=
+  fun _ formal mode writes ne => projected_copy_paths laws cover al settled formal mode rooted writes ne
 
 /-- The target uses the whole original cell. Its holder may now have
 another version and its current binding need not be valid. -/
