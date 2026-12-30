@@ -1778,8 +1778,8 @@ echo "$query" >> "$FAKE_ROOM/asked"
 case $query in
 rate_limit) listing=rate ;;
 */runs/*/jobs\?*) listing=${query%/jobs\?*}; listing=jobs-${listing##*/} ;;
-*/workflows/fast.yml/runs\?*status=queued*created=%3E%3D20*) listing=queued ;;
-*/workflows/fast.yml/runs\?*status=in_progress*created=%3E%3D20*) listing=running ;;
+*/workflows/fast.yml/runs\?*status=queued\&per_page=100) listing=queued ;;
+*/workflows/fast.yml/runs\?*status=in_progress\&per_page=100) listing=running ;;
 *) echo "gh $*" >&2; exit 1 ;;
 esac
 [ "$listing" != "${FAKE_ROOM_FAILS:-}" ] || { echo 'HTTP 503' >&2; exit 1; }
@@ -1831,7 +1831,7 @@ expect_room() {
         printf '%s\n' "$(<"$work/room-$kind.json")" > "$FAKE_ROOM/jobs-$id"
     done
     for state in queued running; do
-        jq -Rn '[inputs | {id: tonumber}] | [{workflow_runs: .[:1]}, {workflow_runs: .[1:]}]' < "$FAKE_ROOM/$state.ids" > "$FAKE_ROOM/$state"
+        jq -Rn '[inputs | {id: tonumber, created_at: "2026-01-01T00:00:00Z"}] | [{workflow_runs: .[:1]}, {workflow_runs: .[1:]}]' < "$FAKE_ROOM/$state.ids" > "$FAKE_ROOM/$state"
     done
     : > "$FAKE_ROOM/output"
     PATH=$work/room-bin:$PATH RUNNER_TEMP=$work GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=100 GITHUB_JOB=proof-start \
@@ -2302,8 +2302,45 @@ serial=$(( $(job_minutes scope) + $(job_minutes part) + $(job_minutes proof) + $
 wait_limit() {
     sed -n "/^\[ci.$1\]$/,/^\[/s/^too_long = \"\([0-9]*\)m\"/\1/p" "$(dirname "$script")/../wf-agents.toml"
 }
-[ "$(wait_limit fast)" = 170 ] && [ "$(wait_limit full)" = 215 ] && [ "$serial" -le 205 ] \
+[ "$(wait_limit full)" = 215 ] && [ "$serial" -le 205 ] \
     || fail "workflow waits do not leave room for the $serial minute formal path"
+workflow=$(dirname "$script")/workflows/fast.yml
+serial=$(( $(job_minutes proof-start) + $(job_minutes proof-part) + $(job_minutes proof) + $(job_minutes results) ))
+[ "$(wait_limit fast)" = 435 ] && [ "$serial" = 415 ] && [ "$(job_minutes proof-part)" = 160 ] && [ "$(job_minutes proof)" = 240 ] \
+    || fail "fast workflow has the wrong wait or serial path ($serial minutes)"
+fast_deadline() {
+    sed -n "/^  $1:$/,/^  [a-z]/s/^        run: \(echo .*WHITEFOOT_PROOF_DEADLINE=.*\)$/\1/p" "$workflow" > "$work/set-fast.sh"
+    GITHUB_ENV=$work/fast-env bash -e "$work/set-fast.sh"
+    sed -n 's/^WHITEFOOT_PROOF_DEADLINE=//p' "$work/fast-env" | tail -1
+}
+sed 's/^proof-build-cached 200 200 200$/proof-build-cached 245 245 245/' "$work/slow-part" > "$work/slow-fast"
+# Estimates and preparation from lean-fast-deadlines.tsv, plus the finite caps.
+for sample in '1883.173 53 4988' '3350.635 52 8583' '9999 53 cap'; do
+    read -r estimate prep expected <<< "$sample"
+    WHITEFOOT_PROOF_DEADLINE=$(( $(fast_deadline proof-part) - prep )) BUDGET_TABLE=$work/slow-fast \
+        WHITEFOOT_PROOF_TARGETS='+H' WHITEFOOT_PROOF_ESTIMATE=$estimate run_model "fast-part-$estimate"
+    limit=$(limit_of "$work/fast-part-$estimate.txt" proof-build-part)
+    if [ "$expected" = cap ]; then within "$limit" $((150 * 60 - prep)); else [ "$limit" = "$expected" ]; fi \
+        || fail "fast part $estimate allowed $limit s"
+done
+floor=$(sed -n '/^  proof:$/,/^  [a-z]/s/^          WHITEFOOT_PROOF_UNESTIMATED_TIMEOUT: //p' "$workflow")
+for sample in '4642.921 98 11749' '4267.710 55 10830' '9999 55 cap' '1 0 1260'; do
+    read -r estimate prep expected <<< "$sample"
+    keep_build
+    echo '-- changed' >> "$tree/proof/I.lean"
+    time_pairs "$estimate" I
+    WHITEFOOT_PROOF_DEADLINE=$(( $(fast_deadline proof) - prep )) BUDGET_TABLE=$work/slow-fast \
+        WHITEFOOT_PROOF_CACHE=restored WHITEFOOT_PROOF_UNESTIMATED_TIMEOUT=$floor WHITEFOOT_PROOF_BUILD_TIMEOUT=1260 run_model "fast-$estimate"
+    limit=$(limit_of "$work/fast-$estimate.txt" proof-build-cached)
+    if [ "$expected" = cap ]; then within "$limit" $((225 * 60 - prep)); else [ "$limit" = "$expected" ]; fi \
+        || fail "fast proof $estimate allowed $limit s"
+done
+for cache in cold restored; do
+    model
+    if [ "$cache" = restored ]; then keep_build; module A.lean B; fi
+    WHITEFOOT_PROOF_CACHE=$cache WHITEFOOT_PROOF_UNESTIMATED_TIMEOUT=$floor WHITEFOOT_PROOF_BUILD_TIMEOUT=1260 run_model "fast-$cache"
+    [ "$(limit_of "$work/fast-$cache.txt" proof-build-unestimated)" = 5400 ] || fail "fast $cache without an estimate"
+done
 cd "$work/checkout"
 
 # The memory limit of each stage. Where the host can give it (Linux with
