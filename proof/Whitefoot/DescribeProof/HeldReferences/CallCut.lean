@@ -203,19 +203,18 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
           have cut := cover
           have value := content
           generalize (S.applyAll pre).canon ref = x at old fresh value ⊢
-          rw [eq] at taken listedEarly ok
+          rw [eq] at taken listedEarly
           have split : S.applyAll pre = ((S.applyAll before).perform act).applyAll since := by
             rw [eq]
             exact List.foldl_append
           rw [split] at cut value ⊢
-          obtain ⟨_, _, first, rest⟩ := FormsProof.taken_split before taken
-          obtain ⟨_, _, origin, tail⟩ := FormsProof.taken_cons rest
-          obtain ⟨left, formedAct, coded, kept, right⟩ := actsKept_append (xs := before) ok
+          obtain ⟨mid, _, first, rest⟩ := FormsProof.taken_split before taken
+          obtain ⟨nextArrival, _, origin, tail⟩ := FormsProof.taken_cons rest
+          obtain ⟨initial, allKept, unknown, begin_⟩ := transfer_kept know h.accepts plain listedEarly
+          obtain ⟨left, formedAct, coded, kept, right⟩ := actsKept_append (xs := before) allKept
           have well := kept_wf h.laws wf left
           have after := (perform_addsWF h.laws (wellFormed_iff.1 well) act formedAct).2.wellFormed
-          obtain ⟨initial, allKept, unknown, begin_⟩ := transfer_kept know h.accepts plain listedEarly
-          obtain ⟨prefixKept, _, _, atAct, _⟩ := actsKept_append (xs := before) allKept
-          have typedEarly := acts_with h.laws TypedWith first wf prefixKept (by
+          have typedEarly := acts_with h.laws TypedWith first wf left (by
             intro xs action ys splitAt
             apply types trivial (SPt.of f.point) S xs action (ys ++ act :: since)
             rw [splitAt, List.append_assoc, List.cons_append] at listedEarly
@@ -229,7 +228,7 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
           refine typed_operands h.laws tail after right ?_ ?_ operands spare v given cut value
           · intro u hu cu
             obtain ⟨z, hz, cz, _, step⟩ := act_follows h.laws well formedAct coded kept (origin u hu) cu
-            obtain ⟨B, alive, follows⟩ := acts_alive h.laws first wf left init z hz cz
+            obtain ⟨B, alive, follows⟩ := (typedEarly z hz cz).1
             obtain ⟨C, next, stay, makes, _⟩ := step B alive follows
             exact ⟨C, next, next_follows follows stay makes⟩
           intro u hu cu
@@ -237,8 +236,8 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
           obtain ⟨z, batch, hz, cz, unused, step, output⟩ := origin u hu
           obtain ⟨lasts, named⟩ := typedEarly z hz cz
           have typedNext := types trivial (SPt.of f.point) S before act since listedEarly (madeAfter S initial before)
-            well formedAct coded atAct
-            _ _ z u cz lasts named ⟨z, batch, rfl, cz, unused, step, output⟩ cu
+            well formedAct coded kept
+            mid nextArrival z u cz lasts named ⟨z, batch, rfl, cz, unused, step, output⟩ cu
           obtain ⟨B, alive, _⟩ := lasts
           have supply : KeepsInputs (S.applyAll before) z (z.supply batch) :=
             fun _ _ => by rw [evalAll_supply z _ batch unused]
