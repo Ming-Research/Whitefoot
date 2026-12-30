@@ -84,12 +84,29 @@ private def together (r s : Nat) : Valuation
   | .header 2 "s" _ _ _ => s
   | _ => 0
 
+private def secondEnds : List (StepR String) := [.range "Array<u64>" 2 3]
+
+private def incomingValues : Valuation
+  | .at 2 | .at 3 => 1
+  | _ => 0
+
 private def arrives (v : Valuation) :=
-  Joins.HeaderAgree v (emptyAt 0) 2 "r" (.binding "xs") [] ends ∧
-  Joins.HeaderAgree v (emptyAt 1) 2 "s" (.binding "xs") [] ends
+  Joins.HeaderAgree v incomingValues 2 "r" (.binding "xs") [] ends ∧
+  Joins.HeaderAgree v incomingValues 2 "s" (.binding "xs") [] secondEnds
 
 example : arrives (together 0 1) := by
-  constructor <;> exact ⟨fun _ _ _ => rfl, trivial⟩
+  constructor <;> refine ⟨?_, trivial⟩ <;> intro e i pos <;>
+    cases e with
+    | zero => cases pos; rfl
+    | succ e => cases e <;> cases pos <;> rfl
+
+-- Reusing the first pair for both holders would force one read to be both 0 and 1.
+example (old : Valuation)
+    (hr : Joins.HeaderAgree (together 0 1) old 2 "r" (.binding "xs") [] ends)
+    (hs : Joins.HeaderAgree (together 0 1) old 2 "s" (.binding "xs") [] ends) : False := by
+  simp only [ends, Joins.HeaderAgree] at hr hs
+  have bad : (0 : Nat) = 1 := (hr.1 0 0 rfl).trans (hs.1 0 0 rfl).symm
+  contradiction
 
 example : ¬ arrives (together 1 0) := by
   intro swapped
@@ -101,19 +118,56 @@ example : ¬ arrives (together 1 0) := by
 example (v : Valuation) (ok : arrives v) :
     v (HeaderIdentity.identity 1) = 0 ∧ v (.header 2 "s" (.binding "xs") [.range] 0) = 1 :=
   ⟨atStep [] (.range "Array<u64>" 0 1) [] [] ok.1 (i := 1) (e := 1) rfl,
-   atStep [] (.range "Array<u64>" 0 1) [] [] ok.2 (i := 0) (e := 0) rfl⟩
+   atStep [] (.range "Array<u64>" 2 3) [] [] ok.2 (i := 2) (e := 0) rfl⟩
 
 -- The two empty selections and lengths cannot distinguish the exchange.
-private def rangeAt (g : String) : RPlace String :=
-  (⟨.binding "xs", ends⟩ : RPlace String).atHeader 2 g
+private def incomingPath (g : String) : RPlace String :=
+  ⟨.binding "xs", if g == "s" then secondEnds else ends⟩
+
+private def rangeAt (g : String) := (incomingPath g).atHeader 2 g
+
+private def bothEmpty : Store :=
+  { emptyStore with roots := (.binding a "s", .range xs.run []) :: emptyStore.roots }
+
+#guard ["r", "s"].all fun g =>
+  holderSelected OwnFixture.cells incomingValues bothEmpty a
+    { name := g, targets := [.path (incomingPath g)] }
 
 #guard [together 0 1, together 1 0].all fun v =>
   ["r", "s"].all fun g =>
-    match concretize OwnFixture.cells v emptyStore a (rangeAt g) with
-    | some (.elems b []) => b == xs.run && lenOf OwnFixture.cells v emptyStore a (rangeAt g) == some 0
+    match concretize OwnFixture.cells v bothEmpty a (rangeAt g) with
+    | some (.elems b []) => b == xs.run && lenOf OwnFixture.cells v bothEmpty a (rangeAt g) == some 0
     | _ => false
 
 #guard lenOf OwnFixture.cells (changeKeys (values 0)) (store 0) a (rangeAt "r") == some 1
+
+-- The value equation in count, with the same selected range on both sides
+-- of each control. Both supplied lengths are nonnegative integer contents.
+private def lengthAgrees (v : Valuation) (memory : Store) (z : Int) : Bool :=
+  let memo := [("size", some (Held.owned (.int 64 false z)))]
+  match contentIndex memo "size" with
+  | some n => decide (0 ≤ n) && lenOf OwnFixture.cells v memory a (rangeAt "r") == some n.toNat
+  | none => false
+
+#guard lengthAgrees (together 0 1) bothEmpty 0 && !lengthAgrees (together 0 1) bothEmpty 1
+#guard lengthAgrees (values 0) (store 0) 1 && !lengthAgrees (values 0) (store 0) 0
+
+-- Both alternatives belong to the same header. Only the selected one
+-- satisfies Delivered.chosen at the first visit.
+open StateCounter.RangeChoice in
+#guard
+  let first := incomingTargets hdr (witness "xs") "r"
+  let later := incomingTargets hdr (witness "ys") "r"
+  match first, later with
+  | [x], [y] => x.root == "xs" && y.root == "ys" &&
+      decide (first = [x]) && !decide (first = [y])
+  | _, _ => false
+
+example {σ : StateSetting} {cut : VisitAt σ String} {p : RPlace String} {loc : Loc String}
+    {x y : RefTarget} (selected : incomingTargets cut.input cut.prior "r" = [x])
+    (different : x ≠ y) : ¬ Delivered OwnFixture.cells cut a 2 "r" p y loc := by
+  intro d
+  exact different (List.cons.inj (selected.symm.trans d.chosen)).1
 
 -- Only the known index survives the shortening. The suffix was read
 -- under the old valuation and the lemma uses the retained prefix.
