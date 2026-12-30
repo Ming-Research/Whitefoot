@@ -236,6 +236,15 @@ export Kernel.Prelude.LinkedPoints (pointOf linkedAt frameOf modeOf strandOf mac
 
 #guard [CallPoint.source (FirstCaseCorners.sp "main" [1]), .enter 3, .resume 2].all fun q => linkedAt (pointOf q) == q
 
+-- Neither an incomplete address nor a member's saved caller can select
+-- a definition. Only the first phase is a possible call destination.
+#guard [ { suppliedPt 0 with pos := [] }, { suppliedPt 2 with pos := [2, 0] },
+    { suppliedPt 3 with phase := 2 }, { suppliedPt 4 with caller := some (.call ([], 0)) } ].all fun q =>
+  linkedAt q == .source q && linkPoint q [] == .source q
+#guard linkPoint (suppliedPt 2) [] == .enter 2
+#guard let q := pointOf (.resume 2)
+  linkedAt q == .resume 2 && linkPoint q [] == .source q
+
 def Prog.run (p : Prog) (l : Linked) : List (Machine SourcePt) :=
   (FirstCaseCorners.picked l.code p.env 4000 (Machine.start l.code)).map machineOf
 
