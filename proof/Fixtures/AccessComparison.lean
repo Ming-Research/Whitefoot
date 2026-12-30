@@ -47,19 +47,8 @@ example {c : Started SiteCode} {env : Env} {xs : Nat → Machine SourcePt} {p j 
     (L : MemberLaunch c env xs p j s f as cs r y k)
     (selected : Launched c env (xs p) k.origin k.site m g) :
     m.strand? s.id = some s ∧ f = g ∧ (xs j).counts k.origin = m.counts k.origin ∧
-      Kernel.AccessComparison.Meet c env (xs j) m := by
-  obtain ⟨st, entries, cells, next, v, site, first, rest⟩ := selected.passed
-  obtain ⟨ys, q, l, z, done, lt, start, after⟩ := path_through selected.reached first rest
-  have present : (y, k) ∈ (ys q).members := by rw [done]; exact mem
-  obtain ⟨u, t, h, bs, ds, b, R⟩ := member_launched z present L.begins.taken
-  have site' : AtSite c (ys l) st g entries cells next := by rw [start]; exact site
-  have first' : stepAt c env (ys l) (.strand st.id) = some (ys (l + 1)) := by rw [start, after]; exact first
-  obtain ⟨rfl, rfl⟩ := launch_index z lt site' first' R selected.origin (by rw [start]; exact selected.count)
-  obtain ⟨actor, frame, count, _, _, meet⟩ :=
-    Kernel.AccessComparison.compareLaunches I (siteCode_sitesAnyStore c.code) run z done.symm L R
-      (by rw [start]; exact selected.raceFree)
-  rw [← start]
-  exact ⟨by rw [actor]; exact R.site.1, frame, count, meet⟩
+      Kernel.AccessComparison.Meet c env (xs j) m :=
+  LocalHistory.matchLaunch I run mem L selected
 
 /-- Two numbered runs need not number the writing turn alike. The
 event index, even inside a longer block, identifies its input root. -/

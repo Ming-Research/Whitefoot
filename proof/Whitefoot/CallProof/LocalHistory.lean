@@ -58,6 +58,94 @@ theorem number (h : FollowedRuns c env row (fun _ => True) (Machine.start c) (fu
     | host s => exact push ih (.host s) edge
     | terminate => exact push ih .terminate edge
 
+/-- The launch chosen by the endpoint reading and the requested
+run agree on the starter even before the child makes an access. -/
+theorem matchLaunch {c : Started SiteCode} {env : Env} {xs : Nat → Machine SourcePt} {p j : Nat}
+    {s : Strand SourcePt} {f g : Frame SourcePt} {m : Machine SourcePt}
+    {as : List (SourcePt × List (String × Held))} {cs : List Cell} {r : SourcePt}
+    {y : StrandId} {k : MemberKey} (I : Kernel.AccessComparison.Inputs c env)
+    (run : RunTo c env xs p) (mem : (y, k) ∈ (xs p).members)
+    (L : MemberLaunch c env xs p j s f as cs r y k)
+    (selected : Launched c env (xs p) k.origin k.site m g) :
+    m.strand? s.id = some s ∧ f = g ∧ (xs j).counts k.origin = m.counts k.origin ∧
+      Kernel.AccessComparison.Meet c env (xs j) m := by
+  obtain ⟨st, entries, cells, next, v, site, first, rest⟩ := selected.passed
+  obtain ⟨ys, q, l, z, done, lt, start, after⟩ := path_through selected.reached first rest
+  have present : (y, k) ∈ (ys q).members := by rw [done]; exact mem
+  obtain ⟨u, t, h, bs, ds, b, R⟩ := member_launched z present L.begins.taken
+  have site' : AtSite c (ys l) st g entries cells next := by rw [start]; exact site
+  have first' : stepAt c env (ys l) (.strand st.id) = some (ys (l + 1)) := by rw [start, after]; exact first
+  obtain ⟨rfl, rfl⟩ := launch_index z lt site' first' R selected.origin (by rw [start]; exact selected.count)
+  obtain ⟨actor, frame, count, _, _, meet⟩ :=
+    Kernel.AccessComparison.compareLaunches I (siteCode_sitesAnyStore c.code) run z done.symm L R
+      (by rw [start]; exact selected.raceFree)
+  rw [← start]
+  exact ⟨by rw [actor]; exact R.site.1, frame, count, meet⟩
+
+/-- Reading all three fields uses the very same chosen machine and frame. -/
+private theorem atChoice {Q : Type} {k : MemberKey}
+    (den : Machine SourcePt → Frame SourcePt → PlaceReading Q)
+    (h : ∃ z : Machine SourcePt × Frame SourcePt, Launched c env m k.origin k.site z.1 z.2) :
+    denotesAt c env den m k.origin k.site = den h.choose.1 h.choose.2 := by
+  have eq : ∀ (a b : PlaceReading Q), a.place = b.place → a.words = b.words → a.found = b.found → a = b := by
+    intro a b
+    cases a
+    cases b
+    intro e w f
+    cases e
+    cases w
+    cases f
+    rfl
+  apply eq
+  · funext i q x
+    exact propext ⟨fun ⟨_, hit⟩ => hit, fun hit => ⟨h, hit⟩⟩
+  · funext i q w
+    exact propext ⟨fun ⟨_, hit⟩ => hit, fun hit => ⟨h, hit⟩⟩
+  · funext i q x w
+    exact propext ⟨fun ⟨_, hit⟩ => hit, fun hit => ⟨h, hit⟩⟩
+
+/-- Extend only the ordinary history to the endpoint used by denotesAt.
+For an isolated computation the table stops at its birth and the suffix
+is the ordinary continuation in MemberStart. The incoming edge may be
+on a different run. -/
+theorem chosenHistory {Q : Type} {last endpoint : Machine SourcePt} {src : StepSource}
+    {y : StrandId} {k : MemberKey} (I : Kernel.AccessComparison.Inputs c env)
+    (den : Machine SourcePt → Frame SourcePt → PlaceReading Q)
+    (hist : FollowedRuns c env row (fun _ => True) (Machine.start c) (fun _ => none) m now)
+    (mem : (y, k) ∈ m.members) (taken : k.taken = true)
+    (suffix : Reaches c env m endpoint) (reach : Reaches c env (Machine.start c) last)
+    (free : ¬ Race last.trace) (edge : stepAt c env last src = some endpoint) :
+    ∃ xs p j st f es cs r u,
+      RunTo c env xs p ∧ xs p = m ∧ Log c env row xs p now ∧
+      MemberLaunch c env xs p j st f es cs r y k ∧
+      Launched c env endpoint k.origin k.site u f ∧
+      denotesAt c env den endpoint k.origin k.site = den u f ∧
+      u.strand? st.id = some st ∧ (xs j).counts k.origin = u.counts k.origin ∧
+      Kernel.AccessComparison.Meet c env (xs j) u := by
+  obtain ⟨xs, p, run, done, log⟩ := number hist
+  subst m
+  obtain ⟨ns, q, ran, le, end_, keep⟩ := extend_run suffix run rfl
+  subst endpoint
+  have present := members_of_reaches (run.started (Nat.le_refl p)) suffix mem
+  obtain ⟨_, recorded⟩ := LaunchViews.members_recorded (reach.tail edge) (y, k) present
+  have h := LaunchViews.launched_exists reach free edge recorded
+  have prior : (y, k) ∈ (ns p).members := by rw [keep p (Nat.le_refl p)]; exact mem
+  obtain ⟨j, st, f, es, cs, r, L⟩ := member_launched (ran.before le) prior taken
+  obtain ⟨actor, frame, count, meet⟩ :=
+    matchLaunch I ran present (L.within (Nat.lt_of_lt_of_le L.begins.lt le)) h.choose_spec
+  refine ⟨ns, p, j, st, f, es, cs, r, h.choose.1, ran.before le, keep p (Nat.le_refl p),
+    ?_, L, ?_, ?_, actor, count, meet⟩
+  · obtain ⟨tables, base, done, edges⟩ := log
+    refine ⟨tables, base, done, fun i hi => ?_⟩
+    rw [keep i (Nat.le_of_lt hi), keep (i + 1) hi]
+    exact edges i hi
+  · rw [frame]
+    exact h.choose_spec
+  · rw [frame]
+    exact atChoice (k := k) den h
+
+#print axioms chosenHistory
+
 /-- One indexed occurrence on the path of the requested table. Only
 the input and output of this turn are identified with the fixed run. -/
 def Occurrence (c : Started SiteCode) (env : Env) (row : Machine SourcePt → StrandId → Option X)

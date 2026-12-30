@@ -152,7 +152,7 @@ theorem appendNumberedStep {u v : Machine P} {src : StepSource} (run : RunTo c e
   exact ⟨next, ran, end_, keep⟩
 
 /-- Extend a numbered execution while preserving every machine already numbered. -/
-private theorem extend_run (path : Reaches c env m m') (run : RunTo c env ms p) (last : ms p = m) :
+theorem extend_run (path : Reaches c env m m') (run : RunTo c env ms p) (last : ms p = m) :
     ∃ ns q, RunTo c env ns q ∧ p ≤ q ∧ ns q = m' ∧ ∀ i ≤ p, ns i = ms i := by
   induction path generalizing ms p with
   | refl => exact ⟨ms, p, run, Nat.le_refl _, last, fun _ _ => rfl⟩
