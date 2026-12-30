@@ -233,3 +233,33 @@ example {src : Source} {fr : RelFrame (siteRelSetting src)} {lay : Layouts}
   quotient_value left (power_operand t right)
 
 end QuotientSelection
+
+namespace QuotientSelection
+open Kernel Kernel.QuotientProof
+
+/-- The checked case uses the payload environment only on success. -/
+example {src : Source} {fr : RelFrame (siteRelSetting src)} {lay : Layouts}
+    {ctx : FactCtx} {vs : List Owned} {rt : Ty} {z : Owned} {a b : Term}
+    {occ : Occurrence} {v : String} {c : RangeClause} {route : Option (String × String)}
+    (run : Application .remChecked rowCheckedDiv ctx vs rt (okValue z))
+    (ha : Argument a) (hb : Argument b)
+    (left : OperandAt fr lay (okEnv (appEnv ctx.tys vs rt (okValue z)) z) a (tOpd 0))
+    (right : OperandAt fr lay (okEnv (appEnv ctx.tys vs rt (okValue z)) z) b (tOpd 1))
+    (mem : (Stated.range c, route) ∈ (rowCheckedDiv.stepFacts .remChecked ctx).flatMap
+      (resultClauses occ v [a, b] [] false)) (bound : c.binders ≠ []) :
+    route = some (v, "Ok") ∧ holdsRange _ fr c :=
+  checked_remainder_at run ha hb left right mem bound
+
+example {src : Source} {fr : RelFrame (siteRelSetting src)} {lay : Layouts}
+    {ctx : FactCtx} {vs : List Owned} {rt : Ty} {z : Owned} {a b : Term}
+    {occ : Occurrence} {v : String} {c : RangeClause} {route : Option (String × String)}
+    (run : Application .ishr rowIshr ctx vs rt z)
+    (ha : Argument a) (hb : Argument b)
+    (left : OperandAt fr lay (appEnv ctx.tys vs rt z) a (tOpd 0))
+    (right : OperandAt fr lay (appEnv ctx.tys vs rt z) b (tOpd 1))
+    (mem : (Stated.range c, route) ∈ (rowIshr.stepFacts .ishr ctx).flatMap
+      (resultClauses occ v [a, b] [] false)) (bound : c.binders ≠ []) :
+    route = none ∧ holdsRange _ fr c :=
+  shifted_at run ha hb left right mem bound
+
+end QuotientSelection
