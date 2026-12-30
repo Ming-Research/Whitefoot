@@ -84,7 +84,7 @@ Cache keys and an emitted module's record table identify records by module ident
 
 ### decision emitted-source-positions-are-templates
 Emitted modules bind ledger paths per invocation and embed wait locations using module names and logical files, or bundle basenames with input ordinals for duplicates.
-- replaced: Wait locations using invocation display paths were on main; the architect changed it for the owner, because stable filenames, module names and duplicate input ordinals keep source coordinates while allowing byte-identical builds in different directories.
+- replaced: Embedding invocation display paths in runtime wait locations was on main; the owner changed it, because stable names keep source coordinates and permit byte-identical builds in different directories.
 - rejected: an agent proposed putting the display path into the cache key; the owner rejected it, because every new spelling of the same graph would then rebuild the whole program.
 
 ### decision frontend-admission-keeps-parses
