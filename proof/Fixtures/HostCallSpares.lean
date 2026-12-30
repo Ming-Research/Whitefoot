@@ -2,6 +2,7 @@ import Whitefoot.RowActsStatements.HostReferences
 import Fixtures.MapMeasures
 import Fixtures.OwnershipHostCornersTesting
 import Whitefoot.DescribeProof.PassedHost
+import Whitefoot.DescribeStatements.SuppliedOperands
 
 /-!
 # A host call that passes references and moves a binding (#2136)
@@ -146,6 +147,24 @@ example {σ : RelSetting} (ty : σ.Ty) (a : Place) :
   have same : entries = ordinary := Option.some.inj (order 0 ordinary rfl rfl)
   have bad : some true = some false := congrArg (fun v => v.base.map RunBase.keyed) same
   cases bad
+
+-- Lookup must count the owned operand and keep the base even when
+-- the two range operands have identical (empty) element lists.
+open Kernel.DescribeProof.EntryArguments in
+example {σ : StateSetting} (ty : σ.Ty) (a : Place) (old : Owned)
+    {T K : Type} (b : Boundary T K) (t : T) (left right : CodePath) (different : left ≠ right) :
+    let actual := { b with params := [⟨"old", .owned, t⟩, ⟨"slice", .rangeRef, t⟩, ⟨"entries", .rangeRef, t⟩] }
+    let ps : List (RootEntry σ.toRelSetting) :=
+      [⟨"old", a.root, .owned old, ty⟩, ⟨"slice", a.root, .range a.run [], ty⟩,
+       ⟨"entries", a.root, .range a.keyedBase [], ty⟩]
+    let args := [CallArg.byValue true none [] "old", .ref [left], .ref [right]]
+    targetOf (σ := σ) ps "entries" = some (.elems a.keyedBase []) ∧
+      actual.argument args "entries" = some (.ref [right]) ∧
+      actual.argument args "entries" ≠ some (.ref [left]) := by
+  intro actual ps args
+  refine ⟨rfl, rfl, fun eq => ?_⟩
+  change some (CallArg.ref [right]) = some (.ref [left]) at eq
+  exact different (List.cons.inj (CallArg.ref.inj (Option.some.inj eq))).1.symm
 
 -- The same entry selected using another key set gives the same write.
 example {σ : RelSetting} (ty : σ.Ty) (table entry a b : Place) (different : a ≠ b) :
