@@ -72,7 +72,7 @@ structure Path (m n : Machine P) : Prop where
   numbered : ∀ act ∈ n.store.acts, act ∈ m.store.acts ∨ ¬ Allocated m act
   grow : ∀ act, Allocated m act → Allocated n act
   edits : ∀ r, (∀ act name, r = .binding act name → act ∈ m.store.acts ∧ act ∈ n.store.acts) →
-    Edits (WrittenAt (stepEvents m n)) r m.store n.store
+    Edits (FrameStep.WrittenAt (stepEvents m n)) r m.store n.store
 
 theorem Path.refl (m : Machine P) : Path m m :=
   ⟨List.prefix_refl _, fun _ ha => .inl ha, fun _ al => al, fun _ _ => .refl⟩

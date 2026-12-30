@@ -57,6 +57,13 @@ describe evidence, not a workflow step.
   decides when compatibility starts to count.
 - `research/README.md` holds the method for attributing a performance loss or
   proof cost and for agent writer trials.
+- If you change the parameters of a shared definition or theorem, after the
+  usual merge of `main` before review, search the entire revision of `main` you
+  just merged for every use of each affected name (including its old spelling
+  if renamed). Check each use in the merged result against the new parameters,
+  especially in files added to `main` since the branch was created, even if
+  they merged without conflicts. Fix all known omissions together before
+  requesting the usual checks. This adds no merge or round of checks.
 - The completion report also shows every specification change rule by rule,
   with its before and after behavior and the card that selected it or why it
   needed none.
