@@ -921,7 +921,7 @@ theorem Here.value_at (H : Here d pre e post s prior) {a : AState Ty} {u : Store
     rw [root] at hT
     have whole := hT
     unfold RowRun.typesAfter RowEdit.writtenTy at whole
-    obtain ⟨r, value, fit⟩ := d.contents x.path _ o T whole
+    obtain ⟨r, value, fit⟩ := (d.contents x.path).of_reachTy _ o T whole
     exact frozen_value (RowEditAccess.lawful d) hT value fit root placed (by rw [bef]; exact hv)
   | false =>
   have fresh := H.fresh_closed (by rw [bef]; exact M.refs) (M.restricts.back ready) fresh mem nf

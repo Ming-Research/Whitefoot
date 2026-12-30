@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.Anchors
 import Whitefoot.OwnProofs.FormedFit
 import Whitefoot.OwnProofs.RowFormed
 import Whitefoot.OwnProofs.RowShares
@@ -107,7 +108,63 @@ theorem exists_same {q : Place} (acts : u.acts = s.acts)
   unfold Store.placeExists Store.holds
   simp only [r, same]
 
+/-- Follow the particular head chosen by the lookup. Each nested step
+has a handle in the old store, so preservation only needs to cover frozen
+values named by handles. -/
+private theorem replay_lookup {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
+    {hs : List Place} {o : ObjId} {T : Ty}
+    (found : RowEdit.reachTy tc s rt hs (.frozen o) = some T) :
+    (∃ a, HandleIn s a o) ∧
+    ∃ q ∈ hs, ∃ k t, RowEdit.handleHead tc s rt q = some (k, t) ∧
+      ∀ u rt', Anchors.ValuesKept s u → RowEdit.handleHead tc u rt' q = some (k, t) →
+        RowEdit.FrozenOccurrence tc u rt' o T := by
+  refine RowEdit.reachTy_induction (fun x a => (∃ p, HandleIn s p x) ∧
+    ∃ q ∈ hs, ∃ k t, RowEdit.handleHead tc s rt q = some (k, t) ∧
+      ∀ u rt', Anchors.ValuesKept s u → RowEdit.handleHead tc u rt' q = some (k, t) →
+        RowEdit.FrozenOccurrence tc u rt' x a) ?_ ?_ found
+  · intro q mem x t a read address kind
+    exact ⟨⟨q, Anchors.handle_in read⟩, q, mem, x, a,
+      by simp [RowEdit.handleHead, read, address, kind], fun _ _ _ head => .head head⟩
+  · rintro x a ⟨held, q, mem, k, t, head, replay⟩ v root l y e b read path kind
+    have top : s.get? ⟨.frozen x, []⟩ = some (.owned v) := root
+    have child := ov_get_path top l
+    rw [read, Option.map_some] at child
+    exact ⟨⟨_, Anchors.handle_in child⟩, q, mem, k, t, head, fun u rt' kept current =>
+      .nested (replay u rt' kept current) (kept x v root held) read path kind⟩
+
 variable [DecidableEq Ty]
+
+/-- The storage root is common to a word and its parent, or a range and
+its slots. Replay the route under that same root even when no slot exists. -/
+theorem replay_position {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
+    {hs : List Place} {o : ObjId} {T : Ty} {z : Sel}
+    (fit : FrozenFits tc rt s) (placed : RowEdit.selectionPlaced tc s (RowEdit.reachTy tc s rt hs) T z = true)
+    (root : z.storage.root = .frozen o) :
+    ∃ q ∈ hs, ∃ k t, RowEdit.handleHead tc s rt q = some (k, t) ∧
+      ∀ u rt', Anchors.ValuesKept s u → RowEdit.handleHead tc u rt' q = some (k, t) →
+        EntriesTyped.SupportedPosition tc u rt' T z := by
+  have typed : ∃ a, RowEdit.reachTy tc s rt hs z.storage.root = some a := by
+    cases z with
+    | one p => exact (RowEdit.placed_of_selection placed).rooted
+    | elems base es =>
+      have test : RowEdit.selectionTyped tc s (RowEdit.reachTy tc s rt hs) T (.elems base es) = true := by
+        simpa only [RowEdit.selectionPlaced, Bool.or_false] using placed
+      obtain ⟨_, _, storage, _⟩ := RowEdit.range_types test
+      exact RowHeldFit.root_typed (RowEdit.storage_facts storage).1
+  rw [root] at typed
+  obtain ⟨a, found⟩ := typed
+  obtain ⟨held, q, mem, k, t, head, replay⟩ := replay_lookup found
+  obtain ⟨v, value, _⟩ := fit.of_reachTy hs o a found
+  refine ⟨q, mem, k, t, head, ?_⟩
+  intro u rt' kept current
+  have same := (kept o v value held).trans value.symm
+  refine EntriesTyped.SupportedPosition.of_addresses ?_ placed
+  intro p eq b address
+  have atRoot := eq.trans root
+  simp only [RowEdit.addressTy, atRoot, found, Option.bind_some] at address
+  refine ⟨a, .inr ⟨o, atRoot, replay u rt' kept current⟩, ?_⟩
+  rw [atRoot]
+  exact (RowOperands.route_congr same _ _ _ rfl).trans address
 
 /-- What a place a reference selects is: a part of the type `v`, or a word. -/
 def PlaceAt (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (v : Ty) (q : Place) : Prop :=
@@ -192,6 +249,37 @@ end Selections
 section Row
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
+
+/-- Use the recorded event and its own snapshot, including for a temporary
+binding overwritten before the end of the row. Membership in the typing
+inputs identifies a candidate head. Its lifetime is a separate obligation. -/
+theorem recorded_position (d : RowInput C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
+    {i : Nat} {name : String} {ts : List Place} {support : RefSupport} {o : ObjId}
+    {x : RowAccess d.toRowRun} {z : Sel}
+    (split : d.node.evs = pre ++ e :: post) (slot : e.boundRefs[i]? = some name)
+    (source : x.sourceAt pre e i name ts support)
+    (picked : recordSel ts support.base = some z) (root : z.storage.root = .frozen o) :
+    ∃ s p T, d.snapshot (d.captures pre).accesses = some s ∧
+      e.formedPlace d.context name = some p ∧ d.b.decl? name = some (T, .ref) ∧
+      ∃ q ∈ RowEdit.writtenHeads d.context (d.R.val d.m d.f) d.m.store s d.f.act
+        (d.captures pre).refs (d.captures pre).selectors p,
+      ∃ k t, RowEdit.handleHead d.R.tc s (d.R.rootTy d.st.frames s) q = some (k, t) ∧
+        ∀ u rt', Anchors.ValuesKept s u → RowEdit.handleHead d.R.tc u rt' q = some (k, t) →
+          EntriesTyped.SupportedPosition d.R.tc u rt' T z := by
+  obtain ⟨s, prior, cut⟩ := d.toRowRun.boundary_exists pre ⟨e :: post, split.symm⟩
+  obtain ⟨_, _, _, s', z', reads, snap, capture, pick, _⟩ := source
+  have atCut := (d.toRowRun.position_of_boundary pre s prior cut).2.2.2.1
+  have eq := Option.some.inj (snap.symm.trans atCut)
+  subst s'
+  have same := Option.some.inj (pick.symm.trans picked)
+  subst z'
+  obtain ⟨p, sel, _, place, captured, _, _, ⟨T, decl, typed⟩, _⟩ :=
+    d.toRowRun.formation_checked split cut name (List.mem_of_getElem? slot)
+  have eqSel : sel = z := congrArg (fun y : Store × Sel × List (Nat × Place) => y.2.1)
+    (Option.some.inj (captured.symm.trans capture))
+  subst sel
+  obtain ⟨_, path, _⟩ := cut.2.2
+  exact ⟨s, p, T, snap, place, decl, replay_position (d.contents path) (placed_of_source typed) root⟩
 
 theorem waiting_none (d : RowRun C P Ty) (noBegin : d.node.beginsAtomic = false) :
     d.ctl.waitingBinder d.node = [] := by
@@ -1383,7 +1471,7 @@ theorem frozen_present (d : RowInput C P Ty) {pre post : List (Ev Ty)} {e : Ev T
   obtain ⟨T, hT⟩ := typed.rooted
   rw [root] at hT
   obtain ⟨_, path, _⟩ := cut.2.2
-  obtain ⟨w, value, fit⟩ := d.contents path _ o T hT
+  obtain ⟨w, value, fit⟩ := (d.contents path).of_reachTy _ o T hT
   have good : ∀ z : Place, z.root = .frozen o → s.placeExists z = true → s.holds z = true →
       FormedFit.Good d.R.tc s (d.typesIn s (d.captures pre) p) [] z := fun z hz there held =>
     .within law hT value fit hz there held

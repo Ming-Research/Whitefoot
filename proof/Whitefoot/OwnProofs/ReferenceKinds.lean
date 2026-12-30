@@ -477,7 +477,7 @@ private theorem based_words {d : RowContext C P Ty} {pre : List (Ev Ty)} {s : St
     obtain ⟨T, hT⟩ := RowHeldFit.root_typed ta
     rw [root] at hT
     obtain ⟨_, path, _⟩ := cut.2.2
-    obtain ⟨w, value, fit⟩ := d.contents path _ o T hT
+    obtain ⟨w, value, fit⟩ := (d.contents path).of_reachTy _ o T hT
     have held := FormedFit.desc_holds desc
     obtain ⟨v, get⟩ : ∃ v, s.get? q = some (.owned v) := by
       obtain ⟨r, l⟩ := q

@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.RowFormedStep
 import Whitefoot.OwnProofs.RowEntriesTyped
 import Whitefoot.OwnProofs.RowTyped
 import Whitefoot.CallProof.KeptPaths
@@ -353,6 +354,34 @@ example : EntriesTyped.SupportedPosition twoArrays sharedChild rt "Bytes" (child
 example : EntriesTyped.SupportedPosition twoArrays sharedChild rt "Bytes"
     (childRange [(byte child).below (Layout.slotPath 0)]) :=
   .of_placed (hs := [Place.binding act "f"]) (by decide +kernel)
+
+private def capturedRange (es : List Place) : Store :=
+  sharedChild.setRoot (.binding act "r")
+    (some ((childRange es).capture [Place.binding act "f"]))
+
+-- The same outer address supplies the nested base after recording the
+-- range. An empty range still needs the route through both objects.
+private theorem capturedBinding (es : List Place)
+    (placed : RowEdit.selectionPlaced twoArrays sharedChild
+      (RowEdit.reachTy twoArrays sharedChild rt [Place.binding act "f"]) "Bytes" (childRange es) = true)
+    (shape : (childRange es).wellFormed = true) :
+    EntriesTyped.FrozenBinding twoArrays (capturedRange es) rt act "r" "Bytes" := by
+  obtain ⟨q, mem, k, t, head, replay⟩ := RowFormedStep.replay_position
+    (o := child) sharedFits placed rfl
+  obtain rfl := List.mem_singleton.mp mem
+  refine EntriesTyped.FrozenBinding.of_selection
+    (h := (childRange es).capture [Place.binding act "f"]) rfl rfl shape ?_
+  intro _
+  have current := RowEdit.handleHead_root (tc := twoArrays) (s := sharedChild) (u := capturedRange es)
+    (rt := rt) (rt' := rt) (q := Place.binding act "f") rfl rfl
+  exact replay _ _ (.of_roots rfl) (current.trans head)
+
+example : EntriesTyped.FrozenBinding twoArrays (capturedRange []) rt act "r" "Bytes" :=
+  capturedBinding [] (by decide +kernel) (by decide +kernel)
+
+example : EntriesTyped.FrozenBinding twoArrays
+    (capturedRange [(byte child).below (Layout.slotPath 0)]) rt act "r" "Bytes" :=
+  capturedBinding _ (by decide +kernel) (by decide +kernel)
 
 #guard !RowEdit.selectionPlaced twoArrays sharedChild
   (RowEdit.reachTy twoArrays sharedChild rt []) "Bytes" (childRange [])

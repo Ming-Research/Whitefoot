@@ -646,7 +646,7 @@ private theorem frozen_step {q r : Place} {a : StepR Ty} {y : Sel}
     have head : RowEdit.handleHead d.R.tc d.store (d.R.rootTy d.st.frames d.store) q = some (o, u) := by
       change d.R.tc.frozenType t = some u at ty
       simp [RowEdit.handleHead, get, addr, ty]
-    obtain ⟨v, value, _⟩ := d.contents [q] o u (by simp [RowEdit.reachTy, head, contentTy])
+    obtain ⟨v, value, _⟩ := d.contents o u (.head head)
     exact ⟨frozen_exists rfl, by simp [Store.holds, Store.get?, value]⟩
   have outside : q.root.isFrozen = false ∧ r.root = q.root := by
     rcases FormedFit.child parent shape step mem no cross with

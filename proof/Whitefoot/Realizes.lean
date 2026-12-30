@@ -3053,6 +3053,14 @@ def inheritedFrozen (st : Store) (act : ActId) (refs : List (String × Option Se
   | .refParam x, _ => (rootSel st act (.refParam x)).any Sel.inFrozen
   | _, _ => false
 
+/-- The ordered handle candidates of a written place, including the
+caller paths available to an inherited frozen selection. -/
+def writtenHeads (c : Ctx Ty) (val : Valuation) (entry now : Store) (act : ActId)
+    (refs : List (String × Option Sel)) (prior : String → Option (List Place)) (p : RPlace Ty) : List Place :=
+  let from_ := formationStore entry now act p.root
+  pathSelectors from_ act prior p ++ crossedHandle c.tc c.body val from_ now act refs p ++
+    if inheritedFrozen from_ act refs p then callerPaths now else []
+
 /-- The types of roots a written place is judged at (`reachTy`): the declared
 ones, and those of the frozen values reached from the key sets and handles of
 the reference it starts from, as the bindings made earlier in the row (`prior`)
@@ -3061,9 +3069,7 @@ already in frozen storage also consult the caller after the recorded paths.
 These paths never enter the machine selector list. -/
 def writtenTy (c : Ctx Ty) (val : Valuation) (entry now : Store) (rt : Root → Option Ty) (act : ActId)
     (refs : List (String × Option Sel)) (prior : String → Option (List Place)) (p : RPlace Ty) : Root → Option Ty :=
-  let from_ := formationStore entry now act p.root
-  reachTy c.tc now rt (pathSelectors from_ act prior p ++ crossedHandle c.tc c.body val from_ now act refs p ++
-    if inheritedFrozen from_ act refs p then callerPaths now else [])
+  reachTy c.tc now rt (writtenHeads c val entry now act refs prior p)
 
 /-- Only a storage has a slots component. Its elements may be vacant. -/
 def storageAt (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (q : Place) : Option Ty :=

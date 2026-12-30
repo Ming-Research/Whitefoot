@@ -418,7 +418,7 @@ theorem RowEdit.writtenTy_extend (c : Ctx Ty) (val : Valuation) (entry now : Sto
     intro st
     unfold crossedHandle
     simp only [RPlace.extend, beforeContent_append nc]
-  unfold RowEdit.writtenTy
+  unfold RowEdit.writtenTy RowEdit.writtenHeads
   have root : (p.extend ss).root = p.root := rfl
   simp only [root, pathSelectors_extend _ _ _ _ nd, crossed,
     RowEdit.inheritedFrozen_extend _ _ _ _ nd]

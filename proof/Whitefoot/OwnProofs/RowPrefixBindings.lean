@@ -1912,7 +1912,7 @@ theorem RowRun.types_agree (d : RowRun C P Ty) {pre : List (Ev Ty)} {s : Store} 
     · rw [d.written_lookup boundary hs]
     · rfl
     · rfl
-  unfold RowRun.typesAfter RowRun.typesIn RowEdit.writtenTy
+  unfold RowRun.typesAfter RowRun.typesIn RowEdit.writtenTy RowEdit.writtenHeads
   simp only [paths, crossed, inherited]
 
 /-- A location of a take's operand holds the window it takes from, where a
