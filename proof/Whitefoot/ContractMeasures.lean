@@ -40,6 +40,11 @@ def inputKey (st : State σ) (actual : String) : Option String :=
     | _ => none
   | _ => none
 
+/-- Every position must have a content witness from the original map.
+A frame can also name nodes whose only value is a default. -/
+def mappedIndices (m : ReadMap) (path : SPath) : Bool :=
+  path.subscripts.all fun i => (m.requests.getD []).any fun dep => dep.mapped m == some i
+
 /-- Only independent observations need checking. The original formal's
 own direct read and a range's captured length already have their source. -/
 def prepareOne (st : State σ) (m : ReadMap) (entry : String → Option String)
@@ -54,6 +59,7 @@ def prepareOne (st : State σ) (m : ReadMap) (entry : String → Option String)
   guard (!(u.scope.any fun b => u.term.names.contains b.var))
   let path ← pathFrom actual base
   guard (path.subscripts.all st.isVal)
+  guard (mappedIndices m path)
   let ty ← (st.tyOf actual).bind fun ty => pathTy σ ty (path.canonical st.canon)
   guard (defaultHeld σ ty).isNone
   let (s, checked) ← st.checkedBase (if moment then entry else st.rootVer) ref actual path label

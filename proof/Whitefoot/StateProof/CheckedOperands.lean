@@ -272,6 +272,7 @@ theorem prepareOne_spec {st s : State σ} {u : ReadUse} {b : Binding}
       Term.toValues m [] u.term = .measure b.base b.label ∧
       (u.scope.any fun d => u.term.names.contains d.var) = false ∧
       pathFrom actual b.base = some path ∧ path.subscripts.all st.isVal = true ∧
+      mappedIndices m path = true ∧
       ((st.tyOf actual).bind fun base => pathTy σ base (path.canonical st.canon)) = some ty ∧
       defaultHeld σ ty = none ∧
       st.checkedBase (if moment then entry else st.rootVer) ref actual path b.label =
@@ -294,13 +295,14 @@ theorem prepareOne_spec {st s : State σ} {u : ReadUse} {b : Binding}
     obtain ⟨_, free, made⟩ := Option.bind_eq_some_iff.1 made
     obtain ⟨path, found, made⟩ := Option.bind_eq_some_iff.1 made
     obtain ⟨_, indices, made⟩ := Option.bind_eq_some_iff.1 made
+    obtain ⟨_, positions, made⟩ := Option.bind_eq_some_iff.1 made
     obtain ⟨ty, typed, made⟩ := Option.bind_eq_some_iff.1 made
     obtain ⟨_, absent, made⟩ := Option.bind_eq_some_iff.1 made
     obtain ⟨⟨t, k⟩, checked, made⟩ := Option.bind_eq_some_iff.1 made
     cases Option.some.inj made
     exact ⟨moment, ref, actual, path, ty, time, Option.isNone_iff_eq_none.1 (of_guard_some len),
       ⟨input, key, mem⟩, name, mapped, term, (Bool.not_eq_true' _).mp (of_guard_some free),
-      found, of_guard_some indices, typed, Option.isNone_iff_eq_none.1 (of_guard_some absent), checked⟩
+      found, of_guard_some indices, of_guard_some positions, typed, Option.isNone_iff_eq_none.1 (of_guard_some absent), checked⟩
   · contradiction
 
 /-- Every binding in the output comes from one particular use and has
@@ -330,7 +332,7 @@ theorem prepare_spec (laws : StateLaws σ) (st : State σ) (m : ReadMap)
     | none => exact prior
     | some pair =>
       obtain ⟨s, b⟩ := pair
-      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, checked⟩ := prepareOne_spec made
+      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, checked⟩ := prepareOne_spec made
       obtain ⟨grow, facts, _⟩ := checkedBase_spec laws checked
       refine ⟨prior.1.trans grow, facts.trans prior.2.1, ?_⟩
       intro x hx

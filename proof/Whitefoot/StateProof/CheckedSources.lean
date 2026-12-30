@@ -405,6 +405,27 @@ open StateProof StateProof.Growing
 
 variable {σ : StateSetting} {st s t : State σ} {v : SValuation}
 
+/-- The frame of the larger state looks up the same binding and its
+content still comes from the original node. -/
+theorem mapped_grow {entry now : Store} {history : σ.History} {i : String}
+    (well : st.WellFormed = true) (later : t.WellFormed = true) (grow : Grow st t)
+    (mapped : MappedContent σ st v (frameOf σ st (evalAll σ v st) entry now history) i) :
+    MappedContent σ t v (frameOf σ t (evalAll σ v t) entry now history) i := by
+  obtain ⟨e, lookup, ty, content⟩ := mapped
+  obtain ⟨n, mem, rfl⟩ := node_of_content content
+  exact ⟨e, (lookup_sub v well later grow.mem entry now history n.name
+    (.inl (has_of_mem mem))).symm.trans lookup,
+    (grow.tyOf later (has_of_mem mem)).trans ty, (content_sub v well later grow.mem n mem).trans content⟩
+
+theorem mapped_positions {m : ReadMap} {path : SPath} {g : RelFrame σ.toRelSetting}
+    (checked : mappedIndices m path = true)
+    (mapped : ∀ dep ∈ m.requests.getD [], ∀ i, dep.mapped m = some i → MappedContent σ t v g i) :
+    ∀ i ∈ path.subscripts, MappedContent σ t v g i := by
+  intro i hi
+  unfold mappedIndices at checked
+  obtain ⟨dep, mem, same⟩ := List.any_eq_true.1 (List.all_eq_true.1 checked i hi)
+  exact mapped dep mem i (beq_iff_eq.1 same)
+
 /-- Invert a prepared occurrence using the common map guarantees.
 The whole input remains available even though the replacement is typed
 at the end of the suffix. -/
@@ -418,6 +439,7 @@ theorem prepared_actual (laws : StateLaws σ) {b : Binding} {m : ReadMap}
     ∃ moment ref actual path ty base e q ks W,
       u.selection = some moment ∧ m.name u.root = some ref ∧ u.mapped m = some actual ∧
       pathFrom actual b.base = some path ∧ st.isVal actual = true ∧ path.subscripts.all st.isVal = true ∧
+      mappedIndices m path = true ∧
       st.tyOf actual = some base ∧ pathTy σ base (path.canonical st.canon) = some ty ∧
       defaultHeld σ ty = none ∧
       st.checkedBase (if moment then entry else st.rootVer) ref actual path b.label = some (s, b.checked) ∧
@@ -425,7 +447,7 @@ theorem prepared_actual (laws : StateLaws σ) {b : Binding} {m : ReadMap}
       ownedAt (if moment then f.entry else f.now) q = some W ∧
       Holds1 t v actual W base ∧ σ.typed W base = true := by
   obtain ⟨moment, ref, actual, path, ty, time, length, ⟨input, key, slot⟩, name, target, _, _,
-    found, indices, pathType, absent, checked⟩ := prepareOne_spec made
+    found, indices, positions, pathType, absent, checked⟩ := prepareOne_spec made
   have grow := (checkedBase_spec laws checked).1.trans more
   have origin := inputKey_spec key
   obtain ⟨content, agrees⟩ := mapped _ target
@@ -439,7 +461,7 @@ theorem prepared_actual (laws : StateLaws σ) {b : Binding} {m : ReadMap}
   have declared := (grow.tyOf later (has_of_isVal named)).symm.trans (Holds1.tyOf later held)
   rw [declared, Option.bind_some] at pathType
   exact ⟨moment, ref, actual, path, ty, base, e, q, ks, W, time, name, target, found, named,
-    indices, declared, pathType, absent, checked, lookup, shape, refers, stored, held, fits⟩
+    indices, positions, declared, pathType, absent, checked, lookup, shape, refers, stored, held, fits⟩
 
 /-- Private operands extend the map without changing the evaluation
 of its names, or the active facts or joins of the supplied frame. -/
@@ -481,14 +503,14 @@ theorem prepared_plain (laws : StateLaws σ) {b : Binding} {m : ReadMap}
       ∃ whole target p src, Chosen st v entry (if moment then f.entry else f.now)
         (if moment then versions else st.rootVer) whole ref q ks base target p src ∧
         target.capture = .plain ∧ st.projectionOf target.root = none)
-    (positions : ∀ actual path, u.mapped m = some actual → pathFrom actual b.base = some path →
-      ∀ i ∈ path.subscripts, MappedContent σ t v (frameOf σ t (evalAll σ v t) entry now history) i) :
+    (dependencies : ∀ dep ∈ m.requests.getD [], ∀ i, dep.mapped m = some i →
+      MappedContent σ t v (frameOf σ t (evalAll σ v t) entry now history) i) :
     Realized t v (frameOf σ t (evalAll σ v t) entry now history) b := by
-  obtain ⟨moment, ref, actual, path, ty, base, e, q, ks, W, time, name, target, found, named,
-    indices, declared, pathType, absent, checked, lookup, shape, refers, stored, held, fits⟩ :=
+  obtain ⟨moment, ref, actual, path, ty, base, e, q, ks, W, time, name, _, found, named,
+    indices, positions, declared, pathType, absent, checked, lookup, shape, refers, stored, held, fits⟩ :=
     prepared_actual laws made well later more available mapped supply
   obtain ⟨_, _, _, _, selected, capture, plain⟩ := route moment ref e q ks base time name lookup shape refers
   exact Chosen.agrees laws selected capture plain well later more checked found named indices
-    (positions actual path target found) declared pathType absent held fits chooses stored
+    (mapped_positions positions dependencies) declared pathType absent held fits chooses stored
 
 end Kernel.ContractMeasures
