@@ -1,3 +1,4 @@
+import Whitefoot.CreationTypes
 import Whitefoot.OwnProofs.SuppliedCreation
 import Whitefoot.TypeProof.Storage
 import Whitefoot.OwnProofs.MemberMachines
@@ -106,6 +107,27 @@ example (f : Frame Pt) (rest : List (Frame Pt)) (p : Pt) :
   ⟨rfl, fun bad => bad⟩
 
 private theorem entryMapped : Mapped points (.enter 0) := ⟨0, 1, rfl, rfl, rfl⟩
+
+/-- The linked entry cannot supply the source node previously required
+by ActualCreationFacts. Its own two rows give the creation site. -/
+example : ¬ ∃ fn j, points.node (.enter 0) = some (fn, j) := by
+  rintro ⟨_, _, h⟩
+  cases h
+
+example {c : LinkedCode Nat} {f : Frame Pt} (pt : f.point = .enter 0)
+    (entry : SuppliedCreation.Entry c cells (.enter 0)) :
+    ActualCreationSite c points [] f .word (releaseWalk cells content)
+      (resultPlace f.act) (.resume 0) content := by
+  unfold ActualCreationSite
+  rw [pt]
+  exact ⟨entryMapped.lookup, .inr ⟨0, rfl, rfl, entry.flow⟩⟩
+
+example {c : LinkedCode Nat} {f : Frame Pt} (pt : f.point = .enter 0) :
+    ¬ ActualCreationSite c points [] f .word (releaseWalk cells content)
+      (resultPlace f.act) (.enter 0) content := by
+  rintro ⟨_, source | ⟨_, _, _, flow⟩⟩
+  · exact source (by rw [pt]; rfl)
+  · exact flow.distinct pt
 
 private theorem wrongIndex : ¬ Mapped points (.enter 1) := by
   rintro ⟨_, _, _, _, mark⟩
