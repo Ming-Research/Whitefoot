@@ -106,4 +106,19 @@ example {env : Env} {last : Machine Pt} {track : Machine Pt → CreationList Ty 
   creationsListHandles (actualCells_lawful (Inventory.of []) L3.segmentsLengths) agree formed
     ⟨_, _, initial, reading Ty.bool (.inl rfl), trivial, listed, held, checked, history⟩ rows
 
+-- The machine trail supplies the history for exactly this declaration.
+private def execution (env : Env) : Realized (Started Script) Pt Ty where
+  code := program
+  env := env
+  tc := actual
+  pr := fun _ _ _ => false
+  prog := [{}]
+  nodeOf := nodes
+  val := fun _ _ _ => 0
+
+example (env : Env) (last : Machine Pt) :
+    HandleTypes.Trail (execution env).run (Machine.start program) initial ∧
+      CreationTypesAt (Machine.start program : Machine Pt) initial :=
+  ⟨(CreationHistory.of_run (execution env) last).first, CreationTypesAt.start listed⟩
+
 end Probe.EntryTypingChoice

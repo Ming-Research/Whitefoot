@@ -147,8 +147,8 @@ theorem retained_kind :
     ¬ (retained false).Created (fun _ => some Ty.u64) ([], 0) (.frozen, byte) := by
   have entries : (retained false).creations (fun _ => some Ty.u64) =
       [(([], 0), .frozen, Ty.u64)] := rfl
-  simp only [← EntryStart.mem_creations, entries, List.mem_singleton, Prod.mk.injEq]
-  decide +kernel
+  simp only [← EntryStart.mem_creations, entries]
+  simp [byte, Ty.u64]
 
 /-- The general object evidence below cannot supply the extra stack
 hypothesis of the old entry consumer. -/
@@ -156,6 +156,40 @@ theorem retained_not_shared :
     ¬ ∀ (i : Nat) (x : StartObject), (retained false).objects[i]? = some x → x.kind = .shared := by
   intro all
   have kind := all 0 ⟨.frozen, 1, .int 64 false 7, releaseWalk actual Ty.u64⟩ rfl
+  cases kind
+
+-- The same start passes an actual reference and owns a frozen handle.
+-- Its object obligations hold even though the legacy stack bound fails.
+private def referenceTypes : NodeMap OwnFixture.Pt OwnFixture.T where
+  node := some
+  caller x := if x == "k" then some "Shared" else none
+  object i := if i == 0 then some "u64" else none
+
+theorem keepsFrozen_objects :
+    EntryObjects (P := OwnFixture.Pt)
+      (⟨readsAfterRelease, keepsFrozen, keepsFrozen_startFormed.formed⟩ : Started OwnFixture.Lowered)
+      OwnFixture.EntryStartTesting.frozenCells readsAfterRelease.prog referenceTypes := by
+  have check : startCheck OwnFixture.EntryStartTesting.frozenCells (bodyOf readsAfterRelease) keepsFrozen
+      (fun _ => "Shared") (fun _ => "u64") = true := by decide +kernel
+  refine HandleOrigin.entry_objects (callerTy := fun _ => "Shared") (objectTy := fun _ => "u64")
+    (checked_start check (one_walk rfl)).2.2 (EntryCreationTypes.canonical ?_) ?_ ?_
+  · intro i x get
+    cases i with
+    | zero => rfl
+    | succ => cases get
+  · intro x v mem
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp mem)
+    rfl
+  · intro b found
+    cases found
+    rfl
+
+theorem keepsFrozen_not_shared_at_reference :
+    ¬ ∀ (x : String) (h : Held), (x, h) ∈ keepsFrozen.args → h.targets.isSome = true →
+      ∀ (i : Nat) (obj : StartObject), keepsFrozen.objects[i]? = some obj → obj.kind = .shared := by
+  intro all
+  have kind := all "r" (.ref frozenValue) List.mem_cons_self rfl 0
+    ⟨.frozen, 2, OwnFixture.u 5, releaseWalk OwnFixture.cells "u64"⟩ rfl
   cases kind
 
 -- The entry copy has a generated name. It inherits the row use of r.
@@ -306,23 +340,19 @@ example : mixed.creations (fun i => if i == 1 then none else some (types i)) =
 
 example : ¬ mixed.Created (some ∘ types) ([], 2) (.shared, decision) := by
   rw [← EntryStart.mem_creations, mixed_creations]
-  simp only [List.mem_cons, List.not_mem_nil, Prod.mk.injEq, or_false]
-  decide +kernel
+  simp
 
 example : ¬ mixed.Created (some ∘ types) ([], 0) (.frozen, Ty.u8) := by
   rw [← EntryStart.mem_creations, mixed_creations]
-  simp only [List.mem_cons, List.not_mem_nil, Prod.mk.injEq, or_false]
-  decide +kernel
+  simp [Ty.u8, Ty.u64]
 
 example : ¬ mixed.Created (some ∘ types) ([], 3) (.word, decision) := by
   rw [← EntryStart.mem_creations, mixed_creations]
-  simp only [List.mem_cons, List.not_mem_nil, Prod.mk.injEq, or_false]
-  decide +kernel
+  simp
 
 example : ¬ mixed.Created (some ∘ types) ([1], 0) (.frozen, Ty.u64) := by
   rw [← EntryStart.mem_creations, mixed_creations]
-  simp only [List.mem_cons, List.not_mem_nil, Prod.mk.injEq, or_false]
-  decide +kernel
+  simp
 
 -- The caller still has a valid frozen handle to object zero, but the
 -- handle in object one now claims the same object is shared.
@@ -414,6 +444,23 @@ private def inspectRetained (hidden : Bool) : Bool := Id.run do
       some (.owned (if hidden then .handle ([], 0) else OwnFixture.u 7))
 
 #guard inspectRetained true && inspectRetained false
+
+-- Check the balance on the linked nullary execution. The initial creation
+-- contributes one handle, still held by the caller after the return.
+private def scalarBalance : Bool := Id.run do
+  let some l := nullary.linked | return false
+  let input := retained false
+  let ms := traceFrom (siteCodeOf ⟨l.src, l.prm⟩) nullary.env input
+  let some first := ms.head? | return false
+  let some last := ms.getLast? | return false
+  let o : ObjId := ([], 0)
+  return handlesGiven first.trace o == 1 && handlesEnded first.trace o == 0 &&
+    storeHandles first.store == [o] && last.ended == some (.owned (OwnFixture.u 0)) &&
+    handlesGiven last.trace o == 1 && handlesEnded last.trace o == 0 &&
+    (stateHandles last.store).isEmpty && input.callerHandles last.store == [o] &&
+    OwnFixture.endedOrKept last.trace last.store (last.objects.map Prod.fst) input
+
+#guard scalarBalance
 
 private def handleInput : EntryStart :=
   { args := [("h", .owned (.handle ([], 0)))]

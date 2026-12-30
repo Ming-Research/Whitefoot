@@ -142,6 +142,28 @@ structure EntryHandleTypes (tc : TypeCells T) (start : EntryStart) (initial : Cr
   objects : ∀ i x, start.objects[i]? = some x → ∀ o ∈ x.value.handles, ∃ u,
     (o, u) ∈ typedHandles tc (objectTy i) x.value ∧ (o, u) ∈ initial
 
+/-- Transport the checked occurrences to the ordered list used by the
+count. Equivalent membership does not give equality of the two lists. -/
+theorem EntryHandleTypes.canonical {tc : TypeCells T} {start : EntryStart} {nodes : NodeMap P T}
+    {ct : String → T} {ot : Nat → T} {H : CreationList T} {entry : Option (Body T)}
+    (held : EntryHandleTypes tc start H ct ot entry) (types : EntryCreationTypes start nodes ot H) :
+    EntryHandleTypes tc start (start.creations nodes.object) ct ot entry := by
+  have move : ∀ o u, (o, u) ∈ H → (o, u) ∈ start.creations nodes.object := by
+    rintro o ⟨k, t⟩ mem
+    exact ((EntryCreationTypes.canonical types.read).listed o k t).mpr ((types.listed o k t).mp mem)
+  constructor
+  · intro x v arg
+    obtain ⟨b, t, body, param, all⟩ := held.args x v arg
+    refine ⟨b, t, body, param, fun o h => ?_⟩
+    obtain ⟨u, typed, mem⟩ := all o h
+    exact ⟨u, typed, move o u mem⟩
+  · intro x v arg o h
+    obtain ⟨u, typed, mem⟩ := held.caller x v arg o h
+    exact ⟨u, typed, move o u mem⟩
+  · intro i x get o h
+    obtain ⟨u, typed, mem⟩ := held.objects i x get o h
+    exact ⟨u, typed, move o u mem⟩
+
 namespace HandleOrigin
 
 variable {tc : TypeCells T} {table : TypeTable} {number : T → Nat} {valid : T → Prop} {decision : T}
