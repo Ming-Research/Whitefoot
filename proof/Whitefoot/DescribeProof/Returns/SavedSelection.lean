@@ -169,15 +169,10 @@ theorem declared_result {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads 
   obtain ⟨y, member, rfl⟩ := List.mem_map.mp written
   obtain ⟨own, write⟩ := List.mem_filter.mp member
   have hy : y ∈ nodeContributes prog view n := List.mem_append_left _ own
-  obtain ⟨shown, listed, same, shorter⟩ := ViewsProof.exhibited_cut (self := self) bound hy root
-  obtain ⟨e, mem, cat, len, path⟩ := ViewsProof.entry_states eff listed
-  obtain ⟨anchored, cut⟩ := shorter e.steps.length len
-  have roots : SRoot.refParam e.root = .refParam param :=
-    (congrArg CodePath.root (path.symm.trans cut)).trans root
-  refine ⟨e, mem, cat (same.trans write), ?_, ?_⟩
-  · injection roots
-  · rw [← path, cut]
-    exact cuts _ anchored
+  obtain ⟨e, mem, cat, param, anchored, cut⟩ := declared_contribution eff bound hy write root
+  refine ⟨e, mem, cat, param, ?_⟩
+  rw [cut]
+  exact cuts _ anchored
 
 /-- The saved result lies under an entry of this parameter at the
 calling turn. The standing of the entry in the returned store is separate. -/

@@ -138,6 +138,21 @@ theorem declared_at {P : Type} {r : Realization T P} {fn : Fn T K} {name : Strin
   obtain ⟨ts, rfl, _⟩ := paths.own name fn view n _ _ e.root l found body reached cover rfl res
   exact ⟨ts, res⟩
 
+/-- EFF-2 retains the contributing parameter even when the static
+prefix is empty. Result placement also uses the precise cut. -/
+theorem declared_contribution {y : PathAccess} {param : String}
+    (eff : eff2Check prog self view = none) (bound : n < view.nodes.length)
+    (hy : y ∈ nodeContributes prog view n) (write : y.write = true) (root : y.path.root = .refParam param) :
+    ∃ e ∈ self.row, e.cat = .writes ∧ e.root = param ∧
+      e.steps.length ≤ (anchorSteps y.path.steps).length ∧
+      (⟨.refParam e.root, e.steps⟩ : CodePath) = y.path.upTo e.steps.length := by
+  obtain ⟨shown, listed, same, shorter⟩ := ViewsProof.exhibited_cut (self := self) bound hy root
+  obtain ⟨e, mem, cat, len, path⟩ := ViewsProof.entry_states eff listed
+  obtain ⟨anchored, cut⟩ := shorter e.steps.length len
+  have roots : SRoot.refParam e.root = .refParam param :=
+    (congrArg CodePath.root (path.symm.trans cut)).trans root
+  exact ⟨e, mem, cat (same.trans write), by injection roots, anchored, path.symm.trans cut⟩
+
 /-- Nonemptiness needs no physical selection. The universal counting
 clause can be instantiated with constant readings for this purpose.
 No position or coverage fact about the actual execution follows here. -/
@@ -146,7 +161,7 @@ theorem contribution_authority {y : PathAccess}
     (regions : RegionReads.ParameterListed σ tc self o d ty base)
     (member : y ∈ nodeContributes prog view n) (write : y.write = true)
     (root : y.path.root = .refParam d.parameter) (atNode : DeclaredAt self o) : d.writes ≠ [] := by
-  obtain ⟨e, mem, cat, param⟩ := declared_contribution eff bound member write root
+  obtain ⟨e, mem, cat, param, _⟩ := declared_contribution eff bound member write root
   obtain ⟨ts, res⟩ := atNode e mem
   have entry : (true, (⟨.refParam e.root, e.steps⟩ : CodePath)) ∈ comparedCovers self := by
     refine List.mem_append_left _ (List.mem_map.mpr ⟨e, mem, ?_⟩)
