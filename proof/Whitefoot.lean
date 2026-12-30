@@ -2345,6 +2345,7 @@ import Whitefoot.DescribeProof.ReturnEntry
 import Whitefoot.DescribeProof.SuppliedClose
 import Whitefoot.DescribeProof.SuppliedEntry
 import Whitefoot.DescribeProof.OrdinaryFrames
+import Whitefoot.DescribeProof.OrdinarySupply
 import Whitefoot.DescribeProof.LibraryHistory
 import Whitefoot.DescribeProof.SuppliedReferences
 import Whitefoot.DescribeProof.SuppliedReturns
