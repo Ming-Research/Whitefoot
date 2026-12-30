@@ -172,14 +172,33 @@ theorem HandBackSource.of_retained {prog : Prog T K} {c : C} {r : Realization T 
   exact handBack_separate refs lt first et
     (retained n s x a j z st g A begins ordinary made layer below passed)
 
-/-- What `rowCoveredFromStart` takes of one execution and its program. -/
-structure RowPremises (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P) (p : Nat) :
+/-- Only when the receiving reference no longer survives the step
+do we need separate evidence about the layer's first store. -/
+def ReturnSeparation (c : C) (r : Realization T P) (env : Env)
+    (ms : Nat → Machine P) (p t : Nat) : Prop :=
+  ∀ n s x a j z st g A e, BeginsAt c env (ms j) z st g (ms (j + 1)) A →
+    ¬ SuppliedRun r ms p A → MadeAt ms t n s x a → ReturnLayer c r env ms j st g t n s x a →
+    BegunFrom c env ms p A x → PassedTo c env r ms p A t a.place →
+    FirstRuns c env ms j A e → e ≤ t → (ms (t + 1)).store.holdsReference a.place.root ≠ true →
+    ¬ RefersTo (ms e).store A a.place.root
+
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
+theorem HandBackSource.of_separation {prog : Prog T K} {c : C} {r : Realization T P}
+    {env : Env} {ms : Nat → Machine P} {p t : Nat}
+    (sources : HandBackSources c r env ms t) (refs : ReferencesKept c env prog r ms p)
+    (lt : t < p) (separation : ReturnSeparation c r env ms p t) :
+    HandBackSource c r env ms p t := by
+  refine ⟨sources, ?_⟩
+  intro n s x a j z st g A e begins ordinary made layer below passed first et
+  by_cases held : (ms (t + 1)).store.holdsReference a.place.root = true
+  · exact handBack_separate refs lt first et held
+  · exact separation n s x a j z st g A e begins ordinary made layer below passed first et held
+
+/-- Evidence local to this prefix, before adding the static program
+checks, execution and the sources of member transfers. -/
+structure RowInputsAt (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P) (p : Nat) :
     Prop where
-  run : RunTo c env ms p
-  laid : Laid prog c r
   destinations : ∀ q, q < p → DestinationsRealizedAt c env prog r (ms q)
-  paths : PathsResolveByStep prog r
-  unnamed : ∀ f ∈ prog, f.boundary.NamesNoSummary
   refs : ReferencesKept c env prog r ms p
   passed : PassedPathsStandAt c env prog r (ms p)
   positions : ∀ q, q ≤ p → CoverPositionsKeptAt c env prog r (ms q)
@@ -187,13 +206,21 @@ structure RowPremises (prog : Prog T K) (c : C) (r : Realization T P) (env : Env
   stored : ∀ q, q < p → CoverTargetsStoredAt c env prog r (ms q)
   arguments : ∀ q, q < p → WrittenArgumentsStoredAt c env prog r (ms q) (ms (q + 1))
   rows : ∀ q, q < p → RowReachedByNodeAt c env prog r (ms q)
-  handBack : ∀ t, t < p → HandBackSource c r env ms p t
   guards : ∀ q, q < p → GuardReadsReachedAt c env prog r ms q
   joins : ∀ q, q < p → JoinCoveredByRowAt c env prog r ms p q
   supplied : SuppliedKeepsRow c env prog r ms p
   controls : ∀ q, q < p → ControlsNameOwnAt c env prog r (ms q)
   parts : PartsEndPaths prog r
   crossing : CrossingSlotsTouched c env prog r ms p
+
+/-- What `rowCoveredFromStart` takes of one execution and its program. -/
+structure RowPremises (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P) (p : Nat) :
+    Prop extends RowInputsAt prog c r env ms p where
+  run : RunTo c env ms p
+  laid : Laid prog c r
+  paths : PathsResolveByStep prog r
+  unnamed : ∀ f ∈ prog, f.boundary.NamesNoSummary
+  handBack : ∀ t, t < p → HandBackSource c r env ms p t
 
 /-- For this access alone, a covering write since first execution belongs
 to the same call tree. -/

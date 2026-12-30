@@ -138,7 +138,9 @@ abbrev rawStore (m : Event) := m.store
 structure Members : Prop where
   cells : CallProof.CellsAtLaunch i.code i.env (i.view d)
   row : letI := R.bodyTypes i.src;
-        i.AtCut d (CallProof.RowPremises (R.functions i.src) i.code (i.calls d) i.env)
+        i.AtCut d (CallProof.RowInputsAt (R.functions i.src) i.code (i.calls d) i.env)
+  owners : i.AtCut d fun ms p => ∀ t, t < p → CallProof.ReturnOwners i.code (i.calls d) i.env ms t
+  separate : i.AtCut d fun ms p => ∀ t, t < p → CallProof.ReturnSeparation i.code (i.calls d) i.env ms p t
   states : i.AtCut d fun ms p => ∀ q, q ≤ p → PassedStatesHeldAt i.code i.env (i.calls d) ms q
   other : letI := R.bodyTypes i.src;
           i.AtCut d (CallProof.LayerStep false (R.functions i.src) i.code i.env (i.calls d) (i.view d))
@@ -331,7 +333,13 @@ theorem chapters (covered : StepStaysCovered) (s : i.Static d) (h : i.Local d i.
       spared := s.grounds.words
       launchCells := b.cells
       members := fun ms p run endpoint before last cut =>
-        ⟨b.row ms p run endpoint before last cut, b.states ms p run endpoint before last cut,
+        let inputs := b.row ms p run endpoint before last cut
+        let owners := b.owners ms p run endpoint before last cut
+        let separate := b.separate ms p run endpoint before last cut
+        ⟨⟨inputs, run, ⟨i.accepts.calls, s.nodes, s.structural, s.members, i.base.supplied⟩,
+            s.paths, s.written, fun t lt => CallProof.HandBackSource.of_separation
+              (CallProof.HandBackSources.of_members (owners t lt)) inputs.refs lt (separate t lt)⟩,
+          b.states ms p run endpoint before last cut,
           b.other ms p run endpoint before last cut, b.calls ms p run endpoint before last cut,
           b.copies true ms p run endpoint before last cut, b.copies false ms p run endpoint before last cut,
           b.reserved ms p run endpoint before last cut, b.joint ms p run endpoint before last cut⟩

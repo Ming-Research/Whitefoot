@@ -483,9 +483,9 @@ theorem coveredUntilLeft : ∀ (j : Nat) (s₀ : StrandId) (st₀ : Strand P) (g
     ¬ SuppliedRun r ms p A → t < p → MadeAt ms t n s x a → BegunFrom c env ms p A x →
     PassedTo c env r ms p A t a.place → ¬ OwnRelease (ms t) s a →
     Claim prog c r env ms t n j A a.writes a.place ∨ ReturnLayer c r env ms j st₀ g t n s x a := by
-  have R : RowPremises prog c r env ms p := ⟨run, ⟨accepted, realized.1, structural, members, confined⟩,
-    (fun q _ => realized.2.1 (ms q)), paths, unnamed,
-    refs, passed, positions, written, stored, arguments, rows, handBack, guards, joins, supplied, controls, parts, crossing⟩
+  have R : RowPremises prog c r env ms p := ⟨⟨(fun q _ => realized.2.1 (ms q)),
+    refs, passed, positions, written, stored, arguments, rows, guards, joins, supplied, controls, parts, crossing⟩,
+    run, ⟨accepted, realized.1, structural, members, confined⟩, paths, unnamed, handBack⟩
   intro j s₀ st₀ g A t n s x a begins ltj no lt made from_ told named
   exact R.done outside t lt n s x a made named j s₀ st₀ g A begins ltj no from_ told
 
@@ -504,9 +504,9 @@ theorem rowCoveredFromStart : RowCoveredFromStart c env prog r ms p := by
 /-- Apart from a handback at a launch, each such access in no destination lies under a path of the node that the
 activation, or one that runs its function for it, executes [EFF-2]. -/
 theorem nodesCoverAccesses : NodesCoverAccesses c env prog r ms p := by
-  have R : RowPremises prog c r env ms p := ⟨run, ⟨accepted, realized.1, structural, members, confined⟩,
-    (fun q _ => realized.2.1 (ms q)), paths, unnamed,
-    refs, passed, positions, written, stored, arguments, rows, handBack, guards, joins, supplied, controls, parts, crossing⟩
+  have R : RowPremises prog c r env ms p := ⟨⟨(fun q _ => realized.2.1 (ms q)),
+    refs, passed, positions, written, stored, arguments, rows, guards, joins, supplied, controls, parts, crossing⟩,
+    run, ⟨accepted, realized.1, structural, members, confined⟩, paths, unnamed, handBack⟩
   intro j s₀ st₀ g A t n s x a begins ltj no lt made from_ told named other
   by_cases transfer : PassedHandBack c r env ms t n s x a
   · exact .inl (transfer.atLayer run lt from_ told begins ltj)

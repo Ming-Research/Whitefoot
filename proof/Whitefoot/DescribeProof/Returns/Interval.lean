@@ -3,6 +3,7 @@ import Whitefoot.DescribeProof.Forms.Hidden
 import Whitefoot.DescribeProof.Returns.CallerRoots
 import Whitefoot.DescribeProof.Returns.End
 import Whitefoot.DescribeProof.SiteReturns
+import Whitefoot.SafetyProof.Contexts
 
 /-!
 # Writes of a source call up to the row that returns
@@ -63,6 +64,20 @@ theorem row_facts (h : DescribePremises w permits src env start received)
     stored := F.stored
     arguments := F.arguments
     rows := F.rows
+    handBack := by
+      intro t lt
+      cases p with
+      | zero => exact (Nat.not_lt_zero t lt).elim
+      | succ q =>
+        obtain ⟨srcStep, step⟩ := run.2 q (Nat.lt_succ_self q)
+        have reach := run.started (Nat.le_succ q)
+        have prior := free _ reach
+        obtain ⟨_, _, typed, _⟩ := h.base.entry.2.typed
+        have D := h.contexts.redirectInputs typed.callerPlain h.accepts h.rows.texts
+          (permittedLaunches_started (received := received) h.base.choice)
+        have endpoint := D.endpoint _ _ srcStep reach prior step
+        have cut := CallProof.traceCut reach prior step
+        exact (h.contexts.members ms (q + 1) run endpoint _ _ cut).row.handBack t lt
     guards := F.guards
     joins := F.joins
     supplied := F.supplied

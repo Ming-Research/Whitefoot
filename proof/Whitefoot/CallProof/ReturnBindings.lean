@@ -179,17 +179,22 @@ end Kernel.DescribeProof.Loop
 
 namespace Kernel.CallProof
 
+/-- Only the identity and outer paths come from the member history. -/
+def ReturnOwners {T : Type} (c : Started SiteCode) (r : Realization T SourcePt)
+    (env : Env) (ms : Nat → Machine SourcePt) (t : Nat) : Prop :=
+  ∀ s st fr name owner names store events n a now,
+      HandBackAt c r env ms t n s st fr name owner names store events a now →
+      ∃ w : MemberAt, fr.point.caller = some (.member w) ∧ c.code.hasMember w = true ∧
+        fr.point.phase = memberReturnPhase ∧
+        ∀ key ∈ w.bound, (Place.binding fr.act key).outsideCopies = true →
+          ∀ d, w.outer.lookup key = some d → HandBackPath c env ms t d fr.act
+
 /-- The source reading supplies the actual member and the launch path
 of each receiving binding. The execution determines which access of
 which name occurred, including reads that led to a skipped write. -/
 theorem HandBackSources.of_members {T : Type} {c : Started SiteCode}
     {r : Realization T SourcePt} {env : Env} {ms : Nat → Machine SourcePt} {t : Nat}
-    (members : ∀ s st fr name owner names store events n a now,
-      HandBackAt c r env ms t n s st fr name owner names store events a now →
-      ∃ w : MemberAt, fr.point.caller = some (.member w) ∧ c.code.hasMember w = true ∧
-        fr.point.phase = memberReturnPhase ∧
-        ∀ key ∈ w.bound, (Place.binding fr.act key).outsideCopies = true →
-          ∀ d, w.outer.lookup key = some d → HandBackPath c env ms t d fr.act) :
+    (members : ReturnOwners c r env ms t) :
     HandBackSources c r env ms t := by
   intro s st fr name owner names store events n a now cut
   obtain ⟨w, role, placed, phase, paths⟩ :=
