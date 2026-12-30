@@ -157,7 +157,7 @@ theorem return_landings {R : SeqRun C P Ty} {m : Machine P} {s : StrandId}
         .next m1 e)
     (after : Reaches R.code R.env (Machine.start R.code) (commit m1 e))
     (found : (commit m1 e).strand? s = some dest) (remaining : dest.frames = g :: rest)
-    (shape : ∀ fn b, R.prog[fn]? = some b → CaptureFresh.sourceShape b = true)
+    (shape : ∀ (fn : Nat) (b : Body Ty), R.prog[fn]? = some b → CaptureFresh.sourceShape b = true)
     (fresh : ∀ h ∈ dest.frames, ∀ fn j b, R.nodeOf h.point = some (fn, j) →
       R.prog[fn]? = some b → ∀ i z, (i, z) ∈ future h.act → CaptureFresh.freshAt b j i = true)
     (same : ∀ act i z w, (i, z) ∈ future act → (i, w) ∈ future act → z = w)
