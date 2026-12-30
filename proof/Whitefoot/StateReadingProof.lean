@@ -18,7 +18,8 @@ types, declarations, contracts and operation table from its derivation tree.
 the condition a proof about a program's states takes of its reading. The types
 are `StateTypesProof.lean`'s, the places `StatePlacesProof.lean`'s and the rows
 `StateRowsProof.lean`'s. Neither program writes an invariant or a named
-constant, so those conjuncts say that the readings give none.
+constant and neither has a range parameter, so those conjuncts say that the
+readings give none.
 -/
 
 namespace Kernel
@@ -130,13 +131,14 @@ def nullaryRead (prm : RowParams) (src : Source) (e : Tree) : Bool :=
     | _ => true
   | _ => true
 
-/-- What the kernel decides of a source that writes no invariant and no
-separation certificate, and its reading. -/
+/-- What the kernel decides of a source that writes no invariant, no
+separation certificate and no range parameter, and its reading. -/
 structure ReadingFacts (src : Source) (prm : RowParams) (sp : SourceStateParams σ) : Prop where
   names : (src.fns.map (·.name)).Nodup
   roots : ∀ f ∈ src.fns, (bindingRoots f).Nodup
   entries : (src.fns.all (entryRead sp)) = true
   calls : (src.fns.all (declaredRead sp)) = true
+  noRanges : (src.fns.all fun f => (sp.entry f).all fun sig => sig.ranges.isEmpty) = true
   literals : (src.decls.all fun d => d.tokens.all (literalRead sp)) = true
   rowKeys : (src.fns.all fun f => (typedExprs f).all fun p => rowKeyRead prm src p.2) = true
   borrows : (src.fns.all fun f => (typedExprs f).all fun p => borrowsPlain prm src p.2) = true
@@ -161,8 +163,8 @@ private theorem noInstances {src : Source} {prm : RowParams}
   cases found
 
 /-- What the kernel decides, and what holds of a reading at every state,
-value and type, make a reading that is true of a source without invariants and
-separation certificates. -/
+value and type, make a reading that is true of a source without invariants,
+separation certificates and range parameters. -/
 theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateParams σ}
     {bound : List (String × Owned)} (facts : ReadingFacts (readSource tree) prm sp)
     (instances : InstanceArgumentsWritten (readSource tree) prm)
@@ -265,6 +267,12 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
       rw [hd, he] at h
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
       exact ⟨sig, rfl, h.1.1, called f hf d sig hd he h.1.1, h.1.2, h.2⟩
+  listed := by
+    intro f hf sig entered _ x t ty _ ranged
+    have none := List.all_eq_true.mp facts.noRanges f hf
+    rw [entered, Option.all_some, List.isEmpty_iff] at none
+    rw [none] at ranged
+    cases ranged
   routeNames := by
     intro _ _ _ _ _ _ _ b _
     rw [constants b.bound]
@@ -632,6 +640,7 @@ theorem firstCaseReadingFacts :
   roots := by decide +kernel
   entries := by decide +kernel
   calls := by decide +kernel
+  noRanges := by decide +kernel
   literals := by decide +kernel
   rowKeys := by decide +kernel
   borrows := by decide +kernel
@@ -750,6 +759,7 @@ theorem secondCaseReadingFacts :
   roots := by decide +kernel
   entries := by decide +kernel
   calls := by decide +kernel
+  noRanges := by decide +kernel
   literals := by decide +kernel
   rowKeys := by decide +kernel
   borrows := by decide +kernel

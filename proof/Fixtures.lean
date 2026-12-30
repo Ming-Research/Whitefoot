@@ -586,6 +586,11 @@ import Fixtures.EndedTemporaries
 import Fixtures.TemporaryWays
 import Fixtures.WrittenValues
 import Fixtures.FoundReads
+import Fixtures.OffsetReads
+import Fixtures.ParentRuns
+import Fixtures.HeldSubscripts
+import Fixtures.PlacePremises
+import Fixtures.PayloadPlaces
 import Fixtures.EndedTemporariesTesting
 import Fixtures.HeldSubscriptsTesting
 import Fixtures.KeptWays

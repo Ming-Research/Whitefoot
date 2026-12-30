@@ -263,7 +263,8 @@ def LaunchEnd (t : Store) (events : List RowEvent) (c : Control SourcePt) : Prop
 
 theorem does_start (row : Evaluates R src env entryStart m prior s f st0 strand fn stmt rd fuel written)
     (argued : Argued rd fuel nm as ps)
-    (inside : ∀ z ∈ as, (∃ ak, z.2 = .node "atom" ak) ∧ (f.point.pos, written (atomExpr z.2)) ∈ typedExprs fn)
+    (inside : ∀ z ∈ as, (∃ ak, z.2 = .node "atom" ak) ∧ (f.point.pos, written (atomExpr z.2)) ∈ typedExprs fn ∧
+      RowOrigin R src f fn rd f.point.pos written (atomExpr z.2))
     (unborrowed : ∀ z ∈ as, borrowedOutright (atomExpr z.2) = none)
     {a : ArrivalAt (R.setting src)} (along : Along R src m prior s f st0 inputs [] a held)
     (edge : OnEdge R src f st0 (argumentActs ps)) {k : List Held → Row SourcePt}

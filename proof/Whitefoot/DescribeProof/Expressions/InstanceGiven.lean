@@ -260,6 +260,7 @@ theorem instance_read (borrows : HostArgumentBorrowsPresent) (H : Known w permit
     (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
     (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
     {e : Tree} (inside : (f.point.pos, written e) ∈ typedExprs fn)
+    (origin : RowOrigin R src f fn rd f.point.pos written e)
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = some dc)
     {t : CallTarget} {ts : List Tree}
     (inst : instanceOf? (R.params src) (R.source src) fn.name none e = some (t, ts))
@@ -277,7 +278,8 @@ theorem instance_read (borrows : HostArgumentBorrowsPresent) (H : Known w permit
   obtain ⟨ck, _, kids, _⟩ := instance_shape inst
   obtain ⟨offset, target⟩ := instance_target inst
   have typed := call_typed H.base.reads mem reading kids inside
-  rw [← instance_values kids inst, ← values] at typed
+  have origins := call_origins origin kids
+  rw [← instance_values kids inst, ← values] at typed origins
   have full : Code.rowAt (R.code src) f.point f.act =
       withArgs (R.params src) (R.source src) f.readAct rd.names fuel' dc.args (finishTarget t dest resume) := by
     rw [row, target_walk count, argsEq]
@@ -292,7 +294,7 @@ theorem instance_read (borrows : HostArgumentBorrowsPresent) (H : Known w permit
     (fun xs t' records ended => by
       obtain ⟨eq, _, given⟩ := (rest xs t' records).ok ended
       exact ⟨eq.symm, target_rest given⟩) True
-  have ends := (arguments_read H ready found fn_ reading state stands listed typed read full rest present).ok ran
+  have ends := (arguments_read H ready found fn_ reading state stands listed typed origins read full rest present).ok ran
   exact instance_arguments H state listed target
     (CallEdges.given_of (CallEdges.rowReads_measure reading) (CallEdges.declared_of declared) read) callee ends order
 
@@ -321,7 +323,7 @@ theorem instance_given (borrows : HostArgumentBorrowsPresent) (H : Known w permi
   rcases CallShape.stmtRow_calls_target (mk := fun q _ => q) (info := posInfo) (pos := f.point.pos)
     (caller := none) (act := f.readAct) (f := fn) at_.one call inst plain with ⟨dest, resume, eq⟩ | ⟨why, stop, _⟩
   · refine instance_read borrows H described ready found at_.mem at_.found at_.listed state stands listed
-      (at_.inside e ck call kids) declared inst count read source ⟨pi0, pos0, ?_⟩
+      (at_.inside e ck call kids) ((at_.origin e ck call kids).origin at_.listed) declared inst count read source ⟨pi0, pos0, ?_⟩
       (row.trans (eq.trans (by rw [sc]))) ran
     rw [stage0]
     refine ⟨at_.phase.imp_right .inl, .call call ?_⟩
@@ -372,7 +374,8 @@ theorem instance_updated (borrows : HostArgumentBorrowsPresent) (H : Known w per
   obtain ⟨offset, target⟩ := instance_target inst
   have trees := instance_values kids inst
   have typed := call_typed H.base.reads at_.mem at_.listed kids (at_.inside e ck call kids)
-  rw [← trees] at typed
+  have origins := call_origins ((at_.origin e ck call kids).origin (f := f) at_.listed) kids
+  rw [← trees] at typed origins
   obtain ⟨_, _, _, placed, _⟩ := update_read read
   obtain ⟨isPlace, node⟩ := first_typed H.base.reads at_ kind test expr kids (fun label b more head => by
     rw [head, List.map_cons] at trees
@@ -390,7 +393,9 @@ theorem instance_updated (borrows : HostArgumentBorrowsPresent) (H : Known w per
     obtain ⟨eq, _, passed⟩ := (finish_target (R := R) (src := src) u.target q resume args t acc).ok ended
     exact ⟨eq.symm, passed⟩
   have ends := update_evaluated (Q := TargetPassed u.target) H ready found at_ state stands listed args read names
-    isPlace node (fun n hn => typed n (List.mem_cons_of_mem _ (by rw [← values]; exact hn))) row ran
+    isPlace node ((origins a List.mem_cons_self).kid (updated_kid updated))
+    (fun n hn => typed n (List.mem_cons_of_mem _ (by rw [← values]; exact hn)))
+    (fun n hn => origins n (List.mem_cons_of_mem _ (by rw [← values]; exact hn))) row ran
     (fun q y args t acc v ended => done ended)
     (fun q y args t acc v ended off took => finish_agrees ended off took)
     (fun q y initial t acc path off v replay same => by

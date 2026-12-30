@@ -532,7 +532,7 @@ def unreadConstruction (m : SoloMember) (prm : RowParams) (src : Source) (f : So
 /-- What keeps a member's obligations from being proved, each by what it is
 and where, on the code `c` the member is entered in (`code`): a point with no
 state or no way on, a call or a step that is not formed (`gaps`), an obligation of an
-operation, a subscript, a run of elements or a call that the one derivation
+operation, a subscript, a payload step, a run of elements or a call that the one derivation
 does not derive, or an invariant in the header of a loop inside it. A local
 invariant is no obligation of the member: it is one of the source in order, and
 where the member does not derive it, it is no fact. A separation certificate
@@ -545,7 +545,8 @@ def unproved (m : SoloMember) (prm : RowParams) (src : Source) (f : SourceFn)
   let states := statesOf c derives
   let mine := m.holds f.name
   let at_ := fun (what : String) (p : SPt) => s!"{what} at {p.pos}, phase {p.phase}"
-  let judged := rowRejections sp c derives ++ subscriptRejections c derives ++ rangeRejections c derives
+  let judged := rowRejections sp c derives ++ subscriptRejections c derives ++ payloadRejections c derives ++
+    rangeRejections c derives
   (if m.unreadConstruction prm src f then ["an invariant or a certificate"] else []) ++
     (m.refusedHeaders prm src f c).map (at_ "an invariant of a header") ++
     m.gaps prm src f c states ++

@@ -215,7 +215,7 @@ theorem sharing_list {R : Reader} {src : SourceProgram} {env : Env} {start : Ent
   have making : Making R src f strand fn pi rd (s0.stmt.tokens.length * 4 + 8) id ak op
       s!"{f.point.pos}.{f.point.phase} {"argument"}" x key acts ty (Place.binding f.readAct "#list0")
       ((f.point.pos, 22), []) [] [(key, "#list0")] [] := by
-    refine ⟨?_, ?_, argued, gives, handle_typed h.laws handles, ?_, plain_nil,
+    refine ⟨?_, ?_, argued, .plain, gives, handle_typed h.laws handles, ?_, plain_nil,
       { own := fun _ mem => nomatch mem
         spends := fun _ mem => nomatch mem }⟩
     · rw [stmt, rowReads, H.stands]

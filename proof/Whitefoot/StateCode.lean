@@ -2281,6 +2281,23 @@ def RowChanges (σ : StateSetting) : Prop :=
   σ.rowOp fn = some op → σ.rowStored op os = some (ws, r) → (σ.rowRefs fn)[k]? = some (x, i) →
   os[i]? = some (ty, a) → ws[k]? = some b → headerOverlay σ false a b ty (σ.changesOf fn x) = b
 
+/-- What the formation of a run needs of the storage's value: its three words
+are there, the measure `len` is the length's word, and the type is no run of
+segments, whose subscript selects more than an element [REF-4, TYPE-12]. -/
+def RangeWords (σ : StateSetting) : Prop :=
+  ∀ (tc : TypeCells σ.Ty) (ty el : σ.Ty) (w : Owned), σ.rangeCells = some tc → tc.rangeKind ty ≠ none →
+    σ.element ty = some el → σ.typed w ty = true →
+    tc.segmented ty = false ∧ ∃ n h c : Nat, w.at? [Layout.len] = some (.int 64 false n) ∧ w.at? [Layout.head] = some (.int 64 false h) ∧
+      w.at? [Layout.cap] = some (.int 64 false c) ∧ σ.measure ty "len" w = some (n : Int)
+
+/-- What finding a place needs of the numbers it counts by [TYPE-12, STATE-5]. -/
+structure CountWords (σ : StateSetting) : Prop where
+  counts : ∀ (z : Int) (ty : σ.Ty), σ.typed (.int 64 false z) ty = true → 0 ≤ z
+  whole : ∀ z : Int, inRange 64 false z = true → σ.typed (.int 64 false z) (σ.int 64 false) = true
+  unmeasured : ∀ (b : Nat) (g : Bool) (z : Int) (ty : σ.Ty) (m : String), σ.typed (.int b g z) ty = true →
+    σ.measure ty m (.int b g z) = none
+  slotted : ∀ (ty : σ.Ty) (w : Owned) (z : Int) (k : Nat), σ.slot ty w z = some k → (σ.element ty).isSome = true
+
 /-- Whether a relation reads an operand's value at the value's own type: the term
 has a type the value is of, or is the literal the value is. A literal's term
 carries its width, which its value does too. -/
@@ -2574,6 +2591,12 @@ structure StateLaws (σ : StateSetting) : Prop where
   word that holds it [MSR-1, TYPE-12] (L3). -/
   count_range : ∀ z : Int, inTypeRange σ (.owned (.int 64 false z)) (σ.int 64 false) = true →
     inRange 64 false z = true
+  /-- A storage a run is formed of has its three words, and `len` is the length's
+  [REF-4, TYPE-12] (L3). -/
+  range_words : RangeWords σ
+  /-- A `u64` is a number that counts, and only elements have slots to count
+  [TYPE-12, STATE-5] (L3). -/
+  count_words : CountWords σ
   /-- A value of a type has each measure of the type, a value of the
   measure's type [MSR-1, TYPE-12] (L3). -/
   measure_present : ∀ (ty : σ.Ty) (m : String) (a : Owned), σ.typed a ty = true → σ.hasMeasure ty m = true →

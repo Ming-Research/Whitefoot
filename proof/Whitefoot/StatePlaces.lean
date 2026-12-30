@@ -1,3 +1,4 @@
+import Whitefoot.Delivery
 import Whitefoot.StateTypes
 
 /-!
@@ -28,12 +29,13 @@ variable {σ : StateSetting}
 
 /-! ## A step -/
 
-/-- The setting reads a measure of a type as the rows do: a constant, or the
-word stored at a path. The length of a run or of selected entries is a value
-of the reference to it, and no part of a place. -/
+/-- The setting agrees with the rows on constants and on words stored at
+nonempty paths below a value. An ordinary range reference carries its
+length, so reading it selects no place. For a selection of `n` map entries,
+the rows read the count at `[Layout.lengths, n]` in the map's read-only table. -/
 def MeasureSelects (σ : StateSetting) (t : σ.Ty) (m : String) : MeasureRead → Prop
   | .constant n => σ.hasMeasure t m = true ∧ ∀ w, σ.typed w t = true → σ.measure t m w = some (n : Int)
-  | .word path => σ.hasMeasure t m = true ∧ ∀ w, σ.typed w t = true →
+  | .word path => path ≠ [] ∧ σ.hasMeasure t m = true ∧ ∀ w, σ.typed w t = true →
       ∃ z, w.at? path = some (.int 64 false z) ∧ σ.measure t m w = some z
   | .elements | .entries => True
 
@@ -210,12 +212,64 @@ def ReleasesEach (prm : RowParams) : Prop :=
   ∀ pt : SourcePt, ∃ walk : String → Option (Owned → List ObjId), ∀ (act : ActId) (gone : List String),
     prm.release pt act gone = gone.filterMap fun b => (walk b).map fun w => (Place.binding act b, w)
 
+/-! ## The places of a second row -/
+
+/-- The part moves whose held values are at a point of a function: that of its
+statement, or, at a stage of a return whose result list holds a call or makes a
+handle, that of the expression the stage evaluates, as `symEdgesOf` reads them. Two
+expressions of one list hold their values in slots of the same name, one after
+the other, so the stage says whose they are. -/
+def heldMoves (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) (phase : Nat) : List PartMove :=
+  match stmtAt f.body pos with
+  | none => []
+  | some s =>
+    match listStage? prm src f.name s.stmt phase with
+    | some (es, i, _) => (es[i]?.bind fun e => partMove? (scopeAt f pos) (.node "return_stmt" [e])).toList
+    | none => (partMove? (scopeAt f pos) s.stmt).toList
+
+/-- Whole statements have one rewrite, also used by their continuations.
+A staged return instead rewrites each expression separately. Pair each such
+rewrite with its evaluation phase, excluding saving and collection rows. -/
+def heldRows (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) :
+    List (Option Nat × PartMove) :=
+  match stmtAt f.body pos with
+  | none => []
+  | some s =>
+    let scope := scopeAt f pos
+    match listStage? prm src f.name s.stmt 0 with
+    | none => (partMove? scope s.stmt).toList.map (none, ·)
+    | some (es, _, _) => (List.range es.length).filterMap fun i => do
+        let e ← es[i]?
+        let m ← partMove? scope (.node "return_stmt" [e])
+        return (some (21 + 2 * i), m)
+
+/-- The executable places of the generated row, including nested subscripts.
+Use full suffixes, so an invented mixture of held and written endpoints
+cannot stand for a step of this row. -/
+def heldSteps (m : PartMove) : List Tree :=
+  let nodes := ownNodes true (m.stmt.size + 1) m.stmt
+  (nodes.filter fun n => ["call", "expr", "place"].contains n.prod).flatMap fun n =>
+    (Tree.all n.size n).filter (·.prod == "psuffix")
+
+def PartMove.SameCells (m : PartMove) (prm : RowParams) (src : Source) : Prop :=
+  ∀ s ∈ heldSteps m, prm.subscript src (m.written s) = prm.subscript src s
+
+/-- The rows' subscript cell at each step of a place over held values is the one at
+the step the source writes. The second row of a statement that moves a part reads
+such places: it borrows a place with the slot of a held value for a subscript or an
+endpoint of a run (`holdOperand`), and `PartMove.written` gives the source's place.
+A step keeps its bracket, by which the source tells it from every other. -/
+def HeldCells (prm : RowParams) (src : Source) (f : SourceFn) : Prop :=
+  ∀ pos ∈ fnPositions f, ∀ row ∈ heldRows prm src f pos, row.2.SameCells prm src
+
 /-- The rows and the setting select the same places.
 
 - `places`: under the types `TypesRead` gives a function's bindings, each
   place the source writes takes the same step in both: a field's and a payload
   field's index, a subscript's slot with the path to it, a measure's value and
   a run's slots.
+- `heldCells`: a subscript or a run's endpoint that a statement's second row
+  reads from a held value has the cell of the step the source writes.
 - `keys`: a subscript by a key has an offset of its kind (`KeyOperand`).
 - `sets`: a subscript by a key set is the last step of its place, whose borrow
   selects entries [OP-4].
@@ -235,6 +289,7 @@ structure PlacesRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ
   places : ∀ f ∈ src.fns, ∃ (rootTy : String → Option σ.Ty) (pageTy : σ.Ty → Option σ.Ty),
     PageTypes pageTy ∧ AllGiven (typeEquations prm sp src f rootTy pageTy) ∧
     ∀ x ∈ typedExprs f, ∀ p, x.2 = placeExpr p → PlaceSelects prm src f rootTy x.1 p
+  heldCells : ∀ f ∈ src.fns, HeldCells prm src f
   keys : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f, ∀ p, x.2 = placeExpr p → ∀ s ∈ p.kids, KeyOperand prm src sp f x.1 s
   sets : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f, ∀ p, x.2 = placeExpr p → ∀ (above : List Tree) (s next : Tree)
     (rest : List Tree), p.kids = above ++ s :: next :: rest → prm.key src s ≠ some .set
