@@ -107,21 +107,14 @@ theorem return_without_posts {σ : StateSetting} {st : State σ} {info : CallInf
     {a b : ArrivalAt σ} {v : SValuation} {args : List (RootEntry σ.toRelSetting)}
     {result : RootEntry σ.toRelSetting} (laws : StateLaws σ) (wf : st.WellFormed = true)
     (formed : info.formedIn st = true) (cover : CoversUnder σ st a v)
-    (returned : CallReturned σ st info v a b args result)
-    (apart : callCompared σ st info.withoutPosts v a.store args = true)
+    (returned : CallReturned σ st info.withoutPosts v a b args result)
     (passed : ReturnArgs σ st info v args) (typed : ResultEntry σ info result) :
     ∃ w, CoversUnder σ (callContinuation σ st info.withoutPosts) b w ∧ KeepsInputs st v w ∧
       contentIn (evalAll σ w (callContinuation σ st info.withoutPosts)) info.result = some result.held ∧
       CallInputs st info b w := by
-  obtain ⟨same, _, untouched, targets, shown, kept, _, store, constants, ran, agrees⟩ := returned
-  have projected : CallReturned σ st info.withoutPosts v a b args result := by
-    refine ⟨same, apart, untouched, targets, shown, kept, ?_, store, constants, ran, agrees⟩
-    intro s tag clause
-    rw [info.withoutPosts_clauses] at clause
-    cases clause
   refine StateProof.callContinuationCovered_of readMapMeans callWritesCovered
     (StateProof.callReadMapAgrees_of transfersExtend tableReads)
-    σ st info.withoutPosts a b v args result laws wf (projected_formed formed) cover projected
+    σ st info.withoutPosts a b v args result laws wf (projected_formed formed) cover returned
     passed typed ?_ ?_
   · intro e member
     change e ∈ ([] : List Ensures) at member
