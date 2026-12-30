@@ -1,3 +1,4 @@
+import Whitefoot.CallProof.AccessCauses
 import Whitefoot.CallProof.WriteCalls
 import Whitefoot.DescribeProof.EntryArguments
 
@@ -56,6 +57,54 @@ theorem supplied_write_source
 #print axioms supplied_write_source
 
 open Prelude
+
+/-- Comparison parts and declaration entries use separate ordinals.
+A descriptor observation cannot discharge the length write. -/
+def declaredPartAt (row : EffRow) (parts : List ComparedPart) (index number : Nat)
+    (a : Access) : Bool :=
+  match parts[index]? with
+  | none => false
+  | some part =>
+    match part.declared with
+    | none => false
+    | some region =>
+      a.writes && writingPart part a.place && projectedWrite row number part.argument region
+
+/-- Use the operation's actual row lookup to retain the actor and
+ordinal, then check its selected part against the instance row. -/
+theorem operation_part_at {C Q : Type} [Code C Q] {code : C} {env : Env}
+    {ms : Nat → Machine Q} {turn ordinal index number : Nat} {who : StrandId}
+    {st : Strand Q} {f : Frame Q} {callers : List (Frame Q)}
+    {store : Store} {events : List RowEvent} {ctl : Control Q} {a : Access}
+    {σ : StateSetting} {sig : EntrySig σ} {initial : Store} {params : List (RootEntry σ.toRelSetting)}
+    {parts : List ComparedPart} {row : EffRow}
+    (reach : Reaches code env (Machine.start code) (ms turn))
+    (step : stepBy code env (ms turn) who = some (ms (turn+1)))
+    (lookup : (ms turn).strand? who = some st)
+    (ran : StepUses.Ran code (ms turn) st f callers store events ctl)
+    (event : (RowEvent.accesses events)[ordinal]? = some a)
+    (comparison : comparisonParts σ sig initial params = some parts)
+    (checked : declaredPartAt row parts index number a = true) :
+    MadeAt ms turn ordinal who f.act a ∧ a.writes = true ∧
+    ∃ part region, (comparisonParts σ sig initial params).bind (fun ps => ps[index]?) = some part ∧
+      part.declared = some region ∧ writingPart part a.place = true ∧
+      projectedWrite row number part.argument region = true := by
+  have made : MadeAt ms turn ordinal who f.act a :=
+    ⟨row_listed reach step lookup ran event, st, lookup,
+      by rw [Strand.actor, ran.owes, ran.frames]; rfl⟩
+  unfold declaredPartAt at checked
+  split at checked
+  · contradiction
+  · rename_i part found
+    split at checked
+    · contradiction
+    · rename_i region declared
+      obtain ⟨both, projection⟩ := Bool.and_eq_true.mp checked
+      obtain ⟨write, allowed⟩ := Bool.and_eq_true.mp both
+      exact ⟨made, write, part, region, by rw [comparison]; exact found, declared, allowed, projection⟩
+
+#print axioms operation_part_at
+
 
 /-- The external spelling can be shared by several specializations.
 Use the target selected at the caller's token, then the declaration
