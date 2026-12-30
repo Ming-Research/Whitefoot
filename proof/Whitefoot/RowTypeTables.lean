@@ -118,5 +118,3 @@ theorem actual (inv : Inventory) (lengths : Owned → Option (List Nat)) (types 
 
 end RowTypeTables
 end Kernel
-
-

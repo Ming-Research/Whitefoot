@@ -255,4 +255,3 @@ theorem startTarget (r : Ends tc R) (sound : x.Sound tc prm src) (law : RowTypeT
   split <;> first | exact r.finish _ _ | exact r.out (by decide +kernel)
 
 end Kernel.RowProgress
-

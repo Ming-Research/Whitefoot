@@ -132,4 +132,3 @@ theorem plain (final : Bounded after) (r : Ends tc R) (sound : x.Sound tc c.base
   exact source final r sound law ok
 
 end Kernel.RowProgress
-

@@ -110,6 +110,19 @@ theorem count {k l} (h : Both k l) : Both (withCount k) (withCount l) := by
   | range e => simp only [withCount,derefStep,e]; exact h _ _ .owned
   | _ => exact .stop
 
+theorem descriptor (d : DescriptorBorrow) (p q : KeyedPlace) {k l} (h : Both k l) :
+    Both (fun v => withDescriptor d p v k) (fun w => withDescriptor d q w l) := by
+  intro v w like
+  cases like <;> try exact Pair.stop
+  simp only [withDescriptor]
+  split
+  · exact .stop
+  apply Pair.read
+  intro value
+  split
+  · exact .stop
+  · exact run .ref .owned .owned h
+
 set_option maxHeartbeats 800000 in
 theorem pair (prm : RowParams) (src : Source) (a b : ActId) (sc : List (String × String)) (fuel : Nat) :
     (∀ n k l, Both k l → Pair (withAtom prm src a sc fuel n k) (withAtom prm src b sc fuel n l)) ∧
@@ -132,6 +145,8 @@ theorem pair (prm : RowParams) (src : Source) (a b : ActId) (sc : List (String �
       repeat' first
         | exact Pair.stop
         | exact runOf _ _ _ h
+        | exact atom _ _ _ (descriptor _ _ _ h)
+        | exact descriptor _ _ _ h _ _ Like.owned
         | exact runOf _ _ _ (count h)
         | exact h _ _ Like.owned
         | exact h _ _ Like.ref

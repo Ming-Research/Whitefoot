@@ -52,7 +52,85 @@ theorem selected (r : Rules tc R) {A B : Type} {rel : A → B → Prop}
       exact give (m.below [Layout.lengths, es.length]) deps bound ok k cont
   · exact absurd (by decide +kernel) ((outside ..).mp ok).1
 
+theorem skip {s : WalkState T} {post : Unit → WalkState T → Prop} (h : Check Walk.skip s post) :
+    ∃ a t, s.rest = a :: t ∧ a ≠ some .keyByte ∧ post () (advance s t) := by
+  obtain ⟨rest,off,sites⟩ := s
+  match rest with
+  | [] | some .keyByte :: _ => cases show TypeWalkEnd.fault = .stops from h.1
+  | none :: _ | some (.value _) :: _ | some .ref :: _ | some (.run _) :: _ =>
+    exact ⟨_,_,rfl,by simp,h⟩
+
+private theorem selectorBound {v : Held} {n} (h : selectorWord v = some n) : n < 2^64 := by
+  unfold selectorWord at h
+  split at h <;> try contradiction
+  split at h <;> cases h
+  omega
+
+private theorem extentBounds {sel : RunSelector} {v : Held} {i lo hi}
+    (h : sel.extent i v = some (lo,hi)) : lo < 2^64 ∧ hi < 2^64 := by
+  cases sel with
+  | segment =>
+    unfold RunSelector.extent at h
+    repeat' split at h
+    all_goals try contradiction
+    obtain ⟨_,_,h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨l,first,h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨_,_,h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨u,last,h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨_,_,eq⟩ := Option.bind_eq_some_iff.mp h
+    cases eq
+    exact ⟨selectorBound first,selectorBound last⟩
+  | all =>
+    obtain ⟨n,word,eq⟩ := Option.bind_eq_some_iff.mp h
+    cases eq
+    exact ⟨by decide,selectorBound word⟩
+  | page size =>
+    obtain ⟨n,word,eq⟩ := Option.bind_eq_some_iff.mp h
+    have small := selectorBound word
+    obtain ⟨_,ok,out⟩ := Option.bind_eq_some_iff.mp eq
+    cases out
+    by_cases valid : 0 < size ∧ i * size < n
+    · omega
+    · simp [guard,valid] at ok
+
 variable [DecidableEq T]
+
+/-- A successful descriptor supplies two word endpoints even when
+the segment boundary table occupies an untyped slot. -/
+theorem descriptor (r : Rules tc R) (sound : x.Sound tc prm src)
+    (d : DescriptorBorrow) (q : KeyedPlace) {v : Held} {i}
+    (idx : selectorWord v = some i) :
+    Gives R (Admits tc) (Walk.descriptor tc d) (withDescriptor d q v) := by
+  intro s post bound h k cont
+  simp only [withDescriptor,idx]
+  rw [Walk.descriptor] at h
+  have after : ∀ t, Check (do Walk.slot tc d.sub; pure (.run false)) t post →
+      ∀ w : Held, R t (fun j => match d.selector.extent i w with
+        | none => .outside "a run past the elements of the run it is taken of"
+        | some (lo,hi) => withRun (some d.sub) q.borrowed (.owned (.int 64 false lo))
+            (.owned (.int 64 false hi)) (fun a => k a j)) := by
+    intro t ok w
+    split
+    · exact r.outside _ _ (by decide +kernel)
+    rename_i lo hi extent
+    have fits : ∀ n : Nat, n < 2^64 → (Kind.value tc.word).admits tc (.owned (.int 64 false n)) := by
+      intro n small
+      apply (sound.word _).mpr
+      simp [Owned.isInt,inRange]
+      omega
+    obtain ⟨l,u⟩ := extentBounds extent
+    exact Gives.between r sound (a := .ref) (base := q.borrowed) (some d.sub)
+      trivial (fits lo l) (fits hi u) bound (by simpa [Walk.between] using ok) k cont
+  split at h <;> rw [bind] at h
+  · obtain ⟨a,t,e,ne,ok⟩ := skip h
+    obtain ⟨rest,o,ss⟩ := s
+    change rest = _ at e
+    subst rest
+    apply r.read _ _ _ _ _ _ ne
+    exact fun w _ => after _ ok w
+  · apply readWord r sound h (by decide +kernel)
+    exact fun t ok _ => after t ok _
+
 
 theorem index (r : Rules tc R) (sound : x.Sound tc prm src)
     {a : Kind T} {v : Held} (fit : a.admits tc v) (p : KeyedPlace) (sub : Option Subscript)
@@ -132,7 +210,29 @@ theorem operands (r : Rules tc R) (sound : x.Sound tc prm src) (law : RowTypeTab
                 exact (place holder).bind fun _ q _ => selected (rel := Admits tc) (w := pure (Kind.ref : Kind T)) r q.place
                   (fun p keys k => k (.ref p keys)) (fun _ _ => by apply Gives.pure; trivial)
               · exact Gives.stop r _ _
-            · exact (place p).bind fun _ q _ => by apply Gives.pure; trivial
+            · split <;> try simp only [*]
+              · rename_i d _
+                apply (place d.base).bind
+                intro _ q _
+                cases idx : d.index with
+                | none =>
+                  simp only
+                  exact descriptor r sound d q (i := 0) rfl
+                | some a =>
+                  simp only
+                  apply (atom a).bind
+                  intro b v fit
+                  split
+                  · intro s post _ h
+                    exact absurd (by decide +kernel) ((outside ..).mp h).1
+                  · rename_i eq
+                    simp at eq
+                    subst b
+                    obtain ⟨z,rfl,ok⟩ := word sound fit
+                    exact descriptor r sound d q (i := z.toNat) (by
+                      simp [inRange] at ok
+                      simp [selectorWord,ok])
+              · exact (place p).bind fun _ q _ => by apply Gives.pure; trivial
       · split <;> try simp only [*]
         · rename_i b n _
           apply (place b).bind
@@ -266,4 +366,3 @@ theorem operands (r : Rules tc R) (sound : x.Sound tc prm src) (law : RowTypeTab
         · exact Gives.stop r _ _
 
 end Kernel.RowProgress
-

@@ -403,8 +403,9 @@ def expandBlocks {T : Type} : Tape T → List Nat → Option (Tape T)
     (expandBlocks tape ns).map (List.replicate n (some .keyByte) ++ ·)
   | κ :: tape, ns => (expandBlocks tape ns).map (κ :: ·)
 
-/-- The projection needed for typing. Widths of unreached keys carry no
-condition on an operand. Each reached width comes from that operand alone. -/
+/-- The tape expands with one width per key. Every formation returned by
+replay constrains its width, even if execution stopped before that key.
+A formation alone therefore gives no evidence of control reaching the key. -/
 structure KeyExpansion {T : Type} (pt : SourcePt) (act : ActId) (sites : List KeySite)
     (inputs : List (Access × Held)) (tape flat : Tape T) (widths : List Nat) : Prop where
   expands : expandBlocks tape widths = some flat

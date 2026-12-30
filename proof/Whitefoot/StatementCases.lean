@@ -489,4 +489,3 @@ theorem statement (final : Bounded after) (r : Ends tc R) (sound : x.Sound tc pr
       · exact r.out (by decide +kernel)
 
 end Kernel.RowProgress
-

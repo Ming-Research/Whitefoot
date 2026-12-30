@@ -111,4 +111,3 @@ theorem wordRow (r : Ends tc R) (sound : x.Sound tc prm src)
     R s (.read p k) := readWord r.toRules sound h owner p (fun v _ => k v) cont
 
 end Kernel.RowProgress
-

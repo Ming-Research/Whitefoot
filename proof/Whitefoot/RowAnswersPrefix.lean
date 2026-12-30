@@ -133,4 +133,3 @@ theorem bytes {t : Tape T} (ps : List Place) (k : Prelude.MapKey → I → Row P
         (b :: key) (by simp [size])
 
 end Kernel.RowProgress
-

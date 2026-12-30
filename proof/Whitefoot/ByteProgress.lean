@@ -107,4 +107,3 @@ theorem rules : Rules tc (Ready tc input K) where
     exact ⟨tail,e,listed,fun key len _ _ c _ => more key len _ _ c⟩
 
 end Kernel.RowProgress
-

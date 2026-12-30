@@ -101,9 +101,10 @@ private theorem declared {g : ReadProgram.Given} {src : SourceProgram} {id : Dec
     split at eq <;> cases eq
     exact program _ _ rfl
 
-/-- A lookup from the chapter 6 call record at its actual type, constant
-and function arguments. The name clause identifies the source node that
-the record came from, using the spelling in `constructionOut`. -/
+/-- Some chapter 6 construction and substitution give this type. For a
+program struct the rewritten callee must also name its declaration.
+This suffices for representation agreement. The occurrence and the
+instance may differ from those of the call being checked. -/
 def ReadCall (b : Built) (ck : List Tree) (t : Ty) : Prop :=
   ∃ (cx : TCtx), ∃ pt c id v st u σ ρ φ,
     cx.inv = b.inv ∧ ((constructionTy cx pt c id v).run st).1 = some (.owned u) ∧
@@ -138,4 +139,3 @@ theorem actualReading (g : ReadProgram.Given) (src : SourceProgram) (o : Outer) 
   rowInputs_tables _ _ _ types fun ck t h => readCall_declared (read ck t h)
 
 end Kernel.RowTypeTables
-

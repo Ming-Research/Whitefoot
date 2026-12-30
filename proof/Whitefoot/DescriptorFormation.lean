@@ -271,11 +271,28 @@ theorem of_borrow {σ : StateSetting} {st : State σ} {v : SValuation} {a : Arri
 theorem tape [DecidableEq T] (tc : TypeCells T) (d : DescriptorBorrow) (rest : Tape T) :
     let w := some (Kind.value tc.word)
     let first := match d.selector with | .segment => none | _ => w
-    (Walk.descriptor tc d).run (first :: if d.sub.reads then w :: w :: rest else rest) =
+    Walk.run (Walk.descriptor tc d) (first :: if d.sub.reads then w :: w :: rest else rest) =
       .ok (.run false, rest) := by
+  have step (why : String) (xs : Tape T) (o : Nat) :
+      (ExceptT.run (Walk.word tc why)).run ⟨some (.value tc.word) :: xs,o,[]⟩ =
+        (.ok (),⟨xs,o+1,[]⟩) := by
+    change (ExceptT.run (if Kind.value tc.word = Kind.value tc.word then pure ()
+      else Walk.outside why : Walk T Unit)).run ⟨xs,o+1,[]⟩ = _
+    rw [ite_eq_left rfl]
+    rfl
+  have skip (xs : Tape T) :
+      (ExceptT.run (Walk.skip : Walk T Unit)).run ⟨none :: xs,0,[]⟩ =
+        (.ok (),⟨xs,1,[]⟩) := rfl
+  have runBind {A B : Type} (w : Walk T A) (k : A → Walk T B) (s : WalkState T) :
+      (ExceptT.run (w >>= k)).run s =
+        match (ExceptT.run w).run s with
+        | (.ok a, t) => (ExceptT.run (k a)).run t
+        | (.error why, t) => (.error why, t) := by
+    simp only [ExceptT.run_bind, StateT.run_bind]
+    cases (ExceptT.run w).run s with
+    | mk res t => cases res <;> rfl
   cases e : d.selector <;> cases r : d.sub.reads <;>
-    simp [Walk.descriptor, e, Walk.slot, r, Walk.skip, Walk.word, Walk.next, StateT.run,
-      bind, StateT.bind, pure, StateT.pure, get, set, getThe, MonadStateOf.get, MonadStateOf.set,
-      StateT.get, StateT.set, Except.bind, Except.pure]
+    simp only [Walk.run, Walk.descriptor, e, Walk.slot, r, runBind,
+      skip, step, Bool.false_eq_true, ↓reduceIte] <;> rfl
 
 end Kernel.DescriptorFormation

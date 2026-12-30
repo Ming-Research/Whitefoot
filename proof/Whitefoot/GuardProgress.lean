@@ -80,7 +80,7 @@ private theorem marked (c : SiteCode) (a : ActId) (sc : List (String × String))
     obtain ⟨ha,hb,hc,hd,he,hf⟩ := ih
     refine ⟨?_,?_,?_,?_,?_,?_⟩
     · funext
-      simp only [withAtom, hb,hc] <;> rfl
+      simp only [withAtom, ha,hb,hc] <;> rfl
     · funext
       simp only [withRunOf, ha,hc] <;> rfl
     · funext
@@ -138,4 +138,3 @@ theorem guard (sound : x.Sound tc code.base.params code.base.source)
   · exact unmarked
 
 end Kernel.RowProgress
-

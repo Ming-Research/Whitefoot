@@ -56,14 +56,6 @@ theorem Many.fields (h : Many tc as vs) (names : List (Option String)) (fs : Lis
       cases d : ((names.zip vs).find? (·.1 == some f)).map (·.2) <;>
       rw [e,d] at one <;> first | exact ⟨rfl,ih.2⟩ | exact ⟨rfl,.cons one ih.2⟩ | contradiction
 
-theorem skip {s : WalkState T} {post : Unit → WalkState T → Prop} (h : Check Walk.skip s post) :
-    ∃ a t, s.rest = a :: t ∧ a ≠ some .keyByte ∧ post () (advance s t) := by
-  obtain ⟨rest,off,sites⟩ := s
-  match rest with
-  | [] | some .keyByte :: _ => cases show TypeWalkEnd.fault = .stops from h.1
-  | none :: _ | some (.value _) :: _ | some .ref :: _ | some (.run _) :: _ =>
-    exact ⟨_,_,rfl,by simp,h⟩
-
 theorem operate (r : Rules tc R) (sound : x.Sound tc prm src) (row : String) (args : List String)
     (h : Many tc as vs) :
     Gives R (Admits tc) (Walk.operate x row args as) (fun k =>
@@ -206,4 +198,3 @@ theorem operand {S : WalkState T → (I → Row SourcePt) → Prop}
       · exact located (take r _ _) none
 
 end Kernel.RowProgress
-

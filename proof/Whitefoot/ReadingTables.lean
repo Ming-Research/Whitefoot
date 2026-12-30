@@ -20,8 +20,8 @@ private theorem structTag {hosts : List String} {src : Source} {name : String}
   all_goals rfl
 
 /-- The two declaration lookups a construction in the source can come
-from. The expression table uses the original position and instance.
-The callee uses the rewritten name. -/
+from. The struct case compares the callee's rewritten name.
+Neither case identifies a particular occurrence or instance. -/
 def FromDeclaration (I : ChapterInput) (ck : List Tree) (t : Ty) : Prop :=
   (I.tagged (.owned t)).isSome = true ∨
   ∃ id ts cs fs d c name,
@@ -84,5 +84,3 @@ theorem rowInputs_tables (b : Built) (o : Outer) (sel : Selected) (types : Sourc
   ofReader b.relationInput types _ _ ((b.callables.filter (!·.bodied)).map (·.name)) rfl read
 
 end Kernel.RowTypeTables
-
-

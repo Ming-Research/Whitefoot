@@ -192,4 +192,3 @@ theorem tail (r : Ends tc R) (sound : x.Sound tc prm src) (law : RowTypeTables x
   exact r.finish _ _
 
 end Kernel.RowProgress
-

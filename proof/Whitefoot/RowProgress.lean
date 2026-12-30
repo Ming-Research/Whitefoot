@@ -320,5 +320,3 @@ theorem Gives.between (r : Rules tc R) (sound : x.Sound tc prm src)
   · exact absurd (by decide +kernel) ((outside ..).mp check).1
 
 end Kernel.RowProgress
-
-
