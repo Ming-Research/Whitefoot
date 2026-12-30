@@ -1,0 +1,122 @@
+import Whitefoot.DescribeProof.HostWriteBack
+import Whitefoot.DescribeProof.ListCallsFill
+import Whitefoot.DescribeProof.ReturnSlots
+
+/-! # Receiving a host result as one item of a return list -/
+
+namespace Kernel.DescribeProof.HostCalls
+
+open FormsProof StrandLocal StateProof
+
+/-- A slot write leaves the other readable roots as they were in
+the replay. The frame and its callers survive both waiting intervals. -/
+theorem host_list_delivery {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
+    {env : Env} {start : EntryStart} {received : start.Formed}
+    (h : DescribePremises w permits src env start received) (known : CodeKnown R src)
+    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    {m made : Machine SourcePt} {prior earlier : List (Machine SourcePt)}
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    {s : StrandId} {f g : Frame SourcePt} {strand : Strand SourcePt}
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    {fn : SourceFn} {t : Tree} {xs : List Tree} {i : Nat} {second : Bool}
+    (stage : listStage? (R.params src) (R.source src) fn.name t.stmt g.point.phase = some (xs, i, second))
+    {store : Store} {events : List RowEvent} {host : HostFn} {owned : List Owned}
+    {waits : Bool} {writes : List Place} {next : SourcePt}
+    (row : CallRow R src prior s f.readAct made earlier g strand store events
+      (.host host owned waits (listSlot f.readAct i) writes next))
+    (resumes : next = { g.point with phase := afterListed xs.length i })
+    {c : SymCall (R.setting src)} {ed : SymEdge (R.setting src)}
+    (live : ed ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) fn) (source : ed.src = g.point)
+    (listed : CallLanding.ListName (R.params src) (R.stateParams src) (R.source src) fn g.point xs i ed c)
+    (land : CallLanding.ListLanding fn g.point xs i ed c)
+    {st : State (R.setting src)} {inputs args : SValuation → Prop} {a1 a2 : ArrivalAt (R.setting src)}
+    (at_ : ArgumentsAt R src made earlier s g ed.callPoint ed.acts c.info (walkLeaves ed c.after).2 st inputs a1 args)
+    (here : Here R src made earlier s g strand fn t st inputs)
+    (given : ArgumentsGiven R src made s g st ed.acts c.info (R.reading src made earlier s g) inputs store events
+      (.host host owned waits (listSlot f.readAct i) writes next) a1 args)
+    {result : RootEntry (R.setting src).toRelSetting}
+    (typed : ResultEntry (R.setting src) c.info result)
+    (answer : env.inputs.hostOutcome g.origin (made.counts g.origin).hostCalls = result.held)
+    (replay : a2.store = hostWritten a1.store
+      (writes.zip (env.inputs.hostWrites g.origin (made.counts g.origin).hostCalls)))
+    (places : a2.place = a1.place)
+    {scope : List (String × String)} {fuel : Nat} {target : CallTarget} {trees : List Tree}
+    {offset : Nat} (targetAt : (R.params src).target g.point.fn offset = some target)
+    (shape : Code.rowAt (R.code src) g.point g.act = targetRow (fun q _ => q) (R.params src) (R.source src)
+      g.readAct scope fuel target trees (listSlot f.readAct i) (some next))
+    (plain : ScopePlain scope)
+    (history : ∀ x (move : PartMove) (name : String × String), xs[i]? = some x →
+      partMove? (scopeAt fn g.point.pos) (.node "return_stmt" [x]) = some move →
+      name ∈ move.names g.point.pos → Act.leave name.2 ∈ c.after →
+      historyLeft (callContinuation (R.setting src) (st.applyAll ed.acts) c.info) a2 a2 name.2 = true)
+    (valid : ∀ r ∈ st.roots, (R.setting src).refValid a2.history (.binding f.readAct r.1) =
+      refValid m.trace (.binding f.readAct r.1)) :
+    ReceivesDelivery R src m prior s f ed c st a1 args a2 result := by
+  intro S vs follow
+  have before := soFar_before so row.before
+  have reach := newest_reached before.execution
+  have straight := here.plain
+  have caller : next.caller = g.point.caller := by rw [resumes]
+  obtain ⟨frame, _, ⟨now, callers, found, stack, resumed, holding⟩, _, _, _, _, first, puts, last, _, put⟩ :=
+    host_arrived h free so.execution ready arrives row caller
+  have direct : strand.reach.redirect = [] := by unfold Strand.reach; split <;> exact straight
+  have clean := (machine_plain h.static (fun u src prev step =>
+    h.contexts.places u _ src prev (free u prev) step) reach).store
+  have ran := row.row
+  rw [shape] at ran
+  obtain ⟨_, _, _, slots, apart⟩ := ListStage.host_slots (h.contexts.names.target _ _ _ targetAt) plain direct clean ran
+  rw [row.own] at slots apart
+  obtain ⟨old, written⟩ := ListCalls.host_slot_values h free so.execution ready arrives row caller straight
+    (fun j _ => slots j) (fun j _ => apart j)
+  rw [answer] at written
+  obtain ⟨v, value, _⟩ := typed.2.2
+  rw [Strand.reached_nil straight, answer, value] at put
+  rw [show strand.reached = id from funext (Strand.reached_nil straight), List.map_id] at puts
+  obtain ⟨b, saved, same⟩ := delivery_store h free reach row given.2.2.2.2.1 first puts last put
+  rw [← replay] at saved
+  have eq : a2.store.setRoot (listSlot f.readAct i).root (some (.owned v)) = b := Option.some.inj saved
+  rw [← eq] at same
+  have others := Others.keeps_arrivals (h.lands free before.execution) covered before
+  have current := newest_reached so.execution
+  have references := caller_reference h covered free before row.running stack current ready found resumed here.state
+  have mine : f.readAct.1 = s := by
+    rw [Others.read_ready (h.runsAt free current).toLandsAt ready]
+    exact ready_own (h.runsAt free current).toLandsAt ready
+  obtain ⟨none_, roots, out, took, versions⟩ :=
+    listed_leaves (value := result.held) h known stage at_ here land history follow
+  rw [none_]
+  refine ⟨a2, out, took, ⟨rfl, rfl, rfl, fun _ _ _ _ => rfl⟩, ?_⟩
+  refine Arrivals.taken_result h.validity ?_ (ExitHistory.recordedAt (h.runsAt free current).source)
+    (result_beside same) (fun _ => ⟨trivial, fun eq => nomatch eq⟩) ?_ ?_ ?_
+    (fun _ mem => absurd mem List.not_mem_nil) versions ?_
+  · intro r mem
+    obtain ⟨r', prev, name⟩ := roots r mem
+    rw [← name]
+    exact valid r' prev
+  · intro r mem p loc
+    obtain ⟨r', prev, name⟩ := roots r mem
+    rw [places, at_.place, ← name] at loc
+    have off := ListStage.slot_unplaced h others here i r' prev p loc
+    rw [row.own] at off
+    refine ⟨?_, off⟩
+    exact Arrivals.placed_readable (R := R) (src := src) (f := g) (state := st)
+      (Arrivals.stores_within (h.lands free before.execution) before.execution) (by rw [row.own]; exact mine)
+      (fun o no => others.apart s g strand callers o row.running stack no st here.state) r' prev p loc
+  · intro r mem p loc u get ref
+    obtain ⟨r', prev, name⟩ := roots r mem
+    rw [places, at_.place, ← name] at loc
+    rw [← row.own, ← name]
+    exact references r' prev p loc u get ref
+  · intro x u get ok q mem
+    have member : q ∈ u.places := List.mem_append_left _ (by cases u <;> exact mem)
+    have near := Arrivals.stores_within (h.lands free so.execution) so.execution m List.mem_cons_self
+      f.readAct x u get q member
+    have obj := ready_held h free current ready found x u get ok q member
+    rw [holding] at obj
+    have plain := (BoundRoots.reached_plain h free current).store (.binding f.readAct x) u get q member
+    exact ⟨readable_of_accessible mine q.root near obj, fun eq => list_name_reserved i (plain.named f.readAct _ eq)⟩
+  · intro val hv _
+    exact delivered_list_slots h known row.own stage (by rw [frame, resumes]) live source listed at_ typed
+      here old written took hv
+
+end Kernel.DescribeProof.HostCalls
