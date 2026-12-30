@@ -22,7 +22,7 @@ theorem resumed (st : Strand P) (fs : List (Frame P)) : Continues st (resumeWith
 theorem Sound.resumed (h : Sound m st) (live : st.completed = false)
     (g : Growth m n) (stack : Stack n st.id (f :: fs)) :
     Sound n (resumeWith st (f :: fs)) := by
-  refine ⟨g.reserved h.used, h.result, h.redirects, h.within, h.empty, stack,
+  refine ⟨g.reserved h.used, fun e he => g.owner (h.windowOwners e he), h.result, h.redirects, h.within, h.empty, stack,
     by simp [resumeWith], ?_, ?_, ?_, ?_, ?_⟩
   · intro done
     exact False.elim (Bool.false_ne_true (live.symm.trans done))
@@ -41,7 +41,7 @@ theorem Stack.nextAct {s : StrandId} (stack : Stack m s fs) (o : StrandId) :
 theorem Sound.withPending (h : Sound m st) {ps : List Pending} (frames : st.frames = f :: fs)
     (queue : Queue st.origin (st.frames.map Frame.act) ps) :
     Sound m { st with pending := ps } :=
-  ⟨h.used, h.result, h.redirects, h.within, h.empty, h.stack, by simp [frames], h.finished,
+  ⟨h.used, h.windowOwners, h.result, h.redirects, h.within, h.empty, h.stack, by simp [frames], h.finished,
    queue, h.host, h.atomic, h.joining⟩
 
 theorem Executing.enter (r : Executing c env last m n u st f fs ctl)
@@ -187,8 +187,41 @@ theorem endedImpossible {value : List Held} {s : StrandId} {ks : List EvKind}
 def popped (u : Machine P) (s : StrandId) (a : ActId) : Machine P :=
   (u.emit s (activationEnd u a)).dropActivation a
 
+/-- The only new key that a boundary can contribute is the activation
+of the frame immediately below the receiver. Filtering old keys cannot
+change their ownership. -/
+theorem Executing.windowOwners (r : Executing c env last m n u st f fs ctl)
+    (b : Option WindowBoundary) :
+    ∀ e ∈ (windowStrand (running st) fs ctl b).windows, Owner m st.id e.1.1 := by
+  have old := r.turn.ok.windowOwners
+  cases b with
+  | none => cases fs <;> cases ctl <;> exact old
+  | some boundary =>
+    cases fs with
+    | nil => cases ctl <;> exact old
+    | cons receiver rest =>
+      have filtered : ∀ e ∈ st.windows.filter (·.1 != boundary.caller), Owner m st.id e.1.1 :=
+        fun e mem => old e (List.mem_filter.mp mem).1
+      cases rest with
+      | nil => cases ctl <;> first | exact old | exact filtered
+      | cons parent tail =>
+        have parentOwn := r.stack.tail.tail.head.act
+        have push (pending : List (ActId × List WindowExtent))
+            (kept : ∀ e ∈ pending, Owner m st.id e.1.1) :
+            ∀ e ∈ (if receiver.origin != parent.origin || boundary.changes.isEmpty then pending
+              else (parent.act, mergeExtents ((pending.lookup parent.act).getD []) boundary.changes) ::
+                pending.filter (·.1 != parent.act)), Owner m st.id e.1.1 := by
+          split
+          · exact kept
+          · intro e mem
+            rcases List.mem_cons.mp mem with rfl | rest
+            · exact parentOwn
+            · exact kept e (List.mem_filter.mp rest).1
+        cases ctl <;> first | exact old | exact push _ old | exact push _ filtered
+
 theorem Executing.pop (ws : List (ActId × List WindowExtent)) {g : Frame P} {w : Machine P}
     (r : Executing c env last m n u st f (g :: fs) ctl)
+    (owners : ∀ e ∈ ws, Owner m st.id e.1.1)
     (q : Quiet Any st.origin [] (popped u st.id f.act) w)
     (eq : n = commit (w.setStrand { resumeWith st (g :: fs) with windows := ws }) eff) :
     Advance c env last m n st.id := by
@@ -220,7 +253,8 @@ theorem Executing.pop (ws : List (ActId × List WindowExtent)) {g : Frame P} {w 
     simp [Store.dropActivation, pre.2, ne]
   have stack := r.stack.pop growth (fun a ne => (keep a ne).mp)
   refine r.turn.finish upd ⟨rfl, rfl, fun e => e, fun _ => rfl, rfl⟩ (fun d hd => by rw [members]; exact hd) growth
-    (by rw [eq]; exact post.1) ((r.turn.ok.resumed r.turn.live growth stack).withWindows ws)
+    (by rw [eq]; exact post.1) ((r.turn.ok.resumed r.turn.live growth stack).withWindows ws
+      (fun e he => growth.owner (owners e he)))
     (fun _ live ne => survivesPop r.stack.head.act r.turn.present live.present ne keep)
     (.none members) ?_
   have trace : Trace Any st.origin [] m n := by
@@ -234,7 +268,7 @@ theorem Executing.pop (ws : List (ActId × List WindowExtent)) {g : Frame P} {w 
 theorem Edit.complete (h : Sound m st) (res : Option Held)
     (owned : ∀ v, res = some v → v.targets = none) :
     Edit m st { running st with completed := true, frames := [], result := res } := by
-  refine ⟨⟨rfl, rfl, by simp, fun _ => rfl, rfl⟩, h.used, ⟨h.result.1, owned⟩,
+  refine ⟨⟨rfl, rfl, by simp, fun _ => rfl, rfl⟩, h.used, h.windowOwners, ⟨h.result.1, owned⟩,
     h.redirects, h.within, h.empty, ⟨by simp, by simp⟩, by simp, by simp, ?_, ?_, ?_, ?_⟩
   all_goals simp [running, Queue]
 
@@ -243,7 +277,7 @@ result kept. -/
 theorem Sound.completed (h : Sound m st) (g : Growth m n) (res : Option Held)
     (owned : ∀ v, res = some v → v.targets = none) :
     Sound n { Lineage.running st with completed := true, frames := [], result := res } := by
-  refine ⟨g.reserved h.used, ⟨h.result.1, owned⟩, h.redirects, h.within, h.empty,
+  refine ⟨g.reserved h.used, fun e he => g.owner (h.windowOwners e he), ⟨h.result.1, owned⟩, h.redirects, h.within, h.empty,
     ⟨by simp, by simp⟩, by simp, by simp, ?_, ?_, ?_, ?_⟩
   all_goals simp [Lineage.running, Queue]
 
@@ -349,7 +383,7 @@ theorem Executing.discardResult {results : List Owned} {walk : Owned → List Ob
   have q := r.quiet.trans (Quiet.write (.inl localSlot) rfl write)
   refine r.turn.quiet q ?_ eq
   have ok := r.turn.ok
-  refine ⟨⟨rfl, rfl, id, fun _ => rfl, rfl⟩, ok.used, ok.result, ok.redirects, ok.within,
+  refine ⟨⟨rfl, rfl, id, fun _ => rfl, rfl⟩, ok.used, ok.windowOwners, ok.result, ok.redirects, ok.within,
     ok.empty, ⟨by simp, by simp⟩, ?_, by simp, ?_, by simp [running], by simp [running], by simp [running]⟩
   · exact fun _ _ => ⟨[.release (discardedResultPlace f.act) walk], f.act, rfl⟩
   · intro p hp
@@ -391,7 +425,7 @@ theorem Executing.ret (b : Option WindowBoundary) {results : List Owned}
         all_goals first
           | (cases run; done)
           | exact run
-      refine r.pop (eff := eff) (w := w) ws ?_ eq
+      refine r.pop (eff := eff) (w := w) ws (r.windowOwners b) ?_ eq
       change writePairs (popped u st.id f.act) st.id st.writes
         (if !f.dests.isEmpty then (f.dests.map st.reached).zip (results.map Held.owned)
          else []) = .ok w at hw

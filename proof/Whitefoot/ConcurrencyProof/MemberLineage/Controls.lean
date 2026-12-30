@@ -48,7 +48,7 @@ theorem Executing.exit (b : Option WindowBoundary) {ends : List String} {rel : L
   simp only [applyControl] at run
   split at run
   · exact r.turn.quiet (r.quiet.trans q) ((Edit.go r.turn.ok r.frames pt safe).withWindows
-      (windowStrand (running st) fs (.scopeExit ends rel pt) b).windows) run
+      (windowStrand (running st) fs (.scopeExit ends rel pt) b).windows (r.windowOwners b)) run
   · cases run
 
 theorem Executing.waitHost {fn : HostFn} {args : List Owned} {dest : Place}
@@ -57,7 +57,7 @@ theorem Executing.waitHost {fn : HostFn} {args : List Owned} {dest : Place}
     Edit m st { running st with
       mode := .host k dest writes pt none, frames := { f with point := pt } :: fs } := by
   have ok := (r.go pt).sound
-  refine ⟨⟨rfl, rfl, fun h => h, fun _ => rfl, rfl⟩, ok.used, ok.result, ok.redirects, ok.within,
+  refine ⟨⟨rfl, rfl, fun h => h, fun _ => rfl, rfl⟩, ok.used, ok.windowOwners, ok.result, ok.redirects, ok.within,
     ok.empty, ok.stack, by simp [running], ok.finished,
     ok.pending, ?_, by simp, by simp⟩
   intro _ _ _ _ _ eq
