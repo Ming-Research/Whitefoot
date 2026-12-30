@@ -181,7 +181,9 @@ fn graph_check_without_entry_retains_module_verdicts() {
     assert!(!verdicts.is_empty(), "cold check did not retain module verdicts");
     let marker = std::time::UNIX_EPOCH + Duration::from_secs(86_400);
     for path in &verdicts {
-        std::fs::File::open(path)
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(path)
             .expect("open retained verdict")
             .set_times(std::fs::FileTimes::new().set_modified(marker))
             .expect("mark retained verdict");
@@ -192,6 +194,34 @@ fn graph_check_without_entry_retains_module_verdicts() {
     }
     assert!(records(&cache, "composition-verdicts").is_empty());
     std::fs::remove_dir_all(&root).expect("remove graph check directory");
+}
+
+#[test]
+fn graph_check_without_entry_only_checks_registered_modules() {
+    let root = scratch("module-only-invalid-entry");
+    write_program(&root, 3);
+    let graph = root.join("modules.wfg");
+    std::fs::write(&graph, "pkg: [std::process];\n\nentry first = pkg::missing;\n")
+        .expect("write a graph with an invalid entry selection");
+    let check = |arguments: &[&str]| {
+        output_within(
+            Command::new(crate::compiler_under_test())
+                .arg("--graph")
+                .arg(&graph)
+                .arg("--check")
+                .arg("--cache")
+                .arg(root.join("cache"))
+                .args(arguments),
+            Duration::from_secs(60),
+        )
+        .expect("check the module program")
+    };
+    let module_only = check(&[]);
+    assert!(module_only.status.success(), "{module_only:?}");
+    let entry = check(&["--entry", "first"]);
+    assert!(!entry.status.success(), "{entry:?}");
+    assert!(String::from_utf8(entry.stderr).unwrap().contains("missing"));
+    std::fs::remove_dir_all(root).expect("remove entry check directory");
 }
 
 #[test]

@@ -842,7 +842,8 @@ fn backend_link_reports_unresolved_host_symbol() {
     std::fs::remove_dir_all(&directory).expect("remove backend test directory");
     assert!(error.contains("clang link failed"), "{error}");
     assert!(error.contains("wf_missing_backend_test_symbol"), "{error}");
-    assert!(error.contains("undefined") || error.contains("unresolved"), "{error}");
+    let lower = error.to_ascii_lowercase();
+    assert!(lower.contains("undefined") || lower.contains("unresolved"), "{error}");
     assert!(
         !error.contains(TRAILER.trim()),
         "link failure dumped the LLVM module"
