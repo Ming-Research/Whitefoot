@@ -318,16 +318,29 @@ private def swapTrace (input : Option Prelude.KeySet) : Option (Bool × Bool × 
   let f ← src.fn? "main"
   let (pos, _) ← (typedExprs f).find? fun pair =>
     (String.join (pair.2.tokens.map (·.text))).startsWith "swap("
-  let entered := ms.any fun m => ((m.strand? []).bind (·.frames.head?)).any fun frame =>
-    frame.point.pos == pos && frame.point.phase == 0 &&
-      m.store.get? (at_ "spare") == some (.owned spare) &&
-      m.store.get? ((at_ "m").entry [97]) == some (.owned empty)
-  let written := ms.any fun m => m.store.get? (at_ "spare") == some (.owned empty) &&
-    m.store.get? ((at_ "m").entry [97]) == some (.owned spare)
-  guard (entered == (!(input.getD {}).keys.isEmpty))
-  return (result == [.owned (.int 64 false 1)], formed, entered && written)
+  let entries ← (scopeAt f pos).lookup "entries"
+  let left := at_ "spare"
+  let right := (at_ "m").entry [97]
+  let entered := fun (m : Machine SourcePt) =>
+    ((m.strand? []).bind (·.frames.head?)).any fun frame =>
+      frame.point.pos == pos && frame.point.phase == 0
+  guard (ms.any entered == (!(input.getD {}).keys.isEmpty))
+  let exchanged := (ms.zip ms.tail).any fun (m, next) => Id.run do
+    if !entered m then return false
+    let some held := m.store.get? (at_ entries) | return false
+    let accesses := (next.trace.toList.drop m.trace.size).filterMap fun e =>
+      match e.kind with
+      | .access a => if a.place == left || a.place == right then some (a.kind, a.place) else none
+      | _ => none
+    return held == selection && held.endedBy (.write left) &&
+      !held.endedBy (.write right) &&
+      m.store.get? left == some (.owned spare) && m.store.get? right == some (.owned empty) &&
+      accesses == [(.read, left), (.read, right), (.write, left), (.write, right)] &&
+      next.store.get? left == some (.owned empty) && next.store.get? right == some (.owned spare)
+  let expected : Int := if input.isSome then 1 else 0
+  return (result == [.owned (.int 64 false expected)], formed, exchanged)
 
-#guard swapTrace none == some (false, false, false)
+#guard swapTrace none == some (true, false, false)
 #guard swapTrace (some {}) == some (true, true, false)
 #guard swapTrace (some MapMeasures.oneKey) == some (true, true, true)
 
