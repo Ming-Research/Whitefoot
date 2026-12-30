@@ -812,13 +812,8 @@ def unproved (m : SoloMember) (prm : RowParams) (src : Source) (f : SourceFn)
   let states := siteStatesOf c derives
   let mine := m.holds f.name
   let at_ := fun (what : String) (p : SPt) => s!"{what} at {p.pos}, phase {p.phase}"
-<<<<<<< HEAD
-  let judged := rowRejections sp c derives ++ subscriptRejections c derives ++ payloadRejections c derives ++
-    rangeRejections c derives
-=======
-  let judged := (siteEdges c states).flatMap fun (p, st, acts) =>
-    if mine p then refusedAt p (siteFaults sp derives st acts) else []
->>>>>>> e05fce5f6cfb0493820b8b44c24a57d53dab67c1
+  let judged := ((siteEdges c states).flatMap fun (p, st, acts) =>
+    if mine p then refusedAt p (siteFaults sp derives st acts) else []) ++ payloadRejections c derives
   (if m.unreadConstruction prm src f then ["an invariant or a certificate"] else []) ++
     (m.refusedHeaders prm src f c).map (at_ "an invariant of a header") ++
     m.gaps prm src f c states ++

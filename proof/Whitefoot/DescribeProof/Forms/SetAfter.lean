@@ -41,6 +41,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
 
 /-- A target found by a row past its slot, as `does_target` finds it. -/
 theorem past_target (row : AtRow R src env entryStart m prior s f st0 strand fn pt pi rd fuel written) {p : Tree}
+    (origin : RowOrigin R src f fn rd f.point.pos written p)
     (inside : Walked fn f.point.pos written p) (place : p.prod = "place") {tag v : String}
     {ws done : List (Act (R.setting src))} (gives : targetActs rd fuel tag v p = some ws)
     (along : Along R src m prior s f st0 inputs done a held) (edge : OnEdge R src f st0 (done ++ ws)) {h : Held}
@@ -69,7 +70,7 @@ theorem past_target (row : AtRow R src env entryStart m prior s f st0 strand fn 
       have edge : OnEdge R src f st0 (done ++ as ++ [act]) := by
         rw [List.append_assoc]
         exact edge
-      refine past_place row inside place found along edge (fun _ => ?_) past
+      refine past_place row origin inside place found along edge (fun _ => ?_) past
         fun h' b out acc s1 along' walked past is => ?_
       · obtain ⟨path, mem, used⟩ := writing_place writes
         exact ⟨act, path, mem, used, edge⟩
@@ -84,6 +85,7 @@ def TargetFits {σ : StateSetting} (st : State σ) (rd : ActReads σ) (fuel : Na
 /-- An assignment whose value a call returned. -/
 theorem set_after_takes (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 1, caller⟩ pi rd fuel written)
     (kind : pi.stmt.prod = "set_stmt") {p : Tree} (target : pi.stmt.kids.find? (·.prod == "place") = some p)
+    (origin : RowOrigin R src f fn rd f.point.pos written p)
     (within : Walked fn f.point.pos written p) (place : p.prod = "place")
     (update : updateOf (R.params src) (R.source src) pi.stmt = none)
     (updated : targetUpdateOf? (R.params src) (R.source src) name pi.stmt = none) (spare : Spare R src m f strand)
@@ -156,7 +158,7 @@ theorem set_after_takes (row : AtRow R src env entryStart m prior s f st0 strand
       Bool.false_eq_true, ↓reduceIte]
     intro stood
     refine does_take row.plain free owned stood fun h s0 acc got past => ?_
-    refine past_target row within place writes begun.along edge_ (slot h got) past
+    refine past_target row origin within place writes begun.along edge_ (slot h got) past
       fun q act before c last acc s1 along past eq written => ?_
     have eq : before ++ [act] = ws := eq
     have edge' : OnEdge R src f st0 (before ++ [act]) := by

@@ -49,9 +49,12 @@ private theorem cons_read {x y : Owned} {i : Nat} :
       rw [shapeAt_some, shapeAt_some, step, step y]
       exact shapes p le
 
-private theorem mix_shape {x y : Owned} (h : SameParts x y) : x.shape = y.shape := by
+private theorem mix_shape {x y : Owned} (h : SameParts x y) (heap : x.heap? = y.heap?) :
+    x.shape = y.shape := by
   cases h with
-  | agg _ _ _ _ eq => simp [Owned.shape, eq]
+  | agg hp hp' _ _ _ eq =>
+    have same : hp = hp' := Option.some.inj heap
+    simp [Owned.shape, same, eq]
   | keyed => rfl
 
 theorem ReadAlong.mixed (same : ReadAlong (some old) (some input) q) (mix : Mix old input final) :
@@ -69,10 +72,14 @@ theorem ReadAlong.mixed (same : ReadAlong (some old) (some input) q) (mix : Mix 
   cases localMix with
   | left => exact shape
   | right => rfl
-  | parts _ _ _ header _ _ _ =>
+  | parts _ _ _ header heap _ _ _ =>
+    have project (w : Owned) : w.heap? = w.shape.map Prod.fst := by cases w <;> rfl
+    have alike : a.heap? = b.heap? := by
+      rw [project, project, show a.shape = b.shape from Option.some.inj shape]
+    have stored : c.heap? = b.heap? := heap.elim (·.trans alike) id
     rcases header with left | right
-    · exact (congrArg some (mix_shape left).symm).trans shape
-    · exact congrArg some (mix_shape right).symm
+    · exact (congrArg some (mix_shape left (alike.trans stored.symm)).symm).trans shape
+    · exact congrArg some (mix_shape right stored.symm).symm
 
 /-- Descend through just the named child of each common aggregate.
 The room condition is needed when the incoming version has grown. -/
@@ -115,7 +122,7 @@ theorem ReadAlong.overlay (change : DiffersAt N R old incoming)
         · simp only [Owned.partCount] at eq
           rcases growth with sameSize | ⟨grows, le⟩
           · omega
-          · have := room [] hp t rs xs grows (.nil _) (by simp [Owned.at?]) (by simp [Owned.at?])
+          · have := room [] hp hp t rs xs grows (.nil _) (by simp [Owned.at?]) (by simp [Owned.at?])
             omega
         · exact eq.symm
       apply cons_read.mpr

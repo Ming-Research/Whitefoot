@@ -20,13 +20,13 @@ variable {s t : Store} {z : Place} {W : Place → Prop}
 private theorem parent_equal (same : SameParent s t z)
     (children : ∀ i, ownedAt s (z.below [i]) = ownedAt t (z.below [i])) :
     ownedAt s z = ownedAt t z := by
-  have parts : ∃ a b, ownedAt s z = some a ∧ ownedAt t z = some b ∧ SameParts a b := by
+  have parts : ∃ a b, ownedAt s z = some a ∧ ownedAt t z = some b ∧ SameParts a b ∧ a.heap? = b.heap? := by
     rcases same with ⟨hp, tag, ps, qs, left, right, len⟩ | ⟨m, n, left, right, _⟩
-    · exact ⟨_, _, left, right, .agg hp tag ps qs len⟩
-    · exact ⟨_, _, left, right, .keyed m n⟩
-  obtain ⟨a, b, left, right, alike⟩ := parts
+    · exact ⟨_, _, left, right, .agg hp hp tag ps qs len, rfl⟩
+    · exact ⟨_, _, left, right, .keyed m n, rfl⟩
+  obtain ⟨a, b, left, right, alike, heap⟩ := parts
   rw [left, right]
-  exact congrArg some (alike.ext fun i => by rw [← owned_below left, ← owned_below right, children])
+  exact congrArg some (alike.ext heap fun i => by rw [← owned_below left, ← owned_below right, children])
 
 private theorem subtree_equal (change : Changed W s t) (n : Nat)
     (bound : ∀ q, W q → q.path.length < z.path.length + n)
@@ -168,9 +168,9 @@ the descriptor or its descendants without authorizing a machine edit there. -/
 theorem support_row {C P : Type} [Code C P] [DecidableEq T] (d : RowDone C P T)
     (outside : RowEdits.Outside d c.root)
     (off : ∀ y, RowEdits.Entry d y → (∀ n, y.root ≠ .constant n) → y.covers c = false)
-    (addr : RowEdit.addressTy d.R.tc d.m.store (RowKept.startTy d.toRowContext) c = some b)
+    (addr : RowEdit.addressTy d.R.tc d.m.store (RowKept.startTy d.toRowContext.toInput) c = some b)
     (elem : d.R.tc.elem b = some u) (slot : j ≠ Layout.slots) (len : j ≠ Layout.len) :
-    RowEdit.addressTy d.R.tc d.store (RowKept.startTy d.toRowContext) c = some b ∧
+    RowEdit.addressTy d.R.tc d.store (RowKept.startTy d.toRowContext.toInput) c = some b ∧
       ownedAt d.store (c.below [j]) = ownedAt d.m.store (c.below [j]) ∧
       ∀ x : RowAccess d.toRowRun, x.access.kind ≠ .read → x.access.place.overlaps (c.below [j]) = false := by
   have kept : (WaitingKept.limits d).kept (c.below [j]) := by

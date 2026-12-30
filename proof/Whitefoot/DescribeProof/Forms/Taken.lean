@@ -542,12 +542,8 @@ theorem does_place (expressions : ExpressionsTake R src env entryStart m prior) 
       Does strand.reach Post (R.SiteReached src) (k h) b.store acc) :
     Does strand.reach Post (R.SiteReached src) (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p k)
       a.store acc :=
-<<<<<<< HEAD
-  does_place_near expressions ready at_ fn_ reads (Nat.le_refl _) inside origin place gives along edge uses stood rest
-=======
-  does_place_near expressions ready at_ fn_ reads (Nat.le_refl _) inside place gives along edge uses stood
+  does_place_near expressions ready at_ fn_ reads (Nat.le_refl _) inside origin place gives along edge uses stood
     fun h b out acc along taken stood _ => rest h b out acc along taken stood
->>>>>>> 392a4fdb04e1d1ce5efc2f5e22d1a01a94786b7f
 
 /-- A write whose act names its place, where the store has one there, and its
 content, which has the place's type. What follows is given the act taken by

@@ -95,11 +95,83 @@ structure StepInputs (l : CertifiedAt) (prm : RowParams) (r : SoloReads src)
   scale : ∀ m e k, s.scaled = some (m, e, k) →
     FoldInputs (l.settingWith prm src r) st f m e ∧ ScaleInputs (l.scope prm src) f s m
 
+private theorem loop_keeps {α β : Type} {xs : List α} {init out : β}
+    {step : α → β → Option (ForInStep β)} (P : β → Prop)
+    (run : forIn xs init step = some out) (start : P init)
+    (kept : ∀ x y z, P y → step x y = some z → match z with
+      | .yield t | .done t => P t) : P out := by
+  induction xs generalizing init with
+  | nil =>
+    cases run
+    exact start
+  | cons x xs ih =>
+    rw [List.forIn_cons] at run
+    obtain ⟨z, hz, rest⟩ := Option.bind_eq_some_iff.mp run
+    have next := kept x init z start hz
+    cases z with
+    | done t => cases rest; exact next
+    | yield t => exact ih rest next
+
+/-- Selecting quotient instances changes only the facts. In particular the
+frame still reads the same roots and the same reference targets. -/
+private theorem selected_facts {σ : StateSetting} {s t : State σ} {o : Obligation}
+    (selected : rowProblem s o = some t) : ∃ fs, t = { s with facts := fs } := by
+  unfold rowProblem at selected
+  dsimp only at selected
+  split at selected
+  · cases selected
+    exact ⟨_, rfl⟩
+  unfold selectedFamilies at selected
+  dsimp only at selected
+  obtain ⟨_, _, selected⟩ := Option.bind_eq_some_iff.mp selected
+  obtain ⟨_, _, selected⟩ := Option.bind_eq_some_iff.mp selected
+  obtain ⟨⟨_, _⟩, _, selected⟩ := Option.bind_eq_some_iff.mp selected
+  obtain ⟨⟨_, _⟩, _, selected⟩ := Option.bind_eq_some_iff.mp selected
+  obtain ⟨_, run, last⟩ := Option.bind_eq_some_iff.mp selected
+  cases last
+  let P := fun u : State σ => ∃ fs, u = { s with facts := fs }
+  refine loop_keeps P run ⟨_, rfl⟩ ?_
+  rintro ⟨fact, clause, var, a, js⟩ y z start step
+  obtain ⟨_, _, step⟩ := Option.bind_eq_some_iff.mp step
+  obtain ⟨_, inner, last⟩ := Option.bind_eq_some_iff.mp step
+  cases last
+  refine loop_keeps P inner start ?_
+  rintro j _ z ⟨fs, rfl⟩ given
+  cases given
+  dsimp only [P, State.addFact]
+  split <;> exact ⟨_, rfl⟩
+
+private theorem sources_facts {σ : StateSetting} {s : State σ} {v : SValuation}
+    {f : RelFrame σ.toRelSetting} {us : List ReadUse} (fs : List Fact)
+    (sources : FrameSources σ s v f us) : FrameSources σ { s with facts := fs } v f us := by
+  have targets : ∀ n x, ({ s with facts := fs } : State σ).targetsOf n x = s.targetsOf n x := by
+    unfold State.targetsOf
+    intro n
+    induction n with
+    | zero => exact fun _ => rfl
+    | succ n ih =>
+      intro x
+      simp only [State.targetsVia, ih]
+      rfl
+  refine ⟨sources.1, fun u hu => ⟨(sources.2 u hu).1, ?_⟩⟩
+  intro entry sel r ver root version reads
+  unfold State.readsTarget State.singleTarget State.hasAlternatives at reads
+  simp only [targets] at reads
+  obtain ⟨e, ty, lookup, referent, selected⟩ :=
+    (sources.2 u hu).2 entry sel r ver root version reads
+  refine ⟨e, ty, lookup, referent, ?_⟩
+  unfold SelectedSource
+  simp only [targets]
+  exact selected
+
 theorem stepAt (laws : StateLaws (siteStateSetting src))
     (ints : (siteStateSetting src).toRelSetting.IntsHaveNoParts)
     (model : ModelsUnder (siteStateSetting src) st f w)
     (constants : ConstantsInStore (siteStateSetting src).toRelSetting f)
-    {s : FormedStep} (inputs : StepInputs l prm r st f w s) :
+    {s : FormedStep} (inputs : StepInputs l prm r st f w s)
+    (facts : s.heldInstance (l.settingWith prm src r) st = none →
+      ∀ t, rowProblem st (.holds .localInvariant 0 s.derived none) = some t → t ≠ st →
+        FactsHold (siteStateSetting src) t w f.entry f.now f.history) :
     CertStepAt (l.settingWith prm src r) (l.scope prm src) st f s := by
   refine ⟨?_, ?_, inputs.scale⟩
   · intro fact args out named got
@@ -117,8 +189,20 @@ theorem stepAt (laws : StateLaws (siteStateSetting src))
       exact lexical ints model found (source pair hit a xs found) got
   · intro missing proved
     obtain ⟨reads, sources⟩ := inputs.reads missing
-    exact ObligationProblem.derives_sound laws st (.holds .localInvariant 0 s.derived none) f w
-      proved model reads sources constants
+    let o := Obligation.holds .localInvariant 0 s.derived none
+    change (rowProblem st o).any (fun t => ObligationProblem.derives t o) = true at proved
+    cases selected : rowProblem st o with
+    | none => simp [selected] at proved
+    | some t =>
+      rw [selected] at proved
+      by_cases same : t = st
+      · subst t
+        exact ObligationProblem.derives_sound laws st o f w proved model reads sources constants
+      have valid := facts missing t selected same
+      obtain ⟨fs, rfl⟩ := selected_facts selected
+      obtain ⟨choices, bound, names, typed, roots, agree, _⟩ := model
+      exact ObligationProblem.derives_sound laws { st with facts := fs } o f w proved
+        ⟨choices, bound, names, typed, roots, agree, valid⟩ reads (sources_facts fs sources) constants
 
 theorem stepsAtEntry {R : SoloReader src} {j : StepJudge} {b : Bool}
     {steps : List ProofUse} {rels : List Stated}
@@ -130,7 +214,10 @@ theorem stepsAtEntry {R : SoloReader src} {j : StepJudge} {b : Bool}
     (constants : ConstantsInStore (siteStateSetting src).toRelSetting f)
     (inputs : ∀ formed, formSteps (l.settingWith prm src r) (l.scope prm src) steps = .ok formed →
       ∀ s ∈ formed, inactiveStep src (SiteTypes.read src) (l.scope prm src) s = false →
-        StepInputs l prm r st f w s) :
+        StepInputs l prm r st f w s ∧
+          (s.heldInstance (l.settingWith prm src r) st = none →
+            ∀ t, rowProblem st (.holds .localInvariant 0 s.derived none) = some t → t ≠ st →
+              FactsHold (siteStateSetting src) t w f.entry f.now f.history)) :
     ∀ q ∈ rels, Holds (siteStateSetting src).toRelSetting f q := by
   unfold CertifiedAt.judge at judge
   obtain ⟨r', hr, judge⟩ := Option.bind_eq_some_iff.mp judge
@@ -149,7 +236,8 @@ theorem stepsAtEntry {R : SoloReader src} {j : StepJudge} {b : Bool}
     refine cert_steps_of_subset _ _ _ f eq (fun _ hs => (List.mem_filter.mp hs).1) derived ?_
     intro s hs
     obtain ⟨mem, active⟩ := List.mem_filter.mp hs
-    exact stepAt laws ints model constants (inputs formed eq s mem (by simpa using active))
+    obtain ⟨given, facts⟩ := inputs formed eq s mem (by simpa using active)
+    exact stepAt laws ints model constants given facts
 
 /-- The access frame may add names. Only names used by a step have
 to keep their bindings in the same stores and history. -/

@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Expressions.HeldOrigins
 import Whitefoot.DescribeProof.Forms.Formals
 import Whitefoot.DescribeProof.Forms.ListArrival
 import Whitefoot.DescribeProof.Forms.SecondStatement
@@ -138,6 +139,34 @@ private theorem handle_typed {σ : StateSetting} (laws : StateLaws σ) {ty : σ.
 variable {R : Reader} {program : SourceProgram} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
   {st0 : State (R.setting program)} {inputs : SValuation → Prop}
+
+/-- A held expression belongs to the rewrite of this result at its evaluation phase. -/
+theorem ValueRow.source {rd : ActReads (R.setting program)}
+    (form : ValueRow (actReads (R.params program) (R.stateParams program) (R.source program) fn f.point)
+      f.point.pos s0.stmt e second stmt rd written value gone)
+    (h : Here R program m prior s f strand fn s0 st0 inputs) (reads : R.Reads program)
+    (at_ : listStage? (R.params program) (R.source program) f.point.fn s0.stmt f.point.phase = some (es, i, second))
+    (item : es[i]? = some e) :
+    HeldOrigin.FromRow (R.params program) (R.source program) fn f.point stmt written value := by
+  cases form with
+  | direct => exact .inl rfl
+  | held move moves later =>
+    obtain ⟨ret, exprs, _⟩ := stage (pt := f.point) (s0 := s0) at_
+    have inside : e ∈ rowExprs s0.stmt := by
+      simp only [rowExprs, ret, exprs]
+      exact List.mem_of_getElem? item
+    have W := row_written (root_of (stmt_derived reads h.mem h.stands)) inside
+    have kids := singleton_row W
+    obtain ⟨ops, shape, _⟩ := moved_written moves kids.rows W
+    have moved : RowKids (withOperands e ops) move.stmt := by
+      rw [shape]
+      refine kids.moved W.prod fun c eq => ?_
+      rw [eq]
+      exact withOperands_one c ops
+    rw [h.named, later] at at_
+    refine HeldOrigin.staged h.caller h.stands at_ item moves ?_
+    rw [moved.rows]
+    rfl
 
 /-- A one-argument object operation that holds a part cannot also have
 a borrowing argument. Every held binding is consumed by that argument. -/
@@ -304,7 +333,14 @@ theorem object_row {rd : ActReads (R.setting program)} {op : ObjectOp} {a : Tree
       · cases mem
   obtain ⟨acts, y, ty, gives, typeEq, eq, dst, noCall, noExit⟩ := made
   rw [← original, typeEq]
-  refine object_takes premises free reach within others here atReads stageAt item name inside gives steps
+  obtain ⟨ck, call, args⟩ := object_call object
+  have arg : Tree.node "atom" ak ∈ operandsOf value := by
+    rw [operandsOf, call]
+    change Tree.node "atom" ak ∈ argumentsOf ck
+    rw [← args]
+    exact List.mem_cons_self
+  have origin := ((form.source here premises.reads stageAt item).argument arg).origin atReads.reads
+  refine object_takes premises free reach within others here atReads stageAt item name inside origin gives steps
     (typed ty typeEq) ?_ ?_ member eq dst noCall noExit closed
   · intro z mem
     obtain ⟨x, rfl, _⟩ := held z mem

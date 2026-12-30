@@ -245,7 +245,7 @@ private def observe {C P : Type} [Code C P] (c : C) (env : Env) (takeSite : Bool
     let done := after || (before && afterAppend m.store r)
     match (nextMachines c env m).head? with
     | some next => observe c env takeSite n seen done next
-    | none => done && m.ended == some (.owned (Fixture.statusV 0)) &&
+    | none => done && m.ended == some [.owned (Fixture.statusV 0)] &&
         m.members.any (fun (_, k) => k.taken == takeSite) &&
         CallForms.hostCalls m.trace.toList == [("std::process::exit_status", [CallForms.codeV 0])]
 
@@ -308,7 +308,7 @@ def hostExecution (takeSite : Bool) : Option Bool := do
   let c := { l with code := l.code.withSites l.src l.prm }
   let .ended h m := Kernel.run (c.withInputs clock) env 200 | return false
   let trace := m.trace.toList
-  return h == .owned (Fixture.statusV 0) && m.members.any (fun (_, k) => k.taken == takeSite) &&
+  return h == [.owned (Fixture.statusV 0)] && m.members.any (fun (_, k) => k.taken == takeSite) &&
     CallForms.hostCalls trace == [("std::time::now", []), ("std::process::exit_status", [CallForms.codeV 0])] &&
     trace.any fun e => match e.kind with
       | .hostNow "std::time::now" [] 0 v ws _ => e.origin == [0] && v == .owned instant && ws == [.owned clock]

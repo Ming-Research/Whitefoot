@@ -206,15 +206,7 @@ theorem does_target (row : AtRow R src env entryStart m prior s f st0 strand fn 
       have edge : OnEdge R src f st0 (done ++ as ++ [act]) := by
         rw [List.append_assoc]
         exact edge
-<<<<<<< HEAD
-      have formed : st0.actsFormed (done ++ as) = true := by
-        obtain ⟨after, mem⟩ := edge.before
-        exact row.formed _ after mem
-      rw [actsFormed_append, Bool.and_eq_true] at formed
       refine does_place row.expressions row.ready row.at_ row.fn_ row.reads inside origin place found along edge
-=======
-      refine does_place row.expressions row.ready row.at_ row.fn_ row.reads inside place found along edge
->>>>>>> 392a4fdb04e1d1ce5efc2f5e22d1a01a94786b7f
         (fun _ => ?_) stood fun h' b out acc along' walked stood is => ?_
       · obtain ⟨path, mem, used⟩ := writing_place writes
         exact ⟨act, path, mem, used, edge⟩

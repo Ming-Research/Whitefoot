@@ -131,10 +131,6 @@ def nullaryRead (prm : RowParams) (src : Source) (e : Tree) : Bool :=
     | _ => true
   | _ => true
 
-<<<<<<< HEAD
-/-- What the kernel decides of a source that writes no invariant, no
-separation certificate and no range parameter, and its reading. -/
-=======
 /-- Whether a source moves each part of a binding as an operand, out of no
 element. -/
 def partsDirect (src : Source) : Bool :=
@@ -156,9 +152,8 @@ theorem partsDirect_iff {src : Source} : PartsMovedDirectly src ↔ partsDirect 
     rw [stands] at at_
     exact List.all_eq_true.mp (List.all_eq_true.mp at_ e he) a ha
 
-/-- What the kernel decides of a source that writes no invariant and no
-separation certificate, and its reading. -/
->>>>>>> 392a4fdb04e1d1ce5efc2f5e22d1a01a94786b7f
+/-- What the kernel decides of a source that writes no invariant, no
+separation certificate and no range parameter, and its reading. -/
 structure ReadingFacts (src : Source) (prm : RowParams) (sp : SourceStateParams σ) : Prop where
   names : (src.fns.map (·.name)).Nodup
   roots : ∀ f ∈ src.fns, (bindingRoots f).Nodup

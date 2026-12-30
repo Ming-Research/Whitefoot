@@ -14,7 +14,8 @@ are apart.
 
 Of each program it is decided that
 
-- every edge is formed and followed, and no judgment of the state refuses it;
+- every edge is formed and followed. The state judgments refuse only the two
+  variant tests described below for `payloadRun`;
 - its run ends with status 0, each state on the way covers the store, and each act of each
   edge of the run is taken;
 - each reference that a loop's header saved is at a place the header names, and there is one
@@ -44,10 +45,34 @@ def behind (text : String) : Except String Bool := do
     | .form _ root .. | .formRange _ _ root .. => differs root
     | _ => false
 
+/-- A subrun through `part` or `tail` expands to a path through `b.side.Held.cells`.
+The match proves the tag of the original scrutinee. After the write through
+`tail` and again after the join, the payload judgment asks for the tag on a
+new version of `b` when binding `x` and `last` respectively. -/
+def payloadRun :=
+  program crateDecl (lines (crate "5_u64" ++ ["let q = &b;"] ++ inPayload "q^.side"
+  (["let part = &p^[0_u64..3_u64];", "let x = &part^[0_u64..1_u64];"] ++ twice "i"
+  (["let tail = &part^[i..3_u64];", "set tail^[0_u64].left = 9_u64;", "set x = &tail^[0_u64..1_u64];"]) ++
+  ["if 0_u64 < x^.len {", "  let rest = &x^[0_u64..1_u64];", "  set rest^[0_u64].right = 5_u64;", "}",
+  "let last = &part^[1_u64..2_u64];", "set last^[0_u64].right = 4_u64;"]) ++ crateReads))
+
+private def judgments (what text : String) : List String :=
+  if text != payloadRun then refused (what, text, 0, 0) else
+  match treeOf text with
+  | none => [s!"{what}: no tree"]
+  | some tree =>
+    let code := symOf tree
+    let failures := StateJudgmentsProbe.refusalsOf (declaredParams tree none) (readSource tree) code srcDerives
+    let sites := (payloadRejections code srcDerives).filterMap fun r => match r.fault with
+      | .obligation (.entails [] (.rel (.isV (.name "the base") false "Held"))) => some r.point
+      | _ => none
+    if failures == { payload := 2 } && sites == [⟨"main", [5, 1, 2, 0, 2], 0, ""⟩, ⟨"main", [5, 1, 4], 0, ""⟩]
+    then [] else [s!"{what}: {repr failures}, Held tests at {repr sites}"]
+
 /-- What an accepted program does not meet. -/
 def unmet (what text : String) : List String :=
   let loops := (text.splitOn "for (").length > 1
-  DeclaredPlaces.problems what text ++ unfinished what text ++ refused (what, text, 0, 0) ++
+  DeclaredPlaces.problems what text ++ unfinished what text ++ judgments what text ++
     ((SelectedRuns.wrong text).map (s!"{what}: " ++ ·)) ++
     match placesAlong text with
     | .error e => [s!"{what}: {e}"]
@@ -64,12 +89,7 @@ The parent is a payload's run, or is bound once while a loop or a branch binds a
 reference, or is itself bound again, copied, or taken of a reference that is. -/
 
 def divided : List (String × String) := [
-  ("a run of a payload's run",
-     program crateDecl (lines (crate "5_u64" ++ ["let q = &b;"] ++ inPayload "q^.side"
-     (["let part = &p^[0_u64..3_u64];", "let x = &part^[0_u64..1_u64];"] ++ twice "i"
-     (["let tail = &part^[i..3_u64];", "set tail^[0_u64].left = 9_u64;", "set x = &tail^[0_u64..1_u64];"]) ++
-     ["if 0_u64 < x^.len {", "  let rest = &x^[0_u64..1_u64];", "  set rest^[0_u64].right = 5_u64;", "}",
-     "let last = &part^[1_u64..2_u64];", "set last^[0_u64].right = 4_u64;"]) ++ crateReads))),
+  ("a run of a payload's run", payloadRun),
   ("a run bound once beside one two loops bind again",
      program "" (lines ([four] ++ ["let part = &v[0_u64..4_u64];", "let x = &v[0_u64..1_u64];"] ++ twice "i"
      (["let s = &part^[i..3_u64];", "set s^[0_u64] = 9_u64;", "set x = &s^[0_u64..1_u64];"]) ++ twice "j"

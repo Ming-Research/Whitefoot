@@ -307,8 +307,8 @@ private theorem takes_none (respects : Respects d k) (x : RowAccess d.toRowRun)
 /-- Retain the prefix and the edit together, so that both addresses
 in a comparison can be interpreted at the access itself. -/
 theorem access_step (respects : Respects d k) (x : RowAccess d.toRowRun) (read : x.access.kind ≠ .read) :
-    Chain k d.R.tc (startTy d.toRowContext) d.m.store x.before ∧
-      Step k d.R.tc (startTy d.toRowContext) x.before x.access.place x.after := by
+    Chain k d.R.tc (startTy d.toRowContext.toInput) d.m.store x.before ∧
+      Step k d.R.tc (startTy d.toRowContext.toInput) x.before x.access.place x.after := by
   have inside : (RowEvent.accesses x.prior).length ≤ (RowEvent.accesses d.events).length := by
     obtain ⟨more, whole⟩ := own_execRow_extends _ _ _ _ _ _ _ x.rest
     rw [whole]

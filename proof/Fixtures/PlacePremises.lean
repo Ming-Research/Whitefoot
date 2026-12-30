@@ -220,7 +220,7 @@ def samePlaces : Held → Held → Bool
 
 /-- Compare two present runs. -/
 def sameRun (actual : Option Held) (expected : Held) : Bool :=
-  hasRange actual && sameHeld actual (some expected)
+  isRun actual && sameHeld actual (some expected)
 
 def rebase : Held → Held
   | .range b es ks => .range (Place.run (b.toPlace.below [7])) es ks
@@ -260,9 +260,6 @@ def says (c : Cut d) : List (String × Option Bool) :=
   let through := match c.act with
     | .lengthOf .. => none
     | _ => c.ref?
-  let isRun : Option Held → Bool := fun h => match h with
-    | some (.range ..) => true
-    | _ => false
   -- What a reference variable holds, where its binding is valid.
   let holds := fun (x : String) => do
     guard ((c.a.place x).any fun q => σ.refValid c.a.history q.root)
@@ -325,7 +322,7 @@ def says (c : Cut d) : List (String × Option Bool) :=
       if runs.isEmpty then none else some (runs.all fun (_, p) => p.run)),
    ("runs", if formsRun c.act then some c.namesRun else none),
    ("parent", match c.act.interval?, c.seen with
-      | some (_, _, parent), some obs => if hasRange (some obs.base) then some (c.parentAgrees parent obs.base) else none
+      | some (_, _, parent), some obs => if isRun (some obs.base) then some (c.parentAgrees parent obs.base) else none
       | _, _ => none),
    ("valid", match c.act with
       | .lengthOf _ ref => some (referenceValid c.st c.a c.v ref)

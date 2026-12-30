@@ -124,7 +124,7 @@ theorem bound_source (d : RowDone C P Ty) (x : RowAccess d.toRowRun) {r : Root} 
     have state : (d.captures (pre ++ [e])).input = (evStep d.context (d.captures pre).input e).1 :=
       RowShares.input_append d.toRowRun pre [e]
     rw [state]
-    exact bound_valid (RowBinding.event_clean split) (List.mem_of_getElem? slot)
+    exact bound_valid (RowBinding.event_clean (d := d.toRowContext.toInput) split) (List.mem_of_getElem? slot)
 
 /-- So the name is one the program declares. -/
 theorem bound_user (d : RowDone C P Ty) (x : RowAccess d.toRowRun) {r : Root} {ts : List Place}
@@ -176,7 +176,7 @@ theorem bound_owned (d : RowDone C P Ty) (x : RowAccess d.toRowRun) {ctl : Contr
     · exact keys g there valid k hk y eq
   have fit := (RowBoundary.boundary_sound d.toRowContext (EntryKeys.entryKeySetsHeld d.toRowContext)
     (RowShape.endShaped d) _ (pre ++ [e]) d.store d.events rfl cut).shaped.1
-  have none_ : boundaryHoles d.toRowContext (pre ++ [e]) = [] := by
+  have none_ : boundaryHoles d.toRowContext.toInput (pre ++ [e]) = [] := by
     unfold boundaryHoles
     split
     · rfl

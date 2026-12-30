@@ -21,7 +21,7 @@ def firstName (pos : SPos) (tag : String) : String := s!"{pos}.{0} {tag}"
 
 /-- Forming the read of a place asks that the root it reads is in the state, so
 the place is in use, and the read names the place as its walk does. -/
-theorem reading_inUse {q : PlaceAt} {name : String} {act : Act σ} (h : q.reading name = some act) {st : State σ}
+theorem reading_inUse_and_path {q : PlaceAt} {name : String} {act : Act σ} (h : q.reading name = some act) {st : State σ}
     (formed : act.formedIn st = true) (later : List (Act σ)) :
     q.InUse st (act :: later) ∧ ∃ path ∈ q.paths, act.place? = some path := by
   cases root : q.root with
@@ -87,6 +87,6 @@ theorem destructure_inUse {st : State σ} {edge : SymEdge σ} {acts later : List
   rw [splitEdge, actsFormed_append, Bool.and_eq_true] at formed
   have rest := formed.2
   rw [State.actsFormed, Bool.and_eq_true] at rest
-  exact reading_inUse read rest.1 later
+  exact reading_inUse_and_path read rest.1 later
 
 end Kernel.FormsProof

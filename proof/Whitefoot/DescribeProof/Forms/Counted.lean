@@ -253,13 +253,14 @@ theorem for_takes (row : AtRow R src env entryStart m prior s f st0 strand fn �
         ↓reduceIte]
       rw [atom_row isLo]
       intro stood
-      refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads (inside lo List.mem_cons_self) lower
+      refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads (inside lo List.mem_cons_self)
+        (by rw [row.whole rfl]; exact .plain) lower
         begun.along edgeLo stood (fun borrow => absurd (direct lo List.mem_cons_self) borrow) ?_
       intro h1 a1 out1 acc1 along1 _ stood value1
       rw [List.nil_append] at along1 stood value1
       rw [atom_row isHi] at stood ⊢
       refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads
-        (inside hi (List.mem_cons_of_mem _ List.mem_cons_self)) upper along1 edgeHi stood
+        (inside hi (List.mem_cons_of_mem _ List.mem_cons_self)) (by rw [row.whole rfl]; exact .plain) upper along1 edgeHi stood
         (fun borrow => absurd (direct hi (List.mem_cons_of_mem _ List.mem_cons_self)) borrow) ?_
       intro h2 a2 out2 acc2 along2 walked stood value2
       have value1 := valued_kept row.laws walked (along_ edgeHi).1 (along_ edgeHi).2 rootlessHi

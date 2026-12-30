@@ -72,7 +72,7 @@ theorem SupportWindow.row (d : RowDone C P T) {w : Ongoing d.R} (h : SupportWind
     (addr : RowEdit.addressTy d.R.tc d.m.store (d.R.rootTy w.below d.m.store) c = some b) :
     RowEdit.addressTy d.R.tc d.store (d.R.rootTy w.below d.store) c = some b ∧
       ownedAt d.store (c.below [j]) = ownedAt d.m.store (c.below [j]) ∧
-      RowEdit.addressTy d.R.tc d.store (RowKept.startTy d.toRowContext) c = some b ∧
+      RowEdit.addressTy d.R.tc d.store (RowKept.startTy d.toRowContext.toInput) c = some b ∧
       ∀ a ∈ RowEvent.accesses d.events, a.kind ≠ .read → a.place.overlaps (c.below [j]) = false := by
   have found : d.m.strand? w.call.strand = some d.st := by rw [← strand]; exact d.running.2.2.1
   obtain ⟨above, g, shape, act, point, _⟩ := during.parts found
@@ -101,7 +101,7 @@ theorem SupportWindow.row (d : RowDone C P T) {w : Ongoing d.R} (h : SupportWind
       (.entry e he writes q selected over))
   obtain ⟨_, root⟩ := RowHeldFit.root_typed addr
   have types := root.trans (WaitingKept.root_suffix d.reached mem low root).symm
-  have full : RowEdit.addressTy d.R.tc d.m.store (RowKept.startTy d.toRowContext) c = some b :=
+  have full : RowEdit.addressTy d.R.tc d.m.store (RowKept.startTy d.toRowContext.toInput) c = some b :=
     (RowOperands.addressTy_congr rfl types).symm.trans addr
   obtain ⟨_, elem⟩ := h.elem
   obtain ⟨next, kept, accesses⟩ := support_row d outside off full elem h.slot h.len
