@@ -115,19 +115,24 @@ theorem nested (kw : ReadWidths) (c : Ctx Ty) (a : AState Ty) (i : Sym) :
     induction n using Nat.strongRecOn with
     | ind n ih =>
       rw [Body.foldOffset, Body.foldOffset]
-      split
-      · exact .same
-      · apply Projects.operand
-        apply Projects.append _ .same
+      -- Both folds consult the same slot, with different result types.
+      cases c.body.offset? (.at n) with
+      | none => exact .same
+      | some pair =>
+        obtain ⟨p, sp⟩ := pair
+        dsimp only
+        apply Projects.operand
+        refine Projects.append ?_ .same
         apply walk
         intro j
         cases j with
         | header => exact .same
         | «at» m =>
-          dsimp only
-          split
-          · exact ih m (by assumption)
-          · exact .same
+          by_cases lt : m < n
+          · simp only [dif_pos lt]
+            exact ih m lt
+          · simp only [dif_neg lt]
+            exact .same
 
 theorem resolution (kw : ReadWidths) (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
     Projects kw c a (p.innerPlaces c.body) (resolveAccesses kw c a p) (directAccesses kw c a p) :=
