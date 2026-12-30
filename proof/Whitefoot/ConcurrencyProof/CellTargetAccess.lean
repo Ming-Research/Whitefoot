@@ -39,6 +39,89 @@ theorem selected {code : SiteCode} {r : StrandReach} {pt : SourcePt} {t : Store}
   obtain ⟨d, decl, rfl⟩ := Option.map_eq_some_iff.mp at_
   exact ⟨site, d, found, decl, rfl, rfl, rfl, SourceSite.cells_family (List.mem_of_getElem? decl)⟩
 
+/-- The statement cover gives a covering cell. At a source launch the
+bindings have distinct names, so even a write below a binding can have
+only its own declaration index. This does not yet exclude such a write. -/
+theorem touchesPart {code : SiteCode} {launch u u' : Machine SourcePt}
+    {g : Frame SourcePt} {members : List (SourcePt × List (String × Held))}
+    {cells : List Cell} {next : SourcePt} {site : SourceSite} {f : SourceFn}
+    {m : SoloMember} {den : Denotes SitePlace} {y v : StrandId}
+    {k : MemberKey} {pt : Option SourcePt} {j : Nat} {e : Event} {a : Access}
+    (start : AtSite code launch st g members cells next)
+    (found : code.siteAt g.point = some site) (part : x.In cells)
+    (permitted : SitesPermitted code) (fn : code.base.source.fn? site.fn = some f)
+    (member : m ∈ site.solo) (covers : StatementCovers code den u u' y v k pt)
+    (reading : code.ctxOf? u y = some (site.ctx code.base.params code.base.source f m))
+    (apart : CellsApart (site.ctx code.base.params code.base.source f m)
+      (den k.origin k.site) k.index (cells.map Cell.cell))
+    (outside : ∀ c ∈ cells.map Cell.cell, ¬ OwnRoot y c.root)
+    (new : u.trace.size ≤ j) (there : u'.trace[j]? = some e)
+    (kind : e.kind = .access a) (program : u'.objectReleaseAt j = false) (inside : y <+: e.origin)
+    (hit : x.cell.covers (u.standsFor a.place) = true) :
+    ∃ q p t, pt = some q ∧ (site.ctx code.base.params code.base.source f m).stmt? p = some t ∧
+      ((u.atStatement y v = true ∧ code.touches f q = true ∧
+        ∃ w ∈ (site.ctx code.base.params code.base.source f m).accumulates p t, w.cell = x.index) ∨
+        ∃ b ∈ (site.ctx code.base.params code.base.source f m).statementAccesses p,
+          ∃ fn param, b.use = .callWrite x.index fn param) ∧
+      ((code.launching? q = none ∧ p = q.pos) ∨
+        ∃ inner, code.launching? q = some inner ∧ inner.regions.any (·.isPrefixOf p) = true) := by
+  obtain ⟨_, _, row⟩ := start.2.2.2.2
+  obtain ⟨actual, atSite, _, listed, _⟩ := SiteCode.launch_row row
+  have same := Option.some.inj (atSite.symm.trans found)
+  subst actual
+  obtain ⟨other, d, atSite', decl, original, _⟩ := selected row part
+  have sameSite := Option.some.inj (atSite'.symm.trans found)
+  subst other
+  have index : (cells.map Cell.cell)[x.index]? = some x.cell := by
+    rw [listed, SourceSite.launchCells, List.getElem?_map, List.getElem?_map, decl, original]
+    rfl
+  have target : code.AccumulationTarget x.cell :=
+    ⟨launch, st, g, members, cells, next, start, x, part, rfl⟩
+  have touch : (u.standsFor a.place).overlaps x.cell = true := by simp [Place.overlaps, hit]
+  obtain ⟨q, p, t, l, n, point, stmt, use, atN, cover, where_⟩ :=
+    SiteCode.touchesAccumulate (code := code) (s := site) (places := cells.map Cell.cell)
+      (List.mem_of_find?_eq_some found) permitted fn member covers reading
+      (by rw [listed, SourceSite.launchCells, List.length_map, List.length_map]) apart outside
+      index target new there kind program inside touch
+  rw [listed, SourceSite.launchCells, List.getElem?_map, List.getElem?_map] at atN
+  obtain ⟨cl, atCl, rfl⟩ := Option.map_eq_some_iff.mp atN
+  obtain ⟨d', atD, rfl⟩ := Option.map_eq_some_iff.mp atCl
+  have roots := (ov_covers_iff.mp cover).1.symm.trans (ov_covers_iff.mp hit).1
+  rw [original] at roots
+  have names : d'.root = d.root := (Root.binding.inj roots).2
+  have distinct := SourceSite.cells_distinct code.base.params code.base.source site
+  have lt : n < ((site.cells code.base.params code.base.source).map (·.root)).length := by
+    rw [List.length_map]
+    exact (List.getElem?_eq_some_iff.mp atD).1
+  have eq : n = x.index := (List.Nodup.getElem?_inj lt distinct).mp
+      (by rw [List.getElem?_map, List.getElem?_map, atD, decl]; exact congrArg some names)
+  subst n
+  exact ⟨q, p, t, point, stmt, use, where_⟩
+
+private theorem viewCall {J : Judges SitePlace} {v : SiteView SitePlace} {i : Nat} {how : AccBy}
+    {g param : String} (accepted : v.acc J i = some how)
+    (call : Use.callWrite i g param ∈ v.footMembers.flatMap fun m => m.accesses.map (·.use)) :
+    J.Accepts g param := by
+  cases v with
+  | run ms => exact cellAcc_accepts accepted call
+  | loop it => exact cellAcc_accepts accepted call
+  | certified l => exact cellAcc_accepts accepted call
+
+/-- Read the call in the full selected view. Its cell number need not be
+zero. A call on another formal cannot supply this membership. -/
+theorem permittedCall {prm : RowParams} {src : Source} {site : SourceSite}
+    {f : SourceFn} {m : SoloMember} {i : Nat} {g param : String}
+    {a : FootAccess SitePlace} (ok : sitePermitted prm src site = true)
+    (fn : src.fn? site.fn = some f) (member : m ∈ site.solo)
+    (listed : i < (site.cells prm src).length)
+    (access : a ∈ (site.ctx prm src f m).view.accesses)
+    (call : a.use = .callWrite i g param) :
+    (siteJudges prm src [] []).Accepts g param := by
+  obtain ⟨ms, v, accepted, among⟩ := permitted_view_acc ok fn member listed
+  have use : Use.callWrite i g param ∈ v.footMembers.flatMap (fun b => b.accesses.map (·.use)) :=
+    List.mem_flatMap.mpr ⟨_, among, List.mem_map.mpr ⟨a, access, call⟩⟩
+  exact viewCall accepted use
+
 /-- The reader judges a candidate in isolation, so its use index here
 is zero even if the selected declaration has a later launch index. -/
 private theorem accepted {prm : RowParams} {src : Source} {serves : Serves}
@@ -240,5 +323,8 @@ theorem localLaunch {c : Started SiteCode} {env : Env} {last : Machine SourcePt}
 #print axioms calledBody
 #print axioms selected
 #print axioms permissions
+
+#print axioms touchesPart
+#print axioms permittedCall
 
 end Kernel.CellTargetAccess

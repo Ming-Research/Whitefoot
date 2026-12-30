@@ -288,12 +288,12 @@ theorem memberOf_view {prm : RowParams} {src : Source} {f : SourceFn} {outer : L
 def SourceSite.ctx (prm : RowParams) (src : Source) (s : SourceSite) (f : SourceFn) (m : SoloMember) : MemberCtx :=
   MemberCtx.of prm src f s.outer m ((s.cells prm src).map (·.root)) s.inner
 
-/-- In a derived site, each access a member's view tells of a listed cell
-accumulates it. -/
-theorem permitted_accumulates {prm : RowParams} {src : Source} {s : SourceSite} (ok : sitePermitted prm src s = true)
+/-- Keep the actual view and index for both direct uses and calls. -/
+theorem permitted_view_acc {prm : RowParams} {src : Source} {s : SourceSite} (ok : sitePermitted prm src s = true)
     {f : SourceFn} (fn : src.fn? s.fn = some f) {m : SoloMember} (member : m ∈ s.solo) {i : Nat}
     (listed : i < (s.cells prm src).length) :
-    ∀ a ∈ (s.ctx prm src f m).view.accesses, a.use.cell? = some i → a.use.accumulates = true := by
+    ∃ ms v, SiteView.acc (judgesOf prm src ms (s.loops src)) v i = some (s.cells prm src)[i].how.told ∧
+      (s.ctx prm src f m).view ∈ v.footMembers := by
   unfold sitePermitted at ok
   cases made : s.members prm src with
   | none =>
@@ -304,14 +304,21 @@ theorem permitted_accumulates {prm : RowParams} {src : Source} {s : SourceSite} 
     obtain ⟨v, view, judged⟩ := (Option.any_eq_true _ _).mp ((Bool.and_eq_true _ _).mp ok).2
     have each := List.all_eq_true.mp ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp judged).2).1 ((s.cells prm src)[i], i)
       (List.mem_zipIdx_iff_getElem?.mpr (List.getElem?_eq_getElem listed))
-    have accepted := SiteView.acc_accumulates (beq_iff_eq.mp each)
     obtain ⟨g, fn', all⟩ := SourceSite.members_some made
     cases fn.symm.trans fn'
     obtain ⟨y, hy, of⟩ := (mapM_some_each all).2 m member
-    rw [SourceSite.view_footMembers view] at accepted
-    have := accepted y.1 (List.mem_map.mpr ⟨y, hy, rfl⟩)
-    rw [memberOf_view of] at this
-    exact this
+    refine ⟨ms, v, beq_iff_eq.mp each, ?_⟩
+    rw [SourceSite.view_footMembers view]
+    exact List.mem_map.mpr ⟨y, hy, memberOf_view of⟩
+
+/-- In a derived site, each access a member's view tells of a listed cell
+accumulates it. -/
+theorem permitted_accumulates {prm : RowParams} {src : Source} {s : SourceSite} (ok : sitePermitted prm src s = true)
+    {f : SourceFn} (fn : src.fn? s.fn = some f) {m : SoloMember} (member : m ∈ s.solo) {i : Nat}
+    (listed : i < (s.cells prm src).length) :
+    ∀ a ∈ (s.ctx prm src f m).view.accesses, a.use.cell? = some i → a.use.accumulates = true := by
+  obtain ⟨_, _, accepted, among⟩ := permitted_view_acc ok fn member listed
+  exact SiteView.acc_accumulates accepted _ among
 
 theorem sitesOf_accumulates {prm : RowParams} {src : Source} {s : SourceSite} (site : s ∈ sitesOf prm src)
     {f : SourceFn} (fn : src.fn? s.fn = some f) {m : SoloMember} (member : m ∈ s.solo) {i : Nat}

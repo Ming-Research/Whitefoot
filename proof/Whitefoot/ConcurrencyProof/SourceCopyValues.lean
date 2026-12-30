@@ -44,7 +44,7 @@ theorem advance (old : LegalAt x z m.store)
     (exactPart : ∀ e ∈ stepEvents m n, ∀ a, e.kind = .access a → a.writes = true →
       a.place.overlaps (x.copy (z, 0)) = true →
         a.place = x.copy (z, 0) ∧ a.kind ≠ .consume)
-    (ed : Edits (fun p w => WrittenAt (stepEvents m n) p w ∧
+    (ed : Edits (fun p w => FrameStep.WrittenAt (stepEvents m n) p w ∧
       (p = x.copy (z, 0) → ∃ v, w = some (.owned v) ∧ sourceDomain x v))
       (x.copy (z, 0)).root m.store n.store) :
     LegalAt x z n.store ∧ (¬ FrameStep.Written (stepEvents m n) (x.copy (z, 0)) →
@@ -79,9 +79,9 @@ private theorem holds {F : Family} {T : Owned → Prop} {w : Option Held}
 /-- The interval proof only needs an owned value for each root edit.
 Keep the stronger predicate until the consumer asks for this projection. -/
 theorem ownedEdits {q : Place} {T : Owned → Prop}
-    (ed : Edits (fun p w => WrittenAt (stepEvents m n) p w ∧
+    (ed : Edits (fun p w => FrameStep.WrittenAt (stepEvents m n) p w ∧
       (p = q → ∃ v, w = some (.owned v) ∧ T v)) q.root m.store n.store) :
-    Edits (fun p w => WrittenAt (stepEvents m n) p w ∧
+    Edits (fun p w => FrameStep.WrittenAt (stepEvents m n) p w ∧
       (p = q → ∃ v, w = some (.owned v))) q.root m.store n.store := by
   apply ed.mono
   rintro p w ⟨seen, value⟩
@@ -106,7 +106,7 @@ theorem transfer {y : StrandId} {st : Strand SourcePt} {f : Frame SourcePt}
     (∀ e ∈ stepEvents m n, ∀ a, e.kind = .access a → a.writes = true →
       a.place.overlaps (x.copy (z, 0)) = true →
         a.place = x.copy (z, 0) ∧ a.kind ≠ .consume) ∧
-    Edits (fun p w => WrittenAt (stepEvents m n) p w ∧
+    Edits (fun p w => FrameStep.WrittenAt (stepEvents m n) p w ∧
       (p = x.copy (z, 0) → ∃ v, w = some (.owned v) ∧ sourceDomain x v))
       (x.copy (z, 0)).root m.store n.store ∧
     LegalAt x z n.store ∧ (¬ FrameStep.Written (stepEvents m n) (x.copy (z, 0)) →
@@ -154,7 +154,7 @@ structure ActiveEdits (x : CellPart) (z : StrandId) (m n : Machine SourcePt) : P
     a.place.root = (x.copy (z, 0)).root → z <+: e.strand
   source : ∀ e ∈ stepEvents m n, ∀ a, e.kind = .access a → a.writes = true →
     WholeWrite m x e.strand a
-  edits : Edits (fun p w => WrittenAt (stepEvents m n) p w ∧
+  edits : Edits (fun p w => FrameStep.WrittenAt (stepEvents m n) p w ∧
     (p = x.copy (z, 0) → ∃ v, w = some (.owned v) ∧ sourceDomain x v))
     (x.copy (z, 0)).root m.store n.store
 

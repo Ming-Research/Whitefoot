@@ -74,7 +74,7 @@ private theorem installedPut {a : Access} {added : List RowEvent} {next : Row P}
   | claim _ _ get update put =>
     obtain ⟨_, v, old, supplied, rfl⟩ := inst
     cases get.symm.trans old
-    rw [← update, supplied] at put
+    cases update.symm.trans supplied
     exact ⟨put, nofun⟩
 
 /-- A successful row fixes every earlier instruction. Locate the final
@@ -115,7 +115,7 @@ theorem classifyFinal (run : execRow r start initial [] = .ok final events ctl)
 theorem classifyMark {v : Owned} (run : execRow r start initial [] = .ok final events ctl)
     (last : CellDelivery.FinalWrite q events) (value : final.get? q = some (.owned v)) :
     Classifies r start initial q (.mark v) T :=
-  classifyFinal run last fun _ _ edit => (last.installed edit).trans value
+  classifyFinal (F := .mark v) (T := T) run last fun _ _ edit => (last.installed edit).trans value
 
 theorem classifyOperation {left : Bool} {eval : List Owned → Except String Owned}
     {E : Row Held} {old temp : Place} {u d identity : Owned} {op : Owned → Owned → Owned}
@@ -192,7 +192,7 @@ theorem repeatedEdits {logEvents : List Event}
     (run : execRow r start initial [] = .ok final events ctl)
     (log : Logged events logEvents) (law : F.Lawful T) (mark : ∀ v, F = .mark v → T v)
     (first : F.Holds T (initial.get? q)) (source : Classifies r start initial q F T) :
-    Edits (fun p w => WrittenAt logEvents p w ∧ (p = q → ∃ v, w = some (.owned v) ∧ T v))
+    Edits (fun p w => FrameStep.WrittenAt logEvents p w ∧ (p = q → ∃ v, w = some (.owned v) ∧ T v))
       q.root initial final := by
   apply typedEdits run q T logEvents log
   intro i value edit
@@ -224,7 +224,7 @@ theorem repeatedStep {C : Type} [Code C P] {c : C} {env : Env} {m n : Machine P}
     (source : Classifies st.reach (Code.rowAt c f.point f.act) m.store q F T) :
     (∀ e ∈ stepEvents m n, ∀ a, e.kind = .access a → a.writes = true →
       a.place.overlaps q = true → a.place = q ∧ a.kind ≠ .consume) ∧
-    Edits (fun p w => WrittenAt (stepEvents m n) p w ∧
+    Edits (fun p w => FrameStep.WrittenAt (stepEvents m n) p w ∧
       (p = q → ∃ u, w = some (.owned u) ∧ T u)) q.root m.store n.store := by
   obtain ⟨store, log, accesses⟩ := CellDelivery.transferStep reach step look idle mode frames run transfer
   refine ⟨fun e he a ha => exactAccesses run source a (accesses e he a ha), ?_⟩
