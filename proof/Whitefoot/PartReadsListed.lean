@@ -141,10 +141,10 @@ private theorem meets_positions (same : String → Term → Bool) (ps : List (Na
     cases m with
     | «at» t =>
       cases t <;> cases s <;>
-        simp [NamedStep.meets, NamedStep.positions, and_assoc, and_left_comm, and_comm]
+        simp [NamedStep.meets, NamedStep.positions, and_left_comm]
     | _ =>
       cases s <;>
-        simp [NamedStep.meets, NamedStep.positions, and_assoc, and_left_comm, and_comm]
+        simp [NamedStep.meets, NamedStep.positions, and_assoc]
 
 /-- The same observation must supply every frozen position, including
 the ones above the final selection. -/
@@ -157,10 +157,10 @@ theorem NamedPart.names_positions (same : String → Term → Bool) (n : NamedPa
     cases b <;> rfl
   unfold NamedPart.positions NamedPart.names
   by_cases h : front.length < n.steps.length
-  · simp only [h, if_true]
+  · simp only [h, ite_true]
     rw [meets_positions same]
     exact guarded _ _ _ rfl
-  · simp only [h, if_false]
+  · simp only [h, ite_false]
     rw [meets_positions same, ← Bool.and_assoc]
     exact guarded _ _ _ rfl
 

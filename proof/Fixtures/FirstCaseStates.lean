@@ -415,9 +415,13 @@ def divisionVerdict (c : SrcCode σ1) : Option Verdict :=
 #guard match stateAt (codeSym guardedDivisionCode) firstCaseDerives (SPt.of divisionPoint) with
   | some st =>
     let routed := st.facts.map fun f =>
-      if f.source == .branch then { f with route := some ("result", "Ok") } else f
+      if f.source == .branch then
+        { f with route := some ("result", "Ok"), backExit := none, exitClause := by intro _ h; cases h }
+      else f
     let untyped := st.facts.map fun f =>
-      if f.source == .type then { f with source := .row } else f
+      if f.source == .type then
+        { f with source := .row, backExit := none, exitClause := by intro _ h; cases h }
+      else f
     let root := referentName valueBinding
     divisorGuarded st root && !divisorGuarded { st with facts := routed } root &&
       !divisorGuarded { st with facts := untyped } root

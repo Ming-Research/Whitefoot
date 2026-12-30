@@ -328,7 +328,8 @@ theorem measureRead_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {name x :
   have h2 := factsWF_foldl h1.wf
     (σ.readFacts linked n.ty m (.name (st.canon x))
       (.name name)).zipIdx
-    (g := fun (st : State σ) ((f, i) : Rel × Nat) => st.addFact s!"{name}:measure{i}" [] (.rel f) .measure)
+    (g := fun (st : State σ) (a : Rel × Nat) =>
+      st.addFact s!"{name}:measure{a.2}" [] (.rel a.1) .measure none none (fun _ h => nomatch h))
     fun s hs ws a ha => by
       obtain ⟨f, i⟩ := a
       have hmem : f ∈ σ.fullMeasureFacts n.ty m (.name (st.canon x)) (.name name) := by
