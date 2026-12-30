@@ -250,6 +250,49 @@ theorem bare_result (accepts : R.Accepts src) (reads : R.Reads src)
   have same : some dest = some p := selected_through content type selected
   exact (Option.some.inj same).symm
 
+/-- A captured range already names its elements. For a single
+subscript there is no further walk in the returned store, even if
+the element at the saved destination is vacant. -/
+theorem range_result (accepts : R.Accepts src) (reads : R.Reads src)
+    (laws : StateLaws (R.setting src)) {ref root index : String} {offset : Act (R.setting src)}
+    (at_ : ArgumentsAt R src made earlier s g q (.read ref root [] :: offset :: tail)
+      info after initial inputs a1 args)
+    (cut : after = first ++ rest)
+    (taken : ActsTaken (R.setting src) (callContinuation (R.setting src)
+      (initial.applyAll (.read ref root [] :: offset :: tail)) info)
+      first a2 b (FromCall (initial.applyAll (.read ref root [] :: offset :: tail)) info a1 a2 returned args) out)
+    (admitted : out u) (plain : initial.formal? root = none) {holder p : Place} {base : RunBase}
+    {es ks : List Place} {z : Int} {bits : Nat} {signed : Bool}
+    (placed : (R.reading src made earlier s g).place root = some holder)
+    (stored : (R.reading src made earlier s g).store.get? holder = some (.range base es ks))
+    (source : (∃ ty, offset = .lit index (.int bits signed z) ty ∧
+        typedHeld (R.setting src) (.owned (.int bits signed z)) ty = true) ∨
+      ∃ r d, offset = .read index r [] ∧ (initial.perform (.read ref root [])).formal? r = none ∧
+        (R.reading src made earlier s g).place r = some d ∧
+        (R.reading src made earlier s g).store.get? d = some (.owned (.int bits signed z)))
+    {t : RefTarget} (selected : throughPlace (R.setting src)
+      ((callContinuation (R.setting src) (initial.applyAll (.read ref root [] :: offset :: tail)) info).applyAll first)
+      u b.store ref t [.index index] = some p) : 0 ≤ z ∧ es[z.toNat]? = some p := by
+  obtain ⟨v, hv, covers, kept⟩ := continuation_operand accepts reads laws at_ cut taken admitted
+  obtain ⟨c, mid, pair, w, hw, _, earlierKept⟩ :=
+    argument_operand (acts := [.read ref root [], offset]) (tail := tail) accepts reads laws at_ hv covers
+  have transfer := (CallWriteApart.call_formed accepts reads at_.into at_.state).2
+  have ok := transfers_formed R src accepts reads _ _ _ transfer
+  rw [State.actsFormed, Bool.and_eq_true, State.actsFormed, Bool.and_eq_true] at ok
+  have wf := Formed.accepted_wellFormed R src accepts reads laws _ _ at_.state
+  have next := RootTypes.perform_wf laws (wellFormed_iff.mp wf) ok.1
+  obtain ⟨a, held, one, two⟩ := taken_split [.read ref root []] (ys := [offset]) pair
+  obtain ⟨w0, hw0, step, _⟩ := operand_acts_with_cover laws next two
+    (by rw [State.actsFormed, ok.2.1]; rfl) hw
+  obtain ⟨_, _, _, _, _, read, _⟩ := from_one one w0 hw0
+  have same : a = R.reading src made earlier s g := read.1
+  subst a
+  have carried := earlierKept.trans kept
+  have content := read_operand laws wf ok.1 plain placed stored one hw0 (step.trans carried)
+  have frozen := offset_operand laws next.wellFormed ok.2.1 source two hw carried
+  obtain ⟨_, _, _, type⟩ := through_held selected
+  exact range_index content type selected frozen
+
 end Actual
 
 end Kernel.DescribeProof.Returns
