@@ -73,6 +73,52 @@ theorem edge_write_cut (covered : StepStaysCovered) (formed : AcceptedCodeFormed
   exact ⟨entry, write.1, alive, was trivial⟩
 
 open StateProof in
+/-- The selected place depends on the reference and its suffix.
+Even a different target witnessing throughPlace selects that same
+typed content. The type of the old value rules out a reference result. -/
+theorem through_filled_at_cut {σ : StateSetting} {T : State σ} {b c : ArrivalAt σ}
+    (laws : StateLaws σ) (wf : T.WellFormed = true)
+    (formed : (Act.through ref path what ver).formedIn T = true)
+    (coded : Coded T (.through ref path what ver)) (cover : CoversUnder σ T b v)
+    {A : Place → σ.Ty → Prop} (al : Alive σ T v b A) (was : TypedAt T v b)
+    (taken : ActTaken σ T v b c (.through ref path what ver)) :
+    ThroughFilled T v b ref path what := by
+  intro t p h under gives
+  obtain ⟨_, _, actual, _, _, _, valid, _, wrote, _, _, _, _, _, _, resolves, leaves⟩ := taken
+  have same : actual = h := by
+    cases what with
+    | value => exact wrote.1.trans gives.1.symm
+    | effect => exact absurd rfl coded.1
+    | consumed => exact absurd rfl coded.2
+  subst actual
+  have present : h.isSome = true := by
+    cases what with
+    | value => exact gives.2
+    | effect => exact absurd rfl coded.1
+    | consumed => exact absurd rfl coded.2
+  obtain ⟨new, found⟩ := Option.isSome_iff_exists.mp present
+  obtain ⟨g, tr, ty, content, typed, refers, sel⟩ := through_parts under
+  have known : T.placesKnown ref = true := by
+    simp only [Act.formedIn, Bool.and_eq_true] at formed
+    exact formed.2
+  have there := used_there laws wf cover al was valid resolves known content typed refers
+  obtain ⟨_, _, _, tp, _, _, atPath, old, occupied, ok⟩ := OwnWriteTyped.selected_led laws sel there
+  obtain ⟨ty', type, fits⟩ := leaves new found
+  rw [typed, Option.bind_some, refers, Option.bind_some] at type
+  have eq := Option.some.inj (type.symm.trans ((ValueActs.pathTy_canonical T.canon path ty).symm.trans atPath))
+  subst ty'
+  have nonref : (σ.referent tp).isSome ≠ true := by
+    intro hr
+    obtain ⟨u, hu⟩ := Option.isSome_iff_exists.mp hr
+    have no := laws.referent_no_value tp u old hu
+    rw [typed_of_typedHeld ok] at no
+    cases no
+  refine ⟨?_, by rw [occupied]; rfl⟩
+  cases new with
+  | owned x => exact ⟨x, found⟩
+  | ref | range => exact False.elim (nonref (Bool.and_eq_true_iff.mp fits).2)
+
+open StateProof in
 /-- The batch supplies the next write. Its fresh names cannot change
 the prefix's references or the valuation of any of its facts. -/
 theorem filled_after_prefix (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
