@@ -1661,8 +1661,9 @@ theorem ReadUse.ContractSource.count_of_invalid {σ : StateSetting} {c : Contrac
   rcases src with ⟨avail, _⟩ | ⟨param, free, _, counted, picked⟩
   · unfold ReadUse.available at avail
     rw [sel] at avail
-    obtain ⟨_, _, _, eq, valid, _⟩ := avail
-    cases Option.some.inj (eq.symm.trans found)
+    obtain ⟨entry, _, _, eq, valid, _⟩ := avail
+    have same : entry = e := Option.some.inj (eq.symm.trans found)
+    subst entry
     rw [invalid] at valid
     cases valid
   obtain ⟨n, read, _⟩ := counted.value free
