@@ -54,6 +54,74 @@ theorem firstIteration (values : BirthValues w src start received run L)
 end Kernel.MemberEntry
 
 namespace Kernel.MemberEntry
+open CallProof StateProof StateProof.HeaderBinder
+
+/-- Extend the entering logical store at the fresh member binding only.
+The physical birth supplies the value and the bounds. Other observations,
+including those through formal captures, stay in the entering model. -/
+theorem launchedBinder {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
+    {env : Env} {ms : Nat → Machine SourcePt} {p j : Nat} {st : Strand SourcePt}
+    {g : Frame SourcePt} {es : Entries} {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+    {witness : Witness R} {run : RunTo (R.started src start received) env ms p}
+    {L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k}
+    (values : BirthValues witness src start received run L)
+    {site : SourceSite} (atSite : (R.code src).siteAt g.point = some site) (loop : site.form ≠ .run)
+    {fn : SourceFn} (found : (R.code src).base.source.fn? site.fn = some fn)
+    {σ : StateSetting} (hl : StateLaws σ) {s T : State σ}
+    {a : ArrivalAt σ} {w : SValuation} {b : Counted} {lo hi : String}
+    {terms : String → Term} {ordered : Bool} (hw : s.WellFormed = true)
+    (hw' : T.WellFormed = true) (added : BinderAdded s b (σ.int 64 false) terms (BinderFact b terms lo hi ordered) T)
+    (fresh : s.has b.value = false) (val : ∀ x, b.value ≠ entryVerName x)
+    (ver : ∀ x, b.ver ≠ entryVerName x) (localRoot : ∀ e ∈ s.known, e.1 ≠ b.root)
+    (noEntry : s.has (entryVerName b.root) = false) {l u : SVal}
+    (low : (⟨lo, .val l, σ.int 64 false⟩ : SNode σ) ∈ s.nodes) (high : (⟨hi, .val u, σ.int 64 false⟩ : SNode σ) ∈ s.nodes)
+    {lower upper : Int}
+    (lv : contentIn (evalAll σ w s) lo = some (.owned (.int 64 false lower)))
+    (uv : contentIn (evalAll σ w s) hi = some (.owned (.int 64 false upper)))
+    (prior : CoversUnder σ s a w) (free : ∀ n ∈ s.nodes, b.root ∉ n.placeRoots)
+    {h : HeaderInfo} (counts : DescribeProof.RootTypes.Counts fn site.first h)
+    (counter : h.counted = some b) (apart : FreshPlacement s a (.binding (y,0) b.root))
+    (typed : ∀ z : Int, 0 ≤ z → z < 2^64 → typedHeld σ (.owned (.int 64 false z)) (σ.int 64 false) = true)
+    {refs inside} (caller : g.point.caller = some (.launch (some (lower,upper)) refs inside)) :
+    ∃ model : ArrivalAt σ,
+      model.place b.root = some (.binding (y,0) b.root) ∧
+      model.store.root? (.binding (y,0) b.root) = (ms (j+1)).store.root? (.binding (y,0) b.root) ∧
+      ReadsKept s (evalAll σ w s) a model (fun _ => false) ∧
+      CoversUnder σ T model (({w with place := model.place} : SValuation).supply
+        [(b.value, some (.owned (.int 64 false (lower + k.index))))]) := by
+  obtain ⟨fn', pi, l', u', _, _, lookup, pos, launch, get, _, below, zero, bound⟩ :=
+    values.iteration site atSite loop
+  have fnEq := Option.some.inj (lookup.symm.trans found)
+  subst fn'
+  have rangeEq := (SiteCaller.launch.inj (Option.some.inj (launch.symm.trans caller))).1
+  obtain ⟨ll, uu⟩ := Prod.mk.inj (Option.some.inj rangeEq)
+  subst l'
+  subst u'
+  rw [← countedRoot counts counter pos] at get
+  let value : Held := .owned (.int 64 false (lower + k.index))
+  let root := Root.binding (y,0) b.root
+  let model : ArrivalAt σ := { a with
+    store := a.store.setRoot root (some value)
+    place := fun x => if x = b.root then some (.binding (y,0) b.root) else a.place x }
+  have home : model.place b.root = some (.binding (y,0) b.root) := by simp [model]
+  have installed : model.store.root? root = some value :=
+    Store.root?_setRoot_self a.store root (some value)
+  have reads : ∀ except, ReadsKept s (evalAll σ w s) a model except :=
+    readsKept_fresh (a' := model) (h := some value) prior apart rfl
+  have constants : ConstantsKept σ.toRelSetting a.store model.store := by
+    intro x _ _ _
+    exact (Store.root?_setRoot_other a.store (r := root) (r' := .constant x)
+      (some value) (by intro eq; cases eq)).symm
+  refine ⟨model, home, installed.trans get.symm, reads _, ?_⟩
+  exact independentBinder (child := model) (k := k.index) hl hw hw' added fresh val ver localRoot
+    noEntry low high lv uv prior free rfl rfl (fun x ne => by simp [model, ne])
+    constants (reads _) home installed (typed _ zero bound) below
+
+#print axioms launchedBinder
+
+end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
 open CallProof
 
 variable {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
