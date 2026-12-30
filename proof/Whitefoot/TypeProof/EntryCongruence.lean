@@ -552,6 +552,12 @@ private theorem jumpEq (i : Nat) (label : Option String) (site : Site) :
     jumpTy (inContext es cx) i label site = jumpTy cx i label site := by
   simp only [jumpTy, cxScope, lookupEq, scDecl, ↓boolBranch]
 
+private theorem atomicEq (i : Nat) (block : List Nat) (hs : List Modules.HandleW) :
+    atomicTy (inContext es cx) i block hs = atomicTy cx i block hs := by
+  induction hs with
+  | nil => rfl
+  | cons h hs ih => simp only [atomicTy, exprEq, ih]
+
 private theorem matchEq (i : Nat) (block : List Nat) (e : ExprW) (arms : List ArmW) :
     matchTy (inContext es cx) i block e arms = matchTy cx i block e arms := by
   simp only [matchTy, armNameTy, exprEq, cxInv, cxBounds, cxScope, lookupEq, noteEq]
@@ -675,7 +681,7 @@ private theorem bodyTyEq : bodyTy (inContext es cx) = post (inContext es) (bodyT
     · rfl
   all_goals
     simp only [exprEq, cxScope, cxLocals, binderEq, destrEq,
-      assignEq, callEq, atomEq, jumpEq, matchEq, ↓boolBranch]
+      assignEq, callEq, atomEq, jumpEq, matchEq, atomicEq, ↓boolBranch]
   all_goals
     repeat' first | rfl | apply sameBind; intro a | split
 
