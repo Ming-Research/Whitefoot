@@ -13,6 +13,46 @@ namespace Kernel.DescribeProof.HostCalls
 
 open CallProof PrefixInduction EntryArguments StateProof ReadyArrivalsProof
 
+/-- The executed control fixes both the declaration name and its waiting
+mode. A tail site can carry the same call metadata but cannot run a host. -/
+theorem host_boundary {C T K : Type} [Code C SourcePt] {c : C} {prog : Prog T K}
+    {r : Realization T SourcePt} {pt : SourcePt} {act : ActId} {fn : String} {i : Nat}
+    {f : Fn T K} {b : BodyView T} {site : CallSite}
+    {reach : StrandReach} {initial store : Store} {events : List RowEvent}
+    {host : HostFn} {args : List Owned} {waits : Bool} {dest : Place} {writes : List Place} {next : SourcePt}
+    (nodes : CallNodesRealized c prog r) (node : AtNode prog r pt fn i f b)
+    (call : (b.node i).callSite? = some site)
+    (ran : execRow reach (Code.rowAt c pt act) initial [] =
+      .ok store events (.host host args waits dest writes next)) :
+    site.callee = host ∧ ∃ actual, boundaryOf prog host = some actual ∧ actual.waits = waits := by
+  have realized := nodes pt act fn i f b node.site node.fn node.body
+  have ne : i ≠ b.normalExit := by
+    intro exit
+    unfold NodeRealized at realized
+    dsimp only at realized
+    rw [if_pos exit] at realized
+    rw [realized] at ran
+    cases ran
+  have ends := node_ends realized ne (by
+    intro mode t eq
+    rw [eq] at call
+    cases call)
+  rcases ends.exec ran with ⟨other, _, callee, atCall, lookup, kind⟩ |
+      ⟨_, _, _, _, _, _, eq, _⟩ | ⟨_, eq, _⟩ | ⟨bad, _⟩
+  · rw [atCall] at call
+    have same : other = site := Option.some.inj call
+    subst other
+    rcases kind with ⟨_, result⟩ | ⟨_, _, _, _, result⟩
+    · rcases result with ⟨_, _, _, _, eq⟩ | ⟨_, _, _, _, eq⟩
+      · cases eq
+        have name := CallProof.fn_name lookup
+        exact ⟨name.symm, callee.boundary, by simp [boundaryOf, name, lookup], rfl⟩
+      · cases eq
+    · rcases result with ⟨_, _, _, eq, _⟩ | ⟨_, _, _, _, eq, _⟩ <;> cases eq
+  · cases eq
+  · cases eq
+  · exact False.elim bad
+
 theorem paths_at_host {R : Reader} {w : Witness R} {permits : HostPermits}
     {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
     {ms : Nat → Machine SourcePt} {ss : Nat → StepSource} {n : Nat}
@@ -32,10 +72,15 @@ theorem paths_at_host {R : Reader} {w : Witness R} {permits : HostPermits}
     (letI : PointReading SourcePt := PointReading.own SourcePt
      CoverTargetsHeldAt c env (R.functions src) r made) →
     ∀ fn i f b site actual, AtNode (R.functions src) r g.point fn i f b →
-      (b.node i).callSite? = some site → boundaryOf (R.functions src) site.callee = some actual →
-      ComparedPathsApart r made g fn i site actual := by
+      (b.node i).callSite? = some site → boundaryOf (R.functions src) host = some actual →
+      site.callee = host ∧ actual.waits = waits ∧ ComparedPathsApart r made g fn i site actual := by
   letI := R.bodyTypes src
   intro c r basis turns targets fn i f b site actual node call resolved
+  obtain ⟨name, boundary, foundBoundary, modeEq⟩ :=
+    host_boundary basis.laid.nodes node call (act := g.act) row.row
+  obtain rfl := Option.some.inj (foundBoundary.symm.trans resolved)
+  refine ⟨name, modeEq, ?_⟩
+  rw [← name] at resolved
   obtain ⟨j, lt, eq, _, cut, _, _⟩ := land.earlier row.before
   subst made
   obtain ⟨live, st, found, _, pending, mode, rest⟩ := row.ready
@@ -52,6 +97,36 @@ theorem paths_at_host {R : Reader} {w : Witness R} {permits : HostPermits}
   · simpa only [Realization.standsAt, Realization.placesAt, own] using judged.apart
   · simpa only [Realization.standsAt, Realization.selectedAt, Realization.placesAt, own] using judged.around
   · simpa only [Realization.standsAt, Realization.selectedAt, Realization.belowAt, own] using judged.below
+
+/-- Specialize the judgment carried by the execution to the earlier
+machine of this very row. The symbolic target must name the executed host. -/
+theorem host_paths {R : Reader} {w : Witness R} {permits : HostPermits}
+    {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    {s : StrandId} {act : ActId} {made : Machine SourcePt} {earlier : List (Machine SourcePt)}
+    {g : Frame SourcePt} {strand : Strand SourcePt} {store : Store} {events : List RowEvent}
+    {host : HostFn} {args : List Owned} {waits : Bool} {dest : Place} {writes : List Place} {next : SourcePt}
+    (row : CallRow R src prior s act made earlier g strand store events
+      (.host host args waits dest writes next))
+    {fn : String} {i : Nat} {f : Fn R.BodyTy R.Clause} {b : BodyView R.BodyTy} {site : CallSite}
+    (node : AtNode (R.functions src) (w.realization src) g.point fn i f b)
+    (call : (b.node i).callSite? = some site) :
+    letI := R.bodyTypes src
+    site.callee = host ∧ ∃ actual, boundaryOf (R.functions src) host = some actual ∧
+      actual.waits = waits ∧ ComparedPathsApart (w.realization src) made g fn i site actual := by
+  letI := R.bodyTypes src
+  have before := soFar_before so row.before
+  obtain ⟨name, actual, found, modeEq⟩ :=
+    host_boundary (h.calls.realizes free).1 node call (act := g.act) row.row
+  refine ⟨name, actual, found, modeEq, ?_⟩
+  obtain ⟨live, st, at_, _, pending, mode, rest⟩ := row.ready
+  obtain rfl := Option.some.inj (row.running.symm.trans at_)
+  exact h.hostPaths free made before.inOrder s strand g fn i f b site actual store events
+    host args waits dest writes next ⟨newest_reached before.execution, live, row.running, pending, mode, rest⟩
+    node call (by rw [name]; exact found) row.row
 
 /-- Argument moves cannot remove storage still occupied by a captured
 reference. This transfers constants and all observed places, including

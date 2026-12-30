@@ -1309,6 +1309,19 @@ def ComparedCallsApart (w : Witness R) (src : SourceProgram) (env : Env) (start 
     ctl.passed = some args →
     letI := R.bodyTypes src; ArgumentsApart (w.realization src) m fr fn i site callee args
 
+/-- At a host call there are no entry bindings. Use the path judgment
+at the executing frame, with the boundary looked up at this node. -/
+def ComparedHostPaths (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart)
+    (received : start.Formed) (m : Machine SourcePt) : Prop :=
+  ∀ s st fr fn i f b site actual store events host args waits dest writes next,
+    RunningFrame (R.started src start received) env m s st fr →
+    AtNode (R.functions src) (w.realization src) fr.point fn i f b →
+    (b.node i).callSite? = some site →
+    boundaryOf (R.functions src) site.callee = some actual →
+    execRow st.reach (Code.rowAt (R.code src) fr.point fr.act) m.store [] =
+      .ok store events (.host host args waits dest writes next) →
+    letI := R.bodyTypes src; ComparedPathsApart (w.realization src) m fr fn i site actual
+
 /-- What an activation that a row entered finds at its first arrival, of the regions a
 caller compares: each position has one value in the entry's reading and in chapter 9's
 (`EntryPositionsRead`), and what each reference parameter leads to has the parameter's

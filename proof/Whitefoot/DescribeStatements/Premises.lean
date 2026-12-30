@@ -293,6 +293,8 @@ structure SitePremises (w : Witness R) (permits : HostPermits) (src : SourceProg
   suppliedRead : SuppliedReading w src env start received
   compared : RaceFreeRuns (R.started src start received) env → ∀ m, NoneTaken m →
     ComparedCallsApart w src env start received m
+  hostPaths : RaceFreeRuns (R.started src start received) env → ∀ m, NoneTaken m →
+    ComparedHostPaths w src env start received m
   paths : letI := R.bodyTypes src; PathsResolveByStep (R.functions src) (w.realization src)
   summaries : letI := R.bodyTypes src; ∀ f ∈ R.functions src, f.boundary.NamesNoSummary
   callees : CalleesNamed w src
