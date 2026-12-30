@@ -151,6 +151,32 @@ private theorem Edge.frameInputs
   case tail => cases tail
   all_goals first | exact True.intro | cases wait
 
+/-- For object operations the only additional homes to check belong
+to the enclosing member, before the starter launches this batch. -/
+def SourceOperands (R : Reader) (src : SourceProgram) (before : Store) (g : Frame SourcePt)
+    (child : Strand SourcePt) (f : Frame SourcePt) (t : Store) : Row SourcePt → Prop
+  | .finish (.create ..) | .finish (.share ..) =>
+    ∀ w, g.point.inside = some w → ∀ name, w.home g.act name ∈ before.acts
+  | row => CutOperands R src child f t row
+
+theorem sourceCut {ms : Nat → Machine SourcePt} {p j : Nat} {st : Strand SourcePt}
+    {g : Frame SourcePt} {es : Launch.Entries SourcePt} {cs : List Cell} {q : SourcePt}
+    {row : Row SourcePt} {t : Store} {events : List RowEvent}
+    (L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k)
+    (batch : SourceBatch (R.started src start received) (ms j) (ms (j+1)) st g es cs q)
+    (formed : SitesFormed (R.code src))
+    (lookup : (ms (j+1)).strand? y = some child) (frames : child.frames = [f])
+    (path : RowPrefix child.reach (Code.rowAt (R.started src start received) f.point f.act)
+      (ms (j+1)).store row t events)
+    (h : SourceOperands R src (ms j).store g child f t row) :
+    CutOperands R src child f t row := by
+  cases row <;> try exact h
+  case finish ctl =>
+    obtain ⟨_, _, _, ready⟩ := L.running
+    have prior := liveRedirects L.begins.begins.running.1 ready.lookup ready.active
+    cases ctl <;> try exact h
+    all_goals exact launchDestination L batch formed lookup frames path (objectTarget path) h prior
+
 /-- The upstream launch inputs and the remaining local evaluation
 judgments are indexed by the very same run, entry and batch. -/
 def FirstInputs (w : Witness R) (src : SourceProgram) (start : EntryStart) (received : start.Formed)
@@ -166,7 +192,7 @@ def FirstInputs (w : Witness R) (src : SourceProgram) (start : EntryStart) (rece
         ((viewsAt (R.started src start received) (R.views src) m k.origin k.site).member k.index) = .proved →
       ∀ child f, b.strand? y = some child → child.frames = [f] →
       ∀ row t events, RowPrefix child.reach (Code.rowAt (R.started src start received) f.point f.act)
-        b.store row t events → CutOperands R src child f t row)
+        b.store row t events → SourceOperands R src (ms j).store g child f t row)
 
 theorem sourceFirst (w : Witness R) (accepted : R.Accepts src) (base : R.TrustedBase permits src env start)
     (names : ReaderNames (R.code src).base.params (R.code src).base.source)
@@ -195,8 +221,11 @@ theorem sourceFirst (w : Witness R) (accepted : R.Accepts src) (base : R.Trusted
   have done := app fun st g es cs q _ L batch layers answer child f lookup frames => by
     obtain ⟨init, localCuts⟩ := inputs ms p j run last post st g es cs q L batch layers
     have values := launchValues w accepted base run L init
-    exact edge.frameInputs base roots checks tells formed members lookup frames
-      (localCuts values answer child f lookup frames)
+    apply edge.frameInputs base roots checks tells formed members lookup frames
+    intro row t events path
+    have operands := localCuts values answer child f lookup frames row t events path
+    subst b
+    exact sourceCut L batch formed lookup frames path operands
   obtain ⟨layers,st,g,es,cs,q,child,f,n,_,L,batch,look,frames,act,point,runFirst⟩ := done
   have init := (inputs ms p j run last post st g es cs q L batch layers).1
   exact ⟨ms,p,j,run,last,post,layers,st,g,es,cs,q,L,batch,launchValues w accepted base run L init,
@@ -204,6 +233,7 @@ theorem sourceFirst (w : Witness R) (accepted : R.Accepts src) (base : R.Trusted
 
 end Kernel.MemberEntry
 
+#print axioms Kernel.MemberEntry.sourceCut
 #print axioms Kernel.MemberEntry.sourceFirst
 
 namespace Kernel.MemberEntry
