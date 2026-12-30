@@ -603,12 +603,12 @@ theorem soleWalk [Code C P] (c : C) (env : Env) (s : StrandId) : StepWalk c env 
       refine old.set ?_ fun o d h => .inl (rest o d h)
       rw [Machine.dropActivation_strands, Machine.emit_strands]
   row := by
-    intro a r code t evs ctl y stamp h _ _
+    intro a r code t evs ctl y stamp h _ _ _
     exact h.same (by rw [Machine.noteClaims_strands, Machine.emit_strands])
   set := by
     intro a m x st h _ _ none _ _ _ _ _
     exact h.set rfl fun o d mem => absurd mem (none o d)
-  emit := fun h _ _ => h.same (Machine.emit_strands _ _ _)
+  emit := fun h _ _ _ => h.same (Machine.emit_strands _ _ _)
   ended := fun h => h.same rfl
   drop := fun h _ _ => h.same rfl
   write := fun h ok _ => h.same (lifecycleWrite_strands ok)

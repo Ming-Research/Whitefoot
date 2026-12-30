@@ -767,10 +767,10 @@ theorem tidyWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
       refine h.set ?_ rest
       rw [Machine.dropActivation_strands, Machine.emit_strands]
   row := by
-    intro a r code t evs ctl y stamp h _ _
+    intro a r code t evs ctl y stamp h _ _ _
     exact h.same (by rw [Machine.noteClaims_strands, Machine.emit_strands])
   set := fun h _ _ quiet _ admitted _ _ _ => h.set rfl (neat_quiet quiet (admitted_rootless admitted))
-  emit := fun h _ _ => h.same (Machine.emit_strands _ _ _)
+  emit := fun h _ _ _ => h.same (Machine.emit_strands _ _ _)
   ended := fun h => h.same rfl
   drop := fun h _ _ => h.same rfl
   write := fun h ok _ => h.same (lifecycleWrite_strands ok)

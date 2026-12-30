@@ -407,13 +407,13 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId) : StepWalk c env s (R
     rw [owes] at empty
     cases empty
   row := by
-    intro a r code t evs ctl y stamp h _ _
+    intro a r code t evs ctl y stamp h _ _ _
     refine h.next ?_ (by rw [Machine.noteClaims_strands, Machine.emit_strands])
     exact (quiet_stored _ _ _ _).trans (quiet_claims _ _)
   set := by
     intro a m x st h hs id _ _ _ _ _ _
     exact h.set (ps := []) (fun _ d => .inl d) rfl hs id (by simp)
-  emit := fun h _ _ => h.next (quiet_emit _ _ _) (Machine.emit_strands _ _ _)
+  emit := fun h _ _ _ => h.next (quiet_emit _ _ _) (Machine.emit_strands _ _ _)
   ended := fun h => h.next (.same rfl) rfl
   drop := fun h _ _ => h.next (.same rfl) rfl
   write := fun h ok _ => h.next (quiet_write ok) (lifecycleWrite_strands ok)

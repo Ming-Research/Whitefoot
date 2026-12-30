@@ -345,7 +345,7 @@ theorem actsWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
       cases ok
       exact ((h.even (even_emit _ _ _)).drop ⟨x, hs, .inl ⟨_, hp⟩⟩).even ⟨rfl, rfl⟩
   row := by
-    intro a r code t evs ctl y stamp h ok _
+    intro a r code t evs ctl y stamp h ok _ _
     obtain ⟨_, _, acts, _⟩ := rowAlike (b := a.store) code ok fun _ _ => ⟨⟨rfl, Iff.rfl⟩, rfl⟩
     obtain ⟨os, e⟩ := noteClaims_objects (RowEvent.accesses evs)
       (({ a with store := t } : Machine P).emit y (stamp.kinds evs))
@@ -355,7 +355,7 @@ theorem actsWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
     rw [Machine.emit_store]
     exact acts
   set := fun h _ _ _ _ _ _ _ _ => h.even ⟨rfl, rfl⟩
-  emit := fun h _ _ => h.even (even_emit _ _ _)
+  emit := fun h _ _ _ => h.even (even_emit _ _ _)
   ended := fun h => h.even ⟨rfl, rfl⟩
   drop := fun h d _ => h.drop d
   write := fun h ok _ => h.even (even_write ok)

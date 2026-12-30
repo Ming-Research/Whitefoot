@@ -669,15 +669,15 @@ theorem walk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) (o : ObjId
         refine absurd (List.any_eq_true.mpr ⟨w, List.mem_filterMap.mpr ⟨_, mem, ?_⟩, work⟩) none
         simp [root]
   row := by
-    intro a r code t evs ctl y stamp h ok own
-    refine ⟨(frameWalk c env s).row h.rel ok own, ?_⟩
+    intro a r code t evs ctl y stamp h ok own loc
+    refine ⟨(frameWalk c env s).row h.rel ok own loc, ?_⟩
     obtain ⟨new, eq, e⟩ := row_edit (o := o) (F := Begun a) (G := Gone a s o) code a.store [] t evs ctl ok
     obtain rfl : evs = new := by simpa using eq
     exact (Went.emits (u := { a with store := t }) (e.stamped stamp) rfl rfl).trans
       (.same (Machine.noteClaims_store _ _) (PlaceFrame.trace_note _ _) (Machine.noteClaims_record _ _))
   set := fun h hs hid owes fr adm adv from' takes =>
     h.next ((frameWalk c env s).set h.rel hs hid owes fr adm adv from' takes) (.same rfl rfl rfl)
-  emit := fun h t w => h.next ((frameWalk c env s).emit h.rel t w) (.emit _ _ w)
+  emit := fun h t w loc => h.next ((frameWalk c env s).emit h.rel t w loc) (.emit _ _ w)
   ended := fun h => h.next ((frameWalk c env s).ended h.rel) (.same rfl rfl rfl)
   drop := fun h owed left => h.next ((frameWalk c env s).drop h.rel owed left)
     (.drop _ fun _ n root i => ⟨_, n, _, root, owed, left, i⟩)

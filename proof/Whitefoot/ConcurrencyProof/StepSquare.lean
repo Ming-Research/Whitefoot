@@ -914,10 +914,15 @@ At a taken launch its strand is joining. This distinction is needed even
 when several consecutive launches use different execution orders. -/
 def WindowFrames (m n : Machine P) (s : StrandId) : Prop :=
   ∀ e ∈ stepEvents m n, ∀ b, e.kind = .window b →
-    (b.delivered = true → ∃ x, m.strand? s = some x ∧ x.mode = .run ∧
-      b.caller ∈ x.frames.map Frame.act) ∧
-    ∀ r ∈ b.receivers, ∃ t y, m.strand? t = some y ∧
-      r ∈ y.frames.map Frame.act ∧ (t = s ∨ ∃ ids cells next, y.mode = .joining ids cells next)
+    WindowLocated m s (.window b)
+
+theorem stepWindowFrames {x y : Machine P} {src : StepSource}
+    (reach : Reaches c env (Machine.start c) x) (step : stepAt c env x src = some y) :
+    WindowFrames x y src.concerns := by
+  intro e he b hb
+  have h := (stepTold reach step).located e.kind (List.mem_map_of_mem he)
+  rw [hb] at h
+  exact h
 
 theorem waitingNotDelivered {x y : Machine P} {s t : StrandId}
     (reach : Reaches c env (Machine.start c) m) (ne : s ≠ t)
@@ -1069,6 +1074,8 @@ theorem closes (stay : EventsStayWithTheirStrand) (A : Side E c env a m ma mb mb
     store := sameStore A B apart spB spA
     acts := acts A B
     bindingEnds := bindingEnds A B spB spA
+    memberWindows := memberWindows_of_frames A B ne
+      (stepWindowFrames A.reach A.step) (stepWindowFrames B.reach B.step)
     objects := objects A B use old
     walks := walks A B use
     strands := strands A B refl symm ne spB spA la lb origins

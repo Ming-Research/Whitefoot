@@ -614,7 +614,7 @@ private theorem relWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (R
         · simp [record.completed, nonempty]
         · exact writes
   row := by
-    intro a r code t evs ctl y stamp h _ _
+    intro a r code t evs ctl y stamp h _ _ _
     exact ((h.store t).emit _ _).calm (calm_claims _ _)
   set := by
     intro a m x st h _ _ owes _ admitted _ _ _
@@ -624,7 +624,7 @@ private theorem relWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (R
     | release p w => exact Or.inr (admitted p w hq)
     | endOfLife o r => exact absurd hq (owes o r)
     | drop act => trivial
-  emit := fun h _ _ => h.emit _ _
+  emit := fun h _ _ _ => h.emit _ _
   ended := fun h => h.same rfl rfl
   drop := fun h _ _ => h.same rfl rfl
   write := fun h ok _ => h.calm (calm_write ok)
@@ -896,7 +896,7 @@ private theorem tracedWalk (c : C) (env : Env) (s : StrandId) :
           (a.emit st.id (activationEnd a act)).dropActivation act) rfl rfl)
           (Machine.emit_strands _ _ _)).install g ?_
         exact fun q hq => .inl (old q hq)
-  row := fun h ok own => h.of ((relWalk c env s).row h.rel ok own)
+  row := fun h ok own loc => h.of ((relWalk c env s).row h.rel ok own loc)
     ((calm_claims _ _).strands.trans (Machine.emit_strands _ _ _))
   set := by
     intro a m x st h hs hid owes frames admitted adv funs take
@@ -906,7 +906,7 @@ private theorem tracedWalk (c : C) (env : Env) (s : StrandId) :
     | release p w => exact .inr (.inl (admitted p w hq))
     | endOfLife o r => exact absurd hq (owes o r)
     | drop act => exact .inr trivial
-  emit := fun h _ _ => h.calm (calm_emit _ _ _)
+  emit := fun h _ _ _ => h.calm (calm_emit _ _ _)
   ended := fun h => h.of (h.rel.same rfl rfl) rfl
   drop := fun h _ _ => h.of (h.rel.same rfl rfl) rfl
   write := fun h ok _ => h.calm (calm_write ok)

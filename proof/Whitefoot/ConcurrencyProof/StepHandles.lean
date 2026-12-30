@@ -213,7 +213,7 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId) (ctl : Control P)
     (only : ∀ f ctl', FromRow c f ctl' → Adds o ctl' → Adds o ctl) :
     ControlWalk c env s (Up (P := P) ctl o) where
   set := fun h _ _ _ _ _ _ _ _ => h.keep (.of rfl)
-  emit := fun h _ _ => h.keep (.emit _ _ _)
+  emit := fun h _ _ _ => h.keep (.emit _ _ _)
   ended := fun h => h.keep (.of rfl)
   drop := fun h _ _ => h.keep (.of rfl)
   write := fun h ok _ => h.keep (.write ok)

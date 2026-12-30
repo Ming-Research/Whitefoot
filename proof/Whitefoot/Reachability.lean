@@ -795,13 +795,13 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId) :
     pending := fun h hs ok hid hp hf step mode same =>
       ⟨w.pending h.1 hs ok hid hp hf step mode same, h.2.pending hs ok hid hp⟩
     row := by
-      intro a r code t evs ctl y stamp h ok src
+      intro a r code t evs ctl y stamp h ok src loc
       have g : Safe { a with store := t } := h.2.store (h.2.1.row code ok)
-      exact ⟨w.row h.1 ok src, (g.emit y _ (StepWalk.quietStamped stamp evs)).claims _⟩
+      exact ⟨w.row h.1 ok src loc, (g.emit y _ (StepWalk.quietStamped stamp evs)).claims _⟩
     set := fun h hs hid quiet fr adm adv src take =>
       ⟨w.set h.1 hs hid quiet fr adm adv src take, h.2.quietSet _ quiet⟩
-    emit := fun h quiet still =>
-      ⟨w.emit h.1 quiet still, h.2.emit _ _ (EvKind.endsLife_of_touches quiet)⟩
+    emit := fun h quiet still loc =>
+      ⟨w.emit h.1 quiet still loc, h.2.emit _ _ (EvKind.endsLife_of_touches quiet)⟩
     ended := fun h => ⟨w.ended h.1, h.2⟩
     drop := fun h owed left => ⟨w.drop h.1 owed left, h.2.store (h.2.1.drop _)⟩
     write := fun h ok own => ⟨w.write h.1 ok own, h.2.write ok⟩

@@ -180,11 +180,11 @@ theorem queuedWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
         refine QueuedAll.put (m := (a.emit st.id (activationEnd a act)).dropActivation act)
           (h.keep (Machine.emit_strands _ _ _)) fun p' w' hq => ?_
         exact .inl (old _ _ hq)
-  row := fun h _ _ => h.keep (by rw [Machine.noteClaims_strands, Machine.emit_strands])
+  row := fun h _ _ _ => h.keep (by rw [Machine.noteClaims_strands, Machine.emit_strands])
   set := by
     intro a m x st h _ _ _ _ admitted _ _ _
     exact h.put fun p w mem => .inr (.inl (admitted p w mem).2)
-  emit := fun h _ _ => h.keep (Machine.emit_strands _ _ _)
+  emit := fun h _ _ _ => h.keep (Machine.emit_strands _ _ _)
   ended := fun h => h.keep rfl
   drop := fun h _ _ => h.keep rfl
   write := fun h ok _ => h.keep (lifecycleWrite_strands ok)

@@ -457,11 +457,11 @@ machines. The old strand supplies the guard across a retry. -/
 private theorem walk (rows : RowsGive c hdr V) (env : Env) (s : StrandId) :
     StepWalk c env s (fun a m => Fixed hdr V a → Fixed hdr V m) where
   pending := fun _ hs ok _ hp hf _ hm hw h => h.owed hs ok hp hf hm hw.resultRelease
-  row := fun _ _ _ h => h.keep
+  row := fun _ _ _ _ h => h.keep
     (by rw [Machine.noteClaims_strands, Machine.emit_strands])
     (by rw [claims_walks, emit_walks])
   set := fun k hs _ _ _ _ _ src _ h => Fixed.set rows h (k h) hs src
-  emit := fun k _ _ h => (k h).emit _ _
+  emit := fun k _ _ _ h => (k h).emit _ _
   ended := fun k h => (k h).keep rfl rfl
   drop := fun k _ _ h => (k h).keep rfl rfl
   write := fun k ok _ h => (k h).keep (lifecycleWrite_strands ok) (write_walks ok)

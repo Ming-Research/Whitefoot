@@ -545,9 +545,9 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId) :
       split at ok <;> try contradiction
       cases ok
       exact Since.plain (b := False) ((h.emit _ (fine_exit _ _)).same rfl rfl)
-  row := fun h ok _ => ((h.store _).emit _ (fine_stamp (fine_row ok))).claims _
+  row := fun h ok _ _ => ((h.store _).emit _ (fine_stamp (fine_row ok))).claims _
   set := fun h _ _ _ _ _ _ _ _ _ _ => (h.setStrand _).plain
-  emit := fun h touch still => h.emit _ (fine_quiet touch still)
+  emit := fun h touch still _ => h.emit _ (fine_quiet touch still)
   ended := fun h => h.same rfl rfl
   drop := fun h _ _ => h.same rfl rfl
   write := fun h ok _ => h.write ok

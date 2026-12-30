@@ -395,13 +395,13 @@ theorem writesWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
           fun good o d hq => rest good o d hq
         exact Log.drop (Log.emit (by rfl) _ _ (quiet (endQuiet _ _))) _
   row := by
-    intro a r code t evs ctl y stamp h run own
+    intro a r code t evs ctl y stamp h run own _
     obtain ⟨x, hs, rfl⟩ := own
     refine h.wrote (by rw [Machine.noteClaims_strands, Machine.emit_strands]) ?_
     rw [PlaceFrame.trace_note]
     exact Wrote.emit { a with store := t } y _ (stampedWritesTo (rowWritesTo run fun p al => .held hs al))
   set := fun h _ _ owes _ _ _ _ _ => h.set fun _ o d hq => (owes o _ hq).elim
-  emit := fun h _ still => h.wrote (Machine.emit_strands _ _ _)
+  emit := fun h _ still _ => h.wrote (Machine.emit_strands _ _ _)
     (Wrote.emit _ _ _ (stillWritesTo still))
   ended := fun h => h.keep rfl Log.refl
   drop := fun h _ _ => h.keep rfl Log.refl

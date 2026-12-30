@@ -476,9 +476,9 @@ variable [Code C P] {c : C} {env : Env}
 /-- `Kept` is closed under every operation a strand's step composes. -/
 private theorem walk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (Kept (P := P)) where
   pending := fun h hs ok hid _ _ _ _ _ => h.pending (by rw [hid]; exact present hs) ok
-  row := fun h _ _ => h.same (by rw [(claims _ _).1, index_emit] <;> rfl)
+  row := fun h _ _ _ => h.same (by rw [(claims _ _).1, index_emit] <;> rfl)
   set := fun h hs hid _ _ _ _ _ _ => h.set (by rw [hid]; exact present hs)
-  emit := fun h _ _ => h.emit _ _
+  emit := fun h _ _ _ => h.emit _ _
   ended := fun h => h.same (by rfl)
   drop := fun h _ _ => h.same (by rfl)
   write := fun h ok _ => h.same (write_index ok)

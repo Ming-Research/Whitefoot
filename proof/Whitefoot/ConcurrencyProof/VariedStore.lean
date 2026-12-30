@@ -599,7 +599,7 @@ theorem inOrder {o : StrandId} {site : Nat} :
 theorem walk [Code C P] (c : C) (env : Env) (s : StrandId) (x : Machine P) :
     ControlWalk c env s fun (_ m : Machine P) => Goes x m where
   set := fun h _ _ _ _ _ _ _ _ => h.same rfl rfl
-  emit := fun h _ _ => h.emit _ _
+  emit := fun h _ _ _ => h.emit _ _
   ended := fun h => h.same rfl rfl
   drop := fun h _ _ => h.same rfl rfl
   write := fun h ok _ => h.write ok

@@ -109,9 +109,9 @@ theorem movesWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
       · cases ok
       · cases ok
         exact (h.same (by rw [Machine.dropActivation_strands, Machine.emit_strands])).set hs hid take
-  row := fun h _ _ => h.same (by rw [Machine.noteClaims_strands, Machine.emit_strands])
+  row := fun h _ _ _ => h.same (by rw [Machine.noteClaims_strands, Machine.emit_strands])
   set := fun h hs hid _ _ _ _ _ take => h.set hs hid take
-  emit := fun h _ _ => h.same (Machine.emit_strands _ _ _)
+  emit := fun h _ _ _ => h.same (Machine.emit_strands _ _ _)
   ended := fun h => h.same rfl
   drop := fun h _ _ => h.same rfl
   write := fun h ok _ => h.same (lifecycleWrite_strands ok)
