@@ -764,7 +764,16 @@ fn build_linked_executable_inner(
     }
     let module = directory.join("program.ll");
     let executable = directory.join("program");
-    std::fs::write(&module, llvm).expect("write backend test module");
+    let verification = crate::verify_llvm(directory, "program", llvm)
+        .map_err(|error| format!("could not run LLVM verification: {error}"))?;
+    if !verification.status.success() {
+        return Err(format!(
+            "LLVM verification failed:\n{}",
+            String::from_utf8_lossy(&verification.stderr)
+        ));
+    }
+    std::fs::remove_file(directory.join("program.verified.ll"))
+        .expect("remove verifier output before native link");
     let mut command = clang_link();
     // The dialect the driver names, for the same reason: a test link must not
     // compile the compiler-owned C units in a dialect the shipped one does not.
@@ -832,11 +841,10 @@ fn build_linked_executable_inner(
         .output()
         .expect("invoke host clang");
     if !compile.status.success() {
-        panic!(
-            "clang rejected emitted LLVM:\n{}\n{}",
-            String::from_utf8_lossy(&compile.stderr),
-            llvm
-        );
+        return Err(format!(
+            "clang link failed:\n{}",
+            String::from_utf8_lossy(&compile.stderr)
+        ));
     }
     std::fs::remove_file(&module).expect("remove backend test module");
     if let Some(path) = host_unit {
@@ -863,10 +871,16 @@ join:
   ret i32 %result
 }
 ";
-    const HOST: &str = "#include <stdbool.h>\nextern int wf_test_value(bool, int);\nint main(void) { return wf_test_value(true, 0) != 1; }";
+    const HOST: &str = "#include <stdbool.h>\n\
+        extern int wf_test_value(bool, int);\n\
+        int wf__main_body(int argc, char **argv) { return wf_test_value(true, 0) != 1; }\n\
+        int main(void) { return wf__main_body(0, 0); }";
 
     let directory = test_directory();
-    let valid = MODULE.replace("  ret i32 %result", "  %result = phi i32 [ 0, %entry ], [ %value, %calculate ]\n  ret i32 %result");
+    let valid = MODULE.replace(
+        "  ret i32 %result",
+        "  %result = phi i32 [ 0, %entry ], [ %value, %calculate ]\n  ret i32 %result",
+    );
     build_linked_executable_inner(&valid, Some(HOST), &[], &[], "", &directory)
         .expect("link the valid module");
     let invalid = MODULE.replace("%result", "%value");
@@ -879,7 +893,9 @@ join:
 
 #[test]
 fn backend_link_reports_unresolved_host_symbol() {
-    const HOST: &str = "extern int wf_missing_backend_test_symbol(void);\nint main(void) { return wf_missing_backend_test_symbol(); }";
+    const HOST: &str = "extern int wf_missing_backend_test_symbol(void);\n\
+        int wf__main_body(int argc, char **argv) { return wf_missing_backend_test_symbol(); }\n\
+        int main(void) { return wf__main_body(0, 0); }";
     const TRAILER: &str = "; trailing LLVM input that would hide the linker diagnostic in CI\n";
     let mut module = String::from("define void @wf_present_backend_test_symbol() { ret void }\n");
     module.push_str(&TRAILER.repeat(2048));
@@ -891,7 +907,10 @@ fn backend_link_reports_unresolved_host_symbol() {
     assert!(error.contains("clang link failed"), "{error}");
     assert!(error.contains("wf_missing_backend_test_symbol"), "{error}");
     assert!(error.contains("undefined") || error.contains("unresolved"), "{error}");
-    assert!(!error.contains(TRAILER.trim()), "link failure dumped the LLVM module");
+    assert!(
+        !error.contains(TRAILER.trim()),
+        "link failure dumped the LLVM module"
+    );
 }
 
 /// Runs one emitted module with exact argument bytes.
