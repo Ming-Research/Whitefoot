@@ -376,8 +376,7 @@ private def sharedBirthAt (candidate : LP) (instanceName := "shared_new#0") (exp
     let .ok _ _ (.create .shared release v dest resume) :=
       execRow st.reach (Code.rowAt c f.point f.act) m.store [] | none
     guard (v == codeV 5 && (release v).isEmpty && dest == resultPlace f.act)
-    let input := if missing then { m with store := m.store.setRoot arg.root none } else m
-    let next ← stepBy c p.env input []
+    let next ← stepBy c p.env m []
     let o := (f.origin, (m.counts f.origin).creations)
     guard (m.obj? o).isNone
     let obj ← next.obj? o
@@ -389,6 +388,11 @@ private def sharedBirthAt (candidate : LP) (instanceName := "shared_new#0") (exp
     let .ok _ _ (.ret [.handle returned]) :=
       execRow resumed.reach (Code.rowAt c top.point top.act) next.store [] | none
     guard (returned == o)
+    -- Replay the same creation without its argument. Any successor fails
+    -- this control, even if it contains the wrong object or handle.
+    if missing then
+      let input := { m with store := m.store.setRoot arg.root none }
+      return (stepBy c p.env input []).isNone
     return strandCreation c [] points m st == some (o, expected) &&
       r.supplied candidate == some "shared_new#0" && candidate == resume && candidate != f.point
 
