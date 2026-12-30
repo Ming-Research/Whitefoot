@@ -16,7 +16,7 @@ open MemberInputs FrameStep
 
 variable {m u : Machine SourcePt} {c : SiteCode} {b : Started SiteCode} {env : Env}
 
-theorem Located.absent (h : Located c m) {a : ActId} (gone : a ∉ m.store.acts) (n : String) :
+theorem Located.unframed (h : Located c m) {a : ActId} (gone : ∀ base, ¬ Family m base a) (n : String) :
     viewNames m.running (.binding a n) = .binding a n := by
   suffices ∀ xs : Members, xs ⊆ m.running → viewNames xs (.binding a n) = .binding a n from
     this _ (List.Subset.refl _)
@@ -28,13 +28,19 @@ theorem Located.absent (h : Located c m) {a : ActId} (gone : a ∉ m.store.acts)
     obtain ⟨s, hs, mem⟩ := List.mem_flatMap.mp (sub List.mem_cons_self)
     obtain ⟨base, homes⟩ := running_homes (h.stack s hs) mem
     have away : ∀ {d e}, AtBase s.frames d e → a ≠ e := by
-      rintro d e ⟨f, hf, rfl, _⟩ rfl
-      exact gone (h.inv.alive s hs _ (owned_frame hf))
+      rintro d e here rfl
+      exact gone d ⟨s, hs, here⟩
     have stay : x.2.exchange x.1 (.binding a n) = .binding a n := by
       simp only [MemberAt.exchange, swapOwner, ite_eq_right (away base), ite_eq_right (away (homes n).base)]
     change viewNames xs (x.2.exchange x.1 _) = _
     rw [stay]
     exact ih fun _ hx => sub (List.mem_cons_of_mem _ hx)
+
+theorem Located.absent (h : Located c m) {a : ActId} (gone : a ∉ m.store.acts) (n : String) :
+    viewNames m.running (.binding a n) = .binding a n := by
+  apply h.unframed
+  rintro base ⟨s, hs, f, hf, rfl, _⟩
+  exact gone (h.inv.alive s hs _ (owned_frame hf))
 
 theorem runningPreimage (xs : Members) (r : Root) : ∃ q, viewNames xs q = r := by
   induction xs with

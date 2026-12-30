@@ -67,6 +67,59 @@ theorem firstStore :
         .inr ⟨m, before, from_, a.frame, rfl, old,
           ⟨live, y, look, active, pending, mode, fs, head⟩, rfl, step⟩⟩
 
+section Caller
+
+variable {Ty : Type} [DecidableEq Ty] {Q : SeqRun (Started SiteCode) SourcePt Ty}
+  {m : Machine SourcePt} {a : ActId} {n : String}
+
+/-- No exchange touches the entry caller. This uses the absence of a
+frame, since the caller's activation can still be in the store. -/
+theorem InScope.caller {now : Prop} {K : Machine SourcePt → Prop}
+    (reach : Q.ReachedOver now K m) (here : Located Q.code.code m) (caller : CallerAct Q a)
+    (g : Frame SourcePt) (fn : SourceFn) (p : SPos) (pi : PosInfo) (n : String) :
+    InScope m g fn p pi a n := by
+  have away : ∀ base, ¬ Family m base a := by
+    rintro base ⟨st, hs, f, hf, eq, _⟩
+    exact StackOrder.callerAct_apart reach hs hf (eq.symm ▸ caller)
+  have fixed := here.unframed away n
+  refine .inr ⟨away _, ?_⟩
+  intro v get
+  have named := Store.root?_renamed (viewNames_injective m.running) m.store (.binding a n)
+  rw [fixed] at named
+  obtain ⟨h, old, rfl⟩ := Option.map_eq_some_iff.mp (named.symm.trans get)
+  have owned := FrameSteps.caller_owned reach caller old
+  cases h with
+  | owned => rfl
+  | ref | range => cases owned
+
+theorem initialCaller {x : String} {q : Place}
+    (points : Parameters.PointsTo
+      ((Machine.start Q.code : Machine SourcePt).asStatements Q.code.code).store act x q)
+    (root : q.root = .binding a n) : CallerAct Q a := by
+  have plain : (Machine.start Q.code : Machine SourcePt).asSource = Machine.start Q.code := by
+    apply Machine.asSource_plain
+    intro st hs f hf
+    cases List.mem_singleton.mp hs
+    cases List.mem_singleton.mp hf
+    change (Code.entry Q.code.code : SourcePt).inside = none
+    simp only [SourcePt.inside, Q.code.code.entry_caller]
+  have same : ((Machine.start Q.code : Machine SourcePt).asStatements Q.code.code).store =
+      (Machine.start Q.code : Machine SourcePt).store := by
+    unfold Machine.asStatements
+    rw [plain]
+    split <;> rfl
+  rw [same] at points
+  obtain ⟨v, ts, get, ref, place⟩ := points
+  obtain ⟨_, _, admits⟩ := StartState.reference get ref
+  obtain ⟨eq, lent⟩ := EntryStart.admits_binding (admits q (Parameters.points_place place)) root
+  refine ⟨eq, fun empty => ?_⟩
+  rw [empty] at lent
+  cases lent
+
+end Caller
+
+#print axioms InScope.caller
+#print axioms initialCaller
 #print axioms firstStore
 
 end Kernel.DescribeProof.MemberStacks
