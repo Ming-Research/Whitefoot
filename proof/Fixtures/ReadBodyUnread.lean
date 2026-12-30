@@ -75,6 +75,15 @@ def leaving : List (String × List (String × String)) := [
     let got := listed (headText ++ text ++ mainText) inp
     if got == forms then none else some s!"{text}: {got}\n"
 
+/-- Compare the whole access sequence, including each subject and
+the position of the final write. -/
+private def sameAccesses : List (SAccess Ty) → List (SAccess Ty) → Bool
+  | [], [] => true
+  | a :: xs, b :: ys =>
+    a.kind == b.kind && decide (a.locs = b.locs) && a.updateTarget == b.updateTarget &&
+      a.place == b.place && decide (a.subject = b.subject) && sameAccesses xs ys
+  | _, _ => false
+
 /-- Read the selector from the source event, including the reads that
 resolve it. The library declaration follows the convention of ReadCases. -/
 private def setReads (text : String) (selector : RPlace Ty) (through : Bool) : Bool := Id.run do
@@ -93,9 +102,8 @@ private def setReads (text : String) (selector : RPlace Ty) (through : Bool) : B
   let bindings := if through then ["m", "ks"] else ["m"]
   let expected : List (SAccess Ty) := bindings.map (fun x => ⟨.read, [bindingLoc x], false, none, none⟩) ++
     [⟨.read, resolve {} selector, false, some selector, none⟩, ⟨.write, [bindingLoc r], false, none, none⟩]
-  let fields := fun a : SAccess Ty => (a.kind, a.locs, a.updateTarget, a.place, a.subject)
   return (unreadBodies inp).isEmpty && q == selector && keys == selector && sym == i &&
-    m == ⟨.binding "m", [.deref]⟩ && decide (accesses.map fields = expected.map fields)
+    m == ⟨.binding "m", [.deref]⟩ && sameAccesses accesses expected
 
 #eval expectEq "a set is read once after its map and any reference binding"
   [setReads "fn f(m: &ConcurrentHashMap<u8>, keys: KeySet) -> result: unit reads(m) { let e = &m^[keys]; return unit; }"
@@ -127,14 +135,13 @@ private def byteReads (text : String) (saved : Bool) (width : Nat) : Bool := Id.
     else [read "m", read "a", read "lo", read "hi"]
   let after : SAccess Ty := ⟨.write, [bindingLoc r], false, none, none⟩
   let bytes := (got.drop before.length).take width
-  let fields := fun a : SAccess Ty => (a.kind, a.locs, a.updateTarget, a.place, a.subject)
-  return decide ((got.take before.length).map fields = before.map fields) &&
+  return sameAccesses (got.take before.length) before &&
     bytes.length == width && bytes.zipIdx.all (fun (a, n) =>
       match a.subject with
       | some (.key k) => k.sym == i && k.byte == some n && a.kind == .read &&
           a.place.isNone && !a.updateTarget && decide (a.locs = resolve {} q)
       | _ => false) &&
-    decide ((got.drop (before.length + width)).map fields = [fields after])
+    sameAccesses (got.drop (before.length + width)) [after]
 
 #eval expectEq "a direct byte key reads its base and endpoints, a saved key its holder"
   ([0, 1, 2].map fun n =>
