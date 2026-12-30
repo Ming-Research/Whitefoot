@@ -4,6 +4,7 @@ import Whitefoot.Walk
 import Whitefoot.OwnProofs.RowPart
 import Whitefoot.ConcurrencyProof.MemberComposition
 import Whitefoot.ConcurrencyProof.RedirectAttempt
+import Whitefoot.SafetyProof.MemberAttempt
 
 /-! Machine controls for the scope of isolated replay and the location of a failed attempt. -/
 
@@ -252,7 +253,8 @@ open Kernel Probe Probe.MemberEntryCase (go go_ok)
 def program : Script := ⟨[
   [fun _ => .finish (.overlap [((1, 0), []), ((2, 0), [("n", .owned (u8 7))])] [] (0, 1)),
    fun _ => .finish (.ret [statusOwned 0])],
-  [fun a => .write (v a "w") (.owned (u8 8)) (.finish (.ret []))],
+  [fun a => .write (v a "w") (.owned (u8 8)) (.finish (.goto (1, 1))),
+   fun _ => .finish (.ret [])],
   [fun a => .read (v a "n") fun _ => .outside Targets.why]
 ]⟩
 
@@ -269,14 +271,14 @@ theorem steps : RunTo program env history 2 := by
   intro i lt
   have : i = 0 ∨ i = 1 := by omega
   rcases this with rfl | rfl
-  · exact ⟨.strand [], go_ok (by decide +kernel)⟩
-  · exact ⟨.strand [0], go_ok (by decide +kernel)⟩
+  · exact ⟨.strand [], go_ok (c := program) (env := env) (s := []) (m := Machine.start program) (by decide +kernel)⟩
+  · exact ⟨.strand [0], go_ok (c := program) (env := env) (s := [0]) (m := born) (by decide +kernel)⟩
 
 theorem unchanged : afterWrite.strand? [1] = born.strand? [1] := by
-  apply MemberEntry.beforeAttempt steps (i := 1) (y := [1]) (by decide)
+  apply MemberEntry.beforeAttempt steps (i := 1) (y := [1]) (by decide) (by decide +kernel)
   intro j lo hi
   obtain rfl : j = 1 := by omega
-  exact ⟨.strand [0], go_ok (by decide +kernel), by decide⟩
+  exact ⟨.strand [0], go_ok (c := program) (env := env) (s := [0]) (m := born) (by decide +kernel), by decide⟩
 
 theorem preserves : StorePut.Agrees born.store afterWrite.store (v ([1],0) "n") := by
   apply MemberEntry.betweenStores (ms := history) (i := 1) (p := 2) (by decide)

@@ -1801,6 +1801,7 @@ import Whitefoot.SafetyProof.LaunchValues
 import Whitefoot.SafetyProof.LaunchCopies
 import Whitefoot.SafetyProof.LaunchCapture
 import Whitefoot.SafetyProof.SourceValues
+import Whitefoot.SafetyProof.MemberAttempt
 import Whitefoot.SafetyProof.MemberLaunch
 import Whitefoot.SafetyProof.LaunchResources
 import Whitefoot.SafetyProof.LaunchBatch
