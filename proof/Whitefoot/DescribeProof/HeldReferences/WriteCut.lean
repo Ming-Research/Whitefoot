@@ -129,6 +129,37 @@ def ProjectedPaths {σ : StateSetting} (T : State σ) (u : SValuation) (b : Arri
     (CaptureHolder T u b d → ∀ c base, b.capture d = some c →
       (T.rootVer t.root).bind T.tyOf = some base → ReferentThere σ b.store base c)
 
+/-- A child may outlive every holder of the parent. A whole write
+entry compares the original capture with the current version even
+when the original parameter binding has changed. -/
+theorem ProjectedPaths.of_whole_write {σ : StateSetting} {T : State σ} {u : SValuation}
+    {b : ArrivalAt σ} {t : RefTarget} {g : Held} {ty : σ.Ty}
+    (paths : ProjectedPaths T u b t g ty) (laws : StateLaws σ) (cover : CoversUnder σ T b u)
+    (rooted : T.formalsRooted = true) {row : List RowEntry} {alive : String → Prop}
+    (values : ReferentVersions.AtFormals T u (ReferentVersions.ValueAt σ row alive b.store))
+    {d : FormalReads} (formal : T.formal? t.root = some d) (child : t.path ≠ [])
+    {e : RowEntry} (mem : e ∈ row) (cat : e.cat = .writes) (param : e.path.param = d.parameter)
+    (whole : e.path.steps = []) :
+    (∀ x ∈ g.typedPlaces ty, ∃ y ∈ rootPlaces T b t.root, LedFrom σ b.store y.1 y.2 x.1 x.2) ∧
+    ∀ c base, b.capture d = some c → (T.rootVer t.root).bind T.tyOf = some base →
+      ReferentThere σ b.store base c := by
+  refine ⟨(paths d formal child).1, ?_⟩
+  intro c base cap type
+  obtain ⟨ver, ty0, saved, hr, entryTy, content, atCut⟩ := values _ _ formal
+  have member := StateProof.mem_of_lookup _ hr
+  obtain rfl := Option.some.inj (content.symm.trans ((capture_held cover rooted member formal).trans cap))
+  obtain ⟨p, _, agree⟩ := cover.2.2.2.1 (t.root, ver) member
+  dsimp only at agree
+  unfold RootAgreement at agree
+  rw [formal] at agree
+  dsimp only at agree
+  obtain ⟨h0, ty1, parts⟩ := StateProof.Iterations.formalParts_of laws agree
+  rw [hr, Option.bind_some] at type
+  cases Option.some.inj (parts.verTy.symm.trans type)
+  cases Option.some.inj (parts.entryTy.symm.trans entryTy)
+  cases Option.some.inj (parts.capture.symm.trans content)
+  exact capture_from_whole_write laws parts.held atCut mem cat param whole
+
 theorem projected_at_cut {σ : StateSetting} {T : State σ} {u : SValuation} {b : ArrivalAt σ}
     {A : Place → σ.Ty → Prop} {t : RefTarget} {g : Held} {ty : σ.Ty}
     (laws : StateLaws σ) (cover : CoversUnder σ T b u) (al : Alive σ T u b A)
