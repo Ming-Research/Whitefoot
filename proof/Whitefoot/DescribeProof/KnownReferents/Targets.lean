@@ -136,7 +136,7 @@ theorem stores_readInto (st : State σ) (name root : String) (path : SPath) :
       · exact .refl st
   · exact .refl st
 
-theorem stores_measureRead (st : State σ) (name x m : String) : Stores A st (st.measureRead name x m) := by
+theorem stores_measureRead (st : State σ) (name x m : String) (linked := true) : Stores A st (st.measureRead name x m linked) := by
   unfold State.measureRead
   dsimp only
   split
@@ -499,6 +499,17 @@ theorem stores_slice {st : State σ} (c : Clear A st) (name length ref : String)
   obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 hu
   exact ⟨targetsOf_clear c t ht, trivial⟩
 
+theorem stores_entries {st : State σ} (c : Clear A st) (name length map set : String) (ty : σ.Ty) (extent : Term) :
+    Stores A st (st.selectEntries name length map set ty extent) := by
+  unfold State.selectEntries
+  dsimp only
+  refine (stores_value _ _ _ _ fun u hu => ?_).trans
+    ((stores_plainValue _ _ _ _).trans (stores_addFact _ _ _ _ _ _))
+  obtain ⟨t, ht, hu⟩ := List.mem_filterMap.1 hu
+  unfold State.entriesTarget at hu
+  obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 hu
+  exact ⟨targetsOf_clear c t ht, trivial⟩
+
 theorem stores_refPart {st : State σ} (c : Clear A st) (name ref : String) (path : SPath) (ty : σ.Ty) :
     Stores A st (st.refPart name ref path ty) := by
   unfold State.refPart
@@ -606,6 +617,7 @@ theorem stores_act {st : State σ} (c : Clear A st) (act : Act σ) (h : FormsIn 
   | formRange name len root path ty sel e => exact stores_formRange _ _ _ _ _ _ _ _ h
   | refPart name ref path ty => exact stores_refPart c _ _ _ _
   | slice name len ref mode lo hi ty e => exact stores_slice c _ _ _ _ _ _ _ _
+  | entries name len map set ty e => exact stores_entries c _ _ _ _ _ _
   | declare x root v ver => exact stores_declare _ _ _ _ _
   | write root place w ver => exact stores_write _ _ _ _ _
   | through ref place w ver => exact stores_writeThrough _ _ _ _ _ _ _
@@ -770,7 +782,7 @@ theorem stores_joinPlaces (j : String) (fork : State σ) (remaining : List (Nat 
     unfold measurePlace
     dsimp only
     split
-    · exact (stores_readInto _ _ _ _).trans (stores_measureRead _ _ _ _)
+    · exact (stores_readInto _ _ _ _).trans (stores_measureRead _ _ _ _ false)
     · exact .refl _
   unfold joinPlaces
   refine stores_folded (fun acc rv => ?_) joined (st, _, _)

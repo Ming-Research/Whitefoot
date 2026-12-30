@@ -118,18 +118,25 @@ private theorem reach_more {a b : Owned} {q r : Path}
 /-- Both sets are restricted by the tagged path of the overlay.
 The actual operand may have different siblings above the cut. -/
 theorem restrict_overlay {a b : Owned} (takes : TakesAt N final input) (room : Roomy R final input)
-    (left : StateProof.Reaches final cut) (right : StateProof.Reaches input cut)
+    (left : StateProof.Reaches final cut)
     (held : final.at? cut = some a) (actual : input.at? cut = some b) :
     TakesAt (placesBelow N (tagsTo (some final) cut)) a b ∧
     Roomy (placesBelow R (tagsTo (some final) cut)) a b := by
   constructor
   · intro p named l r
+    have above : HasAbove input (cut ++ p) := by
+      by_cases empty : p = []
+      · rw [empty, List.append_nil]
+        exact .of_value actual
+      unfold HasAbove
+      rw [List.dropLast_append_of_ne_nil empty, rel_at?_append, actual, Option.bind_some]
+      exact r
     have eq := takes (cut ++ p) (by rw [tagsTo_append, Option.bind_some, held]; exact named)
-      (reach_more left held l) (reach_more right actual r)
+      (reach_more left held l) above
     rwa [rel_at?_append, rel_at?_append input, held, actual, Option.bind_some, Option.bind_some] at eq
-  · intro p hp tag ps qs grow l r a1 b1
-    refine room (cut ++ p) hp tag ps qs (by rw [tagsTo_append, Option.bind_some, held]; exact grow)
-      (reach_more left held l) (reach_more right actual r) ?_ ?_
+  · intro p hp hp' tag ps qs grow l a1 b1
+    refine room (cut ++ p) hp hp' tag ps qs (by rw [tagsTo_append, Option.bind_some, held]; exact grow)
+      (reach_more left held l) ?_ ?_
     · rw [rel_at?_append, held]
       exact a1
     · rw [rel_at?_append, actual]
@@ -173,7 +180,10 @@ theorem AgreesAt.header_cut (agree : AgreesAt t e h (some incoming))
   have same : incoming.at? cut = input.at? cut := (agree cut z path).trans actual.symm
   refine Eq.trans ?_ actual
   by_cases named : N (tagsTo (some final) cut)
-  · exact takes cut named left right
+  · apply takes cut named left
+    rcases right.part none with rfl | ⟨_, above, _⟩
+    · exact .nil _
+    · exact above
   have localChange := change.at_ closed cut
   have localLaid := laid.at_ closed cut
   have tags := tags_kept laid closed cut named
@@ -190,9 +200,9 @@ theorem AgreesAt.header_cut (agree : AgreesAt t e h (some incoming))
   · rw [noneOld] at ho
     cases ho
   cases Option.some.inj (ho.symm.trans ho')
-  obtain ⟨take, grow⟩ := restrict_overlay takes room left right hy hx
+  obtain ⟨take, grow⟩ := restrict_overlay takes room left hy hx
   rw [hy, hx]
-  refine congrArg some (overlay_at_cut diff overlay take grow ?_)
+  refine congrArg some (Mix.settled ?_ diff overlay take grow)
   have localMix := Mix.at cut mix
   rw [ho, hx, hy] at localMix
   rcases localMix with eq | eq | ⟨_, _, _, a, b, c, m⟩

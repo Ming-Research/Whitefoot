@@ -247,7 +247,7 @@ theorem typingFacts : TypingFacts (σ := setting) src prm reading typeAt (fun _ 
 
 /-- The types of the reading are the function's. -/
 theorem types_read : TypesRead src prm reading := by
-  refine TypesRead.of_facts typingFacts (fun _ h => absurd h List.not_mem_nil) (fun _ _ h => ?_) (fun _ h => ?_)
+  refine TypesRead.of_facts typingFacts (fun _ => rfl) (fun _ h => absurd h List.not_mem_nil) (fun _ _ h => ?_) (fun _ h => ?_)
     (fun ty h => ?_) (fun _ _ _ _ _ h => ?_)
   · exact absurd (show (none : Option MT) = some _ from h) (by simp)
   · exact absurd (show (none : Option MT) = some _ from h) (by simp)
@@ -286,7 +286,7 @@ theorem steps_of_silent {σ : StateSetting} {t : σ.Ty} :
     · rename_i f heq
       rw [heq] at h
       exact ⟨eq_of_beq h, rfl, rfl, fun _ e => absurd (show (none : Option MeasureRead) = some _ from e) (by simp)⟩
-    · refine ⟨by simpa using one, fun _ e => absurd (show (none : Option Subscript) = some _ from e) (by simp), ?_⟩
+    · refine ⟨⟨by simpa using one, rfl⟩, fun _ e => absurd (show (none : Option Subscript) = some _ from e) (by simp), ?_⟩
       exact trivial
     · rename_i first second
       split at h
@@ -315,10 +315,11 @@ theorem silent : (src.fns.all fun f => (typedExprs f).all (silentPlace f)) = tru
 
 /-- The rows and the setting select the same places of the function. -/
 theorem places_read : PlacesRead src prm reading := by
-  refine PlacesRead.of_places (rootTy := fun _ => rootTy) pageTypes
-    (fun f hf => gives_of_givesB (List.all_eq_true.mp typingFacts.expressions f hf)) ?_ (by decide +kernel)
+  refine PlacesRead.of_places (rootTy := fun _ => rootTy) (fun _ => rfl) pageTypes
+    (fun f hf => gives_of_givesB (List.all_eq_true.mp typingFacts.expressions f hf)) ?_ (fun _ _ _ => rfl) (by decide +kernel)
     (by decide +kernel) (by decide +kernel)
     (fun _ => ⟨fun _ => none, fun _ gone => (List.filterMap_eq_nil_iff.2 fun _ _ => rfl).symm⟩) (fun _ _ _ => rfl)
+    (fun _ _ => rfl)
   intro f hf x hx p hp b held steps base
   have h := List.all_eq_true.mp (List.all_eq_true.mp silent f hf) x hx
   unfold silentPlace at h
@@ -530,7 +531,7 @@ theorem cell_refused (h : pagedAt σ t = true) {i j : String} {sub : Subscript}
   intro steps
   have run := (selected h steps).2.2
   have after : PageSelects prm src σ t [at_ j] := (show _ ∧ _ ∧ PageSelects prm src σ t [at_ j] from run).2.2
-  have none_ : prm.subscript src (at_ j) = none := (show prm.subscript src (at_ j) = none ∧ _ from after).1
+  have none_ : prm.subscript src (at_ j) = none := (show (prm.subscript src (at_ j) = none ∧ _) ∧ _ from after).1.1
   rw [none_] at cell
   exact absurd cell (by simp)
 
@@ -543,7 +544,7 @@ theorem count_refused {prm : RowParams} (word : prm.measure src len = some (.wor
   intro steps
   have count : _ ∧ _ ∧ _ ∧ ∀ how, prm.measure src len = some how →
       how ≠ .elements ∧ MeasureSelects setting paged MeasureCell.pageCount.name how := (selected (by decide +kernel) steps).2.2
-  obtain ⟨_, each⟩ := (count.2.2.2 _ word).2
+  obtain ⟨_, _, each⟩ := (count.2.2.2 _ word).2
   obtain ⟨z, stores, counts⟩ := each (value 5 8 0) (by decide +kernel)
   have five : (value 5 8 0).at? [Layout.len] = some (.int 64 false 5) := by decide +kernel
   have two : setting.measure paged "pages.len" (value 5 8 0) = some 2 := by decide +kernel
@@ -553,6 +554,49 @@ theorem count_refused {prm : RowParams} (word : prm.measure src len = some (.wor
     rfl
   have hz' : z = 2 := Option.some.inj (counts.symm.trans two)
   omega
+
+/-! ## The word a measure is read from -/
+
+/-- The length of a container is read from its first word. -/
+theorem length_word : MeasureSelects setting paged "len" (.word [Layout.len]) := by
+  refine ⟨by decide, by decide +kernel, fun w fits => ?_⟩
+  have fits : typed w paged = true := fits
+  unfold typed at fits
+  rw [ite_eq_left rfl, Bool.and_eq_true, Bool.and_eq_true] at fits
+  obtain ⟨n, hn⟩ := Option.isSome_iff_exists.1 fits.1.1
+  refine ⟨n, stored_word hn, ?_⟩
+  show (if paged = paged then
+      if ("len" == "len") = true then (stored w Layout.len).map Int.ofNat
+      else if ("len" == "cap") = true then (stored w Layout.cap).map Int.ofNat
+      else if ("len" == "head") = true then (stored w Layout.head).map Int.ofNat
+      else if ("len" == "pages.len") = true then
+        (stored w Layout.len).map fun n => Int.ofNat (pageCount (cells.pageSize paged) n)
+      else none
+    else none) = some (n : Int)
+  rw [ite_eq_left rfl, ite_eq_left (by decide), hn]
+  rfl
+
+/-- Changing only the path to the whole container loses the length word. -/
+theorem length_empty_refused : ¬ MeasureSelects setting paged "len" (.word []) :=
+  fun selects => selects.1 rfl
+
+/-- A setting that takes a whole number for its own length. -/
+def ownLength : StateSetting :=
+  { setting with
+    hasMeasure := fun (t : MT) m => decide (t = word) && m == "len"
+    measure := fun _ _ w => match w with
+      | .int 64 false z => some z
+      | _ => none }
+
+/-- At a `u64`, the empty path reads the value itself, which is the measure of
+that setting. -/
+theorem whole_read (z : Int) : ownLength.hasMeasure word "len" = true ∧
+    (Owned.int 64 false z).at? [] = some (.int 64 false z) ∧
+    ownLength.measure word "len" (.int 64 false z) = some z := ⟨by decide +kernel, rfl, rfl⟩
+
+/-- It is still no word of the value, as a place whose measure is read has the
+word below it. -/
+theorem whole_refused : ¬ MeasureSelects ownLength word "len" (.word []) := fun selects => selects.1 rfl
 
 /-! ## Altered types of a page -/
 
@@ -594,7 +638,8 @@ theorem page_typed {field : MT → String → Option (Nat × MT)} {place borrow 
       unfold measured?
       cases namedLast? (.node "place" ks) <;> rfl
     obtain ⟨pageTy, pages, t, reached, given⟩ :=
-      types.parameter_place hf entry List.mem_cons_self hx unmeasured (of_decide_eq_true hp)
+      types.parameter_place hf entry List.mem_cons_self hx unmeasured
+        (entriesBorrow?_unkeyed (fun _ => rfl) _) (of_decide_eq_true hp)
     have through : reachedTy (σ := settingWith field) pageTy (some pagedRef) true [.field "pages", .index "*"] =
         (pageTy paged).bind some := by
       show ((settingWith field).referent pagedRef).bind _ = _

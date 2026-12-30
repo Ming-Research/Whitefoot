@@ -221,18 +221,23 @@ theorem runFree_child (fields : FieldsRunFree I.inv) {t u : Ty} (h : runFree t =
   · exact payload_free fields ok variant mem
   · exact slot_free (I := I) ok slot
 
+private theorem ownType_injective {t u : MT} {s : Ty}
+    (ht : ownType t = some s) (hu : ownType u = some s) : t = u :=
+  (ownType_some ht).1.trans (ownType_some hu).1.symm
+
 theorem typesMatch (fields : FieldsRunFree I.inv) {sp : SourceStateParams I.chapterSetting}
     (same : ∀ t, sp.stateOf t = I.stateOf t) :
     TypesMatch sp I.cells ownType where
   invariants t u _ ht hu := by
-    have eq : t = u := (ownType_some ht).1.trans (ownType_some hu).1.symm
+    have eq : t = u := ownType_injective ht hu
     subst u
     exact fun _ _ _ _ h => h
   typed := by
     intro t u s ht hu
-    have eq : t = u := (ownType_some ht).1.trans (ownType_some hu).1.symm
+    have eq : t = u := ownType_injective ht hu
     subst u
     exact fun _ h => h
+  state_injective _ _ _ _ _ ht hu := ownType_injective ht hu
   states t u s ht hu := by
     obtain ⟨rfl, h⟩ := ownType_some ht
     have read := (same (.owned s)).symm.trans hu

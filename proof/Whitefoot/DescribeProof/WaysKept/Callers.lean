@@ -95,7 +95,7 @@ theorem quiet_through_return (h : DescribePremises w permits src env start recei
     obtain rfl := Option.some.inj (running.symm.trans found)
     exact ⟨reachEnd, live, found, pending, mode, rest, stack⟩
   have quiet : FrameSteps.Quiet act made.trace (n.afterRow s last events').trace :=
-    quiet.trans (FrameSteps.row_quiet (R := w.realized src env start received) reachedEnd closing ran s other)
+    quiet.trans (FrameSteps.row_quiet (R := (w.realized src env start received).run) reachedEnd (Realized.run_running.mpr closing) ran s other)
   exact ⟨quiet, allocated⟩
 
 /-- The caller's own activations survive a wait. An already absent
@@ -105,7 +105,7 @@ theorem waiting_heads {made atEnd : Machine SourcePt} {act : ActId} {x : String}
     (invMade : Inv made) (invAfter : Inv atEnd) (path : StepHeads.Path made atEnd)
     (allocated : Allocated made act)
     (stays : ∀ {a : ActId}, a.1 = act.1 → a ∈ made.store.acts → a ∈ atEnd.store.acts)
-    (roots : ExitFacts.rootsOf ts held.support (ExitFacts.accessible act))
+    (roots : ExitFacts.rootsOf ts held.support (ExitFacts.accessible .machine act))
     (valid : refValid atEnd.trace (.binding act x) = true)
     (initial : lastBind made.trace (.binding act x) = some (i, ts, held.support))
     (bound : lastBind atEnd.trace (.binding act x) = some (i, ts, held.support))
@@ -125,7 +125,8 @@ theorem waiting_heads {made atEnd : Machine SourcePt} {act : ActId} {x : String}
       intro none_
       exact live fun a name at_ => Classical.byContradiction fun no => none_ ⟨a, name, at_, no⟩
     rw [at_] at reaches
-    obtain ⟨on, le⟩ : a.1 = act.1 ∧ a.2 ≤ act.2 := reaches
+    have on : a.1 = act.1 := reaches.1
+    have le : a.2 ≤ act.2 := reaches.le
     have ended : a ∉ made.store.acts := fun old => gone ⟨old, stays on old⟩
     have ended' : a ∉ atEnd.store.acts := fun now =>
       (path.numbered a now).elim ended fun fresh => fresh (allocated_below allocated on le)

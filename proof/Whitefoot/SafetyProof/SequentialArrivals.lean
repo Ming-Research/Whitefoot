@@ -1,13 +1,15 @@
 import Whitefoot.OwnProofs.Arrivals
+import Whitefoot.SafetyProof.PrefixInduction
 
 /-!
 # Arrivals after a launch that runs in order
 
-No node of a realized program ends in an overlap site's control, so the
-arrival of `OwnProofs/Arrivals.lean` stops at a launch. Chapter 7 reads the
-members of a launch that runs in order [PAR-1] as statements of the activation
-that launched them. In that reading one step of the machine can be several
-steps, some of them shifts of the launcher's frame at which no row runs.
+The machine's own run has no node for a member's frame, which refers to the
+bindings of the activation that launched it, so the arrival of
+`OwnProofs/Arrivals.lean` speaks of that run only up to a launch. Chapter 7
+reads the members of a launch that runs in order [PAR-1] as statements of the
+activation that launched them. In that reading one step of the machine can be
+several steps, some of them shifts of the launcher's frame at which no row runs.
 
 `Reading` is the shape of such a reading, `Reading.Lawful` what is owed of it
 for one execution, and `Reading.Known` what is owed of one of its steps. The
@@ -92,26 +94,27 @@ theorem Reads.counted {P Q : Type} {strand : Strand P → Strand Q} {m : Machine
     rw [results, holds, same.store, same.ended, same.byHost]
   exact (h o ob there live).trans whole
 
-variable {C P D Q Ty : Type} [Code C P] [Code D Q] [DecidableEq Ty] {R : Realized C P Ty} {S : Realized D Q Ty}
+variable {C P D Q Ty : Type} [Code C P] [Code D Q] [DecidableEq Ty] {R : Realized C P Ty} {S : SeqRun D Q Ty}
 
 /-- What holds at each machine of the reading: its frames agree with the
 analysis and share their targets, the objects its statements hold live, and
 its handles are counted. -/
-structure Facts (S : Realized D Q Ty) (a : Machine Q) : Prop where
+structure Facts (S : SeqRun D Q Ty) (a : Machine Q) : Prop where
   agree : S.AllAgree a
   share : S.AllShare a
   live : a.statementsLive
   balance : Balance S a none
 
 /-- The checks of the entry give it at the start. -/
-theorem Facts.initial (checks : S.EntryChecks) (cells : LawfulCells S.tc) : Facts S (Machine.start S.code) :=
-  ⟨checks.initial.agree, checks.initial.share, HeldLive.All.initial S.code,
-    .inl (CountSteps.initial checks cells fun _ eq => nomatch eq)⟩
+theorem Facts.initial (checks : S.EntryChecks) (cells : LawfulCells S.tc) (root : S.order.home [] = []) :
+    Facts S (Machine.start S.code) :=
+  ⟨checks.agrees, checks.shares, HeldLive.All.initial S.code,
+    .inl (CountSteps.initial checks cells root fun _ eq => nomatch eq)⟩
 
 /-- A reading of the runs of `R` as runs of `S`: the machine it has for each of
 the execution, what it makes of a strand, its steps, and which steps of the
 machine the execution takes. -/
-structure Reading (R : Realized C P Ty) (S : Realized D Q Ty) where
+structure Reading (R : Realized C P Ty) (S : SeqRun D Q Ty) where
   view : Machine P → Machine Q
   strand : Strand P → Strand Q
   Taken : Machine P → StepSource → Machine P → Prop
@@ -132,7 +135,7 @@ def Known (V : Reading R S) (a : Machine Q) (src : StepSource) (b : Machine Q) :
   (stepAt S.code S.env a src = some b → V.Row a) ∧ V.Carried a src b
 
 /-- What holds at a machine of the reading and held at every one before it, as
-`Realized.AgreedRun` says of the machine's own steps. -/
+`SeqRun.AgreedRun` says of the machine's own steps. -/
 inductive Kept (V : Reading R S) : Machine Q → Prop
   | start : Facts S (Machine.start S.code) → Kept V (Machine.start S.code)
   | step {a b : Machine Q} (src : StepSource) : Kept V a → V.Goes a src b → V.Known a src b → Facts S b →
@@ -146,6 +149,8 @@ theorem Kept.facts {V : Reading R S} {a : Machine Q} (h : V.Kept a) : Facts S a 
 one step are given what holds before it and conclude what holds after. -/
 structure Lawful (V : Reading R S) (last : Machine P) : Prop where
   inOrder : NoneTaken last
+  /-- The root strand runs its own activations in the reading too. -/
+  root : S.order.home [] = []
   real : ∀ {m src m'}, V.Taken m src m' → stepAt R.code R.env m src = some m'
   history : Chain V.Taken (Machine.start R.code) last
   start : V.view (Machine.start R.code) = Machine.start S.code
@@ -208,7 +213,7 @@ theorem Stands.counted (h : V.Stands m) (law : V.Lawful last) : HandlesCountedIn
 
 theorem Stands.initial (law : V.Lawful last) (checks : S.EntryChecks) (cells : LawfulCells S.tc) :
     V.Stands (Machine.start R.code) :=
-  ⟨.refl _, .refl _, by rw [law.start]; exact .start (.initial checks cells), OtherStep.Inv.start R.code,
+  ⟨.refl _, .refl _, by rw [law.start]; exact .start (.initial checks cells law.root), OtherStep.Inv.start R.code,
     HeldLive.All.initial R.code⟩
 
 /-- One step of the execution, a launch that runs in order included. The count
@@ -233,7 +238,7 @@ end Reading
 /-- The execution that ends at `m` has a reading in the code `D`, with what is
 owed of it. -/
 def Supplied (D Q : Type) [Code D Q] (R : Realized C P Ty) (m : Machine P) : Prop :=
-  ∃ (S : Realized D Q Ty) (V : Reading R S), V.Lawful m ∧ S.EntryChecks ∧ LawfulCells S.tc ∧ V.KnownTo m
+  ∃ (S : SeqRun D Q Ty) (V : Reading R S), V.Lawful m ∧ S.EntryChecks ∧ LawfulCells S.tc ∧ V.KnownTo m
 
 theorem Supplied.counted {m : Machine P} (h : Supplied D Q R m) : HandlesCountedIn m := by
   obtain ⟨_, _, law, checks, cells, known⟩ := h
@@ -244,8 +249,8 @@ predecessors, on every path to it, from the readings of the executions that end
 there. Each has a reading of its own, since the steps of a reading are numbered
 for the execution it reads. No machine after `m` and no row that runs at `m`
 next is asked for. -/
-theorem counts {m : Machine P} (past : R.Before (Supplied D Q R) m) (here : Supplied D Q R m) :
-    R.Before HandlesCountedIn m ∧ HandlesCountedIn m :=
+theorem counts {m : Machine P} (past : PrefixInduction.Before R.code R.env (Supplied D Q R) m) (here : Supplied D Q R m) :
+    PrefixInduction.Before R.code R.env HandlesCountedIn m ∧ HandlesCountedIn m :=
   ⟨fun u v src start step rest => (past u v src start step rest).counted, here.counted⟩
 
 end Kernel.SequentialArrivals

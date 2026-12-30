@@ -1,4 +1,5 @@
 import Whitefoot.Arrivals
+import Whitefoot.RowExpressions
 import Whitefoot.StateRows
 import Whitefoot.StatePlaces
 import Whitefoot.DeclaredInvariants
@@ -225,6 +226,90 @@ structure QueriesRead (σ : RelSetting) (ownTy : σ.Ty → Option Ty) : Prop whe
   value : ∀ {q : String} {ts tys : List σ.Ty} {vs : List Val} {v : Val}, σ.rowValue q ts tys vs = some v →
     ∃ ts' tys', ts.mapM ownTy = some ts' ∧ tys.mapM ownTy = some tys' ∧ opRowValue q ts' tys' vs = some v
 
+/-! ## A range parameter's elements -/
+
+/-- An ordinary range parameter's version lists its elements directly [REF-4].
+For selected map entries the capture gives the place at each offset [OP-4]. -/
+def EntrySig.ListsRuns (sig : EntrySig σ) : Prop :=
+  ∀ x t ty, (x, t, true) ∈ sig.params → (sig.ranges.lookup x).isSome = true → σ.referent t = some ty →
+    σ.entryElement ty = none → ∀ (V : Owned) (z : Int), 0 ≤ z → z.toNat < V.partCount →
+      (σ.slot ty V z).map (σ.toRelSetting.slotPath ty) = some [z.toNat]
+
+/-! ## The arguments of a call -/
+
+/-- Each call of a source function that a statement's row evaluates writes one
+argument for each parameter [GRAM-8]. -/
+def ArgumentsWritten (src : Source) (prm : RowParams) : Prop :=
+  ∀ f ∈ src.fns, ∀ x ∈ statementsOf f, ∀ e ∈ rowExprs x.2.stmt, ∀ ck, e.kids = [.node "call" ck] →
+    ∀ name g, resolveCall prm src (.node "call" ck) = .function name → src.fn? name = some g →
+      (callArgs ck).length = g.params.length
+
+/-! ## Calls of supplied instances -/
+
+/-- The expression evaluated at this point of the source. A list stage
+uses its current item, including the rewrite after a part move. For an
+ordinary statement the held row itself only moves the owner, and the
+rewritten statement evaluates its call at `afterPartMove`. -/
+def InstanceExpression (prm : RowParams) (src : Source) (pt : SourcePt) (pi : PosInfo)
+    (marked : Option String) (e : Tree) : Prop :=
+  match listStage? prm src pt.fn pi.stmt pt.phase with
+  | some (es, i, second) => marked = none ∧ DescribeProof.listedExpr pi.scope es i second = some e
+  | none =>
+    ∃ stmt, (pt.phase = 0 ∧ partMove? pi.scope pi.stmt = none ∧ stmt = pi.stmt ∨
+      pt.phase = afterPartMove ∧ ∃ m, partMove? pi.scope pi.stmt = some m ∧ stmt = m.stmt) ∧
+      (marked = none ∧ DescribeProof.RowCall stmt e ∨ marked = some "spawn" ∧ DescribeProof.RowStart stmt e)
+
+/-- A call or start of a library or host instance writes one argument per
+parameter [GRAM-8]. Compare before pairing names with operands, even if an
+operand stops the row before it can pass the arguments. -/
+def InstanceArgumentsWritten (src : Source) (prm : RowParams) : Prop :=
+  ∀ ⦃pt : SourcePt⦄ ⦃f : SourceFn⦄ ⦃pi : PosInfo⦄ ⦃marked : Option String⦄ ⦃e : Tree⦄
+    ⦃t : CallTarget⦄ ⦃as : List Tree⦄, src.fn? pt.fn = some f → posInfo f pt.pos = some pi →
+      InstanceExpression prm src pt pi marked e → instanceOf? prm src pt.fn marked e = some (t, as) →
+      as.length = t.params.length
+
+/-- Each result of a library or host function that a call names is the field of
+its index in the type of the value the call returns [FN-1]. The function has no
+body in the source, so `PlacesRead.lists`, which reads the names from a
+function's own, does not cover it. A list of one result is that value. -/
+def InstanceResultsRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ) : Prop :=
+  ∀ f ∈ src.fns, ∀ x ∈ typedExprs f, ∀ (t : CallTarget) (as : List Tree) (d : DeclaredFn σ),
+    instanceOf? prm src f.name none x.2 = some (t, as) → sp.declared t.name = some d → d.ctx.results.length ≠ 1 →
+      ∀ (k : Nat) (r : String), (d.ctx.results.map (·.1))[k]? = some r → (σ.field d.resultTy r).map (·.1) = some k
+
+/-! ## The parts a statement moves -/
+
+/-- The atoms that the subscripts of the place an operand borrows write: each
+offset, and each end of a range. -/
+def offsetsOf (a : Tree) : List Tree :=
+  match a.kids with
+  | [.node "borrow_expr" [_, .node "place" (_ :: steps)]] =>
+    steps.flatMap fun step =>
+      match step.kids with
+      | _ :: .node "atom" ks :: rest =>
+        .node "atom" ks :: (match rest with
+          | .node "range_tail" [_, hi] :: _ => [hi]
+          | _ => [])
+      | _ => []
+  | _ => []
+
+/-- No subscript of the place an operand borrows moves a part of a binding, and
+where the operand moves one itself, its place has no range step. -/
+def directPart (a : Tree) : Bool :=
+  ((offsetsOf a).all fun o => (movedPart? o).isNone) &&
+    ((movedPart? a).isNone || match a.kids with
+      | [.leaf _, .node _ (_ :: steps)] => steps.all fun step => !hasNode step.kids "range_tail"
+      | _ => true)
+
+/-- Each part of a binding that a statement moves is written as an operand of
+it, and is a field: a consumption out of an element is refused [WIN-3], and an
+offset is a `u64`, or names the bytes or the keys of a map [TYPE-12], so it has
+nothing that a `move` could consume [OWN-16]. The first operand of an in-place
+update is put back where it was taken, and is none of these [OP-12]. -/
+def PartsMovedDirectly (src : Source) : Prop :=
+  ∀ f ∈ src.fns, ∀ pos ∈ fnPositions f, ∀ s0, stmtAt f.body pos = some s0 → ∀ e ∈ rowExprs s0.stmt,
+    ∀ a ∈ (operandsOf e).drop (updateOperands s0.stmt), directPart a = true
+
 /-! ## The condition -/
 
 /-- A struct declares an invariant. An enclosing type can carry it through
@@ -234,15 +319,26 @@ def StructCarriers (σ : StateSetting) : Prop :=
   ∀ t : σ.Ty, σ.carries t ≠ [] → σ.referent t = none ∧
     ∀ w, σ.typed w t = true → ∃ heap tag parts, w = .agg heap tag parts
 
+/-- Route fields have internal names distinct from all constants of the
+setting, including constants out of scope in this contract. A selected
+route binds every field it lists, even one the clause never reads. -/
+def RouteNamesApart (σ : StateSetting) (c : Contract) : Prop :=
+  ∀ e ∈ c.ensures, ∀ rt, e.route = some rt → ∀ b ∈ rt.binds, (σ.constant b.bound).isNone = true
+
 /-- The parameters and the setting of a symbolic code are read from the
 source and the operation table the rows run. `bound` is what the store's
 named constants hold at the start of an execution.
 
 - `table`, `operation`: at each value row of the operation table the rows run
   the table, and the setting applies a row as the rows do [OP-17].
+- `instanceArguments`: a supplied instance takes all the written operands.
 - `rowKeys`: where an expression the source types calls a row, the key the acts
   name the row by reads back as the row and the type arguments the call writes,
   so the setting applies the row the call runs [CALL-6].
+- `instanceResults`: the results a supplied instance declares are the fields of
+  its one value, in order.
+- `parts`: a statement moves a part of a binding only as an operand of its own,
+  and out of no element.
 - `borrows`: no operand that a row, a construction or a run of elements takes the
   value of borrows a place: a row's operands have its types [OP-17], an aggregate
   holds no reference [TYPE-8], and an endpoint is a `u64` [REF-4]. A subscript is none
@@ -270,6 +366,10 @@ named constants hold at the start of an execution.
   constants (`readContract`) [TYPE-12]; a function of one result is declared,
   which gives the result's type; and a call of it reads the same [FN-1, REL-3,
   CALL-6].
+- `listed`: at a formed entry the version of an ordinary range parameter
+  lists its elements directly (`EntrySig.ListsRuns`) [REF-4].
+- `routeNames`: a declaration's route binders and constants have distinct
+  internal names (`RouteNamesApart`) [REL-5].
 - `literals`: a literal is a value of the type it is given.
 - `types`: the types of the parameters, the results, the bindings, the
   expressions and the objects' states are those the source writes
@@ -299,6 +399,14 @@ named constants hold at the start of an execution.
   reference's [CONST-2].
 - `counts`: each value of `u64` is a value of the type a length is read at
   [MSR-1].
+- `words`: a value of that type is one of `u64`, so that a loop's counter has
+  the row of its update at each value it holds [GRAM-13].
+- `step`: the 1 that a loop's update adds is a `u64` [GRAM-13].
+- `arguments`: a call of a source function writes one argument for each
+  parameter (`ArgumentsWritten`), so a row that pairs the two leaves no
+  argument out [GRAM-8]. It speaks of source functions alone, and not of a
+  prelude function or one a host module supplies. #2169 proves it of each
+  accepted program.
 - `integers`: an integer's value is of its own type alone, so that a clause
   given a literal for a name reads what the literal's node holds [TYPE-1].
 - `unmeasured`: an integer's type has no measure [TYPE-12].
@@ -312,9 +420,12 @@ structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams 
     OpFamily.ofSpelling? row = some (.op o) → prm.operation row targs ws = tableOperation row targs ws
   operation : ∀ (r : String) (ws : List Owned),
     σ.apply r ws = (prm.operation (rowKeyParts r).1 (rowKeyParts r).2 ws).toOption
+  instanceArguments : InstanceArgumentsWritten src prm
   rowKeys : ∀ f ∈ src.fns, ∀ p ∈ typedExprs f, ∀ (ck : List Tree) (row : String), p.2.kids = [.node "call" ck] →
     resolveCall prm src (.node "call" ck) = .operation row →
       rowKeyParts (rowKeyOf row (callTargs ck)) = (row, callTargs ck)
+  instanceResults : InstanceResultsRead src prm sp
+  parts : PartsMovedDirectly src
   borrows : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f,
     ∀ a ∈ valueOperands prm src x.2, borrowedOutright (atomExpr a) = none
   nullary : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f, ∀ (ck : List Tree) (tag : Nat), x.2.kids = [.node "call" ck] →
@@ -347,6 +458,8 @@ structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams 
   declared : ∀ f ∈ src.fns, ∀ d, sp.declared f.name = some d → ∃ sig, sp.entry f = some sig ∧
     d.params = f.params ∧ d.contract = sig.contract ∧
     d.ctx.params = sig.params.map (fun (x, ty, _) => (x, ty)) ∧ d.ctx.results.map (·.2) = [d.resultTy]
+  listed : ∀ f ∈ src.fns, ∀ sig, sp.entry f = some sig → sig.formed = true → sig.ListsRuns
+  routeNames : ∀ name d, sp.declared name = some d → RouteNamesApart σ d.contract
   literals : ∀ d ∈ src.decls, ∀ t ∈ d.tokens, ∀ (v : Owned) (ty : σ.Ty),
     literalValue t = .ok v → sp.litTy v = some ty → σ.typed v ty = true
   types : TypesRead src prm sp
@@ -365,6 +478,9 @@ structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams 
     σ.referent ty = none ∧ ∃ w, (x, w) ∈ bound ∧ σ.typed w ty = true ∧
       ∀ z, k = some z → ∃ bits signed, w = .int bits signed z
   counts : ∀ z : Int, inRange 64 false z = true → σ.typed (.int 64 false z) (σ.int 64 false) = true
+  words : ∀ z : Int, σ.typed (.int 64 false z) (σ.int 64 false) = true → inRange 64 false z = true
+  step : sp.litTy (.int 64 false 1) = some (σ.int 64 false)
+  arguments : ArgumentsWritten src prm
   integers : ∀ (bits : Nat) (signed : Bool) (z : Int) (ty : σ.Ty), σ.typed (.int bits signed z) ty = true →
     ty = σ.int bits signed
   unmeasured : ∀ (bits : Nat) (signed : Bool) (m : String) (w : Owned), σ.measure (σ.int bits signed) m w = none

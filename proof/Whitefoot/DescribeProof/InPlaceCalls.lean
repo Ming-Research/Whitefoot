@@ -228,6 +228,18 @@ theorem operands_same (s : Store) {memo : List (String × Option Held)} {tyOf : 
       rw [held]
     simp only [List.map_cons, List.filterMap_cons, passed, Option.map_some, List.mapM_cons, one, other, rest]
 
+/-- Without a reference argument the table has no window to update. -/
+theorem windows_none (refs : info.refs = []) (st : State σ) (op : String) :
+    (tableCall st info op).windows = [] := by
+  unfold TableCall.windows
+  rw [List.filterMap_eq_nil_iff.2]
+  · rfl
+  · intro o ho
+    obtain ⟨x, _, eq⟩ := List.mem_filterMap.1 ho
+    rw [refs, List.lookup_nil] at eq
+    obtain ⟨y, _, rfl⟩ := Option.map_eq_some_iff.1 eq
+    rfl
+
 /-- The row gives the same at the operands of the state's versions as at the
 store's. -/
 theorem row_agrees (formed : info.argumentsFormed st = true) (args : ReturnArgs σ st info v params)
@@ -249,14 +261,7 @@ theorem row_agrees (formed : info.argumentsFormed st = true) (args : ReturnArgs 
       unfold TableCall.gives storeGives
       rw [operands, same]
       rfl
-    have windows : (tableCall st info op).windows = [] := by
-      unfold TableCall.windows
-      rw [operands, List.filterMap_eq_nil_iff.2]
-      · rfl
-      · intro o ho
-        obtain ⟨x, _, eq⟩ := List.mem_filterMap.1 ho
-        obtain ⟨y, _, rfl⟩ := Option.map_eq_some_iff.1 eq
-        rfl
+    have windows := windows_none refs st op
     dsimp only
     rw [gives, windows]
     cases given : storeGives σ op a.store params with
@@ -387,7 +392,7 @@ theorem supplied_holds {src : Source} {prm : RowParams} {sp : SourceStateParams 
   have owned := values_owned helds
   have entry : ResultEntry σ info result := ⟨rfl, rfl, r, rfl, by rw [resultTy]; exact typed⟩
   have entered : EntryFrame.Entered (d.sig info.callee) info := by
-    refine ⟨signature, ?_, contract, fun x c mem => by rw [ctx]; exact mem⟩
+    refine ⟨signature, ?_, congrArg (·.params) contract, congrArg (·.requires) contract, fun x c mem => by rw [ctx]; exact mem⟩
     show (d.ctx.params.map fun (x, ty) => (x, ty, (σ.referent ty).isSome)).map _ = _
     rw [List.map_map, ctx]
     exact List.map_id _
@@ -507,17 +512,17 @@ theorem before_rootless (reads : R.Reads src) {q p : SPt} {before after : List (
   have here := (edge_from he).1
   obtain ⟨_, stands⟩ := edge_stands here
   have call : e.call ≠ none := by rw [called]; exact Option.some_ne_none _
-  rcases CallEdges.symEdges_sited stands here (.inl call) with ⟨_, _, empty⟩ | ⟨_, _, _, x, sited, _, same, acts⟩ |
+  rcases CallEdges.symEdges_sited stands here (.inl call) with ⟨_, _, empty⟩ | ⟨_, _, _, _, _, ⟨_, measure⟩, _, x, sited, _, same, acts⟩ |
       ⟨_, _, _, stage⟩
   · rw [empty]
     exact rootless_nil
   · rw [called] at same
     obtain ⟨c', hc, _⟩ := Option.map_eq_some_iff.1 same
     rw [← acts call]
-    rcases sited.1 c' hc with ⟨five, _⟩ | ⟨_, _, _, given⟩
+    rcases sited.1 c' hc with ⟨five, _⟩ | ⟨_, dc, making, read⟩
     · cases five
-    · exact given.rootless
-  · obtain ⟨_, _, _, _, given⟩ := (CallEdges.symEdges_stage stands stage here).2.1 c called
+    · exact (read.given measure making).rootless
+  · obtain ⟨_, dc, _, _, given⟩ := (CallEdges.symEdges_stage stands stage here).2.1 c called
     exact given.rootless
 
 /-- The acts of a continuation evaluate the arguments of a call its point's edge
@@ -534,13 +539,15 @@ theorem continuation_by (reads : R.Reads src) {q p : SPt} {before after : List (
   subst at_
   refine ⟨f, hf, named, ?_⟩
   rcases CallEdges.symEdges_sited stands here (.inl (by rw [called]; exact Option.some_ne_none _)) with
-    ⟨joins, _⟩ | ⟨_, _, _, x, sited, _, callEq, actsEq⟩ | ⟨_, _, _, stage⟩
+    ⟨joins, _⟩ | ⟨_, _, _, _, _, ⟨place, measure⟩, _, x, sited, _, callEq, actsEq⟩ | ⟨_, _, _, stage⟩
   · exact absurd joins five
   · rw [called] at callEq
     obtain ⟨c', called', infoEq⟩ := Option.map_eq_some_iff.1 callEq
-    rcases sited.1 c' called' with ⟨joins, _⟩ | ⟨_, dc, _, one⟩
+    rcases sited.1 c' called' with ⟨joins, _⟩ | ⟨_, dc, making, read⟩
     · cases joins
-    · rw [actsEq (by rw [called]; exact Option.some_ne_none _), infoEq] at one
+    · rw [actsEq (by rw [called]; exact Option.some_ne_none _), infoEq] at read
+      have one := read.given measure making
+      rw [place] at one
       rw [acts, given]
       exact ⟨_, dc, one⟩
   · obtain ⟨_, dc, _, _, one⟩ := (CallEdges.symEdges_stage stands stage here).2.1 c called
@@ -572,7 +579,7 @@ theorem called_gives (reads : R.Reads src) {m : Machine SourcePt} {s : StrandId}
           (R.setting src).typed r' d.resultTy = true := by
   obtain ⟨strand, fn, stmt, scope, fuel, e, k, _, found, read, first, ⟨dc, declared, runs, rfl, ck, kids, rfl⟩, _⟩ := here
   have mem : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some found
-  obtain ⟨none_, formed, typed⟩ := reads.rows.inPlace fn mem f.point stmt scope fuel e dc ck read first declared runs kids
+  obtain ⟨none_, formed, _, typed⟩ := reads.rows.inPlace fn mem f.point stmt scope fuel e dc ck read first declared runs kids
   exact ⟨none_, dc.decl, CallEdges.declared_of declared, formed, typed⟩
 
 /-- A call with a declared callee moves no part of an argument of its own. -/

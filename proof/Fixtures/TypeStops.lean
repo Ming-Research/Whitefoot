@@ -171,7 +171,7 @@ def ends (text : String) : Bool :=
   match sourceOf text with
   | some src =>
     match run (codeOf src) {} 1000 false with
-    | .ended h _ => Fixture.statusOf h == some 0
+    | .ended h _ => Fixture.resultStatus h == some 0
     | _ => false
   | none => false
 

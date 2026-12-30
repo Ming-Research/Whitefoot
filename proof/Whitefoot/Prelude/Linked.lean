@@ -577,25 +577,38 @@ private theorem mapM_at {α β : Type} {g : α → Option β} : ∀ {xs : List �
       exact ⟨x, rfl, hz⟩
     | succ i => exact ih hzs i y hy
 
-private theorem linked_stays {inv : Inventory} {inputs : Inputs} {start : P} {apps : List Application}
+/-- Recover the selected declaration and the row builder before the
+linker renamed the definition. The index is the one in the call point. -/
+theorem linkedDefinition {inv : Inventory} {inputs : Inputs} {start : P} {apps : List Application}
     {source : List (Definition (CallPoint P)) → P → ActId → Row (CallPoint P)} {code : LinkedCode P}
-    (h : LinkedCode.ofInstances inv inputs start apps source = some code) :
-    ∀ i d, code.definitions[i]? = some d → Stays d d.fn (CallPoint.enter i) (CallPoint.resume i) := by
-  intro i d hd
+    (h : LinkedCode.ofInstances inv inputs start apps source = some code)
+    {i : Nat} {d : Definition (CallPoint P)} (hd : code.definitions[i]? = some d) :
+    ∃ (app : Application) (selected : Specialization) (orig : Definition (CallPoint P)),
+      apps[i]? = some app ∧ specializationOf app.name app.types app.consts inv = some selected ∧
+      supply { L3.actualCells inv L3.segmentsLengths with entryOrder := inputs.maps.releases }
+        inputs selected.fn app.types selected.consts (.enter i) (.resume i) = some orig ∧
+      d = { orig with fn := { orig.fn with name := app.id }, selected := some selected } := by
   unfold LinkedCode.ofInstances at h
   obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
   obtain ⟨ds, linked, h⟩ := Option.bind_eq_some_iff.mp h
   cases Option.some.inj h
   have hd : ds[i]? = some d := hd
   obtain ⟨⟨app, k⟩, at_, made⟩ := mapM_at linked i d hd
-  have pos : k = i := by
-    rw [List.getElem?_zipIdx] at at_
-    obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.mp at_
-    simpa using (congrArg Prod.snd eq).symm
+  rw [List.getElem?_zipIdx] at at_
+  obtain ⟨_, found, eq⟩ := Option.map_eq_some_iff.mp at_
+  have pos : k = i := by simpa using (congrArg Prod.snd eq).symm
+  have index := found.trans (congrArg some (congrArg Prod.fst eq))
   subst pos
-  obtain ⟨selected, _, made⟩ := Option.bind_eq_some_iff.mp made
+  obtain ⟨selected, chose, made⟩ := Option.bind_eq_some_iff.mp made
   obtain ⟨d', built, made⟩ := Option.bind_eq_some_iff.mp made
-  cases Option.some.inj made
+  exact ⟨app, selected, d', index, chose, built, (Option.some.inj made).symm⟩
+
+private theorem linked_stays {inv : Inventory} {inputs : Inputs} {start : P} {apps : List Application}
+    {source : List (Definition (CallPoint P)) → P → ActId → Row (CallPoint P)} {code : LinkedCode P}
+    (h : LinkedCode.ofInstances inv inputs start apps source = some code) :
+    ∀ i d, code.definitions[i]? = some d → Stays d d.fn (CallPoint.enter i) (CallPoint.resume i) := by
+  intro i d hd
+  obtain ⟨_, selected, d', _, _, built, rfl⟩ := linkedDefinition h hd
   have s := supply_stays built
   exact ⟨rfl, s.at_, by rw [show d'.fn.boundary = selected.fn.boundary by rw [s.same]]; exact s.results,
     s.first, s.after⟩

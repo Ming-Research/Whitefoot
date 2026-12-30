@@ -211,7 +211,7 @@ private theorem entry_observed {r : String} {d : FormalReads} (hf : sig.formed =
     ∃ x t, (x, t, true) ∈ sig.params ∧ r = referentName x ∧ d = formalReads σ sig x :=
   entry_observed_of_mem hf (Growing.known_of_formal formal)
 
-private theorem entry_kinds {r ver : String} (hf : sig.formed = true) (mem : (r, ver) ∈ (entryRoots σ sig).roots) :
+theorem entry_kinds {r ver : String} (hf : sig.formed = true) (mem : (r, ver) ∈ (entryRoots σ sig).roots) :
     ∃ t, ((entryRoots σ sig).node? ver = some ⟨ver, .ver .base, t⟩ ∧
       ((r, t, false) ∈ sig.params ∨ ((entryRoots σ sig).formal? r).isSome = true) ∨
       (r, t, true) ∈ sig.params ∧
@@ -427,7 +427,7 @@ theorem entry_holds {R : Reader} {src : SourceProgram} {w : Witness R} {permits 
     {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (noTail : EntryRecords.NoTransfer R src start received prior)
     (ex : Execution (R.started src start received) env (m :: prior))
-    (know : FormalsApart.RunsKnown R src) (ways : KeepsWays R src env start m prior)
+    (know : FormalsApart.RunsKnown R src) (enters : EntersLed R src (m :: prior))
     {s : StrandId} {act : ActId} {p : SPt} {sig : EntrySig (R.setting src)} {a : ArrivalAt (R.setting src)}
     (into : SymCode.into (R.symbolic src) p = .entry sig) (arrival : EntryArrival (R.setting src) sig a)
     (begins : R.BeginsAt src s act (m :: prior) p a) :
@@ -445,7 +445,7 @@ theorem entry_holds {R : Reader} {src : SourceProgram} {w : Witness R} {permits 
   have own : ∀ x ∈ sig.params, referentBinding x.1 = none := fun x mem =>
     (FormsProof.params_own know.reads hg x.1 (by rw [← names]; exact List.mem_map_of_mem mem)).1
   obtain ⟨_, types⟩ := h.places
-  refine lasts_entry know.laws types.apart arrival cover (ways.enters s act p sig a into arrival begins) own ?_
+  refine lasts_entry know.laws types.apart arrival cover (enters s act p sig a into arrival begins) own ?_
   obtain ⟨place, outside⟩ := begins_outside h free noTail ex begins
   exact FormalsApart.entry_separate arrival place outside own
 

@@ -925,6 +925,17 @@ theorem slots_beside (ty el : MT) (a : Owned) (k : Option String) (z : Int)
     obtain ⟨i, rfl, ne⟩ := lookupPaths_words hd'
     exact pathsApart_ne (Ne.symm ne) _ _
 
+theorem layout_flat (ty : MT) (a : Owned) (q : LayoutQuery) :
+    (∀ d ∈ layoutPaths I.chapterSetting ty a q, d.length ≤ 1) ∧ (I.chapterSetting.slotsPath ty).length ≤ 1 := by
+  refine ⟨fun d hd => ?_, ?_⟩
+  · have hd' : d ∈ I.lookupPaths ty q := hd
+    obtain ⟨i, rfl, _⟩ := lookupPaths_words hd'
+    exact Nat.le_refl 1
+  · show (if ty.isRun then [] else [Layout.slots]).length ≤ 1
+    split
+    · exact Nat.zero_le 1
+    · exact Nat.le_refl 1
+
 theorem part_slots (ty el : MT) (part : (∃ f i, I.chapterSetting.field ty f = some (i, el)) ∨
       (∃ vn f i, I.chapterSetting.payloadField ty vn f = some (i, el)) ∨ I.chapterSetting.element ty = some el)
     (_ : (I.chapterSetting.element el).isSome = true) : I.chapterSetting.slotsPath el ≠ [] := by
@@ -983,6 +994,24 @@ theorem projection_slots (ty el : MT) (h : I.chapterSetting.element ty = some el
   · show some (I.chapterSetting.toRelSetting.slotPath (.owned (.run false e)) z.toNat) = _
     rw [slotPath_run rfl]
   · rfl
+
+/-- An offset below the number of elements of a run, contiguous or over pages,
+selects the element of that number (`EntrySig.ListsRuns`). -/
+theorem listed_slot (paged : Bool) (e : Ty) (element : (I.element (.owned (.run paged e))).isSome = true)
+    (V : Owned) (z : Int) (lo : 0 ≤ z) (hi : z.toNat < V.partCount) :
+    (I.chapterSetting.slot (.owned (.run paged e)) V z).map
+      (I.chapterSetting.toRelSetting.slotPath (.owned (.run paged e))) = some [z.toNat] := by
+  obtain ⟨el, elem⟩ := Option.isSome_iff_exists.mp element
+  have len : I.measureNat (.owned (.run paged e)) "len" V = some V.partCount := by cases paged <;> rfl
+  have whole : I.cells.segmented (.run paged e) = false := by cases paged <;> rfl
+  have found : I.slot (.owned (.run paged e)) V z = some z.toNat := by
+    simp only [slot, elem, whole, len, run_reads]
+    simp [lo]
+    omega
+  show (I.slot (.owned (.run paged e)) V z).map _ = _
+  rw [found]
+  show some (I.chapterSetting.toRelSetting.slotPath (.owned (.run paged e)) z.toNat) = _
+  rw [slotPath_run rfl]
 
 end ChapterInput
 end Kernel

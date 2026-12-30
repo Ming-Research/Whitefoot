@@ -108,10 +108,11 @@ theorem calm_params (laws : StateLaws σ) (w : WF st) {a : Act σ} (calm : Calm 
   intro e he x hx
   refine perform_some laws w formed (fun r eq => ?_) (fun n k eq => ?_) (h e he x hx)
   · subst eq
-    have off := show ¬ F.passed r ∧ (∀ e ∈ F.known, e.1 ≠ r) ∧ ∀ e ∈ F.known, e.2.parameter ≠ r from calm
+    have off := show ¬ F.passed r ∧ (∀ e ∈ F.known, e.1 ≠ r) ∧
+      (∀ e ∈ F.known, e.2.parameter ≠ r) ∧ ¬ F.stays r from calm
     rcases hx with rfl | rfl
     · exact off.2.1 e he
-    · exact off.2.2 e he
+    · exact off.2.2.1 e he
   · subst eq
     exact calm
 

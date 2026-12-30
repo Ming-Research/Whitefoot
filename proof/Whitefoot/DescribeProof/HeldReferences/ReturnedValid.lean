@@ -62,30 +62,29 @@ theorem operands_back {q : Place} {g : Held} (refers : g.targets.isSome = true) 
     exact ⟨holds, fun _ _ _ mem => by cases mem⟩
   | act :: acts, st, a, c, prior, out, evals, formed, taken, some_, holds => by
     obtain ⟨one, rest⟩ := formed_cons formed
-    cases taken with
-    | cons _ _ _ _ a' _ _ _ here later =>
-      obtain ⟨_, v, batch, _, covers, _, took, _⟩ := PassedLive.taken_from later some_
-      have same : v.place = a.place := covers.2.1
-      have places := PassedLive.operand_act_place (evals act List.mem_cons_self) one took same
-      obtain ⟨there, off⟩ := operands_back refers (fun x mem => evals x (List.mem_cons_of_mem _ mem)) rest later
-        some_ holds
-      have off : ∀ root ver p, Act.write root [] .consumed ver ∈ acts → a.place root = some p → p.root ≠ q.root :=
-        fun root ver p mem at_ => off root ver p mem (by rw [places]; exact at_)
-      rcases PassedLive.argument_act_cases (evals act List.mem_cons_self) with ⟨moved, ver', rfl⟩ | ⟨quiet, keeps⟩
-      · obtain ⟨p', at_', put, _, _⟩ := PassedLive.move_taken one took same
-        have ne := emptied_apart put there refers
-        refine ⟨(get?_put_apart put (ov_overlaps_of_root ne)).symm.trans there, fun root ver p mem at_ => ?_⟩
-        rcases List.mem_cons.1 mem with eq | mem
-        · cases eq
-          cases at_'.symm.trans at_
-          exact ne
-        · exact off _ _ _ mem at_
-      · obtain rfl := (keeps st _ a a').2 took
-        refine ⟨there, fun root ver p mem at_ => ?_⟩
-        rcases List.mem_cons.1 mem with eq | mem
-        · subst eq
-          exact absurd quiet (by simp [Act.quiet])
-        · exact off _ _ _ mem at_
+    obtain ⟨a', _, first, later⟩ := FormsProof.taken_split [act] (ys := acts) taken
+    obtain ⟨v, _, _, covers, _, took⟩ := PassedLive.one_covered first (PassedLive.taken_from later some_)
+    have same : v.place = a.place := covers.2.1
+    have places := PassedLive.operand_act_place (evals act List.mem_cons_self) one took same
+    obtain ⟨there, off⟩ := operands_back refers (fun x mem => evals x (List.mem_cons_of_mem _ mem)) rest later
+      some_ holds
+    have off : ∀ root ver p, Act.write root [] .consumed ver ∈ acts → a.place root = some p → p.root ≠ q.root :=
+      fun root ver p mem at_ => off root ver p mem (by rw [places]; exact at_)
+    rcases PassedLive.argument_act_cases (evals act List.mem_cons_self) with ⟨moved, ver', rfl⟩ | ⟨quiet, keeps⟩
+    · obtain ⟨p', at_', put, _, _⟩ := PassedLive.move_taken one took same
+      have ne := emptied_apart put there refers
+      refine ⟨(get?_put_apart put (ov_overlaps_of_root ne)).symm.trans there, fun root ver p mem at_ => ?_⟩
+      rcases List.mem_cons.1 mem with eq | mem
+      · cases eq
+        cases at_'.symm.trans at_
+        exact ne
+      · exact off _ _ _ mem at_
+    · obtain rfl := (keeps st _ a a').2 took
+      refine ⟨there, fun root ver p mem at_ => ?_⟩
+      rcases List.mem_cons.1 mem with eq | mem
+      · subst eq
+        exact absurd quiet (by simp [Act.quiet])
+      · exact off _ _ _ mem at_
 
 /-- A reference a root holds after an evaluation is valid there where it was
 valid before, and the moves spare it. -/
@@ -228,7 +227,7 @@ theorem called_logs (h : DescribePremises w permits src env start received)
         (row.last n1 (made :: earlier) (sub1.trans before) (Nat.lt_succ_self _) g row.own)
     · have away : ¬ strand.atHost := ready_away row.ready found
       exact absurd ((record_kept reached found mine
-        (not_supplied (R := w.realized src env start received) found away step) step
+        (not_supplied (R := (w.realized src env start received).run) found away step) step
         running).trans found) stays
 
 /-- The edge whose acts evaluate the arguments of a call made at the point of a
@@ -290,7 +289,7 @@ theorem moved_called (h : DescribePremises w permits src env start received)
   have took := (sourceRow_take plain (by rw [named]; exact found_fn h.reads hf) named stands
     (CallEdges.symEdges_later stands (List.ne_nil_of_mem here)) takes.1 takes.2).taken ran calls
   have straight : strand.reach.redirect = [] := by
-    have none_ : strand.redirect = [] := ((reached_strands (h.runsAt free reach).owned.1.1 reach).2.2 strand
+    have none_ : strand.redirect = [] := ((reached_strands (h.runsAt free reach).owned.1.1 (h.runsAt free reach).owned.1.2.2.1).2.2 strand
       (List.mem_of_find?_eq_some running)).redirect
     unfold Strand.reach
     split <;> exact none_
@@ -324,7 +323,7 @@ theorem moved_in_place (h : DescribePremises w permits src env start received)
   have took := Takes.walk (W := withExpr (Q := SourcePt) (R.params src) (R.source src) g.readAct scope fuel x) takes
     walk
   have straight : strand.reach.redirect = [] := by
-    have none_ : strand.redirect = [] := ((reached_strands (h.runsAt free reach).owned.1.1 reach).2.2 strand
+    have none_ : strand.redirect = [] := ((reached_strands (h.runsAt free reach).owned.1.1 (h.runsAt free reach).owned.1.2.2.1).2.2 strand
       (List.mem_of_find?_eq_some running)).redirect
     unfold Strand.reach
     split <;> exact none_
@@ -394,11 +393,11 @@ theorem call_recorded (h : DescribePremises w permits src env start received)
     {s : StrandId} {act : ActId} {p q : SPt} {a a1 a2 : ArrivalAt (R.setting src)} {args : SValuation → Prop}
     (ended : R.CallEnded src s act ms p q a a1 args a2) {pre post : List (Act (R.setting src))}
     {info : CallInfo (R.setting src)} (into : SymCode.into (R.symbolic src) q = .continuation p pre info post) :
-    ∃ made last : Machine SourcePt, (w.realized src env start received).Reached made ∧ a.store = made.store ∧
+    ∃ made last : Machine SourcePt, (w.realized src env start received).run.Reached made ∧ a.store = made.store ∧
       a.history = R.history src made.trace ∧ a2.history = R.history src last.trace ∧
         Recorded pre act a made last := by
   obtain ⟨now, prior, made, earlier, g, strand, store, events, c, atEnd, params, within, row, rfl, rfl, ends, _,
-    leaves⟩ := ended
+    leaves, _⟩ := ended
   have sub := (List.suffix_cons now prior).trans within
   have reach := newest_reached (execution_suffix ms made earlier ex (row.before.trans sub))
   have reached := (h.runsAt free reach).owned.1
@@ -449,18 +448,13 @@ theorem call_recorded (h : DescribePremises w permits src env start received)
     refine ⟨List.prefix_refl _, fun _ => rfl, fun r ver p mem _ => ?_⟩
     have phase : g.point.phase = 5 :=
       own_execRow_finishes _ (ClauseReads.joinOne_phase (R.code src) g.point g.act) row.row
-    obtain ⟨f, s0, e, cl, _, _, stands, here, called, rfl⟩ := call_site h free reach row.ready into
-    rcases CallEdges.symEdges_sited stands here (.inl (by rw [called]; exact Option.some_ne_none _)) with
-      ⟨_, _, empty⟩ | ⟨_, _, ⟨zero, _⟩ | ⟨eleven, _⟩, _⟩ | ⟨es, i, second, stage⟩
-    · rw [empty] at mem
-      cases mem
-    · cases phase.symm.trans zero
-    · exact absurd (phase.symm.trans eleven) (by decide)
-    · simp [listStage?, phase] at stage
+    obtain ⟨_, _, e, _, _, _, stands, here, _, rfl⟩ := call_site h free reach row.ready into
+    rw [(EntryCalls.symEdges_joined stands phase e here).2] at mem
+    cases mem
   | inPlace _ callee targs done own r noCall noJoin here _ is _ =>
     rw [InPlaceCalls.goes_on noJoin]
     subst is
-    refine ⟨afterRow_grows record, FrameSteps.row_unbound (R := w.realized src env start received) (u := done) reached s
+    refine ⟨afterRow_grows record, FrameSteps.row_unbound (R := (w.realized src env start received).run) (u := done) reached s
       (in_place_unbound here) act, fun r ver p mem at_ => ?_⟩
     obtain ⟨held, there⟩ := moved_in_place h free reach row.ready here into mem (placed at_)
     exact row_logged record (List.prefix_refl _) there

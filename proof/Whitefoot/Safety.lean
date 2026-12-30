@@ -349,6 +349,30 @@ def ResultMeets (σ : StateSetting) (sig : EntrySig σ) (ty : σ.Ty) (params : L
 def hostWritten (store : Store) (writes : List (Place × Held)) : Store :=
   writes.foldl (fun s x => (s.put x.1 (some x.2)).getD s) store
 
+/-- The places selected by whole host write parameters, in row order, with
+the type of each write. A range contributes its elements in capture order,
+including none for an empty range, as in chapter 7's `hostWriteTargets`. -/
+def hostTargets? (σ : StateSetting) (params : List (RootEntry σ.toRelSetting))
+    (names : List String) : Option (List (Place × σ.Ty)) := do
+  let groups : List (List (Place × σ.Ty)) ← names.mapM fun x => do
+    let e ← params.find? (·.name == x)
+    let ty ← σ.referent e.ty
+    match e.held with
+    | .ref p _ => return [(p, ty)]
+    | .range _ es _ =>
+      let el ← σ.element ty
+      return es.map (·, el)
+    | .owned _ => none
+  return groups.flatten
+
+/-- Each value written is owned and has the type of its individual target.
+A shorter answer writes just the corresponding prefix [HOST-2], and a value
+beyond the last target goes nowhere. -/
+def hostWritesFit (σ : StateSetting) (targets : List (Place × σ.Ty)) (values : List Held) : Bool :=
+  (targets.zip values).all fun ((_, ty), v) => match v with
+    | .owned _ => typedHeld σ v ty
+    | _ => false
+
 section Conditions
 
 variable {C P : Type} [Code C P]
@@ -405,7 +429,15 @@ appendix permits (`permits`); the outcome of each host call and each value it
 writes through the call's arguments is an owned value of its declared type,
 holding no reference, and the outcome meets the postconditions; and each
 other input value is of the type the row that receives it declares. The
-status a termination carries is an owned value. -/
+status a termination carries is an owned value.
+
+The declared type of a written value is that of the place it goes to
+(`hostTargets?`): the referent of the parameter the row writes through, and of
+a range the element's, for each element the argument selects. The types of the
+parameters are part of the boundary [FN-1], the host writes only through its
+arguments within the row [HOST-3], and the definition that makes the call
+implements its declaration as a body of the language would [SCOPE-3], whose
+writes are of the places' types. -/
 structure HostMeets (permits : HostPermits) (σ : StateSetting) (hist : Array Event → σ.History)
     (declaration : String → Option (EntrySig σ × σ.Ty × List σ.Ty))
     (arguments : P → ActId → Store → List (RootEntry σ.toRelSetting)) (inputTy : P → Option σ.Ty)
@@ -419,7 +451,8 @@ structure HostMeets (permits : HostPermits) (σ : StateSetting) (hist : Array Ev
     declaration fn = some (sig, ty, written) →
     let call := (m.counts f.origin).hostCalls
     let values := env.inputs.hostWrites f.origin call
-    (∀ x ∈ values.zip written, (∃ w, x.1 = .owned w) ∧ typedHeld σ x.1 x.2 = true) ∧
+    (∀ targets, hostTargets? σ (arguments f.point f.act store) ((σ.rowWrites sig.fn).map (·.1)) = some targets →
+        hostWritesFit σ targets values = true) ∧
       ResultMeets σ sig ty (arguments f.point f.act store) (.binding f.act sig.contract.result) store
         (hostWritten store ((writes.map st.reached).zip values)) (hist m.trace)
         (env.inputs.hostOutcome f.origin call)
@@ -436,14 +469,16 @@ structure HostMeets (permits : HostPermits) (σ : StateSetting) (hist : Array Ev
 every caller establishes it (`EntryStart.Formed`), each frozen object a
 reference argument reaches keeps a handle the entry does not end
 (`FrozenKept`), and all of it is of its types under one typing of the caller's
-bindings and of the objects (`StartTyped`), over the cells chapter 7 reads and
-the entry's body. `meets` is what that typing of the objects owes beside
+bindings and of the objects (`StartTyped`), over the cells chapter 7 reads,
+the entry's body and the program's named constants, of which there are none
+where none is given. `meets` is what that typing of the objects owes beside
 (`StatesMeet`). -/
 structure StartFormed {Ty : Type} [DecidableEq Ty] (tc : TypeCells Ty) (entry : Option (Body Ty))
-    (start : EntryStart) (meets : (Nat → Ty) → Prop := fun _ => True) : Prop where
+    (start : EntryStart) (meets : (Nat → Ty) → Prop := fun _ => True)
+    (constants : List (String × Ty × Owned) := []) : Prop where
   formed : start.Formed
   kept : ∀ b, entry = some b → FrozenKept b start
-  typed : ∃ callerTy objectTy, StartTyped tc entry start callerTy objectTy ∧ meets objectTy
+  typed : ∃ callerTy objectTy, StartTyped tc entry constants start callerTy objectTy ∧ meets objectTy
 
 /-- The state of each shared object of the start is a value of its type, as
 chapters 8, 10 and 11 read types, and meets every invariant the type carries
@@ -531,7 +566,7 @@ structure TrustedBase (permits : HostPermits) (src : SourceProgram) (env : Env) 
           (R.startOf src start))) ∧
     StartFormed (R.cells src) (R.bodies src)[0]? start
       (StatesMeet (σ := R.setting src) (R.ownType src) (R.history src (R.startOf src start).trace)
-        (R.startOf src start).store start)
+        (R.startOf src start).store start) ((R.bodies src).constants (Code.consts (R.code src)))
   host : HostMeets permits (R.setting src) (R.history src) (R.declaration src) (R.hostArguments src)
     (R.inputTy src) (R.code src) env (R.startOf src start)
   supplied : SuppliedConfined (R.code src) (R.functions src) (R.layout src)
