@@ -12,6 +12,13 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
   {received : start.Formed} {w : Witness R} {permits : HostPermits}
   {ms : Nat → Machine SourcePt} {ss : Nat → StepSource} {n : Nat}
 
+theorem callerAt (land : LandsOn w permits src env start received ms ss n)
+    {s : StrandId} {f : Frame SourcePt} (ready : Ready (ms n) s f) : f.point.caller = none := by
+  obtain ⟨live, st, found, _, pending, mode, rest⟩ := ready
+  exact plainPoints_running (c := R.started src start received) (sourceJudged land.accepts) land.contexts.sites
+    (sitesFollow_of_formed land.contexts.sites) land.rows.texts land.rows.once land.launchFree (land.launchAt _)
+    (s := s) (st := st) ⟨land.inputs.path.reaches, live, found, pending, mode, rest⟩
+
 /-- Only the call's source, strictly before the resumption, needs a
 realized row. Its frame and description belong to that same suffix. -/
 theorem hereAtCall (land : LandsOn w permits src env start received ms ss n)
@@ -24,11 +31,7 @@ theorem hereAtCall (land : LandsOn w permits src env start received ms ss n)
   obtain ⟨i, _, rfl, rfl, old, runs, _⟩ := land.earlier row.before
   have reach := old.inputs.path.reaches
   have quiet := land.launchAt (ms i)
-  have caller : g.point.caller = none := by
-    obtain ⟨live, st, found, _, pending, mode, rest⟩ := row.ready
-    exact plainPoints_running (c := R.started src start received) (sourceJudged land.accepts) land.contexts.sites
-      (sitesFollow_of_formed land.contexts.sites) land.rows.texts land.rows.once old.launchFree quiet
-      (s := s) (st := st) ⟨reach, live, found, pending, mode, rest⟩
+  have caller := callerAt old row.ready
   obtain ⟨z, fn, t, st, inputs, here⟩ := here_at land.toStaticPremises reach quiet
     (fun a mem => ((reached_strands runs.1 runs.2.2.1).2.2 a mem).redirect)
     caller covered (so.before _ row.before) row.ready (land.source _ _ _ _ _ _ _ _ _ row)

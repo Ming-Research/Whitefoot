@@ -26,7 +26,6 @@ structure Transfers (R : Reader) (src : SourceProgram) (env : Env) (start : Entr
   invariants : InvariantReads R src m xs
   entry : JoinsEnter R src m xs
   further : IterationKeeps R src m xs
-  launch : ∀ s f, Ready m s f → Reader.AtLaunch f → SiteSteps.RunLaunch R src f
   localReturns : ReturnReadsOf R src (fun callee => R.declaration src callee = none) m xs
   externalReturns : ReturnReadsOf R src (fun callee => (R.declaration src callee).isSome = true) m xs
   entries : EntryDescribed R src env start m xs
@@ -46,12 +45,22 @@ theorem Transfers.edges (t : Transfers R src env start track m xs)
     asStatements_callsOrLaunch (ms := xs) (fun u hu => plain u (List.mem_cons_of_mem _ hu))]
   exact ⟨t.support, t.invariants, t.entry, t.further⟩
 
+/-- LaunchesNone excludes the preparation point itself, even before
+the environment has chosen whether members may overlap. -/
+theorem noLaunchAt {ms : Nat → Machine SourcePt} {ss : Nat → StepSource} {n : Nat}
+    (land : LandsOn w permits src env start received ms ss n) :
+    ∀ s f, Ready (ms n) s f → ¬ Reader.AtLaunch f := by
+  rintro s f ready ⟨_, _, _, launch⟩
+  rw [callerAt land ready] at launch
+  cases launch
+
 theorem Transfers.partsAt (t : Transfers R src env start track m xs)
+    (plain : ∀ s f, Ready m s f → ¬ Reader.AtLaunch f)
     (onReturn : ReturnGoesOn R src env start m xs)
     (priorRows : ∀ u ys, (u :: ys) <:+ xs → RowResults R src env start u ys)
     (localRows : ∀ u ∈ m :: xs, RowsStayLocalIn (R.started src start received) env u) :
     PartsAt R src env start received m xs where
-  launch := t.launch
+  launch := fun s f ready atSite => (plain s f ready atSite).elim
   steps := fun u ys sub => (priorRows u ys sub).steps
   expressions := fun u ys eq => (priorRows u ys (by rw [eq]; exact List.suffix_refl _)).expressions
   localReturns := t.localReturns
@@ -74,7 +83,6 @@ structure SelectedEffects (R : Reader) (src : SourceProgram) (env : Env) (start 
     ∀ state : State (R.setting src), ∀ x, BindingBack m f t ends state x
   others : Others.OthersLocal R src m xs
   incoming : ArrivalsReached R src env start m xs
-  prepares : ∀ s f, Ready m s f → Reader.Prepares (m :: xs) s f → StepKeepsArrival R src m xs s f
   objects : ∀ u ys, xs = u :: ys → ObjectPrefix.ObjectStep R src env m u ys
 
 theorem selectedLocal {ms : Nat → Machine SourcePt} {ss : Nat → StepSource} {n : Nat}
@@ -97,7 +105,7 @@ theorem selectedLocal {ms : Nat → Machine SourcePt} {ss : Nat → StepSource} 
   back := effects.back
   others := effects.others
   incoming := effects.incoming
-  prepares := effects.prepares
+  prepares := fun s f ready comes => (noLaunchAt land s f ready comes.2).elim
   objects := effects.objects
   rows := .of_launchFree (b := R.started src start received) (sourceJudged land.accepts)
     land.contexts.sites land.rows.texts land.rows.once land.launchFree
