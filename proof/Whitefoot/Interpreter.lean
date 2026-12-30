@@ -876,12 +876,11 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
         [.hostCall fn args c.hostCalls, .ended]).setCounts o { c with hostCalls := c.hostCalls + 1 })
         (eff ++ [.host, .host, .ending])
 
--- spec EXEC-5 37d029fb801eee2f
 /-- Inspect just the descriptor words left by an application. These are
 observations of the transition for the trace, not reads by the program. -/
 def Store.windowExtent (store : Store) (base : Place) : Option WindowExtent := do
   let word := fun i => do
-    let some (.owned (.int 64 false x)) := store.get? (base.below [i]) | none
+    let some (.owned (.int 64 false x)) := store.get? { base with path := base.path ++ [i] } | none
     guard (0 ≤ x)
     return x.toNat
   return ⟨base, ← word Layout.len, ← word Layout.head, ← word Layout.cap⟩
@@ -931,6 +930,7 @@ def windowCallers (callers : List (Frame P)) (boundary : Option WindowBoundary) 
     { g with windows := mergeExtents g.windows b.changes } :: parent :: rest
   | _, _ => callers
 
+-- spec EXEC-5 37d029fb801eee2f
 /-- Execute the row at the running frame's point: its accesses, then its
 control. A step that is not defined changes nothing: the strand is stuck. -/
 def rowStep [Code C P] (c : C) (env : Env) (m : Machine P) (st : Strand P) : StrandStep P :=
