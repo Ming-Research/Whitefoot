@@ -498,10 +498,11 @@ def sweep_random(count):
     for _ in range(count):
         d = random_double(rng)
         pattern = bits(d)
-        pairs.append(shortest_pair(pattern))
+        short = shortest_pair(pattern)
+        pairs.append(short)
         for precision in (1, 6, 14, 17):
             pairs.append(significant_pair(pattern, precision))
-        for text in (shortest_text(d), '%.17g' % d):
+        for text in (short[1].partition('|')[0], '%.17g' % d):
             pair = read_pair(text)
             if pair[1] != 'ok ' + hex16(pattern):
                 raise SystemExit('%r does not read back to %s' % (text, d.hex()))
@@ -560,25 +561,30 @@ def sweep_midpoints(random_count):
 
 def check_writers(families):
     """Cross-check the actual writer inputs, including values used only by G or W."""
-    checked = set()
+    writers = {}
     for _, pairs in families:
         for request, reply in pairs:
             if request.startswith('R'):
                 continue
             pattern = int(request[-16:], 16)
-            if not finite_pattern(pattern) or pattern in checked:
-                continue
-            checked.add(pattern)
-            value = double_of(pattern)
-            sign, coefficient, count, exponent, _ = shortest_from_repr(value)
-            digits = (0, 1, 0) if value == 0 else shortest(value)
-            if (pattern >> 63, *digits) != (sign, coefficient, count, exponent):
-                raise SystemExit(f'shortest {pattern:016x}: repr {value!r}, got {digits}')
-            for precision in (1, 6, 14, 17):
-                expected = format(value, f'.{precision}g')
-                actual = significant_text(value, precision)
-                if actual != expected:
-                    raise SystemExit(f'{pattern:016x} precision {precision}: expected {expected}, got {actual}')
+            if finite_pattern(pattern):
+                writers.setdefault(pattern, {})[request[:-16]] = reply
+    for pattern, replies in writers.items():
+        value = double_of(pattern)
+        sign, coefficient, count, exponent, _ = shortest_from_repr(value)
+        expected = (sign, coefficient, count, exponent % (1 << 64))
+        shortest_line = replies['S'] if 'S' in replies else shortest_reply(pattern)
+        fields = shortest_line.partition('|')[2].split()
+        actual = tuple(int(field, 16) for field in fields)
+        if actual != expected:
+            raise SystemExit(f'shortest {pattern:016x}: repr {value!r}, got {actual}')
+        for precision in (1, 6, 14, 17):
+            expected = format(value, f'.{precision}g')
+            key = f'G{precision:02d}'
+            actual = (replies[key].partition('|')[0] if key in replies
+                      else significant_text(value, precision))
+            if actual != expected:
+                raise SystemExit(f'{pattern:016x} precision {precision}: expected {expected}, got {actual}')
 
 
 def generate(directory, scale):
