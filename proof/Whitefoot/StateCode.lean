@@ -2013,20 +2013,22 @@ def Untouched (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriv
 /-- A call's return, from the point that makes the call to its continuation:
 what `SymRun.continuation` asks beside the run at the call. The arguments are
 evaluated at `a1`, under the valuations `args`, and `a2` is the arrival the call
-leaves, before the acts that take its result. -/
+leaves, before the acts that take its result. The contract uses one
+history for all valuations. The subsequent acts use the history of
+the actual continuation at `a2`. -/
 inductive SymReturn {C P : Type} {σ : StateSetting} [BEq P] [SymCode C P σ] (c : C) (derives : State σ → Obligation → Bool) :
     P → ArrivalAt σ → (SValuation → Prop) → ArrivalAt σ → (SValuation → Prop) → ArrivalAt σ →
       P → ArrivalAt σ → (SValuation → Prop) → Prop
   | mk (q p : P) (before after : List (Act σ)) (info : CallInfo σ) (st : State σ) (a a1 a2 a' : ArrivalAt σ)
       (prior args out : SValuation → Prop) (params : List (RootEntry σ.toRelSetting))
-      (result : RootEntry σ.toRelSetting) :
+      (result : RootEntry σ.toRelSetting) (history : σ.History) :
       SymCode.into c q = .continuation p before info after → stateAt c derives p = some st →
       ActsTaken σ st before a a1 prior args →
       (∀ v, args v → CoversUnder σ (st.applyAll before) a1 v →
-        CallReturned σ (st.applyAll before) info v a1 a2 params result ∧
+        CallReturned σ (st.applyAll before) info v a1 { a2 with history } params result ∧
         ReturnArgs σ (st.applyAll before) info v params) → ResultEntry σ info result →
-      PostconditionsAtReturn σ info (returnFrame σ params result a1.store a2.store a2.history) →
-      InvariantsAtReturn σ info (returnFrame σ params result a1.store a2.store a2.history) →
+      PostconditionsAtReturn σ info (returnFrame σ params result a1.store a2.store history) →
+      InvariantsAtReturn σ info (returnFrame σ params result a1.store a2.store history) →
       ActsTaken σ (callContinuation σ (st.applyAll before) info) after a2 a'
         (FromCall (st.applyAll before) info a1 a2 result.held args) out →
       SymReturn c derives p a prior a1 args a2 q a' out

@@ -132,7 +132,7 @@ theorem runs_from_first {P C : Type} [BEq P] [LawfulBEq P] [SymCode C P σ] {c :
     cases at_
   | continuation q' p a a1 a2 a' prior args out run back ih =>
     cases back with
-    | mk _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ at_ =>
+    | mk _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ at_ =>
       intro same
       rw [same, into] at at_
       cases at_

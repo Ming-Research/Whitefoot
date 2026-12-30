@@ -275,7 +275,7 @@ theorem return_places (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts
   obtain ⟨T, u, state, given, _⟩ := know.covered _ _ _ run
   have formedIn := FormalsApart.formed_nexts know.formed state
   cases back with
-  | mk _ _ pre post info st _ _ _ _ _ _ _ params result into at_ taken returned _ _ _ rest =>
+  | mk _ _ pre post info st _ _ _ _ _ _ _ params result _ into at_ taken returned _ _ _ rest =>
     rw [into] at formedIn
     simp only [Into.formedIn, at_, Option.map_some, Option.getD_some, Bool.and_eq_true] at formedIn
     obtain ⟨⟨formedPre, formedCall⟩, formedPost⟩ := formedIn
@@ -287,7 +287,7 @@ theorem return_places (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts
     obtain ⟨⟨v, from_⟩, entry2, place2⟩ := unplaced_kept rest ⟨u, given⟩
     obtain ⟨⟨v1, holds, covers, _⟩, _, _⟩ := from_
     obtain ⟨_, entry1, place1⟩ := unplaced_kept taken ⟨v1, holds⟩
-    obtain ⟨entry, place, _⟩ := (returned v1 holds covers).1.1
+    obtain ⟨entry, place, _⟩ : a1.sameBut a2 := (returned v1 holds covers).1.1
     refine ⟨entry2.trans (entry.trans entry1), fun e he => ?_⟩
     rw [place2 _ (unplaced_entries know.laws call.2 formedPost (kept.kept call.1.kept) e he), place,
       place1 _ (unplaced_entries know.laws w formedPre there e he)]

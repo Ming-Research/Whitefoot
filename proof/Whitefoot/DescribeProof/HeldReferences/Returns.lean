@@ -385,7 +385,7 @@ def ReturningEmptyTags (R : Reader) (src : SourceProgram) (ms : List (Machine So
     R.stateAt src p = some S → ∀ inputs, R.Traced src s act ms p a inputs →
     ActsTaken (R.setting src) S pre a a1 inputs args →
     let T := S.applyAll pre
-    ∀ params result v w A, args v → CallReturned (R.setting src) T info v a1 a2 params result →
+    ∀ params result view v w A, args v → CallReturned (R.setting src) T info v a1 { a2 with history := view } params result →
     ReturnArgs (R.setting src) T info v params → ResultEntry (R.setting src) info result →
     CoversUnder (R.setting src) T a1 v → Alive (R.setting src) T v a1 A →
     KeepsInputs T v w → FromCall T info a1 a2 result.held args w →
@@ -415,7 +415,7 @@ theorem returning_empty_tags {w : Witness R} {permits : HostPermits} {received :
     ReturningEmptyTags R src ms := by
   intro s act p q a a1 args a2 ended pre info post S into state inputs _ taken
   dsimp only
-  intro params result v u A hv back _ _ cover al _ _ _
+  intro params result view v u A hv back _ _ cover al _ _ _
   intro r ver x base ks t ty mem own at_ valid still content typed ref known d above _
   have binding := call_binding h.reads ended into taken ⟨v, hv, cover⟩ own
   obtain rfl := Option.some.inj (at_.symm.trans binding)
@@ -425,7 +425,7 @@ theorem returning_empty_tags {w : Witness R} {permits : HostPermits} {received :
     cases known
   | none =>
     have holds := (ordinary_held cover mem formal binding).1.trans content
-    have heads := WaysKept.return_heads h covered formed free ex calls ended into state taken hv cover back
+    have heads := WaysKept.return_heads (view := view) h covered formed free ex calls ended into state taken hv cover back
       mem binding holds valid still
     exact heads.support_tags base.toPlace List.mem_cons_self d above
 
@@ -448,7 +448,7 @@ theorem return_points {w : Witness R} {permits : HostPermits} {received : start.
   have formed := FormalsApart.formed_nexts know.formed state
   subst eq
   cases back with
-  | mk _ _ pre post info S _ _ _ _ _ _ _ params result into at_ taken returned entry _ _ rest =>
+  | mk _ _ pre post info S _ _ _ _ _ _ _ params result view into at_ taken returned entry _ _ rest =>
     rw [into] at made formed
     simp only [transferRule, at_, Option.map_some, Option.some.injEq] at made
     simp only [Into.formedIn, at_, Option.map_some, Option.getD_some, Bool.and_eq_true] at formed
@@ -471,7 +471,7 @@ theorem return_points {w : Witness R} {permits : HostPermits} {received : start.
     have valid := validity s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken v hv cv
     refine ⟨?_, fun hp => typed_call laws grown call keeps (kept.typed cv al callBack.1.2.1 valid hp)⟩
     have empty := resume s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken
-      params result v u A hv callBack given entry cv al keeps hu cu
+      params result view v u A hv callBack given entry cv al keeps hu cu
     have restored := restore_places grown cv al callBack.1.1 callBack.1.2.1 valid kept empty
       (fun r x z g root place before still content =>
         (ways.returns s act p q a a1 a2 b inputs args out trace actual ended pre info post S into at_

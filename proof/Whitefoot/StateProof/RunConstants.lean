@@ -83,7 +83,7 @@ theorem storesFold_of_run {C P : Type} [BEq P] [SymCode C P σ] {c : C} {derives
     exact storesFold_kept (ih hv) he hk
   | continuation q p a a1 a2 a' prior args out _ back ih =>
     cases back with
-    | mk _ _ before after info st _ _ _ _ _ _ _ params result _ _ hb hcall _ _ _ hafter =>
+    | mk _ _ before after info st _ _ _ _ _ _ _ params result _ _ _ hb hcall _ _ _ hafter =>
       rintro ⟨w, hw⟩
       obtain ⟨⟨_, ⟨v, hv, hc, _⟩, _⟩, he, hk⟩ := acts_keepConstants hafter hw
       obtain ⟨hsame, _⟩ := (hcall v hv hc).1

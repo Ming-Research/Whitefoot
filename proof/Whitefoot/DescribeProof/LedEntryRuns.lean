@@ -169,7 +169,7 @@ theorem entries_run (know : RunsKnown R src) (hf : f ∈ (R.source src).fns)
     exact vals
   | continuation q p a b c d prior args out _ back ih =>
     cases back with
-    | mk _ _ pre post info st _ _ _ _ _ _ _ params result into at_ taken _ _ _ _ rest =>
+    | mk _ _ pre post info st _ _ _ _ _ _ _ params result _ into at_ taken _ _ _ _ rest =>
       intro fn T state
       obtain ⟨rule, made, eq⟩ := Option.map_eq_some_iff.1 (state_made know.formed.1 state)
       have ok := FormalsApart.formed_nexts know.formed state

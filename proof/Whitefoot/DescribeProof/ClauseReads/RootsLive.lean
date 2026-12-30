@@ -54,7 +54,7 @@ theorem return_into {p q : SPt} {a a1 a2 a' : ArrivalAt (R.setting src)} {prior 
     (back : SymReturn (R.symbolic src) (R.derives src) p a prior a1 args a2 q a' out) :
     ∃ before info after, SymCode.into (R.symbolic src) q = .continuation p before info after := by
   cases back with
-  | mk _ _ before after info _ _ _ _ _ _ _ _ _ _ into => exact ⟨before, info, after, into⟩
+  | mk _ _ before after info _ _ _ _ _ _ _ _ _ _ _ into => exact ⟨before, info, after, into⟩
 
 /-- Where the way of a step begins at the source of an edge or on its walk, the
 activation left its last machine at the edge's source. -/

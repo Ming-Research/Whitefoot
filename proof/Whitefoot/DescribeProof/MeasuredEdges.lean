@@ -49,11 +49,11 @@ theorem returned (h : MeasuredPoint x p a prior s v) (rules : MeasureRules R src
     {a1 a2 : ArrivalAt (R.setting src)} {args : SValuation → Prop}
     (back : SymReturn (R.symbolic src) (R.derives src) p a prior a1 args a2 q b out)
     (ended : R.CallEnded src x.strand x.act x.turns p q a a1 args a2) :
-    ∃ before info after params result u z w,
+    ∃ before info after params result view u z w,
       SymCode.into (R.symbolic src) q = .continuation p before info after ∧
       ActInputs (R.setting src) s before a a1 v u ∧ Measured (s.applyAll before) a1 args u ∧
-      CallReturned (R.setting src) (s.applyAll before) info u a1 a2 params result ∧
-      Measured.ReturnSupply (s.applyAll before) info a1 a2 params result u z ∧
+      CallReturned (R.setting src) (s.applyAll before) info u a1 { a2 with history := view } params result ∧
+      Measured.ReturnSupply (s.applyAll before) info a1 { a2 with history := view } params result u z ∧
       let t := callContinuation (R.setting src) (s.applyAll before) info
       Measured t a2 (FromCall (s.applyAll before) info a1 a2 result.held args) z ∧
       ActInputs (R.setting src) t after a2 b z w ∧ Measured (t.applyAll after) b out w ∧
@@ -64,7 +64,7 @@ theorem returned (h : MeasuredPoint x p a prior s v) (rules : MeasureRules R src
         AtFormals (t.applyAll after).readMeasures w (ValueAt (R.setting src) row alive b.store) := by
   have trace := Reader.Traced.returned _ _ _ _ _ _ _ _ _ _ h.trace back ended
   cases back with
-  | mk _ _ before after info st _ _ _ _ _ _ _ params result edge atP first call res posts invs last =>
+  | mk _ _ before after info st _ _ _ _ _ _ _ params result view edge atP first call res posts invs last =>
     obtain rfl := Option.some.inj (atP.symm.trans h.lookup)
     have forms := acceptedTransfersFormed R src rules.accepts rules.reads rules.laws
     obtain ⟨pre,ok,post⟩ := forms.call _ _ _ _ _ _ edge h.lookup
@@ -72,10 +72,10 @@ theorem returned (h : MeasuredPoint x p a prior s v) (rules : MeasureRules R src
     obtain ⟨u,arg,left,argsBefore⟩ := h.measured.afterActs rules.laws rules.cells first pre
       (fun act mem => shape act (List.mem_append_left _ mem))
     obtain ⟨done,passed⟩ := call u arg.input arg.covered
-    obtain ⟨z,supply,ret,kept⟩ := arg.returned_to rules.laws ok a2 a2.history done passed res posts invs
+    obtain ⟨z,supply,ret,kept⟩ := arg.returned_to rules.laws ok a2 view done passed res posts invs
     obtain ⟨w,raw,right,argsAfter⟩ := ret.afterActs rules.laws rules.cells last post
       (fun act mem => shape act (List.mem_append_right _ mem))
-    refine ⟨before,info,after,params,result,u,z,w,edge,left,arg,done,supply,ret,right,raw,
+    refine ⟨before,info,after,params,result,view,u,z,w,edge,left,arg,done,supply,ret,right,raw,
       finish rules trace ?_ raw,?_,?_⟩
     · simp only [edge,transferRule,h.lookup,Option.map_some]
     · obtain ⟨adds,wf⟩ := callContinuation_wf rules.laws arg.wf ok
@@ -83,7 +83,8 @@ theorem returned (h : MeasuredPoint x p a prior s v) (rules : MeasureRules R src
         (Identities.keeps_trans kept (Identities.keeps_down arg.wf.wellFormed wf.wellFormed adds.nodes
           (right.keeps rules.laws wf.wellFormed post)))
     intro row alive start preSupport cuts postSupport
-    have values := supply.values arg rules.laws ok done passed (argsBefore start preSupport) cuts
+    have values := supply.values arg rules.laws ok done passed (argsBefore start preSupport)
+      ⟨cuts.apart, cuts.changed, cuts.window⟩
     exact (argsAfter values postSupport).measures rules.laws raw.wf.wellFormed
 
 theorem settles (rules : MeasureRules R src) {f : Frame SourcePt}

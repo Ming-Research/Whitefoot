@@ -135,7 +135,8 @@ theorem body_heads (h : DescribePremises w permits src env start received)
     (wf : WF st) (formed : st.actsFormed before = true) (reads : ArgumentActs before)
     {v : SValuation} (admits : args v) (covers : CoversUnder (R.setting src) (st.applyAll before) a1 v)
     {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
-    (returned : CallReturned (R.setting src) (st.applyAll before) info v a1 a2 params result)
+    {view : (R.setting src).History}
+    (returned : CallReturned (R.setting src) (st.applyAll before) info v a1 { a2 with history := view } params result)
     (history : a2.history = R.history src atEnd.trace)
     (written : ∀ x ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store,
       a2.store.get? x.2 = atEnd.store.get? x.2)

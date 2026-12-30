@@ -137,8 +137,8 @@ structure MeasureSteps (x : MeasureHistory R src) (row : List RowEntry) (alive :
       R.CallEnded src x.strand x.act (x.ms k :: x.past k) p q a a1 args a2 →
     ∀ before info after, SymCode.into (R.symbolic src) q = .continuation p before info after →
       ActsSupport row x.act s before a prior ∧
-      ∀ u params result, args u → CoversUnder (R.setting src) (s.applyAll before) a1 u →
-        CallReturned (R.setting src) (s.applyAll before) info u a1 a2 params result →
+      ∀ u params result view, args u → CoversUnder (R.setting src) (s.applyAll before) a1 u →
+        CallReturned (R.setting src) (s.applyAll before) info u a1 { a2 with history := view } params result →
         ReturnCuts row alive (s.applyAll before) info u a1 a2 ∧
         ActsSupport row x.act (callContinuation (R.setting src) (s.applyAll before) info) after a2
           (FromCall (s.applyAll before) info a1 a2 result.held args)
@@ -278,11 +278,11 @@ private theorem MeasureSteps.at_turn (steps : MeasureSteps x row alive) (rules :
     | returned ms p q a b prior after a1 args a2 earlier back ended ih =>
       subst eq
       obtain ⟨s, v, h⟩ := ih rfl
-      obtain ⟨_, _, _, params, result, u, _, _, into, _, arg, done, _, _, _, _, point, edge, values⟩ :=
+      obtain ⟨_, _, _, params, result, view, u, _, _, into, _, arg, done, _, _, _, _, point, edge, values⟩ :=
         h.point.returned rules back ended
       obtain ⟨support, rest⟩ := steps.returned k le _ _ _ _ earlier h.point.lookup _ _ _ _ _ _ back ended
         _ _ _ into
-      obtain ⟨cuts, later⟩ := rest u params result arg.input arg.covered done
+      obtain ⟨cuts, later⟩ := rest u params result view arg.input arg.covered done
       exact ⟨_, _, point, values row alive h.values support cuts later,
         seen_other (fun _ _ _ eq => by rw [into] at eq; cases eq),
         Headers.visits_return rules.accepts rules.reads rules.laws earlier.traced h.visits (fun _ _ _ _ => h.seen) back ended

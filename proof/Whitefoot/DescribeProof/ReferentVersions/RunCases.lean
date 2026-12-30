@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.EntryFrame
 import Whitefoot.DescribeProof.MeasureCallInputs
 import Whitefoot.DescribeProof.ReferentVersions.RunSupport
 
@@ -105,10 +106,10 @@ def CallsUnderCuts (R : Reader) (src : SourceProgram) (s : StrandId) (id : ActId
     ∀ pre post info st, SymCode.into (R.symbolic src) q = .continuation p pre info post →
     R.stateAt src p = some st → ActsTaken (R.setting src) st pre a a1 prior args →
     ∀ alive, Lasting known used alive a2 → ValuesUnder row alive (st.applyAll pre) a1 args →
-    ∀ params result v, args v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
-    CallReturned (R.setting src) (st.applyAll pre) info v a1 a2 params result →
+    ∀ params result view v, args v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
+    CallReturned (R.setting src) (st.applyAll pre) info v a1 { a2 with history := view } params result →
     ReturnArgs (R.setting src) (st.applyAll pre) info v params →
-    ReturnWrites row alive (st.applyAll pre) info v a1 a2
+    ReturnWrites row alive (st.applyAll pre) info v a1 { a2 with history := view }
 
 /-- What is left to show of a run of one activation: the entry a loop's back edge
 goes back to, the headers the run passed, the parameters that end in a call, and
@@ -149,7 +150,7 @@ theorem trace_cases (h : DescribePremises w permits src env start received) (cov
     exact ⟨cuts.entered L ms p a inputs within over name st state acts mid out taken q e eacts hd est into enter,
       cuts.header ms p a inputs within over.traced name st state acts mid out taken q e eacts hd est into enter edge⟩
   returned := by
-    intro ms p a inputs within trace name q a1 args a2 ended pre post info st into state taken params result ret
+    intro ms p a inputs within trace name q a1 args a2 ended pre post info st into state taken params result view ret
       entry posts invs b after rest some_
     obtain ⟨edge, formed, call⟩ := call_transfer h.accepts h.reads into state
     have given := (unplaced_kept rest some_).1
@@ -168,12 +169,16 @@ theorem trace_cases (h : DescribePremises w permits src env start received) (cov
     obtain ⟨other, row', begins⟩ := traced_start h covered free so trace within hg name
     obtain rfl := row.unique row'
     have wf := FormsProof.acts_wellFormed h.laws (Formed.accepted_wellFormed R src h.accepts h.reads h.laws p st state) formed
-    refine call_from_inputs (params := params) h.laws wf call before fun v given cover => ?_
+    intro u hu cu
+    have valid := (Extend.callContinuation_wf h.laws (Extend.wellFormed_iff.mp wf) call).2
+    refine call_from_inputs (b := { a2 with history := view }) (params := params) (result := result)
+      h.laws wf call before ?_ u hu (EntryFrame.covers_history valid.wellFormed cu view)
+    intro v given cover
     have S := (begins st state).acts h.laws formed (known_along h hg whole name).2 taken ⟨v, given⟩
     obtain ⟨back, args_⟩ := ret v given cover
     exact ⟨back, args_, S.returned h.laws (row.selected h hg whole name) call cover back (before v given cover)
       (cuts.returned _ _ _ _ within trace name q a1 args a2 ended pre post info st into state taken
-        alive (lasts.back since) before params result v
+        alive (lasts.back since) before params result view v
         given cover back args_)⟩
 
 /-- A transfer's origin is a point of an activation of one function, whose row

@@ -304,7 +304,8 @@ theorem return_heads (h : DescribePremises w permits src env start received)
     (state : R.stateAt src p = some st) (taken : ActsTaken (R.setting src) st before a a1 inputs args)
     {v : SValuation} (admits : args v) (covers : CoversUnder (R.setting src) (st.applyAll before) a1 v)
     {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
-    (returned : CallReturned (R.setting src) (st.applyAll before) info v a1 a2 params result)
+    {view : (R.setting src).History}
+    (returned : CallReturned (R.setting src) (st.applyAll before) info v a1 { a2 with history := view } params result)
     {root ver : String} {held : Held} (mem : (root, ver) ∈ (st.applyAll before).roots)
     (place : a1.place root = some (.binding act root)) (holds : a1.store.get? (.binding act root) = some held)
     (valid1 : (R.setting src).refValid a1.history (.binding act root) = true)
@@ -321,7 +322,7 @@ theorem return_heads (h : DescribePremises w permits src env start received)
     rw [← Others.read_ready (h.runsAt free reach).toLandsAt row.ready, row.own] at ends
     obtain ⟨_, acts, _⟩ := call_continues know h.accepts into state
     intro z d above hz
-    exact body_heads h free ex sub row ends (a := R.reading src made earlier s g) rfl taken
+    exact body_heads (a2 := a2) (view := view) h free ex sub row ends (a := R.reading src made earlier s g) rfl taken
       (wellFormed_iff.1 (know.states _ _ state)) acts
       (call_operands h.reads into) admits covers returned leaves.1 (leaves.2 _ _ _ _ into state v admits covers)
       mem place holds valid1 valid2 above hz

@@ -152,7 +152,7 @@ theorem headIdentitiesKept : HeadIdentitiesKept := by
     exact pack hprev hu (.again e eacts h est hinto hest) (keeps_trans hkeep hk)
   | continuation _ p b a1 a2 _ prior args out hr back =>
     cases back with
-    | mk _ _ before after info st _ _ _ _ _ _ _ params result hinto hst hb _ _ _ _ hafter =>
+    | mk _ _ before after info st _ _ _ _ _ _ _ params result _ hinto hst hb _ _ _ _ hafter =>
       refine Or.inr fun w hw => ?_
       obtain ⟨h1, h2, h3⟩ := hf.call _ _ _ _ _ _ hinto hst
       obtain ⟨hs, hw'⟩ := acts_ok hl before st (formed hr hst) h1
