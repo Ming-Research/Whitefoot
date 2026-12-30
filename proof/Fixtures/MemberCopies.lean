@@ -499,11 +499,72 @@ theorem prefix_run {p : Nat}
   obtain ⟨u, step⟩ := Option.isSome_iff_exists.mp (active i lt)
   simp only [stepAt, schedule, step, Option.getD_some]
 
-def declaration (start : Machine SourcePt) (y : StrandId) (name : String) (i : Nat)
-    (entries : List (FootAccess SitePlace)) : Bool :=
-  entries.any fun u => !u.own && u.use.cell?.isNone && u.use.writes && u.place.any fun q =>
-    q.place.root == .refParam name && q.current.isNone && !q.offsets.isEmpty &&
-      offsetOK code taking.unordered start y q i
+def element (name : String) : RPlace String :=
+  ⟨.refParam name, [.index arrayCell (.at 0)]⟩
+
+def declares (start : Machine SourcePt) (y : StrandId) (name : String) (i : Nat)
+    (q : SitePlace) : Bool :=
+  q.place == element name && q.current.isNone && !q.offsets.isEmpty &&
+    offsetOK code taking.unordered start y q i
+
+def entriesFor (entries : List (FootAccess SitePlace)) : List SitePlace :=
+  entries.filterMap fun u => if !u.own && u.use.cell?.isNone && u.use.writes then u.place else none
+
+def pairOK (start : Machine SourcePt) (y z : StrandId) (i : Nat)
+    (call assignment : List (FootAccess SitePlace)) : Bool :=
+  (entriesFor call).any fun q => declares start y "a" i q &&
+    (entriesFor assignment).any fun d => declares start z "b" i d &&
+      rowSeparates program.source q d && decide (code.code.judges.separate q d = .proved)
+
+section
+variable {p j i : Nat} {y z : StrandId} {k l : MemberKey} {g : Frame SourcePt}
+  {st : Strand SourcePt} {xs : List (SourcePt × List (String × Held))} {cs : List Cell}
+  {next : SourcePt}
+
+theorem entry_of_check {q : SitePlace} {name : String}
+    (run : RunTo code taking.unordered schedule p)
+    (L : MemberLaunch code taking.unordered schedule p j st g xs cs next y k)
+    (mem : q ∈ entriesFor ((code.code.launchView g.point).member k.index).accesses)
+    (checked : declares (schedule (j + 1)) y name i q = true) :
+    (∃ a ∈ ((code.code.launchView g.point).member k.index).accesses,
+      a.own = false ∧ a.use.cell? = none ∧ a.use.writes = true ∧ a.place = some q) ∧
+    q.loc = .path (element name) ∧ SiteValue code taking.unordered (schedule j) g k.index q (fun _ => i) := by
+  unfold entriesFor at mem
+  obtain ⟨a, listed, place⟩ := List.mem_filterMap.mp mem
+  split at place
+  · rename_i test
+    simp only [Bool.and_eq_true, Bool.not_eq_true', Option.isNone_iff_eq_none] at test
+    simp only [declares, Bool.and_eq_true, beq_iff_eq, Option.isNone_iff_eq_none] at checked
+    obtain ⟨⟨⟨path, current⟩, _⟩, offset⟩ := checked
+    exact ⟨⟨a, listed, test.1.1, test.1.2, test.2, place⟩,
+      by simp [SitePlace.loc, current, path], value_of_check run L offset⟩
+  · cases place
+
+/-- Neither side needs a target access to supply the comparison. -/
+theorem compared_of_check (run : RunTo code taking.unordered schedule p)
+    (L : MemberLaunch code taking.unordered schedule p j st g xs cs next y k)
+    (B : MemberLaunch code taking.unordered schedule p j st g xs cs next z l)
+    (ne : k.index ≠ l.index)
+    (ok : pairOK (schedule (j + 1)) y z i
+      ((code.code.launchView g.point).member k.index).accesses
+      ((code.code.launchView g.point).member l.index).accesses = true) :
+    ∃ q d, rowSeparates program.source q d = true ∧
+      (siteReading code taking.unordered).Compared code.code.judges (schedule j) g q d none
+        (.path (element "a")) (.path (element "b")) (fun _ => i) (fun _ => i) := by
+  unfold pairOK at ok
+  obtain ⟨q, hq, yes⟩ := List.any_eq_true.mp ok
+  obtain ⟨left, more⟩ := Bool.and_eq_true_iff.mp yes
+  obtain ⟨d, hd, both⟩ := List.any_eq_true.mp more
+  obtain ⟨first, sep⟩ := Bool.and_eq_true_iff.mp both
+  obtain ⟨right, row⟩ := Bool.and_eq_true_iff.mp first
+  obtain ⟨⟨a, ha, _, _, _, pa⟩, qa, va⟩ := entry_of_check run L hq left
+  obtain ⟨⟨b, hb, _, _, _, pb⟩, db, vb⟩ := entry_of_check run B hd right
+  exact ⟨q, d, row, k.index, l.index,
+    ⟨ne, ⟨a, ha, pa⟩, ⟨b, hb, pb⟩, of_decide_eq_true sep, congrArg some qa, congrArg some db⟩, va, vb⟩
+
+#print axioms compared_of_check
+
+end
 
 def pendingAt (steps : List Turn) (t : Turn) : Bool := Id.run do
   let m := t.pre
@@ -525,7 +586,7 @@ def pendingAt (steps : List Turn) (t : Turn) : Bool := Id.run do
   let some (outer, parent) := m.members.find? (fun (z, _) => z == k.origin) | return false
   let some (_, loop) := starts steps outer parent | return false
   let i := parent.index
-  let passed := declaration launch.post y "a" i
+  let paired := pairOK launch.post y t.who i
   return parent.taken && k.taken && l.taken && k.index != l.index &&
     (code.code.launchView loop.point).permits code.code.judges && view.permits code.code.judges &&
     slot.root == .binding ([], 0) (binderName "a" [0]) && waiting t.post y &&
@@ -536,8 +597,7 @@ def pendingAt (steps : List Turn) (t : Turn) : Bool := Id.run do
       | .access b => b.place.root == slot.root
       | _ => false) &&
     checkEvent code taking.unordered steps t.post t.who a false &&
-    passed call && !passed [] && !passed assignment &&
-    declaration launch.post t.who "b" i assignment
+    paired call assignment && !paired [] assignment && !paired assignment assignment
 
 def turns : Nat → Machine SourcePt → List Turn
   | 0, _ => []
