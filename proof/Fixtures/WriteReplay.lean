@@ -104,6 +104,15 @@ example {ms : Nat → Machine SourcePt} {j t n : Nat} {y : StrandId} {a : Access
     (checked : checkWriters ms j t n y a = true) : CoverWriters ms j t n y a :=
   checkWriters_sound checked
 
+example {ms : Nat → Machine SourcePt} {j i h t n : Nat} {y : StrandId}
+    {x : ActId} {a b : Access} (after : j < i) (before : i < t)
+    (checked : checkWriters ms j t n y a = true)
+    (first : indexedWrite ms i h y x b = true)
+    (second : indexedWrite ms t n y x a = true)
+    (covers : b.place.covers a.place = true) :
+    MadeAt ms t n y x a ∧ CoveringWrite ms j t n y a i h y x b ∧ ¬ FreshIn ms j t n y a :=
+  repeatedCover after before checked first second covers
+
 open DerivedSites
 
 private def twice : Program :=
