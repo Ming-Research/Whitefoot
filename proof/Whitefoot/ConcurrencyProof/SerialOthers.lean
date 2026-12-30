@@ -29,7 +29,7 @@ end Kernel
 namespace Kernel.SerialSites
 
 section
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop} {L : Nat}
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : CellDomain} {L : Nat}
   {a m n n' u v : Machine P} {os : List (LevelSite P)} {o : LevelSite P} {s : StrandId} {src : StepSource}
   {y : Strand P}
 

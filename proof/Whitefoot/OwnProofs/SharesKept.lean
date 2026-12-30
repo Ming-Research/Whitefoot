@@ -905,7 +905,7 @@ theorem here_below {d : RowDone C P Ty} {callers rest : List (Frame P)} {above g
     by_cases stateful : ∃ o, q.root = .state o
     · obtain ⟨o, root⟩ := stateful
       have quiet := h.holder_no_begin hz valid hw.1.1 (by rw [hw.1.2.1]; exact hq) root
-      exact congrFun (boundary_types d.toRowContext quiet d.finalBoundary) _
+      exact congrFun (boundary_types d.toRowContext.toInput quiet d.finalBoundary) _
     · exact rootTy_off_state d.R d.st.frames d.m.store d.store fun o eq => stateful ⟨o, eq⟩
   · refine keys.moved hw.1.1 hw.1.2.1 refs fun q hq dep _ inside v _ reads => ?_
     have moved := KeySets.chain_reads (RowEdits.lawful d.toRowWhole) (WaitingKept.chain d)
@@ -923,7 +923,7 @@ theorem here_below {d : RowDone C P Ty} {callers rest : List (Frame P)} {above g
         have inside := (named_at d.reached d.running.2.1 d.running.2.2.1 mem named).2
         rw [root, begins now] at inside
         exact List.not_mem_nil (show o ∈ ([] : List ObjId) from inside)
-      exact congrFun (boundary_types d.toRowContext quiet d.finalBoundary) _
+      exact congrFun (boundary_types d.toRowContext.toInput quiet d.finalBoundary) _
     · exact rootTy_off_state d.R d.st.frames d.m.store d.store fun o eq => stateful ⟨o, eq⟩
 
 /-- A row keeps the shared targets of every frame that waits. -/
@@ -961,7 +961,7 @@ theorem keys_after (d : RowDone C P Ty) {G : TargetMap}
     have begins : d.node.beginsAtomic = true := List.any_eq_true.mpr ⟨_, he, rfl⟩
     rw [quiet] at begins
     cases begins
-  have keyed := RowKeySets.boundaries_keyed d.toRowContext shared noBegin d.node.evs d.store _ d.finalBoundary
+  have keyed := RowKeySets.boundaries_keyed d.toRowContext.toInput shared noBegin d.node.evs d.store _ d.finalBoundary
   rw [← (d.capturePositions d.node.evs).2.2.1.trans d.output_after.symm]
   intro h hh valid held root q hq
   refine (keyed h hh valid held root q hq).imp ?_ id

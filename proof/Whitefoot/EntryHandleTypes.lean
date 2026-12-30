@@ -192,7 +192,8 @@ theorem start_kind {i : Nat} {x : StartObject} {e : T} {u : ObjKind × T}
 walk suffices even if a sibling changed. This gives the address type,
 leaving the current handle lookup to the lifetime proof. -/
 theorem caller_frozen_address
-    (typed : StartTyped tc entry start callerTy objectTy)
+    {constants : List (String × T × Owned)}
+    (typed : StartTyped tc entry constants start callerTy objectTy)
     {x : String} {v : Owned} {path : Path} {i : Nat} {obj : StartObject}
     (mem : (x, v) ∈ start.caller) (atPath : v.at? path = some (.handle ([], i)))
     (get : start.objects[i]? = some obj) (kind : obj.kind = .frozen)
@@ -232,7 +233,8 @@ theorem start_occurrence (formed : start.Formed)
 /-- The caller's declarations and the argument checks fill the ownership
 entry for the same choice of types as the creation history. -/
 theorem entry_objects [Code C P] {c : C} {prog : OwnProgram T}
-    (typed : StartTyped tc prog[0]? (Code.entryStart (P := P) c) callerTy objectTy)
+    {constants : List (String × T × Owned)}
+    (typed : StartTyped tc prog[0]? constants (Code.entryStart (P := P) c) callerTy objectTy)
     (types : EntryCreationTypes (Code.entryStart c) nodes objectTy initial)
     (read : ∀ x v, (x, v) ∈ (Code.entryStart c).caller → nodes.caller x = some (callerTy x))
     (names : ∀ b, prog[0]? = some b → (Code.entryStart (P := P) c).args.map Prod.fst = b.boundNames) :
@@ -333,7 +335,8 @@ theorem entry_frozen (agree : HandleTypeAgreement tc table number valid decision
 theorem chosen_lists (law : LawfulCells tc) (agree : HandleTypeAgreement tc table number valid decision)
     {ct : String → T} {ot : Nat → T} {H : CreationList T}
     (formed : (Code.entryStart (P := P) c).Formed)
-    (typed : StartTyped tc entry (Code.entryStart c) ct ot)
+    {constants : List (String × T × Owned)}
+    (typed : StartTyped tc entry constants (Code.entryStart c) ct ot)
     (types : EntryCreationTypes (Code.entryStart c) nodes ot H)
     (held : EntryHandleTypes tc (Code.entryStart c) H ct ot entry)
     (checked : ∀ i x, (Code.entryStart c).objects[i]? = some x → x.kind = .frozen →
@@ -360,8 +363,9 @@ theorem chosen_lists (law : LawfulCells tc) (agree : HandleTypeAgreement tc tabl
 derived walks. Nothing about those checks is added to StartFormed. -/
 theorem start_lists (law : LawfulCells tc) (agree : HandleTypeAgreement tc table number valid decision)
     {meets : (Nat → T) → Prop}
-    (formed : StartFormed tc entry (Code.entryStart (P := P) c) meets)
-    (source : ∃ ct ot H, StartTyped tc entry (Code.entryStart c) ct ot ∧ meets ot ∧
+    {constants : List (String × T × Owned)}
+    (formed : StartFormed tc entry (Code.entryStart (P := P) c) meets constants)
+    (source : ∃ ct ot H, StartTyped tc entry constants (Code.entryStart c) ct ot ∧ meets ot ∧
       EntryCreationTypes (Code.entryStart c) nodes ot H ∧
         EntryHandleTypes tc (Code.entryStart c) H ct ot entry ∧
         ∀ i x, (Code.entryStart c).objects[i]? = some x → x.kind = .frozen →
@@ -757,7 +761,7 @@ The caller protects the handle against the row's writes exactly when that
 row uses the parameter. An empty range still has its base in the support. -/
 theorem StartFormed.frozen_source {tc : TypeCells T} [DecidableEq T] {b : Body T}
     {start : EntryStart} {meets : (Nat → T) → Prop}
-    (formed : StartFormed tc (some b) start meets)
+    {constants : List (String × T × Owned)} (formed : StartFormed tc (some b) start meets constants)
     (names : start.args.map Prod.fst = b.boundNames) (copies : entriesPaired b start.args = true)
     {x : String} {h : Held} (arg : (x, h) ∈ start.args) (ref : h.targets.isSome = true)
     {p : Place} (part : p ∈ h.targets.getD [] ∨ p ∈ h.support.places) {o : ObjId}
@@ -777,15 +781,16 @@ check uses the declared object typing, and the retention check uses the
 original parameter's row membership, independently of the element list. -/
 theorem StartTyped.frozen_range {tc : TypeCells T} [DecidableEq T] {b : Body T}
     {start : EntryStart} {ct : String → T} {ot : Nat → T}
-    (typed : StartTyped tc (some b) start ct ot) (kept : FrozenKept b start)
+    {constants : List (String × T × Owned)}
+    (typed : StartTyped tc (some b) constants start ct ot) (kept : FrozenKept b start)
     {x : String} {t : T} {base : RunBase} {es ks : List Place} {o : ObjId}
     (param : (x, t, BindMode.ref) ∈ b.params) (arg : (x, Held.range base es ks) ∈ start.args)
     (root : base.root = .frozen o) :
-    RowEdit.selectionTyped tc { roots := start.roots } (startRootTy ct ot) t (.elems base es) = true ∧
+    RowEdit.selectionTyped tc (startStore constants start) (startRootTy constants ct ot) t (.elems base es) = true ∧
     HandleKept start (if b.inRow x then startWrites b start else []) o := by
   refine ⟨?_, kept x t _ param arg base.toPlace (.inr List.mem_cons_self) o root⟩
   have selected := (Bool.and_eq_true_iff.mp (typed.refs b rfl x t param _ arg)).1
-  simp only [Held.sel?, Option.any, root, argPlaced, RowEdit.selectionPlaced, Bool.or_false] at selected
+  simp only [Held.sel?, Option.any, argPlaced, RowEdit.selectionPlaced, Bool.or_false] at selected
   rcases Bool.or_eq_true_iff.mp selected with direct | readonly
   · exact direct
   · exact (Bool.and_eq_true_iff.mp readonly).2
@@ -796,7 +801,7 @@ also applies before building the entry stack invariant. -/
 theorem EntryObjects.frozen_argument [Code C P] [DecidableEq T] {c : C} {tc : TypeCells T}
     {prog : OwnProgram T} {nodes : NodeMap P T} {b : Body T} {meets : (Nat → T) → Prop}
     (objects : EntryObjects c tc prog nodes) (entry : prog[0]? = some b)
-    (formed : StartFormed tc prog[0]? (Code.entryStart c) meets)
+    {constants : List (String × T × Owned)} (formed : StartFormed tc prog[0]? (Code.entryStart c) meets constants)
     (names : (Code.entryStart c).args.map Prod.fst = b.boundNames)
     (copies : entriesPaired b (Code.entryStart c).args = true)
     {x : String} {h : Held} (arg : (x, h) ∈ (Code.entryStart c).args) (ref : h.targets.isSome = true)

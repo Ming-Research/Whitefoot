@@ -74,7 +74,7 @@ theorem hiddenStart (b : Body Ty) (params : b.params = [])
 /-- At this root the path is empty, so only the table's agreement
 on the type itself is needed. Any earlier rejection also persists. -/
 theorem frozen_rejected {entry : Option (Body Ty)} {ct : String → Ty} {ot : Nat → Ty}
-    (typed : StartTyped actual entry (retained true) ct ot)
+    {constants : List (String × Ty × Owned)} (typed : StartTyped actual entry constants (retained true) ct ot)
     (table : TypeTable) (number : Ty → Nat) (loc : String) (xs : List Nat)
     (member : number (ot 1) ∈ xs)
     (self : number (ot 1) ∈ table.parts (number (ot 1)))
@@ -243,7 +243,7 @@ example {s t : Store}
       [OwnFixture.boxed (OwnFixture.u 1), .handle ([], 0)])))
     (edit : RowKept.Edit s t ((lent "j").below [0])) :
     ∃ e, RowEdit.addressTy OwnFixture.EntryStartTesting.frozenCells t
-        (startRootTy (fun _ => "BoxHandle") (fun _ => "u64")) ((lent "j").below [1]) = some e ∧
+        (startRootTy [] (fun _ => "BoxHandle") (fun _ => "u64")) ((lent "j").below [1]) = some e ∧
       OwnFixture.EntryStartTesting.frozenCells.object e = some (.frozen, "u64") := by
   have check : startCheck OwnFixture.EntryStartTesting.frozenCells
       (bodyOf (readsAfterField 0 (OwnFixture.boxed (OwnFixture.u 2)))) lendsPart
@@ -253,7 +253,7 @@ example {s t : Store}
     RowKept.protect (fun _ => Nat.le_refl 1)
   have same := edit.walk safe OwnFixture.EntryStartTesting.frozenCells [1] (lent "j") "BoxHandle" rfl
   exact HandleOrigin.caller_frozen_address typed (x := "j") (path := [1]) (i := 0)
-    (s := t) (rt := startRootTy (fun _ => "BoxHandle") (fun _ => "u64"))
+    (s := t) (rt := startRootTy [] (fun _ => "BoxHandle") (fun _ => "u64"))
     (v := OwnFixture.strct [OwnFixture.boxed (OwnFixture.u 1), .handle ([], 0)])
     (obj := ⟨.frozen, 1, OwnFixture.u 5, releaseWalk OwnFixture.cells "u64"⟩)
     List.mem_cons_self rfl rfl rfl rfl (same.symm.trans (RowKept.walk_owned held _ _ _))
@@ -265,11 +265,11 @@ namespace CallerChain
 private def input := lendsBoth [("j", .handle ([], 0))]
 private def program : Started OwnFixture.Lowered :=
   ⟨readsAfterStore, input, (startFormed_of_check
-    (tc := OwnFixture.EntryStartTesting.frozenCells) (b := bodyOf readsAfterStore) (s := input)
+    (tc := OwnFixture.EntryStartTesting.frozenCells) (b := bodyOf readsAfterStore) (s := input) (constants := [])
     (callerTy := fun _ => "Shared") (objectTy := fun _ => "u64") (by decide +kernel) (one_walk rfl)).formed⟩
 private def initial := (Machine.start program : Machine OwnFixture.Pt).store
 private def writes := writeEntryPlaces initial (bodyOf readsAfterStore) input.act
-private def types := startRootTy (fun _ => "Shared") (fun _ => "u64")
+private def types := startRootTy [] (fun _ => "Shared") (fun _ => "u64")
 
 private theorem paired : writes = startWrites (bodyOf readsAfterStore) input :=
   entry_writes_eq_start (c := program) (prog := readsAfterStore.prog) (b := bodyOf readsAfterStore)
@@ -349,7 +349,7 @@ private theorem formed : StartFormed cells (some body) (input keys) := by
 private def writing : Body String := { body with row := [OwnFixture.rowWrites "r"] }
 
 private theorem writing_checked : (input keys).Formed ∧ FrozenKept writing (input keys) ∧
-    StartTyped cells (some writing) (input keys) ct ot := by
+    StartTyped cells (some writing) [] (input keys) ct ot := by
   refine checked_start (by decide +kernel) ?_
   intro i x get
   match i with
@@ -366,7 +366,7 @@ example : StartFormed cells (some writing) (input keys) ∧ writing.writesParam 
   cases path : part.path <;> simp [physicalObservation, rangeArg, path]
 
 -- Neither fact follows from the empty list of physical observations.
-example : RowEdit.selectionTyped cells { roots := (input keys).roots } (startRootTy ct ot)
+example : RowEdit.selectionTyped cells { roots := (input keys).roots } (startRootTy [] ct ot)
     "Range<u8>" (.elems frozenValue.run []) = true ∧
     HandleKept (input keys) (startWrites writing (input keys)) ([], 0) := by
   obtain ⟨_, kept, typed⟩ := writing_checked
@@ -1128,6 +1128,7 @@ private def program : SuppliedCallStates.Prog :=
       "    None() => { return 0_u64; }",
       "    Some(value: inner) => { set inner^ = 41_u64; return 11_u64; }",
       "  }", "}"]
+    spelled := [("Option<u64>", ty)]
     tys := [("cell", .ref (.one ty)), ("inner", .ref (.one .u64))]
     reads := [("main", [("cell", { path := [] })])]
     parts := [("main", [("cell", region)])] }
@@ -1186,9 +1187,10 @@ private def check (q : Place) (active : Bool) : Option (Bool × List Place) := d
     else if q == named then { args }
     else { args, caller := [("x", v)] }
   let ct := fun _ : String => if q == frozenValue then Ty.prelude "Frozen" [ty] else ty
-  guard (startCheck actual body start ct (fun _ => ty))
   let items := if q == named then [declaration active] else []
-  let consts := (evalConsts (Inventory.of []) [] items).map fun x => (x.1, x.2.2)
+  let constants := evalConsts (Inventory.of []) [] items
+  guard (startCheck actual body start ct (fun _ => ty) constants)
+  let consts := constants.map fun x => (x.1, x.2.2)
   let l ← program.linked
   let (params, contract, _) ← program.written l.src "main"
   let sig : EntrySig program.setting := { fn := "main", params, contract, ctx := {} }
