@@ -349,3 +349,111 @@ theorem launchedWord {R : Reader} {src : SourceProgram} {start : EntryStart} {re
 #print axioms launchedWord
 
 end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+open CallProof
+
+private theorem joiningBindings {code : Started SiteCode} {env : Env} {m : Machine SourcePt}
+    (reach : Reaches code env (Machine.start code) m) :
+    ∀ s x, m.strand? s = some x → ∀ ids cells next, x.mode = .joining ids cells next →
+      ∀ cl ∈ cells, ∃ act name, cl.cell.root = .binding act name := by
+  refine reaches_invariant (fun u : Machine SourcePt =>
+    ∀ s x, u.strand? s = some x → ∀ ids cells next, x.mode = .joining ids cells next →
+      ∀ cl ∈ cells, ∃ act name, cl.cell.root = .binding act name) ?_ ?_ reach
+  · intro s x look ids cells next mode
+    rw [(SerialJoins.start_strand look).1] at mode
+    cases mode
+  intro a b src past ih step s x look ids cells next mode cl mem
+  rcases SerialJoins.records past step look with
+    same | ⟨y, _, old, _, entered⟩ | ⟨_, _, _, never⟩ | ⟨run, _⟩
+  · exact ih s x same ids cells next mode cl mem
+  · rcases entered ids cells next mode with ⟨_, eq⟩ |
+      ⟨active, idle, _, _, f, fs, store, evs, ctl, frames, row, how⟩
+    · exact ih s y old ids cells next (eq.symm.trans mode) cl mem
+    rcases how with ⟨rfl, _⟩ | ⟨entries, rfl, _⟩
+    · cases mem
+    have site : AtSite code.code a y f entries cells next :=
+      ⟨Lineage.lookupSelf old, idle, active, ⟨fs, frames⟩, store, evs, row⟩
+    exact (SiteCode.binding_cell site mem).1
+  · exact (never ids cells next mode).elim
+  · rw [run] at mode
+    cases mode
+
+/-- A nested launch adds binding cells before its inherited redirects.
+The invariant concerns the sources of redirects, even after a join. -/
+private theorem redirectBindings {code : Started SiteCode} {env : Env} {m : Machine SourcePt}
+    (reach : Reaches code env (Machine.start code) m) :
+    ∀ z ∈ m.strands, ∀ e ∈ z.redirect, ∃ act name, e.1.root = .binding act name := by
+  refine reaches_invariant (fun u : Machine SourcePt =>
+    ∀ z ∈ u.strands, ∀ e ∈ z.redirect, ∃ act name, e.1.root = .binding act name) ?_ ?_ reach
+  · intro z hz e he
+    cases List.mem_singleton.mp hz
+    cases he
+  intro a b src past ih step z hz e he
+  rcases HeldLive.stepRecords step with ⟨x, X, get, _, now, fol, all⟩ | same
+  · have prior := ih x (List.mem_of_find?_eq_some get) e
+    rcases all z hz with was | rfl | born
+    · exact ih z was e he
+    · rw [fol.same.redirect] at he
+      exact prior he
+    rcases born.layer with empty | ⟨ids, cells, next, mode, shape⟩
+    · rw [empty] at he
+      cases he
+    rw [shape, ReplayPlaces.redirectOf, fol.same.redirect] at he
+    rcases List.mem_append.mp he with added | inherited
+    · obtain ⟨i, hi, rfl⟩ := (JoinProtection.inLayer (z := z.id) (cells := cells)).mp added
+      exact joiningBindings (past.tail step) _ X now ids cells next mode _ (List.getElem_mem hi)
+    · exact prior inherited
+  · rw [same] at hz
+    exact ih z hz e he
+
+theorem wordReached {code : Started SiteCode} {env : Env} {m : Machine SourcePt}
+    {child : Strand SourcePt} {y : StrandId} (reach : Reaches code env (Machine.start code) m)
+    (lookup : m.strand? y = some child) (o : ObjId) :
+    child.reached ⟨.word o, []⟩ = ⟨.word o, []⟩ := by
+  unfold Strand.reached Place.redirectBy
+  split
+  · rename_i cell copy found
+    have mem := List.mem_of_find?_eq_some found
+    rw [ReplayPlaces.redirectOf] at mem
+    obtain ⟨act, name, eq⟩ := redirectBindings reach child (List.mem_of_find?_eq_some lookup) _ mem
+    have hit : cell.covers ⟨.word o, []⟩ = true := List.find?_some found
+    obtain ⟨_, _, part, over⟩ := (CellPlaces.covers_iff _ _).mp hit
+    have bad : Root.word o = .binding act name := (ov_covers_iff.mp over).1.trans (part.root.trans eq)
+    cases bad
+  · rfl
+
+/-- The supplied claim names the word directly. Recover the operands at
+the actual cut without an extra hypothesis about the child's redirects. -/
+theorem launchedClaim {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
+    {env : Env} {ms : Nat → Machine SourcePt} {p j : Nat} {st child : Strand SourcePt}
+    {g f : Frame SourcePt} {es : Entries} {cs : List Cell} {q : SourcePt}
+    {y : StrandId} {k : MemberKey} (w : Witness R)
+    (L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k)
+    (batch : SourceBatch (R.started src start received) (ms j) (ms (j+1)) st g es cs q)
+    (words : WordsThere (R.cells src) (R.bodies src) w.nodeOf (ms j))
+    {place : Place} {o : ObjId} {ty : R.BodyTy}
+    (handle : (ms j).store.get? place = some (.owned (.handle o)))
+    (address : RowEdit.addressTy (R.cells src) (ms j).store
+      (stackRootTy (R.bodies src) w.nodeOf (readFrames w.nodeOf st.frames) (ms j).store) place = some ty)
+    (names : (R.cells src).namesWord ty = true)
+    (lookup : (ms (j+1)).strand? y = some child) (top : child.frames = [f])
+    {update : Held → Option Held} {next : Held → Row SourcePt}
+    {t : Store} {events : List RowEvent}
+    (path : RowPrefix child.reach (Code.rowAt (R.started src start received) f.point f.act)
+      (ms (j+1)).store (.claim ⟨.word o, []⟩ update next) t events) :
+    let dest := child.reached ⟨.word o, []⟩
+    ({kind := .write, place := dest, claim := true} : Access).admitted child.writes = true ∧
+    ∃ old, t.get? dest = some old ∧
+      ∀ v, update old = some v → match v with
+        | .owned value => t.takesAt dest value = true
+        | .ref .. | .range .. => dest.path = [] := by
+  have reached := L.begins.begins.running.1.tail (s := .strand st.id) L.begins.begins.step
+  have word := wordReached reached lookup o
+  obtain ⟨_, _, h, get⟩ := launchedWord w L batch words handle address names lookup top .entry
+  exact claimWord path word (Option.isSome_iff_exists.mpr ⟨h, get⟩)
+
+#print axioms wordReached
+#print axioms launchedClaim
+
+end Kernel.MemberEntry
