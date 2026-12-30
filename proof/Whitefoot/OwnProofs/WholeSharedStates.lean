@@ -81,19 +81,26 @@ theorem Whole.guardFit (whole : Whole R m H) (arrival : R.Arrival m) (bare : R.A
   have shape := (reached_inv1 bare.1 bare.2.2.1).1
   rcases (shape.2.2 st mem).mode with run | ⟨_, _, _, _, _, joining, _⟩ |
       ⟨g, rest, o, hd, seen, next, frames, mode, empty, wait⟩ | ⟨_, _, _, _, _, _, _, host⟩
-  · cases hp : st.pending <;> simp [guardStateFit, hp, run]
-  · cases hp : st.pending <;> simp [guardStateFit, hp, joining]
+  · unfold guardStateFit
+    rw [run]
+    cases st.pending <;> rfl
+  · unfold guardStateFit
+    rw [joining]
+    cases st.pending <;> rfl
   · cases hp : st.pending with
     | cons => simp [guardStateFit, hp]
     | nil =>
       obtain ⟨fn, j, b, node, point, body, atNode, _, x, path, gd, last⟩ := wait
       have statement : statementAt R.prog R.nodeOf g = some (b, gd.named x path) := by
         simp [statementAt, point, body, atNode, last]
-      simp only [guardStateFit, hp, mode, frames, List.head?_cons, Option.bind_some, statement, Bool.or_eq_true]
+      simp only [guardStateFit, hp, mode, frames, List.head?_cons, Option.bind_some, statement]
+      by_cases words : (hd.words[seen.length]?).isSome = true
+      · simp [words]
       by_cases busy : (hd.held o).any (fun i => m.strands.any fun y =>
           y.id != st.id && y.holding.contains i) = true
-      · exact .inl (.inr busy)
-      refine .inr (List.all_eq_true.mpr ?_)
+      · simp [busy]
+      simp only [Bool.or_eq_true, words, busy, false_or]
+      apply List.all_eq_true.mpr
       intro i hi
       have free : ∀ y ∈ m.strands, i ∉ y.holding := by
         intro y hy held
@@ -118,6 +125,8 @@ theorem Whole.guardFit (whole : Whole R m H) (arrival : R.Arrival m) (bare : R.A
       obtain ⟨⟨a, p⟩, named, rfl⟩ := List.mem_map.mp name
       exact List.any_eq_true.mpr ⟨(a, p), named, by
         simp [boundState, bound, decl, whole i t listed alive free]⟩
-  · cases hp : st.pending <;> simp [guardStateFit, hp, host]
+  · unfold guardStateFit
+    rw [host]
+    cases st.pending <;> rfl
 
 end Kernel.WholeSharedStates
