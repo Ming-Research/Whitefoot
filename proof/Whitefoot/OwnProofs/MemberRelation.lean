@@ -76,15 +76,32 @@ end
 
 variable {R : Realized C P Ty}
 
-/-- A machine's rows as the relation reads them are as the simulation asks. -/
-theorem rows_of_read {u : Machine P} (stood : Stood R.nodeOf R.prog u)
-    (rows : RowsRealize R.code R.env R.tc R.pr R.prog R.nodeOf R.val u) : RowsAt R u := by
+/-- The member simulation needs a checked source statement, a handover
+or the control facts of the executing definition. All three refer to the
+same top frame and the same stack below it. -/
+theorem rows_of_turns {u : Machine P} (stood : Stood R.nodeOf R.prog u)
+    (turns : ∀ s st f rest, RunningFrame R.code R.env u s st f → st.frames = f :: rest →
+      (∃ fn j, R.nodeOf f.point = some (fn, j) ∧
+        frameRealizes R.tc (R.val u f) R.prog R.nodeOf R.pr fn j u.store (rowStoreBefore R.code u st f)
+          f rest (u.counts f.origin).started (R.result u st f) = true) ∨
+      (∃ below tail, rest = below :: tail ∧
+        MemberControl.ends R.nodeOf f below (Code.rowAt R.code f.point f.act) = true) ∨
+      SuppliedTurn R u st f) : RowsAt R u := by
   intro s st f rest running frames
-  rcases (rows s st f rest running frames).2 with ⟨fn, j, at_, ok, _⟩ | ends
+  rcases turns s st f rest running frames with ⟨fn, j, at_, ok⟩ | other
   · obtain ⟨c, a, node, inBody⟩ := reads_node ok
     have stand := (stood st (List.mem_of_find?_eq_some running.2.2.1)).1
     rw [frames] at stand
     exact .inl ⟨fn, j, c, a, node, at_, inBody, checked_of_read R.code stand inBody ok⟩
+  · exact .inr other
+
+/-- A machine's rows as the relation reads them are as the simulation asks. -/
+theorem rows_of_read {u : Machine P} (stood : Stood R.nodeOf R.prog u)
+    (rows : RowsRealize R.code R.env R.tc R.pr R.prog R.nodeOf R.val u) : RowsAt R u := by
+  apply rows_of_turns stood
+  intro s st f rest running frames
+  rcases (rows s st f rest running frames).2 with ⟨fn, j, at_, ok, _⟩ | ends
+  · exact .inl ⟨fn, j, at_, ok⟩
   · exact .inr (.inl ends)
 
 theorem points_of_read {u : Machine P}

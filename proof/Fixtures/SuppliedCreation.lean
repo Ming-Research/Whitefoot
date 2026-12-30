@@ -1,6 +1,7 @@
 import Whitefoot.OwnProofs.SuppliedCreation
 import Whitefoot.TypeProof.Storage
 import Whitefoot.OwnProofs.MemberFacts
+import Whitefoot.OwnProofs.MemberRelation
 
 /-!
 # A linked cell from the call through the release of its word
@@ -65,8 +66,24 @@ example {c : LinkedCode Nat} {mapping : NodeMap Pt Ty} {p next : Pt}
     CreationFlow (InOrder.Program.mk c) (InOrder.Point.own p) (InOrder.Point.own next) kind walk :=
   InOrder.creation_flow (link.flow ran)
 
-section
 local instance : PointReading Pt := .own _
+
+private def reading (c : LinkedCode Nat) : Realized (LinkedCode Nat) Pt Ty :=
+  ⟨c, env, cells, fun _ _ _ => false, [], points, fun _ _ _ => 0⟩
+
+/-- This part of the simulation uses the linked row and the ownership
+mark, independently of the existence of a source statement. -/
+private theorem cellTurn {c : LinkedCode Nat} {m : M} {st : Strand Pt} {f : Frame Pt}
+    (link : SuppliedCreation.Entry c cells f.point) (mapped : Mapped points f.point) :
+    InOrder.SuppliedTurn (reading c) m st f := by
+  obtain ⟨_, _, _, absent, marked⟩ := mapped
+  refine ⟨absent, ⟨_, marked⟩, rfl, ?_⟩
+  intro store events ctl ran
+  obtain ⟨_, _, first⟩ := SuppliedCreation.entryRow (f := f) link st.reach m.store
+  change execRow st.reach (Code.rowAt c f.point f.act) m.store [] = _ at ran
+  rw [first] at ran
+  cases ran
+  exact ⟨.inl trivial, fun _ _ _ eq => by cases eq⟩
 
 /-- Check the row actually executed, before asking whether its step
 succeeds. A constructor reads its own activation above any caller. -/
@@ -86,8 +103,6 @@ example (f : Frame Pt) (rest : List (Frame Pt)) (p : Pt) :
     (Control.overlap [] [] p).memberEntries = [] ∧
     ¬ InOrder.SingleControl points f rest (.overlap [] [] p) :=
   ⟨rfl, fun bad => bad⟩
-
-end
 
 private theorem entryMapped : Mapped points (.enter 0) := ⟨0, 1, rfl, rfl, rfl⟩
 
@@ -127,8 +142,9 @@ private def observe (c : LinkedCode Nat) (m : M) (st : Strand Pt) (f : Frame Pt)
       have eq : w = releaseWalk cells content := (SuppliedCreation.row link ran).2.2.2.1
       have made := taken link running step
       have typed := SuppliedCreation.createdAs (prog := []) link mapped running step (.refl _)
-      let birth : { u : M // Created c env cells u o ∧ u.walks = m.walks ++ [(o, w)] } :=
-        ⟨n, made.1, by rw [eq]; exact made.2.2.1⟩
+      let birth : { u : M // Created c env cells u o ∧ u.walks = m.walks ++ [(o, w)] ∧
+          InOrder.SuppliedTurn (reading c) m st f } :=
+        ⟨n, made.1, (by rw [eq]; exact made.2.2.1), cellTurn link mapped⟩
       let check := fun (origin : StrandId) (count : Nat) => matchesCreation n origin count f.act
       match extend c o 5 ⟨birth.val, birth.property.1, typed.1⟩ with
       | some last =>
@@ -177,5 +193,7 @@ private def linkedTrial : Bool :=
 #print axioms Kernel.InOrder.creation_flow
 #print axioms Kernel.InOrder.Faces.function_at
 #print axioms Kernel.InOrder.Ordered.supplied_step
+#print axioms Kernel.InOrder.SuppliedTurn.of_confined
+#print axioms Kernel.InOrder.rows_of_turns
 
 end CellCreation

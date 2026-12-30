@@ -1,4 +1,4 @@
-import Whitefoot.Realize
+import Whitefoot.ViewsAgree
 import Whitefoot.OwnProofs.MemberControls
 import Whitefoot.ConcurrencyProof.StrandOrigins
 
@@ -24,6 +24,32 @@ structure SuppliedTurn (R : Realized C P Ty) (m : Machine P) (st : Strand P) (f 
   ends : ∀ {store events ctl}, R.result m st f = .ok store events ctl →
     (ownedByNoKind ctl ∨ ∃ values, ctl = .ret values) ∧
     ∀ ms cells next, ctl ≠ .overlap ms cells next
+
+/-- Obtain the simulation facts from the two views of this same point.
+Confinement excludes a nonempty group. The linked row must also
+exclude the empty group, which has no member entry to inspect. -/
+theorem SuppliedTurn.of_confined {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f : Frame P}
+    {T K : Type} {prog : Prog T K} {layout : Realization T P} {vm : ViewMap}
+    {a : SuppliedPoint Ty} {decl : Fn T K}
+    (agree : RunsAgree vm R.nodeOf layout R.val)
+    (marked : R.nodeOf.supplied f.point = some a)
+    (confined : SuppliedCodeConfined R.code prog layout)
+    (found : prog.fn? (vm.name a.fn) = some decl) (body : decl.body = none) (host : decl.host = false)
+    (own : f.readAct = f.act)
+    (noEmpty : ∀ store events cells next, R.result m st f ≠ .ok store events (.overlap [] cells next)) :
+    SuppliedTurn R m st f := by
+  obtain ⟨absent, point, _⟩ := agree.supplied _ _ marked
+  refine ⟨absent, ⟨a, marked⟩, own, ?_⟩
+  intro store events ctl ran
+  have ends := ((confined.2 _ decl found body host).2 f.point f.act point).exec
+    (show execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok store events ctl from ran)
+  rcases ends with ⟨kind, members, _⟩ | ⟨values, rfl, _⟩
+  · refine ⟨.inl kind, ?_⟩
+    rintro ms cells next rfl
+    cases ms with
+    | nil => exact noEmpty store events cells next ran
+    | cons => cases members
+  · exact ⟨.inr ⟨values, rfl⟩, fun _ _ _ eq => by cases eq⟩
 
 /-- A source statement, a silent member return or a private library row. -/
 def RowsAt [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) : Prop :=
