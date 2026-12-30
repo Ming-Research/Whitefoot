@@ -409,7 +409,7 @@ example {C P : Type} [Code C P] {c : C} {env : Env} {m n : Machine P}
 end OverlapAttempts.Installed
 
 namespace OverlapAttempts.Installation
-open Kernel SuppliedOrigin
+open Kernel Kernel.SuppliedOrigin
 
 example {σ : StateSetting} {hist : Array Event → σ.History} {m : Machine SourcePt}
     {s : StrandId} {f : Frame SourcePt} {sig : EntrySig σ}

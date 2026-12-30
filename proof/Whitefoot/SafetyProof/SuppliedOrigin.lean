@@ -1,3 +1,4 @@
+import Whitefoot.SafetyProof.EntryTransfer
 import Whitefoot.CallProof.RowNodes
 import Whitefoot.DescribeProof.SuppliedEntry
 import Whitefoot.SafetyPremises.Calls
@@ -224,15 +225,20 @@ def Installs (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
       (DescribeProof.Began (R.started src start received) (history j) (history (j + 1)) s₀ f₀ ∧
         Ready (history (j + 1)) s₀ f₀ ∧
         ∃ a ∈ stepArrivals (history j) (history (j + 1)), a.strand = s₀ ∧ a.frame = f₀) →
-      ∃ fn sig ty written, (R.layout src).entry fn = some f₀.point ∧
-        (R.layout src).supplied f₀.point = some fn ∧
-        R.declaration src fn = some (sig, ty, written) ∧
-        EntryMeets (R.setting src) sig
-          (arrivalRead (R.setting src) (R.history src) referentBinding none s₀ f₀ (history (j + 1)))
+      DeclarationsAgree R src ∧
+      ∃ offset target before, ∃ info : CallInfo (R.setting src),
+        (R.params src).target g.point.fn offset = some target ∧
+        target.kind = .supplied f₀.point ∧ target.name = info.callee ∧
+        DescribeProof.CallEdges.Given (R.stateParams src) before info ∧
+        ∀ sig, DescribeProof.EntryRows.Signed R src f₀.point info sig →
+          ∃ t : EntryTransfer (R.setting src) (R.history src) (history (j + 1)) s₀ f₀ sig,
+            t.info = info ∧ DescribeProof.EntryRows.Entering ctl f₀.point t.args ∧
+            ∃ es, execRow z.reach (Code.rowAt (R.code src) g.point g.act) (history j).store [] =
+              .ok t.store es ctl
 
 /-- Reduce a non-source attempt to entry evidence on its own issuing
 edge. The callback sees the actual control even for an immediate attempt.
-It owes only the entry, never progress of the supplied frame. -/
+It supplies the local judgment and actual arguments, without progress of the supplied frame. -/
 theorem excluded {R : Reader} {w : Witness R} {src : SourceProgram}
     {start : EntryStart} {received : start.Formed} {permits : HostPermits}
     {history : Nat → Machine SourcePt} {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt}
@@ -253,11 +259,14 @@ theorem excluded {R : Reader} {w : Witness R} {src : SourceProgram}
   have seen := current (w := w) run laid paths placed (List.mem_of_find?_eq_some now.2.2.1) top outside
   obtain ⟨j, y, z, g, ctl, lt, edge, row, tail, site, initial⟩ := first run laid paths now seen
   obtain ⟨s₀, st₀, f₀, began, same⟩ := initial.runs
-  obtain ⟨_, _, _, _, entry, marked, declared, meets⟩ :=
+  obtain ⟨decls, _, _, _, _, there, kind, named, given, transfer⟩ :=
     install j y z g ctl s₀ st₀ f₀ lt edge row tail site began same
       (installed edge row tail site began same)
+  obtain ⟨sig, _, _, declared, entry, marked, signed⟩ :=
+    DescribeProof.EntryRows.supplied_signed decls given there kind named
+  obtain ⟨t, _, _, _⟩ := transfer sig signed
   exact through (w := w) (j := j) run base laid paths placed lt began now same outside
-    entry marked declared meets
+    entry marked declared t.meets
 
 /-- An operation failure must be in the source once the linked entry
 and guard obligations are supplied. Neither case needs a sequential
