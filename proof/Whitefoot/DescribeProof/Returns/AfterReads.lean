@@ -373,37 +373,79 @@ theorem unwritten_observed (laws : StateLaws σ) (cov : CoversUnder σ st a u)
       exact (first (root, q) hq).formal mem (off _ hq) hd cap ht part seen z hz hl
     | some k => exact alike_of_partAlike (checks part seen z hz (by rw [hl]; rfl))
 
-/-- A change to the length itself need only preserve admission. No
-strict prefix of the lookup can then be covered by a write. -/
+/-- What the length write must preserve at a lookup and any prefixes
+between the write and that lookup. -/
+def LookupAgreement (s t : Store) (q : Place) (i : Int) : Prop :=
+  ∀ z, q.covers z = true →
+    (ownedAt t z).map Owned.shape = (ownedAt s z).map Owned.shape ∧
+    lengthAdmits (ownedAt s z) i = lengthAdmits (ownedAt t z) i
+
+private theorem length_integer {s : Store} {w : Place} {n : Nat}
+    (word : wordAt s w Layout.len = some n) :
+    ∃ bits sign value, ownedAt s (w.below [Layout.len]) = some (.int bits sign value) := by
+  unfold wordAt at word
+  unfold ownedAt
+  cases h : s.get? (w.below [Layout.len]) with
+  | none => rw [h] at word; cases word
+  | some held =>
+    rw [h] at word
+    cases held with
+    | owned a =>
+      cases a <;> try cases word
+      exact ⟨_, _, _, rfl⟩
+    | _ => cases word
+
+/-- No path strictly below an integer holds a value. At the word itself
+the shape is fixed and only admission can distinguish two lengths. -/
+theorem length_agreement {s t : Store} {w : Place} {n m : Nat} {i : Int}
+    (old : wordAt s w Layout.len = some n) (now : wordAt t w Layout.len = some m)
+    (keep : lengthAdmits (ownedAt s (w.below [Layout.len])) i =
+      lengthAdmits (ownedAt t (w.below [Layout.len])) i) :
+    LookupAgreement s t (w.below [Layout.len]) i := by
+  obtain ⟨_, _, _, before⟩ := length_integer old
+  obtain ⟨_, _, _, after⟩ := length_integer now
+  intro z cover
+  obtain ⟨root, tail, path⟩ := ov_covers_iff.mp cover
+  have eq : z = (w.below [Layout.len]).below tail := by
+    cases z
+    simpa only [Place.below, Place.mk.injEq] using And.intro root path.symm
+  rw [eq, PlacesAgree.owned_below before, PlacesAgree.owned_below after]
+  cases tail with
+  | nil =>
+    rw [before, after] at keep
+    exact ⟨rfl, keep⟩
+  | cons => exact ⟨rfl, rfl⟩
+
+/-- A lookup needs agreement along its prefixes, including at any
+length word that a write covers. -/
 theorem lookup_at_word {s t : Store} {c : Held} {part : ObservedPart} {z : Place} {i : Int} {k : Bool}
     (changed : Changed (Listed ws) s t) (hz : placeOf c part.path = some z)
     (hl : part.lookup = some (i, k))
     (crossing : ∀ w ∈ ws, w.2.covers z = true →
-      w.2 = z ∧ lengthAdmits (ownedAt s z) i = lengthAdmits (ownedAt t z) i) :
+      LookupAgreement s t w.2 i) :
     partAlike (captureContents s c) (captureContents t c) part = true := by
   unfold partAlike
-  refine Bool.and_eq_true_iff.mpr ⟨List.all_eq_true.mpr fun j hj => ?_, ?_⟩
+  refine Bool.and_eq_true_iff.mpr ⟨List.all_eq_true.mpr fun j _ => ?_, ?_⟩
   · apply beq_iff_eq.mpr
-    refine (changed.shape_at fun p hp q hq => ?_).symm
-    obtain ⟨r, hw⟩ := hq
-    refine Bool.eq_false_iff.mpr fun above => ?_
-    have over := placeOf_mono hp hz (List.take_prefix j part.path)
-    have eq : q = z := (crossing (r, q) hw (ov_covers_trans above over)).1
-    rw [eq] at above
-    have le := (ov_covers_iff.mp above).2.length_le
-    have below := placeOf_append hp (part.path.drop j)
-    rw [List.take_append_drop, hz] at below
-    have len := congrArg (fun x : Place => x.path.length) (Option.some.inj below)
-    change z.path.length = (p.path ++ part.path.drop j).length at len
-    rw [List.length_append, List.length_drop] at len
-    have lt := List.mem_range.mp hj
-    omega
+    cases hp : placeOf c (part.path.take j) with
+    | none => exact shape_placeless s t hp
+    | some p =>
+      unfold Kernel.shapeAt
+      rw [content_placeOf s hp, content_placeOf t hp]
+      symm
+      by_cases hit : ∃ w ∈ ws, w.2.covers p = true
+      · obtain ⟨w, hw, above⟩ := hit
+        have over := placeOf_mono hp hz (List.take_prefix j part.path)
+        exact (crossing w hw (ov_covers_trans above over) p above).1
+      apply changed.shape
+      rintro q ⟨r, hw⟩
+      exact Bool.eq_false_iff.mpr fun above => hit ⟨(r, q), hw, above⟩
   · rw [hl]
     apply beq_iff_eq.mpr
     rw [content_placeOf s hz, content_placeOf t hz]
     by_cases hit : ∃ w ∈ ws, w.2.covers z = true
     · obtain ⟨w, hw, over⟩ := hit
-      exact (crossing w hw over).2
+      exact (crossing w hw over z over).2
     exact (quiet_shape changed z fun w hw => Bool.eq_false_iff.mpr fun over => hit ⟨w, hw, over⟩).admits i
 
 /-- Even a newly visible descendant of a listed write is disjoint from
@@ -435,7 +477,7 @@ theorem after_reads (laws : StateLaws σ) (cov : CoversUnder σ st a u)
         (captureContents (if ws.any (fun w => w.1 == r) then b.store else a.store) c),
       ∀ z, placeOf c part.path = some z → ∀ i k, part.lookup = some (i, k) →
       ∀ w ∈ ws, w.1 ≠ r → w.2.covers z = true →
-        w.2 = z ∧ lengthAdmits (ownedAt a.store z) i = lengthAdmits (ownedAt b.store z) i)
+        LookupAgreement a.store b.store w.2 i)
     (separate : ∀ x ∈ ws, ∀ y ∈ ws, y.2.covers x.2 = true → y.1 = x.1)
     (written : ∀ r ver d c ty, (r, ver) ∈ st.roots →
       st.formal? r = some d → a.capture d = some c → st.tyOf ver = some ty →
