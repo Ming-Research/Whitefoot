@@ -113,7 +113,7 @@ theorem Incoming.writes (a : Incoming w src env start received m made earlier s 
   simp only [suppliedAt, Bool.and_eq_true] at ok
   apply event_writes ok.1.1.1.1.1.2 a.body a.node a.last
   have kind := a.kind
-  rw [if_neg (by simp [call])] at kind
+  rw [ite_eq_right (by simp [call])] at kind
   exact kind.1
 
 private theorem empty_of_valueRow {T K : Type} [TypeSys T] {b : Boundary T K}

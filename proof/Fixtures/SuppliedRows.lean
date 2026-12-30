@@ -139,7 +139,12 @@ private def staticCall (p : SuppliedCallStates.Prog) (prm : RowParams) (pt : Sou
       0 0 (fun _ _ => false) { live := locals.map Prod.fst } candidate params pt offset path
       (fun x => if x == target.name then d else none) entry starts values args after act
   let select := fun program params d => selectAt site program params d operands
-  select fs prm (some sig) &&
+  let boundary := fun program => suppliedSelection (σ := p.setting) program site path
+    (prm.target pt.fn offset) (fun x => if x == target.name then some sig else none) entry
+  select fs prm (some sig) && boundary fs &&
+    !installedArgs target operands args {} act &&
+    !boundary (fs.filter (·.name != target.name)) &&
+    !boundary (fs.filter (·.name != site.callee)) &&
     !selectAt { site with args := [] } fs prm (some sig) operands &&
     !selectAt site fs prm (some sig) [] &&
     !select fs { prm with target := fun _ _ => none } (some sig) &&
@@ -248,13 +253,14 @@ private def started : Option Bool := do
     let sig := d.sig t.name
     let roots := (entryFrame p.setting sig a).roots
     let .ok passed := passArgs t.params [.owned (.handle value)] | return false
-    return t.name == "shared_close#1" && entry == pointOf child.point &&
+    return staticCall p l.prm (pointOf g.point) tok.start ["shared_close"] true
+      [.owned (.handle value)] args next.store child.act site b body event
+      [(h, shared byte, .own), (r, optional byte, .own)] t entry sig b body &&
+      t.name == "shared_close#1" && entry == pointOf child.point &&
       (CalleeNames.layoutOf l).entry t.name == some entry && args == passed &&
       (roots.map fun e => (e.name, e.held)) == passed &&
       sig.params.all (fun q => !q.2.2) && comparedApart p.setting sig a.entry roots &&
-      (event.calledRow [body, body]).isNone &&
-      staticCall p l.prm (pointOf g.point) tok.start ["shared_close"] true
-        [.owned (.handle value)] args next.store child.act site b body event [(h, shared byte, .own), (r, optional byte, .own)] t entry sig b body
+      (event.calledRow [body, body]).isNone
   let decl := p.declared l.src target.name
   return check (some target) decl obj && !check none decl obj && !check (some target) none obj &&
     !check (some target) decl (obj.1, obj.2 + 1)
