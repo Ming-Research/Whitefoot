@@ -504,12 +504,42 @@ private def scalarBalance : Bool := Id.run do
   let some last := ms.getLast? | return false
   let o : ObjId := ([], 0)
   return handlesGiven first.trace o == 1 && handlesEnded first.trace o == 0 &&
-    storeHandles first.store == [o] && last.ended == some (.owned (OwnFixture.u 0)) &&
+    storeHandles first.store == [o] && last.ended == some [.owned (OwnFixture.u 0)] &&
     handlesGiven last.trace o == 1 && handlesEnded last.trace o == 0 &&
     (stateHandles last.store).isEmpty && input.callerHandles last.store == [o] &&
-    OwnFixture.endedOrKept last.trace last.store (last.objects.map Prod.fst) input
+    OwnFixture.endedOrKept last.trace last.store (last.objects.map Prod.fst) input (returnedHandles last.ended)
 
 #guard scalarBalance
+
+namespace ReturnedFrozen
+
+open OwnFixture
+
+-- The caller keeps one handle and passes two more of the same object.
+-- A status precedes both returned handles.
+private def input : EntryStart :=
+  { args := [("a", .owned (.handle ([], 0))), ("b", .owned (.handle ([], 0)))]
+    caller := [("k", .handle ([], 0))]
+    objects := [⟨.frozen, 3, u 7, releaseWalk OwnFixture.cells "u64"⟩] }
+
+private def program : Lowered :=
+  { prog := [{ params := [("a", "Shared", .own), ("b", "Shared", .own)]
+               results := ["Status", "Shared", "Shared"]
+               nodes := [nd [.ret [.leaf (lit (status 0)), .leaf (mv (B "a")), .leaf (mv (B "b"))] none] []] }] }
+
+#guard startCheck EntryStartTesting.frozenCells (bodyOf program) input (fun _ => "Shared") (fun _ => "u64")
+#guard
+  let m := ran program input
+  let o : ObjId := ([], 0)
+  let h := Held.owned (.handle o)
+  let balance := fun vs => endedOrKept m.trace m.store (m.objects.map Prod.fst) input (returnedHandles vs)
+  m.ended == some [.owned (status 0), h, h] && returnedHandles m.ended == [o, o] &&
+    input.callerHandles m.store == [o] && handlesGiven m.trace o == 3 && handlesEnded m.trace o == 0 &&
+    balance m.ended && !balance (some [.owned (status 0), h]) && !balance (some [.owned (status 0), h, h, h])
+
+#guard handlesOf program input == (true, [0, 0])
+
+end ReturnedFrozen
 
 private def handleInput : EntryStart :=
   { args := [("h", .owned (.handle ([], 0)))]
