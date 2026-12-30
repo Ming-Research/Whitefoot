@@ -849,6 +849,7 @@ import Whitefoot.OwnProofs.WordPlaces
 import Whitefoot.OwnProofs.ArgumentWords
 import Whitefoot.OwnProofs.Joins
 import Whitefoot.OwnProofs.TargetIdentities
+import Whitefoot.OwnProofs.CaptureTerminal
 import Whitefoot.OwnProofs.SelectorIdentities
 import Whitefoot.OwnProofs.KeySetCalls
 import Whitefoot.OwnProofs.KeySetEdges

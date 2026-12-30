@@ -1,4 +1,6 @@
 import Fixtures.OwnershipCounterexamples
+import Whitefoot.OwnProofs.CaptureTerminal
+import Whitefoot.CallProof.ExecutionEnd
 
 /-! A final row may change a binding without changing the point of its frame. -/
 
@@ -38,6 +40,6 @@ example (a : AState T) (v : Valuation) (s : Store) (rt : Root → Option T) (act
 
 example (m : Machine Pt) (ended : m.ended ≠ none) (src : StepSource) :
     Kernel.stepAt rebind {} m src = none :=
-  CaptureArrival.ended_step rebind {} m ended src
+  ExecutionEnd.final (Option.isSome_iff_ne_none.mpr ended) src
 
 end TerminalCaptures
