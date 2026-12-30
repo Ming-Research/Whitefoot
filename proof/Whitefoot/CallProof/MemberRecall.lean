@@ -1,5 +1,5 @@
 import Whitefoot.CallProof.Walks
-import Whitefoot.MemberSteps
+import Whitefoot.MemberSelections
 import Whitefoot.MemberRowsProof
 import Whitefoot.RowStops
 
@@ -48,6 +48,30 @@ theorem recallCurrent (m : Machine SourcePt) (now : Store) (act : ActId) (r : Ro
 
 #print axioms recallBinding
 #print axioms recallCurrent
+
+/-- A forwarded reference can be evaluated at one activation while a
+waiting copy supplies the source name. Only the entry selected by this
+argument needs to agree. The later machine supplies no new names. -/
+theorem recallParameter (m : Machine SourcePt) (act home copy : ActId) (x : String)
+    (named : viewNames m.running (.binding copy (entryName x)) = .binding act (entryName x))
+    (same : rootSel m.store copy (.refParam x) = rootSel m.store home (.refParam x))
+    {u : Sel} (selected : rootSel m.store home (.refParam x) = some u) :
+    ∃ viewed : Sel, viewed.capture [] = (u.capture []).renamed (viewNames m.running) ∧
+      ∀ now : Store, rootSel ((m.store.renamed (viewNames m.running)).recall
+        (now.renamed (viewNames m.running)) act) act (.refParam x) = some viewed := by
+  refine ⟨MemberSelections.renamed (viewNames m.running) u, MemberSelections.capture u, ?_⟩
+  intro now
+  rw [rootSel_recall]
+  have atCopy := same.trans selected
+  simp only [rootSel, ← named, Store.root?_renamed (viewNames_injective m.running)]
+  simp only [rootSel] at atCopy
+  cases h : m.store.root? (.binding copy (entryName x)) with
+  | none => simp [h] at atCopy
+  | some v =>
+    cases v <;> simp [h] at atCopy
+    all_goals subst u; rfl
+
+#print axioms recallParameter
 
 theorem callerFixed (xs : List (ActId × MemberAt)) (a : ActId) (x : String)
     (away : ∀ y ∈ xs, a ≠ y.2.base ∧ a ≠ y.2.home y.1 x) :

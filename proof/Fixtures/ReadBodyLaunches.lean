@@ -325,9 +325,15 @@ private def pathProbe (txt : String) (sites : List SourceSite) (want : Nat) : Ex
         let a : CodePath := ⟨root, []⟩
         let o : OverlapAt Ty := ⟨inp.tc, inRange fn j, fun q => if q == a then some l else none, []⟩
         unless o.sameArg state (.ref p) (.ref [a]) do throw "not the same argument"
-        let some (.ref target _) := args.lookup "slot" | throw "no slot"
+        let some (.ref target keys) := args.lookup "slot" | throw "no slot"
         let some child := (next.strand? []).bind (·.frames.head?) | throw "no callee"
         unless child.point.fn == "store" do throw "wrong successor"
+        let saved := entryName "slot"
+        let passed := some (Held.ref target keys)
+        unless args.lookup saved == passed &&
+            next.store.root? (.binding child.act saved) == passed &&
+            next.store.root? (.binding child.act "slot") == passed do
+          throw "slot or its saved entry differs from the argument"
         let some (.one got) := rootSel next.store child.act (.refParam "slot") | throw "no entry slot"
         unless got == target do throw "entry differs"
         let ok := fun (s : Store) act (expected : Place) => match o.selected (fun _ => 0) s act (fun _ => none) a with
@@ -350,6 +356,12 @@ private def pathProbe (txt : String) (sites : List SourceSite) (want : Nat) : Ex
         let names := viewNames m.running
         let source := (m.asStatements c).store
         let named := target.renamed names
+        if let .refParam x := root then
+          for u in later do
+            let recalled := source.recall (u.store.renamed names) g.readAct
+            let some (.one q) := rootSel recalled g.readAct (.refParam x) |
+              throw "lost forwarded parameter"
+            unless q == named do throw "forwarded parameter changed target"
         unless ok source g.readAct named && later.all (fun u =>
             kept source (u.store.renamed names) g.readAct named) do throw "lost source argument"
         count := count + 1
