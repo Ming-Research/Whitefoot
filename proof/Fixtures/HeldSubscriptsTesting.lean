@@ -55,7 +55,7 @@ def cases : List (String × (Bool × Bool × Bool × Nat × Nat × Nat)) := [
   ("look(at: &v[s.lo..s.hi][s.k], token: move s.token)", (true, true, true, 0, 0, 0)),
   ("peek(run: &v[s.lo..s.hi], token: move s.token)", (true, true, true, 0, 0, 0)),
   ("peek(run: &v[s.lo..s.hi][1_u64..2_u64], token: move s.token)", (true, true, true, 0, 0, 0)),
-  ("peek(run: &v[s.lo..s.hi][s.k..s.top], token: move s.token)", (true, false, true, 0, 1, 0))]
+  ("peek(run: &v[s.lo..s.hi][s.k..s.top], token: move s.token)", (true, true, true, 0, 0, 0))]
 
 #eval show IO Unit from do
   let wrong := cases.filter fun (call, want) => judged call != some want

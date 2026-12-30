@@ -115,6 +115,24 @@ private def twoSlots : Prog :=
     tys := owned ["w"] slot ++ owned ["x"] u8 }
 
 #eval report "last filled slot" [twoSlots]
+
+/-- Compare the actual result with a placement operand, independently of
+the obligations the derivation can prove about their values [STATE-3]. -/
+private def samePlaced (p : Prog) (pos : SPos) (result : String) (z : Int) : Option (Bool × Bool) := do
+  let l ← p.linked
+  let st ← (Kernel.statesOf (p.sym l) p.derives).lookup { fn := "main", pos }
+  let root ← st.names.lookup result
+  let ver ← st.rootVer root
+  let some ⟨_, .ver (.value x), _⟩ := st.node? ver | none
+  let [y] := (st.nodes.flatMap fun n => match n.kind with
+    | .ver (.stored _ call _ _) => call.values.filter fun v => st.litIndex v == some z
+    | _ => []).eraseDups | none
+  guard (st.has (st.canon x))
+  return (st.oneValue st.nodes.length x y, st.oneValue st.nodes.length y x)
+
+#guard samePlaced cycle [3] "x" 7 == some (true, true)
+#guard samePlaced twoSlots [4] "x" 9 == some (true, true)
+#guard samePlaced twoSlots [4] "x" 7 == some (false, false)
 #guard derivesAt cycle [3] "x" 7
 #guard derivesAt cycle [5] "y" 9
 #guard !derivesAt cycle [5] "y" 7

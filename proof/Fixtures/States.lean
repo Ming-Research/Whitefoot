@@ -636,6 +636,11 @@ def atJ : St := entry.applyAll (reads "old" ++ [.write "a" [.index "vj"] (.value
 -- `i` and `j` are no literals, so their comparisons with anything else settle nothing.
 #guard !at2.oneValue 8 "old i" "new i" && !atJ.oneValue 8 "old i" "new i" && !atJ.oneValue 8 "new i" "nine"
 #guard at2.WellFormed && atJ.WellFormed
+
+-- A fact can settle a comparison that the steps alone do not settle.
+def equalOffsets : St := atJ.addFact "equal offsets" [] (.rel (.cmp .eq (n "vi") (n "vj"))) .entry
+#guard derives equalOffsets (.entails [] (.rel (.cmp .eq (n "i") (n "j"))))
+#guard !equalOffsets.oneValue equalOffsets.nodes.length "new i" "nine"
 -- A value holds one variant, so a write of another variant's payload leaves a payload's read.
 #guard SPath.apart (fun _ => none) [.payload "A" "x"] [.payload "B" "x"]
 #guard !SPath.apart (fun _ => none) [.payload "A" "x"] [.payload "A" "x"]
