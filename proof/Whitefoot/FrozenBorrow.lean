@@ -1,5 +1,6 @@
 import Whitefoot.RowPlaceParts
 import Whitefoot.ConcurrencyProof.HandleCells
+import Whitefoot.ConcurrencyProof.HandlePlaces
 import Whitefoot.OwnProofs.Common
 import Whitefoot.OwnProofs.RowSteps
 import Whitefoot.StartTyped
@@ -50,6 +51,39 @@ theorem EntryChain.chain {s ws ls o} (h : EntryChain s ws ls o) : Chain ls o := 
   induction h with
   | caller => exact .first _ (.inl ⟨_, _, rfl⟩)
   | inner _ _ _ _ _ ih => exact .inner _ ih rfl
+
+private theorem link_at {s : Store} {r : Root} {v : Owned} {path : Path} {o : ObjId}
+    (held : s.root? r = some (.owned v)) (get : v.at? path = some (.handle o)) :
+    Link.atStore ⟨⟨r, path⟩, o⟩ s := by
+  cases path with
+  | nil =>
+    change some v = some (.handle o) at get
+    rw [Option.some.inj get] at held
+    exact held
+  | cons i rest => simp only [Link.atStore, Store.get?, held, get, Option.map_some]
+
+/-- A retained handle supplies a chain at entry. The caller path is fixed
+by the retention proof. Inside each frozen value choose an occurrence and
+keep its exact path for subsequent checks. -/
+theorem EntryChain.of_kept {start : EntryStart} {ws : List Place} {o : ObjId} {s : Store}
+    (roots : ∀ r h, start.Holds r h → s.root? r = some h) (kept : HandleKept start ws o) :
+    ∃ ls, EntryChain start ws ls o ∧ ∀ l ∈ ls, l.atStore s := by
+  induction kept with
+  | caller mem get free =>
+    refine ⟨_, .caller mem get free, ?_⟩
+    intro l hl
+    obtain rfl := List.mem_singleton.mp hl
+    exact link_at (roots _ _ (.caller mem)) get
+  | @frozen i z o _ obj kind mem ih =>
+    obtain ⟨ls, chain, lookup⟩ := ih
+    obtain ⟨path, get⟩ := HandlePlaces.owned_path z.value mem
+    refine ⟨_, .inner chain obj kind get mem, ?_⟩
+    intro l hl
+    rcases List.mem_cons.mp hl with rfl | tail
+    · have held := roots _ _ (.object obj)
+      rw [kind] at held
+      exact link_at held get
+    · exact lookup l tail
 
 /-- The strand that opened a state can differ from the member using
 its reference. The index identifies the particular statement. -/

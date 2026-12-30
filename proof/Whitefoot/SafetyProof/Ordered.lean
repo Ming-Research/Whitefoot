@@ -1,5 +1,6 @@
 import Whitefoot.SafetyProof.OwnReadStore
 import Whitefoot.EntryHandleTypes
+import Whitefoot.FrozenBorrow
 import Whitefoot.SafetyProof.History
 import Whitefoot.SafetyProof.CallPrefix
 import Whitefoot.SafetyProof.Composition
@@ -359,14 +360,18 @@ theorem Received.frozen_selection {i : Input R} {d : Reading R} (e : i.Received 
       d.nodes.object k = some (ot k) ∧ startRootTy ct ot p.root = some (ot k) ∧
       (y, t, BindMode.ref) ∈ b.params ∧ (x = y ∨ x = entryName y) ∧ (y, h) ∈ i.start.args ∧
       startSelects (R.cells i.src) i.start ct ot b y t h = true ∧
-      HandleKept i.start (if b.inRow y then startWrites b i.start else []) o := by
+      HandleKept i.start (if b.inRow y then startWrites b i.start else []) o ∧
+      ∃ links, FrozenBorrow.EntryChain i.start (if b.inRow y then startWrites b i.start else []) links o ∧
+        ∀ l ∈ links, l.atStore (Machine.start i.code).store := by
   obtain ⟨ct, ot, typed, _, _, objects⟩ := e.declarations
   obtain ⟨y, t, param, which, direct, kept⟩ := e.frozen_source found arg ref part root
   have admits := i.base.entry.2.formed.refs (x, h) arg p part
   rw [root] at admits
   obtain ⟨k, obj, index, get, kind⟩ := admits
   refine ⟨ct, ot, k, obj, y, t, typed, index, get, kind, objects k obj get, ?_,
-    param, which, direct, typed.refs b found y t param h direct, kept⟩
+    param, which, direct, typed.refs b found y t param h direct, kept,
+    FrozenBorrow.EntryChain.of_kept (fun _ _ held =>
+      Machine.start_root?_of_holds (c := i.code) held) kept⟩
   simp only [root, index, startRootTy]
 
 /-- Both consumers take the same root evidence for the actual arguments. -/
