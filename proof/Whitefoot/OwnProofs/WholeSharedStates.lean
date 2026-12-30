@@ -94,13 +94,13 @@ theorem Whole.guardFit (whole : Whole R m H) (arrival : R.Arrival m) (bare : R.A
       have statement : statementAt R.prog R.nodeOf g = some (b, gd.named x path) := by
         simp [statementAt, point, body, atNode, last]
       simp only [guardStateFit, hp, mode, frames, List.head?_cons, Option.bind_some, statement]
+      rw [Bool.or_eq_true, Bool.or_eq_true]
       by_cases words : (hd.words[seen.length]?).isSome = true
-      · simp [words]
+      · exact .inl (.inl words)
       by_cases busy : (hd.held o).any (fun i => m.strands.any fun y =>
           y.id != st.id && y.holding.contains i) = true
-      · simp [busy]
-      simp only [Bool.or_eq_true, words, busy, false_or]
-      apply List.all_eq_true.mpr
+      · exact .inl (.inr busy)
+      refine .inr (List.all_eq_true.mpr ?_)
       intro i hi
       have free : ∀ y ∈ m.strands, i ∉ y.holding := by
         intro y hy held
