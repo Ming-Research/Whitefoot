@@ -469,8 +469,8 @@ def Listings (code : SiteCode) : Prop :=
 
 theorem CheckedRoots.listings {code : SiteCode} {roots : List String}
     (ok : CheckedRoots code roots) : Listings code := by
-  intro start formed env m L past live
-  exact CheckedRoots.listing (c := ⟨code, start, formed⟩) ok past live
+  intro start formed env m L c past live
+  exact CheckedRoots.listing (c := c) ok past live
 
 namespace Listings
 
