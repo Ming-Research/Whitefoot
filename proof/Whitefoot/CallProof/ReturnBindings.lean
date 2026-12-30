@@ -1,0 +1,106 @@
+import Whitefoot.DescribeProof.LoopRows
+import Whitefoot.MemberSteps
+import Whitefoot.TypingStatements
+
+/-!
+# Values read and returned by an ordered member
+
+A handback reads the member's own bindings, even when the destination is
+another member. A write may target that same activation, but then it
+writes back exactly the value just read. Thus all later reads of member
+bindings agree with the store at the start of the row.
+-/
+
+namespace Kernel.DescribeProof.Loop
+
+variable {w : MemberAt} {own : ActId} {ns : List String} {t u : Store}
+
+private theorem afterWrite {n : String} {v : Held} (get : t.get? (Place.binding own n) = some v)
+    (dest : ActId) (x : String) :
+    (t.setRoot (.binding dest n) (some v)).root? (.binding own x) = t.root? (.binding own x) := by
+  by_cases eq : Root.binding own x = .binding dest n
+  · obtain ⟨rfl, rfl⟩ := Root.binding.inj eq
+    exact (Store.root?_setRoot_self _ _ _).trans get.symm
+  exact Store.root?_setRoot_other _ _ eq
+
+/-- Every listed name was read. The last write for that name, if any,
+went to its own outer owner. This also handles repeated names. -/
+theorem Handed.result (steps : Handed w own ns t u) (x : String) (mem : x ∈ ns) :
+    ∃ v, t.root? (.binding own x) = some v ∧
+      u.root? (.binding (w.owner own x) x) =
+        if departing own v then t.root? (.binding (w.owner own x) x) else some v := by
+  induction steps with
+  | done => cases mem
+  | @skip n names s last v get leaves tail ih =>
+    by_cases later : x ∈ names
+    · exact ih later
+    obtain rfl := (List.mem_cons.mp mem).resolve_right later
+    refine ⟨v, get, ?_⟩
+    rw [if_pos leaves]
+    exact tail.keeps _ fun y hy eq => later ((Root.binding.inj eq).2.symm ▸ hy)
+  | @put n names s last v get stays tail ih =>
+    by_cases later : x ∈ names
+    · obtain ⟨z, read, endAt⟩ := ih later
+      rw [afterWrite get] at read
+      refine ⟨z, read, ?_⟩
+      rw [endAt]
+      by_cases same : x = n
+      · subst x
+        have eq : some v = some z := get.symm.trans read
+        cases eq
+        simp only [stays, Bool.false_eq_true, ↓reduceIte]
+      · rw [Store.root?_setRoot_other _ _ (fun eq => same (Root.binding.inj eq).2)]
+    obtain rfl := (List.mem_cons.mp mem).resolve_right later
+    refine ⟨v, get, ?_⟩
+    rw [if_neg (Bool.eq_false_iff.mp stays), tail.keeps _ (fun y hy eq => later ((Root.binding.inj eq).2.symm ▸ hy))]
+    exact Store.root?_setRoot_self _ _ _
+
+variable {T : Type} [DecidableEq T] {tc : TypeCells T} {b : Body T} {runs : String → Option Bool}
+
+private theorem kindNamed (g : Root → Root) (k : Option (Kind T)) (v : Held) :
+    Kind.admitsAt tc k (v.renamed g) ↔ Kind.admitsAt tc k v := by
+  cases k with
+  | none => exact Iff.rfl
+  | some k => cases k <;> cases v <;> simp [Kind.admitsAt, Kind.admits, Held.renamed]
+
+/-- The body's tape applies to every actual read, including a read that
+skips the write. No successful execution of the row is needed. -/
+theorem handBackAnswers {r : StrandReach} (plain : r.redirect = [])
+    (typed : ∀ x ∈ ns, ∀ v, t.root? (.binding own x) = some v → Kind.admitsAt tc (bindingKind b runs x) v) :
+    RowAnswers tc r (w.handBackEach own ns) (ns.map (bindingKind b runs)) t := by
+  induction ns generalizing t with
+  | nil => exact True.intro
+  | cons n names ih =>
+    rw [MemberAt.handBackEach, List.map_cons, RowAnswers, plain]
+    intro v _ get
+    have read : t.get? (Place.binding own n) = some v := get
+    refine ⟨typed n List.mem_cons_self v read, ?_⟩
+    split
+    · exact ih fun x hx => typed x (List.mem_cons_of_mem _ hx)
+    · rw [RowAnswers, plain]
+      intro next _ put
+      change some (t.setRoot (.binding (w.owner own n) n) (some v)) = some next at put
+      cases put
+      apply ih
+      intro x hx z found
+      rw [afterWrite read] at found
+      exact typed x (List.mem_cons_of_mem _ hx) z found
+
+/-- Transport the declaration and run classification at the resumed
+node through the actual name of each private binding. -/
+theorem handBackNamed {r : StrandReach} (plain : r.redirect = []) {m : Machine SourcePt}
+    (typed : ∀ x ∈ ns, ∀ v, (m.store.renamed (viewNames m.running)).root?
+      (viewNames m.running (.binding own x)) = some v → Kind.admitsAt tc (bindingKind b runs x) v) :
+    RowAnswers tc r (w.handBackEach own ns) (ns.map (bindingKind b runs)) m.store := by
+  apply handBackAnswers plain
+  intro x hx v get
+  apply (kindNamed (tc := tc) (viewNames m.running) (bindingKind b runs x) v).mp
+  apply typed x hx
+  rw [Store.root?_renamed (viewNames_injective _), get]
+  rfl
+
+#print axioms Handed.result
+#print axioms handBackAnswers
+#print axioms handBackNamed
+
+end Kernel.DescribeProof.Loop

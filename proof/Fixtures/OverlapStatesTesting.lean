@@ -477,7 +477,17 @@ def handBackTargets : Bool := Id.run do
   let t := bindArgs (bindArgs (bindArgs {} base [("a", .owned (.int 64 false 1))]) parent
     [("r", old), ("q", old), ("b", .owned (.int 64 false 2))]) own
     [("r", kept), ("q", localRef), ("c", .owned (.int 64 false 3))]
-  let .ok u _ (.ret []) := execRow {} (w.handBack own) t [] | return false
+  let .ok u es (.ret []) := execRow {} (w.handBack own) t [] | return false
+  let [.access first none, .access write none, .refBind dest [target] _, .access last none] := es |
+    return false
+  unless first.kind == .read && first.place == Place.binding own "r" &&
+      write.kind == .write && write.place == Place.binding parent "r" &&
+      dest == Root.binding parent "r" && target == Place.binding parent "b" &&
+      last.kind == .read && last.place == Place.binding own "q" do return false
+  let .ok skipped [.access only none] (.ret []) :=
+    execRow {} (({ w with bound := ["q"] } : MemberAt).handBack own) t [] | return false
+  unless only.kind == .read && only.place == Place.binding own "q" &&
+      sameHeld (skipped.root? (.binding parent "q")) (some old) do return false
   return sameHeld (u.root? (.binding parent "r")) (some kept) &&
     sameHeld (u.root? (.binding parent "q")) (some old) && (u.root? (.binding base "r")).isNone
 
