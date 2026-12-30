@@ -262,7 +262,7 @@ def siteStateParams (src : Source) (prm : RowParams := secondCaseParams) : Sourc
   litTy := firstCaseLitTy
   exprTy := (SiteTypes.read src).exprAt prm src
   refOf := firstCaseRefOf
-  stateOf := fun _ => none
+  stateOf := (SiteTypes.read src).stateOf
   headerInvariants f q := (siteHeaderInvariants prm src f q).filterMap id
   localInvariant := localRead prm src
   separation _ _ := none

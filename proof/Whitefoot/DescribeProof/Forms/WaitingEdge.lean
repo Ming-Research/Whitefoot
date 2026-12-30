@@ -85,7 +85,8 @@ theorem waiting_edge (H : Here R src m prior s f strand fn tree st inputs)
     ∃ (tag : Nat → String → String) (walks : List (Act (R.setting src))) (ops : List (ObjectOpening (R.setting src)))
         (gs : List (Act (R.setting src))) (owns : List (String × String)),
       atomicTargets tree.stmt ≠ [] ∧
-      handleReads rd fuel tag ((atomicTargets tree.stmt).map (·.2)).zipIdx = some walks ∧
+      handleReads (guardReadsAt (R.stateParams src) fn f.point.pos tree.stmt rd).names rd fuel tag
+        ((atomicTargets tree.stmt).map (·.2)).zipIdx = some walks ∧
       ops.map (·.binder) = ((atomicTargets tree.stmt).map fun t => binderName t.1 (f.point.pos ++ [0])) ∧
       (∃ name site, guardActs (R.params src) (R.stateParams src) (R.source src) fn f.point tree.stmt rd fuel
         name site = some gs) ∧
