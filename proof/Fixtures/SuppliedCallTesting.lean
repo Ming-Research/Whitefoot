@@ -155,17 +155,13 @@ private def ordinaryMap : ReadMap :=
 #guard !lengthMatch false { ordinaryMap with inputs := [⟨"after", "window", false⟩] }
 
 private def guardedTake : Fact :=
-  let d := backDescription false
-  { id := "return", cond := [{ join := "choice", input := 0 }], source := .call
-    stated := d.lengthClause, backExit := some d
-    exitClause := by intro _ h; cases h; exact ⟨rfl, rfl, rfl⟩ }
+  (backDescription false).fact "return" [{ join := "choice", input := 0 }]
 
 -- An identical clause identifier and length equation cannot make the
 -- output check for another version available on this input.
 #guard guardedTake.same guardedTake
-#guard !guardedTake.same { guardedTake with
-  backExit := some { (backDescription false) with postVersion := "other" }
-  exitClause := by intro _ h; cases h; exact ⟨rfl, rfl, rfl⟩ }
+#guard !guardedTake.same (BackExit.fact { (backDescription false) with postVersion := "other" }
+  guardedTake.id guardedTake.cond)
 #guard !guardedTake.same { guardedTake with backExit := none, exitClause := by intro _ h; cases h }
 
 -- Neither a duplicate return nor a later ordinary fact may change the

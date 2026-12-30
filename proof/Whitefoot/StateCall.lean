@@ -224,6 +224,12 @@ def callReadMap (σ : StateSetting) (st : State σ) (info : CallInfo σ) : State
         st.mapSelections m p r t old s!"{info.site} {p}^ at the exit" false
       | none => st.mapAlternatives m p r before.rootVer) (st, m)
 
+/-- The check belongs to the written postcondition. Preserve its
+identifier when publishing it and its condition when copying it. -/
+def BackExit.fact (d : BackExit) (id : String) (cond : Cond) : Fact :=
+  { id, cond, stated := d.lengthClause, source := .call, backExit := some d
+    exitClause := by intro _ h; cases h; exact ⟨rfl, rfl, rfl⟩ }
+
 /-- Match the occurrence at both sides of substitution. A run's shared
 length, a private input or a missing dereference gives no such link. -/
 def BackExit.matchesLength (d : BackExit) (p : String) (m : ReadMap)

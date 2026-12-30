@@ -85,6 +85,26 @@ theorem newFactHolds_call {s s0 : State σ} {a : ArrivalAt σ} {w : SValuation} 
   rw [frameOf_of_nodes w hn a.entry a.store a.history]
   exact ⟨h, (fun hsrc => by cases hsrc), rfl⟩
 
+/-- Carry a successful reading from the returned batch through the
+written-clause fold. Earlier clauses add no nodes and change no types. -/
+theorem newFactHolds_back {s s0 : State σ} {a : ArrivalAt σ} {w : SValuation}
+    (hn : s.nodes = s0.nodes) {d : BackExit} {z : Int}
+    (read : d.read σ (contentIn (evalAll σ w s0)) s0.tyOf = some z)
+    (holds : Holds σ.toRelSetting (frameOf σ s0 (evalAll σ w s0) a.entry a.store a.history)
+      d.lengthClause) (id : String) :
+    NewFactHolds σ s a w (d.fact id []) := by
+  intro _
+  refine ⟨fun _ => ?_, (fun h => by cases h), ?_⟩
+  · rw [frameOf_of_nodes w hn a.entry a.store a.history]
+    exact holds
+  · have types : s.tyOf = s0.tyOf := by
+      funext x
+      unfold State.tyOf State.node?
+      rw [hn]
+    change (d.read σ (contentIn (evalAll σ w s)) s.tyOf).isSome = true
+    rw [evalAll_of_nodes w hn, types, read]
+    rfl
+
 /-- The continuation covers an arrival the state of its reads covers,
 where each postcondition it adds, read over that state's values, holds in
 the frame of those values whenever its route does, and so does each type
