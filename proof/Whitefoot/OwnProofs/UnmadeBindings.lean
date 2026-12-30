@@ -18,7 +18,7 @@ namespace StackOrder
 open ExitHistory
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P} {o : ObjId}
-  {K : Machine P → Prop} {st : Strand P} {f : Frame P} {t : Store} {evs : List RowEvent} {ctl : Control P}
+  {st : Strand P} {f : Frame P} {t : Store} {evs : List RowEvent} {ctl : Control P}
 
 /-- No last binding of this trace names the object. -/
 private def Unbound (k : ObjKind) (o : ObjId) (t : History) : Prop :=
@@ -27,7 +27,8 @@ private def Unbound (k : ObjKind) (o : ObjId) (t : History) : Prop :=
 variable {k : ObjKind}
 
 /-- A row that begins no atomic statement on it leaves the object unbound. -/
-private theorem row_unbound (reach : R.run.ReachedWith K m) (absent : ∀ n, K n → n.obj? o = none)
+private theorem row_unbound (reach : R.run.ReachedWith (AbsentAt R o) m)
+    (absent : ∀ n, AbsentAt R o n → n.obj? o = none)
     (before : Unbound k o m.trace) {s : StrandId} (run : R.run.Running m s st f)
     (res : R.result m st f = .ok t evs ctl) (other : ∀ o' hd n, ctl = .atomicBegin o' hd n → o ∉ hd.held o') :
     Unbound k o (m.afterRow s t evs).trace := by
@@ -41,7 +42,7 @@ private theorem row_unbound (reach : R.run.ReachedWith K m) (absent : ∀ n, K n
     | refBind r' ts' b' =>
       simp only [RowEvent.toEvKind, EvKind.refBind.injEq] at eq
       obtain ⟨rfl, rfl, rfl⟩ := eq
-      rcases unnamedRecords (k := k) reach absent run res other mem with apart | ⟨o', hd, n, begins, i, held, state⟩
+      rcases unnamedRecords (k := k) reach absent (fun _ a => a.excludes) run res other mem with apart | ⟨o', hd, n, begins, i, held, state⟩
       · exact apart
       · obtain ⟨j, _, logged, _⟩ := recordedAfter reach run res _ _ _ state rfl
         have same := Option.some.inj (last.symm.trans logged)
@@ -92,7 +93,7 @@ theorem unmade_last (h : R.run.Reached m) (absent : m.obj? o = none) {r : Root} 
           fun o' hd n eq held => begun o' hd n eq o held reach.known.missing
         rcases new with row | ⟨args, begins, v, mem, targets, rfl⟩
         · exact row_unbound reach none_ before run res other r i ts b row
-        · exact unnamedArgs reach none_ run res begins mem targets
+        · exact unnamedArgs reach none_ (fun _ a => a.excludes) run res begins mem targets
     · cases step
   · have same := FrameSteps.other_binds reach step fun id eq => strand ⟨id, eq⟩
     exact before r i ts b ((same r).symm.trans last)

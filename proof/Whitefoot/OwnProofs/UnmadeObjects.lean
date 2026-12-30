@@ -84,6 +84,10 @@ theorem AbsentAt.result (h : AbsentAt R o m) {sid : StrandId} {st : Strand P} {f
   rw [h.missing] at found
   cases found
 
+theorem AbsentAt.excludes (h : AbsentAt R o m) : ExcludesRows R.run o m :=
+  fun _ _ _ run _ _ _ res =>
+    ⟨fun _ _ held => h.result run res held, fun _ _ cut _ _ _ typed => h.cut run cut typed⟩
+
 /-- A machine where an object has no record was reached through such machines alone. -/
 theorem passed_absent (h : R.run.Reached m) (absent : m.obj? o = none) :
     R.run.ReachedWith (AbsentAt R o) m := by
@@ -108,7 +112,8 @@ theorem unmade_after {k : ObjKind} (h : R.run.Reached m) (absent : m.obj? o = no
     (res : R.result m st f = .ok t evs ctl) (other : ∀ o' hd n, ctl = .atomicBegin o' hd n → o ∉ hd.held o') {r : Root} {v : Held}
     {ts : List Place} (hv : t.root? r = some v) (ht : v.targets = some ts) :
     ExitFacts.rootsOf ts v.support (· ≠ k.root o) :=
-  unnamedAfterRow (passed_absent h absent) (fun _ a => a.missing) (Realized.run_running.mpr run) res other (ov_root?_mem hv) ht
+  unnamedAfterRow (passed_absent h absent) (fun _ a => a.missing)
+    (fun _ a => a.excludes) (Realized.run_running.mpr run) res other (ov_root?_mem hv) ht
 
 end StackOrder
 end Kernel
