@@ -441,7 +441,8 @@ fn a_cycle_that_carries_the_cell_leaves_no_accumulation_in_either_order() {
 /// [OP-17, DER-1, OP-4] Keep the loop and the Ok binding from #2190.
 /// Each probe changes the bound, the result being indexed or the round needed.
 fn quotient_index(bound: &str, body: &str, length: usize, accepts: bool) {
-    let access = format!("let a = array_filled::<u64, {length}>(value: 0_u64); let seen = a[k];");
+    let indent = if body.contains("Ok(") { "        " } else { "    " };
+    let access = format!("let a = array_filled::<u64, {length}>(value: 0_u64);\n{indent}let seen = a[k];");
     let body = body.replace("$access", &access);
     let source = format!("fn probe(n: u64, d: u64) -> result: unit pure contract {{
   requires 1_u64 <= d;
@@ -481,10 +482,10 @@ fn checked_quotient_selects_the_bound_on_ok() {
 
 #[test]
 fn quotient_guards_select_one_more_round() {
-    let body = "let q = n / d; let k = q / 2_u64; $access";
-    quotient_index("4_u64 * d", "let k = n / d; $access", 4, true);
+    let body = "let q = n / d;\n    let k = q / 2_u64;\n    $access";
+    quotient_index("4_u64 * d", "let k = n / d;\n    $access", 4, true);
     quotient_index("5_u64 * d", body, 2, false);
-    quotient_index("8_u64 * d", "let q = n / d; let r = q / 2_u64; let k = r / 2_u64; $access", 2, false);
+    quotient_index("8_u64 * d", "let q = n / d;\n    let r = q / 2_u64;\n    let k = r / 2_u64;\n    $access", 2, false);
     quotient_index("4_u64 * d", body, 2, true);
 }
 
@@ -538,5 +539,5 @@ fn quotient_branch_controls_identical_writes() {
 
 #[test]
 fn a_varying_offset_selects_no_constant_quotient_bound() {
-    quotient_writes("let seen = a^[k]; let w = i + 16_u64; set a^[w] = i;", false, false);
+    quotient_writes("let seen = a^[k];\n    let w = i + 16_u64;\n    set a^[w] = i;", false, false);
 }
