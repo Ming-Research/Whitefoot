@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.Expressions.BindingKeys
 import Whitefoot.DescribeProof.Expressions.PlacePremises
+import Whitefoot.DescribeProof.KnownReferents.FixedSources
 import Whitefoot.DescribeProof.KnownReferents.Proved
 import Whitefoot.DescribeProof.RootKeys.AtRead
 
@@ -14,6 +15,37 @@ namespace Kernel.DescribeProof
 
 open StateProof StateProof.Growing StateProof.ValueActs StateProof.Extend KnownReferents
 
+/-- At the cut keep the same complete target list as at the read.
+The intervening operands need not keep the original holder valid. -/
+theorem fixed_targets {σ : StateSetting} (laws : StateLaws σ) {st : State σ}
+    (wf : WF st) {r ref ver x : String} {ty : σ.Ty} {ts : List RefTarget}
+    (fixed : FixedValue st ver x ty ts) (own : st.formal? r = none) (version : st.rootVer r = some ver)
+    {rest : List (Act σ)} (formed : st.actsFormed (.read ref r [] :: rest) = true) :
+    let T := st.applyAll (.read ref r [] :: rest)
+    T.canon ref = x ∧ T.node? x = some ⟨x, .val (.ref ts), ty⟩ ∧
+      T.targetsOf T.nodes.length x = ts ∧ T.targetsOf T.nodes.length ref = ts := by
+  intro T
+  obtain ⟨one, more⟩ := RootTypes.formed_cons formed
+  obtain ⟨canon, node, _⟩ := fixed.read laws wf one own version
+  have wt := RootTypes.perform_wf laws wf one
+  have keeps := RootTypes.keeps_acts laws wt more
+  have named : RootTypes.valueTy (st.perform (.read ref r [])) ref = some ty := by
+    unfold RootTypes.valueTy State.tyOf
+    rw [canon, node]
+    rfl
+  have same : T.canon ref = x := (keeps.names.canon (RootTypes.known_of_ty named)).trans canon
+  have final : T.node? x = some ⟨x, .val (.ref ts), ty⟩ := keeps.nodes _ _ node
+  have well : WF T := RootTypes.applyAll_wf laws wf formed
+  have targets : ∀ r, T.canon r = x → T.targetsOf T.nodes.length r = ts := by
+    intro r alias
+    have mem := (node?_mem final).1
+    cases eq : T.nodes with
+    | nil => rw [eq] at mem; cases mem
+    | cons =>
+      rw [List.length_cons, State.targetsOf, State.targetsVia, alias, final]
+      rfl
+  exact ⟨same, final, targets x (node_alias well final), targets ref same⟩
+
 private theorem fixed_run {σ : StateSetting} (laws : StateLaws σ) {st : State σ}
     {F : Fixes} (wf : WF st) (good : Good F st) {r root ref ver : String}
     (points : F.refers r root) (own : st.formal? r = none) (version : st.rootVer r = some ver)
@@ -26,16 +58,8 @@ private theorem fixed_run {σ : StateSetting} (laws : StateLaws σ) {st : State 
     T.startsInRun (.root root) = true ∧ runElements T (evalAll σ v T) (.root root) = some es := by
   intro T
   obtain ⟨_, x, t, ty, n1, n2, _, _, cond, choice, capture, source⟩ := good.held r root ver points version
-  obtain ⟨one, more⟩ := RootTypes.formed_cons formed
-  obtain ⟨canon, node⟩ := read_ref laws wf one own version n1 n2
-  have wt := RootTypes.perform_wf laws wf one
-  have keeps := RootTypes.keeps_acts laws wt more
-  have named : RootTypes.valueTy (st.perform (.read ref r [])) ref = some ty := by
-    unfold RootTypes.valueTy State.tyOf
-    rw [canon, node]
-    rfl
-  have same : T.canon ref = x := (keeps.names.canon (RootTypes.known_of_ty named)).trans canon
-  have final : T.node? x = some ⟨x, .val (.ref [t]), ty⟩ := keeps.nodes _ _ node
+  have fixed : FixedValue st ver x ty [t] := ⟨n1, n2, by simp⟩
+  obtain ⟨same, final, targets, _⟩ := fixed_targets laws wf fixed own version formed
   have well : WF T := RootTypes.applyAll_wf laws wf formed
   change contentIn (evalAll σ v T) (T.canon ref) = some (.range rb es ks) at value
   rw [same] at value
@@ -66,13 +90,6 @@ private theorem fixed_run {σ : StateSetting} (laws : StateLaws σ) {st : State 
     unfold State.projectionOf
     rw [formal]
     simp [mode, name, guard]
-  have targets : T.targetsOf T.nodes.length x = [t] := by
-    have mem := (node?_mem final).1
-    cases eq : T.nodes with
-    | nil => rw [eq] at mem; cases mem
-    | cons =>
-      rw [List.length_cons, State.targetsOf, State.targetsVia, node_alias well final, final]
-      rfl
   constructor
   · simp [State.startsInRun, projection, targets, run]
   · simp [runElements, formal, name, value]

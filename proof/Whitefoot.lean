@@ -2713,6 +2713,7 @@ import Whitefoot.DescribeProof.RootTypes.Rowed
 import Whitefoot.DescribeProof.RootTypes.Proved
 import Whitefoot.DescribeProof.KnownReferents.Targets
 import Whitefoot.DescribeProof.KnownReferents.Holds
+import Whitefoot.DescribeProof.KnownReferents.FixedSources
 import Whitefoot.DescribeProof.KnownReferents.Transfers
 import Whitefoot.DescribeProof.KnownReferents.Code
 import Whitefoot.DescribeProof.KnownReferents.Source
