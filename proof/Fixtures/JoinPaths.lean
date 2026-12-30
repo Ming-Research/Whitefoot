@@ -21,6 +21,11 @@ def check (what text : String) (refused : Refusals := {}) : IO Unit := do
 #eval check "delayed" (equal.replace "  invariant low" "  let after = x;\n  invariant low")
 #eval check "one arm" (nested.replace "1_u64 <= x" "2_u64 <= x") { invariant := 1 }
 
+#eval check "wrong field" (exits.replace "  return q^;" "  invariant wrong: q^ == 1_u64;\n  return q^;")
+  { invariant := 1 }
+#eval check "outer bypass" (nested.replace "  let y = a;" "  invariant inside: a == 1_u64;\n  let y = a;")
+  { invariant := 1 }
+
 open StatementInstances SelectedReferences ArrivalMoments
 
 /-- Run the actual call. Identify each path from the parameters still in
@@ -67,5 +72,71 @@ private def paths : Except String Bool := do
   | _, _, _ => throw s!"unexpected recorded choices {first}, {second}, {bypass}"
 
 #eval expectRun "nested arrivals" id paths
+
+
+private def chosen := include_str "JoinPaths/chosen.wf"
+
+/-- Supply the prelude variants to the fragment reader in both trials.
+Only the separate whole-array control changes the source's effect row. -/
+private def indexCheck (text : String) (expected : Nat) : IO Unit := do
+  let some tree := treeOf text | throw (IO.userError "no index tree")
+  let src := readSource tree
+  let d := typeDeclsOf tree
+  let d := { d with enums := ("Option", [("None", []), ("Some", [("value", .int .u64)])]) :: d.enums }
+  let sp := sourceParams src (fnInfos tree src d) d
+  let prm := paramsFor []
+  let c := Kernel.srcCode prm sp src
+  let got := refusalsOf sp src c srcDerives
+  let bad := codeProblems prm src c srcDerives
+  unless bad.isEmpty && got == { invariant := expected } do
+    throw (IO.userError s!"index: {repr got}, {bad}")
+
+#eval indexCheck chosen 1
+#eval indexCheck (chosen.replace "pure contract" "reads(v) contract") 0
+#eval indexCheck ((chosen.replace "pure contract" "reads(v) contract").replace "  requires v^[k] is Some;" "") 1
+
+private def truth := include_str "JoinPaths/truth.wf"
+
+/-- Inspect the actual post-branch state at the first executable statement.
+The second assignment has a distinct version even when both copy i. -/
+private def copies (text : String) (direct same : Bool) : Except String Bool := do
+  let some tree := treeOf text | .error "no scalar tree"
+  let code := symOf tree none (paramsFor [])
+  let some (pt, _) := code.table.find? (fun (p, _) =>
+    p.fn == "same" && p.tag == "" && p.phase == 0 && p.pos == [2]) | .error "no probe"
+  let some st := stateAt code srcDerives pt | .error "no scalar state"
+  let root := binderName "x" [0]
+  let some ver := st.rootVer root | .error "missing x"
+  let view := (st.readInto "probe x" root []).readInto "probe i" "i" []
+  unless view.has (view.canon "probe x") && view.has (view.canon "probe i") do throw "missing read"
+  let matchesI := fun x => view.oneValue view.nodes.length x "probe i"
+  unless matchesI "probe x" == same do throw s!"wrong read identity in {text}"
+  if direct then return (st.valueOf ver).any matchesI
+  let some ⟨_, .ver (.joined j vs), _⟩ := st.node? ver | .error "no joined version"
+  let some (_, _, indices) := st.joins.find? (·.2.1 == j) | .error "no selector"
+  let ends := vs.filterMap st.valueOf
+  return indices == [0, 1] && vs.eraseDups.length == 2 && ends.length == 2 &&
+    (ends.filter matchesI).length == (if same then 2 else 1)
+
+private def scalar (isTruth direct same delayed : Bool) : IO Unit := do
+  let base := if isTruth then truth else equal
+  let body := if direct then
+      base.replace "    set x = i;" "    let local_copy = i;" |>.replace
+        (if isTruth then "let x = b;" else "let x = 0_u64;") "let x = i;"
+    else if same then base else base.replace "else {\n    set x = i;" "else {\n    set x = b;"
+  let next := if isTruth then "  if i {" else "  invariant low"
+  let probe := body.replace next ("  let after = x;\n" ++ next)
+  let label := s!"truth={isTruth} direct={direct} same={same} delayed={delayed}"
+  check label (if delayed then probe else body) { invariant := if same then 0 else if isTruth then 1 else 3 }
+  if delayed then
+    match copies probe direct same with
+    | .ok true => pure ()
+    | .ok false => throw (IO.userError label)
+    | .error e => throw (IO.userError (label ++ " " ++ e))
+
+#eval do
+  for t in [false, true] do
+    for (direct, same) in [(true, true), (false, true), (false, false)] do
+      for delayed in [false, true] do scalar t direct same delayed
 
 end JoinPaths

@@ -238,6 +238,31 @@ theorem read_lookup (taken : Choices) (xs ys : List EdgeEvent) (pos : SPos) :
   rw [edgeReads_prefix, ← recordEdge_lookup]
   rfl
 
+/-- A read inside a machine transition sees the prefix of that transition.
+The witness at its destination sees the entire transition, starting from
+the same activation record in both cases. -/
+theorem witness_choices {σ : StateSetting} (source : Source) (code : SrcCode σ)
+    (hist : Array Event → σ.History) (records : ArrivalState SourcePt) (a : StepArrival SourcePt)
+    (m : Machine SourcePt) (w : Wit) {r : ArrivalRecord SourcePt}
+    (prior : records.get (recordKey a.strand a.frame) = some r)
+    {xs ys : List EdgeEvent} {pos : SPos}
+    (path : code.joinOf.itinerary (PointReading.statement r.last) (joinPoint r.last a.frame.point) =
+      some (xs ++ .read pos :: ys)) :
+    let events := xs ++ EdgeEvent.read pos :: ys
+    let after := arrivalStep code.joinOf code.preds code.opens records a m
+    let view := arrivalRead σ hist referentBinding (some after) a.strand a.frame m
+    let initial := fun x => r.took.lookup x
+    ((edgeReads r.took events)[(edgeReads r.took xs).length]?).map
+      (fun t => (t.1, fun x => t.2.lookup x)) = some (pos, edgeValuation initial xs) ∧
+    (witnessValuation source view a.frame.act a.frame.point w).took = edgeValuation initial events := by
+  refine ⟨read_lookup r.took xs ys pos, ?_⟩
+  change (fun j => ((arrivalStep code.joinOf code.preds code.opens records a m).get
+    (recordKey a.strand a.frame)).bind (fun recd => recd.took.lookup j)) = _
+  unfold recordKey at prior
+  unfold arrivalStep recordKey
+  simp only [prior, put_get_self, Option.bind_some, JoinMap.record, path]
+  exact recordEdge_lookup _ _
+
 /-- A returning member's activation records the itinerary from its
 previous statement to the statement at which it resumes. -/
 theorem member_record {m : Machine SourcePt} {prior : List (Machine SourcePt)}
