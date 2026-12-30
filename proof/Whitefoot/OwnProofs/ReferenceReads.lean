@@ -163,9 +163,8 @@ theorem named_valid (clean : accessRejection c a p = none) (through : Through c 
     FirstEvent.Valid a.holders r := by
   rcases through with through | ⟨i, step, var, through⟩
   · exact (FirstEvent.access clean).1 r through
-  · have key : (c.body.keyVar? i).bind (fun k => placeRejection c a (keyPlace k)) = none :=
-      List.findSome?_eq_none_iff.mp (Option.or_eq_none_iff.mp clean).2 (.key i) step
-    rw [var] at key
+  · have key : placeRejection c a (keyPlace r) = none :=
+      key_operand_valid (Option.or_eq_none_iff.mp clean).2 step (by simp [Body.keyOperand?, var])
     have none_ : keyRejection c a (keyPlace r) = none := by
       unfold keyRejection
       rw [key_below through]

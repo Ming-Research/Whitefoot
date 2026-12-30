@@ -263,6 +263,9 @@ structure Body (Ty : Type) where
   /-- The host function whose signature this is, if it is one's: a host module
   has no implementation record, so the body has no node (`hostsFormed`). -/
   host : Option HostSig := none
+  /-- Byte ranges written directly as map operands. A saved reference
+  instead contributes its binding to `syms`. -/
+  directKeys : List (Sym × RPlace Ty) := []
 
 /-- A program: its functions, function 0 the entry. -/
 abbrev OwnProgram (Ty : Type) := List (Body Ty)

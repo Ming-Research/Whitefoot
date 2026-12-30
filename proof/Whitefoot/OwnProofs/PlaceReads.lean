@@ -762,9 +762,8 @@ variable {Ty : Type} [DecidableEq Ty] {c : Ctx Ty} {a : AState Ty} {p : RPlace T
 through valid. -/
 theorem keys_valid (ok : keyRejection c a p = none) : ∀ x, KeyRef c p x → FirstEvent.Valid a.holders x := by
   rintro x ⟨i, step, var, through⟩
-  have key : (c.body.keyVar? i).bind (fun k => placeRejection c a (keyPlace k)) = none :=
-    List.findSome?_eq_none_iff.mp ok (.key i) step
-  rw [var] at key
+  have key : placeRejection c a (keyPlace x) = none :=
+    key_operand_valid ok step (by simp [Body.keyOperand?, var])
   have none_ : keyRejection c a (keyPlace x) = none := by
     unfold keyRejection
     rw [key_below through]

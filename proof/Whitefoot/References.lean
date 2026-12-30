@@ -162,14 +162,29 @@ def keyPlace (k : String) : RPlace Ty := ⟨.binding k, [.deref]⟩
 def Body.keyVar? (b : Body Ty) (i : Sym) : Option String :=
   (b.syms.find? (·.1 == i)).map (·.2)
 
+/-- The byte range of this occurrence. The saved case reads through the
+reference binding. The direct case keeps the written range steps. -/
+def Body.keyOperand? (b : Body Ty) (i : Sym) : Option (RPlace Ty) :=
+  match b.keyVar? i with
+  | some x => some (keyPlace x)
+  | none => b.directKeys.lookup i
+
 /-- The judgment of the keys a written place reads: evaluating a map's
 subscript reads the bytes its reference names [OP-4], so a use of that
 reference while it is invalid is [REF-2]'s rejection. A step inside a
 reference variable's own target was judged at its formation. -/
 def keyRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option OwnRejection :=
   (writtenSteps c p).2.findSome? fun
-    | .key i => (c.body.keyVar? i).bind fun k => placeRejection c st (keyPlace k)
+    | .key i => (c.body.keyOperand? i).bind (placeRejection c st)
     | _ => none
+
+theorem key_operand_valid {c : Ctx Ty} {st : AState Ty} {p q : RPlace Ty} {i : Sym}
+    (clean : keyRejection c st p = none) (step : .key i ∈ (writtenSteps c p).2)
+    (origin : c.body.keyOperand? i = some q) : placeRejection c st q = none := by
+  have valid : (c.body.keyOperand? i).bind (placeRejection c st) = none :=
+    List.findSome?_eq_none_iff.mp clean (.key i) step
+  rw [origin] at valid
+  exact valid
 
 /-- The judgments of an access to a written place: of the place itself
 (`placeRejection`) and of the keys it reads (`keyRejection`). -/

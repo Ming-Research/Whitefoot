@@ -33,7 +33,7 @@ inductive Unread where
   | arrayLength
   /-- The length of a run of elements that is written in place. -/
   | runLength
-  /-- A byte key without a recorded origin, or a set outside a final place step. -/
+  /-- A map operand without a range or a final selecting place. -/
   | key
   /-- A count of pages, or a page selector that no subscript follows. -/
   | pages
@@ -117,6 +117,8 @@ structure Made (Ty : Type) where
   syms : List (Sym × String) := []
   /-- The atom each symbol captures, with the point that captures it. -/
   captures : List (Sym × SPos × Nat × Tree) := []
+  /-- Each direct byte key, with its base and captured endpoints. -/
+  directKeys : List (Sym × RPlace Ty) := []
   /-- The key set each selection of a map's entries reads. -/
   selections : List (Sym × RPlace Ty) := []
   locals : List (String × Ty × BindMode) := []
@@ -327,7 +329,11 @@ def stepsOf (at_ : At Ty) : Nat → Tree → Nat → RPlace Ty → List Tree →
             access
             match q.root, q.steps with
             | .binding r, [.deref] => do go (.key (← capture at_ a (some r)))
-            | _, _ => throw .key
+            | _, _ =>
+              let some (.range ..) := q.steps.getLast? | throw .key
+              let i ← capture at_ a none
+              modify fun m => { m with directKeys := m.directKeys ++ [(i, q)] }
+              go (.key i)
         else
           let i ← offsetOf at_ fuel a
           if at_.inp.tc.segmented t then
