@@ -27,7 +27,8 @@ import Whitefoot.ConcurrencyProof.JoinReduce
 /-! A member with the isolated execution and access evidence in
 `MemberFacts` can take its next step through a nested join too. -/
 
-namespace Kernel.MemberComposition
+namespace OverlapAttempts.MemberComposition
+open Kernel
 
 theorem replay : MemberJoinReplay :=
   memberJoinReplay_of memberReplayEntry memberReplayAccess memberReplayControl
@@ -56,4 +57,4 @@ theorem taken : TakenMemberStepsDefined := MemberEntry.actual joins
 #print axioms joins
 #print axioms taken
 
-end Kernel.MemberComposition
+end OverlapAttempts.MemberComposition

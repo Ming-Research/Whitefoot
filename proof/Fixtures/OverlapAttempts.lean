@@ -4,7 +4,7 @@ import Whitefoot.DescribeProof.Operations
 import Fixtures.AppendBirth
 import Whitefoot.Walk
 import Whitefoot.OwnProofs.RowPart
-import Whitefoot.ConcurrencyProof.MemberComposition
+import Fixtures.MemberComposition
 import Whitefoot.ConcurrencyProof.RedirectAttempt
 import Whitefoot.SafetyProof.MemberAttempt
 import Whitefoot.SafetyProof.GuardAttempt
