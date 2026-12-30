@@ -439,6 +439,30 @@ private def placingVariable : Prog :=
       "  place_back(window: &w, value: x);", exits "3_u8"])
     tys := owned ["w"] slots1 ++ owned ["x"] u8 }
 
+/-- Synthetic cut sequence, using the actual place_back row. Keeping
+an entry ready for two cuts must count once. After a pop the identical
+activation number can carry a different window and entry copy. -/
+private def reusedWindow : Option Bool := do
+  let l ← placingVariable.linked
+  let ms := placingVariable.run l
+  let [((m, _, f), _)] := definitionRuns l ms 1 | none
+  let initial ← ms.head?
+  let other := Place.binding ([], 0) "other"
+  let param := Root.binding f.act "window"
+  let saved := Root.binding f.act (entryName "window")
+  let v ← m.store.get? windowPlace
+  let store := ((m.store.setRoot other.root (some v)).setRoot param (some (.ref other))).setRoot
+    saved (some (.ref other))
+  let again := { m with store }
+  let [((a, _, first), (_, out, _)), ((b, _, second), (_, out', _))] :=
+    definitionRuns l [m, m, initial, again] 1 | none
+  let read := fun (st : Store) (q : Place) => st.get? (q.below (Layout.slotPath 0))
+  return first.act == second.act && a.store.root? saved == some (.ref windowPlace) &&
+    b.store.root? saved == some (.ref other) && read out windowPlace == some (.owned (codeV 7)) &&
+    read out' other == some (.owned (codeV 7)) && out'.get? windowPlace == some v
+
+#guard reusedWindow == some true
+
 /-- The entry checks for the single-place references and owned arguments
 here. These signatures have no invariant requirements. Keep the reference
 check separate from the requirement, which itself reads the reference. -/
