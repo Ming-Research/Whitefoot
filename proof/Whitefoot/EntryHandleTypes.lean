@@ -6,6 +6,7 @@ import Whitefoot.ConcurrencyProof.HandlePlaces
 import Whitefoot.ConcurrencyProof.MemberHandles
 import Whitefoot.OwnProofs.CallEntry
 import Whitefoot.OwnProofs.TypedHandles
+import Whitefoot.OwnProofs.StoreEdits
 import Whitefoot.TypeProof.Storage
 
 /-! # The caller's creations and the types checked by SHARE-1 -/
@@ -372,6 +373,60 @@ theorem start_lists (law : LawfulCells tc) (agree : HandleTypeAgreement tc table
   exact chosen_lists law agree formed.formed typed types held checked i x get
 
 end HandleOrigin
+
+private theorem argument_lookup {x : String} {v : Held} :
+    ∀ {args : List (String × Held)}, (args.map Prod.fst).Nodup →
+      (x, v) ∈ args → args.lookup x = some v
+  | [], _, h => by cases h
+  | (_, _) :: _, nd, h => by
+    rw [List.map_cons, List.nodup_cons] at nd
+    rcases List.mem_cons.mp h with eq | mem
+    · obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
+      simp [List.lookup]
+    · rw [List.lookup_cons]
+      split
+      · rename_i same
+        exact False.elim (nd.1 (List.mem_map.mpr ⟨(x, v), mem, beq_iff_eq.mp same⟩))
+      · exact argument_lookup nd.2 mem
+
+/-- The start checks the original names. The machine reads the saved
+copies. Pair them at each row entry before comparing their write lists. -/
+theorem entry_writes_eq_start [Code C P] {c : C} {prog : OwnProgram T} {b : Body T}
+    (rows : rowsOnRefParams prog = true) (entry : prog[0]? = some b)
+    (names : (Code.entryStart (P := P) c).args.map Prod.fst = b.boundNames)
+    (copies : entriesPaired b (Code.entryStart c).args = true) :
+    writeEntryPlaces (Machine.start c : Machine P).store b (Code.entryStart c).act =
+      startWrites b (Code.entryStart c) := by
+  rw [writeEntryPlaces, startWrites, List.flatMap_def, List.flatMap_def]
+  refine congrArg List.flatten (List.map_congr_left fun e mem => ?_)
+  obtain ⟨_, param⟩ := rowParameter rows (List.mem_of_getElem? entry) mem
+  obtain ⟨v, direct, copy, _⟩ := entry_pair names copies param
+  have root : (Machine.start c : Machine P).store.root?
+      (.binding (Code.entryStart c).act (entryName e.path.param)) = some v :=
+    Machine.start_arg copy
+  simp only [root, argument_lookup (Code.entryStart_formed c).args direct]
+
+/-- Keep the same caller handle and address type through edits below
+the entry writes. The source's clearance is available for a used
+parameter, independently of whether the selected range is empty. -/
+theorem HandleOrigin.caller_chain [DecidableEq T] {tc : TypeCells T} {rt : Root → Option T}
+    {s t : Store} {limits : StoreEdits.Limits} {b : Body T} {start : EntryStart}
+    {q : Place} {k : ObjId} {e : T}
+    (chain : StoreEdits.Chain limits tc rt s t) (kept : limits.kept q)
+    (under : ∀ p ∈ limits.under, ∃ w ∈ startWrites b start, w.covers p = true)
+    (free : ∀ w ∈ startWrites b start, w.covers q = false)
+    (live : s.get? q = some (.owned (.handle k))) (address : RowEdit.addressTy tc s rt q = some e) :
+    t.get? q = some (.owned (.handle k)) ∧ RowEdit.addressTy tc t rt q = some e := by
+  refine ⟨chain.leaf kept ?_ live ?_, (chain.address kept).trans address⟩
+  · intro p mem
+    obtain ⟨w, listed, cover⟩ := under p mem
+    exact Bool.eq_false_iff.mpr fun hit => by
+      have no := free w listed
+      rw [ov_covers_trans cover hit] at no
+      cases no
+  · intro a head
+    cases head
+    rfl
 
 /-- Recover the actual parameter even when the binding is its entry copy.
 The caller protects the handle against the row's writes exactly when that

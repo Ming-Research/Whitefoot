@@ -228,6 +228,42 @@ example {s t : Store}
     (obj := ⟨.frozen, 1, OwnFixture.u 5, releaseWalk OwnFixture.cells "u64"⟩)
     List.mem_cons_self rfl rfl rfl rfl (same.symm.trans (RowKept.walk_owned held _ _ _))
 
+namespace CallerChain
+
+-- Both k and j hold the same handle. Only j is spared by the actual
+-- write list, which the machine reads using the saved copy of q.
+private def input := lendsBoth [("j", .handle ([], 0))]
+private def program : Started OwnFixture.Lowered :=
+  ⟨readsAfterStore, input, (startFormed_of_check
+    (tc := OwnFixture.EntryStartTesting.frozenCells) (b := bodyOf readsAfterStore) (s := input)
+    (callerTy := fun _ => "Shared") (objectTy := fun _ => "u64") (by decide +kernel) (one_walk rfl)).formed⟩
+private def initial := (Machine.start program : Machine OwnFixture.Pt).store
+private def writes := writeEntryPlaces initial (bodyOf readsAfterStore) input.act
+private def types := startRootTy (fun _ => "Shared") (fun _ => "u64")
+
+private theorem paired : writes = startWrites (bodyOf readsAfterStore) input :=
+  entry_writes_eq_start (c := program) (prog := readsAfterStore.prog) (b := bodyOf readsAfterStore)
+    (by decide +kernel) rfl rfl (by decide +kernel)
+
+example : writes = [lent "k"] := paired.trans (by decide +kernel)
+
+example {t : Store} {limits : StoreEdits.Limits}
+    (chain : StoreEdits.Chain limits OwnFixture.EntryStartTesting.frozenCells types initial t)
+    (kept : limits.kept (lent "j")) (listed : limits.under = writes) :
+    t.get? (lent "j") = some (.owned (.handle ([], 0))) ∧
+    RowEdit.addressTy OwnFixture.EntryStartTesting.frozenCells t types (lent "j") = some "Shared" := by
+  refine HandleOrigin.caller_chain (b := bodyOf readsAfterStore) (start := input) chain kept ?_ ?_ rfl rfl
+  · intro p mem
+    rw [listed, paired] at mem
+    exact ⟨p, mem, ov_covers_refl p⟩
+  · intro w mem
+    have eq : startWrites (bodyOf readsAfterStore) input = [lent "k"] := by decide +kernel
+    rw [eq] at mem
+    obtain rfl := List.mem_singleton.mp mem
+    rfl
+
+end CallerChain
+
 -- Only q is written. Initial formation of the copy requires no protection
 -- against that write, which covers the caller's sole handle.
 private def writeOnly := { bodyOf readsAfterStore with row := [OwnFixture.rowWrites "q"] }
