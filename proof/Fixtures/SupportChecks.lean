@@ -52,18 +52,18 @@ theorem still_pinned [DecidableEq σ.Ty] (constants : ∀ x, σ.constant x = non
     rw [List.all_cons, Bool.and_eq_true] at quiet
     simp only [State.actsFormed, Bool.and_eq_true] at formed
     have wf' := (Identities.perform_ok laws wf formed.1).2
-    cases taken with
-    | cons _ _ _ _ m' _ _ _ here tail =>
-      obtain ⟨_, from_, _⟩ := Identities.acts_keep laws tail wf' formed.2 w hw
-      obtain ⟨z, batch, holds, covers, _, real, _⟩ := from_
-      have same := still_same quiet.1 real
-      subst m'
-      obtain ⟨each, next⟩ := pinAct_sound constants laws wf formed.1 pinned one
-      obtain ⟨_, _, computed⟩ := each z holds covers
-      have same := still_same quiet.1 computed
-      subst m
-      exact still_pinned (acts := acts) (st := st.perform act)
-        constants laws wf' formed.2 quiet.2 next rest tail ⟨w, hw⟩
+    obtain ⟨m', _, origin, tail⟩ := FormsProof.taken_cons taken
+    obtain ⟨_, from_, _⟩ := Identities.acts_keep laws tail wf' formed.2 w hw
+    obtain ⟨z, batch, holds, covers, _, real, _⟩ := origin _ from_
+    have same := still_same quiet.1 real
+    subst m'
+    obtain ⟨each, next⟩ := pinAct_sound constants laws wf formed.1 pinned one
+    obtain ⟨_, _, computed⟩ := each z holds covers
+    have same := still_same quiet.1 computed
+    subst m
+    exact still_pinned (acts := acts) (st := st.perform act)
+      constants laws wf' formed.2 quiet.2
+      ⟨next.place, next.took, fun v h => next.every v (origin v h)⟩ rest tail ⟨w, hw⟩
 
 /-! ## The one act that writes -/
 

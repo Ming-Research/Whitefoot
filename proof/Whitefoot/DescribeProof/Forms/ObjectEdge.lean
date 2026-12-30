@@ -139,7 +139,7 @@ theorem object_edge {made : List (Act (R.setting src))} {gone : List String} (ac
     rw [acts, State.applyAll_append]
   have all := names_leave (R := R) (src := src) gone
   refine ⟨inputs, fn, e, st0, made, gone.map .leave, a, out, fn_, edge_, dst, noCall, noExit, taken.along.state,
-    taken.along.stands, started, by rw [eq]; exact gives_leave all gives, acts, taken.along.taken, early,
+    taken.along.walk, started, by rw [eq]; exact gives_leave all gives, acts, taken.along.taken, early,
     fun root mem o at_ => ?_, taken.holds, fun gone' perm => ?_,
     fun _ _ _ _ mem => absurd mem List.not_mem_nil, fun r _ => taken.places r, fun r mem => ?_, ?_,
     fun v holds covers => ?_⟩

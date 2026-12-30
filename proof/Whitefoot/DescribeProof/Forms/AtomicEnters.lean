@@ -292,7 +292,7 @@ theorem waiting_enters (h : DescribePremises w permits src env start received)
   unfold Reader.EdgeTakenBy
   rw [near]
   refine ⟨fn, handleEdge f.point entry (pre ++ gs) owns none, state, pre ++ gs, [], b, out', O.fn_, edge_, O.dst.symm,
-    rfl, rfl, along.state, along.stands, O.started, fun strand store events entry args dest nxt rel _ ran => ?_,
+    rfl, rfl, along.state, along.walk, O.started, fun strand store events entry args dest nxt rel _ ran => ?_,
     (List.append_nil _).symm, along.taken, fun root mem => absurd mem (O.stays root),
     fun root mem => absurd mem List.not_mem_nil, ?_, fun gone' perm => ?_,
     fun _ _ _ _ mem => absurd mem List.not_mem_nil, fun r away => ?_, fun r mem => ?_, ?_, ?_⟩
