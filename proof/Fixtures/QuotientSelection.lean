@@ -77,3 +77,17 @@ example {ρ : RelSetting} {fr : RelFrame ρ} {inv : Inventory} {ctx : List Bound
     a b q published
 
 end QuotientSelection
+
+namespace QuotientSelection
+open Kernel
+
+/-- Conditioned facts are recovered from the contributing input, including
+its route. A fact with the same id in the fork need not be that fact. -/
+example {σ : StateSetting} {j : String} {fork first : State σ} {inputs : List (State σ)}
+    {remaining live : List (Nat × State σ)} {f : Fact}
+    (mem : f ∈ (joinBase j fork inputs remaining live first).facts) (branch : f ∉ first.facts) :
+    ∃ i st, (i, st) ∈ live ∧ ∃ g ∈ st.facts,
+      f = { g with cond := { join := j, input := i } :: g.cond } :=
+  (QuotientProof.join_origin mem).resolve_left branch
+
+end QuotientSelection
