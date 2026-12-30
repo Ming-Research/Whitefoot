@@ -37,6 +37,23 @@ private def points : NodeMap Pt Ty where
     | .resume 0 => some ⟨1, 0, false, none⟩
     | _ => none
 
+/-- The equality supplied by the linker includes the selected contract.
+Use the original name for the operation and the instance name for the table. -/
+example {c : LinkedCode Nat} {i id : Nat} {sel : Specialization}
+    {instanceName : String} {param : BoundaryParam Ty} {kind : ObjKind}
+    {mapping : NodeMap Pt Ty}
+    (params : sel.fn.boundary.params = [param])
+    (name : sel.fn.name = kind.creatorName)
+    (op : objectOp sel.fn.name (releaseWalk cells param.type) =
+      some (.create kind (releaseWalk cells param.type)))
+    (table : c.definitions[i]? = some { objectDefinition cells { sel.fn with name := instanceName }
+      param (.create kind (releaseWalk cells param.type)) (.enter i) (.resume i)
+      with selected := some sel })
+    (absent : mapping.node (.enter i) = none)
+    (mark : mapping.supplied (.enter i) = some ⟨id, i, true, some (sel.fn.name, param.type)⟩) :
+    ObjectEntry c cells mapping (.enter i) :=
+  ⟨i, id, sel, instanceName, param, kind, rfl, absent, params, name, op, table, mark⟩
+
 private theorem entryMapped : Mapped points (.enter 0) := ⟨0, 1, rfl, rfl, rfl⟩
 
 private theorem wrongIndex : ¬ Mapped points (.enter 1) := by
