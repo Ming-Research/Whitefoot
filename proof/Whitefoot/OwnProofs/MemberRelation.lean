@@ -435,6 +435,36 @@ omit [PointReading P] [Code C P] in
 theorem claimed_row (k : Control P → Control (Point P)) (r : StrandReach) (s : Store) (x : Row P) :
     (row k x).claimed r s = x.claimed r s := by cases x <;> rfl
 
+/-- A private access check observes the redirected attempt, the value
+of a claim, the store then and the events already emitted. -/
+def checkAttempts {Q : Type} (reach : StrandReach)
+    (check : Attempt → Option Held → Store → List RowEvent → Bool) (r : Row Q) :=
+  r.attemptsAll reach fun x now acc => check (x.attempt reach) (x.claimed reach now) now acc
+
+omit [PointReading P] [Code C P] in
+theorem checkAttempts_row (k : Control P → Control (Point P)) (reach : StrandReach)
+    (check : Attempt → Option Held → Store → List RowEvent → Bool)
+    (r : Row P) (store : Store) (acc : List RowEvent) :
+    checkAttempts reach check (row k r) store acc = checkAttempts reach check r store acc := by
+  unfold checkAttempts
+  refine attemptsAll_row k reach (fun x now _ => ?_) r store acc
+  rw [attempt_row, claimed_row]
+
+/-- Preserve the checks at every access, including the one where
+execution stops. The checker and the original row use the same prefix. -/
+theorem Ordered.supplied_attempts (h : Ordered R sizes last)
+    {v : Machine (Point P)} {s : StrandId} {t : Strand (Point P)} {g : Frame (Point P)}
+    (running : (S).Running v s t g) (absent : (S).nodeOf g.point = none) :
+    ∃ u st f, v = view u ∧ Passed R sizes last u ∧ OrderedFrame R.code R.env u s st f ∧
+      SuppliedTurn R u st f ∧ g = own f ∧
+      ∀ check, checkAttempts t.reach check (Code.rowAt (S).code g.point g.act) v.store [] =
+        checkAttempts st.reach check (Code.rowAt R.code f.point f.act) u.store [] := by
+  obtain ⟨u, st, f, rest, gs, rfl, p, k, turn, frame, _⟩ := h.supplied_source running absent
+  refine ⟨u, st, f, rfl, p, ⟨k.running, h.untaken p⟩, turn, frame, fun check => ?_⟩
+  change checkAttempts t.reach check (Code.rowAt (Program.mk R.code) g.point g.act) u.store [] = _
+  rw [k.code, show t.reach = st.reach by rw [k.same]; rfl]
+  exact checkAttempts_row _ _ _ _ _ _
+
 theorem Ordered.attempts (h : Ordered R sizes last) (attempt : RowsAttemptTheirNode R) :
     (S).RowsAttemptTheirNode := by
   intro v s t g fn j c a node running at_ inBody
