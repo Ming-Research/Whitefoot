@@ -103,6 +103,28 @@ theorem operation_since {w : Witness R} {permits : HostPermits}
     rw [empty _ pending]
     exact ⟨congrArg Frame.point frame, same⟩
 
+/-- Once owed releases have been accounted for, every slot of this
+activation is readable through the intervening steps, including a wait. -/
+theorem operation_slots_since {w : Witness R} {permits : HostPermits}
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    (row : CallRow R src prior s f.readAct made earlier g strand store events ctl)
+    (leads : Leads [] roots dst ctl)
+    (sub : (n :: made :: earlier) <:+ (m :: prior))
+    (step : stepBy (R.started src start received) env made s = some n) (found : n.strand? s = some st) :
+    f.point = dst ∧ ∀ name, m.store.get? (Place.binding f.readAct name) =
+      (n.store.emptied st.owedPlaces).get? (Place.binding g.readAct name) := by
+  obtain ⟨point, same⟩ := operation_since h free ex ready arrives row leads sub step found
+  refine ⟨point, fun name => ?_⟩
+  rw [row.own]
+  have lands := h.lands free ex
+  have mine : f.readAct.1 = s := by
+    rw [read_ready lands ready]
+    exact ready_own lands ready
+  exact same.get? (r := .binding f.readAct name) [] mine
+
 variable {w : Witness R} {permits : HostPermits} {fn : SourceFn} {s0 : Tree}
   {initial S : State (R.setting src)} {inputs args out : SValuation → Prop} {a b : ArrivalAt (R.setting src)}
   {d : SymEdge (R.setting src)} {first : List (Act (R.setting src))} {aside : List String}
