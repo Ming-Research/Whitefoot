@@ -193,6 +193,155 @@ theorem aside_parts (accepts : R.Accepts src) (reading : R.Reads src)
         rfl
       · exact values z mem
 
+/-- The write of a binding a declaration makes, where the row's store `t`
+differs from the arrival's at the bindings `aside`, where a reference can
+only be held outside the current roots. -/
+theorem does_declare_from {origin : Option (ArrivalAt (R.setting src))}
+    {Post : Store → List RowEvent → Control SourcePt → Prop}
+    (writes : WritesTake R src env entryStart m prior) (ready : Ready m s f)
+    (running : m.strand? s = some strand) (plain : strand.reach.redirect = [])
+    {x root v ver : String}
+    {aside : List String} {t : Store} {w : Held} {next : Row SourcePt}
+    (along : AlongFrom R src m prior s f st0 inputs origin done a held)
+    (edge : OnEdge R src f st0 (done ++ [.declare x root v ver]))
+    (own : referentBinding root = none)
+    (value : ∀ u, held u → CoversUnder (R.setting src) (st0.applyAll done) a u →
+      contentIn (evalAll (R.setting src) u (st0.applyAll done)) ((st0.applyAll done).canon v) = some w ∧
+        ValueTyped (st0.applyAll done) u v)
+    (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
+      (.write (Place.binding f.readAct root) w next) t acc)
+    (beside : Beside f.readAct aside a.store t)
+    (vacant : ∀ y ∈ aside, (∀ r ∈ (st0.applyAll done).roots, r.1 ≠ y) ∨
+      ∀ h, a.store.root? (.binding f.readAct y) = some h → h.targets.isNone = true)
+    (valid : ValidAs m s f.readAct acc (st0.applyAll done) a)
+    (rest : ∀ b out t' acc', AlongFrom R src m prior s f st0 inputs origin (done ++ [.declare x root v ver]) b out →
+      ActsTaken (R.setting src) (st0.applyAll done) [.declare x root v ver] a b held out →
+      RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store next t' acc' →
+      Beside f.readAct aside b.store t' → b.place = a.place →
+      b.store = a.store.setRoot (.binding f.readAct root) (some w) →
+      ValidAs m s f.readAct acc' (st0.applyAll (done ++ [.declare x root v ver])) b →
+      Does strand.reach Post (RowSite R src origin) next t' acc') :
+    Does strand.reach Post (RowSite R src origin) (.write (Place.binding f.readAct root) w next) t acc := by
+  have same : (Place.binding f.readAct root).redirectBy strand.reach.redirect = Place.binding f.readAct root := by
+    rw [plain]
+    rfl
+  have unowned : ∀ why, whyWriteUndefined = why → stuckOwner why = some .operations → RowSite R src origin := by
+    intro why eq owner
+    rw [← eq, ownership_owns.2.2.2] at owner
+    cases owner
+  cases hd : ({ kind := .write, place := Place.binding f.readAct root } : Access).defined t
+      strand.reach.writeHolding with
+  | false =>
+    refine ⟨fun t' events c eq => ?_, fun why eq => ?_⟩ <;> simp only [execRow, same, hd] at eq
+    · cases eq
+    · exact unowned why (RowResult.stuck.inj eq)
+  | true =>
+    have hp : t.put (Place.binding f.readAct root) (some w) =
+        some (t.setRoot (.binding f.readAct root) (some w)) := rfl
+    have move : RowAdvance strand.reach (.write (Place.binding f.readAct root) w next) t
+        { kind := .write, place := Place.binding f.readAct root }
+        (RowEvent.ofWrite { kind := .write, place := Place.binding f.readAct root } (Place.binding f.readAct root)
+          w) next (t.setRoot (.binding f.readAct root) (some w)) := .write (by rw [same]) hd hp
+    have quiet : (Act.declare x root v ver : Act (R.setting src)).writes = true → False := fun no => by cases no
+    obtain ⟨b, out, taken, store, placed, left⟩ := writes.takes s f strand ready running
+      (.declare x root v ver) (st0.applyAll done) a held acc (along.inRow valid.validWith edge) trivial
+      (Place.binding f.readAct root) (some w) (a.store.setRoot (.binding f.readAct root) (some w))
+      (declares (x := x) (ver := ver) along own value)
+      (fun no => (quiet no).elim) rfl
+    have beside' := sameOn_setRoot beside (.binding f.readAct root) (some w)
+    have keeps : KeepsReferences ((st0.applyAll done).perform (.declare x root v ver)) f.readAct
+        (t.setRoot (.binding f.readAct root) (some w))
+        (a.store.setRoot (.binding f.readAct root) (some w)) := by
+      intro r mem h got refers
+      by_cases is : Root.binding f.readAct r.1 = .binding f.readAct root
+      · rw [is, Store.root?_setRoot_self] at got ⊢
+        exact got
+      by_cases inside : r.1 ∈ aside
+      · exfalso
+        rcases vacant r.1 inside with off | whole
+        · rcases declare_roots _ _ _ _ _ r mem with new | old
+          · exact is (congrArg (Root.binding f.readAct) new)
+          · exact off r old rfl
+        · rw [Store.root?_setRoot_other _ _ is] at got
+          rw [whole h got] at refers
+          cases refers
+      · refine (beside'.root (.binding f.readAct r.1) fun y mem is => ?_).trans got
+        rw [(Root.binding.inj is).2] at inside
+        exact inside mem
+    have valid' := left _ (Or.inl ⟨_, _, _, _, path, move⟩) keeps
+    have rest := rest b out _ (acc ++ RowEvent.ofWrite { kind := .write, place := Place.binding f.readAct root }
+      (Place.binding f.readAct root) w) (along.step taken fun _ => placed) taken (.step path move)
+      (by rw [store]; exact beside') placed store
+      (by rw [State.applyAll_append]; exact valid'.2 valid)
+    refine ⟨fun t' events c eq => ?_, fun why eq => ?_⟩ <;> simp only [execRow, same, hd, hp] at eq
+    · exact rest.1 t' events c eq
+    · exact rest.2 why eq
+
+/-- The binders' writes, each by the act that declares its binding, where the
+row's store `t` differs from the arrival's at the bindings `aside`, each of
+which is no root of the state or holds no reference in the arrival. -/
+theorem does_binds_beside_from (accepts : R.Accepts src) (reading : R.Reads src)
+    (laws : StateLaws (R.setting src)) (wf0 : st0.WellFormed = true)
+    (writes : WritesTake R src env entryStart m prior) (ready : Ready m s f)
+    (running : m.strand? s = some strand) (plain : strand.reach.redirect = [])
+    {aside : List String} {next : Row SourcePt} {Post : Store → List RowEvent → Control SourcePt → Prop} :
+    ∀ (ys : List PartBinding) {done : List (Act (R.setting src))} {a : ArrivalAt (R.setting src)} {held : SValuation → Prop}
+      {t : Store} {acc : List RowEvent}, AlongFrom R src m prior s f st0 inputs origin done a held →
+      OnEdge R src f st0 (done ++ ys.map PartBinding.act) → (∀ r, a.place r = (R.reading src m prior s f).place r) →
+      (∀ y ∈ ys, referentBinding y.root = none ∧ y.root ∉ aside) →
+      (∀ y ∈ ys, ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll done) a w →
+        contentIn (evalAll (R.setting src) w (st0.applyAll done)) ((st0.applyAll done).canon y.name) =
+          some y.value ∧ ValueTyped (st0.applyAll done) w y.name) →
+      RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
+        (writeAll (ys.map (PartBinding.write f.readAct)) next) t acc →
+      Beside f.readAct aside a.store t →
+      (∀ z ∈ aside, (∀ r ∈ (st0.applyAll done).roots, r.1 ≠ z) ∨
+        ∀ h, a.store.root? (.binding f.readAct z) = some h → h.targets.isNone = true) →
+      ValidAs m s f.readAct acc (st0.applyAll done) a →
+      (∀ b out t acc, AlongFrom R src m prior s f st0 inputs origin (done ++ ys.map PartBinding.act) b out →
+        (∀ r, b.place r = (R.reading src m prior s f).place r) →
+        RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store next t acc →
+        Beside f.readAct aside b.store t → ValidAs m s f.readAct acc (st0.applyAll (done ++ ys.map PartBinding.act)) b →
+        (∀ z ∈ aside, b.store.root? (.binding f.readAct z) = a.store.root? (.binding f.readAct z)) →
+        Does strand.reach Post (RowSite R src origin) next t acc) →
+      Does strand.reach Post (RowSite R src origin) (writeAll (ys.map (PartBinding.write f.readAct)) next) t acc
+  | [], done, a, held, t, acc, along, _, places, _, _, path, beside, _, valid, rest => by
+    have same : done ++ ([] : List PartBinding).map PartBinding.act = done := List.append_nil _
+    rw [same] at rest
+    exact rest a held t acc along places path beside valid fun _ _ => rfl
+  | y :: ys, done, a, held, t, acc, along, edge, places, own, values, path, beside, vacant, valid, rest => by
+    have all_ : done ++ (y :: ys).map PartBinding.act = done ++ [y.act] ++ ys.map PartBinding.act := by simp
+    rw [all_] at edge rest
+    have one := edge.before
+    have formed := one.formed_prefix accepts reading
+    rw [actsFormed_append, Bool.and_eq_true] at formed
+    refine does_declare_from (x := y.source) (ver := y.ver) (v := y.name) (root := y.root)
+      (w := y.value) (next := writeAll (ys.map (PartBinding.write f.readAct)) next)
+      writes ready running plain along one (own y List.mem_cons_self).1 (values y List.mem_cons_self)
+      path beside vacant valid ?_
+    intro b out t' es more taken path' beside' placed store valid'
+    refine does_binds_beside_from accepts reading laws wf0 writes ready running plain ys more edge
+      (fun r => (congrFun placed r).trans (places r)) (fun z mem => own z (List.mem_cons_of_mem _ mem))
+      ?_ path' beside' ?_ valid' ?_
+    · intro z mem w holds covers
+      rw [State.applyAll_append] at covers ⊢
+      exact named_valued_kept laws taken (acts_wellFormed laws wf0 formed.1) formed.2
+        (fun act mem => by rw [List.mem_singleton.1 mem]; rfl) (values z (List.mem_cons_of_mem _ mem)) w holds covers
+    · intro z mem
+      have ne : y.root ≠ z := fun is => (own y List.mem_cons_self).2 (is ▸ mem)
+      rw [State.applyAll_append, store]
+      refine (vacant z mem).imp (fun off r there => ?_) fun whole h got => ?_
+      · rcases declare_roots _ _ _ _ _ r there with new | old
+        · rw [new]
+          exact ne
+        · exact off r old
+      · rw [Store.root?_setRoot_other _ _ fun is => ne (Root.binding.inj is).2.symm] at got
+        exact whole h got
+    · intro c last u events walk place prefix same validLast kept
+      refine rest c last u events walk place prefix same validLast fun z mem => ?_
+      rw [kept z mem, store]
+      exact Store.root?_setRoot_other _ _ fun is =>
+        (own y List.mem_cons_self).2 ((Root.binding.inj is).2 ▸ mem)
 
 end Aside
 

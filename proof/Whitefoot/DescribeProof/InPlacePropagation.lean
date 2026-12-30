@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Forms.AsideParts
 import Whitefoot.DescribeProof.Forms.Returning.Aside
 import Whitefoot.DescribeProof.Forms.Returning.Packing
 import Whitefoot.DescribeProof.InPlaceReturn
@@ -106,83 +107,6 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {done : List (Act (R.setting src))} {a : ArrivalAt (R.setting src)} {strand : Strand SourcePt}
   {acc : List RowEvent}
-
-/-- The write of a binding a declaration makes, where the row's store `t`
-differs from the arrival's at the bindings `aside`, none of which holds a
-reference in it. -/
-theorem does_declare_from {origin : Option (ArrivalAt (R.setting src))}
-    {Post : Store → List RowEvent → Control SourcePt → Prop}
-    (writes : WritesTake R src env entryStart m prior) (ready : Ready m s f)
-    (running : m.strand? s = some strand) (plain : strand.reach.redirect = [])
-    {x root v ver : String}
-    {aside : List String} {t : Store} {w : Owned} {next : Row SourcePt}
-    (along : AlongFrom R src m prior s f st0 inputs origin done a held)
-    (edge : OnEdge R src f st0 (done ++ [.declare x root v ver]))
-    (own : referentBinding root = none)
-    (value : ∀ u, held u → CoversUnder (R.setting src) (st0.applyAll done) a u →
-      contentIn (evalAll (R.setting src) u (st0.applyAll done)) ((st0.applyAll done).canon v) = some (.owned w) ∧
-        ValueTyped (st0.applyAll done) u v)
-    (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
-      (.write (Place.binding f.readAct root) (.owned w) next) t acc)
-    (beside : Beside f.readAct aside a.store t)
-    (vacant : ∀ y ∈ aside, ∀ h, a.store.root? (.binding f.readAct y) = some h → h.targets.isNone = true)
-    (valid : ValidAs m s f.readAct acc (st0.applyAll done) a)
-    (rest : ∀ b out t' acc', AlongFrom R src m prior s f st0 inputs origin (done ++ [.declare x root v ver]) b out →
-      Beside f.readAct aside b.store t' → b.place = a.place →
-      b.store = a.store.setRoot (.binding f.readAct root) (some (.owned w)) →
-      ValidAs m s f.readAct acc' (st0.applyAll (done ++ [.declare x root v ver])) b →
-      Does strand.reach Post (RowSite R src origin) next t' acc') :
-    Does strand.reach Post (RowSite R src origin) (.write (Place.binding f.readAct root) (.owned w) next) t acc := by
-  have same : (Place.binding f.readAct root).redirectBy strand.reach.redirect = Place.binding f.readAct root := by
-    rw [plain]
-    rfl
-  have unowned : ∀ why, whyWriteUndefined = why → stuckOwner why = some .operations → RowSite R src origin := by
-    intro why eq owner
-    rw [← eq, ownership_owns.2.2.2] at owner
-    cases owner
-  cases hd : ({ kind := .write, place := Place.binding f.readAct root } : Access).defined t
-      strand.reach.writeHolding with
-  | false =>
-    refine ⟨fun t' events c eq => ?_, fun why eq => ?_⟩ <;> simp only [execRow, same, hd] at eq
-    · cases eq
-    · exact unowned why (RowResult.stuck.inj eq)
-  | true =>
-    have hp : t.put (Place.binding f.readAct root) (some (.owned w)) =
-        some (t.setRoot (.binding f.readAct root) (some (.owned w))) := rfl
-    have move : RowAdvance strand.reach (.write (Place.binding f.readAct root) (.owned w) next) t
-        { kind := .write, place := Place.binding f.readAct root }
-        (RowEvent.ofWrite { kind := .write, place := Place.binding f.readAct root } (Place.binding f.readAct root)
-          (.owned w)) next (t.setRoot (.binding f.readAct root) (some (.owned w))) := .write (by rw [same]) hd hp
-    have quiet : (Act.declare x root v ver : Act (R.setting src)).writes = true → False := fun no => by cases no
-    obtain ⟨b, out, taken, store, placed, left⟩ := writes.takes s f strand ready running
-      (.declare x root v ver) (st0.applyAll done) a held acc (along.inRow valid.validWith edge) trivial
-      (Place.binding f.readAct root) (some (.owned w)) (a.store.setRoot (.binding f.readAct root) (some (.owned w)))
-      (declares (x := x) (ver := ver) along own value)
-      (fun no => (quiet no).elim) rfl
-    have beside' := sameOn_setRoot beside (.binding f.readAct root) (some (.owned w))
-    have keeps : KeepsReferences ((st0.applyAll done).perform (.declare x root v ver)) f.readAct
-        (t.setRoot (.binding f.readAct root) (some (.owned w)))
-        (a.store.setRoot (.binding f.readAct root) (some (.owned w))) := by
-      intro r _ h got refers
-      by_cases inside : r.1 ∈ aside
-      · exfalso
-        by_cases is : Root.binding f.readAct r.1 = .binding f.readAct root
-        · rw [is, Store.root?_setRoot_self] at got
-          cases got
-          simp [Held.targets] at refers
-        · rw [Store.root?_setRoot_other _ _ is] at got
-          rw [vacant r.1 inside h got] at refers
-          cases refers
-      · refine (beside'.root (.binding f.readAct r.1) fun y mem is => ?_).trans got
-        rw [(Root.binding.inj is).2] at inside
-        exact inside mem
-    have valid' := left _ (Or.inl ⟨_, _, _, _, path, move⟩) keeps
-    have rest := rest b out _ (acc ++ RowEvent.ofWrite { kind := .write, place := Place.binding f.readAct root }
-      (Place.binding f.readAct root) (.owned w)) (along.step taken fun _ => placed) (by rw [store]; exact beside') placed store
-      (by rw [State.applyAll_append]; exact valid'.2 valid)
-    refine ⟨fun t' events c eq => ?_, fun why eq => ?_⟩ <;> simp only [execRow, same, hd, hp] at eq
-    · exact rest.1 t' events c eq
-    · exact rest.2 why eq
 
 /-- The read of a binding of the function's own leaves it one. -/
 theorem read_own_from (laws : StateLaws (R.setting src)) (wf0 : st0.WellFormed = true)
@@ -336,14 +260,16 @@ theorem success_after_call (accepts : R.Accepts src) (reads : R.Reads src)
     exact beside_set (aside := []) ⟨fun _ _ => rfl, fun _ _ _ => Iff.rfl⟩ _ _
   refine does_declare_from writes ready running plain read full.before (binder_own _ _) says path beside
     ?_ ?_ ?_
-  · intro z mem h got
+  · intro z mem
+    right
+    intro h got
     rw [List.mem_singleton.1 mem, store, Store.root?_setRoot_self] at got
     cases got
     rfl
   · intro r _
     rw [past]
     exact (history _ _).1
-  · intro c last t es more same kept _ good
+  · intro c last t es more _ _ same kept _ good
     refine rest _ c last t es ?_ more same (kept.trans placed) good
     rfl
 
