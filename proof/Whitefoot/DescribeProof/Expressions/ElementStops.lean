@@ -17,6 +17,23 @@ open FormsProof StateProof StateProof.Growing StateProof.ValueActs StateProof.Ex
 
 variable {σ : StateSetting}
 
+/-- The prepared inputs also give the content recorded by a known act.
+Every output preserves that content at the recorded value node. -/
+private theorem prepare_output {st : State σ} {act : Act σ} {a b : ArrivalAt σ} {prior out : SValuation → Prop}
+    (taken : ActsTaken σ st [act] a b prior out) (v : SValuation) (holds : prior v) (covers : CoversUnder σ st a v) :
+    ∃ batch : List (String × Option Held), (∀ n ∈ st.nodes, batch.lookup n.name = none) ∧
+      ActTaken σ st (v.supply batch) a b act ∧ ∀ w, ActOutput st act (v.supply batch) w → out w := by
+  cases taken with
+  | cons _ _ _ _ _ _ _ _ here rest =>
+    cases rest
+    obtain ⟨batch, fresh, one⟩ := here v holds covers
+    exact ⟨batch, fresh, one, fun _ output => ⟨v, batch, holds, covers, fresh, one, output⟩⟩
+  | known _ _ _ _ _ _ _ y _ _ value here rest =>
+    cases rest
+    obtain ⟨batch, fresh, one, content⟩ := here v holds covers
+    exact ⟨batch, fresh, one, fun _ output =>
+      ⟨⟨v, batch, holds, covers, fresh, one, output⟩, (output.2 y value).symm.trans content⟩⟩
+
 /-- What a value a state has holds after acts that place no root, it held before them. -/
 theorem content_before (laws : StateLaws σ) {st : State σ} {acts : List (Act σ)} {a b : ArrivalAt σ}
     {prior out : SValuation → Prop} (taken : ActsTaken σ st acts a b prior out) (wf : st.WellFormed = true)
@@ -25,9 +42,11 @@ theorem content_before (laws : StateLaws σ) {st : State σ} {acts : List (Act �
     (value : ∀ w, out w → CoversUnder σ (st.applyAll acts) b w →
       contentIn (evalAll σ w (st.applyAll acts)) ((st.applyAll acts).canon x) = some h) :
     ∀ v, prior v → CoversUnder σ st a v → contentIn (evalAll σ v st) (st.canon x) = some h := by
-  induction taken with
-  | nil => exact value
-  | cons st act acts a a' a'' prior out here rest ih =>
+  induction acts generalizing st a prior with
+  | nil => cases taken; exact value
+  | cons act acts ih =>
+    obtain ⟨a', mid, head, rest⟩ := taken_split [act] taken
+    change ActsTaken σ (st.perform act) acts a' b mid out at rest
     intro v holds covers
     simp only [State.actsFormed, Bool.and_eq_true] at formed
     obtain ⟨extends_, wf'⟩ := (transfersExtend σ (fun _ _ => false) laws).2.1 st act wf formed.1
@@ -36,10 +55,10 @@ theorem content_before (laws : StateLaws σ) {st : State σ} {acts : List (Act �
       exact rootless act List.mem_cons_self
     have formed1 : st.actsFormed [act] = true := by simp [State.actsFormed, formed.1]
     have typed' : (st.perform act).tyOf ((st.perform act).canon x) = some t := type_kept laws wf formed1 one typed
-    have after := ih wf' formed.2 (fun act' mem => rootless act' (List.mem_cons_of_mem _ mem)) typed' value
-    obtain ⟨batch, fresh, act_⟩ := here v holds covers
+    have after := ih rest wf' formed.2 (fun act' mem => rootless act' (List.mem_cons_of_mem _ mem)) typed' value
+    obtain ⟨batch, fresh, act_, admitted⟩ := prepare_output head v holds covers
     obtain ⟨w, covered, output⟩ := act_covered laws wf formed.1 (coversUnder_supply batch fresh covers) act_
-    have final := after w ⟨v, batch, holds, covers, fresh, act_, output⟩ covered
+    have final := after w (admitted w output) covered
     obtain ⟨n, found, _⟩ := Extend.node?_of_tyOf typed
     obtain ⟨mem, name⟩ := node?_mem found
     have known : Known st x := RootTypes.known_of_ty typed

@@ -75,15 +75,17 @@ theorem contents_back (laws : StateLaws σ) {st : State σ} {acts : List (Act σ
     ∀ w, out w → CoversUnder σ (st.applyAll acts) b w → ∃ v, prior v ∧ CoversUnder σ st a v ∧
       ∀ x h, contentIn (evalAll σ v st) (st.canon x) = some h →
         contentIn (evalAll σ w (st.applyAll acts)) ((st.applyAll acts).canon x) = some h := by
-  induction taken with
-  | nil => exact fun w holds covers => ⟨w, holds, covers, fun _ _ is => is⟩
-  | cons st act acts a a' a'' prior out here rest ih =>
+  induction acts generalizing st a prior with
+  | nil => cases taken; exact fun w holds covers => ⟨w, holds, covers, fun _ _ is => is⟩
+  | cons act acts ih =>
+    obtain ⟨a', mid, head, rest⟩ := taken_split [act] taken
+    change ActsTaken σ (st.perform act) acts a' b mid out at rest
     simp only [State.actsFormed, Bool.and_eq_true] at formed
     obtain ⟨extends_, wf'⟩ := (transfersExtend σ (fun _ _ => false) laws).2.1 st act wf formed.1
     intro w holds covers
     obtain ⟨u, from_, _, after⟩ :=
-      ih wf' formed.2 (fun act' mem => named act' (List.mem_cons_of_mem _ mem)) w holds covers
-    obtain ⟨v, before, first, keeps⟩ := fromAct_keeps from_
+      ih rest wf' formed.2 (fun act' mem => named act' (List.mem_cons_of_mem _ mem)) w holds covers
+    obtain ⟨v, before, first, keeps⟩ := fromAct_keeps (from_one head u from_)
     refine ⟨v, before, first, fun x h value => after x h ?_⟩
     obtain ⟨n, mem, eq⟩ := node_of_content value
     have canon : (st.perform act).canon x = st.canon x := by

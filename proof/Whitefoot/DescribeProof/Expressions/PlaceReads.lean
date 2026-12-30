@@ -162,24 +162,16 @@ theorem number_fits (laws : StateLaws σ) (well : st.WellFormed = true) (reading
   subst t
   exact ⟨rty, value, typedHeld_of_typed laws (fits rty refers)⟩
 
-/-- An act taken under each valuation admitted before it, by whatever rule for each, is
-taken under all of them, and what each rule says of the valuations after it holds. -/
+/-- The witness for a read may depend on the incoming valuation. Both ways
+of reading establish the result for every output of that act. -/
 theorem each_taken {a : ArrivalAt σ} {prior P : SValuation → Prop}
     (each : ∀ v, prior v → CoversUnder σ st a v →
-      ∃ last, ActsTaken σ st [act] a a (fun u => u = v) last ∧ ∀ w, last w → P w) :
+      ActsTaken σ st [act] a a (fun u => u = v) (FromAct st act a a (fun u => u = v)) ∧
+      ∀ w, FromAct st act a a (fun u => u = v) w → P w) :
     ∃ last, ActsTaken σ st [act] a a prior last ∧ ∀ w, last w → P w := by
-  refine ⟨_, taken_one fun v holds covers => ?_, fun w from_ => ?_⟩
-  · obtain ⟨_, taken, _⟩ := each v holds covers
-    cases taken with
-    | cons _ _ _ _ _ _ _ _ here rest =>
-      cases rest
-      exact here v rfl covers
-  · obtain ⟨v, batch, holds, covers, more⟩ := from_
-    obtain ⟨_, taken, says⟩ := each v holds covers
-    cases taken with
-    | cons _ _ _ _ _ _ _ _ _ rest =>
-      cases rest
-      exact says w ⟨v, batch, rfl, covers, more⟩
+  refine ⟨_, taken_one fun v holds covers => prepare_one (each v holds covers).1 v rfl covers, ?_⟩
+  rintro w ⟨v, batch, holds, covers, more⟩
+  exact (each v holds covers).2 w ⟨v, batch, rfl, covers, more⟩
 
 end Reading
 
@@ -367,11 +359,11 @@ theorem place_read_evaluated (given : OperandPremises env start received m prior
       (P := fun w => contentIn (evalAll (R.setting src) w ((st.applyAll as).perform act))
         (((st.applyAll as).perform act).canon x) = some (.owned u)) fun v holds covers => by
         rcases ways v holds covers with named | number
-        · exact place_read prem.laws well ((given.edge edge1).runs_listed prem.accepts prem.reads prem.laws given.fn_)
+        · exact place_read_from prem.laws well ((given.edge edge1).runs_listed prem.accepts prem.reads prem.laws given.fn_)
             reading formed got fun v' is _ => by
               cases is
               exact named
-        · exact number_place_read prem.laws well reading formed got fun v' is _ => by
+        · exact number_place_read_from prem.laws well reading formed got fun v' is _ => by
             cases is
             exact number
     refine ⟨last, taken', fun w holds covers => stands_for typedAfter (content w holds) ?_⟩

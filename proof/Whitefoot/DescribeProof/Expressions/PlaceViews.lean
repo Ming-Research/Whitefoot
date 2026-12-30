@@ -82,27 +82,22 @@ theorem read_named (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
           (fresh_ne_entry fresh) ref q.path).spec⟩
   have next : (st.perform act).WellFormed = true :=
     wellFormed_iff.2 (perform_addsWF laws (wellFormed_iff.1 well) _ formed).2
-  obtain ⟨last, taken, named⟩ := place_read laws well runs (prior := fun u => u = v) reading formed got
+  obtain ⟨taken, named⟩ := place_read_from laws well runs (prior := fun u => u = v) reading formed got
     (fun u is_ _ => by
       subst is_
       exact ⟨names, reads⟩)
-  have whole := taken
-  cases taken with
-  | cons _ _ _ _ _ _ _ _ first rest =>
-    cases rest with
-    | nil =>
-      obtain ⟨batch, new, step⟩ := first v rfl covers
-      have out : FromAct st act a a (fun u => u = v) (v.supply batch) :=
-        ⟨v, batch, rfl, covers, new, step, fun _ _ => rfl, fun _ _ => rfl⟩
-      have content := named _ out
-      have covers' := readSpec_covers laws well next quiet.2 (by rw [content]; rfl) (coversUnder_supply batch new covers)
-      refine ⟨next, _, covers', content, fun x h holds => ?_⟩
-      obtain ⟨here, t, type, typed⟩ := holds
-      exact operand_held laws whole well (by simp [State.actsFormed, formed])
-        (fun b mem => by rw [List.mem_singleton.1 mem]; exact quiet.1) type
-        (fun u is_ _ => by
-          subst is_
-          exact ⟨here, typed⟩) _ out covers'
+  obtain ⟨batch, new, step⟩ := prepare_one taken v rfl covers
+  have out : FromAct st act a a (fun u => u = v) (v.supply batch) :=
+    ⟨v, batch, rfl, covers, new, step, fun _ _ => rfl, fun _ _ => rfl⟩
+  have content := named _ out
+  have covers' := readSpec_covers laws well next quiet.2 (by rw [content]; rfl) (coversUnder_supply batch new covers)
+  refine ⟨next, _, covers', content, fun x h holds => ?_⟩
+  obtain ⟨here, t, type, typed⟩ := holds
+  exact operand_held laws taken well (by simp [State.actsFormed, formed])
+    (fun b mem => by rw [List.mem_singleton.1 mem]; exact quiet.1) type
+    (fun u is_ _ => by
+      subst is_
+      exact ⟨here, typed⟩) _ out covers'
 
 /-- The judgments of a place below a root read there what the store has. -/
 theorem based_root (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true) (runs : RunsListed σ st)

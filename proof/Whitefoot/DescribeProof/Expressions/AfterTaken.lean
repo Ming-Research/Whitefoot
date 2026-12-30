@@ -250,11 +250,14 @@ theorem after_taken (laws : StateLaws σ) {names : List (String × String)} {act
     (placed_ : NamesPlaced names act st a prior) :
     ∀ w, out w → CoversUnder σ (st.applyAll acts) b w →
       ∃ v, prior v ∧ CoversUnder σ st a v ∧ AfterTaken act st (st.applyAll acts) a.store b.store v w := by
-  induction taken with
-  | nil st a out =>
+  induction acts generalizing st a prior with
+  | nil =>
+    cases taken
     exact fun w holds covers => ⟨w, holds, covers, ⟨wf, wf, (Quiet.refl _).adds, rfl, fun _ _ => rfl, fun _ _ => rfl, rfl, rfl⟩,
       .refl _, fun _ k _ at_ type => ⟨k, at_, type⟩, fun _ => .inl rfl⟩
-  | cons st one acts a a' a'' prior out here rest ih =>
+  | cons one acts ih =>
+    obtain ⟨a', mid, head, rest⟩ := taken_split [one] taken
+    change ActsTaken σ (st.perform one) acts a' b mid out at rest
     intro w holds covers
     simp only [State.actsFormed, Bool.and_eq_true] at formed
     obtain ⟨still, how⟩ := each one List.mem_cons_self
@@ -270,15 +273,15 @@ theorem after_taken (laws : StateLaws σ) {names : List (String × String)} {act
       fun pre post eq => own (one :: pre) post (by rw [eq]; rfl)
     have unplaced_ : ∀ r, placed one ≠ some r := fun r =>
       FormsProof.unplaced (rootless_one still) r one List.mem_cons_self
-    have placed' : NamesPlaced names act (st.perform one) a' (FromAct st one a a' prior) := by
+    have placed' : NamesPlaced names act (st.perform one) a' mid := by
       intro u from_ _ x r scope
-      obtain ⟨v, holds, before, _⟩ := fromAct_keeps from_
-      obtain ⟨_, _, step⟩ := here v holds before
+      obtain ⟨v, holds, before, _⟩ := fromAct_keeps (from_one head u from_)
+      obtain ⟨_, _, step⟩ := prepare_one head v holds before
       rw [(act_keeps step).2.2 r (unplaced_ r)]
       exact placed_ v holds before x r scope
-    obtain ⟨u, from_, covers', after⟩ := ih each' wf' formed.2 own' placed' w holds covers
-    obtain ⟨v, holds', before, inputs⟩ := fromAct_keeps from_
-    obtain ⟨batch, fresh, step⟩ := here v holds' before
+    obtain ⟨u, from_, covers', after⟩ := ih rest each' wf' formed.2 own' placed' w holds covers
+    obtain ⟨v, holds', before, inputs⟩ := fromAct_keeps (from_one head u from_)
+    obtain ⟨batch, fresh, step⟩ := prepare_one head v holds' before
     obtain ⟨_, took, place⟩ := act_keeps step
     have place_ : u.place = v.place := by
       rw [covers'.2.1, before.2.1]

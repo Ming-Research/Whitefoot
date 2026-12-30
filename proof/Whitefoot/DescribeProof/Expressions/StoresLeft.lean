@@ -297,12 +297,14 @@ theorem emptied_by_acts {names : List (String × String)} {act : ActId} {st : St
     (own : ∀ pre post, acts = pre ++ post → ∀ x r, List.lookup x names = some r → (st.applyAll pre).formal? r = none)
     (placed : NamesPlaced names act st a prior) (some_ : ∃ v, out v ∧ CoversUnder σ (st.applyAll acts) b v) :
     Emptied a.store b.store := by
-  induction taken with
-  | nil => exact .refl _
-  | cons st one acts a a' a'' prior out here rest ih =>
+  induction acts generalizing st a prior with
+  | nil => cases taken; exact .refl _
+  | cons one acts ih =>
+    obtain ⟨a', mid, head, rest⟩ := taken_split [one] taken
+    change ActsTaken σ (st.perform one) acts a' b mid out at rest
     obtain ⟨⟨w, from_, covered⟩, _⟩ := acts_back rest some_
-    obtain ⟨v, holds, covers, _⟩ := fromAct_keeps from_
-    obtain ⟨batch, fresh, step⟩ := here v holds covers
+    obtain ⟨v, holds, covers, _⟩ := fromAct_keeps (from_one head w from_)
+    obtain ⟨batch, fresh, step⟩ := prepare_one head v holds covers
     obtain ⟨still, how⟩ := each one List.mem_cons_self
     have places := (act_keeps step).2.2
     have first : Emptied a.store a'.store := by
@@ -329,10 +331,10 @@ theorem emptied_by_acts {names : List (String × String)} {act : ActId} {st : St
         have put : some (a.store.setRoot (Place.binding act root).root none) = some a'.store := put
         rw [← Option.some.inj put]
         exact .take _ _
-    refine first.trans (ih (fun x mem => each x (List.mem_cons_of_mem _ mem))
+    refine first.trans (ih rest (fun x mem => each x (List.mem_cons_of_mem _ mem))
       (fun pre post eq => own (one :: pre) post (by rw [eq]; rfl)) ?_ some_)
     intro w from_ _ x r scope
-    obtain ⟨v, holds, covers, _⟩ := fromAct_keeps from_
+    obtain ⟨v, holds, covers, _⟩ := fromAct_keeps (from_one head w from_)
     rw [places r (FormsProof.unplaced (rootless_one still) r one List.mem_cons_self)]
     exact placed v holds covers x r scope
 

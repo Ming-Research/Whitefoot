@@ -94,16 +94,24 @@ theorem _root_.Kernel.NumberFound.supply {st : State σ} {a : ArrivalAt σ} {v :
 
 /-- The read of a place that is the length of selected entries is taken, and names the
 number the store has in the map's table, which the version gives too. -/
-theorem number_place_read (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true)
+theorem number_place_read_from (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true)
     {a : ArrivalAt σ} {prior : SValuation → Prop} {q : PlaceAt} {name : String} {act : Act σ}
     (reading : q.reading name = some act) (formed : act.formedIn st = true) {p : Place} {u : Owned}
     (got : a.store.get? p = some (.owned u))
     (each : ∀ v, prior v → CoversUnder σ st a v → ∃ w : EntriesWord, w.place = p ∧ w.value = u ∧
       q.IsNumber st a v w ∧ ∀ ref, q.through = some ref → TargetKept σ st v ref ∧
         ∀ ty, (st.tyOf (st.canon ref)).bind σ.referent = some ty → σ.typed u ty = true) :
-    ∃ last, ActsTaken σ st [act] a a prior last ∧
-      ∀ w, last w → contentIn (evalAll σ w (st.perform act)) ((st.perform act).canon name) = some (.owned u) := by
-  refine act_named_plain (fun x => x = some (.owned u)) fun v holds covers batch fresh => ?_
+    ActsTaken σ st [act] a a prior (FromAct st act a a prior) ∧
+      ∀ w, FromAct st act a a prior w → contentIn (evalAll σ w (st.perform act)) ((st.perform act).canon name) = some (.owned u) := by
+  suffices all : ∀ v, prior v → CoversUnder σ st a v → ∀ batch : List (String × Option Held),
+      (∀ n ∈ st.nodes, batch.lookup n.name = none) → ActTaken σ st (v.supply batch) a a act ∧
+        contentIn (evalAll σ (v.supply batch) (st.perform act)) ((st.perform act).canon name) = some (.owned u) ∧
+        (st.perform act).isVal ((st.perform act).canon name) = true by
+    refine ⟨taken_one fun v holds covers => ⟨[], fun _ _ => rfl, (all v holds covers [] fun _ _ => rfl).1⟩, ?_⟩
+    rintro w ⟨v, batch, holds, covers, fresh, _, _, same⟩
+    obtain ⟨_, content, value⟩ := all v holds covers batch fresh
+    exact (same _ value).symm.trans content
+  intro v holds covers batch fresh
   obtain ⟨w, at_, value, ⟨root, empty, ref, through, t, ver, _, found⟩, there⟩ := each v holds covers
   simp only [PlaceAt.reading, root, through, empty, Option.map_some, Option.some.injEq] at reading
   subst reading
@@ -116,6 +124,17 @@ theorem number_place_read (laws : StateLaws σ) {st : State σ} (well : st.WellF
       rw [later.one] at one
       cases one
       exact found.one)) later.other later.number got fits
+
+theorem number_place_read (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true)
+    {a : ArrivalAt σ} {prior : SValuation → Prop} {q : PlaceAt} {name : String} {act : Act σ}
+    (reading : q.reading name = some act) (formed : act.formedIn st = true) {p : Place} {u : Owned}
+    (got : a.store.get? p = some (.owned u))
+    (each : ∀ v, prior v → CoversUnder σ st a v → ∃ w : EntriesWord, w.place = p ∧ w.value = u ∧
+      q.IsNumber st a v w ∧ ∀ ref, q.through = some ref → TargetKept σ st v ref ∧
+        ∀ ty, (st.tyOf (st.canon ref)).bind σ.referent = some ty → σ.typed u ty = true) :
+    ∃ last, ActsTaken σ st [act] a a prior last ∧
+      ∀ w, last w → contentIn (evalAll σ w (st.perform act)) ((st.perform act).canon name) = some (.owned u) :=
+  ⟨_, number_place_read_from laws well reading formed got each⟩
 
 /-- The one input of an act is of a name the state does not have. -/
 theorem own_fresh {st : State σ} {name : String} (new : st.fresh name = true) (h : Held) :
