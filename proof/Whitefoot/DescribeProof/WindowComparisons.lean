@@ -24,7 +24,7 @@ private theorem entry_encloses_window {x : String} {xs rest : List (StepR T)} {a
     (slot : a.isSlot = true) (stands : (⟨.refParam x, xs⟩ : RPlace T).Stands tc val st act (.one w))
     (cover : entryCovers tc pr x false ⟨.refParam x, xs ++ a :: rest⟩ e = true) :
     ∃ u, concretize tc val st act e.path.place = some u ∧
-      Encloses (some u) (Sel.one w).places (Sel.one w).base? := by
+      Joins.Encloses (some u) (Sel.one w).places (Sel.one w).base? := by
   simp only [entryCovers, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at cover
   obtain ⟨_, cut⟩ := rowPath_before_slot (p := ⟨.refParam x, xs⟩) (rest := rest) slot
     (ov_judge_same cover.2) cover.1.2
@@ -45,7 +45,7 @@ theorem windowSlotsNotGrounded {b : Body T} {x y : String} {xs ys rest : List (S
   obtain ⟨_, _, _, _, query, _⟩ := RowComparison.compared_places apart
   have sep : (Sel.one w).Apart (.one w) :=
     RowComparison.apart_under (RowComparison.query_apart query hu hv) hx hy
-  have miss := (ov_no_prefix_of_apart (sep.1 w (by simp [Sel.reach]) w (by simp [Sel.reach]))).1
+  have miss := (ov_no_prefix_of_apart (sep.1 w (by simp [Sel.reach]) w (by simp [Sel.reach]))).2
   rw [ov_covers_refl] at miss
   cases miss
 
