@@ -198,9 +198,12 @@ private def rangeResult (values : List Held) (claimed : Option (List Held) := no
   let read := fun (store : Store) (q : Place) => match store.get? q with
     | some (.owned (.int 8 false n)) => some n
     | _ => none
+  let dest := Place.binding ([], 0) (binderName "s" [3])
+  -- The parameter writes have finished, but the new binding is not filled yet.
+  guard (atEnd.store.get? dest).isNone
   return (targets.map Prod.fst == cells && hostWritesFit p.setting targets values,
     cells.map (read atEnd.store), cells.map (read call.moment.store),
-    read call.moment.store (.binding ([], 0) (binderName "s" [3])))
+    read call.moment.store dest))
 
 #eval StartedArguments.expect "a full range write" (rangeResult [byte 10, byte 11])
   (some (true, [some 10, some 11], [some 10, some 11], some 7))
