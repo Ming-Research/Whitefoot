@@ -468,9 +468,8 @@ theorem EntryWriteObserved.whole {σ : StateSetting} {sig : EntrySig σ} {a : Ar
     subst r
     change ∃ y ∈ observePath σ (fun n => eval (.name n)) [] [] t (ownedAt a.entry q) false,
       y.support = false ∧ ∃ p, physicalObservation (.ref q ks) y = some p ∧ p.covers q = true
-    rw [observePath]
-    refine ⟨_, List.mem_cons_self, rfl, q, ?_, ov_covers_refl q⟩
-    simp [physicalObservation]
+    cases el : σ.element t <;> cases data : ownedAt a.entry q <;>
+      simp [observePath, el, physicalObservation, ov_covers_refl]
   | range b es ks =>
     obtain ⟨i, get⟩ := List.mem_iff_getElem?.mp (show q ∈ es from target)
     cases el : σ.element t with
@@ -519,8 +518,7 @@ theorem EntryWriteObserved.compared {σ : StateSetting} {sig : EntrySig σ} {a :
   refine List.mem_flatten.mpr ⟨items, List.mem_append_left _ inside, ?_⟩
   rw [← Option.some.inj located]
   refine List.mem_filterMap.mpr ⟨y, observed, ?_⟩
-  have flag : d.writes.contains row = true := List.contains_iff_mem.mpr written
-  simp [physical, direct, flag]
+  simp [physical, direct, written]
 
 /-- A physical write from any declared region excludes both readonly
 roots, even when the static row stops above the selected place. -/
@@ -579,7 +577,7 @@ theorem entry_readonly_source [Code C P] {c : C} {prog : OwnProgram T} {b : Body
       rw [now]
       exact Machine.start_arg direct
     obtain ⟨r, target, eq⟩ := heldRowPlaces_target selected
-    exact absent r (congrArg Place.root eq) (EntryWriteObserved.whole formed meets declared place value whole target)
+    exact absent r (by rw [eq]; rfl) (EntryWriteObserved.whole formed meets declared place value whole target)
   · cases selected
 
 /-- The strict static conclusion for readers which also supply a writing
