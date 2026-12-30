@@ -1,3 +1,5 @@
+import Whitefoot.EntryHandleTypes
+import Whitefoot.OwnProofs.StackOrder
 import Whitefoot.OwnProofs.EntryAnchors
 import Fixtures.EntryArguments
 import Whitefoot.Equality
@@ -676,6 +678,100 @@ theorem one_walk {tc : TypeCells T} {a : StartObject} {objectTy : Nat → T} (h 
     ∀ (i : Nat) (x : StartObject), [a][i]? = some x → x.walk = releaseWalk tc (objectTy i)
   | 0, _, get => by cases get; exact h
   | _ + 1, _, get => by simp at get
+
+-- #2321's loan has no handle in the entry activation or in its selectors.
+private def lentFrozen : EntryStart :=
+  { args := passes "r" frozenValue
+    caller := [("keep", .handle ([], 0))]
+    objects := [{ object "u64" 1 (u 9) with kind := .frozen }] }
+
+private def loanBody : Body T := { params := [("r", "u64", .ref)], row := [rowReads "r"] }
+
+private theorem loanFormed : lentFrozen.Formed := formed_of_check (by decide +kernel)
+
+private def loanCode : Started Lowered := ⟨{ prog := [loanBody] }, lentFrozen, loanFormed⟩
+
+private def loanTypes : NodeMap Pt T := { startTypes with
+  caller := fun x => if x == "keep" then some "Shared" else none }
+
+private abbrev loanStore := (Machine.start loanCode : Machine Pt).store
+
+example : ∃ obj, (Machine.start loanCode : Machine Pt).obj? ([], 0) = some obj ∧ obj.kind = .frozen :=
+  StackOrder.frozen_at_start (c := loanCode) ⟨0, _, rfl, rfl, rfl⟩
+
+#guard !selectorRootsLive loanStore (.ref frozenValue)
+
+example : EntryAnchors.Supports loanBody lentFrozen loanStore "r" (.ref frozenValue) ∧
+    ∃ q k, EntryAnchors.ProtectedBy loanBody lentFrozen "r" loanStore q k frozenValue ∧
+      RowEdit.handleHead frozenCells loanStore (stackRootTy [loanBody] loanTypes [] loanStore) q =
+        some (k, "u64") ∧
+      EntriesTyped.SupportedPosition frozenCells loanStore (stackRootTy [loanBody] loanTypes [] loanStore)
+        "u64" (.one frozenValue) := by
+  obtain ⟨formed, kept, typed⟩ := checked_start (tc := frozenCells) (b := loanBody) (s := lentFrozen)
+    (callerTy := fun _ => "Shared") (objectTy := fun _ => "u64") (by decide +kernel) (one_walk rfl)
+  have roots : ∀ r h, lentFrozen.Holds r h → loanStore.root? r = some h :=
+    fun _ _ held => Machine.start_root?_of_holds (c := loanCode) held
+  have decl : ∀ x v, (x, v) ∈ lentFrozen.caller →
+      stackRootTy [loanBody] loanTypes [] loanStore (.binding ([], 0) x) = some "Shared" := by
+    intro x v mem
+    cases List.mem_singleton.mp mem
+    rfl
+  have par : ("r", "u64", BindMode.ref) ∈ loanBody.params := List.mem_cons_self
+  have arg : ("r", Held.ref frozenValue) ∈ lentFrozen.args := List.mem_cons_self
+  obtain ⟨q, k, source, live, head, replay⟩ := HandleOrigin.frozen_position
+    (z := .one frozenValue) (o := ([], 0)) formed typed kept roots decl par arg rfl rfl
+  exact ⟨EntryAnchors.supports kept roots par arg (by intro _ mem; cases mem),
+    q, k, ⟨rfl, source, live⟩, head, replay _ _ .refl head⟩
+
+private def keptTypes : Root → Option T :=
+  stackRootTy readsAfterRelease.prog { startTypes with caller := fun _ => some "Shared" }
+    [] (afterHandle keepsFrozen)
+
+/-- Removing the other handle leaves the very same typed source for the
+reference, even though it has no selector of its own. -/
+example : ∃ q k, EntryAnchors.ProtectedBy (bodyOf readsAfterRelease) keepsFrozen "r"
+    (afterHandle keepsFrozen) q k frozenValue ∧
+    RowEdit.handleHead frozenCells (afterHandle keepsFrozen) keptTypes q = some (k, "u64") ∧
+    EntriesTyped.SupportedPosition frozenCells (afterHandle keepsFrozen) keptTypes "u64"
+      (.one frozenValue) := by
+  let s : Store := { roots := keepsFrozen.roots }
+  obtain ⟨formed, kept, typed⟩ := checked_start (tc := frozenCells) (b := bodyOf readsAfterRelease)
+    (s := keepsFrozen) (callerTy := fun _ => "Shared") (objectTy := fun _ => "u64")
+    (by decide +kernel) (one_walk rfl)
+  have roots : ∀ r h, keepsFrozen.Holds r h → s.root? r = some h :=
+    fun _ _ held => Store.root?_of_mem formed.nodup_roots (EntryStart.mem_of_holds held)
+  obtain ⟨q, k, src, live, head, replay⟩ := HandleOrigin.frozen_position
+    (rt := keptTypes) (z := .one frozenValue) (o := ([], 0))
+    (h := .ref frozenValue) (x := "r") (t := "u64")
+    formed typed kept roots (fun _ _ _ => rfl) List.mem_cons_self List.mem_cons_self rfl rfl
+  have same : (afterHandle keepsFrozen).root? q.root = s.root? q.root := by
+    obtain ⟨x, v, mem, eq, _⟩ := src.caller
+    cases List.mem_singleton.mp mem
+    rw [eq]
+    rfl
+  have values : Anchors.ValuesKept s (afterHandle keepsFrozen) := .of_roots rfl
+  have current : RowEdit.handleHead frozenCells (afterHandle keepsFrozen) keptTypes q =
+      some (k, "u64") := (RowEdit.handleHead_root same rfl).trans head
+  exact ⟨q, k, ⟨rfl, src, live.moved values (RowOperands.get_congr same)⟩,
+    current, replay _ _ values current⟩
+
+private def rangeTypes : Root → Option T
+  | .binding _ _ => some "Shared"
+  | _ => none
+
+example : EntriesTyped.SupportedPosition rangeCells { roots := (frozenRange []).roots }
+    rangeTypes
+    "Range<u8>" (.elems frozenValue.run []) := by
+  let s : Store := { roots := (frozenRange []).roots }
+  obtain ⟨formed, kept, typed⟩ := checked_start (tc := rangeCells) (b := rangeBody) (s := frozenRange [])
+    (callerTy := fun _ => "Shared") (objectTy := fun _ => "Slots<u8>") (by decide +kernel) (one_walk rfl)
+  have roots : ∀ r h, (frozenRange []).Holds r h → s.root? r = some h :=
+    fun _ _ held => Store.root?_of_mem formed.nodup_roots (EntryStart.mem_of_holds held)
+  obtain ⟨_, _, _, _, head, replay⟩ := HandleOrigin.frozen_position
+    (rt := rangeTypes) (z := .elems frozenValue.run []) (o := ([], 0))
+    (h := .range frozenValue.run []) (x := "r") (t := "Range<u8>")
+    formed typed kept roots (fun _ _ _ => rfl) List.mem_cons_self List.mem_cons_self rfl rfl
+  exact replay _ _ .refl head
 
 theorem outer_startFormed : StartFormed cells (some (bodyOf readsLentState)) outer :=
   startFormed_of_check (callerTy := fun _ => "Shared<Outer>") (objectTy := fun _ => "Outer") (by decide +kernel)
