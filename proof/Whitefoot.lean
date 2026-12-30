@@ -3034,6 +3034,7 @@ import Whitefoot.ReadProgram.IndexNames
 import Whitefoot.ReadProgram.MemberCalls
 import Whitefoot.SafetyProof.MemberTable
 import Whitefoot.SafetyProof.MemberActions
+import Whitefoot.SafetyProof.MemberIntervals
 import Whitefoot.ReadProgram.Occurrences
 import Whitefoot.ReadProgram.Carries
 import Whitefoot.ReadProgram.ClauseAccess
