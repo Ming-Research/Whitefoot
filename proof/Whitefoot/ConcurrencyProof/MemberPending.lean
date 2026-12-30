@@ -261,7 +261,7 @@ theorem retainedLive {m n x : Machine P} {t : Strand P} {p : Place}
 
 section
 variable {C Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q} {den : Denotes Q}
-  {T : Place → Owned → Prop} {m n start : Machine P} {y : StrandId} {k : MemberKey} {st t : Strand P}
+  {T : CellDomain} {m n start : Machine P} {y : StrandId} {k : MemberKey} {st t : Strand P}
 
 /-- The objects a member's statement reaches live and count a handle in its
 run alone. -/
@@ -735,7 +735,7 @@ open PendingStep in
 /-- The step a member owes is defined and takes both executions to a next
 position, by the steps `MemberTakes` tells. -/
 theorem pendingTransfer {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
-    {den : Denotes Q} {T : Place → Owned → Prop} {m : Machine P} (facts : MemberFacts c env J V den T m)
+    {den : Denotes Q} {T : CellDomain} {m : Machine P} (facts : MemberFacts c env J V den T m)
     {y : StrandId} {k : MemberKey} {st : Strand P} (queued : st.pending ≠ []) {start n : Machine P}
     (taken : k.taken = true) (member : (y, k) ∈ m.members) (live : m.ended = none)
     (pos : MemberPosition c env m y k st start n) (active : st.completed = false)

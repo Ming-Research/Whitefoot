@@ -216,9 +216,11 @@ private def fromResult := program
    "  let g = tail^.len;"]
 
 /-- Keep the real formation and try it also with a parent read from a
-join. Both branches have the right type. When one has no known place,
-the other still gives a target matching the formation. -/
-private def parentChecks : Except String (List (Bool × Bool × Bool × Bool)) := do
+join, whose target carries the join's condition. A run of such a parent is
+taken through the parent's value (`.slice`) and not of its root. Both branches
+have the right type. When one has no known place, the other still gives a target
+matching the formation. -/
+private def parentChecks : Except String (List (Bool × Bool × Bool × Bool × Bool)) := do
   let r ← followRun DeclaredPlaces.params fromResult
   let edges ← r.edges
   return edges.flatMap fun e => (e.passed.zip e.acts).filterMap fun ((_, now, _, _), act) => do
@@ -227,14 +229,15 @@ private def parentChecks : Except String (List (Bool × Bool × Bool × Bool)) :
       let base := now.addNode "unknown" (.ver .base) ty
       let both := base.addNode "joined" (.ver (.joined "fork" [parent, other])) ty
       both.addNode "copy" (.val (.read "joined" [])) ty
-    let probe := Act.formRange (σ := tracedOf r.d) name len root path ty (.interval mode lo hi (some "copy")) term
+    let ofRoot := Act.formRange (σ := tracedOf r.d) name len root path ty (.interval mode lo hi (some "copy")) term
+    let probe := Act.slice (σ := tracedOf r.d) name len "copy" mode lo hi ty term
     let missing := joined "unknown"
-    return (act.formedIn now, probe.formedIn (joined parent),
+    return (act.formedIn now, probe.formedIn (joined parent), ofRoot.formedIn (joined parent),
       !(missing.targetsOf missing.nodes.length "copy").isEmpty && !missing.placesKnown "copy",
       probe.formedIn missing)
 
 #eval expectRun "a parent with a target on only one arm"
-  (· == [(true, true, true, false)]) parentChecks
+  (· == [(true, true, false, true, false)]) parentChecks
 
 private def temporaryExchange := program ""
     [threes, "  let a = 5_u64;", "  let p = &a;", "  swap(first: p, second: &v[1_u64..3_u64][1_u64]);", "  let e = p^;",
