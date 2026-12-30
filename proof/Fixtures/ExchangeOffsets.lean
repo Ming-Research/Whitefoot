@@ -1,0 +1,52 @@
+import Fixtures.CallPremises
+import Fixtures.FragmentRelations
+import Whitefoot.DescribeProof.Expressions.ExchangeOffsets
+
+/-!
+# A consumed index beside a selecting key set [REF-2, OP-11]
+
+This exercises the row model. OWN-16 excludes a move of a copy index
+from accepted source. A move of the set instead must stop at the use.
+-/
+
+namespace ExchangeOffsetCases
+
+open Kernel RelProbe StateProbe Kernel.DescribeProof
+
+private def src : Source := { aliases := [], fns := [] }
+private def names := [("i", "i"), ("keys", "keys")]
+private def keys := (Prelude.KeySet.mk 1 37 [[97]]).owned
+private def initial := (storeOf [("i", .owned (u 0)), ("keys", .owned keys)]).beginActivation act0
+private def entry := (pl "map").entry [97]
+private def run := Held.range (pl "map").keyedBase [entry] [pl "keys"]
+
+private def attempt (x : String) (k : Held → Row Unit) :=
+  execRow {} (withAtom Fixture.params src act0 names 5 (moveOf x) k) initial []
+
+private def element (h : Held) : Row Unit :=
+  afterElement Fixture.params src act0 names 1 run [] h fun q =>
+    if q.place == entry && q.keys == [pl "keys"] then .finish (.ret []) else .outside "wrong slot"
+
+private def endpoint (lower : Bool) (h : Held) : Row Unit :=
+  withRun none run (if lower then h else .owned (u 0)) (if lower then .owned (u 1) else h)
+    fun _ => .finish (.ret [])
+
+private def kept (k : Held → Row Unit) : Bool :=
+  match attempt "i" k with
+  | .ok s [.access a none] (.ret []) =>
+    a.kind == .consume && a.place == pl "i" && (s.get? (pl "i")).isNone &&
+      s.get? (pl "keys") == some (.owned keys) && selectorRootsLive s run && !run.endedBy (.consume a.place)
+  | _ => false
+
+private def stopped (k : Held → Row Unit) (reason : String) : Bool :=
+  match attempt "keys" k with
+  | .stuck why => why == reason
+  | _ => false
+
+#guard kept element && kept (endpoint true) && kept (endpoint false)
+#guard run.endedBy (.consume (pl "keys"))
+#guard stopped element "a subscript offset that is no u64"
+#guard stopped (endpoint true) "a run endpoint that is no u64"
+#guard stopped (endpoint false) "a run endpoint that is no u64"
+
+end ExchangeOffsetCases
