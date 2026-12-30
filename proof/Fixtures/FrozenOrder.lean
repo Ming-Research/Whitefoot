@@ -2,7 +2,7 @@ import Whitefoot.SafetyPremises.Common
 import Fixtures.FrozenBorrow
 import Fixtures.Examples
 import Whitefoot.Determinism
-import Whitefoot.ConcurrencyProof.BorrowCleanup
+import Whitefoot.ConcurrencyProof.BorrowMember
 import Whitefoot.SafetyProof.RowDeliveries
 import Whitefoot.OwnProofs.Overlap
 
@@ -431,3 +431,60 @@ theorem openHost {p : Place} {received : start.Formed}
   cases bad
 
 end Probe.OpenDelivery
+
+namespace RowPlaces.Frozen
+
+open Kernel Kernel.FrozenBorrow
+
+variable {C P Q : Type} [Code C P] {c : C} {env : Env}
+  {V : Views Q} {den : Denotes Q} {start m n : Machine P}
+  {z w y : StrandId} {k l : MemberKey} {st : Strand P} {b : MemberSite P}
+
+private theorem externalCaller (ne : z ≠ []) :
+    ¬ OwnRoot z (callerLink "k").place.root := by
+  intro own
+  change z.isPrefixOf [] = true at own
+  obtain ⟨tail, eq⟩ := List.isPrefixOf_iff_prefix.mp own
+  exact ne (List.append_eq_nil_iff.mp eq).1
+
+private theorem noCallerCover (ne : z ≠ [])
+    (empty : ((V k.origin k.site).member k.index).accesses = [])
+    {a : Access} (cov : AccessCovered V den m z k a)
+    (over : a.place.covers (callerLink "k").place = true) : False := by
+  have root := (ov_covers_iff.mp over).1
+  have ext : ¬ OwnRoot z a.place.root := by rw [← root]; exact externalCaller ne
+  have visible := (cov.resolve_left ext).2
+  have modifiable : a.place.root.immutableB = false := by rw [← root]; rfl
+  simp [modifiable, empty] at visible
+
+/-- One missing enclosing view suffices, even when all other layers
+are available. The immutable access is still covered. The holder is
+external and this comparison has no substituted caller bound. -/
+theorem missingLayer (site : b.Occurs c env m) (earlier : Reaches c env b.start start)
+    (left : b.Starts z k) (right : b.Starts w l) (different : k.index ≠ l.index)
+    (hz : (z, k) ∈ start.members) (hw : (w, l) ∈ start.members) (above : z <+: y)
+    (actual : (z, k) ∈ m.members)
+    (members : ∀ s key, (s, key) ∈ m.members → s ≠ [])
+    (empty : ((V k.origin k.site).member k.index).accesses = []) :
+    AccessCovered V den m z k value ∧
+    ¬ Order.Listed V den m y (callerLink "k").place ∧
+    ¬ Ordinary.HolderLayers c env V den (fun _ _ _ => False)
+      start m n y st (callerLink "k").place := by
+  have ne := members z k actual
+  refine ⟨.inr ⟨?_, ?_⟩, ?_, ?_⟩
+  · intro s key mem _ _
+    exact externalCaller (members s key mem)
+  · rw [if_pos (show value.place.root.immutableB = true from rfl)]
+    rfl
+  · intro listed
+    obtain ⟨_, cov, over⟩ := listed z k actual left.2.2.1 above
+    exact noCallerCover ne empty cov over
+  · intro layers
+    rcases layers.layer b z w k l site earlier left right different hz hw above with
+      ⟨_, over, _, cov, _⟩ | own | caller
+    · exact noCallerCover ne empty cov over
+    · exact externalCaller ne own
+    · obtain ⟨_, _, _, impossible, _⟩ := caller.boundary
+      exact impossible
+
+end RowPlaces.Frozen
