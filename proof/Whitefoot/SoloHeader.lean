@@ -259,3 +259,62 @@ theorem binding_source
       exact .inl ⟨r, .inl rfl, unchanged hit⟩
 
 end Kernel.RefFlow
+
+namespace Kernel.OffsetsSeen
+
+variable {c : Started SiteCode} {env : Env} {y : StrandId} {fn : String} {os : List SiteOffset}
+    {start last : Machine SourcePt} {initial final : Ledger} {seen : List (Option Nat)}
+    {r : String} {e : LastBound} {i z : Nat}
+
+private theorem reference_step {u v : Machine SourcePt} {l : Ledger}
+    (valid : Launch.Valid u) (step : stepBy c env.solo u y = some v)
+    (lookup : (l.step c.code.base.params c.code.base.source u (.strand y) v).refs (y, 0) r = some e) :
+    l.refs (y, 0) r = some e ∨
+    ∃ f w, rowFrame? u (.strand y) = some f ∧ f.act = (y, 0) ∧
+      flowOf c.code.base.params c.code.base.source f.point = some w ∧
+      w.binds (w.nodeAt f.point) u.store f (l.now w.reads f.act) r = e := by
+  unfold Ledger.step Ledger.stepIn at lookup
+  cases frame : rowFrame? u (.strand y) with
+  | none => rw [frame] at lookup; exact .inl lookup
+  | some f =>
+    have absent := not_reinstalled valid step frame
+    rw [frame] at lookup
+    cases flow : flowOf c.code.base.params c.code.base.source f.point with
+    | none =>
+      left
+      by_cases live : (y, 0) ∈ u.store.acts <;>
+        simp [Ledger.stepFrame, flow, live] at lookup <;> exact lookup
+    | some w =>
+      by_cases live : (y, 0) ∈ u.store.acts
+      · by_cases own : (y, 0) = f.act
+        · refine .inr ⟨f, w, frame, own.symm, flow, ?_⟩
+          simpa only [Ledger.stepFrame, flow, ite_eq_left live, ite_eq_left own, Option.some.injEq]
+            using lookup
+        · exact .inl (by simpa only [Ledger.stepFrame, flow, ite_eq_left live, ite_eq_right own]
+            using lookup)
+      · simp [Ledger.stepFrame, flow, live, absent] at lookup
+
+/-- Copying through another holder may change the name but cannot
+change the index of a retained number. Only a formation can add it. -/
+theorem reference_origin (path : OffsetsSeen c env y fn os start initial last seen final)
+    (valid : Launch.Valid start) (lookup : final.refs (y, 0) r = some e)
+    (value : e.values[i]?.join = some z) :
+    (∃ x old, initial.refs (y, 0) x = some old ∧ old.values[i]?.join = some z) ∨
+    ∃ u prior l, OffsetsSeen c env y fn os start initial u prior l ∧
+      ∃ f w x, rowFrame? u (.strand y) = some f ∧ f.act = (y, 0) ∧
+        flowOf c.code.base.params c.code.base.source f.point = some w ∧
+        w.EvaluatedOffset l f u.store x i z := by
+  induction path generalizing r e with
+  | start => exact .inl ⟨r, e, lookup, value⟩
+  | @step u v prior l cut step ih =>
+    rcases reference_step (cut.valid_at valid) step lookup with old | ⟨f, w, frame, own, flow, eq⟩
+    · exact ih old value
+    rw [← eq] at value
+    rcases w.binding_source value with ⟨x, _, old, found, hit⟩ | made
+    · rw [own] at found
+      exact ih found hit
+    · exact .inr ⟨u, prior, l, cut, f, w, r, frame, own, flow, made⟩
+
+#print axioms reference_origin
+
+end Kernel.OffsetsSeen
