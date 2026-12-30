@@ -196,10 +196,13 @@ theorem operation_list_slots (h : DescribePremises w permits src env start recei
     (shape : Code.rowAt (R.code src) g.point g.act =
       withExpr (R.params src) (R.source src) g.readAct scope fuel e fun value =>
         .write (listSlot f.readAct i) value (.finish (.goto { g.point with phase := afterListed xs.length i })))
-    (straight : strand.redirect = []) (sc : ScopePlain scope)
+    (sc : ScopePlain scope)
     {c : SymCall (R.setting src)}
     (live : d ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) fn) (source : d.src = g.point)
-    (listed : CallLanding.ListName (R.params src) (R.stateParams src) (R.source src) fn g.point xs i d c)
+    (edge : d ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn g.point)
+    (call : d.call = some c)
+    (original : ∃ x, xs[i]? = some x ∧
+      (declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name x).isSome = true)
     {a1 a2 : ArrivalAt (R.setting src)}
     (at_ : ArgumentsAt R src made earlier s g d.callPoint d.acts c.info (walkLeaves d c.after).2 initial inputs a1 args)
     {targs : List String} {own : List RowEvent} {r : Owned}
@@ -217,8 +220,9 @@ theorem operation_list_slots (h : DescribePremises w permits src env start recei
   have point : f.point = { g.point with phase := afterListed xs.length i } :=
     congrArg Frame.point (ListCalls.goto_arrival h free ex ready arrives row rfl).1
   obtain ⟨old, written⟩ := ListCalls.in_place_written h free ex ready arrives row rfl
-    here.fn_ read item shape straight called sc
-  refine delivered_list_slots (prior := prior) (a2 := a2) (b := b) h known row.own stage point live source
+    here.fn_ read item shape here.plain called sc
+  have listed := (CallLanding.stage_call_lands here.caller here.stands edge call stage original).2
+  refine delivered_list_slots (prior := prior) (a2 := a2) (b := b) (out := out) h known row.own stage point live source
     listed at_ typed here old (written.trans (congrArg some value.symm)) ?_ admitted
   rw [value]
   exact taken

@@ -139,6 +139,30 @@ def ListName (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : S
   ed ∈ liveEdges prm sp src f → ed.src = pt →
     (listedValues prm sp src f.name pt.pos (scopeAt f pt.pos) xs)[i]? = some c.info.result
 
+/-- Both a body call and an operation derive the name from the original
+item. The expression evaluated at this stage may use held operands. -/
+theorem stage_call_lands (caller : pt.caller = none) (stands : stmtAt f.body pt.pos = some t)
+    (edge : ed ∈ symEdgesOf prm sp src f pt) (called : ed.call = some c)
+    (stage : listStage? prm src f.name t.stmt pt.phase = some (xs, i, second))
+    (original : ∃ x, xs[i]? = some x ∧ (declaredCall? prm sp src f.name x).isSome = true) :
+    ListLanding f pt xs i ed c ∧ ListName prm sp src f pt xs i ed c := by
+  obtain ⟨e, dc, listed, decl, _⟩ := (symEdges_stage stands stage edge).2.1 c called
+  unfold symEdgesOf at edge
+  simp only [stands, stage] at edge
+  have land := list_edge_lands caller stands rfl listed decl edge called
+  refine ⟨land, fun live source => ?_⟩
+  obtain ⟨_, rfl, _⟩ := stage_facts stage
+  obtain ⟨x, there, declared⟩ := original
+  have phase := listed_phase live source stands stage listed there
+  have zipped : (t.stmt.kids.filter (·.prod == "expr")).zipIdx[i]? = some (x, i) := by
+    simp [List.getElem?_zipIdx, there]
+  rw [listedValues, List.getElem?_map, zipped, Option.map_some, land.result]
+  dsimp only
+  rw [phase, ite_eq_left declared]
+  change some ((toString pt.pos ++ "." ++ toString pt.phase ++ " ") ++ "result") =
+    some (toString pt.pos ++ "." ++ toString pt.phase ++ " result")
+  rw [String.append_assoc, show " " ++ "result" = " result" by decide]
+
 theorem stage_lands (found : src.fn? pt.fn = some f) (named : pt.fn = f.name) (caller : pt.caller = none)
     (stands : stmtAt f.body pt.pos = some t)
     (ran : execRow r (sourceRowOf prm src posInfo pt act) u [] = .ok v es (.call entry given dests resume))
@@ -166,20 +190,8 @@ theorem stage_lands (found : src.fn? pt.fn = some f) (named : pt.fn = f.name) (c
   refine ⟨?_, places, next, ?_⟩
   · rw [byDecl.callee, (names_declared names decl).2]
     exact entryAt
-  unfold symEdgesOf at edge
-  simp only [stands, stage] at edge
-  have land := list_edge_lands caller stands rfl listed decl edge called
-  refine ⟨land, fun live source => ?_⟩
+  apply stage_call_lands caller stands edge called stage
   obtain ⟨_, rfl, _⟩ := stage_facts stage
-  obtain ⟨x, there, declared⟩ := listed_declared listed enters decl
-  have phase := listed_phase live source stands stage listed there
-  have zipped : (t.stmt.kids.filter (·.prod == "expr")).zipIdx[i]? = some (x, i) := by
-    simp [List.getElem?_zipIdx, there]
-  rw [listedValues, List.getElem?_map, zipped, Option.map_some, land.result]
-  dsimp only
-  rw [phase, ite_eq_left declared]
-  change some ((toString pt.pos ++ "." ++ toString pt.phase ++ " ") ++ "result") =
-    some (toString pt.pos ++ "." ++ toString pt.phase ++ " result")
-  rw [String.append_assoc, show " " ++ "result" = " result" by decide]
+  exact listed_declared listed enters decl
 
 end Kernel.DescribeProof.CallLanding
