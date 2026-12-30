@@ -77,10 +77,10 @@ theorem second_test_receives {truth : Bool} {site : String} {k : Nat} {q : Arriv
     exact (h.validity _ _).1
   let es := mkEdge fn (opening g.point) [] k (testArm fn g.point.pos move.stmt k) first none []
   have finish := does_goOn_from (P := opening g.point) (stmt := move.stmt) (i := k) (k := k)
-    (taken := []) (established := []) (fn := fn)
+    (a := b) (st0 := S) (taken := []) (established := []) (fn := fn)
     (target := testEdge fn.body g.point.pos move.stmt (followingWith fn.body g.point.pos) k)
     (owns := []) (es := es) (Site := True) (r := strand.reach) (extra := []) (aside := [])
-    (Formed.own_stays here.stands _) quiet within_ (congrFun at_.place) along
+    (Formed.own_stays here.stands _) quiet within_ (congrFun (show b.place = _ from at_.place)) along
     (fun _ h => nomatch h) (fun _ h => nomatch h) (RowLeaves.same valid [])
     (fun d member => by simp only [List.append_nil, List.map_nil] at member; exact member)
   refine finish.1 _ _ _ ?_
@@ -88,5 +88,111 @@ theorem second_test_receives {truth : Bool} {site : String} {k : Nat} {q : Arriv
     a.store own = .ok store events ctl
   rw [target, saved, records, control]
   rfl
+
+/-- Select the local edge by the condition, then use its lifted call
+and the original machine jump to follow the rest of the execution. -/
+theorem second_test_returns {cond : Tree} {dc : DeclaredCall (R.setting src)}
+    {targs : List String} {u : Store} {own : List RowEvent} {r : Owned}
+    (h : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (reads : ReadsThere R src m prior)
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    (row : CallRow R src prior s f.readAct made earlier g strand store events ctl)
+    (here : Here R src made earlier s g strand fn s0 initial inputs)
+    (kept : OthersKeep R src env made earlier) (writes : WritesTake R src env start made earlier)
+    (ordinary : ∀ q, ctl = .goto q → q.caller = none)
+    (phase : g.point.phase = afterPartMove)
+    (listed : listStage? (R.params src) (R.source src) g.point.fn s0.stmt g.point.phase = none)
+    (moved : partMove? (scopeAt fn g.point.pos) s0.stmt = some move)
+    (form : (move.stmt.prod = "if_stmt" ∨ move.stmt.prod = "value_if") ∨
+      formOf move.stmt = none ∧ ∃ v, valueForm? move.stmt = some v ∧ v.prod = "value_if")
+    (passed : propagated? move.stmt = none) (item : (rowExprs move.stmt).head? = some cond)
+    (expr : ((valueForm? move.stmt).getD move.stmt).kids.find? (·.prod == "expr") = some cond)
+    (decl : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name cond = some dc)
+    (inside : dc.endsRow = false)
+    (type : dc.decl.resultTy = (R.setting src).truth)
+    (quiet : ∀ k, leavingRootsBy posInfo fn g.point.pos 0 g.point.pos (leavePhase k) [] = [])
+    (op : CalledInPlace R src made s g dc.callee targs u own r)
+    (spent : SecondSpent made s g move own) :
+    OperationReturns R src m prior s f made earlier g store events ctl := by
+  obtain ⟨pi, rd, fuel, opened, statement, scope, read⟩ :=
+    open_second_read (sp := R.stateParams src) here.caller here.fn_ here.stands phase listed moved
+  have facts : move.stmt.prod ≠ "return_stmt" ∧ testKind? move.stmt = some "if_stmt" := by
+    rcases form with (is | is) | ⟨_, v, value, is⟩
+    · simp [testKind?, valueForm?, is]
+    · simp [testKind?, valueForm?, is]
+    · exact ⟨by simp [(RootTypes.value_right value).1], by simp [testKind?, value, is]⟩
+  have shape : Code.rowAt (R.code src) g.point g.act =
+      withExpr (R.params src) (R.source src) g.readAct (move.names g.point.pos ++ scopeAt fn g.point.pos)
+        fuel cond (branchRow g.point (testArm fn g.point.pos move.stmt 0) (testArm fn g.point.pos move.stmt 1)) := by
+    have sourceRow := (here.row row.row ordinary).resolve_right (by simp [phase, afterPartMove])
+    have path := decl
+    rw [← here.named] at path
+    obtain ⟨call, object, library⟩ := operation_path path inside
+    rw [sourceRow, opened.row, here.own]
+    rcases form with direct | ⟨bound, v, value, test⟩
+    · have none_ : valueForm? move.stmt = none := by rcases direct with is | is <;> simp [valueForm?, is]
+      simp only [none_, Option.getD_none] at expr
+      rcases direct with is | is <;>
+        simp only [stmtRow, opening, Formed.early0, statement, is, expr, call, object, library, opened.next, scope,
+          opened.fuels, BEq.rfl, Nat.reduceBEq, Bool.false_eq_true, List.append_nil, ↓reduceIte] <;> rfl
+    · have is := (RootTypes.value_right value).1
+      simp only [value, Option.getD_some] at expr
+      simp only [stmtRow, opening, Formed.early0, statement, is, bound, value, test, expr, call, object, library,
+        opened.next, scope, opened.fuels, BEq.rfl, Nat.reduceBEq, Bool.false_eq_true, List.append_nil, ↓reduceIte] <;> rfl
+  obtain ⟨truth, q, target, control, selected⟩ := test_walk row here.fn_ read item shape
+  have recorded := (selected _ _ _ _ _ op).2.1
+  rw [recorded] at spent
+  have nonempty := opened.some_ (here.listed h.accepts h.reads).1
+  rw [statement] at nonempty
+  obtain ⟨acts, info, ty, edges⟩ := test_edges (name := g.point.fn) (pos := g.point.pos)
+    (caller := g.point.caller) facts.2 expr decl inside nonempty
+  conv at edges => lhs; rw [← statement]
+  have lifted := opened.edges _ edges (by
+    intro d member
+    rcases List.mem_append.1 member with mem | mem <;>
+      obtain ⟨⟨⟨pos, ph⟩, pass⟩, _, eq⟩ := List.mem_map.mp mem <;> rw [← eq])
+  suffices take : ∀ (k : Nat) (site : String), testArm fn g.point.pos move.stmt k = some q →
+      let c : SymCall (R.setting src) := { info, after := [.branch info.result truth site], applies := dc.applies }
+      (∀ d ∈ mkEdge fn (opening g.point) [] k (testArm fn g.point.pos move.stmt k) acts (some c) [],
+        leaving g.point (move.held.map fun z => binderName z.1 g.point.pos) d ∈
+          symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn g.point) →
+      OperationReturns R src m prior s f made earlier g store events ctl by
+    cases truth
+    · refine take 1 s!"{g.point.pos}.0 {"false"}" target ?_
+      intro d mem
+      rw [lifted]
+      exact List.mem_map.2 ⟨d, List.mem_append_right _ mem, rfl⟩
+    · refine take 0 s!"{g.point.pos}.0 {"true"}" target ?_
+      intro d mem
+      rw [lifted]
+      exact List.mem_map.2 ⟨d, List.mem_append_left _ mem, rfl⟩
+  intro k site chosen c member
+  obtain ⟨d, mem, dst, call, exit⟩ := test_edge (fn := fn) (pt := opening g.point) (k := k)
+    (stmt := move.stmt) (target := testEdge fn.body g.point.pos move.stmt (followingWith fn.body g.point.pos) k)
+    (acts := acts) (c := c) (Formed.own_stays here.stands _) (quiet k) chosen
+  let edge := leaving g.point (move.held.map fun z => binderName z.1 g.point.pos) d
+  have dest : edge.dst = d.dst := by simp only [edge, leaving, call]
+  have landed : TakeLanded fn g.point edge := by
+    rw [TakeLanded, dest, dst]
+    refine ⟨rfl, rfl, ?_⟩
+    rcases target_lands (pt := opening g.point) here.stands rfl (established := []) (s := move.stmt)
+      (k := k) (a := q) chosen with came | ⟨pos, _, ph⟩
+    · exact .inl came
+    · exact .inr (.inl ⟨pos, ph⟩)
+  have empty := taking_slots h.contexts.names.source h.reads here.mem here.fn_ here.stands
+    (by rw [← Formed.partMove_prod moved]; exact facts.1) (by rw [RootTypes.rowStmt_some moved]; exact passed)
+    landed f.act
+  obtain ⟨actual, called⟩ : ∃ actual, edge.call = some actual := by simp [edge, leaving, call]
+  have noExit : edge.exit = none := by simp only [edge, leaving, call, exit]
+  have next : FollowsAt edge.dst ctl := .inl (by rw [dest, dst]; exact control)
+  refine following_arrival h covered formed free known parts so reads ready arrives row here (member d mem)
+    called noExit landed.2.1 (by simp [phase, afterPartMove]) empty next ?_
+  intro live domain a args at_ current slots
+  exact second_test_receives (c := c) (site := site) (truth := truth) rfl (ty.trans type) chosen control
+    (quiet k) selected spent h free known so.execution ready arrives row current kept writes mem rfl live called at_ slots
 
 end Kernel.DescribeProof.InPlaceCalls
