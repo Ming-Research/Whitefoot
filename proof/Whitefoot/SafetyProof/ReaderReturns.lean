@@ -55,6 +55,9 @@ structure Deliveries (R : Reader) (src : SourceProgram) (env : Env) (start : Ent
       ∃ q before info after,
         SymCode.into (R.symbolic src) q = .continuation (SPt.of g.point) before info after ∧
         ∀ st inputs a1 args, ArgumentsAt R src made earlier s g q before info after st inputs a1 args →
+          VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of g.point)
+            (R.reading src made earlier s g) inputs →
+          R.SlotsHold src g (R.reading src made earlier s g) inputs →
           ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events
             (.call calleePt passed dests next) a1 args →
           (R.symbolic src).opens (PointReading.statement g.point) = [] →
@@ -103,13 +106,13 @@ theorem resume (land : LandsOn w permits src env start received ms ss n)
       g strand store events calleePt passed dests next row passes fn t base vals here
       (windows s _ made earlier g strand store events calleePt passed dests next row)
     refine ⟨q, before, info, after, into, ?_⟩
-    intro st inputs a1 args at_ argued a2 params result atEnd h rs kept
+    intro st inputs a1 args at_ follow slots argued a2 params result atEnd h rs kept
     have closed := ((calls made earlier row.before).calls (so.before _ row.before) s g strand row.ready
       row.running q before info after st inputs into at_.state at_.walked store events _ row.row rfl).1
     have post := callee.body s f ready arrives made earlier g strand store events calleePt passed dests next row
       q before info after st inputs a1 args at_ argued a2 params result atEnd h rs kept
-    exact finish st inputs a1 args at_ argued closed a2 params result atEnd h rs kept post
-      (return_arguments reads row at_ (fun _ => argued) kept.toStoreKept post)
+    exact finish st inputs a1 args at_ follow slots argued closed a2 params result atEnd h rs kept post
+      (return_arguments reads row at_ (fun _ => argued) kept.toStoreKept post).2.2
   · intro s f ready arrives made earlier g strand store events dest next row passes
     obtain ⟨fn, t, base, vals, here⟩ := hereAtCall land covered so row
     obtain ⟨closed, q, before, info, after, st, inputs, a1, args, at_, a2, params, result, atEnd,
@@ -119,7 +122,7 @@ theorem resume (land : LandsOn w permits src env start received ms ss n)
       q before info after st inputs a1 args at_ a2 params result atEnd child under u ys h rs kept
     exact ⟨closed, q, before, info, after, st, inputs, a1, args, at_, a2, params, result, atEnd,
       child, under, u, ys, h, rs, kept, finish post
-        (return_arguments reads row at_ (fun ne => (ne dest next rfl).elim) kept.toStoreKept post)⟩
+        (return_arguments reads row at_ (fun ne => (ne dest next rfl).elim) kept.toStoreKept post).2.2⟩
 
 #print axioms hereAtCall
 #print axioms resume

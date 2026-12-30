@@ -353,14 +353,15 @@ theorem leads_cases {tags : Path → Option Nat} (h : TypeLeads σ tags ty q ty'
   | nil => exact .inl ⟨rfl, rfl⟩
   | cons t r mid _ step rest => exact .inr ⟨t, r, mid, rfl, step, rest⟩
 
-/-- A step of a type with no field and no payload field is a slot's. -/
-theorem step_slot {tag : Option Nat} (noField : ∀ f, σ.field ty f = none)
+/-- Without fields, payload fields or map entries, a type step selects a slot. -/
+theorem step_slot {tag : Option Nat} (noEntry : σ.entry ty = none) (noField : ∀ f, σ.field ty f = none)
     (noPayload : ∀ vn f, σ.payloadField ty vn f = none) (h : TypeStep σ tag ty q ty') :
     ∃ k, σ.element ty = some ty' ∧ q = σ.toRelSetting.slotPath ty k := by
   cases h with
   | field f i _ h => rw [noField] at h; cases h
   | payload vn f _ i _ _ h => rw [noPayload] at h; cases h
   | slot k _ h => exact ⟨k, h, rfl⟩
+  | entry _ _ h => rw [noEntry] at h; cases h
 
 end Walks
 
@@ -428,7 +429,7 @@ theorem leads_plain {tags : Path → Option Nat} {ty ty' : MT} {q : Path} (no : 
     (h : TypeLeads secondCaseStateSetting tags ty q ty') : q = [] ∧ ty' = ty := by
   rcases leads_cases h with plain | ⟨_, _, _, _, step, _⟩
   · exact plain
-  · obtain ⟨_, he, _⟩ := step_slot (σ := secondCaseStateSetting) (fun _ => rfl) (fun _ _ => rfl) step
+  · obtain ⟨_, he, _⟩ := step_slot (σ := secondCaseStateSetting) rfl (fun _ => rfl) (fun _ _ => rfl) step
     cases no.symm.trans he
 
 theorem part_replaced (w w' w'' : Owned) (ty ty' : MT) (q : Path) (typed : secondCaseTyped w ty = true)
@@ -437,7 +438,7 @@ theorem part_replaced (w w' w'' : Owned) (ty ty' : MT) (q : Path) (typed : secon
     (h : w.setAt q (some w') = some w'') : secondCaseTyped w'' ty = true := by
   rcases leads_cases leads with ⟨rfl, _⟩ | ⟨t, r, mid, rfl, step, rest⟩
   · cases w <;> simp [Owned.setAt] at h
-  · obtain ⟨k, he, rfl⟩ := step_slot (σ := secondCaseStateSetting) (fun _ => rfl) (fun _ _ => rfl) step
+  · obtain ⟨k, he, rfl⟩ := step_slot (σ := secondCaseStateSetting) rfl (fun _ => rfl) (fun _ _ => rfl) step
     obtain ⟨e, ps, rfl, no, ha, rfl, elems⟩ := typed_array typed he
     rw [slotPath_array no] at held h
     obtain ⟨c, hc⟩ : ∃ c, (Owned.arrayParts ps.length ps).at? [Layout.slots, k] = some c := by
@@ -894,7 +895,9 @@ theorem count_words : CountWords secondCaseStateSetting where
     split <;> rfl
   slotted ty w z k slot := by
     obtain ⟨n, len, _⟩ := slot_spec slot
-    rw [element_eq ty]
+    change (match runOf? ty with
+      | some e => some (MT.owned e)
+      | none => (arrayOf? ty).map fun (e, _) => MT.owned e).isSome = true
     unfold lengthOf? at len
     cases run : runOf? ty with
     | some => rfl
@@ -997,6 +1000,7 @@ theorem laws : StateLaws secondCaseStateSetting where
   part_present := part_present
   part_inside := part_inside
   slots_typed := slots_typed
+  entries_typed := fun _ _ _ _ _ _ h => nomatch h
   slot_inside := slot_inside
   run_slots := fun _ _ h => nomatch h
   slots_aligned := fun ty a b i z p q _ _ _ hp hq => slots_aligned ty a b i z p q hp hq

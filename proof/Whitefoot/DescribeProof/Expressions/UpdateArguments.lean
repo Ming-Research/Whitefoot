@@ -68,7 +68,7 @@ theorem update_read (h : updateActs rd fuel dc param place nm result site ver = 
     refine ⟨as, q, _, hp, ?_, called⟩
     simp only [PlaceAt.reading, root, through, Option.map_some]
 
-private theorem old_atom {p : Tree} (is : p.prod = "place") (none_ : rd.measure p = none)
+theorem old_atom {p : Tree} (is : p.prod = "place") (none_ : rd.measure p = none)
     {old : String} {as : List (Act σ)} {q : PlaceAt} {take : Act σ}
     (placed : placeActs rd old fuel p = some (as, q)) (read : q.reading old = some take) :
     atomActs rd old (fuel + 1) (.node "atom" [p]) = some (as ++ [take], old) := by
