@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Returns.Contribution
 import Whitefoot.DescribeProof.HeldReferences.Proved
 import Whitefoot.DescribeProof.HeldReferences.WritePaths
 
@@ -192,6 +193,7 @@ theorem edge_write_paths (covered : StepStaysCovered) (formed : AcceptedCodeForm
     (ways : EveryDescribed KeepsWays) (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
+    (ready : Ready m s f)
     (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src)
     (edge : OnEdge R src m prior s f [.through ref path what ver] S a held)
     (given : held v) (cover : CoversUnder (R.setting src) S a v)
@@ -204,8 +206,8 @@ theorem edge_write_paths (covered : StepStaysCovered) (formed : AcceptedCodeForm
     ReferentThere (R.setting src) a.store ty g ∧
     (S.holdersOf ref ≠ [] → ProjectedPaths S v a t g ty) ∧
     ((∀ d, S.formal? t.root = some d → ¬ EmptyCapture a d →
-        (d.writes ≠ [] ∧ formalValid S a t.root = true ∧ S.passedKept t.root = true) ∨ WholeCopy S a d t g ty ∨
-        (d.writes ≠ [] ∧ CaptureHolder S v a d)) →
+        (formalValid S a t.root = true ∧ S.passedKept t.root = true) ∨ WholeCopy S a d t g ty ∨
+        CaptureHolder S v a d) →
       (∀ x ∈ g.typedPlaces ty, ∃ u ∈ rootPlaces S a t.root,
         LedFrom (R.setting src) a.store u.1 u.2 x.1 x.2) ∧
       ∀ d c base, S.formal? t.root = some d → a.capture d = some c →
@@ -227,8 +229,12 @@ theorem edge_write_paths (covered : StepStaysCovered) (formed : AcceptedCodeForm
   intro casesAt
   apply paths_from_target h.laws entry cover al was target spots ordinary write.1.2
   intro d formal nonempty
-  rcases casesAt d formal nonempty with retained | whole | ⟨writes, holder⟩
-  · exact .inl retained
+  obtain ⟨_, _, _, _, _, hr, _, ht, _⟩ := targetAt_open target ordinary
+  obtain ⟨_, _, _, _, _, _, _, node⟩ :=
+    OwnWriteApart.nodeRow_of (h.runsAt free (newest_reached so.execution)) (h.rowsApart free so.inOrder) ready
+  have writes := Returns.edge_authority_at h node edge one formal (StateProof.mem_of_lookup _ hr) ht
+  rcases casesAt d formal nonempty with retained | whole | holder
+  · exact .inl ⟨writes, retained⟩
   · exact .inr (.inl ⟨whole, there⟩)
   · exact .inr (.inr ⟨writes, holder⟩)
 

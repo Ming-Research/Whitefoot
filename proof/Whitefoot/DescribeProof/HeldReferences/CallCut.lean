@@ -185,6 +185,7 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
     (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
+    (ready : Ready m s f)
     (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src)
     {q : SPt} {pre post : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     {S : State (R.setting src)} {a : ArrivalAt (R.setting src)} {inputs args : SValuation → Prop}
@@ -201,9 +202,9 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
     let T := S.applyAll pre
     HasEntry T ∧ TypedAt T v a ∧ t.entriesLength = false ∧ ProjectedPaths T v a t g ty ∧
       ((∀ d, T.formal? t.root = some d → ¬ EmptyCapture a d →
-        (d.writes ≠ [] ∧ formalValid T a t.root = true ∧ T.passedKept t.root = true) ∨
+        (formalValid T a t.root = true ∧ T.passedKept t.root = true) ∨
         WholeCopy T a d t g ty ∨
-        (d.writes ≠ [] ∧ CaptureHolder T v a d)) →
+        CaptureHolder T v a d) →
       (∀ x ∈ g.typedPlaces ty, ∃ u ∈ rootPlaces T a t.root,
         LedFrom (R.setting src) a.store u.1 u.2 x.1 x.2) ∧
       ∀ d c base, T.formal? t.root = some d → a.capture d = some c →
@@ -230,7 +231,11 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
   have canon := canon_of_has entry.1 (has_of_tyOf type)
   obtain ⟨tg, only, settled⟩ := tracked_name canon tracked content type refers known
   obtain rfl := (List.cons.inj (only.symm.trans one)).1
-  have ordinary := call_target_ordinary called mem passed canon one
+  obtain ⟨ordinary, row, actual⟩ := call_target_row called mem passed canon one
+  have canonical : ((S.applyAll pre).targetsOf (S.applyAll pre).nodes.length ((S.applyAll pre).canon ref)).filter
+      (RefTarget.selected v (evalAll (R.setting src) v (S.applyAll pre))) = [t] := by
+    rw [targetsOf_canon _ canon]
+    exact one
   have names := (here v given cover).2 trivial
   have was := names.1
   have rooted := StateProof.CallWrites.call_rooted called
@@ -243,8 +248,12 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
     · exact .inl (reached_mem place)
     · exact .inr ⟨word, settled.word x hx word⟩
   · intro d formal nonempty
-    rcases casesAt d formal nonempty with retained | whole | ⟨writes, holder⟩
-    · exact .inl retained
+    obtain ⟨_, _, _, _, _, hr, _, ht, _⟩ := targetAt_open settled.at_ ordinary
+    obtain ⟨_, _, _, _, _, _, _, node⟩ :=
+      OwnWriteApart.nodeRow_of (h.runsAt free (newest_reached so.execution)) (h.rowsApart free so.inOrder) ready
+    have writes := Returns.call_authority_at h node at_ actual canonical formal (mem_of_lookup _ hr) ht
+    rcases casesAt d formal nonempty with retained | whole | holder
+    · exact .inl ⟨writes, retained⟩
     · have typedName : TypedName (S.applyAll pre) v a.store ((S.applyAll pre).canon ref) := by
         have source := live_argument_source (WaysKept.call_operands h.reads at_.into) ok live given content
         rcases source with ⟨valid, held⟩ | new | ⟨before, act, since, eq, gives, old, fresh, operands, spare⟩
