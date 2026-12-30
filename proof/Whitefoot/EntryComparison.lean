@@ -19,7 +19,7 @@ private theorem ordered_pair {a b : ComparedPart} (ne : a.argument ≠ b.argumen
     · exact ih tail ma mb
 
 variable {σ : StateSetting} {sig : EntrySig σ} {arrival : ArrivalAt σ}
-  {parts : List ComparedPart} {a b : ComparedPart} {w p : Place}
+  {parts : List ComparedPart} {a b : ComparedPart} {w : Place}
 
 /-- For different formals the physical comparison gives full separation
 for ordinary observations. A prefix-only observation protects its own
@@ -41,8 +41,9 @@ theorem compared_places (meets : EntryMeets σ sig arrival)
     · simpa [ComparedPart.compatible, write, full, ad, bd, Ne.symm ne, h,
         Place.overlaps, Bool.or_comm] using ba
   refine ⟨?_, fun h _ cp => ov_apart_of_covers (ordinary h) cw cp⟩
-  by_contra hit
-  have cover := ov_covers_trans cw (Bool.eq_true_of_not_eq_false hit)
+  apply Bool.eq_false_iff.mpr
+  intro hit
+  have cover := ov_covers_trans cw hit
   cases h : b.support with
   | false =>
     have miss := ordinary h
