@@ -48,9 +48,16 @@ theorem noEdit (w : Option Held) :
   cases impossible
 
 theorem directMark :
-    CellDelivery.Exact target [record] ∧ (after 7).get? target = some (value 7) :=
+    CellDelivery.FinalWrite target [record] ∧ (after 7).get? target = some (value 7) :=
   CellDelivery.mark (r := {}) (p := target) (s := initial) (finish := Control.goto (0 : Nat))
     (ctl := .goto 0) (v := .int 64 false 7) rfl rfl
+
+theorem twoWrites : ¬ CellDelivery.FinalWrite target [record, record] := by
+  intro one
+  have wrong := one.installed firstEdit
+  change some (value 1) = some (value 2) at wrong
+  have different : some (value 1) ≠ some (value 2) := by decide
+  exact different wrong
 
 def child : Access := { access with place := ⟨target.root, [0]⟩ }
 def takeOld : Access := { access with kind := .consume }

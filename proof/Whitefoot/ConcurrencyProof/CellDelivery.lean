@@ -1,4 +1,5 @@
 import Whitefoot.ConcurrencyProof.PartRows
+import Whitefoot.ConcurrencyProof.CellWriteValues
 import Whitefoot.ConcurrencyProof.MemberAccumulates
 import Whitefoot.ConcurrencyProof.CellLaws
 
@@ -113,31 +114,78 @@ def Exact (q : Place) (events : List RowEvent) : Prop :=
   ∀ a ∈ RowEvent.accesses events, a.writes = true → a.place.overlaps q = true →
     a.place = q ∧ a.kind ≠ .consume
 
+/-- A last write with no earlier write touching the same target. -/
+def FinalWrite (q : Place) (es : List RowEvent) : Prop :=
+  ∃ prior, es = prior ++ [accessAt .write q] ∧
+    ∀ a ∈ RowEvent.accesses prior, a.writes = true → a.place.overlaps q = false
+
+theorem FinalWrite.exact (one : FinalWrite q es) : Exact q es := by
+  obtain ⟨prior, rfl, quiet⟩ := one
+  intro a mem write hit
+  rw [RowEvent.accesses_append] at mem
+  rcases List.mem_append.mp mem with earlier | last
+  · cases (quiet a earlier write).symm.trans hit
+  · change a ∈ [({ kind := .write, place := q } : Access)] at last
+    cases List.mem_singleton.mp last
+    exact ⟨rfl, by intro h; cases h⟩
+
+/-- Only after excluding earlier edits may the delivered value be used
+as the value of every put at this position. -/
+theorem FinalWrite.installed {row : Row P} {i : Nat} {w : Option Held}
+    (one : FinalWrite q es) (edit : CellWriteValues.At r row s t es ctl i q w) :
+    w = t.get? q := by
+  obtain ⟨prior, log, quiet⟩ := one
+  have bound : prior.length ≤ i := by
+    apply Nat.le_of_not_gt
+    intro early
+    obtain ⟨a, h, event, place, write, _⟩ := edit.record
+    rw [log, List.getElem?_append_left early] at event
+    have mem : a ∈ RowEvent.accesses prior :=
+      List.mem_filterMap.mpr ⟨_, List.mem_of_getElem? event, rfl⟩
+    have off := quiet a mem write
+    rw [place, Place.overlaps, ov_covers_refl] at off
+    cases off
+  obtain ⟨_, _, before, _, added, next, _, _, index, step, rest, _, _, put, _, _⟩ := edit
+  obtain ⟨more, eq, run⟩ := execRow_after next rest
+  obtain ⟨_, tail, first⟩ := step.starts
+  have size := congrArg List.length (log.symm.trans eq)
+  simp only [first, List.length_append, List.length_cons, List.length_nil] at size
+  have empty : more = [] := List.length_eq_zero_iff.mp (by omega)
+  subst more
+  have same := row_preserves (p := q) (run []) (by simp [RowEvent.accesses])
+  exact (StateProof.get?_put_self put).symm.trans (same.1.2 _ (ov_covers_refl _))
+
+theorem FinalWrite.typedEdits {row : Row P} (one : FinalWrite q es)
+    (run : execRow r row s [] = .ok t es ctl)
+    (got : t.get? q = some (.owned v)) (typed : T v) (trace : List Event)
+    (embed : ∀ i a h, es[i]? = some (.access a h) → ∃ e ∈ trace, e.kind = .access a) :
+    FrameStep.Edits (fun p w => FrameStep.WrittenAt trace p w ∧
+      (p = q → ∃ u, w = some (.owned u) ∧ T u)) q.root s t :=
+  CellWriteValues.typedEdits run q T trace embed fun _ _ edit =>
+    ⟨v, (one.installed edit).trans got, typed⟩
+
 theorem mark (hit : p.redirectBy r.redirect = q)
     (run : execRow r (.write p (.owned v) (.finish finish)) s [] = .ok t es ctl) :
-    Exact q es ∧ t.get? q = some (.owned v) := by
+    FinalWrite q es ∧ t.get? q = some (.owned v) := by
   obtain ⟨_, write, log⟩ := put run
   subst q
-  refine ⟨?_, StateProof.get?_put_self write⟩
-  rw [log]
-  intro a mem _ _
-  cases List.mem_singleton.mp (show a ∈ [({ kind := .write, place := p.redirectBy r.redirect } : Access)] from mem)
-  exact ⟨rfl, by intro h; cases h⟩
+  exact ⟨⟨[], log, by simp [RowEvent.accesses]⟩, StateProof.get?_put_self write⟩
 
-private theorem exactLog {left : Bool} {events : List RowEvent}
+private theorem finalLog {left : Bool} {events : List RowEvent}
     (free : ∀ a ∈ RowEvent.accesses events, a.place.overlaps q = false)
     (apart : temp.overlaps q = false) :
-    Exact q (((operandEvents left p events ++ [accessAt .read q]) ++
+    FinalWrite q (((operandEvents left p events ++ [accessAt .read q]) ++
       [accessAt .write temp]) ++ [accessAt .write q]) := by
-  have first : Exact q (operandEvents left p events) := by
-    intro a mem write hit
+  refine ⟨_, rfl, ?_⟩
+  have first : ∀ a ∈ RowEvent.accesses (operandEvents left p events), a.writes = true →
+      a.place.overlaps q = false := by
+    intro a mem write
     cases left with
     | false =>
       change a ∈ RowEvent.accesses (events ++ [accessAt .read p]) at mem
       rw [RowEvent.accesses_append] at mem
       rcases List.mem_append.mp mem with seen | read
-      · rw [free a seen] at hit
-        cases hit
+      · exact free a seen
       · change a ∈ [({ kind := .read, place := p } : Access)] at read
         cases List.mem_singleton.mp read
         cases write
@@ -145,23 +193,18 @@ private theorem exactLog {left : Bool} {events : List RowEvent}
       change a ∈ ({ kind := .read, place := p } : Access) :: RowEvent.accesses events at mem
       rcases List.mem_cons.mp mem with rfl | seen
       · cases write
-      · rw [free a seen] at hit
-        cases hit
-  intro a mem write hit
-  rw [RowEvent.accesses_append, RowEvent.accesses_append, RowEvent.accesses_append] at mem
-  rcases List.mem_append.mp mem with prior | last
-  · rcases List.mem_append.mp prior with before | saved
-    · rcases List.mem_append.mp before with earlier | read
-      · exact first a earlier write hit
-      · change a ∈ [({ kind := .read, place := q } : Access)] at read
-        cases List.mem_singleton.mp read
-        cases write
-    · change a ∈ [({ kind := .write, place := temp } : Access)] at saved
-      cases List.mem_singleton.mp saved
-      cases apart.symm.trans hit
-  · change a ∈ [({ kind := .write, place := q } : Access)] at last
-    cases List.mem_singleton.mp last
-    exact ⟨rfl, by intro h; cases h⟩
+      · exact free a seen
+  intro a mem write
+  rw [RowEvent.accesses_append, RowEvent.accesses_append] at mem
+  rcases List.mem_append.mp mem with before | saved
+  · rcases List.mem_append.mp before with earlier | read
+    · exact first a earlier write
+    · change a ∈ [({ kind := .read, place := q } : Access)] at read
+      cases List.mem_singleton.mp read
+      cases write
+  · change a ∈ [({ kind := .write, place := temp } : Access)] at saved
+    cases List.mem_singleton.mp saved
+    exact apart
 
 /-- Includes the case where a temporary supplies the old value. In that
 case the source proof must show it still holds the current value. -/
@@ -175,7 +218,7 @@ theorem accumulate {old : Place} {left : Bool} {eval : List Owned → Except Str
       ∀ a ∈ RowEvent.accesses events, a.place.overlaps (old.redirectBy r.redirect) = false ∧
         a.place.overlaps q = false)
     (run : execRow r (accRow left eval old E (displace hold p temp finish)) s [] = .ok t es ctl) :
-    Exact q es ∧ ctl = finish ∧ ∃ d mid events, T d ∧
+    FinalWrite q es ∧ ctl = finish ∧ ∃ d mid events, T d ∧
       execRow r E s [] = .ok mid events (.goto (.owned d)) ∧
       T (op u d) ∧ t.get? q = some (.owned (op u d)) ∧
       t.get? (temp.redirectBy r.redirect) = some (.owned u) := by
@@ -192,7 +235,7 @@ theorem accumulate {old : Place} {left : Bool} {eval : List Owned → Except Str
   refine ⟨?_, eq, d, mid, events, td, operand, law.2.1 u d typed td, StateProof.get?_put_self last,
     (FrameStep.get?_put_apart last back).trans (StateProof.get?_put_self save)⟩
   rw [log]
-  exact exactLog quiet apart
+  exact finalLog quiet apart
 
 theorem memberMark {c : SiteCode} {w : MemberAt} {pt : SourcePt} {f : SourceFn} {pi : PosInfo}
     {x name : String} {e : Tree} {act : ActId} {result : Control SourcePt}
@@ -200,7 +243,7 @@ theorem memberMark {c : SiteCode} {w : MemberAt} {pt : SourcePt} {f : SourceFn} 
     (constant : constant? c.base.params c.base.source e = some v) (marked : c.marks pt.fn pt.pos = true)
     (hit : (w.place act (.binding act name)).redirectBy r.redirect = q)
     (run : execRow r (Code.rowAt c pt act) s [] = .ok t es result) :
-    Exact q es ∧ t.get? q = some (.owned v) ∧ Transfers result := by
+    FinalWrite q es ∧ t.get? q = some (.owned v) ∧ Transfers result := by
   rcases point.marks (act := act) found constant marked with dead | ⟨control, transfer, row⟩
   · exact (dead.no run).elim
   rw [row] at run
@@ -229,7 +272,7 @@ theorem memberOperation {c : SiteCode} {w : MemberAt} {pt : SourcePt} {f : Sourc
         a.place.overlaps ((w.place act (.binding act o)).redirectBy r.redirect) = false ∧
         a.place.overlaps q = false)
     (run : execRow r (Code.rowAt c pt act) s [] = .ok t es result) :
-    Exact q es ∧ Transfers result ∧ ∃ d mid events, T d ∧
+    FinalWrite q es ∧ Transfers result ∧ ∃ d mid events, T d ∧
       execRow r (c.operandRow pt act pi atom) s [] = .ok mid events (.goto (.owned d)) ∧
       T (op u d) ∧ t.get? q = some (.owned (op u d)) ∧
       t.get? ((Place.binding act displacedName).redirectBy r.redirect) = some (.owned u) := by
@@ -239,6 +282,9 @@ theorem memberOperation {c : SiteCode} {w : MemberAt} {pt : SourcePt} {f : Sourc
   obtain ⟨exact_, eq, delivery⟩ := accumulate hit get saved typed law rule (fun _ => rfl) apart free run
   exact ⟨exact_, .inr ⟨_, _, _, eq⟩, delivery⟩
 
+#print axioms FinalWrite.installed
+#print axioms FinalWrite.exact
+#print axioms FinalWrite.typedEdits
 #print axioms memberOperation
 #print axioms accumulate
 #print axioms memberMark
