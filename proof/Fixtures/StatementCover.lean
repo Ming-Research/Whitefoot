@@ -1,3 +1,5 @@
+import Whitefoot.MachineKey
+import Whitefoot.Delivery
 import Fixtures.MemberProbe
 import Whitefoot.CallProof.MemberTrace
 import Whitefoot.SiteLaunches
@@ -348,3 +350,141 @@ def orderedWrites (c : Started SiteCode) : Nat → Table → Machine SourcePt �
 #print axioms inOrder_requires_unresolved
 
 end StatementCover
+
+namespace StatementCover.NestedStall
+
+open Kernel DerivedSites MemberProbe
+
+theorem samePoint (m : Machine SourcePt) (y : StrandId) (fn : String) (pos : SPos) :
+    standsAt y fn pos m.forget = standsAt y fn pos m := by
+  simp only [standsAt, rowFrame?, Machine.forget_strand?]
+  cases m.strand? y <;> rfl
+
+/-- A sufficient invariant for ruling out a valuation. The invariant must
+start at every eligible birth, and must exclude the statement at every
+finite prefix, including the empty one. -/
+theorem noValue {c : Started SiteCode} {env : Env} {m : Machine SourcePt}
+    {g : Frame SourcePt} {k : Nat} {q : SitePlace}
+    (I : StrandId → Machine SourcePt → Prop)
+    (birth : ∀ y start, MemberStarts c env m g k y start → I y start.forget)
+    (closed : ∀ y u v, I y u → (stepBy c env.solo u y).map Machine.forget = some v → I y v)
+    (miss : ∀ y u, I y u → standsAt y q.fn q.here u = false) :
+    ∀ v, ¬ SiteValue c env m g k q v := by
+  rintro v ⟨_, y, start, u, seen, begins, L, path, here, values⟩
+  have kept : I y u.forget := by
+    clear here values
+    induction path with
+    | start => exact birth y start begins
+    | step _ edge ih =>
+      apply closed y _ _ ih
+      rw [stepBy_forget c env.solo _ y (fun _ _ => rfl)]
+      exact congrArg (Option.map Machine.forget) edge
+  exact Bool.false_ne_true ((miss y _ kept).symm.trans ((samePoint u y q.fn q.here).trans here))
+
+/-- Any external write covered under the taken reading needs either an
+unresolved write or a valuation at the launch chosen for this endpoint. -/
+theorem necessary {c : Started SiteCode} {env : Env} {m last : Machine SourcePt}
+    {y s : StrandId} {k : MemberKey} {pt : Option SourcePt} {a : Access}
+    (outside : ¬ OwnRoot y (m.standsFor a.place).root) (write : a.writes = true)
+    (cover : StatementAccessCovered c.code (denotesAt c env (launchDenotes (siteReading c env)) last)
+      m y s k pt a) :
+    ∃ x p, c.code.ctxOf? m y = some x ∧ pt = some p ∧ ∃ u ∈ c.code.tells x p,
+      u.own = false ∧ u.use.writes = true ∧
+      (u.place = none ∨ ∃ q b g v, u.place = some q ∧
+        Launched c env last k.origin k.site b g ∧ SiteValue c env b g k.index q v) := by
+  have ext := (cover.resolve_left outside).2
+  have mutableRoot : (m.standsFor a.place).root.immutableB = false := by
+    cases h : (m.standsFor a.place).root.immutableB with
+    | false => rfl
+    | true => exact (Bool.false_ne_true ((ext.read h).symm.trans write)).elim
+  obtain ⟨x, p, ctx, pos, u, mem, _, own, mode, rest⟩ := ext.listed mutableRoot
+  refine ⟨x, p, ctx, pos, u, mem, own, mode write, ?_⟩
+  have writes : (m.asCell a).writes = true := write
+  rcases rest with empty | ⟨q, _, place, ⟨h, _, _, v, _, value, _⟩, _⟩ | ⟨read, _⟩
+  · exact .inl empty
+  · exact .inr ⟨q, _, _, v, place, h.choose_spec, value⟩
+  · exact (Bool.false_ne_true (read.symm.trans writes)).elim
+
+def lines (returns : Bool) : List String :=
+  ["fn spin() -> result: unit pure {"] ++ (if returns then ["  return unit;"] else ["  loop {", "  }"]) ++
+    ["}", ""] ++ putFn ++ ["", "fn main() -> status: std::process::ExitStatus pure {", array "a" 2] ++
+    times 2 ["    spin();", "    put(s: &a[i], v: i);"] ++ ["  return std::process::exit_status(code: 0_u8);", "}"]
+
+def code (returns : Bool) : Started SiteCode :=
+  ⟨siteCodeOf (codeOf (programOf (lines returns))), {}, EntryStart.formed_empty⟩
+
+def later : SPos := [1, 0, 1]
+
+/-- A repeated key in spin is a candidate cycle. The comparison forgets
+walks and needs their restoration proof before it gives equality. Fuel
+exhaustion and a stuck machine are separate failures. -/
+def soloProbe (c : Started SiteCode) (y : StrandId) : Nat → Machine SourcePt → Option Bool
+  | 0, _ => none
+  | n + 1, m => do
+    if standsAt y "main" later m then return true
+    let u ← stepBy c taking.unordered.solo m y
+    if (rowFrame? m (.strand y)).any (fun f => f.point.fn == "spin" && f.point.phase == emptyBodyPhase)
+        && m.forget.sameKeyB u.forget then return false
+    soloProbe c y n u
+
+/-- Advance just the starter until it creates member 1 at the expected
+site. Require the actual launch view to be permitted. -/
+def launch (c : Started SiteCode) (s : StrandId) (pos : SPos) :
+    Nat → Machine SourcePt → Option (Frame SourcePt × Machine SourcePt × StrandId × MemberKey)
+  | 0, _ => none
+  | n + 1, m => do
+    let u ← stepBy c taking.unordered m s
+    let some (y, k) := u.members.find? (fun e => !m.members.contains e && e.2.index == 1)
+      | return ← launch c s pos n u
+    let f ← rowFrame? m (.strand s)
+    guard (k.taken && k.origin == s && f.point.pos == pos && (c.code.launchView f.point).permits c.code.judges)
+    return (f, u, y, k)
+
+/-- Take only the later child's steps, stopping on its first array
+write. Inspect every candidate of the retained outer statement. -/
+def untilWrite (c : Started SiteCode) (y z : StrandId) (k : MemberKey) :
+    Nat → Machine SourcePt → ExecutingStatements → Option Bool
+  | 0, _, _ => none
+  | n + 1, m, tab => do
+    let post ← stepBy c taking.unordered m z
+    let arr := Place.binding ([], 0) (binderName "a" [0])
+    let some a := (memberStepAccesses m post y).find? (fun a => a.writes && a.place.root == arr.root)
+      | return ← untilWrite c y z k n post (tab.after y m z)
+    let ctx ← c.code.ctxOf? m y
+    let pt ← tab.next y m z
+    let candidates := (c.code.tells ctx pt).filter fun u => !u.own && u.use.writes
+    let choices := m.members.filter fun e => e.2.origin == y
+    guard (choices.length == 2 && choices.all (·.2.taken) && choices.contains (z, k))
+    guard (!races m.trace && a.kind == .write && a.place == arr.below (Layout.slotPath 1) &&
+      m.standsFor a.place == a.place && !ownRootB y a.place.root && !a.place.root.immutableB)
+    return pt.fn == "main" && pt.pos == later && pt.phase == 0 && !candidates.isEmpty &&
+      candidates.all fun u => u.place.any fun q => q.fn == "main" && q.here == later
+
+def probe (returns : Bool) : Option (Bool × Bool × Bool) := do
+  let c := code returns
+  let base := c.code.base
+  let outer ← c.code.sites.find? fun s => s.fn == "main" && s.first == [1] && s.form == .loop
+  let inner ← c.code.sites.find? fun s => s.fn == "main" && s.first == [1, 0, 0] && s.count == 2 && s.form == .run
+  guard (inner.outer == outer.solo && outer.inner == inner.solo.map (fun w => inner.outer ++ [w]))
+  guard ((sourceRejections base.params base.source secondCaseTyping).isEmpty &&
+    sitePermitted base.params base.source outer && sitePermitted base.params base.source inner)
+  let (g, start, y, key) ← launch c [] [1] 32 (Machine.start c)
+  let (_, children, z, child) ← launch c y [1, 0, 0] 1 start
+  let entries := ((c.code.launchView g.point).member key.index).accesses.filter fun u => !u.own && u.use.writes
+  let allAtLater := !entries.isEmpty && entries.all fun u => u.place.any fun q => q.fn == "main" && q.here == later
+  let tab : ExecutingStatements := fun _ => none
+  let actual ← untilWrite c y z child 16 children (tab.after y start y)
+  let solo ← soloProbe c y 32 start
+  return (actual, allAtLater, solo)
+
+#eval show IO Unit from do
+  for returns in [true, false] do
+    let bytes := linesBytes (lines returns)
+    let .derived tree _ := judgeRecord .source bytes | throw <| IO.userError "nested stall did not parse"
+    unless canonical tree bytes && (giveFailures tree).isEmpty do
+      throw <| IO.userError s!"nested stall record failed, rendering={rendering tree}"
+    let got := probe returns
+    unless got == some (true, true, returns) do
+      throw <| IO.userError s!"nested stall, returns={returns}, sites={reprStr (code returns).code.sites}, got={reprStr got}"
+
+end StatementCover.NestedStall
