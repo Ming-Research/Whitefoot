@@ -34,6 +34,16 @@ example {src : Source} {prm : RowParams} {st : SiteState src}
     QuotientProof.Published (siteActs st before).facts :=
   SiteWithdrawal.published_arguments (st := st) given published
 
+/-- Even after withholding inside nested members, a start cannot introduce
+a new row or change a row's condition or route while evaluating arguments. -/
+example (prm : RowParams) (src : Source) (f : SourceFn) (path : List SoloMember)
+    (w : Withheld) (p : SPt) (st : SiteState src)
+    {before : List (Act (siteStateSetting src))} {info : CallInfo (siteStateSetting src)}
+    (start : (p, before, info) ∈ (withheldCode prm src f path w).starts)
+    (g : Fact) (mem : g ∈ (siteActs st before).facts) (row : g.source = .row) :
+    g ∈ st.facts :=
+  SiteWithdrawal.start_rows prm src f path w p st start g mem row
+
 /-- `fill` writes elements of an array from a loop with the steps `steps` in
 its certificate. The lines `first` stand before the loop, `clause` is one more
 line of the contract, `header` are the invariants the loop's header states before
