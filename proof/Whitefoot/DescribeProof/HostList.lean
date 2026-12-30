@@ -128,11 +128,7 @@ theorem host_list_delivery {R : Reader} {w : Witness R} {permits : HostPermits} 
     (replay : a2.store = hostWritten a1.store
       (writes.zip (env.inputs.hostWrites g.origin (made.counts g.origin).hostCalls)))
     (places : a2.place = a1.place)
-    {scope : List (String × String)} {fuel : Nat} {target : CallTarget} {trees : List Tree}
-    {offset : Nat} (targetAt : (R.params src).target g.point.fn offset = some target)
-    (shape : Code.rowAt (R.code src) g.point g.act = targetRow (fun q _ => q) (R.params src) (R.source src)
-      g.readAct scope fuel target trees (listSlot f.readAct i) (some next))
-    (plain : ScopePlain scope)
+    (called : ed.call = some c)
     {atEnd : Machine SourcePt} {params : List (RootEntry (R.setting src).toRelSetting)}
     (granted : HostGives R src made g strand store host owned writes params result.held
       (env.inputs.hostWrites g.origin (made.counts g.origin).hostCalls))
@@ -153,8 +149,48 @@ theorem host_list_delivery {R : Reader} {w : Witness R} {permits : HostPermits} 
   have direct : strand.reach.redirect = [] := by unfold Strand.reach; split <;> exact straight
   have clean := (machine_plain h.static (fun u src prev step =>
     h.contexts.places u _ src prev (free u prev) step) reach).store
+  have edge := (Formed.edge_from (R := R) (src := src) (.inl live)).1
+  rw [source] at edge
+  obtain ⟨value, dc, listedAt, declared, _⟩ :=
+    (CallEdges.symEdges_stage here.stands stage edge).2.1 c called
+  obtain ⟨pi, pos, scope, stmt⟩ : ∃ pi, posInfo fn g.point.pos = some pi ∧
+      pi.scope = scopeAt fn g.point.pos ∧ pi.stmt = t.stmt := by
+    unfold posInfo
+    rw [here.stands, Option.map_some]
+    exact ⟨_, rfl, rfl, rfl⟩
+  rw [← scope] at listedAt
+  rw [← here.named] at declared
+  have staged : listStage? (R.params src) (R.source src) g.point.fn pi.stmt g.point.phase =
+      some (xs, i, second) := by rw [stmt, here.named]; exact stage
+  have shape := here.source_of_non_goto row.row fun _ eq => by cases eq
+  unfold sourceRowOf sourceRowWith at shape
+  simp only [here.caller, here.fn_, pos, staged] at shape
+  have actual : Code.rowAt (R.code src) g.point g.act =
+      listRow (fun q _ => q) (R.params src) (R.source src) g.point g.readAct pi xs i second := by
+    rw [here.own]
+    exact shape
+  have extracted := listedAt
+  unfold listedExpr at extracted
+  obtain ⟨e, item, _⟩ := Option.bind_eq_some_iff.mp extracted
+  have plain := ListCalls.stage_scope (pt := g.point)
+    (SourceNames.posInfo_plain (h.contexts.names.source _ here.mem) pos) staged item
   have ran := row.row
-  rw [shape] at ran
+  rw [actual] at ran
+  rcases ListCalls.delivery_row (pt := g.point) (pi := pi) item listedAt declared g.readAct with
+    ⟨_, _, body⟩ | other
+  · rw [body] at ran
+    exact False.elim (own_execRow_finishes (Q := fun x =>
+      Control.host host owned waits (listSlot f.readAct i) writes next ≠ x) strand.reach
+      (OwedRows.callRow_ends_at (fun _ _ _ _ _ _ eq => by cases eq)) ran rfl)
+  rcases other with hostShape | op
+  case inr =>
+    rw [op] at ran
+    have jump := own_execRow_finishes
+      (Q := fun x => x = .goto { g.point with phase := afterListed xs.length i }) strand.reach
+      (RowFinishes.of_withExpr fun _ => .write _ _ _ (.finish _ rfl)) ran
+    cases jump
+  obtain ⟨_, _, _, targetAt, _, hostRow⟩ := hostShape
+  rw [hostRow] at ran
   obtain ⟨_, _, _, slots, apart⟩ := ListStage.host_slots (h.contexts.names.target _ _ _ targetAt) plain direct clean ran
   rw [row.own] at slots apart
   obtain ⟨old, written⟩ := ListCalls.host_slot_values h free so.execution ready arrives row caller straight
