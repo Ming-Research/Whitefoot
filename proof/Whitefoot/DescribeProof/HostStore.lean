@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.CallWriteApart
+import Whitefoot.DescribeProof.HostCuts
 import Whitefoot.DescribeProof.HostDelivery
 import Whitefoot.DescribeProof.HostTargets
 import Whitefoot.DescribeProof.Returns.LiveNames
@@ -144,6 +145,42 @@ def HostWriteSources (st : State (R.setting src)) (pre : List (Act (R.setting sr
       ∃ rows alive, AtFormals state v (ValueAt (R.setting src) rows alive a1.store) ∧
         (heldPlaces e.held = [] → Tracked rows alive t.root d) ∧
         ∀ h, a1.capture d = some h → ∀ q ∈ heldPlaces e.held, ∃ path, BelowCut rows d h q path
+
+/-- Build the local resolution evidence at the very row that evaluated
+the arguments. Attribution must be obtained for the captured places
+independently of callPlaces, which discards unresolved writes. -/
+theorem host_sources_of (h : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    {m : Machine SourcePt} (so : DescribedSoFar (R := R) src env start received m prior)
+    (row : CallRow R src prior s act made earlier g strand store events (.host fn args waits dest writes next))
+    {q : SPt} {pre post : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    {st : State (R.setting src)} {inputs out : SValuation → Prop} {a1 : ArrivalAt (R.setting src)}
+    (at_ : ArgumentsAt R src made earlier s g q pre info post st inputs a1 out)
+    (filled : EveryDescribed ThroughWritesFilled)
+    (cuts : ∀ caller ∈ (R.source src).fns, ∀ body : Body R.BodyTy, FnRow R w src caller body →
+      RunCuts R src s g.readAct caller.name body.row (knownOf R src caller) (UsedIn R src caller.name)
+        (made :: earlier))
+    (namesAtStart : HostNameStart st pre (R.reading src made earlier s g) inputs)
+    {params : List (RootEntry (R.setting src).toRelSetting)}
+    (writers : let state := st.applyAll pre
+      ∀ v, out v → CoversUnder (R.setting src) state a1 v →
+      ∀ e ∈ params, ∀ region, (e.name, region) ∈ (R.setting src).rowWrites info.callee →
+      ∀ x, info.actualWrite state.canon (e.name, region) = some x →
+      ∀ t, chosenTargets state v x = [t] → ∀ d, state.formal? t.root = some d →
+        (heldPlaces e.held = [] → ∃ region, region ∈ d.writes) ∧
+        ∀ p ∈ heldPlaces e.held, attributedWrite state a1 t.root p = true) :
+    HostWriteSources (R := R) (src := src) st pre (R.reading src made earlier s g) inputs info a1 out params := by
+  obtain ⟨formed, transfer⟩ := CallWriteApart.call_formed h.accepts h.reads at_.into at_.state
+  have edge : OnEdge R src made earlier s g [] (st.applyAll pre) a1 out :=
+    ⟨st, R.reading src made earlier s g, pre, [], inputs, by simpa using transfer, rfl,
+      .point st inputs at_.state ⟨_, at_.traced, .inl rfl⟩, at_.taken⟩
+  unfold HostWriteSources
+  intro state v hv cov e he region listed x actual _ _ t only _
+  refine ⟨fun _ => namesAtStart, ?_⟩
+  intro d formal
+  obtain ⟨empty, attr⟩ := writers v hv cov e he region listed x actual t only d formal
+  exact formal_source_at_host h covered free (soFar_before so row.before) filled cuts edge
+    (CallWriteApart.formed_roots formed) hv cov formal empty attr
 
 /-- Replay before deriving separation, lookup preservation and formal
 observations. The latter use the caller's trace and the same replayed

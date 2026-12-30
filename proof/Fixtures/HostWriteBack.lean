@@ -58,6 +58,14 @@ example {σ : StateSetting} {st : State σ} {v : SValuation} {a : ArrivalAt σ}
   intro _ _ _ other
   exact (other ⟨q, ks, rfl, ordinary, plain, root, empty⟩).elim
 
+-- A caller write covers a descendant of the saved place, even when
+-- the version path is not yet known.
+example {rows : List RowEntry} {e : RowEntry} {d : FormalReads} {h : Held}
+    {z : Place} (entry : e ∈ rows) (write : e.cat = .writes)
+    (param : e.path.param = d.parameter) (selected : z ∈ heldRowPlaces e.path (some h)) :
+    ∃ path, ReferentVersions.BelowCut rows d h (z.below [1]) path :=
+  HostCalls.cut_below_selected entry write param selected (ov_covers_below z [1])
+
 -- One selected element supplies a row witness even if the root is dead.
 example {rows : List RowEntry} {d : FormalReads} {h : Held} {q : Place}
     {root : String} {ks : List Place}
