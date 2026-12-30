@@ -2333,6 +2333,7 @@ import Whitefoot.DescribeProof.FrameLevels
 import Whitefoot.DescribeProof.ReturnEntry
 import Whitefoot.DescribeProof.SuppliedClose
 import Whitefoot.DescribeProof.SuppliedEntry
+import Whitefoot.DescribeProof.LibraryHistory
 import Whitefoot.DescribeProof.SuppliedReferences
 import Whitefoot.DescribeProof.SuppliedReturns
 import Whitefoot.DescribeProof.ClosedStates
