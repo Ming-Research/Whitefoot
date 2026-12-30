@@ -98,6 +98,29 @@ theorem continuing_routes {R : Reader} {src : SourceProgram}
     · exact .inr ⟨ordinary, _, _, _, _, _, _, _, _, _, _, point, called, item, decl, inside, op, typed, form,
         .inl ⟨phase, move, moved, rfl, held, ⟨x, kids⟩, spent, remaining⟩⟩
 
+private theorem second_edge_member {R : Reader} {src : SourceProgram}
+    {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId}
+    {f : Frame SourcePt} {strand : Strand SourcePt} {fn : SourceFn} {s0 : Tree}
+    {st : State (R.setting src)} {inputs : SValuation → Prop}
+    {move : PartMove} {pi : PosInfo} {rd : ActReads (R.setting src)} {fuel : Nat}
+    (here : Here R src m prior s f strand fn s0 st inputs)
+    (moved : partMove? (scopeAt fn f.point.pos) s0.stmt = some move)
+    (opened : OpenAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 pi rd fuel move.written
+      (move.held.map fun x => binderName x.1 f.point.pos))
+    (stmt : pi.stmt = move.stmt) {d : SymEdge (R.setting src)}
+    (mem : d ∈ stmtEdges (R.params src) (R.stateParams src) (R.source src) fn (opening f.point) move.stmt rd fuel) :
+    leaving f.point (move.held.map fun z => binderName z.1 f.point.pos) d ∈
+      symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point := by
+  rw [opened.edges _ rfl ?_, stmt]
+  · exact List.mem_map.2 ⟨d, mem, rfl⟩
+  intro a ha
+  rw [stmt] at ha
+  have fine := Formed.stmtEdges_fine (f := fn) (pt := opening f.point) (R.params src)
+    (R.stateParams src) (R.source src) move.stmt rd fuel
+    (by simp [Formed.prodAt, opening, here.stands, Formed.partMove_prod moved])
+    (Formed.partMove_binds (f := fn) here.stands moved)
+  exact (fine.2.1 a ha).1
+
 /-- A return on the held-operand row has the same machine result as the
 local return. Its symbolic call appends the leaves of the held names. -/
 theorem second_return_ends {R : Reader} {src : SourceProgram}
@@ -146,27 +169,74 @@ theorem second_return_ends {R : Reader} {src : SourceProgram}
   rw [direct] at selected
   obtain ⟨d, mem, x, c, exit, called, empty, result⟩ := selected
   let gone := move.held.map fun z => binderName z.1 f.point.pos
-  let e := leaving f.point gone d
-  have member : e ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point := by
-    rw [opened.edges _ rfl ?_, stmt]
-    · exact List.mem_map.2 ⟨d, mem, rfl⟩
-    intro a ha
-    rw [stmt] at ha
-    have fine := Formed.stmtEdges_fine (f := fn) (pt := opening f.point) (R.params src)
-      (R.stateParams src) (R.source src) move.stmt rd fuel
-      (by simp [Formed.prodAt, opening, here.stands, Formed.partMove_prod moved])
-      (Formed.partMove_binds (f := fn) here.stands moved)
-    exact (fine.2.1 a ha).1
+  have member := second_edge_member here moved opened stmt mem
   have item : (rowExprs move.stmt).head? = some expr := by simp [rowExprs, kind, one]
   have same := single_walk here.at_ row here.fn_ read item shape returns
   have eq := (same _ _ _ _ _ op).2.1
   have logged := row_logged (h.runsAt free (newest_reached ex)) here.ready here.at_ row
   refine single_ends_with_leaves (gone := gone) (c := { c with after := gone.map Act.leave })
     h covered formed known ex described walks here row member (x := x)
-    (by simp only [e, leaving, called, exit]) (by simp [e, leaving, called, empty]) rfl ?_ result same
+    (by simp only [leaving, called, exit]) (by simp [leaving, called, empty]) rfl ?_ result same
   intro y hy
   have off := second_spent_names (f := f) (move := move) (m := m) (s := s) (events := events)
     (fun z hz => by rw [← eq]; simpa only [List.append_nil] using spent z hz [] (fun _ h => nomatch h)) y hy
   exact ⟨off.1, off.2, others, logged⟩
+
+/-- The failed operation returns the enclosing error on this very row.
+The saved operands leave after the error has been constructed. -/
+theorem second_failure_ends {R : Reader} {src : SourceProgram}
+    {w : Witness R} {permits : HostPermits} {env : Env} {start : EntryStart} {received : start.Formed}
+    {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId}
+    {f : Frame SourcePt} {strand : Strand SourcePt} {fn : SourceFn} {s0 expr : Tree}
+    {st : State (R.setting src)} {inputs : SValuation → Prop}
+    (h : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (known : CodeKnown R src)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior) (plain : m.Plain)
+    (described : R.Described src env start (m :: prior)) (walks : ExpressionsTake R src env start m prior)
+    (here : Here R src m prior s f strand fn s0 st inputs)
+    (others : OthersKeep R src env m prior)
+    {store : Store} {events : List RowEvent} {rs : List Owned}
+    (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events (.ret rs))
+    {move : PartMove} (phase : f.point.phase = afterPartMove)
+    (moved : partMove? (scopeAt fn f.point.pos) s0.stmt = some move)
+    {x : Tree} (kids : RowKids x s0.stmt) (passed : propagated? move.stmt = some expr)
+    (item : (rowExprs move.stmt).head? = some expr)
+    {dc : DeclaredCall (R.setting src)}
+    (decl : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name expr = some dc)
+    (inside : dc.endsRow = false)
+    {ts : List String} {u : Store} {own : List RowEvent} {r : Owned}
+    (op : CalledInPlace R src m s f dc.callee ts u own r)
+    (typed : (R.setting src).typed r dc.decl.resultTy = true)
+    (spent : SecondSpent m s f move own) :
+    R.EndsAt src m prior s f rs (m.afterRow s store events) := by
+  have listed : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = none := by
+    rw [phase, here.named]
+    exact RootTypes.second_unstaged _ _ _ _
+  obtain ⟨pi, rd, fuel, name, opened, stmt, kind, form, noValue, current, binds, outcome, read, shape⟩ :=
+    second_propagation_source h row here (fun _ eq => nomatch eq) phase listed moved kids passed item decl inside typed
+  have ran := operation_continuation here.at_ row here.fn_ read item shape op
+  obtain ⟨direct, failed, decoded, storeEq, eventsEq, result⟩ :=
+    settled_failure (pt := opening f.point) h.reads.places.releases here.named rfl ran
+  have nonempty := opened.some_ (here.listed h.accepts h.reads).1
+  rw [stmt] at nonempty
+  obtain ⟨d, mem, c, ty, tag, _, exit, called, typeEq, after, selected, _⟩ :=
+    decoded_edge (pt := opening f.point) rfl kind form noValue current binds decl inside nonempty direct outcome decoded
+  let gone := move.held.map fun z => binderName z.1 f.point.pos
+  have member := second_edge_member here moved opened stmt mem
+  refine failure_ends (gone := gone) (c := { c with after := c.after ++ gone.map Act.leave })
+    (x := { value := s!"{f.point.pos}.0 {"failed"}", info := .propagated tag })
+    h covered formed known free so plain described walks others here row member
+    (by simp only [leaving, called]; exact exit) (by simp only [leaving, called])
+    selected (congrArg (fun xs => xs ++ gone.map Act.leave) after) ?_ rfl ?_
+  · refine second_spent_names (f := f) (move := move) (m := m) (s := s) (events := events) ?_
+    intro z hz
+    rw [← eventsEq]
+    simpa only [List.append_nil] using spent z hz [] (fun _ h => nomatch h)
+  · intro ts u' ev val called' _
+    obtain ⟨_, sameStore, sameEvents, sameValue⟩ := called'.same op
+    dsimp only
+    rw [sameValue, typeEq]
+    exact ⟨outcome, failed, decoded, sameStore.trans storeEq, sameEvents.trans eventsEq, result⟩
 
 end Kernel.DescribeProof.InPlaceCalls

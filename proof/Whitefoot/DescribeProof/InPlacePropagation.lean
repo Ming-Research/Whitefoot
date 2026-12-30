@@ -939,7 +939,10 @@ theorem failure_ends (h : DescribePremises w permits source env start received)
     (leaves : e.exit = some x) (called : e.call = some c)
     {outer : (R.setting source).Ty} {tag : Nat}
     (selected : failureOf (R.stateParams source) fn = some (outer, tag))
-    (after : c.after = failing f.point.pos 0 (some (outer, tag)) c.info.result)
+    {gone : List String}
+    (after : c.after = failing f.point.pos 0 (some (outer, tag)) c.info.result ++ gone.map Act.leave)
+    (spent : ∀ y ∈ gone, referentBinding y = none ∧
+      Unselected (m.emit sid (events.map RowEvent.toEvKind)).trace (.binding f.readAct y))
     (name : x.value = s!"{f.point.pos}.0 {"failed"}")
     (same : ∀ targs u events' val, CalledInPlace R source m sid f c.info.callee targs u events' val →
       (R.setting source).typed val c.info.resultTy = true →
@@ -969,7 +972,7 @@ theorem failure_ends (h : DescribePremises w permits source env start received)
   have more := Grows.measures h.laws well
   have rooted := HeldReferences.rooted_at known.formed state
   have full := exit_suffix_formed h.accepts h.reads step state
-  rw [after] at full
+  rw [after, actsFormed_append, Bool.and_eq_true] at full
   obtain ⟨canon, ty⟩ := ResultDeclaration.result_type h.laws wf good
   have measured : S.readMeasures.tyOf (S.readMeasures.canon c.info.result) = some c.info.resultTy := by
     obtain ⟨n, is, key⟩ := node_of_has (has_of_tyOf ty)
@@ -1004,18 +1007,42 @@ theorem failure_ends (h : DescribePremises w permits source env start received)
     rw [(readMeasures_kept S).roots] at hz
     exact spare z hz
   obtain ⟨out, taken, resultValue⟩ := exit_failure_taken (a := b) (inputs := fromCall)
-    (f := f) h.laws more.two rooted full measured variants index found part content
+    (f := f) h.laws more.two rooted full.1 measured variants index found part content
     (typedHeld_of_typed h.laws fits) loc mine spare' packed
   let last := { b with store := b.store.setRoot (.binding f.readAct (outcomeName f.point.pos)) (some (.owned r)) }
+  have logged := row_logged (h.runsAt free (newest_reached so.execution)) here.ready here.at_ row
+  let T := S.readMeasures.applyAll (failing f.point.pos 0 (some (outer, tag)) c.info.result)
+  have roots : FormsProof.RootsFrom S.readMeasures T := by
+    intro z mem
+    exact ((failing_names h.laws more.two full.1 z.1).1 ⟨z, mem, rfl⟩).2
+  have each : ∀ y ∈ gone, historyLeft T last last y = true := by
+    intro y mem
+    obtain ⟨plainName, off⟩ := spent y mem
+    refine exit_spent_history (b := last) h known here others at_ logged rfl rfl ?_ roots plainName off
+    intro p v get ref
+    change (a1.store.setRoot (.binding f.readAct (outcomeName f.point.pos)) (some (.owned r))).get? p =
+      some v at get
+    have ne : p.root ≠ .binding f.readAct (outcomeName f.point.pos) := by
+      intro eq
+      have whole := root_of_reference get ref
+      rw [eq, Store.root?_setRoot_self] at whole
+      cases whole
+      simp [Held.targets] at ref
+    rwa [Store.get?_setRoot_other _ _ ne] at get
+  obtain ⟨final, rest⟩ := direct_leaves gone each out
   refine direct_ends here h.laws h.accepts h.reads row mem leaves called at_.taken op held state more.two
-    (last := last) (out := out) post returned ?_ ?_ ?_
+    (last := last) (out := final) post returned ?_ ?_ ?_
   · rw [after]
-    exact taken
+    exact taken.append rest
   · refine failure_end_reads h covered free so here.ready (tmp := outcomeName f.point.pos)
       (r := r) at_.entry at_.place rfl ?_
     exact congrArg (R.history source) (afterRow_events m sid a1.store ev)
-  · rw [after, name]
-    exact fun u hv _ => resultValue u hv
+  · rw [after, name, State.applyAll_append]
+    refine FormsProof.value_kept h.laws rest (acts_wellFormed h.laws more.two full.1) full.2 ?_
+      (fun u hv _ => resultValue u hv)
+    intro act member
+    obtain ⟨_, _, rfl⟩ := List.mem_map.1 member
+    rfl
 
 /-- Select the failure edge before introducing its argument valuations.
 The second walk must agree with the first on the store, events and value. -/
@@ -1051,8 +1078,9 @@ theorem propagated_ends (h : DescribePremises w permits source env start receive
     decoded_edge phase kind form noValue passed binds decl inside
       (List.ne_nil_of_mem listed) direct outcome decoded
   rw [← edges] at mem
-  refine failure_ends h covered formed known free so plain described walks others here row mem leaves called
-    selected after rfl ?_
+  refine failure_ends (gone := []) h covered formed known free so plain described walks others here row
+    mem leaves called selected (by simpa only [List.map_nil, List.append_nil] using after)
+    (fun _ mem => nomatch mem) rfl ?_
   intro targs u ev r called' _
   obtain ⟨_, sameStore, sameEvents, sameValue⟩ := called'.same op
   rw [sameValue, ty]

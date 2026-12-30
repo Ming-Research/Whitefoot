@@ -430,6 +430,46 @@ theorem direct_leaves {σ : StateSetting} {S : State σ} {b : ArrivalAt σ} (gon
     rw [known] at absent
     cases absent
 
+/-- A symbolic temporary may have been written since the operation.
+Only references read from the store at the cut need a trace record. -/
+theorem exit_spent_history {w : Witness R} {permits : HostPermits} {env : Env}
+    {start : EntryStart} {received : start.Formed} (pr : DescribePremises w permits src env start received)
+    (known : CodeKnown R src) (h : Here R src m prior s f strand fn s0 st inputs)
+    (others : OthersKeep R src env m prior)
+    {a b : ArrivalAt (R.setting src)} {args : SValuation → Prop}
+    {q : SPt} {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    (at_ : ArgumentsAt R src m prior s f q before info [] st inputs a args)
+    {events : List RowEvent}
+    (logged : ExitHistory.Logged a.store (m.afterRow s a.store events).trace)
+    (place : b.place = a.place) (history : b.history = R.history src (m.afterRow s a.store events).trace)
+    (kept : ∀ p v, b.store.get? p = some v → v.targets.isNone = false → a.store.get? p = some v)
+    {T : State (R.setting src)}
+    (roots : RootsFrom (callContinuation (R.setting src) (st.applyAll before) info).readMeasures T)
+    {y : String} (plain : referentBinding y = none)
+    (off : Unselected (m.emit s (events.map RowEvent.toEvKind)).trace (.binding f.readAct y)) :
+    historyLeft T b b y = true := by
+  obtain ⟨_, pre, good, _⟩ := Arrivals.continuation_formed pr.accepts pr.reads known at_
+  have operands := (WaysKept.call_operands pr.reads at_.into).operands
+  have cov := acts_covered pr.laws at_.taken h.wellFormed pre h.admits
+  have refs := eaten_references at_.taken operands cov.2
+  have bound : RefsLast st f.readAct (m.afterRow s a.store events).trace a := by
+    refine Arrivals.placed_refs_of_get logged (fun _ _ _ _ => rfl) ?_
+    intro z member p loc v get ref
+    rw [at_.place] at loc
+    exact others.placed s f h.ready st h.state z member p loc (.inr ⟨v, refs p v get ref, ref⟩)
+  have current : RefsLast st f.readAct (m.afterRow s a.store events).trace b := by
+    intro z member p loc v get ref
+    rw [place] at loc
+    exact bound z member p loc v (kept p v get ref) ref
+  refine spent_history_left ?_ current (fun _ => by rw [history]; exact (pr.validity _ _).1) ?_ ?_
+  · exact (caller_roots pr.laws operands.rootless cov.1 good).trans
+      ((FormsProof.RootsFrom.same (readMeasures_kept
+        (callContinuation (R.setting src) (st.applyAll before) info)).roots).trans roots)
+  · rw [place, at_.place]
+    exact reading_place plain
+  · rw [afterRow_events]
+    exact off
+
 /-- A direct return removes held operands after the measured call.
 Their reference exclusions are checked against the actual row events. -/
 theorem single_ends_with_leaves {w : Witness R} {permits : HostPermits} {env : Env}
@@ -467,22 +507,8 @@ theorem single_ends_with_leaves {w : Witness R} {permits : HostPermits} {env : E
   have each : ∀ x ∈ gone, historyLeft S.readMeasures a2 a2 x = true := by
     intro y hy
     obtain ⟨plain, off, others, logged⟩ := spent y hy
-    have operands := (WaysKept.call_operands pr.reads into).operands
-    have cov := acts_covered pr.laws at_.taken h.wellFormed before h.admits
-    have refs := eaten_references at_.taken operands cov.2
-    have bound : RefsLast st f.readAct (m.afterRow s a1.store own).trace a2 := by
-      refine Arrivals.placed_refs_of_get logged (fun _ _ _ _ => rfl) ?_
-      intro z member p loc v get ref
-      change a1.place z.1 = some p at loc
-      rw [at_.place] at loc
-      exact others.placed s f h.ready st h.state z member p loc (.inr ⟨v, refs p v get ref, ref⟩)
-    refine spent_history_left ?_ bound (fun _ => (pr.validity _ _).1) ?_ ?_
-    · exact (caller_roots pr.laws operands.rootless wf good).trans (.same (readMeasures_kept S).roots)
-    · change a1.place y = _
-      rw [at_.place]
-      exact reading_place plain
-    · rw [afterRow_events]
-      exact off
+    exact exit_spent_history (b := a2) pr known h others at_ logged rfl rfl
+      (fun _ _ get _ => get) (.same rfl) plain off
   obtain ⟨out, taken⟩ := direct_leaves gone each vs
   rw [← suffix] at taken
   refine direct_ends h pr.laws pr.accepts pr.reads row mem leaves called at_.taken op held state more.two
