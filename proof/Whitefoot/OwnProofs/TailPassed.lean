@@ -226,7 +226,7 @@ theorem OuterStart.checkedAt (start : OuterStart d sa p) {pre : List (Ev Ty)} {s
     have middle := at_ late
     have checked : xs.foldl (fun (o : Option Sel) a => o.bind fun w =>
         RowEdit.freshStep d.R.tc (d.R.val d.m d.f) now rt w a) (some x) = some y := by
-      rcases RowBinding.boundary_lookup (d := d.toRowContext) cut (at_ early) with absent | captured
+      rcases RowBinding.boundary_lookup (d := d.toRowContext.toInput) cut (at_ early) with absent | captured
       · simp only [RowEdit.fresh, resolvePlaceWith, formationStore, hr, ↓reduceIte, absent, middle] at fresh
         exact fresh
       · simp only [RowEdit.fresh, resolvePlaceWith, hr, ↓reduceIte, captured] at fresh
@@ -257,7 +257,7 @@ theorem RowDone.heldPlaced (d : RowDone C P Ty) (selected : RowBoundarySelected)
   have ranges : rangesWellFormed before = true := (d.comparisonAt cut).1.ranges
   have values := d.holderReady selected cut law ranges waits
     (fun E hole out => d.entryTarget (fun H hH => by rw [none_] at hH; cases hH) hole out
-      (RowOperands.rootTy_agree d.toRowContext agree.symm) (agree _ fun y _ => outside_root out y).symm)
+      (RowOperands.rootTy_agree d.toRowContext.toInput agree.symm) (agree _ fun y _ => outside_root out y).symm)
     (fun H hH => by rw [none_] at hH; cases hH) mem valid lookup
   obtain ⟨_, path, _⟩ := cut.2.2
   have bound := path.boundAt (d.running.1.1.inv).bound
@@ -325,9 +325,9 @@ theorem RowDone.tailValues (d : RowDone C P Ty) (selected : RowBoundarySelected)
   obtain ⟨s, prior, cut⟩ := d.toRowRun.boundary_exists pre ⟨_, events.symm⟩
   have early := d.tailAgree events exits cut
   have mem : Ev.call d.fn eargs ws dest true ∈ d.node.evs := by rw [events]; simp
-  have total := RowOperands.tail_total d.toRowContext events exits
+  have total := RowOperands.tail_total d.toRowContext.toInput events exits
   have start := (d.toRowRun.position_of_boundary _ _ _ cut).2.2.2.1
-  have final := RowPrefixReferencesProof.final_snapshot d.toRowContext
+  have final := RowPrefixReferencesProof.final_snapshot d.toRowContext.toInput
   have sources : argumentSources d.context (d.R.val d.m d.f) d.m.store (d.R.rootTy d.st.frames) d.f.act
       d.snapshot (d.captures pre) (d.captures pre).accesses (paramTys d.R.prog d.fn) eargs = true :=
     d.event_source_checks events
@@ -356,10 +356,10 @@ theorem RowDone.tailValues (d : RowDone C P Ty) (selected : RowBoundarySelected)
         ((eargs.take k).flatMap (RowOperands.argAccesses d.widths d.context (d.captures pre).input)).length ≤
           (RowEvent.accesses d.events).length := by
       rw [total, RowOperands.call_accesses]
-      omega
-    have first := RowOperands.agree_between d.toRowContext events total (Nat.le_refl _) (Nat.le_add_right _ _) limit
+      exact Nat.add_le_add_left takeLe _
+    have first := RowOperands.agree_between d.toRowContext.toInput events total (Nat.le_refl _) (Nat.le_add_right _ _) limit
       start atNow
-    have late := RowOperands.agree_between d.toRowContext events total (Nat.le_add_right _ _) limit (Nat.le_refl _)
+    have late := RowOperands.agree_between d.toRowContext.toInput events total (Nat.le_add_right _ _) limit (Nat.le_refl _)
       atNow final
     obtain ⟨y, fresh, source⟩ := any_witness typedNow
     have placed := placed_of_source source
@@ -374,8 +374,8 @@ theorem RowDone.tailValues (d : RowDone C P Ty) (selected : RowBoundarySelected)
     have bound := path.boundAt bounded.bound
     obtain ⟨_, whole, _⟩ := d.finalBoundary.2.2
     have boundEnd := whole.boundAt bounded.bound
-    have typesNow := RowOperands.rootTy_agree d.toRowContext first
-    have typesEnd := RowOperands.rootTy_agree d.toRowContext late
+    have typesNow := RowOperands.rootTy_agree d.toRowContext.toInput first
+    have typesEnd := RowOperands.rootTy_agree d.toRowContext.toInput late
     have roots : ArgumentRoots d.context u (d.R.rootTy d.st.frames u) d.f.act (d.captures pre).input
         [.ref p] := by
       have only {j : Nat} {q : RPlace Ty} (h : [Arg.ref p][j]? = some (.ref q)) : p = q := by
@@ -442,7 +442,7 @@ theorem RowDone.tailValues (d : RowDone C P Ty) (selected : RowBoundarySelected)
           · exact beq_iff_eq.mpr addr
           exfalso
           have strict := d.argument_strict events (.inl ⟨d.fn, ws, dest, true, rfl, rfl, d.body⟩) actual hk
-            written cut (RowOperands.holder_valid d.toRowContext events (List.mem_of_getElem? actual)) limit atNow
+            written cut (RowOperands.holder_valid d.toRowContext.toInput events (List.mem_of_getElem? actual)) limit atNow
             fresh (outer.formedAt early formed away) fun word => by
               rw [typesNow]
               exact (wordPos_root (show s.root? q.root = u.root? q.root from first _ fun n _ => away n)).trans word

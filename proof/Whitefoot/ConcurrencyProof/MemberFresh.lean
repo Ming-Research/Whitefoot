@@ -31,7 +31,7 @@ theorem stored_there (owned : StoredHandlesLive u) {p : Place} {h : Held} (get :
 
 /-- A strand accesses no binding of an activation that a step of a strand
 separated from it begins. -/
-theorem begunApart {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop}
+theorem begunApart {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : CellDomain}
     (facts : MemberFacts c env J V den T N) (reach : Reaches c env (Machine.start c) m)
     (first : stepAt c env m src = some m₁) (sides : Sides m src.concerns t) (keeps : Keeps m N)
     (he : e ∈ N.trace.toList) (es : e.strand = t) (under : t <+: e.origin) (kind : e.kind = .access a)
@@ -67,7 +67,7 @@ open MemberFresh
 
 variable {C P : Type} [Code C P] {c : C} {env : Env} {m n m₁ m₂ : Machine P}
   {src src' : StepSource} {o : ObjId} {y : Strand P} {f : Frame P} {source : Place → Prop}
-  {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q} {R : Place → Owned → Prop}
+  {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q} {R : CellDomain}
   (T : InTurn c env m m₁ n m₂ src src')
 include T
 
@@ -92,7 +92,7 @@ theorem eventAfter {e : Event} (he : e ∈ stepEvents n m₂) {a : Access} (kind
     cases other
 
 /-- What the two steps use of the statements about the execution. -/
-structure Uses (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q) (R : Place → Owned → Prop)
+structure Uses (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q) (R : CellDomain)
     (m m₂ : Machine P) (s t : StrandId) : Prop where
   atomic : AtomicExclusive
   moves : HandlesMove

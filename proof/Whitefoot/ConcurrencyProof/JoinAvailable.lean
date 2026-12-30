@@ -26,7 +26,7 @@ namespace Kernel
 namespace JoinProtection
 
 variable {C P Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q}
-  {T : Place → Owned → Prop} {b : MemberSite P} {m n : Machine P}
+  {T : CellDomain} {b : MemberSite P} {m n : Machine P}
   {env : Env} {y : StrandId} {st : Strand P} {ids : List StrandId} {k : MemberKey}
   {p : Place}
 
@@ -650,7 +650,7 @@ private theorem protectedTarget (facts : MemberFacts c env J V den T m)
 
 /-- Facts from a completed child's comparison and the contribution law
 at its actual initial copies. -/
-private structure Returned (c : C) (env : Env) (T : Place → Owned → Prop)
+private structure Returned (c : C) (env : Env) (T : CellDomain)
     (m : Machine P) (b : MemberSite P) (z : StrandId) (key : MemberKey)
     (child : Strand P) (u : Machine P) : Prop where
   done : child.completed = true
@@ -661,7 +661,7 @@ private structure Returned (c : C) (env : Env) (T : Place → Owned → Prop)
     ∀ cl : CellPart, cl.In b.cells → a.place.overlaps (b.starter.reached cl.cell) = false
   leaves : ∀ cl : CellPart, cl.In b.cells →
     let p := cl.copy (z, 0)
-    cl.family.Leaves (T cl.cell) cl.family.initialCopy cl.family.initialCopy
+    cl.family.Leaves (T cl) cl.family.initialCopy cl.family.initialCopy
       (u.store.get? p) (u.store.get? p)
 
 private theorem returned (facts : MemberFacts c env J V den T m)
@@ -726,10 +726,10 @@ private theorem typedCopy {f : Family} {U : Owned → Prop} {value : Option Held
 /-- What `CellsLawfulIn` gives of each part of a launched site's cells. -/
 theorem partLawful (facts : MemberFacts c env J V den T m)
     (launch : b.Occurs c env m) (cl : CellPart) (hc : cl.In b.cells) :
-    cl.family.Lawful (T cl.cell) ∧
-    (cl.family.Holds (T cl.cell) (b.store.get? (b.starter.reached cl.cell)) ∨
+    cl.family.Lawful (T cl) ∧
+    (cl.family.Holds (T cl) (b.store.get? (b.starter.reached cl.cell)) ∨
       cl.sub ≠ [] ∧ b.store.get? (b.starter.reached cl.cell) = none) ∧
-    cl.EntryTypeAtJoin c env m b.starter b.cells b.next (T cl.cell) := by
+    cl.EntryTypeAtJoin c env m b.starter b.cells b.next (T cl) := by
   obtain ⟨pre, current, run, pending, ⟨fs, stack⟩, ⟨evs, row⟩, _, step, rest⟩ := launch
   exact facts.lawful _ _ _ _ _ _ _ _ _ _ ⟨pre, .step _ _ _ (.strand b.starter.id) step rest⟩
     (List.mem_of_find?_eq_some current) run pending stack row hc
@@ -738,7 +738,7 @@ theorem partLawful (facts : MemberFacts c env J V den T m)
 operation's, so it holds a value. -/
 theorem targetHolds (facts : MemberFacts c env J V den T m) (launch : b.Occurs c env m)
     {cl : CellPart} (hc : b.Uses c env cl) :
-    cl.family.Holds (T cl.cell) (b.store.get? (b.starter.reached cl.cell)) := by
+    cl.family.Holds (T cl) (b.store.get? (b.starter.reached cl.cell)) := by
   rcases (partLawful facts launch cl hc.1).2.1 with holds | ⟨_, empty⟩
   · exact holds
   · cases family : cl.family with
