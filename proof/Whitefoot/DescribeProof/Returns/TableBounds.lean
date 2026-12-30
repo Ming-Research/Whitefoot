@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.Returns.Written
-import Whitefoot.DescribeProof.SavedPlaces.Entering
+import Whitefoot.DescribeProof.HeldReferences.Known
+import Whitefoot.DescribeProof.SavedPlaces.Acts
 
 /-! # Location checks for all selected table operands -/
 
@@ -20,11 +21,12 @@ theorem table_bounds (laws : StateLaws σ) (well : st.WellFormed = true)
     (one : ∀ w ∈ callWrites σ info st.canon, ∃ t qs, chosenTargets st v w = [t] ∧
       rowPlaces σ st v a.store w.1 t w.2 = some qs)
     (saved : ∀ e ∈ params, ∀ r ty, info.refs.lookup e.name = some r → σ.referent e.ty = some ty →
+      st.tyOf (st.canon r) = some e.ty → contentIn (evalAll σ v st) (st.canon r) = some e.held →
       ∀ t, (st.targetsOf st.nodes.length (st.canon r)).filter (RefTarget.selected v (evalAll σ v st)) = [t] →
       targetAt σ st v a.store t e.held ty = true →
       (st.writeSource (st.locationsOf t) t.root (st.canon r)).locs ≠ [] →
       (¬ ∃ row, (st.canon r, row) ∈ callWrites σ info st.canon) →
-      NamedReference st v a (st.canon r) t.root e.held (st.locationsOf t (st.canon r)))
+      NamedValue st v a (st.canon r))
     (op : String) (k : Nat) (t : TableTarget) (member : (k, t) ∈ (tableCall st info op).windows)
     (selected : t.target.selected v (evalAll σ v st) = true) :
     t.src.within σ (v.place t.src.root) (t.src.projection.bind (contentIn (evalAll σ v st)))
@@ -52,7 +54,15 @@ theorem table_bounds (laws : StateLaws σ) (well : st.WellFormed = true)
   rw [← CallReads.targetsOf_canon canon] at only
   rw [only, List.mem_singleton] at hit
   subst u
-  obtain ⟨ev, found, named⟩ := saved e he r ty lookup refers t.target only actual empty written
+  have known : st.placesKnown (st.canon r) = true := by
+    unfold State.placesKnown
+    rw [HeldReferences.known_canon st _ canon]
+    exact EntryRows.references_known (Bool.and_eq_true_iff.mp formed).1 lookup
+  have refer : ((st.tyOf (st.canon r)).bind σ.referent).isSome = true := by
+    rw [typed, Option.bind_some, refers]
+    rfl
+  have value := saved e he r ty lookup refers typed read t.target only actual empty written
+  obtain ⟨ev, found, named⟩ := value known refer t.target only e.held read
   have same := Option.some.inj (found.symm.trans version)
   subst ev
   dsimp only [State.writeSource, State.rangeSource]
