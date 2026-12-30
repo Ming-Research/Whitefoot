@@ -82,7 +82,7 @@ structure SelectedEffects (R : Reader) (src : SourceProgram) (env : Env) (start 
     (m : Machine SourcePt) (xs : List (Machine SourcePt)) : Prop where
   others : Others.WaitingRoots R src m xs
   incoming : ArrivalsReached R src env start m xs
-  objects : ∀ u ys, xs = u :: ys → ObjectPrefix.ObjectStep R src env m u ys
+  objects : ∀ u ys, xs = u :: ys → ObjectPrefix.ObjectActions R src env m u ys
 
 open StrandLocal in
 /-- A strict predecessor already proved where its state can read. The
@@ -124,6 +124,25 @@ theorem selectedOthers {ms : Nat → Machine SourcePt} {ss : Nat → StepSource}
       exact Arrivals.holds_within_on (R := (w.realized src env start received).selected ms ss (i+1))
         rfl (land.inputs.arrived (Nat.le_of_lt earlier))
 
+/-- The source of the last step is strict, including for a host step.
+Only the actions concerning creation, handback and waits remain local inputs. -/
+theorem selectedObjects {ms : Nat → Machine SourcePt} {ss : Nat → StepSource} {n : Nat}
+    (land : LandsOn w permits src env start received ms ss n)
+    (actions : ∀ u ys, prior ms n = u :: ys → ObjectPrefix.ObjectActions R src env (ms n) u ys) :
+    ∀ u ys, prior ms n = u :: ys → ObjectPrefix.ObjectStep R src env (ms n) u ys := by
+  intro u ys eq
+  refine ⟨actions u ys eq, ?_⟩
+  cases n with
+  | zero => cases eq
+  | succ i =>
+    rw [prior] at eq
+    obtain ⟨rfl, rfl⟩ := List.cons.inj eq
+    have lt := Nat.lt_succ_self i
+    intro o there unheld
+    exact Kernel.UnheldStates.step_left_on (land.inputs.reached lt)
+      (land.inputs.path.cut (Nat.le_of_lt lt)).reaches (fun _ => rfl) (fun _ _ _ _ _ => rfl)
+      (land.inputs.path.taken i lt) unheld there
+
 theorem selectedLocal {ms : Nat → Machine SourcePt} {ss : Nat → StepSource} {n : Nat}
     (land : LandsOn w permits src env start received ms ss n)
     (parts : PartsAt R src env start received (ms n) (prior ms n))
@@ -146,7 +165,7 @@ theorem selectedLocal {ms : Nat → Machine SourcePt} {ss : Nat → StepSource} 
   others := selectedOthers land past effects.others
   incoming := effects.incoming
   prepares := fun s f ready comes => (noLaunchAt land s f ready comes.2).elim
-  objects := effects.objects
+  objects := selectedObjects land effects.objects
   rows := .of_launchFree (b := R.started src start received) (sourceJudged land.accepts)
     land.contexts.sites land.rows.texts land.rows.once land.launchFree
   local_ := parts.local_
@@ -158,6 +177,7 @@ theorem programFacts (h : StaticPremises w permits src env start received) (cove
 
 #print axioms Transfers.edges
 #print axioms selectedOthers
+#print axioms selectedObjects
 #print axioms selectedLocal
 
 end Kernel.JointInduction.ReaderCalls
