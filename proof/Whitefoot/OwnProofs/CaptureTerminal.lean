@@ -94,7 +94,7 @@ theorem terminal_captures (tc : TypeCells Ty) (a : AState Ty) (old : Valuation)
   · intro g mem valid
     refine ⟨?_, fixed v same g mem⟩
     intro reb existsSel
-    have hit := (ok g).1 existsSel
+    have hit : holderSelected tc (read g) s act g = true := (ok g).1 existsSel
     unfold holderSelected at hit ⊢
     cases he : s.root? (.binding act g.name) with
     | none => simp [he] at hit
@@ -107,7 +107,7 @@ theorem terminal_captures (tc : TypeCells Ty) (a : AState Ty) (old : Valuation)
         obtain ⟨l, hl, holds⟩ := List.any_eq_true.mp hit
         exact List.any_eq_true.mpr ⟨l, hl, (locHolds_congr l _ _ (agree g mem valid reb l hl)).trans holds⟩
   · intro g mem valid reb existsLoc
-    have hit := (ok g).2 existsLoc
+    have hit : holderLocated tc (read g) s rt act g = true := (ok g).2 existsLoc
     unfold holderLocated at hit ⊢
     cases he : s.root? (.binding act g.name) with
     | none => simp [he] at hit
