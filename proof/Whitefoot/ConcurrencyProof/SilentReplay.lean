@@ -70,10 +70,12 @@ theorem Silent.lift (path : Silent c env m n) (I : Inputs c env) (reach : Reache
     (live : a ≠ .terminate) (visible : stepEvents m p ≠ []) :
     ∃ q, stepAt c env.unordered n a = some q ∧ EventsAlike (stepEvents n q) (stepEvents m p) ∧
       q.ended = p.ended ∧
+      n.strand? a.concerns = m.strand? a.concerns ∧
+      n.counts (m.originOf a.concerns) = m.counts (m.originOf a.concerns) ∧
       (∀ e ∈ stepEvents m p, ∀ root, e.names root → Avoid c env root m n) ∧
       (p.ended = none → ∃ r, Silent c env p r ∧ Machine.Alike r q) := by
   induction path generalizing p with
-  | nil => exact ⟨_, step, .refl _, rfl, fun _ _ _ _ => .nil _, fun _ => ⟨_, .nil _, .refl _⟩⟩
+  | nil => exact ⟨_, step, .refl _, rfl, rfl, rfl, fun _ _ _ _ => .nil _, fun _ => ⟨_, .nil _, .refl _⟩⟩
   | @cons x y z s next quiet rest ih =>
     have ne : a ≠ s := by
       rintro rfl
@@ -84,14 +86,17 @@ theorem Silent.lift (path : Silent c env m n) (I : Inputs c env) (reach : Reache
     have vis : stepEvents y w ≠ [] := by
       intro empty
       exact visible (by simpa [empty] using side.events.symm.1)
-    obtain ⟨v, last, events, ended, avoid, after⟩ := ih (reach.tail next)
+    obtain ⟨v, last, events, ended, actor, counts, avoid, after⟩ := ih (reach.tail next)
       (by rwa [quiet_trace reach next quiet]) side.stepN vis
-    refine ⟨v, last, events.trans side.events, ended.trans side.ended, ?_, ?_⟩
+    have beside := F.beside.1
+    rw [beside.origin] at counts
+    refine ⟨v, last, events.trans side.events, ended.trans side.ended,
+      actor.trans beside.strand, counts.trans beside.counts, ?_, ?_⟩
     · intro e he root names
       obtain ⟨d, hd, al⟩ := side.events.mem he
       refine .cons next quiet ?_ (avoid d hd root (al.names names))
       intro act mem name eq
-      exact F.beside.1.names e he act mem name (eq ▸ names)
+      exact beside.names e he act mem name (eq ▸ names)
     · intro running
       obtain ⟨u, t, left, right, silent, _, alike⟩ := F.diamond running
       obtain rfl := Option.some.inj (side.stepN.symm.trans right)
@@ -125,18 +130,25 @@ theorem Meet.visible (h : Meet c env m n) (I : Inputs c env)
     (y : stepAt c env.unordered n a = some q) (live : a ≠ .terminate)
     (vx : stepEvents m p ≠ []) (vy : stepEvents n q ≠ []) :
     EventsAlike (stepEvents m p) (stepEvents n q) ∧ p.ended = q.ended ∧
+    m.strand? a.concerns = n.strand? a.concerns ∧
+    m.counts (m.originOf a.concerns) = n.counts (m.originOf a.concerns) ∧
     (∀ e ∈ stepEvents m p, ∀ root, e.names root → Compared c env root m n) ∧
     (p.ended = none → Meet c env p q) := by
   obtain ⟨u, v, l, r, same⟩ := h
   have ru := l.reached left
   have rv := r.reached right
-  obtain ⟨w, sw, ew, endw, aw, postw⟩ := l.lift I left free x live vx
-  obtain ⟨d, sd, ed, endd, ad, postd⟩ := r.lift I right free' y live vy
+  obtain ⟨w, sw, ew, endw, lw, cw, aw, postw⟩ := l.lift I left free x live vx
+  obtain ⟨d, sd, ed, endd, ld, cd, ad, postd⟩ := r.lift I right free' y live vy
   obtain ⟨j, sj, label, al⟩ := alikeRespectsSteps C P c env u v w a ru rv same sw
   obtain rfl := Option.some.inj (sd.symm.trans sj)
   have blocks := (ew.symm.trans label.2.1.symm).trans ed
   have ends := endw.symm.trans (al.ended.trans endd)
-  refine ⟨blocks, ends, ?_, ?_⟩
+  have actor := lw.symm.trans ((same.strands a.concerns).trans ld)
+  have origin : m.originOf a.concerns = n.originOf a.concerns := by
+    unfold Machine.originOf
+    rw [actor]
+  rw [← origin] at cd
+  refine ⟨blocks, ends, actor, cw.symm.trans ((same.counts _).trans cd), ?_, ?_⟩
   · intro e he root names
     obtain ⟨e', he', like⟩ := blocks.symm.mem he
     exact ⟨u, v, aw e he root names, ad e' he' root (like.names names), ru, rv, same⟩

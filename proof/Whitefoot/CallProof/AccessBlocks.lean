@@ -1,6 +1,5 @@
 import Whitefoot.CallProof.MemberTrace
 import Whitefoot.ConcurrencyProof.SilentReplay
-import Whitefoot.ConcurrencyProof.StrandSteps
 import Whitefoot.OpenOrders
 
 /-! # Matching visible turns up to a designated event -/
@@ -106,7 +105,10 @@ private theorem align (I : Inputs c env) (X : Cut c env last i e u v a)
     (xs : Reaches c env m u) (ys : Reaches c env n w)
     (same : m.trace = n.trace) (meet : Meet c env m n)
     (fuel : Nat) (bound : i < m.trace.size + fuel) :
-    a = b ∧ u.trace = w.trace ∧ v.trace = z.trace ∧ Meet c env u w ∧
+    a = b ∧ u.trace = w.trace ∧ v.trace = z.trace ∧
+      u.strand? a.concerns = w.strand? a.concerns ∧
+      u.counts (u.originOf a.concerns) = w.counts (u.originOf a.concerns) ∧
+      Meet c env u w ∧
       ∀ root, e.names root → Compared c env root u w := by
   induction fuel generalizing m n with
   | zero =>
@@ -122,7 +124,7 @@ private theorem align (I : Inputs c env) (X : Cut c env last i e u v a)
     have al := sx.advance I (reaches_unordered left) (reaches_unordered right) (by rwa [← tx]) meet
     have pair := sy.advance I (reaches_unordered right) (reaches_unordered rx) (by rwa [← ty]) al.symm
     obtain rfl := commonSource rx ry equal step next live active vis nonempty post tail
-    obtain ⟨blocks, _, reads, more⟩ := pair.symm.visible I (reaches_unordered rx)
+    obtain ⟨blocks, _, actor, counts, reads, more⟩ := pair.symm.visible I (reaches_unordered rx)
       (reaches_unordered ry) fx fy (openOrdersAllowEveryStep _ _ c env _ _ _ step)
       (openOrdersAllowEveryStep _ _ c env _ _ _ next) live vis nonempty
     have lengths := congrArg List.length blocks.1
@@ -137,7 +139,7 @@ private theorem align (I : Inputs c env) (X : Cut c env last i e u v a)
     have inside' := (Array.getElem?_eq_some_iff.mp Y.seen).1
     rcases pos with ⟨rfl, rfl, rfl⟩ | ⟨le, rest⟩ <;>
       rcases loc with ⟨rfl, rfl, rfl⟩ | ⟨le', rest'⟩
-    · exact ⟨rfl, equal, traces, pair.symm, reads e (StrandTrace.mem_events X.fresh X.seen)⟩
+    · exact ⟨rfl, equal, traces, actor, counts, pair.symm, reads e (StrandTrace.mem_events X.fresh X.seen)⟩
     · omega
     · omega
     · refine ih (rx.tail step) (ry.tail next) rest rest' traces (more (still rest X.step)) ?_
@@ -150,55 +152,81 @@ theorem Cut.alignWith (X : Cut c env last i e u v a) (I : Inputs c env)
     a = b ∧ u.trace = w.trace ∧ v.trace = z.trace ∧ Compared c env acc.place.root u w := by
   obtain ⟨_, left⟩ := event_access (StrandTrace.mem_events X.fresh X.seen) kind
   obtain ⟨_, right⟩ := event_access (StrandTrace.mem_events Y.fresh Y.seen) kind
-  obtain ⟨src, before, after, _, reads⟩ := align I X Y (cause X.reach X.step left).2.1
+  obtain ⟨src, before, after, _, _, _, reads⟩ := align I X Y (cause X.reach X.step left).2.1
     (cause Y.reach Y.step right).2.1 free (.refl _) (.refl _) X.reach Y.reach rfl
     ⟨_, _, .nil _, .nil _, .refl _⟩ (i + 1) (by omega)
   exact ⟨src, before, after, reads _ (StepsPass.names_access kind rfl)⟩
 
-/-- A ready visible turn stays ready across a silent extension, so
-the extension cannot step its actor or deliver a host result to it. -/
-private theorem Silent.actor (path : Silent c env m n) (I : Inputs c env)
-    (reach : Reached c env m) (free : ¬ Race m.trace)
-    (step : stepAt c env.unordered m a = some p) (live : a ≠ .terminate)
-    (visible : stepEvents m p ≠ []) {st : Strand P} (look : m.strand? a.concerns = some st) :
-    n.strand? a.concerns = some st := by
-  induction path generalizing p with
-  | nil => exact look
-  | @cons x y z s next quiet _ ih =>
-    have ne : a ≠ s := by
-      rintro rfl
-      obtain rfl := Option.some.inj (step.symm.trans next)
-      exact visible quiet
-    have fork : Fork c env x p y a s := ⟨I, reach, free, step, next, live, ne, quiet⟩
-    obtain ⟨w, side⟩ := fork.replay
-    have vis : stepEvents y w ≠ [] := by
-      intro empty
-      exact visible (by simpa [empty] using side.events.symm.1)
-    have other := CommutingSteps.concerned reach step next live fork.liveRight ne
-    exact ih (reach.tail next) (by rwa [quiet_trace reach next quiet]) side.stepN vis
-      (StrandSteps.otherKeeps reach next look other)
+/-- A taken member gives a visible turn without requiring the child
+to have stepped. Its strand is fresh just before this launch. -/
+private theorem launch_event {ms : Nat → Machine P} {p j : Nat} {st : Strand P} {g : Frame P}
+    {xs : List (P × List (String × Held))} {cs : List Cell} {next : P} {y : StrandId} {k : MemberKey}
+    (L : MemberLaunch c env ms p j st g xs cs next y k) :
+    ∃ i e, AtTurn ms j i e := by
+  have inv := FrameStep.inv_reaches L.begins.begins.running.1 (FrameStep.inv_start c)
+  have fresh : (ms j).strand? y = none := by
+    rw [L.id]
+    exact FrameSample.freshStrand inv _ (Nat.le_add_right _ _)
+  have other : y ≠ st.id := by
+    intro eq
+    rw [eq, L.site.1] at fresh
+    cases fresh
+  obtain ⟨child, look⟩ := L.child
+  have changed : (ms (j + 1)).strand? y ≠ (ms j).strand? y := by
+    rw [look, fresh]
+    simp
+  have step : stepAt c env (ms j) (.strand st.id) = some (ms (j + 1)) := L.begins.begins.step
+  obtain ⟨e, he, _⟩ := ((FrameStep.stepAt_rel inv step).strands y other changed).2
+  obtain ⟨i, low, seen⟩ := HandleOrder.step_index he
+  exact ⟨i, e, low, seen⟩
 
-/-- In particular the start of a child identifies the starter's whole
-record before the launch, including its stack and inherited redirects.
-The two stores at that point can differ. -/
-theorem Cut.sameActor {s t : StrandId} {x y : Strand P}
-    (X : Cut c env last i e u v (.strand s)) (I : Inputs c env)
-    (Y : Cut c env last i e w z (.strand t)) (free : ¬ Race w.trace)
-    (left : u.strand? s = some x) (right : w.strand? t = some y) :
-    s = t ∧ u.trace = w.trace ∧ v.trace = z.trace ∧ x = y := by
-  obtain ⟨src, before, after, ⟨l, r, one, two, same⟩, _⟩ := align I X Y
-    (by simp) (by simp) free (.refl _) (.refl _) X.reach Y.reach rfl
-    ⟨_, _, .nil _, .nil _, .refl _⟩ (i + 1) (by omega)
-  have st := StepSource.strand.inj src
-  subst t
-  have a₁ : l.strand? s = some x := one.actor (a := .strand s) I (reaches_unordered X.reach) (by rwa [before])
-    (openOrdersAllowEveryStep _ _ c env _ _ _ X.step) (by simp)
-    (List.ne_nil_of_mem (StrandTrace.mem_events X.fresh X.seen)) left
-  have a₂ : r.strand? s = some y := two.actor (a := .strand s) I (reaches_unordered Y.reach) free
-    (openOrdersAllowEveryStep _ _ c env _ _ _ Y.step) (by simp)
-    (List.ne_nil_of_mem (StrandTrace.mem_events Y.fresh Y.seen)) right
-  exact ⟨rfl, before, after, Option.some.inj (a₁.symm.trans ((same.strands s).trans a₂))⟩
+/-- Find the chosen launch on the requested run by an event index.
+Only the chosen launch needs a race-free predecessor. The starter's
+count distinguishes successive visits to the same source point. -/
+theorem compareLaunches (I : Inputs c env) (sites : SitesAnyStore (P := P) c)
+    {xs ys : Nat → Machine P} {p q j l : Nat} {s t : Strand P} {f g : Frame P}
+    {as bs : List (P × List (String × Held))} {cs ds : List Cell} {r h : P}
+    {y : StrandId} {k : MemberKey}
+    (x : RunTo c env xs p) (z : RunTo c env ys q) (same : xs p = ys q)
+    (L : MemberLaunch c env xs p j s f as cs r y k)
+    (R : MemberLaunch c env ys q l t g bs ds h y k) (free : ¬ Race (ys l).trace) :
+    s = t ∧ f = g ∧ (xs j).counts k.origin = (ys l).counts k.origin ∧
+      (xs j).trace = (ys l).trace ∧ (xs (j + 1)).trace = (ys (l + 1)).trace ∧
+      Meet c env (xs j) (ys l) := by
+  obtain ⟨i, e, recorded⟩ := launch_event R
+  have seen : (xs p).trace[i]? = some e := by rw [same]; exact recorded.endpoint z R.begins.lt
+  have low := Nat.le_trans (HandlePlaces.start_size R.begins.begins.running.1) recorded.fresh
+  obtain ⟨u, lt, at_⟩ := turn_of_event x seen (fun bad => Nat.not_lt_of_ge low (StrandTrace.inside bad))
+  obtain ⟨src, step⟩ := x.2 u lt
+  have first : stepAt c env (ys l) (.strand t.id) = some (ys (l + 1)) := R.begins.begins.step
+  have host := (source step (StrandTrace.mem_events at_.fresh at_.seen)).2.symm.trans
+    (source first (StrandTrace.mem_events recorded.fresh recorded.seen)).2
+  have live : src ≠ .terminate := by
+    rintro rfl
+    cases host
+  have X : Cut c env (xs p) i e (xs u) (xs (u + 1)) src :=
+    ⟨x.started (Nat.le_of_lt lt), step, x.reaches lt (Nat.le_refl _), at_.fresh, at_.seen⟩
+  have Y : Cut c env (xs p) i e (ys l) (ys (l + 1)) (.strand t.id) :=
+    ⟨R.begins.begins.running.1, first, by rw [same]; exact z.reaches R.begins.lt (Nat.le_refl _),
+      recorded.fresh, recorded.seen⟩
+  obtain ⟨eq, before, after, actor, count, meet, _⟩ := align I X Y live (by simp) free
+    (.refl _) (.refl _) X.reach Y.reach rfl ⟨_, _, .nil _, .nil _, .refl _⟩ (i + 1) (by omega)
+  subst src
+  have look : (xs u).strand? t.id = some t := actor.trans R.site.1
+  obtain ⟨_, pending, mode, ⟨fs, frames⟩, store, evs, row⟩ := R.site
+  have site : AtSite c (xs u) t g bs ds h :=
+    ⟨look, pending, mode, ⟨fs, frames⟩, sites _ _ _ _ _ _ _ _ _ row _⟩
+  change (xs u).counts ((xs u).originOf t.id) = (ys l).counts ((xs u).originOf t.id) at count
+  rw [FrameSample.originOf_top look frames, ← R.origin] at count
+  have number : ((xs u).counts k.origin).sites = k.site := by
+    rw [count, R.origin]
+    exact R.count.symm
+  have index := (launch_index x lt site step L R.origin.symm number).1
+  subst u
+  obtain ⟨actorEq, frameEq⟩ := LaunchViews.atSite_unique (x.started (Nat.le_of_lt lt)) L.site site
+    (L.origin.symm.trans R.origin)
+  exact ⟨actorEq, frameEq, count, before, after, meet⟩
 
-#print axioms Cut.sameActor
+#print axioms compareLaunches
 
 end Kernel.AccessComparison

@@ -23,18 +23,25 @@ structure AtTurn (ms : Nat → Machine P) (t i : Nat) (e : Event) : Prop where
   fresh : (ms t).trace.size ≤ i
   seen : (ms (t + 1)).trace[i]? = some e
 
-theorem turn_of_access (run : RunTo c env ms p) (seen : (ms p).trace[i]? = some e)
-    (kind : e.kind = .access a) : ∃ t < p, AtTurn ms t i e := by
+/-- Locate this occurrence on the supplied run, including when the
+event was emitted by a launch before its child made any access. -/
+theorem turn_of_event (run : RunTo c env ms p) (seen : (ms p).trace[i]? = some e)
+    (later : (Machine.start c : Machine P).trace[i]? ≠ some e) : ∃ t < p, AtTurn ms t i e := by
   induction p with
   | zero =>
     rw [run.1] at seen
-    exact (Machine.start_event_access (List.mem_of_getElem? (Array.getElem?_toList.trans seen)) a kind).elim
+    exact (later seen).elim
   | succ p ih =>
     by_cases old : i < (ms p).trace.size
     · have pre := prefix_of_reaches (run.started (Nat.le_succ p)) (run.reaches (Nat.le_succ p) (Nat.le_refl _))
       obtain ⟨t, lt, at_⟩ := ih (run.before (Nat.le_succ p)) ((getElem?_of_prefix pre old).symm.trans seen)
       exact ⟨t, Nat.lt_succ_of_lt lt, at_⟩
     · exact ⟨p, Nat.lt_succ_self _, Nat.le_of_not_gt old, seen⟩
+
+theorem turn_of_access (run : RunTo c env ms p) (seen : (ms p).trace[i]? = some e)
+    (kind : e.kind = .access a) : ∃ t < p, AtTurn ms t i e :=
+  turn_of_event run seen fun h =>
+    Machine.start_event_access (List.mem_of_getElem? (Array.getElem?_toList.trans h)) a kind
 
 omit [Code C P] in
 theorem event_access (mem : e ∈ stepEvents m m') (kind : e.kind = .access a) :

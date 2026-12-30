@@ -1,5 +1,6 @@
 import Fixtures.MemberStores
 import Whitefoot.CallProof.AccessTurns
+import Whitefoot.SourceLaunches
 import Whitefoot.Determinism
 import Fixtures.MemberOrigins
 import Whitefoot.ConcurrencyProof.ReleasePrefix
@@ -34,22 +35,29 @@ namespace Probe.AccessComparison
 
 open Kernel Kernel.CallProof
 
-/-- At the same recorded child start, compare the starter and the
-launch frame before asking for any access by the child. -/
-example {C P : Type} [Code C P] {c : C} {env : Env}
-    {last u v w z : Machine P} {i : Nat} {s t : Strand P} {f g : Frame P}
-    {child o : StrandId} {xs ys : List (P × List (String × Held))}
-    {cs ds : List Cell} {p q : P}
-    (I : Kernel.AccessComparison.Inputs c env)
-    (X : Kernel.AccessComparison.Cut c env last i ⟨s.id, .start child, o, false⟩ u v (.strand s.id))
-    (Y : Kernel.AccessComparison.Cut c env last i ⟨s.id, .start child, o, false⟩ w z (.strand t.id))
-    (free : ¬ Race w.trace) (one : AtSite c u s f xs cs p) (two : AtSite c w t g ys ds q) :
-    s = t ∧ f = g := by
-  obtain ⟨_, _, _, eq⟩ := X.sameActor I Y free one.1 two.1
-  subst t
-  obtain ⟨_, left⟩ := one.2.2.2.1
-  obtain ⟨_, right⟩ := two.2.2.2.1
-  exact ⟨rfl, (List.cons.inj (left.symm.trans right)).1⟩
+/-- The launch chosen by the endpoint reading and the requested
+run agree on the starter even before the child makes an access. -/
+example {c : Started SiteCode} {env : Env} {xs : Nat → Machine SourcePt} {p j : Nat}
+    {s : Strand SourcePt} {f g : Frame SourcePt} {m : Machine SourcePt}
+    {as : List (SourcePt × List (String × Held))} {cs : List Cell} {r : SourcePt}
+    {y : StrandId} {k : MemberKey} (I : Kernel.AccessComparison.Inputs c env)
+    (run : RunTo c env xs p) (mem : (y, k) ∈ (xs p).members)
+    (L : MemberLaunch c env xs p j s f as cs r y k)
+    (selected : Launched c env (xs p) k.origin k.site m g) :
+    m.strand? s.id = some s ∧ f = g ∧ (xs j).counts k.origin = m.counts k.origin ∧
+      Kernel.AccessComparison.Meet c env (xs j) m := by
+  obtain ⟨st, entries, cells, next, v, site, first, rest⟩ := selected.passed
+  obtain ⟨ys, q, l, z, done, lt, start, after⟩ := path_through selected.reached first rest
+  have present : (y, k) ∈ (ys q).members := by rw [done]; exact mem
+  obtain ⟨u, t, h, bs, ds, b, R⟩ := member_launched z present L.begins.taken
+  have site' : AtSite c (ys l) st g entries cells next := by rw [start]; exact site
+  have first' : stepAt c env (ys l) (.strand st.id) = some (ys (l + 1)) := by rw [start, after]; exact first
+  obtain ⟨rfl, rfl⟩ := launch_index z lt site' first' R selected.origin (by rw [start]; exact selected.count)
+  obtain ⟨actor, frame, count, _, _, meet⟩ :=
+    Kernel.AccessComparison.compareLaunches I (siteCode_sitesAnyStore c.code) run z done.symm L R
+      (by rw [start]; exact selected.raceFree)
+  rw [← start]
+  exact ⟨by rw [actor]; exact R.site.1, frame, count, meet⟩
 
 /-- Two numbered runs need not number the writing turn alike. The
 event index, even inside a longer block, identifies its input root. -/
