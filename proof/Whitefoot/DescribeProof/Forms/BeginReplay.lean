@@ -95,7 +95,8 @@ theorem begin_replay {D : Type} [Code D SourcePt] {R : Realized D SourcePt Ty} {
     (inside : ∀ a ∈ RowEvent.accesses events ++ [{kind := .read, place := p.place}],
       a.kind = .read ∧ a ∈ RowEvent.accesses evs)
     (since : SameOn (Readable ActOrder.machine.home s []) store t) (redirect : r.redirect = st.reach.redirect) :
-    (∀ e ∈ events, e.IsRead) ∧ Walks r t W (.gives t events p) ∧ t.placeExists p.place = true ∧
+    (∀ e ∈ events, e.IsRead) ∧ Walks r t W (.gives t events p) ∧
+      ({kind := .read, place := p.place} : Access).defined t r.holding = true ∧
       t.get? p.place = some (.owned (.handle i)) := by
   have apart := begin_prefix hfrom named unheld hp hm hfr hres
   let Z := fun root => Readable ActOrder.machine.home s [] root ∧ ∀ w ∈ RowEvent.accesses evs, w.kind ≠ .read → root ≠ w.place.root
@@ -107,12 +108,14 @@ theorem begin_replay {D : Type} [Code D SourcePt] {R : Realized D SourcePt Ty} {
     ⟨fun root h => since.root root h.1, fun act name h => since.act act name h.1⟩
   refine ⟨prefix_reads (passes (fun _ => .outside "")) (fun a mem =>
     (inside a (List.mem_append_left _ mem)).1), ?_⟩
-  refine handle_again (id := s) passes defined got (kept.trans later) redirect ?_ ?_
+  refine handle_again (id := s) passes defined got (kept.trans later) redirect ?_ ?_ ?_
   · intro a mem
     obtain ⟨read, there⟩ := inside a (List.mem_append_left _ mem)
     have here := apart a there read
     exact ⟨read, here.1, here⟩
   · obtain ⟨read, there⟩ := inside _ (List.mem_append_right _ List.mem_cons_self)
     exact apart _ there read
+  · obtain ⟨read, there⟩ := inside _ (List.mem_append_right _ List.mem_cons_self)
+    exact (apart _ there read).1
 
 end Kernel.FormsProof
