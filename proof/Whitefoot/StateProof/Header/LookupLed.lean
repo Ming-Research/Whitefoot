@@ -85,9 +85,9 @@ theorem counted_of_selects {R : Reader} {src : SourceProgram} {env : Env} {start
   obtain ⟨_, source, _, counted, held⟩ := select s act p a inputs standing st acts acts [] transfer
     state (List.append_nil _).symm a' out taken v hv covers
   intro r x mem known ref q hq valid t one _ _ _ _
-  obtain ⟨g, hg⟩ := held r x mem known
   obtain ⟨ty, ht⟩ := Option.isSome_iff_exists.1 ref
   obtain ⟨rt, hr, he⟩ := Option.bind_eq_some_iff.1 ht
+  obtain ⟨g, hg⟩ := held r x rt mem hr (Option.isSome_iff_exists.2 ⟨ty, he⟩) known
   obtain ⟨u, hu, at_⟩ := (source r x q g rt ty mem hq valid hg hr he known).1
   rw [one] at hu
   obtain rfl : t = u := List.cons.inj hu |>.1
@@ -135,6 +135,7 @@ theorem led_of_resolves (laws : StateLaws σ) (wf : E.WellFormed = true) (wi : I
     exact List.mem_singleton_self _
   have inside := (List.mem_filter.1 selected).1
   obtain ⟨l', hl', hd⟩ := List.any_eq_true.1 (List.all_eq_true.1 check.1.2 t inside)
+  have hd := (Bool.and_eq_true_iff.1 hd).1
   have eq := (described_path (i := fun _ => none) (j := fun _ => none) hd "" fun _ _ _ => rfl).1
   obtain rfl : l = l' := one_location ok hr hl hl' (root.symm.trans eq.symm)
   have cap := (described_path (i := fun _ => none) (j := fun _ => none) hd "" fun _ _ _ => rfl)

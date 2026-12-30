@@ -9,7 +9,7 @@ private theorem keepHeader {a b : Owned} {d : Need} (h : Holds d a) (same : Same
     (leaf : ∀ i rest, d ≠ .childAt i rest) : Holds d b := by
   cases same with
   | keyed => cases h
-  | agg _ _ _ _ size =>
+  | agg _ _ _ _ _ size =>
     cases h with
     | tag => exact .tag
     | count n => exact .count (size.symm.trans n)
@@ -39,7 +39,7 @@ theorem Holds.mixed {a b c : Owned} {d : Need} (ha : Holds d a) (hb : Holds d b)
     cases m with
     | left => exact ha
     | right => exact hb
-    | parts _ _ _ shape _ _ _ =>
+    | parts _ _ _ shape _ _ _ _ =>
       rcases shape with same | same
       · exact keepHeader ha same (by intros; simp)
       · exact keepHeader hb same (by intros; simp)
@@ -50,7 +50,7 @@ theorem entering_lookup {σ : StateSetting} {idx : String → Option Int} {path 
     {base : Place} {ty : σ.Ty} {proj : Option (Projection σ)} {g : Held} {ds : List Need} {y x : Owned}
     (lk : Lookup σ idx path base ty proj g ds y x) (pj : Bool) (cs : List ChangedPlace) :
     Lookup σ idx path base ty proj g ds (headerOverlay σ pj y x ty cs) x := by
-  have mix := FormsProof.headerOverlay_mix (σ := σ) pj y x ty cs y (.left y x)
+  have mix := headerOverlay_mix (σ := σ) pj y x ty cs
   exact ⟨fun d hd => (lk.version d hd).mixed (lk.store d hd) mix, lk.store, lk.resolve⟩
 
 end Kernel.StateProof.HeaderLookup

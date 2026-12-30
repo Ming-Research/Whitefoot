@@ -19,6 +19,21 @@ def Need.path : Need → Path
   | .count (n + 1) => [n]
   | _ => []
 
+/-- A demand beyond the entering width needs a store sequence with the
+same tag and enough slots. The two sequences may be stored differently. -/
+def GrowthFits (R : PlaceSet) (o x : Owned) (q : Path) : Prop :=
+  ∀ p i s, q = p ++ i :: s → R (tagsTo (some o) p) → ∀ hp t ps, o.at? p = some (.agg hp t ps) → ps.length ≤ i →
+    ∃ k xs, x.at? p = some (.agg k t xs) ∧ i < xs.length
+
+theorem GrowthFits.child {R : PlaceSet} {q : Path} {hp k : Bool} {t u i : Nat} {os xs : Parts} {a b : Owned}
+    (fits : GrowthFits R (.agg hp t os) (.agg k u xs) (i :: q))
+    (ha : (os.get? i).join = some a) (hb : (xs.get? i).join = some b) :
+    GrowthFits (placesBelow R [(some t, i)]) a b q := by
+  intro p j s eq room h v ps found le
+  have step := fits (i :: p) j s (by rw [eq]; rfl) (by rw [tagsTo_agg, ha]; exact room) h v ps
+  rw [at_cons, at_part, ha, at_cons, at_part, hb] at step
+  exact step found le
+
 private theorem enough {R : PlaceSet} {hp t k u} {os ys zs xs : Parts} {i : Nat} {tail : Path}
     (ends : os.length = ys.length ∨ (R [] ∧ os.length ≤ ys.length))
     (laid : os.length = zs.length ∨ (R [] ∧ os.length ≤ zs.length))
@@ -29,8 +44,8 @@ private theorem enough {R : PlaceSet} {hp t k u} {os ys zs xs : Parts} {i : Nat}
   · rcases laid with eq | ⟨_, le⟩ <;> omega
   rcases ends with eq | ⟨room, _⟩
   · omega
-  obtain ⟨ps, same, below⟩ := fits [] i tail rfl room hp t os rfl (Nat.le_of_not_gt old)
-  have le := roomy [] hp t zs ps room (.nil _) (.nil _) rfl same
+  obtain ⟨h, ps, same, below⟩ := fits [] i tail rfl room hp t os rfl (Nat.le_of_not_gt old)
+  have le := roomy [] hp h t zs ps room (.nil _) rfl same
   omega
 
 private theorem inside {ps : Parts} {i : Nat} {w : Owned} (h : (ps.get? i).join = some w) :
@@ -91,7 +106,7 @@ theorem Holds.overlay {N R : PlaceSet} {o y x z : Owned} {d : Need}
       obtain ⟨zs, rfl, size, one', kids'⟩ := laid.from_agg.resolve_left here
       have lz := enough len size roomy (tail := rest.path) fits (inside ha)
       by_cases named : N [(some t, i)]
-      · have eq := takes [i] (by rw [tagsTo_agg]; exact named) (.one lz) (.one (inside hb))
+      · have eq := takes [i] (by rw [tagsTo_agg]; exact named) (.one lz) (.one _ _)
         rw [at_part, at_part] at eq
         exact .childAt (eq.trans hb) xb
       obtain ⟨w, hw⟩ := Option.ne_none_iff_exists'.1 (show (os.get? i).join ≠ none from by
@@ -109,8 +124,9 @@ theorem Holds.overlay {N R : PlaceSet} {o y x z : Owned} {d : Need}
         · cases eq; exact .left _ _
         · cases eq; exact .right _ _
         · cases ew; cases eb; cases ec; exact m
+      have atB := (at_part k u xs i).trans hb
       exact .childAt hc (Holds.overlay (kids i w a hw ha) (kids' i w c hw hc)
-        (takes.child hc hb) (roomy.child hc hb) sub (GrowthFits.child fits hw hb) ya xb)
+        (takes.child hc atB) (roomy.child hc atB) sub (GrowthFits.child fits hw hb) ya xb)
 termination_by structural d
 
 variable {σ : StateSetting} {E I : State σ} {h : HeaderInfo} {nexts : List (State σ)}
@@ -132,7 +148,7 @@ theorem further_lookup (laws : StateLaws σ) (wf : E.WellFormed = true) (wi : I.
   have ends := backedge_differs laws wf wi formed kept next cover part first last typed start finish
   have laid := overlay_differs (σ := σ) (E.projectionOf r).isSome o x ty (h.placesOf r)
   obtain ⟨takes, roomy⟩ := overlay_takes laws ok (E.projectionOf r).isSome o x ty
-  have mix := FormsProof.headerOverlay_mix (σ := σ) (E.projectionOf r).isSome o x ty (h.placesOf r) o (.left o x)
+  have mix := headerOverlay_mix (σ := σ) (E.projectionOf r).isSome o x ty (h.placesOf r)
   exact ⟨o, start, fun d hd => Holds.overlay ends laid takes roomy mix (fits o start d hd)
     (lk.version d hd) (lk.store d hd), lk.store, lk.resolve⟩
 
