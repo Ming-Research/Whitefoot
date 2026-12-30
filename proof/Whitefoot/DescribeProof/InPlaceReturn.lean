@@ -390,23 +390,39 @@ theorem deferred_consumptions {R : Reader} {source : SourceProgram} {env : Env} 
     (along : AlongFrom R source m prior s f S inputs (some cut) done a held)
     (valid : ValidAs m s f.readAct events (S.applyAll done) a)
     {aside : List String} (beside : FormsProof.Beside f.readAct aside a.store t)
-    (keeps : KeepsReferences (S.applyAll done) f.readAct t a.store) :
+    (places : ∀ r, a.place r = (R.reading source m prior s f).place r)
+    (early : ∀ root, .leave root ∈ done → ∀ caller, (R.source source).fn? f.point.fn = some caller →
+      ∀ pos, root ∉ rootsBefore caller pos)
+    (leaves : ∀ pre root post, done = pre ++ .leave root :: post → (S.applyAll pre).formal? root = none)
+    {d : SymEdge (R.setting source)} (dst : d.dst = { f.point with phase := 4 }) :
     let scope := returnScope posInfo fn stmt f.point.pos f.point.phase []
     let rel := (R.params source).release f.point f.readAct scope
     let ctl := Control.scopeExit scope rel { f.point with phase := 4 }
     let acts := returnRest (R.setting source) (R.params source) fn f.point stmt 4
-    let last := S.applyAll (done ++ acts)
     execRow strand.reach (Code.rowAt (R.code source) f.point f.act) m.store [] = .ok t events ctl →
-    FormsProof.OnEdge R source f S (done ++ acts) →
+    d.acts = done ++ acts → FormsProof.OnEdge R source f S (done ++ acts) →
     (∀ x ∈ scope, referentBinding x = none) →
-    (∀ x ∈ scope, a.place x = some (Place.binding f.readAct x)) →
-    (∀ x ∈ scope, ∃ y ∈ last.roots, y.1 = x) →
-    (∀ x ∈ aside, ¬ OpenName x ∧ ∀ y ∈ last.roots, y.1 ≠ x) →
-    ∃ b out, AlongFrom R source m prior s f S inputs (some cut) (done ++ acts) b out ∧
-      ActsTaken (R.setting source) (S.applyAll done) acts a b held out ∧
-      b.place = a.place ∧ b.store = a.store.emptied (rel.map Prod.fst) ∧
-      RowLeaves m s f.readAct events t last b [] aside (leftOwed strand.reach last f.readAct ctl) := by
-  intro scope rel ctl acts last ran edge own places retained apart
+    (∀ x ∈ scope, FormsProof.HasRoot (S.applyAll done) x) →
+    (∀ x ∈ scope, ∀ next, R.stateAt source (SPt.of d.dst) = some next → (next.rootVer x).isSome = true) →
+    (∀ x ∈ aside, ¬ OpenName x ∧ ¬ FormsProof.HasRoot (S.applyAll done) x) →
+    ∃ b out, ActsTaken (R.setting source) (S.applyAll done) acts a b held out ∧
+      b.store = a.store.emptied (rel.map Prod.fst) ∧
+      GoingFrom R source m prior s f S inputs (some cut) strand.reach d t events ctl
+        (done ++ acts) scope [] [] aside b out := by
+  intro scope rel ctl acts ran shape edge own present stays apart
+  let last := S.applyAll (done ++ acts)
+  have roots : ∀ x, FormsProof.HasRoot last x ↔ FormsProof.HasRoot (S.applyAll done) x := by
+    intro x
+    unfold last
+    rw [State.applyAll_append]
+    exact consumes_roots (fun r => s!"{f.point.pos}.{f.point.phase} {s!"{r} released"}") x
+      (releasedRoots (R.params source) f.point scope) _
+  have retained : ∀ x ∈ scope, FormsProof.HasRoot last x :=
+    fun x hx => (roots x).2 (present x hx)
+  have keeps : KeepsReferences (S.applyAll done) f.readAct t a.store := by
+    intro r mem h there _
+    exact (beside.root (.binding f.readAct r.1) fun x hx eq =>
+      (apart x hx).2 ⟨r, mem, (Root.binding.inj eq).2⟩).trans there
   have noneEnded : endedIn last f.readAct (scope.map (Root.binding f.readAct)) = [] := by
     apply List.eq_nil_iff_forall_not_mem.mpr
     intro root mem
@@ -427,13 +443,40 @@ theorem deferred_consumptions {R : Reader} {source : SourceProgram} {env : Env} 
       (fun r => s!"{f.point.pos}.{f.point.phase} {s!"{r} released"}")
       (releasedRoots (R.params source) f.point scope) (pre := []) along edge
       (by simpa only [List.append_nil] using valid) keeps
-      (fun x hx => own x (sub x hx)) (fun x hx => places x (sub x hx)) owed
-  rw [mapped]
-  simp only [ctl, leftOwed, noneEnded]
-  refine ⟨b, out, after, taken, placed, store, validAfter, ?_, fun x hx => .inr (apart x hx),
-    fun _ _ impossible => nomatch impossible⟩
-  rw [owed, consumed_places, store]
-  exact beside_ended _ beside
+      (fun x hx => own x (sub x hx)) (fun x hx => by
+        rw [places]
+        exact reading_place (own x (sub x hx))) owed
+  have noLeave : ∀ act ∈ acts, ∀ root, act = .leave root → False := by
+    intro act mem root eq
+    simp only [acts, returnRest, beq_self_eq_true, ↓reduceIte] at mem
+    obtain ⟨_, _, rfl⟩ := List.mem_map.1 mem
+    cases eq
+  refine ⟨b, out, taken, by rw [mapped]; exact store, {
+    acts := by simp only [shape, List.nil_append, List.map_nil, List.append_nil]
+    early := fun root mem => ?_
+    leaves := fun pre root post eq => ?_
+    bound := fun _ h => by cases h
+    extras := fun _ h => by cases h
+    leads := .inr ⟨rel, by rw [dst, List.append_nil]⟩
+    hidden := fun x hx => .inr ⟨by rw [shape]; exact retained x hx, stays x hx⟩
+    along := after
+    places := fun r => by rw [placed, places]
+    left := ?_ }⟩
+  · rcases List.mem_append.1 mem with prev | later
+    · exact early root prev
+    · exact (noLeave _ later root rfl).elim
+  · obtain ⟨suffix, before⟩ := leave_before noLeave eq
+    exact leaves pre root suffix before
+  · have owedAt : leftOwed strand.reach (S.applyAll d.acts) f.readAct ctl =
+        owedConsumes strand.reach [] rel := by
+      rw [shape]
+      change owedConsumes strand.reach (endedIn last f.readAct (scope.map (Root.binding f.readAct))) rel = _
+      rw [noneEnded]
+    rw [owedAt]
+    refine ⟨validAfter, ?_, fun x hx => .inr ⟨(apart x hx).1, fun y hy eq =>
+      (apart x hx).2 ((roots x).1 ⟨y, hy, eq⟩)⟩, fun _ _ impossible => nomatch impossible⟩
+    rw [owed, consumed_places, store]
+    exact beside_ended _ beside
 
 theorem single_edge (phase : pt.phase = 0) (kind : stmt.prod = "return_stmt")
     (one : stmt.kids.filter (·.prod == "expr") = [expr])

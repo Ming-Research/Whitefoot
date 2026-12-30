@@ -197,4 +197,54 @@ theorem beside_ended {act : ActId} {aside : List String} : ∀ (ps : List Place)
   | [], _, _, h => h
   | p :: ps, _, _, h => beside_ended ps (sameOn_empty h p)
 
+section Roots
+
+variable {σ : StateSetting}
+
+/-- The state has a root of this name. -/
+def HasRoot (st : State σ) (x : String) : Prop := ∃ y ∈ st.roots, y.1 = x
+
+/-- A write leaves the names of the roots as they are. -/
+theorem write_root_iff (st : State σ) (root ver : String) (path : SPath) (w : WriteKind) (x : String) :
+    HasRoot (st.write root path w ver) x ↔ HasRoot st x := by
+  constructor
+  · rintro ⟨y, mem, eq⟩
+    obtain ⟨z, old, same⟩ := write_names mem
+    exact ⟨z, old, same.trans eq⟩
+  · rintro ⟨y, mem, eq⟩
+    unfold State.write
+    split
+    · split
+      · dsimp only
+        by_cases same : x = root
+        · exact ⟨(root, ver), List.mem_cons_self, same.symm⟩
+        · refine ⟨y, List.mem_cons_of_mem _ (List.mem_filter.2 ⟨?_, ?_⟩), eq⟩
+          · rw [StateProof.addNode_roots]
+            exact mem
+          · exact bne_iff_ne.2 fun is => same (eq.symm.trans is)
+      · exact ⟨y, mem, eq⟩
+    · exact ⟨y, mem, eq⟩
+
+theorem consumes_roots (ver : String → String) (x : String) : ∀ (rs : List String) (st : State σ),
+    HasRoot (st.applyAll (rs.map fun r => Act.write r [] .consumed (ver r))) x ↔ HasRoot st x
+  | [], _ => .rfl
+  | r :: rs, st => (consumes_roots ver x rs (st.perform (.write r [] .consumed (ver r)))).trans
+      (write_root_iff st r (ver r) _ _ x)
+
+end Roots
+
+/-- A root that leaves before acts of which none lets one leave does so among
+the acts before those. -/
+theorem leave_before {σ : StateSetting} {xs ys pre post : List (Act σ)} {root : String}
+    (none_ : ∀ act ∈ ys, ∀ root, act = .leave root → False) (eq : xs ++ ys = pre ++ .leave root :: post) :
+    ∃ post', xs = pre ++ .leave root :: post' := by
+  rcases List.append_eq_append_iff.1 eq with ⟨as, _, h⟩ | ⟨cs, h, h'⟩
+  · exact (none_ (.leave root) (by rw [h]; exact List.mem_append_right _ List.mem_cons_self) root rfl).elim
+  · cases cs with
+    | nil => exact (none_ (.leave root) (by rw [← show Act.leave root :: post = ys from h']; exact List.mem_cons_self)
+        root rfl).elim
+    | cons c cs =>
+      obtain ⟨rfl, _⟩ := List.cons.inj h'
+      exact ⟨cs, h⟩
+
 end Kernel.FormsProof
