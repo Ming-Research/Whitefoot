@@ -91,6 +91,25 @@ theorem RowStart.changed_range {base : RunBase} {es keys : List Place} {alive : 
   subst c t
   exact before.stored_whole laws cover formal F.entryTy F.capture ⟨e, mem, write, param, bare⟩
 
+/-- A whole observation checks the type of every occupied slot. Its
+optional type check does not, by itself, establish occupancy. -/
+theorem returned_observed_slot {base : RunBase} {es keys : List Place} {el : σ.Ty}
+    {z : Place} {w : Owned} (ret : CallReturned σ st info v a b params result)
+    (formal : st.formal? r = some d) (cap : a.capture d = some (.range base es keys))
+    (root : st.rootVer r = some old) (type : st.tyOf old = some ty)
+    (mode : d.mode.isSome = true) (whole : [] ∈ d.regions σ (frozenIndex st a.entry (a.inputs d) d) false)
+    (elem : σ.element ty = some el) (hz : z ∈ es) (found : ownedAt b.store z = some w) :
+    typedHeld σ (.owned w) el = true := by
+  obtain ⟨i, slot⟩ := List.mem_iff_getElem?.mp hz
+  have typed := (returned_of (u := v) rfl rfl rfl ret).typed
+  refine typed_after (memo := a.inputs d) ret.1 (mem_of_lookup _ root) formal cap rfl type typed whole
+    (part := { path := [i], value := some w, typed := typedHeld σ (.owned w) el }) ?_
+  rw [mode, captureContents, observe_elements _ _ _ _ _ elem]
+  refine List.mem_map.mpr ⟨i, List.mem_range.mpr ?_, ?_⟩
+  · rw [projectRange_count]
+    exact (List.getElem?_eq_some_iff.mp slot).1
+  · simp only [projectRange_get, slot, Option.bind_some, found, Option.all_some, List.nil_append]
+
 /-- Unselected slots keep their input value. Other roots cannot write
 an original slot of this range. Only intersecting writes through the
 range itself need an independent proof of the returned element type. -/
