@@ -30,7 +30,7 @@ theorem table_rebind (root : RootEntry σ.toRelSetting → Root)
       | owned | range => simp [storeOperand, h]
       | ref p ks =>
         have eq := held e List.mem_cons_self p (by simp [h, heldPlaces])
-        simp [storeOperand, h, ownedAt, eq]
+        cases refers : σ.referent e.ty <;> simp [storeOperand, h, refers, ownedAt, eq]
     constructor
     · unfold windowPlaces at places ⊢
       simp only [List.map_cons, List.filterMap_cons, places]
@@ -82,6 +82,10 @@ theorem TableStores.executed {name op : String} {result returned : RootEntry σ.
   obtain ⟨root, away⟩ := apart p hp.1
   have eq := place_of_emptied kept (q := p) root away
   have there := List.all_eq_true.mp check.2 (p, w) mem
-  simpa only [ownedAt, eq] using there
+  apply decide_eq_true
+  have read : ownedAt last p = some w := of_decide_eq_true there
+  unfold ownedAt at read ⊢
+  rw [eq]
+  exact read
 
 end Kernel.DescribeProof.Returns
