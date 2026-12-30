@@ -120,7 +120,7 @@ theorem second_assignment_history {R : Reader} {src : SourceProgram}
   have listed : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = none := by
     rw [phase, here.named]
     exact RootTypes.second_unstaged _ _ _ _
-  obtain ⟨pi, rd, fuel, opened⟩ := open_second (sp := R.stateParams src)
+  obtain ⟨pi, rd, fuel, opened, stmt, scopeEq, _⟩ := open_second_read (sp := R.stateParams src)
     here.caller here.fn_ here.stands phase listed moved
   have sourceRow := (here.row ran ordinary).resolve_right (by simp [phase, afterPartMove])
   let old := (R.params src).displaced (R.source src) (opening f.point) f.readAct
@@ -128,10 +128,6 @@ theorem second_assignment_history {R : Reader} {src : SourceProgram}
       withExpr (R.params src) (R.source src) f.readAct scope fuel e fun v =>
         withPlace (R.params src) (R.source src) f.readAct scope fuel p fun q =>
           assignmentRow old f.readAct q.place v (assignmentEdge (R.params src) fn f.point f.readAct) := by
-    rcases opened.either with ⟨zero, _⟩ | ⟨mv, _, other, _, _, stmt, names⟩
-    · simp [phase, afterPartMove] at zero
-    have eq := Option.some.inj (other.symm.trans moved)
-    subst mv
     have decl' := decl
     rw [← here.named] at decl'
     obtain ⟨call, object, library⟩ := operation_path decl' inside
@@ -140,7 +136,7 @@ theorem second_assignment_history {R : Reader} {src : SourceProgram}
       simp [targetUpdateOf?, expr, library]
     rw [sourceRow, opened.row f.act, ← here.own]
     simp only [stmtRow, opening, Formed.early0, stmt, kind, target, expr, update, updated, call, object,
-      library, opened.next, opened.scope, names, opened.fuels, BEq.rfl, Nat.reduceBEq,
+      library, opened.next, scopeEq, opened.fuels, BEq.rfl, Nat.reduceBEq,
       Bool.false_eq_true, ↓reduceIte] <;> rfl
   exact spent_walk h free (newest_reached so.execution) here.ready here.at_ here.reach_plain
     (ends_expr (R.params src) (R.source src) f.readAct scope fuel e)
@@ -149,6 +145,85 @@ theorem second_assignment_history {R : Reader} {src : SourceProgram}
     (dry_operation decl inside f.readAct scope fuel)
     (assignment_closes here.reach_plain (R.params src) (R.source src) fn f.point f.readAct scope fuel p old z.1)
     shape ran
+
+/-- An operation supplies the scrutinee itself. In this case each
+selected field is written by value, including out-of-order binders. -/
+private theorem arm_writes_owned (prm : RowParams) (src : Source) (act : ActId)
+    (pos : SPos) (k : Nat) (arm : Option Tree) (v : Owned) :
+    ∀ pair ∈ armWrites prm src act pos k arm none v, ∃ w, pair.2 = .owned w := by
+  intro pair mem
+  unfold armWrites at mem
+  split at mem
+  · split at mem
+    · obtain ⟨⟨field, binder⟩, _, found⟩ := List.mem_filterMap.1 mem
+      obtain ⟨_, _, part⟩ := Option.bind_eq_some_iff.1 found
+      obtain ⟨w, _, rfl⟩ := Option.map_eq_some_iff.1 part
+      exact ⟨w, rfl⟩
+    · cases mem
+  · cases mem
+
+private theorem quiet_owned_writes {writes : List (Place × Held)} {next : Row SourcePt}
+    (owned : ∀ pair ∈ writes, ∃ w, pair.2 = .owned w) (rest : Quiet reach next) :
+    Quiet reach (writeAll writes next) := by
+  induction writes with
+  | nil => exact rest
+  | cons pair tail ih =>
+    obtain ⟨p, h⟩ := pair
+    obtain ⟨w, eq⟩ := owned (p, h) List.mem_cons_self
+    change h = .owned w at eq
+    subst h
+    exact quiet_owned_write p w (ih fun a mem => owned a (List.mem_cons_of_mem _ mem))
+
+/-- The selected branch and the operand exclusion use the same operation
+and the same successful execution, prior to taking the goto. -/
+theorem second_match_target {R : Reader} {src : SourceProgram}
+    {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt}
+    {strand : Strand SourcePt} {fn : SourceFn} {s0 : Tree} {initial : State (R.setting src)}
+    {inputs : SValuation → Prop} {move : PartMove} {e : Tree} {dc : DeclaredCall (R.setting src)}
+    {store u : Store} {events own : List RowEvent} {ctl : Control SourcePt}
+    {targs : List String} {v : Owned}
+    (here : Here R src m prior s f strand fn s0 initial inputs)
+    (phase : f.point.phase = afterPartMove)
+    (moved : partMove? (scopeAt fn f.point.pos) s0.stmt = some move)
+    (is : Matches move.stmt e) (item : (rowExprs move.stmt).head? = some e)
+    (decl : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = some dc)
+    (inside : dc.endsRow = false)
+    (called : CalledInPlace R src m s f dc.callee targs u own v)
+    (spent : SecondSpent m s f move own)
+    (ordinary : ∀ q, ctl = .goto q → q.caller = none)
+    (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events ctl) :
+    ∃ k q, selectArm (R.params src) (R.source src) (armsOf move.stmt) v = .ok k ∧
+      testTarget posInfo fn f.point.pos 0 ((boundIn move.stmt k (f.point.pos ++ [k])).map (·.2))
+        move.stmt k (testEdge fn.body f.point.pos move.stmt (followingWith fn.body f.point.pos) k) = some q ∧
+      ctl = .goto { fn := f.point.fn, pos := q.1.1, phase := q.1.2 } ∧
+      ∀ name ∈ move.names f.point.pos,
+        Unselected (m.emit s (events.map RowEvent.toEvKind)).trace (.binding f.readAct name.2) := by
+  have listed : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = none := by
+    rw [phase, here.named]
+    exact RootTypes.second_unstaged _ _ _ _
+  obtain ⟨pi, rd, fuel, opened, stmt, scope, read⟩ := open_second_read (sp := R.stateParams src)
+    here.caller here.fn_ here.stands phase listed moved
+  let names := move.names f.point.pos ++ scopeAt fn f.point.pos
+  have sourceRow := (here.row ran ordinary).resolve_right (by simp [phase, afterPartMove])
+  rw [← here.named] at decl
+  obtain ⟨call, object, library⟩ := operation_path decl inside
+  have test : Matches pi.stmt e := by rw [stmt]; exact is
+  have shape : Code.rowAt (R.code src) f.point f.act =
+      withExpr (R.params src) (R.source src) f.readAct names fuel e
+        (dispatched (R.params src) (R.source src) f.readAct fn (opening f.point) move.stmt []
+          (followingWith fn.body f.point.pos) none) := by
+    rw [sourceRow, opened.row f.act, ← here.own, opening,
+      test.row (call_not_through decl) call object library, stmt, scope, opened.fuels, opened.next]
+  have run := operation_continuation here.at_ ran here.fn_ read item shape called
+  obtain ⟨k, q, selected, target, control⟩ := operation_match_target run
+  refine ⟨k, q, selected, target, control, ?_⟩
+  unfold dispatched at run
+  simp only [selected, List.append_nil, target] at run
+  have writes := arm_writes_owned (R.params src) (R.source src) f.readAct f.point.pos k
+    (armsOf move.stmt)[k]? v
+  obtain ⟨suffix, rfl, quiet⟩ := quiet_owned_writes (reach := strand.reach) writes
+    (next := goOn (opening f.point) (some q)) (quiet_finish _) _ _ _ _ _ run
+  exact fun name mem => spent name mem suffix quiet
 
 theorem quiet_condition (pt : SourcePt) (first other : Option Arrival) (v : Owned) :
     Quiet reach (branchRow pt first other (.owned v)) := by
