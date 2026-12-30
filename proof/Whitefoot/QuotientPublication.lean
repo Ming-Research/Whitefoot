@@ -466,6 +466,70 @@ theorem before_applyRow (st : State σ) (name r : String) (args : List String) (
   · exact before_value st name (.row r (args.map st.canon)) ty source
       (before_relations name _ _ shape hit)
 
+private theorem before_fold {α : Type} {step : State σ → α → State σ}
+    (prior : ∀ s x, f ∈ (step s x).facts → f ∈ s.facts)
+    {xs : List α} {st : State σ} (hit : f ∈ (xs.foldl step st).facts) : f ∈ st.facts := by
+  induction xs generalizing st with
+  | nil => exact hit
+  | cons x xs ih => exact prior st x (ih (st := step st x) hit)
+
+private theorem before_measure_read {st : State σ} {name x m : String} {linked : Bool}
+    (row : f.source = .row) (hit : f ∈ (st.measureRead name x m linked).facts) :
+    f ∈ st.facts := by
+  unfold State.measureRead at hit
+  dsimp only at hit
+  split at hit
+  · apply before_value st name (.measure (st.canon x) m) (σ.int 64 false) row
+    refine before_fold ?_ hit
+    rintro s ⟨r, i⟩ mem
+    rcases added mem with old | rfl
+    · exact old
+    · cases row
+  · exact hit
+
+private theorem before_measure_queue {st : State σ} {fuel : Nat} {todo : List (String × String)}
+    (row : f.source = .row) (hit : f ∈ (st.measuresRead fuel todo).facts) :
+    f ∈ st.facts := by
+  induction fuel generalizing st todo with
+  | zero => exact hit
+  | succ n ih =>
+    cases todo with
+    | nil => exact hit
+    | cons pair rest =>
+      obtain ⟨y, m⟩ := pair
+      rw [State.measuresRead] at hit
+      split at hit
+      · exact before_measure_read row (ih hit)
+      · exact ih hit
+
+/-- The queue can grow while reading measures. Both that walk and the
+final restatement preserve the exact earlier row, including its route,
+identifier and accumulated join conditions. -/
+theorem before_measures {st : State σ} (row : f.source = .row)
+    (hit : f ∈ st.readMeasures.facts) : f ∈ st.facts := by
+  unfold State.readMeasures at hit
+  split at hit
+  · exact hit
+  · unfold State.measuresRestated at hit
+    refine before_measure_queue row (before_fold ?_ hit)
+    intro s g mem
+    cases kind : g.stated with
+    | range c => simpa only [kind] using mem
+    | rel r =>
+      simp only [kind] at mem
+      split at mem
+      · rcases added mem with old | rfl
+        · exact old
+        · cases row
+      · exact mem
+
+theorem published_measures {st : State σ} (old : Published st.facts) :
+    Published st.readMeasures.facts := by
+  intro g mem c x q found
+  exact old g (before_measures (recognized found).1 mem) c x q found
+
+#print axioms published_measures
+
 theorem row_introduced {src : Source} (st : SiteState src) (name r : String) (args : List String)
     (ty : (siteStateSetting src).Ty) (f : Fact) (c : RangeClause)
     (source : f.source = .row) (shape : f.stated = .range c)
