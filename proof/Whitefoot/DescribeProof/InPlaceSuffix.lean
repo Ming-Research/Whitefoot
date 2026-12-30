@@ -377,6 +377,7 @@ theorem second_receives {names : List String} {k : Nat} {target : Option Arrival
       let vs := FromCall (initial.applyAll e.acts) actual.info a b (.owned r) args
       EdgeFrom R src made earlier s g S b vs →
       ∀ result, ResultEntry (R.setting src) actual.info result → result.held = .owned r →
+      (∃ v, vs v ∧ CoversUnder (R.setting src) S b v) →
       (∀ name ∈ move.names g.point.pos,
         Unselected (made.emit s (events.map RowEvent.toEvKind)).trace (.binding g.readAct name.2)) ∧
       ∃ first extra, Formed.Within first ∧ Opening.Closed first ∧
@@ -390,7 +391,7 @@ theorem second_receives {names : List String} {k : Nat} {target : Option Arrival
     rw [← eq]
     exact ⟨rfl, rfl⟩
   intro own r targs called b S vs T origin result typed held admits follow
-  obtain ⟨off, first, extra, within_, closed, went⟩ := resume own r targs called origin result typed held
+  obtain ⟨off, first, extra, within_, closed, went⟩ := resume own r targs called origin result typed held admits
   have lifted := call
   rw [lift] at lifted
   obtain ⟨d, roots, taken, late, aside, last, out, dst, _, split, whole, going⟩ :=
@@ -460,7 +461,7 @@ theorem second_binding_receives {x ver : String} {dest : SPos} {expr : Tree} {fu
       (Code.rowAt (R.code src) f.point f.act) f.point f.readAct = [])
     : Receives R src m prior s f made earlier g e actual initial a args := by
   refine second_receives h free known ex ready arrives row here kept writes mem lift live call at_ empty ?_
-  intro ev value ts called b S vs origin result typed held
+  intro ev value ts called b S vs origin result typed held _
   have off := spent.after_operation here.at_ row.row here.fn_ read item shape operation
     (quiet_binding _ _ _ _ _ _ _)
   have within_ : Formed.Within c.after := by rw [bind]; exact Formed.within_one rfl
@@ -518,7 +519,7 @@ theorem second_discard_receives {expr : Tree} {fuel : Nat} {scope : List (String
       (Code.rowAt (R.code src) f.point f.act) f.point f.readAct = [])
     : Receives R src m prior s f made earlier g e actual initial a args := by
   refine second_receives h free known ex ready arrives row here kept writes mem lift live call at_ empty ?_
-  intro ev value ts called b S vs origin result typed held
+  intro ev value ts called b S vs origin result typed held _
   have off := spent.after_operation here.at_ row.row here.fn_ read item shape operation
     (quiet_discard _ _ _ _)
   refine ⟨off, [], [], Formed.within_nil, Opening.closed_nil, ?_⟩
@@ -799,6 +800,78 @@ theorem second_assignment_typed {p expr original : Tree} {dc : DeclaredCall (R.s
   have expected := target_passed inside here.stands h.reads.types here.mem oldKind read.target0 read.expr0 ty has
   apply (RootTypes.keeps_acts h.laws well (RootTypes.formed_append formed).1).value
   rw [RootTypes.callContinuation_value h.laws (RootTypes.applyAll_wf h.laws wf pre) call, (RootTypes.info_result built).2, ← same, ← declared, expected]
+
+open RootTypes in
+/-- The held operands leave only after the target walk and any release
+of the displaced value. Use the local point for the write and the
+lifted call point for the continuation valuation. -/
+theorem second_assignment_receives {p expr original : Tree} {dc : DeclaredCall (R.setting src)}
+    {pi : PosInfo} {fuel : Nat} {info : CallInfo (R.setting src)} {after : List (Act (R.setting src))}
+    {tag resultName site : String} {nm : String → String}
+    (moved : partMove? (scopeAt fn g.point.pos) s0.stmt = some move)
+    (listed : listStage? (R.params src) (R.source src) fn.name s0.stmt g.point.phase = none)
+    (kids : RowKids original s0.stmt)
+    (kind : move.stmt.prod = "set_stmt")
+    (target : move.stmt.kids.find? (·.prod == "place") = some p)
+    (rhs : move.stmt.kids.find? (·.prod == "expr") = some expr)
+    (decl : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name expr = some dc)
+    (off : ∀ name ∈ move.names g.point.pos,
+      Unselected (made.emit s (events.map RowEvent.toEvKind)).trace (.binding g.readAct name.2))
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) (known : CodeKnown R src)
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    (row : CallRow R src prior s f.readAct made earlier g strand store events ctl)
+    (here : Here R src made earlier s g strand fn s0 initial inputs)
+    (kept : OthersKeep R src env made earlier) (writes : WritesTake R src env start made earlier)
+    (mem : ed ∈ mkEdge fn (opening g.point) [] 0 (followingWith fn.body g.point.pos) before
+      (some { info, after, applies := dc.applies }) [])
+    (lift : e = leaving g.point (move.held.map fun z => binderName z.1 g.point.pos) ed)
+    (live : e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) fn)
+    (call : e.call = some actual)
+    (at_ : ArgumentsAt R src made earlier s g e.callPoint e.acts actual.info
+      (walkLeaves e actual.after).2 initial domain a args)
+    (empty : hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
+      (Code.rowAt (R.code src) f.point f.act) f.point f.readAct = [])
+    :
+    let rd := heldReads move g.point.pos (scopeReads (R.params src) (R.stateParams src) (R.source src) fn g.point.pos)
+    AtRow R src env start made earlier s g initial strand fn (opening g.point) pi rd fuel move.written →
+    RowOrigin R src g fn rd g.point.pos move.written p →
+    callInfoOf rd fuel dc nm resultName site = some (before, info) →
+    targetActs rd fuel tag info.result p = some after →
+    statementRead (R.params src) (R.source src) fn g.point = some (move.stmt, rd.names, fuel) →
+    Code.rowAt (R.code src) g.point g.act =
+      (withExpr (R.params src) (R.source src) g.readAct rd.names fuel expr fun v =>
+        withPlace (R.params src) (R.source src) g.readAct rd.names fuel p fun q =>
+          assignmentRow ((R.params src).displaced (R.source src) (opening g.point) g.readAct)
+            g.readAct q.place v (assignmentEdge (R.params src) fn g.point g.readAct)) →
+    Receives R src m prior s f made earlier g e actual initial a args := by
+  intro rd rowAt sourceOrigin built write read shape
+  refine second_receives h free known ex ready arrives row here kept writes mem lift live call at_ empty ?_
+  intro ev value ts called b S vs origin result typed held admits
+  have rootless := Formed.target_rootless write
+  refine ⟨off, after, [], rootless.within, Opening.closed_rootless rootless, ?_⟩
+  obtain ⟨same, taken, atWrite⟩ := second_arguments mem lift call at_ rootless.within
+  have acts : e.acts = before := by
+    obtain ⟨_, localCall, _⟩ := resumed_edge mem
+    rw [lift, leaving, localCall]
+    obtain ⟨⟨⟨pos, ph⟩, passed⟩, _, eq⟩ := List.mem_map.mp mem
+    rw [← eq]
+    rfl
+  change actual.info = info at same
+  rw [← same, ← acts] at built
+  rw [← same] at write
+  obtain ⟨inside, place, slots, fits⟩ :=
+    second_assignment_typed h here moved listed kids kind target rhs decl atWrite built write
+  have item : (rowExprs move.stmt).head? = some expr := by simp [rowExprs, kind, rhs]
+  obtain ⟨exec, stood⟩ := stood_after_call (a := a) (st := S) h.validity here.at_ here.fn_ read item shape called
+  have ran := row.row
+  rw [exec] at ran
+  unfold vs at origin admits ⊢
+  rw [← held] at origin admits ran stood ⊢
+  have reach := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons _ _)))
+  exact assignment_follow (own := ev) h free reach atWrite typed write rowAt rfl sourceOrigin
+    inside place slots fits origin admits stood ran
 
 end SecondArrival
 

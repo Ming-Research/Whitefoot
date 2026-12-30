@@ -203,6 +203,63 @@ theorem write_keeps {env : Env} {entryStart : EntryStart} {d : ArrivalAt (R.sett
   · intro pre root post eq
     exact (inside.leaves (root := root) (by rw [eq]; simp)).elim
 
+/-- Follow the target and its outgoing edge at the local statement point.
+Both the original and the rewritten assignment run at phase zero. -/
+theorem assignment_follow {env : Env} {entryStart : EntryStart} {strand : Strand SourcePt}
+    {fn : SourceFn} {pi : PosInfo} {p : Tree} {pt : SourcePt}
+    {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree} {tag : String}
+    {w : Witness R} {permits : HostPermits} {received : entryStart.Formed}
+    (h : DescribePremises w permits src env entryStart received)
+    (free : RaceFreeRuns (R.started src entryStart received) env)
+    (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
+    {tail : List (Act (R.setting src))}
+    (at_ : ArgumentsAt R src m prior s f start before info (after ++ tail) st inputs a args)
+    (typed : ResultEntry (R.setting src) info result)
+    (writes : targetActs rd fuel tag info.result p = some after)
+    (row : AtRow R src env entryStart m prior s f st strand fn pt pi rd fuel written)
+    (zero : pt.phase = 0)
+    (sourceOrigin : RowOrigin R src f fn rd f.point.pos written p)
+    (insideTarget : Walked fn f.point.pos written p) (place : p.prod = "place")
+    {own : List RowEvent} {store : Store} {events : List RowEvent} {ctl : Control SourcePt} :
+    let b := { a with history := R.history src (m.afterRow s a.store own).trace }
+    let S := callContinuation (R.setting src) (st.applyAll before) info
+    let out := FromCall (st.applyAll before) info a b result.held args
+    let go := assignmentEdge (R.params src) fn pt f.readAct
+    let walk := withPlace (R.params src) (R.source src) f.readAct rd.names fuel p fun q =>
+      assignmentRow ((R.params src).displaced (R.source src) pt f.readAct) f.readAct q.place result.held go
+    SlotsApart S → (∀ done act, done ++ [act] = after → act.WritesTyped (S.applyAll done)) →
+    EdgeFrom R src m prior s f S b out →
+    (∃ v, out v ∧ CoversUnder (R.setting src) S b v) →
+    Stood R src m s f S strand walk own [] b →
+    execRow strand.reach walk a.store own = .ok store events ctl →
+    WentBy R src m prior s f S out (some b) strand.reach
+      (mkEdge fn pt [] 0 (followingWith fn.body pt.pos) after none []) after [] [] store events ctl := by
+  intro b S out go walk slots fits edgeFrom admits stood ran
+  have rootless := Formed.target_rootless writes
+  obtain ⟨_, _, _, wf, _⟩ := call_continues_of_reads h.accepts h.reads h.laws at_.into at_.state
+  have formed := after_prefix h.accepts h.reads at_
+  have places : ∀ d vs, AlongFrom R src m prior s f S out (some b) after d vs →
+      ∀ x, d.place x = (R.reading src m prior s f).place x := by
+    intro d vs along x
+    exact ((FormsProof.acts_keep h.laws along.taken wf formed admits).2.2 x
+      (FormsProof.unplaced rootless x)).trans (congrFun at_.place x)
+  let post := WentBy R src m prior s f S out (some b) strand.reach
+    (mkEdge fn pt [] 0 (followingWith fn.body pt.pos) after none []) after [] []
+  refine (after_assignment (Post := post) h free reach at_ edgeFrom rfl typed writes
+    row sourceOrigin insideTarget place slots fits go stood ?_ ?_).1 _ _ _ ran
+  · intro d vs es more valid
+    unfold go assignmentEdge
+    rw [← zero]
+    exact row.goesBy (k := 0) (owns := []) (target := followingWith fn.body pt.pos)
+      (first := []) (fun _ h => by cases h) rootless.within (places d vs more) more (.same valid [])
+  · intro release d vs t es more left
+    unfold go assignmentEdge
+    rw [← zero]
+    refine row.goesBy (k := 0) (owns := []) (target := followingWith fn.body pt.pos)
+      (fun x mem q ph n hn same => ?_) rootless.within (places d vs more) more left
+    rw [List.mem_singleton.1 mem] at same
+    exact (row.bindings q ph n hn).2 (Root.binding.inj same).2.symm
+
 /-- Follow the assignment through the edge after the operation. If the
 target was occupied, the edge also releases the displaced owner. -/
 theorem assignment_walk {env : Env} {entryStart : EntryStart} {strand : Strand SourcePt}
@@ -260,7 +317,6 @@ theorem assignment_walk {env : Env} {entryStart : EntryStart} {strand : Strand S
   rw [← suffix] at split
   rw [split] at at_
   change ArgumentsAt R src m prior s f start before info (after ++ taken) st inputs a args at at_
-  let go := assignmentEdge (R.params src) fn f.point f.readAct
   obtain ⟨⟨pi, readAt⟩, read, shape⟩ :=
     assignment_row here.caller here.fn_ here.stands phase moved kind target expr decl inside f.readAct
   have sourceRow := (here.row ran ordinary).resolve_right (by simp [phase])
@@ -274,32 +330,10 @@ theorem assignment_walk {env : Env} {entryStart : EntryStart} {strand : Strand S
   rw [exec] at ran
   rw [← held] at ran stood
   have row := here.atRow h.static expressions writeActs readAt
-  obtain ⟨_, _, _, wf, _⟩ := call_continues_of_reads h.accepts h.reads h.laws at_.into at_.state
-  have formed := after_prefix h.accepts h.reads at_
-  have places : ∀ d vs, AlongFrom R src m prior s f S out (some b) after d vs →
-      ∀ x, d.place x = (R.reading src m prior s f).place x := by
-    intro d vs along x
-    exact ((FormsProof.acts_keep h.laws along.taken wf formed admits).2.2 x
-      (FormsProof.unplaced rootless x)).trans (congrFun at_.place x)
-  let post := WentBy R src m prior s f S out (some b) strand.reach
-    (mkEdge fn f.point [] 0 (followingWith fn.body f.point.pos) after none []) after [] []
   obtain ⟨insideTarget, place, slots, fits⟩ :=
     assignment_typed here h.accepts h.reads h.laws at_ kind target expr decl built writes
-  have went : post store events ctl := by
-    refine (after_assignment (Post := post) h free reach at_ edgeFrom rfl typed writes
-      row .plain insideTarget place slots fits go stood ?_ ?_).1 _ _ _ ran
-    · intro d vs es more valid
-      unfold go assignmentEdge
-      rw [← phase]
-      exact row.goesBy (k := 0) (owns := []) (target := followingWith fn.body f.point.pos)
-        (first := []) (fun _ h => by cases h) rootless.within (places d vs more) more (.same valid [])
-    · intro release d vs t es more left
-      unfold go assignmentEdge
-      rw [← phase]
-      refine row.goesBy (k := 0) (owns := []) (target := followingWith fn.body f.point.pos)
-        (fun x mem q ph n hn same => ?_) rootless.within (places d vs more) more left
-      rw [List.mem_singleton.1 mem] at same
-      exact (row.bindings q ph n hn).2 (Root.binding.inj same).2.symm
+  have went := assignment_follow (own := own) h free reach at_ typed writes row phase .plain
+    insideTarget place slots fits edgeFrom admits stood ran
   obtain ⟨d, roots, aside, last, vs, dst, passed, ends, going⟩ := resumed_walk mem call went
   have onEdge : FormsProof.OnEdge R src f S after := ⟨taken, after_listed at_⟩
   refine ⟨d, roots, taken, late, aside, last, vs, dst, passed, split, ?_, going, ?_⟩
