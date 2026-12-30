@@ -155,6 +155,23 @@ structure HandBackSource (c : C) (r : Realization T P) (env : Env)
     BegunFrom c env ms p A x → PassedTo c env r ms p A t a.place →
     FirstRuns c env ms j A e → e ≤ t → ¬ RefersTo (ms e).store A a.place.root
 
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
+/-- A retained receiving binding suffices for the earlier-write case.
+Keep the access index and the checked launch when asking for retention. -/
+theorem HandBackSource.of_retained {prog : Prog T K} {c : C} {r : Realization T P}
+    {env : Env} {ms : Nat → Machine P} {p t : Nat}
+    (sources : HandBackSources c r env ms t) (refs : ReferencesKept c env prog r ms p)
+    (lt : t < p)
+    (retained : ∀ n s x a j z st g A, BeginsAt c env (ms j) z st g (ms (j + 1)) A →
+      ¬ SuppliedRun r ms p A → MadeAt ms t n s x a → ReturnLayer c r env ms j st g t n s x a →
+      BegunFrom c env ms p A x → PassedTo c env r ms p A t a.place →
+      (ms (t + 1)).store.holdsReference a.place.root = true) :
+    HandBackSource c r env ms p t := by
+  refine ⟨sources, ?_⟩
+  intro n s x a j z st g A e begins ordinary made layer below passed first et
+  exact handBack_separate refs lt first et
+    (retained n s x a j z st g A begins ordinary made layer below passed)
+
 /-- What `rowCoveredFromStart` takes of one execution and its program. -/
 structure RowPremises (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P) (p : Nat) :
     Prop where

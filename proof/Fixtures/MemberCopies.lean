@@ -223,6 +223,38 @@ theorem event_at (run : RunTo c env ms p) (recorded : Recorded c env ms p steps)
 
 variable {K : Type} [TypeSys String] [ContractReads K] {prog : Prog String K} {r : Realization String SourcePt}
 
+/-- A launch can give a member references to its caller's bindings
+without giving it any of a function's saved reference parameters. -/
+def noEntries (store : Store) (act : ActId) : Bool :=
+  store.roots.all fun (root, _) => match root with
+    | .binding owner name => owner != act || !name.startsWith "$in"
+    | _ => true
+
+/-- Test the first-store requirement independently of the name of
+the formal chosen by a proposed realization. -/
+theorem noEntries_excludes_passed (F : Reading prog c r env ms p t n s x a)
+    (ordinary : ¬ PassedHandBack c r env ms t n s x a)
+    (L : MemberLaunch c env ms p j st g xs cs next y k)
+    (below : BegunFrom c env ms p (y, 0) x)
+    (empty : noEntries (ms (j + 1)).store (y, 0) = true) :
+    ¬ PassedTo c env r ms p (y, 0) t a.place := by
+  intro passed
+  obtain ⟨q, _, _, _, _, _, _, _, qt, run, _, at_, en, he, _, cov⟩ :=
+    (F.member ordinary L below passed).1
+  obtain ⟨_, _, E⟩ := F.all.entry (Nat.le_trans qt (Nat.le_of_lt F.lt)) run at_ he
+  obtain ⟨_, selected, _⟩ := entry_root E cov
+  cases h : (ms (j + 1)).store.root? (.binding (y, 0) (entryName en.root)) with
+  | none => simp [rootSel, h] at selected
+  | some v =>
+    have mem := StrandLocal.mem_of_root? h
+    have missing := List.all_eq_true.mp empty _ mem
+    have saved : (entryName en.root).startsWith "$in" = true := by
+      change ("$in" ++ en.root).startsWith "$in" = true
+      rw [String.startsWith_string_iff, String.toList_append]
+      exact ⟨_, rfl⟩
+    simp [saved] at missing
+
+#print axioms noEntries_excludes_passed
 
 /-- At the call write, use the induction's earlier writes and the
 checked iteration, if present. The call's own listing is never an
@@ -387,6 +419,24 @@ def earlierAssignment (code : Started SiteCode) (steps : List Turn) (m : Machine
     !checkEvent code taking.unordered steps m caller first true &&
     !checkEvent code taking.unordered steps m writer first true
 
+/-- On the very same write, compare the member just launched with
+the function that actually writes through its saved parameter. -/
+private def putEntries (steps : List Turn) : Bool := Id.run do
+  let dst := binderName "dst" [1]
+  let place := Place.binding ([], 0) dst
+  let hits := steps.flatMap fun t => (stepAccesses t.pre t.post).filterMap fun (s, a) => do
+    guard (a.kind == .write && a.place == place)
+    let k ← t.pre.members.lookup s
+    let (launch, g) ← starts steps s k
+    guard (g.point.pos == [4])
+    let f ← (← t.pre.strand? s).frames.head?
+    let wrapper := (s, 0)
+    return k.taken && !races t.pre.trace && noEntries launch.post.store wrapper &&
+      launch.post.store.root? (.binding wrapper ("%arg." ++ dst)) == some (Held.ref place) &&
+      f.act != wrapper && f.point.fn == "put" &&
+      t.pre.store.root? (.binding f.act (entryName "s")) == some (Held.ref place)
+  return hits == [true]
+
 #eval show IO Unit from do
   let errors := wrong afterLoop
   unless errors.isEmpty do throw <| IO.userError (reprStr errors)
@@ -396,6 +446,8 @@ def earlierAssignment (code : Started SiteCode) (steps : List Turn) (m : Machine
   let some last := steps.getLast? | throw <| IO.userError "missing loop steps"
   unless earlierAssignment c steps last.post do
     throw <| IO.userError s!"expected a taken loop then covered assignment and call {details c steps last.post}"
+  unless putEntries steps do
+    throw <| IO.userError s!"unexpected parameter roots at put {details c steps last.post}"
 
 /-- This control checks every access below every member, including
 callee locals and the steps that discard them. -/
