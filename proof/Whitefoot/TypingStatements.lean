@@ -39,8 +39,7 @@ structure KeyFormation where
   places : List Place
   selectors : List Place
 
-/-- Replay just the operand, supplying the read answers of the reached
-prefix. Finishing with an extra answer or running out before the end gives
+/-- Replay the place prefix and operand with their read answers. Finishing with an extra answer or running out before the end gives
 no range. A write supplies no input. -/
 def KeySite.replay : Row Held → List Held → Option Held
   | .read _ k, h :: rest | .consume _ k _, h :: rest => replay (k h) rest

@@ -199,8 +199,9 @@ inductive TypeWalkEnd where
   deriving DecidableEq, Repr
 
 /-- A byte subscript in the order its operand finishes. Both offsets count
-source reads, one per key. The operand is evaluated with the very scope,
-parameters and fuel of the source step, including for a direct range. -/
+source reads, one per key. The inputs start at the root of
+the enclosing place. Replay must reach the subscript through that place
+before it can evaluate the operand, even for an empty range. -/
 structure KeySite where
   operand : Tree
   start : Nat
@@ -312,6 +313,21 @@ def keySet (tc : TypeCells T) : Walk T Unit := do
 
 variable (x : SourceTypes T) (tc : TypeCells T) (prm : RowParams) (src : Source) (scope : List (String × String))
 
+/-- The place being walked, before any of its steps. The steps still
+to walk determine which prefix leads to a byte subscript. -/
+structure KeyBase where
+  start : Nat
+  binding : String
+  fuel : Nat
+  steps : List Tree
+
+/-- Evaluate the base before the operand, as in `withSteps`. In particular
+a run index can fail after its last input and before the key's first. -/
+def KeyBase.operandRow (base : KeyBase) (remaining fuel : Nat) (a : Tree) (act : ActId) : Row Held :=
+  let prior := base.steps.take (base.steps.length - remaining)
+  withSteps prm src act scope base.fuel { place := Place.binding act base.binding } prior fun _ =>
+    withAtom prm src act scope fuel a fun h => .finish (.goto h)
+
 mutual
 /-- The kind of an atom's value (`withAtom`). -/
 def atom : Nat → Tree → Walk T (Kind T)
@@ -371,77 +387,77 @@ def place : Nat → Tree → Walk T Unit
     match n.kids with
     | .node "pbase" [.leaf y] :: ss =>
       match List.lookup y.text scope with
-      | some _ => steps fuel ss
+      | some binding => do
+        let start := (← get).offset
+        steps fuel ⟨start, binding, fuel, ss⟩ ss
       | none => outside s!"the name {y.text} is not in scope"
     | _ => outside "an entry place waits for part L4"
 
 /-- A place's steps (`withSteps`). The atom of a byte subscript accounts
 for the holder or for the base and endpoints of a direct range. -/
-def steps : Nat → List Tree → Walk T Unit
-  | 0, _ => outside "a place nested deeper than its tokens"
-  | _ + 1, [] => pure ()
-  | fuel + 1, s :: rest =>
+def steps : Nat → KeyBase → List Tree → Walk T Unit
+  | 0, _, _ => outside "a place nested deeper than its tokens"
+  | _ + 1, _, [] => pure ()
+  | fuel + 1, origin, s :: rest =>
     match s.kids with
     | [.leaf _, .leaf _] =>
       match prm.step src s with
-      | some _ => steps fuel rest
+      | some _ => steps fuel origin rest
       | none => outside "a field place waits for part L4"
     | [.leaf _, .leaf _, .leaf _, .leaf _] =>
       match prm.step src s with
-      | some _ => steps fuel rest
+      | some _ => steps fuel origin rest
       | none => outside "a payload field place waits for part L4"
     | [.leaf _] => do
       match ← next, rest with
-      | .ref, _ => steps fuel rest
+      | .ref, _ => steps fuel origin rest
       | .run entries, s' :: more =>
-        if hasNode s'.kids "range_tail" then rangeStep fuel (.run entries) s' more else element fuel (s' :: more)
+        if hasNode s'.kids "range_tail" then rangeStep fuel origin (.run entries) s' more else element fuel origin (s' :: more)
       | .run _, [] => outside "a range reference's referent read whole"
       | .value _, _ => outside "a referent step of a value that is no reference"
       | .keyByte, _ => untyped
     | .leaf _ :: a :: more =>
-      if hasNode more "range_tail" then rangeStep fuel .ref s rest
+      if hasNode more "range_tail" then rangeStep fuel origin .ref s rest
       else
         match prm.key src s with
         | none => do
           if (← atom fuel a) = .value tc.word then
             match prm.subscript src s with
-            | some sub => do slot tc sub; steps fuel rest
+            | some sub => do slot tc sub; steps fuel origin rest
             | none => outside "a subscript waits for part L4"
           else outside "a subscript offset that is no u64"
         | some .bytes => do
-          let start := (← get).offset
           match ← atom fuel a with
           | .run false =>
-            keyBlock a start fun act =>
-              withAtom prm src act scope fuel a fun h => .finish (.goto h)
-            steps fuel rest
+            keyBlock a origin.start (KeyBase.operandRow prm src scope origin (rest.length + 1) fuel a)
+            steps fuel origin rest
           | _ => untyped
         | some .set => outside "entries selected outside a borrow"
     | _ => outside "a place step of no form"
 
 /-- The steps after a range step over a base (`withRangeStep`). -/
-def rangeStep : Nat → Kind T → Tree → List Tree → Walk T Unit
-  | 0, _, _, _ => outside "a place nested deeper than its tokens"
-  | fuel + 1, base, s, rest =>
+def rangeStep : Nat → KeyBase → Kind T → Tree → List Tree → Walk T Unit
+  | 0, _, _, _, _ => outside "a place nested deeper than its tokens"
+  | fuel + 1, origin, base, s, rest =>
     match rangeEnds? s with
     | some (a, b) => do
       let lo ← atom fuel a
       let hi ← atom fuel b
       let _ ← between tc (prm.subscript src s) base lo hi
-      element fuel rest
+      element fuel origin rest
     | none => outside "a place step of no form"
 
 /-- The steps after a run of elements (`withElement`). -/
-def element : Nat → List Tree → Walk T Unit
-  | 0, _ => outside "a place nested deeper than its tokens"
-  | _ + 1, [] => outside "a run of elements outside a borrow"
-  | fuel + 1, s :: rest =>
+def element : Nat → KeyBase → List Tree → Walk T Unit
+  | 0, _, _ => outside "a place nested deeper than its tokens"
+  | _ + 1, _, [] => outside "a run of elements outside a borrow"
+  | fuel + 1, origin, s :: rest =>
     match s.kids with
     | .leaf _ :: a :: tail =>
       if a.prod != "atom" then outside "a range reference's referent read by a step other than a subscript"
       else if hasNode tail "range_tail" then outside "a run of elements outside a borrow"
       else do
-        if (← atom fuel a) = .value tc.word then steps fuel rest
+        if (← atom fuel a) = .value tc.word then steps fuel origin rest
         else outside "a subscript offset that is no u64"
     | _ => outside "a range reference's referent read by a step other than a subscript"
 end
