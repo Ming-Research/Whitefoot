@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Forms.AsideParts
 import Whitefoot.DescribeProof.Forms.Selection
 import Whitefoot.DescribeProof.InPlaceTest
 

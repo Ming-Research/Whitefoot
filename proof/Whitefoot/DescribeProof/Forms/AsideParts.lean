@@ -1,0 +1,199 @@
+import Whitefoot.DescribeProof.Forms.Returning.Aside
+import Whitefoot.DescribeProof.Forms.RowEnd
+import Whitefoot.DescribeProof.Forms.Simple
+
+/-!
+# Reading an arm's payloads after evaluating a scrutinee (#2122, #2384)
+
+The row holds the scrutinee as a value. The symbolic acts read its
+payloads in a temporary binding. Earlier reads must retain their value
+and type through every later read and declaration.
+-/
+
+namespace Kernel.FormsProof
+
+open DescribeProof DescribeProof.Formed StateProof StateProof.Growing StateProof.ValueActs
+
+/-- The step leads from the value `v` of the type `t` to its part `i`. -/
+def StepsTo (σ : StateSetting) (t : σ.Ty) (v : Owned) : SStep → Nat → Prop
+  | .field g, i => (σ.field t g).map (·.1) = some i
+  | .payload variant g, i =>
+    (σ.variants t).bind (indexIn variant) = v.tag? ∧ (σ.payloadField t variant g).map (·.1) = some i
+  | .index _, _ => False
+
+/-- A part a statement takes: the step to it, its index, the name its read
+gives it, and the read. -/
+structure PartTaken (σ : StateSetting) where
+  step : SStep
+  index : Nat
+  name : String
+  act : Act σ
+
+/-- A binder written: the source's name and the binding's, the name its value
+has, its version, and the value. -/
+structure PartBinding where
+  source : String
+  root : String
+  name : String
+  ver : String
+  value : Held
+
+/-- The act that declares the binder. -/
+def PartBinding.act {σ : StateSetting} (y : PartBinding) : Act σ := .declare y.source y.root y.name y.ver
+
+/-- What the row writes to it. -/
+def PartBinding.write (act : ActId) (y : PartBinding) : Place × Held := (Place.binding act y.root, y.value)
+
+theorem partsList_get : ∀ (ps : Parts) (i : Nat), (partsOf.partsList ps)[i]? = ps.get? i
+  | .nil, _ => rfl
+  | .vacant _, 0 => rfl
+  | .full _ _, 0 => rfl
+  | .vacant r, i + 1 => by
+    show (none :: partsOf.partsList r)[i + 1]? = r.get? i
+    rw [List.getElem?_cons_succ]
+    exact partsList_get r i
+  | .full v r, i + 1 => by
+    show (some v :: partsOf.partsList r)[i + 1]? = r.get? i
+    rw [List.getElem?_cons_succ]
+    exact partsList_get r i
+
+section Aside
+
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+  {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
+  {done : List (Act (R.setting src))} {a : ArrivalAt (R.setting src)} {strand : Strand SourcePt}
+  {origin : Option (ArrivalAt (R.setting src))}
+  {acc : List RowEvent}
+
+variable (R src m s f st0) in
+/-- The binding `o`, which only the acts have, holds the value `v` of the type
+`ty` in the arrival, and the state has it at the version `ver`. -/
+structure Aside (acc : List RowEvent) (done : List (Act (R.setting src))) (a : ArrivalAt (R.setting src))
+    (o ver : String) (v : Owned) (ty : (R.setting src).Ty) : Prop where
+  at_ : a.place o = some (Place.binding f.readAct o)
+  root : a.store.root? (.binding f.readAct o) = some (.owned v)
+  own : (st0.applyAll done).formal? o = none
+  now : (st0.applyAll done).rootVer o = some ver
+  typed : (st0.applyAll done).tyOf ver = some ty
+  valid : ValidAs m s f.readAct acc (st0.applyAll done) a
+
+/-- A payload of the value is read in such a binding. The arrival stays, and the
+name of the read has the payload. -/
+theorem aside_part (accepts : R.Accepts src) (reading : R.Reads src)
+    (laws : StateLaws (R.setting src)) (wf0 : st0.WellFormed = true) {o ver : String}
+    {v u : Owned} {ty : (R.setting src).Ty} {y : PartTaken (R.setting src)}
+    (edge : OnEdge R src f st0 (done ++ [y.act])) (aside : Aside R src m s f st0 acc done a o ver v ty)
+    {variant field : String} (step : y.step = .payload variant field)
+    (reads : y.act = .read y.name o [y.step]) (steps : StepsTo (R.setting src) ty v y.step y.index)
+    (part : (partsOf v)[y.index]? = some (some u)) :
+    ∃ out, ActsTaken (R.setting src) (st0.applyAll done) [y.act] a a held out ∧
+      Aside R src m s f st0 acc (done ++ [y.act]) a o ver v ty ∧
+      ∀ w, out w → CoversUnder (R.setting src) (st0.applyAll (done ++ [y.act])) a w →
+        contentIn (evalAll (R.setting src) w (st0.applyAll (done ++ [y.act])))
+            ((st0.applyAll (done ++ [y.act])).canon y.name) = some (.owned u) ∧
+          ValueTyped (st0.applyAll (done ++ [y.act])) w y.name := by
+  obtain ⟨step', index, name, act⟩ := y
+  dsimp only at *
+  subst step
+  subst reads
+  obtain ⟨variants, payload⟩ := steps
+  obtain ⟨heap, tag, parts, rfl⟩ : ∃ heap tag parts, v = .agg heap tag parts := by
+    cases v with
+    | agg heap tag parts => exact ⟨heap, tag, parts, rfl⟩
+    | _ => simp [partsOf] at part
+  have part : parts.get? index = some (some u) := by
+    rw [← partsList_get]
+    exact part
+  have variants : ((R.setting src).variants ty).bind (indexIn variant) = some tag := variants
+  obtain ⟨names, isVariants, isTag⟩ := Option.bind_eq_some_iff.1 variants
+  obtain ⟨⟨index', el⟩, isPayload, eq⟩ := Option.map_eq_some_iff.1 payload
+  dsimp only at eq
+  subst eq
+  have formed : st0.actsFormed (done ++ [.read name o [.payload variant field]]) = true := by
+    exact edge.formed_prefix accepts reading
+  rw [actsFormed_append, Bool.and_eq_true] at formed
+  have wf := acts_wellFormed laws wf0 formed.1
+  have reads : (Act.read name o [.payload variant field] : Act (R.setting src)).formedIn (st0.applyAll done) =
+      true := by
+    have reads := formed.2
+    unfold State.actsFormed at reads
+    exact (Bool.and_eq_true_iff.1 reads).1
+  have same : st0.applyAll (done ++ [.read name o [.payload variant field]]) =
+      (st0.applyAll done).perform (.read name o [.payload variant field]) := by
+    rw [State.applyAll_append]
+    rfl
+  have whole : a.store.get? (Place.binding f.readAct o) = some (.owned (.agg heap tag parts)) := aside.root
+  have inner : (Owned.agg heap tag parts).at? [index'] = some u := by simp [Owned.at?, part]
+  have got : a.store.get? ⟨.binding f.readAct o, [index']⟩ = some (.owned u) := by
+    simp only [Store.get?, aside.root, inner, Option.map_some]
+  have place : ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll done) a w →
+      placeUnder (R.setting src) (st0.applyAll done) w o [.payload variant field] =
+        some ⟨.binding f.readAct o, [index']⟩ := fun w _ covers =>
+    payload_place covers aside.own aside.now aside.typed aside.at_ whole isVariants isTag isPayload part
+  have taken := taken_one (σ := R.setting src) (st := st0.applyAll done)
+    (act := .read name o [.payload variant field]) (a := a) (b := a) (prior := held) fun w holds covers =>
+      ⟨[], fun _ _ => rfl, (read_taken laws wf reads covers aside.own (place w holds covers) got).1⟩
+  have quiet := (Extend.perform_quiet laws (Extend.wellFormed_iff.1 wf) _ reads rfl).1
+  refine ⟨_, taken, ⟨aside.at_, aside.root, ?_, ?_, ?_, fun r mem => ?_⟩, fun w from_ _ => ?_⟩
+  · rw [same, quiet.formal? o]
+    exact aside.own
+  · rw [same, quiet.rootVer o]
+    exact aside.now
+  · rw [same]
+    obtain ⟨n, found, is⟩ := Extend.node?_of_tyOf aside.typed
+    rw [← is]
+    exact Extend.tyOf_of_node? (quiet.adds.kept _ n found)
+  · rw [same, quiet.roots] at mem
+    exact aside.valid r mem
+  · rw [same]
+    exact read_value laws wf reads aside.own place got from_
+
+/-- The payloads are read there one after the other, and at the end each names
+its part. -/
+theorem aside_parts (accepts : R.Accepts src) (reading : R.Reads src)
+    (laws : StateLaws (R.setting src)) (wf0 : st0.WellFormed = true) {o ver : String}
+    {v : Owned} {ty : (R.setting src).Ty}
+    (full : ∀ step i, StepsTo (R.setting src) ty v step i → ∃ u, (partsOf v)[i]? = some (some u)) :
+    ∀ (xs : List (PartTaken (R.setting src))) {done : List (Act (R.setting src))} {held : SValuation → Prop},
+      AlongFrom R src m prior s f st0 inputs origin done a held → OnEdge R src f st0 (done ++ xs.map PartTaken.act) →
+      Aside R src m s f st0 acc done a o ver v ty →
+      (∀ y ∈ xs, (∃ variant field, y.step = .payload variant field) ∧ y.act = .read y.name o [y.step] ∧
+        StepsTo (R.setting src) ty v y.step y.index) →
+      ∃ last, ActsTaken (R.setting src) (st0.applyAll done) (xs.map PartTaken.act) a a held last ∧
+        Aside R src m s f st0 acc (done ++ xs.map PartTaken.act) a o ver v ty ∧
+        ∀ y ∈ xs, ∃ u, (partsOf v)[y.index]? = some (some u) ∧ ∀ w, last w →
+          CoversUnder (R.setting src) (st0.applyAll (done ++ xs.map PartTaken.act)) a w →
+            contentIn (evalAll (R.setting src) w (st0.applyAll (done ++ xs.map PartTaken.act)))
+                ((st0.applyAll (done ++ xs.map PartTaken.act)).canon y.name) = some (.owned u) ∧
+              ValueTyped (st0.applyAll (done ++ xs.map PartTaken.act)) w y.name
+  | [], done, held, _, _, aside, _ =>
+    ⟨held, .nil _ _ _, by rw [List.map_nil, List.append_nil]; exact aside, fun _ mem => nomatch mem⟩
+  | y :: xs, done, held, along, edge, aside, each => by
+    have all_ : done ++ (y :: xs).map PartTaken.act = done ++ [y.act] ++ xs.map PartTaken.act := by simp
+    rw [all_] at edge ⊢
+    obtain ⟨⟨variant, field, step⟩, reads, steps⟩ := each y List.mem_cons_self
+    obtain ⟨u, part⟩ := full _ _ steps
+    obtain ⟨out, one, aside1, value⟩ := aside_part accepts reading laws wf0 edge.before aside step reads steps part
+    obtain ⟨last, rest, aside2, values⟩ := aside_parts accepts reading laws wf0 full xs (along.step one fun _ => rfl) edge aside1
+      fun z mem => each z (List.mem_cons_of_mem _ mem)
+    refine ⟨last, ?_, aside2, fun z mem => ?_⟩
+    · refine one.append ?_
+      rw [State.applyAll_append] at rest
+      exact rest
+    · rcases List.mem_cons.1 mem with rfl | mem
+      · have formed := edge.formed_prefix accepts reading
+        rw [actsFormed_append, Bool.and_eq_true] at formed
+        refine ⟨u, part, fun w holds covers => ?_⟩
+        rw [State.applyAll_append] at covers ⊢
+        refine valued_kept laws rest (acts_wellFormed laws wf0 formed.1) formed.2
+          (fun act mem => ?_) value w holds covers
+        obtain ⟨x, inside, eq⟩ := List.mem_map.1 mem
+        rw [← eq, (each x (List.mem_cons_of_mem _ inside)).2.1]
+        rfl
+      · exact values z mem
+
+
+end Aside
+
+end Kernel.FormsProof

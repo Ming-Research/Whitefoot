@@ -2728,6 +2728,7 @@ import Whitefoot.DescribeProof.InPlaceWay
 import Whitefoot.DescribeProof.InPlaceScopes
 import Whitefoot.DescribeProof.InPlaceStore
 import Whitefoot.DescribeProof.InPlaceTest
+import Whitefoot.DescribeProof.Forms.AsideParts
 import Whitefoot.DescribeProof.Forms.Selection
 import Whitefoot.DescribeProof.InPlaceMatch
 import Whitefoot.DescribeProof.InPlaceBranches
