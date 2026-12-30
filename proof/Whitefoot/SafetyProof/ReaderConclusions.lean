@@ -32,6 +32,17 @@ theorem coverage : R.FactsHoldAt src env start := by
         run (order m List.mem_cons_self) x mem source
     exact ⟨st, lookup, v, measured.covered⟩
 
+/-- Argument paths and row separation are already available before
+the current answers are established. -/
+theorem separation {ms : Nat → Machine SourcePt} {ss : Nat → StepSource} {n : Nat}
+    (path : SelectedPrefix (R.started src start received) env ms ss n)
+    (none_ : NoneTaken (ms n)) :
+    letI := R.bodyTypes src
+    SeparatedAt (R.functions src) (R.started src start received) (w.realization src)
+      (R.judges src) B.reading env B.entry ms n := by
+  have here := joint localSteps (rules.code sound) (actual path.run) none_
+  exact here.separate ms ss n path rfl rfl
+
 /-- In particular the judgment, the path and the row's answer concern
 the same call. A return continuation uses the selected prefix ending
 at that continuation. -/
@@ -43,6 +54,20 @@ theorem calls {ms : Nat → Machine SourcePt} {ss : Nat → StepSource} {n : Nat
       (R.judges src) B.reading env B.entry (R.cells src) (R.answers src) w.nodeOf.node w.ownVal ms n := by
   have here := joint localSteps (rules.code sound) (actual path.run) none_
   exact here.answers ms ss n path rfl rfl
+
+/-- The call chapter reads in the frame's activation. The selected
+landing supplies equality with the source reading for each running frame. -/
+theorem judgedAtReadAct {ms : Nat → Machine SourcePt} {ss : Nat → StepSource} {n : Nat}
+    (path : SelectedPrefix (R.started src start received) env ms ss n)
+    (none_ : NoneTaken (ms n)) :
+    letI := R.bodyTypes src
+    CallsJudgedTrulyAt (R.started src start received) env (R.functions src) (w.realization src) (ms n) := by
+  letI := R.bodyTypes src
+  have here := joint localSteps (rules.code sound) (actual path.run) none_
+  have land := here.frames ms ss n path rfl rfl
+  intro s st fr fn i f b site callee x y l r running
+  rw [land.free.own (Realized.run_running.mpr running)]
+  exact (here.answers ms ss n path rfl rfl).judged s st fr fn i f b site callee x y l r running
 
 theorem endpoint {m : Machine SourcePt}
     (reach : Reaches (R.code src) env (R.startOf src start) m) (none_ : NoneTaken m) :
@@ -87,7 +112,9 @@ theorem realizes {m : Machine SourcePt}
       (fun x mem => none_ x (members_of_reaches (startU.tail taken) rest mem))
 
 #print axioms coverage
+#print axioms separation
 #print axioms calls
+#print axioms judgedAtReadAct
 #print axioms endpoint
 #print axioms realizes
 

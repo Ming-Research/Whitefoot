@@ -33,8 +33,7 @@ theorem projections (B : ReaderCalls w src start received)
       RowResults R src env start m xs ∧ more m xs)
     (entry : ∀ a, PointReading.act (Code.entry (P := SourcePt) (R.started src start received)) a = a)
     {ms : Nat → Machine SourcePt} {ss : Nat → StepSource} {n : Nat}
-    (path : SelectedPrefix (R.started src start received) env ms ss n)
-    (none_ : NoneTaken (ms n)) :
+    (path : SelectedPrefix (R.started src start received) env ms ss n) :
     letI := R.bodyTypes src
     let c := R.started src start received
     R.FactsHoldAt src env start ∧
@@ -46,6 +45,7 @@ theorem projections (B : ReaderCalls w src start received)
     LaunchesJudgedTrulyAt c env (R.functions src) (w.realization src) (R.judges src) B.reading (ms n) ∧
     ¬ Race (ms n).trace ∧ HandlesInOrder (ms n) := by
   letI := R.bodyTypes src
+  have none_ := Realized.noneTaken_of_launchesNone never path.reaches
   have localSteps := B.steps track (more := more) h never ranges frames sites inputs rules carries
     covered arrival reads outgoing
   have atCall := ReaderCalls.calls localSteps rules h.sound path none_
@@ -54,7 +54,8 @@ theorem projections (B : ReaderCalls w src start received)
   exact ⟨ReaderCalls.coverage localSteps rules h.sound,
     ReaderCalls.realizes localSteps rules h.sound frames.checks entry carries path.reaches none_,
     ReaderCalls.separation localSteps rules h.sound path none_,
-    atCall.proves, atCall.judged, atCall.launches, atEnd.2⟩
+    atEnd.1.answers, ReaderCalls.judgedAtReadAct localSteps rules h.sound path none_,
+    atCall.launches, atEnd.2⟩
 
 #print axioms projections
 
