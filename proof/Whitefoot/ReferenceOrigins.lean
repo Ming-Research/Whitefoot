@@ -310,7 +310,7 @@ private theorem plain {code : SiteCode} {p : SourcePt} {a : ActId}
     rw [free] at due
     cases due
 
-private theorem liftControl {v : MemberAt} {own : ActId} {P F M : SourcePt → Prop}
+theorem liftControl {v : MemberAt} {own : ActId} {P F M : SourcePt → Prop}
     {reads : FnReads} {src : Source} {node : FlowNode}
     (now : ∀ q : SourcePt, q.caller = none → P (v.next q))
     (fresh : ∀ q : SourcePt, q.caller = none → F q)
