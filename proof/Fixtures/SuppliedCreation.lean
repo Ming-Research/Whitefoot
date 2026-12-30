@@ -168,9 +168,12 @@ private def missingResult (c : LinkedCode Nat) (n : M) (st : Strand Pt) (f : Fra
 projected control must carry that very handle, not just the right count. -/
 private def returnsHandle (c : LinkedCode Nat) (n : M) (st : Strand Pt) (f : Frame Pt) (o : ObjId) : Bool :=
   match execRow st.reach (Code.rowAt c f.point f.act) n.store [] with
-  | .ok out _ ctl =>
+  | .ok out events ctl =>
     let moved := (InOrder.control f.point none ctl).carriedHandles
-    storeHandles n.store == [o] && (storeHandles out).isEmpty &&
+    let consumed := match RowEvent.accesses events with
+      | [a] => a.kind == .consume && a.place == resultPlace f.act
+      | _ => false
+    consumed && storeHandles n.store == [o] && (storeHandles out).isEmpty &&
       moved == [o] && moved == ctl.carriedHandles && moved != [(o.1, o.2 + 1)]
   | .stuck _ => false
 

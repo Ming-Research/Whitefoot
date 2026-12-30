@@ -159,4 +159,6 @@ theorem evidence_of_rows (reached : R.run.Reached m) (agreed : R.run.AgreedRun m
   evidence_of_exits (walks := fun _ => false) rfl reached agreed
     (fun _ _ _ _ _ _ no => (Bool.false_ne_true no).elim) all
 
+#print axioms Kernel.CountRows.binding_moves
+
 end OwnFixture

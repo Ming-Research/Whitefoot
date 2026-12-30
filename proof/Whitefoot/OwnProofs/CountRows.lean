@@ -426,44 +426,30 @@ theorem return_dest_quiet (reach : R.Reached m) (run : R.AgreedRun m)
     rwa [Machine.afterRow_store] at quiet
   · exact return_quiet reach run running stack res hq (.inl ⟨o, root⟩)
 
-/-- A row takes the handles its control carries from the store. -/
-theorem row_moves {Θ : Says} {hist : Option (List (ObjId × ObjKind × Ty))} (reach : R.Reached m) (run : R.AgreedRun m)
+/-- The counting argument shared by source and supplied rows. It uses
+the actual store permutation and the roots protected by this execution. -/
+theorem row_moves_of_roots {Θ : Says} {hist : Option (List (ObjId × ObjKind × Ty))}
+    (unique : Unique m.store) (within : st.within = [])
     (keeps : R.RowsKeepHandlesAt m)
     (count : Count R (fun _ => 0) m hist) (running : R.Running m s st f)
-    (stack : st.frames = f :: callers) (res : R.result m st f = .ok store evs ctl)
+    (res : R.result m st f = .ok store evs ctl)
+    (outside : ∀ (a : ActId) (x : String), R.order.home a.1 ≠ s → RootKept.Same (.binding a x) m.store store)
+    (value : ∀ o, RootKept.Same (.frozen o) m.store store)
+    (word : ∀ o, WordsKept.Kept o m.store store)
     (typed : Θ.holds m.store → Θ.holds store) :
     Moves R.order.home s st.holding [] [] [] (fun _ => 0) (fun o => ctl.carriedHandles.count o) m
       (m.afterRow s store evs) Θ := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some running.2.2.1
-  have id : st.id = s := ExitOthers.strand_id running.2.2.1
-  have fid : R.order.home f.act.1 = s :=
-    (ExitHistory.frame_ids reach running.2.1 mem f (by rw [stack]; exact List.mem_cons_self)).trans id
-  have within : st.within = [] := ((reached_strands reach.1 reach.2.2.1).2.2 st mem).within
-  have wf := reach.2.2.1.wellFormed
-  obtain ⟨fn, j, b, node, rf⟩ := row_facts reach running res
   have perm := (keeps s st f store evs ctl running res).1
-  have agrees := (running_agrees run running stack).1
   have exec := res
   unfold Realized.result at exec
-  have kept : Kept m.store store := row_kept _ ⟨wf.2.1, count.active, rfl⟩ exec
+  have kept : Kept m.store store := row_kept _ ⟨unique, count.active, rfl⟩ exec
   have still : Moves R.order.home s st.holding [] [] [] (fun _ => 0) (fun _ => 0) m m := .still rfl rfl rfl rfl rfl
-  have outside : ∀ (a : ActId) (x : String), R.order.home a.1 ≠ s → RootKept.Same (.binding a x) m.store store :=
-    fun a x ne =>
-    RootKept.execRow_same _ _ exec _ fun c hc write eq =>
-      ExitSeparate.exit_writes_apart (t := R.order.home a.1) (held := []) reach running res agrees fid within ne
-        (fun _ _ h => nomatch h) c hc write (by
-          rw [eq]
-          show R.order.home a.1 = R.order.home a.1
-          rfl)
   have apart : ∀ o, o ∉ st.holding → RootKept.Same (.state o) m.store store := fun o ho =>
     RootKept.execRow_same _ _ exec _ fun c hc write eq => ho (ExitSeparate.writeHolding_mem within (by
       have adm := row_admitted exec c hc write
       simp only [Access.admitted, eq] at adm
       exact List.contains_iff_mem.mp adm))
-  have value : ∀ o, RootKept.Same (.frozen o) m.store store := fun o =>
-    BinderSet.row_keeps reach running res rf.point rf.body rf.hn (r := .frozen o) (fun _ => rfl) (fun _ eq => nomatch eq)
-      (fun _ eq => nomatch eq) fun _ eq => nomatch eq
-  have word : ∀ o, WordsKept.Kept o m.store store := WordsKept.row_words reach running res rf.point rf.body rf.hn
   have base : Moves R.order.home s st.holding [] [] [] (fun _ => 0) (fun o => ctl.carriedHandles.count o) m
       ({ m with store := store } : Machine P) Θ := by
     refine .store rfl rfl rfl rfl (fun o => ?_) (fun _ => kept.unique) (fun _ => kept.active) (fun a ha => ?_)
@@ -506,6 +492,71 @@ theorem row_moves {Θ : Says} {hist : Option (List (ObjId × ObjKind × Ty))} (r
       | frozen o => exact .inr (.inr ⟨.frozen, o, rfl⟩)
       | word o => exact .inr (.inr ⟨.word, o, rfl⟩)
   exact ((base.trans (.emit _ _ _)).trans (.claims _ _)).weaken (fun _ h => h) (fun _ h => h) fun o => by simp
+
+/-- Private rows that only write bindings of this strand can discharge
+the root conditions from the actual access list, including consumes.
+A claim on a word requires the separate word preservation argument. -/
+theorem binding_moves {Θ : Says} {hist : Option (List (ObjId × ObjKind × Ty))}
+    (unique : Unique m.store) (within : st.within = [])
+    (keeps : R.RowsKeepHandlesAt m)
+    (count : Count R (fun _ => 0) m hist) (running : R.Running m s st f)
+    (res : R.result m st f = .ok store evs ctl)
+    (writes : ∀ a ∈ RowEvent.accesses evs, a.kind ≠ .read →
+      ∃ act x, a.place.root = .binding act x ∧ R.order.home act.1 = s)
+    (typed : Θ.holds m.store → Θ.holds store) :
+    Moves R.order.home s st.holding [] [] [] (fun _ => 0) (fun o => ctl.carriedHandles.count o) m
+      (m.afterRow s store evs) Θ := by
+  have exec := res
+  unfold Realized.result at exec
+  refine row_moves_of_roots unique within keeps count running res ?_ ?_ ?_ typed
+  · intro act x other
+    refine RootKept.execRow_same _ _ exec _ ?_
+    intro a mem write eq
+    obtain ⟨owner, _, atRoot, home⟩ := writes a mem write
+    have same := (Root.binding.inj (atRoot.symm.trans eq)).1
+    exact other (same ▸ home)
+  · intro o
+    refine RootKept.execRow_same _ _ exec _ ?_
+    intro a mem write eq
+    obtain ⟨_, _, atRoot, _⟩ := writes a mem write
+    cases atRoot.symm.trans eq
+  · intro o
+    refine Or.inl (RootKept.execRow_same _ _ exec _ ?_)
+    intro a mem write eq
+    obtain ⟨_, _, atRoot, _⟩ := writes a mem write
+    cases atRoot.symm.trans eq
+
+/-- A row takes the handles its control carries from the store. -/
+theorem row_moves {Θ : Says} {hist : Option (List (ObjId × ObjKind × Ty))} (reach : R.Reached m) (run : R.AgreedRun m)
+    (keeps : R.RowsKeepHandlesAt m)
+    (count : Count R (fun _ => 0) m hist) (running : R.Running m s st f)
+    (stack : st.frames = f :: callers) (res : R.result m st f = .ok store evs ctl)
+    (typed : Θ.holds m.store → Θ.holds store) :
+    Moves R.order.home s st.holding [] [] [] (fun _ => 0) (fun o => ctl.carriedHandles.count o) m
+      (m.afterRow s store evs) Θ := by
+  have mem : st ∈ m.strands := List.mem_of_find?_eq_some running.2.2.1
+  have id : st.id = s := ExitOthers.strand_id running.2.2.1
+  have fid : R.order.home f.act.1 = s :=
+    (ExitHistory.frame_ids reach running.2.1 mem f (by rw [stack]; exact List.mem_cons_self)).trans id
+  have within : st.within = [] := ((reached_strands reach.1 reach.2.2.1).2.2 st mem).within
+  have wf := reach.2.2.1.wellFormed
+  obtain ⟨fn, j, b, node, rf⟩ := row_facts reach running res
+  have agrees := (running_agrees run running stack).1
+  have exec := res
+  unfold Realized.result at exec
+  have outside : ∀ (a : ActId) (x : String), R.order.home a.1 ≠ s → RootKept.Same (.binding a x) m.store store :=
+    fun a x ne =>
+    RootKept.execRow_same _ _ exec _ fun c hc write eq =>
+      ExitSeparate.exit_writes_apart (t := R.order.home a.1) (held := []) reach running res agrees fid within ne
+        (fun _ _ h => nomatch h) c hc write (by
+          rw [eq]
+          show R.order.home a.1 = R.order.home a.1
+          rfl)
+  have value : ∀ o, RootKept.Same (.frozen o) m.store store := fun o =>
+    BinderSet.row_keeps reach running res rf.point rf.body rf.hn (r := .frozen o) (fun _ => rfl) (fun _ eq => nomatch eq)
+      (fun _ eq => nomatch eq) fun _ eq => nomatch eq
+  have word : ∀ o, WordsKept.Kept o m.store store := WordsKept.row_words reach running res rf.point rf.body rf.hn
+  exact row_moves_of_roots wf.2.1 within keeps count running res outside value word typed
 
 end CountRows
 end Kernel
