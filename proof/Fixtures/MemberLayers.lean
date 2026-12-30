@@ -67,12 +67,12 @@ example (formed : SitesFormed code.code) (read : ViewsHaveTheirMembers code.code
 
 open Kernel.ReadProgram in
 include run outer inner earlier below in
-example {given : Given} {src : SourceProgram} {r : Parallel}
+example {given : Kernel.ReadProgram.Given} {src : SourceProgram} {r : Parallel}
     (read : readParallel given src = .ok r) (complete : r.unread = [])
     (same : code.code = r.code) (layers : Layers code env r.judges r.views ms p j y) :
     (∃ site fn m, Indexed r.code f.point site l.index fn m ∧
       (context r.code site fn m).proved = true) ∧
-    ∃ site fn m xs, Indexed r.code g.point site k.index fn m ∧
+    ∃ site fn m, ∃ xs : List (Kernel.ReadProgram.MemberAccess (Loc Ty)), Indexed r.code g.point site k.index fn m ∧
       (context r.code site fn m).proved = true ∧ r.accesses site k.index = some xs ∧
       ∀ a ∈ xs, a.foot.use.writes = true →
         ∃ b ∈ ((viewsAt code r.views (ms p) k.origin k.site).member k.index).accesses,
