@@ -49,6 +49,57 @@ variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ}
   {src : Source} {fn : SourceFn} {pt : SourcePt} {stmt expr : Tree}
   {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ}
 
+/-- A single result which continues through cleanup, waiting or atomic
+completion has actually been written. Slot agreement alone would also
+accept an absent value. For a failed propagation `v` is the enclosing error. -/
+theorem deferred_written {act : ActId} {reach : StrandReach} {u store : Store}
+    {own events : List RowEvent} {v : Owned} {ctl : Control SourcePt}
+    (plain : reach.redirect = []) (phase : pt.phase = 0)
+    (later : ∀ rs, ctl ≠ .ret rs)
+    (ran : execRow reach (returningRow prm src fn pt act stmt [.owned v]) u own = .ok store events ctl) :
+    store.get? (returnedSlot act pt.pos 0) = some (.owned v) := by
+  have write : ∀ c : Control SourcePt,
+      execRow reach (.write (returnedSlot act pt.pos 0) (.owned v) (.finish c)) u own =
+        .ok store events ctl → store.get? (returnedSlot act pt.pos 0) = some (.owned v) := by
+    intro c row
+    rw [execRow] at row
+    dsimp only at row
+    split at row
+    · rename_i written _ put
+      change u.put ((returnedSlot act pt.pos 0).redirectBy reach.redirect) (some (.owned v)) = some written at put
+      rw [plain] at put
+      rw [execRow] at row
+      cases row
+      exact StateProof.get?_put_self (p := returnedSlot act pt.pos 0) put
+    · cases row
+  unfold returningRow at ran
+  split at ran
+  · rw [execRow] at ran
+    cases ran
+  next count =>
+    have one : fn.results.length = 1 := by simpa [eq_comm] using count
+    have single : ((List.range 1).map (returnedSlot act pt.pos)).zip [Held.owned v] =
+        [(returnedSlot act pt.pos 0, .owned v)] := rfl
+    rw [one, single, routeReturn] at ran
+    split at ran
+    · rw [ite_eq_right (by simp [phase])] at ran
+      unfold edge at ran
+      simp only [Option.map_some] at ran
+      cases dest : throughCompletion fn.body pt.pos pt.phase ((pt.pos, 12), []) with
+      | mk point passed =>
+        obtain ⟨pos, ph⟩ := point
+        rw [dest] at ran
+        dsimp only at ran
+        split at ran <;> exact write _ ran
+    · split at ran
+      · exact write _ ran
+      · split at ran
+        · change execRow reach (.finish (.ret [v])) u own = .ok store events ctl at ran
+          rw [execRow] at ran
+          cases ran
+          exact False.elim (later _ rfl)
+        · exact write _ ran
+
 def returnRest (σ : StateSetting) (prm : RowParams) (fn : SourceFn) (pt : SourcePt) (stmt : Tree)
     (phase : Nat) : List (Act σ) :=
   if phase == 4 then
