@@ -54,7 +54,12 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
     (typed : ((S.applyAll pre).tyOf ((S.applyAll pre).canon ref)).bind (R.setting src).referent = some ty) :
     let T := S.applyAll pre
     HasEntry T ∧ TypedAt T v a ∧ t.entriesLength = false ∧
-      ∃ A, Alive (R.setting src) T v a A ∧ Settled (R.setting src) T v a.store A t g ty := by
+      ((∀ d, T.formal? t.root = some d →
+        d.writes ≠ [] ∧ formalValid T a t.root = true ∧ T.passedKept t.root = true) →
+      (∀ x ∈ g.typedPlaces ty, ∃ u ∈ rootPlaces T a t.root,
+        LedFrom (R.setting src) a.store u.1 u.2 x.1 x.2) ∧
+      ∀ d c base, T.formal? t.root = some d → a.capture d = some c →
+        (T.rootVer t.root).bind T.tyOf = some base → ReferentThere (R.setting src) a.store base c) := by
   have know := FormalsApart.runsKnown covered formed h.static
   have keeps := ways R w permits src env start received h free m prior so
   have types : True → TypesStep R src := fun _ => typed_steps know h.accepts
@@ -77,6 +82,13 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
   have canon := canon_of_has entry.1 (has_of_tyOf type)
   obtain ⟨tg, only, settled⟩ := tracked_name canon tracked content type refers known
   obtain rfl := (List.cons.inj (only.symm.trans one)).1
-  exact ⟨entry, (here v given cover).2 trivial, call_target_ordinary called mem passed canon one, A, al, settled⟩
+  have ordinary := call_target_ordinary called mem passed canon one
+  have was := (here v given cover).2 trivial
+  refine ⟨entry, was, ordinary, ?_⟩
+  refine paths_from_target h.laws entry cover al was settled.at_ ?_ ordinary
+  intro x hx
+  rcases settled.places x hx with place | word
+  · exact .inl (reached_mem place)
+  · exact .inr ⟨word, settled.word x hx word⟩
 
 end Kernel.DescribeProof.HeldReferences

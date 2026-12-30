@@ -73,23 +73,9 @@ theorem edge_write_paths (covered : StepStaysCovered) (formed : AcceptedCodeForm
   obtain ⟨entry, write, ⟨A, al⟩, was⟩ := edge_write_cut covered formed ways h free so plain edge given cover
   have ordinary := through_ordinary write one
   simp only [Act.formedIn, Bool.and_eq_true] at write
-  have params := entry.params h.laws cover
   obtain ⟨tr, type, refers⟩ := Option.bind_eq_some_iff.mp typed
   refine ⟨used_there h.laws entry.1 cover al was valid resolves write.2 content type refers, ?_⟩
-  intro retained
-  cases formal : S.formal? t.root with
-  | none =>
-    refine ⟨ordinary_write_paths h.laws entry.1 cover al valid resolves write.2 one content typed formal ordinary, ?_⟩
-    intro d c base found
-    rw [formal] at found
-    cases found
-  | some d =>
-    obtain ⟨writes, live, kept⟩ := retained d formal
-    obtain ⟨paths, captures⟩ := formal_write_paths h.laws entry.1 cover al params was valid resolves write.2
-      one content typed formal writes live kept ordinary
-    refine ⟨paths, ?_⟩
-    intro other c base found
-    obtain rfl := Option.some.inj (formal.symm.trans found)
-    exact captures c base
+  obtain ⟨target, spots⟩ := write_target h.laws entry.1 cover al valid resolves write.2 one content typed
+  exact paths_from_target h.laws entry cover al was target spots ordinary
 
 end Kernel.DescribeProof.HeldReferences
