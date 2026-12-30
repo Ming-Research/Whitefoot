@@ -2733,6 +2733,7 @@ import Whitefoot.DescribeProof.InPlaceAssignment
 import Whitefoot.DescribeProof.InPlaceFollowing
 import Whitefoot.DescribeProof.InPlaceDiscard
 import Whitefoot.DescribeProof.InPlaceBinding
+import Whitefoot.DescribeProof.Forms.Returning.Successor
 import Whitefoot.DescribeProof.InPlaceReturn
 import Whitefoot.DescribeProof.InPlacePropagation
 import Whitefoot.DescribeProof.InPlaceExit
