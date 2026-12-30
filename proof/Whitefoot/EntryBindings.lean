@@ -97,7 +97,8 @@ private theorem same (xs : List Held) (live : ∀ h ∈ xs, h.targets.isSome = t
 theorem of_received [DecidableEq T] {ps : List (String × U × Bool)} {b : Body T}
     {tc : TypeCells T} {s : EntryStart} {ct : String → T} {ot : Nat → T}
     (modes : sameModes ps b.params) (received : Receives ps s.args)
-    (typed : StartTyped tc (some b) s ct ot) :
+    {constants : List (String × T × Owned)}
+    (typed : StartTyped tc (some b) constants s ct ot) :
     s.args.map Prod.fst = b.boundNames ∧ entriesPaired b s.args = true ∧
     (∀ x v, (x, Held.owned v) ∈ s.args.drop b.params.length → False) ∧
     ∀ x v, (x, Held.owned v) ∈ s.args → ∃ t, (x, t, BindMode.own) ∈ b.params := by

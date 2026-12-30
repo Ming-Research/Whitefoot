@@ -154,9 +154,9 @@ private theorem OpenAt.sharing_form (row : OpenAt prm sp src fn pt s0 pi rd fuel
   have no : ∀ k ∈ pi.stmt.kids, k.prod ∉ letRights := by
     intro k hk right
     obtain ⟨r, hr, eq⟩ := back k hk
-    obtain ⟨a, x, b, shape, low, shaped, _⟩ := RootTypes.name_after root kind hr (eq.symm ▸ right)
+    obtain ⟨a, x, b, shape, low, readable, _⟩ := RootTypes.name_after root kind hr (eq.symm ▸ right)
     have ne : x.text ≠ "(" := fun h => by
-      have punct := RootTypes.shaped_text RootTypes.paren_formed shaped h
+      have punct := RootTypes.readable_text RootTypes.paren_formed (by decide) readable h
       rw [low] at punct
       cases punct
     exact other (by rw [shape]; simp [formOf, low, ne])

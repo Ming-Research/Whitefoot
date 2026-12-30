@@ -36,7 +36,8 @@ comparison premises refer to the writes at this same machine. -/
 theorem arguments {C P : Type} [Code C P] {c : C} {b : Body Ty} {I : ChapterInput}
     {sig : EntrySig I.chapterSetting} {a : ArrivalAt I.chapterSetting}
     {ct : String → Ty} {ot : Nat → Ty} {rt : Root → Option Ty}
-    (typed : StartTyped I.cells (some b) (Code.entryStart (P := P) c) ct ot)
+    {constants : List (String × Ty × Owned)}
+    (typed : StartTyped I.cells (some b) constants (Code.entryStart (P := P) c) ct ot)
     (modes : sameModes sig.params b.params)
     (received : Receives sig.params (Code.entryStart c).args)
     (meets : EntryMeets I.chapterSetting sig a)

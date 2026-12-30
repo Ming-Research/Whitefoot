@@ -47,7 +47,7 @@ theorem trusted {permits : HostPermits}
     (checked : entryChecked R src start = true)
     (formed : StartFormed (R.cells src) (R.bodies src)[0]? start
       (StatesMeet (σ := R.setting src) (R.ownType src) (R.history src (R.startOf src start).trace)
-        (R.startOf src start).store start))
+        (R.startOf src start).store start) ((R.bodies src).constants (Code.consts (R.code src))))
     (historyOK : permits (Kernel.history (R.startOf src start).trace))
     (confined : SuppliedConfined (R.code src) (R.functions src) (R.layout src))
     (ordinary : (R.layout src).supplied (R.entryFrame src start).point = none)

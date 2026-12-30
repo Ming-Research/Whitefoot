@@ -100,7 +100,8 @@ variable {I : ChapterInput} {C P : Type} [Code C P] {c : C} {b : Body Ty}
 Use the captured argument at its own binding. Selector occupancy has to
 come from formation, since capture reads only the selected elements. -/
 theorem values {sig : EntrySig I.chapterSetting} {a : ArrivalAt I.chapterSetting}
-    (typed : StartTyped I.cells (some b) (Code.entryStart (P := P) c) ct ot)
+    {constants : List (String × Ty × Owned)}
+    (typed : StartTyped I.cells (some b) constants (Code.entryStart (P := P) c) ct ot)
     (meets : EntryMeets I.chapterSetting sig a)
     (now : a.store = (Machine.start c : Machine P).store)
     (first : a.entry = a.store)

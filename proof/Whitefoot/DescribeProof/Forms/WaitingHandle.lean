@@ -40,7 +40,8 @@ theorem waiting_handle (h : DescribePremises w permits src env start received)
       ∃ i events place, (∀ e ∈ events, e.IsRead) ∧ Walks (Q := SourcePt) st.reach m.store
         (withPlace (R.params src) (R.source src) f.readAct (scopeAt fn f.point.pos)
           (tree.stmt.tokens.length * 4 + 8) z.2) (.gives m.store events place) ∧
-        m.store.placeExists place.place = true ∧ m.store.get? place.place = some (.owned (.handle i)) := by
+        st.reach.redirect = [] ∧
+        ({kind := .read, place := place.place} : Access).defined m.store st.reach.holding = true ∧ m.store.get? place.place = some (.owned (.handle i)) := by
   have past := execution_suffix (m :: prior) after (made :: earlier) ex sub
   have from_ := step_from h free (newest_reached (execution_tail past).2) H.at_ step
   obtain ⟨stored, waiting, rest, found, going, pend, mode, frames⟩ :=
@@ -76,9 +77,11 @@ theorem waiting_handle (h : DescribePremises w permits src env start received)
     · have plain := ((reached_strands (h.runsAt free (newest_reached ex)).source.1 (h.runsAt free (newest_reached ex)).source.2.2.1).2.2 st
         (List.mem_of_find?_eq_some look)).redirect
       obtain ⟨i, events, place, passes, defined, got, inside⟩ := walks z hz
-      exact ⟨i, events, place, begin_replay from_ h.ownership.named (beginsUnheld_of_waits h.ownership.waits from_.1)
+      have straight : st.reach.redirect = [] := by unfold Strand.reach; split <;> exact plain
+      obtain ⟨quiet, walk, yes, read⟩ := begin_replay (r := st.reach) from_ h.ownership.named (beginsUnheld_of_waits h.ownership.waits from_.1)
         ran.owes ran.mode ran.frames ran.row passes defined got inside local_
-        (by rw [H.reach_plain]; unfold Strand.reach; split <;> exact plain)⟩
+        (by rw [H.reach_plain]; exact straight)
+      exact ⟨i, events, place, quiet, walk, straight, yes, read⟩
   · cases bad
 
 end Kernel.FormsProof

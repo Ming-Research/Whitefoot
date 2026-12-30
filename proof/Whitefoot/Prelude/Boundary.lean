@@ -1,3 +1,6 @@
+import Whitefoot.Chapter6
+import Whitefoot.ReadRecords.Items
+import Whitefoot.ReadRecords.InstanceNames
 import Whitefoot.Typing
 import Whitefoot.RelRead
 import Whitefoot.RelLink
@@ -15,7 +18,9 @@ namespace Kernel.Prelude
 -- spec PRE-1 1634590e4d28f23e
 -- spec PRE-1 057a119e9051baa9
 def Function.block (f : Function) : Option ContractBlock := do
-  let some tree := f.contract | return ⟨[], [], []⟩
+  let some tree := f.contract | do
+    guard f.header.clauses.isEmpty
+    return ⟨[], [], []⟩
   let b ← RelRead.contractBlock tree
   guard (b.defines.length + b.requires.length + b.ensures.length == f.header.clauses.length)
   return b
@@ -89,14 +94,18 @@ private def contractAt (f : Function) (inv : Inventory) (ctx : List Bound)
   return { defines := [], requires := b.requires.map clause,
            ensures := b.ensures.map fun e => { e with body := clause e.body } }
 
+/-- The row is independent of the application's type substitution. -/
+def Function.effectRow (f : Function) : Option EffRow :=
+  let h := f.header
+  if h.row == [.lit "pure"] then some [] else entries h.row.length h.row
+
 -- spec PRE-1 c602848334d30c76
 -- spec PRE-1 057a119e9051baa9
 /-- Convert a well-kinded application into the one callable boundary used
 at calls and in function-kind bindings. Result names enter contracts only. -/
-def Function.instantiate (f : Function) (inv : Inventory) (ctx : List Bound)
+def Function.instantiateIn (f : Function) (sc : NameScope) (inv : Inventory) (ctx : List Bound)
     (types : List Ty) (consts : List CArg) : Option Specialization := do
   let h := f.header
-  let sc := f.scope
   let ps := expandParams sc h.generics
   let consts := consts.map (CArg.subst [])
   let xs := types.map XArg.ty ++ consts.map XArg.c
@@ -117,7 +126,7 @@ def Function.instantiate (f : Function) (inv : Inventory) (ctx : List Bound)
     return ({ name := p.name, mode, type := t } : BoundaryParam Ty)
   let [result] := h.results | none
   let ty ← read result
-  let row ← if h.row == [.lit "pure"] then some [] else entries h.row.length h.row
+  let row ← f.effectRow
   guard (row.all fun e => params.any fun p => p.name == e.root && p.mode != .owned)
   let block ← contractAt f inv ctx params (result.name, ty) consts
   let closed := ((params.filter (·.mode == .owned)).map (·.name)) ++
@@ -128,6 +137,38 @@ def Function.instantiate (f : Function) (inv : Inventory) (ctx : List Bound)
       ensures := block.ensures.map (RelClause.ofEnsures block closed [result.name]) }
   return { fn := { name := f.name, boundary, body := none }, consts,
            contract := block.contract (params.map (·.name)) result.name }
+
+def Function.instantiate (f : Function) (inv : Inventory) (ctx : List Bound)
+    (types : List Ty) (consts : List CArg) : Option Specialization :=
+  f.instantiateIn f.scope inv ctx types consts
+
+/-- The instance name keys symbolic calls. The function name remains the
+one that labels the event in the host history. -/
+structure HostInstance extends Specialization where
+  id : String
+
+/-- L13 selects the host function and its arguments. Recover the contract
+only from an item whose recorded declaration agrees with that selection. -/
+def hostDeclaration (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
+    (m : Modules.ModId) (name : String) (types : List Ty := []) (consts : List CArg := [])
+    (interfaceTree : Option Tree := none) : Option HostInstance := do
+  guard (m.pkg == p.stdRoot && p.isRegistered m)
+  let [d] := (p.view m.interfaceFile).decls.filter (fun d => d.name == name && d.kind == .func) | none
+  guard (d.isPublic && !d.body && !d.header.row.isEmpty)
+  let contract ← if d.header.clauses.isEmpty then some none else do
+    let tree ← interfaceTree
+    let [item] := tree.kids.filter (fun i => (ReadRecords.readItem m.interfaceFile i).1 == .decl d) | none
+    let node ← item.kids.find? (·.prod == "fn_decl")
+    let block ← node.kids.find? (·.prod == "contract_block")
+    pure (some block)
+  let f : Function := { name := "::".intercalate ("std" :: m.path ++ [name]),
+                        header := d.header, contract, rangeNames := [] }
+  let sc := NameScope.of pr l3 p m m.interfaceFile d
+  let app ← f.instantiateIn sc (Inventory.ofProgram pr l3 p) [] types consts
+  let args := types.map (Ty.toTyRef 0) ++ app.consts.map (CArg.toTyRef 0)
+  let id := if args.isEmpty then f.name else
+    ReadRecords.instanceName { fn := .decl m name, tys := args }
+  return { app with id, fn := { app.fn with host := true } }
 
 def specializationOf (name : String) (types : List Ty) (consts : List CArg := [])
     (inv : Inventory := Inventory.of []) (ctx : List Bound := []) : Option Specialization :=
@@ -153,6 +194,15 @@ def closedInvariants (σ : StateSetting) (resultTy : σ.Ty) : List Ensures :=
       { route := some { result := none, variant := "Some", binds := [{ field := "value", bound := held }] },
         body := (σ.carriedClause c).2.substMany [((σ.carriedClause c).1, Term.name held)] }
 
+/-- The common part of the state declaration, also used after the linker
+has projected the row and replaced the function name by an instance id. -/
+def declaredAt (σ : StateSetting) (contract : Contract) (name : String) (supplied : Bool)
+    (params : List (String × σ.Ty)) (resultTy : σ.Ty) (written consts : List String) : DeclaredFn σ :=
+  let given := if name == "shared_close" then closedInvariants σ resultTy else []
+  { params := contract.params, contract := { contract with ensures := contract.ensures ++ given }, resultTy,
+    ctx := { params, written, consts, results := [(contract.result, resultTy)], supplied,
+             exchange := name == "swap" } }
+
 /-- The declaration for L8's call transfer. Reconstruct reference kinds
 from L6's separate modes before mapping the types into the setting. A close
 of a shared object also gives what its state carries (`closedInvariants`). -/
@@ -166,16 +216,13 @@ def Specialization.declared (app : Specialization) (σ : StateSetting)
   let resultTy ← ty (.owned result)
   let written := b.refParams.filter fun x => b.row.any fun e => e.cat == .writes && e.root == x
   let consts := app.consts.flatMap fun a => (constTerm a).names
-  let given := if app.fn.name == "shared_close" then closedInvariants σ resultTy else []
-  let contract := { app.contract with ensures := app.contract.ensures ++ given }
-  return { params := contract.params, contract, resultTy,
-           ctx := { params, written, consts, results := [(app.contract.result, resultTy)], supplied := b.supplied,
-                    exchange := app.fn.name == "swap" } }
+  return declaredAt σ app.contract app.fn.name b.supplied params resultTy written consts
 
-/-- The row of the selected instance for StateSetting.rowWrites. Keep
-each terminal measure and window part separate from its base. -/
-def Specialization.writes (app : Specialization) : Option (List (String × RowRegion)) :=
-  (app.fn.boundary.row.filter (·.cat == .writes)).mapM fun e => do
+/-- Project a supplied declaration in written order. The site uses both
+categories, the state transfer just the writes. A selector we cannot read
+leaves the entire requested projection unresolved. -/
+def projectedRow (row : EffRow) : Option (List (Bool × String × RowRegion)) :=
+  row.mapM fun e => do
     let selection ← match e.steps with
       | [] => some SRowSelection.whole
       | [.measure x] => some (.measure x)
@@ -184,7 +231,13 @@ def Specialization.writes (app : Specialization) : Option (List (String × RowRe
       | [.part .filled] => some (.window "filled")
       | [.part .free] => some (.window "free")
       | _ => none
-    return (e.root, { path := [], selection })
+    return (e.cat == .writes, e.root, { path := [], selection })
+
+def regionsOf (row : EffRow) (keep : Cat → Bool) : Option (List (String × RowRegion)) :=
+  (projectedRow (row.filter fun e => keep e.cat)).map (·.map Prod.snd)
+
+def Specialization.writes (app : Specialization) : Option (List (String × RowRegion)) :=
+  regionsOf app.fn.boundary.row (· == .writes)
 
 /-- Apply the direct header only after OP-10 has fixed the window and
 element types. The ordinary FN-2 header also serves function actuals. -/

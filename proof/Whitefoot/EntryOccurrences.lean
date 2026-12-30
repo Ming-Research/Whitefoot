@@ -8,7 +8,7 @@ import Whitefoot.OwnProofs.CallFill
 namespace Kernel.EntryBindings
 
 variable {T P : Type} [DecidableEq T] {tc : TypeCells T} {s : EntryStart}
-  {ct : String → T} {ot : Nat → T} {b : Body T} {nodes : NodeMap P T} {initial : CreationList T}
+  {constants : List (String × T × Owned)} {ct : String → T} {ot : Nat → T} {b : Body T} {nodes : NodeMap P T} {initial : CreationList T}
 
 /-- Use the path supplied by the caller, even if another path holds a
 handle of the same object. The type is the one checked at that path. -/
@@ -29,7 +29,7 @@ theorem at_path {t : T} {v : Owned} {l : Path} {i : Nat} {z : StartObject}
 declaration and the very same object type map used for the arguments. -/
 theorem caller_address {x : String} {v : Owned} {l : Path} {i : Nat} {z : StartObject}
     {store : Store} {rt : Root → Option T}
-    (typed : StartTyped tc (some b) s ct ot) (caller : (x, v) ∈ s.caller)
+    (typed : StartTyped tc (some b) constants s ct ot) (caller : (x, v) ∈ s.caller)
     (found : v.at? l = some (.handle ([], i))) (get : s.objects[i]? = some z)
     (root : store.root? (.binding ([], 0) x) = some (.owned v))
     (decl : rt (.binding ([], 0) x) = some (ct x)) :
@@ -71,7 +71,7 @@ The saved reference suffix contributes no owned arguments. -/
 theorem handles {U : Type} {ps : List (String × U × Bool)}
     (flag : ∀ e u, tc.object e = some u → tc.handle e = true)
     (modes : sameModes ps b.params) (received : Receives ps s.args)
-    (formed : s.Formed) (typed : StartTyped tc (some b) s ct ot)
+    (formed : s.Formed) (typed : StartTyped tc (some b) constants s ct ot)
     (types : EntryCreationTypes s nodes ot initial) :
     EntryHandleTypes tc s initial ct ot (some b) where
   args := by
@@ -95,7 +95,7 @@ variable {T : Type} [DecidableEq T] {tc : TypeCells T} {s : EntryStart}
 /-- Apply to the exact caller witness carried by a source, including
 the outermost handle of a chain through nested frozen objects. -/
 theorem source_type {q : Place} {k : ObjId} {store : Store} {rt : Root → Option T}
-    (formed : s.Formed) (typed : StartTyped tc (some b) s ct ot)
+    (formed : s.Formed) (typed : StartTyped tc (some b) constants s ct ot)
     (flag : ∀ e u, tc.object e = some u → tc.handle e = true)
     (roots : ∀ a h, s.Holds a h → store.root? a = some h)
     (decl : ∀ x v, (x, v) ∈ s.caller → rt (.binding ([], 0) x) = some (ct x))
