@@ -32,8 +32,10 @@ example : first.map Prod.snd ≠ some (copyPlace ([2],0) 0) := by decide +kernel
 private def slotTy := Ty.prelude "Slots" [.u64]
 private def recordTy := Ty.prelude "Option" [.u64]
 private def table : TypeCells Ty :=
-  { actual with primitive := fun _ => false, handle := fun _ => false,
-    elem := fun t => if t = slotTy then some Ty.u64 else none,
+  { actual with
+    primitive := fun _ => false
+    handle := fun _ => false
+    elem := fun t => if t = slotTy then some Ty.u64 else none
     variants := fun _ => [[slotTy], []] }
 private def vacant : Owned := .agg false 0 (.vacant .nil)
 private def storage : Owned :=
@@ -47,11 +49,9 @@ example : DescriptorWordAt table recordTy vacant [0,0] :=
 example : typeAtPath table slotTy storage [Layout.slots,1] = some Ty.u64 := by decide +kernel
 
 example : ¬ CopySelection table (atCopy vacant) (part [0,0]) (some recordTy) (some table.word) :=
-  fun h => Bool.false_ne_true (by simpa only [show (atCopy vacant).placeExists (part [0,0]) = false
-    from by decide +kernel] using h.1)
+  fun h => (show (atCopy vacant).placeExists (part [0,0]) ≠ true by decide +kernel) h.1
 example : ¬ CopySelection table (atCopy storage) (part [Layout.slots,1]) (some slotTy) (some Ty.u64) :=
-  fun h => Bool.false_ne_true (by simpa only [show (atCopy storage).placeExists (part [Layout.slots,1]) = false
-    from by decide +kernel] using h.1)
+  fun h => (show (atCopy storage).placeExists (part [Layout.slots,1]) ≠ true by decide +kernel) h.1
 example : CopySelection table (atCopy vacant) (part [0]) (some recordTy) (some slotTy) :=
   ⟨by decide +kernel, recordTy, slotTy, rfl, rfl, .inr ⟨vacant, by decide +kernel, .inl (by decide +kernel)⟩⟩
 example : ¬ CopySelection table (atCopy vacant) (part []) none none := by

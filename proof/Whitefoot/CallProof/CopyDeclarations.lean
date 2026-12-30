@@ -263,7 +263,7 @@ theorem physicalCopyOrigin {original physical : Place} {allow : Prop}
         simpa only [Cell.places, single, CellPlaces.covers_place] using covers
       have suffix : cl.places.below d = some d.path := by
         unfold Cell.places CellPlaces.below
-        simp only [cover, if_true, single, whole, List.length_nil, List.drop_zero]
+        simp only [cover, ite_true, single, whole, List.length_nil, List.drop_zero]
       rw [hit] at path
       have paths : d.path = original.path := by
         change (cl.places.below d).getD [] = original.path at path
