@@ -1789,6 +1789,7 @@ import Whitefoot.SafetyProof.PrefixInduction
 import Whitefoot.SafetyProof.RowDeliveries
 import Whitefoot.SafetyProof.SelectedPrefix
 import Whitefoot.SafetyProof.SelectedLanding
+import Whitefoot.SafetyProof.SelectedDeliveries
 import Whitefoot.SafetyProof.MemberOwnership
 import Whitefoot.SafetyProof.MemberEntry
 import Whitefoot.SafetyProof.LaunchBindings
