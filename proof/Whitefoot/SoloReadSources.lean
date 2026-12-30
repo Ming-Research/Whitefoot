@@ -245,6 +245,16 @@ theorem inheritsLedger (L : MemberLaunch c env ms n j st f es cs next y k)
     (f := f) (m := ms j) (n := ms (j+1)) flow fresh added
   exact ⟨funext both.1, funext both.2⟩
 
+/-- State roots are snapshots of the last atomic entry. They follow the
+launching activation, independently of the current reference bindings. -/
+theorem inheritsOpened (L : MemberLaunch c env ms n j st f es cs next y k)
+    (h : Ledger) {w : RefFlow} (flow : flowOf c.code.base.params c.code.base.source f.point = some w) :
+    (h.handoff c.code.base.params c.code.base.source (ms j) f (ms (j+1))).opened (y, 0) =
+      h.opened f.act := by
+  obtain ⟨fresh, added⟩ := L.child_record
+  simp only [Ledger.handoff, Ledger.stepFrame, flow, ite_eq_right fresh, added, ↓reduceIte]
+
+#print axioms inheritsOpened
 #print axioms handoff_eq
 #print axioms inheritsLedger
 
