@@ -127,6 +127,10 @@ private def savedKeyTape (n : Nat) : Tape OwnFixture.T :=
   ([0, 1, 2].map fun n => ((savedKeyTape n).drop 1).map Option.isSome)
   [[], [true], [true, true]]
 
+#eval OwnFixture.expectEq "the saved key's binding is read once even for an empty key"
+  ([0, 1, 2].map fun n => decide (savedKeyTape n =
+    some (.run false) :: List.replicate n (some .keyByte))) [true, true, true]
+
 example : ¬ Kind.admitsAt OwnFixture.cells ((savedKeyTape 1)[1]?.join)
     (.owned (.int 64 false 97)) := by
   change ¬ (false = true)
