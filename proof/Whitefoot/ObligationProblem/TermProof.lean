@@ -841,7 +841,8 @@ theorem measure_den (laws : StateLaws σ) (R : Reading E C f I) {t : Term} {m : 
         · next x hx =>
           have base : ∃ ds', r.need = some ds' ∧ ∀ d ∈ ds', d.holds I := by
             split at hneed
-            · obtain ⟨o, _, h⟩ := bind_ok hneed
+            · obtain ⟨_, _, h⟩ := bind_ok hneed
+              obtain ⟨_, _, h⟩ := bind_ok h
               obtain ⟨_, _, rfl⟩ := map_ok h
               obtain ⟨ds', h1, rfl⟩ := Option.map_eq_some_iff.1 hds
               exact ⟨ds', h1, fun d hd => hh d (List.mem_append_left _ hd)⟩

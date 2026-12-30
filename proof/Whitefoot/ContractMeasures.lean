@@ -1,4 +1,4 @@
-import Whitefoot.StateSources
+import Whitefoot.StateJoin
 
 /-!
 # Checked numerical occurrences of mapped contracts
@@ -73,10 +73,10 @@ def prepare (st : State σ) (m : ReadMap) (entry : String → Option String)
 
 /-- Only unprojected observations are supplied unconditionally.
 A projected part can be absent even when its base is present. -/
-def suppliedNames (bs : List Binding) : List String :=
-  bs.filterMap fun b => match b.base with
-    | .name _ => some b.checked
-    | _ => none
+def suppliedNames (st : State σ) (bs : List Binding) : List String :=
+  bs.flatMap fun b => match b.base with
+    | .name _ => [b.checked, st.scalarBase b.checked b.label]
+    | _ => []
 
 def lookup (bs : List Binding) (base : Term) (label : String) : Option String :=
   (bs.find? fun b => b.label == label && b.base.beq base).map (·.checked)

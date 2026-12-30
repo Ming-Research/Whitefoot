@@ -118,16 +118,24 @@ def Realized (t : State σ) (v : SValuation) (f : RelFrame σ.toRelSetting) (b :
   ((∃ x, b.base = .name x) ∨ (evalVal σ.toRelSetting f (.measure b.base b.label)).isSome = true →
     ∃ W ty, Holds1 t v b.checked W ty ∧ σ.typed W ty = true)
 
+/-- A successful check witnesses the selected operand's existence,
+even when the version has different contents outside the measure. -/
 theorem realized_list {t : State σ} {v : SValuation} {f : RelFrame σ.toRelSetting}
-    {bs : List Binding} (ok : ∀ b ∈ bs, Realized t v f b) :
-    Agrees f bs ∧ ∀ x ∈ suppliedNames bs, ∃ W, contentValue (evalAll σ v t) x = some W := by
+    {bs : List Binding} (well : t.WellFormed = true) (ok : ∀ b ∈ bs, Realized t v f b) :
+    Agrees f bs ∧ ∀ x ∈ suppliedNames t bs, ∃ W, contentValue (evalAll σ v t) x = some W := by
   refine ⟨fun b hb => (ok b hb).1, ?_⟩
   intro x hx
-  obtain ⟨b, hb, found⟩ := List.mem_filterMap.1 hx
-  cases h : b.base <;> rw [h] at found <;> try contradiction
-  cases found
+  obtain ⟨b, hb, found⟩ := List.mem_flatMap.1 hx
+  cases h : b.base <;> rw [h] at found <;> try exact False.elim (List.not_mem_nil found)
   obtain ⟨W, _, held, _⟩ := (ok b hb).2 (.inl ⟨_, h⟩)
-  exact ⟨W, contentValue_of held.content⟩
+  rcases List.mem_cons.1 found with rfl | rest
+  · exact ⟨W, contentValue_of held.content⟩
+  rw [List.mem_singleton.1 rest]
+  rcases scalarBase_cases t b.checked b.label with same | ⟨_, _, node, _⟩
+  · rw [same]
+    exact ⟨W, contentValue_of held.content⟩
+  · obtain ⟨_, u, _, _, _, _, value, _⟩ := checkedMeasure_agrees well (v := v) node held.content
+    exact ⟨u, value⟩
 
 /-- Agreement in the supplied frame includes the case of an undefined
 field. In that case a successful check would contradict the original

@@ -546,7 +546,7 @@ private def lengthProblem {σ : StateSetting} (st : State σ) (root : String)
   let g := match g with
     | .rel r => Stated.rel (ContractMeasures.relation bs r)
     | other => other
-  let made := mappedMade m us ++ ContractMeasures.suppliedNames bs
+  let made := mappedMade m us ++ ContractMeasures.suppliedNames t bs
   let p ← problemOf t typed [] true g [] made
   let E := envOf t typed made t.facts [] true g
   let ver ← st.rootVer root

@@ -363,8 +363,11 @@ def measureNeed (E : Env σ) (C : Ctx) (t : Term) (r : Res σ) (v : Nat) (p : Li
   -- own existence condition, including for partial projections.
   else if let some x := E.checkedSource m t then
     if E.madeChecked x then do
-      let o ← E.nameVer (.node (E.st.scalarBase x m))
-      (E.endAt C o.1 o.2 (.measured m)).map fun b => r.need.map (· ++ [isOne b])
+      let selected := E.st.scalarBase x m
+      let o ← E.nameVer (.node selected)
+      -- madeHere can restate the direct read only if both keys exist.
+      let a ← E.exAt selected
+      (E.endAt C o.1 o.2 (.measured m)).map fun b => r.need.map (· ++ [exists_ a, isOne b])
     else .ok r.need
   else (E.endAt C v p (.measured m)).map fun b => r.need.map (· ++ [isOne b])
 
