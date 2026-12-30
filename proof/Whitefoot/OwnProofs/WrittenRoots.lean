@@ -223,7 +223,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- A location of an access of the node that is no read, rooted at a
 statement's state, is rooted at the binding of an atomic statement. -/
-theorem written_state (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
+theorem written_state (d : RowInput C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
     (events : d.node.evs = pre ++ e :: post) {k : Nat} {sa : SAccess Ty}
     (mem : sa ∈ evAccesses d.widths d.context (d.captures pre).input k e) (nonread : sa.kind ≠ .read)
     {l : Loc Ty} (loc : l ∈ sa.locs) {y : String} (root : l.known.root = .state y) :

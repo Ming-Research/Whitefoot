@@ -37,7 +37,8 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
 follows either needs a reference to be formed there or holds without it. -/
 theorem does_atom {Post : Store → List RowEvent → Control SourcePt → Prop}
     (row : Evaluates R src env entryStart m prior s f st0 strand fn stmt rd fuel written) {ak : List Tree}
-    (inside : (f.point.pos, written (atomExpr (.node "atom" ak))) ∈ typedExprs fn) {name x : String}
+    (inside : (f.point.pos, written (atomExpr (.node "atom" ak))) ∈ typedExprs fn)
+    (origin : RowOrigin R src f fn rd f.point.pos written (atomExpr (.node "atom" ak))) {name x : String}
     (gives : atomActs rd name fuel (.node "atom" ak) = some (acts, x))
     (along : Along R src m prior s f st0 inputs done a held) (edge : OnEdge R src f st0 (done ++ acts))
     {k : Held → Row SourcePt}
@@ -66,7 +67,7 @@ theorem does_atom {Post : Store → List RowEvent → Control SourcePt → Prop}
     exact gives
   rw [← same] at stood ⊢
   refine does_borrow (rd := rd) stood.path finish fun present => ?_
-  refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives' along edge stood present ?_
+  refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside origin gives' along edge stood present ?_
   intro h b out acc next taken atEnd says
   exact rest h b out acc next taken atEnd fun v holds covers => (says v holds covers).1
 
@@ -89,7 +90,8 @@ theorem object_apart {why : String} (mem : why ∈ ["an object's value that is a
 holds an owned value or the row stops. -/
 theorem does_object (row : Evaluates R src env entryStart m prior s f st0 strand fn stmt rd fuel written)
     (straight : strand.reach.redirect = [])
-    {ak : List Tree} (inside : (f.point.pos, written (atomExpr (.node "atom" ak))) ∈ typedExprs fn) {name x : String}
+    {ak : List Tree} (inside : (f.point.pos, written (atomExpr (.node "atom" ak))) ∈ typedExprs fn)
+    (origin : RowOrigin R src f fn rd f.point.pos written (atomExpr (.node "atom" ak))) {name x : String}
     (gives : atomActs rd name fuel (.node "atom" ak) = some (acts, x))
     (along : Along R src m prior s f st0 inputs [] a held) (edge : OnEdge R src f st0 acts)
     (op : ObjectOp) (d : Place) (n : SourcePt)
@@ -99,7 +101,7 @@ theorem does_object (row : Evaluates R src env entryStart m prior s f st0 strand
     Does strand.reach (ObjectRow R src m prior s f st0 inputs acts d n) (R.SiteReached src)
       (withAtom (R.params src) (R.source src) f.readAct rd.names fuel (.node "atom" ak) fun h => op.apply h d n)
       a.store acc := by
-  refine does_atom row inside gives along edge stood (fun _ t es p keys _ => ?_)
+  refine does_atom row inside origin gives along edge stood (fun _ t es p keys _ => ?_)
     fun h b out acc along' _ stood' _ => ?_
   · cases op with
     | create kind walk => exact .inr (does_outside fun owner => absurd owner (object_apart (by simp)))
