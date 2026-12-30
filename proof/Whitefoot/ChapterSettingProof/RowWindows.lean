@@ -89,7 +89,7 @@ theorem back_rows (I : ChapterInput) : BackRows I.chapterSetting where
         rw [← (List.cons.inj eq).1] at shape
         exact (window_cells shape admitted.2).layout
   take := by
-    intro ty a admitted typed domain
+    intro ty a b admitted typed final domain
     change I.backAdmits ty none = true at admitted
     cases ty with
     | ref _ | unread _ => cases admitted
@@ -98,9 +98,11 @@ theorem back_rows (I : ChapterInput) : BackRows I.chapterSetting where
       obtain ⟨adm, el⟩ := admitted
       obtain ⟨_, s, eq, shape⟩ := takeBack_admits adm
       rw [← (List.cons.inj eq).1] at shape
-      obtain ⟨n, _, len, _, _, measured⟩ :=
-        window_length_words (window_cells shape el) (a := a) typed
-      exact stored_takeBack_of_nonempty adm el typed len (domain n measured)
+      have cells := window_cells shape el
+      obtain ⟨n, _, len, _, _, before⟩ := window_length_words cells (a := a) typed
+      obtain ⟨m, _, _, _, _, after⟩ := window_length_words cells (a := b) final
+      obtain ⟨w, r, answer⟩ := stored_takeBack_of_nonempty adm el typed len (domain n m before after)
+      exact ⟨_, w, r, after, answer⟩
   place := by
     intro ty e a x b admitted typed value final kept domain
     change I.backAdmits ty (some e) = true at admitted
@@ -121,8 +123,9 @@ theorem back_rows (I : ChapterInput) : BackRows I.chapterSetting where
           unfold Owned.numberAt
           rw [kept]
         have equal : c = k := Option.some.inj (cap.symm.trans (same.trans cap'))
-        exact stored_placeBack_of_room adm el typed value len cap
+        obtain ⟨w, answer⟩ := stored_placeBack_of_room adm el typed value len cap
           (domain n m before after c (by rw [equal]; exact bound))
+        exact ⟨_, w, after, answer⟩
   pair := by
     intro ty e a x b u r ws admitted put take
     change I.backAdmits ty (some e) = true at admitted

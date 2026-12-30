@@ -2323,15 +2323,19 @@ The element equation requires the very window the placement produced. -/
 structure BackRows (σ : StateSetting) : Prop where
   layout : ∀ (ty e : σ.Ty), σ.backAdmits ty (some e) = true →
     StateProof.WindowChanges.MachineWindow σ ty
-  take : ∀ (ty : σ.Ty) (a : Owned), σ.backAdmits ty none = true → σ.typed a ty = true →
-    (∀ n : Nat, σ.measure ty "len" a = some (n : Int) → 0 < n) →
-    ∃ b r, σ.rowStored "take_back" [(ty, a)] = some ([b], r)
+  take : ∀ (ty : σ.Ty) (a b : Owned), σ.backAdmits ty none = true →
+    σ.typed a ty = true → σ.typed b ty = true →
+    (∀ n m : Nat, σ.measure ty "len" a = some (n : Int) →
+      σ.measure ty "len" b = some (m : Int) → 0 < n) →
+    ∃ m after r, σ.measure ty "len" b = some m ∧
+      σ.rowStored "take_back" [(ty, a)] = some ([after], r)
   place : ∀ (ty e : σ.Ty) (a x b : Owned), σ.backAdmits ty (some e) = true →
     σ.typed a ty = true → σ.typed x e = true → σ.typed b ty = true →
     a.at? [Layout.cap] = b.at? [Layout.cap] →
     (∀ n m : Nat, σ.measure ty "len" a = some (n : Int) →
       σ.measure ty "len" b = some (m : Int) → ∀ c : Nat, m ≤ c → n < c) →
-    ∃ after, σ.rowStored "place_back" [(ty, a), (e, x)] = some ([after], .unit)
+    ∃ m after, σ.measure ty "len" b = some m ∧
+      σ.rowStored "place_back" [(ty, a), (e, x)] = some ([after], .unit)
   pair : ∀ (ty e : σ.Ty) (a x b u r : Owned) (ws : List Owned),
     σ.backAdmits ty (some e) = true →
     σ.rowStored "place_back" [(ty, a), (e, x)] = some ([b], u) →

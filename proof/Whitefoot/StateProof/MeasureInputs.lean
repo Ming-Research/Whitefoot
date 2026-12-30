@@ -168,6 +168,80 @@ theorem Holds1.kept_in {u : SValuation} (held : Holds1 st v y w ty)
 
 end Read
 
+private theorem mapped_length {s : State σ} {w : SValuation} {y : String}
+    {ty : σ.Ty} {x : Owned} {z : Int} (wf : s.WellFormed = true) (held : Holds1 s w y x ty)
+    (b : ArrivalAt σ) (measure : σ.measure ty "len" x = some z) :
+    evalVal σ.toRelSetting (frameOf σ s (evalAll σ w s) b.entry b.store b.history)
+      (.measure (.name y) "len") = some (.int z) := by
+  obtain ⟨⟨n, member, rfl, rfl, sv, kind⟩, content⟩ := held
+  exact ValueActs.evalVal_node_measure wf member kind content b.entry b.store b.history "len" z measure
+
+/-- At a genuine return, the checked occurrence still reads the original
+exit length. The mapped PRE-1 equation supplies the domain, and the frame
+protects the capacity used for placement. No successful row is assumed. -/
+theorem checked_back_return {st s : State σ} {info : CallInfo σ} {a' : ArrivalAt σ}
+    {w : SValuation} {d : BackExit} {ref result : RootEntry σ.toRelSetting}
+    {rest : List (RootEntry σ.toRelSetting)} {p : Place} {ks : List Place}
+    {ty : σ.Ty} {initial current value : Owned}
+    (laws : StateLaws σ) (wf : s.WellFormed = true)
+    (returned : CallReturned σ st info v a a' (ref :: rest) result)
+    (held : ref.held = .ref p ks) (target : σ.referent ref.ty = some ty)
+    (before : ownedAt a.store p = some initial) (after : ownedAt a'.store p = some current)
+    (output : result.held = .owned value)
+    (capture : contentIn (evalAll σ w s) d.target.src.ref = some (.ref p ks))
+    (reference : s.tyOf d.target.src.ref = some ref.ty)
+    (valid : typedHeld σ (.ref p ks) ref.ty = true)
+    (old : Holds1 s w d.entryName initial ty) (new : Holds1 s w d.exitName current ty)
+    (out : Holds1 s w d.result value result.ty)
+    (oldOk : typedHeld σ (.owned initial) ty = true)
+    (newOk : typedHeld σ (.owned current) ty = true)
+    (outOk : typedHeld σ (.owned value) result.ty = true)
+    (clause : Holds σ.toRelSetting (frameOf σ s (evalAll σ w s) a'.entry a'.store a'.history)
+      d.lengthClause)
+    (args : match d.placed with
+      | none => rest = [] ∧ σ.rowOp info.callee = some "take_back" ∧ σ.backAdmits ty none = true
+      | some name => ∃ e x, rest = [e] ∧ e.held = .owned x ∧
+          σ.rowOp info.callee = some "place_back" ∧ σ.backAdmits ty (some e.ty) = true ∧
+          Holds1 s w name x e.ty ∧ typedHeld σ (.owned x) e.ty = true ∧
+          ∀ q ∈ callWrites σ info st.canon,
+            contentIn (evalAll σ v st) (st.canon q.1) = some (.ref p ks) ∧
+            (st.tyOf (st.canon q.1)).bind σ.referent = some ty ∧
+            (q.2 = { path := [], selection := .measure "len" } ∨
+             q.2 = { path := [], selection := .window "next" })) :
+    ∃ z, σ.measure ty "len" current = some z ∧
+      d.read σ (contentIn (evalAll σ w s)) s.tyOf = some z := by
+  have domain := fun (n m : Nat) (hn : σ.measure ty "len" initial = some (n : Int))
+      (hm : σ.measure ty "len" current = some (m : Int)) =>
+    back_domain (d := d) (n := n) (m := m) (mapped_length wf old a' hn)
+      (mapped_length wf new a' hm) clause
+  have initTy : σ.typed initial ty = true := (Bool.and_eq_true_iff.mp oldOk).2
+  have exitTy : σ.typed current ty = true := (Bool.and_eq_true_iff.mp newOk).2
+  have read := fun {z : Int} => BackExit.read_of_return (z := z) (d := d) (get := contentIn (evalAll σ w s))
+    (types := s.tyOf) capture reference valid target (laws.same_ty_refl ty)
+    old.content (old.tyOf wf) oldOk new.content (new.tyOf wf) newOk out.content (out.tyOf wf) outOk
+  cases h : d.placed with
+  | none =>
+    rw [h] at args domain
+    obtain ⟨rfl, row, admitted⟩ := args
+    obtain ⟨z, b, r, length, success⟩ := laws.back_rows.take ty initial current admitted initTy exitTy domain
+    have actual := CallWrites.back_outputs returned row held target before after output
+      (by simp) (args := []) rfl ⟨b, r, success⟩
+    exact ⟨z, length, read (by rw [h]; exact actual) length⟩
+  | some name =>
+    rw [h] at args domain
+    obtain ⟨e, x, rfl, arg, row, admitted, operand, ok, writes⟩ := args
+    have cap := CallWrites.append_capacity (laws.back_rows.layout ty e.ty admitted)
+      returned writes before after
+    have typed : σ.typed x e.ty = true := (Bool.and_eq_true_iff.mp ok).2
+    obtain ⟨z, b, length, success⟩ := laws.back_rows.place ty e.ty initial x current admitted
+      initTy typed exitTy cap domain
+    have actual := CallWrites.back_outputs returned row held target before after output
+      (by intro y hy; rw [List.mem_singleton.mp hy]; exact ⟨x, arg⟩) (args := [(e.ty, x)])
+      (by simp [List.mapM_cons, storeOperand, arg]) ⟨b, .unit, success⟩
+    refine ⟨z, length, read ?_ length⟩
+    rw [h]
+    exact ⟨e.ty, x, operand.content, operand.tyOf wf, ok, actual⟩
+
 /-- A call's clause batch is installed only after its writes and its
 table result. Keep the intermediate valuation to connect the completed
 versions to the same witness as the result and selected clause values. -/

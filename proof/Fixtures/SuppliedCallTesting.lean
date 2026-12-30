@@ -133,6 +133,13 @@ private def nine : Owned := .int 8 false 9
 -- All logical elements are present, with an extra occupied physical slot.
 #guard ((WindowLayout.machine true).view (physical 2 3 2 [some nine, some nine, some seven])).isNone
 
+-- The actual setting must admit both row shapes, but a mismatched
+-- element or a reference in place of the window cannot establish them.
+#guard cycle.setting.backAdmits (.owned slots1) none
+#guard cycle.setting.backAdmits (.owned slots1) (some (.owned u8))
+#guard !cycle.setting.backAdmits (.owned slots1) (some (.owned (.int 64 false)))
+#guard !cycle.setting.backAdmits (.ref (.one slots1)) none
+
 private def backDescription (put : Bool) : BackExit :=
     { target := { target := { cond := [], root := "w", ver := "old", path := [] }
                   src := { root := "w", ref := "reference", projection := none }, before := "old" }
