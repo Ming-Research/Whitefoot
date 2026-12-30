@@ -191,6 +191,24 @@ private def linkedSource (put take : BackExit) (left : Cond := []) (right : Cond
 #guard (linkedSource placedExit takenExit guardedTake.cond []).isNone
 #guard (linkedSource placedExit takenExit [] guardedTake.cond).isNone
 
+-- Exercise the definition itself independently of the derivation.
+-- Only the version of the named placed operand can supply the result.
+private def linkedDefinition (guarded : Bool) (ty : Ty) : Bool :=
+  let result : SNode cycle.setting :=
+    ⟨"result", .val (.handed ⟨"take_back", "take_back", [.ref [takenExit.target]]⟩), .owned u8⟩
+  let take := takenExit.fact "take" (if guarded then guardedTake.cond else [])
+  let env : ObligationProblem.Env cycle.setting :=
+    { st := { nodes := [result, ⟨"placed", .val (.lit seven), .owned ty⟩]
+              facts := [take, placedExit.fact "place" []] }
+      typed := [], vers := [.node "result", .node "placed"] }
+  match ObligationProblem.verTr env result, env.ver (.node "placed") with
+  | .ok [(_, .write _ [] (.read v []))], .ok placed => v == placed
+  | _, _ => false
+
+#guard linkedDefinition false u8
+#guard !linkedDefinition true u8
+#guard !linkedDefinition false (.int 64 false)
+
 -- Neither a duplicate return nor a later ordinary fact may change the
 -- interpretation of the id already recorded.
 private def firstExit (protectedFirst : Bool) : List (Option BackExit) :=
