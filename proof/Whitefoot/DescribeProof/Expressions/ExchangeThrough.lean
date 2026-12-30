@@ -217,15 +217,14 @@ theorem exchange_not_ended {y : Held} (spared : Spares p (some y) (some g))
 /-- A write covering a selector rules out the next through-write
 when the reference has just its original binding. Equality or separation
 of the two destinations alone does not address this guard. -/
-theorem exchange_selector_blocks {a b c : ArrivalAt σ} {r ver ref : String} {y : Held}
+theorem exchange_selector_blocks {a b : ArrivalAt σ} {r ver ref : String} {y : Held}
     (history : historyAfter S a b p (some y) (.write p) = true)
     (mem : (r, ver) ∈ S.roots) (loc : a.place r = some q) (off : q ≠ p)
     (held : a.store.get? q = some g) (targets : g.targets.isSome = true)
     (holder : T.holdersOf ref = [(r, ver)]) (same : b.place = a.place)
-    {key : Place} (selector : key ∈ g.selectors) (hit : p.covers key = true)
-    (path : SPath) (name version : String) :
-    ¬ ActTaken σ T w b c (.through ref path (.value name) version) := by
-  rintro ⟨_, _, _, _, _, _, valid, _⟩
+    {key : Place} (selector : key ∈ g.selectors) (hit : p.covers key = true) :
+    ∀ z, referenceValid T b z ref ≠ true := by
+  intro z valid
   have nonempty : T.holdersOf ref ≠ [] := by rw [holder]; simp
   rcases Bool.or_eq_true_iff.1 valid with live | temp
   · obtain ⟨x, hx, pos, at_, still, _⟩ := heldReferenceValid_source live nonempty
@@ -253,12 +252,18 @@ theorem exchange_selector_pair {a b c : ArrivalAt σ} {r ver ref root x y first 
     (holder : (S.perform (.write root [] (.value y) first)).holdersOf ref = [(r, ver)])
     {key : Place} (selector : key ∈ g.selectors) (hit : p.covers key = true)
     (path : SPath) :
-    ¬ ActTaken σ (S.perform (.write root [] (.value y) first)) w b c (.through ref path (.value x) last) := by
+    (¬ WriteStands (S.perform (.write root [] (.value y) first)) w b (.through ref path (.value x) last)) ∧
+    (¬ ActTaken σ (S.perform (.write root [] (.value y) first)) w b c (.through ref path (.value x) last)) := by
   obtain ⟨_, h, _, found, gives, _, same, _, _, _, history, _⟩ := left
   cases Option.some.inj (found.symm.trans dest)
   obtain ⟨value, eq⟩ := Option.isSome_iff_exists.1 gives.2
   rw [eq] at history
-  exact exchange_selector_blocks history mem loc off held targets holder same.2.1 selector hit path x last
+  have blocked := exchange_selector_blocks history mem loc off held targets holder same.2.1 selector hit w
+  constructor
+  · rintro ⟨_, valid, _⟩
+    exact blocked valid
+  · rintro ⟨_, _, _, _, _, _, valid, _⟩
+    exact blocked valid
 
 /-- For an unchanged holder use the actual history of the first
 write, including the selectors of the second operand. -/
