@@ -1,3 +1,5 @@
+import Whitefoot.DescribeProof.PassedEntry
+import Whitefoot.DescribeProof.ClauseReads.Return
 import Whitefoot.DescribeProof.EntryRecords
 import Whitefoot.DescribeProof.Entries
 import Whitefoot.DescribeProof.Returns.Statements
@@ -83,6 +85,8 @@ theorem row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src :
       SuppliedAt R src g.point entry) ∧
     (∃ name i, (w.realization src).site lastFrame.point = some (name, i)) ∧
     (∃ sig, R.SignatureOf src entry info.callee sig) ∧
+    (∀ cl tag, (cl, tag) ∈ info.returnClauses → ∀ u ∈ cl.readUses, info.capturedCount u = true →
+      ∃ sig, R.SignatureOf src entry info.callee sig ∧ (sig.ranges.lookup u.root).isSome = true) ∧
     (∀ y, atEnd.strand? s = some y → ∀ x v, (x, v) ∈ passed →
       ∀ p ∈ heldPlaces v, KeptRoot s y.holding lastFrame.act p.root ∧
         ∀ d ∈ dests, store.get? d = none → d.overlaps p = false) ∧
@@ -111,7 +115,7 @@ theorem row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src :
   obtain rfl := Option.some.inj (row.running.symm.trans found)
   have running : RunningFrame (w.realized src env start received).code (w.realized src env start received).env
       made s strand g := ⟨reach, live, row.running, pending, mode, rest, stack⟩
-  obtain ⟨i, j, b, node, ev, fa, ws, cb, _, here, body, atNode, last, called, enter, calleeBody, _⟩ :=
+  obtain ⟨i, j, b, node, ev, fa, ws, cb, boundary, here, body, atNode, last, called, enter, calleeBody, _, boundaryAt, _⟩ :=
     ClauseReads.call_sides h.static owned run running stack row.row
   have nextOwned := (h.runsAt free (newest_reached ex)).source
   have lastOwned := (h.runsAt free (newest_reached (soFar_before so returns.before).execution)).source
@@ -143,6 +147,37 @@ theorem row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src :
     EntryCalls.row_begins h.accepts h.reads plain at_.state
       (EntryRows.source_begins (ph := 0) plain (by exact fun no => no) row.row)
   obtain ⟨name, origin, givesAt⟩ := begins
+  -- For a count, recover the range mode from the boundary of this
+  -- entering row. No separation or end-of-call validity is used.
+  have counted : ∀ cl tag, (cl, tag) ∈ info.returnClauses → ∀ u ∈ cl.readUses,
+      info.capturedCount u = true →
+      ∃ sig, R.SignatureOf src entry info.callee sig ∧ (sig.ranges.lookup u.root).isSome = true := by
+    intro cl tag hc u hu count
+    obtain ⟨fn, mem, atEntry, _⟩ := CalleeNames.source_of_node h enter origin
+    have nodeName : fn.name = w.views.name fa :=
+      (h.callees.functions entry fa 0 enter).source fn mem (by rw [atEntry]; exact (Formed.entry_point fn).1)
+    have callee : info.callee = fn.name :=
+      (h.callees.calls g.point i j b node ev fa ws here body atNode last called q before info after at_.into).trans
+        nodeName.symm
+    have actual : boundaryOf (R.functions src) fn.name = some boundary := by rw [nodeName]; exact boundaryAt
+    obtain ⟨_, reading⟩ := h.callsRead
+    obtain ⟨sig, entered, _, agreed⟩ := stateCallsAgree h.reads reading mem actual
+    obtain ⟨d, dec, contract, ctx, _⟩ := ClauseReads.continuation_declared h.reads at_.into
+    rw [callee] at dec
+    have code := acceptedCodeFormed R src h.accepts h.reads
+    have shape := ClauseReads.returnShape_of (ClauseReads.continuation_formed code at_.into at_.state)
+    have views := agreed d dec (ClauseReads.entry_formed h.reads code mem entered)
+    have params : info.sig.params = (d.sig fn.name).params := by
+      unfold CallInfo.sig DeclaredFn.sig
+      rw [ctx]
+    obtain ⟨p, hp, pname, mode⟩ := ClauseReads.return_count_mode h.laws
+      (fun x ty z hz => (h.reads.constants x ty z hz).1) shape views contract ctx params hc hu count
+    refine ⟨sig, Or.inl ⟨fn, mem, atEntry, callee.symm, entered⟩, ?_⟩
+    obtain ⟨tree, hd, prod, eq⟩ := h.reads.functions fn mem
+    subst fn
+    have written := (reading.boundary tree hd prod _ entered boundary actual).modes p hp
+    rw [EntryRows.lookup_range, h.reads.rows.ranges tree hd prod _ entered, ← pname, ← written.2, mode]
+    rfl
   have comparison : ((∃ fn ∈ (R.source src).fns, entry = entryOf fn ∧ info.callee = fn.name) ∨
       SuppliedAt R src g.point entry) ∧
       (∃ sig, R.SignatureOf src entry info.callee sig) ∧
@@ -178,7 +213,7 @@ theorem row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src :
   obtain ⟨endStore, endEvents, ran, _⟩ := returns.row
   obtain ⟨offset, point⟩ := begun.point runPath lastOwned (Realized.run_running.mpr lastRun) ran lastAct
   refine ⟨gives, declared, comparison.1, ⟨_, _, h.runs.1 lastFrame.point fa offset point⟩,
-    comparison.2.1, ?_, bound.distinct,
+    comparison.2.1, counted, ?_, bound.distinct,
     ⟨under, n, later, next, y, f, returns, segment.starts, step, firstRun, rfl, lastAct, bound, fresh, path⟩,
     ?_, comparison.2.2⟩
   · intro y hy x v hx
