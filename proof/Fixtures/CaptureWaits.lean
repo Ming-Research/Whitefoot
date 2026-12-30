@@ -1,3 +1,4 @@
+import Fixtures.ArrivalValues
 import Fixtures.FrameReads
 import Fixtures.OwnershipStrands
 import Fixtures.OwnershipAtomic
@@ -128,6 +129,62 @@ private def endsHere : Option Bool := do
 
 #guard endsHere == some true
 
+/-- Even a symbol unused in the current row cannot be renewed in a
+continuously suspended frame. The two different proposals are those of
+the first two callee turns in ArrivalValues.WaitingValues.throughCall. -/
+example {own : Realized Lowered Pt T} {ms : Nat → Machine Pt} {ss : Nat → StepSource}
+    {i : Nat} {a : ActId} {v w : Valuation} {entry origin : Holder T → Loc T → Prop}
+    (before : a ∈ CapturePrefix.waitingActs (ms i))
+    (after : a ∈ CapturePrefix.waitingActs (ms (i+1)))
+    (old : v (.at 99) = 11) (changed : w (.at 99) = 18) :
+    ¬ CaptureArrival.TurnLanding own ms ss i a v entry [] w origin := by
+  intro land
+  rw [land.waiting before after, old] at changed
+  contradiction
+
+private def reboundRange : Holder T := { name := "r", targets := [.path HeaderIdentity.range] }
+
+/-- A terminal head with a rebound range. The witnesses for the two
+antecedents need not be the same. Both conclusions use one assignment. -/
+theorem finalRange (old : Valuation) (s : Store) (rt : Root → Option T) (act : ActId)
+    (selected : ∃ w, holderSelected cells w s act reboundRange = true)
+    (located : ∃ w, holderLocated cells w s rt act reboundRange = true) :
+    ∃ v, holderSelected cells v s act reboundRange = true ∧
+      holderLocated cells v s rt act reboundRange = true := by
+  let a : AState T := { holders := [reboundRange] }
+  have unique : ∀ x ∈ a.holders, ∀ y ∈ a.holders, x.name = y.name → x = y := by
+    intro x hx y hy _
+    exact (List.mem_singleton.mp hx).trans (List.mem_singleton.mp hy).symm
+  have named : ∀ g ∈ a.holders, g.invalid = none → g.name ∈ ["r"] →
+      ∀ l ∈ g.targets, ∀ i ∈ l.known.steps.flatMap StepR.syms,
+        ∃ r p e, i = .header 2 g.name r p e := by
+    intro g hg _ _ l hl i hi
+    have eq : g = reboundRange := List.mem_singleton.mp hg
+    subst g
+    have path : l = .path HeaderIdentity.range := List.mem_singleton.mp hl
+    subst l
+    change i ∈ [HeaderIdentity.identity 0, HeaderIdentity.identity 1] at hi
+    rcases List.mem_cons.mp hi with rfl | last
+    · exact ⟨.binding "xs", [.range], 0, rfl⟩
+    · obtain rfl := List.mem_singleton.mp last
+      exact ⟨.binding "xs", [.range], 1, rfl⟩
+  obtain ⟨v, carry, layout⟩ := CaptureArrival.terminal_captures cells a old s rt act 2 ["r"]
+    unique named (by
+      intro _ _ g hg fixed
+      have eq : g = reboundRange := List.mem_singleton.mp hg
+      subst g
+      exact (fixed List.mem_cons_self).elim)
+  exact ⟨v, (carry reboundRange List.mem_cons_self rfl).1 List.mem_cons_self selected,
+    layout reboundRange List.mem_cons_self rfl List.mem_cons_self located⟩
+
+-- Distinct witnesses for the two premises on one empty range.
+#guard holderSelected cells (ArrivalValues.emptyAt 0) ArrivalValues.emptyStore
+  ArrivalValues.a reboundRange
+#guard holderLocated cells (ArrivalValues.emptyAt 1) ArrivalValues.emptyStore
+  (fun r => if r == ArrivalValues.xs.root then some "Array<u64>" else none)
+  ArrivalValues.a reboundRange
+
+#print axioms finalRange
 #print axioms Kernel.CaptureArrival.Chosen.finish
 #print axioms Kernel.CaptureArrival.delivery_of_row
 #print axioms Kernel.CaptureArrival.Delivery.kept
