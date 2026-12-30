@@ -986,14 +986,7 @@ theorem named_of {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {p
       ⟨p, List.mem_append_left _ hp, List.mem_flatMap.mpr ⟨q, hq, hi⟩⟩))
   · intro i hi x var
     have keys := keysTyped_at calls body (List.mem_of_getElem? atNode) mem (List.mem_append_left _ hp)
-    unfold keysTyped at keys
-    have key := List.all_eq_true.mp keys _ hi
-    have var : b.keyVar? i = some x := var
-    simp only [var, Option.bind_some] at key
-    split at key
-    · rename_i t decl
-      exact ⟨t, decl, key⟩
-    · cases key
+    exact keysTyped_saved keys hi var
 
 /-- The same of an event of the row's node. -/
 theorem named_at (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) {pre post : List (Ev Ty)} {e : Ev Ty}

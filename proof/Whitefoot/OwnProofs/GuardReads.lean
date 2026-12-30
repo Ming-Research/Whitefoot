@@ -456,14 +456,7 @@ theorem GuardReads.attempts_checked {C P Ty : Type} [Code C P] [DecidableEq Ty] 
         have keys := keysTyped_at reach.1.2.2.2.1 body (List.mem_of_getElem? atNode)
           (show Ev.atomicBegin _ _ guard ∈ node.evs by rw [only]; exact List.mem_singleton_self _)
           (List.mem_append_right _ inside)
-        unfold keysTyped at keys
-        have key := List.all_eq_true.mp keys _ hi
-        have var : b.keyVar? i = some x := var
-        simp only [var, Option.bind_some] at key
-        split at key
-        · rename_i t decl
-          exact ⟨t, decl, key⟩
-        · cases key
+        exact keysTyped_saved keys hi var
       have names := reference_named (acc := { kind := .read, place := q }) at_
         (by rw [← at_, get]; simp) (fun v owned => by
           rw [← at_, get] at owned

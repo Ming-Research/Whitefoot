@@ -75,13 +75,7 @@ theorem waiting_resolution {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqR
       intro i hi z var
       have keys := keysTyped_at reach.1.2.2.2.1 body (List.mem_of_getElem? atNode)
         (show Ev.atomicBegin x target guard ∈ node.evs by rw [only]; exact List.mem_singleton_self _) member
-      unfold keysTyped at keys
-      have key := List.all_eq_true.mp keys _ hi
-      simp only [var, Option.bind_some] at key
-      split at key
-      · rename_i t decl
-        exact ⟨t, decl, key⟩
-      · cases key
+      exact keysTyped_saved keys hi var
     have names := reference_named (acc := acc) at_ (by rw [← at_, get]; simp) (fun u owned => by
       rw [← at_, get] at owned
       cases owned

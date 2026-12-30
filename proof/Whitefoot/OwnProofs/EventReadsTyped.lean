@@ -242,14 +242,7 @@ theorem guard_judged (h : d.Entered) (only : d.node.evs = [.atomicBegin x p guar
   · intro i hi y var
     have keys := keysTyped_at h.bodies.calls h.body (List.mem_of_getElem? node) here
       (p := q) (List.mem_append_right _ hq)
-    unfold keysTyped at keys
-    have key := List.all_eq_true.mp keys _ hi
-    have var : d.b.keyVar? i = some y := var
-    simp only [var, Option.bind_some] at key
-    split at key
-    · rename_i t decl
-      exact ⟨t, decl, key⟩
-    · cases key
+    exact keysTyped_saved keys hi var
   · rintro y ⟨e, he, i, hi, z, found, rfl⟩
     exact ⟨syms e he i hi z found, List.not_mem_nil⟩
 
