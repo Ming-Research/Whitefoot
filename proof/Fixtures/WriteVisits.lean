@@ -21,7 +21,8 @@ private def launch (s : StrandId) (pos : SPos) :
       | return ← launch s pos n u
     let f ← rowFrame? m (.strand s)
     guard (k.taken && k.origin == s && f.point.pos == pos && (code.code.launchView f.point).permits code.code.judges)
-    return (f, u, y, k)
+    let (frame, birth) ← checkedBirth code taking.unordered m s y k
+    return (frame, birth, y, k)
 
 private def childWrites (y z : StrandId) : Nat → Machine SourcePt → Bool
   | 0, _ => false
@@ -46,8 +47,17 @@ private def returning : Option Bool := do
   let first := seenAt y q.fn q.offsets birth []
   let (last, values) ← visitUntil code taking.unordered y q 32 birth first
   guard (standsAt y q.fn q.here last && values == [some 1] && values != [some 0])
+  guard (readVisit code taking.unordered y q 32 birth 1)
+  guard (!readVisit code taking.unordered y q 32 birth 0)
   return (visitUntil code taking.unordered y { q with offsets := [] } 0 birth []).isNone &&
     (visitUntil code taking.unordered y q 0 children first).isNone
+
+example {m birth : Machine SourcePt} {s y : StrandId} {k : MemberKey}
+    {f : Frame SourcePt} {q : SitePlace}
+    (start : checkedBirth code taking.unordered m s y k = some (f, birth))
+    (replay : readVisit code taking.unordered y q 32 birth 1 = true) :
+    SiteValue code taking.unordered m f k.index q (fun _ => 1) :=
+  readVisit_value (checkedBirth_sound start) replay
 
 #guard returning == some true
 
