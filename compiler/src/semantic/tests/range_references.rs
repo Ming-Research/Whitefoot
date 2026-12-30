@@ -1683,7 +1683,7 @@ fn unresolved_formal_writes_keep_an_unrelated_range_failure() {
 fn an_indexed_effect_keeps_length_and_separated_elements() {
     let source = |separation: &str, bound: &str| {
         format!(
-            "fn put(p: &Slots<u64, 16>, index: u64) -> result: unit reads(p.len), writes(p[index]) contract {{
+            "fn put(p: &Slots<u64, 16>, index: u64) -> result: unit writes(p[index]) contract {{
   requires index < p^.len;
 }} {{
   set p^[index] = 0_u64;
@@ -1698,7 +1698,7 @@ fn need(xs: &Slots<u64, 16>, j: u64) -> result: unit pure contract {{
   return unit;
 }}
 
-fn probe(xs: &Slots<u64, 16>, i: u64, j: u64) -> result: unit writes(xs) contract {{
+fn probe(xs: &Slots<u64, 16>, i: u64, j: u64) -> result: unit writes(xs[i]) contract {{
   requires xs^.len == 9_u64;
   requires i < xs^.len;
   requires j < xs^.len;

@@ -788,7 +788,7 @@ fn domain_fact_at_selected_element() {
   return unit;
 }}
 
-fn pass(v: &[u64], x: u64) -> result: unit reads(v) contract {{
+fn pass(v: &[u64], x: u64) -> result: unit pure contract {{
   requires v^.len == 1_u64;
   requires v^[0_u64] {bound};
   requires forall fits(k in 0_u64..v^.len): bor(bnot(5_u64 %defined v^[k]), x <= 4_u64);
