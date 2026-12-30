@@ -755,7 +755,7 @@ private theorem selections (s : State σ) (m : ReadMap) (x ref : String) (t : Re
           · rwa [lengthNode_facts] at old
           · cases row.symm.trans typed.2.1
       generalize e3 : capturedLength r2.1 ref t r1.2.2 r2.2.2 = r3 at len
-      rw [(mapSelections_eq hv hr e1 e2 e3 rfl rfl rfl).1]
+      rw [(StateProof.Extend.mapSelections_eq hv hr e1 e2 e3 rfl rfl rfl).1]
       refine ((now.trans initial).trans len).trans (same ?_)
       rw [guardRead_facts, guardRead_facts, guardRead_facts]
 
@@ -770,7 +770,7 @@ private theorem alternatives (s : State σ) (m : ReadMap) (x ref : String)
     · rfl
     · exact (guardRead_facts _ _ _).trans (lengthNode_facts _ _)
   apply same
-  rw [mapAlternatives_eq]
+  rw [StateProof.Extend.mapAlternatives_eq]
   split
   · rfl
   split
