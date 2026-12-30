@@ -4,6 +4,7 @@ import Fixtures.CallValues
 import Fixtures.ChapterSetting
 import Fixtures.StatementStepsCorners
 import Whitefoot.StateJudgments
+import Whitefoot.SourceSites
 
 /-!
 # States over calls of library and host functions (#2023)
@@ -282,6 +283,36 @@ private def retainedTargets : Bool := Id.run do
     (stale.target "other" 1).isNone && (renamed.target "other" 1).isNone
 
 #guard retainedTargets
+
+/-- The second instance clears a one-element window at its caller's
+place. The first instance has no continuation. -/
+private def clearAtSource : Bool := Id.run do
+  let inv := Inventory.of []
+  let apps : List Prelude.Application := [
+    { id := "filled", name := "array_filled", types := [u8], consts := [.lit 1] },
+    { id := "empty", name := "clear", types := [slots1, u8] }]
+  let some defs := sourceDefinitions inv {} apps | return false
+  let prm := linkedParams (CallForms.params []) (executionCells inv {}) apps (defs.map (·.fn))
+    [(("main", 7), .supplied 1)]
+  let some target := prm.target "main" 7 | return false
+  let .supplied entry := target.kind | return false
+  let sites : SiteCode := { base := { source := { aliases := [], fns := [] }, params := prm }, sites := [] }
+  let dispatch := sites.rowAt
+  let a : ActId := ([], 1)
+  let caller : ActId := ([], 0)
+  let p := Place.binding caller "w"
+  let w := Owned.fullArray [.int 8 false 7]
+  let st : Store := { roots := [(.binding caller "w", .owned w), (.binding a "window", .ref p)], acts := [a, caller] }
+  let .outside why := sites.rowAt entry a | return false
+  let .ok out _ (.scopeExit _ _ next) := execRow {} (dispatch entry a) st [] | return false
+  let some (.owned v) := out.get? p | return false
+  let some view := (WindowLayout.machine false).view v | return false
+  let .finish (.ret [.unit]) := dispatch next a | return false
+  let .outside _ := dispatch (resumePt 0) a | return false
+  return why == whyUnlinked && entry == suppliedPt 1 && target.name == "empty" &&
+    view.len == 0 && view.cap == 1 && next == resumePt 1
+
+#guard clearAtSource
 
 /-- The caller's creation walk and the callee's actual control must both
 use the release order of this run, even for the same specialization. -/
