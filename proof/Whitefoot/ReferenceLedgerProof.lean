@@ -300,6 +300,34 @@ private theorem scopedTypeLookup {acc : List (String × MT)} {y n : String} {t :
       · exact Or.inl eq
       · exact Or.inr ⟨missing, m, List.mem_cons_of_mem _ mem, ne, eq⟩
 
+/-- For a match through a reference, each type inserted for an
+arm binder is a reference to the selected field. This applies to both
+the statement and initializer forms. -/
+theorem SiteTypes.throughBinding {d : SiteTypes} {prm : RowParams} {src : Source}
+    {fn : String} {env : List (String × MT)} {pos : SPos} {s e : Tree}
+    {name : String} {t : MT}
+    (stmt : s.prod ≠ "atomic_stmt")
+    (found : ((valueForm? s).getD s).kids.find? (·.prod == "expr") = some e)
+    (through : (scrutineeThrough? e).isSome = true)
+    (inserted : (name, t) ∈ d.inside prm src fn env pos s) :
+    ∃ u, t = .ref (.one u) := by
+  unfold SiteTypes.inside at inserted
+  rw [if_neg (by simpa using stmt)] at inserted
+  dsimp only at inserted
+  split at inserted
+  · cases inserted
+  · obtain ⟨⟨arm, i⟩, _, mem⟩ := List.mem_flatMap.mp inserted
+    obtain ⟨⟨field, x⟩, _, hit⟩ := List.mem_filterMap.mp mem
+    simp only [found, Option.bind_some, through, if_true] at hit
+    obtain ⟨_, _, hit⟩ := Option.bind_eq_some_iff.mp hit
+    obtain ⟨_, _, hit⟩ := Option.bind_eq_some_iff.mp hit
+    obtain ⟨⟨_, fieldTy⟩, _, hit⟩ := Option.bind_eq_some_iff.mp hit
+    cases fieldTy with
+    | owned u => exact ⟨u, (congrArg Prod.snd (Option.some.inj hit)).symm⟩
+    | ref _ | unread _ => cases hit
+
+#print axioms SiteTypes.throughBinding
+
 /-- A typed declaration stays first in the filtered expression
 environment even if an older binding has the same spelling. -/
 private theorem scopedTypePresent {acc : List (String × MT)} {y n : String} {t : MT}
