@@ -437,3 +437,106 @@ fn a_cycle_that_carries_the_cell_leaves_no_accumulation_in_either_order() {
         assert!(!permissions.loops.iter().any(|counted| matches!(counted.verdict, Verdict::Granted)), "{shown}");
     }
 }
+
+/// [OP-17, DER-1, OP-4] Keep the loop and the Ok binding from #2190.
+/// Each probe changes the bound, the result being indexed or the round needed.
+fn quotient_index(bound: &str, body: &str, length: usize, accepts: bool) {
+    let access = format!("let a = array_filled::<u64, {length}>(value: 0_u64); let seen = a[k];");
+    let body = body.replace("$access", &access);
+    let source = format!("fn probe(n: u64, d: u64) -> result: unit pure contract {{
+  requires 1_u64 <= d;
+  requires d <= 16_u64;
+  requires n < {bound};
+}} {{
+  for (i in 0_u64..2_u64) {{
+    {body}
+  }}
+  return unit;
+}}
+{MAIN}");
+    let result = judge(&source);
+    if accepts {
+        assert!(result.is_ok(), "{source}{result:?}");
+    } else {
+        let failure = result.expect_err("unproved subscript");
+        assert_eq!(failure.rule_id(), Some("OP-4"), "{source}{failure}");
+        assert_eq!(&source[super::span(&failure)], "[k]");
+    }
+}
+
+#[test]
+fn checked_quotient_selects_the_bound_on_ok() {
+    let body = "let z = n /checked d;
+    match z {
+      Ok(value: k) => {
+        $access
+      }
+      Err(error: err) => {
+      }
+    }";
+    quotient_index("4_u64", body, 4, true);
+    quotient_index("5_u64 * d", body, 4, false);
+    quotient_index("4_u64 * d", body, 4, true);
+}
+
+#[test]
+fn quotient_guards_select_one_more_round() {
+    let body = "let q = n / d; let k = q / 2_u64; $access";
+    quotient_index("4_u64 * d", "let k = n / d; $access", 4, true);
+    quotient_index("5_u64 * d", body, 2, false);
+    quotient_index("8_u64 * d", "let q = n / d; let r = q / 2_u64; let k = r / 2_u64; $access", 2, false);
+    quotient_index("4_u64 * d", body, 2, true);
+}
+
+/// [PAR-1..3] Compare the same pair with and without an empty certificate.
+/// The ledger and the source verdict come from one check per program.
+fn quotient_writes(body: &str, apart: bool, granted: bool) {
+    let head = if apart { "\n    i in 0_u64..8_u64,\n    apart(p, q) {\n    }\n  " } else { "i in 0_u64..8_u64" };
+    let source = format!("fn probe(a: &Array<u64, 24>, n: u64, d: u64) -> result: unit writes(a) contract {{
+  requires 1_u64 <= d;
+  requires d <= 16_u64;
+  requires n < 4_u64 * d;
+}} {{
+  for ({head}) {{
+    let k = n / d;
+    {body}
+  }}
+  return unit;
+}}
+{MAIN}");
+    let recording = Recording::start();
+    let result = with_checked_program_using(
+        &[SourceInput::new("probe.wf", source.as_bytes())],
+        None,
+        CompilerLimits::default(),
+        None,
+        crate::VerdictScope::Bundle,
+        |_, _| Ok(()),
+    );
+    let record = recording.finish().into_iter().flat_map(|group| group.functions)
+        .find(|record| record.function == "probe").unwrap_or_else(|| panic!("{source}{result:?}"));
+    let shown = report(&record);
+    let loops = &record.permissions.as_ref().unwrap_or_else(|_| panic!("{source}{shown}")).loops;
+    assert_eq!(loops.len(), 1);
+    assert!(matches!((granted, &loops[0].verdict),
+        (true, Verdict::Granted) | (false, Verdict::NotGranted(_))), "{source}{shown}");
+    if apart && !granted {
+        assert_eq!(result.expect_err("failed separation").rule_id(), Some("PAR-3"));
+    } else {
+        assert!(result.is_ok(), "{source}{result:?}");
+    }
+}
+
+#[test]
+fn quotient_branch_controls_identical_writes() {
+    for limit in [2, 3] {
+        for apart in [true, false] {
+            quotient_writes(&format!("if k > {limit}_u64 {{\n      set a^[0_u64] = i;\n    }}"), apart, limit == 3);
+        }
+    }
+}
+
+#[test]
+fn a_varying_offset_selects_no_constant_quotient_bound() {
+    quotient_writes("let seen = a^[k]; let w = i + 16_u64; set a^[w] = i;", false, false);
+}
