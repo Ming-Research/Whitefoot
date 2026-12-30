@@ -391,13 +391,13 @@ def bodies : List (String × List StmtW) := [
 
 /-- Each text with the text of every form it leaves unread, in order. -/
 def unreads : List (String × List (ReadRecords.Form × String)) := [
-  ("f(); atomic a = &b { f(); } f();", [(.atomicStmt, "atomic a = &b { f(); }")]),
+  ("f(); atomic a = &b { f(); } f();", []),
   ("atomic a = &b, c = &d.e when a < c { } atomic a = &b { spawn f(); f(); }",
-    [(.atomicStmt, "atomic a = &b, c = &d.e when a < c { }"), (.atomicStmt, "atomic a = &b { spawn f(); f(); }")]),
+    []),
   ("let x = spawn p::f(a); if a { spawn f(); }", []),
   ("let x = entry(a.b)^; f(entry(b));", [(.entryPlace, "entry(a.b)"), (.entryPlace, "entry(b)")]),
   ("f(entry(a.b^).c);", [(.entryPlace, "entry(a.b^)")]),
-  ("atomic a = &b, c = &d, e = &g { }", [(.atomicStmt, "atomic a = &b, c = &d, e = &g { }")]),
+  ("atomic a = &b, c = &d, e = &g { }", []),
   ("let x = f(a);", [])]
 
 def sliced (src : String) (s : Site) : String :=
@@ -408,9 +408,11 @@ def sliced (src : String) (s : Site) : String :=
   let got := (itemsOf src).flatMap (unreadIn file) |>.map fun u => (u.form, sliced src u.site)
   if got == expected && !(itemsOf src).isEmpty then none else some s!"{src}\n  leaves unread {reprStr got}")
 
-/-- The statements beside an unread one stay in the record. -/
+/-- The atomic block has its own scope and retains the order of all three calls. -/
 def besideAtomic : Bool := reads (fnOf "f(); atomic a = &b { g(); } h();" []).1 ==
-  [.decl (fnD { results := unitR, row := pureRow } [st (.call (callOf (here "f"))), st (.call (callOf (here "h")))])]
+  [.decl (fnD { results := unitR, row := pureRow } [
+    st (.call (callOf (here "f"))), st (.atomicS [⟨"a", z, place "b" z⟩] 0),
+    st (.call (callOf (here "g"))) [0], st (.call (callOf (here "h")))])]
 
 #guard besideAtomic
 

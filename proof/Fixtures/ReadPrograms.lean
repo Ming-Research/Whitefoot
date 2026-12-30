@@ -36,7 +36,7 @@ def library : List (FileId × String) :=
   [((Reader.stdDir, "modules.wfg"), "pkg::a: [];\npkg::b: [];\n"),
    (libFile "a" "module.wfm", "public fn g() -> result: unit pure doc \"Gives unit.\";\n"),
    (libFile "b" "module.wfm", "public fn h() -> result: unit pure doc \"Gives unit.\";\n"),
-   (libFile "b" "b.wf", "fn h() -> result: unit pure {\n  atomic x = &y {\n    g();\n  }\n  return unit;\n}\n")]
+   (libFile "b" "b.wf", "fn h() -> result: unit pure {\n  atomic x = &y {\n    g(entry(x));\n  }\n  return unit;\n}\n")]
 
 def libraryDirs : List DirId := [[], Reader.stdDir, Reader.stdDir ++ ["a"], Reader.stdDir ++ ["b"]]
 
@@ -55,7 +55,7 @@ def twice (f : FileId) (l : List (FileId × String)) : List (FileId × String) :
 #guard leftUnread "std::a::g" (without (libFile "b" "b.wf")) == []
 #guard leftUnread "std::a::g" (twice (libFile "b" "module.wfm")) == []
 -- one that it reaches gives its forms and its files without one record
-#guard leftUnread "std::b::h" == [(libFile "b" "b.wf", .atomicStmt)]
+#guard leftUnread "std::b::h" == [(libFile "b" "b.wf", .entryPlace)]
 #guard leftUnread "std::b::h" (without (libFile "b" "b.wf")) == [(libFile "b" "b.wf", .missingRecord)]
 #guard leftUnread "std::b::h" (twice (libFile "b" "b.wf")) == [(libFile "b" "b.wf", .repeatedRecord)]
 #guard leftUnread "std::a::g" (without (libFile "a" "module.wfm")) == [(libFile "a" "module.wfm", .missingRecord)]
@@ -103,7 +103,7 @@ def atomicInput (rhs : String) : SourceProgram :=
   inputOf (.bundle [mainFile]) libraryDirs
     ((mainFile, atomicPrefix ++ rhs ++ ";\n  }\n  return unit;\n}\nfn main() -> result: unit pure {\n  return unit;\n}\n") :: library)
 
-#guard (unreadProgram (atomicInput "p^")).map (·.form) == [.atomicStmt]
+#guard (unreadProgram (atomicInput "p^")).map (·.form) == []
 #guard (rejectedProgram (atomicInput "p^")).isEmpty
 #guard (rejectedProgram (atomicInput "entry(p)^")) ==
   [("REL-5", ⟨mainFile, atomicPrefix.utf8ByteSize, (atomicPrefix ++ "entry(p)").utf8ByteSize⟩)]
@@ -115,9 +115,9 @@ private def atomicInvariantInput (lhs : String) : SourceProgram :=
   inputOf (.bundle [mainFile]) libraryDirs
     ((mainFile, atomicInvariantPrefix ++ lhs ++ " == p^;\n    set a^ = p^;\n  }\n  set p^ = 1_u32;\n  return unit;\n}\nfn main() -> result: unit pure {\n  return unit;\n}\n") :: library)
 
--- An invariant in an unread atomic body still has only the current version
+-- An invariant in an atomic body still has only the current version
 -- of p's referent [REL-5 condition 2, MSR-3].
-#guard (unreadProgram (atomicInvariantInput "p^")).map (·.form) == [.atomicStmt]
+#guard (unreadProgram (atomicInvariantInput "p^")).map (·.form) == []
 #guard (rejectedProgram (atomicInvariantInput "p^")).isEmpty
 #eval show IO Unit from do
   let actual := rejectedProgram (atomicInvariantInput "entry(p)^")
