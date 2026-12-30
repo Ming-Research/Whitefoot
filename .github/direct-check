@@ -3,6 +3,7 @@
 
 Run from the ssh login directory. WF_DIRECT_ROOT defaults to ~/wf-direct.
 The engine locks the work and sends one line to run, reach, whole, main or remove.
+A proof handed over is built afterwards by `warm`, which this file starts itself.
 An operator can also call main REVISION DIRECTORY, with a complete, stopped build
 on the same filesystem, including design/skill and the offline caches.
 """
@@ -10,6 +11,8 @@ on the same filesystem, including design/skill and the offline caches.
 import codecs
 import ctypes
 import fcntl
+import graphlib
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -33,8 +36,15 @@ HELPERS = Path("/main/.github")
 RUN = ["perl", "/w/.github/run-check.pl"]
 START = time.monotonic()
 LIMIT = 300
+# Exit status that hands a request over to the hosted workflow. EX_TEMPFAIL of sysexits.h.
+HAND_OVER = 75
+# Module seconds, as whitefoot-times gives them, that one run may take: in all, and one after another.
+WORK_LIMIT = 1200
+CHAIN_LIMIT = 200
+UNTIMED = 10
 REACH_LIMIT = 1800
 WHOLE_LIMIT = 2400
+WARM_LIMIT = 1800
 RUN_MEMORY = 10
 REACH_MEMORY = 28
 LEAN_MEMORY = 12
@@ -277,15 +287,15 @@ def enter_scope(fd, args):
     os.execvp(args[0], args)
 
 
-def sandbox(repo, tree, main_fd, reach=False, whole=False):
+def sandbox(repo, tree, main_fd, reach=False, whole=False, warm=False):
     home = Path.home()
     rust = (MAIN / "rust-toolchain.toml").read_text()
     channel = re.search(r'^channel\s*=\s*"([\w.-]+)"', rust, re.M)[1]
     lean = (MAIN / "proof/lean-toolchain").read_text().strip().replace("/", "--").replace(":", "---")
     threads = str(len(os.sched_getaffinity(0)))
     scope = [
-        "systemd-run", "--user", "--scope", "--quiet", "-p", f"CPUWeight={10 if whole else 20 if reach else 100}",
-        "-p", f"MemoryMax={REACH_MEMORY if reach or whole else RUN_MEMORY}G", "-p", "MemorySwapMax=0",
+        "systemd-run", "--user", "--scope", "--quiet", "-p", f"CPUWeight={2 if warm else 20 if reach else 100}",
+        "-p", f"MemoryMax={REACH_MEMORY if reach or whole or warm else RUN_MEMORY}G", "-p", "MemorySwapMax=0",
         # Keep the reporter alive after the kernel kills a compiler process.
         "-p", "OOMPolicy=continue",
         "-p", "TasksMax=" + os.environ.get("WF_DIRECT_TASKS", "1024"),
@@ -370,6 +380,14 @@ def run(q, repo, work, reach=False, whole=False):
             raise ValueError("invalid sandbox result")
         reply = document(len(pending), q)
         reply.extend(root.findall("testsuite"))
+        if root.get("hand-over"):
+            print("handed over: " + root.get("hand-over"), file=sys.stderr)
+            if root.get("advance") and not reach:
+                atomic(passed, json.dumps(dict(since=q["commit"], pending=pending)))
+            atomic(saved, json.dumps((HAND_OVER, bounded(reply))))
+            if reach or "proof" in q["checks"]:
+                ask_warm(q, work)
+            return HAND_OVER, bounded(reply)
     except Exception as exc:
         reply = document(len(q["pending"]), q)
         error(reply, "direct", str(exc))
@@ -403,6 +421,81 @@ def run(q, repo, work, reach=False, whole=False):
             # The call is durable. Rechecking from an older pass is safe.
             print(exc, file=sys.stderr)
     return result
+
+
+def ask_warm(q, work):
+    # Without this, a work handed over once would be too wide for ever: only a build here brings its own
+    # modules up to date. One service builds for one work at a time, the latest commit asked for.
+    try:
+        wanted = ROOT / "warm"
+        wanted.mkdir(exist_ok=True)
+        atomic(wanted / f"{work.parent.name}.{work.name}", json.dumps(dict(q, checks=["proof"], tests=[], reach=False, warm=True)))
+        unit = "wf-direct-warm-" + hashlib.sha1(str(ROOT).encode()).hexdigest()[:8]
+        # While the service runs its name is taken, and it finds the new file by itself.
+        subprocess.run(["systemd-run", "--user", "--quiet", "--collect", "--unit", unit, "--working-directory", Path.cwd(),
+                        "--setenv", f"WF_DIRECT_ROOT={ROOT}", sys.executable, "-I", Path(__file__).resolve(), "warm"],
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+    except (OSError, subprocess.SubprocessError) as exc:
+        print(f"no build prepared: {exc}", file=sys.stderr)
+
+
+def warm():
+    while wanted := sorted((path for path in (ROOT / "warm").glob("*") if path.suffix != ".tmp"),
+                           key=lambda path: path.stat().st_mtime):
+        # A build cut off with the service leaves its file, and the next service begins it again.
+        asked = wanted[0].read_text()
+        try:
+            q = json.loads(asked)
+            print(f"work {q['work']} at {q['commit'][:10]}: {warm_one(q)}", flush=True)
+        except Exception as exc:
+            print(f"{wanted[0].name}: {exc}", flush=True)
+        if wanted[0].read_text() == asked:
+            wanted[0].unlink()
+
+
+def warm_one(q):
+    """Builds a work's proof in a copy of its tree, then puts the copy in the tree's place."""
+    repo, work, _ = location(q)
+    copy = ROOT / "warming"
+    if copy.exists():
+        shutil.rmtree(copy)
+    copy.mkdir()
+    with (repo / "wf-lock").open("a") as lock:
+        # The lock the engine's supervisor holds while a request of this work runs.
+        fcntl.lockf(lock, fcntl.LOCK_EX, 1, q["work"])
+        if not (work / "tree").exists():
+            return "the work is gone"
+        seed = (work / "seed").read_text()
+        for name in ("tree", "git"):
+            subprocess.run(["cp", "-a", "--reflink=always", work / name, copy / name], check=True)
+        # The main this tree was begun from, not the one built since.
+        q["seed"] = seed
+        with (ROOT / "main.lock").open("a") as main_lock:
+            fcntl.flock(main_lock, fcntl.LOCK_SH)
+            if (MAIN / ".wf-revision").read_text().strip() != seed:
+                return "main has moved"
+            fd = os.open(MAIN, os.O_DIRECTORY)
+            fcntl.flock(fd, fcntl.LOCK_SH)
+    q["deadline"] = time.monotonic() + WARM_LIMIT
+    try:
+        root = sandboxed(q, sandbox(repo, copy / "tree", fd, warm=True), fd)
+    finally:
+        os.close(fd)
+        reap()
+    if problem := root.findtext("./testsuite[@name='direct']/error"):
+        said = shorten(problem, 300)
+    else:
+        said = "built, with errors" if failed(root) else "built"
+    # What was finished is kept even where the build failed or ran out of time: the record says which.
+    with (repo / "wf-lock").open("a") as lock:
+        fcntl.lockf(lock, fcntl.LOCK_EX, 1, q["work"])
+        if not (work / "tree").exists() or (work / "seed").read_text() != seed:
+            return said + "; the work has begun anew, not used"
+        for name in ("tree", "git"):
+            (work / name).rename(copy / ("old-" + name))
+            (copy / name).rename(work / name)
+    shutil.rmtree(copy)
+    return said
 
 
 def capture(proc, deadline):
@@ -482,19 +575,23 @@ def build(q, repo, work):
         fcntl.flock(fd, fcntl.LOCK_SH)
         args = sandbox(repo, tree, fd, q["reach"], q["whole"])
     try:
-        with os.fdopen(os.memfd_create("request"), "wb+") as data:
-            data.write(json.dumps(q).encode())
-            data.seek(0)
-            proc = subprocess.Popen(args, pass_fds=(fd,), stdin=data,
-                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-            try:
-                return capture(proc, q["deadline"])
-            finally:
-                if proc.poll() is None:
-                    proc.kill()
+        return sandboxed(q, args, fd)
     finally:
         os.close(fd)
         reap()
+
+
+def sandboxed(q, args, fd):
+    with os.fdopen(os.memfd_create("request"), "wb+") as data:
+        data.write(json.dumps(q).encode())
+        data.seek(0)
+        proc = subprocess.Popen(args, pass_fds=(fd,), stdin=data,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        try:
+            return capture(proc, q["deadline"])
+        finally:
+            if proc.poll() is None:
+                proc.kill()
 
 
 # Everything below that touches a checkout runs in the new namespaces.
@@ -614,6 +711,54 @@ run_cmd do
     command(["lake", "env", "lean", "--stdin"], cwd="proof", input=source)
 
 
+class TooWide(Exception):
+    pass
+
+
+def outdated_modules(graph, record):
+    # The record gives the source each kept module was built from. A module is
+    # out of date when that differs, or when one it imports is out of date.
+    kept = {}
+    if record.exists():
+        kept = {path: sha for sha, path in (line.split(" ", 1) for line in record.read_text().splitlines())}
+    now = {name: hashlib.sha1(Path("proof", name.replace(".", "/") + ".lean").read_bytes()).hexdigest()
+           for name in graph}
+    users = {}
+    for name, deps in graph.items():
+        for dep in deps & graph.keys():
+            users.setdefault(dep, set()).add(name)
+    changed = {name for name in graph if kept.get(name.replace(".", "/") + ".lean") != now[name]}
+    return closure(users, changed), now
+
+
+def cost(graph, needed, times):
+    known = {}
+    if times.exists():
+        known = {path: int(ms) / 1000 for ms, path in (line.split(" ", 1) for line in times.read_text().splitlines())}
+    seconds = {name: known.get(name.replace(".", "/") + ".lean", UNTIMED) for name in needed}
+    chain = {}
+    for name in graphlib.TopologicalSorter({name: graph[name] & needed for name in needed}).static_order():
+        chain[name] = seconds[name] + max((chain[dep] for dep in graph[name] & needed), default=0)
+    return sum(seconds.values()), max(chain.values(), default=0)
+
+
+def record_built(state, log):
+    # A module left out of date must not pass for built once what it imports is.
+    if "outdated" not in state:
+        return
+    outdated, now, record = state.pop("outdated")
+    built = set(re.findall(r"\] (?:Built|Replayed) ([\w.]+)(?: \(|\n)", log))
+    lines = {}
+    if record.exists():
+        lines = {path: sha for sha, path in (line.split(" ", 1) for line in record.read_text().splitlines())}
+    for name in outdated:
+        path = name.replace(".", "/") + ".lean"
+        lines.pop(path, None)
+        if name in built:
+            lines[path] = now[name]
+    atomic(record, "".join(f"{sha} {path}\n" for path, sha in sorted(lines.items())))
+
+
 def proof(q, state):
     table = Path("proof/fixture-inputs")
     rows = [line.removeprefix("?").split() for line in table.read_text().splitlines()] if table.exists() else []
@@ -633,7 +778,7 @@ def proof(q, state):
             module(path)
         log = full_proof()
         state["pending"] = []
-        limit = REACH_MEMORY if q["reach"] or q.get("whole") else RUN_MEMORY
+        limit = REACH_MEMORY if q["reach"] or q.get("whole") or q.get("warm") else RUN_MEMORY
         return f"Scope memory limit {limit} GiB for all stages together.\n" + log
     # A stopped checkout can leave products for modules absent on both sides.
     command(["perl", HELPERS / "proof-cache.pl"], cwd="proof")
@@ -650,10 +795,31 @@ def proof(q, state):
     if not targets:
         state["pending"] = remaining
         return "No changed Lean module to build."
-    output = stage([*RUN, "proof-build-unestimated", "lake", "build", "--wfail", *targets],
-                   cwd="proof", env=dict(os.environ, WHITEFOOT_CHECK_LOCK_DIR="/tmp/proof.lock"))
+    record = Path("proof/.lake/whitefoot-sources")
+    outdated, now = outdated_modules(graph, record)
+    needed = outdated & closure(graph, changed)
+    work, chain = cost(graph, needed, Path("/main/proof/whitefoot-times"))
+    # An idle machine may take more. What it builds before its time is up is kept for the work's next request.
+    idle = os.getloadavg()[0] < (os.cpu_count() or 1) / 4
+    wide = work > WORK_LIMIT * (4 if idle else 1) or chain > CHAIN_LIMIT * (1.4 if idle else 1)
+    if wide and not q.get("warm"):
+        state["unbuilt"] = changed
+        raise TooWide(f"{len(needed)} modules would be built, some {work:.0f} module seconds, "
+                      f"{chain:.0f} of them one after another")
+    state["outdated"] = outdated, now, record
+    state["unbuilt"] = changed
+    output = ""
+    try:
+        output = stage([*RUN, "proof-build-unestimated", "lake", "build", "--wfail", *targets],
+                       cwd="proof", env=dict(os.environ, WHITEFOOT_CHECK_LOCK_DIR="/tmp/proof.lock"))
+    except RuntimeError as exc:
+        output = str(exc)
+        raise
+    finally:
+        record_built(state, output)
     axioms(changed)
     state["pending"] = remaining
+    del state["unbuilt"]
     return output
 
 
@@ -912,10 +1078,24 @@ def inside(q):
     units = {}
     requested = list(dict.fromkeys(q["checks"]))
 
-    def finish(timeout=None):
+    def finish(timeout=None, timed_out=False):
         signal.setitimer(signal.ITIMER_REAL, 0)
         root = document(len(state["pending"]), q)
         ET.SubElement(root, "pending").text = json.dumps(state["pending"])
+        try:
+            record_built(state, logs.get(proof_name, ""))
+        except (OSError, ValueError) as exc:
+            print(exc, file=sys.stderr)
+        # Hosted machines finish what this one cannot. A fault already found is the better answer.
+        broken = any(not ok for _, ok, _ in results.values()) or re.search(
+            r"(?m)^error: .*?\.lean:\d+:\d+:", logs.get(proof_name, ""))
+        if timed_out and not q["whole"] and not broken:
+            root.set("hand-over", timeout)
+            if "unbuilt" in state:
+                # The hosted run judges these. The work's next request begins from this commit, and still counts
+                # them as not built here.
+                root.set("advance", "1")
+                root.find("pending").text = json.dumps(sorted({*state["pending"], *state["unbuilt"]}))
         if timeout:
             error(root, "direct", timeout)
             log = logs.get(proof_name, "")
@@ -949,7 +1129,7 @@ def inside(q):
         os._exit(int(failed(root)))
 
     def alarm(*_):
-        finish("Direct check timed out while building " + compiling(state))
+        finish("Direct check timed out while building " + compiling(state), True)
 
     signal.signal(signal.SIGALRM, alarm)
     signal.setitimer(signal.ITIMER_REAL, max(.01, q["deadline"] - time.monotonic() - 1))
@@ -996,6 +1176,8 @@ def inside(q):
             else:
                 raise ValueError(f"unknown check {name}")
             results[name] = time.monotonic() - began, True, log
+        except TooWide as exc:
+            state["wide"] = str(exc)
         except Exception as exc:
             if resource_fault():
                 return
@@ -1015,14 +1197,16 @@ def inside(q):
             job.start()
         except RuntimeError as exc:
             finish(f"Builder could not start a check: {exc}")
-    limit = REACH_MEMORY if q["reach"] or q["whole"] else RUN_MEMORY
+    limit = REACH_MEMORY if q["reach"] or q["whole"] or q.get("warm") else RUN_MEMORY
     for job in jobs:
-        while job.is_alive() and not resource_fault():
+        while job.is_alive() and not resource_fault() and "wide" not in state:
             problem = lean_over_limit(min(LEAN_MEMORY, limit), state)
             if problem:
                 results[proof_name] = time.monotonic() - START, False, problem
                 finish(problem if len(jobs) > 1 else None)
             job.join(.1)
+    if "wide" in state:
+        finish("Too much for a direct check: " + state["wide"], True)
     if fault := resource_fault():
         where = state.get("last_lean") or compiling(state)
         finish(f"{fault} in the {limit} GiB build. Last seen building {where}")
@@ -1034,6 +1218,9 @@ def main(request):
         return enter_scope(sys.argv[2], sys.argv[3:])
     if sys.argv[1:2] == ["main"] and len(sys.argv) > 2:
         promote(*sys.argv[2:])
+        return 0
+    if sys.argv[1:] == ["warm"]:
+        warm()
         return 0
     q = json.loads(sys.stdin.buffer.readline())
     if not isinstance(q, dict):

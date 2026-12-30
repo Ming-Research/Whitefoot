@@ -86,6 +86,10 @@ A Windows budget raise adds 10 s to the stage over its budget and to the group s
 Fast checks reuse incremental Rust builds on GitHub, while the full gate builds from scratch.
 - rejected: an agent proposed one construction for local and hosted builds; the owner rejected it, because an edit took 83 s and 141 s to rebuild without it and 10 to 25 s with it, while a fresh CI checkout ran 3 to 9% slower with it (data: `research/investigations/compiler-architecture/DESIGN.md`).
 
+### decision wide-direct-builds-go-to-the-hosted-workflow
+Direct proof hands a build too wide by the kept module times, or out of time, to the hosted workflow and builds it here in the background. The work's next request starts from that commit.
+- replaced: Giving every direct build the machine until its five minutes were up was on main; the overseer changed it for the owner, because with 40 works asking at once half still stopped there, waited 9 minutes and learned nothing, while 56% of real checks hold 2% of the building.
+
 ### decision direct-checks-reuse-the-build-of-one-work
 Each sandbox reuses one work's build. Direct proof defers importers. Reach checks the change from the base. Whitefoot is public, so works share Git objects and run their own scripts as hosted CI does.
 - replaced: Hosting all fast checks on GitHub was on main; the owner changed it, because sending each edit there lost the work's own build and made the writer wait for every importer.

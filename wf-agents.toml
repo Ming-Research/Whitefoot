@@ -113,7 +113,9 @@ too_long = "170m"
 # the engine asks fast.yml for all three checks, with no named tests.
 [ci.fast.reach]
 checks = ["static", "runtime", "proof"]
-too_long = "30m"
+# Two wide changes took more than 30 minutes there on 2026-12-30 and were cut
+# off. On the builder `.github/direct-check` stops at 30 and hands over.
+too_long = "90m"
 
 [ci.full]
 # Every check a merge needs (AGENTS.md, "Branch and main boundary" and
