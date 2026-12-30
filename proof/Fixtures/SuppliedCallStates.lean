@@ -357,7 +357,7 @@ private def layoutRows : Bool := Id.run do
 -- A fabricated begin cannot use a supplied continuation, even if its
 -- test is always defined and its next point is a real resume.
 example (o : ObjId) (h : Atomic) (i : Nat) :
-    ¬ SuppliedAction (.atomicBegin o h (resumePt i)) := by
+    ¬ SuppliedAction ([], 0) (.atomicBegin o h (resumePt i)) := by
   intro bad
   cases bad
 
@@ -377,6 +377,20 @@ example {a b : LinkedSites} {inv : Inventory} {left right : Inputs} {apps : List
     (r : sourceDefinitions inv right apps = some b.definitions)
     (base : PointLayout SourcePt) : a.layout base = b.layout base :=
   LinkedSites.same_layout l r base
+
+-- The release list and both positions of a close belong to this
+-- invocation, even if a caller has a binding of the same name.
+example (a b : ActId) (different : a ≠ b) (next : SourcePt) :
+    ¬ SuppliedAction a (.close (Place.binding b "x") (resultPlace a) next) := by
+  rintro ⟨⟨_, eq⟩, _⟩
+  exact different (Root.binding.inj (congrArg Place.root eq.symm)).1
+
+example (a b : ActId) (different : a ≠ b) (next : SourcePt) :
+    ¬ SuppliedAction a (.scopeExit ["x", "y"]
+      [(Place.binding a "x", fun _ => []), (Place.binding b "y", fun _ => [])] next) := by
+  intro own
+  obtain ⟨_, eq⟩ := own (Place.binding b "y", fun _ => []) (by simp)
+  exact different (Root.binding.inj (congrArg Place.root eq.symm)).1
 
 -- Use the real supplied address decoder, but substitute a faulty row.
 -- Its reachable wait fails the operations condition even though the
