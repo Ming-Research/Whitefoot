@@ -248,10 +248,7 @@ theorem nodeAt_running {R : SeqRun C P Ty} {m : Machine P} {st : Strand P} {f : 
     (hr : R.runs m st f fn j) : ∃ c st0 node, nodeAt? R.tc R.prog R.pr fn j = some (c, st0, node) := by
   have hreal := realizes_of_runs hr
   obtain ⟨_, ⟨s, hrun⟩, hnode⟩ := hr
-  obtain ⟨fn', j', hn', hrz⟩ := realizes_at hreal hrun
-  rw [hnode] at hn'
-  simp only [Option.some.injEq, Prod.mk.injEq] at hn'
-  obtain ⟨rfl, rfl⟩ := hn'
+  have hrz := realizes_at_node hreal hrun hnode
   unfold stepRealizes stepRealizesAt at hrz
   cases h : nodeAt? R.tc R.prog R.pr fn j with
   | none => simp [h] at hrz
@@ -431,10 +428,7 @@ theorem releaseAt_running {R : SeqRun C P Ty} {m : Machine P} {st : Strand P} {f
   intro k q w hk
   have hreal := realizes_of_runs hr
   obtain ⟨_, ⟨s, hrun⟩, hnode⟩ := hr
-  obtain ⟨fn', j', hfj, hrz⟩ := realizes_at hreal hrun
-  rw [hnode] at hfj
-  simp only [Option.some.injEq, Prod.mk.injEq] at hfj
-  obtain ⟨rfl, rfl⟩ := hfj
+  have hrz := realizes_at_node hreal hrun hnode
   unfold Realized.result at hres
   rw [hres] at hrz
   obtain ⟨c, st0, node', hat, hacts, _⟩ := stepRealizes_ok hrz

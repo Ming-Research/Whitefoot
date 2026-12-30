@@ -986,8 +986,7 @@ theorem row_keeps (hfrom : R.StepFrom m s st m') (run : R.Running m s st f)
   rw [← frames] at agrees
   have old := ExitOthers.rangesWellFormed_of_frameAgrees agrees
   have inside : ∃ node, b.nodes[j]? = some node := by
-    obtain ⟨fn', j', point', hz⟩ := realizes_at reach.1 run
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point'.symm.trans point))
+    have hz := realizes_at_node reach.1 run point
     have exec := res
     unfold Realized.result at exec
     rw [exec] at hz

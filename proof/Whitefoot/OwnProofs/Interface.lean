@@ -1035,8 +1035,7 @@ theorem entryBody_of_realizes {R : SeqRun C P Ty} {on : Machine P → Prop}
       { id := [], frames := [{ point := Code.entry R.code, act := (Code.entryStart R.code).act, origin := [] }] }
       { point := Code.entry R.code, act := (Code.entryStart R.code).act, origin := [] } :=
     ⟨⟨reach, reach.idles.entry, reach.calm_start⟩, rfl, rfl, rfl, rfl, [], rfl⟩
-  obtain ⟨fn, j, at_, step⟩ := realizes_at h run (fun _ => here)
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans at_))
+  have step := realizes_at_node h run point (fun _ => here)
   unfold stepRealizes stepRealizesAt at step
   split at step
   · cases step

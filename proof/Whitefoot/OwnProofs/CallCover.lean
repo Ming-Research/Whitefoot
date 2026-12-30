@@ -507,9 +507,7 @@ theorem call_writes {R : SeqRun C P Ty} {m₀ : Machine P} {s : StrandId} {st₀
         ∃ ts, h.targets = some ts ∧
           ∃ l ∈ resolve (stateBeforeLast (ctxAt R.tc (R.pr fn') b' j') a node'.evs) p,
             argLocHolds R.tc (R.val m₀ g₀) store₀ g₀.act l ts h.base = true := by
-  obtain ⟨fn, j, hn0, hz⟩ := realizes_at hreal hrun
-  rw [hnode] at hn0
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hn0)
+  have hz := realizes_at_node hreal hrun hnode
   unfold Realized.result at hres
   rw [hres] at hz
   obtain ⟨c, st0, node, hat, hacts, hleaves⟩ := stepRealizes_ok hz
@@ -701,8 +699,7 @@ theorem tail_binds {R : SeqRun C P Ty} {m₀ : Machine P} {s : StrandId} {st₀ 
         tailCallArgs (ctxAt R.tc (R.pr fn) b j) a node.evs = some (st, eargs) ∧
         argsMatch (ctxAt R.tc (R.pr fn) b j) (R.val m₀ g₀) store₀ g₀.act st (b.params.map (·.2.1)) eargs
           ((args.take b.params.length).map (·.2)) = true := by
-  obtain ⟨fn', j', hn0, hz⟩ := realizes_at hreal hrun
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (hnode.symm.trans hn0))
+  have hz := realizes_at_node hreal hrun hnode
   unfold Realized.result at hres
   rw [hres] at hz
   obtain ⟨c, st0, node', hat, hacts, hleaves⟩ := stepRealizes_ok hz

@@ -877,6 +877,21 @@ theorem realizes_at {C P : Type} [Code C P] {on : Machine P → Prop}
   obtain ⟨fn, j, hn, hz, _⟩ := hsteps m (here hrun.1.1) s st f hrun
   exact ⟨fn, j, hn, hz⟩
 
+/-- Read the step at a known source node. Callers with this lookup
+need no assertion that every running point has a node. -/
+theorem realizes_at_node {C P : Type} [Code C P] {on : Machine P → Prop}
+    {over : Machine P → StepSource → Machine P → Prop} {R : SeqRun C P Ty}
+    {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {fn j : Nat}
+    (hreal : R.RealizesOn on over) (hrun : R.Running m s st f)
+    (point : R.nodeOf f.point = some (fn, j)) (here : R.At m → on m := by realized_here) :
+    stepRealizes R.tc (R.val m f) R.prog R.nodeOf R.pr fn j m.store f.act
+      (rowStoreBefore R.code m st f) st.frames
+      (execRow st.reach (Code.rowAt R.code f.point f.act) m.store []) = true := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, rows, _⟩ := hreal
+  obtain ⟨g, i, at_, step, _⟩ := rows m (here hrun.1.1) s st f hrun
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (at_.symm.trans point))
+  exact step
+
 /-- A strand that owes nothing and runs has its top frame at a node of the
 program, whether a row runs there or not. -/
 theorem running_node {C P : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P} {s : StrandId}

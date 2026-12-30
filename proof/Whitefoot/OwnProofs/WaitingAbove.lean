@@ -176,8 +176,7 @@ private theorem caller_closed {waits : Nat → Bool} (formed : WaitsFormed waits
   obtain ⟨fn, j, b, node, rf⟩ := Hold.row_facts reach run res
   obtain ⟨e, g, last, calls, entry0⟩ : ∃ e g, node.evs.getLast? = some e ∧ e.strandCallee? = some g ∧
       R.nodeOf entry = some (g, 0) := by
-    obtain ⟨fn', j', point, hz⟩ := realizes_at reach.1 run
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (rf.point.symm.trans point))
+    have hz := realizes_at_node reach.1 run rf.point
     have exec := res
     unfold Realized.result at exec
     rw [exec] at hz

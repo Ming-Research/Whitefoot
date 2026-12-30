@@ -2844,9 +2844,7 @@ open StateLanding ExitFacts in
 /-- `StateOriginsLanding` holds. -/
 theorem stateOriginsLanding : StateOriginsLanding := by
   intro hasl C P Ty _ _ R _ m s st f callers fn j b a store evs ctl reach run frames point body state tin res
-  obtain ⟨fn', j', point', hz⟩ := realizes_at reach.1 run
-  rw [point] at point'
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point')
+  have hz := realizes_at_node reach.1 run point
   have exec := res
   unfold Realized.result at exec
   rw [exec] at hz

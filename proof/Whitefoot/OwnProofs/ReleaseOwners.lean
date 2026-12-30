@@ -2036,9 +2036,7 @@ private theorem row_facts (row : RowEventsAgree)
     (hn : R.nodeOf f.point = some (fn, j)) (hs : Stack R m.store st.frames)
     (hres : R.result m st f = .ok store evs ctl) :
     ∃ b node a, RowFacts R m f fn j store ctl b node a := by
-  obtain ⟨fn', j', hn', hstep⟩ := realizes_at hr.1 run
-  rw [hn] at hn'
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hn')
+  have hstep := realizes_at_node hr.1 run hn
   unfold Realized.result at hres
   rw [hres] at hstep
   obtain ⟨c, a, node, hat, hacts, leaves⟩ := stepRealizes_ok hstep

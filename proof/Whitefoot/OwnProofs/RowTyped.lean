@@ -450,8 +450,7 @@ theorem begin_names (rows : R.RowsKeepHandleTypesAt m) (reach : R.ReachedWith (f
       ∀ y p, (y, p) ∈ g.named x h → ∃ i t, after.root? (.binding f.act y) = some (.ref ⟨.state i, []⟩) ∧
         b.decl? y = some (t, .ref) ∧ (b.placeTy R.tc p).bind R.tc.state = some t ∧ (i, .shared, t) ∈ H := by
   have res : R.result m st f = .ok after evs (.atomicBegin o hd n) := ran
-  obtain ⟨fn', j', point', hz⟩ := realizes_at reach.1 running
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans point'))
+  have hz := realizes_at_node reach.1 running point
   rw [ran] at hz
   obtain ⟨c, a, node', at_, acts, _⟩ := stepRealizes_ok hz
   have kept := rows s st f fn j c a node' after evs _ running point at_ res
