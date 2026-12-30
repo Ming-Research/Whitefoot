@@ -186,4 +186,48 @@ def twoRuns : Bool :=
 
 #guard twoRuns
 
+/-! ## Types read from source before the place is evaluated -/
+
+private def innerBase := "rows^[1_u64..2_u64][0_u64].cells"
+private def picked := innerBase ++ "[1_u64..3_u64][0_u64]"
+private def adjacent := "v^[0_u64..3_u64][1_u64..3_u64][0_u64]"
+
+private def nestedSource := DeclaredPlaces.program
+  ("struct Row {\n  cells: Array<u64, 3>;\n}\n\n" ++
+   "fn pick(rows: &Array<Row, 2>) -> result: u64 reads(rows) {\n  let x = " ++ picked ++
+   ";\n  return x;\n}\n\nfn adjacent(v: &Array<u64, 3>) -> result: u64 reads(v) {\n  return " ++
+   adjacent ++ ";\n}\n\n") []
+
+/-- Check the expression equations separately from the availability of actions.
+The receiving binding takes the initializer's (possibly altered) type. -/
+private def nestedReading (fn place : String) (alter : List (String × Option Whitefoot.Ty) := []) :
+    Option (Bool × Bool × Bool) := do
+  let tree ← DeclaredPlaces.treeOf nestedSource
+  let source := readSource tree
+  let f ← source.fn? fn
+  let sp := DeclaredPlaces.declaredParams tree none
+  let sp := { sp with exprTy := fun f pos e => (alter.lookup (read e)).getD (sp.exprTy f pos e) }
+  let xs := typedExprs f
+  let (pos, e) ← xs.find? fun x => read x.2 == place
+  let .node "expr" [.node "atom" [p]] := e | none
+  let prm := DeclaredPlaces.params
+  let rd : ActReads (sourceStateSettingOf (typeDeclsOf tree)) := {
+    names := scopeAt f pos, referent := referentAt f pos, place := referentPlaceAt f pos,
+    litTy := sp.litTy, exprTy := sp.exprTy f pos, measure := measured? prm source,
+    key := prm.key source, fixed := knownReference f }
+  let eqs := typeEquations prm sp source f (given prm sp source f) fun _ => none
+  let typed := eqs.all fun (x, y) => x.isSome && same x y
+  let bases := (runsWithin p).all fun w =>
+    (runBorrow? w).any fun r =>
+      (sp.exprTy f pos (borrowOf w)).isSome && (sp.exprTy f pos (placeExpr r.base)).isSome
+  let intermediate := xs.any fun x => x.1 == pos && read x.2 == "&" ++ innerBase &&
+    (sp.exprTy f pos x.2).bind referentTy == some (.array .u64 3)
+  return (typed && bases, intermediate, (placeActs rd "picked" (p.tokens.length * 4 + 8) p).isSome)
+
+#guard nestedReading "pick" picked == some (true, true, true)
+#guard nestedReading "pick" picked [("&" ++ innerBase, none)] == some (true, false, false)
+#guard (nestedReading "pick" picked [("&" ++ innerBase, refTy (.int .u64))]).any fun r => !r.2.1
+#guard (nestedReading "pick" picked [(picked, some .bool)]).any fun r => !r.1
+#guard nestedReading "adjacent" adjacent == some (true, false, false)
+
 end RangeElements
