@@ -208,6 +208,7 @@ fn a_signal_during_the_connect_wait_keeps_the_socket_and_deadline() {
     assert_eq!(trace.lines().filter(|line| *line == "connect signal control: connect").count(), 1, "{trace}");
     assert!(trace.contains("connect signal control: poll interrupted by signal"), "{trace}");
     assert!(trace.contains("connect signal control: resumed original socket"), "{trace}");
+    assert!(trace.contains("connect signal control: accept interrupted before dequeue"), "{trace}");
 }
 
 fn bounded_stream(stream: TcpStream) -> TcpStream {

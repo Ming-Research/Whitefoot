@@ -1,6 +1,6 @@
-/* This interposer belongs to the Linux network regression's child process.
- * Interrupt its first connect poll with a real, thread-directed signal, then
- * let it poll the original socket. */
+/* Interrupt the Linux network regression child's connect poll and first
+ * accept with thread-directed signals. Each retry still names the original
+ * socket. */
 #define _GNU_SOURCE
 #include <assert.h>
 #include <dlfcn.h>
@@ -14,6 +14,7 @@
 static _Thread_local int pending = -1;
 static _Thread_local int first_timeout;
 static _Thread_local int interrupted;
+static _Thread_local int accept_interrupted;
 static _Thread_local volatile sig_atomic_t caught;
 
 static void catch_signal(int signal_number) {
@@ -38,18 +39,8 @@ int connect(int fd, const struct sockaddr *address, socklen_t length) {
     return status;
 }
 
-int poll(struct pollfd *fds, nfds_t count, int timeout) {
-    int (*native)(struct pollfd *, nfds_t, int) = dlsym(RTLD_NEXT, "poll");
-    assert(native != NULL);
-    if (count != 1 || fds[0].fd != pending || !(fds[0].events & POLLOUT))
-        return native(fds, count, timeout);
-    if (interrupted) {
-        assert(timeout > 0 && timeout <= first_timeout);
-        pending = -1;
-        fputs("connect signal control: resumed original socket\n", stderr);
-        return native(fds, count, timeout);
-    }
-    first_timeout = timeout;
+static void interrupt_wait(void) {
+    caught = 0;
     struct sigaction action = {0}, previous;
     action.sa_handler = catch_signal;
     assert(sigemptyset(&action.sa_mask) == 0);
@@ -69,8 +60,36 @@ int poll(struct pollfd *fds, nfds_t count, int timeout) {
     assert(status == -1 && errno == EINTR && caught);
     assert(pthread_sigmask(SIG_SETMASK, &old_mask, NULL) == 0);
     assert(sigaction(SIGUSR1, &previous, NULL) == 0);
+}
+
+int poll(struct pollfd *fds, nfds_t count, int timeout) {
+    int (*native)(struct pollfd *, nfds_t, int) = dlsym(RTLD_NEXT, "poll");
+    assert(native != NULL);
+    if (count != 1 || fds[0].fd != pending || !(fds[0].events & POLLOUT))
+        return native(fds, count, timeout);
+    if (interrupted) {
+        assert(timeout > 0 && timeout <= first_timeout);
+        pending = -1;
+        fputs("connect signal control: resumed original socket\n", stderr);
+        return native(fds, count, timeout);
+    }
+    first_timeout = timeout;
+    interrupt_wait();
     interrupted = 1;
     fputs("connect signal control: poll interrupted by signal\n", stderr);
     errno = EINTR;
     return -1;
+}
+
+int accept4(int fd, struct sockaddr *address, socklen_t *length, int flags) {
+    int (*native)(int, struct sockaddr *, socklen_t *, int) = dlsym(RTLD_NEXT, "accept4");
+    assert(native != NULL);
+    if (!accept_interrupted) {
+        interrupt_wait();
+        accept_interrupted = 1;
+        fputs("connect signal control: accept interrupted before dequeue\n", stderr);
+        errno = EINTR;
+        return -1;
+    }
+    return native(fd, address, length, flags);
 }
