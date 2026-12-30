@@ -417,6 +417,40 @@ theorem Base.origin_mem (B : Base E v entry now hist) {f : RelFrame σ.toRelSett
       rw [ver_mem hJ hk]
       rfl
 
+/-- Equal range observations consult the same captured source in the
+same store version, including when that source has no content. -/
+theorem Base.runName (B : Base E v entry now hist) {n : SNode σ} (hn : n ∈ E.st.nodes) :
+    ∃ m ∈ E.st.nodes, E.runName n.name = m.name ∧ m.ty = n.ty ∧
+      contentIn (evalAll σ v E.st) m.name = contentIn (evalAll σ v E.st) n.name := by
+  unfold Env.runName
+  simp only [node?_of_mem B.names hn]
+  cases hr : runRead n with
+  | none => exact ⟨n, hn, rfl, rfl, rfl⟩
+  | some key =>
+    cases hm : E.st.nodes.find? (fun m => runRead m == some key && σ.sameTy n.ty m.ty) with
+    | none => exact ⟨n, hn, rfl, rfl, rfl⟩
+    | some m =>
+      have hm' := List.mem_of_find?_eq_some hm
+      obtain ⟨hkey, ht⟩ := Bool.and_eq_true_iff.1 (List.find?_some hm)
+      have hty : n.ty = m.ty := B.laws.same_ty _ _ ht
+      refine ⟨m, hm', rfl, hty.symm, ?_⟩
+      rw [Growing.node_content B.wf v hm', Growing.node_content B.wf v hn]
+      have hs : runRead m = some key := beq_iff_eq.1 hkey
+      unfold runRead at hr hs
+      split at hr <;> cases hr <;> split at hs <;> cases hs <;>
+        simp_all only [evalNode, nodeContent]
+
+theorem Base.named_sub (B : Base E v entry now hist) {f : RelFrame σ.toRelSetting} {J : Interp}
+    (hJ : Below E f v (evalAll σ v E.st) J) {n : SNode σ} (hn : n ∈ E.st.nodes) {w : Owned}
+    (hw : contentIn (evalAll σ v E.st) n.name = some (.owned w)) {o : Nat × List Der.Step}
+    (ho : E.nameVer (.node n.name) = .ok o) :
+    Sub σ E.labels J o.1 (o.2.map (Der.Step.val J.val)) w n.ty := by
+  obtain ⟨m, hm, he, ht, hc⟩ := B.runName hn
+  change E.origin E.st.nodes.length (E.runName n.name) = .ok o at ho
+  rw [he] at ho
+  intro q
+  rw [← B.origin_mem hJ _ _ o ho q, B.mem_content hm (Growing.contentValue_of (hc.trans hw)), ht]
+
 /-! ## Which nodes hold a value -/
 
 /-- A node that has another's content whole. -/
@@ -661,13 +695,18 @@ theorem reading_of (B : Base E v entry now hist) {C : Ctx} {g : RelFrame σ.toRe
               cases this
             · rw [hh] at hv
               cases hv
-        have h1 := B.origin_mem U.toBelow _ _ o ho q
-        rw [← h1]
-        exact B.mem_content hn (Growing.contentValue_of hc) q
+        exact B.named_sub U.toBelow hn hc ho q
       · subst hver
-        obtain ⟨m, hm, rfl⟩ := map_ok (show (E.ver (.raw n.name)).map (·, []) = .ok o from ho)
-        rw [ver_mem U.toBelow hm]
-        simp only [verMem, node?_of_mem B.names hn, hh, leafHeld, List.map_nil, List.nil_append]
+        obtain ⟨m, hm, he, ht, hc⟩ := B.runName hn
+        change (E.ver (.raw (E.runName n.name))).map (·, []) = .ok o at ho
+        rw [he] at ho
+        obtain ⟨k, hk, rfl⟩ := map_ok ho
+        have hh' : frameHeld σ (evalAll σ v E.st) m = some (.owned w) := by
+          unfold frameHeld
+          rw [hc, ht]
+          exact hh
+        rw [ver_mem U.toBelow hk]
+        simp only [verMem, node?_of_mem B.names hm, hh', ht, leafHeld, List.map_nil, List.nil_append]
   here := by
     intro x k ty typed hx h hor
     obtain ⟨n, sv, hn, rfl, hk, rfl, ht, hver⟩ := nameAt_ok h

@@ -267,8 +267,30 @@ def Env.origin (E : Env σ) : Nat → String → Tr σ (Nat × List Der.Step)
       return (o.1, o.2 ++ p)
     | none => (E.ver (.node x)).map (·, [])
 
+/-- A projection and a slot below it are different observations. Both
+depend on the captured source and the version supplying its contents. -/
+def runRead (n : SNode σ) : Option (String × RangeSource × Option SPath) :=
+  match n.kind with
+  | .val (.projection ver src) => some (ver, src, none)
+  | .val (.slot ver src path) => some (ver, src, some path)
+  | _ => none
+
+/-- Read identical range observations at one version, keeping private
+observations and reads of a changed version distinct [STATE-3, STATE-6]. -/
+def Env.runName (E : Env σ) (x : String) : String :=
+  match E.st.node? x with
+  | some n =>
+    match runRead n with
+    | some key =>
+      match E.st.nodes.find? (fun m => runRead m == some key && σ.sameTy n.ty m.ty) with
+      | some m => m.name
+      | none => x
+    | none => x
+  | none => x
+
 def Env.nameVer (E : Env σ) : VerKey → Tr σ (Nat × List Der.Step)
-  | .node x => E.origin E.st.nodes.length x
+  | .node x => E.origin E.st.nodes.length (E.runName x)
+  | .raw x => (E.ver (.raw (E.runName x))).map (·, [])
   | k => (E.ver k).map (·, [])
 
 def isOne (a : Der.Atom) : Lit := .eq (Affine.var a - Affine.ofConst 1)

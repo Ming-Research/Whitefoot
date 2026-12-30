@@ -945,8 +945,8 @@ theorem Base.copied_holds (B : Base E v entry now hist) {J : Interp} (hJ : Below
         rw [tyOf_of_mem B.names hn, Option.bind_some] at hdd
         have hrange := B.held_inRange hn hk h7
         obtain ⟨w, rfl⟩ := owned_of_default hdd hrange
-        have hsub : Sub σ E.labels J o.1 (o.2.map (Der.Step.val J.val)) w n.ty := fun q =>
-          (B.origin_mem hJ _ n.name o ho q).symm.trans (B.mem_content hn (Growing.contentValue_of h6) q)
+        have hsub : Sub σ E.labels J o.1 (o.2.map (Der.Step.val J.val)) w n.ty :=
+          B.named_sub hJ hn h6 ho
         have R := (reading_of B (C := {}) (g := frameOf σ E.st (evalAll σ v E.st) entry now hist)
           { hJ with
             cond := rfl
