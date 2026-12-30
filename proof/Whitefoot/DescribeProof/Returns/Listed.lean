@@ -286,18 +286,48 @@ theorem written_formal {K : Type} [TypeSys T] [ContractReads K]
   rw [(entryRoots_shape valid).known]
   exact List.mem_map.mpr ⟨_, List.mem_filter.mpr ⟨List.mem_reverse.mpr param, rfl⟩, rfl⟩
 
+/-- Entry copies and just the places selected by their values agree at
+readiness. Other roots may have been cleared since argument evaluation. -/
+def CopiesAt (before first : Store) (act : ActId) (passed : List (String × Held)) : Prop :=
+  ∀ name h, (entryName name, h) ∈ passed →
+    first.root? (.binding act (entryName name)) = some h ∧
+    ∀ q ∈ heldPlaces h, before.get? q = first.get? q
+
 omit [DecidableEq T] in
-/-- A call binds every reference parameter twice. Both bindings contain
-the argument itself, and neither changes what it refers to. -/
+theorem copies_bound {cb : Body T} {before first : Store} {passed : List (String × Held)} {id : ActId}
+    (bindings : EntryBindings cb before id passed) (stored : first = bindArgs before act passed)
+    (roots : ∀ name h, (name, h) ∈ passed → ∀ q ∈ heldPlaces h, ∀ x, q.root ≠ .binding act x) :
+    CopiesAt before first act passed := by
+  intro name h copy
+  rw [stored]
+  refine ⟨bindArgs_lookup _ _ _ (bindings.names.symm ▸ bindings.distinct) copy, ?_⟩
+  exact fun q hq => (FrameStep.get?_of_root (bindArgs_other before act passed q.root (roots _ _ copy q hq))).symm
+
+/-- Pending releases may separate the installation step from this row.
+Use the copy in the ready store to locate the original selected roots. -/
+theorem copies_ready {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
+    {w : CallWrites.Ongoing R} {m : Machine P} {before : Store} {passed : List (String × Held)}
+    (ready : CallWrites.ReadyArgs w m before passed) : CopiesAt before m.store w.call.act passed := by
+  intro name h copy
+  refine ⟨ready.root copy, ?_⟩
+  intro q hq
+  have targets : h.targets = some (heldPlaces h) := by
+    cases h with
+    | owned => cases hq
+    | ref | range => rfl
+  obtain ⟨_, _, run, same⟩ := ready.running
+  have old := ready.under.passed_old ready.first ready.reached run same (ready.root copy) targets
+  exact (FrameStep.get?_of_root (ready.selected copy targets q hq (old.1 q hq))).symm
+
+omit [DecidableEq T] in
 private theorem listed_copy {K : Type} [TypeSys T] [ContractReads K]
     {callee : String} {sig : EntrySig σ} {own : Boundary T K} {tyOf : T → σ.Ty}
-    {cb : Body T} {before first : Store} {passed : List (String × Held)} {id : ActId}
+    {cb : Body T} {before : Store} {passed : List (String × Held)} {id : ActId}
     {name : String} {ty : σ.Ty} {h : Held}
     (agree : CallViewsAgree callee sig tyOf own) (layout : cb.params = own.bodyParams)
-    (bindings : EntryBindings cb before id passed) (stored : first = bindArgs before act passed)
-    (param : (name, ty, true) ∈ sig.params) (arg : (name, h) ∈ passed)
-    (away : ∀ q ∈ heldPlaces h, ∀ x, q.root ≠ .binding act x) :
-    first.root? (.binding act (entryName name)) = some h ∧ StoresAlike.HeldAgree before first h := by
+    (bindings : EntryBindings cb before id passed)
+    (param : (name, ty, true) ∈ sig.params) (arg : (name, h) ∈ passed) :
+    (entryName name, h) ∈ passed := by
   have named : name ∈ own.params.map (·.name) := by
     rw [← agree.params]
     exact List.mem_map.mpr ⟨_, param, rfl⟩
@@ -313,9 +343,7 @@ private theorem listed_copy {K : Type} [TypeSys T] [ContractReads K]
   obtain ⟨v, plain, copy, _⟩ := entry_pair bindings.names bindings.copies ref
   have same := Option.some.inj ((bindings.lookup plain).symm.trans (bindings.lookup arg))
   subst v
-  rw [stored]
-  refine ⟨bindArgs_lookup _ _ _ (bindings.names.symm ▸ bindings.distinct) copy, ?_⟩
-  exact fun q hq => (FrameStep.get?_of_root (bindArgs_other before act passed q.root (away q hq))).symm
+  exact copy
 
 /-- Transport the capture for the signature actually entered back to
 the argument arrival, before any vacated destination was cleared. -/
@@ -351,17 +379,18 @@ def EntryReadings {K P C : Type} [TypeSys T] [ContractReads K] [Code C P]
           (entryIndex σ sig m.store params d) d ty t u a.held x
 
 /-- Use the declaration and bindings of the frame that began the call.
-The returning frame determines the physical roots excluded at return. -/
+The birth at step j identifies the function. Read its row at index k
+after any pending work. The caller supplies the surviving roots Z. -/
 theorem listed_at {K P C : Type} [TypeSys T] [ContractReads K] [Code C P]
     {prog : Prog T K} {c : C} {r : Realization T P} {env : Env} {ms : Nat → Machine P}
-    {p j last : Nat} {s₀ s₁ : StrandId} {caller y₀ : Strand P} {g first : Frame P}
+    {p j k : Nat} {s₀ s₁ : StrandId} {caller y₀ : Strand P} {g first : Frame P}
     {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T}
     {st : State σ} {info : CallInfo σ} {v : SValuation} {a1 : ArrivalAt σ}
     {params : List (RootEntry σ.toRelSetting)} {sig : EntrySig σ}
     (facts : CallProof.RowPremises prog c r env ms p)
     (begins : BeginsAt c env (ms j) s₀ caller g (ms (j + 1)) first.act)
-    (after : j < last) (bound : last < p)
-    (entryFrame : RunningFrame c env (ms (j + 1)) s₁ y₀ first) (node : AtNode prog r first.point fn i f b)
+    (after : j < k) (bound : k ≤ p)
+    (entryFrame : RunningFrame c env (ms k) s₁ y₀ first) (node : AtNode prog r first.point fn i f b)
     (Z : Root → Prop)
     (body : σ.rowOp info.callee = none) (well : st.WellFormed = true)
     (formed : info.formedIn st = true) (args : ReturnArgs σ st info v params)
@@ -372,25 +401,24 @@ theorem listed_at {K P C : Type} [TypeSys T] [ContractReads K] [Code C P]
     {tyOf : T → σ.Ty} (agree : CallViewsAgree info.callee sig tyOf f.boundary)
     {cb : Body T} {store : Store} {id : ActId} {passed : List (String × Held)}
     (layout : cb.params = f.boundary.bodyParams) (bindings : EntryBindings cb store id passed)
-    (stored : (ms (j + 1)).store = bindArgs store first.act passed)
+    (copies : CopiesAt store (ms k).store first.act passed)
     (actual : ∀ a ∈ params, (a.name, a.held) ∈ passed)
-    (roots : ∀ name h, (name, h) ∈ passed → ∀ q ∈ heldPlaces h, ∀ x, q.root ≠ .binding first.act x)
     (captures : ∀ name ref h ty rty, info.refs.lookup name = some ref →
       σ.referent ty = some rty → st.tyOf (st.canon ref) = some ty →
       contentIn (evalAll σ v st) (st.canon ref) = some h →
       (∃ p, captureTyped σ rty (sig.ranges.lookup name) a1.store p h = true) ∧
       StoresAlike.HeldAgree a1.store store h)
-    (reads : EntryReadings c env prog r (ms (j + 1)) first.act sig params) :
-    ListedAt (fun d => (StandsUnderRow c env prog r (ms (j + 1)) first.act d ∧
-      ParentsThere (ms (j + 1)).store d) ∧ Z d.root ∧
+    (reads : EntryReadings c env prog r (ms k) first.act sig params) :
+    ListedAt (fun d => (StandsUnderRow c env prog r (ms k) first.act d ∧
+      ParentsThere (ms k).store d) ∧ Z d.root ∧
       ∀ x, d.root ≠ .constant x) st info a1 v := by
   rintro d ⟨⟨⟨s, y, fr, gn, n, gf, gb, run, same, at_, e, mem, write, ts, path, x, root, vs, X, stands, p', hp, over⟩,
     above⟩, _, _⟩
-  have jt := Nat.lt_trans after bound
-  have began := (facts.known (Nat.succ_le_of_lt jt) run at_).1
+  have jt := Nat.lt_of_lt_of_le after bound
+  have began := (facts.known bound run at_).1
   rw [same] at began
-  obtain rfl : gn = fn := Began.same facts.run begins jt began (Nat.succ_le_of_lt jt)
-    (facts.known (Nat.succ_le_of_lt jt) entryFrame node).1 (Nat.succ_le_of_lt jt)
+  obtain rfl : gn = fn := Began.same facts.run begins jt began bound
+    (facts.known bound entryFrame node).1 bound
   obtain rfl := Option.some.inj (at_.fn.symm.trans node.fn)
   obtain ⟨lawful, _, reads⟩ := reads _ _ _ _ _ _ _ run same at_
   obtain ⟨known, a, ha, key, param, ref, ty, lookup, refers, tp, held⟩ :=
@@ -404,8 +432,7 @@ theorem listed_at {K P C : Type} [TypeSys T] [ContractReads K] [Code C P]
   obtain rfl : x' = x := Option.some.inj (E.root.symm.trans root)
   have arg := actual _ ha
   rw [key] at arg
-  obtain ⟨_, saved⟩ := listed_copy agree layout bindings stored param arg
-    (roots _ _ arg)
+  have saved := (copies _ _ (listed_copy agree layout bindings param arg)).2
   obtain ⟨_, equal⟩ := captures _ _ _ _ _ lookup refers tp held
   exact listed_parameter body well formed args one name mem write valid sameParams agree lawful ha key refers E
     (captureContents_agree _ fun q hq => (equal q hq).trans (saved q hq)) path stands hp over vs above

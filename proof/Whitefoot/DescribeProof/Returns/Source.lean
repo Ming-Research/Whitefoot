@@ -54,10 +54,12 @@ theorem SourceInterval.listed {R : Reader} {w : Witness R} {permits : HostPermit
   have body : (R.setting src).rowOp info.callee = none := by rw [callee, h.reads.rows.source fn mem]
   have signature : R.SignatureOf src entry info.callee sig := .inl ⟨fn, mem, point, callee.symm, entrySig⟩
   subst initial
-  exact listed_at I.facts begins I.after I.bound entryRun entryNode
+  have copies := copies_bound bindings I.stored (fun x v arg q hq => (I.roots x v arg q hq).2)
+  exact listed_at I.facts begins (Nat.lt_succ_self j) (Nat.succ_le_of_lt (Nat.lt_trans I.after I.bound))
+    entryRun entryNode
     (KeptRoot s under.holding k.act) body well formed values one
-    (name.trans callee.symm) entered.formed entered.same agree layout bindings I.stored
-    (at_entry (info := info) (passed := passed) first.act).2 (fun x v arg q hq => (I.roots x v arg q hq).2)
+    (name.trans callee.symm) entered.formed entered.same agree layout bindings copies
+    (at_entry (info := info) (passed := passed) first.act).2
     (passed_capture gives signature hv cov) reads
 
 end Kernel.DescribeProof.Returns
