@@ -26,6 +26,14 @@ namespace SiteCertificates
 open Kernel
 open DerivedSites (params)
 
+/-- The caller only supplies family bounds before evaluating the arguments. -/
+example {src : Source} {prm : RowParams} {st : SiteState src}
+    {before : List (Act (siteStateSetting src))} {info : CallInfo (siteStateSetting src)}
+    (given : DescribeProof.CallEdges.Given (siteStateParams src prm) before info)
+    (published : QuotientProof.Published st.facts) :
+    QuotientProof.Published (siteActs st before).facts :=
+  SiteWithdrawal.published_arguments (st := st) given published
+
 /-- `fill` writes elements of an array from a loop with the steps `steps` in
 its certificate. The lines `first` stand before the loop, `clause` is one more
 line of the contract, `header` are the invariants the loop's header states before
