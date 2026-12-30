@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Others
 import Whitefoot.DescribeStatements.Began
 import Whitefoot.FrameHistory
 import Whitefoot.Prelude.ReportStep
@@ -36,6 +37,30 @@ theorem Through.receiver : ∀ {last : Machine P} {tail : List (Machine P)},
       (path.present prev tail shorter sub) (path.present last _ path.ordered (List.suffix_refl _))
     exact edge.trans (Through.receiver earlier (path.restrict (List.suffix_refl _) shorter sub)
       fun a b xs y left right => keep a b xs y left (right.trans sub))
+
+/-- Discharge receiver preservation for intervening steps of other
+sources using their actual L4 isolation. The home is that of the
+redirected binding, which can differ from the frame's own origin. -/
+theorem Through.binding {Ty : Type} [DecidableEq Ty] {R : SeqRun C P Ty}
+    {last : Machine P} {tail : List (Machine P)} {act : ActId} {name : String}
+    (history : ExecutionFrom R.code R.env start (last :: tail))
+    (path : slot.Through (n :: prior) (last :: tail))
+    (root : q.root = .binding act name) (home : R.order.home act.1 = slot.strand)
+    (intervening : ∀ a b earlier src,
+      (n :: prior) <:+ (a :: earlier) → (b :: a :: earlier) <:+ (last :: tail) →
+      stepAt R.code R.env a src = some b →
+      R.Reached a ∧ R.AgreedRun a ∧ R.Edge a src b ∧ R.Goes a src b ∧
+        src ≠ .strand slot.strand ∧ src ≠ .host slot.strand) :
+    last.store.get? q = n.store.get? q := by
+  apply path.receiver history
+  intro a b earlier src left right step active _
+  obtain ⟨reach, agreed, edge, goes, other, away⟩ := intervening a b earlier src left right step
+  obtain ⟨st, found, g, mem, _⟩ := live_frame active
+  have kept := DescribeProof.Others.source_keeps reach agreed edge goes other away found
+    (List.ne_nil_of_mem mem)
+  apply kept.get?_same
+  rw [root]
+  exact home
 
 end Kernel.FrameSlot
 
