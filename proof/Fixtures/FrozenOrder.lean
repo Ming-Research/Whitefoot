@@ -3,6 +3,7 @@ import Fixtures.FrozenBorrow
 import Fixtures.Examples
 import Whitefoot.Determinism
 import Whitefoot.ConcurrencyProof.BorrowBinding
+import Whitefoot.ConcurrencyProof.BorrowHome
 import Whitefoot.ConcurrencyProof.ReleasePrefix
 import Whitefoot.SafetyProof.RowDeliveries
 import Whitefoot.OwnProofs.Overlap
@@ -270,6 +271,47 @@ theorem layeredLife {ms : Nat → Machine P} {a n : Nat} {ls : List Link}
       fun z k h tk pre => after.faithful.covered r y w z k two.here kind program h tk pre
     have view := (cover e (at_longer (prefix_of_reaches reach path) one.here)).back reach path
     exact Bool.noConfusion (over.symm.trans (sibling facts view two.here kind write program access apart))
+
+/-- At a binding the source gives context and ancestry once.
+No comparison with a future writer or join is an input. -/
+theorem originLife {ms : Nat → Machine P} {a n : Nat} {ls : List Link}
+    {o : ObjId} {src last : StepSource} {v : Machine P} {q : Nat} {b : Bool}
+    (run : RunTo c env ms n) (before : a < n)
+    (lead : LeadingUse (ms a) (ms (a+1)) i)
+    (move : stepAt c env (ms a) src = some (ms (a+1)))
+    (held : Anchored (ms a) ls o)
+    (listed : ∀ l ∈ ls, ((∃ act x, l.place.root = .binding act x) ∨ ∃ u, l.place.root = .state u) →
+      ∀ e, (ms n).trace[i]? = some e → Layers c env V den bounds (ms n) e.origin l.place)
+    (holding : ∀ l ∈ ls, ∀ u, l.place.root = .state u →
+      ∃ x, (ms a).strand? src.concerns = some x ∧ x.completed = false ∧ u ∈ x.reach.holding)
+    (origin : ∀ l ∈ ls, BindingOrigin (ms a) src.concerns l.place)
+    (t : Turn c env J V den (ms n) v last)
+    (low : (ms n).trace.size ≤ q) (seen : v.trace[q]? = some d)
+    (ends : d.kind = .endOfLife o b) : HappensBefore v.trace i q := by
+  have g : HolderOrder.Good c env J V den (ms n) :=
+    ⟨t.sound, t.permitted, t.values, t.reach, t.before, t.free, t.order⟩
+  have atCut : ∀ l ∈ ls, ∀ act name, l.place.root = .binding act name →
+      ∀ j < n, a < j → ∀ e, (ms j).trace[i]? = some e →
+        (ms (j+1)).trace[i]? = some e ∧ e.kind.isUse = true ∧
+        Ordinary.Same (ms (j+1)) e.strand act.1 ∧ ∃ q : Nat, act.1 <+: e.origin ++ [q] := by
+    intro l mem act name root j lt later e he
+    obtain ⟨lo, first, hi, use, _⟩ := lead
+    have pre := prefix_of_reaches (run.started before) (run.reaches later (Nat.le_of_lt lt))
+    cases Option.some.inj (he.symm.trans (at_longer pre hi))
+    exact ⟨at_longer (prefix_of_reaches (run.started before)
+      (run.reaches (Nat.le_trans later (Nat.le_succ j)) lt)) hi, use,
+      (origin l mem).atEvent (run.started (Nat.le_of_lt before)) move
+        (run.reaches (Nat.le_trans later (Nat.le_succ j)) lt)
+        (held.links l mem).1 root lo hi use⟩
+  refine layeredLife run before lead move held listed holding ?_ ?_ t low seen ends
+  · intro l mem act name root j lt later e he r d w _ hd kind _ bind
+    have same := (atCut l mem act name root j lt later e he).2.2.1
+    exact writerContext (e := e) (g.back (run.started lt) (run.reaches lt (Nat.le_refl _)))
+      same hd kind bind
+  · intro l mem z name root j lt later e he s r step joins
+    obtain ⟨hi, use, same, near⟩ := atCut l mem (z, 0) name root j lt later e he
+    have after := g.back (run.started lt) (run.reaches lt (Nat.le_refl _))
+    exact bindingHome (after.turn (run.started (Nat.le_of_lt lt)) step) joins hi use same near
 
 /-- The original all-listed application needs no call boundary. -/
 theorem listedLife {ms : Nat → Machine P} {a n : Nat} {ls : List Link}
