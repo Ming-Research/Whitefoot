@@ -189,7 +189,7 @@ theorem HandBackSources.of_members {T : Type} {c : Started SiteCode}
       ∃ w : MemberAt, fr.point.caller = some (.member w) ∧ c.code.hasMember w = true ∧
         fr.point.phase = memberReturnPhase ∧
         ∀ key ∈ w.bound, (Place.binding fr.act key).outsideCopies = true →
-          HandBackPath c env ms t (w.owner fr.act key) fr.act) :
+          ∀ d, w.outer.lookup key = some d → HandBackPath c env ms t d fr.act) :
     HandBackSources c r env ms t := by
   intro s st fr name owner names store events n a now cut
   obtain ⟨w, role, placed, phase, paths⟩ :=
@@ -199,7 +199,10 @@ theorem HandBackSources.of_members {T : Type} {c : Started SiteCode}
     (DescribeProof.Loop.returnRow role placed phase fr.act)
   intro key mem
   obtain ⟨bound, outside⟩ := List.mem_filter.mp mem
-  exact paths key bound outside
+  unfold MemberAt.owner
+  cases dest : w.outer.lookup key with
+  | none => exact .self
+  | some d => exact paths key bound outside d dest
 
 #print axioms HandBackSources.of_members
 
