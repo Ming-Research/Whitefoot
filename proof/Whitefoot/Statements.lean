@@ -12,7 +12,7 @@ namespace Kernel
 
 /-- The observable behavior of an execution: its external history and the
 way it ends [EXEC-7]. -/
-def observable {P : Type} (m : Machine P) : List Event × Option Held :=
+def observable {P : Type} (m : Machine P) : List Event × Option (List Held) :=
   (history m.trace, m.ended)
 
 -- spec EXEC-7 95f49dab2e4546a8
@@ -21,7 +21,7 @@ observable behavior, at some machine it reaches, of an execution under some
 environment whose inputs chapter 2 admits. How the implementation steps, and
 which steps it leaves out or repeats, is no part of it. -/
 def ConformingBehavior {C P : Type} [Code C P] (admits : Env → Prop) (c : C)
-    (seen : List Event × Option Held) : Prop :=
+    (seen : List Event × Option (List Held)) : Prop :=
   ∃ (env : Env) (m : Machine P), admits env ∧ Reaches c env (Machine.start c) m ∧ observable m = seen
 
 /-- EXEC-8, line 1: a strand that has not completed and takes no further step

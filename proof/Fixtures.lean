@@ -46,6 +46,8 @@ import Fixtures.CallPlaces
 import Fixtures.CallViews
 import Fixtures.CallReadings
 import Fixtures.ComparedCalls
+import Fixtures.BoundAppend
+import Fixtures.CheckedWindow
 import Fixtures.EntryRanges
 import Fixtures.EntryPositions
 import Fixtures.CallConditions
@@ -98,6 +100,13 @@ import Fixtures.MemberCopies
 import Fixtures.InheritedCopies
 import Fixtures.CellControls
 import Fixtures.StatementCover
+import Fixtures.CellComparison
+import Fixtures.CellSiblings
+import Fixtures.CellSelection
+import Fixtures.VacantCell
+import Fixtures.FieldRows
+import Fixtures.CopyChanges
+import Fixtures.SavedParts
 import Fixtures.SiteStates
 import Fixtures.DerivedSites
 import Fixtures.NestedSites
@@ -268,6 +277,7 @@ import Fixtures.ConcurrencyPremises
 import Fixtures.ConcurrencyCounterexamples
 import Fixtures.StatementsOnSeveral
 import Fixtures.SourceStatementsOnSeveral
+import Fixtures.ObjectNamedTwice
 import Fixtures.CancellationBesideTesting
 import Fixtures.CancellationBesideRealizes
 import Fixtures.CancellationBesideCornersTesting
@@ -420,6 +430,7 @@ import Fixtures.InvariantFormationTesting
 import Fixtures.StartedCallsTesting
 import Fixtures.CallForms
 import Fixtures.CallFormsTesting
+import Fixtures.LinkedRegions
 import Fixtures.SuppliedInvariants
 import Fixtures.SuppliedCallConditions
 import Fixtures.SuppliedCallEnds
@@ -439,6 +450,7 @@ import Fixtures.ReferenceCounterexamples
 import Fixtures.SettingLaws
 import Fixtures.ValidityDigest
 import Fixtures.ChapterSetting
+import Fixtures.EntrySelectors
 import Fixtures.ChapterRowsTesting
 import Fixtures.ArrivalMoments
 import Fixtures.AtomicArrivals
@@ -472,6 +484,7 @@ import Fixtures.CertificateTypesTesting
 import Fixtures.LoopFormsTesting
 import Fixtures.ArrivalFormsTesting
 import Fixtures.UnreachedReads
+import Fixtures.InstanceArguments
 import Fixtures.CallOperandGap
 import Fixtures.OperandsFollow
 import Fixtures.OperandsFollowTesting
@@ -485,6 +498,7 @@ import Fixtures.WriteActs
 import Fixtures.OperationSites
 import Fixtures.TypedWalks
 import Fixtures.GuardEntry
+import Fixtures.GuardHeldElsewhere
 import Fixtures.WaitingReads
 import Fixtures.HandleTransfers
 import Fixtures.WaitingRange
@@ -493,6 +507,7 @@ import Fixtures.MovedMeasures
 import Fixtures.RangeElements
 import Fixtures.HiddenSlots
 import Fixtures.EdgesTaken
+import Fixtures.ObjectEdges
 import Fixtures.CountedEndpoints
 import Fixtures.RowGroups
 import Fixtures.StartedArguments

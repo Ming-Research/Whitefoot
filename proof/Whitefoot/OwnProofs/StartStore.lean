@@ -237,7 +237,7 @@ variable [DecidableEq Ty] {R : SeqRun C P Ty}
 /-- What a realized run establishes of its entry's call. -/
 theorem realized {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
     (h : R.RealizesOn on over) :
-    EntryRealized (P := P) R.code R.tc R.prog R.nodeOf := h.2.2.2.2.2.2.2.2.2.2.1.1
+    EntryRealized (P := P) R.code R.tc R.prog R.nodeOf := h.2.2.2.2.2.2.2.2.2.2.1
 
 /-- The arguments carry the names a call of the entry's function binds. -/
 theorem names {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
