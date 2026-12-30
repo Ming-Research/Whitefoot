@@ -266,3 +266,19 @@ example {prm : RowParams} {src : Source} {site : SourceSite} {fn : SourceFn}
   cases read.symm.trans mark
 
 end Probe.MemberOldValue
+
+namespace Probe.MemberOldValue
+open Kernel Kernel.MemberEntry
+
+example {code : SiteCode} {g pt : SourcePt} {act : ActId} {site : SourceSite}
+    (atSite : code.siteAt g = some site) (same : pt.fn = site.fn)
+    {fn : SourceFn} (found : code.base.source.fn? site.fn = some fn)
+    {m : SoloMember} (member : m ∈ site.solo) (here : pt.pos ∈ m.positions fn)
+    {i : Nat} {x : SiteCell} (listed : (site.cells code.base.params code.base.source)[i]? = some x)
+    {v w : Owned} (how : x.how = .mark v)
+    (assigned : let c := MemberCtx.of code.base.params code.base.source fn site.outer m
+                (c.stmt? pt.pos).bind (c.markAt pt.pos) = some (x.root, w)) :
+    w = v ∧ code.marking.base.params.displaced code.base.source pt act = some .vacant :=
+  markingAt atSite same found member here listed how assigned
+
+end Probe.MemberOldValue
