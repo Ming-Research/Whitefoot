@@ -363,6 +363,22 @@ theorem returnRecordAlong (run : RunTo c env ms n) (member : own.1 ≠ [])
 
 end Prefix
 
+/-- Classify one private lookup from its actual producer and the last
+record. A row prefix needs this even when the return has no successor. -/
+theorem returnValueAlong [DecidableEq T] {code : Started SiteCode} {env : Env}
+    {ms : Nat → Machine SourcePt} {n : Nat}
+    (run : RunTo code env ms n) (member : own.1 ≠ [])
+    (log : ExitHistory.Logged (ms n).store (ms n).trace)
+    (get : (ms n).store.root? (.binding own x) = some v)
+    (origins : ∀ j < n, ∀ source, stepAt code env (ms j) source = some (ms (j + 1)) →
+      (ms j).store.root? (.binding own x) ≠ some v →
+      (∀ k, j < k → k ≤ n → (ms k).store.root? (.binding own x) = some v) →
+      ReturnOrigin code source fn b runs own x (ms j) v) : ReturnValue b runs x v := by
+  obtain ⟨record, ref⟩ := returnRecordAlong (b := b) (runs := runs)
+    run member log get (fun j lt source step changed kept =>
+      ReturnOrigin.value (before := ms j) changed (origins j lt source step changed kept))
+  exact record.value log get ref
+
 /-- At a member end the body belongs to the node about to be
 exposed. Use the last records for this very frame and the actual tape
 of its witness. The row and its steps come from the return boundary. -/
@@ -395,12 +411,10 @@ theorem Handed.returnAnswers {R : Reader} {wit : Witness R} {src : SourceProgram
   subst m
   apply handed.readsAt (m := ms n) (fn := fn) (body := body) plain chapters free frame.1.1
   intro x hx v get
-  obtain ⟨record, ref⟩ := returnRecordAlong (b := body) (runs := wit.types.runs fn)
-    run member log get (fun j lt source step changed kept =>
-      ReturnOrigin.value (before := ms j) changed
-        (origins x hx j lt source step v changed kept))
-  exact record.value log get ref
+  exact returnValueAlong (fn := fn) run member log get fun j lt source step =>
+    origins x hx j lt source step v
 
+#print axioms returnValueAlong
 #print axioms formationKindsOfRow
 #print axioms ReturnOrigin.value
 #print axioms ReturnOrigin.finalBinder
