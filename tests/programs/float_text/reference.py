@@ -288,7 +288,17 @@ def read_expected(text):
 
 
 def selfcheck():
-    """Hand-derived binary64 landmarks protect the read oracle itself."""
+    """Independent bit patterns protect rounding and nonfinite classification."""
+    for sign in (0, 1 << 63):
+        infinity = sign | 0x7ff0000000000000
+        for payload in (0, 1, 1 << 51):
+            pattern = infinity | payload
+            expected = 'nan' if payload else ('-inf' if sign else 'inf')
+            for reply in (shortest_reply(pattern), significant_reply(pattern, 14)):
+                if reply != expected:
+                    raise SystemExit(f'{pattern:016x}: expected {expected}, got {reply}')
+    if window_reply(bits(1.0), 0) != 'small 0000000000000001':
+        raise SystemExit('window replies must include the full required length')
     landmarks = [
         ('0', 'ok 0000000000000000'),
         ('-0e99999999999999999999', 'ok 8000000000000000'),
