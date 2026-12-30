@@ -71,3 +71,17 @@ example {c : MemberCtx} {p : SPos} {fn : String} {d : Tree} {e : EffectEntry} {i
   functionView_at positions stmt resolve source decl selected writes whole names formal actual name operand
 
 end WriteCalls
+
+namespace WriteCalls
+open Kernel Kernel.CallProof
+
+example {c : MemberCtx} {p : SPos} {before after : List SPos} {stmt : Tree}
+    {q : Option ResolvedPlace}
+    (positions : c.member.positions c.f = before ++ p :: after)
+    (lookup : c.stmt? p = some stmt) (route : WriteSyntax c p stmt q) :
+    ∃ i u, c.view.accesses[(before.flatMap c.statementAccesses).length + i]? = some u ∧
+      u.place = (regionAccess c p .write q).place ∧ u.own = (regionAccess c p .write q).own ∧
+      u.defines = false ∧ u.use.writes = true :=
+  route.in_view positions lookup
+
+end WriteCalls
