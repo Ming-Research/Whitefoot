@@ -1028,20 +1028,48 @@ def elements : St := iff 3 (bump 3) id (iff 2 (acts [elem 2 "vd" "secret"]) id (
 #guard derived elements (.rel (le (hi (deref "r")) (lit 8)))
 #guard Elements.lost.all (!derived elements ·)
 #guard !derived elements (.rel (le (hi (deref "r")) (lit 7)))
-def ranged (m : Nat) : St := (List.range m).foldl (fun st i => iff i (acts [elem i "vi" "lo"]) id st)
-  ((stateAtEntry stSetting (sig ([("ws", .arr .pair, false), ("m", u64, false)] ++ ("i" :: flags).map (fun x => (x, u64, false)))
-    [.rel (lt (n "i") (len (n "ws"))), Elements.every lo 5, Elements.every hi 5])).applyAll (small ++ [.read "vi" "i" [], .lit "one" (u 9) u64]))
+def rangeEntry (bounds : List Stated) : St :=
+  (stateAtEntry stSetting (sig ([("ws", .arr .pair, false), ("m", u64, false)] ++
+    ("i" :: flags).map (fun x => (x, u64, false)))
+    (.rel (lt (n "i") (len (n "ws"))) :: bounds))).applyAll
+      (small ++ [.read "vi" "i" [], .lit "one" (u 9) u64])
+
+def ranged (m : Nat) : St :=
+  (List.range m).foldl (fun st i => iff i (acts [elem i "vi" "lo"]) id st)
+    (rangeEntry [Elements.every lo 5, Elements.every hi 5])
 #guard derived (ranged 1) (Elements.every hi 5)
 #guard !derived (ranged 1) (Elements.every hi 4)
 #guard !derived (ranged 1) (Elements.every lo 5)
 #guard (ranged 2).WellFormed && derived (ranged 2) (.rel (le (hi (at_ "ws" "i")) (lit 5)))
-/-- `bump(p: &ws[i]);` in two branches. The type of `ws[i]` carries `lo <= hi`, so
-`lo <= 5` still follows after each call. That relation is lost at the second join
-(`limit`, #2093), and only a bound below the entry's is false. -/
-def calls : St := (List.range 2).foldl (fun st i => iff i (fun st => callContinuation stSetting st
-    { call "bump" "p" "ri" .pair with result := s!"b{i}", site := s!"call{i}" }) id st) ((ranged 0).applyAll [.form "ri" "ws" [.index "vi"] (.ref .pair) none])
+/-- The same two conditional calls, with or without their carried
+postconditions. Stopping at the read map retains the writes, result and
+observations of the call. `bump` has no explicit postcondition. -/
+def conditionalCalls (entry : St) (ordered : Bool) : St :=
+  (List.range 2).foldl (fun st i =>
+    let info := { call "bump" "p" "ri" .pair with result := s!"b{i}", site := s!"call{i}" }
+    iff i (fun arm => if ordered then callContinuation stSetting arm info
+      else (callReadMap stSetting arm info).1) id st)
+    (entry.applyAll [.form "ri" "ws" [.index "vi"] (.ref .pair) none])
+
+/-- With neither an entry bound on `lo` nor the postcondition `lo <= hi`,
+the preserved high field cannot supply a bound on the low field. -/
+def unorderedCalls : St := conditionalCalls (rangeEntry [Elements.every hi 5]) false
+
+#guard derived unorderedCalls (.rel (le (hi (at_ "ws" "i")) (lit 5)))
+#guard derived unorderedCalls (Elements.every hi 5)
+#guard limit unorderedCalls (.rel (le (lo (at_ "ws" "i")) (lit 5)))
+#guard limit unorderedCalls (Elements.every lo 5)
+
+/-- Even with the entry bound, a call can replace `lo`. The postcondition
+must participate on the paths that took either call. -/
+def unboundedWrites : St := conditionalCalls (ranged 0) false
+
+#guard limit unboundedWrites (.rel (le (lo (at_ "ws" "i")) (lit 5)))
+#guard limit unboundedWrites (Elements.every lo 5)
+
+def calls : St := conditionalCalls (ranged 0) true
 #guard derived calls (.rel (le (hi (at_ "ws" "i")) (lit 5)))
-#guard limit calls (.rel (le (lo (at_ "ws" "i")) (lit 5)))
+#guard derived calls (.rel (le (lo (at_ "ws" "i")) (lit 5)))
 #guard !derived calls (.rel (le (lo (at_ "ws" "i")) (lit 4)))
 #guard derived calls (Elements.every hi 5)
 #guard !derived calls (Elements.every hi 4)
