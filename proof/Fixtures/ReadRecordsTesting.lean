@@ -281,4 +281,78 @@ private def rowAccess (pub : Bool) (field : String) : Option (List String) := do
 #guard rowAccess true "right" == some ["MOD-14"]
 #guard rowAccess false "right" == some []
 
+/-- Each pair changes just the field. Even a positive control must resolve
+the selected field in the right role, at its own token. -/
+private def annotationPair (role : Role) (source : String → String) : Bool :=
+  ["left", "right"].all fun field => Id.run do
+    let iface := "public struct Pair { public left: u8; right: u8; }"
+    let body := source field
+    let files := [(graphFile, "pkg::data: [];\npkg: [pkg::data];\n"), (dataIface, iface),
+                  (rootIface, ""), (rootMain, body)]
+    let p := (readProgram (inputOf (.graph []) [[], ["data"]] files)).typed fixtureParams l3Fixture
+    let [d] := (p.view rootMain).decls | return false
+    let [u] := (d.typingIn rootMod).uses.filter (fun u => u.role == role && sliced body u.site == field) | return false
+    if sliced body u.site != field then return false
+    let faults := (mod5 p rootMod).map fun r => (r.rule, r.site)
+    return faults == (if field == "left" then [] else [("MOD-5", u.site)])
+
+#guard annotationPair .contract fun f =>
+  "fn check(p: pkg::data::Pair) -> result: unit pure contract { define ok = p." ++ f ++
+  " == 0_u8; } { return unit; }"
+#guard annotationPair .invariant fun f =>
+  "struct Outer { pair: pkg::data::Pair; invariant small(o): o.pair." ++ f ++ " == 0_u8; }"
+#guard annotationPair .invariant fun f =>
+  "fn check(p: pkg::data::Pair) -> result: unit pure { loop (invariant small: p." ++ f ++
+  " == 0_u8) { break; } return unit; }"
+#guard annotationPair .certificateStep fun f =>
+  "fn check(p: pkg::data::Pair) -> result: unit pure { invariant ok: 0_u8 == 0_u8 { use rule(p." ++
+  f ++ "); } return unit; }"
+#guard annotationPair .certificateStep fun f =>
+  "fn check(p: pkg::data::Pair) -> result: unit pure { for (i in 0_u64 .. 1_u64, apart (i, j) { use rule(p." ++
+  f ++ "); }) { } return unit; }"
+#guard annotationPair .effectRow fun f =>
+  "fn check(p: &pkg::data::Pair) -> result: unit reads(p." ++ f ++ ") { return unit; }"
+#guard annotationPair .fnFormal fun f =>
+  "interface Check { fn check(p: &pkg::data::Pair) -> result: unit reads(p." ++ f ++ "); }"
+#guard annotationPair .fnFormal fun f =>
+  "fn check<fn test(p: pkg::data::Pair) -> result: unit pure contract { requires p." ++
+  f ++ " == 0_u8; }>() -> result: unit pure { return unit; }"
+
+/-- A routed binder selects its payload even when only the public leaf
+is read in the postcondition. -/
+private def routeAccess (reverse pub : Bool) (v : String) : Option (List (String × String)) := do
+  let a := "Known(public item: Pair); "
+  let b := "Hidden(item: Pair); "
+  let iface := "public struct Pair { public left: u8; } public enum Outcome { " ++
+    (if reverse then b ++ a else a ++ b) ++ " } " ++ (if pub then "public " else "") ++
+    "fn get() -> result: Outcome pure contract { ensures when " ++ v ++
+    "(item: pair): pair.left == 0_u8; } doc \"Returns a pair.\";"
+  let files := [(graphFile, "pkg: [];\n"), (rootIface, iface)]
+  let p := (readProgram (inputOf (.graph []) [[]] files)).typed fixtureParams l3Fixture
+  let [_, _, d] := (p.view rootIface).decls | none
+  guard (((d.typingIn rootMod).uses.map fun u => sliced iface u.site) == ["item", "left"])
+  return (mod14 fixtureParams p rootMod).map fun r => (r.rule, sliced iface r.site)
+
+#guard [true, false].all fun rev =>
+  routeAccess rev true "Known" == some [] &&
+  routeAccess rev true "Hidden" == some [("MOD-14", "item")] &&
+  routeAccess rev false "Hidden" == some []
+
+private def nullaryArm (edge : Bool) : Option (List String) := do
+  let graph := "pkg::data: [];\npkg::api: [pkg::data];\npkg: [pkg::api" ++
+    (if edge then ", pkg::data" else "") ++ "];\n"
+  let files := [(graphFile, graph), (dataIface, "public enum Shape { Blank(); }"),
+    ((["api"], "module.wfm"), "public fn shape() -> result: pkg::data::Shape pure doc \"Makes one.\";"),
+    (rootIface, ""), (rootMain, "fn check() -> result: unit pure { let x = pkg::api::shape(); " ++
+      "match x { Blank() => { return unit; } } }")]
+  let p := (readProgram (inputOf (.graph []) [[], ["data"], ["api"]] files)).typed fixtureParams l3Fixture
+  let [d] := (p.view rootMain).decls | none
+  guard ((d.typingIn rootMod).uses.any fun u => match u.kind with
+    | .destructure _ (some "Blank") [] _ => true
+    | _ => false)
+  return (mod5 p rootMod).map (·.rule)
+
+#guard nullaryArm false == some ["MOD-5"]
+#guard nullaryArm true == some []
+
 end Kernel.Modules.Fixtures.ReadRecordsTesting

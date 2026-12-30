@@ -1280,6 +1280,10 @@ def spawnInGive : String := textOf (giveBackLines ++ [
 
 /-- The cases, each with the rules the views give it. -/
 def viewCases : List (String × String × SourceTyping × List String) := [
+  ("wait3-pos-spawn-statement", (include_str "../../tests/conformance/cases/wait3-pos-spawn-statement.wf"), viewTyping, []),
+  ("wait3-pos-spawn-let", (include_str "../../tests/conformance/cases/wait3-pos-spawn-let.wf"), viewTyping, []),
+  ("wait3-neg-callee-does-not-wait",
+    (include_str "../../tests/conformance/cases/wait3-neg-callee-does-not-wait.wf"), viewTyping, ["WAIT-3"]),
   ("wait3-pos-join-at-activation-exit", wait3PosJoinAtActivationExit, viewTyping, []),
   ("share-pos-guard-waits-for-starter", sharePosGuardWaitsForStarter, viewTyping, []),
   ("share2-pos-binding-named-only-in-invariant-stmt", share2PosBindingNamedOnlyInInvariantStmt, viewTyping, []),
