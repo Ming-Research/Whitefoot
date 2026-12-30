@@ -62,6 +62,23 @@ theorem source (roots : ∀ a h, start.Holds a h → s.root? a = some h)
     have inner : HandleIn s ⟨.frozen ([], i), []⟩ o := ⟨z.value, held, mem⟩
     exact ⟨q, k, origin, live.forward (.inr ⟨[], o, rfl, .last inner⟩)⟩
 
+/-- Interface for the original argument and its entry copy. The same
+parameter determines both the write set and the source. -/
+def Origin (b : Body Ty) (start : EntryStart) (x : String) (h : Held) (o : ObjId) : Prop :=
+  ∃ y t, (y, t, BindMode.ref) ∈ b.params ∧ (x = y ∨ x = entryName y) ∧ (y, h) ∈ start.args ∧
+    HandleKept start (if b.inRow y then startWrites b start else []) o
+
+/-- An unused copy has a source at entry. Only the used case gives
+clearance against the row, which is needed to carry liveness forward. -/
+theorem of_origin {x : String} {h : Held}
+    (roots : ∀ a v, start.Holds a v → s.root? a = some v)
+    (origin : Origin b start x h o) (root : p.root = .frozen o) :
+    ∃ y t q k, (y, t, BindMode.ref) ∈ b.params ∧ (x = y ∨ x = entryName y) ∧ (y, h) ∈ start.args ∧
+      Source start (if b.inRow y then startWrites b start else []) q k ∧ Live s q k p := by
+  obtain ⟨y, t, param, name, arg, kept⟩ := origin
+  obtain ⟨q, k, src, get, xs, j, eq, chain⟩ := source roots kept
+  exact ⟨y, t, q, k, param, name, arg, src, get, xs, j, root.trans eq, chain⟩
+
 /-- Project only a used argument. The proof includes a range's base and
 its selectors even when the range has no elements. -/
 theorem used {x : String} {ty : Ty} {h : Held}

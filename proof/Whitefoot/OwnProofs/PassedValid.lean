@@ -332,7 +332,7 @@ a key set or handle the reference depends on. -/
 theorem Begun.frozen {w : Ongoing R} {before store : Store} {args : List (String × Held)} {evs : List RowEvent}
     {ctl : Control P} (h : Begun w m₁ before args)
     (path : DirectPath R.code R.env w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
-    (run : RunningFrame R.code R.env n w.call.strand st f) (res : R.result n st f = .ok store evs ctl)
+    (run : R.Running n w.call.strand st f) (res : R.result n st f = .ok store evs ctl)
     {x : String} {v : Held} {ts : List Place} (passed : (entryName x, v) ∈ args) (ht : v.targets = some ts)
     (support : ∀ c, w.chosen c → ∀ q ∈ v.selectors, c.covers q = false) :
     (∀ q ∈ v.named, q.root.isFrozen = true → store.root? q.root = m₁.store.root? q.root) ∧

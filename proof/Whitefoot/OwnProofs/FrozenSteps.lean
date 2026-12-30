@@ -90,29 +90,32 @@ theorem lives {p : Place} (reach : R.Reached m) (live : m.ended = none) (held : 
 
 omit [DecidableEq Ty] in
 /-- Such an object owes no end of life. -/
-theorem Lives.owes_none (h : Lives m o) (path : Reaches R.code R.env (Machine.start R.code) m) (mem : y ∈ m.strands)
+theorem Lives.owes_none (h : Lives m o) (path : R.At m) (mem : y ∈ m.strands)
     {recv : Option Place} : Pending.endOfLife o recv ∉ y.pending := by
   intro owed
   obtain ⟨ob, found, _, some_⟩ := h
   obtain ⟨ob', found', zero, _⟩ :=
-    (reachableWellFormed C P R.code R.env m path).2.2.2.2.2.2 y mem o recv owed
+    path.wellFormed.2.2.2.2.2.2 y mem o recv owed
   rw [found] at found'
   obtain rfl := Option.some.inj found'
   exact some_ zero
 
 /-! ## One step -/
 
-omit [DecidableEq Ty] in
-/-- A frozen value in the store is one of an object there is. -/
-theorem recorded (path : Reaches R.code R.env (Machine.start R.code) m) {v : Held}
-    (root : m.store.root? (.frozen o) = some v) : ∃ ob, m.obj? o = some ob := by
-  cases found : m.obj? o with
-  | some ob => exact ⟨ob, rfl⟩
-  | none =>
-    have empty := ((ObjectPlaces.reachedFacts (ObjectPlaces.stepLaw R.code) path).1 o
-      ((ObjectPlaces.life_none m o).mpr found)).1
-    rw [root] at empty
-    cases empty
+/-- A handle a row's store holds is one the store before it held, so its object
+lives. -/
+theorem row_lives (reach : R.Reached m) (run : R.Running m s st f) {store : Store}
+    {evs : List RowEvent} {ctl : Control P} (res : R.result m st f = .ok store evs ctl) {p : Place} {x : ObjId}
+    (held : HandleIn store p x) : FrozenSteps.Lives m x := by
+  obtain ⟨v, get, has⟩ := held
+  obtain ⟨_, _, leaf⟩ := HandleLeaves.below get has
+  obtain ⟨h, mem, named⟩ := List.mem_flatMap.mp leaf.held
+  have row := reach.known.rowHandles s st f run
+  unfold rowHandlesHeld at row
+  unfold Realized.result at res
+  rw [res] at row
+  obtain ⟨e, he, has⟩ := List.any_eq_true.mp (List.all_eq_true.mp (List.all_eq_true.mp row h mem) x named)
+  exact reach.known.handles run.2.1 e he x (by simpa using has)
 
 /-- A row and the control after it leave the frozen value of an object there
 is. -/
@@ -162,7 +165,7 @@ theorem control_frozen {env : Env} (reach : R.Reached m) (run : R.AgreedRun m) (
     | frozen =>
       obtain rfl := Root.frozen.inj same
       obtain ⟨ob, found⟩ := known
-      have low := (Reachability.reached reach.2.2.1).bound _ _ (Machine.mem_of_obj? found)
+      have low := reach.2.2.1.safe.bound _ _ (Machine.mem_of_obj? found)
       rw [← counts] at low
       exact Nat.lt_irrefl _ low
   | input dest n => exact input_ctl_same hss red (own rfl dest List.mem_cons_self)
@@ -180,11 +183,11 @@ theorem control_values {env : Env} (reach : R.Reached m) (run : R.AgreedRun m)
     (stored : M.store = store)
     (hss : applyControl env M { st with frames := f :: callers, steps := st.steps + 1 } f callers ctl accs eff =
       .next m₂ e) : Anchors.ValuesKept store m₂.store := by
-  intro x v root _
-  have before : m.store.root? (.frozen x) = some (.owned v) :=
-    (RowEdit.frozen_root (SharesKept.row_frozen reach run running hfr res) x).symm.trans root
+  intro x v root held
+  obtain ⟨p, atPlace⟩ := held
+  obtain ⟨ob, found, _⟩ := row_lives reach running res atPlace
   have same : m₂.store.root? (.frozen x) = M.store.root? (.frozen x) :=
-    control_frozen reach run (recorded reach.2.2.1 before) running hfr res counts red hss
+    control_frozen reach run ⟨ob, found⟩ running hfr res counts red hss
   rw [same, stored]
   exact root
 
@@ -263,12 +266,12 @@ theorem step_frozen (reach : R.Reached m) (run : R.AgreedRun m) (hss : stepStran
       cases hfr : st.frames with
       | nil => simp [hfr] at hss
       | cons f callers =>
-        have running : R.Running m s st f :=
-          ⟨reach.2.2.1, hend, hs, hp, hmode, callers, hfr⟩
         cases hex : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
         | stuck why => simp [hfr, hex] at hss
         | ok store evs ctl =>
           have res : R.result m st f = .ok store evs ctl := hex
+          have running : R.Running m s st f :=
+            ⟨⟨reach.2.2.1, reach.2.2.1.busy_row hex, reach.2.2.1.calm hexh⟩, hend, hs, hp, hmode, callers, hfr⟩
           simp only [hfr, hex] at hss
           obtain ⟨M1, accs, eff, hM1c, hM1t, hss⟩ : ∃ (M1 : Machine P) (accs : List Access) (eff : List Effect),
               (∀ o, M1.counts o = m.counts o) ∧ M1.store = store ∧

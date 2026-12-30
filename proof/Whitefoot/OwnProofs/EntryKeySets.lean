@@ -1507,7 +1507,8 @@ theorem keysHeld (reach : R.Reached m) (run : R.AgreedRun m) :
       have kept : ∀ y ∈ m.strands, StackKeys R m'.store y.frames := fun y hy =>
         (old here y hy).keep
           (fun g hg x w ts saved _ => by rwa [sh.bindings here.2.2.1 hy hg (entryName x)] at saved)
-          fun g hg q key backed => backed.same (sh.root fun t changes x root => by
+          (.of_all fun _ => sh.root fun _ _ _ e => nomatch e)
+          fun g hg q key _ => .same (sh.root fun t changes x root => by
             have near := (key_place here run sh.live hy hg key).1
             rw [root] at near
             have own := ExitHistory.frame_ids here sh.live hy g hg

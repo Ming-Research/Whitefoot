@@ -122,7 +122,7 @@ theorem both_read (reach : R.Reached m) (hy : y ∈ m.strands) (hz : z ∈ m.str
   | word o => exact (show False from left).elim
 
 /-- A root a strand reads is in no frozen value. -/
-theorem readable_unfrozen {id : StrandId} {holding : List ObjId} (read : Readable id holding r) : r.isFrozen = false := by
+theorem readable_unfrozen {home : StrandId → StrandId} {id : StrandId} {holding : List ObjId} (read : Readable home id holding r) : r.isFrozen = false := by
   cases r with
   | frozen o => exact (show False from read).elim
   | _ => rfl

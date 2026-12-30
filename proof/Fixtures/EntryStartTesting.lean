@@ -618,6 +618,30 @@ theorem outer_startFormed : StartFormed cells (some (bodyOf readsLentState)) out
 theorem keepsFrozen_startFormed : StartFormed frozenCells (some (bodyOf readsAfterRelease)) keepsFrozen :=
   startFormed_of_check (callerTy := fun _ => "Shared") (objectTy := fun _ => "u64") (by decide +kernel) (one_walk rfl)
 
+/-- The unused entry copy can recover its original source at entry even
+though the write to q need not preserve that source. -/
+theorem unused_copy_source :
+    ∃ q k, EntryAnchors.Source (lendsBoth []) [] q k ∧
+      EntryAnchors.Live { roots := (lendsBoth []).roots } q k frozenValue := by
+  let b := { bodyOf readsAfterStore with row := [rowWrites "q"] }
+  have formed : StartFormed frozenCells (some b) (lendsBoth []) :=
+    startFormed_of_check (callerTy := fun _ => "Shared") (objectTy := fun _ => "u64")
+      (by decide +kernel) (one_walk rfl)
+  have arg : ("r", Held.ref frozenValue) ∈ (lendsBoth []).args := List.mem_cons_self
+  have origin : EntryAnchors.Origin b (lendsBoth []) (entryName "r") (.ref frozenValue) ([], 0) :=
+    ⟨"r", "u64", List.mem_cons_self, .inr rfl, arg,
+      formed.kept b rfl "r" "u64" _ List.mem_cons_self arg frozenValue (.inl List.mem_cons_self) _ rfl⟩
+  obtain ⟨y, t, q, k, param, name, _, src, live⟩ :=
+    EntryAnchors.of_origin (s := { roots := (lendsBoth []).roots }) (p := frozenValue)
+      (fun _ _ held => EntryStart.lookup_of_mem formed.formed.nodup_roots (EntryStart.mem_of_holds held))
+      origin rfl
+  change (y, t, BindMode.ref) ∈ [("r", "u64", BindMode.ref), ("q", "Shared", BindMode.ref)] at param
+  rcases List.mem_cons.mp param with eq | rest
+  · cases eq
+    exact ⟨q, k, src, live⟩
+  · cases List.mem_singleton.mp rest
+    exact absurd name (by decide +kernel)
+
 /-- The caller's handle protects the used argument even though the entry
 argument lists no selector. No translation premise is needed. -/
 theorem keepsFrozen_external :

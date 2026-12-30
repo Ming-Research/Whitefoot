@@ -65,7 +65,7 @@ theorem unmade_next (reach : R.Reached m) (o : StrandId) : m.obj? (o, (m.counts 
   cases found : m.obj? (o, (m.counts o).creations) with
   | none => rfl
   | some ob =>
-    exact absurd ((Reachability.reached reach.2.2.1).bound _ _ (Machine.mem_of_obj? found)) (Nat.lt_irrefl _)
+    exact absurd (reach.2.2.1.safe.bound _ _ (Machine.mem_of_obj? found)) (Nat.lt_irrefl _)
 
 /-- What a creation's step leaves, in the terms of its two writes. -/
 structure Step (R : SeqRun C P Ty) (m m' : Machine P) (s : StrandId) (st : Strand P) (f : Frame P)
@@ -149,7 +149,7 @@ theorem state_same {home : StrandId → StrandId} {x : Store} {k : ObjKind} {o :
   act := fun _ _ _ => Iff.rfl
 
 theorem new_unread {home : StrandId → StrandId} {k : ObjKind} {o : ObjId} {holding : List ObjId} (fresh : o ∉ holding) (id : StrandId) :
-    ¬ Readable id holding (k.root o) := by
+    ¬ Readable home id holding (k.root o) := by
   cases k with
   | shared => exact fresh
   | _ => exact fun h => h
@@ -215,7 +215,7 @@ theorem below_of_accessible {ord : ActOrder} {a : ActId} {k : Nat} {r : Root} (h
 /-- The state write leaves the frozen values of the objects there are, so a
 frame keeps what it names of frozen values. -/
 theorem state_kept {o : ObjId} {ctl : Control P} (reach : R.Reached m) (history : R.AgreedRun m)
-    (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok store evs ctl)
+    (run : R.Running m s st f) (res : R.result m st f = .ok store evs ctl)
     (unmade : m.obj? o = none) {g : Frame P} (mem : g ∈ st.frames) :
     FrozenBindings.FrozenKept store (store.setRoot (k.root o) (some (.owned v))) g.act := by
   have other : ∀ x, FrozenSteps.Lives m x →
@@ -229,17 +229,17 @@ theorem state_kept {o : ObjId} {ctl : Control P} (reach : R.Reached m) (history 
       rw [unmade] at found
       cases found
     | _ => cases eq
-  refine ⟨fun p x held => other x (FrozenFrames.row_lives reach run res held), fun name e root q hq inside => ?_⟩
+  refine ⟨fun p x held => other x (FrozenSteps.row_lives reach run res held), fun name e root q hq inside => ?_⟩
   obtain ⟨x, eq, lives⟩ := FrozenFrames.row_argument reach history run res mem root hq inside
   rw [eq]
   exact other x lives
 
 /-- No handle the row's store holds names the new object. -/
 theorem new_unhandled {o : ObjId} {ctl : Control P} (reach : R.Reached m)
-    (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok store evs ctl)
+    (run : R.Running m s st f) (res : R.result m st f = .ok store evs ctl)
     (unmade : m.obj? o = none) : ¬ Handled store (k.root o) := by
   rintro ⟨x, p, eq, held⟩
-  obtain ⟨ob, found, _⟩ := FrozenFrames.row_lives reach run res held
+  obtain ⟨ob, found, _⟩ := FrozenSteps.row_lives reach run res held
   cases k with
   | frozen =>
     cases eq

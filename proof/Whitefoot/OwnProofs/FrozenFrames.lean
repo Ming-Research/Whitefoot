@@ -172,21 +172,6 @@ theorem step_kept (hfrom : R.StepFrom m s st m') :
   exact kept_of hfrom.1 hfrom.2.2.2.2.2.1 (stepStrand_next_shape next).1
     (FrozenSteps.handles_by hfrom.1 hfrom.2.2.2.2.2.1 hfrom.2.2.2.1)
 
-/-- A handle a row's store holds is one the store before it held, so its object
-lives. -/
-theorem row_lives (reach : R.Reached m) (run : R.Running m s st f) {store : Store}
-    {evs : List RowEvent} {ctl : Control P} (res : R.result m st f = .ok store evs ctl) {p : Place} {x : ObjId}
-    (held : HandleIn store p x) : FrozenSteps.Lives m x := by
-  obtain ⟨v, get, has⟩ := held
-  obtain ⟨_, _, leaf⟩ := HandleLeaves.below get has
-  obtain ⟨h, mem, named⟩ := List.mem_flatMap.mp leaf.held
-  have row := reach.known.rowHandles s st f run
-  unfold rowHandlesHeld at row
-  unfold Realized.result at res
-  rw [res] at row
-  obtain ⟨e, he, has⟩ := List.any_eq_true.mp (List.all_eq_true.mp (List.all_eq_true.mp row h mem) x named)
-  exact reach.known.handles run.2.1 e he x (by simpa using has)
-
 /-- The object of a frozen value an argument names after a row lives. -/
 theorem row_argument (reach : R.Reached m) (agreed : R.AgreedRun m) (run : R.Running m s st f)
     {store : Store} {evs : List RowEvent} {ctl : Control P} (res : R.result m st f = .ok store evs ctl)
@@ -219,7 +204,7 @@ theorem control_kept (hfrom : R.StepFrom m s st m') (run : R.Running m s st f)
       rw [eq]
       exact kept
     exact whole.trans (RowEdit.frozen_root (row_frozen reach agreed run hfr res) x).symm
-  refine ⟨fun p x held => other x (row_lives reach run res held), fun name e root q hq inside => ?_⟩
+  refine ⟨fun p x held => other x (FrozenSteps.row_lives reach run res held), fun name e root q hq inside => ?_⟩
   obtain ⟨x, eq, lives⟩ := row_argument reach agreed run res hg root hq inside
   rw [eq]
   exact other x lives
@@ -267,7 +252,7 @@ theorem row_events (hfrom : R.StepFrom m s st m') (run : R.Running m s st f)
   · exact fun _ _ _ => no_binding
   · exact fun _ _ _ _ _ _ => no_binding
   · exact fun _ => no_binding
-  · exact fun _ => no_binding
+  · exact fun _ _ _ _ _ _ _ => no_binding
   · rintro kind ⟨o, p, eq, held⟩
     cases kind with
     | shared => cases eq
@@ -275,7 +260,7 @@ theorem row_events (hfrom : R.StepFrom m s st m') (run : R.Running m s st f)
     | frozen =>
       obtain rfl := Root.frozen.inj eq
       obtain ⟨ob, found, _⟩ := FrozenSteps.lives reach live held
-      have low := (Reachability.reached reach.2.2.1).bound _ _ (Machine.mem_of_obj? found)
+      have low := reach.2.2.1.safe.bound _ _ (Machine.mem_of_obj? found)
       rw [Machine.afterRow_counts] at low
       exact Nat.lt_irrefl _ low
   · rintro kind w v d n rfl
@@ -324,7 +309,7 @@ theorem step_events (hfrom : R.StepFrom m s st m') :
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some found
   by_cases pending : st.pending = []
   · have quiet : Quiet (Handled m.store) m m' :=
-      step_apart hfrom pending (fun f callers store evs ctl run frames res => row_events hfrom run frames res)
+      step_apart hfrom pending (fun f callers store evs ctl run frames res _ => row_events hfrom run frames res)
         ⟨fun _ _ _ => no_binding, fun o _ => unfrozen_not rfl⟩ (fun _ _ _ _ _ _ _ _ _ _ _ _ => no_binding)
         fun k dest writes next produced mode _ =>
           unfrozen_not (FrozenSteps.waiting_unfrozen reach history mem mode dest List.mem_cons_self)

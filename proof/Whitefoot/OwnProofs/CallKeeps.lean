@@ -754,8 +754,16 @@ theorem Tracked.steps (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m)
       have now := (t.during.shift here sh deep).1
       obtain ⟨new, grows, apart⟩ :=
         (OtherStrands.shift_quiet_of start sh (t.during.unchanged here sh)).events
+      obtain ⟨events, trace, quiet⟩ :=
+        (OtherStrands.shift_quiet_of (Z := Handled m.store) start sh
+          (fun _ _ _ ⟨_, _, eq, _⟩ => by cases eq)).events
+      have eq : events = new := by
+        have a : stepEvents m m' = events := stepEvents_append (by rw [trace]; simp)
+        exact a.symm.trans (stepEvents_append (by rw [grows]; simp))
+      subst events
       refine t.after fixed here sh.live (allAgree_of_agreeing returnAgrees R m here) now grows
-        (fun e he => .of_apart (apart e he).1) ((SeqRun.Steps.shift sh).rel start.inv)
+        (fun e he => .of_apart (apart e he).1) (fun e he => (quiet e he).1)
+        (.of_all fun _ => sh.root fun _ _ _ e => nomatch e) ((SeqRun.Steps.shift sh).rel start.inv)
         (fun r old there => ?_) ?_ ?_ ?_
       · exact (t.during.moves start (.step _ _ _ _ goesStep deep direct (.refl _)) next
           (fun empty => goes_before next.2.2.1 rest.above (goes empty)) old there).imp_right And.left
@@ -799,7 +807,8 @@ theorem Tracked.steps (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m)
           rw [← hy]
           exact congrArg (Strands.strandAt · w.call.strand) strands.symm
         obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAt here r₀ v ts t.root fixed.targets
-        refine ⟨now, by rw [store]; exact t.within, by rw [store]; exact t.root, ?_, by rw [store]; exact t.standing,
+        refine ⟨now, by rw [store]; exact t.within, by rw [store]; exact t.root, ?_,
+          by rw [store]; exact t.live, by rw [store]; exact t.standing,
           by rw [store]; exact t.kept, fun y hy => t.saved y (found y hy),
           fun y hy => t.hosts y (found y hy)⟩
         have push : m'.trace = m.trace ++ [(⟨[], .hostTermination status, [], true⟩ : Event)].toArray :=

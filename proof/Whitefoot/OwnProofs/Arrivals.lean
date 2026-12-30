@@ -137,7 +137,7 @@ theorem handles_on_arrival (arrived : R.Arrived m) (live : m.ended = none) : m.h
   have balance := count.balance o
   obtain ⟨ob, found, some_⟩ := HandleCount.counted_object (m := m) (o := o) (by omega)
   refine ⟨ob, found, ?_, some_⟩
-  have bound := ((Reachability.reached arrived.2.2.1).balance o).2
+  have bound := (arrived.2.2.1.safe.balance o).2
   cases alive : ob.live with
   | true => rfl
   | false =>

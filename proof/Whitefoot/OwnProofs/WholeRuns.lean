@@ -358,6 +358,7 @@ theorem run_statesFit (free : R.MemberFree) (fit : StatesFit R.code R.env R.tc R
     exact here
   closeFit live _ st mem := MemberFree.delivered_own (fit.closeFit live st mem)
 
+omit [PointReading P] [DecidableEq Ty] in
 theorem run_frozenFit {R : Realized C P Ty} {m : Machine P}
     (fit : FrozenContentsFit R.code R.env R.tc R.prog R.nodeOf m) : R.run.FrozenFitAt m :=
   ⟨fit.1, fun s st f run => fit.2 s st f (run_running.mp run)⟩

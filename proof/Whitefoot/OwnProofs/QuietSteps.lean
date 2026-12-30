@@ -138,7 +138,7 @@ private theorem scope_kind {rs : List Root} (h : ∀ x ∈ rs, ¬ Z x) (states :
   · cases e
     exact fun o mem => states _ mem o rfl
 
-private theorem bind_kind {act : ActId} {args : List (String × Held)} (h : ∀ x, ¬ Z (.binding act x)) :
+theorem bind_kind {act : ActId} {args : List (String × Held)} (h : ∀ x, ¬ Z (.binding act x)) :
     ∀ k ∈ bindEvents act args, KindApart Z k := by
   intro k hk
   obtain ⟨⟨x, v⟩, _, eq⟩ := List.mem_filterMap.mp hk
@@ -592,7 +592,7 @@ structure Unread (Z : Root → Prop) (m : Machine P) (f : Frame P) (callers : Li
   own : ∀ r, ctl = .ret r → ∀ x, ¬ Z (.binding f.act x)
   ends : ∀ es rs n, ctl = .scopeExit es rs n → ∀ x ∈ es, ¬ Z (.binding f.act x)
   called : ∀ x, ¬ Z (.binding (f.origin, (m.counts f.origin).acts) x)
-  started : ∀ x, ¬ Z (.binding (f.origin ++ [(m.counts f.origin).started], 0) x)
+  started : ∀ entry args dest next walk, ctl = .start entry args dest next walk → ∀ x, ¬ Z (.binding (f.origin ++ [(m.counts f.origin).started], 0) x)
   state : ∀ kind : ObjKind, ¬ Z (kind.root (f.origin, (m.counts f.origin).creations))
   created : ∀ kind w v d n, ctl = .create kind w v d n → ¬ Z d.root
   shared : ∀ o d n, ctl = .share o d n → ¬ Z d.root
@@ -731,12 +731,12 @@ theorem control (h : Quiet Z a m) {ctl : Control P} (kind : (ctl.realizable || c
     simp only [applyControl] at ok
     cases ok
     refine Quiet.installed (Quiet.emit ?_ _ _ ?_) _
-    · exact (h.bound (f.origin ++ [(m.counts f.origin).started], 0) args un.started
+    · exact (h.bound (f.origin ++ [(m.counts f.origin).started], 0) args (un.started _ _ _ _ _ rfl)
         (un.given _ _ _ _ _ rfl)).same rfl rfl rfl
     · intro k hk
       rcases List.mem_cons.mp hk with rfl | hk
       · exact plain_kind (by simp) (by simp) (by simp)
-      · exact bind_kind un.started k hk
+      · exact bind_kind (un.started _ _ _ _ _ rfl) k hk
   case join =>
     simp only [applyControl] at ok
     cases ok
@@ -1198,8 +1198,10 @@ states are none of them (`completes`), nor the bindings a join ends or writes
 theorem step_apart (hfrom : R.StepFrom m s st m') (pending : st.pending = []) {Z : Root → Prop}
     (row : ∀ f callers store evs ctl, R.Running m s st f → st.frames = f :: callers →
       R.result m st f = .ok store evs ctl →
+      (∀ entry args dest next walk, ctl = .start entry args dest next walk →
+        R.order.home (f.origin ++ [(m.counts f.origin).started]) = f.origin ++ [(m.counts f.origin).started]) →
       Quiet Z m (m.afterRow st.id store evs) ∧ Quiet.Unread Z (m.afterRow st.id store evs) f callers ctl)
-    (completes : (∀ b x, b.1 = s → ¬ Z (.binding b x)) ∧ ∀ o ∈ st.holding, ¬ Z (.state o))
+    (completes : (∀ b x, R.order.home b.1 = s → ¬ Z (.binding b x)) ∧ ∀ o ∈ st.holding, ¬ Z (.state o))
     (joins : ∀ g rest ids next, st.frames = g :: rest → st.mode = .joining ids [] next →
       (∀ n e, stepStrand R.code R.env m s = .next n e → ∀ i ∈ ids, ∀ x, ¬ Z (.binding (i, 0) x)))
     (resumes : ∀ k dest writes next produced, st.mode = .host k dest writes next produced →
@@ -1221,19 +1223,24 @@ theorem step_apart (hfrom : R.StepFrom m s st m') (pending : st.pending = []) {Z
     cases frames : st.frames with
     | nil => simp [frames] at step
     | cons f callers =>
-      have run : R.Running m s st f :=
-        ⟨reach.2.2.1, live, found, pending, mode, callers, frames⟩
       cases res : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
       | stuck why => simp [frames, res] at step
       | ok store evs ctl =>
-        obtain ⟨quiet, un⟩ := row f callers store evs ctl run frames res
+        have run : R.Running m s st f :=
+          ⟨⟨reach.2.2.1, reach.2.2.1.busy_row res, reach.2.2.1.calm supplied⟩, live, found, pending, mode, callers, frames⟩
         simp only [frames, res] at step
+        obtain ⟨quiet, un⟩ := row f callers store evs ctl run frames res fun entry args dest next walk starts => by
+          subst starts
+          have started : R.order.home (f.origin ++ [((m.afterRow st.id store evs).counts f.origin).started]) =
+              f.origin ++ [((m.afterRow st.id store evs).counts f.origin).started] :=
+            Strands.started_home step fun _ mem => hfrom.next_reached.2.2.1.home mem
+          rwa [Machine.afterRow_counts] at started
         exact Quiet.control (st := { st with frames := f :: callers, steps := st.steps + 1 })
           quiet (row_realizable reach run res) shape.redirect un
           (HostCalls.supplied_counts (funext (Machine.afterRow_counts _ _ _ _))
             (HostCalls.supplied_at reach.1 run going res))
-          (fun _ _ => ⟨fun b x same => completes.1 b x (same.trans sid), completes.2⟩) step
-  · have own : g.act.1 = s := (ExitHistory.frame_ids reach live mem g (by rw [frames]; exact List.mem_cons_self)).trans sid
+          (fun _ _ => ⟨fun b x same => completes.1 b x (by rw [same, reach.2.2.1.home mem, sid]), completes.2⟩) step
+  · have own : R.order.home g.act.1 = s := (ExitHistory.frame_ids reach live mem g (by rw [frames]; exact List.mem_cons_self)).trans sid
     exact joining_apart reach found mode pending joined (fun x _ => completes.1 _ x own)
       (joins g rest ids next frames mode n e whole) step
   · simp only [stepStrand, live, found, going, supplied, pending, mode, Bool.false_eq_true, ↓reduceIte] at step

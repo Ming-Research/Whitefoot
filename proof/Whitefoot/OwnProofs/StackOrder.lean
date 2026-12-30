@@ -1163,7 +1163,7 @@ private theorem tail_args {c : Ctx Ty} {val : Valuation} {store : Store} {act a 
       exact (refs.entry low hs).2 q hq
   have direct : ∀ {l : Loc Ty} {q : Place} {x : String}, l.known.root = .refParam x →
       argLocHolds c.tc val (formationStore store store act l.known.root) act l [q] none = true →
-      Before ord a q.root := by
+      Before cut a q.root := by
     intro l q x known h
     obtain ⟨plain, holds⟩ := argLoc_parts h
     refine (location_of (plain_path ?_ plain) holds).1 q List.mem_cons_self
@@ -1176,7 +1176,7 @@ private theorem tail_args {c : Ctx Ty} {val : Valuation} {store : Store} {act a 
       exact (refs.entry low found).1
     · trivial
   have crossed : ∀ {l : Loc Ty} {q : Place} {x : String}, l.known.root = .refParam x →
-      selectorCrossed c.tc val store store act q l = true → Before ord a q.root := by
+      selectorCrossed c.tc val store store act q l = true → Before cut a q.root := by
     intro l q x known h
     obtain ⟨k, part, holds⟩ := any_witness h
     exact direct ((Loc.handle_root part).trans known) holds

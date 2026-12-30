@@ -158,9 +158,10 @@ private theorem row_quiet (hfrom : R.StepFrom m s st m') (run : R.Running m s st
 has one reads no binding of them. -/
 private theorem joined_unread (reach : R.Reached m) (found : m.strand? s = some st)
     {ids : List StrandId} {next : P} {n : Machine P} {e : List Effect} (mode : st.mode = .joining ids [] next)
+    {g : Frame P} (joins : Strands.Joining R.tc R.prog R.nodeOf m.strands g ids next)
     (pending : st.pending = []) (hother : m.strand? t = some other) (busy : other.frames ≠ [])
     (step : stepStrand R.code R.env m s = .next n e) :
-    ∀ i ∈ ids, ∀ x, ¬ Readable t other.holding (.binding (i, 0) x) := by
+    ∀ i ∈ ids, ∀ x, ¬ Readable R.order.home t other.holding (.binding (i, 0) x) := by
   obtain ⟨live, ⟨st', found', going⟩, supplied⟩ := stepStrand_next_shape step
   obtain rfl := Option.some.inj (found.symm.trans found')
   have shape := (reached_inv1 reach.1 reach.2.2.1).1
@@ -179,18 +180,21 @@ theorem step_quiet (hfrom : R.StepFrom m s st m') (pending : st.pending = []) (n
     Quiet (Readable R.order.home t other.holding) m m' := by
   obtain ⟨reach, _, found, stepped, _⟩ := id hfrom
   obtain ⟨_, _, step, _⟩ := ConsumeKeeps.stepBy_commit stepped
-  have  rfl
-  obtain ⟨live := (stepStrand_next_shape step).1
+  have live := (stepStrand_next_shape step).1
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some found
   refine step_apart hfrom pending
-    (fun f callers store evs ctl run frames res => ⟨row_quiet hfrom run frames res ne hother,
-      unread hfrom run frames res ne hother⟩)
+    (fun f callers store evs ctl run frames res homes => ⟨row_quiet hfrom run frames res ne hother,
+      unread hfrom run frames res ne hother homes⟩)
     ⟨fun b x same => OwedRetire.own_unread same ne,
       (atomicStackHolds C P Ty R m s st reach live found).2.2 t other ne hother⟩
-    (fun g rest ids next frames mode n e step => joined_unread reach found mode pending hother busy step)
+    (fun g rest ids next frames mode n e step => by
+      have shape := (reached_strands reach.1 reach.2.2.1).2.2 st mem
+      rcases shape.mode with md | ⟨g, rest, ids, next, _, md, joins⟩ | ⟨_, _, _, _, _, _, _, md, _⟩ |
+        ⟨_, _, _, _, _, _, _, _, md⟩ <;> rw [mode] at md <;> cases md
+      exact joined_unread reach found mode joins pending hother busy step)
     fun k dest writes next produced mode => ?_
   obtain ⟨g, _, frames, within⟩ := StackOrder.waitingPlaces reach mem mode
-  have own : g.act.1 = s :=
+  have own : R.order.home g.act.1 = s :=
     (ExitHistory.frame_ids reach live mem g (by rw [frames]; exact List.mem_cons_self)).trans
       (ExitOthers.strand_id found)
   exact reached_unread reach live found ne hother own (within dest List.mem_cons_self)

@@ -491,12 +491,12 @@ def capturesKeptOn (R : SeqRun C P Ty) (m m' : Machine P) (src : StepSource) : P
       ∀ fn j b a, R.nodeOf g'.point = some (fn, j) → R.prog[fn]? = some b →
       (analyzeBody R.tc (R.pr fn) b).pass.ins[j]? = some (some a) →
       CapturesCarried R.tc (reboundAt b j) a (R.val m g) (R.val m' g') m'.store g'.act ∧
-      HeaderLayouts R.tc (reboundAt b j) a (R.val m' g') m'.store (stackRootTy R.prog R.nodeOf st'.frames m'.store) g'.act) ∧
+      HeaderLayouts R.tc b (reboundAt b j) a (R.val m' g') m'.store (stackRootTy R.prog R.nodeOf st'.frames m'.store) g'.act) ∧
     (∀ rest g0 rest', st.frames = g :: rest → st'.frames = g0 :: rest' → g' ∈ rest' →
       ∀ fn j b a, R.nodeOf g'.point = some (fn, j) → R.prog[fn]? = some b →
       (analyzeBody R.tc (R.pr fn) b).pass.ins[j]? = some (some a) →
       CapturesCarried R.tc (reboundAt b j) a (R.val m g) (R.val m' g') m'.store g'.act ∧
-      HeaderLayouts R.tc (reboundAt b j) a (R.val m' g') m'.store (stackRootTy R.prog R.nodeOf st'.frames m'.store) g'.act) ∧
+      HeaderLayouts R.tc b (reboundAt b j) a (R.val m' g') m'.store (stackRootTy R.prog R.nodeOf st'.frames m'.store) g'.act) ∧
     (∀ g0 rest g1 rest', st.frames = g0 :: rest → g ∈ rest → st'.frames = g1 :: rest' → g' ∈ rest' →
       R.val m' g' = R.val m g)
 

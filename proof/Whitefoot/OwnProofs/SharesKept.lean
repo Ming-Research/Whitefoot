@@ -726,7 +726,7 @@ theorem output_paths (d : RowDone C P Ty)
   exact fun y hy l hl => ⟨(good.holders.paths y hy l hl).known, (good.holders.paths y hy l hl).suffix⟩
 
 /-- A row writes no frozen value [SHARE-1]. -/
-theorem row_frozen (reach : R.Reached m) (history : R.AgreedRun m) (run : RunningFrame R.code R.env m s st f)
+theorem row_frozen (reach : R.Reached m) (history : R.AgreedRun m) (run : R.Running m s st f)
     (hfr : st.frames = f :: callers) (res : R.result m st f = .ok store evs ctl) :
     store.frozenRoots = m.store.frozenRoots := by
   obtain ⟨fn, j, b, node, a, out, at'⟩ := at_of reach run res
