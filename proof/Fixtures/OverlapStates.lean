@@ -1715,4 +1715,61 @@ private def skippedDeclaration : Bool := Id.run do
 
 #guard skippedDeclaration
 
+/-- Two explicit sites on one ordered execution. The first member
+rebinds r. A later member reads through the value that left the first
+site. Revival restores the array contents but not the earlier selection. -/
+private def transferRun (skip moved : Bool) : Option Bool := do
+  let body := if skip then [DerivedSites.array "localArray" 3, "    set r = &localArray;"]
+    else ["    set r = &b;"] ++
+      (if moved then ["    let old = move b;", "    set b = move old;"] else [])
+  let src := text [] ([DerivedSites.array "a" 3, DerivedSites.array "b" 3,
+    "  let r = &a;", "  if 0_u64 == 0_u64 {"] ++ body ++
+    ["  }", "  let pad = 1_u64;", "  let z = r^[0_u64];", "  let last = 2_u64;"])
+  let tree ← DeclaredPlaces.treeOf src
+  let c := (subject tree (some [{fn := "main", first := [3], count := 2},
+    {fn := "main", first := [5], count := 2}])).code
+  let ms := inOrder c
+  let atFrame := fun (test : Frame SourcePt → Bool) => ms.find? fun m =>
+    ((m.strand? []).bind (·.frames.head?)).any test
+  let top := fun (m : Machine SourcePt) => (m.strand? []).bind (·.frames.head?)
+  let returning ← atFrame fun f => f.point.phase == memberReturnPhase &&
+    f.point.inside.any (fun w => w.region == [3])
+  let first ← top returning
+  let name := binderName "r" [2]
+  let inner := Root.binding first.act name
+  let outer := Root.binding ([], 0) name
+  let v ← returning.store.root? inner
+  let old ← returning.store.root? outer
+  let (i, _, _) ← lastBind returning.trace inner
+  let oldRecord ← lastBind returning.trace outer
+  let resumed ← stepBy c {} returning []
+  guard ((resumed.store.root? inner).isNone && !refValid resumed.trace inner)
+  let expected := if skip then old else v
+  guard (!v.sameRef old && resumed.store.root? outer == some expected)
+  let prepared ← atFrame fun f => f.point.pos == [5] && f.point.caller.isNone && f.point.phase == 0
+  let launch ← stepBy c {} prepared []
+  let saved ← top launch
+  guard (saved.point.refs == [(name, expected)] && prepared.store.root? outer == some expected)
+  let use ← stepBy c {} launch []
+  let child ← top use
+  guard (child.point.inside.any (fun w => w.region == [5]) &&
+    use.store.root? (.binding child.act name) == some expected)
+  let next ← stepBy c {} use []
+  let target := if skip then binderName "a" [0] else binderName "b" [1]
+  guard ((next.trace.toList.drop use.trace.size).any fun e => match e.kind with
+    | .access a => a.kind == .read && a.place.root == .binding ([], 0) target
+    | _ => false)
+  let (j, _, _) ← lastBind use.trace outer
+  guard (whole c && refValid use.trace outer)
+  if skip then
+    return lastBind use.trace outer == some oldRecord &&
+      MemberEntry.useAt use.trace outer oldRecord.1 old outer j
+  return j == returning.trace.size + 2 &&
+    (MemberEntry.handBackUse returning.trace use.trace [] first.origin inner outer i v outer j == !moved)
+
+#eval show IO Unit from do
+  for (skip, moved) in [(false, false), (true, false), (false, true)] do
+    unless transferRun skip moved == some true do
+      throw (IO.userError s!"ordered transfer failed with skip={skip}, moved={moved}")
+
 end OverlapStatesProbe
