@@ -9,12 +9,76 @@ import Whitefoot.StateProof.CallWrites.Places
 `CallReturned` gives the arrival after a call: what the store holds at a place
 that overlaps none the call's row writes is what it held, and each value above
 a written place, itself in no written one, keeps its shape. So the head at a place changes only where a
-written place covers it (`head_unwritten`). -/
+written place covers it (`head_unwritten`). A call that is passed no reference
+writes no place, and leaves every way to a target as it was
+(`returned_unwritten`). -/
 
 namespace Kernel
 namespace WaysKept
 
 variable {σ : StateSetting}
+
+/-! ## Stores that hold the same values -/
+
+/-- The two stores hold the same value at each place. -/
+def SameOwned (s t : Store) : Prop := ownedAt t = ownedAt s
+
+theorem SameOwned.of_get {s t : Store} (h : ∀ p, t.get? p = s.get? p) : SameOwned s t := by
+  funext p
+  unfold ownedAt
+  rw [h p]
+
+theorem SameOwned.tag {s t : Store} (h : SameOwned s t) (d : Place) : tagAt t d = tagAt s d := by
+  unfold tagAt
+  rw [show ownedAt t = ownedAt s from h]
+
+theorem SameOwned.selected {s t : Store} (h : SameOwned s t) : selectedPlace σ t = selectedPlace σ s := by
+  funext idx ty held path
+  unfold selectedPlace
+  rw [show ownedAt t = ownedAt s from h]
+
+theorem SameOwned.target {s t : Store} (h : SameOwned s t) {st : State σ} {v : SValuation} {r : RefTarget}
+    {held : Held} {ty : σ.Ty} : targetAt σ st v t r held ty = targetAt σ st v s r held ty := by
+  have own : ownedAt t = ownedAt s := h
+  have number : numberAt σ t = numberAt σ s := by
+    funext projected empty parent mapTy h q m
+    unfold numberAt
+    rw [own]
+  have contents : captureContents t = captureContents s := by
+    funext held
+    cases held with
+    | owned _ => rfl
+    | ref p _ => exact congrFun own p
+    | range b es _ =>
+      show some (projectRange t es) = some (projectRange s es)
+      unfold projectRange projectSlots
+      rw [own]
+  have stored : ∀ (src : RangeSource) base parent, src.stored base parent t = src.stored base parent s := by
+    intro src base parent
+    unfold RangeSource.stored
+    rw [own, contents]
+  unfold targetAt
+  simp only [h.selected, own, number, stored]
+
+theorem SameOwned.referent {s t : Store} (h : SameOwned s t) {ty : σ.Ty} {held : Held}
+    (there : ReferentThere σ s ty held) : ReferentThere σ t ty held := by
+  have own : ownedAt t = ownedAt s := h
+  obtain ⟨w, content, typed⟩ := there
+  refine ⟨w, ?_, ?_⟩
+  · cases held with
+    | owned _ => cases content
+    | ref p ks => exact (congrFun own p).trans content
+    | range b es ks =>
+      refine Eq.trans ?_ content
+      show some (projectRange t es) = some (projectRange s es)
+      unfold projectRange projectSlots
+      rw [own]
+  · cases held with
+    | owned _ => exact typed
+    | ref p ks => exact typed
+    | range b es ks =>
+      obtain ⟨nodup, covers, el, element, held⟩ := typed
+      exact ⟨nodup, covers, el, element, fun p hp => by rw [own]; exact held p hp⟩
 
 /-! ## The places a call writes -/
 
@@ -39,25 +103,32 @@ theorem held_unwritten (h : CallReturned σ st info v a a' params result) {p : P
     rw [this] at over
     cases over
 
+/-- A strict ancestor outside all writes has the same parent shape in both stores. -/
+theorem parent_unwritten (h : CallReturned σ st info v a a' params result) {d : Place}
+    (off : ∀ w ∈ callPlaces σ st info v a.store, w.2.covers d = false)
+    (over : ∃ w ∈ callPlaces σ st info v a.store, d.covers w.2 = true) :
+    StateProof.CallWrites.SameParent a.store a'.store d := by
+  obtain ⟨w, mem, above⟩ := over
+  unfold callPlaces at mem
+  obtain ⟨x, write, rest⟩ := List.mem_flatMap.1 mem
+  obtain ⟨t, selected, more⟩ := List.mem_flatMap.1 rest
+  obtain ⟨q, listed, rfl⟩ := List.mem_map.1 more
+  obtain ⟨t', qs, one, rows, all⟩ := h.2.2.2.1 x write
+  rw [one] at selected
+  obtain rfl := List.mem_singleton.1 selected
+  rw [rows] at listed
+  have ne : d ≠ q := fun eq => by
+    have this : q.covers d = false := off _ mem
+    rw [← eq, ov_covers_refl] at this
+    cases this
+  exact StateProof.CallWrites.ancestors_agg (all q listed).2.2.2 above ne fun y hy => off _ hy
+
 /-- The head at a place no written place covers is the one it had. -/
 theorem head_unwritten (h : CallReturned σ st info v a a' params result) {d : Place}
     (off : ∀ w ∈ callPlaces σ st info v a.store, w.2.covers d = false) :
     RowKept.SameHead (a.store.get? d) (a'.store.get? d) := by
   by_cases over : ∃ w ∈ callPlaces σ st info v a.store, d.covers w.2 = true
-  · obtain ⟨w, mem, above⟩ := over
-    unfold callPlaces at mem
-    obtain ⟨x, write, rest⟩ := List.mem_flatMap.1 mem
-    obtain ⟨t, selected, more⟩ := List.mem_flatMap.1 rest
-    obtain ⟨q, listed, rfl⟩ := List.mem_map.1 more
-    obtain ⟨t', qs, one, rows, all⟩ := h.2.2.2.1 x write
-    rw [one] at selected
-    obtain rfl := List.mem_singleton.1 selected
-    rw [rows] at listed
-    have ne : d ≠ q := fun eq => by
-      have this : q.covers d = false := off _ mem
-      rw [← eq, ov_covers_refl] at this
-      cases this
-    rcases StateProof.CallWrites.ancestors_agg (all q listed).2.2.2 above ne (fun y hy => off _ hy) with
+  · rcases parent_unwritten h off over with
       ⟨_, _, _, _, before, after, length⟩ | ⟨_, _, before, after, numbers⟩
     · rw [StateProof.ownedAt_get before, StateProof.ownedAt_get after]
       exact .agg length
@@ -76,6 +147,14 @@ theorem writes_none (none_ : info.refs = []) (canon : String → String) : callW
   unfold CallInfo.actualWrite
   rw [none_]
   rfl
+
+/-- So the store after it holds what the one before it did. -/
+theorem returned_unwritten (h : CallReturned σ st info v a a' params result) (none_ : info.refs = []) :
+    SameOwned a.store a'.store :=
+  .of_get fun p => held_unwritten h fun w mem => by
+    unfold callPlaces at mem
+    rw [writes_none none_] at mem
+    cases mem
 
 end Call
 

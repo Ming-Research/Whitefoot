@@ -84,7 +84,7 @@ theorem calls_of_stores : EveryRun fun R src s id fn row known used history =>
   by_cases empty : callWrites (R.setting src) info (st.applyAll pre).canon = []
   · exact ReturnWrites.of_empty empty windows
   obtain ⟨now, past, made, earlier, frame, strand, store, events, c, atEnd, passed,
-    suffix, ran, point, reading, ends, given, leaves⟩ := ended
+    suffix, ran, point, reading, ends, given, leaves, _⟩ := ended
   have facts := stores ms p a inputs within trace name q a1 args a2 now past made earlier frame strand
     store events c atEnd passed suffix ran point reading ends given leaves pre post info st into state taken
     alive lasts before params result v hv cover ret entry empty

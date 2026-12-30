@@ -111,6 +111,6 @@ theorem Contributes.region (source : Contributes R w src g body d change)
       have same : b' = b := (Prod.mk.inj (Prod.mk.inj (Option.some.inj (view'.symm.trans view))).2).1
       subst b'
       exact ⟨k, bound, hit⟩)
-  exact ⟨region, mem, steps, written, (takeWhile_prefix RStep.isStatic cut).trans pre⟩
+  exact ⟨region, mem, steps, written, cut.trans pre⟩
 
 end Kernel.ReferentVersions.HeaderOrigins

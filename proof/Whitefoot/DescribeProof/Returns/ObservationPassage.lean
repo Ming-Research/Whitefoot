@@ -135,7 +135,7 @@ theorem support_passage (h : DescribePremises w permits src env start received)
     exact ov_covers_refl _
   have apart := initial.apart
   obtain ⟨now, prev, made, earlier, f, strand, store, events, ctl, atEnd, actual,
-    sub, call, rfl, rfl, ends, passed, leaves⟩ := ended
+    sub, call, rfl, rfl, ends, passed, leaves, _⟩ := ended
   have history := sub.trans within
   have tail : prev <:+ prior := List.suffix_of_suffix_length_le
     ((List.suffix_cons _ _).trans history) (List.suffix_cons _ _) (by

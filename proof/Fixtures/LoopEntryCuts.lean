@@ -88,8 +88,19 @@ example {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgra
       (R.bodies src)[i]? = some body →
       viewAt (R.functions src) (R.nodeStates src) w.views i j = some (f, b, n, o) →
       ∃ k < b.nodes.length, (⟨true, path⟩ : PathAccess) ∈ nodeContributes (R.functions src) b k) :
-    ∃ region ∈ d.writes, ∃ steps, writtenAs region steps = true ∧ steps <+: path.steps :=
+    ∃ region ∈ d.writes, ∃ steps, writtenAs region steps = true ∧ staticSteps steps <+: staticSteps path.steps :=
   FnRow.contribution_region row H hg name into entry formal root source
+
+-- Index names in the declaration are the entry names at the contributing
+-- node. Check the entire prefix before projecting it to static steps.
+example {T K : Type} {prog : Prog T K} {self : Boundary T K} {b : BodyView T}
+    {n : Nat} {path : CodePath} {x : String}
+    (eff : eff2Check prog self b = none) (bound : n < b.nodes.length)
+    (member : (⟨true, path⟩ : PathAccess) ∈ nodeContributes prog b n)
+    (root : path.root = .refParam x) :
+    ∃ w ∈ self.row, w.cat = .writes ∧ w.root = x ∧
+      w.steps <+: path.steps.map (RStep.entryStep ((b.aliases.lookup n).getD [])) :=
+  contribution_entry eff bound member root
 
 #print axioms FnRow.contribution_region
 #print axioms FnRow.header_declaration

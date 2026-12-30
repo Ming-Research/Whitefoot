@@ -132,17 +132,17 @@ theorem contribution_entry {prog : Prog T K} {self : Boundary T K} {b : BodyView
     (eff : eff2Check prog self b = none) (bound : n < b.nodes.length)
     (contributed : (⟨true, path⟩ : PathAccess) ∈ nodeContributes prog b n)
     (rooted : path.root = .refParam x) :
-    ∃ w ∈ self.row, w.cat = .writes ∧ w.root = x ∧ w.steps <+: path.steps := by
+    ∃ w ∈ self.row, w.cat = .writes ∧ w.root = x ∧ w.steps <+: b.rowSteps n ⟨true, path⟩ := by
   obtain ⟨y, hy, same, cuts⟩ := ViewsProof.exhibited_cut (self := self) bound contributed rooted
   obtain ⟨w, hw, cat, len, place⟩ := ViewsProof.entry_states eff hy
   obtain ⟨_, cut⟩ := cuts w.steps.length len
+  let access : PathAccess := ⟨true, path⟩
   have eq : (⟨.refParam w.root, w.steps⟩ : CodePath) =
-      ⟨path.root, path.steps.take w.steps.length⟩ := place.symm.trans cut
+      ⟨path.root, (b.rowSteps n access).take w.steps.length⟩ := place.symm.trans cut
   have root := congrArg CodePath.root eq
-  have steps : w.steps = path.steps.take w.steps.length := congrArg CodePath.steps eq
-  have pre : w.steps <+: path.steps := by
+  have pre : w.steps <+: b.rowSteps n access := by
     rw [List.prefix_iff_eq_take]
-    exact steps
+    exact congrArg CodePath.steps eq
   exact ⟨w, hw, cat same, SRoot.refParam.inj (root.trans rooted), pre⟩
 
 /-- EFF-2 projects the write of this operand even if no slot is selected.
@@ -169,6 +169,8 @@ theorem argument_entry {prog : Prog T K} {self callee : Boundary T K} {b : BodyV
     exact List.mem_map.mpr ⟨path, member, rfl⟩
   obtain ⟨w, hw, cat, root, pre⟩ := contribution_entry eff bound contributed aligned.1
   have kept := ViewsProof.takeWhile_prefix RStep.isStatic pre
+  change staticSteps w.steps <+: staticSteps (b.rowSteps n ⟨true, substituted⟩) at kept
+  rw [ViewsProof.row_static] at kept
   change staticSteps w.steps <+: staticSteps (path.steps ++ e.steps.map (substStep callee site.args)) at kept
   rw [ViewsProof.static_append, shape, List.append_nil] at kept
   exact ⟨w, hw, cat, root, kept.trans aligned.2⟩

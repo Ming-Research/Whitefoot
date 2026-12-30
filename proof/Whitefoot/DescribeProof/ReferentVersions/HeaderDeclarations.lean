@@ -102,7 +102,7 @@ theorem FnRow.contribution_region
       (R.bodies src)[i]? = some body →
       viewAt (R.functions src) (R.nodeStates src) w.views i j = some (f, b, n, o) →
       ∃ k < b.nodes.length, (⟨true, path⟩ : PathAccess) ∈ nodeContributes (R.functions src) b k) :
-    ∃ region ∈ d.writes, ∃ steps, writtenAs region steps = true ∧ steps <+: path.steps := by
+    ∃ region ∈ d.writes, ∃ steps, writtenAs region steps = true ∧ staticSteps steps <+: staticSteps path.steps := by
   letI := R.bodyTypes src
   obtain ⟨i, j, f, b, n, o, node, code, view, _⟩ := row
   obtain ⟨k, bound, member⟩ := source i j f b n o node code view
@@ -111,7 +111,12 @@ theorem FnRow.contribution_region
   obtain ⟨cut, mem, write, key, pre⟩ := contribution_entry eff bound member root
   obtain ⟨region, rowMem, written⟩ := boundary_region H hg node view mem write
   obtain ⟨_, sig, _, named, x, _, _, _, _, rfl⟩ := header_formal H hg name into entry formal
-  refine ⟨region, ?_, cut.steps, written, pre⟩
+  have kept : staticSteps cut.steps <+: staticSteps path.steps := by
+    have full : staticSteps cut.steps <+: staticSteps (b.rowSteps k ⟨true, path⟩) :=
+      ViewsProof.takeWhile_prefix RStep.isStatic pre
+    rw [ViewsProof.row_static] at full
+    exact full
+  refine ⟨region, ?_, cut.steps, written, kept⟩
   change cut.root = x at key
   rw [key, ← named] at rowMem
   exact List.mem_filterMap.mpr ⟨_, rowMem, by simp⟩

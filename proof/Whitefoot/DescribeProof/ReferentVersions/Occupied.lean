@@ -105,7 +105,8 @@ theorem writtenReferentsThere_of (covered : StepStaysCovered) (formed : Accepted
   have keeps := ways R w permits src env start received h free m prior so
   have types : True → TypesStep R src := fun _ => typed_steps know h.accepts
   have validity := returning_validity h covered formed free so.execution
-  have returns := return_points h covered formed free so keeps plain types validity
+  have sources := arguments_held h covered formed free so.execution
+  have returns := return_points h covered formed free so.execution (.of_ways keeps) sources plain types validity
   intro p S a inputs origin pre ref path wk ver post mem
   have initial : S.WellFormed = true ∧
       ∀ v, inputs v → CoversUnder (R.setting src) S a v → AtPoint True S v a := by
@@ -118,14 +119,12 @@ theorem writtenReferentsThere_of (covered : StepStaysCovered) (formed : Accepted
           (standing_points h covered free so know keeps plain types returns stands T state v hv cv).1) mem edge
       have typed := refs covered formed roots ways selects R w permits src env start received h free m prior so
       exact ⟨wf, fun v hv cv => ⟨(first v hv cv).2.1, fun _ => (first v hv cv).2.2 typed⟩⟩
-    | returned s act state trace ended into taken ret entry posts invs witness =>
-      obtain ⟨b, after, rest⟩ := witness
-      have actual := SymReturn.mk _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ into state taken ret entry posts invs rest
+    | returned s act state trace ended into taken ret entry _ _ _ =>
       obtain ⟨_, ok, call⟩ := call_transfer h.accepts h.reads into state
       have grown := (Identities.acts_ok h.laws _ _ (know.states _ _ state) ok).2
       have well := ((transfersExtend _ (R.derives src) h.laws).2.2.2.2.1 _ _ grown call).2
-      have resume := returning_empty_tags h covered formed free so.execution so.calls
-      exact ⟨well, continuation_points know h.accepts plain types keeps validity resume trace actual ended into
+      have resume := returning_empty_tags h covered formed free so.execution
+      exact ⟨well, continuation_points know h.accepts plain types (.of_ways keeps) sources validity resume trace ended into
         state taken ret entry (standing_points h covered free so know keeps plain types returns ⟨_, trace, .inl rfl⟩)⟩
   intro b out taken x batch hx fresh cover c one
   exact prefix_filled know h.accepts plain mem initial.1 initial.2 taken hx fresh cover one
