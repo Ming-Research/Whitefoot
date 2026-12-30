@@ -62,13 +62,12 @@ theorem paths_from_target {σ : StateSetting} {T : State σ} {u : SValuation} {b
     (∀ x ∈ g.typedPlaces ty, ∃ y ∈ rootPlaces T b t.root, LedFrom σ b.store y.1 y.2 x.1 x.2) ∧
     ∀ d c base, T.formal? t.root = some d → b.capture d = some c →
       (T.rootVer t.root).bind T.tyOf = some base → ReferentThere σ b.store base c := by
-  cases formal : T.formal? t.root with
-  | none =>
-    refine ⟨ordinary_from_target laws cover al target spots formal ordinary, ?_⟩
+  by_cases formal : T.formal? t.root = none
+  · refine ⟨ordinary_from_target laws cover al target spots formal ordinary, ?_⟩
     intro d c base found
     rw [formal] at found
     cases found
-  | some d =>
+  · obtain ⟨d, formal⟩ := Option.ne_none_iff_exists'.mp formal
     obtain ⟨writes, live, kept⟩ := retained d formal
     obtain ⟨paths, captures⟩ := formal_from_target laws entry.1 cover al (entry.params laws cover) was
       target spots formal writes live kept ordinary
