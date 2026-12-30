@@ -1500,6 +1500,45 @@ theorem ElementsHeld.owned {σ : StateSetting} {s : Store} {ty : σ.Ty} {es : Li
   | none => rfl
   | some x => cases x <;> simp_all
 
+/-- A contract can use the count of the ordinary range it received.
+The argument's binding and element type must still be identifiable, but
+the count has no dependence on the stores or the validity history. -/
+def ReadUse.CountAvailable (σ : StateSetting) (f : RelFrame σ.toRelSetting) (u : ReadUse) : Prop :=
+  ∃ early e ty b es ks, u.selection = some early ∧
+    u.term.directLength? = some (u.root, early) ∧
+    f.lookup u.root = some e ∧ σ.referent e.ty = some ty ∧
+    (σ.entryElement ty).isNone = true ∧ (σ.element ty).isSome = true ∧
+    e.held = .range b es ks ∧ b.keyed = false ∧
+    inTypeRange σ (.owned (.int 64 false (Int.ofNat es.length))) (σ.int 64 false) = true
+
+theorem ReadUse.countAvailable_of_capture {σ : StateSetting} {f : RelFrame σ.toRelSetting} {u : ReadUse}
+    {e : RootEntry σ.toRelSetting} {ty : σ.Ty} {early : Bool} {s : Store} {p : Place} {mode : RangeMode}
+    (sel : u.selection = some early) (len : u.term.directLength? = some (u.root, early))
+    (found : f.lookup u.root = some e) (ref : σ.referent e.ty = some ty)
+    (ordinary : σ.entryElement ty = none) (typed : captureTyped σ ty (some mode) s p e.held = true)
+    (counted : ∀ b es ks, e.held = .range b es ks →
+      inTypeRange σ (.owned (.int 64 false (Int.ofNat es.length))) (σ.int 64 false) = true) :
+    u.CountAvailable σ f := by
+  cases held : e.held with
+  | owned | ref => simp [held, captureTyped] at typed
+  | range b es ks =>
+    simp only [held, captureTyped, ordinary, Option.isSome_none, Bool.and_eq_true,
+      Option.any_eq_true, beq_iff_eq] at typed
+    obtain ⟨⟨_, keyed⟩, el, elem, _⟩ := typed
+    exact ⟨early, e, ty, b, es, ks, sel, len, found, ref, by rw [ordinary]; rfl,
+      by rw [elem]; rfl, held, keyed.symm, counted b es ks held⟩
+
+theorem ReadUse.CountAvailable.value {σ : StateSetting} {f : RelFrame σ.toRelSetting} {u : ReadUse}
+    (h : u.CountAvailable σ f) (free : List.lookup u.root f.bound = none) :
+    ∃ n, f.retainedLength u.root = some n ∧
+      inTypeRange σ (.owned (.int 64 false n)) (σ.int 64 false) = true := by
+  obtain ⟨_, _, _, _, es, _, _, _, found, ref, _, _, held, ordinary, bound⟩ := h
+  exact ⟨Int.ofNat es.length, RelFrame.retainedLength_of_range free found ref held ordinary, bound⟩
+
+theorem ReadUse.CountAvailable.stores {σ : StateSetting} {f : RelFrame σ.toRelSetting} {u : ReadUse}
+    (h : u.CountAvailable σ f) (before after : Store) (trace : σ.History) :
+    u.CountAvailable σ { f with entry := before, now := after, history := trace } := h
+
 /-- L3 and L4 evidence for a read, before any rewriting. The
 reference binding has a valid history, the appropriate store contains
 its plain target or ordered selection, each element place of a range holds
