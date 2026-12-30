@@ -1249,6 +1249,7 @@ import Whitefoot.DerivationProof.Parts
 import Whitefoot.DerivationProof.Evaluate
 import Whitefoot.ObligationProblem.TheoryProof
 import Whitefoot.ObligationProblem.LeafProof
+import Whitefoot.ObligationProblem.CursorSteps
 import Whitefoot.ObligationProblem.TermProof
 import Whitefoot.ObligationProblem.RelProof
 import Whitefoot.ObligationProblem.MeasureProof

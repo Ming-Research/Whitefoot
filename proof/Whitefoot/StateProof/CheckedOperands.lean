@@ -451,7 +451,8 @@ theorem mapped_position {entry now : Store} {history : σ.History} {i : String} 
   rw [content]
   cases h : e.held with
   | owned w => rw [h] at pos; cases w <;> exact pos
-  | ref .. | range .. => rw [h] at pos; cases pos
+  | ref _ _ => rw [h] at pos; cases pos
+  | range _ _ _ => rw [h] at pos; cases pos
 
 /-- A defined mapped measure has a concrete walk starting at the actual
 observation. This also identifies the type at its end, independently of
@@ -484,7 +485,7 @@ theorem actual_walk {actual label : String} {W : Owned} {base : σ.Ty}
     obtain ⟨c, ty, flag⟩ := r
     have walk := pathFrom_walk root id term path _ found
       (fun i hi _ hz => mapped_position (positions i hi) hz) h
-    rw [canonical_self path (fun _ _ => rfl)] at walk
+    rw [canonical_self (f := id) path (fun _ _ => rfl)] at walk
     obtain ⟨plain, q, u, walked, part, val⟩ := walk
     refine ⟨q, ty, u, walked, part, ?_⟩
     change c.value? = some u at val
@@ -565,5 +566,94 @@ theorem plain_occurrence (laws : StateLaws σ)
       exact FormsProof.selected_of_walk stored prior
     · rw [ownedAt_suffix, stored, Option.bind_some, part]
   exact ⟨kept.1, kept.2, number⟩
+
+end Kernel.ContractMeasures
+
+namespace Kernel.ContractMeasures
+
+open StateProof StateProof.Growing
+
+variable {σ : StateSetting} {t : State σ} {v : SValuation}
+
+/-- A missing checked operand cannot be replaced by a frame default
+or a constant of the same name. -/
+theorem checked_absent {k x y m : String} {ty : σ.Ty}
+    (well : t.WellFormed = true)
+    (node : ⟨k, .val (.checkedMeasure x y m), ty⟩ ∈ t.nodes)
+    (absent : defaultHeld σ ty = none)
+    (missing : contentIn (evalAll σ v t) k = none)
+    (entry now : Store) (history : σ.History) :
+    evalVal σ.toRelSetting (frameOf σ t (evalAll σ v t) entry now history)
+      (.measure (.name k) m) = none := by
+  have noc : σ.constant k = none := Option.isNone_iff_eq_none.1 ((wf_parts well).2.2.1 _ node)
+  have empty : (frameOf σ t (evalAll σ v t) entry now history).bound = [] := rfl
+  have lookup : (frameOf σ t (evalAll σ v t) entry now history).lookup k = none := by
+    rw [frame_lookup _ _ _ _ (wf_parts well).1]
+    have found : t.node? k = some ⟨k, .val (.checkedMeasure x y m), ty⟩ :=
+      node?_of_mem (wf_parts well).1 node
+    simp [found, frameEntry, frameHeld, missing, absent]
+  simp only [evalVal, readAt, empty, List.lookup_nil, lookup, constRead, noc]
+
+/-- Work backwards from an actual operand in any later valuation, with
+no assumption that the original batch is still supplied. -/
+theorem actual_part_walk {actual x : String} {base ty : σ.Ty} {path : SPath} {u : Owned}
+    (well : t.WellFormed = true) (part : ActualPart t actual x base ty path)
+    (typed : pathTy σ base path = some ty)
+    (got : contentValue (evalAll σ v t) x = some u) :
+    ∃ W q, contentValue (evalAll σ v t) actual = some W ∧
+      walkPath σ (contentIndex (evalAll σ v t)) W base path = some (q, ty) ∧ W.at? q = some u := by
+  rcases part with ⟨rfl, rfl⟩ | ⟨ver, hv, hx⟩
+  · cases (show some base = some ty from typed)
+    exact ⟨u, [], got, rfl, rfl⟩
+  · have read : readContent σ (evalAll σ v t) t.tyOf ver path = some (.owned u) :=
+      val_content well hx rfl (contentValue_some got)
+    obtain ⟨W, q, ty', stored, walk, selected⟩ :=
+      readContent_parts (tyOf_of_mem (wf_parts well).1 hv) read
+    have equal := Option.some.inj ((Writes.walk_type walk).symm.trans typed)
+    subst ty'
+    have snap : contentIn (evalAll σ v t) ver = contentIn (evalAll σ v t) actual :=
+      node_content well v hv
+    unfold contentValue at stored
+    rw [snap] at stored
+    exact ⟨W, q, stored, walk, selected⟩
+
+/-- A defined numerical occurrence recovers both the actual walk and
+the version number. This implication uses no execution witness. -/
+theorem checked_later (laws : StateLaws σ) {st s : State σ}
+    {versions : String → Option String} {ref actual m k : String} {path : SPath}
+    {entry now : Store} {history : σ.History} {base ty : σ.Ty} {result : Val}
+    (made : st.checkedBase versions ref actual path m = some (s, k))
+    (later : t.WellFormed = true) (more : Grow s t)
+    (typeOf : st.tyOf actual = some base) (partType : pathTy σ base (path.canonical st.canon) = some ty)
+    (absent : defaultHeld σ ty = none)
+    (defined : evalVal σ.toRelSetting (frameOf σ t (evalAll σ v t) entry now history)
+      (.measure (.name k) m) = some result) :
+    ∃ W q u y sv b z, result = .int z ∧
+      contentValue (evalAll σ v t) actual = some W ∧
+      walkPath σ (contentIndex (evalAll σ v t)) W base (path.canonical st.canon) = some (q, ty) ∧
+      W.at? q = some u ∧ Holds1 t v k u ty ∧ σ.measure ty m u = some z ∧
+      st.measureSource versions ref path m = some (ty, sv) ∧
+      (⟨y, .val sv, ty⟩ : SNode σ) ∈ t.nodes ∧ contentValue (evalAll σ v t) y = some b ∧
+      σ.measure ty m b = some z := by
+  obtain ⟨_, _, base', ty', sv, x, y, source, actualTy, pathTy', obs, operand, checked⟩ :=
+    checkedBase_spec laws made
+  have eb := Option.some.inj (actualTy.symm.trans typeOf)
+  subst base'
+  have et := Option.some.inj (pathTy'.symm.trans partType)
+  subst ty'
+  have hk := more.mem _ checked
+  have hy := more.mem _ operand
+  cases content : contentIn (evalAll σ v t) k with
+  | none => rw [checked_absent later hk absent content entry now history] at defined; cases defined
+  | some h =>
+    obtain ⟨u, b, ty', z, rfl, got, sel, decl, number, same⟩ :=
+      checkedMeasure_agrees later hk content
+    have eq := Option.some.inj (decl.symm.trans (tyOf_of_mem (wf_parts later).1 hy))
+    subst ty'
+    obtain ⟨W, q, stored, walk, part⟩ := actual_part_walk later (obs.grow more) partType got
+    have held : Holds1 t v k u ty := ⟨⟨_, hk, rfl, rfl, _, rfl⟩, content⟩
+    rw [held_number later held entry now history m, number, Option.map_some] at defined
+    exact ⟨W, q, u, y, sv, b, z, (Option.some.inj defined).symm, stored, walk, part, held,
+      number, source, hy, sel, same⟩
 
 end Kernel.ContractMeasures
