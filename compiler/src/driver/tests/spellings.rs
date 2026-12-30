@@ -9,11 +9,8 @@ use crate::{CompilerLimits, OverlapLowering, SourceInput, driver};
 fn spelled_program(
     graph_path: &std::path::Path,
 ) -> (crate::ModuleGraph, Vec<crate::ModuleSourceFile>) {
-    let graph = crate::form_module_program_graph(graph_path, CompilerLimits::default())
-        .unwrap_or_else(|failure| panic!("the graph forms: {failure:?}"));
-    let root = graph_path.parent().expect("the graph has a directory");
-    let sources = crate::discover_module_sources(root, &graph).expect("the records read");
-    (graph, sources)
+    crate::read_module_program(graph_path, CompilerLimits::default())
+        .unwrap_or_else(|failure| panic!("the program could not be read: {failure:?}"))
 }
 
 /// `path` as a relative path from the working directory.

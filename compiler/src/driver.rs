@@ -37,7 +37,7 @@ pub use diagnostic::{
 };
 pub use redundant_deletion::{RedundantDeletion, delete_redundant_in_program, delete_redundant_sources};
 pub use packages::{
-    FormattedFile, ModuleProgramFailure, form_module_program_graph,
+    FormattedFile, ModuleProgramFailure, form_module_program_graph, read_module_program,
     format_module_program,
 };
 

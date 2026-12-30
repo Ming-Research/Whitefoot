@@ -12,7 +12,7 @@ use whitefoot::{
     RedundantDeletion, build_module_entry_for_emission, canonical_format, check,
     check_module_program, check_module_program_with_cache, check_with_cache,
     compile_for_emission, content_digest, delete_redundant_in_program, delete_redundant_sources,
-    discover_module_sources, entry_verdict, form_module_program_graph, format_module_program,
+    entry_verdict, format_module_program,
     module_program_identity, module_verdict, prepare_toolchain, render_driver_failure,
     render_driver_note, render_module_interface, resolved_toolchain, running_compiler_identity,
     source_bundle_identity, split_module_named, stack_ledger, toolchain_facts_report,
@@ -671,31 +671,17 @@ fn selected_entry(options: &Options) -> Result<Option<ModuleEntry<'_>>, Stop> {
 fn read_module_program(
     graph_path: &Path,
 ) -> Result<(whitefoot::ModuleGraph, Vec<whitefoot::ModuleSourceFile>), Stop> {
-    let graph =
-        form_module_program_graph(graph_path, CompilerLimits::default()).map_err(|failure| {
-            match failure {
-                ModuleProgramFailure::Compilation(failure) => Stop::Compilation(failure),
-                ModuleProgramFailure::Discovery(failure) => Stop::invocation(failure.to_string()),
-            }
-        })?;
-    let root = graph_path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
-    let sources = discover_module_sources(root, &graph)
-        .map_err(|failure| Stop::invocation(failure.to_string()))?;
-    Ok((graph, sources))
+    whitefoot::read_module_program(graph_path, CompilerLimits::default()).map_err(|failure| {
+        match failure {
+            ModuleProgramFailure::Compilation(failure) => Stop::Compilation(failure),
+            ModuleProgramFailure::Discovery(failure) => Stop::invocation(failure.to_string()),
+        }
+    })
 }
 
 /// Each record placed in its module and role.
 fn module_inputs(sources: &[whitefoot::ModuleSourceFile]) -> Vec<SourceInput<'_>> {
-    sources
-        .iter()
-        .map(|source| {
-            SourceInput::from_host_path(&source.logical_path, &source.display_path, &source.bytes)
-                .in_module(source.module, source.role)
-        })
-        .collect()
+    sources.iter().map(whitefoot::ModuleSourceFile::input).collect()
 }
 
 /// Opens the build cache directory for this exact compiler.

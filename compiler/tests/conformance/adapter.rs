@@ -51,7 +51,7 @@ use whitefoot::{
     CompilerLimits, DiagnosticFormat, HOST_LINK_LIBRARIES, HOST_OPTIMIZATION_ARGUMENTS, LlvmModule,
     ModuleEntry, ModuleProgramFailure, OverlapLowering, SourceInput, check,
     check_module_program_with_cache, check_ordered_receipt_batch, check_receipt_batch, compile,
-    compile_with_overlap, discover_module_sources, entry_verdict, form_module_program_graph,
+    compile_with_overlap, entry_verdict, read_module_program,
     rejection_kinds, verify_llvm,
 };
 
@@ -856,19 +856,14 @@ fn rejected_diagnostic(failure: &CompilationFailure) -> RejectedDiagnostic {
 /// verdicts and each named entry's composition.
 fn reach_module_with_receipts(case: &Case, root: &Path, cache: &BuildCache) -> Verdict {
     let limits = CompilerLimits::default();
-    let graph = match form_module_program_graph(&root.join("modules.wfg"), limits) {
-        Ok(graph) => graph,
+    let (graph, sources) = match read_module_program(&root.join("modules.wfg"), limits) {
+        Ok(program) => program,
         Err(ModuleProgramFailure::Compilation(failure)) => return failure_verdict(&failure),
         Err(ModuleProgramFailure::Discovery(failure)) => panic!("{}: {failure}", case.id),
     };
-    let sources = discover_module_sources(root, &graph)
-        .unwrap_or_else(|failure| panic!("{}: {failure}", case.id));
     let inputs: Vec<_> = sources
         .iter()
-        .map(|source| {
-            SourceInput::new(&source.logical_path, &source.bytes)
-                .in_module(source.module, source.role)
-        })
+        .map(whitefoot::ModuleSourceFile::input_with_logical_display)
         .collect();
     if let Err(failure) = check_module_program_with_cache(&graph, &inputs, limits, cache) {
         return failure_verdict(&failure);

@@ -3475,16 +3475,11 @@ fn package_module_verdict(
     module: &str,
     cache: Option<&super::BuildCache>,
 ) -> super::CheckVerdict {
-    let graph = crate::form_module_program_graph(graph_path, CompilerLimits::default())
-        .unwrap_or_else(|failure| panic!("the graph forms: {failure:?}"));
-    let root = graph_path.parent().expect("the graph has a directory");
-    let sources = crate::discover_module_sources(root, &graph).expect("the records read");
+    let (graph, sources) = crate::read_module_program(graph_path, CompilerLimits::default())
+        .unwrap_or_else(|failure| panic!("the program could not be read: {failure:?}"));
     let inputs = sources
         .iter()
-        .map(|source| {
-            SourceInput::new(&source.logical_path, &source.bytes)
-                .in_module(source.module, source.role)
-        })
+        .map(crate::ModuleSourceFile::input_with_logical_display)
         .collect::<Vec<_>>();
     super::module_verdict(
         &graph,
