@@ -39,4 +39,18 @@ example
       (q.bind (ctx.selectedRegion region)) :=
   supplied_syntax resolve dispatch instanceName lookup valid link part names formal actual operand
 
+private def row : EffRow :=
+  [{ cat := .writes, root := "window", steps := [.measure "len"] },
+   { cat := .writes, root := "window", steps := [.part .next] }]
+
+private def put : Access := { kind := .write, place := length.place }
+
+example : declaredPartAt row [length] 0 0 put = true := by decide
+example : declaredPartAt row [length] 0 1 put = false := by decide
+example : declaredPartAt row [{ length with argument := "value" }] 0 0 put = false := by decide
+example : declaredPartAt row [{ length with declared := none }, length] 0 0 put = false := by decide
+example : declaredPartAt row [{ length with declared := none }, length] 1 0 put = true := by decide
+example : declaredPartAt row [{ length with contractRead := true }] 0 0 put = false := by decide
+example : declaredPartAt row [length] 0 0 { put with kind := .read } = false := by decide
+
 end WriteSupplied
