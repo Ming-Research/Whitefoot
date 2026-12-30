@@ -89,9 +89,49 @@ theorem second_test_receives {truth : Bool} {site : String} {k : Nat} {q : Arriv
   rw [target, saved, records, control]
   rfl
 
+/-- Replacing operands keeps the conditional production. In a value
+initializer, the test is the same child of the let on both rows. -/
+private theorem original_test {x stmt : Tree} {scope : List (String × String)}
+    (root : RootTypes.Root stmt) (moved : partMove? scope stmt = some move)
+    (kids : RowKids x stmt)
+    (form : (move.stmt.prod = "if_stmt" ∨ move.stmt.prod = "value_if") ∨
+      formOf move.stmt = none ∧ ∃ v, valueForm? move.stmt = some v ∧ v.prod = "value_if") :
+    ((stmt.prod = "if_stmt" ∨ (valueForm? stmt).isSome = true) ∨ stmt.prod = "value_if") ∧
+    testKind? stmt = some "if_stmt" ∧
+    ((valueForm? stmt).getD stmt).kids.find? (·.prod == "expr") = some x := by
+  have prod := Formed.partMove_prod moved
+  rcases form with direct | ⟨_, v, value, is⟩
+  · have rows := kids.rows
+    rw [prod] at direct
+    have found : stmt.kids.find? (·.prod == "expr") = some x := by
+      rcases direct with kind | kind <;> simp only [rowExprs, kind] at rows <;>
+        cases eq : stmt.kids.find? (·.prod == "expr") <;> simp [eq] at rows <;> simp [rows]
+    rcases direct with kind | kind <;> simp [testKind?, valueForm?, kind, found]
+  have kind := prod.symm.trans (RootTypes.value_right value).1
+  obtain ⟨g, shape, prods, _⟩ := let_moved root moved kind
+  rw [shape] at value
+  change (stmt.kids.map g).find? (fun k => k.prod == "value_if" || k.prod == "value_match") = some v at value
+  rw [List.find?_map] at value
+  obtain ⟨u, found, rfl⟩ := Option.map_eq_some_iff.1 value
+  rw [prods] at is
+  have orig : valueForm? stmt = some u := by
+    simpa only [valueForm?, kind, BEq.rfl, ↓reduceIte, Function.comp_def, prods] using found
+  refine ⟨.inl (.inr (by rw [orig]; rfl)), by simp [testKind?, orig, is], ?_⟩
+  rw [orig, Option.getD_some]
+  have member := (RootTypes.value_right orig).2.1
+  clear root moved prod shape orig found
+  cases kids with
+  | lets a b c tag cs _ read _ =>
+    simp only [Tree.kids, List.mem_cons, List.not_mem_nil, or_false] at member
+    rcases member with rfl | rfl | rfl | rfl <;> first | exact read | cases is
+  | tests tag ks kinds _ =>
+    change tag = "let_stmt" at kind
+    simp [kind] at kinds
+  | _ => cases kind
+
 /-- Select the local edge by the condition, then use its lifted call
 and the original machine jump to follow the rest of the execution. -/
-theorem second_test_returns {cond : Tree} {dc : DeclaredCall (R.setting src)}
+theorem second_test_returns {x cond : Tree} {dc : DeclaredCall (R.setting src)}
     {targs : List String} {u : Store} {own : List RowEvent} {r : Owned}
     (h : DescribePremises w permits src env start received)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
@@ -113,13 +153,27 @@ theorem second_test_returns {cond : Tree} {dc : DeclaredCall (R.setting src)}
     (expr : ((valueForm? move.stmt).getD move.stmt).kids.find? (·.prod == "expr") = some cond)
     (decl : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name cond = some dc)
     (inside : dc.endsRow = false)
-    (type : dc.decl.resultTy = (R.setting src).truth)
-    (quiet : ∀ k, leavingRootsBy posInfo fn g.point.pos 0 g.point.pos (leavePhase k) [] = [])
+    (kids : RowKids x s0.stmt)
     (op : CalledInPlace R src made s g dc.callee targs u own r)
     (spent : SecondSpent made s g move own) :
     OperationReturns R src m prior s f made earlier g store events ctl := by
   obtain ⟨pi, rd, fuel, opened, statement, scope, read⟩ :=
     open_second_read (sp := R.stateParams src) here.caller here.fn_ here.stands phase listed moved
+  have root := RootTypes.root_of (RootTypes.stmt_derived h.reads here.mem here.stands)
+  obtain ⟨original, kind, first⟩ := original_test root moved kids form
+  have written := RootTypes.row_written root (e := x) (by rw [kids.rows]; exact List.mem_cons_self)
+  have head : (rowExprs move.stmt).headD x = cond := by
+    cases eq : rowExprs move.stmt <;> simp [eq] at item
+    exact item
+  obtain ⟨d, old, same⟩ := ListCalls.moved_declaration (prm := R.params src) (sp := R.stateParams src)
+    (src := R.source src) (caller := fn.name) (dc := dc) moved kids written (by rw [head]; exact decl)
+  have type : dc.decl.resultTy = (R.setting src).truth := by
+    rw [← same]
+    exact test_type h.reads here.mem (here.listed h.accepts h.reads).2.2 here.stands original kind first old
+  have quiet : ∀ k, leavingRootsBy posInfo fn g.point.pos 0 g.point.pos (leavePhase k) [] = [] := by
+    rcases original with usual | chained
+    · exact test_quiet here.stands usual
+    · exact choice_quiet here.stands (by simp [chained]) (by simp [chained])
   have facts : move.stmt.prod ≠ "return_stmt" ∧ testKind? move.stmt = some "if_stmt" := by
     rcases form with (is | is) | ⟨_, v, value, is⟩
     · simp [testKind?, valueForm?, is]
@@ -154,7 +208,7 @@ theorem second_test_returns {cond : Tree} {dc : DeclaredCall (R.setting src)}
   have lifted := opened.edges _ edges (by
     intro d member
     rcases List.mem_append.1 member with mem | mem <;>
-      obtain ⟨⟨⟨pos, ph⟩, pass⟩, _, eq⟩ := List.mem_map.mp mem <;> rw [← eq])
+      obtain ⟨⟨⟨pos, ph⟩, pass⟩, _, eq⟩ := List.mem_map.mp mem <;> rw [← eq] <;> rfl)
   suffices take : ∀ (k : Nat) (site : String), testArm fn g.point.pos move.stmt k = some q →
       let c : SymCall (R.setting src) := { info, after := [.branch info.result truth site], applies := dc.applies }
       (∀ d ∈ mkEdge fn (opening g.point) [] k (testArm fn g.point.pos move.stmt k) acts (some c) [],
@@ -162,11 +216,11 @@ theorem second_test_returns {cond : Tree} {dc : DeclaredCall (R.setting src)}
           symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn g.point) →
       OperationReturns R src m prior s f made earlier g store events ctl by
     cases truth
-    · refine take 1 s!"{g.point.pos}.0 {"false"}" target ?_
+    · refine take 1 s!"{g.point.pos}.{0} {"false"}" target ?_
       intro d mem
       rw [lifted]
       exact List.mem_map.2 ⟨d, List.mem_append_right _ mem, rfl⟩
-    · refine take 0 s!"{g.point.pos}.0 {"true"}" target ?_
+    · refine take 0 s!"{g.point.pos}.{0} {"true"}" target ?_
       intro d mem
       rw [lifted]
       exact List.mem_map.2 ⟨d, List.mem_append_left _ mem, rfl⟩
