@@ -201,8 +201,7 @@ impl<'unit> Checker<'_, 'unit> {
                 let contracts = self.types.contracts.lock().unwrap_or_else(PoisonError::into_inner);
                 instances
                     .into_iter()
-                    .flatten()
-                    .map(|instance| instance.id)
+                    .flat_map(|instances| instances.ordered.iter().copied())
                     .filter(|nominal| contracts.invariants(*nominal).len() != invariants.len())
                     .collect::<Vec<_>>()
             };

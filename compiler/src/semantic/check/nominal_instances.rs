@@ -16,7 +16,7 @@ use super::super::model::{
 use super::generics::GenericSubstitution;
 use super::linearity::LinearityClass;
 use super::{
-    CheckStop, Checker, ConstructorTemplate, NominalInstance, NominalTemplate, PreludeType,
+    CheckStop, Checker, ConstructorTemplate, NominalTemplate, PreludeType,
 };
 
 impl<'unit> Checker<'_, 'unit> {
@@ -1830,16 +1830,10 @@ impl<'unit> TypeContext<'unit> {
         declaration: crate::DeclarationId,
         substitution: &GenericSubstitution,
     ) -> Option<NominalId> {
-        self.nominals_by_declaration
-            .get(&declaration)
-            .into_iter()
-            .flatten()
-            .find(|instance| {
-                #[cfg(test)]
-                super::instance_work::add(|c| c.probes += 1);
-                instance.substitution == *substitution
-            })
-            .map(|instance| instance.id)
+        let instances = self.nominals_by_declaration.get(&declaration)?;
+        #[cfg(test)]
+        super::instance_work::add(|c| c.probes += 1);
+        instances.by_arguments.get(substitution).copied()
     }
     pub(super) fn declare_nominals(
         &mut self,
@@ -2071,10 +2065,9 @@ impl<'unit> TypeContext<'unit> {
             nocopy: template.nocopy,
             result_list: false,
         });
-        self.nominals_by_declaration
-            .entry(template.declaration)
-            .or_default()
-            .push(NominalInstance { id, substitution });
+        let instances = self.nominals_by_declaration.entry(template.declaration).or_default();
+        instances.by_arguments.insert(substitution, id);
+        instances.ordered.push(id);
         Ok(id)
     }
     /// One declaration's constructors, read off its symbolic instance

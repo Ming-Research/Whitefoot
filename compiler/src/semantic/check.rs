@@ -269,10 +269,11 @@ struct ConstructorShape {
     determining_field: Vec<Option<usize>>,
 }
 
-#[derive(Clone)]
-struct NominalInstance {
-    id: NominalId,
-    substitution: GenericSubstitution,
+#[derive(Default)]
+struct NominalInstances {
+    by_arguments: HashMap<GenericSubstitution, NominalId>,
+    // Generic invariant formation follows discovery order.
+    ordered: Vec<NominalId>,
 }
 
 #[derive(Clone, Copy)]
@@ -638,7 +639,7 @@ struct TypeContext<'unit> {
     prelude_types: Vec<Option<PreludeType>>,
     nominal_templates: Vec<NominalTemplate>,
     nominal_templates_by_declaration: HashMap<DeclarationId, usize>,
-    nominals_by_declaration: HashMap<DeclarationId, Vec<NominalInstance>>,
+    nominals_by_declaration: HashMap<DeclarationId, NominalInstances>,
     constructor_templates_by_declaration: HashMap<DeclarationId, ConstructorTemplate>,
     signatures: Vec<FunctionSignature>,
     function_templates: Vec<FunctionTemplate>,
