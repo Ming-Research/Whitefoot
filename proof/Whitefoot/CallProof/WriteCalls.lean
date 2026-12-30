@@ -1,5 +1,5 @@
 import Whitefoot.StateProof.CallReads
-import Whitefoot.CallProof.WriteSources
+import Whitefoot.CallProof.WriteAssignments
 import Whitefoot.Effects
 
 /-! # Keep both indices of a call's contribution [EFF-5, PAR-1] -/
@@ -155,6 +155,53 @@ theorem linkedTree_at {kids : List Tree} {fuel : Nat} {a : FootAccess SitePlace}
   simp only [show isProofNode "call" = false from rfl, show ("call" == "atom") = false from rfl,
     beq_self_eq_true, Bool.false_eq_true, if_false, if_true, resolve, calleeClass?]
   exact after_own _ _ effect
+
+/-- The statement itself has no accesses. Its trailing token adds
+none, so an index inside the call is unchanged at statement level. -/
+private theorem callStatement_at {kids : List Tree} {semi : Tok} {a : FootAccess SitePlace}
+    (hit : ∀ fuel, (c.treeAccesses p (fuel+1) true (.node "call" kids))[i]? = some a) :
+    (c.plainAccesses p (.node "expr_stmt" [.node "call" kids, .leaf semi]))[i]? = some a := by
+  let stmt := Tree.node "expr_stmt" [.node "call" kids, .leaf semi]
+  let n := stmt.tokens.length * 128 + 126
+  have fuel : (stmt.tokens.length + 1) * 128 = n + 1 + 1 := by unfold n; omega
+  unfold MemberCtx.plainAccesses
+  rw [fuel]
+  change (c.treeAccesses p (n+1) true (.node "call" kids) ++ [])[i]? = some a
+  rw [List.append_nil]
+  exact hit n
+
+def linkedIndex (ctx : MemberCtx) (pos : SPos) (before : List SPos) (kids : List Tree)
+    (decl : LinkedDecl) (number operand : Nat) : Nat :=
+  (before.flatMap ctx.statementAccesses).length + ((ownCallEntries kids).length +
+    (((decl.effects.take number).flatMap
+      (effectAccesses ctx pos true (linkedArgs decl (.node "call" kids)))).length + operand))
+
+-- The declaration number and operand position determine the view ordinal.
+theorem linkedView_at {kids : List Tree} {semi : Tok}
+    {before after : List SPos} {d : LinkedDecl} {name : String} {r : RowRegion}
+    {j h : Nat} {arg : Tree} {q : Option ResolvedPlace} {label : Option String}
+    {mode : PassMode} {ty : Ty}
+    (positions : c.member.positions c.f = before ++ p :: after)
+    (stmt : c.stmt? p = some (.node "expr_stmt" [.node "call" kids, .leaf semi]))
+    (resolve : resolveCall c.prm c.src (.node "call" kids) = .external fn)
+    (inst : c.linkedAt? (.node "call" kids) = some d)
+    (decl : d.effects[i]? = some (true, name, r))
+    (names : ((linkedArgs d (.node "call" kids)).map (·.1)).Nodup)
+    (param : d.params[j]? = some (name, mode, ty))
+    (actual : (callArgs kids)[j]? = some (label, arg))
+    (operand : (c.referredPlaces p true arg)[h]? = some q) :
+    ∃ u, c.view.accesses[linkedIndex c p before kids d i h]? = some u ∧
+      u.place = (regionAccess c p .write (q.bind (c.selectedRegion r))).place ∧
+      u.own = (regionAccess c p .write (q.bind (c.selectedRegion r))).own ∧
+      u.defines = false ∧ u.use.writes = true := by
+  have argAt := linkedArgument_at names param actual
+  have effect := linkedTarget_at inst decl argAt operand
+  have raw := callStatement_at (semi := semi) (fun fuel => linkedTree_at (fuel := fuel) resolve effect)
+  obtain ⟨u, at_, place, own, flag, mode⟩ := entry_at positions stmt raw
+  obtain ⟨ordinary, write⟩ := target_flags c p (q.bind (c.selectedRegion r))
+  exact ⟨u, at_, place, own, flag.trans ordinary, mode.trans write⟩
+
+#print axioms linkedView_at
 
 #print axioms linkedArgument_at
 #print axioms namedArgument_at
