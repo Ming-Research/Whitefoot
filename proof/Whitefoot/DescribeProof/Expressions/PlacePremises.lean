@@ -211,18 +211,13 @@ def TargetsNumbers : Prop :=
                 ∃ ver, NumberAt st v c.store ref t [] ver w)
 
 /-- What the acts know of a reference that refers to the elements of a run: a target it can
-have is a run (`run`, #2161); the root the acts know it to refer to the whole of is one of
-the same elements (`known`), and a place they know it to be within a root is of a run
+have is a run (`run`, #2161), and a place they know it to be within a root is of a run
 (`place`), as the statement that made the reference says (#2272). -/
 structure RunsHeld : Prop where
   run : ∀ {p at_ ref after later st c out}, MadeCut R src m prior s f fn rd q written p at_ ref after later st c out →
     ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ rb es ks,
       contentIn (evalAll (R.setting src) v st) (st.canon ref) = some (.range rb es ks) →
         ∃ t ∈ st.targetsOf st.nodes.length ref, t.capture.isRun = true
-  known : ∀ {p at_ ref after later st c out r}, MadeCut R src m prior s f fn rd q written p at_ ref after later st c out →
-    at_.root = some r → ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ rb es ks,
-      contentIn (evalAll (R.setting src) v st) (st.canon ref) = some (.range rb es ks) →
-        st.startsInRun (.root r) = true ∧ runElements st (evalAll (R.setting src) v st) (.root r) = some es
   place : ∀ {p at_ ref after later st c out rp}, MadeCut R src m prior s f fn rd q written p at_ ref after later st c out →
     at_.root = none → at_.referent = some rp → ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ rb es ks,
       contentIn (evalAll (R.setting src) v st) (st.canon ref) = some (.range rb es ks) → rp.run = true
