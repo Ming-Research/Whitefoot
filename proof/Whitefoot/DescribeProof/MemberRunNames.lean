@@ -169,15 +169,7 @@ theorem Located.factorHome {c : SiteCode} (h : Located c m) {a : ActId} (here : 
 theorem RunTurn.oldHome (turn : RunTurn b env m u s f g x fs site fn es next) (h : Located b.code m) :
     ∀ n, viewNames m.running (.binding (homeIn g.point.inside g.act n) n) =
       .binding (reaching g.point.inside g.act) n := by
-  intro n
-  have mem := List.mem_of_find?_eq_some turn.running.lookup
-  cases inside : g.point.inside with
-  | none => exact h.fixed mem turn.running.frames inside n
-  | some w =>
-    obtain ⟨xs, ys, split, apart⟩ := h.running mem turn.running.frames inside
-    have place := MemberSelections.home split apart n
-    simp only [MemberAt.place, Place.binding, ↓reduceIte] at place
-    exact congrArg Place.root place
+  exact h.topHome (List.mem_of_find?_eq_some turn.running.lookup) turn.running.frames
 
 theorem RunTurn.exchanges (turn : RunTurn b env m u s f g x fs site fn es next)
     (h : Located b.code m) (post : Located b.code u)

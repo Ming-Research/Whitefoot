@@ -85,6 +85,42 @@ theorem savedAtLaunch (run : RunTo b env ms j) (le : i ≤ j)
     exact ⟨same.trans here, savedStep h (run.started (Nat.le_succ k)) rows step
       live here (same.trans here) (mode x here) head prior⟩
 
+/-- Retain the actual unfiltered preparation arguments through the
+waiting interval. Their source names belong to the preparation store.
+Only the physical values are compared again at launch. -/
+theorem runPrepared (run : RunTo b env ms j) (lt : i < j)
+    (live : (ms j).ended = none) (waits : Waiting b env ms (i+1) j s)
+    (h : Located b.code (ms i)) (ready : Ready (ms i) s g) (found : (ms i).strand? s = some x)
+    {site : SourceSite} {fn : SourceFn} (at_ : b.code.siteAt g.point = some site)
+    (form : site.form = .run) (fn_ : b.code.base.source.fn? site.fn = some fn)
+    (reads : site.ready fn g.point = false) (step : stepBy b env (ms i) s = some (ms (i+1))) :
+    (∀ n, viewNames (ms i).running (.binding (homeIn g.point.inside g.act n) n) =
+      .binding g.readAct n) ∧ x.reach.redirect = [] ∧
+    (∀ r, (ms i).store.rootExists (viewNames (ms i).running r) = (ms i).store.rootExists r) ∧
+    ∃ args : Launch.Args, args.map Prod.fst = usedRefs fn site.positions ∧
+      (∀ arg ∈ args, (ms i).store.acts.contains (homeIn g.point.inside g.act arg.1) = true ∧
+        (ms i).store.root? (.binding (homeIn g.point.inside g.act arg.1) arg.1) = some arg.2) ∧
+      ∃ y tail, (ms j).strand? s = some y ∧
+        y.frames = {g with point := {g.point with caller := some (.launch none args g.point.inside)}} :: tail ∧
+        Saved (ms j).store (homeIn g.point.inside g.act) args := by
+  obtain ⟨store, _, args, y, tail, after, head, names, saved⟩ :=
+    preparation h ready found at_ form fn_ reads step
+  obtain ⟨here, now⟩ := savedAtLaunch run lt live waits after head (refs := args) saved
+  obtain ⟨_, z, lookup, _, _, _, fs, frames⟩ := ready
+  have same := Option.some.inj (found.symm.trans lookup)
+  subst z
+  have mem := List.mem_of_find?_eq_some found
+  have act : g.readAct = reaching g.point.inside g.act := by
+    change g.point.callAct?.getD (reaching g.point.inside g.act) = _
+    rw [(RunLaunches.site_point at_ form).2.2.2.2]
+    rfl
+  refine ⟨by rw [act]; exact h.topHome mem frames, h.straight x mem, h.live,
+    args, names, ?_, y, tail, here, head, now⟩
+  rw [store] at saved
+  intro arg member
+  have get := saved arg member
+  exact ⟨List.contains_iff_mem.mpr (h.inv.inv.bound (homeIn g.point.inside g.act arg.1) arg.1 (by rw [get]; rfl)), get⟩
+
 theorem runCopies (run : RunTo b env ms j) (lt : i < j)
     (live : (ms j).ended = none) (waits : Waiting b env ms (i+1) j s)
     (h : Located b.code (ms i)) (ready : Ready (ms i) s g) (found : (ms i).strand? s = some x)
@@ -93,9 +129,8 @@ theorem runCopies (run : RunTo b env ms j) (lt : i < j)
     (reads : site.ready fn g.point = false) (step : stepBy b env (ms i) s = some (ms (i+1))) :
     ∃ y f fs, (ms j).strand? s = some y ∧ y.frames = f :: fs ∧
       Saved (ms j).store (homeIn f.point.inside f.act) f.point.refs := by
-  obtain ⟨_, _, values, y, tail, after, head, _, saved⟩ :=
-    preparation h ready found at_ form fn_ reads step
-  obtain ⟨here, now⟩ := savedAtLaunch run lt live waits after head (refs := values) saved
+  obtain ⟨_, _, _, args, _, _, y, tail, here, head, now⟩ :=
+    runPrepared run lt live waits h ready found at_ form fn_ reads step
   exact ⟨y, _, tail, here, head, now.launch g.point none g.point.inside⟩
 
 /-- Both the special outer call and the ordinary statement receive the
@@ -112,6 +147,7 @@ theorem runArguments {prm : RowParams} {source : Source} {site : SourceSite} {fn
 
 #print axioms savedStep
 #print axioms savedAtLaunch
+#print axioms runPrepared
 #print axioms runCopies
 #print axioms runArguments
 

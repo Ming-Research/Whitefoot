@@ -31,12 +31,11 @@ structure Cut (x : Strand SourcePt) (base : ActId) (pre post : Frames) : Prop wh
 
 private theorem cutFrames {fs : Frames} {g : Frame SourcePt} (stack : Stacked (Linked c) (g :: fs)) :
     ∃ before after, g :: fs = before ++ after ∧ (∃ front, before.map Frame.act = front ++ [g.readAct]) ∧
-      ∀ f ∈ before, f.readAct = g.readAct
-    by
+      ∀ f ∈ before, f.readAct = g.readAct := by
     cases role : g.point.memberOf with
     | none =>
       refine ⟨[g], fs, rfl, ?_, ?_⟩
-      · rw [readAct_of_none role]
+      · rw [readAct_of_none (f := g) role]
         exact ⟨[], rfl⟩
       · intro f hf
         cases List.mem_singleton.mp hf

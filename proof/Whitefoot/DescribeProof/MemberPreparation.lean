@@ -35,6 +35,19 @@ private theorem replaceTop (nd : (m.strands.map (·.id)).Nodup) (found : m.stran
 
 variable {b : Started SiteCode} {env : Env} {site : SourceSite} {fn : SourceFn}
 
+theorem Located.topHome {c : SiteCode} {fs : Frames} (h : Located c m)
+    (mem : x ∈ m.strands) (head : x.frames = g :: fs) :
+    ∀ n, viewNames m.running (.binding (homeIn g.point.inside g.act n) n) =
+      .binding (reaching g.point.inside g.act) n := by
+  intro n
+  cases inside : g.point.inside with
+  | none => exact h.fixed mem head inside n
+  | some w =>
+    obtain ⟨xs, ys, split, apart⟩ := h.running mem head inside
+    have place := MemberSelections.home split apart n
+    simp only [MemberAt.place, Place.binding, ↓reduceIte] at place
+    exact congrArg Place.root place
+
 theorem preparation (h : Located b.code m)
     (ready : Ready m s g) (found : m.strand? s = some x)
     (at_ : b.code.siteAt g.point = some site) (form : site.form = .run)
