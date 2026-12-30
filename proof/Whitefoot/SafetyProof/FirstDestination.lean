@@ -86,7 +86,7 @@ theorem launchDestination (L : MemberLaunch code env ms p j st g es cs q y k)
   rw [same] at frames
   have frame := (List.cons.inj frames).1
   have point : (es[k.index]'L.index).1 = f.point := congrArg Frame.point frame
-  have act : f.act = (y, 0) := by rw [← frame, L.id]; rfl
+  have act : f.act = (y, 0) := by rw [L.id, ← frame]; rfl
   have names := launchNames formed batch _ (List.getElem_mem L.index)
   rw [point] at names
   intro a n eq other
