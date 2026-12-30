@@ -66,6 +66,15 @@ theorem host_captures {R : Reader} {w : Witness R} {permits : HostPermits} {src 
     | ref | range => exact ⟨_, rfl⟩
   exact ⟨e, y, q, FormsProof.lookup_named (List.nodup_cons.mp ret.2.1).2 he, rfl, cap, sel⟩
 
+/-- Static correspondence for the body and signature selected by one
+host lookup. The update operand counts towards the parameter index. -/
+def HostReferenceParameters {R : Reader} (w : Witness R) (src : SourceProgram)
+    (index : Nat) (cb : Body R.BodyTy) (sig : EntrySig (R.setting src)) : Prop :=
+  ∀ (k : Nat) x ty rty, sig.params[k]? = some (x, ty, true) →
+    (R.setting src).referent ty = some rty → ∃ t, cb.params[k]? = some (x, t, BindMode.ref) ∧
+      R.ownType src rty = some t ∧ ((sig.ranges.lookup x).isSome = true →
+        w.types.runs index x = some ((R.setting src).entryElement rty).isSome)
+
 /-- Use the same last event for the operand's type, selection and range
 kind. The static correspondence is indexed by the complete parameter list. -/
 theorem host_captures_at_row {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
@@ -84,10 +93,7 @@ theorem host_captures_at_row {R : Reader} {w : Witness R} {permits : HostPermits
     (ret : ReturnArgs (R.setting src) st info v params)
     (order : ∀ last hs, d.node.evs.getLast? = some last →
       hostPassed d.context (d.R.val d.m d.f) d.store d.f.act last args = some hs → HostReferencesAt params hs)
-    (declared : ∀ (k : Nat) x ty rty, sig.params[k]? = some (x, ty, true) →
-      (R.setting src).referent ty = some rty → ∃ t, call.cb.params[k]? = some (x, t, BindMode.ref) ∧
-        R.ownType src rty = some t ∧ ((sig.ranges.lookup x).isSome = true →
-          w.types.runs call.f x = some ((R.setting src).entryElement rty).isSome)) :
+    (declared : HostReferenceParameters w src call.f call.cb sig) :
     EntryArguments.Captures sig s params := by
   apply captures_at_host d call same (order call.e call.hs call.last (call.passed fn args waits next ctl)).mem
   refine host_captures h.static passed ret ?_
