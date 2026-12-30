@@ -76,22 +76,38 @@ def Begun.symbol (b : Begun) (y : StrandId) (a : ActId) (q : SitePlace) : Sym �
   | .at i => q.offsets[i]?.bind (b.offset y a)
   | .header .. => none
 
-/-- A missing offset leaves the last known selection intact. A failed
-selection at a known offset has no target. The total valuation passed to
-selStep is consulted only on the step's checked symbols. -/
-def selectPrefix (st : Store) (value : Sym → Option Nat) : Sel → List (StepR String) → Option Sel
-  | home, [] => some home
-  | home, step :: rest =>
-    if step.syms.all (fun i => (value i).isSome) then
-      (selStep siteCells (fun i => (value i).getD 0) st home step).bind fun next =>
-        selectPrefix st value next rest
-    else some home
+/-- Stop before the first step whose selector the row cannot supply.
+Known steps, including any failing selection, are evaluated by concretize. -/
+def Begun.knownPath (b : Begun) (y : StrandId) (a : ActId) (q : SitePlace) : RPlace String :=
+  ⟨q.place.root, q.place.duringCall.steps.takeWhile fun step =>
+    step.syms.all fun i => (b.symbol y a q i).isSome⟩
+
+/-- The total valuation below never needs its default on a retained step. -/
+theorem Begun.knownSymbol {b : Begun} {y : StrandId} {a : ActId} {q : SitePlace}
+    {step : StepR String} {i : Sym} (kept : step ∈ (b.knownPath y a q).steps)
+    (used : i ∈ step.syms) : (b.symbol y a q i).isSome = true := by
+  let known := fun s : StepR String => s.syms.all fun j => (b.symbol y a q j).isSome
+  suffices h : ∀ ss : List (StepR String), step ∈ ss.takeWhile known → known step = true from
+    List.all_eq_true.mp (h q.place.duringCall.steps kept) i used
+  intro ss
+  induction ss with
+  | nil => simp
+  | cons s ss ih =>
+    rw [List.takeWhile_cons]
+    split
+    next yes =>
+      intro mem
+      rcases List.mem_cons.mp mem with rfl | rest
+      · exact yes
+      · exact ih rest
+    next => simp
 
 /-- Keep the base and ordered slots together until the final selection.
 The entry belongs to the function even when a member evaluates its row. -/
-def Begun.selection (b : Begun) (y : StrandId) (a : ActId) (q : SitePlace) : Option Sel := do
-  let home ← rootSel b.machine.store a q.place.root
-  selectPrefix b.machine.store (b.symbol y a q) home q.place.duringCall.steps
+def Begun.selection (b : Begun) (y : StrandId) (a : ActId) (q : SitePlace) : Option Sel :=
+  concretize siteCells (fun i => (b.symbol y a q i).getD 0) b.machine.store a (b.knownPath y a q)
+
+#print axioms Begun.knownSymbol
 
 def Begun.stands (b : Begun) (y : StrandId) (a : ActId) (write : Bool) (q : SitePlace) : List Place :=
   match b.selection y a q with
