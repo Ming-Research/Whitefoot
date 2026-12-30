@@ -104,10 +104,7 @@ theorem exchange_read_at (covered : StepStaysCovered) (formed : AcceptedCodeForm
     obtain ⟨_, valid, resolves⟩ := atPlace.2 ref through
     refine ⟨used_there pr.laws well cv al types valid resolves places content typed refers, ?_⟩
     intro holders live
-    have tracked := tracked_ref pr.laws well cv al live holders
-    obtain ⟨target, only, settled⟩ := tracked_name
-      (Growing.canon_of_has well (has_of_tyOf typed)) tracked content typed refers places
-    exact ⟨⟨target, only, settled.at_⟩, exchange_target_kept
-      (FormalsApart.runsKnown covered formed pr.static) pr.accepts ex row.1 given cv ref⟩
+    exact exchange_held_selection (FormalsApart.runsKnown covered formed pr.static) pr.accepts ex
+      row.1 given cv al places holders live content typed refers
 
 end Kernel.DescribeProof

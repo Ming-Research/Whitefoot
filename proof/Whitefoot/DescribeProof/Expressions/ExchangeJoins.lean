@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.Expressions.EdgeTypes
+import Whitefoot.DescribeProof.Expressions.FoundBefore
 import Whitefoot.DescribeProof.HeldReferences.Continuation
 
 /-!
@@ -46,5 +47,50 @@ theorem exchange_target_kept (know : FormalsApart.RunsKnown R src) (accepts : R.
     have earlier := (FormsProof.acts_back first ⟨z, hz, cover⟩).2.2.1
     exact ReferencesSelect.targets_at records ex stands state
       (same.trans (quiet.1.adds.joins.trans joins)) (cv.1.trans (took.trans earlier)) ref
+
+/-- The binding supplies the target and the edge supplies the choice. -/
+theorem exchange_held_selection (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (edge : OnEdge R src m prior s f acts st a held)
+    (given : held v) (cv : CoversUnder (R.setting src) st a v)
+    {A : Place → (R.setting src).Ty → Prop} (al : Alive (R.setting src) st v a A)
+    {ref : String} (places : st.placesKnown ref = true)
+    (holders : st.holdersOf ref ≠ []) (live : heldReferenceValid st a v ref = true)
+    {h : Held} {tr ty : (R.setting src).Ty} (content : contentIn (evalAll (R.setting src) v st) (st.canon ref) = some h)
+    (typed : st.tyOf (st.canon ref) = some tr) (refers : (R.setting src).referent tr = some ty) :
+    SelectedSource (R.setting src) st v a.store ref h ty ∧ TargetKept (R.setting src) st v ref := by
+  have wf := (edge.formed accepts know.reads know.laws).1
+  have tracked := tracked_ref know.laws wf cv al live holders
+  obtain ⟨target, only, settled⟩ := tracked_name
+    (Growing.canon_of_has wf (has_of_tyOf typed)) tracked content typed refers places
+  exact ⟨⟨target, only, settled.at_⟩, exchange_target_kept know accepts ex edge given cv ref⟩
+
+/-- The first write gives placesKnown even if the corresponding
+read uses a known root. Recover it before walking the second operand. -/
+theorem exchange_first_source (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
+    (ex : Execution (R.started src start received) env (m :: prior))
+    {bs rest : List (Act (R.setting src))} {i j c : Act (R.setting src)}
+    (edge : OnEdge R src m prior s f (bs ++ i :: j :: c :: rest) st a held)
+    {l : PlaceAt} {name ver : String} (write : l.writing name ver = some c)
+    (given : held v) (cv : CoversUnder (R.setting src) st a v)
+    {A : Place → (R.setting src).Ty → Prop} (al : Alive (R.setting src) st v a A)
+    {ref : String} (through : l.through = some ref)
+    (holders : st.holdersOf ref ≠ []) (live : heldReferenceValid st a v ref = true)
+    {g : Held} {tr ty : (R.setting src).Ty} (content : contentIn (evalAll (R.setting src) v st) (st.canon ref) = some g)
+    (typed : st.tyOf (st.canon ref) = some tr) (refers : (R.setting src).referent tr = some ty) :
+    SelectedSource (R.setting src) st v a.store ref g ty ∧ TargetKept (R.setting src) st v ref := by
+  obtain ⟨wf, all⟩ := edge.formed accepts know.reads know.laws
+  have formed : st.actsFormed ((bs ++ [i, j]) ++ c :: rest) = true := by
+    rw [List.append_assoc]
+    exact all
+  obtain ⟨front, back⟩ := RootTypes.formed_append formed
+  rw [State.actsFormed, Bool.and_eq_true] at back
+  have atWrite : c.place? = some ⟨.through ref, l.path⟩ := by
+    simp only [PlaceAt.writing, through, Option.some.injEq] at write
+    rw [← write]
+    rfl
+  have places := FormsProof.placesKnown_before know.laws wf front typed
+    (FormsProof.placesKnown_act atWrite back.1)
+  exact exchange_held_selection know accepts ex edge given cv al places holders live content typed refers
 
 end Kernel.DescribeProof
