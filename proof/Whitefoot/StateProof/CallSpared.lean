@@ -233,7 +233,8 @@ theorem formal_call_observation (lawful : LawfulCells tc) (cells : o.tc = tc) {D
     {part : ObservedPart} {z : Place}
     (member : part ∈ observed S d (a.inputs d) a.entry ty (captureContents a.store h))
     (physical : physicalObservation h part = some z) :
-    Spared p part z ∨ ∃ (c : Place) (ts : List (StepR T)) (k : Nat) r rest i bit v code, p = c.below [Layout.len] ∧
+    Spared p part z ∨ ∃ (c : Place) (ts : List (StepR T)) (k : Nat), ∃ r rest i bit v code,
+      p = c.below [Layout.len] ∧
       (v, code) ∈ comparedCovers self ∧ o.resolve code = some (.path ⟨.refParam d.parameter, ts⟩) ∧
       FromTyped tc u x ts ∧ (⟨.refParam d.parameter, ts.take k⟩ : RPlace T).Stands tc val s act (.one c) ∧
       ts[k]? = some r ∧ z = c.below (Layout.len :: rest) ∧ part.lookup = some (i, bit) ∧
