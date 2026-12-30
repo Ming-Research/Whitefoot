@@ -1158,6 +1158,8 @@ import Whitefoot.CallProof.Widened
 import Whitefoot.CallProof.Covers
 import Whitefoot.CallProof.KeyAnswers
 import Whitefoot.CallProof.Beginnings
+import Whitefoot.CallProof.Incoming
+import Whitefoot.CallProof.IncomingPaths
 import Whitefoot.CallProof.RowApart
 import Whitefoot.CallProof.Named
 import Whitefoot.CallProof.Climb
