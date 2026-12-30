@@ -276,32 +276,19 @@ private theorem starts_at (given : OperandPremises env start received m prior s 
       refine (RunOrigins.slice_output prem.laws wf formed made covers content refers one ?_).2
       intro u admitted before _ valid target selected
       obtain ⟨_, _, ready, _⟩ := given.run_operands_at edge admitted before
-      have checks := formed
-      simp only [Act.formedIn, Bool.and_eq_true] at checks
-      have member := (List.mem_filter.1 (show target ∈
-        ((st0.applyAll init).targetsOf (st0.applyAll init).nodes.length parent).filter
-          (RefTarget.selected u (evalAll (R.setting src) u (st0.applyAll init))) from by
-            rw [selected]; exact List.mem_cons_self)).1
-      obtain ⟨_, current⟩ := Option.isSome_iff_exists.1
-        (Bool.and_eq_true_iff.1 (List.all_eq_true.1 checks.2 target member)).2
+      obtain ⟨places, ⟨_, current⟩, rangeType⟩ :=
+        RunOrigins.slice_input prem.laws formed runs admitted before selected
       constructor
       · intro base es ks value
-        obtain ⟨other, mem, run⟩ := runs u admitted before base es ks value
-        have ok := (Bool.and_eq_true_iff.1 (List.all_eq_true.1 checks.2 other mem)).1
-        unfold Capture.isRun at run
-        obtain ⟨m, capture⟩ := Option.isSome_iff_exists.1 run
-        unfold State.sliceFormed at ok
-        rw [capture] at ok
-        dsimp only at ok
-        have typed := HeldReferences.sameTy_some prem.laws (Bool.and_eq_true_iff.1 ok).2
+        have typed := rangeType base es ks value
         exact given.divided_paths (act := .slice ref len parent mode lo hi tr e)
           full prefixTaken evals makes List.mem_cons_self available prem.laws wf ready.plain valid
-          checks.1.2 current admitted before value typed refers selected
+          places current admitted before value typed refers selected
       · intro base ks storage value typed
         obtain ⟨_, parentType, parentRef⟩ := Option.bind_eq_some_iff.1 typed
         exact given.divided_paths (act := .slice ref len parent mode lo hi tr e)
           full prefixTaken evals makes List.mem_cons_self available prem.laws wf ready.plain valid
-          checks.1.2 current admitted before value parentType parentRef selected
+          places current admitted before value parentType parentRef selected
     · by_cases projected : ProjectedSlice st0 init act v
       · obtain ⟨pre, parent, source, path, partTy, len, result, mode, lo, hi, resultTy, e,
           rfl, rfl, holders, partOrdinary, runs⟩ := projected

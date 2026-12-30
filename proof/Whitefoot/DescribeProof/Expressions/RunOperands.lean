@@ -15,7 +15,7 @@ namespace Kernel.DescribeProof
 
 open FormsProof StateProof StateProof.Growing StateProof.Extend HeldReferences ReferentVersions
 
-section Projection
+section Sources
 
 variable {σ : StateSetting} {st : State σ} {a : ArrivalAt σ} {v : SValuation}
   {ref : String} {t : RefTarget} {h : Held} {tr ty : σ.Ty}
@@ -202,7 +202,133 @@ theorem RunOrigins.projected_run (laws : StateLaws σ) (wf : st.WellFormed = tru
         projection := st.projectionOf parent.root, entriesLength := _ }) rfl rfl current canon address given
     exact (RunOrigins.select laws origin sel pathType).later after
 
-end Projection
+/-- Every target of a parented root interval is unconditional. The
+operand invariant bounds the filtered list by one, and formation
+excludes an empty list. -/
+theorem RunOrigins.interval_parent (laws : StateLaws σ) (wf : st.WellFormed = true)
+    {name len root lo hi : String} {path : SPath} {mode : RangeMode} {e : Term}
+    {names : List String} {tail : List (Act σ)}
+    (ready : ReadyOperands st v names)
+    (kept : st.temporariesKept names (.formRange name len root path tr (.interval mode lo hi (some ref)) e :: tail) = true)
+    (formed : (Act.formRange name len root path tr (.interval mode lo hi (some ref)) e).formedIn st = true)
+    (refers : σ.referent tr = some ty)
+    (content : contentIn (evalAll σ v st) (st.canon ref) = some h) :
+    st.placesKnown ref = true ∧ st.tyOf (st.canon ref) = some tr ∧
+    ∃ target, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [target] ∧
+      target.root = root ∧ ∃ ver, st.rootVer target.root = some ver := by
+  obtain ⟨ver, current, _⟩ := KnownReferents.FixedSource.interval formed
+  have checks := formed
+  simp only [Act.formedIn, Bool.and_eq_true] at checks
+  have selector := checks.2.2
+  dsimp only at selector
+  simp only [Bool.and_eq_true] at selector
+  obtain ⟨⟨⟨some_, known⟩, same⟩, each⟩ := selector
+  have type := sameTy_some laws same
+  have reads : st.readsVal ref = true :=
+    List.all_eq_true.1 checks.1.1.2 ref (List.mem_append_right _ List.mem_cons_self)
+  have atRef := ready.divided laws (wellFormed_iff.mp wf) kept
+    (ref := ref) List.mem_cons_self reads known (by rw [type, Option.bind_some, refers]; rfl)
+  have canon := canon_of_has wf (has_of_tyOf type)
+  have selected := atRef h content
+  dsimp only at selected
+  rw [targetsOf_canon _ canon] at selected
+  have all : ∀ x ∈ st.targetsOf st.nodes.length ref,
+      x.root = root ∧ x.selected v (evalAll σ v st) = true := by
+    intro x mem
+    have ok := List.all_eq_true.1 each x mem
+    simp only [Bool.and_eq_true, beq_iff_eq] at ok
+    refine ⟨ok.1.1.1.1, ?_⟩
+    unfold RefTarget.selected
+    rw [List.isEmpty_iff.1 ok.1.2, Option.isNone_iff_eq_none.1 ok.2]
+    rfl
+  rcases selected with empty | ⟨target, one, _⟩
+  · rw [List.filter_eq_self.mpr (fun x mem => (all x mem).2)] at empty
+    rw [empty] at some_
+    cases some_
+  have mem : target ∈ st.targetsOf st.nodes.length ref :=
+    (List.mem_filter.1 (by rw [one]; exact List.mem_cons_self :
+      target ∈ (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)))).1
+  have eq := (all target mem).1
+  rw [← eq] at current
+  exact ⟨known, type, target, one, eq, ver, current⟩
+
+/-- The selected target supplies the version. Only the type equality
+for a range may use another target from the same list. -/
+theorem RunOrigins.slice_input (laws : StateLaws σ)
+    {name len lo hi : String} {mode : RangeMode} {e : Term} {inputs : SValuation → Prop}
+    (formed : (Act.slice name len ref mode lo hi tr e).formedIn st = true)
+    (runs : SliceRuns st a inputs ref) (admitted : inputs v) (before : CoversUnder σ st a v)
+    (selected : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t]) :
+    st.placesKnown ref = true ∧ (∃ ver, st.rootVer t.root = some ver) ∧
+      ∀ b es ks, contentIn (evalAll σ v st) (st.canon ref) = some (.range b es ks) →
+        st.tyOf (st.canon ref) = some tr := by
+  simp only [Act.formedIn, Bool.and_eq_true] at formed
+  have member := (List.mem_filter.1 (show t ∈ (st.targetsOf st.nodes.length ref).filter
+    (RefTarget.selected v (evalAll σ v st)) by rw [selected]; exact List.mem_cons_self)).1
+  refine ⟨formed.1.2, Option.isSome_iff_exists.1
+    (Bool.and_eq_true_iff.1 (List.all_eq_true.1 formed.2 t member)).2, ?_⟩
+  intro b es ks value
+  obtain ⟨other, mem, run⟩ := runs v admitted before b es ks value
+  have ok := (Bool.and_eq_true_iff.1 (List.all_eq_true.1 formed.2 other mem)).1
+  unfold Capture.isRun at run
+  obtain ⟨_, capture⟩ := Option.isSome_iff_exists.1 run
+  unfold State.sliceFormed at ok
+  rw [capture] at ok
+  dsimp only at ok
+  exact sameTy_some laws (Bool.and_eq_true_iff.1 ok).2
+
+/-- The earlier operand is asked for at its original covered valuation.
+The fresh inputs supplied for the slice cannot select another parent. -/
+theorem RunOrigins.slice_output (laws : StateLaws σ) (wf : st.WellFormed = true)
+    {name len ref lo hi : String} {mode : RangeMode} {tr : σ.Ty} {e : Term}
+    {c : ArrivalAt σ} {inputs : SValuation → Prop} {w : SValuation} {t : RefTarget}
+    (formed : (Act.slice name len ref mode lo hi tr e).formedIn st = true)
+    (made : FromAct st (.slice name len ref mode lo hi tr e) a c inputs w)
+    (covered : CoversUnder σ (st.perform (.slice name len ref mode lo hi tr e)) c w)
+    (content : let T := st.perform (.slice name len ref mode lo hi tr e);
+      contentIn (evalAll σ w T) (T.canon name) = some h)
+    (refers : σ.referent tr = some ty)
+    (one : let T := st.perform (.slice name len ref mode lo hi tr e);
+      (T.targetsOf T.nodes.length name).filter (RefTarget.selected w (evalAll σ w T)) = [t])
+    (earlier : ∀ v, inputs v → CoversUnder σ st a v →
+      (∀ source, st.has (st.canon source) = true →
+        SelectedRunAt (st.perform (.slice name len ref mode lo hi tr e)) w source → SelectedRunAt st v source) →
+      PassedLive.ParentValid st a v ref → ∀ parent,
+      (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [parent] →
+      (∀ b es ks, contentIn (evalAll σ v st) (st.canon ref) = some (.range b es ks) →
+        RunOrigins st v a parent.root (.range b es ks) ty) ∧
+      (∀ p ks base, contentIn (evalAll σ v st) (st.canon ref) = some (.ref p ks) →
+        (st.tyOf (st.canon ref)).bind σ.referent = some base →
+        RunOrigins st v a parent.root (.ref p ks) base)) :
+    let T := st.perform (.slice name len ref mode lo hi tr e)
+    T.rootVer t.root = some t.ver ∧ RunOrigins T w c t.root h ty := by
+  obtain ⟨same, v, batch, admitted, before, fresh, taken, after, value⟩ :=
+    IntervalInput.slice laws wf formed made covered content
+  subst c
+  obtain ⟨parent, selected, _, _⟩ := RunOrigins.slice_parent formed after one
+  have supplied : Later st st v (v.supply batch) := .supply wf fresh
+  have read := formed
+  simp only [Act.formedIn, Bool.and_eq_true] at read
+  have has_ : st.has (st.canon ref) = true := has_of_isVal read.1.1.1.1.1.2
+  obtain ⟨_, type⟩ := tyOf_of_has has_
+  have known : Known st ref := RootTypes.known_of_ty (st := st) (x := ref) type
+  have back : ∀ source, st.has (st.canon source) = true →
+      SelectedRunAt (st.perform (.slice name len ref mode lo hi tr e)) w source → SelectedRunAt st v source := by
+    intro source present runs target picked
+    obtain ⟨_, typed⟩ := tyOf_of_has present
+    have k : Known st source := RootTypes.known_of_ty (st := st) (x := source) typed
+    exact runs target ((filter_later after k present).trans ((filter_later supplied k present).trans picked))
+  obtain ⟨range, storage⟩ := earlier v admitted before back
+    (PassedLive.parent_valid List.mem_cons_self fresh taken) parent
+    ((filter_later supplied known has_).symm.trans selected)
+  obtain ⟨target, unique, _, _, current, origin⟩ := RunOrigins.slice_taken laws formed taken after value refers selected
+    (fun b es ks held => (range b es ks ((supplied.content has_).symm.trans held)).later supplied)
+    (fun p ks base held typed => (storage p ks base ((supplied.content has_).symm.trans held) typed).later supplied)
+  have eq : target = t := (List.cons.inj (unique.symm.trans one)).1
+  subst target
+  exact ⟨current, origin⟩
+
+end Sources
 
 section Edge
 
@@ -375,8 +501,8 @@ theorem OperandPremises.parent_paths (given : OperandPremises env start received
     RunOrigins (S.applyAll init) w c t.root h ty ∨
     ∃ pre producer since name b mid v,
       init = pre ++ producer :: since ∧ mainName producer = some name ∧
-      (∀ len root path result mode lo hi e,
-        producer ≠ .formRange name len root path result (.interval mode lo hi none) e) ∧
+      ¬ RootedInterval (S.applyAll pre) producer name ∧
+      ¬ HeldSlice (S.applyAll pre) b mid producer name ∧
       ¬ HeldRunPart (S.applyAll pre) producer v ∧
       ((S.applyAll pre).perform producer).canon name = (S.applyAll init).canon ref ∧
       ActsTaken (R.setting src) S pre a b inputs mid ∧
@@ -430,26 +556,47 @@ theorem OperandPremises.parent_paths (given : OperandPremises env start received
     ← later.names name known, targets_canon _ (canon_of_has later.after present),
     filter_later later known has_] at one
   have produced := from_one step v hv
-  by_cases direct : ∃ len root path result mode lo hi e,
-      producer = .formRange name len root path result (.interval mode lo hi none) e
+  by_cases rooted : RootedInterval (S.applyAll pre) producer name
   · left
     rw [split]
-    obtain ⟨len, root, path, result, mode, lo, hi, e, rfl⟩ := direct
-    have entry : HasEntry (S.applyAll pre) := by
-      rw [List.append_assoc] at edge
-      obtain ⟨initial, _, prefixActs, tail, _, listed, state, _⟩ := onEdge_after edge first
-      rw [List.append_assoc] at listed
-      rw [state]
-      exact transfer_entry (FormalsApart.runsKnown given.covered given.formed prem) prem.accepts listed
+    obtain ⟨len, root, path, result, mode, lo, hi, parentRef, e, rfl, bound⟩ := rooted
     obtain ⟨_, _, source⟩ := KnownReferents.FixedSource.interval stepOk
     unfold State.tyOf at typed
     rw [source.canon, source.node] at typed
     have sameTy : result = tr := Option.some.inj typed
     subst result
-    obtain ⟨target, selected, _, _, _, origin⟩ :=
-      RunOrigins.direct_taken prem.laws entry stepOk produced cv value refers
-    obtain rfl : target = t := (List.cons.inj (selected.symm.trans one)).1
-    exact origin.later later
+    rw [List.append_assoc] at edge
+    have earlier := onEdge_after edge first
+    cases parentRef with
+    | none =>
+      have entry : HasEntry (S.applyAll pre) := by
+        obtain ⟨initial, _, prefixActs, tail, _, listed, state, _⟩ := earlier
+        rw [List.append_assoc] at listed
+        rw [state]
+        exact transfer_entry (FormalsApart.runsKnown given.covered given.formed prem) prem.accepts listed
+      obtain ⟨target, selected, _, _, _, origin⟩ :=
+        RunOrigins.direct_taken prem.laws entry stepOk produced cv value refers
+      obtain rfl : target = t := (List.cons.inj (selected.symm.trans one)).1
+      exact origin.later later
+    | some parentRef =>
+      obtain ⟨sameCut, priorVal, batch, input, cover, fresh, took, afterAct, own⟩ :=
+        IntervalInput.formRange prem.laws well stepOk produced cv value
+      subst c
+      obtain ⟨_, _, ready, keptAt⟩ := given.run_operands_at earlier input cover
+      have valid : PassedLive.ParentValid (S.applyAll pre) b priorVal parentRef :=
+        PassedLive.parent_valid List.mem_cons_self fresh took
+      have supplied : Later (S.applyAll pre) (S.applyAll pre) priorVal (priorVal.supply batch) :=
+        .supply well fresh
+      obtain ⟨target, selected, _, _, _, origin⟩ :=
+        RunOrigins.parent_taken prem.laws stepOk took afterAct own (ty := ty) (fun base es ks held => by
+          rw [evalAll_supply priorVal _ batch fresh] at held
+          obtain ⟨places, parentTy, picked, unique, sameRoot, _, currentVer⟩ :=
+            RunOrigins.interval_parent prem.laws well ready keptAt stepOk refers held
+          rw [← sameRoot]
+          exact (RunOrigins.held prem.laws well ready.plain valid (bound parentRef rfl)
+            places held parentTy refers unique currentVer).later supplied)
+      obtain rfl : target = t := (List.cons.inj (selected.symm.trans one)).1
+      exact origin.later later
   · by_cases projected : HeldRunPart (S.applyAll pre) producer v
     · left
       rw [split]
@@ -466,10 +613,34 @@ theorem OperandPremises.parent_paths (given : OperandPremises env start received
       obtain ⟨_, _, ready, _⟩ := given.run_operands_at (onEdge_after edge first) admitted' before'
       exact (RunOrigins.projected_run prem.laws well ready.plain stepOk holders ordinary runs
         produced cv value refers one).later later
-    · right
-      refine ⟨pre, producer, since, name, b, mid, v, rfl, main, ?_, projected, canonical, first, produced, ?_⟩
-      · exact fun len root path result mode lo hi e eq => direct ⟨len, root, path, result, mode, lo, hi, e, eq⟩
-      · rw [split]
+    · by_cases slice : HeldSlice (S.applyAll pre) b mid producer name
+      · left
+        rw [split]
+        obtain ⟨len, parentRef, mode, lo, hi, result, e, rfl, holders, runs⟩ := slice
+        have source := KnownReferents.FixedSource.slice stepOk
+        unfold State.tyOf at typed
+        rw [source.canon, source.node] at typed
+        have sameTy : result = tr := Option.some.inj typed
+        subst result
+        rw [List.append_assoc] at edge
+        refine RunOrigins.later ?_ later
+        refine (RunOrigins.slice_output prem.laws well stepOk produced cv value refers one ?_).2
+        intro u input cover _ valid target picked
+        obtain ⟨_, _, ready, _⟩ := given.run_operands_at (onEdge_after edge first) input cover
+        obtain ⟨places, ⟨_, rootVer⟩, rangeType⟩ :=
+          RunOrigins.slice_input prem.laws stepOk runs input cover picked
+        constructor
+        · intro base es keys held
+          exact RunOrigins.held prem.laws well ready.plain valid holders places held
+            (rangeType base es keys held) refers picked rootVer
+        · intro base keys storage held type
+          obtain ⟨_, parentTy, reference⟩ := Option.bind_eq_some_iff.1 type
+          exact RunOrigins.held prem.laws well ready.plain valid holders places held
+            parentTy reference picked rootVer
+      · right
+        refine ⟨pre, producer, since, name, b, mid, v, rfl, main, rooted, slice, projected,
+          canonical, first, produced, ?_⟩
+        rw [split]
         exact ⟨cv, later, value, typed, one, fun origin => origin.later later⟩
 
 /-- Both kinds of division use the same holder or earlier producer.
@@ -499,116 +670,12 @@ theorem OperandPremises.divided_paths (given : OperandPremises env start receive
   have pending := available.resolve_left holders
   rcases given.parent_paths edge taken evals made parent (Classical.byContradiction holders)
       holds covered value typed refers one with
-    origin | ⟨pre, producer, since, n, d, mid, v, split, named, indirect, other, canonical,
+    origin | ⟨pre, producer, since, n, d, mid, v, split, named, indirect, unsliced, other, canonical,
       prefixActs, produced, cv, _⟩
   · exact origin
-  · exact False.elim (pending ⟨pre, producer, since, n, d, mid, v, split, named, indirect, other,
+  · exact False.elim (pending ⟨pre, producer, since, n, d, mid, v, split, named, indirect, unsliced, other,
       canonical, prefixActs, produced, cv⟩)
 
 end Edge
-
-variable {σ : StateSetting} {st : State σ} {a : ArrivalAt σ} {v : SValuation}
-  {ref : String} {t : RefTarget} {h : Held} {tr ty : σ.Ty}
-
-/-- Every target of a parented root interval is unconditional. The
-operand invariant bounds the filtered list by one, and formation
-excludes an empty list. -/
-theorem RunOrigins.interval_parent (laws : StateLaws σ) (wf : st.WellFormed = true)
-    {name len root lo hi : String} {path : SPath} {mode : RangeMode} {e : Term}
-    {names : List String} {tail : List (Act σ)}
-    (ready : ReadyOperands st v names)
-    (kept : st.temporariesKept names (.formRange name len root path tr (.interval mode lo hi (some ref)) e :: tail) = true)
-    (formed : (Act.formRange name len root path tr (.interval mode lo hi (some ref)) e).formedIn st = true)
-    (refers : σ.referent tr = some ty)
-    (content : contentIn (evalAll σ v st) (st.canon ref) = some h) :
-    st.placesKnown ref = true ∧ st.tyOf (st.canon ref) = some tr ∧
-    ∃ target, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [target] ∧
-      target.root = root ∧ ∃ ver, st.rootVer target.root = some ver := by
-  obtain ⟨ver, current, _⟩ := KnownReferents.FixedSource.interval formed
-  have checks := formed
-  simp only [Act.formedIn, Bool.and_eq_true] at checks
-  have selector := checks.2.2
-  dsimp only at selector
-  simp only [Bool.and_eq_true] at selector
-  obtain ⟨⟨⟨some_, known⟩, same⟩, each⟩ := selector
-  have type := sameTy_some laws same
-  have reads : st.readsVal ref = true :=
-    List.all_eq_true.1 checks.1.1.2 ref (List.mem_append_right _ List.mem_cons_self)
-  have atRef := ready.divided laws (wellFormed_iff.mp wf) kept
-    (ref := ref) List.mem_cons_self reads known (by rw [type, Option.bind_some, refers]; rfl)
-  have canon := canon_of_has wf (has_of_tyOf type)
-  have selected := atRef h content
-  dsimp only at selected
-  rw [targetsOf_canon _ canon] at selected
-  have all : ∀ x ∈ st.targetsOf st.nodes.length ref,
-      x.root = root ∧ x.selected v (evalAll σ v st) = true := by
-    intro x mem
-    have ok := List.all_eq_true.1 each x mem
-    simp only [Bool.and_eq_true, beq_iff_eq] at ok
-    refine ⟨ok.1.1.1.1, ?_⟩
-    unfold RefTarget.selected
-    rw [List.isEmpty_iff.1 ok.1.2, Option.isNone_iff_eq_none.1 ok.2]
-    rfl
-  rcases selected with empty | ⟨target, one, _⟩
-  · rw [List.filter_eq_self.mpr (fun x mem => (all x mem).2)] at empty
-    rw [empty] at some_
-    cases some_
-  have mem : target ∈ st.targetsOf st.nodes.length ref :=
-    (List.mem_filter.1 (by rw [one]; exact List.mem_cons_self :
-      target ∈ (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)))).1
-  have eq := (all target mem).1
-  rw [← eq] at current
-  exact ⟨known, type, target, one, eq, ver, current⟩
-
-/-- The earlier operand is asked for at its original covered valuation.
-The fresh inputs supplied for the slice cannot select another parent. -/
-theorem RunOrigins.slice_output (laws : StateLaws σ) (wf : st.WellFormed = true)
-    {name len ref lo hi : String} {mode : RangeMode} {tr : σ.Ty} {e : Term}
-    {c : ArrivalAt σ} {inputs : SValuation → Prop} {w : SValuation} {t : RefTarget}
-    (formed : (Act.slice name len ref mode lo hi tr e).formedIn st = true)
-    (made : FromAct st (.slice name len ref mode lo hi tr e) a c inputs w)
-    (covered : CoversUnder σ (st.perform (.slice name len ref mode lo hi tr e)) c w)
-    (content : let T := st.perform (.slice name len ref mode lo hi tr e);
-      contentIn (evalAll σ w T) (T.canon name) = some h)
-    (refers : σ.referent tr = some ty)
-    (one : let T := st.perform (.slice name len ref mode lo hi tr e);
-      (T.targetsOf T.nodes.length name).filter (RefTarget.selected w (evalAll σ w T)) = [t])
-    (earlier : ∀ v, inputs v → CoversUnder σ st a v →
-      (∀ source, st.has (st.canon source) = true →
-        SelectedRunAt (st.perform (.slice name len ref mode lo hi tr e)) w source → SelectedRunAt st v source) →
-      PassedLive.ParentValid st a v ref → ∀ parent,
-      (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [parent] →
-      (∀ b es ks, contentIn (evalAll σ v st) (st.canon ref) = some (.range b es ks) →
-        RunOrigins st v a parent.root (.range b es ks) ty) ∧
-      (∀ p ks base, contentIn (evalAll σ v st) (st.canon ref) = some (.ref p ks) →
-        (st.tyOf (st.canon ref)).bind σ.referent = some base →
-        RunOrigins st v a parent.root (.ref p ks) base)) :
-    let T := st.perform (.slice name len ref mode lo hi tr e)
-    T.rootVer t.root = some t.ver ∧ RunOrigins T w c t.root h ty := by
-  obtain ⟨same, v, batch, admitted, before, fresh, taken, after, value⟩ :=
-    IntervalInput.slice laws wf formed made covered content
-  subst c
-  obtain ⟨parent, selected, _, _⟩ := RunOrigins.slice_parent formed after one
-  have supplied : Later st st v (v.supply batch) := .supply wf fresh
-  have read := formed
-  simp only [Act.formedIn, Bool.and_eq_true] at read
-  have has_ : st.has (st.canon ref) = true := has_of_isVal read.1.1.1.1.1.2
-  obtain ⟨_, type⟩ := tyOf_of_has has_
-  have known : Known st ref := RootTypes.known_of_ty (st := st) (x := ref) type
-  have back : ∀ source, st.has (st.canon source) = true →
-      SelectedRunAt (st.perform (.slice name len ref mode lo hi tr e)) w source → SelectedRunAt st v source := by
-    intro source present runs target picked
-    obtain ⟨_, typed⟩ := tyOf_of_has present
-    have k : Known st source := RootTypes.known_of_ty (st := st) (x := source) typed
-    exact runs target ((filter_later after k present).trans ((filter_later supplied k present).trans picked))
-  obtain ⟨range, storage⟩ := earlier v admitted before back
-    (PassedLive.parent_valid List.mem_cons_self fresh taken) parent
-    ((filter_later supplied known has_).symm.trans selected)
-  obtain ⟨target, unique, _, _, current, origin⟩ := RunOrigins.slice_taken laws formed taken after value refers selected
-    (fun b es ks held => (range b es ks ((supplied.content has_).symm.trans held)).later supplied)
-    (fun p ks base held typed => (storage p ks base ((supplied.content has_).symm.trans held) typed).later supplied)
-  have eq : target = t := (List.cons.inj (unique.symm.trans one)).1
-  subst target
-  exact ⟨current, origin⟩
 
 end Kernel.DescribeProof

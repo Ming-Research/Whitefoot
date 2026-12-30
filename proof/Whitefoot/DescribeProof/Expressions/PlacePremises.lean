@@ -291,6 +291,28 @@ def HeldRunPart {σ : StateSetting} (S : State σ) (act : Act σ) (w : SValuatio
     S.holdersOf parent ≠ [] ∧ HeldReferences.PartOrdinary S parent path ∧
     SelectedRunAt (S.perform act) w parent
 
+/-- An earlier interval can start at storage or divide a range
+held at its own production cut. No holder is needed at the later use. -/
+def RootedInterval {σ : StateSetting} (st : State σ) (act : Act σ) (name : String) : Prop :=
+  ∃ len root path result mode lo hi parent e,
+    act = .formRange name len root path result (.interval mode lo hi parent) e ∧
+    ∀ ref, parent = some ref → st.holdersOf ref ≠ []
+
+/-- The range case of a slice needs a target witnessing its type.
+This fact follows from the base cut independently of any holder. -/
+def SliceRuns {σ : StateSetting} (st : State σ) (a : ArrivalAt σ)
+    (inputs : SValuation → Prop) (ref : String) : Prop :=
+  ∀ v, inputs v → CoversUnder σ st a v → ∀ b es ks,
+    contentIn (evalAll σ v st) (st.canon ref) = some (.range b es ks) →
+      ∃ t ∈ st.targetsOf st.nodes.length ref, t.capture.isRun = true
+
+/-- At an earlier slice the held source and its range classification
+suffice for either a storage slice or a subrange. -/
+def HeldSlice {σ : StateSetting} (st : State σ) (a : ArrivalAt σ)
+    (inputs : SValuation → Prop) (act : Act σ) (name : String) : Prop :=
+  ∃ len ref mode lo hi tr e, act = .slice name len ref mode lo hi tr e ∧
+    st.holdersOf ref ≠ [] ∧ SliceRuns st a inputs ref
+
 /-- The remaining producer must have given the very name used at
 division, up to canonicalization. An endpoint's unrelated reference
 does not suffice. -/
@@ -298,8 +320,8 @@ def PendingParent {σ : StateSetting} (S : State σ) (init : List (Act σ))
     (a c : ArrivalAt σ) (inputs : SValuation → Prop) (ref : String) : Prop :=
   ∃ pre producer since name b mid v,
     init = pre ++ producer :: since ∧ mainName producer = some name ∧
-    (∀ len root path result mode lo hi e,
-      producer ≠ .formRange name len root path result (.interval mode lo hi none) e) ∧
+    ¬ RootedInterval (S.applyAll pre) producer name ∧
+    ¬ HeldSlice (S.applyAll pre) b mid producer name ∧
     ¬ HeldRunPart (S.applyAll pre) producer v ∧
     ((S.applyAll pre).perform producer).canon name = (S.applyAll init).canon ref ∧
     ActsTaken σ S pre a b inputs mid ∧ FromAct (S.applyAll pre) producer b c mid v ∧
@@ -312,14 +334,6 @@ def BoundInterval {σ : StateSetting} (S : State σ) (init : List (Act σ))
   ∃ name len root path tr mode lo hi parent e,
     act = .formRange name len root path tr (.interval mode lo hi parent) e ∧
     ∀ ref, parent = some ref → (S.applyAll init).holdersOf ref ≠ [] ∨ ¬ PendingParent S init a c inputs ref
-
-/-- The range case of a slice needs a target witnessing its type.
-This fact follows from the base cut independently of any holder. -/
-def SliceRuns {σ : StateSetting} (st : State σ) (a : ArrivalAt σ)
-    (inputs : SValuation → Prop) (ref : String) : Prop :=
-  ∀ v, inputs v → CoversUnder σ st a v → ∀ b es ks,
-    contentIn (evalAll σ v st) (st.canon ref) = some (.range b es ks) →
-      ∃ t ∈ st.targetsOf st.nodes.length ref, t.capture.isRun = true
 
 /-- As for a root interval, a temporary source can be traced locally
 when every matching producer has a path proof. -/
