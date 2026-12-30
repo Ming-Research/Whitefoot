@@ -268,7 +268,7 @@ theorem values_apart (va : ViewsAgree tc pr bodies prog states vm) (limit : coar
             refine List.all_eq_true.mpr fun u hu => List.all_eq_true.mpr fun l hl =>
               List.all_eq_true.mpr fun m hm => ?_
             obtain ⟨w, hw, rw'⟩ := names l hl
-            have src := List.all_eq_true.mp off u (List.mem_filter.mp hu).1
+            have src := List.all_eq_true.mp (Bool.and_eq_true.mp off).1 u (List.mem_filter.mp hu).1
             obtain ⟨z, hz, rz⟩ := List.any_eq_true.mp (List.all_eq_true.mp src m hm)
             have d := effects_apart whole (place_accesses hx hw) (offset_accesses hy hz)
               (by simp) rfl (plain w (value_path hx (List.mem_append_left _ hw)))

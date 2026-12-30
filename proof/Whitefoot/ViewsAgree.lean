@@ -229,11 +229,20 @@ def OverlapAt.sameArg (o : OverlapAt T) (st : AState T) : Arg T → CallArg → 
   | .own (.lit _), .byValue move place _ _ => !move && place.isNone
   | _, _ => false
 
+/-- Simple integer selectors read the binding itself. A byte key reads
+the range named by its holder, represented by one static path [OP-4]. -/
+def RPlace.selectorInputs (p : RPlace T) (b : Body T) : List (RPlace T) :=
+  let integers := (p.steps.flatMap StepR.offsets).filterMap fun i =>
+    (b.syms.find? (·.1 == i)).map fun pair => wholeOf pair.2
+  integers ++ p.keyOperands b
+
 /-- The reads needed to select a by-value argument belong to that
 argument in the pairwise comparison [EFF-5]. -/
 def OverlapAt.sameOffsets (o : OverlapAt T) (b : Body T) (st : AState T) : Arg T → CallArg → Bool
   | .own (.use p _), .byValue _ _ offsets _ =>
-    (p.innerPlaces b).all fun q => (Kernel.resolve st q).all (o.names offsets)
+    let inner := p.innerPlaces b
+    let named := fun q => (Kernel.resolve st q).all (o.names offsets)
+    inner.all named && (p :: inner).all fun q => (q.selectorInputs b).all named
   | _, _ => true
 
 /-- The paths a call names, with its callee's row substituted. -/

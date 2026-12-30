@@ -238,4 +238,39 @@ private def beforeWrite (borrow : Bool) : Bool × Bool :=
 #eval expectEq "only by-value offsets join the comparison against a later callee write"
   [beforeWrite true, beforeWrite false] [(true, true), (true, false)]
 
+/-- Omitting the inner binding or key would hide a conflict with
+the second argument. Compare the incomplete and complete call views
+separately from the EFF-5 verdict on each one. -/
+private def nestedComparison (key : Bool) : Bool × Bool × Bool × Bool × Bool :=
+  let src := if key then at_ "table" [.key 100, .payload 1 0]
+    else at_ "b" [.index "Slots<u64>" 100]
+  let b : Body T := {
+    locals := [("a", "Slots<u64>", .own), ("b", "Slots<u64>", .own),
+      ("table", "Map<u8>", .own), ("i", "u64", .own), ("j", "u64", .own),
+      ("k", "Range<u8>", .ref), ("bytes", "Slots<u8>", .own), ("other", "Slots<u8>", .own)]
+    syms := [(100, if key then "k" else "i")]
+    offsets := (Array.replicate 103 none).push (some (src, .bare)) }
+  let st := ({} : AState T).bindRef "k" [.path (at_ "bytes" [.range "Slots<u8>" 103 104])]
+  let inner := if key then own "table" [.index "key", .payload "1" "0"] else own "b" [.index "i"]
+  -- The fixture resolver normally treats every named index as an integer.
+  let locate := fun p => if key && p == inner then some (Loc.path src) else resolveIn cells b [] p
+  let o : OverlapAt T := ⟨cells, fun _ => false, locate, []⟩
+  let arg := Arg.own (bare (at_ "a" [.index "Slots<u64>" 103]))
+  let input := if key then own "bytes" [.range "zero" "one"] else own "i"
+  let actual := fun offsets => CallArg.byValue false (some (own "a" [.index "zero"])) offsets "n"
+  let missing := actual [inner]
+  let complete := actual [inner, input]
+  let callee := if key then bnd [valP "n" "u64", valP "owner" "Slots<u8>"] []
+    else bnd [valP "n" "u64", refP "cursor" "u64"] [Probe.Calls.ent .writes "cursor" []]
+  let compareAt := fun first second =>
+    let arg2 := if key then moveArg (own second) else CallArg.ref [own second]
+    accessesApart callee o { callee := "g", args := [first, arg2] }
+  let conflict := if key then "bytes" else "i"
+  (o.sameOffsets b st arg missing, o.sameOffsets b st arg complete,
+    compareAt missing conflict, compareAt complete conflict, compareAt complete (if key then "other" else "j"))
+
+#eval expectEq "each value argument names its nested binding and key bytes"
+  ([false, true].map nestedComparison)
+  (List.replicate 2 (false, true, true, false, true))
+
 end UpdateOffset
