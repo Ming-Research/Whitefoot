@@ -212,13 +212,13 @@ def linkedDecl (fn : Fn Ty RelClause) (contract : Contract) (operation : Option 
 /-- The declarations of this linked source by instance name. A host
 contract with clauses needs the original block from its declaration.
 Leaving a declaration out denies its call a site. -/
-def LinkedCode.withDeclarations (code : LinkedCode SourcePt) (src : Source)
+def declarationSource (boundaries : List (Fn Ty RelClause × Option Specialization)) (src : Source)
     (calls : List ((String × Nat) × CallName)) : Source :=
-  let supplied := code.definitions.filterMap fun d => do
-    let app ← d.selected
+  let supplied := boundaries.filterMap fun (fn, selected) => do
+    let app ← selected
     let consts := app.consts.flatMap fun a => (constTerm a).names
-    let decl ← linkedDecl d.fn app.contract (some app.fn.name) consts
-    return (d.fn.name, decl)
+    let decl ← linkedDecl fn app.contract (some app.fn.name) consts
+    return (fn.name, decl)
   let hosts := calls.filterMap fun (_, name) => do
     match name with
     | .supplied _ => none
@@ -231,5 +231,15 @@ def LinkedCode.withDeclarations (code : LinkedCode SourcePt) (src : Source)
         { params := fn.boundary.params.map (·.name), result := "result", requires := [], ensures := [] }
       return (fn.name, ← linkedDecl fn contract none)
   { src with linked := supplied ++ hosts }
+
+/-- Both representations of code present the same declaration data
+to the source judgments. -/
+def sourceWithDefinitions {P : Type} (defs : List (Definition P)) (src : Source)
+    (calls : List ((String × Nat) × CallName)) : Source :=
+  declarationSource (defs.map fun d => (d.fn, d.selected)) src calls
+
+def LinkedCode.withDeclarations (code : LinkedCode SourcePt) (src : Source)
+    (calls : List ((String × Nat) × CallName)) : Source :=
+  sourceWithDefinitions code.definitions src calls
 
 end Kernel.Prelude

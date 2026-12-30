@@ -835,12 +835,13 @@ theorem linkDefinitions_length {inv : Inventory} {inputs : Inputs} {apps : List 
 
 /-- The execution inputs may change the rows and their release walks,
 but not which declaration a given index executes or where it starts. -/
-theorem linkDefinitions_same_instance {inv : Inventory} {left right : Inputs} {apps : List Application}
-    {enter resume : Nat → P} {ds es : List (Definition P)}
+theorem linkDefinitions_same_instance {Q : Type} {inv : Inventory} {left right : Inputs} {apps : List Application}
+    {enter resume : Nat → P} {start next : Nat → Q} {ds : List (Definition P)} {es : List (Definition Q)}
     (l : linkDefinitions inv left apps enter resume = some ds)
-    (r : linkDefinitions inv right apps enter resume = some es)
+    (r : linkDefinitions inv right apps start next = some es)
     {i : Nat} {d : Definition P} (hd : ds[i]? = some d) :
-    ∃ e, es[i]? = some e ∧ d.fn = e.fn ∧ d.entry = enter i ∧ e.entry = enter i := by
+    ∃ e, es[i]? = some e ∧ d.fn = e.fn ∧ d.selected = e.selected ∧
+      d.entry = enter i ∧ e.entry = start i := by
   have bound : i < es.length := by
     rw [linkDefinitions_length r, ← linkDefinitions_length l]
     exact (List.getElem?_eq_some_iff.mp hd).1
@@ -851,9 +852,33 @@ theorem linkDefinitions_same_instance {inv : Inventory} {left right : Inputs} {a
   cases Option.some.inj (ha.symm.trans ha')
   cases Option.some.inj (hs.symm.trans hs')
   rw [eq]
-  refine ⟨?_, (supply_stays built).at_, (supply_stays built').at_⟩
+  refine ⟨?_, rfl, (supply_stays built).at_, (supply_stays built').at_⟩
   show { orig.fn with name := app.id } = { orig'.fn with name := app.id }
   rw [(supply_stays built).same, (supply_stays built').same]
+
+/-- The caller sees the same contracts, names and effects for any two
+successful links of these applications, including across point types. -/
+theorem sourceWithDefinitions_eq {Q : Type} {inv : Inventory} {left right : Inputs} {apps : List Application}
+    {enter resume : Nat → P} {start next : Nat → Q} {ds : List (Definition P)} {es : List (Definition Q)}
+    (l : linkDefinitions inv left apps enter resume = some ds)
+    (r : linkDefinitions inv right apps start next = some es)
+    (src : Source) (calls : List ((String × Nat) × CallName)) :
+    sourceWithDefinitions ds src calls = sourceWithDefinitions es src calls := by
+  unfold sourceWithDefinitions
+  apply congrArg (fun bs => declarationSource bs src calls)
+  apply List.ext_getElem?
+  intro i
+  rw [List.getElem?_map, List.getElem?_map]
+  cases hd : ds[i]? with
+  | none =>
+    have bound : es.length ≤ i := by
+      rw [linkDefinitions_length r, ← linkDefinitions_length l]
+      exact List.getElem?_eq_none_iff.mp hd
+    rw [List.getElem?_eq_none bound]
+    rfl
+  | some d =>
+    obtain ⟨e, he, fn, selected, _, _⟩ := linkDefinitions_same_instance l r hd
+    simp [he, fn, selected]
 
 /-- A resolved call at this token enters the first row of the selected
 application. Retain the original declaration for object and operation
