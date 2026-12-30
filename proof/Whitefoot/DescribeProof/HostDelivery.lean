@@ -333,6 +333,11 @@ theorem owned_delivery (h : DescribePremises w permits src env start received)
       StoreKept R src (m :: prior) s made earlier g store events (.host fn args waits dest writes next)
         (st.applyAll e.acts) c.info a1 values a2 params entry atEnd →
       ResultGiven R src c.info a1 a2 params entry →
+      HostGives R src made g strand store fn args writes params answer
+        (env.inputs.hostWrites g.origin (made.counts g.origin).hostCalls) →
+      HostWrote (m :: prior) s made earlier g strand store events fn args waits dest writes next answer
+        (env.inputs.hostWrites g.origin (made.counts g.origin).hostCalls) atEnd →
+      Arrivals.JoinWrite (Readable id s strand.holding) atEnd.trace m.trace dest →
       SameOn (Readable id s strand.holding) store last → last.put dest (some answer) = some m.store →
       ReceivesDelivery R src m prior s f e c st a1 values a2 entry) →
     ∃ a2 params atEnd,
@@ -351,7 +356,7 @@ theorem owned_delivery (h : DescribePremises w permits src env start received)
     obtain ⟨p, hp, _⟩ := List.mem_map.mp listed
     obtain ⟨there, mode⟩ := List.mem_filter.mp hp
     exact owned ⟨p, there, by simpa using mode⟩
-  obtain ⟨frame, moment, _, meets, fixed, atEnd, first, last, wrote, ended, initial, puts, _, _, final, _, put⟩ :=
+  obtain ⟨frame, moment, fit, meets, fixed, atEnd, first, last, wrote, ended, initial, puts, _, _, final, delivery, put⟩ :=
     host_ended (ty := ty) (written := written) h free so.execution ready arrives row same (by rw [name]; exact declared) passed
   have kept := read_only_kept ended kind agree callee (by rw [callee, noWrites]) (.inr (plain owned))
     folds typed returned (fun v _ _ => compare (fun refs => (owned refs).elim) v) entry
@@ -369,6 +374,8 @@ theorem owned_delivery (h : DescribePremises w permits src env start received)
   exact host_goes_on h covered accepted free known parts so reads ready arrives row closed moment
     hf live source point called at_ acts initialVersions given kind agree ordinary supplied contract ctx type
     callee fixed wrote meets kept fun post =>
-      takes _ params atEnd last frame saved_ kept post (initial.trans final) put
+      takes _ params atEnd last frame saved_ kept post
+        ⟨sig, ty, written, targets, by rw [name]; exact declared, passed, fit, meets⟩
+        wrote delivery (initial.trans final) put
 
 end Kernel.DescribeProof.HostCalls

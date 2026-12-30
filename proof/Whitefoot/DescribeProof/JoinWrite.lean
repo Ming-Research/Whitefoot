@@ -140,11 +140,13 @@ theorem JoinWrite.valid (write : JoinWrite Z t t' p) (reads : Z r)
 
 /-- The validity test of the declaration that takes the result. Its own
 value is owned, so it binds no reference. -/
-theorem JoinWrite.history {σ : StateSetting} {hist : Array Event → σ.History} (reads : ReadsTrace σ hist)
+theorem JoinWrite.history_at {σ : StateSetting} {hist : Array Event → σ.History} (reads : ReadsTrace σ hist)
     {st : State σ} {act : ActId} {a b : ArrivalAt σ} (before : a.history = hist t) (after : b.history = hist t')
     (write : JoinWrite Z t t' p) (refs : RefsLast st act t a)
     (own : ∀ x, Z (.binding act x))
     (within : ∀ r ∈ st.roots, ∀ held, a.store.get? (Place.binding act r.1) = some held →
+      (refValid t (.binding act r.1) = true →
+        ∃ i, lastBind t (.binding act r.1) = some (i, held.targets.getD [], held.support)) →
       refValid t (.binding act r.1) = true → ∀ q ∈ held.places, Z q.root)
     (v : Owned) : historyAfter st a b p (some (.owned v)) (.write p) = true := by
   rw [historyAfter, Bool.and_eq_true, Bool.or_eq_true]
@@ -159,6 +161,15 @@ theorem JoinWrite.history {σ : StateSetting} {hist : Array Event → σ.History
     obtain ⟨rfl, last⟩ := refs x mem q at_ held there refers
     right
     rw [before, after, (reads t _).1, (reads t' _).1]
-    exact write.valid (own x.1) last (within x mem held there)
+    exact write.valid (own x.1) last (within x mem held there last)
+
+theorem JoinWrite.history {σ : StateSetting} {hist : Array Event → σ.History} (reads : ReadsTrace σ hist)
+    {st : State σ} {act : ActId} {a b : ArrivalAt σ} (before : a.history = hist t) (after : b.history = hist t')
+    (write : JoinWrite Z t t' p) (refs : RefsLast st act t a)
+    (own : ∀ x, Z (.binding act x))
+    (within : ∀ r ∈ st.roots, ∀ held, a.store.get? (Place.binding act r.1) = some held →
+      refValid t (.binding act r.1) = true → ∀ q ∈ held.places, Z q.root)
+    (v : Owned) : historyAfter st a b p (some (.owned v)) (.write p) = true := by
+  exact write.history_at reads before after refs own (fun r mem held there _ => within r mem held there) v
 
 end Kernel.DescribeProof.Arrivals

@@ -2738,6 +2738,7 @@ import Whitefoot.DescribeProof.InPlacePropagation
 import Whitefoot.DescribeProof.InPlaceExit
 import Whitefoot.DescribeProof.HostOutcome
 import Whitefoot.DescribeProof.HostResult
+import Whitefoot.DescribeProof.HostResultHistory
 import Whitefoot.DescribeProof.HostDelivery
 import Whitefoot.DescribeProof.HostStore
 import Whitefoot.DescribeProof.HostList

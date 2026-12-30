@@ -92,42 +92,4 @@ theorem delivery_store {R : Reader} {w : Witness R} {permits : HostPermits} {src
   · exact SameOn.trans ⟨fun r hr => (agree.root r hr).symm,
       fun a x hx => (agree.act a x hx).symm⟩ later
 
-/-- Apply the host write-back judgment only at the post-parameter
-arrival. The separation proof uses that same store and result. -/
-theorem host_update {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
-    {m made atEnd : Machine SourcePt} {prior earlier : List (Machine SourcePt)}
-    {s : StrandId} {f g : Frame SourcePt} {strand : Strand SourcePt} {store : Store}
-    {events : List RowEvent} {fn : HostFn} {args : List Owned} {waits : Bool}
-    {dest : Place} {writes : List Place} {next : SourcePt}
-    {q : SPt} {pre rest : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
-    {st : State (R.setting src)} {inputs out : SValuation → Prop} {a1 a2 b : ArrivalAt (R.setting src)}
-    {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
-    {put : Act (R.setting src)} {ver : String}
-    (laws : StateLaws (R.setting src)) (wf : (st.applyAll pre).WellFormed = true)
-    (formed : info.formedIn (st.applyAll pre) = true)
-    (writesBack : HostCallWritesBack R src env start m prior)
-    (apart : CallWriteApart R src env start m prior) (reads : ReadsThere R src m prior)
-    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
-    (row : CallRow R src prior s f.readAct made earlier g strand store events (.host fn args waits dest writes next))
-    (at_ : ArgumentsAt R src made earlier s g q pre info (put :: rest) st inputs a1 out)
-    (given : ArgumentsGiven R src made s g st pre info (R.reading src made earlier s g) inputs store events
-      (.host fn args waits dest writes next) a1 out)
-    (kept : StoreKept R src (m :: prior) s made earlier g store events (.host fn args waits dest writes next)
-      (st.applyAll pre) info a1 out a2 params result atEnd)
-    (post : ResultGiven R src info a1 a2 params result)
-    (shape : (∃ root path, put = .write root path (.value info.result) ver) ∨
-      ∃ ref path, put = .through ref path (.value info.result) ver)
-    (wrote : a2.store.put dest (some result.held) = some b.store) (same : a2.sameBut b) :
-    let S := callContinuation (R.setting src) (st.applyAll pre) info
-    let vs := FromCall (st.applyAll pre) info a1 a2 result.held out
-    put.formedIn S = true → FormsProof.FormalsNamed S →
-    historyAfter S a2 b dest (some result.held) (.write dest) = true →
-    ActsTaken (R.setting src) S [put] a2 b vs (FromAct S put a2 b vs) := by
-  intro S vs ok named history
-  obtain ⟨typed, resolves⟩ := writesBack s f ready arrives made earlier g strand store events
-    fn args waits dest writes next row q pre info put rest st inputs a1 out at_ given a2 params result atEnd kept post
-  refine update_taken laws wf formed shape ok typed named post.typed wrote same history ?_
-  exact fun v hv cov => ⟨resolves v hv cov,
-    write_back_apart apart reads ready arrives row at_ given kept post rfl hv cov⟩
-
 end Kernel.DescribeProof.HostCalls
