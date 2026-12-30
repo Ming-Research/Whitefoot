@@ -1,3 +1,4 @@
+import Whitefoot.ReadProgram.DescriptorCells
 import Whitefoot.ChapterSettingProof.OwnSteps
 import Whitefoot.DescribeProof.Expressions.DescriptorActs
 import Whitefoot.DescribeProof.Expressions.DescriptorCase
