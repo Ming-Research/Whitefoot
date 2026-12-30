@@ -56,7 +56,8 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
     HasEntry T ∧ TypedAt T v a ∧ t.entriesLength = false ∧
       ((∀ d, T.formal? t.root = some d →
         (d.writes ≠ [] ∧ formalValid T a t.root = true ∧ T.passedKept t.root = true) ∨
-        (WholeCopy T d t ∧ heldReferenceValid T a v ref = true ∧ T.holdersOf ref ≠ [])) →
+        (WholeCopy T d t ∧ ((heldReferenceValid T a v ref = true ∧ T.holdersOf ref ≠ []) ∨
+          T.canon ref ∈ madeAfter S [] pre))) →
       (∀ x ∈ g.typedPlaces ty, ∃ u ∈ rootPlaces T a t.root,
         LedFrom (R.setting src) a.store u.1 u.2 x.1 x.2) ∧
       ∀ d c base, T.formal? t.root = some d → a.capture d = some c →
@@ -74,7 +75,7 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
   have listed : (SPt.of f.point, some S, pre ++ []) ∈ (R.symbolic src).transfers (R.derives src) := by
     rw [List.append_nil]
     exact transfer
-  obtain ⟨_, ok, init, here⟩ := prefix_points know h.accepts plain types (pre := pre) (post := [])
+  obtain ⟨made, ok, init, here⟩ := prefix_with_names know h.accepts plain types (pre := pre) (post := [])
     listed wf at_.taken (points S at_.state)
   obtain ⟨A, al, tracked⟩ := live_tracked h.laws wf ok init at_.taken given cover live
   have entry := transfer_entry know h.accepts (pre := pre) (post := []) listed
@@ -84,7 +85,8 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
   obtain ⟨tg, only, settled⟩ := tracked_name canon tracked content type refers known
   obtain rfl := (List.cons.inj (only.symm.trans one)).1
   have ordinary := call_target_ordinary called mem passed canon one
-  have was := (here v given cover).2 trivial
+  have names := (here v given cover).2 trivial
+  have was := names.1
   refine ⟨entry, was, ordinary, ?_⟩
   intro casesAt
   refine paths_from_target h.laws entry cover al was settled.at_ ?_ ordinary ?_
@@ -93,9 +95,13 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
     · exact .inl (reached_mem place)
     · exact .inr ⟨word, settled.word x hx word⟩
   · intro d formal
-    rcases casesAt d formal with retained | ⟨whole, valid, held⟩
+    rcases casesAt d formal with retained | ⟨whole, source⟩
     · exact .inl retained
-    · refine .inr ⟨whole, typed_holder h.laws entry.1 cover al was valid held g tr ty content type refers ?_⟩
+    · have typedName : TypedName (S.applyAll pre) v a.store ((S.applyAll pre).canon ref) := by
+        rcases source with ⟨valid, held⟩ | new
+        · exact typed_holder h.laws entry.1 cover al was valid held
+        · exact names.2 _ (madeAfter_mono pre S (List.nil_subset made) new)
+      refine .inr ⟨whole, typedName g tr ty content type refers ?_⟩
       unfold State.placesKnown
       rw [known_canon _ _ canon]
       exact known
