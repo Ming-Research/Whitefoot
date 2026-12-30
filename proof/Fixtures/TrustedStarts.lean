@@ -1019,6 +1019,87 @@ theorem no_shrink_call (reqs : List RelClause) (val : Valuation) (e : EntryCall 
     ⟨⟨.refParam "v", []⟩, List.mem_append_left _ (by simp [Boundary.rowCovers, shrink, Probe.Calls.ent]), rfl, rfl⟩
     ⟨⟨.refParam "w", [.part .last]⟩, List.mem_append_left _ (by simp [Boundary.rowCovers, shrink, Probe.Calls.ent]), rfl, rfl⟩ val e
 
+namespace LastOnly
+
+-- A declared effect can be unused. Keep the signature, caller handle,
+-- capacity and machine row fixed when removing the last occupied slot.
+private def program : SuppliedCallStates.Prog :=
+  { what := "declare a last-slot write without executing it"
+    text := FirstCaseCorners.textOf [
+      "fn main(w: &Slots<u64, 2>) -> result: u64 writes(w.last) {",
+      "  return 0_u64;", "}"]
+    tys := [("w", .ref (.one window))]
+    parts := [("main", [("w", { path := [], selection := .window "last" })])] }
+
+private def body : Body Ty :=
+  { params := [("w", window, .ref)], results := [.u64], row := [⟨.writes, ⟨"w", []⟩⟩] }
+
+private def input (full : Bool) : EntryStart :=
+  let slots := if full then two else OwnFixture.storage 0 2 0 [none, none]
+  { args := passes "w" frozenValue
+    caller := [("k", .handle ([], 0))]
+    objects := [⟨.frozen, 1, slots, releaseWalk actual window⟩] }
+
+#guard resolved.sameRow [Probe.Calls.ent .writes "w" [.part .last]] body.row
+
+example (full : Bool) (σ : StateSetting) (own : σ.Ty → Option Ty) (hist : σ.History) (s : Store) :
+    StartFormed actual (some body) (input full) (StatesMeet (σ := σ) own hist s (input full)) := by
+  refine startFormed_meets_of_check (callerTy := fun _ => Ty.prelude "Frozen" [window])
+    (objectTy := fun _ => window) (by cases full <;> decide +kernel) ?_ ?_
+  · intro i obj get
+    match i with
+    | 0 => cases get; rfl
+    | _ + 1 => cases get
+  · intro i obj get kind
+    match i with
+    | 0 => cases get; cases kind
+    | _ + 1 => cases get
+
+-- The saved argument still gives the static window root in both cases.
+-- Thus the unfrozen field alone rules out this input, independently of
+-- the temporary stack condition or the types used for the arguments.
+example (full : Bool) (rt : Root → Option Ty) :
+    ¬ EntryArguments actual { roots := (input full).roots } rt body (input full).act (input full).args := by
+  intro args
+  exact args.unfrozen frozenValue List.mem_cons_self ([], 0) rfl
+
+-- Support observations can still be present when there is no last slot.
+-- No place on any root can then supply the partialWrites witness.
+example {σ : StateSetting} {sig : EntrySig σ} {a : ArrivalAt σ} {ps : List ComparedPart}
+    (result : comparisonParts σ sig a.entry (entryFrame σ sig a).roots = some ps)
+    (empty : ps.filter (·.writes) = []) :
+    WritesNoFrozen σ sig a ∧ ∀ q, ¬ EntryWriteObserved σ sig a q := by
+  have no : ∀ p ∈ ps, p.writes = true → False := by
+    intro p mem flag
+    have hit : p ∈ ps.filter (·.writes) := List.mem_filter.mpr ⟨mem, flag⟩
+    rw [empty] at hit
+    cases hit
+  constructor
+  · intro parts eq p mem flag
+    obtain rfl := Option.some.inj (eq.symm.trans result)
+    exact (no p mem flag).elim
+  · intro q seen
+    obtain ⟨p, mem, flag, _⟩ := seen.compared result
+    exact no p mem flag
+
+private def compareLast (full : Bool) := do
+  let l ← program.linked
+  let m := startWith (siteCodeOf ⟨l.src, l.prm⟩) (input full)
+  let st ← m.strand? []
+  let f ← st.frames.head?
+  let a := arrivalRead program.setting ValidityDigest.ofTrace referentBinding none [] f m
+  let (params, contract, _) ← program.written l.src "main"
+  let sig : EntrySig program.setting := { fn := "main", params, contract, ctx := {} }
+  guard (sig.formed && SafetyControls.meetsChecked sig (input full).args a)
+  guard (writeEntryPlaces m.store body f.act == [frozenValue])
+  let ps ← comparisonParts program.setting sig a.entry (entryFrame program.setting sig a).roots
+  return (SafetyControls.writesChecked sig a, (ps.filter (·.writes)).map (·.place))
+
+#guard compareLast false == some (true, [])
+#guard compareLast true == some (false, [frozenValue.below [Layout.slots, 1]])
+
+end LastOnly
+
 private def pops : SuppliedCallStates.Prog :=
   { what := "two removals before a read"
     text := FirstCaseCorners.textOf [
