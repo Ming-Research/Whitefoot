@@ -444,11 +444,6 @@ def exitCheck (σ : StateSetting) (c : Contract) (f : RelFrame σ.toRelSetting) 
     | some true => (payloadFrame σ f c.result rt).any check
     | none => false
 
-/-- A check without information about the enclosing occurrence must
-justify every dereference in the usual way. -/
-def exitReads (σ : StateSetting) (c : Contract) (f : RelFrame σ.toRelSetting) (o : Obligation) : Bool :=
-  exitCheck σ c f o fun g => frameReads σ g o.rootReads
-
 /-- Only REF-4 runs carry a count independent of the store. An array
 also supplies an element type, and Entries also selects a sequence. -/
 def StateSetting.capturesLength (σ : StateSetting) (ty : σ.Ty) : Bool :=
@@ -633,6 +628,12 @@ def ExitOccurrence.rootHeld (σ : StateSetting) (c : Contract) (g : RelFrame σ.
 def ExitOccurrence.readsHeld (σ : StateSetting) (c : Contract) (f : RelFrame σ.toRelSetting)
     (o : ExitOccurrence) : Bool :=
   exitCheck σ c f o.obligation fun g => o.obligation.rootReads.all (o.rootHeld σ c g)
+
+/-- A standalone obligation can identify direct counts in its own
+terms, but cannot infer that a bare prefix belongs to another term.
+For a generated batch use the occurrences from ExitOccurrence.ofList. -/
+def exitReads (σ : StateSetting) (c : Contract) (f : RelFrame σ.toRelSetting) (o : Obligation) : Bool :=
+  (ExitOccurrence.mk o none).readsHeld σ c f
 
 -- spec CALL-6 0ab100b868d21ffc
 /-- The state an exit derives an obligation it owes in [REL-6], `r` naming

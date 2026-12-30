@@ -201,7 +201,7 @@ theorem exitDerivedGivesReturn : ExitDerivedGivesReturn := by
       have hso := hsrc _ ho
       unfold ExitSources at hso
       rw [hes] at hd hso
-      simp only [exitReads, exitCheck, hx, hisv] at hrd
+      simp only [exitReads, ExitOccurrence.readsHeld, exitCheck, hx, hisv] at hrd
       cases hg : payloadFrame σ (returnFrame σ params result a.entry a.store a.history) sig.contract.result rt with
       | none =>
         rw [hg] at hrd

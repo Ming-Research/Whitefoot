@@ -273,7 +273,7 @@ fields, each read is available and each reference points where that state
 records. The valuation keeps the join choices, the values and the places the
 exit's own state gives, so an assembly reads the sources in that state. -/
 def ExitSources (σ : StateSetting) (sig : EntrySig σ) (st : State σ) (r : String) (v : SValuation)
-    (ret : RelFrame σ.toRelSetting) (o : Obligation) (purpose : Option (String × Bool)) : Prop :=
+    (ret : RelFrame σ.toRelSetting) (o : Obligation) (purpose : Option (String × Bool) := none) : Prop :=
   ∀ w g, w.took = v.took → (∀ x, (st.rootVer x).isSome = true → w.place x = v.place x) →
     (∀ n ∈ st.nodes, contentIn (evalAll σ w (exitState sig st r o)) n.name = contentIn (evalAll σ v st) n.name) →
     ModelsUnder σ (exitState sig st r o) g w →
