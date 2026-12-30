@@ -12,7 +12,7 @@ variable {σ : StateSetting} {sig : EntrySig σ} {hs : List Held}
 write in the actual declaration. Empty ranges contribute no address. -/
 def HostWriteAt (σ : StateSetting) (sig : EntrySig σ) (hs : List Held)
     (i : Nat) (p : Place) : Prop :=
-  ∃ x ty (h : Held) es, sig.params[i]? = some (x, ty, true) ∧
+  ∃ (x : String) (ty : σ.Ty) (h : Held) (es : List Place), sig.params[i]? = some (x, ty, true) ∧
     x ∈ (σ.rowWrites sig.fn).map Prod.fst ∧ hs[i]? = some h ∧
     h.targets = some es ∧ p ∈ es
 
@@ -26,7 +26,7 @@ private theorem writeAt {args ps params targets}
   obtain ⟨_, atIndex⟩ := List.mem_iff_getElem?.mp here
   obtain ⟨_, x, i, e, es, _, _, row, arg, found, held, elem, _, _⟩ :=
     hostTargetAt selected atIndex
-  have name : e.name = x := beq_iff_eq.mp (List.find?_some found)
+  have name : e.name = x := by simpa using List.find?_some found
   refine ⟨i, x, e.ty, e.held, es, ?_, List.mem_iff_getElem?.mpr ⟨_, row⟩, ?_, held,
     List.mem_iff_getElem?.mpr ⟨_, elem⟩⟩
   · simp [← types, arg, name, held]
@@ -113,7 +113,8 @@ theorem Edge.hostFromInstance
   intro sig ty written d declared state ag
   obtain ⟨params, targets, passed, actual⟩ := hostPassedOfBindings ag kind f.act pass
   obtain ⟨moved, held⟩ := HostRelocation.passed w f.act passed actual
-  rw [values, mapped] at moved
+  subst args
+  subst ps
   exact ⟨_, _, moved, edge.hostSlots names lookup path moved.2.2.2.2
     (last sig ty written declared) (initial sig ty written d declared state ag _ _ held moved)
     keep (hostWriteOrder moved held slots (apart sig ty written declared))⟩

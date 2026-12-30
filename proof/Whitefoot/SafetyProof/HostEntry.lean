@@ -66,7 +66,7 @@ theorem startRangeShape {T : Type} [DecidableEq T] {tc : TypeCells T}
     simp only [Held.sel?, Option.any_some] at test
     cases root : base.root with
     | constant n => exact False.elim (ordinary n root)
-    | _ => rw [root] at test; exact test
+    | _ => exact test
   have sel : RowEdit.selectionTyped tc { roots := start.roots } (startRootTy caller objects)
       ty (.elems base es) = true := by
     rcases Bool.or_eq_true_iff.mp placed with good | read

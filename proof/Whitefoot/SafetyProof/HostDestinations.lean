@@ -1,8 +1,43 @@
 import Whitefoot.SafetyProof.SourceFirst
 import Whitefoot.ConcurrencyProof.Redirects
 import Whitefoot.CallProof.CopyOrigins
+import Whitefoot.OwnProofs.HostLands
+import Whitefoot.OwnProofs.CallFill
+import Whitefoot.OwnProofs.CallWaits
 
 namespace Kernel.MemberEntry
+
+/-- At a row cut an occupied target has a live root. An update may
+instead have left its final component empty. The same physical type
+walk checks what a keyed parent can receive in either case. -/
+theorem Edge.writableAtCut {code : Started SiteCode} {env : Env} {Q : Type} {J : Judges Q}
+    {views : SourcePt → SiteView Q} {m u b : Machine SourcePt} {s y : StrandId} {k : MemberKey}
+    (edge : Edge code env J views m u b s y k)
+    {T : Type} {σ : StateSetting} {tc : TypeCells T}
+    {reach : StrandReach} {row next : Row SourcePt} {t : Store} {events : List RowEvent}
+    {q : Place} {allowed : List ObjId} {rootTy ty : T} {holes : List Place}
+    {a : σ.Ty} {v : Owned}
+    (path : RowPrefix reach row b.store next t events)
+    (present : (∃ old, t.get? q = some (.owned old)) ∨
+      (t.rootExists q.root = true ∧ lastPart t q = true))
+    (home : (∃ act x, q.root = .binding act x) ∨ ∃ o ∈ allowed, q.root = .state o)
+    (walk : RowKept.walk tc t ⟨q.root, []⟩ rootTy q.path = some ty)
+    (fits : holdsFitExcept tc t rootTy ⟨q.root, []⟩ holes = true)
+    (off : ∀ p ∈ holes, p.covers q = true → p = q)
+    (same : ∀ w, σ.typed w a = fitsTy tc ty w)
+    (typed : typedHeld σ (.owned v) a = true) :
+    Writable t allowed q (.owned v) := by
+  refine ⟨?_, ?_, ?_⟩
+  · rcases present with ⟨old, get⟩ | ⟨live, last⟩
+    · have reached := edge.reached.tail (s := .strand s) edge.step
+      have bound := (FrameStep.inv_reaches reached (FrameStep.inv_start code)).bound
+      exact StorePut.existsOfGet (path.boundAt bound) get
+    · exact CallFill.exists_of_last live last
+  · rcases home with ⟨act, x, eq⟩ | ⟨o, mem, eq⟩
+    · simp [Access.admitted, eq]
+    · simp [Access.admitted, eq, mem]
+  · have value : σ.typed v a = true := (Bool.and_eq_true_iff.mp typed).2
+    exact HostLands.takes_at (q := q) walk fits off ((same v).symm.trans value)
 
 /-- A later write needs the shape of its proper ancestors. Replacing the
 slot itself, even by a different value, does not change those ancestors. -/
@@ -116,6 +151,7 @@ theorem Edge.hostSlots {code : Started SiteCode} {env : Env} {Q : Type} {J : Jud
     exact kept _ (mem a ha) _ (List.mem_cons_of_mem _ (mem z hz)) same
 
 #print axioms HostSlots.ofOrdered
+#print axioms Edge.writableAtCut
 #print axioms Edge.hostSlots
 
 end Kernel.MemberEntry
