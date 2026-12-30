@@ -1,3 +1,4 @@
+import Whitefoot.StateProof.PlacesAgree
 import Whitefoot.DescribeProof.ReferentVersions.ReturnStores
 import Whitefoot.DescribeProof.ReferentVersions.StoredWhole
 
@@ -109,6 +110,25 @@ theorem returned_observed_slot {base : RunBase} {es keys : List Place} {el : σ.
   · rw [projectRange_count]
     exact (List.getElem?_eq_some_iff.mp slot).1
   · simp only [projectRange_get, slot, Option.bind_some, found, Option.all_some, List.nil_append]
+
+/-- An indexed observation types just the slot selected by its frozen
+index. The index is into the original capture, not the base array. -/
+theorem returned_indexed_slot {base : RunBase} {es keys : List Place} {el : σ.Ty}
+    {i : Nat} {z : Place} {w : Owned} (ret : CallReturned σ st info v a b params result)
+    (formal : st.formal? r = some d) (cap : a.capture d = some (.range base es keys))
+    (root : st.rootVer r = some old) (type : st.tyOf old = some ty)
+    (mode : d.mode.isSome = true)
+    (seen : [.index (Int.ofNat i)] ∈ d.regions σ (frozenIndex st a.entry (a.inputs d) d) false)
+    (elem : σ.element ty = some el) (slot : es[i]? = some z) (found : ownedAt b.store z = some w) :
+    typedHeld σ (.owned w) el = true := by
+  have typed := (returned_of (u := v) rfl rfl rfl ret).typed
+  refine typed_after (memo := a.inputs d) ret.1 (mem_of_lookup _ root) formal cap rfl type typed seen
+    (part := { path := [i], value := some w, typed := typedHeld σ (.owned w) el }) ?_
+  have inside := (List.getElem?_eq_some_iff.mp slot).1
+  rw [mode, captureContents, PlacesAgree.observe_run b.store es elem [] [] inside]
+  apply List.mem_cons_of_mem
+  rw [observe_nil, projectRange_get, slot, Option.bind_some, found]
+  exact List.mem_cons_self
 
 /-- Unselected slots keep their input value. Other roots cannot write
 an original slot of this range. Only intersecting writes through the
