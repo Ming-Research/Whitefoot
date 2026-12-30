@@ -58,17 +58,118 @@ def payloadRun :=
 private def heldSites : List SPt :=
   [⟨"main", [5, 1, 2, 0, 2], 0, ""⟩, ⟨"main", [5, 1, 4], 0, ""⟩]
 
-/-- Show the actual refusals independently of the other state judgments. -/
-private def heldFailures : List String :=
+open ObligationProblem
+
+/-- Make a fresh selection, even when a previously bound reference exists.
+An unreadable prefix is a failure in both positive and negative controls. -/
+private def selectsHeld {σ : StateSetting} (st : State σ) (root : String) (want : Bool) : Bool :=
+  let p : ActPath := ⟨.root root, [.field "side", .payload "Held" "cells"]⟩
+  match st.bindPlace { p with path := [.field "side"] } with
+  | none => false
+  | some (view, base, _) =>
+    view.WellFormed && match judgePayloads derives st [] p with
+      | [] => want
+      | [.obligation (.entails [] (.rel (.isV t false "Held")))] => !want && base.beq t
+      | _ => false
+
+/-- Write Bare to the enum itself. Either order of the two live versions must
+leave Held unproved, even though the unchanged arm proves it. -/
+private def replaced {σ : StateSetting} (st : State σ) (root : String) : Bool := Id.run do
+  let some ty := ((st.rootVer root).bind st.tyOf).bind (fun t => pathTy σ t [.field "side"]) | return false
+  let bare := st.unused "bare"
+  let changed := st.applyAll [.construct bare 0 [] ty, .write root [.field "side"] (.value bare) (st.unused "replace")]
+  let j := "replacement control"
+  return selectsHeld st root true && selectsHeld changed root false &&
+    [[st, changed], [changed, st]].all fun inputs =>
+      joinFormed j st inputs && (joinRemaining σ inputs).length == 2 &&
+        selectsHeld (join σ j st inputs) root false
+
+/-- Use the locations of the actual conditional write. On the tag path
+the frame must win even over a singleton choice. On the written path
+the ordinary cases must still be available. -/
+private def frameCheck {σ : StateSetting} (st : State σ) (ver : String) : Bool := Id.run do
+  let some n := st.node? ver | return false
+  let .ver (.cond c choice yes no) := n.kind | return false
+  let some m := st.node? yes | return false
+  let .ver (.slots old _ (.index _ :: [.field field]) _) := m.kind | return false
+  let E : Env σ := { st, typed := [], vers := [.node ver, .node yes, .node no],
+    labels := [.field "side", .tag, .payload "Held" "cells", .field field] }
+  let frame := orNone (slotFrame E n)
+  let mismatch := { n with kind := .ver (.cond c choice yes yes) }
+  let tag : List Der.Step := [.sel 0, .sel 1]
+  let part : List Der.Step := [.sel 0, .sel 2, .sub (Der.Affine.ofConst 0), .sel 3]
+  return old == no && yes != no && frame.length == 1 && (orNone (slotFrame E mismatch)).isEmpty &&
+    [[some 1], [some 1, some 2]].all fun inputs =>
+      let ordinary : List (Nat × Der.VerDef) := [(0, .joined 0 inputs)]
+      let ds := frame ++ ordinary
+      seenAs (leftAs ds tag) 0 == 2 && !(leftPairs ds (plainDefs ordinary) 0 tag).isEmpty &&
+        seenAs (leftAs ds part) 0 != 2 &&
+        decide (leftSources ds 0 part = leftSources ordinary 0 part)
+
+/-- Check the header version before the body write. At the second site,
+recover the actual input states before the join and inspect each live end. -/
+private def traceHeld {σ : StateSetting} (code : SrcCode σ) (site : SPt) (st : State σ)
+    (root : String) : Bool := Id.run do
+  let some ver := st.rootVer root | return false
+  let some n := st.node? ver | return false
+  unless selectsHeld st root true do return false
+  match n.kind with
+  | .ver (.cond _ _ _ old) =>
+    let some prior := st.node? old | return false
+    let .ver (.header entering ..) := prior.kind | return false
+    return site.pos == [5, 1, 2, 0, 2] && frameCheck st ver &&
+      selectsHeld (st.setRoot root entering) root true && selectsHeld (st.setRoot root old) root true &&
+      replaced st root
+  | .ver (.joined j versions) =>
+    let some (.join key _ inputs) := code.table.lookup site | return false
+    let states := statesOf code derives
+    let some ends_ := inputs.mapM (fun (p, acts) => (states.lookup p).map (·.applyAll acts)) | return false
+    let live := joinRemaining σ ends_
+    return site.pos == [5, 1, 4] && key == j && live.length == 2 &&
+      (live.all fun (i, s) => (s.rootVer root) == versions[i]? && selectsHeld s root true) &&
+      (live.any fun (_, s) => (s.rootVer root).any (frameCheck s))
+  | _ => return false
+
+private def heldChecks : List String :=
   match treeOf payloadRun with
   | none => ["no payload tree"]
   | some tree =>
-    let sites := (payloadRejections (symOf tree) srcDerives).filterMap fun r => match r.fault with
-      | .obligation (.entails [] (.rel (.isV (.name "the base") false "Held"))) => some r.point
-      | _ => none
-    if sites.isEmpty then [] else [s!"Held refused at {repr sites}, both sites: {decide (sites = heldSites)}"]
+    let code := symOf tree
+    let checks := (code.transfers srcDerives).flatMap fun (site, state, acts) =>
+      if !heldSites.contains site then [] else
+      match state with
+      | none => [(site, false)]
+      | some st => acts.zipIdx.filterMap fun (a, i) => do
+        let p ← a.place?
+        let .root root := p.base | none
+        let .field "side" :: .payload "Held" "cells" :: _ := p.path | none
+        let before := st.applyAll (p.settled 1 (acts.take i))
+        return (site, traceHeld code site before root)
+    if checks.map Prod.fst == heldSites && checks.all Prod.snd then []
+    else [s!"Held version checks: {repr checks}"]
 
-#eval expect heldFailures
+#eval expect heldChecks
+
+/-- Inspect the machine independently of the symbolic version graph.
+Both iterations change a left field. The conditional write changes the
+second right field before the final subrun is formed. -/
+private def payloadStores : Except String Bool := do
+  let run ← followRun DeclaredPlaces.params payloadRun
+  let rows := run.carries.filterMap fun k => do
+    let f ← StatementInstances.atPoint k.prev
+    guard (heldSites.contains (SPt.of f.point))
+    let .owned b ← k.prev.store.root? (.binding f.act (binderName "b" [3])) | none
+    let side ← b.at? [1]
+    let cell := fun i field => side.at? [0, Layout.slots, i, field]
+    return (f.point.pos, side.tag?, cell 0 0, cell 1 0, cell 1 1)
+  let x : SPos := [5, 1, 2, 0, 2]
+  let u := fun n => some (Owned.int 64 false n)
+  return decide (rows = [(x, some 1, u 9, u 5, u 3), (x, some 1, u 9, u 9, u 3),
+    ([5, 1, 4], some 1, u 9, u 9, u 5)])
+
+#eval expect (match payloadStores with
+  | .error e => [e]
+  | .ok seen => if seen then [] else ["unexpected payload stores at x and last"])
 
 /-- What an accepted program does not meet. -/
 def unmet (what text : String) : List String :=
