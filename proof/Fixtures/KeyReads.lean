@@ -102,6 +102,23 @@ private def nestedSlice (i : Sym) : RPlace T :=
    originsOk [(6, nestedSlice 5)] [(5, "k"), (5, "k")]]
   [false, false, false, false, false, false, false]
 
+/-- The outer table remains live in every case. Only the inner
+operand changes validity, even when it supplies an empty key. -/
+private def nestedIssue (saved live : Bool) : Option String :=
+  let b : Body T := {
+    locals := [("table", "Map<Array>", .own), ("bytes", "Array<u8>", .own), ("k", "Range<u8>", .ref)]
+    syms := if saved then [(5, "k")] else []
+    directKeys := (if saved then [] else [(5, emptySlice)]) ++ [(6, nestedSlice 5)] }
+  let c := ctxAt cells (fun _ _ => false) b 0
+  let st : AState T := {
+    live := if live then ["table", "bytes"] else ["table"]
+    holders := [{ name := "k", targets := [], invalid := if live then none else some "expired" }] }
+  (keyRejection c st (at_ "table" [.key 6])).map (·.rule)
+
+#eval expectEq "a nested key checks the inner binding at the use"
+  [nestedIssue false true, nestedIssue false false, nestedIssue true true, nestedIssue true false]
+  [none, some "OWN-17", none, some "REF-2"]
+
 /-! ## The reads the source alone gives -/
 
 /-- The locations and the key reads of the first `n` accesses of the use's
