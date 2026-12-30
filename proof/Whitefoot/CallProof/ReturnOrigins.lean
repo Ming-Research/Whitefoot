@@ -117,6 +117,77 @@ theorem Handed.changedOwner {w : MemberAt} {ns : List String} (h : Handed w own 
     cases get
     exact ⟨read, Bool.eq_false_iff.mpr stays⟩
 
+/-- Evidence at the step that produced a private binding. A copy uses
+the saved source. A write from an inner member uses its actual row
+before the activation is dropped. Formation uses the store at the event. -/
+inductive ReturnOrigin (b : Body T) (runs : String → Option Bool) (own : ActId)
+    (x : String) (before : Machine SourcePt) : Held → Prop where
+  | copy {source : ActId} {z : Sel} {ks : List Place}
+      (read : before.store.root? (.binding source x) = some (z.capture ks))
+      (log : ExitHistory.Logged before.store before.trace) (record : ReturnRecord b runs source x before.trace) :
+      ReturnOrigin b runs own x before (z.capture ks)
+  | writeBack {w : MemberAt} {inner : ActId} {ns : List String} {after : Store}
+      {z : Sel} {ks : List Place}
+      (steps : Handed w inner ns before.store after) (mem : x ∈ ns) (dest : w.owner inner x = own)
+      (written : after.root? (.binding own x) = some (z.capture ks))
+      (log : ExitHistory.Logged before.store before.trace) (record : ReturnRecord b runs inner x before.trace) :
+      ReturnOrigin b runs own x before (z.capture ks)
+  | form {j : Nat} {node : Node T} {p : RPlace T} {ctx : Ctx T} {val : Valuation}
+      {s : Store} {a : ActId} {z : Sel} {ks : List Place}
+      (atNode : b.nodes[j]? = some node) (event : Ev.formRef x p ∈ node.evs)
+      (decl : ∃ ty, b.decl? x = some (ty, .ref)) (body : ctx.body = b)
+      (hit : resolveFormation ctx val s a [] p = some z)
+      (direct : .deref ∉ (writtenSteps ctx p).2)
+      (root : (∃ r, p.root = .binding r) ∨ ∃ r, p.root = .constant r)
+      (holder : ∀ r, holderOf ctx p = some r → ∃ tr, ExitHistory.Logged s tr ∧ ReturnRecord b runs a r tr) :
+      ReturnOrigin b runs own x before (z.capture ks)
+  | range {j : Nat} {node : Node T} {base : RunBase} {es keys : List Place}
+      (atNode : b.nodes[j]? = some node) (decl : ∃ ty, b.decl? x = some (ty, .ref))
+      (event : (base.keyed = false ∧ ∃ p lo hi, Ev.formRange x p lo hi ∈ node.evs) ∨
+        (base.keyed = true ∧ ∃ p q i, Ev.formEntries x p q i ∈ node.evs)) :
+      ReturnOrigin b runs own x before (.range base es keys)
+
+private theorem capturedRef (z : Sel) (ks : List Place) : (z.capture ks).targets.isSome = true := by
+  cases z <;> rfl
+
+theorem ReturnOrigin.value {before : Machine SourcePt} (formed : referencesFormed prog table start = true)
+    (body : prog[fn]? = some b) (changed : before.store.root? (.binding own x) ≠ some v)
+    (origin : ReturnOrigin b (table fn) own x before v) : ReturnValue b (table fn) x v := by
+  cases origin with
+  | copy read log record => exact record.value log read (capturedRef _ _)
+  | writeBack steps mem dest written log record =>
+    subst own
+    exact record.value log (steps.changedOwner mem changed written).1 (capturedRef _ _)
+  | range atNode decl event => exact ReturnValue.range formed body atNode event decl
+  | @form j node p ctx val s a z ks atNode event decl _same hit direct root holder =>
+    refine ReturnValue.formRef formed body atNode event decl (z := z) (by cases z <;> rfl) ?_
+    unfold resolveFormation at hit
+    rw [RowOperands.resolve_split] at hit
+    cases first : RowOperands.startSel ctx s a [] p with
+    | none =>
+      rw [first, RowOperands.foldl_none] at hit
+      cases hit
+    | some initial =>
+      rw [first] at hit
+      refine ReferenceKinds.place_run (f := formationStep ctx.tc val s)
+        (fun _ _ _ h => RowOperands.formation_sel h) hit direct ?_ ?_
+      · intro r through
+        obtain ⟨tr, log, record⟩ := holder r through
+        simp only [RowOperands.startSel, through, List.lookup] at first
+        obtain ⟨held, get, selected⟩ := Option.bind_eq_some_iff.mp first
+        have ref := Option.isSome_iff_exists.mpr ⟨_, (RowFormedStep.held_parts selected).1⟩
+        obtain ⟨_, u, sel, kind⟩ := record.value log get ref
+        exact (Option.some.inj (selected.symm.trans sel)).symm ▸ kind
+      · intro through
+        simp only [RowOperands.startSel, through] at first
+        rcases root with ⟨r, eq⟩ | ⟨r, eq⟩
+        · rw [eq] at first
+          obtain rfl := Option.some.inj first
+          rfl
+        · rw [eq] at first
+          obtain rfl := Option.some.inj first
+          rfl
+
 section Prefix
 
 variable {C : Type} [Code C SourcePt] {c : C} {env : Env}
@@ -236,11 +307,11 @@ theorem Handed.returnAnswers {R : Reader} {wit : Witness R} {src : SourceProgram
     (plain : st.reach.redirect = []) (log : ExitHistory.Logged m.store m.trace)
     (run : RunTo (R.started src start received) env ms n) (last : ms n = m)
     (member : f.act.1 ≠ [])
-    (classify : ∀ x ∈ ns, ∀ j < n, ∀ source,
+    (origins : ∀ x ∈ ns, ∀ j < n, ∀ source,
       stepAt (R.started src start received) env (ms j) source = some (ms (j + 1)) →
       ∀ v, (ms j).store.root? (.binding f.act x) ≠ some v →
       (∀ k, j < k → k ≤ n → (ms k).store.root? (.binding f.act x) = some v) →
-      ReturnValue body (wit.types.runs fn) x v) :
+      ReturnOrigin body (wit.types.runs fn) f.act x (ms j) v) :
     ∃ a k b, wit.nodeOf.memberEnd f.point = some (a, k) ∧ (R.bodies src)[a]? = some b ∧
       (∀ x ∈ ns, ∃ ty, b.decl? x = some (ty, .ref)) ∧
       RowAnswers (R.cells src) st.reach (Code.rowAt (R.started src start received) f.point f.act)
@@ -251,9 +322,12 @@ theorem Handed.returnAnswers {R : Reader} {wit : Witness R} {src : SourceProgram
   apply handed.readsAt (m := ms n) (fn := fn) (body := body) plain chapters free frame.1.1
   intro x hx v get
   obtain ⟨record, ref⟩ := returnRecordAlong (b := body) (runs := wit.types.runs fn)
-    run member log get (fun j lt source step => classify x hx j lt source step v)
+    run member log get (fun j lt source step changed kept =>
+      ReturnOrigin.value (before := ms j) chapters.rows.references found changed
+        (origins x hx j lt source step v changed kept))
   exact record.value log get ref
 
+#print axioms ReturnOrigin.value
 #print axioms Handed.returnAnswers
 #print axioms lastValueChange
 #print axioms returnRecordAlong
