@@ -74,6 +74,54 @@ theorem closed_places {a : ArrivalAt (R.setting src)} {acts : List (Act (R.setti
     have eq := closed_step one (shut act List.mem_cons_self) here
     exact ih rest (fun x mem => shut x (List.mem_cons_of_mem _ mem)) (eq.trans here) admits
 
+private theorem continuation_walks (accepts : R.Accepts src) (reads : R.Reads src)
+    (laws : StateLaws (R.setting src))
+    (at_ : ArgumentsAt R src made earlier s g q before info after st inputs a1 args) :
+    ∃ F, KnownReferents.Walks F after := by
+  have mem := HeaderCounters.into_mem at_.into fun e => by cases e
+  rw [symbolic_table] at mem
+  obtain ⟨f, hf, listed⟩ := List.mem_flatMap.mp mem
+  obtain ⟨_, _, entry, _⟩ := part_built R src reads f hf
+  have walk := KnownReferents.source_walks R src accepts reads laws f hf
+  have both := (KnownReferents.part_walks R src walk entry).1 _ listed
+  exact ⟨_, both.2.2⟩
+
+private theorem through_value (accepts : R.Accepts src) (reads : R.Reads src)
+    (laws : StateLaws (R.setting src))
+    (at_ : ArgumentsAt R src made earlier s g q before info after st inputs a1 args)
+    {ref path kind ver} (mem : .through ref path kind ver ∈ after) :
+    KnownReferents.WrittenStem ver ∧ ∃ x, kind = .value x := by
+  obtain ⟨_, walk⟩ := continuation_walks accepts reads laws at_
+  exact walk.calm_of_not_declare mem fun _ _ _ _ eq => by cases eq
+
+/-- Direct writes never use a referent name. The caller's formal names
+survive argument evaluation, the call and the prefix before the write. -/
+private theorem direct_binding (accepts : R.Accepts src) (reads : R.Reads src)
+    (laws : StateLaws (R.setting src))
+    (at_ : ArgumentsAt R src made earlier s g q before info after st inputs a1 args)
+    {first rest : List (Act (R.setting src))} {r path kind ver}
+    (cut : after = first ++ .write r path kind ver :: rest)
+    (prefixFormed : (callContinuation (R.setting src) (st.applyAll before) info).actsFormed first = true) :
+    ((callContinuation (R.setting src) (st.applyAll before) info).applyAll first).formal? r = none ∧
+      referentBinding r = none := by
+  obtain ⟨_, walk⟩ := continuation_walks accepts reads laws at_
+  have mem : Act.write r path kind ver ∈ after := by rw [cut]; exact List.mem_append_right _ List.mem_cons_self
+  have binding : referentBinding r = none := by
+    cases eq : referentBinding r with
+    | none => rfl
+    | some x => exact absurd (AtomicPoints.referent_name eq) ((walk.writes mem).2.1 x)
+  have wf := accepted_wellFormed R src accepts reads laws
+  have known := FormsProof.states_referents laws (acceptedCodeFormed R src accepts reads) wf _ _ at_.state
+  have w := StateProof.Extend.wellFormed_iff.mp (wf _ _ at_.state)
+  obtain ⟨called, transfer⟩ := CallWriteApart.call_formed accepts reads at_.into at_.state
+  have formed := transfers_formed R src accepts reads _ _ _ transfer
+  have argsWF := RootTypes.applyAll_wf laws w formed
+  have quiet := StateProof.Extend.callContinuation_quiet laws argsWF called
+  have names := (known.acts laws w formed).same (quiet.1.known.trans
+    (StateProof.CallReads.callValued_versions argsWF.wellFormed info
+      (StateProof.Extend.callFormed_of called).formed.nodes).known)
+  exact ⟨(names.acts laws quiet.2 prefixFormed).own binding, binding⟩
+
 /-- Only the calling machine needs a description here. No value or
 history of an actual return is used to obtain the binding placement. -/
 theorem binding_at_cut {w : Witness R} {permits : HostPermits} {env : Env}
