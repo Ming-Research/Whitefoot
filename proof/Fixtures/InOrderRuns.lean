@@ -132,7 +132,7 @@ def nodePremises (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (pr : Nat �
   match nodeAtIns tc prog pr ins fn j with
   | none => false
   | some (k, a, node) =>
-    row.attemptsAll st.reach
+    (node.evs.all fun e => e.preparedName.isNone) && (row.attemptsAll st.reach
         (attemptRealizes k prog nodeOf st.reach (readFrames nodeOf st.frames) v m.store f.readAct
           (rowStoreBefore c m st f) a node) m.store [] &&
       match execRow st.reach row m.store [] with
@@ -141,7 +141,7 @@ def nodePremises (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (pr : Nat �
         let rels := (nodeReleases k a node.evs).1
         edgeMovesFit tc k.body f.readAct st.reach row f.point m.store node.evs (RowEvent.accesses evs) &&
           handleTypesKeptFrom (keyWidths v) k prog (rowStoreBefore c m st f) (RowEvent.accesses evs) ctl 0 0 a node.evs &&
-          temporariesFit k rels store f.readAct && copiesOwnNothing k store f.act ctl && exitsWalk rels known store ctl
+          temporariesFit k rels store f.readAct && copiesOwnNothing k store f.act ctl && exitsWalk rels known store ctl)
 
 /-- Whether no strand waits at an atomic statement. -/
 def noStatement (m : Machine P) : Bool :=
@@ -264,8 +264,8 @@ theorem attempted (h : Tests R v ins known steps) {m : Machine P} {s : StrandId}
   unfold nodePremises at all
   rw [h.nodeAt, found] at all
   simp only [Bool.and_eq_true] at all
-  refine ⟨all.1, fun store evs ctl ran => ?_⟩
-  have rest := all.2
+  refine ⟨all.2.1, fun store evs ctl ran => ?_⟩
+  have rest := all.2.2
   rw [ran] at rest
   simpa only [Bool.and_eq_true, and_assoc] using rest
 
@@ -403,8 +403,15 @@ theorem types (h : Tests R v ins known steps) : RowsKeepHandleTypes R := by
 /-- The code meets every premise of `OwnershipStepsProgress`, so no strand is
 stuck for an ownership reason before a taken launch, nor at it. -/
 theorem stops (h : Tests R v ins known steps) : OwnershipStopsIn R.code R.env NoneTaken :=
-  ownershipStepsProgress C P Ty R h.realizes h.answers h.constants h.raceFree h.attempts h.headers h.named h.readOnly
-    h.results h.handles h.quietHost h.exits h.starts h.edges h.owners h.copies h.waits h.contents h.types h.literals
+  InOrder.ownershipStepsProgress h.realizes h.answers h.constants h.raceFree h.attempts h.headers h.named h.readOnly
+    h.results h.handles h.quietHost h.exits h.starts h.edges h.owners h.copies h.waits h.contents h.types h.literals (by
+      intro m s st f fn j c a node run point found
+      have all := (h.frame run).2 fn j point
+      unfold nodePremises at all
+      rw [h.nodeAt, found] at all
+      left
+      intro e he
+      exact Option.isNone_iff_eq_none.mp (List.all_eq_true.mp (Bool.and_eq_true_iff.mp all).1 e he))
 
 /-- Every machine up to a taken launch meets the premises of chapter 7's
 conclusions. -/

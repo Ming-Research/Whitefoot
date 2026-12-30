@@ -727,7 +727,12 @@ theorem created_value (H : FormsProof.Here R src m prior s f strand fn s0 st0 in
   have inRow := H.along.inRow (acts := acts) stood.valid.validWith edge
   have took := (expressions.values s f strand H.ready H.at_ fn H.fn_ tree rd fuel f.point.pos w reading
     (atomExpr (.node "atom" ak)) typed (origin.origin reading) nm acts x gives _ _ inputs []
-    inRow).2 ⟨k, _, stood.path, FormsProof.keepsComplete_refl _⟩ fin walked_ present
+    inRow).2 (by
+      cases role : (R.code src).preparationNames f.point with
+      | none => rfl
+      | some names =>
+        obtain ⟨_, eq⟩ := ((H.preparing names role).2 _ _).1 _ _ _ ran
+        cases eq) ⟨k, _, stood.path, FormsProof.keepsComplete_refl _⟩ fin walked_ present
   obtain ⟨gave, _⟩ := FormsProof.walked H.along (Formed.expr_rootless gives) edge (fun ne => absurd rfl ne) took
   cases fin with
   | stops why =>

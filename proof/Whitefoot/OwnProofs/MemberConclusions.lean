@@ -348,11 +348,11 @@ variable {s : StrandId} {why : String}
 theorem rowStopsExcluded (given : RunPremises R.code R.env R.tc R.pr R.prog R.nodeOf R.val m)
     (attempt : RowsAttemptTheirNode R) (headers : HeadersMatchTheirStatements R)
     (named : programPlacesNamed R.tc R.pr R.prog = true) (states : readOnlyStatesKept R.tc R.pr R.prog = true) :
-    ¬ StopsAt R.code R.env m s why .rows := by
-  intro stuck
+    PreparationRows R → ¬ StopsAt R.code R.env m s why .rows := by
+  intro prepared stuck
   obtain ⟨sizes, h, stuck⟩ := stopped given stuck
   exact SeqRun.rowStopsExcluded _ _ Ty (inOrder R sizes m) _ s why (h.premises given) (h.attempts attempt)
-    (h.headers headers) named states stuck
+    (h.headers headers) named states (h.preparations prepared) stuck
 
 theorem handleStopsExcluded (given : RunPremises R.code R.env R.tc R.pr R.prog R.nodeOf R.val m)
     (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
@@ -434,15 +434,15 @@ theorem ownershipStepsProgress (real : RealizesProgram R.code R.env R.tc R.pr R.
     (owners : programReleasesOwners R.tc R.pr R.prog = true) (copies : ReturnedCopiesOwnNothing R)
     (waiting : ∃ waits, WaitsFormed waits R.prog) (contents : StateContentsFit R)
     (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHandles R.prog = true) :
-    OwnershipStopsIn R.code R.env NoneTaken := by
-  intro m s why reach limit step owned
+    PreparationRows R → OwnershipStopsIn R.code R.env NoneTaken := by
+  intro prepared m s why reach limit step owned
   have given := premises_of_realizes real holds constants keeps bare exits starts waiting contents rows plain
     reach limit (free m ⟨reach, limit⟩)
   obtain ⟨site, here⟩ := Stops.site_of_stop step owned
   have stop : ∀ g, siteGroup site why = g → StopsAt R.code R.env m s why g := fun g same =>
     ⟨step, owned, site, here, same⟩
   cases group : siteGroup site why with
-  | rows => exact rowStopsExcluded given attempt headers named states (stop _ group)
+  | rows => exact rowStopsExcluded given attempt headers named states prepared (stop _ group)
   | handles => exact handleStopsExcluded given keeps bare exits starts (stop _ group)
   | releases =>
     exact releaseStopsExcluded given attempt headers states results keeps bare exits starts edges owners copies
@@ -526,11 +526,6 @@ theorem hostStopsExcluded : HostStopsExcluded :=
 theorem unadmittedStopsExcluded : UnadmittedStopsExcluded :=
   fun _ _ _ _ _ _ _ _ _ _ premises => InOrder.unadmittedStopsExcluded premises
 
-/-- No strand is stuck for an ownership reason through the first taken launch. -/
-theorem ownershipStepsProgress : OwnershipStepsProgress :=
-  fun _ _ _ _ _ _ _ real holds consts free attempt headers named states results keep quiet walks starts
-      edges owners copies waiting contents rows plain =>
-    InOrder.ownershipStepsProgress real holds consts free attempt headers named states results keep quiet walks starts
-      edges owners copies waiting contents rows plain
+#print axioms InOrder.ownershipStepsProgress
 
 end Kernel

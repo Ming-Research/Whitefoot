@@ -1201,7 +1201,19 @@ theorem read_kind (En : d.Entered) (H : Holds d a s prior) (U : Judges d.context
   | none =>
     have unknown : ∀ {k : Subject Ty}, sa.subject = some k → Kind.admitsAt d.tc (accessKind d.context d.runs sa) h := by
       intro k key
-      have kind : accessKind d.context d.runs sa = none := by unfold accessKind; rw [place, key]
+      have kind : accessKind d.context d.runs sa = none := by
+        unfold accessKind
+        rw [place, key]
+        cases k with
+        | preparation x =>
+          cases names with
+          | itself _ _ _ eq => rw [eq] at place; cases place
+          | resolves mem =>
+            rcases resolve_subjects mem with ⟨_, _, _, no, _⟩ | ⟨_, _, _, eq, _⟩ | ⟨⟨_, _, _, byte⟩, _⟩
+            · rw [no] at key; cases key
+            · rw [eq] at key; cases key
+            · rw [byte] at key; cases key
+        | _ => rfl
       rw [kind]
       trivial
     cases key : sa.subject with

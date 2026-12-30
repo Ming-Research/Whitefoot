@@ -146,6 +146,8 @@ inductive Ev (Ty : Type) where
   | update (p : RPlace Ty) (f : Nat) (args : List (Arg Ty)) (writes : List (RPlace Ty))
   | swap (p q : RPlace Ty)
   | read (p : RPlace Ty)
+  /-- Copy the named holder before launch, without using its referent. -/
+  | prepareRef (x : String)
   | formRef (r : String) (p : RPlace Ty)
   | formRange (r : String) (base : RPlace Ty) (lo hi : Sym)
   | formEntries (r : String) (map keys : RPlace Ty) (i : Sym)
@@ -362,6 +364,24 @@ def Body.decl? (b : Body Ty) (x : String) : Option (Ty × BindMode) :=
 /-- Whether a name is a reference variable of the body. -/
 def Body.isRef (b : Body Ty) (x : String) : Bool :=
   (b.decl? x).map (·.2) == some .ref
+
+/-- A read of the reference binding itself, before any referent step. -/
+def Ev.preparedName : Ev Ty → Option String
+  | .prepareRef x => some x
+  | _ => none
+
+/-- Compare the entire node before attempting the first access. A normal
+evaluation may resolve a holder but cannot contain a preparation event. -/
+def Body.matchesPreparation (b : Body Ty) (expected : Option (List String)) (events : List (Ev Ty)) : Bool :=
+  match expected with
+  | none => events.all fun e => e.preparedName.isNone
+  | some names => names.all b.isRef && events.map Ev.preparedName == names.map some
+
+theorem Body.ordinary_event {b : Body Ty} {events : List (Ev Ty)}
+    (ordinary : b.matchesPreparation none events = true) {e : Ev Ty} (mem : e ∈ events) :
+    e.preparedName = none := by
+  simp only [Body.matchesPreparation, List.all_eq_true] at ordinary
+  exact Option.isNone_iff_eq_none.mp (ordinary e mem)
 
 /-- Whether a name is an own-mode binding of the body. -/
 def Body.isOwn (b : Body Ty) (x : String) : Bool :=

@@ -289,7 +289,7 @@ theorem jumping_takes {w : Witness R} {permits : HostPermits}
   have source := H.later (by omega) (by omega)
   obtain ⟨pi, rd, fuel, written, read, which⟩ := later_sharing H (by omega)
     (by show f.point.phase ≠ 11; omega) group
-  have takes := jumping_form (H.atRow premises.static expressions writes read) H.caller H.stands read.kind (by
+  have takes := jumping_form (H.atRow (H.after_start (by omega)) premises.static expressions writes read) H.caller H.stands read.kind (by
       rcases which with h | h | h | h | h | h
       · omega
       · omega

@@ -408,7 +408,8 @@ def RowBorrowPresent (R : Reader) (src : SourceProgram) (strand : Strand SourceP
 
 /-- An expression of the statement, evaluated: its acts are taken, and the name
 they give its value stands for it, a value of the expression's type. -/
-theorem does_expr_typed (expressions : ExpressionsTake R src env entryStart m prior) (ready : Ready m s f)
+theorem does_expr_typed (expressions : ExpressionsTake R src env entryStart m prior)
+    (ordinary : (R.code src).preparationNames f.point = none) (ready : Ready m s f)
     (at_ : m.strand? s = some strand) (fn_ : (R.source src).fn? f.point.fn = some fn)
     (reads : (tree, rd, fuel, pos, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point) {e : Tree}
     (inside : (pos, w e) ∈ typedExprs fn) (origin : RowOrigin R src f fn rd pos w e) {name x : String}
@@ -433,7 +434,7 @@ theorem does_expr_typed (expressions : ExpressionsTake R src env entryStart m pr
     exact present borrow t events p keys walk
   obtain ⟨value, stop⟩ := walked along (DescribeProof.Formed.expr_rootless gives) edge (fun ne => absurd rfl ne)
     ((expressions.values s f strand ready at_ fn fn_ tree rd fuel pos w reads e inside origin name acts x gives _ a held
-      acc (along.inRow stood.valid.validWith edge)).2 ⟨k, a.store, stood.path, keepsComplete_refl _⟩ fin walk target)
+      acc (along.inRow stood.valid.validWith edge)).2 ordinary ⟨k, a.store, stood.path, keepsComplete_refl _⟩ fin walk target)
   refine does_walk walk (fun t' events h eq => ?_) stop
   obtain ⟨b, out, along', taken, store, left, says⟩ := value t' events h eq
   subst eq
@@ -447,7 +448,8 @@ theorem does_expr_typed (expressions : ExpressionsTake R src env entryStart m pr
 
 /-- A place of the statement, whose walk may have less fuel than the statement:
 an atom hands its place one less. -/
-theorem does_place_near (expressions : ExpressionsTake R src env entryStart m prior) (ready : Ready m s f)
+theorem does_place_near (expressions : ExpressionsTake R src env entryStart m prior)
+    (ordinary : (R.code src).preparationNames f.point = none) (ready : Ready m s f)
     (at_ : m.strand? s = some strand) (fn_ : (R.source src).fn? f.point.fn = some fn)
     (reads : (tree, rd, fuel, pos, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point) {near : Nat}
     (le : near ≤ fuel) {p : Tree}
@@ -472,7 +474,7 @@ theorem does_place_near (expressions : ExpressionsTake R src env entryStart m pr
   obtain ⟨fin, walk, passes⟩ := ends_place (P := SourcePt) (r := strand.reach) (R.params src) (R.source src)
     f.readAct rd.names near p a.store
   obtain ⟨value, stop⟩ := walked along (DescribeProof.Formed.place_rootless gives) edge.before uses
-    (expressions.places s f strand ready at_ fn fn_ tree rd fuel pos w reads near le p place inside origin
+    (expressions.places s f strand ordinary ready at_ fn fn_ tree rd fuel pos w reads near le p place inside origin
       name acts q gives later _ a held acc
       (along.inRow (acts := acts ++ later) stood.valid.validWith (by rw [← List.append_assoc]; exact edge))
       ⟨k, a.store, stood.path, keepsComplete_refl _⟩ fin walk)
@@ -490,7 +492,8 @@ theorem does_place_near (expressions : ExpressionsTake R src env entryStart m pr
 /-- An expression of the statement, evaluated: its acts are taken, and the name
 they give its value has it, one of its type where the reading types the
 expression. -/
-theorem does_expr (expressions : ExpressionsTake R src env entryStart m prior) (ready : Ready m s f)
+theorem does_expr (expressions : ExpressionsTake R src env entryStart m prior)
+    (ordinary : (R.code src).preparationNames f.point = none) (ready : Ready m s f)
     (at_ : m.strand? s = some strand) (fn_ : (R.source src).fn? f.point.fn = some fn)
     (reads : (tree, rd, fuel, pos, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point) {e : Tree}
     (inside : (pos, w e) ∈ typedExprs fn) (origin : RowOrigin R src f fn rd pos w e) {name x : String}
@@ -511,7 +514,7 @@ theorem does_expr (expressions : ExpressionsTake R src env entryStart m prior) (
       a.store acc := by
   have node := (expressions.values s f strand ready at_ fn fn_ tree rd fuel pos w reads e inside origin name acts x
     gives _ a held acc (along.inRow stood.valid.validWith edge)).1
-  refine does_expr_typed expressions ready at_ fn_ reads inside origin gives along edge stood present
+  refine does_expr_typed expressions ordinary ready at_ fn_ reads inside origin gives along edge stood present
     fun h b out acc along taken stood says => rest h b out acc along taken stood fun v holds covers => ?_
   obtain ⟨here, typed⟩ := says v holds covers
   refine ⟨here, fun given => ?_⟩
@@ -523,7 +526,8 @@ theorem does_expr (expressions : ExpressionsTake R src env entryStart m prior) (
 /-- A place of the statement, found: its acts are taken, and it is the storage
 they name where the store has one there and the acts `later`, which follow on
 the edge, use it. The act after them does. -/
-theorem does_place (expressions : ExpressionsTake R src env entryStart m prior) (ready : Ready m s f)
+theorem does_place (expressions : ExpressionsTake R src env entryStart m prior)
+    (ordinary : (R.code src).preparationNames f.point = none) (ready : Ready m s f)
     (at_ : m.strand? s = some strand) (fn_ : (R.source src).fn? f.point.fn = some fn)
     (reads : (tree, rd, fuel, pos, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point) {p : Tree}
     (inside : Walked fn pos w p) (origin : RowOrigin R src f fn rd pos w p) (place : p.prod = "place") {name : String} {q : PlaceAt}
@@ -542,7 +546,7 @@ theorem does_place (expressions : ExpressionsTake R src env entryStart m prior) 
       Does strand.reach Post (R.SiteReached src) (k h) b.store acc) :
     Does strand.reach Post (R.SiteReached src) (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p k)
       a.store acc :=
-  does_place_near expressions ready at_ fn_ reads (Nat.le_refl _) inside origin place gives along edge uses stood
+  does_place_near expressions ordinary ready at_ fn_ reads (Nat.le_refl _) inside origin place gives along edge uses stood
     fun h b out acc along taken stood _ => rest h b out acc along taken stood
 
 /-- A write whose act names its place, where the store has one there, and its

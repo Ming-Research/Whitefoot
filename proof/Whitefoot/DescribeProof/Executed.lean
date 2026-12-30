@@ -320,6 +320,7 @@ whether or not it goes on (part L2, #1225). It is a premise beside the evidence 
 a prefix, and only what a machine's own row does next asks it: no arrival does. -/
 structure AttemptsMatch (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart)
     (received : start.Formed) : Prop where
+  selected : SelectedRows w src env start received
   attempts : (w.realized src env start received).run.RowsAttemptTheirNode
   headers : (w.realized src env start received).run.HeadersMatchTheirStatements
 
@@ -458,7 +459,7 @@ theorem DescribePremises.runsAt (h : DescribePremises w permits src env start re
 
 theorem DescribePremises.tries (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env) : AttemptsMatch w src env start received :=
-  ⟨run_attempts h.memberFree (h.ownership.attempts free), run_headers h.memberFree (h.ownership.headers free)⟩
+  ⟨h.selected free, run_attempts h.memberFree (h.ownership.attempts free), run_headers h.memberFree (h.ownership.headers free)⟩
 
 theorem DescribePremises.lands (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)

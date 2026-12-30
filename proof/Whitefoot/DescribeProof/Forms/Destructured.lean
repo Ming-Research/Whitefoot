@@ -316,7 +316,7 @@ theorem destructure_takes (row : AtRow R src env entryStart m prior s f st0 stra
   revert stood
   rw [edges, steps, row.scope, fuels]
   intro stood
-  refine does_place_near row.expressions row.ready row.at_ row.fn_ row.reads (Nat.le_refl _) within
+  refine does_place_near row.expressions row.ordinary row.ready row.at_ row.fn_ row.reads (Nat.le_refl _) within
     (by rw [row.whole rfl]; exact .plain) place gives begun.along
     (later := [value]) (by rw [List.nil_append]; exact edgeV)
     (fun _ => ⟨value, path, there, at_, by rw [List.nil_append]; exact edgeV⟩) stood

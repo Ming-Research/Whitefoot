@@ -34,6 +34,7 @@ locations do not say: a read of a map's key, or the one access of the word of
 the one-word cell that the handle at `handle` names, a claim where `claim`
 says so [SHARE-3]. -/
 inductive Subject (Ty : Type) where
+  | preparation (name : String)
   | key (read : KeyRead)
   | word (handle : RPlace Ty) (claim : Bool)
   deriving DecidableEq
@@ -426,6 +427,7 @@ def evAccesses (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (k : Nat) : Ev Ty
       [⟨.read, resolve st p, false, some p, none⟩, ⟨.read, resolve st q, false, some q, none⟩,
        ⟨.write, resolve st p, false, some p, none⟩, ⟨.write, resolve st q, false, some q, none⟩]
   | .read p => resolveAccesses kw c st p ++ valueRead kw c st p
+  | .prepareRef x => [⟨.read, [bindingLoc x], false, none, some (.preparation x)⟩]
   | .formRef r p => resolveAccesses kw c st p ++ [⟨.write, [bindingLoc r], false, none, none⟩]
   | .formEntries r m keys _ =>
     resolveAccesses kw c st m ++ resolveAccesses kw c st keys ++
@@ -884,6 +886,7 @@ def Ev.names : Ev Ty → List String
     p.root.name?.toList ++ args.flatMap Arg.names ++ ws.flatMap fun q => q.root.name?.toList
   | .swap p q => p.root.name?.toList ++ q.root.name?.toList
   | .read p => p.root.name?.toList
+  | .prepareRef x => [x]
   | .formRef r p => r :: p.root.name?.toList
   | .formRange r b _ _ => r :: b.root.name?.toList
   | .formEntries r m ks _ => r :: (m.root.name?.toList ++ ks.root.name?.toList)
@@ -1314,6 +1317,7 @@ of own mode is its node's form (`nodeFormed`); a place rooted at an object's
 state has no type here, and a statement's state is written only within the
 statement, through its binding. -/
 def evTyped (tc : TypeCells Ty) (prog : OwnProgram Ty) (fn : Nat) (b : Body Ty) : Ev Ty → Bool
+  | .prepareRef x => b.isRef x
   | .init x s =>
     match b.decl? x with
     | some (t, _) => srcTyped tc b t s
@@ -3090,6 +3094,8 @@ def accessHeld (c : Ctx Ty) (val : Valuation) (entry now : Store) (rt : Root →
           s.locs.any fun l => l.stored c.tc val (formationStore entry now act l.known.root) act a.place)
     | none => false
   | none => s.subject.all fun
+    | .preparation x => c.body.isRef x && a.place == Place.binding act x &&
+        (now.root? (.binding act x)).all fun v => v.sel?.isSome
     | .key r => keyHeld c val entry now rt act prior a r
     | .word h _ => wordHeld c val entry now rt act prior a h
 
@@ -4116,7 +4122,7 @@ def evWrites (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (before : Nat → O
   | .atomicBegin x h g => (g.named x h).map fun _ => .reference
   | .decide h claim => if claim then [.word (c.body.wordTy c.tc h)] else []
   | .close _ _ => [.value (some (.owned (.agg false 0 .nil)))]
-  | .call _ _ _ _ _ | .update _ _ _ _ | .read _ | .test _ _ | .branch _ | .ret _ _ | .storeRef _ _ | .share _ _ _
+  | .call _ _ _ _ _ | .update _ _ _ _ | .read _ | .prepareRef _ | .test _ _ | .branch _ | .ret _ _ | .storeRef _ _ | .share _ _ _
   | .scopeExit _ | .start _ _ _ | .join | .joinOne _ | .input _ _ | .handle _ _ | .atomicEnd _ => []
 
 /-- Whether each writing access among `sas`, the first at index `n` of the

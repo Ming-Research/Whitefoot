@@ -880,6 +880,7 @@ def evStep (c : Ctx Ty) (st : AState Ty) : Ev Ty → AState Ty × List OwnReject
       let out := writeEffect c (writeEffect c st p) q
       ({ out with boundWrites := .exchange (boundOperand c st p) (boundOperand c st q) :: st.boundWrites }, [])
   | .read p => (st, (accessRejection c st p).toList)
+  | .prepareRef _ => (st, [])
   | .formRef r p => formRef c st r p
   | .formRange r b lo hi => formRange c st r b lo hi
   | .formEntries r m keys i =>

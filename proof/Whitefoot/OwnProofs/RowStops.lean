@@ -32,9 +32,13 @@ statements on rows. -/
 theorem part_goes (boundaries : PartBoundariesHold) (later : LaterAccessesDefined)
     (d : RowPart C P Ty) (headers : d.R.HeadersMatchTheirStatements)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
-    (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true) : d.row.StartsDefined d.st.reach d.store := by
+    (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
+    (role : d.node.Ordinary ∨ Row.Prepared d.st.reach d.m.store (Code.rowAt d.R.code d.f.point d.f.act)) :
+    d.row.StartsDefined d.st.reach d.store := by
+  rcases role with ordinary | prepared
+  case inr => exact prepared.starts d.path
   rcases Nat.eq_zero_or_pos d.made with none_ | _
-  · exact d.start_defined named none_
+  · exact d.start_defined ordinary named none_
   have hold := boundaries C P Ty d named
   cases starts : d.row.attempt d.st.reach with
   | finish => simp only [Row.StartsDefined, starts]
@@ -47,7 +51,7 @@ theorem part_goes (boundaries : PartBoundariesHold) (later : LaterAccessesDefine
     cases left with
     | nil =>
       have at_ : d.At pre := ⟨⟨_, split.symm⟩, by simpa using count⟩
-      refine d.first_at_boundary named split at_ ?_ (hold pre e post split _ _ _ d.path at_)
+      refine d.first_at_boundary ordinary named split at_ ?_ (hold pre e post split _ _ _ d.path at_)
       intro none_
       rw [show evAccesses d.widths d.context (d.after pre) pre.length e = _ from inside] at none_
       cases none_
@@ -72,7 +76,7 @@ holds between a row's events, an event's later accesses, and a guard's
 reads. -/
 theorem rowStopsExcluded_of (boundaries : PartBoundariesHold) (later : LaterAccessesDefined)
     (guard : GuardReadsDefined) : SeqRun.RowStopsExcluded := by
-  intro C P Ty _ _ R m s why premises attempt headers named states ⟨step, owned, site, hsite, hgroup⟩
+  intro C P Ty _ _ R m s why premises attempt headers named states prepared ⟨step, owned, site, hsite, hgroup⟩
   have reach := SeqRun.reached_of_premises premises
   obtain ⟨live, st, hs, hc, hx⟩ := stuck_at step
   have found : st ∈ m.strands := List.mem_of_find?_eq_some hs
@@ -114,10 +118,12 @@ theorem rowStopsExcluded_of (boundaries : PartBoundariesHold) (later : LaterAcce
             exact absurd owned (by decide +kernel)
         have run : R.Running m s st f := ⟨⟨reach.2.2.1, busy, reach.2.2.1.calm hx⟩, live, hs, hp, hm, callers, hf⟩
         obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of reach run
+        have role := prepared m s st f fn j _ _ node run point
+          (RowPart.ofPrefix reach attempt run point body atNode state .entry).nodeAtRow
         have goes : ∀ row u acc, RowPrefix st.reach (Code.rowAt R.code f.point f.act) m.store row u acc →
             row.StartsDefined st.reach u := fun row u acc path =>
           part_goes boundaries later
-            (RowPart.ofPrefix reach attempt run point body atNode state path) headers named states
+            (RowPart.ofPrefix reach attempt run point body atNode state path) headers named states role
         cases hr : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
         | stuck w =>
           have same : w = why := by

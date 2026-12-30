@@ -319,6 +319,24 @@ omit [PointReading P] [Code C P] in
 theorem claimed_row (k : Control P → Control (Point P)) (r : StrandReach) (s : Store) (x : Row P) :
     (row k x).claimed r s = x.claimed r s := by cases x <;> rfl
 
+omit [PointReading P] [Code C P] in
+theorem prepared_row (k : Control P → Control (Point P)) {r : StrandReach} {s : Store} {x : Row P}
+    (h : Row.Prepared r s x) : Row.Prepared r s (row k x) := by
+  induction h with
+  | finish => exact .finish _
+  | read allowed found ref _ ih => exact .read allowed found ref ih
+
+theorem Ordered.preparations (h : Ordered R sizes last) (prepared : PreparationRows R) :
+    (S).PreparationRows := by
+  intro v s t g fn j c a node running at_ inBody
+  obtain ⟨u, st, f, rest, gs, rfl, p, k⟩ := h.source running
+  rcases prepared u s st f fn j c a node ⟨k.running, h.untaken p⟩ (k.node.symm.trans at_) inBody with ordinary | reads
+  · exact .inl ordinary
+  right
+  change Row.Prepared t.reach u.store (Code.rowAt (Program.mk R.code) g.point g.act)
+  rw [k.code, show t.reach = st.reach by rw [k.same]; rfl]
+  exact prepared_row _ reads
+
 theorem Ordered.attempts (h : Ordered R sizes last) (attempt : RowsAttemptTheirNode R) :
     (S).RowsAttemptTheirNode := by
   intro v s t g fn j c a node running at_ inBody

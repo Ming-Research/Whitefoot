@@ -1,3 +1,4 @@
+import Whitefoot.StopStatements
 import Whitefoot.PlaceTypes
 import Whitefoot.TableOperands
 import Whitefoot.SuppliedSites
@@ -346,6 +347,24 @@ def SitesRunCalls (c : SiteCode) : Prop :=
   ∀ s ∈ c.sites, s.form = .run ∧ ∀ f, c.base.source.fn? s.fn = some f → ∀ p ∈ s.positions, ∀ pi,
     posInfo f p = some pi → callStatement c.base.params c.base.source pi.stmt = true
 
+namespace DescribeProof
+
+/-- Evidence for the node actually selected at this point, before
+the first attempt. A prepared row also needs its physical lookups. -/
+structure SelectedRows (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart)
+    (received : start.Formed) : Prop where
+  roles : ∀ m s st f fn j c a node,
+    RunningFrame (R.started src start received) env m s st f →
+    (w.realized src env start received).nodeOf f.point = some (fn, j) →
+    nodeAt? (w.realized src env start received).tc (w.realized src env start received).prog
+      (w.realized src env start received).pr fn j = some (c, a, node) →
+    c.body.matchesPreparation ((R.code src).preparationNames f.point) node.evs = true
+  reads : ∀ m s st f names, RunningFrame (R.started src start received) env m s st f →
+    (R.code src).preparationNames f.point = some names →
+    Row.Prepared st.reach m.store (Code.rowAt (R.code src) f.point f.act)
+
+end DescribeProof
+
 /-- What each piece takes of a program (`SitePremises`), and that no execution
 of it launches a parallel group (`unlaunched`). The pieces read a running frame
 in its own activation, at a point that saves no caller. A member's frame is
@@ -356,6 +375,7 @@ executions, so a program that launches a group in any of them has no conclusion
 here even at the machines before the launch. -/
 structure DescribePremises (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env)
     (start : EntryStart) (received : start.Formed) : Prop extends SitePremises w permits src env start received where
+  selected : RaceFreeRuns (R.started src start received) env → DescribeProof.SelectedRows w src env start received
   unlaunched : LaunchesNone (R.started src start received) env
 
 /-- What a piece takes of one execution in which no overlap site's permission is

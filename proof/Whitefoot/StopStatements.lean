@@ -240,6 +240,24 @@ def StopsAt {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) (s : Str
   stepStrand c env m s = .stop (.stuck why) ∧ stuckOwner why = some .ownership ∧
     ∃ site, siteAt c m s = some site ∧ siteGroup site why = g
 
+/-- A preparation can advance through all its reads. The target of
+the saved reference need not be accessible through it. -/
+inductive Row.Prepared {P : Type} (r : StrandReach) (s : Store) : Row P → Prop where
+  | finish (ctl : Control P) : Prepared r s (.finish ctl)
+  | read {p : Place} {k : Held → Row P} {v : Held}
+      (allowed : ({ kind := .read, place := p.redirectBy r.redirect } : Access).defined s r.holding = true)
+      (found : s.get? (p.redirectBy r.redirect) = some v)
+      (ref : v.targets.isSome = true) (rest : Prepared r s (k v)) : Prepared r s (.read p k)
+
+/-- An ordinary node contains no preparation event. -/
+def Node.Ordinary {Ty : Type} (node : Node Ty) : Prop :=
+  ∀ e ∈ node.evs, e.preparedName = none
+
+def PreparationRows {C P Ty : Type} [Code C P] [PointReading P] [DecidableEq Ty] (R : Realized C P Ty) : Prop :=
+  ∀ m s st f fn j c a node, OrderedFrame R.code R.env m s st f →
+    R.nodeOf f.point = some (fn, j) → nodeAt? R.tc R.prog R.pr fn j = some (c, a, node) →
+    node.Ordinary ∨ Row.Prepared st.reach m.store (Code.rowAt R.code f.point f.act)
+
 /-- OWN-1, OWN-17, REF-2, REF-3, WIN-1 and SHARE-2: in a realized run whose
 rows and guards attempt what their nodes and statements do, each access of a
 row and each read of a guard is of a place that exists, holds a value where
@@ -252,7 +270,7 @@ def RowStopsExcluded : Prop :=
     (why : String),
     R.premises m → RowsAttemptTheirNode R → HeadersMatchTheirStatements R →
     programPlacesNamed R.tc R.pr R.prog = true → readOnlyStatesKept R.tc R.pr R.prog = true →
-    ¬ StopsAt R.code R.env m s why .rows
+    PreparationRows R → ¬ StopsAt R.code R.env m s why .rows
 
 /-- EXEC-2: in a realized run each step that shares an object or ends a
 handle of one, by a release, by a close or by the completion of an atomic

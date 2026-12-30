@@ -126,6 +126,27 @@ def Row.StartsDefined (r : StrandReach) (row : Row P) (s : Store) : Prop :=
   | .outside why => stuckOwner why ≠ some .ownership
   | .finish => True
 
+theorem Row.Prepared.advance {x : Row P} (h : Row.Prepared r s x)
+    (move : RowAdvance r x s a added next t) : Row.Prepared r t next := by
+  cases h with
+  | finish => cases move
+  | read _ got _ rest =>
+    cases move with
+    | read eq _ lookup =>
+      subst eq
+      obtain rfl := Option.some.inj (got.symm.trans lookup)
+      exact rest
+
+theorem Row.Prepared.starts (h : Row.Prepared r initial start)
+    (path : RowPrefix r start initial row s acc) : row.StartsDefined r s := by
+  have remaining : Row.Prepared r s row := by
+    induction path with
+    | entry => exact h
+    | step _ move ih => exact ih.advance move
+  cases remaining with
+  | finish => exact True.intro
+  | read allowed found _ _ => exact ⟨_, _, _, RowAdvance.read rfl allowed found⟩
+
 /-- A row each of whose cuts goes on is stuck for no reason of chapter 7's. -/
 theorem Row.not_stuck (goes : ∀ (row : Row P) (s : Store) (acc : List RowEvent),
       RowPrefix r start initial row s acc → row.StartsDefined r s) :
