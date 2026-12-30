@@ -37,7 +37,7 @@ variable {Q T : Type} {tc : TypeCells T} {typeOf : Q → Option T}
 launch. A selection of a whole binding needs no value there. -/
 def LaunchPlace (rootTy : Machine SourcePt → Root → Option T) (typeOf : Q → Option T)
     (listed : Machine SourcePt → Q → Place → Prop) (m : Machine SourcePt) (key : Q) (q : Place) : Prop :=
-  listed m key q ∧ ∃ ty, rootTy m q.root = some ty ∧
+  listed m key q ∧ ∃ ty, rootTy m q.root = some ty ∧ (∃ u, typeOf key = some u) ∧
     ((q.path = [] ∧ typeOf key = some ty) ∨ ∃ v, m.store.root? q.root = some (.owned v))
 
 theorem selected_type (live : LiveRootTypes c env rootTy declared)
@@ -49,16 +49,18 @@ theorem selected_type (live : LiveRootTypes c env rootTy declared)
     (edits : FrameStep.Edits (PriorPut ms j t) q.root (ms j).store (ms t).store)
     (safe : ∀ b w, PriorPut ms j t b w → RowKept.Protected b q)
     (v : Owned) (held : (ms t).store.root? q.root = some (.owned v)) :
-    typeAtPath tc ty v q.path = typeOf key ∨
-      (typeOf key = some tc.word ∧ DescriptorWordAt tc ty v q.path) := by
-  obtain ⟨mem, decl, root, value⟩ := start
+    ConcretePath tc ty v q.path (typeOf key) := by
+  obtain ⟨mem, decl, root, ⟨u, known⟩, value⟩ := start
   have eq := live_type_along live run (Nat.le_of_lt jt) (Nat.le_of_lt lt) active root
   have same := Option.some.inj (eq.trans read.symm)
   subst decl
   rcases value with ⟨nil, whole⟩ | ⟨old, had⟩
-  · exact .inl (by rw [nil, whole, typeAtPath])
-  exact protected_type edits (fun b w h _ => safe b w h) had held
+  · exact ⟨ty, whole, .inl (by rw [nil, typeAtPath])⟩
+  have kept := protected_type edits (fun b w h _ => safe b w h) had held
     (types.places _ _ _ mem _ _ root had)
+  refine ⟨u, known, ?_⟩
+  rw [known] at kept
+  exact kept.imp_right fun h => ⟨Option.some.inj h.1, h.2⟩
 
 /-- The definition is a single source turn. More than one access
 of that turn may contribute to it. -/
@@ -117,7 +119,8 @@ theorem write_at_launch
   have over := ov_covers_trans cover hit.cover
   have root := (ov_covers_iff.mp over).1.symm
   have start := reader u mem own writes key original q place logical image path root
-  refine .inr ⟨key, q, place, located, over, ?_⟩
+  obtain ⟨_, _, _, known, _⟩ := start
+  refine .inr ⟨key, q, place, located, over, known, ?_⟩
   intro value held
   exact selected_type live types run jt lt start (by rw [root]; exact active)
     (by rw [root]; exact read) (by rw [root]; exact edits)

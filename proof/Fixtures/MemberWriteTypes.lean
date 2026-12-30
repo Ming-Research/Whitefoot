@@ -54,12 +54,16 @@ example : ¬ ConcretePath tagged "choice" vacant [0, 0] none := by
   cases eq
 
 example : ¬ ConcretePath tagged "choice" vacant [0, 0] (some "u64") := by
-  rintro ⟨_, rfl, part | ⟨word, _⟩⟩
+  rintro ⟨u, eq, hit⟩
+  obtain rfl := Option.some.inj eq
+  rcases hit with part | ⟨word, _⟩
   · cases part
   · exact (by decide : ("u64" : String) ≠ "word") word
 
 example : ¬ ConcretePath tagged "choice" (.agg false 1 (.vacant .nil)) [0] (some "u64") := by
-  rintro ⟨_, rfl, part | ⟨word, _⟩⟩
+  rintro ⟨u, eq, hit⟩
+  obtain rfl := Option.some.inj eq
+  rcases hit with part | ⟨word, _⟩
   · exact (by decide : ("shared" : String) ≠ "u64") (Option.some.inj part)
   · exact (by decide : ("u64" : String) ≠ "word") word
 
