@@ -401,7 +401,8 @@ example {C P : Type} [Code C P] {c : C} {env : Env} {m n : Machine P}
     (tail : ∀ entry args rel, ctl ≠ .tail entry args rel)
     (site : ∀ members cells next, ctl ≠ .overlap members cells next)
     (now : RunningFrame c env n t y f) :
-    DescribeProof.Began c m n t f :=
+    DescribeProof.Began c m n t f ∧ Ready n t f ∧
+      ∃ a ∈ stepArrivals m n, a.strand = t ∧ a.frame = f :=
   SuppliedOrigin.installed edge row tail site now rfl
 
 #print axioms SuppliedOrigin.installed
