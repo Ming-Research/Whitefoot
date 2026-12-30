@@ -313,6 +313,7 @@ def exprs : List (String × ExprW) :=
    ("p::G::m()", .call (callOf (pathOf (.ident "p") ["G"]) (member := some "m"))),
    ("p::S()", .call (callOf (pathOf (.ident "p") ["S"]))),
    ("cvt::<u8>(a)", .call (callOf (here "cvt") [("", r "a")] [tyP "u8"])),
+   ("spawn f()", .call { (callOf (here "f")) with spawnSite := some z }),
    ("musttail f()", .call (callOf (here "f"))),
    ("ineg.wrap(a, 1_u8)", .call (callOf (here "ineg.wrap") [("", r "a"), ("", one)])),
    ("bnot(a)", .call (callOf (here "bnot") [("", r "a")]))] ++
@@ -326,6 +327,7 @@ def fnOf (body : String) (stmts : List StmtW) : Case :=
 #eval demand (wrong (exprs.map fun (s, e) => fnOf s!"let x = {s};" (expr e)))
 
 def bodies : List (String × List StmtW) := [
+  ("spawn f(); f();", [st (.call { (callOf (here "f")) with spawnSite := some z }), st (.call (callOf (here "f")))]),
   ("let x = propagate f();", [st (.letProp "x" (.call (callOf (here "f"))))]),
   ("let (x, y) = f(); let (x, y, w) = f();",
     [st (.letList ["x", "y"] (callOf (here "f"))), st (.letList ["x", "y", "w"] (callOf (here "f")))]),
@@ -392,7 +394,7 @@ def unreads : List (String × List (ReadRecords.Form × String)) := [
   ("f(); atomic a = &b { f(); } f();", [(.atomicStmt, "atomic a = &b { f(); }")]),
   ("atomic a = &b, c = &d.e when a < c { } atomic a = &b { spawn f(); f(); }",
     [(.atomicStmt, "atomic a = &b, c = &d.e when a < c { }"), (.atomicStmt, "atomic a = &b { spawn f(); f(); }")]),
-  ("let x = spawn p::f(a); if a { spawn f(); }", [(.spawnCall, "spawn p::f(a)"), (.spawnCall, "spawn f()")]),
+  ("let x = spawn p::f(a); if a { spawn f(); }", []),
   ("let x = entry(a.b)^; f(entry(b));", [(.entryPlace, "entry(a.b)"), (.entryPlace, "entry(b)")]),
   ("f(entry(a.b^).c);", [(.entryPlace, "entry(a.b^)")]),
   ("atomic a = &b, c = &d, e = &g { }", [(.atomicStmt, "atomic a = &b, c = &d, e = &g { }")]),

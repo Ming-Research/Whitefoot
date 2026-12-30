@@ -206,7 +206,7 @@ def sameAt : Inst := ⟨.decl rootMod "same", [prim "u8"], []⟩
 /-! ## The unread list reaches a bound package [MOD-11, PROG-2] -/
 
 /-- A program in `app` that binds the package in `geo` when `binds` says so,
-whose one body starts a call. -/
+whose body uses an entry former outside a postcondition [REL-5]. -/
 def packaged (binds : Bool) (present : List (FileId × String) → List (FileId × String) := id) : SourceProgram :=
   let app : DirId := ["app"]
   let geo : DirId := ["geo"]
@@ -216,7 +216,7 @@ def packaged (binds : Bool) (present : List (FileId × String) → List (FileId 
      ((app, "main.wf"), "fn run() -> result: unit pure {\n  return unit;\n}\n"),
      ((geo, "modules.wfg"), "pkg: [];\n"),
      ((geo, "module.wfm"), "public fn go() -> result: unit pure doc \"Goes.\";\n"),
-     ((geo, "go.wf"), "fn go() -> result: unit pure {\n  let t = spawn go();\n  return unit;\n}\n")]
+     ((geo, "go.wf"), "fn go() -> result: unit pure {\n  let t = entry(x)^;\n  return unit;\n}\n")]
   inputOf (.graph app) [[], app, geo] files (present files)
 
 def leftIn (s : SourceProgram) : List (FileId × ReadRecords.Form) := (unreadProgram s).map fun u => (u.site.file, u.form)
@@ -224,7 +224,7 @@ def leftIn (s : SourceProgram) : List (FileId × ReadRecords.Form) := (unreadPro
 #guard (match boundUnit (readProgram (packaged true)) with
   | .ok u => u.recordOrder.length == 4
   | _ => false)
-#guard leftIn (packaged true) == [((["geo"], "go.wf"), .spawnCall)]
+#guard leftIn (packaged true) == [((["geo"], "go.wf"), .entryPlace)]
 #guard leftIn (packaged false) == []
 #guard leftIn (packaged true (without (["geo"], "go.wf"))) == [((["geo"], "go.wf"), .missingRecord)]
 #guard leftIn (packaged false (without (["geo"], "go.wf"))) == []

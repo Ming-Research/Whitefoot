@@ -74,7 +74,7 @@ def moduleInput (present : List (FileId × String) → List (FileId × String) :
      ((["b"], "b.wf"), "fn h() -> result: unit pure {\n  let t = spawn g();\n  return unit;\n}\n")]
   inputOf (.graph []) (([] : DirId) :: ["b"] :: libraryDirs.drop 1) (files ++ library) (present (files ++ library))
 
-#guard (unreadProgram moduleInput).map (fun u => (u.site.file, u.form)) == [((["b"], "b.wf"), .spawnCall)]
+#guard (unreadProgram moduleInput).map (fun u => (u.site.file, u.form)) == []
 #guard (unreadProgram (moduleInput (without (["b"], "b.wf")))).map (·.form) == [.missingRecord]
 #guard (readProgram moduleInput).graphs.map (·.1) == [[], Reader.stdDir]
 #guard (readProgram moduleInput).records.length == 7
