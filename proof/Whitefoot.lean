@@ -2454,6 +2454,11 @@ import Whitefoot.DescribeProof.Returns.Turns
 import Whitefoot.DescribeProof.Returns.Typed
 import Whitefoot.DescribeProof.Returns.TypedStore
 import Whitefoot.DescribeProof.Returns.Physical
+import Whitefoot.DescribeProof.ReferentVersions.Compared
+import Whitefoot.DescribeProof.Returns.OrdinaryWrites
+import Whitefoot.DescribeProof.Returns.FormalWrites
+import Whitefoot.DescribeProof.Returns.Projected
+import Whitefoot.DescribeProof.Returns.WholeWrites
 import Whitefoot.DescribeProof.Returns.Written
 import Whitefoot.DescribeProof.Returns.WrittenArguments
 import Whitefoot.DescribeProof.Others

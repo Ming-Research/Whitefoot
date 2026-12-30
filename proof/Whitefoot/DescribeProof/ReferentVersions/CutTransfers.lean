@@ -215,4 +215,113 @@ theorem AgreesAt.header_cut (agree : AgreesAt t e h (some incoming))
     cases c
     exact m
 
+variable {y : Path}
+
+private theorem same_shape {x z : Owned} (same : SameParts x z) : z.shape = x.shape := by
+  cases same with
+  | agg _ _ _ _ len => simp only [Owned.shape, len]
+  | keyed => rfl
+
+private theorem mixed_shape {o x z : Option Owned} (mix : OMix o x z) :
+    z.map Owned.shape = o.map Owned.shape ∨ z.map Owned.shape = x.map Owned.shape := by
+  rcases mix with rfl | rfl | ⟨_, _, _, rfl, rfl, rfl, mix⟩
+  · exact .inl rfl
+  · exact .inr rfl
+  cases mix with
+  | left => exact .inl rfl
+  | right => exact .inr rfl
+  | parts _ _ _ head _ _ _ =>
+    rcases head with l | r
+    · exact .inl (congrArg some (same_shape l))
+    · exact .inr (congrArg some (same_shape r))
+
+private theorem aggregate_at {w : Owned} {hp : Bool} {tag : Nat} {ps : Parts}
+    (eq : shapeAt (some w) y = some (Owned.agg hp tag ps).shape) :
+    ∃ qs, w.at? y = some (.agg hp tag qs) ∧ qs.length = ps.length := by
+  rw [shapeAt_some] at eq
+  obtain ⟨a, atY, shape⟩ := Option.map_eq_some_iff.mp eq
+  cases a with
+  | agg h t qs =>
+    simp only [Owned.shape, Option.some.injEq, Prod.mk.injEq] at shape
+    obtain ⟨rfl, rfl, len⟩ := shape
+    exact ⟨qs, atY, len⟩
+  | _ => cases shape
+
+/-- At an unnamed prefix the overlay can retain the old shape only
+if it has enough slots for the input. Growth of the incoming version
+then bounds the slot count in the other direction. -/
+private theorem overlay_shape (closed : ∀ r s, N r → N (r ++ s))
+    (change : DiffersAt N R old incoming) (laid : DiffersAt N R old final)
+    (takes : TakesAt N final input) (room : Roomy R final input) (mix : Mix old input final)
+    (left : StateProof.Reaches final y) (right : StateProof.Reaches input y)
+    (same : shapeAt (some incoming) y = shapeAt (some input) y) :
+    shapeAt (some final) y = shapeAt (some input) y := by
+  by_cases named : N (tagsTo (some final) y)
+  · have above : HasAbove input y := by
+      rcases right.part none with rfl | ⟨_, above, _⟩
+      · exact .nil _
+      · exact above
+    rw [shapeAt_some, shapeAt_some, takes y named left above]
+  rcases mixed_shape (Mix.at y mix) with first | second
+  · have kept : shapeAt (some final) y = shapeAt (some old) y := first
+    have diff := change.at_ closed y
+    unfold SlotDiffers at diff
+    rw [tags_kept laid closed y named] at diff
+    have no : ¬ placesBelow N (tagsTo (some final) y) [] := by simpa [placesBelow] using named
+    rcases diff.resolve_left no with ⟨empty, empty'⟩ | ⟨o, x, ho, hx, d⟩
+    · rw [kept, ← same, shapeAt_some, shapeAt_some, empty, empty']
+    rw [shapeAt_some old, ho, Option.map_some] at kept
+    have source := same.symm
+    rw [shapeAt_some incoming, hx, Option.map_some] at source
+    cases d with
+    | named here => exact absurd here no
+    | same => exact kept.trans source.symm
+    | @parts _ _ hp tag ps qs sizes _ _ =>
+      obtain ⟨fs, hf, nf⟩ := aggregate_at kept
+      obtain ⟨xs, hi, ni⟩ := aggregate_at source
+      have len : ps.length = qs.length := by
+        rcases sizes with eq | ⟨grow, le⟩
+        · exact eq
+        have fits := room y hp tag fs xs (by simpa [placesBelow] using grow) left hf hi
+        omega
+      simp only [kept, source, Owned.shape, len]
+  · exact second
+
+theorem ComparedAt.header (before : ComparedAt s e h (some incoming))
+    (actual : captureContents s h = some input)
+    (closed : ∀ r u, N r → N (r ++ u))
+    (change : DiffersAt N R old incoming) (laid : DiffersAt N R old final)
+    (takes : TakesAt N final input) (room : Roomy R final input) (mix : Mix old input final)
+    (reach : ∀ r z, CutPath e h r z → StateProof.Reaches final r ∧ StateProof.Reaches input r) :
+    ComparedAt s e h (some final) := by
+  constructor
+  · intro r z path
+    have atCut := agrees_entry s e h r z path
+    rw [actual, Option.bind_some] at atCut
+    obtain ⟨left, right⟩ := reach r z path
+    exact before.values.header_cut path atCut closed change laid takes room mix left right
+  · intro r z path y pre ne
+    obtain ⟨left, right⟩ := reach r z path
+    have same := before.above r z path y pre ne
+    rw [actual] at same ⊢
+    exact overlay_shape closed change laid takes room mix (left.above pre) (right.above pre) same
+
+/-- On the first edge the overlay chooses between operands already
+equal at the cut and of the same shape above it. -/
+theorem ComparedAt.initial_overlay (before : ComparedAt s e h (some old))
+    (actual : captureContents s h = some input) (mix : Mix old input final) :
+    ComparedAt s e h (some final) := by
+  constructor
+  · intro r z path
+    have left : old.at? r = ownedAt s z := before.values r z path
+    have right := agrees_entry s e h r z path
+    rw [actual, Option.bind_some] at right
+    exact (mix.at_same (left.trans right.symm)).trans left
+  · intro r z path y pre ne
+    have same := before.above r z path y pre ne
+    rw [actual] at same ⊢
+    rcases mixed_shape (Mix.at y mix) with eq | eq
+    · exact eq.trans same
+    · exact eq
+
 end Kernel.ReferentVersions
