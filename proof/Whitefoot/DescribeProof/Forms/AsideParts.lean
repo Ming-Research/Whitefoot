@@ -1,48 +1,21 @@
-import Whitefoot.DescribeProof.Forms.Returning.Aside
+import Whitefoot.DescribeProof.Forms.PartReads
 import Whitefoot.DescribeProof.Forms.RowEnd
-import Whitefoot.DescribeProof.Forms.Simple
+import Whitefoot.DescribeProof.Forms.Returning.Aside
 
 /-!
-# Reading an arm's payloads after evaluating a scrutinee (#2122, #2384)
+# Payloads read in a binding only the acts have (part L8, #2122)
 
-The row holds the scrutinee as a value. The symbolic acts read its
-payloads in a temporary binding. Earlier reads must retain their value
-and type through every later read and declaration.
+A match whose scrutinee is no place holds the value in the row alone, while its
+acts put it into a binding of their own (`aside_declared`), read the payloads
+there (`aside_parts`) and declare the arm's binders. The row writes those from a
+store that lacks the acts' binding (`does_binds_beside`).
 -/
 
-namespace Kernel.FormsProof
+namespace Kernel
+
+namespace FormsProof
 
 open DescribeProof DescribeProof.Formed StateProof StateProof.Growing StateProof.ValueActs
-
-/-- The step leads from the value `v` of the type `t` to its part `i`. -/
-def StepsTo (σ : StateSetting) (t : σ.Ty) (v : Owned) : SStep → Nat → Prop
-  | .field g, i => (σ.field t g).map (·.1) = some i
-  | .payload variant g, i =>
-    (σ.variants t).bind (indexIn variant) = v.tag? ∧ (σ.payloadField t variant g).map (·.1) = some i
-  | .index _, _ => False
-
-/-- A part a statement takes: the step to it, its index, the name its read
-gives it, and the read. -/
-structure PartTaken (σ : StateSetting) where
-  step : SStep
-  index : Nat
-  name : String
-  act : Act σ
-
-/-- A binder written: the source's name and the binding's, the name its value
-has, its version, and the value. -/
-structure PartBinding where
-  source : String
-  root : String
-  name : String
-  ver : String
-  value : Held
-
-/-- The act that declares the binder. -/
-def PartBinding.act {σ : StateSetting} (y : PartBinding) : Act σ := .declare y.source y.root y.name y.ver
-
-/-- What the row writes to it. -/
-def PartBinding.write (act : ActId) (y : PartBinding) : Place × Held := (Place.binding act y.root, y.value)
 
 theorem partsList_get : ∀ (ps : Parts) (i : Nat), (partsOf.partsList ps)[i]? = ps.get? i
   | .nil, _ => rfl
@@ -59,12 +32,31 @@ theorem partsList_get : ∀ (ps : Parts) (i : Nat), (partsOf.partsList ps)[i]? =
 
 section Aside
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
   {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {done : List (Act (R.setting src))} {a : ArrivalAt (R.setting src)} {strand : Strand SourcePt}
-  {origin : Option (ArrivalAt (R.setting src))}
+  {fn : SourceFn} {stmt : Tree} {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree}
   {acc : List RowEvent}
+  {origin : Option (ArrivalAt (R.setting src))}
+
+/-- The acts of an edge up to where roots only they have leave are on an edge of
+the point. -/
+theorem onEdge_upto {pt : SourcePt} {established : List String} {k : Nat} {target : Option Arrival}
+    {acts more : List (Act (R.setting src))} {owns : List (String × String)}
+    (listed : ∀ e ∈ mkEdge fn pt established k target (acts ++ more) none owns, EdgeListed R src f st0 e)
+    (some_ : mkEdge fn pt established k target (acts ++ more) none owns ≠ [])
+    (plain : DescribeProof.Formed.Plain acts) : OnEdge R src f st0 acts := by
+  unfold mkEdge at listed some_
+  cases h : target.map (throughCompletion fn.body pt.pos pt.phase) with
+  | none =>
+    rw [h] at some_
+    exact absurd rfl some_
+  | some q =>
+    rw [h] at listed
+    obtain ⟨acts', begins, _, mem⟩ := listed _ (List.mem_singleton.2 rfl)
+    obtain ⟨after, eq⟩ := begins.1 acts _ (List.append_assoc _ _ _) plain
+    exact ⟨after, eq ▸ mem⟩
 
 variable (R src m s f st0) in
 /-- The binding `o`, which only the acts have, holds the value `v` of the type
@@ -80,8 +72,7 @@ structure Aside (acc : List RowEvent) (done : List (Act (R.setting src))) (a : A
 
 /-- A payload of the value is read in such a binding. The arrival stays, and the
 name of the read has the payload. -/
-theorem aside_part (accepts : R.Accepts src) (reading : R.Reads src)
-    (laws : StateLaws (R.setting src)) (wf0 : st0.WellFormed = true) {o ver : String}
+theorem aside_part (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written) {o ver : String}
     {v u : Owned} {ty : (R.setting src).Ty} {y : PartTaken (R.setting src)}
     (edge : OnEdge R src f st0 (done ++ [y.act])) (aside : Aside R src m s f st0 acc done a o ver v ty)
     {variant field : String} (step : y.step = .payload variant field)
@@ -111,9 +102,10 @@ theorem aside_part (accepts : R.Accepts src) (reading : R.Reads src)
   dsimp only at eq
   subst eq
   have formed : st0.actsFormed (done ++ [.read name o [.payload variant field]]) = true := by
-    exact edge.formed_prefix accepts reading
+    obtain ⟨after, there⟩ := edge
+    exact row.formed _ after there
   rw [actsFormed_append, Bool.and_eq_true] at formed
-  have wf := acts_wellFormed laws wf0 formed.1
+  have wf := acts_wellFormed row.laws row.wellFormed formed.1
   have reads : (Act.read name o [.payload variant field] : Act (R.setting src)).formedIn (st0.applyAll done) =
       true := by
     have reads := formed.2
@@ -133,8 +125,8 @@ theorem aside_part (accepts : R.Accepts src) (reading : R.Reads src)
     payload_place covers aside.own aside.now aside.typed aside.at_ whole isVariants isTag isPayload part
   have taken := taken_one (σ := R.setting src) (st := st0.applyAll done)
     (act := .read name o [.payload variant field]) (a := a) (b := a) (prior := held) fun w holds covers =>
-      ⟨[], fun _ _ => rfl, (read_taken laws wf reads covers aside.own (place w holds covers) got).1⟩
-  have quiet := (Extend.perform_quiet laws (Extend.wellFormed_iff.1 wf) _ reads rfl).1
+      ⟨[], fun _ _ => rfl, (read_taken row.laws wf reads covers aside.own (place w holds covers) got).1⟩
+  have quiet := (Extend.perform_quiet row.laws (Extend.wellFormed_iff.1 wf) _ reads rfl).1
   refine ⟨_, taken, ⟨aside.at_, aside.root, ?_, ?_, ?_, fun r mem => ?_⟩, fun w from_ _ => ?_⟩
   · rw [same, quiet.formal? o]
     exact aside.own
@@ -147,12 +139,11 @@ theorem aside_part (accepts : R.Accepts src) (reading : R.Reads src)
   · rw [same, quiet.roots] at mem
     exact aside.valid r mem
   · rw [same]
-    exact read_value laws wf reads aside.own place got from_
+    exact read_value row.laws wf reads aside.own place got from_
 
 /-- The payloads are read there one after the other, and at the end each names
 its part. -/
-theorem aside_parts (accepts : R.Accepts src) (reading : R.Reads src)
-    (laws : StateLaws (R.setting src)) (wf0 : st0.WellFormed = true) {o ver : String}
+theorem aside_parts (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written) {o ver : String}
     {v : Owned} {ty : (R.setting src).Ty}
     (full : ∀ step i, StepsTo (R.setting src) ty v step i → ∃ u, (partsOf v)[i]? = some (some u)) :
     ∀ (xs : List (PartTaken (R.setting src))) {done : List (Act (R.setting src))} {held : SValuation → Prop},
@@ -174,19 +165,20 @@ theorem aside_parts (accepts : R.Accepts src) (reading : R.Reads src)
     rw [all_] at edge ⊢
     obtain ⟨⟨variant, field, step⟩, reads, steps⟩ := each y List.mem_cons_self
     obtain ⟨u, part⟩ := full _ _ steps
-    obtain ⟨out, one, aside1, value⟩ := aside_part accepts reading laws wf0 edge.before aside step reads steps part
-    obtain ⟨last, rest, aside2, values⟩ := aside_parts accepts reading laws wf0 full xs (along.step one fun _ => rfl) edge aside1
+    obtain ⟨out, one, aside1, value⟩ := aside_part row edge.before aside step reads steps part
+    obtain ⟨last, rest, aside2, values⟩ := aside_parts row full xs (along.step one fun _ => rfl) edge aside1
       fun z mem => each z (List.mem_cons_of_mem _ mem)
     refine ⟨last, ?_, aside2, fun z mem => ?_⟩
     · refine one.append ?_
       rw [State.applyAll_append] at rest
       exact rest
     · rcases List.mem_cons.1 mem with rfl | mem
-      · have formed := edge.formed_prefix accepts reading
+      · obtain ⟨more, listed⟩ := edge
+        have formed := row.formed _ more listed
         rw [actsFormed_append, Bool.and_eq_true] at formed
         refine ⟨u, part, fun w holds covers => ?_⟩
         rw [State.applyAll_append] at covers ⊢
-        refine valued_kept laws rest (acts_wellFormed laws wf0 formed.1) formed.2
+        refine valued_kept row.laws rest (acts_wellFormed row.laws row.wellFormed formed.1) formed.2
           (fun act mem => ?_) value w holds covers
         obtain ⟨x, inside, eq⟩ := List.mem_map.1 mem
         rw [← eq, (each x (List.mem_cons_of_mem _ inside)).2.1]
@@ -280,7 +272,7 @@ theorem does_declare_from {origin : Option (ArrivalAt (R.setting src))}
 /-- The binders' writes, each by the act that declares its binding, where the
 row's store `t` differs from the arrival's at the bindings `aside`, each of
 which is no root of the state or holds no reference in the arrival. -/
-theorem does_binds_beside_from (accepts : R.Accepts src) (reading : R.Reads src)
+theorem does_binds_beside_from (formedAt : ∀ acts, OnEdge R src f st0 acts → st0.actsFormed acts = true)
     (laws : StateLaws (R.setting src)) (wf0 : st0.WellFormed = true)
     (writes : WritesTake R src env entryStart m prior) (ready : Ready m s f)
     (running : m.strand? s = some strand) (plain : strand.reach.redirect = [])
@@ -313,14 +305,14 @@ theorem does_binds_beside_from (accepts : R.Accepts src) (reading : R.Reads src)
     have all_ : done ++ (y :: ys).map PartBinding.act = done ++ [y.act] ++ ys.map PartBinding.act := by simp
     rw [all_] at edge rest
     have one := edge.before
-    have formed := one.formed_prefix accepts reading
+    have formed := formedAt _ one
     rw [actsFormed_append, Bool.and_eq_true] at formed
     refine does_declare_from (x := y.source) (ver := y.ver) (v := y.name) (root := y.root)
       (w := y.value) (next := writeAll (ys.map (PartBinding.write f.readAct)) next)
       writes ready running plain along one (own y List.mem_cons_self).1 (values y List.mem_cons_self)
       path beside vacant valid ?_
     intro b out t' es more taken path' beside' placed store valid'
-    refine does_binds_beside_from accepts reading laws wf0 writes ready running plain ys more edge
+    refine does_binds_beside_from formedAt laws wf0 writes ready running plain ys more edge
       (fun r => (congrFun placed r).trans (places r)) (fun z mem => own z (List.mem_cons_of_mem _ mem))
       ?_ path' beside' ?_ valid' ?_
     · intro z mem w holds covers
@@ -343,6 +335,34 @@ theorem does_binds_beside_from (accepts : R.Accepts src) (reading : R.Reads src)
       exact Store.root?_setRoot_other _ _ fun is =>
         (own y List.mem_cons_self).2 ((Root.binding.inj is).2 ▸ mem)
 
+theorem does_binds_beside (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written)
+    {aside : List String} {next : Row SourcePt} {Post : Store → List RowEvent → Control SourcePt → Prop} :
+    ∀ (ys : List PartBinding) {done : List (Act (R.setting src))} {a : ArrivalAt (R.setting src)} {held : SValuation → Prop}
+      {t : Store} {acc : List RowEvent}, Along R src m prior s f st0 inputs done a held →
+      OnEdge R src f st0 (done ++ ys.map PartBinding.act) → (∀ r, a.place r = (R.reading src m prior s f).place r) →
+      (∀ y ∈ ys, referentBinding y.root = none ∧ y.root ∉ aside) →
+      (∀ y ∈ ys, ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll done) a w →
+        contentIn (evalAll (R.setting src) w (st0.applyAll done)) ((st0.applyAll done).canon y.name) =
+          some y.value ∧ ValueTyped (st0.applyAll done) w y.name) →
+      RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
+        (writeAll (ys.map (PartBinding.write f.readAct)) next) t acc →
+      Beside f.readAct aside a.store t →
+      (∀ z ∈ aside, (∀ r ∈ (st0.applyAll done).roots, r.1 ≠ z) ∨
+        ∀ h, a.store.root? (.binding f.readAct z) = some h → h.targets.isNone = true) →
+      ValidAs m s f.readAct acc (st0.applyAll done) a →
+      (∀ b out t acc, Along R src m prior s f st0 inputs (done ++ ys.map PartBinding.act) b out →
+        (∀ r, b.place r = (R.reading src m prior s f).place r) →
+        RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store next t acc →
+        Beside f.readAct aside b.store t → ValidAs m s f.readAct acc (st0.applyAll (done ++ ys.map PartBinding.act)) b →
+        (∀ z ∈ aside, b.store.root? (.binding f.readAct z) = a.store.root? (.binding f.readAct z)) →
+        Does strand.reach Post (R.SiteReached src) next t acc) →
+      Does strand.reach Post (R.SiteReached src) (writeAll (ys.map (PartBinding.write f.readAct)) next) t acc :=
+  does_binds_beside_from (origin := none) (fun acts on => by
+    obtain ⟨after, there⟩ := on
+    exact row.formed acts after there) row.laws row.wellFormed row.writes row.ready row.at_ row.plain
+
 end Aside
 
-end Kernel.FormsProof
+end FormsProof
+
+end Kernel

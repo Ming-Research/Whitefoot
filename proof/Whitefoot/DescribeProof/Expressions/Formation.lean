@@ -14,11 +14,14 @@ the parameters at this use.
 
 - A whole root that is no parameter's referent has the content the store holds, an
   owned value (`Store.borrowedThere`). That its version is typed does not say so,
-  since any reference is of a type with no range and no variants (`typedHeld`).
+  since a reference is a value of any type of references (`typedHeld`).
 - A whole referent of a parameter has the content its version has. That is asked only
   of the referent the new reference is formed to, or that the reference it is formed
   through selects. A parameter that ended can have a version with no content.
 - The key sets of a projected referent are those of what the parameter was passed.
+- The subscripts are `u64`, and the version of a parameter's referent has the store's
+  tags above the place. Both are asked only of the act that comes next, whose
+  subscripts are read by then (#2195).
 
 `references_form_of` takes the two cuts of a row's edge to it. The validity comes from
 those cuts and not from the act that forms the reference.
@@ -255,6 +258,10 @@ theorem formation_facts (laws : StateLaws σ) (well : st.WellFormed = true) (cov
     (filled : ∀ r, at_.root = some r → ReferentFilled st v r)
     (reached : ∀ ref, at_.root = none → at_.through = some ref → ∀ t ∈ st.targetsOf st.nodes.length ref,
       t.selected v (evalAll σ v st) = true → ReferentFilled st v t.root)
+    (tags : ∀ r, at_.root = some r → tagsAlike σ st v a r ((placeUnder σ st v r at_.path).map (.ref · [])) = true)
+    (partTags : ∀ ref, at_.root = none → at_.through = some ref → ∀ t ∈ st.targetsOf st.nodes.length ref,
+      t.selected v (evalAll σ v st) = true → ∀ p, throughPlace σ st v a.store ref t at_.path = some p →
+        tagsAlike σ st v a t.root (some (.ref p [])) = true)
     (there : a.store.borrowedThere place = true) (is_ : at_.Is st a v place) (has : at_.Keys st v keys) :
     FormationFacts start b st a v at_ keys := by
   refine ⟨counted, ?_, ?_⟩
@@ -266,7 +273,7 @@ theorem formation_facts (laws : StateLaws σ) (well : st.WellFormed = true) (cov
       split at found
       · next _ ver _ version => exact ⟨ver, version⟩
       · cases found
-    refine ⟨before r root, after r root, formal_leads laws well covers ready (led r root) here, ?_, ?_⟩
+    refine ⟨before r root, after r root, formal_leads laws well covers ready (led r root) here, ?_, ?_, tags r root⟩
     · intro empty plain
       rw [empty] at here
       exact root_has_content covers ready plain (filled r root) here there
@@ -283,7 +290,7 @@ theorem formation_facts (laws : StateLaws σ) (well : st.WellFormed = true) (cov
       fun run _ => selected_projection (ready.targets ref valid t mem chosen) run
     refine ⟨recorded, fun empty plain =>
       through_content covers ready (reached ref root through t mem chosen) found there empty plain,
-      fun own input => ?_⟩
+      fun own input => ?_, partTags ref root through t mem chosen⟩
     unfold PlaceAt.Keys at has
     rw [through] at has
     exact formed_part_keys well one recorded has input
@@ -308,7 +315,11 @@ cut of its edge.
   reference, whatever became of that referent's parameter.
 - `counted`: where the next act forms a reference to a place, each subscript of the
   place is a `u64`.
-- `ready`: what the state has of its roots and its references' targets. -/
+- `ready`: what the state has of its roots and its references' targets.
+- `tags`: when the next act forms a reference from a root, the version of the
+  referent has the store's tags above the place.
+- `partTags`: the same holds for a place reached through another reference
+  when forming a reference. -/
 structure FormationInputs : Prop where
   valid : ∀ {acc acts st a held}, InRow R src m prior s f acc acts st a held → ∀ v, held v →
     CoversUnder (R.setting src) st a v → ∀ act ∈ acts, ∀ r path, act.place? = some ⟨.root r, path⟩ →
@@ -327,6 +338,16 @@ structure FormationInputs : Prop where
       PathCounted (R.setting src) st v at_.path
   ready : ∀ {acts st a held}, OnEdge R src m prior s f acts st a held → ∀ v, held v →
     CoversUnder (R.setting src) st a v → FormationReady st a v
+  tags : ∀ {act later st a held}, OnEdge R src m prior s f (act :: later) st a held → ∀ v, held v →
+    CoversUnder (R.setting src) st a v → ∀ (at_ : PlaceAt) name ty, at_.forming name ty = some act →
+      ∀ r, act.place? = some ⟨.root r, at_.path⟩ →
+        tagsAlike (R.setting src) st v a r ((placeUnder (R.setting src) st v r at_.path).map (.ref · [])) = true
+  partTags : ∀ {act later st a held}, OnEdge R src m prior s f (act :: later) st a held → ∀ v, held v →
+    CoversUnder (R.setting src) st a v → ∀ (at_ : PlaceAt) name ty, at_.forming name ty = some act →
+      ∀ ref, act.place? = some ⟨.through ref, at_.path⟩ →
+        ∀ t ∈ st.targetsOf st.nodes.length ref, t.selected v (evalAll (R.setting src) v st) = true →
+          ∀ p, throughPlace (R.setting src) st v a.store ref t at_.path = some p →
+            tagsAlike (R.setting src) st v a t.root (some (.ref p [])) = true
 
 /-- The formation facts of every walk come from these inputs at its frame. -/
 theorem references_form_of
@@ -363,6 +384,8 @@ theorem references_form_of
     (fun r root known steps => ?_)
     (fun r root => inputs.filled final v holds covers act List.mem_cons_self r _ (goes r root))
     (fun ref root through => inputs.reached here v holds covers act List.mem_cons_self ref _ (passes ref root through))
+    (fun r root => inputs.tags here v holds covers at_ name ty forming r (goes r root))
+    (fun ref root through => inputs.partTags here v holds covers at_ name ty forming ref (passes ref root through))
     there is_ has
   exact ledAlike.place (inputs.led here v holds covers) List.mem_cons_self (more := [])
     (by rw [List.append_nil]; exact goes r root) known steps

@@ -1,0 +1,122 @@
+import Whitefoot.LaunchAnswers
+import Whitefoot.SafetyProof.MemberEntry
+
+/-! # The origin of offsets on a taken member's path [PAR-1, PAR-2]
+
+A read may precede the access. The suffix after that read has the same
+strand and ledger updates and no new observation of that offset. -/
+
+namespace Kernel
+
+variable {c : Started SiteCode} {env : Env} {m start u : Machine SourcePt}
+  {f : Frame SourcePt} {k : Nat} {y : StrandId} {fn : String}
+  {os : List SiteOffset} {initial L : Ledger} {seen : List (Option Nat)}
+
+/-- Use the launch transition itself for the birth. No in-order
+hypothesis on the new member is needed. -/
+theorem MemberStarts.entryAt (h : MemberStarts c env m f k y start)
+    (reach : Reaches c env (Machine.start c) m) :
+    ∃ key, key.index = k ∧ MemberEntry.Entry start y key ∧ ¬ NoneTaken start := by
+  obtain ⟨st, _, _, step⟩ := h.launch
+  obtain ⟨key, mem, new, taken, index⟩ := h.member
+  have birth : MemberStart c env start y key start :=
+    ⟨m, st.id, reach, step, .refl _, new, mem, taken⟩
+  exact ⟨key, index, MemberEntry.entry birth, MemberEntry.taken birth⟩
+
+namespace OffsetsSeen
+
+inductive Unchanged (c : Started SiteCode) (env : Env) (y : StrandId) (fn : String) (o : SiteOffset)
+    (atRead : Machine SourcePt) (before : Ledger) : Machine SourcePt → Ledger → Prop where
+  | refl : Unchanged c env y fn o atRead before atRead before
+  | step {a b : Machine SourcePt} {l : Ledger} :
+      Unchanged c env y fn o atRead before a l → stepBy c env.solo a y = some b →
+      offsetAt y fn b o = none →
+      Unchanged c env y fn o atRead before b (l.step c.code.base.params c.code.base.source a (.strand y) b)
+
+private theorem update {i : Nat} {o : SiteOffset} (hit : os[i]? = some o) :
+    (seenAt y fn os u seen)[i]?.join = (offsetAt y fn u o).or (seen[i]?.join) := by
+  simp [seenAt, List.getElem?_zipIdx, hit]
+
+theorem lastRead (path : OffsetsSeen c env y fn os start initial u seen L)
+    {i v : Nat} {o : SiteOffset} (hit : os[i]? = some o) (value : seen[i]?.join = some v) :
+    ∃ a prior l, OffsetsSeen c env y fn os start initial a prior l ∧
+      offsetAt y fn a o = some v ∧ Unchanged c env y fn o a l u L := by
+  induction path with
+  | start =>
+    rw [update hit] at value
+    exact ⟨_, _, _, .start, by simpa using value, .refl⟩
+  | @step a b xs l path step ih =>
+    rw [update hit] at value
+    cases read : offsetAt y fn b o with
+    | some x =>
+      rw [read] at value
+      exact ⟨_, _, _, .step path step, read.trans value, .refl⟩
+    | none =>
+      rw [read] at value
+      obtain ⟨atRead, prior, before, prefixPath, readAt, rest⟩ := ih value
+      exact ⟨atRead, prior, before, prefixPath, readAt, .step rest step read⟩
+
+end OffsetsSeen
+
+namespace SoloOffset
+
+/-- Both ledgers are explicit. The launch ledger is the pending frame's,
+while the initial ledger already records the handoff to this strand. -/
+structure Visit (c : Started SiteCode) (env : Env) (m : Machine SourcePt) (f : Frame SourcePt)
+    (k : Nat) (p : SitePlace) (history : Ledger) where
+  strand : StrandId
+  first : Machine SourcePt
+  last : Machine SourcePt
+  seen : List (Option Nat)
+  ledger : Ledger
+  begins : MemberStarts c env m f k strand first
+  path : OffsetsSeen c env strand p.fn p.offsets first
+    (history.step c.code.base.params c.code.base.source m (.strand f.act.1) first) last seen ledger
+  here : standsAt strand p.fn p.here last = true
+
+variable {p : SitePlace} {history : Ledger}
+
+def Visit.observed (a : Visit c env m f k p history) (launch : Ledger) (i : Nat) (o : SiteOffset) :
+    Option Nat :=
+  if p.localOffset o then
+    memberOffset c.code.base.params c.code.base.source a.last a.ledger a.strand a.seen i o
+  else launchOffset launch f.act o
+
+theorem actual {v : Valuation} (h : SiteValue c env m f k p v) :
+    ∃ a : Visit c env m f k p (ledgerAt c env m), ∀ i o, p.offsets[i]? = some o →
+      a.observed (launchLedger c env m f) i o = some (v (.at i)) := by
+  obtain ⟨fixed, s, first, last, xs, birth, l, path, here, localRead⟩ := h
+  refine ⟨⟨s, first, last, xs, l, birth, path, here⟩, ?_⟩
+  intro i o hit
+  unfold Visit.observed
+  split
+  · rename_i own
+    exact localRead i o hit own
+  · rename_i other
+    exact fixed i o hit (by simpa using other)
+
+theorem Visit.origin (a : Visit c env m f k p history) {launch : Ledger} {i v : Nat} {o : SiteOffset}
+    (hit : p.offsets[i]? = some o) (read : o.isRead = true) (value : a.observed launch i o = some v) :
+    ∃ atRead prior l, OffsetsSeen c env a.strand p.fn p.offsets a.first
+      (history.step c.code.base.params c.code.base.source m (.strand f.act.1) a.first) atRead prior l ∧
+      offsetAt a.strand p.fn atRead o = some v ∧
+      OffsetsSeen.Unchanged c env a.strand p.fn o atRead l a.last a.ledger := by
+  have own : p.localOffset o = true := by
+    cases o <;> simp [SiteOffset.isRead, SitePlace.localOffset] at read ⊢
+  apply a.path.lastRead hit
+  simpa only [Visit.observed, own, ite_true, memberOffset, read] using value
+
+theorem fixed {j : Nat} {q : SitePlace} (a : Visit c env m f k p history)
+    (b : Visit c env m f j q history) (launch : Ledger) (i t : Nat) (o : SiteOffset)
+    (left : p.localOffset o = false) (right : q.localOffset o = false) :
+    a.observed launch i o = b.observed launch t o := by
+  simp [Visit.observed, left, right]
+
+#print axioms MemberStarts.entryAt
+#print axioms fixed
+#print axioms Visit.origin
+#print axioms actual
+
+end SoloOffset
+
+end Kernel

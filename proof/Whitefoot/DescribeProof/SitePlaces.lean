@@ -271,7 +271,7 @@ theorem kept_reading {Z : Root → Prop} {a a' : ArrivalAt σ} {inputs : SValuat
 
 end Reading
 
-/-! ## Slots before a statement returns -/
+/-! ## The slots of a row that takes none -/
 
 /-- At these phases only the first read or move can ask for a slot,
 and that slot holds the whole result of the preceding call. -/
@@ -313,11 +313,43 @@ theorem no_slots_early {σ : StateSetting} {prm : RowParams} {sp : SourceStatePa
   rw [early_slots early]
   cases row <;> first | rfl | exact ite_eq_right fun e => begins (congrArg Place.root e)
 
+open FirstReads in
+/-- A row at a phase no value of the statement is kept to, but for a call's
+result, lists no slot of an earlier row where it does not begin by taking
+that result. -/
+theorem no_slots_kept {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {source : Source} {c : SrcCode σ}
+    {row : Row SourcePt} {pt : SourcePt} {act : ActId}
+    (early : pt.phase < 4 ∨ pt.phase = 5 ∨ pt.phase = 7 ∨ pt.phase = 11)
+    (begins : Begins (fun r => r ≠ .binding act (hiddenName "result" pt.pos)) row) :
+    hiddenSlots prm sp source c row pt act = [] := by
+  unfold hiddenSlots
+  dsimp only
+  have first : (match row with
+      | .read p _ => if p = Place.binding act (hiddenName "result" pt.pos) then
+          [(hiddenName "result" pt.pos, s!"{pt.pos}.0 result", (none : Option Nat))] else []
+      | .consume p _ _ => if p = Place.binding act (hiddenName "result" pt.pos) then
+          [(hiddenName "result" pt.pos, s!"{pt.pos}.0 result", (none : Option Nat))] else []
+      | _ => []) = [] := by
+    cases row <;> first | rfl | exact ite_eq_right fun e => begins (congrArg Place.root e)
+  have kept : ¬ [4, 9, 12, 13, 14].contains pt.phase = true := by
+    simp only [List.contains_iff_mem, List.mem_cons, List.not_mem_nil, or_false]
+    omega
+  refine List.append_eq_nil_iff.mpr ⟨List.append_eq_nil_iff.mpr ⟨first, ite_eq_right kept⟩, ?_⟩
+  split
+  · split
+    · have made : (pt.phase - 20) / 2 = 0 := by omega
+      rw [ite_eq_right (show ¬ pt.phase = 17 by omega), made]
+      rfl
+    · rfl
+  · rfl
+
+open FirstReads in
+/-- `no_slots_kept` at a phase of a statement's own start or end. -/
 theorem no_slots {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {source : Source} {c : SrcCode σ} {row : Row SourcePt}
     {pt : SourcePt} {act : ActId} (early : pt.phase < 4 ∨ pt.phase = 5 ∨ pt.phase = 7)
-    (begins : FirstReads.Begins (fun r => r ≠ .binding act (hiddenName "result" pt.pos)) row) :
+    (begins : Begins (fun r => r ≠ .binding act (hiddenName "result" pt.pos)) row) :
     hiddenSlots prm sp source c row pt act = [] :=
-  no_slots_early (by omega) begins
+  no_slots_kept (by omega) begins
 
 end SitePlaces
 end DescribeProof

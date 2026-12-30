@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.Forms.Acts
+import Whitefoot.DescribeProof.Forms.Destructured
 import Whitefoot.StateProof.Bounds.Contents
 
 /-!
@@ -148,25 +149,6 @@ def patternOf (prm : RowParams) (src : Source) (a : Tree) : Option ArmPattern :=
       | .ok (.int bits signed z) => some (ArmPattern.literal (.lit bits signed z))
       | _ => none
   | _ => none
-
-/-- What a list's elements all give, with the element each came from. -/
-theorem mapM_zip {α β : Type} {g : α → Option β} : ∀ {l : List α} {bs : List β}, l.mapM g = some bs →
-    ∃ zs : List (α × β), l = zs.map Prod.fst ∧ bs = zs.map Prod.snd ∧ ∀ z ∈ zs, g z.1 = some z.2
-  | [], bs, h => by
-    simp only [List.mapM_nil, Option.pure_def, Option.some.injEq] at h
-    subst h
-    exact ⟨[], rfl, rfl, fun _ mem => nomatch mem⟩
-  | x :: l, bs, h => by
-    rw [List.mapM_cons] at h
-    obtain ⟨y, first, h⟩ := Option.bind_eq_some_iff.1 h
-    obtain ⟨ys, rest, h⟩ := Option.bind_eq_some_iff.1 h
-    simp only [Option.pure_def, Option.some.injEq] at h
-    subst h
-    obtain ⟨zs, rfl, rfl, each⟩ := mapM_zip rest
-    refine ⟨(x, y) :: zs, rfl, rfl, fun z mem => ?_⟩
-    rcases List.mem_cons.1 mem with rfl | mem
-    · exact first
-    · exact each z mem
 
 theorem mapM_at {α β : Type} {g : α → Option β} {l : List α} {bs : List β} (h : l.mapM g = some bs) (k : Nat) :
     (∀ x, l[k]? = some x → ∃ y, bs[k]? = some y ∧ g x = some y) ∧

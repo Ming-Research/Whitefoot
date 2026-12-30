@@ -164,7 +164,7 @@ theorem RowDone.argument_strict (d : RowDone C P Ty) {pre post : List (Ev Ty)} {
     rw [hh] at ready
     obtain ⟨h, found, valid⟩ := any_witness ready
     exact ⟨h, found, Option.isNone_iff_eq_none.mp valid⟩
-  have wf := RowPrefixReferencesProof.held_at_cut d.toRowContext (rowPrefixBindings C P Ty d.toRowContext).1 bound atNow
+  have wf := RowPrefixReferencesProof.held_at_cut d.toRowContext.toInput (rowPrefixBindings C P Ty d.toRowContext).1 bound atNow
   have ranges : rangesWellFormed now = true := (Bool.and_eq_true_iff.mp
     (show (passedRefsOutside now d.f.act && rangesWellFormed now) = true from wf)).2
   have plain := d.argument_plain split passes actual param written
@@ -183,7 +183,7 @@ theorem RowDone.argument_strict (d : RowDone C P Ty) {pre post : List (Ev Ty)} {
       | ref => trivial
       | range b es => exact (ov_root_range ranges held).1
   · intro name z ks _ stored
-    exact RowBinding.boundary_lookup (d := d.toRowContext) cut (by rw [stored]; cases z <;> rfl)
+    exact RowBinding.boundary_lookup (d := d.toRowContext.toInput) cut (by rw [stored]; cases z <;> rfl)
   · intro name hh nil
     unfold resolveFormation at formed
     rw [RowOperands.resolve_split, nil, List.foldl_nil] at formed

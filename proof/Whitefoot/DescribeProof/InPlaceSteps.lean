@@ -115,7 +115,8 @@ theorem after_target {env : Env} {entryStart : EntryStart} {strand : Strand Sour
     (edge : EdgeFrom R src m prior s f (callContinuation (R.setting src) (st.applyAll before) info) b
       (FromCall (st.applyAll before) info a b result.held args))
     (places : b.place = a.place) (typed : ResultEntry (R.setting src) info result)
-    {p : Tree} {tag : String} (inside : Walked fn f.point.pos written p) (place : p.prod = "place")
+    {p : Tree} {tag : String} (sourceOrigin : RowOrigin R src f fn rd f.point.pos written p)
+    (inside : Walked fn f.point.pos written p) (place : p.prod = "place")
     (target : targetActs rd fuel tag info.result p = some after)
     {acc : List RowEvent} {k : KeyedPlace → Row SourcePt}
     {Post : Store → List RowEvent → Control SourcePt → Prop} :
@@ -134,7 +135,7 @@ theorem after_target {env : Env} {entryStart : EntryStart} {strand : Strand Sour
   have formed := (call_transfer accepts reads at_.into at_.state).2.2
   have listed := after_listed at_
   have onEdge : FormsProof.OnEdge R src f S after := ⟨tail, listed⟩
-  exact does_target (h := result.held) (k := k) row inside place target (after_call edge (places.trans at_.place)) onEdge good
+  exact does_target (h := result.held) (k := k) row sourceOrigin inside place target (after_call edge (places.trans at_.place)) onEdge good
     (after_prefix accepts reads at_)
     (fun _ from_ _ => ResultDeclaration.result_value row.laws wf formed typed from_) stood rest
 
@@ -234,7 +235,7 @@ theorem after_assignment {env : Env} {entryStart : EntryStart} {strand : Strand 
     assignment_typed here h.accepts h.reads h.laws at_ kind target expr decl built writes
   have spare : Spare R src m f strand := spare_of h.static (machine_plain h.static (fun u src before step => h.contexts.places u _ src before (free u before) step) reach)
   refine after_target (k := fun q => assignmentRow old f.readAct q.place result.held go)
-    row h.accepts h.reads at_ edge places typed inside place writes stood ?_
+    row h.accepts h.reads at_ edge places typed .plain inside place writes stood ?_
   intro q act done c held events along atWrite eq writtenAt
   have onEdge : FormsProof.OnEdge R src f S (done ++ [act]) := by
     rw [eq]

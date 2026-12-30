@@ -68,6 +68,9 @@ structure Prog where
   parts : List (String × List (String × RowRegion)) := []
   /-- Layout information for source operations such as reading a measure. -/
   typed : RowParams → RowParams := id
+  /-- The types whose spelling `Prog.tyOf` does not have, and those of constructions, each
+  by its callee as written. -/
+  spelled : List (String × Ty) := []
 
 def Prog.linked (p : Prog) : Option Linked :=
   link p.text p.picks p.handles p.env (typed := p.typed) (own := p.own)
@@ -80,8 +83,7 @@ def host? (name : String) : Option (Fn Ty RelClause) := hostFns.find? (·.name =
 
 /-- The entries of an instance's row of one category, by their regions. -/
 def regions (app : Specialization) (keep : Cat → Bool) : List (String × RowRegion) :=
-  let row := (app.fn.boundary.row.filter fun e => keep e.cat).map fun e => { e with cat := .writes }
-  (({ app with fn := { app.fn with boundary := { app.fn.boundary with row } } } : Specialization).writes).getD []
+  (regionsOf app.fn.boundary.row keep).getD []
 
 def Prog.rows (p : Prog) (keep : Cat → Bool) (name : String) : List (String × RowRegion) :=
   match p.spec? name, host? name with
@@ -124,7 +126,9 @@ def Prog.tyOf (p : Prog) (ts : List String) : Option Ty :=
     [("u8", u8), ("u64", u64), ("unit", .unit), ("Bool", Ty.bool), ("Box<u8>", boxed u8), ("Slots<u8,1>", slots1),
      ("Slots<u8,2>", slots2),
      ("Slots<u64,2>", Ty.prelude "Slots" [u64] [.lit 2]),
-     ("Slots<u64,4>", Ty.prelude "Slots" [u64] [.lit 4]), ("Shared<u8>", shared u8), ("Result<u8,u8>", Ty.prelude "Result" [u8, u8])] ++ p.own.map fun (n, _) => (n, ownTy n)
+     ("Slots<u64,4>", Ty.prelude "Slots" [u64] [.lit 4]),
+     ("Shared<u8>", shared u8), ("Result<u8,u8>", Ty.prelude "Result" [u8, u8])] ++ p.spelled ++
+      p.own.map fun (n, _) => (n, ownTy n)
   (known.lookup (String.join ts)).orElse fun _ =>
     if ts.contains "::" then some (.named (.host (String.join ts)) [] [] []) else none
 
@@ -190,7 +194,8 @@ def Prog.placeTy (p : Prog) (place : Tree) : Option MT :=
           | [.leaf _, .leaf f] =>
             if (p.input.measureCell t f.text).isSome then some (.owned u64)
             else (p.input.field t f.text).map (·.2)
-          | _ => p.input.element t
+          | .leaf o :: _ :: rest => if o.text == "[" && !hasNode rest "range_tail" then p.input.element t else none
+          | _ => none
   | _ => none
 
 def Prog.atomTy (p : Prog) (a : Tree) : Option MT :=

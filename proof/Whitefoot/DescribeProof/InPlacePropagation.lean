@@ -205,7 +205,8 @@ theorem failed_after_call (accepts : R.Accepts src) (reads : R.Reads src)
       [.leave (outcomeName pos)] ++
       [.construct s!"{pos}.0 {"failed"}" k [(.payload "Err" "error", s!"{pos}.{phase} {"error"}")] result]) := edge
   obtain ⟨b, out, read, placed, store, past, spare, says⟩ :=
-    outcome_read_from accepts reads laws wf writes ready running history (heap := false)
+    outcome_read_from (fun _ on => on.formed_prefix accepts reads) laws wf writes ready running history
+      (heap := false)
       full.before.before along rfl typed variants index field part value fits (binder_own _ _) at_ spares valid
   obtain ⟨last, taken, content⟩ := outcome_failed_from laws wf (full.formed_prefix accepts reads)
     read (by rw [placed]; exact at_) spare packed fun w holds covers => (says w holds covers).1
@@ -254,7 +255,8 @@ theorem success_after_call (accepts : R.Accepts src) (reads : R.Reads src)
       [.declare x (binderName x pos) s!"{pos}.{phase} {"payload"}" s!"{pos}.{phase} {"version"}"] ++
       [.leave (outcomeName pos)]) := edge
   obtain ⟨b, out, read, placed, store, past, _, says⟩ :=
-    outcome_read_from accepts reads laws wf writes ready running history (heap := false)
+    outcome_read_from (fun _ on => on.formed_prefix accepts reads) laws wf writes ready running history
+      (heap := false)
       full.before.before along rfl typed variants index field part value fits (binder_own _ _) at_ spares valid
   have beside : Beside f.readAct [outcomeName pos] b.store a.store := by
     rw [store]

@@ -17,7 +17,7 @@ namespace CallTaken
 
 /-- An assignment the reading takes as no update is none for the row either,
 but for an instance without a parameter. -/
-private theorem not_updated {prm : RowParams} {src : Source} {who : String} {s : Tree}
+theorem not_updated {prm : RowParams} {src : Source} {who : String} {s : Tree}
     (h : updatedBy? prm src who s = none) :
     updateOf prm src s = none ∧ ∀ u, targetUpdateOf? prm src who s = some u → u.target.params = [] := by
   unfold updatedBy? at h

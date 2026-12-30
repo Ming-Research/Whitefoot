@@ -48,6 +48,11 @@ def folderDecl := "nocopy enum Ticket {\n  Blank();\n  Issued(serial: u64, seat:
   "    let none = Blank();\n    return Folder(label: 1_u64, ticket: move none);\n  }\n" ++
   "  let some = Issued(serial: first, seat: 7_u64);\n  return Folder(label: 1_u64, ticket: move some);\n}\n\n"
 
+def stockDecl := "nocopy struct Shelf {\n  items: Array<u64, 3>;\n}\n\n" ++
+  "nocopy struct Stock {\n  count: u64;\n  shelf: Shelf;\n}\n\n" ++
+  "fn make_stock(first: u64) -> made: Stock pure {\n  let items = array_filled::<u64, 3>(value: first);\n" ++
+  "  let shelf = Shelf(items: items);\n  return Stock(count: 3_u64, shelf: move shelf);\n}\n\n"
+
 private def rowDecl := "struct Row {\n  used: u64;\n  cells: Array<u64, 3>;\n}\n\n" ++
   "fn make_row(first: u64) -> made: Row pure {\n  let zeros = array_filled::<u64, 3>(value: first);\n" ++
   "  return Row(used: 2_u64, cells: zeros);\n}\n\n"
@@ -83,6 +88,37 @@ def releasing (names : List String) : RowParams :=
   { params with release := fun _ act gone =>
       (gone.filter fun b => names.contains (b.takeWhile (· != '@')).toString).map fun b =>
         (Place.binding act b, fun _ => []) }
+
+/-- The provisional parameters where `array_filled` leaves the last slot of the
+array without a value: the stand-in for a list with spare capacity. -/
+def sparing : RowParams :=
+  { params with operation := fun row targs xs =>
+      (params.operation row targs xs).map fun v =>
+        match row, v with
+        | "array_filled", .agg heap tag (.full x (.full y (.full _ .nil))) =>
+          .agg heap tag (.full x (.full y (.vacant .nil)))
+        | _, v => v }
+
+/-- The provisional parameters with the first case's operations on `Shared`
+objects and the releases of the handles of `gaveUp`. -/
+def handling : RowParams :=
+  { params with
+    callee := fun src path =>
+      match firstCaseParams.callee src path with
+      | .unresolved _ => params.callee src path
+      | c => c
+    release := fun pt act gone =>
+      (gone.filter fun b => pt.fn == "main" && [binderName "cell" [0], binderName "h" [2]].contains b).map fun b =>
+        (Place.binding act b, Owned.handles) }
+
+/-- A returned list whose first expression is a part of `p`, which the row ends,
+and whose second makes a handle. `r` refers into `p`, and `q` to a binding that
+stays. -/
+def gaveUp : String := program (purseDecl ++
+    "fn give_up(cell: &Shared<u64>, p: Purse) -> (t: Token, h: Shared<u64>) pure {\n  let k = 1_u64;\n  let q = &k;\n" ++
+    "  let r = &p.count;\n  return move p.token, shared_share::<u64>(shared: cell);\n}\n\n")
+  ["  let cell = shared_new::<u64>(value: 3_u64);", "  let p = make_purse(first: 6_u64);",
+   "  let (t, h) = give_up(cell: &cell, p: move p);", "  let n = t.number;"]
 
 /-- What the setting's code of a tree is made from. `checkedTy` types an infix
 expression of a checked row, whose result is an enum the fixture's typing has

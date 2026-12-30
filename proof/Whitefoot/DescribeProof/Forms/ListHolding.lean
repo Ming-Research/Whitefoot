@@ -1,13 +1,14 @@
 import Whitefoot.DescribeProof.DeclaredCalls
 import Whitefoot.DescribeProof.Forms.ListDelivery
+import Whitefoot.DescribeProof.Forms.PartMoves
 import Whitefoot.DescribeProof.Forms.Hidden
 
 /-!
-# Earlier slots through operand evaluation (#2122, #2192)
+# List slots across a part move (#2122)
 
-A consumption can empty a source place. It cannot reach any of the
-reserved list slots. Keep the plain values too, so the host destinations
-can be checked against those slots after passing the arguments.
+The operand prefix consumes only open places. The writes to held
+bindings and the releases of the original owners also avoid every
+reserved slot. Compare stores after accounting for the pending releases.
 -/
 
 namespace Kernel.FormsProof.ListStage
@@ -21,9 +22,7 @@ theorem open_separate {p : Place} (hp : p.Open) (act : ActId) (j : Nat) :
       show "#list".toList <+: ("#list" ++ toString j).toList
       rw [String.toList_append]
       exact List.prefix_append _ _)
-  have apart : p.root ≠ .binding act s!"#list{j}" := open_root reserved hp
-  simp [listSlot, Place.binding, Place.overlaps, Place.covers]
-  exact ⟨fun eq => (apart eq.symm).elim, apart⟩
+  exact overlaps_root (open_root reserved hp)
 
 variable {r : StrandReach} {act : ActId} {u t : Store} {acc events : List RowEvent} {ctl : Control SourcePt}
 
@@ -147,5 +146,112 @@ theorem operation_slots {prm : RowParams} {src : Source} {scope : List (String �
   · split at rest <;> cases rest
     exact same
   · cases rest
+
+/-- Both body calls and supplied targets evaluate this prefix. The result
+does not require a successful parameter conversion as a premise. -/
+theorem arguments_kept {prm : RowParams} {src : Source} {scope : List (String × String)}
+    {fuel : Nat} {args : List Tree} {k : List Held → Row SourcePt}
+    (sc : ScopePlain scope) (straight : r.redirect = []) (plain : StorePlain u)
+    (ran : execRow r (withAtoms prm src act scope fuel args k) u acc = .ok t events ctl) :
+    ∃ hs v more, StorePlain v ∧ execRow r (k hs) v more = .ok t events ctl ∧
+      ∀ j, v.get? (listSlot act j) = u.get? (listSlot act j) := by
+  obtain ⟨hs, v, more, _, safe, run, kept⟩ := arguments_plain sc straight plain ran
+  exact ⟨hs, v, more, safe, run, kept⟩
+
+private theorem holds_slots {prm : RowParams} {src : Source} {scope : List (String × String)}
+    {fuel : Nat} {pos : SPos} {held : List (String × Tree)} {c : Control SourcePt}
+    (names : ∀ a ∈ held, OpenName a.1) (sc : ScopePlain scope)
+    (straight : r.redirect = []) (plain : StorePlain u)
+    (ran : execRow r (holdAll prm src act scope fuel pos held (.finish c)) u acc = .ok t events ctl) :
+    ctl = c ∧ ∀ j, t.get? (listSlot act j) = u.get? (listSlot act j) := by
+  induction held generalizing u acc with
+  | nil =>
+    rw [holdAll, execRow] at ran
+    cases ran
+    exact ⟨rfl, fun _ => rfl⟩
+  | cons pair tail ih =>
+    obtain ⟨x, a⟩ := pair
+    let p := Place.binding act (binderName x pos)
+    let next := holdAll prm src act scope fuel pos tail (.finish c)
+    have hp : p.Open := binding_open (binder_open (names (x, a) List.mem_cons_self) pos)
+    rw [holdAll] at ran
+    obtain ⟨_, v, more, ⟨h, hh, rfl⟩, clean, rest, same⟩ := operand_keeps act
+      (atom_prefix (prm := prm) (src := src) (act := act) (fuel := fuel) (n := a)
+        (k := fun h => .write p h next) (post := fun row => ∃ h : Held, h.Plain ∧ row = .write p h next)
+        sc (fun h hh => ⟨h, hh, rfl⟩)) straight plain ran
+    rw [execRow] at rest
+    dsimp only at rest
+    split at rest
+    · rename_i _ _ put
+      obtain ⟨done, kept⟩ := ih (fun b mem => names b (List.mem_cons_of_mem _ mem))
+        (clean.put put (by intro x e; cases e; exact hh)) rest
+      rw [straight] at put
+      exact ⟨done, fun j => (kept j).trans
+        ((StateProof.get?_put_apart put (open_separate hp act j)).trans (same j))⟩
+    · cases rest
+
+variable {R : Reader} {program : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+  {w : Witness R} {permits : HostPermits} {m m1 : Machine SourcePt} {prior : List (Machine SourcePt)}
+  {s : StrandId} {f : Frame SourcePt} {strand st1 : Strand SourcePt} {fn : SourceFn} {s0 e : Tree}
+  {st0 : State (R.setting program)} {inputs : SValuation → Prop} {es : List Tree} {i : Nat} {move : PartMove}
+
+theorem hold_keeps (premises : DescribePremises w permits program env start received)
+    (free : RaceFreeRuns (R.started program start received) env)
+    (reach : Reaches (R.started program start received) env (Machine.start (R.started program start received)) m)
+    (here : Here R program m prior s f strand fn s0 st0 inputs)
+    (stageAt : listStage? (R.params program) (R.source program) f.point.fn s0.stmt f.point.phase = some (es, i, false))
+    (item : es[i]? = some e)
+    (moves : partMove? (scopeAt fn f.point.pos) (.node "return_stmt" [e]) = some move)
+    (ran : execRow strand.reach (Code.rowAt (R.code program) f.point f.act) m.store [] = .ok t events ctl)
+    (step : stepBy (R.code program) env m s = some m1) (found : m1.strand? s = some st1) :
+    st1.goesOn = some { f with point := { f.point with phase := 20 + 2 * i + 1 } } ∧
+      Earlier f.readAct i m.store (m1.store.emptied st1.owedPlaces) := by
+  have jumps : PlainJump R program m f strand :=
+    fun _ _ _ jump => here.ordinary_step premises free reach
+      ((stepBy_started (R.started program start received) env m s).trans step) jump
+  have phase := (stage_phase stageAt).2
+  unfold leavePhase at phase
+  rcases here.source_or_blocked (by unfold runLeavePhase; omega) jumps with row | blocked
+  rotate_left
+  · exact ((blocked (fun _ _ _ => False) False).ok ran).elim
+  obtain ⟨pi, info, stmt, scope, _, _⟩ := position_info here.stands
+  have holds : Code.rowAt (R.code program) f.point f.act =
+      holdRow (fun q _ => q) (R.params program) (R.source program) f.point f.readAct pi move (20 + 2 * i + 1) := by
+    rw [row, ← here.own]
+    unfold sourceRowOf sourceRowWith
+    simp only [here.caller, here.fn_, info, stmt, stageAt]
+    unfold listRow
+    simp only [item, scope, moves, Bool.false_eq_true, ↓reduceIte]
+  have clean := SourceNames.posInfo_plain (premises.contexts.names.source fn here.mem) info
+  have sc := clean.scope
+  rw [scope] at sc
+  have single := listStage_clean (stmt ▸ clean.stmt : s0.stmt.Clean) stageAt e (List.mem_of_getElem? item)
+  have held := (SourceNames.partMove_plain sc (SourceNames.single single) moves).2.1
+  have straight : strand.reach.redirect = [] := here.reach_plain
+  have run := ran
+  rw [holds, holdRow] at run
+  cases remains : (R.params program).remaining f.point f.readAct move.ended with
+  | none => rw [remains] at run; cases run
+  | some left =>
+    rw [remains] at run
+    obtain ⟨rfl, same⟩ := holds_slots held clean.scope straight (machine_plain premises.static
+      (fun u source before step => premises.contexts.places u m source before (free u before) step) reach).store run
+    have recording := ExitHistory.recording (premises.runsAt free reach).owned.1
+    obtain ⟨st, callers, at_, mode, frames, pending, store, _⟩ := exit_step recording here.ready here.at_ ran step
+    obtain rfl := Option.some.inj (found.symm.trans at_)
+    refine ⟨by unfold Strand.goesOn; rw [mode, frames]; rfl, ?_⟩
+    rw [store]
+    refine Earlier.emptied (fun j _ => same j) ?_
+    intro j _ p mem
+    unfold Strand.owedPlaces at mem
+    rw [pending, straight] at mem
+    obtain ⟨z, hz, eq⟩ := List.mem_filterMap.1 mem
+    obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hz
+    have place : y.1 = p := Option.some.inj eq
+    have belongs : p ∈ left.map (·.1) := List.mem_map.2 ⟨y, hy, place⟩
+    rw [premises.reads.places.remains _ _ _ _ remains] at belongs
+    obtain ⟨name, member, rfl⟩ := List.mem_map.1 belongs
+    obtain ⟨x, look⟩ := (partMove_ended moves).2.2 name member
+    exact open_separate (binding_open (sc.lookup look)) _ _
 
 end Kernel.FormsProof.ListStage

@@ -364,6 +364,7 @@ theorem arguments_evaluated (given : OperandPremises env start received m prior 
     (atoms : ∀ n, AtomsTo K fn rd q written n) {fuel fuel' : Nat} {as : List (String × Tree)}
     {ps : List (Part (R.setting src))} (made : PartsOf rd fuel' (as.map (·.2)) (ps.map fun p => (p.2.1, p.2.2.1)))
     (typed : ∀ n ∈ as.map (·.2), n.prod = "atom" ∧ (q, written (atomExpr n)) ∈ typedExprs fn)
+    (origins : ∀ n ∈ as.map (·.2), RowOrigin R src f fn rd q written n)
     {later : List (Act (R.setting src))} {st : State (R.setting src)} {b : ArrivalAt (R.setting src)}
     {held : SValuation → Prop} {acc : List RowEvent} {k : List (String × Held) → Row Q}
     (edge : K.Edge (ps.flatMap (·.2.1) ++ later) st b held) (placed : NamesPlaced rd.names f.readAct st b held)
@@ -377,7 +378,7 @@ theorem arguments_evaluated (given : OperandPremises env start received m prior 
   have names : (ps.map fun p => (p.2.1, p.2.2.1)).map (·.2) = ps.map (·.2.2.1) := by
     rw [List.map_map]
     rfl
-  have all := operands_with_borrows given atoms (fuel := fuel) made typed (later := later) (st := st) (b := b)
+  have all := operands_with_borrows given atoms (fuel := fuel) made typed origins (later := later) (st := st) (b := b)
     (held := held) (acc := acc) (k := fun hs : List Held => k ((as.map fun x : String × Tree => x.1).zip hs))
     (by rw [acts]; exact edge) placed row present
   rw [acts, names] at all
