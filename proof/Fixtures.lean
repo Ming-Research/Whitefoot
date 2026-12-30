@@ -521,6 +521,7 @@ import Fixtures.FunctionEnds
 import Fixtures.RowPrefixes
 import Fixtures.TwoViews
 import Fixtures.ViewsAgree
+import Fixtures.HostSubstitution
 import Fixtures.FormedElements
 import Fixtures.ViewsCases
 import Fixtures.SeveralResults
