@@ -100,7 +100,7 @@ theorem returned_below_root {p : Place} (laws : StateLaws σ) (formed : info.for
   subst q
   exact (outside mem).elim
 
-private theorem whole_steps {steps : List RowStep} (cut : CutAt σ ty [] steps) : steps = [] := by
+theorem CutAt.whole_steps {steps : List RowStep} (cut : CutAt σ ty [] steps) : steps = [] := by
   cases cut
   rfl
 
@@ -152,7 +152,7 @@ theorem RowStart.returned_whole_parameter {new : String}
       exact returned_below_root laws formed cover ret formal cap root type listed direct whole
     have reached := (S.rows laws selected cover (call_rooted formed)).2
     obtain ⟨e, mem, write, param, cut⟩ := reached r d old ty _ formal root type cap _ declared
-    have bare := whole_steps (σ := σ) (ty := ty) (steps := e.path.steps) cut
+    have bare := CutAt.whole_steps (σ := σ) (ty := ty) (steps := e.path.steps) cut
     have atRoot : CutPath e (.ref z keys) [] z :=
       ⟨by simp [RowPath.below, bare], by simp [Place.below]⟩
     have unchanged : ownedAt b.store z = ownedAt a.store z := by
