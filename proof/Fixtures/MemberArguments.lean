@@ -144,3 +144,24 @@ example {c : MemberCtx} {p : SPos} {r : StrandReach} {own : ActId}
   borrowedCellWrite stmt inside call fn decl effect write whole arg cell borrow scope path
 
 end Probe.MemberArguments
+
+namespace Probe.MemberArguments
+open Kernel Kernel.CallProof Kernel.MemberEntry
+
+/-- The seen name does not supply an activation. Recover it from the
+indexed launch before following the redirect of the actual child. -/
+example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st child : Strand SourcePt} {g f : Frame SourcePt} {es : Entries}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+    (L : MemberLaunch code env ms p j st g es cs q y k)
+    (batch : SourceBatch code (ms j) (ms (j+1)) st g es cs q)
+    (lookup : (ms (j+1)).strand? y = some child) (top : child.frames = [f])
+    {site : SourceSite} (atSite : code.code.siteAt g.point = some site)
+    {w : MemberAt} (inside : f.point.inside = some w)
+    {i : Nat} {x : SiteCell} (listed : (site.cells code.code.base.params code.code.base.source)[i]? = some x)
+    (seen : x.root ∈ w.seen.map Prod.fst) (shared : w.keeps x.root = false) :
+    w.home f.act x.root = homeIn g.point.inside g.act x.root ∧
+    child.reached (Place.binding (w.home f.act x.root) x.root) = copyPlace (y,0) i :=
+  launchedCellHome L batch lookup top atSite inside listed seen shared
+
+end Probe.MemberArguments
