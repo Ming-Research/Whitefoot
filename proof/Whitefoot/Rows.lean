@@ -6,6 +6,8 @@ import Whitefoot.Prelude.MapRows
 import Whitefoot.PointReading
 import Whitefoot.Interface.Deref
 import Whitefoot.Float
+import Whitefoot.StateSetting
+import Whitefoot.Types
 import Std.Data.HashMap
 
 /-!
@@ -75,6 +77,19 @@ def SourceFn.modes (f : SourceFn) : List (String × PassMode) :=
   f.params.map fun x =>
     (x, if f.rangeParams.contains x then .rangeRef else if f.refParams.contains x then .ref else .owned)
 
+/-- The selected declaration, keyed by the same instance name as the
+machine target. The operation table uses the original name. A region
+keeps its category even when a parameter is both read and written. -/
+structure LinkedDecl where
+  params : List (String × PassMode × Ty)
+  results : List Ty
+  waits : Bool
+  effects : List (Bool × String × RowRegion)
+  contract : Contract
+  operation : Option String
+  hostName : Option String := none
+  consts : List String := []
+
 /-- A source read from its derivation tree: its aliases, each a name and the
 path it stands for; its functions; each enum with its variants and their
 fields in declared order; each struct with its fields in declared order;
@@ -86,6 +101,7 @@ structure Source where
   enums : List (String × List (String × List String)) := []
   structs : List (String × List String) := []
   decls : List Tree := []
+  linked : List (String × LinkedDecl) := []
   deriving Inhabited
 
 /-- The bytes of the leaves among a node's children. -/

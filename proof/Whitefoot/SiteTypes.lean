@@ -36,8 +36,37 @@ private def modules : Modules.Params where
 
 private def typing : L3Params := { opNames := [] }
 
+/-- A bundle by itself lacks the std graph. Use the ordinary elaborator
+for each readable subtree. When a host name needs the inventory, rebuild
+its enclosing constructors from the same TYPE-6 lookup and FN-2 arguments. -/
+private def linkedType (inv : Inventory) (src : Source) (sc : NameScope) :
+    Nat → Modules.TyW → Option Ty
+  | 0, _ => none
+  | fuel + 1, w => do
+    if let some t := declaredTy sc w then return t
+    match w with
+    | .run :: rest => return .run false (← linkedType inv src sc fuel rest)
+    | .name q k :: rest =>
+      if k == 0 then
+        guard rest.isEmpty
+        let path ← match q.root with
+          | .std => some ("std" :: q.comps)
+          | .here => some (src.expand q.comps)
+          | _ => none
+        let name := "::".intercalate path
+        guard (inv.find? (.host name)).isSome
+        return .named (.host name) [] [] []
+      let (items, []) ← takeItems rest.length k rest | none
+      let found ← (lookup sc (typeNameUse q none default)).toOption
+      let args ← items.mapM fun item => do
+        match item with
+        | [.const c] => return TArg.c (← (elabConst sc none default c).toOption)
+        | _ => return TArg.ty (← linkedType inv src sc fuel item)
+      return namedTy found args sc
+    | _ => none
+
 def read (src : Source) : SiteTypes :=
-  if src.structs.isEmpty && src.enums.isEmpty then
+  if src.structs.isEmpty && src.enums.isEmpty && src.linked.isEmpty then
     { inv := Inventory.of [], table := some [], signatures := [] }
   else
     let items := src.decls.map fun d => Tree.node "item" [d]
@@ -58,7 +87,12 @@ def read (src : Source) : SiteTypes :=
       | .decl d =>
         if d.kind != .func then none else
           let sc := NameScope.of modules typing p bundleModule file d
-          let mode := fun (x : Modules.Param) => (x.name, paramMT sc x)
+          let mode := fun (x : Modules.Param) =>
+            let t := paramMT sc x
+            let resolved := if t.reads || src.linked.isEmpty then t else
+              ((linkedType inv src sc x.ty.length x.ty).map fun u =>
+                if x.kind == "&" then MT.ref (RefKind.ofReferent u) else .owned u).getD t
+            (x.name, resolved)
           let sig : SiteSignature :=
             { params := d.header.params.map mode, results := d.header.results.map mode, supplied := !d.body }
           some (d.name, sig)
@@ -105,6 +139,10 @@ def base (d : SiteTypes) : RelSetting :=
     payloadField := I.payloadField
     variants := I.variants
     referent := I.relSetting.referent
+    element := I.element
+    slot := I.slot
+    hasMeasure := I.relSetting.hasMeasure
+    measure := I.relSetting.measure
     isEquality := I.relSetting.isEquality
     rowType := I.relSetting.rowType }
 
@@ -221,15 +259,21 @@ def sharedFree (d : SiteTypes) (t : Ty) : Bool :=
         | _ => true
       known && (tc.state u).isNone && (below tc u).all has
 
-def expr (d : SiteTypes) (prm : RowParams) (src : Source) :=
-  exprTyWith prm src d.base.field fun g => (d.result src g).map Prod.snd
+def expr (d : SiteTypes) (prm : RowParams) (src : Source) (caller : String)
+    (env : List (String × MT)) (e : Tree) : Option MT :=
+  match instanceOf? prm src caller none e with
+  | some (t, _) => do
+    let decl ← src.linked.lookup t.name
+    let [result] := decl.results | none
+    return .owned result
+  | none => exprTyWith prm src d.base.field (fun g => (d.result src g).map Prod.snd) env e
 
 def bindings (d : SiteTypes) (src : Source) (f : SourceFn) (prm : RowParams) : List (String × MT) :=
-  bindingsWith f (d.params src f.name) d.base.field (d.expr prm src)
+  bindingsWith f (d.params src f.name) d.base.field (d.expr prm src f.name)
 
 def exprAt (d : SiteTypes) (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) (e : Tree) : Option MT :=
   let tys := d.bindings src f prm
-  d.expr prm src ((scopeAt f pos).filterMap fun (n, b) => (tys.lookup b).map (n, ·)) e
+  d.expr prm src f.name ((scopeAt f pos).filterMap fun (n, b) => (tys.lookup b).map (n, ·)) e
 
 end SiteTypes
 
