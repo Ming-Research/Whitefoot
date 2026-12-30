@@ -2681,7 +2681,7 @@ private theorem sourceRow {start next : Machine P} {k : MemberKey} {st t : Stran
     obtain ⟨p, hp⟩ := ops raw mem
     obtain ⟨prior, rest, split⟩ := List.append_of_mem mem
     refine Or.inl ⟨f, fs, store, evs, control, stack, empty, exec, Or.inl
-      ⟨p, prior, rest, hp, loc _ (List.mem_append_left _ (operandPlace mem)), raw, split, rfl,
+      ⟨p, prior, rest, hp, loc raw.place (List.mem_append_left _ (operandPlace mem)), raw, split, rfl,
         src.2.2.1.1 prior raw rest split, ?_⟩⟩
     intro r hr
     apply inTrace

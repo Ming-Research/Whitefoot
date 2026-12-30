@@ -494,8 +494,8 @@ theorem rowQuiet (stamp : WindowStamp) {env : Env} {st : Strand P} {f : Frame P}
     refine first.trans ((Quiet.emitRow _ _ _ ?_).trans (Quiet.claims _ _))
     intro k hk
     rcases List.mem_append.mp hk with prev | window
-    swap
-    · obtain ⟨b, _, rfl⟩ := List.mem_map.mp window
+    case inr =>
+      obtain ⟨b, _, rfl⟩ := List.mem_map.mp window
       exact Or.inl trivial
     obtain ⟨e, he, rfl⟩ := List.mem_map.mp prev
     cases e with

@@ -47,10 +47,28 @@ theorem StoreLike.windowHolders (h : StoreLike s t) (act : ActId) :
   have sorted := List.pairwise_mergeSort (le := cmp)
     (fun a b c ab bc => decide_eq_true (Std.le_trans (of_decide_eq_true ab) (of_decide_eq_true bc)))
     (fun a b => by simpa [cmp] using (Std.le_total (a := a) (b := b)))
-  refine List.Perm.eq_of_pairwise (le := cmp) ?_ (sorted _) (sorted _) ?_
-  · intro a b _ _ hab hba
-    exact Std.le_antisymm (of_decide_eq_true hab) (of_decide_eq_true hba)
-  · exact (List.mergeSort_perm _ _).trans ((h.roots.filterMap _).trans (List.mergeSort_perm _ _).symm)
+  have unique : ∀ {xs ys : List String}, xs.Perm ys →
+      xs.Pairwise (fun a b => cmp a b = true) →
+      ys.Pairwise (fun a b => cmp a b = true) → xs = ys := by
+    intro xs
+    induction xs with
+    | nil => intro ys perm _ _; exact perm.symm.nil_eq.symm
+    | cons x xs ih =>
+      intro ys perm left right
+      cases ys with
+      | nil => exact perm.nil_eq
+      | cons y ys =>
+        have xy : x = y := by
+          rcases List.mem_cons.mp (perm.subset List.mem_cons_self) with eq | hx
+          · exact eq
+          rcases List.mem_cons.mp (perm.symm.subset List.mem_cons_self) with eq | hy
+          · exact eq.symm
+          exact Std.le_antisymm (of_decide_eq_true ((List.pairwise_cons.mp left).1 y hy))
+            (of_decide_eq_true ((List.pairwise_cons.mp right).1 x hx))
+        subst y
+        exact congrArg (List.cons x) (ih perm.cons_inv left.tail right.tail)
+  refine unique ?_ (sorted _) (sorted _)
+  exact (List.mergeSort_perm _ _).trans ((h.roots.filterMap _).trans (List.mergeSort_perm _ _).symm)
 
 theorem StoreLike.windows [Code C P] (h : StoreLike s t) {u v : Store} (post : StoreLike u v)
     (code : C) (st : Strand P) (f : Frame P) (fs : List (Frame P)) (ctl : Control P) :
