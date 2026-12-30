@@ -433,6 +433,21 @@ private def freeOffset (st : Store) (q : Place) : Option (List Place) := do
   let group ← step (.one q) (.part "Slots<u64>" .free)
   return (← step group (.index "Slots<u64>" (.at 100))).places
 
+#guard [.free, .filled].all fun (part : WinPart) =>
+  let group : List RStep := [.part part]
+  typeBelow ("Slots<u64>" : T) (group ++ [.index "i"]) == some "u64" &&
+    (typeBelow ("Slots<u64>" : T) (group ++ [.part .last])).isNone &&
+    (typeBelow ("Slots<u64>" : T) (group ++ [.measure "cap"])).isNone &&
+    (readSteps "Slots<u64>" (group ++ [.index "i"])).isSome
+
+#guard [.last, .next].all fun (part : WinPart) =>
+  typeBelow ("Slots<u64>" : T) [.part part] == some "u64" &&
+    (typeBelow ("Slots<u64>" : T) [.part part, .index "i"]).isNone
+
+#guard shiftedFree.prog.all fun f =>
+  (eff1Check f.boundary.params f.boundary.row).isNone &&
+    (fnCheck shiftedFree.prog (shiftedFree.states f.name) f).isNone
+
 #guard
   let q : Place := ⟨.constant "window", []⟩
   let store := fun n => ({ roots := [(q.root, .owned (window n 8))] } : Store)
@@ -445,7 +460,23 @@ private def freeOffset (st : Store) (q : Place) : Option (List Place) := do
   let h := Run.of steps
   shiftedFree.rowsReached h && shiftedFree.crossings h && (shiftedFree.passedAccesses h).any fun (b, y) =>
     y.access.writes && y.access.place.path == Layout.slotPath 6 &&
-      !shiftedFree.covered h b y
+      !shiftedFree.covered h b y && (steps[y.turn]?).any fun step =>
+        let root := y.access.place.root
+        step.before.store.root? root == some (.owned (window 3 8)) &&
+          match step.after.store.root? root with
+          | some (.owned w) =>
+            w.at? [Layout.len] == some (u 3) && w.at? (Layout.slotPath 6) == some (u 9) &&
+              !windowShaped cells "Slots<u64>" w
+          | _ => false
+
+-- The fixture's static position check excludes all symbolic offsets.
+-- Keep this separate from the failure of the actual entry coverage.
+#eval expectEq "shifted free offset, argument checks"
+  (shiftedFree.runs.map shiftedFree.refused).eraseDups [["CoverPositionsKeptAt"]]
+#eval expectEq "shifted free offset, coverage checks"
+  (shiftedFree.runs.map shiftedFree.fails).eraseDups [["RowCoveredFromStart", "PartsEndPaths"]]
+#eval expectEq "shifted free offset, all premises" shiftedFree.unmet
+  [["RowCoveredFromStart", "PartsEndPaths", "CoverPositionsKeptAt"]]
 
 /-- `f(w)` removes the first of four elements as `remove_at` does, the three
 above it moving down one slot, then reads the new first one. -/
