@@ -26,29 +26,33 @@ theorem take_while_front {P : Tree → Bool} {above rest : List Tree} {s : Tree}
     rw [List.cons_append, List.takeWhile_cons, each x List.mem_cons_self]
     exact congrArg (x :: ·) (ih fun y hy => each y (List.mem_cons_of_mem _ hy))
 
-theorem take_while_all {P : Tree → Bool} {l : List Tree} (each : ∀ x ∈ l, P x = true) : l.takeWhile P = l := by
-  induction l with
-  | nil => rfl
-  | cons x xs ih =>
-    rw [List.takeWhile_cons, each x List.mem_cons_self]
-    exact congrArg (x :: ·) (ih fun y hy => each y (List.mem_cons_of_mem _ hy))
-
 /-- The steps of a place below its binding, below the reference a first referent step
-reads, or below the run its range step forms. -/
+reads, or below the run its last range step forms. -/
 def reachedSteps (steps : List Tree) : List Tree :=
-  match steps.drop (steps.takeWhile fun s => !hasNode s.kids "range_tail").length with
-  | _ :: rest => rest
-  | [] => belowSteps steps
+  if steps.any (fun s => hasNode s.kids "range_tail") then
+    (steps.reverse.takeWhile fun s => !hasNode s.kids "range_tail").reverse
+  else belowSteps steps
 
-theorem reached_ranged {above rest : List Tree} {s : Tree} (each : ∀ x ∈ above, hasNode x.kids "range_tail" = false)
-    (range : hasNode s.kids "range_tail" = true) : reachedSteps (above ++ s :: rest) = rest := by
+/-- The last range supplies the reference. Its suffix is exactly the
+ordinary steps the acts take, even when the base contains another run. -/
+theorem reached_ranged {above rest : List Tree} {s : Tree} (range : hasNode s.kids "range_tail" = true)
+    (each : ∀ x ∈ rest, TakenStep x) : reachedSteps (above ++ s :: rest) = rest := by
+  have present : (above ++ s :: rest).any (fun a => hasNode a.kids "range_tail") = true :=
+    List.any_eq_true.2 ⟨s, List.mem_append_right _ List.mem_cons_self, range⟩
+  have rev : (above ++ s :: rest).reverse = rest.reverse ++ s :: above.reverse := by
+    simp only [List.reverse_append, List.reverse_cons, List.append_assoc, List.singleton_append]
   unfold reachedSteps
-  rw [take_while_front (fun x hx => by rw [each x hx] <;> rfl) (by rw [range] <;> rfl), List.drop_left]
+  rw [ite_eq_left present, rev, take_while_front
+    (fun x hx => by rw [(each x (List.mem_reverse.1 hx)).plain] <;> rfl)
+    (by rw [range] <;> rfl), List.reverse_reverse]
 
 theorem reached_plain {steps : List Tree} (each : ∀ x ∈ steps, hasNode x.kids "range_tail" = false) :
     reachedSteps steps = belowSteps steps := by
   unfold reachedSteps
-  rw [take_while_all (fun x hx => by rw [each x hx] <;> rfl), List.drop_length]
+  apply ite_eq_right
+  intro h
+  obtain ⟨x, hx, range⟩ := List.any_eq_true.1 h
+  exact Bool.false_ne_true ((each x hx).symm.trans range)
 
 theorem withRun_owned {Q : Type} (sub? : Option Subscript) (o o' : Owned) (l h : Held) (k : Held → Row Q) :
     withRun sub? (.owned o) l h k = withRun sub? (.owned o') l h k := by
@@ -336,7 +340,7 @@ theorem place_taken (given : OperandPremises env start received m prior s f K fn
     rw [same]
     exact referent_taken given atoms (by omega) scope one gives through
       (fun k hk => typed k (List.mem_cons_of_mem _ hk)) edge placed (needs.past r) stands
-  · rw [reached_ranged plain range]
+  · rw [reached_ranged range (steps_shapes gives)]
     have mem := ranged above step rest rfl plain range
     cases fuel' with
     | zero =>
@@ -595,7 +599,7 @@ theorem run_taken (given : OperandPremises env start received m prior s f K fn r
       intro evs h h' c0 out0 taken0 _ value0 alike stands0
       exact ending (fuel + 1) (by omega) steps (.inl below.symm) evs h.1 h'.1 c0 out0 taken0 alike.1 value0 stands0
     rcases cases_ with ⟨fl, gives, root, direct, _⟩ | ⟨t, s0, rest, as, is_, one, gives, acts_, _, through, _⟩ |
-      ⟨above, step, rest, run1, as, made1, tail, is_, plain, range, _, _, gives, _, _, through, _⟩
+      ⟨above, step, rest, run1, as, made1, tail, is_, _, range, _, _, gives, _, _, through, _⟩
     · exact simple (.inl ⟨fl, gives, root, direct⟩)
     · exact simple (.inr ⟨t, s0, rest, as, _, is_, one, gives, acts_, through⟩)
     · have none_ : run.holder = none := by
@@ -649,9 +653,9 @@ theorem run_taken (given : OperandPremises env start received m prior s f K fn r
       subst alike
       refine ending (fuel + 1) (by omega) rest (.inr ?_) evs h.borrowed h.borrowed c0 out0 taken0 (.refl _)
         (fun v holds covers => .inr ⟨h, rfl, ?_⟩) stands0
-      · rw [below, is_, reached_ranged plain range]
+      · rw [below, is_, reached_ranged range (steps_shapes gives)]
       · have says := value0 v holds covers
-        rw [below, is_, reached_ranged plain range] at says
+        rw [below, is_, reached_ranged range (steps_shapes gives)] at says
         have same : belowSteps rest = rest := by
           cases rest with
           | nil => rfl

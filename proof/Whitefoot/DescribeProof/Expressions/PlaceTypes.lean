@@ -255,7 +255,7 @@ theorem reached_as {σ : StateSetting} {rd : ActReads σ} {name : String} {fuel 
       rw [(reached_held word as_).2]
       exact as_
     · show StepsAs (reachedSteps (above ++ s1 :: rest)) _
-      rw [reached_ranged each range]
+      rw [reached_ranged range (steps_shapes walk)]
       exact as_
 
 /-- The steps of a place that the source writes nowhere select no part. -/
@@ -610,7 +610,7 @@ theorem _root_.Kernel.OnEdge.ref_selects (accepts : R.Accepts src) (reads : R.Re
       rw [← applyAll_append] at has
       have below : reachedSteps (p.kids.drop 1) = rest := by
         rw [kids]
-        exact reached_ranged each range
+        exact reached_ranged range (steps_shapes walk)
       have as_ := steps_as _ _ _ _ _ walk
       rw [below]
       -- A place a statement walks without the source typing it has no range step.
