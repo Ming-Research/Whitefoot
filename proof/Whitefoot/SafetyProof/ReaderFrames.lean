@@ -4,66 +4,6 @@ import Whitefoot.SafetyProof.EdgeFacts
 
 /-! # The incoming frame stage on each choice of actual sources -/
 
-namespace Kernel
-open PrefixInduction ReadyArrivalsProof DescribeProof
-
-variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env}
-  {start : EntryStart} {received : start.Formed} {ms : Nat → Machine SourcePt} {ss : Nat → StepSource}
-  {n i : Nat} {m : Machine SourcePt} {xs : List (Machine SourcePt)}
-
-/-- Launch freedom reads no valuation. Range counts are separate from
-the handle counts supplied by the ownership arrivals. -/
-structure LandsOn (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env)
-    (start : EntryStart) (received : start.Formed) (ms : Nat → Machine SourcePt)
-    (ss : Nat → StepSource) (n : Nat) : Prop extends StaticPremises w permits src env start received where
-  landed : (w.realized src env start received).InputsOn ms ss n
-  launchFree : PlainPoints.LaunchFree (R.started src start received) env (ms n)
-  counted : ∀ i, i ≤ n → ∀ p h, (ms i).store.get? p = some h → h.counted
-
-namespace LandsOn
-
-variable (h : LandsOn w permits src env start received ms ss n)
-include h
-
-theorem cut (le : i ≤ n) : LandsOn w permits src env start received ms ss i := by
-  refine ⟨h.toStaticPremises, h.landed.cut le, ?_, fun _ upto => h.counted _ (Nat.le_trans upto le)⟩
-  rintro u ⟨reach, v, s, step, rest⟩
-  have path : Reaches (R.started src start received) env (ms i) (ms n) :=
-    h.landed.path.run.reaches le (Nat.le_refl _)
-  exact h.launchFree u ⟨reach, v, s, step, rest.trans path⟩
-
-theorem suffix (sub : (m :: xs) <:+ ms n :: prior ms n) :
-    ∃ i ≤ n, m = ms i ∧ xs = prior ms i ∧ LandsOn w permits src env start received ms ss i := by
-  obtain ⟨i,le,rfl,rfl⟩ := SelectedPrefix.suffix sub
-  exact ⟨i, le, rfl, rfl, h.cut le⟩
-
-theorem handles (sub : (m :: xs) <:+ ms n :: prior ms n) : HandlesCountedIn m := by
-  obtain ⟨_, _, rfl, _, atTurn⟩ := h.suffix sub
-  exact (atTurn.landed.arrival (Nat.le_refl _)).counted
-
-theorem source : ∀ s act made earlier g strand store events c,
-    CallRow R src (prior ms n) s act made earlier g strand store events c → R.InSource src g.point := by
-  intro s act made earlier g strand store events c row
-  obtain ⟨i, lt, eq, _⟩ := SelectedPrefix.strictSuffix row.before
-  have atRow := h.cut (Nat.le_of_lt lt)
-  subst made
-  obtain ⟨live, st, found, _, pending, mode, rest⟩ := row.ready
-  apply SiteCode.has_of_ran h.contexts.sites _ row.row
-  exact plainPoints_running (c := R.started src start received) (sourceJudged h.accepts) h.contexts.sites
-    (sitesFollow_of_formed h.contexts.sites) h.rows.texts h.rows.once atRow.launchFree
-    (PlainPoints.launchFree_of_none h.landed.free.launches (ms i)) (s := s) (st := st)
-    ⟨atRow.landed.path.reaches, live, found, pending, mode, rest⟩
-
-theorem stored : ∀ u ∈ ms n :: prior ms n, ∀ p x, u.store.get? p = some x → x.counted := by
-  intro u mem
-  obtain ⟨_, _, eq⟩ := List.append_of_mem mem
-  obtain ⟨i, le, rfl, _, _⟩ := h.suffix ⟨_, eq.symm⟩
-  exact h.counted i le
-
-end LandsOn
-
-end Kernel
-
 namespace Kernel.JointInduction
 open PrefixInduction ReadyArrivalsProof
 
@@ -127,13 +67,12 @@ variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgr
 
 /-- Range sizes in the store are distinct from the count of handles. -/
 theorem readerLanding (h : StaticPremises w permits src env start received)
-    (plain : ∀ u, PlainPoints.LaunchFreeAt (R.started src start received) env u)
     (ranges : RangesCounted (R.started src start received) env)
     {ms : Nat → Machine SourcePt} {ss : Nat → StepSource} {n : Nat}
     (path : SelectedPrefix (R.started src start received) env ms ss n)
     (frames : FramesOn (w.realized src env start received) (ms n) (prior ms n)) :
     LandsOn w permits src env start received ms ss n :=
-  ⟨h, frames ms ss n path rfl rfl, fun u _ => plain u,
+  ⟨h, frames ms ss n path rfl rfl,
     fun _ le => ranges _ (path.cut le).reaches⟩
 
 #print axioms framesFromPast

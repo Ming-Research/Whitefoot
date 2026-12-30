@@ -21,16 +21,14 @@ theorem hereAtCall (land : LandsOn w permits src env start received ms ss n)
     {g : Frame SourcePt} {strand : Strand SourcePt} {store : Store} {events : List RowEvent} {c : Control SourcePt}
     (row : CallRow R src (prior ms n) s act made earlier g strand store events c) :
     ∃ fn t st inputs, Here R src made earlier s g strand fn t st inputs := by
-  obtain ⟨i, lt, rfl, rfl⟩ := SelectedPrefix.strictSuffix row.before
-  have old := land.cut (Nat.le_of_lt lt)
-  have reach := old.landed.path.reaches
-  have quiet := PlainPoints.launchFree_of_none land.landed.free.launches (ms i)
+  obtain ⟨i, _, rfl, rfl, old, runs, _⟩ := land.earlier row.before
+  have reach := old.inputs.path.reaches
+  have quiet := land.launchAt (ms i)
   have caller : g.point.caller = none := by
     obtain ⟨live, st, found, _, pending, mode, rest⟩ := row.ready
     exact plainPoints_running (c := R.started src start received) (sourceJudged land.accepts) land.contexts.sites
       (sitesFollow_of_formed land.contexts.sites) land.rows.texts land.rows.once old.launchFree quiet
       (s := s) (st := st) ⟨reach, live, found, pending, mode, rest⟩
-  have runs := land.landed.reached lt
   obtain ⟨z, fn, t, st, inputs, here⟩ := here_at land.toStaticPremises reach quiet
     (fun a mem => ((reached_strands runs.1 runs.2.2.1).2.2 a mem).redirect)
     caller covered (so.before _ row.before) row.ready (land.source _ _ _ _ _ _ _ _ _ row)

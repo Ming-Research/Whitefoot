@@ -48,7 +48,6 @@ def Inputs (permits : HostPermits) (env : Env) : Prop :=
 
 theorem separate {D : Parts SourcePt (R.setting src)}
     (h : StaticPremises w permits src env start received)
-    (plain : ∀ u, PlainPoints.LaunchFreeAt (R.started src start received) env u)
     (ranges : RangesCounted (R.started src start received) env)
     (inputs : B.Inputs permits env)
     (previous : ∀ u ys, D.answers u ys → B.Answered env u ys)
@@ -59,7 +58,7 @@ theorem separate {D : Parts SourcePt (R.setting src)}
   letI := R.bodyTypes src
   intro ms ss n path last hist
   subst m xs
-  have land := readerLanding h plain ranges path frames
+  have land := readerLanding h ranges path frames
   refine separateStep B.basis path.run none_ ?_
     (incomingOfSelected path (inputs ms ss n land none_ counted free order))
   intro i lt

@@ -80,7 +80,6 @@ structure ArrivalRules (B : ReaderCalls w src start received) (permits : HostPer
     SelectedEffects R src env start (ms n) (prior ms n)
 
 theorem describe (h : StaticPremises w permits src env start received)
-    (plain : ∀ u, PlainPoints.LaunchFreeAt (R.started src start received) env u)
     (ranges : RangesCounted (R.started src start received) env)
     (covered : StepStaysCovered) (arrival : ArrivalRules B permits env track)
     {m : Machine SourcePt} {xs : List (Machine SourcePt)}
@@ -93,7 +92,7 @@ theorem describe (h : StaticPremises w permits src env start received)
   generalize xs.length = n at run last hist
   subst m xs
   obtain ⟨ss, path⟩ := SelectedPrefix.select run
-  have land := readerLanding h plain ranges path frames
+  have land := readerLanding h ranges path frames
   have earlier := earlier_history (X := Joint (B.parts track env more)) ex past
   have members : ∀ u ∈ ms n :: prior ms n, u.CallsOrLaunch (R.code src) := by
     intro u mem
@@ -158,10 +157,10 @@ theorem steps (h : StaticPremises w permits src env start received)
     race _ _ _ _ ex edge none_ past _ _ :=
       ⟨_, _, _, _, readerRace sites (fun u _ _ _ => plain u) ex edge none_ past⟩
     separate _ _ _ none_ past land count free order :=
-      B.separate (D := B.parts track env more) h plain ranges inputs (fun _ _ x => x)
+      B.separate (D := B.parts track env more) h ranges inputs (fun _ _ x => x)
         none_ past land count free order
     incoming _ _ ex none_ past land _ free order sep :=
-      B.describe track h plain ranges covered arrival ex none_ past land free order sep
+      B.describe track h ranges covered arrival ex none_ past land free order sep
     path := by
       intro m xs ex none_ past _ _ _ _ _ now s d p a prior here
       refine readerPath (track := track) (frames := (B.parts track env more).frames)

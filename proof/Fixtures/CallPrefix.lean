@@ -49,7 +49,9 @@ theorem replay (B : CallBasis prog c r e tc pr vm nodeOf val) (run : RunTo c env
     (arrive : ∀ n, n ≤ N → CallArrival prog c r J R env e tc pr nodeOf val ms n)
     : ∀ n, n ≤ N → CallsAt prog c r J R env e tc pr nodeOf val ms n := by
   obtain ⟨sources, path⟩ := SelectedPrefix.select run
-  exact callsOnPrefixes B path ordered fun n le _ => arrive n le
+  apply callsOnSelected B path ordered
+  intro n le _
+  exact selectArrival sources (arrive n le)
 
 end
 
@@ -415,9 +417,21 @@ example : CallProof.RowsAt code takeAll prog real (ms 2) ∧
     LaunchesJudgedTrulyAt code takeAll prog real judge launchReading (ms 2) :=
   ⟨(turns 2 (Nat.le_refl 2)).rows, (turns 2 (Nat.le_refl 2)).launches⟩
 
+/-- Even when the new turn takes the first permission, its arbitrary
+choice leaves the earlier calls provable from the old conclusions. -/
+theorem extendTurns (choice : Frame Pt → Valuation) :
+    ∃ v, (∀ j ≤ 2, v (ms j) = real.val (ms j)) ∧ v (ms 3) = choice ∧
+      ∀ j ≤ 2, CallProof.CallsAt prog code { real with val := v } judge launchReading takeAll entryCall
+        cells (answersOf prog real fnName) (nodesOf layout) v ms j := by
+  obtain ⟨sources, path⟩ := SelectedPrefix.select run_to
+  exact CallProof.callsAfterExtension basis (path.cut (k := 3) (by decide)) none_yet turns choice
+
 end ArgumentPathCases.SiblingsApplied
 
 #print axioms ArgumentPathCases.Applied.call_apart
 #print axioms ArgumentPathCases.SiblingsApplied.turns
 #print axioms Kernel.CallProof.callsOnPrefixes
 #print axioms Kernel.CallProof.callsOnSelected
+#print axioms Kernel.CallProof.SelectedCallArrival.replaceValues
+#print axioms Kernel.CallProof.callsWithValues
+#print axioms ArgumentPathCases.SiblingsApplied.extendTurns

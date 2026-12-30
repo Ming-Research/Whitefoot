@@ -15,9 +15,7 @@ theorem readsAt (h : LandsOn w permits src env start received ms ss n)
     (ready : Ready m s f) : f.readAct = f.act := by
   obtain ⟨i, _, rfl, _, turn⟩ := h.suffix sub
   obtain ⟨_, st, found, _, _, _, callers, frames⟩ := ready
-  exact plainPoints (c := R.started src start received) (sourceJudged h.accepts) h.contexts.sites
-    (sitesFollow_of_formed h.contexts.sites) h.rows.texts h.rows.once turn.landed.path.reaches
-    turn.launchFree st (List.mem_of_find?_eq_some found) f (by rw [frames]; exact List.mem_cons_self)
+  exact turn.inputs.free.stack turn.inputs.path.reaches found f (by rw [frames]; exact List.mem_cons_self)
 
 /-- Keep the actual choice of source and the transport over this edge,
 including when the arrival is several turns after the row. -/
@@ -30,7 +28,7 @@ theorem leftOn (h : LandsOn w permits src env start received ms ss n)
       stepBy (R.started src start received) env made s = some (ms (i + 1)) ∧
       CaptureEdge (w.realized src env start received) made (.strand s) (ms (i + 1)) ∧
       g.act = f.readAct := by
-  have path := h.landed.path
+  have path := h.inputs.path
   have own := (h.readsAt (row.before.trans (List.suffix_cons _ _)) row.ready).symm.trans row.own
   obtain ⟨next, _, sub, _, live, changed⟩ :=
     left_changed (actual path.run) ⟨row.before, row.ready, row.own, row.last⟩ (arrives_any arrives) ready.1
@@ -48,8 +46,8 @@ theorem leftOn (h : LandsOn w permits src env start received ms ss n)
       intro other
       have away := not_supplied (R := (w.realized src env start received).selected ms ss n)
         row.running (ready_away row.ready row.running) step
-      exact changed (record_kept (h.landed.reached lt) row.running other away step live)
-    have edge := h.landed.kept i lt
+      exact changed (record_kept (h.inputs.reached lt) row.running other away step live)
+    have edge := h.inputs.kept i lt
     rw [source] at step edge
     exact ⟨i, lt, rfl, rfl, source, step, edge, own⟩
 
@@ -86,7 +84,7 @@ theorem InputsOn.runsSince (h : R.InputsOn ms ss n) {x : Machine P} {later : Lis
     have lt : i < n := le
     exact ⟨ss i, h.path.taken i lt, ⟨i, lt, rfl, rfl, rfl⟩,
       (List.suffix_cons _ _).trans sub, h.reached lt, (h.arrival (Nat.le_of_lt lt)).agreed,
-      Selected.carries h.path h.free (h.kept i lt), h.arrived le, h.entries i lt, (h.arrival le).live⟩
+      h.edge lt⟩
 
 #print axioms InputsOn.runsSince
 #print axioms Kernel.LandsOn.leftOn

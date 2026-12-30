@@ -286,3 +286,32 @@ example {C P T : Type} [Code C P] [PointReading P] [DecidableEq T] {Q : Realized
 #print axioms Kernel.Realized.InputsOn.frame
 
 end Kernel.ArrivalValues
+
+namespace Kernel.ArrivalValues
+open PrefixInduction ReadyArrivalsProof DescribeProof
+
+theorem reader {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env}
+    {start : EntryStart} {received : start.Formed} {ms : Nat → Machine SourcePt} {ss : Nat → StepSource}
+    {n : Nat} (static : StaticPremises w permits src env start received)
+    (inputs : (w.realized src env start received).InputsOn ms ss n)
+    (ranges : ∀ i, i ≤ n → ∀ p h, (ms i).store.get? p = some h → h.counted) :
+    (∀ s act made earlier g strand store events c,
+      CallRow R src (prior ms n) s act made earlier g strand store events c → R.InSource src g.point) ∧
+    (∀ u ∈ ms n :: prior ms n, ∀ p x, u.store.get? p = some x → x.counted) ∧
+    (∀ m xs, (m :: xs) <:+ ms n :: prior ms n → HandlesCountedIn m) := by
+  have land : LandsOn w permits src env start received ms ss n := ⟨static, inputs, ranges⟩
+  exact ⟨land.source, land.stored, fun _ _ sub => land.handles sub⟩
+
+#print axioms Kernel.Realized.InputsOn.normalReturn
+#print axioms Kernel.Realized.InputsOn.delivery
+#print axioms Kernel.Realized.InputsOn.releases
+#print axioms Kernel.Realized.InputsOn.dropClean
+#print axioms Kernel.terminalHandles
+#print axioms Kernel.SeqRun.releaseStopsExcluded
+#print axioms Kernel.ArrivalValues.reader
+#print axioms Kernel.Witness.jointOn
+#print axioms Kernel.Witness.extendJoint
+#print axioms Kernel.Realized.InputsOn.otherEffects
+#print axioms Kernel.Realized.InputsOn.extendValues
+
+end Kernel.ArrivalValues

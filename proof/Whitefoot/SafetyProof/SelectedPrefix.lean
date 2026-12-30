@@ -52,23 +52,26 @@ namespace ArrivalValues
 
 open ReadyArrivalsProof
 
-theorem index_eq {C P : Type} [Code C P] {c : C} {env : Env} {ms : Nat → Machine P} {n : Nat}
-    (run : RunTo c env ms n) {i j : Nat} (hi : i ≤ n) (hj : j ≤ n) (eq : ms j = ms i) : j = i := by
+theorem taken_increases {C P : Type} [Code C P] {c : C} {env : Env} {ms : Nat → Machine P} {n : Nat}
+    (run : RunTo c env ms n) : ∀ j ≤ n, ∀ i < j, (ms i).taken < (ms j).taken := by
   have inc : ∀ i < n, (ms i).taken < (ms (i + 1)).taken := by
     intro i hi
     obtain ⟨s, step⟩ := run.2 i hi
     have earlier : RunTo c env ms i := ⟨run.1, fun j hj => run.2 j (Nat.lt_trans hj hi)⟩
     exact StrandSteps.taken_lt (execution_reaches (PrefixInduction.actual earlier) _ _ (fromStart_last _ _)) step
-  have grows : ∀ j ≤ n, ∀ i < j, (ms i).taken < (ms j).taken := by
-    intro j
-    induction j with
-    | zero => intro _ i hi; omega
-    | succ j ih =>
-      intro hj i hi
-      have lt := inc j hj
-      rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hi) with h | rfl
-      · exact Nat.lt_trans (ih (by omega) i h) lt
-      · exact lt
+  intro j
+  induction j with
+  | zero => intro _ i hi; omega
+  | succ j ih =>
+    intro hj i hi
+    have lt := inc j hj
+    rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hi) with h | rfl
+    · exact Nat.lt_trans (ih (by omega) i h) lt
+    · exact lt
+
+theorem index_eq {C P : Type} [Code C P] {c : C} {env : Env} {ms : Nat → Machine P} {n : Nat}
+    (run : RunTo c env ms n) {i j : Nat} (hi : i ≤ n) (hj : j ≤ n) (eq : ms j = ms i) : j = i := by
+  have grows := taken_increases run
   rcases Nat.lt_trichotomy j i with h | h | h
   · exact False.elim ((Nat.ne_of_lt (grows i hi j h)) (congrArg Machine.taken eq))
   · exact h
