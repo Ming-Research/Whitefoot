@@ -38,7 +38,9 @@ private theorem lexical {c : RangeClause} {xs : List String} {name id : String}
   unfold heldRange at found
   obtain ⟨g, hit, found⟩ := Option.bind_eq_some_iff.mp found
   have mem := List.mem_of_find?_eq_some hit
-  have plain := (Bool.and_eq_true_iff.mp (List.find?_some hit)).2
+  have ok : (g.id == id && g.plain) = true :=
+    List.find?_some (p := fun a : Fact => a.id == id && a.plain) hit
+  have plain := (Bool.and_eq_true_iff.mp ok).2
   have both : g.cond = [] ∧ g.route = none := by simpa [Fact.plain] using plain
   obtain ⟨cond, route⟩ := both
   have facts := model.2.2.2.2.2.2
@@ -104,7 +106,7 @@ theorem stepAt (laws : StateLaws (siteStateSetting src))
   · intro fact args out named got
     have source := inputs.named fact args named (by rw [got]; rfl)
     cases fact with
-    | typeRel .. => cases got
+    | typeRel _ _ _ => cases got
     | typeRange b c =>
       cases args with
       | nil => cases got
@@ -132,9 +134,11 @@ theorem stepsAtEntry {R : SoloReader src} {j : StepJudge} {b : Bool}
         StepInputs l prm r st f w s) :
     ∀ q ∈ rels, Holds (siteStateSetting src).toRelSetting f q := by
   unfold CertifiedAt.judge at judge
-  rw [reader] at judge
-  simp only [Option.bind_some, entry, Option.some.injEq] at judge
-  subst j
+  obtain ⟨r', hr, judge⟩ := Option.bind_eq_some_iff.mp judge
+  cases Option.some.inj (hr.symm.trans reader)
+  obtain ⟨st', hs, judge⟩ := Option.bind_eq_some_iff.mp judge
+  cases Option.some.inj (hs.symm.trans entry)
+  cases judge
   obtain ⟨active, form, derived⟩ := cert_judge_ok ok
   change (formSteps (l.settingWith prm src r) (l.scope prm src) steps).map
     (fun ss => ss.filter fun s => !inactiveStep src (SiteTypes.read src) (l.scope prm src) s) = .ok active at form
