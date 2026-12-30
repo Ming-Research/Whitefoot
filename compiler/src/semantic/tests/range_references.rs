@@ -1677,6 +1677,51 @@ fn unresolved_formal_writes_keep_an_unrelated_range_failure() {
     }
 }
 
+/// [STATE-3] The actual index in an effect row selects one element.
+/// The length survives even when the queried element may be that one.
+#[test]
+fn an_indexed_effect_keeps_length_and_separated_elements() {
+    let source = |separation: &str, bound: &str| {
+        format!(
+            "fn put(p: &Slots<u64, 16>, index: u64) -> result: unit reads(p.len), writes(p[index]) contract {{
+  requires index < p^.len;
+}} {{
+  set p^[index] = 0_u64;
+  return unit;
+}}
+
+fn need(xs: &Slots<u64, 16>, j: u64) -> result: unit pure contract {{
+  requires xs^.len == 9_u64;
+  requires j < xs^.len;
+  {bound}
+}} {{
+  return unit;
+}}
+
+fn probe(xs: &Slots<u64, 16>, i: u64, j: u64) -> result: unit writes(xs) contract {{
+  requires xs^.len == 9_u64;
+  requires i < xs^.len;
+  requires j < xs^.len;
+  requires xs^[j] == 5_u64;
+  {separation}
+}} {{
+  put(p: xs, index: i);
+  need(xs: xs, j: j);
+  return unit;
+}}
+"
+        )
+    };
+    let bound = "requires xs^[j] == 5_u64;";
+    assert_accepts(source("requires i != j;", bound).as_bytes());
+    assert_accepts(source("", "").as_bytes());
+    assert_call_goal(
+        source("", bound).as_bytes(),
+        DerivedDisposition::Unproved,
+        "xs^[j] == 5_u64",
+    );
+}
+
 /// The formal write row names its selector by the formal's own parameter, so
 /// the call's argument for it says which elements the call may have written: a
 /// later fact over them is lost, and one over the others is kept.
