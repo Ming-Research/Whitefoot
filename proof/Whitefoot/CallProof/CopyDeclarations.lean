@@ -201,12 +201,12 @@ theorem MemberLaunch.keepBindingType {T : Type} {i : Nat}
         intro now
         have old := (rel.numbered _ now).resolve_right (fun no => no alloc)
         exact live.survives _ _ src (reaches_unordered reach)
-          (openOrdersAllowEveryStep _ _ c env _ _ src step) _ old now ty (prev old)
+          (openOrdersAllowEveryStep _ _ c env _ _ src step) (.binding (y,0) name) old now ty (prev old)
       · have eq : j = i := by omega
         subst j
         exact ⟨(FrameStep.inv_reaches (run.started tp) (FrameStep.inv_start c)).acts _ first,
           fun _ => born⟩
-  exact (live.reads _ (reaches_unordered (run.started tp)) _ ty present).mpr (keep.2 present)
+  exact (live.reads _ (reaches_unordered (run.started tp)) (.binding (y,0) name) ty present).mpr (keep.2 present)
 
 #print axioms MemberLaunch.keepBindingType
 
@@ -256,8 +256,9 @@ theorem physicalCopyOrigin {original physical : Place} {allow : Prop}
         numberedOrigin run steps le look hit names
       obtain ⟨_, _, _, _, eq⟩ := L.sourceCopyCell atCell
       have whole : cl.cell.path = [] := by rw [eq]; rfl
-      have single : cl.elements = none := by rw [eq]; rfl
-      have covers : cl.places.covers d = true := List.find?_some hit
+      have single : cl.elements = none := by rw [eq]
+      have matched := List.find?_some hit
+      have covers : cl.places.covers d = true := matched
       have cover : cl.cell.covers d = true := by
         simpa only [Cell.places, single, CellPlaces.covers_place] using covers
       have suffix : cl.places.below d = some d.path := by

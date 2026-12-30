@@ -162,7 +162,7 @@ theorem MemberLaunch.copyDeclaration {J : Judges Q} {V : Views Q} {den : Denotes
   obtain ⟨ty, src, _, _, born⟩ := launch.copyTypes run live inputs clean pos
   obtain ⟨_, _, _, _, eq⟩ := launch.sourceCopyCell pos
   have reached := reached_of_image (st := st) path cl (copyPlace (w,0) n)
-    (by rw [eq]; rfl) (by rw [eq]; rfl) base dest rfl hit
+    (by rw [eq]; rfl) (by rw [eq]) base dest rfl hit
   obtain ⟨route, v, known, whole⟩ :=
     inputs.selection _ _ _ _ _ _ _ _ L free u mem own write key original keyAt selection
   have storage := inputs.storage _ _ _ _ _ _ _ _ L free key original route selection
