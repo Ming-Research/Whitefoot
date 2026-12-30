@@ -305,6 +305,7 @@ import Fixtures.OwnPlaces
 import Fixtures.OpenObjects
 import Fixtures.ReturnReads
 import Fixtures.OverlapStatesTesting
+import Fixtures.MemberPrefixDomain
 import Fixtures.OverlapFacts
 import Fixtures.OverlapFacts.Early
 import Fixtures.OverlapFacts.InOrder
