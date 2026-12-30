@@ -363,9 +363,9 @@ end DescribeProof
 
 /-- The calls that enter no body, from those a row makes in place and those of
 the host. -/
-theorem inPlaceCallsDescribed_of (rows : RowCallsDescribed) (hosts : HostCallsDescribed) : InPlaceCallsDescribed := by
-  intro suppliedReads back known alike keys written expressions writes covered formed typed others taken ways references
-    reads R w permits src env start received h free m prior so
+theorem inPlaceCallsDescribed_of : InPlaceCallsDescribed := by
+  intro rows hosts suppliedReads back known alike keys written expressions writes covered formed typed others taken ways
+    references reads R w permits src env start received h free m prior so
   exact ⟨rows known alike keys written expressions writes covered formed typed others taken ways references reads R w
       permits src env start received h free m prior so,
     hosts suppliedReads back writes covered formed typed others taken ways references reads R w permits src env start
@@ -417,13 +417,14 @@ theorem entriesAndReturns (ways : WaysKept) (references : ReferencesSelect) (pas
     (resolve : Returns.WrittenPartsResolve) (shown : Returns.ShownPartsAlike) (lengths : Returns.LengthsFollowed)
     (store : ReturnsKeepStore)
     (guarantees : ReturnsGiveGuarantees) (windows : CallsHoldWindows) (back : CallsWriteBack)
-    (inPlace : InPlaceCallsDescribed) (hostBack : HostCallsWriteBack) (targets : ReferentsTyped)
+    (rowCalls : RowCallsDescribed) (hosts : HostCallsDescribed)
+    (hostBack : HostCallsWriteBack) (targets : ReferentsTyped)
     (alike : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys) (written : EveryDescribed WritesTake)
     (expressions : ExpressionsTakeActs) (started : StartedCallsPrecede) : EntriesAndReturns := by
   intro covered formed typed others rows reads parts R w permits src env start received h free m prior so
   have known := codeKnown covered formed started h.static
   have ways := ways covered formed typed
-  have inPlace := inPlace suppliedReads hostBack targets alike keys written expressions
+  have inPlace := inPlaceCallsDescribed_of rowCalls hosts suppliedReads hostBack targets alike keys written expressions
   exact entersAndReturns (fun _ _ _ _ _ _ _ _ _ row =>
     SiteCode.has_of_ran h.contexts.sites
       (Others.ready_plain (h.runsAt free (newest_reached (soFar_before so row.before).execution)) row.ready) row.row)

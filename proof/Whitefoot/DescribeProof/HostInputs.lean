@@ -569,7 +569,7 @@ theorem host_inputs {w : Witness R} {permits : HostPermits} {env : Env} {start :
   have passedArgs : passArgs t.params (params.map (·.held)) = .ok bindings := by rw [held]; exact pass
   have ranges := passed_ranges agree (ret.1.trans (by rw [ctx])) passedArgs
   obtain ⟨targets, passed⟩ := host_passed agree formed same ctx good
-    ret ranges owned places
+    ret ranges owned places.1
   refine ⟨destination, resumed, waits_, callee.trans same, kind, same, contract, ctx, type.trans agree.result.1,
     folds, InPlaceCalls.covered_typed h.laws wf (InPlaceCalls.arguments_rooted good) cov,
     params, targets, passed, ?_, host_compared (R := R) (src := src) (t := t) declared good ret passedArgs a1.store, ?_⟩

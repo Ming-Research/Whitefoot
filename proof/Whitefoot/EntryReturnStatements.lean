@@ -33,9 +33,9 @@ proved.
   (proved in `DescribeProof/CalleeEnds/Guarantees.lean`, #2189) and
   `ReturnsGoOn` (#2187), which takes the first. Of a join both take that it is
   in the reach of its start (`JoinsReachTheirStarts`, #2187).
-- `InPlaceCallsDescribed` (#2192): all of it for a call that a row makes in
-  place (`RowCallsDescribed`), and for a call of the host
-  (`HostCallsDescribed`). What the call made in place leaves its caller is
+- `InPlaceCallsDescribed` (#2192) combines the two open statements for
+  operations completed in the row (`RowCallsDescribed`, #2384) and host
+  calls (`HostCallsDescribed`, #2385). What the call made in place leaves its caller is
   proved (`DescribeProof/InPlaceReturns.lean`, #1995).
 
 The last three owe that a call's writes are apart from what every other root
@@ -878,6 +878,7 @@ def HostCallsDescribed : Prop :=
 /-- The calls that enter no body: those a row makes in place, and those of the
 host. `inPlaceCallsDescribed_of` puts the two together. -/
 def InPlaceCallsDescribed : Prop :=
+  RowCallsDescribed → HostCallsDescribed →
   SuppliedReturnsReadThere → HostCallsWriteBack → ReferentsTyped → ReferentsLedAlike →
     EveryDescribed KeepsRootKeys → EveryDescribed WritesTake → ExpressionsTakeActs → OfCalls BodilessCallDescribed
 

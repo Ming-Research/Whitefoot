@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.Forms.SecondStatement
 import Whitefoot.DescribeProof.EntryCalls
+import Whitefoot.DescribeProof.RootTypes.Rows
 
 /-!
 # The declared result of an item in a returned list (#2192)

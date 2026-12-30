@@ -507,7 +507,8 @@ theorem host_arrived {R : Reader} {src : SourceProgram} {env : Env} {start : Ent
   obtain ⟨atEnd, wrote, before, after, delivered, rest, first, puts, second, sub, later, runs, paused, fixed, put⟩ :=
     host_delivered h free ex ready arrives row
   have reach := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons _ _)))
-  have straight := ((reached_strands (codeRealizes h.accepts h.ownership free) reach).2.2 strand
+  have source := (h.runsAt free reach).source
+  have straight := ((reached_strands source.1 source.2.2.1).2.2 strand
     (List.mem_of_find?_eq_some row.running)).redirect
   rw [Strand.reached_nil straight dest] at fixed
   have own : ({ g with point := next } : Frame SourcePt).readAct = f.readAct := by
@@ -561,16 +562,14 @@ theorem typed_puts {σ : StateSetting} (reach : Place → Place)
 /-- The ownership check for the executed host event separates the
 destinations before any host value is produced. -/
 theorem writes_apart {C P Ty : Type} [Code C P] [DecidableEq Ty]
-    {c : C} {env : Env} {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
-    {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty} {val : Machine P → Frame P → Valuation}
-    (real : RealizesProgram c env tc pr prog nodeOf val) {m : Machine P} {s : StrandId}
+    {ρ : SeqRun C P Ty} {m : Machine P} (real : ρ.Reached m) {s : StrandId}
     {strand : Strand P} {g : Frame P} {store : Store} {events : List RowEvent} {fn : HostFn}
     {args : List Owned} {waits : Bool} {dest : Place} {writes : List Place} {next : P}
-    (run : RunningFrame c env m s strand g)
-    (row : execRow strand.reach (Code.rowAt c g.point g.act) m.store [] =
+    (run : ρ.Running m s strand g)
+    (row : execRow strand.reach (Code.rowAt ρ.code g.point g.act) m.store [] =
       .ok store events (.host fn args waits dest writes next)) :
     writes.Pairwise (fun p q => p.overlaps q = false) := by
-  obtain ⟨_, _, _, checked⟩ := realizes_at real run
+  obtain ⟨_, _, _, checked⟩ := realizes_at real.1 run
   rw [row] at checked
   obtain ⟨_, _, _, _, acts, leaves⟩ := stepRealizes_ok checked
   unfold stepActs at acts
@@ -617,10 +616,10 @@ theorem host_ended {R : Reader} {src : SourceProgram} {env : Env} {start : Entry
     obtain ⟨live, _, found, _, idle, mode, frames⟩ := row.ready
     obtain rfl := Option.some.inj (row.running.symm.trans found)
     exact ⟨reaches_started.mp reach, live, row.running, idle, mode, frames⟩
-  have real := codeRealizes h.accepts h.ownership free
+  have real := (h.runsAt free reach).source
   have run : RunningFrame (R.started src start received) env made s strand g := ⟨reach, running.2⟩
-  have apart := writes_apart real run row.row
-  have straight := ((reached_strands real reach).2.2 strand (List.mem_of_find?_eq_some row.running)).redirect
+  have apart := writes_apart real (Realized.run_running.mpr run) row.row
+  have straight := ((reached_strands real.1 real.2.2.1).2.2 strand (List.mem_of_find?_eq_some row.running)).redirect
   have direct : strand.reached = id := funext (Strand.reached_nil straight)
   have gives := hostGives_of_base h.base h.hostArguments running row.row declared passed
   obtain ⟨frame, moment, atEnd, wrote, before, after, first, puts, second, fixed, put⟩ :=
