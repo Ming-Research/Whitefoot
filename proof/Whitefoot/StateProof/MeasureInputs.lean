@@ -168,6 +168,77 @@ theorem Holds1.kept_in {u : SValuation} (held : Holds1 st v y w ty)
 
 end Read
 
+/-- Recover the declaration order before looking up the back-row
+operands. The count of successful table lookups alone is insufficient. -/
+theorem returned_names {st : State σ} {info : CallInfo σ} {params : List (RootEntry σ.toRelSetting)}
+    (formed : info.formedIn st = true) (args : ReturnArgs σ st info v params) :
+    params.map (·.name) = info.contract.params := by
+  rw [← (CallReads.formed_of formed).params, ← args.1]
+  simp [List.map_map, Function.comp_def]
+
+private theorem held_at_name {s : State σ} {w : SValuation} {x : String}
+    {ty : σ.Ty} {value : Owned} (wf : s.WellFormed = true) (node : s.isVal x = true)
+    (type : s.tyOf x = some ty) (content : contentIn (evalAll σ w s) x = some (.owned value)) :
+    Holds1 s w x value ty := by
+  obtain ⟨n, member, rfl, kind⟩ := isVal_mem node
+  rw [tyOf_of_mem (wf_parts wf).1 member] at type
+  exact ⟨⟨n, member, rfl, Option.some.inj type, kind⟩, content⟩
+
+/-- The operand of a placement is the original passed value, including
+when the caller no longer has its binding. -/
+theorem placed_operand {st s : State σ} {info : CallInfo σ} {params : List (RootEntry σ.toRelSetting)}
+    {e : RootEntry σ.toRelSetting} {w : SValuation} {source : String}
+    (formed : info.formedIn st = true) (args : ReturnArgs σ st info v params)
+    (member : e ∈ params) (lookup : info.values.lookup e.name = some source)
+    (wf : st.WellFormed = true) (next : s.WellFormed = true)
+    (sub : ∀ n ∈ st.nodes, n ∈ s.nodes) (keep : KeepsInputs st v w) :
+    ∃ x, e.held = .owned x ∧ st.tyOf (st.canon source) = some e.ty ∧
+      Holds1 s w (st.canon source) x e.ty ∧ typedHeld σ (.owned x) e.ty = true := by
+  have F := CallReads.formed_of formed
+  obtain ⟨y, passed, _⟩ := CallReads.passed_of F args member
+  have named := passed.arg
+  rw [List.lookup_append, lookup] at named
+  have eq : source = y := Option.some.inj named
+  subst y
+  obtain ⟨ok, value | ref⟩ := args.2.2 e member
+  · obtain ⟨_, x, _, held, _⟩ := value
+    have content := passed.held
+    rw [held] at content ok
+    have old := held_at_name wf passed.val passed.type content
+    exact ⟨x, held, passed.type, old.kept_in wf next sub keep, ok⟩
+  · obtain ⟨r, _, found, _⟩ := ref
+    exact absurd (List.mem_map.mpr ⟨_, mem_of_lookup _ found, rfl⟩)
+      (CallReads.nodup_apart F.keys e.name (List.mem_map.mpr ⟨_, mem_of_lookup _ lookup, rfl⟩))
+
+/-- A reference at the head of the declaration remains at the same
+name and type in the state of the returned reads. -/
+theorem back_reference {st s : State σ} {info : CallInfo σ}
+    {ref result : RootEntry σ.toRelSetting} {rest : List (RootEntry σ.toRelSetting)}
+    {w : SValuation} {r : String} {a' : ArrivalAt σ}
+    (formed : info.formedIn st = true) (args : ReturnArgs σ st info v (ref :: rest))
+    (res : ResultEntry σ info result) (lookup : info.refs.lookup ref.name = some r)
+    (wf : st.WellFormed = true) (next : s.WellFormed = true)
+    (sub : ∀ n ∈ st.nodes, n ∈ s.nodes) (keep : KeepsInputs st v w) :
+    (returnFrame σ (ref :: rest) result a.store a'.store a'.history).lookup ref.name = some ref ∧
+    CallReads.Passed st info v ref r ∧ (∀ x, ref.held ≠ .owned x) ∧
+    contentIn (evalAll σ w s) (st.canon r) = some ref.held ∧ s.tyOf (st.canon r) = some ref.ty := by
+  obtain ⟨y, passed, refs⟩ := CallReads.passed_of (CallReads.formed_of formed) args
+    (e := ref) List.mem_cons_self
+  obtain ⟨rfl, shape⟩ := refs r (mem_of_lookup _ lookup)
+  obtain ⟨n, hn, name, _⟩ := isVal_mem passed.val
+  refine ⟨?_, passed, ?_, ?_, ?_⟩
+  · have nd : ((result :: ref :: rest).map (·.name)).Nodup := by
+      rw [List.map_cons, res.1]
+      exact args.2.1
+    exact CallReads.lookup_named nd (e := ref) (List.mem_cons_of_mem _ List.mem_cons_self)
+  · intro x
+    rcases shape with ⟨_, _, h⟩ | ⟨_, _, _, h⟩ <;> rw [h] <;> nofun
+  · rw [← name, Growing.content_cases w wf next sub (Or.inl (has_of_mem hn)), ← keep n hn, name]
+    exact passed.held
+  · rw [← name, tyOf_of_mem (wf_parts next).1 (sub n hn),
+      ← tyOf_of_mem (wf_parts wf).1 hn, name]
+    exact passed.type
+
 /-- Both supplied equations read the current length first and the
 entry length second, irrespective of which side has the increment. -/
 theorem back_uses (d : BackExit) (p : String) :
