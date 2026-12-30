@@ -488,3 +488,30 @@ theorem missingLayer (site : b.Occurs c env m) (earlier : Reaches c env b.start 
       exact impossible
 
 end RowPlaces.Frozen
+
+namespace RowPlaces.Frozen.Review
+
+open Kernel Kernel.FrozenBorrow
+
+/-- Insert an outside event before the same read. A matching end
+closes the inherited opening even when the storage did not change. -/
+theorem insertedEnd :
+    inScope [stateLink] (some ⟨[], 0⟩) 1 (#[begin] ++ (#[finish [1]] ++ #[event value])) = true ∧
+    inScope [stateLink] (some ⟨[], 0⟩) 1 (#[begin] ++ (#[finish []] ++ #[event value])) = false := by
+  decide +kernel
+
+/-- A write to the selector alone breaks the replay of the dependency. -/
+theorem insertedSelector :
+    Intact [(callerLink "k")] [eraseKey] ∧ ¬ Intact keyDep.links [eraseKey] := by
+  constructor
+  · intro l hl e he
+    obtain rfl := List.mem_singleton.mp hl
+    obtain rfl := List.mem_singleton.mp he
+    decide +kernel
+  · intro ok
+    have bad := ok keyLink List.mem_cons_self eraseKey List.mem_cons_self
+    have lost : keyLink.survives eraseKey = false := by decide +kernel
+    rw [lost] at bad
+    cases bad
+
+end RowPlaces.Frozen.Review
