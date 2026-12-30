@@ -89,6 +89,19 @@ structure StartTyped (tc : TypeCells Ty) (entry : Option (Body Ty)) (constants :
   refs : ∀ b, entry = some b → ∀ (x : String) (t : Ty), (x, t, BindMode.ref) ∈ b.params →
     ∀ h, (x, h) ∈ start.args → startSelects tc constants start callerTy objectTy b x t h = true
 
+/-- The argument's declared position includes a frozen root's object
+type. The stack-only test accepts such roots without supplying that type. -/
+theorem StartTyped.selection {tc : TypeCells Ty} {entry : Option (Body Ty)}
+    {constants : List (String × Ty × Owned)} {start : EntryStart}
+    {callerTy : String → Ty} {objectTy : Nat → Ty} {b : Body Ty}
+    (typed : StartTyped tc entry constants start callerTy objectTy)
+    (body : entry = some b) {x : String} {t : Ty} {h : Held} {z : Sel}
+    (param : (x, t, BindMode.ref) ∈ b.params) (arg : (x, h) ∈ start.args)
+    (sel : h.sel? = some z) :
+    argSelection tc (startStore constants start) (startRootTy constants callerTy objectTy) b x t z = true := by
+  have check := (Bool.and_eq_true_iff.mp (typed.refs b body x t param h arg)).1
+  simpa only [sel, Option.any_some] using check
+
 /-- The caller of a typed start keeps no binding under the name of a member's
 copy of a cell or of a temporary. -/
 theorem StartTyped.callerPlain {tc : TypeCells Ty} {entry : Option (Body Ty)}

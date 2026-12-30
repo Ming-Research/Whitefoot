@@ -862,6 +862,16 @@ example : EntryAnchors.Supports loanBody lentFrozen loanStore "r" (.ref frozenVa
 
 private abbrev loanRT := stackRootTy [loanBody] loanTypes [] loanStore
 
+-- The stack admits this reference but has no type for its root.
+-- Only the caller's declaration distinguishes the two proposed types.
+#guard argPlaced frozenCells loanStore loanRT loanBody "r" "u64" (.one frozenValue)
+#guard (loanRT frozenValue.root).isNone
+#guard !argSelection frozenCells loanStore loanRT loanBody "r" "u64" (.one frozenValue)
+#guard argSelection frozenCells (startStore [] lentFrozen)
+  (startRootTy [] (fun _ => "Shared") (fun _ => "u64")) loanBody "r" "u64" (.one frozenValue)
+#guard !argSelection frozenCells (startStore [] lentFrozen)
+  (startRootTy [] (fun _ => "Shared") (fun _ => "Shared")) loanBody "r" "u64" (.one frozenValue)
+
 private theorem loanArguments :
     EntryArguments frozenCells loanStore loanRT loanBody lentFrozen.act lentFrozen.args
       (fun _ h => ∀ a ∈ h.selectors, selectorBacked (loanStore.get? a) = true) := by
@@ -919,20 +929,25 @@ example : EntriesTyped.FrozenBinding frozenCells loanStore loanRT lentFrozen.act
   cases List.mem_singleton.mp mem
   rfl
 
-example : EntriesTyped.FrameBindings frozenCells loanStore loanRT loanBody lentFrozen.act
-    (entryState loanBody) := by
-  obtain ⟨formed, kept, typed⟩ := checked_start (constants := []) (tc := frozenCells) (b := loanBody) (s := lentFrozen)
-    (callerTy := fun _ => "Shared") (objectTy := fun _ => "u64") (by decide +kernel) (one_walk rfl)
-  refine HandleOrigin.frozen_frame formed typed kept
-    (fun _ _ held => Machine.start_root?_of_holds (c := loanCode) held) ?_ loanArguments
-  intro x v mem
-  cases List.mem_singleton.mp mem
-  rfl
-
 example (val : Valuation) :
     EntryAnchors.InitialFrame frozenCells val loanStore (Machine.start loanCode : Machine Pt).trace
-      loanRT loanBody lentFrozen :=
-  StartState.external_frame loanCode loanArguments (kept_of_check (by decide +kernel)) val
+      loanRT loanBody lentFrozen ∧
+    EntriesTyped.FrameBindings frozenCells loanStore loanRT loanBody lentFrozen.act (entryState loanBody) ∧
+    EntryAnchors.TypedSelection frozenCells loanBody lentFrozen "r" loanStore loanRT "u64" (.one frozenValue) := by
+  obtain ⟨_, kept, typed⟩ := checked_start (constants := []) (tc := frozenCells) (b := loanBody) (s := lentFrozen)
+    (callerTy := fun _ => "Shared") (objectTy := fun _ => "u64") (by decide +kernel) (one_walk rfl)
+  have decl : ∀ x v, (x, v) ∈ lentFrozen.caller → loanRT (.binding ([], 0) x) = some "Shared" := by
+    intro x v mem
+    cases List.mem_singleton.mp mem
+    rfl
+  obtain ⟨frame, bindings, refs⟩ := HandleOrigin.external_entry (c := loanCode) typed kept decl loanArguments val
+  obtain ⟨h, z, arg, _, sel, _, _, position⟩ := refs "r" "u64" List.mem_cons_self
+  have atArg : h = .ref frozenValue := by
+    have lookup : some (Held.ref frozenValue) = some h := EntryStart.lookup_of_mem loanFormed.args arg
+    exact (Option.some.inj lookup).symm
+  subst h
+  obtain rfl : Sel.one frozenValue = z := Option.some.inj sel
+  exact ⟨frame, bindings, position⟩
 
 example (R : SeqRun (Started Lowered) Pt T) (cellsEq : R.tc = frozenCells)
     (g : Frame Pt) (act : g.act = lentFrozen.act) :

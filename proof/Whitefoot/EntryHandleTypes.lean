@@ -6,6 +6,7 @@ import Whitefoot.ConcurrencyProof.StarterPlaces
 import Whitefoot.ConcurrencyProof.HandlePlaces
 import Whitefoot.ConcurrencyProof.MemberHandles
 import Whitefoot.OwnProofs.CallEntry
+import Whitefoot.OwnProofs.StartAgrees
 import Whitefoot.OwnProofs.TypedHandles
 import Whitefoot.TypeProof.Storage
 
@@ -292,12 +293,8 @@ theorem frozen_position {b : Body T} {s : Store} {rt : Root → Option T}
   intro u rt' same current
   have occurrence := replay u rt' same current
   let initial := startStore constants start
-  have checked := (Bool.and_eq_true_iff.mp (typed.refs b rfl x t param h arg)).1
-  change h.sel?.any (argSelection tc initial (startRootTy constants callerTy objectTy) b x t) = true at checked
   have placed : RowEdit.selectionPlaced tc initial (startRootTy constants callerTy objectTy) t z = true := by
-    have test : argSelection tc initial (startRootTy constants callerTy objectTy) b x t z = true := by
-      simpa only [selected, Option.any_some] using checked
-    rcases Bool.or_eq_true_iff.mp test with direct | word
+    rcases Bool.or_eq_true_iff.mp (typed.selection rfl param arg selected) with direct | word
     · simp only [RowEdit.selectionPlaced, direct, Bool.true_or]
     · exact (Bool.and_eq_true_iff.mp word).2
   have held := roots _ _ (.object get)
@@ -375,6 +372,37 @@ theorem frozen_frame {b : Body T} {s : Store} {rt : Root → Option T}
     EntriesTyped.FrameBindings tc s rt b start.act (entryState b) :=
   EntriesTyped.FrameBindings.entry (by rw [← args.names]; exact formed.args)
     (fun _ _ param => frozen_bindings formed typed kept roots decl args param)
+
+/-- Supply the entry frame and its typed positions from one argument
+list. The caller keeps the original handle. Its address need not occur
+in the selectors of the argument or its saved copy. -/
+theorem external_entry [Code C P] {c : C} {b : Body T} {rt : Root → Option T}
+    (typed : StartTyped tc (some b) constants (Code.entryStart c) callerTy objectTy)
+    (kept : FrozenKept b (Code.entryStart c))
+    (decl : ∀ x v, (x, v) ∈ (Code.entryStart c).caller → rt (.binding ([], 0) x) = some (callerTy x))
+    (args : EntryArguments tc (Machine.start c : Machine P).store rt b
+      (Code.entryStart c).act (Code.entryStart c).args
+      (fun _ h => ∀ a ∈ h.selectors, selectorBacked ((Machine.start c : Machine P).store.get? a) = true))
+    (val : Valuation) :
+    EntryAnchors.InitialFrame tc val (Machine.start c : Machine P).store
+      (Machine.start c : Machine P).trace rt b (Code.entryStart c) ∧
+    EntriesTyped.FrameBindings tc (Machine.start c : Machine P).store rt b
+      (Code.entryStart c).act (entryState b) ∧
+    ∀ x t, (x, t, BindMode.ref) ∈ b.params →
+      ∃ h z, (x, h) ∈ (Code.entryStart c).args ∧ (entryName x, h) ∈ (Code.entryStart c).args ∧
+        h.sel? = some z ∧ argSelection tc (startStore constants (Code.entryStart c))
+          (startRootTy constants callerTy objectTy) b x t z = true ∧
+        EntryAnchors.Supports b (Code.entryStart c) (Machine.start c : Machine P).store x h ∧
+        EntryAnchors.TypedSelection tc b (Code.entryStart c) x (Machine.start c : Machine P).store rt t z := by
+  have roots := fun r h (held : (Code.entryStart c).Holds r h) => Machine.start_root?_of_holds (c := c) held
+  have supported := (EntryArguments.external (c := c) args kept).1
+  refine ⟨StartState.external_frame c args kept val,
+    frozen_frame (Code.entryStart_formed c) typed kept roots decl supported, ?_⟩
+  intro x t param
+  obtain ⟨h, z, arg, copy, sel, _, position⟩ :=
+    inherited_selection (Code.entryStart_formed c) typed kept roots decl supported param
+  exact ⟨h, z, arg, copy, sel, typed.selection rfl param arg sel,
+    supported.values.selectors x t param h arg, position⟩
 
 /-- Check each occurrence, even if another path also names this object. -/
 theorem start_occurrence (formed : start.Formed)
