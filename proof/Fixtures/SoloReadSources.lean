@@ -399,3 +399,25 @@ example {c : Started SiteCode} {env : Env} {y : StrandId} {fn : String} {os : Li
   path.reference_trace valid lookup value
 
 end SoloReadSources
+
+namespace SoloReadSources
+open Kernel CallProof
+
+/-- The member must receive the original atomic opening even if the
+launching variable has since been rebound. -/
+example {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {n j : Nat} {st f es cs next y k} (L : MemberLaunch c env ms n j st f es cs next y k)
+    (h : Ledger) {w : RefFlow} (flow : flowOf c.code.base.params c.code.base.source f.point = some w)
+    {r : String} {p : Place} (saved : (r, p) ∈ h.opened f.act) :
+    (r, p) ∈ (h.step c.code.base.params c.code.base.source (ms j) (.strand st.id)
+      (ms (j+1))).opened (y, 0) := by
+  rw [← L.handoff_eq h, L.inheritsOpened h flow]
+  exact saved
+
+/-- A state opening supplies no offset from a previous holder. -/
+example (w : RefFlow) (n : FlowNode) (now : String → LastBound) (r x : String) (i z : Nat)
+    (opened : (w.reads.stepAt w.names n).forms.lookup r = some .state) :
+    ¬ w.Retains n now r i z x := by
+  simp [RefFlow.Retains, opened, Formation.base?]
+
+end SoloReadSources
