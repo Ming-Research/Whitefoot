@@ -451,6 +451,11 @@ def named_reads():
         for sign in ('', '-'):
             texts.extend((sign + '1e' + exponent, sign + '1e-' + exponent,
                           sign + '0e' + exponent, sign + '0e-' + exponent))
+    # A 17-digit mantissa exceeds the fast path's limit. Exercise both
+    # normalization directions at every selected depth and across the cap.
+    for depth in range(1, 21):
+        for point in (-depth, depth):
+            texts.append(f'12345678901234567e{point - 17}')
     pairs = [read_pair(text) for text in texts]
     for name, d in CASES:
         if math.isinf(d) or d != d:
