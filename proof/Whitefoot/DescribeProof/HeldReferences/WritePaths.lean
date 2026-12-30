@@ -180,7 +180,7 @@ theorem range_copy {entry now : Store} {base ty : σ.Ty} {mode : Option RangeMod
   intro z hz
   exact (Bool.and_eq_true_iff.mp (List.all_eq_true.mp all z hz)).1
 
-private theorem entry_capture_typed {S : State σ} {v : SValuation} {a : ArrivalAt σ}
+theorem entry_capture_typed {S : State σ} {v : SValuation} {a : ArrivalAt σ}
     (laws : StateLaws σ) (cover : CoversUnder σ S a v) (rooted : S.formalsRooted = true)
     {root ver : String} {d : FormalReads} (formal : S.formal? root = some d)
     {base : σ.Ty} (hr : S.rootVer root = some ver) (ht : S.tyOf ver = some base) :
@@ -276,7 +276,7 @@ theorem copied_run_paths {S : State σ} {v : SValuation} {a : ArrivalAt σ}
 
 /-- Recover the typed places of the target's parent from the entry
 capture. Only the element type is needed from the entry store. -/
-private theorem parent_places {S : State σ} {v : SValuation} {a : ArrivalAt σ}
+theorem parent_places {S : State σ} {v : SValuation} {a : ArrivalAt σ}
     (laws : StateLaws σ) (cover : CoversUnder σ S a v) (rooted : S.formalsRooted = true)
     {root ver : String} {d : FormalReads} (formal : S.formal? root = some d)
     {p : Place} {parent : Held} {base : σ.Ty}

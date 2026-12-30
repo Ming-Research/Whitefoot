@@ -56,17 +56,68 @@ def CaptureHolder {σ : StateSetting} (T : State σ) (u : SValuation) (b : Arriv
 
 theorem capture_from_holder {σ : StateSetting} {T : State σ} {u : SValuation} {b : ArrivalAt σ}
     (laws : StateLaws σ) (entry : HasEntry T) (cover : CoversUnder σ T b u)
-    (was : TypedAt T u b) (rooted : T.formalsRooted = true)
+    {A : Place → σ.Ty → Prop} (al : Alive σ T u b A) (was : TypedAt T u b) (rooted : T.formalsRooted = true)
     {root : String} {d : FormalReads} (formal : T.formal? root = some d)
     (holder : CaptureHolder T u b d) {c : Held} {base : σ.Ty} (cap : b.capture d = some c)
-    (type : (T.rootVer root).bind T.tyOf = some base) : ReferentThere σ b.store base c := by
+    (type : (T.rootVer root).bind T.tyOf = some base) :
+    ReferentThere σ b.store base c ∧ ∀ x ∈ c.typedPlaces base, Placed σ b.store A x := by
   obtain ⟨ver, hr, ht⟩ := Option.bind_eq_some_iff.mp type
   obtain ⟨wf, sig, hf, nodes, known⟩ := entry
   have ref := (capture_types_of_entry laws hf wf cover nodes known root ver d base hr formal ht).2
   obtain ⟨tr, typed, refers⟩ := Option.bind_eq_some_iff.mp ref
   obtain ⟨r, k, p, mem, place, valid, places, same, content⟩ := holder
   have actual := capture_held cover rooted (StateProof.mem_of_lookup _ hr) formal
-  exact was r k p c tr base mem place valid (content.trans (actual.trans cap)) (same.trans typed) refers places
+  have value := content.trans (actual.trans cap)
+  have version := same.trans typed
+  obtain ⟨_, _, settled⟩ := al.held r k p mem place valid c tr base value version refers places
+  exact ⟨was r k p c tr base mem place valid value version refers places, settled.places⟩
+
+/-- A binding of the parent supplies its typed places even when the
+child is temporary. The selected child need only be reached, so this
+also works for a saved target with an empty symbolic path. -/
+theorem holder_paths {σ : StateSetting} {T : State σ} {u : SValuation} {b : ArrivalAt σ}
+    {A : Place → σ.Ty → Prop} {t : RefTarget} {g : Held} {ty : σ.Ty}
+    (laws : StateLaws σ) (entry : HasEntry T) (cover : CoversUnder σ T b u)
+    (al : Alive σ T u b A) (was : TypedAt T u b) (target : targetAt σ T u b.store t g ty = true)
+    (spots : ∀ x ∈ g.typedPlaces ty, Reached σ b.store A x.1 x.2 ∨
+      (Wordlike σ b.store A x.1 ∧ ReadOnly T t.root))
+    (ordinary : t.entriesLength = false) (rooted : T.formalsRooted = true)
+    {d : FormalReads} (formal : T.formal? t.root = some d) (writes : d.writes ≠ [])
+    (holder : CaptureHolder T u b d) :
+    (∀ x ∈ g.typedPlaces ty, ∃ y ∈ rootPlaces T b t.root, LedFrom σ b.store y.1 y.2 x.1 x.2) ∧
+    ∀ c base, b.capture d = some c → (T.rootVer t.root).bind T.tyOf = some base →
+      ReferentThere σ b.store base c := by
+  obtain ⟨p, ver, base, parent, hp, hr, _, ht, hb, way⟩ := targetAt_open target ordinary
+  have stand := stand_of cover hp hr ht hb
+  obtain ⟨_, c, _, cap, _⟩ := entry_capture_typed laws cover rooted formal hr ht
+  obtain ⟨there, placed⟩ := capture_from_holder laws entry cover al was rooted formal holder cap stand.typed
+  constructor
+  · obtain ⟨roots, types⟩ := parent_places laws cover rooted formal hp hr ht hb
+    have same : parent.typedPlaces base = c.typedPlaces base := by
+      rw [← roots]
+      simp [rootPlaces, hr, ht, formal, cap]
+    intro x hx
+    have inside : Inside T t p parent x.1 := by
+      cases g with
+      | owned _ => cases hx
+      | ref q ks =>
+        rw [List.mem_singleton.1 hx]
+        exact way_inside stand way
+      | range _ _ _ => exact (way.2.each x.1 (places_held hx)).2
+    obtain ⟨z, mem, above⟩ := (inside_iff stand).1 inside
+    obtain ⟨el, hz⟩ := types z mem
+    refine ⟨(z, el), by rw [roots]; exact hz, ?_⟩
+    rcases spots x hx with reached | ⟨_, other, found, empty⟩
+    · rw [same] at hz
+      rcases placed _ hz with spot | word
+      · exact aligned_leads laws al.aligned spot reached above
+      · exact False.elim (Bool.eq_false_iff.1 (word _ _ reached) above)
+    · obtain rfl := Option.some.inj (formal.symm.trans found)
+      exact False.elim (writes empty)
+  · intro other t' found typed
+    obtain rfl := Option.some.inj (cap.symm.trans found)
+    obtain rfl := Option.some.inj (stand.typed.symm.trans typed)
+    exact there
 
 /-- For a projection through a copy, the path to the selected part
 can be recovered before proving occupancy of the complete parent. -/
@@ -84,7 +135,7 @@ theorem projected_at_cut {σ : StateSetting} {T : State σ} {u : SValuation} {b 
     HasEntry T → TypedAt T u b → ProjectedPaths T u b t g ty := by
   intro entry was d formal writes ne
   exact ⟨projected_copy_paths laws cover al settled formal rooted writes ne,
-    fun holder _ _ cap type => capture_from_holder laws entry cover was rooted formal holder cap type⟩
+    fun holder _ _ cap type => (capture_from_holder laws entry cover al was rooted formal holder cap type).1⟩
 
 /-- The target uses the whole original cell. Its holder may now have
 another version and its current binding need not be valid. -/
