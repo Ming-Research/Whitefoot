@@ -132,8 +132,10 @@ theorem LaunchOnly.referents (H : Setting prog c r env e ms n)
     have begins : BeginsAt c env (ms j) s st g (ms (j + 1)) fr.act := by rw [act]; exact start.begins
     have lt := begun_later H.run begins start.lt .self le (running_allocated run)
     obtain rfl := (H.known le run at_).1.launched H.run begins start.lt at₀ node le
-    obtain rfl : gf = f := Option.some.inj (at₀.fn.symm.trans at_.fn)
-    obtain rfl : gb = b := Option.some.inj (at₀.body.symm.trans at_.body)
+    have eq : gf = f := Option.some.inj (at₀.fn.symm.trans at_.fn)
+    subst gf
+    have eq : gb = b := Option.some.inj (at₀.body.symm.trans at_.body)
+    subst gb
     rw [← act] at used ⊢
     exact ⟨rfl, (H.passed.called _ used t z actor fr _ k f b le run rfl at_).2.1 j s st g i begins lt at₀ node⟩
   | @step q s' st' g' next gn' i' gf' gb' _ begins lt at' none_ ih =>
@@ -141,8 +143,10 @@ theorem LaunchOnly.referents (H : Setting prog c r env e ms n)
     subst next
     have after := begun_later H.run begins lt .self le (running_allocated run)
     obtain rfl := (H.known le run at_).1.launched H.run begins lt at' none_ le
-    obtain rfl : gf' = f := Option.some.inj (at'.fn.symm.trans at_.fn)
-    obtain rfl : gb' = b := Option.some.inj (at'.body.symm.trans at_.body)
+    have eq : gf' = f := Option.some.inj (at'.fn.symm.trans at_.fn)
+    subst gf'
+    have eq : gb' = b := Option.some.inj (at'.body.symm.trans at_.body)
+    subst gb'
     obtain ⟨name, prev⟩ := ih (InUse.before used begins lt) q s' st' g' _ i' f b (Nat.le_of_lt lt) begins.running rfl at'
     refine ⟨name, ?_⟩
     intro w cv x u mem root hu

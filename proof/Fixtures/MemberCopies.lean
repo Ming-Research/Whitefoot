@@ -629,7 +629,7 @@ def selectedSlot (g : Frame SourcePt) (before now : Store) (i : Nat) (slot : Pla
   let loc := Loc.path (element "a")
   let val : Valuation := fun _ => i
   let targets : Nat × String → Option Sel := fun _ => none
-  let viewed := names.recall before now
+  let viewed := names.recalled before now
   loc.heldAt siteCells val viewed g.act targets &&
     loc.targetHeld siteCells val viewed g.act targets &&
     (names.select siteCells val viewed targets loc).any fun

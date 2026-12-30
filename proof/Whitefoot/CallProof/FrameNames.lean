@@ -28,7 +28,7 @@ def exchange : Root → Root := swapOwner N.act N.home
 
 def store (s : Store) : Store := s.renamed N.exchange
 
-def recall (before now : Store) : Store := (N.store before).recall (N.store now) N.act
+def recalled (before now : Store) : Store := (N.store before).recall (N.store now) N.act
 
 def selection : Sel → Sel := MemberSelections.renamed N.exchange
 
@@ -71,7 +71,7 @@ theorem selection_twice (u : Sel) : N.selection (N.selection u) = u := by
     have back : Place.renamed N.exchange ∘ Place.renamed N.exchange = id := funext N.place_twice
     rw [N.place_twice, List.map_map, back, List.map_id]
 
-theorem prefix {u v : Sel} (h : u.IsPrefix v) : (N.selection u).IsPrefix (N.selection v) := by
+theorem selection_prefix {u v : Sel} (h : u.IsPrefix v) : (N.selection u).IsPrefix (N.selection v) := by
   cases u <;> cases v
   · exact congrArg (Place.renamed N.exchange) h
   · exact h
@@ -80,8 +80,8 @@ theorem prefix {u v : Sel} (h : u.IsPrefix v) : (N.selection u).IsPrefix (N.sele
     exact ⟨rfl, more.map _, fun yes => congrArg (List.map (Place.renamed N.exchange)) (keyed yes)⟩
 
 theorem prefix_iff (u v : Sel) : (N.selection u).IsPrefix (N.selection v) ↔ u.IsPrefix v := by
-  refine ⟨fun h => ?_, N.prefix⟩
-  simpa only [N.selection_twice] using N.prefix h
+  refine ⟨fun h => ?_, N.selection_prefix⟩
+  simpa only [N.selection_twice] using N.selection_prefix h
 
 theorem saved (s : Store) (x : String) :
     rootSel (N.store s) N.act (.refParam x) =
@@ -92,14 +92,14 @@ theorem saved (s : Store) (x : String) :
   | some h => cases h <;> rfl
 
 theorem recalled_saved (before now : Store) (x : String) :
-    rootSel (N.recall before now) N.act (.refParam x) =
+    rootSel (N.recalled before now) N.act (.refParam x) =
       (rootSel before (N.home (entryName x)) (.refParam x)).map N.selection := by
-  rw [recall, rootSel_recall, N.saved]
+  rw [recalled, rootSel_recall, N.saved]
 
 theorem recalled_storage (before now : Store) (r : Root)
     (outside : (N.store before).recalls (N.store now) N.act (N.exchange r) = false) :
-    (N.recall before now).root? (N.exchange r) = (now.root? r).map (Held.renamed N.exchange) := by
-  rw [recall, recall_other outside]
+    (N.recalled before now).root? (N.exchange r) = (now.root? r).map (Held.renamed N.exchange) := by
+  rw [recalled, recall_other outside]
   exact now.root?_renamed N.inj r
 
 theorem ordinary (g : Frame SourcePt) (plain : g.point.callAct? = none) (outside : g.point.inside = none) :
