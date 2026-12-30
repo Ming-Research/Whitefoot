@@ -1,5 +1,5 @@
 import Whitefoot.DescribeProof.HeldReferences.Join
-import Whitefoot.DescribeProof.SavedPlaces.Quiet
+import Whitefoot.DescribeProof.SavedPlaces.Sources
 
 /-!
 # Locations on the input a join took [REF-1, STATE-3]
@@ -52,7 +52,7 @@ theorem PlacesNamed.joinWhole (take : Take j fork inputs i k S first J (v.atJoin
   rw [type, tyOf_cases wf take.jwf take.sub (.inl hy)] at ref
   have carry : ∀ u, J.placesKnown y = true →
       (J.targetsOf J.nodes.length y).filter (RefTarget.selected w (evalAll σ w J)) = [u] →
-      NamedReference J w b y u.root g (J.locationsOf u y) := by
+      NamedTarget J w b y u g := by
     intro u ok selected
     rw [known_in wf take.jwf take.sub hy] at ok
     have incoming : (S.targetsOf S.nodes.length y).filter (RefTarget.selected v (evalAll σ v S)) = [u] := by

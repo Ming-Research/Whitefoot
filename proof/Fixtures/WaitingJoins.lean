@@ -96,7 +96,7 @@ def joinsOf (prm : RowParams) (text : String) (order : List StrandId) (other : S
         let some moment := later.find? fun n => runsIn n.prev g.act | .error "the caller does not go on"
         let some (next, f) := later.findSome? fun n => ((readyOf n.prev).lookup []).map fun f => (n, f)
           | .error "the caller executes no row"
-        let (last, _, seen) ← walk recorded sym derives (k.prev.store, k.prev.trace) (value next f) (read next f).took
+        let (last, _, seen) ← ArrivalMoments.walk id recorded sym derives (k.prev.store, k.prev.trace) (value next f) (read next f).took
           (SPt.of g.point) (read k g) (value k g) 8 (SPt.of f.point)
         let some there := stateAt sym derives (SPt.of f.point) | .error "no state at the arrival"
         let valid := fun (st : State σ) (x : ArrivalAt σ) =>

@@ -613,7 +613,7 @@ theorem placed_listed (reads : R.Reads src) {p : SourcePt} (caller : p.caller = 
     · exact .inr (by rw [started]; exact Option.some_ne_none _)
   have stands' : stmtAt f'.body e'.src.pos = some s0 := by rw [posEq]; exact stands
   obtain ⟨s, rowed, at_⟩ := placed
-  rcases symEdges_sited stands' here has with ⟨five, noStart⟩ |
+  rcases symEdges_sited stands' here has with ⟨five, noStart, _⟩ |
       ⟨stage, s', _, _, rowed', reading, ⟨_, names', _⟩, x, sited, startEq, callEq, actsEq⟩ |
       ⟨es, i, second, stage⟩
   · rcases kind with ⟨_, phase, _⟩ | ⟨_, started⟩
@@ -627,7 +627,7 @@ theorem placed_listed (reads : R.Reads src) {p : SourcePt} (caller : p.caller = 
       intro c called
       rw [called] at callEq
       obtain ⟨c', called', infoEq⟩ := Option.map_eq_some_iff.1 callEq
-      rcases sited.1 c' called' with five | ⟨_, dc, making, given⟩
+      rcases sited.1 c' called' with ⟨five, _⟩ | ⟨_, dc, making, given⟩
       · cases five
       · rw [actsEq (by rw [called]; exact Option.some_ne_none _), infoEq] at given
         obtain ⟨e, at_, read⟩ := making

@@ -228,13 +228,13 @@ theorem spends_offsets (straight : r.redirect = []) (there : scope.lookup x = so
           repeat' first
             | exact (stops_outside _).spends _
             | exact steps _ _ later
-            | exact (spends_operands _).keyBytes _ _ (fun _ => .outside "") fun _ => steps _ _ later
             | exact range _ _ _ later
             | exact range _ _ _ used
             | exact element _ _ later
             | subst ss
             | (apply (spends_operands _).read (l := fun _ => .outside ""); intro)
             | (apply before.1 _ _ (fun _ => .outside ""); intro)
+            | (apply (spends_operands _).keyBytes _ _ (fun _ => .outside ""); intro)
             | split
     · intro h s ss used
       rw [withRangeStep]
@@ -305,26 +305,6 @@ private theorem offset_holder {ks : List Tree} (used : OffsetIn x (ks.drop 1))
   rintro ⟨_, _, _, kids, _⟩
   simp [isReferentStep, kids] at is
 
-/-- The selector of an entries borrow is a place, so a moved offset
-of the enclosing borrow occurs in the map prefix. -/
-private theorem offset_map {p m sel : Tree} (used : OffsetIn x (p.kids.drop 1))
-    (borrow : entriesBorrow? (prm.key src) p = some (m, sel)) : OffsetIn x (m.kids.drop 1) := by
-  unfold entriesBorrow? at borrow
-  obtain ⟨⟨_, _, _⟩, last, borrow⟩ := Option.bind_eq_some_iff.1 borrow
-  dsimp only at borrow
-  split at borrow
-  · cases borrow
-    unfold placedLast? at last
-    split at last
-    · rename_i step at_
-      split at last
-      · rename_i o ks c kids
-        cases last
-        exact (offset_last used at_).resolve_right (by simp [HeldOffset, kids, moveOf])
-      · cases last
-    · cases last
-  · cases borrow
-
 private theorem offset_entries {p b holder : Tree} (used : OffsetIn x (p.kids.drop 1))
     (measure : measured? prm src p = some (b, .entries)) (ref : referentHolder? b = some holder) :
     OffsetIn x (holder.kids.drop 1) := by
@@ -348,6 +328,29 @@ private theorem offset_entries {p b holder : Tree} (used : OffsetIn x (p.kids.dr
       · cases ref
     · cases measure
   · cases measure
+
+/-- The final subscript of an entries selection is a place atom.
+A move of a held offset must therefore occur in the map's path. -/
+private theorem offset_map {p m selector : Tree} (used : OffsetIn x (p.kids.drop 1))
+    (takes : entriesBorrow? (prm.key src) p = some (m, selector)) :
+    OffsetIn x (m.kids.drop 1) := by
+  unfold entriesBorrow? at takes
+  obtain ⟨⟨base, step, q⟩, placed, takes⟩ := Option.bind_eq_some_iff.1 takes
+  dsimp only at takes
+  split at takes
+  · cases takes
+    unfold placedLast? at placed
+    split at placed
+    · rename_i last at_
+      split at placed
+      · rename_i left ks right kids
+        cases placed
+        refine (offset_last used at_).resolve_right fun hit => ?_
+        have eq := hit.index kids (by change ¬false = true; decide)
+        cases eq
+      · cases placed
+    · cases placed
+  · cases takes
 
 private theorem offset_run {p : Tree} {run : RunBorrow} (used : OffsetIn x (p.kids.drop 1))
     (takes : runBorrow? p = some run) :
@@ -429,10 +432,10 @@ theorem spends_slot (straight : r.redirect = []) (there : scope.lookup x = some 
     · rename_i run takes
       exact spends_run_offset straight there used takes rest
     · split
-      · rename_i m sel borrow
-        refine spends_place_offset straight there (offset_map used borrow) fun q => ?_
-        exact (quiet_operands.operands prm src act scope fuel).2.1 sel _ (fun _ => .outside "") fun t =>
-          quiet_operands.mapEntries q t k (fun _ => .outside "") rest
+      · rename_i m selector takes
+        exact spends_place_offset straight there (offset_map used takes) fun q =>
+          (quiet_operands.operands prm src act scope fuel).2.1 _ _ (fun _ => .outside "") fun key =>
+            quiet_operands.mapEntries q key _ (fun _ => .outside "") rest
       · split
         · rename_i b measure
           split

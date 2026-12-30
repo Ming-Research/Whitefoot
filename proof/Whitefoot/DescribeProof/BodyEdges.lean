@@ -49,7 +49,7 @@ theorem statement_lands (returns : Resumes ctl dests resume) {pi : PosInfo} {rd 
   rw [named] at enters
   obtain ⟨name, names, entryAt⟩ := returns.names enters
   constructor
-  · rcases (stmtEdges_sited measure ed edge).1 c called with five | ⟨_, _, making, read⟩
+  · rcases (stmtEdges_sited measure ed edge).1 c called with ⟨five, _⟩ | ⟨_, _, making, read⟩
     · rw [zero] at five
       cases five
     have byDecl := read.given measure making

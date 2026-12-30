@@ -5,7 +5,7 @@ namespace Kernel
 /-! ## What the ownership views say of the storage a row's acts reach -/
 
 /-- The physical path of one write reaches its place. For a compared
-write to a prefix of that path, the matching state entry supplies its
+write to a prefix with the same shapes and position values, the matching state entry supplies its
 places. Merely sharing a shorter prefix does not ask for a lookup. -/
 structure CallWriteReached {σ : StateSetting} {T : Type} [DecidableEq T] (tc : TypeCells T) (rt : Root → Option T)
     (val : Valuation) (st : State σ) (a : ArrivalAt σ) (root : String) (d : FormalReads) (body : Body T)
@@ -15,7 +15,8 @@ structure CallWriteReached {σ : StateSetting} {T : Type} [DecidableEq T] (tc : 
   found : ∀ ver ty t h k, st.rootVer root = some ver → st.tyOf ver = some ty →
     (d.parameter, t, BindMode.ref) ∈ body.params → a.capture d = some h → ∀ row ∈ d.writes,
     let eval := frozenIndex st a.entry (a.inputs d) d
-    RegionReads.CallEntryMatches σ tc compared resolve d eval val ty t row (ts.take k) →
+    ∀ us, SameShapes (ts.take k) us → SamePositions val val (ts.take k) us →
+    RegionReads.CallEntryMatches σ tc compared resolve d eval val ty t row us →
       (row.reached.places σ (fun x => eval (.name x)) ty h (captureContents a.store h)).isSome = true
 
 /-- At most one of the roots a state observes no referent at, and whose names stand

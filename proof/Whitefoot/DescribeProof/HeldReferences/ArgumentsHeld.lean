@@ -168,7 +168,7 @@ theorem argument_scope (reads : R.Reads src) {pt : SourcePt} (plain : pt.caller 
   · exact absurd joins five
   · rw [called] at callEq
     obtain ⟨c', called', infoEq⟩ := Option.map_eq_some_iff.1 callEq
-    rcases sited.1 c' called' with joins | ⟨_, dc, making, read⟩
+    rcases sited.1 c' called' with ⟨joins, _⟩ | ⟨_, dc, making, read⟩
     · cases joins
     · rw [actsEq (by rw [called]; exact Option.some_ne_none _), infoEq] at read
       have one := read.given measure making

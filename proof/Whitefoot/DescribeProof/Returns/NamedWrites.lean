@@ -33,7 +33,7 @@ theorem named_write {σ : StateSetting} {st : State σ} {a : ArrivalAt σ}
     exact EntryRows.references_known (Bool.and_eq_true_iff.mp formed).1 ref
   have isRef : ((st.tyOf x.1).bind σ.referent).isSome = true := by rw [typed, Option.bind_some, refer]; rfl
   rw [← eq] at named
-  have names := named known isRef t only g content
+  have names := (named known isRef t only g content).1
   have mem : x ∈ callWrites σ info st.canon := List.mem_filterMap.mpr ⟨w, written, act⟩
   constructor
   · obtain ⟨_, _, each⟩ := names

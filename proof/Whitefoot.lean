@@ -215,6 +215,11 @@ import Whitefoot.StateProof.Header
 import Whitefoot.StateProof.Header.Binder
 import Whitefoot.StateProof.Header.Invariants
 import Whitefoot.StateProof.Header.Iterations
+import Whitefoot.StateProof.Header.LookupBackedge
+import Whitefoot.StateProof.Header.LookupLed
+import Whitefoot.StateProof.Header.LookupRoots
+import Whitefoot.StateProof.Header.LookupEntry
+import Whitefoot.StateProof.Header.Lookup
 import Whitefoot.StateProof.Header.Observed
 import Whitefoot.StateProof.Header.SavedNames
 import Whitefoot.StateProof.Header.SavedPaths
@@ -372,6 +377,8 @@ import Whitefoot.StateJudgments
 import Whitefoot.StateTypes
 import Whitefoot.StatePlaces
 import Whitefoot.StateRows
+import Whitefoot.ReadTrees
+import Whitefoot.ReadTreesProof
 import Whitefoot.ArgumentCuts
 import Whitefoot.StateReading
 import Whitefoot.StateTypesProof
@@ -729,6 +736,7 @@ import Whitefoot.SiteJudges
 import Whitefoot.ReferenceFlow
 import Whitefoot.ReferenceLedger
 import Whitefoot.SiteReading
+import Whitefoot.OperandIntervals
 import Whitefoot.SiteStates
 import Whitefoot.SiteTypes
 import Whitefoot.SiteTypesProof
@@ -1827,6 +1835,14 @@ import Whitefoot.SafetyProof.ArrivalOrder
 import Whitefoot.StateCallsAgree
 import Whitefoot.StateCallLengths
 import Whitefoot.WindowRecords
+import Whitefoot.CallPlaces
+import Whitefoot.CallPlacesProof
+import Whitefoot.ReadProgram.RegionProof
+import Whitefoot.ReadProgram.WindowProof
+import Whitefoot.ReadProgram.ComponentsProof
+import Whitefoot.ReadProgram.BoundaryGraph
+import Whitefoot.CallOperands
+import Whitefoot.LocalRanges
 import Whitefoot.ComparedCalls
 import Whitefoot.StateProof.ComparedCalls
 import Whitefoot.StateProof.SuppliedComparison
@@ -1847,6 +1863,7 @@ import Whitefoot.ViewsProof.Covered
 import Whitefoot.ViewsTyped
 import Whitefoot.ViewsProof.Formed
 import Whitefoot.ViewsProof.Typed
+import Whitefoot.ViewsProof.Projection
 import Whitefoot.ViewsProof.Written
 import Whitefoot.ViewsProof.Guarded
 import Whitefoot.ViewsProof.Grounds
@@ -1961,7 +1978,6 @@ import Whitefoot.DescribeProof.ClauseReads.PassedReferences
 import Whitefoot.DescribeProof.ClauseReads.Begins
 import Whitefoot.DescribeProof.ClauseReads.OwedReads
 import Whitefoot.DescribeProof.ClauseReads.RootedReads
-import Whitefoot.DescribeProof.ClauseReads.ParameterNames
 import Whitefoot.DescribeProof.ClauseReads.ReturnedValid
 import Whitefoot.DescribeProof.ClauseReads.Return
 import Whitefoot.DescribeProof.ClauseReads.Host
@@ -2877,7 +2893,6 @@ import Whitefoot.DescribeProof.WaysKept.Callers
 import Whitefoot.DescribeProof.WaysKept.CallWords
 import Whitefoot.DescribeProof.WaysKept.CallerTarget
 import Whitefoot.DescribeProof.WaysKept.Enters
-import Whitefoot.DescribeProof.WaysKept.Heads
 import Whitefoot.DescribeProof.WaysKept.HostEvents
 import Whitefoot.DescribeProof.WaysKept.HostPresence
 import Whitefoot.DescribeProof.WaysKept.HostWait
@@ -2888,7 +2903,6 @@ import Whitefoot.DescribeProof.WaysKept.Kept
 import Whitefoot.DescribeProof.WaysKept.KeptFits
 import Whitefoot.DescribeProof.WaysKept.Occupancy
 import Whitefoot.DescribeProof.WaysKept.Operands
-import Whitefoot.DescribeProof.WaysKept.Paths
 import Whitefoot.DescribeProof.WaysKept.Returned
 import Whitefoot.DescribeProof.WaysKept.ReturnKept
 import Whitefoot.DescribeProof.WaysKept.ReturnedParts
@@ -2931,6 +2945,25 @@ import Whitefoot.ReadBodies.Life
 import Whitefoot.ReadBodies.Releases
 import Whitefoot.ReadBodies.Stmts
 import Whitefoot.ReadBodies.Types
+import Whitefoot.ReadProgram.Applications
+import Whitefoot.ReadProgram.Boundaries
+import Whitefoot.ReadProgram.Callables
+import Whitefoot.ReadProgram.Calls
+import Whitefoot.ReadProgram.Control
+import Whitefoot.ReadProgram.Functions
+import Whitefoot.ReadProgram.Occurrences
+import Whitefoot.ReadProgram.Carries
+import Whitefoot.ReadProgram.ClauseAccess
+import Whitefoot.ReadProgram.Constants
+import Whitefoot.ReadProgram.Instances
+import Whitefoot.ReadProgram.InstancesProof
+import Whitefoot.ReadProgram.Names
+import Whitefoot.ReadProgram.NamesProof
+import Whitefoot.ReadProgram.RowInputs
+import Whitefoot.ReadProgram.Source
+import Whitefoot.ReadProgram.SourceProof
+import Whitefoot.ReadProgram.StateInputs
+import Whitefoot.ReadProgram.Unread
 import Whitefoot.ReadBodies.Unread
 import Whitefoot.SourceCallRows
 import Whitefoot.DescribeProof.WaysKept.CallActs
@@ -2976,6 +3009,9 @@ import Whitefoot.DescribeProof.HostPassed
 import Whitefoot.DescribeProof.HostInputs
 import Whitefoot.DescribeProof.HostComparison
 import Whitefoot.DescribeProof.WaysKept.Waiting
+import Whitefoot.StateProof.Header.HeadsAbove
+import Whitefoot.DescribeProof.SavedPlaces.Sources
+import Whitefoot.DescribeProof.SavedPlaces.SourceNames
 
 /-!
 The model of the specification
