@@ -358,6 +358,7 @@ import Whitefoot.ThirdCaseBodies
 import Whitefoot.ThirdCaseStatements
 import Whitefoot.Prelude.LinkedPoints
 import Whitefoot.Prelude.LinkedSites
+import Whitefoot.Prelude.LinkedReports
 import Whitefoot.Prelude.LinkedLayout
 import Whitefoot.Prelude.ReaderCode
 import Whitefoot.Prelude.InstanceApplications
