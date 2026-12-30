@@ -153,6 +153,40 @@ theorem entry_operand_types (met : EntryMeets I.chapterSetting sig a) {os : List
     · rw [List.mapM_cons, types, ty]
       rfl
 
+/-- A move can remove a binding before a later read. Separation of
+the redirected bindings preserves the remaining arguments. A target
+outside the consumed bindings keeps its entry value throughout. -/
+theorem argument_reads {tc : TypeCells Ty} {act : ActId} {r : StrandReach} {s u : Store}
+    {ps : List (BoundaryParam Ty)} {hs : List Held} {es : List RowEvent}
+    (taken : Prelude.ArgumentSteps tc act r s ps hs es u)
+    (apart : placesApart (ps.map fun p => (Place.binding act p.name).redirectBy r.redirect) = true) :
+    (ps.map fun p => s.get? ((Place.binding act p.name).redirectBy r.redirect)) = hs.map some ∧
+    ∀ z : Place, (∀ p ∈ ps, (p.mode == .owned && !tc.copy p.type) = true →
+      ((Place.binding act p.name).redirectBy r.redirect).overlaps z = false) → u.get? z = s.get? z := by
+  induction taken with
+  | nil => exact ⟨rfl, fun _ _ => rfl⟩
+  | @cons s t u ps hs es h p q kind at_ got step rest ih =>
+    subst q
+    rw [List.map_cons, placesApart, Bool.and_eq_true, List.all_eq_true] at apart
+    obtain ⟨reads, stable⟩ := ih apart.2
+    have kept : ∀ z : Place, ((p.mode == .owned && !tc.copy p.type) = true →
+        ((Place.binding act p.name).redirectBy r.redirect).overlaps z = false) → t.get? z = s.get? z := by
+      intro z outside
+      split at step
+      · rename_i move
+        exact StateProof.get?_put_apart step.2 (outside move)
+      · rw [step.2]
+    constructor
+    · rw [List.map_cons, List.map_cons, got, ← reads]
+      congr 1
+      apply List.map_inj_left.mpr
+      intro x mem
+      exact (kept _ fun _ => (Bool.not_eq_true' _).mp
+        (apart.1 _ (List.mem_map_of_mem mem))).symm
+    · intro z outside
+      exact (stable z (fun x mem => outside x (List.mem_cons_of_mem _ mem))).trans
+        (kept z (outside p (List.mem_cons_self ..)))
+
 /-- The evaluation of this very entry row supplies the state result.
 The caller still owes correspondence with the installed arguments and
 preservation up to the operand reads. Neither assumption mentions the
@@ -172,11 +206,15 @@ theorem linked_window_stored {c : Prelude.LinkedSites} {inputs : Inputs}
     (decl : sel.declared I.chapterSetting some = some d) (signature : sig = d.sig name)
     (legal : ∀ ty ∈ sel.fn.boundary.params.map (·.type), ∀ w, w = ty ∨ boxContent ty = some w →
       ∀ pg e, winElem w ≠ some (.run pg e))
-    (installed : ∀ hs es u, Prelude.ArgumentSteps (Prelude.executionCells I.inv inputs) act reach s
-        sel.fn.boundary.params hs es u →
-      (entryFrame I.chapterSetting sig a).roots.map (·.held) = hs ∧
-      ∀ e ∈ (entryFrame I.chapterSetting sig a).roots, ∀ p ks, e.held = .ref p ks →
-        a.entry.get? p = u.get? (p.redirectBy reach.redirect)) :
+    (apart : placesApart (sel.fn.boundary.params.map fun p =>
+      (Place.binding act p.name).redirectBy reach.redirect) = true)
+    (bindings : ∀ e ∈ (entryFrame I.chapterSetting sig a).roots,
+      s.get? ((Place.binding act e.name).redirectBy reach.redirect) = some e.held)
+    (targets : ∀ e ∈ (entryFrame I.chapterSetting sig a).roots, ∀ p ks, e.held = .ref p ks →
+      a.entry.get? p = s.get? (p.redirectBy reach.redirect) ∧
+      ∀ b ∈ sel.fn.boundary.params, (b.mode == .owned &&
+        !(Prelude.executionCells I.inv inputs).copy b.type) = true →
+        ((Place.binding act b.name).redirectBy reach.redirect).overlaps (p.redirectBy reach.redirect) = false) :
     ∃ os out, (entryFrame I.chapterSetting sig a).roots.mapM (storeOperand I.chapterSetting a.entry) = some os ∧
       row.eval Layouts.machine (sel.fn.boundary.params.map (·.type)) (os.map Prod.snd) = some out ∧
       storeGives I.chapterSetting sel.fn.name a.entry (entryFrame I.chapterSetting sig a).roots =
@@ -185,17 +223,26 @@ theorem linked_window_stored {c : Prelude.LinkedSites} {inputs : Inputs}
       Prelude.WindowExit row out (Prelude.resumePt i) ctl := by
   obtain ⟨admits, hs, es, u, vs, ws, reads, out, steps, got, evaluated, count, exit⟩ :=
     Prelude.LinkedSites.window_entry linked index chosen lookup kept ran
-  obtain ⟨args, same⟩ := installed hs es u steps
-  have refs : ∀ e ∈ (entryFrame I.chapterSetting sig a).roots, ∀ p ks, e.held = .ref p ks →
+  subst sig
+  obtain ⟨initial, stable⟩ := argument_reads steps apart
+  have order := entry_operand_order decl met
+  have args : (entryFrame I.chapterSetting (d.sig name) a).roots.map (·.held) = hs := by
+    apply (List.map_inj_right (f := some) (fun _ _ => Option.some.inj)).mp
+    have names := congrArg (List.map fun (p : String × Ty) => s.get?
+      ((Place.binding act p.1).redirectBy reach.redirect)) order
+    simp only [List.map_map, Function.comp_def] at names ⊢
+    rw [← initial, ← names]
+    exact List.map_inj_left.mpr fun e mem => (bindings e mem).symm
+  have refs : ∀ e ∈ (entryFrame I.chapterSetting (d.sig name) a).roots, ∀ p ks, e.held = .ref p ks →
       (∃ ty, I.chapterSetting.referent e.ty = some ty) ∧ a.entry.get? p = u.get? (p.redirectBy reach.redirect) := by
     intro e mem p ks eq
     obtain ⟨ty, _, ref, _⟩ := (entry_held met mem).2 p ks eq
-    exact ⟨⟨ty, ref⟩, same e mem p ks eq⟩
+    obtain ⟨before, sep⟩ := targets e mem p ks eq
+    exact ⟨⟨ty, ref⟩, before.trans (stable _ sep).symm⟩
   obtain ⟨os, read, values, places⟩ := Prelude.OperandReads.at_entry
     (σ := I.chapterSetting) (entry := a.entry) got args refs
   obtain ⟨fits, types⟩ := entry_operand_types met read
-  subst sig
-  have ordered := congrArg (List.map Prod.snd) (entry_operand_order decl met)
+  have ordered := congrArg (List.map Prod.snd) order
   simp only [List.map_map, Function.comp_def] at ordered
   rw [ordered] at types
   have elements := selectable_of_eval (I := I) (List.mem_of_find?_eq_some lookup) admits evaluated legal
