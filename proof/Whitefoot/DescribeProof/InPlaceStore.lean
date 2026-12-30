@@ -192,7 +192,7 @@ theorem operation_spares (h : DescribePremises w permits src env start received)
     (others : OthersKeep R src env made earlier)
     {q : SPt} {info : CallInfo (R.setting src)} {after : List (Act (R.setting src))}
     (at_ : ArgumentsAt R src made earlier s g q first info after initial inputs a args)
-    (operands : OperandActs first) {next : Row SourcePt}
+    (operands : Formed.OperandActs first) {next : Row SourcePt}
     (path : RowPrefix strand.reach (Code.rowAt (R.code src) g.point g.act) made.store next a.store events)
     {name : String} (reserved : name ∈ temporaryStarts) (pos : SPos) :
     let b := { a with history := R.history src (made.afterRow s a.store events).trace }

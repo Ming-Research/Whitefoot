@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.InPlaceStore
 import Whitefoot.DescribeProof.Forms.AsideParts
 import Whitefoot.DescribeProof.Forms.Returning.Aside
 import Whitefoot.DescribeProof.Forms.Returning.Packing
@@ -596,7 +597,8 @@ theorem delayed_failure_edge (phase : pt.phase = 0) (kind : s.prod = "let_stmt")
       ed ∈ mkEdge fn pt [] 1 (some ((pt.pos, p), [])) ed.acts
         (some { info := c.info, after := failing pt.pos 0 (some (ty, tag)) c.info.result ++ returnRest σ prm fn pt s p,
           applies := dc.applies }) [] ∧
-      failed = .agg false tag (Parts.ofList [some y]) ∧ σ.typed failed ty = true := by
+      failureOf sp fn = some (ty, tag) ∧ failed = .agg false tag (Parts.ofList [some y]) ∧
+      σ.typed failed ty = true := by
   obtain ⟨_, _, _, _, y, ty, tag, _, _, _, _, _, result, index, _, value, typed⟩ := decoded_failure read decoded
   obtain ⟨acts, info, type, edges⟩ := propagation_edges phase kind form noValue passed binds decl inside nonempty
   simp only [edges, failureEdges, via, failureOf_some result index]
@@ -605,7 +607,7 @@ theorem delayed_failure_edge (phase : pt.phase = 0) (kind : s.prod = "let_stmt")
     (after := failing pt.pos 0 (some (ty, tag)) info.result ++ returnRest σ prm fn pt s p)
   subst info
   subst acts
-  exact ⟨ed, List.mem_append_right _ mem, c, ty, tag, y, call, type, live, mem, value, typed⟩
+  exact ⟨ed, List.mem_append_right _ mem, c, ty, tag, y, call, type, live, mem, failureOf_some result index, value, typed⟩
 
 /-- Select the continuing edge from the actual outcome. An error with
 cleanup takes the second edge even when both edges reach the same point. -/
@@ -626,7 +628,7 @@ theorem settled_edge (each : ReleasesEach prm) (named : pt.fn = fn.name)
           (some { info := c.info, after := succeeding pt.pos 0 x c.info.result, applies := dc.applies }) []) ∨
       (∃ p ty tag y, prm.outcome src r = .ok (false, .agg false tag (Parts.ofList [some y])) ∧
         store.get? (returnedSlot act pt.pos 0) = some (.owned (.agg false tag (Parts.ofList [some y]))) ∧
-        σ.typed (.agg false tag (Parts.ofList [some y])) ty = true ∧
+        failureOf sp fn = some (ty, tag) ∧ σ.typed (.agg false tag (Parts.ofList [some y])) ty = true ∧
         ed ∈ mkEdge fn pt [] 1 (some ((pt.pos, p), [])) ed.acts
           (some { info := c.info, after := failing pt.pos 0 (some (ty, tag)) c.info.result ++ returnRest σ prm fn pt s p,
             applies := dc.applies }) [])) := by
@@ -635,10 +637,10 @@ theorem settled_edge (each : ReleasesEach prm) (named : pt.fn = fn.name)
   · obtain ⟨ed, mem, c, call, type, live, built⟩ :=
       success_edge phase kind form noValue passed binds decl inside nonempty next
     exact ⟨ed, mem, c, call, type, live, .inl ⟨value, decoded, built⟩⟩
-  · obtain ⟨ed, mem, c, ty, tag, y, call, type, live, built, value, typed⟩ :=
+  · obtain ⟨ed, mem, c, ty, tag, y, call, type, live, built, outer, value, typed⟩ :=
       delayed_failure_edge phase kind form noValue passed binds decl inside nonempty via read decoded
     subst failed
-    exact ⟨ed, mem, c, call, type, live, .inr ⟨p, ty, tag, y, decoded, written, typed, built⟩⟩
+    exact ⟨ed, mem, c, call, type, live, .inr ⟨p, ty, tag, y, decoded, written, outer, typed, built⟩⟩
 
 /-- Select the exit and its construction from the decoded result of
 this row. Its output type and tag both come from the source reading. -/
@@ -653,11 +655,138 @@ theorem decoded_edge (phase : pt.phase = 0) (kind : s.prod = "let_stmt") (form :
       edge.exit = some { value := s!"{pt.pos}.0 {"failed"}", info := .propagated tag } ∧
       edge.call = some c ∧ c.info.resultTy = dc.decl.resultTy ∧
       c.after = failing pt.pos 0 (some (ty, tag)) c.info.result ∧
-      failed = .agg false tag (Parts.ofList [some y]) ∧ σ.typed failed ty = true := by
+      failureOf sp fn = some (ty, tag) ∧ failed = .agg false tag (Parts.ofList [some y]) ∧
+      σ.typed failed ty = true := by
   obtain ⟨_, _, _, _, y, ty, tag, _, _, _, _, _, result, index, _, value, typed⟩ := decoded_failure read decoded
   obtain ⟨edge, mem, c, exit, call, type, after⟩ :=
     failure_edge phase kind form noValue passed binds decl inside nonempty direct result index
-  exact ⟨edge, mem, c, ty, tag, y, exit, call, type, after, value, typed⟩
+  exact ⟨edge, mem, c, ty, tag, y, exit, call, type, after, failureOf_some result index, value, typed⟩
+
+section OperationOutcome
+
+open StateProof
+
+variable {R : Reader} {source : SourceProgram} {w : Witness R} {permits : HostPermits}
+  {env : Env} {start : EntryStart} {received : start.Formed}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)} {sid : StrandId} {f : Frame SourcePt}
+  {strand : Strand SourcePt} {stmt : Tree} {initial : State (R.setting source)}
+  {inputs args : SValuation → Prop} {a : ArrivalAt (R.setting source)}
+  {q : SPt} {before tail : List (Act (R.setting source))} {info : CallInfo (R.setting source)}
+  {own : List RowEvent} {r : Owned} {entry : RootEntry (R.setting source).toRelSetting}
+
+/-- Both propagation branches read the same result node at the operation
+cut. No later write or release enters its validity history. -/
+theorem outcome_at_call (h : DescribePremises w permits source env start received)
+    (known : CodeKnown R source) (plain : m.Plain)
+    (here : Here R source m prior sid f strand fn stmt initial inputs)
+    (others : OthersKeep R source env m prior)
+    (at_ : ArgumentsAt R source m prior sid f q before info tail initial inputs a args)
+    (operands : Formed.OperandActs before) (typed : ResultEntry (R.setting source) info entry)
+    (held : entry.held = .owned r) {next : Row SourcePt} :
+    let b := { a with history := R.history source (m.afterRow sid a.store own).trace }
+    let S := callContinuation (R.setting source) (initial.applyAll before) info
+    let vs := FromCall (initial.applyAll before) info a b (.owned r) args
+    let o := outcomeName f.point.pos
+    EdgeFrom R source m prior sid f S b vs →
+    Stood R source m sid f S strand next own [] b →
+    S.WellFormed = true ∧ AlongFrom R source m prior sid f S vs (some b) [] b vs ∧
+    S.tyOf (S.canon info.result) = some info.resultTy ∧
+    (∀ v, vs v → contentIn (evalAll (R.setting source) v S) (S.canon info.result) = some (.owned r)) ∧
+    typedHeld (R.setting source) (.owned r) info.resultTy = true ∧
+    b.place o = some (Place.binding f.readAct o) ∧ Spares S f.readAct b o := by
+  intro b S vs o origin stood
+  obtain ⟨_, _, wf, good, _⟩ := call_continues_of_reads h.accepts h.reads h.laws at_.into at_.state
+  have formed := (call_transfer h.accepts h.reads at_.into at_.state).2.2
+  obtain ⟨canon, ty⟩ := ResultDeclaration.result_type h.laws wf formed
+  refine ⟨good, after_call origin at_.place, ?_, ?_, ?_,
+    operation_spares h known plain here others at_ operands stood.path
+      (name := "%outcome") (by decide +kernel) f.point.pos⟩
+  · unfold S
+    rw [canon, ty]
+  · intro v from_
+    exact (congrArg (contentIn (evalAll (R.setting source) v S)) canon).trans from_.2.1
+  · obtain ⟨_, _, value, eq, fits⟩ := typed
+    cases held.symm.trans eq
+    exact typedHeld_of_typed h.laws fits
+
+/-- Read the selected error field and construct the function's error.
+The tail may contain cleanup or be empty for an immediate exit. -/
+theorem operation_failure (h : DescribePremises w permits source env start received)
+    (known : CodeKnown R source) (plain : m.Plain)
+    (here : Here R source m prior sid f strand fn stmt initial inputs)
+    (others : OthersKeep R source env m prior) (writes : WritesTake R source env start m prior)
+    {outer : (R.setting source).Ty} {tag : Nat} {failed : Owned}
+    (selected : failureOf (R.stateParams source) fn = some (outer, tag))
+    (read : OutcomeRead (R.setting source) (R.params source) (R.source source) info.resultTy
+      (((R.stateParams source).declared fn.name).map (·.resultTy)) r)
+    (decoded : (R.params source).outcome (R.source source) r = .ok (false, failed))
+    (at_ : ArgumentsAt R source m prior sid f q before info
+      (failing f.point.pos 0 (some (outer, tag)) info.result ++ tail) initial inputs a args)
+    (operands : Formed.OperandActs before) (typed : ResultEntry (R.setting source) info entry)
+    (held : entry.held = .owned r) {next : Row SourcePt} :
+    let b := { a with history := R.history source (m.afterRow sid a.store own).trace }
+    let S := callContinuation (R.setting source) (initial.applyAll before) info
+    let vs := FromCall (initial.applyAll before) info a b (.owned r) args
+    let acts := failing (σ := R.setting source) f.point.pos 0 (some (outer, tag)) info.result
+    EdgeFrom R source m prior sid f S b vs →
+    Stood R source m sid f S strand next own [] b →
+    ∃ d out, AlongFrom R source m prior sid f S vs (some b) acts d out ∧
+      d.place = b.place ∧
+      d.store = b.store.setRoot (.binding f.readAct (outcomeName f.point.pos)) (some (.owned r)) ∧
+      d.history = R.history source (m.emit sid (own.map RowEvent.toEvKind)).trace ∧
+      ∀ v, out v → contentIn (evalAll (R.setting source) v (S.applyAll acts))
+        ((S.applyAll acts).canon s!"{f.point.pos}.0 {"failed"}") = some (.owned failed) := by
+  intro b S vs acts origin stood
+  obtain ⟨wf, along, ty, content, fits, loc, spare⟩ :=
+    outcome_at_call h known plain here others at_ operands typed held origin stood
+  obtain ⟨_, _, _, _, _, _, _, variants, shape, index, field, part, result, err, _, value, packed⟩ :=
+    decoded_failure read decoded
+  have same := selected.symm.trans (failureOf_some (sp := R.stateParams source) (fn := fn) result err)
+  cases Option.some.inj same
+  obtain ⟨⟨i, el⟩, found, rfl⟩ := Option.map_eq_some_iff.1 field
+  subst r
+  subst failed
+  have edge : FormsProof.OnEdge R source f S acts := ⟨tail, after_listed at_⟩
+  exact failed_after_call h.accepts h.reads h.laws wf writes here.ready here.at_ h.validity
+    edge along ty variants index found part (fun v hv _ => content v hv) fits loc spare stood.valid packed
+
+/-- On the success edge the machine writes the decoded payload before
+the symbolic outcome leaves scope. -/
+theorem operation_success (h : DescribePremises w permits source env start received)
+    (known : CodeKnown R source) (plain : m.Plain)
+    (here : Here R source m prior sid f strand fn stmt initial inputs)
+    (others : OthersKeep R source env m prior) (writes : WritesTake R source env start m prior)
+    {x : String} {value : Owned}
+    (read : OutcomeRead (R.setting source) (R.params source) (R.source source) info.resultTy
+      (((R.stateParams source).declared fn.name).map (·.resultTy)) r)
+    (decoded : (R.params source).outcome (R.source source) r = .ok (true, value))
+    (at_ : ArgumentsAt R source m prior sid f q before info
+      (succeeding f.point.pos 0 x info.result ++ tail) initial inputs a args)
+    (operands : Formed.OperandActs before) (typed : ResultEntry (R.setting source) info entry)
+    (held : entry.held = .owned r) {next : Row SourcePt} {Post : Store → List RowEvent → Control SourcePt → Prop} :
+    let b := { a with history := R.history source (m.afterRow sid a.store own).trace }
+    let S := callContinuation (R.setting source) (initial.applyAll before) info
+    let vs := FromCall (initial.applyAll before) info a b (.owned r) args
+    let dest := Place.binding f.readAct (binderName x f.point.pos)
+    let o := outcomeName f.point.pos
+    EdgeFrom R source m prior sid f S b vs →
+    Stood R source m sid f S strand (.write dest (.owned value) next) own [] b →
+    (∀ acts d out t es, succeeding (σ := R.setting source) f.point.pos 0 x info.result = acts ++ [.leave o] →
+      AlongFrom R source m prior sid f S vs (some b) acts d out →
+      Beside f.readAct [o] d.store t → d.place = b.place →
+      ValidAs m sid f.readAct es (S.applyAll acts) d → Does strand.reach Post True next t es) →
+    Does strand.reach Post True (.write dest (.owned value) next) b.store own := by
+  intro b S vs dest o origin stood rest
+  obtain ⟨wf, along, ty, content, fits, loc, spare⟩ :=
+    outcome_at_call h known plain here others at_ operands typed held origin stood
+  obtain ⟨_, _, _, _, variants, shape, index, field, part⟩ := decoded_success read decoded
+  obtain ⟨⟨i, el⟩, found, rfl⟩ := Option.map_eq_some_iff.1 field
+  subst r
+  have edge : FormsProof.OnEdge R source f S (succeeding f.point.pos 0 x info.result) := ⟨tail, after_listed at_⟩
+  exact success_after_call h.accepts h.reads h.laws wf writes here.ready here.at_ h.validity here.reach_plain
+    edge along ty variants index found part (fun v hv _ => content v hv) fits loc spare stood.valid stood.path rest
+
+end OperationOutcome
 
 end DescribeProof.InPlaceCalls
 end Kernel
