@@ -593,6 +593,42 @@ theorem returned_single_window {callee op : String} {before after : Store}
   have written := List.all_eq_true.mp ran.2 (p, window) List.mem_cons_self
   exact ⟨of_decide_eq_true written, of_decide_eq_true ran.1⟩
 
+/-- Recover the exact ordered row answer from the call's returned
+contents. The reference is first and every remaining operand is a
+value, so no second window can disappear in the zip. -/
+theorem back_outputs {st : State σ} {info : CallInfo σ} {a a' : ArrivalAt σ}
+    {v : SValuation} {ref result : RootEntry σ.toRelSetting}
+    {rest : List (RootEntry σ.toRelSetting)} {p : Place} {ks : List Place}
+    {op : String} {ty : σ.Ty} {initial current value : Owned} {args : List (σ.Ty × Owned)}
+    (returned : CallReturned σ st info v a a' (ref :: rest) result)
+    (row : σ.rowOp info.callee = some op)
+    (held : ref.held = .ref p ks) (target : σ.referent ref.ty = some ty)
+    (before : ownedAt a.store p = some initial) (after : ownedAt a'.store p = some current)
+    (output : result.held = .owned value)
+    (values : ∀ e ∈ rest, ∃ x, e.held = .owned x)
+    (operands : rest.mapM (storeOperand σ a.store) = some args)
+    (success : ∃ w r, σ.rowStored op ((ty, initial) :: args) = some ([w], r)) :
+    σ.rowStored op ((ty, initial) :: args) = some ([current], value) := by
+  obtain ⟨w, r, answer⟩ := success
+  have tail : windowPlaces rest = [] := by
+    apply List.filterMap_eq_nil_iff.mpr
+    intro e he
+    obtain ⟨x, hx⟩ := values e he
+    simp [hx]
+  have places : windowPlaces (ref :: rest) = [p] := by
+    unfold windowPlaces at tail ⊢
+    simp [held, tail]
+  have arg : storeOperand σ a.store ref = some (ty, initial) := by
+    simp [storeOperand, held, target, before]
+  have ran := returned.2.2.2.2.2.2.2.2.2.1
+  have store : storeGives σ op a.store (ref :: rest) = some ([w], r) := by
+    simp [storeGives, List.mapM_cons, arg, operands, answer]
+  obtain ⟨written, got⟩ := returned_single_window row ran places store
+  rw [output] at got
+  have eq : value = r := Option.some.inj got
+  rw [Option.some.inj (after.symm.trans written), eq]
+  exact answer
+
 /-- The row gives the returned window and its agreement with the version. -/
 theorem window_stored {st : State σ} {info : CallInfo σ} {a a' : ArrivalAt σ} {u : SValuation}
     {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}

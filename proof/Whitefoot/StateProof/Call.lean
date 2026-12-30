@@ -33,6 +33,39 @@ theorem back_length_mapped (d : BackExit) (p : String) (m : ReadMap)
     simp [BackExit.writtenLength, BackExit.lengthClause, BackExit.lengthEquation, h,
       Stated.toValues, Rel.toValues, Term.norm, Term.normAt, Term.toValues, ordinary, initial, current]
 
+private theorem back_increment {R : RelSetting} {f : RelFrame R} {t : Term} {n : Nat}
+    (read : evalVal R f t = some (.int n)) :
+    evalVal R f (.add t (.lit 64 false 1)) = some (.int ((n : Int) + 1)) := by
+  simp [evalVal, read, Val.asInt]
+
+private theorem back_equal {R : RelSetting} {f : RelFrame R} {x y : Term} {a b : Int}
+    (left : evalVal R f x = some (.int a)) (right : evalVal R f y = some (.int b))
+    (holds : Holds R f (.rel (.cmp .eq x y))) : a = b := by
+  rw [Holds, evalRel, left, right] at holds
+  exact of_decide_eq_true (Option.some.inj holds)
+
+/-- The written equation alone supplies the domain of a take. For an
+append the bound must refer to the original capacity, so the caller
+must first establish capacity preservation. -/
+theorem back_domain {R : RelSetting} {f : RelFrame R} {d : BackExit} {x y : Term} {n m : Nat}
+    (initial : evalVal R f (.measure x "len") = some (.int n))
+    (current : evalVal R f (.measure y "len") = some (.int m))
+    (holds : Holds R f (d.lengthEquation x y)) :
+    match d.placed with
+    | none => 0 < n
+    | some _ => ∀ c : Nat, m ≤ c → n < c := by
+  dsimp only [BackExit.lengthEquation] at holds
+  cases h : d.placed with
+  | none =>
+    rw [h] at holds
+    have eq := back_equal (back_increment current) initial holds
+    omega
+  | some value =>
+    rw [h] at holds
+    have eq := back_equal current (back_increment initial) holds
+    intro c bound
+    omega
+
 /-! ## The facts of a continuation -/
 
 /-- What a route selects of a frame, as `Fact.Selected` reads a fact's
