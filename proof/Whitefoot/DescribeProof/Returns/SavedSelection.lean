@@ -23,6 +23,30 @@ def SavedWalk (σ : StateSetting) (before after : Store) (idx : String → Optio
     ∃ b, ownedAt after p = some b ∧ HeadsAbove a b r ∧ SlotsAbove σ el a b r ∧
       ((a.at? r).isSome = true → (b.at? r).isSome = true ∨ ReferencesSelect.room a r = true)
 
+/-- Transport just the reference and the indices actually used by
+the first operand. No assumption relates unused inputs or histories. -/
+theorem selected_after_update (carried : Carried S T v w)
+    (sameRef : T.canon ref = S.canon ref) (samePath : path.canonical T.canon = path.canonical S.canon)
+    (held : contentIn (evalAll σ v S) (S.canon ref) = some h)
+    (type : (S.tyOf (S.canon ref)).bind σ.referent = some ty)
+    (saved : selectedPlace σ before (contentIndex (evalAll σ v S)) ty h (path.canonical S.canon) = some dest)
+    (walk : SavedWalk σ before after (contentIndex (evalAll σ v S)) ty h (path.canonical S.canon) dest) :
+    contentIn (evalAll σ w T) (T.canon ref) = some h ∧
+    (T.tyOf (T.canon ref)).bind σ.referent = some ty ∧
+    selectedPlace σ after (contentIndex (evalAll σ w T)) ty h (path.canonical T.canon) = some dest := by
+  have known : S.has (S.canon ref) = true := by
+    obtain ⟨_, mem, name⟩ := node_of_content held
+    rw [← name]
+    exact has_of_mem mem
+  obtain ⟨_, indices⟩ := known_subscripts (selectedPlace_indexed saved)
+  rw [sameRef, samePath, carried.content known, carried.type known]
+  refine ⟨held, type, ?_⟩
+  rw [selectedPlace_congr fun y mem => carried.index (indices y mem)]
+  refine selected_same_from saved ?_
+  intro p el tp tail a r start here steps eq ne
+  obtain ⟨b, there, heads, slots, leaf⟩ := walk p el tp tail a r start here steps eq ne
+  exact ⟨b, there, walk_same tail a b el tp r heads slots leaf steps⟩
+
 theorem saved_selection (carried : Carried S T v w)
     (sameRef : T.canon ref = S.canon ref) (samePath : path.canonical T.canon = path.canonical S.canon)
     (held : contentIn (evalAll σ v S) (S.canon ref) = some h)
