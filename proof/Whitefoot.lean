@@ -2409,6 +2409,7 @@ import Whitefoot.DescribeProof.Returns.WindowEvaluation
 import Whitefoot.DescribeProof.Returns.TableArguments
 import Whitefoot.DescribeProof.Returns.TableBounds
 import Whitefoot.DescribeProof.Returns.TableMoves
+import Whitefoot.DescribeProof.Returns.TablePrefix
 import Whitefoot.DescribeProof.Returns.TableStores
 import Whitefoot.DescribeProof.Returns.WindowOperands
 import Whitefoot.DescribeProof.Returns.WindowElements
