@@ -826,7 +826,7 @@ def afterRun : Option (Machine SourcePt) := firstAt ⟨"main", [1], 1, none⟩ 2
 
 -- `main` takes the failure arm and ends with `k`.
 #guard match Kernel.run code {} 1000 with
-  | .ended h _ => Fixture.statusOf h == some 7
+  | .ended h _ => Fixture.resultStatus h == some 7
   | _ => false
 
 -- The end of `main`'s body is not defined, for the reason chapter 9's judgments exclude.

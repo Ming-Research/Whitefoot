@@ -29,7 +29,7 @@ open Probe.CleanupTransfer (finalsOf everyFinal)
 /-- The code a final machine ended with. -/
 def codeOf (m : Machine Pt) : Option Int :=
   match m.ended with
-  | some (.owned (.agg _ _ (.full (.int _ _ c) .nil))) => some c
+  | some [(.owned (.agg _ _ (.full (.int _ _ c) .nil)))] => some c
   | _ => none
 
 /-- What the state of an object holds at a machine. -/

@@ -229,9 +229,9 @@ theorem Kept.strands (h : Kept o a b) (ca : Countable a) :
       cases this
     omega
 
-/-- The handles in the status a context delivered. -/
+/-- The handles in all results a context delivered. -/
 def ofStatus (m : Machine P) (o : ObjId) : Nat :=
-  if m.endedByHost then 0 else (m.ended.toList.flatMap Held.handleList).count o
+  if m.endedByHost then 0 else (returnedHandles m.ended).count o
 
 theorem status_held : ofStatus m o ≠ 0 ↔ m.heldAt o .status = true := by
   unfold ofStatus
@@ -241,7 +241,7 @@ theorem status_held : ofStatus m o ≠ 0 ↔ m.heldAt o .status = true := by
   | false =>
     cases m.ended with
     | none => simp
-    | some h => simp [List.count_eq_zero]
+    | some h => simp [returnedHandles, List.count_eq_zero]
 
 theorem held_parts (m : Machine P) (o : ObjId) :
     handlesHeld m o = (storeHandles m.store).count o + hands m.strands o + ofStatus m o := by
