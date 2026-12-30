@@ -1,4 +1,4 @@
-import Whitefoot.SiteViewsFormed
+import Whitefoot.CellStatements
 
 /-! # Tracking an ordinary source contribution into a member view [PAR-1] -/
 
@@ -116,6 +116,37 @@ theorem OrdinaryContribution.in_view (h : OrdinaryContribution c p a)
   rw [MemberCtx.statementAccesses, stmt]
   exact List.mem_append_left _ mem
 
+/-- A declaration strictly within a member is its own. This statement
+only locates the declaration and makes no claim about repeated execution. -/
+theorem external_declaration {m : SoloMember} {f : SourceFn} {r : String}
+    (pos : p ∈ m.positions f) (bound : r ∈ declaredBy f p)
+    (external : (declaredInside m f).contains r = false) : p = m.region := by
+  by_contra ne
+  have inner : r ∈ declaredInside m f := by
+    apply List.mem_append_right
+    refine List.mem_flatMap.mpr ⟨p, pos, List.mem_append_left _ ?_⟩
+    simpa [ne] using bound
+  simp [inner] at external
+
+/-- The position in the concrete launch view is determined by the
+source member index, the preceding statements and the raw ordinal. -/
+theorem launch_entry_at {base : SourceCodeK} {pt : SourcePt} {s : SourceSite}
+    {f : SourceFn} {m : SoloMember} {i : Nat} {before after : List SPos} {t : Tree} {h : Nat}
+    (here : (siteCodeOf base).siteAt pt = some s) (fn : base.source.fn? s.fn = some f)
+    (atIndex : s.solo[if s.form = .run then i else 0]? = some m)
+    (ctx : c = s.ctx base.params base.source f m)
+    (positions : c.member.positions c.f = before ++ p :: after)
+    (stmt : c.stmt? p = some t) (raw : (c.plainAccesses p t)[h]? = some a) :
+    ∃ b, (((siteCodeOf base).launchView pt).member i).accesses[
+      (before.flatMap c.statementAccesses).length + h]? = some b ∧
+      b.place = a.place ∧ b.own = a.own ∧ b.defines = a.defines ∧ b.use.writes = a.use.writes := by
+  obtain ⟨x, made, eq⟩ := launchView_memberOf here fn (i := i) atIndex
+  have same : x.1 = c.view := by rw [ctx]; exact memberOf_view made
+  rw [eq, same]
+  exact entry_at positions stmt raw
+
+#print axioms launch_entry_at
+#print axioms external_declaration
 #print axioms OrdinaryContribution.in_view
 
 end Kernel.CallProof
