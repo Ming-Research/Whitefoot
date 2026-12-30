@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.ReferentVersions.HeaderRuns
 import Whitefoot.DescribeProof.ReferentVersions.HeaderOrigins
+import Whitefoot.DescribeProof.ReferentVersions.HeaderStatements
 import Whitefoot.DescribeProof.ReferentVersions.Remaining
 import Whitefoot.DescribeProof.ReferentVersions.LoopEntries
 
@@ -23,6 +24,8 @@ example : EveryRun fun R src s id fn row known used history =>
 #print axioms HeaderOrigins.located
 #print axioms HeaderOrigins.partial_write
 #print axioms HeaderOrigins.partial_root
+#print axioms HeaderOrigins.no_edge
+#print axioms HeaderOrigins.partial_formal
 #print axioms PassedEntry.enter
 #print axioms PassedEntry.extend
 

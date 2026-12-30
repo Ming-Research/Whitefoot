@@ -77,6 +77,14 @@ private def inspectLoop (n : Nat) : Except String Owned := do
         let .header _ _ h := SymCode.into r.sym q | throw "missing header"
         unless h.overlayRoots.contains "p^" && !(h.placesOf "p^").any ChangedPlace.whole do
           throw "expected a partial overlay"
+        -- Remove every edge from the write collector only. The loop
+        -- body still contributes the assignment through p, and the
+        -- earlier match outside this loop contributes nothing.
+        match writesIn (σ := tracedOf r.d) r.prm r.src fn pos edge.dst [] with
+        | [.known "p^" change] =>
+          unless change == ({ path := [.field "count"] } : ChangedPlace) do
+            throw "unexpected path without edges"
+        | _ => throw "expected the source assignment without edges"
         let st ← r.stateOf f
         let (_, before, b, _) ← ReferentVersions.cuts (recorded (d := r.d)) "loop"
           (r.value later g) st (r.read k f) (r.value k f) edge.acts

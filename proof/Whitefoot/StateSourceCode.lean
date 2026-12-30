@@ -314,7 +314,7 @@ which they reach the loop's next header: the points that follow the edges
 backwards from the header's first point. Staying inside this loop excludes
 paths that leave it and can only enter it again on a later iteration of an
 outer loop [STATE-5]. -/
-private def headerReach {σ : StateSetting} (q : SPos) (head : SourcePt) (edges : List (SymEdge σ)) :
+def headerReach {σ : StateSetting} (q : SPos) (head : SourcePt) (edges : List (SymEdge σ)) :
     List (SymEdge σ) × List SourcePt :=
   let body := edges.filter fun e =>
     inBlock (q ++ [0]) e.src.pos || (e.src.pos == q && e.src.phase == 3)
@@ -324,7 +324,7 @@ private def headerReach {σ : StateSetting} (q : SPos) (head : SourcePt) (edges 
 any value and every field and payload step kept [STATE-5]: the place itself,
 or one below the place the reference it steps through refers to [REF-1]. It is
 nothing where the code does not know that place. -/
-private def writtenPlace (f : SourceFn) (pos : SPos) (p : Tree) : Option (String × SPath) :=
+def writtenPlace (f : SourceFn) (pos : SPos) (p : Tree) : Option (String × SPath) :=
   match p.kids with
   | .node "pbase" [.leaf x] :: steps => do
     let base ← List.lookup x.text (scopeAt f pos)
@@ -340,7 +340,7 @@ private def writtenPlace (f : SourceFn) (pos : SPos) (p : Tree) : Option (String
 /-- The places the statement at `pos` itself writes: the target of a `set`,
 and both places of an exchange its row evaluates [OP-11]. An exchange of
 other operands than two references, which no call has, may write anywhere. -/
-private def stmtWrites (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) : List (Option (String × SPath)) :=
+def stmtWrites (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) : List (Option (String × SPath)) :=
   match (stmtAt f.body pos).map (·.stmt) with
   | some s =>
     let target := if s.prod == "set_stmt" then (s.kids.find? (·.prod == "place")).toList else []
@@ -366,7 +366,7 @@ inductive HeaderWrite (σ : StateSetting) where
 /-- The writes an edge's own acts make through reference values, each with
 the state that has the value: the one after the edge's acts, or the one after
 its call. -/
-private def SymEdge.throughs {σ : StateSetting} (e : SymEdge σ) : List (HeaderWrite σ) :=
+def SymEdge.throughs {σ : StateSetting} (e : SymEdge σ) : List (HeaderWrite σ) :=
   let of := fun (input : SPt × List (Act σ)) (acts : List (Act σ)) => acts.filterMap fun
     | .through ref place _ _ => some (HeaderWrite.through input ref { path := place })
     | _ => none
@@ -379,7 +379,7 @@ next-header input, writes nothing for the header [STATE-5]. A statement the
 symbolic code has no edge for, such as one inside a `match` that has an arm
 it gives no edge, has no path to follow, so it is taken to write at the
 header. A call with no edge is one `missingCalls` reports. -/
-private def writesIn {σ : StateSetting} (prm : RowParams) (src : Source) (f : SourceFn) (q : SPos) (head : SourcePt)
+def writesIn {σ : StateSetting} (prm : RowParams) (src : Source) (f : SourceFn) (q : SPos) (head : SourcePt)
     (edges : List (SymEdge σ)) : List (HeaderWrite σ) :=
   let depth := (f.body.map (·.tokens.length)).sum + 1
   let (body, back) := headerReach q head edges
@@ -397,7 +397,7 @@ private def writesIn {σ : StateSetting} (prm : RowParams) (src : Source) (f : S
 /-- The places calls change on paths reaching the next header [STATE-3,
 STATE-5]. Follow the reachable body's edges backwards from the header,
 including the counted update. -/
-private def continuingCallChanges {σ : StateSetting} (f : SourceFn) (q : SPos) (head : SourcePt)
+def continuingCallChanges {σ : StateSetting} (f : SourceFn) (q : SPos) (head : SourcePt)
     (edges : List (SymEdge σ)) : List (HeaderWrite σ) :=
   let (body, back) := headerReach q head edges
   (body.filter fun e => back.contains e.dst).flatMap fun e =>
