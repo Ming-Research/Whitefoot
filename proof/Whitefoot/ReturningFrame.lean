@@ -72,4 +72,21 @@ theorem Returning.stays {prior : List (Machine P)} (atRow : Returning c s st f b
       rw [Machine.strand?, same]
       exact look
 
+/-- Identify the source of any one edge inside this occurrence. The
+machine before it must still hold the entire original strand record. -/
+theorem Returning.intervening {prior later : List (Machine P)} {last : Machine P}
+    (atRow : Returning c s st f below) (initial : FrameStep.Inv m)
+    (found : m.strand? s = some st) (history : ExecutionFrom c env start (last :: later))
+    (path : (FrameSlot.mk s below.length f.act).Through (m :: prior) (last :: later))
+    {a b : Machine P} {earlier : List (Machine P)} {src : StepSource}
+    (left : (m :: prior) <:+ (a :: earlier))
+    (right : (b :: a :: earlier) <:+ (last :: later))
+    (step : stepAt c env a src = some b) :
+    a.strand? s = some st ∧ src ≠ .strand s ∧ src ≠ .host s := by
+  have sub := (List.suffix_cons b (a :: earlier)).trans right
+  have earlierRun := (interval history sub).1
+  have look := atRow.stays initial found earlierRun (path.restrict (List.suffix_refl _) left sub)
+  have still := path.present b _ (left.trans (List.suffix_cons b _)) right
+  exact ⟨look, atRow.other look step still⟩
+
 end Kernel.FrameSlot

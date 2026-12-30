@@ -132,11 +132,8 @@ theorem LinkedSites.report_interval {c : LinkedSites} {env : Env} {inv : Invento
   obtain ⟨_, value, report, t, hs, es, u, retEq, got, put, args, body⟩ :=
     report_resume (c := c) linked index chosen name ran
   have kept := part.receiver (q := st.reached (resultPlace f.act)) history (by
-    intro a b earlier src left right edge _ survives
-    have earlierRun := (FrameSlot.interval history ((List.suffix_cons b _).trans right)).1
-    have look := returns.stays initial installed earlierRun
-      (part.restrict (List.suffix_refl _) left ((List.suffix_cons b _).trans right))
-    obtain ⟨other, away⟩ := returns.other look edge survives
+    intro a b earlier src left right edge _ _
+    obtain ⟨_, other, away⟩ := returns.intervening initial installed history part left right edge
     exact keep a b earlier src left right edge other away)
   have redirect : (resultPlace g.act).redirectBy endSt.reach.redirect = st.reached (resultPlace f.act) := by
     rw [sameSt, sameFrame]
