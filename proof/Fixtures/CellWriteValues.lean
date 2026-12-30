@@ -1,5 +1,6 @@
 import Whitefoot.ConcurrencyProof.CellReturnValues
 import Whitefoot.ConcurrencyProof.CellWriteback
+import Fixtures.ElementCells
 
 /-! # Access records and the contents left by a row [EXEC-3, PAR-4] -/
 
@@ -180,5 +181,27 @@ theorem wrongResult :
   · change some (.int 64 false 2 : Owned) = some v at result
     cases result
     exact (by decide : some (value 1) ≠ some (value 2)) val
+
+/-- With maximum, two different operands can produce the same answer.
+Only one is the value of the executed read. -/
+def operandStore : Store :=
+  (initial.setRoot target.root (some (.owned (.int 8 false 7)))).setRoot other.root
+    (some (.owned (.int 8 false 1)))
+
+def readOther : Row Held := .read other fun h => .finish (.goto h)
+
+theorem actualOperand :
+    execRow {} readOther operandStore [] =
+      .ok operandStore [Varied.accessAt .read other] (.goto (.owned (.int 8 false 1))) := rfl
+
+theorem equalMaximum :
+    Probe.ElementCells.most (.int 8 false 7) (.int 8 false 1) =
+    Probe.ElementCells.most (.int 8 false 7) (.int 8 false 2) := rfl
+
+theorem wrongOperand (mid : Store) (events : List RowEvent) :
+    execRow {} readOther operandStore [] ≠ .ok mid events (.goto (.owned (.int 8 false 2))) := by
+  intro otherRun
+  have same := (CellDelivery.operandUnique actualOperand otherRun).1
+  exact (by decide : Owned.int 8 false 1 ≠ .int 8 false 2) same
 
 end CellWriteValues
