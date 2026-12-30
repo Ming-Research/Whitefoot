@@ -2,7 +2,7 @@
 
 ## 在证明里提到 `spawn` 的结果不会让调用提前汇合
 
-只有执行代码决定在哪儿等被启动的调用结束（汇合），汇合完成后才能用它的结果和它对启动时实参的 `ensures`。连续的局部证明紧贴下一条执行语句，在这条语句入口的汇合完成后按顺序验证，写在块尾的则在块尾汇合后、释放局部值前验证。
+执行语句决定汇合点。汇合后才能用结果及启动时实参的 `ensures`。局部证明跟着下一条执行语句，在它入口的汇合后验证。块尾的证明在块尾汇合后、释放局部值前验证。
 
 能过：
 
@@ -189,9 +189,43 @@ fn main() -> status: std::process::ExitStatus pure waits {
 }
 ```
 
+## `atomic` 点名共享对象，在块里按键找并发表的条目
+
+并发表可以是共享字段。用字节区间取单键，按[引用](06-references.md)取多键。传给辅助函数时，核对它的[效果行](08-functions.md)和[契约](09-contracts.md)，用已有事实[证明](10-proof.md)调用条件。
+
+能过：
+
+```whitefoot
+struct Store {
+  values: ConcurrentHashMap<u8>;
+}
+
+fn put(store: Shared<Store>, key: &[u8]) -> result: unit reads(key) waits {
+  atomic s = &store {
+    set s^.values[key] = Some<u8>(value: 1_u8);
+  }
+  return unit;
+}
+```
+
+被拒：把键写进了 `atomic` 的目标。
+
+```whitefoot reject SHARE-2
+struct Store {
+  values: ConcurrentHashMap<u8>;
+}
+
+fn put(store: Shared<Store>, key: &[u8]) -> result: unit reads(key) waits {
+  atomic s = &store[key] {
+    set s^.values[key] = Some<u8>(value: 1_u8);
+  }
+  return unit;
+}
+```
+
 ## 接受了也要看
 
-- 共享对象在最后一个句柄结束时才回收。如果对象持有自己的句柄，或几个对象通过句柄互相持有，环内的对象会一直占用存储，直到程序主动断开环。状态可以丢弃时，编译器允许这样的结构。
+- 最后一个句柄结束才回收对象。可丢弃的状态能持有自身的句柄，或与其他对象的句柄成环。环未断开，环内对象就一直占用存储。
 - 守卫可能一直等。确认其他上下文会让守卫成立，并检查它们是否也在等待。
 
 ## 怎样选

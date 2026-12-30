@@ -374,7 +374,6 @@ fn group_end(lines: &[&str], blocks: &[Fence], start: usize) -> usize {
         let previous = &blocks[end - 1];
         if !previous.closed
             || next.error.is_some()
-            || !next.closed
             || !lines[previous.closing + 1..next.opening]
                 .iter()
                 .all(|line| markdown_blank(line))
@@ -393,6 +392,12 @@ fn resolve_group(group: &[Fence], base: Option<&Program>) -> Result<Program, Str
     let mut written: Vec<(String, String)> = Vec::new();
     let mut head = None;
     for (position, block) in group.iter().enumerate() {
+        if !block.closed {
+            return Err(format!(
+                "expected closing fence for part at line {}; actual end of file",
+                block.opening + 1
+            ));
+        }
         let example = parse_example(&block.info)?;
         if position > 0 && (example.explicit_outcome || example.root.is_some() || example.over_previous)
         {
@@ -647,6 +652,7 @@ fn check_document(path: &Path, text: &str) -> DocumentCheck {
         }
         if !block.closed {
             report.failures.push(format!("{location}: expected closing fence; actual end of file"));
+            continue;
         }
         let example = match parse_example(&block.info) {
             Ok(example) => example,
@@ -967,14 +973,13 @@ fn only_whitefoot_opts_in_and_other_fences_cannot_carry_attributes() {
         "```wf-output\nnot an expected rejection\n```\n",
         "```whitefootish\nnot a program\n```\n",
         "```text\nnot a program\n```\n",
+        "````markdown\n```whitefoot reject OP-5\nnot a program\n```\n````\n",
         "```sh\nnot a program\n```\n",
         "```\nnot a program\n```\n",
     );
-    assert!(
-        check_document(Path::new("fixture.md"), ignored)
-            .failures
-            .is_empty()
-    );
+    let report = check_document(Path::new("fixture.md"), ignored);
+    assert!(report.failures.is_empty());
+    assert!(report.verified_rejections.is_empty());
     let malformed = concat!(
         "```text file=first.wf\nnot a program\n```\n",
         "```whitefoot-output file=first.wf\nnot output\n```\n",
@@ -1291,4 +1296,50 @@ fn coverage_records_the_verified_first_rule_of_a_module_example() {
     let report = check_document(Path::new("fixture.md"), &text);
     assert!(report.failures.is_empty(), "{:?}", report.failures);
     assert_eq!(report.verified_rejections, BTreeSet::from(["MOD-5".to_owned()]));
+}
+
+#[test]
+fn unclosed_example_fences_provide_no_rejection_coverage() {
+    let rejected = concat!(
+        "fn probe(x: u64) -> result: u64 pure contract {\n",
+        "  requires x < 8_u64;\n",
+        "} {\n",
+        "  if x < 9_u64 {\n",
+        "    return 1_u64;\n",
+        "  }\n",
+        "  return 2_u64;\n",
+        "}\n",
+    );
+    let missing_edge = "pkg::data: [];\npkg::app: [];\n";
+    let base = module_program("", GRAPH);
+    let changed_app = APP_BODY.replace("return value;", "return 4_u8;");
+    let overlay = format!(
+        "{base}\nprose\n\n```whitefoot part=modules.wfg over=previous reject MOD-5\n{missing_edge}"
+    );
+    for (rule, closed, unclosed) in [
+        (
+            "OP-5",
+            format!("```whitefoot reject OP-5\n{rejected}```\n"),
+            format!("```whitefoot reject OP-5\n{rejected}"),
+        ),
+        ("MOD-5", format!("{overlay}```\n"), overlay.clone()),
+        (
+            "MOD-5",
+            format!("{overlay}```\n\n```whitefoot part=app/report.wf\n{changed_app}```\n"),
+            format!("{overlay}```\n\n```whitefoot part=app/report.wf\n{changed_app}"),
+        ),
+    ] {
+        let path = Path::new("fixture.md");
+        let expected = format!("Rejection: [{rule}] at the source, payload its location.");
+        let good = check_document(path, &closed);
+        assert!(good.failures.is_empty(), "{:?}", good.failures);
+        assert!(missing_manual_rejections(&expected, &good.verified_rejections).is_empty());
+        let bad = check_document(path, &unclosed);
+        assert_eq!(bad.failures.len(), 1, "{:?}", bad.failures);
+        assert!(bad.failures[0].contains("expected closing fence"));
+        assert_eq!(
+            missing_manual_rejections(&expected, &bad.verified_rejections),
+            [rule]
+        );
+    }
 }

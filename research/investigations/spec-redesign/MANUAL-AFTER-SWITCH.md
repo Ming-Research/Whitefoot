@@ -4,8 +4,9 @@ These rules of the redesigned specification change what a program may write,
 or which rule a rejection cites, against the specification before it. The
 change that made it active (item 480) edited every entry the manual already
 had whose text or example stated a moved boundary, and brought
-`docs/safety-claims.md` over whole. Item 742 adds the entries that are still
-missing, from the rows below without a mark, and then deletes this list.
+`docs/safety-claims.md` over whole. Item 742 delivers the Firn boundaries
+and rejection-rule coverage first. The full-manual follow-up uses this list
+to reconcile the remaining rows.
 
 Edited by the switch, by entry:
 
@@ -98,3 +99,36 @@ for equality and oversized relations. The accepted forms are pinned in
 For an unproved test of a truth value, `sources.rs` exercises both forms.
 A guard uses `x` or `bnot(x)`. A requirement, a loop invariant or a callee's
 postcondition states `x is True` or `x is False` with the name available there.
+
+## First delivery and remaining entries
+
+The first delivery covers the Firn paths below and adds candidate rejections
+across the active rules. Keep this inventory for the full-manual follow-up.
+The chapter assignments cover the earlier chapter PRs as well as the switch
+rows above. Confirm each candidate's first diagnostic in the documentation
+corpus before counting it as coverage.
+
+| Chapter | First delivery | Follow-up |
+| --- | --- | --- |
+| 01 Program | Program declaration position and unknown constructs. The switch already updated layout, results, aliases and reserved words. | The earlier PR's verdict-only spelling changes are incorporated; use the existing rule examples when checking completeness. |
+| 02 Statements | Separate decided-condition examples for statement and value `if`, and the required type of an integer arm label. The switch already updated assignments, value delivery, reachability, counted endpoints and the match forms. | Add cases for facts kept from copies, table writes, constants, window operations and arithmetic, and the distinction between a redundant test that can be deleted and a decided test that needs a rewrite. |
+| 03 Types | Modifier order, returning the content of a box, and a uniquely named interface member, with a checked invariant of a constant assigned to chapter 09. | Add enum constants, the current Option/Result construction form if the existing chapter 02 examples do not suffice, recursive layout including the zero-capacity case, long-array equality, oversized structural equality and constants with range or multi-field invariants. Check generic range writes and the invariant obligations when passing slices and runs. |
+| 04 Storage | Empty-window disposal versus ordinary state, measures as values, window parts in effect rows versus targets, owned paged storage versus a run referent. The switch already fixes the empty-window example's rule. | Add no whole copy of a boxed runtime-capacity array, page-count and window-head bounds, and preservation by box, frozen, fill and conversion operations. |
+| 05 Ownership | Exchange of owned non-copy places and the no-prefix-write boundary of in-place updates. | Review the moved/overwritten and type-class entries against the pre-switch PR, including when a moved child is still an owned value. |
+| 06 References | The existing one-selection KeySet example and the reference lifetime when the set changes are used by the Firn map entry. | Add facts at joined run lengths, loop-carried reference shapes, split/remove lifetime boundaries, Ring reference formation effects, page-versus-run invariant delivery, and the relation range-step disposition. |
+| 07 Operations | Rejected operator suffix. The switch already updated the arithmetic and conversion diagnostic families. | Add const-generic integer products and limits on the affine expansion. |
+| 08 Functions | Existing effect substitution, KeySet and byte-key interference, and contract reads at the call support Firn helpers. | Add recursive postconditions deferred in PR655, frame discharge in callable bindings, deferred subscript obligations of a formal, effect-row part and length requirements and ordering refinements, invariant-related argument interference and invariant-free swap. |
+| 09 Contracts | Bool truth, where entry may stand, contradictory guarantees, constant invariants and the proof-only contract grammar. | Complete call-site requirements and exit guarantees, float truth and equality of values versus relations, relation size, guarded bounds at each selected exit, nested and computed subscripts, constants in relations, unchanged projections and their propagation, fuller range contracts including payload equality, total operations, domain atoms and quantified indices. Keep carried type invariants and their hand-off sites together. |
+| 10 Proof | Explicit range instance, wrong arity, a redundant certificate and loop-header preservation. | Add inactive steps, invariant instances and held facts, overwritten images, template-once identity and duplicate steps, multiplied forms and operand constraints, the two-deep trial boundary, automatic fact retention and derived tests, and the loop invariant difference between element/domain clauses and operation-result clauses. |
+| 11 Modules | Graph and visibility rejections and the generic expansion limit across interfaces. The switch already fixed alias ordering, qualified constants and repeated signatures. | Finish the modules PR's transitive binding, cycle and implementation visibility boundaries where still absent, and give an interface member's range contract. |
+| 12 Concurrency | Firn's waiting call, fixed join and guarded access paths. The shared object's map field is accessed by a byte key inside one atomic block, and multi-key selection and helper boundaries point to chapters 06 and 08. Covers frozen contents and handle-cycle retention. | Add preservation across repeated access with unchanged key bytes and what changes it, map guards and other map operations from the original scope, remaining handle and guard cases, shared-close invariant recovery and the difference between constructing and receiving a frozen value. |
+| 13 Parallel | Permission versus actual scheduling, counted-loop separation and the old-value boundary of reductions. | Add paired statement cases, the guarded helper accumulation and mark, scale and ordered binders in apart, and product identity and the remaining reduction forms. |
+| 14 Host | The existing ordinary-object-plus-cancellation guard pair covers Firn's wait for readiness or cancellation. | Add the reads row of cancel_fire and the noncopy state rule. |
+| 15 After acceptance | The existing tool and acceptance-limit guidance remains. | Cross-reference the completed concurrency and parallel boundaries where they affect what a writer checks after acceptance. |
+
+The Firn grounds are the server and persistence paths recorded in
+[the Firn investigation](../places-and-progress/FIRN.md), and the database
+and input-wait grounds in decisions
+`an-atomic-statement-names-one-changing-object`,
+`concurrent-hash-map-is-an-ordinary-value`,
+and `read-only-statements-share-an-entry`.
