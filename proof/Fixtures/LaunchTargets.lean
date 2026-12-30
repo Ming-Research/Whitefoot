@@ -522,7 +522,7 @@ theorem boundary :
     (∃ st f members cells next, RunningFrame code env (ms turn) st.id st f ∧
       AtSite code (ms turn) st f members cells next ∧ LaunchingAt code env (ms turn) f ∧
       env.overlap f.origin ((ms turn).counts f.origin).sites = true ∧
-      code.code.siteAt f.point = some inner ∧ ∃ it, code.code.launchView f.point = .loop it) ∧
+      f.readAct = f.act ∧ code.code.siteAt f.point = some inner ∧ ∃ it, code.code.launchView f.point = .loop it) ∧
     stepAt code env (ms turn) (.strand []) = some (ms (turn + 1)) ∧ ¬ NoneTaken (ms (turn + 1)) := by
   have ordered : NoneTaken (ms turn) := by
     have empty : (ms turn).members = [] := by decide +kernel
@@ -551,11 +551,14 @@ theorem boundary :
     have point : (rowFrame? (ms turn) (.strand [])).bind (fun g => code.code.siteAt g.point) = some inner := by
       decide +kernel
     obtain ⟨rest, frames⟩ := site.2.2.2.1
-    rw [source] at point
+    have own : (rowFrame? (ms turn) (.strand [])).any (fun g => g.readAct == g.act) = true :=
+      by decide +kernel
+    rw [source] at point own
     simp only [rowFrame?, site.1, Option.bind_some, site.2.1, site.2.2.1, frames,
-      List.head?_cons] at point
+      List.head?_cons] at point own
+    have same : f.readAct = f.act := by simpa using own
     exact ⟨st, f, members, cells, pt, ⟨reach, active, site.1, site.2.1, site.2.2.1, site.2.2.2.1⟩,
-      site, ⟨reach, clean, st, members, cells, pt, site⟩, rfl, point, loopAt point⟩
+      site, ⟨reach, clean, st, members, cells, pt, site⟩, rfl, same, point, loopAt point⟩
 
 private def slots (indices : List Nat) : Sel :=
   let a := Place.binding ([], 0) (binderName "a" [0])
