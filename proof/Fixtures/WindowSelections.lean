@@ -63,7 +63,8 @@ private def nested : SuppliedCallStates.Prog :=
 local instance (p : SuppliedCallStates.Prog) : DecidableEq p.setting.Ty :=
   inferInstanceAs (DecidableEq MT)
 
-private def inspect (p : SuppliedCallStates.Prog) (two : Bool) : Except String Unit := do
+private def inspect (p : SuppliedCallStates.Prog) (two : Bool)
+    (declaration : SPath) (relative : Path) : Except String Unit := do
   let some l := p.linked | throw "missing link"
   let some decl := l.src.fn? "combine" | throw "missing combine"
   let c := p.sym l
@@ -96,7 +97,7 @@ private def inspect (p : SuppliedCallStates.Prog) (two : Bool) : Except String U
       let some (physical, path) := t.place w memo | throw "missing selection"
       let some d := before.formal? t.src.root | throw "missing caller formal"
       let some (.ref base _) := b.capture d | throw "missing capture"
-      unless d.parameter == name && t.src.ref == before.canon ref && path.isEmpty &&
+      unless d.parameter == name && t.src.ref == before.canon ref && path == relative &&
           physical == place && base.below path == physical && !seen.contains physical do
         throw s!"wrong argument or capture for {formal}"
       seen := physical :: seen
@@ -104,8 +105,9 @@ private def inspect (p : SuppliedCallStates.Prog) (two : Bool) : Except String U
         x == formal && row.path.isEmpty && row.suffix.isEmpty &&
           match row.selection with | .window _ => true | _ => false) do throw "no declared window part"
       unless (p.setting.rowWrites "combine").any (fun (x, row) =>
-        x == name && row.path.isEmpty && row.selection == .whole) do throw "no whole caller write"
-      unless (callPlaces p.setting before call.info w b.store).contains (t.src.root, base.below [Layout.len]) do
+        x == name && row.path == declaration && row.suffix.isEmpty && row.selection == .whole) do
+        throw "wrong caller declaration"
+      unless (callPlaces p.setting before call.info w b.store).contains (t.src.root, physical.below [Layout.len]) do
         throw "missing length write"
     unless two || (callPlaces p.setting before call.info w b.store).length == 1 do
       throw "clear selected a slot in an empty window"
@@ -119,7 +121,7 @@ private def inspect (p : SuppliedCallStates.Prog) (two : Bool) : Except String U
     let p := program two
     FirstCaseCorners.expectNone p.what <| CallForms.check (p.linked.map (·.code)) p.env 7
       [("std::process::exit_status", [CallForms.codeV 7])]
-    if let .error why := inspect p two then throw (IO.userError s!"{p.what}: {why}")
+    if let .error why := inspect p two [] [] then throw (IO.userError s!"{p.what}: {why}")
 
 #eval SuppliedCallStates.report "nested window" [nested]
 
@@ -128,6 +130,15 @@ private def inspect (p : SuppliedCallStates.Prog) (two : Bool) : Except String U
     [("std::process::exit_status", [CallForms.codeV 7])]
 
 #eval show IO Unit from do
-  if let .error why := inspect nested false then throw (IO.userError s!"{nested.what}: {why}")
+  let field : SPath := [.field "slots"]
+  if let .error why := inspect nested false field [0] then throw (IO.userError s!"{nested.what}: {why}")
+  -- Keep the selected physical field fixed when varying the declaration,
+  -- then keep the declaration fixed when varying the version path.
+  let .error sibling := inspect nested false [.field "count"] [0]
+    | throw (IO.userError "the sibling declaration was not distinguished")
+  unless sibling == "wrong caller declaration" do throw (IO.userError sibling)
+  let .error root := inspect nested false field []
+    | throw (IO.userError "the enclosing root was not distinguished")
+  unless root == "wrong argument or capture for window" do throw (IO.userError root)
 
 end WindowSelections
