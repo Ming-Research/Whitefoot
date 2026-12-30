@@ -172,7 +172,9 @@ theorem root_read_given (laws : StateLaws σ) {st : State σ} (well : st.WellFor
         ((st.perform (.read name root path)).canon name) = some (.owned u) ∧
       (st.perform (.read name root path)).isVal ((st.perform (.read name root path)).canon name) = true := by
   cases formal : st.formal? root with
-  | none => exact read_taken laws well formed covers formal place got
+  | none =>
+    obtain ⟨taken, content, value, _⟩ := read_taken laws well formed covers formal place got
+    exact ⟨taken, content, value⟩
   | some d =>
     obtain ⟨fits, valid, holder, captured, leads⟩ := below d formal
     have fits := fits ty type

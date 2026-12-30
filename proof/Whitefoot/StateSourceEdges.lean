@@ -533,9 +533,12 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
             else match q.root, q.through with
               | some root, none => if q.path.isEmpty then some [.write root [] .consumed (nm "value consumed")] else none
               | _, _ => none
-          match binds, ends with
-          | some bs, some es => edge 0 next (acts ++ bs.map (·.1) ++ es ++ bs.map (·.2)) none []
-          | _, _ => []
+          -- The row reads or takes the place whole. An index in it is so
+          -- judged where no field is bound too [OP-4].
+          match q.reading (nm "value"), binds, ends with
+          | some value, some bs, some es =>
+            edge 0 next (acts ++ value :: bs.map (·.1) ++ es ++ bs.map (·.2)) none []
+          | _, _, _ => []
         | none => []
       | _, _ => none
     if let some es := apart then es

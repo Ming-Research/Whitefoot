@@ -10,7 +10,7 @@ frame's selection. A reduction uses that frame's redirects.
 namespace Kernel.Ordinary
 
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q}
-  {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop}
+  {V : Views Q} {den : Denotes Q} {T : CellDomain}
   {m u v t : Machine P} {a b : Strand P} {s : StrandId}
   {eff : List Effect} {ids : List StrandId} {next : P}
 

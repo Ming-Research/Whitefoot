@@ -56,8 +56,8 @@ theorem Path.ends {p : Tree} (h : Path fuel p) {k : KeyedPlace → Row P}
     (ok : ∀ q, RowEnds K Other (k q)) : RowEnds K Other (withPlace prm src act scope fuel p k) :=
   (evaluation K prm src act scope fuel).place h.1 h.2 ok
 
-theorem Expression.through {e p : Tree} (h : Expression fuel e) (found : scrutineeThrough? e = some p) :
-    Path fuel p := by
+private theorem Expression.through_operand {e p : Tree} (h : Expression fuel e) (found : scrutineeThrough? e = some p) :
+    PlaceShape p ∧ 2 * p.tokens.length + 4 ≤ fuel := by
   cases h with
   | atom atom =>
     obtain ⟨shape, le⟩ := atom
@@ -77,8 +77,7 @@ theorem Expression.through {e p : Tree} (h : Expression fuel e) (found : scrutin
       split at found
       · cases found
         refine ⟨shape, ?_⟩
-        simp only [Tree.tokens, Tree.tokensList, List.append_nil] at le ⊢
-        omega
+        simpa only [Tree.tokens, Tree.tokensList, List.append_nil] using le
       · cases found
   | infixOp =>
     unfold scrutineeThrough? at found
@@ -87,6 +86,22 @@ theorem Expression.through {e p : Tree} (h : Expression fuel e) (found : scrutin
     · next _ _ kids => simp [Tree.kids] at kids
     · cases found
   | _ => cases found
+
+theorem Expression.through {e p : Tree} (h : Expression fuel e) (found : scrutineeThrough? e = some p) :
+    Path fuel p := by
+  obtain ⟨place, le⟩ := h.through_operand found
+  exact ⟨place, by omega⟩
+
+/-- A measured scrutinee evaluates the named place as a value, even when
+the source borrowed it. Removing the borrow leaves enough fuel for the read. -/
+theorem Expression.dispatched {e : Tree} (h : Expression fuel e) : Expression fuel (dispatchedExpr e) := by
+  unfold dispatchedExpr
+  split
+  · next p found =>
+    obtain ⟨place, le⟩ := h.through_operand found
+    refine .atom ⟨.read place, ?_⟩
+    simpa only [Tree.tokens, Tree.tokensList, List.append_nil] using le
+  · exact h
 
 variable {f : SourceFn} {p : SPos} {ph : Nat} {pi : PosInfo} {t : Tree}
 
