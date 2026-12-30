@@ -527,7 +527,7 @@ theorem stmtRow_leads (texts : ReaderTexts prm src) (fn : src.fn? p.fn = some f)
     fun on passes none_ => leads_none on passes fun _ mem => absurd (none_ ▸ mem) List.not_mem_nil
   have selfFound : src.fn? f.name = some f := by rw [name]; exact fn
   clear edge_ tests here
-  simp only [stmtRow]
+  simp only [stmtRow, routeReturn]
   refine RowFinishes.of_ite (fun later => jumpTest later) (fun _ => ?_)
   -- Each goal is a row, whose head says which of the facts above can close it.
   repeat' first

@@ -1278,7 +1278,7 @@ theorem stmtRow_taken (H : ∀ e, RowCall pi.stmt e → CallMoves prm src pi.sco
       {target : Option Arrival}, Taken (Place.binding act root)
         (edge (fun q _ => q) prm info f act pt.pos ph est target first own) :=
     Taken.of_quiet (RowFinishes.of_edge (fun _ => True.intro) fun _ _ _ _ => True.intro)
-  simp only [stmtRow]
+  simp only [stmtRow, routeReturn]
   refine Taken.of_ite (fun _ => jump) (fun _ => ?_)
   repeat' first
     | with_reducible exact .outside _

@@ -834,7 +834,7 @@ statement `s`, a return's or a failed propagation's, has the value it returns. I
 block it first completes the atomic statement (phases 12 and 13) [SHARE-2,
 SHARE-3], then joins the calls the activation started (phase 14) where the
 function starts a call as a whole statement [WAIT-3], and returns from phase 9.
-Elsewhere the row joins those calls itself, on its way to phase 9. The return
+Outside the block the same join goes from phase 14 to phase 9. The return
 goes to phase 4 where it releases a value [STOR-3], one of the bindings
 `taken` the row's own value came through among them (`takenAt`). It is
 none where the row returns at once. -/
@@ -846,9 +846,6 @@ def leavesVia (prm : RowParams) (f : SourceFn) (s : Tree) (pt : SourcePt) (taken
   | 13 => some (if startsWhole f.body then 14 else 9)
   | 14 => some 9
   | 9 => released
-  | _ =>
-    if (atomicAround f.body pt.pos).isSome then some 12
-    else if startsWhole f.body then some 9
-    else released
+  | _ => routeReturn f.body pt.pos some some released
 
 end Kernel
