@@ -1654,6 +1654,7 @@ import Whitefoot.ReferenceCleanup
 import Whitefoot.ReferenceHomes
 import Whitefoot.ReferenceWrites
 import Whitefoot.ReferenceOuter
+import Whitefoot.ReferenceHeaderHistory
 import Whitefoot.StatementCover
 import Whitefoot.CalleeCover
 import Whitefoot.CellStatements

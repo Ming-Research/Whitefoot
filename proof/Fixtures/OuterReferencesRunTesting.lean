@@ -4,7 +4,7 @@ import Whitefoot.SiteLaunches
 import Whitefoot.ReferenceListing
 import Whitefoot.ReferenceProgress
 import Whitefoot.ReferenceOrigins
-import Whitefoot.ReferenceOuter
+import Whitefoot.ReferenceHeaderHistory
 import Whitefoot.ConcurrencyProof.JoinsOwed
 
 /-! # Accesses through outer references, on the machine
@@ -467,7 +467,11 @@ theorem reboundFourCheckedRoots : ReferenceRoots.CheckedRoots (rebound 4).code r
 theorem reboundFourListings : ReferenceRoots.Listings (rebound 4).code :=
   reboundFourCheckedRoots.listings
 
+theorem reboundFourHeaders : ReferenceRoots.HeaderHistories (rebound 4).code :=
+  reboundFourCheckedRoots.headerHistories
+
 #print axioms reboundFourListings
+#print axioms reboundFourHeaders
 
 set_option maxRecDepth 16384 in
 theorem reboundFiveOuter : ReferenceRoots.outerChecked (rebound 5).code reboundRoots = true :=
@@ -480,7 +484,11 @@ theorem reboundFiveCheckedRoots : ReferenceRoots.CheckedRoots (rebound 5).code r
 theorem reboundFiveListings : ReferenceRoots.Listings (rebound 5).code :=
   reboundFiveCheckedRoots.listings
 
+theorem reboundFiveHeaders : ReferenceRoots.HeaderHistories (rebound 5).code :=
+  reboundFiveCheckedRoots.headerHistories
+
 #print axioms reboundFiveListings
+#print axioms reboundFiveHeaders
 
 set_option maxRecDepth 16384 in
 theorem indexedOuter : ReferenceRoots.outerChecked indexed.code indexedRoots = true :=
@@ -493,7 +501,11 @@ theorem indexedCheckedRoots : ReferenceRoots.CheckedRoots indexed.code indexedRo
 theorem indexedListings : ReferenceRoots.Listings indexed.code :=
   indexedCheckedRoots.listings
 
+theorem indexedHeaders : ReferenceRoots.HeaderHistories indexed.code :=
+  indexedCheckedRoots.headerHistories
+
 #print axioms indexedListings
+#print axioms indexedHeaders
 
 theorem reboundFourSteps : ReferenceChecks.RunSteps (rebound 4).code :=
   reboundFourChecks.runSteps (by decide +kernel)
