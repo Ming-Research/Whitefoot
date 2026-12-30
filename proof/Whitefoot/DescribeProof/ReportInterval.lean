@@ -1,6 +1,6 @@
 import Whitefoot.DescribeProof.Others
 import Whitefoot.DescribeStatements.Began
-import Whitefoot.FrameHistory
+import Whitefoot.ReturningFrame
 import Whitefoot.Prelude.ReportStep
 
 /-! # A report from the input instruction through the returning frame -/
@@ -67,8 +67,9 @@ end Kernel.FrameSlot
 namespace Kernel.Prelude
 
 /-- The row receives exactly the value at the pre-step input index.
-The preservation premise concerns individual intervening steps while
-this frame lives. In particular it cannot cover a pop followed by reuse. -/
+The input step installs the continuation. Until it returns, the strand
+and its redirections are unchanged. Only steps of other sources need
+a store isolation argument. -/
 theorem LinkedSites.report_interval {c : LinkedSites} {env : Env} {inv : Inventory}
     {apps : List Application} {i : Nat} {app : Application} {sel : Specialization}
     (linked : sourceDefinitions inv env.inputs apps = some c.definitions)
@@ -84,12 +85,10 @@ theorem LinkedSites.report_interval {c : LinkedSites} {env : Env} {inv : Invento
     (found : m.strand? s = some st) (empty : st.pending = []) (mode : st.mode = .run)
     (stack : st.frames = f :: below) (entry : f.point = suppliedPt i)
     (step : stepBy c env m s = some n)
-    (resume : g.point = resumePt i)
-    (redirect : endSt.reached (resultPlace g.act) = st.reached (resultPlace f.act))
-    (keep : let slot := FrameSlot.mk s st.frames.tail.length f.act
-      let q := st.reached (resultPlace f.act)
+    (invAtInput : FrameStep.Inv m) (inner : s ≠ [] ∨ below ≠ [])
+    (keep : let q := st.reached (resultPlace f.act)
       ∀ a b earlier src, (n :: m :: prior) <:+ (a :: earlier) → (b :: a :: earlier) <:+ (last :: later) →
-        stepAt c env a src = some b → slot.live a = true → slot.live b = true →
+        stepAt c env a src = some b → src ≠ .strand s → src ≠ .host s →
         b.store.get? q = a.store.get? q)
     (returned : DescribeProof.RanRow c last y endSt g rest out events ctl) :
     let q := st.reached (resultPlace f.act)
@@ -100,18 +99,48 @@ theorem LinkedSites.report_interval {c : LinkedSites} {env : Env} {inv : Invento
       ArgumentSteps (executionCells inv env.inputs) g.act endSt.reach t sel.fn.boundary.params hs es u ∧
       execRow endSt.reach (withReport env.inputs sel.fn.name hs report) u
         (.access { kind := .consume, place := q } none :: es) = .ok out events (.ret [value] : Control SourcePt) := by
-  have ran := returned.ran
-  rw [resume] at ran
-  obtain ⟨first, value, report, t, hs, es, u, retEq, got, put, args, body⟩ :=
-    report_resume (c := c) linked index chosen name ran
   have row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] =
       .ok m.store [] (.input (resultPlace f.act) (resumePt i)) := by
-    rw [entry, first]
+    rw [entry, report_entry (c := c) linked index chosen name]
     rfl
-  obtain ⟨wrote, _, _, changed, _⟩ := input_dispatch step found empty mode stack row
+  obtain ⟨wrote, _, _, changed, stacks⟩ := input_dispatch step found empty mode stack row
+  let resumed := { f with point := resumePt i }
+  let waiting := { st with steps := st.steps + 1, frames := resumed :: below }
+  have installed : n.strand? s = some waiting :=
+    ReplaySteps.found found (ExitOthers.strand_id found) stacks
+  have returns : FrameSlot.Returning c s waiting resumed below := by
+    refine ⟨empty, mode, rfl, inner, ?_⟩
+    intro store after ev control ok
+    change execRow waiting.reach (Code.rowAt c (resumePt i) f.act) store [] =
+      .ok after ev control at ok
+    obtain ⟨_, value, _, _, _, _, _, result, _⟩ :=
+      report_resume (c := c) linked index chosen name ok
+    exact ⟨[value], result⟩
   have part := same.through.restrict (List.suffix_cons _ _) suffix (List.suffix_refl _)
-  have kept := part.receiver (q := st.reached (resultPlace f.act)) history keep
-  unfold Strand.reached at redirect
+  rw [stack, List.tail_cons] at part
+  have initial := (FrameStep.stepAt_rel invAtInput (c := c) (env := env)
+    (src := .strand s) (m' := n) step).now
+  have final := returns.stays initial installed history part
+  have endFound := returned.found
+  rw [same.strand] at endFound
+  have sameSt : endSt = waiting := Option.some.inj (endFound.symm.trans final)
+  have frames := returned.frames
+  rw [sameSt] at frames
+  have sameFrame : g = resumed := (List.cons.inj (show resumed :: below = g :: rest from frames)).1.symm
+  have ran := returned.ran
+  rw [show g.point = resumePt i from congrArg Frame.point sameFrame] at ran
+  obtain ⟨_, value, report, t, hs, es, u, retEq, got, put, args, body⟩ :=
+    report_resume (c := c) linked index chosen name ran
+  have kept := part.receiver (q := st.reached (resultPlace f.act)) history (by
+    intro a b earlier src left right edge _ survives
+    have earlierRun := (FrameSlot.interval history ((List.suffix_cons b _).trans right)).1
+    have look := returns.stays initial installed earlierRun
+      (part.restrict (List.suffix_refl _) left ((List.suffix_cons b _).trans right))
+    obtain ⟨other, away⟩ := returns.other look edge survives
+    exact keep a b earlier src left right edge other away)
+  have redirect : (resultPlace g.act).redirectBy endSt.reach.redirect = st.reached (resultPlace f.act) := by
+    rw [sameSt, sameFrame]
+    rfl
   rw [redirect] at got put body
   have eq := Option.some.inj (got.symm.trans (kept.trans wrote))
   subst report

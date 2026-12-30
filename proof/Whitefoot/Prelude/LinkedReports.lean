@@ -63,6 +63,15 @@ private theorem report_rows (linked : sourceDefinitions inv inputs apps = some c
     simp only [supplyNamed, h] at named <;> cases named <;>
     unfold reportRow <;> rw [h] <;> exact ⟨rfl, rfl⟩
 
+/-- The instruction can be identified even on a prefix that has
+not reached the continuation. -/
+theorem LinkedSites.report_entry (linked : sourceDefinitions inv inputs apps = some c.definitions)
+    (index : apps[i]? = some app)
+    (chosen : specializationOf app.name app.types app.consts inv = some sel)
+    (name : UsesReport sel.fn.name) (a : ActId) :
+    Code.rowAt c (suppliedPt i) a = .finish (.input (resultPlace a) (resumePt i)) :=
+  rowAt_supplied (c := c) (report_rows (c := c) linked index chosen name).1 a
+
 /-- No adjacency requirement between this row and the input instruction.
 The report is the actual value consumed at the redirected receiver. -/
 theorem LinkedSites.report_resume (linked : sourceDefinitions inv inputs apps = some c.definitions)
