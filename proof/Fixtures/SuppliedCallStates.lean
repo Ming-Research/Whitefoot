@@ -339,6 +339,18 @@ private def layoutRows : Bool := Id.run do
 
 #guard layoutRows
 
+/-- A bare object builder has no selected contract. It cannot be the
+whole definition stored by the linker, even with the right instance name. -/
+example {P : Type} {inv : Inventory} {inputs : Inputs} {apps : List Prelude.Application}
+    {start : P} {source : List (Definition (CallPoint P)) → P → ActId → Row (CallPoint P)}
+    {c : LinkedCode P} {i : Nat} (linked : LinkedCode.ofInstances inv inputs start apps source = some c)
+    (tc : TypeCells Ty) (fn : Fn Ty RelClause) (param : BoundaryParam Ty) (op : ObjectOp) :
+    c.definitions[i]? ≠ some (objectDefinition tc fn param op (.enter i) (.resume i)) := by
+  intro found
+  obtain ⟨_, _, _, _, _, _, eq⟩ := linkedDefinition linked found
+  have bad := congrArg (fun d => d.selected) eq
+  cases bad
+
 /-- The constructors share their argument name. Only the selected
 definition determines the kind and the instance to resume. -/
 private def creationRows : Bool := Id.run do
@@ -348,6 +360,10 @@ private def creationRows : Bool := Id.run do
     { id := "three", name := "decision_cell_new", types := [] }]
   let some c := LinkedSites.ofSource (Inventory.of []) {} (CallForms.params [])
     { aliases := [], fns := [] } apps [] | return false
+  let [one, two, three] := c.definitions | return false
+  let names := fun (d : Definition SourcePt) => (d.fn.name, d.selected.map (·.fn.name))
+  unless names one == ("one", some "shared_new") && names two == ("two", some "frozen_new") &&
+    names three == ("three", some "decision_cell_new") do return false
   let a : ActId := ([], 1)
   let arg : Owned := .int 8 false 7
   let st : Store := { roots := [(.binding a "value", .owned arg)], acts := [a] }
