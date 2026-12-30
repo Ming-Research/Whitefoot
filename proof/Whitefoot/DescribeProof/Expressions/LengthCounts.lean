@@ -86,22 +86,13 @@ theorem StoreCounts.operands {acts : List (Act σ)} (counts : StoreCounts a.stor
   | owned | ref => trivial
   | range => exact counts p _ (eaten_references taken operands admitted p _ got rfl)
 
-/-- A partial write rebuilds an owned root. Only a whole-root write
-can add a range to the store. -/
-theorem StoreCounts.setRoot {s : Store} (counts : StoreCounts s) {r : Root} {h : Option Held}
-    (new : ∀ g, h = some g → g.counted) : StoreCounts (s.setRoot r h) := by
+theorem StoreCounts.of_roots {s : Store}
+    (roots : ∀ r h, s.root? r = some h → h.counted) : StoreCounts s := by
   rintro ⟨q, path⟩ g got
   cases path with
-  | nil =>
-    change (s.setRoot r h).root? q = some g at got
-    by_cases eq : q = r
-    · subst q
-      rw [Store.root?_setRoot_self] at got
-      exact new g got
-    · rw [Store.root?_setRoot_other _ _ eq] at got
-      exact counts ⟨q, []⟩ g got
+  | nil => exact roots q g got
   | cons i rest =>
-    cases val : (s.setRoot r h).root? q with
+    cases val : s.root? q with
     | none => simp [Store.get?, val] at got
     | some x =>
       cases x with
@@ -110,6 +101,19 @@ theorem StoreCounts.setRoot {s : Store} (counts : StoreCounts s) {r : Root} {h :
         simp only [Store.get?, val] at got
         obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 got
         trivial
+
+/-- A partial write rebuilds an owned root. Only a whole-root write
+can add a range to the store. -/
+theorem StoreCounts.setRoot {s : Store} (counts : StoreCounts s) {r : Root} {h : Option Held}
+    (new : ∀ g, h = some g → g.counted) : StoreCounts (s.setRoot r h) := by
+  apply StoreCounts.of_roots
+  intro q g got
+  by_cases eq : q = r
+  · subst q
+    rw [Store.root?_setRoot_self] at got
+    exact new g got
+  · rw [Store.root?_setRoot_other _ _ eq] at got
+    exact counts ⟨q, []⟩ g got
 
 theorem StoreCounts.put {s t : Store} (counts : StoreCounts s) {p : Place} {h : Option Held}
     (put : s.put p h = some t) (new : ∀ g, h = some g → g.counted) : StoreCounts t := by

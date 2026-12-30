@@ -1,0 +1,124 @@
+import Whitefoot.DescribeProof.Expressions.LengthStages
+import Whitefoot.DescribeProof.KnownReferents.Holds
+import Whitefoot.StateProof.Edges
+
+/-!
+# Counts before an atomic guard (#2272)
+
+The atomic opening is allowed to replace the store at the state root.
+Its base node contains an owned value. The binding that follows holds
+a plain reference, so neither act adds a range.
+-/
+
+namespace Kernel.DescribeProof
+
+open FormsProof Formed StateProof StateProof.Growing
+
+variable {σ : StateSetting} {st : State σ} {root ver name site : String} {ty : σ.Ty}
+
+theorem KeepsCounts.atomic (laws : StateLaws σ) (well : st.WellFormed = true)
+    (formed : (Act.atomic root ver ty site).formedIn st = true) :
+    KeepsCounts st [.atomic root ver ty site] := by
+  intro a b prior out taken admitted counts
+  obtain ⟨w, holds, _⟩ := admitted
+  obtain ⟨v, batch, _, _, _, step, _⟩ := from_one taken w holds
+  obtain ⟨p, _, placed, _, _, _, off, _, _, _, _, _, empty, _⟩ := step
+  have shape := atomic_shape well formed
+  have after := ((transfersExtend σ (fun _ _ => false) laws).2.1 st _ well formed).2
+  have node : (⟨ver, .ver .base, ty⟩ : SNode σ) ∈ (st.perform (.atomic root ver ty site)).nodes := by
+    rw [shape.nodes]
+    exact List.mem_cons_of_mem _ List.mem_cons_self
+  have owned : b.store.get? p = ((v.supply batch).base ver).map Held.owned :=
+    placed.trans (node_content after _ node)
+  apply StoreCounts.of_roots
+  intro r h got
+  by_cases eq : r = p.root
+  · subst r
+    obtain ⟨r, ps⟩ := p
+    change ps = [] at empty
+    subst ps
+    change b.store.root? r = _ at owned
+    obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 (owned.symm.trans got)
+    trivial
+  · exact counts ⟨r, []⟩ h ((off ⟨r, []⟩ eq).symm.trans got)
+
+theorem OperandCount.plain (laws : StateLaws σ) (well : st.WellFormed = true)
+    (formed : (Act.form name root [] ty none).formedIn st = true) :
+    OperandCount st [.form name root [] ty none] name := by
+  intro a b prior out _ _ w _ _ h value
+  obtain ⟨t, canon, node, _, _, cond, choice, plain⟩ := KnownReferents.formed_ref formed
+  have after := ((transfersExtend σ (fun _ _ => false) laws).2.1 st _ well formed).2
+  change contentIn (evalAll σ w (st.perform (.form name root [] ty none)))
+    ((st.perform (.form name root [] ty none)).canon name) = some h at value
+  rw [canon] at value
+  have got := val_content after (node?_mem node).1 rfl value
+  cases h with
+  | owned | ref => trivial
+  | range =>
+    have selected : t.selected w (evalAll σ w (st.perform (.form name root [] ty none))) = true := by
+      unfold RefTarget.selected
+      rw [cond, choice]
+      rfl
+    simp only [nodeContent, List.find?_cons_of_pos selected, RefTarget.given, plain,
+      Capture.isRun, Capture.mode?, Option.isSome_none, Capture.isSaved, bne_self_eq_false,
+      Bool.false_eq_true, ↓reduceIte] at got
+    split at got
+    · obtain ⟨_, _, bad⟩ := Option.map_eq_some_iff.1 got
+      cases bad
+    · split at got
+      · obtain ⟨_, _, bad⟩ := Option.map_eq_some_iff.1 got
+        cases bad
+      · cases got
+
+/-- All object bindings precede the guard. Each triple acts on the
+state left by the earlier handles, including aliases of one object. -/
+theorem state_binds_counted (laws : StateLaws σ) {sp : SourceStateParams σ} {rd : ActReads σ}
+    {tag : Nat → String → String} {items : List ((Tree × String × String) × Nat)} {acts : List (Act σ)}
+    (binds : stateBinds sp rd tag items = some acts)
+    (well : st.WellFormed = true) (formed : st.actsFormed acts = true) :
+    KeepsCounts st acts ∧ ∀ act ∈ acts, readsLength act = false := by
+  induction items generalizing st acts with
+  | nil =>
+    rw [stateBinds] at binds
+    cases binds
+    exact ⟨.operands operand_nil, fun _ mem => nomatch mem⟩
+  | cons item rest ih =>
+    obtain ⟨⟨target, x, binder⟩, i⟩ := item
+    rw [stateBinds] at binds
+    obtain ⟨_, _, binds⟩ := Option.bind_eq_some_iff.mp binds
+    obtain ⟨sty, _, binds⟩ := Option.bind_eq_some_iff.mp binds
+    obtain ⟨rty, _, binds⟩ := Option.bind_eq_some_iff.mp binds
+    dsimp only at binds
+    obtain ⟨more, later, binds⟩ := Option.bind_eq_some_iff.mp binds
+    cases binds
+    rw [actsFormed_append, Bool.and_eq_true] at formed
+    obtain ⟨tail, no⟩ := ih later (acts_wellFormed laws well formed.1) formed.2
+    have head := formed.1
+    simp only [State.actsFormed, Bool.and_eq_true] at head
+    have opened := KeepsCounts.atomic laws well head.1
+    have next := ((transfersExtend σ (fun _ _ => false) laws).2.1 st _ well head.1).2
+    have bound := (OperandCount.plain laws next head.2.1).bind (operand_one rfl) x binder (tag i "binding")
+    refine ⟨(opened.append bound).append tail, ?_⟩
+    intro act mem
+    rcases List.mem_append.1 mem with first | last
+    · simp only [List.mem_cons, List.not_mem_nil, or_false] at first
+      rcases first with rfl | rfl | rfl <;> rfl
+    · exact no act last
+
+theorem handle_lengths {rd : ActReads σ} {fuel : Nat} {tag : Nat → String → String} :
+    ∀ {items : List (Tree × Nat)} {acts}, handleReads rd fuel tag items = some acts →
+      OperandActs acts ∧ LengthWalk rd acts
+  | [], _, h => by rw [handleReads] at h; cases h; exact ⟨operand_nil, length_nil⟩
+  | (_, _) :: rest, _, h => by
+    rw [handleReads] at h
+    obtain ⟨⟨_, _⟩, place, h⟩ := Option.bind_eq_some_iff.mp h
+    dsimp only at h
+    split at h
+    · obtain ⟨_, later, h⟩ := Option.bind_eq_some_iff.mp h
+      cases h
+      obtain ⟨ops, walk⟩ := handle_lengths later
+      exact ⟨operand_append ((operand_walks rd fuel).place _ _ _ place) (operand_cons rfl ops),
+        length_append ((length_walks rd fuel).place _ _ _ place) (length_cons rfl walk)⟩
+    · cases h
+
+end Kernel.DescribeProof
