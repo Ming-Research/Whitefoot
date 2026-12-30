@@ -1203,6 +1203,7 @@ import Whitefoot.CallProof.MemberWalk
 import Whitefoot.CallProof.MemberStart
 import Whitefoot.CallProof.MemberTouches
 import Whitefoot.CallProof.MemberLengths
+import Whitefoot.CallProof.MixedArguments
 import Whitefoot.CallProof.MemberReleases
 import Whitefoot.CallProof.MemberOrigins
 import Whitefoot.CallProof.MemberLive
