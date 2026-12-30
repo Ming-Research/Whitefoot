@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.EntryAnchors
 import Whitefoot.OwnProofs.HandleCount
 import Whitefoot.OwnProofs.RowLastBinding
 import Whitefoot.OwnProofs.RowEntriesTyped
@@ -361,4 +362,48 @@ theorem reach_listed [DecidableEq Ty] {H : List (ObjId × ObjKind × Ty)} {rt : 
       named _ y get⟩
 
 end HandleTypes
+
+namespace EntryAnchors
+
+variable {Ty : Type} {b : Body Ty} {start : EntryStart} {written : List Place}
+  {s : Store} {q p : Place} {k : ObjId}
+
+/-- A live source is enumerated even when another field of the caller
+binding has changed. Use the current value at the original path. -/
+theorem Source.listed (origin : Source start written q k) (live : Live s q k p) :
+    q ∈ RowEdit.callerPaths s := by
+  obtain ⟨x, _, _, root, _⟩ := origin.caller
+  have get := live.handle
+  have current : ∃ v, s.root? q.root = some (.owned v) ∧ v.at? q.path = some (.handle k) := by
+    cases path : q.path with
+    | nil =>
+      refine ⟨.handle k, ?_, rfl⟩
+      simpa only [Store.get?, path] using get
+    | cons i rest =>
+      cases held : s.root? q.root with
+      | none => simp [Store.get?, path, held] at get
+      | some h =>
+        cases h with
+        | owned v =>
+          refine ⟨v, rfl, ?_⟩
+          simp only [Store.get?, path, held] at get
+          obtain ⟨w, hw, eq⟩ := Option.map_eq_some_iff.mp get
+          exact hw.trans (congrArg some (Held.owned.inj eq))
+        | _ => simp [Store.get?, path, held] at get
+  obtain ⟨v, held, atPath⟩ := current
+  rw [root] at held
+  refine List.mem_flatMap.mpr ⟨_, ov_root?_mem held, ?_⟩
+  change q ∈ v.handlePaths.map (fun path => Place.mk (.binding ([], 0) x) path)
+  exact List.mem_map.mpr ⟨q.path, HandleTypes.mem_paths _ _ atPath, by rw [← root]⟩
+
+/-- Current address typing is separate from the original parameter's
+permission. The listed head has the identity retained through forwarding. -/
+theorem ProtectedBy.typed_head {x : String} {tc : TypeCells Ty} {rt : Root → Option Ty} {t u : Ty}
+    (h : ProtectedBy b start x s q k p) (typed : RowEdit.addressTy tc s rt q = some t)
+    (kind : tc.frozenType t = some u) :
+    (k, u) ∈ (RowEdit.callerPaths s).filterMap (RowEdit.handleHead tc s rt) := by
+  refine List.mem_filterMap.mpr ⟨q, h.source.listed h.live, ?_⟩
+  simp only [RowEdit.handleHead, h.live.handle, typed, Option.bind_some, kind]
+
+end EntryAnchors
 end Kernel
