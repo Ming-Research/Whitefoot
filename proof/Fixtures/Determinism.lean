@@ -1,3 +1,4 @@
+import Whitefoot.GuardAllocation
 import Whitefoot.Determinism
 import Whitefoot.FrameHistory
 import Whitefoot.PremiseForms
@@ -1013,5 +1014,31 @@ private def tailBirth (record : Bool) : Option Bool := do
     (old.born? [done, n, m]).isNone
 
 #guard [false, true].all fun record => tailBirth record == some true
+
+/-- Exercise the counter boundary with two actual call and return
+steps. The script itself has no guard. Only the allocation component
+is published here, independently of stack and event publication. -/
+private def allocationBoundary (record : Bool) : Option Bool := do
+  let c := parityAfter 1
+  let env : Env := { inputs := {} }
+  let start := Machine.start c record
+  let called ← stepBy c env start []
+  let returned ← stepBy c env called []
+  let base := start.counts []
+  let final := returned.counts []
+  let used ← GuardAllocation.between? base final
+  let other := start.setCounts [0] { acts := 9, inputs := 3, hostCalls := 4 }
+  let published ← used.publish? other []
+  let stale := other.setCounts [] { base with sites := base.sites + 1 }
+  return (called.counts []).acts == 2 && final.acts == 2 &&
+    (other.counts []).acts == 1 && (published.counts []).acts == 2 &&
+    (published.counts [0]).acts == 9 && (published.counts [0]).inputs == 3 &&
+    (published.counts [0]).hostCalls == 4 && (used.publish? published []).isNone &&
+    (used.publish? stale []).isNone &&
+    (GuardAllocation.between? base { final with inputs := 1 }).isNone &&
+    (GuardAllocation.between? base { final with hostCalls := 1 }).isNone &&
+    (GuardAllocation.between? final base).isNone
+
+#guard [false, true].all fun record => allocationBoundary record == some true
 
 end Probe.Determinism
