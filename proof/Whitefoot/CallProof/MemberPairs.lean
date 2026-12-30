@@ -56,7 +56,7 @@ theorem listed_apart (run : RunTo c env ms p)
     simp [pairOk, un, vn, hw, ordinary, ua, vb] at pair
   · obtain ⟨_, hx, ix⟩ := hx
     obtain ⟨_, ht, it⟩ := ht
-    exact ov_unfrozen_right nf (ov_clear_covers (ix.apart it (apart_of_proved grounds.separation (o := k.origin) (n := k.site)
+    exact ov_unfrozen_right nf (ov_clear_covers (ix.clear it (apart_of_proved grounds.separation (o := k.origin) (n := k.site)
       valid ne hx ht pair (proved_of_pairOk un vn (by rw [hw, Bool.or_true]) ordinary ua vb back))) ca cd)
   · obtain ⟨_, hx, ix⟩ := hx
     obtain ⟨_, ht, it⟩ := ht
