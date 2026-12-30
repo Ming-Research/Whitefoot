@@ -262,3 +262,12 @@ fn repeated_type_arguments_share_identity_work() {
     let [short, long] = counts;
     assert!(short.identity_bytes > 0 && long.identity_bytes <= 3 * short.identity_bytes, "{counts:?}");
 }
+
+#[test]
+fn accepted_frozen_content_needs_no_diagnostic_path() {
+    let source = b"struct Pair<A: drop, B: drop> {\n  left: A;\n  right: B;\n}\n\nfn keep<T: drop>(data: Frozen<Pair<T, T>>) -> result: Frozen<Pair<T, T>> pure {\n  return move data;\n}\n";
+    instance_work::take();
+    super::assert_accepts(source);
+    let work = instance_work::take();
+    assert!(work.frozen_visits > 0 && work.path_bytes == 0, "{work:?}");
+}

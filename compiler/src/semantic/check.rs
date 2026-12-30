@@ -604,6 +604,8 @@ struct TypeContext<'unit> {
     /// Changing the selected view separately invalidates the layout judgment
     /// in [`TypeContext::reject_recursive_nominal_layouts`].
     nominal_generation: u64,
+    #[cfg(test)]
+    layout_complete: std::collections::HashSet<NominalId>,
     /// The generation at which the table was last judged to hold no
     /// recursive layout.
     nominal_layouts_acyclic_at: Option<u64>,
@@ -3234,6 +3236,8 @@ impl<'unit> TypeContext<'unit> {
             nominal_templates: Default::default(),
             prelude_nominals: Default::default(),
             nominal_layouts_acyclic_at: Default::default(),
+            #[cfg(test)]
+            layout_complete: Default::default(),
             nominals: Default::default(),
             templates_by_declaration: Default::default(),
             element_ids: Default::default(),

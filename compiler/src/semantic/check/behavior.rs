@@ -1860,6 +1860,14 @@ pub(crate) mod counted {
         pub(crate) ordered: usize,
         pub(crate) written: usize,
         pub(crate) diagnostic: usize,
+        pub(crate) layout_passes: usize,
+        pub(crate) layout_slots: usize,
+        pub(crate) layout_roots: usize,
+        pub(crate) layout_nodes: usize,
+        pub(crate) layout_edges: usize,
+        pub(crate) layout_revisits: usize,
+        pub(crate) frozen_visits: usize,
+        pub(crate) path_bytes: usize,
 
     }
 

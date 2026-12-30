@@ -151,8 +151,15 @@ impl<'unit> TypeContext<'unit> {
         if self.nominal_layouts_acyclic_at == Some(self.nominal_generation) {
             return Ok(());
         }
+        #[cfg(test)]
+        super::instance_work::add(|c| {
+            c.layout_passes += 1;
+            c.layout_slots += self.nominals.len();
+        });
         let mut colors = vec![0_u8; self.nominals.len()];
         for root in self.view.nominals.iter().map(|id| id.0 as usize) {
+            #[cfg(test)]
+            super::instance_work::add(|c| c.layout_roots += 1);
             if colors[root] != 0 {
                 continue;
             }
@@ -160,10 +167,24 @@ impl<'unit> TypeContext<'unit> {
             let mut stack = vec![(root, 0_usize, self.nominal_dependencies(root)?)];
             while let Some((current, next, dependencies)) = stack.last_mut() {
                 if *next == dependencies.len() {
+                    #[cfg(test)]
+                    {
+                        super::instance_work::add(|c| c.layout_nodes += 1);
+                        if self.nominal_states[*current] == 2
+                            && dependencies.iter().all(|id| self.layout_complete.contains(id))
+                        {
+                            let id = NominalId(u32::try_from(*current).expect("nominal id"));
+                            if !self.layout_complete.insert(id) {
+                                super::instance_work::add(|c| c.layout_revisits += 1);
+                            }
+                        }
+                    }
                     colors[*current] = 2;
                     stack.pop();
                     continue;
                 }
+                #[cfg(test)]
+                super::instance_work::add(|c| c.layout_edges += 1);
                 let dependency = dependencies[*next].0 as usize;
                 *next += 1;
                 match colors.get(dependency).copied() {

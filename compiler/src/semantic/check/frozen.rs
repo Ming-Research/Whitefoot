@@ -140,6 +140,11 @@ impl TypeContext<'_> {
         let mut pending = vec![(ty, self.checked_type_name(ty)?)];
         let mut seen = HashSet::new();
         while let Some((ty, path)) = pending.pop() {
+            #[cfg(test)]
+            super::instance_work::add(|c| {
+                c.frozen_visits += 1;
+                c.path_bytes += path.len();
+            });
             if !seen.insert(ty) {
                 continue;
             }

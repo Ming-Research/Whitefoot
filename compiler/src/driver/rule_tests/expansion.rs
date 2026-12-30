@@ -623,5 +623,14 @@ fn nominal_work_within_the_limit() {
         assert!(work.instances > 0);
         counts
     });
-    assert!(counts[2].shapes <= 3 * counts[1].shapes);
+    for pair in counts.windows(2) {
+        let (small, large) = (pair[0], pair[1]);
+        assert!(
+            large.shapes <= 3 * small.shapes
+                && large.pairs <= 3 * small.pairs
+                && large.probes <= 3 * small.probes
+                && large.objects <= 3 * small.objects,
+            "{counts:?}"
+        );
+    }
 }
