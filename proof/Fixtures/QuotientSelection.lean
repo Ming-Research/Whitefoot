@@ -161,3 +161,21 @@ example {src : Source} (st : SiteState src) (name r : String) (args : List Strin
   row_bounds st name r args ty occ row result read selected f c shape bound hit fresh absent
 
 end QuotientSelection
+
+namespace QuotientSelection
+open Kernel Kernel.QuotientProof
+
+/-- No supplied operation selection or intermediate-state exclusion. -/
+example {src : Source} (st : SiteState src) (name r : String) (args : List String)
+    (ty : (siteStateSetting src).Ty) (f : Fact) (c : RangeClause)
+    (source : f.source = .row) (shape : f.stated = .range c) (bound : c.binders ≠ [])
+    (hit : f ∈ (siteAct st (.row name r args ty)).facts) (newFact : f ∉ st.facts) :
+    c.binders = [⟨"%quotient bound", tK 0, tK (2^64)⟩] ∧ f.cond = [] ∧
+      (f.route = none ∨ f.route = some ((st.perform (.row name r args ty)).canon name, "Ok")) := by
+  obtain ⟨occ, row, result, read, selected, fresh, absent⟩ :=
+    row_introduced st name r args ty f c source shape hit newFact
+  obtain ⟨bounds, cond, _, route⟩ :=
+    row_bounds st name r args ty occ row result read selected f c shape bound hit fresh absent
+  exact ⟨bounds, cond, route⟩
+
+end QuotientSelection
