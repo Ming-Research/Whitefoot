@@ -70,6 +70,17 @@ example (c : Ctx Ty) (runs : String → Option Bool) (s : Store) (act : ActId)
   intro decl
   exact kind (.run keyed) _ _ decl (.inr ⟨keyed, rfl⟩) found rfl
 
+/-- At the row level an expression with an arbitrary continuation can
+coincide with the entire preparation, including the continuation. -/
+example (prm : RowParams) (src : Source) (act : ActId) (tok : Tok) (x : String)
+    (scope : List (String × String)) (lookup : scope.lookup tok.text = some x)
+    (next : List (String × Held) → Row SourcePt) :
+    withExpr prm src act scope 3
+      (.node "expr" [.node "atom" [.node "place" [.node "pbase" [.leaf tok]]]])
+      (fun h => next [(x, h)]) =
+    readRefs (fun _ => act) [x] [] next := by
+  simp [withExpr, withAtom, withPlace, withSteps, Tree.kids, measured?, namedLast?, lookup, readRefs]
+
 /-- The machines of one schedule: at each step the next that `pick` takes. -/
 def schedule (c : SiteCode) (env : Env) (pick : Nat → Nat → Nat) :
     Nat → Machine SourcePt → List (Machine SourcePt)
