@@ -51,7 +51,7 @@ theorem edge_write_cut (covered : StepStaysCovered) (formed : AcceptedCodeFormed
 can be recovered before proving occupancy of the complete parent. -/
 def ProjectedPaths {σ : StateSetting} (T : State σ) (b : ArrivalAt σ) (t : RefTarget)
     (g : Held) (ty : σ.Ty) : Prop :=
-  ∀ d, T.formal? t.root = some d → d.mode = none → d.writes ≠ [] → t.path ≠ [] →
+  ∀ d, T.formal? t.root = some d → d.writes ≠ [] → t.path ≠ [] →
     ∀ x ∈ g.typedPlaces ty, ∃ y ∈ rootPlaces T b t.root, LedFrom σ b.store y.1 y.2 x.1 x.2
 
 theorem projected_at_cut {σ : StateSetting} {T : State σ} {u : SValuation} {b : ArrivalAt σ}
@@ -59,7 +59,7 @@ theorem projected_at_cut {σ : StateSetting} {T : State σ} {u : SValuation} {b 
     (laws : StateLaws σ) (cover : CoversUnder σ T b u) (al : Alive σ T u b A)
     (settled : Settled σ T u b.store A t g ty) (rooted : T.formalsRooted = true) :
     ProjectedPaths T b t g ty :=
-  fun _ formal mode writes ne => projected_copy_paths laws cover al settled formal mode rooted writes ne
+  fun _ formal writes ne => projected_copy_paths laws cover al settled formal rooted writes ne
 
 /-- The target uses the whole original cell. Its holder may now have
 another version and its current binding need not be valid. -/
