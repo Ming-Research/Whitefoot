@@ -115,4 +115,7 @@ private def linkedTrial : Bool :=
 
 #guard linkedTrial
 
+#print axioms Kernel.SuppliedCreation.ObjectEntry.flow
+#print axioms Kernel.CreationFlow.at_source
+
 end CellCreation

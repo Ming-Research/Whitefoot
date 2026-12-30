@@ -1,3 +1,4 @@
+import Whitefoot.CreationFlow
 import Whitefoot.OwnProofs.RowNext
 import Whitefoot.OwnProofs.WalkOrder
 import Whitefoot.Prelude.Linked
@@ -189,6 +190,35 @@ theorem ObjectEntry.row {store : Store} {events : List RowEvent} {kind : ObjKind
   unfold NodeMap.creationType
   rw [node, mark, op, kindEq]
   cases k <;> rfl
+
+/-- Identify the two rows from the same definition that executed the
+creation. The conclusion also constrains later uses of either row. -/
+theorem ObjectEntry.flow {pt next : CallPoint P} {reach : StrandReach} {act : ActId}
+    {store out : Store} {events : List RowEvent} {kind : ObjKind}
+    {walk : Owned → List ObjId} {value : Owned} {dest : Place}
+    (link : ObjectEntry c tc points pt)
+    (ran : execRow reach (Code.rowAt c pt act) store [] =
+      .ok out events (.create kind walk value dest next)) :
+    CreationFlow c pt next kind walk := by
+  obtain ⟨i, _, fn, name, param, k, rfl, _, _, _, _, linked, _⟩ := link
+  have first : ∀ a, Code.rowAt c (.enter i) a = takeArg tc a param fun h =>
+      (ObjectOp.create k (releaseWalk tc param.type)).apply h (resultPlace a) (.resume i) := by
+    intro a
+    change (match c.definitions[i]? with
+      | some x => x.first a
+      | none => .outside "unknown prelude entry") = _
+    rw [linked]
+    rfl
+  rw [first] at ran
+  obtain ⟨rfl, rfl, _, rfl, _⟩ := objectArgument (tc := tc) (param := param)
+    (a := act) (k := k) (w := releaseWalk tc param.type) (resume := .resume i) ran
+  refine CreationFlow.of_rows (by intro eq; cases eq) first ?_
+  intro a
+  change (match c.definitions[i]?.bind (·.after) with
+    | some row => row a
+    | none => .outside "unknown prelude continuation") = _
+  rw [linked]
+  rfl
 
 /-- The same successful step that introduced the object fixes its identity
 and type throughout the suffix. The value comes from the constructor's

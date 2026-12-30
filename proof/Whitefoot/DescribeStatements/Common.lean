@@ -1,3 +1,4 @@
+import Whitefoot.CreationFlow
 import Whitefoot.SuppliedConditions
 import Whitefoot.StateCallsAgree
 import Whitefoot.ComparedCalls
@@ -804,7 +805,8 @@ def SuppliedShare (src : SourceProgram) (m : Machine SourcePt) (s : StrandId)
     m.store.get? ((Place.binding f.act x).redirectBy st.reach.redirect) = some (.owned value) ∧
     execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
       .ok store events (.create .shared (releaseWalk (R.cells src) own) value dest next) ∧
-    (R.layout src).supplied next = some name
+    (R.layout src).supplied next = some name ∧
+    CreationFlow (R.code src) f.point next .shared (releaseWalk (R.cells src) own)
 
 /-- Where no strand of the machine holds the shared object `o`, its state is
 an owned value while the object is live, and a value there is one of the type

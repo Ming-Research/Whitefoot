@@ -355,7 +355,7 @@ private def frameChecks (l : Linked) (env : Env) (input : EntryStart) (formed : 
 
 /-- Witness the successful private creation before checking the ownership
 reading. The creator is not the source frame that invoked shared_new. -/
-private def sharedBirth (instanceName := "shared_new#0") (expected := byte) (argument := codeV 5)
+private def sharedBirthAt (candidate : LP) (instanceName := "shared_new#0") (expected := byte) (argument := codeV 5)
     (missing := false) (op := "shared_new") : Option Bool := do
   let p := test false
   let l ← p.linked
@@ -373,7 +373,7 @@ private def sharedBirth (instanceName := "shared_new#0") (expected := byte) (arg
       r.supplied f.point == some instanceName)
     let arg := (Place.binding f.act "value").redirectBy st.reach.redirect
     guard (m.store.get? arg == some (.owned argument))
-    let .ok _ _ (.create .shared release v dest (.resume 0)) :=
+    let .ok _ _ (.create .shared release v dest resume) :=
       execRow st.reach (Code.rowAt c f.point f.act) m.store [] | none
     guard (v == codeV 5 && (release v).isEmpty && dest == resultPlace f.act)
     let input := if missing then { m with store := m.store.setRoot arg.root none } else m
@@ -383,16 +383,27 @@ private def sharedBirth (instanceName := "shared_new#0") (expected := byte) (arg
     let obj ← next.obj? o
     let .shared := obj.kind | none
     guard (next.store.root? (.state o) == some (.owned v))
-    return strandCreation c [] points m st == some (o, expected)
+    let resumed ← next.strand? []
+    let top ← resumed.frames.head?
+    guard (resume == .resume 0 && top.point == resume && top.act == f.act)
+    let .ok _ _ (.ret [.handle returned]) :=
+      execRow resumed.reach (Code.rowAt c top.point top.act) next.store [] | none
+    guard (returned == o)
+    return strandCreation c [] points m st == some (o, expected) &&
+      r.supplied candidate == some "shared_new#0" && candidate == resume && candidate != f.point
 
-#guard (sharedBirth (missing := false)).isSome
-#guard sharedBirth (missing := false) == some true
-#guard (sharedBirth (instanceName := "shared_new#1")).isNone
-#guard sharedBirth (expected := Ty.u64) == some false
-#guard (sharedBirth (argument := codeV 6)).isNone
-#guard (sharedBirth (missing := true)).isNone
-#guard sharedBirth (op := "frozen_new") == some false
-#guard sharedBirth (op := "decision_cell_new") == some false
+private def sharedBirth := sharedBirthAt (.resume 0) (missing := false)
+
+#guard sharedBirth.isSome
+#guard sharedBirth == some true
+#guard sharedBirthAt (.resume 1) == some false
+#guard sharedBirthAt (.enter 0) == some false
+#guard (sharedBirthAt (.resume 0) (instanceName := "shared_new#1")).isNone
+#guard sharedBirthAt (.resume 0) (expected := Ty.u64) == some false
+#guard (sharedBirthAt (.resume 0) (argument := codeV 6)).isNone
+#guard (sharedBirthAt (.resume 0) (missing := true)).isNone
+#guard sharedBirthAt (.resume 0) (op := "frozen_new") == some false
+#guard sharedBirthAt (.resume 0) (op := "decision_cell_new") == some false
 
 /-- Inspect each ready row of the definition on the linked code. Local
 bindings cannot be PassedIn, and a close continues in the same instance. -/
