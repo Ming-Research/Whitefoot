@@ -601,13 +601,20 @@ fn a_reason_is_reached_only_with_its_rule_and_condition() {
     assert!(unreached_reasons(&[printed("REL-1", 5)]).contains(&"ManyBinders"));
 }
 
-/// [SHARE-2] The repair must admit both a read and a firing via the source.
+/// [SHARE-2] The full repair walk checks every listed program, but
+/// cannot detect an alternative missing from the list.
 #[test]
-fn cancellation_write_repairs() {
-    let pair = super::shared_state::SHARED_STATE
-        .iter()
+fn cancellation_write_lists_both_repairs() {
+    let pair = all_pairs()
         .find(|pair| pair.name == "cancel-state-write.wf")
         .expect("the external cancellation write");
     assert_eq!(pair.repaired.len(), 2);
-    check_pair(pair).expect("both printed alternatives must check");
+    for operation in ["s^.fired", "std::time::cancel_fire("] {
+        assert!(
+            pair.repaired.iter().any(|source| {
+                std::str::from_utf8(source).expect("repair source").contains(operation)
+            }),
+            "missing cancellation repair using {operation}"
+        );
+    }
 }
