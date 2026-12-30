@@ -698,6 +698,7 @@ import Whitefoot.FirstCaseProof.DivisionPart4
 import Whitefoot.FirstCaseProof.DivisionPart5
 import Whitefoot.FirstCaseProof.DivisionClosure
 import Whitefoot.FirstCaseWhole
+import Whitefoot.HandBack
 import Whitefoot.MemberRows
 import Whitefoot.MemberRowsProof
 import Whitefoot.RootNames
