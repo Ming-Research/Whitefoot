@@ -12,10 +12,10 @@ is `EntriesApartAt`.
 namespace Kernel
 namespace ViewsProof
 
-variable {T K : Type} [DecidableEq T] [ContractReads K] {tc : TypeCells T} {pr : Nat → Nat → Query T → Bool}
-  {bodies : OwnProgram T} {prog : Prog T K} {states : String → Nat → OverlapAt T} {vm : ViewMap}
+variable {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K] {tc : TypeCells T}
+  {pr : Nat → Nat → Query T → Bool} {bodies : OwnProgram T} {prog : Prog T K} {states : String → Nat → OverlapAt T} {vm : ViewMap}
 
-omit [ContractReads K] in
+omit [TypeSys T] [ContractReads K] in
 /-- The entry of chapter 7's row over a place that one of chapter 9's
 covers. -/
 theorem entry_over (rows : rowsAgree bodies prog states vm = true) {fn j : Nat} {b : Body T} {node : Node T}
@@ -61,23 +61,19 @@ theorem entry_over (rows : rowsAgree bodies prog states vm = true) {fn j : Nat} 
         rw [place]
         exact (List.take_prefix _ _).trans (steps ▸ List.take_prefix _ _)
 
-/-- A function's covers with its contract left out are its row's. -/
+omit [TypeSys T] [ContractReads K] in
+/-- A path of a function's row that covers a place is an entry's. -/
 theorem row_covers {self : Boundary T K} {o : OverlapAt T} {r : RPlace T} {write : Bool}
-    (h : ((comparedCovers ({ self with requires := [], ensures := [] } : Boundary T K)).any fun (w, c) =>
-      (!write || w) && o.covers c r) = true) :
+    (h : (self.rowCovers.any fun (w, c) => (!write || w) && o.covers c r) = true) :
     ∃ e ∈ self.row, (write = true → e.cat = .writes) ∧ o.covers ⟨.refParam e.root, e.steps⟩ r = true := by
   obtain ⟨⟨w, c⟩, hc, says⟩ := List.any_eq_true.mp h
   obtain ⟨kind, covers⟩ := Bool.and_eq_true_iff.mp says
-  unfold comparedCovers at hc
-  rcases List.mem_append.mp hc with row | foot
-  · obtain ⟨e, he, eq⟩ := List.mem_map.mp row
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
-    refine ⟨e, he, ?_, covers⟩
-    intro write'
-    rw [write', Bool.not_true, Bool.false_or] at kind
-    exact beq_iff_eq.mp kind
-  · obtain ⟨x, hx, _⟩ := List.mem_map.mp foot
-    simp [selfFootprint, footprintAt] at hx
+  obtain ⟨e, he, eq⟩ := List.mem_map.mp hc
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
+  refine ⟨e, he, ?_, covers⟩
+  intro write'
+  rw [write', Bool.not_true, Bool.false_or] at kind
+  exact beq_iff_eq.mp kind
 
 /-- The part of `RealizesProgram` about an answer that two places are apart,
 from the row and what the entries select. -/
@@ -96,7 +92,7 @@ theorem apartGround_of_views (va : ViewsAgree tc pr bodies prog states vm) (alon
   have row := alone f listed (vm.node fn j) p q (by rw [name]; exact says)
   rw [name] at row
   have over : ∀ {r : RPlace T} {write : Bool} {x : String}, r.root = .refParam x →
-      ((comparedCovers ({ f.boundary with requires := [], ensures := [] } : Boundary T K)).any fun (w, c) =>
+      (f.boundary.rowCovers.any fun (w, c) =>
         (!write || w) && (states (vm.name fn) (vm.node fn j)).covers c r) = true →
       ∃ e ∈ b.row, (write = true → e.cat = .writes) ∧
         ∀ w, (w = true → e.cat = .writes) → entryCovers tc (pr fn j) x w r e = true := by
@@ -107,14 +103,14 @@ theorem apartGround_of_views (va : ViewsAgree tc pr bodies prog states vm) (alon
       rw [root] at root'
       exact (SRoot.refParam.inj root').symm
     exact ⟨y, hy, fun h => cat' (cat h), fun w hw => entry_covers (param.trans eq) hw root steps⟩
-  unfold rowApart at row
+  unfold coversApart at row
   dsimp only at row
   obtain ⟨resolved, row⟩ := Bool.and_eq_true_iff.mp row
   unfold apartGround
   dsimp only
   refine Bool.and_eq_true_iff.mpr ⟨resolved, ?_⟩
-  have opened : ∀ x s, besideOpened ({ f.boundary with requires := [], ensures := [] } : Boundary T K)
-      (states (vm.name fn) (vm.node fn j)) ⟨.refParam x, []⟩ ⟨.state s, []⟩ = true → (b.isRefParam x && b.atomicBinders.contains s) = true := by
+  have opened : ∀ x s, besideOpened f.boundary (states (vm.name fn) (vm.node fn j))
+      ⟨.refParam x, []⟩ ⟨.state s, []⟩ = true → (b.isRefParam x && b.atomicBinders.contains s) = true := by
     intro x s h
     unfold besideOpened at h
     dsimp only at h
@@ -124,7 +120,7 @@ theorem apartGround_of_views (va : ViewsAgree tc pr bodies prog states vm) (alon
     rw [hv] at num
     have here := List.all_eq_true.mp (Bool.and_eq_true_iff.mp num).2 j
       (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hn).1)
-    have binders := of_decide_eq_true (Bool.and_eq_true_iff.mp here).2
+    have binders := of_decide_eq_true (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp here).2).1
     rw [binders] at isOpened
     refine Bool.and_eq_true_iff.mpr ⟨?_, isOpened⟩
     have sig := functionsAll_at cl.signatures hb hf
@@ -142,6 +138,34 @@ theorem apartGround_of_views (va : ViewsAgree tc pr bodies prog states vm) (alon
     dsimp only
     rw [mode, named]
     simp
+  have twoStates : ∀ s u, statesApart (states (vm.name fn) (vm.node fn j)) ⟨.state s, []⟩ ⟨.state u, []⟩ = true →
+      (b.atomicBinders.contains s && b.atomicBinders.contains u && b.decl? s != b.decl? u) = true := by
+    intro s u h
+    unfold statesApart at h
+    dsimp only at h
+    have num := functionsAll_at cl.numbered hb hf
+    try dsimp only at num
+    rw [hv] at num
+    have here := List.all_eq_true.mp (Bool.and_eq_true_iff.mp num).2 j
+      (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hn).1)
+    obtain ⟨names, types⟩ := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp here).2
+    have binders := of_decide_eq_true names
+    obtain ⟨_, h⟩ := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).2
+    obtain ⟨⟨x, t⟩, memS, h⟩ := List.any_eq_true.mp h
+    obtain ⟨atS, h⟩ := Bool.and_eq_true_iff.mp h
+    obtain ⟨⟨y, t'⟩, memU, h⟩ := List.any_eq_true.mp h
+    obtain ⟨atU, differ⟩ := Bool.and_eq_true_iff.mp h
+    obtain rfl : x = s := beq_iff_eq.mp atS
+    obtain rfl : y = u := beq_iff_eq.mp atU
+    have typeS := of_decide_eq_true (List.all_eq_true.mp types _ memS)
+    have typeU := of_decide_eq_true (List.all_eq_true.mp types _ memU)
+    dsimp only at typeS typeU
+    rw [typeS, typeU, ← binders]
+    refine Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr
+      ⟨List.contains_iff_mem.mpr (List.mem_map.mpr ⟨_, memS, rfl⟩),
+        List.contains_iff_mem.mpr (List.mem_map.mpr ⟨_, memU, rfl⟩)⟩, ?_⟩
+    have ne : t ≠ t' := bne_iff_ne.mp differ
+    exact bne_iff_ne.mpr fun eq => ne (Prod.mk.inj (Option.some.inj eq)).1
   cases hp : p.root with
   | refParam x =>
     cases hq : q.root with
@@ -197,6 +221,13 @@ theorem apartGround_of_views (va : ViewsAgree tc pr bodies prog states vm) (alon
       dsimp only at row ⊢
       refine opened y s ?_
       unfold besideOpened at row ⊢
+      rw [hp, hq] at row
+      exact Bool.and_eq_true_iff.mpr ⟨rfl, (Bool.and_eq_true_iff.mp row).2⟩
+    | state u =>
+      rw [hp, hq] at row
+      dsimp only at row ⊢
+      refine twoStates s u ?_
+      unfold statesApart at row ⊢
       rw [hp, hq] at row
       exact Bool.and_eq_true_iff.mpr ⟨rfl, (Bool.and_eq_true_iff.mp row).2⟩
     | _ => rw [hp, hq] at row; cases row

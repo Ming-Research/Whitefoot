@@ -68,6 +68,7 @@ instance : TypeSys Cell where
   variants _ := none
   resultParts _ := none
   step _ _ := none
+  invariantReads _ _ _ := []
 
 def cells : TypeCells Cell where
   copy _ := true
@@ -88,6 +89,8 @@ def cells : TypeCells Cell where
     | .word, v => v.isInt 64 false
   releaseAction _ := false
   word := .word
+  size _ := none
+  noValue _ := false
 
 /-- The dispatch on the value read. -/
 def select : Held → Row Pt

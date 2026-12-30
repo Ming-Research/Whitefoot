@@ -52,11 +52,13 @@ structure Same (x X : Strand P) : Prop where
 
 theorem Same.refl (x : Strand P) : Same x x := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-/-- The next row of the strand `x` at `u` begins an atomic statement on `o`. -/
+/-- The next row of the strand `x` at `u` begins an atomic statement that names
+`o`. -/
 def Begins [Code C P] (c : C) (u : Machine P) (x : Strand P) (o : ObjId) : Prop :=
-  ∃ (f : Frame P) (fs : List (Frame P)) (s : Store) (evs : List RowEvent) (hd : Atomic) (next : P),
+  ∃ (f : Frame P) (fs : List (Frame P)) (s : Store) (evs : List RowEvent) (t : ObjId) (hd : Atomic) (next : P),
     x.mode = .run ∧ x.pending = [] ∧ x.frames = f :: fs ∧
-      execRow x.reach (Code.rowAt c f.point f.act) u.store [] = .ok s evs (.atomicBegin o hd next)
+      execRow x.reach (Code.rowAt c f.point f.act) u.store [] = .ok s evs (.atomicBegin t hd next) ∧
+      o ∈ hd.held t
 
 /-- What the record `X` that a strand's step sets keeps of its record `x` at
 the machine `u` the step is taken from: what it was started with, and an
@@ -105,6 +107,9 @@ structure Born (x X y : Strand P) : Prop where
   starter : y.member = true → y.starter = X.id ∧ X.completed = false ∧ X.pending = [] ∧
     X.mode.joins y.id = true ∧ y.within = X.reach.holding ∧ y.withinReadOnly = X.reach.readOnly ∧
     X.reach.redirect <:+ y.redirect
+  layer : y.redirect = [] ∨ ∃ ids cells next, X.mode = .joining ids cells next ∧
+    y.redirect = (((List.range cells.length).zip cells).map fun (i, cl) =>
+      (cl.places, copyPlace (y.id, 0) i)) ++ X.reach.redirect
   copies : ∀ e ∈ y.redirect, e ∈ X.reach.redirect ∨ ∃ i, e.2 = copyPlace (y.id, 0) i
 
 /-- Strands `v` and `w` are different members of one site of `n` whose
@@ -214,6 +219,8 @@ theorem launch_born (s o : StrandId) (site : Nat) (cells : List Cell) (r : Stran
         (y.id ∈ (startMembers m s o site cells r i entries).2 ∧ y.holding = [] ∧ y.mode = .run ∧
           y.pending = [] ∧ (∃ n, y.id = o ++ [n]) ∧ y.member = true ∧ y.starter = s ∧ y.within = r.holding ∧
           y.withinReadOnly = r.readOnly ∧ r.redirect <:+ y.redirect ∧
+          y.redirect = (((List.range cells.length).zip cells).map fun (i, cl) =>
+            (cl.places, copyPlace (y.id, 0) i)) ++ r.redirect ∧
           ∀ e ∈ y.redirect, e ∈ r.redirect ∨ ∃ i, e.2 = copyPlace (y.id, 0) i)
   | [], _, _, _, h => .inl h
   | (entry, args) :: rest, m, i, y, h => by
@@ -225,10 +232,12 @@ theorem launch_born (s o : StrandId) (site : Nat) (cells : List Cell) (r : Stran
         z.id = o ++ [(m.counts o).started] ∧ z.holding = [] ∧ z.mode = .run ∧ z.pending = [] ∧
         z.member = true ∧ z.starter = s ∧ z.within = r.holding ∧ z.withinReadOnly = r.readOnly ∧
         r.redirect <:+ z.redirect ∧
+          z.redirect = (((List.range cells.length).zip cells).map fun (i, cl) =>
+            (cl.places, copyPlace (z.id, 0) i)) ++ r.redirect ∧
         ∀ e ∈ z.redirect, e ∈ r.redirect ∨ ∃ i, e.2 = copyPlace (z.id, 0) i := by
       unfold startNext
       rw [Machine.emit_strands]
-      refine ⟨_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ⟨_, rfl⟩, fun e he => ?_⟩
+      refine ⟨_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ⟨_, rfl⟩, rfl, fun e he => ?_⟩
       rcases List.mem_append.mp he with new | old
       · obtain ⟨⟨i, cl⟩, _, rfl⟩ := List.mem_map.mp new
         exact .inr ⟨i, rfl⟩
@@ -366,9 +375,8 @@ theorem Launched.starts {o : StrandId} {site i : Nat} {u m n n' : Machine P} {id
     exact ⟨k, k', by rw [members]; exact hk, by rw [members]; exact hk', rest⟩
 
 theorem begun_atomic {o o' : ObjId} {h : Atomic} {seen : List (Held × Nat)} {next : P}
-    (hb : (Mode.atomic o h seen next : Mode P).begun o' = true) : o' = o := by
-  simp only [Mode.begun, beq_iff_eq] at hb
-  exact hb.symm
+    (hb : (Mode.atomic o h seen next : Mode P).begun o' = true) : o' ∈ h.held o :=
+  List.contains_iff_mem.mp hb
 
 /-! ## Handles before a row's control -/
 
@@ -444,36 +452,56 @@ theorem counted_of_handles {A B : Machine P} {o : ObjId}
     simp at h
     omega
 
-/-- An atomic statement begins only on an object that has a handle. -/
+/-- A statement begins only on objects each of which has a handle. -/
+theorem begins_counted {s : StrandId} : ∀ {os : List ObjId} {m n : Machine P}, beginStatements m s os = .ok n →
+    ∀ o ∈ os, Counted m o
+  | [], _, _, _, _, mem => by cases mem
+  | a :: os, m, n, ok, o, mem => by
+    simp only [beginStatements] at ok
+    split at ok
+    · cases ok
+    rename_i m' first
+    simp only [beginStatement] at first
+    split at first
+    · rename_i ob found
+      split at first
+      · rename_i positive
+        cases first
+        by_cases same : o = a
+        · subst same
+          exact ⟨ob, found, by simpa using positive⟩
+        · rcases List.mem_cons.mp mem with eq | mem
+          · exact absurd eq same
+          · obtain ⟨ob', found', nz⟩ := begins_counted ok o mem
+            rw [obj?_emit, FrameStep.obj?_setObj_other m _ same] at found'
+            exact ⟨ob', found', nz⟩
+      · cases first
+    · cases first
+
+/-- An atomic statement begins only on objects that have a handle. -/
 theorem begin_counted {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame P}
     {callers : List (Frame P)} {accs : List Access} {eff e : List Effect} {o : ObjId} {hd : Atomic}
     {n : P} (h : applyControl env m1 st f callers (.atomicBegin o hd n) accs eff = .next m₂ e) :
-    Counted m1 o := by
+    ∀ i ∈ hd.held o, Counted m1 i := by
   simp only [applyControl] at h
   split at h
   · cases h
   · split at h
     · rename_i _ hb
-      unfold beginStatement at hb
-      split at hb
-      · rename_i ob found
-        split at hb
-        · rename_i positive
-          exact ⟨ob, found, by simpa using positive⟩
-        · cases hb
-      · cases hb
+      exact begins_counted hb
     · cases h
 
 /-- A step of a strand waiting at an atomic statement on `o` reads a word of
-its guard or tries it again, waiting on `o` still, or takes effect, holding
-`o` and running. -/
+its guard or tries it again, waiting at the statement still, or takes effect,
+holding what the statement names and running. -/
 theorem atomic_record [Code C P] {c : C} {env : Env} {m m₂ : Machine P} {s : StrandId}
     {st : Strand P} {e : List Effect} {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P}
     (hend : m.ended = none) (hs : m.strand? s = some st) (hc : st.completed = false)
     (hx : m.exhausted env = false) (hp : st.pending = []) (hm : st.mode = .atomic o hd seen next)
     (h : stepStrand c env m s = .next m₂ e) :
     ∃ X : Strand P, m₂.strands = setL m.strands X ∧ (Same st X ∧
-      (∀ o', o' ∈ X.holding → o' ∈ st.holding ∨ o' = o) ∧ ∀ o', X.mode.begun o' = true → o' = o) := by
+      (∀ o', o' ∈ X.holding → o' ∈ st.holding ∨ o' ∈ hd.held o) ∧
+        ∀ o', X.mode.begun o' = true → o' ∈ hd.held o) := by
   simp only [stepStrand, hend, hs, hc, hx, hp, hm, Bool.false_eq_true, ↓reduceIte] at h
   simp only [atomicStep] at h
   split at h
@@ -491,7 +519,7 @@ theorem atomic_record [Code C P] {c : C} {env : Env} {m m₂ : Machine P} {s : S
           ⟨Same.goto (by constructor <;> rfl) _, ?_, ?_⟩
         · intro o' m
           rw [goto_holding] at m
-          exact Or.inr (List.mem_singleton.mp m)
+          exact Or.inr m
         · intro o' hb
           rw [goto_mode] at hb
           simp [Mode.begun] at hb
@@ -529,10 +557,11 @@ theorem ownStep [Code C P] {c : C} {env : Env} {u u' : Machine P} {s : StrandId}
           (fun _ => by rw [goto_mode]; rfl))
     | atomic o hd seen next =>
       obtain ⟨X, hs, same, hh, hb⟩ := atomic_record hend look active room hp hm raw
-      have hx : Holds x o := Or.inr (by rw [hm]; simp [Mode.begun])
+      have hx : ∀ i ∈ hd.held o, Holds x i := fun i named =>
+        Or.inr (by rw [hm]; exact List.contains_iff_mem.mpr named)
       exact Records.set look active rfl hs
-        (Follows.of same (fun o' m => Or.elim (hh o' m) Or.inl (fun eq => by rw [eq]; exact hx))
-          (fun o' b => Or.inl (by rw [hb o' b]; exact hx)))
+        (Follows.of same (fun o' m => Or.elim (hh o' m) Or.inl (hx o'))
+          (fun o' b => Or.inl (hx o' (hb o' b))))
     | run =>
       rw [stepStrand_row hend look active room hp hm] at raw
       unfold rowStep at raw
@@ -574,7 +603,7 @@ theorem ownStep [Code C P] {c : C} {env : Env} {u u' : Machine P} {s : StrandId}
             · exact Records.set look active hM1s hs
                 (Follows.keep ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl (fun _ hb => hb))
           | tail entry args rel =>
-            exact Records.set look active hM1s (ReplaySteps.tail_strands raw)
+            exact Records.set look active hM1s (Strands.tail_strands raw)
               (Follows.keep ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl (fun _ hb => hb))
           | start entry args dest next walk =>
             simp only [applyControl] at raw
@@ -598,7 +627,7 @@ theorem ownStep [Code C P] {c : C} {env : Env} {u u' : Machine P} {s : StrandId}
             rcases List.mem_append.mp hy with old | new
             · exact .inl (by rw [← hM1s]; exact old)
             · cases List.mem_singleton.mp new
-              refine .inr ⟨⟨rfl, rfl, rfl, ⟨_, by rw [origin]⟩, fun _ => rfl, fun h => (by cases h),
+              refine .inr ⟨⟨rfl, rfl, rfl, ⟨_, by rw [origin]⟩, fun _ => rfl, fun h => (by cases h), .inl rfl,
                 fun _ h => absurd h List.not_mem_nil⟩, fun rec => ?_⟩
               obtain ⟨here, before, prior⟩ := hM1t rec
               exact start_log rfl (by exact here) (by exact prior) (fun _ hk => (bind_quiet hk).1) rfl rec
@@ -619,10 +648,10 @@ theorem ownStep [Code C P] {c : C} {env : Env} {u u' : Machine P} {s : StrandId}
                     rw [Strands.setCounts_strands, hM1s]
                     exact look)) (Follows.idle ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl (fun _ => rfl)) ?_
                 intro y hy
-                rcases launch_born _ _ _ _ _ _ _ _ y hy with old | ⟨mem, h1, h2, h0, h3, h4, h5, h6, h7, h8, h9⟩
+                rcases launch_born _ _ _ _ _ _ _ _ y hy with old | ⟨mem, h1, h2, h0, h3, h4, h5, h6, h7, h8, layer, h9⟩
                 · exact .inl (by rw [← hM1s]; exact old)
                 · refine .inr ⟨⟨h1, h2, h0, by rw [origin]; exact h3, fun h => ?_, fun _ =>
-                    ⟨h5, active, hp, ?_, h6, h7, h8⟩, h9⟩, fun rec => ?_⟩
+                    ⟨h5, active, hp, ?_, h6, h7, h8⟩, .inr ⟨_, _, _, rfl, layer⟩, h9⟩, fun rec => ?_⟩
                   · rw [h4] at h
                     cases h
                   · show List.contains _ y.id = true
@@ -646,12 +675,13 @@ theorem ownStep [Code C P] {c : C} {env : Env} {u u' : Machine P} {s : StrandId}
             exact Records.set look active hM1s (ReplaySteps.scopeExit_exact raw)
               (Follows.keep ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl (fun _ hb => hb))
           | atomicBegin o hd next =>
-            have counted := counted_of_handles (hM1o o) (begin_counted raw)
+            have counted := begin_counted raw
             obtain ⟨_, hs⟩ := Strands.ctlAtomicBegin_strands raw
             refine Records.set look active hM1s hs (Follows.of ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
               (fun o' m => Or.inl m) (fun o' hb => ?_))
-            rw [begun_atomic hb]
-            exact Or.inr ⟨counted, _, _, _, _, _, _, hm, hp, frames, ran⟩
+            have named := begun_atomic hb
+            exact Or.inr ⟨counted_of_handles (hM1o o') (counted o' named),
+              _, _, _, _, _, _, _, hm, hp, frames, ran, named⟩
           | atomicEnd next =>
             obtain ⟨_, _, _, hs⟩ := ReplaySteps.atomicEnd_pend raw
             exact Records.set look active hM1s hs (Follows.of ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
@@ -805,6 +835,18 @@ theorem All.step [Code C P] {c : C} {env : Env} {src : StepSource} {u u' : Machi
       · exact keepCounted inv step handle.1
     · simp [Holds, born.holding, born.mode, Mode.begun] at held
   · exact old t (same ▸ ht) o held
+
+/-- A step that changes no object and leaves a strand holding only what one
+held before keeps it. -/
+theorem All.unmoved {u u' : Machine P} (h : All u) (objects : u'.objects = u.objects)
+    (back : ∀ t ∈ u'.strands, ∃ x ∈ u.strands, ∀ o, Holds t o → Holds x o) : All u' := by
+  intro t ht o held
+  obtain ⟨x, hx, holds⟩ := back t ht
+  obtain ⟨b, found, alive⟩ := h x hx o (holds o held)
+  refine ⟨b, ?_, alive⟩
+  unfold Machine.obj? at found ⊢
+  rw [objects]
+  exact found
 
 /-- Along an execution whose machines count their handles. -/
 theorem All.along [Code C P] {c : C} {env : Env} {u v : Machine P} (path : Reaches c env u v)

@@ -101,6 +101,8 @@ def arrayCells : TypeCells T where
   scalar _ v := v.isInt 64 false
   releaseAction _ := false
   word := u64
+  size _ := none
+  noValue _ := false
 
 /-- A fixture with a configurable comparison row and theory step. -/
 def cxWith (cmp : String → Option Cmp) (contra : List Rel → Bool := fun _ => false)
@@ -571,14 +573,12 @@ def elementOf (r : String) : HeaderLoc := { root := r, steps := [.place (.index 
 
 /-- The locations of the reference the root `x` holds, one for each root it
 names. -/
-def locationsOf (st : Cx) (x : String) (outer : List HeaderInfo := []) : List HeaderLoc :=
-  ((st.rootVer x).toList.flatMap (st.locations fun c => outer.findSome? (·.locOf c))).foldl joinLoc []
+def locationsOf (st : Cx) (x : String) : List HeaderLoc :=
+  ((st.rootVer x).toList.flatMap st.allLocations).foldl joinLoc []
 
 /-- Whether a next input adds nothing to the locations a header has. -/
-def settledAt (h : HeaderInfo) (input : Cx) (outer : List HeaderInfo := []) : Bool :=
-  h.summaries.all fun (x, ls) =>
-    ((input.rootVer x).toList.flatMap (input.locations fun c => (h :: outer).findSome? (·.locOf c))).foldl
-      joinLoc ls == ls
+def settledAt (h : HeaderInfo) (input : Cx) : Bool :=
+  h.summaries.all fun (x, ls) => ((input.rootVer x).toList.flatMap input.allLocations).foldl joinLoc ls == ls
 
 namespace Summary
 
@@ -706,6 +706,8 @@ def base : List (String × Owned) := [("entry lo", u 5), ("entry hi", u 9)]
 #guard factBad hdr a1 (val a1 base [("L i value", o 0)])
 #guard !contentBad hdr a1 (val a1 base [("L i value", o 0)])
 #guard !nextBinder entering h a0 a1
+-- The formation check of what the next inputs keep refuses it too.
+#guard !h.countsIn entering input
 
 /-- The next-header input whose next value is 6, the binder's 5 plus one. -/
 def input6 : Cx :=
@@ -1893,14 +1895,10 @@ end HeaderType
 The loop writes only `xs[i].hi`. Its first iteration leaves slot 1 vacant and
 its second refills it with a pair whose `lo` is 7, where it was 4 on entering
 the loop. The header version reads `xs[1].lo` at its entering value in every
-iteration [STATE-5], so no own value gives the third arrival's content.
-`UnwrittenKept` refuses the first step: `headerOverlay` takes `hi` alone from
-the later content, and a slot that holds no value there leaves the slot as it
-was. It took a slot's presence from the later content before, so both steps
-passed the comparison with the content just before, and `UnwrittenKept` also
-asks every earlier content to agree with the later arrival's where it agrees
-with the arrival's before. The entering version's content is fixed by
-`KeepsInputs`. -/
+iteration [STATE-5], so no own value gives the third arrival's content. The
+check of the header's list refuses both inputs (`HeaderInfo.keptByNexts`): each
+writes the array whole, of which the header lists `hi` alone. The entering
+version's content is fixed by `KeepsInputs`. -/
 
 namespace VacatedSlot
 
@@ -1913,8 +1911,8 @@ def o2 : Owned := arr [some (pairV 1 9 3), some (pairV 7 9 7)]
 def ty : T := T.arr T.pair
 
 #guard [o0, o1, o2].all (cxTyped · ty)
--- Neither step passes `UnwrittenKept`'s comparison of an ordinary root: a loop
--- that writes `hi` alone neither vacates a slot nor fills one.
+-- The overlay takes `hi` alone from the later content: a slot that holds no value
+-- there stays as it was, and one that holds none before stays vacant.
 #guard headerOverlay cx false o0 o1 ty pats == arr [some (pairV 1 8 3), some (pairV 4 5 6)]
 #guard headerOverlay cx false o1 o2 ty pats == arr [some (pairV 1 9 3), none]
 #guard headerOverlay cx false o0 o2 ty pats == arr [some (pairV 1 9 3), some (pairV 4 9 6)]
@@ -1935,229 +1933,29 @@ def v (w : Owned) : SValuation := val (at_ w) [("entry xs", o0)] [("L xs", .owne
 #guard contentBad hdr (at_ o2) (v o2)
 #guard contentBad hdr (at_ o2) (v (arr [some (pairV 1 9 3), none]))
 
-/-! An honest iteration, which keeps both slots and writes only their `hi`,
-passes the premise for every earlier content (`honestRound`), and neither step
-above does. -/
+/-- A next input that writes from the header's state. -/
+def writes (acts : List (Act cx)) : Cx := hdr.applyAll acts
+def whole (w : Owned) : Cx := writes [.lit "next" w ty, .write "xs" [] (.value "next") "xs1"]
+/-- One that writes `hi` of slot 1. -/
+def rise : Cx :=
+  writes [.lit "one" (u 1) u64, .lit "next" (u 8) u64, .write "xs" [.index "one", .field "hi"] (.value "next") "xs1"]
 
-theorem roots_eq : entering.roots = [("xs", entryVerName "xs")] := by decide +kernel
-theorem formal_none : entering.formal? "xs" = none :=
-  Option.isNone_iff_eq_none.mp (by decide +kernel)
-theorem ty_eqT : (entering.tyOf (entryVerName "xs")).map asT = some ty := by decide +kernel
-theorem ty_eq : entering.tyOf (entryVerName "xs") = some ty := by
-  have hb := ty_eqT
-  revert hb
-  cases entering.tyOf (entryVerName "xs") with
-  | none => intro hb; simp at hb
-  | some y =>
-    intro hb
-    have hy : asT y = ty := Option.some.inj hb
-    exact congrArg some hy
-theorem projection_none : (entering.projectionOf "xs").isSome = false := by decide +kernel
-theorem pats_eq : (h.writes.filter (·.1 == "xs")).map (·.2) = pats := by decide +kernel
-
-def p1 : Owned := arr [some (pairV 1 8 3), some (pairV 4 8 6)]
-def p2 : Owned := arr [some (pairV 1 9 3), some (pairV 4 9 6)]
-
-theorem stored_o0 : (at_ o0).store.get? (pl "xs") = some (.owned o0) := by decide +kernel
-theorem stored_o1 : (at_ o1).store.get? (pl "xs") = some (.owned o1) := by decide +kernel
-theorem stored_o2 : (at_ o2).store.get? (pl "xs") = some (.owned o2) := by decide +kernel
-theorem stored_p1 : (at_ p1).store.get? (pl "xs") = some (.owned p1) := by decide +kernel
-theorem stored_p2 : (at_ p2).store.get? (pl "xs") = some (.owned p2) := by decide +kernel
-
-theorem mem_roots : ("xs", entryVerName "xs") ∈ entering.roots := by
-  rw [roots_eq]
-  exact List.mem_singleton.mpr rfl
-
-example : ¬ UnwrittenKept cx entering h (at_ o0) (at_ o1) := by
-  intro hk
-  unfold UnwrittenKept at hk
-  have hr := hk.2.2.2 ("xs", entryVerName "xs") mem_roots (pl "xs") rfl
-  simp only [formal_none, stored_o0, stored_o1, ty_eq, projection_none, pats_eq] at hr
-  exact (by decide +kernel : headerOverlay cx false o0 o1 ty pats ≠ o1) hr.1
-
-example : ¬ UnwrittenKept cx entering h (at_ o1) (at_ o2) := by
-  intro hk
-  unfold UnwrittenKept at hk
-  have hr := hk.2.2.2 ("xs", entryVerName "xs") mem_roots (pl "xs") rfl
-  simp only [formal_none, stored_o1, stored_o2, ty_eq, projection_none, pats_eq] at hr
-  exact (by decide +kernel : headerOverlay cx false o1 o2 ty pats ≠ o2) hr.1
-
-theorem field_hiT : (cx.field T.pair "hi").map (fun p => (p.1, asT p.2)) = some (1, u64) := by
-  decide +kernel
-theorem field_hi : cx.field T.pair "hi" = some (1, u64) := by
-  have hb := field_hiT
-  revert hb
-  cases cx.field T.pair "hi" with
-  | none => intro hb; simp at hb
-  | some p =>
-    intro hb
-    have hy : (p.1, asT p.2) = (1, u64) := Option.some.inj hb
-    exact congrArg some hy
-
-/-- The path to `hi` in slot `k`. -/
-def hiAt (k : Nat) : Path := [Layout.slots, k, 1]
-
-/-- The numbers of the slots a content has. -/
-def slotNumbers (o : Owned) : List Nat := ((o.at? [Layout.slots]).map Owned.partNumbers).getD []
-
-/-- The parts that `hi` below a subscript names, in any setting whose arrays
-hold their elements in one slot sequence. -/
-theorem hi_parts {σ : StateSetting} {arrTy el fieldTy : σ.Ty} (o : Owned) (hsl : σ.slotsPath arrTy = [Layout.slots])
-    (hel : σ.element arrTy = some el) (hf : σ.field el "hi" = some (1, fieldTy)) :
-    ChangedPlace.partsIn σ false o arrTy { path := [.index "i", .field "hi"] } = (slotNumbers o).map hiAt := by
-  show ChangedPlace.partsFrom σ false o arrTy { path := [.index "i", .field "hi"] } = _
-  rw [StateProof.HeaderPlaces.partsFrom_path (c := { path := [.index "i", .field "hi"] }) rfl
-    fun x hx => SStep.noConfusion (Option.some.inj hx)]
-  have field : ∀ w : Option Owned, wildParts σ false w el [.field "hi"] = [([1], fieldTy)] := by
-    intro w
-    simp only [wildParts, hf, List.map_cons, List.map_nil]
-  have below : slotsBelow σ false arrTy = [Layout.slots] := hsl
-  have held : ((some o).bind fun a => a.at? (slotsBelow σ false arrTy)) = o.at? [Layout.slots] := by
-    rw [below]
-    exact Option.bind_some ..
-  show List.map Prod.fst (wildParts σ false (some o) arrTy [.index "i", .field "hi"]) = _
-  unfold slotNumbers
-  rw [wildParts, hel, held]
-  cases o.at? [Layout.slots] with
-  | none => rfl
-  | some c =>
-    show List.map Prod.fst (c.partNumbers.flatMap fun k => (wildParts σ false (c.at? [k]) el [.field "hi"]).map
-      fun x => (slotsBelow σ false arrTy ++ k :: x.1, x.2)) = List.map hiAt c.partNumbers
-    have named : (fun k => (wildParts σ false (c.at? [k]) el [.field "hi"]).map
-        fun x => (slotsBelow σ false arrTy ++ k :: x.1, x.2)) = fun k => [(hiAt k, fieldTy)] := by
-      funext k
-      rw [field, below]
-      first | done | rfl
-    rw [named]
-    generalize c.partNumbers = L
-    induction L with
-    | nil => rfl
-    | cons k L ih =>
-      rw [List.flatMap_cons, List.map_append, ih]
-      rfl
-
-/-- The overlay takes `hi` in each slot of the content it starts from. -/
-theorem over_eq (o w : Owned) :
-    headerOverlay cx false o w ty pats = ((slotNumbers o).map hiAt).foldl (takeFrom w) o :=
-  congrArg (List.foldl (takeFrom w) o) (hi_parts (σ := cx) o rfl rfl field_hi)
-
-/-- What is above every `hi` keeps its shape. -/
-theorem fold_shape (w : Owned) (x : Path) (hx : x.length < 3) : ∀ (L : List Nat) (o : Owned),
-    shapeAt (some ((L.map hiAt).foldl (takeFrom w) o)) x = shapeAt (some o) x
-  | [], _ => rfl
-  | k :: L, o => by
-    rw [List.map_cons, List.foldl_cons, fold_shape w x hx L]
-    exact StateProof.HeaderPlaces.take_shape fun hp => by
-      have hl := hp.length_le
-      simp only [hiAt, List.length_cons, List.length_nil] at hl
-      omega
-
-/-- A part with the shape of a pair is one that can hold a new `hi`. -/
-theorem hi_settable {o : Owned} {k : Nat} (h : shapeAt (some o) [Layout.slots, k] = some (some (false, 0, 3)))
-    (y : Option Owned) : (o.setAt (hiAt k) y).isSome = true := by
-  rw [StateProof.CallWrites.shapeAt_some] at h
-  obtain ⟨c, hc, hs⟩ := Option.map_eq_some_iff.1 h
-  refine (StateProof.setAt_isSome [Layout.slots, k] o 1 y).2 ⟨c, hc, StateProof.setAt_lt ?_ y⟩
-  cases c
-  case agg hp t ps =>
-    simp only [Owned.shape, Option.some.injEq, Prod.mk.injEq] at hs
-    show 1 < ps.length
-    omega
-  all_goals cases hs
-
-/-- Above `hi` the later content holds aggregates. -/
-theorem above_hi (x : Path) (k : Nat) (hk : k = 0 ∨ k = 1) (hx : x <+: hiAt k) (hne : ¬ hiAt k <+: x) :
-    (shapeAt (some p2) x).join.isSome = true := by
-  have hl : x.length < 3 := by
-    refine Nat.lt_of_le_of_ne hx.length_le fun he => hne ?_
-    rw [hx.eq_of_length he]
-    exact List.prefix_refl _
-  have ht := List.prefix_iff_eq_take.1 hx
-  generalize x.length = n at hl ht
-  clear hx hne
-  subst ht
-  rcases hk with rfl | rfl <;> rcases n with _ | _ | _ | n <;> first | decide +kernel | omega
-
-open StateProof.HeaderPlaces in
-theorem keeps (o0 : Owned) (h0 : headerOverlay cx false o0 p1 ty pats = p1) :
-    headerOverlay cx false o0 p2 ty pats = p2 := by
-  rw [over_eq] at h0 ⊢
-  -- The parts taken are the `hi` of slots 0 and 1.
-  have shape : ∀ x : Path, x.length < 3 → shapeAt (some o0) x = shapeAt (some p1) x := fun x hx => by
-    rw [← fold_shape p1 x hx (slotNumbers o0) o0, h0]
-  have hn : slotNumbers o0 = [0, 1] := by
-    have h := shape [Layout.slots] (by decide)
-    rw [show shapeAt (some p1) [Layout.slots] = some (some (false, 0, 2)) by decide +kernel,
-      StateProof.CallWrites.shapeAt_some] at h
-    obtain ⟨c, hc, hs⟩ := Option.map_eq_some_iff.1 h
-    unfold slotNumbers
-    rw [hc]
-    cases c
-    case agg hp t ps =>
-      simp only [Owned.shape, Option.some.injEq, Prod.mk.injEq] at hs
-      exact congrArg List.range hs.2.2
-    all_goals cases hs
-  rw [hn] at h0 ⊢
-  change takeFrom p1 (takeFrom p1 o0 (hiAt 0)) (hiAt 1) = p1 at h0
-  change takeFrom p2 (takeFrom p2 o0 (hiAt 0)) (hiAt 1) = p2
-  have hs0 := hi_settable ((shape [Layout.slots, 0] (by decide)).trans (by decide +kernel)) (p2.at? (hiAt 0))
-  have hs1 := hi_settable ((shape [Layout.slots, 1] (by decide)).trans (by decide +kernel)) (p2.at? (hiAt 1))
-  have first : (takeFrom p2 o0 (hiAt 0)).at? (hiAt 0) = p2.at? (hiAt 0) := take_taken (by decide +kernel) hs0
-  have zero := take_own (q := hiAt 1) first
-  have one : (takeFrom p2 (takeFrom p2 o0 (hiAt 0)) (hiAt 1)).at? (hiAt 1) = p2.at? (hiAt 1) := by
-    rcases take_part (q := hiAt 0) hs1 with hs | hs
-    · exact take_taken (by decide +kernel) hs
-    · exact take_own hs
-  have hp : takeFrom p2 (takeFrom p2 p1 (hiAt 0)) (hiAt 1) = p2 := by decide +kernel
-  refine StateProof.CallWrites.value_ext _ _ p2 (Nat.le_refl _) fun x => ?_
-  by_cases a0 : hiAt 0 <+: x
-  · exact .inl (at_below zero a0)
-  by_cases a1 : hiAt 1 <+: x
-  · exact .inl (at_below one a1)
-  have hshape : shapeAt (some (takeFrom p2 (takeFrom p2 o0 (hiAt 0)) (hiAt 1))) x = shapeAt (some p2) x := by
-    have h1 : shapeAt (some p1) x = shapeAt (some o0) x := by rw [← h0, take_shape a1, take_shape a0]
-    have h2 : shapeAt (some p2) x = shapeAt (some p1) x := by rw [← hp, take_shape a1, take_shape a0]
-    rw [take_shape a1, take_shape a0, h2, h1]
-  by_cases b0 : x <+: hiAt 0
-  · refine .inr ⟨hshape, ?_⟩
-    rw [hshape]
-    exact above_hi x 0 (.inl rfl) b0 a0
-  by_cases b1 : x <+: hiAt 1
-  · refine .inr ⟨hshape, ?_⟩
-    rw [hshape]
-    exact above_hi x 1 (.inr rfl) b1 a1
-  left
-  have h1 : p1.at? x = o0.at? x := by rw [← h0, take_beside a1 b1, take_beside a0 b0]
-  have h2 : p2.at? x = p1.at? x := by rw [← hp, take_beside a1 b1, take_beside a0 b0]
-  rw [take_beside a1 b1, take_beside a0 b0, h2, h1]
-
-/-- An honest iteration passes the corrected premise. -/
-theorem honestRound : UnwrittenKept cx entering h (at_ p1) (at_ p2) := by
-  unfold UnwrittenKept
-  refine ⟨rfl, rfl, fun x _ _ _ => rfl, ?_⟩
-  intro r hr p hp
-  rw [roots_eq, List.mem_singleton] at hr
-  subst hr
-  obtain rfl : p = pl "xs" := Option.some.inj (hp.symm.trans rfl)
-  simp only [formal_none, stored_p1, stored_p2, ty_eq, projection_none, pats_eq]
-  exact ⟨by decide +kernel, keeps⟩
+#guard h.formedIn entering [whole o1, whole o2, rise]
+#guard h.keptByNexts entering [rise]
+#guard [o1, o2].all fun w => !h.keptByNexts entering [whole w]
 
 end VacatedSlot
 
 /-! ## HeaderCoversEveryIteration: a root emptied and refilled across two iterations
 
-The loop writes only `x.hi`. `UnwrittenKept` lets a written root's content
-change from or to no value at all, comparing nothing, wherever the header
-lists the root as written, whatever the place written. So the first
-iteration may consume `x` and the second may give it a pair whose `lo` is 7,
-where it was 1 on entering the loop: each step passes, while the header
-version reads `x.lo` at its entering value in every iteration [STATE-5]. The
-header covers neither arrival: whatever its own value, it holds the entering
+The loop writes only `x.hi`. Its first iteration consumes `x` and its second
+gives it a pair whose `lo` is 7, where it was 1 on entering the loop, while the
+header version reads `x.lo` at its entering value in every iteration [STATE-5].
+The header covers neither arrival: whatever its own value, it holds the entering
 content with at most `hi` changed. A program empties a root only by a write of
-the whole root, which the header does not list. The corrected premise lets a
-root's content change from or to no value only where the loop replaces its
-binding, so it refuses the first step, and a loop that writes the whole root
-passes it (`wholeStep`). -/
+the whole root. `UnwrittenKept` lets a root's content change from or to no value
+only where the loop replaces its binding, so it refuses the first step, and a
+loop that writes the whole root passes it (`wholeStep`). -/
 
 namespace VacatedRoot
 
@@ -2186,62 +1984,52 @@ def back : Cx := entering.applyAll [.lit "next" o2 ty, .write "x" [] (.value "ne
 theorem roots_eq : entering.roots = [("x", entryVerName "x")] := by decide +kernel
 theorem formal_none : entering.formal? "x" = none :=
   Option.isNone_iff_eq_none.mp (by decide +kernel)
-theorem ty_eqT : (entering.tyOf (entryVerName "x")).map asT = some ty := by decide +kernel
-theorem ty_eq : entering.tyOf (entryVerName "x") = some ty := by
-  have hb := ty_eqT
-  revert hb
-  cases entering.tyOf (entryVerName "x") with
-  | none => intro hb; simp at hb
-  | some y =>
-    intro hb
-    have hy : asT y = ty := Option.some.inj hb
-    exact congrArg some hy
 theorem stored0 : a0.store.get? (pl "x") = some (.owned o0) := by decide +kernel
 theorem stored1 : a1.store.get? (pl "x") = none := by decide +kernel
-theorem stored2 : a2.store.get? (pl "x") = some (.owned o2) := by decide +kernel
 theorem kept_not : h.replacesBinding "x" = false := by decide +kernel
 
 theorem mem_roots : ("x", entryVerName "x") ∈ entering.roots := by
   rw [roots_eq]
   exact List.mem_singleton.mpr rfl
 
-/-- The corrected premise refuses the first step: a write of `x.hi` does not
-empty `x`. -/
+/-- A write of `x.hi` does not empty `x`. -/
 example : ¬ UnwrittenKept cx entering h a0 a1 := by
   intro hk
   unfold UnwrittenKept at hk
   have hr := hk.2.2.2 ("x", entryVerName "x") mem_roots (pl "x") rfl
-  simp only [formal_none, stored0, stored1, ty_eq, kept_not] at hr
-  revert hr
-  decide +kernel
+  dsimp only at hr
+  rw [formal_none, stored0, stored1, kept_not] at hr
+  rcases hr with same | replaced | ⟨_, _, _, owned⟩
+  · cases same
+  · cases replaced
+  · cases owned
 
 /-- A loop that writes the whole root may empty it. -/
 def hWhole : HeaderInfo := { name := "L", writes := [("x", { path := [] })] }
 
 theorem wholeStep : UnwrittenKept cx entering hWhole a0 a1 := by
   unfold UnwrittenKept
-  refine ⟨rfl, rfl, fun x _ _ _ => rfl, ?_⟩
+  refine ⟨fun _ _ => rfl, rfl, fun x _ _ _ => rfl, ?_⟩
   intro r hr p hp
   rw [roots_eq, List.mem_singleton] at hr
   subst hr
   obtain rfl : p = pl "x" := Option.some.inj (hp.symm.trans rfl)
-  simp only [formal_none, stored0, stored1, ty_eq]
-  first
-    | exact Or.inr (by decide +kernel)
-    | decide +kernel
+  dsimp only
+  rw [formal_none]
+  exact Or.inr (Or.inl (by decide +kernel))
 
 end VacatedRoot
 
 /-! ## HeaderCoversEveryIteration: a root that holds a reference and is written below
 
-`typedHeld` holds of a reference at every type with neither a range nor
-variants, so a state may cover an arrival at which a root of a struct type
-holds a reference. The loop writes `x.hi`. The entering state covers the
+`typedHeld` held of a reference at every type with neither a range nor
+variants, so a state could cover an arrival at which a root of a struct type
+holds a reference. The loop writes `x.hi`. The entering state covered the
 arrival on entering the loop. A header version's content was an overlay of
 owned values only, so it was no content or an owned one whatever own value
-the valuation gave it, while the store holds the reference. A reference has
-no part for a changed place to name, so the version now holds the entering
-content, and every valuation covers the arrival. -/
+the valuation gave it, while the store holds the reference. A reference is now a
+content of reference types alone, so neither state covers the arrival. A struct
+there is covered. -/
 
 namespace StoredReference
 
@@ -2254,8 +2042,13 @@ def v (own : Option Held) : SValuation :=
   val a [] (("z", held) :: own.toList.map fun w => ("L x", w))
 
 #guard entering.WellFormed && h.formedIn entering [entering]
-#guard covers entering a (v none)
-#guard [some held, none, some (.owned (pairV 1 2 3))].all fun own => covers hdr a (v own)
+#guard !typedHeld cx held T.pair
+#guard !covers entering a (v none)
+#guard [some held, none, some (.owned (pairV 1 2 3))].all fun own => !covers hdr a (v own)
+
+/-- The arrival with a struct at `x`. -/
+def aPair : ArrivalAt cx := arriveCx [("x", .owned (pairV 4 5 6)), ("y", .owned (pairV 1 2 3))]
+#guard covers entering aPair (val aPair [] [("z", .owned (pairV 4 5 6))])
 
 end StoredReference
 
@@ -2508,17 +2301,25 @@ def supplied (h : HeaderInfo) : SValuation := h.withSummaries pointers a v
 #guard (summary "q").formedIn pointers [pointers] && summaryAgreement cxF pointers (summary "q") (supplied (summary "q")) a
 #guard (problems (header cxF neverF pointers (summary "q")) (supplied (summary "q"))).isEmpty
 
+-- A reference that has ended may have been formed through a map's key, and
+-- keeps the key's place. A value that is no reference is none.
+def ended (x : Held) : ArrivalAt cxF :=
+  { a with store := storeOf [("s", .ref (pl "t")), ("p", .range (pl "s").run []), ("t", o 1), ("q", x)] }
+def agrees (x : Held) : Bool :=
+  summaryAgreement cxF pointers (summary "q") ((summary "q").withSummaries pointers (ended x) v) (ended x)
+#guard agrees (.ref (pl "t")) && agrees (.ref (pl "t") [pl "s"]) && !agrees (o 1)
+
 end FormalSummary
 
 /-! ## HeaderCoversEveryIteration: a formal's parameter that left the state
 
-`UnwrittenKept` and the header's version of a written referent find a
+What two iterations keep of a written referent, and its header version, find a
 formal's capture, and the arguments its observations take their positions
 from, at the parameters' places in the entry store. While a state has a
 parameter's root it says what the entry store holds there. A state whose
 parameter `p` has left it does not, so the entering state below covers an
-arrival that places `p` where the entry store holds another reference: the
-comparison reads that reference's target, which the loop leaves alone, and
+arrival that places `p` where the entry store holds another reference: what
+is read there is that reference's target, which the loop leaves alone, and
 the header keeps the earlier content of the referent, which the loop
 changed. `HeaderInfo.formedIn` now asks that the entering state has the root
 of each parameter a formal reads. -/
@@ -2537,7 +2338,7 @@ def at_ (z : Int) : ArrivalAt cx :=
     history := ([] : List Root),
     place := fun r => some (pl (if r == "p^" then "obj" else if r == "p" then "q" else r)), took := fun _ => none }
 def v (z : Int) : SValuation := val (at_ z) [("entry p^", u 1)] [("&p", .ref (pl "obj"))]
-/-- What the comparison of two iterations finds through the formal's capture. -/
+/-- What an arrival's store holds where the formal's capture leads. -/
 def compared (z : Int) : List (Option Owned) :=
   entering.known.map fun (_, d) => ((at_ z).capture d).bind (captureContents (at_ z).store)
 
@@ -2645,7 +2446,7 @@ same two elements in the other order. Each content's element shows the one
 part of its `hi` at the subscript the tag of that `hi` maps there, 0 or 1, so
 the joined lists are equal. The loop changes `hi`, so the overlay has the
 later one, whose tag maps subscript 0, and its group `b` asks for subscript 1,
-which it does not have. `formalAgreement` and `UnwrittenKept` compare each region's
+which it does not have. `formalAgreement` compares each region's
 observations with their own (`observedEach`), by which the two contents
 differ. -/
 
@@ -3083,7 +2884,16 @@ now reads the least value in both cases. -/
 
 namespace UntakenOwn
 
-open UntakenValue (cxI CxI sigI)
+open UntakenValue (cxI CxI)
+
+/-- `UntakenValue`'s parameters with `x` of the type `u8`, that of `m`, which the
+comparison `m < x` takes [OP-17]. -/
+def sigI : EntrySig cxI :=
+  { fn := "f", params := ([("x", u8, false), ("s", T.insn, false)] : List (String × T × Bool)),
+    contract := { params := ["x", "s"], result := "result", requires := [], ensures := [] }, ctx := {} }
+
+/-- The content of `x`, 9. -/
+def nine : Owned := .int 8 false 9
 
 def base : CxI := (stateAtEntry cxI sigI).applyAll [.read "vx" "x" []]
 def onBranch : CxI := base.applyAll [.own "m" u8]
@@ -3093,13 +2903,14 @@ def joined : CxI := join cxI "J" fork [compared, fork]
 
 /-- An arrival that took the second input of both joins, `x` at 9. -/
 def a : ArrivalAt cxI :=
-  { store := storeOf [("x", o 9), ("s", .owned (jump 4))], entry := storeOf [("x", o 9), ("s", .owned (jump 4))],
+  { store := storeOf [("x", .owned nine), ("s", .owned (jump 4))],
+    entry := storeOf [("x", .owned nine), ("s", .owned (jump 4))],
     history := ([] : List Root), place := fun r => some (pl r),
     took := fun j => if j == "K" || j == "J" then some 1 else none }
 
 /-- The valuation that gives `m` the content `h`. -/
 def vWith (h : Held) : SValuation :=
-  { base := fun x => [("entry x", u 9), ("entry s", jump 4)].lookup x,
+  { base := fun x => [("entry x", nine), ("entry s", jump 4)].lookup x,
     own := fun x => if x == "m" then some h else none, took := a.took, place := a.place }
 def probsO (st : CxI) (h : Held) : List String := (checkCovers cxI st a (vWith h) (fun _ => "")).problems
 
@@ -4066,6 +3877,28 @@ def readsAll (w : Owned) := both.all (exitReads stSetting rSig.contract (returni
 #guard (owedAtExit rSig.contract (.propagated 0) false (fun _ => some 1)).isEmpty
 #guard (owedAtExit rSig.contract (.propagated 1) false (fun _ => some 1)).length == 1
 
+-- A route can bind a name absent from the contract's context but present
+-- in the setting's constant table. Even an unused binder prevents reading
+-- the selected clause, though the exit derives it (#2189).
+namespace RouteConstant
+
+def clause : Stated := .rel (.cmp .le (lit 0) (lit 1))
+def call (x : String) : CallInfo stSetting :=
+  let rt : Route := { result := none, variant := "Branch", binds := [{ field := "t", bound := x }] }
+  { callee := "f", values := [], result := "ret", resultTy := T.insn, site := "",
+    contract := { rSig.contract with ensures := [{ route := some rt, body := clause }] } }
+def goal : Obligation := .routed 0 1 clause
+def proved (x : String) : Bool :=
+  let sig := { rSig with contract := (call x).contract }
+  (call x).clausesFormed && ObligationProblem.derives (exitState sig StateProbe.OnRoute.atExit "ret" goal) goal
+def reads (x : String) := exitReads stSetting (call x).contract bare goal
+
+#guard proved "bt" && reads "bt"
+#guard proved "N" && !reads "N"
+#guard !{ call "N" with ctx := { consts := ["N"] } }.clausesFormed
+
+end RouteConstant
+
 end RouteReads
 
 /-! ## The type of a parameter's entry version at an exit
@@ -4965,7 +4798,7 @@ def mappedAt (st : Cx) (v : SValuation) (i : Int) (term : Term) : Bool :=
 
 -- Slicing a formal indexes its projection, even though the same
 -- element in the machine array lies below the slots descriptor.
-def logical : RangeSource := ⟨"p^", "s", some "p"⟩
+def logical : RangeSource := ⟨"p^", "s", some "p", []⟩
 def parentHeld : Option Held := some (.range (pl "xs").run [slot 0, slot 1])
 def childHeld : Option Held := some (.range (pl "xs").run [slot 1])
 #guard logical.versionPath none parentHeld (slot 1) == some [1]
@@ -5700,7 +5533,19 @@ private theorem frame_kept (r : Bool) : (a r).sameBut (left r) := by
 
 example (r : Bool) : ActTaken stSetting (before r) (v r) (a r) (left r) act := by
   refine ⟨{ cond := [], root := "q^", ver := "entry q^", path := [] }, slot 1, some (o 9),
-    ?_, rfl, ?_, ?_, ?_, ?_, put_second r, frame_kept r, ?_, ?_, ?_, ?_⟩
+    ?_, rfl, ?_, ?_, ?_, ?_, put_second r, frame_kept r, ?_, ?_, ?_, ?_, ?resolves, ?leaves⟩
+  case leaves =>
+    intro g eq
+    obtain rfl := Option.some.inj eq
+    exact ⟨u64, by cases r <;> rfl, by decide +kernel⟩
+  case resolves =>
+    intro none_ h t ty content type referent
+    cases r <;> first
+      | exact absurd (congrArg List.length none_) (by decide +kernel)
+      | (obtain rfl : Held.ref (slot 1) = h := Option.some.inj (show some (Held.ref (slot 1)) = some h from content)
+         obtain rfl : T.ref u64 = t := Option.some.inj (show some (T.ref u64) = some t from type)
+         obtain rfl : u64 = ty := Option.some.inj (show some u64 = some ty from referent)
+         exact ⟨{ cond := [], root := "q^", ver := "entry q^", path := [] }, rfl, rfl⟩)
   · cases r <;> exact List.mem_cons_self
   all_goals cases r <;> first | rfl | exact ⟨rfl, rfl⟩
 
@@ -5731,7 +5576,8 @@ def qTarget : RefTarget := { cond := [], root := "q^", ver := "entry q^", path :
     (some (.owned (.agg false 1 (Parts.ofList [some (u 2), some (u 2), some (u 0), some (projV [3, 9])]))))
   sameHeld (wrong.get? (slot 0)) (s.get? (slot 0)) &&
     sameHeld (wrong.get? (slot 1)) (some (o 9)) &&
-    !ancestorsKept s wrong (slot 1) && ancestorsKept s (left false).store (slot 1)
+    !ancestorsKept [("q^", slot 1)] s wrong ("q^", slot 1) &&
+    ancestorsKept [("q^", slot 1)] s (left false).store ("q^", slot 1)
 
 example (r : Bool) :
     CallReturned stSetting (before r) nested (v r) (a r) (left r) (nestedArgs r)
@@ -7723,6 +7569,20 @@ def storeNine : Act cx := .through "H r summary" [.index "i0"] (.value "nine") "
   sameHeld (read "xs") (some (.owned (storage (if r == "xs" then 9 else 7)))) &&
     sameHeld (read "ys") (some (.owned (storage (if r == "ys" then 9 else 8))))
 
+-- Each root can also have several shapes with a shared prefix. Rebinding
+-- from xs to ys must then still select just the latter root on the next visit.
+#guard
+  let ls := ["xs", "ys"].map fun r => { runOf r with cover := true }
+  let head := { h with summaries := [("r", ls)] }
+  let st := header cx never seed head
+  let next := st.perform rebind
+  let start := head.withSummaries seed (visit (cap "xs")) v
+  let finish := head.withSummaries next (visit (cap "ys")) v
+  head.formedIn seed [next] && rebind.formedIn st &&
+    covers st (visit (cap "xs")) start && covers next (visit (cap "ys")) start &&
+    summaryHolds seed head finish (visit (cap "ys")) && covers st (visit (cap "ys")) finish &&
+    SameAddress.chosen st "H r" finish == ["ys"]
+
 -- The choice of `xs` holds the holder's own run, and that run lies in `xs`
 -- and names a slot once.
 def saves (choice held : Held) : Bool :=
@@ -7819,7 +7679,7 @@ def later := h.withSummaries back (visit finish) arrived
 -- The header has no endpoint of its own for the run: its target names the
 -- saved reference alone.
 #guard (hdr.targetsOf hdr.nodes.length "H r").map (fun t => (t.root, t.path, t.capture, t.operands)) ==
-  [("xs", [], .saved (some .contiguous), [h.choiceName "r" "xs"])]
+  [("xs", [], .saved (runOf "xs"), [h.choiceName "r" "xs"])]
 #guard settledAt h back
 
 end ReboundRange
@@ -7840,7 +7700,7 @@ def acts : List (Act cx) :=
    cut "deeper" (childOf "viaP"), .declare "r" "r" "p" "r0"]
 def seed := operands.applyAll acts
 def locs (names : List String) : List HeaderLoc :=
-  (names.flatMap (seed.locations fun _ => none)).foldl joinLoc []
+  (names.flatMap seed.allLocations).foldl joinLoc []
 def info (names : List String) : HeaderInfo :=
   { name := "H", writes := [("r", { path := [] })], summaries := [("r", locs names)] }
 def runs (n : Nat) : HeaderLoc := { runOf "xs" with steps := List.replicate n (.run .range) }
@@ -7874,7 +7734,7 @@ def later := h.withSummaries back a first
 def again := cut "again" (childOf (h.summaryName "r"))
 def innerSeed := hdr.applyAll [again, .write "r" [] (.value "again") "inner r"]
 def inner : HeaderInfo :=
-  { name := "I", writes := [], summaries := [("r", locationsOf innerSeed "r" [h])] }
+  { name := "I", writes := [], summaries := [("r", locationsOf innerSeed "r")] }
 def innerInput (w : SValuation) :=
   inner.withSummaries innerSeed a (w.supply [("again", some held), ("again len", some (o 1))])
 #guard again.formedIn hdr && inner.formedIn innerSeed [] &&
@@ -8062,7 +7922,7 @@ def step (w : SValuation) := loop.withSummaries edge a (SelfSlice.keepInput w)
 def selected (w : SValuation) := SameAddress.chosen headState "I r" w
 
 #guard innerSeed.WellFormed && loop.formedIn innerSeed [edge] && headState.actsFormed body && edge.WellFormed &&
-  settledAt loop edge [h]
+  settledAt loop edge
 #guard [first, later, deepest].all fun w =>
   let v := start w
   let input := SelfSlice.keepInput v
@@ -8109,7 +7969,7 @@ def a2 := layer a1.1 "B"
 def a3 := layer a2.1 "C"
 def st := a3.1.applyAll [.read "parent" "r" [],
   SlicePositions.cut "last" (slice "i0" "i0" (some "parent")) 0]
-def seen := (st.locationsIn (fun _ => none) (st.nodes.length + 1) "last" []).2
+def seen := (st.locationsIn (fun _ => true) (fun _ _ => none) (st.nodes.length + 1) "last" []).2
 
 #guard a1.2 && a2.2 && a3.2 && st.WellFormed
 -- The two upper bounds differ, but both arms give one shape. Each join
@@ -8117,7 +7977,7 @@ def seen := (st.locationsIn (fun _ => none) (st.nodes.length + 1) "last" []).2
 -- once.
 #guard noRepeat (seen.map (·.1)) && seen.map (·.2.length) == seen.map fun _ => 1
 #guard ["A r", "B r", "C r", "last"].zipIdx.all fun (x, i) =>
-  st.locations (fun _ => none) x == [SlicePositions.runs (i + 2)]
+  st.allLocations x == [SlicePositions.runs (i + 2)]
 
 end SharedParents
 
@@ -8428,7 +8288,7 @@ example (piece : HeaderCoversEveryIteration) (σ : StateSetting) (derives : Stat
     (here : ArrivalAt σ) (out : SValuation → Prop) (v : SValuation)
     (sound : DerivesSound σ derives) (laws : StateLaws σ)
     (wf : entering.WellFormed = true) (wn : ∀ s ∈ nexts, s.WellFormed = true)
-    (valid : loop.formedIn entering nexts = true)
+    (valid : loop.formedIn entering nexts = true) (listed : loop.keptByNexts entering nexts = true)
     (apart : (headerValues σ derives entering loop).bindingsApart
       (loop.stated.flatMap Stated.names).eraseDups = true)
     (accepted : headerRejection derives loop entering nexts = none)
@@ -8438,7 +8298,7 @@ example (piece : HeaderCoversEveryIteration) (σ : StateSetting) (derives : Stat
       (FromHeader entering input loop here out)) :
     ∃ w, CoversUnder σ (header σ derives entering loop) here w ∧ FromHeader entering input loop here out w := by
   obtain ⟨w, hw, kept, selected, owns, _⟩ := piece σ derives entering loop nexts here sound laws
-    wf wn valid apart accepted input v out reached arrived reads
+    wf wn valid listed apart accepted input v out reached arrived reads
   exact ⟨w, hw, v, reached, covered, kept, selected, owns⟩
 
 end InnerInvariant
@@ -8470,7 +8330,7 @@ def withEntry := values.addNode (entryVerName "r") (.ver (.value "seven")) u64
 #guard !(bindRoot "r").formedIn withEntry && (bindRoot "s").formedIn withEntry
 
 def rangeNodes (root : String) : List Cx :=
-  let src : RangeSource := ⟨root, "cap", none⟩
+  let src : RangeSource := ⟨root, "cap", none, []⟩
   let s := values.addValue "cap" .own EqualExtents.refTy
   [s.addValue "item" (.slot "old" src [.index "seven"]) u64,
    s.addValue "items" (.projection "old" src) (T.projection u64),
@@ -10079,7 +9939,7 @@ def formed {σ : StateSetting} (st : State σ) (root : String) (place : SPath) (
 `written` gives, and `sameBut` by its construction. -/
 def taken {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (v : SValuation) (root : String) (place : SPath)
     (x ver : String) : Bool :=
-  formalValid st a root && (written st a v root place x).any fun (p, a') =>
+  formalValid st a root && leadsAlike σ st v a root place && (written st a v root place x).any fun (p, a') =>
     constantsKept σ.toRelSetting a.store a'.store && attributedWrite st a root p true && placeApart st a root p &&
       storeTyped σ (st.perform (.write root place (.value x) ver)) a'
 
@@ -10397,16 +10257,16 @@ it that lacks the premise and whose returned store no input of the versions
 covers. -/
 namespace CallWriteGaps
 
-/-- One entry of the row: it has one selected target, its places resolve
-before the call, and each is attributed, apart from what the other roots read
-before the call and, where `later` says so, after it, and below kept
-ancestors. -/
+/-- One entry of the row of a call that writes the places `written`: it has one
+selected target, its places resolve before the call, and each is attributed,
+apart from what the other roots read before the call and, where `later` says
+so, after it, and below kept ancestors. -/
 def entryReturned {σ : StateSetting} (st : State σ) (v : SValuation) (a a' : ArrivalAt σ) (later : Bool)
-    (w : String × RowRegion) : Bool :=
+    (written : List (String × Place)) (w : String × RowRegion) : Bool :=
   match (st.targetsOf st.nodes.length w.1).filter (RefTarget.selected v (evalAll σ v st)) with
   | [t] => (rowPlaces σ st v a.store w.1 t w.2).any fun qs => qs.all fun q =>
       attributedWrite st a t.root q && placeApart st a t.root q (atCall := true) &&
-        (!later || placeApart st a' t.root q (atCall := true)) && ancestorsKept a.store a'.store q
+        (!later || placeApart st a' t.root q (atCall := true)) && ancestorsKept written a.store a'.store (t.root, q)
   | _ => false
 
 /-- The premises of `CallReturned` for a call with no clauses, but for the
@@ -10417,7 +10277,7 @@ call. -/
 def returned {σ : StateSetting} (st : State σ) (info : CallInfo σ) (v : SValuation) (a a' : ArrivalAt σ)
     (later : Bool := true) : Bool :=
   info.formedIn st && st.WellFormed && WriteGaps.coveredBy st a v &&
-    (callWrites σ info st.canon).all (entryReturned st v a a' later) &&
+    (callWrites σ info st.canon).all (entryReturned st v a a' later (callPlaces σ st info v a.store)) &&
     shownAlike σ st v a a' (callPlaces σ st info v a.store) && lookupsKept st a a' (callPlaces σ st info v a.store) &&
     info.returnClauses.isEmpty && storeTyped σ st a' && constantsKept σ.toRelSetting a.entry a.store
 
@@ -10428,12 +10288,14 @@ def placesOf {σ : StateSetting} (st : State σ) (info : CallInfo σ) (v : SValu
     (st.singleTarget w.1).bind fun t => rowPlaces σ st v a.store w.1 t w.2
 
 /-- The word layout of `IndexSupport`, whose word 0 is the length, with the
-slots of all elements and of the window part `last`. -/
+slots of all elements and of the window parts `last` and `filled` [WIN-2]. A
+call that runs a body reads its row's `last` as `filled`. -/
 def layout (rows : List (String × RowRegion)) : StateSetting :=
   { IndexSupport.layout with
     rowWrites := fun _ => rows
     rowSlots := fun ty w sel idx => if sel == .window "last" then
         (IndexSupport.lengthWord w).bind fun n => if 0 < n then some [n.toNat] else none
+      else if sel == .window "filled" then (IndexSupport.lengthWord w).map fun n => (List.range n.toNat).map (· + 1)
       else WriteGaps.everySlot IndexSupport.layout.toRelSetting ty w sel idx }
 
 def arrival {rows : List (String × RowRegion)} (w : Owned) : ArrivalAt (layout rows) :=
@@ -10546,7 +10408,8 @@ def two (w r : RowRegion) : Bool :=
 -- A write of the length and a use of the window's last slot. The lookup of the
 -- slot reads the length, and a measure overlaps no slot [WIN-2].
 #guard two len.2 last.2
--- The row of the prelude's `take_back`.
+-- A row of the parts the prelude's `take_back` declares, in a function that
+-- runs a body.
 #guard premises [last, len] && compared [last, len] && compared [last]
 
 end Length
@@ -10824,8 +10687,9 @@ theorem not_from {σ : StateSetting} {st : State σ} {info : CallInfo σ} {a a' 
 
 end AfterCall
 
-/-! The row of the prelude's `place_back` in a function that observes the next
-slot itself. The call fills the slot after the last element and grows the
+/-! A call of the prelude's `place_back`, an operation table row, whose `next`
+is the one slot, in a function that observes that slot itself. The function's
+own row declares `next`, which covers every free slot of a call it makes. The call fills the slot after the last element and grows the
 length, so the next slot is another one after it, vacant in the version and
 in the store. Where the version has a value there, the return is refused. -/
 namespace Appended
@@ -10834,8 +10698,11 @@ def rows : List (String × RowRegion) :=
   [("p", { path := [], selection := .window "next" }), ("p", { path := [], selection := .measure "len" })]
 def env : StateSetting :=
   { layout rows with
+    rowOp := fun f => if f == "append" then some "place_back" else none
     rowSlots := fun ty w sel idx => if sel == .window "next" then
         (IndexSupport.lengthWord w).map fun n => [n.toNat + 1]
+      else if sel == .window "free" then
+        (IndexSupport.lengthWord w).map fun n => w.partNumbers.filter (n.toNat < ·)
       else (layout rows).rowSlots ty w sel idx }
 def info : CallInfo env :=
   { callee := "append", values := [], refs := [("p", "&p")], ctx := { params := [("p", T.ref (T.arr u64))] },

@@ -392,12 +392,12 @@ theorem measure_placed {j : String} {st V J : State σ} {a : ArrivalAt σ} {v : 
     (hc : contentIn (evalAll σ v J) n.name = some (.owned w)) (hz : σ.measure n.ty m w = some z)
     (hrange : inTypeRange σ (.owned (.int 64 false z)) (σ.int 64 false) = true)
     (hhas : S.has measured = false) (hne : ∀ x, measured ≠ entryVerName x)
-    (hT : Grows (S.measureRead measured name m) J) :
-    ∀ f ∈ (S.measureRead measured name m).facts, f ∈ S.facts ∨ FactTrue J a v f := by
+    (hT : Grows (S.measureRead measured name m false) J) :
+    ∀ f ∈ (S.measureRead measured name m false).facts, f ∈ S.facts ∨ FactTrue J a v f := by
   intro f hf
   have hS : Grows S J := (measureRead_grows S measured name m).trans hT
   have hnJ : n ∈ J.nodes := hS.nodes.subset hn
-  have hsp := measureRead_spec S measured name m hhas hne
+  have hsp := measureRead_spec S measured name m hhas hne false
   rcases hsp.facts f hf with h | ⟨ty', hty', h⟩
   · exact Or.inl h
   · have h1 : S.tyOf n.name = some n.ty := by
@@ -420,7 +420,6 @@ theorem measure_placed {j : String} {st V J : State σ} {a : ArrivalAt σ} {v : 
         simp only [nodeContent, contentValue_of hc, hJt, hz, Option.map_some]
       rw [h2, evalNode_val rfl, h3]
       exact filter_some_of hrange
-    rw [termOf_within hP.jwf hT (hsp.sub n hn)] at h
     exact Or.inr (measure_facts_true hP.laws hP.jwf a hnJ hk hJt hmJ (by rw [hcm]; rfl) h)
 
 /-! ### The facts of the bounded places -/
@@ -489,7 +488,7 @@ theorem measurePlace_cases (j : String) (fork : State σ) (remaining : List (Nat
         name = acc.1.unused (joinedVer j r ++ SPath.key pm.1 ++ " value") ∧
         measured = (acc.1.readInto name r pm.1).unused (name ++ "." ++ pm.2) ∧
         (measurePlace j fork remaining r acc pm).1 =
-          (acc.1.readInto name r pm.1).measureRead measured name pm.2) := by
+          (acc.1.readInto name r pm.1).measureRead measured name pm.2 false) := by
   unfold measurePlace
   dsimp only
   split
@@ -895,23 +894,18 @@ theorem rootJoined (h : Take j fork inputs i k st first J v) : ∀ q ∈ joinedR
   · have h1 : J.tyOf (joinedVer j q.1) = some ta := tyOf_of_mem (wf_parts h.jwf).1 hnodeJ
     rw [h1, tyOf_cases hw h.jwf h.sub (Or.inl hever), htb, hab]
 
-theorem roots (h : Take j fork inputs i k st first J v) {a : ArrivalAt σ} (hc : CoversUnder σ st a v) :
-    ∀ rv ∈ J.roots, ∃ p, a.place rv.1 = some p ∧
-      RootAgreement J (evalAll σ v J) a.entry a.store rv.1 rv.2 p := by
-  intro rv hrv
+/-- Both a common version and a newly joined version read the type and
+content of the root on the edge taken. -/
+theorem passed (h : Take j fork inputs i k st first J v) {rv : String × String} (hrv : rv ∈ J.roots) :
+    ∃ e, st.rootVer rv.1 = some e ∧ J.tyOf rv.2 = st.tyOf e ∧
+      contentIn (evalAll σ v J) rv.2 = contentIn (evalAll σ v st) e := by
   have hw := h.wf st h.mem
-  have hformal := formal_same hw h.jwf h.known
   rw [h.grows.roots] at hrv
   rcases joinVersions_roots j inputs _ _ h.baseHas rv hrv with ⟨q, hq, he⟩ | ⟨hm, hno⟩
   · obtain ⟨e, hr⟩ := h.rootJoined q hq
-    obtain ⟨p, hp, hra⟩ := hc.2.2.2.1 (q.1, e) (mem_of_lookup _ hr.root)
-    obtain ⟨m, hmem, hmn, ins, hmk⟩ := hr.node
     rw [he]
-    refine ⟨p, hp, rootAgreement_moved v hw h.jwf h.sub (hformal q.1) h.entry ?_ ?_ ?_ hra⟩
-    · rw [← hmn]
-      exact isVer_of_node h.jwf (h.grows.nodes.subset hmem) hmk
-    · rw [hr.content, content_cases v hw h.jwf h.sub (Or.inl hr.version)]
-    · rw [hr.type, tyOf_cases hw h.jwf h.sub (Or.inl hr.version)]
+    exact ⟨e, hr.root, hr.type.trans (tyOf_cases hw h.jwf h.sub (.inl hr.version)),
+      hr.content.trans (content_cases v hw h.jwf h.sub (.inl hr.version))⟩
   · have hver : st.rootVer rv.1 = some rv.2 := by
       cases hall : (liveInputs σ inputs).all fun (_, s) => s.rootVer rv.1 == some rv.2 with
       | true => exact beq_iff_eq.1 (List.all_eq_true.1 hall (i, st) h.taken)
@@ -922,10 +916,18 @@ theorem roots (h : Take j fork inputs i k st first J v) {a : ArrivalAt σ} (hc :
     have hem : (rv.1, rv.2) ∈ st.roots := mem_of_lookup _ hver
     have hiv := wf_rootVer hw (rv.1, rv.2) hem
     have hhas := has_of_isVer hiv
-    obtain ⟨p, hp, hra⟩ := hc.2.2.2.1 (rv.1, rv.2) hem
-    exact ⟨p, hp, rootAgreement_moved v hw h.jwf h.sub (hformal rv.1) h.entry
-      (by rw [isVer_cases hw h.jwf h.sub (Or.inl hhas)]; exact hiv)
-      (content_cases v hw h.jwf h.sub (Or.inl hhas)) (tyOf_cases hw h.jwf h.sub (Or.inl hhas)) hra⟩
+    exact ⟨rv.2, hver, tyOf_cases hw h.jwf h.sub (.inl hhas), content_cases v hw h.jwf h.sub (.inl hhas)⟩
+
+theorem roots (h : Take j fork inputs i k st first J v) {a : ArrivalAt σ} (hc : CoversUnder σ st a v) :
+    ∀ rv ∈ J.roots, ∃ p, a.place rv.1 = some p ∧
+      RootAgreement J (evalAll σ v J) a.entry a.store rv.1 rv.2 p := by
+  intro rv hrv
+  have hw := h.wf st h.mem
+  have hformal := formal_same hw h.jwf h.known
+  obtain ⟨e, root, ty, value⟩ := h.passed hrv
+  obtain ⟨p, hp, hra⟩ := hc.2.2.2.1 (rv.1, e) (mem_of_lookup _ root)
+  exact ⟨p, hp, rootAgreement_moved v hw h.jwf h.sub (hformal rv.1) h.entry
+    (wf_rootVer h.jwf rv hrv) value ty hra⟩
 
 /-- A literal of another input is false at the arrival, so what the join
 keeps under a literal is the input's own. -/
@@ -957,6 +959,18 @@ theorem chooses (h : Take j fork inputs i k st first J v) (hrem : (i, st) ∈ jo
     have hm' := (List.mem_filter.1 hm).1
     rw [hst] at hm'
     exact hc (c, j', ins) hm' hcond
+
+/-- A plain fact inherited at a join belongs to the actual input, even
+when the first live input used to enumerate common facts was another one. -/
+theorem plainBase (h : Take j fork inputs i k st first J v) {f : Fact}
+    (hf : f ∈ (baseOf j fork inputs first).facts) (hp : f.plain = true) : f ∈ st.facts := by
+  rcases List.mem_append.1 hf with hf | hf
+  · obtain ⟨hm, hall⟩ := List.mem_filter.1 hf
+    exact h.formed.fact first h.firstMem st h.mem f hm (List.all_eq_true.1 hall (i, st) h.taken)
+  · obtain ⟨⟨_, _⟩, _, hf⟩ := List.mem_flatMap.1 hf
+    obtain ⟨g, _, he⟩ := List.mem_map.1 hf
+    rw [← he] at hp
+    simp [Fact.plain] at hp
 
 /-- Each fact the join takes from its inputs is true at the arrival. -/
 theorem baseFacts (h : Take j fork inputs i k st first J v) {a : ArrivalAt σ}

@@ -155,7 +155,8 @@ theorem entry_fit_except {n j : Nat} {holes : List Path} {s : Sparse}
       rw [← read]
       cases qs with
       | nil => exact absurd rfl ne
-      | vacant _ | full _ _ => simp [Sparse.get, hq, Sparse.unpack]
+      | vacant _ | full _ _ =>
+        simp [Sparse.get, hq, Sparse.unpack, Sparse.present, Sparse.fits_numbers s 0 fits]
     rw [← Option.some.inj eq]
     exact fit
 

@@ -3,7 +3,7 @@ import Whitefoot.Modules.View
 /-!
 # Types and declarations (part L3)
 
-The types of chapter 6 of the draft and the declarations they name. A type is
+The types of chapter 6 of the specification and the declarations they name. A type is
 a primitive, a nominal type named by its declaration with its type, const and
 function arguments, a type parameter, or the referent of a reference kind, the run a
 `&[T]` or a `&Run<T>` names. Every nominal type, a program's own, a prelude

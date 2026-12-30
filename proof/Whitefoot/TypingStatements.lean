@@ -1,6 +1,7 @@
 import Whitefoot.TypingWalk
 import Whitefoot.RowPoints
 import Whitefoot.Front
+import Whitefoot.ContextParts
 
 /-!
 # Why no row is stuck on a type or on its form (parts L2 and L3)
@@ -16,12 +17,12 @@ run.
   a match or a forwarding construct dispatches on, whose value is then of the
   kind the walk gives.
 - `FormedRowsEnd` (#1927): in a source the grammar derives and chapter 4's
-  rules place, no row at a point the code reaches is stuck for a reason of its
-  form, whatever its reads give.
+  rules place, with every overlap site formed and permitted, no row at a point the code
+  reaches is stuck for a reason of its form, whatever its reads give.
 
 `SourceTyped` and `SourceFormed` are what a program owes them. Both are read
 of the source and the views, and speak of no run. That a reached row's reads
-give what the walk takes is part L4's: `EventReadsTyped` (#1925).
+give what the walk takes is part L4's (`readsTyped_of`).
 -/
 
 namespace Kernel
@@ -154,8 +155,8 @@ def TypedRowsEnd : Prop :=
     x.Sound tc code.base.params code.base.source → TypedRowEnds x tc code pt act tape
 
 /-- Every read of a row an execution reaches, and of the guard a strand
-evaluates once no other holds the object, gives a value of the kind chapter
-7's view gives its place. It follows from `EventReadsTyped` (`readsTyped_of`). -/
+evaluates once no other holds an object it names, gives a value of the kind chapter
+7's view gives its place (`readsTyped_of`). -/
 def ReadsTyped {T C P : Type} [DecidableEq T] [Code C P] (c : C) (env : Env) (tc : TypeCells T)
     (pr : Nat → Nat → Query T → Bool) (bodies : OwnProgram T) (nodeOf : P → Option (Nat × Nat))
     (runs : Nat → String → Option Bool) : Prop :=
@@ -166,22 +167,22 @@ def ReadsTyped {T C P : Type} [DecidableEq T] [Code C P] (c : C) (env : Env) (tc
       nodeAt? tc bodies pr fn j = some (cx, a, node) ∧
       RowAnswers tc x.reach (Code.rowAt c f.point f.act) (nodeTape kw cx (runs fn) a node) m.store) ∧
     ∀ o h seen next, x.mode = .atomic o h seen next → h.words.length ≤ seen.length →
-      m.strands.any (fun y => y.id != x.id && y.holding.contains o) = false →
+      (h.held o).any (fun i => m.strands.any fun y => y.id != x.id && y.holding.contains i) = false →
       ∃ fn j cx a node kw, nodeOf f.point = some (fn, j) ∧ nodeAt? tc bodies pr fn j = some (cx, a, node) ∧
-        node.beginsAtomic = true ∧ TestAnswers tc [o] (h.test (seen.map (·.1))) (guardTape kw cx (runs fn) a node) m.store
+        node.beginsAtomic = true ∧ TestAnswers tc (h.held o) (h.test (seen.map (·.1))) (guardTape kw cx (runs fn) a node) m.store
 
 /-! ## The form of rows -/
 
 /-- Whether a statement at a position is one its rows know beyond what the
 grammar derives: a delivery stands in a value initializer [GIVE-1]; a break
-or a continue in its loop [GRAM-13]; an atomic statement names one handle
+or a continue in its loop [GRAM-13]; an atomic statement names a handle
 [SHARE-2]; and its own executable nodes begin each place at a binding and
 write literals that have a value [FORM-5]. -/
 def statementPlaced (f : SourceFn) (pos : SPos) (s : Tree) : Bool :=
   (match s.prod with
     | "give_stmt" => (enclosingInit f.body pos).isSome
     | "break_stmt" | "continue_stmt" => (enclosingLoop f.body pos (labelOf s.kids)).isSome
-    | "atomic_stmt" => (atomicTargets s).length == 1
+    | "atomic_stmt" => !(atomicTargets s).isEmpty
     | _ => true) &&
     (ownNodes true ((s.tokens.length + 1) * 128) s).all fun n =>
       match n with
@@ -228,11 +229,20 @@ def FormedRowEnds (code : SiteCode) (pt : SourcePt) (act : ActId) : Prop :=
     (code.rowAt pt act).MayFinish (.atomicBegin o h n) →
     TestEnds (fun why => stuckOwner why ≠ some .form) (h.test seen)
 
+/-- Each site actually used has the permission the source judgment checks.
+The reader can choose fewer sites, including none. -/
+def SitesPermitted (code : SiteCode) : Prop :=
+  ∀ s ∈ code.sites, sitePermitted code.base.params code.base.source s = true
+
+theorem sitesPermitted_empty (base : SourceCodeK) : SitesPermitted ⟨base, []⟩ :=
+  fun _ h => absurd h List.not_mem_nil
+
 /-- GRAM rules: in a source the grammar derives and chapter 4 places
-(`SourceFormed`), no row at a point the code leads to is stuck for a reason of
-its form (`FormedRowEnds`). -/
+(`SourceFormed`), with structurally formed and permitted sites [PAR-1, PAR-2], no row at a point
+the code leads to is stuck for a reason of its form (`FormedRowEnds`). -/
 def FormedRowsEnd : Prop :=
   ∀ (code : SiteCode) (pt : SourcePt) (act : ActId),
-    SourceFormed code.base.params code.base.source → Arrives code pt → FormedRowEnds code pt act
+    SourceFormed code.base.params code.base.source → SitesFormed code → SitesPermitted code →
+    Arrives code pt → FormedRowEnds code pt act
 
 end Kernel

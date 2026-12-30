@@ -16,7 +16,7 @@ elements the page had.
 namespace Kernel
 namespace CallProof
 
-open Joins RowComparison RowTail
+open Joins RowComparison RowOperands
 
 variable {T : Type} [DecidableEq T] {tc : TypeCells T} {val : Valuation} {s u : Store} {act : ActId}
 

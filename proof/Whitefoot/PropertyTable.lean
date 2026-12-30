@@ -8,7 +8,7 @@ column's values in the table of values; each value's meaning is the
 definition below that reads it. Each row of the table is one `TypeRow`, and
 `rowOf` gives every type exactly one row: the row that names it, or the row of
 its class. `lake exe theorems` checks each row and each column's values
-against the draft's text, cell by cell (`Theorems.lean`).
+against the specification's text, cell by cell (`Theorems.lean`).
 -/
 
 namespace Kernel

@@ -14,12 +14,8 @@ from pathlib import Path
 
 def inputs():
     yield Path("compiler/build.rs")
-    for root in (Path("spec"), Path("spec/next")):
-        yield root / "kernel-spec.md"
-        yield root / "kernel-appendix.md"
-    rules = Path("spec/next/rules")
-    yield rules
-    yield from rules.rglob("*")
+    yield Path("spec/kernel-spec.md")
+    yield Path("spec/kernel-appendix.md")
     src = Path("compiler/src")
     yield src / "semantic/kernel/property/source.rs"
     yield src / "spec/sha256.rs"

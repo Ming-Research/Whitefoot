@@ -231,7 +231,7 @@ def exclCount : Problem :=
 -- 10 `k` and 11 `xs^[k]`. The branch gives `0 < xs^.len`; the obligation is
 -- `bor(x < 2, x > 2)`. Step 1 instantiates the requirement at 0, which the
 -- read of `x` selects, and splitting `x != 2` proves the obligation. Rejected
--- today at FN-8, accepted in the draft.
+-- today at FN-8, accepted in the specification.
 def range2 : Problem :=
   { facts := [([], ofCmp .lt 0 (v 0))],
     ranges := [(0, 0, u64), (1, 0, u64)],
@@ -262,7 +262,7 @@ def rows216 : Problem :=
 
 -- `state3-pos-a-write-under-another-outer-subscript-keeps-the-fact` and its
 -- control `state3-neg-a-write-at-an-equal-inner-subscript-reaches-the-fact`,
--- not yet in the verdict ledger: in `probe`, `set rows^[a][k] = 255_u8`,
+-- in `probe`, `set rows^[a][k] = 255_u8`,
 -- then `after + 100_u8`, owed in the branch where `before < 100`. Atoms: 0
 -- `a`, 1 `b`, 2 `k`, 3 `l`, 4 `before`, the read of version 0 at `[b][l]`,
 -- 5 `after`, the read of version 1 at `[b][l]`, 6 the stored 255. With
@@ -470,7 +470,7 @@ def nested (bound : Affine) : Problem :=
 
 /-! ## Conformance cases decided by an obligation -/
 
--- `op5-neg-redundant-literal` (ledger target: reject OP-5): `if True()`. The
+-- `op5-neg-redundant-literal` (reject OP-5): `if True()`. The
 -- construction states that its tag, atom 0, is 0, the number of `True`; the
 -- true edge publishes the variant atom `tag == 0`, which the basis decides,
 -- so the condition is redundant.
@@ -529,7 +529,7 @@ def nestedOne : Lit := .bxor (.band (.bnot (flag 0 true)) (flag 1 true)) (flag 2
 #guard outcome (flags [([], nestedOne)] nestedOne) == some .proved
 #guard redundant TheoryChoice.first (flags [([], nestedOne)] nestedOne)
 
--- `fn8-pos-offset-range-lengths-are-equal` (ledger target: run, exit 0): the
+-- `fn8-pos-offset-range-lengths-are-equal` (run, exit 0): the
 -- requirement `first^.len == second^.len` at the call. Atoms: 0 `low`, 1
 -- `high`, 2 `first^.len`, 3 `second^.len`; each formation's length is
 -- `high - low` [REF-4].
@@ -557,7 +557,7 @@ def fillClause : Schema :=
     concls := [(.eq (v 12 - v 13), [ofCmp .le 0 (v 10), ofCmp .lt (v 10) (v 11), ofCmp .lt (v 10) (v 14)])],
     reads := [⟨11, 1, [.sel 0]⟩, ⟨12, 1, [.sub (v 10)]⟩, ⟨13, 5, [.sel 1, .sub (v 10)]⟩, ⟨14, 5, [.sel 1, .sel 0]⟩] }
 
--- `share1-pos-frozen-range-read` (ledger target: run, exit 7): the body
+-- `share1-pos-frozen-range-read` (run, exit 7): the body
 -- stores `value^.inner[0]`, atom 1. Proved.
 def sharePos : Problem :=
   { facts := [([], .eq (v 0 - 1)), ([], .eq (v 2 - 1))],
@@ -568,7 +568,7 @@ def sharePos : Problem :=
 
 #guard outcome sharePos == some .proved
 
--- `share1-neg-frozen-range-wrong-value` (ledger target: reject DER-1): the
+-- `share1-neg-frozen-range-wrong-value` (reject DER-1): the
 -- body stores `seen +wrap 1`, atom 1, where `seen` is `value^.inner[0]`,
 -- atom 3; the wrapping addition's result is `seen + 1` or `seen - 255`. Not
 -- proved, and refuted: with the clause as a range fact, its instance at the
@@ -961,5 +961,42 @@ def problems : List (String × Problem) :=
 /-- info: [] -/
 #guard_msgs in
 #eval (problems.filter (fun np => !decide np.2.WellFormed)).map (·.1)
+
+/-! ## The parts of an equality [REL-1, DER-2] -/
+
+/-- The equality of two values of a type, the left value's reads the atoms
+below 100000 and the right's the ones above. -/
+def equal (s : EqShape) (l r : Nat) : Lit :=
+  let key := fun (path : List Step) => path.foldl (fun n st => match st with
+    | .sel m => n * 10 + m + 1
+    | .sub e => n * 1000 + e.const.toNat) 1
+  valueEq (s.parts 7 (fun p => l + key p) (fun p => r + key p) [])
+
+/-- An array of integers. -/
+def ints (n : Nat) : EqShape := .array (some n) .int
+
+-- 512 parts are compared one by one, and one more, or a length the instance
+-- does not fix, as one atom, which is the same atom in either order.
+#guard (ints 512).listed == 512 && (ints 513).listed == 1 && (EqShape.array none .int).listed == 1
+#guard equal (ints 513) 0 100000 == .dom 7 [v 1, v 100001] true
+#guard equal (ints 513) 100000 0 == equal (ints 513) 0 100000
+#guard equal (ints 513) 5 5 == .le 0
+-- An array whose elements have no parts states nothing.
+#guard (EqShape.array none .empty).listed == 0 && equal (.array none .empty) 0 100000 == .le 0
+-- Of nested arrays the outermost long one is the atom, and a field beside it
+-- is compared by itself.
+#guard (EqShape.array (some 100) (ints 100)).listed == 1
+#guard (EqShape.array (some 2) (ints 600)).listed == 1
+#guard equal (.field 0 .int (.field 1 (ints 4097) .empty)) 0 100000 ==
+  .band (.eq (v 11 - v 100011)) (.dom 7 [v 12, v 100012] true)
+-- 4096 listed parts are under the ceiling, and one more over it.
+def nestedShape : Nat → EqShape
+  | 0 => .field 0 .int (.field 1 .int .empty)
+  | n + 1 => .field 0 (nestedShape n) (.field 1 (nestedShape n) .empty)
+#guard (nestedShape 11).listed == 4096 && !(nestedShape 11).overCeiling
+#guard (EqShape.field 2 .int (nestedShape 11)).overCeiling
+-- A payload's part is compared where the value holds the variant.
+#guard equal (.field 0 .int (.payload 0 1 (.field 1 .int .empty) .empty)) 0 100000 ==
+  .band (.eq (v 11 - v 100011)) (.bor (.ne (v 11 - k 1)) (.eq (v 12 - v 100012)))
 
 end DerProbe

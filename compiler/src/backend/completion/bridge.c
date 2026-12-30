@@ -5030,14 +5030,21 @@ static int wf_driver_poll_wait_ms(const wf_driver *driver) {
  * although contexts are still ready. */
 #define WF_DRIVER_REAP_RUNS 64u
 
+enum wf_driver_reap_mode { WF_REAP_COMPLETIONS, WF_REAP_WITH_FILE_WORK };
+
 /* [WAIT-2] a context whose host outcome has arrived proceeds even while the
  * contexts ready here keep making one another ready, as two that hand a guard
  * back and forth do: the driver otherwise reaps its ring, publishes helper
  * completions and polls readiness only when it has nothing ready. */
-static void wf_driver_reap(wf_driver *driver) {
-    driver->runs_since_reap = 0u;
+static void wf_driver_reap(wf_driver *driver, enum wf_driver_reap_mode mode) {
     (void)wf_driver_expire(driver);
-    (void)wf_bridge_progress();
+    if (mode == WF_REAP_WITH_FILE_WORK) {
+        /* Count resumptions between opportunities to run queued file work. */
+        driver->runs_since_reap = 0u;
+        (void)wf_bridge_progress();
+    } else {
+        (void)wf_bridge_ring_progress();
+    }
     (void)wf_context_harvest(driver);
     if (driver->polling != NULL) {
         (void)wf_context_poll(driver, 0);
@@ -5113,7 +5120,8 @@ static void wf_context_retire(wf_driver *driver, int retained) {
 static int wf_context_run(wf_driver *driver, wf_context *next) {
     void *frame = next->resume;
     driver->runs_since_reap += 1u;
-    if (driver->runs_since_reap >= WF_DRIVER_REAP_RUNS) wf_driver_reap(driver);
+    if (driver->runs_since_reap >= WF_DRIVER_REAP_RUNS)
+        wf_driver_reap(driver, WF_REAP_WITH_FILE_WORK);
     wf_driver_end_search(driver, 1);
     if (atomic_load_explicit(&driver->run_count, memory_order_relaxed) != 0u) {
         wf_drivers_wake_one();
@@ -5144,7 +5152,8 @@ static int wf_context_run(wf_driver *driver, wf_context *next) {
          * helper completions and readiness first, so what they make ready
          * runs ahead of the context that yielded, instead of after
          * WF_DRIVER_REAP_RUNS more yields. */
-        if (next->disposition == WF_HAND_BACK_FAIR) wf_driver_reap(driver);
+        if (next->disposition == WF_HAND_BACK_FAIR)
+            wf_driver_reap(driver, WF_REAP_WITH_FILE_WORK);
         wf_context_adopt(driver, next);
     } else wf_context_ingress(driver, next);
     wf_context_retire(driver, retained);
@@ -5408,6 +5417,10 @@ static void wf_driver_acquire_reserved(wf_driver *driver) {
     atomic_fetch_add_explicit(&wf_drivers_changes, 1u, memory_order_seq_cst);
     atomic_fetch_sub_explicit(&wf_drivers_moving, 1u, memory_order_seq_cst);
     wf_quiescence_unlock();
+    /* A ready queue can keep the replacement from taking the idle poll.
+     * Service due work now, leaving potentially blocking adapter requests
+     * to the existing progress paths. */
+    wf_driver_reap(driver, WF_REAP_COMPLETIONS);
 }
 
 /* A displaced launcher is also reusable, but only that physical thread may
@@ -6400,22 +6413,6 @@ void wf__completion_file_close_submit(
     held->request.kind = WF_FILE_CLOSE;
     held->request.operation.close.descriptor = descriptor;
     wf_bridge_dispatch(held);
-}
-
-int wf__completion_snapshot_finish_submit(void *owner, uint32_t abort_requested,
-                                         void *record) {
-    wf_completion_record *held = wf_bridge_begin(record);
-    if (owner == NULL || abort_requested > 1u) {
-        wf_bridge_fail("a snapshot completion has no owned job");
-    }
-    held->request.kind = WF_FILE_SNAPSHOT_FINISH;
-    held->request.operation.snapshot.owner = owner;
-    held->request.operation.snapshot.abort_requested = abort_requested;
-    /* A child can wait for output capacity. Its collector must run off the
-     * executor so other contexts continue, including the writer being served.
-     * No deadline is invented; finish and abort await confirmed termination. */
-    wf_bridge_dispatch_bound(held, 1, 0);
-    return wf__completion_pending(held) ? 2 : 1;
 }
 
 void wf__completion_file_append_submit(

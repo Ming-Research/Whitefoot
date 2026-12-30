@@ -13,13 +13,22 @@ replaced by `x`.
 
 namespace Kernel.StuckOwnersTest
 
+/-- The definition of a name in a source text, up to the blank line after it. -/
+def definition (text name : String) : String :=
+  match text.splitOn s!"\ndef {name} " with
+  | _ :: after :: _ => (after.splitOn "\n\n").headD ""
+  | _ => ""
+
 /-- The files whose steps give reasons: the interpreter, the rows and what
 they call. -/
 def sources : List String :=
+  -- Of the map rows, those the construct table calls.
+  ["readKeyBytes", "readKeySet", "mapEntries"].map (definition (include_str "../Whitefoot/Prelude/MapRows.lean")) ++
   [include_str "../Whitefoot/Interpreter.lean", include_str "../Whitefoot/Step.lean",
    include_str "../Whitefoot/Objects.lean", include_str "../Whitefoot/Rows.lean",
    include_str "../Whitefoot/Forward.lean", include_str "../Whitefoot/SourceSites.lean",
-   include_str "../Whitefoot/OpTable.lean", include_str "../Whitefoot/ArrayRows.lean"]
+   include_str "../Whitefoot/MemberRows.lean", include_str "../Whitefoot/OpTable.lean",
+   include_str "../Whitefoot/ArrayRows.lean"]
 
 /-- The literal a text begins with, after white space and parentheses: its
 characters, each interpolated part replaced by `x`. -/
@@ -86,6 +95,8 @@ def textOf : ReasonText → String
 -- name of a constant.
 #guard ["a function call outside a call position",
     whyUnlinked, "the name LIMIT is not in scope",
-    "an atomic statement naming other than one handle"].all (stuckOwner · == some .unmodeled)
+    "an atomic statement that may write a settled state beside its target"].all (stuckOwner · == some .unmodeled)
+-- Two objects that may change more than once are SHARE-2's to refuse.
+#guard stuckOwner "an atomic statement naming two objects that may change more than once" == some .contexts
 
 end Kernel.StuckOwnersTest

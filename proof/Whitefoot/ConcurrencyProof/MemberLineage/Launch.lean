@@ -96,8 +96,8 @@ theorem Allocation.cons
     · subst x; simp; omega
     · simp [eq]
 
-def copies (id : StrandId) (cells : List Cell) : List (Place × Place) :=
-  ((List.range cells.length).zip cells).map fun (i, cl) => (cl.cell, copyPlace (id, 0) i)
+def copies (id : StrandId) (cells : List Cell) : List (CellPlaces × Place) :=
+  ((List.range cells.length).zip cells).map fun (i, cl) => (cl.places, copyPlace (id, 0) i)
 
 theorem copies_local (id : StrandId) (cells : List Cell) : Redirects id (copies id cells) := by
   intro d hd
@@ -106,7 +106,7 @@ theorem copies_local (id : StrandId) (cells : List Cell) : Redirects id (copies 
 
 theorem copy_mem {cells : List Cell} {i : Nat} {cl : Cell}
     (id : StrandId) (h : cells[i]? = some cl) :
-    (cl.cell, copyPlace (id, 0) i) ∈ copies id cells := by
+    (cl.places, copyPlace (id, 0) i) ∈ copies id cells := by
   obtain ⟨hi, rfl⟩ := List.getElem?_eq_some_iff.mp h
   have bound : i < ((List.range cells.length).zip cells).length := by simpa
   have mem := List.getElem_mem bound
@@ -145,13 +145,12 @@ def Children (o : StrandId) (base len : Nat) (s : StrandId) (cells : List Cell)
 
 private theorem copyArgs (o : StrandId) (cells : List Cell) :
     Args o (((List.range cells.length).zip cells).filterMap fun (i, cl) =>
-      cl.family.initialCopy.map fun h => (copyName i, h)) := by
+      cl.initialCopy.map fun h => (copyName i, h)) := by
   intro d hd
   obtain ⟨⟨i, cl⟩, _, eq⟩ := List.mem_filterMap.mp hd
   simp only [Option.map_eq_some_iff] at eq
   obtain ⟨h, hh, rfl⟩ := eq
-  cases kind : cl.family <;> simp [kind, Family.initialCopy] at hh
-  subst h
+  obtain ⟨v, rfl⟩ := Cell.initial_owned hh
   simp [Held.places, Held.targets, Held.support, RefSupport.places, Held.base, Held.selectors]
 
 theorem startBatch {s : StrandId} {cells : List Cell} {r : StrandReach}
@@ -170,7 +169,7 @@ theorem startBatch {s : StrandId} {cells : List Cell} {r : StrandReach}
     obtain ⟨pt, vs⟩ := e
     let x := o ++ [(m.counts o).started]
     let init := ((List.range cells.length).zip cells).filterMap fun (i, cl) =>
-      cl.family.initialCopy.map fun h => (copyName i, h)
+      cl.initialCopy.map fun h => (copyName i, h)
     let t : Strand P := {
       id := x, frames := [{point := pt, act := (x, 0), origin := x}],
       member := true, starter := s, redirect := copies x cells ++ r.redirect,

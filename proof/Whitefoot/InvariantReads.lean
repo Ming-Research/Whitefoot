@@ -65,8 +65,7 @@ def ReadBefore {Ty : Type} (prog : OwnProgram Ty) (at_ : Option (Nat × Nat)) (p
     ({ place := p } : ClauseRead Ty) ∈ node.reads ∧ Declares b p mode
 
 /-- The body lists the read of `p` at the node `at_`, judged after its events:
-after all of them where none ends a scope and none hands the activation on to
-itself [FN-10], after which its bindings are the next passage's; otherwise before the scope exit and
+after all of them where none ends a scope; otherwise before the scope exit and
 after the ends of its innermost scopes. The scopes not ended by then are of
 bindings that are roots where the relation is read (`here`), so every binding
 the exit ends that is no root there has ended for the judgment too; and none
@@ -76,8 +75,7 @@ def ReadAfter {Ty : Type} (prog : OwnProgram Ty) (at_ : Option (Nat × Nat)) (he
     (p : RPlace Ty) (mode : Option BindMode) : Prop :=
   ∃ i j b node r, at_ = some (i, j) ∧ prog[i]? = some b ∧ b.nodes[j]? = some node ∧ r ∈ node.reads ∧ r.place = p ∧
     Declares b p mode ∧
-    (((∀ f n, Ev.transfer f n ∉ node.evs) ∧ (∀ scopes, Ev.scopeExit scopes ∉ node.evs) ∧
-        r.after = node.evs.length ∧ r.left = 0) ∨
+    (((∀ scopes, Ev.scopeExit scopes ∉ node.evs) ∧ r.after = node.evs.length ∧ r.left = 0) ∨
       ∃ scopes, node.evs[r.after]? = some (.scopeExit scopes) ∧
         (∀ xs ∈ scopes.drop r.left, ∀ x ∈ xs, here x) ∧ ∀ xs ∈ scopes, ∀ x ∈ xs, ¬ later x)
 
@@ -149,8 +147,8 @@ point its node.
   counter itself and no referent of it, a counter being an integer.
 - One before a function's first statement is listed at its first node.
 
-Part L2 gives a program's bodies this form (#2081), once #762 reads both the
-bodies and the symbolic code from one source. -/
+Part L2 gives a program's bodies this form (#2169), once the bodies (#2174) and
+the symbolic code (#2175) are read from one source. -/
 def InvariantReadsListed (c : SrcCode σ) (state : SPt → Option (State σ)) (fns : List SourceFn)
     (nodeOf : SourcePt → Option (Nat × Nat)) (prog : OwnProgram Ty) : Prop :=
   (∀ e ∈ c.arrivals, ∀ a ∈ e.2,

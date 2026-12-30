@@ -30,14 +30,6 @@ theorem taken_here {st : State σ} {act : Act σ} {a b : ArrivalAt σ} {prior : 
     ActsTaken σ st [act] a b prior (FromAct st act a b prior) :=
   taken_one fun v holds covers => ⟨[], fun _ _ => rfl, by rw [supply_nil]; exact here v holds covers⟩
 
-/-- What an act without inputs of its own admits after it covers what it
-admitted before, with the same contents of the nodes that were there. -/
-theorem fromAct_keeps {st : State σ} {act : Act σ} {a b : ArrivalAt σ} {prior : SValuation → Prop} {w : SValuation}
-    (h : FromAct st act a b prior w) : ∃ v, prior v ∧ CoversUnder σ st a v ∧ KeepsInputs st v w := by
-  obtain ⟨v, batch, holds, covers, fresh, _, keeps, _⟩ := h
-  refine ⟨v, holds, covers, fun n mem => ?_⟩
-  rw [← keeps n mem, evalAll_supply v st batch fresh]
-
 /-! ## A root leaves scope -/
 
 /-- For any choice of valid references at some roots, a trace has it: one that

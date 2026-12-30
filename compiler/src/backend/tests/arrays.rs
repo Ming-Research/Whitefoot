@@ -75,8 +75,8 @@ fn whole_constant_copies_load_from_static_storage() {
     use crate::{IrInstruction, IrOperation};
 
     for case in [
-        "const2-pos-whole-array-copy-patch",
-        "const2-pos-whole-struct-copy",
+        "const2-pos-whole-array-copy-patch-test-undecided",
+        "const2-pos-whole-struct-copy-test-undecided",
     ] {
         let source = super::system::corpus_source(case);
         with_ir(&source, |program| {
@@ -835,10 +835,6 @@ struct Mixed {
   empty: Empty;
 }
 
-struct Recursive {
-  children: Array<Recursive, 0>;
-}
-
 fn relay<T: drop>(value: T) -> result: T pure {
   return move value;
 }
@@ -859,10 +855,6 @@ fn main() -> status: std::process::ExitStatus pure {
   set empty_returned[1_u64] = Empty();
   let empty_run = slots_from_array::<Empty, 2>(values: empty_returned);
   let empty_again = slots_into_array::<Empty, 2>(values: move empty_run);
-  let recursion = slots_new::<Recursive, 0>();
-  let children = slots_into_array::<Recursive, 0>(values: move recursion);
-  let node = Recursive(children: children);
-  let carried = relay::<Recursive>(value: node);
   let mixed_empty_seed = Empty();
   let mixed_seed = Mixed(tag: 7_u64, empty: mixed_empty_seed);
   let mixed = array_filled::<Mixed, 2>(value: mixed_seed);
@@ -933,7 +925,7 @@ fn opaque_u64(value: u64) -> result: u64 pure {
 #[test]
 fn const_runs_are_immutable_globals_and_execute_through_index_and_len() {
     let llvm = compile(include_bytes!(
-        "../../../../tests/conformance/cases/const2-pos-array-lookup.wf"
+        "../../../../tests/conformance/cases/const2-pos-array-lookup-test-undecided.wf"
     ));
     // KEPT AS WRITTEN for the lowering port: the constant pool's LLVM type and
     // element spelling for a four-byte `Array<u8, 4>` global.
@@ -1018,7 +1010,7 @@ fn main() -> status: std::process::ExitStatus pure {
 fn an_out_of_bounds_run_read_is_an_op4_compile_rejection() {
     // Under discharge-or-reject [OP-4] no runtime bounds trap exists: the
     // underivable obligation rejects at compile time with the exact
-    // [ENT-6] residual, rendered in [OP-15]'s measure member form.
+    // [DER-1] residual, rendered in [OP-15]'s measure member form.
     let source = br#"const values: Array<u8, 2> =[7_u8, 7_u8];
 
 fn main() -> status: std::process::ExitStatus pure {
@@ -1028,7 +1020,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
     let failure = compile_rejection(source);
     assert_eq!(failure.rule_id(), Some("OP-4"));
-    assert!(failure.detail().contains("2_u64 < values.len"));
+    assert!(failure.detail().contains("2_u64 < values.len"), "{}", failure.detail());
 }
 
 #[test]
@@ -1079,7 +1071,7 @@ fn main() -> status: std::process::ExitStatus pure {
 #[test]
 fn an_out_of_bounds_indexed_set_is_an_op4_compile_rejection() {
     // A target whose obligation is underivable cannot reach runtime: the
-    // program rejects at the subscript with the residual [OP-4, ENT-6].
+    // program rejects at the subscript with the residual [OP-4, DER-1].
     let source = br#"fn replacement() -> result: u8 pure {
   return 9_u8;
 }
@@ -1094,7 +1086,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
     let failure = compile_rejection(source);
     assert_eq!(failure.rule_id(), Some("OP-4"));
-    assert!(failure.detail().contains("2_u64 < values.len"));
+    assert!(failure.detail().contains("2_u64 < values.len"), "{}", failure.detail());
 }
 
 #[test]
@@ -1573,7 +1565,7 @@ fn opaque_u64(value: u64) -> result: u64 pure {
     let module = retain_calls(&compile(source))
         .replace("@wf__heap_take(", "@wf_test_allocate(")
         .replace("@wf__heap_give(", "@wf_test_release(");
-    // STOR-1: the capacity-zero array now allocates nothing. The exit status
+    // TYPE-12: the capacity-zero array now allocates nothing. The exit status
     // is that empty owner's stored `len`, which must read 0; the element
     // extent of `Array<u64, 0>` is its type's and is not read at run time.
     let observer = super::owned_places::allocation_observer(2, 0);

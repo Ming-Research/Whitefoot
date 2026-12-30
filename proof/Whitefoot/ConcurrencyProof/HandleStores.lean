@@ -507,14 +507,14 @@ theorem life {x : ObjId} {r : Option Place} {ps : List Pending}
       cases List.mem_singleton.mp mem
       rfl
 
-theorem copies {acts : List ActId} {i : Nat} :
-    ∀ k ∈ acts.map fun a => EvKind.access { kind := .read, place := copyPlace a i }, k.writes = false := by
+theorem copies {acts : List ActId} {cl : CellPart} :
+    ∀ k ∈ acts.map fun a => EvKind.access { kind := .read, place := cl.copy a }, k.writes = false := by
   intro k hk
   obtain ⟨_, _, rfl⟩ := List.mem_map.mp hk
   rfl
 
-theorem reduce {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
-    (ok : reduceCell m y r acts i cl = .ok n) : Went o F G m n := by
+theorem reduce {r : StrandReach} {acts : List ActId} {cl : CellPart}
+    (ok : reduceCell m y r acts cl = .ok n) : Went o F G m n := by
   simp only [reduceCell] at ok
   split at ok
   · split at ok
@@ -530,17 +530,13 @@ theorem reduce {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
     · cases ok
       exact emit _ _ copies
 
-theorem reduceAll {r : StrandReach} {acts : List ActId} : ∀ {cells : List Cell} {m : Machine P} {i : Nat},
-    reduceCells m y r acts i cells = .ok n → Went o F G m n
-  | [], _, _, ok => by
-    cases ok
-    exact refl _
-  | _ :: _, _, _, ok => by
-    rw [reduceCells] at ok
-    split at ok
-    · rename_i first
-      exact (reduce first).trans (reduceAll ok)
-    · cases ok
+theorem reduceAll {r : StrandReach} {acts : List ActId} {cells : List Cell} {m : Machine P} {i : Nat}
+    (ok : reduceCells m y r acts i cells = .ok n) : Went o F G m n :=
+  reduceCells_keeps (R := Went o F G m) ok
+    (fun ks reads => emit _ _ fun k hk => by
+      obtain ⟨_, _, _, rfl⟩ := reads k hk
+      rfl)
+    (fun _ _ _ _ g first => g.trans (reduce first))
 
 theorem results {r : StrandReach} : ∀ {ids : List StrandId} {m : Machine P},
     joinResults m y r ids = .ok n → Went o F G m n

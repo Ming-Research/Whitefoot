@@ -6,7 +6,7 @@ import Whitefoot.ConcurrencyProof.PlacesAbove
 
 Each reference an execution's trace binds to a binding of an activation
 selects bindings of activations above its origin, and so does its range's base
-and each selecting key set (`bound_along`, from `Lineage.Kind`). A member's
+and each selecting key set (`bound_along`, from `Lineage.Kind` and `Lineage.Handed`). A member's
 activation is of an origin below that of the activation that reached the site,
 so the bindings that leave scope with it are none of those, and the trace
 counts every reference of that activation as it did (`valid_end`).
@@ -39,13 +39,33 @@ theorem bound_along (rows : RowsStayLocalIn c env last) (reach : Reaches c env (
     Reaches c env m last → ∀ e ∈ m.trace.toList, BoundAbove e := by
   refine reaches_invariant (c := c) (env := env)
     (fun m : Machine P => Reaches c env m last → ∀ e ∈ m.trace.toList, BoundAbove e) ?_ ?_ reach
-  · exact fun _ e he => by cases he
+  · intro _ e he r ts b kind a name eq p hp a' name' root
+    obtain ⟨_, _, _, ⟨_, _, _, k | k⟩ | ⟨x, v, us, arg, targets, k⟩⟩ := Machine.start_event he
+    · rw [k] at kind
+      cases kind
+    · rw [k] at kind
+      cases kind
+    · rw [k] at kind
+      cases kind
+      have admits : (Code.entryStart (P := P) c).admits p.root := by
+        refine (Code.entryStart_formed (P := P) c).refs _ arg p ?_
+        rcases List.mem_append.mp hp with hp | hp
+        · exact .inl (by show p ∈ v.targets.getD []; rw [targets]; exact hp)
+        · exact .inr hp
+      rw [(EntryStart.admits_binding admits root).1]
+      exact List.nil_prefix
   · intro a b src before ih step rest e he
     obtain ⟨places, tended⟩ := (PlacesAbove.along rows before (.step _ _ _ _ step rest)).1
     obtain ⟨_, ids, made, _⟩ := PlacesAbove.one rows before places tended step rest
     rcases StrandOrder.mem_old_or_new (prefix_of_reaches before (.step _ _ _ _ step (.refl _))) he with h | h
     · exact ih (.step _ _ _ _ step rest) e h
-    · exact kind_above (made.events h)
+    · rcases made.events h with ordinary | ⟨act, x, ts, support, bind, _, targets, _⟩
+      · exact kind_above ordinary
+      · intro r us base kind a name eq
+        rw [bind] at kind
+        cases kind
+        cases eq
+        exact targets
 
 private theorem last_reversed {r : Root} {i : Nat} {ts : List Place} {b : RefSupport} : ∀ l : List Event,
     lastBind l.reverse.toArray r = some (i, ts, b) → ∃ e ∈ l, e.kind = .refBind r ts b

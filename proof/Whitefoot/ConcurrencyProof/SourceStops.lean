@@ -9,11 +9,10 @@ import Whitefoot.Realizes
 # Why a strand of a source's code is stuck
 
 In an execution of a source's code each point a strand goes on at is of the
-source, or a member's entry or return at its site, no join has a cell to
-reduce, and each begun statement's guard is one the rows give (`Strand.Settled`).
+source, or a member's entry or return at its site, and each begun statement's guard is one the rows give (`Strand.Settled`).
 So each reason a strand is stuck for has an owner, and is none of those the code
 excludes, where no member's next step waits (`SourceStops.fine`); and it is one
-a row may give, or one the machine gives at a start's join, at an atomic
+a row may give, or one the machine gives at a start's join, at a site's join, at an atomic
 statement's beginning, at its guard or where a member waits
 (`SourceStops.stopped`). `SourceJoins.lean` gives both of the code of an
 accepted source.
@@ -29,7 +28,7 @@ variable {C P : Type}
 /-- What a mode of a source's code goes on at, and with. -/
 def Mode.Settled (G : P → Prop) : Mode P → Prop
   | .run => True
-  | .joining _ cells n => cells = [] ∧ G n
+  | .joining _ _ n => G n
   | .host _ _ _ n _ => G n
   | .atomic _ h _ n => h.Settled ∧ G n
 
@@ -161,21 +160,21 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
   | join next =>
     simp only [applyControl] at h
     cases h
-    exact set hm ⟨cons hf hc, rfl, hk⟩
+    exact set hm ⟨cons hf hc, hk⟩
   | joinOne dest next =>
     simp only [applyControl] at h
     split at h
     · cases h
-      exact set hm ⟨cons hf hc, rfl, hk⟩
+      exact set hm ⟨cons hf hc, hk⟩
     · cases h
   | overlap members cells next =>
-    obtain ⟨entries, none, hn⟩ := hk
+    obtain ⟨entries, hn⟩ := hk
     simp only [applyControl] at h
     have counted : (m.setCounts f.origin
         { m.counts f.origin with sites := (m.counts f.origin).sites + 1 }).SettledIn G := keep hm rfl
     split at h
     · cases h
-      exact set (keep (launch _ _ _ _ _ members 0 _ counted entries) rfl) ⟨hs, none, hn⟩
+      exact set (keep (launch _ _ _ _ _ members 0 _ counted entries) rfl) ⟨hs, hn⟩
     · cases h
       obtain ⟨settled, frames⟩ := inOrder f.origin (m.counts f.origin).sites members 0 _ counted entries
       refine set (keep settled (Machine.emit_strands _ _ _)) ⟨?_, mode⟩
@@ -211,7 +210,7 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
     all_goals first
       | (cases h; done)
       | (cases h
-         exact set (keep hm (OwnStep.begin_strands (by assumption))) ⟨hs, hk⟩)
+         exact set (keep hm (OwnStep.begins_strands (by assumption))) ⟨hs, hk⟩)
   | atomicEnd next =>
     simp only [applyControl] at h
     split at h
@@ -267,14 +266,19 @@ private theorem owed {st : Strand P} {p : Pending} {e : List Effect} (h : pendin
 
 variable [Code C P] {c : C} {env : Env}
 
-/-- Each row that a strand of a reached machine runs at a point of `G` ends in
-a settled control. -/
-def RowsRunSettled (c : C) (env : Env) (G : P → Prop) : Prop :=
-  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (store : Store) (events : List RowEvent)
+/-- Each row that a strand of machine `m` runs at a point of `G` ends in a
+settled control. -/
+def RowsSettledAt (c : C) (env : Env) (G : P → Prop) (m : Machine P) : Prop :=
+  ∀ (s : StrandId) (st : Strand P) (f : Frame P) (store : Store) (events : List RowEvent)
     (k : Control P), RunningFrame c env m s st f → G f.point →
     execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store events k → k.Settled G
 
-private theorem own (rows : RowsRunSettled c env G) (reach : Reaches c env (Machine.start c) m) {s : StrandId}
+/-- Each row that a strand of a reached machine runs at a point of `G` ends in
+a settled control. -/
+def RowsRunSettled (c : C) (env : Env) (G : P → Prop) : Prop :=
+  ∀ m : Machine P, RowsSettledAt c env G m
+
+private theorem own (rows : RowsSettledAt c env G m) (reach : Reaches c env (Machine.start c) m) {s : StrandId}
     {e : List Effect} (h : stepStrand c env m s = .next n e) (hm : m.SettledIn G) : n.SettledIn G := by
   obtain ⟨live, ⟨st, hs, active⟩, room⟩ := stepStrand_next_shape h
   have hst : st.Settled G := hm st (List.mem_of_find?_eq_some hs)
@@ -288,8 +292,8 @@ private theorem own (rows : RowsRunSettled c env G) (reach : Reaches c env (Mach
       split at h
       · cases h
       · rename_i f callers eq
+        have eq : st.frames = f :: callers := eq
         have frames : ∀ g ∈ f :: callers, G g.point := by
-          have eq : st.frames = f :: callers := eq
           rw [← eq]
           exact hst.1
         split at h
@@ -297,10 +301,10 @@ private theorem own (rows : RowsRunSettled c env G) (reach : Reaches c env (Mach
         · rename_i row
           refine control h (keep hm ?_) hst (frames f List.mem_cons_self)
             (fun g hg => frames g (List.mem_cons_of_mem _ hg))
-            (rows m s st f _ _ _ ⟨reach, live, hs, owes, mode, callers, eq⟩ (frames f List.mem_cons_self) row)
+            (rows s st f _ _ _ ⟨reach, live, hs, owes, mode, callers, eq⟩ (frames f List.mem_cons_self) row)
           rw [Machine.noteClaims_strands, Machine.emit_strands]
     · rename_i ids cells next eq
-      have mode : cells = [] ∧ G next := by
+      have mode : G next := by
         have mode := hst.2
         have eq : st.mode = .joining ids cells next := eq
         rw [eq] at mode
@@ -312,7 +316,7 @@ private theorem own (rows : RowsRunSettled c env G) (reach : Reaches c env (Mach
           split at h
           · rename_i joined
             cases h
-            refine set (keep hm ?_) (goto hst.1 mode.2 True.intro)
+            refine set (keep hm ?_) (goto hst.1 mode True.intro)
             exact (Machine.emit_strands _ _ _).trans ((OwnStep.joinResults_strands _ joined).trans
               ((OwnStep.reduceCells_strands _ reduced).trans (Machine.emit_strands _ _ _)))
           · cases h
@@ -372,15 +376,17 @@ private theorem produced {s : StrandId} (h : produceStep env m s = some n) (hm :
       · cases h
     · cases h
 
-/-- Every strand of a reached machine is settled, where the rows its strands
-ran are. -/
-theorem settled_of_run (entry : G (Code.entry c)) (rows : RowsRunSettled c env G)
-    (reach : Reaches c env (Machine.start c) m) : m.SettledIn G := by
-  refine reaches_invariant (c := c) (env := env) (m₀ := Machine.start c) (Machine.SettledIn G) ?_ ?_ reach
-  · intro st hst
+/-- Every strand of a reached machine is settled, where the rows of the steps
+that led there are. Nothing is asked of a row it would run next. -/
+theorem settled_of_past (entry : G (Code.entry c)) (reach : Reaches c env (Machine.start c) m)
+    (rows : ∀ u, StrictlyBefore c env m u → RowsSettledAt c env G u) : m.SettledIn G := by
+  refine reaches_invariant (fun u => Reaches c env u m → u.SettledIn G) ?_ ?_ reach (.refl _)
+  · intro _ st hst
     obtain rfl := List.mem_singleton.mp hst
     exact ⟨cons entry (fun _ mem => by cases mem), True.intro⟩
-  intro m n src reached hm step
+  intro m n src reached earlier step rest
+  have hm := earlier (.step _ _ _ src step rest)
+  have here := rows m ⟨reached, n, src, step, rest⟩
   cases src with
   | terminate =>
     simp only [stepAt, terminateStep] at step
@@ -399,8 +405,14 @@ theorem settled_of_run (entry : G (Code.entry c)) (rows : RowsRunSettled c env G
     simp only [stepBy, next] at step
     split at step
     · cases step
-      exact keep (own rows reached next hm) rfl
+      exact keep (own here reached next hm) rfl
     · cases step
+
+/-- Every strand of a reached machine is settled, where the rows its strands
+ran are. -/
+theorem settled_of_run (entry : G (Code.entry c)) (rows : RowsRunSettled c env G)
+    (reach : Reaches c env (Machine.start c) m) : m.SettledIn G :=
+  settled_of_past entry reach fun u _ => rows u
 
 /-- Every strand of a reached machine is settled. -/
 theorem settled (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c) m) : m.SettledIn G :=
@@ -498,6 +510,40 @@ private theorem begin_reason {o : ObjId} (h : beginStatement m s o = .error why)
   all_goals first
     | (cases h; done)
     | (cases h; decide +kernel)
+
+private theorem begins_reason : ∀ {os : List ObjId} {m : Machine P}, beginStatements m s os = .error why →
+    why ∈ statementStops
+  | [], m, h => by simp [beginStatements] at h
+  | o :: os, m, h => by
+    simp only [beginStatements] at h
+    split at h
+    · cases h
+      exact begin_reason (by assumption)
+    · exact begins_reason h
+
+private theorem parts_reason {s : StrandId} {r : StrandReach} {acts : List ActId} {why : String} :
+    ∀ (cells : List CellPart) (m : Machine P), reduceParts m s r acts cells = .error why →
+      RowFine why ∨ why ∈ reduceStops
+  | [], _, h => by cases h
+  | cl :: cells, m, h => by
+    unfold reduceParts at h
+    split at h
+    · exact parts_reason cells _ h
+    · rename_i failed
+      cases h
+      unfold reduceCell at failed
+      dsimp only at failed
+      split at failed
+      · split at failed
+        · split at failed
+          · cases failed
+            exact .inr (by decide +kernel)
+          · exact .inl (write_fine failed)
+        · cases failed
+          exact .inr (by decide +kernel)
+      · split at failed
+        · exact .inl (write_fine failed)
+        · cases failed
 
 /-- A join is stuck for a write, or for a joined strand that has a place for
 its result and left none. -/
@@ -600,7 +646,7 @@ private theorem control_reason {env : Env} {st : Strand P} {f : Frame P} {caller
     (h : applyControl env m st f callers ctl accs eff = .stop (.stuck why)) (hk : ctl.Settled G) :
     RowFine why ∨ (why = whyMemberHost ∧ st.member = true ∧ ctl.waits = true) ∨
       (why ∈ statementStops ∧ ∃ o hd n, ctl = .atomicBegin o hd n ∧
-        (st.reach.holding ≠ [] ∨ beginStatement m st.id o = .error why)) ∨
+        (st.reach.holding ≠ [] ∨ beginStatements m st.id (hd.held o) = .error why)) ∨
       (f.children ≠ [] ∧ ((why = whyReturnUnjoined ∧ ∃ rs, ctl = .ret rs) ∨
         (why = whyTailUnjoined ∧ ∃ e args rel, ctl = .tail e args rel))) ∨
       (why = whyNoContext ∧ ∃ d n, ctl = .joinOne d n ∧
@@ -618,7 +664,7 @@ private theorem control_reason {env : Env} {st : Strand P} {f : Frame P} {caller
       · cases h
       · rename_i failed
         cases h
-        exact .inr (.inr (.inl ⟨begin_reason failed, o, hd, n, rfl, .inr failed⟩))
+        exact .inr (.inr (.inl ⟨begins_reason failed, o, hd, n, rfl, .inr failed⟩))
   case joinOne d n =>
     simp only [applyControl] at h
     split at h
@@ -706,7 +752,7 @@ inductive MachineStop (c : C) (env : Env) (m : Machine P) (s : StrandId) (why : 
   | beginning {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent}
       {o : ObjId} {hd : Atomic} {n : P} : RunningFrame c env m s st f → st.frames = f :: callers →
       execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs (.atomicBegin o hd n) →
-      st.reach.holding ≠ [] ∨ beginStatement (m.afterRow st.id store evs) st.id o = .error why →
+      st.reach.holding ≠ [] ∨ beginStatements (m.afterRow st.id store evs) st.id (hd.held o) = .error why →
       why ∈ statementStops → MachineStop c env m s why
   | leaving {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent}
       {ctl : Control P} : RunningFrame c env m s st f → st.frames = f :: callers →
@@ -722,10 +768,12 @@ inductive MachineStop (c : C) (env : Env) (m : Machine P) (s : StrandId) (why : 
       m.strand? s = some st → st.mode = .joining ids cells next → i ∈ ids → m.strand? i = some x →
       x.completed = true → x.resultTo.isSome = true → x.result = none → why = whyNoResult →
       MachineStop c env m s why
+  | reducing {st : Strand P} {ids : List StrandId} {cells : List Cell} {next : P} : m.strand? s = some st →
+      st.mode = .joining ids cells next → why ∈ reduceStops → MachineStop c env m s why
   | guard {st : Strand P} {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P} : m.ended = none →
       m.strand? s = some st → st.pending = [] → st.mode = .atomic o hd seen next → hd.words = [] →
-      m.strands.any (fun x => x.id != st.id && x.holding.contains o) = false →
-      evalTest [o] (hd.test (seen.map (·.1))) m.store [] = .error why → why ∈ guardStops → MachineStop c env m s why
+      (hd.held o).any (fun i => m.strands.any fun x => x.id != st.id && x.holding.contains i) = false →
+      evalTest (hd.held o) (hd.test (seen.map (·.1))) m.store [] = .error why → why ∈ guardStops → MachineStop c env m s why
 
 /-- What a strand of a reached machine is stuck for: a reason a row may give,
 or one the machine gives where `MachineStop` says. -/
@@ -763,16 +811,17 @@ theorem stopped (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c)
           · exact .inr (.joining running eq row
               (fun i mem x found => no i mem x ((afterRow_strand m st.id _ _ i).trans found)) rfl)
     · rename_i ids cells next eq
-      have none : cells = [] := by
-        have mode := hst.2
-        have eq : st.mode = .joining ids cells next := eq
-        rw [eq] at mode
-        exact mode.1
-      subst none
-      simp only [reduceCells] at h
+      have eq : st.mode = .joining ids cells next := eq
       split at h
       · cases h
       · rename_i waits
+        split at h
+        rotate_left
+        · rename_i failed
+          cases h
+          unfold reduceCells at failed
+          exact (parts_reason _ _ failed).imp id (.reducing hs eq)
+        rename_i reduced
         split at h
         · cases h
         · rename_i failed
@@ -780,7 +829,7 @@ theorem stopped (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c)
           rcases results_reason failed with fine | ⟨rfl, i, mem, x, found, to, no⟩
           · exact .inl fine
           · have found : m.strand? i = some x := by
-              simpa only [Machine.strand?, Machine.emit_strands] using found
+              simpa only [Machine.strand?, OwnStep.reduceCells_strands _ reduced, Machine.emit_strands] using found
             have done : x.completed = true := by
               have no := List.find?_eq_none.mp waits i mem
               simpa [found] using no
@@ -820,6 +869,9 @@ theorem fine (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c) m)
       exact all why mem
     | guard _ _ _ _ _ _ _ mem =>
       have all : ∀ r ∈ guardStops, Fine r := by decide +kernel
+      exact all why mem
+    | reducing _ _ mem =>
+      have all : ∀ r ∈ reduceStops, Fine r := by decide +kernel
       exact all why mem
     | leaving _ _ _ _ left_ => rcases left_ with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> decide +kernel
     | joining _ _ _ _ eq | received _ _ _ _ _ _ _ eq =>

@@ -2,9 +2,9 @@ import Whitefoot.CallStatements
 import Fixtures.Calls
 
 /-!
-# Tests of part L6 against chapter 9 of the draft
+# Tests of part L6 against chapter 9 of the specification
 
-Each `#guard` states what a sentence of `spec/next/kernel-spec.md` gives,
+Each `#guard` states what a sentence of `spec/kernel-spec.md` gives,
 named beside it, and the build fails where the model gives another answer.
 They test what `Fixtures/Calls.lean` leaves out: corners of EFF-1's canonical
 order and coverage, the call's pairs that one argument's window parts supply,
@@ -303,6 +303,7 @@ instance : TypeSys SignedTy where
   variants _ := none
   resultParts _ := none
   step _ _ := none
+  invariantReads _ _ _ := []
 
 /-- One arm for each value of `i8`. -/
 def allI8 : List (List Label) := (List.range 256).map fun (k : Nat) => [Label.int ((k : Int) - 128)]
@@ -472,7 +473,7 @@ namespace Forwarding
 
 def errorValue (n : Int) : Held := .owned (.agg false 1 (.full (u8 n) .nil))
 
-def script (target : String) : Script := ⟨[
+def script (target : String) (readOnly : Bool := false) : Script := ⟨[
   [ fun _ => .finish (.start (3, 0) [] none (0, 1)),
     fun a => .finish (.call (1, 0) [("old", .owned .unit)] [v a "answer"] (0, 2)),
     fun _ => .finish (.join (0, 3)),
@@ -487,7 +488,10 @@ def script (target : String) : Script := ⟨[
     fun a => .consume (v a "%ret") retOne,
     fun _ => .outside "success" ],
   [ fun _ => retOne (errorValue 7) ],
-  [ fun _ => .write (v ([], 1) target) (errorValue 9) (.finish (.goto (3, 1))),
+  [ fun _ =>
+      let next : Row Pt := .finish (.goto (3, 1))
+      if readOnly then .read (v ([], 1) target) (fun _ => next)
+      else .write (v ([], 1) target) (errorValue 9) next,
     fun _ => .write (v ([], 1) target) (errorValue 9) (.finish (.goto (3, 2))),
     fun _ => .finish (.ret []) ]]⟩
 
@@ -564,7 +568,7 @@ abbrev saved := v ([], 1) "%ret"
 
 -- Decide the two interval conditions while running the script. The
 -- equivalence lets the kernel check the split once for every schedule.
-private theorem onCons {m n last : Machine Pt} {src : StepSource} {ss : List StepSource}
+private theorem onCons {c : Script} {m n last : Machine Pt} {src : StepSource} {ss : List StepSource}
     {p : Machine Pt → StepSource → Machine Pt → Prop}
     (h : stepAt c {} m src = some n) (path : Confluence.Path (stepAt c {}) n ss last) :
     OnReturnPath c {} m (src :: ss) last p ↔ p m src n ∧ OnReturnPath c {} n ss last p := by
@@ -588,24 +592,24 @@ private theorem onCons {m n last : Machine Pt} {src : StepSource} {ss : List Ste
       cases hz
       exact tail xs a post u u' rfl rest hs ht
 
-private theorem eachNil (m : Machine Pt) (p : Machine Pt → StepSource → Machine Pt → Prop) :
+private theorem eachNil {c : Script} (m : Machine Pt) (p : Machine Pt → StepSource → Machine Pt → Prop) :
     OnReturnPath c {} m [] m p := by
   intro pre a post _ _ eq
   cases pre <;> cases eq
 
-private structure Checked (m : Machine Pt) (ss : List StepSource) where
+private structure Checked (c : Script) (m : Machine Pt) (ss : List StepSource) where
   last : Machine Pt
   path : Confluence.Path (stepAt c {}) m ss last
   beforeRow : Decidable (OnReturnPath c {} m ss last (BeforeReturnRow []))
   untouched : Decidable (ResultUntouched c {} m ss last saved)
 
-private def check (m : Machine Pt) : (ss : List StepSource) → Option (Checked m ss)
+private def check (c : Script) (m : Machine Pt) : (ss : List StepSource) → Option (Checked c m ss)
   | [] => some ⟨m, .nil _, isTrue (eachNil m _), isTrue (eachNil m _)⟩
   | a :: ss => do
     match h : stepAt c {} m a with
     | none => none
     | some n =>
-      let rest ← check n ss
+      let rest ← check c n ss
       letI := rest.beforeRow
       letI : Decidable (OnReturnPath c {} n ss rest.last (LeavesResultAlone saved)) := rest.untouched
       letI : Decidable (BeforeReturnRow [] m a n) := by unfold BeforeReturnRow; infer_instance
@@ -618,7 +622,7 @@ private def check (m : Machine Pt) : (ss : List StepSource) → Option (Checked 
 
 private def interval (ss : List StepSource) : Option (Bool × Bool) := do
   let start ← follow "%ret" forwarded
-  let result ← check start ss
+  let result ← check c start ss
   pure (@decide _ result.beforeRow, @decide _ result.untouched)
 
 #guard interval [] == some (true, true)
@@ -630,11 +634,23 @@ private def interval (ss : List StepSource) : Option (Bool × Bool) := do
 -- The second write puts back the same error but still accesses the place.
 private def equalWrite : Option Bool := do
   let m ← follow "%ret" (forwarded ++ [[0]])
-  let result ← check m [other]
+  let result ← check c m [other]
   pure (m.store.get? saved == some (errorValue 9) &&
     result.last.store.get? saved == m.store.get? saved && !(@decide _ result.untouched))
 
 #guard equalWrite == some true
+
+-- An unrelated read and a read of the saved failure both leave its value
+-- unchanged, but only the unrelated read leaves the interval untouched.
+private def outsideRead (target : String) : Option (Bool × Bool × Bool) := do
+  let code := script target true
+  let m ← (forwarded.map StepSource.strand).foldlM (stepAt code {}) (Machine.start code)
+  let result ← check code m [other]
+  pure (@decide _ result.beforeRow, @decide _ result.untouched,
+    result.last.store.get? saved == some (errorValue 7))
+
+#guard outsideRead "%ret" == some (true, false, true)
+#guard outsideRead "h" == some (true, true, true)
 
 end Forwarding
 

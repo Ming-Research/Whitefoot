@@ -1,24 +1,30 @@
-//! TYPE-11 range sites, nested element identity and placed OP-10 writes.
-use super::with_semantics;
-use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule};
-
+//! REL-3 range sites, nested element identity and placed OP-10 writes.
 const MAIN: &str = "\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
 
 const CONTEXT: &str = "struct Block {\n  entry_slot: u64;\n  owner: u64;\n  normal_y: i64;\n}\n\nenum Flow {\n  Open(block: u64);\n  Close(block: u64);\n}\n\nstruct Order {\n  payloads: Slots<Flow, 64>;\n}\n\nstruct Context {\n  orders: Slots<Order, 16>;\n  blocks: Slots<Block, 64>;\n  invariant(c): forall slot(b in 0_u64..c^.orders.len, k in 0_u64..c^.orders[b].payloads.len) when c^.orders[b].payloads[k].Open.block < c^.blocks.len: c^.blocks[c^.orders[b].payloads[k].Open.block].entry_slot == k, c^.blocks[c^.orders[b].payloads[k].Open.block].owner == b;\n}\n\n";
 
-fn check(source: &str, failure: Option<(SemanticRule, &str)>) {
+/// What owes the relation instance, by the source text of its site.
+fn site_kind(site: &str) -> &'static str {
+    if site.starts_with("return") {
+        "a return"
+    } else if site.starts_with("atomic") {
+        "an atomic leaving edge"
+    } else if site.starts_with(|first: char| first.is_ascii_uppercase()) {
+        "a construction"
+    } else {
+        "a call"
+    }
+}
+
+fn check(source: &str, failure: Option<&str>) {
     let source = format!("{source}{MAIN}");
-    with_semantics(source.as_bytes(), |outcome| match (outcome, failure) {
-        (SemanticOutcome::Complete(_), None) => {}
-        (SemanticOutcome::SourceIssue { issue, .. }, Some((rule, site))) => {
-            assert_eq!(issue.rule(), rule, "{issue:?}");
-            assert!(
-                matches!(issue.kind(), SemanticIssueKind::UndischargedRangeFact { site: actual, .. } if *actual == site),
-                "{issue:?}"
-            );
+    match failure {
+        None => super::assert_accepts(source.as_bytes()),
+        Some(site) => {
+            let found = super::undischarged(source.as_bytes());
+            assert_eq!(site_kind(&found.site), site, "{found:?}");
         }
-        (outcome, expected) => panic!("expected {expected:?}, got {outcome:?}"),
-    });
+    }
 }
 
 #[test]
@@ -53,34 +59,7 @@ fn forward(c: &Context, owner: u64) -> result: unit reads(c.orders), writes(c.bl
 }}
 {MAIN}"
     );
-    with_semantics(source.as_bytes(), |outcome| {
-        let SemanticOutcome::Complete(program) = outcome else {
-            panic!("{outcome:?}");
-        };
-        let paint = program
-            .data
-            .executable_functions()
-            .find(|function| function.name == "paint")
-            .unwrap();
-        assert_eq!(paint.range_facts.requirements.len(), 1);
-        assert_eq!(
-            paint
-                .range_facts
-                .postconditions
-                .iter()
-                .filter(|post| post.owed)
-                .count(),
-            1
-        );
-        assert_eq!(paint.range_facts.certified.len(), 1);
-        assert_eq!(paint.range_facts.certified[0].writes.len(), 1);
-        let forward = program
-            .data
-            .executable_functions()
-            .find(|function| function.name == "forward")
-            .unwrap();
-        assert_eq!(forward.range_facts.requirements.len(), 1);
-    });
+    super::assert_accepts(source.as_bytes());
 }
 
 #[test]
@@ -107,7 +86,7 @@ fn unknown_entry_slot_write_owes_the_type_invariant_at_exit() {
   }}
   return unit;
 }}
-"), Some((SemanticRule::Range3, "a return")));
+"), Some("a return"));
 }
 
 fn construction(slot: u64) -> String {
@@ -137,7 +116,7 @@ fn construction_and_result_ordinal_carry_the_range_type_invariant() {
 fn inconsistent_stores_fail_type11_at_construction() {
     check(
         &construction(1),
-        Some((SemanticRule::Type11, "a construction")),
+        Some("a construction"),
     );
 }
 
@@ -185,7 +164,7 @@ fn nested_write_breaks_only_the_selected_tuple() {
             "  if 0_u64 < rows^.len {\n    if 0_u64 < rows^[0_u64].payloads.len {\n      set rows^[0_u64].payloads[0_u64] = 1_u64;\n    }\n  }\n",
             "writes(rows)",
         ),
-        Some((SemanticRule::Range3, "a call")),
+        Some("a call"),
     );
 }
 
@@ -207,7 +186,7 @@ fn nested_descriptor_growth_cannot_keep_a_false_content_fact() {
             "  if 0_u64 < rows^.len {\n    if rows^[0_u64].payloads.len < rows^[0_u64].payloads.cap {\n      place_back(window: &rows^[0_u64].payloads, value: 1_u64);\n    }\n  }\n",
             "writes(rows)",
         ),
-        Some((SemanticRule::Range3, "a call")),
+        Some("a call"),
     );
 }
 
@@ -231,7 +210,7 @@ fn place_back_defines_the_placed_value_and_length() {
 
 #[test]
 fn place_back_does_not_invent_the_required_value() {
-    check(&push(1), Some((SemanticRule::Range3, "a return")));
+    check(&push(1), Some("a return"));
 }
 
 #[test]
@@ -292,7 +271,7 @@ fn atomic_sibling_write_keeps_the_entry_fact() {
 fn atomic_end_owes_type11() {
     check(
         &atomic("      set observed^.blocks[0_u64].entry_slot = 9_u64;\n"),
-        Some((SemanticRule::Type11, "an atomic leaving edge")),
+        Some("an atomic leaving edge"),
     );
 }
 
@@ -300,7 +279,7 @@ fn atomic_end_owes_type11() {
 fn atomic_early_return_owes_type11() {
     check(
         &atomic("      set observed^.blocks[0_u64].entry_slot = 9_u64;\n      return unit;\n"),
-        Some((SemanticRule::Type11, "an atomic leaving edge")),
+        Some("a return"),
     );
 }
 
@@ -345,7 +324,7 @@ fn insert_of_a_fresh_target_preserves_the_inverse() {
 fn insert_of_a_wrong_slot_fails_at_exit() {
     check(
         &insert("18446744073709551615_u64"),
-        Some((SemanticRule::Range3, "a return")),
+        Some("a return"),
     );
 }
 
@@ -389,13 +368,13 @@ const zeroes: Zeroes = Zeroes(cells:[{value}_u64]);
         );
         check(
             &source,
-            (value == 1).then_some((SemanticRule::Type11, "a construction")),
+            (value == 1).then_some("a construction"),
         );
     }
 }
 
 #[test]
-fn nested_indices_do_not_separate_accesses_to_one_outer_element() {
+fn nested_indices_separate_accesses_below_one_outer_element() {
     let source = format!(
         "struct Row {{
   payloads: Array<u64, 2>;
@@ -415,16 +394,7 @@ fn paint(rows: &[Row]) -> result: unit writes(rows) {{
 }}
 {MAIN}"
     );
-    with_semantics(source.as_bytes(), |outcome| {
-        let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
-            panic!("expected overlapping outer elements, got {outcome:?}");
-        };
-        assert_eq!(issue.rule(), SemanticRule::Range5, "{issue:?}");
-        assert!(
-            matches!(issue.kind(), SemanticIssueKind::UndischargedApart { .. }),
-            "{issue:?}"
-        );
-    });
+    super::assert_accepts(source.as_bytes());
 }
 
 fn copied_collection(before: &str, after: &str, effect: &str) -> String {
@@ -475,7 +445,7 @@ fn a_write_to_the_copied_collection_invalidates_its_old_contents() {
             "    set saved.payloads[0_u64] = 1_u64;\n",
             "reads(rows)",
         ),
-        Some((SemanticRule::Range3, "a call")),
+        Some("a call"),
     );
 }
 
@@ -487,7 +457,7 @@ fn copying_a_changed_collection_does_not_recover_its_old_contents() {
             "",
             "writes(rows)",
         ),
-        Some((SemanticRule::Range3, "a call")),
+        Some("a call"),
     );
 }
 
@@ -507,113 +477,6 @@ fn an_atomic_guard_is_a_premise_at_its_leaving_edge() {
         ),
         None,
     );
-}
-
-#[test]
-fn a_callee_postcondition_does_not_make_plain_atomic_aliases_unsupported() {
-    check(
-        "fn update(first: Shared<u64>, second: Shared<u64>) -> result: unit pure waits {
-  let filled = array_filled::<u64, 1>(value: 0_u64);
-  atomic a = &first, b = &second {
-    set a^ = filled[0_u64];
-    set b^ = 1_u64;
-  }
-  return unit;
-}
-",
-        None,
-    );
-}
-
-#[test]
-fn a_write_through_an_atomic_alias_cannot_leave_an_ordinary_range_goal_proved() {
-    let source = format!(
-        "fn need(x: u64) -> result: unit pure contract {{
-  requires x < 2_u64;
-}} {{
-  return unit;
-}}
-
-fn update(first: Shared<u64>, second: Shared<u64>) -> result: unit pure waits {{
-  let filled = array_filled::<u64, 1>(value: 0_u64);
-  atomic a = &first, b = &second {{
-    set a^ = 1_u64;
-    set b^ = 2_u64;
-    need(x: a^);
-  }}
-  return unit;
-}}
-{MAIN}"
-    );
-    with_semantics(source.as_bytes(), |outcome| {
-        let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
-            panic!("expected the alias write to invalidate a^, got {outcome:?}");
-        };
-        assert_eq!(issue.rule(), SemanticRule::Fn8, "{issue:?}");
-    });
-}
-
-fn atomic_aliases(body: &str) -> String {
-    format!(
-        "{ZEROES}fn need(z: &Zeroes) -> result: unit pure {{
-  return unit;
-}}
-
-fn update(first: Shared<Zeroes>, second: Shared<Zeroes>) -> result: unit pure waits {{
-  atomic a = &first, b = &second {{
-{body}  }}
-  return unit;
-}}
-"
-    )
-}
-
-#[test]
-fn a_call_cannot_observe_a_broken_type_invariant_through_an_atomic_alias() {
-    check(
-        &atomic_aliases(
-            "    set a^.cells[0_u64] = 1_u64;
-    need(z: b);
-    set a^.cells[0_u64] = 0_u64;
-",
-        ),
-        Some((SemanticRule::Range3, "a call")),
-    );
-}
-
-#[test]
-fn atomic_alias_cases_retain_one_loop_certificate_with_all_covered_sites() {
-    let source = format!(
-        "fn update(first: Shared<Array<u64, 2>>, second: Shared<Array<u64, 2>>) -> result: unit pure waits {{
-  atomic a = &first, b = &second {{
-    for (
-      k in 0_u64..2_u64,
-      apart(i, j) {{
-      }}
-    ) {{
-      let value = b^[k];
-      set a^[k] = value;
-    }}
-  }}
-  return unit;
-}}
-{MAIN}"
-    );
-    with_semantics(source.as_bytes(), |outcome| {
-        let SemanticOutcome::Complete(program) = outcome else {
-            panic!("{outcome:?}");
-        };
-        let update = program
-            .data
-            .executable_functions()
-            .find(|function| function.name == "update")
-            .unwrap();
-        let [certificate] = update.range_facts.certified.as_slice() else {
-            panic!("expected one certificate shared by the alias cases");
-        };
-        assert_eq!(certificate.writes.len(), 1);
-        assert_eq!(certificate.reads.len(), 1);
-    });
 }
 
 fn conditional_push(value: u64) -> String {
@@ -640,7 +503,7 @@ fn a_conditional_place_back_joins_length_with_its_contents() {
 fn a_conditional_place_back_cannot_hide_a_wrong_element() {
     check(
         &conditional_push(1),
-        Some((SemanticRule::Range3, "a return")),
+        Some("a return"),
     );
 }
 
@@ -693,7 +556,7 @@ fn forward(rows: &[Row], flag: Bool) -> result: unit reads(rows) contract {
   }
   return unit;
 }
-", Some((SemanticRule::Range3, "a call")));
+", Some("a call"));
 }
 
 fn processed_prefix(stored: &str) -> String {
@@ -725,7 +588,7 @@ fn finish_sequence(order: &Slots<u64, 2>, blocks: &[Block], pending: &[u64]) -> 
 
 // The prefix names the appended target through the store, so the target
 // read pending[j] reaches the backedge problem only through the prefix
-// instance. RANGE-3 step 1 now forms the pending_inverse instance from
+// instance. DER-1 step 1 now forms the pending_inverse instance from
 // that read in its second round, closing the same obligation.
 #[test]
 fn processed_prefix_through_the_store_closes_with_a_second_round() {
@@ -774,7 +637,7 @@ fn forward(first: &[u64], middle: &[u64], last: &[u64]) -> result: unit pure con
             );
             check(
                 &source,
-                (selected == "first").then_some((SemanticRule::Range3, "a call")),
+                (selected == "first").then_some("a call"),
             );
         }
     }

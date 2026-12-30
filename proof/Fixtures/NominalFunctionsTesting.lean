@@ -3,7 +3,7 @@ import Fixtures.Chapter6Testing
 /-!
 # Independent tests of function arguments in nominal types
 
-The references are the rules of `spec/next/kernel-spec.md`. Most programs
+The references are the rules of `spec/kernel-spec.md`. Most programs
 come in pairs: one that the rules accept, and one that differs from it in a
 function argument alone. `Fixtures/NominalFunctions.lean` holds the direct
 cases; these reach the comparison through other forms.
