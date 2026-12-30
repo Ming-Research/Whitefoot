@@ -2743,3 +2743,32 @@ mod host_abi_tests {
         ));
     }
 }
+
+#[cfg(test)]
+#[test]
+fn entries_follow_the_value_identity_through_the_option_element() {
+    crate::semantic::tests::with_resolved_semantics(
+        b"fn sample() -> result: unit pure {\n  return unit;\n}\n",
+        |resolved, _| {
+            let declarations = DeclarationInventory::new(resolved).ok().expect("declarations");
+            let mut types = TypeContext::new(&declarations, crate::VerdictScope::Bundle);
+            let symbolic = CheckedType::Generic(crate::DeclarationId::from_index(0).unwrap());
+            for seed in [CheckedType::Bool, symbolic] {
+                let mut value = seed;
+                for _ in 0..20 {
+                    let option = types.intern_prelude_nominal(PreludeType::Option(value)).ok().expect("Option");
+                    value = CheckedType::Nominal(option);
+                }
+                let entry = types.intern_prelude_nominal(PreludeType::Option(value)).ok().expect("entry");
+                let element = types.intern_element(CheckedType::Nominal(entry)).ok().expect("element");
+                let entries = CheckedType::Entries { element };
+                assert_eq!(types.concrete_type_identity(entries).ok(), Some(seed != symbolic));
+                if seed != symbolic {
+                    let stable = types.stable_type_spelling(value).unwrap();
+                    assert_ne!(stable, types.checked_type_name(value).ok().unwrap());
+                    assert_eq!(types.stable_type_spelling(entries).unwrap(), format!("Entries<{stable}>"));
+                }
+            }
+        },
+    );
+}
