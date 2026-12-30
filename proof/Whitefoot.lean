@@ -1132,6 +1132,7 @@ import Whitefoot.OpFit
 import Whitefoot.CallProof.Dedup
 import Whitefoot.CallProof.ExecutionEnd
 import Whitefoot.CallProof.HostHistory
+import Whitefoot.CallProof.HostBoundary
 import Whitefoot.CallProof.HostWrites
 import Whitefoot.CallProof.MatchArms
 import Whitefoot.CallProof.Transfers
