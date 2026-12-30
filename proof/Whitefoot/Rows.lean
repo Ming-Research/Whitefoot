@@ -1,4 +1,5 @@
 import Whitefoot.DescriptorBorrow
+import Whitefoot.Permission
 import Whitefoot.Constructs
 import Whitefoot.Forward
 import Whitefoot.Interpreter
@@ -410,8 +411,15 @@ inductive KeyOffset where
   | set
   deriving DecidableEq, Repr
 
+structure ReadProgram.BoundaryGraph where
+  names : List String
+  edges : List (BNode × List BNode)
+  words : List Bool
+
 /-- What the later parts give the rows. -/
 structure RowParams where
+  boundaries : Option ReadProgram.BoundaryGraph := none
+  concrete : String → Bool := fun _ => false
   /-- Part L5, the operation table [OP-17]: the result of a row, named by its
   spelling or by the row a callee resolves to, at the type arguments a call
   writes and the operand values, or why its domain does not hold. -/

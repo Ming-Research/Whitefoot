@@ -936,6 +936,31 @@ def copyInside : Bool := Id.run do
 
 #guard copyInside
 
+-- Keep the old run-only table as a control for the chapter cells.
+/-- The cells by which a run of the elements of an array or of another run is
+formed [REF-4]: the elements in the order of their offsets, one slot each. -/
+def siteRunCells : TypeCells MT where
+  copy _ := false
+  dropStatus _ := .unavailable
+  fields _ := []
+  variants _ := []
+  elem t := (elementOf? t).map MT.owned
+  window _ := false
+  subscript _ := directSubscript
+  rangeKind t := (elementOf? t).map fun _ => if isPagedRun t then .run else .contiguous
+  pageSize _ := 0
+  segmentExtent _ _ _ := none
+  segmented _ := false
+  handle _ := false
+  primitive t := (elementOf? t).isNone
+  scalar
+    | .owned (.int bits signed), v => v.isInt bits signed
+    | _, _ => false
+  releaseAction _ := false
+  word := .owned (.int 64 false)
+  size t := (arrayOf? t).map Prod.snd
+  noValue t := (runOf? t).isSome
+
 /-- Check the inferred binding, the place of the borrow, the state and
 the path compared for overlap. The two run kinds have the same indices. -/
 def sliceKind (spelling : String) (paged : Bool) (kind : RangeKind) : Bool := Id.run do
@@ -952,6 +977,7 @@ def sliceKind (spelling : String) (paged : Bool) (kind : RangeKind) : Bool := Id
   let base := MT.owned (.run paged e)
   return (c.tys.lookup q).any (MT.same ref) && part.ty.any (MT.same base) &&
     (secondCaseRelSetting.referent ref).any (MT.same base) && siteRunCells.rangeKind base == some kind &&
+    (siteStateSetting src).rangeCells.any (fun cells => cells.rangeKind base == some kind) &&
     siteCells.rangeKind cell == some kind && derived src == [([1], 1, .loop)]
 
 #guard sliceKind "&[u64]" false .contiguous
