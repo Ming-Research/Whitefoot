@@ -98,6 +98,32 @@ def visit (i : Nat) (as : List (StepArrival SourcePt)) (s : StrandId) (f : Frame
 def expected (ms : List M) : List Visit :=
   ms.zipIdx.flatMap fun (m, i) => (readyOf m).map fun (s, f) => visit i (arrivalsAt ms i) s f
 
+-- Match the operands by their current versions. A header also contributes
+-- non-strict bounds, so the source of a fact alone cannot identify the test.
+private def fillBounds {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (v : SValuation) : Bool := Id.run do
+  let some binder := (st.rootVer SecondCaseBody.iF).bind st.valueOf | return false
+  let some count := (st.rootVer "count").bind st.valueOf | return false
+  let fr := frameOf σ st (evalAll σ v st) a.entry a.store a.history
+  let applies := fun (f : Fact) =>
+    v.holds f.cond && f.selectedAt fr && decideStated σ.toRelSetting fr f.stated
+  let limit := fun (f : Fact) => match f.source, f.stated with
+    | .entry, .rel (.cmp .le (.name x) (.lit 64 false 4)) => x == count
+    | _, _ => false
+  let inside := fun (f : Fact) => match f.source, f.stated with
+    | .header, .rel (.cmp .lt (.name x) (.name y)) => x == binder && y == count
+    | _, _ => false
+  let enough := fun (fs : List Fact) =>
+    fs.any (fun f => limit f && applies f) && fs.any (fun f => inside f && applies f)
+  -- Remove just the strict guard. The old coverage and source checks must
+  -- still succeed on this very arrival, while the two-fact check must fail.
+  let weak := { st with facts := st.facts.filter fun f => !(inside f) }
+  let report := checkCovers σ weak a v (fun _ => "")
+  let nonStrict := weak.facts.any fun f => match f.source, f.stated with
+    | .header, .rel (.cmp .le _ (.name x)) => x == binder && applies f
+    | _, _ => false
+  return enough st.facts && !enough weak.facts && nonStrict && report.problems.isEmpty &&
+    report.facts.contains .entry && report.facts.contains .header
+
 -- Require an actual witness, even if a default valuation would pass.
 def evidence {σ : StateSetting} (F : FactsSpec σ) (advance : FactsCarry → M → FactsCarry)
     (ms : List M) : Option (List Visit) := do
@@ -120,7 +146,7 @@ def evidence {σ : StateSetting} (F : FactsSpec σ) (advance : FactsCarry → M 
       guard report.problems.isEmpty
       if f.point == divisionPoint then guard (report.facts.contains .branch)
       if f.point == ({ fn := "fill", pos := [0, 0, 1] } : SourcePt) then
-        guard (report.facts.contains .entry && report.facts.contains .header)
+        guard (fillBounds st a v)
       guard (checkCarried σ st a v).isEmpty
       seen := seen.push (visit i as s f)
     previous := some k
