@@ -475,6 +475,39 @@ print('b'*50000)"""
                 os.chdir(before)
         return state
 
+    def warmed(self, during=lambda work: None):
+        """Prepares one work's build and says what `warm_one` said and what its tree then holds."""
+        warm_one = direct["warm_one"]
+        with tempfile.TemporaryDirectory() as tmp:
+            root, repo = Path(tmp) / "root", Path(tmp) / "repo"
+            work = root / "works/i/7"
+            for path in (root / "main", repo, work / "tree", work / "git"):
+                path.mkdir(parents=True)
+            (root / "main/.wf-revision").write_text("m1\n")
+            (work / "seed").write_text("m1")
+            (work / "tree/old").touch()
+
+            def build(q, args, fd):
+                self.assertEqual(q["seed"], "m1")
+                (root / "warming/tree/built").touch()
+                during(work)
+                return ET.fromstring("<testsuites/>")
+
+            real = subprocess.run
+            copy = lambda args, **kwargs: real([a for a in args if not str(a).startswith("--reflink")], **kwargs)
+            with patch.dict(warm_one.__globals__, ROOT=root, MAIN=root / "main", sandbox=Mock(), sandboxed=build,
+                            location=Mock(return_value=(repo, work, ""))), patch("subprocess.run", copy):
+                said = warm_one(dict(REQUEST, work=7, warm=True))
+            return said, sorted(p.name for p in (work / "tree").glob("*")), (root / "warming").exists()
+
+    def test_a_build_prepared_takes_the_place_of_the_works_tree(self):
+        self.assertEqual(self.warmed(), ("built", ["built", "old"], False))
+
+    def test_a_build_prepared_for_a_work_that_began_anew_is_not_used(self):
+        said, held, _ = self.warmed(lambda work: (work / "seed").write_text("m2"))
+        self.assertIn("begun anew", said)
+        self.assertEqual(held, ["old"])
+
     def test_the_lists_of_modules_are_read_and_left_to_the_whole_build(self):
         stage = Mock(return_value="\u2714 [1/2] Built Whitefoot.B (3s)\n")
         every = {name: name for name in ("Whitefoot", "Whitefoot.A", "Whitefoot.B", "Whitefoot.C")}
@@ -511,13 +544,19 @@ print('b'*50000)"""
 
     def test_a_request_handed_over_has_its_own_status_and_is_replayed(self):
         run = direct["run"]
-        build = Mock(return_value=ET.fromstring('<testsuites hand-over="too wide"><pending>[]</pending></testsuites>'))
+        build = Mock(return_value=ET.fromstring(
+            '<testsuites hand-over="too wide" advance="1"><pending>["Whitefoot.A"]</pending></testsuites>'))
         with tempfile.TemporaryDirectory() as tmp, patch.dict(run.__globals__, build=build):
-            first = run(REQUEST, None, Path(tmp))
+            ask = Mock()
+            with patch.dict(run.__globals__, ask_warm=ask):
+                first = run(dict(REQUEST, checks=["static", "proof"]), None, Path(tmp))
+            ask.assert_called_once()
             self.assertEqual(first[0], 75)
             self.assertEqual(first, run(REQUEST, None, Path(tmp)))
             build.assert_called_once()
-            self.assertFalse((Path(tmp) / "proof").exists())
+            # The next request builds what changed from here on, and still owes what this one did not build.
+            self.assertEqual(json.loads((Path(tmp) / "proof").read_text()),
+                             {"since": REQUEST["commit"], "pending": ["Whitefoot.A"]})
 
     def test_space_check_refuses_a_new_tree(self):
         run = direct["run"]
