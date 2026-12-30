@@ -277,4 +277,103 @@ private def inserted (known : Bool) (ks : Prelude.KeySet) : List (String × Bool
   ([true, false].map fun known => sets.map fun ks => ((inserted known ks).filter (!·.2)).map (·.1))
   (List.replicate 2 (List.replicate 3 []))
 
+/-! ## The selecting set inside the first exchange destination
+
+Use a real match and length test in the row. The symbolic probe below
+checks holder identity, independently of the machine run. -/
+
+private def swapSource : Option Source := do
+  let tree ← DeclaredPlaces.treeOf (
+    "fn main(m: ConcurrentHashMap<KeySet>, spare: Option<KeySet>) -> result: u64 pure {\n" ++
+    "  match &spare {\n" ++
+    "    Some(value: keys) => {\n" ++
+    "      let entries = &m[keys^];\n" ++
+    "      if 0_u64 < entries^.len {\n" ++
+    "        swap(first: &spare, second: &entries^[0_u64]);\n" ++
+    "      }\n" ++
+    "    }\n" ++
+    "    None() => { return 0_u64; }\n" ++
+    "  }\n" ++
+    "  return 1_u64;\n}\n")
+  return readSource tree
+
+private def swapRows : RowParams :=
+  { Fixture.params with
+    key := fun _ s => keyOf s
+    subscript := fun src s => if (keyOf s).isSome then none else Fixture.params.subscript src s
+    measure := fun _ s => if String.join (s.tokens.map (·.text)) == ".len" then some .entries else none }
+
+private def swapTrace (input : Option Prelude.KeySet) : Option (Bool × Bool × Bool) := do
+  let src ← swapSource
+  let code : SourceCode := { source := src, params := swapRows }
+  let empty := Owned.agg false 0 .nil
+  let spare := match input with
+    | none => empty
+    | some ks => Owned.agg false 1 (.full ks.owned .nil)
+  let start : EntryStart := { args := [("m", .owned (.emptyMap 0)), ("spare", .owned spare)] }
+  let ms := FirstCaseProbe.picked code {} 80 (Machine.startAt (Code.entry code) [] start)
+  let result ← ms.getLast?.bind (·.ended)
+  let selection := (Sel.entries (at_ "m") (input.getD {})).capture [(at_ "spare").below [0]]
+  let formed := ms.any fun m => m.store.roots.any fun pair => pair.2 == selection
+  let f ← src.fn? "main"
+  let (pos, _) ← (typedExprs f).find? fun pair =>
+    (String.join (pair.2.tokens.map (·.text))).startsWith "swap("
+  let entered := ms.any fun m => ((m.strand? []).bind (·.frames.head?)).any fun frame =>
+    frame.point.pos == pos && frame.point.phase == 0 &&
+      m.store.get? (at_ "spare") == some (.owned spare) &&
+      m.store.get? ((at_ "m").entry [97]) == some (.owned empty)
+  let written := ms.any fun m => m.store.get? (at_ "spare") == some (.owned empty) &&
+    m.store.get? ((at_ "m").entry [97]) == some (.owned spare)
+  guard (entered == (!(input.getD {}).keys.isEmpty))
+  return (result == [.owned (.int 64 false 1)], formed, entered && written)
+
+#guard swapTrace none == some (false, false, false)
+#guard swapTrace (some {}) == some (true, true, false)
+#guard swapTrace (some MapMeasures.oneKey) == some (true, true, true)
+
+/-- Calculate the actual holder lists at the two writes. Only the
+payload binding and declarations are supplied here. The borrow and
+exchange acts are derived from the two expressions in the parsed arm. -/
+private def swapHolders : Option (Bool × Bool × Bool) := do
+  let src ← swapSource
+  let f ← src.fn? "main"
+  let spelled := fun (e : Tree) => String.join (e.tokens.map (·.text))
+  let (atPick, e) ← (typedExprs f).find? fun pair => spelled pair.2 == "&m[keys^]"
+  let [atom] := e.kids | none
+  let (atSwap, swap) ← (typedExprs f).find? fun pair => (spelled pair.2).startsWith "swap("
+  let [.node "call" ck] := swap.kids | none
+  let (p, q) ← exchangedPlaces ck
+  let mty := Ty.prelude "ConcurrentHashMap" [keysT]
+  let ety := Ty.prelude "Entries" [keysT]
+  let rd := fun pos => ({
+    names := scopeAt f pos, referent := referentAt f pos, place := referentPlaceAt f pos
+    key := keyOf
+    litTy := fun w => match w with
+      | .int bits sign _ => some (.owned (.int bits sign))
+      | .unit => some (.owned .unit)
+      | _ => none
+    exprTy := fun x => [("&m", one mty), ("&keys^", one keysT), ("&m[keys^]", one ety)].lookup (spelled x)
+  } : ActReads σ)
+  let keys ← (rd atPick).names.lookup "keys"
+  let entries ← (rd atSwap).names.lookup "entries"
+  let (pickActs, _) ← atomActs (rd atPick) "selection" 60 atom
+  let (swapActs, _) ← exchangeActs (rd atSwap) 60 "swap" p q
+  let sig : EntrySig σ := {
+    fn := "main", params := [("m", .owned mty, false), ("spare", .owned (Ty.option keysT), false)]
+    contract := { params := ["m", "spare"], result := "result", requires := [], ensures := [] }, ctx := {} }
+  let bound := (stateAtEntry σ sig).applyAll
+    [.form "payload" "spare" [.payload "Some" "value"] (one keysT) none,
+     .declare "keys" keys "payload" "keys version"]
+  let selected := (bound.applyAll pickActs).perform (.declare "entries" entries "selection" "entries version")
+  let priorActs := swapActs.take (swapActs.length - 3)
+  let [first, .through ref _ _ _, .lit _ .unit _] := swapActs.drop priorActs.length | none
+  let .write "spare" [] (.value _) _ := first | none
+  let beforeWrite := selected.applyAll priorActs
+  let afterWrite := beforeWrite.perform first
+  let expected := [(entries, "entries version")]
+  return (beforeWrite.holdersOf ref == expected, afterWrite.holdersOf ref == expected,
+    afterWrite.rootVer "spare" != beforeWrite.rootVer "spare")
+
+#guard swapHolders == some (true, true, true)
+
 end SelectionTaken
