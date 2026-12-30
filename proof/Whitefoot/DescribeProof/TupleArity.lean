@@ -214,7 +214,7 @@ theorem tuple_call (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
     have info : x.call.map (·.info) = some y.info := by rw [info, called]; rfl
     obtain ⟨x', cx, is⟩ := Option.map_eq_some_iff.1 info
     rcases sited.1 x' cx with five | ⟨_, dc, making, read⟩
-    · exact absurd five (by decide)
+    · exact absurd five.1 (by decide)
     have given := read.given measure making
     obtain ⟨e, made, declared⟩ := making
     obtain rfl := rowCall_same one made (.tuple kind form call)

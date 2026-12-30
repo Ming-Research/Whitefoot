@@ -1,4 +1,3 @@
-import Whitefoot.DescribeProof.RootTypes.Edges
 import Whitefoot.DescribeProof.MovedRows
 import Whitefoot.DescribeProof.Forms.Evaluating
 import Whitefoot.DescribeProof.RangeSources
@@ -660,19 +659,11 @@ theorem stmtEdges_sited {s : Tree} (measure : rd.measure = measured? prm src) :
       | exact (hApart _ rfl).sited
       | exact (quiet_append (hEdge _ _ _ _) (hReturning _ _)).sited
       | exact (quiet_append (hEdge _ _ _ _) (hEdge _ _ _ _)).sited
-<<<<<<< HEAD
-      | exact hJoins _ _ _ _ _ (by assumption)
+      | exact hJoins _ _ _ _ (by assumption)
       | exact (hCall _ _ _ _ (by call_placed)).sited (by assumption)
       | exact (hReturningCall _ _ _ (by call_placed)).sited (by assumption)
       | exact (calling_append (hCall _ _ _ _ (by call_placed)) (hReturningCall _ _ _ (by call_placed))).sited (by assumption)
       | exact (calling_append (hCall _ _ _ _ (by call_placed)) (hCall _ _ _ _ (by call_placed))).sited (by assumption)
-=======
-      | exact hJoins _ _ _ _ (by assumption)
-      | exact (hCall _ _ _ _ (by making)).sited (by assumption)
-      | exact (hReturningCall _ _ _ (by making)).sited (by assumption)
-      | exact (calling_append (hCall _ _ _ _ (by making)) (hReturningCall _ _ _ (by making))).sited (by assumption)
-      | exact (calling_append (hCall _ _ _ _ (by making)) (hCall _ _ _ _ (by making))).sited (by assumption)
->>>>>>> 6b9fa4a86e5dd85980b187bfd0439491ba775460
       | (refine Calling.sited (calling_flat ?_) (by assumption)
          rintro ⟨⟨_, _⟩, _⟩
          exact hWith _ _ _ _ _ (by call_placed))

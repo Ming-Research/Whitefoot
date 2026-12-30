@@ -163,9 +163,6 @@ theorem NamesHeld.window {m m' w' : Owned} {before after : Option Owned} {q : Pa
     exact ⟨m', eq, wild_kept _ ((agree _ now _ hb).trans tags) st named.along, st⟩
   · exact all c hc
 
-<<<<<<< HEAD
-open Kernel.StateProof.CallWrites (stored_version window_full window_given window_path window_before content_placeOf placeOf_append)
-=======
 /-- What the condition says of one part of a run it says of the whole run: the values above an
 element are above the part too, and give each of them the size it had. -/
 theorem Under.leads {h : Held} (under : Under projection base parent h g) (apart : SavedInput.Apart projection parent)
@@ -215,8 +212,7 @@ theorem Under.leads {h : Held} (under : Under projection base parent h g) (apart
       exact ⟨⟨k, t', ys, now, len ▸ lt⟩, .inr e⟩
   exact ⟨fun r i t eq => (each r i t eq).1, fun r i t eq => (each r i t eq).2⟩
 
-open CallWrites (stored_version window_full window_given window_path window_before content_placeOf)
->>>>>>> 6b9fa4a86e5dd85980b187bfd0439491ba775460
+open Kernel.StateProof.CallWrites (stored_version window_full window_given window_path window_before content_placeOf placeOf_append)
 open Extend (ThroughInv CallFormed WF)
 open Writes (Same)
 

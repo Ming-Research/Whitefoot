@@ -21,7 +21,7 @@ What keeps the values above such a place keeps those above the whole run.
 
 namespace Kernel.StateProof
 
-open HeaderPlaces NamedPlaces CallWrites
+open HeaderPlaces NamedPlaces Kernel.StateProof.CallWrites
 
 variable {σ : StateSetting}
 

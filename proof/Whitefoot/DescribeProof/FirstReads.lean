@@ -938,7 +938,6 @@ theorem later_begins {prm : RowParams} {src : Source} {pt : SourcePt} (plain : p
         simp only [sourceRowWith, plain, hf, hi, none_, moves, ite_eq_right zero, ite_eq_right other]
         exact stmt { fn := pt.fn, pos := pt.pos, phase := pt.phase } rfl _ _
 
-<<<<<<< HEAD
 /-- Neither does the row a statement goes to after its own first row: the
 second row of a part move, or the row of a call statement whose results the
 row before has released. What an earlier row holds has an open name. -/
@@ -1007,7 +1006,7 @@ theorem second_begins {prm : RowParams} {src : Source} (names : SourceNames.Fns 
             rw [one]
             decide
         exact stmt_begins evaluates (apart ((SourceNames.heldNames held pt.pos).append scopes)) (counter cleaned)
-=======
+
 private theorem list_taken {act : ActId} {pos : SPos} {is : List Nat} {copy : Nat → Option Bool}
     {k : List Held → Row P} (empty : Begins (fun r => r ≠ .binding act (hiddenName "result" pos)) (k [])) :
     Begins (fun r => r ≠ .binding act (hiddenName "result" pos))
@@ -1063,13 +1062,12 @@ theorem listed_begins {prm : RowParams} {src : Source} {pt : SourcePt} {f : Sour
         ite_eq_right (show pt.phase ≠ afterPartMove by unfold afterPartMove; omega)]
       exact list_end (carried.prod.trans kind) final
   · simp only [sourceRowWith, plain, found, info, stage]
-    apply begins_list
+    refine begins_list ?_ (fun bad => nomatch bad)
     obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.mp info
     intro y r lookup same
     cases same
     rw [← eq] at lookup
     exact hidden_hashed "result" pt.pos ((SourceNames.scopeAt names pt.pos).lookup lookup)
->>>>>>> 08d1598a8b464e1c070fa53a6af6ef2caadd2610
 
 end FirstReads
 end DescribeProof

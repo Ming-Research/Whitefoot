@@ -294,25 +294,14 @@ theorem stops_borrow {a : Tree} (borrow : Borrowing a) {k : Held → Row P}
     split
     · exact ofRun _ _
     · split
-<<<<<<< HEAD
       · refine (stops_operands.operands prm src act scope fuel).2.1 _ _ (fun _ => .outside "") fun q =>
           (stops_operands.operands prm src act scope fuel).2.1 _ _ (fun _ => .outside "") fun s =>
             stops_operands.read (l := fun _ => .outside "") s.place fun h => ?_
-=======
-      · have place := (stops_operands (P := P) (r := r)).operands prm src act scope fuel
-        refine place.2.1 _ _ (fun _ => .outside "") fun q =>
-          place.2.1 _ _ (fun _ => .outside "") fun selector => ?_
-        refine stops_operands.read (l := fun _ => .outside "") selector.place fun h => ?_
->>>>>>> 08d1598a8b464e1c070fa53a6af6ef2caadd2610
         cases h with
         | owned v =>
           dsimp only
           cases Prelude.KeySet.ofOwned v with
-<<<<<<< HEAD
           | some keys => exact rest _ fun _ eq => nomatch eq
-=======
-          | some keys => exact rest _ fun _ h => nomatch h
->>>>>>> 08d1598a8b464e1c070fa53a6af6ef2caadd2610
           | none => exact stops_outside _
         | ref | range => exact stops_outside _
       · split
@@ -325,11 +314,7 @@ theorem stops_borrow {a : Tree} (borrow : Borrowing a) {k : Held → Row P}
             · exact stops_outside _
           · exact stops_outside _
         · exact (stops_operands.operands prm src act scope fuel).2.1 _ _ (fun _ => .outside "") fun q =>
-<<<<<<< HEAD
             rest (.ref q.place q.keys) fun _ h => nomatch h
-=======
-            rest _ fun _ h => nomatch h
->>>>>>> 08d1598a8b464e1c070fa53a6af6ef2caadd2610
 
 /-- A row that ends only where its operands are owned values stops where one is a
 borrow. -/

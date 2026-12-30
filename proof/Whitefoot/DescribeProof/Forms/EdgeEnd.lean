@@ -24,14 +24,6 @@ open DescribeProof
 /-! ## The roots that leave, one by one -/
 
 /-- Each of these acts lets a binding leave whose end the row has on this way, or
-<<<<<<< HEAD
-of which no valid reference of the trace selects a place. So all are taken, in the order given. -/
-theorem leaves_chain {σ : StateSetting} {act : ActId} {t : History} {ends : List Root} {hist : Array Event → σ.History}
-    (reads : ReadsTrace σ hist) : ∀ (gone : List (Act σ)) {st : State σ} {a : ArrivalAt σ},
-    Reader.validAt st act t ends a = true → RefsLast st act t a →
-    (∀ x ∈ gone, ∃ root, x = .leave root ∧ a.place root = some (.binding act root) ∧
-      (Root.binding act root ∈ ends ∨ Unselected t (.binding act root))) →
-=======
 of which no valid reference of the activation selects a place. So all are taken, in the
 order given. -/
 theorem leaves_chain_own {σ : StateSetting} {act : ActId} {t : History} {ends : List Root} {hist : Array Event → σ.History}
@@ -39,7 +31,6 @@ theorem leaves_chain_own {σ : StateSetting} {act : ActId} {t : History} {ends :
     Reader.validAt st act t ends a = true → RefsLast st act t a →
     (∀ x ∈ gone, ∃ root, x = .leave root ∧ a.place root = some (.binding act root) ∧
       (Root.binding act root ∈ ends ∨ OwnUnselected t act (.binding act root))) →
->>>>>>> 08d1598a8b464e1c070fa53a6af6ef2caadd2610
     ∃ b, LeavesIn act t ends st gone a b
   | [], st, a, valid, _, _ => ⟨a, .nil st a valid⟩
   | x :: gone, st, a, valid, refs, each => by

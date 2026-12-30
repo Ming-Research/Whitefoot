@@ -112,7 +112,7 @@ the acts of the prefix formed. -/
 theorem source_within_prefix {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     {s : StrandId} {f : Frame SourcePt}
     (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (plain : R.NoLengthReferences src) (types : TypesStep R src)
+    (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src) (types : TypesStep R src)
     (trace : ReadsTrace (R.setting src) (R.history src))
     (point : ∀ inputs, R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs →
       HoldsInState R src SavedAt

@@ -228,20 +228,13 @@ theorem spends_offsets (straight : r.redirect = []) (there : scope.lookup x = so
           repeat' first
             | exact (stops_outside _).spends _
             | exact steps _ _ later
-<<<<<<< HEAD
-=======
-            | exact (spends_operands _).keyBytes _ _ (fun _ => .outside "") fun _ => steps _ _ later
->>>>>>> 08d1598a8b464e1c070fa53a6af6ef2caadd2610
             | exact range _ _ _ later
             | exact range _ _ _ used
             | exact element _ _ later
             | subst ss
             | (apply (spends_operands _).read (l := fun _ => .outside ""); intro)
             | (apply before.1 _ _ (fun _ => .outside ""); intro)
-<<<<<<< HEAD
             | (apply (spends_operands _).keyBytes _ _ (fun _ => .outside ""); intro)
-=======
->>>>>>> 08d1598a8b464e1c070fa53a6af6ef2caadd2610
             | split
     · intro h s ss used
       rw [withRangeStep]
@@ -312,29 +305,6 @@ private theorem offset_holder {ks : List Tree} (used : OffsetIn x (ks.drop 1))
   rintro ⟨_, _, _, kids, _⟩
   simp [isReferentStep, kids] at is
 
-<<<<<<< HEAD
-=======
-/-- The selector of an entries borrow is a place, so a moved offset
-of the enclosing borrow occurs in the map prefix. -/
-private theorem offset_map {p m sel : Tree} (used : OffsetIn x (p.kids.drop 1))
-    (borrow : entriesBorrow? (prm.key src) p = some (m, sel)) : OffsetIn x (m.kids.drop 1) := by
-  unfold entriesBorrow? at borrow
-  obtain ⟨⟨_, _, _⟩, last, borrow⟩ := Option.bind_eq_some_iff.1 borrow
-  dsimp only at borrow
-  split at borrow
-  · cases borrow
-    unfold placedLast? at last
-    split at last
-    · rename_i step at_
-      split at last
-      · rename_i o ks c kids
-        cases last
-        exact (offset_last used at_).resolve_right (by simp [HeldOffset, kids, moveOf])
-      · cases last
-    · cases last
-  · cases borrow
-
->>>>>>> 08d1598a8b464e1c070fa53a6af6ef2caadd2610
 private theorem offset_entries {p b holder : Tree} (used : OffsetIn x (p.kids.drop 1))
     (measure : measured? prm src p = some (b, .entries)) (ref : referentHolder? b = some holder) :
     OffsetIn x (holder.kids.drop 1) := by
@@ -359,7 +329,6 @@ private theorem offset_entries {p b holder : Tree} (used : OffsetIn x (p.kids.dr
     · cases measure
   · cases measure
 
-<<<<<<< HEAD
 /-- The final subscript of an entries selection is a place atom.
 A move of a held offset must therefore occur in the map's path. -/
 private theorem offset_map {p m selector : Tree} (used : OffsetIn x (p.kids.drop 1))
@@ -383,8 +352,6 @@ private theorem offset_map {p m selector : Tree} (used : OffsetIn x (p.kids.drop
     · cases placed
   · cases takes
 
-=======
->>>>>>> 08d1598a8b464e1c070fa53a6af6ef2caadd2610
 private theorem offset_run {p : Tree} {run : RunBorrow} (used : OffsetIn x (p.kids.drop 1))
     (takes : runBorrow? p = some run) :
     OffsetIn x ((run.holder.getD run.base).kids.drop 1) ∨ run.lo = moveOf x ∨ run.hi = moveOf x := by
@@ -465,17 +432,10 @@ theorem spends_slot (straight : r.redirect = []) (there : scope.lookup x = some 
     · rename_i run takes
       exact spends_run_offset straight there used takes rest
     · split
-<<<<<<< HEAD
       · rename_i m selector takes
         exact spends_place_offset straight there (offset_map used takes) fun q =>
           (quiet_operands.operands prm src act scope fuel).2.1 _ _ (fun _ => .outside "") fun key =>
             quiet_operands.mapEntries q key _ (fun _ => .outside "") rest
-=======
-      · rename_i m sel borrow
-        refine spends_place_offset straight there (offset_map used borrow) fun q => ?_
-        exact (quiet_operands.operands prm src act scope fuel).2.1 sel _ (fun _ => .outside "") fun t =>
-          quiet_operands.mapEntries q t k (fun _ => .outside "") rest
->>>>>>> 08d1598a8b464e1c070fa53a6af6ef2caadd2610
       · split
         · rename_i b measure
           split
@@ -504,15 +464,6 @@ section Second
 
 variable {scope : List (String × String)} {s e : Tree} {move : PartMove}
 
-<<<<<<< HEAD
-/-- The actual operand list used to rebuild the statement. An in-place
-update retains its target at the front of the list. -/
-theorem second_uses_slots (moves : partMove? scope s = some move) (one : rowExprs s = [e])
-    (W : DescribeProof.RootTypes.Written e) :
-    ∃ ops, move.stmt = .node s.prod (withRowExprs s [withOperands e ops]).kids ∧
-      ops.length = (operandsOf e).length ∧ (∀ a ∈ ops, a.prod = "atom") ∧
-      ∀ z ∈ move.held, ∃ a ∈ ops, UsesSlot z.1 a := by
-=======
 /-- What the second row reads for an operand before which none is held: the
 operand itself, a borrow of the same mark, or a move of the first held
 binding. -/
@@ -544,7 +495,6 @@ theorem second_uses_rest (moves : partMove? scope s = some move) (one : rowExprs
       (∀ z ∈ move.held, ∃ a ∈ ops.drop (updateOperands s), UsesSlot z.1 a) ∧
       (updateOperands s = 0 → ∀ a as, operandsOf e = a :: as →
         ∃ ended bs, ops = (holdOperand scope ended [] a).1 :: bs) := by
->>>>>>> 08d1598a8b464e1c070fa53a6af6ef2caadd2610
   unfold partMove? at moves
   generalize endedOwners scope s = ended at moves
   cases ended with
@@ -552,15 +502,6 @@ theorem second_uses_rest (moves : partMove? scope s = some move) (one : rowExprs
   | cons owner owners =>
     have moves := Option.some.inj moves
     rw [one] at moves
-<<<<<<< HEAD
-    let I : List Tree → List Tree × List (String × Tree) → Prop :=
-      fun pre st => st.1.length = pre.length ∧ (∀ a ∈ st.1, a.prod = "atom") ∧
-        ∀ z ∈ st.2, ∃ a ∈ st.1, UsesSlot z.1 a
-    have slots := folded_along (I := I) ((operandsOf e).drop (updateOperands s))
-      ((operandsOf e).take (updateOperands s))
-      ((operandsOf e).take (updateOperands s), [])
-      ⟨rfl, fun a mem => W.atoms a (List.mem_of_mem_take mem), fun _ mem => absurd mem List.not_mem_nil⟩
-=======
     let kept := ((operandsOf e).take (updateOperands s)).length
     let I : List Tree → List Tree × List (String × Tree) → Prop :=
       fun pre st => st.1.length = pre.length ∧ (∀ a ∈ st.1, a.prod = "atom") ∧ kept ≤ st.1.length ∧
@@ -573,24 +514,10 @@ theorem second_uses_rest (moves : partMove? scope s = some move) (one : rowExprs
       ⟨rfl, fun a mem => W.atoms a (List.mem_of_mem_take mem), Nat.le_refl _,
         fun _ mem => absurd mem List.not_mem_nil,
         fun none_ => .inl ⟨List.length_eq_zero_iff.1 none_, by rw [List.length_eq_zero_iff.1 none_]⟩⟩
->>>>>>> 08d1598a8b464e1c070fa53a6af6ef2caadd2610
       (f := fun (done, held) a =>
         let (a', held) := holdOperand scope (owner :: owners) held a
         (done ++ [a'], held))
       (by
-<<<<<<< HEAD
-        rintro pre ⟨done, held⟩ a ha ⟨len, atoms, prior⟩
-        have prod := (holdOperand_held (scope := scope) (ended := owner :: owners) held
-          (W.atoms a (List.mem_of_mem_drop ha))).1
-        change done.length = pre.length at len
-        dsimp only [I]
-        have uses := holdOperand_uses (scope := scope) (ended := owner :: owners) (held := held) a
-        revert prod uses
-        generalize holdOperand scope (owner :: owners) held a = next
-        obtain ⟨arg, saved⟩ := next
-        intro prod uses
-        refine ⟨by simp [len], ?_, ?_⟩
-=======
         rintro pre ⟨done, held⟩ a ha ⟨len, atoms, low, prior, first⟩
         have prod := (holdOperand_held (scope := scope) (ended := owner :: owners) held
           (W.atoms a (List.mem_of_mem_drop ha))).1
@@ -611,26 +538,19 @@ theorem second_uses_rest (moves : partMove? scope s = some move) (one : rowExprs
         obtain ⟨arg, saved⟩ := next
         intro prod first uses
         refine ⟨by simp [len], ?_, by rw [List.length_append]; omega, ?_, fun none_ => .inr (first none_)⟩
->>>>>>> 08d1598a8b464e1c070fa53a6af6ef2caadd2610
         · intro b mem
           rcases List.mem_append.1 mem with old | last
           · exact atoms b old
           · rw [List.mem_singleton.1 last]
             exact prod
         intro z mem
-<<<<<<< HEAD
-=======
         rw [List.drop_append_of_le_length low]
->>>>>>> 08d1598a8b464e1c070fa53a6af6ef2caadd2610
         rcases uses z mem with old | new
         · obtain ⟨b, hb, used⟩ := prior z old
           exact ⟨b, List.mem_append_left _ hb, used⟩
         · exact ⟨arg, List.mem_append_right _ List.mem_cons_self, new⟩)
     rw [List.take_append_drop] at slots
     subst moves
-<<<<<<< HEAD
-    exact ⟨_, rfl, slots⟩
-=======
     refine ⟨_, rfl, slots.1, slots.2.1, fun z mem => ?_, fun none_ a as eq => ?_⟩
     rotate_left
     · rcases slots.2.2.2.2 (by simp only [kept, none_, List.take_zero, List.length_nil]) with
@@ -658,7 +578,6 @@ theorem second_uses_slots (moves : partMove? scope s = some move) (one : rowExpr
   exact ⟨ops, stmt, len, atoms, fun z mem =>
     let ⟨a, ha, used⟩ := uses z mem
     ⟨a, List.mem_of_mem_drop ha, used⟩⟩
->>>>>>> 08d1598a8b464e1c070fa53a6af6ef2caadd2610
 
 theorem held_lookup (pos : SPos) {z : String × Tree} (mem : z ∈ move.held) :
     (move.names pos ++ scope).lookup z.1 = some (binderName z.1 pos) := by
@@ -674,7 +593,6 @@ theorem held_lookup (pos : SPos) {z : String × Tree} (mem : z ∈ move.held) :
     · rw [beq_eq_false_iff_ne.2 same]
       exact ih ((List.mem_cons.1 mem).resolve_left fun eq => same (congrArg Prod.fst eq))
 
-<<<<<<< HEAD
 /-- After evaluating these operands, including references, the trace has
 no valid reference into a held binding. -/
 theorem second_unselected {P : Type} {m : Machine P} {strand : StrandId} {r : StrandReach}
@@ -691,8 +609,6 @@ theorem second_unselected {P : Type} {m : Machine P} {strand : StrandId} {r : St
   obtain ⟨pre, v, more, rfl, quiet⟩ := spent _ _ _ _ _ ran
   exact unselected_emit recording rfl rfl rfl quiet
 
-=======
->>>>>>> 08d1598a8b464e1c070fa53a6af6ef2caadd2610
 end Second
 
 end Kernel.FormsProof

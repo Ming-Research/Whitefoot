@@ -1087,10 +1087,6 @@ theorem DescribeProof.entriesAndReturns_of_passed (ways : WaysKept) (references 
     (inPlace : InPlaceCallsDescribed)
     (started : StartedCallsPrecede) : EntriesAndReturns :=
   entriesAndReturns ways references passed entryArgumentsApart entered suppliedReads closed entriesDescribed writes frames
-<<<<<<< HEAD
-    reach led transfer supplied resolve lengths store guarantees inPlace started
-=======
-    reach led transfer supplied resolve shown lengths store guarantees windows back inPlace started
->>>>>>> 08d1598a8b464e1c070fa53a6af6ef2caadd2610
+    reach led transfer supplied resolve lengths store guarantees windows back inPlace started
 
 end Kernel

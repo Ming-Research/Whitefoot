@@ -194,12 +194,8 @@ def Prog.placeTy (p : Prog) (place : Tree) : Option MT :=
           | [.leaf _, .leaf f] =>
             if (p.input.measureCell t f.text).isSome then some (.owned u64)
             else (p.input.field t f.text).map (·.2)
-<<<<<<< HEAD
           | .leaf o :: _ :: rest => if o.text == "[" && !hasNode rest "range_tail" then p.input.element t else none
           | _ => none
-=======
-          | _ => p.input.element t
->>>>>>> 08d1598a8b464e1c070fa53a6af6ef2caadd2610
   | _ => none
 
 def Prog.atomTy (p : Prog) (a : Tree) : Option MT :=

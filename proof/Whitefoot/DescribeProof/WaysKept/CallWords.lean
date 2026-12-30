@@ -226,7 +226,7 @@ private theorem WordHeld.off (h : WordHeld w p i T m) (old : w.Old p.root) (nc :
   · obtain ⟨k, d, ws, q', u, mode, hq⟩ := waiting
     rw [kind] at made
     cases made
-    exact h.hosts st found k d ws q' u mode q hq place
+    exact h.hosts st found k d ws q' u mode q hq.1 place
 
 /-- **A step of the call keeps the word**, or one of its events covers the
 storage. -/
