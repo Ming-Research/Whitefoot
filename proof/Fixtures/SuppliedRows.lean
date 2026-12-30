@@ -211,6 +211,7 @@ private def inspect (direct : Bool) : Option Bool := do
   let o := viewFor p
   guard (o.sameRow wrong.row (appendBody actual).row && !windowDeclaration p sig wrong &&
     !windowDeclaration p sig { actual with requires := [] })
+  guard (regionCheck p sig actual)
   let ps ← comparisonParts p.setting sig arrival.entry roots
   guard (ps.any (·.contractRead) && [a.below (Layout.slotPath 1), a.below [Layout.len],
     b.below (Layout.slotPath 0), b.below [Layout.len]].all fun q => ps.any fun z => z.writes && z.place == q)

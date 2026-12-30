@@ -323,7 +323,7 @@ def judged (r : Realization Ty Nat) (m : Machine Nat) (site : CallSite) (b : Bou
     (args : List (String × Held)) : Bool :=
   pairsApart false r m site b && aroundHolds r m site b && belowHolds r m site b && positionsHold r m site b args
 
-private def regionCheck (p : Prog) (sig : EntrySig p.setting) (b : Boundary Ty RelClause) : Bool :=
+def regionCheck (p : Prog) (sig : EntrySig p.setting) (b : Boundary Ty RelClause) : Bool :=
   sig.params.all fun (x, _, ref) => !ref ||
     (decide (∃ a ∈ b.params, a.name = x ∧ a.type = slots1) &&
       LinkedRegions.checks p.input b (formalReads p.setting sig x))
