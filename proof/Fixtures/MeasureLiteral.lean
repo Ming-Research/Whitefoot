@@ -1,6 +1,7 @@
 import Whitefoot.CoverCheck
 import Whitefoot.ChapterSettingLaws
 import Whitefoot.DescribeProof.EdgeMeasures
+import Whitefoot.DescribeProof.TransferShapes
 import Whitefoot.StateProof.Measures
 
 /-! # A measure demanded only after taking the other arm of a join
@@ -386,6 +387,20 @@ theorem capacity_control : conclusion true true := by
     checkCovers_sound (kind := id) rfl rfl rfl, ?_⟩
   intro _ h; cases h
 
+theorem sources (b : Bool) : MeasureSources (setting b) := by
+  intro _ _ _ _ _ _ _ h
+  cases h
+
+theorem raw_untyped (b : Bool) (v : SValuation) : ¬ MeasuresTyped (setting b) (raw b true) v := by
+  intro h
+  have plain : PlainlyRead (raw b true) ("x", "len") :=
+    ⟨{ id := "a", cond := [], stated := .rel (.cmp .eq (.name "x") (term true)), source := .arm },
+      List.mem_of_getElem? (i := 0) rfl, rfl, .cmp .eq (.name "x") (term true), rfl,
+      List.mem_of_getElem? (i := 0) rfl⟩
+  have bad := h _ plain ⟨"x", .val (.lit (.int 64 false 1)), Kind.measured⟩
+    (List.mem_of_getElem? (i := 0) rfl) rfl (.int 64 false 1) rfl
+  cases bad
+
 theorem untyped (v : SValuation) : ¬ MeasuresTyped (setting true) (closed true true) v := by
   intro h
   have plain : PlainlyRead (closed true true) ("x", "len") :=
@@ -419,5 +434,9 @@ theorem outside_source : ¬ EdgeShape (test false true) := by
   have lit := shape (.literal (term true)) List.mem_cons_self
   obtain ⟨_, _, _, impossible⟩ := lit
   cases impossible
+
+theorem outside_transfer (p : SPt) :
+    ¬ TransferShape (σ := setting false) (.step p [test false true]) :=
+  fun shape => outside_source (shape _ List.mem_cons_self)
 
 end MeasureLiteral
