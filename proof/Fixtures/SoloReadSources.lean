@@ -237,3 +237,22 @@ example {c : Started SiteCode} {env : Env} {m n : Machine SourcePt}
   cases duplicate
 
 end SoloReadSources
+
+namespace SoloReadSources
+open Kernel
+
+example {c : Started SiteCode} {env : Env} {y : StrandId} {fn : String} {os : List SiteOffset}
+    {start last : Machine SourcePt} {initial final : Ledger} {seen : List (Option Nat)}
+    {key : String} {e : LastBound} {i z : Nat}
+    (valid : Launch.Valid start) (path : OffsetsSeen c env y fn os start initial last seen final)
+    (lookup : final.headers (y, 0) key = some e) (value : e.values[i]?.join = some z)
+    (missing : initial.headers (y, 0) key = none) :
+    ∃ u prior l, OffsetsSeen c env y fn os start initial u prior l ∧
+      ∃ f r, rowFrame? u (.strand y) = some f ∧ f.act = (y, 0) ∧ l.refs f.act r = some e := by
+  rcases path.header_origin valid lookup value with inherited | fresh
+  · rw [missing] at inherited
+    cases inherited
+  obtain ⟨u, prior, l, cut, f, w, loop, rs, r, frame, own, _, _, _, binding, _⟩ := fresh
+  exact ⟨u, prior, l, cut, f, r, frame, own, binding⟩
+
+end SoloReadSources
