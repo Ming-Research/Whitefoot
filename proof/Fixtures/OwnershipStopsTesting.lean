@@ -1,3 +1,6 @@
+import Whitefoot.FirstCase
+import Whitefoot.Front
+import Whitefoot.ReadBodies.AtomicAuthority
 import Fixtures.StopReasons
 
 /-!
@@ -54,47 +57,77 @@ def missed (L : Lowered) : List String :=
 
 /-! ## Consumption through an atomic binding -/
 
-/-- The same explicit move directly through the binding or through a local
-alias. Check the ownership judgment at the move separately from the accesses
-that the read-only state check sees [OWN-1, SHARE-2]. -/
-private def stateMove (handle state : T) (indirect : Bool) (outside : Bool := false) : List String × Bool :=
-  let holder := if indirect then "r" else "v"
-  let refs := if indirect then [("r", state, BindMode.ref)] else []
-  let takeState : Ev T := .init "taken" (.leaf (mv (via holder)))
-  let block := if indirect then [.formRef "r" (via "v"), takeState] else [takeState]
+/-- The ownership pass and the source judgment read the same move. Its
+numbered node follows the reference formation in the indirect case.
+The fixtures' Slots row abstracts over the capacity. -/
+private def stateMove (handle state : T) (indirect : Bool) (outside : Bool := false) :
+    Option (List String × Bool × List String × List (String × String)) := do
+  let settles := state == "CancelState"
+  let ro := cells.readOnly handle
+  let object := if settles then "std::time::CancelState" else "Slots<u64, 2>"
+  let kind := if ro then "SharedRead" else "Shared"
+  let lines := if indirect then ["    let r = &v^;", "    let taken = move r^;"]
+    else ["    let taken = move v^;"]
+  let text := String.join (([
+    "fn main(h: " ++ kind ++ "<" ++ object ++ ">) -> result: unit pure waits {",
+    "  atomic v = &h {"] ++ lines ++ ["  }", "  return unit;", "}"]).map (· ++ "\n"))
+  let .derived tree _ := judgeRecord .source (bytesOf text) | none
+  let src := readSource tree
+  let v := binderName "v" [0, 0]
+  let r := binderName "r" [0, 0, 0]
+  let holder := if indirect then r else v
+  let refs := if indirect then [(r, state, BindMode.ref)] else []
+  let moveNode := if indirect then 2 else 1
+  let movePos := if indirect then [0, 0, 1] else [0, 0, 0]
+  let aliasNodes := if indirect then [nd [.formRef r (via v)] [2]] else []
   let b : Body T :=
     { params := [("h", handle, .own)], results := ["unit"]
-      locals := [("v", state, .ref), ("taken", state, .own)] ++ refs
-      nodes := [
-        nd [.atomicBegin "v" (B "h") { externalSettling := if outside then ["v"] else [] }] [1],
-        nd block [2],
-        nd [.scopeExit [["taken"] ++ refs.map (·.1)]] [3],
-        nd [.atomicEnd "v"] [4],
-        nd [.scopeExit [["v"]]] [5],
-        nd [.scopeExit [["h"]]] [6],
-        nd [retUnit] []] }
+      locals := [(v, state, .ref), ("taken", state, .own)] ++ refs
+      nodes := [nd [.atomicBegin v (B "h") { externalSettling := if outside then [v] else [] }] [1]] ++
+        aliasNodes ++ [
+          nd [.init "taken" (.leaf (mv (via holder)))] [moveNode + 1],
+          nd [.scopeExit [["taken"] ++ refs.map (·.1)]] [moveNode + 2],
+          nd [.atomicEnd v] [moveNode + 3],
+          nd [.scopeExit [[v]]] [moveNode + 4],
+          nd [.scopeExit [["h"]]] [moveNode + 5],
+          nd [retUnit] []] }
   let L : Lowered := { prog := [b] }
-  let issues := (analyzeBody cells (L.pr 0) b).rejections.filter (·.node == 1)
-  (issues.map (·.rule), readOnlyStatesKept cells L.pr L.prog)
+  let issues := (analyzeBody cells (L.pr 0) b).rejections.filter (·.node == moveNode)
+  let aliasPoints := if indirect then [(([0, 0, 0], 0), 1)] else []
+  let part : ReadBodies.ReadBody T :=
+    { body := b, points := [(([0], 0), 0)] ++ aliasPoints ++ [((movePos, 0), moveNode)] }
+  let bodies : ReadBodies.ReadBodies T := { prog := L.prog, parts := [("main", some part)] }
+  let prm := { firstCaseParams with settles := fun _ _ _ => some settles,
+               readOnlyTarget := fun _ _ _ => some ro }
+  let owner : Modules.ModId := { pkg := ["std"], path := ["time"] }
+  let writer : Modules.ModId := if outside then { pkg := ["pkg"], path := [] } else owner
+  let inp : ReadBodies.Inputs T :=
+    { prm, src, tc := cells, types := fun _ => none, sigs := [("main", b)],
+      atomicModules := fun _ _ _ => some (writer, owner) }
+  let ty ← bodies.atomicTyping inp L.pr
+    { firstCaseTyping with settles := fun _ _ _ => settles,
+      handle := fun _ _ _ => if ro then .sharedRead else .shared }
+  let refused := (sourceRejections prm src ty).map fun e => (e.rule, e.location)
+  return (issues.map (·.rule), readOnlyStatesKept cells L.pr L.prog,
+          ty.atomicWrites "main" [0] 0, refused)
 
--- The ordinary handle gives write authority, never ownership of the state.
-#guard stateMove "Shared<Slots<u64>>" "Slots<u64>" false == (["OWN-1"], true)
-#guard stateMove "Shared<Slots<u64>>" "Slots<u64>" true == (["OWN-1"], true)
+-- Even a writable binding cannot surrender ownership. A protected
+-- consumption has one SHARE-2 at the move in both judgments. Only the
+-- read-only handle sets the selected target's machine bit.
+private def moveChecks (indirect : Bool) : Bool :=
+  let site := if indirect then "main [0, 0, 1] phase 0 node 2 event 0 access 0"
+    else "main [0, 0, 0] phase 0 node 1 event 0 access 0"
+  let owned := some (["OWN-1"], true, [site], ([] : List (String × String)))
+  let refused := [("SHARE-2", site)]
+  stateMove "Shared<Slots<u64>>" "Slots<u64>" indirect == owned &&
+    stateMove "Shared<CancelState>" "CancelState" indirect false == owned &&
+    stateMove "SharedRead<CancelState>" "CancelState" indirect ==
+      some (["SHARE-2"], false, [site], refused) &&
+    stateMove "Shared<CancelState>" "CancelState" indirect true ==
+      some (["SHARE-2"], true, [site], refused)
 
--- The access must violate readOnlyStatesKept without a competing OWN-1.
--- The source judgment separately checks that SHARE-2 rejects the move.
-private def protectedStateMove (indirect : Bool) : Bool :=
-  let (issues, kept) := stateMove "SharedRead<CancelState>" "CancelState" indirect
-  !kept && issues == ["SHARE-2"]
-
-#guard protectedStateMove false
-#guard protectedStateMove true
-
--- A selected mutable target retains its machine bit even where the
--- source module lacks authority over the settling state.
-#guard stateMove "Shared<CancelState>" "CancelState" false true == (["SHARE-2"], true)
-#guard stateMove "Shared<CancelState>" "CancelState" true true == (["SHARE-2"], true)
-#guard stateMove "Shared<CancelState>" "CancelState" false false == (["OWN-1"], true)
+#guard moveChecks false
+#guard moveChecks true
 
 /-! ## The suspects -/
 
