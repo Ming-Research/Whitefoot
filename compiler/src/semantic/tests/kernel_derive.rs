@@ -1403,3 +1403,51 @@ fn an_obligation_has_one_outcome_with_the_shortcut_on_and_off() {
         });
     }
 }
+
+/// A singleton obtained from two bounds must simplify the known disjunction
+/// before search, even when both bounds follow the disjunction in the state.
+/// The negated goal alone cannot supply those bounds [OP-17].
+#[test]
+fn domain_values_come_from_the_complete_state_before_the_goal() {
+    use crate::semantic::kernel::derive::negated_problem;
+    use crate::semantic::kernel::sources::operations::domain_atom;
+    use crate::semantic::model::IntegerType;
+
+    for fixed in [false, true] {
+        for reverse in [false, true] {
+            let divisor = std::cell::Cell::new(None);
+            let facts = |x, y, z| {
+                divisor.set(Some(y));
+                let query = domain_atom("%defined", vec![CheckedType::Integer(IntegerType::U64)], &[z, y], false);
+                let mut facts = vec![
+                    Fact::Relation(Relation::Or(vec![query, at_most(&Sum::term(x), &constant(4))])),
+                    Fact::Relation(compare(&Sum::term(z), Written::Equal, &constant(5))),
+                ];
+                if fixed {
+                    facts.push(Fact::Relation(at_most(&Sum::term(y), &constant(2))));
+                    facts.push(Fact::Relation(at_most(&constant(2), &Sum::term(y))));
+                }
+                if reverse {
+                    facts.reverse();
+                }
+                facts
+            };
+            at_close(facts, |state, point, goal| {
+                let problem = negated_problem(state, point, goal).expect("formed");
+                assert_eq!(problem.named.is_empty(), fixed);
+                let y = divisor.get().expect("the second parameter");
+                let unequal = compare(&Sum::term(y), Written::NotEqual, &constant(2));
+                let with_equality = negated_problem(state, point, &unequal).expect("formed");
+                assert_eq!(with_equality.named.is_empty(), fixed);
+                for shortcuts in [Shortcuts::Off, Shortcuts::On] {
+                    let result = judge_with(state, point, &[], goal, shortcuts).expect("judged");
+                    if fixed {
+                        assert_eq!(result.outcome, Outcome::Proved);
+                    } else {
+                        assert!(matches!(result.outcome, Outcome::Open { .. }));
+                    }
+                }
+            });
+        }
+    }
+}
