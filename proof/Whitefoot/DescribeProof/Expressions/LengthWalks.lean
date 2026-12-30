@@ -13,7 +13,7 @@ variable {σ : StateSetting} {rd : ActReads σ}
 
 def LengthWalk (rd : ActReads σ) (xs : List (Act σ)) : Prop :=
   ∀ first rest name ref, xs = first ++ .lengthOf name ref :: rest →
-    ∃ fuel p base (how : MeasureRead) (pre acts : List (Act σ)),
+    ∃ fuel p base, ∃ (how : MeasureRead) (pre acts : List (Act σ)),
       (how = .elements ∨ how = .entries) ∧
       measureActs rd name fuel p base how = some (acts ++ [.lengthOf name ref]) ∧ first = pre ++ acts
 

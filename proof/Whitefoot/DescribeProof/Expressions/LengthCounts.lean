@@ -5,8 +5,8 @@ import Whitefoot.DescribeProof.Expressions.MeasureActs
 import Whitefoot.DescribeProof.Forms.ReferencesHome
 import Whitefoot.DescribeProof.WaysKept.CallActs
 import Whitefoot.DescribeProof.Expressions.RunParts
-import Whitefoot.DescribeProof.HeldReferences.Read
-import Whitefoot.DescribeProof.HeldReferences.Apart
+import Whitefoot.DescribeProof.PassedLive
+import Whitefoot.DescribeProof.HeldReferences.Next
 
 /-!
 # The two producers of a length operand (#2272)
@@ -18,7 +18,7 @@ reuses a value node. A temporary has its own extent at formation.
 namespace Kernel
 namespace DescribeProof
 
-open FormsProof StateProof StateProof.Growing
+open FormsProof StateProof StateProof.Growing StateProof.Extend
 
 variable {σ : StateSetting} {st : State σ} {a b : ArrivalAt σ}
   {prior out : SValuation → Prop} {name ref root : String} {w : SValuation}
@@ -27,27 +27,23 @@ variable {σ : StateSetting} {st : State σ} {a b : ArrivalAt σ}
 def StoreCounts (s : Store) : Prop :=
   ∀ p h, s.get? p = some h → h.counted
 
-/-- A read followed by a length read. It is the second act's formation
-that guarantees knowledge of all the targets of the first. -/
+/-- A whole binding's read has the count of its source version.
+This applies to aliases too, without assuming a subsequent use. -/
 theorem read_counted (laws : StateLaws σ) (well : st.WellFormed = true)
     (own : st.formal? root = none) (counts : StoreCounts a.store)
     (formed : (Act.read ref root [] : Act σ).formedIn st = true)
-    (next : (Act.lengthOf name ref).formedIn (st.perform (.read ref root [])) = true)
     (taken : ActsTaken σ st [.read ref root []] a b prior out) (holds : out w)
-    {rb es ks} (value : contentIn (evalAll σ w (st.perform (.read ref root [])))
-      ((st.perform (.read ref root [])).canon ref) = some (.range rb es ks)) :
-    (Held.range rb es ks).counted := by
-  obtain ⟨v, batch, _, cover, fresh, step, output⟩ := from_one taken w holds
-  obtain ⟨⟨has, val⟩, source⟩ := HeldReferences.read_source_version laws well formed output
-  obtain ⟨t, type⟩ := tyOf_of_has has
-  have typed := step.2.2.2.2.2.2 _ _ ((output.2 _ val).trans value) type
-  have refers : (σ.referent t).isSome = true := (Bool.and_eq_true_iff.1 typed).2
-  obtain ⟨ty, referent⟩ := Option.isSome_iff_exists.1 refers
-  have after := ((transfersExtend σ (fun _ _ => false) laws).2.1 st _ well formed).2
-  have known := (Bool.and_eq_true_iff.1 next).2
-  obtain ⟨ver, atRoot, content, _⟩ := source _ _ _ value type referent
-    ((HeldReferences.known_canon _ _ (canon_of_has after has)).trans known)
-  rw [evalAll_supply v st batch fresh] at content
+    {h : Held} (value : contentIn (evalAll σ w (st.perform (.read ref root [])))
+      ((st.perform (.read ref root [])).canon ref) = some h) : h.counted := by
+  obtain ⟨v, batch, _, cover, fresh, _, output⟩ := from_one taken w holds
+  obtain ⟨ver, _, atRoot, _⟩ := PassedLive.read_version formed
+  have wf := wellFormed_iff.1 well
+  obtain ⟨quiet, next⟩ := perform_quiet laws wf _ formed rfl
+  have held := PassedLive.read_heldBy laws wf formed own atRoot
+  have content := held.content next.wellFormed value
+  have has := has_of_isVer (root_isVer wf atRoot)
+  rw [HeldReferences.content_kept well next.wellFormed quiet.adds.nodes output.1 has,
+    evalAll_supply v st batch fresh] at content
   have mem : (root, ver) ∈ st.roots := StateProof.mem_of_lookup st.roots atRoot
   obtain ⟨p, place, _⟩ := cover.2.2.2.1 _ mem
   exact counts p _ ((HeldReferences.ordinary_held cover mem own place).1.trans content)
@@ -72,7 +68,7 @@ theorem measure_counted (laws : StateLaws σ) {rd : ActReads σ} {p base : Tree}
     obtain ⟨rfl, last⟩ := List.append_inj' eq rfl
     cases (List.cons.inj last).1
     simp only [State.actsFormed, Bool.and_eq_true] at formed
-    exact read_counted laws well (own x.text r scope) counts formed.1 formed.2.1 taken holds value
+    exact read_counted laws well (own x.text r scope) counts formed.1 taken holds value
   | some run =>
     obtain ⟨_, _, _, found, eq⟩ := measureActs_run length borrow gives
     obtain ⟨rfl, last⟩ := List.append_inj' eq rfl
@@ -135,15 +131,14 @@ theorem StoreCounts.bind (counts : StoreCounts a.store) {act : Act σ} {x : Stri
     (kind : (∃ y r ver, act = .declare y r x ver) ∨
       (∃ r path ver, act = .write r path (.value x) ver) ∨
       (∃ ref path ver, act = .through ref path (.value x) ver))
-    (source : ∀ v, prior v → CoversUnder σ st a v → CountedValue st v (st.canon x))
+    (source : ∀ v, prior v → CoversUnder σ st a v → ∀ h,
+      contentIn (evalAll σ v st) (st.canon x) = some h → h.counted)
     (taken : ActsTaken σ st [act] a b prior out) (holds : out w) : StoreCounts b.store := by
   obtain ⟨v, batch, given, cover, fresh, step, _⟩ := from_one taken w holds
-  obtain ⟨_, g, value, counted⟩ := source v given cover
   have new : ∀ h, contentIn (evalAll σ (v.supply batch) st) (st.canon x) = some h → h.counted := by
     intro h eq
-    rw [evalAll_supply v st batch fresh, value] at eq
-    cases eq
-    exact counted
+    rw [evalAll_supply v st batch fresh] at eq
+    exact source v given cover h eq
   rcases kind with ⟨_, _, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, _, _, rfl⟩
   · obtain ⟨_, _, put, _⟩ := step
     exact counts.put put new
@@ -171,6 +166,18 @@ theorem KeepsCounts.append {xs ys : List (Act σ)} (first : KeepsCounts st xs)
   obtain ⟨_, _, left, right⟩ := taken_split xs taken
   rw [State.applyAll_append] at admitted
   exact second right admitted (first left (acts_back right admitted).1 counts)
+
+/-- A staged copy can become the source of a later length read in
+the same transfer. Recover its count at the read, before declaration. -/
+theorem KeepsCounts.copy (laws : StateLaws σ) (well : st.WellFormed = true)
+    (own : st.formal? root = none) (formed : (Act.read ref root [] : Act σ).formedIn st = true)
+    (y r ver : String) : KeepsCounts st [.read ref root [], .declare y r ref ver] := by
+  intro a b prior out taken admitted counts
+  obtain ⟨mid, vals, read, bind⟩ := taken_split [.read ref root []] (ys := [.declare y r ref ver]) taken
+  obtain ⟨w, holds, _⟩ := admitted
+  have before := counts.operands read (Formed.operand_one rfl) (acts_back bind admitted).1
+  exact before.bind (x := ref) (.inl ⟨y, r, ver, rfl⟩)
+    (fun _ given _ _ value => read_counted laws well own counts formed read given value) bind holds
 
 section Prefix
 
@@ -215,7 +222,7 @@ def LengthProducers (R : Reader) (src : SourceProgram) (f : Frame SourcePt) : Pr
   ∀ (S : State (R.setting src)) (before after : List (Act (R.setting src))) (name ref : String),
     (SPt.of f.point, some S, before ++ Act.lengthOf name ref :: after) ∈
       (R.symbolic src).transfers (R.derives src) →
-    ∃ fn tree rd fuel q written fl p base (how : MeasureRead) (pre acts : List (Act (R.setting src))),
+    ∃ fn tree rd fuel q written fl p base, ∃ (how : MeasureRead) (pre acts : List (Act (R.setting src))),
       (R.source src).fn? f.point.fn = some fn ∧
       (tree, rd, fuel, q, written) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point ∧
       (how = .elements ∨ how = .entries) ∧
@@ -229,7 +236,7 @@ theorem length_producers_of_walks
     (locate : ∀ (S : State (R.setting src)) (before after : List (Act (R.setting src))) (name ref : String),
       (SPt.of f.point, some S, before ++ Act.lengthOf name ref :: after) ∈
         (R.symbolic src).transfers (R.derives src) →
-      ∃ fn tree rd fuel q written (prior inside rest : List (Act (R.setting src))),
+      ∃ fn tree rd fuel q written, ∃ (prior inside rest : List (Act (R.setting src))),
         (R.source src).fn? f.point.fn = some fn ∧
         (tree, rd, fuel, q, written) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point ∧
         before = prior ++ inside ∧ KeepsCounts S prior ∧ Formed.OperandActs inside ∧
