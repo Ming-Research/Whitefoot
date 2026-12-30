@@ -352,10 +352,10 @@ theorem borrowedCellWrite {c : MemberCtx} {p : SPos} {r : StrandReach} {own : Ac
     (path : RowPrefix r (w.row own (callRow mk c.prm c.src own (scopeAt c.f p) (fuel+3)
       g (namedArgs g ck) dests (some resume))) s (.finish ctl) t events) :
     c.writesCell i p = true ∧
-    ∃ j bindings, (namedArgs g ck)[j]? = some (e.param,a) ∧
+    ∃ (j : Nat) (bindings : List (String × Held)), (namedArgs g ck)[j]? = some (e.param,a) ∧
       ctl = .call (mk (entryWith g).1 (entryWith g).2) bindings
         (dests.map (w.place own)) (w.next resume) ∧
-      bindings[j]? = some (e.param, .ref (Place.binding (w.home own root) root) []) := by
+      bindings[j]? = some (e.param, Held.ref (Place.binding (w.home own root) root) []) := by
   obtain ⟨j, atArg⟩ := List.mem_iff_getElem?.mp (DescribeProof.Opening.mem_of_lookup arg)
   obtain ⟨targets, bindings, control, atBinding⟩ := borrowedArgument atArg borrow scope path
   refine ⟨?_, j, bindings, atArg, control, atBinding⟩
@@ -383,7 +383,7 @@ private theorem seenHome (inside : Option MemberAt) (act : ActId) (x : String)
   | cons n names ih =>
     by_cases same : x = n
     · subst n
-      simp [seenNames, List.lookup]
+      simp [seenNames]
     · change List.lookup x ((n, homeIn inside act n) :: seenNames inside act names) = _
       rw [RelSubst.lookup_cons_ne same]
       exact ih ((List.mem_cons.mp mem).resolve_left same)
@@ -438,8 +438,10 @@ private theorem expressionCall {c : MemberCtx} {p : SPos} {ck : List Tree} {fuel
       c.treeAccesses p (fuel+1) true (.node "expr" [.node "call" ck]) := by
   intro a mem
   rw [MemberCtx.treeAccesses.eq_def]
-  cases formOf (.node "expr" [.node "call" ck]) <;>
-    simp [isProofNode, isNested, Tree.prod, mem]
+  simp [isProofNode, isNested, Tree.prod]
+  split
+  · exact mem
+  · exact List.mem_append_right _ mem
 
 private theorem setCall {c : MemberCtx} {p : SPos} {ck rest : List Tree} {s t : Tree}
     (selected : Tree.node "expr" [.node "call" ck] ∈ rest) :
@@ -535,7 +537,7 @@ theorem launchedCallWrite {code : Started SiteCode} {env : Env} {ms : Nat → Ma
     {t : Store} {events : List RowEvent} {ctl : Control SourcePt}
     (path : RowPrefix child.reach (Code.rowAt code f.point f.act) (ms (j+1)).store (.finish ctl) t events) :
     c.writesCell i f.point.pos = true ∧
-    ∃ idx bindings dest, (namedArgs callee ck)[idx]? = some (e.param,a) ∧
+    ∃ (idx : Nat) (bindings : List (String × Held)) (dest : Place), (namedArgs callee ck)[idx]? = some (e.param,a) ∧
       ctl = .call (mk (entryWith callee).1 (entryWith callee).2) bindings
         (dests.map (w.place f.act)) (w.next resume) ∧
       bindings[idx]? = some (e.param, Held.ref dest []) ∧ child.reached dest = copyPlace (y,0) i := by
@@ -768,9 +770,11 @@ private theorem headerNames {lower upper : Place} {home : String → ActId} {nam
   intro root mem
   rw [headerReads, execRow] at ran
   split at ran
-  · rw [execRow] at ran
+  · rename_i _ _ lowerRead
+    rw [execRow] at ran
     split at ran
-    · split at ran
+    · rename_i _ _ upperRead
+      split at ran
       · rename_i lo hi
         split at ran
         · obtain ⟨more, point, keys, _⟩ := prepared ran
@@ -1056,7 +1060,7 @@ theorem iterationStart {code : Started SiteCode} {env : Env} {ms : Nat → Machi
   unfold MemberAt.next at phase ⊢
   split at phase
   · rename_i within
-    rw [if_pos within]
+    rw [ite_eq_left within]
     change ph = 0 at phase
     subst ph
     exact loopBodyStart atLoop form enter

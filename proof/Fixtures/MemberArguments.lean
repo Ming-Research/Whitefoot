@@ -139,10 +139,10 @@ example {c : MemberCtx} {p : SPos} {r : StrandReach} {own : ActId}
     (path : RowPrefix r (w.row own (callRow mk c.prm c.src own (scopeAt c.f p) (fuel+3)
       g (namedArgs g ck) dests (some resume))) s (.finish ctl) t events) :
     c.writesCell i p = true ∧
-    ∃ j bindings, (namedArgs g ck)[j]? = some (e.param,a) ∧
+    ∃ (j : Nat) (bindings : List (String × Held)), (namedArgs g ck)[j]? = some (e.param,a) ∧
       ctl = .call (mk (entryWith g).1 (entryWith g).2) bindings
         (dests.map (w.place own)) (w.next resume) ∧
-      bindings[j]? = some (e.param, .ref (Place.binding (w.home own root) root) []) :=
+      bindings[j]? = some (e.param, Held.ref (Place.binding (w.home own root) root) []) :=
   borrowedCellWrite stmt inside call fn decl effect write whole arg cell borrow scope path
 
 end Probe.MemberArguments
@@ -215,7 +215,7 @@ example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
     {t : Store} {events : List RowEvent} {ctl : Control SourcePt}
     (path : RowPrefix child.reach (Code.rowAt code f.point f.act) (ms (j+1)).store (.finish ctl) t events) :
     c.writesCell i f.point.pos = true ∧
-    ∃ idx bindings dest, (namedArgs callee ck)[idx]? = some (e.param,a) ∧
+    ∃ (idx : Nat) (bindings : List (String × Held)) (dest : Place), (namedArgs callee ck)[idx]? = some (e.param,a) ∧
       ctl = .call (mk (entryWith callee).1 (entryWith callee).2) bindings
         (dests.map (w.place f.act)) (w.next resume) ∧
       bindings[idx]? = some (e.param, Held.ref dest []) ∧ child.reached dest = copyPlace (y,0) i :=

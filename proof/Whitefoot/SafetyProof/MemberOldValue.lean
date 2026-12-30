@@ -861,7 +861,7 @@ private theorem staleTransfer {c : MemberCtx} {i : Nat} {states : HeldStates}
     | true => simp [MemberCtx.valueAt, clean]
     | false =>
       have value : c.valueAt i σ a.1 e = some (σ.held a.2) := by
-        rw [MemberCtx.valueAt, if_neg (by simp [clean]), atom]
+        rw [MemberCtx.valueAt, ite_eq_right (by simp [clean]), atom]
         change c.atomHolds i σ a.1 (.node "atom" [.node "place" ks]) = _
         simp [MemberCtx.atomHolds, Tree.kids, whole, MemberCtx.heldBy, other]
       rw [value]
