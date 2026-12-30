@@ -218,6 +218,31 @@ private def atomOf (text : String) : Option (Source × Tree) := do
   let [atom] := (← rhs.kids.find? (·.prod == "expr")).kids | none
   return (src, atom)
 
+/-- A key takes one block on the source tape. Check success and the exact
+suffix, since a walk that stops early can also be sound. -/
+private def walksKey (text : String) (input : Tape OwnFixture.T) : Bool := Id.run do
+  let some (src, atom) := atomOf text | return false
+  let [p] := atom.kids | return false
+  let prm := { params with key := fun _ _ => some .bytes }
+  let x := { types with literal := fun _ => some OwnFixture.cells.word }
+  let scope := ["t", "names", "key", "hi"].map fun n => (n, n)
+  let suffix : Tape OwnFixture.T := [some (.value "bool")]
+  match StateT.run (Walk.place x OwnFixture.cells prm src scope 60 p) (some .ref :: input ++ suffix) with
+  | .ok (_, rest) => decide (rest = suffix)
+  | .error _ => false
+
+#eval OwnFixture.expectEq "one byte-key block per occurrence, even for an empty slice"
+  [walksKey "t^[key]" (savedKeyTape 1),
+   walksKey "t^[&names[0_u64..0_u64]]" [some .keyByte],
+   walksKey "t^[&names[0_u64..2_u64]]" [some .keyByte],
+   walksKey "t^[&names[0_u64..hi]]" [some (.value OwnFixture.cells.word), some .keyByte],
+   walksKey "t^[key]" (savedKeyTape 0),
+   walksKey "t^[key]" (savedKeyTape 2),
+   walksKey "t^[key]" [some (.run true), some .keyByte],
+   walksKey "t^[&names[0_u64..1_u64]]" (savedKeyTape 1),
+   walksKey "t^[&names[0_u64..1_u64]]" [none]]
+  [true, true, true, true, false, false, false, false, false]
+
 private def ran (set : Prelude.KeySet) (text : String) : Option (Row Unit × RowResult Unit) := do
   let (src, atom) ← atomOf text
   let row := withAtom paired src act names_ 60 atom keep
