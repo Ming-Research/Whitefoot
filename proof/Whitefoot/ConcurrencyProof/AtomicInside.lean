@@ -571,7 +571,7 @@ theorem stmtRow_follows (texts : ReaderTexts prm src) (fn : src.fn? p.fn = some 
     exact ⟨rfl, rfl, goes_entering at' List.prefix_rfl (.inl ⟨⟨o, hd, rfl⟩, rfl⟩) h⟩
   have selfFound : src.fn? f.name = some f := by rw [name]; exact fn
   clear edge_ tests fit here
-  simp only [stmtRow]
+  simp only [stmtRow, routeReturn]
   refine RowFinishes.of_ite (fun later => jumpTest later) (fun _ => ?_)
   -- Each goal is a row, whose head says which of the facts above can close it.
   repeat' first

@@ -91,6 +91,7 @@ import Fixtures.OverlapCase
 import Fixtures.OverlapArguments
 import Fixtures.MemberProbe
 import Fixtures.RowPlaces
+import Fixtures.FrozenBorrow
 import Fixtures.AccumulatedForms
 import Fixtures.CalleeCover
 import Fixtures.MemberCopies
@@ -241,6 +242,11 @@ import Fixtures.CancellationTesting
 import Fixtures.CancellationSourceTesting
 import Fixtures.RowsAgainstRealization
 import Fixtures.RealizationControls
+import Fixtures.InOrderRuns
+import Fixtures.MembersRealize
+import Fixtures.ParallelCaseRealizes
+import Fixtures.LaunchedRuns
+import Fixtures.ParallelCaseViews
 import Fixtures.SecondCaseRows
 import Fixtures.OwnershipAtomicRealizes
 import Fixtures.StatesBeside
@@ -322,6 +328,9 @@ import Fixtures.AppendOrder
 import Fixtures.AppendNested
 import Fixtures.SoloPrefixes
 import Fixtures.MemberEntry
+import Fixtures.LaunchValues
+import Fixtures.LaunchRows
+import Fixtures.MemberLaunch
 import Fixtures.JoinOrderParts
 import Fixtures.KernelRfl
 import Fixtures.InvariantCounterexamples
@@ -411,6 +420,7 @@ import Fixtures.InvariantFormationTesting
 import Fixtures.StartedCallsTesting
 import Fixtures.CallForms
 import Fixtures.CallFormsTesting
+import Fixtures.SuppliedInvariants
 import Fixtures.SuppliedCallConditions
 import Fixtures.SuppliedCallEnds
 import Fixtures.SuppliedCallStates
@@ -435,6 +445,7 @@ import Fixtures.AtomicArrivals
 import Fixtures.HeaderPlaces
 import Fixtures.IterationInputs
 import Fixtures.LoopStretches
+import Fixtures.CountedLoops
 import Fixtures.SummaryCover
 import Fixtures.SummaryCoverTesting
 import Fixtures.WaitingArrivals
@@ -449,6 +460,10 @@ import Fixtures.RowActsInstances
 import Fixtures.EntriesBorrow
 import Fixtures.NumberChecks
 import Fixtures.ReferenceKeys
+import Fixtures.KeySelections
+import Fixtures.SelectionLoop
+import Fixtures.SelectionPlacesTesting
+import Fixtures.SelectionTaken
 import Fixtures.ClauseReadCounterexamples
 import Fixtures.ClauseReadInstances
 import Fixtures.ClauseReadTesting
@@ -464,6 +479,8 @@ import Fixtures.ArgumentStops
 import Fixtures.InstanceModes
 import Fixtures.MovedWholeBorrow
 import Fixtures.UnobservedReferent
+import Fixtures.EarlierContents
+import Fixtures.Churn
 import Fixtures.WriteActs
 import Fixtures.OperationSites
 import Fixtures.TypedWalks
@@ -556,6 +573,7 @@ import Fixtures.OuterReferencesTesting
 import Fixtures.OuterReferencesRunTesting
 import Fixtures.KnownReferents
 import Fixtures.MeasureJoin
+import Fixtures.MeasuredSelections
 import Fixtures.ReferentVersions
 import Fixtures.ReferentCombinations
 import Fixtures.ParameterReads
@@ -564,4 +582,5 @@ import Fixtures.VersionCutsTesting
 import Fixtures.PrefixDescription
 import Fixtures.RootKeys
 import Fixtures.FormationCuts
+import Fixtures.SourceWaits
 import Fixtures.SelectionCuts

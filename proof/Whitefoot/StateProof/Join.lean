@@ -392,12 +392,12 @@ theorem measure_placed {j : String} {st V J : State σ} {a : ArrivalAt σ} {v : 
     (hc : contentIn (evalAll σ v J) n.name = some (.owned w)) (hz : σ.measure n.ty m w = some z)
     (hrange : inTypeRange σ (.owned (.int 64 false z)) (σ.int 64 false) = true)
     (hhas : S.has measured = false) (hne : ∀ x, measured ≠ entryVerName x)
-    (hT : Grows (S.measureRead measured name m) J) :
-    ∀ f ∈ (S.measureRead measured name m).facts, f ∈ S.facts ∨ FactTrue J a v f := by
+    (hT : Grows (S.measureRead measured name m false) J) :
+    ∀ f ∈ (S.measureRead measured name m false).facts, f ∈ S.facts ∨ FactTrue J a v f := by
   intro f hf
   have hS : Grows S J := (measureRead_grows S measured name m).trans hT
   have hnJ : n ∈ J.nodes := hS.nodes.subset hn
-  have hsp := measureRead_spec S measured name m hhas hne
+  have hsp := measureRead_spec S measured name m hhas hne false
   rcases hsp.facts f hf with h | ⟨ty', hty', h⟩
   · exact Or.inl h
   · have h1 : S.tyOf n.name = some n.ty := by
@@ -420,7 +420,6 @@ theorem measure_placed {j : String} {st V J : State σ} {a : ArrivalAt σ} {v : 
         simp only [nodeContent, contentValue_of hc, hJt, hz, Option.map_some]
       rw [h2, evalNode_val rfl, h3]
       exact filter_some_of hrange
-    rw [termOf_within hP.jwf hT (hsp.sub n hn)] at h
     exact Or.inr (measure_facts_true hP.laws hP.jwf a hnJ hk hJt hmJ (by rw [hcm]; rfl) h)
 
 /-! ### The facts of the bounded places -/
@@ -489,7 +488,7 @@ theorem measurePlace_cases (j : String) (fork : State σ) (remaining : List (Nat
         name = acc.1.unused (joinedVer j r ++ SPath.key pm.1 ++ " value") ∧
         measured = (acc.1.readInto name r pm.1).unused (name ++ "." ++ pm.2) ∧
         (measurePlace j fork remaining r acc pm).1 =
-          (acc.1.readInto name r pm.1).measureRead measured name pm.2) := by
+          (acc.1.readInto name r pm.1).measureRead measured name pm.2 false) := by
   unfold measurePlace
   dsimp only
   split

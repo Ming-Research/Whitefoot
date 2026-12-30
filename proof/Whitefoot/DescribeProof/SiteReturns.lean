@@ -221,10 +221,23 @@ theorem rows_local {C P : Type} [Code C P] {c : C} {env : Env} (places : RowsNam
     (free : RaceFreeRuns c env) (last : Machine P) : RowsStayLocalIn c env last :=
   rows_local_at places last fun u _ reach _ => free u reach
 
-/-- The site's own steps at one history. The rows are those whose steps it
-took, the places are those of its machines, and no answer, realization or
-absence of a race is read of any other machine. The step that reads what a site's
-members are given is `prepares` in `SitePrepares.lean`. -/
+/-- The steps that begin and end a site's members at one history. The rows are
+those whose steps it took, the places are those of its machines, and no answer,
+realization or absence of a race is read of any other machine. -/
+theorem site_members {m : Machine SourcePt} {prior : List (Machine SourcePt)} (accepts : R.Accepts src) (reads : R.Reads src)
+    (laws : StateLaws (R.setting src)) (validity : ReadsTrace (R.setting src) (R.history src))
+    (sites : SitesFormed (R.code src)) (formed : CodeFormed (R.setting src) (R.symbolic src) (R.derives src))
+    (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
+    (known : MemberStacks.SourceRowsTo (R.started src start received) env m)
+    (rows : ∀ n ∈ m :: prior, RowsStayLocalIn (R.started src start received) env n)
+    (so : DescribedSoFar (R := R) src env start received m prior) : SiteMembersTake R src env start m prior where
+  launches := fun _ _ ready launch =>
+    launches reads known sites rows (accepted_wellFormed R src accepts reads laws) validity so.execution so.inOrder ready launch
+  returns := fun _ _ ready arrives _ point member =>
+    returns accepts reads known rows laws formed parts validity so ready arrives point member
+
+/-- The same with the step that reads what a site's members are given, which is
+`prepares` in `SitePrepares.lean`. -/
 theorem site_steps {m : Machine SourcePt} {prior : List (Machine SourcePt)} (accepts : R.Accepts src) (reads : R.Reads src)
     (laws : StateLaws (R.setting src)) (validity : ReadsTrace (R.setting src) (R.history src))
     (sites : SitesFormed (R.code src)) (formed : CodeFormed (R.setting src) (R.symbolic src) (R.derives src))
@@ -232,27 +245,17 @@ theorem site_steps {m : Machine SourcePt} {prior : List (Machine SourcePt)} (acc
     (known : MemberStacks.SourceRowsTo (R.started src start received) env m)
     (rows : ∀ n ∈ m :: prior, RowsStayLocalIn (R.started src start received) env n)
     (prepares : ∀ s f, Ready m s f → Reader.Prepares (m :: prior) s f → StepKeepsArrival R src m prior s f)
-    (so : DescribedSoFar (R := R) src env start received m prior) : SiteStepsTake R src env start m prior where
-  prepares := prepares
-  launches := fun _ _ ready launch =>
-    launches reads known sites rows (accepted_wellFormed R src accepts reads laws) validity so.execution so.inOrder ready launch
-  returns := fun _ _ ready arrives _ point member =>
-    returns accepts reads known rows laws formed parts validity so ready arrives point member
+    (so : DescribedSoFar (R := R) src env start received m prior) : SiteStepsTake R src env start m prior :=
+  ⟨site_members accepts reads laws validity sites formed parts known rows so, prepares⟩
 
-/-- Where an overlap site's members run in order, the site's own steps are
-those of the activation that reached it. -/
+/-- Where an overlap site's members run in order, the steps that begin and end
+them are those of the activation that reached it. -/
 theorem _root_.Kernel.siteStepsTaken : SiteStepsTaken := by
-  intro formed parts R w permits src env start received h free m prior so
-  have code := formed R src h.accepts h.reads
+  intro formed parts R w permits src env start received h sites free m prior so
   have rows := rows_local (P := SourcePt) h.contexts.places free
-  exact site_steps h.accepts h.reads h.laws h.validity h.contexts.sites code
+  exact site_members h.accepts h.reads h.laws h.validity h.contexts.sites (formed R src h.accepts h.reads)
     (fun p q e eacts acts info est st T => parts formed R src h.accepts h.reads h.laws q e p eacts acts info est st T)
-    ((sourceRows h free).to m) (fun n _ => rows n)
-    -- No row of a run that realizes its nodes throughout is at a launch.
-    (fun s f ready comes => by
-      obtain ⟨_, _, _, _, launch⟩ := comes
-      rw [Others.plainReady (h.runsAt free (newest_reached so.execution)) s f ready] at launch
-      cases launch) so
+    ((sourceRows h sites).to m) (fun n _ => rows n) so
 
 end SiteSteps
 end DescribeProof

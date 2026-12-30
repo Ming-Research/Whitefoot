@@ -243,10 +243,10 @@ theorem through_measure_taken (laws : StateLaws σ)
         (fun y inside => tyOf_cases well wellW named.spec.sub (.inl (reads_ y inside))), refReadValue_content kind only]
       exact content
   subst ofType
-  obtain ⟨nodes, z', value', content', isVal⟩ := measured_done laws counts wellW named
+  obtain ⟨nodes, source, z', value', content', isVal⟩ := measured_done laws counts wellW named
     (named.has apart (fresh_parts fresh).1) ((named.aliases name apart).trans (fresh_alias fresh)) (fresh_ne_entry fresh)
     mem called content typedV measured next
-  refine ⟨⟨rfl, nodes, valid, ⟨_, chosen⟩, ?_⟩, n.ty, z', type, by rw [← same]; exact value', content', isVal⟩
+  refine ⟨⟨rfl, nodes, valid, ⟨_, chosen⟩, ?_, source⟩, n.ty, z', type, by rw [← same]; exact value', content', isVal⟩
   show (contentIn (evalAll σ v ((st.readMeasuredThrough (st.measuredName name) ref path m).measureOf name
     (st.measuredName name) m)) (((st.readMeasuredThrough (st.measuredName name) ref path m).measureOf name
     (st.measuredName name) m).canon name)).isSome = true

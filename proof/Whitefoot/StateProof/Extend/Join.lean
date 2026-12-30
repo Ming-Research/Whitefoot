@@ -461,7 +461,7 @@ theorem measurePlace_ok (hl : StateLaws σ) {j : String} (hj : Plain (j ++ " ").
       (plain_pre (plain_pre hn ".") m)
     have hu := Growing.unused_apart (st.readInto (st.unused (j ++ " " ++ r ++ SPath.key p ++ " value")) r p)
       (st.unused (j ++ " " ++ r ++ SPath.key p ++ " value") ++ "." ++ m) []
-    have hms := measureRead_wf hl hrd.wf m hval hu.2.2 (noConst_of_space hl hm.1) (not_v_of_plain hm)
+    have hms := measureRead_wf (linked := false) hl hrd.wf m hval hu.2.2 (noConst_of_space hl hm.1) (not_v_of_plain hm)
       (fun hh => by rw [hu.2.1] at hh; cases hh)
     exact placesOk_add h (hrd.quiet.trans hms.quiet) hms.wf (hms.value trivial) hx
   · exact h

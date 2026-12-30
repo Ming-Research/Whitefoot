@@ -83,7 +83,7 @@ theorem Checked.realizes {L : Lowered} (h : Checked L) (env : Env) :
   refine realizes_of_walk (node := stuckTest L) h.static rfl
     (.empty rfl (fun _ => rfl) h.params h.rows) ?_ cells_lawful h.rebound (insOf_eq L h.agree) h.walked ?_ ?_ env
   · intro env m s st f store evs k w v d n run ok
-    exact absurd ok (h.no_row run)
+    exact absurd ok (h.no_row run.1)
   · intro x hx
     exact realizedTest_parts L x (Bool.and_eq_true_iff.mp hx).1
   · intro m _ _ _ _ _ _ fn j _ p q yes
@@ -110,14 +110,14 @@ theorem Checked.stops_false {L : Lowered} (h : Checked L) {why : String}
     (stuck : stuckWhy (stepStrand L ({} : Env) (Machine.start L) []) = some why)
     (owner : stuckOwner why = some .ownership) :
     RealizesProgram L ({} : Env) cells L.pr L.prog { node := fun p => some p } (fun _ _ => Sym.own) ∧
-      FrameAnswersThroughout L ({} : Env) cells L.pr { node := fun p => some p } (fun _ _ => Sym.own) ∧
+      ProvesHolds L ({} : Env) cells L.pr { node := fun p => some p } (fun _ _ => Sym.own) ∧
       constantsHeld cells L.prog (Machine.start L : Machine Pt).store = true ∧
-      ¬ StopsExcluded L ({} : Env) .ownership := by
+      ¬ OwnershipStopsIn L ({} : Env) (NoneTaken (P := Pt)) := by
   refine ⟨h.realizes _, ?_, h.consts, fun excluded => ?_⟩
-  · intro _ _ _ _ fn j _ _ _ _ q yes
+  · intro _ _ _ _ _ fn j _ _ _ _ q yes
     rw [h.answers] at yes
     cases yes
-  · exact excluded _ _ why (.refl _) (stuck_of_why stuck) owner
+  · exact excluded _ _ why (.refl _) (fun _ mem => nomatch mem) (stuck_of_why stuck) owner
 
 theorem readsMissing_checked : Checked readsMissing where
   static := by decide +kernel
@@ -143,9 +143,9 @@ theorem returnsReference_checked : Checked returnsReference where
 theorem readsMissing_stops :
     RealizesProgram readsMissing ({} : Env) cells readsMissing.pr readsMissing.prog { node := fun p => some p }
         (fun _ _ => Sym.own) ∧
-      FrameAnswersThroughout readsMissing ({} : Env) cells readsMissing.pr { node := fun p => some p } (fun _ _ => Sym.own) ∧
+      ProvesHolds readsMissing ({} : Env) cells readsMissing.pr { node := fun p => some p } (fun _ _ => Sym.own) ∧
       constantsHeld cells readsMissing.prog (Machine.start readsMissing : Machine Pt).store = true ∧
-      ¬ StopsExcluded readsMissing ({} : Env) .ownership :=
+      ¬ OwnershipStopsIn readsMissing ({} : Env) (NoneTaken (P := Pt)) :=
   readsMissing_checked.stops_false
     (why := "a read of a place that does not exist, holds no value or does not admit it")
     (by decide +kernel) (by decide +kernel)
@@ -154,9 +154,9 @@ theorem readsMissing_stops :
 theorem returnsReference_stops :
     RealizesProgram returnsReference ({} : Env) cells returnsReference.pr returnsReference.prog
         { node := fun p => some p } (fun _ _ => Sym.own) ∧
-      FrameAnswersThroughout returnsReference ({} : Env) cells returnsReference.pr { node := fun p => some p } (fun _ _ => Sym.own) ∧
+      ProvesHolds returnsReference ({} : Env) cells returnsReference.pr { node := fun p => some p } (fun _ _ => Sym.own) ∧
       constantsHeld cells returnsReference.prog (Machine.start returnsReference : Machine Pt).store = true ∧
-      ¬ StopsExcluded returnsReference ({} : Env) .ownership :=
+      ¬ OwnershipStopsIn returnsReference ({} : Env) (NoneTaken (P := Pt)) :=
   returnsReference_checked.stops_false (why := whyReturnRef) (by decide +kernel) (by decide +kernel)
 
 /-! ## What the premises on attempts refuse and accept -/

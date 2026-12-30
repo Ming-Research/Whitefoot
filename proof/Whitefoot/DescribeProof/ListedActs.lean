@@ -279,6 +279,46 @@ end Function
 
 /-! ## The program's code -/
 
+/-- Each act of a list the code has at a point is one an edge of a function makes
+from there, or one after the edge's call. -/
+theorem act_edge {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) (reads : R.Reads src)
+    (laws : StateLaws (R.setting src)) {p : SPt} {st : Option (State (R.setting src))}
+    {acts : List (Act (R.setting src))} (mem : (p, st, acts) ∈ (R.symbolic src).transfers (R.derives src)) :
+    ∃ g ∈ (R.source src).fns, OfEdge (R.params src) (R.stateParams src) (R.source src) g (p, acts) := by
+  obtain ⟨g, hg, part⟩ := transfers_parts R src mem
+  obtain ⟨settled, sig, entry, _, _, table, nexts, starts⟩ := part_placed R src accepts reads laws hg
+  obtain ⟨inTable, inNexts, inStarts⟩ :=
+    part_acts (prm := R.params src) (sp := R.stateParams src) (src := R.source src) (settled := settled) entry
+  refine ⟨g, hg, ?_⟩
+  rcases part with ⟨t, ht, hx⟩ | ⟨n, hn, y, hy, eq⟩ | ⟨s, hs, eq⟩
+  · rw [table] at ht
+    refine inTable t ht _ ?_
+    obtain ⟨q, into⟩ := t
+    cases into with
+    | entry => cases hx
+    | join j fk ins =>
+      obtain ⟨⟨q, zs⟩, hy, eq⟩ := List.mem_map.1 hx
+      obtain ⟨same, eq⟩ := Prod.mk.inj eq
+      rw [← same, ← (Prod.mk.inj eq).2]
+      exact hy
+    | continuation q before info after =>
+      rcases List.mem_cons.1 hx with eq | hx
+      · cases eq
+        exact List.mem_cons_self
+      · cases List.mem_singleton.1 hx
+        exact List.mem_cons_of_mem _ List.mem_cons_self
+    | _ =>
+      cases List.mem_singleton.1 hx
+      exact List.mem_singleton.2 rfl
+  · rw [nexts] at hn
+    obtain ⟨same, eq⟩ := Prod.mk.inj eq
+    rw [same, (Prod.mk.inj eq).2]
+    exact inNexts n hn _ hy
+  · rw [starts] at hs
+    obtain ⟨same, eq⟩ := Prod.mk.inj eq
+    rw [same, (Prod.mk.inj eq).2]
+    exact inStarts s hs
+
 /-- An act that opens the state of an object, in a list the code has at the first
 row of an atomic statement, opens the root of that statement's object. -/
 theorem atomic_act {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) (reads : R.Reads src)
@@ -288,39 +328,7 @@ theorem atomic_act {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) 
     {acts : List (Act (R.setting src))} (mem : (SPt.of p, st, acts) ∈ (R.symbolic src).transfers (R.derives src))
     {root ver : String} {ty : (R.setting src).Ty} {site : String} (act : Act.atomic root ver ty site ∈ acts) :
     ∃ x target, (x, target) ∈ atomicTargets s0.stmt ∧ root = rootOf p.pos x := by
-  obtain ⟨g, hg, part⟩ := transfers_parts R src mem
-  obtain ⟨settled, sig, entry, _, _, table, nexts, starts⟩ := part_placed R src accepts reads laws hg
-  obtain ⟨inTable, inNexts, inStarts⟩ :=
-    part_acts (prm := R.params src) (sp := R.stateParams src) (src := R.source src) (settled := settled) entry
-  have from_ : OfEdge (R.params src) (R.stateParams src) (R.source src) g (SPt.of p, acts) := by
-    rcases part with ⟨t, ht, hx⟩ | ⟨n, hn, y, hy, eq⟩ | ⟨s, hs, eq⟩
-    · rw [table] at ht
-      refine inTable t ht _ ?_
-      obtain ⟨q, into⟩ := t
-      cases into with
-      | entry => cases hx
-      | join j fk ins =>
-        obtain ⟨⟨q, zs⟩, hy, eq⟩ := List.mem_map.1 hx
-        obtain ⟨same, eq⟩ := Prod.mk.inj eq
-        rw [← same, ← (Prod.mk.inj eq).2]
-        exact hy
-      | continuation q before info after =>
-        rcases List.mem_cons.1 hx with eq | hx
-        · cases eq
-          exact List.mem_cons_self
-        · cases List.mem_singleton.1 hx
-          exact List.mem_cons_of_mem _ List.mem_cons_self
-      | _ =>
-        cases List.mem_singleton.1 hx
-        exact List.mem_singleton.2 rfl
-    · rw [nexts] at hn
-      obtain ⟨same, eq⟩ := Prod.mk.inj eq
-      rw [same, (Prod.mk.inj eq).2]
-      exact inNexts n hn _ hy
-    · rw [starts] at hs
-      obtain ⟨same, eq⟩ := Prod.mk.inj eq
-      rw [same, (Prod.mk.inj eq).2]
-      exact inStarts s hs
+  obtain ⟨g, hg, from_⟩ := act_edge accepts reads laws mem
   obtain ⟨e, he, efn, ecaller, ⟨sameFn, samePos, samePhase⟩, makes⟩ := from_ _ act
   rw [SPt.of_plain caller, SPt.of_plain ecaller] at sameFn samePos samePhase
   have sameFn : p.fn = e.src.fn := sameFn

@@ -254,7 +254,7 @@ theorem readInto_grows (st : State σ) (name root : String) (path : SPath) :
     | exact addValue_grows _ _ _ _
     | exact Grows.refl _
 
-theorem measureRead_grows (st : State σ) (name x m : String) : Grows st (st.measureRead name x m) := by
+theorem measureRead_grows (st : State σ) (name x m : String) : Grows st (st.measureRead name x m false) := by
   unfold State.measureRead
   dsimp only
   split
@@ -318,7 +318,7 @@ theorem readInto_newNamed {j : String} (st : State σ) {name : String} (h : Pref
     | exact NewNamed.refl _ _
 
 theorem measureRead_newNamed {j : String} (st : State σ) {name : String} (h : Prefixed j name) (x m : String) :
-    NewNamed j st (st.measureRead name x m) := by
+    NewNamed j st (st.measureRead name x m false) := by
   unfold State.measureRead
   dsimp only
   split

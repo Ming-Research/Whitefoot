@@ -6,7 +6,7 @@ import Whitefoot.ReadyArrivalsProof
 import Whitefoot.StateProof.Untouched
 import Whitefoot.ConcurrencyProof.PlainPoints
 import Whitefoot.ConcurrencyProof.StrandSteps
-import Whitefoot.OwnProofs.CountedRuns
+import Whitefoot.OwnProofs.MemberConclusions
 import Whitefoot.OwnProofs.OtherStrands
 
 /-!
@@ -43,14 +43,18 @@ namespace Others
 
 section Isolation
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P} {s : StrandId}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId}
   {st : Strand P}
 
 /-- A step that is neither one of strand `s` nor the host's production for it
 keeps the store at every root `s` can read. -/
 theorem source_keeps (reach : R.Reached m) (run : R.AgreedRun m) {src : StepSource}
-    (next : R.Edge m src m') (step : stepAt R.code R.env m src = some m') (other : src ≠ .strand s) (away : src ≠ .host s)
-    (found : m.strand? s = some st) (busy : st.frames ≠ []) : SameOn (Readable s st.holding) m.store m'.store := by
+    (next : R.Edge m src m') (goes : R.Goes m src m') (other : src ≠ .strand s) (away : src ≠ .host s)
+    (found : m.strand? s = some st) (busy : st.frames ≠ []) :
+      SameOn (Readable R.order.home s st.holding) m.store m'.store := by
+  cases reach.2.2.1.steps goes with
+  | @shift t _ sh => exact OtherStrands.shift_reads reach.2.2.1 sh (fun e => other (congrArg StepSource.strand e.symm)) _
+  | honest step => ?_
   cases src with
   | strand t =>
     have ne : s ≠ t := fun e => other (by rw [e])
@@ -62,10 +66,10 @@ theorem source_keeps (reach : R.Reached m) (run : R.AgreedRun m) {src : StepSour
         obtain ⟨_, _, raw⟩ := stepBy_next step'
         simp only [stepStrand, h] at raw
         split at raw <;> cases raw
-    exact OtherStrands.other_reads_kept ⟨reach, run.agree, foundT, step', run.share, run, next⟩ ne found busy
+    exact OtherStrands.other_reads_kept ⟨reach, run.agree, foundT, step', run.share, run, next, goes⟩ ne found busy
   | host t =>
     have ne : s ≠ t := fun e => away (by rw [e])
-    exact OtherStrands.same_of_quiet reach.2.2.1 step
+    exact reach.2.2.1.same_of_quiet step
       (OtherStrands.production_quiet reach (ExitHistory.recording reach) step ne found)
   | terminate =>
     obtain ⟨_, _, _, _, _, _, store, _⟩ := stepAt_terminate step
@@ -73,16 +77,15 @@ theorem source_keeps (reach : R.Reached m) (run : R.AgreedRun m) {src : StepSour
     exact SameOn.refl _
 
 /-- A step into a running machine that leaves the record of strand `s` as it
-was is no step of `s` and no production for it, so it keeps the store at every
-root `s` can read. -/
-theorem unread_kept (reach : R.Reached m) (run : R.AgreedRun m) {src : StepSource}
-    (next : R.Edge m src m') (step : stepAt R.code R.env m src = some m') (live : m'.ended = none) (found : m.strand? s = some st)
-    (same : m'.strand? s = m.strand? s) (busy : st.frames ≠ []) :
-    SameOn (Readable s st.holding) m.store m'.store := by
-  refine source_keeps reach run next step ?_ ?_ found busy
+was is no step of `s` and no production for it. -/
+theorem source_other {C P : Type} [Code C P] {c : C} {env : Env} {m m' : Machine P} {s : StrandId} {st : Strand P}
+    (steady : StrandSteps.Steady m) {src : StepSource} (step : stepAt c env m src = some m')
+    (live : m'.ended = none) (found : m.strand? s = some st) (same : m'.strand? s = m.strand? s) :
+    src ≠ .strand s ∧ src ≠ .host s := by
+  constructor
   · intro own
     subst own
-    rcases StrandSteps.ownCount reach.2.2.1 step found with ended | ⟨z, now, count⟩
+    rcases StrandSteps.steadyCount steady step found with ended | ⟨z, now, count⟩
     · rw [live] at ended
       cases ended
     · rw [same, found] at now
@@ -92,11 +95,27 @@ theorem unread_kept (reach : R.Reached m) (run : R.AgreedRun m) {src : StepSourc
     subst own
     obtain ⟨x, k, dest, writes, resume, _, before, _, _, _, mode, strands⟩ := HostCalls.produced_strands step
     have after := Strands.strandAt_setL_self (xs := m.strands)
-      (st := { x with mode := .host k dest writes resume (some (R.env.inputs.hostOutcome x.origin k)) }) before rfl
+      (st := { x with mode := .host k dest writes resume (some (env.inputs.hostOutcome x.origin k)) }) before rfl
     rw [← strands] at after
     have eq := Option.some.inj (after.symm.trans (same.trans before))
-    cases (show (Mode.host k dest writes resume (some (R.env.inputs.hostOutcome x.origin k)) : Mode P) =
+    cases (show (Mode.host k dest writes resume (some (env.inputs.hostOutcome x.origin k)) : Mode P) =
       .host k dest writes resume none from (congrArg Strand.mode eq).trans mode)
+
+/-- Such a step keeps the store at every root `s` can read. -/
+theorem unread_kept (reach : R.Reached m) (run : R.AgreedRun m) {src : StepSource} (next : R.Edge m src m')
+    (goes : R.Goes m src m') (live : m'.ended = none) (found : m.strand? s = some st)
+    (same : m'.strand? s = m.strand? s) (busy : st.frames ≠ []) :
+    SameOn (Readable R.order.home s st.holding) m.store m'.store := by
+  have here := reach.2.2.1
+  obtain ⟨other, away⟩ : src ≠ .strand s ∧ src ≠ .host s := by
+    cases here.steps goes with
+    | honest step => exact source_other ⟨here.inv, here.strandIds_nodup⟩ step live found same
+    | @shift t _ sh =>
+      refine ⟨fun e => ?_, fun e => nomatch e⟩
+      obtain rfl : t = s := StepSource.strand.inj e
+      rw [sh.now, sh.found] at same
+      exact absurd (congrArg Strand.steps (Option.some.inj same)) (Nat.succ_ne_self _)
+  exact source_keeps reach run next goes other away found busy
 
 /-- An event that puts no reference into a binding of the activation. -/
 def Elsewhere (act : ActId) (e : Event) : Prop := ∀ q ts b, e.kind = .refBind q ts b → ∀ x, q ≠ .binding act x
@@ -204,9 +223,15 @@ theorem production_unbinding (reach : R.Reached m) (step : stepAt R.code R.env m
 host's production for it adds no event that ends a reference through a root `s`
 can read, or puts one there. -/
 theorem source_apart (reach : R.Reached m) (run : R.AgreedRun m) {src : StepSource}
-    (next : R.Edge m src m') (step : stepAt R.code R.env m src = some m') (live : m'.ended = none) (other : src ≠ .strand s)
+    (next : R.Edge m src m') (goes : R.Goes m src m') (live : m'.ended = none) (other : src ≠ .strand s)
     (away : src ≠ .host s) (found : m.strand? s = some st) (busy : st.frames ≠ []) :
-    ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, EvApart (Readable s st.holding) e := by
+    ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, EvApart (Readable R.order.home s st.holding) e := by
+  cases reach.2.2.1.steps goes with
+  | @shift t _ sh =>
+    obtain ⟨new, trace, apart⟩ :=
+      (OtherStrands.shift_quiet reach.2.2.1 sh (fun e => other (congrArg StepSource.strand e.symm)) st.holding).events
+    exact ⟨new, trace, fun e he => (apart e he).1⟩
+  | honest step => ?_
   cases src with
   | strand t =>
     have ne : s ≠ t := fun e => other (by rw [e])
@@ -215,7 +240,7 @@ theorem source_apart (reach : R.Reached m) (run : R.AgreedRun m) {src : StepSour
       obtain ⟨_, _, raw, _⟩ := ConsumeKeeps.stepBy_commit step'
       obtain ⟨z, hz, _⟩ := (stepStrand_next_shape raw).2.1
       exact ⟨z, hz⟩
-    exact OtherStrands.other_events_apart ⟨reach, run.agree, foundT, step', run.share, run, next⟩ ne found busy
+    exact OtherStrands.other_events_apart ⟨reach, run.agree, foundT, step', run.share, run, next, goes⟩ ne found busy
   | host t =>
     have ne : s ≠ t := fun e => away (by rw [e])
     obtain ⟨new, trace, apart⟩ :=
@@ -229,9 +254,18 @@ theorem source_apart (reach : R.Reached m) (run : R.AgreedRun m) {src : StepSour
 /-- A step of a source that is not strand `s` puts no reference into a binding of an
 activation of `s`. -/
 theorem source_elsewhere (reach : R.Reached m) (run : R.AgreedRun m) {src : StepSource}
-    (next : R.Edge m src m') (step : stepAt R.code R.env m src = some m') (other : src ≠ .strand s)
+    (next : R.Edge m src m') (goes : R.Goes m src m') (other : src ≠ .strand s)
     (found : m.strand? s = some st) (busy : st.frames ≠ []) :
-    ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, ∀ a : ActId, a.1 = s → Elsewhere a e := by
+    ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, ∀ a : ActId, R.order.home a.1 = s →
+      Elsewhere a e := by
+  cases reach.2.2.1.steps goes with
+  | @shift t _ sh =>
+    obtain ⟨new, trace, apart⟩ :=
+      (OtherStrands.shift_quiet reach.2.2.1 sh (fun e => other (congrArg StepSource.strand e.symm)) st.holding).events
+    refine ⟨new, trace, fun e he a own q ts b kind x eq => (apart e he).1.1 q ts b kind ?_⟩
+    rw [eq]
+    exact own
+  | honest step => ?_
   cases src with
   | strand t =>
     have ne : s ≠ t := fun e => other (by rw [e])
@@ -242,7 +276,7 @@ theorem source_elsewhere (reach : R.Reached m) (run : R.AgreedRun m) {src : Step
       exact ⟨z, hz⟩
     by_cases due : z.pending = []
     · obtain ⟨new, trace, apart⟩ := (OtherStrands.step_quiet
-        ⟨reach, run.agree, foundT, step', run.share, run, next⟩ due ne found busy).events
+        ⟨reach, run.agree, foundT, step', run.share, run, next, goes⟩ due ne found busy).events
       refine ⟨new, trace, fun e he a own q ts b kind x eq => (apart e he).1.1 q ts b kind ?_⟩
       rw [eq]
       exact own
@@ -814,7 +848,7 @@ theorem others_since {w : Witness R} {permits : HostPermits}
     (ex : Execution (R.started src start received) env (m :: m0 :: before)) {s : StrandId} {f : Frame SourcePt}
     {st : Strand SourcePt}
     (ready : Ready m s f) (same : m.strand? s = m0.strand? s) (found : m0.strand? s = some st) :
-    SameOn (Readable s st.holding) m0.store m.store ∧ (∀ x, Readable s st.holding (.binding f.readAct x)) ∧
+    SameOn (Readable id s st.holding) m0.store m.store ∧ (∀ x, Readable id s st.holding (.binding f.readAct x)) ∧
       ∃ new : List Event, m.trace = m0.trace ++ new.toArray ∧ ∀ e ∈ new, Elsewhere f.readAct e := by
   have both : (∃ from_, stepAt (R.started src start received) env m0 from_ = some m) ∧
       Execution (R.started src start received) env (m0 :: before) := ex
@@ -826,21 +860,14 @@ theorem others_since {w : Witness R} {permits : HostPermits}
     rw [Option.some.inj (found.symm.trans found'), frames]
     exact List.cons_ne_nil _ _
   obtain ⟨_, owned, run, next⟩ := h.landed.back reach step
-  have kept : SameOn (Readable s st.holding) m0.store m.store :=
+  have kept : SameOn (Readable id s st.holding) m0.store m.store :=
     unread_kept owned run next step ready.1 found same busy
   have own : f.act.1 = s := by
     refine (ExitHistory.frame_ids owned live0 (List.mem_of_find?_eq_some found') f ?_).trans
       (ExitOthers.strand_id found')
     rw [frames]
     exact List.mem_cons_self
-  have other : from_ ≠ .strand s := by
-    rintro rfl
-    rcases StrandSteps.ownCount reach step found with ended | ⟨z, now, count⟩
-    · rw [ready.1] at ended
-      cases ended
-    · rw [same, found] at now
-      cases now
-      exact absurd count (by omega)
+  have other := (source_other (StrandSteps.steady reach) step ready.1 found same).1
   obtain ⟨new, trace, apart⟩ := source_elsewhere owned run next step other found busy
   have read : f.readAct.1 = s := by rw [read_ready h ready]; exact own
   exact ⟨kept, fun _ => read, new, trace, fun e he => apart e he f.readAct read⟩

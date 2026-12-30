@@ -671,43 +671,6 @@ def measuresIn (ts : List Term) : List (Term × String) :=
     | .measure u m => some (u, m)
     | _ => none
 
-/-- What the Measures cell states of a measure of a term, which is none of a
-referent's. -/
-def measureRels (σ : StateSetting) (tyOf : String → Option σ.Ty) (p : Term × String) : List Rel :=
-  match p.1, typeOf σ.toRelSetting tyOf p.1 with
-  | .deref _, _ | .entry _, _ => []
-  | t, some ty => σ.measureFacts ty p.2 t (.measure t p.2)
-  | _, none => []
-
-/-- The measures reached from `todo`: each, and those the relations its cell
-states read, until no new one appears. -/
-def measureClosure (σ : StateSetting) (tyOf : String → Option σ.Ty) :
-    Nat → List (Term × String) → List (Term × String) → List (Term × String)
-  | 0, seen, _ => seen
-  | _, seen, [] => seen
-  | n + 1, seen, p :: todo =>
-    if seen.any fun q => q.1.beq p.1 && q.2 == p.2 then measureClosure σ tyOf n seen todo
-    else measureClosure σ tyOf n (seen ++ [p]) (todo ++ measuresIn ((measureRels σ tyOf p).flatMap Rel.reads))
-
-/-- Every initial occurrence takes one queue entry, duplicates included.
-TYPE-12's Measures cells refer only to measures of the same base. Each
-distinct cell on that base is expanded at most once, so counting every
-read its relations can enqueue covers the entire walk, including cycles. -/
-def allMeasures (σ : StateSetting) (tyOf : String → Option σ.Ty) (todo : List (Term × String)) :
-    List (Term × String) :=
-  let bases := todo.foldl (init := ([] : List Term)) fun seen p =>
-    if seen.any (·.beq p.1) then seen else p.1 :: seen
-  let work := bases.foldl (init := todo.length) fun n t =>
-    match typeOf σ.toRelSetting tyOf t with
-    | none => n
-    | some ty => (σ.partMeasures ty).foldl (init := n) fun k m =>
-        k + (measuresIn ((measureRels σ tyOf (t, m)).flatMap Rel.reads)).length
-  measureClosure σ tyOf work [] todo
-
-/-- The measures the relations read, with those their cells name. -/
-def measuresOf (σ : StateSetting) (tyOf : String → Option σ.Ty) (rs : List Rel) : List (Term × String) :=
-  allMeasures σ tyOf (measuresIn (rs.flatMap Rel.reads))
-
 /-- A form with no translation is left out. -/
 def skip {α : Type} : Tr σ α → Tr σ (Option α)
   | .ok a => .ok (some a)
@@ -720,6 +683,74 @@ def skipAll {α β : Type} (f : α → Tr σ β) : List α → Tr σ (List β)
     let y ← skip (f x)
     let ys ← skipAll f xs
     return y.toList ++ ys
+
+/-- One visit retains the translation for the goal's needs and range.
+Its relations both determine the next reads and supply the facts. -/
+structure MeasureVisit (σ : StateSetting) where
+  result : Option (Res σ)
+  rels : List Rel
+
+def measureRels (σ : StateSetting) (tyOf : String → Option σ.Ty) (p : Term × String)
+    (linked : Bool) : List Rel :=
+  match p.1, typeOf σ.toRelSetting tyOf p.1 with
+  | .deref _, _ | .entry _, _ => []
+  | t, some ty => σ.readFacts linked ty p.2 t (.measure t p.2)
+  | _, none => []
+
+def visitMeasure (E : Env σ) (C : Ctx) (p : Term × String) : Tr σ (MeasureVisit σ) := do
+  let r ← skip (termTr E C (.measure p.1 p.2))
+  return ⟨r, measureRels σ (E.typeName C) p (r.any (·.typed))⟩
+
+abbrev MeasureKey := Term × String
+
+def MeasureVisit.next (v : MeasureVisit σ) := measuresIn (v.rels.flatMap Rel.reads)
+
+/-- Skip duplicates before asking for a translation. A recoverable miss
+returns to settle, which restarts this walk with the extended environment. -/
+def measureClosure (visit : MeasureKey → Tr σ (MeasureVisit σ)) :
+    Nat → List MeasureKey → List MeasureKey → Tr σ (List (MeasureKey × MeasureVisit σ))
+  | 0, _, _ => .ok []
+  | _, _, [] => .ok []
+  | n + 1, seen, p :: todo =>
+    if seen.any fun q => q.1.beq p.1 && q.2 == p.2 then measureClosure visit n seen todo
+    else do
+      let v ← visit p
+      let rest ← measureClosure visit n (p :: seen) (todo ++ v.next)
+      return (p, v) :: rest
+
+/-- A relation repeats the base in formation's form, including the
+measures in its indices. They need their own cells even if the initial
+queue mentions only the outer selection. -/
+def measureBases (t : Term) : List Term :=
+  t :: t.norm :: (measuresIn t.reads).map Prod.fst
+
+def linkCount : MeasureLink → Nat
+  | .none => 0
+  | .capacity => 1
+  | .pages => 3
+
+/-- Each link comparison repeats the base's reads in both operands. -/
+def measureCost (σ : StateSetting) (ty : σ.Ty) (t : Term) (m : String) : Nat :=
+  let literal := σ.measureFacts ty m t (.measure t m)
+  (measuresIn (literal.flatMap Rel.reads)).length +
+    linkCount (σ.measureLink ty m) * 2 * ((measuresIn t.reads).length + 1)
+
+/-- Reserve the reads of each declared cell once per distinct base,
+independently of which links the current translation can justify. -/
+def measureBudget (σ : StateSetting) (baseType : Term → Option σ.Ty) (todo : List MeasureKey) :
+    List (MeasureKey × Nat) :=
+  let bases := (todo.flatMap fun p => measureBases p.1).foldl (init := ([] : List Term)) fun seen t =>
+    if seen.any (·.beq t) then seen else t :: seen
+  bases.flatMap fun t =>
+    match baseType t with
+    | none => []
+    | some ty => (σ.partMeasures ty).map fun m => ((t, m), measureCost σ ty t m)
+
+def measureWork (σ : StateSetting) (baseType : Term → Option σ.Ty) (todo : List MeasureKey) : Nat :=
+  todo.length + ((measureBudget σ baseType todo).map Prod.snd).sum
+
+def allMeasures (E : Env σ) (C : Ctx) (todo : List MeasureKey) :=
+  measureClosure (visitMeasure E C) (measureWork σ (typeOf σ.toRelSetting (E.typeName C)) todo) [] todo
 
 /-! ## Facts -/
 
@@ -808,7 +839,8 @@ def trueTr (E : Env σ) (C : Ctx) : Rel → Tr σ (List Lit)
 what the Measures cells state of the measures it reads. -/
 def relFacts (E : Env σ) (C : Ctx) (r : Rel) : Tr σ (List Lit) := do
   let ls ← trueTr E C r
-  let ms ← skipAll (relTr E C) ((measuresOf σ (E.typeName C) [r]).flatMap (measureRels σ (E.typeName C)))
+  let visits ← allMeasures E C (measuresIn ([r].flatMap Rel.reads))
+  let ms ← skipAll (relTr E C) (visits.flatMap fun v => v.2.rels)
   return ls ++ ms.map (·.lit)
 
 /-- A fact's condition and what it states under it, a relation alone. -/
@@ -2015,17 +2047,20 @@ def typedFacts (E : Env σ) : Tr σ (List Lit) := do
 /-- What the Measures cells and a measure's type state of the measures of
 `todo` and those reached from them, each where the measure has a value. -/
 def measureFactsTr (E : Env σ) (todo : List (Term × String)) : Tr σ (List Lit) := do
+  let visits ← allMeasures E { needs := true } todo
   let ls ← skipAll (fun p => do
-    let r ← termTr E { needs := true } (.measure p.1 p.2)
+    let r ← match p.2.result with
+      | some r => (Except.ok r : Tr σ (Res σ))
+      | none => .error .none
     let e ← r.num E {}
     match r.need with
     | none => .error .none
     | some ds => do
-      let rs ← skipAll (relTr E {}) (measureRels σ (E.typeName {}) p)
+      let rs ← skipAll (relTr E {}) p.2.rels
       let ends := match σ.range (σ.int 64 false) with
         | some (lo, hi) => if r.typed then [Lit.le (Affine.ofConst lo - e), Lit.le (e - Affine.ofConst hi)] else []
         | none => []
-      return (ends ++ rs.map (·.lit)).map (under ds)) (allMeasures σ (E.typeName {}) todo)
+      return (ends ++ rs.map (·.lit)).map (under ds)) visits
   return ls.flatten
 
 /-- The reads of a clause that name none of its bound variables. -/
