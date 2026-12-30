@@ -1,0 +1,61 @@
+import Whitefoot.FrameHistory
+import Whitefoot.ConcurrencyProof.ReplaySteps
+import Whitefoot.OwnProofs.ExitOthers
+import Whitefoot.OwnProofs.StrandJoins
+
+/-! # The end of an invocation on a return step
+
+An entry returning from the main strand ends execution. Every other
+return removes the running frame, even if releasing a discarded result
+will require further work on the same strand.
+-/
+
+namespace Kernel.FrameSlot
+
+open Strands
+
+variable {P C : Type} [Code C P] {c : C} {env : Env} {m n : Machine P}
+  {s : StrandId} {st : Strand P} {f : Frame P} {below : List (Frame P)}
+  {out : Store} {events : List RowEvent} {results : List Owned}
+
+theorem pop (step : stepBy c env m s = some n) (found : m.strand? s = some st)
+    (empty : st.pending = []) (mode : st.mode = .run) (stack : st.frames = f :: below)
+    (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok out events (.ret results))
+    (inner : s ≠ [] ∨ below ≠ []) :
+    ∃ next, n.strand? s = some next ∧ next.frames = below := by
+  obtain ⟨z, e, control, rfl⟩ := ReplaySteps.rowNextOf step found empty mode stack row
+  rw [ExitOthers.commit_strand?]
+  have put : ∀ x : Strand P, z.strands = setL m.strands x → st.id = x.id → z.strand? s = some x := by
+    intro x changed id
+    show strandAt z.strands s = some x
+    rw [changed]
+    exact strandAt_setL_self found id
+  cases below with
+  | cons g rest =>
+    obtain ⟨y, wrote, changed, _, _⟩ := applyControl_ret_cons control
+    refine ⟨{ st with steps := st.steps + 1, frames := g :: rest }, put _ ?_ rfl, rfl⟩
+    rw [changed, setStrand_strands, writePairs_strands wrote, Machine.dropActivation_strands,
+      Machine.emit_strands, ReplaySteps.rowMachine_strands]
+  | nil =>
+    rcases (StrandJoins.ret_last control).2 with ⟨main, _⟩ | ⟨res, changed, _⟩ | ⟨walk, changed⟩
+    · exact (inner.elim (fun h => h ((ExitOthers.strand_id found).symm.trans main)) (fun h => h rfl)).elim
+    · rw [ReplaySteps.rowMachine_strands] at changed
+      exact ⟨_, put _ changed rfl, rfl⟩
+    · rw [ReplaySteps.rowMachine_strands] at changed
+      exact ⟨_, put _ changed rfl, rfl⟩
+
+/-- No extension of this very history can reuse the old installation.
+The row-visible number and the stack depth may both recur. -/
+theorem retired {before later : List (Machine P)} {k : Nat}
+    (birth : (FrameSlot.mk s below.length f.act).born? (m :: before) = some k)
+    (step : stepBy c env m s = some n) (found : m.strand? s = some st)
+    (empty : st.pending = []) (mode : st.mode = .run) (stack : st.frames = f :: below)
+    (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok out events (.ret results))
+    (inner : s ≠ [] ∨ below ≠ []) (suffix : (n :: m :: before) <:+ later) :
+    (FrameSlot.mk s below.length f.act).born? later ≠ some k := by
+  obtain ⟨next, look, frames⟩ := pop step found empty mode stack row inner
+  apply interrupted birth (List.suffix_refl _) (List.suffix_cons _ _) suffix
+  have gone : below.reverse[below.length]? = none := List.getElem?_eq_none (by simp)
+  simp [live, frame?, look, frames, gone]
+
+end Kernel.FrameSlot

@@ -1717,6 +1717,7 @@ import Whitefoot.StartTyped
 import Whitefoot.OwnTypes
 import Whitefoot.Safety
 import Whitefoot.FrameHistory
+import Whitefoot.FrameRetirement
 import Whitefoot.SafetyMachine
 import Whitefoot.InvariantReads
 import Whitefoot.WriteActs
