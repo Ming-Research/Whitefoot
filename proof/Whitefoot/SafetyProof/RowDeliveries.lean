@@ -3,7 +3,7 @@ import Whitefoot.ConcurrencyProof.OwnStep
 import Whitefoot.Determinism
 import Whitefoot.EntryHandleTypes
 import Whitefoot.OwnProofs.HostCalls
-import Whitefoot.OwnProofs.WholeRuns
+import Whitefoot.OwnProofs.MemberConclusions
 import Whitefoot.SafetyProof.PrefixInduction
 import Whitefoot.SourceCopies
 
@@ -104,6 +104,115 @@ private theorem wordInitial {tc : TypeCells Ty} {prog : OwnProgram Ty}
     rfl
   · contradiction
 
+/-- Serial members can change the control seen by ownership on calls
+and launches. Neither change supplies a value. For a delivery use the
+actual frame's origin and the activation in which the node is read. -/
+theorem orderedDelivery [PointReading P] {R : Realized C P Ty} {m : Machine P}
+    {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
+    {es : List RowEvent} {ctl : Control P}
+    (agree : HandleTypeAgreement R.tc table number valid decision)
+    (typed : callsTyped R.tc R.prog = true)
+    (rows : RowsRealizeAt R.code R.env R.tc R.pr R.prog R.nodeOf R.val m)
+    (values : HostValuesFitAt R.code R.env R.tc R.pr R.prog R.nodeOf R.val m)
+    (run : OrderedFrame R.code R.env m s st f) (live : st.completed = false)
+    (row : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok store es ctl) :
+    HostCalls.supplied R.env m f.origin ctl ∧ ctl.receivesValue R.env m f.origin = true := by
+  obtain ⟨rest, stack⟩ := run.1.2.2.2.2.2
+  rcases (rows.1 run.2 s st f rest run.1 stack).2 with
+    ⟨fn, j, point, check, _⟩ | ⟨below, tail, _, ends⟩
+  · rw [row] at check
+    obtain ⟨cx, a, node, atNode⟩ := InOrder.reads_node check
+    unfold frameRealizes frameRealizesAt at check
+    rw [atNode, Option.any_some] at check
+    obtain ⟨seen, saw, ok⟩ := HostCalls.option_any check
+    change (MemberControl.read cx.body fn R.nodeOf f rest (m.counts f.origin).started
+      node ctl).map (RowResult.ok store es) = some seen at saw
+    by_cases same : seen = .ok store es ctl
+    · subst seen
+      have hz : stepRealizes R.tc (R.val m f) R.prog R.nodeOf R.pr fn j m.store f.readAct
+          (rowStoreBefore R.code m st f) (readFrames R.nodeOf (f :: rest)) (.ok store es ctl) = true := by
+        unfold stepRealizes
+        rw [atNode]
+        exact ok
+      obtain ⟨b, body, _, found, rfl⟩ := nodeAt?_some atNode
+      have fit := values s st f store es ctl fn j b node run live row point body found
+      simp only [stepRealizesAt, Bool.and_eq_true] at ok
+      have given := HostCalls.supplied_of_fit (f := { f with act := f.readAct })
+        (Bool.and_eq_true_iff.mp ok.1.1).2
+        (stepLeaves_parts ok.1.2).callArgsMatch fit
+      refine ⟨given, receives given ?_⟩
+      rintro walk value dest next rfl
+      exact wordInitial agree typed hz
+    · cases ctl <;> first | exact ⟨trivial, rfl⟩ | skip
+      all_goals
+        by_cases own : f.readAct = f.act
+        · simp [MemberControl.read, own] at saw
+          exact (same saw.symm).elim
+        · simp [MemberControl.read, own] at saw
+  · rw [(MemberControl.handover ends).1] at row
+    simp only [execRow, RowResult.ok.injEq] at row
+    rw [← row.2.2]
+    exact ⟨trivial, rfl⟩
+
+open InOrder InOrder.Numbering in
+/-- Use the serial execution through production's predecessor. The
+projected strand still has the original call index and origin. -/
+private theorem orderedWaiting [PointReading P] {R : Realized C P Ty} {m : Machine P}
+    {st : Strand P} {k : Nat} {dest : Place} {writes : List Place} {next : P}
+    (reach : Reaches R.code R.env (Machine.start R.code) m) (limit : NoneTaken m)
+    (real : RealizesOn (UpTo R.code R.env m) (Crossed R.code R.env m)
+      R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
+    (found : m.strand? st.id = some st) (waits : st.mode = .host k dest writes next none) :
+    R.env.inputs.hostValues st.origin k writes = true := by
+  obtain ⟨sizes, path⟩ := timedPath (.refl _) reach
+  have h : Ordered R sizes m :=
+    ordered_of_read path limit (relation_parts real).1 (relation_parts real).2.1
+  have checked := h.realizes real (h.captures (relation_parts real).2.2)
+  have look : (InOrder.project (ofExtra sizes) R.nodeOf m).strand? st.id =
+      some (strand Point.own (stack R.nodeOf) (boundary sizes) st) := by
+    unfold InOrder.project
+    rw [InOrder.lookup, found]
+    rfl
+  have md : (strand Point.own (stack R.nodeOf) (boundary sizes) st).mode =
+      .host k dest writes (.own next) none := by
+    change mode Point.own st.mode = _
+    rw [waits]
+    rfl
+  have given := (HostCalls.supplied_waiting checked h.here (List.mem_of_find?_eq_some look)
+    md (fun _ _ => trivial)).1
+  have origin : (strand Point.own (stack R.nodeOf) (boundary sizes) st).origin = st.origin :=
+    strand_origin (ofExtra sizes) R.nodeOf st
+  rw [origin] at given
+  exact given
+
+/-- Delivery evidence for a cut up to and including a first launch
+taking permission. Only the sources must still be serial. -/
+theorem serialDeliveries [PointReading P] {R : Realized C P Ty}
+    (agree : HandleTypeAgreement R.tc table number valid decision)
+    (past : PrefixInduction.Before R.code R.env (fun u => NoneTaken u ∧
+      RealizesOn (UpTo R.code R.env u) (Crossed R.code R.env u)
+        R.code R.env R.tc R.pr R.prog R.nodeOf R.val) z) :
+    CopiesUnnamed.Deliveries R.code R.env z := by
+  constructor
+  · intro u st f rest store es ctl taken mem mode pending frames row
+    obtain ⟨reach, v, step, suffix⟩ := taken
+    have move : stepAt R.code R.env u (.strand st.id) = some v := step
+    obtain ⟨limit, real⟩ := past u v _ reach move suffix
+    have look := strand?_of_nodup (strandIds_nodup reach) mem
+    have live : st.completed = false := by
+      apply Bool.eq_false_iff.mpr
+      intro done
+      rw [stepBy_completed R.code R.env u st.id ⟨st, look, done⟩] at step
+      cases step
+    have run : OrderedFrame R.code R.env u st.id st f :=
+      ⟨⟨reach, running_of_stepAt move, look, pending, mode, rest, frames⟩, limit⟩
+    obtain ⟨_, _, _, typed, _, _, _, _, _, _, _, rows, ⟨_, values⟩, _⟩ := real
+    have here : UpTo R.code R.env u u := .inr ⟨trivial, rfl⟩
+    exact (orderedDelivery (R := R) agree typed (rows u here) (values u here) run live row).2
+  · intro u v st k dest writes next reach move suffix look mode
+    obtain ⟨limit, real⟩ := past u v _ reach move suffix
+    exact orderedWaiting (R := R) reach limit real look mode
+
 theorem deliveries {R : SeqRun C P Ty} (past : RealizedBefore R z)
     (agree : HandleTypeAgreement R.tc table number valid decision) : CopiesUnnamed.Deliveries R.code R.env z := by
   constructor
@@ -130,6 +239,22 @@ theorem deliveries {R : SeqRun C P Ty} (past : RealizedBefore R z)
     obtain ⟨here, real⟩ := past u v _ reach move rest
     exact (HostCalls.supplied_waiting real here (List.mem_of_find?_eq_some look) mode
       (fun _ earlier => .inl earlier)).1
+
+/-- Copy separation at a serial endpoint uses no realization at
+the endpoint and no assumption about the endpoint trace. -/
+theorem serialCopies {R : Realized (Started SiteCode) SourcePt Ty} {m : Machine SourcePt}
+    (names : ReaderNames R.code.code.base.params R.code.code.base.source)
+    (caller : R.code.start.CallerPlain)
+    (agree : HandleTypeAgreement R.tc table number valid decision)
+    (limit : NoneTaken m)
+    (past : PrefixInduction.Before R.code R.env (fun u =>
+      RealizesOn (UpTo R.code R.env u) (Crossed R.code R.env u)
+        R.code R.env R.tc R.pr R.prog R.nodeOf R.val) m) :
+    CopiesUnnamedIn R.code R.env m := by
+  apply siteCode_copies_of_deliveries (c := R.code) names caller
+  apply serialDeliveries (R := R) agree
+  intro u v src reach step suffix
+  exact ⟨limit.before reach (.step _ _ _ src step suffix), past u v src reach step suffix⟩
 
 /-- Obtain copy separation at the chosen endpoint before supplying
 the frozen sources or the coverage of any member there. -/
