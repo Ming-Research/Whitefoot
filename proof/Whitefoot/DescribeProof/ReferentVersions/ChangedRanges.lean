@@ -147,7 +147,7 @@ theorem RowStart.returned_range {base : RunBase} {es keys : List Place} {alive :
         mine, by rw [places]; exact member⟩, meet⟩
     exact other_at_apart laws S.wf.wellFormed formed cover ret before S.separate
       (fun r d formal => S.saved r d (S.formal formal)) (S.rows laws selected cover (call_rooted formed)).2 S.apart
-      formal cap mem param cut ⟨w, listed, t, ps, one, places, mine, member⟩
+      formal cap (fun _ _ _ _ => mem) param cut ⟨w, listed, t, ps, one, places, mine, member⟩
   rw [same]
   exact slots z hz
 

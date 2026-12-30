@@ -86,7 +86,7 @@ theorem RowStart.return_writes (S : RowStart known body act st a) (laws : StateL
     apply diff
     have stored := content_placeOf b.store physical
     rw [actual, Option.bind_some] at stored
-    exact (show w.at? x = ownedAt a.store p from value.window below).trans
+    exact (show w.at? x = ownedAt a.store p from below.window value.agrees).trans
       ((kept r d z keys formal cap e he write param measured isolated p listed over).trans (by
         rw [stored, ownedAt_eq, ownedAt_eq]
         exact congrArg ownedOf (endStore (r, p) listed).symm))

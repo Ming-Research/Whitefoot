@@ -257,8 +257,8 @@ theorem RowStart.field_or_measure {st : State σ} {info : CallInfo σ} {v : SVal
   obtain ⟨entry, listed, t, ps, one, places, eq, p, member, atPath⟩ := path
   have writes := (returned_of (u := v) rfl rfl rfl ret).attributed entry listed t ps one places p member
   rw [eq] at writes
-  obtain ⟨region, inRow, _, part, target, mem, terminal, physical, above⟩ :=
-    attributed_part formal cap root type writes
+  obtain ⟨region, inRow, _, part, mem, terminal, target, physical, above⟩ :=
+    attributed_selection formal cap root type writes
   obtain ⟨e, he, write, param, cut⟩ :=
     (S.rows laws selected cover rooted).2 r d old ty _ formal root type cap region inRow
   let eval := frozenIndex st a.entry (a.inputs d) d

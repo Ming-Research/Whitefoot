@@ -198,7 +198,7 @@ def taken (keep nested : Bool) (first last : StrandId) : Bool := Id.run do
     liveCount launch.after (if keep then 3 else 2) && steps.all checked &&
     steps.all (localChecks c env) && joined join keep &&
     lifetime steps ends (if nested then [[0, 0], x, y] else [x, y]) &&
-    finish.after.ended == some (status 12)
+    finish.after.ended == some [status 12]
 
 #guard taken false false x y
 #guard taken false false y x
@@ -215,7 +215,7 @@ def serial : Bool := Id.run do
   let some steps := stepsAlong c env (List.replicate 22 []) | return false
   let some finish := steps.getLast? | return false
   return steps.all checked && finish.after.members.map (·.2.taken) == [false, false] &&
-    lifetime steps [x, y, []] [x, y] && finish.after.ended == some (status 12)
+    lifetime steps [x, y, []] [x, y] && finish.after.ended == some [status 12]
 
 #guard serial
 

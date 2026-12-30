@@ -30,7 +30,7 @@ machine above is settled (`Machine.Settled`). -/
 def SerialBack : Prop :=
   SerialRows → SerialCalls → SerialPending → SerialLaunch → SerialJoin → SerialOthers →
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q)
-    (T : Place → Owned → Prop) (L : Nat) (m n : Machine P),
+    (T : CellDomain) (L : Nat) (m n : Machine P),
     ChoiceFaithful (P := P) c env J T → LevelPair c env T L m n →
     (∀ (s : StepSource) (m' : Machine P), ¬ AfterIncomplete m (m.originOf s.concerns) →
       stepAt c (env.below L) m s = some m' →
