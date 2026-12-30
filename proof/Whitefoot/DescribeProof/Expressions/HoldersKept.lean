@@ -217,7 +217,7 @@ theorem apart_from {c : Ctx Ty} {a b : AState Ty} {gone : List String} (O : Oper
 def UsesHolder (c : Ctx Ty) (p : RPlace Ty) (x : String) : Prop :=
   ∃ q ∈ p :: p.innerPlaces c.body, Through c q x
 
-theorem UsesHolder.valid {a : AState Ty} {p : RPlace Ty} {x : String}
+theorem UsesHolder.valid {c : Ctx Ty} {a : AState Ty} {p : RPlace Ty} {x : String}
     (h : UsesHolder c p x) (holder : ∀ y, holderOf c p = some y → FirstEvent.Valid a.holders y)
     (ok : keyRejection c a p = none) : FirstEvent.Valid a.holders x := by
   obtain ⟨q, hq, through⟩ := h

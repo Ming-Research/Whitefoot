@@ -71,6 +71,38 @@ private def projected (target src : RPlace T) (borrow joined : Bool) : List Stri
      projected (at_ "v" [slot 0, .field 0]) field borrow false])
   (List.replicate 2 [["OWN-17"], ["OWN-17"], ["REF-2"], [], [], []])
 
+/- A read of s.0 can be two selectors deep, or at either end of a range.
+   Each case has its own bounds, independent of the choice of target. -/
+private def nestedRules (target : String) : List (List String) :=
+  let b : Body T := {
+    locals := [("s", "Box<u64>", .own), ("j", "Box<u64>", .own), ("a", "Slots<u64>", .own)]
+    offsets := #[some (at_ "s" [.field 0], .bare), some (at_ "a" [.index "Slots<u64>" 0], .bare)] }
+  let bounds : List (Query T) := [.le 0 2, .le 2 0, .leLen 0 (B "a"), .leLen 2 (B "a"), .ltLen 1 (B "a")]
+  let c := ctxAt cells (fun _ q => bounds.contains q) b 0
+  let st : AState T := { live := ["s", "j", "a"], scope := ["s", "j", "a"] }
+  let index := at_ "a" [.index "Slots<u64>" 1]
+  let range := fun lo hi => Arg.ref (at_ "a" [.range "Slots<u64>" lo hi])
+  [Arg.own (bare index), .ref index, range 0 2, range 2 0].map fun arg =>
+    (laterArgumentRejections c st (.update (B target) 1 [arg] [])).map (·.rule)
+
+#eval expectEq "a nested offset and both endpoints after an update take"
+  (["j", "s"].map nestedRules) [List.replicate 4 [], List.replicate 4 ["OWN-17"]]
+
+/- A captured run length has a static attribution but needs only the
+   holder on the machine. Its original range is never evaluated again. -/
+private def lengthWidths : Nat × Nat × Nat :=
+  let src := via "run" [.measure Layout.len]
+  let b : Body T := {
+    locals := [("run", "Run<u64>", .ref), ("a", "Slots<u64>", .own)]
+    offsets := #[some (src, .bare)] }
+  let c := ctxAt cells (fun _ _ => false) b 0
+  let st := ({} : AState T).bindRef "run" [.path (at_ "pages" [.range "Paged<u64>" 1 2])] {} true
+  let p := at_ "a" [.index "Slots<u64>" 0]
+  ((resolveAccesses oneRead c st p).length, (resolveAccesses (keyWidths (fun _ => 0)) c st p).length,
+    (updateSources c p).length)
+
+#eval expectEq "a captured run length supplies no second storage read" lengthWidths (2, 1, 0)
+
 private def admitted (target : String) : Bool :=
   let src := at_ "s" [.field 0]
   let b : Body T := {
