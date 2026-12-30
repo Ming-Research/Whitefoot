@@ -754,7 +754,7 @@ private theorem first_length (t : Tok) (ts : List Tok) (fuel pos : Nat) (bs : By
             exact ⟨n, rfl, le, by rw [List.take_of_length_le le]⟩
         · contradiction
 
-private theorem shaped_head (t : Tok) (h : t.shaped = true) :
+theorem shaped_head (t : Tok) (h : t.shaped = true) :
     ∃ n, formAt 0 (bytesOf t.text) = .token t.shape n ∧
       (bytesOf t.text).length ≤ n ∧ asciiText (bytesOf t.text) = t.text := by
   unfold Tok.shaped at h

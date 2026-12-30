@@ -1,0 +1,99 @@
+import Whitefoot.DescribeProof.MemberRunScope
+import Whitefoot.SyntaxProof.RenderLex
+
+/-!
+# Private launch arguments cannot supply an unbound source variable
+
+A token starting with the bytes of "%arg." would end at the dot. A
+binding key adds an @ after its token, so it cannot make up the missing
+part of that prefix. This also covers a declaration with no old value.
+-/
+
+namespace Kernel.DescribeProof.MemberStacks
+
+open RootTypes
+
+private theorem beforeMark {xs ys zs tail : List Char} (free : '@' ∉ xs)
+    (eq : xs ++ ys = zs ++ '@' :: tail) : ∃ rest, zs = xs ++ rest := by
+  induction xs generalizing zs with
+  | nil => exact ⟨zs, rfl⟩
+  | cons x xs ih =>
+    cases zs with
+    | nil =>
+      have head : x = '@' := (List.cons.inj eq).1
+      exact False.elim (free (by rw [head]; exact List.mem_cons_self))
+    | cons z zs =>
+      obtain ⟨head, more⟩ := List.cons.inj eq
+      obtain ⟨rest, same⟩ := ih (fun h => free (List.mem_cons_of_mem _ h)) more
+      exact ⟨rest, by simp only [head, same, List.cons_append]⟩
+
+private theorem tokenKey {t : Tok} (shaped : t.shaped = true) (q : SPos) (z : String) :
+    "%arg." ++ z ≠ binderName t.text q := by
+  intro same
+  have eq := congrArg String.toList same
+  rw [String.toList_append, binder_chars] at eq
+  obtain ⟨rest, starts⟩ := beforeMark (xs := "%arg.".toList) (by decide) eq
+  have bytes : bytesOf t.text = 37 :: 97 :: 114 :: 103 :: 46 :: rest.map Char.toNat := by
+    unfold bytesOf
+    rw [starts, List.map_append]
+    rfl
+  obtain ⟨n, form, length, _⟩ := RenderLex.shaped_head t shaped
+  rw [bytes] at form length
+  change Formed.token .oper 4 = Formed.token t.shape n at form
+  have size : 4 = n := (Formed.token.inj form).2
+  rw [← size] at length
+  simp only [List.length_cons] at length
+  omega
+
+variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
+  {bound : List (String × Owned)} {fn : SourceFn} {n : String}
+
+theorem bindingNotInput (reads : StateReading src prm sp bound) (hf : fn ∈ src.fns)
+    (root : n ∈ bindingRoots fn) : ∀ z, "%arg." ++ z ≠ n := by
+  intro z
+  unfold bindingRoots at root
+  rcases List.mem_append.mp root with param | body
+  · intro eq
+    refine param_char reads hf param (c := '%') (by decide) ?_
+    rw [← eq, String.toList_append]
+    exact List.mem_append_left _ (by decide)
+  obtain ⟨q, _, mem⟩ := List.mem_flatMap.mp body
+  split at mem
+  · rename_i s found
+    have key : ∀ x, Wrote s.stmt x → "%arg." ++ z ≠ binderName x q ∧
+        ∀ k, "%arg." ++ z ≠ binderName x (q ++ [k]) := by
+      rintro x ⟨u, below, t, ht, rfl⟩
+      have shaped : t.shaped = true := (((stmt_derived reads hf found).below below).kid ht).self
+      exact ⟨tokenKey shaped q z, fun k => tokenKey shaped _ z⟩
+    rcases List.mem_append.mp mem with declared | captures
+    · rcases List.mem_append.mp declared with after | block
+      · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp after
+        exact (key x (after_wrote x hx)).1
+      · obtain ⟨k, _, h⟩ := List.mem_flatMap.mp block
+        obtain ⟨x, hx, rfl⟩ := List.mem_map.mp h
+        exact (key x (in_wrote x hx)).2 k
+    · split at captures
+      · simp only [countedCaptures, List.mem_cons, List.not_mem_nil, or_false] at captures
+        rcases captures with rfl | rfl
+        all_goals
+          intro eq
+          have chars := congrArg String.toList eq
+          rw [String.toList_append, hiddenName, binder_chars, String.toList_append] at chars
+          have head := congrArg List.head? chars
+          change some '%' = some '#' at head
+          cases head
+      · cases captures
+  · cases mem
+
+theorem InScope.unbound {m : Machine SourcePt} {g : Frame SourcePt} {p : SPos} {pi : PosInfo}
+    (reads : StateReading src prm sp bound) (hf : fn ∈ src.fns) (root : n ∈ bindingRoots fn)
+    (missing : m.store.root? (.binding (homeIn g.point.inside g.act n) n) = none) :
+    InScope m g fn p pi (reaching g.point.inside g.act) n := by
+  refine .inl ⟨rfl, .inr (.inr ⟨bindingNotInput reads hf root, missing⟩), ?_⟩
+  intro v get
+  cases missing.symm.trans get
+
+#print axioms bindingNotInput
+#print axioms InScope.unbound
+
+end Kernel.DescribeProof.MemberStacks
