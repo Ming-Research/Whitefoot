@@ -1,5 +1,7 @@
 import Whitefoot.CallProof.OutsideKept
+import Whitefoot.DescribeProof.ClauseReads.Shape
 import Whitefoot.DescribeProof.Returns.FirstTarget
+import Whitefoot.DescribeProof.SavedPlaces.Paths
 import Whitefoot.DescribeProof.WaysKept.Paths
 
 /-!
@@ -39,6 +41,39 @@ theorem saved_ancestors {Z : Root → Prop} {D : Place → Prop}
   have stable := head_eq (same _ over unequal)
   unfold Place.below at stable
   rwa [ownedAt_suffix, ownedAt_suffix, here, there, Option.bind_some, Option.bind_some] at stable
+
+/-- The first walk starts at a typed value, including when a range
+index has already selected the element at which the suffix starts. -/
+theorem first_walk_room (laws : StateLaws σ) (live : ReferentThere σ before ty h)
+    {p : Place} {el tp : σ.Ty} {tail : SPath} {a : Owned} {r : Path}
+    (start : WalkStart σ idx ty h path p el tail) (here : ownedAt before p = some a)
+    (walk : walkPath σ idx a el tail = some (r, tp)) (nonempty : tail ≠ []) :
+    ReferencesSelect.room a r = true := by
+  have typed : σ.typed a el = true := by
+    apply typed_of_typedHeld
+    cases start with
+    | ref p ks path =>
+      obtain ⟨w, cap, ok⟩ := live
+      have eq : w = a := Option.some.inj (cap.symm.trans here)
+      subst w
+      exact ok
+    | range base es ks i rest z elem p _ _ element at_ =>
+      obtain ⟨_, _, _, _, e, elem', values⟩ := live
+      obtain rfl := Option.some.inj (elem'.symm.trans element)
+      obtain ⟨w, found, ok⟩ := values p (List.mem_of_getElem? at_)
+      obtain rfl := Option.some.inj (found.symm.trans here)
+      exact ok
+  have clear := SavedPlaces.walk_clear laws tail a el tp r typed walk
+  have stands := SavedPlaces.walk_stands tail a el walk clear
+  cases last : r.getLast? with
+  | none => exact absurd (List.getLast?_eq_none_iff.mp last) (walk_ne_nil nonempty walk)
+  | some i =>
+    obtain ⟨u, eq⟩ := List.getLast?_eq_some_iff.mp last
+    obtain ⟨hp, tag, ps, parent, bound⟩ := stands u i [] eq
+    rw [Option.bind_some] at parent
+    unfold ReferencesSelect.room
+    rw [eq, List.dropLast_concat, List.getLast?_concat, parent]
+    exact decide_eq_true bound
 
 /-- Recover the route using only strict ancestors. The last step can
 end at a vacant part. The slot premise concerns each actual offset,
