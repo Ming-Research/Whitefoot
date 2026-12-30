@@ -73,7 +73,7 @@ private def viaWindow (fill : Bool) : Option Bool := do
     | [_, _, take, _], 2 => take.invoke [w] (p "got") (.source 3)
     | [_, _, _, free], 3 => free.invoke [moved a "box"] (p "done") (.source 4)
     | _, _ => returned (p "got")
-  let .ended result m := run c {} 24 | none
+  let .ended [result] m := run c {} 24 | none
   return result == .owned (byte 17) && m.store.acts == [([], 0)] &&
     !m.store.holds (here "box") && m.store.get? (here "done") == some (.owned .unit)
 
@@ -89,7 +89,7 @@ private def fixedRoundTrip : Option Bool := do
         | [_, slots, _], 1 => slots.invoke [moved a "a"] (p "s") (.source 2)
         | [_, _, arr], 2 => arr.invoke [moved a "s"] (p "b") (.source 3)
         | _, _ => returned (p "b")) {} [.lit 3]
-  let .ended (.owned w) m := run c {} 12 | none
+  let .ended [(.owned w)] m := run c {} 12 | none
   let v ← (WindowLayout.machine false).view w
   return v.elems == List.replicate 3 (byte 9) && v.cap == 3 &&
     !m.store.holds (here "a") && !m.store.holds (here "s")
@@ -133,7 +133,7 @@ private def closes (spawn : Bool) := link
 
 private def checkClose (spawn : Bool) : Bool := Id.run do
   let some c := closes spawn | return false
-  let .ended h m := run c {} 40 | return false
+  let .ended [h] m := run c {} 40 | return false
   let some obj := m.obj? first | return false
   return h == .owned (present absent) && m.store.get? (here "early") == some (.owned absent) &&
     !obj.live && obj.handles == 0 && obj.ended == 2 && m.shared == 2 &&
@@ -167,7 +167,7 @@ private def returnedObject : Bool := Id.run do
     match defs, i with
     | [mk], 0 => mk.invoke [value (byte 1)] dest (.source 1)
     | _, _ => returned dest) | return false
-  let .ended (.owned (.handle o)) m := run c {} 10 | return false
+  let .ended [(.owned (.handle o))] m := run c {} 10 | return false
   return o == first && m.store.acts == [([], 0)] && !m.store.holds (here "tmp") &&
     m.store.get? ⟨.frozen o, []⟩ == some (.owned (byte 1))
 
@@ -295,7 +295,7 @@ private def throughRange : Option Bool := do
   let frame ← stepBy c {} (Machine.start c) []
   let entered ← stepBy c {} frame []
   let arg := fun n => entered.store.get? (Place.binding ([], 1) n)
-  let .ended result m := runFrom c {} 6 entered | none
+  let .ended [result] m := runFrom c {} 6 entered | none
   return arg "out" == some sel && arg (entryName "out") == some sel &&
     arg (entryName "keys") == some (.ref (here "keys")) &&
     result == .owned (word 2) && m.store.acts == [([], 0)] &&
@@ -349,7 +349,7 @@ private def clearResult (nested destroy : Bool) : Option Nat := do
       if nested then serverDrop.invoke [moved a "server"] (p "released") (.source 11)
       else localDrop.invoke [moved a "local"] (p "released") (.source 11)
     | _, _ => returned (p "closed")
-  let .ended (.owned (.agg false 1 (.full (.int 8 false result) .nil))) m := run c {} 64 | none
+  let .ended [(.owned (.agg false 1 (.full (.int 8 false result) .nil)))] m := run c {} 64 | none
   let obj ← m.obj? first
   guard (!obj.live && obj.ended == 2 && m.store.acts == [([], 0)])
   guard (destroy || m.store.get? (here "left") == some (.owned (word 0)))
@@ -386,7 +386,7 @@ private def scanProgram (reported : Nat) : Option Bool := do
     | [_, _, _, drop, _], 3 => drop.invoke [moved a "s"] (p "dropped") (.source 4)
     | [_, _, _, _, drop], 4 => drop.invoke [moved a "m"] (p "closed") (.source 5)
     | _, _ => returned (p "bytes")) env
-  let .ended result m := run c env 40 | none
+  let .ended [result] m := run c env 40 | none
   return result == .owned (word 11) && m.store.get? (here "cursor") == some (.owned (word 0)) &&
     (m.counts []).inputs == 3 && m.store.acts == [([], 0)]
 
@@ -419,7 +419,7 @@ private def readers : Option Bool := do
   let obj ← active.obj? first
   let bad : Row PC := .write ⟨.state first, []⟩ (.owned (byte 7)) (.finish (.goto (.source 4)))
   let .stuck _ := execRow st.reach bad active.store [] | none
-  let .ended result m := runFrom c {} 32 active | none
+  let .ended [result] m := runFrom c {} 32 active | none
   let ended ← m.obj? first
   return obj.handles == 4 && st.readOnly && st.holding == [first] &&
     !ended.live && ended.ended == 4 && result == .owned (present (byte 6))
@@ -440,7 +440,7 @@ private def frozenAliases : Option Bool := do
       .read root fun got => .write (p "got") got (.finish (.goto (.source 4)))
     | [_, _, drop], 4 => drop.invoke [moved a "alias"] (p "two") (.source 5)
     | _, _ => returned (p "got")
-  let .ended result m := run c {} 32 | none
+  let .ended [result] m := run c {} 32 | none
   let obj ← m.obj? first
   let w : Access := { place := ⟨.frozen first, []⟩, kind := .write }
   return !w.admitted [] && result == .owned (byte 9) && !obj.live && obj.ended == 2 &&
@@ -471,7 +471,7 @@ private def insertionThroughCall : Option Bool := do
     | _, _ => returned (p "idx")
   let started ← stepBy c {} (Machine.start c) []
   guard (refValid started.trace (here "x").root && refValid started.trace (here "y").root)
-  let .ended result m := runFrom c {} 10 started | none
+  let .ended [result] m := runFrom c {} 10 started | none
   return result == .owned (word 0) && m.store.get? (here "ks") == some (.owned keys) &&
     !refValid m.trace (here "x").root && refValid m.trace (here "y").root
 
