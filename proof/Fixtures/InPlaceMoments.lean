@@ -247,6 +247,44 @@ private def successors {σ : StateSetting} (code : SourceCode) (facts : FactsSpe
   (ks.zip ks.tail).filter fun (k, _) =>
     (atPoint k.prev).any fun f => f.point.fn == fn && f.point.pos == pos && f.point.phase == phase
 
+/-- Keep the call and its result fixed. Only the selected block may
+receive the payload, and changing just its binder loses agreement. -/
+private def matchedChecks : Option (Bool × Bool × Bool × Bool) := do
+  let text ← InPlaceResults.programs.lookup "scrutinee"
+  let tree ← treeOf text
+  let σ := sourceStateSettingOf (typeDeclsOf tree)
+  let src := readSource tree
+  let prm := InPlaceResults.params
+  let sp := InPlaceResults.reading tree
+  let code : SourceCode := { source := src, params := prm }
+  let facts : FactsSpec σ :=
+    { src, sym := Kernel.srcCode prm sp src, derives := srcDerives, hist := fun _ => ()
+      referent := referentBinding }
+  let [(k, later)] := successors code facts "main" [1] 0 | none
+  let f ← atPoint k.prev
+  let g ← atPoint later.prev
+  let strand ← k.prev.strand? []
+  let (_, _, result, _) ← evaluated code sp k.prev strand f
+  let payload := Owned.int 64 false 3
+  guard (sameHeld (some (.owned result)) (some (.owned (okValue payload))))
+  let .ok _ _ (.goto dst) := execRow strand.reach (Code.rowAt code f.point f.act) k.prev.store [] | none
+  guard (g.act == f.act && g.point == dst && g.point.fn == "main")
+  let fn ← src.fn? f.point.fn
+  let (stmt, _, _) ← statementRead prm src fn f.point
+  let .ok arm := selectArm prm src (armsOf stmt) result | none
+  guard (arm == 0 && (armsOf stmt).length == 2)
+  let st ← stateAt facts.sym facts.derives (SPt.of g.point)
+  let a := arrivalRead σ facts.hist facts.referent (some later.records) [] g later.prev
+  let v := witnessValuation src a g.act g.point ((later.wits.lookup g.act).getD { last := g.point })
+  let root := binderName "v" (f.point.pos ++ [arm])
+  let p := Place.binding g.act root
+  guard (sameHeld (a.store.get? p) (some (.owned payload)))
+  let changed := { a with store := a.store.setRoot p.root (some (.owned (.int 64 false 4))) }
+  return (inBlock (f.point.pos ++ [arm]) dst.pos, inBlock (f.point.pos ++ [1]) dst.pos,
+    coversB st a v, coversB st changed v)
+
+#eval expect "match result, wrong arm and changed payload" matchedChecks (some (true, false, true, false))
+
 /-- The last statement updates n twice. At each backedge compare the
 same valuation with the actual store and with the previous n restored. -/
 private def loopChecks : Option (List (Bool × Bool)) := do
