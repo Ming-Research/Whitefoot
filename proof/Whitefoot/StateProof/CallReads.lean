@@ -1704,10 +1704,27 @@ theorem result_fresh {st : State σ} {info : CallInfo σ} (Fm : Formed info st)
       rw [he, hr1] at h1
       cases h1
 
+/-- Evidence retained at the very valuation used for the return clauses.
+The fold starts after the writes and the result, and both contract legs
+draw their observations from this batch. -/
+structure ReturnBatch (st : State σ) (info : CallInfo σ) (a a' : ArrivalAt σ)
+    (v w : SValuation) (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting)
+    (s : State σ) (m : ReadMap) : Prop where
+  around : Around st (callValued σ st info) s v w a'.entry (fun b => if b then a.store else a'.store)
+  fold : ∃ initial, Grow (callValued σ st info) initial ∧
+    (callRefs st info).foldl (refStep st info) (initial, startMap st info) = (s, m)
+  names : m.name = (startMap st info).name
+  requests : m.requests = some (info.returnClauses.flatMap fun p => p.1.readUses)
+  value : ∃ W, Holds1 s w info.result W info.resultTy
+  supply : ∀ i ∈ m.inputs, w.own i.name = i.content σ (returnFrame σ params result a.store a'.store a'.history)
+  agrees : ∀ u ∈ info.returnClauses.flatMap (fun p => p.1.readUses), (u.mapped m).isSome = true →
+    u.Agrees σ m (returnFrame σ params result a.store a'.store a'.history)
+      (frameOf σ s (evalAll σ w s) a'.entry a'.store a'.history)
+
 /-- Keep the result and the physical return inputs with the selections
 of the very valuation that witnesses agreement. Both legs refer to
 the call boundary, before or after the actual writes. -/
-theorem returned_reads (htr : TransfersExtend) (hrow : TableReads) :
+theorem returned_batch (htr : TransfersExtend) (hrow : TableReads) :
   ∀ (σ : StateSetting) (st : State σ) (info : CallInfo σ) (a a' : ArrivalAt σ) (v w : SValuation)
     (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting),
     StateLaws σ → st.WellFormed = true → info.formedIn st = true →
@@ -1718,7 +1735,7 @@ theorem returned_reads (htr : TransfersExtend) (hrow : TableReads) :
     let s := (callReadMap σ st info).1
     let m := (callReadMap σ st info).2
     let f := returnFrame σ params result a.store a'.store a'.history
-    ∃ w', w' = w.supply ((info.result, some result.held) :: m.batch σ f) ∧
+    ∃ w', ReturnBatch st info a a' v w' params result s m ∧ w' = w.supply ((info.result, some result.held) :: m.batch σ f) ∧
       KeepsInputs (callValued σ st info) w w' ∧
       (∀ u ∈ info.returnClauses.flatMap (fun c => c.1.readUses), ∀ b, u.selection = some b →
         ∀ e ty, f.lookup u.root = some e → σ.referent e.ty = some ty →
@@ -1803,7 +1820,7 @@ theorem returned_reads (htr : TransfersExtend) (hrow : TableReads) :
       ((callValued σ st info).addValue info.result (callResult σ st info) info.resultTy).nodes := by
     rw [addValue_new_nodes _ _ _ _ hrb]
     exact List.mem_cons_self
-  generalize (callRefs st info).foldl (refStep st info)
+  generalize foldEq : (callRefs st info).foldl (refStep st info)
     ((callValued σ st info).addValue info.result (callResult σ st info) info.resultTy, startMap st info) = sm
     at hs k1 k2 k3 k4 hvalue hin ⊢
   obtain ⟨s, m⟩ := sm
@@ -1937,22 +1954,11 @@ theorem returned_reads (htr : TransfersExtend) (hrow : TableReads) :
         subst hty0
         subst h2
         exact M
-  rw [hW.facts] at facts
-  refine ⟨w.supply batch, rfl, ?_, selected, hsubS, facts, hcover, fun n hn => ?_, ?_, fun n hn => ?_, ?_, ?_⟩
-  · intro n _
-    rw [evalAll_supply w _ _ hfresh]
-  · rw [hevalSt]
-  · rw [hheld]
-    exact hresult.content
-  · show (batch.lookup n.name).getD (w.own n.name) = w.own n.name
-    rw [hfresh n hn]
-    rfl
-  · obtain ⟨e, h1, h2, h3⟩ := holds1_lookup hs hresult a'.entry a'.store a'.history
-    exact ⟨e, h1, h2.trans hheld.symm, h3.trans hrty.symm⟩
-  · intro c hcm _ avoid body hbody
-    refine ⟨rfl, rfl, fun u hu => ?_⟩
-    have hok := checked_reads hbody u hu
-    have huR : u ∈ info.returnClauses.flatMap fun p => p.1.readUses := List.mem_flatMap.2 ⟨c, hcm, hu⟩
+  have useAgrees : ∀ u ∈ info.returnClauses.flatMap (fun c => c.1.readUses),
+      (u.mapped m).isSome = true ∨
+        u.selection = none ∧ m.shadowed u.root = false ∧ (σ.constant u.root).isSome = true →
+      u.Agrees σ m f (frameOf σ s (evalAll σ (w.supply batch) s) a'.entry a'.store a'.history) := by
+    intro u huR hok
     cases hsel : u.selection with
     | none =>
       refine name_agrees C Fm hargs ⟨hrname, hrty, W, hheld, hWt⟩ hheld hresult k2 k4 hsel ?_ ?_ a'.history
@@ -1968,8 +1974,8 @@ theorem returned_reads (htr : TransfersExtend) (hrow : TableReads) :
         · rw [hsel] at h
           cases h
       obtain ⟨y, hy⟩ := Option.isSome_iff_exists.1 hsome
-      obtain ⟨s0, tag⟩ := c
-      obtain ⟨hav, _⟩ := hsrc s0 tag hcm u hu
+      obtain ⟨⟨s0, tag⟩, member, used⟩ := List.mem_flatMap.1 huR
+      obtain ⟨hav, _⟩ := hsrc s0 tag member u used
       obtain ⟨e, ty, W0, he, hvalid, hty, hW0, hmatch, hbind⟩ := available_selection hsel hav
       have M := selected u huR at0 hsel e ty he hty (by
         intro x hx
@@ -1983,6 +1989,59 @@ theorem returned_reads (htr : TransfersExtend) (hrow : TableReads) :
       rw [hsel, hy]
       refine ⟨e, ty, e', he, hvalid, hty, h4, ?_⟩
       cases at0 <;> exact h5
+  have evidence : ReturnBatch st info a a' v (w.supply batch) params result s m :=
+    ⟨C, ⟨_, hg0, foldEq⟩, k2, k3, ⟨W, hresult⟩, hown, fun u hu ok => useAgrees u hu (.inl ok)⟩
+  rw [hW.facts] at facts
+  refine ⟨w.supply batch, evidence, rfl, ?_, selected, hsubS, facts, hcover, fun n hn => ?_, ?_, fun n hn => ?_, ?_, ?_⟩
+  · intro n _
+    rw [evalAll_supply w _ _ hfresh]
+  · rw [hevalSt]
+  · rw [hheld]
+    exact hresult.content
+  · show (batch.lookup n.name).getD (w.own n.name) = w.own n.name
+    rw [hfresh n hn]
+    rfl
+  · obtain ⟨e, h1, h2, h3⟩ := holds1_lookup hs hresult a'.entry a'.store a'.history
+    exact ⟨e, h1, h2.trans hheld.symm, h3.trans hrty.symm⟩
+  · intro c hcm _ avoid body hbody
+    refine ⟨rfl, rfl, fun u hu => ?_⟩
+    have hok := checked_reads hbody u hu
+    have huR : u ∈ info.returnClauses.flatMap fun p => p.1.readUses := List.mem_flatMap.2 ⟨c, hcm, hu⟩
+    exact useAgrees u huR hok
+
+/-- Keep the result and the physical return inputs with the selections
+of the very valuation that witnesses agreement. Both legs refer to
+the call boundary, before or after the actual writes. -/
+theorem returned_reads (htr : TransfersExtend) (hrow : TableReads) :
+  ∀ (σ : StateSetting) (st : State σ) (info : CallInfo σ) (a a' : ArrivalAt σ) (v w : SValuation)
+    (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting),
+    StateLaws σ → st.WellFormed = true → info.formedIn st = true →
+    CoversUnder σ st a v → CallReturned σ st info v a a' params result → ReturnArgs σ st info v params →
+    ResultEntry σ info result →
+    CoversUnder σ (callValued σ st info) a' w → KeepsInputs st v w →
+    (∀ n ∈ (callValued σ st info).nodes, n ∈ st.nodes ∨ n.name.startsWith (info.site ++ " ") = true) →
+    let s := (callReadMap σ st info).1
+    let m := (callReadMap σ st info).2
+    let f := returnFrame σ params result a.store a'.store a'.history
+    ∃ w', w' = w.supply ((info.result, some result.held) :: m.batch σ f) ∧
+      KeepsInputs (callValued σ st info) w w' ∧
+      (∀ u ∈ info.returnClauses.flatMap (fun c => c.1.readUses), ∀ b, u.selection = some b →
+        ∀ e ty, f.lookup u.root = some e → σ.referent e.ty = some ty →
+        (∀ x, e.held ≠ .owned x) →
+        Mapped s w' (fun b => if b then a.store else a'.store) m u.root e.held ty (fun _ _ => False)) ∧
+      (∀ n ∈ st.nodes, n ∈ s.nodes) ∧
+      (∀ f ∈ s.facts, f ∈ st.facts ∨ TypeFactHolds s w' f) ∧
+      CoversUnder σ s a' w' ∧ KeepsInputs st w w' ∧
+      contentIn (evalAll σ w' s) info.result = some result.held ∧
+      (∀ n ∈ (callValued σ st info).nodes, w'.own n.name = w.own n.name) ∧
+      let g := frameOf σ s (evalAll σ w' s) a'.entry a'.store a'.history
+      (∃ e, g.lookup info.result = some e ∧ e.held = result.held ∧ e.ty = result.ty) ∧
+      ∀ c ∈ info.returnClauses, ReturnClauseAgrees σ m f g info.contract.result c := by
+  intro σ st info a a' v w params result laws well formed covered returned args res written keep names
+  obtain ⟨w', _, rest⟩ := returned_batch htr hrow σ st info a a' v w params result
+    laws well formed covered returned args res written keep names
+  exact ⟨w', rest⟩
+
 /-- **The reads of a call's continuation agree with the frame of its return**
 (`CallReadMapAgrees`), where the transfers keep states well formed. -/
 theorem callReadMapAgrees_of (htr : TransfersExtend) (hrow : TableReads) : CallReadMapAgrees := by

@@ -1039,3 +1039,47 @@ theorem return_bindings (laws : StateLaws σ)
     start earlier later more mapped supply current used made
 
 end Kernel.ContractMeasures
+
+namespace Kernel.ContractMeasures
+
+open StateProof StateProof.Growing
+
+/-- The valuation of the ordinary return batch also realizes the checked
+bindings. The names of the actual inputs remain in the ordinary map. -/
+theorem batch_realized {σ : StateSetting} (laws : StateLaws σ) {st s t : State σ}
+    {a a' : ArrivalAt σ} {info : CallInfo σ} {v w : SValuation}
+    {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
+    {m : ReadMap} {bs : List Binding}
+    (formed : info.formedIn st = true) (returned : CallReturned σ st info v a a' params result)
+    (args : ReturnArgs σ st info v params) (res : ResultEntry σ info result)
+    (batch : CallReads.ReturnBatch st info a a' v w params result s m)
+    (selected : ∀ u ∈ info.returnClauses.flatMap (fun p => p.1.readUses), ∀ b, u.selection = some b →
+      ∀ e ty, (returnFrame σ params result a.store a'.store a'.history).lookup u.root = some e →
+      σ.referent e.ty = some ty → (∀ x, e.held ≠ .owned x) →
+      Mapped s w (fun b => if b then a.store else a'.store) m u.root e.held ty (fun _ _ => False))
+    (covered : CoversUnder σ s a' w)
+    (prepared : Prepared s m st.rootVer (info.returnClauses.flatMap fun p => p.1.readUses) (t, bs))
+    (later : t.WellFormed = true) :
+    CoversUnder σ t a' w ∧
+      ∀ b ∈ bs, Realized t w (frameOf σ t (evalAll σ w t) a'.entry a'.store a'.history) b := by
+  have C := batch.around
+  have grow : Grow s t := prepared.1
+  have facts : t.facts = s.facts := prepared.2.1
+  refine ⟨kept_covers C.wf' later grow.mem grow.kept (fun _ h => .inl (facts ▸ h)) covered, ?_⟩
+  have sub : ∀ n ∈ st.nodes, n ∈ s.nodes := fun n hn => C.grow.mem n (C.sub n hn)
+  have keep : KeepsInputs st v w := by
+    intro n hn
+    exact (C.content _ (has_of_mem hn)).symm.trans (content_sub w C.wf C.wf' sub n hn)
+  obtain ⟨_, prior, fold⟩ := batch.fold
+  obtain ⟨_, value⟩ := batch.value
+  have ok := CallReads.formed_of formed
+  have sources := returned.2.2.2.2.2.2.1
+  refine return_bindings laws C ok args res.1 sources prior fold C.wf' later ?_
+    batch.supply covered.2.2.1 prepared
+  intro dep used y mapped
+  have agree := batch.agrees dep used (Option.isSome_iff_exists.2 ⟨y, mapped⟩)
+  obtain ⟨⟨clause, tag⟩, member, requested⟩ := List.mem_flatMap.1 used
+  exact ⟨return_mapped_content C.wf C.wf' sub keep ok args res value batch.names batch.requests used
+    mapped (sources clause tag member dep requested).1 agree (selected dep used), agree⟩
+
+end Kernel.ContractMeasures
