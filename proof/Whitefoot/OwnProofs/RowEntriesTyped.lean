@@ -183,7 +183,7 @@ theorem elem_of_rangeElem {tc : TypeCells Ty} {t e : Ty} (h : tc.rangeElem? t = 
   · exact h
 
 /-- What `bindingTyped` asks of an entry binding, read from its selection. -/
-private def selTyped (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (t : Ty) : Option Sel → Bool
+def selTyped (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (t : Ty) : Option Sel → Bool
   | some (.one q) => typedAt tc s rt t q
   | some (.elems _ es) =>
     match tc.elem t with
@@ -191,7 +191,7 @@ private def selTyped (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (
     | none => false
   | none => true
 
-private theorem entry_selTyped (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (act : ActId)
+theorem entry_selTyped (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (act : ActId)
     (t : Ty) (x : String) :
     bindingTyped tc s rt act t (entryName x) = selTyped tc s rt t (rootSel s act (.refParam x)) := by
   unfold bindingTyped
