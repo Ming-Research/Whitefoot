@@ -132,6 +132,55 @@ theorem LinkedSites.decision_rows {c : LinkedSites} {inv : Inventory} {inputs : 
     rw [linkedRow, suppliedRow?_resume, hd]
     rfl
 
+/-- A close has a private default result even if no state is handed
+back. The receiver is the same place consumed by the continuation. -/
+theorem LinkedSites.close_rows {c : LinkedSites} {inv : Inventory} {inputs : Inputs}
+    {apps : List Application} {i : Nat} {app : Application} {sel : Specialization}
+    {param : BoundaryParam Ty}
+    (linked : sourceDefinitions inv inputs apps = some c.definitions)
+    (index : apps[i]? = some app)
+    (chosen : specializationOf app.name app.types app.consts inv = some sel)
+    (name : sel.fn.name = "shared_close") (params : sel.fn.boundary.params = [param]) :
+    (∀ a, Code.rowAt c (suppliedPt i) a =
+      .write (resultPlace a) (.owned (.agg false 0 .nil))
+        (.finish (.close (Place.binding a param.name) (resultPlace a) (resumePt i)))) ∧
+    (∀ a, Code.rowAt c (resumePt i) a = takeResult a) := by
+  obtain ⟨orig, built, hd⟩ := LinkedSites.definition_at linked index chosen
+  have other : objectOp "shared_close" (releaseWalk (executionCells inv inputs) param.type) = none := by rfl
+  unfold supply at built
+  split at built
+  · simp only [params, supplyObject, name, other, beq_self_eq_true, ↓reduceIte] at built
+    cases Option.some.inj built
+    constructor
+    · intro a
+      change linkedRow c.definitions c.sites.rowAt (suppliedPt i) a = _
+      rw [linkedRow, suppliedRow?_entry, hd]
+      rfl
+    · intro a
+      change linkedRow c.definitions c.sites.rowAt (resumePt i) a = _
+      rw [linkedRow, suppliedRow?_resume, hd]
+      rfl
+  · cases built
+
+/-- The result is the value at the redirected place immediately before
+the actual consume, with the corresponding access appended to the prefix. -/
+theorem takeResult_ran {P : Type} {a : ActId} {reach : StrandReach} {s out : Store}
+    {acc events : List RowEvent} {ctl : Control P}
+    (ran : execRow reach (takeResult a) s acc = .ok out events ctl) :
+    let q := (resultPlace a).redirectBy reach.redirect
+    ∃ value, ctl = .ret [value] ∧ s.get? q = some (.owned value) ∧ s.put q none = some out ∧
+      events = acc ++ [.access { kind := .consume, place := q } none] := by
+  simp only [takeResult, execRow] at ran
+  split at ran
+  · rename_i h t _ got put
+    cases h with
+    | owned v =>
+      simp only [ret, execRow] at ran
+      cases ran
+      exact ⟨v, rfl, got, put, rfl⟩
+    | ref | range => cases ran
+  · cases ran
+
 /-- Only the site branch of a successful plain step implies source
 membership. The other branch keeps the actual row and its control. -/
 theorem LinkedSites.ran {c : LinkedSites} {inv : Inventory} {inputs : Inputs} {apps : List Application}
