@@ -2421,6 +2421,7 @@ import Whitefoot.DescribeProof.Returns.WindowShapes
 import Whitefoot.DescribeProof.Returns.WindowOrigins
 import Whitefoot.DescribeProof.Returns.WindowOutputs
 import Whitefoot.DescribeProof.Returns.WindowLevels
+import Whitefoot.DescribeProof.Returns.WindowPaths
 import Whitefoot.DescribeProof.Returns.WindowPairs
 import Whitefoot.DescribeProof.Returns.WindowOperations
 import Whitefoot.DescribeProof.Returns.WindowComparison

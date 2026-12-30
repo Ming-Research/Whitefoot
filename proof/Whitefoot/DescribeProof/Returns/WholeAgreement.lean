@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Returns.WindowPaths
 import Whitefoot.DescribeProof.Returns.WholeSelection
 import Whitefoot.DescribeProof.Returns.WholePositions
 
@@ -65,7 +66,7 @@ theorem whole_agreement (selected : σ.rowOp info.callee = some op)
         (contentValue (evalAll σ v st) t.before) = true)
     (complete : σ.changesLess info.callee = true → completeWindows σ op a.store params = true)
     (written : ∀ k t, (k, t) ∈ (tableCall st info op).windows →
-      t.target.selected v (evalAll σ v st) = true → ∀ ws r,
+      ∀ p q, t.place v (evalAll σ v st) = some (p, q) → ∀ ws r,
       storeGives σ op a.store params = some (ws, r) → ∀ w, ws[k]? = some w →
       WindowRoot st a (callPlaces σ st info v a.store) t.src.root ∧ w.shape.isSome = true) :
     rowAgrees σ st info v a a' params = true := by
@@ -88,10 +89,12 @@ theorem whole_agreement (selected : σ.rowOp info.callee = some op)
   intro w atOutput
   have chosen := place_selected found
   obtain ⟨_, _, place, index⟩ := inputs.position store mem chosen
+  obtain ⟨root, shape⟩ := written k t mem p q found ws r store w atOutput
   cases place.symm.trans found
-  obtain ⟨root, shape⟩ := written k t mem chosen ws r store w atOutput
   rw [Bool.and_eq_true, atOutput, Option.any_some]
-  exact ⟨decide_eq_true index, root.identical a' _ shape⟩
+  refine ⟨decide_eq_true index, ?_⟩
+  rw [Bool.and_eq_true]
+  exact ⟨root.identical a' _ shape, identical_leads⟩
 
 private theorem unchanged_record (outside : windowRows.find? (·.op.spelling == op) = none)
     (writes : List (String × RowRegion)) : changedPlaces op writes = writes := by
@@ -119,7 +122,7 @@ theorem construction_agreement {I : ChapterInput} {st : State I.chapterSetting}
   apply whole_agreement selected order whole bounds
   · intro less
     simp [StateSetting.changesLess, StateSetting.rowChanges, selected, unchanged_record outside] at less
-  intro k _ _ _ ws r store w found
+  intro k _ _ _ _ _ ws r store w found
   unfold storeGives at store
   obtain ⟨os, _, eval⟩ := Option.bind_eq_some_iff.mp store
   change I.rowStored op os = some (ws, r) at eval

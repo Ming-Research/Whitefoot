@@ -31,26 +31,62 @@ variable {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : SValuatio
   {a a' : ArrivalAt σ} {params : List (RootEntry σ.toRelSetting)} {op : String}
   {row : WindowRow} {related : WinOp → List (σ.Ty × Owned) → List (σ.Ty × Owned) → Prop}
 
-/-- Here the actual evaluation is required even if the version has
-no answer. The four rows requiring a version answer use whole_agreement. -/
-theorem partial_agreement (law : WindowComparisonLaw σ related)
+private theorem held_positions (formed : info.formedIn st = true)
+    (args : ReturnArgs σ st info v params) :
+    heldRefs (σ := σ) params 0 = info.ctx.params.zipIdx.filterMap (fun p =>
+      if (σ.referent p.1.2).isSome then some (p.1.1, p.2) else none) := by
+  have h := StateProof.CallReads.formed_of formed
+  have kind : ∀ e ∈ params, e.held.targets.isSome = (σ.referent e.ty).isSome := by
+    intro e mem
+    rcases (args.2.2 e mem).2 with ⟨_, _, val, held, _⟩ | ⟨_, _, _, _, _, refers, casesHeld⟩
+    · have param : (e.name, e.ty) ∈ info.ctx.params := by
+        rw [← args.1]
+        exact List.mem_map.mpr ⟨e, mem, rfl⟩
+      obtain ⟨r, lookup, _⟩ := h.args _ _ param
+      rw [held]
+      cases ref : σ.referent e.ty with
+      | none => rfl
+      | some ty =>
+        rw [ref] at lookup
+        have eq : info.refs.lookup e.name = some r := lookup
+        exact absurd (List.mem_map.mpr ⟨_, StateProof.mem_of_lookup _ eq, rfl⟩)
+          (StateProof.CallReads.nodup_apart h.keys e.name (List.mem_map.mpr ⟨_, StateProof.mem_of_lookup _ val, rfl⟩))
+    · rw [refers]
+      rcases casesHeld with ⟨_, _, eq⟩ | ⟨_, _, _, eq⟩ <;> rw [eq] <;> rfl
+  rw [← args.1]
+  clear args
+  unfold heldRefs
+  generalize (0 : Nat) = base
+  induction params generalizing base with
+  | nil => rfl
+  | cons e es ih =>
+    simp only [List.map_cons, List.zipIdx_cons, List.filterMap_cons, kind e List.mem_cons_self]
+    rw [ih (fun x hx => kind x (List.mem_cons_of_mem _ hx))]
+
+/-- The actual evaluation is required even if the version has no answer.
+Only rows that change less than they write need whole input selection. -/
+theorem retained_agreement (law : WindowComparisonLaw σ related)
     (selected : σ.rowOp info.callee = some op)
     (found : windowRows.find? (·.op.spelling == op) = some row)
-    (exactRecord : σ.changesLess info.callee = false)
+    (whole : σ.changesLess info.callee = true → ∀ t ∈ (tableCall st info op).targets,
+      t.target.selected v (evalAll σ v st) = true → WholeSelection σ st v a.store t)
     (complete : completeWindows σ op a.store params = true)
     (laws : StateLaws σ) (cov : CoversUnder σ st a v)
-    (rooted : st.formalsRooted = true) (rows : WindowParameters info row.op)
+    (rooted : st.formalsRooted = true) (writes : σ.rowWrites info.callee = windowWrites row.op)
+    (positions : info.ctx.params.zipIdx.filterMap (fun p =>
+      if (σ.referent p.1.2).isSome then some (p.1.1, p.2) else none) = windowRefs row.op)
     (well : st.WellFormed = true) (formed : info.formedIn st = true)
     (args : ReturnArgs σ st info v params)
     (initial : ∀ e ∈ params, ∀ r ty, info.refs.lookup e.name = some r → σ.referent e.ty = some ty →
       SelectedSource σ st v a.store r e.held ty ∧ TargetKept σ st v r)
     (one : ∀ x ∈ callWrites σ info st.canon, ∃ t qs, StateProof.CallWrites.chosenTargets st v x = [t] ∧
       rowPlaces σ st v a.store x.1 t x.2 = some qs)
-    (inputs : ∀ xs ys, PairedOperands σ st v a.store (tableCall st info op).operands params xs ys →
+    (inputs : σ.changesLess info.callee = false → ∀ xs ys,
+      PairedOperands σ st v a.store (tableCall st info op).operands params xs ys →
       related row.op xs ys)
     (shapes : ∀ us y, storeGives σ op a.store params = some (us, y) →
       ∀ w ∈ us, w.shape.isSome = true)
-    (retained : ∀ k t, (k, t) ∈ (tableCall st info op).windows → ∀ p q,
+    (retained : σ.changesLess info.callee = false → ∀ k t, (k, t) ∈ (tableCall st info op).windows → ∀ p q,
       t.place v (evalAll σ v st) = some (p, q) →
       ∀ xs, (tableCall st info op).operands.mapM
         (TableOperand.operand σ v (evalAll σ v st) st.tyOf) = some xs →
@@ -62,7 +98,16 @@ theorem partial_agreement (law : WindowComparisonLaw σ related)
     (result : RootEntry σ.toRelSetting)
     (ran : rowExecuted σ info.callee params result a.store a'.store = true) :
     rowAgrees σ st info v a a' params = true := by
+  have rows := WindowParameters.of_context formed args writes positions
   have ordered := ordered_operands well formed args initial op
+  have bounds := fun k t (mem : (k, t) ∈ (tableCall st info op).windows) =>
+    retained_bounds laws rows well formed args initial one mem
+  by_cases less : σ.changesLess info.callee = true
+  · apply whole_agreement selected ordered (whole less) bounds (fun _ => complete)
+    intro k t mem p q placed ws x store w atOutput
+    exact ⟨retained_root laws cov rooted rows well formed args one mem placed,
+      shapes ws x store w (List.mem_of_getElem? atOutput)⟩
+  have exactRecord : σ.changesLess info.callee = false := Bool.eq_false_iff.mpr less
   obtain ⟨us, y, store, _, _, delivered⟩ := window_outputs selected complete ran
   simp only [rowAgrees, selected, Option.all_some, Bool.and_eq_true]
   constructor
@@ -73,7 +118,7 @@ theorem partial_agreement (law : WindowComparisonLaw σ related)
     cases chosen : t.target.selected v (evalAll σ v st) with
     | false => rfl
     | true =>
-      rw [ordered.unique, retained_bounds laws rows well formed args initial one mem chosen]
+      rw [ordered.unique, bounds k t mem chosen]
       have full : σ.changesLess (tableCall st info op).callee = false := exactRecord
       rw [full]
       rfl
@@ -82,7 +127,7 @@ theorem partial_agreement (law : WindowComparisonLaw σ related)
   obtain ⟨xs, left, ver⟩ := Option.bind_eq_some_iff.mp gave
   obtain ⟨ys, right, machine⟩ := Option.bind_eq_some_iff.mp store
   have pair := ordered.paired left right
-  obtain ⟨eq, count, _, outputs⟩ := law op row found xs ys ws us x y ver machine pair.types (inputs xs ys pair)
+  obtain ⟨eq, count, _, outputs⟩ := law op row found xs ys ws us x y ver machine pair.types (inputs exactRecord xs ys pair)
   rw [store, Option.any_some, Bool.and_eq_true]
   refine ⟨decide_eq_true eq, List.all_eq_true.mpr ?_⟩
   rintro ⟨k, t⟩ mem
@@ -95,6 +140,7 @@ theorem partial_agreement (law : WindowComparisonLaw σ related)
   obtain ⟨actual, atActual, held⟩ := delivered k p index
   rw [Bool.and_eq_true, atActual, Option.any_some]
   refine ⟨decide_eq_true index, ?_⟩
+  rw [Bool.and_eq_true]
   have inside : k < (windowRefs row.op).length := by
     rw [← count]
     exact (List.getElem?_eq_some_iff.mp atOutput).1
@@ -102,10 +148,12 @@ theorem partial_agreement (law : WindowComparisonLaw σ related)
     ⟨(windowRefs row.op)[k].1, (windowRefs row.op)[k].2, List.getElem?_eq_getElem inside⟩
   rcases outputs k name i ref with same | ⟨old, _, _, first, second, third, partialWrite⟩
   · cases Option.some.inj (atOutput.symm.trans (same.trans atActual))
-    exact root.identical a' p (shapes us y store _ (List.mem_of_getElem? atActual))
+    exact ⟨root.identical a' p (shapes us y store _ (List.mem_of_getElem? atActual)), identical_leads⟩
   · cases Option.some.inj (second.symm.trans atActual)
     cases Option.some.inj (third.symm.trans atOutput)
-    exact partialWrite.window_alike root (retained k t mem p q placed xs left name i ref
-      old _ _ first ws x ver atOutput held partialWrite)
+    have version := pair.version mem placed (name := name) (i := i) (by rw [held_positions formed args, positions]; exact ref)
+    rw [← version, first]
+    exact ⟨partialWrite.window_alike root (retained exactRecord k t mem p q placed xs left name i ref
+      old _ _ first ws x ver atOutput held partialWrite), partialWrite.leads⟩
 
 end Kernel.DescribeProof.Returns

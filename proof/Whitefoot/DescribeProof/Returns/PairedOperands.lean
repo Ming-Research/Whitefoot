@@ -136,4 +136,66 @@ theorem PairedOperands.position {call : TableCall} {k : Nat} {t : TableTarget} {
   cases found.symm.trans place
   exact pos
 
+/-- Count references for the output ordinal, but count all operands
+for the input index (including the count argument of split_off). -/
+def heldRefs (entries : List (RootEntry σ.toRelSetting)) (base : Nat) : List (String × Nat) :=
+  (entries.zipIdx base).filterMap fun x =>
+    if x.1.held.targets.isSome then some (x.1.name, x.2) else none
+
+private theorem version_at {k : Nat} {name : String} {i base : Nat}
+    {t : TableTarget} {ts : List TableTarget} {p : Place} {q : Path}
+    (pair : PairedOperands σ st v s args params xs ys)
+    (atRef : (refs args)[k]? = some ts) (mem : t ∈ ts)
+    (selected : t.target.selected v (evalAll σ v st) = true)
+    (place : t.place v (evalAll σ v st) = some (p, q))
+    (index : (heldRefs (σ := σ) params base)[k]? = some (name, i)) :
+    ∃ j, i = base + j ∧ (xs.map Prod.snd)[j]? =
+      (contentValue (evalAll σ v st) t.before).bind (·.at? q) := by
+  induction pair generalizing k base with
+  | nil => cases k <;> cases atRef
+  | @value _ es _ _ _ _ e held _ ih =>
+    have step : heldRefs (σ := σ) (e :: es) base = heldRefs (σ := σ) es (base + 1) := by
+      simp [heldRefs, List.zipIdx_cons, held, Held.targets]
+    rw [step] at index
+    obtain ⟨j, eq, read⟩ := ih (k := k) (base := base + 1) atRef index
+    exact ⟨j + 1, by omega, by simpa using read⟩
+  | @ref more es _ _ _ _ _ _ _ _ targets _ e held only found version _ _ _ ih =>
+    change (targets :: refs more)[k]? = some ts at atRef
+    have step : heldRefs (σ := σ) (e :: es) base = (e.name, base) :: heldRefs (σ := σ) es (base + 1) := by
+      simp [heldRefs, List.zipIdx_cons, held, Held.targets]
+    rw [step] at index
+    cases k with
+    | zero =>
+      have eq : targets = ts := Option.some.inj atRef
+      subst ts
+      have chosen : t ∈ targets.filter (fun u => u.target.selected v (evalAll σ v st)) :=
+        List.mem_filter.mpr ⟨mem, selected⟩
+      rw [only, List.mem_singleton] at chosen
+      subst t
+      cases found.symm.trans place
+      have pos : (e.name, base) = (name, i) := Option.some.inj index
+      exact ⟨0, (congrArg Prod.snd pos).symm, version.symm⟩
+    | succ k =>
+      obtain ⟨j, eq, read⟩ := ih (k := k) (base := base + 1) atRef index
+      exact ⟨j + 1, by omega, by simpa using read⟩
+
+theorem PairedOperands.version {call : TableCall} {k i : Nat} {name : String}
+    {t : TableTarget} {p : Place} {q : Path}
+    (pair : PairedOperands σ st v s call.operands params xs ys)
+    (member : (k, t) ∈ call.windows) (place : t.place v (evalAll σ v st) = some (p, q))
+    (index : (heldRefs (σ := σ) params 0)[k]? = some (name, i)) :
+    (xs.map Prod.snd)[i]? = (contentValue (evalAll σ v st) t.before).bind (·.at? q) := by
+  have selected : t.target.selected v (evalAll σ v st) = true := by
+    unfold TableTarget.place at place
+    split at place
+    · assumption
+    · contradiction
+  unfold TableCall.windows at member
+  obtain ⟨⟨ts, j⟩, atRef, target⟩ := List.mem_flatMap.mp member
+  obtain ⟨_, mem, eq⟩ := List.mem_map.mp target
+  cases eq
+  obtain ⟨n, pos, read⟩ := version_at pair (List.mk_mem_zipIdx_iff_getElem?.mp atRef) mem selected place index
+  rw [pos, Nat.zero_add]
+  exact read
+
 end Kernel.DescribeProof.Returns
