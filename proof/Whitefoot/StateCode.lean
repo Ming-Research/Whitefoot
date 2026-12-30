@@ -1806,6 +1806,15 @@ def ReturnSelectionSource (σ : StateSetting) (st : State σ) (info : CallInfo �
     st.readsTarget r = true → ∃ e ty, f.lookup u.root = some e ∧ σ.referent e.ty = some ty ∧
       SelectedSource σ st v (if atEntry then f.entry else f.now) r e.held ty
 
+/-- A captured count uses the selection already established at entry.
+The post-call store need not contain any of its elements. -/
+def ReturnReadSource (σ : StateSetting) (st : State σ) (info : CallInfo σ)
+    (v : SValuation) (f : RelFrame σ.toRelSetting) (u : ReadUse) : Prop :=
+  u.ContractSource σ info.contract f (ReturnSelectionSource σ st info v f u)
+    (∀ r, info.refs.lookup u.root = some r → st.readsTarget r = true →
+      ∃ e ty, f.lookup u.root = some e ∧ σ.referent e.ty = some ty ∧
+        SelectedSource σ st v f.entry r e.held ty)
+
 /-- What the clauses of a concrete return read. The continuation reads the
 referents of every clause, with their types' facts, before any route is
 known, so what each reads is available and has a source whichever variant
@@ -1816,7 +1825,7 @@ even for a read of the pre-call store. -/
 def CallReadSources (σ : StateSetting) (st : State σ) (info : CallInfo σ)
     (v : SValuation) (f : RelFrame σ.toRelSetting) : Prop :=
   ∀ s tag, (s, tag) ∈ info.returnClauses → ∀ u ∈ s.readUses,
-    u.available σ f ∧ ReturnSelectionSource σ st info v f u
+    ReturnReadSource σ st info v f u
 
 /-- The callee's argument comparison uses its signature and the
 evaluated caller places. The value accesses also include any reads
