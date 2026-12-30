@@ -258,7 +258,7 @@ theorem second_propagation_source {x cond : Tree} {dc : DeclaredCall (R.setting 
     propagation_kids restated.kids isLet right
   obtain ⟨pi, rd, fuel, opened, stmt, scope, read⟩ :=
     open_second_read (sp := R.stateParams src) here.caller here.fn_ here.stands phase listed moved
-  refine ⟨pi, rd, fuel, name, opened, stmt, isLet, form, noValue, current, binds, outcome, read, ?_⟩
+  refine ⟨pi, rd, fuel, name.text, opened, stmt, isLet, form, noValue, current, binds, outcome, read, ?_⟩
   have path := decl
   rw [← here.named] at path
   obtain ⟨noCall, object, library⟩ := operation_path path inside
