@@ -81,7 +81,7 @@ def oneByte : EntryStart := { args := passes "r" (lent "k"), caller := [("k", .i
 every object, and how many handles of each of the first two objects ended. -/
 def handlesOf (L : Lowered) (s : EntryStart) : Bool × List Nat :=
   let m := ran L s
-  (m.ended.isSome && endedOrKept m.trace m.store (m.objects.map (·.1)) s,
+  (m.ended.isSome && endedOrKept m.trace m.store (m.objects.map (·.1)) s (returnedHandles m.ended),
     [([], 0), ([], 1)].map (handlesEnded m.trace))
 
 /-- `main(h: Shared)` releases its handle and returns. -/
@@ -125,7 +125,7 @@ def storesHandle : Lowered :=
 #guard (let m := ran leavesHandle lentHandle
         let moved := fun (r : Root) => ((m.store.setRoot (lent "k").root none).setRoot r
           (some (.owned (.handle ([], 0)))))
-        let clause := fun (s : Store) => endedOrKept m.trace s [([], 0)] lentHandle
+        let clause := fun (s : Store) => endedOrKept m.trace s [([], 0)] lentHandle (returnedHandles m.ended)
         clause m.store && !clause (moved (.binding ([], 1) "z")) &&
           !clause (m.store.setRoot (lent "k").root none))
 
