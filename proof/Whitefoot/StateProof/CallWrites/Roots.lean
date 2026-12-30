@@ -313,7 +313,7 @@ theorem PhysicalApart.place {st : State σ} {a : ArrivalAt σ} {root : String} {
     dsimp only at good
     rw [Bool.and_eq_true, hd] at good
     have all := good.2
-    dsimp only at all
+    dsimp only at all ⊢
     unfold protectedApart
     cases cap : a.capture d <;> cases ty : st.tyOf ver <;> rw [cap, ty] at all
     · cases all
