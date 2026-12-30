@@ -30,7 +30,7 @@ jobs:
           set -euo pipefail
           log="$RUNNER_TEMP/format.log"
           status=0
-          make -C compiler format > "$log" 2>&1 || status=$?
+          cargo fmt --manifest-path compiler/Cargo.toml --all -- --check > "$log" 2>&1 || status=$?
           sed -n '1,24p' "$log"
           grep -c '^Diff in ' "$log" || true
           echo "format exit: $status"
