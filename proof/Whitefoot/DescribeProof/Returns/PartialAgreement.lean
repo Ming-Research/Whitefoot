@@ -68,7 +68,7 @@ theorem retained_agreement (law : WindowComparisonLaw σ related)
     (selected : σ.rowOp info.callee = some op)
     (found : windowRows.find? (·.op.spelling == op) = some row)
     (whole : σ.changesLess info.callee = true → ∀ t ∈ (tableCall st info op).targets,
-      t.target.selected v (evalAll σ v st) = true → WholeSelection σ st v a.store t)
+      t.target.selected v (evalAll σ v st) = true → PartialSelection st v a t)
     {entry : Store} {bound : List (RootEntry σ.toRelSetting)}
     (stores : TableStores σ a.store entry params bound)
     (executed : completeWindows σ op entry bound = true)
@@ -108,7 +108,8 @@ theorem retained_agreement (law : WindowComparisonLaw σ related)
   have bounds := fun k t (mem : (k, t) ∈ (tableCall st info op).windows) =>
     retained_bounds laws rows well formed args initial one mem
   by_cases less : σ.changesLess info.callee = true
-  · have allInputs := ordered.whole (call := tableCall st info op) (whole less)
+  · have allInputs := ordered.whole (call := tableCall st info op) fun t member chosen =>
+      retained_selection laws cov rooted rows well formed args one member chosen (whole less t member chosen)
     apply whole_agreement selected allInputs bounds (fun _ => complete)
     intro k t mem p q placed ws x store w atOutput
     exact ⟨retained_root laws cov rooted rows well formed args one mem placed,

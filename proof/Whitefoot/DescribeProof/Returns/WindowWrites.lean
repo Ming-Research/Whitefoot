@@ -159,4 +159,78 @@ theorem retained_root (laws : StateLaws σ) (cov : CoversUnder σ st a v)
     exact listed z hz
   · contradiction
 
+/-- Only the subvalue at the argument path needs to agree when the
+caller observes less than the enclosing formal. -/
+def PartialSelection (st : State σ) (v : SValuation) (a : ArrivalAt σ) (t : TableTarget) : Prop :=
+  ∀ d, st.formal? t.src.root = some d →
+    (d.mode.isSome = false → [] ∉ d.regions σ (frozenIndex st a.entry (evalAll σ v st) d) false) →
+    ∀ p ks q old value, contentIn (evalAll σ v st) t.src.ref = some (.ref p ks) →
+      t.src.versionPath (v.place t.src.root) (t.src.projection.bind (contentIn (evalAll σ v st))) p =
+        some q →
+      contentValue (evalAll σ v st) t.before = some old →
+      old.at? q = some value → ownedAt a.store p = some value
+
+/-- A write on this argument supplies the version lookup even when the
+actual window is a subvalue of an element in a range capture. -/
+theorem retained_selection (laws : StateLaws σ) (cov : CoversUnder σ st a v)
+    (rooted : st.formalsRooted = true) (rows : WindowParameters info op)
+    (well : st.WellFormed = true) (formed : info.formedIn st = true)
+    (args : ReturnArgs σ st info v params)
+    (one : ∀ x ∈ callWrites σ info st.canon, ∃ t qs, chosenTargets st v x = [t] ∧
+      rowPlaces σ st v a.store x.1 t x.2 = some qs)
+    {id : String} {t : TableTarget} (member : t ∈ (tableCall st info id).targets)
+    (selected : t.target.selected v (evalAll σ v st) = true)
+    (partialRead : PartialSelection st v a t) : WholeSelection σ st v a.store t := by
+  obtain ⟨name, r, ver, mem, target, version, eq⟩ := tableTarget_spec member
+  obtain ⟨row, inRow, _⟩ := rows.anchor mem
+  obtain ⟨s, region, lookup, actual, _⟩ := written_places well formed args one inRow
+  have ref := CallReads.lookup_of_mem (CallReads.nodup_right (CallReads.formed_of formed).keys) mem
+  have same : s = r := Option.some.inj (lookup.symm.trans ref)
+  subst s
+  have listed : (st.canon r, region) ∈ callWrites σ info st.canon :=
+    List.mem_filterMap.mpr ⟨_, inRow, actual⟩
+  obtain ⟨u, ps, only, places⟩ := one _ listed
+  have hit : t.target ∈ chosenTargets st v (st.canon r, region) :=
+    List.mem_filter.mpr ⟨target, selected⟩
+  rw [only, List.mem_singleton] at hit
+  subst u
+  obtain ⟨h, _, old, _, value, held, _, before, _, picked, _⟩ := rowPlaces_spec places
+  rw [version, Option.bind_some] at before
+  unfold PartialSelection at partialRead
+  unfold WholeSelection
+  rw [eq] at partialRead ⊢
+  intro p ks read
+  have sameHeld : h = .ref p ks := Option.some.inj (held.symm.trans read)
+  subst h
+  simp only [RangeSource.selected] at picked
+  obtain ⟨q, path, part⟩ := Option.bind_eq_some_iff.mp picked
+  refine ⟨q, old, path, before, ?_⟩
+  have root : (t.target.root, ver) ∈ st.roots := mem_of_lookup _ version
+  obtain ⟨base, atBase, agreement⟩ := cov.2.2.2.1 _ root
+  have placed : v.place t.target.root = some base := by rw [cov.2.1]; exact atBase
+  have project : ∀ c, Captured st v a a t.target.root c →
+      contentValue (evalAll σ v st) ver = captureContents a.store c →
+      old.at? q = ownedAt a.store p := by
+    intro c capture sameValue
+    have atPlace := content_placeOf a.store (capture.path (st.canon r) p q path)
+    rw [← sameValue, before, Option.bind_some] at atPlace
+    exact atPlace
+  unfold RootAgreement at agreement
+  cases formal : st.formal? t.target.root with
+  | none =>
+    rw [formal] at agreement
+    apply project _ (captured_ordinary formal placed atBase)
+    change contentValue (evalAll σ v st) ver = ownedAt a.store base
+    unfold contentValue ownedAt
+    rw [agreement.1]
+  | some d =>
+    rw [formal] at agreement
+    obtain ⟨c, ty, parts⟩ := Iterations.formalParts_of laws agreement
+    by_cases whole : d.mode.isSome = false ∧
+        [] ∈ d.regions σ (frozenIndex st a.entry (evalAll σ v st) d) false
+    · exact project c (captured_formal formal placed parts (formal_frame cov rooted root formal parts).1)
+        (whole_observed parts whole.1 whole.2)
+    · exact part.trans (partialRead d formal (fun plain all => whole ⟨plain, all⟩)
+        p ks q old value read path before part).symm
+
 end Kernel.DescribeProof.Returns
