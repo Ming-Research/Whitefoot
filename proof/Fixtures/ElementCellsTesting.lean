@@ -44,7 +44,7 @@ def twoRuns (c : Script) (env : Env) : List (List (Machine Pt)) :=
 /-- Whether both runs end with `x` and without a race. -/
 def endsIn (c : Script) (env : Env) (x : Owned) : Bool :=
   (twoRuns c env).all fun ms => ms.getLast?.any fun m =>
-    m.ended == some (.owned x) && !racesE m.trace.toList
+    m.ended == some [(.owned x)] && !racesE m.trace.toList
 
 /-- Whether the program ends with `x` in order and with every site taken. -/
 def endsBoth (c : Script) (x : Owned) : Bool := endsIn c {} x && endsIn c takeAll x

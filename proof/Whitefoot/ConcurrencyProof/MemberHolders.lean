@@ -52,7 +52,7 @@ theorem holder (reach : Reaches c env (Machine.start c) u) (counted : HandlesCou
     | some v =>
       have has : o ∈ v.handleList := by simpa [res] using has
       simp [Machine.heldAt, later, look, res, has]
-  · have none : (if u.endedByHost then 0 else (u.ended.toList.flatMap Held.handleList).count o) = 0 := by
+  · have none : (if u.endedByHost then 0 else (returnedHandles u.ended).count o) = 0 := by
       simp [runs]
     rw [none] at pos
     have rest : 0 < (u.strands.filter fun st => st.holding.contains o || st.mode.begun o).length := by omega

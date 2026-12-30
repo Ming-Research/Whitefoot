@@ -422,7 +422,7 @@ end. -/
 theorem ends_by_host {env : Env} {fs : List (Frame P)} {name : String} {args : List Owned} {status : Held}
     {dest : Option Place} (recording : M1.record = true)
     (hss : applyControl env M1 st f fs (.endExecution name args status dest) accs eff = .next m₂ e) :
-    m₂.ended = some status ∧ m₂.objects = M1.objects ∧ m₂.endedByHost = M1.endedByHost ∧ EndsByHost m₂.trace := by
+    m₂.ended = some [status] ∧ m₂.objects = M1.objects ∧ m₂.endedByHost = M1.endedByHost ∧ EndsByHost m₂.trace := by
   simp only [applyControl] at hss
   split at hss
   · cases hss
@@ -480,7 +480,7 @@ theorem ended {name : String} {args : List Owned} {status : Held} {dest : Option
     rw [strands]
   have running : M1.ended = none := T.moves.ended.trans T.live
   unfold handlesHeld
-  simp only [store, strands, done, running, later, source, Option.toList_some, Option.toList_none, List.flatMap_cons,
+  simp only [store, strands, done, running, later, source, returnedHandles, Option.getD_some, Option.getD_none, List.flatMap_cons,
     List.flatMap_nil, bare, List.append_nil]
 
 /-! ## A strand that waits -/

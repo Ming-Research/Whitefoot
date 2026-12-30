@@ -369,7 +369,7 @@ theorem withStore (h : Fewer g T V a b) {t : Store} (kept : goneRoots g.root t =
     Fewer g T V { a with store := t.without g.root } { b with store := t } :=
   ⟨h.fits, rfl, kept.trans h.kept, h.obj, h.strands, h.core, h.trace, h.kinds⟩
 
-theorem finish (h : Fewer g T V a b) (v : Held) :
+theorem finish (h : Fewer g T V a b) (v : List Held) :
     Fewer g T V { a with ended := some v } { b with ended := some v } :=
   ⟨h.fits, h.store, h.kept, h.obj, h.strands, h.view fun m => ({ m with ended := some v } : Machine P), h.trace,
     h.kinds⟩
