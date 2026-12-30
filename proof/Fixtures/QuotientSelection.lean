@@ -73,6 +73,15 @@ example {src : Source} {R : SoloReader src} {s : SiteState src} {p q : SitePlace
   cases eq
   exact ⟨fr, v, LaunchFrame.Describes.ofPublished model published constants steps values available⟩
 
+/-- A fresh family at any scalar row gets its bounds from publication,
+without an assumed operation kind, arity or successful payload. -/
+example {src : Source} (st : SiteState src) (name r : String) (args : List String)
+    (ty : (siteStateSetting src).Ty) (f : Fact) (c : RangeClause) (x : String) (q : Term)
+    (hit : f ∈ (siteAct st (.row name r args ty)).facts) (fresh : f ∉ st.facts)
+    (selected : rowFamily f = some (c, x, q)) :
+    c.binders = [⟨x, tK 0, tK (2^64)⟩] ∧ f.cond = [] :=
+  (QuotientProof.new_family st name r args ty hit fresh selected).imp_right And.left
+
 /-- A launch slice and a full table both expose an actual producing
 prefix, with the same identifier, route and clause as the selected row. -/
 example {src : Source} (c : SrcCode (siteStateSetting src)) (p : SPt) (st : SiteState src)
