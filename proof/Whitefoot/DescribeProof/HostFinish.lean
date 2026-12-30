@@ -521,9 +521,10 @@ theorem written_delivery {R : Reader} {src : SourceProgram} {env : Env} {start :
         Interpreted (w.realization src) made g fn i site actual sig tyOf o params)
     (sources : (R.setting src).rowWrites c.info.callee ≠ [] →
       HostVersionInputs w src made earlier s g ∧
-      HostNameStart st e.acts (R.reading src made earlier s g) inputs ∧
       ∀ params, HostArgumentsAt (st.applyAll e.acts) c.info a1 out args writes params →
         ∀ targets, HostPassed (R.setting src) sig args writes params targets →
+        (∀ arg ∈ params, ∀ region, (arg.name, region) ∈ (R.setting src).rowWrites c.info.callee →
+          heldPlaces arg.held ≠ [] → HostNameStart st e.acts (R.reading src made earlier s g) inputs) ∧
         ResidualHostRoots w src made g store (st.applyAll e.acts) c.info a1 out params) :
     ∃ a2 params result atEnd,
       StoreKept R src (m :: prior) s made earlier g store events (.host fn args waits dest writes next)
@@ -560,7 +561,8 @@ theorem written_delivery {R : Reader} {src : SourceProgram} {env : Env} {start :
   have resolve : (R.setting src).rowWrites c.info.callee ≠ [] →
       HostWriteSources (R := R) (src := src) st e.acts (R.reading src made earlier s g) inputs c.info a1 out params := by
     intro nonempty
-    obtain ⟨versions, namesAtStart, roots⟩ := sources nonempty
+    obtain ⟨versions, sourcesAt⟩ := sources nonempty
+    obtain ⟨namesAtStart, roots⟩ := sourcesAt params initial targets passed
     refine host_sources_of h covered free so row at_ reachRows versions namesAtStart returned ?_
     intro state u hu cover arg mem region listed x actual t only formal isFormal noRoot noField
     by_cases empty : heldPlaces arg.held = []
@@ -580,7 +582,7 @@ theorem written_delivery {R : Reader} {src : SourceProgram} {env : Env} {start :
     obtain ⟨k, paths, path, l, ts, pos, atSite, inside, resolved, held, holds, under⟩ :=
       writtenAt arg mem ref region sigWrite
     have calledName := atName.trans (agree.name.trans callee.symm)
-    exact (roots params initial targets passed u hu cover arg mem empty region listed x actual t only
+    exact (roots u hu cover arg mem empty region listed x actual t only
       formal isFormal noRoot noField fnName i f' b site node callAt calledName k paths path l ts
       pos atSite inside resolved held holds).imp_left (under formal)
   have kept := written_kept h covered free reachRows led selects so apart ready arrives row at_ five

@@ -255,7 +255,7 @@ example (d : FormalReads) (h : Held) (root : String) (b : RunBase) (ks : List Pl
   simp [heldPlaces, ReferentVersions.Tracked]
 
 -- An empty range has a base but no element for which to demand a
--- location. An absent location list also makes the within guard false.
+-- location. Recorded locations are allowed, and the root must still exist.
 example {σ : StateSetting} {st : State σ} {v : SValuation} {a : ArrivalAt σ}
     {info : CallInfo σ} {x : String × RowRegion} {t : RefTarget} {p : Place}
     {b : RunBase} {ks : List Place} {ty : σ.Ty} {mode : Option RangeMode}
@@ -267,13 +267,13 @@ example {σ : StateSetting} {st : State σ} {v : SValuation} {a : ArrivalAt σ}
     (held : contentIn (evalAll σ v st) (st.rangeSource t.root x.1).ref = some (.range b [] ks))
     (type : (st.tyOf (st.rangeSource t.root x.1).ref).bind σ.referent = some ty)
     (typed : captureTyped σ ty mode a.store p (.range b [] ks) = true)
-    (ordinary : st.formal? t.root = none)
-    (empty : (st.writeSource (st.locationsOf t) t.root x.1).locs = []) :
+    (ordinary : st.formal? t.root = none) :
     rowPlaces σ st v a.store x.1 t x.2 = some [] := by
   apply HostCalls.resolve_whole laws formed bare mem cover only target held type typed
   intro actual here whole _
   exact Returns.whole_ordinary laws cover whole ordinary target held typed here
-    (fun _ _ mem => nomatch mem) (fun ne => (ne empty).elim)
+    (fun _ _ mem => nomatch mem)
+    (fun _ => HostCalls.within_empty (Returns.written_ordinary formed mem only) target held rfl)
 
 -- Even a short reply lists every selected element. If every element of
 -- each affected formal is covered, no residual observation can remain.

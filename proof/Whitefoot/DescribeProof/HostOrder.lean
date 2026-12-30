@@ -68,6 +68,18 @@ def DirectRoot (st : State σ) (ref : String) (t : RefTarget) (h : Held) : Prop 
   ∃ q ks, h = .ref q ks ∧ st.formal? t.root = none ∧ t.capture = .plain ∧
     t.path = [] ∧ (st.writeSource (st.locationsOf t) t.root ref).locs = []
 
+/-- Even when the source lists locations, an empty capture has no
+elements to place. The selected target supplies the root version. -/
+theorem within_empty {t : RefTarget} {ref : String} {arg : Held} {ty : σ.Ty}
+    (ordinary : t.entriesLength = false) (target : targetAt σ st v s t arg ty = true)
+    (held : contentIn (evalAll σ v st) (st.rangeSource t.root ref).ref = some arg)
+    (empty : heldPlaces arg = []) : heldWithin σ st v t ref = true := by
+  obtain ⟨_, ver, _, _, root, _⟩ := sourceAt_of_targetAt
+    (v' := v) (memo := evalAll σ v st) (tyOf := st.tyOf) target
+    (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl⟩) (fun _ _ => rfl) rfl
+  change contentIn (evalAll σ v st) (st.writeSource (st.locationsOf t) t.root ref).ref = some arg at held
+  simp [heldWithin, ordinary, root, RangeSource.within, held, empty]
+
 /-- Substituting the reference name cannot introduce a selector into
 a whole host effect. Both resolutions therefore have to give exactly
 the capture's list, even when the list is empty. -/
