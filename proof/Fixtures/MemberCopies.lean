@@ -1,4 +1,5 @@
 import Fixtures.MemberProbe
+import Whitefoot.CallProof.WrapperInput
 import Whitefoot.CallProof.MemberFrozen
 import Whitefoot.SiteLaunches
 
@@ -431,6 +432,16 @@ private def readsS (code : Started SiteCode) (before : List Turn) (launch : Turn
     execRow starter.reach (Code.rowAt code g.point g.act) launch.pre.store [] | return false
   let some (point, args) := entries[k.index]? | return false
   unless g.act == caller && point.callAct? == some caller do return false
+  let sibling := before.flatMap fun t => (stepAccesses t.pre t.post).zipIdx.filterMap fun ((s, a), n) => do
+    guard (s != y && a.kind == .read && a.place == Place.binding caller name)
+    let other ← t.pre.members.lookup s
+    guard (other.origin == k.origin && other.site == k.site && other.index == 1)
+    let st ← t.pre.strand? s
+    let f ← st.frames.head?
+    let now ← rowStoreBefore code t.pre st f n
+    return st.actor == some f.act && now.get? a.place == some (u64V 16) &&
+      !WrapperInput.checks point args launch.post.store wrapper caller name f now a
+  unless sibling == [true] do return false
   let hits := before.flatMap fun t => (stepAccesses t.pre t.post).zipIdx.filterMap fun ((s, a), n) => do
     guard (s == y && a.kind == .read && a.place == Place.binding caller name)
     let st ← t.pre.strand? s
@@ -439,7 +450,8 @@ private def readsS (code : Started SiteCode) (before : List Turn) (launch : Turn
     let .ok _ evs (.call ..) := execRow st.reach (Code.rowAt code f.point f.act) t.pre.store []
       | none
     let now ← rowStoreBefore code t.pre st f n
-    let matchesRead := fun (store : Store) => store.root? key == some (Held.ref a.place)
+    let matchesRead := fun (store : Store) =>
+      WrapperInput.checks point args store wrapper caller name f now a
     let given := launch.post.store
     let wrong := Place.binding caller (binderName "dst" [1])
     return t.who == y && t.pre.members.lookup y == some k && k.index == 0 &&
@@ -449,7 +461,9 @@ private def readsS (code : Started SiteCode) (before : List Turn) (launch : Turn
       child.act == callee && child.point.fn == "put" &&
       (RowEvent.accesses evs)[n]? == some a && a.place.outsideCopies &&
       now.get? a.place == some (u64V 16) && noEntries t.pre.store wrapper &&
-      matchesRead given && matchesRead now && !matchesRead (given.setRoot key none) &&
+      matchesRead given && !matchesRead (given.setRoot key none) &&
+      !matchesRead ((given.setRoot key none).setRoot (.binding wrapper (entryName name)) (some (.ref a.place))) &&
+      !WrapperInput.checks point args given wrapper caller name f (now.setRoot key none) a &&
       !matchesRead (given.setRoot key (some (Held.ref wrong)))
   return hits == [true]
 
@@ -458,16 +472,21 @@ the saved reference parameter of the function it entered. -/
 private def putEntries (code : Started SiteCode) (steps : List Turn) : Bool := Id.run do
   let dst := binderName "dst" [1]
   let place := Place.binding ([], 0) dst
-  let hits := steps.zipIdx.flatMap fun (t, i) => (stepAccesses t.pre t.post).filterMap fun (s, a) => do
+  let hits := steps.zipIdx.flatMap fun (t, i) => (stepAccesses t.pre t.post).zipIdx.filterMap fun ((s, a), n) => do
     guard (a.kind == .write && a.place == place)
     let k ← t.pre.members.lookup s
     let (launch, g) ← starts steps s k
     guard (g.point.pos == [4])
-    let f ← (← t.pre.strand? s).frames.head?
+    let st ← t.pre.strand? s
+    let f ← st.frames.head?
+    let now ← rowStoreBefore code t.pre st f n
+    let .ok _ evs _ := execRow st.reach (Code.rowAt code f.point f.act) t.pre.store [] | none
     let wrapper := (s, 0)
     return k.taken && !races t.pre.trace && noEntries launch.post.store wrapper &&
       launch.post.store.root? (.binding wrapper ("%arg." ++ dst)) == some (Held.ref place) &&
-      f.act != wrapper && f.point.fn == "put" &&
+      f.act != wrapper && f.point.fn == "put" && st.actor == some f.act &&
+      (RowEvent.accesses evs)[n]? == some a && now.get? place == some (u64V 0) &&
+      t.post.store.get? place == some (u64V 16) &&
       t.pre.store.root? (.binding f.act (entryName "s")) == some (Held.ref place) &&
       readsS code (steps.take i) launch g.act s k f.act
   return hits == [true]
