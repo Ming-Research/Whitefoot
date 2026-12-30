@@ -383,7 +383,9 @@ fn main(inputs: Inputs) -> status: ExitStatus pure waits {
   let reply = array_filled::<u8, 256>(value: 0_u8);
   let used = 0_u64;
   let outcome = 0_u8;
-  loop @chunks {
+  loop @chunks (
+    invariant partial_line: used <= 4096_u64
+  ) {
     let available = 0_u64;
     let ended = 0_u8;
     let no_deadline = None<std::time::Instant>();
@@ -407,7 +409,10 @@ fn main(inputs: Inputs) -> status: ExitStatus pure waits {
       }
     }
     if ended == 0_u8 {
-      for (offset in 0_u64..available) {
+      for (
+        offset in 0_u64..available,
+        invariant line_bound: used <= 4096_u64
+      ) {
         let byte = sink^[offset];
         if byte == 10_u8 {
           if 0_u64 < used {

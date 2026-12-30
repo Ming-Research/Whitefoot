@@ -98,6 +98,23 @@ fn digits_prefix(decimal: &Decimal, count: u64) -> result: DigitPrefix reads(dec
   for (
     position in 0_u64..count,
     invariant positive_scale: 1_u64 <= scale,
+    invariant scale_at_0: bor(0_u64 < position, scale <= 1_u64),
+    invariant scale_at_1: bor(1_u64 < position, scale <= 10_u64),
+    invariant scale_at_2: bor(2_u64 < position, scale <= 100_u64),
+    invariant scale_at_3: bor(3_u64 < position, scale <= 1000_u64),
+    invariant scale_at_4: bor(4_u64 < position, scale <= 10000_u64),
+    invariant scale_at_5: bor(5_u64 < position, scale <= 100000_u64),
+    invariant scale_at_6: bor(6_u64 < position, scale <= 1000000_u64),
+    invariant scale_at_7: bor(7_u64 < position, scale <= 10000000_u64),
+    invariant scale_at_8: bor(8_u64 < position, scale <= 100000000_u64),
+    invariant scale_at_9: bor(9_u64 < position, scale <= 1000000000_u64),
+    invariant scale_at_10: bor(10_u64 < position, scale <= 10000000000_u64),
+    invariant scale_at_11: bor(11_u64 < position, scale <= 100000000000_u64),
+    invariant scale_at_12: bor(12_u64 < position, scale <= 1000000000000_u64),
+    invariant scale_at_13: bor(13_u64 < position, scale <= 10000000000000_u64),
+    invariant scale_at_14: bor(14_u64 < position, scale <= 100000000000000_u64),
+    invariant scale_at_15: bor(15_u64 < position, scale <= 1000000000000000_u64),
+    invariant scale_at_16: bor(16_u64 < position, scale <= 10000000000000000_u64),
     invariant scale_ceiling: scale <= 100000000000000000_u64,
     invariant coefficient_below_scale: coefficient < scale
   ) {

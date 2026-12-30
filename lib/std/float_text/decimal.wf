@@ -351,6 +351,24 @@ fn decimal_round_integer(decimal: &Decimal) -> result: u64 reads(decimal) contra
   let value = 0_u64;
   for (
     index in 0_u64..whole,
+    invariant value_at_0: bor(0_u64 < index, value <= 0_u64),
+    invariant value_at_1: bor(1_u64 < index, value <= 9_u64),
+    invariant value_at_2: bor(2_u64 < index, value <= 99_u64),
+    invariant value_at_3: bor(3_u64 < index, value <= 999_u64),
+    invariant value_at_4: bor(4_u64 < index, value <= 9999_u64),
+    invariant value_at_5: bor(5_u64 < index, value <= 99999_u64),
+    invariant value_at_6: bor(6_u64 < index, value <= 999999_u64),
+    invariant value_at_7: bor(7_u64 < index, value <= 9999999_u64),
+    invariant value_at_8: bor(8_u64 < index, value <= 99999999_u64),
+    invariant value_at_9: bor(9_u64 < index, value <= 999999999_u64),
+    invariant value_at_10: bor(10_u64 < index, value <= 9999999999_u64),
+    invariant value_at_11: bor(11_u64 < index, value <= 99999999999_u64),
+    invariant value_at_12: bor(12_u64 < index, value <= 999999999999_u64),
+    invariant value_at_13: bor(13_u64 < index, value <= 9999999999999_u64),
+    invariant value_at_14: bor(14_u64 < index, value <= 99999999999999_u64),
+    invariant value_at_15: bor(15_u64 < index, value <= 999999999999999_u64),
+    invariant value_at_16: bor(16_u64 < index, value <= 9999999999999999_u64),
+    invariant value_at_17: bor(17_u64 < index, value <= 99999999999999999_u64),
     invariant prefix_bound: value <= 999999999999999999_u64
   ) {
     let digit = decimal_digit(decimal: decimal, index: index);
