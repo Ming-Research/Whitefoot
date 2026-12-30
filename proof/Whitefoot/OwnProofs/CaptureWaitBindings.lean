@@ -97,7 +97,7 @@ theorem WaitingOn.older {h : Holder Ty} {G : TargetMap} {w : RowSelection Ty}
     · cases wait.mode with
       | all _ mode | one _ _ _ _ mode | guard _ mode => rw [run] at mode; contradiction
 
-private theorem Paused.acquisition {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)}
+theorem Paused.acquisition {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)}
     {z : Strand P} (wait : Paused d p y) (look : (ms i).strand? d.strand = some y)
     (mode : y.mode = .atomic o hd seen p)
     (step : stepBy d.R.code d.R.env (ms i) d.strand = some (ms (i+1)))

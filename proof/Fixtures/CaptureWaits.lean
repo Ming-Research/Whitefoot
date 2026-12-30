@@ -8,6 +8,7 @@ import Whitefoot.OwnProofs.CaptureHostEdits
 import Whitefoot.OwnProofs.CaptureHostNow
 import Whitefoot.OwnProofs.CaptureHostTurns
 import Whitefoot.OwnProofs.CaptureJoinResults
+import Whitefoot.OwnProofs.CaptureResume
 import Whitefoot.OwnProofs.CaptureWaitBindings
 import Whitefoot.OwnProofs.CaptureWaitInput
 import Whitefoot.OwnProofs.CaptureWaitTurns
@@ -99,7 +100,7 @@ private def endsHere : Option Bool := do
 #print axioms Kernel.CaptureArrival.WaitingOn.join_delivery
 #print axioms Kernel.CaptureArrival.WaitingOn.atomic_delivery
 #print axioms Kernel.CaptureArrival.WaitingOn.accounts
-#print axioms Kernel.CaptureArrival.WaitingOn.land
+#print axioms Kernel.CaptureArrival.WaitingOn.resume_head
 #print axioms Kernel.CaptureArrival.Chosen.extend_turn
 #print axioms Kernel.CaptureArrival.HostEdits.paths
 #print axioms Kernel.CaptureArrival.HostEdits.delivery

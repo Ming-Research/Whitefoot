@@ -63,7 +63,8 @@ theorem WaitingOn.join_delivery (wait : WaitingOn d p ms ss start i y)
     (step : stepAt d.R.code d.R.env (ms i) (ss i) = some (ms (i+1)))
     (found : (ms (i+1)).strand? d.strand = some z)
     (original : Delivery d entry G chosen d.store (d.R.rootTy d.st.frames d.store)) :
-    Delivery d entry G chosen (ms (i+1)).store (d.R.rootTy z.frames (ms (i+1)).store) := by
+    rangesWellFormed (ms (i+1)).store = true ∧
+      Delivery d entry G chosen (ms (i+1)).store (d.R.rootTy z.frames (ms (i+1)).store) := by
   obtain ⟨_, _, _, look, paused⟩ := wait.current
   obtain ⟨f, rest, stack, act, point, originalStack⟩ := paused.stack
   have top : f ∈ y.frames := by rw [stack]; exact List.mem_cons_self
@@ -113,6 +114,7 @@ theorem WaitingOn.join_delivery (wait : WaitingOn d p ms ss start i y)
   · have untouched := joinResults_none ids results (fun j hj => by rw [Machine.emit_strands]; exact none j hj)
     rw [untouched, Machine.emit_store] at store
     rw [store]
+    refine ⟨dropped_ranges (ranges_at live agree look top), ?_⟩
     apply wait.cleanup past reach agree live homes no original
     rw [d.leaves, single_of formed last rfl]
     exact fun _ h _ => h
@@ -155,7 +157,16 @@ theorem WaitingOn.join_delivery (wait : WaitingOn d p ms ss start i y)
       rw [output]
       exact fun h m valid => (RowEditAccess.write_survives _ _ _ h valid m).1
     have base := wait.cleanup past reach agree live homes no original kept
-    refine base.bound decl output (dropped_ranges (ranges_at live agree look top))
+    have wf : rangesWellFormed u = true := dropped_ranges (ranges_at live agree look top)
+    constructor
+    · rw [Place.binding, Store.put_root] at write
+      rw [← Option.some.inj write]
+      apply List.all_eq_true.mpr
+      intro pair member
+      rcases List.mem_cons.mp member with rfl | tail
+      · rfl
+      · exact List.all_eq_true.mp wf pair (List.mem_filter.mp tail).1
+    refine base.bound decl output wf
       (dropped_outside (StackOrder.passedOutsideAt reach d.f.act)) ?_ write
     have ready := FrameSteps.ready (ReferenceNames.nameTracking d.R) reach live mem
     unfold FrameSteps.Ready at ready
