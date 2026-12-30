@@ -288,7 +288,7 @@ theorem sourceRow_fired {act : ActId} (caller : p.caller = none) (fn_ : src.fn? 
       exact ⟨e, enters, .inr ⟨es, i, second, stage, listed⟩⟩
     | start entry args dest next walk => exact h.elim
     | host fn args waits dest writes next =>
-      obtain ⟨e, listed, enters⟩ := h
+      obtain ⟨e, listed, enters, _⟩ := h
       rw [sc] at listed
       rw [st, named] at stage
       exact ⟨e, enters.calls, .inr ⟨es, i, second, stage, listed⟩⟩

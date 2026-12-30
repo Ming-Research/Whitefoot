@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.BodyEdges
 import Fixtures.ReturnedWrites
 import Fixtures.SuppliedCallEnds
 
@@ -23,6 +24,24 @@ Each is refused where the control carries another place, and for that alone.
 namespace HostWriteBack
 
 open Kernel Fixture CallForms CallFormsTesting SuppliedCallStates ReturnedWrites
+
+open Kernel.DescribeProof
+
+-- The control's saved address and next point must both come from the
+-- statement, even when the call waits.
+example {prm : RowParams} {src : Source} {f : SourceFn} {act : ActId} {pos : SPos} {stmt : Tree}
+    {fn : HostFn} {args : List Owned} {waits : Bool} {dest : Place} {writes : List Place} {next : SourcePt}
+    (land : CallLanding.RowLands prm src f act pos stmt (.host fn args waits dest writes next)) :
+    ∃ l, CallLanding.Landed prm src f pos stmt l ∧ l.Dests act pos stmt [dest] ∧
+      l.next.map (CallLanding.pointOf f.name) = some next := land
+
+example {prm : RowParams} {src : Source} {caller : String} {scope : List (String × String)}
+    {es : List Tree} {i : Nat} {second : Bool} {act : ActId} {next resume : SourcePt}
+    {fn : HostFn} {args : List Owned} {waits : Bool} {dest : Place} {writes : List Place}
+    (land : ListCalled prm src caller scope es i second act next (.host fn args waits dest writes resume)) :
+    dest = listSlot act i ∧ resume = next := by
+  obtain ⟨_, _, _, result⟩ := land
+  exact result
 
 private def u8 : Ty := .int 8 false
 private def pairOwn : List (String × Decl) := [("Pair", record [("low", u8), ("high", u8)])]

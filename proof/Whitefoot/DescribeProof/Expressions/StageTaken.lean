@@ -112,7 +112,7 @@ theorem stage_taken (borrows : HostArgumentBorrowsPresent) (matchHost : HostRefe
       · rintro entry args dest next walk rfl
         exact fired
       · rintro fn args waits dest writes next rfl
-        obtain ⟨e', is, host⟩ := fired
+        obtain ⟨e', is, host, _⟩ := fired
         obtain rfl := same is
         exact CallShape.not_hosted kids resolved host.calls
       · rintro fn args status dest rfl
