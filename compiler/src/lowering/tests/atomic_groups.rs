@@ -117,3 +117,34 @@ fn main() -> status: std::process::ExitStatus pure waits {
     });
 }
 
+#[test]
+fn writable_cancellation_formals_keep_separate_roots_and_lower() {
+    let source = br#"fn update(a: Shared<std::time::CancelState>, b: SharedRead<std::time::CancelState>) -> result: unit pure waits {
+  atomic x = &a, y = &b {
+    let seen = y^.fired;
+    set x^.fired = seen;
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+    with_checked(source, |checked| {
+        let update = checked.data.functions.iter().find(|f| f.name == "update").unwrap();
+        let crate::semantic::CheckedStatement::Atomic { targets, .. } =
+            &update.body.as_ref().unwrap()[0] else { panic!("expected atomic statement") };
+        assert_eq!(targets.iter().map(|t| t.reads).collect::<Vec<_>>(), [false, true]);
+        let program = lower_checked(checked, OverlapLowering::Off).expect("lower even unused definitions");
+        let mut group = false;
+        let mut store = false;
+        for instruction in function(&program, "update").blocks().iter().flat_map(|b| b.instructions()) {
+            group |= matches!(instruction, IrInstruction::Define {
+                operation: IrOperation::AtomicGroupAcquire { .. }, ..
+            });
+            store |= matches!(instruction, IrInstruction::Store { .. });
+        }
+        assert!(group && store);
+    });
+}

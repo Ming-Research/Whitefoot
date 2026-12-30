@@ -1321,3 +1321,26 @@ fn main() -> status: std::process::ExitStatus pure waits {
     assert!(text.contains("binding: pending") && text.contains("let seen = pending;"), "{text}");
     assert!(text.contains("let pending = spawn worker();"), "{text}");
 }
+
+#[test]
+fn cancellation_target_failures_cite_the_offending_place() {
+    macro_rules! case {
+        ($name:literal) => {
+            include_str!(concat!("../../../tests/conformance/cases/share2-neg-", $name, ".wf"))
+        };
+    }
+    for (source, site, place, kind) in [
+        (case!("second-target"), "b = &second", "second", "AtomicTargetNotShared"),
+        (case!("second-object-of-a-type-parameter"), "seen = &other^", "other^", "AtomicTargetNotShared"),
+        (case!("a-programs-own-cancel-state-is-ordinary"), "state = &stop", "stop", "AtomicTargetNotShared"),
+        (case!("cancellation-binding-unused"), "state = &stop", "stop", "AtomicBindingUnused"),
+        (case!("cancellation-flag-written"), "set state^.fired", "state^.fired", "ReadonlyWriteTarget"),
+    ] {
+        let (failure, cited) = rejected(source);
+        assert_eq!(failure.rule_id(), Some("SHARE-2"), "{failure}");
+        assert_eq!(failure.kind_name(), Some(kind), "{failure}");
+        let start = source.find(site).unwrap() + site.len() - place.len();
+        assert_eq!(span(&failure), start..start + place.len(), "{failure}");
+        assert_eq!(cited, place);
+    }
+}

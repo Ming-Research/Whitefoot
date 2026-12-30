@@ -60,6 +60,19 @@ fn a_cancellation_locked_before_an_objects_parts_keeps_them_on_every_way_out() {
     let interface = "public fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits doc \"Runs the program.\";\n";
     for overlap in [OverlapLowering::Off, OverlapLowering::On] {
         let text = compile_in_a_late_module(source, interface, overlap);
+        // SHARE-2 reads board then stop, while the first acquisition is stop.
+        let body = text.split("\ndefine ").find(|body| {
+            body.lines().next().is_some_and(|header| header.contains("wait_for_field("))
+                && body.contains("@wf__shared_acquire(")
+        }).expect("wait_for_field definition");
+        let (before, acquire) = body.split_once("@wf__shared_acquire(ptr ").unwrap();
+        let stop = acquire.split_once(',').unwrap().0;
+        let offset = format!(", i64 {}", crate::backend::SHARED_STATE_OFFSET);
+        let handles = before.lines().filter_map(|line| {
+            line.split_once(" = getelementptr inbounds i8, ptr ")?.1.strip_suffix(&offset)
+        }).filter(|object| before.contains(&format!("{object} = load ptr,"))).collect::<Vec<_>>();
+        assert_eq!(handles.len(), 2, "{before}");
+        assert_eq!(handles[1], stop, "stop must be loaded second: {before}");
         let locks = locks(&text, "leave");
         assert!(
             locks.len() > 1 && locks[0].starts_with("state)"),
