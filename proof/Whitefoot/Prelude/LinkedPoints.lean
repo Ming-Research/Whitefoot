@@ -35,6 +35,6 @@ def machineOf (m : Machine (CallPoint SourcePt)) : Machine SourcePt :=
   { store := m.store, objects := m.objects, strands := m.strands.map strandOf, trace := m.trace, record := m.record,
     ended := m.ended, endedByHost := m.endedByHost, shared := m.shared, hostDone := m.hostDone, ends := m.ends,
     walks := m.walks, origins := m.origins, members := m.members, endedBindings := m.endedBindings,
-    launches := m.launches.map fun (k, q) => (k, pointOf q) }
+    memberWindows := m.memberWindows, launches := m.launches.map fun (k, q) => (k, pointOf q) }
 
 end Kernel.Prelude.LinkedPoints

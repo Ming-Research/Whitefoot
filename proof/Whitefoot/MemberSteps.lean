@@ -403,17 +403,18 @@ variable {P : Type} {F : Event → Event}
 theorem Machine.named_emit (m : Machine P) (s : StrandId) (ks ks' : List EvKind)
     (events : ∀ o, (ks.map fun k => F { strand := s, kind := k, origin := o }) =
       ks'.map fun k => { strand := s, kind := k, origin := o })
-    (ended : ks'.foldl Machine.noteBindingEvent m.endedBindings = ks.foldl Machine.noteBindingEvent m.endedBindings) :
+    (ended : ks'.foldl Machine.noteBindingEvent m.endedBindings = ks.foldl Machine.noteBindingEvent m.endedBindings)
+    (windows : ks'.foldl Machine.noteMemberWindow m.memberWindows = ks.foldl Machine.noteMemberWindow m.memberWindows) :
     (m.named g F).emit s ks' = (m.emit s ks).named g F := by
   have origin : (m.named g F).originOf s = m.originOf s := rfl
   unfold Machine.emit
   rw [origin]
   cases h : m.record with
   | true =>
-    simp only [h, ite_true, Machine.named, Machine.noteBindings, ended, Array.map_append, List.map_toArray,
+    simp only [h, ite_true, Machine.named, Machine.noteBindings, windows, ended, Array.map_append, List.map_toArray,
       List.map_map, Function.comp_def, events]
   | false =>
-    simp only [h, Bool.false_eq_true, ite_false, Machine.named, Machine.noteBindings, ended]
+    simp only [h, Bool.false_eq_true, ite_false, Machine.named, Machine.noteBindings, windows, ended]
 
 /-- How a trace's events are read where a strand releases what a place holds:
 the consumption of the place is that of the place under its other name, and
@@ -438,7 +439,7 @@ private theorem endHandle_named {s : StrandId} {p : Place} (seen : ReleaseSeen g
     · rfl
     · have set_ : (m.named g F).setObj o { ob with handles := ob.handles - 1, ended := ob.ended + 1 } =
           (m.setObj o { ob with handles := ob.handles - 1, ended := ob.ended + 1 }).named g F := rfl
-      rw [set_, Machine.named_emit _ s [.handleEnd o] [.handleEnd o] (fun x => congrArg (· :: []) (seen.handle o x)) rfl]
+      rw [set_, Machine.named_emit _ s [.handleEnd o] [.handleEnd o] (fun x => congrArg (· :: []) (seen.handle o x)) rfl rfl]
       split <;> rfl
 
 private theorem endHandles_named {s : StrandId} {p : Place} (seen : ReleaseSeen g F s p) :
@@ -476,7 +477,7 @@ theorem release_named (inj : ∀ a b, g a = g b → a = b) {s : StrandId} {p : P
       have one : Machine.emit { m.named g F with store := store.renamed g } s
             [.access { kind := .consume, place := p.renamed g }] =
           (Machine.emit { m with store } s [.access { kind := .consume, place := p }]).named g F :=
-        Machine.named_emit { m with store } s _ _ (fun o => congrArg (· :: []) (seen.consumed o)) rfl
+        Machine.named_emit { m with store } s _ _ (fun o => congrArg (· :: []) (seen.consumed o)) rfl rfl
       cases h with
       | ref _ _ => exact congrArg (fun x => Except.ok (x, [])) one
       | range _ _ _ => exact congrArg (fun x => Except.ok (x, [])) one
@@ -486,7 +487,7 @@ theorem release_named (inj : ∀ a b, g a = g b → a = b) {s : StrandId} {p : P
         split
         · exact endHandles_named seen _ _
         · rw [Machine.named_emit _ s [.free v.allocations] [.free v.allocations]
-            (fun o => congrArg (· :: []) (seen.freed _ o)) rfl]
+            (fun o => congrArg (· :: []) (seen.freed _ o)) rfl rfl]
           exact endHandles_named seen _ _
 
 end Releases

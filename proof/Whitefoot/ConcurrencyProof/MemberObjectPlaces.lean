@@ -1906,7 +1906,8 @@ private theorem rowState (ok : ValidAny o r m) (s : StrandId) (store : Store) (e
   let b := ({m with store} : Machine P).emit s (w.kinds evs)
   have shape : b = {m with
       store, trace := m.trace ++ (events s (m.originOf s) w evs).toArray
-      endedBindings := (m.noteBindings (w.kinds evs)).endedBindings } := by
+      endedBindings := (m.noteBindings (w.kinds evs)).endedBindings
+      memberWindows := (m.noteBindings (w.kinds evs)).memberWindows } := by
     simp [b, Machine.emit, Machine.noteBindings, ok.records, events, Function.comp_def,
       Machine.originOf, Machine.strand?]
   have valid : ValidAny o r b := by

@@ -212,7 +212,8 @@ private theorem emit (m : Machine P) (ks : List EvKind) :
     rcases he with he | ⟨k, _, rfl⟩
     · exact h.seen e he
     · exact ⟨f, l⟩
-  · exact storeChange m m.store _
+  · exact ⟨fun h _ _ => ⟨h.record, h.bounds, h.seen, h.fresh, h.members, h.keyed, h.flags, h.frames,
+      h.pending, h.idle⟩, fun h => h, fun _ _ h => h, .refl m⟩
 
 /-- A last return ends at most its replaced activation. -/
 private theorem lastAdvance (m : Machine P) (act : ActId) : Advances s m (m.lastReturn s act) := by
