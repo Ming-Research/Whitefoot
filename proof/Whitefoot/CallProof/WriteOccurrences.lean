@@ -1,3 +1,4 @@
+import Whitefoot.ConcurrencyProof.ReleasePrefix
 import Whitefoot.CallProof.MemberTrace
 
 /-! # Identify a step access by the event's position [EXEC-3] -/
@@ -46,6 +47,23 @@ theorem AtTurn.made_indexed {C : Type} [Code C P] {c : C} {env : Env} {p : Nat}
   obtain ⟨_, x, st, made, look, origin⟩ := turn.made run lt kind
   exact ⟨x, st, ⟨turn.indexed kind, made.actor⟩, look, origin⟩
 
+/-- The release lookup uses the trace index, while the cause uses the
+filtered ordinal. Keep both on the very step supplying the actor. -/
+theorem AtTurn.indexed_cause {C : Type} [Code C P] {c : C} {env : Env} {p : Nat}
+    (turn : AtTurn ms t i e) (run : RunTo c env ms p) (lt : t < p) (kind : e.kind = .access a) :
+    (ms (t+1)).objectReleaseAt i = (ms p).objectReleaseAt i ∧
+    ∃ st x, (ms t).strand? e.strand = some st ∧ st.actor = some x ∧ st.origin = e.origin ∧
+      MadeAt ms t (accessOrdinal (ms t) (ms (t+1)) i) e.strand x a ∧
+      Cause c (ms t) st (accessOrdinal (ms t) (ms (t+1)) i) a := by
+  obtain ⟨x, st, made, lookup, origin⟩ := turn.made_indexed run lt kind
+  obtain ⟨src, step⟩ := run.2 t lt
+  obtain ⟨_, _, actual, seen, why⟩ := cause (run.started (Nat.le_of_lt lt)) step made.listed
+  obtain ⟨other, otherAt, actor⟩ := made.actor
+  cases Option.some.inj (lookup.symm.trans otherAt)
+  cases Option.some.inj (lookup.symm.trans seen)
+  exact ⟨ChildEvents.releaseAt_reaches (run.started lt) (run.reaches lt (Nat.le_refl _))
+    (Array.getElem?_eq_some_iff.mp turn.seen).1, st, x, lookup, actor, origin, made, why⟩
+
 theorem destination_at {ds : List Place} {vs : List Held} {st : Strand P}
     {d : Place} {v : Held} (hit : ((ds.map st.reached).zip vs)[i]? = some (d, v)) :
     ∃ q, ds[i]? = some q ∧ vs[i]? = some v ∧ st.reached q = d := by
@@ -54,6 +72,7 @@ theorem destination_at {ds : List Place} {vs : List Held} {st : Strand P}
   obtain ⟨q, at_, eq⟩ := Option.map_eq_some_iff.mp target
   exact ⟨q, at_, value, eq⟩
 
+#print axioms AtTurn.indexed_cause
 #print axioms AtTurn.made_indexed
 #print axioms destination_at
 
