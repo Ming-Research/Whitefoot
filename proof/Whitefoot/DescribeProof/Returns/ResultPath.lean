@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Executed
 import Whitefoot.DescribeProof.Forms.ObjectEnd
 import Whitefoot.DescribeProof.Returns.Turns
 import Whitefoot.DescribeProof.Entries
@@ -132,6 +133,16 @@ theorem selected_result_cuts {R : Reader} {w : Witness R} {permits : HostPermits
   have lt : earlier.length < prior.length := row.before.length_le
   have targets := (h.callRuns free _ _ (turn_run so.execution) ordered).stored earlier.length lt
   rw [turn_eq (row.before.trans (List.suffix_cons m prior))] at targets
+  -- CallsRunCovered reads in the frame's own activation. Source points
+  -- read in the statement's activation, equal here for every running frame.
+  have stored : CoverTargetsStoredAt (R.started src start received) env (R.functions src)
+      (w.realization src) made := by
+    intro sid st fr name idx f b a l running placed found body_ member resolves storage
+    obtain ⟨restFrames, frames⟩ := running.2.2.2.2.2
+    have same := h.memberFree.acts made running.1 st (List.mem_of_find?_eq_some running.2.2.1) fr
+      (by rw [frames]; exact List.mem_cons_self)
+    rw [same]
+    exact targets sid st fr name idx f b a l running placed found body_ member resolves storage
   have run := (FormsProof.ready_running (R := R) (src := src) (newest_reached past.execution)
     row.ready row.running).1
   obtain ⟨hf, hb, hn, _⟩ := ViewsProof.viewAt_some node.view
@@ -141,6 +152,6 @@ theorem selected_result_cuts {R : Reader} {w : Witness R} {permits : HostPermits
       made.store [] = .ok store events ctl := row.row
   exact result_path (c := R.started src start received) (r := w.realization src) (prog := R.functions src)
     (fn := w.views.name i) (i := w.views.node i j) h.accepts.calls
-    (h.calls.realizes free) h.callPaths.written targets run site hf hb executed single written
+    (h.calls.realizes free) h.callPaths.written stored run site hf hb executed single written
 
 end Kernel.DescribeProof.Returns
