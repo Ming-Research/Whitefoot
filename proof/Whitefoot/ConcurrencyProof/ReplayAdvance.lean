@@ -186,6 +186,29 @@ theorem suffixApart
   have same := pos.entry g.act (live g member) (by rw [home g member]; exact inside)
   exact (List.nodup_cons.mp unique).1 (List.mem_map.mpr ⟨g, mem, same.trans head.symm⟩)
 
+/-- The two window invariants after a return with at least one member
+frame remaining. They concern the real starter strand, including any
+entries that predate this replay. -/
+theorem returnWindows
+    (given : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest)
+    {u w : Machine P} (pos : ReplayAt c env b z varied v q current rest u w)
+    {t : Strand P} (look : u.strand? z = some t) (s : Strand P)
+    {f g : Frame P} {gs : List (Frame P)} (frames : t.frames = f :: g :: gs)
+    (afterStore : Store) (results : List Owned)
+    (kept : s.windows.filter (ReplayPlaces.outsideWindow z) = current.windows)
+    (waiting : ∀ x ∈ s.windows, z <+: x.1.1 → ReplayPlaces.WaitingWindow x.1 t.frames) :
+    let callers := (g :: gs) ++ rest
+    let next := windowStrand { s with steps := s.steps + 1 } callers (.ret results)
+      (windowBoundary c w.store afterStore s f callers (.ret results))
+    next.windows.filter (ReplayPlaces.outsideWindow z) = current.windows ∧
+      ∀ x ∈ next.windows, z <+: x.1.1 → ReplayPlaces.WaitingWindow x.1 (g :: gs) := by
+  have child := recordAt given pos look
+  have apart := suffixApart given pos
+  have inside := (child.origins g (by rw [frames]; exact List.mem_cons_of_mem _ List.mem_cons_self)).1
+  rw [frames] at waiting
+  exact ⟨(rowWindows child frames apart c w.store afterStore s (.ret results)).trans kept,
+    ReplayPlaces.waitingWindowReturn c w.store afterStore s f g gs rest results inside apart waiting⟩
+
 /-- The objects the starter's statement holds live along its run from `q`. -/
 theorem starterHeld (held : SoloHeldObjectsLive)
     (given : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest)
