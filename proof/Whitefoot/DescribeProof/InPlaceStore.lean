@@ -264,27 +264,46 @@ theorem operation_list_slots (h : DescribePremises w permits src env start recei
   rw [value]
   exact taken
 
-/-- The only event after evaluating the item is an owned write. A reference
+/-- A list stage or a deferred return ends with an owned slot write. A reference
 recorded before it cannot select the reserved destination. -/
-private theorem list_write_valid {i : Nat} {act : ActId} {own : List RowEvent}
-    (plain : m.Plain) (recording : made.record = true)
+theorem slot_write_valid {name : String} {act : ActId} {own : List RowEvent}
+    (un : Unreferred m.trace (.binding act name)) (recording : made.record = true)
     (trace : m.trace = (made.afterRow s store events).trace)
-    (last : events = own ++ [.access { kind := .write, place := listSlot act i } none])
+    (last : events = own ++ [.access { kind := .write, place := Place.binding act name } none])
     (u : Store) (root : Root) :
     refValid m.trace root = refValid (made.afterRow s u own).trace root := by
-  have un := reserved_unreferred (act := act) plain (list_name_reserved i)
   let o := ({ made with store := store } : Machine SourcePt).originOf s
   have pushed : m.trace = (made.afterRow s u own).trace.push
-      ⟨s, Creation.written (listSlot act i), o, false⟩ := by
+      ⟨s, Creation.written (Place.binding act name), o, false⟩ := by
     rw [trace, last, afterRow_more recording, afterRow_events, afterRow_events]
     apply Array.ext'
     simp [Creation.written, RowEvent.toEvKind, o]
   rw [pushed] at un ⊢
   apply valid_write_apart
   intro j ts base found
-  have quiet : OtherSteps.Unbinding (⟨s, Creation.written (listSlot act i), o, false⟩ : Event) :=
+  have quiet : OtherSteps.Unbinding (⟨s, Creation.written (Place.binding act name), o, false⟩ : Event) :=
     fun _ _ _ h => nomatch h
   exact last_apart un ((OtherSteps.last_unbinding quiet).trans found)
+
+/-- The validity comparison at the operation prefix survives writing a
+reserved result slot. Use the actual row before any owed releases. -/
+theorem slot_write_valid_as
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) made)
+    (ran : execRow strand.reach (Code.rowAt (R.code src) g.point g.act) made.store [] = .ok store events ctl)
+    {name : String} (reserved : ¬ OpenName name) {own : List RowEvent}
+    (last : events = own ++ [.access { kind := .write, place := Place.binding g.readAct name } none])
+    (valid : ValidAs made s g.readAct own S a) :
+    ValidAs made s g.readAct events S a := by
+  have plain := BoundRoots.reached_plain h free reach
+  have un := row_unreferred (f := g) (strand := strand) h.static plain ran reserved (s := s) (act := g.readAct)
+  have logged := ExitHistory.recording (h.runsAt free reach).source
+  intro r mem
+  have same := slot_write_valid (m := made.afterRow s store events) (s := s) (store := store)
+    un logged rfl last store (.binding g.readAct r.1)
+  rw [afterRow_events, afterRow_events] at same
+  exact (valid r mem).trans same.symm
 
 /-- Replaying the operation with a final control isolates the operand
 events. A held binding can occur inside the offset of a borrow. -/
@@ -452,7 +471,8 @@ theorem operation_list_receives (h : DescribePremises w permits src env start re
   have madeReach := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons _ _)))
   have recorded := ExitHistory.recording (h.runsAt free madeReach).source
   have valid (root : Root) : (R.setting src).refValid b.history root = refValid m.trace root :=
-    (h.validity _ _).1.trans (list_write_valid plain recorded trace last a1.store root).symm
+    (h.validity _ _).1.trans (slot_write_valid (reserved_unreferred (act := f.readAct) plain
+      (list_name_reserved i)) recorded trace last a1.store root).symm
   have place : b.place = (R.reading src made earlier s g).place := at_.place
   have apart : ∀ y ∈ initial.roots, ∀ p, b.place y.1 = some p → p.root ≠ (listSlot f.readAct i).root := by
     intro y mem p loc

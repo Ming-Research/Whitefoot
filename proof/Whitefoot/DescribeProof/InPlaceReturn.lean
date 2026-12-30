@@ -433,14 +433,25 @@ theorem deferred_consumptions {R : Reader} {source : SourceProgram} {env : Env} 
     {strand : Strand SourcePt} {t : Store} {events : List RowEvent}
     {S : State (R.setting source)} {inputs held : SValuation → Prop}
     {cut a : ArrivalAt (R.setting source)} {done : List (Act (R.setting source))}
-    (writes : WritesTake R source env start m prior) (ready : Ready m s f)
-    (at_ : m.strand? s = some strand) (plain : strand.reach.redirect = [])
-    (each : ReleasesEach (R.params source))
-    (formed : ∀ acts after, (SPt.of f.point, some S, acts ++ after) ∈
-      (R.symbolic source).transfers (R.derives source) → S.actsFormed acts = true)
+    (writes : WritesTake R source env start m prior)
+    {s0 : Tree} {initial : State (R.setting source)} {incoming : SValuation → Prop}
+    (here : Here R source m prior s f strand fn s0 initial incoming)
+    {w : Witness R} {permits : HostPermits} {received : start.Formed}
+    (h : DescribePremises w permits source env start received)
+    (free : RaceFreeRuns (R.started source start received) env)
+    (reach : Reaches (R.started source start received) env (Machine.start (R.started source start received)) m)
+    {u : Store} {prefix : List RowEvent} {v : Owned} {control : Control SourcePt}
+    (phase : f.point.phase = 0) (later : ∀ rs, control ≠ .ret rs)
+    (ran : execRow strand.reach (Code.rowAt (R.code source) f.point f.act) m.store [] = .ok t events control)
+    (delivery : execRow strand.reach
+      (returningRow (R.params source) (R.source source) fn f.point f.readAct stmt [.owned v]) u prefix =
+        .ok t events control)
+    (via : leavesVia (R.params source) fn stmt f.point
+      (takenAt (R.params source) (R.source source) fn.name fn.body stmt f.point.pos f.point.phase) = some 4)
     (along : AlongFrom R source m prior s f S inputs (some cut) done a held)
-    (valid : ValidAs m s f.readAct events (S.applyAll done) a)
-    {aside : List String} (beside : FormsProof.Beside f.readAct aside a.store t)
+    (before : ValidAs m s f.readAct prefix (S.applyAll done) a)
+    {temps : List String} (compared : FormsProof.Beside f.readAct temps a.store u)
+    (absent : ¬ FormsProof.HasRoot (S.applyAll done) (hiddenName s!"ret{0}" f.point.pos))
     (places : ∀ r, a.place r = (R.reading source m prior s f).place r)
     (early : ∀ root, .leave root ∈ done → ∀ caller, (R.source source).fn? f.point.fn = some caller →
       ∀ pos, root ∉ rootsBefore caller pos)
@@ -448,19 +459,53 @@ theorem deferred_consumptions {R : Reader} {source : SourceProgram} {env : Env} 
     {d : SymEdge (R.setting source)} (dst : d.dst = { f.point with phase := 4 }) :
     let scope := returnScope posInfo fn stmt f.point.pos f.point.phase []
     let rel := (R.params source).release f.point f.readAct scope
-    let ctl := Control.scopeExit scope rel { f.point with phase := 4 }
+    let aside := hiddenName s!"ret{0}" f.point.pos :: temps
     let acts := returnRest (R.setting source) (R.params source) fn f.point stmt 4
-    execRow strand.reach (Code.rowAt (R.code source) f.point f.act) m.store [] = .ok t events ctl →
     d.acts = done ++ acts → FormsProof.OnEdge R source f S (done ++ acts) →
-    (∀ x ∈ scope, referentBinding x = none) →
     (∀ x ∈ scope, FormsProof.HasRoot (S.applyAll done) x) →
-    (∀ x ∈ scope, ∀ next, R.stateAt source (SPt.of d.dst) = some next → (next.rootVer x).isSome = true) →
-    (∀ x ∈ aside, ¬ OpenName x ∧ ¬ FormsProof.HasRoot (S.applyAll done) x) →
+    ((atomicAround fn.body f.point.pos).isSome = false → ∀ next,
+      R.stateAt source (SPt.of ⟨fn.name, f.point.pos, 4, none⟩) = some next →
+      ∀ x ∈ scope, (next.rootVer x).isSome = true) →
+    (∀ x ∈ temps, ¬ OpenName x ∧ ¬ FormsProof.HasRoot (S.applyAll done) x) →
     ∃ b out, ActsTaken (R.setting source) (S.applyAll done) acts a b held out ∧
       b.store = a.store.emptied (rel.map Prod.fst) ∧
-      GoingFrom R source m prior s f S inputs (some cut) strand.reach d t events ctl
+      GoingFrom R source m prior s f S inputs (some cut) strand.reach d t events control
         (done ++ acts) scope [] [] aside b out := by
-  intro scope rel ctl acts ran shape edge own present stays apart
+  intro scope rel aside acts shape edge present stays away
+  have each := h.reads.places.releases
+  have plain := here.reach_plain
+  have own : ∀ x ∈ scope, referentBinding x = none := by
+    intro x mem
+    simp only [scope, returnScope, List.nil_append] at mem
+    exact (pointScope_own (params_own h.reads here.mem) f.point.pos f.point.phase x
+      (List.mem_filter.1 mem).1).1
+  have formed : ∀ acts after, (SPt.of f.point, some S, acts ++ after) ∈
+      (R.symbolic source).transfers (R.derives source) → S.actsFormed acts = true := by
+    intro acts after mem
+    have all := transfers_formed R source h.accepts h.reads _ _ _ mem
+    rw [actsFormed_append, Bool.and_eq_true] at all
+    exact all.1
+  obtain ⟨beside, log, cleanup, _⟩ :=
+    deferred_delivery_at each here.named plain phase later delivery via compared
+  have reserved : ¬ OpenName (hiddenName s!"ret{0}" f.point.pos) :=
+    hidden_reserved (w := "#ret") (by decide +kernel) (by decide +kernel) f.point.pos
+  have valid := slot_write_valid_as (g := f) (strand := strand) h free reach ran reserved log before
+  have apart : ∀ x ∈ aside, ¬ OpenName x ∧ ¬ FormsProof.HasRoot (S.applyAll done) x := by
+    intro x hx
+    rcases List.mem_cons.1 hx with rfl | mem
+    · exact ⟨reserved, absent⟩
+    · exact away x mem
+  let ctl := Control.scopeExit scope rel { f.point with phase := 4 }
+  have outside : (atomicAround fn.body f.point.pos).isSome = false := by
+    apply Bool.eq_false_iff.2
+    intro inside
+    simp [leavesVia, phase, routeReturn, inside] at via
+  have target : d.dst = ⟨fn.name, f.point.pos, 4, none⟩ := by
+    rw [dst]
+    show (⟨f.point.fn, f.point.pos, 4, f.point.caller⟩ : SourcePt) = _
+    rw [here.named, here.caller]
+  have actual : control = ctl := cleanup rfl
+  rw [actual] at ran ⊢
   let last := S.applyAll (done ++ acts)
   have roots : ∀ x, FormsProof.HasRoot last x ↔ FormsProof.HasRoot (S.applyAll done) x := by
     intro x
@@ -490,7 +535,7 @@ theorem deferred_consumptions {R : Reader} {source : SourceProgram} {env : Env} 
       (releasedRoots (R.params source) f.point scope).map (Place.binding f.readAct) :=
     each.places _ _ _
   obtain ⟨b, out, after, taken, placed, store, validAfter⟩ :=
-    releases_taken_from writes ready at_ formed ran
+    releases_taken_from writes here.ready here.at_ formed ran
       (fun r => s!"{f.point.pos}.{f.point.phase} {s!"{r} released"}")
       (releasedRoots (R.params source) f.point scope) (pre := []) along edge
       (by simpa only [List.append_nil] using valid) keeps
@@ -509,7 +554,8 @@ theorem deferred_consumptions {R : Reader} {source : SourceProgram} {env : Env} 
     bound := fun _ h => by cases h
     extras := fun _ h => by cases h
     leads := .inr ⟨rel, by rw [dst, List.append_nil]⟩
-    hidden := fun x hx => .inr ⟨by rw [shape]; exact retained x hx, stays x hx⟩
+    hidden := fun x hx => .inr ⟨by rw [shape]; exact retained x hx, fun next found =>
+      stays outside next (by rw [← target]; exact found) x hx⟩
     along := after
     places := fun r => by rw [placed, places]
     left := ?_ }⟩
