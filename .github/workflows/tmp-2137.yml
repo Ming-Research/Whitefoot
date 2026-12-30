@@ -1,0 +1,36 @@
+name: Trial of individual Lean derivation questions
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  questions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo sysctl -w kernel.core_pattern=core
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
+      - uses: actions/cache/restore@v6
+        with:
+          path: proof/.lake
+          key: proof-lake-v2-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-${{ github.sha }}
+          restore-keys: |
+            proof-lake-v2-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
+      - name: Build the imported fixtures and evaluator
+        working-directory: proof
+        run: |
+          if test -d .lake/build; then perl ../.github/proof-cache.pl; fi
+          perl ../.github/run-check.pl proof-build-part lake build +Fixtures.Trial2137
+      - name: Evaluate on the same inputs
+        working-directory: proof
+        run: |
+          printf '%s\n' 'import Fixtures.Trial2137' '#eval Trial2137.run' > Fixtures/Trial2137Run.lean
+          perl ../.github/run-check.pl proof-build-part lake build +Fixtures.Trial2137Run
