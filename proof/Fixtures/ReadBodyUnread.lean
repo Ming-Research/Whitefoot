@@ -89,8 +89,9 @@ private def setReads (text : String) (selector : RPlace Ty) (through : Bool) : B
   let bindings := if through then ["m", "ks"] else ["m"]
   let expected : List (SAccess Ty) := bindings.map (fun x => ⟨.read, [bindingLoc x], false, none, none⟩) ++
     [⟨.read, resolve {} selector, false, some selector, none⟩, ⟨.write, [bindingLoc r], false, none, none⟩]
+  let fields := fun a : SAccess Ty => (a.kind, a.locs, a.updateTarget, a.place, a.subject)
   return (unreadBodies inp).isEmpty && q == selector && keys == selector && sym == i &&
-    m == ⟨.binding "m", [.deref]⟩ && decide (accesses = expected)
+    m == ⟨.binding "m", [.deref]⟩ && decide (accesses.map fields = expected.map fields)
 
 #eval expectEq "a set is read once after its map and any reference binding"
   [setReads "fn f(m: &ConcurrentHashMap<u8>, keys: KeySet) -> result: unit reads(m) { let e = &m^[keys]; return unit; }"

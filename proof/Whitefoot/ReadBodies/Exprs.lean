@@ -33,7 +33,7 @@ inductive Unread where
   | arrayLength
   /-- The length of a run of elements that is written in place. -/
   | runLength
-  /-- A key of a map that no reference variable names. -/
+  /-- A byte key without a recorded origin, or a set outside a final place step. -/
   | key
   /-- A count of pages, or a page selector that no subscript follows. -/
   | pages
@@ -312,15 +312,19 @@ def stepsOf (at_ : At Ty) : Nat → Tree → Nat → RPlace Ty → List Tree →
       | none =>
         if at_.inp.tc.keyed t then
           let (k, _) ← need (at_.types.atom at_.pos (at_.source a)) (.untyped "a key")
-          let q ← match ← atomOf at_ fuel a with
-            | .ref q => pure q
-            | .val _ => throw .key
-          access
           if at_.inp.tc.keySet k then
+            -- As in placedLast?, the set is a place. formEntries resolves
+            -- that place and reads it once, without moving its value.
+            if !rest.isEmpty then throw .key
+            let some (_, _, selector) := placedLast? whole | throw .key
+            let q ← placeOf at_ fuel selector
+            access
             let i ← capture at_ a none
             modify fun m => { m with selections := m.selections ++ [(i, q)] }
             go (.keys i)
           else
+            let .ref q ← atomOf at_ fuel a | throw .key
+            access
             match q.root, q.steps with
             | .binding r, [.deref] => do go (.key (← capture at_ a (some r)))
             | _, _ => throw .key
