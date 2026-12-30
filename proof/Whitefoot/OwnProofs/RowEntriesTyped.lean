@@ -145,6 +145,75 @@ theorem route_walk {tc : TypeCells Ty} {s : Store} (l : Path) (a : Place) (u t :
           · simp [el, hi] at h
 termination_by l.length
 
+/-- A typed physical path restarts at the particular frozen occurrence
+that supplied its root. The endpoint may be vacant. -/
+def SupportedRoute (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (q : Place) (t : Ty) : Prop :=
+  ∃ a, (rt q.root = some a ∨ ∃ x, q.root = .frozen x ∧ RowEdit.FrozenOccurrence tc s rt x a) ∧
+    RowEdit.route tc s ⟨q.root, []⟩ a q.path = some t
+
+section
+variable {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {q : Place} {t u : Ty}
+
+omit [DecidableEq Ty] in
+theorem SupportedRoute.of_lookup {hs : List Place}
+    (typed : RowEdit.addressTy tc s (RowEdit.reachTy tc s rt hs) q = some t) :
+    SupportedRoute tc s rt q t := by
+  unfold RowEdit.addressTy at typed
+  obtain ⟨a, root, path⟩ := Option.bind_eq_some_iff.mp typed
+  refine ⟨a, ?_, path⟩
+  cases eq : q.root <;> rw [eq] at root
+  case frozen x => exact .inr ⟨x, rfl, .of_reachTy root⟩
+  all_goals exact .inl root
+
+omit [DecidableEq Ty] in
+theorem SupportedRoute.extend {l : Path} (origin : SupportedRoute tc s rt q t)
+    (step : RowEdit.route tc s q t l = some u) : SupportedRoute tc s rt (q.below l) u := by
+  obtain ⟨a, root, path⟩ := origin
+  exact ⟨a, root, (RowEdit.route_append path l).trans step⟩
+
+omit [DecidableEq Ty] in
+theorem SupportedRoute.cross {y : ObjId} (origin : SupportedRoute tc s rt q t)
+    (fit : FrozenFits tc rt s) (get : s.get? q = some (.owned (.handle y)))
+    (kind : tc.frozenType t = some u) : RowEdit.FrozenOccurrence tc s rt y u := by
+  obtain ⟨r, l⟩ := q
+  obtain ⟨a, source, path⟩ := origin
+  rcases source with declared | ⟨x, eq, parent⟩
+  · have address : RowEdit.addressTy tc s rt ⟨r, l⟩ = some t := by
+      change rt r = some a at declared
+      simp only [RowEdit.addressTy, declared, Option.bind_some]
+      exact path
+    exact .head (q := ⟨r, l⟩) (by simp only [RowEdit.handleHead, get, address, Option.bind_some, kind])
+  · change r = .frozen x at eq
+    subst r
+    obtain ⟨v, root, _⟩ := fit x a parent
+    have top : s.get? ⟨.frozen x, []⟩ = some (.owned v) := root
+    have atPath : v.at? l = some (.handle y) := by
+      have found := (ov_get_path top l).symm.trans get
+      obtain ⟨w, here, same⟩ := Option.map_eq_some_iff.mp found
+      exact (Held.owned.inj same) ▸ here
+    have typed := route_walk l ⟨.frozen x, []⟩ a t path ⟨_, get⟩
+    rw [RowKept.walk_owned top] at typed
+    exact .nested parent root atPath typed kind
+
+omit [DecidableEq Ty] in
+/-- The type of a successful content step comes from the handle just read.
+The new physical path starts at the child, ready for another crossing. -/
+theorem SupportedRoute.content {val : Valuation} {out : Sel} (origin : SupportedRoute tc s rt q t)
+    (fit : FrozenFits tc rt s) (kind : tc.frozenType t = some u)
+    (step : selStep tc val s (.one q) .content = some out) :
+    ∃ p v, out = .one p ∧ SupportedRoute tc s rt p u ∧
+      s.get? p = some (.owned v) ∧ fitsTy tc u v = true := by
+  simp only [selStep] at step
+  split at step
+  · rename_i y get
+    cases step
+    have found := origin.cross fit get kind
+    obtain ⟨v, root, ok⟩ := fit y u found
+    exact ⟨⟨.frozen y, []⟩, v, rfl, ⟨u, .inr ⟨y, rfl, found⟩, rfl⟩, root, ok⟩
+  · cases step
+
+end
+
 /-- An address type at an occupied place is its typed position. -/
 theorem typed_of_address {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {t : Ty} {q : Place}
     (addr : RowEdit.addressTy tc s rt q = some t) (occ : ∃ v, s.get? q = some (.owned v)) :

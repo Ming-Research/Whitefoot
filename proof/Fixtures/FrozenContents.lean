@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.RowEntriesTyped
 import Whitefoot.OwnProofs.RowTyped
 import Whitefoot.CallProof.KeptPaths
 import Whitefoot.StateCode
@@ -333,6 +334,15 @@ private theorem sharedFits : FrozenFits twoArrays rt sharedChild :=
 example : ∃ v, sharedChild.root? (.frozen child) = some (.owned v) ∧ fitsTy twoArrays "Bytes" v = true :=
   sharedFits child "Bytes" (.nested (x := link) (t := "Pair") (v := pair) (l := [1])
     (e := "Frozen<Bytes>") (.head (q := Place.binding act "f") rfl) rfl rfl rfl rfl)
+
+example : ∃ p v, Sel.one (byte child) = .one p ∧
+    EntriesTyped.SupportedRoute twoArrays sharedChild rt p "Bytes" ∧
+    sharedChild.get? p = some (.owned v) ∧ fitsTy twoArrays "Bytes" v = true := by
+  have parentRoute : EntriesTyped.SupportedRoute twoArrays sharedChild rt (byte link) "Pair" :=
+    ⟨"Pair", .inr ⟨link, rfl, .head (q := Place.binding act "f") rfl⟩, rfl⟩
+  have atSecond : EntriesTyped.SupportedRoute twoArrays sharedChild rt second "Frozen<Bytes>" :=
+    parentRoute.extend (l := [1]) rfl
+  exact atSecond.content (val := fun _ => 0) sharedFits rfl rfl
 
 private def indexed : RPlace String :=
   ⟨.binding "f", [.content, .field 1, .content, .index "Bytes" 0]⟩
