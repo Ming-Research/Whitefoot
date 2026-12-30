@@ -131,19 +131,20 @@ theorem begun_same {a : Nat} (calls : ctl.serialKind = .calls) (calls' : ctl'.se
 theorem stack_append (a : Nat) (gs : List (Frame P)) : stack f (fs ++ gs) a ctl = stack f fs a ctl ++ gs := by
   cases ctl <;> rfl
 
-/-- A serial call can change the starter's pending list while the member
-runs. Only its waiting frames can own the temporary entries. -/
-theorem called_windows {C : Type} [Code C P] (c : C) (before result : Store)
-    {z : StrandId} {starter current child : Strand P} (rest : List (Frame P)) (a : Nat)
+/-- Keep the starter's entries in order across a row, including a
+scope exit which records a change before its continuation runs. -/
+theorem serial_windows {C : Type} [Code C P] (c : C) (before result : Store)
+    {z : StrandId} {starter current child : Strand P} (rest : List (Frame P))
     (prior : ReplayPlaces.WindowStack z current starter child)
     (frames : child.frames = f :: fs)
     (inside : ∀ g ∈ child.frames, z <+: g.origin ∧ g.act.1 = g.origin)
     (apart : ∀ g ∈ rest, ¬ z <+: g.origin)
-    (calls : ctl.serialKind = .calls) (last : fs = [] → ∀ r, ctl ≠ .ret r) :
+    (next : Strand P)
+    (shape : (∃ r g gs, ctl = .ret r ∧ fs = g :: gs ∧ next.frames = fs) ∨
+      ∃ counts E, ReplayEffects.controlEffect f counts ctl = some E ∧ next.frames = E.top ++ fs) :
     ReplayPlaces.WindowStack z current
-      (after (windowStrand { starter with steps := starter.steps + 1 } (fs ++ rest) ctl
-        (windowBoundary c before result starter f (fs ++ rest) ctl)) f (fs ++ rest) a ctl)
-      (after child f fs a ctl) := by
+      (windowStrand { starter with steps := starter.steps + 1 } (fs ++ rest) ctl
+        (windowBoundary c before result starter f (fs ++ rest) ctl)) next := by
   obtain ⟨outside, waiting⟩ := prior
   rw [frames] at waiting inside
   constructor
@@ -157,25 +158,60 @@ theorem called_windows {C : Type} [Code C P] (c : C) (before result : Store)
       apply apart g suffix
       rw [← same]
       exact (inside f List.mem_cons_self).1
-  intro x mem localKey
-  have resume (old : x ∈ starter.windows) (g : Frame P) (same : g.origin = f.origin) :
-      ReplayPlaces.WaitingWindow x.1 (g :: fs) := by
-    cases waiting x old localKey with
-    | here eq key => exact .here (same.trans eq) key
-    | below tail => exact .below tail
+  rcases shape with ⟨r, g, gs, rfl, rfl, tail⟩ | ⟨counts, E, effect, top⟩
+  · rw [tail]
+    exact ReplayPlaces.waitingWindowReturn c before result starter f g gs rest r
+      (inside g (List.mem_cons_of_mem _ List.mem_cons_self)).1 apart waiting
+  · rw [top]
+    exact ReplayPlaces.waitingWindowEffect c before result starter f fs rest ctl effect
+      (inside f List.mem_cons_self).1 apart waiting
+
+/-- A continuation keeps the current activation on the stack. Its
+scope exit can nevertheless add a window change for the caller. -/
+theorem continued_windows {C : Type} [Code C P] (c : C) (before result : Store)
+    {z : StrandId} {starter current child : Strand P} (rest : List (Frame P))
+    (prior : ReplayPlaces.WindowStack z current starter child)
+    (frames : child.frames = f :: fs)
+    (inside : ∀ g ∈ child.frames, z <+: g.origin ∧ g.act.1 = g.origin)
+    (apart : ∀ g ∈ rest, ¬ z <+: g.origin)
+    {point : P} {rel : List (Place × (Owned → List ObjId))}
+    (goes : SerialRowShared.goesOn ctl = some (point, rel)) :
+    ReplayPlaces.WindowStack z current
+      (windowStrand { starter with steps := starter.steps + 1 } (fs ++ rest) ctl
+        (windowBoundary c before result starter f (fs ++ rest) ctl))
+      { child with frames := { f with point } :: fs } := by
+  refine serial_windows (ctl := ctl) c before result rest prior frames inside apart
+    { child with frames := { f with point } :: fs } (.inr ?_)
   cases ctl
-  case call =>
-    simp only [after, stack]
-    exact .below (resume mem _ rfl)
-  case tail =>
-    simp only [after, stack]
-    exact resume mem _ rfl
+  case host fn args waits dest writes next =>
+    cases waits
+    · cases goes
+      exact ⟨{}, _, rfl, rfl⟩
+    · cases goes
+  all_goals cases goes <;> exact ⟨{}, _, rfl, rfl⟩
+
+/-- A serial call can change the starter's pending list while the member
+runs. Only its waiting frames can own the temporary entries. -/
+theorem called_windows {C : Type} [Code C P] (c : C) (before result : Store)
+    {z : StrandId} {starter current child : Strand P} (rest : List (Frame P)) (a : Nat)
+    (prior : ReplayPlaces.WindowStack z current starter child)
+    (frames : child.frames = f :: fs)
+    (inside : ∀ g ∈ child.frames, z <+: g.origin ∧ g.act.1 = g.origin)
+    (apart : ∀ g ∈ rest, ¬ z <+: g.origin)
+    (calls : ctl.serialKind = .calls) (last : fs = [] → ∀ r, ctl ≠ .ret r) :
+    ReplayPlaces.WindowStack z current
+      (after (windowStrand { starter with steps := starter.steps + 1 } (fs ++ rest) ctl
+        (windowBoundary c before result starter f (fs ++ rest) ctl)) f (fs ++ rest) a ctl)
+      (after child f fs a ctl) := by
+  refine serial_windows (ctl := ctl) c before result rest prior frames inside apart
+    (after child f fs a ctl) ?_
+  cases ctl
+  case call => exact .inr ⟨{ acts := a }, _, rfl, rfl⟩
+  case tail => exact .inr ⟨{ acts := a }, _, rfl, rfl⟩
   case ret r =>
     cases fs with
     | nil => exact (last rfl r rfl).elim
-    | cons g gs =>
-      exact ReplayPlaces.waitingWindowReturn c before result starter f g gs rest r
-        (inside g (List.mem_cons_of_mem _ List.mem_cons_self)).1 apart waiting x mem localKey
+    | cons g gs => exact .inl ⟨r, g, gs, rfl, rfl, rfl⟩
   all_goals cases calls
 
 /-- There is no member-local entry at the transition to a sibling or
