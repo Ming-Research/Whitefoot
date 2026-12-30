@@ -126,3 +126,18 @@ example {a b : Term} (t : IntTy) (v : String) (occ : Occurrence) :
   shift_clauses t v occ
 
 end QuotientSelection
+
+namespace QuotientSelection
+open Kernel Kernel.QuotientProof
+
+/-- A guarded plain relation can also become a range clause. Only a
+family can supply a nonempty binder list, even under a checked row. -/
+example (occ : Occurrence) (v : String) (args : List Term) (fs : List ResultFact)
+    (c : RangeClause) (route : Option (String × String))
+    (hit : (Stated.range c, route) ∈ fs.flatMap (resultClauses occ v args [] false))
+    (bound : c.binders ≠ []) :
+    c.binders = [⟨"%quotient bound", tK 0, tK (2^64)⟩] ∧
+      (route = none ∨ route = some (v, "Ok")) :=
+  result_bounds occ v args fs hit bound
+
+end QuotientSelection
