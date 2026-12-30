@@ -878,3 +878,82 @@ theorem intermediate_well (start : st.WellFormed = true) (later : t.WellFormed =
     exact (first.known e he).mono kept
 
 end Kernel.ContractMeasures
+
+namespace Kernel.ContractMeasures
+
+open StateProof StateProof.Growing StateProof.PointReads
+
+variable {σ : StateSetting} {st t : State σ} {v : SValuation}
+  {m : ReadMap} {ev : String → Option String} {us : List ReadUse} {bs : List Binding}
+
+/-- Every installed binding has a well-formed input state with the same
+join choices. This argument applies also when a step reused all its nodes. -/
+theorem Prepared.realized (laws : StateLaws σ) (prepared : Prepared st m ev us (t, bs))
+    (start : st.WellFormed = true) (later : t.WellFormed = true) (choices : v.choosesIn st)
+    {f : RelFrame σ.toRelSetting}
+    (each : ∀ u ∈ us, ∀ before after : State σ, ∀ b, Grow st before →
+      before.WellFormed = true → v.choosesIn before →
+      prepareOne before m ev u = some (after, b) → Grow after t → Realized t v f b) :
+    ∀ b ∈ bs, Realized t v f b := by
+  intro b hb
+  obtain ⟨u, used, before, after, prior, made, more, carried⟩ := prepared.2.2 b hb
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, checked⟩ := prepareOne_spec made
+  have growth := (checkedBase_spec laws checked).1.trans more
+  have well := intermediate_well start later prior growth prepared.2.1 carried
+  refine each u used before after b prior well ?_ made more
+  intro e he
+  rw [prior.kept.joins] at he
+  exact choices e he
+
+/-- Use the same frame, input batch and valuation as the ordinary point
+map. No choice or content on a second arm is needed. -/
+theorem point_bindings (laws : StateLaws σ) {origin : State σ} {xs : List String}
+    {a : ArrivalAt σ} {rs : List (RootEntry σ.toRelSetting)}
+    (well : origin.WellFormed = true) (saved : EntryVers origin ev)
+    (frame : FrameOf origin a v rs)
+    (present : ∀ x ∈ xs, ∀ r ver, origin.names.lookup x = some r → origin.rootVer r = some ver →
+      ∃ e, (overRoots a rs).lookup x = some e)
+    (sources : FrameSources σ origin v (overRoots a rs) us)
+    (constants : us ≠ [] → ConstantsKept σ.toRelSetting a.entry a.store)
+    (values : origin.valuesFor xs ev (some us) = (st, m))
+    (supply : ∀ x h, (m.batch σ (overRoots a rs)).lookup x = some h → v.own x = h)
+    (choices : v.choosesIn origin) (prepared : Prepared st m ev us (t, bs))
+    (later : t.WellFormed = true) :
+    ∀ b ∈ bs, Realized t v (frameOf σ t (evalAll σ v t) a.entry a.store a.history) b := by
+  obtain ⟨⟨initial, start, _⟩, names, mapped, _⟩ :=
+    PointValues.values_of laws well saved frame present sources constants values supply
+  let empty : ReadMap := { requests := some us, shadowed := fun y => (origin.names.lookup y).isSome }
+  have fold : xs.eraseDups.foldl (Extend.nameStep ev) (origin, empty) = (st, m) :=
+    (Extend.valuesFor_eq origin xs ev (some us)).symm.trans values
+  have inv : Extend.MapInv origin (origin, empty) ∧ Extend.NamesInv (origin, empty) :=
+    ⟨Extend.MapInv.start (Extend.wellFormed_iff.1 well) rfl, fun _ _ h => nomatch h⟩
+  have built := names_grow laws ev xs.eraseDups origin empty inv
+  rw [fold] at built
+  have inputs : InputsOf origin st m.inputs := built.own origin (Grow.refl origin) (InputsOf.nil _ _)
+  have supplied : ∀ i ∈ m.inputs, v.own i.name = i.content σ (overRoots a rs) :=
+    fun i hi => supply _ _ (batch_lookup inputs _ hi)
+  have selected : v.choosesIn st := by
+    intro e he
+    rw [initial.kept.joins] at he
+    exact choices e he
+  apply prepared.realized laws start later selected
+  intro u used before after b prior valid current made more
+  have grow := initial.trans prior
+  have roots : ∀ r ver, origin.rootVer r = some ver → ∀ p, v.place r = some p →
+      RootAgreement before (evalAll σ v before) a.entry a.store r ver p :=
+    fun r ver hv p hp => rootAgreement_grow v well valid grow.mem grow.kept.entry
+      (grow.kept.formal? r) (mem_of_lookup _ hv) (frame.roots r ver hv p hp)
+  have versions : ∀ r ver, origin.rootVer r = some ver → ∀ p, v.place r = some p →
+      VersionOf before (evalAll σ v before) a.entry a.store r ver p false :=
+    fun r ver hv p hp => versionOf_of_agreement laws (roots r ver hv p hp)
+  have around : AroundPoint origin before v a := by
+    refine ⟨well, valid, grow, fun _ h => h, Nat.le_refl _, rfl, grow.kept.names, grow.kept.known,
+      fun y hy => content_cases v well valid grow.mem (Or.inl hy), rfl, rfl, fun _ => rfl, versions, versions, ?_⟩
+    intro r ver base c hv ht proj
+    obtain ⟨_, formal, _⟩ := projection_formal proj
+    obtain ⟨p, hp⟩ := frame.formals r ver hv (by rw [formal]; rfl)
+    exact formal_base laws well (frame.roots r ver hv p hp) proj ht
+  exact point_occurrence laws around roots saved sources start prior later more built.requests
+    names mapped supplied current used made
+
+end Kernel.ContractMeasures
