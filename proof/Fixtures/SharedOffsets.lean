@@ -197,4 +197,34 @@ def firstReads : Option (List (List (Option Nat))) := do
   unless reads == some [[some 0], [some 1]] do
     throw <| IO.userError s!"plain loop first statement offsets {repr reads}"
 
+-- A payload lookup must also occur among the steps to the type's parts.
+example {src : Source} (empty : (SiteTypes.read src).signatures.isEmpty = true) :
+    ¬ StateLaws (siteStateSetting src) := by
+  intro laws
+  let t := MT.owned (.named (.prelude "Result") [Ty.u64, Ty.u64] [] [])
+  have mem := laws.steps_payloads t "Ok" "value" 0 (.owned Ty.u64) rfl
+  change (SStep.payload "Ok" "value", MT.owned Ty.u64) ∈
+    (if (SiteTypes.read src).signatures.isEmpty then fun _ => [] else
+      (SiteTypes.read src).cellsOf.partSteps) t at mem
+  rw [empty, if_pos rfl] at mem
+  exact List.not_mem_nil mem
+
+#guard (SiteTypes.read (program "lo")).signatures.isEmpty
+
+-- Check the actual product, including the equality recorded by siteAct.
+private def productCheck (withheld : Bool) : Bool :=
+  let src : Source := { aliases := [], fns := [] }
+  let ty := MT.owned Ty.u64
+  let s : SiteState src := siteActs {} [.lit "a" (.int 64 false 2) ty, .lit "b" (.int 64 false 3) ty]
+  let act : Act (siteStateSetting src) := .row "r" "*" ["a", "b"] ty
+  let a := act.withholding (if withheld then ["r"] else [])
+  let out := siteAct s a
+  let app := out.facts.any fun f => f.id == "r:application0"
+  let made := productsAfter src s [a] []
+  if withheld then !app && made.isEmpty && out.has "r"
+  else app && made.hasPair "a" "b"
+
+#guard productCheck true
+#guard productCheck false
+
 end SharedOffsets
