@@ -59,12 +59,38 @@ variable {F : Fixes}
 /-- The version `ver` holds one reference, to the whole of `R`. -/
 def Holds (F : Fixes) (st : State σ) (ver R : String) : Prop :=
   ∃ x t ty, st.node? ver = some ⟨ver, .ver (.value x), ty⟩ ∧ st.node? x = some ⟨x, .val (.ref [t]), ty⟩ ∧
-    t.root = R ∧ t.path = [] ∧ t.cond = [] ∧ t.choice = none ∧ t.capture = F.capture R
+    t.root = R ∧ t.path = [] ∧ t.cond = [] ∧ t.choice = none ∧ t.capture = F.capture R ∧
+    (t.capture.isRun = true → ∃ d, F.known.lookup R = some d ∧ d.capture = x)
 
 theorem Holds.kept {st T : State σ} (k : NodesKept st T) {ver R : String} (h : Holds F st ver R) :
     Holds F T ver R := by
   obtain ⟨x, t, ty, h1, h2, h3⟩ := h
   exact ⟨x, t, ty, k _ _ h1, k _ _ h2, h3⟩
+
+/-- A single unconditional plain target cannot supply a range, even an empty one. -/
+theorem plain_not_range {st : State σ} (well : st.WellFormed = true)
+    {name : String} {t : RefTarget} {ty : σ.Ty}
+    (node : st.node? name = some ⟨name, .val (.ref [t]), ty⟩)
+    (cond : t.cond = []) (choice : t.choice = none) (plain : t.capture = .plain)
+    {w : SValuation} {h : Held} (value : contentIn (evalAll σ w st) name = some h) :
+    ∀ rb es ks, h ≠ .range rb es ks := by
+  intro rb es ks eq
+  subst h
+  have got := val_content well (node?_mem node).1 rfl value
+  have selected : t.selected w (evalAll σ w st) = true := by
+    unfold RefTarget.selected
+    rw [cond, choice]
+    rfl
+  simp only [nodeContent, List.find?_cons_of_pos selected, RefTarget.given, plain,
+    Capture.isRun, Capture.mode?, Option.isSome_none, Capture.isSaved, bne_self_eq_false,
+    Bool.false_eq_true, ↓reduceIte] at got
+  split at got
+  · obtain ⟨_, _, bad⟩ := Option.map_eq_some_iff.1 got
+    cases bad
+  · split at got
+    · obtain ⟨_, _, bad⟩ := Option.map_eq_some_iff.1 got
+      cases bad
+    · cases got
 
 /-- The state says of the bindings what the source does, and no reference is to
 one of them. -/
@@ -128,8 +154,8 @@ theorem node_alias {st : State σ} (w : WF st) {x : String} {n : SNode σ} (h : 
 theorem Holds.targets {st : State σ} (w : WF st) {ver R : String} (h : Holds F st ver R) :
     ∃ t, st.targetsOf st.nodes.length ver = [t] ∧ t.root = R ∧ t.path = [] ∧ t.cond = [] ∧ t.choice = none ∧
       t.capture = F.capture R := by
-  obtain ⟨x, t, ty, h1, h2, h3⟩ := h
-  refine ⟨t, ?_, h3⟩
+  obtain ⟨x, t, ty, h1, h2, a, b, c, d, e, _⟩ := h
+  refine ⟨t, ?_, a, b, c, d, e⟩
   have ne : ver ≠ x := fun e => by
     subst e
     rw [h1] at h2
@@ -478,7 +504,10 @@ theorem pair_good (hl : StateLaws σ) (S : F.Sound) {st : State σ} (w : WF st) 
     · cases only R' hR'
       obtain ⟨t, c, node, h1, h2, h3, h4, h5⟩ := formed_ref hb
       obtain ⟨a1, a2, a3⟩ := declare_holds (x := x) (r := r) c node fresh
-      exact ⟨a1, v, t, ty, a2, a3, h1, h2, h3, h4, h5.trans plain.symm⟩
+      refine ⟨a1, v, t, ty, a2, a3, h1, h2, h3, h4, h5.trans plain.symm, ?_⟩
+      intro run
+      rw [h5] at run
+      cases run
     · have hy := only R' hR'
       have captured := hb
       simp only [Act.formedIn, Bool.and_eq_true] at captured

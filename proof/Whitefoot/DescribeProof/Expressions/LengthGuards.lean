@@ -51,24 +51,9 @@ theorem OperandCount.plain (laws : StateLaws σ) (well : st.WellFormed = true)
   change contentIn (evalAll σ w (st.perform (.form name root [] ty none)))
     ((st.perform (.form name root [] ty none)).canon name) = some h at value
   rw [canon] at value
-  have got := val_content after (node?_mem node).1 rfl value
   cases h with
   | owned | ref => trivial
-  | range =>
-    have selected : t.selected w (evalAll σ w (st.perform (.form name root [] ty none))) = true := by
-      unfold RefTarget.selected
-      rw [cond, choice]
-      rfl
-    simp only [nodeContent, List.find?_cons_of_pos selected, RefTarget.given, plain,
-      Capture.isRun, Capture.mode?, Option.isSome_none, Capture.isSaved, bne_self_eq_false,
-      Bool.false_eq_true, ↓reduceIte] at got
-    split at got
-    · obtain ⟨_, _, bad⟩ := Option.map_eq_some_iff.1 got
-      cases bad
-    · split at got
-      · obtain ⟨_, _, bad⟩ := Option.map_eq_some_iff.1 got
-        cases bad
-      · cases got
+  | range => exact False.elim (KnownReferents.plain_not_range after node cond choice plain value _ _ _ rfl)
 
 /-- All object bindings precede the guard. Each triple acts on the
 state left by the earlier handles, including aliases of one object. -/
