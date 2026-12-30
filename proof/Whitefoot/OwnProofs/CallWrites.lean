@@ -463,7 +463,7 @@ private theorem ordinary_changes (d : RowDone C P Ty) (w : Ongoing d.R) (stack :
       (a.kind = .consume → a.updateTarget = false → c.path.length < a.place.path.length) := by
   obtain ⟨x, rfl⟩ := SelectionKept.access_of d.toRowRun mem
   by_cases take : x.access.kind = .consume ∧ x.access.updateTarget = false
-  · rcases WriteSource.consume_origin d.toRowContext x take.1 take.2 with
+  · rcases WriteSource.consume_origin d.toRowContext.toInput x take.1 take.2 with
       ⟨y, root⟩ | ⟨pre, op, dest, post, s, prior, events, boundary, k, i, place⟩
     · obtain ⟨c, hc, over⟩ := origin_allowed d w stack front body within (.own y root) old
       rw [root] at old
@@ -471,7 +471,7 @@ private theorem ordinary_changes (d : RowDone C P Ty) (w : Ongoing d.R) (stack :
       rw [stack] at order
       exact (Ongoing.young (by rw [← front.act]; exact (front_order front.shape order.acts).2.2.1) old).elim
     · have window := origin_allowed d w stack front body within
-        (WriteSource.take_origin d.toRowContext events boundary k)
+        (WriteSource.take_origin d.toRowContext.toInput events boundary k)
       rw [place] at old ⊢
       obtain ⟨c, hc, over⟩ := window old
       obtain ⟨root, path⟩ := ov_covers_iff.mp over
@@ -480,7 +480,7 @@ private theorem ordinary_changes (d : RowDone C P Ty) (w : Ongoing d.R) (stack :
       simp only [Place.below, List.length_append, List.length_cons, List.length_nil]
       omega
   · obtain ⟨c, hc, over⟩ := origin_allowed d w stack front body within
-      (WriteSource.write_origin d.toRowContext x (by simpa [Access.writes] using ne)
+      (WriteSource.write_origin d.toRowContext.toInput x (by simpa [Access.writes] using ne)
         (Access.off_word fun _ eq => by rw [eq] at old; exact old)) old
     exact ⟨c, hc, over, fun kind mark => (take ⟨kind, mark⟩).elim⟩
 

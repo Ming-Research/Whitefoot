@@ -844,6 +844,7 @@ import Whitefoot.OwnProofs.RowEditShares
 import Whitefoot.OwnProofs.Overlap
 import Whitefoot.OwnProofs.SuffixOverlap
 import Whitefoot.OwnProofs.Static
+import Whitefoot.OwnProofs.RowInput
 import Whitefoot.OwnProofs.RowSteps
 import Whitefoot.OwnProofs.RowPrefixPositions
 import Whitefoot.OwnProofs.RowPrefixBindings
@@ -1045,6 +1046,7 @@ import Whitefoot.OwnProofs.HostCalls
 import Whitefoot.OwnProofs.HostPlaces
 import Whitefoot.OwnProofs.HostWrites
 import Whitefoot.OwnProofs.OpenStateShaped
+import Whitefoot.OwnProofs.OpenStateRow
 import Whitefoot.OwnProofs.SharesKept
 import Whitefoot.OwnProofs.WaitingValid
 import Whitefoot.OwnProofs.HostSites
