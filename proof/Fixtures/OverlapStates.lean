@@ -1715,6 +1715,32 @@ private def skippedDeclaration : Bool := Id.run do
 
 #guard skippedDeclaration
 
+/-- Keep the executable function fixed and change only the declaration
+used to read parameter types. The mixed Source is a control for the
+two readers, with no claim that all chapter premises hold. -/
+private def aliasDeclaration (mixed : Bool) : Option Bool := do
+  let program := fun ty => given "  let a = 7_u64;" (ty ++ ") -> result: unit reads(r)")
+    ["  let q = r;", "  let pad = 1_u64;", "  let x = q^;"]
+  let tree ← DeclaredPlaces.treeOf (program "&u64")
+  let other ← DeclaredPlaces.treeOf (program "u64")
+  let original := readSource tree
+  let src := if mixed then {original with decls := (readSource other).decls} else original
+  let f ← src.fn? "f"
+  let q := binderName "q" [0]
+  guard ((boundRefs f [0] [q]).contains q && (usedRefs f [[2]]).contains q)
+  let view := FnReads.of DeclaredPlaces.params src f
+  let t ← view.tys.lookup q
+  return match t with
+    | .owned _ => mixed && (view.formsAt [0]).isNone
+    | .ref _ => !mixed && ((view.formsAt [0]).map Prod.fst == some q)
+    | .unread _ => false
+
+#eval show IO Unit from do
+  for mixed in [false, true] do
+    unless aliasDeclaration mixed == some true do
+      throw (IO.userError s!"alias declaration mismatch control failed with mixed={mixed}")
+
+
 /-- Two explicit sites on one ordered execution. The first member
 rebinds r. A later member reads through the value that left the first
 site. Revival restores the array contents but not the earlier selection. -/
