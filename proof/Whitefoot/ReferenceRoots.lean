@@ -32,9 +32,7 @@ theorem Stored.start (c : Started SiteCode) :
     Stored c.code (Machine.start c : Machine SourcePt).store := by
   intro a r _ h lookup p hp b x eq
   obtain ⟨_, _, _, admits⟩ := Machine.start_selects (EntryStart.mem_of_lookup lookup) hp
-  rw [eq] at admits
-  obtain ⟨rfl, _⟩ : b = ([], 0) ∧ x ∈ c.start.caller.map (·.1) := admits
-  rfl
+  rw [(EntryStart.admits_binding admits eq).1]
 
 theorem Stored.set (before : Stored code s)
     (give : ∀ a r, root = .binding a r → Output code r → ∀ h, value = some h → External h) :
