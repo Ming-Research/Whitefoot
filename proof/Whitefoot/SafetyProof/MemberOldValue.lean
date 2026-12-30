@@ -665,3 +665,57 @@ theorem markingAt {code : SiteCode} {g pt : SourcePt} {act : ActId} {site : Sour
 #print axioms markingAt
 
 end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+open CallProof
+
+private theorem nextFunction (w : MemberAt) (pos : SPos) (phase : Nat) :
+    (w.next {fn := w.fn, pos, phase}).fn = w.fn := by
+  unfold MemberAt.next
+  split <;> rfl
+
+/-- The value comes from the statement at the selected frame. Neither
+the copy number in the redirect nor a displaced read is an input. -/
+theorem indexedMark {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st child : Strand SourcePt} {g f : Frame SourcePt} {es : Entries}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+    (L : MemberLaunch code env ms p j st g es cs q y k)
+    (batch : SourceBatch code (ms j) (ms (j+1)) st g es cs q)
+    (lookup : (ms (j+1)).strand? y = some child) (top : child.frames = [f])
+    {site : SourceSite} (atSite : code.code.siteAt g.point = some site)
+    {fn : SourceFn} (found : code.code.base.source.fn? site.fn = some fn)
+    {m : SoloMember} (member : site.solo[if site.form == .run then k.index else 0]? = some m)
+    (here : f.point.pos ∈ m.positions fn)
+    {i : Nat} {x : SiteCell} (listed : (site.cells code.code.base.params code.code.base.source)[i]? = some x)
+    {v w : Owned} (how : x.how = .mark v)
+    (assigned : let c := MemberCtx.of code.code.base.params code.code.base.source fn site.outer m
+                (c.stmt? f.point.pos).bind (c.markAt f.point.pos) = some (x.root, w))
+    {next : Row SourcePt} {s : Store} {events : List RowEvent}
+    (path : RowPrefix child.reach (Code.rowAt code f.point f.act) (ms (j+1)).store
+      (.write (Place.binding (homeIn g.point.inside g.act x.root) x.root) (.owned w) next) s events) :
+    let dest := Place.binding (homeIn g.point.inside g.act x.root) x.root
+    w = v ∧ code.code.marking.base.params.displaced code.code.base.source f.point f.act = some .vacant ∧
+    (ms (j+1)).store.get? (child.reached dest) = none ∧
+    ({kind := .write, place := child.reached dest} : Access).defined s child.writes = true ∧
+    s.takesAt (child.reached dest) w = true := by
+  have same : f.point.fn = site.fn := by
+    obtain ⟨actual, _, _, _, _, run | loop⟩ := indexedEntry L batch lookup top atSite
+    · obtain ⟨pos, _, _, _, made⟩ := run
+      obtain ⟨pi, _, ⟨_, _, entry⟩ | entry⟩ := RowReasons.siteMember_entry made
+      · exact congrArg SourcePt.fn entry
+      · exact (congrArg SourcePt.fn entry).trans (nextFunction
+          (runMember site.fn actual g.point.inside g.act pos pi (g.point.refs.map (·.1))) pos 0)
+    · obtain ⟨_, _, pi, pos, phase, _, _, _, _, _, _, _, _, _, entry, _⟩ := loop
+      exact (congrArg SourcePt.fn entry).trans (nextFunction
+        (loopMember site.fn actual g.point.inside g.act site.first pi (g.point.refs.map (·.1))) pos phase)
+  obtain ⟨eq, displaced⟩ := markingAt (act := f.act) atSite same found
+    (List.mem_of_getElem? member) here listed how assigned
+  subst w
+  refine ⟨rfl, displaced, ?_⟩
+  obtain ⟨_, _, hit⟩ := sourceCopy L batch lookup atSite listed
+  rw [hit]
+  exact sourceMark L batch lookup atSite listed top how path
+
+#print axioms indexedMark
+
+end Kernel.MemberEntry
