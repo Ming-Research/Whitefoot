@@ -248,7 +248,7 @@ theorem ReturnOrigin.binder [DecidableEq T] {before : Machine SourcePt}
   have kept := RowBinding.root_interval d.toRowContext.toInput (root := .binding d.f.act x)
     (start := (d.captures (pre ++ [ev])).accesses)
     (count := (RowEvent.accesses d.events).length - (d.captures (pre ++ [ev])).accesses)
-    snap (Nat.add_sub_cancel' le).le fun a lo hi =>
+    snap (Nat.le_of_eq (Nat.add_sub_cancel' le)) fun a lo hi =>
       RowOperands.advance_root a.advance _ (away a lo (by rwa [Nat.add_sub_cancel' le] at hi))
   rw [Nat.add_sub_cancel' le, ← pos.2.1, pos.2.2.2.1, Option.map_some, Option.some.injEq,
     written, put] at kept
