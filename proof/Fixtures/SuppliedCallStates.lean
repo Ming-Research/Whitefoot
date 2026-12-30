@@ -353,6 +353,13 @@ private def layoutRows : Bool := Id.run do
 
 #guard layoutRows
 
+-- The supplied name at a resume is present only when its row exists.
+example {a b : LinkedSites} {inv : Inventory} {left right : Inputs} {apps : List Prelude.Application}
+    (l : sourceDefinitions inv left apps = some a.definitions)
+    (r : sourceDefinitions inv right apps = some b.definitions)
+    (base : PointLayout SourcePt) : a.layout base = b.layout base :=
+  LinkedSites.same_layout l r base
+
 /-- A bare object builder has no selected contract. It cannot be the
 whole definition stored by the linker, even with the right instance name. -/
 example {P : Type} {inv : Inventory} {inputs : Inputs} {apps : List Prelude.Application}
