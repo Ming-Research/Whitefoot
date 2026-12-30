@@ -153,6 +153,78 @@ theorem mapped_return_choice {time : Bool} {actual : String} {u : ReadUse}
     exact False.elim (List.not_mem_nil asked)
   · exact return_choice C facts.val (selected reads)
 
+/-- A name used as a position at return has actual content. For a
+selection use only its requested leg. A whole argument instead reads
+the node that supplied the parameter, even after the call writes. -/
+theorem return_mapped_content {info : CallInfo σ} {m : ReadMap} {uses : List ReadUse}
+    {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
+    {before after : Store} {history : σ.History} {W : Owned}
+    (well : st.WellFormed = true) (later : s.WellFormed = true)
+    (sub : ∀ n ∈ st.nodes, n ∈ s.nodes) (keep : KeepsInputs st v w)
+    (formed : CallReads.Formed info st) (args : ReturnArgs σ st info v params)
+    (res : ResultEntry σ info result) (value : Holds1 s w info.result W info.resultTy)
+    (names : m.name = (CallReads.startMap st info).name) (requests : m.requests = some uses)
+    {u : ReadUse} (used : u ∈ uses) {y : String} (mapped : u.mapped m = some y)
+    (available : u.available σ (returnFrame σ params result before after history))
+    (agrees : u.Agrees σ m (returnFrame σ params result before after history)
+      (frameOf σ s (evalAll σ w s) entry after history))
+    (selected : ∀ time, u.selection = some time → ∀ e ty,
+      (returnFrame σ params result before after history).lookup u.root = some e →
+      σ.referent e.ty = some ty → (∀ x, e.held ≠ .owned x) →
+      Mapped s w (fun b => if b then before else after) m u.root e.held ty (fun _ _ => False)) :
+    MappedContent σ s w (frameOf σ s (evalAll σ w s) entry after history) y := by
+  have held : ∀ z U T, Holds1 s w z U T →
+      MappedContent σ s w (frameOf σ s (evalAll σ w s) entry after history) z := by
+    intro z U T h
+    obtain ⟨e, lookup, content, typed⟩ := holds1_lookup later h entry after history
+    refine ⟨e, lookup, ?_, ?_⟩
+    · rw [typed]; exact Holds1.tyOf later h
+    · rw [content]; exact h.content
+  cases time : u.selection with
+  | some b =>
+    obtain ⟨e, T, _, lookup, _, referent, _, shape, _⟩ := available_selection time available
+    have leg := selected b time e T lookup referent (by
+      intro x hx
+      rw [hx] at shape
+      exact shape)
+    obtain ⟨U, T', h⟩ := PointReads.mapped_holds requests used time mapped leg
+    exact held y U T' h
+  | none =>
+    unfold ReadUse.Agrees at agrees
+    rw [time, mapped] at agrees
+    obtain ⟨e, _, lookup, _⟩ := agrees
+    have key : (CallReads.callNames st info).lookup u.root = some y := by
+      unfold ReadUse.mapped at mapped
+      rw [time] at mapped
+      change m.name u.root = some y at mapped
+      rw [names] at mapped
+      exact mapped
+    unfold CallReads.callNames at key
+    rw [List.lookup_cons] at key
+    cases isResult : u.root == info.contract.result with
+    | true =>
+      rw [isResult] at key
+      rw [← Option.some.inj key]
+      exact held _ _ _ value
+    | false =>
+      have member : e ∈ result :: params := List.mem_of_find?_eq_some lookup
+      have root : e.name = u.root := by simpa using List.find?_some lookup
+      rcases List.mem_cons.1 member with eq | param
+      · rw [eq, res.1] at root
+        rw [root, beq_self_eq_true] at isResult
+        contradiction
+      rw [isResult] at key
+      have arg : ((info.values ++ info.refs).map fun (p, x) => (p, st.canon x)).lookup u.root = some y := key
+      obtain ⟨x, passed, _⟩ := CallReads.passed_of formed args param
+      rw [CallReads.lookup_map_snd, ← root, passed.arg, Option.map_some] at arg
+      obtain ⟨n, mem, name, sv, kind⟩ := isVal_mem (show st.isVal (st.canon x) = true from passed.val)
+      have content : contentIn (evalAll σ w s) n.name = some e.held := by
+        rw [content_sub w well later sub n mem, ← keep n mem, name]
+        exact passed.held
+      rw [← Option.some.inj arg, ← name]
+      obtain ⟨_, _, _, _, actual⟩ := PointValues.mapped_value later (sub n mem) kind content entry after history
+      exact actual
+
 theorem Chosen.plain (laws : StateLaws σ) {tg : RefTarget} {p : Place} {base : σ.Ty}
     (choice : Chosen s w entry store versions whole ref q ks ty tg p base)
     (capture : tg.capture = .plain) (plain : s.projectionOf tg.root = none) :
