@@ -136,6 +136,38 @@ example : ¬ Kind.admitsAt OwnFixture.cells ((savedKeyTape 1)[1]?.join)
   change ¬ (false = true)
   decide
 
+/-- The tape of an empty key admits a holder of one byte too. The continuation
+then needs one read past the end of that tape. -/
+theorem saved_width (map holder base p : Place) :
+    ¬ Goes OwnFixture.cells (savedKeyTape 0)
+      (.read holder fun h => Row.mapEntry (.ref map []) h keep) := by
+  change ¬ Goes OwnFixture.cells [some (.run false)] _
+  intro follows
+  cases follows with
+  | read _ _ _ _ next =>
+    have admitted : (Kind.run false).admits OwnFixture.cells (.range base.run [p] []) :=
+      ⟨rfl, by decide +kernel⟩
+    have missing := next (.range base.run [p] []) admitted
+    simp only [Row.mapEntry, Row.readKeyBytes] at missing
+    cases missing
+
+/-- A direct slice can change width without any read of a range binding.
+Here only the upper endpoint is read, and both 0 and 1 have its type. -/
+theorem direct_width (map base p upper : Place) :
+    ¬ Goes OwnFixture.cells [some (.value OwnFixture.cells.word)]
+      (.read upper fun hi =>
+        withRun none (.range base.run [p] []) (.owned (.int 64 false 0)) hi fun h =>
+          Row.mapEntry (.ref map []) h keep) := by
+  intro follows
+  cases follows with
+  | read _ _ _ _ next =>
+    have admitted : (Kind.value OwnFixture.cells.word).admits OwnFixture.cells (.owned (.int 64 false 1)) := by
+      change fitsTy OwnFixture.cells OwnFixture.cells.word (.int 64 false 1) = true
+      decide +kernel
+    have missing := next (.owned (.int 64 false 1)) admitted
+    simp [withRun, Row.mapEntry, Row.readKeyBytes] at missing
+    cases missing
+
 /-! ## Where the map and the set lie
 
 Each program is one borrow. `s` is a struct of a map and a set, `held` a reference
