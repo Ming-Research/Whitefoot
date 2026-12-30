@@ -1628,4 +1628,28 @@ private def sameValueWrite : Bool :=
 #guard orderedOffsets
 #guard sameValueWrite
 
+/-- A member formed r itself and handed it to the caller. The caller's
+target survives the scope exit, but the member's holder does not.
+The new outer record alone also passes when the target was consumed. -/
+private def afterHandBack (moved : Bool) : Bool :=
+  let outer : ActId := ([], 0)
+  let inner : ActId := ([0], 0)
+  let x := Place.binding outer "x"
+  let v := Held.ref x
+  let src := Place.binding inner "r"
+  let dst := Place.binding outer "r"
+  let store : Store := { roots := [(src.root, v), (dst.root, v)], acts := [inner, outer] }
+  let formed := bindEvents inner [("r", v)]
+  let loss : List EvKind := if moved then [.access {kind := .consume, place := x}] else []
+  let prior := Creation.appendEvents #[] [] [] (formed ++ loss)
+  let put := RowEvent.ofWrite {kind := .write, place := dst} dst v
+  let handed := Creation.appendEvents prior [] [] (put.map RowEvent.toEvKind)
+  let ended := Creation.appendEvents handed [] [] [.scopeEnd (store.activationRoots inner)]
+  (refValid prior src.root == !moved) &&
+    !refValid ended src.root && refValid ended dst.root &&
+    !MemberEntry.useAt ended src.root 0 v src.root 0
+
+#guard afterHandBack false
+#guard afterHandBack true
+
 end OverlapStatesProbe
