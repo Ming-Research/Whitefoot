@@ -588,11 +588,11 @@ example (f : RelFrame cs) : ¬ Holds cs f (rel .lt (l64 1) (l64 0)) := by
 
 section Access
 
-open RelProbe (fr setting entryOf u)
+open RelProbe (fr setting u)
 
 private def lower : Stated := rel .lt (v "i") (v "j")
 
-private def extra := entryOf "unrelated" u64 (.owned (u 0))
+private def extra := RelProbe.entryOf "unrelated" u64 (.owned (u 0))
 
 example : Holds setting { fr with roots := extra :: fr.roots } lower := by
   refine CertifiedAt.stepsAtAccess fr (extra :: fr.roots) (rels := [lower]) ?_ ?_ lower (by simp)
@@ -608,7 +608,7 @@ example : Holds setting { fr with roots := extra :: fr.roots } lower := by
     rcases hx with rfl | rfl <;> rfl
 
 /-- A later binding can shadow the lower iteration. -/
-example : ¬ Holds setting { fr with roots := entryOf "i" u64 (.owned (u 5)) :: fr.roots } lower := by
+example : ¬ Holds setting { fr with roots := RelProbe.entryOf "i" u64 (.owned (u 5)) :: fr.roots } lower := by
   change ¬ (some false : Option Bool) = some true
   decide
 
