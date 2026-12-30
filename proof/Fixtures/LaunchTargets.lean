@@ -289,6 +289,16 @@ example {src : Source} {p q : SitePlace} {s : SitePair} (found : sitePairOf src 
     s.key false = p.key ∧ s.key true = q.key :=
   LaunchFrame.actualKeys found outer held
 
+/-- For a source view the callers need no equality of the two keys. -/
+example {base : SourceCodeK} {pt : SourcePt} {site : SourceSite} {k j : Nat}
+    {p q : SitePlace} {s : SitePair} (here : (siteCodeOf base).siteAt pt = some site)
+    (inner : ∀ path ∈ site.inner, path.take site.outer.length = site.outer)
+    (first : ((siteCodeOf base).launchView pt).Lists k p)
+    (second : ((siteCodeOf base).launchView pt).Lists j q)
+    (found : sitePairOf base.source p q = some s) :
+    s.key false = p.key ∧ s.key true = q.key :=
+  LaunchFrame.sourceKeys here inner first second found
+
 example : true ∉ ordersOf (some []) ∧ true ∈ ordersOf none ∧ false ∈ ordersOf none := by
   decide
 
