@@ -132,12 +132,13 @@ fn decimal_multiply(decimal: &Decimal, multiplier: u64) -> result: u64 writes(de
 } {
   doc "The left shift multiplies the held integer by the given power of two, in place and from the least significant digit, and returns the carry out of the most significant digit. Each step is at most nine times 2^60 plus a carry of at most 2^60. The caller prepends the decimal digits of a nonzero carry.";
   let count = decimal^.count;
+  let original_first = decimal^.digits[0_u64];
   let remaining = count;
   let carry = 0_u64;
   loop @digits (
     invariant within: remaining <= count,
     invariant one_left: 1_u64 <= remaining,
-    invariant first: 1_u8 <= decimal^.digits[0_u64],
+    invariant first: decimal^.digits[0_u64] == original_first,
     invariant carry_bound: carry < multiplier,
     invariant forall small(k in 0_u64..decimal^.digits.len): decimal^.digits[k] <= 9_u8
   ) {
@@ -393,7 +394,7 @@ fn decimal_right(decimal: &Decimal, shift: u32) -> result: unit writes(decimal) 
     invariant consumed_digits: written + skipped == index,
     invariant written_bound: written <= 800_u64,
     invariant nonempty: 1_u64 <= written,
-    invariant leading: 1_u8 <= decimal^.digits[0_u64],
+    invariant leading: decimal^.digits[0_u64] == head,
     invariant forall small(k in 0_u64..decimal^.digits.len): decimal^.digits[k] <= 9_u8
   ) {
     let digit = decimal^.digits[index];
@@ -411,7 +412,7 @@ fn decimal_right(decimal: &Decimal, shift: u32) -> result: unit writes(decimal) 
     invariant remainder_bound: remainder <= mask,
     invariant written_bound: written <= 800_u64,
     invariant nonempty: 1_u64 <= written,
-    invariant leading: 1_u8 <= decimal^.digits[0_u64],
+    invariant leading: decimal^.digits[0_u64] == head,
     invariant forall small(k in 0_u64..decimal^.digits.len): decimal^.digits[k] <= 9_u8
   ) {
     if remainder != 0_u64 {

@@ -1354,12 +1354,12 @@ Gate [38390826799](https://github.com/Ming-Research/Whitefoot/actions/runs/38390
 on revision `df95c235ed84c98091acccc941dd61855e9dfabb` reached a later
 refusal in both float-text program tests: FN-9 `InvalidPostconditionReturn`
 at `decimal_round_integer`'s `return value + 1_u64;`
-([decimal.wf](../../../lib/std/float_text/decimal.wf), line 370).
+([decimal.wf, line 370](https://github.com/Ming-Research/Whitefoot/blob/df95c235ed84c98091acccc941dd61855e9dfabb/lib/std/float_text/decimal.wf#L370)).
 The earlier element requirements no longer supplied these tests' first refusal.
 This is observed compiler evidence, not a passing result for the module.
 
-The remaining boundary is distinct from parameter-element admission:
-[FN-9](../../../spec/kernel-spec.md) requires the returned datum to evaluate
+The remaining boundary at that revision was distinct from parameter-element admission.
+[FN-9](https://github.com/Ming-Research/Whitefoot/blob/df95c235ed84c98091acccc941dd61855e9dfabb/spec/kernel-spec.md#L1444) required the returned datum to evaluate
 to an ENT-2 term or constant through the selected-return rules. A computed
 arithmetic expression is neither a returned place nor a selected construction
 operand. Its OP-2 domain proof does not supply an FN-9 result datum. The loop's
@@ -1419,8 +1419,12 @@ attributing a failure to that fact.
 ### A shift selected by decimal depth
 
 The [positive table selection](witnesses/w5b_selected_positive_table.wf)
-isolates the first part of `read_decimal_shift`. A second obligation
-concerns the scale selected by the same depth. For example the scale at
+illustrates the old indexed shift selection. A helper returning only
+the uniform shift bounds 3 through 60 loses the relation to depth at
+the call boundary [CALL-6]. The reader now selects the shift and its
+factor together by matching the depth. Each return has a constant
+shift operand, so the interval at the operation is a singleton [OP-18].
+The contract groups the upper bounds for both results by depth. For example the scale at
 depths one through three cannot exceed 1000. The caller needs the
 implication after the helper has returned, even though deeper entries
 use larger shifts.

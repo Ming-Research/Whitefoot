@@ -203,25 +203,16 @@ fn read_fast(mantissa: u64, exponent: i64) -> value: Option<f64> pure {
   return None<f64>();
 }
 
-const read_decimal_shifts: Array<u32, 19> =[0_u32, 3_u32, 6_u32, 9_u32, 13_u32, 16_u32, 19_u32, 23_u32, 26_u32, 29_u32, 33_u32, 36_u32, 39_u32, 43_u32, 46_u32, 49_u32, 53_u32, 56_u32, 59_u32];
-
-fn read_decimal_shift(power: i64) -> result: u32 pure contract {
-  requires 1_i64 <= power;
-  ensures 3_u32 <= result;
-  ensures result <= 60_u32;
-} {
-  doc "Selects a power of two below ten to the given positive power, capped at 60 bits so the schoolbook digit products fit in u64.";
-  if power < 19_i64 {
-    let index = cvt::<i64, u64>(power);
-    return read_decimal_shifts[index];
-  }
-  return 60_u32;
-}
-
 fn read_decimal_scale(depth: i64) -> (shift: u32, multiplier: u64) pure contract {
   requires 1_i64 <= depth;
   ensures 3_u32 <= shift;
   ensures shift <= 60_u32;
+  ensures bor(3_i64 < depth, shift <= 9_u32);
+  ensures bor(6_i64 < depth, shift <= 19_u32);
+  ensures bor(9_i64 < depth, shift <= 29_u32);
+  ensures bor(12_i64 < depth, shift <= 39_u32);
+  ensures bor(15_i64 < depth, shift <= 49_u32);
+  ensures bor(18_i64 < depth, shift <= 59_u32);
   ensures 2_u64 <= multiplier;
   ensures multiplier <= 1152921504606846976_u64;
   ensures bor(3_i64 < depth, multiplier <= 1000_u64);
@@ -231,10 +222,66 @@ fn read_decimal_scale(depth: i64) -> (shift: u32, multiplier: u64) pure contract
   ensures bor(15_i64 < depth, multiplier <= 1000000000000000_u64);
   ensures bor(18_i64 < depth, multiplier <= 1000000000000000000_u64);
 } {
-  doc "For depths up to eighteen the selected power of two fits in ten to the depth. Grouping depths in threes bounds the new point by two.";
-  let amount = read_decimal_shift(power: depth);
-  let factor = ishl(1_u64, amount);
-  return amount, factor;
+  doc "Selects the largest power of two below ten to the depth, capped at 60 bits. Each arm returns its exponent and factor together. Grouping depths in threes bounds the new point by two.";
+  match depth {
+    1_i64 => {
+      return 3_u32, ishl(1_u64, 3_u32);
+    }
+    2_i64 => {
+      return 6_u32, ishl(1_u64, 6_u32);
+    }
+    3_i64 => {
+      return 9_u32, ishl(1_u64, 9_u32);
+    }
+    4_i64 => {
+      return 13_u32, ishl(1_u64, 13_u32);
+    }
+    5_i64 => {
+      return 16_u32, ishl(1_u64, 16_u32);
+    }
+    6_i64 => {
+      return 19_u32, ishl(1_u64, 19_u32);
+    }
+    7_i64 => {
+      return 23_u32, ishl(1_u64, 23_u32);
+    }
+    8_i64 => {
+      return 26_u32, ishl(1_u64, 26_u32);
+    }
+    9_i64 => {
+      return 29_u32, ishl(1_u64, 29_u32);
+    }
+    10_i64 => {
+      return 33_u32, ishl(1_u64, 33_u32);
+    }
+    11_i64 => {
+      return 36_u32, ishl(1_u64, 36_u32);
+    }
+    12_i64 => {
+      return 39_u32, ishl(1_u64, 39_u32);
+    }
+    13_i64 => {
+      return 43_u32, ishl(1_u64, 43_u32);
+    }
+    14_i64 => {
+      return 46_u32, ishl(1_u64, 46_u32);
+    }
+    15_i64 => {
+      return 49_u32, ishl(1_u64, 49_u32);
+    }
+    16_i64 => {
+      return 53_u32, ishl(1_u64, 53_u32);
+    }
+    17_i64 => {
+      return 56_u32, ishl(1_u64, 56_u32);
+    }
+    18_i64 => {
+      return 59_u32, ishl(1_u64, 59_u32);
+    }
+    else => {
+      return 60_u32, ishl(1_u64, 60_u32);
+    }
+  }
 }
 
 fn decimal_binary_bits(decimal: &Decimal) -> result: u64 writes(decimal) contract {
@@ -258,13 +305,15 @@ fn decimal_binary_bits(decimal: &Decimal) -> result: u64 writes(decimal) contrac
     invariant point_floor: -324_i64 <= decimal^.point,
     invariant point_ceiling: decimal^.point <= 309_i64,
     invariant nonempty: 1_u64 <= decimal^.count,
+    invariant count_bound: decimal^.count <= 800_u64,
+    invariant forall small(k in 0_u64..decimal^.digits.len): decimal^.digits[k] <= 9_u8,
     invariant forall leading_nonzero(k in 0_u64..1_u64): 1_u8 <= decimal^.digits[k]
   ) {
     if 0_i64 < decimal^.point {
     } else {
       break @down;
     }
-    let shift = read_decimal_shift(power: decimal^.point);
+    let (shift, unused_factor) = read_decimal_scale(depth: decimal^.point);
     decimal_right(decimal: decimal, shift: shift);
     let change = cvt::<u32, i64>(shift);
     set exponent = exponent + change;
@@ -276,6 +325,8 @@ fn decimal_binary_bits(decimal: &Decimal) -> result: u64 writes(decimal) contrac
     invariant point_floor: -324_i64 <= decimal^.point,
     invariant point_ceiling: decimal^.point <= 2_i64,
     invariant nonempty: 1_u64 <= decimal^.count,
+    invariant count_bound: decimal^.count <= 800_u64,
+    invariant forall small(k in 0_u64..decimal^.digits.len): decimal^.digits[k] <= 9_u8,
     invariant forall leading_nonzero(k in 0_u64..1_u64): 1_u8 <= decimal^.digits[k]
   ) {
     if 0_i64 < decimal^.point {
@@ -309,6 +360,8 @@ fn decimal_binary_bits(decimal: &Decimal) -> result: u64 writes(decimal) contrac
     invariant point_floor: -200020_i64 <= decimal^.point,
     invariant point_ceiling: decimal^.point <= 2_i64,
     invariant nonempty: 1_u64 <= decimal^.count,
+    invariant count_bound: decimal^.count <= 800_u64,
+    invariant forall small(k in 0_u64..decimal^.digits.len): decimal^.digits[k] <= 9_u8,
     invariant forall leading_nonzero(k in 0_u64..1_u64): 1_u8 <= decimal^.digits[k]
   ) {
     if exponent < -1022_i64 {
