@@ -611,6 +611,15 @@ struct DocumentCheck {
     verified_rejections: BTreeSet<String>,
 }
 
+fn following_diagnostic<'a>(lines: &[&str], blocks: &'a [Fence], last: usize) -> Option<&'a Fence> {
+    blocks.get(last + 1).filter(|next| {
+        next.info.split_whitespace().next() == Some("whitefoot-output")
+            && lines[blocks[last].closing + 1..next.opening]
+                .iter()
+                .all(|line| markdown_blank(line))
+    })
+}
+
 fn check_document(path: &Path, text: &str) -> DocumentCheck {
     let lines = text.split_inclusive('\n').collect::<Vec<_>>();
     let blocks = fences(&lines);
@@ -684,6 +693,10 @@ fn check_document(path: &Path, text: &str) -> DocumentCheck {
                     continue;
                 }
             };
+            // The next iteration reports the forbidden block as unattached.
+            if following_diagnostic(&lines, &blocks, end - 1).is_some() {
+                continue;
+            }
             let result = std::panic::catch_unwind(|| check_program(&example.expectation, &program));
             match result {
                 Ok(errors) if errors.is_empty() => {
@@ -707,12 +720,7 @@ fn check_document(path: &Path, text: &str) -> DocumentCheck {
             }
             continue;
         }
-        let next = blocks.get(index + 1).filter(|next| {
-            next.info.split_whitespace().next() == Some("whitefoot-output")
-                && lines[block.closing + 1..next.opening]
-                    .iter()
-                    .all(|line| markdown_blank(line))
-        });
+        let next = following_diagnostic(&lines, &blocks, index);
         let expected_output = match (&example.expectation, next) {
             (Expectation::Reject(_), Some(output)) => {
                 attached_output = Some(index + 1);
@@ -1315,6 +1323,24 @@ fn coverage_records_the_verified_first_rule_of_a_module_example() {
     assert_eq!(report.failures.len(), 1, "{:?}", report.failures);
     assert!(report.failures[0].contains("../main.wf"));
     assert!(report.verified_rejections.is_empty());
+
+    let specification = "Rejection: [MOD-5] at the source, payload its location.";
+    for (output, failure_count) in [
+        ("```whitefoot-output\noutput\n```\n", 1),
+        ("```whitefoot-output\n", 2),
+    ] {
+        let malformed = format!("{text}\n{output}");
+        let report = check_document(Path::new("fixture.md"), &malformed);
+        assert_eq!(report.failures.len(), failure_count, "{:?}", report.failures);
+        assert!(report.failures[0].contains("actual unattached output"));
+        if failure_count == 2 {
+            assert!(report.failures[1].contains("expected closing fence"));
+        }
+        assert_eq!(
+            missing_manual_rejections(specification, &report.verified_rejections),
+            ["MOD-5"]
+        );
+    }
 }
 
 #[test]
