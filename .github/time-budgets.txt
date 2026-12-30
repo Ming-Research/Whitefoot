@@ -64,10 +64,6 @@ scale proof-build-part 30 100
 
 label                           epyc-7763  epyc-9v74  epyc-9v45  xeon-8573c  xeon-6975p  macos  windows
 
-# Temporary float-text-check.yml; initial budgets await its first CI sample.
-compiler/float-text-build        190    -      -
-compiler/float-text-module       60     -      -
-
 # gate.yml, static group
 check/static                    120        120        105        115         120         470    -
 repository-invariants           50         55         40         60          35          165    -
