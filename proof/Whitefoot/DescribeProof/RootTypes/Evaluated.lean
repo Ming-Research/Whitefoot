@@ -174,16 +174,25 @@ theorem Rooted.along (hl : StateLaws σ) {rd : ActReads σ} {B : String → Opti
   ⟨fun ty ht => (h x r hx).1 ty (rootTyOf_back hl w hf still ht),
     fun u hu ty ht => (h x r hx).2 u hu ty (rootTyOf_back hl w hf still ht)⟩
 
-/-- The type `o` is the one the place's path reaches: from its name's type, or
-from what that refers to; or from the elements of the run its first range step
-`s` forms of the place that the steps `above` it reach. -/
+/-- The initial ordinary path and the cut that leads from its first
+range to the borrow used for the final steps. -/
+def RunStart (pr : String) (x : Tok) (above : List Tree) (s : Tree) (rest : List Tree) : Prop :=
+  ∃ front first more rb held path,
+    above ++ s :: rest = front ++ first :: more ∧
+    (∀ a ∈ front, hasNode a.kids "range_tail" = false) ∧ hasNode first.kids "range_tail" = true ∧
+    Below front held path ∧
+    runBorrow? (.node pr (.node "pbase" [.leaf x] :: (front ++ [first]))) = some rb ∧
+    runSuffix? (.node pr (.node "pbase" [.leaf x] :: (front ++ [first]))) more =
+      some (.node pr (.node "pbase" [.leaf x] :: (above ++ [s])), rest)
+
+/-- The type reached from the binding, its referent or the last run. -/
 structure PlaceTyped (rd : ActReads σ) (B : String → Option σ.Ty) (p : Tree) (o : Option σ.Ty) : Prop where
   below : ∀ x steps held path t u, p.kids = .node "pbase" [.leaf x] :: steps → Below steps held path →
     startTy (B x.text) held = some t → pathTy σ t path = some u → o = some u
-  run : ∀ x above s rest held path run path' ty t u,
+  run : ∀ x above s rest run path' ty t u,
     p.kids = .node "pbase" [.leaf x] :: (above ++ s :: rest) →
-    (∀ a ∈ above, hasNode a.kids "range_tail" = false) → hasNode s.kids "range_tail" = true →
-    Below above held path → (rd.names.lookup x.text).isSome = true →
+    RunStart p.prod x above s rest → hasNode s.kids "range_tail" = true →
+    (rd.names.lookup x.text).isSome = true →
     runBorrow? (.node p.prod (.node "pbase" [.leaf x] :: (above ++ [s]))) = some run →
     StepsAs rest path' → State.startsAtOffset path' = true →
     rd.exprTy (borrowOf (.node p.prod (.node "pbase" [.leaf x] :: (above ++ [s])))) = some ty →
@@ -602,6 +611,7 @@ theorem place_reaches (hl : StateLaws σ) {rd : ActReads σ} {B : String → Opt
     (∀ r t u, q.root = some r → S.rootTyOf r = some t → pathTy σ t q.path = some u → o = some u) ∧
       ∀ ref t u, q.through = some ref → (valueTy S ref).bind σ.referent = some t →
         (∀ ty, HasRun S ref ty → State.startsAtOffset q.path = true) → pathTy σ t q.path = some u → o = some u := by
+  have made := h
   cases fuel with
   | zero =>
     unfold placeActs at h
@@ -614,6 +624,8 @@ theorem place_reaches (hl : StateLaws σ) {rd : ActReads σ} {B : String → Opt
       dsimp only at h
       split at h
       · next s rest hd =>
+        obtain ⟨⟨last, tail⟩, selected, h⟩ := Option.bind_eq_some_iff.1 h
+        obtain ⟨above, step, whole, rfl, finalRange⟩ := placeSuffix_parts hk hd selected
         obtain ⟨rb, hb, h⟩ := Option.bind_eq_some_iff.1 h
         obtain ⟨⟨as, source⟩, hrun, h⟩ := Option.bind_eq_some_iff.1 h
         obtain ⟨⟨bs, path⟩, hsteps, h⟩ := Option.bind_eq_some_iff.1 h
@@ -636,17 +648,14 @@ theorem place_reaches (hl : StateLaws σ) {rd : ActReads σ} {B : String → Opt
             (congrArg (List.take (steps.takeWhile fun s => !hasNode s.kids "range_tail").length) cut).trans
               (take_own _ _)
           rw [hk, List.take_succ_cons, own] <;> rfl
-        rw [formed_] at hb hrun hty
-        have base : rb.base =
-            .node p.prod (.node "pbase" [.leaf x] :: steps.takeWhile fun s => !hasNode s.kids "range_tail") := by
-          rw [run_base hb]
-          show Tree.node p.prod ((Tree.node "pbase" [.leaf x] :: (steps.takeWhile fun s =>
-            !hasNode s.kids "range_tail")) ++ [s]).dropLast = _
-          rw [List.dropLast_concat]
-        obtain ⟨held, above, reach⟩ := run_below hrun base no
-        exact typed.run x _ s rest held above rb path ty t u
-          (hk.trans (congrArg (Tree.node "pbase" [.leaf x] :: ·) cut)) no (by simpa using ranged) reach
-          (by rw [hr]; rfl) hb (steps_as _ _ _ _ _ hsteps) (offset ty has) hty ht hu
+        rw [formed_] at selected
+        have firstRange : hasNode s.kids "range_tail" = true := by simpa using ranged
+        obtain ⟨initial, held, prefix, first, reach⟩ := place_initial made
+          (hk.trans (congrArg (Tree.node "pbase" [.leaf x] :: ·) cut)) no firstRange
+        exact typed.run x above step tail rb path ty t u
+          (hk.trans (congrArg (Tree.node "pbase" [.leaf x] :: ·) whole))
+          ⟨_, s, rest, initial, held, prefix, whole.symm.trans cut, no, firstRange, reach, first, selected⟩
+          (finalRange firstRange) (by rw [hr]; rfl) hb (steps_as _ _ _ _ _ hsteps) (offset ty has) hty ht hu
       · cases steps with
         | cons s rest =>
           dsimp only at h
