@@ -113,9 +113,43 @@ theorem retained {Q T : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q}
   rw [← act]
   exact direct rows sites permitted cut.running key
 
+/-- Restrict the producer search to the interval after installation.
+An equal rewrite may change the last log entry without changing the
+selection. No reference record is assumed for an arbitrary value. -/
+theorem selectedSince {ms : Nat → Machine SourcePt} {j t : Nat} {x : ActId}
+    {key : String} {v : Held} (run : RunTo c env ms t) (early : j < t)
+    (get : (ms t).store.root? (.binding x key) = some v)
+    (initial : (ms (j+1)).store.root? (.binding x key) = some v → ∃ z, v.sel? = some z)
+    (changed : ∀ i, j < i → i < t → ∀ src, stepAt c env (ms i) src = some (ms (i+1)) →
+      (ms i).store.root? (.binding x key) ≠ some v →
+      (∀ k, i < k → k ≤ t → (ms k).store.root? (.binding x key) = some v) →
+      ∃ z, v.sel? = some z) : ∃ z, v.sel? = some z := by
+  induction t with
+  | zero => omega
+  | succ t ih =>
+    by_cases first : j = t
+    · subst t
+      exact initial get
+    have before : j < t := by omega
+    by_cases old : (ms t).store.root? (.binding x key) = some v
+    · apply ih (run.before (Nat.le_succ t)) before old
+      intro i after lt src step different kept
+      apply changed i after (Nat.lt_succ_of_lt lt) src step different
+      intro k later le
+      rcases Nat.eq_or_lt_of_le le with eq | prior
+      · exact eq.symm ▸ get
+      · exact kept k later (Nat.le_of_lt_succ prior)
+    · obtain ⟨src, step⟩ := run.2 t (Nat.lt_succ_self t)
+      apply changed t before (Nat.lt_succ_self t) src step old
+      intro k later le
+      have eq : k = t+1 := Nat.le_antisymm le later
+      exact eq.symm ▸ get
+
+#print axioms selectedSince
+
 /-- Specialize at the actual return turn, using the launch reading for
-that prefix. Private typing is needed only for the identified member,
-region and receiving name. -/
+that prefix. Only a subsequent change of the returned value requires
+a classification from the producer of that change. -/
 theorem retainedAt {Q T : Type} [DecidableEq T] {J : Judges Q}
     {view : LaunchReading SourcePt Q T} {ty : SourceTyping}
     {r : Realization T SourcePt} {ms : Nat → Machine SourcePt}
@@ -129,23 +163,31 @@ theorem retainedAt {Q T : Type} [DecidableEq T] {J : Judges Q}
     (identify : ∀ s st fr name owner names store events n a now,
       HandBackAt c r env ms t n s st fr name owner names store events a now →
       ∃ w : MemberAt, fr.point.caller = some (.member w) ∧ fr.point.phase = memberReturnPhase)
-    (privateValue : ∀ st fr (w : MemberAt) f outside key,
+    (classify : ∀ st fr (w : MemberAt) f outside key,
       RunningFrame c env (ms t) s st fr → fr.act = x →
       fr.point.caller = some (.member w) → fr.point.phase = memberReturnPhase →
       c.code.hasMember w = true → c.code.base.source.fn? w.fn = some f →
       w.bound = boundRefs f w.region outside → key ∈ w.bound →
       a.place = Place.binding (w.owner x key) key →
-      ∀ v, (ms t).store.root? (.binding x key) = some v → ∃ z, v.sel? = some z) :
+      ∀ j s₀ st₀ g, BeginsAt c env (ms j) s₀ st₀ g (ms (j+1)) x →
+      ∀ v i, j < i → i < t → ∀ src, stepAt c env (ms i) src = some (ms (i+1)) →
+      (ms i).store.root? (.binding x key) ≠ some v →
+      (∀ k, i < k → k ≤ t → (ms k).store.root? (.binding x key) = some v) →
+      ∃ z, v.sel? = some z) :
     (ms (t+1)).store.holdsReference a.place.root = true := by
   have occurrence := back
-  obtain ⟨_, _, _, owner, _, _, _, _, _, _, key, _, _, path, _, dest⟩ := occurrence
+  obtain ⟨_, _, _, owner, _, _, _, _, _, _, key, _, _, _, _, dest⟩ := occurrence
   have off : ¬ BegunFrom c env ms p A (owner key) :=
     fun h => passed.not_own (congrArg Place.root dest) h
-  obtain ⟨j, _, _, _, _, _, _, early, _⟩ := path.layer run lt below off
-  obtain ⟨st, fr, w, f, outside, active, act, role, phase, placed, fn, bound, mem, same⟩ :=
-    HandBackHomes.receiver inputs (run.before (Nat.le_of_lt lt)) identify back dest
-  have selected := privateValue st fr w f outside key active act role phase placed fn bound mem
-    (by rw [same]; exact dest)
+  obtain ⟨st, fr, w, f, outside, active, act, role, phase, placed, fn, bound, mem, same, plainName,
+    j, early, s₀, st₀, g, begins, initial⟩ :=
+    HandBackHomes.receiverInitial inputs (run.before (Nat.le_of_lt lt)) identify back dest
+  have different : w.owner x key ≠ x := fun eq => off ((same.symm.trans eq).symm ▸ below)
+  have selected : ∀ v, (ms t).store.root? (.binding x key) = some v → ∃ z, v.sel? = some z := by
+    intro v get
+    exact selectedSince (run.before (Nat.le_of_lt lt)) early get (initial key different plainName v)
+      (classify st fr w f outside key active act role phase placed fn bound mem
+        (by rw [same]; exact dest) j s₀ st₀ g begins v)
   cases t with
   | zero => omega
   | succ i =>
