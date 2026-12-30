@@ -161,7 +161,7 @@ def Boundary (m : Event) (st : Strand SourcePt) (f : Frame SourcePt) (u : Row So
         (i.sourceStore m) (u.storeBefore st.reach f.point (i.sourceStore m)) f rest (m.counts f.origin).started
         (execRow st.reach u (i.sourceStore m) []) = true) ∨
     ∃ below tail name, rest = below :: tail ∧
-      MemberControl.ends d.nodes f below (Code.rowAt i.code f.point f.act) = true ∧
+      OrderedReturn d.nodes i.code m st f below ∧
       d.memberEnd f.point = some name
 
 /-- Per-step inputs for #2370 and #2327. The selected pair is for the
@@ -403,7 +403,22 @@ def GuardValues {R : Reader} (i : Input R) (w : Witness R) : Prop :=
     ∀ value, ({ kind := .read, place := p } : Access).defined m.store (hd.held o) = true →
       m.store.get? p = some value → Kind.admitsAt (R.cells i.src) (accessKind c (w.types.runs fn) sa) value
 
+/-- Use the resumed node's body and this witness's range classification.
+The actual row, with its intermediate stores, determines the read order. -/
+def HandBackValues {R : Reader} (i : Input R) (w : Witness R) : Prop :=
+  ∀ m s st f below tail name (a : MemberAt) n ns,
+    OrderedFrame i.code i.env m s st f → st.frames = f :: below :: tail →
+    w.memberEnd f.point = some name → f.point.caller = some (.member a) →
+    i.code.code.hasMember a = true → f.point.phase = memberReturnPhase →
+    MemberControl.resumes w.nodeOf f below = true →
+    (a.bound.filter fun x => (Place.binding f.act x).outsideCopies) = n :: ns →
+    ∃ fn j b, w.nodeOf.memberEnd f.point = some (fn, j) ∧ (R.bodies i.src)[fn]? = some b ∧
+      (∀ x ∈ n :: ns, ∃ ty, b.decl? x = some (ty, .ref)) ∧
+      RowAnswers (R.cells i.src) st.reach (Code.rowAt i.code f.point f.act)
+        ((n :: ns).map (bindingKind b (w.types.runs fn))) m.store
+
 structure OrderedLaunchParts : Prop where
+  handBack : OnLaunch false HandBackValues
   row : OnLaunch false RowValues
   guard : OnLaunch false GuardValues
   statements : OnLaunch false fun i _ => StatementsAreDefined (P := SourcePt) i.code i.env
@@ -421,17 +436,26 @@ theorem OrderedLaunchParts.readTapes (p : OrderedLaunchParts) :
   · intro run
     have running : RunningFrame i.code i.env m s st f := ⟨reach, live, lookup, pending, run, fs, frames⟩
     rcases origin.row s st f fs running frames with ⟨fn, j, c, a, node, point, found⟩ |
-        ⟨below, tail, name, _, ends, marked⟩
+        ⟨below, tail, name, stack, ends, marked⟩
     · have tried := h.ownership.attempts free m s st f fn j c a node ⟨running, limit⟩ point found
       exact .inl ⟨fn, j, c, a, node, (keyWidths (w.ownVal m f)).key, point, found,
         p.row i w h free launched mode m s st f fn j c a node ⟨running, limit⟩ active point found tried⟩
     · have member := h.calls.members.1 f.point name marked
-      have empty : Code.rowAt i.code f.point f.act = .finish (.ret []) := member.2.2.2 f.act
-      rw [show Code.rowAt (R.started i.src i.start i.base.entry.2.formed) f.point f.act =
-        .finish (.ret []) from empty] at ends
-      change MemberControl.resumes w.nodeOf f below = true at ends
-      simp only [MemberControl.resumes, Bool.and_eq_true, Option.isNone_iff_eq_none] at ends
-      refine .inr ⟨ends.1.1.1, empty, ?_⟩
+      have returned : MemberControl.resumes w.nodeOf f below = true ∧
+          ReturnReads (R.cells i.src) (R.bodies i.src) w.types.runs st.reach f.act m.store
+            (Code.rowAt i.code f.point f.act) := by
+        rcases ends with ⟨empty, ends⟩ | ⟨a, role, placed, phase, resumes, plain, n, ns, u, es, names, steps⟩
+        · rw [empty] at ends
+          exact ⟨ends, .inl empty⟩
+        · obtain ⟨fn, j, b, _, body, declared, answers⟩ :=
+            p.handBack i w h free launched mode m s st f below tail name a n ns
+              ⟨running, limit⟩ (by rw [frames, stack]) marked role placed phase resumes names
+          have eq := DescribeProof.Loop.returnRow role placed phase f.act
+          rw [names] at eq
+          exact ⟨resumes, .inr ⟨a.owner f.act, n, ns, u, es, fn, b, eq, plain, steps, body, declared, answers⟩⟩
+      obtain ⟨resumes, reads⟩ := returned
+      simp only [MemberControl.resumes, Bool.and_eq_true, Option.isNone_iff_eq_none] at resumes
+      refine .inr ⟨resumes.1.1.1, reads, ?_⟩
       intro fn j g body site
       have absent : (R.layout i.src).site f.point = none := member.1
       rw [absent] at site

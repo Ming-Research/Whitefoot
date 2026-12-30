@@ -255,8 +255,19 @@ variable {T K : Type} [DecidableEq T] {x : SourceTypes T} {b : Started SiteCode}
   {pr : Nat → Nat → Query T → Bool} {bodies : OwnProgram T} {nodeOf : SourcePt → Option (Nat × Nat)}
   {fns : Prog T K} {site : SourcePt → Option (String × Nat)}
 
-/-- A running frame gives its row reads or finishes an empty return
-without a dispatch. Atomic guards retain the same read obligations. -/
+/-- The empty row needs no tape. A handback reads a declared reference
+for each name before deciding whether to write it back. -/
+def ReturnReads {T P : Type} [DecidableEq T] (tc : TypeCells T) (bodies : OwnProgram T)
+    (runs : Nat → String → Option Bool) (r : StrandReach) (own : ActId) (t : Store) (row : Row P) : Prop :=
+  row = .finish (.ret []) ∨
+    ∃ owner n ns u es fn b, row = Row.handBackEach own owner (n :: ns) ∧
+      r.redirect = [] ∧ HandBack.Steps own owner r (n :: ns) t [] u es ∧
+      bodies[fn]? = some b ∧
+      (∀ x ∈ n :: ns, ∃ ty, b.decl? x = some (ty, .ref)) ∧
+      RowAnswers tc r row ((n :: ns).map (bindingKind b (runs fn))) t
+
+/-- A running frame gives its row reads or a non-dispatching return.
+Atomic guards retain the same read obligations. -/
 def ReadsWithReturns {T K C P : Type} [DecidableEq T] [Code C P] (c : C) (env : Env) (tc : TypeCells T)
     (pr : Nat → Nat → Query T → Bool) (bodies : OwnProgram T) (nodeOf : P → Option (Nat × Nat))
     (runs : Nat → String → Option Bool) (prog : Prog T K) (whereAt : P → Option (String × Nat)) : Prop :=
@@ -266,7 +277,7 @@ def ReadsWithReturns {T K C P : Type} [DecidableEq T] [Code C P] (c : C) (env : 
     (x.mode = .run → (∃ fn j cx a node kw, nodeOf f.point = some (fn, j) ∧
       nodeAt? tc bodies pr fn j = some (cx, a, node) ∧
       RowAnswers tc x.reach (Code.rowAt c f.point f.act) (nodeTape kw cx (runs fn) a node) m.store) ∨
-      (nodeOf f.point = none ∧ Code.rowAt c f.point f.act = .finish (.ret []) ∧
+      (nodeOf f.point = none ∧ ReturnReads tc bodies runs x.reach f.act m.store (Code.rowAt c f.point f.act) ∧
         ∀ fn i (g : Fn T K) (body : BodyView T), whereAt f.point = some (fn, i) → prog.fn? fn = some g → g.body = some body →
           i ≠ body.normalExit → i ≠ body.returnSink → operandType (body.node i) = none)) ∧
     ∀ o h seen next, x.mode = .atomic o h seen next → h.words.length ≤ seen.length →
@@ -292,8 +303,11 @@ theorem typingStopsWithReturns (rows : TypedRowsEnd) (typed : SourceTyped x b.co
   · rcases row run with ⟨fn, j, c, a, node, kw, at_, found, answers⟩ | ⟨_, empty, _⟩
     · exact ((rows T x tc b.code f.point f.act _ typed.sound).1
         (typed.rows f.point f.act fn j c a node kw at_ found)).stuck answers exec owner
-    · rw [empty] at exec
-      cases exec
+    · rcases empty with empty | ⟨owner, n, ns, u, es, fn, b, rowEq, plain, steps, _⟩
+      · rw [empty] at exec
+        cases exec
+      · rw [rowEq, HandBack.Steps.run plain steps] at exec
+        cases exec
   · obtain ⟨fn, j, c, a, node, kw, at_, found, begins, answers⟩ := guard o hd seen next waits all others
     exact ((rows T x tc b.code f.point f.act _ typed.sound).2.1
       (typed.guards f.point fn j c a node kw at_ found begins) o hd next _ may).stuck answers test owner

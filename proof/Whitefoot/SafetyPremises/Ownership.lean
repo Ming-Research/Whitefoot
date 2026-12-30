@@ -40,14 +40,26 @@ def OrderedHeader (m : Machine SourcePt) : Prop :=
       nodeAt? (R.cells src) (R.bodies src) (R.answers src) fn j = some (c, a, node) ∧
       node.beginsAtomic = true
 
-/-- The row's actual node, or both chapters' marks of the empty return.
+/-- A return keeps the lower frame and the actual store at the end point.
+Even a skipped write reads a binding. The steps record all those reads. -/
+def OrderedReturn {T : Type} (nodes : NodeMap SourcePt T) (code : Started SiteCode)
+    (m : Machine SourcePt) (st : Strand SourcePt) (f below : Frame SourcePt) : Prop :=
+  let row := Code.rowAt code f.point f.act
+  (row = .finish (.ret []) ∧ MemberControl.ends nodes f below row = true) ∨
+    ∃ w : MemberAt, f.point.caller = some (.member w) ∧ code.code.hasMember w = true ∧
+      f.point.phase = memberReturnPhase ∧ MemberControl.resumes nodes f below = true ∧
+      st.reach.redirect = [] ∧
+      ∃ n ns u es, (w.bound.filter fun x => (Place.binding f.act x).outsideCopies) = n :: ns ∧
+        HandBack.Steps f.act (w.owner f.act) st.reach (n :: ns) m.store [] u es
+
+/-- The row's actual node, or both chapters' marks of the return.
 The ownership stop exclusion alone would lose this distinction. -/
 structure OrderedOrigins (m : Machine SourcePt) : Prop where
   row : ∀ s st f fs, RunningFrame (R.started src start received) env m s st f → st.frames = f :: fs →
     (∃ fn j c a node, w.nodeOf f.point = some (fn, j) ∧
       nodeAt? (R.cells src) (R.bodies src) (R.answers src) fn j = some (c, a, node)) ∨
     ∃ below tail name, fs = below :: tail ∧
-      MemberControl.ends w.nodeOf f below (Code.rowAt (R.started src start received) f.point f.act) = true ∧
+      OrderedReturn w.nodeOf (R.started src start received) m st f below ∧
       w.memberEnd f.point = some name
   header : OrderedHeader w src m
 
