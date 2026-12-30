@@ -2572,6 +2572,8 @@ import Whitefoot.QueryPath
 import Whitefoot.QueryBase
 import Whitefoot.QueryMeasures
 import Whitefoot.QuerySites
+import Whitefoot.QueryOperations
+import Whitefoot.QueryOrigins
 import Whitefoot.QueryAnswers
 import Whitefoot.DescribeProof.SitePrepares
 import Whitefoot.DescribeProof.SiteReturn
