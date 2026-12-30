@@ -326,7 +326,7 @@ private def clearAtSource : Bool := Id.run do
   let w := Owned.fullArray [.int 8 false 7]
   let st : Store := { roots := [(.binding caller "w", .owned w), (.binding a "window", .ref p)], acts := [a, caller] }
   let .outside why := sites.rowAt entry a | return false
-  let .ok out _ (.scopeExit _ _ next) := execRow {} (dispatch entry a) st [] | return false
+  let .ok out _ (.scopeExit [] [] next) := execRow {} (dispatch entry a) st [] | return false
   let some (.owned v) := out.get? p | return false
   let some view := (WindowLayout.machine false).view v | return false
   let .finish (.ret [.unit]) := dispatch next a | return false
@@ -335,6 +335,29 @@ private def clearAtSource : Bool := Id.run do
     view.len == 0 && view.cap == 1 && next == resumePt 1
 
 #guard clearAtSource
+
+-- Distinguish the two pending owners and their walks before any
+-- release runs. The array has no unused slot.
+private def clearOwners : Bool := Id.run do
+  let ty := shared u8
+  let slots := Ty.prelude "Slots" [ty] [.lit 2]
+  let app : Prelude.Application := { id := "discard", name := "clear", types := [slots, ty] }
+  let some c := LinkedSites.ofSource (Inventory.of []) {} (CallForms.params [])
+    { aliases := [], fns := [] } [app] [] | return false
+  let a : ActId := ([], 1)
+  let caller : ActId := ([], 0)
+  let p := Place.binding caller "w"
+  let w := Owned.fullArray [.handle ([], 3), .handle ([], 7)]
+  let st : Store := { roots := [(p.root, .owned w), (.binding a "window", .ref p)], acts := [a, caller] }
+  let .ok out _ (.scopeExit ["%cleared0", "%cleared1"] [(x, fx), (y, fy)] next) :=
+    execRow {} (Code.rowAt c (suppliedPt 0) a) st [] | return false
+  let some (.owned vx) := out.get? x | return false
+  let some (.owned vy) := out.get? y | return false
+  let .ok _ [] (.ret [.unit]) := execRow {} (Code.rowAt c next a) out [] | return false
+  return x == Place.binding a "%cleared0" && y == Place.binding a "%cleared1" &&
+    fx vx == [([], 3)] && fy vy == [([], 7)] && next == resumePt 0
+
+#guard clearOwners
 
 private def freeAtSource : Bool := Id.run do
   let app : Prelude.Application := { id := "dispose", name := "free_empty", types := [slots1] }
@@ -369,7 +392,8 @@ example {c : LinkedSites} {inv : Inventory} {inputs : Inputs} {apps : List Prelu
       ArgumentSteps (executionCells inv inputs) a reach s sel.fn.boundary.params hs es u ∧
       OperandReads reach u hs vs ws reads ∧
       row.eval Layouts.machine (sel.fn.boundary.params.map (·.type)) vs = some out ∧
-      out.windows.length = ws.length ∧ WindowExit row out (resumePt i) ctl :=
+      out.windows.length = ws.length ∧ WindowExit (executionCells inv inputs) a
+        (sel.fn.boundary.params.map (·.type)) row out (resumePt i) ctl :=
   (LinkedSites.window_entry linked index chosen lookup kept ran).2
 
 /-- An ordinary point keeps its site. A supplied name only labels
