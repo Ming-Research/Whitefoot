@@ -453,7 +453,7 @@ theorem arrival_edges (covered : StepStaysCovered) {w : Witness R} {permits : Ho
       unfold Strand.goesOn
       rw [mode1, frames1]
       rfl
-    have edge := stepsMade.goes describedMade s g left.2.1 sourceG nocall n1 st1 f stepC none1 found1 goesOn act1 strand store
+    have edge := stepsMade.goes describedMade s g left.2.1 sourceG nocall n1 st1 f stepC live1 none1 found1 goesOn act1 strand store
       events ctl running row
     have shut := closed (by
       rintro o hd next rfl
@@ -523,7 +523,7 @@ theorem arrival_edges (covered : StepStaysCovered) {w : Witness R} {permits : Ho
         rw [mode1, frames1, frame]
         rfl
       obtain ⟨inputs, edge⟩ : R.EdgeTaken src made earlier s g f n1 st1 n1.view [] :=
-        stepsMade.goes describedMade s g left.2.1 sourceG nocall n1 st1 f stepC none1 found1 goesOn (by rw [frame]) strand store
+        stepsMade.goes describedMade s g left.2.1 sourceG nocall n1 st1 f stepC live1 none1 found1 goesOn (by rw [frame]) strand store
           events _ running row
       refine ⟨made, earlier, n1, st1, _, _, inputs, left.1, List.suffix_refl _, sub1,
         .inl left.2.1, edge,

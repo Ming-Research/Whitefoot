@@ -114,11 +114,11 @@ theorem edge_operands (laws : StateLaws σ) (taken : ActsTaken σ S acts a b pri
     intro pre one post name eq
     cases pre <;> cases eq
   | cons act acts ih =>
-    obtain ⟨mid, _, origin, takenTail⟩ := FormsProof.taken_cons taken
+    obtain ⟨mid, _, source, remaining⟩ := taken_cons taken
     obtain ⟨head, tail⟩ := Bool.and_eq_true_iff.mp formed
     obtain ⟨first, edge, rest⟩ := kept_head kept
     have after : (S.perform act).known = S.known := known [act] acts rfl
-    obtain ⟨u, from_, covered, move, next_⟩ := ih takenTail (perform_addsWF laws wf act head).2 tail rest
+    obtain ⟨u, from_, covered, move, next_⟩ := ih remaining (perform_addsWF laws wf act head).2 tail rest
       (fun pre post eq => (known (act :: pre) post (by rw [eq]; rfl)).trans after.symm)
     have same : u.took = mid.took ∧ u.place = mid.place := by
       rcases covered with c | ⟨_, eq, same⟩
@@ -126,7 +126,7 @@ theorem edge_operands (laws : StateLaws σ) (taken : ActsTaken σ S acts a b pri
       · rw [eq, same]
         exact ⟨took, place⟩
     obtain ⟨v, input, cover, step, advance⟩ :=
-      ReadyOperands.advance laws wf head edge first after (origin u from_) same.1 same.2
+      ReadyOperands.advance laws wf head edge first after (source u from_) same.1 same.2
     refine ⟨v, input, .inl cover, fun x old => move x (step x old), ?_⟩
     intro was
     obtain ⟨now, makes⟩ := advance was

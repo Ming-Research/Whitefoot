@@ -1850,7 +1850,7 @@ private theorem RowRun.new_capture_lookup (d : RowRun C P Ty) {pre : List (Ev Ty
   rw [cert_lookup_append_some head]
   simp [f, capture]
 
-private theorem RowRun.formation_checked (d : RowRun C P Ty) {pre post : List (Ev Ty)}
+theorem RowRun.formation_checked (d : RowRun C P Ty) {pre post : List (Ev Ty)}
     {s : Store} {prior : List RowEvent} {e : Ev Ty} (he : d.node.evs = pre ++ e :: post)
     (boundary : d.boundary pre s prior) :
     d.formations pre e s prior := by

@@ -104,6 +104,7 @@ import Fixtures.FirstCaseDivision
 import Fixtures.OverlapCase
 import Fixtures.OverlapArguments
 import Fixtures.MemberProbe
+import Fixtures.CellDomains
 import Fixtures.RowPlaces
 import Fixtures.FrozenBorrow
 import Fixtures.AccumulatedForms
@@ -120,10 +121,18 @@ import Fixtures.FieldRows
 import Fixtures.CopyChanges
 import Fixtures.SavedParts
 import Fixtures.SiteStates
+import Fixtures.MemberQuotients
+import Fixtures.MemberResultCases
+import Fixtures.MemberResults
+import Fixtures.MemberClauses
 import Fixtures.DerivedSites
 import Fixtures.NestedSites
 import Fixtures.SiteCertificates
 import Fixtures.SiteComparisons
+import Fixtures.SiteCornerCertificates
+import Fixtures.SiteCornerOverlaps
+import Fixtures.SiteCornerRefusals
+import Fixtures.SiteCornerRuns
 import Fixtures.SiteCornersTesting
 import Fixtures.SiteLaunches
 import Fixtures.LaunchReferences
@@ -440,6 +449,8 @@ import Fixtures.StateJudgmentsTesting
 import Fixtures.InvariantFormationTesting
 import Fixtures.StartedCallsTesting
 import Fixtures.CallForms
+import Fixtures.SuppliedRuns
+import Fixtures.SuppliedSites
 import Fixtures.CallFormsTesting
 import Fixtures.LinkedRegions
 import Fixtures.SuppliedInvariants
@@ -461,6 +472,7 @@ import Fixtures.ReferenceCounterexamples
 import Fixtures.SettingLaws
 import Fixtures.ValidityDigest
 import Fixtures.ChapterSetting
+import Fixtures.EntrySelectors
 import Fixtures.ChapterRowsTesting
 import Fixtures.ArrivalMoments
 import Fixtures.AtomicArrivals
@@ -475,6 +487,11 @@ import Fixtures.JoinRootsTesting
 import Fixtures.SelectedReferencesTesting
 import Fixtures.SelectedReferences
 import Fixtures.RunSlots
+import Fixtures.SavedPlaces
+import Fixtures.SavedStorage
+import Fixtures.OlderVersionRuns
+import Fixtures.InsertedElements
+import Fixtures.SavedWindow
 import Fixtures.JoinInputs
 import Fixtures.TemporaryBases
 import Fixtures.TemporaryReferences
@@ -582,6 +599,7 @@ import Fixtures.TailTransfers
 import Fixtures.ReferentTypes
 import Fixtures.ReplacedSlots
 import Fixtures.SelectedRuns
+import Fixtures.SubRunsTesting
 import Fixtures.ReusedReads
 import Fixtures.WordReferents
 import Fixtures.StoreWays
@@ -591,6 +609,11 @@ import Fixtures.EndedTemporaries
 import Fixtures.TemporaryWays
 import Fixtures.WrittenValues
 import Fixtures.FoundReads
+import Fixtures.OffsetReads
+import Fixtures.ParentRuns
+import Fixtures.HeldSubscripts
+import Fixtures.PlacePremises
+import Fixtures.PayloadPlaces
 import Fixtures.EndedTemporariesTesting
 import Fixtures.HeldSubscriptsTesting
 import Fixtures.KeptWays

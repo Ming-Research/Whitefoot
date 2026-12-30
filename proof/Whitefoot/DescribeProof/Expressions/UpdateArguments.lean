@@ -178,6 +178,7 @@ theorem update_tail (H : Known w permits src env start received m prior) (ready 
     (typed : (f.point.pos, written (placeExpr place)) ∈ typedExprs fn)
     (more : PartsOf rd fuel (others.map (·.2)) (ps.map fun p => (p.2.1, p.2.2.1)))
     (rest : ∀ n ∈ others.map (·.2), n.prod = "atom" ∧ (f.point.pos, written (atomExpr n)) ∈ typedExprs fn)
+    (origins : ∀ n ∈ others.map (·.2), RowOrigin R src f fn rd f.point.pos written n)
     (transfer : FormsProof.OnEdge R src f st (head.2.1 ++ ps.flatMap (·.2.1)))
     (edge : EdgeOf R src m prior s f (head.2.1 ++ ps.flatMap (·.2.1)) st (R.reading src m prior s f) inputs)
     (placed : NamesPlaced rd.names f.readAct st (R.reading src m prior s f) inputs)
@@ -217,7 +218,7 @@ theorem update_tail (H : Known w permits src env start received m prior) (ready 
       exact H.whole s f strand ready found u _ path)
   have walked := arguments_evaluated given (fun n => (operands_taken H.places H.forms H.entries H.selections given n).2)
     (later := []) (fuel := fuel') (k := fin) (st := st.applyAll head.2.1) (b := b)
-    (held := out) (acc := acc) more rest (by rw [List.append_nil]; exact next) (placed.after first quiet) row
+    (held := out) (acc := acc) more rest origins (by rw [List.append_nil]; exact next) (placed.after first quiet) row
     present
   cases walked with
   | stops why walk _ =>
@@ -244,7 +245,7 @@ theorem update_tail (H : Known w permits src env start received m prior) (ready 
       refine ⟨old :: hs, ?_, _, .cons (operand_kept H.base.laws taken wf formed tail here v holds covers) stands⟩
       rw [eq, List.map_cons, List.zip_cons_cons]
 
-private theorem at_measure (at_ : At R src f.point fn tree rd fuel written) :
+theorem at_measure (at_ : At R src f.point fn tree rd fuel written) :
     rd.measure = measured? (R.params src) (R.source src) := by
   have listed := at_.listed
   unfold rowReads at listed
@@ -279,7 +280,9 @@ theorem update_evaluated (H : Known w permits src env start received m prior) (r
     (read : updateActs rd fuel dc param place nm result site ver = some (before, info, put))
     (names : ∀ x y : String, nm s!"argument {x}" = nm s!"argument {y}" → x = y)
     (is : place.prod = "place") (typed : (f.point.pos, written (placeExpr place)) ∈ typedExprs fn)
+    (origin : RowOrigin R src f fn rd f.point.pos written place)
     (rest : ∀ n ∈ others.map (·.2), n.prod = "atom" ∧ (f.point.pos, written (atomExpr n)) ∈ typedExprs fn)
+    (origins : ∀ n ∈ others.map (·.2), RowOrigin R src f fn rd f.point.pos written n)
     {fuel' : Nat} {fin : Place → Held → List (String × Held) → Row SourcePt}
     {Q : List (String × Held) → Control SourcePt → Prop}
     (row : Code.rowAt (R.code src) f.point f.act =
@@ -328,7 +331,7 @@ theorem update_evaluated (H : Known w permits src env start received m prior) (r
   have given := H.for_walk (s := s) at_
     (takingWalk H.runs H.tries ready found (H.straight ready found) H.writes)
     ready (fun e => e) (fun stands => stands.valid) (fun no => absurd trivial no)
-  rcases target_read (fun n => (operands_taken H.places H.forms H.entries H.selections given n).1) (fuel := fuel') is none_ typed one
+  rcases target_read (fun n => (operands_taken H.places H.forms H.entries H.selections given n).1) (fuel := fuel') is none_ typed origin one
       edge placed (enter := enter) (moves := moves) atRow with
     ⟨why, stop, _⟩ | ⟨acc, q, y, t, b, out, first, says, path, off, next⟩
   · rw [actual, takeUpdated] at ran
@@ -347,7 +350,7 @@ theorem update_evaluated (H : Known w permits src env start received m prior) (r
   obtain ⟨last, replay, same⟩ := replay
   obtain ⟨b', out', args', captured, agree, entered⟩ :=
     update_tail H ready found (store := store) (param := param) at_ (H.begin_walk state stands) (a := a) (head := head) (ps := ps)
-      one typed more rest on edge placed first says (fuel' := fuel') (fin := fin q y) (Q := Q) next replay
+      one typed more rest origins on edge placed first says (fuel' := fuel') (fin := fin q y) (Q := Q) next replay
       (present q y b.store t acc path off last replay (same.imp id And.left)) (fun xs t' acc' ended => by
         obtain ⟨eq, passed⟩ := ends q y xs t' acc' last ended
         refine ⟨eq, passed, ?_⟩

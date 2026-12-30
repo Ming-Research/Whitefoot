@@ -379,7 +379,7 @@ private def received (text : String) (picks : List Pick) (ty : Ty) : Option Bool
 #eval expectNone "a call statement drops a written function's handle" <|
   let env := answering [(([], 0), statusV 4)]
   match (link writtenHandle (news 1) [] env (typed := releasingResults)).map fun l => Kernel.run l.code env 4000 with
-  | some (.ended h m) => problem (statusOf h == some 4 && allEnded 1 m) "the object outlives the statement"
+  | some (.ended h m) => problem (resultStatus h == some 4 && allEnded 1 m) "the object outlives the statement"
   | _ => ["the run does not end"]
 -- Parameters that give no release leave the result no place, and the callee's return stops.
 #guard (stops writtenBox [("box_new", [.int 64 false], [])]).contains whyResultReleaseWork

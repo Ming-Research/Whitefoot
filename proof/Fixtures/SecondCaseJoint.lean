@@ -79,7 +79,7 @@ def nextMoment (k : Moment) (m : M) : Moment :=
 
 /-- The execution ends by the root's normal return with status zero. -/
 def lastMoment (k : Moment) (m : M) : Bool :=
-  k.ok && (decide (m.ended = some (.owned (exitStatusValue 0))) && !m.endedByHost)
+  k.ok && (decide (m.ended = some [(.owned (exitStatusValue 0))]) && !m.endedByHost)
 
 /-- The evidence is there at each machine of the one execution that reads
 nothing of its environment. -/
@@ -426,7 +426,7 @@ theorem coveredAt (walked : Enumerated) (ex : Execution secondCaseLowered env (m
 /-- The execution that reads nothing of its environment ends normally with
 status zero. -/
 theorem endsNormally (walked : Enumerated) : ∃ m, Reaches secondCaseLowered inputs start m ∧
-    Final secondCaseLowered inputs m ∧ m.ended = some (.owned (exitStatusValue 0)) ∧ m.endedByHost = false := by
+    Final secondCaseLowered inputs m ∧ m.ended = some [(.owned (exitStatusValue 0))] ∧ m.endedByHost = false := by
   obtain ⟨m, reach, final⟩ := walk_ends walked (.refl _)
   obtain ⟨w, path⟩ := reaches_iff_path.mp reach
   have h := walk_final walked path final

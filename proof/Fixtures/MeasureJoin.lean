@@ -62,7 +62,7 @@ private def probe (base : Nat) : Option (List (Nat × Bool)) := do
   let (last, samples) := rest.foldl (fun (k, xs) next =>
     let after := SecondCaseWalk.advanceWith code sym k next
     (after, xs ++ (sample src sym after).toList)) (start, [])
-  guard (last.problems.isEmpty && last.prev.ended == some (.owned (exitStatusValue 0)))
+  guard (last.problems.isEmpty && last.prev.ended == some [(.owned (exitStatusValue 0))])
   return samples
 
 #guard probe 3 == some [(1, true)]
@@ -112,7 +112,7 @@ private def composed (base : Nat) (kept : Bool) : Option (List Seen) := do
   let (last, found) := rest.foldl (fun (k, xs) next =>
     let after := SecondCaseWalk.advanceWith code sym k next
     (after, xs ++ (seen src sym k.prev after).toList)) (start, [])
-  guard (last.problems.isEmpty && last.prev.ended == some (.owned (exitStatusValue 0)))
+  guard (last.problems.isEmpty && last.prev.ended == some [(.owned (exitStatusValue 0))])
   return found
 
 -- In `fill` the measured array stays the one at entry while the loop and the

@@ -23,14 +23,14 @@ open Kernel OwnFixture
 
 theorem final_state {m : M} (reach : Reaches secondCaseLowered inputs start m)
     (final : Final secondCaseLowered inputs m) :
-    m.ended = some (.owned (exitStatusValue 0)) ∧ m.endedByHost = false ∧ ¬ Race m.trace := by
+    m.ended = some [(.owned (exitStatusValue 0))] ∧ m.endedByHost = false ∧ ¬ Race m.trace := by
   obtain ⟨w, hw⟩ := reaches_iff_path.mp reach
   have h := walk_final enumerated hw final
   simp only [lastMoment, Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq] at h
   exact ⟨h.2.1, h.2.2, raceFree enumerated reach⟩
 
 theorem ends : ∃ m, Reaches secondCaseLowered inputs start m ∧ Final secondCaseLowered inputs m ∧
-    m.ended = some (.owned (exitStatusValue 0)) ∧ m.endedByHost = false :=
+    m.ended = some [(.owned (exitStatusValue 0))] ∧ m.endedByHost = false :=
   endsNormally enumerated
 
 theorem realization (env : Env) :

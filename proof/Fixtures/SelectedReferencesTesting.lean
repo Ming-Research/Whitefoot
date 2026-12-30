@@ -339,7 +339,7 @@ private def contendedRun (order : List StrandId) : Except String (List String ×
   let code : SourceCode := { source := src, params := contendedParams }
   let sym := Kernel.srcCode contendedParams (tracedParams tree) src
   let ms := turns code order 400 (Machine.start code)
-  if (ms.getLast?.bind (·.ended)).bind statusOf != some 0 then .error "the run does not end with status 0" else
+  if (ms.getLast?.bind (·.ended)).bind resultStatus != some 0 then .error "the run does not end with status 0" else
   let found ← ms.zipIdx.mapM fun ((m, i) : Machine SourcePt × Nat) => (readyOf m).mapM fun (s, f) => do
     let some st := stateAt sym (ObligationProblem.derives (σ := tracedOf (typeDeclsOf tree))) (SPt.of f.point)
       | .error s!"no state at {f.point.fn} {f.point.pos} {f.point.phase}"

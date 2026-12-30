@@ -365,6 +365,10 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
   {s : StrandId} {f : Frame SourcePt} {Q : Type} {E : Prop} {K : Walking (R.setting src) Q f.readAct E} {fn : SourceFn}
   {rd : ActReads (R.setting src)} {q : SPos} {written : Tree → Tree}
 
+theorem origin_operands {e : Tree} (origin : RowOrigin R src f fn rd q written e) :
+    ∀ n ∈ operandsOf e, RowOrigin R src f fn rd q written n :=
+  operand_fit (P := StepOrigin R src f fn rd q written) (e := e) origin
+
 /-- The reference given by a direct borrow names a place at that moment.
 The next operand starts in exactly the store left by its predecessor. -/
 def OperandsPresent {σ : StateSetting} {act : ActId} (K : Walking σ Q act E) (prm : RowParams)
@@ -391,7 +395,8 @@ theorem operands_with_borrows (given : OperandPremises env start received m prio
     written)
     (atoms : ∀ n, AtomsTo K fn rd q written n) {fuel fuel' : Nat} {ns : List Tree}
     {ps : List (List (Act (R.setting src)) × String)} (made : PartsOf rd fuel' ns ps)
-    (typed : ∀ n ∈ ns, n.prod = "atom" ∧ (q, written (atomExpr n)) ∈ typedExprs fn) :
+    (typed : ∀ n ∈ ns, n.prod = "atom" ∧ (q, written (atomExpr n)) ∈ typedExprs fn)
+    (origins : ∀ n ∈ ns, RowOrigin R src f fn rd q written n) :
     ∀ {later st b held acc} {k : List Held → Row Q}, K.Edge (ps.flatMap (·.1) ++ later) st b held →
       NamesPlaced rd.names f.readAct st b held →
       K.Stands (withAtoms (R.params src) (R.source src) f.readAct rd.names fuel ns k) acc st b →
@@ -419,7 +424,7 @@ theorem operands_with_borrows (given : OperandPremises env start received m prio
       exact edge
     have rootless : Rootless p.1 := atom_rootless (x := p.2) one
     have others : Rootless (ps.flatMap (·.1)) := more.rootless
-    have first := atom_evaluated atoms (fuel := fuel) (acts := p.1) (x := p.2) atom reads one (k :=
+    have first := atom_evaluated atoms (fuel := fuel) (acts := p.1) (x := p.2) atom reads (origins n List.mem_cons_self) one (k :=
       (fun x => withAtoms (R.params src) (R.source src) f.readAct rd.names fuel ns fun xs => k (x :: xs))) edge
       placed row present.1
     refine first.bind_walk (V := fun x k => withAtoms (R.params src) (R.source src) f.readAct rd.names fuel ns fun xs =>
@@ -432,7 +437,7 @@ theorem operands_with_borrows (given : OperandPremises env start received m prio
     have here : ∀ v, out v → CoversUnder (R.setting src) (st.applyAll p.1) c v →
         OperandStands rd (st.applyAll p.1) v (.node "atom" ak) p.2 x := fun v holds covers =>
       ⟨t, is, node, (value v holds covers).1, (value v holds covers).2 t is⟩
-    have rest := ih (fun n hn => typed n (List.mem_cons_of_mem _ hn))
+    have rest := ih (fun n hn => typed n (List.mem_cons_of_mem _ hn)) (fun n hn => origins n (List.mem_cons_of_mem _ hn))
       edge' (placed.after taken rootless) row' (present.2 _ _ _ walkOne)
     exact (rest.adds (says' := fun st _ v xs => OperandsStand rd st v (.node "atom" ak :: ns) (p.2 :: ps.map Prod.snd)
       (x :: xs)) fun c' out' taken' v holds covers xs stands =>
@@ -447,6 +452,7 @@ theorem operands_evaluated (given : OperandPremises env start received m prior s
     (atoms : ∀ n, AtomsTo K fn rd q written n) {fuel fuel' : Nat} {ns : List Tree}
     {ps : List (List (Act (R.setting src)) × String)} (made : PartsOf rd fuel' ns ps)
     (typed : ∀ n ∈ ns, n.prod = "atom" ∧ (q, written (atomExpr n)) ∈ typedExprs fn)
+    (origins : ∀ n ∈ ns, RowOrigin R src f fn rd q written n)
     (values : ∀ n ∈ ns, borrowedOutright (atomExpr n) = none) :
     ∀ {later st b held acc} {k : List Held → Row Q}, K.Edge (ps.flatMap (·.1) ++ later) st b held →
       NamesPlaced rd.names f.readAct st b held →
@@ -454,7 +460,7 @@ theorem operands_evaluated (given : OperandPremises env start received m prior s
       Evaluated K (withAtoms (R.params src) (R.source src) f.readAct rd.names fuel ns) k (ps.flatMap (·.1))
         (fun st _ v hs => OperandsStand rd st v ns (ps.map (·.2)) hs) (fun _ _ => True) [] acc st b held := by
   intro later st b held acc k edge placed row
-  exact operands_with_borrows given atoms made typed edge placed row (.of_values values _)
+  exact operands_with_borrows given atoms made typed origins edge placed row (.of_values values _)
 
 /-- An expression that applies a row walks its operands and then the row, and
 its acts are those of the operands and then the row's. -/
@@ -553,6 +559,7 @@ theorem operation_taken (given : OperandPremises env start received m prior s f 
     written)
     (atoms : ∀ n, AtomsTo K fn rd q written n) {e : Tree} {r : String} {args : List Tree}
     (applied : rowApplied (R.params src) (R.source src) e = some (r, args)) (typed : (q, written e) ∈ typedExprs fn)
+    (origin : RowOrigin R src f fn rd q written e)
     {fuel fuel' : Nat} {name x : String} {acts : List (Act (R.setting src))}
     (gives : exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel' name e =
       some (acts, x)) {later : List (Act (R.setting src))} {st : State (R.setting src)} {b : ArrivalAt (R.setting src)}
@@ -570,6 +577,18 @@ theorem operation_taken (given : OperandPremises env start received m prior s f 
   obtain ⟨mv, held_, back, _, _⟩ := reading
   have values : ∀ n ∈ args, borrowedOutright (atomExpr n) = none := fun n hn =>
     outright_back h.reads hf held_ (by rw [← back]; exact (operands n hn).2) (by rw [← back]; exact plain n hn)
+  have args_ : operandsOf e = args := by
+    unfold rowApplied at applied
+    dsimp only at applied
+    split at applied
+    · next hk => cases applied; simp only [operandsOf, hk]
+    · next hk => cases applied; simp only [operandsOf, hk]
+    · next hk =>
+      split at applied
+      · cases applied
+        simp only [operandsOf, hk]
+      · cases applied
+    · cases applied
   obtain ⟨spelling, targs, ps, ty, rfl, walk, made, rfl, rfl, call⟩ :=
     operation_shape applied gives Q f.readAct rd.names fuel
   have key : rowKeyParts (rowKeyOf spelling targs) = (spelling, targs) := by
@@ -581,7 +600,8 @@ theorem operation_taken (given : OperandPremises env start received m prior s f 
   rw [funext walk]
   rw [walk] at row
   rw [List.append_assoc] at edge
-  have first := operands_evaluated given atoms (fuel := fuel) made operands values edge placed row
+  have first := operands_evaluated given atoms (fuel := fuel) made operands
+    (fun n hn => origin_operands origin n (by rw [args_]; exact hn)) values edge placed row
   refine first.then_ends (V := fun hs => operated (R.params src) spelling targs hs)
     fun events hs _ c out taken _ value _ stand => ?_
   have rootless : Rootless (ps.flatMap (·.1)) := fun act mem =>

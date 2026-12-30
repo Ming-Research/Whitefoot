@@ -201,9 +201,9 @@ theorem realizationOfRows (rows : RunningRows env) :
   have h := static_ok
   unfold staticPremises at h
   simp only [Bool.and_eq_true] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩ := h
   exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, ⟨rfl, fun _ => rfl⟩,
-    ⟨.empty rfl (fun _ => rfl) (by decide +kernel) (by decide +kernel), h10⟩,
+    .empty rfl (fun _ => rfl) (by decide +kernel) (by decide +kernel),
     fun _ _ => ⟨fun _ _ _ _ _ run frames => frameRealizedB_spec ins_eq frames (row_ok rows run).1,
       fun _ _ _ _ _ _ _ _ _ yes => (no_apart yes).elim⟩,
     ⟨fun m _ => no_create rows m, fun m _ => host_fits passed m⟩, fun m m' src _ => kept passed m m' src,

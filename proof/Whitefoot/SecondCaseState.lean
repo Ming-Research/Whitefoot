@@ -366,15 +366,25 @@ def exprTyWith (prm : RowParams) (src : Source) (field : MT → String → Optio
 /-- The type of each binding of a function, by its root: its parameters,
 then, statement by statement, each `let`'s initializer's type, or that of the
 first expression delivered to it, and a counted loop's binder and captures the
-lower endpoint's. -/
+lower endpoint's. The site reader also supplies the types of owned payloads. -/
 def bindingsWith (f : SourceFn) (params : List (String × MT)) (field : MT → String → Option (Nat × MT))
-    (expr : List (String × MT) → Tree → Option MT) : List (String × MT) :=
+    (expr : List (String × MT) → Tree → Option MT)
+    (payload : MT → String → String → Option MT := fun _ _ _ => none) : List (String × MT) :=
   let depth := (f.body.map (·.tokens.length)).sum + 1
   (positionsIn depth f.body []).foldl (init := params) fun acc pos =>
     let env := (scopeAt f pos).filterMap fun (n, b) => (List.lookup b acc).map (n, ·)
     match stmtAt f.body pos with
     | some s0 =>
       let s := s0.stmt
+      let acc := match ((valueForm? s).getD s).kids.find? (·.prod == "expr") with
+        | some e =>
+          (armsOf s).zipIdx.flatMap (fun (arm, k) =>
+            (armBinders arm).filterMap fun (fld, x) => do
+              let tag ← firstLeaf? arm.kids
+              let t ← expr env e
+              let u ← payload t tag.text fld
+              return (binderName x (pos ++ [k]), u)) ++ acc
+        | none => acc
       if s.prod == "let_stmt" then
         match s.kids, (s.kids.find? (·.prod == "ordinary_let_rhs")).bind fun (r : Tree) => r.kids.find? (·.prod == "expr") with
         | _ :: .leaf x :: _, some e =>

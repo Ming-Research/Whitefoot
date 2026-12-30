@@ -264,7 +264,21 @@ theorem ChosenOperand.entries (laws : StateLaws σ) (wf : WF S) {map set : Strin
   have node : (S.perform (.entries name len map set t e)).node? name = some ⟨name, .val (.ref
       ((S.targetsOf S.nodes.length map).filterMap (S.entriesTarget (S.canon map) (S.canon set)))), t⟩ :=
     DescribeProof.RootTypes.node_formed (fresh_name fresh) (bne_iff_ne.1 ne) _ _ _ _ _ _ _ _
-  have ok := entriesTarget_ok wf hmap hset
+  have ok : ∀ x ∈ (S.targetsOf S.nodes.length map).filterMap
+      (S.entriesTarget (S.canon map) (S.canon set)), TargetOk S x := by
+    intro x hu
+    obtain ⟨t, ht, hm⟩ := List.mem_filterMap.1 hu
+    unfold State.entriesTarget at hm
+    obtain ⟨ver, hv, rfl⟩ := Option.map_eq_some_iff.1 hm
+    have ho := targetsOf_ok wf S.nodes.length map t ht
+    refine ⟨has_of_isVer (root_isVer wf hv), ho.path, fun y hy => ?_⟩
+    have hy' : y ∈ (([S.canon set] ++ [S.canon map]) ++ (none : Option String).toList) ++ choiceReads t.choice := hy
+    rcases List.mem_append.1 hy' with hy' | hy'
+    · simp only [Option.toList_none, List.append_nil, List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hy'
+      rcases hy' with rfl | rfl
+      · exact has_of_isVal hset
+      · exact has_of_isVal hmap
+    · exact ho.operands y (List.mem_append_right _ hy')
   have live : (S.targetsOf S.nodes.length map).filter (RefTarget.selected u (evalAll σ u S)) ≠ [] := by
     intro empty
     have member := (node?_mem node).1
