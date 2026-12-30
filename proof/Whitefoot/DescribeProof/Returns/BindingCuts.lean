@@ -9,12 +9,68 @@ import Whitefoot.DescribeProof.Returns.Binding
 
 namespace Kernel.DescribeProof.Returns
 
-open OwnWriteApart Formed
+open OwnWriteApart _root_.Kernel.DescribeProof.Formed
 
 variable {R : Reader} {src : SourceProgram} {made : Machine SourcePt}
   {earlier : List (Machine SourcePt)} {s : StrandId} {g : Frame SourcePt}
   {q : SPt} {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
   {st : State (R.setting src)} {inputs args : SValuation → Prop} {a1 a2 b : ArrivalAt (R.setting src)}
+
+/-- The source edge supplies the restrictions on declarations. Formation
+comes from the continuation itself, including acts following a release. -/
+theorem continuation_acts (accepts : R.Accepts src) (reads : R.Reads src)
+    (at_ : ArgumentsAt R src made earlier s g q before info after st inputs a1 args) :
+    Opening.Closed after ∧
+      (callContinuation (R.setting src) (st.applyAll before) info).actsFormed after = true := by
+  have mem := HeaderCounters.into_mem at_.into fun e => by cases e
+  constructor
+  · rw [symbolic_table] at mem
+    obtain ⟨f, hf, listed⟩ := List.mem_flatMap.mp mem
+    obtain ⟨_, _, entry, table, _⟩ := part_built R src reads f hf
+    obtain ⟨e, he, _, _, c, called, _, sub⟩ := CallEdges.table_call_after entry (table ▸ listed) rfl
+    have flat := AtomicPoints.not_nested accepts.contexts hf
+    have shut := (AtomicPoints.symEdges_inside _ _ _ flat e (edge_from he).1).2 c called
+    exact fun act here => shut act (sub here)
+  · have here := (acceptedCodeFormed R src accepts reads).2 q (RootsLive.listed_order accepts reads mem)
+    unfold SymCode.formedAt at here
+    dsimp only at here
+    rw [at_.into, Bool.and_eq_true] at here
+    have formed := here.2
+    have state : stateAt (R.symbolic src) (R.derives src) (SPt.of g.point) = some st := at_.state
+    simp only [Into.formedIn, state, Option.map_some, Option.getD_some, Bool.and_eq_true] at formed
+    exact formed.2
+
+private theorem closed_step {a : ArrivalAt (R.setting src)} {act : Act (R.setting src)} {v : SValuation}
+    (taken : ActTaken (R.setting src) st v a b act) (shut : Opening.opening act = false)
+    (here : a.place = (R.reading src made earlier s g).place) : b.place = a.place := by
+  funext r
+  by_cases placed : FormsProof.placed act = some r
+  · cases act <;> simp only [FormsProof.placed, reduceCtorEq, Option.some.injEq] at placed
+    case declare x root y ver =>
+      subst r
+      obtain ⟨p, hp, _, _, _, _, _, _, _, _, _, keep⟩ := taken
+      have own : referentBinding root = none :=
+        Option.isNone_iff_eq_none.mp (Option.isSome_eq_false_iff.mp shut)
+      have old := (congrFun here _).trans (FormsProof.reading_place own)
+      rw [hp, keep _ old, old]
+    case atomic => cases shut
+  · exact (FormsProof.act_keeps taken).2.2 r placed
+
+/-- A declaration in a continuation can give a binding a value, but its
+location is already determined by the calling activation. -/
+theorem closed_places {a : ArrivalAt (R.setting src)} {acts : List (Act (R.setting src))}
+    {prior out : SValuation → Prop} (taken : ActsTaken (R.setting src) st acts a b prior out)
+    (shut : Opening.Closed acts) (here : a.place = (R.reading src made earlier s g).place)
+    (admits : ∃ v, out v ∧ CoversUnder (R.setting src) (st.applyAll acts) b v) :
+    b.place = (R.reading src made earlier s g).place := by
+  induction acts generalizing st a prior with
+  | nil => cases taken; exact here
+  | cons act acts ih =>
+    obtain ⟨mid, values, from_, rest⟩ := FormsProof.taken_cons taken
+    obtain ⟨u, hu, _⟩ := (FormsProof.acts_back rest admits).1
+    obtain ⟨_, _, _, _, _, one, _⟩ := from_ u hu
+    have eq := closed_step one (shut act List.mem_cons_self) here
+    exact ih rest (fun x mem => shut x (List.mem_cons_of_mem _ mem)) (eq.trans here) admits
 
 /-- Only the calling machine needs a description here. No value or
 history of an actual return is used to obtain the binding placement. -/
@@ -45,10 +101,12 @@ theorem binding_at_cut {w : Witness R} {permits : HostPermits} {env : Env}
     i j node.node body fn view n o node.code node.view
   obtain ⟨closed, formed⟩ := continuation_acts h.accepts h.reads at_
   rw [cut, FormsProof.actsFormed_append, Bool.and_eq_true] at formed
-  have one := (Bool.and_eq_true.mp formed.2).1
-  have shut : Opening.Closed first := fun act mem => closed act (cut.symm ▸ List.mem_append_left _ mem)
+  have written := formed.2
+  rw [State.actsFormed, Bool.and_eq_true] at written
+  rw [cut] at closed
+  have shut : Opening.Closed first := fun act mem => closed act (List.mem_append_left _ mem)
   have placed := closed_places taken shut (same.2.1.trans at_.place) ⟨u, hu, cov⟩
   exact binding_writeback reaches outside (fun x => .inl (congrFun placed x)) h.laws cov
-    (formed_rooted one rfl) ordinary binding path kind ver
+    (formed_rooted written.1 rfl) ordinary binding path kind ver
 
 end Kernel.DescribeProof.Returns
