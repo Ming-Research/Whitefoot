@@ -1111,3 +1111,26 @@ example {src : Source} (fn : String) (q : SPos) (c : SrcCode (siteStateSetting s
   SoloTable.iteration_entry c fn q w e acts h found
 
 end SiteCertificates
+
+namespace SiteCertificates
+open Kernel
+
+/-- A surviving index must have an input at the base and on every
+listed back edge, even when the other candidates failed. -/
+example {src : Source} {fn : String} {m : SoloMember} {c : SrcCode (siteStateSetting src)}
+    {dropped : List (SPt × Nat)} {before after : List SPt} {p e q : SPt}
+    {acts back : List (Act (siteStateSetting src))} {h : HeaderInfo} {inv : HeaderInvariant} {k : Nat}
+    (order : c.order = before ++ p :: after)
+    (edge : SymCode.into c p = .header e acts h)
+    (listed : (p, Into.header e acts h) ∈ c.table)
+    (mine : m.holds fn p = true) (candidate : (inv, k) ∈ h.invariants.zipIdx)
+    (kept : (p, k) ∉ underived src fn m c dropped)
+    (next : (q, back) ∈ (c.nexts.lookup p).getD []) :
+    ((headerWalk src fn m c dropped before).1.lookup e).isSome = true ∧
+    ((headerWalk src fn m c dropped c.order).1.lookup q).isSome = true := by
+  obtain ⟨_, base, _⟩ := SiteWithdrawal.base_checked order edge mine candidate kept
+  obtain ⟨_, step, _⟩ := SiteWithdrawal.next_checked listed mine candidate kept next
+  rw [base, step]
+  exact ⟨rfl, rfl⟩
+
+end SiteCertificates
