@@ -90,7 +90,7 @@ theorem typed_after_host {R : Reader} {w : Witness R} {permits : HostPermits} {s
     {env : Env} {start : EntryStart} {received : start.Formed}
     (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
-    (covered : StepStaysCovered) (frames : FramesAgree) (reach : ParametersReachStorage)
+    (covered : StepStaysCovered) (reach : ParametersReachAtRows)
     (led : EveryDescribed CallLed) (selects : EveryDescribed SelectsReferences)
     {m made : Machine SourcePt} {prior earlier : List (Machine SourcePt)}
     (so : DescribedSoFar (R := R) src env start received m prior)
@@ -127,7 +127,7 @@ theorem typed_after_host {R : Reader} {w : Witness R} {permits : HostPermits} {s
   have reached := newest_reached (soFar_before so row.before).execution
   have pairwise : writes.Pairwise (fun p q => p.overlaps q = false) :=
     WaysKept.host_apart h free reached row
-  refine Returns.typed_at_call h covered free so frames reach row at_ well cov taken ?_
+  refine Returns.typed_at_call h covered free so reach row at_ well cov taken ?_
     (separate_targets (by rw [order]; exact pairwise)) apart lookups ?_
   · intro z off
     refine ((prefix_frames _ puts).2 z ?_).symm

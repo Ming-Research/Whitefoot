@@ -178,7 +178,7 @@ whole store. Only the calling row is needed for the formal regions. -/
 theorem typed_at_call (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
-    (frames : FramesAgree) (reach : ParametersReachStorage)
+    (reach : ParametersReachAtRows)
     {ctl : Control SourcePt} {params : List (RootEntry (R.setting src).toRelSetting)}
     (row : CallRow R src prior s f.readAct made earlier g strand store events ctl)
     (at_ : ArgumentsAt R src made earlier s g q before info after st inputs a1 args)
@@ -212,7 +212,7 @@ theorem typed_at_call (h : DescribePremises w permits src env start received) (c
     have wf := Formed.accepted_wellFormed R src h.accepts h.reads laws _ _ state
     exact acts_once laws (StateProof.Extend.wellFormed_iff.1 wf) (arguments_formed h at_.into state)
       (states_once h.accepts h.reads laws _ _ at_.state)
-  obtain ⟨_, on, _, _, _, _, _, _, _, _, K⟩ := facts_at_call h frames reach covered free so row at_
+  obtain ⟨_, on, _, _, _, _, _, _, _, _, K⟩ := facts_at_call_of_reach h reach covered free so row at_
   have changed : StateProof.CallWrites.Changed
       (fun q => ∃ r, (r, q) ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store) a1.store a2.store := by
     refine ⟨fun z off => taken.outside z fun y hy => Bool.eq_false_iff.1 (off y.2 ⟨y.1, hy⟩), ?_⟩
@@ -318,7 +318,7 @@ theorem restored_typed (h : DescribePremises w permits src env start received) (
       obtain ⟨_, _, mapped⟩ := Option.bind_eq_some_iff.mp places
       obtain ⟨_, _, physical⟩ := Extend.mapM_mem _ mapped z among
       exact FollowsProof.physical_held physical
-  refine typed_at_call h covered free so frames reach row at_ well cov taken ?_ separate apart lookups source
+  refine typed_at_call h covered free so (reach frames) row at_ well cov taken ?_ separate apart lookups source
   intro z off
   refine (WritesUnder.shape_after (restored.replayed z.root trivial) rfl fun d hd over => ?_).symm
   obtain ⟨y, hy, cover⟩ := listed d hd

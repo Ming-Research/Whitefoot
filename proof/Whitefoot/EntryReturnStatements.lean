@@ -876,13 +876,15 @@ def RowCallsDescribed : Prop :=
 row located the target (`HostCallsWriteBack`). `CallLed` relates each written reference to its
 root and type at the calling machine. -/
 def HostCallsDescribed : Prop :=
-  SuppliedReturnsReadThere → HostCallsWriteBack → EveryDescribed CallLed → OfCalls HostCallDescribed
+  SuppliedReturnsReadThere → HostCallsWriteBack → EveryDescribed CallLed → ParametersReachAtRows →
+    OfCalls HostCallDescribed
 
 /-- The calls that enter no body: those a row makes in place, and those of the
 host. `inPlaceCallsDescribed_of` puts the two together. -/
 def InPlaceCallsDescribed : Prop :=
   RowCallsDescribed → HostCallsDescribed →
-  SuppliedReturnsReadThere → HostCallsWriteBack → EveryDescribed CallLed → ReferentsTyped → ReferentsLedAlike →
+  SuppliedReturnsReadThere → HostCallsWriteBack → EveryDescribed CallLed → ParametersReachAtRows →
+    ReferentsTyped → ReferentsLedAlike →
     EveryDescribed KeepsRootKeys → EveryDescribed WritesTake → ExpressionsTakeActs → OfCalls BodilessCallDescribed
 
 /-! ## The two halves of what a callee guarantees -/
