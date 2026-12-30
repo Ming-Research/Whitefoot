@@ -189,7 +189,7 @@ namespace RowOwners
 theorem Copied.roots {q : Place} {p : RPlace Ty} {t : Ty} (h : Copied d q p t) :
     d.R.rootTy d.st.frames d.store = d.R.rootTy d.st.frames d.m.store := by
   obtain ⟨_, _, _, last⟩ := h.last
-  exact RowShares.boundary_types d.toRowContext (callBeginsNothing (d := d) last rfl) d.finalBoundary
+  exact RowShares.boundary_types d.toRowContext.toInput (callBeginsNothing (d := d) last rfl) d.finalBoundary
 
 /-- What a copied target holds when the row ends is at an address of the
 target's type, or the type is a primitive one. A target that names a
@@ -222,7 +222,7 @@ theorem Copied.placed {q : Place} {p : RPlace Ty} {t : Ty} (h : Copied d q p t) 
   right
   have noBegin := callBeginsNothing (d := d) last rfl
   have start : RowEdit.addressTy d.R.tc s (d.R.rootTy d.st.frames d.m.store) q = some ty := by
-    rw [← RowShares.boundary_types d.toRowContext noBegin cut]
+    rw [← RowShares.boundary_types d.toRowContext.toInput noBegin cut]
     exact beq_iff_eq.mp address
   rw [h.roots]
   have final := (RowDone.callSpan (d := d) last rfl cut).forward
