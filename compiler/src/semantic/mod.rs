@@ -33,6 +33,8 @@ mod tree;
 
 #[cfg(test)]
 pub(crate) mod tests;
+#[cfg(test)]
+pub(crate) use check::instance_work;
 
 use crate::{NodePath, ResolutionIssue, SyntaxCoordinate};
 

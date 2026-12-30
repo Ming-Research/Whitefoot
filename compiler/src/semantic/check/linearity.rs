@@ -80,6 +80,8 @@ impl<'unit> TypeContext<'unit> {
         ty: CheckedType,
         visited: &mut HashSet<NominalId>,
     ) -> Result<bool, CheckStop> {
+        #[cfg(test)]
+        super::instance_work::add(|c| c.loan += 1);
         match ty {
             CheckedType::Buffer { element } | CheckedType::Segments { element } => {
                 self.loan_bearing_with(self.element_type(element)?, visited)
@@ -141,6 +143,8 @@ impl<'unit> TypeContext<'unit> {
         let mut seen_nominals = HashSet::new();
         let mut pending = vec![ty];
         while let Some(current) = pending.pop() {
+            #[cfg(test)]
+            super::instance_work::add(|c| c.release += 1);
             if self.is_loan_bearing(current)? {
                 continue;
             }

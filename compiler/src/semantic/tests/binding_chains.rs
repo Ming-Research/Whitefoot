@@ -236,3 +236,29 @@ fn a_generic_function_s_object_over_a_chain_has_the_name_its_caller_gives_it() {
     });
     assert!(2 * long <= 5 * short, "{short} bytes at 8 levels, {long} at 16");
 }
+
+#[test]
+fn repeated_type_arguments_share_identity_work() {
+    let counts = [5, 10].map(|depth| {
+        let mut source = String::from("struct Pair<A: drop, B: drop> {\n  left: A;\n  right: B;\n}\n\n");
+        for level in 0..depth {
+            let _ = writeln!(source, "fn level{level}<T: drop>() -> result: u8 pure {{\n  return level{}::<Pair<T, T>>();\n}}\n", level + 1);
+        }
+        let _ = writeln!(source, "fn level{depth}<T: drop>() -> result: u8 pure {{\n  return 7_u8;\n}}\n");
+        source.push_str("fn main() -> status: std::process::ExitStatus pure {\n  let value = level0::<u8>();\n  return std::process::exit_status(code: value);\n}\n");
+        instance_work::take();
+        with_semantics(source.as_bytes(), |outcome| {
+            let SemanticOutcome::Complete(checked) = outcome else {
+                panic!("the chain checks: {outcome:?}");
+            };
+            let names: Vec<_> = checked.data.executable_functions()
+                .filter(|f| f.name.starts_with("level"))
+                .map(|f| f.symbol.clone()).collect();
+            assert_eq!(names.len(), depth + 1, "{names:?}");
+            eprintln!("{names:?}");
+        });
+        instance_work::take()
+    });
+    let [short, long] = counts;
+    assert!(short.identity_bytes > 0 && long.identity_bytes <= 3 * short.identity_bytes, "{counts:?}");
+}

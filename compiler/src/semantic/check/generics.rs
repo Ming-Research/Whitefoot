@@ -1984,6 +1984,8 @@ impl<'unit> TypeContext<'unit> {
     /// nominal identity follows its arguments, not its potentially cyclic
     /// fields; structural element handles are expanded through the inventory.
     fn concrete_type_identity(&self, ty: CheckedType) -> Result<bool, CheckStop> {
+        #[cfg(test)]
+        super::instance_work::add(|c| c.concrete += 1);
         Ok(match ty {
             CheckedType::Generic(_) | CheckedType::GenericInt(_) | CheckedType::GenericFloat(_) => {
                 false
@@ -2061,6 +2063,8 @@ impl<'unit> TypeContext<'unit> {
     ) -> Result<String, CheckStop> {
         let mut out = String::new();
         self.write_substitution_identity(substitution, &mut out, true, &mut HashSet::new())?;
+        #[cfg(test)]
+        super::instance_work::add(|c| c.ordered += out.len());
         Ok(out)
     }
 
@@ -2088,6 +2092,8 @@ impl<'unit> TypeContext<'unit> {
         let mut out = String::new();
         self.write_type_identity(ty, &mut out, false, &mut HashSet::new())
             .ok()?;
+        #[cfg(test)]
+        super::instance_work::add(|c| c.written += out.len());
         Some(out)
     }
 

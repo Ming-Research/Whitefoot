@@ -642,6 +642,8 @@ impl<'unit> Checker<'_, 'unit> {
     ) -> Result<(), CheckStop> {
         let mut index = 0_usize;
         while index < self.types.view.nominals.len() {
+            #[cfg(test)]
+            super::instance_work::add(|c| c.pending += 1);
             let id = self.types.view.nominals[index];
             if self
                 .types
@@ -689,6 +691,8 @@ impl<'unit> Checker<'_, 'unit> {
         let keeps = check_context.active_postcondition.is_none();
         let mut accepted = Vec::new();
         for id in &self.types.view.nominals {
+            #[cfg(test)]
+            super::instance_work::add(|c| c.objects += 1);
             let CheckedNominalKind::Shared {
                 state,
                 shape: CheckedShared::Object,
@@ -749,6 +753,8 @@ impl<'unit> Checker<'_, 'unit> {
     fn validate_frozen_instances(&mut self) -> Result<(), CheckStop> {
         let mut accepted = Vec::new();
         for id in &self.types.view.nominals {
+            #[cfg(test)]
+            super::instance_work::add(|c| c.objects += 1);
             let CheckedNominalKind::Box { content, .. } = self.types.nominal(*id)?.kind else {
                 continue;
             };
@@ -1552,6 +1558,8 @@ impl<'unit> TypeContext<'unit> {
             );
             let mut alias = id;
             for earlier in 0..index {
+                #[cfg(test)]
+                super::instance_work::add(|c| c.pairs += 1);
                 let candidate = NominalId(
                     u32::try_from(earlier).map_err(|_| SemanticCompilerFailure::CounterOverflow)?,
                 );
@@ -1600,6 +1608,8 @@ impl<'unit> TypeContext<'unit> {
         let mut pending = vec![(CheckedType::Nominal(left), CheckedType::Nominal(right))];
         let mut visited = HashSet::new();
         while let Some((left, right)) = pending.pop() {
+            #[cfg(test)]
+            super::instance_work::add(|c| c.shapes += 1);
             if left == right || !visited.insert((left, right)) {
                 continue;
             }
@@ -1824,7 +1834,11 @@ impl<'unit> TypeContext<'unit> {
             .get(&declaration)
             .into_iter()
             .flatten()
-            .find(|instance| instance.substitution == *substitution)
+            .find(|instance| {
+                #[cfg(test)]
+                super::instance_work::add(|c| c.probes += 1);
+                instance.substitution == *substitution
+            })
             .map(|instance| instance.id)
     }
     pub(super) fn declare_nominals(

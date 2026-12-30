@@ -146,6 +146,8 @@ impl TypeContext<'_> {
     }
 
     pub(super) fn activate_nominal_fields(&mut self, id: NominalId) -> Result<(), CheckStop> {
+        #[cfg(test)]
+        super::instance_work::add(|c| c.activate += 1);
         let fields = match &self.nominal(id)?.kind {
             CheckedNominalKind::Struct { fields } => fields.iter().map(|field| field.ty).collect(),
             CheckedNominalKind::Enum { variants } => variants

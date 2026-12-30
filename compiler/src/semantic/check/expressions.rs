@@ -2224,6 +2224,8 @@ impl<'unit> TypeContext<'unit> {
     }
 
     pub(super) fn checked_type_name(&self, ty: CheckedType) -> Result<String, CheckStop> {
+        #[cfg(test)]
+        super::instance_work::add(|c| c.diagnostic += 1);
         Ok(match ty {
             CheckedType::Unit => "unit".to_owned(),
             CheckedType::Bool => "Bool".to_owned(),

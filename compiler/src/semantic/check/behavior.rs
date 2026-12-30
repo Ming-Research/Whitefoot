@@ -1848,10 +1848,23 @@ pub(crate) mod counted {
         pub(crate) expansions: usize,
         /// The bytes of text the identities of substitutions took.
         pub(crate) identity_bytes: usize,
+        pub(crate) pairs: usize,
+        pub(crate) shapes: usize,
+        pub(crate) probes: usize,
+        pub(crate) objects: usize,
+        pub(crate) pending: usize,
+        pub(crate) loan: usize,
+        pub(crate) release: usize,
+        pub(crate) activate: usize,
+        pub(crate) concrete: usize,
+        pub(crate) ordered: usize,
+        pub(crate) written: usize,
+        pub(crate) diagnostic: usize,
+
     }
 
     thread_local! {
-        static COUNTS: Cell<Counts> = const { Cell::new(Counts { expansions: 0, identity_bytes: 0 }) };
+        static COUNTS: Cell<Counts> = Cell::default();
     }
 
     pub(crate) fn add(change: impl FnOnce(&mut Counts)) {

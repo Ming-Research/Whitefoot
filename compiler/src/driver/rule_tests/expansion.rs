@@ -605,3 +605,23 @@ fn every_foreign_declaration_a_judgment_reaches_is_read() {
     });
 }
 
+
+#[test]
+fn nominal_work_within_the_limit() {
+    let counts = [6, 7, 8].map(|depth| {
+        let interface = structs(depth).trim_end().to_owned() + "\n";
+        let modules = Modules::new(
+            GRAPH,
+            &[("data/module.wfm", &interface), ("main.wf", MAIN.trim_start())],
+        );
+        take_expansion_work();
+        crate::semantic::instance_work::take();
+        modules.module("pkg", false).expect("within FN-12");
+        let work = take_expansion_work();
+        let counts = crate::semantic::instance_work::take();
+        eprintln!("{depth} {work:?} {counts:?}");
+        assert!(work.instances > 0);
+        counts
+    });
+    assert!(counts[2].shapes <= 3 * counts[1].shapes);
+}
