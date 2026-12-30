@@ -274,6 +274,7 @@ import Fixtures.ReferenceGapsTesting
 import Fixtures.StateRootsHeld
 import Fixtures.NodeSteps
 import Fixtures.TerminalCaptures
+import Fixtures.CaptureWaits
 import Fixtures.RelationSubstitution
 import Fixtures.ConcurrencyPremises
 import Fixtures.ConcurrencyCounterexamples

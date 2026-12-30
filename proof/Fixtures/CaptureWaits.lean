@@ -1,0 +1,87 @@
+import Fixtures.OwnershipStrands
+import Fixtures.OwnershipAtomic
+import Fixtures.OwnershipHostTesting
+import Whitefoot.OwnProofs.CaptureFinalEdge
+
+/-! # The turns that deliver the captured paths -/
+
+namespace CaptureWaits
+
+open Kernel OwnFixture
+
+/-- The child has not run when the parent reaches the join. The join
+writes the binding that already has a reference, then the parent uses it. -/
+private def joined (code : Lowered) : Option (Pt × Pt × Bool × Bool) := do
+  let init ← stepBy code {} (Machine.start code) []
+  let bound ← stepBy code {} init []
+  let started ← stepBy code {} bound []
+  let waiting ← stepBy code {} started []
+  let (st, f) ← rootFrame waiting
+  let .joining [child] [] dest := st.mode | none
+  guard (stepBy code {} waiting []).isNone
+  let done ← stepBy code {} waiting child
+  let (_, g) ← rootFrame done
+  guard (g.act == f.act && g.point == f.point)
+  let resumed ← stepBy code {} done []
+  let (_, h) ← rootFrame resumed
+  guard (h.act == f.act && h.point == dest)
+  let r := Root.binding f.act "r"
+  let x := Root.binding f.act "x"
+  return (f.point, h.point, bound.store.root? r == some (.ref (Place.binding f.act "x")) &&
+    resumed.store.root? r == bound.store.root? r, done.store.root? x == some (.owned (u 1)) &&
+    resumed.store.root? x == some (.owned (u 3)))
+
+#guard joined f6 == some ((0, 3), (0, 4), true, true)
+
+-- A different successor can execute with exactly the same result write.
+#guard joined (patched f6 (0, 3) fun
+    | .joinOne d _ => .joinOne d (0, 5)
+    | c => c) == some ((0, 3), (0, 5), true, true)
+
+private def acquisition : Option Bool := do
+  let m ← stepBy movedHandle {} (Machine.start movedHandle) []
+  let waiting ← stepBy movedHandle {} m []
+  let (st, f) ← rootFrame waiting
+  let .atomic o _ [] dest := st.mode | none
+  let n ← stepBy movedHandle {} waiting []
+  let (t, g) ← rootFrame n
+  let r := Root.binding f.act "v"
+  return f.point == (0, 1) && dest == (0, 2) && g.point == dest && g.act == f.act &&
+    t.holding.contains o && waiting.store.root? r == some (.ref ⟨.state o, []⟩) &&
+    n.store.root? r == waiting.store.root? r
+
+#guard acquisition == some true
+
+private def production (code : Lowered) : Option (Bool × Bool × Bool) := do
+  let m ← stepBy code OwnHost.nine (Machine.start code) []
+  let m ← stepBy code OwnHost.nine m []
+  let m ← stepBy code OwnHost.nine m []
+  let waiting ← stepBy code OwnHost.nine m []
+  let (_, f) ← rootFrame waiting
+  guard (stepBy code OwnHost.nine waiting []).isNone
+  let produced ← stepAt code OwnHost.nine waiting (.host [])
+  let resumed ← stepBy code OwnHost.nine produced []
+  let (_, g) ← rootFrame resumed
+  guard (f.point == (0, 4) && g.point == f.point && g.act == f.act)
+  let has := fun (m : Machine Pt) x v => m.store.root? (.binding f.act x) == some (.owned (u v))
+  return (has produced "out" 9, has produced "other" 0,
+    has produced "got" 0 && has resumed "got" 3)
+
+#guard production (OwnHost.calls true) == some (true, true, true)
+#guard production (OwnHost.callWith true (OwnHost.writesTo fun _ =>
+  [Place.binding ([], 0) "other"])) == some (false, false, true)
+
+private def endsHere : Option Bool := do
+  let code := OwnHost.ends true
+  let m ← stepBy code OwnHost.nine (Machine.start code) []
+  let n ← stepBy code OwnHost.nine m []
+  let (_, f) ← rootFrame m
+  let (_, g) ← rootFrame n
+  return m.ended.isNone && n.ended.isSome && f.point == (0, 1) &&
+    g.point == f.point && g.act == f.act
+
+#guard endsHere == some true
+
+#print axioms Kernel.CaptureArrival.Chosen.finish
+
+end CaptureWaits
