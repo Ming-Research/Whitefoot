@@ -124,8 +124,8 @@ def SuppliedTableTransfer : Prop :=
     ∀ op, (R.setting src).rowOp info.callee = some op →
     ∀ sig ty written,
       SuppliedRuns (R := R) src env start next s y f n s under k info.callee sig ty written →
-      R.SignatureOf src entry info.callee sig →
-       rowExecuted (R.setting src) info.callee (R.enteredWith src sig next s f)
+      R.SignatureOf src entry info.callee sig → info.sig.params = sig.params →
+      rowExecuted (R.setting src) info.callee (R.enteredWith src sig next s f)
         { name := sig.contract.result, root := .binding k.act sig.contract.result, held := .owned (packResults rs), ty }
         next.store atEnd.store = true →
       TableStores (R.setting src) a1.store next.store (parameters k.act info passed)

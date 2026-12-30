@@ -256,7 +256,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     exact transfer R w permits src env start received h free m prior so s f.readAct
       made earlier g strand store events entry passed dests resume row q before info after st inputs a1 args
       at_ given k rs atEnd ends last n later ret next y first actual gives selects passedTo op hop
-      actualSig ty written inst matched executed same v hv cov
+      actualSig ty written inst matched signed.entered.same executed same v hv cov
       ⟨well, formed, values v hv cov, initial v hv cov, one v hv cov⟩
       a2 (restored.taken v hv cov) restored.kept ran
   have taken := restored.taken

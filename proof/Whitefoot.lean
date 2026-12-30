@@ -2434,6 +2434,7 @@ import Whitefoot.DescribeProof.Returns.WholeAgreement
 import Whitefoot.DescribeProof.Returns.WindowObservations
 import Whitefoot.DescribeProof.Returns.WindowWrites
 import Whitefoot.DescribeProof.Returns.PartialObservations
+import Whitefoot.DescribeProof.Returns.WindowDeclaration
 import Whitefoot.DescribeProof.Returns.PartialAgreement
 import Whitefoot.DescribeProof.Returns.SuppliedEdits
 import Whitefoot.DescribeProof.Returns.SuppliedSteps

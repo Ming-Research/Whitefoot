@@ -3,6 +3,7 @@ import Whitefoot.DescribeProof.Returns.TableStores
 import Whitefoot.DescribeProof.Returns.PairedOperands
 import Whitefoot.DescribeProof.Returns.WindowComparison
 import Whitefoot.DescribeProof.Returns.PartialObservations
+import Whitefoot.DescribeProof.Returns.WindowDeclaration
 import Whitefoot.DescribeProof.Returns.WindowWrites
 
 /-! # Comparing table calls that may retain different hidden elements -/
@@ -66,9 +67,9 @@ theorem retained_agreement (law : WindowComparisonLaw σ related)
     (stores : TableStores σ a.store entry params bound)
     (executed : completeWindows σ op entry bound = true)
     (laws : StateLaws σ) (cov : CoversUnder σ st a v)
-    (writes : σ.rowWrites info.callee = windowWrites row.op)
-    (positions : info.ctx.params.zipIdx.filterMap (fun p =>
-      if (σ.referent p.1.2).isSome then some (p.1.1, p.2) else none) = windowRefs row.op)
+    (records : RecordRows σ) (retains : σ.rowRefs info.callee ≠ [])
+    (indices : info.ctx.params.zipIdx.filterMap (fun p =>
+      if (σ.referent p.1.2).isSome then some (p.1.1, p.2) else none) = σ.rowRefs info.callee)
     (call : TableInputs σ st info v a.store params)
     (inputs : σ.changesLess info.callee = false → ∀ xs ys,
       PairedOperands σ st v a.store (tableCall st info op).operands params xs ys →
@@ -90,6 +91,9 @@ theorem retained_agreement (law : WindowComparisonLaw σ related)
   have complete := (stores.complete op).trans executed
   obtain ⟨well, formed, args, initial, one⟩ := call
   have rooted := CallWriteApart.formed_roots formed
+  obtain ⟨writes, refs⟩ := retained_record (info := info) records selected found
+    ((held_positions formed args).trans indices) retains complete
+  have positions := indices.trans refs
   have rows := WindowParameters.of_context formed args writes positions
   have ordered := ordered_operands well formed args initial op
   have bounds := fun k t (mem : (k, t) ∈ (tableCall st info op).windows) =>
