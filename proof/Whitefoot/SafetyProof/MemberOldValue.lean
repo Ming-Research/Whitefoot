@@ -414,3 +414,77 @@ by
 #print axioms firstSavedRead
 
 end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+open CallProof
+
+private theorem launchIndex {prm : RowParams} {src : Source} {site : SourceSite}
+    {pt : SourcePt} {act : ActId} {i n : Nat} {a b : Cell}
+    (left : (site.launchCells prm src pt act)[i]? = some a)
+    (right : (site.launchCells prm src pt act)[n]? = some b)
+    (same : a.cell.root = b.cell.root) : i = n := by
+  unfold SourceSite.launchCells at left right
+  rw [List.getElem?_map] at left right
+  obtain ⟨x, hx, rfl⟩ := Option.map_eq_some_iff.mp left
+  obtain ⟨y, hy, rfl⟩ := Option.map_eq_some_iff.mp right
+  have names : x.root = y.root := (Root.binding.inj same).2
+  have lt := (List.getElem?_eq_some_iff.mp hx).1
+  refine (List.Nodup.getElem?_inj (by simpa using lt)
+    (site.cells_distinct prm src)).mp ?_
+  simp only [List.getElem?_map, hx, hy, Option.map_some, names]
+
+private theorem coveredRoot {c : CellPlaces} {d : Place} (hit : c.covers d = true) :
+    d.root = c.root := by
+  obtain ⟨_, _, part, over⟩ := (CellPlaces.covers_iff _ _).mp hit
+  exact (ov_covers_iff.mp over).1.trans part.root
+
+/-- A covered field must hit this particular source cell. Even if the
+starter already had redirects, the new copy comes first. -/
+theorem indexedHit {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st child : Strand SourcePt} {g : Frame SourcePt} {es : Entries}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+    (L : MemberLaunch code env ms p j st g es cs q y k)
+    (batch : SourceBatch code (ms j) (ms (j+1)) st g es cs q)
+    (lookup : (ms (j+1)).strand? y = some child)
+    {i : Nat} {cl : Cell} (cell : cs[i]? = some cl)
+    {dest : Place} (covered : cl.places.covers dest = true) :
+    (newCopies cs (y,0)).find? (fun (c, _) => c.covers dest) =
+      some (cl.places,copyPlace (y,0) i) ∧
+    (child.reached dest).root = (copyPlace (y,0) i).root ∧
+    ∀ n, n ≠ i → (child.reached dest).root ≠ (copyPlace (y,0) n).root :=
+by
+  have hit : (newCopies cs (y,0)).find? (fun (c, _) => c.covers dest) =
+      some (cl.places,copyPlace (y,0) i) := by
+    cases found : (newCopies cs (y,0)).find? (fun (c, _) => c.covers dest) with
+    | none =>
+      obtain ⟨dst, mem⟩ := JoinProtection.layerMaps (z := y) (List.mem_of_getElem? cell)
+      exact absurd covered (List.find?_eq_none.mp found (cl.places,dst) mem)
+    | some pair =>
+      have reaches := List.find?_some found
+      obtain ⟨n, hn, eq⟩ := (JoinProtection.inLayer (z := y) (cells := cs)).mp
+        (List.mem_of_find?_eq_some found)
+      subst pair
+      change cs[n].places.covers dest = true at reaches
+      have same : cl.cell.root = cs[n].cell.root :=
+        (coveredRoot covered).symm.trans (coveredRoot reaches)
+      have unique : ∀ (a b : Cell) (u v : Nat), cs[u]? = some a → cs[v]? = some b →
+          a.cell.root = b.cell.root → u = v := by
+        obtain ⟨site, _, _, listed, _⟩ := batch.source
+        rw [listed]
+        exact fun _ _ _ _ => launchIndex
+      have ni := unique _ _ i n cell (List.getElem?_eq_getElem hn) same
+      subst i
+      have equal := Option.some.inj ((List.getElem?_eq_getElem hn).symm.trans cell)
+      subst cl
+      rfl
+  obtain ⟨actual, look, _, _, _, _, route⟩ := childAccess L
+  have eq := Option.some.inj (look.symm.trans lookup)
+  subst actual
+  have addr := route dest
+  rw [hit] at addr
+  have root : (child.reached dest).root = (copyPlace (y,0) i).root := by rw [addr]
+  exact ⟨hit, root, fun n ne wrong => ne (Segments.copyRoot_inj (wrong.symm.trans root))⟩
+
+#print axioms indexedHit
+
+end Kernel.MemberEntry
