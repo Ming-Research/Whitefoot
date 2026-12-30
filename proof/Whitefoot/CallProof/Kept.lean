@@ -259,7 +259,7 @@ structure Given (prog : Prog T K) (c : C) (r : Realization T P) (J : Judges Q) (
   launched : ∀ j st g members cells next, j < p → AtSite c (ms j) st g members cells next →
     env.overlap g.origin ((ms j).counts g.origin).sites = true →
     stepAt c env (ms j) (.strand st.id) = some (ms (j + 1)) → (R.views g.point).permits J = true
-  runs : RunsRead c env prog r J R ms p
+  runs : PathRuns c env prog r J R ms p
   passed : ∀ j, j < p → PassedOn c env prog r ms j
   states : ∀ q, q ≤ p → PassedStatesHeldAt c env r ms q
   changes : ∀ q, q < p → StorageChangesNamedAt c env prog r e ms q
@@ -291,11 +291,11 @@ theorem _root_.Kernel.ReferencesKept.before (h : ReferencesKept c env prog r ms 
   members j s st g act gn k gf gb x u begins lt :=
     h.members j s st g act gn k gf gb x u begins (Nat.lt_of_lt_of_le lt le)
 
-theorem _root_.Kernel.RunsRead.before (h : RunsRead c env prog r J R ms p) {q : Nat} (le : q ≤ p) :
-    RunsRead c env prog r J R ms q where
+theorem _root_.Kernel.RunsReadBy.cut {large small : Nat → Prop} (h : RunsReadBy c env prog r J R ms p large)
+    {q : Nat} (le : q ≤ p) (sub : ∀ j, small j → large j) : RunsReadBy c env prog r J R ms q small where
   viewed j lt := h.viewed j (Nat.lt_of_lt_of_le lt le)
   separates j s st g members cells next lt := h.separates j s st g members cells next (Nat.lt_of_lt_of_le lt le)
-  judged j lt := h.judged j (Nat.lt_of_lt_of_le lt le)
+  judged j began := h.judged j (sub j began)
   listed j t s₀ s st₀ st g fr y key fn i f b x z l begins less upto :=
     h.listed j t s₀ s st₀ st g fr y key fn i f b x z l { begins with lt := Nat.lt_of_lt_of_le begins.lt le } less
       (Nat.le_trans upto le)
@@ -309,6 +309,16 @@ theorem _root_.Kernel.RunsRead.before (h : RunsRead c env prog r J R ms p) {q : 
   passes j t s₀ s st₀ st g fr y key fn i f b x a begins upto :=
     h.passes j t s₀ s st₀ st g fr y key fn i f b x a { begins with lt := Nat.lt_of_lt_of_le begins.lt le }
       (Nat.le_trans upto le)
+
+theorem _root_.Kernel.RunsRead.before (h : RunsRead c env prog r J R ms p) {q : Nat} (le : q ≤ p) :
+    RunsRead c env prog r J R ms q :=
+  h.cut le fun _ lt => Nat.lt_of_lt_of_le lt le
+
+theorem PathRuns.before (h : PathRuns c env prog r J R ms p) {q : Nat} (le : q ≤ p) :
+    PathRuns c env prog r J R ms q := by
+  refine h.cut le ?_
+  rintro _ ⟨s, st, g, y, key, began⟩
+  exact ⟨s, st, g, y, key, { began with lt := Nat.lt_of_lt_of_le began.lt le }⟩
 
 /-- What a member calls has no state open. -/
 theorem Given.shut (G : Given prog c r J R env e ms p) : CalleesOpenNoStateAt c env r ms p :=
@@ -994,7 +1004,7 @@ theorem argumentsStillSelect : ArgumentsStillSelect := by
     rwa [launch_view run site step lt] at ok
   have G : Given prog c r J R env e ms p :=
     { laid := ⟨accepted, realized.1, structural, members, supplied⟩, consts, paths, cells, written, values, made,
-      run, rows, refs, launched, runs, passed := passedOn run passed, states, changes, formed,
+      run, rows, refs, launched, runs := runs.forPaths, passed := passedOn run passed, states, changes, formed,
       nodes := fun i le =>
         let h := nodes _ (run.reaches le (Nat.le_refl _))
         ⟨positionsOn run le h.1, h.2⟩

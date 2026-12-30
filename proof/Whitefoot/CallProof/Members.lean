@@ -272,7 +272,7 @@ theorem Setting.at_launch {R : RunReading P Q T} (H : Setting prog c r env e ms 
 /-- Where a permitted run launched two members, no write of the one names a
 storage that a path of the other steps through. -/
 theorem Setting.members_apart {J : Judges Q} {R : RunReading P Q T} (H : Setting prog c r env e ms n)
-    (rows : RowsStayLocalIn c env (ms n)) (reads : RunsRead c env prog r J R ms n) {j : Nat} {st : Strand P}
+    (rows : RowsStayLocalIn c env (ms n)) (reads : PathRuns c env prog r J R ms n) {j : Nat} {st : Strand P}
     {g : Frame P} {members members' : List (P × List (String × Held))} {cells cells' : List Cell} {next next' : P}
     {y z : StrandId} {key key' : MemberKey} (hy : MemberLaunch c env ms n j st g members cells next y key)
     (hz : MemberLaunch c env ms n j st g members' cells' next' z key') (ne : y ≠ z)
@@ -317,7 +317,7 @@ theorem Setting.members_apart {J : Judges Q} {R : RunReading P Q T} (H : Setting
       ⟨key.index, key'.index, q, q', index, ⟨u, hu, place⟩, ⟨u', hu', place'⟩, separate, loc, loc'⟩
     have judged := reads.separates j st.id st g members cells next lt running hy.site hy.choice l l' sep
     rw [states] at judged
-    have truly := reads.judged j lt st.id st g members cells next gn k₀ gf gb l l' running hy.site hy.choice at₀ sep
+    have truly := reads.judged j ⟨_, _, _, _, _, hy.begins⟩ st.id st g members cells next gn k₀ gf gb l l' running hy.site hy.choice at₀ sep
       judged
     have usedg : InUse c env ms n g.act := InUse.before usedy hy.begins.begins lt
     have apart := H.apart (H.known (Nat.le_of_lt lt) running at₀).1 (Nat.le_of_lt lt) usedg st.id st g k₀ gf gb running

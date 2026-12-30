@@ -63,9 +63,8 @@ structure CallBasis (prog : Prog T K) (c : C) (r : Realization T P) (e : EntryCa
 about a pair of turns, or about how an activation began, speaks of this
 sequence. `changes` is of the step that arrives. `permitted` is the condition on
 the implementation's choice (`PermittedChoice`) at a launch about to be made. -/
-structure CallInputs (prog : Prog T K) (c : C) (r : Realization T P) (J : Judges Q) (R : RunReading P Q T) (env : Env)
-    (e : EntryCall T) (tc : TypeCells T) (pr : Nat → Nat → Query T → Bool) (nodeOf : P → Option (Nat × Nat))
-    (val : Machine P → Frame P → Valuation) (ms : Nat → Machine P) (n : Nat)
+structure PathInputs (prog : Prog T K) (c : C) (r : Realization T P) (J : Judges Q) (R : RunReading P Q T) (env : Env)
+    (e : EntryCall T) (ms : Nat → Machine P) (n : Nat)
     (paths : Nat → Prop) (comparisons : Prop) : Prop where
   rows : RowsStayLocalIn c env (ms n)
   refs : ReferencesKept c env prog r ms n
@@ -81,7 +80,18 @@ structure CallInputs (prog : Prog T K) (c : C) (r : Realization T P) (J : Judges
     R.SeparatesAt J g.point
   permitted : ∀ st g members cells next, AtSite c (ms n) st g members cells next →
     env.overlap g.origin ((ms n).counts g.origin).sites = true → (R.views g.point).permits J = true
+
+structure CallInputs (prog : Prog T K) (c : C) (r : Realization T P) (J : Judges Q) (R : RunReading P Q T) (env : Env)
+    (e : EntryCall T) (tc : TypeCells T) (pr : Nat → Nat → Query T → Bool) (nodeOf : P → Option (Nat × Nat))
+    (val : Machine P → Frame P → Valuation) (ms : Nat → Machine P) (n : Nat)
+    (paths : Nat → Prop) (comparisons : Prop) : Prop
+    extends PathInputs prog c r J R env e ms n paths comparisons where
   answers : StateAnswersAt c env tc pr nodeOf val (ms n)
+
+/-- Path induction uses arrival evidence independently of the state's answers. -/
+abbrev PathArrival (prog : Prog T K) (c : C) (r : Realization T P) (J : Judges Q) (R : RunReading P Q T)
+    (env : Env) (e : EntryCall T) (ms : Nat → Machine P) (n : Nat) :=
+  PathInputs prog c r J R env e ms n (PassedOn c env prog r ms) (PositionsOn c env prog r ms n)
 
 abbrev CallArrival (prog : Prog T K) (c : C) (r : Realization T P) (J : Judges Q) (R : RunReading P Q T) (env : Env)
     (e : EntryCall T) (tc : TypeCells T) (pr : Nat → Nat → Query T → Bool) (nodeOf : P → Option (Nat × Nat))
@@ -124,14 +134,10 @@ theorem none_began (run : RunTo c env ms n) (ordered : NoneTaken (ms n)) {j : Na
 
 /-- The premises of the path, row and range conclusions at turn `n`, from the
 arrivals of the sequence up to it, and the call judgments of its earlier turns. -/
-theorem given_of (B : CallBasis prog c r e tc pr vm nodeOf val) (run : RunTo c env ms n) (ordered : NoneTaken (ms n))
-    (before : ∀ q, q < n → CallsAt prog c r J R env e tc pr nodeOf val ms q)
-    (A : CallArrival prog c r J R env e tc pr nodeOf val ms n) : Given prog c r J R env e ms n := by
-  have upto : ∀ q, q ≤ n → CallArrival prog c r J R env e tc pr nodeOf val ms q := by
-    intro q le
-    rcases Nat.lt_or_eq_of_le le with lt | rfl
-    · exact (before q lt).arrival
-    · exact A
+theorem givenPaths (B : CallBasis prog c r e tc pr vm nodeOf val) (run : RunTo c env ms n) (ordered : NoneTaken (ms n))
+    (upto : ∀ q, q ≤ n → PathArrival prog c r J R env e ms q)
+    (judged : ∀ j, j < n → CallsJudgedTrulyAt c env prog r (ms j)) : Given prog c r J R env e ms n := by
+  have A := upto n (Nat.le_refl _)
   exact {
     laid := B.laid
     consts := B.consts
@@ -149,7 +155,7 @@ theorem given_of (B : CallBasis prog c r e tc pr vm nodeOf val) (run : RunTo c e
       viewed := fun j lt => (upto j (Nat.le_of_lt lt)).viewed
       separates := fun j s st g members cells next lt =>
         (upto j (Nat.le_of_lt lt)).separates s st g members cells next
-      judged := fun j lt => (before j lt).launches
+      judged := fun _ ⟨_, _, _, _, _, begins⟩ => (none_began run ordered begins).elim
       listed := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ begins => (none_began run ordered begins).elim
       calls := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ begins => (none_began run ordered begins).elim
       waits := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ begins => (none_began run ordered begins).elim
@@ -162,7 +168,16 @@ theorem given_of (B : CallBasis prog c r e tc pr vm nodeOf val) (run : RunTo c e
     nodes := fun q le =>
       let here := upto q le
       ⟨here.positions, missOpened here.states, here.opened⟩
-    answers := fun q lt => (before q lt).judged }
+    answers := judged }
+
+theorem given_of (B : CallBasis prog c r e tc pr vm nodeOf val) (run : RunTo c env ms n) (ordered : NoneTaken (ms n))
+    (before : ∀ q, q < n → CallsAt prog c r J R env e tc pr nodeOf val ms q)
+    (A : CallArrival prog c r J R env e tc pr nodeOf val ms n) : Given prog c r J R env e ms n := by
+  refine givenPaths B run ordered ?_ (fun j lt => (before j lt).judged)
+  intro q le
+  rcases Nat.lt_or_eq_of_le le with lt | rfl
+  · exact (before q lt).arrival.toPathInputs
+  · exact A.toPathInputs
 
 /-- One turn of an execution. The first turn has no earlier one, and takes the
 entry's paths from the call that starts the execution (`Given.kept`). -/

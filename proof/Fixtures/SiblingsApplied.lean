@@ -1040,7 +1040,7 @@ theorem given : CallProof.Given prog code real judge launchReading takeAll entry
   rows := stay_local _
   refs := references
   launched _ _ g _ _ _ _ _ _ _ := permits g.point
-  runs := runs_read
+  runs := runs_read.forPaths
   passed := CallProof.passedOn run_to (passed_stand _)
   states := states_held
   changes := changes

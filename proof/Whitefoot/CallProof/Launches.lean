@@ -19,6 +19,18 @@ open EndOf ReadyArrivalsProof
 
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {ms : Nat → Machine P} {n : Nat}
 
+/-- For path preservation a launch judgment is used only at the step
+that actually began a member with permission taken. -/
+abbrev PathRuns {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
+    (c : C) (env : Env) (prog : Prog T K) (r : Realization T P) (J : Judges Q) (R : RunReading P Q T)
+    (ms : Nat → Machine P) (n : Nat) :=
+  RunsReadBy c env prog r J R ms n fun j => ∃ s st g y key, MemberBegins c env ms n j s st g y key
+
+theorem _root_.Kernel.RunsRead.forPaths {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
+    {prog : Prog T K} {r : Realization T P} {J : Judges Q} {R : RunReading P Q T}
+    (h : RunsRead c env prog r J R ms n) : PathRuns c env prog r J R ms n :=
+  { h with judged := fun j ⟨_, _, _, _, _, began⟩ => h.judged j began.lt }
+
 /-- The launch, by the step of frame `g` at turn `j`, of the run of which
 strand `y` is the member with key `key`. -/
 structure MemberLaunch (c : C) (env : Env) (ms : Nat → Machine P) (n j : Nat) (st : Strand P) (g : Frame P)
