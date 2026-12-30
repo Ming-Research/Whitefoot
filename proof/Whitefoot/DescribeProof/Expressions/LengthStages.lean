@@ -104,6 +104,56 @@ theorem LengthStages.ending (front : LengthStages rd st xs) (no : ∀ act ∈ ys
     have bad := no _ (List.mem_append_right before List.mem_cons_self)
     cases bad
 
+/-- The final write follows all subscripts of the destination. -/
+theorem target_stages {fuel : Nat} {name v : String} {p : Tree}
+    (h : targetActs rd fuel name v p = some xs) : LengthStages rd st xs := by
+  unfold targetActs at h
+  obtain ⟨⟨acts, q⟩, place, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨put, written, h⟩ := Option.bind_eq_some_iff.1 h
+  cases h
+  have front := LengthStages.operands (st := st) ((operand_walks rd fuel).place _ _ _ place)
+    ((length_walks rd fuel).place _ _ _ place)
+  exact front.ending fun a mem => by
+    rw [List.mem_singleton.1 mem]
+    exact writing_length_free q v name put written
+
+/-- Both exchange operands precede both writes. No conclusion about
+the contents of the exchanged bindings is needed at these lengths. -/
+theorem exchange_stages {fuel : Nat} {name x : String} {first second : Tree}
+    (h : exchangeActs rd fuel name first second = some (xs, x)) : LengthStages rd st xs := by
+  unfold exchangeActs at h
+  obtain ⟨⟨as, p⟩, left, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨⟨bs, q⟩, right, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨_, read1, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨_, read2, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨_, write1, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨_, write2, h⟩ := Option.bind_eq_some_iff.1 h
+  cases h
+  have ops := operand_walks rd fuel
+  have walks := length_walks rd fuel
+  have front := LengthStages.operands (st := st) (operand_append (ops.place _ _ _ left) (ops.place _ _ _ right))
+    (length_append (walks.place _ _ _ left) (walks.place _ _ _ right))
+  apply front.ending
+  intro act mem
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
+  rcases mem with rfl | rfl | rfl | rfl | rfl
+  · exact reading_length_free p _ _ read1
+  · exact reading_length_free q _ _ read2
+  · exact writing_length_free p _ _ _ write1
+  · exact writing_length_free q _ _ _ write2
+  · rfl
+
+theorem expr_stages {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {truth : σ.Ty}
+    {fuel : Nat} {name x : String} {e : Tree}
+    (h : exprActs prm sp src rd truth fuel name e = some (xs, x)) : LengthStages rd st xs := by
+  by_cases exchange : ∃ ck, e.kids = [.node "call" ck] ∧ resolveCall prm src (.node "call" ck) = .exchange
+  · obtain ⟨ck, kids, exchanged⟩ := exchange
+    simp only [exprActs, kids, exchanged] at h
+    obtain ⟨⟨_, _⟩, _, found⟩ := Option.bind_eq_some_iff.1 h
+    exact exchange_stages found
+  · exact .operands (expr_operands (fun ck kids ex => exchange ⟨ck, kids, ex⟩) h) (expr_lengths h)
+
 /-- Select the reading at the occurrence. The handles and the guard of
 one atomic statement use different scopes. -/
 def LengthAt (rd : ActReads σ) (st : State σ) (before : List (Act σ)) (name ref : String) : Prop :=
