@@ -356,7 +356,7 @@ theorem Alike.lacks (c : TableCall) (memo : List (String × Option Held)) (tyOf 
 theorem Alike.agrees (info : CallInfo σ) (a b : ArrivalAt σ) (params : List (RootEntry σ.toRelSetting)) :
     rowAgrees σ st info v a b params = rowAgrees σ st info w a b params := by
   unfold rowAgrees
-  simp only [h.same, h.lacks, h.gives, h.window, h.callPlaces]
+  simp only [leadsBelow, h.same, h.selected, h.lacks, h.gives, h.window, h.callPlaces]
 
 /-- A call that returned under one valuation returned under the other. -/
 theorem Alike.returned {info : CallInfo σ} {a b : ArrivalAt σ} {params : List (RootEntry σ.toRelSetting)}

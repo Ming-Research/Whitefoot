@@ -64,7 +64,7 @@ theorem arguments_stuck (borrows : ArgumentBorrowsPresent) (H : Known w permits 
     (reading : (tree, rd, fuel, f.point.pos, written) ∈
       rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
     (state : R.stateAt src (SPt.of f.point) = some st)
-    (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
+    (stands : R.StandingWalk src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
     (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
     (typed : ∀ n ∈ dc.args.map (·.2), n.prod = "atom" ∧ (f.point.pos, written (atomExpr n)) ∈ typedExprs fn)
     (origins : ∀ n ∈ dc.args.map (·.2), RowOrigin R src f fn rd f.point.pos written n)
@@ -150,7 +150,7 @@ theorem update_stops (borrows : ArgumentBorrowsPresent) (H : Known w permits src
     (found : m.strand? s = some strand) {param : String} {place : Tree} {moves : Bool}
     {others : List (String × Tree)} (at_ : At R src f.point fn tree rd fuel written)
     (state : R.stateAt src (SPt.of f.point) = some st)
-    (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
+    (stands : R.StandingWalk src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
     (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
     {a : Tree} (args : dc.args = (param, a) :: others)
     {nm : String → String} {result site ver : String} {put : Act (R.setting src)}
@@ -188,7 +188,7 @@ theorem update_stops (borrows : ArgumentBorrowsPresent) (H : Known w permits src
     obtain ⟨as, q, take, more, acts, reads, rfl⟩ := update_first args read
     have on : FormsProof.OnEdge R src f st (as ++ take :: more) := ⟨[], by simpa using transfer⟩
     have edge : EdgeOf R src m prior s f (as ++ take :: more) st (R.reading src m prior s f) inputs :=
-      ⟨⟨st, _, [], [], inputs, by simpa using transfer, rfl, .point _ _ state stands, .nil _ _ _⟩,
+      ⟨⟨st, _, [], [], inputs, by simpa using transfer, rfl, .point _ _ state stands.standing, .nil _ _ _⟩,
         fun _ _ _ _ => .inl rfl⟩
     have given := H.operands ready found at_
     have here := (operands_taken H.places H.forms H.entries H.selections given fuel').1.places fuel' (Nat.le_refl _) place is (.inl typed) origin
@@ -219,7 +219,7 @@ theorem update_stops (borrows : ArgumentBorrowsPresent) (H : Known w permits src
     rw [List.flatMap_cons] at transfer
     have on : FormsProof.OnEdge R src f st (head.2.1 ++ ps.flatMap (·.2.1)) := ⟨[], by simpa using transfer⟩
     have edge : EdgeOf R src m prior s f (head.2.1 ++ ps.flatMap (·.2.1)) st (R.reading src m prior s f) inputs :=
-      ⟨⟨st, _, [], [], inputs, by simpa using transfer, rfl, .point _ _ state stands, .nil _ _ _⟩,
+      ⟨⟨st, _, [], [], inputs, by simpa using transfer, rfl, .point _ _ state stands.standing, .nil _ _ _⟩,
         fun _ _ _ _ => .inl rfl⟩
     have quiet := Formed.atom_rootless (x := head.2.2.1) one
     have given := H.for_walk (s := s) at_
@@ -293,7 +293,7 @@ theorem operation_stops (borrows : ArgumentBorrowsPresent) (H : Known w permits 
     (reading : (tree, rd, fuel, f.point.pos, written) ∈
       rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
     (state : R.stateAt src (SPt.of f.point) = some st)
-    (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
+    (stands : R.StandingWalk src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
     (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
     {stmt e : Tree} {fuel' : Nat} {k : Held → Row SourcePt}
     (stmtRead : statementRead (R.params src) (R.source src) fn f.point = some (stmt, rd.names, fuel'))
@@ -372,7 +372,7 @@ theorem entered_stops (borrows : ArgumentBorrowsPresent) (H : Known w permits sr
     (found : m.strand? s = some strand) (at_ : At R src f.point fn tree rd fuel written)
     (alone : (R.code src).siteAt f.point = none)
     (state : R.stateAt src (SPt.of f.point) = some st)
-    (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
+    (stands : R.StandingWalk src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
     (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
     (call : RowCall tree e) {g : SourceFn} {as : List (String × Tree)}
     (is : callOf (R.params src) (R.source src) e = some (g, as)) (same : dc.args = as)
@@ -410,7 +410,7 @@ theorem instance_row_stops (borrows : ArgumentBorrowsPresent) (H : Known w permi
     (reading : (tree, rd, fuel, f.point.pos, written) ∈
       rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
     (state : R.stateAt src (SPt.of f.point) = some st)
-    (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
+    (stands : R.StandingWalk src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
     (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
     (inside : (f.point.pos, written e) ∈ typedExprs fn)
     (origin : RowOrigin R src f fn rd f.point.pos written e)
@@ -445,7 +445,7 @@ theorem instance_stops (borrows : ArgumentBorrowsPresent) (H : Known w permits s
     (found : m.strand? s = some strand) (at_ : At R src f.point fn tree rd fuel written)
     (alone : (R.code src).siteAt f.point = none)
     (state : R.stateAt src (SPt.of f.point) = some st)
-    (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
+    (stands : R.StandingWalk src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
     (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
     (call : RowCall tree e)
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = some dc)
@@ -476,7 +476,7 @@ theorem updated_stops (borrows : ArgumentBorrowsPresent) (H : Known w permits sr
     (found : m.strand? s = some strand) (at_ : At R src f.point fn tree rd fuel written)
     (alone : (R.code src).siteAt f.point = none)
     (state : R.stateAt src (SPt.of f.point) = some st)
-    (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
+    (stands : R.StandingWalk src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
     (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
     (call : RowCall tree e)
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = some dc)
@@ -523,7 +523,7 @@ theorem instance_update_stops (borrows : ArgumentBorrowsPresent) (H : Known w pe
     (found : m.strand? s = some strand) (at_ : At R src f.point fn tree rd fuel written)
     (alone : (R.code src).siteAt f.point = none)
     (state : R.stateAt src (SPt.of f.point) = some st)
-    (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
+    (stands : R.StandingWalk src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
     (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
     (call : RowCall tree e)
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = some dc)
@@ -570,7 +570,7 @@ theorem applied_stops (borrows : ArgumentBorrowsPresent) (targets : InPlaceTarge
     (found : m.strand? s = some strand) (at_ : At R src f.point fn tree rd fuel written)
     (alone : (R.code src).siteAt f.point = none)
     (state : R.stateAt src (SPt.of f.point) = some st)
-    (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
+    (stands : R.StandingWalk src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
     (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
     (call : RowCall tree e)
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) f.point.fn e = some dc)
@@ -623,7 +623,7 @@ theorem stage_stops (borrows : ArgumentBorrowsPresent) (H : Known w permits src 
     (call : StageCall R src f.point fn rd fuel written e dc before info)
     (alone : (R.code src).siteAt f.point = none)
     (state : R.stateAt src (SPt.of f.point) = some st)
-    (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
+    (stands : R.StandingWalk src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
     (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .stuck why)
     (owner : stuckOwner why = some .operations) : R.SiteReached src := by
@@ -698,7 +698,7 @@ theorem call_stops (borrows : ArgumentBorrowsPresent) (targets : InPlaceTargetsR
     (ready : Ready m s f) (source : R.InSource src f.point) (found : m.strand? s = some strand)
     (passes : PassesCall (R.symbolic src) (SPt.of f.point)) (away : f.point.phase ≠ 5)
     (state : R.stateAt src (SPt.of f.point) = some st)
-    (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
+    (stands : R.StandingWalk src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
     (stays : ∀ fn tree rd fuel written, At R src f.point fn tree rd fuel written →
       tree.prod ≠ "return_stmt" ∧ propagated? tree = none)
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .stuck why)

@@ -210,8 +210,8 @@ theorem taking_step (H : CallTaken.Known w permits src env entryStart received m
   have names := premises.contexts.names.source
   have plain := machine_plain premises.static
       (fun u source before step => premises.contexts.places u m source before (free u before) step) reach
-  have standing : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs :=
-    ⟨_, h.walked.traced, .inl rfl⟩
+  have standing : R.StandingWalk src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs :=
+    h.walked.stands
   have prod : prodAt fn.body f.point.pos = some s0.stmt.prod := by simp [prodAt, h.stands]
   have apart : ∀ {k : String}, s0.stmt.prod = k → k ≠ "atomic_stmt" →
       prodAt fn.body f.point.pos = some "atomic_stmt" → f.point.phase ≠ 0 := fun is ne atomic =>

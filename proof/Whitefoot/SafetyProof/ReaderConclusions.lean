@@ -101,7 +101,7 @@ theorem realizes {m : Machine SourcePt}
     exact (joint localSteps (rules.code sound) ex
       (fun x mem => none_ x (members_of_reaches route.1 route.2 mem))).outgoing.1
   refine ⟨checks.accepted, checks.formed, checks.apart, checks.calls, checks.tails, checks.cover,
-    checks.writes, checks.refs, checks.names, ⟨checks.point, entry⟩, ⟨checks.arguments, checks.resultCount⟩,
+    checks.writes, checks.refs, checks.names, ⟨checks.point, entry⟩, checks.arguments,
     fun u hu => (turn u hu).rows, ⟨fun u hu => (turn u hu).walks, fun u hu => (turn u hu).host⟩,
     ?_, checks.cells⟩
   · rintro u v source ⟨startU, taken, rest⟩

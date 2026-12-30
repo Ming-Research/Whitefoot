@@ -184,7 +184,7 @@ theorem ObservationOrigin.body_eq {m made first : Machine SourcePt} {prior earli
     rfl
   obtain ⟨_, trace, _⟩ := (so.before _ sub).1 _ _ ready source
   have know := FormalsApart.runsKnown covered acceptedCodeFormed h.static
-  obtain ⟨⟨k, older, frame, _, began⟩, _⟩ := traced_places know h.accepts past.execution trace (List.suffix_refl _)
+  obtain ⟨⟨k, older, frame, _, began⟩, _⟩ := traced_places know h.accepts past.execution trace.traced (List.suffix_refl _)
   have same := same_first runs.toLandsAt past.execution
     (s := W.call.strand) (f := frame) (by rw [began.act_, own]; exact begins) began.sub began.ready began.first
   subst k
