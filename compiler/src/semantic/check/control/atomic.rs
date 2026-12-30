@@ -166,8 +166,8 @@ impl Checker<'_, '_> {
                 );
             };
             // [SHARE-2] at most one target's state may change more than once:
-            // the parts a statement changes together are one object's state. The other targets are only read, so two
-            // of them may name one object and no pair of places is compared.
+            // the parts a statement changes together are one object's state. Two settling targets
+            // may name one object and no pair of places is compared.
             if !self.types.settles_once(state) {
                 if unsettled {
                     return self.types.declarations.issue_node(
@@ -250,31 +250,6 @@ impl Checker<'_, '_> {
             });
             statement_roots.push(declaration.id());
         }
-        // Pairwise root relation, never a transitive class [SHARE-2].
-        for (declaration, target) in declarations.iter().zip(&targets) {
-            let mut aliases = Vec::new();
-            for other in &targets {
-                if self.types.types_unify(target.state, other.state)? {
-                    aliases.push(other.binding);
-                }
-            }
-            let reference = block_bindings
-                .get_mut(&declaration.id())
-                .and_then(|l| l.reference.as_mut())
-                .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-            reference.paths = reference.paths.with_aliases(&aliases);
-            self.body.reference_origins[target.binding.0 as usize] = Places::default();
-            self.body.record_reference(target.binding, reference);
-        }
-        // Each target's aliases as the header relates them: a body that
-        // rebinds a target's reference leaves the writes it made through the
-        // target's root that target's writes.
-        let header_aliases = targets
-            .iter()
-            .map(|target| {
-                targets_alias_declarations(&declarations, &block_bindings, target.binding)
-            })
-            .collect::<Vec<_>>();
         self.body.atomic_depth += 1;
         let first_write = self.body.atomic_writes.len();
         let keys = state_parts::watch_keys(&mut block_bindings);
@@ -284,10 +259,9 @@ impl Checker<'_, '_> {
         let writes = self.body.atomic_writes.split_off(first_write);
         let keys = state_parts::unchanged_keys(keys, &checked.statements, &mut block_bindings);
         let named_bindings = self.atomic_part_mentions(node)?;
-        for ((((target, place), aliases), declaration), watch) in targets
+        for (((target, place), declaration), watch) in targets
             .iter_mut()
             .zip(&places)
-            .zip(&header_aliases)
             .zip(&declarations)
             .zip(&watches)
         {
@@ -317,7 +291,7 @@ impl Checker<'_, '_> {
                 .writes
                 .iter()
                 .chain(guard.iter().flat_map(|g| g.1.writes.iter()))
-                .any(|(root, _)| aliases.contains(root));
+                .any(|(root, _)| *root == declaration.id());
             // [REL-3, STATE-1] once a `set` of the block, reachable or not, rebinds the binding, a place written
             // through it names its new target and no term of the block names
             // the state, so the state's invariants are unproved where the
@@ -654,28 +628,4 @@ impl Checker<'_, '_> {
         }
         Ok(false)
     }
-}
-
-fn targets_alias_declarations(
-    declarations: &[&crate::DeclarationRecord],
-    bindings: &HashMap<DeclarationId, LocalBinding>,
-    binding: BindingId,
-) -> Vec<DeclarationId> {
-    let aliases = declarations
-        .iter()
-        .filter_map(|d| bindings.get(&d.id()))
-        .find(|l| l.binding == binding)
-        .and_then(|l| l.reference.as_ref())
-        .and_then(|r| r.paths.leading())
-        .map(|place| place.atomic_aliases)
-        .unwrap_or_default();
-    declarations
-        .iter()
-        .filter(|d| {
-            bindings
-                .get(&d.id())
-                .is_some_and(|l| aliases.contains(&l.binding))
-        })
-        .map(|d| d.id())
-        .collect()
 }

@@ -726,7 +726,6 @@ mod storage_tests {
             place: Some(ResolvedPlace {
                 root: PlaceRoot::Binding(BindingId(0)),
                 path,
-                atomic_aliases: Vec::new(),
             }),
             source: NodePath { components: vec![0] },
             owner,
@@ -766,7 +765,6 @@ mod storage_tests {
             place: Some(ResolvedPlace {
                 root: PlaceRoot::Binding(BindingId(0)),
                 path: vec![PlaceStep::Index(index)],
-                atomic_aliases: Vec::new(),
             }),
             source: NodePath {
                 components: vec![0],

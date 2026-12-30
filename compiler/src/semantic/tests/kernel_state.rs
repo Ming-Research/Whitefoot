@@ -1603,7 +1603,6 @@ fn agree(paths: &[Vec<Step>], shared: bool) -> usize {
     let place = |path: &[Step], formation| ResolvedPlace {
         root: PlaceRoot::Binding(BindingId(0)),
         path: path.iter().map(|step| active_step(*step, formation)).collect(),
-        atomic_aliases: Vec::new(),
     };
     let mut pairs = 0;
     for read in paths {

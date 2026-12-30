@@ -498,7 +498,6 @@ impl LoopReferenceSummary {
         }
         prefix.push(PlaceStep::Descendant(target));
         let joined = ResolvedPlace {
-            atomic_aliases: path.atomic_aliases,
             root: path.root,
             path: prefix,
         };
@@ -1594,7 +1593,6 @@ impl<'unit> Checker<'_, 'unit> {
             );
         }
         let place = ResolvedPlace {
-            atomic_aliases: Vec::new(),
             root,
             path: path.iter().map(CheckedPlaceStep::place_step).collect(),
         };
@@ -1769,7 +1767,6 @@ impl<'unit> Checker<'_, 'unit> {
             let keys = crate::semantic::places::named_place(&index.offset)
                 .ok_or(SemanticCompilerFailure::InvalidResolution)?;
             let key_place = ResolvedPlace {
-                atomic_aliases: Vec::new(),
                 root: keys.root,
                 path: keys.steps.into_iter().chain(keys.suffix).collect(),
             };
@@ -1873,7 +1870,6 @@ impl<'unit> Checker<'_, 'unit> {
         let step = segment.place_step();
         let (root, path) = base.place();
         let formed = ResolvedPlace {
-            atomic_aliases: Vec::new(),
             root,
             path,
         };
@@ -2162,7 +2158,6 @@ impl<'unit> Checker<'_, 'unit> {
                 }
             };
             let base = ResolvedPlace {
-                atomic_aliases: Vec::new(),
                 root,
                 path: path.iter().map(CheckedPlaceStep::place_step).collect(),
             };
@@ -2582,7 +2577,6 @@ impl BodyChecker {
         (!itself).then(|| ResolvedPlace {
             // A spelled place carries no SHARE-2 aliases either; the
             // aliases only widen kills, which resolve the root again.
-            atomic_aliases: Vec::new(),
             root: path.root,
             path: path.path,
         })
@@ -2904,7 +2898,6 @@ impl<'unit> TypeContext<'unit> {
                 .get(&root)
                 .ok_or(SemanticCompilerFailure::InvalidResolution)?;
             return Ok(self.places.one(&ResolvedPlace {
-                atomic_aliases: Vec::new(),
                 root: PlaceRoot::Constant(constant),
                 path: Vec::new(),
             }));
@@ -3422,7 +3415,6 @@ mod tests {
             reference: Some(ReferenceInfo::formed(
                 ReferenceKind::Single,
                 sets.one(&ResolvedPlace {
-                    atomic_aliases: Vec::new(),
                     root,
                     path,
                 }),
@@ -3537,7 +3529,7 @@ mod tests {
             frozen_content: true,
         };
         let mut anchor = ResolvedPlace::fields(BindingId(1), vec![2]);
-        anchor.atomic_aliases.push(BindingId(4));
+
         let mut incoming = anchor.clone();
         incoming.path.push(PlaceStep::Descendant(sender));
         incoming.push_subscript(CapturedValue::new(

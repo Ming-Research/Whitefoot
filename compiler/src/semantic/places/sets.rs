@@ -17,7 +17,6 @@ use super::compare::{Comparison, Containment, KeptRoot, KeptStep, Meeting, Reach
 use super::{
     CaptureId, CapturedRange, CapturedTerm, CapturedValue, PlaceRoot, PlaceStep, ResolvedPlace,
 };
-use crate::semantic::model::BindingId;
 use crate::semantic::place_graph::{Chain, Fold, OrderedSteps, Pairing, PlaceGraph, PlaceId, Side};
 
 /// Why a reader lists the paths of a set.
@@ -38,29 +37,12 @@ pub(crate) enum Listing {
 #[derive(Default)]
 struct Kept {
     graph: PlaceGraph<KeptRoot, KeptStep>,
-    /// The distinct alias sets of atomic roots [SHARE-2]; the first is empty.
-    aliases: Vec<Vec<BindingId>>,
 }
 
 impl Kept {
-    fn aliases(&mut self, set: &[BindingId]) -> u32 {
-        if self.aliases.is_empty() {
-            self.aliases.push(Vec::new());
-        }
-        let at = self
-            .aliases
-            .iter()
-            .position(|one| one == set)
-            .unwrap_or_else(|| {
-                self.aliases.push(set.to_vec());
-                self.aliases.len() - 1
-            });
-        u32::try_from(at).unwrap_or(u32::MAX)
-    }
-
     /// The same paths with one step for all steps that provably select one
     /// storage, whatever they were read from and a later write did to their
-    /// spelling, below roots without aliases. Where `current`, every index the
+    /// spelling. Where `current`, every index the
     /// paths spell reads what its source holds now, so the indices of one
     /// source are one step too.
     fn identified(&mut self, id: PlaceId, current: bool) -> PlaceId {
@@ -91,9 +73,8 @@ impl Kept {
             },
             _ => one_value(value),
         };
-        let aliases = self.aliases(&[]);
         self.graph
-            .map(id, &|root| KeptRoot { aliases, ..root }, &|kept| KeptStep {
+            .map(id, &|root| root, &|kept| KeptStep {
                 step: match kept.step {
                     PlaceStep::Index(value) => PlaceStep::Index(one_index(value)),
                     PlaceStep::Page(value) => PlaceStep::Page(one_index(value)),
@@ -115,11 +96,6 @@ impl Kept {
             place: ResolvedPlace {
                 root: root.root,
                 path: path.iter().map(|kept| kept.step).collect(),
-                atomic_aliases: self
-                    .aliases
-                    .get(root.aliases as usize)
-                    .cloned()
-                    .unwrap_or_default(),
             },
             formed: path.iter().take_while(|kept| !kept.supplied).count(),
         }
@@ -189,7 +165,6 @@ impl PlaceSets {
             let mut kept = self.kept();
             let root = KeptRoot {
                 root: place.root,
-                aliases: kept.aliases(&place.atomic_aliases),
             };
             let steps = place
                 .path
@@ -209,7 +184,7 @@ impl PlaceSets {
         Places::join(places.iter().map(|place| self.one(place)))
     }
 
-    /// One node, by what it is made of: its root with the root's aliases, its
+    /// One node, by what it is made of: its root, its
     /// step with its parent, or its arms in order. It states what the node
     /// stands for with other nodes named by their number.
     pub(crate) fn node_text(&self, id: PlaceId) -> Option<String> {
@@ -223,8 +198,7 @@ impl PlaceSets {
         let arms = kept.graph.arms(id);
         if arms == [id] {
             let root = kept.graph.roots(id).first().copied()?;
-            let aliases = kept.aliases.get(root.aliases as usize);
-            return Some(format!("root {:?} {aliases:?}", root.root));
+            return Some(format!("root {:?}", root.root));
         }
         Some(format!("join {arms:?}"))
     }
@@ -344,16 +318,6 @@ impl Places {
         })
     }
 
-    /// The same places below roots that share storage with `aliases`
-    /// [SHARE-2].
-    pub(crate) fn with_aliases(&self, aliases: &[BindingId]) -> Self {
-        self.made(|kept, id| {
-            let aliases = kept.aliases(aliases);
-            kept.graph
-                .map(id, &|root| KeptRoot { aliases, ..root }, &|step| step)
-        })
-    }
-
     /// Each place up to its first step `ends` holds of.
     pub(crate) fn above(&self, ends: impl Fn(PlaceStep) -> bool) -> Self {
         self.made(|kept, id| kept.graph.above(id, &|kept| ends(kept.step)))
@@ -394,7 +358,7 @@ impl Places {
         })
     }
 
-    /// The distinct roots, each with its alias set.
+    /// The distinct roots.
     pub(crate) fn roots(&self) -> Vec<PlaceRoot> {
         self.read(Vec::new(), |kept, id| {
             let mut seen = HashSet::new();
@@ -402,28 +366,6 @@ impl Places {
                 .roots(id)
                 .into_iter()
                 .map(|root| root.root)
-                .filter(|root| seen.insert(*root))
-                .collect()
-        })
-    }
-
-    /// Every root storage below these places may be rooted at: each path's
-    /// root and the atomic roots that share its storage [SHARE-2].
-    pub(crate) fn reached_roots(&self) -> Vec<PlaceRoot> {
-        self.read(Vec::new(), |kept, id| {
-            let mut seen = HashSet::new();
-            kept.graph
-                .roots(id)
-                .into_iter()
-                .flat_map(|root| {
-                    let aliases = kept.aliases.get(root.aliases as usize);
-                    std::iter::once(root.root).chain(
-                        aliases
-                            .into_iter()
-                            .flatten()
-                            .map(|binding| PlaceRoot::Binding(*binding)),
-                    )
-                })
                 .filter(|root| seen.insert(*root))
                 .collect()
         })
@@ -468,8 +410,8 @@ impl Places {
     }
 
     /// Whether both sets provably are the same places. They are where they are
-    /// one node once a selector's source, a later write to its spelling and
-    /// the aliases of a root are left out, and every position holds a known
+    /// one node once a selector's source and a later write to its spelling
+    /// are left out, and every position holds a known
     /// value. Two sets of the same places joined in another order are not told
     /// to be the same: that would take comparing sets of nodes, whose number
     /// doubles with each choice.
@@ -750,7 +692,6 @@ impl Places {
         let kept = sets.kept();
         let reached = Reached {
             asked,
-            aliases: &kept.aliases,
         };
         let (each, compared) = kept.graph.each_meets(&reached, *left, *right);
         counted::pairs(compared);
@@ -781,15 +722,13 @@ impl Places {
         &self,
         other: &Self,
         empty: T,
-        walk: impl FnOnce(&mut Pairing<'_, Containment<'_>>) -> T,
+        walk: impl FnOnce(&mut Pairing<'_, Containment>) -> T,
     ) -> T {
         let (Some((sets, left)), Some((_, right))) = (&self.0, &other.0) else {
             return empty;
         };
         let kept = sets.kept();
-        let fold = Containment {
-            aliases: &kept.aliases,
-        };
+        let fold = Containment;
         let mut pairing = Pairing::new(&kept.graph, &fold, *left, *right);
         let answer = walk(&mut pairing);
         counted::pairs(pairing.met());
@@ -852,11 +791,7 @@ impl Places {
             return empty;
         };
         let kept = sets.kept();
-        let comparison = Comparison {
-            aliases: &kept.aliases,
-            ..*comparison
-        };
-        walk(&kept, &comparison, *left, *right)
+        walk(&kept, comparison, *left, *right)
     }
 }
 

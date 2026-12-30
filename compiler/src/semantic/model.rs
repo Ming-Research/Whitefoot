@@ -1461,7 +1461,6 @@ fn proof_place_below(
     let mut place = match base {
         Some(base) => base.clone(),
         None => super::places::ResolvedPlace {
-            atomic_aliases: Vec::new(),
             root,
             path: Vec::new(),
         },
