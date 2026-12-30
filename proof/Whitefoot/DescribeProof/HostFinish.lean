@@ -520,11 +520,9 @@ theorem written_delivery {R : Reader} {src : SourceProgram} {env : Env} {start :
       ∃ (tyOf : R.BodyTy → (R.setting src).Ty) (o : OverlapAt R.BodyTy), LawfulCells o.tc ∧ SuppliedRegions sig tyOf actual o ∧
         Interpreted (w.realization src) made g fn i site actual sig tyOf o params)
     (sources : (R.setting src).rowWrites c.info.callee ≠ [] →
-      HostVersionInputs w src made earlier s g ∧
       ∀ params, HostArgumentsAt (st.applyAll e.acts) c.info a1 out args writes params →
         ∀ targets, HostPassed (R.setting src) sig args writes params targets →
-        (∀ arg ∈ params, ∀ region, (arg.name, region) ∈ (R.setting src).rowWrites c.info.callee →
-          heldPlaces arg.held ≠ [] → HostNameStart st e.acts (R.reading src made earlier s g) inputs) ∧
+        HostWriteInputs w src made earlier s g st e.acts inputs c.info a1 out params ∧
         ResidualHostRoots w src made g store (st.applyAll e.acts) c.info a1 out params) :
     ∃ a2 params result atEnd,
       StoreKept R src (m :: prior) s made earlier g store events (.host fn args waits dest writes next)
@@ -561,9 +559,8 @@ theorem written_delivery {R : Reader} {src : SourceProgram} {env : Env} {start :
   have resolve : (R.setting src).rowWrites c.info.callee ≠ [] →
       HostWriteSources (R := R) (src := src) st e.acts (R.reading src made earlier s g) inputs c.info a1 out params := by
     intro nonempty
-    obtain ⟨versions, sourcesAt⟩ := sources nonempty
-    obtain ⟨namesAtStart, roots⟩ := sourcesAt params initial targets passed
-    refine host_sources_of h covered free so row at_ reachRows versions namesAtStart returned ?_
+    obtain ⟨writeInputs, roots⟩ := sources nonempty params initial targets passed
+    refine host_sources_of h covered free so row at_ reachRows writeInputs returned ?_
     intro state u hu cover arg mem region listed x actual t only formal isFormal noRoot noField
     by_cases empty : heldPlaces arg.held = []
     · right

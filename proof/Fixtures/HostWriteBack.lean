@@ -101,7 +101,30 @@ example {σ : StateSetting} {a : Store} {p q at_ : Place} {t u : σ.Ty} {value r
     (isRef : ref.targets.isNone = false) : a.get? at_ = some ref :=
   HostCalls.reference_before_answer _ _ fit found isRef
 
--- An ordinary reference to the root itself has no ancestor to check.
+-- A mixture of plain references and empty ordinary ranges needs
+-- neither temporary names nor a version induction for a formal root.
+example {R : Reader} {w : Witness R} {src : SourceProgram} {made : Machine SourcePt}
+    {earlier : List (Machine SourcePt)} {s : StrandId} {g : Frame SourcePt}
+    {st : State (R.setting src)} {pre : List (Act (R.setting src))} {inputs out : SValuation → Prop}
+    {info : CallInfo (R.setting src)} {a1 : ArrivalAt (R.setting src)}
+    {params : List (RootEntry (R.setting src).toRelSetting)}
+    (simple : let state := st.applyAll pre
+      ∀ v, out v → CoversUnder (R.setting src) state a1 v →
+      ∀ e ∈ params, ∀ region, (e.name, region) ∈ (R.setting src).rowWrites info.callee →
+      ∀ x, info.actualWrite state.canon (e.name, region) = some x →
+      ∀ t, StateProof.CallWrites.chosenTargets state v x = [t] →
+        HostCalls.PlainReference state x.1 t e.held ∨
+          (heldPlaces e.held = [] ∧ state.formal? t.root = none)) :
+    HostCalls.HostWriteInputs w src made earlier s g st pre inputs info a1 out params := by
+  intro state v hv cov e he region listed x actual t only indirect
+  obtain ⟨empty, ordinary⟩ :=
+    (simple v hv cov e he region listed x actual t only).resolve_left indirect
+  refine ⟨fun nonempty => (nonempty empty).elim, ?_⟩
+  intro d formal
+  rw [ordinary] at formal
+  cases formal
+
+-- A plain ordinary reference may reach its place through ancestors.
 -- A whole write selects exactly the saved place, even without locations.
 example {σ : StateSetting} {st : State σ} {v : SValuation} {a : ArrivalAt σ}
     {info : CallInfo σ} {x : String × RowRegion} {t : RefTarget} {p q : Place}
@@ -114,12 +137,12 @@ example {σ : StateSetting} {st : State σ} {v : SValuation} {a : ArrivalAt σ}
     (held : contentIn (evalAll σ v st) (st.rangeSource t.root x.1).ref = some (.ref q ks))
     (type : (st.tyOf (st.rangeSource t.root x.1).ref).bind σ.referent = some ty)
     (typed : captureTyped σ ty mode a.store p (.ref q ks) = true)
-    (ordinary : st.formal? t.root = none) (plain : t.capture = .plain) (root : t.path = [])
+    (ordinary : st.formal? t.root = none) (plain : t.capture = .plain)
     (empty : (st.writeSource (st.locationsOf t) t.root x.1).locs = []) :
     rowPlaces σ st v a.store x.1 t x.2 = some [q] := by
   apply HostCalls.resolve_whole laws formed bare mem cover only target held type typed
   intro _ _ _ other
-  exact (other ⟨q, ks, rfl, ordinary, plain, root, empty⟩).elim
+  exact (other ⟨q, ks, rfl, ordinary, plain, empty⟩).elim
 
 namespace HostEffects
 
