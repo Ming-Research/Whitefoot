@@ -99,14 +99,15 @@ variable [DecidableEq T] [TypeSys T] [ContractReads K] {own : Boundary T K}
 omit [TypeSys T] [ContractReads K] in
 /-- A written entry of the boundary whose path the region goes the way of is
 one of the body's cut entries. -/
-theorem row_cut {eval : Term → Option Int} {row : RowRegion} {store : Store} {p : Place}
+theorem row_cut_static {eval : Term → Option Int} {row : RowRegion}
     (same : o.sameRow own.row body.row = true) {e : Entry} (he : e ∈ own.row)
     (write : (e.cat == .writes) = true) {ts : List (StepR T)}
     (resolved : o.resolve ⟨.refParam e.root, e.steps⟩ = some (.path ⟨.refParam d.parameter, ts⟩))
-    (goes : RegionReads.Goes σ tc d (fun x => eval (.name x)) val ty t (row.region eval) ts)
-    (held : captureTyped σ ty d.mode store p h = true) :
+    (goes : RegionReads.Goes σ tc d (fun x => eval (.name x)) val ty t (row.region eval) ts) :
     ∃ e ∈ body.row, e.cat = .writes ∧ e.path.param = d.parameter ∧
-      CutSelects σ ty h (row.region eval) e.path ∧ CutSelects σ ty h (row.reached.region eval) e.path := by
+      (d.mode.isSome = true → e.path.steps = [] ∨ ∃ m rest, row.region eval = .measure m :: rest) ∧
+      ∀ store p h, captureTyped σ ty d.mode store p h = true →
+        CutSelects σ ty h (row.region eval) e.path ∧ CutSelects σ ty h (row.reached.region eval) e.path := by
   unfold OverlapAt.sameRow at same
   have one := List.all_eq_true.mp (Bool.and_eq_true_iff.mp same).1 e he
   obtain ⟨found, stepped⟩ := Bool.and_eq_true_iff.mp one
@@ -126,8 +127,18 @@ theorem row_cut {eval : Term → Option Int} {row : RowRegion} {store : Store} {
     change SRoot.refParam d.parameter = .refParam e.root at root
     exact SRoot.refParam.inj root
   refine ⟨x, hx, eq_of_beq (cats.trans write), param.trans rootEq.symm, ?_⟩
-  suffices selected : CutSelects σ ty h (row.region eval) x.path from ⟨selected, selected.reached⟩
   unfold RegionReads.Goes at goes
+  have projected : d.mode.isSome = true →
+      x.path.steps = [] ∨ ∃ m rest, row.region eval = .measure m :: rest := by
+    intro mode
+    obtain ⟨_, eq⟩ := Option.isSome_iff_exists.mp mode
+    rw [eq] at goes
+    apply run_static (tc := tc) (idx := fun x => eval (.name x)) (val := val) (ty := ty)
+    rw [stepsEq]
+    exact TypedPath.run_take goes.1 _
+  refine ⟨projected, ?_⟩
+  intro store p h held
+  suffices selected : CutSelects σ ty h (row.region eval) x.path from ⟨selected, selected.reached⟩
   cases h with
   | owned => cases held
   | ref =>
@@ -141,11 +152,19 @@ theorem row_cut {eval : Term → Option Int} {row : RowRegion} {store : Store} {
   | range =>
     cases mode : d.mode with
     | none => simp [captureTyped, mode] at held
-    | some =>
-      rw [mode] at goes
-      apply run_static (tc := tc) (idx := fun x => eval (.name x)) (val := val) (ty := ty)
-      rw [stepsEq]
-      exact TypedPath.run_take goes.1 _
+    | some => exact projected (by simp [mode])
+
+omit [TypeSys T] [ContractReads K] in
+theorem row_cut {eval : Term → Option Int} {row : RowRegion} {store : Store} {p : Place}
+    (same : o.sameRow own.row body.row = true) {e : Entry} (he : e ∈ own.row)
+    (write : (e.cat == .writes) = true) {ts : List (StepR T)}
+    (resolved : o.resolve ⟨.refParam e.root, e.steps⟩ = some (.path ⟨.refParam d.parameter, ts⟩))
+    (goes : RegionReads.Goes σ tc d (fun x => eval (.name x)) val ty t (row.region eval) ts)
+    (held : captureTyped σ ty d.mode store p h = true) :
+    ∃ e ∈ body.row, e.cat = .writes ∧ e.path.param = d.parameter ∧
+      CutSelects σ ty h (row.region eval) e.path ∧ CutSelects σ ty h (row.reached.region eval) e.path := by
+  obtain ⟨x, hx, cat, param, _, cuts⟩ := row_cut_static (eval := eval) same he write resolved goes
+  exact ⟨x, hx, cat, param, cuts store p h held⟩
 
 /-! ## The offsets do not matter
 
@@ -237,6 +256,27 @@ private theorem constant_read : CoversRead own o (positionTerms σ d) (fun _ => 
   show 0 = k
   omega
 
+/-- Select the entry before a capture is available. This also covers
+source writes at positions with no symbolic transfer. -/
+theorem signature_written {row : RowRegion}
+    (same : o.sameRow own.row body.row = true) (listed : EntryListed σ tc own o d ty t)
+    (member : row ∈ d.writes) :
+    ∃ e ∈ body.row, e.cat = .writes ∧ e.path.param = d.parameter ∧
+      (d.mode.isSome = true → e.path.steps = [] ∨ ∃ m rest, row.region (fun _ => some 0) = .measure m :: rest) ∧
+      ∀ store p h, captureTyped σ ty d.mode store p h = true → ∀ eval,
+        CutSelects σ ty h (row.region eval) e.path ∧ CutSelects σ ty h (row.reached.region eval) e.path := by
+  obtain ⟨c, hc, root, write, _, ts, resolved, goes, _⟩ :=
+    listed.rows _ _ constant_read row (List.mem_append_right _ member)
+  have resolved : o.resolve ⟨.refParam c.root, c.steps⟩ = some (.path ⟨.refParam d.parameter, ts⟩) := by
+    rw [root]
+    exact resolved
+  obtain ⟨e, mem, cat, param, projected, cuts⟩ :=
+    row_cut_static (eval := fun _ => some 0) same hc (write member) resolved goes
+  refine ⟨e, mem, cat, param, projected, ?_⟩
+  intro store p h held eval
+  obtain ⟨direct, reached⟩ := cuts store p h held
+  exact ⟨direct.offsets eval, reached.offsets eval⟩
+
 /-- The regions read from the function's declaration select the same entries,
 so the row of one node of the function serves all its states. -/
 theorem signature_entry {row : RowRegion} {store : Store} {p : Place}
@@ -244,14 +284,8 @@ theorem signature_entry {row : RowRegion} {store : Store} {p : Place}
     (held : captureTyped σ ty d.mode store p h = true) (member : row ∈ d.writes) (eval : Term → Option Int) :
     ∃ e ∈ body.row, e.cat = .writes ∧ e.path.param = d.parameter ∧
       CutSelects σ ty h (row.region eval) e.path ∧ CutSelects σ ty h (row.reached.region eval) e.path := by
-  obtain ⟨c, hc, root, write, _, ts, resolved, goes, _⟩ :=
-    listed.rows _ _ constant_read row (List.mem_append_right _ member)
-  have resolved : o.resolve ⟨.refParam c.root, c.steps⟩ = some (.path ⟨.refParam d.parameter, ts⟩) := by
-    rw [root]
-    exact resolved
-  obtain ⟨e, mem, cat, param, direct, reached⟩ :=
-    row_cut (eval := fun _ => some 0) same hc (write member) resolved goes held
-  exact ⟨e, mem, cat, param, direct.offsets eval, reached.offsets eval⟩
+  obtain ⟨e, mem, cat, param, _, cuts⟩ := signature_written same listed member
+  exact ⟨e, mem, cat, param, cuts store p h held eval⟩
 
 /-- Each written region of a state is under a written cut entry. No arrival
 or valuation occurs, so this also serves a transfer that is never taken. -/

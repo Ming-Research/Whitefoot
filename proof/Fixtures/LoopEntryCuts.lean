@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.ReferentVersions.HeaderRuns
+import Whitefoot.DescribeProof.ReferentVersions.HeaderDeclarations
 import Whitefoot.DescribeProof.ReferentVersions.HeaderOrigins
 import Whitefoot.DescribeProof.ReferentVersions.HeaderStatements
 import Whitefoot.DescribeProof.ReferentVersions.Remaining
