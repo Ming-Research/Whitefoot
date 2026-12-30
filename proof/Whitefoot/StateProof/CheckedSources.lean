@@ -772,3 +772,109 @@ theorem return_occurrence (laws : StateLaws σ)
     exact fun dep hd i hi => (mapped dep hd i hi).1
 
 end Kernel.ContractMeasures
+
+namespace Kernel.ContractMeasures
+
+open StateProof StateProof.Growing StateProof.Extend
+
+variable {σ : StateSetting} {st s t : State σ}
+
+/-- A node's kind tests only names among its reads. Later operands cannot
+repair a failed kind check when every read was already present. -/
+private theorem earlier_kind (more : Grow s t) (later : t.WellFormed = true)
+    (n : SNode σ) (reads : ∀ y ∈ n.reads, s.has y = true)
+    (valid : kindOk t n = true) : kindOk s n = true := by
+  have valEq : ∀ x, s.has x = true → s.isVal x = t.isVal x := by
+    intro x h
+    unfold State.isVal
+    rw [more.node? later h]
+  have verEq : ∀ x, s.has x = true → s.isVer x = t.isVer x := by
+    intro x h
+    unfold State.isVer
+    rw [more.node? later h]
+  obtain ⟨name, kind, ty⟩ := n
+  cases kind with
+  | ver v =>
+    cases v with
+    | value x =>
+      have present := reads x List.mem_cons_self
+      change (s.isVal x && (s.tyOf x).any (σ.sameTy ty)) = true
+      rw [valEq x present, ← more.tyOf later present]
+      exact valid
+    | _ => rfl
+  | val v =>
+    cases v with
+    | row r args =>
+      change (args.all t.isVal && t.operandTypes r args) = true at valid
+      change (args.all s.isVal && s.operandTypes r args) = true
+      rw [Bool.and_eq_true, List.all_eq_true] at valid ⊢
+      refine ⟨fun x hx => (valEq x (reads x hx)).trans (valid.1 x hx),
+        operandTypes_mono ?_ valid.2⟩
+      intro x hx
+      rw [more.tyOf later (reads x hx)]
+      exact fun _ h => h
+    | construct tag fields =>
+      change (fields.all fun f => t.isVal f.2) = true at valid
+      change (fields.all fun f => s.isVal f.2) = true
+      rw [List.all_eq_true] at valid ⊢
+      change ∀ y ∈ fields.map (·.2), s.has y = true at reads
+      exact fun f hf => (valEq _ (reads f.2 (List.mem_map.2 ⟨f, hf, rfl⟩))).trans (valid f hf)
+    | read ver path =>
+      have present := reads ver List.mem_cons_self
+      change (s.isVer ver && ((s.tyOf ver).bind fun a => pathTy σ a path).any
+        fun a => σ.sameTy a ty) = true
+      rw [verEq ver present, ← more.tyOf later present]
+      exact valid
+    | refRead rs sel =>
+      simp only [kindOk, List.all_eq_true] at valid ⊢
+      intro r hr
+      change ∀ y ∈ rs.flatMap RefRead.operands, s.has y = true at reads
+      have present := reads r.version (List.mem_flatMap.2 ⟨r, hr, List.mem_cons_self⟩)
+      rw [verEq r.version present, ← more.tyOf later present]
+      exact valid r hr
+    | _ => rfl
+
+/-- The initial state supplies facts, carried relations and formal names.
+The final state bounds every intermediate node list and checks its reads. -/
+theorem intermediate_well (start : st.WellFormed = true) (later : t.WellFormed = true)
+    (prior : Grow st s) (more : Grow s t) (facts : t.facts = st.facts)
+    (carried : s.carried = st.carried) : s.WellFormed = true := by
+  have first := wellFormed_iff.1 start
+  have last := wellFormed_iff.1 later
+  have kept : NodesKept st s := by
+    intro x n found
+    have has := Growing.has_of_node? found
+    rw [← more.node? later (prior.has has), (prior.trans more).node? later has, found]
+  have clean : NoConst s := fun n hn => last.noConst n (more.mem n hn)
+  have older : readsOlder s.nodes = true := by
+    obtain ⟨new, nodes⟩ := more.nodes
+    have h := last.older
+    rw [nodes] at h
+    exact readsOlder_suffix new h
+  refine WF.wellFormed ⟨more.distinct last.nodup, older, clean, ?_, ?_, ?_,
+    fun n hn => last.named n (more.mem n hn), ?_, ?_, ?_, ?_⟩
+  · intro f hf
+    have mem := more.facts f hf
+    rw [facts] at mem
+    exact (first.facts f mem).mono kept clean
+  · intro rv hv
+    rw [prior.kept.roots] at hv
+    exact kept.isVer (first.rootsVer rv hv)
+  · intro n hn
+    exact earlier_kind more later n (fun y hy => Extend.has_iff.2 (readsOlder_mem _ older n hn y hy))
+      (last.kinds n (more.mem n hn))
+  · intro c hc
+    rw [carried] at hc
+    exact ⟨(first.carried c hc).1, readsValues_mono kept clean (first.carried c hc).2⟩
+  · rw [prior.kept.known]
+    exact first.knownNodup
+  · intro a ha
+    obtain ⟨new, eq, _⟩ := more.aliases
+    have absent := last.aliases a (by rw [eq]; exact List.mem_append_right _ ha)
+    exact has_false_iff.2 fun n hn => has_false_iff.1 absent n (more.mem n hn)
+  · intro e he
+    rw [prior.kept.known] at he
+    rw [prior.kept.names]
+    exact (first.known e he).mono kept
+
+end Kernel.ContractMeasures

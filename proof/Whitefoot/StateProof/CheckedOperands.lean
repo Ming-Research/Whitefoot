@@ -306,41 +306,75 @@ theorem prepareOne_spec {st s : State σ} {u : ReadUse} {b : Binding}
       found, of_guard_some indices, of_guard_some positions, typed, Option.isNone_iff_eq_none.1 (of_guard_some absent), checked⟩
   · contradiction
 
+private theorem private_carried (st : State σ) (hint : String) (kind : NodeKind) (ty : σ.Ty) :
+    (st.privateNode hint kind ty).1.carried = st.carried := by
+  unfold State.privateNode
+  split
+  · rfl
+  · exact Extend.addNode_carried _ _ _ _
+
+private theorem checked_carried {st s : State σ} {ref actual label k : String} {suffix : SPath}
+    (made : st.checkedBase entry ref actual suffix label = some (s, k)) :
+    s.carried = st.carried := by
+  unfold State.checkedBase at made
+  obtain ⟨⟨ty, sv⟩, _, made⟩ := Option.bind_eq_some_iff.1 made
+  obtain ⟨base, _, made⟩ := Option.bind_eq_some_iff.1 made
+  obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
+  obtain ⟨_, _, result⟩ := Option.bind_eq_some_iff.1 made
+  let path := suffix.canonical st.canon
+  let sel := st.privateOperand ("selected for " ++ actual) sv ty
+  let obs := if path.isEmpty then (sel.1, actual) else
+    let (u, ver) := sel.1.privateNode ("snapshot of " ++ actual) (.ver (.value actual)) base
+    u.privateOperand ("part of " ++ actual) (.read ver path) ty
+  have eq : obs.1.privateOperand ("checked " ++ label ++ " of " ++ actual)
+      (.checkedMeasure obs.2 sel.2 label) ty = (s, k) := Option.some.inj result
+  have middle : obs.1.carried = sel.1.carried := by
+    unfold obs
+    split
+    · rfl
+    · simp only [State.privateOperand, private_carried]
+  have output := congrArg (fun pair : State σ × String => pair.1.carried) eq
+  exact output.symm.trans ((private_carried obs.1 ("checked " ++ label ++ " of " ++ actual)
+    (.val (.checkedMeasure obs.2 sel.2 label)) ty).trans
+    (middle.trans (private_carried st ("selected for " ++ actual) (.val sv) ty)))
+
 /-- Every binding in the output comes from one particular use and has
 both its input and output state embedded in the final state. -/
 def Prepared (st : State σ) (m : ReadMap) (entry : String → Option String)
     (uses : List ReadUse) (out : State σ × List Binding) : Prop :=
   Grow st out.1 ∧ out.1.facts = st.facts ∧
     ∀ b ∈ out.2, ∃ u ∈ uses, ∃ before after : State σ,
-      Grow st before ∧ prepareOne before m entry u = some (after, b) ∧ Grow after out.1
+      Grow st before ∧ prepareOne before m entry u = some (after, b) ∧ Grow after out.1 ∧
+      before.carried = st.carried
 
 theorem prepare_spec (laws : StateLaws σ) (st : State σ) (m : ReadMap)
     (entry : String → Option String) (uses : List ReadUse) :
     Prepared st m entry uses (prepare st m entry uses) := by
   suffices go : ∀ todo : List ReadUse, (∀ u ∈ todo, u ∈ uses) →
-      ∀ acc, Prepared st m entry uses acc →
+      ∀ acc : State σ × List Binding, acc.1.carried = st.carried → Prepared st m entry uses acc →
         Prepared st m entry uses (todo.foldl (step m entry) acc) from
-    go uses (fun _ h => h) (st, []) ⟨Grow.refl _, rfl, fun _ h => nomatch h⟩
+    go uses (fun _ h => h) (st, []) rfl ⟨Grow.refl _, rfl, fun _ h => nomatch h⟩
   intro todo
   induction todo with
-  | nil => exact fun _ _ h => h
+  | nil => exact fun _ _ _ h => h
   | cons u us ih =>
-    intro subset acc prior
+    intro subset acc carried prior
     rw [List.foldl_cons]
-    apply ih (fun x hx => subset x (List.mem_cons_of_mem _ hx))
     unfold step
     cases made : prepareOne acc.1 m entry u with
-    | none => exact prior
+    | none => exact ih (fun x hx => subset x (List.mem_cons_of_mem _ hx)) acc carried prior
     | some pair =>
       obtain ⟨s, b⟩ := pair
       obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, checked⟩ := prepareOne_spec made
       obtain ⟨grow, facts, _⟩ := checkedBase_spec laws checked
+      apply ih (fun x hx => subset x (List.mem_cons_of_mem _ hx)) (s, b :: acc.2)
+        ((checked_carried checked).trans carried)
       refine ⟨prior.1.trans grow, facts.trans prior.2.1, ?_⟩
       intro x hx
       rcases List.mem_cons.1 hx with rfl | old
-      · exact ⟨u, subset _ (List.mem_cons_self ..), acc.1, s, prior.1, made, Grow.refl _⟩
-      · obtain ⟨v, hv, a, t, ha, source, ht⟩ := prior.2.2 x old
-        exact ⟨v, hv, a, t, ha, source, ht.trans grow⟩
+      · exact ⟨u, subset _ (List.mem_cons_self ..), acc.1, s, prior.1, made, Grow.refl _, carried⟩
+      · obtain ⟨v, hv, a, t, ha, source, ht, kept⟩ := prior.2.2 x old
+        exact ⟨v, hv, a, t, ha, source, ht.trans grow, kept⟩
 
 end Kernel.ContractMeasures
 
@@ -374,7 +408,7 @@ theorem Prepared.agrees {m : ReadMap} {versions : String → Option String}
           (.measure b.base b.label) = (σ.measure ty b.label W).map Val.int) :
     Agrees (frameOf σ s (evalAll σ v s) entry now hist) bs := by
   intro b hb
-  obtain ⟨u, hu, before, after, prior, made, later⟩ := prepared.2.2 b hb
+  obtain ⟨u, hu, before, after, prior, made, later, _⟩ := prepared.2.2 b hb
   obtain ⟨W, ty, held, value⟩ := occurrence u hu before after b prior made later
   exact (held_number well held entry now hist b.label).trans value.symm
 
