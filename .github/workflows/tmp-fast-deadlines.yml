@@ -16,61 +16,20 @@ jobs:
           python3 - <<'PY'
           import datetime, io, json, os, re, subprocess, zipfile
           runs = """
-          52582157221 52564006195 52616373215 52541903180 52599943025 52585913449 52565883614
-          52650230804 52627728329 52627648852 52583760416 52524240058 52638479608 52626602361
-          52607403536 52549037593 52575156760 52552119177 52560602617 52552105833 52519251726
-          52594646142 52590055048 52535251296 52589967008 52600625771 52577736289 52617604203
-          52603181625 52589463890 52551952181 52625368463 52591280246 52588263101 52578124216
-          52574827867 52652437987 52604615544 52597744816 52570125900 52611925642 52663658554
-          52661597783 52649938667 52617612985 52595640550 52652441733 52642353595 52632333932
-          52567516234 52518633310 52538320778 52603473165 52626597016 52671446260 52522374010
-          52638764092 52604822312 52665407882 52593070916 52596236540 52534706756 52669518515
-          52630613105 52543213099 52504991832 52538800683 52561116250
+          52543213099 52630613105 52519251726 52552119177 52518633310 52541903180
+          52638764092 52593070916 52596236540 52617604203 52535251296 52663658554
           """
-          def stamp(s):
-              return datetime.datetime.fromisoformat(s.replace('Z','+00:00')).timestamp()
-          def get(pattern, data):
-              m = re.search(pattern, data)
-              return m[1] if m else '-'
-          print('run job estimate limit seconds exit stop errors memory cache pre post built')
-          missing = []
           for run in runs.split():
               base = 'repos/'+os.environ['GITHUB_REPOSITORY']+'/actions/runs/'+run
               def api(path):
                   return subprocess.check_output(['gh','api',base+path])
-              try:
-                  jobs = json.loads(api('/jobs?per_page=100'))['jobs']
-                  z = zipfile.ZipFile(io.BytesIO(api('/logs')))
-                  for j in jobs:
-                      name = j['name']
-                      if not (name.startswith('Lean part (') or name=='proof'):
-                          continue
-                      path = next((p for p in z.namelist() if '/' not in p and p.endswith('_'+name+'.txt')), None)
-                      if not path:
-                          print(run,name,j['conclusion'],'no log')
-                          continue
-                      data = z.read(path).decode('utf-8-sig','replace')
-                      start = re.search(r'(?m)^(\S+) == START (proof-build[\w-]*) \(limit (\d+)s\)',data)
-                      cache = get(r'Cache restored from key: ((?:fast-proof-v3|proof-lake-v2)-[\w.-]+)',data)
-                      primary = get(r'key: ((?:fast-proof-v3|proof-lake-v2)-[\w.-]+)',data)
-                      hit = ('none' if cache=='-' else ('exact' if cache==primary else 'other'))
-                      if not start:
-                          print(run,name,j['conclusion'],hit,'no start')
-                          continue
-                      end = re.search(r'(?m)^(\S+) == END '+start[2]+r': ([\d.]+) s, exit (\d+) ==',data)
-                      if not end:
-                          print(run,name,j['conclusion'],'no end')
-                          continue
-                      build = data[start.start():end.start()]
-                      errors = re.findall(r'error: [^:\s]+\.lean:\d+:\d+',build.split('== STOP')[0])
-                      print(run, name[11:-1] if name!='proof' else 'P',
-                            get(r'estimated rebuild ([\d.]+) s',data[:start.start()]), start[3],end[2],end[3],
-                            get(r'== STOP proof-build[\w-]*: (\w+)',build),len(errors),
-                            int('reached its memory limit' in data),hit,
-                            round(stamp(start[1])-stamp(j['started_at'])),round(stamp(j['completed_at'])-stamp(end[1])),
-                            build.count('] Built '))
-              except Exception as exc:
-                  print(run,type(exc).__name__)
-                  missing.append(run)
-          print('Unavailable',missing)
+              z = zipfile.ZipFile(io.BytesIO(api('/logs')))
+              for path in z.namelist():
+                  if '/' in path or not re.search(r'_(proof|Lean part \([012]\))\.txt$', path):
+                      continue
+                  data = z.read(path).decode('utf-8-sig','replace')
+                  print(run,path)
+                  for line in data.splitlines():
+                      if re.search(r'proof-check: (estimated rebuild|using module|the kept|nothing restored|\d+ of|proof-build[-\w]* reached)|== (START|END|STOP|BUDGET) proof-(build|coverage)|Cache restored from key: (fast-proof|proof-lake)|Modules left, and their seconds|Cache not found for input keys: (fast-proof|proof-lake)|^\S+ +key: (fast-proof|proof-lake)',line):
+                          print(re.sub(r'Linux-\w{64}-','',line[11:19]+' '+line[29:])[:133])
           PY
