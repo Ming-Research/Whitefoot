@@ -181,8 +181,8 @@ theorem Continuing.row {d : RowDone C P Ty} {rest : List (Frame P)}
   have entering (p : P) (kind : d.ctl = .join p ∨ (∃ q, d.ctl = .joinOne q p) ∨
       (∃ o hd, d.ctl = .atomicBegin o hd p)) : Continuing d.R ms ss tracks vs i := by
     obtain ⟨y, found, paused⟩ := enter_wait d step kind
-    exact .inr ⟨d, p, i, y, rfl, turn, before, fun _ lo hi => (Nat.not_le_of_lt lo
-      (Nat.le_of_lt_succ hi)).elim, fun g hg => ⟨values g hg, rfl, rfl⟩,
+    exact .inr ⟨d, p, i, y, rfl, turn, before, fun _ lo hi => (Nat.lt_asymm lo hi).elim,
+      fun g hg => ⟨values g hg, rfl, rfl⟩,
       .inl (.enter source turn step found paused)⟩
   cases ctl : d.ctl with
   | goto _ => exact direct (.advance (.jump ctl))
