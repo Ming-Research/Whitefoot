@@ -1861,6 +1861,7 @@ pub(crate) mod counted {
         pub(crate) ordered: usize,
         pub(crate) written: usize,
         pub(crate) diagnostic: usize,
+        pub(crate) display_bytes: usize,
         pub(crate) layout_passes: usize,
         pub(crate) layout_slots: usize,
         pub(crate) layout_roots: usize,

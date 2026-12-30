@@ -9,7 +9,7 @@ use crate::semantic::check::DeclarationInventory;
 use crate::semantic::check::FunctionContext;
 use crate::semantic::check::TypeContext;
 use std::collections::HashMap;
-use std::fmt::Write as _;
+use crate::semantic::type_display::{TypeDisplay, WRITTEN_ARGUMENTS, argument_description};
 use std::sync::Arc;
 
 use crate::syntax::NodeId;
@@ -31,10 +31,6 @@ use super::write_admission::WriteAdmission;
 use super::{
     CheckStop, Checker, Constructor, EffectSet, FunctionSignature, LocalBinding, TypedExpression,
 };
-
-/// The most bytes the arguments of a function argument take where the name of
-/// a type or an instance writes them out: longer ones are described in words.
-const WRITTEN_ARGUMENTS: usize = 1_000;
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum AccessKind {
@@ -2224,9 +2220,37 @@ impl<'unit> TypeContext<'unit> {
     }
 
     pub(super) fn checked_type_name(&self, ty: CheckedType) -> Result<String, CheckStop> {
+        Ok(self.type_display(ty, &mut HashMap::new())?.text)
+    }
+
+    // Limit the memo to one request. A pending function reference can gain
+    // an instance between requests during formation.
+    pub(super) fn type_display(
+        &self,
+        ty: CheckedType,
+        memo: &mut HashMap<CheckedType, TypeDisplay>,
+    ) -> Result<TypeDisplay, CheckStop> {
+        if let Some(display) = memo.get(&ty) {
+            return Ok(display.clone());
+        }
+        let display = self.render_type(ty, memo)?;
         #[cfg(test)]
-        super::instance_work::add(|c| c.diagnostic += 1);
-        Ok(match ty {
+        super::instance_work::add(|c| {
+            c.diagnostic += 1;
+            c.display_bytes += display.text.len();
+        });
+        memo.insert(ty, display.clone());
+        Ok(display)
+    }
+
+    fn render_type(
+        &self,
+        ty: CheckedType,
+        memo: &mut HashMap<CheckedType, TypeDisplay>,
+    ) -> Result<TypeDisplay, CheckStop> {
+        use super::PreludeType;
+        use TypeDisplay as Display;
+        Ok(Display::written(match ty {
             CheckedType::Unit => "unit".to_owned(),
             CheckedType::Bool => "Bool".to_owned(),
             CheckedType::Integer(integer) => match integer {
@@ -2262,10 +2286,18 @@ impl<'unit> TypeContext<'unit> {
             CheckedType::Nominal(id) => {
                 if let CheckedNominalKind::Box { content, .. } = self.nominal(id)?.kind {
                     let name = if content.is_frozen() { "Frozen" } else { "Box" };
-                    return Ok(format!(
-                        "{name}<{}>",
-                        self.checked_type_name(content.read())?
-                    ));
+                    return Ok(Display::applied(name, vec![self.type_display(content.read(), memo)?]));
+                }
+                match self.prelude_type(id) {
+                    Some(PreludeType::Option(value)) => {
+                        return Ok(Display::applied("Option", vec![self.type_display(value, memo)?]));
+                    }
+                    Some(PreludeType::Result(ok, error)) => {
+                        return Ok(Display::applied("Result", vec![
+                            self.type_display(ok, memo)?, self.type_display(error, memo)?,
+                        ]));
+                    }
+                    _ => {}
                 }
                 let written = match self.source_nominal_instance_entry(id)? {
                     Some((template, substitution)) if substitution.len() > 0 => {
@@ -2274,6 +2306,7 @@ impl<'unit> TypeContext<'unit> {
                                 .generic_argument_spellings(
                                     &template.generic_parameters,
                                     substitution,
+                                    memo,
                                 )?
                                 .map(|arguments| (template.name.clone(), arguments)),
                             None => None,
@@ -2290,23 +2323,15 @@ impl<'unit> TypeContext<'unit> {
                         .iter()
                         .map(|(_, actual)| self.declarations.region_spelling(*actual))
                         .filter(|spelling| !spelling.is_empty());
-                    arguments = regions.chain(arguments).collect();
+                    arguments = regions.map(Display::written).chain(arguments).collect();
                 }
-                if arguments.is_empty() {
-                    name
-                } else {
-                    format!("{name}<{}>", arguments.join(", "))
-                }
+                return Ok(Display::applied(&name, arguments));
             }
-            // [TYPE-9]'s own spellings: the constant-capacity placement
-            // writes its capacity and the runtime-capacity one writes only
-            // its element.
             CheckedType::Array { element, length } => {
-                let length = self.checked_const_name(length)?;
-                format!(
-                    "Array<{}, {length}>",
-                    self.checked_type_name(self.element_type(element)?)?
-                )
+                return Ok(Display::applied("Array", vec![
+                    self.type_display(self.element_type(element)?, memo)?,
+                    Display::written(self.checked_const_name(length)?),
+                ]));
             }
             CheckedType::KeySet => "KeySet".to_owned(),
             // [PRE-1] `Entries<V>` is written with the value type, and
@@ -2328,36 +2353,20 @@ impl<'unit> TypeContext<'unit> {
                     _ => None,
                 }
                 .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-                format!("Entries<{}>", self.checked_type_name(value)?)
+                return Ok(Display::applied("Entries", vec![self.type_display(value, memo)?]));
             }
-            CheckedType::Buffer { element } => {
-                format!(
-                    "Array<{}>",
-                    self.checked_type_name(self.element_type(element)?)?
-                )
+            CheckedType::Buffer { element } | CheckedType::Segments { element } => {
+                let name = if matches!(ty, CheckedType::Buffer { .. }) { "Array" } else { "Segments" };
+                return Ok(Display::applied(name, vec![self.type_display(self.element_type(element)?, memo)?]));
             }
-            CheckedType::Segments { element } => {
-                format!(
-                    "Segments<{}>",
-                    self.checked_type_name(self.element_type(element)?)?
-                )
-            }
-            CheckedType::Window {
-                shape,
-                element,
-                capacity,
-            } => {
-                let element = self.checked_type_name(self.element_type(element)?)?;
-                let shape = shape.spelling();
-                match capacity {
-                    Some(capacity) => {
-                        let capacity = self.checked_const_name(capacity)?;
-                        format!("{shape}<{element}, {capacity}>")
-                    }
-                    None => format!("{shape}<{element}>"),
+            CheckedType::Window { shape, element, capacity } => {
+                let mut args = vec![self.type_display(self.element_type(element)?, memo)?];
+                if let Some(capacity) = capacity {
+                    args.push(Display::written(self.checked_const_name(capacity)?));
                 }
+                return Ok(Display::applied(shape.spelling(), args));
             }
-        })
+        }))
     }
     pub(super) fn checked_const_name(&self, value: CheckedConst) -> Result<String, CheckStop> {
         Ok(match value {
@@ -2385,7 +2394,8 @@ impl<'unit> TypeContext<'unit> {
         &self,
         parameters: &[super::generics::GenericParameter],
         substitution: &super::generics::GenericSubstitution,
-    ) -> Result<Option<Vec<String>>, CheckStop> {
+        memo: &mut HashMap<CheckedType, TypeDisplay>,
+    ) -> Result<Option<Vec<TypeDisplay>>, CheckStop> {
         let mut spellings = Vec::with_capacity(parameters.len());
         for parameter in parameters {
             let key = parameter.key();
@@ -2397,10 +2407,10 @@ impl<'unit> TypeContext<'unit> {
                 return Ok(None);
             };
             spellings.push(match *argument {
-                super::generics::GenericArgument::Type(ty) => self.checked_type_name(ty)?,
-                super::generics::GenericArgument::Const(value) => self.checked_const_name(value)?,
+                super::generics::GenericArgument::Type(ty) => self.type_display(ty, memo)?,
+                super::generics::GenericArgument::Const(value) => TypeDisplay::written(self.checked_const_name(value)?),
                 super::generics::GenericArgument::Function(function) => {
-                    format!("fn {}", self.function_argument_spelling(function)?)
+                    TypeDisplay::written(format!("fn {}", self.function_argument_spelling(function)?))
                 }
             });
         }
@@ -2433,11 +2443,7 @@ impl<'unit> TypeContext<'unit> {
             let mut spelling = self.render_function_instance(signature)?;
             if spelling.len() > signature.name.len() + WRITTEN_ARGUMENTS {
                 let digest = crate::spec::sha256::digest(spelling.as_bytes());
-                let mut words = "arguments too long to write out, digest ".to_owned();
-                for byte in &digest[..8] {
-                    let _ = write!(words, "{byte:02x}");
-                }
-                spelling = format!("{}::<{}>", signature.name, crate::diagnostic_repairs::described(&words));
+                spelling = format!("{}::<{}>", signature.name, argument_description(&digest));
             }
             // Below a function that has no instance yet the text may change.
             if let Some(id) = reference
@@ -2515,9 +2521,9 @@ impl<'unit> TypeContext<'unit> {
         }
         Ok(
             match self
-                .generic_argument_spellings(&template.generic_parameters, &signature.substitution)?
+                .generic_argument_spellings(&template.generic_parameters, &signature.substitution, &mut HashMap::new())?
             {
-                Some(arguments) => format!("{}::<{}>", name, arguments.join(", ")),
+                Some(arguments) => format!("{}::<{}>", name, arguments.iter().map(|arg| arg.text.as_str()).collect::<Vec<_>>().join(", ")),
                 None => name.to_owned(),
             },
         )

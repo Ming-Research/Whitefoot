@@ -31,6 +31,7 @@ mod postcondition;
 mod range_facts;
 mod storage_depth;
 mod tree;
+pub(crate) mod type_display;
 
 #[cfg(test)]
 pub(crate) mod tests;

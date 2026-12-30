@@ -1481,7 +1481,15 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             .wait_report_sources(&functions, &executable_functions);
 
         let (nominal_lowering_alias, nominal_physical_alias) = self.types.nominal_aliases()?;
+        let mut displays = HashMap::new();
+        let mut nominal_displays = vec![None; self.types.nominals.len()];
+        for &id in &executable_nominals {
+            nominal_displays[id.0 as usize] = Some(
+                self.types.type_display(CheckedType::Nominal(id), &mut displays)?,
+            );
+        }
         Ok(CheckedProgramData {
+            nominal_displays,
             nominals: self.types.nominals.clone(),
             nominal_confinement: self
                 .types

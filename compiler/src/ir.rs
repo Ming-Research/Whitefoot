@@ -518,6 +518,7 @@ pub struct IrNominal {
     pub(crate) link_name: String,
     /// The type's module-qualified spelling, when it has one.
     pub(crate) stable: Option<String>,
+    pub(crate) display: Option<crate::semantic::type_display::TypeDisplay>,
     pub(crate) id: IrNominalId,
     pub(crate) kind: IrNominalKind,
     /// Word count from the composition-wide dispatch layout plan.
