@@ -628,6 +628,8 @@ after the callee's `::`, the type arguments written after `::` (`f::<u8>(...)`),
 its arguments, each with its field or parameter name (empty in an atom
 list), and its site. An operation's callee is its spelling. -/
 structure CallW where
+  /-- The starting marker alone, wherever the call occurs [WAIT-3]. -/
+  spawnSite : Option Site := none
   callee : Path
   bare : List TyW := []
   member : Option String := none

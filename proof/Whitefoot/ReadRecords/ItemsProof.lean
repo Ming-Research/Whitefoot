@@ -7,7 +7,7 @@ import Whitefoot.ReadRecords.Items
 `readItem_format` is what the source format asks of an item reader, with no
 hypothesis but the item's derivation, and `unread_reported` says that the
 reader leaves no form out in silence: what it reports is an `atomic`
-statement, a `spawn` call or the entry former, and every other form has its
+statement or the entry former, and every other form has its
 arm.
 -/
 
@@ -711,17 +711,16 @@ theorem readItem_format (f : FileId) (n : Tree) (h : ItemSyntax n) : ItemFormat 
     · cases e
       exact paths_of (ok.covers r hr)
 
-/-- What an item leaves unread is an `atomic` statement, a `spawn` call or the
+/-- What an item leaves unread is an `atomic` statement or the
 entry former: no other form of the grammar is without an arm. -/
 theorem unread_reported (f : FileId) (n : Tree) (h : ItemSyntax n) : ∀ u ∈ unreadIn f n,
-    u.form = .atomicStmt ∨ u.form = .spawnCall ∨ u.form = .entryPlace := by
+    u.form = .atomicStmt ∨ u.form = .entryPlace := by
   intro u hu
   have own := (itemOf_ok (f := f) h).1.unread u hu
   unfold Reported at own
   split at own
   · rename_i e; exact .inl e
-  · rename_i e; exact .inr (.inl e)
-  · rename_i e; exact .inr (.inr e)
+  · rename_i e; exact .inr e
   · exact own.elim
 
 end Kernel.ReadRecords

@@ -45,7 +45,7 @@ def atom : AtomW → AtomW
 end
 
 def call (c : CallW) : CallW :=
-  { c with args := c.args.map fun (n, a) => (n, atom s a), calleeSite := c.calleeSite.map s, site := s c.site }
+  { c with args := c.args.map fun (n, a) => (n, atom s a), spawnSite := c.spawnSite.map s, calleeSite := c.calleeSite.map s, site := s c.site }
 
 def expr : ExprW → ExprW
   | .atom a => .atom (atom s a)

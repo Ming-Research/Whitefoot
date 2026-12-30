@@ -142,7 +142,7 @@ def atom : AtomW → String
 end
 
 def call (c : CallW) : String :=
-  path c.callee ++ types c.bare ++ (c.member.map ("::" ++ ·)).getD "" ++
+  (if c.spawnSite.isSome then "spawn" else "") ++ path c.callee ++ types c.bare ++ (c.member.map ("::" ++ ·)).getD "" ++
   (if c.targs.isEmpty then "" else "::" ++ types c.targs) ++
   "(" ++ joined (c.args.map fun (n, a) => (if n.isEmpty then "" else n ++ ":") ++ atom a) ++ ")"
 
@@ -336,7 +336,7 @@ def atomSites : AtomW → List (Site × String)
 end
 
 def callSites (c : CallW) : List (Site × String) :=
-  (c.site, Back.call c) :: (c.calleeSite.toList.map (·, Back.path c.callee)) ++ c.args.flatMap (atomSites ·.2)
+  (c.site, Back.call c) :: c.spawnSite.toList.map (·, "spawn") ++ (c.calleeSite.toList.map (·, Back.path c.callee)) ++ c.args.flatMap (atomSites ·.2)
 
 def exprSites : ExprW → List (Site × String)
   | .atom a => atomSites a

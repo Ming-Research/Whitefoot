@@ -20,7 +20,7 @@ open L3.SourceRecord (token covered roleCovered tokensCovered covered_of_emitted
 
 /-- The forms the view has no place for. -/
 def Reported : Form → Prop
-  | .atomicStmt | .spawnCall | .entryPlace => True
+  | .atomicStmt | .entryPlace => True
   | _ => False
 
 structure Fine (f : FileId) (m : Met) : Prop where

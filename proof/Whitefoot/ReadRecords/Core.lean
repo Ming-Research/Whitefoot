@@ -23,8 +23,6 @@ and `Form.rule?` identifies those that require a rejection. -/
 inductive Form where
   /-- An `atomic` statement [GRAM-4]. -/
   | atomicStmt
-  /-- A `spawn` call [GRAM-5]. -/
-  | spawnCall
   /-- An entry former written outside a postcondition [MSR-3]. -/
   | entryPlace
   /-- A record of the bound unit that the input does not give. -/
