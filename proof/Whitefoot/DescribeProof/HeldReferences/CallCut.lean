@@ -151,7 +151,7 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
     HasEntry T ∧ TypedAt T v a ∧ t.entriesLength = false ∧ ProjectedPaths T v a t g ty ∧
       ((∀ d, T.formal? t.root = some d → ¬ EmptyCapture a d →
         (d.writes ≠ [] ∧ formalValid T a t.root = true ∧ T.passedKept t.root = true) ∨
-        (WholeCopy T a d t g ty ∧ ArgumentSource S pre a v ref g) ∨
+        WholeCopy T a d t g ty ∨
         (d.writes ≠ [] ∧ CaptureHolder T v a d)) →
       (∀ x ∈ g.typedPlaces ty, ∃ u ∈ rootPlaces T a t.root,
         LedFrom (R.setting src) a.store u.1 u.2 x.1 x.2) ∧
@@ -192,9 +192,10 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
     · exact .inl (reached_mem place)
     · exact .inr ⟨word, settled.word x hx word⟩
   · intro d formal nonempty
-    rcases casesAt d formal nonempty with retained | ⟨whole, source⟩ | ⟨writes, holder⟩
+    rcases casesAt d formal nonempty with retained | whole | ⟨writes, holder⟩
     · exact .inl retained
     · have typedName : TypedName (S.applyAll pre) v a.store ((S.applyAll pre).canon ref) := by
+        have source := live_argument_source (WaysKept.call_operands h.reads at_.into) ok live given content
         rcases source with ⟨valid, held⟩ | new | ⟨before, act, since, eq, gives, old, fresh, operands, spare⟩
         · exact typed_holder h.laws entry.1 cover al was valid held
         · exact names.2 _ (madeAfter_mono pre S (List.nil_subset made) new)
