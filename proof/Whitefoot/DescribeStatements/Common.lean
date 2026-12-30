@@ -1159,6 +1159,35 @@ def EndReads (src : SourceProgram) (act : ActId) (fn : String) (last a : Arrival
             (R.setting src).refValid last.history (.binding act (entryName x)) =
               (R.setting src).refValid (R.history src atEnd.trace) (.binding act (entryName x))
 
+/-- An activation can call and return in its last row. There is no
+later machine in the history at which to record a return to this frame.
+The operation ends at the event prefix `own`. The exit follows the acts
+that take its result, and the machine at the end includes the whole row. -/
+def DirectExit (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt))
+    (s : StrandId) (f : Frame SourcePt) (rs : List Owned) (atEnd : Machine SourcePt)
+    (p : SPt) (last : ArrivalAt (R.setting src)) (out : SValuation → Prop) : Prop :=
+  ∃ strand store events, Ready m s f ∧ m.strand? s = some strand ∧
+    execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events (.ret rs) ∧
+    atEnd = m.afterRow s store events ∧
+    ∃ inputs q before info st a1 args targs own r,
+      R.Traced src s f.readAct (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs ∧
+      SymCode.into (R.symbolic src) q = .continuation (SPt.of f.point) before info [] ∧
+      R.stateAt src (SPt.of f.point) = some st ∧
+      ActsTaken (R.setting src) st before (R.reading src m prior s f) a1 inputs args ∧
+      CalledInPlace R src m s f info.callee targs a1.store own r ∧ own <+: events ∧
+      let a2 := { a1 with history := R.history src (m.afterRow s a1.store own).trace }
+      let returned := FromCall (st.applyAll before) info a1 a2 (.owned r) args
+      SymReturn (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) inputs
+        a1 args a2 q a2 returned ∧
+      ∃ acts state, SymCode.into (R.symbolic src) p = .step q acts ∧ R.stateAt src q = some state ∧
+        ActsTaken (R.setting src) state acts a2 last returned out
+
+/-- Only the final exit may extend a trace by the current row's operation. -/
+def ExitTrace (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt))
+    (s : StrandId) (f : Frame SourcePt) (rs : List Owned) (atEnd : Machine SourcePt)
+    (p : SPt) (last : ArrivalAt (R.setting src)) (out : SValuation → Prop) : Prop :=
+  R.Traced src s f.readAct (m :: prior) p last out ∨ R.DirectExit src m prior s f rs atEnd p last out
+
 /-- The activation of a frame, whose row returns `rs` from the machine `n`,
 with `later` before it, is at an end of the symbolic code that names the value
 it returns, and reads there what the machine holds (`EndReads`). `atEnd` is
@@ -1167,7 +1196,7 @@ has it. -/
 def EndsAt (src : SourceProgram) (n : Machine SourcePt) (later : List (Machine SourcePt)) (s : StrandId)
     (f : Frame SourcePt) (rs : List Owned) (atEnd : Machine SourcePt) : Prop :=
   ∃ x ∈ (R.symbolic src).exits, { x.point with tag := "" } = SPt.of f.point ∧
-    ∃ last to_, R.Traced src s f.readAct (n :: later) x.point last to_ ∧
+    ∃ last to_, R.ExitTrace src n later s f rs atEnd x.point last to_ ∧
       R.EndReads src f.act f.point.fn last (R.reading src n later s f) atEnd ∧
       ∀ st, R.stateAt src x.point = some st → ∀ v, to_ v → CoversUnder (R.setting src) st last v →
         contentIn (evalAll (R.setting src) v st) (st.canon x.value) = some (.owned (packResults rs))
