@@ -302,7 +302,10 @@ def l3Step (inv : Inventory) : Ty → RStep → Option Ty
         (·.ty.subst ts cs fs)
     | _, _ => none
   | t, .measure n => if (measuresOf inv t).any (fun m => m.name == n && m != .pageCount) then some Ty.u64 else none
-  | t, .index _ => if (rowOf inv t).subscript.any (· != .noSubscript) then elementType inv t else none
+  | t, .index _ =>
+    let cells := (rowOf inv t).subscript
+    if cells.contains .segmentOffset then (elementType inv t).map (Ty.run false)
+    else if cells.any (· != .noSubscript) then elementType inv t else none
   | t, .range _ _ => rangeReference inv t
   | t, .page _ =>
     if (rowOf inv t).subscript.contains .page then (elementType inv t).map (Ty.run false) else none
