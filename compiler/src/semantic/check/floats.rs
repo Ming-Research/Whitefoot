@@ -1,13 +1,6 @@
-use super::super::model::{CheckedValue, FloatType};
+use std::cmp::Ordering;
 
-const MAX_F32_DECIMAL_DIGITS: usize = 9;
-const MAX_F64_DECIMAL_DIGITS: usize = 17;
-// At nine significant digits, one binary32 rounding interval spans fewer
-// than 120 adjacent decimal significands; its farthest edge is under 60
-// steps from the represented value. Binary64's corresponding bound is lower.
-// The interval only narrows at fewer digits, so this covers every shortest
-// candidate while keeping canonicalization bounded.
-const CANDIDATE_RADIUS: i128 = 64;
+use super::super::model::{CheckedValue, FloatType};
 
 /// A checked canonical literal, or its finite canonical spelling (suffix
 /// included). Non-finite or unparsable candidates have no such spelling.
@@ -83,12 +76,7 @@ fn canonical_f32(value: f32) -> Option<String> {
         value.is_sign_negative(),
         value == 0.0,
         &format!("{:e}", value.abs()),
-        MAX_F32_DECIMAL_DIGITS,
-        |candidate| {
-            candidate
-                .parse::<f32>()
-                .is_ok_and(|parsed| parsed.to_bits() == value.abs().to_bits())
-        },
+        |candidate| candidate.parse::<f32>().ok()?.partial_cmp(&value.abs()),
     )
 }
 
@@ -97,117 +85,98 @@ fn canonical_f64(value: f64) -> Option<String> {
         value.is_sign_negative(),
         value == 0.0,
         &format!("{:e}", value.abs()),
-        MAX_F64_DECIMAL_DIGITS,
-        |candidate| {
-            candidate
-                .parse::<f64>()
-                .is_ok_and(|parsed| parsed.to_bits() == value.abs().to_bits())
-        },
+        |candidate| candidate.parse::<f64>().ok()?.partial_cmp(&value.abs()),
     )
 }
+
+// Rounding to 17 decimal digits has relative error at most 5e-17,
+// below the relative distance to a binary64 midpoint (at least 2^-54).
+// Binary32 and subnormals have at least that margin too. A scientific
+// witness therefore fits in 17 digits, a point and at most "e-324".
+// Any contender for [FORM-5] fits in 23 unsigned bytes including a point.
+const MAX_DIGITS: u32 = 22;
 
 fn canonical_float(
     negative: bool,
     zero: bool,
-    shortest: &str,
-    maximum_digits: usize,
-    matches_value: impl Fn(&str) -> bool,
+    witness: &str,
+    compare: impl Fn(&str) -> Option<Ordering>,
 ) -> Option<String> {
     if zero {
-        return Some(if negative { "-0.0" } else { "0.0" }.to_owned());
+        return Some(with_sign("0.0".to_owned(), negative));
     }
-    let (base_significand, base_digits, scientific_exponent) = scientific_components(shortest)?;
-    let mut best = None;
-    for digits in 1..=maximum_digits {
-        let center = rescale_significand(base_significand, base_digits, digits)?;
-        let decimal_exponent = scientific_exponent - i32::try_from(digits).ok()? + 1;
-        for delta in -CANDIDATE_RADIUS..=CANDIDATE_RADIUS {
-            let candidate = center.checked_add(delta)?;
-            let minimum = 10_i128.checked_pow(u32::try_from(digits - 1).ok()?)?;
-            let maximum = 10_i128.checked_pow(u32::try_from(digits).ok()?)?;
-            if candidate < minimum || candidate >= maximum {
-                continue;
-            }
-            let significand = u64::try_from(candidate).ok()?;
-            let scientific = scientific_spelling(significand, decimal_exponent)?;
-            if !matches_value(&scientific) {
-                continue;
-            }
-            for spelling in equivalent_spellings(significand, decimal_exponent, negative)? {
-                if best.as_ref().is_none_or(|current: &String| {
-                    (spelling.len(), spelling.as_bytes()) < (current.len(), current.as_bytes())
-                }) {
-                    best = Some(spelling);
-                }
-            }
-        }
-    }
-    best
-}
 
-fn scientific_components(rendered: &str) -> Option<(u64, usize, i32)> {
-    let (mantissa, exponent) = rendered.split_once('e')?;
-    let digits = mantissa.replace('.', "");
-    Some((digits.parse().ok()?, digits.len(), exponent.parse().ok()?))
-}
-
-fn rescale_significand(value: u64, from: usize, to: usize) -> Option<i128> {
-    let value = i128::from(value);
-    if to >= from {
-        value.checked_mul(10_i128.checked_pow(u32::try_from(to - from).ok()?)?)
-    } else {
-        let divisor = 10_i128.checked_pow(u32::try_from(from - to).ok()?)?;
-        let quotient = value / divisor;
-        let remainder = value % divisor;
-        Some(quotient + i128::from(remainder.saturating_mul(2) >= divisor))
-    }
-}
-
-fn scientific_spelling(significand: u64, decimal_exponent: i32) -> Option<String> {
-    let digits = significand.to_string();
-    let exponent = decimal_exponent.checked_add(i32::try_from(digits.len()).ok()?)? - 1;
-    let mut spelling = String::new();
-    spelling.push(*digits.as_bytes().first()? as char);
-    spelling.push('.');
-    if digits.len() == 1 {
-        spelling.push('0');
-    } else {
-        spelling.push_str(&digits[1..]);
-    }
-    if exponent != 0 {
-        spelling.push('e');
-        spelling.push_str(&exponent.to_string());
-    }
-    Some(spelling)
-}
-
-fn equivalent_spellings(
-    significand: u64,
-    decimal_exponent: i32,
-    negative: bool,
-) -> Option<Vec<String>> {
-    let digits = significand.to_string();
-    let mut spellings = Vec::with_capacity(2);
-    spellings.push(with_sign(
-        fixed_spelling(&digits, decimal_exponent)?,
-        negative,
-    ));
-    // [FORM-5] an exponent form's integer component is one nonzero digit.
-    let exponent = decimal_exponent.checked_add(i32::try_from(digits.len() - 1).ok()?)?;
-    if exponent != 0 {
-        let mut spelling = String::new();
-        spelling.push_str(&digits[..1]);
-        spelling.push('.');
-        if digits.len() == 1 {
-            spelling.push('0');
+    // Use the formatter only to locate a round-tripping decimal's decade E.
+    // The ratio of rounding endpoints is at most 3 (the least subnormal),
+    // so every candidate lies in decades E-1 through E+1. In units of
+    // 10^(E-22) their 22-digit grids have strides 1, 10 and 100.
+    let exponent = witness.split_once('e')?.1.parse::<i32>().ok()?;
+    let scale = exponent - MAX_DIGITS as i32;
+    let start = 10_u128.pow(MAX_DIGITS - 1);
+    let mut low = start;
+    let mut high = start * 1000;
+    // Direct rounding to the target type is monotone and decides whether
+    // a midpoint belongs to this value. The grid contains a witness.
+    while low < high {
+        let mid = low + (high - low) / 2;
+        if compare(&format!("{mid}e{scale}"))? == Ordering::Less {
+            low = mid + 1;
         } else {
-            spelling.push_str(&digits[1..]);
+            high = mid;
         }
-        spelling.push('e');
-        spelling.push_str(&exponent.to_string());
-        spellings.push(with_sign(spelling, negative));
     }
-    Some(spellings)
+    if compare(&format!("{low}e{scale}"))? != Ordering::Equal {
+        return None;
+    }
+
+    let mut best: Option<String> = None;
+    for offset in 0..3 {
+        let decade = start * 10_u128.pow(offset);
+        if low >= decade * 10 {
+            continue;
+        }
+        let scientific = exponent - 1 + offset as i32;
+        let mut stride = decade;
+        for digits in 1..=MAX_DIGITS {
+            // Both layouts need at least the coefficient and a point.
+            if best.as_ref().is_some_and(|s| s.len() <= digits as usize) {
+                break;
+            }
+            // Each coarser grid is nested in the one searched above.
+            // Its first point at or above the lower bound is the only
+            // one needed: later points either overshoot or sort later
+            // within both layouts, whose point positions are fixed.
+            let coefficient = low.max(decade).div_ceil(stride);
+            let point = coefficient * stride;
+            stride /= 10;
+            if point >= decade * 10 {
+                continue;
+            }
+            if point != low && compare(&format!("{point}e{scale}"))? != Ordering::Equal {
+                continue;
+            }
+            let decimal = scientific + 1 - digits as i32;
+            let text = coefficient.to_string();
+            let limit = best.as_ref().map_or(MAX_DIGITS as usize + 1, String::len);
+            let mut consider = |candidate: String| {
+                if best.as_ref().is_none_or(|current| {
+                    (candidate.len(), candidate.as_bytes()) < (current.len(), current.as_bytes())
+                }) {
+                    best = Some(candidate);
+                }
+            };
+            // Count the point and at least one digit on each side.
+            let plain_len = (scientific + 1).max(1) + 1 + (-decimal).max(1);
+            if plain_len as usize <= limit {
+                consider(fixed_spelling(&text, decimal)?);
+            }
+            if scientific != 0 {
+                let fraction = if text.len() == 1 { "0" } else { &text[1..] };
+                consider(format!("{}.{fraction}e{scientific}", &text[..1]));
+            }
+        }
+    }
+    best.map(|spelling| with_sign(spelling, negative))
 }
 
 fn fixed_spelling(digits: &str, decimal_exponent: i32) -> Option<String> {
