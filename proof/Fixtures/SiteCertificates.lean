@@ -44,6 +44,24 @@ example (prm : RowParams) (src : Source) (f : SourceFn) (path : List SoloMember)
     g ∈ st.facts :=
   SiteWithdrawal.start_rows prm src f path w p st start g mem row
 
+/-- A recognized family after a start traces to the same clause and
+binder on the producing prefix of this particular withheld table. -/
+example (prm : RowParams) (src : Source) (f : SourceFn) (path : List SoloMember)
+    (w : Withheld) (p : SPt) (st : SiteState src)
+    {before : List (Act (siteStateSetting src))} {info : CallInfo (siteStateSetting src)}
+    (g : Fact) (c : RangeClause) (x : String) (q : Term) :
+    let code := withheldCode prm src f path w
+    (p, before, info) ∈ code.starts →
+    (siteStatesOf code (siteDerivationFor src code)).lookup p = some st →
+    g ∈ (siteActs st before).facts → rowFamily g = some (c, x, q) →
+    ∃ original : Fact, ∃ extra : Cond,
+      QuotientProof.FirstRow code (siteDerivationFor src code) original ∧
+      g = { original with cond := extra ++ original.cond } ∧
+      rowFamily original = some (c, x, q) := by
+  intro code start lookup mem family
+  exact QuotientProof.family_origin code _ lookup
+    (SiteWithdrawal.start_rows prm src f path w p st start) mem family
+
 /-- `fill` writes elements of an array from a loop with the steps `steps` in
 its certificate. The lines `first` stand before the loop, `clause` is one more
 line of the contract, `header` are the invariants the loop's header states before

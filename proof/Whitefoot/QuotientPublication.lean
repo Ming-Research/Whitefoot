@@ -689,6 +689,31 @@ theorem range (s : State σ) (name len : String) (ts : List RefTarget) (ty : σ.
 
 end RowsFrom
 
+/-- A recognized family absent before this action comes from the selected
+row. Its route is structural and does not establish that the payload exists. -/
+theorem new_family {src : Source} (st : SiteState src) (name r : String) (args : List String)
+    (ty : (siteStateSetting src).Ty) {c : RangeClause} {x : String} {q : Term}
+    (hit : f ∈ (siteAct st (.row name r args ty)).facts) (fresh : f ∉ st.facts)
+    (selected : rowFamily f = some (c, x, q)) :
+    c.binders = [⟨x, tK 0, tK (2^64)⟩] ∧ f.cond = [] ∧
+    (f.route = none ∨ f.route = some ((st.perform (.row name r args ty)).canon name, "Ok")) := by
+  obtain ⟨source, shape⟩ := recognized selected
+  have bound : c.binders ≠ [] := by
+    intro empty
+    simp [rowFamily, source, shape, empty] at selected
+  obtain ⟨occ, row, result, read, chosen, ordinary, own⟩ :=
+    row_introduced st name r args ty f c source shape hit fresh
+  obtain ⟨bounds, cond, _, route⟩ :=
+    row_bounds st name r args ty occ row result read chosen f c shape bound hit ordinary own
+  refine ⟨?_, cond, route⟩
+  simp only [rowFamily, source, shape, bounds] at selected
+  split at selected
+  · cases selected
+    exact bounds
+  · cases selected
+
+#print axioms new_family
+
 section Table
 
 variable {src : Source} (code : SrcCode (siteStateSetting src))
@@ -729,6 +754,18 @@ theorem table_origin {p : SPt} {st : SiteState src}
     exact ⟨initial, extra ++ suffix, first, by simp only [List.append_assoc]⟩
   · exact ⟨g, [], ⟨source, pre, point, rest, order, raw, produced, prior, earlier⟩, rfl⟩
 
+/-- Trace an actual selection back through the table and any intervening
+reads that preserve row records. The original has the same recognizer output. -/
+theorem family_origin {p : SPt} {st t : SiteState src} {c : RangeClause} {x : String} {q : Term}
+    (hit : (siteStatesOf code derive).lookup p = some st) (rows : RowsFrom st t)
+    (mem : f ∈ t.facts) (family : rowFamily f = some (c, x, q)) :
+    ∃ original : Fact, ∃ extra : Cond, FirstRow code derive original ∧
+      f = { original with cond := extra ++ original.cond } ∧
+      rowFamily original = some (c, x, q) := by
+  have source := (recognized family).1
+  obtain ⟨original, extra, first, rfl⟩ := table_origin code derive hit (rows f mem source) source
+  exact ⟨original, extra, first, rfl, family⟩
+
 /-- Only families introduced by a raw transfer need a new bounds proof.
 All later copies use that same clause, even through nested joins. -/
 theorem published_table {p : SPt} {st : SiteState src}
@@ -739,6 +776,7 @@ theorem published_table {p : SPt} {st : SiteState src}
   obtain ⟨g, extra, first, rfl⟩ := table_origin code derive hit mem (recognized selected).1
   exact initial g first g List.mem_cons_self c x q selected
 
+#print axioms family_origin
 #print axioms table_origin
 #print axioms published_table
 

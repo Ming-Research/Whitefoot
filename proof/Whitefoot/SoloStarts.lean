@@ -567,6 +567,20 @@ private theorem transfer_publication {σ : StateSetting} {st t : State σ}
   intro g mem c x q found
   exact published g (rows g mem (QuotientProof.recognized found).1) c x q found
 
+/-- Require admissibility only for actual producers of families recognized
+after the argument list, retaining the exact lookup and accumulated conditions. -/
+private theorem call_publication {src : Source} (code : SrcCode (siteStateSetting src))
+    {p : SPt} {st t : SiteState src}
+    (lookup : (siteStatesOf code (siteDerivationFor src code)).lookup p = some st)
+    (rows : QuotientProof.RowsFrom st t)
+    (initial : ∀ g, QuotientProof.FirstRow code (siteDerivationFor src code) g →
+      ∀ extra : Cond, { g with cond := extra ++ g.cond } ∈ t.facts → QuotientProof.Published [g]) :
+    QuotientProof.Published t.facts := by
+  intro fact mem c x q selected
+  obtain ⟨g, extra, first, rfl, family⟩ :=
+    QuotientProof.family_origin code _ lookup rows mem selected
+  exact initial g first extra mem g List.mem_cons_self c x q family
+
 /-- The obligation belongs to the start, even when delivery is at a join.
 Use its lookup for both the check and the bounds on inherited families. -/
 theorem retained_start (prm : RowParams) (src : Source) (f : SourceFn) (path : List SoloMember)
@@ -576,13 +590,15 @@ theorem retained_start (prm : RowParams) (src : Source) (f : SourceFn) (path : L
     let code := withheldCode prm src f path w
     (p, before, info) ∈ code.starts → p ∉ w.calls →
     (siteStatesOf code (siteDerivationFor src code)).lookup p = some st →
-    QuotientProof.Published st.facts →
+    (∀ g, QuotientProof.FirstRow code (siteDerivationFor src code) g →
+      ∀ extra : Cond, { g with cond := extra ++ g.cond } ∈ (siteActs st before).facts →
+        QuotientProof.Published [g]) →
     callRejection (siteDerivationFor src code) (some (siteActs st before)) [] info = none ∧
       QuotientProof.Published (siteActs st before).facts := by
-  intro w code start kept lookup published
+  intro w code start kept lookup initial
   have owed : (p, before, info) ∈ code.owedCalls := List.mem_append.mpr (.inr start)
   exact ⟨solo_call_checked prm src f path m inside owed kept lookup,
-    transfer_publication (start_rows prm src f path w p st start) published⟩
+    call_publication code lookup (start_rows prm src f path w p st start) initial⟩
 
 #print axioms retained_start
 
@@ -629,13 +645,15 @@ theorem retained_operation (prm : RowParams) (src : Source) (f : SourceFn) (path
     (SPt.of pt, before, info) ∈ code.owedCalls → SPt.of pt ∉ w.calls →
     (siteStatesOf code (siteDerivationFor src code)).lookup (SPt.of pt) = some st →
     here.WellFormed = true → CoversUnder (siteStateSetting src) here a v →
-    QuotientProof.Published st.facts → here.bindingsApart (here.names.map (·.1)) = true →
+    (∀ g, QuotientProof.FirstRow code (siteDerivationFor src code) g →
+      ∀ extra : Cond, { g with cond := extra ++ g.cond } ∈ (siteActs st before).facts →
+        QuotientProof.Published [g]) → here.bindingsApart (here.names.map (·.1)) = true →
     info.argumentsFormed here = true → ReturnArgs (siteStateSetting src) here info v params →
     ResultEntry (siteStateSetting src) info result ∧
     PostconditionsAtReturn (siteStateSetting src) info frame ∧
     InvariantsAtReturn (siteStateSetting src) info frame ∧
     rowExecuted (siteStateSetting src) info.callee params result a.store a.store = true := by
-  intro w code here result frame owed kept lookup wf cover published apart formed args
+  intro w code here result frame owed kept lookup wf cover initial apart formed args
   have checked := solo_call_checked prm src f path m inside owed kept lookup
   obtain ⟨absent, signature, _, typed⟩ := rows.inPlace f mem pt stmt scope fuel e dc ck
     readStmt first decl runs kids
@@ -651,7 +669,7 @@ theorem retained_operation (prm : RowParams) (src : Source) (f : SourceFn) (path
     dsimp only
     rw [List.map_map, ctx]
     exact List.map_id _
-  have herePublished := published_arguments (st := st) given published
+  have herePublished := call_publication code lookup (arguments_rows st given.evaluated.1) initial
   have holds := site_entry code laws read herePublished wf cover folds stand apart formed entered checked
     (handed_values (a := a) formed args (values_owned helds) result trace)
   have tys : params.map (·.ty) = dc.decl.ctx.params.map (·.2) := by
