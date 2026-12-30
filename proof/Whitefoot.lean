@@ -1757,6 +1757,8 @@ import Whitefoot.ConcurrencyProof.WaitSilent
 import Whitefoot.ConcurrencyProof.WaitPoints
 import Whitefoot.ConcurrencyProof.WaitLaunch
 import Whitefoot.ConcurrencyProof.SourceWaits
+import Whitefoot.ConcurrencyProof.WordOrigins
+import Whitefoot.ConcurrencyProof.WordCalls
 import Whitefoot.ConcurrencyProof.FlowRows
 import Whitefoot.ReferenceLedgerProof
 import Whitefoot.StatementCover
