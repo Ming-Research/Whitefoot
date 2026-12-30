@@ -124,6 +124,27 @@ private def keyWalk (widths : ReadWidths) : List (Option Nat) × Nat × Bool × 
   [keyWalk oneRead, keyWalk (keyWidths fun _ => Sparse.index [97, 255])]
   [([none, some 0], 3, false, true), ([none, some 0, some 1], 4, false, true)]
 
+/-- The move ends r. An ordinary assignment still needs to locate its
+target, whereas the update located it before evaluating this argument. -/
+private def destination (owner : String) (update : Bool) : List String × Nat :=
+  let b : Body T := {
+    locals := [("s", "Box<u64>", .own), ("j", "Box<u64>", .own),
+      ("v", "Slots<Box<u64>>", .own), ("r", "u64", .ref)]
+    offsets := #[some (via "r", .bare)] }
+  let c := ctxAt cells (fun _ q => q == .ltLen 0 (B "v")) b 0
+  let st : AState T := { live := ["s", "j", "v"], scope := ["s", "j", "v", "r"] }
+  let st := st.bindRef "r" [.path (at_ "s" [.field 0])]
+  let target := at_ "v" [slot 0]
+  let arg := mv (B owner)
+  let e := if update then Ev.update target 1 [.own arg] [] else .assign target (.leaf arg)
+  let errors := (evStep c st e).2 ++ laterArgumentRejections c st e
+  let reads := (evAccesses oneRead c st 0 e).filter fun a => a.locs == [bindingLoc "r"]
+  (errors.map (·.rule), reads.length)
+
+#eval expectEq "an update saves the selection and an assignment locates it after the move"
+  [destination "j" false, destination "s" false, destination "j" true, destination "s" true]
+  [([], 1), (["REF-2"], 1), ([], 1), ([], 1)]
+
 private def admitted (target : String) : Bool :=
   let src := at_ "s" [.field 0]
   let b : Body T := {
