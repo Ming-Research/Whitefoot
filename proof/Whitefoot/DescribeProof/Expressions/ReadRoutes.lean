@@ -394,7 +394,7 @@ theorem live_spec (v : SValuation) (j : String) (live : List (Nat × State.ReadO
 /-! ## A node's entry -/
 
 /-- The inputs of a joined version that have an entry and that the join keeps. -/
-def liveInputs (st : State σ) (j : String) (ins : List String) (prior : String → Option State.ReadOrigins) :
+def liveRouteInputs (st : State σ) (j : String) (ins : List String) (prior : String → Option State.ReadOrigins) :
     List (Nat × State.ReadOrigins) :=
   let known := st.joins.filter (·.2.1 == j)
   ins.zipIdx.filterMap fun (name, i) => do
@@ -409,7 +409,7 @@ def originStep (st : State σ) : SNode σ → List (String × State.ReadOrigins)
   let prior := fun x => memo.lookup (st.canon x)
   match node.kind with
   | .ver (.joined j ins) =>
-    let live := liveInputs st j ins prior
+    let live := liveRouteInputs st j ins prior
     if live.isEmpty then acc else
       let inputs := live.map fun (i, input) => (i, input.source)
       ((node.name, { source := node.name, conditions := liveConditions j live }) :: memo,
@@ -699,10 +699,10 @@ theorem Entries.step (well : st.WellFormed = true) {n : SNode σ} {l : List (SNo
         (st.targetsOf st.nodes.length y).map fun u => { u with cond := [⟨j, i⟩] ++ u.cond } := by
       rw [paths, kind]
       rfl
-    have live_mem : ∀ i s, (i, s) ∈ liveInputs st j ins (fun x => acc.1.lookup (st.canon x)) →
+    have live_mem : ∀ i s, (i, s) ∈ liveRouteInputs st j ins (fun x => acc.1.lookup (st.canon x)) →
         ∃ y, (y, i) ∈ ins.zipIdx ∧ acc.1.lookup y = some s := by
       intro i s listed
-      unfold liveInputs at listed
+      unfold liveRouteInputs at listed
       obtain ⟨⟨y, k⟩, input, eq⟩ := List.mem_filterMap.1 listed
       obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.1 eq
       obtain ⟨s', found, eq⟩ := Option.bind_eq_some_iff.1 eq
@@ -715,7 +715,7 @@ theorem Entries.step (well : st.WellFormed = true) {n : SNode σ} {l : List (SNo
       exact ⟨y, input, found⟩
     have taken : ∀ t, (st.targetsOf st.nodes.length n.name).filter (RefTarget.selected v memo) = [t] →
         v.choosesIn st → ∃ i s u, v.took j = some i ∧
-          (i, s) ∈ liveInputs st j ins (fun x => acc.1.lookup (st.canon x)) ∧ LeadsTo st v memo acc.2 s u ∧
+          (i, s) ∈ liveRouteInputs st j ins (fun x => acc.1.lookup (st.canon x)) ∧ LeadsTo st v memo acc.2 s u ∧
           t = { u with cond := [⟨j, i⟩] ++ u.cond } := by
       intro t one kept
       rw [paths] at one
@@ -725,7 +725,7 @@ theorem Entries.step (well : st.WellFormed = true) {n : SNode σ} {l : List (SNo
         exact List.mem_of_getElem? (List.mem_zipIdx_iff_getElem?.1 input)
       obtain ⟨s, found, leads⟩ := E.leads y (older y read) u below kept
       refine ⟨i, s, u, took, ?_, leads, rfl⟩
-      unfold liveInputs
+      unfold liveRouteInputs
       refine List.mem_filterMap.2 ⟨(y, i), input, ?_⟩
       have keeps : (!((st.joins.filter (·.2.1 == j)).any fun e => e.1.isEmpty) ||
           (st.joins.filter (·.2.1 == j)).any (fun e => e.2.2.contains i)) = true := by
@@ -743,16 +743,16 @@ theorem Entries.step (well : st.WellFormed = true) {n : SNode σ} {l : List (SNo
       rw [keeps, own y read, found]
       rfl
     have step : originStep st n acc =
-        if (liveInputs st j ins (fun x => acc.1.lookup (st.canon x))).isEmpty then acc else
+        if (liveRouteInputs st j ins (fun x => acc.1.lookup (st.canon x))).isEmpty then acc else
           ((n.name, { source := n.name,
-                      conditions := liveConditions j (liveInputs st j ins (fun x => acc.1.lookup (st.canon x))) }) :: acc.1,
+                      conditions := liveConditions j (liveRouteInputs st j ins (fun x => acc.1.lookup (st.canon x))) }) :: acc.1,
             (n.name, { choice := j,
-                       inputs := (liveInputs st j ins (fun x => acc.1.lookup (st.canon x))).map
+                       inputs := (liveRouteInputs st j ins (fun x => acc.1.lookup (st.canon x))).map
                          fun (i, input) => (i, input.source) }) :: acc.2) := by
       unfold originStep
       rw [kind]
     rw [step]
-    generalize lives : liveInputs st j ins (fun x => acc.1.lookup (st.canon x)) = live at live_mem taken ⊢
+    generalize lives : liveRouteInputs st j ins (fun x => acc.1.lookup (st.canon x)) = live at live_mem taken ⊢
     cases empty : live.isEmpty with
     | true =>
       rw [ite_eq_left rfl]

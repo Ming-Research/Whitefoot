@@ -1,3 +1,4 @@
+import Whitefoot.StateProof.CheckedReads
 import Whitefoot.StateProof.ReadKey
 import Whitefoot.StateProof.Extend.ValuesFor
 

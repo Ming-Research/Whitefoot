@@ -1,0 +1,295 @@
+import Whitefoot.DescribeProof.Expressions.ObservedMeasures
+import Whitefoot.DescribeProof.Expressions.ReadRoutes
+
+/-!
+# Measures below a contract's selected reference
+
+The argument path and the path inside the clause compose in the store.
+Only the actual observation needs to be typed. The other operand contributes
+the number visible through the version for this particular moment.
+-/
+
+namespace Kernel
+namespace DescribeProof.ReferencesSelect
+
+open StateProof StateProof.Writes
+
+variable {σ : StateSetting}
+
+/-! ## A walk by its first step -/
+
+/-- Whether the value above a path's last step has the part it names, which may
+hold no value. -/
+def room (w : Owned) (t : Path) : Bool :=
+  (w.at? t.dropLast).any fun c => decide (t.getLast?.getD 0 < c.partCount)
+
+theorem room_one (w : Owned) (i : Nat) : room w [i] = decide (i < w.partCount) := by
+  show (w.at? []).any _ = _
+  rw [at_nil]
+  rfl
+
+theorem room_slot (w : Owned) (ty : σ.Ty) (k : Nat) :
+    room w (σ.toRelSetting.slotPath ty k) = (w.at? (σ.slotsPath ty)).any fun a => decide (k < a.partCount) := by
+  unfold room RelSetting.slotPath
+  rw [List.dropLast_concat, List.getLast?_concat]
+  rfl
+
+/-- A walk goes to the first step's part, and on from the value there. -/
+theorem walk_cons (idx : String → Option Int) (w : Owned) (ty : σ.Ty) (s : SStep) (rest : SPath) :
+    walkPath σ idx w ty (s :: rest) =
+      ((Writes.stepAt idx s).bind fun o => ObservationStep.part σ w ty o).bind fun e =>
+        match w.at? e.1 with
+        | some c => (walkPath σ idx c e.2 rest).map fun x => (e.1 ++ x.1, x.2)
+        | none => if rest.isEmpty && room w e.1 then some e else none := by
+  cases s with
+  | field f =>
+    have hr : ((Writes.stepAt idx (.field f)).bind fun o => ObservationStep.part σ w ty o) =
+      (σ.field ty f).map fun e => ([e.1], e.2) := rfl
+    rw [hr]
+    simp only [walkPath]
+    cases σ.field ty f with
+    | none => rfl
+    | some e =>
+      obtain ⟨i, el⟩ := e
+      simp only [Option.map_some, Option.bind_some, room_one]
+      cases w.at? [i] <;> rfl
+  | payload vn f =>
+    have hr : ((Writes.stepAt idx (.payload vn f)).bind fun o => ObservationStep.part σ w ty o) =
+      ObservationStep.part σ w ty (.payload vn f) := rfl
+    rw [hr]
+    simp only [walkPath, ObservationStep.part]
+    cases σ.variants ty with
+    | none => rfl
+    | some vs =>
+      cases σ.payloadField ty vn f with
+      | none => rfl
+      | some e =>
+        obtain ⟨i, el⟩ := e
+        dsimp only
+        by_cases hc : (w.tag?.isSome && indexIn vn vs == w.tag?) = true
+        · simp only [hc, ↓reduceIte, Option.bind_some, room_one]
+          cases w.at? [i] <;> rfl
+        · rw [ite_eq_right hc, ite_eq_right hc]
+          rfl
+  | index x =>
+    rw [part_index]
+    simp only [walkPath]
+    cases σ.element ty with
+    | none => rfl
+    | some el =>
+      cases idx x with
+      | none => rfl
+      | some z =>
+        dsimp only [Option.bind_some]
+        cases σ.slot ty w z with
+        | none => rfl
+        | some k =>
+          simp only [Option.map_some, Option.bind_some, room_slot]
+          cases w.at? (σ.toRelSetting.slotPath ty k) <;> rfl
+
+end DescribeProof.ReferencesSelect
+
+namespace FormsProof
+
+open StateProof StateProof.Growing
+
+variable {σ : StateSetting}
+
+/-! ## A path after a path -/
+
+/-- A walk along one path and then another from the value found there is a walk
+along both. -/
+theorem walk_join {idx : String → Option Int} : ∀ {a : SPath} {w c : Owned} {ty t1 t2 : σ.Ty} {q1 q2 : Path} {b : SPath},
+    walkPath σ idx w ty a = some (q1, t1) → w.at? q1 = some c → walkPath σ idx c t1 b = some (q2, t2) →
+      walkPath σ idx w ty (a ++ b) = some (q1 ++ q2, t2)
+  | [], w, c, ty, t1, t2, q1, q2, b, first, found, second => by
+    simp only [walkPath, Option.some.injEq, Prod.mk.injEq] at first
+    obtain ⟨rfl, rfl⟩ := first
+    simp only [Owned.at?, Option.some.injEq] at found
+    subst found
+    exact second
+  | s :: a, w, c, ty, t1, t2, q1, q2, b, first, found, second => by
+    rw [DescribeProof.ReferencesSelect.walk_cons] at first
+    rw [List.cons_append, DescribeProof.ReferencesSelect.walk_cons]
+    obtain ⟨⟨p, el⟩, step, first⟩ := Option.bind_eq_some_iff.1 first
+    rw [step, Option.bind_some]
+    dsimp only at first ⊢
+    cases part : w.at? p with
+    | none =>
+      rw [part] at first
+      dsimp only at first
+      split at first
+      · cases first
+        rw [part] at found
+        cases found
+      · cases first
+    | some w1 =>
+      rw [part] at first
+      obtain ⟨⟨r, t⟩, walk, same⟩ := Option.map_eq_some_iff.1 first
+      cases same
+      rw [rel_at?_append, part] at found
+      dsimp only
+      rw [walk_join walk found second, Option.map_some, List.append_assoc]
+
+/-- A walk in what the store holds at a place selects the place it ends at. -/
+theorem selected_of_walk {S : Store} {idx : String → Option Int} {ty t : σ.Ty} {p : Place} {ks : List Place}
+    {path : SPath} {W : Owned} {r : Path} (held : ownedAt S p = some W) (walk : walkPath σ idx W ty path = some (r, t)) :
+    selectedPlace σ S idx ty (.ref p ks) path = some ⟨p.root, p.path ++ r⟩ := by
+  unfold selectedPlace
+  cases path with
+  | nil =>
+    simp only [walkPath, Option.some.injEq, Prod.mk.injEq] at walk
+    obtain ⟨rfl, _⟩ := walk
+    simp
+  | cons s rest => simp [held, walk]
+
+/-- What a path selects from the place another path selected, both together
+select. -/
+theorem selected_join {S : Store} {idx : String → Option Int} {base ty : σ.Ty} {h : Held} {a b : SPath} {p q : Place}
+    {ks : List Place} {u : Owned} (first : selectedPlace σ S idx base h a = some p) (leads : pathTy σ base a = some ty)
+    (second : selectedPlace σ S idx ty (.ref p ks) b = some q) (held : ownedAt S q = some u) :
+    selectedPlace σ S idx base h (a ++ b) = some q := by
+  obtain ⟨W, r, t, whole, rfl, walk, part⟩ := selected_ref second held
+  cases h with
+  | owned _ => simp [selectedPlace] at first
+  | ref p0 ks0 =>
+    obtain ⟨W0, r0, t0, whole0, rfl, walk0, part0⟩ := selected_ref first whole
+    have same := Writes.walk_type walk0
+    rw [leads] at same
+    cases same
+    have both := selected_of_walk (ks := ks0) whole0 (walk_join walk0 part0 walk)
+    rw [both]
+    simp only [List.append_assoc]
+  | range b0 es ks0 =>
+    obtain ⟨x, rest, z, el, q0, c, r0, t0, rfl, index, low, element, at_, whole0, walk0, part0, rfl⟩ :=
+      selected_range first whole
+    have same := Writes.walk_type walk0
+    have inner : pathTy σ el rest = some ty := by
+      have := leads
+      simp only [pathTy, element, Option.bind_some] at this
+      exact this
+    rw [inner] at same
+    cases same
+    have both := selected_of_walk (ks := []) whole0 (walk_join walk0 part0 walk)
+    have under : ∀ (tail : SPath) (e : Place), selectedPlace σ S idx el (.ref q0 []) tail = some e →
+        selectedPlace σ S idx base (.range b0 es ks0) (.index x :: tail) = some e := by
+      intro tail e eq
+      simpa [selectedPlace, index, low, guard, element, derefStep, at_] using eq
+    rw [List.cons_append, under _ _ both]
+    simp only [List.append_assoc]
+
+end FormsProof
+
+namespace StateProof
+
+open Growing
+
+variable {σ : StateSetting}
+
+/-- At a type without a frame default, the numerical witness from the
+version passes the value filter even when the rest of it is untyped. -/
+theorem checked_operand_range {ty : σ.Ty} (absent : defaultHeld σ ty = none) (x : Owned) :
+    inTypeRange σ (.owned x) ty = true := by
+  unfold defaultHeld at absent
+  unfold inTypeRange
+  cases r : σ.range ty with
+  | some pair => cases pair; rw [r] at absent; cases absent
+  | none =>
+    cases vs : σ.variants ty with
+    | none => rfl
+    | some names =>
+      cases names with
+      | nil => rfl
+      | cons _ _ => rw [r, vs] at absent; cases absent
+
+/-- A defined measure of the actual part is preserved once the selected
+node gives the same number. The type evidence stays with the actual part. -/
+theorem checked_part_keeps (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true)
+    {v : SValuation} {k x y m : String} {ty : σ.Ty} {sv : SVal} {u b : Owned} {z : Int}
+    (checked : ⟨k, .val (.checkedMeasure x y m), ty⟩ ∈ st.nodes)
+    (operand : ⟨y, .val sv, ty⟩ ∈ st.nodes) (absent : defaultHeld σ ty = none)
+    (actual : contentValue (evalAll σ v st) x = some u) (fits : σ.typed u ty = true)
+    (value : σ.measure ty m u = some z)
+    (selected : nodeContent σ v (evalAll σ v st) st.tyOf ⟨y, .val sv, ty⟩ = some (.owned b))
+    (same : σ.measure ty m b = some z) :
+    contentIn (evalAll σ v st) k = some (.owned u) := by
+  have content := node_content well v operand
+  rw [evalNode_val rfl, selected] at content
+  have got : contentIn (evalAll σ v st) y = some (.owned b) :=
+    content.trans (filter_some_of (checked_operand_range absent b))
+  exact checkedMeasure_keeps well v checked actual (contentValue_of got)
+    (tyOf_of_mem (wf_parts well).1 operand) value same (inTypeRange_of_typed laws fits)
+
+/-- The version follows both paths. A whole read recovers the actual part,
+while a measure observation recovers only its number. -/
+theorem plain_measure_number {st : State σ} (well : st.WellFormed = true)
+    {v : SValuation} {entry S : Store} {root ver m : String} {p q e : Place} {ks : List Place}
+    {prefixPath suffix : SPath} {base target ty : σ.Ty} {u : Owned} {z : Int} {whole : Bool}
+    (holds : VersionOf st (evalAll σ v st) entry S root ver p whole)
+    (typed : st.tyOf ver = some base) (plain : st.projectionOf root = none)
+    (known : st.versionRead root (prefixPath ++ suffix) = true ∨
+      st.measureKnown root (prefixPath ++ suffix) m = true)
+    (fixed : ∀ y ∈ (prefixPath ++ suffix).subscripts, st.canon y = y)
+    (first : selectedPlace σ S (contentIndex (evalAll σ v st)) base (.ref p) prefixPath = some q)
+    (leads : pathTy σ base prefixPath = some target)
+    (second : selectedPlace σ S (contentIndex (evalAll σ v st)) target (.ref q ks) suffix = some e)
+    (owned : ownedAt S e = some u) (pathType : pathTy σ base (prefixPath ++ suffix) = some ty)
+    (value : σ.measure ty m u = some z) :
+    ∃ b, readContent σ (evalAll σ v st) st.tyOf ver (prefixPath ++ suffix) = some (.owned b) ∧
+      σ.measure ty m b = some z := by
+  have selected := FormsProof.selected_join first leads second owned
+  by_cases direct : whole = true ∨ st.versionRead root (prefixPath ++ suffix) = true
+  · obtain ⟨V, r, _, there, _, walk, part⟩ := version_at (t := st) well holds typed plain rfl direct
+      (fun y hy => ⟨fixed y hy, rfl⟩) selected owned
+    exact ⟨u, readContent_of there typed walk part, value⟩
+  have partialRead := known.resolve_left (fun h => direct (.inr h))
+  have isFalse : whole = false := Bool.eq_false_iff.2 (fun h => direct (.inl h))
+  subst whole
+  obtain ⟨V, r, b, there, walk, part, same⟩ :=
+    measure_number_at well holds typed plain partialRead fixed selected owned pathType value
+  exact ⟨b, readContent_of there typed walk part, same⟩
+
+/-- Both contract maps may supply the version for their own moment. The
+selected target determines which version is used, including at a join. -/
+theorem plain_measure_source (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true)
+    {v : SValuation} (chooses : v.choosesIn st) {entry S : Store} {ref m : String}
+    {versions : String → Option String} {t : RefTarget} {sv : SVal} {suffix : SPath}
+    {p q e : Place} {ks : List Place} {base target ty : σ.Ty} {u : Owned} {z : Int} {whole : Bool}
+    (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t])
+    (source : st.measureSource versions ref suffix m = some (ty, sv))
+    (holds : ∀ ver, versions t.root = some ver →
+      VersionOf st (evalAll σ v st) entry S t.root ver p whole ∧ st.tyOf ver = some base)
+    (capture : t.capture = .plain) (plain : st.projectionOf t.root = none)
+    (first : selectedPlace σ S (contentIndex (evalAll σ v st)) base (.ref p) t.path = some q)
+    (leads : pathTy σ base t.path = some target)
+    (second : selectedPlace σ S (contentIndex (evalAll σ v st)) target (.ref q ks)
+      (suffix.canonical st.canon) = some e)
+    (owned : ownedAt S e = some u) (value : σ.measure ty m u = some z)
+    (n : SNode σ) (kind : n.kind = .val sv) :
+    ∃ b, nodeContent σ v (evalAll σ v st) st.tyOf n = some (.owned b) ∧ σ.measure ty m b = some z := by
+  obtain ⟨c, ver, origin, r, _, version, read, content⟩ :=
+    FormsProof.measureSource_chosen well chooses one source
+  obtain ⟨agreement, typed⟩ := holds ver version
+  rw [content n kind]
+  unfold State.refReadVersion at read
+  split at read
+  · obtain ⟨_, _, read⟩ := Option.bind_eq_some_iff.1 read
+    obtain ⟨_, checks, read⟩ := Option.bind_eq_some_iff.1 read
+    obtain ⟨last, lastType, read⟩ := Option.bind_eq_some_iff.1 read
+    obtain ⟨_, sameLast, read⟩ := Option.bind_eq_some_iff.1 read
+    cases Option.some.inj read
+    have pathType : pathTy σ base (t.path ++ suffix.canonical st.canon) = some ty := by
+      rw [typed, Option.bind_some] at lastType
+      rw [← laws.same_ty _ _ (of_guard_some sameLast)]
+      exact lastType
+    have checks := of_guard_some checks
+    simp only [Bool.and_eq_true, Bool.or_eq_true, List.all_eq_true] at checks
+    obtain ⟨⟨_, values⟩, known⟩ := checks
+    have noSource : st.plainSource t.root ver = none := by simp [State.plainSource, plain]
+    simp only [RefRead.content, noSource]
+    exact plain_measure_number well agreement typed plain known
+      (fun y hy => canon_of_has well (has_of_isVal (values y hy))) first leads second owned pathType value
+  · next other => simp [capture] at other
+
+end StateProof
+end Kernel

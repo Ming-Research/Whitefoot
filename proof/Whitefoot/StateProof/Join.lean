@@ -420,6 +420,7 @@ theorem measure_placed {j : String} {st V J : State σ} {a : ArrivalAt σ} {v : 
         simp only [nodeContent, contentValue_of hc, hJt, hz, Option.map_some]
       rw [h2, evalNode_val rfl, h3]
       exact filter_some_of hrange
+    rw [← hname] at h
     exact Or.inr (measure_facts_true hP.laws hP.jwf a hnJ hk hJt hmJ (by rw [hcm]; rfl) h)
 
 /-! ### The facts of the bounded places -/
