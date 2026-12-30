@@ -51,6 +51,39 @@ theorem declared_binding_at {ctx : MemberCtx} {p : SPos} {name : String} {i : Na
   · cases cell : ctx.cellOf q <;> simp [MemberCtx.access, cell, MemberCtx.otherUse, Use.writes]
   · cases cell : ctx.cellOf q <;> simp only [MemberCtx.access, cell] <;> rfl
 
+/-- Declaration correspondence gives an equality of optional types.
+Require a concrete selected type as well as the physical last bound.
+Neither test follows from presence of all proper prefixes. -/
+theorem position_of_declaration {P Q T : Type} {m : Machine P} {q : Place}
+    {tc : TypeCells T} {key : Q} {ty : T} {typeOf : Q → Option T}
+    {rootTy : Machine P → Root → Option T} {outside : T → Prop}
+    {external : Machine P → Root → Prop} {listed : Machine P → Q → Place → Prop}
+    (types : MemberDeclarationTypes tc typeOf outside rootTy external listed)
+    (live : q.root.inLifetime m) (decl : rootTy m q.root = some ty)
+    (parents : ∀ i, i < q.path.length → m.store.holds ⟨q.root, q.path.take i⟩ = true)
+    (bound : lastPart m.store q = true)
+    (source : (q.path = [] ∧ typeOf key = some ty) ∨
+      (listed m key q ∧ ∃ v u, m.store.root? q.root = some (.owned v) ∧ typeOf key = some u)) :
+    PositionTyped tc m.store q (some ty) (typeOf key) := by
+  refine ⟨?_, ty, ?_⟩
+  · have existsRoot : m.store.rootExists q.root = true := by
+      cases eq : q.root with
+      | binding act name =>
+        rw [eq] at live
+        change act ∈ m.store.acts at live
+        simpa [Store.rootExists] using live
+      | _ => rfl
+    exact Bool.and_eq_true.mpr ⟨Bool.and_eq_true.mpr ⟨existsRoot,
+      List.all_eq_true.mpr fun i mem => parents i (List.mem_range.mp mem)⟩, bound⟩
+  · rcases source with ⟨nil, same⟩ | ⟨mem, v, u, held, known⟩
+    · exact ⟨ty, rfl, same, .inl ⟨nil, rfl⟩⟩
+    have walk := types.places m key q mem ty v decl held
+    rw [known] at walk
+    exact ⟨u, rfl, known, .inr ⟨v, held, u, known,
+      walk.imp_right fun word => ⟨Option.some.inj word.1, word.2⟩⟩⟩
+
+#print axioms position_of_declaration
+
 variable {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
   {p j t n : Nat} {st : Strand SourcePt} {g : Frame SourcePt}
   {members : List (SourcePt × List (String × Held))} {cells : List Cell} {next : SourcePt}
