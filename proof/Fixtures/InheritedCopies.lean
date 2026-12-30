@@ -1,5 +1,8 @@
 import Fixtures.MemberCopies
 import Whitefoot.StatementCover
+import Whitefoot.CallProof.Launches
+import Whitefoot.Delivery
+import Whitefoot.Render
 
 /-! # A call that accumulates an outer cell beside another call [PAR-1, PAR-4]
 
@@ -226,24 +229,30 @@ def bothStatements (c : SiteCode) (steps : List Turn) (z : StrandId) : Bool :=
     unless children.length == 2 && children.all (bothStatements c.code steps) do
       throw <| IO.userError s!"missing current statement check {reprStr children}"
 
+private def sumLines (before : List String) (condition : String) : List String :=
+  ["fn main() -> result: u64 pure {", "  let s = 0_u64;"] ++
+    times 2 (before ++ ["    for (j in 0_u64..2_u64) {", "      if " ++ condition ++ " {",
+      "        set s = s +wrap 1_u64;", "      }", "    }"]) ++ ["  return s;", "}"]
+
+private def conditionalLines (test : Nat) := sumLines [] s!"j == {test}_u64"
+
+private def guardedLines (reset : Bool) :=
+  let before := if reset then ["    if i == 0_u64 {", "      set s = 7_u64;", "    }"] else []
+  sumLines before "i == 0_u64"
+
 /-- An inner reduction writes the outer copy even when neither inner
 iteration contributes. Only the comparison with j changes. -/
 def conditionalSum (test : Nat) : Program :=
   { name := s!"nested sum when j equals {test}"
-    source := programOf (["fn main() -> result: u64 pure {", "  let s = 0_u64;"] ++
-      times 2 ["    for (j in 0_u64..2_u64) {", s!"      if j == {test}_u64 \{",
-        "        set s = s +wrap 1_u64;", "      }", "    }"] ++ ["  return s;", "}"])
+    source := programOf (conditionalLines test)
     watch := [("s", [0], u64V (if test < 2 then 2 else 0))]
     among := [([1], 1, .loop), ([1, 0, 0], 1, .loop)] }
 
 /-- Both branches are possible at the test. Only iteration zero contributes.
 With the extra assignment the outer writes no longer all use one operation. -/
 private def guardedSum (reset : Bool) : Program :=
-  let before := if reset then ["    if i == 0_u64 {", "      set s = 7_u64;", "    }"] else []
   { name := s!"nested sum guarded by i, reset {reset}"
-    source := programOf (["fn main() -> result: u64 pure {", "  let s = 0_u64;"] ++
-      times 2 (before ++ ["    for (j in 0_u64..2_u64) {", "      if i == 0_u64 {",
-        "        set s = s +wrap 1_u64;", "      }", "    }"]) ++ ["  return s;", "}"])
+    source := programOf (guardedLines reset)
     watch := [("s", [0], u64V (if reset then 9 else 2))]
     among := [([1], 1, .loop), ([1, 0, if reset then 1 else 0], 1, .loop)] }
 
@@ -307,6 +316,72 @@ theorem no_value_of_skipsAll {c : Started SiteCode} {env : Env} {m : Machine Sou
 
 #print axioms no_value_of_skipsAll
 
+/-- Before the first step past the requested count, require exactly one
+successor among all sources (including host and termination steps). -/
+private def beforeLaunch (c : Started SiteCode) (env : Env) (o : StrandId) (n : Nat) :
+    Nat → Machine SourcePt → Option (Machine SourcePt)
+  | 0, _ => none
+  | fuel + 1, m =>
+    match nextMachines c env m with
+    | [u] => if n < (u.counts o).sites then some m else beforeLaunch c env o n fuel u
+    | _ => none
+
+private theorem beforeLaunch_eq {c : Started SiteCode} {env : Env} {o : StrandId} {n fuel : Nat}
+    {m a b post : Machine SourcePt} {src : StepSource}
+    (path : Reaches c env m a) (step : stepAt c env a src = some post)
+    (count : (a.counts o).sites = n) (passed : n < (post.counts o).sites)
+    (ok : beforeLaunch c env o n fuel m = some b) : b = a := by
+  induction path generalizing fuel with
+  | refl a =>
+    cases fuel with
+    | zero => cases ok
+    | succ fuel =>
+      have mem := mem_nextMachines step
+      unfold beforeLaunch at ok
+      split at ok
+      · rename_i u single
+        rw [single, List.mem_singleton] at mem
+        subst u
+        simpa [passed] using ok.symm
+      · cases ok
+  | step m u a s first rest ih =>
+    cases fuel with
+    | zero => cases ok
+    | succ fuel =>
+      have mem := mem_nextMachines first
+      unfold beforeLaunch at ok
+      split at ok
+      · rename_i v single
+        rw [single, List.mem_singleton] at mem
+        subst v
+        have le := CallProof.sites_rise rest o
+        rw [count] at le
+        rw [if_neg (Nat.not_lt.mpr le)] at ok
+        exact ih step count ok
+      · cases ok
+
+/-- Even a launch chosen through a different history has this machine
+and frame when the complete prefix check succeeds. -/
+theorem launch_unique {c : Started SiteCode} {env : Env} {o : StrandId} {n fuel : Nat}
+    {m a b pre : Machine SourcePt} {f g : Frame SourcePt}
+    (ok : beforeLaunch c env o n fuel (Machine.start c) = some pre)
+    (left : Launched c env m o n a f) (right : Launched c env m o n b g) :
+    a = b ∧ f = g := by
+  have fixed : ∀ x h, Launched c env m o n x h → pre = x := by
+    intro x h launch
+    obtain ⟨_, _, _, _, _, site, step, _⟩ := launch.passed
+    refine beforeLaunch_eq launch.reached step launch.count ?_ ok
+    rw [(LaunchViews.launch_recorded site step).sites, launch.origin, if_pos rfl, launch.count]
+    exact Nat.lt_succ_self _
+  have eq := (fixed a f left).symm.trans (fixed b g right)
+  subst b
+  obtain ⟨_, _, _, _, _, site, _⟩ := left.passed
+  obtain ⟨_, _, _, _, _, site', _⟩ := right.passed
+  exact ⟨rfl, (LaunchViews.atSite_unique left.reached site site'
+    (left.origin.trans right.origin.symm)).2⟩
+
+#print axioms launch_unique
+
 def joinWrites (c : Started SiteCode) (env : Env) (steps : List Turn) :
     List (Bool × Bool × List (SPos × Bool × Bool × Bool)) :=
   steps.flatMap fun t => (stepAccesses t.pre t.post).filterMap fun (s, a) => do
@@ -335,6 +410,17 @@ private def racePairs (trace : Array Event) :=
       let some ⟨s, .access a, _, _⟩ := trace[i]? | none
       let some ⟨t, .access b, _, _⟩ := trace[j]? | none
       return ((i, s, a), (j, t, b))
+
+private def firstRace (trace : Array Event) : IO String := do
+  let some (a, b) := (racePairs trace).head? | do
+    if races trace then throw <| IO.userError "race without an access pair"
+    return "none"
+  let shorter := trace.extract 0 b.1
+  let through := trace.extract 0 (b.1 + 1)
+  unless !races shorter && races through && conflict through a.1 b.1 &&
+      !hb through a.1 b.1 && !hb through b.1 a.1 do
+    throw <| IO.userError "inconsistent first racing prefix"
+  return s!"{reprStr (a, b)}, clean through length {shorter.size}, race at length {through.size}"
 
 /-- Retain the indices of ordering events and use each access's own pre-step
 machine to recover the source binding, before any child activation is dropped. -/
@@ -397,6 +483,10 @@ private def loopModes (p : Program) (c : Started SiteCode) (ref : Machine Source
         p.among.all (launchedAs c.code m env) && m.launches.all fun (key, pt) =>
           (!env.overlap key.1 key.2 || (c.code.launchView pt).permits c.code.judges) &&
             (c.code.siteAt pt).any fun site => site.form == .loop || !env.overlap key.1 key.2
+      if takeOuter && takeInner && schedule == 0 then
+        for (o, n) in outerKeys do
+          let pre := beforeLaunch c env.unordered o n fuel start
+          IO.println s!"{p.name} unique prefix to {(reprStr (o, n))}: {pre.isSome}"
       let label := s!"{p.name} schedule {schedule}, outer {takeOuter}, inner {takeInner}"
       let report := s!"{label}, launched {launched}, ended {m.ended.isSome}, result {shown seen}, race {races m.trace}"
       IO.println s!"{report}, choices {reprStr (choices c.code m)}, joins {reprStr (joinWrites c env steps)}"
@@ -419,6 +509,13 @@ private def orderedRun (p : Program) (c : Started SiteCode) (m : Machine SourceP
 
 #eval show IO Unit from do
   let mut failures : List String := []
+  for lines in [conditionalLines 1, conditionalLines 2, guardedLines false, guardedLines true] do
+    let bytes := linesBytes lines
+    match judgeRecord .source bytes with
+    | .derived tree _ =>
+      unless canonical tree bytes && (giveFailures tree).isEmpty do
+        failures := s!"record: {reprStr lines}, canonical form {rendering tree}, GIVE-1 {giveFailures tree}" :: failures
+    | _ => failures := s!"record failed syntax: {reprStr lines}" :: failures
   for (p, copies) in [(conditionalSum 1, 2), (conditionalSum 2, 2),
       (guardedSum false, 2), (guardedSum true, 0)] do
     let errors := wrong p
@@ -438,7 +535,8 @@ private def orderedRun (p : Program) (c : Started SiteCode) (m : Machine SourceP
     let sites := c.code.sites.map fun s =>
       (s.first, s.form, s.count, sitePermitted c.code.base.params p.source s,
         (s.cells c.code.base.params p.source).map fun cl => (cl.root, cl.how.key))
-    IO.println s!"{p.name} sites {reprStr sites}, choices {reprStr (choices c.code m)}, events {reprStr (sumEvents steps)}"
+    let pair ← firstRace m.trace
+    IO.println s!"{p.name} sites {reprStr sites}, choices {reprStr (choices c.code m)}, events {reprStr (sumEvents steps)}, first race {pair}"
     unless errors.isEmpty && !races m.trace && seen.length == copies &&
         seen.all (fun (cell, covered, _) => cell && covered) do
       failures := s!"{p.name} join writes {reprStr seen}, rows {rows}, launches {launches}, race {races m.trace}, end {endsAlike (some ref) m}, joins {reprStr reads}, errors {reprStr errors}, pairs {reprStr (racePairs m.trace)}, ordered run {orderedRun p c m}" :: failures
