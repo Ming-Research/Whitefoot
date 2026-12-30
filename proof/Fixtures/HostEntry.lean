@@ -1,4 +1,5 @@
 import Fixtures.SafetyControls
+import Fixtures.EntryArguments
 import Whitefoot.StartTyped
 import Whitefoot.OwnStatements
 
@@ -8,20 +9,34 @@ open Kernel
 private def base : Place := ⟨.constant "bytes", []⟩
 private def slot := base.below (Layout.slotPath 0)
 private def bad : Held := .range base.run [base.below [0]] []
-private def entry : EntryStart := { args := [("$inbytes", bad)] }
+private def entry : EntryStart := { args := [("bytes", bad), (entryName "bytes", bad)] }
 
-/-- Admission of constant roots and the selection check alone do not
-establish physical slot layout. This is a probe of those two premises. -/
+/-- Neither entry binding can reach a frozen root. Both are admitted
+by the constant branch of startSelects, irrespective of the type table. -/
 theorem constantShape {T : Type} [DecidableEq T] (tc : TypeCells T)
-    (caller : String → T) (object : Nat → T) (body : Body T) (ty : T) :
-    entry.Formed ∧ startSelects tc entry caller object body "bytes" ty bad = true ∧
+    (body : Body T) (ty : T) (params : body.params = [("bytes", ty, .ref)]) :
+    Receives [("bytes", ty, true)] entry.args ∧ StartFormed tc (some body) entry ∧
     rangesWellFormed { roots := entry.roots } = false := by
-  refine ⟨⟨by simp [entry], List.nodup_nil, ?_, fun _ h => by cases h,
-    fun _ _ h => by simp [entry] at h⟩, rfl, rfl⟩
-  intro a mem p hp
-  obtain rfl := List.mem_singleton.mp mem
-  change p ∈ [base.below [0]] ∨ p ∈ [base] at hp
-  rcases hp with h | h <;> obtain rfl := List.mem_singleton.mp h <;> trivial
+  have same : ∀ x h, (x, h) ∈ entry.args → h = bad := by
+    intro x h mem
+    simp only [entry, List.mem_cons, List.mem_singleton, Prod.mk.injEq] at mem
+    rcases mem with ⟨_, eq⟩ | ⟨_, eq⟩ <;> exact eq
+  refine ⟨⟨rfl, rfl⟩, ⟨OwnFixture.EntryArguments.formed_of_check (by decide +kernel), ?_, ?_⟩, rfl⟩
+  · intro _ _ x _ h _ mem p hp _ frozen
+    rw [same x h mem] at hp
+    change p ∈ [base.below [0]] ∨ p ∈ [base] at hp
+    rcases hp with h | h <;> obtain rfl := List.mem_singleton.mp h <;> cases frozen
+  · refine ⟨fun _ => ty, fun _ => ty, ⟨?_, ?_, ?_, ?_⟩, trivial⟩
+    · intro i obj get
+      simp [entry] at get
+    · intro x v mem
+      cases mem
+    · intro b eq x t mem
+      cases eq
+      simp [params] at mem
+    · intro _ _ x _ _ h mem
+      rw [same x h mem]
+      rfl
 
 /-- A singleton selection of the length word of an array of u64 has
 the element type and is covered by its base. The physical slot test
