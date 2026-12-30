@@ -103,7 +103,8 @@ theorem paths_from_target {σ : StateSetting} {T : State σ} {u : SValuation} {b
     (ordinary : t.entriesLength = false) (rooted : T.formalsRooted = true)
     (casesAt : ∀ d, T.formal? t.root = some d →
       (d.writes ≠ [] ∧ formalValid T b t.root = true ∧ T.passedKept t.root = true) ∨
-      (WholeCopy d t ∧ ReferentThere σ b.store ty g)) :
+      (WholeCopy d t ∧ ReferentThere σ b.store ty g) ∨
+      (d.writes ≠ [] ∧ t.path ≠ [] ∧ ProjectedPaths T u b t g ty ∧ CaptureHolder T u b d)) :
     (∀ x ∈ g.typedPlaces ty, ∃ y ∈ rootPlaces T b t.root, LedFrom σ b.store y.1 y.2 x.1 x.2) ∧
     ∀ d c base, T.formal? t.root = some d → b.capture d = some c →
       (T.rootVer t.root).bind T.tyOf = some base → ReferentThere σ b.store base c := by
@@ -121,14 +122,17 @@ theorem paths_from_target {σ : StateSetting} {T : State σ} {u : SValuation} {b
       intro other c base found
       obtain rfl := Option.some.inj (formal.symm.trans found)
       exact localPaths.2 c base
-    rcases casesAt d formal with ⟨writes, live, kept⟩ | ⟨⟨mode, empty, plain⟩, there⟩
+    rcases casesAt d formal with ⟨writes, live, kept⟩ | ⟨⟨mode, empty, plain⟩, there⟩ |
+        ⟨writes, ne, projected, holder⟩
     · exact formal_from_target laws entry.1 cover al (entry.params laws cover) was
         target spots formal writes live kept ordinary
     · exact whole_copy_paths laws cover rooted target formal mode ordinary empty plain there
+    · obtain ⟨paths, typed⟩ := projected d formal writes ne
+      exact ⟨paths, typed holder⟩
 
 /-- The referent is typed independently of the current parameter binding.
-A whole copy uses that referent directly. Other formal paths still
-use the retained entry binding. Neither case takes the write's execution. -/
+A whole copy uses that referent directly. A projection can use a
+surviving binding of its parent before the write executes. -/
 theorem edge_write_paths (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
     (ways : EveryDescribed KeepsWays) (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
