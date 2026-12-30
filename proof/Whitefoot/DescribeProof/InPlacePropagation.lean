@@ -757,7 +757,7 @@ theorem delayed_failure_edge (phase : pt.phase = 0) (kind : s.prod = "let_stmt")
     (after := failing pt.pos 0 (some (ty, tag)) info.result ++ returnRest σ prm fn pt s p)
   subst info
   subst acts
-  exact ⟨ed, List.mem_append_right _ mem, c, ty, tag, y, call, type, live, mem, failureOf_some result index, value, typed⟩
+  exact ⟨ed, List.mem_append_right _ mem, c, ty, tag, y, call, type, live, mem, rfl, value, typed⟩
 
 /-- Select the continuing edge from the actual outcome. An error with
 cleanup takes the second edge even when both edges reach the same point. -/
