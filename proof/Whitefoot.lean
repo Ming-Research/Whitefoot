@@ -734,6 +734,7 @@ import Whitefoot.SiteJudgesProof
 import Whitefoot.LaunchSteps
 import Whitefoot.SoloOffsets
 import Whitefoot.SoloReadSources
+import Whitefoot.SoloHeader
 import Whitefoot.SoloAgreement
 import Whitefoot.SiteCallProof
 import Whitefoot.SiteWithdrawal

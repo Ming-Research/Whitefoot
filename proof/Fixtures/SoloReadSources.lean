@@ -1,4 +1,5 @@
 import Whitefoot.SoloReadSources
+import Whitefoot.SoloHeader
 import Whitefoot.SoloAgreement
 
 /-! # A member reads the current header under its own activation. -/
