@@ -2387,7 +2387,7 @@ omit [DecidableEq Ty] [Code C P]
 variable {m' : Machine P} {eff e : List Effect} {accs : List Access}
   {env : Env} {callers : List (Frame P)} {before : Store}
 
-private theorem valid_ended {v : Held} :
+private theorem valid_ended {v : List Held} :
     Valid R (({m with ended := some v} : Machine P).emit s [.ended]) := by
   intro he
   unfold Machine.emit at he
@@ -3174,6 +3174,14 @@ theorem noPercent {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty
   rw [eq] at stack
   exact ⟨stack.percent f List.mem_cons_self x is,
     (stack.row facts.bindings).percent f List.mem_cons_self x is⟩
+
+/-- No waiting or running activation of a live strand has a binding whose name
+begins with `%`. -/
+theorem noPercentHeld {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
+    (row : RowEventsAgree) (frames : R.ReachableFrames)
+    {m : Machine P} (hr : R.Reached m) (live : m.ended = none) {st : Strand P} (mem : st ∈ m.strands) {f : Frame P}
+    (hf : f ∈ st.frames) {x : String} (is : x.startsWith "%" = true) : m.store.root? (.binding f.act x) = none :=
+  (valid_reached row frames hr live st mem).stack.percent f hf x is
 
 /-- The scope, return and self-tail transfer part of release exactly once. -/
 theorem scopeAndReturn {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) :

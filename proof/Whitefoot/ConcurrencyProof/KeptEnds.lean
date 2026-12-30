@@ -189,7 +189,7 @@ theorem _root_.Kernel.CommutingSteps.Allowed.enderQuiet (A : Allowed c env f (.s
 /-! ## The host's termination -/
 
 theorem terminate_of {k : Nat} {status : Held} (due : env.inputs.termination = some (k, status))
-    (le : k ≤ m.hostDone) : ∃ n, terminateStep env m = some n ∧ n.ended = some status := by
+    (le : k ≤ m.hostDone) : ∃ n, terminateStep env m = some n ∧ n.ended = some [status] := by
   unfold terminateStep
   rw [due]
   dsimp only
@@ -269,8 +269,8 @@ theorem terminationKept (calm : env.exhaust = Exhaust.never) (reach : Reaches c 
       have e := List.append_cancel_left e
       have e : status' = status₁ := by simpa using e
       rw [← e]
-      exact Option.some.inj (last'.symm.trans ended₀)
-    have two : status₂ = status := Option.some.inj (last₂.symm.trans ended')
+      simpa using (last'.symm.trans ended₀)
+    have two : status₂ = status := by simpa using (last₂.symm.trans ended')
     unfold observable history
     rw [ended', ended₀, trace₁, trace₂, one, two, StepSquare.traced reach openF, List.filter_append,
       List.filter_append, List.filter_append,

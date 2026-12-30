@@ -105,7 +105,7 @@ def check (v : Change) : IO Unit := do
     unless problems.isEmpty do
       throw (IO.userError s!"{repr v}: source facts {problems.map (·.text)}")
     let movedAt := if v == .noLocal then [2] else [3]
-    unless ownership ms movedAt && m.ended == some (.owned (exitStatusValue n)) && !m.endedByHost &&
+    unless ownership ms movedAt && m.ended == some [(.owned (exitStatusValue n))] && !m.endedByHost &&
         replies m == [(exitFn.name, [.int 8 false n], 0, .owned (exitStatusValue n), [])] do
       throw (IO.userError s!"{repr v}: wrong ownership {ownership ms movedAt}, status or host call")
     unless pts.any (fun p => p.fn == "main" && p.pos == [0]) &&

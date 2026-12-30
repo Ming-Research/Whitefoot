@@ -136,7 +136,7 @@ theorem call_sides (h : StaticPremises w permits src env start received) {made :
       rw [o_eq]
       exact h.paths.appended _ _)
     (eq ▸ h.summaries g₉ (ViewsProof.fn_name hg).1)
-    (fun _ _ actual => CallWrites.argument_located d rfl last called body actual) hrd found
+    (fun _ _ actual => CallWrites.argument_located d rfl last called body actual) (.inr ⟨rd, hrd, rfl⟩) found
 
 /-- **A reference parameter that a return's clause reads through holds what the
 call passed, and is valid where the callee ended.** What it selects is of the
@@ -196,7 +196,7 @@ theorem read_passed {m : Machine SourcePt} (h : LandsAt w permits src env start 
   have name : f.name = w.views.name fa := named.trans viewed.symm
   have point : entry.fn = f.name := by rw [begins]; exact (Formed.entry_point f).1
   have callee_name : info.callee = f.name := named.symm
-  obtain ⟨decl, declared, contract, ctx⟩ := continuation_declared h.reads into
+  obtain ⟨decl, declared, contract, ctx, -⟩ := continuation_declared h.reads into
   rw [callee_name] at declared
   obtain ⟨tyOf, reading⟩ := h.callsRead
   have of_f : boundaryOf (R.functions src) f.name = some boundary := by

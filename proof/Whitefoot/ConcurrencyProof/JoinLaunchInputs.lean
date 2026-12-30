@@ -42,7 +42,7 @@ namespace Kernel
 namespace JoinLaunchInputs
 
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
-  {den : Denotes Q} {T : Place → Owned → Prop} {m n start after : Machine P} {y : StrandId}
+  {den : Denotes Q} {T : CellDomain} {m n start after : Machine P} {y : StrandId}
   {k : MemberKey} {st : Strand P} {b : MemberSite P} {ids : List StrandId}
 
 /-- A strand that owns storage owns it for every strand it extends. -/

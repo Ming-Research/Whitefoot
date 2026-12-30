@@ -132,16 +132,17 @@ theorem operands_kept (laws : StateLaws σ) {acts : List (Act σ)} {prior out : 
         held.targets = some ts → σ.refValid b.history q.root = true →
         a.store.get? q = some held ∧ σ.refValid a.history q.root = true ∧
           ∀ z ∈ ts ++ held.support.places, ∀ d : Place, d.covers z = true → SameHead (a.store.get? d) (b.store.get? d) := by
-  induction taken with
-  | nil => exact ⟨fun _ => rfl, fun root ver at_ => ⟨⟨ver, at_⟩, fun _ _ _ _ holds _ valid =>
+  induction acts generalizing st a prior with
+  | nil => cases taken; exact ⟨fun _ => rfl, fun root ver at_ => ⟨⟨ver, at_⟩, fun _ _ _ _ holds _ valid =>
       ⟨holds, valid, fun _ _ _ _ => .same _⟩⟩⟩
-  | cons st act acts a a' a'' prior out here rest ih =>
+  | cons act acts ih =>
+    obtain ⟨a', _, origin, rest⟩ := FormsProof.taken_cons taken
     have formed' : (act.formedIn st && (st.perform act).actsFormed acts) = true := formed
     obtain ⟨first, later⟩ := Bool.and_eq_true_iff.1 formed'
     have is := reads act List.mem_cons_self
     obtain ⟨⟨u, from_, _⟩, _⟩ := FormsProof.acts_back rest some_
-    obtain ⟨u0, batch, _, _, _, one, _⟩ := from_
-    obtain ⟨places, kept⟩ := ih (perform_wf laws w first) later (fun x mem => reads x (List.mem_cons_of_mem _ mem)) some_
+    obtain ⟨u0, batch, _, _, _, one, _⟩ := origin u from_
+    obtain ⟨places, kept⟩ := ih rest (perform_wf laws w first) later (fun x mem => reads x (List.mem_cons_of_mem _ mem)) some_
     have place : ∀ r, a'.place r = a.place r := fun r => (FormsProof.act_keeps one).2.2 r
       (FormsProof.unplaced reads.operands.rootless r act List.mem_cons_self)
     refine ⟨fun r => (places r).trans (place r), fun root ver at_ => ?_⟩
