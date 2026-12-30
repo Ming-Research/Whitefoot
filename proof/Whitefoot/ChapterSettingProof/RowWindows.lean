@@ -8,6 +8,54 @@ open WindowRecords WinFacts StateProof.WindowChanges
 
 variable {I : ChapterInput}
 
+/-- A complete typed input and the two descriptor readings establish a
+successful append without assuming an answer from the symbolic row. -/
+theorem stored_placeBack_of_room {t e : Ty} {w x : Owned} {n c : Nat}
+    (adm : (winPlaceBack.admits [t, e]).isSome = true)
+    (el : (I.element (.owned t)).isSome = true)
+    (typed : I.typed w (.owned t) = true) (value : I.typed x (.owned e) = true)
+    (len : w.numberAt Layout.len = some n) (cap : w.numberAt Layout.cap = some c)
+    (room : n < c) :
+    ∃ after, I.rowStored WinOp.placeBack.spelling [(.owned t, w), (.owned e, x)] =
+      some ([after], .unit) := by
+  obtain ⟨_, _, s, eq, shape⟩ := placeBack_admits adm
+  rw [← (List.cons.inj eq).1] at shape
+  obtain ⟨⟨v, read⟩, write⟩ := typed_window_view (window_cells shape el) typed
+  obtain ⟨hl, hc, _⟩ := machine_view read
+  have lt : v.len < v.cap := by
+    rw [Option.some.inj (hl.symm.trans len), Option.some.inj (hc.symm.trans cap)]
+    exact room
+  obtain ⟨after, store⟩ := write { v with elems := v.elems ++ [x] }
+  have select : I.selectableWindows winPlaceBack [t, e] = true := by
+    simp [selectableWindows, winPlaceBack, windowRefs, el]
+  refine ⟨after, ?_⟩
+  rw [stored_eval (row := winPlaceBack) (ts := [t, e]) rfl (by simp [typed, value]) rfl adm select]
+  simp [winPlaceBack, viewOf, Layouts.machine, shape, read, lt, store]
+
+/-- The last element exists by the input length. Its position is logical
+even when the ring's occupied slots wrap through physical slot zero. -/
+theorem stored_takeBack_of_nonempty {t : Ty} {w : Owned} {n : Nat}
+    (adm : (winTakeBack.admits [t]).isSome = true)
+    (el : (I.element (.owned t)).isSome = true)
+    (typed : I.typed w (.owned t) = true)
+    (len : w.numberAt Layout.len = some n) (positive : 0 < n) :
+    ∃ after result, I.rowStored WinOp.takeBack.spelling [(.owned t, w)] =
+      some ([after], result) := by
+  obtain ⟨_, s, eq, shape⟩ := takeBack_admits adm
+  rw [← (List.cons.inj eq).1] at shape
+  obtain ⟨⟨v, read⟩, write⟩ := typed_window_view (window_cells shape el) typed
+  have size : v.elems.length = n := Option.some.inj ((machine_view read).1.symm.trans len)
+  have ne : v.elems ≠ [] := by
+    intro empty
+    rw [empty, List.length_nil] at size
+    omega
+  obtain ⟨after, store⟩ := write { v with elems := v.elems.dropLast }
+  have select : I.selectableWindows winTakeBack [t] = true := by
+    simp [selectableWindows, winTakeBack, windowRefs, el]
+  refine ⟨after, v.elems.getLast ne, ?_⟩
+  rw [stored_eval (row := winTakeBack) (ts := [t]) rfl (by simp [typed]) rfl adm select]
+  simp [winTakeBack, viewOf, Layouts.machine, shape, read, List.getLast?_eq_some_getLast ne, store]
+
 /-- Both calls must succeed at the same window type. The second call
 uses the first call's stored window, including its new logical length. -/
 theorem stored_takeBack_after_placeBack {t e : Ty} {before placed after unit result : Owned}
