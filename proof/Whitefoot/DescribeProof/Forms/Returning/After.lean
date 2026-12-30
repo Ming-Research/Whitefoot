@@ -36,25 +36,25 @@ theorem after_edges (kind : s.prod = "return_stmt") (one : s.kids.filter (·.pro
       | _ => none
     | _ => none }, ?_⟩
   have twelve : (12 == 4) = false := rfl
-  have nine : (9 == 4) = false := rfl
+  have fourteen : (14 == 4) = false := rfl
   have four : (4 == 4) = true := rfl
   unfold returningEdges
   by_cases atomic : (atomicAround fn.body pos).isSome = true
-  · simp only [stmtEdges, early1, test, kind, leavesVia, atomic, twelve, Option.getD_none, Option.toList_some,
+  · simp only [stmtEdges, early1, test, kind, leavesVia, routeReturn, atomic, twelve, Option.getD_none, Option.toList_some,
       List.map_cons, List.map_nil, List.isEmpty_cons, List.flatMap_cons, List.flatMap_nil, List.append_nil,
       Bool.false_eq_true, ↓reduceIte]
     all_goals rfl
   · by_cases joins : startsWhole fn.body = true
-    · simp only [stmtEdges, early1, test, kind, leavesVia, atomic, joins, nine, Option.getD_none, Option.toList_some,
+    · simp only [stmtEdges, early1, test, kind, leavesVia, routeReturn, atomic, joins, fourteen, Option.getD_none, Option.toList_some,
         List.map_cons, List.map_nil, List.isEmpty_cons, List.flatMap_cons, List.flatMap_nil, List.append_nil,
         Bool.false_eq_true, ↓reduceIte]
       all_goals rfl
     · by_cases owes : (prm.release ⟨name, pos, 1, caller⟩ ([], 0) (returnScope posInfo fn s pos 1
           (takenAt prm src fn.name fn.body s pos 1))).isEmpty = true
-      · simp only [stmtEdges, early1, test, kind, one, named, leavesVia, atomic, joins, owes, Option.getD_none,
+      · simp only [stmtEdges, early1, test, kind, one, named, leavesVia, routeReturn, atomic, joins, owes, Option.getD_none,
           Option.toList_none, List.map_nil, List.isEmpty_nil, beq_self_eq_true, Bool.false_eq_true, ↓reduceIte]
         all_goals rfl
-      · simp only [stmtEdges, early1, test, kind, leavesVia, atomic, joins, owes, four, Option.getD_none,
+      · simp only [stmtEdges, early1, test, kind, leavesVia, routeReturn, atomic, joins, owes, four, Option.getD_none,
           Option.toList_some, List.map_cons, List.map_nil, List.isEmpty_cons, List.flatMap_cons, List.flatMap_nil,
           List.append_nil, Bool.false_eq_true, ↓reduceIte]
         all_goals rfl
@@ -81,27 +81,27 @@ theorem propagating_after_edges (kind : s.prod = "let_stmt") (noValue : valueFor
           ([] ++ failing pos 1 (failureOf sp fn) s!"{pos}.0 {"result"}") 1 := by
   have test : testKind? s = none := by simp [testKind?, noValue, kind]
   have twelve : (12 == 4) = false := rfl
-  have nine : (9 == 4) = false := rfl
+  have fourteen : (14 == 4) = false := rfl
   have four : (4 == 4) = true := rfl
   have other : ("let_stmt" == "return_stmt") = false := by decide +kernel
   unfold returningEdges
   by_cases atomic : (atomicAround fn.body pos).isSome = true
-  · simp only [stmtEdges, early1, test, kind, passed, binds, leavesVia, atomic, twelve, Option.getD_none,
+  · simp only [stmtEdges, early1, test, kind, passed, binds, leavesVia, routeReturn, atomic, twelve, Option.getD_none,
       Option.toList_some, List.map_cons, List.map_nil, List.isEmpty_cons, List.flatMap_cons, List.flatMap_nil,
       List.append_nil, Bool.false_eq_true, ↓reduceIte]
     all_goals rfl
   · by_cases joins : startsWhole fn.body = true
-    · simp only [stmtEdges, early1, test, kind, passed, binds, leavesVia, atomic, joins, nine, Option.getD_none,
+    · simp only [stmtEdges, early1, test, kind, passed, binds, leavesVia, routeReturn, atomic, joins, fourteen, Option.getD_none,
         Option.toList_some, List.map_cons, List.map_nil, List.isEmpty_cons, List.flatMap_cons, List.flatMap_nil,
         List.append_nil, Bool.false_eq_true, ↓reduceIte]
       all_goals rfl
     · by_cases owes : (prm.release ⟨name, pos, 1, caller⟩ ([], 0) (returnScope posInfo fn s pos 1
           (takenAt prm src fn.name fn.body s pos 1))).isEmpty = true
-      · simp only [stmtEdges, early1, test, kind, passed, binds, leavesVia, atomic, joins, owes, other,
+      · simp only [stmtEdges, early1, test, kind, passed, binds, leavesVia, routeReturn, atomic, joins, owes, other,
           Option.getD_none, Option.toList_none, List.map_nil, List.isEmpty_nil, List.flatMap_cons, List.flatMap_nil,
           List.append_nil, Bool.false_eq_true, ↓reduceIte]
         all_goals rfl
-      · simp only [stmtEdges, early1, test, kind, passed, binds, leavesVia, atomic, joins, owes, four,
+      · simp only [stmtEdges, early1, test, kind, passed, binds, leavesVia, routeReturn, atomic, joins, owes, four,
           Option.getD_none, Option.toList_some, List.map_cons, List.map_nil, List.isEmpty_cons, List.flatMap_cons,
           List.flatMap_nil, List.append_nil, Bool.false_eq_true, ↓reduceIte]
         all_goals rfl

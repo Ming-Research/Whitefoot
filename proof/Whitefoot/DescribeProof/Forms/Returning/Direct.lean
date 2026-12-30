@@ -157,7 +157,7 @@ def returningRow (prm : RowParams) (src : Source) (fn : SourceFn) (pt : SourcePt
         else edge (fun q _ => q) prm posInfo fn act pt.pos pt.phase []) (some ((pt.pos, 12), [])))
   else if startsWhole fn.body then
     writeAll (((List.range fn.results.length).map (returnedSlot act pt.pos)).zip hs)
-      (.finish (.join { pt with phase := 9 }))
+      (.finish (.goto { pt with phase := 14 }))
   else if (prm.release pt act (returnScope posInfo fn s pt.pos pt.phase
       (takenAt prm src pt.fn fn.body s pt.pos pt.phase))).isEmpty then
     match ownedAll hs with
@@ -174,7 +174,7 @@ def returningRow (prm : RowParams) (src : Source) (fn : SourceFn) (pt : SourcePt
 def returningEdges {σ : StateSetting} (prm : RowParams) (src : Source) (fn : SourceFn) (pt : SourcePt) (s : Tree)
     (exit : Option SymExit) (acts : List (Act σ)) (k : Nat := 0) : List (SymEdge σ) :=
   if (atomicAround fn.body pt.pos).isSome then mkEdge fn pt [] k (some ((pt.pos, 12), [])) acts none []
-  else if startsWhole fn.body then mkEdge fn pt [] k (some ((pt.pos, 9), [])) acts none []
+  else if startsWhole fn.body then mkEdge fn pt [] k (some ((pt.pos, 14), [])) acts none []
   else if (prm.release pt ([], 0) (returnScope posInfo fn s pt.pos pt.phase
       (takenAt prm src fn.name fn.body s pt.pos pt.phase))).isEmpty then
     exit.toList.map fun x => { src := pt, k, dst := pt, passed := [], acts, call := none, exit := some x }
@@ -499,7 +499,7 @@ theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
     | some _ => exact absurd (by rw [around]; rfl) atomic
   rw [ite_eq_right atomic] at some_ mine ⊢
   rw [ite_eq_right atomic]
-  have quiet : ∀ q, q = 9 ∨ q = 4 → leavingRootsBy posInfo fn pos phase pos q [] = [] := fun q is =>
+  have quiet : ∀ q, q = 14 ∨ q = 4 → leavingRootsBy posInfo fn pos phase pos q [] = [] := fun q is =>
     leaving_same stands give low' (by rcases is with rfl | rfl <;> rfl)
       ((level_scope stands block outside low' (by omega)).trans
         (level_scope stands block outside (by unfold leavePhase; omega) (by omega)).symm)
@@ -509,17 +509,17 @@ theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
     rw [ite_eq_left joins]
     intro path
     refine does_slots (s := s) row.plain spare _ inside path fun t more _ beside writes same => ?_
-    rw [mkEdge_here stands (quiet 9 (.inl rfl))]
+    rw [mkEdge_here stands (quiet 14 (.inl rfl))]
     refine does_finish (.inl (h.written_go (own := []) (extra := []) (roots := []) (aside := aside)
       reads row.laws stands length writes saved (.nil _ _ _) (List.append_nil _).symm formed
       (List.mem_singleton.2 rfl) rfl rfl (DescribeProof.Formed.opens_none made.unopened)
-      rfl named rfl (.inr (.inl rfl)) (fun _ _ got => got) {
+      rfl named rfl (.inr (.inr (.inr rfl))) (fun _ _ got => got) {
         acts := ⟨[], (List.append_nil _).symm, .refl _⟩
         early := made.early
         leaves := made.leaves
         extras := fun _ h => by cases h
         bound := fun _ mem => by cases mem
-        leads := .inl ⟨.inr rfl, rfl⟩
+        leads := .inl ⟨.inl rfl, rfl⟩
         hidden := fun _ mem => by cases mem
         along
         places

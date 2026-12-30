@@ -66,7 +66,7 @@ theorem returning_closes (straight : r.redirect = []) (prm : RowParams) (src : S
       rw [slots, ite_eq_right (by simp), ite_eq_left atomic]
       rfl
   by_cases starts : startsWhole fn.body = true
-  · refine write (.finish (.join { pt with phase := 9 })) (.inr ⟨_, rfl, fun _ => rfl, rfl⟩) fun h => ?_
+  · refine write (.finish (.goto { pt with phase := 14 })) (.inr ⟨_, rfl, fun _ => rfl, rfl⟩) fun h => ?_
     unfold returningRow
     rw [slots, ite_eq_right (by simp), ite_eq_right atomic, ite_eq_left starts]
     rfl

@@ -325,10 +325,16 @@ slot. -/
 def ending (pos : SPos) (phase next : Nat) (owed : Nat := 0) : Step :=
   { returned with from_ := (pos, phase), to_ := (pos, next), full := [hiddenName "ret0" pos], owed }
 
-#eval expect "a return that joins" (stepsOf DeclaredPlaces.params joined "go" [1] 0) [some (ending [1] 0 9)]
+#guard stepsOf DeclaredPlaces.params joined "go" [1] 0 != [some (ending [1] 0 9)]
+#eval expect "a return before joining" (stepsOf DeclaredPlaces.params joined "go" [1] 0) [some (ending [1] 0 14)]
 #eval expect "another value where the calls are joined"
   (stepsOf DeclaredPlaces.params joined "go" [1] 0 (store := other (hiddenName "ret0" [1])))
-  [some { ending [1] 0 9 with slots := false }]
+  [some { ending [1] 0 14 with slots := false }]
+#eval expect "the join after saving the result" (stepsOf DeclaredPlaces.params joined "go" [1] 14)
+  [some (ending [1] 14 9)]
+#eval expect "another saved value after the join"
+  (stepsOf DeclaredPlaces.params joined "go" [1] 14 (store := other (hiddenName "ret0" [1])))
+  [some { ending [1] 14 9 with slots := false }]
 #eval expect "a return to its completion" (stepsOf leftParams leftJoining "go" [1, 0, 0] 0) [some (ending [1, 0, 0] 0 12)]
 #eval expect "a return past its completion" (stepsOf leftParams leftJoining "go" [1, 0, 0] 13)
   [some (ending [1, 0, 0] 13 14)]
