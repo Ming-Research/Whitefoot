@@ -150,7 +150,7 @@ end controls
 /-! ## The running member's -/
 
 section running
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop} {L : Nat}
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : CellDomain} {L : Nat}
   {m n n₁ : Machine P} {e : List Effect} {os : List (LevelSite P)} {o : LevelSite P} {x y st v : Strand P}
   {later : List (Strand P)} {k : MemberKey} {f : Frame P} {fs : List (Frame P)}
 

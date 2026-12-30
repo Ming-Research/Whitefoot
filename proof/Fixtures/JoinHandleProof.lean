@@ -169,7 +169,7 @@ def views : Sites := JoinHandle.sites
 def judges : Judges Path' := pathJudges
 def caseViews : Views Path' := views.view
 def casePlaces : Denotes Path' := views.denotes
-def anyValue : Place → Owned → Prop := fun _ _ => True
+def anyValue : CellDomain := fun _ _ => True
 
 /-- The starter, its outer sibling and its one child. -/
 def starterId : StrandId := [0]
