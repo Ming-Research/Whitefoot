@@ -347,6 +347,29 @@ private def creationRows : Bool := Id.run do
 
 #guard creationRows
 
+/-- A close initializes its own result. The resume consumes exactly
+what is there, including Some(None) when the state is itself absent. -/
+private def closeRows : Bool := Id.run do
+  let app : Prelude.Application := { id := "close", name := "shared_close", types := [optional u8] }
+  let some c := LinkedSites.ofSource (Inventory.of []) {} (CallForms.params [])
+    { aliases := [], fns := [] } [app] [] | return false
+  let a : ActId := ([], 2)
+  let st : Store := { roots := [(.binding a "shared", .owned (.handle ([], 1)))], acts := [a] }
+  let .ok initial _ (.close handle dest next) :=
+    execRow {} (Code.rowAt c (suppliedPt 0) a) st [] | return false
+  let noneValue : Owned := .agg false 0 .nil
+  let someNone := Owned.agg false 1 (.full noneValue .nil)
+  let some handed := initial.put dest (some (.owned someNone)) | return false
+  let resume := Code.rowAt c next a
+  let .ok early _ (.ret [x]) := execRow {} resume initial [] | return false
+  let .ok late _ (.ret [y]) := execRow {} resume handed [] | return false
+  let .stuck _ := execRow {} resume st [] | return false
+  return handle == Place.binding a "shared" && dest == resultPlace a && next == resumePt 0 &&
+    initial.get? dest == some (.owned noneValue) && x == noneValue && y == someNone &&
+    (early.get? dest).isNone && (late.get? dest).isNone
+
+#guard closeRows
+
 /-- The caller's creation walk and the callee's actual control must both
 use the release order of this run, even for the same specialization. -/
 private def mapCreation (order : EntryOrder) (expected : List ObjId) : Bool := Id.run do
