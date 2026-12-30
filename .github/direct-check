@@ -362,7 +362,8 @@ def run(q, repo, work, reach=False, whole=False):
         if whole or reach:
             limit = min(limit, q["seconds"])
         limit = min(limit, int(os.environ.get("WF_DIRECT_LIMIT", limit)))
-        q["deadline"] = START + limit - 5 - min(1.5, limit / 100)
+        # Stopping many compilers on a busy machine takes seconds, and the reply must still arrive in time.
+        q["deadline"] = START + limit - max(5 + min(1.5, limit / 100), min(15, limit / 20))
         root = build(q, repo, work)
         pending = json.loads(root.findtext("pending", "[]"))
         if root.tag != "testsuites" or not isinstance(pending, list):
