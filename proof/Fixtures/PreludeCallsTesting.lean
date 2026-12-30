@@ -2,6 +2,7 @@ import Whitefoot.Prelude.Supplied
 import Whitefoot.Interface.Relations
 import Whitefoot.ValidityDigest
 import Whitefoot.FactsClosure
+import Whitefoot.MachineKey
 import Whitefoot.TypeProof.Storage
 import Whitefoot.Rows
 
@@ -350,6 +351,15 @@ private def recorded (result : Option (Owned × Machine PC)) (op : WinOp) (names
 #guard !recorded (appended 4) .splitOff ["d", "s"]
 #guard !recorded (split 1) .splitOff ["d", "s"]
 
+-- Removing the operation leaves the same physical accesses. They alone
+-- cannot end an empty range whose endpoint is still within the window.
+#guard (selectedBefore "clear").any fun (_, m) =>
+  let omitted := m.trace.filter fun e => match e.kind with
+    | .window _ => false
+    | _ => true
+  let r := (here "empty").root
+  !refValid m.trace r && refValid omitted r && (boundaries omitted).isEmpty
+
 -- The same selected instance can be reached from either kind of call.
 -- The caller's first slot stays in bounds when only the second is taken.
 private def takeAtSite (indirect : Bool) : Option (Bool × Bool) := do
@@ -411,7 +421,8 @@ private def replaceLast (wrapped : Bool) (xs : List Nat) : Option Bool := do
     | _, 2 => .write (atAct "local") (.ref slot) (.finish (.goto (.source 3)))
     | [take, _], 3 => take.invoke [arg] (atAct "old") (.source 4)
     | [_, put], 4 => put.invoke [arg, value (byte 7)] (atAct "result") (.source 5)
-    | _, 5 => returned (atAct "result")
+    | _, 5 => if wrapped then returned (atAct "result")
+      else .write (here "fresh") (.ref slot) (returned (atAct "result"))
     | _, _ => returned (here "result")
   let .outOfFuel mid := run c {} (if wrapped then 5 else 3) | none
   let act : ActId := ([], if wrapped then 1 else 0)
@@ -422,7 +433,8 @@ private def replaceLast (wrapped : Bool) (xs : List Nat) : Option Bool := do
   let .ended (.owned .unit) m := runFrom c {} 20 mid | none
   guard (m.store.get? w == own (window 2 0 (bytes (xs.dropLast ++ [7]))))
   guard (m.store.get? (here "first") == some (.ref slot))
-  guard (prefixAnswers m.trace [holder.root, (here "first").root])
+  guard (wrapped || refValid m.trace (here "fresh").root)
+  guard (prefixAnswers m.trace [holder.root, (here "first").root, (here "fresh").root])
   return refValid m.trace (here "first").root
 
 #guard [false, true].all fun wrapped =>
@@ -444,17 +456,17 @@ private def nestedTake (restore : Bool) : Option (Bool × Bool × Bool) := do
     [{ id := "take", name := "take_back", types := tys },
      { id := "put", name := "place_back", types := tys }] fun ds i a =>
     let localAt := Place.binding a
-    let arg : Actual PC := ⟨.ref [⟨.binding "p", []⟩], fun k => .read (localAt "p") k⟩
+    let arg := fun name => (⟨.ref [⟨.binding name, []⟩], fun k => .read (localAt name) k⟩ : Actual PC)
     let bind := fun (next : Row PC) => Row.write (localAt "first") (.ref first) next
     match ds, i with
     | _, 0 => .write w (.owned (window 2 0 [byte 3])) <| bind <|
-        .finish (.call (.source 1) [("p", .ref w)] [here "res"] (.source 7))
+        .finish (.call (.source 1) [("p", .ref w), ("alias", .ref w)] [here "res"] (.source 7))
     | _, 1 => bind <| .read (localAt "p") fun h =>
         .finish (.call (.source 2) [("p", h)] [localAt "done"] (.source 5))
     | _, 2 => bind (.finish (.goto (.source 3)))
-    | [take, _], 3 => take.invoke [arg] (localAt "old") (.source 4)
+    | [take, _], 3 => take.invoke [arg "p"] (localAt "old") (.source 4)
     | _, 4 => .finish (.ret [.unit])
-    | [_, put], 5 => if restore then put.invoke [arg, value (byte 7)] (localAt "put") (.source 6)
+    | [_, put], 5 => if restore then put.invoke [arg "alias", value (byte 7)] (localAt "put") (.source 6)
       else .finish (.ret [.unit])
     | _, 6 => .finish (.ret [.unit])
     | _, _ => returned (here "res")
@@ -466,6 +478,7 @@ private def nestedTake (restore : Bool) : Option (Bool × Bool × Bool) := do
   let .ended (.owned .unit) reduced := runFrom c {} 20 cut.dropTrace | none
   let tail := full.trace.toList.drop cut.trace.size
   guard (tail == reduced.trace.toList.drop cut.dropTrace.trace.size)
+  guard (full.dropTrace.sameKeyB reduced.dropTrace)
   guard (full.store.roots == reduced.store.roots && full.store.acts == reduced.store.acts)
   guard (full.store.get? w == own (window 2 0 (if restore then [byte 7] else [])))
   guard (tail.foldl ValidityDigest.step (ValidityDigest.ofTrace cut.trace) == ValidityDigest.ofTrace full.trace)
