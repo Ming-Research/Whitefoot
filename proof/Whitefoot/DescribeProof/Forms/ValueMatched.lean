@@ -87,6 +87,41 @@ theorem ArmAdds.payloads {σ : StateSetting} {prm : RowParams} {src : Source} {t
     fun z mem => names z.1 (by rw [add.binders]; exact List.mem_map_of_mem mem),
     atPat, variants, index_, tagged, isHold, isDrop, each⟩
 
+/-- Pair each read with the binder for that field, in source order.
+The very same value justifies the machine write and symbolic declaration. -/
+theorem payload_writes {σ : StateSetting} {prm : RowParams} {src : Source}
+    {arm : Tree} {t : Tok} {rest : List Tree} {tag k : Nat} {fields : List String}
+    {w : Owned} {pos : SPos} {act : ActId} {st : State σ} {b : ArrivalAt σ}
+    {out : SValuation → Prop} {zs : List ((String × String) × Act σ × Act σ)}
+    {part : (String × String) × Act σ × Act σ → PartTaken σ}
+    {binder : (String × String) × Act σ × Act σ → PartBinding}
+    (kids : arm.kids = .leaf t :: rest) (table : prm.arm src arm = some (tag, fields))
+    (binders : armBinders arm = zs.map Prod.fst)
+    (pair : ∀ z ∈ zs, z.1.1 ∈ fields ∧ (part z).index = (fields.findIdx? (· == z.1.1)).getD 0 ∧
+      (binder z).root = binderName z.1.2 (pos ++ [k]) ∧ (binder z).name = (part z).name ∧
+      (binder z).value = .owned ((((partsOf w)[(part z).index]?).bind id).getD w))
+    (values : ∀ y ∈ zs.map part, ∃ u, (partsOf w)[y.index]? = some (some u) ∧
+      ∀ v, out v → CoversUnder σ st b v →
+        contentIn (evalAll σ v st) (st.canon y.name) = some (.owned u) ∧ ValueTyped st v y.name) :
+    armWrites prm src act pos k (some arm) none w = (zs.map binder).map (PartBinding.write act) ∧
+      ∀ y ∈ zs.map binder, ∀ v, out v → CoversUnder σ st b v →
+        contentIn (evalAll σ v st) (st.canon y.name) = some y.value ∧ ValueTyped st v y.name := by
+  constructor
+  · rw [armWrites_held kids table, binders, List.filterMap_map, List.map_map]
+    refine filterMap_map fun z mem => ?_
+    obtain ⟨member, index, root, _, value⟩ := pair z mem
+    obtain ⟨i, at_⟩ := payload_index member
+    obtain ⟨u, has, _⟩ := values _ (List.mem_map_of_mem mem)
+    rw [index, at_, Option.getD_some] at has
+    simp only [Function.comp_apply, PartBinding.write, root, value, index, at_, Option.getD_some,
+      has, Option.bind_some, Option.map_some, id_eq]
+  · intro y mem
+    obtain ⟨z, there, rfl⟩ := List.mem_map.1 mem
+    obtain ⟨_, _, _, name, value⟩ := pair z there
+    obtain ⟨u, has, says⟩ := values _ (List.mem_map_of_mem there)
+    rw [name, value, has]
+    exact says
+
 section Dispatch
 
 variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
@@ -341,16 +376,10 @@ theorem value_dispatched
         exact ⟨⟨_, _, rfl⟩, (readOf z there).1, payload_step variants index_ variant (memberField z there)⟩
   rw [← isSaid, ← isHolds] at alongX aside2 values
   -- The row writes the binders, each with the payload of its field.
-  have written_ : armWrites (R.params src) (R.source src) f.readAct pos k (some arm) none (.agg heap tg parts) =
-      (zs.map binder).map (PartBinding.write f.readAct) := by
-    rw [armWrites_held kids arm_, add.binders, List.filterMap_map, List.map_map]
-    refine filterMap_map fun z mem => ?_
-    obtain ⟨i, at_⟩ := payload_index (memberField z mem)
-    obtain ⟨u, has, _⟩ := values _ (List.mem_map_of_mem mem)
-    have index1 : (part z).index = (fields.findIdx? (· == z.1.1)).getD 0 := by rw [isPart]
-    rw [index1, at_, Option.getD_some] at has
-    rw [isBinder]
-    simp only [Function.comp_apply, at_, Option.bind_some, Option.getD_some, has, Option.map_some, id_eq, PartBinding.write]
+  obtain ⟨written_, typedBinds⟩ := payload_writes (act := f.readAct) (pos := pos) (k := k)
+    (binder := binder) (part := part) kids arm_ add.binders (fun z mem => by
+      rw [isBinder, isPart]
+      exact ⟨memberField z mem, rfl, rfl, rfl, rfl⟩) values
   rw [written_] at path ⊢
   -- No root of the state is one of the bindings the row's store differs at.
   have away : ∀ z ∈ aside, ∀ r ∈ (st0.applyAll (done ++ [said] ++ [holds_] ++ (zs.map part).map PartTaken.act)).roots,
@@ -379,22 +408,12 @@ theorem value_dispatched
       rfl
     · exact .inl (away z mem)
   refine does_binds_beside row.atReads (aside := scrutineeName pos :: aside) (zs.map binder) alongX edgeD
-    (fun r => (congrFun placed r).trans (places0 r)) (fun y mem => ?_) (fun y mem => ?_) path ?_ vacant aside2.valid
+    (fun r => (congrFun placed r).trans (places0 r)) (fun y mem => ?_) typedBinds path ?_ vacant aside2.valid
     fun c final t' acc' along2 places2 _ beside2 valid2 kept => ?_
   · obtain ⟨z, there, eq⟩ := List.mem_map.1 mem
     rw [← eq, isBinder]
     refine ⟨binder_own _ _, fun inside => ?_⟩
     exact fresh _ inside k arm atArm z.1 (by rw [add.binders]; exact List.mem_map_of_mem there) rfl
-  · obtain ⟨z, there, eq⟩ := List.mem_map.1 mem
-    obtain ⟨u, has, says⟩ := values _ (List.mem_map_of_mem there)
-    have index1 : (part z).index = (fields.findIdx? (· == z.1.1)).getD 0 := by rw [isPart]
-    have name1 : (part z).name = payName z := by rw [isPart]
-    rw [index1] at has
-    rw [name1] at says
-    rw [← eq, isBinder]
-    dsimp only
-    rw [has]
-    exact says
   · rw [store]
     refine ⟨fun r off => ?_, fun n x off => ?_⟩
     · rw [Store.root?_setRoot_other _ _ (off _ List.mem_cons_self)]
