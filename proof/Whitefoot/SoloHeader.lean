@@ -116,3 +116,51 @@ theorem header_origin (path : OffsetsSeen c env y fn os start initial last seen 
     exact .inr ⟨u, prior, l, cut, f, w, loop, rs, r, frame, own.symm, flow, details⟩
 
 end Kernel.OffsetsSeen
+
+namespace Kernel.SoloOffset.Visit
+open CallProof
+
+/-- The pending row is part of the observation, but may not have
+executed. The inherited alternative uses the launcher's pending header
+before the launching row binds any variable. -/
+theorem header_source {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {n j : Nat} {st f es cs next k p h key} (a : Visit c env (ms j) f k p h)
+    (L : MemberLaunch c env ms n j st f es cs next a.strand key)
+    (first : a.first = ms (j+1))
+    {launch : Ledger} {i v pos : Nat} {loop : SPos} {holder : String} {root : SRoot}
+    (inside : p.localHeader loop = true)
+    (read : a.observed launch i (.header loop holder root pos) = some v) :
+    ∃ e : LastBound, e.target.place.map (·.place.root) = some root ∧ e.values[pos]?.join = some v ∧
+      ((h.atLaunch c.code.base.params c.code.base.source f).headers f.act
+        (targetName loop holder) = some e ∨
+      ∃ u prior l, OffsetsSeen c env a.strand p.fn p.offsets a.first
+        (h.handoff c.code.base.params c.code.base.source (ms j) f a.first) u prior l ∧
+        ∃ g w q rs r, rowFrame? u (.strand a.strand) = some g ∧ g.act = (a.strand, 0) ∧
+          flowOf c.code.base.params c.code.base.source g.point = some w ∧
+          (w.reads.stepAt w.names (w.nodeAt g.point)).header = some (q, rs) ∧
+          rs.find? (fun x => targetName q x == targetName loop holder) = some r ∧
+          l.refs g.act r = some e ∧ e.target.loop ≠ some q) := by
+  obtain ⟨g, frame, e, found, target, value⟩ := a.local_header inside read
+  refine ⟨e, target, value, ?_⟩
+  rcases Ledger.pending_source found value with old | ⟨w, q, rs, r, flow, own, details⟩
+  · have valid : Launch.Valid a.first := by
+      rw [first]
+      exact (Launch.progress (Launch.reachedValid L.begins.begins.running.1)
+        L.begins.begins.step).valid
+    rcases a.path.header_origin valid old value with inherited | localSource
+    · left
+      rw [first] at inherited
+      cases flow : flowOf c.code.base.params c.code.base.source f.point with
+      | none =>
+        have fresh := L.child_record.1
+        simp [Ledger.handoff, Ledger.stepFrame, flow, fresh] at inherited
+      | some w =>
+        have kept := (L.inheritsLedger h flow).2
+        rw [kept] at inherited
+        simpa only [Ledger.atLaunch, flow] using inherited
+    · exact .inr localSource
+  · exact .inr ⟨a.last, a.seen, a.ledger, a.path, g, w, q, rs, r, frame, own.symm, flow, details⟩
+
+#print axioms header_source
+
+end Kernel.SoloOffset.Visit
