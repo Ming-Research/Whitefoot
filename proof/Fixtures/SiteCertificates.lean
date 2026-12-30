@@ -10,7 +10,7 @@ this reading does not form what [PAR-3] judges. "Left out" is listed where it
 forms all of that and withholds the verdict for what it leaves out
 (`onlyLeftOut`). A holding certificate makes its loop a site unless another of
 [PAR-1]'s conditions refuses it, an obligation of the iteration that rests on what
-an earlier one establishes among them. An entry marked #2150, #2190 or #2207 is a limit
+an earlier one establishes among them. An entry marked #2150 or #2207 is a limit
 of the model: the draft judges its certificate, and this reading gives no verdict.
 `SiteComparisons.lean` lists those whose verdict rests on the branches taken.
 
@@ -831,8 +831,8 @@ def expected : List (String × Source × List (String × Bool)) := [
     [("holds", true)]),
   ("the next iteration's element by a wrapping sum that does not wrap [OP-17]",
     fill [] ("let k = i +wrap 1_u64;" :: guarded "k"), [("holds", true)]),
-  ("one element for each two iterations, by a quotient, a limit of the model (#2190)",
-    fill [] ("let k = i / 2_u64;" :: guarded "k"), [("left out", false)]),
+  ("one element for each two iterations, by a quotient",
+    fill [] ("let k = i / 2_u64;" :: guarded "k"), [("PAR-3: write a[k], write a[k]", false)]),
   ("one element, where a quotient of the binder is not used",
     fill [] ["let k = i / 2_u64;", "set a^[0_u64] = i;"], [("PAR-3: write a[0], write a[0]", false)]),
   ("a binding written by the only iteration", fill [] ["set s = i;"] (first := ["  let s = 0_u64;"])
@@ -912,8 +912,8 @@ def rowCode : SiteCode :=
   siteCodeOf { source := fill row ("let o = words * i;" :: guarded "o"), params := secondCaseParams }
 
 /-- What the judges separate at the certified loop's launch is apart, whatever
-the entry receives, given that the derivation's answers are true (#2088, at the
-states #1881 describes), that what the row keeps apart is apart (#1967) and that
+the entry receives, given that the derivation's answers are true (#2088, in the
+merged states at the accesses), that what the row keeps apart is apart (#1967) and that
 the references are well formed (#814). -/
 theorem rowSites_separate (env : Env) (start : EntryStart) (received : start.Formed)
     (answers : SiteAnswersHold ⟨rowCode, start, received⟩ env)
@@ -941,5 +941,43 @@ def differing (listed : List (String × Source × List (String × Bool))) : List
 #eval show IO Unit from do
   let problems := differing expected
   unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
+
+end SiteCertificates
+
+namespace SiteCertificates
+open Kernel
+open DerivedSites (params)
+
+-- [OP-17, STATE-2, PAR-3] The two iterations take opposite inputs of
+-- the join. Only the second overwrites k. Its remainder is 1 or 0.
+def joinedRemainder (d : String) : Source :=
+  fill [] ["let k = 0_u64;", "if i == 1_u64 {", s!"  set k = i % {d}_u64;", "}",
+    "set a^[k] = i;"] (range := "2_u64")
+
+#eval show IO Unit from do
+  let faults := differing [
+    ("distinct joined offsets", joinedRemainder "2", [("holds", true)]),
+    ("equal joined offsets", joinedRemainder "1", [("PAR-3: write a[k], write a[k]", false)])]
+  unless faults.isEmpty do throw <| IO.userError ("\n".intercalate faults)
+
+-- [OP-17, DER-1] The comparison with 3 is on the Ok payload. Its
+-- family needs the relation between n and d, since d can be 1..16.
+def checkedQuotient (factor : String) : List String := Id.run do
+  let src := DerivedSites.programOf [
+    "fn probe(n: u64, d: u64) -> result: unit pure contract {",
+    "  requires 1_u64 <= d;", "  requires d <= 16_u64;", s!"  requires n < {factor}_u64 * d;",
+    "} {", "  for (i in 0_u64..2_u64) {", "    let z = n /checked d;", "    match z {",
+    "      Ok(value: k) => {", "        let a = array_filled::<u64, 4>(value: 0_u64);",
+    "        let seen = a[k];", "      }", "      Err(error: err) => {", "      }", "    }",
+    "  }", "  return unit;", "}"]
+  let some f := src.fn? "probe" | return ["missing probe"]
+  let m := SoloMember.iteration [0]
+  return m.unproved params src f (soloCode params src f [m])
+
+#eval show IO Unit from do
+  let good := checkedQuotient "4"
+  let bad := checkedQuotient "5"
+  unless good.isEmpty && bad.length == 1 && bad.all (·.startsWith "an obligation at [0, 0, 1, 0, 1]") do
+    throw <| IO.userError s!"checked quotient obligations for factors 4 and 5: {good}, {bad}"
 
 end SiteCertificates

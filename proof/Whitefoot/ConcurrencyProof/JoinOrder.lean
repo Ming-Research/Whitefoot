@@ -18,7 +18,7 @@ moves them to the varied start. The protected comparison splits on
 namespace Kernel
 
 section
-variable {C P : Type} [Code C P] {c : C} {env : Env} {T : Place → Owned → Prop} {m : Machine P}
+variable {C P : Type} [Code C P] {c : C} {env : Env} {T : CellDomain} {m : Machine P}
   {y : StrandId} {st : Strand P} {b : MemberSite P}
 
 /-- One more segment after a sequence of segments. -/
@@ -27,7 +27,7 @@ theorem JoinSegments.snoc {zs : List StrandId} {a q out : Machine P} {z : Strand
     (path : StepsAlone c env.solo y (fun x => z <+: x.originOf y) q out)
     (link : ∀ cl : CellPart, b.Uses c env cl →
       let p := st.reached cl.cell
-      cl.family.Leaves (T cl.cell) cl.family.initialCopy (q.store.get? p)
+      cl.family.Leaves (T cl) cl.family.initialCopy (q.store.get? p)
         (m.store.get? (cl.copy (z, 0))) (out.store.get? p)) :
     JoinSegments c env T m y st b (zs ++ [z]) a out := by
   revert path link
