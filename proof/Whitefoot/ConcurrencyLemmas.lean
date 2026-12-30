@@ -1763,8 +1763,10 @@ def MemberRowPlace (c : C) (m n next : Machine P) (t : Strand P) (a : Access) : 
   ∃ f fs store evs ctl, t.frames = f :: fs ∧ t.pending = [] ∧
     execRow t.reach (Code.rowAt c f.point f.act) n.store [] = .ok store evs ctl ∧
     ((∃ p prior rest, a.place = t.reached p ∧ LocalTo [m.store] f.act t.reach.redirect a.place ∧
-        RowEvent.accesses evs = prior ++ a :: rest ∧ HandleSource n t f prior a.place ∧
-        (∀ r ∈ prior, ∃ e ∈ stepEvents n next, e.kind = .access r)) ∨
+        (let stamp := rowStamp c n.store store t f fs ctl
+         ∃ raw, RowEvent.accesses evs = prior ++ raw :: rest ∧ stamp.access raw = a ∧
+           HandleSource n t f prior a.place ∧
+           ∀ r ∈ prior, ∃ e ∈ stepEvents n next, e.kind = .access (stamp.access r))) ∨
      (∃ p ∈ ctl.places, a.place = t.reached p ∧ LocalTo [m.store] f.act t.reach.redirect p ∧
         a.kind = .write ∧ a.claim = false ∧ a.admitted t.writes = true) ∨
      (∃ kind walk value dest resume, ctl = .create kind walk value dest resume ∧

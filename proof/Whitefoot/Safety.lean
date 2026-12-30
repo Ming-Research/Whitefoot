@@ -257,7 +257,7 @@ theorem startWith_empty (c : C) (none : Code.entryStart c = {}) :
 /-- What an entry receives changes no step: each reads the code's rows. -/
 theorem stepStrand_started (c : Started C) (env : Env) (m : Machine P) (s : StrandId) :
     stepStrand c env m s = stepStrand c.code env m s :=
-  stepStrand_of_rows (fun _ _ => rfl) env m s
+  stepStrand_of_rows (fun _ _ => rfl) rfl env m s
 
 theorem stepBy_started (c : Started C) (env : Env) (m : Machine P) (s : StrandId) :
     stepBy c env m s = stepBy c.code env m s := by

@@ -15,7 +15,7 @@ variable {P Ty : Type}
 
 /-- A frame that executes its own statements. -/
 def own (f : Frame P) : Frame (Point P) :=
-  { point := .own f.point, act := f.act, dests := f.dests, children := f.children, origin := f.origin, windows := f.windows }
+  { point := .own f.point, act := f.act, dests := f.dests, children := f.children, origin := f.origin }
 
 /-- The frame of the execution that supplies the statement. The points
 between two boundaries are internal to the induction and have no
@@ -23,8 +23,8 @@ corresponding running row. -/
 def original (f : Frame (Point P)) : Frame P :=
   match f.point with
   | .own p | .launching p _ | .moving p _ _ =>
-    { point := p, act := f.act, dests := f.dests, children := f.children, origin := f.origin, windows := f.windows }
-  | .member p a _ | .returning p a _ => { point := p, act := a, origin := f.origin, windows := f.windows }
+    { point := p, act := f.act, dests := f.dests, children := f.children, origin := f.origin }
+  | .member p a _ | .returning p a _ => { point := p, act := a, origin := f.origin }
 
 /-- All frames saved behind the member, through the starter. -/
 def behind : Point P → List (Frame P)
@@ -42,7 +42,7 @@ return. Its own activation holds only the private reference arguments. -/
 def represent (n : NodeMap P Ty) (f : Frame P) (g : Frame (Point P)) : Frame (Point P) :=
   let pt := if (n.memberEnd f.point).isSome then Point.returning f.point f.act (expand g)
     else Point.member f.point f.act (expand g)
-  { g with point := pt, act := f.readAct, origin := f.origin, windows := f.windows }
+  { g with point := pt, act := f.readAct, origin := f.origin }
 
 /-- Put a frame above a stack already read. An ordinary caller stays
 separate. Only a member with neither destinations nor children can stand

@@ -762,7 +762,7 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
       let act : ActId := (o, c.acts)
       .next ((((({ m with store := bindArgs m.store act args } : Machine P).emit s (bindEvents act args)).setCounts o
           { c with acts := c.acts + 1 })).setStrand
-        { st with frames := { point := entry, act, dests := f.dests, origin := o, windows := f.windows } :: callers,
+        { st with frames := { point := entry, act, dests := f.dests, origin := o } :: callers,
                   pending := st.pending ++ rel.map (fun (p, w) => Pending.release p w) ++
                     [Pending.drop f.act] }) eff
   | .start entry args dest next resultRelease =>
@@ -885,6 +885,14 @@ def Store.windowExtent (store : Store) (base : Place) : Option WindowExtent := d
     return x.toNat
   return ⟨base, ← word Layout.len, ← word Layout.head, ← word Layout.cap⟩
 
+/-- A store permutation must not affect the order of holders on an event. -/
+def Store.windowHolders (store : Store) (act : ActId) : List Root :=
+  let names := store.roots.filterMap fun (r, _) =>
+    match r with
+    | .binding a name => if a == act then some name else none
+    | _ => none
+  (names.mergeSort (fun x y => decide (x ≤ y))).map (Root.binding act)
+
 /-- Resolve parameters while the supplied activation and the original
 operands still exist. A moved owner has its own binding in that activation. -/
 def windowBoundary [Code C P] (c : C) (before after : Store) (st : Strand P)
@@ -898,37 +906,75 @@ def windowBoundary [Code C P] (c : C) (before after : Store) (st : Strand P)
       let some (.ref q _) := before.get? p | none
       return st.reached q
     let changes := operands.filterMap after.windowExtent
-    return ⟨g.act, before.activationRoots g.act, some op, direct, operands, changes⟩
+    return ⟨g.act, before.windowHolders g.act, some op, direct, operands, changes⟩
   | none =>
     let .ret _ := ctl | none
-    guard (!f.windows.isEmpty)
-    return ⟨g.act, before.activationRoots g.act, none, false, [], f.windows⟩
+    let changes ← st.windows.lookup g.act
+    return ⟨g.act, before.windowHolders g.act, none, false, [], changes⟩
 
-/-- Only slot consumptions belonging to this application can temporarily
-vacate a waiting caller's exact target. Ordinary moves of parameters and
-the release walk retain their usual effect. -/
-def windowKinds (before : Store) (callers : List (Frame P)) (evs : List RowEvent)
-    (boundary : Option WindowBoundary) : List EvKind :=
-  match boundary with
-  | none => evs.map RowEvent.toEvKind
-  | some b =>
-    let waiting := callers.tail.flatMap fun f => before.activationRoots f.act
-    let kinds := evs.map fun ev =>
-      match ev.toEvKind with
-      | .access a =>
-        if a.kind == .consume && b.operands.any (fun q => intoWindowAt q a.place) then
-          EvKind.access { a with deferred := waiting }
-        else .access a
-      | k => k
-    kinds ++ [.window b]
+structure WindowStamp where
+  boundary : Option WindowBoundary
+  waiting : List Root
 
-/-- A frame with no parent owes no further return. Otherwise carry only
-the last descriptor per window across nested calls and trace reduction. -/
-def windowCallers (callers : List (Frame P)) (boundary : Option WindowBoundary) : List (Frame P) :=
-  match callers, boundary with
-  | g :: parent :: rest, some b =>
-    { g with windows := mergeExtents g.windows b.changes } :: parent :: rest
-  | _, _ => callers
+def windowStamp (before : Store) (callers : List (Frame P)) (b : Option WindowBoundary) : WindowStamp :=
+  ⟨b, if b.isSome then callers.tail.flatMap fun f => before.windowHolders f.act else []⟩
+
+/-- Mark only the actual slot consumptions of an application. Preserve all
+physical access fields, including the independent in-place update mark. -/
+def WindowStamp.access (w : WindowStamp) (a : Access) : Access :=
+  { a with deferred := if a.kind == .consume &&
+      w.boundary.any (fun b => b.operands.any (fun q => intoWindowAt q a.place))
+    then w.waiting else a.deferred }
+
+def WindowStamp.kind (w : WindowStamp) : RowEvent → EvKind
+  | .access a _ => .access (w.access a)
+  | .refBind r ts b => .refBind r ts b
+
+def WindowStamp.kinds (w : WindowStamp) (evs : List RowEvent) : List EvKind :=
+  evs.map w.kind ++ w.boundary.toList.map EvKind.window
+
+theorem WindowStamp.mem (w : WindowStamp) {a : Access} {evs : List RowEvent} :
+    EvKind.access a ∈ w.kinds evs ↔ ∃ raw ∈ RowEvent.accesses evs, w.access raw = a := by
+  constructor
+  · intro h
+    rcases List.mem_append.mp h with access | boundary
+    · obtain ⟨e, he, eq⟩ := List.mem_map.mp access
+      cases e with
+      | refBind => cases eq
+      | access raw v =>
+        exact ⟨raw, List.mem_filterMap.mpr ⟨_, he, rfl⟩, EvKind.access.inj eq⟩
+    · obtain ⟨_, _, eq⟩ := List.mem_map.mp boundary
+      cases eq
+  · rintro ⟨raw, mem, rfl⟩
+    obtain ⟨e, he, eq⟩ := List.mem_filterMap.mp mem
+    cases e <;> cases eq
+    exact List.mem_append_left _ (List.mem_map.mpr ⟨_, he, rfl⟩)
+
+theorem WindowStamp.of_raw (w : WindowStamp) {a : Access} {evs : List RowEvent}
+    (h : EvKind.access a ∈ evs.map RowEvent.toEvKind) :
+    EvKind.access (w.access a) ∈ w.kinds evs := by
+  obtain ⟨e, he, eq⟩ := List.mem_map.mp h
+  cases e <;> cases eq
+  exact List.mem_append_left _ (List.mem_map.mpr ⟨_, he, rfl⟩)
+
+def rowStamp [Code C P] (c : C) (before after : Store) (st : Strand P)
+    (f : Frame P) (fs : List (Frame P)) (ctl : Control P) : WindowStamp :=
+  windowStamp before fs (windowBoundary c before after st f fs ctl)
+
+/-- An operation contributes to the next outer return. An ordinary
+return discharges its own entry before passing the final extents on. -/
+def windowStrand (st : Strand P) (callers : List (Frame P)) (ctl : Control P)
+    (boundary : Option WindowBoundary) : Strand P :=
+  { st with windows := match ctl, callers, boundary with
+    | .ret _, _ :: rest, some b | .scopeExit .., _ :: rest, some b =>
+      let pending := if b.operation.isNone then st.windows.filter (·.1 != b.caller) else st.windows
+      match rest with
+      | [] => pending
+      | parent :: _ =>
+        if b.changes.isEmpty then pending else
+        let old := (pending.lookup parent.act).getD []
+        (parent.act, mergeExtents old b.changes) :: pending.filter (·.1 != parent.act)
+    | _, _, _ => st.windows }
 
 -- spec EXEC-5 37d029fb801eee2f
 /-- Execute the row at the running frame's point: its accesses, then its
@@ -942,9 +988,9 @@ def rowStep [Code C P] (c : C) (env : Env) (m : Machine P) (st : Strand P) : Str
     | .ok store evs ctl =>
       let accs := RowEvent.accesses evs
       let boundary := windowBoundary c m.store store st f callers ctl
-      let kinds := windowKinds m.store callers evs boundary
+      let kinds := (windowStamp m.store callers boundary).kinds evs
       let m1 := (({ m with store } : Machine P).emit st.id kinds).noteClaims accs
-      applyControl env m1 st f (windowCallers callers boundary) ctl accs ((accs.filter Access.shared).map fun _ => Effect.shared)
+      applyControl env m1 (windowStrand st callers ctl boundary) f callers ctl accs ((accs.filter Access.shared).map fun _ => Effect.shared)
 
 /-- A step the strand owes: a release, or an end of life. -/
 def pendingStep (m : Machine P) (st : Strand P) : Pending → StrandStep P
@@ -1613,6 +1659,7 @@ structure Started (C : Type) where
 instance [Code C P] : Code (Started C) P where
   entry c := Code.entry c.code
   rowAt c := Code.rowAt c.code
+  windowEntry c := Code.windowEntry c.code
   consts c := Code.consts c.code
   consts_static c := Code.consts_static c.code
   consts_names c := Code.consts_names c.code

@@ -42,6 +42,15 @@ theorem Edit.prependPending (h : Sound m st) {p : Pending} (work : st.pending = 
   · exact ⟨new ++ qs, act, by rw [eq, List.append_assoc]⟩
   · exact (keepsDrop act eq).elim
 
+theorem Sound.withWindows (h : Sound m st) (ws : List (ActId × List WindowExtent)) :
+    Sound m { st with windows := ws } :=
+  ⟨h.used, h.result, h.redirects, h.within, h.empty, h.stack, h.draining, h.finished,
+    h.pending, h.host, h.atomic, h.joining⟩
+
+theorem Edit.withWindows (h : Edit m st t) (ws : List (ActId × List WindowExtent)) :
+    Edit m st { t with windows := ws } :=
+  ⟨⟨h.same.id, h.same.member, h.same.completed, h.same.inheritReach, h.same.starter⟩, h.sound.withWindows ws⟩
+
 theorem Edit.go (h : Sound m st) (frames : st.frames = f :: fs) (next : P)
     (queue : Queue f.origin ((f :: fs).map Frame.act) ps) :
     Edit m st { st with

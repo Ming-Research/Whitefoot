@@ -25,7 +25,7 @@ theorem transferred (look : m.strand? s = some st) (frames : st.frames = f :: ca
     ∃ act : ActId, m'.store = bindArgs m.store act args ∧
       m'.strand? s = some { st with
         steps := st.steps + 1
-        frames := { point := e, act, dests := f.dests, origin := f.origin, windows := f.windows } :: callers
+        frames := { point := e, act, dests := f.dests, origin := f.origin } :: callers
         pending := st.pending ++ (rel.map fun x => (st.reached x.1, x.2)).map (fun x => Pending.release x.1 x.2) ++
           [Pending.drop f.act] } := by
   obtain ⟨m₂, es, control, done⟩ := ReplaySteps.rowNextOf (store := m.store) (evs := []) (ctl := .tail e args rel)

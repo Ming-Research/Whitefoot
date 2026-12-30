@@ -86,7 +86,7 @@ inductive Move [Code C P] (c : C) (new : ActId → Prop) :
   | tail {f : Frame P} {fs : List (Frame P)} {entry : P} {args : List (String × Held)}
       {rel : List (Place × (Owned → List ObjId))} {act : ActId} :
       Ends c f (.tail entry args rel) → new act →
-      Move c new (f :: fs) .run ({ point := entry, act, dests := f.dests, origin := f.origin, windows := f.windows } :: fs) .run
+      Move c new (f :: fs) .run ({ point := entry, act, dests := f.dests, origin := f.origin } :: fs) .run
 
 /-- A strand a step of a strand with the frames `fs` begins: a context a
 start begins, or a member of an overlap site. -/
@@ -119,7 +119,7 @@ inductive RowMove (new : ActId → Prop) (ctl : Control P) (f : Frame P) (fs : L
   | ret {results : List Owned} : ctl = .ret results → RowMove new ctl f fs fs .run
   | tail {entry : P} {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))} {act : ActId} :
       ctl = .tail entry args rel → new act →
-      RowMove new ctl f fs ({ point := entry, act, dests := f.dests, origin := f.origin, windows := f.windows } :: fs) .run
+      RowMove new ctl f fs ({ point := entry, act, dests := f.dests, origin := f.origin } :: fs) .run
 
 theorem RowMove.move [Code C P] {c : C} {new : ActId → Prop} {ctl : Control P} {f : Frame P} {fs gs : List (Frame P)}
     {md : Mode P} (h : RowMove new ctl f fs gs md) (ends : Ends c f ctl) : Move c new (f :: fs) .run gs md := by

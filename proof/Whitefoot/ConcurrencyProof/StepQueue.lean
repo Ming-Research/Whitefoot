@@ -96,6 +96,16 @@ theorem fine_start (child : StrandId) (act : ActId) (args : List (String × Held
   · exact fine_args act args k hk
 
 /-- No row consumes a frozen or one-word object's root. -/
+theorem fine_stamp {w : WindowStamp} {es : List RowEvent}
+    (h : ∀ k ∈ es.map RowEvent.toEvKind, Fine k) : ∀ k ∈ w.kinds es, Fine k := by
+  intro k hk
+  rcases List.mem_append.mp hk with h₁ | h₂
+  · obtain ⟨e, he, rfl⟩ := List.mem_map.mp h₁
+    have fine := h _ (List.mem_map_of_mem he)
+    cases e <;> exact ⟨fine.1, rfl⟩
+  · obtain ⟨_, _, rfl⟩ := List.mem_map.mp h₂
+    exact ⟨trivial, rfl⟩
+
 theorem fine_row {r : StrandReach} {code : Row P} {s t : Store} {evs : List RowEvent} {ctl : Control P}
     (ok : execRow r code s [] = .ok t evs ctl) : ∀ k ∈ evs.map RowEvent.toEvKind, Fine k := by
   have all : ∀ e ∈ evs, Fine e.toEvKind := by
@@ -535,7 +545,7 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId) :
       split at ok <;> try contradiction
       cases ok
       exact Since.plain (b := False) ((h.emit _ (fine_exit _ _)).same rfl rfl)
-  row := fun h ok _ => ((h.store _).emit _ (fine_row ok)).claims _
+  row := fun h ok _ => ((h.store _).emit _ (fine_stamp (fine_row ok))).claims _
   set := fun h _ _ _ _ _ _ _ _ _ _ => (h.setStrand _).plain
   emit := fun h touch still => h.emit _ (fine_quiet touch still)
   ended := fun h => h.same rfl rfl

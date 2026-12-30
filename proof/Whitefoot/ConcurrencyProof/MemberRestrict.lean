@@ -559,8 +559,8 @@ private theorem progressWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env
     rw [hp] at owed
     exact h.pending owed ok
   row := by
-    intro a r code t evs ctl y h _ _
-    exact ((h.store t).emit y _ (quiet (StepWalk.quietRows evs))).claims _
+    intro a r code t evs ctl y stamp h _ _
+    exact ((h.store t).emit y _ (quiet (StepWalk.quietStamped stamp evs))).claims _
   set := fun h _ _ owes _ _ _ _ _ => h.set owes
   emit := fun h q _ => h.emit _ _ (quiet (EvKind.endsLife_of_touches q))
   ended := fun h => h.finish _

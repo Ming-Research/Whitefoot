@@ -486,7 +486,7 @@ theorem control_kept {m' : Machine P} (reach : R.Reached m) (run : R.AgreedRun m
     rw [S.hM1s] at h2
     exact set_kept_one (st := st) old h2 rfl (Strand.awaited_run S.hmode) others
       (callerKept_head (f := f)
-        (f' := { point := entry, act := (f.origin, (M1.counts f.origin).acts), dests := f.dests, origin := f.origin, windows := f.windows })
+        (f' := { point := entry, act := (f.origin, (M1.counts f.origin).acts), dests := f.dests, origin := f.origin })
         rfl (stays (fun _ h => nomatch h) rfl))
   | ret r =>
     cases callers with

@@ -16,7 +16,7 @@ def linkedAt (q : SourcePt) : CallPoint SourcePt :=
   if q.fn == suppliedFn then (if q.phase == 0 then .enter (q.pos.headD 0) else .resume (q.pos.headD 0)) else .source q
 
 def frameOf (f : Frame (CallPoint SourcePt)) : Frame SourcePt :=
-  { point := pointOf f.point, act := f.act, dests := f.dests, children := f.children, origin := f.origin, windows := f.windows }
+  { point := pointOf f.point, act := f.act, dests := f.dests, children := f.children, origin := f.origin }
 
 def modeOf : Mode (CallPoint SourcePt) → Mode SourcePt
   | .run => .run
@@ -28,7 +28,7 @@ def strandOf (s : Strand (CallPoint SourcePt)) : Strand SourcePt :=
   { id := s.id, frames := s.frames.map frameOf, mode := modeOf s.mode, pending := s.pending, holding := s.holding,
     readOnly := s.readOnly, completed := s.completed, member := s.member, starter := s.starter, redirect := s.redirect,
     within := s.within, withinReadOnly := s.withinReadOnly, resultTo := s.resultTo, result := s.result,
-    resultRelease := s.resultRelease, steps := s.steps }
+    resultRelease := s.resultRelease, steps := s.steps, windows := s.windows }
 
 /-- A machine of the linked code with each point as the rows name it. -/
 def machineOf (m : Machine (CallPoint SourcePt)) : Machine SourcePt :=

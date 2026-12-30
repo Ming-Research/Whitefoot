@@ -948,7 +948,7 @@ theorem control_fit {m' : Machine P} (reach : R.Reached m) (run : R.AgreedRun m)
     rw [S.hM1s] at h2
     refine set_fit_one (st := st) old h2 rfl (Strand.awaited_run S.hmode) others ?_
     exact moved (fun _ h => nomatch h) rfl
-      { point := entry, act := (f.origin, (M1.counts f.origin).acts), dests := f.dests, origin := f.origin, windows := f.windows } rfl
+      { point := entry, act := (f.origin, (M1.counts f.origin).acts), dests := f.dests, origin := f.origin } rfl
       fun b' x opened => (not_openIn_zero S.rf.edge.2 S.rf.body b' x opened).elim
   | _ => exact False.elim S.rf.edge
 

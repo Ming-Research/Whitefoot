@@ -790,7 +790,7 @@ theorem tail_strands {entry : P} {args : List (String × Held)} {rel : List (Pla
     m₂.strands = setL m1.strands { st with
       frames :=
         { point := entry, act := (f.origin, (m1.counts f.origin).acts), dests := f.dests,
-          origin := f.origin, windows := f.windows } :: callers,
+          origin := f.origin } :: callers,
       pending := st.pending ++ (rel.map fun x => (st.reached x.1, x.2)).map
         (fun x => Pending.release x.1 x.2) ++ [Pending.drop f.act] } := by
   simp only [applyControl] at h

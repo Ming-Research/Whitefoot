@@ -46,14 +46,14 @@ theorem Sound.withPending (h : Sound m st) {ps : List Pending} (frames : st.fram
 
 theorem Executing.enter (r : Executing c env last m n u st f fs ctl)
     (entry : P) (args : List (String × Held)) (dests : List Place) (rest : List (Frame P))
-    (ps : List Pending) (windows : List WindowExtent) (argsOk : Args f.origin args)
+    (ps : List Pending) (argsOk : Args f.origin args)
     (destOk : ∀ p ∈ dests, Local f.origin p) (callers : Stack m st.id rest)
     (queue : Queue f.origin ((f.origin, (u.counts f.origin).acts) :: rest.map Frame.act) ps)
     (run : let counts := u.counts f.origin
            let a := (f.origin, counts.acts)
            let v := { u with store := bindArgs u.store a args }
            let w := v.emit st.id (bindEvents a args)
-           let top : Frame P := { point := entry, act := a, dests, origin := f.origin, windows }
+           let top : Frame P := { point := entry, act := a, dests, origin := f.origin }
            n = commit ((w.setCounts f.origin { counts with acts := counts.acts + 1 }).setStrand
              { resumeWith st (top :: rest) with pending := ps }) eff) :
     Advance c env last m n st.id := by
@@ -62,7 +62,7 @@ theorem Executing.enter (r : Executing c env last m n u st f fs ctl)
   let a : ActId := (o, counts.acts)
   let v : Machine P := { u with store := bindArgs u.store a args }
   let w := v.emit st.id (bindEvents a args)
-  let top : Frame P := { point := entry, act := a, dests, origin := o, windows }
+  let top : Frame P := { point := entry, act := a, dests, origin := o }
   let t := { resumeWith st (top :: rest) with pending := ps }
   change n = commit ((w.setCounts o { counts with acts := counts.acts + 1 }).setStrand t) eff at run
   have q : Quiet Any st.origin [] v w :=
@@ -135,7 +135,7 @@ theorem Executing.call {entry pt : P} {args : List (String × Held)} {dests : Li
     (r : Executing c env last m n u st f fs (.call entry args dests pt))
     (run : Yields n (applyControl env u (running st) f fs (.call entry args dests pt) accs eff)) :
     Advance c env last m n st.id := by
-  refine r.enter (eff := eff) entry args dests _ [] [] ?_ r.operands.places (r.stack.point pt)
+  refine r.enter (eff := eff) entry args dests _ [] ?_ r.operands.places (r.stack.point pt)
     (by simp [Queue]) run
   intro d hd
   exact r.operands.args _ (List.mem_map.mpr ⟨d, hd, rfl⟩)
@@ -153,7 +153,7 @@ theorem Executing.tail {entry : P} {args : List (String × Held)}
   -- The pending work is the step's own, read off `run`: the strand's
   -- (none, as it runs), the releases the transfer owes, and the drop of the
   -- replaced activation.
-  refine r.enter (eff := eff) entry args f.dests fs _ f.windows ?_ r.stack.head.dest r.stack.tail ?_ run
+  refine r.enter (eff := eff) entry args f.dests fs _ ?_ r.stack.head.dest r.stack.tail ?_ run
   · intro d hd
     exact r.operands.args _ (List.mem_map.mpr ⟨d, hd, rfl⟩)
   · apply Queue.append
@@ -187,17 +187,17 @@ theorem endedImpossible {value : Held} {s : StrandId} {ks : List EvKind}
 def popped (u : Machine P) (s : StrandId) (a : ActId) : Machine P :=
   (u.emit s (activationEnd u a)).dropActivation a
 
-theorem Executing.pop {g : Frame P} {w : Machine P}
+theorem Executing.pop (ws : List (ActId × List WindowExtent)) {g : Frame P} {w : Machine P}
     (r : Executing c env last m n u st f (g :: fs) ctl)
     (q : Quiet Any st.origin [] (popped u st.id f.act) w)
-    (eq : n = commit (w.setStrand (resumeWith st (g :: fs))) eff) :
+    (eq : n = commit (w.setStrand { resumeWith st (g :: fs) with windows := ws }) eff) :
     Advance c env last m n st.id := by
   let v := u.emit st.id (activationEnd u f.act)
   have first : Quiet Any st.origin [] m v :=
     r.quiet.trans (.emit _ _ _ (scopeKinds _ _ (.inl (r.stack.head.origin.trans r.origin.symm))))
   have pre := first.store r.turn.state.roots
   have post := q.store (pre.1.drop f.act)
-  have upd : Update m n (resumeWith st (g :: fs)) [] := by
+  have upd : Update m n { resumeWith st (g :: fs) with windows := ws } [] := by
     refine ⟨?_, r.turn.present, by simp⟩
     rw [eq]
     simp only [commit, Machine.setStrand, q.strands, List.append_nil]
@@ -219,8 +219,8 @@ theorem Executing.pop {g : Frame P} {w : Machine P}
     change _ ↔ a ∈ (v.store.dropActivation f.act).acts
     simp [Store.dropActivation, pre.2, ne]
   have stack := r.stack.pop growth (fun a ne => (keep a ne).mp)
-  refine r.turn.finish upd (resumed _ _) (fun d hd => by rw [members]; exact hd) growth
-    (by rw [eq]; exact post.1) (r.turn.ok.resumed r.turn.live growth stack)
+  refine r.turn.finish upd ⟨rfl, rfl, fun e => e, fun _ => rfl, rfl⟩ (fun d hd => by rw [members]; exact hd) growth
+    (by rw [eq]; exact post.1) ((r.turn.ok.resumed r.turn.live growth stack).withWindows ws)
     (fun _ live ne => survivesPop r.stack.head.act r.turn.present live.present ne keep)
     (.none members) ?_
   have trace : Trace Any st.origin [] m n := by
@@ -358,9 +358,9 @@ theorem Executing.discardResult {results : List Owned} {walk : Owned → List Ob
     · exact discardedResultLocal st.id f.act origin
     · exact ⟨origin, by simp⟩
 
-theorem Executing.ret {results : List Owned}
+theorem Executing.ret (b : Option WindowBoundary) {results : List Owned}
     (r : Executing c env last m n u st f fs (.ret results)) (openEnd : last.ended = none)
-    (run : Yields n (applyControl env u (running st) f fs (.ret results) accs eff)) :
+    (run : Yields n (applyControl env u (windowStrand (running st) fs (.ret results) b) f fs (.ret results) accs eff)) :
     Advance c env last m n st.id := by
   simp only [applyControl] at run
   cases fs with
@@ -385,12 +385,13 @@ theorem Executing.ret {results : List Owned}
       all_goals cases run
     | ok w =>
       dsimp only at run
-      have eq : n = commit (w.setStrand (resumeWith st (g :: gs))) eff := by
+      let ws := (windowStrand (running st) (g :: gs) (.ret results) b).windows
+      have eq : n = commit (w.setStrand { resumeWith st (g :: gs) with windows := ws }) eff := by
         repeat' split at run
         all_goals first
           | (cases run; done)
           | exact run
-      refine r.pop (eff := eff) (w := w) ?_ eq
+      refine r.pop (eff := eff) (w := w) ws ?_ eq
       change writePairs (popped u st.id f.act) st.id st.writes
         (if !f.dests.isEmpty then (f.dests.map st.reached).zip (results.map Held.owned)
          else []) = .ok w at hw

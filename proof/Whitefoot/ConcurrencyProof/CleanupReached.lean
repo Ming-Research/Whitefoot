@@ -180,7 +180,7 @@ theorem keptWalk [Code C P] (c : C) (env : Env) (s : StrandId) : StepWalk c env 
     rw [owes] at none
     cases none
   row := by
-    intro a r code t evs ctl y h _ _
+    intro a r code t evs ctl y stamp h _ _
     exact h.same (by rw [Machine.noteClaims_strands, Machine.emit_strands])
   set := by
     intro a m x st h _ id _ _ admitted _ _ _

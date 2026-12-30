@@ -361,7 +361,7 @@ theorem control_clear (reach : R.Reached m) (run : R.AgreedRun m) (reach' : R.Re
     have h2 := tail_strands hss
     rw [S.hM1s] at h2
     exact set_clear_one (st := st) h2 rfl others (low.head (f' :=
-      { point := entry, act := (f.origin, (M1.counts f.origin).acts), dests := f.dests, origin := f.origin, windows := f.windows }) rfl)
+      { point := entry, act := (f.origin, (M1.counts f.origin).acts), dests := f.dests, origin := f.origin }) rfl)
   | _ => exact False.elim S.rf.edge
 
 end Controls

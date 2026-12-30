@@ -831,16 +831,17 @@ theorem noteOne_after {o : ObjId} {ob : Obj} {x : Access} {e : Event} (h : m.obj
         · exact h
     | _ => simpa using h
 
-theorem claims_after (m₀ : Machine P) (y : StrandId) {o : ObjId} : ∀ (evs : List RowEvent) {m : Machine P} {ob : Obj},
+theorem claims_after (stamp : WindowStamp) (m₀ : Machine P) (y : StrandId) {o : ObjId} : ∀ (evs : List RowEvent) {m : Machine P} {ob : Obj},
     m.obj? o = some ob → (m.noteClaims (RowEvent.accesses evs)).obj? o =
-      some ((emitted m₀ y (evs.map RowEvent.toEvKind)).foldl (Obj.after o) ob)
-  | [], _, _, h => h
-  | .refBind _ _ _ :: evs, _, _, h => claims_after m₀ y evs h
+      some ((emitted m₀ y (stamp.kinds evs)).foldl (Obj.after o) ob)
+  | [], _, _, h => by
+    cases hb : stamp.boundary <;> simpa [WindowStamp.kinds, hb, emitted, Obj.after] using h
+  | .refBind _ _ _ :: evs, _, _, h => claims_after stamp m₀ y evs h
   | .access x v :: evs, m, ob, h => by
     show ((m.noteClaims [x]).noteClaims (RowEvent.accesses evs)).obj? o =
-      some ((emitted m₀ y (evs.map RowEvent.toEvKind)).foldl (Obj.after o)
+      some ((emitted m₀ y (stamp.kinds evs)).foldl (Obj.after o)
         (Obj.after o ob { strand := y, kind := .access x, origin := m₀.originOf y }))
-    exact claims_after m₀ y evs (noteOne_after h rfl)
+    exact claims_after stamp m₀ y evs (noteOne_after h rfl)
 
 theorem grow_set (m : Machine P) {o : StrandId} {k : Counts} (h : (m.counts o).creations ≤ k.creations) :
     ∀ y, (m.counts y).creations ≤ ((m.setCounts o k).counts y).creations := by
@@ -1177,23 +1178,23 @@ theorem results {r : StrandReach} :
       | (rename_i _ hw; exact results (h.write hw) ok)
 
 /-- A row's events, and the claims it counts. -/
-theorem row (h : Told s a a) (rel : FrameStep.Rel s a a) {r : StrandReach}
+theorem row {stamp : WindowStamp} (h : Told s a a) (rel : FrameStep.Rel s a a) {r : StrandReach}
     {code : Row P} {t : Store} {evs : List RowEvent}
     {ctl : Control P} (ok : execRow r code a.store [] = .ok t evs ctl) :
-    Told s a ((({ a with store := t } : Machine P).emit y (evs.map RowEvent.toEvKind)).noteClaims
+    Told s a ((({ a with store := t } : Machine P).emit y (stamp.kinds evs)).noteClaims
       (RowEvent.accesses evs)) := by
   have acts : t.acts = a.store.acts := (execRow_frame code a.store [] t evs ctl ok rel.now.bound).2.1
   have hr : ({ a with store := t } : Machine P).record = true := h.record
   rw [emit_eq _ y _ hr]
   obtain ⟨os, eq⟩ := noteClaims_objects (RowEvent.accesses evs)
-    { ({ a with store := t } : Machine P).noteBindings (evs.map RowEvent.toEvKind) with
-      trace := a.trace ++ (emitted { a with store := t } y (evs.map RowEvent.toEvKind)).toArray }
+    { ({ a with store := t } : Machine P).noteBindings (stamp.kinds evs) with
+      trace := a.trace ++ (emitted { a with store := t } y (stamp.kinds evs)).toArray }
   have claims : ∀ o ob, a.obj? o = some ob → _ := fun o ob ho =>
-    claims_after ({ a with store := t } : Machine P) y evs
-      (m := { ({ a with store := t } : Machine P).noteBindings (evs.map RowEvent.toEvKind) with
-        trace := a.trace ++ (emitted { a with store := t } y (evs.map RowEvent.toEvKind)).toArray })
+    claims_after stamp ({ a with store := t } : Machine P) y evs
+      (m := { ({ a with store := t } : Machine P).noteBindings (stamp.kinds evs) with
+        trace := a.trace ++ (emitted { a with store := t } y (stamp.kinds evs)).toArray })
       (o := o) (ob := ob) ho
-  refine h.extend (emitted { a with store := t } y (evs.map RowEvent.toEvKind)) ?_ ?_ ?_
+  refine h.extend (emitted { a with store := t } y (stamp.kinds evs)) ?_ ?_ ?_
     (fun o ob _ ho => ⟨claims o ob ho, ?_⟩) ?_ ?_
   · rw [eq]; exact fun _ => Nat.le_refl _
   · rw [eq]; exact h.record

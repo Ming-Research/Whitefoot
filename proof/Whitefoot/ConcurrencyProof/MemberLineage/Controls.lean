@@ -20,9 +20,9 @@ theorem Executing.counted (r : Executing c env last m n u st f fs ctl)
   · rw [r.origin, q.count]; exact starts
   · rw [r.origin]; exact eq
 
-theorem Executing.exit {ends : List String} {rel : List (Place × (Owned → List ObjId))} {pt : P}
+theorem Executing.exit (b : Option WindowBoundary) {ends : List String} {rel : List (Place × (Owned → List ObjId))} {pt : P}
     (r : Executing c env last m n u st f fs (.scopeExit ends rel pt))
-    (run : Yields n (applyControl env u (running st) f fs (.scopeExit ends rel pt) accs eff)) :
+    (run : Yields n (applyControl env u (windowStrand (running st) fs (.scopeExit ends rel pt) b) f fs (.scopeExit ends rel pt) accs eff)) :
     Advance c env last m n st.id := by
   let releases := rel.map fun (p, walk) => (st.reached p, walk)
   let pending := releases.map fun (p, walk) => Pending.release p walk
@@ -47,7 +47,8 @@ theorem Executing.exit {ends : List String} {rel : List (Place × (Owned → Lis
       exact ⟨f.act, name, eq.symm, .inl (r.stack.head.origin.trans r.origin.symm)⟩
   simp only [applyControl] at run
   split at run
-  · exact r.turn.quiet (r.quiet.trans q) (.go r.turn.ok r.frames pt safe) run
+  · exact r.turn.quiet (r.quiet.trans q) ((Edit.go r.turn.ok r.frames pt safe).withWindows
+      (windowStrand (running st) fs (.scopeExit ends rel pt) b).windows) run
   · cases run
 
 theorem Executing.waitHost {fn : HostFn} {args : List Owned} {dest : Place}
@@ -103,12 +104,12 @@ theorem Executing.beginAtomic {obj : ObjId} {h : Atomic} {pt : P}
   exact edit
 
 theorem controls (c : C) (env : Env) (openEnd : last.ended = none) : Controls c env last := by
-  intro m n u st f fs ctl accs eff r run
+  intro m n u st f fs ctl accs eff b r run
   cases ctl with
   | goto pt => exact r.turn.quiet r.quiet (r.go pt) run
   | call => exact r.call run
   | tail => exact r.tail run
-  | ret => exact r.ret openEnd run
+  | ret => exact r.ret b openEnd run
   | start => exact r.start run
   | overlap => exact r.overlap run
   | join pt =>
@@ -147,7 +148,7 @@ theorem controls (c : C) (env : Env) (openEnd : last.ended = none) : Controls c 
       exact r.turn.quiet (r.quiet.trans q)
         (.go r.turn.ok r.frames pt (safe.append (qs := []) (by simp [Queue]))) run
     · cases run
-  | scopeExit => exact r.exit run
+  | scopeExit => exact r.exit b run
   | atomicBegin obj h pt =>
     simp only [applyControl] at run
     split at run

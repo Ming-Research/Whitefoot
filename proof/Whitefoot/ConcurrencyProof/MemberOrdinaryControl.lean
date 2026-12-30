@@ -128,7 +128,7 @@ theorem tail (r : RowStart m u a f fs) (data : Built m u a v)
     let result := entered.setCounts f.origin { v.counts f.origin with acts := (v.counts f.origin).acts + 1 }
     Move m u (result.setStrand { a with
       steps := a.steps + 1
-      frames := { point := entry, act, dests := f.dests, origin := f.origin, windows := f.windows } :: fs
+      frames := { point := entry, act, dests := f.dests, origin := f.origin } :: fs
       pending := ps }) a.id := by
   intro act entered result
   obtain ⟨refs, acts⟩ := data.refs.bind act args (by

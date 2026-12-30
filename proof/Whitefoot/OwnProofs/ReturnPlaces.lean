@@ -629,7 +629,7 @@ theorem control_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVac
     rw [S.hM1s] at h2
     exact set_vacant_one (st := st) reach live old h2 rfl others
       (vacant_head (f := f) (f' :=
-        { point := entry, act := (f.origin, (M1.counts f.origin).acts), dests := f.dests, origin := f.origin, windows := f.windows }) rfl
+        { point := entry, act := (f.origin, (M1.counts f.origin).acts), dests := f.dests, origin := f.origin }) rfl
         (kept fun _ h => nomatch h))
   | _ => exact False.elim S.rf.edge
 

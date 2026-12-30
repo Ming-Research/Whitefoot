@@ -345,10 +345,10 @@ theorem actsWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
       cases ok
       exact ((h.even (even_emit _ _ _)).drop ⟨x, hs, .inl ⟨_, hp⟩⟩).even ⟨rfl, rfl⟩
   row := by
-    intro a r code t evs ctl y h ok _
+    intro a r code t evs ctl y stamp h ok _
     obtain ⟨_, _, acts, _⟩ := rowAlike (b := a.store) code ok fun _ _ => ⟨⟨rfl, Iff.rfl⟩, rfl⟩
     obtain ⟨os, e⟩ := noteClaims_objects (RowEvent.accesses evs)
-      (({ a with store := t } : Machine P).emit y (evs.map RowEvent.toEvKind))
+      (({ a with store := t } : Machine P).emit y (stamp.kinds evs))
     rw [e]
     refine h.even ⟨ReplaySteps.emitOrigins _ _ _, ?_⟩
     show (Machine.emit _ _ _).store.acts = _

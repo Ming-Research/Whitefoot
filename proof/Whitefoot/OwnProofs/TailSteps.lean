@@ -388,7 +388,7 @@ theorem _root_.Kernel.SeqRun.StepFrom.tailControl {R : SeqRun C P Ty} {m m' : Ma
     m'.store = bindArgs store act bindings ∧
       m'.trace = ((m.afterRow s store evs).emit s (bindEvents act bindings)).trace ∧
       ∃ X : Strand P, m'.strands = Strands.setL m.strands X ∧ X.id = s ∧ X.mode = .run ∧ X.holding = st.holding ∧
-        X.frames = { point := entry, act, dests := f.dests, origin := f.origin, windows := f.windows } :: callers := by
+        X.frames = { point := entry, act, dests := f.dests, origin := f.origin } :: callers := by
   intro act
   obtain rfl := h.strandId
   obtain ⟨n, e, hc, rfl⟩ := h.control hp hm hs hr

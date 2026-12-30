@@ -159,7 +159,7 @@ theorem returning_stack {f below : Frame P} {rest : List (Frame P)} {r : Row P}
     (tail : stack n (below :: rest) = g :: gs) (act : g.act = below.readAct)
     (node : nodes n g.point = n below.point) :
     let pt := Point.returning f.point f.act (expand g)
-    stack n (f :: below :: rest) = { g with point := pt, origin := f.origin, windows := f.windows } :: gs ∧
+    stack n (f :: below :: rest) = { g with point := pt, origin := f.origin } :: gs ∧
       nodes n pt = nodes n g.point := by
   obtain ⟨_, absent, diff, same, p, state, after, _⟩ := MemberControl.handover endRow
   have resume : n.memberEnd f.point = some p := by

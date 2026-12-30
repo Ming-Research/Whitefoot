@@ -164,7 +164,7 @@ theorem same_tail (entry : P) (args : List (String × Held)) (rel : List (Place 
   intro g gs shape
   obtain ⟨rfl, rfl⟩ := List.cons.inj (shape.symm.trans (ordinary_head n f rest here))
   let a := (f.origin, (m.counts f.origin).acts)
-  have new := ordinary_head n { point := entry, act := a, dests := f.dests, origin := f.origin, windows := f.windows } rest callee
+  have new := ordinary_head n { point := entry, act := a, dests := f.dests, origin := f.origin } rest callee
   have emit := project_emit clock n { m with store := bindArgs m.store a args } st.id (bindEvents a args)
   unfold a at new emit
   simp only [control, applyControl, own, Strand.reached, Strand.writes, strand_reach]

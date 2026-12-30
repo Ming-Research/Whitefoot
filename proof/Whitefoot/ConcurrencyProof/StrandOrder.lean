@@ -391,7 +391,7 @@ theorem trace_end {src : StepSource} (reach : Reaches c env (Machine.start c) u)
     have taken : StepTaken c env n u st.id := ⟨reach, n, by rw [id]; exact step, .refl _⟩
     have sources := rows.1 u st f fs store evs ctl taken (List.mem_of_find?_eq_some look) mode pending
       frames exec
-    have quietRow := (rowQuiet (N := Any) state.roots act safe exec sources).2
+    have quietRow := (rowQuiet (N := Any) (rowStamp c u.store store st f fs ctl) state.roots act safe exec sources).2
     have row := quietRow.trace
     obtain ⟨store', evs', ctl', m₂, effs, exec', control, eq⟩ :=
       ReplaySteps.rowNext (show stepBy c env u s = some n from step) look pending mode frames

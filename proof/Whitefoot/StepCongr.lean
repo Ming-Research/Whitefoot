@@ -39,6 +39,31 @@ structure StoreLike (s t : Store) : Prop where
 theorem StoreLike.get (h : StoreLike s t) (p : Place) : s.get? p = t.get? p := by
   simp only [Store.get?, h.root?]
 
+theorem StoreLike.windowHolders (h : StoreLike s t) (act : ActId) :
+    s.windowHolders act = t.windowHolders act := by
+  simp only [Store.windowHolders]
+  apply congrArg (List.map (Root.binding act))
+  let cmp := fun a b : String => decide (a ≤ b)
+  have sorted := List.pairwise_mergeSort (le := cmp)
+    (fun a b c ab bc => decide_eq_true (Std.le_trans (of_decide_eq_true ab) (of_decide_eq_true bc)))
+    (fun a b => by simpa [cmp] using (Std.le_total (a := a) (b := b)))
+  refine List.Perm.eq_of_pairwise (le := cmp) ?_ (sorted _) (sorted _) ?_
+  · intro a b _ _ hab hba
+    exact Std.le_antisymm (of_decide_eq_true hab) (of_decide_eq_true hba)
+  · exact (List.mergeSort_perm _ _).trans ((h.roots.filterMap _).trans (List.mergeSort_perm _ _).symm)
+
+theorem StoreLike.windows [Code C P] (h : StoreLike s t) {u v : Store} (post : StoreLike u v)
+    (code : C) (st : Strand P) (f : Frame P) (fs : List (Frame P)) (ctl : Control P) :
+    windowBoundary code s u st f fs ctl = windowBoundary code t v st f fs ctl := by
+  have extents : u.windowExtent = v.windowExtent := by
+    funext p
+    simp only [Store.windowExtent, post.get]
+  cases fs <;> simp only [windowBoundary, h.get, h.windowHolders, extents]
+
+theorem StoreLike.stamp (h : StoreLike s t) (fs : List (Frame P)) (b : Option WindowBoundary) :
+    windowStamp s fs b = windowStamp t fs b := by
+  simp only [windowStamp, h.windowHolders]
+
 theorem StoreLike.holds (h : StoreLike s t) (p : Place) : s.holds p = t.holds p := by
   simp only [Store.holds, h.get]
 
@@ -815,9 +840,15 @@ theorem Congr.row [Code C P] (h : R a b) (code : C) (env : Env) (st : Strand P) 
   · exact .stop _
   · rename_i f callers _
     rcases (c.stores.row (c.store h) st.reach (Code.rowAt code f.point f.act) []).out with
-      ⟨_, e, e'⟩ | ⟨_, _, _, _, hT, e, e'⟩ <;> simp only [e, e']
+      ⟨_, e, e'⟩ | ⟨u, v, evs, ctl, hT, e, e'⟩ <;> simp only [e, e']
     · exact .stop _
-    · exact c.control (c.claims (c.emit (c.withStore h hT) _) _) env st rfl k hk _ _ _ _ _
+    · have hb : windowBoundary code a.store u { st with steps := k } f callers ctl =
+          windowBoundary code b.store v st f callers ctl :=
+        (c.like h).windows (c.stores.like hT) code st f callers ctl
+      rw [hb, (c.like h).stamp]
+      let bnd := windowBoundary code b.store v st f callers ctl
+      exact c.control (c.claims (c.emit (c.withStore h hT) ((windowStamp b.store callers bnd).kinds evs))
+        (RowEvent.accesses evs)) env (windowStrand st callers ctl bnd) rfl k hk f callers ctl _ _
 
 theorem Congr.pending (h : R a b) (st : Strand P) (hid : st.id = s) (k : Nat) (hk : ok k st.steps)
     (p : Pending) :
