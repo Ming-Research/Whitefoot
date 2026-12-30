@@ -1173,6 +1173,7 @@ import Whitefoot.CallProof.RowPlaces
 import Whitefoot.CallProof.RowHits
 import Whitefoot.CallProof.RowPaths
 import Whitefoot.CallProof.RowSources
+import Whitefoot.CallProof.HandBackAccess
 import Whitefoot.CallProof.RowClimb
 import Whitefoot.CallProof.RowCovered
 import Whitefoot.CallProof.MemberTrace

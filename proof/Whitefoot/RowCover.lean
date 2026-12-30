@@ -371,12 +371,95 @@ def RowUntouchedFromOutside [Code C P] (c : C) (env : Env) (r : Realization T P)
     MadeAt ms t' n' s' x' a' → a'.writes = true → a'.place.covers a.place = true →
     BegunFrom c env ms p A x' ∧ ¬ OwnRelease (ms t') s' a'
 
+/-! ## Member transfers at a launch boundary [REF-2] -/
+
+namespace CallProof
+section
+variable [Code C P]
+
+def handBackRead (reach : StrandReach) (x : ActId) (key : String) : Access :=
+  { kind := .read, place := (Place.binding x key).redirectBy reach.redirect }
+
+def handBackWrite (reach : StrandReach) (d : ActId) (key : String) : Access :=
+  { kind := .write, place := (Place.binding d key).redirectBy reach.redirect }
+
+/-- One occurrence in the successful row. A skipped write contributes
+only the read. The suffix starts after this name's complete records. -/
+def HandBackVisit (reach : StrandReach) (x d : ActId) (key : String)
+    (evs : List RowEvent) (n : Nat) (a : Access) (now : Store) : Prop :=
+  let rd := handBackRead reach x key
+  let wr := handBackWrite reach d key
+  ∃ (pre tail : List RowEvent) (v : Held),
+    rd.defined now reach.holding = true ∧ now.get? rd.place = some v ∧
+    ((HandBack.departing x v = true ∧ evs = pre ++ [.access rd none] ++ tail ∧
+      n = (RowEvent.accesses pre).length ∧ a = rd) ∨
+     (HandBack.departing x v = false ∧ wr.defined now reach.writeHolding = true ∧
+      (∃ after, now.put wr.place (some v) = some after) ∧
+      evs = pre ++ [.access rd none] ++ RowEvent.ofWrite wr wr.place v ++ tail ∧
+      ((n = (RowEvent.accesses pre).length ∧ a = rd) ∨
+       (n = (RowEvent.accesses pre).length + 1 ∧ a = wr))))
+
+/-- Every edge between the receiving activation and the departing
+member must come from a site, including sites run in order. -/
+inductive HandBackPath (c : C) (env : Env) (ms : Nat → Machine P) (t : Nat)
+    (d : ActId) : ActId → Prop
+  | self : HandBackPath c env ms t d d
+  | launch {j : Nat} {s : StrandId} {st : Strand P} {g : Frame P} {child : ActId}
+      {members : List (P × List (String × Held))} {cells : List Cell} {next : P} :
+      HandBackPath c env ms t d g.act →
+      BeginsAt c env (ms j) s st g (ms (j + 1)) child →
+      AtSite c (ms j) st g members cells next → j < t →
+      HandBackPath c env ms t d child
+
+/-- The inputs already available in the row case of base_cause. -/
+structure HandBackAt (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P)
+    (t n : Nat) (s : StrandId) (st : Strand P) (fr : Frame P) (name : String)
+    (owner : String → ActId) (names : List String) (store : Store) (evs : List RowEvent)
+    (a : Access) (now : Store) : Prop where
+  running : RunningFrame c env (ms t) s st fr
+  marked : r.memberEnd fr.point = some name
+  shape : Code.rowAt c fr.point fr.act = Row.handBackEach fr.act owner names
+  trace : execRow st.reach (Row.handBackEach (P := P) fr.act owner names) (ms t).store [] =
+    .ok store evs (.ret [])
+  index : (RowEvent.accesses evs)[n]? = some a
+  before : rowStoreBefore c (ms t) st fr n = some now
+
+/-- Local producer obligation. Identify the actual name and establish
+its owner from the member bindings on this history. No PassedTo test
+discards private reads or redirected occurrences here. -/
+def HandBackSources (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P)
+    (t : Nat) : Prop :=
+  ∀ s st fr name owner names store evs n a now,
+    HandBackAt c r env ms t n s st fr name owner names store evs a now →
+    ∃ key ∈ names, HandBackVisit st.reach fr.act (owner key) key evs n a now ∧
+      HandBackPath c env ms t (owner key) fr.act
+
+/-- Alternative to a contributing node at the original occurrence.
+Use the same witness for every enclosing layer. -/
+def PassedHandBack (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P)
+    (t n : Nat) (s : StrandId) (x : ActId) (a : Access) : Prop :=
+  ∃ st fr name owner names store evs now,
+    HandBackAt c r env ms t n s st fr name owner names store evs a now ∧ fr.act = x ∧
+    ∃ key ∈ names, HandBackVisit st.reach x (owner key) key evs n a now ∧
+      HandBackPath c env ms t (owner key) x ∧
+      a = handBackWrite st.reach (owner key) key ∧ a.place = Place.binding (owner key) key
+
+/-- The checked activation began at this very launch. Its transfer
+cannot stand for a function effect across an ordinary call. -/
+def ReturnLayer (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P)
+    (j : Nat) (st : Strand P) (g : Frame P) (t n : Nat) (s : StrandId) (x : ActId) (a : Access) : Prop :=
+  PassedHandBack c r env ms t n s x a ∧ ∃ members cells next, AtSite c (ms j) st g members cells next
+
+end
+end CallProof
+
 /-! ## The statements -/
 
 /-- Each access made for activation `A`, which begins in the step from turn `j`
 and is of a function with a body, or made for one begun from it, at a place `A`
 was passed, a guard's reads, a host's production and what a join combines
-included, but an object's own release, is in a destination of `A`'s own results,
+included, except an object's own release, is a recorded handback at a
+member launch, is in a destination of `A`'s own results,
 or lies under an entry of its function's row read in the
 store in which it first runs (`FirstRuns`, `RowCovers`), the one its beginning
 leaves where a call began it [EFF-2, EFF-5]. -/
@@ -386,6 +469,7 @@ def RowCoveredFromStart [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
     (a : Access), BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) A → j < p → ¬ SuppliedRun r ms p A →
     t < p → MadeAt ms t n s x a → BegunFrom c env ms p A x → PassedTo c env r ms p A t a.place →
     ¬ OwnRelease (ms t) s a →
+    CallProof.ReturnLayer c r env ms j st₀ g t n s x a ∨
     InResult (ms (j + 1)) A a.place ∨
       ∃ e ≤ t, FirstRuns c env ms j A e ∧ RowCovers c env prog r ms t A (ms e).store a.writes a.place
 
@@ -442,13 +526,15 @@ descendant of a loop-header summary [EFF-2]. The path that covers a guard's read
 before the step at which its statement takes effect, since other statements may
 have changed the state until then. What a join combines is left out where the
 joining activation is itself one that runs `A`'s function: it executes no node
-that names the cell. In a function called from there the call's node covers it. -/
+that names the cell. In a function called from there the call's node covers it.
+A handback at a member launch carries its own source and access index. -/
 def NodesCoverAccesses [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) (ms : Nat → Machine P) (p : Nat) : Prop :=
   ∀ (j : Nat) (s₀ : StrandId) (st₀ : Strand P) (g : Frame P) (A : ActId) (t n : Nat) (s : StrandId) (x : ActId)
     (a : Access), BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) A → j < p → ¬ SuppliedRun r ms p A →
     t < p → MadeAt ms t n s x a → BegunFrom c env ms p A x → PassedTo c env r ms p A t a.place →
     ¬ OwnRelease (ms t) s a → ¬ (JoinReduces (ms t) s a.place ∧ RunsFor c env prog r ms p A x) →
+    CallProof.ReturnLayer c r env ms j st₀ g t n s x a ∨
     InResult (ms (j + 1)) A a.place ∨
       ∃ q s₁ st fr fn i f b, RunningFrame c env (ms q) s₁ st fr ∧ RunsFor c env prog r ms p A fr.act ∧
         AtNode prog r fr.point fn i f b ∧ Executing c env ms p fr.act q s₁ st fr t s x ∧

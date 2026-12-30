@@ -129,7 +129,7 @@ theorem RowPremises.ordinary_source (R : RowPremises prog c r env ms p)
     (guarded : ∀ z o h seen next, (ms t).strand? s = some z → z.mode = .atomic o h seen next → x ≠ (y, 0))
     (summary : ∀ z fr fn i f b, RunningFrame c env (ms t) s z fr → fr.act = (y, 0) →
       AtNode prog r fr.point fn i f b → SummaryOperand prog c r (ms t) z fr fn i b n a) :
-    MemberSource prog c env r ms p t y x a ∨ ReturnEvent c r env ms t n s x a := by
+    MemberSource prog c env r ms p t y x a ∨ PassedHandBack c r env ms t n s x a := by
   obtain ⟨h, _, _, _, begins, hp, result⟩ := R.result_start (a := a) L passed above
   have tp := Nat.le_of_lt lt
   have use : (ms t).hasFrame x → InUse c env ms t x := by
@@ -185,6 +185,7 @@ theorem MemberInputs.source_step (I : MemberInputs c env r J view ms p)
     (readings : ∀ q u s' z fr fn i f b, j < q → q ≤ u → u ≤ t → RunningFrame c env (ms q) s' z fr →
       fr.act = (y, 0) → AtNode prog r fr.point fn i f b →
       NodeReadings prog r view ms j q u g fr k.index fn i b (if q = u then a.writes else false) a.place)
+    (ordinary : ¬ PassedHandBack c r env ms t n s x a)
     (source : MemberSource prog c env r ms p t y x a) :
     ReadLayer view (ms p) (ms j) g y k a ∧
       (Reading prog c r env ms p t n s x a → ListedAt view.views (launchDenotes view) (ms p) (ms j) g y k a) := by
@@ -200,7 +201,7 @@ theorem MemberInputs.source_step (I : MemberInputs c env r J view ms p)
     exact ⟨⟨a, ov_covers_refl _, listed⟩, fun _ => listed⟩
   · refine ⟨I.read_entry R cut end_ tails lt made named history L jt ys fresh outer passed free
       calls ut (keeps u ut) ?_ above used proper entry,
-      fun F => I.listed_child F L calls frames from_ other passed fresh jt⟩
+      fun F => I.listed_child F ordinary L calls frames from_ other passed fresh jt⟩
     intro q s' z fr fn i f b jq qu run first at_
     have local_ := readings q u s' z fr fn i f b jq (Nat.le_of_lt qu) ut run first at_
     rw [ite_eq_right (Nat.ne_of_lt qu)] at local_

@@ -183,6 +183,14 @@ open Kernel Kernel.CallProof
 
 variable {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
 
+-- Keep the former requirement as a negative control only.
+private def LegacyNodeSource {C P : Type} [Code C P] (prog : Prog T K) (c : C) (r : Realization T P) (env : Env)
+    (ms : Nat → Machine P) (p t : Nat) : Prop :=
+  ∀ n s x a, PassedHandBack c r env ms t n s x a → PassedTo c env r ms p x t a.place →
+    ∃ q z g fn i f b, q ≤ t ∧ RunningFrame c env (ms q) s z g ∧ g.act = x ∧
+      AtNode prog r g.point fn i f b ∧ Executing c env ms p x q s z g t s x ∧
+      FullNode prog r (ms q) g (ms q).store fn i b a.writes a.place
+
 -- A passed access on a member return cannot be attributed to a node
 -- executing for the returning activation. An ordinary binding of a
 -- frame running when the member began already satisfies PassedTo.
@@ -201,19 +209,18 @@ example {C P : Type} [Code C P] {prog : Prog T K} {c : C} {r : Realization T P}
     (begins : BeginsAt c env (ms j) parent prior caller (ms (j + 1)) fr.act)
     (first : j < t) {x : String} (target : a.place.root = .binding caller.act x)
     (ordinary : ∀ i, x ≠ copyName i) :
-    ¬ HandBackSource prog c r env ms p t := by
-  intro source
+    HandBackSources c r env ms t → ¬ LegacyNodeSource prog c r env ms p t := by
+  intro sources source
   have passed : PassedTo c env r ms p fr.act t a.place := by
     refine ⟨?_, .inl ⟨caller.act, x, target, ?_⟩⟩
     · rintro ⟨d, i, eq⟩
       exact ordinary i (Root.binding.inj (target.symm.trans eq)).2
     · intro below
       exact begun_after run begins (Nat.lt_trans first lt) below (running_allocated begins.running)
-  obtain ⟨u, hu, put⟩ := passed_return here shape trace hit passed
-  obtain rfl := Option.some.inj (hu.symm.trans hnow)
+  have hand : HandBackAt c r env ms t n s st fr name owner names store evs a now :=
+    ⟨here, marked, shape, trace, hit, hnow⟩
   obtain ⟨q, z, g, fn, i, f, b, _, earlier, same, node, exec, _⟩ :=
-    source n s fr.act a ⟨st, fr, name, owner, names, store, evs, _, here, rfl,
-      marked, shape, trace, hit, hu, put⟩ passed
+    source n s fr.act a (sources.passed hand passed) passed
   rcases exec with rfl | ⟨less, ⟨B, starts, below⟩ | ⟨_, idle⟩⟩
   · obtain ⟨_, _, found, _, _, _, frames⟩ := here
     obtain ⟨_, _, found', _, _, _, frames'⟩ := earlier
@@ -239,7 +246,8 @@ example {C P : Type} [Code C P] {prog : Prog T K} {c : C} {r : Realization T P}
         ¬ SuppliedRun r ms p A → BegunFrom c env ms p A x' → PassedTo c env r ms p A t' a'.place →
         Claim prog c r env ms t' n' j A a'.writes a'.place) :
     Reading prog c r env ms p t n s x a :=
-  ⟨R, lt, made, named, outside, earlier⟩
+  ⟨R, lt, made, named, outside, fun i k pre y b u h wr no j z v g A start hj plain under passed =>
+    .inl (earlier i k pre y b u h wr no j z v g A start hj plain under passed)⟩
 
 -- At index two, both edits of this very turn supply the row and
 -- launch witnesses, even when the two places coincide.
@@ -251,9 +259,9 @@ example {C P : Type} [Code C P] {prog : Prog T K} {c : C} {r : Realization T P}
     (second : MadeAt ms t 1 s x { kind := .write, place := b })
     (taken : ¬ OwnRelease (ms t) s { kind := .consume, place := a })
     (written : ¬ OwnRelease (ms t) s { kind := .write, place := b }) :
-    (RowAtAccess prog c r env ms p t 0 x { kind := .consume, place := a } ∧
+    (RowAtAccess prog c r env ms p t 0 s x { kind := .consume, place := a } ∧
       listed t 0 s x { kind := .consume, place := a }) ∧
-    (RowAtAccess prog c r env ms p t 1 x { kind := .write, place := b } ∧
+    (RowAtAccess prog c r env ms p t 1 s x { kind := .write, place := b } ∧
       listed t 1 s x { kind := .write, place := b }) :=
   ⟨history t 0 (.inr ⟨rfl, by decide⟩) s x _ first rfl taken,
    history t 1 (.inr ⟨rfl, by decide⟩) s x _ second rfl written⟩

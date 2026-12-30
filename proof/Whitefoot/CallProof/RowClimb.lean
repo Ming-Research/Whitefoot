@@ -1,5 +1,5 @@
 import Whitefoot.CallProof.RowPaths
-import Whitefoot.CallProof.RowSources
+import Whitefoot.CallProof.HandBackAccess
 import Whitefoot.CallProof.RowApart
 import Whitefoot.CallProof.RowComposes
 import Whitefoot.CallProof.Kept
@@ -144,36 +144,16 @@ def FullNode (prog : Prog T K) (r : Realization T P) (m : Machine P) (fr : Frame
     ∃ l ∈ (r.states fn i).reached write X.path,
       Hit (r.states fn i).tc (r.val m fr) S fr.act (r.targets m fr) write d l.duringCall
 
-/-- A physical transfer, independent of any ordinary statement node. -/
-def ReturnEvent (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P)
-    (t n : Nat) (s : StrandId) (x : ActId) (a : Access) : Prop :=
-  ∃ st fr name owner names store evs now,
-    RunningFrame c env (ms t) s st fr ∧ fr.act = x ∧ r.memberEnd fr.point = some name ∧
-    Code.rowAt c fr.point fr.act = Row.handBackEach fr.act owner names ∧
-    execRow st.reach (Row.handBackEach (P := P) fr.act owner names) (ms t).store [] =
-      .ok store evs (.ret []) ∧
-    (RowEvent.accesses evs)[n]? = some a ∧ rowStoreBefore c (ms t) st fr n = some now ∧
-    ReturnPut st x owner names (ms t).store evs n a now
-
-omit [DecidableEq T] [TypeSys T] [ContractReads K] in
-/-- Extract the receiving name at the layer actually being checked. -/
-theorem ReturnEvent.receiver {c : C} {r : Realization T P} {env : Env} {ms : Nat → Machine P}
-    {p t n : Nat} {s : StrandId} {x A : ActId} {a : Access}
-    (event : ReturnEvent c r env ms t n s x a)
-    (passed : PassedTo c env r ms p A t a.place) :
-    ∃ d name, a.place = Place.binding d name ∧ ¬ BegunFrom c env ms p A d := by
-  obtain ⟨_, _, _, owner, _, _, _, _, _, _, _, _, _, _, _, put⟩ := event
-  obtain ⟨name, _, place, outside⟩ := put.receiver passed
-  exact ⟨owner name, name, place, outside⟩
-
-/-- Outstanding compatibility obligation for the original node-only
-claims. Kept separate from the event classification pending #2345. -/
-def HandBackSource (prog : Prog T K) (c : C) (r : Realization T P) (env : Env)
-    (ms : Nat → Machine P) (p t : Nat) : Prop :=
-  ∀ n s x a, ReturnEvent c r env ms t n s x a → PassedTo c env r ms p x t a.place →
-    ∃ q z g fn i f b, q ≤ t ∧ RunningFrame c env (ms q) s z g ∧ g.act = x ∧
-      AtNode prog r g.point fn i f b ∧ Executing c env ms p x q s z g t s x ∧
-      FullNode prog r (ms q) g (ms q).store fn i b a.writes a.place
+/-- Transfer evidence at one turn. A receiving reference variable
+cannot itself be a root selected by an entry reference at this layer.
+This local separation is needed only to reuse an earlier covering write. -/
+structure HandBackSource (c : C) (r : Realization T P) (env : Env)
+    (ms : Nat → Machine P) (p t : Nat) : Prop where
+  sources : HandBackSources c r env ms t
+  separate : ∀ n s x a j z st g A e, BeginsAt c env (ms j) z st g (ms (j + 1)) A →
+    ¬ SuppliedRun r ms p A → MadeAt ms t n s x a → ReturnLayer c r env ms j st g t n s x a →
+    BegunFrom c env ms p A x → PassedTo c env r ms p A t a.place →
+    FirstRuns c env ms j A e → e ≤ t → ¬ RefersTo (ms e).store A a.place.root
 
 /-- What `rowCoveredFromStart` takes of one execution and its program. -/
 structure RowPremises (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P) (p : Nat) :
@@ -190,7 +170,7 @@ structure RowPremises (prog : Prog T K) (c : C) (r : Realization T P) (env : Env
   stored : ∀ q, q < p → CoverTargetsStoredAt c env prog r (ms q)
   arguments : ∀ q, q < p → WrittenArgumentsStoredAt c env prog r (ms q) (ms (q + 1))
   rows : ∀ q, q < p → RowReachedByNodeAt c env prog r (ms q)
-  handBack : ∀ t, t < p → HandBackSource prog c r env ms p t
+  handBack : ∀ t, t < p → HandBackSource c r env ms p t
   guards : ∀ q, q < p → GuardReadsReachedAt c env prog r ms q
   joins : ∀ q, q < p → JoinCoveredByRowAt c env prog r ms p q
   supplied : SuppliedKeepsRow c env prog r ms p
@@ -245,14 +225,14 @@ theorem Claim.less {t' n' t n j : Nat} {A : ActId} {v w : Bool} {q d : Place} (h
 
 /-- The row part of the induction result for one program access. -/
 def RowAtAccess (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P)
-    (p t n : Nat) (x : ActId) (a : Access) : Prop :=
+    (p t n : Nat) (s : StrandId) (x : ActId) (a : Access) : Prop :=
     ∀ (j : Nat) (s₀ : StrandId) (st₀ : Strand P) (g : Frame P) (A : ActId), BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) A →
       j < p → ¬ SuppliedRun r ms p A → BegunFrom c env ms p A x → PassedTo c env r ms p A t a.place →
-      Claim prog c r env ms t n j A a.writes a.place
+      Claim prog c r env ms t n j A a.writes a.place ∨ ReturnLayer c r env ms j st₀ g t n s x a
 
 /-- The statement for access `n` of the step after turn `t`. -/
 def Done (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P) (p t n : Nat) : Prop :=
-  ∀ s x a, MadeAt ms t n s x a → ¬ OwnRelease (ms t) s a → RowAtAccess prog c r env ms p t n x a
+  ∀ s x a, MadeAt ms t n s x a → ¬ OwnRelease (ms t) s a → RowAtAccess prog c r env ms p t n s x a
 
 /-- The access being followed, and the statement for those before it. -/
 structure Reading (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P) (p t n : Nat)
@@ -263,7 +243,7 @@ structure Reading (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (m
   named : ¬ OwnRelease (ms t) s a
   outside : OutsideAt c env r ms p t n x a
   before : ∀ t' n', Precedes t' n' t n → ∀ s' x' a', MadeAt ms t' n' s' x' a' →
-    a'.writes = true → ¬ OwnRelease (ms t') s' a' → RowAtAccess prog c r env ms p t' n' x' a'
+    a'.writes = true → ¬ OwnRelease (ms t') s' a' → RowAtAccess prog c r env ms p t' n' s' x' a'
 
 omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 /-- An activation that runs a row after it began has a turn at which it first does. -/
@@ -476,7 +456,12 @@ theorem Reading.answer (F : Reading prog c r env ms p t n s x a) {j : Nat} {s₀
     from_ passed refers after pre made writes cov
   have got := F.before t' n' pre s' x' a' made writes named j s₀ st₀ g A begins lt no from'
     ((passed.root (covers_root cov).symm).less less)
-  exact got.less pre (fun _ => writes) cov
+  rcases got with claim | transfer
+  · exact claim.less pre (fun _ => writes) cov
+  · have split := (F.all.handBack t' (Nat.lt_of_le_of_lt less F.lt)).separate
+      n' s' x' a' j s₀ st₀ g A e begins no made transfer from' ((passed.root (covers_root cov).symm).less less) first after
+    rw [← covers_root cov] at split
+    exact (split refers).elim
 
 /-- An entry of a frame's row under which the access lies in a later store covers
 it in the store the activation first ran in. -/

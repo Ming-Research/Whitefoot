@@ -95,12 +95,13 @@ theorem RowPremises.member_body (R : RowPremises prog c r env ms p)
 /-- At a passed place, retain both the actual mode in the first store
 and the node or reduction responsible for the access. -/
 theorem Reading.member (F : Reading prog c r env ms p t n s x a)
+    (ordinary : ¬ PassedHandBack c r env ms t n s x a)
     (L : MemberLaunch c env ms p j st g members cells next y k)
     (from_ : BegunFrom c env ms p (y, 0) x)
     (passed : PassedTo c env r ms p (y, 0) t a.place) :
     RowCovers c env prog r ms t (y, 0) (ms (j + 1)).store a.writes a.place ∧
     NodeClaim prog c r env ms p t s x j (y, 0) a.writes a.place := by
-  obtain ⟨claim, nodes⟩ := F.both L.begins.begins L.begins.lt (F.all.member_body L) from_ passed
+  obtain ⟨claim, nodes⟩ := F.both ordinary L.begins.begins L.begins.lt (F.all.member_body L) from_ passed
   obtain ⟨e, le, first, row⟩ := claim.resolve_left fun h => L.noResult F.all.run h.1
   have after := first.after
   have eq : e = j + 1 := by

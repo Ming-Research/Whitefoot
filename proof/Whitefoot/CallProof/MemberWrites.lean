@@ -16,6 +16,7 @@ variable {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
 An earlier touch would then be a program write of this very member,
 including when both accesses were issued in one turn. -/
 theorem Reading.member_clean (F : Reading prog c r env ms p t n s x a)
+    (ordinary : ¬ PassedHandBack c r env ms t n s x a)
     (L : MemberLaunch c env ms p j st g members cells next y k)
     (from_ : BegunFrom c env ms p (y, 0) x)
     (passed : PassedTo c env r ms p (y, 0) t a.place)
@@ -23,7 +24,7 @@ theorem Reading.member_clean (F : Reading prog c r env ms p t n s x a)
     RefersTo (ms (j + 1)).store (y, 0) a.place.root ∧ ¬ Touched ms (j + 1) t n a.place := by
   have R := F.all
   obtain ⟨q, _, _, fr, _, _, _, _, qt, run, _, at_, en, he, _, cov⟩ :=
-    (F.member L from_ passed).1
+    (F.member ordinary L from_ passed).1
   obtain ⟨_, _, E⟩ := R.entry (Nat.le_trans qt (Nat.le_of_lt F.lt)) run at_ he
   obtain ⟨u, hu, roots⟩ := entry_root E cov
   have refers : RefersTo (ms (j + 1)).store (y, 0) a.place.root :=
@@ -46,6 +47,7 @@ theorem Reading.member_clean (F : Reading prog c r env ms p t n s x a)
 /-- Preserve the full substituted path, including any suffix after a
 captured target. A returned value belongs to the destination branch. -/
 theorem Reading.child_call (F : Reading prog c r env ms p t n s x a)
+    (ordinary : ¬ PassedHandBack c r env ms t n s x a)
     (L : MemberLaunch c env ms p j st g members cells next y k)
     (passed : PassedTo c env r ms p (y, 0) t a.place)
     (fresh : FreshIn ms j t n y a)
@@ -67,7 +69,7 @@ theorem Reading.child_call (F : Reading prog c r env ms p t n s x a)
     (first ▸ running_allocated begins.running)
   have above : BegunFrom c env ms p (y, 0) child := first ▸ BegunFrom.step .self begins lt
   have from_ := above.trans below
-  have clean := (F.member_clean L from_ passed fresh (Nat.lt_trans jq less)).2
+  have clean := (F.member_clean ordinary L from_ passed fresh (Nat.lt_trans jq less)).2
   have untouched : ∀ u v, j < u → v ≤ t → ¬ Touched ms u v 0 a.place := by
     rintro u v ju vt ⟨i, m, w, A, d, ui, pre, made, wr, cov⟩
     exact clean ⟨i, m, w, A, d, Nat.le_trans ju ui, .inl (by unfold Precedes at pre; omega), made, wr, cov⟩
@@ -79,7 +81,7 @@ theorem Reading.child_call (F : Reading prog c r env ms p t n s x a)
         (r.states gn h).CoversDuring (r.val (ms q) fr)
           (rootStore (ms q).store (ms (q + 1)).store fr.act X.path) fr.act
           (r.targets (ms q) fr) a.writes X.path a.place := by
-    rcases F.climb below .self (passed.under above) (F.over_base (passed.under from_))
+    rcases F.climb below .self (passed.under above) (F.over_base ordinary (passed.under from_))
         q s' z fr begins lt with ⟨⟨res, _⟩ | ⟨e, et, runs, row⟩, _⟩ |
         ⟨_, res | ⟨gn, h, gf, gb, X, at', bound, mem, mode, root, cov⟩⟩
     · exact .inl res
@@ -104,6 +106,7 @@ theorem Reading.child_call (F : Reading prog c r env ms p t n s x a)
 control already named the destination. The initial member has no
 inherited destinations, so a tail transfer cannot add one here. -/
 theorem Reading.child_node (F : Reading prog c r env ms p t n s x a)
+    (ordinary : ¬ PassedHandBack c r env ms t n s x a)
     (L : MemberLaunch c env ms p j st g members cells next y k)
     (passed : PassedTo c env r ms p (y, 0) t a.place)
     (fresh : FreshIn ms j t n y a)
@@ -114,7 +117,7 @@ theorem Reading.child_node (F : Reading prog c r env ms p t n s x a)
     (at_ : AtNode prog r fr.point fn i f b) (node : (b.node i).callSite? = some site) :
     ∃ gn h gf gb, AtNode prog r fr.point gn h gf gb ∧
       FullNode prog r (ms q) fr (ms (j + 1)).store gn h gb a.writes a.place := by
-  rcases F.child_call L passed fresh first begins lt below at_ node with ⟨_, res, cov⟩ | done_
+  rcases F.child_call ordinary L passed fresh first begins lt below at_ node with ⟨_, res, cov⟩ | done_
   · have R := F.all
     have qp := Nat.le_of_lt lt
     have jq : j < q := begun_later R.run L.begins.begins L.begins.lt .self qp
@@ -124,7 +127,7 @@ theorem Reading.child_node (F : Reading prog c r env ms p t n s x a)
       have qt : q < t := begun_later R.run begins lt below (Nat.le_of_lt F.lt)
         (actor_allocated (R.run.started (Nat.le_of_lt F.lt)) (List.mem_of_find?_eq_some look) act)
       have above : BegunFrom c env ms p (y, 0) child := first ▸ BegunFrom.step .self begins lt
-      have clean := (F.member_clean L (above.trans below) passed fresh (Nat.lt_trans jq qt)).2
+      have clean := (F.member_clean ordinary L (above.trans below) passed fresh (Nat.lt_trans jq qt)).2
       have live : (ms (j + 1)).hasFrame fr.act := first.symm ▸ L.begins.begins.begun
       refine ⟨fn, i, f, b, at_, R.node_written_at lt (Nat.le_of_lt qt) row at_ mem cov
         (first.symm ▸ passed) a.writes jq live ?_⟩

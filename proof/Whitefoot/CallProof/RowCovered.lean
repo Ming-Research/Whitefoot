@@ -2,9 +2,9 @@ import Whitefoot.CallProof.RowNodes
 import Whitefoot.ConcurrencyProof.StepWalk
 
 /-!
-# Each access at a place passed lies under a node and a row [EFF-2, EFF-5]
+# Nodes, rows and returned member bindings [EFF-2, EFF-5]
 
-`Reading.base` gives an access at a place its own activation was passed a path
+`Reading.base` gives an ordinary access at a place its own activation was passed a path
 of the node that made it, and so an entry of the row of the activation's
 function. What made it is one of a few steps (`cause`): the step of a running
 frame (`RowPremises.node_here`), the effect of a guarded statement, whose reads
@@ -12,7 +12,9 @@ lie under a path of the statement's node, what a join combines, which the row co
 (`JoinCoveredByRowAt`), or the write of a call's result, of a
 host's outcome or of a joined context's result where an earlier control of the
 activation named (`Reading.named_node`). `Reading.rise` follows it to each
-activation it was made for: `rowCoveredFromStart` and `nodesCoverAccesses`.
+activation it was made for. For a binding returned by a member,
+`PassedHandBack.atLayer` identifies the same launch at each relevant
+layer in `rowCoveredFromStart` and `nodesCoverAccesses`.
 
 Nothing here formalizes a sentence of the specification: it is proof machinery
 for the statements of `RowCover.lean`.
@@ -74,7 +76,7 @@ def BaseCause (prog : Prog T K) (c : C) (r : Realization T P) (env : Env)
     (ms : Nat → Machine P) (p t n j : Nat) (s : StrandId) (x : ActId) (a : Access) : Prop :=
   ((∃ z fr fn i f b, RunningFrame c env (ms t) s z fr ∧ fr.act = x ∧
     stepBy c env (ms t) s = some (ms (t + 1)) ∧ AtNode prog r fr.point fn i f b) ∨
-   ReturnEvent c r env ms t n s x a) ∨
+   PassedHandBack c r env ms t n s x a) ∨
   (InResult (ms (j + 1)) x a.place ∧ Leaves c env ms t n x) ∨
   ((∀ z fr, ¬ RunningFrame c env (ms t) s z fr) ∧ NamedAt Control.callWrites c env ms t x a.place) ∨
   (JoinReduces (ms t) s a.place ∧ (ms t).hasFrame x ∧
@@ -121,9 +123,10 @@ theorem RowPremises.base_cause (R : RowPremises prog c r env ms p)
     · exact own same row.1 at_
     · obtain ⟨⟨name, owner, names, marked, shape, trace⟩, _⟩ := last _ _ _ ran.row
       subst same
-      obtain ⟨now, hnow, put⟩ := passed_return row.1 shape trace here passed
-      exact .inl (.inr ⟨y, f, name, owner, names, store, evs, now,
-        row.1, rfl, marked, shape, trace, here, hnow, put⟩)
+      obtain ⟨now, hnow, _⟩ := passed_return row.1 shape trace here passed
+      have cut : HandBackAt c r env ms t n s y f name owner names store evs a now :=
+        ⟨row.1, marked, shape, trace, here, hnow⟩
+      exact .inl (.inr ((R.handBack t tp).sources.passed cut passed))
   | @control f fs store evs ctl ran made since =>
     have same := headed ran.owes ran.frames
     have row : RowAt c env (ms t) s y f ctl := con ▸ ran_row reach step (con.symm ▸ look) ran
@@ -206,7 +209,8 @@ theorem RowPremises.base_cause (R : RowPremises prog c r env ms p)
       exact .inr (.inr (.inl ⟨idle (by rw [mode]; exact fun h => nomatch h), named⟩))
 
 /-- An access at a place the activation it is made for was passed: the two claims. -/
-theorem Reading.base (F : Reading prog c r env ms p t n s x a) {j : Nat} {s₀ : StrandId} {st₀ : Strand P} {g : Frame P}
+theorem Reading.base (F : Reading prog c r env ms p t n s x a)
+    (ordinary : ¬ PassedHandBack c r env ms t n s x a) {j : Nat} {s₀ : StrandId} {st₀ : Strand P} {g : Frame P}
     (begins : BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) x) (lt : j < p) (no : ¬ SuppliedRun r ms p x)
     (passed : PassedTo c env r ms p x t a.place) :
     Claim prog c r env ms t n j x a.writes a.place ∧ NodeClaim prog c r env ms p t s x j x a.writes a.place := by
@@ -220,11 +224,7 @@ theorem Reading.base (F : Reading prog c r env ms p t n s x a) {j : Nat} {s₀ :
   · rcases R.node_here tp run mine at_ begins lt n s f.act a F.made passed with res | h
     · exact ⟨.inl res, .inl res.1⟩
     · exact F.at_node begins lt .self passed (Nat.le_refl t) (Nat.le_refl t) run at_ (.inl rfl) (.inl rfl) (running_has run) h
-  · obtain ⟨q, _, _, _, _, _, _, leq, run, rfl, at_, exec, reaches⟩ :=
-      R.handBack t tp n s x a transfer passed
-    obtain ⟨bound, path, mem, root, writes, cuts, _⟩ := reaches
-    exact F.at_node begins lt .self passed (Nat.le_refl q) leq run at_ exec (.inl rfl) (running_has run)
-      ⟨bound, path, mem, root, writes, cuts⟩
+  · exact (ordinary transfer).elim
   · exact ⟨.inl res, .inl res.1⟩
   · exact F.named_node begins lt no passed idle named rfl
   · refine ⟨?_, .inr (.inl ⟨red, .self⟩)⟩
@@ -251,7 +251,8 @@ def Followed (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : N
         (r.states gn k).CoversDuring (r.val (ms q) g) (rootStore (ms q).store (ms (q + 1)).store g.act X.path) g.act
           (r.targets (ms q) g) w X.path d)
 
-theorem Reading.over_base (F : Reading prog c r env ms p t n s x a) (passed : PassedTo c env r ms p x t a.place) :
+theorem Reading.over_base (F : Reading prog c r env ms p t n s x a)
+    (ordinary : ¬ PassedHandBack c r env ms t n s x a) (passed : PassedTo c env r ms p x t a.place) :
     Followed prog c r env ms p t n s x x a.writes a.place := by
   intro q s₁ st₁ g begins lt
   have R := F.all
@@ -262,7 +263,7 @@ theorem Reading.over_base (F : Reading prog c r env ms p t n s x a) (passed : Pa
       res | ⟨X, mem, write, root, cov⟩
     · exact .inr ⟨supplied, .inl res⟩
     · exact .inr ⟨supplied, .inr ⟨gn, k, gf, gb, X, at_, call_bound node, mem, write, root, cov⟩⟩
-  · exact .inl (F.base begins lt supplied passed)
+  · exact .inl (F.base ordinary begins lt supplied passed)
 
 /-- A path of the node that began an activation the access was made for, read in
 the store the step left, covers the access: the two claims. What the same step
@@ -389,16 +390,20 @@ theorem Reading.climb (F : Reading prog c r env ms p t n s x a) {A y : ActId} (a
       (F.rise begins lt below (passed.under above) h)
 
 /-- Both claims follow from earlier writes and local exclusion. -/
-theorem Reading.both (F : Reading prog c r env ms p t n s x a) {j : Nat} {s₀ : StrandId} {st₀ : Strand P} {g : Frame P} {A : ActId}
+theorem Reading.both (F : Reading prog c r env ms p t n s x a)
+    (ordinary : ¬ PassedHandBack c r env ms t n s x a) {j : Nat} {s₀ : StrandId} {st₀ : Strand P} {g : Frame P} {A : ActId}
     (begins : BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) A) (ltj : j < p) (no : ¬ SuppliedRun r ms p A)
     (from_ : BegunFrom c env ms p A x) (passed : PassedTo c env r ms p A t a.place) :
     Claim prog c r env ms t n j A a.writes a.place ∧ NodeClaim prog c r env ms p t s x j A a.writes a.place := by
-  rcases F.climb from_ .self passed (F.over_base (passed.under from_)) j s₀ st₀ g begins ltj with both | ⟨supplied, _⟩
+  rcases F.climb from_ .self passed (F.over_base ordinary (passed.under from_)) j s₀ st₀ g begins ltj with both | ⟨supplied, _⟩
   · exact both
   · exact absurd supplied no
 
-theorem Reading.row (F : Reading prog c r env ms p t n s x a) : RowAtAccess prog c r env ms p t n x a :=
-  fun _ _ _ _ _ begins lt no from_ passed => (F.both begins lt no from_ passed).1
+theorem Reading.row (F : Reading prog c r env ms p t n s x a) : RowAtAccess prog c r env ms p t n s x a := by
+  intro j s₀ st₀ g A begins lt no from_ passed
+  by_cases transfer : PassedHandBack c r env ms t n s x a
+  · exact .inr (transfer.atLayer F.all.run F.lt from_ passed begins lt)
+  · exact .inl (F.both transfer begins lt no from_ passed).1
 
 /-- Only earlier program writes and consumptions contribute to the next
 comparison. `listed` records what each enclosing launch says of that access. -/
@@ -406,7 +411,7 @@ def EarlierWrites (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (m
     (p t n : Nat) (listed : Nat → Nat → StrandId → ActId → Access → Prop) : Prop :=
   ∀ t' n', Precedes t' n' t n → ∀ s' x' a', MadeAt ms t' n' s' x' a' →
     a'.writes = true → ¬ OwnRelease (ms t') s' a' →
-    RowAtAccess prog c r env ms p t' n' x' a' ∧ listed t' n' s' x' a'
+    RowAtAccess prog c r env ms p t' n' s' x' a' ∧ listed t' n' s' x' a'
 
 /-- Establish exclusion first, then use the row and node proofs for the
 actual mode. The result applies to reads as well as writes. -/
@@ -462,7 +467,7 @@ variable (run : RunTo c env ms p) (accepted : Accepted prog r.states)
   (stored : ∀ q, q < p → CoverTargetsStoredAt c env prog r (ms q))
   (arguments : ∀ q, q < p → WrittenArgumentsStoredAt c env prog r (ms q) (ms (q + 1)))
   (rows : ∀ q, q < p → RowReachedByNodeAt c env prog r (ms q))
-  (handBack : ∀ t, t < p → HandBackSource prog c r env ms p t)
+  (handBack : ∀ t, t < p → HandBackSource c r env ms p t)
   (guards : ∀ q, q < p → GuardReadsReachedAt c env prog r ms q)
   (joins : ∀ q, q < p → JoinCoveredByRowAt c env prog r ms p q) (supplied : SuppliedKeepsRow c env prog r ms p)
   (controls : ∀ q, q < p → ControlsNameOwnAt c env prog r (ms q)) (crossing : CrossingSlotsTouched c env prog r ms p)
@@ -471,12 +476,13 @@ variable (run : RunTo c env ms p) (accepted : Accepted prog r.states)
 include run accepted realized structural members confined paths unnamed parts written refs passed positions stored
   arguments rows handBack guards joins supplied controls crossing outside
 
-/-- `RowCoveredFromStart`, and that an access in a destination of the results of
+/-- `RowCoveredFromStart`, and that an ordinary access in a destination of the results of
 `A` that no entry covers is made as `A` ends or after it (`Leaves`). -/
 theorem coveredUntilLeft : ∀ (j : Nat) (s₀ : StrandId) (st₀ : Strand P) (g : Frame P) (A : ActId) (t n : Nat)
     (s : StrandId) (x : ActId) (a : Access), BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) A → j < p →
     ¬ SuppliedRun r ms p A → t < p → MadeAt ms t n s x a → BegunFrom c env ms p A x →
-    PassedTo c env r ms p A t a.place → ¬ OwnRelease (ms t) s a → Claim prog c r env ms t n j A a.writes a.place := by
+    PassedTo c env r ms p A t a.place → ¬ OwnRelease (ms t) s a →
+    Claim prog c r env ms t n j A a.writes a.place ∨ ReturnLayer c r env ms j st₀ g t n s x a := by
   have R : RowPremises prog c r env ms p := ⟨run, ⟨accepted, realized.1, structural, members, confined⟩,
     (fun q _ => realized.2.1 (ms q)), paths, unnamed,
     refs, passed, positions, written, stored, arguments, rows, handBack, guards, joins, supplied, controls, parts, crossing⟩
@@ -488,18 +494,23 @@ activation was passed, is in a destination of its results or lies under an entry
 of its function's row read in the store it first runs in [EFF-2, EFF-5]. -/
 theorem rowCoveredFromStart : RowCoveredFromStart c env prog r ms p := by
   intro j s₀ st₀ g A t n s x a begins ltj no lt made from_ told named
-  exact (coveredUntilLeft run accepted realized structural members confined paths unnamed parts written refs passed
+  rcases (coveredUntilLeft run accepted realized structural members confined paths unnamed parts written refs passed
     positions stored arguments rows handBack guards joins supplied controls crossing outside j s₀ st₀ g A t n s x a begins ltj no
-    lt made from_ told named).imp (·.1) id
+    lt made from_ told named) with claim | transfer
+  · exact .inr (claim.imp (·.1) id)
+  · exact .inl transfer
 
-/-- Each such access in no destination lies under a path of the node that the
+/-- Apart from a handback at a launch, each such access in no destination lies under a path of the node that the
 activation, or one that runs its function for it, executes [EFF-2]. -/
 theorem nodesCoverAccesses : NodesCoverAccesses c env prog r ms p := by
   have R : RowPremises prog c r env ms p := ⟨run, ⟨accepted, realized.1, structural, members, confined⟩,
     (fun q _ => realized.2.1 (ms q)), paths, unnamed,
     refs, passed, positions, written, stored, arguments, rows, handBack, guards, joins, supplied, controls, parts, crossing⟩
   intro j s₀ st₀ g A t n s x a begins ltj no lt made from_ told named other
-  rcases ((R.reading outside lt made named).both begins ltj no from_ told).2 with res | red | node
+  by_cases transfer : PassedHandBack c r env ms t n s x a
+  · exact .inl (transfer.atLayer run lt from_ told begins ltj)
+  right
+  rcases ((R.reading outside lt made named).both transfer begins ltj no from_ told).2 with res | red | node
   · exact .inl res
   · exact absurd red other
   · exact .inr node
