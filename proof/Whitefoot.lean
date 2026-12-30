@@ -11,6 +11,8 @@ import Whitefoot.ReadProgram.BinaryResult
 import Whitefoot.ReadProgram.Released
 import Whitefoot.ReadProgram.JudgedKeys
 import Whitefoot.ReadProgram.ReadingEvidence
+import Whitefoot.ReadProgram.PrefixReading
+import Whitefoot.ReadProgram.FormReading
 import Whitefoot.ReadProgram.StateEvidence
 import Whitefoot.ReadProgram.RowSelection
 import Whitefoot.ReadProgram.RowReading

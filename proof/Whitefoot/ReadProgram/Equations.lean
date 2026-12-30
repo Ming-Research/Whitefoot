@@ -138,7 +138,7 @@ structure LocalTypes (f : SourceFn) : Prop where
     fixedType p sp src (rootFor b o p I f) (pageOf I) f x.1 x.2 = some t →
     t.isSome = true ∧ (sp).exprTy f x.1 x.2 = t
 
-private theorem lookupPresent {α : Type} {key : String} {v : α} {l : List (String × α)}
+theorem lookupPresent {α : Type} {key : String} {v : α} {l : List (String × α)}
     (mem : (key,v) ∈ l) : ∃ u, l.lookup key = some u := by
   induction l with
   | nil => cases mem

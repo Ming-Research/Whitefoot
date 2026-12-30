@@ -1,4 +1,5 @@
 import Fixtures.ReadingAdmission
+import Whitefoot.StateTypesProof
 import Whitefoot.ReadProgram.StateEvidence
 
 namespace Kernel.Review2427Again
@@ -30,6 +31,10 @@ def clean (p : SourceProgram) :=
   complete p && check p == ["FN-2","state"] && admission p Laws.resultLookup == ["row"]
 #guard (other[0]?).any fun p => rowSummary p == List.replicate 2 "imin:unit,unit→unit"
 #guard (tableOperation "imin" [] [.unit,.unit]).toOption.isNone
+#guard (tableOperation "iand" [] [.unit,.unit]).toOption.isNone
+#guard (tableOperation "ishl.wrap" [] [.unit,.int 32 false 1]).toOption.isNone
+#guard ["imin(x, x)", "iand(x, x)", "ishl.wrap(x, 1_u32)"].all fun e =>
+  clean (generic "u8" "4_u8" e)
 #guard (other[2]?).any fun p => complete p && check p == ["FN-2","state"] &&
   (admission p Laws.resultLookup).isEmpty
 #guard (other[9]?).any fun p => check p == ["calls"] && probe p == ["nullary"]
@@ -88,9 +93,9 @@ def assorted := [
   bundle "fn main() -> result: unit pure {\n  let z = 0_i8;\n  let y = Ok<i8, Overflow>(value: &z);\n  return unit;\n}\n",
   bundle "fn get<const n: u16>() -> result: u16 pure {\n  return n;\n}\n\nfn main() -> result: unit pure {\n  let x = get::<65536>();\n  return unit;\n}\n",
   bundle "fn main() -> result: unit pure {\n  let x = array_filled::<u8, 4>(value: 0_u8);\n  let z = &x[0_u64..3_u64][1_u64..2_u64];\n  return unit;\n}\n"]
--- The probe tests two values against a three-field type.
+-- The probe checks the complete three-field result.
 #guard (other[11]?).any fun p =>
-  threeOK p && signatureFields p && check p == [] && projections p == [] && probe p == ["list"]
+  threeOK p && signatureFields p && check p == [] && projections p == [] && probe p == []
 #guard [0,1,2,3,6,7].all fun i => (assorted[i]?).any clean
 #guard (assorted.map check).drop 4 == [["TYPE-5"],["ownership","unformed step"],[],[],
   ["TYPE-6"],["calls"],["calls"],["calls"],["calls"],["calls"],["ownership","TYPE-5"],
@@ -101,7 +106,7 @@ def assorted := [
   let p := missingChecked op
   Probes.numbered p == some [true,false] && (admission p Laws.resultLookup).isEmpty &&
     rowSummary p == [op ++ ":u8,u64→-"] &&
-    projections p == (if op == "+checked" then [] else ["fixed"])
+    projections p == ["fixed"]
 open Laws
 variable (b : Built) (o : Outer) (p : RowParams) (I : ChapterInput) (f : SourceFn)
 local notation "sp" => stateParams b o p I
@@ -160,4 +165,62 @@ theorem selection_iff (h : LocalTypes b o p I f) (pos : SPos) (q : Tree) :
       | some ty =>
         rw [get] at start
         exact ⟨ty,t,ReadRecords.mem_of_lookup get,start,rest⟩
+end Kernel.Review2427Again
+
+namespace Kernel.Review2427Again
+open ReadProgram ReadProgram.Fixtures ReadProgram.Probes Review2427 Laws
+
+/-- No successful signature is lost in the three rejected instances.
+The second operand can have any type. -/
+theorem noUnitResult {I : ChapterInput} {ws : List Owned} {t : MT}
+    (typed : TypedAs I.chapterSetting [.owned Ty.unit,t] ws) :
+    (tableOperation "imin" [] ws).toOption = none ∧
+    (tableOperation "iand" [] ws).toOption = none ∧
+    (tableOperation "ishl.wrap" [] ws).toOption = none := by
+  obtain ⟨a,b,rfl,first,_⟩ := typedAs_two typed
+  change I.typed a (.owned Ty.unit) = true at first
+  have pair : int2? [a,b] = none := by
+    cases a <;> try rfl
+    cases ChapterInput.int_type first
+  have shift : intShift? [a,b] = none := by
+    cases a <;> try rfl
+    cases ChapterInput.int_type first
+  have facts (o : Op) (name : String) (family : OpFamily.ofSpelling? name = some (.op o))
+      (row : ScalarRow) (rows : o.rows = [row]) (miss : row.decode o [] [a,b] = none) :
+      (tableOperation name [] [a,b]).toOption = none := by
+    simp [tableOperation,family,Op.apply,Op.domainAt,rows,miss]
+    rfl
+  exact ⟨facts .imin _ rfl rowImin rfl pair, facts .iand _ rfl rowIand rfl pair,
+    facts .ishlWrap _ rfl rowIshlWrap rfl shift⟩
+
+-- Look up the binding at its original declaration. Compare the slot
+-- recorded at the offset with the slot read at the typed prefix.
+def prefixProbe (program : SourceProgram) : Option (List Bool) := do
+  let r ← (readParallel given program).toOption
+  let mut slots := []
+  for f in r.built.source.fns do
+    let bt ← bodyAt r.built f
+    let bindings := bindingTypes r.built.source r.code.base.params r.params f
+    for (name,t) in bindings do
+      let some u := (show Option MT from t) | none
+      match localAnswer bt f name with
+      | some v => guard (v == u)
+      | none => guard ((bindings.map Prod.fst).count name == 1)
+    for (pos,e) in typedExprs f do
+      let [.node "atom" [.node "place" ks]] := e.kids | continue
+      let q := Tree.node "place" ks
+      for (s,i) in (ks.drop 1).zipIdx do
+        let .leaf _ :: .node .. :: _ := s.kids | continue
+        let (ty,_) ← bt.place pos q i
+        let cell ← indexedStep r s
+        let expected := stepRead r.input.cells bt ty s
+        guard (cell.subscript.isSome == expected.subscript.isSome)
+        slots := cell.subscript.isSome :: slots
+  return slots
+
+def ordinary := small "let xs = array_filled::<u64, 2>(value: 1_u64);\n  let r = &xs[1_u64];"
+#guard (prefixProbe ordinary).any fun slots => !slots.isEmpty && slots.all id
+#guard (prefixProbe lower).any fun slots => !slots.isEmpty && !slots.any id
+#guard [Review2427.checked,canonicalTimes,wrapped "1_u64",many].all fun p => (prefixProbe p).isSome
+
 end Kernel.Review2427Again

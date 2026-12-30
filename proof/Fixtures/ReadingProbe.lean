@@ -48,6 +48,14 @@ def fine {α} (r : Except String α) := match r with
   | .ok _ => false
   | .error why => (stuckOwner why).isSome && stuckOwner why != some StopOwner.contexts
 
+def fitsList (σ : StateSetting) (ts : List σ.Ty) (ws : List Owned) : Bool :=
+  ws.length == ts.length && (ws.zip ts).all fun (w,t) => σ.typed w t
+
+theorem fitsList_typed {σ : StateSetting} {ts : List σ.Ty} {ws : List Owned}
+    (test : fitsList σ ts ws = true) : TypedAs σ ts ws := by
+  obtain ⟨size,each⟩ := Bool.and_eq_true_iff.mp test
+  exact ⟨eq_of_beq size,fun pair mem => List.all_eq_true.mp each pair mem⟩
+
 def probe (p : SourceProgram) : List String := Id.run do
   let b := builtOf given p
   let src := b.source
@@ -86,8 +94,13 @@ def probe (p : SourceProgram) : List String := Id.run do
     if !fixesB (passedEquations prm sp src f) then bad := "passed" :: bad
     if f.results.length != 1 then
       if let some d := sp.declared f.name then
-        if !σ.typed (packResults [.int 8 false 1,val64 2]) d.resultTy ||
-            !f.results.zipIdx.all (fun (r,k) => (σ.field d.resultTy r).map Prod.fst == some k) then bad := "list" :: bad
+        let types := f.results.map (@fieldTyOf σ (some d.resultTy))
+        let values := types.zipIdx.map fun (t,i) => match (show Option MT from t) with
+          | some (.owned (.int bits signed)) => Owned.int bits signed (i+1)
+          | _ => Owned.unit
+        if let some ts := types.mapM id then
+          if fitsList σ ts values && !σ.typed (packResults values) d.resultTy then bad := "packing" :: bad
+        if !f.results.zipIdx.all (fun (r,k) => (σ.field d.resultTy r).map Prod.fst == some k) then bad := "list" :: bad
     for (pos,e) in typedExprs f do
       if !rowKeyRead prm src e then bad := "key" :: bad
       if !nullaryRead prm src e then bad := "nullary" :: bad
@@ -163,7 +176,7 @@ def observations := samples.map probe
   ["plain","expressions","partial","TYPE-5"], [], [], [], ["partial"], [],
   ["arm","expressions","partial","TYPE-5"], [], ["destructure","expressions","partial"],
   ["borrow"], ["expressions","partial"], ["arity","partial"], ["expressions","partial"],
-  ["byteConstruct","TYPE-5"], ["passed"], ["list","passed","TYPE-6"], ["TYPE-6"],
+  ["byteConstruct","TYPE-5"], ["passed"], ["list","packing","passed","TYPE-6"], ["TYPE-6"],
   ["expressions","partial"], [], ["place","expressions","partial","TYPE-7"],
   ["key","expressions","partial","unread"], ["expressions"], [], [], [], ["partial"],
   [], [], ["passed","TYPE-5"]]

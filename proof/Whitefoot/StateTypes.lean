@@ -369,7 +369,7 @@ def calledDecl (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (cal
 
 /-- The type the source fixes of an expression at a position, `rootTy` giving
 each binding's and `pageTy` a page's: a comparison, domain query or truth row gives `Bool`.
-A checked infix has its result determined by the row like a checked call.
+A checked infix must have a type. Its row determines the result.
 Other infix arithmetic gives the left operand's type [OP-17]; a call's its callee's declared result
 [CALL-6]; an exchange's `unit`; a literal's its spelling's; a measure's `u64`
 [OP-15]; and any other place's what it reaches (`sourcePlaceTy`), a page count
@@ -392,7 +392,7 @@ def fixedType (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (root
     else match OpFamily.ofSpelling? (String.join (op.tokens.map (·.text))) with
       | some (.op o) =>
         if o.isQuery then some (some σ.truth)
-        else if o.isChecked then none else some (operandTy sp f pos a)
+        else if o.isChecked then some (sp.exprTy f pos e) else some (operandTy sp f pos a)
       | _ => some (operandTy sp f pos a)
   | [.node "truth_apply" _] => some (some σ.truth)
   | [.node "call" ck] =>

@@ -21,7 +21,7 @@ def integerResult : Op → Option (Ty → Ty)
   | _ => none
 
 set_option maxHeartbeats 1200000 in
-private theorem binary {op : Op} {res : Ty → Ty} (h : integerResult op = some res) :
+theorem binary {op : Op} {res : Ty → Ty} (h : integerResult op = some res) :
     ∃ row, op.rows = [row] ∧ row.admits = admitsInt2 res ∧
       ∀ vs, (row.decode op [] vs).isSome = (int2? vs).isSome := by
   cases op <;> cases h <;> exact ⟨_,rfl,rfl,fun _ => rfl⟩

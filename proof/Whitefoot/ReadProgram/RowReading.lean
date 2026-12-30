@@ -63,15 +63,25 @@ private theorem values {ts : List MT} {ws : List Owned} (typed : TypedAs σ ts w
       rfl
     | _ => cases h
 
-theorem TypesRead.rows_of_lookup (row : Lookup) (sound : ResultsFit row I)
-    (same : (b.source.fns.all fun f => (typedExprs f).all (agrees b o p I row f)) = true) :
+/-- Only signatures with a typed input and a successful evaluation
+need a result comparison. The witness value need not be the one used
+by the consumer. -/
+def ReturningRows (row : Lookup) : Prop :=
+  ∀ f ∈ b.source.fns, ∀ x ∈ typedExprs f, ∀ key args ts,
+    rowApplied p b.source x.2 = some (key,args) →
+    args.map (operandTy sp f x.1) = (ts : List MT).map some →
+    (∃ vs, TypedAs σ ts vs ∧ ((σ).apply key vs).isSome = true) →
+    agrees b o p I row f x = true
+
+theorem TypesRead.rows_returning (row : Lookup) (sound : ResultsFit row I)
+    (same : ReturningRows b o p I row) :
     ∀ f ∈ b.source.fns, ∀ x ∈ typedExprs f, ∀ (r : String) (args : List Tree) (ty : MT)
       (ts : List MT) (ws : List Owned) (w : Owned),
     rowApplied p b.source x.2 = some (r,args) → (sp).exprTy f x.1 x.2 = some ty →
     args.map (operandTy (sp) f x.1) = ts.map some → TypedAs σ ts ws →
     (σ).apply r ws = some w → (σ).typed w ty = true := by
   intro f hf x hx r args ty ts ws w applied expression operands typed result
-  have eq := List.all_eq_true.mp (List.all_eq_true.mp same f hf) x hx
+  have eq := same f hf x hx r args ts applied operands ⟨ws,typed,by rw [result]; rfl⟩
   obtain ⟨us, read, fit⟩ := values I typed
   unfold agrees at eq
   rw [applied, expression] at eq
@@ -83,5 +93,16 @@ theorem TypesRead.rows_of_lookup (row : Lookup) (sound : ResultsFit row I)
   change (tableOperation (rowKeyParts r).1 (rowKeyParts r).2 ws).toOption = some w at result
   cases h : tableOperation (rowKeyParts r).1 (rowKeyParts r).2 ws <;> rw [h] at result <;> cases result
   exact sound _ _ _ _ _ _ lookup fit h
+
+theorem TypesRead.rows_of_lookup (row : Lookup) (sound : ResultsFit row I)
+    (same : (b.source.fns.all fun f => (typedExprs f).all (agrees b o p I row f)) = true) :
+    ∀ f ∈ b.source.fns, ∀ x ∈ typedExprs f, ∀ (r : String) (args : List Tree) (ty : MT)
+      (ts : List MT) (ws : List Owned) (w : Owned),
+    rowApplied p b.source x.2 = some (r,args) → (sp).exprTy f x.1 x.2 = some ty →
+    args.map (operandTy (sp) f x.1) = ts.map some → TypedAs σ ts ws →
+    (σ).apply r ws = some w → (σ).typed w ty = true := by
+  apply TypesRead.rows_returning b o p I row sound
+  intro f hf x hx _ _ _ _ _ _
+  exact List.all_eq_true.mp (List.all_eq_true.mp same f hf) x hx
 
 end Kernel.ReadProgram.Laws

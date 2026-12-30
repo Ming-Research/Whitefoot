@@ -124,6 +124,12 @@ theorem rowSpelling (b : Built) (o : Outer) (sel : Selected) (path : List String
   spelling (hosts := (b.callables.filter (fun c : Callable => !c.bodied)).map Callable.name)
     (src := b.source) (path := path) (r := row) h
 
+theorem operationUndeclared (g : Given) (src : SourceProgram) (p : RowParams) (I : ChapterInput)
+    {name : String} {op : Op} (family : OpFamily.ofSpelling? name = some (.op op)) :
+    (stateParams (builtOf g src) (outerOf (builtOf g src)) p I).declared name = none := by
+  apply Option.not_isSome_iff_eq_none.mp
+  exact apartDeclared _ _ _ _ name op family (callableName g src) (outerName _)
+
 theorem StateReading.total (g : Given) (src : SourceProgram) (sel : Selected) (I : ChapterInput) :
     let b := builtOf g src
     let o := outerOf b

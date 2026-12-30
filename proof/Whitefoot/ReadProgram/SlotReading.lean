@@ -44,21 +44,43 @@ private theorem circularWords {w : Owned} (typed : I.typed w (.owned t) = true)
     exact ⟨h,c,hh,cc⟩
   · contradiction
 
+/-- Only the length and the capacity bound for a circular window
+are needed from the chapter laws. -/
+structure SlotBounds (input : ChapterInput) : Prop where
+  length : ∀ t el w, input.element (.owned t) = some el → input.cells.segmented t = false →
+    input.typed w (.owned t) = true → ∃ n, input.measureNat (.owned t) "len" w = some n
+  capacity : ∀ t el w n c, input.element (.owned t) = some el → input.cells.segmented t = false →
+    input.typed w (.owned t) = true → input.measureNat (.owned t) "len" w = some n →
+    (input.cells.subscript t).reads = true → w.wordAt Layout.cap = some c → n ≤ c
+
+theorem SlotBounds.ofStateLaws (laws : StateLaws I.chapterSetting) : SlotBounds I := by
+  constructor
+  · intro t el w element _ typed
+    obtain ⟨z,len,_⟩ := laws.measure_present (MT.owned t) "len" w typed (laws.element_len (MT.owned t) el element)
+    obtain ⟨n,measured,_⟩ := Option.map_eq_some_iff.mp
+      (show (I.measureNat (.owned t) "len" w).map Int.ofNat = some z from len)
+    exact ⟨n,measured⟩
+  intro t el w n c element plain typed measured reads cap
+  have here : I.chapterSetting.selectsElement (.owned t) = true := by
+    change (!I.cells.segmented t) = true
+    rw [plain]; rfl
+  apply Nat.le_of_not_gt
+  intro lt
+  have len : I.chapterSetting.measure (.owned t) "len" w = some (n : Int) := congrArg (Option.map Int.ofNat) measured
+  have inside : (I.slot (.owned t) w c).isSome = true :=
+    laws.slot_inside (MT.owned t) el w c n typed element here len (by omega) (by omega)
+  obtain ⟨h,_,head,_⟩ := circularWords typed element reads
+  simp [ChapterInput.slot,element,plain,measured,reads,head,cap] at inside
+
 /-- A non-segmented bracket with an element uses the same offset,
 including wraparound at a circular window's capacity. -/
-theorem slotSelects (laws : StateLaws I.chapterSetting) (element : I.element (.owned t) = some el)
+theorem SlotBounds.slotSelects (bounds : SlotBounds I) (element : I.element (.owned t) = some el)
     (plain : I.cells.segmented t = false) :
     SlotSelects I.chapterSetting (.owned t) (I.cells.subscript t) := by
   intro w typed
   change I.typed w (.owned t) = true at typed
-  obtain ⟨z,len,_⟩ := laws.measure_present (MT.owned t) "len" w typed (laws.element_len (MT.owned t) el element)
-  obtain ⟨n,measured,rfl⟩ := Option.map_eq_some_iff.mp
-    (show (I.measureNat (.owned t) "len" w).map Int.ofNat = some z from len)
-  have here : I.chapterSetting.selectsElement (.owned t) = true := by
-    change (!I.cells.segmented t) = true
-    rw [plain]; rfl
-  have selected (j : Nat) (lt : j < n) : ∃ k, I.slot (.owned t) w j = some k :=
-    Option.isSome_iff_exists.mp (laws.slot_inside (MT.owned t) el w j n typed element here len (by omega) (by omega))
+  obtain ⟨n,measured⟩ := bounds.length t el w element plain typed
+  have len : I.chapterSetting.measure (.owned t) "len" w = some (n : Int) := congrArg (Option.map Int.ofNat) measured
   have path (j : Nat) : I.chapterSetting.toRelSetting.slotPath (.owned t) j = Layout.slotPath j := by
     change (if (MT.owned t).isRun then [] else [Layout.slots]) ++ [j] = _
     rw [ChapterInput.typed_no_run (I := I) typed]; rfl
@@ -66,17 +88,21 @@ theorem slotSelects (laws : StateLaws I.chapterSetting) (element : I.element (.o
   | false =>
     refine ⟨n,0,0,len,by simp,fun _ => ⟨rfl,rfl⟩,?_⟩
     intro j lt
-    obtain ⟨k,h⟩ := selected j lt
-    refine ⟨k,h,?_⟩
-    simp [ChapterInput.slot,element,plain,measured,lt,reads] at h
-    rw [path,ChapterInput.plain_slot reads,h]
+    refine ⟨j,?_,by rw [path,ChapterInput.plain_slot reads]⟩
+    change I.slot (.owned t) w j = some j
+    simp [ChapterInput.slot,element,plain,measured,lt,reads]
   | true =>
     obtain ⟨h,c,head,cap⟩ := circularWords typed element reads
     refine ⟨n,h,c,len,fun _ => ⟨Owned.at_of_wordAt head,Owned.at_of_wordAt cap⟩,by simp,?_⟩
     intro j lt
-    obtain ⟨k,e⟩ := selected j lt
-    refine ⟨k,e,?_⟩
-    simp [ChapterInput.slot,element,plain,measured,lt,reads,head,cap] at e
-    rw [path,e.2]
+    have below := Nat.lt_of_lt_of_le lt (bounds.capacity t el w n c element plain typed measured reads cap)
+    refine ⟨(I.cells.subscript t).slot h c j,?_,path _⟩
+    change I.slot (.owned t) w j = some _
+    simp [ChapterInput.slot,element,plain,measured,lt,reads,head,cap,below]
+
+theorem slotSelects (laws : StateLaws I.chapterSetting) (element : I.element (.owned t) = some el)
+    (plain : I.cells.segmented t = false) :
+    SlotSelects I.chapterSetting (.owned t) (I.cells.subscript t) :=
+  (SlotBounds.ofStateLaws laws).slotSelects element plain
 
 end Kernel.ReadProgram.Laws

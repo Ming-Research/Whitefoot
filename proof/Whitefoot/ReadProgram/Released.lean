@@ -67,14 +67,14 @@ theorem diagnostics (read : readParallel g program = .ok r) :
     ReaderTexts.outcome r.built r.outer (selectedOf r.built)⟩
 
 theorem TypesRead.rows (read : readParallel g program = .ok r)
-    (origins : RowOrigins r.built r.outer prm r.input) :
+    (origins : ReturningRows r.built r.outer prm r.input (resultLookup r.input)) :
     ∀ f ∈ (src).fns, ∀ x ∈ typedExprs f, ∀ (key : String) (args : List Tree) (ty : MT)
       (ts : List MT) (ws : List Owned) (w : Owned),
     rowApplied prm src x.2 = some (key,args) → r.params.exprTy f x.1 x.2 = some ty →
     args.map (operandTy r.params f x.1) = ts.map some → TypedAs r.input.chapterSetting ts ws →
     r.input.chapterSetting.apply key ws = some w → r.input.typed w ty = true :=
-  TypesRead.rows_of_lookup r.built r.outer prm r.input _ (resultFits (inventory read))
-    (origins.comparison _ _ _ _)
+  TypesRead.rows_returning r.built r.outer prm r.input _ (resultFits (inventory read))
+    origins
 
 /-- ERR-3 at the actual call table, with its own carried invariants. -/
 theorem outcomesOfCalls (read : readParallel g program = .ok r)
