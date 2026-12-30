@@ -389,6 +389,21 @@ theorem decoded_success {ty : σ.Ty} {result : Option σ.Ty} {r value : Owned}
     exact ⟨vs, tag, parts, k, variants, shape, index, field, pay⟩
   · cases decoded.symm.trans bad
 
+/-- The decoder rules out the success alternative. The input payload
+and the enclosing error can have different tags and field indices. -/
+theorem decoded_failure {ty : σ.Ty} {result : Option σ.Ty} {r failed : Owned}
+    (read : OutcomeRead σ prm src ty result r) (decoded : prm.outcome src r = .ok (false, failed)) :
+    ∃ vs tag parts k y out n, σ.variants ty = some vs ∧ r = .agg false tag parts ∧
+      indexIn "Err" vs = some tag ∧ (σ.payloadField ty "Err" "error").map (·.1) = some k ∧
+      parts.get? k = some (some y) ∧ result = some out ∧ (σ.variants out).bind (indexIn "Err") = some n ∧
+      (σ.payloadField out "Err" "error").map (·.1) = some 0 ∧
+      failed = .agg false n (Parts.ofList [some y]) ∧ σ.typed failed out = true := by
+  obtain ⟨vs, tag, parts, variants, value, cases_⟩ := read
+  rcases cases_ with ⟨_, _, _, _, _, ok⟩ | ⟨index, k, y, out, n, field, pay, res, err, zero, typed, bad⟩
+  · cases ok.symm.trans decoded
+  · cases decoded.symm.trans bad
+    exact ⟨vs, tag, parts, k, y, out, n, variants, value, index, field, pay, res, err, zero, rfl, typed⟩
+
 /-- A deferred failure constructs the enclosing error before the return
 cleanup and the scope ends selected by completion. -/
 theorem delayed_failure_edge (phase : pt.phase = 0) (kind : s.prod = "let_stmt") (form : formOf s = none)
@@ -414,20 +429,38 @@ theorem delayed_failure_edge (phase : pt.phase = 0) (kind : s.prod = "let_stmt")
   subst acts
   exact ⟨ed, List.mem_append_right _ mem, c, ty, tag, y, call, type, live, mem, value, typed⟩
 
-/-- The decoder rules out the success alternative. The input payload
-and the enclosing error can have different tags and field indices. -/
-theorem decoded_failure {ty : σ.Ty} {result : Option σ.Ty} {r failed : Owned}
-    (read : OutcomeRead σ prm src ty result r) (decoded : prm.outcome src r = .ok (false, failed)) :
-    ∃ vs tag parts k y out n, σ.variants ty = some vs ∧ r = .agg false tag parts ∧
-      indexIn "Err" vs = some tag ∧ (σ.payloadField ty "Err" "error").map (·.1) = some k ∧
-      parts.get? k = some (some y) ∧ result = some out ∧ (σ.variants out).bind (indexIn "Err") = some n ∧
-      (σ.payloadField out "Err" "error").map (·.1) = some 0 ∧
-      failed = .agg false n (Parts.ofList [some y]) ∧ σ.typed failed out = true := by
-  obtain ⟨vs, tag, parts, variants, value, cases_⟩ := read
-  rcases cases_ with ⟨_, _, _, _, _, ok⟩ | ⟨index, k, y, out, n, field, pay, res, err, zero, typed, bad⟩
-  · cases ok.symm.trans decoded
-  · cases decoded.symm.trans bad
-    exact ⟨vs, tag, parts, k, y, out, n, variants, value, index, field, pay, res, err, zero, rfl, typed⟩
+/-- Select the continuing edge from the actual outcome. An error with
+cleanup takes the second edge even when both edges reach the same point. -/
+theorem settled_edge (each : ReleasesEach prm) (named : pt.fn = fn.name)
+    (phase : pt.phase = 0) (kind : s.prod = "let_stmt") (form : formOf s = none)
+    (noValue : valueForm? s = none) (passed : propagated? s = some e) {x : String} (binds : bindsAfter s = [x])
+    (decl : declaredCall? prm sp src fn.name e = some dc) (inside : dc.endsRow = false)
+    (nonempty : stmtEdges prm sp src fn pt s rd fuel ≠ [])
+    {act : ActId} {reach : StrandReach} {u store : Store} {own events : List RowEvent}
+    {r : Owned} {ctl : Control SourcePt} (plain : reach.redirect = []) (later : ∀ rs, ctl ≠ .ret rs)
+    (read : OutcomeRead σ prm src dc.decl.resultTy ((sp.declared fn.name).map (·.resultTy)) r)
+    (ran : execRow reach (settling prm src fn pt act s x (followingWith fn.body pt.pos) (.owned r)) u own =
+      .ok store events ctl) :
+    ∃ ed ∈ stmtEdges prm sp src fn pt s rd fuel, ∃ c : SymCall σ,
+      ed.call = some c ∧ c.info.resultTy = dc.decl.resultTy ∧ ed.exit = none ∧
+      ((∃ value, prm.outcome src r = .ok (true, value) ∧
+        ed ∈ mkEdge fn pt [] 0 (followingWith fn.body pt.pos) ed.acts
+          (some { info := c.info, after := succeeding pt.pos 0 x c.info.result, applies := dc.applies }) []) ∨
+      (∃ p ty tag y, prm.outcome src r = .ok (false, .agg false tag (Parts.ofList [some y])) ∧
+        store.get? (returnedSlot act pt.pos 0) = some (.owned (.agg false tag (Parts.ofList [some y]))) ∧
+        σ.typed (.agg false tag (Parts.ofList [some y])) ty = true ∧
+        ed ∈ mkEdge fn pt [] 1 (some ((pt.pos, p), [])) ed.acts
+          (some { info := c.info, after := failing pt.pos 0 (some (ty, tag)) c.info.result ++ returnRest σ prm fn pt s p,
+            applies := dc.applies }) [])) := by
+  rcases settled_continues each named phase plain later ran with
+    ⟨value, decoded, ⟨q, next⟩, _⟩ | ⟨failed, p, decoded, via, written, _⟩
+  · obtain ⟨ed, mem, c, call, type, live, built⟩ :=
+      success_edge phase kind form noValue passed binds decl inside nonempty next
+    exact ⟨ed, mem, c, call, type, live, .inl ⟨value, decoded, built⟩⟩
+  · obtain ⟨ed, mem, c, ty, tag, y, call, type, live, built, value, typed⟩ :=
+      delayed_failure_edge phase kind form noValue passed binds decl inside nonempty via read decoded
+    subst failed
+    exact ⟨ed, mem, c, call, type, live, .inr ⟨p, ty, tag, y, decoded, written, typed, built⟩⟩
 
 /-- Select the exit and its construction from the decoded result of
 this row. Its output type and tag both come from the source reading. -/
