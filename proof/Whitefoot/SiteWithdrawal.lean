@@ -686,3 +686,48 @@ theorem stable_batches {before after : List SPt} {p e : SPt} {k : Nat}
 #print axioms headers_stable
 
 end Kernel.SiteWithdrawal
+
+namespace Kernel.SiteWithdrawal
+
+/-- Every progressing row/call round recalculates the header exclusions
+from the original indices. A run with no such round returns its input. -/
+private theorem recalculated (src : Source) (fn : String) (m : SoloMember)
+    (c : SrcCode (siteStateSetting src)) (fuel : Nat) (initial : Withheld) :
+    let w := m.withheldFrom src fn c fuel initial
+    w = initial ∨
+      underived src fn m (c.withholding { w with headers := [] }) w.headers = w.headers := by
+  induction fuel generalizing initial with
+  | zero => exact .inl rfl
+  | succ n ih =>
+    rw [SoloMember.withheldFrom]
+    dsimp only
+    split
+    · exact .inl rfl
+    · let more := m.refuses src fn c initial
+      let next := { initial with
+        rows := initial.rows ++ more.rows
+        unread := initial.unread ++ more.unread
+        calls := initial.calls ++ more.calls }
+      let code := c.withholding { next with headers := [] }
+      let updated := { next with
+        headers := undrawn src fn m code (innerInvariants fn m code + 1) initial.headers }
+      right
+      rcases ih updated with stop | stable
+      · change m.withheldFrom src fn c n updated = updated at stop
+        let w := m.withheldFrom src fn c n updated
+        change underived src fn m (c.withholding { w with headers := [] }) w.headers = w.headers
+        unfold w
+        rw [stop]
+        exact headers_stable src fn m code initial.headers
+      · exact stable
+
+theorem withheld_headers (src : Source) (fn : String) (m : SoloMember)
+    (c : SrcCode (siteStateSetting src)) :
+    let w := m.withheld src fn c
+    w = {} ∨ underived src fn m (c.withholding { w with headers := [] }) w.headers = w.headers := by
+  unfold SoloMember.withheld
+  apply recalculated
+
+#print axioms withheld_headers
+
+end Kernel.SiteWithdrawal
