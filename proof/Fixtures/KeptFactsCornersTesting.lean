@@ -587,22 +587,26 @@ end Forwarded
 
 /-! ## A row that names one element of its parameter
 
-`setAt(p: &xs, i: vi)`, whose row is `writes(p[i])`. The place a call changes
-ends before a subscript of the row's own (`Env.rowPlace`), so nothing of `xs` is
-known after it, though every other element and the length are kept [STATE-3]
-(#2093). -/
+`setAt(p: &xs, i: vi)`, whose row is `writes(p[i])`. The length is kept even
+when the two indices may coincide. The bound on the other element needs the
+separation [STATE-3] (#2093). -/
 
 namespace RowElement
 
-def st : St := callContinuation stSetting ((stateAtEntry stSetting (sig [("xs", .arr u64, false), ("i", u64, false), ("j", u64, false)]
-    [.rel (lt (n "i") (len (n "xs"))), .rel (lt (n "j") (len (n "xs"))), .rel (.cmp .ne (n "i") (n "j")), is (at_ "xs" "j") 5,
-     is (at_ "xs" "i") 5, is (len (n "xs")) 9])).applyAll [.read "vi" "i" [], .form "rx" "xs" [] (.ref (.arr u64)) none])
+def written (extra : List Stated) : St := callContinuation stSetting ((stateAtEntry stSetting (sig [("xs", .arr u64, false), ("i", u64, false), ("j", u64, false)]
+    ([.rel (lt (n "i") (len (n "xs"))), .rel (lt (n "j") (len (n "xs"))), is (at_ "xs" "j") 5,
+     is (at_ "xs" "i") 5, is (len (n "xs")) 9] ++ extra))).applyAll [.read "vi" "i" [], .form "rx" "xs" [] (.ref (.arr u64)) none])
   { call "setAt" "p" "rx" (.arr u64) with
     values := [("i", "vi")], ctx := { params := [("p", .ref (.arr u64)), ("i", u64)], written := ["p"] }
     contract := { params := ["p", "i"], result := "result", requires := [], ensures := [] } }
+
+def st := written [.rel (.cmp .ne (n "i") (n "j"))]
+
 #guard derived st (is (at_ "xs" "j") 5)
 #guard derived st (is (len (n "xs")) 9)
 #guard !derived st (is (at_ "xs" "i") 5)
+#guard derived (written []) (is (len (n "xs")) 9)
+#guard !derived (written []) (is (at_ "xs" "j") 5)
 
 end RowElement
 
