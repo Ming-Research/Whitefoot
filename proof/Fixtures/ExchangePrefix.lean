@@ -13,7 +13,8 @@ open Kernel RelProbe StateProbe CallPremises
 
 private def slot (i : Nat) : Place := { pl "xs" with path := Layout.slotPath i }
 
-private def middle (i j : Int) := do
+private def middle (i j : Int) :
+    Option (State (elements true) × ArrivalAt (elements true) × SValuation) := do
   let acts := exchange true
   let before := acts.take (acts.length - 2)
   before.foldlM taken (exchanging i j)
