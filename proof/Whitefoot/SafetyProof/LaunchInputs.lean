@@ -191,30 +191,25 @@ theorem PreparedReads.missing {x : String} (mem : x ∈ names)
   rw [h.lookup x mem] at absent
   cases absent
 
+theorem PreparedReads.prepared (h : PreparedReads r s home names value)
+    (next : List (String × Held) → SourcePt) (seen : List (String × Held)) :
+    Row.Prepared r s (readRefs home names seen fun xs => .finish (.goto (next xs))) := by
+  induction names generalizing seen with
+  | nil => exact .finish _
+  | cons x xs ih =>
+    have hx : x ∈ x :: xs := List.mem_cons_self
+    rw [readRefs]
+    refine .read (h.allowed x hx) (h.lookup x hx) (h.reference x hx) (ih ?_ _)
+    exact ⟨fun y hy => h.allowed y (List.mem_cons_of_mem _ hy),
+      fun y hy => h.lookup y (List.mem_cons_of_mem _ hy),
+      fun y hy => h.reference y (List.mem_cons_of_mem _ hy)⟩
+
 /-- All cuts use the entry store, including a cut after repeated reads. -/
 theorem PreparedReads.starts (h : PreparedReads r s home names value)
     (next : List (String × Held) → SourcePt) {row : Row SourcePt} {u : Store} {acc : List RowEvent}
     (path : RowPrefix r (readRefs home names [] fun xs => .finish (.goto (next xs))) s row u acc) :
     row.StartsDefined r u := by
-  have rest : u = s ∧ ∃ todo seen, (∀ x ∈ todo, x ∈ names) ∧
-      row = readRefs home todo seen (fun xs => .finish (.goto (next xs))) := by
-    induction path with
-    | entry => exact ⟨rfl, names, [], fun _ hx => hx, rfl⟩
-    | step _ move ih =>
-      obtain ⟨rfl, todo, seen, sub, rfl⟩ := ih
-      cases todo with
-      | nil => simp only [readRefs] at move; cases move
-      | cons x xs =>
-        simp only [readRefs] at move
-        cases move with
-        | read _ _ _ =>
-          exact ⟨rfl, xs, _, fun _ hx => sub _ (List.mem_cons_of_mem _ hx), rfl⟩
-  obtain ⟨rfl, todo, seen, sub, rfl⟩ := rest
-  cases todo with
-  | nil => exact True.intro
-  | cons x xs =>
-    have hx := sub x (List.mem_cons_self ..)
-    exact ⟨_, _, _, RowAdvance.read rfl (h.allowed x hx) (h.lookup x hx)⟩
+  exact (h.prepared next []).starts path
 
 /-- The continuation receives exactly the values read, in source order. -/
 theorem PreparedReads.run (h : PreparedReads r s home names value)

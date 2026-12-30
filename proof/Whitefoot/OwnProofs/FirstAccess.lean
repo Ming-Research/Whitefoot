@@ -502,6 +502,7 @@ theorem writes_first {α : Type} {g : α → String} {xs : List α}
 
 /-- The first access of an accepted event. -/
 theorem first_of_event {prog : OwnProgram Ty} {fn k : Nat} {e : Ev Ty}
+    (ordinary : e.preparedName = none)
     (clean : (evStep c a e).2 = []) (typed : evTyped c.tc prog fn c.body e = true)
     (named : ∀ p ∈ e.places, Named c a p)
     (target : ∀ p f args ws, e = .update p f args ws → ∀ x, p.root ≠ .constant x)
@@ -600,6 +601,7 @@ theorem first_of_event {prog : OwnProgram Ty} {fn k : Nat} {e : Ev Ty}
       obtain rfl := Option.some.inj h
       exact .at_ (by simp) (through_none quiet) (no_part okp) (fun _ => rp.2)
         (np.root.imp_right fun ⟨x, hx⟩ => ⟨x, hx, rfl⟩)
+  | prepareRef _ => cases ordinary
   | read p =>
     have ready := FirstEvent.access (by simpa [evStep] using clean)
     have n := named p (by simp [Ev.places])
@@ -832,7 +834,7 @@ def FirstAccessesDefined : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P), R.premises m → R.RowsAttemptTheirNode →
     programPlacesNamed R.tc R.pr R.prog = true →
-    R.Running m s st f → (Code.rowAt R.code f.point f.act).StartsDefined st.reach m.store
+    R.PreparationRows → R.Running m s st f → (Code.rowAt R.code f.point f.act).StartsDefined st.reach m.store
 
 namespace FirstAccess
 
@@ -1004,7 +1006,7 @@ theorem named_at (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) {pre
 
 /-- Where the row has made the accesses of the events `pre`, and the store
 readies the next event, that event's first access is defined. -/
-theorem first_defined (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) {pre post : List (Ev Ty)} {e : Ev Ty}
+theorem first_defined (ordinary : d.node.Ordinary) (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) {pre post : List (Ev Ty)} {e : Ev Ty}
     (split : d.node.evs = pre ++ e :: post) (at_ : d.At pre)
     (some_ : evAccesses d.widths d.context (d.after pre) pre.length e ≠ []) (ready : d.Ready (d.after pre)) :
     d.row.StartsDefined d.st.reach d.store := by
@@ -1039,7 +1041,8 @@ theorem first_defined (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     have rows := RowOwners.evs_check _ (Bool.and_eq_true_iff.mp cover).2 d.body d.atNode (Realized.ins_of_stateAt d.body d.state) split
     obtain ⟨places, syms⟩ := named_at named split
     have shape : First d.context (d.after pre) sa := by
-      refine first_of_event (prog := d.R.prog) (fn := d.fn) (d.clean split) typed.1 places
+      refine first_of_event (prog := d.R.prog) (fn := d.fn) (e := e)
+        (ordinary e (by rw [split]; simp)) (d.clean split) typed.1 places
         (fun p f args ws eq x hx => ?_) syms head
       subst eq
       obtain ⟨root, steps⟩ := p
@@ -1116,12 +1119,12 @@ theorem first_defined (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
       · cases held
 
 /-- The same given what the store holds at the boundary. -/
-theorem first_at_boundary
+theorem first_at_boundary (ordinary : d.node.Ordinary)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     {pre post : List (Ev Ty)} {e : Ev Ty} (split : d.node.evs = pre ++ e :: post) (at_ : d.At pre)
     (some_ : evAccesses d.widths d.context (d.after pre) pre.length e ≠ []) (boundary : d.Boundary pre) :
     d.row.StartsDefined d.st.reach d.store := by
-  exact first_defined named split at_ some_ (boundary.ready at_.1)
+  exact first_defined ordinary named split at_ some_ (boundary.ready at_.1)
 
 /-- A reference variable valid on entry to the node holds a reference in the
 store the row starts from. -/
@@ -1133,7 +1136,7 @@ theorem holder_at_start (d : RowPart C P Ty) {x : String} (valid : FirstEvent.Va
   exact ⟨v, name ▸ root⟩
 
 /-- A row that has made no access goes on. -/
-theorem start_defined (d : RowPart C P Ty)
+theorem start_defined (d : RowPart C P Ty) (ordinary : d.node.Ordinary)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) (none_ : d.made = 0) :
     d.row.StartsDefined d.st.reach d.store := by
   have start : d.m.store = d.store ∧ [] = d.events :=
@@ -1152,7 +1155,7 @@ theorem start_defined (d : RowPart C P Ty)
     rw [Nat.zero_add] at count
     subst count
     have same : d.after pre = d.input := fold
-    refine first_defined named split ⟨⟨_, split.symm⟩, ?_⟩ ?_ ?_
+    refine first_defined ordinary named split ⟨⟨_, split.symm⟩, ?_⟩ ?_ ?_
     · rw [none_]
       unfold nodeAccesses
       rw [quiet]
@@ -1178,9 +1181,12 @@ theorem start_defined (d : RowPart C P Ty)
 end RowPart
 
 theorem firstAccessesDefined : FirstAccessesDefined := by
-  intro C P Ty _ _ R m s st f premises attempt named run
+  intro C P Ty _ _ R m s st f premises attempt named prepared run
   have reached := SeqRun.reached_of_premises premises
   obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of reached run
-  exact (RowPart.ofPrefix reached attempt run point body atNode state .entry).start_defined named rfl
+  let d := RowPart.ofPrefix reached attempt run point body atNode state .entry
+  rcases prepared m s st f fn j _ _ node run point d.nodeAtRow with ordinary | reads
+  · exact d.start_defined ordinary named rfl
+  · exact reads.starts .entry
 
 end Kernel
