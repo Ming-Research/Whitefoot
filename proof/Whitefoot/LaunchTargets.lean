@@ -16,10 +16,20 @@ variable {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
 theorem targetAt (path : Ledger.OnPrefix c env ms src n history)
     (f : Frame SourcePt) (t : Nat × String) :
     (siteReading c env history).targets (ms n) f t =
-      headerTarget ((Ledger.along c ms src n).atLaunch c.code.base.params c.code.base.source f)
-        (launchStore (ms n) f) f.act t.2 := by
+      let L := (Ledger.along c ms src n).atLaunch c.code.base.params c.code.base.source f
+      headerTarget L (siteStore c.code.base.source L (ms n) f) f.act t.2 := by
   rw [← path.recorded n (Nat.le_refl _)]
   rfl
+
+/-- Executable selection uses the same opened objects and recorded
+targets as the launch judgment, including after a handle rebind. -/
+theorem selectionAt (path : Ledger.OnPrefix c env ms src n history)
+    (f : Frame SourcePt) (v : Valuation) (q : SitePlace) (x : Place) :
+    let L := (Ledger.along c ms src n).atLaunch c.code.base.params c.code.base.source f
+    x ∈ (memberSelection c.code.base.source L (ms n) f v q).getD [] ↔
+      (siteReading c env history).Selects (ms n) f v q.loc x := by
+  rw [← path.recorded n (Nat.le_refl _)]
+  exact memberSelection_iff c env (ms n) f v q x history
 
 /-- Relate the new records to the original assignment, even when the
 extension chooses a different ledger at unvisited machines. -/
@@ -32,7 +42,8 @@ theorem childRecords (path : Ledger.OnPrefix c env ms src n history)
     ∃ later, Ledger.OnPrefix c env ms src (n + 1) later ∧
       (∀ i ≤ n, later (ms i) = history (ms i)) ∧
       (later (ms (n + 1))).refs child = (launchLedger c env (ms n) f history).refs f.act ∧
-      (later (ms (n + 1))).headers child = (launchLedger c env (ms n) f history).headers f.act := by
+      (later (ms (n + 1))).headers child = (launchLedger c env (ms n) f history).headers f.act ∧
+      (later (ms (n + 1))).opened child = (launchLedger c env (ms n) f history).opened f.act := by
   obtain ⟨later, ext, kept⟩ := path.extend next
   obtain ⟨_, g, _, _, _, _, _, actual, receive⟩ := ext.handoff child fresh born
   have same : g = f := Option.some.inj (actual.symm.trans row)
@@ -55,31 +66,31 @@ numbers belong to the reference through which this row forms the path.
 For a direct formation the initial list is empty, for a copy the suffix
 is empty. -/
 theorem formationNumbers {w : RefFlow} {n : FlowNode} {st : Store} {f : Frame SourcePt}
-    {now : String → LastBound} {r : String} {t : Tree} {q : ResolvedPlace}
+    {now : String → LastBound} {r : String} {t : Formation} {q : ResolvedPlace}
     {prior suffix : List Nat}
-    (forms : (w.reads.stepAt w.names n).forms = some (r, some t))
-    (old : (((w.reads.stepAt w.names n).through.map (w.leaves n now)).map (·.values)).getD [] =
+    (forms : (w.reads.stepAt w.names n).forms.lookup r = some t)
+    (old : (((t.base?.bind (through? w.reads.f n.1)).map (w.leaves n now)).map (·.values)).getD [] =
       prior.map some)
-    (read : w.reads.readFrom n.1 t
-      (((w.reads.stepAt w.names n).through.map (w.leaves n now)).bind (·.target.place)) = some q)
+    (read : w.reads.selection n.1 r t
+      (((t.base?.bind (through? w.reads.f n.1)).map (w.leaves n now)).bind (·.target.place)) = some q)
     (fresh : (q.offsets.drop prior.length).map (fun
       | .lit i => some i
       | .value root _ => countIn st f root
       | _ => none) = suffix.map some) :
     (w.binds n st f now r).values = (prior ++ suffix).map some := by
-  simp only [RefFlow.binds, forms, ite_true, Option.bind_some, old, read,
+  simp only [RefFlow.binds, forms, old, read,
     Option.map_some, Option.getD_some, List.length_map, List.map_append]
   exact congrArg (fun tail => prior.map some ++ tail) fresh
 
 /-- Renaming a captured offset for the new holder changes no selector.
 The visible path may have already been shortened at an earlier header. -/
 theorem formationPlace {w : RefFlow} {n : FlowNode} {st : Store} {f : Frame SourcePt}
-    {now : String → LastBound} {r : String} {t : Tree} {q : ResolvedPlace}
-    (forms : (w.reads.stepAt w.names n).forms = some (r, some t))
-    (read : w.reads.readFrom n.1 t
-      (((w.reads.stepAt w.names n).through.map (w.leaves n now)).bind (·.target.place)) = some q) :
+    {now : String → LastBound} {r : String} {t : Formation} {q : ResolvedPlace}
+    (forms : (w.reads.stepAt w.names n).forms.lookup r = some t)
+    (read : w.reads.selection n.1 r t
+      (((t.base?.bind (through? w.reads.f n.1)).map (w.leaves n now)).bind (·.target.place)) = some q) :
     (w.binds n st f now r).target.place.map (·.place) = some q.place := by
-  simp only [RefFlow.binds, forms, ite_true, FnReads.formed, Option.bind_some, read, Option.map_some]
+  simp only [RefFlow.binds, forms, FnReads.formed, read, Option.map_some]
   split <;> rfl
 
 /-- A header can shorten a description again. Retain any initial segment
@@ -274,7 +285,7 @@ private theorem step {v : Valuation} {before after : Store} {x y : Sel} {a : Ste
     cases a <;> first | exact first | exact absurd kept (by simp [isKept, isPlain])
   | one p =>
     cases a with
-    | field => exact first
+    | field | payload => exact first
     | index t _ | range t _ _ =>
       have direct := direct_of_range (t := t) kept
       cases old : descriptor before p with
@@ -450,7 +461,7 @@ theorem liveShape {T : Type} {tc : TypeCells T} {rt : Root → Option T} {holes 
       cases a with
       | index t _ => exact len rfl t
       | range t _ _ => exact Bool.and_eq_true_iff.mpr ⟨len rfl t, (Bool.and_eq_true_iff.mp old).2⟩
-      | field => rfl
+      | field | payload => rfl
       | _ => exact absurd keep (by simp [isKept, isPlain])
   have walk := prefixes (v := v) kept saved.root (fun i lt a at_ z prev _ => ok i lt a at_ z prev)
   apply List.all_eq_true.mpr
@@ -543,6 +554,26 @@ private theorem completeRead {d : FnReads} {p : SPos} {t : Tree} {entry : Bool}
       · split at steps <;> first | contradiction | exact completeSteps steps ⟨rfl, rfl⟩
   · contradiction
 
+private theorem completeSelection {d : FnReads} {p : SPos} {r : String} {t : Formation}
+    {target : Option TargetPlace} {result : ResolvedPlace}
+    (read : d.selection p r t target = some result)
+    (old : ∀ q, target = some q → Complete q) : Complete result.toTargetPlace := by
+  cases t with
+  | ordinary place =>
+    cases place with
+    | none => simp [FnReads.selection] at read
+    | some tree =>
+      change d.readFrom p tree target = some result at read
+      exact completeRead read old
+  | payload base v j =>
+    unfold FnReads.selection at read
+    obtain ⟨q, path, rfl⟩ := Option.map_eq_some_iff.mp read
+    exact completeStep (completeRead path old) rfl
+  | state =>
+    simp only [FnReads.selection, Option.some.injEq] at read
+    subst result
+    exact ⟨rfl, rfl⟩
+
 /-- A whole path never uses a shortened header anchor. Follow each
 projection's input back to its own defining turn on the same execution. -/
 theorem _root_.Kernel.Ledger.OnPrefix.wholePath
@@ -557,13 +588,13 @@ theorem _root_.Kernel.Ledger.OnPrefix.wholePath
     · subst q
       exact ⟨rfl, rfl⟩
     dsimp only [RefFlow.binds] at bound
-    simp only [forms, ite_true, Option.bind_some] at bound
+    simp only [forms] at bound
     obtain ⟨resolved, read, counted⟩ := Option.bind_eq_some_iff.mp bound
     unfold TargetPlace.counted at counted
     obtain ⟨ns, _, eq⟩ := Option.map_eq_some_iff.mp counted
     subst q
     change Complete resolved.toTargetPlace
-    apply completeRead read
+    apply completeSelection read
     intro base found
     obtain ⟨e, fromName, whole⟩ := Option.bind_eq_some_iff.mp found
     obtain ⟨name, _, eq⟩ := Option.map_eq_some_iff.mp fromName
@@ -588,9 +619,9 @@ theorem liveTarget {T : Type} {tc : TypeCells T} {rt : Root → Option T} {holes
     (formed : shapedAlong siteCells v (launchStore (ms i) f) f.act q.place = true)
     (first : concretize siteCells v (launchStore (ms i) f) f.act q.place =
       some (named (LaunchFrame.rename f) x))
-    (live : Live tc rt holes v (launchStore (ms i) f) (launchStore (ms n) f)
+    (live : Live tc rt holes v (launchStore (ms i) f) (siteLaunchStore c env (ms n) f history)
       f.act q.place (named (LaunchFrame.rename f) x))
-    (saved : Preserved tc rt (launchStore (ms i) f) (launchStore (ms n) f)
+    (saved : Preserved tc rt (launchStore (ms i) f) (siteLaunchStore c env (ms n) f history)
       f.act q.place.root (named (LaunchFrame.rename f) x))
     (k : Nat) (G : TargetMap) :
     (siteReading c env history).targets (ms n) f (0, targetName loop r) =
@@ -608,7 +639,7 @@ theorem liveTarget {T : Type} {tc : TypeCells T} {rt : Root → Option T} {holes
   have last := replay kept saved.root shape first
   have renewed := arrival (ms i) f r k G
   rw [owner, held] at renewed
-  change headerTarget L (launchStore (ms n) f) f.act (targetName loop r) = _
+  change headerTarget L (siteLaunchStore c env (ms n) f history) f.act (targetName loop r) = _
   calc
     _ = TargetIdentities.renew k (launchStore (ms i) f) f.act G (k, r) := by
       rw [← renewed]

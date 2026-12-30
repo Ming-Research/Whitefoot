@@ -50,7 +50,7 @@ theorem answers (launch : LaunchingAt c env (ms n) f)
   rintro p q ask l l' v w ⟨k, k', pair, first, second⟩
   obtain ⟨st, run⟩ := running launch first
   obtain ⟨nums, desc⟩ := read.members st run k k' p q ask l l' v w pair first second
-  exact ⟨answeredAt laws desc (launchStore (ms n) f) f.act, shared first second nums, made laws desc⟩
+  exact ⟨answeredAt laws desc (siteLaunchStore c env (ms n) f history) f.act, shared first second nums, made laws desc⟩
 
 theorem parameters (launch : LaunchingAt c env (ms n) f)
     (read : Reading c env prog r ms n f history)
@@ -70,10 +70,10 @@ theorem parameters (launch : LaunchingAt c env (ms n) f)
   obtain ⟨original, widened⟩ := Bool.and_eq_true_iff.mp says
   intro wide
   cases wide with
-  | false => exact joined row left right original (shared first second nums)
+  | false => exact joined (src₀ := c.code.base.source) (L := launchLedger c env (ms n) f history) row left right original (shared first second nums)
   | true =>
     obtain ⟨hp, hq⟩ := rowCoversApart_paths original
-    have both := joined (v := v) (w := w) (p := p.widened) (q := q.widened) (same := c.code.same p q)
+    have both := joined (src₀ := c.code.base.source) (L := launchLedger c env (ms n) f history) (v := v) (w := w) (p := p.widened) (q := q.widened) (same := c.code.same p q)
       row left right widened (shared first second nums)
     rw [SitePlace.widened_loc hp.1, SitePlace.widened_loc hq.1] at both
     exact both

@@ -49,7 +49,7 @@ example {c : Started SiteCode} {e : Env} {ms : Nat → Machine SourcePt} {src : 
     (value : (siteReading c e (history := history)).value (ms n) f k p v) :
     let L := (Ledger.along c ms src n).atLaunch c.code.base.params c.code.base.source f
     (siteReading c e (history := history)).targets (ms n) f t =
-      headerTarget L (launchStore (ms n) f) f.act t.2 ∧
+      headerTarget L (siteStore c.code.base.source L (ms n) f) f.act t.2 ∧
     ∀ i o, p.offsets[i]? = some o → p.localOffset o = false → launchOffset L f.act o = some (v (.at i)) := by
   dsimp only
   rw [← h.recorded n (Nat.le_refl _)]
@@ -96,7 +96,7 @@ example {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt} {src 
       ∃ i < n, ∃ g w r t,
         rowFrame? (ms i) (src i) = some g ∧
         flowOf c.code.base.params c.code.base.source g.point = some w ∧
-        (w.reads.stepAt w.names (w.nodeAt g.point)).forms = some (r, some t) ∧
+        (w.reads.stepAt w.names (w.nodeAt g.point)).forms.lookup r = some t ∧
         (w.binds (w.nodeAt g.point) (ms i).store g ((history (ms i)).now w.reads g.act) r).whole =
           some q) := by
   obtain ⟨j, le, g, w, _, _, r, _, _, _, _, _, incoming⟩ := h.headerOrigin f key e entry
@@ -130,12 +130,12 @@ example {C P T : Type} [Code C P] [DecidableEq T] {d : RowRun C P T} {event : Ro
 /-- An old index survives a write to its binding. The new range uses
 the two numbers read at this row, in source order. -/
 example (w : RefFlow) (n : FlowNode) (st : Store) (f : Frame SourcePt)
-    (now : String → LastBound) (r base : String) (t : Tree) (q : ResolvedPlace)
+    (now : String → LastBound) (r base : String) (t : Formation) (q : ResolvedPlace)
     (o : SiteOffset) (x y : String) (a b k : Nat)
-    (forms : (w.reads.stepAt w.names n).forms = some (r, some t))
-    (through : (w.reads.stepAt w.names n).through = some base)
+    (forms : (w.reads.stepAt w.names n).forms.lookup r = some t)
+    (through : t.base?.bind (through? w.reads.f n.1) = some base)
     (old : (w.leaves n now base).values = [some k])
-    (read : w.reads.readFrom n.1 t (w.leaves n now base).target.place = some q)
+    (read : w.reads.selection n.1 r t (w.leaves n now base).target.place = some q)
     (offsets : q.offsets = [o, .value x n.1, .value y n.1])
     (lo : countIn st f x = some a) (hi : countIn st f y = some b) :
     (w.binds n st f now r).values = [some k, some a, some b] := by
@@ -175,9 +175,9 @@ example {T : Type} {tc : TypeCells T} {rt : Root → Option T} {holes : List Pla
     (formed : shapedAlong siteCells v (launchStore (ms i) f) f.act q.place = true)
     (first : concretize siteCells v (launchStore (ms i) f) f.act q.place =
       some (LaunchTarget.named (LaunchFrame.rename f) x))
-    (live : LaunchTarget.Live tc rt holes v (launchStore (ms i) f) (launchStore (ms n) f)
+    (live : LaunchTarget.Live tc rt holes v (launchStore (ms i) f) (siteLaunchStore c env (ms n) f history)
       f.act q.place (LaunchTarget.named (LaunchFrame.rename f) x))
-    (saved : LaunchTarget.Preserved tc rt (launchStore (ms i) f) (launchStore (ms n) f)
+    (saved : LaunchTarget.Preserved tc rt (launchStore (ms i) f) (siteLaunchStore c env (ms n) f history)
       f.act q.place.root (LaunchTarget.named (LaunchFrame.rename f) x))
     (k : Nat) (G : TargetMap) :
     (siteReading c env history).targets (ms n) f (0, targetName loop r) =
@@ -407,8 +407,8 @@ def check (c : Case) (w : RefFlow) (loop : SPos) (r : String) :
           TargetIdentities.renew 0 m.store f.act (fun _ => none) (0, r)
         else saved
       if next.members.any (·.2.taken) then
-        let S := launchStore m f
         let A := L.atLaunch params c.source f
+        let S := siteStore c.source A m f
         let fromHead := here.map (·.capture [])
         let fromSite := (headerTarget A S f.act (targetName loop r)).map (·.capture [])
         let a := Place.binding f.act (binderName c.array.1 c.array.2)
@@ -652,15 +652,17 @@ The first child receives all offsets from the pending launch. -/
 example {history : Machine SourcePt → Ledger}
     (path : Ledger.OnPrefix code env ms (fun _ => .strand []) turn history) :
     ∃ later, Ledger.OnPrefix code env ms (fun _ => .strand []) (turn + 1) later ∧
+      (later (ms (turn + 1))).opened ([0], 0) =
+        (launchLedger code env (ms turn) launchFrame history).opened launchFrame.act ∧
       ∀ o, launchOffset (later (ms (turn + 1))) ([0], 0) o =
         launchOffset (launchLedger code env (ms turn) launchFrame history) launchFrame.act o := by
   have flow : (flowOf code.code.base.params code.code.base.source launchFrame.point).isSome = true :=
     by decide +kernel
-  obtain ⟨later, ext, _, refs, headers⟩ :=
+  obtain ⟨later, ext, _, refs, headers, opened⟩ :=
     LaunchTarget.childRecords path boundary.2.2.1 (f := launchFrame)
       (found (rowFrame? (ms turn) (.strand [])) (by decide +kernel))
       (found _ flow) ([0], 0) (by decide +kernel) (by decide +kernel)
-  exact ⟨later, ext, LaunchTarget.inheritedOffsets refs headers⟩
+  exact ⟨later, ext, opened, LaunchTarget.inheritedOffsets refs headers⟩
 
 end AliasRun
 

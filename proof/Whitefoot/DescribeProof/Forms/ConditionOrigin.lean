@@ -97,10 +97,10 @@ theorem condition_listed (reads : StateReading src prm sp bound) (hf : fn ∈ sr
   by_cases kind : s0.stmt.prod = "let_stmt"
   · obtain ⟨v, form, inside, value⟩ := value_part kind (by rw [test]; rfl)
     rw [form, Option.getD_some] at mem
-    obtain ⟨k, x, o, shape, low, shaped, _⟩ := name_after (root_of (stmt_derived reads hf hs)) kind inside
+    obtain ⟨k, x, o, shape, low, readable, _⟩ := name_after (root_of (stmt_derived reads hf hs)) kind inside
       (by rcases value with e | e <;> rw [e] <;> decide)
     have paren : x.text ≠ "(" := fun e => by
-      have p := shaped_text paren_formed shaped e
+      have p := readable_text paren_formed (by decide) readable e
       rw [low] at p
       cases p
     have one : formOf s0.stmt = none := by

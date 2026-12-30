@@ -72,7 +72,7 @@ theorem OnPrefix.extend (h : OnPrefix c env ms src n history)
 
 /-- The selected source runs the launching frame. In an ordered outer
 group its activation can have a different origin from this strand.
-Every fresh child receives both functions from the same pre-binding
+Every fresh child receives all three maps from the same pre-binding
 record. In particular, this preserves inherited offsets at all keys. -/
 theorem OnPrefix.handoff (h : OnPrefix c env ms src (n + 1) history)
     (child : ActId) (fresh : child ∉ (ms n).store.acts)
@@ -83,7 +83,8 @@ theorem OnPrefix.handoff (h : OnPrefix c env ms src (n + 1) history)
       ∀ w, flowOf c.code.base.params c.code.base.source f.point = some w →
         let L := (history (ms n)).atLaunch c.code.base.params c.code.base.source f
         (history (ms (n + 1))).refs child = L.refs f.act ∧
-        (history (ms (n + 1))).headers child = L.headers f.act := by
+        (history (ms (n + 1))).headers child = L.headers f.act ∧
+        (history (ms (n + 1))).opened child = L.opened f.act := by
   rcases LaunchViews.stepAt_launches (h.taken n (Nat.lt_succ_self _)) with
     ⟨_, _, same⟩ | ⟨st, f, members, cells, next, source, site, _⟩
   · simp [same, firstAmong] at born
@@ -94,7 +95,12 @@ theorem OnPrefix.handoff (h : OnPrefix c env ms src (n + 1) history)
   refine ⟨st, f, members, cells, next, source, site, row, ?_⟩
   intro w flow
   rw [h.recorded _ (Nat.le_refl _), along, ← h.recorded n (Nat.le_succ n)]
-  constructor <;> funext key <;> simp only [step, stepIn, row, atLaunch, flow, fresh, born, ↓reduceIte]
+  refine ⟨?_, ?_, ?_⟩
+  · funext key
+    simp only [step, stepIn, row, atLaunch, flow, fresh, born, ↓reduceIte]
+  · funext key
+    simp only [step, stepIn, row, atLaunch, flow, fresh, born, ↓reduceIte]
+  · simp only [step, stepIn, row, atLaunch, flow, leave, fresh, born, ↓reduceIte]
 
 #print axioms OnPrefix.handoff
 
@@ -199,26 +205,18 @@ private theorem boundWhole {w : RefFlow} {f : Frame SourcePt} {st : Store}
     {old : String → LastBound} {r : String} {q : TargetPlace}
     (bound : (w.binds (w.nodeAt f.point) st f old r).whole = some q) :
     (old r).whole = some q ∨
-      ∃ t, (w.reads.stepAt w.names (w.nodeAt f.point)).forms = some (r, some t) ∧
+      ∃ t, (w.reads.stepAt w.names (w.nodeAt f.point)).forms.lookup r = some t ∧
         ∃ ns : List Nat, q.offsets = ns.map SiteOffset.lit := by
   dsimp only [RefFlow.binds] at bound
-  cases forms : (w.reads.stepAt w.names (w.nodeAt f.point)).forms with
+  cases forms : (w.reads.stepAt w.names (w.nodeAt f.point)).forms.lookup r with
   | none => rw [forms] at bound; exact .inl bound
-  | some pair =>
-    obtain ⟨x, t⟩ := pair
-    by_cases same : x = r
-    · subst x
-      cases t with
-      | none => simp [forms] at bound
-      | some tree =>
-        simp only [forms, ite_true] at bound
-        obtain ⟨resolved, _, counted⟩ := Option.bind_eq_some_iff.mp bound
-        unfold TargetPlace.counted at counted
-        obtain ⟨ns, _, eq⟩ := Option.map_eq_some_iff.mp counted
-        subst q
-        exact .inr ⟨tree, rfl, ns, rfl⟩
-    · simp only [forms, ite_eq_right same] at bound
-      exact .inl bound
+  | some t =>
+    simp only [forms] at bound
+    obtain ⟨resolved, _, counted⟩ := Option.bind_eq_some_iff.mp bound
+    unfold TargetPlace.counted at counted
+    obtain ⟨ns, _, eq⟩ := Option.map_eq_some_iff.mp counted
+    subst q
+    exact .inr ⟨t, rfl, ns, rfl⟩
 
 /-- A read falls back to the parameter only when the activation has no
 record for this name. -/
@@ -245,7 +243,7 @@ private theorem stepWhole (dflt : FnReads) {L : Ledger} {m next : Machine Source
     (ref : (L.stepIn flow m s next).refs a r = some e) (path : e.whole = some q) :
     (∃ d b, (L.now d b r).whole = some q) ∨
     ∃ f w t, rowFrame? m s = some f ∧ flow f.point = some w ∧
-      (w.reads.stepAt w.names (w.nodeAt f.point)).forms = some (r, some t) ∧
+      (w.reads.stepAt w.names (w.nodeAt f.point)).forms.lookup r = some t ∧
       (w.binds (w.nodeAt f.point) m.store f (L.now w.reads f.act) r).whole = some q ∧
       ∃ ns : List Nat, q.offsets = ns.map SiteOffset.lit := by
   unfold stepIn at ref
@@ -287,7 +285,7 @@ theorem OnPrefix.wholeOrigin (h : OnPrefix c env ms src n history)
       ∃ i < n, ∃ g w t,
         rowFrame? (ms i) (src i) = some g ∧
         flowOf c.code.base.params c.code.base.source g.point = some w ∧
-        (w.reads.stepAt w.names (w.nodeAt g.point)).forms = some (r, some t) ∧
+        (w.reads.stepAt w.names (w.nodeAt g.point)).forms.lookup r = some t ∧
         (w.binds (w.nodeAt g.point) (ms i).store g ((history (ms i)).now w.reads g.act) r).whole =
           some q) := by
   induction n generalizing d a with

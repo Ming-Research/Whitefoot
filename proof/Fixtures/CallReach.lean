@@ -232,7 +232,7 @@ theorem listed_length : reachedLength true := by
   change some (Held.ref w []) = some h at captured
   cases captured
   obtain rfl := List.mem_singleton.mp mem
-  exact fun _ => rfl
+  exact fun _ _ _ _ => rfl
 
 /-- Physical reach and the compared write still hold without the descriptor
 path, but the state's entry cannot supply any places. -/
@@ -250,7 +250,7 @@ theorem absent_length : ¬ reachedLength false := by
     exact And.intro (.measure (fun _ _ no => by cases no) beside)
       (.measure (u := "u64") Layout.len rfl rfl)
   have found := h.found "v" ty "Slots<u64>" (.ref w []) 1 rfl rfl (List.mem_singleton_self _) rfl
-    lenRow (List.mem_singleton_self _) (matched _)
+    lenRow (List.mem_singleton_self _) [.measure Layout.len] rfl rfl (matched _)
   change false = true at found
   cases found
 
