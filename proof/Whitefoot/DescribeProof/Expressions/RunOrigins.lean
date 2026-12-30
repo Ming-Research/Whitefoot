@@ -230,6 +230,53 @@ theorem RunOrigins.slice_target {name len ref lo hi : String} {mode : RangeMode}
     rfl
   · exact (after.quiet.rootVer parent.root).trans current
 
+/-- Only the earlier operand needs an origin. The taken slice gives
+the ordered sublist of a range, or the physical slots of storage. -/
+theorem RunOrigins.slice_taken (laws : StateLaws σ)
+    {name len ref lo hi : String} {mode : RangeMode} {tr : σ.Ty} {e : Term}
+    {w : SValuation} {parent : RefTarget}
+    (formed : (Act.slice name len ref mode lo hi tr e).formedIn st = true)
+    (taken : ActTaken σ st v a a (.slice name len ref mode lo hi tr e))
+    (after : Later st (st.perform (.slice name len ref mode lo hi tr e)) v w)
+    (value : v.own name = some h) (refers : σ.referent tr = some ty)
+    (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [parent])
+    (range : ∀ b es ks, contentIn (evalAll σ v st) (st.canon ref) = some (.range b es ks) →
+      RunOrigins st v a parent.root (.range b es ks) ty)
+    (storage : ∀ p ks base, contentIn (evalAll σ v st) (st.canon ref) = some (.ref p ks) →
+      (st.tyOf (st.canon ref)).bind σ.referent = some base →
+      RunOrigins st v a parent.root (.ref p ks) base) :
+    let T := st.perform (.slice name len ref mode lo hi tr e)
+    ∃ t, (T.targetsOf T.nodes.length name).filter (RefTarget.selected w (evalAll σ w T)) = [t] ∧
+      t.root = parent.root ∧ t.path = parent.path ∧ T.rootVer t.root = some t.ver ∧ RunOrigins T w a t.root h ty := by
+  refine RunOrigins.slice_target formed after one ?_
+  obtain ⟨_, _, sliced, slots⟩ := taken
+  unfold sliceAt at sliced
+  dsimp only at sliced
+  split at sliced
+  · next target b es ks _ run =>
+    obtain ⟨tc, cells, run⟩ := Option.bind_eq_some_iff.1 run
+    simp only [Bool.and_eq_true] at sliced
+    have eq := Option.some.inj (value.symm.trans (sameHeld_eq sliced.1.2))
+    subst h
+    obtain ⟨b', es', ks', l, u, same, _, _, _, _, source⟩ := runPartOf_parts laws cells run
+    obtain ⟨baseEq, slotsEq, keysEq⟩ := Held.range.inj same
+    subst b'
+    subst es'
+    subst ks'
+    rcases source with ⟨whole, content, bound, sublist⟩ | ⟨content, _⟩
+    · have made : RunMade none a.store l u (.range b whole ks) (.range b es ks) :=
+        ⟨by omega, sublist⟩
+      exact ((range b whole ks content).part made).2
+    · have takenSlots := (slots (by
+        intro r ps keys bad
+        rw [content] at bad
+        cases bad)).1
+      rw [value] at takenSlots
+      obtain ⟨base, _, _, _, _, type, _⟩ := id takenSlots
+      rw [type] at takenSlots
+      exact (storage _ _ _ content type).slots refers takenSlots
+  · cases sliced
+
 /-- Use the unique target requested at the cut, without choosing a
 different holder root for each element. -/
 theorem RunOrigins.at_selected {ref : String} {made t : RefTarget}
