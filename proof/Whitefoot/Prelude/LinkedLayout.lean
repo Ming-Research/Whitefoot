@@ -114,6 +114,36 @@ theorem shared_context {base : Source} {calls : List ((String × Nat) × CallNam
   cases Option.some.inj read
   exact ⟨rfl, List.mem_cons_self⟩
 
+/-- Read the actual test on the effect roots during specialization.
+A declaration with just one owned parameter cannot write through it.
+The same substituted parameter list supplies the contract names. -/
+theorem owned_boundary {inv : Inventory} {app : Application} {sel : Specialization}
+    {p : BoundaryParam Ty}
+    (chosen : specializationOf app.name app.types app.consts inv = some sel)
+    (params : sel.fn.boundary.params = [p]) (owned : p.mode = .owned) :
+    sel.fn.boundary.supplied = true ∧ sel.fn.boundary.row = [] ∧
+    sel.contract.params = [p.name] ∧ ∃ result, sel.fn.boundary.results = [result] := by
+  obtain ⟨f, _, built⟩ := Option.bind_eq_some_iff.mp chosen
+  unfold Function.instantiate Function.instantiateIn at built
+  obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
+  obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
+  obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
+  obtain ⟨ps, _, built⟩ := Option.bind_eq_some_iff.mp built
+  split at built
+  · obtain ⟨ty, _, built⟩ := Option.bind_eq_some_iff.mp built
+    obtain ⟨row, _, built⟩ := Option.bind_eq_some_iff.mp built
+    obtain ⟨_, check, built⟩ := Option.bind_eq_some_iff.mp built
+    obtain ⟨block, _, built⟩ := Option.bind_eq_some_iff.mp built
+    cases Option.some.inj built
+    change ps = [p] at params
+    subst ps
+    have empty : row = [] := by
+      cases row with
+      | nil => rfl
+      | cons e es => simp [guard, owned] at check
+    exact ⟨rfl, empty, rfl, ty, rfl⟩
+  · cases built
+
 /-- For the pure constructor the empty row always projects. Exhibit
 the declaration as well as its entry obligations so a missing lookup
 cannot discharge the context check. -/
@@ -122,13 +152,14 @@ theorem shared_declared {base : Source} {calls : List ((String × Nat) × CallNa
     {i : Nat} {app : Application} {sel : Specialization}
     (index : apps[i]? = some app)
     (chosen : specializationOf app.name app.types app.consts inv = some sel)
-    {p : BoundaryParam Ty} {result : Ty}
+    {p : BoundaryParam Ty}
     (creator : sel.fn.name = "shared_new") (params : sel.fn.boundary.params = [p])
-    (owned : p.mode = .owned) (results : sel.fn.boundary.results = [result])
-    (empty : sel.fn.boundary.row = []) (contract : sel.contract.params = [p.name])
+    (owned : p.mode = .owned)
     (prm : RowParams) {src : Source} (source : src = sourceWithDefinitions c.definitions base calls) :
     ∃ d, (siteStateParams src prm).declared app.id = some d ∧
+      sel.declared (siteStateSetting src) some = some d ∧ d.ctx.supplied = true ∧
       (d.sig app.id).ctx.exchange = false ∧ (p.name, MT.owned p.type) ∈ (d.sig app.id).ctx.params := by
+  obtain ⟨supplied, empty, contract, result, results⟩ := owned_boundary chosen params owned
   let constants := sel.consts.flatMap fun a => (constTerm a).names
   let decl : LinkedDecl := {
     params := [(p.name, p.mode, p.type)], results := [result], waits := sel.fn.boundary.waits,
@@ -144,7 +175,14 @@ theorem shared_declared {base : Source} {calls : List ((String × Nat) × CallNa
     simp only [siteStateParams, lookup, decl]
     exact ⟨_, rfl⟩
   obtain ⟨d, read⟩ := existsDecl
-  exact ⟨d, read, shared_context linked index chosen projected creator params owned results source read⟩
+  refine ⟨d, read, ?_, ?_, shared_context linked index chosen projected creator params owned results source read⟩
+  · rw [← read]
+    simp only [Specialization.declared, siteStateParams, lookup, decl, Boundary.refParams,
+      params, owned, results, supplied, constants]
+    rfl
+  · simp only [siteStateParams, lookup, decl] at read
+    cases Option.some.inj read
+    rfl
 
 theorem marked_iff :
     (c.layout src).supplied pt = some name ↔
