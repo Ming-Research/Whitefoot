@@ -509,7 +509,7 @@ theorem propagation_shape (grown : Grown s) (kind : s.prod = "let_stmt")
   obtain ⟨a, x, b, v, cs, rfl, _, _, _, right⟩ := FormsProof.let_kids (grown _ _ eq) (by rw [← eq]; exact form)
   subst s
   have side : v = "propagate_let_rhs" := by
-    by_contra ne
+    refine Classical.byContradiction fun ne => ?_
     simp [propagated?, Tree.kids, Tree.prod, ne] at passed
   subst v
   have found : cs.find? (·.prod == "expr") = some e := by
@@ -745,8 +745,8 @@ theorem delayed_failure_edge (phase : pt.phase = 0) (kind : s.prod = "let_stmt")
     ∃ ed ∈ stmtEdges prm sp src fn pt s rd fuel, ∃ c : SymCall σ, ∃ ty tag y,
       ed.call = some c ∧ c.info.resultTy = dc.decl.resultTy ∧ ed.exit = none ∧
       ed ∈ mkEdge fn pt [] 1 (some ((pt.pos, p), [])) ed.acts
-        (some { info := c.info, after := failing pt.pos 0 (some (ty, tag)) c.info.result ++ returnRest σ prm fn pt s p,
-          applies := dc.applies }) [] ∧
+        (some { info := c.info, applies := dc.applies,
+                after := failing pt.pos 0 (some (ty, tag)) c.info.result ++ returnRest σ prm fn pt s p }) [] ∧
       failureOf sp fn = some (ty, tag) ∧ failed = .agg false tag (Parts.ofList [some y]) ∧
       σ.typed failed ty = true := by
   obtain ⟨_, _, _, _, y, ty, tag, _, _, _, _, _, result, index, _, value, typed⟩ := decoded_failure read decoded
@@ -780,8 +780,8 @@ theorem settled_edge (each : ReleasesEach prm) (named : pt.fn = fn.name)
         store.get? (returnedSlot act pt.pos 0) = some (.owned (.agg false tag (Parts.ofList [some y]))) ∧
         failureOf sp fn = some (ty, tag) ∧ σ.typed (.agg false tag (Parts.ofList [some y])) ty = true ∧
         ed ∈ mkEdge fn pt [] 1 (some ((pt.pos, p), [])) ed.acts
-          (some { info := c.info, after := failing pt.pos 0 (some (ty, tag)) c.info.result ++ returnRest σ prm fn pt s p,
-            applies := dc.applies }) [])) := by
+          (some { info := c.info, applies := dc.applies,
+                  after := failing pt.pos 0 (some (ty, tag)) c.info.result ++ returnRest σ prm fn pt s p }) [])) := by
   rcases settled_continues each named phase plain later ran with
     ⟨value, decoded, ⟨q, next⟩, _⟩ | ⟨failed, p, decoded, via, written, _⟩
   · obtain ⟨ed, mem, c, call, type, live, built⟩ :=
@@ -867,8 +867,8 @@ theorem exit_failure_taken {T : State (R.setting source)} {pos : SPos} {phase : 
     (spares : Spares T f.readAct a (outcomeName pos))
     (packed : (R.setting source).typed (.agg false k (Parts.ofList [some y])) result = true) :
     let acts := failing (σ := R.setting source) pos phase (some (result, k)) v
-    let b := { a with store := a.store.setRoot (.binding f.readAct (outcomeName pos))
-      (some (.owned (.agg false tag parts))) }
+    let b := { a with
+      store := a.store.setRoot (.binding f.readAct (outcomeName pos)) (some (.owned (.agg false tag parts))) }
     ∃ out, ActsTaken (R.setting source) T acts a b inputs out ∧
       ∀ w, out w → contentIn (evalAll (R.setting source) w (T.applyAll acts))
         ((T.applyAll acts).canon s!"{pos}.0 {"failed"}") = some (.owned (.agg false k (Parts.ofList [some y]))) := by

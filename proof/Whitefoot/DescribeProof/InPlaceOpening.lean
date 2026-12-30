@@ -252,7 +252,7 @@ theorem continuing_routes {R : Reader} {src : SourceProgram}
         take writes phase moved called item form ret passed decl inside op typed ordinary)
     | some x =>
       have kind : s0.stmt.prod = "let_stmt" := by
-        by_contra other
+        refine Classical.byContradiction fun other => ?_
         have no := row_unpropagated h.reads here.mem here.stands other
         rw [RootTypes.rowStmt_none moved, passed] at no
         cases no
