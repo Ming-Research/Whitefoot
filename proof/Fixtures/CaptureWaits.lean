@@ -92,7 +92,7 @@ private def endsHere : Option Bool := do
 #print axioms Kernel.CaptureArrival.Delivery.kept
 #print axioms Kernel.CaptureArrival.Delivery.put
 #print axioms Kernel.CaptureArrival.enter_wait
-#print axioms Kernel.CaptureArrival.WaitingOn.acquired
+#print axioms Kernel.CaptureArrival.WaitingOn.atomic_delivery
 #print axioms Kernel.CaptureArrival.WaitingOn.land
 #print axioms Kernel.CaptureArrival.Chosen.extend_turn
 #print axioms Kernel.CaptureArrival.HostEdits.paths

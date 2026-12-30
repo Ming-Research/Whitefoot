@@ -101,4 +101,56 @@ theorem WaitingOn.acquired {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)}
     rw [stackRootTy_point here dest, ← frames]
     exact ty
 
+/-- The incoming choice for a statement binder has only one possible
+location. Its object comes from the actual row record. No equality of
+reference values is used to identify paths of older holders. -/
+theorem WaitingOn.atomic_delivery {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)}
+    {x : String} {place : RPlace Ty} {guard : AtomicHead Ty} {z : Strand P}
+    {entry : Holder Ty → Loc Ty → Prop} {G : TargetMap}
+    {chosen : Holder Ty → Option (RowSelection Ty)}
+    (wait : WaitingOn d p ms ss start i y)
+    (past : ∀ j, start < j → j < i → d.R.Reached (ms j) ∧ d.R.Arrival (ms j) ∧
+      (ms j).ended = none ∧ d.R.Goes (ms j) (ss j) (ms (j+1)))
+    (reach : d.R.Reached (ms i)) (mode : y.mode = .atomic o hd seen p)
+    (turn : ss i = .strand d.strand)
+    (step : stepAt d.R.code d.R.env (ms i) (ss i) = some (ms (i+1)))
+    (found : (ms (i+1)).strand? d.strand = some z) (run : z.mode = .run)
+    (only : d.node.evs = [.atomicBegin x place guard])
+    (original : Delivery d entry G chosen d.store (d.R.rootTy d.st.frames d.store))
+    (older : ∀ h ∈ d.input.holders, h.invalid = none → ∀ w, chosen h = some w →
+      w.Witness d.R.tc (d.R.val d.m d.f) d.f.act G (ms (i+1)).store
+        (d.R.rootTy z.frames (ms (i+1)).store) d.b h) :
+    Delivery d entry G chosen (ms (i+1)).store (d.R.rootTy z.frames (ms (i+1)).store) := by
+  refine ⟨original.good, ?_⟩
+  intro h mem valid
+  obtain ⟨w, pick, tr, wit⟩ := original.pick h mem valid
+  refine ⟨w, pick, tr, ?_⟩
+  have member : h ∈ (evStep d.context d.input (.atomicBegin x place guard)).1.holders := by
+    rw [d.leaves, only] at mem
+    exact mem
+  by_cases named : h.name ∈ (Ev.atomicBegin x place guard).begun
+  · obtain ⟨obj, _, bound⟩ := (RowBegins.begin_waits (d := d.toRowContext) only).2 h.name named
+    have binder := RowShares.binder_mem (d := d.toRowRun) only named
+    obtain ⟨stored, t, decl, ty⟩ := wait.acquired past reach mode turn step found run binder bound
+    have targets := (RowBegins.begin_holder d.context d.input x place guard).1 h member named
+    have loc := wit.1.2.2.1
+    rw [targets] at loc
+    have held := Option.some.inj (wit.1.1.symm.trans bound)
+    have places := wit.1.2.1
+    rw [held] at places
+    have same : w = ⟨.ref ⟨.state obj, []⟩, [⟨.state obj, []⟩], .path ⟨.state h.name, []⟩⟩ := by
+      have ts : w.targets = [⟨.state obj, []⟩] := Option.some.inj places.symm
+      have path := List.mem_singleton.mp loc
+      cases w with
+      | mk v qs l =>
+        change v = _ at held
+        change qs = _ at ts
+        change l = _ at path
+        rw [held, ts, path]
+    rw [same]
+    exact RowBegins.begin_witness targets stored decl ty
+  · rcases AState.mem_bindStates.mp member with ⟨was, _⟩ | ⟨y, hy, rfl⟩
+    · exact older h was valid w pick
+    · exact (named (List.mem_map.mpr ⟨y, hy, rfl⟩)).elim
+
 end Kernel.CaptureArrival
