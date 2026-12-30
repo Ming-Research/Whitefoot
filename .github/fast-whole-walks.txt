@@ -16,7 +16,6 @@ driver::tests::kernel_corpus::the_sources_answer_every_record_of_the_corpus	-	ch
 driver::tests::redundancy_corpus::the_redundancy_judgments_repeat_over_the_corpus	-	checks every conformance case with the checker's recordings
 driver::pinned_repairs::each_pinned_repair_is_carried_out_by_its_programs	-	takes about 147 s on its own
 driver::pinned_repairs::every_rejection_kind_has_a_repair_pair	-	takes about 87 s on its own
-driver::tests::doc_edit_differential::every_doc_text_gets_the_verdict_a_fresh_build_gives	-	takes about 41 s on its own
 driver::tests::doc_edit_differential::a_walk_of_doc_and_code_edits_agrees_with_fresh_builds_and_reuses_over_docs_alone	-	takes about 37 s on its own
 semantic::tests::kernel_derive::probes::a_guarded_chain_with_a_goal_at_each_join_grows_at_most_five_fold_when_it_doubles	-	took over 10 s in 102 of 124 full gate runs, up to 30 s (works 1513 to 1886, read 2026-12-23)
 semantic::tests::kernel_derive::probes::a_chain_with_an_invariant_at_each_step_grows_at_most_five_fold_when_it_doubles	-	took over 10 s in 102 of 124 full gate runs, up to 28 s (works 1513 to 1886, read 2026-12-23)

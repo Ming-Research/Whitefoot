@@ -108,7 +108,6 @@ sub parse_corpus_part {
 # per-test times of full runs when the parts drift apart.
 my @heavy = (
     ['driver::tests::decided_conditions::no_condition_the_checker_decides_is_contradicted_by_a_run', 58629],
-    ['driver::tests::doc_edit_differential::every_doc_text_gets_the_verdict_a_fresh_build_gives', 24132],
     ['semantic::tests::kernel_derive::probes::a_chain_of_joins_that_move_by_a_joined_part_grows_at_most_five_fold_when_it_doubles', 23506],
     ['driver::tests::doc_edit_differential::a_walk_of_doc_and_code_edits_agrees_with_fresh_builds_and_reuses_over_docs_alone', 22120],
     ['semantic::tests::place_sets::every_decision_on_the_graph_is_that_of_the_listed_places', 13447],
