@@ -50,6 +50,61 @@ theorem OperandPremises.run_operands_at (given : OperandPremises env start recei
     (prefix_operands h hg name listed taken was v holds cover.1 cover.2.1 cover.2.2.1).1
   exact ⟨names, tail, ready, kept⟩
 
+/-- A known parent without a holder comes from a strictly earlier act
+on this edge. The initial temporary of a call continuation is excluded
+because extending the nodes cannot give that result a known target. -/
+theorem OperandPremises.temporary_parent (given : OperandPremises env start received m prior s f K fn rd q written)
+    {st : State (R.setting src)} {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop}
+    {act : Act (R.setting src)} {rest : List (Act (R.setting src))} {ref : String}
+    (edge : OnEdge R src m prior s f (act :: rest) st a inputs)
+    (parent : ref ∈ act.divides) (empty : st.holdersOf ref = [])
+    (typed : ((st.tyOf (st.canon ref)).bind (R.setting src).referent).isSome = true)
+    (known : st.placesKnown ref = true) :
+    ∃ earlier producer since name b c priorVals after,
+      OnEdge R src m prior s f (producer :: (since ++ act :: rest)) earlier b priorVals ∧
+      ActsTaken (R.setting src) earlier [producer] b c priorVals after ∧
+      ActsTaken (R.setting src) (earlier.perform producer) since c a after inputs ∧
+      st = (earlier.perform producer).applyAll since ∧ producer.makesReference? = some name ∧
+      (earlier.perform producer).canon name = st.canon ref ∧
+      ∀ step ∈ since, step.mayEnd = false := by
+  obtain ⟨_, _, h⟩ := given.premises
+  have hg : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some given.fn_
+  have fnName : (SPt.of f.point).fn = fn.name := (RootTypes.named_fn given.fn_).symm
+  obtain ⟨S, a0, pre, tail, vals, listed, rfl, origin, taken⟩ := edge
+  rw [List.append_assoc, List.cons_append] at listed
+  obtain ⟨formed, begins⟩ := transfers_start R src h.accepts h.reads _ _ _ listed
+  have wf := wellFormed_iff.mpr (known_along_static (pre := []) (post := pre ++ act :: (rest ++ tail))
+    h hg listed fnName).1
+  rw [FormsProof.actsFormed_append, Bool.and_eq_true] at formed
+  obtain ⟨sub, wf'⟩ := Identities.acts_ok h.laws pre S wf formed.1
+  obtain ⟨made, kept, initial⟩ : ∃ made, S.temporariesKept made (pre ++ act :: (rest ++ tail)) = true ∧
+      ∀ x ∈ made, S.has x = true ∧ S.placesKnown x = false := by
+    rcases begins with ⟨_, ok⟩ | ⟨T, before, info, state, ok, call, rfl, kept⟩
+    · exact ⟨[], ok, by simp⟩
+    have well := Formed.accepted_wellFormed R src h.accepts h.reads h.laws _ _ state
+    refine ⟨_, kept, ?_⟩
+    intro x mem
+    obtain rfl := List.mem_singleton.mp mem
+    exact result_unknown h.laws (Identities.acts_ok h.laws before T well ok).2 call
+  obtain ⟨now, keptNow, each⟩ := PassedLive.kept_split pre kept
+  simp only [State.temporariesKept, Bool.and_eq_true] at keptNow
+  have divided := List.all_eq_true.1 keptNow.1.1.2 ref parent
+  simp only [Bool.or_eq_true, Bool.not_eq_true', List.contains_iff_mem] at divided
+  simp [typed, empty] at divided
+  rcases each _ divided with ⟨mem, _⟩ | ⟨before, producer, since, name, rfl, makes, safe, eq⟩
+  · obtain ⟨has, unknown⟩ := initial _ mem
+    have cannot := (HeldReferences.known_in wf wf' sub has).trans unknown
+    have ok := (RootTypes.formed_cons formed.2).1
+    unfold State.placesKnown at cannot
+    rw [known_canon _ _ (canon_of_has wf' (PassedLive.parent_known ok parent))] at cannot
+    exact absurd (known.symm.trans cannot) (by decide)
+  obtain ⟨b, priorVals, first, later⟩ := FormsProof.taken_split before taken
+  obtain ⟨c, after, one, remaining⟩ := FormsProof.taken_split [producer] (ys := since) later
+  refine ⟨S.applyAll before, producer, since, name, b, c, priorVals, after,
+    ⟨S, a0, before, tail, vals, ?_, rfl, origin, first⟩, one, remaining,
+    RootTypes.applyAll_append S before (producer :: since), makes, eq, safe⟩
+  simpa only [List.append_assoc, List.cons_append] using listed
+
 end Edge
 
 variable {σ : StateSetting} {st : State σ} {a : ArrivalAt σ} {v : SValuation}
