@@ -277,12 +277,17 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {a : ArrivalAt (R.setting src)}
 
+<<<<<<< HEAD
 /-- The versions go on following the arrival's store through more acts of an edge.
 What is asked of the acts that change the store is `FollowsAfter`, which a
 strand's row gives while it is ready and an edge's own check gives of a strand
 that waits. -/
 theorem acts_follow (laws : StateLaws (R.setting src))
     (change : ∀ act : Act (R.setting src), act.changesStore = true → FollowsAfter R src m prior s f act)
+=======
+theorem more_follow (laws : StateLaws (R.setting src))
+    (writes : ∀ act : Act (R.setting src), act.changesStore = true → FollowsAfter R src m prior s f act)
+>>>>>>> 08d1598a8b464e1c070fa53a6af6ef2caadd2610
     (state : R.stateAt src (SPt.of f.point) = some st0) (wf : st0.WellFormed = true)
     (formed : ∀ acts, (SPt.of f.point, some st0, acts) ∈ (R.symbolic src).transfers (R.derives src) →
       st0.actsFormed acts = true)
@@ -302,6 +307,7 @@ theorem acts_follow (laws : StateLaws (R.setting src))
     rw [List.append_nil]
     exact now
   | act :: todo, before, b, mid, first, now, rest, edge, stated, each, owned => by
+<<<<<<< HEAD
     obtain ⟨b', out, one, weaker, tail⟩ : ∃ b' out,
         ActsTaken (R.setting src) (st0.applyAll before) [act] b b' mid out ∧
         (∀ v, out v → FromAct (st0.applyAll before) act b b' mid v) ∧
@@ -348,6 +354,48 @@ theorem acts_follow (laws : StateLaws (R.setting src))
         exact own
     rw [List.append_assoc] at go
     exact go
+=======
+    cases rest with
+    | cons _ _ _ _ b' _ _ _ taken rest =>
+      have one : ActsTaken (R.setting src) (st0.applyAll before) [act] b b' mid
+          (FromAct (st0.applyAll before) act b b' mid) := .cons _ _ _ _ _ _ _ _ taken (.nil _ _ _)
+      have eq : st0.applyAll (before ++ [act]) = (st0.applyAll before).perform act := by
+        rw [State.applyAll_append]
+        rfl
+      obtain ⟨after, mem⟩ := edge
+      have next : ∀ v, FromAct (st0.applyAll before) act b b' mid v →
+          CoversUnder (R.setting src) (st0.applyAll (before ++ [act])) b' v →
+            versionsFollow (R.setting src) (st0.applyAll (before ++ [act])) v b' = true := by
+        rw [eq]
+        cases changes : act.changesStore with
+        | true =>
+          exact writes act changes _ _ _
+            ⟨st0, _, before, todo ++ after, inputs, by simpa using mem, rfl, .point _ _ state stands, first⟩
+            _ _ one now
+        | false =>
+          have all := formed _ mem
+          rw [List.append_assoc, actsFormed_append, Bool.and_eq_true] at all
+          have here := all.2
+          simp only [List.cons_append, State.actsFormed, Bool.and_eq_true] at here
+          have whole := acts_wellFormed laws wf all.1
+          cases crossed : DescribeProof.Formed.crosses act with
+          | false =>
+            exact act_follows laws whole here.1 (leaves_store changes (stated act List.mem_cons_self)) crossed now
+          | true =>
+            obtain ⟨root, rfl⟩ := each act List.mem_cons_self crossed
+            have own := owned [] root todo rfl
+            rw [List.append_nil] at own
+            exact leave_follows whole own now
+      have go := more_follow laws writes state wf formed stands todo (before ++ [act]) (first.append one) next
+        (by rw [eq]; exact rest) ⟨after, by simpa using mem⟩
+        (fun x hx => stated x (List.mem_cons_of_mem act hx)) (fun x hx => each x (List.mem_cons_of_mem act hx))
+        fun pre root post eq => by
+          have own := owned (act :: pre) root post (by rw [eq]; rfl)
+          rw [List.append_assoc]
+          exact own
+      rw [List.append_assoc] at go
+      exact go
+>>>>>>> 08d1598a8b464e1c070fa53a6af6ef2caadd2610
 
 /-- After the acts a row has taken of its edge, none of which writes an effect or
 opens an object's state and by which only roots of the function's own leave, the versions follow
@@ -363,7 +411,11 @@ theorem along_follows {done : List (Act (R.setting src))} (laws : StateLaws (R.s
     (owned : ∀ pre root post, done = pre ++ .leave root :: post → (st0.applyAll pre).formal? root = none) :
     ∀ v, held v → CoversUnder (R.setting src) (st0.applyAll done) a v →
       versionsFollow (R.setting src) (st0.applyAll done) v a = true :=
+<<<<<<< HEAD
   acts_follow laws (fun act => writes.follows s f ready act) along.state wf formed along.stands done [] (.nil _ _ _) (start st0 along.state)
+=======
+  more_follow laws (writes.follows s f ready) along.state wf formed along.stands done [] (.nil _ _ _) (start st0 along.state)
+>>>>>>> 08d1598a8b464e1c070fa53a6af6ef2caadd2610
     along.taken edge stated each owned
 
 end Edge

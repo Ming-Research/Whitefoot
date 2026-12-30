@@ -107,7 +107,7 @@ theorem stage_taken (borrows : HostArgumentBorrowsPresent) (matchHost : HostRefe
         (∀ fn args status dest, c ≠ .endExecution fn args status dest) := by
       refine ⟨?_, ?_, ?_, ?_⟩
       · rintro entry args dest resume rfl
-        obtain ⟨e', is, enters⟩ := fired
+        obtain ⟨e', is, enters, _⟩ := fired
         obtain rfl := same is
         exact CallShape.not_entered kids resolved enters
       · rintro entry args dest next walk rfl

@@ -131,6 +131,7 @@ def nullaryRead (prm : RowParams) (src : Source) (e : Tree) : Bool :=
     | _ => true
   | _ => true
 
+<<<<<<< HEAD
 /-- Whether a source moves each part of a binding as an operand, out of no
 element. -/
 def partsDirect (src : Source) : Bool :=
@@ -154,6 +155,20 @@ theorem partsDirect_iff {src : Source} : PartsMovedDirectly src ↔ partsDirect 
 
 /-- What the kernel decides of a source that writes no invariant, no
 separation certificate and no range parameter, and its reading. -/
+=======
+/-- Whether an expression that calls a source function writes one argument for
+each parameter. -/
+def argumentsRead (prm : RowParams) (src : Source) (e : Tree) : Bool :=
+  match e.kids with
+  | [.node "call" ck] =>
+    match resolveCall prm src (.node "call" ck) with
+    | .function name => (src.fn? name).all fun g => (callArgs ck).length == g.params.length
+    | _ => true
+  | _ => true
+
+/-- What the kernel decides of a source that writes no invariant and no
+separation certificate, and its reading. -/
+>>>>>>> 08d1598a8b464e1c070fa53a6af6ef2caadd2610
 structure ReadingFacts (src : Source) (prm : RowParams) (sp : SourceStateParams σ) : Prop where
   names : (src.fns.map (·.name)).Nodup
   roots : ∀ f ∈ src.fns, (bindingRoots f).Nodup
@@ -359,8 +374,11 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
     rw [constants x] at h
     exact absurd h (by simp)
   counts := counts
+<<<<<<< HEAD
   words := words
   step := step
+=======
+>>>>>>> 08d1598a8b464e1c070fa53a6af6ef2caadd2610
   arguments := by
     intro f hf x hx e he ck kids name g callee found
     have h := List.all_eq_true.mp (List.all_eq_true.mp (List.all_eq_true.mp facts.arguments f hf) x hx) e he

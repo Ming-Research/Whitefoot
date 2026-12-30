@@ -118,12 +118,21 @@ theorem leaves_first
 
 /-- A root leaves scope: the next arrival has as its history the trace with the
 ends of all that have left. The root is a binding whose end the row has on this
+<<<<<<< HEAD
 way, or one no valid reference of the trace selects a place of, as those that only acts
 have. -/
 theorem leave_step {hist : Array Event → σ.History} (reads : ReadsTrace σ hist) {root : String}
     (valid : Reader.validAt st act t ends a = true) (refs : RefsLast st act t a)
     (place : a.place root = some (.binding act root))
     (known : Root.binding act root ∈ ends ∨ Unselected t (.binding act root)) :
+=======
+way, or one no valid reference of the activation selects a place of, as those that only
+acts have. -/
+theorem leave_step_own {hist : Array Event → σ.History} (reads : ReadsTrace σ hist) {root : String}
+    (valid : Reader.validAt st act t ends a = true) (refs : RefsLast st act t a)
+    (place : a.place root = some (.binding act root))
+    (known : Root.binding act root ∈ ends ∨ OwnUnselected t act (.binding act root)) :
+>>>>>>> 08d1598a8b464e1c070fa53a6af6ef2caadd2610
     ∃ h, historyLeft st a { a with history := h } root = true ∧
       Reader.validAt (st.leave root) act t ends { a with history := h } = true ∧
       RefsLast (st.leave root) act t { a with history := h } := by
@@ -174,6 +183,20 @@ theorem leave_step {hist : Array Event → σ.History} (reads : ReadsTrace σ hi
             rw [mine] at eq
             exact (mem_leave.1 hx).2 (Root.binding.inj eq).2.symm
           · exact absurd mine (known _ _ _ _ last was q sel)
+<<<<<<< HEAD
+=======
+
+/-- `leave_step_own` where no valid reference of any activation selects a place of
+the root. -/
+theorem leave_step {hist : Array Event → σ.History} (reads : ReadsTrace σ hist) {root : String}
+    (valid : Reader.validAt st act t ends a = true) (refs : RefsLast st act t a)
+    (place : a.place root = some (.binding act root))
+    (known : Root.binding act root ∈ ends ∨ Unselected t (.binding act root)) :
+    ∃ h, historyLeft st a { a with history := h } root = true ∧
+      Reader.validAt (st.leave root) act t ends { a with history := h } = true ∧
+      RefsLast (st.leave root) act t { a with history := h } :=
+  leave_step_own reads valid refs place (known.imp_right fun un => un.own)
+>>>>>>> 08d1598a8b464e1c070fa53a6af6ef2caadd2610
 
 end Leaves
 

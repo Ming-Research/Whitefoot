@@ -530,7 +530,9 @@ import Fixtures.StartedArgumentsTesting
 import Fixtures.ConstantBindingsTesting
 import Fixtures.TakenParts
 import Fixtures.JoinHistories
+import Fixtures.WaitingJoins
 import Fixtures.BodyReturns
+import Fixtures.ReturnedWrites
 import Fixtures.ArgumentStores
 import Fixtures.FunctionEnds
 import Fixtures.RowPrefixes

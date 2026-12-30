@@ -37,6 +37,7 @@ private def u8 : Ty := .int 8 false
 private def u64 : Ty := .int 64 false
 def ownTy (n : String) : Ty := .named (.program Kernel.bundleModule n) [] [] []
 def slots1 : Ty := Ty.prelude "Slots" [u8] [.lit 1]
+def slots2 : Ty := Ty.prelude "Slots" [u8] [.lit 2]
 def boxed (t : Ty) : Ty := Ty.prelude "Box" [t]
 def shared (t : Ty) : Ty := Ty.prelude "Shared" [t]
 def optional (t : Ty) : Ty := Ty.prelude "Option" [t]
@@ -123,6 +124,7 @@ def Prog.setting (p : Prog) : StateSetting := p.input.chapterSetting
 def Prog.tyOf (p : Prog) (ts : List String) : Option Ty :=
   let known : List (String × Ty) :=
     [("u8", u8), ("u64", u64), ("unit", .unit), ("Bool", Ty.bool), ("Box<u8>", boxed u8), ("Slots<u8,1>", slots1),
+     ("Slots<u8,2>", slots2),
      ("Slots<u64,2>", Ty.prelude "Slots" [u64] [.lit 2]),
      ("Slots<u64,4>", Ty.prelude "Slots" [u64] [.lit 4]),
      ("Shared<u8>", shared u8), ("Result<u8,u8>", Ty.prelude "Result" [u8, u8])] ++ p.spelled ++
@@ -192,8 +194,12 @@ def Prog.placeTy (p : Prog) (place : Tree) : Option MT :=
           | [.leaf _, .leaf f] =>
             if (p.input.measureCell t f.text).isSome then some (.owned u64)
             else (p.input.field t f.text).map (·.2)
+<<<<<<< HEAD
           | .leaf o :: _ :: rest => if o.text == "[" && !hasNode rest "range_tail" then p.input.element t else none
           | _ => none
+=======
+          | _ => p.input.element t
+>>>>>>> 08d1598a8b464e1c070fa53a6af6ef2caadd2610
   | _ => none
 
 def Prog.atomTy (p : Prog) (a : Tree) : Option MT :=

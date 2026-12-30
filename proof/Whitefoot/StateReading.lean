@@ -268,6 +268,7 @@ def InstanceArgumentsWritten (src : Source) (prm : RowParams) : Prop :=
       InstanceExpression prm src pt pi marked e → instanceOf? prm src pt.fn marked e = some (t, as) →
       as.length = t.params.length
 
+<<<<<<< HEAD
 /-- Each result of a library or host function that a call names is the field of
 its index in the type of the value the call returns [FN-1]. The function has no
 body in the source, so `PlacesRead.lists`, which reads the names from a
@@ -309,6 +310,16 @@ update is put back where it was taken, and is none of these [OP-12]. -/
 def PartsMovedDirectly (src : Source) : Prop :=
   ∀ f ∈ src.fns, ∀ pos ∈ fnPositions f, ∀ s0, stmtAt f.body pos = some s0 → ∀ e ∈ rowExprs s0.stmt,
     ∀ a ∈ (operandsOf e).drop (updateOperands s0.stmt), directPart a = true
+=======
+/-! ## The arguments of a call -/
+
+/-- Each call of a source function that a statement's row evaluates writes one
+argument for each parameter [GRAM-8]. -/
+def ArgumentsWritten (src : Source) (prm : RowParams) : Prop :=
+  ∀ f ∈ src.fns, ∀ x ∈ statementsOf f, ∀ e ∈ rowExprs x.2.stmt, ∀ ck, e.kids = [.node "call" ck] →
+    ∀ name g, resolveCall prm src (.node "call" ck) = .function name → src.fn? name = some g →
+      (callArgs ck).length = g.params.length
+>>>>>>> 08d1598a8b464e1c070fa53a6af6ef2caadd2610
 
 /-! ## The condition -/
 
@@ -399,9 +410,12 @@ named constants hold at the start of an execution.
   reference's [CONST-2].
 - `counts`: each value of `u64` is a value of the type a length is read at
   [MSR-1].
+<<<<<<< HEAD
 - `words`: a value of that type is one of `u64`, so that a loop's counter has
   the row of its update at each value it holds [GRAM-13].
 - `step`: the 1 that a loop's update adds is a `u64` [GRAM-13].
+=======
+>>>>>>> 08d1598a8b464e1c070fa53a6af6ef2caadd2610
 - `arguments`: a call of a source function writes one argument for each
   parameter (`ArgumentsWritten`), so a row that pairs the two leaves no
   argument out [GRAM-8]. It speaks of source functions alone, and not of a
@@ -478,8 +492,11 @@ structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams 
     σ.referent ty = none ∧ ∃ w, (x, w) ∈ bound ∧ σ.typed w ty = true ∧
       ∀ z, k = some z → ∃ bits signed, w = .int bits signed z
   counts : ∀ z : Int, inRange 64 false z = true → σ.typed (.int 64 false z) (σ.int 64 false) = true
+<<<<<<< HEAD
   words : ∀ z : Int, σ.typed (.int 64 false z) (σ.int 64 false) = true → inRange 64 false z = true
   step : sp.litTy (.int 64 false 1) = some (σ.int 64 false)
+=======
+>>>>>>> 08d1598a8b464e1c070fa53a6af6ef2caadd2610
   arguments : ArgumentsWritten src prm
   integers : ∀ (bits : Nat) (signed : Bool) (z : Int) (ty : σ.Ty), σ.typed (.int bits signed z) ty = true →
     ty = σ.int bits signed

@@ -173,8 +173,12 @@ theorem row_named {s e : Tree} (mem : e ∈ rowExprs s) : s.prod ≠ "" ∧ s.pr
 
 /-- A statement of the source that binds one name, with an expression of its row,
 has one of the shapes. -/
+<<<<<<< HEAD
 theorem row_kids {s e : Tree} (grown : Grown s) (form : s.prod = "let_stmt" → formOf s = none)
     (mem : e ∈ rowExprs s)
+=======
+theorem row_kids {s e : Tree} (grown : Grown s) (form : formOf s = none) (mem : e ∈ rowExprs s)
+>>>>>>> 08d1598a8b464e1c070fa53a6af6ef2caadd2610
     (single : s.prod = "return_stmt" → s.kids.filter (·.prod == "expr") = [e]) : RowKids e s := by
   have whole : ∀ {p : String}, p ≠ "" → s.prod = p → s = .node p s.kids := fun {p} some_ is => by
     cases s with
@@ -206,8 +210,12 @@ theorem row_kids {s e : Tree} (grown : Grown s) (form : s.prod = "let_stmt" → 
     obtain rfl : e = .node "expr" e0 := by simpa [rowExprs, Tree.prod, Tree.kids] using mem
     exact .gives x y rfl
   by_cases lets : s.prod = "let_stmt"
+<<<<<<< HEAD
   · have form := form lets
     have eq := whole (by decide) lets
+=======
+  · have eq := whole (by decide) lets
+>>>>>>> 08d1598a8b464e1c070fa53a6af6ef2caadd2610
     obtain ⟨x, y, z, v, cs, kids, _, _, _, right⟩ := FormsProof.let_kids (grown _ _ eq) (by rw [← eq]; exact form)
     rw [kids] at eq
     rw [eq] at mem form ⊢
