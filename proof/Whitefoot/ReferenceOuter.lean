@@ -200,7 +200,7 @@ theorem plainRow (rows : code.hasRunRows = true) (checked : outerChecked code ro
     exact outside _
   | some fn =>
     simp only [noLoop, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
-    have name : fn.name = pt.fn := eq_of_beq (List.find?_some known)
+    have name : fn.name = pt.fn := by simpa using List.find?_some known
     have all := List.all_eq_true.mp checked fn (List.mem_of_find?_eq_some known)
     cases info : posInfo fn pt.pos with
     | none =>
@@ -358,7 +358,7 @@ theorem away (ok : ReferenceRun c.code) (tested : ReferenceControls.checked c.co
       intro q eq
       refine ⟨keep q eq, ?_⟩
       intro plain
-      simp [inside, SourcePt.inside, plain, role] at eq
+      simp [SourcePt.inside, plain, role] at eq
     rcases ReferenceControls.goes ok tested past run noSite role last with
       ⟨q, rfl⟩ | ⟨_, _, q, rfl⟩ <;> exact next q same
 
