@@ -61,7 +61,7 @@ inherited there stay the same, and each of them and each object it holds or
 has begun on lives (`Kept`), also once it has completed. It holds no object
 of its own at the launch. -/
 theorem keptAlong {Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
-    {den : Denotes Q} {T : Place → Owned → Prop} {m : Machine P}
+    {den : Denotes Q} {T : CellDomain} {m : Machine P}
     (facts : MemberFacts c env J V den T m) (live : m.ended = none) {y : StrandId} {k : MemberKey}
     {start : Machine P} (birth : MemberStart c env m y k start) :
     ∃ t₀ : Strand P, start.strand? y = some t₀ ∧ t₀.holding = [] ∧
