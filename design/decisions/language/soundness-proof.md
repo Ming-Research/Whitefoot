@@ -112,12 +112,12 @@ The Lean state reads a call's type invariants as postconditions over the result 
 - rejected: an agent proposed only adding premises that leave the failing cases out of the statement; the owner rejected it, because a call that writes a range whose element type has an invariant would stay unproved, and the later correction would redo every proof resting on it.
 
 ### decision lean-forwarded-measures-share-the-direct-read
-In the Lean model a protected measure read through a forwarded reference uses the same numerical atom and scalar as a direct read of that measure on the same version and path. An existing scalar must be available on every arm where it is reused. The actual observation supplies the type evidence.
-- rejected: the owner declined to connect independent reads by additional derivation equalities because those consume the atom allowance and leave distinct readings at a join.
+Lean shares the direct atom and scalar for a forwarded protected measure on the same version and path when available on every arm. The actual observation supplies type evidence.
+- rejected: an agent proposed linking separate measure reads by derivation equalities; the owner rejected it, because they consume the atom allowance and leave distinct readings at a join.
 
 ### decision lean-forwarded-measures-check-each-observation
-Each protected measure occurrence in a mapped contract gives a value only when the actual observation and the version selected for that occurrence both give the same number. At return an entry read uses the saved pre-write version and an exit read uses the version after the writes. The check leaves other reads on the actual observation and requires no content on inactive arms.
-- rejected: relying on agreement only when the return observations are supplied leaves later valuations free to shift both lengths while preserving their difference.
+Lean defines each protected contract measure only if the actual and selected readings agree on a number. At return, entry uses the saved version and exit uses the version after writes.
+- rejected: an agent proposed checking agreement only when supplying return observations; the owner rejected it, because later valuations could shift both lengths while preserving their difference. Checking each selected read leaves other observations intact and needs no inactive arm's content.
 
 ### decision l8-lookups-take-only-whether-a-length-admits-the-index
 A Lean call comparison takes of the length an element or a segment is looked up by only whether it admits the index, and leaves out no accepted call for a length.
