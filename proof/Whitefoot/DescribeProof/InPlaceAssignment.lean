@@ -136,14 +136,14 @@ theorem split_call_leaves {σ : StateSetting} {e : SymEdge σ}
 
 /-- The row that resumed after the operation took exactly the acts
 before the scope ends of the original call edge. -/
-theorem resumed_walk {fn : SourceFn} {names extra : List String} {first : List (Act (R.setting src))}
+theorem resumed_walk {fn : SourceFn} {pt : SourcePt} {names extra : List String} {first : List (Act (R.setting src))}
     {k : Nat} {target : Option Arrival}
     {r : StrandReach} {t : Store} {events : List RowEvent} {ctl : Control SourcePt}
     {e : SymEdge (R.setting src)} {c actual : SymCall (R.setting src)}
-    (mem : e ∈ mkEdge fn f.point names k target before (some c) [])
+    (mem : e ∈ mkEdge fn pt names k target before (some c) [])
     (called : e.call = some actual)
     (went : WentBy R src m prior s f st inputs (some a) r
-      (mkEdge fn f.point names k target c.after none []) first [] extra t events ctl) :
+      (mkEdge fn pt names k target c.after none []) first [] extra t events ctl) :
     ∃ (d : SymEdge (R.setting src)) (roots : List String), ∃ aside b out,
       d.dst = e.dst ∧ d.passed = e.passed ∧
       actual.after = first ++ (extra ++ roots).map Act.leave ∧

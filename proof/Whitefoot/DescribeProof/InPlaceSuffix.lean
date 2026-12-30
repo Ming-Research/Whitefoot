@@ -83,14 +83,58 @@ private theorem assignment_closes (straight : reach.redirect = [])
     intro eq
     exact binder_ne_displaced x pt.pos (Root.binding.inj eq).2.symm
 
+/-- The local statement uses phase zero. Its call acquires the leaves
+of the saved operands when the edge is lifted back to the actual point. -/
+theorem second_resumed_walk {R : Reader} {src : SourceProgram} {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt}
+    {st : State (R.setting src)} {inputs : SValuation → Prop} {a : ArrivalAt (R.setting src)}
+    {fn : SourceFn} {names extra held : List String} {first before : List (Act (R.setting src))}
+    {k : Nat} {target : Option Arrival} {r : StrandReach} {t : Store}
+    {events : List RowEvent} {ctl : Control SourcePt}
+    {e : SymEdge (R.setting src)} {c actual : SymCall (R.setting src)}
+    (mem : e ∈ mkEdge fn (opening f.point) names k target before (some c) [])
+    (called : (leaving f.point held e).call = some actual)
+    (within_ : Formed.Within first)
+    (went : WentBy R src m prior s f st inputs (some a) r
+      (mkEdge fn (opening f.point) names k target c.after none []) first [] extra t events ctl) :
+    ∃ (d : SymEdge (R.setting src)) (roots : List String) taken late aside b out,
+      d.dst = (leaving f.point held e).dst ∧ d.passed = (leaving f.point held e).passed ∧
+      Formed.walkLeaves (leaving f.point held e) actual.after = (late, first ++ taken) ∧
+      taken ++ late = (extra ++ roots ++ held).map Act.leave ∧
+      GoingFrom R src m prior s f st inputs (some a) r d t events ctl first [] extra roots aside b out := by
+  obtain ⟨gone, shape, _⟩ := resumed_edge mem
+  obtain ⟨d, roots, aside, b, out, dst, passed, suffix, going⟩ := resumed_walk mem shape went
+  simp only [leaving, shape, Option.some.injEq] at called
+  subst actual
+  obtain ⟨taken, late, split, whole⟩ := split_call_leaves
+    (e := leaving f.point held e) within_ (extra ++ roots ++ held)
+  refine ⟨d, roots, taken, late, aside, b, out, ?_, ?_, ?_, whole, going⟩
+  · simpa only [leaving, shape] using dst
+  · simpa only [leaving, shape] using passed
+  · change c.after ++ gone.map Act.leave = first ++ (extra ++ roots).map Act.leave at suffix
+    rw [List.map_append, ← List.append_assoc, ← suffix] at split
+    exact split
+
+/-- Convert the saved pairs to the exact list of names appended by
+open_second. Each name is an owned binding of the current activation. -/
+theorem second_spent_names {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt}
+    {move : PartMove} {events : List RowEvent}
+    (off : ∀ name ∈ move.names f.point.pos,
+      Unselected (m.emit s (events.map RowEvent.toEvKind)).trace (.binding f.readAct name.2)) :
+    ∀ x ∈ move.held.map (fun z => binderName z.1 f.point.pos), referentBinding x = none ∧
+      Unselected (m.emit s (events.map RowEvent.toEvKind)).trace (.binding f.readAct x) := by
+  intro x mem
+  obtain ⟨⟨n, atom⟩, held, rfl⟩ := List.mem_map.1 mem
+  exact ⟨binder_own _ _, off (n, binderName n f.point.pos) (List.mem_map.2 ⟨(n, atom), held, rfl⟩)⟩
+
 /-- The control following the target write determines which prefix to
 replay. This also covers an occupied target whose old value is a reference. -/
-theorem second_assignment_history {R : Reader} {src : SourceProgram}
+theorem second_assignment_unselected {R : Reader} {src : SourceProgram}
     {w : Witness R} {permits : HostPermits} {env : Env} {start : EntryStart} {received : start.Formed}
     {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt}
     {strand : Strand SourcePt} {fn : SourceFn} {s0 : Tree} {initial : State (R.setting src)}
     {inputs : SValuation → Prop} {move : PartMove} {x e : Tree} {dc : DeclaredCall (R.setting src)}
-    {p : Tree} {name : String × String}
+    {p : Tree}
     {store : Store} {events : List RowEvent} {ctl : Control SourcePt}
     (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
@@ -99,19 +143,15 @@ theorem second_assignment_history {R : Reader} {src : SourceProgram}
     (moved : partMove? (scopeAt fn f.point.pos) s0.stmt = some move)
     (kids : RowKids x s0.stmt) (item : (rowExprs move.stmt).head? = some e)
     (decl : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = some dc)
-    (inside : dc.endsRow = false) (member : name ∈ move.names f.point.pos)
+    (inside : dc.endsRow = false)
     (phase : f.point.phase = afterPartMove) (kind : move.stmt.prod = "set_stmt")
     (target : move.stmt.kids.find? (·.prod == "place") = some p)
     (expr : move.stmt.kids.find? (·.prod == "expr") = some e)
     (ordinary : ∀ q, ctl = .goto q → q.caller = none)
-    (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events ctl)
-    {next : Machine SourcePt} {current : State (R.setting src)} {b : ArrivalAt (R.setting src)}
-    (ends : EndsQuiet m next s events) (before : RootsFrom initial current)
-    (bound : RefsLast initial f.readAct next.trace b)
-    (valid : ∀ root, (R.setting src).refValid b.history root = refValid next.trace root)
-    (place : b.place = (R.reading src m prior s f).place) :
-    historyLeft current b b name.2 = true := by
-  refine second_history ends before bound valid place member ?_
+    (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events ctl) :
+    ∀ name ∈ move.names f.point.pos,
+      Unselected (m.emit s (events.map RowEvent.toEvKind)).trace (.binding f.readAct name.2) := by
+  intro name member
   obtain ⟨z, held, rfl⟩ := List.mem_map.1 member
   have mem : x ∈ rowExprs s0.stmt := by rw [kids.rows]; exact List.mem_cons_self
   have W := RootTypes.row_written (RootTypes.root_of (RootTypes.stmt_derived h.reads here.mem here.stands)) mem
@@ -273,15 +313,14 @@ theorem quiet_settling (prm : RowParams) (src : Source) (fn : SourceFn)
   · exact quiet_returning _ _ _ _ _ _ _
   · exact quiet_outside _
 
-/-- Use the recorded row, including its actual suffix, to discharge the
-history comparison. No equality between the operand and row traces is needed. -/
+/-- Use the actual suffix after the operation. The scope walk adds
+any consumptions owed by the control to this trace. -/
 theorem SecondSpent.after_operation {R : Reader} {src : SourceProgram}
-    {made next : Machine SourcePt} {earlier : List (Machine SourcePt)} {s : StrandId}
+    {made : Machine SourcePt} {s : StrandId}
     {g : Frame SourcePt} {move : PartMove} {own events : List RowEvent}
     {strand : Strand SourcePt} {store u : Store} {ctl : Control SourcePt}
     {fn : SourceFn} {stmt e : Tree} {scope : List (String × String)} {fuel : Nat}
     {resume : Held → Row SourcePt} {callee : String} {targs : List String} {v : Owned}
-    {first current : State (R.setting src)} {b : ArrivalAt (R.setting src)}
     (spent : SecondSpent made s g move own) (found : made.strand? s = some strand)
     (row : execRow strand.reach (Code.rowAt (R.code src) g.point g.act) made.store [] = .ok store events ctl)
     (resolved : (R.source src).fn? g.point.fn = some fn)
@@ -290,14 +329,11 @@ theorem SecondSpent.after_operation {R : Reader} {src : SourceProgram}
     (shape : Code.rowAt (R.code src) g.point g.act =
       withExpr (R.params src) (R.source src) g.readAct scope fuel e resume)
     (called : CalledInPlace R src made s g callee targs u own v)
-    (quiet : Quiet strand.reach (resume (.owned v))) (ends : EndsQuiet made next s events)
-    (before : RootsFrom first current) (bound : RefsLast first g.readAct next.trace b)
-    (valid : ∀ root, (R.setting src).refValid b.history root = refValid next.trace root)
-    (place : b.place = (R.reading src made earlier s g).place)
-    {name : String × String} (member : name ∈ move.names g.point.pos) :
-    historyLeft current b b name.2 = true := by
+    (quiet : Quiet strand.reach (resume (.owned v))) :
+    ∀ name ∈ move.names g.point.pos,
+      Unselected (made.emit s (events.map RowEvent.toEvKind)).trace (.binding g.readAct name.2) := by
   have ran := operation_continuation found row resolved read item shape called
   obtain ⟨suffix, rfl, later⟩ := quiet _ _ _ _ _ ran
-  exact second_history ends before bound valid place member (spent name member suffix later)
+  exact fun name member => spent name member suffix later
 
 end Kernel.DescribeProof.InPlaceCalls
