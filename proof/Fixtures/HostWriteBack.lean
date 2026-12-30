@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.HostStore
 import Whitefoot.DescribeProof.HostParts
 import Whitefoot.DescribeProof.BodyEdges
 import Whitefoot.DescribeProof.HostOrder
@@ -56,6 +57,19 @@ example {σ : StateSetting} {st : State σ} {v : SValuation} {a : ArrivalAt σ}
   apply HostCalls.resolve_whole laws formed bare mem cover only target held type typed
   intro _ _ _ other
   exact (other ⟨q, ks, rfl, ordinary, plain, root, empty⟩).elim
+
+-- Even a short reply lists every selected element. If every element of
+-- each affected formal is covered, no residual observation can remain.
+example {σ : StateSetting} {st : State σ} {v : SValuation} {a b : ArrivalAt σ}
+    {ws : List (String × Place)}
+    (all : ∀ r ver, (r, ver) ∈ st.roots → ∀ d, st.formal? r = some d →
+      (∃ z, (r, z) ∈ ws) → ∀ p c ty,
+      StateProof.Iterations.FormalParts st d (evalAll σ v st) a.entry a.store r ver p c ty →
+      ∀ u ∈ heldPlaces c, (r, u) ∈ ws) :
+    Returns.PartialObservations st v a b ws := by
+  apply HostCalls.host_observations
+  intro r ver mem d formal hit p c ty parts _ _ u held off
+  exact (off u (all r ver mem d formal hit p c ty parts u held) (ov_covers_refl u)).elim
 
 -- The control's saved address and next point must both come from the
 -- statement, even when the call waits.
