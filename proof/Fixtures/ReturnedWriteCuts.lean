@@ -366,7 +366,7 @@ example {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : SValuation
       (∃ i, RowStep.measure i ∈ e.path.steps) →
       (∀ f ∈ body.row, f.cat = .writes → f.path.param = d.parameter →
         f.path.below <+: e.path.below → f.path.below = e.path.below) →
-      ∃ (c : Place) j b u, z.below e.path.below = c.below [j] ∧ j ≠ Layout.slots ∧
+      ∃ c : Place, ∃ j b u, z.below e.path.below = c.below [j] ∧ j ≠ Layout.slots ∧
         RowEdit.addressTy tc a.store rt c = some b ∧ tc.elem b = some u)
     (edits : a.store = last ∨ Relation.TransGen (fun s t : Store =>
       ∃ p value ty, s.put p value = some t ∧ RowEdit.addressTy tc s rt p = some ty ∧
@@ -420,7 +420,7 @@ example {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermit
       (∃ i, RowStep.measure i ∈ e.path.steps) →
       (∀ other ∈ body.row, other.cat = .writes → other.path.param = d.parameter →
         other.path.below <+: e.path.below → other.path.below = e.path.below) →
-      ∃ (c : Place) j t, z.below e.path.below = c.below [j] ∧ j ≠ Layout.slots ∧
+      ∃ c : Place, ∃ j t, z.below e.path.below = c.below [j] ∧ j ≠ Layout.slots ∧
         (d.parameter, t, .ref) ∈ body.params ∧ (∀ x, z.root ≠ .constant x) ∧
         (∀ rt, RowEdit.addressTy (R.cells src) a.entry rt z = some t →
           FitsBelow (R.cells src) a.entry rt z →
@@ -460,7 +460,7 @@ example {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermit
       (∃ i, RowStep.measure i ∈ e.path.steps) →
       (∀ other ∈ body.row, other.cat = .writes → other.path.param = d.parameter →
         other.path.below <+: e.path.below → other.path.below = e.path.below) →
-      ∃ (c : Place) j t, z.below e.path.below = c.below [j] ∧ j ≠ Layout.slots ∧
+      ∃ c : Place, ∃ j t, z.below e.path.below = c.below [j] ∧ j ≠ Layout.slots ∧
         (d.parameter, t, .ref) ∈ body.params ∧ (∀ x, z.root ≠ .constant x) ∧
         (∀ rt, RowEdit.addressTy (R.cells src) a.entry rt z = some t →
           FitsBelow (R.cells src) a.entry rt z →

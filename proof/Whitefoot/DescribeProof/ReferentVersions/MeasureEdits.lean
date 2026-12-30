@@ -48,7 +48,7 @@ theorem RowStart.measures_of_typed_edits {σ : StateSetting} {st : State σ} {in
       (∃ i, RowStep.measure i ∈ e.path.steps) →
       (∀ f ∈ body.row, f.cat = .writes → f.path.param = d.parameter →
         f.path.below <+: e.path.below → f.path.below = e.path.below) →
-      ∃ (c : Place) j b u, z.below e.path.below = c.below [j] ∧ j ≠ Layout.slots ∧
+      ∃ c : Place, ∃ j b u, z.below e.path.below = c.below [j] ∧ j ≠ Layout.slots ∧
         RowEdit.addressTy tc a.store rt c = some b ∧ tc.elem b = some u)
     (edits : a.store = last ∨ Relation.TransGen (fun s t : Store =>
       ∃ p value ty, s.put p value = some t ∧ RowEdit.addressTy tc s rt p = some ty ∧

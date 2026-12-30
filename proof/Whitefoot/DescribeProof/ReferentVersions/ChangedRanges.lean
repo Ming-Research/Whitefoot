@@ -363,7 +363,7 @@ theorem RowStart.returned_indexed_range {last : Store} {base : RunBase} {es keys
     elem mem terminal physical
   obtain ⟨j, other⟩ := List.mem_iff_getElem?.mp hz
   have ordinal : i = j := by
-    rcases Bool.or_eq_true.mp hit with over | under
+    rcases Bool.or_eq_true_iff.mp hit with over | under
     · exact placesApart_index held.1.1.2 slot other (ov_covers_trans above over) (covers_self z)
     · exact placesApart_index held.1.1.2 slot other above under
   subst j

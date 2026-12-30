@@ -203,7 +203,7 @@ theorem RowStart.argument_contents {R : Reader} {src : SourceProgram} {w : Witne
   have known := last.formal formal
   have saved := (last.saved r d known).trans cap
   rw [(unplaced_kept taken ⟨v, given⟩).2.1] at saved
-  rw [ownedAt_suffix, ownedAt_suffix]
+  rw [Place.below, ownedAt_suffix, ownedAt_suffix]
   suffices same : ownedAt b.store z = ownedAt a.store z by rw [same]
   refine along_store (fun c => ownedAt c.store z = ownedAt a.store z) taken
     (fun _ _ _ => rfl) ?_ v given cover

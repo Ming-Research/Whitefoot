@@ -35,7 +35,7 @@ theorem RowStart.measures_at_call {R : Reader} {src : SourceProgram} {w : Witnes
       (∃ i, RowStep.measure i ∈ e.path.steps) →
       (∀ other ∈ body.row, other.cat = .writes → other.path.param = d.parameter →
         other.path.below <+: e.path.below → other.path.below = e.path.below) →
-      ∃ (c : Place) j t, z.below e.path.below = c.below [j] ∧ j ≠ Layout.slots ∧
+      ∃ c : Place, ∃ j t, z.below e.path.below = c.below [j] ∧ j ≠ Layout.slots ∧
         (d.parameter, t, .ref) ∈ body.params ∧ (∀ x, z.root ≠ .constant x) ∧
         (∀ rt, RowEdit.addressTy (R.cells src) a.entry rt z = some t →
           FitsBelow (R.cells src) a.entry rt z →
