@@ -4,6 +4,7 @@ import Whitefoot.DescribeProof.Returns.Covering
 import Whitefoot.DescribeProof.Returns.EntryNode
 import Whitefoot.DescribeProof.CallWriteApart
 import Whitefoot.DescribeProof.ClauseReads.Return
+import Whitefoot.DescribeProof.Returns.OrderedOperands
 import Whitefoot.DescribeProof.Returns.Reads
 import Whitefoot.DescribeProof.Returns.Selection
 import Whitefoot.DescribeProof.Returns.Shown
@@ -252,12 +253,13 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
       obtain ⟨dest, empty⟩ := List.mem_filter.mp hd
       exact clear d dest (Option.isNone_iff_eq_none.mp empty)
     intro v hv cov
+    have ordered := ordered_operands well formed (values v hv cov) (initial v hv cov) op
     refine ⟨ran, ?_⟩
     exact transfer R w permits src env start received h free m prior so s f.readAct
       made earlier g strand store events entry passed dests resume row q before info after st inputs a1 args
       at_ given k rs atEnd ends last n later ret next y first actual gives selects passedTo op hop
       actualSig ty written inst matched executed (same.gives op) same.places
-      v hv cov (values v hv cov) a2 (restored.taken v hv cov)
+      v hv cov (values v hv cov) ordered a2 (restored.taken v hv cov)
       restored.kept ran
   have taken := restored.taken
   have kept := restored.kept

@@ -25,24 +25,6 @@ private theorem selected_targets (st : State σ) (r : String) (v : SValuation)
     cases root : st.rootVer t.root <;> cases pick : t.selected v (evalAll σ v st) <;>
       simp [root, pick, ih]
 
-/-- At a reference keep the original selection witness. It identifies
-the captured argument even if the table operand cannot be evaluated. -/
-inductive OrderedOperands (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store) :
-    List TableOperand → List (RootEntry σ.toRelSetting) → Prop where
-  | nil : OrderedOperands σ st v s [] []
-  | value {args params x w} {e : RootEntry σ.toRelSetting}
-      (held : e.held = .owned w) (ty : st.tyOf x = some e.ty)
-      (read : contentValue (evalAll σ v st) x = some w)
-      (rest : OrderedOperands σ st v s args params) :
-      OrderedOperands σ st v s (.value x :: args) (e :: params)
-  | ref {args params ty} {ts : List TableTarget} {t : TableTarget} {e : RootEntry σ.toRelSetting}
-      (only : (ts.filter fun u => u.target.selected v (evalAll σ v st)) = [t])
-      (read : contentIn (evalAll σ v st) t.src.ref = some e.held)
-      (typed : st.tyOf t.src.ref = some e.ty) (refers : σ.referent e.ty = some ty)
-      (target : targetAt σ st v s t.target e.held ty = true)
-      (rest : OrderedOperands σ st v s args params) :
-      OrderedOperands σ st v s (.ref ts :: args) (e :: params)
-
 theorem ordered_operands (well : st.WellFormed = true) (formed : info.formedIn st = true)
     (args : ReturnArgs σ st info v params)
     (initial : ∀ e ∈ params, ∀ r ty, info.refs.lookup e.name = some r → σ.referent e.ty = some ty →

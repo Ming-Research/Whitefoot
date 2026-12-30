@@ -62,6 +62,24 @@ def bodyResult {σ : StateSetting} (info : CallInfo σ) (act : ActId) (rs : List
     RootEntry σ.toRelSetting :=
   ⟨info.contract.result, .binding act info.contract.result, .owned (packResults rs), info.resultTy⟩
 
+/-- At a reference keep the original selection witness. It identifies
+the captured argument even if the table operand cannot be evaluated. -/
+inductive OrderedOperands (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store) :
+    List TableOperand → List (RootEntry σ.toRelSetting) → Prop where
+  | nil : OrderedOperands σ st v s [] []
+  | value {args params x w} {e : RootEntry σ.toRelSetting}
+      (held : e.held = .owned w) (ty : st.tyOf x = some e.ty)
+      (read : contentValue (evalAll σ v st) x = some w)
+      (rest : OrderedOperands σ st v s args params) :
+      OrderedOperands σ st v s (.value x :: args) (e :: params)
+  | ref {args params ty} {ts : List TableTarget} {t : TableTarget} {e : RootEntry σ.toRelSetting}
+      (only : (ts.filter fun u => u.target.selected v (evalAll σ v st)) = [t])
+      (read : contentIn (evalAll σ v st) t.src.ref = some e.held)
+      (typed : st.tyOf t.src.ref = some e.ty) (refers : σ.referent e.ty = some ty)
+      (target : targetAt σ st v s t.target e.held ty = true)
+      (rest : OrderedOperands σ st v s args params) :
+      OrderedOperands σ st v s (.ref ts :: args) (e :: params)
+
 /-- The remaining version comparison for #2274. The actual entry
 and exit stores come from the supplied run. The caller's stores come
 from evaluating the arguments and replaying the listed writes. -/
@@ -95,6 +113,8 @@ def SuppliedTableTransfer : Prop :=
       windowPlaces (parameters k.act info passed) = windowPlaces (R.enteredWith src sig next s f) →
     ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       ReturnArgs (R.setting src) (st.applyAll before) info v (parameters k.act info passed) →
+      OrderedOperands (R.setting src) (st.applyAll before) v a1.store
+        (tableCall (st.applyAll before) info op).operands (parameters k.act info passed) →
     ∀ a2, TakenAfter R src (m :: prior) s made earlier g store events (.call entry passed dests resume)
         (callPlaces (R.setting src) (st.applyAll before) info v a1.store) a1 a2 (parameters k.act info passed) atEnd →
       (∀ y, atEnd.strand? s = some y → StrandLocal.SameOn (KeptRoot s y.holding k.act) atEnd.store
