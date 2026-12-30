@@ -1,3 +1,5 @@
+import Whitefoot.DescribeProof.Forms.ListArrival
+import Whitefoot.DescribeProof.Forms.SecondRow
 import Whitefoot.DescribeProof.Forms.RootsApart
 import Whitefoot.DescribeProof.Forms.Hidden
 import Whitefoot.DescribeProof.ListCallTypes
@@ -21,6 +23,61 @@ open FormsProof
 variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st : State (R.setting src)} {inputs : SValuation → Prop}
   {a : ArrivalAt (R.setting src)}
+
+/-- The local phase of an opening is zero even when its actual row
+follows a partial move. Use the predecessor of the actual frame to
+select the same restoration that supplied the row reading. -/
+theorem opening_origin {strand : Strand SourcePt} {fn : SourceFn} {stmt item : Tree}
+    {pi : PosInfo} {rd : ActReads (R.setting src)} {fuel : Nat}
+    {written : Tree → Tree} {gone : List String}
+    (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
+    (here : Here R src m prior s f strand fn stmt st inputs)
+    (row : OpenAt (R.params src) (R.stateParams src) (R.source src) fn f.point stmt pi rd fuel written gone)
+    (inside : RootTypes.Each (HeldOrigin.Contains pi.stmt) item) :
+    RowOrigin R src f fn rd f.point.pos written item := by
+  have source : HeldOrigin.FromRow (R.params src) (R.source src) fn f.point pi.stmt written item := by
+    rcases row.either with ⟨_, _, id_, _⟩ | ⟨move, second, moves, _, back, same, _⟩
+    · exact .inl id_
+    · exact .inr ⟨(none, move), ListStage.second_held here accepts reads laws second moves,
+        fun _ eq => nomatch eq, (here.listed accepts reads).2.2, back, same, inside⟩
+  exact source.origin row.reads
+
+/-- A target and an expression in the rewritten statement both supply
+their own suffixes. A sibling's subscript cannot stand for this one. -/
+theorem opening_place_origin {strand : Strand SourcePt} {fn : SourceFn} {stmt item : Tree}
+    {pi : PosInfo} {rd : ActReads (R.setting src)} {fuel : Nat}
+    {written : Tree → Tree} {gone : List String}
+    (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
+    (here : Here R src m prior s f strand fn stmt st inputs)
+    (row : OpenAt (R.params src) (R.stateParams src) (R.source src) fn f.point stmt pi rd fuel written gone)
+    (mem : item ∈ ownNodes true (pi.stmt.size + 1) pi.stmt)
+    (kind : item.prod = "place" ∨ item.prod = "expr") :
+    RowOrigin R src f fn rd f.point.pos written item := by
+  refine opening_origin accepts reads laws here row fun k below _ => ⟨item, mem, ?_, below⟩
+  rcases kind with eq | eq <;> rw [eq] <;> decide
+
+/-- The operation operand and the subsequent destination belong to
+the same assignment row, including when its operands were held. -/
+theorem opening_set_origins {strand : Strand SourcePt} {fn : SourceFn} {stmt p e : Tree}
+    {pi : PosInfo} {rd : ActReads (R.setting src)} {fuel : Nat}
+    {written : Tree → Tree} {gone : List String}
+    (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
+    (here : Here R src m prior s f strand fn stmt st inputs)
+    (row : OpenAt (R.params src) (R.stateParams src) (R.source src) fn f.point stmt pi rd fuel written gone)
+    (kind : pi.stmt.prod = "set_stmt")
+    (target : pi.stmt.kids.find? (·.prod == "place") = some p)
+    (expr : pi.stmt.kids.find? (·.prod == "expr") = some e) :
+    RowOrigin R src f fn rd f.point.pos written e ∧ RowOrigin R src f fn rd f.point.pos written p := by
+  have live : Listed.erased true pi.stmt.prod = false := by rw [kind]; decide
+  have place := RootTypes.found_prod target
+  have value := RootTypes.found_prod expr
+  constructor
+  · exact opening_place_origin accepts reads laws here row
+      (RootTypes.own_child (Nat.le_succ _) (Listed.own_self live) (List.mem_of_find?_eq_some expr)
+        (by rw [value]; decide) (by simp [Listed.nestedIn, value])) (.inr value)
+  · exact opening_place_origin accepts reads laws here row
+      (RootTypes.own_child (Nat.le_succ _) (Listed.own_self live) (List.mem_of_find?_eq_some target)
+        (by rw [place]; decide) (by simp [Listed.nestedIn, place])) (.inl place)
 
 /-- A continuation starts with no further acts taken. -/
 theorem after_call (edge : EdgeFrom R src m prior s f st a inputs)
