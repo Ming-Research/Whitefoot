@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Expressions.LengthWalks
 import Whitefoot.DescribeProof.Expressions.PlacePremises
 import Whitefoot.DescribeProof.Expressions.EdgeTypes
 import Whitefoot.DescribeProof.Expressions.MeasureActs
@@ -220,6 +221,27 @@ def LengthProducers (R : Reader) (src : SourceProgram) (f : Frame SourcePt) : Pr
       (how = .elements ∨ how = .entries) ∧
       measureActs rd name fl p base how = some (acts ++ [.lengthOf name ref]) ∧
       before = pre ++ acts ∧ KeepsCounts S pre
+
+/-- Inside an operand sequence every earlier act is an operand too.
+Keep the prefix before that sequence separate, since it can contain
+declarations from an earlier part of the row. -/
+theorem length_producers_of_walks
+    (locate : ∀ (S : State (R.setting src)) (before after : List (Act (R.setting src))) (name ref : String),
+      (SPt.of f.point, some S, before ++ Act.lengthOf name ref :: after) ∈
+        (R.symbolic src).transfers (R.derives src) →
+      ∃ fn tree rd fuel q written (prior inside rest : List (Act (R.setting src))),
+        (R.source src).fn? f.point.fn = some fn ∧
+        (tree, rd, fuel, q, written) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point ∧
+        before = prior ++ inside ∧ KeepsCounts S prior ∧ Formed.OperandActs inside ∧
+        Formed.LengthWalk rd (inside ++ .lengthOf name ref :: rest)) :
+    LengthProducers R src f := by
+  intro S before after n x transfer
+  obtain ⟨fn, tree, rd, fuel, q, written, prior, inside, rest, found, listed, rfl, kept, ops, walk⟩ :=
+    locate S before after n x transfer
+  obtain ⟨fl, p, base, how, pre, acts, length, gives, rfl⟩ := walk inside rest n x rfl
+  refine ⟨fn, tree, rd, fuel, q, written, fl, p, base, how, prior ++ pre, acts, found, listed, length, gives,
+    (List.append_assoc _ _ _).symm, kept.append (.operands ?_)⟩
+  exact fun act mem => ops act (List.mem_append_left _ mem)
 
 /-- Reduce the full row statement to decomposition of the generated
 transfer. Start at the reached machine even in the continuation case. -/

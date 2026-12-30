@@ -298,4 +298,86 @@ theorem expr_lengths {prm : RowParams} {sp : SourceStateParams σ} {src : Source
       (length_cons h1 (length_cons h2 (length_cons h3 (length_cons h4 (length_one rfl))))))
   · exact (ordinary_lengths (fun ck kids ex => exchange ⟨ck, kids, ex⟩) h)
 
+theorem length_take {xs : List (Act σ)} (walk : LengthWalk rd xs) (n : Nat) :
+    LengthWalk rd (xs.take n) := by
+  intro first rest name ref eq
+  apply walk first (rest ++ xs.drop n) name ref
+  calc
+    xs = xs.take n ++ xs.drop n := (List.take_append_drop n xs).symm
+    _ = _ := by rw [eq, List.append_assoc, List.cons_append]
+
+theorem length_flatten {xs : List (List (Act σ))} (each : ∀ x ∈ xs, LengthWalk rd x) :
+    LengthWalk rd xs.flatten := by
+  induction xs with
+  | nil => exact length_nil
+  | cons x xs ih =>
+    rw [List.flatten_cons]
+    exact length_append (each x List.mem_cons_self) (ih fun y hy => each y (List.mem_cons_of_mem _ hy))
+
+theorem length_map {α : Type} {l : List α} {g : α → Act σ} (free : ∀ x, readsLength (g x) = false) :
+    LengthWalk rd (l.map g) := by
+  induction l with
+  | nil => exact length_nil
+  | cons x xs ih => exact length_cons (free x) ih
+
+theorem call_lengths {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {nm : String → String}
+    {result site : String} {acts : List (Act σ)} {info : CallInfo σ}
+    (h : callInfoOf rd fuel dc nm result site = some (acts, info)) : LengthWalk rd acts := by
+  suffices Gives (callInfoOf rd fuel dc nm result site) fun x => LengthWalk rd x.1 from this _ h
+  unfold callInfoOf callInfoBy
+  dsimp only
+  refine gives_map (Q := fun ys => ∀ y ∈ ys, LengthWalk rd y.2.1) (gives_mapM _ fun ⟨n, a⟩ _ => ?_) fun ys hys =>
+    length_flat fun y hy => hys y hy
+  refine gives_bind (gives_any _) fun ty _ => ?_
+  refine gives_bind ((length_walks rd fuel).atom _ _) fun ⟨_, _⟩ ha => ?_
+  exact gives_some ha
+
+theorem start_lengths {caller : String} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {rd : ActReads σ} {fuel : Nat}
+    {e : Tree} {launch : String → String} {result site : String} {acts : List (Act σ)} {info : CallInfo σ}
+    (h : startCall prm sp src caller rd fuel e launch result site = some (acts, info)) : LengthWalk rd acts := by
+  suffices Gives (startCall prm sp src caller rd fuel e launch result site) fun x => LengthWalk rd x.1 from this _ h
+  unfold startCall
+  refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
+  refine gives_bind (gives_any _) fun _ _ => ?_
+  dsimp only
+  refine gives_bind (Q := fun x => LengthWalk rd x.1) (fun x found => call_lengths (info := x.2) found) fun ⟨_, _⟩ h => ?_
+  exact gives_bind (gives_any _) fun _ _ => gives_some h
+
+theorem update_lengths {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {param : String} {place : Tree} {nm : String → String}
+    {result site ver : String} {acts : List (Act σ)} {info : CallInfo σ} {put : Act σ}
+    (h : updateActs rd fuel dc param place nm result site ver = some (acts, info, put)) : LengthWalk rd acts := by
+  suffices Gives (updateActs rd fuel dc param place nm result site ver) fun x => LengthWalk rd x.1 from this _ h
+  have each : ∀ (old : String) (as : List (Act σ)) (take : Act σ), LengthWalk rd as → readsLength take = false →
+      Gives (callInfoBy (fun name a => if name == old then some (as ++ [take], old) else atomActs rd name fuel a) dc nm
+        result site) fun x => LengthWalk rd x.1 := by
+    intro old as take has ht
+    unfold callInfoBy
+    dsimp only
+    refine gives_map (Q := fun ys => ∀ y ∈ ys, LengthWalk rd y.2.1) (gives_mapM _ fun ⟨n, a⟩ _ => ?_) fun ys hys =>
+      length_flat fun y hy => hys y hy
+    refine gives_bind (gives_any _) fun ty _ => ?_
+    refine gives_bind (Q := fun x => LengthWalk rd x.1) ?_ fun ⟨_, _⟩ ha => gives_some ha
+    split
+    · exact gives_some (length_append has (length_one ht))
+    · exact (length_walks rd fuel).atom _ _
+  unfold updateActs
+  refine gives_bind ((length_walks rd fuel).place _ _) fun ⟨as, q⟩ has => ?_
+  dsimp only
+  split <;> first
+    | exact gives_none
+    | exact gives_bind (Q := fun x => LengthWalk rd x.1) (each _ as _ has rfl) fun ⟨_, _⟩ h => gives_some h
+    | exact gives_bind (Q := fun x : Act σ × Act σ => readsLength x.1 = false) (gives_some rfl) fun ⟨_, _⟩ ht =>
+        gives_bind (Q := fun x => LengthWalk rd x.1) (each _ as _ has ht) fun ⟨_, _⟩ h => gives_some h
+
+theorem partMove_lengths {rd : ActReads σ} {fuel : Nat} {pos : SPos} {m : PartMove} {nm : String → String}
+    {acts : List (Act σ)} (h : partMoveActs rd fuel pos m nm = some acts) : LengthWalk rd acts := by
+  suffices Gives (partMoveActs rd fuel pos m nm) (LengthWalk rd) from this _ h
+  unfold partMoveActs
+  refine gives_bind (Q := fun holds => ∀ x ∈ holds, LengthWalk rd x) (gives_mapM _ fun ⟨x, a⟩ _ => ?_) fun holds each =>
+    gives_some (length_append (length_flatten each) (length_map fun _ => rfl))
+  dsimp only
+  refine gives_bind (gives_any _) fun _ _ => ?_
+  exact gives_bind ((length_walks rd fuel).atom _ _) fun ⟨_, _⟩ ha =>
+    gives_some (length_append ha (length_cons rfl length_nil))
+
 end Kernel.DescribeProof.Formed
