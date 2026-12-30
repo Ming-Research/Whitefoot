@@ -11,6 +11,132 @@ open StateProof StateProof.CallWrites
 variable {σ : StateSetting} {st : State σ} {a b : ArrivalAt σ} {u : SValuation}
   {ws : List (String × Place)}
 
+/-- For an unwritten formal, the old observations suffice. At a lookup
+only the admission of the frozen index matters, even if the length changed. -/
+theorem unwritten_observed (laws : StateLaws σ) (cov : CoversUnder σ st a u)
+    (rooted : st.formalsRooted = true) (changed : Changed (Listed ws) a.store b.store)
+    (first : ∀ w ∈ ws, PhysicalApart st a w.1 w.2)
+    {r ver : String} {d : FormalReads} {c : Held} {ty : σ.Ty}
+    (mem : (r, ver) ∈ st.roots) (hd : st.formal? r = some d)
+    (cap : a.capture d = some c) (ht : st.tyOf ver = some ty)
+    (off : ∀ w ∈ ws, w.1 ≠ r)
+    (checks : ∀ part ∈ observed st d (a.inputs d) a.entry ty (captureContents a.store c),
+      ∀ z, placeOf c part.path = some z → part.lookup.isSome = true →
+        partAlike (captureContents a.store c) (captureContents b.store c) part = true) :
+    observed st d (a.inputs d) a.entry ty (captureContents b.store c) =
+      observed st d (a.inputs d) a.entry ty (captureContents a.store c) := by
+  obtain ⟨p, _, agree⟩ := cov.2.2.2.1 (r, ver) mem
+  dsimp only at agree
+  unfold RootAgreement at agree
+  rw [hd] at agree
+  dsimp only at agree
+  obtain ⟨c₀, ty₀, F⟩ := Iterations.formalParts_of laws agree
+  have et := Option.some.inj (ht.symm.trans F.verTy)
+  subst ty₀
+  have held := (formal_frame cov rooted mem hd F).1
+  have ec := Option.some.inj (cap.symm.trans held)
+  subst c₀
+  unfold observed observedEach
+  apply congrArg List.flatten
+  dsimp only
+  apply List.map_congr_left
+  intro o ho
+  refine region_alike laws F.held _ o (fun base es ks he => ?_) fun part hp z hz => ?_
+  · subst he
+    exact ⟨_, _, rfl, rfl, by
+      show some (false, 0, (projectSlots a.store es).length) = some (false, 0, (projectSlots b.store es).length)
+      rw [projectSlots_length, projectSlots_length], rfl, projectRange_count _ _⟩
+  · have seen := mem_observed (st := st) (d := d) (entry := a.entry) (memo' := a.inputs d)
+      (memo := a.inputs d) rfl ho hp
+    cases hl : part.lookup with
+    | none =>
+      refine alike_kept changed hz hl ?_
+      rintro q ⟨root, hq⟩
+      exact (first (root, q) hq).formal mem (off _ hq) hd cap ht part seen z hz hl
+    | some k => exact alike_of_partAlike (checks part seen z hz (by rw [hl]; rfl))
+
+/-- Check old lookups for the roots left alone and new lookups for roots
+written through. Only the latter need a separate physical comparison. -/
+theorem after_reads (laws : StateLaws σ) (cov : CoversUnder σ st a u)
+    (rooted : st.formalsRooted = true) (same : a.sameBut b)
+    (changed : Changed (Listed ws) a.store b.store)
+    (first : ∀ w ∈ ws, PhysicalApart st a w.1 w.2)
+    (checks : ∀ r ver d c ty, (r, ver) ∈ st.roots → st.formal? r = some d →
+      a.capture d = some c → st.tyOf ver = some ty →
+      ∀ part ∈ observed st d (a.inputs d) a.entry ty
+        (captureContents (if ws.any (fun w => w.1 == r) then b.store else a.store) c),
+      ∀ z, placeOf c part.path = some z → part.lookup.isSome = true →
+      (∀ w ∈ ws, w.1 = r → w.2.covers z ≠ true) →
+      partAlike (captureContents a.store c) (captureContents b.store c) part = true)
+    (written : ∀ w ∈ ws, ∀ r ver d c ty, (r, ver) ∈ st.roots → w.1 ≠ r →
+      st.formal? r = some d → a.capture d = some c → st.tyOf ver = some ty →
+      (∃ y ∈ ws, y.1 = r) →
+      ∀ part ∈ observed st d (a.inputs d) a.entry ty (captureContents b.store c), ∀ z,
+        placeOf c part.path = some z → part.lookup = none → PartApart w.2 z part) :
+    (∀ w ∈ ws, PhysicalApart st b w.1 w.2) ∧ lookupsKept st a b ws = true := by
+  have stable (r ver d c ty) (mem : (r, ver) ∈ st.roots) (hd : st.formal? r = some d)
+      (cap : a.capture d = some c) (ht : st.tyOf ver = some ty) (off : ∀ w ∈ ws, w.1 ≠ r) :=
+    unwritten_observed (b := b) laws cov rooted changed first mem hd cap ht off (by
+      have no : ws.any (fun w => w.1 == r) = false :=
+        List.any_eq_false.mpr fun w hw eq => off w hw (beq_iff_eq.mp eq)
+      have check := checks r ver d c ty mem hd cap ht
+      rw [no, ite_eq_right Bool.false_ne_true] at check
+      exact fun part hp z hz marked => check part hp z hz marked fun w hw eq => (off w hw eq).elim)
+  constructor
+  · intro w hw
+    constructor
+    · intro r ver p mem ne hd hp
+      rw [same.2.1] at hp
+      exact (first w hw).ordinary mem ne hd hp
+    · intro r ver d c ty mem ne hd cap ht part hp z hz hl
+      unfold ArrivalAt.capture at cap
+      rw [same.1, same.2.1] at cap
+      unfold ArrivalAt.inputs at hp
+      rw [same.1, same.2.1] at hp
+      by_cases mine : ∃ y ∈ ws, y.1 = r
+      · exact written w hw r ver d c ty mem ne hd cap ht mine part hp z hz hl
+      have eq := stable r ver d c ty mem hd cap ht fun y hy e => mine ⟨y, hy, e⟩
+      refine (first w hw).formal mem ne hd cap ht part ?_ z hz hl
+      rw [← eq]
+      exact hp
+  · unfold lookupsKept
+    refine List.all_eq_true.mpr fun ⟨r, ver⟩ mem => ?_
+    dsimp only
+    cases hd : st.formal? r with
+    | none => rfl
+    | some d =>
+      obtain ⟨p, _, agree⟩ := cov.2.2.2.1 (r, ver) mem
+      dsimp only at agree
+      unfold RootAgreement at agree
+      rw [hd] at agree
+      dsimp only at agree
+      obtain ⟨c, ty, F⟩ := Iterations.formalParts_of laws agree
+      have cap := (formal_frame cov rooted mem hd F).1
+      rw [Option.all_some, cap, F.verTy]
+      refine List.all_eq_true.mpr fun part hp => ?_
+      cases hl : part.lookup with
+      | none => rfl
+      | some k =>
+        rw [physical_placeOf]
+        cases hz : placeOf c part.path with
+        | none => rfl
+        | some z =>
+          rw [Option.all_some, Bool.or_eq_true]
+          right
+          rw [Bool.or_eq_true]
+          by_cases hit : ∃ w ∈ ws, w.1 = r ∧ w.2.covers z = true
+          · obtain ⟨w, hw, eq, over⟩ := hit
+            exact .inl (List.any_eq_true.mpr ⟨w, hw, by rw [eq, beq_self_eq_true, Bool.true_and, over]⟩)
+          refine .inr (checks r ver d c ty mem hd cap F.verTy part ?_ z hz (by rw [hl]; rfl)
+            fun w hw eq over => hit ⟨w, hw, eq, over⟩)
+          split
+          · exact hp
+          · rename_i no
+            have off : ∀ w ∈ ws, w.1 ≠ r := fun w hw eq =>
+              no (List.any_eq_true.mpr ⟨w, hw, beq_iff_eq.mpr eq⟩)
+            rw [← stable r ver d c ty mem hd cap F.verTy off]
+            exact hp
+
 /-- With no reference writes the candidate store agrees everywhere.
 The history and the continuation result need not be fixed. -/
 theorem empty_lookups (laws : StateLaws σ) (cov : CoversUnder σ st a u)
