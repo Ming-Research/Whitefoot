@@ -205,20 +205,67 @@ theorem runMember_bound_source {fn : String} {f : SourceFn} {inside : Option Mem
 
 #print axioms runMember_bound_source
 
+private theorem typeLookupMember {y : String} {t : MT} :
+    ∀ {xs : List (String × MT)}, xs.lookup y = some t → (y, t) ∈ xs
+  | [], h => by cases h
+  | (k, u) :: xs, h => by
+    rw [List.lookup_cons] at h
+    split at h
+    · rename_i same
+      cases h
+      have eq : y = k := eq_of_beq same
+      subst k
+      exact List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (typeLookupMember h)
+
+/-- Filtering the scope for the type reader preserves the source
+lookup when the declaration is typed or its spelling is unambiguous. -/
+private theorem scopedTypeLookup {acc : List (String × MT)} {y n : String} {t : MT}
+    {scope : List (String × String)} (found : scope.lookup y = some n)
+    (typed : (scope.filterMap fun (k, b) => (acc.lookup b).map (k, ·)).lookup y = some t) :
+    acc.lookup n = some t ∨
+      (acc.lookup n = none ∧ ∃ m, (y, m) ∈ scope ∧ m ≠ n ∧ acc.lookup m = some t) := by
+  induction scope with
+  | nil => cases found
+  | cons pair tail ih =>
+    obtain ⟨k, b⟩ := pair
+    by_cases same : y = k
+    · subst k
+      simp at found
+      subst b
+      cases entry : acc.lookup n with
+      | some u =>
+        simp [entry] at typed
+        exact Or.inl (by rw [typed])
+      | none =>
+        obtain ⟨⟨z, m⟩, mem, eq⟩ := List.mem_filterMap.mp (typeLookupMember typed)
+        obtain ⟨u, hit, pair⟩ := Option.map_eq_some_iff.mp eq
+        cases pair
+        exact Or.inr ⟨rfl, m, mem, fun e => by subst m; simp [entry] at hit, hit⟩
+    · simp [List.lookup_cons, same] at found
+      have rest : (tail.filterMap fun (k, b) => (acc.lookup b).map (k, ·)).lookup y = some t := by
+        cases h : acc.lookup b <;> simpa [h, same] using typed
+      rcases ih found rest with eq | ⟨missing, m, mem, ne, eq⟩
+      · exact Or.inl eq
+      · exact Or.inr ⟨missing, m, List.mem_cons_of_mem _ mem, ne, eq⟩
+
 /-- At a let or give, trace an owned type back through the two
 initializer forms admitted by isReference. A borrow cannot produce it.
 An alias must have read that very owned type in the earlier environment. -/
 theorem SiteTypes.ownedReferenceInput {d : SiteTypes} {prm : RowParams} {src : Source}
-    {caller : String} {env : List (String × MT)} {f : SourceFn} {q : SPos}
+    {caller : String} {acc : List (String × MT)} {f : SourceFn} {q : SPos}
     {fuel : Nat} {e : Tree} {ty : Ty}
     (input : (match e.kids with
       | [.node "atom" [.node "borrow_expr" _]] => true
       | [.node "atom" [.node "place" [.node "pbase" [.leaf y]]]] =>
         ((scopeAt f q).lookup y.text).any fun n => isReference f fuel n
       | _ => false) = true)
-    (owned : d.expr prm src caller env e = some (.owned ty)) :
+    (owned : d.expr prm src caller
+      ((scopeAt f q).filterMap fun (k, b) => (acc.lookup b).map (k, ·)) e = some (.owned ty)) :
     ∃ y n, (scopeAt f q).lookup y = some n ∧ isReference f fuel n = true ∧
-      env.lookup y = some (.owned ty) := by
+      (acc.lookup n = some (.owned ty) ∨
+        (acc.lookup n = none ∧ ∃ m, (y, m) ∈ scopeAt f q ∧ m ≠ n ∧ acc.lookup m = some (.owned ty))) := by
+  let env := (scopeAt f q).filterMap fun (k, b) => (acc.lookup b).map (k, ·)
   have atom : ∀ ks, e.kids = [.node "atom" ks] →
       atomTyWith d.base.field env (.node "atom" ks) = some (.owned ty) := by
     intro ks shape
@@ -246,7 +293,7 @@ theorem SiteTypes.ownedReferenceInput {d : SiteTypes} {prm : RowParams} {src : S
     cases atName : (scopeAt f q).lookup y.text with
     | none => simp [atName] at input
     | some n =>
-      exact ⟨y.text, n, atName, by simpa [atName] using input, atom _ shape⟩
+      exact ⟨y.text, n, atName, by simpa [atName] using input, scopedTypeLookup (acc := acc) atName (atom _ shape)⟩
   · contradiction
 
 #print axioms SiteTypes.ownedReferenceInput
