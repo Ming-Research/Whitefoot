@@ -474,31 +474,6 @@ theorem ready_state {w : Witness R} {permits : HostPermits} (h : StaticPremises 
     inputs h.laws h.sound h.accepts.headers (acceptedCodeFormed R src h.accepts h.reads) (traced_run traced)
   exact ⟨inputs, st, traced, state⟩
 
-/-- No row of the source at a described machine ends in a self-tail transfer:
-the arrival has a state, and acceptance leaves no such call at a point with one
-(`EntryCalls.no_transfer`). -/
-theorem source_never_tails {w : Witness R} {permits : HostPermits} {made : Machine SourcePt} (h : RunsAt w permits src env entryStart received made)
-    (covered : StepStaysCovered) {earlier : List (Machine SourcePt)}
-    (described : R.Described src env entryStart (made :: earlier)) {s : StrandId} {st0 : Strand SourcePt}
-    {f : Frame SourcePt} {callers : List (Frame SourcePt)} {store : Store} {events : List RowEvent}
-    {entry : SourcePt} {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))}
-    (row : RanRow (R.started src entryStart received) made s st0 f callers store events (.tail entry args rel))
-    (source : R.InSource src f.point) : False := by
-  have caller := Others.ready_plain h row.ready
-  obtain ⟨_, _, _, state⟩ := ready_state h.static covered described row.ready source
-  exact EntryCalls.row_no_transfer h.accepts h.reads caller state
-    (source_begins (ph := 0) caller (by exact fun no => no) row.ran)
-
-/-- So no row does, as only points of the source have one (`SiteCode.has_of_ran`). -/
-theorem never_tails {w : Witness R} {permits : HostPermits} {made : Machine SourcePt} (h : RunsAt w permits src env entryStart received made)
-    (covered : StepStaysCovered) {earlier : List (Machine SourcePt)}
-    (described : R.Described src env entryStart (made :: earlier)) {s : StrandId} {st0 : Strand SourcePt}
-    {f : Frame SourcePt} {callers : List (Frame SourcePt)} {store : Store} {events : List RowEvent}
-    {entry : SourcePt} {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))} :
-    ¬ RanRow (R.started src entryStart received) made s st0 f callers store events (.tail entry args rel) :=
-  fun row => source_never_tails h covered described row
-    (SiteCode.has_of_ran h.contexts.sites (Others.ready_plain h row.ready) row.ran)
-
 /-- The transfer installs the entry of the very function whose statement
 ran, including when the statement uses a moved part. -/
 theorem transfer_entry {w : Witness R} {permits : HostPermits} {made : Machine SourcePt}

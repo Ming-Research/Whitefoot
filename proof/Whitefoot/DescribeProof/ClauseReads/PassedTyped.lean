@@ -181,7 +181,7 @@ ended. -/
 theorem returnsReadThere : ReturnsReadThere := by
   intro covered formed _ _ _ R w permits src env start received h free m prior so
   have code := formed R src h.accepts h.reads
-  refine ClauseReads.returnReads_of_passed h.reads h.laws code so.execution (h.lands free so.execution) covered so ?_
+  refine ClauseReads.returnReads_of_passed h.reads h.laws code so.execution so.calls ?_
     (ClauseReads.passed_at_return (h.lands free so.execution) code so.execution) (fun _ _ none_ => .inr none_)
   intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ undeclared same declared
   rw [same, undeclared] at declared

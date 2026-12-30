@@ -622,7 +622,7 @@ theorem kept_with_refs :
       { a1 with history := R.history src (made.afterRow s a1.store own).trace }
     info.refs = [] ∧ ∃ params result,
       StoreKept R src ms s made earlier g store events c (st.applyAll before) info a1 args a2 params result
-        (made.afterRow s a1.store own) ∧
+        (made.afterRow s a1.store own) a2.history ∧
       result.held = .owned r ∧ ResultGiven R src info a1 a2 params result := by
   intro a2
   have reach := newest_reached (execution_suffix ms made earlier ex (row.before.trans within))
@@ -686,7 +686,7 @@ theorem kept :
       { a1 with history := R.history src (made.afterRow s a1.store own).trace }
     ∃ params result,
       StoreKept R src ms s made earlier g store events c (st.applyAll before) info a1 args a2 params result
-        (made.afterRow s a1.store own) ∧
+        (made.afterRow s a1.store own) a2.history ∧
       result.held = .owned r ∧ ResultGiven R src info a1 a2 params result :=
   (kept_with_refs h covered ex within row noCall noJoin at_ given owed here ran each).2
 

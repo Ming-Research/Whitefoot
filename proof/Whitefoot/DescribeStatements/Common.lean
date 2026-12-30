@@ -562,9 +562,10 @@ def HostWrote (ms : List (Machine SourcePt)) (s : StrandId) (made : Machine Sour
 
 /-- `atEnd` is the machine in which the call that a row ended with control `c`
 made has ended, whose store the return's clauses read through the parameters
-`params`. The history the return has is that of `Control.goesOnFrom`.
+`params`. The caller resumes with the history of `Control.goesOnFrom`.
 
-- `body`: the callee ran in the caller's strand, and its last row was executed.
+- `body`: the callee ran in the caller's strand. Its original entry supplies
+  the parameter bindings even when another activation executed its last row.
 - `joined`: the call was started [WAIT-3], and the row joins it by its
   destination: the last row of the strand it ran in was executed.
 - `host`: the row called the host, and the host gave `v` and wrote `values`

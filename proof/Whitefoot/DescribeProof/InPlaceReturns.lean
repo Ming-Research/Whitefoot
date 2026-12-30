@@ -242,7 +242,7 @@ theorem returned_with_edge :
           (.owned r) args) ∧
       ∃ a2 params result, a2 = { a1 with history := R.history src (made.afterRow s a1.store own).trace } ∧
         StoreKept R src (m :: prior) s made earlier g store events c (st.applyAll before) info a1 args a2 params result
-          (made.afterRow s a1.store own) ∧
+          (made.afterRow s a1.store own) a2.history ∧
         result.held = .owned r ∧ ResultGiven R src info a1 a2 params result := by
   obtain ⟨five, _, noStart⟩ := row_at_call h covered so row noJoin ⟨start, before, info, after, at_.into⟩
   have noTail := resumed_no_tail h so.execution ready arrives row
@@ -262,7 +262,7 @@ theorem returned :
       ValidAs made s g.readAct own (st.applyAll before) a1 ∧
       ∃ a2 params result, a2 = { a1 with history := R.history src (made.afterRow s a1.store own).trace } ∧
         StoreKept R src (m :: prior) s made earlier g store events c (st.applyAll before) info a1 args a2 params result
-          (made.afterRow s a1.store own) ∧
+          (made.afterRow s a1.store own) a2.history ∧
         result.held = .owned r ∧ ResultGiven R src info a1 a2 params result := by
   obtain ⟨_, own, r, targs, here, valid, _, rest⟩ :=
     returned_with_edge h covered so ready arrives row noCall noJoin noHost noEnd at_ given

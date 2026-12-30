@@ -15,7 +15,7 @@ function of the source or an instance, and the symbolic code gives what the
 callee is given there (`row_begins`): at a continuation for a call, and among its
 starts for a start. A stage of a result list has the edges of its own expression
 alone (`CallEdges.symEdges_stage`), so there the edge the point goes on by
-(`Formed.point_edge`) has the call. No edge makes the marked call of a self-tail transfer (`no_transfer`).
+(`Formed.point_edge`) has the call. A transfer uses the enclosing declaration (`transfer_listed`).
 -/
 
 namespace Kernel.DescribeProof.EntryCalls
@@ -713,22 +713,6 @@ theorem owed_enters (reads : R.Reads src) {p : SourcePt} (caller : p.caller = no
     · rw [none_] at started
       cases started
 
-/-- No row of an accepted source transfers: acceptance lists an owed call for
-each call a statement holds, and no edge makes a call that has the mark. -/
-theorem no_transfer (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none)
-    {f : SourceFn} (hf : f ∈ (R.source src).fns) (named : p.fn = f.name) {s0 s : Tree}
-    (stands : stmtAt f.body p.pos = some s0) (rowed : Rowed f p s0 s) (kind : s.prod = "return_stmt") {e : Tree}
-    (at_ : RowCall s e) (transfers : Transfers (R.params src) (R.source src) f.name e) : False := by
-  obtain ⟨ck, kids, mark, callee⟩ := transfers
-  obtain ⟨s', rowed', _, _, _, ⟨_, _, _, _, made, _⟩ | ⟨_, _, _, start, _⟩⟩ :=
-    placed_makes accepts reads caller hf named stands kids (.inl callee) ⟨s, rowed, at_⟩
-  · rw [declared_unmarked kids made] at mark
-    cases mark
-  · obtain rfl := (rowed_same rfl rowed rowed').1
-    cases start with
-    | bound is => simp [kind] at is
-    | alone is => simp [kind] at is
-
 /-- The row at a point the program reaches ends as an expression of the point's
 statement says, or as the point's phase does. -/
 theorem row_fired (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none)
@@ -767,16 +751,6 @@ theorem transfer_listed (reads : R.Reads src) {p : SourcePt} (caller : p.caller 
     cases start with
     | bound is => simp [kind] at is
     | alone is => simp [kind] at is
-
-theorem row_no_transfer (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none)
-    {st : State (R.setting src)} (state : R.stateAt src (SPt.of p) = some st) {act : ActId} {reach : StrandReach}
-    {store store' : Store} {events : List RowEvent} {entry : SourcePt} {args : List (String × Held)}
-    {rel : List (Place × (Owned → List ObjId))}
-    (ran : execRow reach (sourceRowOf (R.params src) (R.source src) posInfo p act) store [] =
-      .ok store' events (.tail entry args rel)) : False := by
-  obtain ⟨f, hf, named, s0, stands, fired⟩ := row_fired accepts reads caller state ran
-  obtain ⟨_, s, e, rowed, kind, at_, transfers⟩ := fired
-  exact no_transfer accepts reads caller hf named stands rowed kind at_ transfers
 
 /-- A row of an accepted source at a point the program reaches that begins an
 activation enters a function of the source or a library definition, and the

@@ -25,22 +25,6 @@ open DescribeProof ReadyArrivalsProof
 variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env} {start : EntryStart}
   {received : start.Formed}
 
-/-- The symbolic code rules out a self-tail row at each described machine.
-This restricts the execution used by the return proofs, leaving chapter 7's
-ownership relation free to realize self-tail calls. -/
-theorem direct_before {m : Machine SourcePt} (h : LandsAt w permits src env start received m)
-    (covered : StepStaysCovered)
-    {prior : List (Machine SourcePt)}
-    (so : DescribedSoFar (R := R) src env start received m prior) :
-    ∀ k l, (k :: l) <:+ prior → CallWrites.Direct (R.started src start received) env k := by
-  intro k l sub
-  constructor
-  · intro s st f store evs entry args rel run res
-    obtain ⟨callers, frames⟩ := run.2.2.2.2.2
-    exact EntryRows.never_tails (h.earlier so.execution sub) covered (so.before _ sub) (s := s) (st0 := st) (f := f)
-      (callers := callers) (store := store) (events := evs) (entry := entry) (args := args) (rel := rel)
-      ⟨ready_of_running run, run.2.2.1, frames, res⟩
-
 /-! ## From the call to the callee's end -/
 
 /-- A waiting caller can read the selection it actually passed, including
@@ -122,42 +106,6 @@ theorem passed_selection {m : Machine SourcePt} (h : LandsAt w permits src env s
     ⟨(clear param given ht read).1, ⟨.binding g.act x, checked.whole _ given _⟩, fits.1, fits.2⟩,
     Returns.copy_heads (st := under) (f := k) begun path ownedₙ
       runₙ resₙ given ht selection⟩
-
-/-- The original parameter list also describes the physical frame on a direct interval. -/
-theorem direct_act {m : Machine SourcePt} (h : LandsAt w permits src env start received m) {prior : List (Machine SourcePt)}
-    (ex : Execution (R.started src start received) env (m :: prior))
-    (direct : ∀ k l, (k :: l) <:+ prior → CallWrites.Direct (R.started src start received) env k)
-    {s : StrandId} {act : ActId}
-    {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
-    {store : Store} {events : List RowEvent} {entry resume : SourcePt} {passed : List (String × Held)}
-    {dests : List Place}
-    (row : CallRow R src prior s act made earlier g strand store events (.call entry passed dests resume))
-    {k : Frame SourcePt} {rs : List Owned} {atEnd : Machine SourcePt}
-    (ends : CalleeEnds R src prior s g.act earlier k rs atEnd) :
-    k.act = (g.origin, (made.counts g.origin).acts) := by
-  obtain ⟨under, n, later, below, callers, returns, after, frames, waits⟩ := ends.returns
-  have runs₀ := h.earlier ex row.before
-  have reach₀ := runs₀.reaches
-  have same : ∀ k l, (k :: l) <:+ prior → ∀ g' : Frame SourcePt, Ready k s g' → g'.act = g.act →
-      g'.readAct = g.readAct := by
-    intro k l there g' now eq
-    rw [Others.read_ready (h.earlier ex there).toLandsAt now,
-      Others.read_ready runs₀.toLandsAt row.ready, eq]
-  obtain ⟨n₁, step, path⟩ := callee_path ex direct row returns after frames waits same
-  obtain ⟨owned₀, run₀⟩ := runs₀.owned
-  have ownedₙ := (h.earlier ex returns.before).source
-  have at₁ : UpTo (R.started src start received) env m n₁ := .of_path (reach₀.tail (s := .strand s) step)
-    ((CallScope.reaches_of_above (R := w.realized src env start received) path.above).trans
-      (reaches_newest ex (returns.before.trans (List.suffix_cons m prior))))
-  have from_ : (w.realized src env start received).StepFrom made s strand n₁ :=
-    ⟨owned₀, run₀.agree, row.running, step, run₀.share, run₀, (h.landed.upTo at₁).edge reach₀ (src := .strand s) step⟩
-  obtain ⟨_, st₀, found₀, _, pending, mode, rest, stack⟩ := row.ready
-  obtain rfl := Option.some.inj (row.running.symm.trans found₀)
-  have running := SharesKept.running_of from_ pending mode stack
-  obtain ⟨_, _, _, _, _, _, here⟩ := SharesKept.at_of owned₀ running row.row
-  obtain ⟨_, _, _, _, _, _, _, last, called, _⟩ := callEdge here.atNode here.control
-  exact CallWrites.callee_act from_ pending mode stack row.row here.point here.body here.atNode last called path ownedₙ
-    returns.running frames waits
 
 end ClauseReads
 end Kernel

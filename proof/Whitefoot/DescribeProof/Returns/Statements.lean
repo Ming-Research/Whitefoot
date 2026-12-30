@@ -250,7 +250,8 @@ reads the number the map's table holds for that length, and it is the reference'
 in the store after the call as well: no program writes the table [TYPE-2]. -/
 def Lengths (b : BodyReturn R src m prior) : Prop :=
   ∀ D a2, b.Restores D a2 → ∀ v, b.args v → CoversUnder (R.setting src) b.state b.a1 v →
-    ∀ e ∈ b.params, b.info.readsThrough e.name → (R.setting src).refValid a2.history e.root = true →
+    ∀ e ∈ b.params, b.info.readsThrough e.name →
+      (R.setting src).refValid (ClauseReads.bodyHistory R src (m :: prior) b.made b.earlier b.g b.k b.atEnd) e.root = true →
       ∀ ty, (R.setting src).referent e.ty = some ty → (∀ p ∈ heldPlaces e.held, (ownedAt a2.store p).isSome = true) →
       ∀ r, b.info.refs.lookup e.name = some r → b.state.readsTarget r = true →
       ∀ t, (b.state.targetsOf b.state.nodes.length r).filter

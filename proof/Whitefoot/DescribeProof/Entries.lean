@@ -78,9 +78,11 @@ theorem reached_after {m : Machine SourcePt} {prior : List (Machine SourcePt)} (
     (argued : (∀ dest next, c ≠ .joinOne dest next) →
       ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events c a1 args)
     {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
+    {view : (R.setting src).History}
     (kept : StoreKept R src (m :: prior) s made earlier g store events c (st.applyAll before) info a1 args a2 params
-      result atEnd)
-    (goes : GoesOn R src m prior s f start (st.applyAll before) info after a1 args a2 params result)
+      result atEnd view)
+    (contract : ClauseReads.ContractAt R src (m :: prior) s made earlier g atEnd c view)
+    (goes : GoesOn R src m prior s f start (st.applyAll before) info after a1 args a2 params result view)
     (places : (R.reading src m prior s f).place = (R.reading src made earlier s g).place ∧
       (R.reading src m prior s f).entry = (R.reading src made earlier s g).entry)
     (took : (R.reading src made earlier s g).took = R.tookBefore src prior s f.readAct) :
@@ -98,12 +100,12 @@ theorem reached_after {m : Machine SourcePt} {prior : List (Machine SourcePt)} (
   have back : SymReturn (R.symbolic src) (R.derives src) (SPt.of g.point) (R.reading src made earlier s g) inputs
       a1 args a2 start b out := by
     refine .mk start (SPt.of g.point) before after info st (R.reading src made earlier s g) a1 a2 b inputs args out
-      params result a2.history at_.into at_.state at_.taken (fun v hv covers => ?_) goes.typed goes.posts goes.invariants acts
+      params result view at_.into at_.state at_.taken (fun v hv covers => ?_) goes.typed goes.posts goes.invariants acts
     have given := kept.given v hv covers
     refine ⟨kept.call v hv covers ?_, given⟩
-    exact reads.returns s f.readAct made earlier g strand store events c row start before after info st a1 a2
-      inputs args params result v at_.into at_.state called trivial at_.taken argued hv covers given goes.typed kept.same.2.2.2
-      ⟨atEnd, kept.ended, kept.history, kept.reads⟩
+    exact reads.returns s f.readAct made earlier g strand store events c row start before after info st a1
+      { a2 with history := view } inputs args params result v at_.into at_.state called trivial at_.taken argued hv covers given goes.typed kept.same.2.2.2
+      ⟨atEnd, kept.ended, contract, kept.reads⟩
   have leaves : R.CallLeaves src (c.goesOnFrom made atEnd) atEnd (SPt.of g.point) start a1 args a2 := by
     refine ⟨kept.history, fun before' info' after' st' into state => ?_⟩
     rw [at_.into] at into
@@ -240,7 +242,8 @@ theorem entersAndReturns {m : Machine SourcePt} {prior : List (Machine SourcePt)
             info after st inputs a1 args at_ given
         have goes := goes st inputs a1 args at_ given a2 params result atEnd h rs kept
         exact ⟨start, before, info, after, into,
-          reached_after known reads callRow at_ (fun _ => given) kept.toStoreKept goes (placesOf closed) tookOf⟩
+          reached_after known reads callRow at_ (fun _ => given) kept.toStoreKept
+            (fun _ _ _ _ _ => ⟨h, rs, kept.ends, rfl⟩) goes (placesOf closed) tookOf⟩
       · by_cases join : ∃ dest next, c = .joinOne dest next
         · obtain ⟨dest, next, rfl⟩ := join
           obtain ⟨closed, start, before, info, after, st, inputs', a1, args, at_, a2, params, result, atEnd, _, _, _,
@@ -248,8 +251,8 @@ theorem entersAndReturns {m : Machine SourcePt} {prior : List (Machine SourcePt)
             guarantees.joined s f ready arrives made earlier g strand store_ events dest next callRow call'
           rw [here] at closed
           exact ⟨start, before, info, after, at_.into,
-            reached_after known reads callRow at_ (fun ne => absurd rfl (ne dest next)) kept.toStoreKept goes
-              (placesOf closed) tookOf⟩
+            reached_after known reads callRow at_ (fun ne => absurd rfl (ne dest next)) kept.toStoreKept
+              (fun _ _ _ _ bad => by cases bad) goes (placesOf closed) tookOf⟩
         · by_cases hosted : ∃ fn passed waits dest writes next, c = .host fn passed waits dest writes next
           · obtain ⟨fn, passed, waits, dest, writes, next, rfl⟩ := hosted
             obtain ⟨start, before, info, after, into, goes⟩ :=
@@ -258,7 +261,8 @@ theorem entersAndReturns {m : Machine SourcePt} {prior : List (Machine SourcePt)
               argued rfl start before info after into
             obtain ⟨a2, params, result, atEnd, kept, goes⟩ := goes st inputs a1 args at_ given
             exact ⟨start, before, info, after, into,
-              reached_after known reads callRow at_ (fun _ => given) kept goes (placesOf closed) tookOf⟩
+              reached_after known reads callRow at_ (fun _ => given) kept
+                (fun _ _ _ _ bad => by cases bad) goes (placesOf closed) tookOf⟩
           · obtain ⟨evaluates, start, before, info, after, into, goes⟩ :=
               inPlace.returns s f ready arrives made earlier g strand store_ events c callRow
                 (fun entry given_ dests resume e => body ⟨entry, given_, dests, resume, e⟩)
@@ -268,7 +272,8 @@ theorem entersAndReturns {m : Machine SourcePt} {prior : List (Machine SourcePt)
               argued evaluates start before info after into
             obtain ⟨a2, params, result, atEnd, kept, goes⟩ := goes st inputs a1 args at_ given
             exact ⟨start, before, info, after, into,
-              reached_after known reads callRow at_ (fun _ => given) kept goes (placesOf closed) tookOf⟩
+              reached_after known reads callRow at_ (fun _ => given) kept
+                (fun e vs ds r eq => False.elim (body ⟨e, vs, ds, r, eq⟩)) goes (placesOf closed) tookOf⟩
 
 /-- The two halves of what a returned call guarantees. -/
 theorem returnGives {m : Machine SourcePt} {prior : List (Machine SourcePt)}

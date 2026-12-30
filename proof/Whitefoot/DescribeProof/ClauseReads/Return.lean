@@ -1,4 +1,4 @@
-import Whitefoot.DescribeProof.ClauseReads.PassedReferences
+import Whitefoot.DescribeProof.Returns.Turns
 import Whitefoot.DescribeProof.ClauseReads.ReturnUses
 import Whitefoot.DescribeProof.ClauseReads.Joined
 import Whitefoot.StateProof.RunConstants
@@ -107,12 +107,6 @@ theorem joined_available (reads : R.Reads src) (laws : StateLaws (R.setting src)
   · rw [none_] at look
     cases look
 
-/-- The physical history is authoritative until a transfer. For a replaced
-activation use its first ready history together with the selection proof
-over the entire actual suffix. -/
-def contractHistory (initial final : ActId) (first finish : History) : History :=
-  if final = initial then finish else first
-
 /-- Each selected reference belongs to the activation that received the
 call. Use its entry history after replacement and the physical history
 otherwise. The returned contents always come from the end of the call. -/
@@ -155,8 +149,7 @@ theorem returnReads_of_passed (reads : R.Reads src) (laws : StateLaws (R.setting
     (code : CodeFormed (R.setting src) (R.symbolic src) (R.derives src)) {env : Env} {start : EntryStart}
     {received : start.Formed} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: prior))
-    {w : Witness R} {permits : HostPermits} (lands : LandsAt w permits src env start received m)
-    (covered : StepStaysCovered) (so : DescribedSoFar (R := R) src env start received m prior) {of : String → Prop}
+    (calls : ∀ n ∈ m :: prior, n.CallsOrLaunch (R.code src)) {of : String → Prop}
     (hosts : HostReadsValues R src of prior) {body : SourcePt → String → Prop}
     (there : PassedAtReturn R src body prior) (select : ∀ entry fn, of fn → body entry fn) :
     ReturnReadsOf R src of m prior := by
@@ -184,16 +177,25 @@ theorem returnReads_of_passed (reads : R.Reads src) (laws : StateLaws (R.setting
   | inPlace c callee targs called own r noCall noJoin here first eq owned =>
     exact return_available_values laws plain shape formed passed ended stand owned
   | joined dest next t under n later h rs child returns alone to_ entry =>
-    have phase := ready_sourcePhase (so.calls made mem) row.ready
+    have phase := ready_sourcePhase (calls made mem) row.ready
     exact joined_available reads laws plain phase into row.row formed passed ended stand
-  | body entry given_ dests resume h rs callee atEntry =>
+  | body entry given_ dests resume _ _ _ atEntry =>
     obtain ⟨named, _, w, held, _⟩ := ended
     refine return_available laws plain shape passed.1 passed.2.1 named ⟨w, held⟩ stand
       (fun e he none_ => (parameter_held formed passed he).1 none_) ?_
-    have eq := direct_act lands ex (direct_before lands covered so) row callee
+    obtain ⟨h, rs, callee, view⟩ := history entry given_ dests resume rfl
+    have atFirst : ∀ first, (first :: made :: earlier) <:+ prior →
+        a2.history = R.history src (contractHistory (g.origin, (made.counts g.origin).acts)
+          h.act first.trace atEnd.trace) := by
+      intro first sub
+      have full := sub.trans (List.suffix_cons m prior)
+      have len : earlier.length + 1 ≤ prior.length := Nat.le_of_succ_le_succ full.length_le
+      have found : (fromStart (m :: prior))[earlier.length + 1]? = some first :=
+        (DescribeProof.Returns.turn_get m prior len).trans (congrArg some (DescribeProof.Returns.turn_eq full))
+      simp only [view, bodyHistory, found, Option.getD_some]
     exact there s act made earlier g strand store events entry given_ dests resume row q before after info st a1 a2
       inputs args params v into (select entry _ source) state traced (given fun _ _ h => by cases h) hv covers passed h rs atEnd callee
-      atEntry (fun _ _ => by rw [contractHistory, ite_eq_left eq]; exact history) same
+      atEntry atFirst same
 
 end ClauseReads
 end Kernel

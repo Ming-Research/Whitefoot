@@ -88,20 +88,22 @@ state finds each reference the return's clauses read through
 (`CallEnds`) in the execution `ms`, newest machine included: where a clause reads through a parameter
 (`CallInfo.readsThrough`) the two stores hold the same, and each place
 the call writes holds after it what that machine holds there. The return has
-the history of the machine it goes on from (`Control.goesOnFrom`), which is
-`atEnd` but at the join of a started call. -/
+the history of the machine it goes on from (`Control.goesOnFrom`). The
+contract history `view` is used only for the clause batch and its sources.
+`BodyKept` fixes it from the execution and the returning activation. -/
 structure StoreKept (R : Reader) (src : SourceProgram) (ms : List (Machine SourcePt)) (s : StrandId)
     (made : Machine SourcePt) (earlier : List (Machine SourcePt)) (g : Frame SourcePt) (store : Store)
     (events : List RowEvent) (c : Control SourcePt) (st : State (R.setting src))
     (info : CallInfo (R.setting src)) (a1 : ArrivalAt (R.setting src)) (args : SValuation → Prop)
     (a2 : ArrivalAt (R.setting src)) (params : List (RootEntry (R.setting src).toRelSetting))
-    (result : RootEntry (R.setting src).toRelSetting) (atEnd : Machine SourcePt) : Prop where
+    (result : RootEntry (R.setting src).toRelSetting) (atEnd : Machine SourcePt)
+    (view : (R.setting src).History) : Prop where
   same : a1.sameBut a2
   given : ∀ v, args v → CoversUnder (R.setting src) st a1 v → ReturnArgs (R.setting src) st info v params
   call : ∀ v, args v → CoversUnder (R.setting src) st a1 v →
     (∀ s tag, (s, tag) ∈ info.returnClauses → ∀ u ∈ s.readUses,
-      u.available (R.setting src) (returnFrame (R.setting src) params result a1.store a2.store a2.history)) →
-    CallReturned (R.setting src) st info v a1 a2 params result
+      u.available (R.setting src) (returnFrame (R.setting src) params result a1.store a2.store view)) →
+    CallReturned (R.setting src) st info v a1 { a2 with history := view } params result
   ended : CallEnds R src ms s made earlier g store events params atEnd c
   history : a2.history = R.history src (c.goesOnFrom made atEnd).trace
   reads : ∀ e ∈ params, info.readsThrough e.name → ∀ p ∈ heldPlaces e.held, a2.store.get? p = atEnd.store.get? p
@@ -153,8 +155,8 @@ structure GoesOn (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prio
     (s : StrandId) (f : Frame SourcePt) (start : SPt) (st : State (R.setting src)) (info : CallInfo (R.setting src))
     (after : List (Act (R.setting src))) (a1 : ArrivalAt (R.setting src)) (args : SValuation → Prop)
     (a2 : ArrivalAt (R.setting src)) (params : List (RootEntry (R.setting src).toRelSetting))
-    (result : RootEntry (R.setting src).toRelSetting) : Prop
-    extends ResultGiven R src info a1 a2 params result where
+    (result : RootEntry (R.setting src).toRelSetting) (view : (R.setting src).History) : Prop
+    extends ResultGiven R src info a1 { a2 with history := view } params result where
   goes : WayOn R src m prior s f start st info after a1 args a2 result
 
 /-- The destinations a row that enters a body left empty, `store` being the
@@ -184,7 +186,8 @@ structure BodyKept (R : Reader) (src : SourceProgram) (ms : List (Machine Source
     (a2 : ArrivalAt (R.setting src)) (params : List (RootEntry (R.setting src).toRelSetting))
     (result : RootEntry (R.setting src).toRelSetting) (atEnd : Machine SourcePt) (h : Frame SourcePt)
     (rs : List Owned) : Prop
-    extends StoreKept R src ms s made earlier g store events c st info a1 args a2 params result atEnd where
+    extends StoreKept R src ms s made earlier g store events c st info a1 args a2 params result atEnd
+      (ClauseReads.bodyHistory R src ms made earlier g h atEnd) where
   ends : CalleeEnds R src ms.tail s g.act earlier h rs atEnd
   returned : result.held = .owned (packResults rs)
   kept : ∀ under, atEnd.strand? s = some under →
@@ -203,7 +206,7 @@ structure JoinKept (R : Reader) (src : SourceProgram) (ms : List (Machine Source
     (under : Strand SourcePt) (n : Machine SourcePt) (later : List (Machine SourcePt)) (h : Frame SourcePt)
     (rs : List Owned) : Prop
     extends StoreKept R src ms s made earlier g store events (.joinOne dest next) st info a1 args a2 params result
-      atEnd where
+      atEnd a2.history where
   child : t ∈ g.children
   ends : FrameReturns R src ms.tail t under n later h rs atEnd
   alone : under.frames = [h]
@@ -647,6 +650,7 @@ def BodyGuarantees (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (pr
           BodyKept R src (m :: prior) s made earlier g store events (.call entry given dests resume) (st.applyAll before) info
             a1 args a2 params result atEnd h rs →
           GoesOn R src m prior s f start (st.applyAll before) info after a1 args a2 params result
+            (ClauseReads.bodyHistory R src (m :: prior) made earlier g h atEnd)
 
 /-- What a joined call guarantees, of a function of the source or of the
 library. The row that joins a started call [WAIT-3]
@@ -667,7 +671,7 @@ def JoinGuarantees (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (pr
           ∃ a2 params result atEnd t under n later h rs,
             JoinKept R src (m :: prior) s made earlier g store events dest next (st.applyAll before) info a1 args
               a2 params result atEnd t under n later h rs ∧
-            GoesOn R src m prior s f start (st.applyAll before) info after a1 args a2 params result
+            GoesOn R src m prior s f start (st.applyAll before) info after a1 args a2 params result a2.history
 
 /-- What a returned call guarantees: one that ran a body in the caller's
 strand, and one a started context ran, at its join. -/
@@ -698,8 +702,8 @@ def HostCallDescribed (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntrySta
             (.host fn args waits dest writes next) a1 values →
           ∃ a2 params result atEnd,
             StoreKept R src (m :: prior) s made earlier g store events (.host fn args waits dest writes next)
-              (st.applyAll before) info a1 values a2 params result atEnd ∧
-            GoesOn R src m prior s f start (st.applyAll before) info after a1 values a2 params result
+              (st.applyAll before) info a1 values a2 params result atEnd a2.history ∧
+            GoesOn R src m prior s f start (st.applyAll before) info after a1 values a2 params result a2.history
 
 /-- What a call is that a row makes in place, of an operation's table row for
 one, and enters no body for.
@@ -728,8 +732,8 @@ structure InPlaceCallDescribed (R : Reader) (src : SourceProgram) (env : Env) (s
           ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events c a1 args →
           ∃ a2 params result atEnd,
             StoreKept R src (m :: prior) s made earlier g store events c (st.applyAll before) info a1 args a2 params result
-              atEnd ∧
-            GoesOn R src m prior s f start (st.applyAll before) info after a1 args a2 params result
+              atEnd a2.history ∧
+            GoesOn R src m prior s f start (st.applyAll before) info after a1 args a2 params result a2.history
   ends : R.Described src env start (m :: prior) → ∀ s f st, Ready m s f → m.strand? s = some st →
     PassesCall (R.symbolic src) (SPt.of f.point) →
     ∀ store events rs,
@@ -792,7 +796,8 @@ def BodyGives (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior :
   ∀ a2 params result atEnd h rs,
     BodyKept R src (m :: prior) s made earlier g store events (.call entry given dests resume) (st.applyAll before) info
       a1 args a2 params result atEnd h rs →
-    ResultGiven R src info a1 a2 params result
+    ResultGiven R src info a1
+      { a2 with history := ClauseReads.bodyHistory R src (m :: prior) made earlier g h atEnd } params result
 
 /-- What a started call guarantees at its join, whatever arrival after it is
 `JoinKept`. -/

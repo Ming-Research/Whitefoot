@@ -121,12 +121,13 @@ theorem returned {env : Env} {start : EntryStart} {m : Machine SourcePt} {f : Fr
       (callPlaces (R.setting src) (st.applyAll before) info v a1.store) = true)
     (typed : StoreTyped (R.setting src) (st.applyAll before) a2)
     (constants : ConstantsKept (R.setting src).toRelSetting a1.entry a1.store)
+    (view : (R.setting src).History)
     (source : ∀ cl tag, (cl, tag) ∈ info.returnClauses → ∀ u ∈ cl.readUses,
       ReturnSelectionSource (R.setting src) (st.applyAll before) info v
-        (returnFrame (R.setting src) params result a1.store a2.store a2.history) u)
+        (returnFrame (R.setting src) params result a1.store a2.store view) u)
     (available : ∀ cl tag, (cl, tag) ∈ info.returnClauses → ∀ u ∈ cl.readUses,
-      u.available (R.setting src) (returnFrame (R.setting src) params result a1.store a2.store a2.history)) :
-    CallReturned (R.setting src) (st.applyAll before) info v a1 a2 params result := by
+      u.available (R.setting src) (returnFrame (R.setting src) params result a1.store a2.store view)) :
+    CallReturned (R.setting src) (st.applyAll before) info v a1 { a2 with history := view } params result := by
   obtain ⟨first, later⟩ := apart s f ready arrived made earlier g strand store events c row k before info after st
     inputs a1 args at_ v value covers
   obtain ⟨last, lookups, _⟩ := later a2 params atEnd taken

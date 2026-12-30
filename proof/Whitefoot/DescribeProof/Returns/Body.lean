@@ -93,7 +93,8 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     (layout : ∀ {D : Place → Prop} a2, Restored R src (m :: prior) s made earlier g store events (.call entry passed dests resume)
       k.act D (st.applyAll before) info passed args a1 a2 atEnd →
       ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
-      ∀ e ∈ parameters (g.origin, (made.counts g.origin).acts) info passed, info.readsThrough e.name → (R.setting src).refValid a2.history e.root = true →
+      ∀ e ∈ parameters (g.origin, (made.counts g.origin).acts) info passed, info.readsThrough e.name →
+        (R.setting src).refValid (ClauseReads.bodyHistory R src (m :: prior) made earlier g k atEnd) e.root = true →
         ∀ ty, (R.setting src).referent e.ty = some ty → (∀ p ∈ heldPlaces e.held, (ownedAt a2.store p).isSome = true) →
         ∀ r, info.refs.lookup e.name = some r → (st.applyAll before).readsTarget r = true →
         ∀ t, ((st.applyAll before).targetsOf (st.applyAll before).nodes.length r).filter
@@ -259,6 +260,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
            returned := rfl
            kept := kept }
   intro v hv cov available
+  let view := ClauseReads.bodyHistory R src (m :: prior) made earlier g k atEnd
   have checked : callCompared (R.setting src) (st.applyAll before) info v a1.store
       (parameters (g.origin, (made.counts g.origin).acts) info passed) = true := by
     unfold callCompared
@@ -266,9 +268,9 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     exact (sameComparison _).trans compared
   refine returned apart ready arrived row at_ hv cov (table v hv cov) (taken v hv cov)
     checked (one v hv cov) (shown_alike h.laws cov (CallWriteApart.formed_roots formed) (shown a2 restored v hv cov)) typed
-    (fun x ty z hz => (folds x ty z hz).1) ?_ available
+    (fun x ty z hz => (folds x ty z hz).1) view ?_ available
   intro cl tag hc use mem
-  refine selection (a := a1) (b := a2) (result := bodyResult info k.act rs) (value := packResults rs) rfl (initial v hv cov) ?_ hc mem (available cl tag hc use mem)
+  refine selection (a := a1) (b := { a2 with history := view }) (result := bodyResult info k.act rs) (value := packResults rs) rfl (initial v hv cov) ?_ hc mem (available cl tag hc use mem)
   intro e he read valid ty referent present r refs used t only target
   obtain ⟨roots, _, machine, i, original⟩ := places e he read
   have heads := heads_after restored.replayed away beforeVacant (kept under running) roots machine
