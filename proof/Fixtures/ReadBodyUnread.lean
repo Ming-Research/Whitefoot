@@ -153,10 +153,9 @@ def leaving : List (String × List (String × String)) := [
     let got := listed (headText ++ text ++ mainText) inp
     if got == forms then none else some s!"{text}: {got}\n"
 
-/-! ## Forms the records leave without types
+/-! ## A guard that calls a function
 
-The record holds no atomic statement, so the types of this program are written
-by hand: its guard calls a function. -/
+Keep the first case's hand-written types to isolate guardCall [#2304]. -/
 
 def guardText : String := "\n".intercalate (
   "fn is_set(index: u64) -> result: Bool pure {\n  return index != 0_u64;\n}\n" :: firstCaseLines.map fun l =>

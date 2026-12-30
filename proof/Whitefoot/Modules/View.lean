@@ -779,7 +779,8 @@ structure DeclView where
   variants : List String := []
   fields : List FieldView := []
   header : Sig := {}
-  /-- What MOD-14 reads: the names and field selections that the parameter
+  /-- The written names MOD-14 reads alongside typed selections from clauses
+  and rows. These include the names that the parameter
   and result types, bounds, effect row, contract clauses and function-kind
   formals of a function, the type of a field or the type of a const write,
   each with the field it belongs to when it is a field's type. -/
