@@ -33,7 +33,7 @@ theorem WindowRoot.identical {written : List (String × Place)} {root : String}
   | none => simp
   | some d =>
     obtain ⟨h, ty, capture, typed⟩ := ready.formal d formal
-    rw [capture, typed]
+    simp only [capture, typed]
     apply List.all_eq_true.mpr
     intro part _
     rw [Option.all_eq_true]
@@ -70,7 +70,8 @@ theorem whole_agreement (selected : σ.rowOp info.callee = some op)
   constructor
   · apply List.all_eq_true.mpr
     rintro ⟨k, t⟩ mem
-    exact Bool.not_eq_true'.mpr (inputs.sufficient mem (bounds k t mem) complete)
+    rw [Bool.not_eq_true']
+    exact inputs.sufficient mem (bounds k t mem) complete
   rw [Option.all_eq_true]
   rintro ⟨ws, r⟩ gave
   have store : storeGives σ op a.store params = some (ws, r) := inputs.gives.symm.trans gave
@@ -87,5 +88,40 @@ theorem whole_agreement (selected : σ.rowOp info.callee = some op)
   obtain ⟨root, shape⟩ := written k t mem chosen ws r store w atOutput
   rw [Bool.and_eq_true, atOutput, Option.any_some]
   exact ⟨decide_eq_true index, root.identical a' _ shape⟩
+
+private theorem unchanged_record (outside : windowRows.find? (·.op.spelling == op) = none)
+    (writes : List (String × RowRegion)) : changedPlaces op writes = writes := by
+  unfold changedPlaces
+  split <;> subst_vars <;> first | rfl | exact (absurd outside (by decide +kernel)).elim
+
+/-- The construction branch of rowStored can return a value but has
+no output windows. Range operands still owe their selection bounds. -/
+theorem construction_agreement {I : ChapterInput} {st : State I.chapterSetting}
+    {info : CallInfo I.chapterSetting} {a a' : ArrivalAt I.chapterSetting}
+    {params : List (RootEntry I.chapterSetting.toRelSetting)}
+    (selected : I.chapterSetting.rowOp info.callee = some op)
+    (outside : windowRows.find? (·.op.spelling == op) = none)
+    (inputs : WholeInputs I.chapterSetting v (evalAll I.chapterSetting v st) st.tyOf a.store
+      (tableCall st info op).operands params)
+    (bounds : ∀ k t, (k, t) ∈ (tableCall st info op).windows →
+      t.target.selected v (evalAll I.chapterSetting v st) = true →
+      t.src.within I.chapterSetting (v.place t.src.root)
+        (t.src.projection.bind (contentIn (evalAll I.chapterSetting v st)))
+        (contentIn (evalAll I.chapterSetting v st) t.src.ref) (st.tyOf t.src.ref) (st.tyOf t.before)
+        (contentValue (evalAll I.chapterSetting v st) t.before) = true) :
+    rowAgrees I.chapterSetting st info v a a' params = true := by
+  apply whole_agreement selected inputs bounds
+  · intro less
+    simp [StateSetting.changesLess, StateSetting.rowChanges, selected, unchanged_record outside] at less
+  intro k _ _ _ ws r store w found
+  unfold storeGives at store
+  obtain ⟨os, _, eval⟩ := Option.bind_eq_some_iff.mp store
+  change I.rowStored op os = some (ws, r) at eval
+  cases typed : os.all (fun x => I.typed x.2 x.1) with
+  | false => simp [ChapterInput.rowStored, typed] at eval
+  | true =>
+    cases result : I.constructed op os <;> simp [ChapterInput.rowStored, typed, outside, result, guard] at eval
+    obtain ⟨rfl, _⟩ := eval
+    cases k <;> cases found
 
 end Kernel.DescribeProof.Returns
