@@ -12,7 +12,7 @@ namespace Kernel.DescribeProof.MemberStacks
 
 open Others ViewedArrivals ReadyArrivalsProof
 
-private theorem preimageBinding (xs : Members) {r : Root} {a : ActId} {x : String}
+theorem preimageBinding (xs : Members) {r : Root} {a : ActId} {x : String}
     (eq : viewNames xs r = .binding a x) : ∃ b, r = .binding b x := by
   have names := viewNames_rootMap xs
   cases r with
