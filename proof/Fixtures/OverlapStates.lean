@@ -1,3 +1,4 @@
+import Whitefoot.SafetyProof.LaunchRecord
 import Whitefoot.SafetyProof.LaunchSelection
 import Fixtures.ArrivalMoments
 import Fixtures.StatementInstances
@@ -1600,5 +1601,31 @@ def failuresReleasing (what source : String) : List String :=
     failuresReleasing "nested" nestedText ++ failuresReleasing "scope" scopeText ++
     failuresReleasing "join" joinText
   unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
+
+/-- An owned argument emits nothing. The waiting frame follows two
+bindings, with no start event in the ordered branch. -/
+private def orderedOffsets : Bool :=
+  let a : ActId := ([0], 0)
+  let b : ActId := ([1], 0)
+  let v := Held.ref (Place.binding ([], 0) "x")
+  let args := [("n", Held.owned (.int 64 false 1)), ("r", v), ("q", v)]
+  let t := Creation.appendEvents #[] [] [] (bindEvents a args ++ bindEvents b args)
+  let check := fun (act : ActId) (index : Nat) =>
+    MemberEntry.useAt t (.binding act "r") index v (.binding act "r") index
+  check a 0 && check b 2 && !check a 1 && !check b 1 && !check b 3
+
+private def sameValueWrite : Bool :=
+  let act : ActId := ([], 0)
+  let p := Place.binding act "r"
+  let v := Held.ref (Place.binding act "x")
+  let t := Creation.appendEvents #[] [] [] (bindEvents act [("r", v)])
+  let writes := RowEvent.ofWrite { kind := .write, place := p } p v
+  let u := Creation.appendEvents t [] [] (writes.map RowEvent.toEvKind)
+  MemberEntry.useAt t p.root 0 v p.root 0 &&
+    !MemberEntry.useAt u p.root 0 v p.root 0 &&
+    MemberEntry.useAt u p.root 2 v p.root 2
+
+#guard orderedOffsets
+#guard sameValueWrite
 
 end OverlapStatesProbe
