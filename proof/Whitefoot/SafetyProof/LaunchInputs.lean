@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.RowPart
 import Whitefoot.SafetyProof.LaunchTrace
 import Whitefoot.SafetyProof.Contexts
 import Whitefoot.SourceHandles
@@ -200,7 +201,8 @@ theorem PreparedReads.run (h : PreparedReads r s home names value)
     have allowed := h.allowed x hx
     have lookup := h.lookup x hx
     unfold holderRead at allowed lookup
-    simp only [readRefs, execRow, allowed, lookup, ih tail, List.map_cons, List.append_assoc,
+    rw [readRefs, execRow]
+    simp only [allowed, lookup, ih tail, List.map_cons, List.append_assoc,
       List.cons_append, List.nil_append, holderRead]
 
 end Kernel.MemberEntry
