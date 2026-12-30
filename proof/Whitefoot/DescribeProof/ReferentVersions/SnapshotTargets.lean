@@ -170,7 +170,7 @@ theorem observed_range_content (laws : StateLaws σ) (cover : CoversUnder σ st 
     have ok : 0 ≤ Int.ofNat j ∧ (Int.ofNat j).toNat < x.partCount := ⟨Int.natCast_nonneg j, inside⟩
     rw [same, mode, value, observe_slot _ _ _ _ _ _ _ elem, ite_eq_left ok] at typed
     dsimp only at typed
-    rw [observe_nil, found] at typed
+    rw [observe_nil, show (Int.ofNat j).toNat = j from rfl, found] at typed
     exact typed _ (List.mem_cons_of_mem List.mem_cons_self)
 
 end Observed
