@@ -1,3 +1,5 @@
+import Whitefoot.OwnProofs.CallReplay
+import Whitefoot.CallProof.Walks
 import Whitefoot.ViewsProof.Arguments
 import Whitefoot.DescribeProof.HostTargets
 import Whitefoot.DescribeProof.EntryArguments
@@ -274,6 +276,40 @@ theorem host_exact_stands {T : Type} [DecidableEq T] {tc : TypeCells T}
   | some walk =>
     refine ⟨walk, ⟨ready, rfl, found⟩, Sel.matchesCapture_prefix (steps := p.steps) ?_⟩
     simpa [found] using selected
+
+/-- A successful exact walk at the symbolic argument arrival survives
+back to the start of the row. The root of a reference parameter or a
+state handle is read from the same binding before the moves. -/
+theorem exact_before_arguments {σ : StateSetting} {st : State σ} {before : List (Act σ)}
+    {a a1 : ArrivalAt σ} {inputs values : SValuation → Prop}
+    (acts : Formed.ArgumentActs before) (formed : st.actsFormed before = true)
+    (taken : ActsTaken σ st before a a1 inputs values) (inhabited : ∃ v, values v)
+    (whole : ∀ x ver p, Act.write x [] .consumed ver ∈ before → a.place x = some p → p.path = [])
+    {T : Type} [DecidableEq T] {tc : TypeCells T} {val : Valuation} {act : ActId}
+    {saved : Nat × String → Option Sel} {p : RPlace T} {walk : Sel}
+    (law : LawfulCells tc) (after : LocStands tc val a1.store act saved (.path p) walk) :
+    LocStands tc val a.store act saved (.path p) walk := by
+  obtain ⟨r, ts⟩ := p
+  obtain ⟨nd, z, root, steps⟩ := steps_of_stands (r := r) (ts := ts)
+    (tc := tc) (val := val) (st := a1.store) (act := act) (x := walk) ⟨after.held, after.select⟩
+  have prior : rootSel a.store act r = some z := by
+    have kept : ∀ b h, a1.store.root? b = some h → a.store.root? b = some h := by
+      intro b h found
+      exact PassedLive.operands_back (q := ⟨b, []⟩) acts formed taken inhabited whole found
+    cases r with
+    | binding | constant => exact root
+    | refParam x =>
+      cases h : a1.store.root? (.binding act (entryName x)) with
+      | none => simp [rootSel, h] at root
+      | some u => simpa only [rootSel, kept _ _ h, h] using root
+    | state x =>
+      cases h : a1.store.root? (.binding act x) with
+      | none => simp [rootSel, h] at root
+      | some u => simpa only [rootSel, kept _ _ h, h] using root
+  have earlier := PassedLive.operands_before (fun s => stepsFrom tc val s z ts = some walk)
+    (fun put full => CallReplay.steps_before_move law put full nd) acts formed taken inhabited whole steps
+  have stands := stands_of_steps nd prior earlier
+  exact ⟨stands.1, rfl, stands.2⟩
 
 theorem host_node {R : Reader} {w : Witness R} {permits : HostPermits}
     {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
