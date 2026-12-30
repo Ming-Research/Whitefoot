@@ -92,4 +92,38 @@ example {Q : Type} {c : Started SiteCode} {env : Env} {m : Machine SourcePt}
     Lineage.Preserves c env m :=
   copyLineage rows running fit waits permission
 
+
+/-- Apply the copy branch at the inner launch before choosing any later write. -/
+example {Q T : Type} [DecidableEq T] {c : Started SiteCode} {env : Env}
+    {ms : Nat → Machine SourcePt} {p j : Nat} {view : LaunchReading SourcePt Q T}
+    {J : Judges Q} {V : Views Q} {den : Denotes Q}
+    {tc : TypeCells T} {typeOf : Q → Option T} {outside : T → Prop}
+    {rootTy : Machine SourcePt → Root → Option T}
+    {declared : Machine SourcePt → Root → T → Prop} {external : Machine SourcePt → Root → Prop}
+    {listed : Machine SourcePt → Q → Place → Prop}
+    {st : Strand SourcePt} {g : Frame SourcePt} {es : Entries} {cs : List Cell}
+    {pc : SourcePt} {y : StrandId} {k : MemberKey} {u : FootAccess Q} {key : Q}
+    {original q : Place} {allow : Prop}
+    (run : RunTo c env ms p) (rows : RowsStayLocalIn c env (ms p))
+    (fit : LaunchesFitIn c J V den env (ms p)) (waits : WaitingRowsIn c V env (ms p))
+    (permission : PermittedChoice J V env) (names : CopiesUnnamedIn c env (ms p))
+    (live : LiveRootTypes c env rootTy declared)
+    (types : MemberDeclarationTypes tc typeOf outside rootTy external listed)
+    (inputs : CopyReadings c env ms p view rootTy declared typeOf listed)
+    (L : MemberLaunch c env ms p j st g es cs pc y k) (free : ¬ Race (ms j).trace)
+    (mem : u ∈ ((view.views g.point).member k.index).accesses)
+    (own : u.own = false) (write : u.use.writes = true) (keyAt : u.place = some key)
+    (selection : launchDenotes view (ms j) g k.index key original)
+    (image : Physical.Image st.redirect allow original q)
+    (copy : CopyRoot q.root) (path : q.path = original.path) :
+    listed (ms j) key q ∧ ∃ ty, rootTy (ms j) q.root = some ty ∧ (∃ v, typeOf key = some v) ∧
+      ((q.path = [] ∧ typeOf key = some ty) ∨ ∃ v, (ms j).store.root? q.root = some (.owned v)) := by
+  obtain ⟨entry, _, ty, v, read, known, shape⟩ :=
+    L.copyDeclaration run rows fit waits permission names live types inputs free mem own write keyAt
+      selection image copy path
+  refine ⟨entry, ty, read, ⟨v, known⟩, ?_⟩
+  rcases shape with ⟨nil, rfl⟩ | ⟨value, held, _⟩
+  · exact .inl ⟨nil, known⟩
+  · exact .inr ⟨value, held⟩
+
 end MemberProbe.CopyDeclarations
