@@ -30,8 +30,8 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env) (start :
   (#762). The endpoint reading in `cells` alone cannot identify its store.
 - `members`: local row, state and call inputs on paths to the endpoint
   (`CallProof.MemberLocals`). The section on remaining inputs in
-  `S5-PREMISES/2204.md` lists each with its owner and grounds, and those
-  that no item owns yet. L4's `EffectCover` stops at the first taken launch,
+  `S5-PREMISES/2204.md` and the updates in `2254.md` and `2307.md` list
+  the providers and outstanding reader obligations. L4's `EffectCover` stops at the first taken launch,
   so #2118 owes what they take of chapter 7 after it.
 - `places`: rows name places of their frames (#1921).
 - `tellsWaits` and `callsWait`: members' views
