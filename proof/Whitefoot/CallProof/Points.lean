@@ -387,7 +387,7 @@ end
 
 /-- FN-11: `CompletesByReturn`. -/
 theorem completesByReturn : CompletesByReturn := by
-  intro T K C P _ _ _ _ prog c r env m st fr fn f b accepted realized structural members supplied reach mem frame
+  intro T K C P _ _ _ _ _ prog c r env m st fr fn f b accepted realized structural members supplied reach mem frame
     hf hb site
   have h : Laid prog c r := ⟨accepted, realized.1, structural, members, supplied⟩
   obtain ⟨gn, at_, _⟩ := chained_all (h.chained reach st mem) fr frame
@@ -398,7 +398,7 @@ theorem completesByReturn : CompletesByReturn := by
 
 /-- WAIT-1: `WaitingOnlyUnderWaiting`. -/
 theorem waitingOnlyUnderWaiting : WaitingOnlyUnderWaiting := by
-  intro T K C P _ _ _ _ prog c r env m s st accepted realized structural members supplied reach stop here fr frame
+  intro T K C P _ _ _ _ _ prog c r env m s st accepted realized structural members supplied reach stop here fr frame
     fn i f site hf
   have h : Laid prog c r := ⟨accepted, realized.1, structural, members, supplied⟩
   obtain ⟨gn, at_, waits⟩ := chained_all (h.chained reach st (List.mem_of_find?_eq_some here)) fr frame

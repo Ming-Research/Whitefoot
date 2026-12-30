@@ -313,13 +313,13 @@ theorem place_match_takes
   have typedV : (st0.applyAll (as ++ [value])).tyOf ((st0.applyAll (as ++ [value])).canon tag) = some ty := by
     rw [isTag] at place whole ⊢
     exact named near as q value (Nat.le_succ near) place whole edgeV
-  obtain ⟨used, path, there, at_⟩ := reading_inUse whole formedV []
+  obtain ⟨used, path, there, at_⟩ := reading_inUse_and_path whole formedV []
   unfold Takes
   have stood := begun.stood
   rw [steps, row.scope, fuels, scrutinee_row is measured] at stood
   rw [steps, row.scope, fuels, scrutinee_row is measured]
-  refine does_place_near row.expressions row.ready row.at_ row.fn_ row.reads (Nat.le_succ near) within rfl place
-    begun.along (later := [value]) (by rw [List.nil_append]; exact edgeV)
+  refine does_place_near row.expressions row.ready row.at_ row.fn_ row.reads (Nat.le_succ near) within
+    (by rw [row.whole rfl]; exact .plain) rfl place begun.along (later := [value]) (by rw [List.nil_append]; exact edgeV)
     (fun _ => ⟨value, path, there, at_, by rw [List.nil_append]; exact edgeV⟩) stood
     fun h b out acc' along taken stood' walk is_ => ?_
   rw [List.nil_append] at along stood' is_

@@ -35,7 +35,7 @@ open PlaceReads FirstAccess
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- What a row takes as the target of an in-place update is an owned value. -/
-theorem taken_owned (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements d.R)
+theorem taken_owned (d : RowPart C P Ty) (headers : d.R.HeadersMatchTheirStatements)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true) {acc : Access} {value : Option Held}
     (starts : d.row.attempt d.st.reach = .access acc value) (kind : acc.kind = .consume)
@@ -149,6 +149,10 @@ theorem NoEnd.run {sub? : Option Subscript} {base lo hi : Held} {k : Held → Ro
     NoEnd (withRun sub? base lo hi k) :=
   noEnd_operands.run sub? base lo hi k k rest
 
+theorem NoEnd.keyBytes {ps : List Place} {k : Prelude.MapKey → Row P} (rest : ∀ key, NoEnd (k key)) :
+    NoEnd (Row.readKeyBytes ps k) :=
+  noEnd_operands.keyBytes ps k k rest
+
 /-- The rows go on from no place whose last step is a name they have no field
 for. -/
 theorem last_stops {s : Tree} {o n : Tok} (two : s.kids = [.leaf o, .leaf n]) (none_ : prm.step src s = none) :
@@ -191,6 +195,7 @@ theorem last_stops {s : Tree} {o n : Tok} (two : s.kids = [.leaf o, .leaf n]) (n
             | exact element _ _ _ last'
             | exact range _ _ _ _ (by rename_i same _; rw [← same]; exact last')
             | exact element _ _ _ (by rename_i same _; rw [← same]; exact last')
+            | (refine NoEnd.keyBytes ?_; intro)
             | (refine RowFinishes.read _ _ ?_; intro)
             | (refine RowFinishes.of_withAtom ?_; intro)
             | split
@@ -371,16 +376,16 @@ def takingWalk (h : RunsAt w permits src env start received m)
   left_after := validOn_after
   edge_after := EdgeOf.after
   edge_first := EdgeOf.first
-  own := (rowWalking h tries ready found plain writes True).own
+  stays := (rowWalking h tries ready found plain writes True).stays
   read := by
     intro p k acc st a row
     obtain ⟨real, seen, at_⟩ := row.row.resolve_left fun eq => by cases eq
     cases seen with
     | read _ rest =>
       rcases (rowWalking h tries ready found plain writes True).read at_ with
-        stop | ⟨evs, x, y, there, walk, alike, next, left, valid⟩
+        stop | ⟨evs, x, y, there, exists_, walk, alike, next, left, valid⟩
       · exact .inl stop
-      · exact .inr ⟨evs, x, y, there, walk, alike, ⟨next.valid, .inr ⟨_, rest y, next⟩⟩, left, valid⟩
+      · exact .inr ⟨evs, x, y, there, exists_, walk, alike, ⟨next.valid, .inr ⟨_, rest y, next⟩⟩, left, valid⟩
     | taken _ real =>
       obtain ⟨u, path, _, same⟩ := at_.stands
       obtain rfl := same trivial
@@ -391,7 +396,10 @@ def takingWalk (h : RunsAt w permits src env start received m)
         rw [List.mem_singleton] at mem
         subst mem
         rfl
-      refine .inr ⟨_, x, x, there, read_where_takes step there, .refl x,
+      have exists_ := take_defined step
+      unfold Access.defined at exists_
+      refine .inr ⟨_, x, x, there, (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp exists_).1).1,
+        read_where_takes step there, .refl x,
         ⟨(validWith_reads reads).mpr at_.valid, .inl rfl⟩, fun st1 roots => validOn_reads reads row.valid roots rfl,
         fun root below where_ _ place => ?_⟩
       have where_ : p.redirectBy strand.reach.redirect = _ := where_
@@ -477,7 +485,8 @@ theorem target_read {h : RunsAt w permits src env start received m}
     {writes : WritesTake R src env start m prior}
     (reads : ∀ n, PlacesTo (takingWalk h tries ready found plain writes) fn rd q written n) {fuel fuel' : Nat}
     {p : Tree} (is : p.prod = "place") (unmeasured : measured? (R.params src) (R.source src) p = none)
-    (typed : (q, written (placeExpr p)) ∈ typedExprs fn) {name x : String} {acts : List (Act (R.setting src))}
+    (typed : (q, written (placeExpr p)) ∈ typedExprs fn) (origin : RowOrigin R src f fn rd q written p)
+    {name x : String} {acts : List (Act (R.setting src))}
     (gives : atomActs rd name fuel' (.node "atom" [p]) = some (acts, x)) {later : List (Act (R.setting src))}
     {st : State (R.setting src)} {b : ArrivalAt (R.setting src)} {held : SValuation → Prop} {acc : List RowEvent}
     (edge : EdgeOf R src m prior s f (acts ++ later) st b held) (placed : NamesPlaced rd.names f.readAct st b held)
@@ -500,7 +509,7 @@ theorem target_read {h : RunsAt w permits src env start received m}
       (.node "atom" [.node "place" ps]) : (Held → Row SourcePt) → Row SourcePt) = fun k =>
         withPlace (R.params src) (R.source src) f.readAct rd.names fuel (.node "place" ps) fun z => .read z.place k :=
     funext fun k => withAtom_place rfl unmeasured k
-  have here := (reads (fuel + 1)).reads (fuel + 1) (Nat.le_refl _) _ rfl typed fuel' name acts x gives later st b held acc
+  have here := (reads (fuel + 1)).reads (fuel + 1) (Nat.le_refl _) _ rfl typed origin fuel' name acts x gives later st b held acc
     (fun _ => .outside "") edge placed (by
       rw [walkEq]
       refine ⟨row.valid, .inr ⟨_, ?_, row⟩⟩

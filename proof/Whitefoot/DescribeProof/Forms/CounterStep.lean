@@ -117,15 +117,14 @@ theorem row_after (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = tr
   · refine ⟨_, named_covering fun v from_ _ => ?_⟩
     obtain ⟨u, prior_, covers, keeps⟩ := from_
     refine row_named laws wf formed a len (fun x o mem => ?_) gives (holds_typed laws typed)
-    have content := (holds u prior_ covers x o mem).1
+    obtain ⟨content, type⟩ := holds u prior_ covers x o mem
     obtain ⟨n, inside, called⟩ := node_of_content content
     have same := keeps n inside
     rw [called, content] at same
-    exact same.symm
+    exact ⟨same.symm, type⟩
   · have fresh : st.fresh name = true := by
-      have parts : (st.fresh name && args.all st.readsVal && st.truthOperands r (args.map st.canon)) = true := formed
-      simp only [Bool.and_eq_true] at parts
-      exact parts.1.1
+      simp only [Act.formedIn, Bool.and_eq_true] at formed
+      exact formed.1.1
     obtain ⟨m, ys, found⟩ := applyRow_found laws wf fresh r args ty
     have eq : m.name = (st.perform (.row name r args ty)).canon name := found.called
     have typed := tyOf_of_mem (wf_parts (perform_wf transfersExtend laws wf formed).2).1 found.mem
@@ -147,12 +146,8 @@ theorem sum_kept (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = tru
   have fresh1 := (read_version reads).1
   have fresh2 : (st.perform (.read n1 root [])).fresh n2 = true := lits
   have fresh3 : ((st.perform (.read n1 root [])).perform (.lit n2 w ty)).fresh n3 = true := by
-    have parts : (((st.perform (.read n1 root [])).perform (.lit n2 w ty)).fresh n3 &&
-        args.all ((st.perform (.read n1 root [])).perform (.lit n2 w ty)).readsVal &&
-        ((st.perform (.read n1 root [])).perform (.lit n2 w ty)).truthOperands r
-          (args.map ((st.perform (.read n1 root [])).perform (.lit n2 w ty)).canon)) = true := rows
-    simp only [Bool.and_eq_true] at parts
-    exact parts.1.1
+    simp only [Act.formedIn, Bool.and_eq_true] at rows
+    exact rows.1.1
   have one := (readPlace_named laws (readable_of_wf wf) (fresh_parts fresh1).1 (fresh_alias fresh1)
     (fresh_ne_entry fresh1) root []).spec
   have two := (readNamed_addValue (fresh_parts fresh2).1 (fresh_alias fresh2) (fresh_ne_entry fresh2) (.lit w) ty).spec

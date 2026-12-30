@@ -30,12 +30,12 @@ open DescribeProof OtherSteps StateProof Growing StrandLocal
 
 section Machine
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {Q : Realized C P Ty} {m m' : Machine P} {s : StrandId}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {Q : SeqRun C P Ty} {m m' : Machine P} {s : StrandId}
   {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent}
 
 /-- The step of a creation leaves the store of its row with the handle of the new
 object at the event's binding, but for the object's own state, and its trace. -/
-theorem create_leaves {k : ObjKind} (hfrom : Q.StepFrom m s st m') (run : RunningFrame Q.code Q.env m s st f)
+theorem create_leaves {k : ObjKind} (hfrom : Q.StepFrom m s st m') (run : Q.Running m s st f)
     (hfr : st.frames = f :: callers) {w : Owned → List ObjId} {v : Owned} {d : Place} {n : P}
     (hres : Q.result m st f = .ok store evs (.create k w v d n)) :
     ∃ name after, d = Place.binding f.act name ∧
@@ -58,7 +58,7 @@ theorem create_leaves {k : ObjKind} (hfrom : Q.StepFrom m s st m') (run : Runnin
 
 /-- The step of a share leaves the store of its row with a further handle of the
 object at the event's binding, and its trace. -/
-theorem share_leaves (hfrom : Q.StepFrom m s st m') (run : RunningFrame Q.code Q.env m s st f)
+theorem share_leaves (hfrom : Q.StepFrom m s st m') (run : Q.Running m s st f)
     (hfr : st.frames = f :: callers) {o : ObjId} {d : Place} {n : P}
     (hres : Q.result m st f = .ok store evs (.share o d n)) :
     store.put d (some (.owned (.handle o))) = some m'.store ∧
@@ -97,7 +97,7 @@ theorem made_absent (hfrom : Q.StepFrom m s st m') : m.obj? (f.origin, (m.counts
     obtain ⟨⟨q, ob'⟩, hq, _⟩ := Option.map_eq_some_iff.mp found
     have same : q = (f.origin, (m.counts f.origin).creations) := by simpa using List.find?_some hq
     subst same
-    have wf := reachableWellFormed C P Q.code Q.env m hfrom.1.2.2.1
+    have wf := hfrom.1.2.2.1.wellFormed
     exact Nat.lt_irrefl _ (wf.2.2.2.2.1 _ ob' (List.mem_of_find?_eq_some hq))
 
 end Machine

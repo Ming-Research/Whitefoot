@@ -171,7 +171,7 @@ theorem stmtRow_avoids (fn : src.fn? p.fn = some f) (at' : stmtAt f.body p.pos =
     exact ne (Option.some.inj eq)
   have walk : ∀ {fuel here b i} {a : Arrival}, resumeCore f.body fuel here b i = some a →
       Fine f p { fn := p.fn, pos := a.1.1, phase := a.1.2 } := fun h =>
-    fine_small (Nat.lt_trans (RootTypes.resume_between _ _ _ _ _ _ h).1 (by decide))
+    fine_small (Nat.lt_trans (RootTypes.resume_between _ _ _ _ _ _ h).1.1 (by decide))
   have after : ∀ {a}, pi.next = some a → Fine f p { fn := p.fn, pos := a.1.1, phase := a.1.2 } := by
     intro a h
     rw [next_] at h
@@ -242,8 +242,8 @@ theorem stmtRow_avoids (fn : src.fn? p.fn = some f) (at' : stmtAt f.body p.pos =
   have begins : ∀ {o hd entry}, enterWith f.body p.pos 0 = some entry → Avoids f p
       (.atomicBegin o hd { fn := p.fn, pos := entry.1.1, phase := entry.1.2 }) :=
     fun h => avoids_one rfl (walk h)
-  clear edge_ tests here walk
-  simp only [stmtRow]
+  clear edge_ tests here
+  simp only [stmtRow, routeReturn]
   refine RowFinishes.of_ite (fun _ => jumpTest) (fun _ => ?_)
   -- Each goal is a row, whose head says which of the facts above can close it.
   repeat' first
@@ -275,15 +275,13 @@ theorem stmtRow_avoids (fn : src.fn? p.fn = some f) (at' : stmtAt f.body p.pos =
          | exact some_fine eq (fine_small (by decide))
          | exact map_fine eq resumed
          | exact map_fine eq fun _ _ => fine_small (ph := 3) (by decide)
-         | exact map_fine eq fun _ h => continues (fine_small
-             (Nat.lt_trans (RootTypes.resume_between _ _ _ _ _ _ h).1 (by decide))))
+         | exact map_fine eq fun _ h => continues (walk h))
     | (with_reducible show RowFinishes _ (targetRow _ _ _ _ _ _ _ _ _ _)
        refine of_targetRow fun _ eq => ?_
        first
          | exact some_fine eq (fine_small (by decide))
          | exact map_fine eq resumed
-         | exact map_fine eq fun _ h => continues (fine_small
-             (Nat.lt_trans (RootTypes.resume_between _ _ _ _ _ _ h).1 (by decide))))
+         | exact map_fine eq fun _ h => continues (walk h))
     | (with_reducible show RowFinishes _ (targetUpdateRow _ _ _ _ _ _ _ _)
        exact of_targetUpdateRow fun _ eq => map_fine eq resumed)
     | (with_reducible show RowFinishes _ (startTargetRow _ _ _ _ _ _ _ _ _ _)
@@ -301,8 +299,7 @@ theorem stmtRow_avoids (fn : src.fn? p.fn = some f) (at' : stmtAt f.body p.pos =
          | exact fine_small (by decide)
          | exact some_fine (by assumption) (fine_small (by decide))
          | exact map_fine (by assumption) resumed
-         | exact map_fine (by assumption) fun _ h => continues (fine_small
-             (Nat.lt_trans (RootTypes.resume_between _ _ _ _ _ _ h).1 (by decide))))
+         | exact map_fine (by assumption) fun _ h => continues (walk h))
     | (with_reducible refine .finish _ ?_
        first
          | exact begins (by assumption)

@@ -358,10 +358,11 @@ end FormsProof
 
 open DescribeProof FormsProof
 
-/-- `TakingFormsReachEdges` holds where the eight statements it is proved from
+/-- `TakingFormsReachEdges` holds where the ten statements it is proved from
 do. -/
 theorem taking_forms_reach_edges (borrows : ArgumentBorrowsPresent) (second : SecondRowsReachEdges)
-    (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm) (placeReads : FoundPlacesRead)
+    (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
+    (selections : SelectionForm) (whole : SelectingSetsWhole) (placeReads : FoundPlacesRead)
     (placeForms : FoundPlacesForm) (targets : InPlaceTargetsReachSites) : TakingFormsReachEdges := by
   intro covered formed typed ways references referents known alike keys writes expressions others R w permits
     src env entryStart received premises free m prior so
@@ -373,8 +374,8 @@ theorem taking_forms_reach_edges (borrows : ArgumentBorrowsPresent) (second : Se
     permits src env entryStart received premises free m prior so
   have targets := targets covered formed typed ways references referents known alike keys writes expressions others R w
     permits src env entryStart received premises free m prior so
-  have H := CallTaken.Known.of_walks places forms entries covered formed typed ways references referents known alike keys writes others
-    premises free so
+  have H := CallTaken.Known.of_walks places forms entries selections whole covered formed typed ways
+    references referents known alike keys writes others premises free so
   have expressions := expressions covered formed typed ways references referents known alike keys writes others R w permits
     src env entryStart received premises free m prior so
   have others := others covered formed R w permits src env entryStart received premises free m prior so

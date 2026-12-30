@@ -250,16 +250,16 @@ theorem descendants {p q : RPlace String} {v w : Valuation} {y : String} {ms : L
 theorem selections {src : Source} {p q : SitePlace} {v w : Valuation} {u z : Sel}
     (rows : RowApartOn (fun _ => True) b o val atRow act)
     (names : Names src atRow m f act b o p) (names' : Names src atRow m f act b o q)
-    (says : rowSeparates src p q = true)
+    (says : rowCoversApart src p q = true)
     (left : concretize siteCells v (launchStore m f) f.act p.place = some u)
     (right : concretize siteCells w (launchStore m f) f.act q.place = some z) :
     u.Apart z ∧ Spares m f v p.place z ∧ Spares m f w q.place u := by
-  have plain (r : SitePlace) (kept : r.place.steps.all isKept = true) : StepR.deref ∉ r.place.steps :=
+  have plain (r : SitePlace) (kept : r.place.steps.all comparableStep = true) : StepR.deref ∉ r.place.steps :=
     fun h => Bool.false_ne_true (List.all_eq_true.mp kept _ h)
-  obtain ⟨hp, hq⟩ := rowSeparates_kept says
+  obtain ⟨hp, hq⟩ := rowCoversApart_paths says
   have lp := plain p hp.2
   have lq := plain q hq.2
-  unfold rowSeparates at says
+  unfold rowCoversApart at says
   have given := (Bool.and_eq_true_iff.mp says).2
   split at given
   · rename_i x y d rootP rootQ decl
@@ -285,11 +285,11 @@ theorem selections {src : Source} {p q : SitePlace} {v w : Valuation} {u z : Sel
 theorem joined {src : Source} {p q : SitePlace} {v w : Valuation} {same : List (Option Nat)}
     (rows : RowApartOn (fun _ => True) b o val atRow act)
     (names : Names src atRow m f act b o p) (names' : Names src atRow m f act b o q)
-    (says : rowSeparates src p q = true)
+    (says : rowCoversApart src p q = true)
     (agree : ∀ i j, same[j]? = some (some i) → v (.at i) = w (.at j)) :
     let ps := comparedPaths (p.loc.mapSyms (siteSide same false)) (q.loc.mapSyms (siteSide same true))
     (Query.apart ps.1 ps.2).holds siteCells (joinSides v w) (launchStore m f) f.act = true := by
-  obtain ⟨hp, hq⟩ := rowSeparates_kept says
+  obtain ⟨hp, hq⟩ := rowCoversApart_paths says
   simp only [SitePlace.loc, hp.1, hq.1, Loc.mapSyms, comparedPaths]
   have l : joinSides v w ∘ siteSide same false = v := funext (joinSides_first same v w)
   have r : joinSides v w ∘ siteSide same true = w := funext (joinSides_second agree)

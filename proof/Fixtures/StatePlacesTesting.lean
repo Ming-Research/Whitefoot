@@ -39,7 +39,7 @@ variable {σ : StateSetting}
 /-- `MeasureSelects` at the values `ws`. -/
 def measureOk (σ : StateSetting) (t : σ.Ty) (m : String) (ws : List Owned) : MeasureRead → Bool
   | .constant n => σ.hasMeasure t m && ws.all fun w => !σ.typed w t || σ.measure t m w == some (n : Int)
-  | .word _ => σ.hasMeasure t m && ws.all fun w => !σ.typed w t || (σ.measure t m w).isSome
+  | .word path => !path.isEmpty && σ.hasMeasure t m && ws.all fun w => !σ.typed w t || (σ.measure t m w).isSome
   | .elements | .entries => true
 
 theorem measureOk_of {t : σ.Ty} {m : String} {how : MeasureRead} (ws : List Owned) (h : MeasureSelects σ t m how) :
@@ -52,11 +52,13 @@ theorem measureOk_of {t : σ.Ty} {m : String} {how : MeasureRead} (ws : List Own
     | false => rfl
     | true => simp [h.2 w ht]
   | word path =>
-    refine Bool.and_eq_true_iff.mpr ⟨h.1, List.all_eq_true.mpr fun w _ => ?_⟩
+    obtain ⟨below, has, each⟩ := h
+    refine Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨by simpa using below, has⟩,
+      List.all_eq_true.mpr fun w _ => ?_⟩
     cases ht : σ.typed w t with
     | false => rfl
     | true =>
-      obtain ⟨z, _, hz⟩ := h.2 w ht
+      obtain ⟨z, _, hz⟩ := each w ht
       simp [hz]
 
 /-- `SlotSelects` at the values `ws` and the offset `z`, for a cell that reads
@@ -164,8 +166,9 @@ def stepProblems (t : σ.Ty) (last : Bool) (s : Tree) : List String :=
   | [.leaf _, .leaf v, .leaf _, .leaf f] =>
     bad ((prm.step src s).all fun i => (σ.payloadField t v.text f.text).map (·.1) == some i) "payload"
   | .leaf _ :: _ :: _ =>
-    if hasNode s.kids "range_tail" then []
-    else bad ((prm.subscript src s).all fun sub => (List.range 4).all (slotOk σ t sub (values t))) "slot"
+    (if hasNode s.kids "range_tail" then []
+    else bad ((prm.subscript src s).all fun sub => (List.range 4).all (slotOk σ t sub (values t))) "slot") ++
+    bad ((prm.key src s).isNone || (entryTy σ t).isSome && (σ.element t).isNone && (prm.subscript src s).isNone) "key"
   | _ => []
 
 /-- What a place's steps ask (`StepsSelect`). -/
@@ -176,7 +179,7 @@ def stepsProblems : σ.Ty → List Tree → List String
       else if rest.isEmpty then []
       else match wildStep s with
         | none => []
-        | some step => match pathTy σ t [step] with
+        | some step => match reachTy σ t step with
           | some u => stepsProblems u rest
           | none => [s!"no type after {String.join (s.tokens.map (·.text))}"]
 

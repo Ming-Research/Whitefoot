@@ -158,7 +158,7 @@ theorem older_of {z : StrandId} {holding : List ObjId} {s : Store}
 recorded before the launch, whose step creates only under the starter's
 origin. -/
 theorem startUnborn {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
-    {den : Denotes Q} {T : Place → Owned → Prop} {m : Machine P} {y : StrandId} {k : MemberKey}
+    {den : Denotes Q} {T : CellDomain} {m : Machine P} {y : StrandId} {k : MemberKey}
     {st : Strand P} {b : MemberSite P} {ids : List StrandId} {n start after : Machine P} {z : StrandId}
     {varied : Store} {v q : Machine P} {current : Strand P} {rest : List (Frame P)}
     (g : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest)
@@ -353,7 +353,7 @@ theorem memberReplayEntry : MemberReplayEntry := by
             · unfold CellPart.copy
               rw [one]
               simp [Store.placeExists, Store.rootExists, copyPlace, Place.binding, zVaried]
-            · exact here
+            · exact here.1
           exact ⟨present.trans copied.symm, StorePut.below_of same⟩
         ahead := fun i e a le he k hr away cmp => g.input.places i e a le he k hr away
           fun o fr present => absurd (objs o (by rw [fr] at cmp; exact cmp)).1 present

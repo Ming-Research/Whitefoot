@@ -23,13 +23,14 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
 theorem installed {C P Ty : Type} [Code C P] [DecidableEq Ty] {A : Realized C P Ty}
     {n n' : Machine P} {st : Strand P} {g : Frame P} {store : Store} {evs : List RowEvent} {k : ObjKind}
     {walk : Owned → List ObjId} {v : Owned} {d : Place} {next : P}
-    (step : A.StepFrom n s st n') (run : RunningFrame A.code A.env n s st g)
+    (step : A.run.StepFrom n s st n') (run : RunningFrame A.code A.env n s st g)
     (row : A.result n st g = .ok store evs (.create k walk v d next)) :
     n'.ended = none ∧
       n'.store.root? (k.root (g.origin, (n.counts g.origin).creations)) = some (.owned v) := by
-  obtain ⟨name, _, _, _, rfl, _⟩ := WaitingCreate.destination step.1 run row
+  have runs := Realized.run_running.mpr run
+  obtain ⟨name, _, _, _, rfl, _⟩ := WaitingCreate.destination step.1 runs row
   obtain ⟨_, fr⟩ := run.2.2.2.2.2
-  have created := WaitingCreate.step_of step run fr row
+  have created := WaitingCreate.step_of step runs fr row
   refine ⟨created.live, ?_⟩
   have put := created.stored
   let id : ObjId := (g.origin, (n.counts g.origin).creations)

@@ -193,7 +193,8 @@ reference meets the conclusion as it is. -/
 theorem does_ahead_atom (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written)
     (recording : m.record = true)
     (apart : OperandsApart strand.reach (Code.rowAt (R.code src) f.point f.act) m.store) {ak : List Tree}
-    (inside : (f.point.pos, written (atomExpr (.node "atom" ak))) ∈ typedExprs fn) {name x : String}
+    (inside : (f.point.pos, written (atomExpr (.node "atom" ak))) ∈ typedExprs fn)
+    (origin : RowOrigin R src f fn rd f.point.pos written (atomExpr (.node "atom" ak))) {name x : String}
     (gives : atomActs rd name fuel (.node "atom" ak) = some (acts, x))
     (along : Along R src m prior s f st0 inputs done a held) (edge : OnEdge R src f st0 (done ++ acts))
     {k : Held → Row SourcePt}
@@ -223,7 +224,7 @@ theorem does_ahead_atom (row : AtReads R src env entryStart m prior s f st0 stra
   obtain ⟨fin, walk, _⟩ := ends_atom (P := SourcePt) (r := strand.reach) (R.params src) (R.source src)
     f.readAct rd.names fuel (.node "atom" ak) a.store
   obtain ⟨node, walks⟩ := row.expressions.values s f strand row.ready row.at_ fn row.fn_ stmt rd fuel f.point.pos written
-    row.reads _ inside name acts x gives' _ a held acc (along.inRow ahead.valid edge)
+    row.reads _ inside origin name acts x gives' _ a held acc (along.inRow ahead.valid edge)
   have ends := fun target : BorrowAtEnd (atomExpr (.node "atom" ak)) fin =>
     walked along (DescribeProof.Formed.expr_rootless gives') edge (fun ne => absurd rfl ne)
       (walks ⟨k, s0, by rw [same]; exact ahead.path, ahead.holed.complete⟩ fin (by rw [same]; exact walk) target)
@@ -282,8 +283,10 @@ def PlacesAt (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : 
           at_.Reads (st.applyAll acts) a1 v place) at_.paths fin
 
 theorem AtReads.placesAt (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written) {n : Nat}
+    (origins : ∀ p, Walked fn f.point.pos written p → RowOrigin R src f fn rd f.point.pos written p)
     (le : n ≤ fuel) : PlacesAt R src m prior s f strand fn rd written n :=
-  row.expressions.places s f strand row.ready row.at_ fn row.fn_ stmt rd fuel f.point.pos written row.reads n le
+  fun p place inside => row.expressions.places s f strand row.ready row.at_ fn row.fn_ stmt rd fuel f.point.pos
+    written row.reads n le p place inside (origins p inside)
 
 /-- A place of the statement, found by a row that is ahead of its acts. -/
 theorem does_ahead_place (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written)

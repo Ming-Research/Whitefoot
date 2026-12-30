@@ -241,8 +241,8 @@ theorem begins_nothing : ({ d.node with evs := pre } : Node Ty).beginsAtomic = f
 include h in
 /-- The row that stands for the cut is sound at its end: the induction over a
 row's events (`RowBoundary.boundary_sound`) speaks of it. -/
-theorem sound : RowBoundary.BoundarySound h.row pre d.store d.events := by
-  have last : EndShaped h.row := by
+theorem sound : RowBoundary.BoundarySound h.row.toInput pre d.store d.events := by
+  have last : EndShaped h.row.toInput := by
     refine .inl ⟨by simp [boundaryHoles, Control.pendingDest], ?_⟩
     change pre.length < d.node.evs.length
     rw [h.split, List.length_append, List.length_cons]
@@ -254,7 +254,7 @@ theorem sound : RowBoundary.BoundarySound h.row pre d.store d.events := by
 cut's. -/
 theorem state : (h.row.captures pre).input = d.after pre := (h.row.capturePositions pre).2.2.1
 
-theorem no_holes : boundaryHoles h.row pre = [] := by simp [boundaryHoles, Control.pendingDest]
+theorem no_holes : boundaryHoles h.row.toInput pre = [] := by simp [boundaryHoles, Control.pendingDest]
 
 include h in
 /-- The entry bindings pass places outside the activation. -/
@@ -388,7 +388,7 @@ theorem holder_fit (B : d.Boundary pre) {g : Holder Ty} (mem : g ∈ (d.after pr
   have above := RowHeldFit.ancestors there
   have law : LawfulCells d.R.tc := by
     have all := d.reached.1
-    unfold RealizesOn at all
+    unfold SeqRun.RealizesOn at all
     exact all.2.2.2.2.2.2.2.2.2.2.2.2.2.2
   have value : ∀ {t : Ty} {p : Place}, holdsFitExcept d.R.tc d.store t p [] = true → d.store.holds p = true :=
     fun fit => RowHeldFit.holds_of_fit fit rfl
@@ -420,7 +420,7 @@ theorem holder_fit (B : d.Boundary pre) {g : Holder Ty} (mem : g ∈ (d.after pr
         exact ⟨x, by rw [out]⟩
       | _ => simp [hr] at out
     rw [hroot] at hT
-    have declared : d.b.decl? x = some (T, .own) := RowHeldFit.own_of_typed h.row (s := d.store) (x := x) hT
+    have declared : d.b.decl? x = some (T, .own) := RowHeldFit.own_of_typed h.row.toInput (s := d.store) (x := x) hT
     have mem' : g ∈ (h.row.captures pre).input.holders := by rw [h.state]; exact mem
     obtain ⟨w', selected', _⟩ := h.sound.selected g mem' valid
     have same : w'.held = w.held := Option.some.inj (selected'.root.symm.trans root)

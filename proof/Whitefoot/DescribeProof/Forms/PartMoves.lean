@@ -426,7 +426,7 @@ theorem hold_point (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wit
       exact (scopeAt_own (params_own premises.reads h.mem) f.point.pos (y, c) (StateProof.mem_of_lookup _ look)).1
     have presence : HeldBorrows R src m f strand (scopeAt fn f.point.pos) (s0.stmt.tokens.length * 4 + 8) f.point.pos
         move.held (.finish (.scopeExit [] left ({ f.point with phase := second } : SourcePt))) := by
-      refine held_borrows borrows premises free so described h.ready h.at_ h.reach_plain
+      refine held_operand_borrows borrows premises free so described h.ready h.at_ h.reach_plain
         ⟨fn, pi, stmt, move, h.fn_, info, statement, moves, scope, fuels, rfl⟩ ?_ (.finish _ fun _ _ => rfl)
       rw [holds]
       unfold holdRow
@@ -435,7 +435,7 @@ theorem hold_point (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wit
       rw [scope, fuels]
       exact .entry
     exact hold_takes (pi := pi) (pt := f.point) (second := second)
-      (h.atReads premises expressions writes (base_reads h.stands)) scope fuels
+      (h.atReads premises expressions writes (base_reads h.stands)) (fun _ _ => .plain) scope fuels
       recording premises.validity apart remains (premises.reads.places.remains _ _ _ _ remains) presence gives ends
       distinct (HeldRead.atom (held gives edge)) (partMove_covers moves one) own plain edge h.along stood
       (List.mem_singleton.2 rfl) rfl rfl rfl rfl ((partMoveActs_within gives).opens (roots := []) (by simp))

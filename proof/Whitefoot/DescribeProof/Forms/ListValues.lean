@@ -35,9 +35,13 @@ private theorem atom_named (rd : ActReads σ) (name : String) : ∀ (fuel : Nat)
       · exact gives_none
     · split
       · exact gives_map (gives_any _) fun _ _ => rfl
-      · refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
-        refine gives_bind (gives_any _) fun _ _ => ?_
-        exact gives_bind (gives_any _) fun _ _ => gives_some rfl
+      · split
+        · refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
+          refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
+          exact gives_bind (gives_any _) fun _ _ => gives_some rfl
+        · refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
+          refine gives_bind (gives_any _) fun _ _ => ?_
+          exact gives_bind (gives_any _) fun _ _ => gives_some rfl
     · exact gives_none
     · refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
       dsimp only
@@ -203,7 +207,8 @@ theorem ordinary_row {rd : ActReads (R.setting program)}
       simp only [item, none_, call, instance_, object, fuels, fuel, here.caller]
     | held move moves later =>
       simp only [item, moves, later, ↓reduceIte, call, instance_, object, fuels, fuel, here.caller]
-  refine value_takes premises free reach others here atReads stageAt item name inside gives steps ?_
+  have origin := (form.source here premises.reads stageAt item).origin atReads.reads
+  refine value_takes premises free reach others here atReads stageAt item name inside origin gives steps ?_
     member eq dst noCall noExit closed
   -- The held bindings the edge lets leave are emptied by the row, and what it writes keeps out of them.
   intro t events ctl ran z mem

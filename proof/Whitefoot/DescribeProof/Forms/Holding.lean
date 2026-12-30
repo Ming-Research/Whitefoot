@@ -269,7 +269,7 @@ theorem holdAll_ends {P : Type} {K : Control P → Prop} {prm : RowParams} {sour
 /-- Where the row completes, the record of the binding gives the place. Where
 an operation stops it, `ArgumentBorrowsPresent` does. Any other stop owes
 nothing. -/
-theorem held_borrows {w : Witness R} {permits : HostPermits} (borrows : ArgumentBorrowsPresent)
+theorem held_operand_borrows {w : Witness R} {permits : HostPermits} (borrows : ArgumentBorrowsPresent)
     (h : DescribePremises w permits src env entryStart received)
     (free : RaceFreeRuns (R.started src entryStart received) env)
     (so : DescribedSoFar (R := R) src env entryStart received m prior)
@@ -305,7 +305,9 @@ theorem held_borrows {w : Witness R} {permits : HostPermits} (borrows : Argument
 
 /-- The operands a row holds, each evaluated and bound. The parts it took are
 of the owners `ended`, one at least of each owner a held operand is a part of. -/
-theorem does_holds (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written) (recording : m.record = true)
+theorem does_holds (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written)
+    (origins : ∀ e, (f.point.pos, written e) ∈ typedExprs fn ∨ Walked fn f.point.pos written e →
+      RowOrigin R src f fn rd f.point.pos written e) (recording : m.record = true)
     (apart : OperandsApart strand.reach (Code.rowAt (R.code src) f.point f.act) m.store)
     {pos : SPos} {nm : String → String} {ended : List String} {next : Row SourcePt}
     (own : ∀ c ∈ ended, referentBinding c = none) {whole : List (String × Tree)}
@@ -385,7 +387,7 @@ theorem does_holds (row : AtReads R src env entryStart m prior s f st0 strand fn
     | value ak whole_ inside given =>
       rw [whole_] at atom
       have atom : atomActs rd (nm x) fuel (.node "atom" ak) = some (as, v) := atom
-      refine does_ahead_atom row recording apart inside atom along bound.before ahead
+      refine does_ahead_atom row recording apart inside (origins _ (.inl inside)) atom along bound.before ahead
         (fun direct p keys u acc path =>
           (borrows before x _ ops p keys u acc split direct path).imp_right fun done => done _ _)
         fun h b out s1 acc along1 ahead1 same1 value1 => ?_
@@ -420,7 +422,8 @@ theorem does_holds (row : AtReads R src env entryStart m prior s f st0 strand fn
         intro k
         simp only [withAtom, Tree.kids]
       rw [walk] at ahead ⊢
-      refine does_ahead_moved row recording apart (row.placesAt (Nat.le_succ n)) walked rfl place atRoot through steps_
+      have places := row.placesAt (fun p hp => origins p (.inr hp)) (Nat.le_succ n)
+      refine does_ahead_moved row recording apart places walked rfl place atRoot through steps_
         along reads
         (row.formal? reads.before (holding_eats ((walks_eat rd n).place _ _ _ place)) (plain root inside_))
         ahead fun u b out s1 acc h along1 ahead1 at1 same1 value1 => ?_
@@ -444,6 +447,8 @@ theorem does_holds (row : AtReads R src env entryStart m prior s f st0 strand fn
 /-- The first row of a statement that moves a part goes on by the edge whose
 acts hold the operands and end the owners. -/
 theorem hold_takes (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written)
+    (origins : ∀ e, (f.point.pos, written e) ∈ typedExprs fn ∨ Walked fn f.point.pos written e →
+      RowOrigin R src f fn rd f.point.pos written e)
     (scope : pi.scope = rd.names) (fuels : pi.fuel = fuel) (recording : m.record = true)
     (reads : ReadsTrace (R.setting src) (R.history src))
     (apart : OperandsApart strand.reach (Code.rowAt (R.code src) f.point f.act) m.store)
@@ -471,7 +476,7 @@ theorem hold_takes (row : AtReads R src env entryStart m prior s f st0 strand fn
   dsimp only at ahead ⊢
   rw [scope, fuels] at ahead ⊢
   have stands : ∀ r, a.place r = (R.reading src m prior s f).place r := fun r => by rw [along.begins]
-  refine does_holds row recording apart own borrows _ [] move.held rfl held_ atoms along edge plain stands ahead
+  refine does_holds row origins recording apart own borrows _ [] move.held rfl held_ atoms along edge plain stands ahead
     fun b out s1 acc taken along1 plain1 stands1 ahead1 _ from1 moved1 => does_finish ?_
   rw [List.nil_append] at along1 plain1 ahead1
   have ran := prefix_runs ahead1.path

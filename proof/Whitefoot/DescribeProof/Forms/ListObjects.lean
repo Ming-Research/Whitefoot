@@ -101,10 +101,10 @@ theorem handle_step {w : Witness R} {permits : HostPermits} {env : Env}
     obtain rfl := Option.some.inj (found.symm.trans after)
     exact ⟨by simp [Strand.goesOn, run.2.2.2.2.1], owes_none (st := strand) run.2.2.2.1⟩
   rcases row with ⟨kind, walk, v, created, rfl⟩ | shared
-  · obtain ⟨_, written, _, put, kept, _, after⟩ := create_leaves from_ run frames created
+  · obtain ⟨_, written, _, put, kept, _, after⟩ := create_leaves from_ (Realized.run_running.mpr run) frames created
     refine ⟨fun st1 found => goes st1 found after, ?_⟩
     exact ⟨written, put, fun j => kept.get? (r := (listSlot f.readAct j).root) [] (by intro eq; cases kind <;> cases eq)⟩
-  · obtain ⟨put, _, after⟩ := share_leaves from_ run frames shared
+  · obtain ⟨put, _, after⟩ := share_leaves from_ (Realized.run_running.mpr run) frames shared
     exact ⟨fun st1 found => goes st1 found after, _, put, fun _ => rfl⟩
 
 theorem handle_written {w : Witness R} {permits : HostPermits} {env : Env}

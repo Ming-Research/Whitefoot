@@ -41,7 +41,8 @@ structure ReadAt (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f
 def actReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (fn : SourceFn) (pt : SourcePt) :
     ActReads σ :=
   { names := scopeAt fn pt.pos, referent := referentAt fn pt.pos, place := referentPlaceAt fn pt.pos,
-    litTy := sp.litTy, exprTy := sp.exprTy fn pt.pos, measure := measured? prm src }
+    litTy := sp.litTy, exprTy := sp.exprTy fn pt.pos, measure := measured? prm src, key := prm.key src,
+    fixed := knownReference fn }
 
 /-- What a position's data are of the statement there. -/
 theorem position_info (stands : stmtAt fn.body pt.pos = some s0) :
@@ -151,6 +152,19 @@ theorem moved_row {pm : PartMove} (caller : pt.caller = none) (fn_ : src.fn? pt.
   obtain ⟨pi, rd, fuel, written, _, read⟩ := moved_row_exact (sp := sp) caller fn_ stands listed moved first second
   exact ⟨pi, rd, fuel, written, read⟩
 
+/-- At a phase after the first that is neither the second row of a statement that
+moves a part nor a stage of a returned list, the row is that of one statement:
+the point's own or, where that moves a part, the one over what its first row
+holds. -/
+theorem later_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn) (stands : stmtAt fn.body pt.pos = some s0)
+    (listed : listStage? prm src pt.fn s0.stmt pt.phase = none) (first : pt.phase ≠ 0)
+    (second : pt.phase ≠ afterPartMove) : ∃ pi rd fuel written, ReadAt prm sp src fn pt s0 pi rd fuel written := by
+  cases moved : partMove? (scopeAt fn pt.pos) s0.stmt with
+  | none =>
+    obtain ⟨pi, read⟩ := statement_row (sp := sp) caller fn_ stands listed moved
+    exact ⟨pi, _, _, _, read⟩
+  | some pm => exact moved_row caller fn_ stands listed moved first second
+
 theorem plain_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn) (stands : stmtAt fn.body pt.pos = some s0)
     (group : pointGroup prm sp src pt = .plain) :
     ∃ pi rd fuel written, ReadAt prm sp src fn pt s0 pi rd fuel written := by
@@ -235,7 +249,7 @@ theorem Here.atRow (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wit
     (writes : WritesTake R src env entryStart m prior)
     (read : ReadAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 pi rd fuel written) :
     AtRow R src env entryStart m prior s f st0 strand fn f.point pi rd fuel written :=
-  { h.atPoint premises.static read with expressions, writes, reads := read.reads }
+  { h.atPoint premises.static read with whole := fun first => (read.whole first).2, expressions, writes, reads := read.reads }
 
 end Begins
 

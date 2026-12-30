@@ -25,7 +25,7 @@ theorem list_origin {σ : StateSetting} {prm : RowParams} {sp : SourceStateParam
       e ∈ listEdges prm sp src fn pt (actReads prm sp src fn pt) (s0.stmt.tokens.length * 4 + 8) es i second := by
   have excluded : ∀ {q}, RootTypes.Lands fn.body q e.dst.pos e.dst.phase → False := by
     intro q lands
-    exact later.elim lands.2.1 fun h => lands.2.2.1 h.1 h.2
+    exact later.elim lands.2.1 fun h => lands.2.2.2.1 h.1 h.2
   unfold symEdgesOf at he
   split at he
   · cases he

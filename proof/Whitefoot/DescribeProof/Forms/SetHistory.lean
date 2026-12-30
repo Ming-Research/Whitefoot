@@ -47,10 +47,10 @@ private theorem handle_left (h : DescribePremises w permits src env start receiv
     obtain rfl := Option.some.inj (found.symm.trans after)
     exact owes_none (st := strand) run.2.2.2.1
   rcases writes with ⟨kind, walk, v, rfl⟩ | ⟨o, rfl⟩
-  · obtain ⟨_, written, _, put, kept, _, after⟩ := create_leaves from_ run frames row
+  · obtain ⟨_, written, _, put, kept, _, after⟩ := create_leaves from_ (Realized.run_running.mpr run) frames row
     exact ⟨⟨_, (kept.get? (r := .binding g.act x) [] (by intro eq; cases kind <;> cases eq)).trans
       (StateProof.get?_put_self put)⟩, fun st1 found => owes st1 found after⟩
-  · obtain ⟨put, _, after⟩ := share_leaves from_ run frames row
+  · obtain ⟨put, _, after⟩ := share_leaves from_ (Realized.run_running.mpr run) frames row
     exact ⟨⟨o, StateProof.get?_put_self put⟩, fun st1 found => owes st1 found after⟩
 
 /-- A step of another strand or of the host leaves a ready activation's

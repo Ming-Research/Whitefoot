@@ -1,5 +1,4 @@
 import Whitefoot.DescribeProof.Since
-import Whitefoot.DescribeProof.SiteTargets
 import Whitefoot.OwnProofs.CallWaits
 import Whitefoot.DescribeProof.Forms.Edges
 import Whitefoot.ConcurrencyProof.PlainPoints
@@ -236,7 +235,7 @@ theorem here_of {w : Witness R} {permits : HostPermits} (h : RunsAt w permits sr
   have ready : Ready m s f := ⟨running, strand, at_, live, owes, mode, callers, frames⟩
   refine ⟨strand, fn, s0, st0, inputs, {
     ready, at_, mem, named, caller, stands, state, traced, follows, slots, started
-    plain := ((reached_strands h.source.1 h.reaches).2.2 strand
+    plain := ((reached_strands h.source.1 h.source.2.2.1).2.2 strand
       (List.mem_of_find?_eq_some at_)).redirect
     fn_ := by rw [named]; exact Formed.found_fn h.reads mem
     own := (SourcePt.reading_plain caller).1 f.act
@@ -338,6 +337,14 @@ theorem source_or_blocked (h : Here R src m prior s f strand fn s0 st0 inputs)
       cases jumps _ _ _ ran
     · exact fun why ran owner => ((prep _ _).2 why ran owner).elim
   · exact (ph.1 phase).elim
+
+theorem later (h : Here R src m prior s f strand fn s0 st0 inputs)
+    (first : f.point.phase ≠ 0) (header : f.point.phase ≠ 2) :
+    Code.rowAt (R.code src) f.point f.act = sourceRowOf (R.params src) (R.source src) posInfo f.point f.act := by
+  rcases h.shape with source | ⟨phase, _⟩ | ⟨phase, _⟩
+  · exact source
+  · exact absurd phase first
+  · exact absurd phase header
 
 theorem reach_plain (h : Here R src m prior s f strand fn s0 st0 inputs) : strand.reach.redirect = [] := by
   unfold Strand.reach

@@ -295,6 +295,7 @@ theorem Past.leaves {row : Row SourcePt} (past : Past R src m s f st0 strand x r
 
 /-- A place of the statement, found as `does_place` finds it. -/
 theorem past_place (row : AtRow R src env entryStart m prior s f st0 strand fn pt pi rd fuel written) {p : Tree}
+    (origin : RowOrigin R src f fn rd f.point.pos written p)
     (inside : Walked fn f.point.pos written p) (place : p.prod = "place") {tag : String} {q : PlaceAt}
     {acts later : List (Act (R.setting src))} (gives : placeActs rd tag fuel p = some (acts, q))
     (along : Along R src m prior s f st0 inputs done a held) (edge : OnEdge R src f st0 (done ++ acts ++ later))
@@ -316,7 +317,7 @@ theorem past_place (row : AtRow R src env entryStart m prior s f st0 strand fn p
     f.readAct rd.names fuel p a.store
   obtain ⟨value, stop⟩ := walked along (DescribeProof.Formed.place_rootless gives) edge.before uses
     (row.expressions.places s f strand row.ready row.at_ fn row.fn_ pi.stmt rd fuel f.point.pos written row.reads fuel
-      (Nat.le_refl _) p place inside tag acts q gives later _ a held acc
+      (Nat.le_refl _) p place inside origin tag acts q gives later _ a held acc
       (along.inRow (acts := acts ++ later) past.valid.validWith (by rw [← List.append_assoc]; exact edge))
       ⟨k, s0, past.path, past.emptied.keeps⟩ fin walk)
   rcases beside_emptied placeMark_names

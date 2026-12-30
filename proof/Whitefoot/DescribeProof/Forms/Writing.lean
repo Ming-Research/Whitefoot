@@ -178,6 +178,7 @@ theorem target_written (row : AtRow R src env entryStart m prior s f st0 strand 
 goes on from the arrival after the target's acts, where one act of the edge is
 left, the write. -/
 theorem does_target (row : AtRow R src env entryStart m prior s f st0 strand fn pt pi rd fuel written) {p : Tree}
+    (origin : RowOrigin R src f fn rd f.point.pos written p)
     (inside : Walked fn f.point.pos written p) (place : p.prod = "place") {tag v : String} {ws done : List (Act (R.setting src))}
     (gives : targetActs rd fuel tag v p = some ws) (along : Along R src m prior s f st0 inputs done a held)
     (edge : OnEdge R src f st0 (done ++ ws)) {h : Held}
@@ -205,7 +206,7 @@ theorem does_target (row : AtRow R src env entryStart m prior s f st0 strand fn 
       have edge : OnEdge R src f st0 (done ++ as ++ [act]) := by
         rw [List.append_assoc]
         exact edge
-      refine does_place row.expressions row.ready row.at_ row.fn_ row.reads inside place found along edge
+      refine does_place row.expressions row.ready row.at_ row.fn_ row.reads inside origin place found along edge
         (fun _ => ?_) stood fun h' b out acc along' walked stood is => ?_
       · obtain ⟨path, mem, used⟩ := writing_place writes
         exact ⟨act, path, mem, used, edge⟩
@@ -377,7 +378,7 @@ theorem set_takes (row : AtRow R src env entryStart m prior s f st0 strand fn �
         obtain ⟨ty, typed⟩ := Option.isSome_iff_exists.mp (given _ _ _ writes)
         obtain ⟨base, refers⟩ := borrowTy direct ty typed
         have typedAfter := (row.expressions.values s f strand row.ready row.at_ fn row.fn_ _ rd fuel _ written
-          row.reads e inside _ acts v gives _ a held acc (begun.along.inRow (acts := acts) stood.valid.validWith edge_.before)).1
+          row.reads e inside (by rw [row.whole rfl]; exact .plain) _ acts v gives _ a held acc (begun.along.inRow (acts := acts) stood.valid.validWith edge_.before)).1
         obtain ⟨x, bare⟩ := borrow_target row.laws row.wellFormed writes formed_ kept (typedAfter ty typed) refers
           (R.params src) (R.source src) f.readAct
         simp only [bare] at cut ⊢
@@ -390,10 +391,10 @@ theorem set_takes (row : AtRow R src env entryStart m prior s f st0 strand fn �
         · exact (bindings.written x place keys _ t es binding_edge cut).imp
             DescribeProof.BoundBorrow.present (fun done => done _ _)
         · exact replace_borrow bindings row.plain spare binding_edge cut
-      refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun.along
+      refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside (by rw [row.whole rfl]; exact .plain) gives begun.along
         edge_.before stood present ?_
       intro h b out acc along _ stood value
-      refine does_target row within place writes along edge_
+      refine does_target row (by rw [row.whole rfl]; exact .plain) within place writes along edge_
         (fun v holds covers => ⟨(value v holds covers).1, (value v holds covers).2 (given _ _ _ writes)⟩) stood
         fun q act before c last acc along' stood eq written => ?_
       have edge' : OnEdge R src f st0 (before ++ [act]) := by
@@ -470,7 +471,7 @@ theorem give_takes
       Bool.or_self, Bool.false_eq_true, ↓reduceIte]
     intro stood
     refine does_binding (rd := rd) bindings binding_edge stood.path fun present => ?_
-    refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun.along
+    refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside (by rw [row.whole rfl]; exact .plain) gives begun.along
       edge_.before stood present ?_
     intro h b out acc along _ stood value
     refine does_write row.writes row.ready row.at_ row.plain along edge_ trivial
@@ -542,7 +543,7 @@ theorem does_branch {P : SourcePt} {stmt : Tree} {acts : List (Act (R.setting sr
 /-- A row that evaluates a condition and branches on it. -/
 theorem condition_takes {P : SourcePt}
     (row : AtRow R src env entryStart m prior s f st0 strand fn P pi rd fuel written) {c : Tree}
-    (inside : (f.point.pos, written c) ∈ typedExprs fn) {tag v yes no : String} {acts : List (Act (R.setting src))}
+    (firstPhase : P.phase = 0) (inside : (f.point.pos, written c) ∈ typedExprs fn) {tag v yes no : String} {acts : List (Act (R.setting src))}
     (gives : exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel tag c =
       some (acts, v)) {first other : Option Arrival}
     (stays : ∀ k, leavesAtomic fn.body P.pos P.pos (leavePhase k) = false)
@@ -578,7 +579,7 @@ theorem condition_takes {P : SourcePt}
         rfl
   have typed : (st0.applyAll acts).tyOf ((st0.applyAll acts).canon v) = some (R.setting src).truth :=
     (row.expressions.values s f strand row.ready row.at_ fn row.fn_ pi.stmt rd fuel f.point.pos written row.reads c
-      inside tag acts v gives _ a held acc (begun.along.inRow begun.stood.valid.validWith edge_)).1 _ typed
+      inside (by rw [row.whole firstPhase]; exact .plain) tag acts v gives _ a held acc (begun.along.inRow begun.stood.valid.validWith edge_)).1 _ typed
   unfold Takes
   have stood := begun.stood
   rw [steps] at stood
@@ -591,7 +592,7 @@ theorem condition_takes {P : SourcePt}
     intro _ _ _ eq
     cases eq
     exact does_outside (fun owner => absurd owner (by decide +kernel))
-  refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun.along edge_ stood
+  refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside (by rw [row.whole firstPhase]; exact .plain) gives begun.along edge_ stood
     (fun _ t events p keys walk => (ref ⟨t, events, p, keys, walk⟩).elim) ?_
   intro h b out acc along _ stood value
   exact does_branch stays quiet (fun _ mem => mem) typed (expr_rootless gives).within
@@ -621,7 +622,7 @@ theorem if_takes (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨
   | some found =>
     obtain ⟨acts, v⟩ := found
     have library := no_instance gives name none
-    refine condition_takes row inside gives
+    refine condition_takes row rfl inside gives
       (first := testEdge fn.body pos pi.stmt (followingWith fn.body pos) 0)
       (other := testEdge fn.body pos pi.stmt (followingWith fn.body pos) 1)
       (yes := s!"{pos}.{0} {"true"}") (no := s!"{pos}.{0} {"false"}") stays quiet ?_ ?_ typed begun
@@ -657,7 +658,7 @@ theorem value_if_takes
   | some found =>
     obtain ⟨acts, v⟩ := found
     have library := no_instance gives name none
-    refine condition_takes row inside gives
+    refine condition_takes row rfl inside gives
       (first := testEdge fn.body pos pi.stmt (followingWith fn.body pos) 0)
       (other := testEdge fn.body pos pi.stmt (followingWith fn.body pos) 1)
       (yes := s!"{pos}.{0} {"true"}") (no := s!"{pos}.{0} {"false"}") stays quiet ?_ ?_ typed begun

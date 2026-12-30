@@ -105,7 +105,8 @@ theorem WalkTaken.stops_append {α : Type} {st : State σ} {xs : List (Act σ)} 
 theorem WalkTaken.used {α β : Type} {st : State σ} {xs ys : List (Act σ)} {a : ArrivalAt σ}
     {held : SValuation → Prop} {leaves : List RowEvent → ArrivalAt σ → Prop}
     {says : ArrivalAt σ → SValuation → α → Prop} {target : List ActPath} {why : String}
-    (walk : WalkTaken st xs a held leaves says target (.stops why)) {act : Act σ} {p : ActPath} (uses : act.place? = some p)
+    (walk : WalkTaken st xs a held leaves says target (.stops why)) {act : Act σ} {p : ActPath}
+    (uses : act.place? = some p)
     (at_ : p ∈ target) (leaves' : List RowEvent → ArrivalAt σ → Prop)
     (says' : ArrivalAt σ → SValuation → β → Prop) (other : List ActPath) :
     WalkTaken st (xs ++ act :: ys) a held leaves' says' other (.stops why) := by

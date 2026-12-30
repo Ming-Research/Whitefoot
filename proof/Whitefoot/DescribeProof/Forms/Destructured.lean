@@ -310,13 +310,14 @@ theorem destructure_takes (row : AtRow R src env entryStart m prior s f st0 stra
     have formed := formed.2
     simp only [State.actsFormed, Bool.and_eq_true] at formed
     exact formed.1
-  obtain ⟨used, path, there, at_⟩ := reading_inUse whole formedV []
+  obtain ⟨used, path, there, at_⟩ := reading_inUse_and_path whole formedV []
   unfold Takes
   have stood := begun.stood
   revert stood
   rw [edges, steps, row.scope, fuels]
   intro stood
-  refine does_place_near row.expressions row.ready row.at_ row.fn_ row.reads (Nat.le_refl _) within place gives begun.along
+  refine does_place_near row.expressions row.ready row.at_ row.fn_ row.reads (Nat.le_refl _) within
+    (by rw [row.whole rfl]; exact .plain) place gives begun.along
     (later := [value]) (by rw [List.nil_append]; exact edgeV)
     (fun _ => ⟨value, path, there, at_, by rw [List.nil_append]; exact edgeV⟩) stood
     fun h b out acc' along taken stood' walk is => ?_

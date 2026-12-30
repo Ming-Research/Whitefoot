@@ -35,7 +35,7 @@ theorem step_from {w : Witness R} {permits : HostPermits} (h : DescribePremises 
     (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
     {strand : Strand SourcePt} (at_ : m.strand? s = some strand)
     (step : stepBy (R.started src entryStart received) env m s = some m1) :
-    (w.realized src env entryStart received).StepFrom m s strand m1 := by
+    (w.realized src env entryStart received).run.StepFrom m s strand m1 := by
   exact DescribeProof.RootsLive.step_from
     (h.runsAt free (Reaches.tail (s := StepSource.strand s) reach step)).landed reach at_ step
 
@@ -222,7 +222,7 @@ variable {done : List (Act (R.setting src))} {a : ArrivalAt (R.setting src)} {st
 
 /-- Shared state is excluded by the holding. A frame cannot place a root
 at a frozen object or a word cell, even before the creation. -/
-theorem object_apart (k : ObjKind) {o : ObjId}
+theorem created_root_apart (k : ObjKind) {o : ObjId}
     (within : ∀ n ∈ m :: prior, Arrivals.HoldsWithin n.store)
     (apart : storeRootApart st0 (R.reading src m prior s f) (.state o) = true) :
     ∀ r ∈ st0.roots, ∀ p, (R.reading src m prior s f).place r.1 = some p → p.root ≠ k.root o := by
@@ -258,7 +258,7 @@ theorem created_taken {k : ObjKind} {w : Witness R} {permits : HostPermits}
       (∃ o, a.store.put d (some (.owned (.handle o))) = some a1.store) ∧ EndsQuiet m m1 s evs := by
   have hfrom := step_from h free reach at_ step
   obtain ⟨run, callers, frames⟩ := ready_running reach ready at_
-  obtain ⟨x, after, rfl, put, kept, trace, found⟩ := create_leaves hfrom run frames row
+  obtain ⟨x, after, rfl, put, kept, trace, found⟩ := create_leaves hfrom (Realized.run_running.mpr run) frames row
   rw [afterRow_events] at trace
   have later := ends_created rfl trace
   have unnamed : ∀ r v ts, a.store.root? r = some v → v.targets = some ts →
@@ -267,7 +267,7 @@ theorem created_taken {k : ObjKind} {w : Witness R} {permits : HostPermits}
       (fun _ _ _ e => nomatch e) there targets
   obtain ⟨a1, out, along1, same, history, stored⟩ := arrives_created writes ready at_ along edge formed reads (typed _)
     valid refs unnamed binding place put trace
-  have apart := object_apart k within (others.apart s f strand callers _ at_ frames (Hold.unheld hfrom.1 at_ f.origin) st0
+  have apart := created_root_apart k within (others.apart s f strand callers _ at_ frames (Hold.unheld hfrom.1 at_ f.origin) st0
     along.state)
   have placed := made_placed (k := k) (a := a) (o := (f.origin, (m.counts f.origin).creations)) (name := name) (y := y)
     (ver := ver) (ty := ty) rootless
@@ -304,7 +304,7 @@ theorem shared_taken {w : Witness R} {permits : HostPermits}
       (∃ o, a.store.put d (some (.owned (.handle o))) = some a1.store) ∧ EndsQuiet m m1 s evs := by
   have hfrom := step_from h free reach at_ step
   obtain ⟨run, callers, frames⟩ := ready_running reach ready at_
-  obtain ⟨put, trace, found⟩ := share_leaves hfrom run frames row
+  obtain ⟨put, trace, found⟩ := share_leaves hfrom (Realized.run_running.mpr run) frames row
   rw [afterRow_events] at trace
   have later := ends_shared rfl trace
   obtain ⟨a1, out, along1, same, history, stored⟩ := arrives_shared writes ready at_ along edge formed reads (typed _)

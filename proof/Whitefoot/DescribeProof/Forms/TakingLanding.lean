@@ -367,31 +367,16 @@ theorem row_exits (reads : R.Reads src) (hf : fn ∈ (R.source src).fns) (stands
     (R.symbolic src).exits.filter (fun x => x.point.fn == fn.name && x.point.pos == pos) = [] := by
   refine List.filter_eq_nil_iff.2 fun x hx same => ?_
   obtain ⟨sameFn, samePos⟩ := Bool.and_eq_true_iff.1 same
-  rw [symbolic_exits] at hx
-  obtain ⟨g, hg, hx⟩ := List.mem_flatMap.1 hx
-  obtain ⟨settled, eq⟩ := part_exits R src g
-  rw [eq] at hx
-  obtain ⟨sig, entry, _⟩ := reads.entry g hg
-  obtain ⟨e, he, atFn, atPos, _⟩ := exits_at entry hx
-  have he := (List.mem_filter.1 he).1
-  rw [fnEdges_eq] at he
-  obtain ⟨he, ends⟩ := List.mem_filter.1 he
-  have ends : e.exit.isSome = true := ends
-  obtain ⟨he, gfn, _, _⟩ := edge_at _ _ _ g he
-  obtain rfl : g = fn := same_of_nodup_map reads.functionKeys g hg fn hf
-    (gfn.symm.trans (atFn.symm.trans (beq_iff_eq.1 sameFn)))
-  have here : e.src.pos = pos := atPos.symm.trans (beq_iff_eq.1 samePos)
-  have listed : listStage? (R.params src) (R.source src) g.name s0.stmt e.src.phase = none := by
+  obtain ⟨e, he, atPos, ends⟩ := ending_at reads hf hx (beq_iff_eq.1 sameFn)
+  have here := atPos.trans (beq_iff_eq.1 samePos)
+  have listed : listStage? (R.params src) (R.source src) fn.name s0.stmt e.src.phase = none := by
     simp [listStage?, ret]
-  have stays : ∀ {es : List (SymEdge (R.setting src))}, Continues es → e ∈ es → False := by
-    intro es all mem
-    rw [all e mem] at ends
-    cases ends
-  cases moved : partMove? (scopeAt g pos) s0.stmt with
+  cases moved : partMove? (scopeAt fn pos) s0.stmt with
   | none =>
     rw [RootTypes.rowStmt_none moved] at passed
     simp only [symEdgesOf, here, stands, listed, moved] at he
-    exact stays (stmtEdges_continue _ _ _ _ _ ret passed) he
+    rw [stmtEdges_continue _ _ _ _ _ ret passed e he] at ends
+    cases ends
   | some pm =>
     rw [RootTypes.rowStmt_some moved] at passed
     have ret' : pm.stmt.prod ≠ "return_stmt" := by
@@ -400,17 +385,19 @@ theorem row_exits (reads : R.Reads src) (hf : fn ∈ (R.source src).fns) (stands
     simp only [symEdgesOf, here, stands, listed, moved] at he
     split at he
     · split at he
-      · refine stays (fun e1 mem => ?_) he
-        obtain rfl := List.mem_singleton.1 mem
-        rfl
+      · have noExit : e.exit = none := congrArg SymEdge.exit (List.mem_singleton.1 he)
+        rw [noExit] at ends
+        cases ends
       · cases he
     · split at he
-      · refine stays ?_ he
-        intro e1 mem
-        obtain ⟨original, inside, rfl⟩ := List.mem_map.1 mem
-        have none_ := stmtEdges_continue _ _ _ _ _ ret' passed original inside
-        split <;> exact none_
-      · exact stays (stmtEdges_continue _ _ _ _ _ ret' passed) he
+      · have impossible : (none : Option SymExit) = some ⟨x.value, x.info⟩ := by
+          refine continues_map _ (fun e1 => ?_) ?_ e he _ ends
+          · split <;> rfl
+          · intro e1 mem x1 exit
+            exact (stmtEdges_continue _ _ _ _ _ ret' passed e1 mem).symm.trans exit
+        cases impossible
+      · rw [stmtEdges_continue _ _ _ _ _ ret' passed e he] at ends
+        cases ends
 
 end Rows
 

@@ -307,7 +307,7 @@ theorem does_parts_between (row : AtReads R src env entryStart m prior s f st0 s
     exact rest b last acc' along1 stood' rfl value1 values1
   · have known : ((st0.applyAll done).rootVer root).isSome = true := by
       simp only [State.actsFormed, Bool.and_eq_true] at formedR
-      exact (reading_inUse whole formedR.1 []).1.1 direct root atRoot
+      exact (reading_inUse_and_path whole formedR.1 []).1.1 direct root atRoot
     have plain0 := plain rfl direct root atRoot
     obtain ⟨_, w0, holds0, covers0⟩ := acts_covered row.laws found.along.taken row.wellFormed
       (by

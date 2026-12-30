@@ -226,6 +226,24 @@ structure QueriesRead (σ : RelSetting) (ownTy : σ.Ty → Option Ty) : Prop whe
   value : ∀ {q : String} {ts tys : List σ.Ty} {vs : List Val} {v : Val}, σ.rowValue q ts tys vs = some v →
     ∃ ts' tys', ts.mapM ownTy = some ts' ∧ tys.mapM ownTy = some tys' ∧ opRowValue q ts' tys' vs = some v
 
+/-! ## A range parameter's elements -/
+
+/-- An ordinary range parameter's version lists its elements directly [REF-4].
+For selected map entries the capture gives the place at each offset [OP-4]. -/
+def EntrySig.ListsRuns (sig : EntrySig σ) : Prop :=
+  ∀ x t ty, (x, t, true) ∈ sig.params → (sig.ranges.lookup x).isSome = true → σ.referent t = some ty →
+    σ.entryElement ty = none → ∀ (V : Owned) (z : Int), 0 ≤ z → z.toNat < V.partCount →
+      (σ.slot ty V z).map (σ.toRelSetting.slotPath ty) = some [z.toNat]
+
+/-! ## The arguments of a call -/
+
+/-- Each call of a source function that a statement's row evaluates writes one
+argument for each parameter [GRAM-8]. -/
+def ArgumentsWritten (src : Source) (prm : RowParams) : Prop :=
+  ∀ f ∈ src.fns, ∀ x ∈ statementsOf f, ∀ e ∈ rowExprs x.2.stmt, ∀ ck, e.kids = [.node "call" ck] →
+    ∀ name g, resolveCall prm src (.node "call" ck) = .function name → src.fn? name = some g →
+      (callArgs ck).length = g.params.length
+
 /-! ## Calls of supplied instances -/
 
 /-- The expression evaluated at this point of the source. A list stage
@@ -301,6 +319,12 @@ def StructCarriers (σ : StateSetting) : Prop :=
   ∀ t : σ.Ty, σ.carries t ≠ [] → σ.referent t = none ∧
     ∀ w, σ.typed w t = true → ∃ heap tag parts, w = .agg heap tag parts
 
+/-- Route fields have internal names distinct from all constants of the
+setting, including constants out of scope in this contract. A selected
+route binds every field it lists, even one the clause never reads. -/
+def RouteNamesApart (σ : StateSetting) (c : Contract) : Prop :=
+  ∀ e ∈ c.ensures, ∀ rt, e.route = some rt → ∀ b ∈ rt.binds, (σ.constant b.bound).isNone = true
+
 /-- The parameters and the setting of a symbolic code are read from the
 source and the operation table the rows run. `bound` is what the store's
 named constants hold at the start of an execution.
@@ -344,6 +368,10 @@ named constants hold at the start of an execution.
   constants (`readContract`) [TYPE-12]; a function of one result is declared,
   which gives the result's type; and a call of it reads the same [FN-1, REL-3,
   CALL-6].
+- `listed`: at a formed entry the version of an ordinary range parameter
+  lists its elements directly (`EntrySig.ListsRuns`) [REF-4].
+- `routeNames`: a declaration's route binders and constants have distinct
+  internal names (`RouteNamesApart`) [REL-5].
 - `literals`: a literal is a value of the type it is given.
 - `types`: the types of the parameters, the results, the bindings, the
   expressions and the objects' states are those the source writes
@@ -376,6 +404,11 @@ named constants hold at the start of an execution.
 - `words`: a value of that type is one of `u64`, so that a loop's counter has
   the row of its update at each value it holds [GRAM-13].
 - `step`: the 1 that a loop's update adds is a `u64` [GRAM-13].
+- `arguments`: a call of a source function writes one argument for each
+  parameter (`ArgumentsWritten`), so a row that pairs the two leaves no
+  argument out [GRAM-8]. It speaks of source functions alone, and not of a
+  prelude function or one a host module supplies. #2169 proves it of each
+  accepted program.
 - `integers`: an integer's value is of its own type alone, so that a clause
   given a literal for a name reads what the literal's node holds [TYPE-1].
 - `unmeasured`: an integer's type has no measure [TYPE-12].
@@ -429,6 +462,8 @@ structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams 
   declared : ∀ f ∈ src.fns, ∀ d, sp.declared f.name = some d → ∃ sig, sp.entry f = some sig ∧
     d.params = f.params ∧ d.contract = sig.contract ∧
     d.ctx.params = sig.params.map (fun (x, ty, _) => (x, ty)) ∧ d.ctx.results.map (·.2) = [d.resultTy]
+  listed : ∀ f ∈ src.fns, ∀ sig, sp.entry f = some sig → sig.formed = true → sig.ListsRuns
+  routeNames : ∀ name d, sp.declared name = some d → RouteNamesApart σ d.contract
   literals : ∀ d ∈ src.decls, ∀ t ∈ d.tokens, ∀ (v : Owned) (ty : σ.Ty),
     literalValue t = .ok v → sp.litTy v = some ty → σ.typed v ty = true
   types : TypesRead src prm sp
@@ -449,6 +484,7 @@ structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams 
   counts : ∀ z : Int, inRange 64 false z = true → σ.typed (.int 64 false z) (σ.int 64 false) = true
   words : ∀ z : Int, σ.typed (.int 64 false z) (σ.int 64 false) = true → inRange 64 false z = true
   step : sp.litTy (.int 64 false 1) = some (σ.int 64 false)
+  arguments : ArgumentsWritten src prm
   integers : ∀ (bits : Nat) (signed : Bool) (z : Int) (ty : σ.Ty), σ.typed (.int bits signed z) ty = true →
     ty = σ.int bits signed
   unmeasured : ∀ (bits : Nat) (signed : Bool) (m : String) (w : Owned), σ.measure (σ.int bits signed) m w = none

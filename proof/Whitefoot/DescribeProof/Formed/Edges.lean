@@ -482,7 +482,7 @@ theorem is_for {s : Tree} (prod : prodAt f.body pt.pos = some s.prod)
 theorem leavesVia_cases {prm : RowParams} {s : Tree} {taken : List String} {p : Nat}
     (h : leavesVia prm f s pt taken = some p) :
     p = 13 ∨ p = 14 ∨ p = 9 ∨ p = 4 ∨ p = 12 := by
-  unfold leavesVia at h
+  unfold leavesVia routeReturn at h
   dsimp only at h
   repeat' split at h
   all_goals first
@@ -860,7 +860,8 @@ theorem symEdges_fine (prm : RowParams) (sp : SourceStateParams σ) (src : Sourc
               { names := m.names pt.pos ++ scopeAt f pt.pos, referent := referentAt f pt.pos,
                 place := referentPlaceAt f pt.pos, litTy := sp.litTy,
                 exprTy := fun e => sp.exprTy f pt.pos (m.written e),
-                measure := measured? prm src }
+                measure := measured? prm src, key := prm.key src,
+                fixed := knownReference f }
               (s0.stmt.tokens.length * 4 + 8) (same ▸ prod) binds
             refine ⟨?_, ?_, ?_⟩
             · rw [List.map_map]

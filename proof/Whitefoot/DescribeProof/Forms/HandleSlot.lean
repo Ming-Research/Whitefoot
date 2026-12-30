@@ -140,10 +140,10 @@ theorem created_kept {k : ObjKind} {w : Witness R} {permits : HostPermits}
       m1.store.root? (.binding f.act x) = some (.owned (.handle o)) ∧ EndsQuiet m m1 s evs := by
   have hfrom := step_from h free reach at_ step
   obtain ⟨run, callers, frames⟩ := ready_running reach ready at_
-  obtain ⟨_, after, _, put, kept, trace, found⟩ := create_leaves hfrom run frames row
+  obtain ⟨_, after, _, put, kept, trace, found⟩ := create_leaves hfrom (Realized.run_running.mpr run) frames row
   have absent := made_absent (f := f) hfrom
   refine ⟨(f.origin, (m.counts f.origin).creations), ?_, ?_, ends_created (afterRow_events ..).symm trace⟩
-  · have before := object_apart k within (others.apart s f strand callers _ at_ frames (Hold.unheld hfrom.1 at_ f.origin) st0
+  · have before := created_root_apart k within (others.apart s f strand callers _ at_ frames (Hold.unheld hfrom.1 at_ f.origin) st0
       along.state)
     have placed : ∀ r ∈ (st0.applyAll done).roots, ∀ p, a.place r.1 = some p →
         p.root ≠ k.root (f.origin, (m.counts f.origin).creations) := by
@@ -193,7 +193,7 @@ theorem shared_kept {w : Witness R} {permits : HostPermits} (h : DescribePremise
       m1.store.root? (.binding f.act x) = some (.owned (.handle o)) ∧ EndsQuiet m m1 s evs := by
   have hfrom := step_from h free reach at_ step
   obtain ⟨run, callers, frames⟩ := ready_running reach ready at_
-  obtain ⟨put, trace, found⟩ := share_leaves hfrom run frames row
+  obtain ⟨put, trace, found⟩ := share_leaves hfrom (Realized.run_running.mpr run) frames row
   refine ⟨object_taken (Z := (· ≠ .binding f.act x)) (fun r mem => ?_)
     (along.step (taken_own formed (typed _) a held) fun _ => rfl) places (sameOn_put put) (fun _ wrong => nomatch wrong)
     (fun r mem p there => ?_) apart.held ⟨_, callers, f.children, found, run.2.2.2.2.1, owes_none run.2.2.2.1, rfl⟩, ?_,

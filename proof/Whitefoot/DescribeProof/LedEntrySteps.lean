@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Forms.Taken
 import Whitefoot.DescribeProof.LedEntries
 import Whitefoot.DescribeProof.EntryWay
 import Whitefoot.DescribeProof.VersionsKept
@@ -52,22 +53,15 @@ theorem EntryAt.acts (h : EntryAt st a prior params) (laws : StateLaws σ)
     {acts : List (Act σ)} (taken : ActsTaken σ st acts a b prior out)
     (well : st.WellFormed = true) (formed : st.actsFormed acts = true) :
     EntryAt (st.applyAll acts) b out params := by
-  cases taken with
-  | nil => exact h
-  | cons st act acts a a' b inputs out _ rest =>
+  cases acts with
+  | nil => cases taken; exact h
+  | cons act acts =>
+    obtain ⟨mid, inputs, first, rest⟩ := FormsProof.taken_split [act] (ys := acts) taken
     intro _ _ _ w held _
     simp only [State.actsFormed, Bool.and_eq_true] at formed
     obtain ⟨sub, next⟩ := Identities.perform_ok laws well formed.1
     obtain ⟨u, from_, keeps⟩ := Identities.acts_keep laws rest next formed.2 w held
-    obtain ⟨v, before, covered, kept⟩ := fromAct_keeps from_
-    obtain ⟨nodes, after⟩ := Identities.acts_ok laws acts _ next formed.2
-    exact ((h.here v before covered).kept well next sub kept).kept next after nodes keeps
-  | known st act acts a a' b inputs _ _ out _ _ rest =>
-    intro _ _ _ w held _
-    simp only [State.actsFormed, Bool.and_eq_true] at formed
-    obtain ⟨sub, next⟩ := Identities.perform_ok laws well formed.1
-    obtain ⟨u, from_, keeps⟩ := Identities.acts_keep laws rest next formed.2 w held
-    obtain ⟨v, before, covered, kept⟩ := fromAct_keeps from_.1
+    obtain ⟨v, before, covered, kept⟩ := fromAct_keeps (from_one first u from_)
     obtain ⟨nodes, after⟩ := Identities.acts_ok laws acts _ next formed.2
     exact ((h.here v before covered).kept well next sub kept).kept next after nodes keeps
 

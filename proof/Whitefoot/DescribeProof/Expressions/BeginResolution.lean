@@ -18,7 +18,7 @@ open PlaceReads FirstAccess in
 /-- A whole binding read by the row of a begin either holds an owned value
 or has a valid holder in the input state of this node, whichever of the
 statement's handles the read is for. -/
-theorem resolution_holder (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements d.R)
+theorem resolution_holder (d : RowPart C P Ty) (headers : d.R.HeadersMatchTheirStatements)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
     {n : String} {p : RPlace Ty} {guard : AtomicHead Ty} (only : d.node.evs = [.atomicBegin n p guard])

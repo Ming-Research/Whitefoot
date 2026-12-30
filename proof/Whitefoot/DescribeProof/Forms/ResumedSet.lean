@@ -33,7 +33,8 @@ theorem Here.set_read (h : Here R src m prior s f strand fn s0 st0 inputs) (read
     {fuel : Nat} {written : Tree → Tree}
     (mem : (t, rd, fuel, f.point.pos, written) ∈
       rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point) :
-    ∃ pm p e, SetRead (R.stateParams src) fn f.point.pos s0 t rd written pm p e := by
+    ∃ pm p e, SetRead (R.stateParams src) fn f.point.pos s0 t rd written pm p e ∧
+      ∀ k, written k = pm.written k := by
   unfold rowReads at mem
   rw [h.stands] at mem
   dsimp only at mem
@@ -43,7 +44,7 @@ theorem Here.set_read (h : Here R src m prior s f strand fn s0 st0 inputs) (read
       obtain ⟨rfl, rfl, _, _, rfl⟩ := same
       obtain ⟨p, e, S⟩ := set_source (prm := R.params src) (sp := R.stateParams src) (src := R.source src)
         (fn := fn) (pos := f.point.pos) (grown_at reads h.mem h.stands) kind
-      exact ⟨noMove, p, e, S⟩
+      exact ⟨noMove, p, e, S, fun k => (written_none (m := noMove) rfl k).symm⟩
     · obtain ⟨pm, held, same⟩ := List.mem_map.1 mem
       simp only [Prod.mk.injEq] at same
       obtain ⟨rfl, rfl, _, _, rfl⟩ := same
@@ -51,7 +52,7 @@ theorem Here.set_read (h : Here R src m prior s f strand fn s0 st0 inputs) (read
       have held : pm ∈ heldMoves (R.params src) (R.source src) fn f.point.pos f.point.phase := held
       rw [unstaged_held h.stands (by rw [one]; exact unstaged_one)] at held
       obtain ⟨p, e, S⟩ := set_second reads h.mem h.stands kind (Option.mem_toList.1 held)
-      exact ⟨pm, p, e, S⟩
+      exact ⟨pm, p, e, S, fun _ => rfl⟩
   · rw [ite_eq_right (by simp [kind])] at mem
     cases mem
 
@@ -170,12 +171,17 @@ theorem Here.resumed_set (h : Here R src m prior s f strand fn s0 st0 inputs)
     unfold updatedBy?
     rw [update, updated]
     rfl
-  obtain ⟨pm, p, e, S⟩ := h.set_read premises.reads one kind0 read.reads
+  obtain ⟨pm, p, e, S, restore⟩ := h.set_read premises.reads one kind0 read.reads
   have place : p.prod = "place" := found_prod S.target
   have here := (h.listed premises.accepts premises.reads).2.2
-  have walked := S.walked (kid_place here h.stands
+  have there := kid_place here h.stands
     (unguarded (grown_at premises.reads h.mem h.stands) (.inl (by rw [kind0]; decide)))
-    (List.mem_of_find?_eq_some S.target0) (by rw [kind0]; decide) place)
+    (List.mem_of_find?_eq_some S.target0) (by rw [kind0]; decide) place
+  have walked := S.walked there
+  have origin : RowOrigin R src f fn rd f.point.pos written p := by
+    have fit : Each Fit p := ((typed_fit premises.reads h.mem _ there).kid
+      (k := .node "atom" [p]) List.mem_cons_self).kid List.mem_cons_self
+    exact fun k below _ => .inl ((restore k).trans (written_fit S.numbered k (fit.below below)))
   have fits := h.target_fits premises.accepts premises.reads premises.laws one kind0 none_ (fuel := fuel) S
   have apart := slots_apart h premises.accepts premises.reads premises.laws
   have slotFree := slot_free (f := f) (strand := strand) premises plain (x := hiddenName "result" f.point.pos)
@@ -202,7 +208,7 @@ theorem Here.resumed_set (h : Here R src m prior s f strand fn s0 st0 inputs)
     have slot := fun found got v hold covers => And.intro (h.slot_content mem (value := found) got v hold covers)
       (h.slot_value_typed premises.accepts premises.reads premises.laws one (.inr ⟨kind0, none_⟩) mem got v hold covers)
     rw [point] at row begun ⊢
-    exact set_after_takes row kind S.target walked place update updated (spare_of premises.static plain)
+    exact set_after_takes row kind S.target origin walked place update updated (spare_of premises.static plain)
       (fun r there => (apart r there).1) fits slotFree owned (fun r there => (apart r there).2 f.point.pos)
       (fun found got v hold covers => by rw [taken_name]; exact slot found got v hold covers) begun
 

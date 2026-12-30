@@ -60,8 +60,8 @@ theorem row_logged {w : Witness R} {permits : HostPermits} (h : RunsAt w permits
     ExitHistory.Logged t (m.afterRow s t events).trace := by
   obtain ⟨running, strand', at_, _, owes, mode, callers, frames⟩ := ready
   obtain rfl := Option.some.inj (found.symm.trans at_)
-  exact ExitHistory.recordedAfter (R := w.realized src env entryStart received) h.source
-    ⟨h.reaches, running, found, owes, mode, callers, frames⟩ row
+  exact ExitHistory.recordedAfter (R := (w.realized src env entryStart received).run) h.source
+    (Realized.run_running.mpr ⟨h.reaches, running, found, owes, mode, callers, frames⟩) row
 
 /-- Consumptions made after a row put no reference anywhere. -/
 theorem owed_unreferred {x : Root} {owed : List RowEvent} (quiet : ∀ ev ∈ owed, ∃ b, ev = .access b none)
@@ -95,6 +95,16 @@ theorem away_unreferred {owed : List RowEvent} (logged : ExitHistory.Logged t (m
   obtain ⟨i, _, _, ev, at_, kind⟩ :=
     logged _ held ts (emptied_reference refers _ (reference_whole there refers)) targets
   exact un i ev at_ _ ts _ kind q (.inl sel)
+
+/-- A row that ends otherwise starts no call. -/
+theorem no_start (found : m.strand? s = some strand)
+    (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
+    (quiet : ∀ entry args dest next rel, c ≠ .start entry args dest next rel) (st : State (R.setting src)) :
+    R.StartGives src m s f st out := by
+  intro strand' store evs entry args dest next rel at_ ran
+  obtain rfl := Option.some.inj (found.symm.trans at_)
+  obtain ⟨_, _, eq⟩ := RowResult.ok.inj (row.symm.trans ran)
+  exact absurd eq (quiet _ _ _ _ _)
 
 /-- A row that goes on by an edge starts no call. -/
 theorem quiet_starts (found : m.strand? s = some strand)

@@ -153,7 +153,7 @@ theorem reached_of_edge {w : Witness R} {permits : HostPermits} {m : Machine Sou
     (begins : R.Begins src m prior s f (SPt.of g.point) (R.reading src n later s g) inputs)
     (apart : ∀ o, o ∉ st1.holding → ∀ state, R.stateAt src (SPt.of f.point) = some state →
       storeRootApart state (R.reading src m prior s f) (.state o) = true)
-    (kept : SameOn (Readable s st1.holding) (m1.store.emptied st1.owedPlaces) m.store)
+    (kept : SameOn (Readable ActOrder.machine.home s st1.holding) (m1.store.emptied st1.owedPlaces) m.store)
     (begun : (R.symbolic src).opens g.point = [] ∨ m1 = m) :
     R.ReachedFrom src m prior s f (SPt.of g.point) := by
   obtain ⟨fn, e, st0, first, gone, a, out, found, among, dst, call, exit_, state, standing, started, gives, split,
@@ -558,13 +558,13 @@ theorem arrivals_reached (covered : StepStaysCovered) (known : CodeKnown R src)
 
 /-- The same under the premises of a whole run. -/
 theorem edgesReachArrivals : EdgesReachArrivals := by
-  intro covered formed typed ways references referents knownRefs alike keys writes expressions others started parts steps R w permits
+  intro covered formed typed ways references referents knownRefs alike keys writes expressions others guarded started parts steps R w permits
     src env start received h free m prior so
   have runs := h.runsAt free (newest_reached so.execution)
   exact arrivals_reached covered (codeKnown covered formed started h.static)
     (fun p q e eacts acts info est st T => parts formed R src h.accepts h.reads h.laws q e p eacts acts info est st T)
     runs.toLandsAt so (others covered formed R w permits src env start received h free m prior so)
-    fun n later sub => steps covered formed typed ways references referents knownRefs alike keys writes expressions others R w
+    fun n later sub => steps covered formed typed ways references referents knownRefs alike keys writes expressions others guarded R w
       permits
       src env start received h free n later (soFar_before so sub)
 

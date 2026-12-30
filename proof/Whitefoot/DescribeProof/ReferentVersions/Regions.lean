@@ -18,14 +18,6 @@ variable {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v u : SValuat
   {a b : ArrivalAt σ} {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
   {row : List RowEntry} {alive : String → Prop}
 
-theorem call_rooted (formed : info.formedIn st = true) : st.formalsRooted = true := by
-  unfold CallInfo.formedIn at formed
-  rw [Bool.and_eq_true] at formed
-  have h := formed.1
-  simp only [CallInfo.argumentsFormed, Bool.and_eq_true] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := h
-  exact h
-
 theorem regions_reached (laws : StateLaws σ) (wf : st.WellFormed = true)
     (formed : info.formedIn st = true) (cover : CoversUnder σ st a v)
     (returned : CallReturned σ st info v a b params result)
@@ -76,13 +68,22 @@ structure RegionCuts (row : List RowEntry) (alive : String → Prop) (st : State
     ReferentThere σ b.store ty c ∧ ∀ x, contentValue (evalAll σ v st) old = some x →
       ∀ p, PathAt st info v a.store r p → ∃ q, TypedCut σ row d ty c x b.store q ∧ q <+: p
 
-theorem AtFormals.regions (before : AtFormals st v (ValueAt σ row alive a.store))
+theorem AtFormals.region_updates {P Q : String → FormalReads → σ.Ty → Held → Option Owned → Prop}
+    (before : AtFormals st v P)
     (laws : StateLaws σ) (wf : st.WellFormed = true)
     (formed : info.formedIn st = true) (cover : CoversUnder σ st a v)
     (returned : CallReturned σ st info v a b params result)
     (kept : KeepsInputs st v u) (place : u.place = v.place) (took : u.took = v.took)
-    (inputs : CallInputs st info b u) (cuts : RegionCuts row alive st info a b v u) :
-    AtFormals (callWritten σ st info) u (ValueAt σ row alive b.store) := by
+    (inputs : CallInputs st info b u)
+    (step : ∀ r d ty c old new p, st.formal? r = some d → a.capture d = some c →
+      st.rootVer r = some old → (callWritten σ st info).rootVer r = some new →
+      st.tyOf (entryVerName r) = some ty → Iterations.FormalParts st d (evalAll σ v st) a.entry a.store r old
+        p c ty → Captured st v a b r c →
+      P r d ty c (contentValue (evalAll σ v st) old) →
+      Became (PathAt st info v a.store r) (PathAt st info v a.store r) (rootContent st b r)
+        (contentIn (evalAll σ u (callWritten σ st info)) new) (contentIn (evalAll σ v st) old) →
+      Q r d ty c (contentValue (evalAll σ u (callWritten σ st info)) new)) :
+    AtFormals (callWritten σ st info) u Q := by
   have fold := regions_reached laws wf formed cover returned kept place took inputs
   have after := fold.inv.wf.wellFormed
   have sub := fold.inv.rooted.adds.nodes
@@ -104,7 +105,7 @@ theorem AtFormals.regions (before : AtFormals st v (ValueAt σ row alive a.store
   unfold RootAgreement at agree
   dsimp only at agree
   rw [formal] at agree
-  obtain ⟨saved, _, F⟩ := Iterations.formalParts_of laws agree
+  obtain ⟨saved, t, F⟩ := Iterations.formalParts_of laws agree
   have eq := Option.some.inj (F.capture.symm.trans cap)
   subst saved
   have rooted := call_rooted formed
@@ -112,6 +113,19 @@ theorem AtFormals.regions (before : AtFormals st v (ValueAt σ row alive a.store
   obtain ⟨h, capture, picked⟩ := root_capture laws cover rooted returned.1 mem
   have eq := Option.some.inj ((picked d formal).symm.trans actual)
   subst h
+  have sameTy := Option.some.inj (F.entryTy.symm.trans type)
+  subst t
+  exact step r d ty c old new p formal actual first last type F capture val writes
+
+theorem AtFormals.regions (before : AtFormals st v (ValueAt σ row alive a.store))
+    (laws : StateLaws σ) (wf : st.WellFormed = true)
+    (formed : info.formedIn st = true) (cover : CoversUnder σ st a v)
+    (returned : CallReturned σ st info v a b params result)
+    (kept : KeepsInputs st v u) (place : u.place = v.place) (took : u.took = v.took)
+    (inputs : CallInputs st info b u) (cuts : RegionCuts row alive st info a b v u) :
+    AtFormals (callWritten σ st info) u (ValueAt σ row alive b.store) := by
+  apply before.region_updates laws wf formed cover returned kept place took inputs
+  intro r d ty c old new p formal actual first last type F capture val writes
   rw [contentValue_eq] at val ⊢
   apply val.called laws returned capture (cuts.apart r d c formal actual) writes
   intro tracked ne

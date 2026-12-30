@@ -4,6 +4,10 @@ import Whitefoot.CallProof.MemberOrigins
 
 namespace Kernel.CallProof
 
+attribute [local instance] PointReading.own
+set_option allowUnsafeReducibility true
+attribute [local reducible] Frame.readAct
+
 open Joins RowComparison StrandLocal
 
 variable {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
@@ -140,8 +144,8 @@ theorem RowPremises.current_node (R : RowPremises prog c r env ms p) (tp : t ≤
         ⟨_, _, st₁, _, k, gf, gb, begins₁, at₀, rk, node, lt'⟩
     · exact absurd first (begun_not_first R.run begins lt)
     · obtain ⟨rfl, rfl, rfl⟩ := begins_once R.run begins lt begins₁ (Nat.lt_of_lt_of_le lt' qp)
-      obtain ⟨_, ch, linked⟩ := linked_at (R.run.before tp) R.paths begins₁ at₀ rk node lt' le
-        (R.positions q qp) kept run at' reached
+      obtain ⟨_, ch, linked⟩ := linked_at R.paths begins₁ at₀ rk node lt' le
+        (positionsOn R.run qp (R.positions q qp)) kept run at' reached
       have ok : ParamKept (ms t) f.boundary en.root := .inl ⟨en, he, rfl⟩
       obtain ⟨⟨ps, arg⟩, hit⟩ := linked.readAt R.paths R.parts (R.unnamed _ (ViewsProof.fn_name at'.fn).1)
         at₀ rk node at' reached he ok cov

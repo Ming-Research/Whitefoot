@@ -230,8 +230,8 @@ theorem siteFrames_reached {R : Reader} {src : SourceProgram} {env : Env} {start
     fun _ => MemberStacks.Stack.stand
 
 theorem siteFramesStand : SiteFramesStand := by
-  intro R _ _ src env _ _ premises free m prior sofar
-  exact siteFrames_reached ((sourceRows premises free).to _) sofar.execution sofar.inOrder
+  intro R _ _ src env _ _ premises sites _ m prior sofar
+  exact siteFrames_reached ((sourceRows premises sites).to _) sofar.execution sofar.inOrder
 
 end DescribeProof
 

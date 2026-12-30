@@ -60,6 +60,7 @@ theorem operation_read (H : Known w permits src env start received m prior) (rea
     {stmt e : Tree} {fuel' : Nat} {k : Held → Row SourcePt}
     (stmtRead : statementRead (R.params src) (R.source src) fn f.point = some (stmt, rd.names, fuel'))
     (first : (rowExprs stmt).head? = some e) (inside : (f.point.pos, written e) ∈ typedExprs fn)
+    (origin : RowOrigin R src f fn rd f.point.pos written e)
     {dc : DeclaredCall (R.setting src)}
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) f.point.fn e = some dc)
     (runs : dc.endsRow = false) {ck : List Tree} (kids : e.kids = [.node "call" ck])
@@ -89,12 +90,13 @@ theorem operation_read (H : Known w permits src env start received m prior) (rea
     ⟨[], by simpa using EntryRows.listed_transfer H.base.reads listed state⟩
   have given := H.for_reading (s := s) fn_ reading
     (rowWalking H.runs H.tries ready found (H.straight ready found) H.writes True)
-    ready (fun e => e) (fun stands => RowAt.valid stands)
+    ready (fun e => e) (fun stands => RowAt.valid stands) (fun no => absurd trivial no)
   have typed := call_typed H.base.reads mem reading kids inside
-  rw [← operands.operands] at typed
+  have origins := call_origins origin kids
+  rw [← operands.operands] at typed origins
   refine completed (site := R.SiteReached src) ran ?_
-  refine arguments_done rfl given (fun n => (operands_taken H.places H.forms H.entries given n).2)
-    (made.parts fun _ _ _ h => h) typed (H.begin_walk state stands) edge argRow ?_
+  refine arguments_done rfl given (fun n => (operands_taken H.places H.forms H.entries H.selections given n).2)
+    (made.parts fun _ _ _ h => h) typed origins (H.begin_walk state stands) edge argRow ?_
     fun b out own args done => ?_
   · refine arguments_present (fun walk => walk) dc.args ok ?_
     intro args t acc run x p keys mem
@@ -167,6 +169,6 @@ theorem operation_taken (H : Known w permits src env start received m prior) (re
     cases ended)
   rw [scope] at expr
   exact operation_read H ready found at_.mem at_.found at_.listed state stands listed stmt first
-    (at_.inside e ck call kids) declared runs kids resolved read (row.trans expr) ends ran
+    (at_.inside e ck call kids) ((at_.origin e ck call kids).origin at_.listed) declared runs kids resolved read (row.trans expr) ends ran
 
 end Kernel.DescribeProof.CallTaken

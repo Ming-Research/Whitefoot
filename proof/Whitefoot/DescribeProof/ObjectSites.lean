@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.Forms.Plain
+import Whitefoot.DescribeProof.Expressions.HeldOrigins
 import Whitefoot.DescribeProof.Forms.Start
 import Whitefoot.DescribeProof.Forms.Taken
 import Whitefoot.DescribeProof.ObjectRows
@@ -215,7 +216,8 @@ theorem object_argument {prm : RowParams} {src : Source} {op : ObjectOp} {as : L
 /-- The one expression of a result list's stage that moves a part, over the
 values its first row held, is the source's once they are written back. -/
 theorem taken_expr (moved : partMove? scope (.node "return_stmt" [e]) = some m) (W : Written e) :
-    ((rowExprs m.stmt).headD e).prod = "expr" ∧ m.written ((rowExprs m.stmt).headD e) = e := by
+    rowExprs m.stmt = [(rowExprs m.stmt).headD e] ∧
+      ((rowExprs m.stmt).headD e).prod = "expr" ∧ m.written ((rowExprs m.stmt).headD e) = e := by
   have one : ∀ {x : Tree}, x.prod = "expr" → rowExprs (.node "return_stmt" [x]) = [x] := by
     intro x is
     show [x].filter (·.prod == "expr") = [x]
@@ -235,7 +237,7 @@ theorem taken_expr (moved : partMove? scope (.node "return_stmt" [e]) = some m) 
     rw [stmt, kids]
     exact one is
   rw [head]
-  exact ⟨is, back1⟩
+  exact ⟨rfl, is, back1⟩
 
 end Kernel.DescribeProof.RootTypes
 
@@ -313,7 +315,7 @@ and the reading types it there. -/
 structure Argued (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (p : SourcePt)
     (rd : ActReads σ) (fuel : Nat) (w : Tree → Tree) (a : Tree) : Prop where
   edges : ∀ ed ∈ symEdgesOf prm sp src f p, Made rd fuel a ed
-  reads : ∃ tree, (tree, rd, fuel, p.pos, w) ∈ rowReads prm sp src f p
+  reads : ∃ tree, (tree, rd, fuel, p.pos, w) ∈ rowReads prm sp src f p ∧ HeldOrigin.FromRow prm src f p tree w (atomExpr a)
   atom : a.prod = "atom"
   typed : (p.pos, w (atomExpr a)) ∈ typedExprs f
 
@@ -340,7 +342,7 @@ theorem argued_first (stage : listStage? prm src f.name s0.stmt p.phase = none) 
     Argued prm sp src f p (scopeReads prm sp src f p.pos) (s0.stmt.tokens.length * 4 + 8) id a := by
   obtain ⟨atom, typed⟩ := argument_typed here stands derived back_plain at_ object
   have rowed : Rowed f p s0 s0.stmt := .inl ⟨zero, still, rfl⟩
-  refine ⟨?_, ⟨s0.stmt, own_reading stands⟩, atom, ?_⟩
+  refine ⟨?_, ⟨s0.stmt, own_reading stands, .inl rfl⟩, atom, ?_⟩
   · unfold symEdgesOf
     simp only [stands, stage, still]
     exact stmtEdges_made (rd := scopeReads prm sp src f p.pos) zero (rowed_side derived rowed) at_ object
@@ -359,7 +361,13 @@ theorem argued_second (caller : p.caller = none) (stage : listStage? prm src f.n
   have mem : m ∈ heldMoves prm src f p.pos p.phase := by
     rw [unstaged_held stands stage, moves]
     exact List.mem_singleton.2 rfl
-  refine ⟨?_, ⟨m.stmt, held_reading caller stands mem⟩, atom, typed⟩
+  obtain ⟨ck, kids, args⟩ := object_argument object
+  have source := HeldOrigin.ordinary (prm := prm) (src := src) (pt := p) stands moves at_ kids
+  refine ⟨?_, ⟨m.stmt, held_reading caller stands mem, source.argument (by
+    rw [operandsOf, kids]
+    change a ∈ (callArgs ck).map (·.2)
+    rw [args]
+    exact List.mem_cons_self)⟩, atom, typed⟩
   · have later : (p.phase == 0) = false := by rw [eleven]; rfl
     have second : (p.phase == afterPartMove) = true := beq_iff_eq.2 eleven
     unfold symEdgesOf
@@ -382,7 +390,7 @@ theorem argued_listed (stage : listStage? prm src f.name s0.stmt p.phase = some 
     Argued prm sp src f p (scopeReads prm sp src f p.pos) (s0.stmt.tokens.length * 4 + 8) id a := by
   obtain ⟨atom, typed⟩ := listed_typed (m := noMove) stage there here stands derived HeldAtoms.nil
     (written_none (m := noMove) rfl e) (listed_kid stage there).2 object
-  refine ⟨?_, ⟨s0.stmt, own_reading stands⟩, atom, ?_⟩
+  refine ⟨?_, ⟨s0.stmt, own_reading stands, .inl rfl⟩, atom, ?_⟩
   · unfold symEdgesOf
     simp only [stands, stage]
     exact listEdges_whole (rd := scopeReads prm sp src f p.pos) there whole object
@@ -400,12 +408,18 @@ theorem argued_taken (caller : p.caller = none) (stage : listStage? prm src f.na
     unfold rowExprs
     rw [(stage_return stage).1]
     exact List.mem_filter.2 ⟨mem, beq_iff_eq.2 is⟩
-  obtain ⟨is, back⟩ := taken_expr moved W
+  obtain ⟨one, is, back⟩ := taken_expr moved W
   obtain ⟨atom, typed⟩ := listed_typed stage there here stands derived atoms back is object
   have mem : m ∈ heldMoves prm src f p.pos p.phase := by
     rw [stage_held stands stage, there, Option.bind_some, moved]
     exact List.mem_singleton.2 rfl
-  refine ⟨?_, ⟨m.stmt, held_reading caller stands mem⟩, atom, typed⟩
+  obtain ⟨ck, kids, args⟩ := object_argument object
+  have source := HeldOrigin.staged caller stands stage there moved one
+  refine ⟨?_, ⟨m.stmt, held_reading caller stands mem, source.argument (by
+    rw [operandsOf, kids]
+    change a ∈ (callArgs ck).map (·.2)
+    rw [args]
+    exact List.mem_cons_self)⟩, atom, typed⟩
   unfold symEdgesOf
   simp only [stands, stage]
   exact listEdges_second (rd := scopeReads prm sp src f p.pos) there moved object
@@ -671,7 +685,7 @@ theorem created_value (H : FormsProof.Here R src m prior s f strand fn s0 st0 in
   obtain ⟨e, own, object⟩ := listed_edge H reads listed
   obtain ⟨acts', x', name, ty, rest, nm, object', eq, value⟩ := (argued.edges e own).acts
   cases object.symm.trans object'
-  obtain ⟨tree, reading⟩ := argued.reads
+  obtain ⟨tree, reading, origin⟩ := argued.reads
   have typed := argued.typed
   obtain ⟨ak, rfl⟩ := node_of argued.atom (by decide)
   have gives : exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel nm
@@ -712,7 +726,7 @@ theorem created_value (H : FormsProof.Here R src m prior s f strand fn s0 st0 in
     cases impossible
   have inRow := H.along.inRow (acts := acts) stood.valid.validWith edge
   have took := (expressions.values s f strand H.ready H.at_ fn H.fn_ tree rd fuel f.point.pos w reading
-    (atomExpr (.node "atom" ak)) typed nm acts x gives _ _ inputs []
+    (atomExpr (.node "atom" ak)) typed (origin.origin reading) nm acts x gives _ _ inputs []
     inRow).2 ⟨k, _, stood.path, FormsProof.keepsComplete_refl _⟩ fin walked_ present
   obtain ⟨gave, _⟩ := FormsProof.walked H.along (Formed.expr_rootless gives) edge (fun ne => absurd rfl ne) took
   cases fin with

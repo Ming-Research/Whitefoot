@@ -209,7 +209,7 @@ theorem passed_apart (d : RowDone C P Ty) {entry resume : P} {bindings : List (S
     obtain ⟨extra, judged⟩ := read.judged k _ a written eq actual (l.extend (f.path.steps.map RowStep.toStepR))
       (by rw [RowComparison.resolve_row_subst]; exact List.mem_map_of_mem hl) r hr
     have proper := RowComparison.cutNoProper (c := d.context) facts roots (fun p q answer => d.grounded p q answer)
-      (StatesApart.at_boundary d.toRowContext cut) read.order left right dl dr judged
+      (StatesApart.at_boundary d.toRowContext.toInput cut) read.order left right dl dr judged
     exact ⟨fun q hq => proper.1 c hy q (sel.1 ▸ hq), fun b hb => proper.2 c hy b (sel.2.symm.trans hb)⟩
 
 /-- An in-place update that took its target's value compared the target with each
@@ -313,7 +313,7 @@ theorem dest_apart (d : RowDone C P Ty) {entry resume : P} {bindings : List (Str
   obtain ⟨rfl, rfl⟩ : g = fa ∧ ws' = ws := by simpa [Ev.callee] using callee
   exact (target_apart d ctl last body fresh param passed ht alone gone).1
 
-variable {R : Realized C P Ty} {m₀ m₁ n : Machine P} {s : StrandId} {st st₀ : Strand P} {f g₀ : Frame P}
+variable {R : SeqRun C P Ty} {m₀ m₁ n : Machine P} {s : StrandId} {st st₀ : Strand P} {f g₀ : Frame P}
 
 /-- **A reference the callee's contract reads through is valid at its return**
 (`passed_valid`), from the comparison the call made (`ReadApart`). -/
@@ -326,8 +326,8 @@ theorem passed_kept {callers : List (Frame P)} {fn' j' : Nat} {store₀ store : 
     (point : R.nodeOf g₀.point = some (fn', j')) (caller : R.prog[fn']? = some b')
     (node : b'.nodes[j']? = some node') (last : node'.evs.getLast? = some e)
     (called : e.callee = some (callee, writes)) (body : R.prog[callee]? = some b)
-    (path : DirectPath R.code R.env s st₀.frames.length m₁ n) (reach : R.Reached n)
-    (run : RunningFrame R.code R.env n s st f) (res : R.result n st f = .ok store evs ctl)
+    (path : RunDirectPath R s st₀.frames.length m₁ n) (reach : R.Reached n)
+    (run : R.Running n s st f) (res : R.result n st f = .ok store evs ctl)
     {j : Nat} {x : String} {t : Ty} {v : Held} {ts : List Place}
     (param : b.params[j + callOffset e]? = some (x, t, .ref)) (passed : (entryName x, v) ∈ args)
     (ht : v.targets = some ts)
@@ -350,7 +350,7 @@ theorem passed_kept {callers : List (Frame P)} {fn' j' : Nat} {store₀ store : 
     intro y u old
     have none : store₀.root? (.binding (g₀.origin, (m₀.counts g₀.origin).acts) y) = none :=
       StatementBindings.fresh_root made.1 row (fun inside =>
-        Nat.lt_irrefl _ ((PlaceFrame.reached made.1.2.2.1).2.2.number _ inside)) y
+        Nat.lt_irrefl _ (made.1.2.2.1.placed.2.2.number _ inside)) y
     unfold Store.root? at none
     have no := List.find?_eq_none.mp (Option.map_eq_none_iff.mp none) _ old
     simp at no

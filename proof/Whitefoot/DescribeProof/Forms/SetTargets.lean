@@ -180,7 +180,7 @@ theorem stmtRow_near (fn : src.fn? p.fn = some f) (next_ : pi.next = followingWi
       (.atomicBegin o hd { fn := p.fn, pos := entry.1.1, phase := entry.1.2 }) :=
     fun h => all_one rfl (near_walk h)
   clear edge_ tests
-  simp only [stmtRow]
+  simp only [stmtRow, routeReturn]
   refine RowFinishes.of_ite (fun _ => jumpTest) (fun _ => ?_)
   -- Each goal is a row, whose head says which of the facts above can close it.
   repeat' first

@@ -148,7 +148,8 @@ theorem listed_order (accepts : R.Accepts src) (reads : R.Reads src) {x : SPt ×
 
 /-- What formation gives of a loop's header: the states its inputs give, `nexts`
 those of further iterations, are formed for it, know the places of each name its
-relations read, and read the same roots by those names. -/
+relations read, and read the same roots by those names; and the header lists what
+those of further iterations write. -/
 theorem header_formed {w : Witness R} {permits : HostPermits} (h : StaticPremises w permits src env start received) {q e : SPt}
     {eacts : List (Act (R.setting src))} {i : HeaderInfo} {est : State (R.setting src)}
     (into : SymCode.into (R.symbolic src) q = .header e eacts i) (stateE : R.stateAt src e = some est) :
@@ -157,9 +158,10 @@ theorem header_formed {w : Witness R} {permits : HostPermits} (h : StaticPremise
         st.applyAll acts ∈ nexts) ∧
       (est.applyAll eacts).WellFormed = true ∧ i.formedIn (est.applyAll eacts) nexts = true ∧
       (∀ s ∈ est.applyAll eacts :: nexts, s.namedPlacesKnown (i.stated.flatMap Stated.readNames) = true) ∧
-      ∀ s ∈ nexts, s.namedPlacesKnown i.endpoints = true ∧
+      (∀ s ∈ nexts, s.namedPlacesKnown i.endpoints = true ∧
         ∀ y, (y ∈ i.endpoints ∨ y ∈ i.stated.flatMap Stated.readNames ∧ i.counted.map (·.name) ≠ some y) →
-          s.names.lookup y = (est.applyAll eacts).names.lookup y := by
+          s.names.lookup y = (est.applyAll eacts).names.lookup y) ∧
+      i.keptByNexts (est.applyAll eacts) nexts = true := by
   have mem := into_listed h.reads into fun eq => by cases eq
   have formed := (acceptedCodeFormed R src h.accepts h.reads).2 q (listed_order h.accepts h.reads mem)
   have wfE := accepted_wellFormed R src h.accepts h.reads h.laws e est stateE
@@ -175,10 +177,10 @@ theorem header_formed {w : Witness R} {permits : HostPermits} (h : StaticPremise
     exact formed.2
   have state' : stateAt (R.symbolic src) (R.derives src) e = some est := stateE
   simp only [Into.formedIn, state', Option.map_some, Option.getD_some, Bool.and_eq_true] at here
-  obtain ⟨⟨⟨acts, formedIn⟩, _⟩, ⟨⟨known, next⟩, _⟩, _⟩ := here
+  obtain ⟨⟨⟨acts, formedIn⟩, _⟩, ⟨⟨known, next⟩, _⟩, listed⟩ := here
   refine ⟨nexts, fun p acts st mem state => ?_,
     applyAll_wellFormed (transfersExtend (R.setting src) (R.derives src) h.laws).2.1 eacts est wfE acts, formedIn,
-    fun s hs => List.all_eq_true.1 known s (List.mem_cons_of_mem _ hs), fun s hs => ?_⟩
+    fun s hs => List.all_eq_true.1 known s (List.mem_cons_of_mem _ hs), fun s hs => ?_, listed⟩
   · rw [is]
     refine List.mem_filterMap.2 ⟨(p, acts), mem, ?_⟩
     show (stateAt (R.symbolic src) (R.derives src) p).map _ = _

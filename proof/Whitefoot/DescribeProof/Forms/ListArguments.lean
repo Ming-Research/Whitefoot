@@ -78,6 +78,7 @@ theorem object_argument (premises : DescribePremises w permits src env start rec
     (here : Here R src m prior s f strand fn s0 st0 inputs)
     (row : AtReads R src env start m prior s f st0 strand fn stmt rd fuel written)
     {ak : List Tree} (inside : (f.point.pos, written (atomExpr (.node "atom" ak))) ∈ typedExprs fn)
+    (origin : RowOrigin R src f fn rd f.point.pos written (atomExpr (.node "atom" ak)))
     {tag y : String} (gives : atomActs rd tag fuel (.node "atom" ak) = some (acts, y))
     (edge : OnEdge R src f st0 acts) {op : ObjectOp} {next : SourcePt}
     (steps : Code.rowAt (R.code src) f.point f.act =
@@ -112,7 +113,7 @@ theorem object_argument (premises : DescribePremises w permits src env start rec
         refine .inr ?_
         have unowned := (Classical.not_imp.1 whole).2
         show Does _ _ _ (Row.read q _) _ _
-        rcases walks_read (P := SourcePt) strand.reach t q with ⟨y, got, walk⟩ | ⟨why, owner, walk⟩
+        rcases walks_read (P := SourcePt) strand.reach t q with ⟨y, got, _, walk⟩ | ⟨why, owner, walk⟩
         · rw [same] at got
           refine does_walk
             (fin := .gives t [.access { kind := .read, place := q.redirectBy strand.reach.redirect } none] y) walk
@@ -133,7 +134,7 @@ theorem object_argument (premises : DescribePremises w permits src env start rec
       exact ⟨fun _ _ _ eq => (nomatch eq), fun why eq owner => by
         rw [← RowResult.stuck.inj eq] at owner
         exact absurd owner (by decide +kernel)⟩
-  refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives' here.along edge stood present
+  refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside origin gives' here.along edge stood present
     fun h b out acc along' _ stood' _ => ?_
   rw [List.nil_append] at along' stood'
   cases op with
@@ -148,7 +149,7 @@ theorem object_argument (premises : DescribePremises w permits src env start rec
     | range _ _ _ => exact does_outside fun owner => absurd owner (object_apart (by simp))
     | ref q support =>
       show Does _ _ _ (Row.read q _) _ _
-      rcases walks_read (P := SourcePt) strand.reach b.store q with ⟨y, _, walk⟩ | ⟨why, owner, walk⟩
+      rcases walks_read (P := SourcePt) strand.reach b.store q with ⟨y, _, _, walk⟩ | ⟨why, owner, walk⟩
       · refine does_walk
           (fin := .gives b.store [.access { kind := .read, place := q.redirectBy strand.reach.redirect } none] y) walk
           (fun t' events z eq => ?_) fun why eq => nomatch eq
@@ -191,6 +192,7 @@ theorem object_takes {es : List Tree} {e : Tree} {second : Bool} {x : String} {t
     (item : es[i]? = some e)
     (name : (listedValues (R.params src) (R.stateParams src) (R.source src) fn.name f.point.pos (scopeAt fn f.point.pos) es)[i]? = some x)
     {ak : List Tree} (inside : (f.point.pos, written (atomExpr (.node "atom" ak))) ∈ typedExprs fn)
+    (origin : RowOrigin R src f fn rd f.point.pos written (atomExpr (.node "atom" ak)))
     {tag y : String} (gives : atomActs rd tag fuel (.node "atom" ak) = some (acts, y))
     {op : ObjectOp} (steps : Code.rowAt (R.code src) f.point f.act =
       withAtom (R.params src) (R.source src) f.readAct rd.names fuel (.node "atom" ak)
@@ -210,7 +212,7 @@ theorem object_takes {es : List Tree} {e : Tree} {second : Bool} {x : String} {t
     obtain ⟨_, begins, _, mem⟩ := (here.listed premises.accepts premises.reads).2.1 edge member
     obtain ⟨after, eq⟩ := begins.1 _ _ made all.rootless.plain
     exact ⟨after, eq ▸ mem⟩
-  have does := object_argument premises here row inside gives onEdge.before steps
+  have does := object_argument premises here row inside origin gives onEdge.before steps
   have result : ∀ t evs ctl, execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
       .ok t evs ctl → ∃ b held o, Along R src m prior s f st0 inputs acts b held ∧
         HandleRow R src m f strand b.store evs i { f.point with phase := afterListed es.length i } o := by

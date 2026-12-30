@@ -247,3 +247,54 @@ theorem known_on_read {σ : StateSetting} {st : State σ} {n ref i : String}
   exact ok.2
 
 end PlaceEdgeCheck
+
+namespace ProjectedReads
+open Kernel Fixture DeclaredPlaces
+
+-- [MSR-1, OWN-13] Both matches copy the same integer. The second
+-- measurement must follow the rebound reference through the field on both edges.
+private def nested := program "struct Batch {\n  cells: Array<u64, 3>;\n}\n\n" [
+  "  let v = array_filled::<u64, 3>(value: 7_u64);",
+  "  let b = Batch(cells: v);", "  let r = &b;",
+  "  let x = match b.cells.len {", "    3_u64 => {", "      give 1_u64;", "    }",
+  "    else => {", "      give 2_u64;", "    }", "  }",
+  "  let other = Batch(cells: v);", "  set r = &other;",
+  "  let y = match r^.cells.len {", "    3_u64 => {", "      give x;", "    }",
+  "    else => {", "      give 2_u64;", "    }", "  }", "  let z = y;"]
+
+private def routes (pos : SPos) : List (List Bool) :=
+  (treeOf nested).toList.flatMap fun tree =>
+    let src := readSource tree
+    (src.fn? "main").toList.flatMap fun f =>
+      (symEdgesOf DeclaredPlaces.params (declaredParams tree none) src f { fn := "main", pos }).map fun e =>
+        e.acts.filterMap fun
+          | .measureAt _ _ [.field "cells"] "len" => some false
+          | .measureThrough _ _ [.field "cells"] "len" => some true
+          | _ => none
+
+#guard routes [3] == [[false], [false]]
+#guard routes [6] == [[true], [true]]
+#guard endHolds nested "x" [3] 1
+#guard endHolds nested "z" [7] 1
+
+-- [GRAM-8, OWN-13] Copy both fields in declaration order. Distinct values
+-- and reversed alphabetical binder order make transposition observable.
+private def copied := program pairDecl [
+  "  let p = Pair(left: 4_u64, right: 9_u64);",
+  "  let Pair(left: z, right: a) = p;", "  let k = p.right;"]
+
+private def orderedCopy : Bool := (treeOf copied).any fun tree =>
+  let src := readSource tree
+  (src.fn? "main").any fun f =>
+    match symEdgesOf DeclaredPlaces.params (declaredParams tree none) src f { fn := "main", pos := [1] } with
+    | [e] =>
+      match e.acts with
+      | [.read _ p [], .read l q [.field "left"], .read r t [.field "right"],
+         .declare "z" _ u _, .declare "a" _ v _] => p == q && p == t && l == u && r == v && l != r
+      | _ => false
+    | _ => false
+
+#guard endHolds copied "z" [1] 4 && endHolds copied "a" [1] 9 && endHolds copied "k" [2] 9
+#guard orderedCopy
+
+end ProjectedReads

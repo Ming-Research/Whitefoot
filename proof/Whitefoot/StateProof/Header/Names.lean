@@ -16,8 +16,10 @@ and the slot sequences the places of a list name, as sets of such paths.
 - `takesIn_named`, `takesIn_rooms`: a place that takes another in names what
   it names.
 - `TagSteps.compare`: two ways to a place pass the same values.
-- `room_no_part`: no listed place is exactly a part of a slot sequence whose
-  window's measure another place is.
+- `slot_no_part`, `room_no_part`: no listed place is exactly a part of a slot
+  sequence.
+- `room_no_value`: the slot sequence of a window whose measure is listed is no
+  value a path of the type leads to.
 -/
 
 namespace Kernel
@@ -1056,21 +1058,14 @@ theorem TagSteps.passes (laws : StateLaws σ) {projected : Bool} {ty t : σ.Ty} 
   | payload hv hf hn => exact (no_payload laws he hv hf hn).elim
   | index hel hb rest => exact .inr ⟨_, _, _, _, _, rfl, hb, hel, rest⟩
 
-/-- No listed place is exactly a part of the slot sequence of a window whose
-measure is listed: a place names all of a sequence or goes on below a slot. -/
-theorem room_no_part (laws : StateLaws σ) {c d : ChangedPlace} (hd : d.everyValue = false) {projected : Bool}
-    {ty : σ.Ty} {s : Tagged} {e : Option Nat × Nat} (room : FromEach σ (TagRooms σ c) c projected ty s)
-    (part : FromEach σ (TagNames σ d) d projected ty (s ++ [e])) : False := by
-  -- The window: its value at `w`, its slots at `w ++ b`.
-  obtain ⟨T, w, tw, b, hT, flag, he, hb, rfl⟩ : ∃ T w tw b, TagSteps σ projected ty T w tw ∧
-      (projected && w.isEmpty) = false ∧ (σ.element tw).isSome = true ∧ b.map Prod.snd = σ.slotsPath tw ∧
-        s = w ++ b := by
-    obtain ⟨T, s1, t, r, steps, own, rfl, _⟩ := fromEach_site room
-    cases own with
-    | @room s b t' m w q hw hr own he hm hb =>
-      exact ⟨_, _, t', b, steps.append own, by rw [empty_append, ← Bool.and_assoc]; exact hr, he, hb,
-        (List.append_assoc _ _ _).symm⟩
-  have len : b.length = (σ.slotsPath tw).length := by rw [← hb, List.length_map]
+/-- No listed place is exactly a part of a slot sequence: a place names all of
+a sequence or goes on below a slot. The value the slots are of is at `w`, and its
+slots are at `w ++ b`. -/
+theorem slot_no_part (laws : StateLaws σ) {d : ChangedPlace} (hd : d.everyValue = false) {projected : Bool}
+    {ty tw : σ.Ty} {T : SPath} {w b : Tagged} {e : Option Nat × Nat} (hT : TagSteps σ projected ty T w tw)
+    (he : (σ.element tw).isSome = true) (hb : b.map Prod.snd = slotsBelow σ (projected && w.isEmpty) tw)
+    (part : FromEach σ (TagNames σ d) d projected ty (w ++ b ++ [e])) : False := by
+  have len : b.length = (slotsBelow σ (projected && w.isEmpty) tw).length := by rw [← hb, List.length_map]
   -- A value at or above `w ++ b ++ [e]`: the window, its element there, or one above the window.
   have site : ∀ {P : SPath} {v rem : Tagged} {tv : σ.Ty}, TagSteps σ projected ty P v tv →
       w ++ (b ++ [e]) = v ++ rem → (v = w ∧ tv = tw ∧ rem = b ++ [e]) ∨
@@ -1082,8 +1077,7 @@ theorem room_no_part (laws : StateLaws σ) {c d : ChangedPlace} (hd : d.everyVal
       have eq := List.append_cancel_left eq
       rcases h.passes laws he with ⟨rfl, rfl⟩ | ⟨b', e', s', el, Q', rfl, hb', hel, rest⟩
       · exact .inl ⟨List.append_nil _, rfl, eq.symm⟩
-      · rw [flag] at hb'
-        have len' : b'.length = (σ.slotsPath tw).length := by
+      · have len' : b'.length = (slotsBelow σ (projected && w.isEmpty) tw).length := by
           have := congrArg List.length hb'
           rw [List.length_map] at this
           exact this
@@ -1143,8 +1137,7 @@ theorem room_no_part (laws : StateLaws σ) {c d : ChangedPlace} (hd : d.everyVal
     rw [List.length_map] at len2
     rcases site (steps.append own) (eq.trans (List.append_assoc _ _ _).symm) with
       ⟨h, rfl, rfl⟩ | ⟨rfl, h, hel⟩ | ⟨d', _, h0, onward, rfl⟩
-    · rw [h, flag] at len2
-      have len2 : (b ++ [e]).length = (σ.slotsPath t2).length := len2
+    · rw [h] at len2
       simp only [List.length_append, List.length_cons, List.length_nil] at len2
       omega
     · have no : (projected && (s1 ++ r).isEmpty) = false := by
@@ -1174,8 +1167,8 @@ theorem room_no_part (laws : StateLaws σ) {c d : ChangedPlace} (hd : d.everyVal
       obtain ⟨el, he⟩ := Option.isSome_iff_exists.1 he
       exact over h (laws.slots_beside t2 el u (some m) 0 he _ (among u))
     rcases site (steps.append own) (eq.trans (List.append_assoc _ _ _).symm) with
-      ⟨_, rfl, rfl⟩ | ⟨rfl, _, _⟩ | ⟨d', _, h0, onward, rfl⟩
-    · exact beside he ⟨[e.2], by rw [List.map_append, hb]; rfl⟩
+      ⟨h, rfl, rfl⟩ | ⟨rfl, _, _⟩ | ⟨d', _, h0, onward, rfl⟩
+    · exact beside he ⟨[e.2], by rw [List.map_append, hb, ← h, hr]; rfl⟩
     · exact laws.measure_inside t2 u m hm
     · rw [hr] at onward
       cases onward with
@@ -1194,6 +1187,51 @@ theorem room_no_part (laws : StateLaws σ) {c d : ChangedPlace} (hd : d.everyVal
         refine beside (by rw [hel]; rfl) ⟨(e' :: s' ++ (b ++ [e])).map Prod.snd, ?_⟩
         rw [show σ.slotsPath t2 = b'.map Prod.snd from hb'.symm]
         simp
+
+/-- The window whose measure a listed place is, and its slots. -/
+theorem room_window (laws : StateLaws σ) {c : ChangedPlace} {projected : Bool} {ty : σ.Ty} {s : Tagged}
+    (room : FromEach σ (TagRooms σ c) c projected ty s) : ∃ T w tw b, TagSteps σ projected ty T w tw ∧
+      (projected && w.isEmpty) = false ∧ (σ.element tw).isSome = true ∧ b.map Prod.snd = σ.slotsPath tw ∧
+        b ≠ [] ∧ s = w ++ b := by
+  obtain ⟨T, s1, t, r, steps, own, rfl, _⟩ := fromEach_site room
+  cases own with
+  | @room s b t' m w q hw hr own he hm hb =>
+    refine ⟨_, _, t', b, steps.append own, by rw [empty_append, ← Bool.and_assoc]; exact hr, he, hb, fun h1 => ?_,
+      (List.append_assoc _ _ _).symm⟩
+    rw [h1] at hb
+    obtain ⟨el, he⟩ := Option.isSome_iff_exists.1 he
+    have apart := laws.slots_beside t' el w (some m) 0 he q (List.mem_append_left _ (by
+      show _ ∈ (σ.measurePath t' w m).toList
+      rw [hm]
+      exact List.mem_cons_self))
+    rw [← hb] at apart
+    simp [pathsApart] at apart
+
+/-- So none is where a window's measure is listed. -/
+theorem room_no_part (laws : StateLaws σ) {c d : ChangedPlace} (hd : d.everyValue = false) {projected : Bool}
+    {ty : σ.Ty} {s : Tagged} {e : Option Nat × Nat} (room : FromEach σ (TagRooms σ c) c projected ty s)
+    (part : FromEach σ (TagNames σ d) d projected ty (s ++ [e])) : False := by
+  obtain ⟨T, w, tw, b, hT, flag, he, hb, _, rfl⟩ := room_window laws room
+  exact slot_no_part laws hd hT he (by rw [flag]; exact hb) part
+
+/-- The slot sequence of a window whose measure is listed is no value a path
+of the type leads to. -/
+theorem room_no_value (laws : StateLaws σ) {c : ChangedPlace} {projected : Bool} {ty t : σ.Ty} {P : SPath} {s : Tagged}
+    (room : FromEach σ (TagRooms σ c) c projected ty s) (steps : TagSteps σ projected ty P s t) : False := by
+  obtain ⟨T, w, tw, b, hT, flag, he, hb, ne, rfl⟩ := room_window laws room
+  have pos := List.length_pos_iff.2 ne
+  rcases hT.compare laws steps (r := b) (r' := []) (List.append_nil _).symm with ⟨d, Q, e, h⟩ | ⟨d, Q, e, _⟩
+  · obtain rfl := List.append_cancel_left e
+    rcases h.passes laws he with ⟨h0, _⟩ | ⟨b', e', s', _, _, h1, hb', _⟩
+    · exact ne h0
+    · rw [flag] at hb'
+      have len' := congrArg List.length (hb'.trans hb.symm)
+      have all := congrArg List.length h1
+      simp only [List.length_map, List.length_append, List.length_cons] at len' all
+      omega
+  · have all := congrArg List.length e
+    simp only [List.length_append] at all
+    omega
 
 end HeaderPlaces
 end StateProof

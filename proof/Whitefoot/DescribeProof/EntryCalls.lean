@@ -189,13 +189,6 @@ section Row
 
 variable {prm : RowParams} {src : Source} {f : SourceFn} {p : SourcePt} {s0 : Tree}
 
-/-- Where the row at the point `p` of the statement `s0` evaluates `e`: the
-statement's first row, or a stage of its result list. -/
-def Placed (prm : RowParams) (src : Source) (f : SourceFn) (p : SourcePt) (s0 e : Tree) : Prop :=
-  (∃ s, Rowed f p s0 s ∧ RowCall s e) ∨
-    ∃ es i second, listStage? prm src f.name s0.stmt p.phase = some (es, i, second) ∧
-      listedExpr (scopeAt f p.pos) es i second = some e
-
 /-- What a control that begins an activation, calls the host, transfers or joins a started
 call says of the row at `p`. -/
 def Fired (prm : RowParams) (src : Source) (f : SourceFn) (p : SourcePt) (s0 : Tree) : Control SourcePt → Prop
@@ -217,7 +210,7 @@ theorem fired_called {s : Tree} {ph : Nat} (rowed : Rowed f p s0 s) (same : ph =
     exact ⟨e, enters, s, rowed, at_.call⟩
   | host fn args waits dest writes next =>
     obtain ⟨e, at_, enters⟩ := h
-    exact ⟨e, enters, .inl ⟨s, rowed, at_⟩⟩
+    exact ⟨e, enters.calls, .inl ⟨s, rowed, at_⟩⟩
   | tail entry args rel =>
     obtain ⟨kind, e, at_, transfers⟩ := h
     exact ⟨s, e, rowed, kind, at_, transfers⟩
@@ -279,7 +272,7 @@ theorem sourceRow_fired {act : ActId} (caller : p.caller = none) (fn_ : src.fn? 
       obtain ⟨e, listed, enters⟩ := h
       rw [sc] at listed
       rw [st, named] at stage
-      exact ⟨e, enters, .inr ⟨es, i, second, stage, listed⟩⟩
+      exact ⟨e, enters.calls, .inr ⟨es, i, second, stage, listed⟩⟩
     | joinOne dest next => exact h.elim
     | tail entry args rel => exact h.elim
     | _ => exact True.intro

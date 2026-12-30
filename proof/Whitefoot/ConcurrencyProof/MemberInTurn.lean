@@ -62,7 +62,7 @@ theorem last_zero (mem : o ∈ lastSharedEnds m m₁) : OtherStep.Zero m₁ o :=
 
 namespace InTurn
 
-variable {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q} {R : Place → Owned → Prop}
+variable {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q} {R : CellDomain}
   (T : InTurn c env m m₁ n m₂ src src')
 include T
 

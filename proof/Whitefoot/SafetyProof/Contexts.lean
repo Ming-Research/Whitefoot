@@ -1,4 +1,8 @@
+import Whitefoot.ConcurrencyProof.SourceWaits
+import Whitefoot.FormedRows
 import Whitefoot.SafetyProof.Ownership
+import Whitefoot.SafetyPremises.Launched
+import Whitefoot.ConcurrencyProof.PlainPoints
 
 namespace Kernel
 
@@ -18,6 +22,7 @@ theorem permittedLaunches_started {views : SourcePt → SiteView R.OverlapPlace}
 the views read at its launches, where the caller keeps no binding under a name
 of a member's copy. -/
 theorem ContextPremises.faithful (h : ContextPremises w src env start received) (plain : start.CallerPlain)
+    (accepts : R.Accepts src) (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
     (choice : PermittedLaunches (R.started src start received) env (R.judges src) (R.views src)
       (Machine.start (R.started src start received))) :
     AfterRaceFree (R.started src start received) env fun m =>
@@ -32,8 +37,11 @@ theorem ContextPremises.faithful (h : ContextPremises w src env start received) 
       (launchDenotes (w.launchReading src)) h.cells positions
     have copies := siteCode_copiesUnnamed (c := R.started src start received) h.names plain h.places
     have tails := firstFramesMakeNoTail (R.started src start received) env (R.views src)
+    have waits := WaitsAreInTheView.of_parts (R.started src start received) env (R.judges src) (R.views src)
+      (siteCode_membersWaitAsTold (c := R.started src start received) (ty := R.typing src)
+        ⟨accepts.contexts, h.sites, texts, h.permitted.membersStayInRegion, h.callsWait⟩ h.tellsWaits) h.words
     have D : CallProof.RedirectInputs (R.started src start received) env (R.judges src) (w.launchReading src) :=
-      ⟨fits, h.waits, copies, choice, h.launchCells⟩
+      ⟨fits, waits, copies, choice, h.launchCells⟩
     have covered := D.covered_of_local (prog := R.functions src) (r := w.realization src)
       h.places h.counted tails (siteCode_startArgsAreValues (R.code src))
       (fun m f launch => (h.facts m f launch).grounds (h.apart m f launch)
@@ -45,7 +53,7 @@ theorem ContextPremises.faithful (h : ContextPremises w src env start received) 
     have cells : CellsStandForThemselves (R.started src start received) env (R.views src) den :=
       fun m n s past free step => CallProof.physical_cells (h.cells m n s past free step)
     exact .of_parts covered words (siteCode_launchesFit h.sites h.views den cells words)
-      h.waits h.places h.counted tails copies
+      waits h.places h.counted tails copies
 
 #print axioms ContextPremises.faithful
 
@@ -53,6 +61,7 @@ theorem ContextPremises.faithful (h : ContextPremises w src env start received) 
 no access, and a step from a machine with no race is faithful, so chapter 12's
 statement gives the next machine none. -/
 theorem racesExcluded (races : ChapterTwelveRaceFree)
+    (accepts : R.Accepts src) (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
     (choice : PermittedLaunches (R.started src start received) env (R.judges src) (R.views src)
       (Machine.start (R.started src start received)))
     (h : ContextPremises w src env start received) (plain : start.CallerPlain) :
@@ -73,13 +82,14 @@ theorem racesExcluded (races : ChapterTwelveRaceFree)
         (denotesAt (R.started src start received) env
           (CallProof.physical (R.started src start received) (R.views src) (launchDenotes (w.launchReading src))) m') m'
         (Physical.separate (separate m m' s past free hs)) (LaunchViews.permittedChoice_viewsAt choice next)
-        (siteCode_startArgsAreValues (R.code src)) next (h.faithful plain choice m m' s past free hs))
+        (siteCode_startArgsAreValues (R.code src)) next (h.faithful plain accepts texts choice m m' s past free hs))
   intro m reach
   exact along _ m reach (.refl _) (start_raceFree _)
 
 /-- No member's next step waits, since the choice overlaps only what the
 judgment permits (`membersNeverWait`). -/
 theorem noMemberWaits
+    (accepts : R.Accepts src) (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
     (choice : PermittedLaunches (R.started src start received) env (R.judges src) (R.views src)
       (Machine.start (R.started src start received)))
     (h : ContextPremises w src env start received) (plain : start.CallerPlain)
@@ -90,7 +100,7 @@ theorem noMemberWaits
   · rintro ⟨_, st, _, _, _, _, _, found, member, _⟩
     obtain rfl := List.mem_singleton.mp (List.mem_of_find?_eq_some found)
     cases member
-  · have faithful := h.faithful plain choice u m taken before (free u before) step
+  · have faithful := h.faithful plain accepts texts choice u m taken before (free u before) step
     exact membersNeverWait (Started SiteCode) SourcePt R.OverlapPlace (R.started src start received) env (R.judges src)
       (viewsAt (R.started src start received) (R.views src) m)
       (denotesAt (R.started src start received) env
@@ -101,29 +111,47 @@ theorem noMemberWaits
 theorem sourceJudged (accepts : R.Accepts src) :
     sourceRejections (R.code src).base.params (R.code src).base.source (R.typing src) = [] := accepts.contexts
 
+/-- An execution of an accepted source that launches no parallel group runs no
+member. -/
+theorem memberFree (accepts : R.Accepts src) (sites : SitesFormed (R.code src))
+    (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
+    (once : (R.typing src).SettlesAsRows (R.code src).base.params (R.code src).base.source)
+    (never : LaunchesNone (R.started src start received) env) : (w.realized src env start received).MemberFree :=
+  ⟨fun _ reach => plainPoints (c := R.started src start received) (sourceJudged accepts) sites
+    (sitesFollow_of_formed sites) texts once reach fun u _ => PlainPoints.launchFree_of_none never u, never⟩
+
 /-- SHARE-2: each atomic statement of an accepted source begins outside every
-other, on an object with a handle that has not ended. -/
+other, on an object with a handle that has not ended. `launched` gives it where a
+parallel group is launched, as it does for the guards. -/
 theorem statementsDefined (accepts : R.Accepts src) (own : OwnershipPremises w src env start received)
     (h : ContextPremises w src env start received) (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
-    (once : (R.typing src).SettlesAsRows (R.code src).base.params (R.code src).base.source) :
-    StatementsAreDefined (P := SourcePt) (R.started src start received) env := fun free _ _ _ reach stuck =>
-  StatementStops.statementStops_never (R := w.realized src env start received)
-    (siteCode_rowsSettle (c := R.started src start received) (sourceJudged accepts) h.sites (sitesFollow_of_formed h.sites) texts once)
-    (codeRealizes accepts own free) (own.holds free) own.constants (own.handles free) (own.quiet free)
-    (own.walks free) (own.starts free) own.waits (own.contents free) (own.types free) own.literals reach stuck
+    (once : (R.typing src).SettlesAsRows (R.code src).base.params (R.code src).base.source)
+    (launched : ¬ LaunchesNone (R.started src start received) env → LaunchedRunFacts w src env start received) :
+    StatementsAreDefined (P := SourcePt) (R.started src start received) env := fun free m s why reach stuck => by
+  by_cases never : LaunchesNone (R.started src start received) env
+  · exact StatementStops.statementStops_never (R := w.realized src env start received)
+      (memberFree accepts h.sites texts once never)
+      (siteCode_rowsSettle (c := R.started src start received) (sourceJudged accepts) h.sites (sitesFollow_of_formed h.sites) texts once)
+      (codeRealizes accepts own free) (own.holds free) own.constants (own.handles free) (own.quiet free)
+      (own.walks free) (own.starts free) own.waits (own.contents free) (own.types free) own.literals reach stuck
+  · exact (launched never).statements free m s why reach stuck
 
 /-- SHARE-2 and SHARE-3: each guard of an accepted source only reads, and
 reads one-word cells only before the statement's point. -/
 theorem guardsDefined (accepts : R.Accepts src) (own : OwnershipPremises w src env start received)
     (h : ContextPremises w src env start received) (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
-    (once : (R.typing src).SettlesAsRows (R.code src).base.params (R.code src).base.source) :
-    GuardsAreDefined (P := SourcePt) (R.started src start received) env := fun free _ _ _ reach stuck =>
-  StatementStops.guardStops_never (R := w.realized src env start received)
-    (siteCode_rowsSettle (c := R.started src start received) (sourceJudged accepts) h.sites (sitesFollow_of_formed h.sites) texts once)
-    (codeRealizes accepts own free) (own.holds free) own.constants (own.handles free) (own.quiet free)
-    (own.walks free) (own.starts free) own.waits (own.contents free) (own.types free) own.literals (own.headers free)
-    own.named
-    (SiteCode.rowAt_guardReads (c := R.code src) (sourceJudged accepts) texts) reach stuck
+    (once : (R.typing src).SettlesAsRows (R.code src).base.params (R.code src).base.source)
+    (launched : ¬ LaunchesNone (R.started src start received) env → LaunchedRunFacts w src env start received) :
+    GuardsAreDefined (P := SourcePt) (R.started src start received) env := fun free m s why reach stuck => by
+  by_cases never : LaunchesNone (R.started src start received) env
+  · exact StatementStops.guardStops_never (R := w.realized src env start received)
+      (memberFree accepts h.sites texts once never)
+      (siteCode_rowsSettle (c := R.started src start received) (sourceJudged accepts) h.sites (sitesFollow_of_formed h.sites) texts once)
+      (codeRealizes accepts own free) (own.holds free) own.constants (own.handles free) (own.quiet free)
+      (own.walks free) (own.starts free) own.waits (own.contents free) (own.types free) own.literals (own.headers free)
+      own.named
+      (SiteCode.rowAt_guardReads (c := R.code src) (sourceJudged accepts) texts) reach stuck
+  · exact (launched never).guards free m s why reach stuck
 
 /-- No strand is stuck for a reason of chapter 12's: at a join or for what the
 code is, for what acceptance judges (`siteCode_contextStops`), and where an
@@ -136,13 +164,14 @@ theorem contextStopsExcluded (accepts : R.Accepts src) (own : OwnershipPremises 
     (h : ContextPremises w src env start received) (plain : start.CallerPlain)
     (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
     (once : (R.typing src).SettlesAsRows (R.code src).base.params (R.code src).base.source)
-    (free : RaceFreeRuns (R.started src start received) env) :
+    (free : RaceFreeRuns (R.started src start received) env)
+    (launched : ¬ LaunchesNone (R.started src start received) env → LaunchedRunFacts w src env start received) :
     StopsExcluded (R.started src start received) env .contexts := by
   intro m s why reach stuck owner
   rcases siteCode_contextStops (c := R.started src start received) (sourceJudged accepts) h.sites (sitesFollow_of_formed h.sites) texts
-      once reach (noMemberWaits choice h plain free reach s) stuck owner with statement | guard | reduce
-  · exact statementsDefined accepts own h texts once free m s why reach stuck statement
-  · exact guardsDefined accepts own h texts once free m s why reach stuck guard
+      once reach (noMemberWaits accepts texts choice h plain free reach s) stuck owner with statement | guard | reduce
+  · exact statementsDefined accepts own h texts once launched free m s why reach stuck statement
+  · exact guardsDefined accepts own h texts once launched free m s why reach stuck guard
   · exact h.reduces free m s why reach stuck reduce
 
 end Kernel

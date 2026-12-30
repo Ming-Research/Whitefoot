@@ -32,48 +32,8 @@ section Exits
 
 variable {σ : StateSetting} {f : SourceFn} {pt : SourcePt}
 
-/-- No edge of a list ends the activation. -/
-def Continues (es : List (SymEdge σ)) : Prop := ∀ e ∈ es, e.exit = none
-
-/-- An edge may go on or give the statement's designated exit. -/
-def ExitsAs (x : Option SymExit) (es : List (SymEdge σ)) : Prop :=
-  ∀ e ∈ es, e.exit = none ∨ e.exit = x
-
-variable {x : Option SymExit}
-
-theorem exits_nil : ExitsAs x ([] : List (SymEdge σ)) := fun _ h => by cases h
-
-theorem exits_append {xs ys : List (SymEdge σ)} (h : ExitsAs x xs) (h' : ExitsAs x ys) : ExitsAs x (xs ++ ys) :=
-  fun e mem => (List.mem_append.1 mem).elim (h e) (h' e)
-
-theorem exits_flat {α : Type} {l : List α} {F : α → List (SymEdge σ)} (each : ∀ a ∈ l, ExitsAs x (F a)) :
-    ExitsAs x (l.flatMap F) := by
-  intro e he
-  obtain ⟨x, hx, he⟩ := List.mem_flatMap.1 he
-  exact each x hx e he
-
-theorem exits_map {xs : List (SymEdge σ)} (g : SymEdge σ → SymEdge σ) (kept : ∀ e, (g e).exit = e.exit)
-    (h : ExitsAs x xs) : ExitsAs x (xs.map g) := by
-  intro e mem
-  obtain ⟨e0, inner, rfl⟩ := List.mem_map.1 mem
-  rw [kept e0]
-  exact h e0 inner
-
-theorem exits_mk {established : List String} {k : Nat} {q : Option Arrival} {acts : List (Act σ)}
-    {call : Option (SymCall σ)} {owns : List (String × String)} :
-    ExitsAs x (mkEdge f pt established k q acts call owns) := by
-  intro e he
-  unfold mkEdge at he
-  obtain ⟨⟨⟨pos, phase⟩, passed⟩, _, he⟩ := List.mem_map.1 he
-  cases call with
-  | none =>
-    subst he
-    exact .inl rfl
-  | some c =>
-    subst he
-    exact .inl rfl
-
-/-- The exit of a statement is independent of the phase that finishes it. -/
+/-- The exit recorded by the statement, independent of how many steps
+it takes to leave the scopes around it. -/
 def statementExit (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
     (pos : SPos) (s : Tree) : Option SymExit :=
   let nm0 := fun (tag : String) => s!"{pos}.0 {tag}"
@@ -97,6 +57,46 @@ def statementExit (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (
   else if (propagated? s).isSome then failure.map fun (_, k) => { value := nm0 "failed", info := .propagated k }
   else none
 
+variable {allowed : Option SymExit}
+
+/-- Every ending edge uses the same exit description. -/
+def ExitsAs (allowed : Option SymExit) (es : List (SymEdge σ)) : Prop :=
+  ∀ e ∈ es, ∀ x, e.exit = some x → allowed = some x
+
+theorem continues_nil : ExitsAs allowed ([] : List (SymEdge σ)) := fun _ h => by cases h
+
+theorem continues_append {xs ys : List (SymEdge σ)} (h : ExitsAs allowed xs) (h' : ExitsAs allowed ys) :
+    ExitsAs allowed (xs ++ ys) :=
+  fun e mem => (List.mem_append.1 mem).elim (h e) (h' e)
+
+theorem continues_flat {α : Type} {l : List α} {F : α → List (SymEdge σ)} (each : ∀ x ∈ l, ExitsAs allowed (F x)) :
+    ExitsAs allowed (l.flatMap F) := by
+  intro e he
+  obtain ⟨x, hx, he⟩ := List.mem_flatMap.1 he
+  exact each x hx e he
+
+theorem continues_map {xs : List (SymEdge σ)} (g : SymEdge σ → SymEdge σ) (kept : ∀ e, (g e).exit = e.exit)
+    (h : ExitsAs allowed xs) : ExitsAs allowed (xs.map g) := by
+  intro e mem
+  obtain ⟨e0, inner, rfl⟩ := List.mem_map.1 mem
+  exact fun x eq => h e0 inner x ((kept e0).symm.trans eq)
+
+theorem continues_mk {established : List String} {k : Nat} {q : Option Arrival} {acts : List (Act σ)}
+    {call : Option (SymCall σ)} {owns : List (String × String)} :
+    ExitsAs allowed (mkEdge f pt established k q acts call owns) := by
+  intro e he
+  unfold mkEdge at he
+  obtain ⟨⟨⟨pos, phase⟩, passed⟩, _, he⟩ := List.mem_map.1 he
+  cases call with
+  | none =>
+    subst he
+    intro x impossible
+    cases impossible
+  | some c =>
+    subst he
+    intro x impossible
+    cases impossible
+
 set_option maxHeartbeats 2000000 in
 theorem stmtEdges_exit (prm : RowParams) (sp : SourceStateParams σ) (src : Source) {s : Tree} (rd : ActReads σ)
     (fuel : Nat) :
@@ -106,63 +106,67 @@ theorem stmtEdges_exit (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
     armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed
     exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding alone
     form i moved fields apart values tag targets binders guard
-  change ExitsAs exitValue _
-  have hEdge : ∀ (k : Nat) q acts call owns, ExitsAs exitValue (edge k q acts call owns) :=
-    fun _ _ _ _ _ => exits_mk
-  have hWith : ∀ est (k : Nat) q dc after, ExitsAs exitValue (callEdgeWith est k q dc after) := by
+  let expected := statementExit prm sp src f pt.pos s
+  change ExitsAs expected _
+  have hEdge : ∀ (k : Nat) q acts call owns, ExitsAs expected (edge k q acts call owns) :=
+    fun _ _ _ _ _ => continues_mk
+  have hWith : ∀ est (k : Nat) q dc after, ExitsAs expected (callEdgeWith est k q dc after) := by
     intro est k q dc after
     simp only [callEdgeWith]
     split
-    · exact exits_mk
-    · exact exits_nil
-  have hCall : ∀ (k : Nat) q dc after, ExitsAs exitValue (callEdge k q dc after) :=
+    · exact continues_mk
+    · exact continues_nil
+  have hCall : ∀ (k : Nat) q dc after, ExitsAs expected (callEdge k q dc after) :=
     fun k q dc after => hWith [] k q dc after
-  have hBranches : ∀ acts c, ExitsAs exitValue (branches acts c) := by
+  have hBranches : ∀ acts c, ExitsAs expected (branches acts c) := by
     intro acts c
-    exact exits_append (hEdge _ _ _ _ _) (hEdge _ _ _ _ _)
-  have hArms : ∀ acts after v m, ExitsAs exitValue (armEdges acts after v m) := by
+    exact continues_append (hEdge _ _ _ _ _) (hEdge _ _ _ _ _)
+  have hArms : ∀ acts after v m, ExitsAs expected (armEdges acts after v m) := by
     intro acts after v m
     simp only [armEdges]
-    exact exits_flat fun ⟨⟨_, _⟩, _⟩ _ => exits_mk
-  have hEnding : ∀ (k : Nat) acts call, ExitsAs exitValue (ending k acts call) := by
+    exact continues_flat fun ⟨⟨_, _⟩, _⟩ _ => continues_mk
+  have hEnding : ∀ (k : Nat) acts call, ExitsAs expected (ending k acts call) := by
     intro k acts call e he
-    obtain ⟨v, hv, rfl⟩ := List.mem_map.1 he
-    exact .inr (Option.mem_toList.1 hv).symm
-  have hReturning : ∀ (k : Nat) acts, ExitsAs exitValue (returning k acts) := by
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.1 he
+    intro y eq
+    change some x = some y at eq
+    have recorded : exitValue = some x := Option.mem_def.1 (Option.mem_toList.1 hx)
+    exact recorded.trans eq
+  have hReturning : ∀ (k : Nat) acts, ExitsAs expected (returning k acts) := by
     intro k acts
     simp only [returning]
     split
     · exact hEnding _ _ _
-    · exact exits_flat fun _ _ => hEdge _ _ _ _ _
-  have hReturningCall : ∀ (k : Nat) dc after, ExitsAs exitValue (returningCall k dc after) := by
+    · exact continues_flat fun _ _ => hEdge _ _ _ _ _
+  have hReturningCall : ∀ (k : Nat) dc after, ExitsAs expected (returningCall k dc after) := by
     intro k dc after
     simp only [returningCall]
     split
     · split
       · exact hEnding _ _ _
-      · exact exits_nil
-    · exact exits_flat fun _ _ => hCall _ _ _ _
-  have hObject : ∀ q e name holder after, ExitsAs exitValue (objectEdge q e name holder after) := by
+      · exact continues_nil
+    · exact continues_flat fun _ _ => hCall _ _ _ _
+  have hObject : ∀ q e name holder after, ExitsAs expected (objectEdge q e name holder after) := by
     intro q e name holder after
     simp only [objectEdge]
     split
     · split
-      · exact exits_map _ (fun _ => rfl) (hEdge _ _ _ _ _)
-      · exact exits_nil
-    · exact exits_nil
-  have hStart : ∀ q e, ExitsAs exitValue (startEdge q e) := by
+      · exact continues_map _ (fun _ => rfl) (hEdge _ _ _ _ _)
+      · exact continues_nil
+    · exact continues_nil
+  have hStart : ∀ q e, ExitsAs expected (startEdge q e) := by
     intro q e
     simp only [startEdge]
     split
-    · exact exits_map _ (fun _ => rfl) (hEdge _ _ _ _ _)
-    · exact exits_nil
-  have hApart : ∀ es, apart = some es → ExitsAs exitValue es := by
+    · exact continues_map _ (fun _ => rfl) (hEdge _ _ _ _ _)
+    · exact continues_nil
+  have hApart : ∀ es, apart = some es → ExitsAs expected es := by
     intro es h
     simp only [apart] at h
     split at h
     · cases h
       repeat' first
-        | exact exits_nil
+        | exact continues_nil
         | exact hEdge _ _ _ _ _
         | split
         | (dsimp only)
@@ -179,11 +183,11 @@ theorem stmtEdges_exit (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
   split
   all_goals
     with_reducible repeat' first
-      | exact exits_nil
+      | exact continues_nil
       | exact hBranches _ _
       | exact hArms _ _ _ _
-      | (refine exits_flat fun ⟨⟨_, _⟩, _⟩ _ => hWith _ _ _ _ _)
-      | (refine exits_append ?_ ?_)
+      | (refine continues_flat fun ⟨⟨_, _⟩, _⟩ _ => hWith _ _ _ _ _)
+      | (refine continues_append ?_ ?_)
       | exact hEnding _ _ _
       | exact hReturning _ _
       | exact hReturningCall _ _ _
@@ -199,19 +203,21 @@ theorem stmtEdges_exit (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
 activation. -/
 theorem stmtEdges_continue (prm : RowParams) (sp : SourceStateParams σ) (src : Source) {s : Tree} (rd : ActReads σ)
     (fuel : Nat) (ret : s.prod ≠ "return_stmt") (passed : propagated? s = none) :
-    Continues (stmtEdges prm sp src f pt s rd fuel) := by
-  intro e mem
-  rcases stmtEdges_exit prm sp src rd fuel e mem with no | exit
-  · exact no
-  simpa only [statementExit, beq_false_of_ne ret, passed, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
-    using exit
+    ∀ e ∈ stmtEdges prm sp src f pt s rd fuel, e.exit = none := by
+  intro e he
+  cases h : e.exit with
+  | none => rfl
+  | some x =>
+    have found := stmtEdges_exit prm sp src rd fuel e he x h
+    simp only [statementExit, beq_false_of_ne ret, passed, Option.isSome_none, Bool.false_eq_true,
+      ↓reduceIte, reduceCtorEq] at found
 
 /-- The position of what the code records of an activation's ends is that of an
 edge that ends it. -/
 theorem exits_at {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {settled : List (SPt × HeaderInfo)}
     {sig : EntrySig σ} (entry : sp.entry f = some sig) {x} (hx : x ∈ (buildFn prm sp src f settled).exits) :
     ∃ e ∈ exitEdges prm sp src f, x.point.fn = e.src.fn ∧ x.point.pos = e.src.pos ∧
-      ∃ v, e.exit = some v ∧ x.value = v.value := by
+      e.exit = some ⟨x.value, x.info⟩ := by
   have eq : (buildFn prm sp src f settled).exits =
       ((exitEdges prm sp src f).filterMap SymEdge.exitPoints).map (·.2) := by
     unfold buildFn
@@ -222,14 +228,32 @@ theorem exits_at {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {s
   obtain ⟨e, he, made⟩ := List.mem_filterMap.1 hy
   refine ⟨e, he, ?_⟩
   unfold SymEdge.exitPoints at made
-  obtain ⟨v, exit, rfl⟩ := Option.map_eq_some_iff.1 made
-  exact ⟨rfl, rfl, v, exit, rfl⟩
+  obtain ⟨x, exit, rfl⟩ := Option.map_eq_some_iff.1 made
+  exact ⟨rfl, rfl, exit⟩
 
 end Exits
 
 section Whole
 
 variable {R : Reader} {src : SourceProgram} {fn : SourceFn} {pos : SPos} {s0 : Tree}
+
+theorem ending_at (reads : R.Reads src) (hf : fn ∈ (R.source src).fns)
+    {x : ExitPoint (R.setting src)} (hx : x ∈ (R.symbolic src).exits) (sameFn : x.point.fn = fn.name) :
+    ∃ e : SymEdge (R.setting src), e ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn e.src ∧
+      e.src.pos = x.point.pos ∧ e.exit = some ⟨x.value, x.info⟩ := by
+  rw [symbolic_exits] at hx
+  obtain ⟨g, hg, hx⟩ := List.mem_flatMap.1 hx
+  obtain ⟨settled, eq⟩ := part_exits R src g
+  rw [eq] at hx
+  obtain ⟨sig, entry, _⟩ := reads.entry g hg
+  obtain ⟨e, he, atFn, atPos, exit⟩ := exits_at entry hx
+  have he := (List.mem_filter.1 he).1
+  rw [fnEdges_eq] at he
+  obtain ⟨he, _⟩ := List.mem_filter.1 he
+  obtain ⟨he, gfn, _, _⟩ := edge_at _ _ _ g he
+  obtain rfl : g = fn := same_of_nodup_map reads.functionKeys g hg fn hf
+    (gfn.symm.trans (atFn.symm.trans sameFn))
+  exact ⟨e, he, atPos.symm, exit⟩
 
 /-- A statement that neither returns, propagates nor moves a part records no end
 of its function's activation. -/
@@ -239,21 +263,9 @@ theorem no_exits (reads : R.Reads src) (hf : fn ∈ (R.source src).fns) (stands 
     (R.symbolic src).exits.filter (fun x => x.point.fn == fn.name && x.point.pos == pos) = [] := by
   refine List.filter_eq_nil_iff.2 fun x hx same => ?_
   obtain ⟨sameFn, samePos⟩ := Bool.and_eq_true_iff.1 same
-  rw [symbolic_exits] at hx
-  obtain ⟨g, hg, hx⟩ := List.mem_flatMap.1 hx
-  obtain ⟨settled, eq⟩ := part_exits R src g
-  rw [eq] at hx
-  obtain ⟨sig, entry, _⟩ := reads.entry g hg
-  obtain ⟨e, he, atFn, atPos, _⟩ := exits_at entry hx
-  have he := (List.mem_filter.1 he).1
-  rw [fnEdges_eq] at he
-  obtain ⟨he, ends⟩ := List.mem_filter.1 he
-  have ends : e.exit.isSome = true := ends
-  obtain ⟨he, gfn, _, _⟩ := edge_at _ _ _ g he
-  obtain rfl : g = fn := same_of_nodup_map reads.functionKeys g hg fn hf
-    (gfn.symm.trans (atFn.symm.trans (beq_iff_eq.1 sameFn)))
-  have here : e.src.pos = pos := atPos.symm.trans (beq_iff_eq.1 samePos)
-  have listed : listStage? (R.params src) (R.source src) g.name s0.stmt e.src.phase = none := by
+  obtain ⟨e, he, atPos, ends⟩ := ending_at reads hf hx (beq_iff_eq.1 sameFn)
+  have here := atPos.trans (beq_iff_eq.1 samePos)
+  have listed : listStage? (R.params src) (R.source src) fn.name s0.stmt e.src.phase = none := by
     simp [listStage?, ret]
   simp only [symEdgesOf, here, stands, listed, moved] at he
   rw [stmtEdges_continue _ _ _ _ _ ret passed e he] at ends
@@ -596,17 +608,6 @@ theorem row_begins (reads : R.Reads src) {d : SourcePt} (plain : d.caller = none
         Bool.false_and, Bool.false_eq_true, ↓reduceIte]
       exact own
 
-/-- The next statement starts without slots from the preceding statement. -/
-theorem came_slots (reads : R.Reads src) {d : SourcePt} (plain : d.caller = none)
-    (fn' : (R.source src).fn? d.fn = some fn) (came : Came fn.body (d.pos, d.phase)) (act : ActId) :
-    hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) d act) d act = [] := by
-  have phases : d.phase ≠ 2 ∧ d.phase ≠ runLeavePhase ∧ d.phase ≠ loopLaunchPhase := by
-    unfold runLeavePhase loopLaunchPhase
-    rcases came with h | h | h | ⟨h, _⟩ | ⟨h, _⟩ <;> dsimp only at h <;> omega
-  refine SitePlaces.no_slots ?_ (row_begins reads plain phases.1 phases.2.1 phases.2.2
-    (fresh_begins (fun g hg => reads_unhashed reads hg) plain (came_fresh fn' came) act))
-  rcases came with h | h | h | ⟨h, _⟩ | ⟨h, _⟩ <;> dsimp only at h <;> omega
-
 /-- No hidden slot is listed where an edge of a plain statement goes. -/
 theorem plain_slots (reads : R.Reads src) (hf : fn ∈ (R.source src).fns) (fn_ : (R.source src).fn? pt.fn = some fn)
     (stands : stmtAt fn.body pt.pos = some s0)
@@ -617,7 +618,12 @@ theorem plain_slots (reads : R.Reads src) (hf : fn ∈ (R.source src).fns) (fn_ 
   obtain ⟨sameFn, plain, lands⟩ := landed
   have fn' : (R.source src).fn? e.dst.fn = some fn := by rw [sameFn]; exact fn_
   rcases lands with came | ⟨here, zero, late⟩
-  · exact came_slots reads plain fn' came act
+  · have phases : e.dst.phase ≠ 2 ∧ e.dst.phase ≠ runLeavePhase ∧ e.dst.phase ≠ loopLaunchPhase := by
+      unfold runLeavePhase loopLaunchPhase
+      rcases came with h | h | h | ⟨h, _⟩ | ⟨h, _⟩ <;> dsimp only at h <;> omega
+    refine SitePlaces.no_slots ?_ (row_begins reads plain phases.1 phases.2.1 phases.2.2
+      (fresh_begins (fun g hg => reads_unhashed reads hg) plain (came_fresh fn' came) act))
+    rcases came with h | h | h | ⟨h, _⟩ | ⟨h, _⟩ <;> dsimp only at h <;> omega
   · obtain ⟨ret, passed, moved⟩ := first zero
     have here : e.dst.pos = pt.pos := here
     have late : leavePhase 0 ≤ e.dst.phase ∨ e.dst.phase = 12 := late
