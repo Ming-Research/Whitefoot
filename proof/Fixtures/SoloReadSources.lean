@@ -354,3 +354,25 @@ example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : star
     SoloOffset.Visit.extend_records cut old history a b left right chosen first second⟩
 
 end SoloReadSources
+
+namespace SoloReadSources
+open Kernel
+
+/-- Compare the extended assignment with an independently replayed
+ledger. Both consume the same selected steps through the launch. -/
+example {c : Started SiteCode} {ms path : Nat → Machine SourcePt}
+    {ss choices : Nat → StepSource} {j : Nat} {history later : Machine SourcePt → Ledger}
+    (old : ∀ i ≤ j, path i = ms i) (selected : ∀ i < j, choices i = ss i)
+    (initial : history (ms 0) = {})
+    (prior : ∀ i < j, history (ms (i+1)) = (history (ms i)).step
+      c.code.base.params c.code.base.source (ms i) (ss i) (ms (i+1)))
+    (kept : ∀ i ≤ j, later (path i) = history (ms i))
+    (added : later (path (j+1)) = (history (ms j)).step c.code.base.params c.code.base.source
+      (ms j) (choices j) (path (j+1)))
+    (records : Nat → Ledger) (zero : records 0 = {})
+    (step : ∀ i < j+1, records (i+1) = (records i).step c.code.base.params c.code.base.source
+      (path i) (choices i) (path (i+1))) :
+    ∀ i ≤ j+1, later (path i) = records i :=
+  SoloOffset.Visit.records_agree (c := c) old selected initial prior kept added records zero step
+
+end SoloReadSources
