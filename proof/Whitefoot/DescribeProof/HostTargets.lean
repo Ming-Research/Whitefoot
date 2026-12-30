@@ -37,7 +37,8 @@ theorem target_at_host {R : Reader} {w : Witness R} {permits : HostPermits} {src
     {x : String × RowRegion} (mem : x ∈ callWrites (R.setting src) info (st.applyAll pre).canon) :
     let S := st.applyAll pre
     let memo := evalAll (R.setting src) v S
-    ∃ e ∈ params, ∃ t ty p, chosenTargets S v x = [t] ∧
+    ∃ e ∈ params, ∃ region, (e.name, region) ∈ (R.setting src).rowWrites info.callee ∧
+      ∃ t ty p, (R.setting src).referent e.ty = some ty ∧ chosenTargets S v x = [t] ∧
       targetAt (R.setting src) S v a1.store t e.held ty = true ∧
       contentIn memo (S.rangeSource t.root x.1).ref = some e.held ∧
       (S.tyOf (S.rangeSource t.root x.1).ref).bind (R.setting src).referent = some ty ∧
@@ -79,6 +80,6 @@ theorem target_at_host {R : Reader} {w : Witness R} {permits : HostPermits} {src
   obtain ⟨other, _, p, found, _, cap, _⟩ := captures e.name e.ty param ty refers
   rw [FormsProof.lookup_named (List.nodup_cons.mp ret.2.1).2 he] at found
   obtain rfl := Option.some.inj found
-  exact ⟨_, he, t, ty, p, only, target, content, type, cap, EntryArguments.there_of_captured cap, leads⟩
+  exact ⟨_, he, region, listed, t, ty, p, refers, only, target, content, type, cap, EntryArguments.there_of_captured cap, leads⟩
 
 end Kernel.DescribeProof.HostCalls

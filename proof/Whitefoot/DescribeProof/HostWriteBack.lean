@@ -15,7 +15,7 @@ namespace Kernel.DescribeProof.HostCalls
 open StrandLocal
 open SerialMemberCalls (Puts)
 
-private theorem prefix_frames : ∀ (xs : List (Place × Held)) {a b : Store}, Puts a xs b →
+theorem prefix_frames : ∀ (xs : List (Place × Held)) {a b : Store}, Puts a xs b →
     b.acts = a.acts ∧ ∀ q : Place, (∀ x ∈ xs, x.1.covers q ≠ true) →
       (b.get? q).map Held.shape = (a.get? q).map Held.shape
   | [], _, _, puts => by

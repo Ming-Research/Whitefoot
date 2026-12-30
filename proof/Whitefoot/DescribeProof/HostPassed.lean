@@ -24,7 +24,7 @@ variable {σ : StateSetting} {params : List (RootEntry σ.toRelSetting)}
 
 /-- The places one written parameter selects, with the type of each write: one
 group of `hostTargets?`. -/
-private def group? (σ : StateSetting) (params : List (RootEntry σ.toRelSetting)) (x : String) :
+def group? (σ : StateSetting) (params : List (RootEntry σ.toRelSetting)) (x : String) :
     Option (List (Place × σ.Ty)) := do
   let e ← params.find? (·.name == x)
   let ty ← σ.referent e.ty
@@ -35,7 +35,7 @@ private def group? (σ : StateSetting) (params : List (RootEntry σ.toRelSetting
     return es.map (·, el)
   | .owned _ => none
 
-private theorem targets_groups (names : List String) :
+theorem targets_groups (names : List String) :
     hostTargets? σ params names = (names.mapM (group? σ params)).bind fun groups => some groups.flatten := rfl
 
 /-- What the parameter `x` holds, where the host may write through it: a
