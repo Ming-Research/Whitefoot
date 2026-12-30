@@ -220,7 +220,7 @@ private theorem stillPlain {a : FootAccess SitePlace} (kind : a.use = .cellRead 
       intro yes
       obtain ⟨same, taken⟩ := Bool.and_eq_true_iff.mp yes
       exact absent b (by simp) (beq_iff_eq.mp same) taken
-    simp only [MemberCtx.Accumulation.tell, kind, if_neg no]
+    simp only [MemberCtx.Accumulation.tell, kind, ite_eq_right no]
 
 private theorem savedTaken (save : c.assigned? p t = some (.binding x,e))
     (other : c.isCell (.binding x) ≠ some i)
