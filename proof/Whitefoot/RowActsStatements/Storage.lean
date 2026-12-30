@@ -18,6 +18,15 @@ structure CallWriteReached {σ : StateSetting} {T : Type} [DecidableEq T] (tc : 
     RegionReads.CallEntryMatches σ tc compared resolve d eval val ty t row (ts.take k) →
       (row.reached.places σ (fun x => eval (.name x)) ty h (captureContents a.store h)).isSome = true
 
+/-- At most one of the roots a state observes no referent at, and whose names stand
+for referents, is at a store root. Such a root is the state of an object an atomic
+statement opened. Two names of one statement can be of one object, whose state
+settles once [SHARE-2]. -/
+def OpenedOnce {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (r : Root) : Prop :=
+  ∀ x ∈ st.roots, ∀ y ∈ st.roots, st.formal? x.1 = none → st.formal? y.1 = none →
+    referentBinding x.1 ≠ none → referentBinding y.1 ≠ none → ∀ p q, a.place x.1 = some p → a.place y.1 = some q →
+      p.root = r → q.root = r → x.1 = y.1
+
 /-- What chapters 7 and 9 say of the storage the reference parameters of a running
 frame lead to, at the machine that runs its row and at each arrival part of the way
 along an edge from there. `fn` is chapter 9's function, `n` its node with the
@@ -52,6 +61,11 @@ answers `o`, `body` chapter 7's body, and `rt` the types of the roots of the sto
   formation of a write asks.
 - `opened`: what the record of the activation has for the root of a state that an
   atomic statement opened is the state of an object.
+- `writtenOnce`: an object's state that an act writes in has one name alone. Of the
+  objects a statement names, one may change more than once, and the block writes no
+  other: two names of one object are of a state that settles once, which changes by a
+  function of the host module alone [SHARE-2, TYPE-12].
+- `calledOnce`: so has one that a call of the row writes in.
 
 `placed` and `reached` speak of acts, where chapter 9's `RowCovers` speaks of the
 accesses of a row: that lists the write, but not the parameter it is made through.
@@ -105,6 +119,14 @@ structure ParametersReach (R : Reader) (w : Witness R) (src : SourceProgram) (m 
     st.formalsRooted = true
   opened : ∀ w, R.recordsOf src (m :: prior) = some w → ∀ record, w.get (recordKey s f) = some record →
     ∀ r p, record.opened.lookup r = some p → ∃ o, p = { root := .state o, path := [] }
+  writtenOnce : ∀ act st a held, OnEdge R src m prior s f [act] st a held → ∀ v, held v →
+    CoversUnder (R.setting src) st a v → ∀ p h, WrittenAt st v a p h act → OpenedOnce st a p.root
+  calledOnce : ∀ start before info after st0 a held,
+    SymCode.into (R.symbolic src) start = .continuation (SPt.of f.point) before info after →
+    R.stateAt src (SPt.of f.point) = some st0 → OnEdge R src m prior s f [] (st0.applyAll before) a held → ∀ v,
+    held v → CoversUnder (R.setting src) (st0.applyAll before) a v →
+      ∀ z ∈ callPlaces (R.setting src) (st0.applyAll before) info v a.store,
+        OpenedOnce (st0.applyAll before) a z.2.root
 
 /-- `ParametersReach` holds at each running frame of an execution whose machines so
 far are described, under one typing of the store's roots. The frames agree with
