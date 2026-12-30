@@ -116,7 +116,7 @@ theorem of_received [DecidableEq T] {ps : List (String × U × Bool)} {b : Body 
     cases bad
   refine ⟨?_, ?_, noOwned, ?_⟩
   · rw [← List.take_append_drop ps.length s.args, List.map_append, received.1, received.2]
-    exact congrArg₂ List.append ns sn
+    exact congr (congrArg List.append ns) sn
   · change (((s.args.drop b.params.length).map Prod.snd).length == (wanted b.params s.args).length &&
       ((((s.args.drop b.params.length).map Prod.snd).zip (wanted b.params s.args)).all
         fun (a, b) => a.sameRef b)) = true
