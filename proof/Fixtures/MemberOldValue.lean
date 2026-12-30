@@ -337,3 +337,26 @@ example {c : MemberCtx} {i : Nat} {p q r : SPos} {states : HeldStates} {σ τ : 
   · exact result how h
 
 end Probe.MemberOldValue
+
+namespace Probe.MemberOldValue
+open Kernel Kernel.MemberEntry
+
+/-- A transfer to another name cannot turn a spoiled value into the
+old operand of the same cell, even across further transfers. -/
+example {c : MemberCtx} {i : Nat} {states : HeldStates} {σ τ : HeldState}
+    {p q r : SPos} {x y : String} {edge : Option (SPos × Nat)}
+    (checked : c.holdsAlong i states = true) (atP : states.lookup p = some σ)
+    (written : c.writesCell i p = true) (temp : x ∈ c.kept)
+    (other : ∀ e, (c.stmt? p).bind (c.assigned? p) ≠ some (.binding x,e))
+    (go : edge ∈ c.goesTo p) (arrive : c.reaches edge = some (some q))
+    (later : Relation.TransGen (SavedEdge c i) (q,x) (r,y))
+    (atR : states.lookup r = some τ) (used : τ.held y = .old ∨ ∃ how, τ.held y = .result how) :
+    False := by
+  have first := spoiledAtNext checked atP written temp other go arrive
+  obtain ⟨_, found, old, result⟩ := staleTransfers checked later first
+  cases Option.some.inj (found.symm.trans atR)
+  rcases used with h | ⟨how,h⟩
+  · exact old h
+  · exact result how h
+
+end Probe.MemberOldValue
