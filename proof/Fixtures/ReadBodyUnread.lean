@@ -75,6 +75,39 @@ def leaving : List (String × List (String × String)) := [
     let got := listed (headText ++ text ++ mainText) inp
     if got == forms then none else some s!"{text}: {got}\n"
 
+/-- Compare a REF-4 borrow with the operand captured when the same
+borrow supplies a map key. Both readers must preserve its selector. -/
+private def selectedOrigin (storage selector : String) (keyed : Bool) : Option (RPlace Ty) := do
+  let expr := if keyed then "&m^[" ++ selector ++ "]" else selector
+  let inp ← inputsOf ("fn f(m: &ConcurrentHashMap<u8>, s: &" ++ storage ++
+    ", i: u64) -> result: unit reads(m), reads(s) { let e = " ++ expr ++ "; return unit; }")
+  guard (unreadBodies inp).isEmpty
+  let .ok bodies := readBodies inp | none
+  let some part ← bodies.parts.lookup "f" | none
+  let [.formRef _ p] := (part.body.nodes.flatMap (·.evs)).filter (fun
+    | .formRef .. => true
+    | _ => false) | none
+  if keyed then
+    let [.deref, .key k] := p.steps | none
+    let [(i, q)] := part.body.directKeys | none
+    guard (i == k)
+    return q
+  else
+    return p
+
+#eval expectEq "segment, all segments and one page keep the ordinary borrow as key origin"
+  ([("Segments<u8>", "&s^[i]"), ("Segments<u8>", "&s^.all"), ("Paged<u8>", "&s^.pages[i]")].map
+    fun (storage, selector) =>
+      let plain := selectedOrigin storage selector false
+      (plain.any RPlace.formsRange, selectedOrigin storage selector true == plain))
+  [(true, true), (true, true), (true, true)]
+
+#eval expectEq "a non-byte segment and a paged slice are borrows but cannot supply byte keys"
+  ([("Segments<u64>", "&s^[i]"), ("Paged<u8>", "&s^[0_u64..1_u64]")].map
+    fun (storage, selector) =>
+      ((selectedOrigin storage selector false).isSome, (selectedOrigin storage selector true).isSome))
+  [(true, false), (true, false)]
+
 /-- Read the selector from the source event, including the reads that
 resolve it. The library declaration follows the convention of ReadCases. -/
 private def setReads (text : String) (selector : RPlace Ty) (through : Bool) : Bool := Id.run do
