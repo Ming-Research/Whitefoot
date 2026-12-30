@@ -1,4 +1,6 @@
 import Fixtures.RowPrograms
+import Fixtures.TypeStops
+import Whitefoot.CodeProgress
 
 /-!
 # Limits of the row typing premises
@@ -140,9 +142,15 @@ private def beginRow : Held → Row SourcePt
 private theorem reads_cell : (code 2).rowAt pt act = .read cell beginRow := by
   kernel_rfl
 
+/-- The earlier statement, kept to check all three failures independently. -/
+def WithoutTables : Prop :=
+  ∀ (T : Type) [DecidableEq T] (types : SourceTypes T) (cells : TypeCells T)
+    (c : SiteCode) (p : SourcePt) (a : ActId) (ts : Tape T),
+    types.Sound cells c.base.params c.base.source → TypedRowEnds types cells c p a ts
+
 /-- The ordinary row has one defined read. Its answer fits and the handle
 test in the walk succeeds, yet execution refuses that same answer. -/
-theorem handle_counterexample : ¬ TypedRowsEnd := by
+theorem handle_counterexample : ¬ WithoutTables := by
   intro allRows
   have rows := allRows Cell x (table true) (code 2) pt act tape (tables_sound true 2)
   have answers : RowAnswers (table true) {} ((code 2).rowAt pt act) tape (store byte) := by
@@ -159,7 +167,7 @@ theorem handle_counterexample : ¬ TypedRowsEnd := by
 
 /-- A handle really can begin this header. No read occurs in its test.
 The walk accepts the fields of the construction at tag two. -/
-theorem guard_counterexample : ¬ TypedRowsEnd := by
+theorem guard_counterexample : ¬ WithoutTables := by
   intro allRows
   have rows := allRows Cell x tc (code 2) pt act [] (tables_sound false 2)
   have may : ((code 2).rowAt pt act).MayFinish (.atomicBegin ([], 0) header entry) := by
@@ -177,7 +185,7 @@ theorem guard_counterexample : ¬ TypedRowsEnd := by
 
 /-- A continuation can expose the exact operand in a control. Thus neither
 another fitting value nor a stop independent of the continuation suffices. -/
-theorem dispatch_counterexample : ¬ TypedRowsEnd := by
+theorem dispatch_counterexample : ¬ WithoutTables := by
   intro allRows
   have rows := allRows Cell x tc (code 2) dispatch act [] (tables_sound false 2)
   have walk : Walk.run (operandWalk x tc (code 2) dispatch) [] =
@@ -197,5 +205,50 @@ theorem dispatch_counterexample : ¬ TypedRowsEnd := by
   · have eq := stuck observe
     simp only [observe, execRow] at eq
     cases eq
+
+
+-- Tag zero alone does not establish the allocation flag.
+private def boxed : TypeCells Cell := { tc with cell := (· == .truth) }
+#guard (headerWalk x boxed (code 0) pt).sound []
+#guard !(fitsTy boxed .truth (.agg false 0 .nil))
+#guard fitsTy boxed .truth (.agg true 0 .nil)
+
+theorem handle_excluded : ¬ RowTypeTables x (table true) (code 2).base.params (code 2).base.source :=
+  fun law => Bool.noConfusion (law.primitive .byte rfl).1
+
+theorem keys_excluded : ¬ RowTypeTables x setTable (code 2).base.params (code 2).base.source :=
+  fun law => Bool.noConfusion (law.keys .status selector rfl rfl)
+
+private def call : List Tree := [.node "callee" [.leaf ⟨.upper, "Flag", 0, 4⟩]]
+
+/-- The guard and dispatch use the same tables. -/
+theorem tag_excluded : ¬ RowTypeTables x tc (code 2).base.params (code 2).base.source := by
+  intro law
+  have bad := (law.construction call 2 [] .truth [] rfl rfl rfl).1 rfl
+  cases bad
+
+theorem allocation_excluded : ¬ RowTypeTables x boxed (code 0).base.params (code 0).base.source := by
+  intro law
+  have bad := (law.construction call 0 [] .truth [] rfl rfl rfl).2 [] rfl
+  cases bad
+
+theorem real_tables (c : SiteCode) : RowTypeTables types cells c.base.params c.base.source where
+  primitive := fun _ _ => ⟨rfl, rfl⟩
+  keys := by intro _ _ h; cases h
+  construction := by intro _ _ _ _ _ _ h; cases h
+
+example : RowTypeTables types cells calls.base.params calls.base.source := real_tables calls
+example : RowTypeTables types cells loops.base.params loops.base.source := real_tables loops
+
+theorem actual_tables (src : Source) :
+    RowTypeTables TypeStops.types TypeStops.cells TypeStops.prm src :=
+  RowTypeTables.actual TypeStops.inventory (fun _ => none) _ _ _ (by
+    intro _ _ _ _ _ _ found; cases found)
+
+example (p : SourcePt) (a : ActId) (ts : Tape Cell) : TypedRowEnds types cells calls p a ts :=
+  typedRowsEnd Cell types cells calls p a ts (sound _) (real_tables calls)
+
+example (p : SourcePt) (a : ActId) (ts : Tape Cell) : TypedRowEnds types cells loops p a ts :=
+  typedRowsEnd Cell types cells loops p a ts (sound _) (real_tables loops)
 
 end Probe.TypingLimits

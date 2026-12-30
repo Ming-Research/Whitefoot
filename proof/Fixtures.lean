@@ -31,6 +31,7 @@ import Fixtures.RowOperands
 import Fixtures.RowPrograms
 import Fixtures.TypedRows
 import Fixtures.TypingLimits
+import Fixtures.ConstructionTables
 import Fixtures.MemberTails
 import Fixtures.FirstCaseTyped
 import Fixtures.EventReadCases

@@ -267,12 +267,12 @@ theorem typingStopsExcluded (rows : TypedRowsEnd) (typed : SourceTyped x b.code 
   rcases ends with ⟨run, exec⟩ | ⟨o, hd, seen, next, waits, all, others, may, test⟩
   · obtain ⟨fn, j, c, a, node, at_, found, answers⟩ := row run
     have aligned := ((keys m s y f fs fn j c a node reach running look live none' frames at_ found).1 run).1
-    exact (rows T x tc b.code f.point f.act _ typed.sound).1
+    exact (rows T x tc b.code f.point f.act _ typed.sound typed.tables).1
       (typed.rows f.point f.act fn j c a node at_ found) _ _ _ _ aligned.expansion answers _ _ exec owner
   · obtain ⟨fn, j, c, a, node, at_, found, begins, answers⟩ := guard o hd seen next waits all others
     have aligned := (keys m s y f fs fn j c a node reach running look live none' frames at_ found).2
       o hd seen next waits all others
-    exact (rows T x tc b.code f.point f.act _ typed.sound).2.1
+    exact (rows T x tc b.code f.point f.act _ typed.sound typed.tables).2.1
       (typed.guards f.point fn j c a node at_ found begins) o hd next _ may _ _ _
       aligned.expansion answers _ _ test owner
 
@@ -301,7 +301,7 @@ theorem valuesWellTyped_of {r : Realization T SourcePt} (rows : TypedRowsEnd)
   obtain ⟨n, j, c, a, node, there, found, answers⟩ := (reads m s st fr fs reach running look live none' frames).1 run
   have walked := typed.operands fr.point n j c a node fn i f body t there found at_ named hasBody notExit
     notSink dispatches
-  have hands := (rows T x tc b.code fr.point fr.act _ typed.sound).2.2 (.value t) walked
+  have hands := (rows T x tc b.code fr.point fr.act _ typed.sound typed.tables).2.2 (.value t) walked
   have node' := realizes.1 fr.point fr.act fn i f body at_ named hasBody
   have both : ∃ k₀, Code.rowAt b fr.point fr.act = r.operand fr.point fr.act k₀ ∧
       ∀ why, (∀ k, execRow st.reach (r.operand fr.point fr.act k) m.store [] = .stuck why) → ¬ L6Stuck why := by

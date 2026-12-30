@@ -322,6 +322,19 @@ end
 
 /-! ## The types of rows -/
 
+/-- Representation facts used by the row walk. A construction is checked
+at the tag chosen by the same callee lookup as the row. Its fields must
+form a complete value, including the allocation flag and the tag. -/
+structure RowTypeTables {T : Type} (x : SourceTypes T) (tc : TypeCells T)
+    (prm : RowParams) (src : Source) : Prop where
+  primitive : ∀ t, tc.primitive t = true → tc.handle t = false ∧ tc.keySet t = false
+  keys : ∀ t v, tc.keySet t = true → fitsTy tc t v = true → (Prelude.KeySet.ofOwned v).isSome = true
+  construction : ∀ ck tag fields t ts,
+    resolveCall prm src (.node "call" ck) = .construction tag fields →
+    x.construction (.node "call" ck) = some t → fieldTypes tc t tag = some ts →
+    (tc.variants t = [] → tag = 0) ∧
+    ∀ vs, allFit tc ts vs = true → fitsTy tc t (.agg false tag (Parts.ofList (vs.map some))) = true
+
 /-- What chapters 3 to 6 judged of a program, as its rows read it: the walk
 of each row whose point is at a node chapter 7 analyses finds no fault over
 what that node's accesses give, however many bytes its keys have; nor does
@@ -333,6 +346,7 @@ structure SourceTyped {T K : Type} [DecidableEq T] (x : SourceTypes T) (code : S
     (pr : Nat → Nat → Query T → Bool) (bodies : OwnProgram T) (nodeOf : SourcePt → Option (Nat × Nat))
     (fns : Prog T K) (site : SourcePt → Option (String × Nat)) : Prop where
   sound : x.Sound tc code.base.params code.base.source
+  tables : RowTypeTables x tc code.base.params code.base.source
   rows : ∀ (pt : SourcePt) (act : ActId) (fn j : Nat) (c : Ctx T) (a : AState T) (node : Node T),
     nodeOf pt = some (fn, j) → nodeAt? tc bodies pr fn j = some (c, a, node) →
     (codeWalk x tc code pt act).sound (nodeTape sourceWidths c (x.runs fn) a node) = true
@@ -452,7 +466,8 @@ site's launch, at a member's call and at its return. -/
 def TypedRowsEnd : Prop :=
   ∀ (T : Type) [DecidableEq T] (x : SourceTypes T) (tc : TypeCells T) (code : SiteCode) (pt : SourcePt)
     (act : ActId) (tape : Tape T),
-    x.Sound tc code.base.params code.base.source → TypedRowEnds x tc code pt act tape
+    x.Sound tc code.base.params code.base.source → RowTypeTables x tc code.base.params code.base.source →
+    TypedRowEnds x tc code pt act tape
 
 /-- Every read of a row an execution reaches, and of the guard a strand
 evaluates once no other holds an object it names, gives a value of the kind chapter

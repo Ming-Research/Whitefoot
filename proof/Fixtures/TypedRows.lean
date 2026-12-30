@@ -4,7 +4,7 @@ import Fixtures.DerivedSites
 /-!
 # Rows that `TypedRowsEnd` and `FormedRowsEnd` speak of
 
-The two open statements take conditions of a program: that its rows'
+The two statements take conditions of a program: that its rows'
 parameters and types agree (`SourceTypes.Sound`), that a row's walk finds no
 fault over what its reads give, that its source is formed (`SourceFormed`) and
 that the code leads to the row's point. Here each condition is proved of two
