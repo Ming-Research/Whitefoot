@@ -7,7 +7,8 @@ use std::process::{Command, Stdio};
 use whitefoot::{
     Architecture, BuildCache, CallGrain, CheckOutcome, CheckVerdict, CompilationFailure,
     CompilerLimits, DISPATCH_LEDGER_PREFIX, DiagnosticFormat, FLOOR_STACK_BYTES, FormatGrammar,
-    FormattedFile, FragmentGranularity, HOST_OPTIMIZATION_ARGUMENTS, LOCK_LEDGER_PREFIX,
+    FormattedFile, FragmentGranularity, HOST_LINK_LIBRARIES, HOST_OPTIMIZATION_ARGUMENTS,
+    LOCK_LEDGER_PREFIX,
     ModuleEntry, ModuleProgramFailure, OverlapLowering, RecursionBudget, Sanitizer, SourceInput,
     RedundantDeletion, build_module_entry_for_emission, canonical_format, check,
     check_module_program, check_module_program_with_cache, check_with_cache,
@@ -19,9 +20,6 @@ use whitefoot::{
     toolchain_probe_note, RuntimeUnit, RUNTIME_COMPILE_ARGUMENTS as TARGET_COMPILE_ARGUMENTS,
     runtime_include_arguments, runtime_unit_language,
 };
-
-#[cfg(not(target_os = "windows"))]
-use whitefoot::HOST_LINK_LIBRARIES;
 
 const USAGE: &str = "usage: whitefootc [--emit-llvm] [--par] [--par-call-grain auto|off] [--par-sequential-refusal] [--par-recursive-frontier auto|N|off] [--no-overlap] [--par-ledger] \
 [--stack-ledger] [--dispatch-ledger] [--lock-ledger] [--diagnostic-format text|json] [--check | --format | --delete-redundant] [--cache DIR [--fragments module|function] | --full-lto] [--sanitize address|thread] [--report] [-o OUTPUT] (SOURCE... | --graph modules.wfg [--entry NAME | --function pkg::module::name | --check-module pkg::module | --check-interface pkg::module | --check-modules | --render-interface pkg::module | --compare-interface pkg::module --against OTHER/modules.wfg])";
@@ -52,14 +50,6 @@ const LTO_LINKER: &[&str] = &["-fuse-ld=lld"];
 const LTO_LINKER: &[&str] = &["-fuse-ld=lld", "-Wl,-z,separate-code"];
 #[cfg(not(target_os = "macos"))]
 const THIN_LINK_CACHE: &str = "-Wl,--thinlto-cache-dir=";
-
-/// The libraries this host's link needs. The ordinary Windows library uses
-/// Winsock and the shell's Unicode command-line conversion. The build launcher
-/// defines `main`; argument conversion does not require a `wmain` entry.
-#[cfg(not(target_os = "windows"))]
-const TARGET_LINK_LIBRARIES: &[&str] = HOST_LINK_LIBRARIES;
-#[cfg(target_os = "windows")]
-const TARGET_LINK_LIBRARIES: &[&str] = &["-lws2_32", "-lshell32"];
 
 fn main() {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
@@ -1302,7 +1292,7 @@ fn link_cached_objects(
         .args(sanitizing)
         .args(HOST_OPTIMIZATION_ARGUMENTS)
         .args(objects.iter().map(|object| object.file_name().expect("staged object name")))
-        .args(TARGET_LINK_LIBRARIES);
+        .args(HOST_LINK_LIBRARIES);
     if fragments.is_some() {
         let optimized = cache
             .area("thinlto")
@@ -1494,7 +1484,7 @@ fn link(command: &mut Command, llvm: &str, output: &Path) -> Result<(), String> 
         .arg("-")
         .arg("-Wno-override-module")
         .args(HOST_OPTIMIZATION_ARGUMENTS)
-        .args(TARGET_LINK_LIBRARIES)
+        .args(HOST_LINK_LIBRARIES)
         .arg("-o")
         .arg(output)
         .stdin(Stdio::piped())

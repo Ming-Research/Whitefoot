@@ -11,7 +11,7 @@ use whitefoot::{
 
 use crate::programs::support::{compile_program_with_overlap, fixture_directory};
 use crate::support::{
-    LINK_LIBRARIES, append_runtime_objects, clang, clang_link, observe_layout, run_command,
+    append_runtime_objects, clang, clang_link, observe_layout, run_command,
     spine_source, wide_frame_source,
 };
 
@@ -78,7 +78,7 @@ fn native_link(
         });
         std::fs::write(&objects[0], bytes).expect("select small floor object");
     }
-    let result = run_command(command.args(LINK_LIBRARIES).arg("-o").arg(&executable));
+    let result = run_command(command.args(whitefoot::HOST_LINK_LIBRARIES).arg("-o").arg(&executable));
     assert!(result.status.success(), "native Windows link: {result:?}");
     executable
 }

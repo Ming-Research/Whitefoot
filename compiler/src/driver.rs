@@ -95,7 +95,12 @@ pub const HOST_OPTIMIZATION_ARGUMENTS: &[&str] = &["-O2", "-falign-functions=64"
 /// Found by running the program corpus on an x86-64 Linux runner in batch
 /// 0090: `grayscale_pixels` and `feedback_controller` compile there and did
 /// not link, in the shipped driver's own link path.
+#[cfg(not(target_os = "windows"))]
 pub const HOST_LINK_LIBRARIES: &[&str] = &["-lm"];
+
+/// The Windows runtime uses Winsock and the shell's Unicode argument splitter.
+#[cfg(target_os = "windows")]
+pub const HOST_LINK_LIBRARIES: &[&str] = &["-lws2_32", "-lshell32"];
 
 /// Explicit implementation ceilings for one compiler invocation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

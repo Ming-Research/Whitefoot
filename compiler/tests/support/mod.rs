@@ -36,12 +36,6 @@ pub(crate) fn clang_link() -> Command {
     selected_toolchain().link_command()
 }
 
-#[cfg(unix)]
-#[allow(dead_code)]
-pub(crate) const LINK_LIBRARIES: &[&str] = whitefoot::HOST_LINK_LIBRARIES;
-#[cfg(windows)]
-pub(crate) const LINK_LIBRARIES: &[&str] = &["-lws2_32", "-lshell32"];
-
 /// The sanitizer this test process builds every program with, named by
 /// `WHITEFOOT_TEST_SANITIZER` (`address` or `thread`), or none
 /// (compiler/sanitized-builds). It is read once, so every runtime object and

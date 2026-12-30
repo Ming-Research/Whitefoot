@@ -11,13 +11,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use whitefoot::{
-    CompilationFailure, CompilerLimits, FragmentGranularity, HOST_OPTIMIZATION_ARGUMENTS,
+    CompilationFailure, CompilerLimits, FragmentGranularity, HOST_LINK_LIBRARIES,
+    HOST_OPTIMIZATION_ARGUMENTS,
     OverlapLowering, SourceInput, compile, compile_with_overlap, compile_with_permission_ledger,
     split_module,
 };
 
 use crate::support::{
-    COMPILE_ARGUMENTS, LINK_LIBRARIES, LoadFailure, append_runtime_objects,
+    COMPILE_ARGUMENTS, LoadFailure, append_runtime_objects,
     append_runtime_objects_with_guard_counters, clang_link, load_module_program, require_sanitized,
     sanitized,
 };
@@ -190,7 +191,7 @@ fn link_module_with_driver_and_counters(
     let compilation = run_command(
         command
             .args(HOST_OPTIMIZATION_ARGUMENTS)
-            .args(LINK_LIBRARIES)
+            .args(HOST_LINK_LIBRARIES)
             .arg("-o")
             .arg(executable),
     );
