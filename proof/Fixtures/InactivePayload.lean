@@ -58,6 +58,8 @@ private def inspectLoop (n : Nat) : Except String Owned := do
     fun e => (e.steps.flatMap (·.tokens)).map (·.text)
   unless paths == [[".", "choice", ".", "Taken", ".", "spare"], [".", "count"]] do
     throw s!"unexpected declared paths {repr paths}"
+  unless writtenEffects decl "writes" == paths.map (fun steps => ("p", steps)) do
+    throw "the entry row and source write tokens differ"
   let some (0, ty) := r.d.field (.named ["Bundle"]) "choice" | throw "choice index"
   let some (1, _) := r.d.payloadField ty "Taken" "spare" | throw "payload index"
   let some (1, _) := r.d.field (.named ["Bundle"]) "count" | throw "count index"

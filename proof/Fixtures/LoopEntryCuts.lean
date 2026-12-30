@@ -24,6 +24,24 @@ example : EveryRun fun R src s id fn row known used history =>
 #print axioms HeaderOrigins.located
 #print axioms HeaderOrigins.partial_write
 #print axioms HeaderOrigins.partial_root
+-- The declaration is read at the header entry. There is no transfer,
+-- arrival, valuation or typed capture required at the writing statement.
+example {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
+    {env : Env} {start : EntryStart} {received : start.Formed} {g : SourceFn}
+    {body : Body R.BodyTy} {q e : SPt} {acts : List (Act (R.setting src))}
+    {h : HeaderInfo} {st : State (R.setting src)} {r : String} {d : FormalReads}
+    {decl : Tree} {tokens : List String}
+    (row : FnRow R w src g body) (H : StaticPremises w permits src env start received)
+    (hg : g ∈ (R.source src).fns) (name : e.fn = g.name)
+    (into : SymCode.into (R.symbolic src) q = .header e acts h)
+    (entry : R.stateAt src e = some st) (formal : (st.applyAll acts).formal? r = some d)
+    (mem : decl ∈ (R.source src).decls) (kind : decl.prod = "fn_decl") (fn : readFn decl = g)
+    (written : (d.parameter, tokens) ∈ writtenEffects decl "writes") :
+    ∃ region ∈ d.writes, region.rowTokens = some tokens ∧
+      ∃ b ∈ body.row, b.cat = .writes ∧ b.path.param = d.parameter :=
+  row.header_declaration H hg name into entry formal mem kind fn written
+
+#print axioms FnRow.header_declaration
 #print axioms HeaderOrigins.no_edge
 #print axioms HeaderOrigins.partial_formal
 #print axioms PassedEntry.enter
