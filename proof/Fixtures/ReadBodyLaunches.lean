@@ -1,3 +1,4 @@
+import Whitefoot.TypingStatements
 import Fixtures.ReadBodyRows
 import Fixtures.MemberProbe
 import Whitefoot.ReadBodies.Launches
@@ -293,5 +294,81 @@ def finds (text why : String) (change : SiteCode → ReadBodies Ty → Placed �
   { p with inMember := fun q => (p.inMember q).map fun _ => "store" }
 #guard finds calls "an entry classified as a member" fun c _ p =>
   { p with inMember := fun q => if q == Code.entry c then some q.fn else p.inMember q }
+
+private def callCopies (param : Bool) : Except String Unit := do
+  let source := if param then
+      withMain (store ++ " fn f(r: &u64) -> result: unit writes(r) { let y = 0_u64; " ++
+        "store(slot: r, value: 3_u64); store(slot: &y, value: 5_u64); return unit; }")
+        "let x = 0_u64; f(r: &x);"
+    else withMain store ("let x = 0_u64; let y = 0_u64; let r = &x; " ++
+      "store(slot: r, value: 3_u64); store(slot: &y, value: 5_u64);")
+  let some inp := inputsFrom (headText ++ source) | throw "no inputs"
+  let .ok plain := readBodies inp | throw "no plain body"
+  let site : SourceSite := { fn := if param then "f" else "main", first := if param then [1] else [3], count := 2 }
+  let c : SiteCode := ⟨{ source := inp.src, params := plain.params inp.tc inp.prm }, [site]⟩
+  let .ok r := readLaunched inp c.sites | throw "no launched body"
+  unless staticPremises inp.tc inRange r.prog do throw "ownership premises"
+  let nodes : NodeMap SourcePt Ty := { node := c.nodeOf r, memberEnd := c.memberEndNode r }
+  let ms := schedule c {} (fun _ _ => 0) 80 (Machine.start c)
+  let mut prepared := false
+  let mut begun := false
+  let mut callsSeen := []
+  for m in ms do
+    if m.ended.isSome then continue
+    let some st := m.strand? [] | throw "no strand"
+    let f :: rest := st.frames | throw "no frame"
+    let pt := f.point
+    if pt.callAct?.isSome && pt.phase == 0 then callsSeen := callsSeen ++ [pt.pos]
+    if begun then continue
+    let some (fn, j) := nodes pt | throw "no node"
+    let some b := r.prog[fn]? | throw "no body"
+    let some nd := b.nodes[j]? | throw "no statement"
+    let res := execRow st.reach (Code.rowAt c pt f.act) m.store []
+    let ok := frameRealizes inp.tc (fun _ => 0) r.prog nodes inRange fn j m.store
+      (rowStoreBefore c m st f) f rest (m.counts f.origin).started res
+    match res with
+    | .ok _ es (.overlap entries cells next) =>
+      let [arg] := pt.refs | throw "expected one outer reference"
+      unless prepared && (b.decl? arg.1).isSome && es.isEmpty && entries.length == 2 &&
+          sameHeld (m.store.root? (.binding f.act arg.1)) (some arg.2) do throw "bad capture"
+      for (_, args) in entries do
+        unless sameHeld (args.lookup arg.1) (some arg.2) && !MemberControl.arguments b f.act args do
+          throw "unexpected argument check"
+      let privateOnly := entries.map fun e => (e.1, e.2.filter fun x => x.1 != arg.1)
+      let control := frameRealizes inp.tc (fun _ => 0) r.prog nodes inRange fn j m.store
+        (rowStoreBefore c m st f) f rest (m.counts f.origin).started
+        (.ok m.store es (.overlap privateOnly cells next))
+      unless !ok && control && nd.evs.isEmpty do throw s!"launch {ok}, control {control}"
+      begun := true
+    | .ok after [.access a none] (.goto q) =>
+      if c.bodyPoint pt == some (site.first, runReadPoint) && pt.fn == site.fn then
+        let [arg] := q.refs | throw "missing saved reference"
+        let control := frameRealizes inp.tc (fun _ => 0) r.prog nodes inRange fn j m.store
+          (rowStoreBefore c m st f) f rest (m.counts f.origin).started (.ok after [] (.goto q))
+        unless !ok && control && nd.evs.isEmpty && a.kind == .read && a.place == Place.binding f.act arg.1 &&
+            sameHeld (m.store.get? a.place) (some arg.2) do throw s!"preparation {ok}, control {control}"
+        let some (ctx, state, old) := nodeAt? inp.tc r.prog inRange fn j | throw "no input"
+        let tape := nodeTape (fun _ => 0) ctx (fun _ => none) state old
+        let walk : Walk Ty Unit := siteWalk inp.src site pt
+        let edited := { nd with evs := [.read ⟨.binding arg.1, []⟩] }
+        let prog := r.prog.set fn { b with nodes := b.nodes.set j edited }
+        let some (newCtx, newState, newNode) := nodeAt? inp.tc prog inRange fn j | throw "no new input"
+        let newTape := nodeTape (fun _ => 0) newCtx (fun _ => none) newState newNode
+        let accepted_ := staticPremises inp.tc inRange prog
+        let matches_ := frameRealizes inp.tc (fun _ => 0) prog nodes inRange fn j m.store
+          (rowStoreBefore c m st f) f rest (m.counts f.origin).started res
+        unless tape.isEmpty && !walk.sound tape && (decide (newTape = [some .ref])) && walk.sound newTape &&
+            accepted_ && matches_ do
+          throw s!"walk {walk.sound tape} {walk.sound newTape}, tape {newTape.length}, accepted {accepted_}, matches {matches_}"
+        prepared := true
+      else unless ok do throw s!"earlier read {pt.fn} {pt.pos} {pt.phase}"
+    | _ => unless ok do throw s!"earlier row {pt.fn} {pt.pos} {pt.phase}"
+  unless begun && callsSeen == site.positions && (ms.getLast?.bind (·.ended)).isSome do throw "unfinished"
+
+#eval show IO Unit from do
+  let errors := [false, true].filterMap fun param => match callCopies param with
+    | .ok _ => none
+    | .error why => some s!"parameter {param}: {why}"
+  unless errors.isEmpty do throw (IO.userError (String.intercalate ", " errors))
 
 end Kernel.ReadBodies.Fixtures
