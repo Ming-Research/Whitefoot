@@ -1048,3 +1048,23 @@ example (prm : RowParams) (src : Source) (pair : SitePair) (q : SPos)
   simp only [SoloTable.slice_eq]
 
 end SiteCertificates
+
+namespace SiteCertificates
+open Kernel
+
+/-- Redirection skips earlier siblings even after withdrawal. The empty
+edge still reads measures, and an absent first state remains absent. -/
+example (prm : RowParams) (src : Source) (s : SitePair) (side : Bool)
+    (first here : SPos) (different : first ≠ here)
+    (path : s.path side = [.statement first here])
+    (ordered : SymCode.Ordered (withheldCode prm src s.f (s.outer ++ s.path side) s.withheld))
+    (present : ({ fn := s.f.name, pos := here } : SPt) ∈ (soloCode prm src s.f s.outer).order)
+    (edge : ∃ i, (soloCode prm src s.f s.outer).table.find?
+      (·.1 == ({ fn := s.f.name, pos := here } : SPt)) = some ({ fn := s.f.name, pos := here }, i)) :
+    (s.states prm src side).lookup { fn := s.f.name, pos := here } =
+      ((s.states prm src side).lookup { fn := s.f.name, pos := first }).map State.readMeasures := by
+  unfold SitePair.states
+  rw [path] at ordered ⊢
+  exact SoloTable.later prm src s.f s.outer s.withheld first here different ordered present edge
+
+end SiteCertificates
