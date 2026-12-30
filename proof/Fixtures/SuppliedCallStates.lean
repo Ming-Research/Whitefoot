@@ -378,6 +378,54 @@ example {a b : LinkedSites} {inv : Inventory} {left right : Inputs} {apps : List
     (base : PointLayout SourcePt) : a.layout base = b.layout base :=
   LinkedSites.same_layout l r base
 
+-- Use the real supplied address decoder, but substitute a faulty row.
+-- Its reachable wait fails the operations condition even though the
+-- row itself finishes and the target exists.
+namespace FaultyWait
+
+private def why := "a subscript past the elements of a range reference"
+private def header : Atomic := { test := fun _ => .outside why }
+private def initial : EntryStart :=
+  { caller := [("cell", .handle ([], 0))]
+    objects := [⟨.shared, 1, .unit, fun _ => []⟩] }
+
+private structure Bad where
+  fn : Fn Ty RelClause
+
+private def table (b : Bad) : List (Definition SourcePt) :=
+  [{ fn := b.fn, entry := suppliedPt 0,
+     first := fun _ => .finish (.atomicBegin ([], 0) header (resumePt 0)) }]
+
+private instance : Code Bad SourcePt where
+  entry _ := suppliedPt 0
+  rowAt b := linkedRow (table b) fun _ _ => .outside whyUnlinked
+
+private def points (b : Bad) : PointLayout SourcePt where
+  site _ := none
+  entry _ := some (suppliedPt 0)
+  supplied p := (suppliedRow? (table b) p).map Prod.fst
+
+example (fn : Fn Ty RelClause) :
+    ¬ SuppliedGuardsDefinedFor (Bad.mk fn) (points ⟨fn⟩) {} initial := by
+  intro defined
+  let b := Bad.mk fn
+  let m := startWith b initial
+  let n := (stepBy b {} m []).getD m
+  let f : Frame SourcePt := { point := suppliedPt 0, act := initial.act, origin := [] }
+  let st : Strand SourcePt :=
+    { id := [], frames := [f], steps := 1, mode := .atomic ([], 0) header [] (resumePt 0) }
+  have reach : Reaches b {} m n := .step _ n _ (.strand []) rfl (.refl _)
+  exact defined n [] st f [] fn.name ([], 0) header [] (resumePt 0) reach rfl rfl rfl rfl why rfl
+    (by decide +kernel)
+
+end FaultyWait
+
+example {c : LinkedSites} {inv : Inventory} {env : Env} {apps : List Prelude.Application}
+    (link : sourceDefinitions inv env.inputs apps = some c.definitions)
+    (base : PointLayout SourcePt) (start : EntryStart) (received : start.Formed) :
+    SuppliedGuardsDefinedFor c (c.layout base) env start :=
+  LinkedSites.guards_defined link received
+
 /-- A bare object builder has no selected contract. It cannot be the
 whole definition stored by the linker, even with the right instance name. -/
 example {P : Type} {inv : Inventory} {inputs : Inputs} {apps : List Prelude.Application}
