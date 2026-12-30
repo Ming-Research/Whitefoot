@@ -555,3 +555,64 @@ fn member_result_guards_and_row_operands() {
     check("n: u64, d: u64", "1_u64 <= d; requires d <= 16_u64; requires n < 5_u64 * d",
         "let q = n / d; let a = array_filled::<u64, 4>(value: 0_u64); let x = a[q];", Some(("OP-4", "[q]")));
 }
+
+/// [OP-17, STATE-2, PAR-3] Companion to joinedRemainder and checkedQuotient.
+#[test]
+fn joined_remainder_and_checked_quotient() {
+    for (d, factor, valid) in [(2, 4, true), (1, 5, false)] {
+        let joined = format!("fn fill(a: &Array<u64, 64>, words: u64, count: u64) -> result: unit writes(a) contract {{
+  requires 1_u64 <= words;
+  requires words <= 65536_u64;
+  requires count <= 4294967296_u64;
+}} {{
+  for (
+    i in 0_u64..2_u64,
+    apart(p, q) {{
+    }}
+  ) {{
+    let k = 0_u64;
+    if i == 1_u64 {{
+      set k = i % {d}_u64;
+    }}
+    set a^[k] = i;
+  }}
+  return unit;
+}}
+");
+        let checked = format!("fn probe(n: u64, d: u64) -> result: unit pure contract {{
+  requires 1_u64 <= d;
+  requires d <= 16_u64;
+  requires n < {factor}_u64 * d;
+}} {{
+  for (i in 0_u64..2_u64) {{
+    let z = n /checked d;
+    match z {{
+      Ok(value: k) => {{
+        let a = array_filled::<u64, 4>(value: 0_u64);
+        let seen = a[k];
+      }}
+      Err(error: err) => {{
+      }}
+    }}
+  }}
+  return unit;
+}}
+");
+        for (source, name, rule) in [(joined, "fill", "PAR-3"), (checked, "probe", "OP-4")] {
+            let (record, result) = check_record(&source, name);
+            if valid {
+                assert!(result.is_ok(), "{source}{result:?}");
+                let record = record.unwrap();
+                let loops = &record.permissions.as_ref().unwrap().loops;
+                assert_eq!(loops.len(), 1);
+                assert!(matches!(loops[0].verdict, Verdict::Granted), "{source}{}", report(&record));
+            } else {
+                let failure = result.expect_err("invalid certificate or subscript");
+                assert_eq!(failure.rule_id(), Some(rule), "{source}{failure}");
+                if rule == "OP-4" {
+                    assert_eq!(&source[span(&failure)], "[k]");
+                }
+            }
+        }
+    }
+}

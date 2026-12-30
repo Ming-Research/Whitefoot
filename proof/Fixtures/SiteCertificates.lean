@@ -943,3 +943,41 @@ def differing (listed : List (String × Source × List (String × Bool))) : List
   unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
 
 end SiteCertificates
+
+namespace SiteCertificates
+open Kernel
+open DerivedSites (params)
+
+-- [OP-17, STATE-2, PAR-3] The two iterations take opposite inputs of
+-- the join. Only the second overwrites k. Its remainder is 1 or 0.
+def joinedRemainder (d : String) : Source :=
+  fill [] ["let k = 0_u64;", "if i == 1_u64 {", s!"  set k = i % {d}_u64;", "}",
+    "set a^[k] = i;"] (range := "2_u64")
+
+#eval show IO Unit from do
+  let faults := differing [
+    ("distinct joined offsets", joinedRemainder "2", [("holds", true)]),
+    ("equal joined offsets", joinedRemainder "1", [("PAR-3: write a[k], write a[k]", false)])]
+  unless faults.isEmpty do throw <| IO.userError ("\n".intercalate faults)
+
+-- [OP-17, DER-1] The comparison with 3 is on the Ok payload. Its
+-- family needs the relation between n and d, since d can be 1..16.
+def checkedQuotient (factor : String) : List String := Id.run do
+  let src := DerivedSites.programOf [
+    "fn probe(n: u64, d: u64) -> result: unit pure contract {",
+    "  requires 1_u64 <= d;", "  requires d <= 16_u64;", s!"  requires n < {factor}_u64 * d;",
+    "} {", "  for (i in 0_u64..2_u64) {", "    let z = n /checked d;", "    match z {",
+    "      Ok(value: k) => {", "        let a = array_filled::<u64, 4>(value: 0_u64);",
+    "        let seen = a[k];", "      }", "      Err(error: err) => {", "      }", "    }",
+    "  }", "  return unit;", "}"]
+  let some f := src.fn? "probe" | return ["missing probe"]
+  let m := SoloMember.iteration [0]
+  return m.unproved params src f (soloCode params src f [m])
+
+#eval show IO Unit from do
+  let good := checkedQuotient "4"
+  let bad := checkedQuotient "5"
+  unless good.isEmpty && bad.length == 1 && bad.all (·.startsWith "an obligation at [0, 0, 1, 0, 1]") do
+    throw <| IO.userError s!"checked quotient obligations for factors 4 and 5: {good}, {bad}"
+
+end SiteCertificates
