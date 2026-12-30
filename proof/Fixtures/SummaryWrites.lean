@@ -58,4 +58,16 @@ private def checkNested (statement : String) : IO Unit :=
 #eval checkNested "mark(slot: x);"
 #eval checkNested "set x^ = 9_u64;"
 
+-- Keep the part after the unknown descendant separate from the anchor.
+-- Only the subscript is widened, and the row is appended after the suffix.
+private def covered : HeaderLoc :=
+  { root := "p^", steps := [.place (.field "pair")], cover := true,
+    suffix := [.place (.field "items"), .place (.index "i")] }
+
+#guard covered.changed { path := [.field "value"] } ==
+  some ("p^", { path := [.field "items", .index "*", .field "value"], above := some [.field "pair"] })
+#guard covered.changed { path := [], selection := .measure "len" } ==
+  some ("p^", { path := [.field "items", .index "*"], word := some "len", above := some [.field "pair"] })
+#guard (covered.changed { path := [], selection := .measure "len", suffix := [.field "value"] }).isNone
+
 end DeclaredPlaces.SummaryWrites

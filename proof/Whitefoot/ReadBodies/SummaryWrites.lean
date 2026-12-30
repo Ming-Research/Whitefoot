@@ -56,6 +56,31 @@ theorem OpenHeader.through_place {h : OpenHeader σ}
   simp only [found, Option.getD_some]
   exact List.mem_of_getElem? atIndex
 
+/-- A nonempty suffix or row remains below the unknown descendant.
+Use the actual result of the partial row conversion, including its word
+and wildcard offsets. A failed conversion cannot justify a write. -/
+theorem OpenHeader.through_cover {h : OpenHeader σ}
+    {resolve : SPt × List (Act σ) → String → RowRegion → Option (List (String × ChangedPlace))}
+    {input : SPt × List (Act σ)} {ref : String} {row : RowRegion}
+    {ds : List HeaderLoc} {i : Nat} {d : HeaderLoc} {changes : List (String × ChangedPlace)}
+    (write : .through input ref row ∈ h.written)
+    (found : resolve input ref row = some changes)
+    (mapped : ds.mapM (·.changed row) = some changes)
+    (here : ds[i]? = some d) (cover : d.cover = true) (scope : d.root ∈ h.scope) :
+    ∃ c ∈ (h.header resolve).placesOf d.root, d.changed row = some (d.root, c) ∧
+      c.known = d.storage := by
+  obtain ⟨pair, change, _⟩ := FormsProof.mapM_get ds changes mapped i d here
+  have parts := change
+  unfold HeaderLoc.changed at parts
+  simp only [cover, ↓reduceIte] at parts
+  obtain ⟨raw, _, eq⟩ := Option.map_eq_some_iff.mp parts
+  subst pair
+  refine ⟨_, OpenHeader.through_place write found mapped here change scope, change, ?_⟩
+  have anchor (c : ChangedPlace) : (c.belowAny d.storage).known = d.storage := by
+    unfold ChangedPlace.belowAny
+    split <;> rfl
+  exact anchor _
+
 /-- A structural row can stop before a selector, but cannot cross it.
 In particular it cannot cut the two-step entries length after the key set. -/
 theorem HeaderPaths.Steps.row_cut {T : Type} {tc : TypeCells T} {own : σ.Ty → Option T}
@@ -170,37 +195,78 @@ theorem summary_call_entry (va : ViewsAgree tc pr bodies prog states vm) (accept
   rw [eq]
   exact List.take_prefix _ _
 
-omit [DecidableEq T] [TypeSys T] in
-/-- For either kind of write, the row stops on the typed symbolic prefix.
-An empty anchor therefore requires a write of the whole parameter. -/
-theorem summary_prefix {b : Body T} {l : Loc T} {x : String} {ss : List ShapeStep}
-    (entry : ∃ e ∈ b.row, e.path.param = x ∧ e.cat = .writes ∧
-      (e.path.place (Ty := T)).steps <+: l.known.steps)
-    (root : l.root = .refParam x)
+/-- Select the holder's own alternative from the incoming state. The
+dereference extends that target, including its cover identity. Neither
+the write's suffix nor the row below it extends the known prefix. -/
+theorem summary_prefix (va : ViewsAgree tc pr bodies prog states vm) (accepts : Accepted prog states)
+    {fn j : Nat} {b : Body T} {node : Node T} {ev : Ev T} {g : Holder T} {a st : AState T}
+    (hb : bodies[fn]? = some b) (hn : b.nodes[j]? = some node) (he : ev ∈ node.evs)
+    (acc : accessesAt prog states vm fn (ctxAt tc (pr fn) b j) st ev = true)
+    {head : Nat} {heads : Nat → Option String}
+    {own : σ.Ty → Option T} {E I : State σ} {info : HeaderInfo}
+    (reading : HeaderPaths.Reading tc own b (pr fn) head heads E I info a)
+    (member : g ∈ a.holders) (required : HeaderPaths.required (reboundAt b head) g = true)
+    {ls : List HeaderLoc} (listed : (g.name, ls) ∈ info.summaries)
+    {ver : String} (version : I.rootVer g.name = some ver)
+    {target : RefTarget} (incoming : target ∈ I.targetsOf I.nodes.length ver)
+    {d : HeaderLoc} (alternative : d ∈ ls) (describes : d.describes target = true)
+    (cover : d.cover = true)
+    (held : st.holders.find? (·.name == g.name) = some g)
+    {tail : List (StepR T)}
+    (event :
+      (∃ w ∈ evAccesses oneRead (ctxAt tc (pr fn) b j) st 0 ev, (w.kind != .read) = true ∧
+        w.place = some ⟨.binding g.name, .deref :: tail⟩ ∧
+        w.locs = Kernel.resolve st ⟨.binding g.name, .deref :: tail⟩) ∨
+      (ConstArgsUnwritten prog ∧
+        argumentsAt tc bodies prog states vm fn (ctxAt tc (pr fn) b j) st ev = true ∧
+        constantKeptAt (ctxAt tc (pr fn) b j) st ev = true ∧
+        ∃ sub ws idx, ev.calledRow bodies = some (sub, ws) ∧
+          (idx, RowCat.writes, (⟨.binding g.name, .deref :: tail⟩ : RPlace T)) ∈ sub))
     {h : OpenHeader σ}
     {resolve : SPt × List (Act σ) → String → RowRegion → Option (List (String × ChangedPlace))}
-    {input : SPt × List (Act σ)} {ref r holder : String} {ds : List HeaderLoc}
-    {lengths : Bool} {i head : Nat} {changes : List (String × ChangedPlace)} {own : σ.Ty → Option T} {s : State σ}
-    (through : .through input ref { path := [] } ∈ h.written)
-    (found : resolve input ref { path := [] } = some changes)
-    (mapped : ds.mapM (·.changed { path := [] }) = some changes)
-    (here : ds[i]? = some { root := r, steps := ss, cover := true, lengths })
-    (scope : r ∈ h.scope)
-    (matched : HeaderPaths.Matches tc own s head holder { root := r, steps := ss, cover := true, lengths } l) :
-    ({ path := shapeStorage ss } : ChangedPlace) ∈ (h.header resolve).placesOf r ∧
-    (SRoot.refParam x).isRootOf s r = true ∧
-    ∃ e ∈ b.row, e.path.param = x ∧ e.cat = .writes ∧
-      (ss = [] → e.path.steps = []) ∧
-      ∃ ty, s.versionType r [] = some ty ∧ HeaderPaths.Steps σ tc own ty
-        (ss.take e.path.steps.length) (e.path.place (Ty := T)).steps := by
-  refine ⟨OpenHeader.through_place through found mapped here rfl scope, ?_, ?_⟩
-  · rw [← root]
-    have same : l.root = l.known.root := by cases l <;> rfl
-    rw [same]
-    exact matched.root
+    {input : SPt × List (Act σ)} {ref : String} {ds : List HeaderLoc} {row : RowRegion}
+    {i : Nat} {changes : List (String × ChangedPlace)}
+    {summaries : List (String × List HeaderLoc)}
+    (settled : info = { h.header resolve with summaries })
+    (through : .through input ref row ∈ h.written)
+    (found : resolve input ref row = some changes)
+    (mapped : ds.mapM (·.changed row) = some changes)
+    {suffix : List ShapeStep} {mode : Option RangeMode} {lengths : Bool}
+    (here : ds[i]? = some { d with suffix, mode, lengths })
+    (scope : d.root ∈ h.scope) :
+    (∃ c ∈ info.placesOf d.root,
+      ({ d with suffix, mode, lengths } : HeaderLoc).changed row = some (d.root, c) ∧ c.known = d.storage) ∧
+    ∃ l ∈ g.targets, HeaderPaths.Matches tc own (headerSummaries E info) head g.name d l ∧
+      l.extend tail ∈ Kernel.resolve st ⟨.binding g.name, .deref :: tail⟩ ∧
+      ∀ x, l.root = .refParam x →
+        ∃ e ∈ b.row, e.path.param = x ∧ e.cat = .writes ∧
+          (d.steps = [] → e.path.steps = []) ∧
+          ∃ ty, (headerSummaries E info).versionType d.root [] = some ty ∧
+            HeaderPaths.Steps σ tc own ty (d.steps.take e.path.steps.length) (e.path.place (Ty := T)).steps := by
+  constructor
+  · rw [settled]
+    exact OpenHeader.through_cover through found mapped here cover scope
+  obtain ⟨l, loc, matched⟩ := reading.paths g member required ls listed ver version target incoming d alternative describes
+  have resolved : l.extend tail ∈ Kernel.resolve st ⟨.binding g.name, .deref :: tail⟩ := by
+    simp only [Kernel.resolve, held]
+    exact List.mem_map.mpr ⟨l, loc, rfl⟩
+  refine ⟨l, loc, matched, resolved, ?_⟩
+  intro x root
+  have form := matched.form
+  rw [cover, if_pos rfl] at form
+  obtain ⟨m, eq⟩ := form
+  have same : (l.extend tail).known = l.known ∧ (l.extend tail).root = l.root := by
+    rw [eq]
+    exact ⟨rfl, rfl⟩
+  have entry : ∃ e ∈ b.row, e.path.param = x ∧ e.cat = .writes ∧
+      (e.path.place (Ty := T)).steps <+: (l.extend tail).known.steps := by
+    rcases event with ⟨w, hw, write, _, locs⟩ | ⟨constArgs, arg, kept, sub, ws, idx, called, write⟩
+    · rw [← locs] at resolved
+      exact summary_entry va accepts hb hn acc hw write resolved (same.2.trans root)
+    · exact summary_call_entry va accepts hb hn acc constArgs he arg kept called write resolved (same.2.trans root)
   obtain ⟨e, mem, param, cat, pre⟩ := entry
+  rw [same.1] at pre
   obtain ⟨ty, typed, steps⟩ := matched.typed
-  change HeaderPaths.Steps σ tc own ty ss l.known.steps at steps
   refine ⟨e, mem, param, cat, ?_, ty, typed, steps.row_cut (row := e.path.steps) pre⟩
   intro empty
   rw [empty] at steps
