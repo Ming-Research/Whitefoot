@@ -107,6 +107,38 @@ theorem free_slot_back {q z : Place} {t : T} {n hd c i : Nat}
   refine .inr ⟨diff, same, bound, slots_get.mpr ⟨by omega, ?_⟩⟩
   rw [Nat.sub_add_cancel bound]
 
+/-- The branch requiring an access origin must identify a specific slot
+over the target, both positions and the failure at the original position.
+An origin change alone does not require this branch. -/
+theorem free_sees_or_displaced {q : Place} {t : T} {y : Sel}
+    (h : selStep tc val S (.one q) (.part t .free) = some y)
+    (al : StorageAlike tc E S Tch q (.part t .free))
+    (nt : ∀ z, Tch z → z.covers d = false) :
+    ∃ y', selStep tc val E (.one q) (.part t .free) = some y' ∧
+      (Sees d y y' ∨ ∃ n n' hd c i z, descriptor S q = some (n, hd, c) ∧
+        descriptor E q = some (n', hd, c) ∧ n ≠ n' ∧ y.places[i]? = some z ∧
+        z.covers d = true ∧ y'.places[i]? ≠ some z ∧ n' ≤ i + n ∧
+        y'.places[i + n - n']? = some z) := by
+  simp only [selStep] at h
+  obtain ⟨⟨n, hd, c⟩, hD, hs⟩ := Option.map_eq_some_iff.mp h
+  obtain ⟨n', hE, _⟩ := al.words t rfl n hd c hD
+  dsimp only at hs
+  subst hs
+  refine ⟨.elems q.run (slotPlaces (tc.subscript t) q hd c (offsets n' c)), ?_, ?_⟩
+  · simp only [selStep, hE]
+    rfl
+  apply Classical.byContradiction
+  intro neither
+  apply neither
+  refine .inl ⟨rfl, (nomatch ·), ?_⟩
+  intro i z hz cov
+  obtain ⟨m, hm, casesAt⟩ := free_slot_back (i := i) hD al nt hz cov
+  rw [hE] at hm
+  cases hm
+  rcases casesAt with same | ⟨diff, miss, bound, shifted⟩
+  · exact same
+  · exact (neither (.inr ⟨_, _, _, _, i, z, hD, hE, diff, hz, cov, miss, bound, shifted⟩)).elim
+
 /-- A step from one storage that selects alike, no part of a window, selects in
 the earlier store what it does in the later one over `d`. -/
 theorem one_sees {q : Place} {a : StepR T} {y : Sel} (h : selStep tc val S (.one q) a = some y) (nd : a ≠ .deref)
