@@ -120,8 +120,8 @@ private theorem captured (h : inputs p sig b m.store rs = true) : Captures sig m
   cases eq : rs.find? (fun e => e.name == x) with
   | none => rw [eq] at found; cases found
   | some e =>
-    simp only [eq, Option.any_some, ref, Bool.and_eq_true, MT.same_iff] at found
-    exact ⟨e, .one (place x), place x, rfl, found.1, found.2, by rw [held_at h eq]; rfl⟩
+    simp only [eq, Option.any_some, ref, Bool.and_eq_true] at found
+    exact ⟨e, .one (place x), place x, rfl, (MT.same_iff e.ty ty).mp found.1, found.2, by rw [held_at h eq]; rfl⟩
 
 private theorem operand_types (h : inputs p sig b m.store rs = true) :
     OperandTypes sig MT.owned b (viewFor p) rootType m.store rs := by
