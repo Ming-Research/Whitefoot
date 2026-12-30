@@ -125,6 +125,7 @@ theorem edge_write_paths (covered : StepStaysCovered) (formed : AcceptedCodeForm
     (content : contentIn (evalAll (R.setting src) v S) (S.canon ref) = some g)
     (typed : (S.tyOf (S.canon ref)).bind (R.setting src).referent = some ty) :
     ReferentThere (R.setting src) a.store ty g ∧
+    (S.holdersOf ref ≠ [] → ProjectedPaths S a t g ty) ∧
     ((∀ d, S.formal? t.root = some d →
         (d.writes ≠ [] ∧ formalValid S a t.root = true ∧ S.passedKept t.root = true) ∨ WholeCopy d t) →
       (∀ x ∈ g.typedPlaces ty, ∃ u ∈ rootPlaces S a t.root,
@@ -136,7 +137,13 @@ theorem edge_write_paths (covered : StepStaysCovered) (formed : AcceptedCodeForm
   simp only [Act.formedIn, Bool.and_eq_true] at write
   obtain ⟨tr, type, refers⟩ := Option.bind_eq_some_iff.mp typed
   have there := used_there h.laws entry.1 cover al was valid resolves write.2 content type refers
-  refine ⟨there, ?_⟩
+  refine ⟨there, ?_, ?_⟩
+  · intro heldRef
+    have tracked := tracked_ref h.laws entry.1 cover al (referenceValid_held valid heldRef) heldRef
+    have canon := StateProof.Growing.canon_of_has entry.1 (StateProof.has_of_tyOf type)
+    obtain ⟨tg, only, settled⟩ := tracked_name canon tracked content type refers write.2
+    obtain rfl := (List.cons.inj (only.symm.trans one)).1
+    exact projected_at_cut h.laws cover al settled write.1.2
   obtain ⟨target, spots⟩ := write_target h.laws entry.1 cover al valid resolves write.2 one content typed
   intro casesAt
   exact paths_from_target h.laws entry cover al was target spots ordinary write.1.2 fun d formal =>
