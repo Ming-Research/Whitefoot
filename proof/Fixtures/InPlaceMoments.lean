@@ -247,6 +247,53 @@ private def successors {σ : StateSetting} (code : SourceCode) (facts : FactsSpe
   (ks.zip ks.tail).filter fun (k, _) =>
     (atPoint k.prev).any fun f => f.point.fn == fn && f.point.pos == pos && f.point.phase == phase
 
+/-- At the direct exit the continuation is empty. Take the separate
+failure step from the recorded call point and compare its named value
+twice, keeping the operation, its arm and the exit valuation fixed. -/
+private def directFailure : Option (Bool × Bool) := do
+  let text ← InPlaceResults.programs.lookup "failure"
+  let tree ← treeOf text
+  let σ := sourceStateSettingOf (typeDeclsOf tree)
+  let src := readSource tree
+  let prm := InPlaceResults.params
+  let sp := InPlaceResults.reading tree
+  let code : SourceCode := { source := src, params := prm }
+  let facts : FactsSpec σ :=
+    { src, sym := Kernel.srcCode prm sp src, derives := srcDerives, hist := fun _ => ()
+      referent := referentBinding }
+  let [(k, later)] := successors code facts "attempt" [0] 0 | none
+  let f ← atPoint k.prev
+  let g ← atPoint later.prev
+  let strand ← k.prev.strand? []
+  let (store, own, result, _) ← evaluated code sp k.prev strand f
+  let .ok last events (.ret [returned]) := execRow strand.reach (Code.rowAt code f.point f.act) k.prev.store [] | none
+  guard (EntryReturnInstances.sameStore store last && decide (RowEvent.accesses own = RowEvent.accesses events))
+  let .ok (false, failed) := prm.outcome src result | none
+  guard (sameHeld (some (.owned failed)) (some (.owned returned)))
+  let [exit] := facts.sym.exits.filter (fun x => { x.point with tag := "" } == SPt.of f.point) | none
+  let .step q suffix := SymCode.into facts.sym exit.point | none
+  let .continuation p before info [] := SymCode.into facts.sym q | none
+  guard (p == SPt.of f.point && suffix.length == 5 && info.callee == "+checked")
+  let st ← stateAt facts.sym facts.derives p
+  let measured ← stateAt facts.sym facts.derives q
+  let final ← stateAt facts.sym facts.derives exit.point
+  let a := arrivalRead σ facts.hist facts.referent (some k.records) [] f k.prev
+  let v := witnessValuation src a f.act f.point ((k.wits.lookup f.act).getD { last := f.point })
+  let z := arrivalRead σ facts.hist facts.referent (some later.records) [] g later.prev
+  let w := witnessValuation src z g.act g.point ((later.wits.lookup g.act).getD { last := g.point })
+  let (b, args) ← takeActs w st before a v
+  guard (EntryReturnInstances.sameStore b.store store)
+  let u := (renewed (st.applyAll before) args w).supply [(info.result, some (.owned result))]
+  guard (coversB measured b u)
+  let (_, out) ← takeActs w measured suffix b (placed u b)
+  let got := contentIn (evalAll σ out final) (final.canon exit.value)
+  let wrong := okValue (.int 64 false 0)
+  guard (σ.typed returned (.named ["Sum"]) && σ.typed wrong (.named ["Sum"]))
+  return (sameHeld got (some (.owned returned)), sameHeld got (some (.owned wrong)))
+
+#eval expect "propagated failure at exit, only returned value changed"
+  directFailure (some (true, false))
+
 /-- Keep the call and its result fixed. Only the selected block may
 receive the payload, and changing just its binder loses agreement. -/
 private def matchedChecks : Option (Bool × Bool × Bool × Bool) := do
