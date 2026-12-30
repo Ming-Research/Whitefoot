@@ -45,14 +45,17 @@ def prepareOne (st : State σ) (m : ReadMap) (entry : String → Option String)
   let (s, checked) ← st.checkedBase (if moment then entry else st.rootVer) ref actual path label
   return (s, ⟨base, label, checked⟩)
 
+def step (m : ReadMap) (entry : String → Option String)
+    (acc : State σ × List Binding) (u : ReadUse) : State σ × List Binding :=
+  match prepareOne acc.1 m entry u with
+  | some (s, b) => (s, b :: acc.2)
+  | none => acc
+
 /-- Each occurrence contributes at most one binding. Repetition reuses
 the same private nodes. Unsupported occurrences keep the original term. -/
 def prepare (st : State σ) (m : ReadMap) (entry : String → Option String)
     (uses : List ReadUse) : State σ × List Binding :=
-  uses.foldl (fun acc u =>
-    match prepareOne acc.1 m entry u with
-    | some (s, b) => (s, b :: acc.2)
-    | none => acc) (st, [])
+  uses.foldl (step m entry) (st, [])
 
 def lookup (bs : List Binding) (base : Term) (label : String) : Option String :=
   (bs.find? fun b => b.label == label && b.base.beq base).map (·.checked)

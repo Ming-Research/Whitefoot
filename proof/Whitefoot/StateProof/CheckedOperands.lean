@@ -207,3 +207,119 @@ theorem relation_agrees (ok : Agrees f bs) :
   | .bare .. => rfl
 
 end Kernel.ContractMeasures
+
+namespace Kernel.ContractMeasures
+
+open StateProof StateProof.Growing
+
+variable {σ : StateSetting} {m : ReadMap} {entry : String → Option String}
+
+/-- Recover the precise input, time and normalized path of a successful
+occurrence. In particular, the version map belongs to this step, even if
+later occurrences extend the state again. -/
+theorem prepareOne_spec {st s : State σ} {u : ReadUse} {b : Binding}
+    (made : prepareOne st m entry u = some (s, b)) :
+    ∃ moment ref actual path ty,
+      u.selection = some moment ∧ m.length u.root = none ∧
+      (m.inputs.any fun i => i.root == u.root && i.atEntry == moment) = true ∧
+      m.name u.root = some ref ∧ u.mapped m = some actual ∧
+      Term.toValues m [] u.term = .measure b.base b.label ∧
+      (u.scope.any fun d => u.term.names.contains d.var) = false ∧
+      pathFrom actual b.base = some path ∧ path.subscripts.all st.isVal = true ∧
+      ((st.tyOf actual).bind fun base => pathTy σ base (path.canonical st.canon)) = some ty ∧
+      defaultHeld σ ty = none ∧
+      st.checkedBase (if moment then entry else st.rootVer) ref actual path b.label =
+        some (s, b.checked) := by
+  unfold prepareOne at made
+  obtain ⟨moment, time, made⟩ := Option.bind_eq_some_iff.1 made
+  obtain ⟨_, len, made⟩ := Option.bind_eq_some_iff.1 made
+  obtain ⟨_, input, made⟩ := Option.bind_eq_some_iff.1 made
+  obtain ⟨ref, name, made⟩ := Option.bind_eq_some_iff.1 made
+  obtain ⟨actual, mapped, made⟩ := Option.bind_eq_some_iff.1 made
+  split at made
+  · next base label term =>
+    obtain ⟨_, free, made⟩ := Option.bind_eq_some_iff.1 made
+    obtain ⟨path, found, made⟩ := Option.bind_eq_some_iff.1 made
+    obtain ⟨_, indices, made⟩ := Option.bind_eq_some_iff.1 made
+    obtain ⟨ty, typed, made⟩ := Option.bind_eq_some_iff.1 made
+    obtain ⟨_, absent, made⟩ := Option.bind_eq_some_iff.1 made
+    obtain ⟨⟨t, k⟩, checked, made⟩ := Option.bind_eq_some_iff.1 made
+    cases Option.some.inj made
+    exact ⟨moment, ref, actual, path, ty, time, Option.isNone_iff_eq_none.1 (of_guard_some len),
+      of_guard_some input, name, mapped, term, Bool.not_eq_true'.1 (of_guard_some free),
+      found, of_guard_some indices, typed, Option.isNone_iff_eq_none.1 (of_guard_some absent), checked⟩
+  · contradiction
+
+/-- Every binding in the output comes from one particular use and has
+both its input and output state embedded in the final state. -/
+def Prepared (st : State σ) (m : ReadMap) (entry : String → Option String)
+    (uses : List ReadUse) (out : State σ × List Binding) : Prop :=
+  Grow st out.1 ∧ out.1.facts = st.facts ∧
+    ∀ b ∈ out.2, ∃ u ∈ uses, ∃ before after : State σ,
+      Grow st before ∧ prepareOne before m entry u = some (after, b) ∧ Grow after out.1
+
+theorem prepare_spec (laws : StateLaws σ) (st : State σ) (m : ReadMap)
+    (entry : String → Option String) (uses : List ReadUse) :
+    Prepared st m entry uses (prepare st m entry uses) := by
+  suffices go : ∀ todo : List ReadUse, (∀ u ∈ todo, u ∈ uses) →
+      ∀ acc, Prepared st m entry uses acc →
+        Prepared st m entry uses (todo.foldl (step m entry) acc) from
+    go uses (fun _ h => h) (st, []) ⟨Grow.refl _, rfl, fun _ h => nomatch h⟩
+  intro todo
+  induction todo with
+  | nil => exact fun _ _ h => h
+  | cons u us ih =>
+    intro subset acc prior
+    rw [List.foldl_cons]
+    apply ih (fun x hx => subset x (List.mem_cons_of_mem _ hx))
+    unfold step
+    cases made : prepareOne acc.1 m entry u with
+    | none => exact prior
+    | some pair =>
+      obtain ⟨s, b⟩ := pair
+      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, checked⟩ := prepareOne_spec made
+      obtain ⟨grow, facts, _⟩ := checkedBase_spec laws checked
+      refine ⟨prior.1.trans grow, facts.trans prior.2.1, ?_⟩
+      intro x hx
+      rcases List.mem_cons.1 hx with rfl | old
+      · exact ⟨u, subset _ (List.mem_cons_self ..), acc.1, s, prior.1, made, Grow.refl _⟩
+      · obtain ⟨v, hv, a, t, ha, source, ht⟩ := prior.2.2 x old
+        exact ⟨v, hv, a, t, ha, source, ht.trans grow⟩
+
+end Kernel.ContractMeasures
+
+namespace Kernel.ContractMeasures
+
+open StateProof
+
+variable {σ : StateSetting} {st s : State σ} {v : SValuation}
+
+/-- The private name observes the owned value itself. The root assigned
+to it by the frame has no effect on a numerical read. -/
+theorem held_number (well : s.WellFormed = true) {y : String} {W : Owned} {ty : σ.Ty}
+    (held : Holds1 s v y W ty) (entry now : Store) (hist : σ.History) (label : String) :
+    evalVal σ.toRelSetting (frameOf σ s (evalAll σ v s) entry now hist)
+      (.measure (.name y) label) = (σ.measure ty label W).map Val.int := by
+  obtain ⟨e, lookup, content, typeOf⟩ := holds1_lookup well held entry now hist
+  have empty : (frameOf σ s (evalAll σ v s) entry now hist).bound = [] := rfl
+  simp only [evalVal, readAt, empty, List.lookup_nil, lookup]
+  simp only [content, typeOf, Cursor.measure, Cursor.value?, Option.bind_some]
+
+/-- Discharge a batch one occurrence at a time, in the frame in which
+the clause is interpreted. The checked value has the type of the part,
+which need not be the type of the original input. -/
+theorem Prepared.agrees {m : ReadMap} {versions : String → Option String}
+    {uses : List ReadUse} {bs : List Binding} (prepared : Prepared st m versions uses (s, bs))
+    (well : s.WellFormed = true) (entry now : Store) (hist : σ.History)
+    (occurrence : ∀ u ∈ uses, ∀ before after : State σ, ∀ b,
+      Grow st before → prepareOne before m versions u = some (after, b) → Grow after s →
+      ∃ W ty, Holds1 s v b.checked W ty ∧
+        evalVal σ.toRelSetting (frameOf σ s (evalAll σ v s) entry now hist)
+          (.measure b.base b.label) = (σ.measure ty b.label W).map Val.int) :
+    Agrees (frameOf σ s (evalAll σ v s) entry now hist) bs := by
+  intro b hb
+  obtain ⟨u, hu, before, after, prior, made, later⟩ := prepared.2.2 b hb
+  obtain ⟨W, ty, held, value⟩ := occurrence u hu before after b prior made later
+  exact (held_number well held entry now hist b.label).trans value.symm
+
+end Kernel.ContractMeasures
