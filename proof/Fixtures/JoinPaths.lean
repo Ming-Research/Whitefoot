@@ -161,4 +161,24 @@ private def scalar (isTruth direct same delayed : Bool) : IO Unit := do
     for (direct, same) in [(true, true), (false, true), (false, false)] do
       for delayed in [false, true] do scalar t direct same delayed
 
+/-- The loop entry and the continue both pass the header and the same
+two local judgments before executing the if. -/
+private def headerReads : Except String Bool := do
+  let text := program "" ["  let i = 0_u64;", "  loop {",
+    "    invariant low: 0_u64 <= i;", "    invariant again: i >= 0_u64;",
+    "    if i == 0_u64 {", "      set i = 1_u64;", "      continue;", "    }",
+    "    break;", "  }"]
+  let some tree := treeOf text | .error "no loop tree"
+  let code := symOf tree
+  let rows := code.arrivals.flatMap fun ((p, q), arrivals) =>
+    arrivals.filterMap fun a => if p.fn == "main" && a.passes.isSome then
+      some (p.pos, q.pos, a.afterHeader.length, a.events) else none
+  let expected := [EdgeEvent.read [1, 0, 0], .read [1, 0, 1]]
+  unless rows.length == 2 && rows.any (·.1 == [1]) && rows.any (·.1 == [1, 0, 2, 0, 1]) &&
+      rows.all (fun (_, q, n, log) => q == [1, 0, 2] && n == 2 && log == expected) do
+    throw s!"loop reads {repr rows}"
+  return true
+
+#eval expectRun "reads after header" id headerReads
+
 end JoinPaths
