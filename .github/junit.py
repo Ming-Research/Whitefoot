@@ -1729,6 +1729,8 @@ class Tests(unittest.TestCase):
             self.assertIn("          RESULT: ${{ needs.proof-part.result }}", require)
             for result, listed, missing, said in (
                     ("success", "0 success 70\n1 success 71\n", "", None),
+                    ("success", "0 success 70\n1 unknown -\n", "", "not every Lean part passed: 1 ended in unknown"),
+                    ("success", "0 skipped -\n", "", "not every Lean part passed: 0 ended in skipped"),
                     ("cancelled", "0 success 70\n1 cancelled -\n2 failure 72\n", "",
                      "not every Lean part passed: 1 ended in cancelled, 2 ended in failure"),
                     ("failure", "", "0\n1\n", "not every Lean part passed: the parts together ended in failure; "

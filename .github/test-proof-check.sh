@@ -1213,6 +1213,22 @@ expect_start() {
 sources=$(dirname "$script")/proof-sources.pl
 start_case() { ( "$@" ) || start_failures=$((start_failures + 1)); }
 start_failures=0
+# A formal entry on the main ref may still belong to an unmerged commit.
+expect_main_keys() {
+    local got
+    : > "$work/main-keys"
+    GITHUB_OUTPUT=$work/main-keys GITHUB_REPOSITORY=o/r GITHUB_REF=refs/heads/try FAKE_GH_ENTRIES=$work/entries \
+        perl "$sources" main-keys Linux-cfg > "$work/main.txt" || fail 'main fallback lookup failed'
+    got=$(sed -f "$work/names" "$work/main-keys" | grep '^formal:' | paste -sd' ' -) || true
+    [ "$got" = "$1" ] || fail "main fallback gave '$got', expected '$1'"
+}
+entries formal:other formal:main1 fast:main2 try:formal:root formal:main2 formal:root:30
+start_case expect_main_keys 'formal:main2 formal:main1'
+entries formal:main1 fast:main2
+start_case expect_main_keys 'formal:main1'
+FAKE_GH_STATUS=1 start_case expect_main_keys ''
+entries formal:other try:formal:root fast:main1
+start_case expect_main_keys ''
 start_times 20000
 entries fast:work1 formal:main1 formal:root
 start_case expect_start "main's ancestor is closer than the work's build" fast 'none formal:main1 fast:work1 formal:root' 25
@@ -1962,7 +1978,7 @@ STANDIN
         rm -rf "$FAKE_JOIN/last"; mkdir "$FAKE_JOIN/last"
         cp "$sources" "$FAKE_JOIN/last/proof-start.pl"
         RUNNER_TEMP=$FAKE_JOIN/last GITHUB_ENV=$work/join-env GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=1 PARTS='[0,1]' \
-            BEGAN=1800000000 PLANNED=$2 START=${FAKE_START:-chosen} FAILED=${FAKE_FAILED:-} bash "$(dirname "$script")/proof-join.sh" > "$work/join.txt" 2>&1 || fail "$1: $(cat "$work/join.txt")"
+            FAST_FALLBACK=${FALLBACK:-} BEGAN=1800000000 PLANNED=$2 START=${FAKE_START:-chosen} FAILED=${FAKE_FAILED:-} bash "$(dirname "$script")/proof-join.sh" > "$work/join.txt" 2>&1 || fail "$1: $(cat "$work/join.txt")"
         grep -qx 'WHITEFOOT_PROOF_CACHE=restored' "$work/join-env" || fail "$1: the joined build is not said to be restored"
         [ "$(tr '\n' ' ' < "$FAKE_JOIN/sleeps")" = "$4 " ] || fail "$1: waited $(tr '\n' ' ' < "$FAKE_JOIN/sleeps"), not $4: $(cat "$work/join.txt")"
         got=$(find proof -name '*.lean' | sed 's|^proof/||' | LC_ALL=C sort | grep -vxF -f <(cut -d' ' -f2 proof/.lake/whitefoot-sources) | tr '\n' ' ') || true
@@ -2039,6 +2055,11 @@ STANDIN
     part_made 1 success Mid
     listed 0 1
     expect_join 'a module that a part found up to date' classify 'Checks.lean Whitefoot.lean ' 0 3
+    rm -rf proof/.lake
+    restored_far
+    # A newer base trace is not evidence that the parts built Left.
+    touch -d @1800000030 proof/.lake/build/lib/lean/Sub/Left.trace
+    FALLBACK=1 FAKE_START=other expect_join 'newer main trace' classify 'Checks.lean Sub/Left.lean Whitefoot.lean ' 0 2
     rm -rf proof/.lake
     restored_far
     FAKE_START=other expect_join 'parts from another start' classify 'Checks.lean Sub/Left.lean Whitefoot.lean ' 0 2
@@ -2233,6 +2254,39 @@ STANDIN
     [ "$(cat "$FAKE_JOIN/last/parts.txt")" = '0 unknown - no
 1 unknown - no' ] || fail "a failed run that cannot be listed: $(cat "$FAKE_JOIN/last/parts.txt")"
     expect_kept 'no module finished' ''
+
+    # A setup without a trace must not inherit the newer fallback trace's
+    # interval, even after this partial build is saved and restored.
+    new_join fallback
+    logged_part 0 success - Mid Sub/Left
+    runner=$FAKE_JOIN/runner-1
+    mkdir -p "$runner/proof/.lake/build/ir/Sub"
+    touch -d @1800000010 "$runner/proof/.lake/build/ir/Sub/Right.setup.json"
+    logged_part 1 failure Sub.Right Mid
+    listed 0 1
+    answered Sub.Right
+    for answer in 3 127; do
+        rm -rf proof/.lake
+        restored_far
+        make_products . 1800003608.75 Sub/Right
+        make_products . 1800000010.5 Mid
+        origin='from lake'
+        [ "$answer" = 3 ] || origin='from times: lake ended with 127'
+        FALLBACK=1 FAKE_START=other FAKE_ANSWER=$answer expect_failed 'mixed fallback' classify \
+            'Checks.lean Sub/Right.lean Whitefoot.lean ' 0 2 '' "$origin" "${broken[@]}"
+        expect_kept 'mixed fallback' "fast-proof-v3-Linux-cfg-TREE-partial-4-$roots"
+        tar --format=posix -cf "$work/saved.tar" -C proof .lake
+        rm -rf proof/.lake
+        tar -xf "$work/saved.tar" -C proof
+        for trial in '3000 4.250' '1250 2.500'; do
+            read -r weight seconds <<< "$trial"
+            : > proof/whitefoot-times
+            [ "$weight" = 1250 ] || echo '3000 Sub/Right.lean' > proof/whitefoot-times
+            FAKE_PROCESSORS=2 perl "$sources" classify "$work/next.plan" > "$work/next.log"
+            grep -qx "$weight Sub/Right.lean" "$work/next.plan" && grep -q "^estimated rebuild $seconds s " "$work/next.log" \
+                || fail "mixed interval survived: $(cat "$work/next.plan" "$work/next.log")"
+        done
+    done
 
     new_join fresh
     logged_part 0 failure Sub.Right Base Mid Sub/Left
