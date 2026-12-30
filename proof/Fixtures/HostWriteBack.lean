@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.BodyEdges
+import Whitefoot.DescribeProof.HostOrder
 import Fixtures.ReturnedWrites
 import Fixtures.SuppliedCallEnds
 
@@ -26,6 +27,28 @@ namespace HostWriteBack
 open Kernel Fixture CallForms CallFormsTesting SuppliedCallStates ReturnedWrites
 
 open Kernel.DescribeProof
+
+-- An ordinary reference to the root itself has no ancestor to check.
+-- A whole write selects exactly the saved place, even without locations.
+example {σ : StateSetting} {st : State σ} {v : SValuation} {a : ArrivalAt σ}
+    {info : CallInfo σ} {x : String × RowRegion} {t : RefTarget} {p q : Place}
+    {ks : List Place} {ty : σ.Ty} {mode : Option RangeMode}
+    (laws : StateLaws σ) (formed : info.formedIn st = true)
+    (bare : ∀ w ∈ σ.rowWrites info.callee, w.2 = { path := [] })
+    (mem : x ∈ callWrites σ info st.canon) (cover : CoversUnder σ st a v)
+    (only : StateProof.CallWrites.chosenTargets st v x = [t])
+    (target : targetAt σ st v a.store t (.ref q ks) ty = true)
+    (held : contentIn (evalAll σ v st) (st.rangeSource t.root x.1).ref = some (.ref q ks))
+    (type : (st.tyOf (st.rangeSource t.root x.1).ref).bind σ.referent = some ty)
+    (typed : captureTyped σ ty mode a.store p (.ref q ks) = true)
+    (ordinary : st.formal? t.root = none) (plain : t.capture = .plain) (root : t.path = [])
+    (empty : (st.writeSource (st.locationsOf t) t.root x.1).locs = []) :
+    rowPlaces σ st v a.store x.1 t x.2 = some [q] := by
+  apply HostCalls.resolve_whole laws formed bare mem cover only target held type typed
+  intro actual here whole
+  unfold Returns.ResolveParts
+  rw [ordinary, plain]
+  exact ⟨fun _ ne => (ne root).elim, fun ne => (ne empty).elim, fun ne => (ne whole).elim⟩
 
 -- The control's saved address and next point must both come from the
 -- statement, even when the call waits.
