@@ -23,7 +23,7 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/checkout/proof" "$work/bin"
 ln -s "$(dirname "$script")" "$work/checkout/.github"
 export WHITEFOOT_CHECK_LOCK_DIR=$work/lock
-unset WHITEFOOT_CHECK_OWNER WHITEFOOT_TIME_BUDGET_RECORD WHITEFOOT_PROOF_CACHE WHITEFOOT_CHECK_TIMEOUT WHITEFOOT_PROOF_BUILD_TIMEOUT WHITEFOOT_PROOF_DEADLINE
+unset WHITEFOOT_CHECK_OWNER WHITEFOOT_TIME_BUDGET_RECORD WHITEFOOT_PROOF_CACHE WHITEFOOT_CHECK_TIMEOUT WHITEFOOT_PROOF_BUILD_TIMEOUT WHITEFOOT_PROOF_DEADLINE WHITEFOOT_PROOF_UNESTIMATED_TIMEOUT
 cat > "$work/bin/lake" <<'STANDIN'
 #!/usr/bin/env bash
 stage="$*"
@@ -1224,7 +1224,9 @@ expect_main_keys() {
 }
 entries formal:other formal:main1 fast:main2 try:formal:root formal:main2 formal:root:30
 start_case expect_main_keys 'formal:main2 formal:main1'
-entries formal:main1 fast:main2
+entries formal:main1 fast:main2 formal:main2
+jq '.[2].key |= sub("Linux-cfg"; "Linux-other")' "$work/entries" > "$work/other-config"
+mv "$work/other-config" "$work/entries"
 start_case expect_main_keys 'formal:main1'
 FAKE_GH_STATUS=1 start_case expect_main_keys ''
 entries formal:other try:formal:root fast:main1
@@ -2287,6 +2289,29 @@ STANDIN
                 || fail "mixed interval survived: $(cat "$work/next.plan" "$work/next.log")"
         done
     done
+
+    # A trace without its setup, a second writer of only a setup, and
+    # a complete pair must be distinguished even with nested UTF-8 paths.
+    new_join writers
+    restored_far
+    echo 'def extra := 0' > proof/Sub/É.lean
+    make_products . 1700000000 Sub/É
+    make_products "$FAKE_JOIN/runner-0" 1800000010.5 Sub/É Sub/Left
+    rm "$FAKE_JOIN/runner-0/proof/.lake/build/ir/Sub/É.setup.json"
+    part_made 0 success Mid
+    mkdir -p "$FAKE_JOIN/runner-1/proof/.lake/build/ir/Sub"
+    touch -d @1800000005 "$FAKE_JOIN/runner-1/proof/.lake/build/ir/Sub/Left.setup.json"
+    part_made 1 success
+    listed 0 1
+    FALLBACK=1 FAKE_START=other expect_join 'mixed writers' classify 'Checks.lean Sub/Right.lean Whitefoot.lean ' 0 3
+    for stem in Sub/É Sub/Left Mid; do
+        duration=0
+        [ "$stem" != Mid ] || duration=1.25
+        perl -MTime::HiRes=stat -e 'exit(((stat $ARGV[1])[9] - (stat $ARGV[0])[9]) == $ARGV[2] ? 0 : 1)' \
+            "proof/.lake/build/ir/$stem.setup.json" "proof/.lake/build/lib/lean/$stem.trace" "$duration" \
+            || fail "wrong interval for $stem after fallback"
+    done
+    rm proof/Sub/É.lean
 
     new_join fresh
     logged_part 0 failure Sub.Right Base Mid Sub/Left
