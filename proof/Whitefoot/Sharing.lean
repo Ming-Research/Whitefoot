@@ -195,8 +195,9 @@ structure AtomicStmt where
 -- spec SHARE-2 27cbee86110e1dfd
 -- spec SHARE-2 b61afc6c939bc439
 /-- The judgment of [SHARE-2]: the statement names handles of shared objects,
-at most one of them to a state that may change more than once; through a
-read-only handle every path formed through its binding is read-only; its guard
+at most one of them to a state that may change more than once; a read-only
+handle or a settling state outside its declaring module gives read-only
+authority through the binding and all its aliases. The guard
 and block contain no waiting call and no atomic statement; its guard
 writes no path and reaches no path any owned part of whose type has a
 changes-by-itself cell that holds `yes`; no call in its guard has a declared

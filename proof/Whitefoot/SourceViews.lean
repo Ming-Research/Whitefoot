@@ -146,9 +146,9 @@ one with no source body, that declares
 `waits`; whether its block holds another atomic statement; what its guard
 writes (`guardWritesOf`); the types its guard reaches and the calls in its
 guard whose
-declared boundary reaches a one-word cell, from typing. A statement on a read-only
-handle writes nothing here: the paths a call writes through its reference
-parameters [EFF-5] wait for part L6. -/
+declared boundary reaches a one-word cell, from typing. Each written ordinal
+keeps its own authority and resolved write sites, including substituted
+call effects [EFF-5], as assembled by `ReadBodies.atomicTyping`. -/
 def atomicStmtAt (prm : RowParams) (src : Source) (ty : SourceTyping) (f : SourceFn) (p : SPos) :
     Option AtomicStmt :=
   match stmtAt f.body p with

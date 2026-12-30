@@ -495,15 +495,21 @@ private def caller : Modules.ModId := { pkg := ["pkg"], path := [] }
 private def projected (operation : String) (event : String → Ev T)
     (writer : Option Modules.ModId := some caller) (duplicate : Bool := false)
     (missingPoint : Bool := false) (ro : Bool := false)
-    (ordinary : Bool := false) (replaceState : Bool := false) (helper : Bool := false) : Option (List (String × String)) := do
+    (ordinary : Bool := false) (replaceState : Bool := false) (helper : Bool := false)
+    (workOrdinal : Option Nat := none) : Option (List (String × String)) := do
   let second := if duplicate then ", y = &h" else ""
-  let extra := if duplicate then ["    let seen = y^.fired;"] else []
+  let targets := match workOrdinal with
+    | some 0 => "work = &a, x = &h"
+    | some _ => "x = &h, work = &a"
+    | none => "x = &h" ++ second
+  let extra := if workOrdinal.isSome then ["    set work^ = 1_u64;"]
+    else if duplicate then ["    let seen = y^.fired;"] else []
   let handleName := if ro then "SharedRead" else "Shared"
   let stateName := if ordinary then "u64" else "std::time::CancelState"
-  let param := if replaceState then ", fresh: std::time::CancelState" else ""
+  let param := if workOrdinal.isSome then ", a: Shared<u64>" else if replaceState then ", fresh: std::time::CancelState" else ""
   let text := FirstCaseCorners.textOf ([
     "fn main(h: " ++ handleName ++ "<" ++ stateName ++ ">" ++ param ++ ") -> result: unit pure waits {",
-    "  atomic x = &h" ++ second ++ " {",
+    "  atomic " ++ targets ++ " {",
     "    " ++ operation] ++ extra ++ ["  }", "  return unit;", "}"])
   let src ← FirstCaseCorners.sourceOf text
   let x := binderName "x" [0, 0]
@@ -512,15 +518,20 @@ private def projected (operation : String) (event : String → Ev T)
   let authority := if writer == some caller && !ro && !ordinary then x :: beside.map Prod.fst else []
   let locals := if duplicate then [(y, "CancelState", BindMode.ref)] else []
   let read := if duplicate then [Ev.read (fired y)] else []
+  let work := binderName "work" [0, 0]
   let handle := if ordinary then "Shared" else handleName ++ "<CancelState>"
   let state := if ordinary then "u64" else "CancelState"
   let params := if replaceState then [("fresh", "CancelState", BindMode.own)] else []
+  let (target, object, header, others, args, rest) := match workOrdinal with
+    | none => (x, "h", ({ beside, externalSettling := authority } : AtomicHead T), locals, params, read)
+    | some k => (work, "a", { beside := [(x, B "h")], before := k, externalSettling := authority },
+        [(work, "u64", .ref)], [("a", "Shared", .own)], [.assign (via work) (.leaf (lit (u 1)))])
   let b : Body T := {
-    params := [("h", handle, .own)] ++ params
-    locals := [(x, state, .ref), ("taken", "CancelState", .own)] ++ locals
+    params := [("h", handle, .own)] ++ args
+    locals := [(x, state, .ref), ("taken", "CancelState", .own)] ++ others
     nodes := [
-      nd [.atomicBegin x (B "h") { beside, externalSettling := authority }] [1],
-      nd (event x :: read) [2], nd [.atomicEnd x] [3], nd [retUnit] []] }
+      nd [.atomicBegin target (B object) header] [1],
+      nd (event x :: rest) [2], nd [.atomicEnd target] [3], nd [retUnit] []] }
   let q := if missingPoint then [99] else [0, 0, 0]
   let part : ReadBodies.ReadBody T :=
     { body := b, points := [(([0], 0), 0), ((q, 0), 1)] }
@@ -528,13 +539,14 @@ private def projected (operation : String) (event : String → Ev T)
   let r : ReadBodies.ReadBodies T :=
     { prog := if helper then [b, callee] else [b]
       parts := if helper then [("main", some part), ("change", none)] else [("main", some part)] }
-  let prm := { firstCaseParams with settles := fun _ _ _ => some (!ordinary),
+  let settlesAt := fun i => !ordinary && workOrdinal != some i
+  let prm := { firstCaseParams with settles := fun _ _ i => some (settlesAt i),
                readOnlyTarget := fun _ _ _ => some ro }
   let inp : ReadBodies.Inputs T :=
     { prm, src, tc := cells, types := fun _ => none, sigs := if helper then [("main", b), ("change", callee)] else [("main", b)],
       atomicModules := fun _ _ _ => writer.map (·, issuer) }
   let ty ← r.atomicTyping inp (fun _ _ _ => false)
-    { firstCaseTyping with settles := fun _ _ _ => !ordinary,
+    { firstCaseTyping with settles := fun _ _ i => settlesAt i,
       handle := fun _ _ _ => if ro then .sharedRead else .shared }
   return (sourceRejections prm src ty).map fun e => (e.rule, e.location)
 
@@ -544,6 +556,9 @@ private def atStore := some [("SHARE-2", "main [0, 0, 0] phase 0 node 1 event 0"
 
 #guard projected flagSet storeFlag == atStore
 #guard projected flagSet storeFlag (duplicate := true) == atStore
+#guard projected flagSet storeFlag (workOrdinal := some 0) == atStore
+#guard projected flagSet storeFlag (workOrdinal := some 1) == atStore
+#guard projected "let seen = x^.fired;" (fun x => .read (fired x)) (workOrdinal := some 0) == some []
 #guard projected flagSet storeFlag (writer := some issuer) == some []
 #guard projected flagSet storeFlag (writer := some issuer) (ro := true) == atStore
 #guard projected "let seen = x^.fired;" (fun x => .read (fired x)) == some []

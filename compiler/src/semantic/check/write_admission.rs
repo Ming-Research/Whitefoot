@@ -122,9 +122,8 @@ impl Checker<'_, '_> {
                 refused(false)
             };
         }
-        // [SET-1, SHARE-2] an atomic statement's binding names the state of
-        // a shared object, which is writable whatever row the callable
-        // declares: the state belongs to no binding and no caller.
+        // [SET-1, SHARE-2] A shared state is outside the callable's row.
+        // The resolved binding's authority is checked by admit_place_write.
         match self.effect_root(root, bindings) {
             None => refused(true),
             Some(root) if self.is_atomic_binder(root) => RowWrite::Unstated,
