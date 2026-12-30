@@ -246,16 +246,16 @@ variable [DecidableEq T] {prog : OwnProgram T} {pr : Nat → Nat → Query T →
 
 /-- Operands of each recorded operation, indexed before the question.
 Only a final pair of converted range endpoints can name a saved length. -/
-structure Paths (asked : Coverage tc prog heads pr fn j st) (a : ArrivalAt σ)
+structure Paths (_asked : Coverage tc prog heads pr fn j st) (a : ArrivalAt σ)
     (u : SValuation) (act : ActId) (val : Valuation) where
   history : Nat → Option (VisitAt σ T)
-  fixed : ∀ b (s : Site b j), asked.recorded b s.before s.event s.operands → ∀ n, Sym.at n ∈ s.op.offsets →
+  fixed : ∀ b (s : Site b j), s.recorded tc (pr fn) → ∀ k n, s.op.offsets[k]? = some (Sym.at n) →
     OffsetAt b j st (.at n) ∧ ∀ r, b.syms.lookup (.at n) = some r → st.formal? r = none
-  indices : ∀ b (s : Site b j), asked.recorded b s.before s.event s.operands → ∀ l g root path e,
-    Sym.header l g root path e ∈ s.op.offsets →
+  indices : ∀ b (s : Site b j), s.recorded tc (pr fn) → ∀ k l g root path e,
+    s.op.offsets[k]? = some (Sym.header l g root path e) →
     (identityIn (heads fn) st (.header l g root path e)).isSome = true →
     ∃ cut, history l = some cut ∧ Nonempty (Published tc cut st u (heads fn) val l g root path e)
-  ranges : ∀ b (s : Site b j), asked.recorded b s.before s.event s.operands → ∀ p, s.op.base = some p →
+  ranges : ∀ b (s : Site b j), s.recorded tc (pr fn) → ∀ x, s.operands = .bound x → ∀ p, p = x.place.take x.atStep →
     ∀ t l g root path l' g' root' path' head,
       p.steps.getLast? = some (.range t (.header l g root path 0) (.header l' g' root' path' 1)) →
       heads fn l = some head → (rangeLength (heads fn) st p).isSome = true →
@@ -267,18 +267,22 @@ theorem inputs (pt : AtPoint st a u)
     (reads : ∀ b, prog[fn]? = some b → Formation b j st a act val) :
     HeaderInputs tc prog heads pr fn j st a u act val := by
   intro b q clause hb yes none_ tr v keys
-  obtain ⟨s, used, test, _⟩ := coverage.covers b q clause hb yes none_ tr
+  obtain ⟨s, ask⟩ := coverage.covers b q clause hb yes none_ tr
+  obtain ⟨ns, _, order, base⟩ := Site.origins ask
+  have used := ask.1
   constructor
   · intro i hi x name
-    have mem := offset_mem test hi
+    have mem := List.mem_map_of_mem (f := some) hi
+    rw [← order] at mem
+    obtain ⟨k, _, pos⟩ := List.mem_map.mp mem
     refine ⟨(val i : Int), ?_, Int.natCast_nonneg _, ?_⟩
     · cases i with
       | «at» n =>
-        obtain ⟨typed, plain⟩ := paths.fixed b s used n mem
+        obtain ⟨typed, plain⟩ := paths.fixed b s used k n pos
         exact ordinary pt (reads _ hb) typed plain name
       | header l g root path e =>
         change identityIn (heads fn) st (.header l g root path e) = some x at name
-        obtain ⟨_, _, ⟨r⟩⟩ := paths.indices b s used _ _ _ _ _ mem (by rw [name]; rfl)
+        obtain ⟨_, _, ⟨r⟩⟩ := paths.indices b s used k _ _ _ _ _ pos (by rw [name]; rfl)
         exact published r name
     · suffices i.keyed = false by simpa using keys i this
       cases i with
@@ -289,7 +293,7 @@ theorem inputs (pt : AtPoint st a u)
         · simp [identityIn, h] at name
         · exact Bool.eq_false_iff.mpr h
   · intro p hp x lookup
-    have base := (positions test).2 p hp
+    obtain ⟨slot, which, prefixEq⟩ := base p hp
     have present : (rangeLength (heads fn) st p).isSome = true := by rw [lookup]; rfl
     unfold rangeLength at lookup
     split at lookup
@@ -298,7 +302,7 @@ theorem inputs (pt : AtPoint st a u)
       · split at lookup
         · cases lookup
         · next head known =>
-          obtain ⟨_, _, ⟨r⟩⟩ := paths.ranges b s used p base _ _ _ _ _ _ _ _ _ _ last known present
+          obtain ⟨_, _, ⟨r⟩⟩ := paths.ranges b s used slot which p prefixEq _ _ _ _ _ _ _ _ _ _ last known present
           split at lookup
           · split at lookup
             · exact count pt.wf r keys lookup

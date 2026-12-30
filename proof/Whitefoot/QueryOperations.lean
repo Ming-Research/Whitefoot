@@ -1,4 +1,5 @@
 import Whitefoot.QuerySites
+import Whitefoot.ViewsAgree
 
 /-! # Positions read by an ownership question -/
 
@@ -62,14 +63,6 @@ theorem positions [DecidableEq T] {op : Operation T} {q : Query T} (test : op.te
   · subst q; simp [Operation.orders, Operation.offsets, Operation.base, Query.compared]
   · rcases test with rfl | rfl <;>
       simp [Operation.orders, Operation.offsets, Operation.base, Query.compared]
-
-theorem offset_mem [DecidableEq T] {op : Operation T} {q : Query T} (test : op.tests q = true)
-    {i : Sym} (hi : i ∈ q.compared.1) : i ∈ op.offsets := by
-  obtain ⟨ns, _, order⟩ := (positions test).1
-  have mem := List.mem_map_of_mem (f := some) hi
-  rw [← order] at mem
-  obtain ⟨k, _, atK⟩ := List.mem_map.mp mem
-  exact List.mem_of_getElem? atK
 
 /-- One step of a resolved operand. Its base is the path up to,
 but excluding, this particular step. -/
@@ -135,18 +128,67 @@ structure Site (b : Body T) (j : Nat) where
   op : Operation T
   source : operands.operation = some op
 
-variable {σ : StateSetting}
+variable {σ : StateSetting} [DecidableEq T] {b : Body T} {j : Nat}
 
-/-- The reader supplies its uses independently of their truth. Coverage
-only finds one of them, never a correspondence of integers or lengths. -/
-structure Coverage [DecidableEq T] (tc : TypeCells T) (prog : OwnProgram T)
+/-- Resolve the operands of this particular occurrence after its preceding
+events. A comparison can also use a still live holder as its other side. -/
+def Site.places (s : Site b j) (c : Ctx T) (prior : AState T) : List (RPlace T) :=
+  let written := s.event.formedPlaces c ++ s.event.places
+  written ++ written.flatMap fun p => (resolve prior p).map Loc.known
+
+def Site.peer (s : Site b j) (c : Ctx T) (prior : AState T) (p : RPlace T) : Prop :=
+  p ∈ s.places c prior ∨ ∃ h ∈ prior.holders, h.invalid = none ∧ ∃ l ∈ h.targets, l.known = p
+
+def Site.pair (s : Site b j) (c : Ctx T) (prior : AState T) (x y : Position T) : Prop :=
+  x.place.root = y.place.root ∧ x.atStep = y.atStep ∧
+    ((x.place ∈ s.places c prior ∧ s.peer c prior y.place) ∨
+     (y.place ∈ s.places c prior ∧ s.peer c prior x.place))
+
+/-- A resolved bound may replace the written base by the subject that
+the preceding bindings give it. Keep the actual written selector. -/
+def Site.bound (s : Site b j) (c : Ctx T) (prior : AState T) (x : Position T) : Prop :=
+  x.place ∈ s.places c prior ∨
+  ∃ p ∈ s.event.formedPlaces c ++ s.event.places, ∃ n, p.steps[n]? = some x.step ∧
+    ∃ loc, (loc, x.place.take x.atStep) ∈ lengthSubjects prior (p.take n)
+
+def Site.recorded (s : Site b j) (tc : TypeCells T) (pr : Nat → Query T → Bool) : Prop :=
+  ∃ entry, (analyzeBody tc pr b).pass.ins[j]?.join = some entry ∧
+    let c := ctxAt tc pr b j
+    let prior := (passEvents c entry s.before).1
+    match s.operands with
+    | .ordered x => x.place ∈ s.places c prior
+    | .bound x => s.bound c prior x
+    | .distinct x y | .disjoint x y | .outside x y => s.pair c prior x y
+
+def Site.asks (s : Site b j) (tc : TypeCells T) (pr : Nat → Query T → Bool) (q : Query T) : Prop :=
+  s.recorded tc pr ∧ s.op.tests q = true ∧
+    ((directBound s.before s.event q && beforeWrites tc pr b j s.before) ||
+      usedAt tc pr b j s.before s.event q) = true
+
+/-- Retain the input order and both occurrences, including repeated symbols. -/
+theorem Site.origins {s : Site b j} {tc : TypeCells T} {pr : Nat → Query T → Bool}
+    {q : Query T} (ask : s.asks tc pr q) :
+    ∃ ns ∈ s.op.orders, ns.map (fun k => s.op.offsets[k]?) = q.compared.1.map some ∧
+      ∀ p, q.compared.2 = some p → ∃ x, s.operands = .bound x ∧ p = x.place.take x.atStep := by
+  obtain ⟨ns, allowed, order⟩ := (positions ask.2.1).1
+  refine ⟨ns, allowed, order, ?_⟩
+  intro p length
+  have base := (positions ask.2.1).2 p length
+  have src := s.source
+  cases h : s.operands with
+  | bound x => exact ⟨x, rfl, boundBase (x := x) (by rw [h] at src; exact src) ask.2.1 length⟩
+  | _ =>
+    rw [h] at src
+    simp only [Use.operation, Option.bind_eq_bind, Option.bind, Option.pure_def] at src
+    repeat' split at src
+    all_goals cases src <;> cases base
+
+/-- Coverage locates an event. It supplies no predicate interpreting
+the event's operands and no state or machine value equations. -/
+structure Coverage (tc : TypeCells T) (prog : OwnProgram T)
     (heads : Nat → Nat → Option String) (pr : Nat → Nat → Query T → Bool)
-    (fn j : Nat) (st : State σ) where
-  recorded : Body T → List (Ev T) → Ev T → Use T → Prop
+    (fn j : Nat) (st : State σ) : Prop where
   covers : ∀ b q clause, prog[fn]? = some b → pr fn j q = true → q.toObligation b j st = none →
-    q.toValues (heads fn) b j st = some clause →
-    ∃ s : Site b j, recorded b s.before s.event s.operands ∧ s.op.tests q = true ∧
-      ((directBound s.before s.event q && beforeWrites tc (pr fn) b j s.before) ||
-        usedAt tc (pr fn) b j s.before s.event q) = true
+    q.toValues (heads fn) b j st = some clause → ∃ s : Site b j, s.asks tc (pr fn) q
 
 end Kernel.ArrivalValues.QueryOrigins
