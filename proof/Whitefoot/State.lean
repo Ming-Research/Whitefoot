@@ -2606,6 +2606,17 @@ def apartFromRow (st : State σ) : SPath → SPath → Option (String × String)
   | s :: p, t :: q, run => s.apart st.litIndex t || (s.passes st.litIndex t && st.apartFromRow p q run)
   | _, _, _ => false
 
+/-- For adjacent back rows the last logical offset of the take is
+exactly the offset of the append. Require the same intermediate window
+read and version. Guarded alternatives need a derivation. -/
+def backSource (st : State σ) (result : String) : Option String :=
+  (st.facts.findSome? fun g => g.backExit.filter fun take =>
+    g.cond.isEmpty && take.result == result && take.placed.isNone).bind fun take =>
+  st.facts.findSome? fun f =>
+    (f.backExit.filter fun put =>
+      f.cond.isEmpty && put.exitName == take.entryName &&
+        put.postVersion == take.target.before).bind (·.placed)
+
 -- spec STATE-3 615ddf22e2e33a95
 /-- Where the value of the read of `src` along `p` comes from, `src` a
 version or a value: past each write the steps alone separate from the path
@@ -2618,6 +2629,10 @@ def readSource (st : State σ) : Nat → String → SPath → String × SPath
     | some old, _, _ => st.readSource n old p
     | none, some (x, rest), _ => st.readSource n x rest
     | none, none, some ⟨_, .val (.read u q), _⟩ => st.readSource n u (q ++ p)
+    | none, none, some ⟨_, .val (.handed _), _⟩ =>
+      match st.backSource src with
+      | some x => st.readSource n x p
+      | none => (src, p)
     | none, none, some ⟨_, .ver (.value x), _⟩ => st.readSource n x p
     | none, none, some ⟨_, .ver (.region old _ from_ row), _⟩ =>
       match st.rowPlace from_ row with
@@ -2645,9 +2660,8 @@ transfer finds the older one by its name (`readVer`), so a transfer that
 makes a value one with an older one then gives it the older one's name. A
 value of its own is one with another only through such a join. The comparison
 compares only literals: an offset that a rule forms as a sum of them settles
-nothing here. It does not look into what a table row's call gives
-(`SVal.handed`): that the element `take_back` returns is the one `place_back`
-placed shows only in what the two evaluate to (`nodeContent`). Nor does it follow a write through a
+nothing here. A handed result follows the placed operand through an
+unconditional pair of checked back rows (`backSource`). It does not follow a write through a
 reference to an element of a run or through a projected formal, whose places
 the state knows only at an arrival. -/
 def oneValue (st : State σ) : Nat → String → String → Bool

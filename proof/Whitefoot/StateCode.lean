@@ -2676,6 +2676,26 @@ theorem FactsHold.back_pair {σ : StateSetting} {st : State σ} {v : SValuation}
   obtain ⟨e, w, value, _, answer⟩ := write
   exact ⟨w, value, by rw [result, laws.back_rows.pair _ _ _ _ _ _ _ _ answer read]⟩
 
+/-- Every unguarded back-row source gives an actual owned value at
+both names. No default from the relation frame is used. -/
+theorem FactsHold.back_source {σ : StateSetting} {st : State σ} {v : SValuation}
+    {entry now : Store} {history : σ.History} (facts : FactsHold σ st v entry now history)
+    (laws : StateLaws σ) {result x : String} (link : st.backSource result = some x) :
+    ∃ w, contentIn (evalAll σ v st) x = some (.owned w) ∧
+      contentIn (evalAll σ v st) result = some (.owned w) := by
+  unfold State.backSource at link
+  obtain ⟨take, found, next⟩ := Option.bind_eq_some_iff.mp link
+  obtain ⟨g, hg, hg'⟩ := List.exists_of_findSome?_eq_some found
+  obtain ⟨taken, selected⟩ := Option.filter_eq_some_iff.mp hg'
+  simp only [Bool.and_eq_true, List.isEmpty_iff, beq_iff_eq, Option.isNone_iff_eq_none] at selected
+  obtain ⟨f, hf, hf'⟩ := List.exists_of_findSome?_eq_some next
+  obtain ⟨put, found, arg⟩ := Option.bind_eq_some_iff.mp hf'
+  obtain ⟨placed, active⟩ := Option.filter_eq_some_iff.mp found
+  simp only [Bool.and_eq_true, List.isEmpty_iff, beq_iff_eq] at active
+  rw [← selected.1.2]
+  exact facts.back_pair laws hf (by rw [active.1.1]; rfl) placed hg
+    (by rw [selected.1.1]; rfl) taken arg selected.2 active.1.2
+
 /-- A symbolic code's order lists no point twice, lists each point after the
 points its state is computed from, includes the entries and is closed
 under every outgoing edge. A join reachable on one arm therefore has
