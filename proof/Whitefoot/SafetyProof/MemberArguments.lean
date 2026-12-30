@@ -165,3 +165,60 @@ theorem literalOutside {r : StrandReach} {prm : RowParams} {src : Source} {act :
 #print axioms literalOutside
 
 end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+
+private theorem finishPrefix {r : StrandReach} {c : Control SourcePt} {s t : Store}
+    {events : List RowEvent} {row : Row SourcePt}
+    (path : RowPrefix r (.finish c) s row t events) :
+    row = .finish c ∧ t = s ∧ events = [] := by
+  induction path with
+  | entry => exact ⟨rfl,rfl,rfl⟩
+  | step _ move ih =>
+    rw [ih.1] at move
+    cases move
+
+private theorem Arguments.control {r : StrandReach} {s t : Store} {events : List RowEvent}
+    {k : List Held → Control SourcePt} {start : Row SourcePt} {marked : Row (List Held)}
+    {ctl : Control SourcePt} (same : Arguments (fun hs => .finish (k hs)) start marked)
+    (path : RowPrefix r start s (.finish ctl) t events) :
+    ∃ hs, RowPrefix r marked s (.finish (.goto hs)) t events ∧ ctl = k hs := by
+  rcases same.cut path with ⟨rest, before, rel⟩ | ⟨hs,u,pre,suffix,splitEvents,before,afterCut⟩
+  · generalize eq : Row.finish ctl = stopped at rel
+    cases rel with
+    | done hs => exact ⟨hs, before, Row.finish.inj eq⟩
+    | outside | read | consume => contradiction
+  · obtain ⟨eq, stores, empty⟩ := finishPrefix afterCut
+    rw [splitEvents, empty, List.append_nil, stores]
+    exact ⟨hs, before, Row.finish.inj eq⟩
+
+/-- Keep the argument values and their binding order at a member call,
+including the entry aliases of references. -/
+theorem memberCallCut {r : StrandReach} {prm : RowParams} {src : Source} {act own : ActId}
+    {scope : List (String × String)} {fuel : Nat} {ck : List Tree} {g : SourceFn}
+    {s t : Store} {events : List RowEvent} {w : MemberAt} {resume : SourcePt}
+    {mk : SourcePt → List Passed → SourcePt} {dests : List Place} {ctl : Control SourcePt}
+    (path : RowPrefix r (w.row own (callRow mk prm src act scope fuel g (namedArgs g ck)
+      dests (some resume))) s (.finish ctl) t events) :
+    let args := namedArgs g ck
+    ∃ hs, RowPrefix r (argumentHomes w own (withAtoms prm src act scope fuel (args.map (·.2))
+      (fun values => Row.finish (.goto values)))) s (.finish (.goto hs)) t events ∧
+      ctl = .call (mk (entryWith g).1 (entryWith g).2)
+        (w.args own (boundArgs g.refParams ((args.map (·.1)).zip hs)))
+        (dests.map (w.place own)) (w.next resume) := by
+  let args := namedArgs g ck
+  let bind := fun hs : List Held => boundArgs g.refParams ((args.map (·.1)).zip hs)
+  unfold callRow withArgs at path
+  cases entry : entryWith g with
+  | mk point passed =>
+    rw [entry] at path
+    let k := fun hs : List Held => Row.finish (P := SourcePt)
+      (.call (mk point passed) (bind hs) dests resume)
+    have same := (arguments (prm := prm) (src := src) (act := act) (scope := scope)
+      (fuel := fuel) (args := args.map (·.2)) (k := k)).member w own
+    exact Arguments.control (k := fun hs => .call (mk point passed) (w.args own (bind hs))
+      (dests.map (w.place own)) (w.next resume)) same path
+
+#print axioms memberCallCut
+
+end Kernel.MemberEntry
