@@ -19,6 +19,8 @@ example : EveryRun fun R src s id fn row known used history =>
   headers_of_bare
 
 #print axioms headers_of_bare
+#print axioms HeaderOrigins.FinalRound.unique
+#print axioms HeaderOrigins.located
 #print axioms HeaderOrigins.partial_write
 #print axioms HeaderOrigins.partial_root
 #print axioms PassedEntry.enter
