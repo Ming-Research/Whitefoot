@@ -266,6 +266,67 @@ theorem settled_failure (each : ReleasesEach prm) (named : pt.fn = fn.name) (pha
       rw [ite_eq_right (by simp [phase])]
       exact RowFinishes.of_edge (fun _ eq => nomatch eq) (fun _ _ _ _ eq => nomatch eq)
 
+/-- A continuing propagation either writes the success payload on the
+ordinary path or saves the constructed error for a later return. In both
+cases the continuation runs from the operation's own store and events. -/
+theorem settled_continues (each : ReleasesEach prm) (named : pt.fn = fn.name) (phase : pt.phase = 0)
+    {act : ActId} {x : String} {next : Option Arrival} {reach : StrandReach} {u store : Store}
+    {own events : List RowEvent} {r : Owned} {ctl : Control SourcePt}
+    (plain : reach.redirect = []) (later : ∀ rs, ctl ≠ .ret rs)
+    (ran : execRow reach (settling prm src fn pt act s x next (.owned r)) u own = .ok store events ctl) :
+    (∃ value, prm.outcome src r = .ok (true, value) ∧ (∃ q, next = some q) ∧
+      execRow reach (.write (Place.binding act (binderName x pt.pos)) (.owned value)
+        (edge (fun q _ => q) prm posInfo fn act pt.pos pt.phase [] next)) u own = .ok store events ctl) ∨
+    (∃ failed p, prm.outcome src r = .ok (false, failed) ∧
+      leavesVia prm fn s pt (takenAt prm src fn.name fn.body s pt.pos pt.phase) = some p ∧
+      store.get? (returnedSlot act pt.pos 0) = some (.owned failed) ∧
+      execRow reach (returningRow prm src fn pt act s [.owned failed]) u own = .ok store events ctl) := by
+  unfold settling at ran
+  rw [propagateCont] at ran
+  cases decoded : prm.outcome src r with
+  | error why =>
+    rw [decoded] at ran
+    cases ran
+  | ok pair =>
+    obtain ⟨truth, value⟩ := pair
+    cases truth with
+    | false =>
+      simp only [decoded] at ran
+      obtain ⟨⟨p, via⟩, written⟩ := deferred_written each named plain phase later ran
+      exact .inr ⟨value, p, rfl, via, written, ran⟩
+    | true =>
+      simp only [decoded] at ran
+      rw [ite_eq_right (by simp [phase])] at ran
+      refine .inl ⟨value, rfl, ?_, ran⟩
+      cases next with
+      | some q => exact ⟨q, rfl⟩
+      | none =>
+        exact False.elim (own_execRow_finishes (Q := fun _ => False) reach
+          (.write _ _ _ (.outside _)) ran)
+
+/-- Replay the same operation at a continuation selected by its row.
+This does not require a successor machine, so the direct exit uses it too. -/
+theorem operation_continuation {R : Reader} {source : SourceProgram} {m : Machine SourcePt}
+    {sid : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt} {store : Store}
+    {events : List RowEvent} {ctl : Control SourcePt} {scope : List (String × String)}
+    {resume : Held → Row SourcePt} (found : m.strand? sid = some strand)
+    (row : execRow strand.reach (Code.rowAt (R.code source) f.point f.act) m.store [] = .ok store events ctl)
+    (resolved : (R.source source).fn? f.point.fn = some fn)
+    (read : statementRead (R.params source) (R.source source) fn f.point = some (s, scope, fuel))
+    (item : (rowExprs s).head? = some e)
+    (shape : Code.rowAt (R.code source) f.point f.act =
+      withExpr (R.params source) (R.source source) f.readAct scope fuel e resume)
+    {callee : String} {targs : List String} {u : Store} {own : List RowEvent} {r : Owned}
+    (called : CalledInPlace R source m sid f callee targs u own r) :
+    execRow strand.reach (resume (.owned r)) u own = .ok store events ctl := by
+  obtain ⟨_, _, _, _, _, _, _, found', resolved', read', item', _, _, walk⟩ := called
+  cases found.symm.trans found'
+  cases resolved.symm.trans resolved'
+  cases read.symm.trans read'
+  cases item.symm.trans item'
+  rw [shape, walk _ [], List.nil_append] at row
+  exact row
+
 /-- Replay the actual argument walk at the propagation continuation.
 The row ends with exactly the call's store and event prefix. -/
 theorem propagation_walk {R : Reader} {source : SourceProgram} {m : Machine SourcePt}
@@ -286,13 +347,7 @@ theorem propagation_walk {R : Reader} {source : SourceProgram} {m : Machine Sour
       (takenAt (R.params source) (R.source source) fn.name fn.body s f.point.pos f.point.phase) = none ∧
       ∃ failed, (R.params source).outcome (R.source source) r = .ok (false, failed) ∧
         u = store ∧ own = events ∧ rs = [failed] := by
-  obtain ⟨_, _, _, _, _, _, _, found', resolved', read', item', _, _, walk⟩ := called
-  cases found.symm.trans found'
-  cases resolved.symm.trans resolved'
-  cases read.symm.trans read'
-  cases item.symm.trans item'
-  rw [shape, walk _ [], List.nil_append] at row
-  exact settled_failure each named phase row
+  exact settled_failure each named phase (operation_continuation found row resolved read item shape called)
 
 open RootTypes in
 /-- Read the outcome at the type of the expression in this statement,
