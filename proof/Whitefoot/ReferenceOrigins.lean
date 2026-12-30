@@ -388,3 +388,130 @@ theorem reached (past : Followed c env m L) (live : m.ended = none)
 #print axioms reached
 
 end Kernel.RunFrame
+
+namespace Kernel
+
+/-- Source checks used to recover the writer and its direct owner
+without an assumption about the waiting machine's store. -/
+structure ReferenceRun (code : SiteCode) : Prop where
+  checks : ReferenceChecks code
+  rows : code.hasRunRows = true
+  nested : code.nestedOutputs = true
+  localEntries : code.localEntries = true
+  direct : code.noAccumulations = true
+  texts : OwedRows.TargetEntries code.base.params code.base.source
+
+namespace ReferenceRun
+
+variable {c : Started SiteCode} {env : Env} {m n : Machine SourcePt} {L : Ledger}
+  {t : Strand SourcePt} {f : Frame SourcePt} {fs : List (Frame SourcePt)}
+  {store : Store} {evs : List RowEvent} {ctl : Control SourcePt} {v : MemberAt}
+
+theorem running (ok : ReferenceRun c.code) (past : Followed c env m L)
+    (run : Launch.Running c env m t f fs store evs ctl) :
+    RunFrame c.code L f.act f.point := by
+  apply RunFrame.reached past run.live ok.checks ok.rows ok.nested ok.localEntries ok.texts
+    t (List.mem_of_find?_eq_some run.lookup) f
+  unfold Strand.facing
+  rw [run.mode, run.frames]
+  exact List.mem_cons_self
+
+/-- The actual hand-back and ledger step make the same choice at
+each binding. Only the immediate receiver can get a header or a value.
+The lifetime filter is still observable in this statement. -/
+structure Returned (m : Machine SourcePt) (store : Store) (L after : Ledger)
+    (v : MemberAt) (own : ActId) (d : ReferenceDelivery) : Prop where
+  owner : v.DueTo own d d.recipient
+  cleared : after.owed own = none
+  read : ∀ r ∈ d.names, (m.store.root? (.binding own r)).isSome = true
+  kept : ∀ a ∈ m.store.acts, after.owed a = if a = own then none else L.owed a
+  binding : ∀ a ∈ m.store.acts, ∀ r,
+    let sends := a = d.recipient ∧ v.delivers own m.store r = true
+    (store.root? (.binding a r) = if sends then m.store.root? (.binding own r)
+      else m.store.root? (.binding a r)) ∧
+    after.refs a r = if sends then L.refs own r else L.refs a r
+  headers : ∀ a ∈ m.store.acts, ∀ k, after.headers a k =
+    if a = d.recipient ∧ L.sendsHeader v own m.store a k = true then L.headers own k else L.headers a k
+
+theorem returned {d : ReferenceDelivery} (ok : ReferenceRun c.code) (past : Followed c env m L)
+    (run : Launch.Running c env m t f fs store evs ctl)
+    (step : stepBy c env m t.id = some n) (live : n.ended = none)
+    (away : c.code.siteAt f.point = none) (role : f.point.caller = some (.member v))
+    (last : f.point.phase = memberReturnPhase) (due : L.owed f.act = some d) :
+    Followed c env n (L.step c.code m (.strand t.id) n) ∧
+      Returned m store L (L.step c.code m (.strand t.id) n) v f.act d := by
+  have before := ok.running past run
+  have inside : f.point.inside = some v := by simp [SourcePt.inside, role]
+  obtain ⟨origin, same, _⟩ := before.1 v inside
+  have member := origin.hasMember ok.rows
+  obtain ⟨w, atPoint, owner⟩ := before.2.2 d due
+  cases Option.some.inj (inside.symm.trans atPoint)
+  obtain ⟨_, _, _, _, _, _, fn, found, _⟩ := origin
+  have flow : flowOf c.code.base.params c.code.base.source f.point =
+      some (RefFlow.of (.of c.code.base.params c.code.base.source fn)) := by
+    unfold flowOf
+    rw [← same, found]
+    rfl
+  have frame : rowFrame? m (.strand t.id) = some f := by
+    simp [rowFrame?, run.lookup, run.empty, run.mode, run.frames]
+  have alive : f.act ∈ m.store.acts := by
+    apply (FrameReach.struct_reaches past.reached).alive t (List.mem_of_find?_eq_some run.lookup)
+    apply List.mem_append_left
+    simp only [FrameReach.keys, run.frames, List.map_cons, FrameReach.key]
+    exact List.mem_cons_self
+  have row := run.row
+  change execRow t.reach (c.code.rowAt f.point f.act) m.store [] = .ok store evs ctl at row
+  simp only [SiteCode.rowAt, away, role, member, last, beq_self_eq_true, ↓reduceIte] at row
+  have direct := SiteCode.noAccumulations.direct ok.direct past run.lookup v f.act
+    (v.bound.filter fun r => (Place.binding f.act r).outsideCopies)
+  have lookup := MemberAt.handBack_lookup direct row
+  have record := fun a (ha : a ∈ m.store.acts) =>
+    Ledger.atReturn live frame flow away role member last due ha
+  refine ⟨.step (s := .strand t.id) past step, owner, ?_, ?_, fun a ha => (record a ha).1, ?_, ?_⟩
+  · simpa using (record f.act alive).1
+  · intro r mem
+    exact (lookup d.recipient r).1 (owner.2.1.symm ▸ mem) (owner.2.2 r mem).2
+  · intro a ha r
+    have test : (a = v.owner f.act r ∧ v.delivers f.act m.store r = true) ↔
+        (a = d.recipient ∧ v.delivers f.act m.store r = true) := by
+      by_cases mem : r ∈ d.names
+      · rw [(owner.2.2 r mem).1]
+      · simp [MemberAt.delivers, owner.2.1, mem]
+    dsimp only
+    rw [(lookup a r).2, (record a ha).2.1 r]
+    simp [test]
+  · intro a ha k
+    rw [(record a ha).2.2 k]
+    by_cases sameAct : a = d.recipient
+    · simp [sameAct]
+    · have no : L.sendsHeader v f.act m.store a k ≠ true := by
+        intro sent
+        obtain ⟨r, mem, test⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp sent).2
+        have eq := eq_of_beq (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp test).1).1
+        exact sameAct (eq.trans (owner.2.2 r (owner.2.1 ▸ mem)).1)
+      simp [sameAct, no]
+
+/-- Both facts quantify over arbitrary histories of the given code,
+including any interleaving of its nested members. -/
+def Histories (code : SiteCode) : Prop :=
+  ∀ {start : EntryStart} {formed : start.Formed} {env : Env} {m : Machine SourcePt} {L : Ledger},
+    let c : Started SiteCode := ⟨code, start, formed⟩
+    Followed c env m L → m.ended = none →
+    StandingFrames.On (RunFrame code L) m ∧
+      ∀ {n : Machine SourcePt} {t : Strand SourcePt} {f : Frame SourcePt} {fs : List (Frame SourcePt)}
+        {store : Store} {evs : List RowEvent} {ctl : Control SourcePt} {v : MemberAt} {d : ReferenceDelivery},
+        Launch.Running c env m t f fs store evs ctl → stepBy c env m t.id = some n → n.ended = none →
+        code.siteAt f.point = none → f.point.caller = some (.member v) →
+        f.point.phase = memberReturnPhase → L.owed f.act = some d →
+        Returned m store L (L.step code m (.strand t.id) n) v f.act d
+
+theorem histories {code : SiteCode} (ok : ReferenceRun code) : Histories code := by
+  intro start formed env m L c past live
+  refine ⟨RunFrame.reached past live ok.checks ok.rows ok.nested ok.localEntries ok.texts, ?_⟩
+  intro n t f fs store evs ctl v d run step active away role last due
+  exact (ok.returned past run step active away role last due).2
+
+#print axioms histories
+
+end ReferenceRun
+end Kernel

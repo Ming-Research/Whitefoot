@@ -327,6 +327,30 @@ theorem indexedRows : indexed.code.hasRunRows = true := by decide +kernel
 
 #print axioms indexedRows
 
+theorem reboundFourRun : ReferenceRun (rebound 4).code :=
+  ⟨reboundFourChecks, reboundFourRows, reboundFourNested, reboundFourLocal, reboundFourDirect, entries (rebound 4)⟩
+
+theorem reboundFourHistories : ReferenceRun.Histories (rebound 4).code :=
+  reboundFourRun.histories
+
+#print axioms reboundFourHistories
+
+theorem reboundFiveRun : ReferenceRun (rebound 5).code :=
+  ⟨reboundFiveChecks, reboundFiveRows, reboundFiveNested, reboundFiveLocal, reboundFiveDirect, entries (rebound 5)⟩
+
+theorem reboundFiveHistories : ReferenceRun.Histories (rebound 5).code :=
+  reboundFiveRun.histories
+
+#print axioms reboundFiveHistories
+
+theorem indexedRun : ReferenceRun indexed.code :=
+  ⟨indexedChecks, indexedRows, indexedNested, indexedLocal, indexedDirect, entries indexed⟩
+
+theorem indexedHistories : ReferenceRun.Histories indexed.code :=
+  indexedRun.histories
+
+#print axioms indexedHistories
+
 theorem reboundFourSteps : ReferenceChecks.RunSteps (rebound 4).code :=
   reboundFourChecks.runSteps (by decide +kernel)
 
