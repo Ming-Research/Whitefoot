@@ -133,9 +133,30 @@ theorem savedSelection (L : MemberLaunch code env ms p j st g es cs q y k)
   rw [saved, ← List.append_assoc] at suffix
   obtain ⟨bound,chain,path⟩ := origin.history h found n r read
   obtain ⟨selected, first, state, formation⟩ := path.selection ok mem
+  obtain ⟨lookup, d, _, installed⟩ := installedSelection L _ _ _ _ suffix last plain ts origin.targets
   exact ⟨⟨n,r,bound,first,state,read,chain,formation⟩,
     preservedSelection L origin.live selected,
-    installedSelection L _ _ _ _ suffix last plain ts origin.targets⟩
+    lookup, d, installed⟩
+
+/-- Installation extends the chain even for an invalid source. Only the
+new private record gets validity from the launch itself. -/
+theorem Provenance.install {x : String} {v : Held} {root : Root} {i : Nat} {ts : List Place}
+    (source : Provenance w src code env ms j st g x v root i ts)
+    (L : MemberLaunch code env ms p j st g es cs q y k)
+    {prior rest : List (String × Held)} (saved : g.point.refs = prior ++ (x,v)::rest)
+    (last : x ∉ rest.map Prod.fst) (targets : v.targets = some ts) :
+    (ms (j+1)).store.root? (.binding (y,0) x) = some v ∧
+    ∃ bound first state, BindingSource w src code env ms bound root v ts i first state ∧
+      Copies code env ms root x v ts i bound (j+1) (.binding (y,0) x) := by
+  obtain ⟨n,r,bound,first,state,read,chain,formation⟩ := source
+  obtain ⟨args, suffix⟩ := savedSuffix L
+  rw [saved, ← List.append_assoc] at suffix
+  obtain ⟨lookup, d, fresh, installed⟩ :=
+    installedSelection L _ _ _ _ suffix last read.lookup.2.1 ts targets
+  exact ⟨lookup, bound, first, state, formation,
+    .copy L (Nat.lt_succ_self j) saved last read chain installed.recorded fresh installed.recorded⟩
+
+#print axioms Provenance.install
 
 /-- At the access cut, use the original binding tracked by the copies.
 The private record is evidence of installation only. -/

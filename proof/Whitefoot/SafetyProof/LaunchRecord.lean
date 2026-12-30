@@ -73,13 +73,22 @@ theorem batchUnrelated (m : Machine P) (s o : StrandId) (site : Nat) (cs : List 
       rw [StrandOrigins.startNext_counts] at le
       exact other d (Nat.le_of_succ_le le)
 
+private theorem appendBound (t : History) (s o : StrandId) (ks : List EvKind) :
+    t.size ≤ (appendEvents t s o ks).size := by
+  induction ks generalizing t with
+  | nil => exact Nat.le_refl _
+  | cons k ks ih =>
+    rw [append_cons]
+    refine Nat.le_trans ?_ (ih _)
+    simp
+
 theorem batchLast (m : Machine P) (s o : StrandId) (site : Nat) (cs : List Cell)
     (r : StrandReach) (k : Nat) (es : List (P × List (String × Held))) (on : m.record = true)
     (i : Nat) (pt : P) (prior : List (String × Held)) (x : String) (v : Held)
     (rest : List (String × Held)) (ts : List Place)
     (entry : es[i]? = some (pt, prior ++ (x,v)::rest))
     (targets : v.targets = some ts) (last : x ∉ rest.map Prod.fst) :
-    ∃ n, lastBind (startMembers m s o site cs r k es).1.trace
+    ∃ n, m.trace.size ≤ n ∧ lastBind (startMembers m s o site cs r k es).1.trace
       (.binding (o ++ [(m.counts o).started + i],0) x) = some (n,ts,v.support) := by
   induction es generalizing m k i with
   | nil => simp at entry
@@ -91,7 +100,9 @@ theorem batchLast (m : Machine P) (s o : StrandId) (site : Nat) (cs : List Cell)
     | zero =>
       cases entry
       rw [batchUnrelated _ _ _ _ _ _ _ _ recOn, trace]
-      · exact finalBinding _ _ _ _ _ _ _ _ _ targets last
+      · refine ⟨_, ?_, finalBindingAt _ _ _ _ _ _ _ _ _ targets last⟩
+        refine Nat.le_trans ?_ (appendBound _ _ _ _)
+        simp
       · intro d le name
         rw [StrandOrigins.startNext_counts] at le
         have diff : d ≠ (m.counts o).started := by omega
@@ -99,7 +110,12 @@ theorem batchLast (m : Machine P) (s o : StrandId) (site : Nat) (cs : List Cell)
     | succ i =>
       have h := ih _ (k+1) recOn i entry
       rw [StrandOrigins.startNext_counts, Nat.add_assoc, Nat.add_comm 1 i] at h
-      exact h
+      obtain ⟨n, fresh, bound⟩ := h
+      rw [trace] at fresh
+      refine ⟨n, ?_, bound⟩
+      refine Nat.le_trans ?_ fresh
+      refine Nat.le_trans ?_ (appendBound _ _ _ _)
+      simp
 
 #print axioms finalBindingAt
 #print axioms finalBinding

@@ -66,17 +66,18 @@ theorem installedSelection (L : MemberLaunch code env ms p j st g es cs q y k)
     (last : x ∉ rest.map Prod.fst) (plain : x.startsWith copyPrefix = false)
     (ts : List Place) (targets : v.targets = some ts) :
     (ms (j+1)).store.root? (.binding (y,0) x) = some v ∧
-      ∃ i, Selected (.binding (y,0) x) ts v.support i (ms (j+1)).trace := by
+      ∃ i, (ms j).trace.size ≤ i ∧ Selected (.binding (y,0) x) ts v.support i (ms (j+1)).trace := by
   refine ⟨installedLast L prior x v rest args last plain, ?_⟩
   obtain ⟨base, trace, on, count, birth⟩ := traceAt L
   have entry : es[k.index]? = some ((es[k.index]'L.index).1, prior ++ (x,v)::rest) := by
     rw [← args, List.getElem?_eq_getElem L.index]
-  obtain ⟨i, bound⟩ := batchLast base st.id g.origin ((ms j).counts g.origin).sites cs st.reach
+  obtain ⟨i, fresh, bound⟩ := batchLast base st.id g.origin ((ms j).counts g.origin).sites cs st.reach
     0 es on k.index _ prior x v rest ts entry targets last
   have valid := batchArgument base st.id g.origin ((ms j).counts g.origin).sites cs st.reach
     0 es on k.index _ entry x v ts (by simp) targets
   rw [birth, L.id, ← count]
-  exact ⟨i, bound, valid⟩
+  rw [trace] at fresh
+  exact ⟨i, fresh, bound, valid⟩
 
 #print axioms preservedSelection
 #print axioms installedSelection
