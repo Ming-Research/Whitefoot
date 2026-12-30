@@ -424,6 +424,60 @@ private def memberTake (overlap : Bool) : Option (Owned × List (AccessKind × P
   memberTake overlap == some (byte 2, [(.read, copy.below [Layout.len]), (.read, copy.below [Layout.cap]),
     (.read, copy.below [Layout.head]), (.consume, copy.below (Layout.slotPath 1)), (.write, copy.below [Layout.len])])
 
+/-- A starter already owes the outer caller a change to "prior". Inside
+the member a helper takes from "w". In order both changes occupy the same
+strand until the helper returns. With overlap the member has its own list. -/
+private def nestedMember (overlap : Bool) : Option Bool := do
+  let prior := here "prior"
+  let w := here "w"
+  let env : Env := { overlap := fun _ _ => overlap }
+  let c ← LinkedCode.ofInstances (Inventory.of []) {} 0
+      [{ id := "take", name := "take_back", types := [slotsTy 2, u8] }] fun ds i act =>
+    let dest := Place.binding act "result"
+    match ds, i with
+    | _, 0 => .write prior (.owned (window 2 0 [byte 9])) <|
+        .write w (.owned (window 2 0 [])) <|
+        .finish (.call (.source 1) [] [here "done"] (.source 8))
+    | [d], 1 => d.invoke [borrow "prior"] dest (.source 2)
+    | _, 2 => .finish (.overlap [(.source 3, [])] [{ cell := w, family := .mark (window 2 0 [byte 1]) }] (.source 7))
+    | _, 3 => .write w (.owned (window 2 0 (bytes [1, 2]))) <|
+        .finish (.call (.source 4) [] [dest] (.source 6))
+    | [d], 4 => d.invoke [borrow "w"] dest (.source 5)
+    | _, 5 => returned dest
+    | _, 8 => returned (here "done")
+    | _, _ => .finish (.ret [.unit])
+  let wrapper ← stepBy c env (Machine.start c) []
+  let taking ← stepBy c env wrapper []
+  let ready ← stepBy c env taking []
+  let starter ← ready.strand? []
+  guard (starter.windows == [(([], 0), [⟨prior, 0, 0, 2⟩])])
+  let launched ← stepBy c env ready []
+  let strand : StrandId := if overlap then [0] else []
+  let member : ActId := ([0], 0)
+  let target := if overlap then copyPlace member 0 else w
+  let inherited := if overlap then [] else starter.windows
+  let helper ← stepBy c env launched strand
+  let entered ← stepBy c env helper strand
+  let cut ← stepBy c env entered strand
+  let inside ← cut.strand? strand
+  guard (inside.windows == (member, [⟨target, 1, 0, 2⟩]) :: inherited)
+  let back ← stepBy c env cut strand
+  let reduced ← stepBy c env cut.dropTrace strand
+  guard (back.dropTrace.sameKeyB reduced.dropTrace)
+  guard (back.trace.toList.drop cut.trace.size == reduced.trace.toList.drop cut.dropTrace.trace.size)
+  let resumed ← back.strand? strand
+  guard (resumed.windows == inherited && back.store.get? (Place.binding member "result") == own (byte 2))
+  let [first, second, delivered] := boundaries back.trace | none
+  guard (first.caller == ([], 1) && first.operands == [prior] && second.caller == ([0], 1) &&
+    second.operands == [target] && delivered.caller == member && delivered.operation.isNone &&
+    delivered.changes == [⟨target, 1, 0, 2⟩])
+  let finished ← stepBy c env back strand
+  let outer ← finished.strand? []
+  return outer.windows == starter.windows && boundaries finished.trace == boundaries back.trace
+
+#guard nestedMember false == some true
+#guard nestedMember true == some true
+
 /-- Check the digest at every event, including intermediate consumptions
 and the retained captures of references no longer valid. -/
 private def prefixAnswers (trace : History) (roots : List Root) : Bool :=
