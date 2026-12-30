@@ -1895,6 +1895,14 @@ def nodeKinds (st : State σ) : Bool :=
           ((st.tyOf r.version).bind fun ty => pathTy σ ty r.path).any (σ.sameTy n.ty))
       | _ => true
 
+/-- A protected read belongs to an ordinary written return clause.
+Its dependencies are named values and its two links are versions. -/
+def factSourceOk (st : State σ) (f : Fact) : Bool :=
+  match f.backExit with
+  | none => f.route.isNone || f.source == .call || f.source == .join || f.source == .row
+  | some d => f.source == .call && f.route.isNone && st.isVer d.target.before &&
+      st.isVer d.postVersion && d.names.all st.isVal
+
 -- spec STATE-1 59f4085a10290ab4
 /-- A state is well formed when its nodes' names are distinct, each node
 reads only older nodes, roots name versions, row operands, a construction's
@@ -1914,7 +1922,7 @@ def WellFormed (st : State σ) : Bool :=
     st.nodes.all (fun n => (σ.constant n.name).isNone) &&
     st.facts.all (fun f => st.readsValues f.stated && f.stated.scoped) &&
     ((st.nodeKinds && st.nodes.all readNamed && st.facts.all (fun f => st.routeReads f.route &&
-      (f.stated.stable && (f.route.isNone || f.source == .call || f.source == .join || f.source == .row)))) &&
+      (f.stated.stable && st.factSourceOk f))) &&
       (st.carried.all (fun c => c.rel.stable && st.readsValues (.rel c.rel)) &&
         noRepeat (st.known.map (·.1)) &&
         (st.aliases.all (fun a => !st.has a.1) &&

@@ -277,11 +277,11 @@ theorem base_extends {j : String} {fork : State σ} {inputs : List (State σ)} (
   · cases hc : live.all fun (_, st) => st.facts.any (·.id == f.id) with
     | true =>
       have h1 := List.all_eq_true.1 hc (i0, first) hfl
-      refine ⟨f, List.mem_append_left _ (List.mem_filter.2 ⟨I.fact s hs first hf f h h1, hc⟩), rfl, rfl, rfl,
+      refine ⟨f, List.mem_append_left _ (List.mem_filter.2 ⟨I.fact s hs first hf f h h1, hc⟩), rfl, rfl, rfl, rfl,
         fun _ _ h => h⟩
     | false =>
       refine ⟨{ f with cond := { join := j, input := i } :: f.cond }, List.mem_append_right _
-        (List.mem_flatMap.2 ⟨(i, s), hsl, List.mem_map.2 ⟨f, List.mem_filter.2 ⟨h, ?_⟩, rfl⟩⟩), rfl, rfl, rfl,
+        (List.mem_flatMap.2 ⟨(i, s), hsl, List.mem_map.2 ⟨f, List.mem_filter.2 ⟨h, ?_⟩, rfl⟩⟩), rfl, rfl, rfl, rfl,
         fun v hv hh => hlit v _ hv hh⟩
       show (!(live.all fun (_, st) => st.facts.any (·.id == f.id))) = true
       rw [hc]
@@ -687,8 +687,8 @@ theorem join_parts_wf (hl : StateLaws σ) {j : String} {fork : State σ} {inputs
 theorem extendsWhere_all {P : SValuation → Prop} {a b : State σ} (h : a.Extends b) : State.ExtendsWhere P a b := by
   obtain ⟨⟨h1, h2, h3⟩, _⟩ := h
   refine ⟨h1, fun f hf => ?_, fun e he => ?_⟩
-  · obtain ⟨f', hf', e1, e2, e3, hc⟩ := h2 f hf
-    exact ⟨f', hf', e1, e2, e3, fun v _ => hc v trivial⟩
+  · obtain ⟨f', hf', e1, e2, e3, e4, hc⟩ := h2 f hf
+    exact ⟨f', hf', e1, e2, e3, e4, fun v _ => hc v trivial⟩
   · obtain ⟨e', he', e1, hc⟩ := h3 e he
     exact ⟨e', he', e1, fun v _ => hc v trivial⟩
 

@@ -3181,6 +3181,37 @@ theorem carriedHold_of_agreement {st st' : State σ} (hw : st.WellFormed = true)
     (g := frameOf σ st (evalAll σ w st) entry' now' history')
     (.rel c.rel) hcheck.1 rfl (fun x _ => hl x) rfl he hn).1 (hf c hm)
 
+/-- A protected occurrence keeps the same interpretation across store
+changes and extensions, including views with only node uniqueness proved. -/
+theorem exitDefined_of_agreement {st T : State σ} (hw : st.WellFormed = true)
+    (unique : noRepeat (T.nodes.map (·.name)) = true)
+    (sub : ∀ n ∈ st.nodes, n ∈ T.nodes)
+    {v w : SValuation}
+    (agree : ∀ n ∈ st.nodes, contentIn (evalAll σ w T) n.name = contentIn (evalAll σ v st) n.name)
+    {f : Fact} (hf : f ∈ st.facts) :
+    f.exitDefined σ T (evalAll σ w T) = f.exitDefined σ st (evalAll σ v st) := by
+  unfold Fact.exitDefined
+  cases hd : f.backExit with
+  | none => rfl
+  | some d =>
+    have src : st.factSourceOk f = true := by
+      simp only [State.WellFormed, Bool.and_eq_true, List.all_eq_true] at hw
+      exact (hw.2.1.2 f hf).2.2
+    unfold State.factSourceOk at src
+    rw [hd] at src
+    have named : ∀ x ∈ d.names, st.isVal x = true :=
+      List.all_eq_true.1 (Bool.and_eq_true_iff.mp src).2
+    have eq : d.read σ (contentIn (evalAll σ w T)) T.tyOf =
+        d.read σ (contentIn (evalAll σ v st)) st.tyOf := by
+      apply BackExit.read_congr
+      · intro x hx
+        obtain ⟨n, hn, rfl⟩ := node_of_has (has_of_isVal (named x hx))
+        exact agree n hn
+      · intro x hx
+        obtain ⟨n, hn, rfl⟩ := node_of_has (has_of_isVal (named x hx))
+        rw [tyOf_of_mem unique (sub n hn), tyOf_of_mem (wf_parts hw).1 hn]
+    exact congrArg Option.isSome eq
+
 /-- Transport already published facts to a new valuation and arrival.
 Only the old nodes need matching contents. A change in a join choice is
 harmless when every active old fact was active before the change. -/
@@ -3220,14 +3251,14 @@ theorem factsHold_of_agreement {st : State σ} (hw : st.WellFormed = true)
 /-! ## Extending a state -/
 
 theorem extendsWhere_refl (P : SValuation → Prop) (st : State σ) : State.ExtendsWhere P st st :=
-  ⟨fun _ h => h, fun f hf => ⟨f, hf, rfl, rfl, rfl, fun _ _ h => h⟩, fun e he => ⟨e, he, rfl, fun _ _ h => h⟩⟩
+  ⟨fun _ h => h, fun f hf => ⟨f, hf, rfl, rfl, rfl, rfl, fun _ _ h => h⟩, fun e he => ⟨e, he, rfl, fun _ _ h => h⟩⟩
 
 theorem extendsWhere_trans {P : SValuation → Prop} {a b c : State σ} (h1 : State.ExtendsWhere P a b)
     (h2 : State.ExtendsWhere P b c) : State.ExtendsWhere P a c := by
   refine ⟨fun n hn => h2.1 n (h1.1 n hn), fun f hf => ?_, fun e he => ?_⟩
-  · obtain ⟨f1, hf1, hs1, hr1, ht1, hc1⟩ := h1.2.1 f hf
-    obtain ⟨f2, hf2, hs2, hr2, ht2, hc2⟩ := h2.2.1 f1 hf1
-    exact ⟨f2, hf2, hs2.trans hs1, hr2.trans hr1, ht2.trans ht1, fun v hv hc => hc2 v hv (hc1 v hv hc)⟩
+  · obtain ⟨f1, hf1, hs1, hr1, ht1, hb1, hc1⟩ := h1.2.1 f hf
+    obtain ⟨f2, hf2, hs2, hr2, ht2, hb2, hc2⟩ := h2.2.1 f1 hf1
+    exact ⟨f2, hf2, hs2.trans hs1, hr2.trans hr1, ht2.trans ht1, hb2.trans hb1, fun v hv hc => hc2 v hv (hc1 v hv hc)⟩
   · obtain ⟨e1, he1, hs1, hc1⟩ := h1.2.2 e he
     obtain ⟨e2, he2, hs2, hc2⟩ := h2.2.2 e1 he1
     exact ⟨e2, he2, hs2.trans hs1, fun v hv hc => hc2 v hv (hc1 v hv hc)⟩
@@ -3270,7 +3301,7 @@ theorem factsHold_of_extends {P : SValuation → Prop} {st st' : State σ} (hw :
     {entry now : Store} {history : σ.History} (h : FactsHold σ st' v entry now history) :
     FactsHold σ st v entry now history := by
   intro fact hf hc
-  obtain ⟨f', hf', hst, hsrc, hroute, hcond⟩ := hx.2.1 fact hf
+  obtain ⟨f', hf', hst, hsrc, hroute, _, hcond⟩ := hx.2.1 fact hf
   obtain ⟨h1, h2⟩ := h f' hf' (hcond v hP hc)
   rw [hst] at h1
   have hfs := (wf_parts hw).2.2.2 fact hf

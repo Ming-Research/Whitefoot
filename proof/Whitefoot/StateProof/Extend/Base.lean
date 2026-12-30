@@ -296,11 +296,21 @@ structure FactOk (st : State σ) (f : Fact) : Prop where
   inScope : f.stated.scoped = true
   route : st.routeReads f.route = true
   stable : f.stated.stable = true
-  source : (f.route.isNone || f.source == .call || f.source == .join || f.source == .row) = true
+  source : st.factSourceOk f = true
 
 theorem FactOk.mono {st T : State σ} (hn : NodesKept st T) (hc : NoConst T) {f : Fact} (h : FactOk st f) :
     FactOk T f :=
-  ⟨readsValues_mono hn hc h.reads, h.inScope, routeReads_mono hn hc h.route, h.stable, h.source⟩
+  by
+    refine ⟨readsValues_mono hn hc h.reads, h.inScope, routeReads_mono hn hc h.route, h.stable, ?_⟩
+    have src := h.source
+    unfold State.factSourceOk at src ⊢
+    cases e : f.backExit with
+    | none => rw [e] at src; exact src
+    | some d =>
+      rw [e] at src
+      simp only [Bool.and_eq_true, List.all_eq_true] at src ⊢
+      obtain ⟨⟨⟨origin, before⟩, after⟩, names⟩ := src
+      exact ⟨⟨⟨origin, hn.isVer before⟩, hn.isVer after⟩, fun x hx => hn.isVal (names x hx)⟩
 
 /-- What a well-formed state asks of a carried form. -/
 def CarriedOk (st : State σ) (c : CarriedForm) : Prop :=
@@ -439,7 +449,7 @@ theorem Adds.trans {a b c : State σ} (h1 : Adds a b) (h2 : Adds b c) : Adds a c
     fun f h => h2.facts f (h1.facts f h), h2.joins.trans h1.joins, fun x h => h2.carried x (h1.carried x h)⟩
 
 theorem Adds.extends {st T : State σ} (h : Adds st T) : st.Extends T := by
-  refine ⟨⟨h.nodes, fun f hf => ⟨f, h.facts f hf, rfl, rfl, rfl, fun _ _ hc => hc⟩, fun e he => ?_⟩, ?_⟩
+  refine ⟨⟨h.nodes, fun f hf => ⟨f, h.facts f hf, rfl, rfl, rfl, rfl, fun _ _ hc => hc⟩, fun e he => ?_⟩, ?_⟩
   · exact ⟨e, by rw [h.joins]; exact he, rfl, fun _ _ hc => hc⟩
   · intro c hc
     exact h.carried c hc

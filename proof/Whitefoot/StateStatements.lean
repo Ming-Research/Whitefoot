@@ -446,6 +446,7 @@ wherever the old one does, and so is each join it records. -/
 def ExtendsWhere (P : SValuation → Prop) (st st' : State σ) : Prop :=
   (∀ n ∈ st.nodes, n ∈ st'.nodes) ∧
   (∀ f ∈ st.facts, ∃ f' ∈ st'.facts, f'.stated = f.stated ∧ f'.source = f.source ∧ f'.route = f.route ∧
+    f'.backExit = f.backExit ∧
     ∀ v, P v → v.holds f.cond = true → v.holds f'.cond = true) ∧
   (∀ e ∈ st.joins, ∃ e' ∈ st'.joins, e'.2 = e.2 ∧ ∀ v, P v → v.holds e.1 = true → v.holds e'.1 = true)
 
