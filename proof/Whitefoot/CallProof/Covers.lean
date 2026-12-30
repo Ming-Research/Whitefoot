@@ -810,7 +810,7 @@ theorem rangeBelow_alike {y y' x : Sel} {t t' : T} {lo hi : Nat} (same : t = t' 
       · cases h
       · rename_i plain
         cases h
-        refine ⟨_, ite_eq_right plain, rfl, ?_, fun h => (plain h).elim⟩
+        refine ⟨_, ite_eq_right plain, rfl, ?_, fun h => (plain ((RunBase.advance_keyed b lo).symm.trans h)).elim⟩
         show (es.drop lo).take (hi - lo) <+: ((es ++ rest).drop lo).take (hi - lo)
         rw [List.drop_append, List.take_append]
         exact List.prefix_append _ _
