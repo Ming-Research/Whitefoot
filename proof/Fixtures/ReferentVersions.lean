@@ -645,6 +645,9 @@ private def linkedCuts (p : SuppliedCallStates.Prog) (fn op : String) (expected 
         | throw s!"{op} did not distinguish the old version"
       unless contentB next values root && ownWritesB next values returned root do
         throw s!"{op} left an absent, mistyped or stale version of {root}"
+      if op == "take_back" then
+        unless removalTarget before call.info w b returned root do
+          throw "take_back selected the wrong window, length or slot"
       if readBack then
         -- Both calls in growing change length. Neither can use the
         -- unchanged-path alternative for the length word.
@@ -663,6 +666,7 @@ private def linkedCuts (p : SuppliedCallStates.Prog) (fn op : String) (expected 
 
 #eval show IO Unit from do
   for p in [takingStates, takingWhole] do
+    FirstCaseCorners.expectNone p.what <| CallForms.checkEnd p.text p.picks 7 (typed := p.typed)
     if let .error why := linkedCuts p "f" "take_back" then throw (IO.userError s!"{p.what}: {why}")
 
 /-- The first removal shifts 7 to the front. The second must return it.
