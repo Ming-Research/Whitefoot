@@ -421,6 +421,45 @@ private def interleavedReports (record : Bool) : Option Bool := do
 #guard interleavedReports true == some true
 #guard interleavedReports false == some true
 
+/-- Both strands are ready at the same window entry. Returning from
+one invocation changes only its own window and retires only its frame. -/
+private def interleavedWindows (record childFirst : Bool) : Option Bool := do
+  let slots := Ty.prelude "Slots" [u8] [.lit 1]
+  let vacant ← emptyWindow slots 1
+  let c ← link [("place_back", [slots, u8])] fun defs i a =>
+    let p := Place.binding a
+    match defs, i with
+    | _, 0 => .finish (.start (.source 1) [] none (.source 1) none)
+    | [put], 1 => .write (p "w") (.owned vacant)
+        (put.invoke [borrow a "w", value (byte (if a.1.isEmpty then 7 else 8))] (p "done") (.source 2))
+    | _, _ => .outside "end of prefix"
+  let advance := fun (m : Machine PC) s => stepBy c {} m s
+  let both ← [[], [], [0]].foldlM advance (Machine.start c record)
+  let x : StrandId := if childFirst then [0] else []
+  let y : StrandId := if childFirst then [] else [0]
+  let f ← (readyOf both).lookup x
+  let g ← (readyOf both).lookup y
+  guard (f.act != g.act && f.point == .enter 0 && g.point == f.point)
+  let window := fun (id : StrandId) => Place.binding (id, 0) "w"
+  let item := fun (id : StrandId) => Held.owned (byte (if id.isEmpty then 7 else 8))
+  let kept := fun (m : Machine PC) =>
+    m.store.get? (Place.binding g.act "window") == some (.ref (window y)) &&
+    m.store.get? (Place.binding g.act (entryName "window")) == some (.ref (window y)) &&
+    m.store.get? (Place.binding g.act "value") == some (item y) &&
+    m.store.get? (window y) == some (.owned vacant)
+  let middle ← advance both x
+  guard (kept both && kept middle && !middle.store.acts.contains f.act &&
+    ((readyOf middle).lookup y).any fun h => h.act == g.act && h.point == g.point)
+  let last ← advance middle y
+  let written := fun (m : Machine PC) (id : StrandId) =>
+    m.store.get? ((window id).below (Layout.slotPath 0)) == some (item id)
+  return written middle x && written last x && written last y &&
+    !last.store.acts.contains g.act && (record || last.trace.isEmpty)
+
+#guard interleavedWindows true true == some true
+#guard interleavedWindows true false == some true
+#guard interleavedWindows false true == some true
+
 /-- A read-only share and a share of it keep the same identity. Test
 the handle retained from begin through the point, before completion. -/
 private def readers : Option Bool := do
