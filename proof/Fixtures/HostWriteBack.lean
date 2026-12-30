@@ -115,10 +115,11 @@ private def byte (n : Int) : Held := .owned (codeV n)
 
 /-- Check the selected order, the contents before and after delivery, and
 the result binding separately. A short answer leaves the second byte alone. -/
-private def rangeResult (values : List Held) : Option (Bool × List (Option Int) × List (Option Int) × Option Int) := do
+private def rangeResult (values : List Held) (claimed : Option (List Held) := none) :
+    Option (Bool × List (Option Int) × List (Option Int) × Option Int) := do
   let p := filling values
   let l ← p.linked
-  let call ← (SuppliedCallEnds.endsOf p l).find? (·.kind == "host, waiting")
+  let call ← (SuppliedCallEnds.endsOf p l none claimed).find? (·.kind == "host, waiting")
   let [atEnd] := call.ends | none
   let base := Place.binding ([], 0) (binderName "v" [0])
   let cells := [base.below (Layout.slotPath 0), base.below (Layout.slotPath 1)]
@@ -136,6 +137,11 @@ private def rangeResult (values : List Held) : Option (Bool × List (Option Int)
   (some (true, [some 10, some 11], [some 10, some 11], some 7))
 #eval StartedArguments.expect "a short range write" (rangeResult [byte 10])
   (some (true, [some 10, some 4], [some 10, some 4], some 7))
+#eval StartedArguments.expect "an empty answer preserves the entire range" (rangeResult [])
+  (some (true, [some 3, some 4], [some 3, some 4], some 7))
+-- Keep the execution fixed and change only the claimed production event.
+#eval StartedArguments.expect "the bytes in reverse order do not describe the call"
+  (rangeResult [byte 10, byte 11] (some [byte 11, byte 10])) none
 #eval StartedArguments.expect "the second element has the wrong type" (rangeResult [byte 10, .owned .unit])
   (some (false, [some 10, none], [some 10, none], some 7))
 
