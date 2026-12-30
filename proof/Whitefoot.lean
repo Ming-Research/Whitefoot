@@ -2620,6 +2620,7 @@ import Whitefoot.DescribeProof.Expressions.ExchangeRecords
 import Whitefoot.DescribeProof.Expressions.ExchangeStore
 import Whitefoot.DescribeProof.Expressions.ExchangeStops
 import Whitefoot.DescribeProof.Expressions.ExchangeTaken
+import Whitefoot.DescribeProof.Expressions.ExchangeThrough
 import Whitefoot.DescribeProof.Expressions.ExchangeTypes
 import Whitefoot.DescribeProof.Expressions.GuardSite
 import Whitefoot.DescribeProof.Expressions.Guards

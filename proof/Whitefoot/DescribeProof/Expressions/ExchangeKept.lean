@@ -78,9 +78,9 @@ theorem ordinary_after_operand {act : ActId} {S T : State σ} {s t : Store} {v w
     rw [unprojected own']
     dsimp only at named ⊢
     split at named
-    · next empty => rw [if_pos empty]; exact named
+    · next empty => rw [ite_eq_left empty]; exact named
     · next steps =>
-      rw [if_neg steps, h.content (h.version hv), h.type (h.version hv)]
+      rw [ite_eq_right steps, h.content (h.version hv), h.type (h.version hv)]
       split at named
       · next u ty content type =>
         rw [content, type]
