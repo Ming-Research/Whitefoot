@@ -127,11 +127,17 @@ def updates (p : Prog) (saved : Place → Place := id) : List Update :=
         let made := (← ks[ks.length - later.length - 1]?).prev
         let g ← StatementInstances.atPoint made
         guard (g.act == act)
-        let some (.ok store events (.host ..)) := rowOf l made [] g | none
+        let some (.ok store events (.host _ _ waits dest _ _)) := rowOf l made [] g | none
         let size := (made.afterRow [] store events).trace.size
         let call ← (SuppliedCallEnds.endsOf p l).find? fun c => c.kind.startsWith "host" && c.after.trace.size == size
         let [atEnd] := call.ends | none
-        let .owned v := p.env.inputs.hostOutcome g.origin (made.counts g.origin).hostCalls | none
+        -- These single-strand runs have no intervening steps by other strands.
+        -- Production ends before the resume marker and the destination write.
+        let k := (made.counts g.origin).hostCalls
+        let resume : List Event := if waits then [⟨[], .hostResume k, g.origin, false⟩] else []
+        let write : Event := ⟨[], .access { kind := .write, place := dest }, g.origin, false⟩
+        guard (call.moment.trace == (atEnd.trace ++ resume.toArray).push write)
+        let .owned v := p.env.inputs.hostOutcome g.origin k | none
         return ([v], atEnd)) saved
 
 private def held (pos : SPos) : Update := { pos, place := true, valid := true, typed := true, regions := true }
