@@ -328,6 +328,36 @@ compare them at. The empty one loses the handle, which no state holds. -/
 #eval OwnFixture.expectEq "a discarded result under an empty walk" (discardedReport true)
   (some 0, [("StartsWalkTheirType", "function 1 node 1")], false, 1, 0, 0)
 
+/-- Reuse the handle result type at a supplied entry with no source node.
+The next phase has the same function and instance, but cannot start a child. -/
+private def suppliedStart : NodeMap Nat OwnFixture.T where
+  node _ := none
+  supplied
+    | 0 => some ⟨1, 0, true, none⟩
+    | 1 => some ⟨1, 0, false, none⟩
+    | _ => none
+
+example : ¬ StartWalkAgrees OwnFixture.cells (discardedHandle true).prog suppliedStart
+    (.start 0 [] none 2 (some fun _ => [])) := by
+  rintro ⟨fn, entry, walk⟩
+  change some 1 = some fn at entry
+  obtain rfl := Option.some.inj entry
+  have value := congrFun (Option.some.inj walk) (Owned.handle ([0], 0))
+  change ([] : List ObjId) = [([0], 0)] at value
+  cases value
+
+example : ¬ StartWalkAgrees OwnFixture.cells (discardedHandle false).prog suppliedStart
+    (.start 1 [] none 2 (some (releaseWalk OwnFixture.cells "Shared"))) := by
+  rintro ⟨fn, entry, _⟩
+  change none = some fn at entry
+  cases entry
+
+example : ¬ StartWalkAgrees OwnFixture.cells (discardedHandle false).prog suppliedStart
+    (.start 3 [] (some (Place.binding ([], 0) "h")) 2 none) := by
+  rintro ⟨fn, entry, _⟩
+  change none = some fn at entry
+  cases entry
+
 /-- The premise refuses the empty walk. -/
 example : ¬ StartWalkAgrees OwnFixture.cells (discardedHandle true).prog
     (fun p : OwnFixture.Pt => some p) (.start (1, 0) [] none (0, 1) (some fun _ => [])) := by
