@@ -58,6 +58,43 @@ end Kernel.MemberEntry
 namespace Kernel.MemberEntry
 open CallProof StateProof StateProof.HeaderBinder
 
+private theorem startsGrow {code : Started SiteCode} {env : Env} {m n : Machine SourcePt}
+    (path : Reaches code env m n) (inv : FrameStep.Inv m) (o : StrandId) :
+    (m.counts o).started ≤ (n.counts o).started := by
+  induction path with
+  | refl => exact Nat.le_refl _
+  | step _ _ _ _ step _ ih =>
+    have rel := FrameStep.stepAt_rel inv step
+    exact Nat.le_trans (rel.grow o).2 (ih rel.now)
+
+/-- A root can have left the store by the launch. Each prior activation
+was issued before this child, even when the roots are from different turns. -/
+theorem freshFromHistory {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st : Strand SourcePt} {g : Frame SourcePt} {es : Entries}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+    (run : RunTo code env ms p) (L : MemberLaunch code env ms p j st g es cs q y k)
+    {σ : StateSetting} {s : State σ} {a : ArrivalAt σ} {name : String}
+    (past : ∀ r ∈ s.roots, ∀ d, a.place r.1 = some d →
+      ∃ i ≤ j, (ms i).store.rootExists d.root = true) :
+    FreshPlacement s a (.binding (y,0) name) := by
+  intro r mem d placed
+  apply ov_overlaps_of_root
+  intro equal
+  obtain ⟨i, le, present⟩ := past r mem d placed
+  rw [equal] at present
+  change (ms i).store.acts.contains (y,0) = true at present
+  have bound := Nat.le_of_lt L.begins.lt
+  have reached := run.started (Nat.le_trans le bound)
+  have used : Launch.Used (ms i) y :=
+    (Launch.reachedValid reached).acts _ (List.contains_iff_mem.mp present)
+  have grow := startsGrow (run.reaches le bound)
+    (FrameStep.inv_reaches reached (FrameStep.inv_start code)) g.origin
+  rw [L.id] at used
+  exact Launch.Used.fresh (m := ms i) (o := g.origin)
+    (Nat.le_trans grow (Nat.le_add_right _ k.index)) used
+
+#print axioms freshFromHistory
+
 section
 variable {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
     {env : Env} {ms : Nat → Machine SourcePt} {p j : Nat} {st : Strand SourcePt}
@@ -88,7 +125,7 @@ include values atSite loop found hl hw hw' added fresh val ver localRoot noEntry
 /-- Extend the entering logical store at the fresh member binding only.
 The physical birth supplies the value and the bounds. Other observations,
 including those through formal captures, stay in the entering model. -/
-private theorem binderModel
+theorem placedBinder
     (apart : FreshPlacement s a (.binding (y,0) b.root))
     (typed : ∀ z : Int, 0 ≤ z → z < 2^64 → typedHeld σ (.owned (.int 64 false z)) (σ.int 64 false) = true)
     {refs inside} (caller : g.point.caller = some (.launch (some (lower,upper)) refs inside)) :
@@ -145,7 +182,7 @@ theorem launchedBinder
       CoversUnder σ T model (({w with place := model.place} : SValuation).supply
         [(b.value, some (.owned (.int 64 false (lower + k.index))))]) := by
   obtain ⟨model, _, home, installed, get, _, _, reads, covers⟩ :=
-    binderModel values atSite loop found hl hw hw' added fresh val ver localRoot noEntry low high
+    placedBinder values atSite loop found hl hw hw' added fresh val ver localRoot noEntry low high
       lv uv prior free counts counter apart typed caller
   exact ⟨model, home, installed.trans get.symm, reads, covers⟩
 
@@ -165,22 +202,14 @@ theorem indexedBinder
       ReadsKept s (evalAll σ w s) a model (fun _ => false) ∧
       CoversUnder σ T model (({w with place := model.place} : SValuation).supply
         [(b.value, some (.owned (.int 64 false (lower + k.index))))]) := by
-  have apart : FreshPlacement s a (.binding (y,0) b.root) := by
-    intro r mem d placed
-    apply ov_overlaps_of_root
-    intro equal
-    have present := live r mem d placed
-    rw [equal] at present
-    change (ms j).store.acts.contains (y,0) = true at present
-    have used : Launch.Used (ms j) y :=
-      (Launch.reachedValid L.begins.begins.running.1).acts _ (List.contains_iff_mem.mp present)
-    rw [L.id] at used
-    exact Launch.Used.fresh (m := ms j) (o := g.origin) (Nat.le_add_right _ k.index) used
-  exact binderModel values atSite loop found hl hw hw' added fresh val ver localRoot noEntry low high
+  have apart : FreshPlacement s a (.binding (y,0) b.root) :=
+    freshFromHistory run L fun r mem d placed => ⟨j, Nat.le_refl _, live r mem d placed⟩
+  exact placedBinder values atSite loop found hl hw hw' added fresh val ver localRoot noEntry low high
       lv uv prior free counts counter apart typed caller
 
 end
 
+#print axioms placedBinder
 #print axioms indexedBinder
 #print axioms launchedBinder
 

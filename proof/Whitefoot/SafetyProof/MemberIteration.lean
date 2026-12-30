@@ -311,7 +311,8 @@ theorem iterationHeaderModel {R : Reader} {src : SourceProgram} {start : EntrySt
       a.store.get? pu = some (.owned (.int 64 false upper)) →
       entering.has (entryVerName b.root) = false →
       (∀ n ∈ T.nodes, b.root ∉ n.placeRoots) →
-      (∀ r ∈ entering.roots, ∀ d, a.place r.1 = some d → (ms j).store.rootExists d.root = true) →
+      (∀ r ∈ entering.roots, ∀ d, a.place r.1 = some d →
+        ∃ i ≤ j, (ms i).store.rootExists d.root = true) →
       (es[k.index]'L.index).2.head? = some (b.root, Held.owned (.int 64 false (lower + k.index))) ∧
       c.table.lookup {fn := fn.name, pos := site.first, tag := "header"} = some (.header e acts clean) ∧
       c.nexts.lookup {fn := fn.name, pos := site.first, tag := "header"} = none ∧
@@ -372,11 +373,12 @@ theorem iterationHeaderModel {R : Reader} {src : SourceProgram} {start : EntrySt
     apply free n
     rw [added.nodes]
     exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hn)
-  have issued : ∀ r ∈ s.roots, ∀ d, a.place r.1 = some d → (ms j).store.rootExists d.root = true := by
+  have issued : FreshPlacement s a (.binding (y,0) b.root) := by
+    apply freshFromHistory run L
     rw [kept.roots]
     exact live
   obtain ⟨model, version, home, installed, physical, places, roots, _, covers⟩ :=
-    indexedBinder values atSite loop found hl read.wf.wellFormed wf added unused.new
+    placedBinder values atSite loop found hl read.wf.wellFormed wf added unused.new
       (fresh_ne_entry fv) (fresh_ne_entry fr) localRoot absent low high lv uv read.covers
       unchanged counts counter issued (siteCounterTyped (R.code src).base.source) caller
   exact ⟨model, version, home, installed, physical, places, roots, covers⟩
