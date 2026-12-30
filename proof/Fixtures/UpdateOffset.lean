@@ -71,6 +71,22 @@ private def projected (target src : RPlace T) (borrow joined : Bool) : List Stri
      projected (at_ "v" [slot 0, .field 0]) field borrow false])
   (List.replicate 2 [["OWN-17"], ["OWN-17"], ["REF-2"], [], [], []])
 
+/- Both references capture the same bounds, on the same or separate owners. -/
+private def relativeSource (owner : String) (borrow : Bool) : Bool :=
+  let src := via "r" [slot 0, .field 0]
+  let b : Body T := { offsets := #[none, none, some (src, .bare)] }
+  let c := ctxAt cells (fun _ _ => false) b 0
+  let run := fun x => Loc.path (at_ x [.range "Slots<Box<u64>>" 3 4])
+  let st := ({} : AState T).bindRef "r" [run "v"] {} true
+  let st := st.bindRef "t" [run owner] {} true
+  let target := via "t" [slot 0]
+  let p := at_ "a" [.index "Slots<u64>" 2]
+  updateSourcesLive c st target [if borrow then .ref p else .own (bare p)]
+
+#eval expectEq "the same relative slot is absent in either argument mode"
+  ([false, true].map fun borrow => ["w", "v"].map fun x => relativeSource x borrow)
+  [[true, false], [true, false]]
+
 /- A read of s.0 can be two selectors deep, or at either end of a range.
    Each case has its own bounds, independent of the choice of target. -/
 private def nestedRules (target : String) : List (List String) :=

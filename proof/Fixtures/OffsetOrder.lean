@@ -199,6 +199,18 @@ private def guardCase : Option Lowered := do
   (guardCase.map fun L => OwnStuck.verdict (withSources L #[none, some (via "r", .bare)]))
   (some (none, true, true))
 
+private def guardRules (taken : String) : Option (List String) := do
+  let L ← guardCase
+  let b ← (withSources L #[none, some (via "r", .bare)]).prog.head?
+  let c := ctxAt cells (fun _ _ => false) b 2
+  let st : AState T := { live := ["h", "i", "w"], scope := ["h", "i", "w", "r", "v"] }
+  let before := consumeEffect c (st.bindRef "r" [.path (B "i")]) (B taken)
+  let e := Ev.atomicBegin "v" (B "h") { guard := [via "v" [.index slotsTy 1]] }
+  return (evStep c before e).2.map (·.rule)
+
+#eval expectEq "binding the atomic state does not revive the guard's index holder"
+  (["w", "i"].map guardRules) [some [], some ["REF-2"]]
+
 /-- A separate read can give the right order for an owned base, but it
 precedes the call in which the source forms the direct borrow. -/
 private def borrowed (prior : List (Ev T)) (offsets : Sources := #[]) : Option (List Bool) :=
