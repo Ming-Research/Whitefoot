@@ -1579,12 +1579,13 @@ def checkedBase (st : State σ) (versions : String → Option String)
   let base ← st.tyOf actual
   let part ← pathTy σ base path
   guard (σ.sameTy ty part)
+  -- Its dependencies must precede even the private snapshot of this observation.
+  let (st, y) := st.privateOperand ("selected for " ++ actual) sv ty
   let (st, x) := if path.isEmpty then (st, actual)
     else
       -- A path read starts at a version, even for a private observation.
       let (st, ver) := st.privateNode ("snapshot of " ++ actual) (.ver (.value actual)) base
       st.privateOperand ("part of " ++ actual) (.read ver path) ty
-  let (st, y) := st.privateOperand ("selected for " ++ actual) sv ty
   return st.privateOperand ("checked " ++ m ++ " of " ++ actual) (.checkedMeasure x y m) ty
 
 /-- The value the measure `m` along `path` below what the reference value

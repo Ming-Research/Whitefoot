@@ -223,9 +223,7 @@ theorem Chosen.agrees (laws : StateLaws σ) {st s t : State σ} {v : SValuation}
     (partType : pathTy σ base (suffix.canonical st.canon) = some ty)
     (absent : defaultHeld σ ty = none)
     (held : Holds1 t v actual W base) (typed : σ.typed W base = true)
-    (chooses : v.choosesIn st) (stored : ownedAt store q = some W)
-    (older : ∀ sv, st.measureSource versions ref suffix b.label = some (ty, sv) →
-      ∀ n : SNode σ, n.kind = .val sv → n.ty = ty → ∀ y ∈ n.reads, st.has y = true) :
+    (chooses : v.choosesIn st) (stored : ownedAt store q = some W) :
     Realized t v (frameOf σ t (evalAll σ v t) entry now history) b := by
   unfold Realized
   cases original : evalVal σ.toRelSetting (frameOf σ t (evalAll σ v t) entry now history)
@@ -259,7 +257,7 @@ theorem Chosen.agrees (laws : StateLaws σ) {st s t : State σ} {v : SValuation}
     obtain ⟨first, leads⟩ := choice.plain laws capture plain
     obtain ⟨u, actualPart, fits, number⟩ := plain_occurrence laws well later more made found indices
       positions typeOf partType absent held typed (Option.isSome_iff_exists.2 ⟨z, original⟩)
-      chooses choice.one choice.version capture plain first leads stored older
+      chooses choice.one choice.version capture plain first leads stored
     exact ⟨(held_number later actualPart entry now history b.label).trans (number.symm.trans original),
       fun _ => ⟨u, ty, actualPart, fits⟩⟩
 
@@ -484,11 +482,7 @@ theorem prepared_plain (laws : StateLaws σ) {b : Binding} {m : ReadMap}
         (if moment then versions else st.rootVer) whole ref q ks base target p src ∧
         target.capture = .plain ∧ st.projectionOf target.root = none)
     (positions : ∀ actual path, u.mapped m = some actual → pathFrom actual b.base = some path →
-      ∀ i ∈ path.subscripts, MappedContent σ t v (frameOf σ t (evalAll σ v t) entry now history) i)
-    (older : ∀ moment ref actual path ty sv, u.selection = some moment → m.name u.root = some ref →
-      u.mapped m = some actual → pathFrom actual b.base = some path →
-      st.measureSource (if moment then versions else st.rootVer) ref path b.label = some (ty, sv) →
-      ∀ n : SNode σ, n.kind = .val sv → n.ty = ty → ∀ y ∈ n.reads, st.has y = true) :
+      ∀ i ∈ path.subscripts, MappedContent σ t v (frameOf σ t (evalAll σ v t) entry now history) i) :
     Realized t v (frameOf σ t (evalAll σ v t) entry now history) b := by
   obtain ⟨moment, ref, actual, path, ty, base, e, q, ks, W, time, name, target, found, named,
     indices, declared, pathType, absent, checked, lookup, shape, refers, stored, held, fits⟩ :=
@@ -496,6 +490,5 @@ theorem prepared_plain (laws : StateLaws σ) {b : Binding} {m : ReadMap}
   obtain ⟨_, _, _, _, selected, capture, plain⟩ := route moment ref e q ks base time name lookup shape refers
   exact Chosen.agrees laws selected capture plain well later more checked found named indices
     (positions actual path target found) declared pathType absent held fits chooses stored
-    (fun sv => older moment ref actual path ty sv time name target found)
 
 end Kernel.ContractMeasures

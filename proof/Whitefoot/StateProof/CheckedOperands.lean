@@ -72,6 +72,7 @@ theorem checkedBase_spec (laws : StateLaws σ) {st s : State σ} {versions : Str
       st.measureSource versions ref suffix m = some (ty, sv) ∧ st.tyOf actual = some base ∧
       pathTy σ base (suffix.canonical st.canon) = some ty ∧
       ActualPart s actual x base ty (suffix.canonical st.canon) ∧
+      Grow (st.privateOperand ("selected for " ++ actual) sv ty).1 s ∧
       (⟨y, .val sv, ty⟩ : SNode σ) ∈ s.nodes ∧
       (⟨k, .val (.checkedMeasure x y m), ty⟩ : SNode σ) ∈ s.nodes := by
   unfold State.checkedBase at made
@@ -82,32 +83,64 @@ theorem checkedBase_spec (laws : StateLaws σ) {st s : State σ} {versions : Str
   have eq := laws.same_ty _ _ (of_guard_some same)
   subst part
   let path := suffix.canonical st.canon
-  let obs := if path.isEmpty then (st, actual) else
-    let (u, ver) := st.privateNode ("snapshot of " ++ actual) (.ver (.value actual)) base
+  let sel := st.privateOperand ("selected for " ++ actual) sv ty
+  obtain ⟨g, facts, hy⟩ := privateNode_spec laws st _ (.val sv) ty
+    (nameFree_prefix st "selected for " actual (by decide))
+  let obs := if path.isEmpty then (sel.1, actual) else
+    let (u, ver) := sel.1.privateNode ("snapshot of " ++ actual) (.ver (.value actual)) base
     u.privateOperand ("part of " ++ actual) (.read ver path) ty
-  have observed : Grow st obs.1 ∧ obs.1.facts = st.facts ∧ ActualPart obs.1 actual obs.2 base ty path := by
+  have observed : Grow sel.1 obs.1 ∧ obs.1.facts = sel.1.facts ∧ ActualPart obs.1 actual obs.2 base ty path := by
     unfold obs
     split
     · next empty => exact ⟨Grow.refl _, rfl, .inl ⟨List.isEmpty_iff.1 empty, rfl⟩⟩
-    · let snap := st.privateNode ("snapshot of " ++ actual) (.ver (.value actual)) base
-      obtain ⟨g, facts, hv⟩ := privateNode_spec laws st _ (.ver (.value actual)) base
-        (nameFree_prefix st "snapshot of " actual (by decide))
+    · let snap := sel.1.privateNode ("snapshot of " ++ actual) (.ver (.value actual)) base
+      obtain ⟨g, facts, hv⟩ := privateNode_spec laws sel.1 _ (.ver (.value actual)) base
+        (nameFree_prefix sel.1 "snapshot of " actual (by decide))
       obtain ⟨h, more, hx⟩ := privateNode_spec laws snap.1 _ (.val (.read snap.2 path)) ty
         (nameFree_prefix snap.1 "part of " actual (by decide))
       exact ⟨g.trans h, more.trans facts, .inr ⟨snap.2, h.mem _ hv, hx⟩⟩
-  let sel := obs.1.privateOperand ("selected for " ++ actual) sv ty
-  obtain ⟨g, facts, hy⟩ := privateNode_spec laws obs.1 _ (.val sv) ty
-    (nameFree_prefix obs.1 "selected for " actual (by decide))
-  let out := sel.1.privateOperand ("checked " ++ m ++ " of " ++ actual) (.checkedMeasure obs.2 sel.2 m) ty
-  have fresh : NameFree sel.1 (sel.1.unused ("checked " ++ m ++ " of " ++ actual)) := by
+  let out := obs.1.privateOperand ("checked " ++ m ++ " of " ++ actual) (.checkedMeasure obs.2 sel.2 m) ty
+  have fresh : NameFree obs.1 (obs.1.unused ("checked " ++ m ++ " of " ++ actual)) := by
     rw [String.append_assoc, String.append_assoc]
     exact nameFree_prefix _ "checked " _ (by decide)
-  obtain ⟨h, more, hk⟩ := privateNode_spec laws sel.1 _ (.val (.checkedMeasure obs.2 sel.2 m)) ty fresh
+  obtain ⟨h, more, hk⟩ := privateNode_spec laws obs.1 _ (.val (.checkedMeasure obs.2 sel.2 m)) ty fresh
   have output : out = (s, k) := Option.some.inj result
   rw [← (Prod.mk.inj (show (out.1, out.2) = (s, k) from output)).1,
     ← (Prod.mk.inj (show (out.1, out.2) = (s, k) from output)).2]
-  exact ⟨observed.1.trans (g.trans h), more.trans (facts.trans observed.2.1),
-    base, ty, sv, obs.2, sel.2, source, actualTy, pathTy', observed.2.2.grow (g.trans h), h.mem _ hy, hk⟩
+  exact ⟨g.trans (observed.1.trans h), more.trans (observed.2.1.trans facts),
+    base, ty, sv, obs.2, sel.2, source, actualTy, pathTy', observed.2.2.grow h,
+    observed.1.trans h, (observed.1.trans h).mem _ hy, hk⟩
+
+/-- The selected operand is allocated first. Even when it reuses an old
+node, all of its dependencies belong to the state before this occurrence. -/
+theorem privateOperand_older {st t : State σ} {hint : String} {sv : SVal} {ty : σ.Ty}
+    (later : t.WellFormed = true) (grow : Grow (st.privateOperand hint sv ty).1 t)
+    (n : SNode σ) (kind : n.kind = .val sv) : ∀ y ∈ n.reads, st.has y = true := by
+  obtain ⟨pre, eq⟩ := grow.nodes
+  have ordered := (wf_parts later).2.1
+  rw [eq] at ordered
+  have prior := readsOlder_suffix pre ordered
+  unfold State.privateOperand State.privateNode at prior
+  intro y hy
+  unfold SNode.reads at hy
+  rw [kind] at hy
+  split at prior
+  · next old found =>
+    have mem := List.mem_of_find?_eq_some found
+    have same := List.find?_some found
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at same
+    have read : y ∈ old.reads := by
+      unfold SNode.reads
+      rw [same.1]
+      exact hy
+    obtain ⟨_, hm, rfl⟩ := readsOlder_mem st.nodes prior old mem y read
+    exact has_of_mem hm
+  · have fresh : st.has (st.unused hint) = false := (unused_apart st hint []).2.1
+    unfold State.addNode at prior
+    rw [fresh, if_neg Bool.false_ne_true] at prior
+    have read : y ∈ (⟨st.unused hint, .val sv, ty⟩ : SNode σ).reads := hy
+    obtain ⟨_, hm, rfl⟩ := (readsOlder_cons prior).1 y read
+    exact has_of_mem hm
 
 /-- An operand built over earlier names reads the same content after the
 other private nodes of this and subsequent occurrences have been added. -/
@@ -145,11 +178,10 @@ theorem checkedBase_keeps (laws : StateLaws σ) {st s t : State σ} {versions : 
     (part : W.at? q = some u)
     (selected : ∀ sv, st.measureSource versions ref suffix m = some (ty, sv) →
       ∀ n : SNode σ, n.kind = .val sv → n.ty = ty →
-        (∀ y ∈ n.reads, st.has y = true) ∧
         ∀ z, σ.measure ty m u = some z →
           ∃ b, nodeContent σ v (evalAll σ v st) st.tyOf n = some (.owned b) ∧ σ.measure ty m b = some z) :
     Holds1 t v k u ty ∧ σ.typed u ty = true := by
-  obtain ⟨grow, _, base', ty', sv, x, y, source, actualTy, path, obs, operand, checked⟩ :=
+  obtain ⟨grow, _, base', ty', sv, x, y, source, actualTy, path, obs, prior, operand, checked⟩ :=
     checkedBase_spec laws made
   have sameBase := Option.some.inj (actualTy.symm.trans typeOf)
   subst base'
@@ -158,7 +190,8 @@ theorem checkedBase_keeps (laws : StateLaws σ) {st s t : State σ} {versions : 
   have declared := measureSource_declared source
   obtain ⟨got, fits⟩ := (obs.grow more).content laws later actualValue typed walk part
   obtain ⟨z, value, _⟩ := laws.measure_present ty m u fits declared
-  obtain ⟨older, numbers⟩ := selected sv source ⟨y, .val sv, ty⟩ rfl rfl
+  have older := privateOperand_older later (prior.trans more) ⟨y, .val sv, ty⟩ rfl
+  have numbers := selected sv source ⟨y, .val sv, ty⟩ rfl rfl
   obtain ⟨b, content, same⟩ := numbers z value
   have held := (privateContent_grow v well later (grow.trans more) _ older).trans content
   exact ⟨⟨⟨_, more.mem _ checked, rfl, rfl, _, rfl⟩,
@@ -554,9 +587,7 @@ theorem plain_occurrence (laws : StateLaws σ)
       VersionOf st (evalAll σ v st) entry S target.root ver p whole ∧ st.tyOf ver = some src)
     (capture : target.capture = .plain) (plain : st.projectionOf target.root = none)
     (first : selectedPlace σ S (contentIndex (evalAll σ v st)) src (.ref p) target.path = some q)
-    (leads : pathTy σ src target.path = some base) (stored : ownedAt S q = some W)
-    (older : ∀ sv, st.measureSource versions ref suffix b.label = some (ty, sv) →
-      ∀ n : SNode σ, n.kind = .val sv → n.ty = ty → ∀ y ∈ n.reads, st.has y = true) :
+    (leads : pathTy σ src target.path = some base) (stored : ownedAt S q = some W) :
     ∃ u, Holds1 t v b.checked u ty ∧ σ.typed u ty = true ∧
       evalVal σ.toRelSetting (frameOf σ t (evalAll σ v t) entry now history)
         (.measure b.base b.label) = (σ.measure ty b.label u).map Val.int := by
@@ -580,9 +611,7 @@ theorem plain_occurrence (laws : StateLaws σ)
   have kept : Holds1 t v b.checked u ty ∧ σ.typed u ty = true := by
     refine checkedBase_keeps laws (q := r) made well later more typeOf absent (contentValue_of held.content) typed
       (by rw [fixed]; exact walk) part ?_
-    intro sv source n kind nty
-    refine ⟨older sv source n kind nty, ?_⟩
-    intro z value
+    intro sv source n kind _ z value
     refine plain_measure_source laws well chooses one source version capture plain first leads
       (ks := []) (e := ⟨q.root, q.path ++ r⟩) ?_ ?_ value n kind
     · rw [fixed]
@@ -658,7 +687,7 @@ theorem checked_later (laws : StateLaws σ) {st s : State σ}
       st.measureSource versions ref path m = some (ty, sv) ∧
       (⟨y, .val sv, ty⟩ : SNode σ) ∈ t.nodes ∧ contentValue (evalAll σ v t) y = some b ∧
       σ.measure ty m b = some z := by
-  obtain ⟨_, _, base', ty', sv, x, y, source, actualTy, pathTy', obs, operand, checked⟩ :=
+  obtain ⟨_, _, base', ty', sv, x, y, source, actualTy, pathTy', obs, _, operand, checked⟩ :=
     checkedBase_spec laws made
   have eb := Option.some.inj (actualTy.symm.trans typeOf)
   subst base'
