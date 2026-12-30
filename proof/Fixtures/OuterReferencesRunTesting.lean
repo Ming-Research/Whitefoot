@@ -30,8 +30,9 @@ def held (c : SiteCode) (L : Ledger) (m : Machine SourcePt) : List (String × Bo
     | some f =>
       match execRow st.reach (Code.rowAt c f.point f.act) m.store [], c.siteAt f.point with
       | .ok _ _ (.overlap ..), some s =>
+        let ledger := L.atLaunch c.base.params c.base.source f
         (c.outerReferences s).map fun (r, q) =>
-          (r, holdsFormed (L.atLaunch c.base.params c.base.source f) (launchStore m f) f.act r q)
+          (r, holdsFormed ledger (siteStore c.base.source ledger m f) f.act r q)
       | _, _ => []
 
 /-- What the launches of an execution with every site taken say of the outer
@@ -542,32 +543,34 @@ namespace InputCases
 def prior : BoundTarget := { place := none, formed := some [2] }
 def listed : BoundTarget := { place := none, formed := some [5] }
 def targets (r : String) : List BoundTarget := if r = "r" then [listed] else []
-def direct : FlowStep := { forms := some ("r", none) }
-def via (r : String) : FlowStep := { direct with through := some r }
+def direct : FlowStep := { forms := [("r", .ordinary none)] }
+def via : FlowStep := { forms := [("r", .ordinary (some (.node "place" [])))] }
 
 -- The destination is reachable, even though the private copy is stale.
 example (reads : FnReads) :
     reads.after [5] direct targets (fun _ => prior) "r" ∈
-      reads.allAfter [5] direct targets targets "r" := by
+      reads.allAfter [5] direct false targets targets "r" := by
   apply reads.after_mem_of_inputs
   refine ⟨rfl, ?_, ?_⟩
   · intro absent
-    exact (absent none rfl).elim
-  · intro _ _ _ source
+    exact (absent (.ordinary none) rfl).elim
+  · intro t eq _ source
+    have same : Formation.ordinary none = t := Option.some.inj eq
+    subst t
     cases source
 
-example : ¬ (via "other").Inputs targets (fun _ => prior) "r" := by
+example : ¬ via.Inputs (fun _ => some "other") targets (fun _ => prior) "r" := by
   intro ok
-  have missing := ok.through none rfl "other" rfl
+  have missing := ok.through (.ordinary (some (.node "place" []))) rfl "other" rfl
   change prior ∈ ([] : List BoundTarget) at missing
   cases missing
 
-example : ¬ (via "r").Inputs targets (fun _ => prior) "r" := by
+example : ¬ via.Inputs (fun _ => some "r") targets (fun _ => prior) "r" := by
   intro ok
-  have stale := List.mem_singleton.mp (show prior ∈ [listed] from ok.through none rfl "r" rfl)
+  have stale := List.mem_singleton.mp (show prior ∈ [listed] from ok.through (.ordinary (some (.node "place" []))) rfl "r" rfl)
   cases stale
 
-example : ¬ direct.Inputs (fun _ => []) (fun _ => prior) "r" := by
+example : ¬ direct.Inputs (fun _ => none) (fun _ => []) (fun _ => prior) "r" := by
   intro ok
   have impossible := ok.present
   cases impossible

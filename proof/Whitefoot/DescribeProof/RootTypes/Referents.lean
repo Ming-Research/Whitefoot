@@ -88,9 +88,9 @@ theorem let_shape {s rhs : Tree} (h : Derived s) (is : s.prod = "let_stmt")
 
 /-- Such a `let` binds its name after it. -/
 theorem let_binds {s0 rhs : Tree} {k x o : Tok} (hs : s0.stmt = .node "let_stmt" [.leaf k, .leaf x, .leaf o, rhs])
-    (low : x.shape = .lower) (shaped : x.shaped = true) : bindsAfter s0 = [x.text] := by
+    (low : x.shape = .lower) (shaped : x.readable = true) : bindsAfter s0 = [x.text] := by
   have paren : x.text ≠ "(" := fun e => by
-    have p := shaped_text paren_formed shaped e
+    have p := readable_text paren_formed (by decide) shaped e
     rw [low] at p
     cases p
   have form : formOf (.node "let_stmt" [.leaf k, .leaf x, .leaf o, rhs]) = none := by
@@ -138,7 +138,7 @@ theorem let_typed (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) (
     cases hk
     rfl
   subst same
-  have shaped : x.shaped = true := (R.derived.kid (k := .leaf x) (by rw [hk]; simp)).self
+  have shaped : x.readable = true := (R.derived.kid (k := .leaf x) (by rw [hk]; simp)).self
   have isRhs : rhs.prod = "ordinary_let_rhs" := eq_of_beq (by have is := List.find?_some right; exact is)
   have isExpr : e.prod = "expr" := eq_of_beq (by have is := List.find?_some expr; exact is)
   have noOutcome : propagated? s0.stmt = none := by
@@ -176,6 +176,11 @@ theorem no_run {p l : Tree} {t : Tok} (last : p.kids.getLast? = some l) (one : l
     runBorrow? p = none := by
   simp [runBorrow?, last, one]
 
+/-- Such a place ends in no subscript, so a borrow of it selects no entries. -/
+theorem no_entries {key : Tree → Option KeyOffset} {p l : Tree} {t : Tok} (last : p.kids.getLast? = some l)
+    (one : l.kids = [.leaf t]) : entriesBorrow? key p = none := by
+  simp [entriesBorrow?, placedLast?, last, one]
+
 /-- Such a place names no measure. -/
 theorem no_measure {p l : Tree} {t : Tok} (last : p.kids.getLast? = some l) (one : l.kids = [.leaf t]) :
     measured? prm src p = none := by
@@ -200,7 +205,8 @@ theorem whole_type (map : MapGiven prm sp src f rootTy pageTy) {pr : String} {y 
       sp.exprTy f pos (placeExpr (.node pr (.node "pbase" [.leaf y] :: steps))) = some ty := by
   have fixed := fixed_place (prm := prm) (sp := sp) (src := src) (rootTy := rootTy) (pageTy := pageTy) (f := f) pos pr
     (.node "pbase" [.leaf y] :: steps)
-  rw [no_measure (p := .node pr (.node "pbase" [.leaf y] :: steps)) last one, ite_eq_right (by decide)] at fixed
+  rw [no_measure (p := .node pr (.node "pbase" [.leaf y] :: steps)) last one, ite_eq_right (by decide),
+    sourcePlaceTy_plain (no_entries (p := .node pr (.node "pbase" [.leaf y] :: steps)) last one)] at fixed
   unfold selectedTy at fixed
   rw [parts_below (p := .node pr (.node "pbase" [.leaf y] :: steps)) rfl hb below] at fixed
   obtain ⟨ty, e, h⟩ := map.expr mem fixed

@@ -64,7 +64,7 @@ theorem let_ends (formed : SourceFormed prm src) (kind : pi.stmt.prod = "let_stm
       | split
   | propagate mode value no rhs sel =>
     obtain ⟨e, right, expr⟩ := sel
-    simp only [StatementFlows, stmtRow, kind, mode, value, no, rhs, right]
+    simp only [StatementFlows, stmtRow, routeReturn, kind, mode, value, no, rhs, right]
     letStart arrival
     all_goals repeat' first
       | returnStep arrival
@@ -79,6 +79,7 @@ theorem let_ends (formed : SourceFormed prm src) (kind : pi.stmt.prod = "let_stm
     all_goals repeat' first
       | returnStep arrival
       | evaluateOne formed using expr
+      | (with_reducible refine Expression.ends formed expr.dispatched ?_; intro)
       | (rename_i found; exact choose_ends arrival other found)
       | (with_reducible refine Path.ends ?_ ?_
          · exact expr.through (by assumption)

@@ -244,6 +244,20 @@ def variantValues : Term → List Term
   | .field t _ | .index t _ | .measure t _ => variantValues t
   | _ => []
 
+/-- Check each newly reached base in the original scope. In particular a
+measure inside an index has its own base, even below another formal. -/
+def heldMeasureVisit (σ : StateSetting) (baseType : Term → Option σ.Ty) (p : MeasureKey) :
+    Tr σ (MeasureVisit σ) :=
+  .ok ⟨none, match baseType p.1 with
+    | some ty => if σ.hasMeasure ty p.2 then σ.fullMeasureFacts ty p.2 p.1 (.measure p.1 p.2) else []
+    | none => []⟩
+
+def heldMeasures (σ : StateSetting) (baseType : Term → Option σ.Ty) (ts : List Term) : List Rel :=
+  let todo := measuresIn ts
+  match measureClosure (heldMeasureVisit σ baseType) (measureWork σ baseType todo) [] todo with
+  | .ok visits => visits.flatMap fun v => v.2.rels
+  | .error _ => []
+
 /-- What is known of the terms of some reads at the tuples of some binders at
 which guards hold, in one clause: an instance takes a value for each binder from
 the clause's own reads, so a clause for each term would have none for a binder
@@ -254,7 +268,8 @@ def heldOf (st : State σ) (us : List ReadUse) (ask : List Stated → Stated →
     (gs : List Rel) (reads : List ReadUse) : List Stated :=
   let ts := distinctTerms (reads.map (·.term))
   let vs := (ts.filter fun t => !(variantValues t).isEmpty && heldValue st us ask bs gs t).flatMap variantValues
-  knownAt bs gs ((distinctTerms (ts ++ vs)).flatMap (heldFacts st us ask bs gs))
+  knownAt bs gs ((distinctTerms (ts ++ vs)).flatMap (heldFacts st us ask bs gs) ++
+    heldMeasures σ (heldType st us ask bs gs) ts)
 
 /-- That a binder's range has integers for its ends wherever the variables
 before it lie in theirs: each end compared with itself. -/

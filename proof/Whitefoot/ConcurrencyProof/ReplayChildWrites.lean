@@ -117,7 +117,7 @@ theorem found_origin {m : Machine P} {s : StrandId} {t : Strand P} (h : m.strand
 variable [Code C P] {c : C}
 
 variable {env : Env} {J : Judges Q} {V : Views Q} {den : Denotes Q}
-  {T : Place → Owned → Prop} {m : Machine P} {b : MemberSite P} {key : MemberKey}
+  {T : CellDomain} {m : Machine P} {b : MemberSite P} {key : MemberKey}
 
 theorem releaseAt_congr {u v : Machine P} (trace : v.trace = u.trace) (objects : v.objects = u.objects)
     (i : Nat) : v.objectReleaseAt i = u.objectReleaseAt i := by

@@ -4,8 +4,8 @@ import Whitefoot.DescribeProof.PassedLive
 /-!
 # What a reference is taken of is live (part L8, #2162)
 
-A reference to a part, or to a run, of what another reference names is live only
-where that other one was live when it was taken (`LiveReference.made`). The other is
+A reference to a part, to a run or to selected entries of what another reference
+names, or selected by it, is live only where that other one was live when it was taken (`LiveReference.made`). The other is
 one a variable holds, whose validity taking it asks (`holder_valid_of`), or one the
 same statement formed. Of the second, `State.temporariesKept` says that no act
 between can have ended it (`kept_split`), so it is live by the act that formed it
@@ -72,14 +72,12 @@ theorem taken_unended {h : Held} : ∀ {acts : List (Act σ)} {st : State σ} {a
     cases taken
     exact .nil _ _ _
   | act :: acts, st, a, b, prior, out, quiet, taken => by
-    cases taken with
-    | cons _ _ _ _ a' _ _ _ here later =>
-      refine .cons st act acts a a' b prior (FromAct st act a a' prior) out ?_
-        (.cons st act [] a a' a' prior _ here (.nil _ _ _))
-        (taken_unended (fun s mem => quiet s (List.mem_cons_of_mem _ mem)) later)
-      intro v _ _ ev ends
-      rw [ends_none (quiet act List.mem_cons_self)] at ends
-      cases ends
+    obtain ⟨a', mid, head, later⟩ := FormsProof.taken_split [act] (ys := acts) taken
+    refine .cons st act acts a a' b prior mid out ?_ head
+      (taken_unended (fun s mem => quiet s (List.mem_cons_of_mem _ mem)) later)
+    intro v _ _ ev ends
+    rw [ends_none (quiet act List.mem_cons_self)] at ends
+    cases ends
 
 /-- Such acts of an evaluation keep each root's version. -/
 theorem unended_rootVer (laws : StateLaws σ) (r : String) : ∀ {acts : List (Act σ)} {st : State σ}, WF st →
@@ -148,7 +146,7 @@ theorem rangeAt_parent {st : State σ} {v : SValuation} {a : ArrivalAt σ} {name
   · next good => simpa using good
 
 theorem parent_valid {st : State σ} {act : Act σ} {a b : ArrivalAt σ} {v : SValuation}
-    {batch : List (String × Option Held)} {ref : String} (parent : act.parent? = some ref)
+    {batch : List (String × Option Held)} {ref : String} (parent : ref ∈ act.divides)
     (fresh : ∀ n ∈ st.nodes, batch.lookup n.name = none) (took : ActTaken σ st (v.supply batch) a b act) :
     ParentValid st a v ref := by
   have same : referenceValid st a (v.supply batch) ref = referenceValid st a v ref := by
@@ -156,27 +154,41 @@ theorem parent_valid {st : State σ} {act : Act σ} {a b : ArrivalAt σ} {v : SV
     rw [evalAll_supply v st batch fresh]
   cases act with
   | slice name len r mode lo hi ty e =>
-    cases parent
+    obtain rfl := List.mem_singleton.1 parent
     obtain ⟨_, _, at_, _⟩ := took
     unfold sliceAt at at_
     dsimp only at at_
     split at at_
     · simp only [Bool.and_eq_true] at at_
-      exact .inl (same ▸ at_.1.1.1)
+      exact .inl (same.symm.trans at_.1.1.1)
     · cases at_
   | refPart name r path ty =>
-    cases parent
-    exact .inl (same ▸ took.2.2.1)
+    obtain rfl := List.mem_singleton.1 parent
+    exact .inl (same.symm.trans took.2.2.1)
+  | entries name len map set ty e =>
+    obtain ⟨_, _, at_⟩ := took
+    unfold mapEntriesAt at at_
+    dsimp only at at_
+    split at at_
+    · obtain ⟨keys, _, all⟩ := (Option.any_eq_true ..).1 at_
+      simp only [Bool.and_eq_true] at all
+      refine .inl (same.symm.trans ?_)
+      rcases List.mem_cons.1 parent with is | is
+      · rw [is]
+        exact all.1.1.1.1
+      · rw [List.mem_singleton.1 is]
+        exact all.1.1.1.2
+    · cases at_
   | formRange name len root path ty sel e =>
     cases sel with
     | interval mode lo hi p =>
-      obtain rfl : p = some ref := parent
+      obtain rfl : p = some ref := Option.mem_toList.1 parent
       obtain ⟨_, _, at_, _⟩ := took
       have valid := rangeAt_parent at_
       rw [evalAll_supply v st batch fresh] at valid
       exact .inr valid
-    | _ => cases parent
-  | _ => cases parent
+    | _ => exact absurd parent (by first | exact List.not_mem_nil | simp [Act.divides])
+  | _ => exact absurd parent (by first | exact List.not_mem_nil | simp [Act.divides])
 
 theorem source_content {st : State σ} {a : ArrivalAt σ} {memo : List (String × Option Held)} {ref : String}
     {temporary : Bool} (valid : validReferenceSource st a memo ref temporary = true) :
@@ -240,28 +252,32 @@ theorem holder_valid_of {st : State σ} {a : ArrivalAt σ} {v : SValuation} {ref
 
 /-- What an act takes a part or a run of is a value of the state. -/
 theorem parent_known {st : State σ} {act : Act σ} {ref : String} (formed : act.formedIn st = true)
-    (parent : act.parent? = some ref) : st.has (st.canon ref) = true := by
+    (parent : ref ∈ act.divides) : st.has (st.canon ref) = true := by
   have value : st.readsVal ref = true → st.has (st.canon ref) = true := has_of_isVal
   cases act with
   | slice name len r mode lo hi ty e =>
-    cases parent
+    obtain rfl := List.mem_singleton.1 parent
     simp only [Act.formedIn, Bool.and_eq_true] at formed
     exact value formed.1.1.1.1.1.2
   | refPart name r path ty =>
-    cases parent
+    obtain rfl := List.mem_singleton.1 parent
     simp only [Act.formedIn, Bool.and_eq_true] at formed
     exact value formed.1.1.1.1.2
+  | entries name len map set ty e =>
+    simp only [Act.formedIn, Bool.and_eq_true] at formed
+    rcases List.mem_cons.1 parent with is | is
+    · rw [is]
+      exact has_of_isVal formed.1.1.1.1.1.1.2
+    · rw [List.mem_singleton.1 is]
+      exact has_of_isVal formed.1.1.1.1.1.2
   | formRange name len root path ty sel e =>
     cases sel with
     | interval mode lo hi p =>
-      obtain rfl : p = some ref := parent
+      obtain rfl : p = some ref := Option.mem_toList.1 parent
       simp only [Act.formedIn, Bool.and_eq_true] at formed
       exact value (List.all_eq_true.1 formed.1.1.2 ref (by simp [Capture.operands, Capture.positions, Capture.parent?]))
-    | _ => cases parent
-  | _ => cases parent
-
-theorem parent_divides (act : Act σ) : act.divides? = act.parent? := by
-  cases act <;> first | rfl | (next sel _ => cases sel <;> rfl)
+    | _ => exact absurd parent (by first | exact List.not_mem_nil | simp [Act.divides])
+  | _ => exact absurd parent (by first | exact List.not_mem_nil | simp [Act.divides])
 
 /-- What a path of steps reaches is no reference [REF-1]. -/
 theorem path_plain (laws : StateLaws σ) : ∀ {path : SPath} {t u : σ.Ty}, pathTy σ t path = some u →
@@ -292,27 +308,41 @@ def RangeParents (st : State σ) (acts : List (Act σ)) : Prop :=
     ((valueTy (st.applyAll first) ref).bind σ.referent).isSome = true
 
 /-- For a part, the address computation reads the parent's referent type.
-For a slice of a run, formation checks the two types agree. -/
+For a slice of a run, formation checks the two types agree. For selected entries
+it checks the types of the map and of the key set. -/
 theorem parent_type (laws : StateLaws σ) {st : State σ} {first rest : List (Act σ)}
     {act : Act σ} {a b : ArrivalAt σ} {v : SValuation} {ref : String}
     (ranges : RangeParents st (first ++ act :: rest)) (formed : act.formedIn (st.applyAll first) = true)
-    (took : ActTaken σ (st.applyAll first) v a b act) (parent : act.parent? = some ref)
+    (took : ActTaken σ (st.applyAll first) v a b act) (parent : ref ∈ act.divides)
     (none_ : (st.applyAll first).holdersOf ref = []) :
     ((valueTy (st.applyAll first) ref).bind σ.referent).isSome = true := by
   cases act with
   | formRange name len root path ty sel e =>
     cases sel with
     | interval mode lo hi p =>
-      obtain rfl : p = some ref := parent
+      obtain rfl : p = some ref := Option.mem_toList.1 parent
       exact ranges first rest name len root path ty mode lo hi ref e rfl none_
-    | _ => cases parent
+    | _ => exact absurd parent (by first | exact List.not_mem_nil | simp [Act.divides])
+  | entries name len map set ty e =>
+    simp only [Act.formedIn, Bool.and_eq_true] at formed
+    have types := formed.1.2.2
+    unfold State.entriesFormed at types
+    obtain ⟨tc, _, types⟩ := (Option.any_eq_true ..).1 types
+    obtain ⟨ofSet, ofMap⟩ := Bool.and_eq_true_iff.1 types
+    rcases List.mem_cons.1 parent with is | is
+    · obtain ⟨u, found, _⟩ := (Option.any_eq_true ..).1 ofMap
+      rw [is]
+      exact Option.isSome_iff_exists.2 ⟨u, found⟩
+    · obtain ⟨u, found, _⟩ := (Option.any_eq_true ..).1 ofSet
+      rw [List.mem_singleton.1 is]
+      exact Option.isSome_iff_exists.2 ⟨u, found⟩
   | refPart name r path ty =>
-    cases parent
+    obtain rfl := List.mem_singleton.1 parent
     obtain ⟨_, _, _, _, _, _, place, _⟩ := took
     obtain ⟨_, u, _, found⟩ := FormsProof.through_read_held place
     exact Option.isSome_iff_exists.2 ⟨u, found⟩
   | slice name len r mode lo hi ty e =>
-    cases parent
+    obtain rfl := List.mem_singleton.1 parent
     simp only [Act.formedIn, Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff] at formed
     obtain ⟨t, mem⟩ := List.exists_mem_of_ne_nil _ formed.1.1.2
     have ok := (Bool.and_eq_true_iff.1 (List.all_eq_true.1 formed.2 t mem)).1
@@ -330,7 +360,7 @@ theorem parent_type (laws : StateLaws σ) {st : State σ} {first rest : List (Ac
       · cases at_
     · obtain ⟨u, found, _⟩ := (Option.any_eq_true ..).1 ok
       exact Option.isSome_iff_exists.2 ⟨u, found⟩
-  | _ => cases parent
+  | _ => exact absurd parent (by first | exact List.not_mem_nil | simp [Act.divides])
 
 /-- An act that makes a reference, but a read, gives it a new name. -/
 theorem makes_new {st : State σ} {act : Act σ} {name : String} (formed : act.formedIn st = true)
@@ -361,7 +391,11 @@ theorem makes_new {st : State σ} {act : Act σ} {name : String} (formed : act.f
     exact ⟨one, two, .inr three⟩
   | slice n len ref mode lo hi ty e =>
     cases makes
-    obtain ⟨one, two, three⟩ := form_names formed (.inr (.inr (.inr ⟨len, ref, mode, lo, hi, ty, e, rfl⟩)))
+    obtain ⟨one, two, three⟩ := form_names formed (.inr (.inr (.inr (.inl ⟨len, ref, mode, lo, hi, ty, e, rfl⟩))))
+    exact ⟨one, two, .inr three⟩
+  | entries n len map set ty e =>
+    cases makes
+    obtain ⟨one, two, three⟩ := form_names formed (.inr (.inr (.inr (.inr ⟨len, map, set, ty, e, rfl⟩))))
     exact ⟨one, two, .inr three⟩
   | _ => cases makes
 
@@ -372,7 +406,7 @@ theorem parent_live (laws : StateLaws σ) {st : State σ} (w : WF st) {a0 : Arri
       st.actsFormed (first ++ act :: rest) = true →
       ArgumentActs (first ++ act :: rest) →
       st.temporariesKept [] (first ++ act :: rest) = true → ActsTaken σ st first a0 b inputs there →
-      ActsTaken σ (st.applyAll first) [act] b c there after → act.parent? = some ref →
+      ActsTaken σ (st.applyAll first) [act] b c there after → ref ∈ act.divides →
       ∀ u, there u → CoversUnder σ (st.applyAll first) b u → LiveReference st a0 inputs first b there u ref
   | 0, _, _, _, _, _, _, _, _, short, _, _, _, _, _, _, _ => absurd short (Nat.not_lt_zero _)
   | n + 1, first, rest, act, b, c, there, after, ref, short, ranges, formed, evals, kept, taken, step, parent => by
@@ -381,11 +415,7 @@ theorem parent_live (laws : StateLaws σ) {st : State σ} (w : WF st) {a0 : Arri
     have wf := applyAll_wf laws w formedFirst
     obtain ⟨batch, fresh, took⟩ : ∃ batch : List (String × Option Held),
         (∀ n ∈ (st.applyAll first).nodes, batch.lookup n.name = none) ∧
-          ActTaken σ (st.applyAll first) (u.supply batch) b c act := by
-      cases step with
-      | cons _ _ _ _ _ _ _ _ here nil_ =>
-        cases nil_
-        exact here u holds covers
+          ActTaken σ (st.applyAll first) (u.supply batch) b c act := FormsProof.prepare_one step u holds covers
     have valid := parent_valid parent fresh took
     have idem : (st.applyAll first).canon ((st.applyAll first).canon ref) = (st.applyAll first).canon ref :=
       wf.canon (parent_known (formed_cons tail).1 parent)
@@ -397,9 +427,8 @@ theorem parent_live (laws : StateLaws σ) {st : State σ} (w : WF st) {a0 : Arri
     have typed := parent_type laws ranges (formed_cons tail).1 took parent empty
     have asked : (st.applyAll first).holdersOf ref ≠ [] ∨ (st.applyAll first).canon ref ∈ now := by
       simp only [State.temporariesKept, Bool.and_eq_true] at keptThere
-      have divided := keptThere.1.1.2
-      rw [parent_divides, parent] at divided
-      simp only [Option.all_some, Bool.or_eq_true, Bool.not_eq_true', List.contains_iff_mem] at divided
+      have divided := List.all_eq_true.1 keptThere.1.1.2 ref parent
+      simp only [Bool.or_eq_true, Bool.not_eq_true', List.contains_iff_mem] at divided
       unfold valueTy at typed
       rw [typed] at divided
       simp only [Bool.true_eq_false, false_or] at divided

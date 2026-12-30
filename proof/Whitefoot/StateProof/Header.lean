@@ -129,7 +129,7 @@ theorem roomFrom_self (o : Owned) (q : Path) : roomFrom o o q = o := by
   unfold roomFrom
   cases o.at? q with
   | none => rfl
-  | some c => cases c <;> first | rfl | exact ite_eq_right fun h => Nat.lt_irrefl _ h.2.2.1
+  | some c => cases c <;> first | rfl | exact ite_eq_right fun h => Nat.lt_irrefl _ h.2.1
 
 theorem foldl_id {α β : Type} (f : β → α → β) (b : β) (h : ∀ a, f b a = b) : ∀ l : List α, l.foldl f b = b
   | [] => rfl
@@ -580,19 +580,27 @@ theorem rootValues_has {entering : State σ} {h : HeaderInfo} {a : ArrivalAt σ}
 
 /-! ## The composition -/
 
-/-- The header's versions and summaries cover every arrival at it: the entering
-state's facts, joins and values are those of the first arrival, the versions
-agree with this one, and so do the summaries and the facts they add. -/
-theorem headerSummaries_covered (hextends : HeaderExtends) (hkept : HeaderIterationsKept)
-    (hsummaries : HeaderSummariesAgree) {entering : State σ} {h : HeaderInfo} {nexts : List (State σ)}
-    {input : State σ} {a : ArrivalAt σ} {v : SValuation} (ha : ArrivesAtHeader σ entering h nexts input a v) :
-    ∃ w, CoversUnder σ (headerSummaries entering h) a w ∧ KeepsInputs entering v w ∧
-      SummaryFrom σ entering input h v w a ∧ ∀ x ∈ h.rootValues entering a, w.own x.1 = x.2 := by
-  obtain ⟨_, w, hinputs, hfrom, hroots, hnew⟩ := hsummaries σ entering h nexts input a v ha
+/-- The roots and facts added by the summaries, at one fixed valuation. -/
+def SummaryEvidence (entering : State σ) (h : HeaderInfo) (a : ArrivalAt σ) (w : SValuation) : Prop :=
+  let st := headerSummaries entering h
+  (∀ r ∈ st.roots, h.summaries.any (·.1 == r.1) = true →
+    ∃ p, a.place r.1 = some p ∧ RootAgreement st (evalAll σ w st) a.entry a.store r.1 r.2 p) ∧
+  ∀ fact ∈ st.facts, fact ∉ entering.facts → w.holds fact.cond = true →
+    (fact.Selected (frameOf σ st (evalAll σ w st) a.entry a.store a.history) →
+      Holds σ.toRelSetting (frameOf σ st (evalAll σ w st) a.entry a.store a.history) fact.stated) ∧
+    (fact.source = .type → ∀ x ∈ fact.stated.names, st.isVal x = true →
+      (contentIn (evalAll σ w st) x).isSome = true)
+
+theorem summaryCoverage (hextends : HeaderExtends) (hkept : HeaderIterationsKept)
+    {entering : State σ} {h : HeaderInfo} {nexts : List (State σ)} {input : State σ}
+    {a : ArrivalAt σ} {v w : SValuation} (ha : ArrivesAtHeader σ entering h nexts input a v)
+    (hinputs : HeaderInputs σ entering h a v w) (evidence : SummaryEvidence entering h a w) :
+    CoversUnder σ (headerSummaries entering h) a w := by
+  obtain ⟨hroots, hnew⟩ := evidence
   obtain ⟨hl, hw, _, hf, _, harr⟩ := id ha
   obtain ⟨hx, hw', _⟩ := hextends σ (fun _ _ => false) hl entering h nexts hw hf
   obtain ⟨a0, v0, hc0, _, hk0, _, hentry, hconst, htook⟩ := headerArrival_first harr
-  obtain ⟨hkeeps, hwt, hwp, howns⟩ := id hinputs
+  obtain ⟨hkeeps, hwt, hwp, _⟩ := id hinputs
   have hnamed : ∀ j, entering.namesJoin j = true → w.took j = v0.took j := by
     intro j hj
     rw [hwt, htook j hj, hc0.1]
@@ -603,7 +611,7 @@ theorem headerSummaries_covered (hextends : HeaderExtends) (hkept : HeaderIterat
       exact hc
     · rw [hentry]
       exact fun _ _ _ _ => rfl
-  refine ⟨w, ⟨hwt, hwp, ?_, ?_, ?_⟩, hkeeps, hfrom, howns⟩
+  refine ⟨hwt, hwp, ?_, ?_, ?_⟩
   · intro e he hc
     rw [headerSummaries_joins] at he
     obtain ⟨hj, hjs⟩ := namesJoin_of_join he
@@ -618,6 +626,17 @@ theorem headerSummaries_covered (hextends : HeaderExtends) (hkept : HeaderIterat
     by_cases ho : fact ∈ entering.facts
     · exact fact_of_sub hw hw' hx.1.1 hold ho hc
     · exact hnew fact hm ho hc
+
+/-- The header's versions and summaries cover every arrival at it: the entering
+state's facts, joins and values are those of the first arrival, the versions
+agree with this one, and so do the summaries and the facts they add. -/
+theorem headerSummaries_covered (hextends : HeaderExtends) (hkept : HeaderIterationsKept)
+    (hsummaries : HeaderSummariesAgree) {entering : State σ} {h : HeaderInfo} {nexts : List (State σ)}
+    {input : State σ} {a : ArrivalAt σ} {v : SValuation} (ha : ArrivesAtHeader σ entering h nexts input a v) :
+    ∃ w, CoversUnder σ (headerSummaries entering h) a w ∧ KeepsInputs entering v w ∧
+      SummaryFrom σ entering input h v w a ∧ ∀ x ∈ h.rootValues entering a, w.own x.1 = x.2 := by
+  obtain ⟨_, w, hinputs, hfrom, hroots, hnew⟩ := hsummaries σ entering h nexts input a v ha
+  exact ⟨w, summaryCoverage hextends hkept ha hinputs ⟨hroots, hnew⟩, hinputs.1, hfrom, hinputs.2.2.2⟩
 
 /-- STATE-5's arbitrary iteration, from the statements of its parts. -/
 theorem headerCoversEveryIteration_of (hextends : HeaderExtends) (hkept : HeaderIterationsKept)

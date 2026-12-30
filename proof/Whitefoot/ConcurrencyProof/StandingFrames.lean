@@ -176,7 +176,7 @@ private theorem next_started (m : Machine P) (o : StrandId) {n : Machine P}
     (n.counts o).started = (m.counts o).started + 1 := by
   rw [h o, ite_eq_left rfl]
 
-private theorem launch_members (s o : StrandId) (site : Nat) (cells : List Cell) (r : StrandReach) :
+theorem launch_members (s o : StrandId) (site : Nat) (cells : List Cell) (r : StrandReach) :
     ∀ (entries : List (P × List (String × Held))) (i : Nat) (m : Machine P),
       ∃ D, (startMembers m s o site cells r i entries).1.members = m.members ++ D ∧
         ∀ j, (m.counts o).started ≤ j → j < (m.counts o).started + entries.length → ∃ k, (o ++ [j], k) ∈ D
@@ -213,7 +213,7 @@ private theorem launch (s' o : StrandId) (site : Nat) (cells : List Cell) (r : S
     rw [count, Nat.add_assoc, Nat.add_comm 1 j]
     exact good (j + 1) e (by simpa using he)
 
-private theorem inOrder_members (o : StrandId) (site : Nat) :
+theorem inOrder_members (o : StrandId) (site : Nat) :
     ∀ (entries : List (P × List (String × Held))) (i : Nat) (m : Machine P),
       ∃ D, (inOrderMembers m o site i entries).1.members = m.members ++ D ∧
         ∀ j, (m.counts o).started ≤ j → j < (m.counts o).started + entries.length → ∃ k, (o ++ [j], k) ∈ D

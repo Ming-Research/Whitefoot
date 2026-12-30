@@ -1,3 +1,4 @@
+import Whitefoot.HeaderPaths
 import Fixtures.MapMeasures
 import Fixtures.ChapterSetting
 import Fixtures.NumberChecks
@@ -24,6 +25,10 @@ private def cells := ChapterSettingCases.input.cells
 private def setting := ChapterSettingCases.input.chapterSetting
 private def store : Store := { acts := [([], 0)], roots := [(m.root, .owned (.emptyMap 0))] }
 
+/-- The count at the selection's own word (EntriesCounted, supplied by #2259). -/
+private def countAgrees (a : Store) (base : Place) (n : Nat) : Bool :=
+  a.get? (base.below [Layout.lengths, n]) == some (.owned (.int 64 false n))
+
 /-- L4 locates the length even for an empty selection. A second key set
 of equal size gives the same number place with different dependencies. -/
 private def wordAgrees (ks : Prelude.KeySet) : Bool :=
@@ -37,10 +42,23 @@ private def wordAgrees (ks : Prelude.KeySet) : Bool :=
     RowEdit.lengthPlace cells store root q &&
     word.map (·.capture [first]) == some (.ref q [first]) &&
     word.map (·.capture [other]) == some (.ref q [other]) &&
-    store.get? q == some (.owned (.int 64 false n))
+    countAgrees store m n
 
 private def sets : List Prelude.KeySet := [{}, MapMeasures.oneKey, MapMeasures.twoKeys]
 #guard sets.all wordAgrees
+
+/-- A value that is no map, with another number where a map keeps the number of no entries.
+The premise about that number (`EntriesCounted`) is false of it. -/
+private def miscounted : Store :=
+  let zero := some (u64V 0)
+  { acts := [([], 0)], roots := [(m.root,
+    .owned (.agg false 0 (.ofList [zero, zero, zero, zero, some (.agg false 0 (.ofList [some (u64V 7)]))])))] }
+
+#guard store.get? (m.below [Layout.lengths, 0]) == some (.owned (u64V 0))
+#guard miscounted.get? (m.below [Layout.lengths, 0]) == some (.owned (u64V 7))
+
+#guard countAgrees store m 0
+#guard !countAgrees miscounted m 0
 
 /-- The state must find the same place using the declared type. A run of
 ordinary elements has no such place. -/
@@ -103,6 +121,69 @@ private def stateValue := Owned.agg false 0 (Parts.ofList [some (.emptyMap 0), s
 
 private def savedAt (path : SPath) : HeaderLoc :=
   { root := "s", steps := path.shape ++ [.run .entries, .place (.field "len")] }
+
+/-! ## The two descriptions of a saved projection at a loop header -/
+
+private abbrev Paired := HeaderPaths.Steps setting cells MT.ownedTy?
+
+open ChapterSettingCases (arrayT pagedT segmentsT)
+
+private abbrev slice := Ty.run false Ty.u8
+private abbrev selected := Ty.option Ty.u8
+
+example : Paired (.owned arrayT) [.run .range, .place (.index "*")]
+    [.range arrayT 0 1, .index slice 2] :=
+  .run (σ := setting) (u := MT.owned slice) rfl rfl rfl
+    ⟨slice, .owned Ty.u8, Ty.u8, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    (.index rfl rfl rfl rfl .nil)
+
+private abbrev pageElement := Ty.prelude "Array" [Ty.u64] [.lit 128]
+private abbrev page := Ty.run false pageElement
+
+example : Paired (.owned pagedT) [.run .page, .place (.index "*")]
+    [.page pagedT 0, .index page 1] :=
+  .run (σ := setting) (u := MT.owned page) rfl rfl rfl
+    ⟨page, .owned pageElement, pageElement, rfl, rfl, rfl, rfl, rfl, rfl, by decide +kernel, rfl⟩
+    (.index rfl rfl rfl rfl .nil)
+
+example : Paired (.owned segmentsT) [.run .segment, .place (.index "*")]
+    [.segment segmentsT 0, .index slice 1] :=
+  .run (σ := setting) (u := MT.owned slice) rfl rfl rfl
+    ⟨slice, .owned Ty.u8, Ty.u8, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    (.index rfl rfl rfl rfl .nil)
+
+example : Paired (.owned segmentsT) [.run .segAll, .place (.index "*")]
+    [.segAll segmentsT, .index slice 1] :=
+  .run (σ := setting) (u := MT.owned slice) rfl rfl rfl
+    ⟨slice, .owned Ty.u8, Ty.u8, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    (.index rfl rfl rfl rfl .nil)
+
+private theorem entries : HeaderPaths.ResultType setting cells MT.ownedTy? table .entries (.owned view) :=
+  ⟨view, .owned selected, selected, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+example : Paired (.owned table) [.run .entries, .place (.index "*")] [.keys 0, .index view 1] :=
+  .run rfl rfl trivial entries (.index rfl rfl rfl rfl .nil)
+
+example : Paired (.owned table) (savedAt []).steps [.keys 0, .measure Layout.len] :=
+  .entriesLength rfl entries rfl
+
+-- The selector keeps the header's key identity even for a scalar result.
+example : HeaderPaths.Steps twoMaps cells MT.ownedTy? (.owned (ChapterSettingCases.ownTy "State"))
+    (savedAt [.field "users"]).steps
+    [.field 0, .keys (.header 2 "length" (.binding "s") [.field 0, .keys] 0), .measure Layout.len] :=
+  .field rfl (.entriesLength (σ := twoMaps) (u := MT.owned view) rfl
+    ⟨view, .owned selected, selected, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl)
+
+example {σ : StateSetting} {T : Type} (tc : TypeCells T) (own : σ.Ty → Option T) (ty : σ.Ty) :
+    ¬ HeaderPaths.Steps σ tc own ty [.place (.field "len")] [.measure Layout.len] := by
+  intro h
+  cases h
+
+example {σ : StateSetting} {T : Type} (tc : TypeCells T) (own : σ.Ty → Option T) (ty : σ.Ty) :
+    ¬ HeaderPaths.Steps σ tc own ty [.run .entries, .place (.field "len")] [.keys 0, .measure Layout.cap] := by
+  intro h
+  cases h with
+  | run _ _ _ _ tail => cases tail
 
 /-- Only the first map of the state is selected. -/
 private def nested (ks : Prelude.KeySet) : Bool :=
@@ -172,6 +253,7 @@ private def ownedUses (σ : StateSetting) (root : σ.Ty) (ref one : σ.Ty) (num 
   let st := ((st.perform borrow).addNode "holder" (.val .own) one).addNode "kept" (.val (.ref [saved])) one
   let check := fun (ok : Bool) (what : String) => if ok then [] else [what]
   check formed "formation" ++ check refused "premise" ++
+  check (!borrow.selectsEntries) "length borrow selects entries" ++
   check (!st.formsNoLength [.refPart "again" "kept" [] one]) "premise of a part" ++ ["length", "kept"].flatMap fun x =>
     match st.targetsOf st.nodes.length x with
     | [t] =>
@@ -217,6 +299,14 @@ private def signature (observes : Bool) : EntrySig (ctx observes) :=
 
 private def project (observes : Bool) (name : String) : List (Act (ctx observes)) :=
   [.read (name ++ " base") "es" [], .refPart name (name ++ " base") [.field "len"] (.ref (.one Ty.u64))]
+
+-- Reading the entries parameter and then borrowing its length are separate
+-- acts. Neither selects entries anew from a map.
+private def scope (acts : List (Act (ctx true))) : Bool × Bool :=
+  ((stateAtEntry (ctx true) (signature true)).formsNoLength acts, !(acts.any Act.selectsEntries))
+
+#guard scope (project true "initial").dropLast == (true, true)
+#guard scope (project true "initial") == (false, true)
 
 private def headPt : SPt := { fn := "walk", pos := [1] }
 

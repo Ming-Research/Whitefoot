@@ -6,6 +6,7 @@ import Fixtures.SafetyControls
 import Fixtures.ArgumentPaths
 import Whitefoot.TypeProof.ActualCells
 import Whitefoot.HandlePremises
+import Whitefoot.OwnProofs.MemberFrames
 
 /-! # Entry storage and the first supplied frame
 
@@ -70,7 +71,7 @@ theorem hiddenStart (b : Body Ty) (params : b.params = [])
 /-- At this root the path is empty, so only the table's agreement
 on the type itself is needed. Any earlier rejection also persists. -/
 theorem frozen_rejected {entry : Option (Body Ty)} {ct : String → Ty} {ot : Nat → Ty}
-    (typed : StartTyped actual entry (retained true) ct ot)
+    {constants : List (String × Ty × Owned)} (typed : StartTyped actual entry constants (retained true) ct ot)
     (table : TypeTable) (number : Ty → Nat) (loc : String) (xs : List Nat)
     (member : number (ot 1) ∈ xs)
     (self : number (ot 1) ∈ table.parts (number (ot 1)))
@@ -205,7 +206,7 @@ private def inspectRetained (hidden : Bool) : Bool := Id.run do
   let ms := traceFrom (siteCodeOf ⟨l.src, l.prm⟩) nullary.env input
   let some m := ms.head? | return false
   let some last := ms.getLast? | return false
-  return sourceEntry nullary l input m && last.ended == some (.owned (OwnFixture.u 0)) &&
+  return sourceEntry nullary l input m && last.ended == some [.owned (OwnFixture.u 0)] &&
     last.store.get? ⟨.frozen ([], if hidden then 1 else 0), []⟩ ==
       some (.owned (if hidden then .handle ([], 0) else OwnFixture.u 7))
 
@@ -301,6 +302,9 @@ private def sourceSites (src : Source) : Realization Ty SourcePt where
 private abbrev LP := CallPoint SourcePt
 private abbrev LC := Started (LinkedCode SourcePt)
 
+-- These linked calls have no overlap sites. Each supplied frame reads its own activation.
+local instance : PointReading LP := .own _
+
 private def Conflict (c : LC) (env : Env) (r : Realization Ty LP) : Prop :=
   ∀ (vm : ViewMap) (nodes : NodeMap LP Ty) val pr bodies,
     RunsAgree vm nodes.node r val → ¬ RealizesRest c env actual pr bodies nodes val
@@ -316,16 +320,21 @@ private def conflictAt (c : LC) (env : Env) (r : Realization Ty LP)
     | some st =>
       match pending : st.pending, mode : st.mode, frames : st.frames with
       | [], .run, f :: rest =>
-        if missing : r.site f.point = none then
+        if missing : r.site f.point = none ∧ (m.val.members.all fun x => !x.2.taken) = true then
           have running : RunningFrame c env m.val s st f :=
             ⟨m.property, ended, get, pending, mode, rest, frames⟩
-          some ⟨f.point, missing, by
+          some ⟨f.point, missing.1, by
             intro vm nodes val pr bodies agree real
             obtain ⟨_, _, _, _, steps, _⟩ := real
-            obtain ⟨i, j, node, _⟩ := steps _ _ _ _ running
-            have site := agree.1 _ i j node
-            rw [missing] at site
-            cases site⟩
+            have untaken : NoneTaken m.val := by
+              intro x hx
+              simpa using List.all_eq_true.mp missing.2 x hx
+            rcases (steps m.val untaken s st f rest running frames).2 with
+              ⟨i, j, node, _⟩ | ⟨_, _, _, ends⟩
+            · have site := agree.1 _ i j node
+              rw [missing.1] at site
+              cases site
+            · exact (MemberControl.handover ends).2.2.1 rfl⟩
         else none
       | _, _, _ => none
   else none
@@ -616,7 +625,7 @@ private def popTrace (separate : Bool) := do
     (pair separate).args arrival
   let entryOK := valid "v" && valid "w" && apart && req == [true] && params && validDigest &&
     SafetyControls.writesChecked sig arrival && roots.length == 2
-  return (entryOK, ms.length, last.ended == some (Held.owned (OwnFixture.u 7)), stop,
+  return (entryOK, ms.length, last.ended == some [Held.owned (OwnFixture.u 7)], stop,
     last.store.get? first == none)
 
 #guard [nullary, test false, test true].all fun p =>

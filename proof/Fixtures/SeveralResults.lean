@@ -1,6 +1,7 @@
 import Fixtures.OwnershipCounterexamples
 import Fixtures.ViewsAgree
 import Whitefoot.Attempts
+import Whitefoot.OwnProofs.HandlesAtEnd
 
 /-!
 # A function with several results
@@ -13,8 +14,8 @@ binding. The second callee gives an owner, which its binding releases once.
 
 Each program altered in one way is refused by the clause of `callsTyped` on
 that event (`evTyped`) and by no other premise. The programs
-after those are refused by what a start, an update, a statement that receives
-nothing and the entry ask of a function's results.
+after those test the restrictions on starts, updates and discarded results.
+The entry returns all its results in order, including any handles they own.
 -/
 
 namespace SeveralResults
@@ -150,9 +151,110 @@ def entryOf (n : Nat) : Lowered where
       results := List.replicate n "Status",
       nodes := [nd [.ret (List.replicate n (.leaf (lit (status 0)))) none] []] }]
 
--- The entry has at most one result (`entryReturnsOne`), a limit #2017
--- removes. The other premises on the program hold.
-#guard OwnCounter.premisesHold (entryOf 1) && entryReturnsOne (entryOf 1).prog
-#guard OwnCounter.premisesHold (entryOf 2) && !entryReturnsOne (entryOf 2).prog
+#guard OwnCounter.premisesHold (entryOf 1) && OwnCounter.premisesHold (entryOf 2)
+#guard (Machine.start (entryOf 0) : Machine Pt).ended.isNone
+#guard (checkRun (entryOf 0)).machine.ended == some []
+#guard (checkRun (entryOf 1)).machine.ended == some [.owned (status 0)]
+#guard (checkRun (entryOf 1)).exit == some 0
+
+def unitEntry : Lowered where
+  prog := [{ results := ["unit"], nodes := [nd [.ret [.leaf (lit .unit)] none] []] }]
+
+#guard (checkRun unitEntry).machine.ended == some [.owned .unit]
+
+/-- Two entries differing only in the second value delivered to the build. -/
+def pairEntry (second : Nat) (first : Nat := 0) : Lowered where
+  prog := [{
+    results := ["Status", "Status"],
+    nodes := [nd [.ret [.leaf (lit (status first)), .leaf (lit (status second))] none] []] }]
+
+#guard OwnCounter.premisesHold (pairEntry 1) && OwnCounter.premisesHold (pairEntry 2)
+#guard (checkRun (pairEntry 1)).machine.ended != (checkRun (pairEntry 2)).machine.ended
+#guard (observable (checkRun (pairEntry 1)).machine).2 != (observable (checkRun (pairEntry 2)).machine).2
+#guard [1, 2].all fun n =>
+  (checkRun (pairEntry n)).machine.ended == some [.owned (status 0), .owned (status n)]
+#guard (checkRun (pairEntry 0 1)).machine.ended == some [.owned (status 1), .owned (status 0)]
+#guard (checkRun (pairEntry 1)).releasedOnce
+
+/-- The second result is a handle. The first is either a status or a
+separately acquired handle of the same object. -/
+def handleEntry (both : Bool) : Lowered where
+  prog := [{
+    locals := [("h", "Shared", .own)] ++ (if both then [("g", "Shared", .own)] else []),
+    results := [if both then "Shared" else "Status", "Shared"],
+    nodes := [nd [.share "h" (.leaf (lit (u 7))) "u64"] [1]] ++
+      (if both then [nd [.handle "g" (B "h")] [2]] else []) ++
+      [nd [.ret [.leaf (if both then mv (B "g") else lit (status 0)), .leaf (mv (B "h"))] none] []] }]
+
+#guard [false, true].all fun both => OwnCounter.premisesHold (handleEntry both)
+#guard [false, true].all fun both =>
+  let r := checkRun (handleEntry both)
+  let o : ObjId := ([], 0)
+  let count := if both then 2 else 1
+  r.machine.ended.isSome && handlesGiven r.machine.trace o == count && handlesEnded r.machine.trace o == 0 &&
+    r.machine.outstanding o == count && handlesHeld r.machine o == count &&
+    (returnedHandles r.machine.ended).count o == count
+#guard (checkRun (handleEntry false)).releasedOnce
+#guard (checkRun (handleEntry true)).releasedOnce
+#guard [false, true].all fun both =>
+  let r := checkRun (handleEntry both)
+  let h := Held.owned (.handle ([], 0))
+  let vs := [if both then h else .owned (status 0), h]
+  let withResults := fun xs => ({ r with machine := { r.machine with ended := some xs } } : Report)
+  r.machine.ended == some vs && !(returnedHandles r.machine.ended).isEmpty &&
+    !(withResults (vs.take 1)).releasedOnce && !(withResults (vs ++ [h])).releasedOnce
+#guard (checkRun (pairEntry 1)).exit.isNone
+
+-- A host end exempts the terminal balance alone. Extra ends and a free
+-- without a consuming access must still fail independently.
+#guard match OwnCounter.terminatedAfterShare with
+  | none => false
+  | some r =>
+    let append := fun ks => ({ r with machine := r.machine.emit [] ks } : Report)
+    let e := EvKind.handleEnd ([], 0)
+    r.releasedOnce && (append [e]).releasedOnce && !(append [e, e]).releasedOnce &&
+      !(append [.free 0]).releasedOnce
+
+/-- Only the suffix changes. Both orders have the same handle counts [FN-1, PROG-3]. -/
+private def suffixEntry (a b : Nat) : Lowered where
+  prog := [{
+    results := ["Status", "Status", "Status", "Status"],
+    nodes := [nd [.ret ([0, 0, a, b].map fun n => .leaf (lit (status n))) none] []] }]
+
+#guard OwnCounter.premisesHold (suffixEntry 2 1) && OwnCounter.premisesHold (suffixEntry 1 2)
+#guard (observable (checkRun (suffixEntry 2 1)).machine).2 !=
+  (observable (checkRun (suffixEntry 1 2)).machine).2
+#guard (observable (checkRun (suffixEntry 2 1)).machine).2 ==
+  some [.owned (status 0), .owned (status 0), .owned (status 2), .owned (status 1)]
+
+/-- The third result owns two distinct objects. Each creation gives one
+handle [EXEC-2], so duplicating one at the other's expense must fail. -/
+private def nestedEntry : Lowered where
+  prog := [{
+    locals := [("x", "Shared", .own), ("y", "Shared", .own)],
+    results := ["Status", "Status", "RingSlots"],
+    nodes := [nd [.share "x" (.leaf (lit (u 1))) "u64"] [1],
+      nd [.share "y" (.leaf (lit (u 2))) "u64"] [2],
+      nd [.ret [.leaf (lit (status 0)), .leaf (lit (status 1)),
+        .agg false 0 [mv (B "y"), mv (B "x")]] none] []] }]
+
+#guard OwnCounter.premisesHold nestedEntry && (checkRun nestedEntry).machine.ended.isSome
+#guard [0, 1].all fun i => handlesHeld (checkRun nestedEntry).machine ([], i) == 1
+#guard (checkRun nestedEntry).releasedOnce
+#guard
+  let r := checkRun nestedEntry
+  let slots := fun i => strct [.handle ([], 1), .handle ([], i)]
+  let vs := fun i => [Held.owned (status 0), .owned (status 1), .owned (slots i)]
+  r.machine.ended == some (vs 0) &&
+    !({ r with machine := { r.machine with ended := some (vs 1) } } : Report).releasedOnce
+
+-- No creation gave either occurrence of this handle [EXEC-2].
+#guard
+  let r := checkRun (pairEntry 1)
+  let extra := Held.owned (strct [.handle ([], 0), .handle ([], 0)])
+  let bad := { r.machine with ended := some [.owned (status 0), .owned (status 1), extra] }
+  !({ r with machine := bad } : Report).releasedOnce
+
+#print axioms Kernel.terminalBalance
 
 end SeveralResults

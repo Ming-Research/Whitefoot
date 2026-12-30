@@ -64,7 +64,9 @@ theorem UnusedAt.noRun (unused : UnusedAt c env m L a pt w r)
   exact data.2.2 (region.trans data.1.2.symm)
 
 theorem UnusedAt.excludes (unused : UnusedAt c env m L a pt w r) :
-    r ∉ usedRefs w.reads.f [pt.pos] ∧ (w.reads.stepAt w.names (w.nodeAt pt)).through ≠ some r ∧
+    r ∉ usedRefs w.reads.f [pt.pos] ∧ (∀ dest t,
+      (w.reads.stepAt w.names (w.nodeAt pt)).forms.lookup dest = some t →
+      t.base?.bind (through? w.reads.f pt.pos) ≠ some r) ∧
     (∀ v, pt.inside = some v → r ∉ v.bound) ∧
     (∀ site, c.code.siteAt pt = some site → r ∉ usedRefs w.reads.f site.positions) := by
   have guard : ∀ site, c.code.siteAt pt = some site → site.form ≠ .run :=
@@ -400,17 +402,19 @@ theorem inputs (listed : RefersAsListed c env m L) (past : Followed c env m L)
     (ends : ∀ v, f.point.caller = some (.member v) → f.point.phase ≠ memberReturnPhase)
     (flow : flowOf c.code.base.params c.code.base.source f.point = some w) (closed : w.closed = true)
     (present : (w.at_ (w.nodeAt f.point) r).isEmpty = false)
-    (keep : (∀ value, (w.reads.stepAt w.names (w.nodeAt f.point)).forms ≠ some (r, value)) →
+    (keep : (∀ value, (w.reads.stepAt w.names (w.nodeAt f.point)).forms.lookup r ≠ some value) →
       ¬UnusedAt c env m L f.act f.point w r) :
-    (w.reads.stepAt w.names (w.nodeAt f.point)).Inputs (w.at_ (w.nodeAt f.point))
+    (w.reads.stepAt w.names (w.nodeAt f.point)).Inputs
+      (through? w.reads.f f.point.pos) (w.at_ (w.nodeAt f.point))
       (fun x => (L.now w.reads f.act x).target) r := by
   have names := listed.running past run calls ends flow closed
   refine ⟨present, fun unchanged => (names r).resolve_right (keep unchanged), ?_⟩
-  intro _ _ x through
-  exact (names x).resolve_right fun unused => unused.excludes.2.1 through
+  intro t form x through
+  exact (names x).resolve_right fun unused => unused.excludes.2.1 r t form through
 
 theorem goes {next : FlowNode} (closes : w.Closes)
-    (needed : (w.reads.stepAt w.names (w.nodeAt f.point)).Inputs (w.at_ (w.nodeAt f.point))
+    (needed : (w.reads.stepAt w.names (w.nodeAt f.point)).Inputs
+      (through? w.reads.f f.point.pos) (w.at_ (w.nodeAt f.point))
       (fun x => (L.now w.reads f.act x).target) r)
     (edge : next ∈ w.reads.flowEdges (w.nodeAt f.point)) :
     ((L.ordinary w f m.store).now w.reads f.act r).target ∈ w.at_ next r := by

@@ -78,8 +78,9 @@ theorem sameTy_some (laws : StateLaws σ) {o : Option σ.Ty} {t : σ.Ty} (h : o.
   rw [eq, laws.same_ty _ _ same]
 
 /-- A binding and the value it holds have one type, and the same targets. -/
-theorem holder_link (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = true) {v : SValuation} {a : ArrivalAt σ}
-    {A : Place → σ.Ty → Prop} (al : Alive σ st v a A) {ref r ver : String} (mem : (r, ver) ∈ st.holdersOf ref) :
+theorem holder_link_of_plain (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = true)
+    (plain : ∀ r ver n old y, (r, ver) ∈ st.roots → st.node? ver = some n →
+      n.kind ≠ .ver (.write old [] (.value y))) {ref r ver : String} (mem : (r, ver) ∈ st.holdersOf ref) :
     (r, ver) ∈ st.roots ∧ st.targetsOf st.nodes.length (st.canon ref) = st.targetsOf st.nodes.length ver ∧
       st.placesKnown (st.canon ref) = st.placesKnown ver ∧ st.tyOf (st.canon ref) = st.tyOf ver := by
   have w := wellFormed_iff.1 wf
@@ -107,7 +108,13 @@ theorem holder_link (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = 
     have ok : (st.isVal (st.canon ref) && (st.tyOf (st.canon ref)).any (σ.sameTy ty)) = true := w.kinds _ among
     exact ⟨targets.symm, known.symm, by
       rw [Extend.tyOf_of_node? node, sameTy_some laws (Bool.and_eq_true_iff.1 ok).2]⟩
-  · exact absurd kind (al.plain r ver n old _ root node)
+  · exact absurd kind (plain r ver n old _ root node)
+
+theorem holder_link (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = true) {v : SValuation} {a : ArrivalAt σ}
+    {A : Place → σ.Ty → Prop} (al : Alive σ st v a A) {ref r ver : String} (mem : (r, ver) ∈ st.holdersOf ref) :
+    (r, ver) ∈ st.roots ∧ st.targetsOf st.nodes.length (st.canon ref) = st.targetsOf st.nodes.length ver ∧
+      st.placesKnown (st.canon ref) = st.placesKnown ver ∧ st.tyOf (st.canon ref) = st.tyOf ver :=
+  holder_link_of_plain laws wf al.plain mem
 
 /-- A reference value bindings hold is no temporary. -/
 theorem holder_kept {st : State σ} {ref : String} (temporary : st.temporaryReference (st.canon ref) = true) :
@@ -260,14 +267,14 @@ theorem reference_spots (laws : StateLaws σ) {st : State σ} (wf : st.WellForme
                 exact eq_of_beq cond.2
               rcases settled.places u spot with up | word
               · exact .inl up
-              · exact .inr ⟨word, by rw [← same]; exact settled.word u spot word⟩
+              · exact .inr ⟨word.beside, by rw [← same]; exact settled.word u spot word.beside⟩
             · cases spot
   · have tracked := tracked_ref laws wf cover al (referenceValid_held valid held) held
     obtain ⟨tg, one', settled⟩ := tracked_name canon tracked content typed ref' known
     obtain rfl : t = tg := (List.cons.inj (one.symm.trans one')).1
     rcases settled.places y mem with up | word
     · exact .inl ⟨y.1, y.2, up, ledFrom_self _ _ _⟩
-    · exact .inr ⟨word, settled.word y mem word⟩
+    · exact .inr ⟨word.beside, settled.word y mem word.beside⟩
 
 theorem readOnly_attributes {st : State σ} {a : ArrivalAt σ} {root : String} {p : Place} {step : Bool}
     (only : ReadOnly st root) : attributedWrite st a root p step = false := by
@@ -353,13 +360,11 @@ theorem number_none {src : RangeSource} {base : Option Place} {parent capture : 
     · obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.1 eq
       obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.1 eq
       obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.1 eq
-      obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.1 eq
       obtain ⟨⟨q, el⟩, _, eq⟩ := List.exists_of_findSome?_eq_some eq
       dsimp only at eq
       rw [numberAtMap_none no ne] at eq
       cases eq
   · obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.1 eq
-    obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.1 eq
     obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.1 eq
     obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.1 eq
     obtain ⟨⟨q, w', el⟩, _, eq⟩ := List.exists_of_findSome?_eq_some eq

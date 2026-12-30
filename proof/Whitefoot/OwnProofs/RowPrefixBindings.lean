@@ -999,7 +999,7 @@ private theorem RowRun.source_untyped_root (d : RowRun C P Ty) {s : Store} {x : 
     d.R.rootTy d.st.frames s (.binding d.f.act x) = none := by
   obtain ⟨t, hd⟩ := d.source_decl hx
   obtain ⟨rest, frames⟩ := d.running.2.2.2.2.2
-  simp [Realized.rootTy, stackRootTy, frames, d.point, d.body, hd]
+  simp [SeqRun.rootTy, stackRootTy, frames, d.point, d.body, hd]
 
 private theorem fold_measure_deep {tc : TypeCells Ty} {val : Valuation} {s : Store}
     {rt : Root → Option Ty} {ss : List (StepR Ty)} {n : Nat} {start : Option Sel} {sel : Sel}
@@ -1850,7 +1850,7 @@ private theorem RowRun.new_capture_lookup (d : RowRun C P Ty) {pre : List (Ev Ty
   rw [cert_lookup_append_some head]
   simp [f, capture]
 
-private theorem RowRun.formation_checked (d : RowRun C P Ty) {pre post : List (Ev Ty)}
+theorem RowRun.formation_checked (d : RowRun C P Ty) {pre post : List (Ev Ty)}
     {s : Store} {prior : List RowEvent} {e : Ev Ty} (he : d.node.evs = pre ++ e :: post)
     (boundary : d.boundary pre s prior) :
     d.formations pre e s prior := by
@@ -1940,7 +1940,7 @@ theorem RowRun.keys_checked (d : RowRun C P Ty) {pre post : List (Ev Ty)}
     · exact beq_iff_eq.mpr address
     · have law : LawfulCells d.R.tc := by
         have all := d.reached.1
-        unfold RealizesOn at all
+        unfold SeqRun.RealizesOn at all
         exact all.2.2.2.2.2.2.2.2.2.2.2.2.2.2
       have no : d.R.tc.keySet d.R.tc.word = false := law.primitive_not_keySet _ law.word_primitive
       exact absurd (no.symm.trans isSet) Bool.false_ne_true

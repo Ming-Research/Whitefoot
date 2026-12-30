@@ -272,7 +272,7 @@ theorem along (past : Followed c env m L) (live : m.ended = none)
       before.reached step (ih active) ?_ (fun _ _ _ _ old _ prior => prior.beside old)
       ?_).resolve_left (fun bad => bad live)
     · intro empty act p prior
-      have same : R.step c.code u src v = R := by
+      have same : R.step c.code u src v = { R with opened := R.entered (flowOf c.code.base.params c.code.base.source) u src v } := by
         unfold Ledger.step Ledger.stepIn
         rw [ite_eq_left live, empty]
       rw [same]

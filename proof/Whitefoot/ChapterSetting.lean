@@ -1,3 +1,4 @@
+import Whitefoot.LayoutWords
 import Whitefoot.ObligationProblem.Derives
 import Whitefoot.StateRows
 import Whitefoot.StateSourceCode
@@ -128,18 +129,6 @@ def TypeCells.overModes (tc : TypeCells Ty) : TypeCells MT where
 
 /-! ## Words and measures -/
 
-/-- The number a value holds at part `i`, whatever its width. -/
-def Owned.numberAt (w : Owned) (i : Nat) : Option Nat :=
-  match w.at? [i] with
-  | some (.int _ _ z) => if 0 ≤ z then some z.toNat else none
-  | _ => none
-
-/-- The number a value holds at part `i`, where that is a `u64`. -/
-def Owned.wordAt (w : Owned) (i : Nat) : Option Nat :=
-  match w.at? [i] with
-  | some (.int 64 false z) => if 0 ≤ z ∧ z < 2 ^ 64 then some z.toNat else none
-  | _ => none
-
 /-- The part of a value that holds a measure's word. A page count is computed
 from the length, and a run's length is the number of its elements. -/
 def MeasureCell.part : MeasureCell → Option Nat
@@ -157,10 +146,8 @@ def MeasureCell.bounded (cells : List MeasureCell) (cap : Option Nat) (n : Nat) 
   | .lenExact | .headBounded => if cells.contains .capConstant then (cap.map (min n)).getD n else n
   | _ => n
 
-/-- What a measure's cell states of its value in every state, for a type with
-a constant capacity (`MeasureCell.bounded`). What `MeasureCell.Bounds` states
-beside another measure of the value, a runtime capacity or the length of a
-page count, is left out (`LEAN-L8/1880.md`). -/
+/-- Consequences of the reading alone, including constant capacities.
+The bounds involving a second reading are given by `ChapterInput.measureLink`. -/
 def MeasureCell.facts (cells : List MeasureCell) (cap : Option Nat) (y : Term) : MeasureCell → List Rel
   | .lenConstant | .capConstant => (cap.map fun (c : Nat) => Rel.cmp .eq y (.lit 64 false c)).toList
   | .lenExact | .headBounded =>
@@ -190,6 +177,9 @@ def MeasureCell.admits (cells : List MeasureCell) (cap : Option Nat) (w : Owned)
 structure ChapterInput where
   /-- The declarations a type may name (L3). -/
   inv : Inventory
+  /-- One interpretation of the layouts of symbolic element types [OP-13].
+  A known layout always takes precedence. -/
+  symbolicLayout : Ty → Nat × Nat
   /-- The order in which a release takes a map's entries (L4). -/
   order : EntryOrder
   /-- The type of each named const and const generic, and the integer it folds
@@ -284,6 +274,11 @@ def element : MT → Option MT
   | .owned t => if I.cells.keyed t then none else (I.cells.elem t).bind partMode
   | _ => none
 
+/-- The type of a map's entry, which lies in the slot its key numbers. -/
+def entry : MT → Option MT
+  | .owned t => if I.cells.keyed t then (I.cells.elem t).bind partMode else none
+  | _ => none
+
 /-! ## Measures and slots -/
 
 /-- The cell of a type's measure of a name. -/
@@ -291,16 +286,31 @@ def measureCell : MT → String → Option MeasureCell
   | .owned t, m => (measuresOf I.inv t).find? (·.name == m)
   | _, _ => none
 
+/-- Symbolic measures use the same layout for each occurrence of an element
+type. Physical page selection continues to use the machine's cells. -/
+def measurePage (t : Ty) : Nat :=
+  let e := (elementType I.inv t).getD t
+  pageLength (strideCeiling ((layoutOf I.inv e).getD (I.symbolicLayout e)))
+
 def measureNat : MT → String → Owned → Option Nat
   | .owned t, m, w =>
     (I.measureCell (.owned t) m).bind fun c =>
-      c.read (measuresOf I.inv t) (constCapacityOf t) (I.cells.pageSize t) w
+      c.read (measuresOf I.inv t) (constCapacityOf t) (I.measurePage t) w
   | _, _, _ => none
 
 def measureFacts : MT → String → Term → List Rel
   | .owned t, m, y =>
     ((I.measureCell (.owned t) m).map fun c => c.facts (measuresOf I.inv t) (constCapacityOf t) y).getD []
   | _, _, _ => []
+
+def measureLink : MT → String → MeasureLink
+  | .owned t, m =>
+    match I.measureCell (.owned t) m with
+    | some .lenExact | some .headBounded =>
+      if (measuresOf I.inv t).contains .capExact then .capacity else .none
+    | some .pageCount => .pages
+    | _ => .none
+  | _, _ => .none
 
 /-- Where a value keeps a measure. -/
 def measurePath (ty : MT) (m : String) : Option Path := (I.measureCell ty m).bind fun c => c.part.map ([·])
@@ -564,10 +574,16 @@ def chapterSetting : StateSetting where
   commutes := exactRowCommutes
   apply r ws := (tableOperation (rowKeyParts r).1 (rowKeyParts r).2 ws).toOption
   measureFacts ty m _ y := I.measureFacts ty m y
+  measureLink := I.measureLink
   constBounds x := (I.consts x).bind fun (_, z) => z.map fun z => (z, z)
   rowPaths := I.rowPaths
   rowSlots := I.rowSlots
   measurePath ty _ m := I.measurePath ty m
+  entry := I.entry
+  word ty p :=
+    match ty with
+    | .owned t => !(MT.owned t).isRun && wordPath I.cells t p
+    | _ => false
   layoutSupport ty _ q := I.layoutWords ty q
   lookupReads ty k m :=
     (I.measurePath ty m).all fun p => (I.lookupPaths ty (.lookup 0 k)).any fun d => !pathsApart p d

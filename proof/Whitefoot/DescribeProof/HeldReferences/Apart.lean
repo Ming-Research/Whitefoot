@@ -89,7 +89,8 @@ theorem settled_off {r : Root} {s t : Store} (agree : AgreeOff r s t) {st : Stat
   have placed : ∀ x : Place × σ.Ty, x.1.root ≠ r → Placed σ s A x → Placed σ t B x := by
     rintro x ne (one | one)
     · exact .inl ((same _ _ ne).2 one)
-    · exact .inr (wordlike_off agree (fun y ty ne => (same y ty ne).1) ne one)
+    · exact .inr (one.map fun z over => wordlike_off agree (fun y ty ne => (same y ty ne).1)
+        fun e => ne ((covers_iff.1 over).1.trans e))
   have above : ∀ y : Place, (∃ x ∈ anchors h, y.covers x = true) → y.root ≠ r := by
     rintro y ⟨x, mem, over⟩ e
     exact off x (.inl mem) ((covers_iff.1 over).1.trans e)
@@ -157,7 +158,7 @@ theorem selected_root {s : Store} {idx : String → Option Int} {g : Held} {ty :
 /-- The number of selected entries lies below the place the target's path names. -/
 theorem number_covers {s : Store} {projected empty : Bool} {parent h : Held} {ty : Option σ.Ty} {q m : Place}
     (at_ : numberAt σ s projected empty parent ty h q m = true) : m.covers q = true :=
-  (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 at_).1).2
+  (Bool.and_eq_true_iff.1 at_).1
 
 /-- Each place a reference refers to or is taken from lies in the store root its target's
 root is placed in. -/

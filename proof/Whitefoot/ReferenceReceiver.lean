@@ -433,7 +433,7 @@ theorem Routed.reached (ok : ReferenceRun c.code) (tested : ReferenceControls.ch
     refine (StandingFrames.stepAtFrame (K' := Routed c.code z (R.step c.code u source z))
       before.reached step (ih active) ?_ ?_ ?_).resolve_left (fun bad => bad live)
     · intro empty b p prior
-      have same : R.step c.code u source z = R := by
+      have same : R.step c.code u source z = { R with opened := R.entered (flowOf c.code.base.params c.code.base.source) u source z } := by
         unfold Ledger.step Ledger.stepIn
         rw [ite_eq_left live, empty]
       rw [same]

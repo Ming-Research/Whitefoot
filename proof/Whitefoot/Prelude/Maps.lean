@@ -120,6 +120,81 @@ def ofOwned : Owned → Option KeySet
     return ks
   | _ => none
 
+private theorem bytes_there : ∀ {xs : List (Option Owned)} {bs : List (Fin 256)}, xs.mapM byte = some bs →
+    ∀ x ∈ xs, ∃ b s z, x = some (.int b s z)
+  | [], _, _ => fun x mem => by cases mem
+  | y :: ys, _, h => by
+    rw [List.mapM_cons] at h
+    obtain ⟨b, here, h⟩ := Option.bind_eq_some_iff.1 h
+    obtain ⟨bs, rest, _⟩ := Option.bind_eq_some_iff.1 h
+    intro x mem
+    rcases List.mem_cons.1 mem with rfl | mem
+    · unfold byte at here
+      split at here
+      · exact ⟨_, _, _, rfl⟩
+      · cases here
+    · exact bytes_there rest x mem
+
+private theorem mem_part {A : Type} (n : Nat) {l : List A} {x : A} (mem : x ∈ l) : x ∈ l.take n ∨ x ∈ l.drop n := by
+  rw [← List.take_append_drop n l] at mem
+  exact List.mem_append.1 mem
+
+private theorem keys_there (m : Nat) : ∀ n ≤ m, ∀ (xs : List (Option Owned)) (ks : List MapKey),
+    readKeys n xs = some ks → ∀ x ∈ xs, ∃ b s z, x = some (.int b s z) := by
+  induction m with
+  | zero =>
+    intro n le xs ks h
+    unfold readKeys at h
+    split at h
+    · exact fun x mem => by cases mem
+    · omega
+    · cases h
+  | succ m ih =>
+    intro n le xs ks h
+    unfold readKeys at h
+    split at h
+    · exact fun x mem => by cases mem
+    · obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+      obtain ⟨key, bytes, h⟩ := Option.bind_eq_some_iff.1 h
+      obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+      obtain ⟨more, after, _⟩ := Option.bind_eq_some_iff.1 h
+      intro x mem
+      rcases List.mem_cons.1 mem with rfl | mem
+      · exact ⟨_, _, _, rfl⟩
+      · exact (mem_part _ mem).elim (fun one => bytes_there bytes x one) fun one =>
+          ih _ (by omega) _ _ after x one
+    · cases h
+
+/-- A value that is a key set has every part, and none of them has parts. -/
+theorem ofOwned_parts {v : Owned} {ks : KeySet} (h : ofOwned v = some ks) :
+    ∃ ps : Parts, v = .agg true 0 ps ∧ ∀ x ∈ ps.toList, ∃ b s z, x = some (.int b s z) := by
+  unfold ofOwned at h
+  split at h
+  · obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+    obtain ⟨keys, read, _⟩ := Option.bind_eq_some_iff.1 h
+    refine ⟨_, rfl, fun x mem => ?_⟩
+    simp only [Parts.toList, List.mem_cons] at mem
+    rcases mem with rfl | rfl | rfl | mem
+    · exact ⟨_, _, _, rfl⟩
+    · exact ⟨_, _, _, rfl⟩
+    · exact ⟨_, _, _, rfl⟩
+    · exact keys_there _ _ (Nat.le_refl _) _ _ read x mem
+  · cases h
+
+/-- What is read as a key set is valid as one. -/
+theorem ofOwned_valid {v : Owned} {ks : KeySet} (h : ofOwned v = some ks) : ks.valid = true := by
+  unfold ofOwned at h
+  split at h
+  · obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+    obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+    obtain ⟨_, ok, h⟩ := Option.bind_eq_some_iff.1 h
+    obtain rfl := Option.some.inj h
+    rw [← Bool.not_eq_false]
+    intro no
+    rw [no] at ok
+    simp [guard] at ok
+  · cases h
+
 def measure (v : Owned) (name : String) : Option Int := do
   let ks ← ofOwned v
   match name with

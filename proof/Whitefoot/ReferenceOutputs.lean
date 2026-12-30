@@ -121,7 +121,7 @@ A path without an assignment contributes its entering target via allAfter.
 Require a nonempty output at some exit as well, so a missing member in
 the table cannot pass by omission. -/
 def exitsTo (w : RefFlow) (m : SoloMember) (q : FlowNode) (r : String) : Bool :=
-  let outputs := fun (n : FlowNode) => w.reads.allAfter n.1 (w.reads.stepAt w.names n) (w.at_ n) (w.at_ n) r
+  let outputs := fun (n : FlowNode) => w.reads.allAfter n.1 (w.reads.stepAt w.names n) false (w.at_ n) (w.at_ n) r
   w.names.contains r && (w.table.any fun (n, _) => w.leavesRegion m n && !(outputs n).isEmpty) &&
     w.table.all fun (n, _) =>
       if w.leavesRegion m n then (outputs n).all fun x => decide (x ∈ w.at_ q r) && w.outsideRoot m x
@@ -131,7 +131,7 @@ theorem exitsTo.binds {w : RefFlow} {m : SoloMember} {q n e : FlowNode} {r : Str
     {now : String → LastBound} (ok : w.exitsTo m q r = true)
     (listed : ∃ row, (n, row) ∈ w.table) (inside : m.region.isPrefixOf n.1 = true)
     (edge : e ∈ w.reads.flowEdges n) (outside : m.region.isPrefixOf e.1 = false)
-    (input : (w.reads.stepAt w.names n).Inputs (w.at_ n) (fun x => (now x).target) r)
+    (input : (w.reads.stepAt w.names n).Inputs (through? w.reads.f n.1) (w.at_ n) (fun x => (now x).target) r)
     (st : Store) (f : Frame SourcePt) :
     (w.binds n st f now r).target ∈ w.at_ q r ∧ w.outsideRoot m (w.binds n st f now r).target = true := by
   obtain ⟨row, mem⟩ := listed
@@ -140,7 +140,7 @@ theorem exitsTo.binds {w : RefFlow} {m : SoloMember} {q n e : FlowNode} {r : Str
     List.any_eq_true.mpr ⟨e, edge, by rw [outside]; rfl⟩
   simp only [leavesRegion, inside, leave, Bool.and_self, ↓reduceIte] at check
   rw [binds_target]
-  have result := List.all_eq_true.mp check _ (w.reads.after_mem_of_inputs n.1 _ input)
+  have result := List.all_eq_true.mp check _ (w.reads.after_mem_of_inputs n.1 _ false input)
   obtain ⟨target, root⟩ := Bool.and_eq_true_iff.mp result
   exact ⟨of_decide_eq_true target, root⟩
 
@@ -209,6 +209,26 @@ theorem FnReads.agreesOnOutputs.direct {c : FnReads} {first p : SPos}
 
 namespace FnReads
 
+/-- All ordinary and block formations available at any phase of p. -/
+def possibleForms (c : FnReads) (p : SPos) : List (String × Formation) :=
+  ((c.formsAt p).toList.map fun (x, t) => (x, Formation.ordinary t)) ++ c.blockForms p
+
+theorem possibleForms.lookup {c : FnReads} {p : SPos} {names : List String}
+    {phase : Nat} {r : String} {t : Formation}
+    (found : (c.stepAt names (p, phase)).forms.lookup r = some t) :
+    (r, t) ∈ c.possibleForms p := by
+  obtain ⟨_, mem, rfl⟩ := RefFlow.lookup_mem found
+  unfold stepAt at mem
+  dsimp only at mem
+  have present := (List.mem_filter.mp mem).1
+  unfold possibleForms
+  by_cases first : phase = 0
+  · simpa [first] using present
+  · simp only [first, ↓reduceIte, List.nil_append] at present
+    split at present
+    · exact List.mem_append_right _ present
+    · cases present
+
 /-- Resolve uses again at each statement's own scope. Also check exactly
 the group of names that a nested preparatory row passes to readRefs.
 At the entry of a run member, siteAt excludes the enclosing run itself. -/
@@ -216,22 +236,21 @@ def untouched (c : FnReads) (sites : List SourceSite) (m : SoloMember) (r : Stri
   !(c.memberUses m).contains r && !(c.outputs m).contains r &&
     (m.positions c.f).all fun p =>
       !(usedRefs c.f [p]).contains r &&
-      ((c.stepAt [] (p, 0)).through != some r) &&
+      ((c.possibleForms p).all fun e => e.2.base?.bind (through? c.f p) != some r) &&
       sites.all fun s => s.first != p || (s.form == .run && m.region == p) ||
         !(usedRefs c.f s.positions).contains r
 
 theorem untouched.at_position {c : FnReads} {sites : List SourceSite} {m : SoloMember}
     {r : String} (safe : c.untouched sites m r = true) {p : SPos} (pos : p ∈ m.positions c.f) :
     r ∉ usedRefs c.f [p] ∧
-    (∀ names phase, (c.stepAt names (p, phase)).through ≠ some r) ∧
+    (∀ names phase dest t, (c.stepAt names (p, phase)).forms.lookup dest = some t →
+      t.base?.bind (through? c.f p) ≠ some r) ∧
     (∀ s ∈ sites, s.first = p → (s.form = .run → m.region ≠ p) → r ∉ usedRefs c.f s.positions) := by
   have h := List.all_eq_true.mp (Bool.and_eq_true_iff.mp safe).2 p pos
-  simp only [Bool.and_eq_true, Bool.not_eq_true', bne_iff_ne] at h
+  simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
   refine ⟨fun mem => Bool.false_ne_true (h.1.1.symm.trans (List.contains_iff_mem.mpr mem)), ?_, ?_⟩
-  · intro names phase
-    cases phase with
-    | zero => exact h.1.2
-    | succ k => simp [stepAt]
+  · intro names phase dest t found
+    exact bne_iff_ne.mp (List.all_eq_true.mp h.1.2 _ (possibleForms.lookup found))
   · intro s mem first nested
     have check := List.all_eq_true.mp h.2 s mem
     by_cases run : s.form = .run
@@ -348,7 +367,7 @@ row. No witness of a table entry is required from the caller. -/
 theorem exitsTo.at_edge (ok : w.exitsTo m q r = true)
     (inside : m.region.isPrefixOf n.1 = true) (edge : e ∈ w.reads.flowEdges n)
     (outside : m.region.isPrefixOf e.1 = false) {now : String → LastBound}
-    (input : (w.reads.stepAt w.names n).Inputs (w.at_ n) (fun x => (now x).target) r)
+    (input : (w.reads.stepAt w.names n).Inputs (through? w.reads.f n.1) (w.at_ n) (fun x => (now x).target) r)
     (st : Store) (f : Frame SourcePt) :
     (w.binds n st f now r).target ∈ w.at_ q r ∧ w.outsideRoot m (w.binds n st f now r).target = true := by
   have named := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok).1).1
@@ -475,24 +494,21 @@ theorem FnReads.staysAt.edge {c : FnReads} {p : SPos} {k : Nat} {q : FlowNode}
 positions. Neither a binding of that name nor a header changes it. -/
 def FnReads.copyStable (c : FnReads) (m : SoloMember) (r : String) : Bool :=
   (m.positions c.f).all fun p =>
-    c.staysAt p && (c.formsAt p).map Prod.fst != some r &&
+    c.staysAt p && ((c.possibleForms p).all fun e => e.1 != r) &&
     (c.headerAt (p, 0)).isNone && (c.headerAt (p, 1)).isNone
 
 theorem FnReads.copyStable.step {c : FnReads} {m : SoloMember} {r : String}
     (stable : c.copyStable m r = true) {p : SPos} (mem : p ∈ m.positions c.f)
     (names : List String) (ph : Nat) :
-    (∀ value, (c.stepAt names (p, ph)).forms ≠ some (r, value)) ∧
+    (∀ value, (c.stepAt names (p, ph)).forms.lookup r ≠ some value) ∧
     (c.stepAt names (p, ph)).header = none := by
   have checked := List.all_eq_true.mp stable p mem
-  simp only [Bool.and_eq_true, bne_iff_ne, Option.isNone_iff_eq_none] at checked
+  simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at checked
   obtain ⟨⟨⟨_, other⟩, zero⟩, later⟩ := checked
   constructor
   · intro value eq
-    cases ph with
-    | zero =>
-      change c.formsAt p = some (r, value) at eq
-      exact other (by rw [eq]; rfl)
-    | succ k => simp [stepAt] at eq
+    have ne : r ≠ r := bne_iff_ne.mp (List.all_eq_true.mp other _ (possibleForms.lookup eq))
+    exact ne rfl
   · have empty : c.headerAt (p, ph) = none := by
       by_cases first : ph = 0
       · subst ph; exact zero

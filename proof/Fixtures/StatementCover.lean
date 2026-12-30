@@ -1,4 +1,6 @@
 import Fixtures.MemberProbe
+import Whitefoot.CallProof.MemberTrace
+import Whitefoot.SiteLaunches
 import Whitefoot.StatementCover
 
 /-! # The statement each access of a member belongs to, along executions
@@ -292,5 +294,57 @@ def readSum : SiteCode :=
     throw <| IO.userError "the judgment lists a cell"
   unless found.wrong.isEmpty && found.touches.eraseDups == [[2, 0, 1]] do
     throw <| IO.userError s!"the statements that touch the sum: {found.touches.eraseDups}; {found.wrong}"
+
+/-! ## A launch reading that requires a taken member -/
+
+/-- Even a place without offsets needs a taken member in `SiteValue`.
+In an execution always choosing source order, only an unresolved entry
+can cover an access by this particular reading. -/
+theorem inOrder_requires_unresolved {c : Started SiteCode} {env : Env} {m : Machine SourcePt}
+    {o : StrandId} {n k : Nat} {u : FootAccess SitePlace} {a : Access}
+    (cover : u.Covers (denotesAt c env.inOrder (launchDenotes (siteReading c env.inOrder)) m o n) k a) :
+    u.place = none := by
+  have empty : ∀ b f q v, Reaches c env.inOrder (Machine.start c) b →
+      ¬ SiteValue c env.inOrder b f k q v := by
+    rintro b f q v reach ⟨_, y, start, _, _, begins, _⟩
+    obtain ⟨st, _, _, step⟩ := begins.launch
+    obtain ⟨key, mem, _, taken⟩ := begins.member
+    obtain ⟨ms, p, _, run, last, _⟩ :=
+      CallProof.path_through (src := .strand st.id) reach step (.refl start)
+    rw [← last] at mem
+    obtain ⟨_, _, _, _, _, _, launch⟩ := CallProof.member_launched run mem taken.1
+    exact Bool.false_ne_true launch.choice
+  rcases cover.2.2 with unresolved | ⟨q, _, _, ⟨h, _, _, v, _, value, _⟩, _⟩ |
+      ⟨_, q, _, _, ⟨h, _, _, v, _, value, _⟩, _⟩
+  · exact unresolved
+  · exact absurd value (empty _ _ q v h.choose_spec.reached)
+  · exact absurd value (empty _ _ q v h.choose_spec.reached)
+
+/-- Record just the external writes of the two calls, in order. Compare
+the statement's binding with an interpretation giving no place. -/
+def orderedWrites (c : Started SiteCode) : Nat → Table → Machine SourcePt →
+    Option (List (Nat × Place × Bool × Bool))
+  | 0, _, _ => none
+  | n + 1, t, m => do
+    let some post := stepBy c ({} : Env).inOrder m [] | return ← if m.ended.isSome then some [] else none
+    let writes := m.members.flatMap fun (y, k) =>
+      let pt := (t.now y).next y m []
+      (memberStepAccesses m post y).filterMap fun a => do
+        guard (!k.taken && a.kind == .write && !ownRootB y a.place.root)
+        let q ← pt
+        guard (q.fn == "main" && q.pos == [2 + k.index])
+        let check := fun read => accessCoveredTest c.code read m y [] k pt a
+        return (k.index, a.place, check (stands {} m y [] pt), check (fun _ => none))
+    return writes ++ (← orderedWrites c n (t.after m post []) post)
+
+#eval show IO Unit from do
+  let src := mainWith putFn (words ++ ["  put(s: &x, v: 1_u64);", "  put(s: &y, v: 2_u64);"])
+  let c : Started SiteCode := ⟨siteCodeOf (codeOf src), {}, EntryStart.formed_empty⟩
+  let got := orderedWrites c fuel [] (Machine.start c)
+  unless got == some [(0, Place.binding ([], 0) (binderName "x" [0]), true, false),
+      (1, Place.binding ([], 0) (binderName "y" [1]), true, false)] do
+    throw <| IO.userError s!"ordered call writes {reprStr got}"
+
+#print axioms inOrder_requires_unresolved
 
 end StatementCover

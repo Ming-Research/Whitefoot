@@ -19,7 +19,7 @@ namespace StepShares
 
 open RowShares SharesKept
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P} {s : StrandId}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId}
   {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent}
 
 /-! ## A frame that stays at its node -/
@@ -40,7 +40,7 @@ theorem stayed_lands (hfrom : R.StepFrom m s st m') (hfr : st.frames = f :: call
   rw [stack] at mem
   rcases List.mem_cons.mp mem with eq | hg
   · rw [eq]
-    exact Keeps.land hfrom.1 wf (SharesKept.carried (g := f) hfrom.1 hfrom.carries hfrom.2.2.2.1 hfrom.2.2.1 own hfr stack act
+    exact Keeps.land hfrom.1 wf (SharesKept.carried (g := f) hfrom.1 hfrom.carries hfrom.goes hfrom.2.2.1 own hfr stack act
       (.inl ⟨rfl, rfl⟩)) ((top.frame point act).types (congrFun types m'.store))
   · refine waiting_lands hfrom hfr own stack hg hg wf ?_
     exact (keeps g hg).types (congrFun types m'.store)
@@ -49,10 +49,10 @@ theorem stayed_lands (hfrom : R.StepFrom m s st m') (hfr : st.frames = f :: call
 root the strand reads. -/
 theorem same_keeps (reach : R.Reached m) (live : m.ended = none) (agree : R.AllAgree m) (shares : R.AllShare m)
     (hs : m.strand? s = some st) {u : Store}
-    (same : ∀ r, StrandLocal.Readable s st.holding r → u.root? r = m.store.root? r) :
+    (same : ∀ r, StrandLocal.Readable R.order.home s st.holding r → u.root? r = m.store.root? r) :
     ∀ g ∈ st.frames, Keeps R (R.val m g) u st.frames g := by
   intro g mem
-  have ids : ∀ g ∈ st.frames, g.act.1 = s :=
+  have ids : ∀ g ∈ st.frames, R.order.home g.act.1 = s :=
     fun g hg => (ExitHistory.frame_ids reach live (List.mem_of_find?_eq_some hs) g hg).trans
       (ExitOthers.strand_id hs)
   have types : R.rootTy st.frames u = R.rootTy st.frames m.store :=
@@ -168,10 +168,10 @@ theorem _root_.Kernel.joinStepShares : JoinStepShares := by
 theorem begin_roots (d : RowDone C P Ty) {n : String} {p : RPlace Ty} {guard : AtomicHead Ty}
     (only : d.node.evs = [.atomicBegin n p guard]) :
     ∀ r, (∀ y ∈ (Ev.atomicBegin n p guard).begun, r ≠ .binding d.f.act y) → d.store.root? r = d.m.store.root? r :=
-  fun _ out => RowBegins.begin_outside (d := d.toRowContext) only out (Nat.le_refl _) (final_snapshot d)
+  fun _ out => RowBegins.begin_outside (d := d.toRowContext.toInput) only out (Nat.le_refl _) (final_snapshot d)
 
 /-- The state on entry to a begin holds its statement's bindings invalid. -/
-theorem begin_unheld (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+theorem begin_unheld (reach : R.Reached m) (run : R.Running m s st f)
     (hfr : st.frames = f :: callers) {fn j : Nat} {b : Body Ty} {node : Node Ty} {a : AState Ty}
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node)
     (state : R.stateAt fn j = some a) {n : String} {p : RPlace Ty} {guard : AtomicHead Ty}
@@ -441,7 +441,7 @@ theorem out_of {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now 
   have left := (pass.atNode inside).after
   have input := Option.some.inj (Option.some.inj ((pass.atNode inside).before.symm.trans ins))
   simp only [Joins.output, input, atNode, Option.getD_some] at left
-  exact ⟨Realized.outAt_of (R := R) body left, Creation.formed_at reach.1.2.1 body ins atNode⟩
+  exact ⟨SeqRun.outAt_of (R := R) body left, Creation.formed_at reach.1.2.1 body ins atNode⟩
 
 /-- A joined strand has completed, so a strand with a frame is not one of
 those a join goes on from. -/
@@ -455,13 +455,13 @@ theorem joined_frameless (reach : R.Reached m) {ids : List StrandId} (done : wai
 omit [Code C P] [DecidableEq Ty] in
 /-- Dropping the first activations of the joined strands leaves what every
 other strand reads. -/
-theorem dropped_reads {ids : List StrandId} (u : Store) {t : StrandId} {holding : List ObjId} (no : t ∉ ids)
-    {r : Root} (reads : StrandLocal.Readable t holding r) :
+theorem dropped_reads {home : StrandId → StrandId} {ids : List StrandId} (homes : ∀ i ∈ ids, home i = i) (u : Store)
+    {t : StrandId} {holding : List ObjId} (no : t ∉ ids) {r : Root} (reads : StrandLocal.Readable home t holding r) :
     (dropped (ids.map fun i => (i, 0)) u).root? r = u.root? r := by
   refine StoreSame.foldDrop_same _ u fun a ha y eq => ?_
   obtain ⟨i, hi, rfl⟩ := List.mem_map.mp ha
   subst eq
-  have same : i = t := reads
+  have same : i = t := (homes i hi).symm.trans reads
   exact no (same ▸ hi)
 
 /-- A step of a strand that joins goes on at the join's edge. -/
@@ -485,17 +485,19 @@ theorem joining_shares (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {g 
   have stored : (commit n e).store = dropped (ids.map fun i => (i, 0)) w.store := stored
   have strands : (commit n e).strands = Strands.setL m.strands X := strands
   have own := own_strand hfrom strands (xid.trans sid)
+  have waitedHome := joins.home reach.2.2.1
   obtain ⟨fn, j, b, node, point, body, atNode, ⟨k, nextAt, edge⟩, kind, childs⟩ := joins
   have edge : k ∈ node.succ ∨ node.back = some k := by simpa using edge
   have top : g ∈ st.frames := by rw [hfr]; exact List.mem_cons_self
-  have ids' : ∀ g ∈ st.frames, g.act.1 = s :=
+  have ids' : ∀ g ∈ st.frames, R.order.home g.act.1 = s :=
     fun g hg => (ExitHistory.frame_ids reach live mem g hg).trans sid
   have apart : ∀ {t : StrandId} {o : Strand P}, m.strand? t = some o → o.frames ≠ [] → t ∉ ids :=
     fun ho frames => joined_frameless reach done ho frames
   have notMine : s ∉ ids := apart hs (by rw [hfr]; exact List.cons_ne_nil _ _)
-  have lower : ∀ (u : Store) (t : StrandId) (holding : List ObjId), t ∉ ids → ∀ r, StrandLocal.Readable t holding r →
+  have lower : ∀ (u : Store) (t : StrandId) (holding : List ObjId), t ∉ ids →
+    ∀ r, StrandLocal.Readable R.order.home t holding r →
       (dropped (ids.map fun i => (i, 0)) u).root? r = u.root? r :=
-    fun u _ _ no _ reads => dropped_reads u no reads
+    fun u _ _ no _ reads => dropped_reads waitedHome u no reads
   let u : Store := dropped (ids.map fun i => (i, 0)) m.store
   have below := same_keeps reach live hfrom.2.1 shares hs (u := u) fun r reads => lower m.store s st.holding notMine r reads
   have ranges : rangesWellFormed u = true := dropped_ranges (ranges_at live hfrom.2.1 hs top)
@@ -507,7 +509,7 @@ theorem joining_shares (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {g 
   obtain ⟨left, formed⟩ := out_of reach body atNode state
   have paths := WaitingKept.state_paths reach body state
   have stay : ∀ x ∈ rest, x ∈ st.frames := fun x hx => by rw [hfr]; exact List.mem_cons_of_mem _ hx
-  have named : ∀ x ∈ rest, ∀ r, Named R u x r → ExitFacts.accessible x.act r := by
+  have named : ∀ x ∈ rest, ∀ r, Named R u x r → ExitFacts.accessible R.order x.act r := by
     rintro x hx r ⟨y, held, ts, root, targets, sel, reads⟩
     have before : m.store.root? (.binding x.act y) = some held :=
       (lower m.store s st.holding notMine (.binding x.act y) (ids' x (stay x hx))).symm.trans root
@@ -558,7 +560,8 @@ theorem joining_shares (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {g 
     have fresh : g.act ∉ ([i].map fun i => ((i, 0) : ActId)) := by
       intro hi
       obtain ⟨z, hz, eq⟩ := List.mem_map.mp hi
-      have same : z = s := (congrArg Prod.fst eq).trans (ids' g top)
+      have same : z = s := (waitedHome z hz).symm.trans
+        ((congrArg (fun a : ActId => R.order.home a.1) eq).trans (ids' g top))
       exact notMine (same ▸ hz)
     rw [Place.binding, Store.put_root] at put
     have set : (commit n e).store = u.setRoot (.binding g.act name) (some (.owned v)) := by
@@ -592,7 +595,7 @@ theorem joining_shares (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {g 
     have other : r ≠ .binding g.act name := by
       intro eq
       subst eq
-      have mine : g.act.1 = t := reads
+      have mine : R.order.home g.act.1 = t := reads
       exact ne (mine.symm.trans (ids' g top))
     rw [set, Store.root?_setRoot_other _ _ other]
     exact lower m.store t o.holding (apart ho frames) r reads
@@ -612,7 +615,7 @@ theorem binder_type (reach : R.Reached m) (mem : st ∈ m.strands) (hfr : st.fra
   have hnx : StatementBindings.BinderNames R m o (b.decl? x) := ⟨f, b, x, binder hx, ⟨[], saved⟩, rfl⟩
   obtain ⟨t, decl, _⟩ := inv.created o _ hnx
   refine ⟨t, decl, ?_⟩
-  simp only [Realized.rootTy, stackRootTy, hfr, List.findSome?_cons, point, body, Option.bind_some]
+  simp only [SeqRun.rootTy, stackRootTy, hfr, List.findSome?_cons, point, body, Option.bind_some]
   cases hfind : b.atomicBinders.find?
       (fun y => m.store.root? (.binding f.act y) == some (.ref ⟨.state o, []⟩)) with
   | none =>

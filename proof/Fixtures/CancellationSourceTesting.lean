@@ -53,7 +53,7 @@ private def ending (text : String) (handles : List (String × String)) (status :
   let live := fun (m : Machine (CallPoint SourcePt)) => (m.objects.length, (m.objects.filter (·.2.live)).length)
   let env := answering [(([], 0), statusV status)]
   match (link text [] handles env (owners := owners)).map fun l => Kernel.run l.code env 4000 with
-  | some (.ended h m) => (statusOf h, live m)
+  | some (.ended h m) => (resultStatus h, live m)
   | some (.stopped _ m) => (none, live m)
   | _ => (none, 0, 0)
 

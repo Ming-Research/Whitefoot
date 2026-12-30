@@ -158,6 +158,10 @@ The Lean source format proof composes item readers' local obligations over deriv
 In the Lean model an instance's name in the source the machine runs is computed from its function and actuals, and distinct instances are proved to have distinct names; the entry's instance is `main`.
 - rejected: an agent proposed numbering the instances by their place among those the program reaches; the architect rejected it for the owner, because parts that number them separately could disagree.
 
+### decision lean-generic-functions-are-judged-at-instances
+In the Lean model chapters 7, 9 and 11 judge a generic function at its concrete instances alone, and a program that has one not judged as written still gets a verdict.
+- rejected: an agent proposed giving no verdict to a program with a generic function that is not judged as written; the architect rejected it for the owner, because no program that uses a library module with a generic function would then get one.
+
 ### decision lean-group-arguments-beside-names-are-kept-apart
 The Lean record view keeps a group introduction's arguments that are not one name or literal apart from its binder names, each with its position, and FN-3's check refuses an introduction that has any.
 - rejected: an agent proposed replacing the binder names with the full written arguments; the architect rejected it for the owner, because the merged proofs that read the names would have to be proved again.
@@ -569,6 +573,10 @@ Each member that accumulates elements of an array has one sparse copy in the Lea
 Lean references carry their targets and selecting key sets through aliases, projections and calls, so a write to a selecting set invalidates even an empty or unchanged selection.
 - rejected: an agent proposed tracking dependencies in a separate table; the architect rejected it for the owner, because every transfer, rebinding and scope exit would need to update the table and preserve its agreement with the references.
 
+### decision lean-key-set-selection-is-an-act-of-its-own
+In the Lean model one symbolic act of its own selects a map's entries by a key set, from a reference to the map and a reference to the set.
+- rejected: an agent proposed extending the two acts that form a run between integer endpoints to take a key set too; the architect rejected it for the owner, because the key set rules would be written twice and the proofs about endpoints redone.
+
 ### decision update-target-is-marked-on-the-access
 An update's take is marked on its access, which realization matches to the destination and first argument; the trace reads it as a write, the later arguments' analysis as a consumption.
 - rejected: an agent proposed a separate execution event for the take and its destination; the architect rejected it for the owner, because every proof by cases on events would gain a branch and the common logic of a consumption would need reorganizing.
@@ -607,7 +615,7 @@ Beside `RealizesProgram`, `RowsAttemptTheirNode` says that each access a row att
 - rejected: an agent proposed putting the comparison into the realization relation; the architect rejected it for the owner, because every theorem and instance using the relation would be rechecked and parallel proofs changed, most of which do not need it.
 
 ### decision l4-direct-borrows-are-compared-with-their-node
-Beside `RealizesProgram`, `BorrowsFollowTheirNode` says that each direct borrow a call's or update's row makes is its node's at that position, and never that its place exists.
+Only in frames reading their own activation does `BorrowsFollowTheirNode` match each direct borrow of a call or update to its node by position, without requiring the place to exist.
 - rejected: an agent proposed a premise on the program text alone, matching the node's operands with the source's places; the architect rejected it for the owner, because the places' correspondence would have to be written and both sides' subscripts proved equal when run.
 - rejected: an agent proposed no premise, leaving the statement that a borrow's target exists open; the architect rejected it for the owner, because the statement could not be proved and the groups of statements that take it could not be finished.
 
@@ -1018,9 +1026,14 @@ The Lean model's acceptance refuses to bind a reference, or divide one no variab
 - rejected: an agent proposed that acceptance judge the write too; the architect rejected it for the owner, because the state has no judgment of computed places as apart, and exchanges the language accepts would get no verdict.
 
 ### decision lean-ways-to-references-are-kept-by-a-premise-on-the-machine
-The Lean proof that a live reference selects one target takes as a premise that an activation's entry and its calls keep the ways to such targets, which chapter 7's typing of the store is to give.
+The Lean proof of unique reference targets assumes path preservation for all programs, while Lean proves it only under NoLengthReferences and NoEntrySelections.
 - rejected: an agent proposed proving that fact in the same work; the architect rejected it for the owner, because the results on ownership would first have to be connected to the layouts, which makes the work much larger.
 - rejected: an agent proposed that each write a step takes assert that it keeps every such way; the architect rejected it for the owner, because two other proofs would owe it, and the assertion does not say which references are live.
+
+### decision lean-reference-paths-include-map-entries-and-readonly-words
+The Lean proof follows a reference from a root's type into a map entry by its key's slot and admits every readonly word a reference can name, including the count of selected entries.
+- rejected: an agent proposed excluding references into maps and to such words at program entry; the architect rejected it for the owner, because the safety proof would exclude calls the language admits.
+- rejected: an agent proposed giving no path guarantee for references inside maps; the architect rejected it for the owner, because the proof that live references select their targets needs that guarantee too.
 
 ### decision lean-a-replaced-part-keeps-the-type
 In Lean, replacing an occupied part reached through fields, variant payloads or physical slots by a value of its type preserves the enclosing type.
@@ -1104,3 +1117,7 @@ The third Lean case uses the unchanged heap_run program for its boxed window, li
 The heap case separates the window model, the statements, the acceptance and execution proofs and their composition, with both proofs using the same statements.
 - rejected: an agent proposed a single sequential proof change; the architect rejected it for the owner, because it would hold the window fix until both proofs were ready, prevent parallel work and require one large review.
 - rejected: an agent proposed extending the provisional derivation for an earlier start; the architect rejected it for the owner, because the equality, length and version work would be discarded and part of the acceptance proof repeated.
+
+### decision lean-page-counts-use-one-layout-per-element-type
+The Lean chapter setting interprets each unknown element layout consistently across page counts, proves the bounds for every interpretation and uses the actual layout when known.
+- rejected: an agent proposed evaluating only concrete Paged values and judging generic page counts separately; the architect rejected it for the owner, because that would restrict generic construction and require a second proof of the bounds.

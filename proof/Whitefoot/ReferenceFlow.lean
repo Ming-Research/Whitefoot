@@ -423,12 +423,51 @@ def TargetPlace.heldBy (q : TargetPlace) (holder : String) : TargetPlace :=
       | .value root formed | .captured root formed _ => .captured root formed holder
       | o => o }
 
-/-- What the variable `r` refers to once the statement at `p` has bound it to
-the place `t`, `target` being what the variable `t` goes through refers to.
-Copies inside the member leave the last outside holder in place and the
+/-- All the bindings an entry establishes read the same incoming targets.
+A payload projects the selected field of its own variant. An opened state
+has a stable key separate from the variable that initially refers to it. -/
+inductive Formation where
+  | ordinary (place : Option Tree)
+  | payload (base : Tree) (variant field : Nat)
+  | state
+
+def Formation.base? : Formation → Option Tree
+  | .ordinary t => t
+  | .payload t .. => some t
+  | .state => none
+
+def FnReads.blockForms (c : FnReads) (p : SPos) : List (String × Formation) :=
+  match stmtAt c.f.body p with
+  | none => []
+  | some t =>
+    let s := t.stmt
+    if s.prod == "for_stmt" then [] else
+    if s.prod == "atomic_stmt" then
+      (atomicTargets s).map fun (x, _) => (binderName x (p ++ [0]), .state)
+    else
+      let m := (valueForm? s).getD s
+      if m.prod != "match_stmt" && m.prod != "value_match" then [] else
+      match (m.kids.find? (·.prod == "expr")).bind scrutineeThrough? with
+      | none => []
+      | some base =>
+        (armsOf s).zipIdx.flatMap fun (arm, k) =>
+          let shape := c.prm.arm c.src arm
+          (armBinders arm).map fun (field, x) =>
+            let part := shape.bind fun (v, fs) => (fs.findIdx? (· == field)).map fun j => Formation.payload base v j
+            (binderName x (p ++ [k]), part.getD (.ordinary none))
+
+def FnReads.selection (c : FnReads) (p : SPos) (r : String) (t : Formation)
+    (target : Option TargetPlace) : Option ResolvedPlace :=
+  match t with
+  | .ordinary q => q.bind fun q => c.readFrom p q target
+  | .payload base v j =>
+    (c.readFrom p base target true).map fun q => q.step (.payload v j) [] (referentTy c.tys r)
+  | .state => some { place := ⟨.state (referentName r), []⟩, ty := referentTy c.tys r }
+
+/-- Copies inside the member leave the last outside holder in place and the
 member's own offsets as values of its statements. -/
-def FnReads.formed (c : FnReads) (p : SPos) (r : String) (t : Option Tree) (target : Option TargetPlace) : BoundTarget :=
-  { place := (t.bind fun t => c.readFrom p t target).map fun q =>
+def FnReads.formed (c : FnReads) (p : SPos) (r : String) (t : Formation) (target : Option TargetPlace) : BoundTarget :=
+  { place := (c.selection p r t target).map fun q =>
       if c.inner.contains r then q.toTargetPlace else q.toTargetPlace.heldBy r
     formed := some p }
 
@@ -458,14 +497,15 @@ def BoundTarget.crossed (x : BoundTarget) (loop : SPos) (r : String) (all : List
 
 /-- What a node's own step does to the variables' targets. -/
 structure FlowStep where
-  forms : Option (String × Option Tree) := none
-  through : Option String := none
+  forms : List (String × Formation) := []
   header : Option (SPos × List String) := none
 
 def FnReads.stepAt (c : FnReads) (names : List String) (n : FlowNode) : FlowStep :=
-  let forms := if n.2 = 0 then c.formsAt n.1 else none
-  { forms
-    through := forms.bind fun (_, t) => t.bind (through? c.f n.1)
+  let forms := if n.2 = 0 then
+      (c.formsAt n.1).toList.map fun (x, t) => (x, Formation.ordinary t)
+    else []
+  let forms := if n.2 = 0 || n.2 = 3 || n.2 = 4 || leavePhase 0 ≤ n.2 then forms ++ c.blockForms n.1 else forms
+  { forms := forms.filter fun e => names.contains e.1
     header := (c.headerAt n).map fun q =>
       let carried := c.carried q
       (q, names.filter carried.contains) }
@@ -481,68 +521,62 @@ def FlowStep.passed (i : FlowStep) (r : String) (all : List BoundTarget) (x : Bo
 refers to before it, `all` being the targets each may have there. -/
 def FnReads.after (c : FnReads) (p : SPos) (i : FlowStep) (all : String → List BoundTarget) (now : String → BoundTarget)
     (r : String) : BoundTarget :=
-  match i.forms with
-  | some (x, t) =>
-    if x = r then c.formed p r t (i.through.bind fun y => (i.passed y (all y) (now y)).place)
-    else i.passed r (all r) (now r)
+  match i.forms.lookup r with
+  | some t => c.formed p r t ((t.base?.bind (through? c.f p)).bind fun y => (i.passed y (all y) (now y)).place)
   | none => i.passed r (all r) (now r)
 
-/-- The targets `r` may have after a node's step, by those each variable may
-have before it, `some_`, where a header passed describes the targets `all`. -/
-def FnReads.allAfter (c : FnReads) (p : SPos) (i : FlowStep) (all some_ : String → List BoundTarget) (r : String) :
-    List BoundTarget :=
+/-- Launching a run can leave the starter at the same statement without
+entering any arm. Only such edges also pass the inputs of block bindings. -/
+def FnReads.allAfter (c : FnReads) (p : SPos) (i : FlowStep) (same : Bool)
+    (all some_ : String → List BoundTarget) (r : String) : List BoundTarget :=
   let kept := (some_ r).map (i.passed r (all r))
-  match i.forms with
-  | some (x, t) =>
-    if x = r then
-      if (some_ r).isEmpty then []
-      else
-        match i.through with
-        | some y => (some_ y).map fun b => c.formed p r t (i.passed y (all y) b).place
-        | none => [c.formed p r t none]
-    else kept
+  match i.forms.lookup r with
   | none => kept
+  | some t =>
+    let bound := if (some_ r).isEmpty then [] else
+      match t.base?.bind (through? c.f p) with
+      | some y => (some_ y).map fun b => c.formed p r t (i.passed y (all y) b).place
+      | none => [c.formed p r t none]
+    if same && (c.formsAt p).isNone then bound ++ kept else bound
 
 /-- Inputs needed for one output. A formation needs a reachable destination,
 but only uses the old target if it forms through that same variable. -/
-structure FlowStep.Inputs (i : FlowStep) (all : String → List BoundTarget) (now : String → BoundTarget)
+structure FlowStep.Inputs (i : FlowStep) (via : Tree → Option String) (all : String → List BoundTarget) (now : String → BoundTarget)
     (r : String) : Prop where
   present : (all r).isEmpty = false
-  kept : (∀ t, i.forms ≠ some (r, t)) → now r ∈ all r
-  through : ∀ t, i.forms = some (r, t) → ∀ y, i.through = some y → now y ∈ all y
+  kept : (∀ t, i.forms.lookup r ≠ some t) → now r ∈ all r
+  through : ∀ t, i.forms.lookup r = some t → ∀ y, t.base?.bind via = some y → now y ∈ all y
 
-theorem FlowStep.inputs_of_all (i : FlowStep) {all : String → List BoundTarget} {now : String → BoundTarget}
-    (h : ∀ r, now r ∈ all r) (r : String) : i.Inputs all now r := by
+theorem FlowStep.inputs_of_all (i : FlowStep) (via : Tree → Option String) {all : String → List BoundTarget} {now : String → BoundTarget}
+    (h : ∀ r, now r ∈ all r) (r : String) : i.Inputs via all now r := by
   refine ⟨?_, fun _ => h r, fun _ _ y _ => h y⟩
   have := h r
   cases e : all r with
   | nil => rw [e] at this; cases this
   | cons _ _ => rfl
 
-theorem FnReads.after_mem_of_inputs (c : FnReads) (p : SPos) (i : FlowStep) {all : String → List BoundTarget}
-    {now : String → BoundTarget} {r : String} (h : i.Inputs all now r) :
-    c.after p i all now r ∈ c.allAfter p i all all r := by
+theorem FnReads.after_mem_of_inputs (c : FnReads) (p : SPos) (i : FlowStep) (same : Bool) {all : String → List BoundTarget}
+    {now : String → BoundTarget} {r : String} (h : i.Inputs (through? c.f p) all now r) :
+    c.after p i all now r ∈ c.allAfter p i same all all r := by
   unfold FnReads.after FnReads.allAfter
-  cases forms : i.forms with
+  cases forms : i.forms.lookup r with
   | none => exact List.mem_map_of_mem (h.kept (by simp [forms]))
-  | some e =>
-    obtain ⟨x, t⟩ := e
-    dsimp only
-    split
-    · rename_i eq
-      subst x
-      rw [h.present]
-      cases src : i.through with
+  | some t =>
+    simp only [h.present, Bool.false_eq_true, ↓reduceIte]
+    by_cases skip : (same && (c.formsAt p).isNone) = true
+    · rw [ite_eq_left skip]; apply List.mem_append_left
+      cases src : t.base?.bind (through? c.f p) with
       | none => exact List.mem_singleton_self _
-      | some y =>
-        exact List.mem_map_of_mem (f := fun b => c.formed p r t (i.passed y (all y) b).place) (h.through t forms y src)
-    · rename_i other
-      exact List.mem_map_of_mem (h.kept (by simp [forms, other]))
+      | some y => exact List.mem_map_of_mem (f := fun b => c.formed p r t (i.passed y (all y) b).place) (h.through t forms y src)
+    · rw [ite_eq_right skip]
+      cases src : t.base?.bind (through? c.f p) with
+      | none => exact List.mem_singleton_self _
+      | some y => exact List.mem_map_of_mem (f := fun b => c.formed p r t (i.passed y (all y) b).place) (h.through t forms y src)
 
-theorem FnReads.after_mem (c : FnReads) (p : SPos) (i : FlowStep) {all : String → List BoundTarget}
+theorem FnReads.after_mem (c : FnReads) (p : SPos) (i : FlowStep) (same : Bool) {all : String → List BoundTarget}
     {now : String → BoundTarget} (h : ∀ r, now r ∈ all r) (r : String) :
-    c.after p i all now r ∈ c.allAfter p i all all r :=
-  c.after_mem_of_inputs p i (i.inputs_of_all h r)
+    c.after p i all now r ∈ c.allAfter p i same all all r :=
+  c.after_mem_of_inputs p i same (i.inputs_of_all _ h r)
 
 /-! ## The table -/
 
@@ -567,6 +601,11 @@ def entry (c : FnReads) : FlowNode :=
   let e := (entryWith c.f).1
   c.node e.pos e.phase
 
+/-- The launch steps that can skip the block of a member. The other
+successors enter the block with its bindings freshly established. -/
+def bypass (c : FnReads) (n n' : FlowNode) : Bool :=
+  n.1 == n'.1 || (n.2 == 4 && (followingWith c.f.body n.1).any fun a => c.node a.1.1 a.1.2 == n')
+
 /-- Whether the table gives each variable what it has on entry where the
 function begins, and what the step of each of its nodes gives at every node the
 step may go to. -/
@@ -574,8 +613,8 @@ def closed (w : RefFlow) : Bool :=
   (w.names.all fun r => decide (w.reads.atEntry r ∈ w.at_ (entry w.reads) r)) &&
     w.table.all fun (n, _) =>
       let i := w.reads.stepAt w.names n
-      let outs := w.names.map fun r => (r, w.reads.allAfter n.1 i (w.at_ n) (w.at_ n) r)
-      (w.reads.flowEdges n).all fun n' => outs.all fun (r, xs) => xs.all fun x => decide (x ∈ w.at_ n' r)
+      (w.reads.flowEdges n).all fun n' => w.names.all fun r =>
+        (w.reads.allAfter n.1 i (bypass w.reads n n') (w.at_ n) (w.at_ n) r).all fun x => decide (x ∈ w.at_ n' r)
 
 /-- One pass over the nodes, each given what the steps that go to it give now,
 where a header describes the targets `whole` has there. `froms` has, for each
@@ -586,7 +625,7 @@ def pass (c : FnReads) (names : List String) (froms : List (FlowNode × List (Fl
     let w : RefFlow := ⟨c, names, table⟩
     let here := names.map fun r =>
       (r, ((if n = entry c then [c.atEntry r] else []) ++
-        before.flatMap fun (m, i) => c.allAfter m.1 i (RefFlow.at_ ⟨c, names, whole⟩ m) (w.at_ m) r).eraseDups)
+        before.flatMap fun (m, i) => c.allAfter m.1 i (bypass c m n) (RefFlow.at_ ⟨c, names, whole⟩ m) (w.at_ m) r).eraseDups)
     if here.all (·.2.isEmpty) then table.filter (·.1 != n)
     else if table.any (·.1 == n) then table.map fun e => if e.1 == n then (n, here) else e
     else table ++ [(n, here)]
@@ -603,7 +642,8 @@ a header's targets is not true of all of them and would reach the header again
 round the loop, so each table is built from nothing with the descriptions of
 the finished one before it, until two are alike. -/
 def of (c : FnReads) : RefFlow :=
-  let names := ((fnPositions c.f).filterMap fun p => (c.formsAt p).map (·.1)).eraseDups
+  let names := ((fnPositions c.f).flatMap fun p =>
+    (c.formsAt p).toList.map Prod.fst ++ (c.blockForms p).map Prod.fst).eraseDups
   if names.isEmpty then ⟨c, [], []⟩
   else
     let nodes : List FlowNode := (fnPositions c.f).flatMap fun p =>

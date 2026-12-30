@@ -80,6 +80,8 @@ structure Ledger where
   /-- Keys established here or by a nested delivery, excluding inherited keys. -/
   saved : ActId → String → Bool := fun _ _ => false
   owed : ActId → Option ReferenceDelivery := fun _ => none
+  /-- State roots at the most recent successful entry, before any rebindings. -/
+  opened : ActId → List (String × Place) := fun _ => []
 
 instance : Nonempty Ledger := ⟨{}⟩
 
@@ -124,20 +126,18 @@ def leaves (n : FlowNode) (now : String → LastBound) (r : String) : LastBound 
 where the statement there begins. -/
 def binds (n : FlowNode) (st : Store) (f : Frame SourcePt) (now : String → LastBound) (r : String) : LastBound :=
   let i := w.reads.stepAt w.names n
-  match i.forms with
-  | some (x, t) =>
-    if x = r then
-      let base := i.through.map (w.leaves n now)
-      let place := base.bind (·.target.place)
-      let kept := (base.map (·.values)).getD []
-      let written := ((t.bind fun t => w.reads.readFrom n.1 t place).map (·.offsets.drop kept.length)).getD []
-      { target := w.reads.formed n.1 r t place
-        values := kept ++ written.map fun
-          | .lit n => some n
-          | .value root _ => countIn st f root
-          | _ => none
-        whole := (t.bind fun t => w.reads.readFrom n.1 t (base.bind (·.whole))).bind (·.toTargetPlace.counted st f) }
-    else w.leaves n now r
+  match i.forms.lookup r with
+  | some t =>
+    let base := (t.base?.bind (through? w.reads.f n.1)).map (w.leaves n now)
+    let place := base.bind (·.target.place)
+    let kept := (base.map (·.values)).getD []
+    let written := ((w.reads.selection n.1 r t place).map (·.offsets.drop kept.length)).getD []
+    { target := w.reads.formed n.1 r t place
+      values := kept ++ written.map fun
+        | .lit n => some n
+        | .value root _ => countIn st f root
+        | _ => none
+      whole := (w.reads.selection n.1 r t (base.bind (·.whole))).bind (·.toTargetPlace.counted st f) }
   | none => w.leaves n now r
 
 /-- The variable whose target at the header that a node passes has a name. -/
@@ -168,13 +168,34 @@ that row binds a variable. -/
 def Ledger.leave (L : Ledger) (w : RefFlow) (f : Frame SourcePt) : Ledger :=
   let n := w.nodeAt f.point
   let now := L.now w.reads f.act
-  { refs := fun act r => if act = f.act then some (w.leaves n now r) else L.refs act r
+  { opened := L.opened
+    refs := fun act r => if act = f.act then some (w.leaves n now r) else L.refs act r
     headers := fun act key => if act = f.act then (w.arrives n now key).or (L.headers act key) else L.headers act key
     saved := fun act key => (act == f.act && (w.arrives n now key).isSome) || L.saved act key
     owed := L.owed }
 
 /-- Whether an activation is the first of one of the members `ms`. -/
 def firstAmong (ms : List (StrandId × MemberKey)) (act : ActId) : Bool := act.2 == 0 && ms.any (·.1 == act.1)
+
+/-- Only the successful guard step enters the block. Read all its bindings
+together from the entered store, as in arrivalStep. A new entry replaces the
+previous one even when a binding fails to select a whole object. -/
+def Ledger.entered (L : Ledger) (flow : SourcePt → Option RefFlow)
+    (m : Machine SourcePt) (s : StepSource) (n : Machine SourcePt) (act : ActId) : List (String × Place) :=
+  let old := L.opened act
+  match s with
+  | .strand id =>
+    match m.strand? id, n.strand? id with
+    | some before, some after =>
+      match before.mode, after.mode, before.frames with
+      | .atomic _ _ _ _, .run, f :: _ =>
+        if act != f.readAct then old else
+        let pairs := ((flow f.point).bind fun w => stmtAt w.reads.f.body f.point.pos).toList.flatMap fun t =>
+          (atomicBindings t.stmt f.point.pos).map fun (_, b) => (referentName b, b)
+        openedAfter n.store act pairs []
+      | _, _, _ => old
+    | _, _ => old
+  | _ => old
 
 /-- The saved targets used by a description, including offsets inherited
 from another variable. The whole path already has its numbers. -/
@@ -200,7 +221,8 @@ def Ledger.sendsHeader (L : Ledger) (v : MemberAt) (own : ActId) (st : Store) (a
     a == v.owner own r && v.delivers own st r && (L.refs own r).any (·.usesHeader key)
 
 def Ledger.deliver (L : Ledger) (v : MemberAt) (own : ActId) (st : Store) : Ledger :=
-  { refs := fun a r =>
+  { opened := L.opened
+    refs := fun a r =>
       if a = v.owner own r ∧ v.delivers own st r = true then L.refs own r else L.refs a r
     headers := fun a key => if L.sendsHeader v own st a key then L.headers own key else L.headers a key
     saved := fun a key => L.sendsHeader v own st a key || L.saved a key
@@ -235,18 +257,23 @@ def Ledger.stepIn (c : SiteCode) (flow : SourcePt → Option RefFlow) (m : Machi
   -- successor point to receive the row's outputs.
   if n.ended = none then
     match rowFrame? m s with
-    | none => L
+    | none => { L with opened := L.entered flow m s n }
     | some f =>
       match flow f.point with
       | none =>
-        { refs := fun act r => if act ∈ m.store.acts then L.refs act r else none
+        { opened := fun act => if act ∈ m.store.acts then L.opened act else []
+          refs := fun act r => if act ∈ m.store.acts then L.refs act r else none
           headers := fun act key => if act ∈ m.store.acts then L.headers act key else none
           saved := fun act key => decide (act ∈ m.store.acts) && L.saved act key
           owed := fun act => if act ∈ m.store.acts then L.owed act else none }
       | some w =>
         let left := L.leave w f
         let updated := L.row c w f m.store
-        { refs := fun act r =>
+        { opened := fun act =>
+            if act ∈ m.store.acts then L.opened act
+            else if firstAmong (n.members.drop m.members.length) act then L.opened f.act
+            else []
+          refs := fun act r =>
             if act ∈ m.store.acts then updated.refs act r
             else if firstAmong (n.members.drop m.members.length) act then left.refs f.act r
             else none

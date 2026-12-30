@@ -240,7 +240,7 @@ end delivers and through atomic statements. -/
 def rest (m : Machine P) (o : ObjId) : Nat :=
   ((m.strands.filter fun st => m.joinsLater st.id).flatMap fun st =>
       st.result.toList.flatMap Held.handleList).count o +
-    ((if m.endedByHost then 0 else (m.ended.toList.flatMap Held.handleList).count o) +
+    ((if m.endedByHost then 0 else (returnedHandles m.ended).count o) +
       (m.strands.filter fun st => st.holding.contains o || st.mode.begun o).length)
 
 theorem held_eq (m : Machine P) (o : ObjId) : handlesHeld m o = (storeHandles m.store).count o + rest m o := by
@@ -286,7 +286,7 @@ theorem rest_same {m n : Machine P} {s : StrandId} {x X : Strand P} (ids : (m.st
     refine ReplayOwed.filterLength fun t ht => ?_
     rw [(same t ht).mode, (same t ht).holding]
   have none : ∀ k : Machine P, k.ended = none →
-      (if k.endedByHost then 0 else (k.ended.toList.flatMap Held.handleList).count o) = 0 := by
+      (if k.endedByHost then 0 else (returnedHandles k.ended).count o) = 0 := by
     intro k e
     rw [e]
     split <;> rfl

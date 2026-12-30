@@ -20,7 +20,7 @@ the calling node (`callSpares`):
 
 namespace Kernel
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' : Machine P}
   {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent}
   {entry : P} {args : List (String × Held)} {dests : List Place} {resume : P}
 

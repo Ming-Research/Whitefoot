@@ -132,12 +132,14 @@ theorem when_formed :
      | _ => false) = true := by
   decide +kernel
 
-/-- A shaped token has the shape its spelling is formed as. -/
-theorem shaped_text {w : String} {shape : Shape}
+/-- A readable token spelled as a word the lexer forms has the shape the word is
+formed as, unless the word starts as a given name does. -/
+theorem readable_text {w : String} {shape : Shape}
     (formed : (match formSegment 0 (bytesOf w) with
       | Except.ok [u] => u.shape == shape
-      | _ => false) = true)
-    {t : Tok} (h : t.shaped = true) (ht : t.text = w) : t.shape = shape := by
+      | _ => false) = true) (plain : w.toList.head? ≠ some '@')
+    {t : Tok} (h : t.readable = true) (ht : t.text = w) : t.shape = shape := by
+  have h : t.shaped = true := ReadTrees.readable_shaped h (by rw [ht]; exact plain)
   unfold Tok.shaped at h
   rw [ht] at h
   revert h formed
@@ -151,9 +153,9 @@ theorem shaped_text {w : String} {shape : Shape}
       rw [← h.1, formed]
     · intro _ h; simp at h
 
-theorem sat_when {tok : Tok} {x : Terminal} (hs : satisfies tok x = true) (hsh : tok.shaped = true)
+theorem sat_when {tok : Tok} {x : Terminal} (hs : satisfies tok x = true) (hsh : tok.readable = true)
     (ht : tok.text = "when") : x = .fixed "when" := by
-  have hp := shaped_text when_formed hsh ht
+  have hp := readable_text when_formed (by decide) hsh ht
   have word : reservedWords.contains "when" = true := by decide +kernel
   cases x with
   | fixed s =>
@@ -168,9 +170,9 @@ theorem sat_when {tok : Tok} {x : Terminal} (hs : satisfies tok x = true) (hsh :
 /-- A word that only its own fixed atom matches is written where the grammar
 writes it alone. -/
 theorem shapes_spell {w : String}
-    (only : ∀ {tok : Tok} {x : Terminal}, satisfies tok x = true → tok.shaped = true → tok.text = w → x = .fixed w)
+    (only : ∀ {tok : Tok} {x : Terminal}, satisfies tok x = true → tok.readable = true → tok.text = w → x = .fixed w)
     {x : Ebnf} {ns : List Tree} (h : Shapes x ns) : spellE w x = false → ∀ t, Tree.leaf t ∈ ns →
-    t.shaped = true → t.text ≠ w := by
+    t.readable = true → t.text ≠ w := by
   induction h with
   | term sat =>
     intro no t ht shaped is
@@ -224,7 +226,7 @@ theorem no_when {s : Tree} (h : Each Derived s) (other : s.prod ∉ guardNames) 
           have named := when_production pr hm.1 e
           rw [hm.2] at named
           exact absurd named other
-      have shaped : t.shaped = true := (h.kid hk).self
+      have shaped : t.readable = true := (h.kid hk).self
       have ne := shapes_spell sat_when shape no t hk shaped
       show (t.text == "when") = false
       simpa using ne
@@ -899,7 +901,12 @@ theorem held_read (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) (
       "place" (.node "pbase" [.leaf y] :: steps)
     rw [none_, ite_eq_right (by decide)] at place
     obtain ⟨ty, sel⟩ := acts_selected (sp := sp) (rootTy := rootTy) (pageTy := pageTy) names fit acts
-    rw [sel] at moves place
+    obtain ⟨ty', same⟩ : ∃ X, sourcePlaceTy prm sp src rootTy pageTy f pos
+        (.node "place" (.node "pbase" [.leaf y] :: steps)) = some X := by
+      cases chosen : entriesBorrow? (prm.key src) (.node "place" (.node "pbase" [.leaf y] :: steps)) with
+      | none => exact ⟨ty, (sourcePlaceTy_plain chosen).trans sel⟩
+      | some _ => exact ⟨_, sourcePlaceTy_entries chosen⟩
+    rw [same] at moves place
     obtain ⟨_, e1, h1⟩ := map.expr mem moves
     obtain ⟨_, e2, h2⟩ := map.expr (e := placeExpr (.node "place" (.node "pbase" [.leaf y] :: steps))) there place
     rw [e1] at e2

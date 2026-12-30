@@ -258,6 +258,12 @@ def selected : Walk T Unit := do
   | .run true => pure ()
   | _ => outside "a length of a value that is no reference to selected entries"
 
+/-- The read of the key set entries are selected by (`Row.readKeySet`). -/
+def keySet (tc : TypeCells T) : Walk T Unit := do
+  match ← next with
+  | .value t => if tc.keySet t then pure () else outside "the selecting key set is malformed"
+  | _ => outside "the selector must name a key set"
+
 variable (x : SourceTypes T) (tc : TypeCells T) (prm : RowParams) (src : Source) (scope : List (String × String))
 
 mutual
@@ -275,12 +281,15 @@ def atom : Nat → Tree → Walk T (Kind T)
       match runBorrow? p with
       | some r => runOf fuel r
       | none =>
-        match measured? prm src p with
-        | some (b, .entries) =>
-          match referentHolder? b with
-          | some holder => do place fuel holder; selected; pure .ref
-          | none => outside "a length of a place that selects no entries"
-        | _ => do place fuel p; pure .ref
+        match entriesBorrow? (prm.key src) p with
+        | some (m, set) => do place fuel m; place fuel set; keySet tc; pure (.run true)
+        | none =>
+          match measured? prm src p with
+          | some (b, .entries) =>
+            match referentHolder? b with
+            | some holder => do place fuel holder; selected; pure .ref
+            | none => outside "a length of a place that selects no entries"
+          | _ => do place fuel p; pure .ref
     | [p] =>
       match measured? prm src p with
       | some (b, .constant n) => do place fuel b; wordOf tc n
@@ -320,7 +329,10 @@ def place : Nat → Tree → Walk T Unit
       | none => outside s!"the name {y.text} is not in scope"
     | _ => outside "an entry place waits for part L4"
 
-/-- A place's steps (`withSteps`). -/
+/-- A place's steps (`withSteps`). A subscript by a key's bytes has no walk and ends
+with a fault. Its row reads as many bytes as the key holds, a number no kind tells,
+and stops at one that is no byte, which the tape does not exclude: it gives these
+reads no kind. -/
 def steps : Nat → List Tree → Walk T Unit
   | 0, _ => outside "a place nested deeper than its tokens"
   | _ + 1, [] => pure ()
@@ -343,12 +355,16 @@ def steps : Nat → List Tree → Walk T Unit
       | .value _, _ => outside "a referent step of a value that is no reference"
     | .leaf _ :: a :: more =>
       if hasNode more "range_tail" then rangeStep fuel .ref s rest
-      else do
-        if (← atom fuel a) = .value tc.word then
-          match prm.subscript src s with
-          | some sub => do slot tc sub; steps fuel rest
-          | none => outside "a subscript waits for part L4"
-        else outside "a subscript offset that is no u64"
+      else
+        match prm.key src s with
+        | none => do
+          if (← atom fuel a) = .value tc.word then
+            match prm.subscript src s with
+            | some sub => do slot tc sub; steps fuel rest
+            | none => outside "a subscript waits for part L4"
+          else outside "a subscript offset that is no u64"
+        | some .bytes => untyped
+        | some .set => outside "entries selected outside a borrow"
     | _ => outside "a place step of no form"
 
 /-- The steps after a range step over a base (`withRangeStep`). -/
@@ -591,10 +607,14 @@ def dispatch : Kind T → Walk T Unit
 /-- The evaluation of a match's scrutinee, then its dispatch. -/
 def matchOn (caller : String) (fuel : Nat) (e : Tree) : Walk T Unit :=
   match scrutineeThrough? e with
-  | some p => do
-    place x tc prm src scope fuel p
-    let κ ← next
-    dispatch κ
+  | some p =>
+    if (measured? prm src p).isSome then do
+      let κ ← expr x tc prm src scope fuel (dispatchedExpr e)
+      dispatch κ
+    else do
+      place x tc prm src scope fuel p
+      let κ ← next
+      dispatch κ
   | none => evalThen x tc prm src scope caller fuel e dispatch
 
 /-- A starting call's arguments [WAIT-3]. -/
@@ -977,7 +997,10 @@ def sourceOperand (code : SiteCode) (pt : SourcePt) (act : ActId)
     | some (isMatch, e) =>
       if pt'.phase = 0 then
         match if isMatch then scrutineeThrough? e else none with
-        | some p => withPlace prm src act pi.scope pi.fuel p fun q => .read q.place fun h => k (some q.place, h)
+        | some p =>
+          if (measured? prm src p).isSome then
+            withExpr prm src act pi.scope pi.fuel (dispatchedExpr e) fun h => k (none, h)
+          else withPlace prm src act pi.scope pi.fuel p fun q => .read q.place fun h => k (some q.place, h)
         | none => withExpr prm src act pi.scope pi.fuel e fun h => k (none, h)
       else takeOne (Place.binding act (hiddenName "result" pt'.pos)) (resultCopy prm src pt'.fn pi.stmt) fun h => k (none, h)
 
@@ -994,7 +1017,9 @@ def operandWalk {T : Type} [DecidableEq T] (x : SourceTypes T) (tc : TypeCells T
     | some (isMatch, e) =>
       if pt'.phase = 0 then
         match if isMatch then scrutineeThrough? e else none with
-        | some p => do Walk.place x tc prm src pi.scope pi.fuel p; Walk.next
+        | some p =>
+          if (measured? prm src p).isSome then Walk.expr x tc prm src pi.scope pi.fuel (dispatchedExpr e)
+          else do Walk.place x tc prm src pi.scope pi.fuel p; Walk.next
         | none => Walk.expr x tc prm src pi.scope pi.fuel e
       else Walk.takeOne (resultCopy prm src pt'.fn pi.stmt)
 

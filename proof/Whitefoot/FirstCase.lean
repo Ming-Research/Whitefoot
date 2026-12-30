@@ -440,7 +440,7 @@ def FirstCaseEnds : Prop :=
   ∀ (env : Env) (m : Machine SourcePt),
     Reaches firstCaseCode env.unordered (Machine.start firstCaseCode) m →
       Final firstCaseCode env.unordered m → m.endedByHost = false →
-        m.ended = some (.owned (exitStatusValue 0)) ∧ lifeEndsBeforeEnd m.trace.toList = true
+        m.ended = some [(.owned (exitStatusValue 0))] ∧ lifeEndsBeforeEnd m.trace.toList = true
 
 /-- Every fair execution of the first case with every order of its inputs
 open and no exhaustion (`env.unordered`) passes a machine whose shared
@@ -457,7 +457,7 @@ def FirstCaseProgress : Prop :=
     (∀ n, (ms n).endedByHost = false) →
     ∃ (i j n : Nat) (o : ObjId), i < j ∧ j < n ∧
       StateHolds (ms i) o 1 ∧ StateHolds (ms j) o 2 ∧
-      (ms n).ended = some (.owned (exitStatusValue 0)) ∧
+      (ms n).ended = some [(.owned (exitStatusValue 0))] ∧
       eventsInOrder (ms n).trace.toList firstCaseOrder = true
 
 /-- The value of the guard of strand `s`'s begun atomic statement at `m`: its

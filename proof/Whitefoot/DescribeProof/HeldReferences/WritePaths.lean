@@ -174,7 +174,7 @@ theorem formal_write_paths {S : State σ} {v : SValuation} {a : ArrivalAt σ}
       · exact aligned_leads laws al.aligned spot reached above
       obtain rfl := Option.some.inj (formal.symm.trans other)
       exact False.elim (writes empty)
-    exact False.elim (writes (word off))
+    exact False.elim (writes (word off.beside))
   · intro g b hg hty
     obtain rfl := Option.some.inj (captured.symm.trans hg)
     obtain rfl := Option.some.inj (stand.typed.symm.trans hty)
@@ -199,7 +199,7 @@ edge origin. Only the prefix before the write has to have run. -/
 theorem ordinary_paths_on_edge {R : Reader} {src : SourceProgram} {m : Machine SourcePt}
     {prior : List (Machine SourcePt)} (env : Env) (start : EntryStart)
     (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (plain : R.NoLengthReferences src)
+    (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src)
     (trace : ReadsTrace (R.setting src) (R.history src))
     (point : ∀ s (f : Frame SourcePt) inputs,
       R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs →

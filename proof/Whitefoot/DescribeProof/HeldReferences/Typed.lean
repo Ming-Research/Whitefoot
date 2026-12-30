@@ -51,7 +51,7 @@ theorem referent_put (laws : StateLaws σ) {s t : Store} {ty tp : σ.Ty} {h : He
     · obtain ⟨q, rfl, way⟩ := aligned_leads laws aligned at_ led over
       obtain ⟨w', get, holds⟩ := OwnWriteTyped.put_typed laws put old (typed_of_typedHeld typed) there way ok ⟨z, rfl⟩
       exact ⟨w', ownedAt_some get, typedHeld_of_typed laws holds⟩
-    · rw [word p tp led] at over
+    · rw [word.beside p tp led] at over
       cases over
   · have off : p.covers x.1 = false := Bool.eq_false_iff.2 fun above => by
       have eq := spared.held h rfl x.1 (places_held mem) above
@@ -165,10 +165,10 @@ theorem typed_refPart (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = 
   obtain rfl : name = x := Option.some.inj hx
   obtain ⟨_, al, follows⟩ := lasts
   have valid := fun (held : S.holdersOf ref ≠ []) => referenceValid_held taken.2.2.1 held
-  have parent := divided laws wf kept cover al (fun y hy => (follows y hy).2) rfl valid
+  have parent := divided laws wf kept cover al (fun y hy => (follows y hy).2) List.mem_cons_self valid
   refine (named_refPart laws wf formed ordinary cover taken output coverT parent).2 ?_
   intro h tr ty content typed refers known
-  rcases kept.divides ref rfl (by rw [typed, Option.bind_some, refers]; rfl) with held | mem
+  rcases kept.divides ref List.mem_cons_self (by rw [typed, Option.bind_some, refers]; rfl) with held | mem
   · exact typed_holder laws wf cover al was.1 (valid held) held h tr ty content typed refers known
   · exact was.2 _ mem h tr ty content typed refers known
 
@@ -360,7 +360,7 @@ def TypesStep (R : Reader) (src : SourceProgram) : Prop :=
 
 theorem typed_prefixes {R : Reader} {src : SourceProgram} (know : FormalsApart.RunsKnown R src)
     (accepts : R.Accepts src)
-    (plain : R.NoLengthReferences src) (step : TypesStep R src) : TypedPrefixes R src := by
+    (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src) (step : TypesStep R src) : TypedPrefixes R src := by
   intro p S pre post mem wf a b inputs out taken start w hw cov
   obtain ⟨made, kept, unknown, init⟩ := transfer_kept know accepts plain mem
   refine (acts_with know.laws TypedWith taken wf (actsKept_append (xs := pre) kept).1

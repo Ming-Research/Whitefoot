@@ -364,15 +364,9 @@ theorem UnusedAt.ordinary {c : Started SiteCode} {env : Env} {m : Machine Source
   have quiet := FnReads.copyStable.step stable pos w.names (w.nodeAt f.point).2
   have unchanged : w.binds (w.nodeAt f.point) m.store f (L.now w.reads f.act) r =
       w.leaves (w.nodeAt f.point) (L.now w.reads f.act) r := by
-    cases formed : (w.reads.stepAt w.names (w.nodeAt f.point)).forms with
+    cases formed : (w.reads.stepAt w.names (w.nodeAt f.point)).forms.lookup r with
     | none => simp only [RefFlow.binds, formed]
-    | some pair =>
-      obtain ⟨name, value⟩ := pair
-      have other : name ≠ r := by
-        intro same
-        subst name
-        exact quiet.1 value formed
-      simp only [RefFlow.binds, formed, ite_eq_right other]
+    | some value => exact (quiet.1 value formed).elim
   have header : (w.reads.stepAt w.names (w.nodeAt f.point)).header = none := quiet.2
   change (if f.act = f.act then some (w.binds (w.nodeAt f.point) m.store f (L.now w.reads f.act) r)
     else L.refs f.act r) = _

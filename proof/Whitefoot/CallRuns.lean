@@ -15,6 +15,8 @@ Nothing here formalizes a sentence of the specification.
 
 namespace Kernel
 
+attribute [local instance] PointReading.own
+
 variable {T Ty K C P : Type}
 
 /-- The assignment in chapter 7's WAIT-1 check is the one declared at

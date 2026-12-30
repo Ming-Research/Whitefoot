@@ -74,10 +74,10 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
     intro acts c h
     exact good_both (hQuiet _ _ _ _ (rootless_append h (rootless_one rfl)))
       (hQuiet _ _ _ _ (rootless_append h (rootless_one rfl)))
-  have hSteps : ∀ after v m steps est, (steps, est) ∈ armSteps after v m → ArmStep s pt.pos v after m steps := fun after v m steps est mem =>
-    (arm_steps (x := (steps, est)) (pattern := armPattern) (A := fun k => nm s!"arm {k}")
+  have hSteps : ∀ after v m steps est, (steps, est) ∈ armSteps after v m → ArmStep s pt.pos v m after steps :=
+    fun after v m steps est mem => (arm_steps (x := (steps, est)) (pattern := armPattern) (A := fun k => nm s!"arm {k}")
       (N := fun k tag => nm s!"arm {k} {tag}") mem).1
-  have hArms : ∀ acts after v m, (∀ steps, ArmStep s pt.pos v after m steps → ∀ p,
+  have hArms : ∀ acts after v m, (∀ steps, ArmStep s pt.pos v m after steps → ∀ p,
       Good p (Clean prm sp src f) st (acts ++ steps)) →
       AllGood (Clean prm sp src f) st (armEdges acts after v m) := by
     intro acts after v m h
@@ -194,8 +194,9 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
       split
       · next acts q made =>
         split
-        · next bs es hbs hes =>
-          refine hEdge _ _ _ _ (parts_good laws X.wf made (X.rooted now) X.typed ?_ ?_)
+        · next value bs es hv hbs hes =>
+          refine hEdge _ _ _ _ (parts_good laws X.wf made (X.rooted now) X.typed ?_
+            (Formed.reading_rootless _ _ _ hv) ?_)
           · split at hes
             · cases hes
               exact rootless_nil
