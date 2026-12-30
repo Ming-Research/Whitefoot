@@ -1,3 +1,4 @@
+import Whitefoot.SafetyProof.MemberOldValue
 import Whitefoot.DescribeProof.Expressions.Borrows
 import Whitefoot.DescribeProof.Expressions.Operations
 import Whitefoot.RowPrefix
@@ -321,5 +322,48 @@ theorem borrowedArgument {c : MemberCtx} {p : SPos} {r : StrandReach} {own : Act
   simp [v, MemberAt.held, MemberAt.place, Place.binding]
 
 #print axioms borrowedArgument
+
+end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+
+/-- Recover the actual reference for the argument selected by a whole
+write in the declaration. The same scoped root determines both the
+cell index in the caller's analysis and the relocated reference. -/
+theorem borrowedCellWrite {c : MemberCtx} {p : SPos} {r : StrandReach} {own : ActId}
+    {fuel i depth : Nat} {ck : List Tree} {g : SourceFn} {name root : String}
+    {s t : Store} {events : List RowEvent} {w : MemberAt} {resume : SourcePt}
+    {mk : SourcePt → List Passed → SourcePt} {dests : List Place} {ctl : Control SourcePt}
+    {a op : Tree} {token : Tok}
+    {n d : Tree} {e : EffectEntry} {entry : Bool}
+    (stmt : c.stmt? p = some n)
+    (inside : c.treeAccesses p (depth+1) entry (.node "call" ck) ⊆ c.plainAccesses p n)
+    (call : resolveCall c.prm c.src (.node "call" ck) = .function name)
+    (fn : c.src.fn? name = some g) (decl : c.src.fnDecl? name = some d)
+    (effect : e ∈ rowEntries d) (write : e.writes = true) (whole : e.below = false)
+    (arg : (namedArgs g ck).lookup e.param = some a)
+    (cell : c.isCell (.binding root) = some i)
+    (borrow : a.kids = [.node "borrow_expr" [op, .node "place" [.node "pbase" [.leaf token]]]])
+    (scope : List.lookup token.text (scopeAt c.f p) = some root)
+    (path : RowPrefix r (w.row own (callRow mk c.prm c.src own (scopeAt c.f p) (fuel+3)
+      g (namedArgs g ck) dests (some resume))) s (.finish ctl) t events) :
+    c.writesCell i p = true ∧
+    ∃ j bindings, (namedArgs g ck)[j]? = some (e.param,a) ∧
+      ctl = .call (mk (entryWith g).1 (entryWith g).2) bindings
+        (dests.map (w.place own)) (w.next resume) ∧
+      bindings[j]? = some (e.param, .ref (Place.binding (w.home own root) root) []) := by
+  obtain ⟨j, atArg⟩ := List.mem_iff_getElem?.mp (DescribeProof.Opening.mem_of_lookup arg)
+  obtain ⟨targets, bindings, control, atBinding⟩ := borrowedArgument atArg borrow scope path
+  refine ⟨?_, j, bindings, atArg, control, atBinding⟩
+  have passed : c.passes p a = true := by
+    simp [MemberCtx.passes, borrow, MemberCtx.wholeAt, MemberCtx.placesAt, through?,
+      FnReads.readFrom, Tree.kids, scope, cell]
+  have referred : some ({place := ⟨.binding root, []⟩, ty := c.tys.lookup root} : ResolvedPlace)
+      ∈ c.referredPlaces p entry a := by
+    rw [targets entry]
+    exact List.mem_cons_self
+  exact (passedCellWrite stmt inside call fn decl effect write whole arg passed referred cell).2
+
+#print axioms borrowedCellWrite
 
 end Kernel.MemberEntry
