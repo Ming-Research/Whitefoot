@@ -633,8 +633,7 @@ private theorem choice_info {u w : ReadUse} {q : Rel} (mem : (w, q) ∈ pathChoi
   unfold pathChoices at mem
   split at mem
   · rename_i source
-    obtain ⟨⟨_, d⟩, _, inside⟩ := List.mem_flatMap.1 mem
-    obtain ⟨candidate, _, built⟩ := List.mem_filterMap.1 inside
+    obtain ⟨candidate, _, built⟩ := List.mem_filterMap.1 mem
     simp only [guard, Option.bind_eq_bind] at built
     split at built
     · rename_i check

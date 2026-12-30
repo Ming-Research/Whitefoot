@@ -117,9 +117,28 @@ def positionSource (st : State σ) (us : List ReadUse) (u : ReadUse) : Bool :=
         | .val (.read v []) => v == ver
         | _ => false)
 
+/-- Resolve the reference as valuesFor does. Restrict the comparison
+to the descriptor at that capture before building the disjunction.
+A stale frozen position would otherwise force mapLeg to reject even
+the other, usable observations in the same request. -/
+private def currentObservations (st : State σ) (x : String) : List ReadUse := Id.run do
+  let some root := st.names.lookup x | return []
+  let some ver := st.rootVer root | return []
+  if !st.isVer ver then return []
+  let key := st.readKey ver []
+  let view := st.readInto key root []
+  let ref := view.canon key
+  let some t := view.singleTarget ref | return []
+  let some d := view.formal? t.root | return []
+  if d.parameter != x || d.capture != ref || !t.path.isEmpty ||
+      !(t.capture == .plain || t.capture.isRun) then return []
+  let usable := fun (req : Bool) (w : ReadUse) =>
+    State.observes σ d req (view.depKept d) w w w.term w.term
+  return d.requirements.filter (usable true) ++ d.postconditions.filter (usable false)
+
 def pathChoices (st : State σ) (u : ReadUse) : List (ReadUse × Rel) :=
   if u.scope.isEmpty && u.selection == some false && u.term.belowSlot then
-    st.known.flatMap fun (_, d) => (d.requirements ++ d.postconditions).filterMap fun w => do
+    (currentObservations st u.root).filterMap fun w => do
       guard (w.root == u.root && w.selection == some false && w.scope.isEmpty && w.term.belowSlot)
       let r ← pathCondition u.term w.term
       return (w, r)
