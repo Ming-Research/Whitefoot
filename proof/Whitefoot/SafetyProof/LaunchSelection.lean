@@ -204,6 +204,40 @@ theorem Trail.selection {h : Holder R.BodyTy} {root : Root} {ts : List Place} {v
     obtain ⟨old, atEdge, name, valid, retains⟩ := edge _ mem ok
     exact ih old atEdge name retains valid atEdge
 
+/-- The part of an existing selection's history between two cuts.
+Each event is checked against the edits for this holder at its own index. -/
+inductive Segment (w : Witness R) (src : SourceProgram) (code : Started SiteCode)
+    (env : Env) (ms : Nat → Machine SourcePt) (j : Nat) (root : Root)
+    (ts : List Place) (support : RefSupport) (start : History) :
+    History → Prop where
+  | here : Segment w src code env ms j root ts support start start
+  | more {t : History} {e : Event} {c : Ctx R.BodyTy} {a b : AState R.BodyTy}
+      {tests} {h : Holder R.BodyTy}
+      (prev : Segment w src code env ms j root ts support start t)
+      (steps : RowEditEvents.Steps c a b tests)
+      (ok : h.invalid = none) (mem : h ∈ b.holders)
+      (action : ActionMatches w src code env ms j t.size e c a b h tests root ts support) :
+      Segment w src code env ms j root ts support start (t.push e)
+
+theorem Segment.keep {start stop : History} {root : Root} {ts : List Place}
+    {support : RefSupport} {i : Nat}
+    (seg : Segment w src code env ms j root ts support start stop)
+    (initial : Selected root ts support i start) : Selected root ts support i stop := by
+  induction seg with
+  | here => exact initial
+  | more _ steps ok mem action ih => exact (ih.advance steps ok mem action).2
+
+private theorem sentRecord {prior : History} {s o : StrandId} {srcRoot dst : Root}
+    {ts : List Place} {v : Held} (targets : v.targets = some ts) :
+    Selected dst ts v.support (throughWrite prior s o srcRoot dst).size
+      (sentHistory prior s o srcRoot dst v) := by
+  have eq : sentHistory prior s o srcRoot dst v =
+      (throughWrite prior s o srcRoot dst).push ⟨s, .refBind dst ts v.support, o, false⟩ := by
+    simp [sentHistory, throughWrite, RowEvent.ofWrite, targets, RowEvent.toEvKind,
+      Creation.append_cons]
+  rw [eq]
+  exact formed _ _ rfl
+
 /-- Keep the formation witness from the inner segment. A later scope end
 may invalidate the inner holder without touching the outer selection. -/
 theorem Trail.handBack {h : Holder R.BodyTy} {srcRoot dst : Root} {ts : List Place}
@@ -212,14 +246,18 @@ theorem Trail.handBack {h : Holder R.BodyTy} {srcRoot dst : Root} {ts : List Pla
     (path : Trail w src code env ms j srcRoot ts v i bound h prior a)
     (ok : h.invalid = none) (mem : h ∈ a.holders)
     (targets : v.targets = some ts)
-    (kept : Selected srcRoot ts v.support i (throughWrite prior s o srcRoot dst))
+    (transfer : Segment w src code env ms j srcRoot ts v.support prior
+      (throughWrite prior s o srcRoot dst))
     (sent : let t := sentHistory prior s o srcRoot dst v
             current.extract 0 t.size = t)
-    (outer : Selected dst ts v.support (throughWrite prior s o srcRoot dst).size current) :
+    (later : Segment w src code env ms j dst ts v.support
+      (sentHistory prior s o srcRoot dst v) current) :
     (∃ first state, BindingSource w src code env ms bound srcRoot v ts i first state) ∧
     (∀ candidate index, handBackUse prior current s o srcRoot dst i v candidate index = true ↔
       candidate = dst ∧ index = (throughWrite prior s o srcRoot dst).size) := by
   obtain ⟨inner, origin⟩ := path.selection ok mem
+  have kept := transfer.keep inner
+  have outer := later.keep (sentRecord targets)
   refine ⟨origin, fun candidate index => ?_⟩
   simp only [handBackUse, Bool.and_eq_true, decide_eq_true_eq, useAt_iff targets]
   exact ⟨fun test => ⟨test.2.1, test.2.2.1⟩, fun same =>
