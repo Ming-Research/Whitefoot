@@ -242,6 +242,33 @@ theorem running (inputs : CalleeRows.Inputs c ty) (run : RunTo c env ms t)
   rw [Strand.facing, mode, frames]
   exact List.mem_cons_self
 
+/-- Supply the placement and receiver fields of the call proof's
+member producer from the actual frame. Only the role and phase of a
+nonempty return need to be identified by the source reading. -/
+theorem members {T : Type} {r : Realization T SourcePt}
+    (inputs : CalleeRows.Inputs c ty) (run : RunTo c env ms t)
+    (identify : ∀ s st fr name owner names store events n a now,
+      HandBackAt c r env ms t n s st fr name owner names store events a now →
+      ∃ w : MemberAt, fr.point.caller = some (.member w) ∧ fr.point.phase = memberReturnPhase) :
+    ∀ s st fr name owner names store events n a now,
+      HandBackAt c r env ms t n s st fr name owner names store events a now →
+      ∃ w : MemberAt, fr.point.caller = some (.member w) ∧ c.code.hasMember w = true ∧
+        fr.point.phase = memberReturnPhase ∧
+        ∀ key ∈ w.bound, (Place.binding fr.act key).outsideCopies = true →
+          ∀ d, w.outer.lookup key = some d → HandBackPath c env ms t d fr.act := by
+  intro s st fr name owner names store events n a now h
+  obtain ⟨w, role, phase⟩ := identify _ _ _ _ _ _ _ _ _ _ _ h
+  have homes := running inputs run h.running
+  have inside : fr.point.inside = some w := by simp [SourcePt.inside, role]
+  have placed := homes.1.placed
+  simp only [SiteCode.Placed, role] at placed
+  refine ⟨w, role, placed, phase, ?_⟩
+  intro key _ _ d lookup
+  have path := (homes.2 w inside key).2
+  simpa only [MemberAt.owner, lookup, Option.getD_some] using path
+
+#print axioms members
+
 /-- Only the marked points actually reached by this run need to agree
 with the source layout. The wrapper's return row has no names. -/
 theorem sources {T : Type} {r : Realization T SourcePt}
