@@ -4,6 +4,7 @@ import Fixtures.Examples
 import Whitefoot.Determinism
 import Whitefoot.ConcurrencyProof.BorrowBinding
 import Whitefoot.ConcurrencyProof.BorrowHome
+import Whitefoot.ConcurrencyProof.BorrowEntry
 import Whitefoot.ConcurrencyProof.ReleasePrefix
 import Whitefoot.SafetyProof.RowDeliveries
 import Whitefoot.OwnProofs.Overlap
@@ -796,3 +797,27 @@ theorem waitingBase {R : Reader} {src : SourceProgram} {start : EntryStart}
     simp
 
 end Probe.OpenDelivery
+
+namespace RowPlaces.Frozen
+
+open Kernel Kernel.FrozenBorrow
+
+/-- The actual entry loan has the required ancestry without a handle
+read in the entry frame. A synthetic descendant is not an existing
+write path even though it passes the non-covering test. -/
+theorem entryHolder :
+    (∀ l ∈ lent.links, BindingOrigin initial [] l.place) ∧
+    (callerLink "k").atStore initial.store ∧
+    ((callerLink "k").place.below [0]).covers (callerLink "k").place = false := by
+  exact ⟨fun l mem => entryLoan.path.origin mem Ordinary.Same.refl, rfl, by decide +kernel⟩
+
+theorem noHandleChild :
+    initial.store.placeExists ((callerLink "k").place.below [0]) = false := by
+  apply Bool.eq_false_iff.mpr
+  intro child
+  have apart := Link.apart (l := callerLink "k") entryHolder.2.1 child entryHolder.2.2
+  have overlaps : ((callerLink "k").place.below [0]).overlaps (callerLink "k").place = true := by
+    decide +kernel
+  exact Bool.noConfusion (overlaps.symm.trans apart)
+
+end RowPlaces.Frozen

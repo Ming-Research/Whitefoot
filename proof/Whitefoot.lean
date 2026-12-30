@@ -654,6 +654,7 @@ import Whitefoot.ConcurrencyProof.HolderOrder
 import Whitefoot.ConcurrencyProof.BorrowTake
 import Whitefoot.ConcurrencyProof.BorrowCleanup
 import Whitefoot.ConcurrencyProof.BorrowHome
+import Whitefoot.ConcurrencyProof.BorrowEntry
 import Whitefoot.ConcurrencyProof.BorrowMember
 import Whitefoot.ConcurrencyProof.BorrowReplay
 import Whitefoot.ConcurrencyProof.BorrowBinding
