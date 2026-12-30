@@ -355,6 +355,58 @@ theorem outsideWindows_step {z : StrandId} (s : Strand P) (ctl : Control P)
           removeInside localAct, keep]
       cases ctl <;> first | rfl | (simp only [windowStrand, ite_eq_right stop]; exact add _)
 
+private theorem windowReceiver {C : Type} [Code C P] {c : C} {before after : Store}
+    {s : Strand P} {f g : Frame P} {gs : List (Frame P)} {ctl : Control P}
+    {b : WindowBoundary} (recorded : windowBoundary c before after s f (g :: gs) ctl = some b) :
+    f.origin = g.origin ∧ b.caller = g.act := by
+  by_cases same : f.origin = g.origin
+  · refine ⟨same, ?_⟩
+    cases entry : Code.windowEntry c f.point g.point with
+    | none =>
+      cases ctl <;> simp [windowBoundary, same, guard, entry, Option.bind_eq_some_iff] at recorded
+      obtain ⟨_, _, rfl⟩ := recorded
+      rfl
+    | some desc =>
+      obtain ⟨op, names, direct⟩ := desc
+      cases ctl <;> simp [windowBoundary, same, guard, entry, Option.bind_eq_some_iff] at recorded
+      all_goals
+        obtain ⟨_, _, rfl⟩ := recorded
+        rfl
+  · cases ctl <;> simp [windowBoundary, same, guard] at recorded
+
+/-- Returning from a member to a sibling or the starter delivers no
+ordinary call boundary, even if the resumed point names a window row. -/
+theorem windowBoundary_other {C : Type} [Code C P] (c : C) (before after : Store)
+    (s : Strand P) (f g : Frame P) (gs : List (Frame P)) (ctl : Control P)
+    (apart : f.origin ≠ g.origin) :
+    windowBoundary c before after s f (g :: gs) ctl = none := by
+  cases recorded : windowBoundary c before after s f (g :: gs) ctl with
+  | none => rfl
+  | some b => exact (apart (windowReceiver recorded).1).elim
+
+/-- Apply the separation result to the boundary actually produced by the
+row. Only frames sharing the executing frame's origin need to belong to
+the member. The suffix can contain siblings and the starter. -/
+theorem outsideWindows_row {C : Type} [Code C P] {z : StrandId} (c : C)
+    (before after : Store) (s : Strand P) (f : Frame P) (fs : List (Frame P))
+    (ctl : Control P) (localFrames : ∀ g ∈ fs, f.origin = g.origin → z <+: g.act.1) :
+    (windowStrand { s with steps := s.steps + 1 } fs ctl
+      (windowBoundary c before after s f fs ctl)).windows.filter (outsideWindow z) =
+      s.windows.filter (outsideWindow z) := by
+  cases fs with
+  | nil => cases ctl <;> rfl
+  | cons g gs =>
+    cases recorded : windowBoundary c before after s f (g :: gs) ctl with
+    | none => cases ctl <;> rfl
+    | some b =>
+      obtain ⟨same, caller⟩ := windowReceiver recorded
+      refine outsideWindows_step { s with steps := s.steps + 1 } ctl g gs b ?_ ?_
+      · rw [caller]
+        exact localFrames g List.mem_cons_self same
+      · intro p ps tail parent
+        subst gs
+        exact localFrames p (List.mem_cons_of_mem _ List.mem_cons_self) (same.trans parent)
+
 /-- At the last return every temporary entry must have been discharged.
 Together with preservation of the outside entries this recovers the
 starter's entire list, including its order. -/

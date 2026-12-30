@@ -26,6 +26,27 @@ open Strands (setL)
 
 variable {C P Q : Type}
 
+/-- On the starter's stack the replayed frames precede the paused
+suffix. ChildRecord supplies their activation origins, so the only
+separation needed from the suffix is that its origins lie outside z. -/
+theorem rowWindows [Code C P] {z : StrandId} {t : Strand P} {f : Frame P}
+    {fs rest : List (Frame P)} (child : ReplayControl.ChildRecord z t)
+    (frames : t.frames = f :: fs) (apart : ∀ g ∈ rest, ¬ z <+: g.origin)
+    (c : C) (before after : Store) (s : Strand P) (ctl : Control P) :
+    (windowStrand { s with steps := s.steps + 1 } (fs ++ rest) ctl
+      (windowBoundary c before after s f (fs ++ rest) ctl)).windows.filter
+        (ReplayPlaces.outsideWindow z) = s.windows.filter (ReplayPlaces.outsideWindow z) := by
+  apply ReplayPlaces.outsideWindows_row
+  intro g loc same
+  rcases List.mem_append.mp loc with inner | outer
+  · obtain ⟨inside, origin⟩ := child.origins g (by rw [frames]; exact List.mem_cons_of_mem _ inner)
+    rw [origin]
+    exact inside
+  · apply False.elim
+    apply apart g outer
+    rw [← same]
+    exact (child.origins f (by rw [frames]; exact List.mem_cons_self)).1
+
 theorem notDone {x : Bool} (h : x = false) (d : x = true) : False := by
   rw [h] at d
   cases d
