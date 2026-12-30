@@ -622,6 +622,29 @@ theorem counted_places {row : RowRegion} {d : FormalReads} {eval : Term → Opti
           fun y hy => (good y hy).2
     exact ⟨c', each y hy plain c' at_, hc⟩
 
+/-- A position renaming also preserves a terminal range clipped at the current length. -/
+theorem projected_now {ts us : List (StepR T)} {x y : Sel}
+    (sh : SameShapes ts us) (vs : SamePositions val val ts us) (nd : .deref ∉ ts)
+    (h : SelectsNow tc val st x ts y) : SelectsNow tc val st x us y := by
+  rcases h with stood | ⟨front, t, lo, hi, z, rfl, stood, below⟩
+  · exact .inl (projected_stands sh vs nd stood)
+  unfold SameShapes at sh
+  unfold SamePositions at vs
+  rcases List.eq_nil_or_concat us with rfl | ⟨pre, b, rfl⟩
+  · simp at sh
+  rw [List.concat_eq_append] at sh vs ⊢
+  rw [List.map_append, List.map_append] at sh vs
+  obtain ⟨shape, last⟩ := List.append_inj' sh rfl
+  obtain ⟨vals, ends⟩ := List.append_inj' vs rfl
+  have last : StepR.shape (.range t lo hi) = b.shape := (List.cons.inj last).1
+  cases b <;> simp only [StepR.shape, reduceCtorEq, StepR.range.injEq, and_true] at last
+  cases last
+  simp only [List.map_cons, List.map_nil, StepR.syms, List.cons.injEq, and_true] at ends
+  refine .inr ⟨pre, _, _, _, z, rfl, projected_stands shape vals
+    (fun h => nd (List.mem_append_left _ h)) stood, ?_⟩
+  rw [← ends.1, ← ends.2]
+  exact below
+
 variable [TypeSys T] [ContractReads K]
 
 /-- A write under a path a call reaches is attributed to the function's row, where the
@@ -633,7 +656,8 @@ theorem call_attributed {self : Boundary T K} {o : OverlapAt T} {S : State σ} {
     (nat : ∀ row ∈ d.rows, ∀ x ∈ row.positions, ∃ k : Nat,
       frozenIndex S a.entry (a.inputs d) d (.name x) = some (k : Int))
     {c : CodePath} {ts : List (StepR T)} {k : Nat} (entry : (true, c) ∈ comparedCovers self)
-    (res : o.resolve c = some (.path ⟨.refParam d.parameter, ts.take k⟩)) (hd : S.formal? root = some d)
+    {us : List (StepR T)} (res : o.resolve c = some (.path ⟨.refParam d.parameter, us⟩))
+    (sh : SameShapes (ts.take k) us) (vals : SamePositions val val (ts.take k) us) (hd : S.formal? root = some d)
     (capture : a.capture d = some h) (rootVer : S.rootVer root = some ver) (hty : S.tyOf ver = some ty)
     (hmode : heldRange h = d.mode.isSome) {x X : Sel} (sel : h.sel? = some x)
     (stands : SelectsNow tc val a.store x (stepsDuringCall ts) X)
@@ -643,16 +667,24 @@ theorem call_attributed {self : Boundary T K} {o : OverlapAt T} {S : State σ} {
     (hc : e.covers z = true)
     (above : ∀ (c : Place) (l : Path), l ≠ [] → (c.below l).covers z = true → (ownedAt a.store c).isSome = true)
     (found : ∀ row ∈ d.writes, CallEntryMatches σ tc (comparedCovers self) o.resolve d
-        (frozenIndex S a.entry (a.inputs d) d) val ty t row (ts.take k) →
+        (frozenIndex S a.entry (a.inputs d) d) val ty t row us →
       (row.reached.places σ (fun x => frozenIndex S a.entry (a.inputs d) d (.name x)) ty h
         (captureContents a.store h)).isSome = true) :
     attributedWrite S a root z = true := by
   obtain ⟨row, mem, goes, whole, measured⟩ := listed.counted _ val read c _ entry res
   obtain ⟨ps, places⟩ := Option.isSome_iff_exists.1 (found row mem ⟨⟨c, entry, res⟩, goes, whole, measured⟩)
   obtain ⟨Z, stands', vs', fits', c', hc', cov⟩ := selected_entry k stands vs fits nd one he
+  have widened : SameShapes (stepsDuringCall (ts.take k)) (stepsDuringCall us) := by
+    unfold SameShapes at sh ⊢
+    rw [CallProof.steps_shape, CallProof.steps_shape, sh]
+  have positions := CallProof.positions_during vals
+  have direct : .deref ∉ stepsDuringCall (ts.take k) :=
+    CallProof.reached_deref (ts := ts.take k) (Or.inr rfl) (fun h => nd (List.mem_of_mem_take h))
+  have named := projected_now widened positions direct stands'
+  obtain ⟨tags, shaped⟩ := projected_fits widened positions vs' fits'
   have under := counted_places (row := row) (d := d) (eval := frozenIndex S a.entry (a.inputs d) d)
-    (t := t) (ts := ts.take k) ⟨goes, whole, measured⟩ (nat row (List.mem_append_right _ mem))
-    hmode sel stands' vs' fits' hc' (ov_covers_trans cov hc) above places
+    (t := t) (ts := us) ⟨goes, whole, measured⟩ (nat row (List.mem_append_right _ mem))
+    hmode sel named tags shaped hc' (ov_covers_trans cov hc) above places
   unfold attributedWrite
   simp only [hd, capture, rootVer, Option.bind_some, hty]
   refine List.any_eq_true.2 ⟨row, mem, ?_⟩
