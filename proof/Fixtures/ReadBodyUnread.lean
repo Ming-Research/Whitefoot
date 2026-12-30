@@ -34,6 +34,64 @@ def listed {T : Type} [DecidableEq T] (whole : String) (inp : Inputs T) : List (
   (unreadForms inp fun _ a b => some ⟨file, a, b⟩).map fun u =>
     (kindOf u.form, (u.site.map fun s => String.ofList ((whole.toList.drop s.start).take (s.stop - s.start))).getD "")
 
+/-- Single-handle inputs for these fixtures. The row reader has no default
+authority even for one handle. Keep the missing-authority control below. -/
+private def oneHandle (ro : Bool) (inp : Inputs Ty) : Inputs Ty :=
+  { inp with prm := { inp.prm with
+      readOnlyTarget := fun _ _ i => if i == 0 then some ro else none
+      settles := fun _ _ i => if i == 0 then some false else none } }
+
+private def stateAssignment : String :=
+  "fn f(c: Shared<u64>) -> result: unit pure waits { atomic v = &c { set v^ = 1_u64; } return unit; }"
+
+private def stateAssignmentRead : Bool := Id.run do
+  let some inp := (inputsOf stateAssignment).map (oneHandle false) | return false
+  let some tys := inp.types "f" | return false
+  if tys.binding [0, 0] "v" != some (Ty.u64, .ref) then return false
+  let .ok r := readBodies inp | return false
+  let some i := inp.index "f" | return false
+  let some b := r.prog[i]? | return false
+  let v := binderName "v" [0, 0]
+  let evs := b.nodes.flatMap (·.evs)
+  let opened := evs.any fun
+    | .atomicBegin x _ _ => x == v
+    | _ => false
+  let written := evs.any fun
+    | .assign p _ => p == ⟨.binding v, [.deref]⟩
+    | _ => false
+  return opened && written && (judged (some inp)).isEmpty
+
+#guard stateAssignmentRead
+
+/-- The block of shared-read-neg-helper-write with the handle supplied as
+a parameter. Check the substituted row before the complete Reader projects
+writes to handles. The read control must still contain the call. -/
+private def helperAccess (writes : Bool) : Bool := Id.run do
+  let helper := if writes then
+      "writes(state.ready) { set state^.ready = True(); return unit; }"
+    else "reads(state.ready) { let seen = state^.ready; return unit; }"
+  let text := "struct State { ready: Bool; } fn change(state: &State) -> result: unit " ++ helper ++
+    " fn f(view: SharedRead<State>) -> result: unit pure waits {" ++
+    " atomic observed = &view { change(state: observed); } return unit; }"
+  let some inp := (inputsOf text).map (oneHandle true) | return false
+  let .ok r := readBodies inp | return false
+  let some i := inp.index "f" | return false
+  let some j := inp.index "change" | return false
+  let some b := r.prog[i]? | return false
+  let x := binderName "observed" [0, 0]
+  let evs := b.nodes.flatMap (·.evs)
+  let opened := evs.any fun
+    | .atomicBegin y h _ => y == x && h.root == .binding "view"
+    | _ => false
+  return opened && evs.any fun
+    | .call k [.ref p] ws _ _ =>
+      k == j && p == ⟨.binding x, [.deref]⟩ &&
+        ws == (if writes then [⟨.binding x, [.deref, .field 0]⟩] else [])
+    | _ => false
+
+#guard helperAccess true
+#guard helperAccess false
+
 /-- Programs with the forms left unread. -/
 def leaving : List (String × List (String × String)) := [
   ("fn f(p: &Array<u64, 3>, xs: Array<u8, 2>) -> result: u64 reads(p) { return p^[xs.len]; }",
@@ -43,7 +101,8 @@ def leaving : List (String × List (String × String)) := [
   ("fn f(xs: Array<Array<u8, 2>, 1>) -> result: u64 pure { return xs[0_u64].len; }",
     [("arrayLength", "return xs[0_u64].len;")]),
   ("fn f(a: u64) -> result: u64 pure { let b = a; return b; }", []),
-  ("fn f(c: Shared<u64>) -> result: unit pure waits { atomic v = &c { set v^ = 1_u64; } return unit; }",
+  -- Without readOnlyTarget, atomicChoice still has no authority to open c.
+  (stateAssignment,
     [("untyped", "atomic v = &c { set v^ = 1_u64; }")]),
   ("fn f(p: &Array<u64, 4>, b: &Array<u64, 4>, k: u64) -> result: u64 reads(p), reads(b) { let a = 1_u64; return p^[b^[k]]; }",
     [("order", "return p^[b^[k]];")]),
