@@ -262,8 +262,11 @@ def execution (takeSite : Bool) : Option Bool := do
 points to CallPoint. The append has to reach the caller's wrapped slot. -/
 private def sourceExecution (takeSite : Bool) : Option Bool := do
   let env := { CallForms.answering [(([], 0), Fixture.statusV 0)] with overlap := fun _ _ => takeSite }
-  let l ← CallForms.link ringProgram.1 ringProgram.2 [] env
-  let c := siteCodeOf { source := l.src, params := l.prm }
+  let src := readSource (← withCancellation (← FirstCaseCorners.treeOf ringProgram.1))
+  let calls ← CallForms.namedCalls src false ringProgram.2
+  let apps : List Prelude.Application := ringProgram.2.zipIdx.map fun ((name, types, consts), i) =>
+    { id := s!"{name}#{i}", name, types, consts }
+  let c ← LinkedSites.ofSource (Inventory.of []) env.inputs (CallForms.params []) src apps calls
   return observe c env takeSite 200 false false (Machine.start c)
 
 #guard sourceExecution false == some true
