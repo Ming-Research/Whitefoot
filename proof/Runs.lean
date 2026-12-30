@@ -365,8 +365,9 @@ def declarationProblems (cases : List Conformance.Case) : IO (List String) := do
       if k == .source && !(tree.kids.flatMap (ReadRecords.unreadIn f)).isEmpty then
         problems := problems ++ [s!"{id}: unread source in {fileKey f}"]
       records := records ++ [(f, k, bs)]
-    let p := ReadRecords.readProgram { host, records, stdRoot := Reader.stdDir,
-      main := if bundle then .bundle [file] else .graph [] }
+    let src : SourceProgram :=
+      { host, records, stdRoot := Reader.stdDir, main := if bundle then .bundle [file] else .graph [] }
+    let p := ReadRecords.readProgram src
     let program ← if bundle then pure (Fixtures.bundleProgram file (p.view file)) else do
       let some (_, g) := p.graphs.head? | throw (IO.userError s!"{id}: missing graph")
       pure (Fixtures.moduleProgram host.dirs host.files g p.records)
