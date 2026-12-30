@@ -1093,3 +1093,21 @@ example (prm : RowParams) (src : Source) (f : SourceFn) (q : SPos) (w : Withheld
   SoloTable.ordered_path prm src f [.iteration q] w order (by simp [SoloTable.Entrance])
 
 end SiteCertificates
+
+namespace SiteCertificates
+open Kernel
+
+/-- A private counted entry keeps its binder but cannot import a
+previous iteration's invariant, write summary or next input. -/
+example {src : Source} (fn : String) (q : SPos) (c : SrcCode (siteStateSetting src))
+    (w : Withheld) (e : SPt) (acts : List (Act (siteStateSetting src))) (h : HeaderInfo)
+    (found : c.table.find? (·.1 == ({ fn, pos := q, tag := "header" } : SPt)) =
+      some ({ fn, pos := q, tag := "header" }, .header e acts h)) :
+    let p : SPt := { fn, pos := q, tag := "header" }
+    let code := (enterAlone src fn c (.iteration q)).withholding w
+    SymCode.into code p = .header e (acts.map (Act.withholding w.rows))
+      { h with writes := [], summaries := [], invariants := [] } ∧
+    SymCode.nextInputs code p = [] :=
+  SoloTable.iteration_entry c fn q w e acts h found
+
+end SiteCertificates
