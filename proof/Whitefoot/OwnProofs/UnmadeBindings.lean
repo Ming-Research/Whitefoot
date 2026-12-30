@@ -72,9 +72,9 @@ theorem unmade_last (h : R.run.Reached m) (absent : m.obj? o = none) {r : Root} 
       cases k with
       | shared | word => exact admits.elim
       | frozen =>
-        obtain ⟨j, y, eq, get, _⟩ := admits
+        obtain ⟨_, registered, _⟩ := frozen_at_start admits
         have missing := absent_before (Realized.run_at.mp h.2.2.1) (.refl _) absent
-        rw [eq, Machine.start_obj?_of_get get] at missing
+        rw [registered] at missing
         cases missing
     exact ⟨fun q mem => apart q (.inl mem), fun q mem => apart q (.inr mem)⟩
   intro x y src reach _ before step r i ts b last
