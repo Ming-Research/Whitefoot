@@ -1,5 +1,6 @@
 import Whitefoot.SiteWithdrawal
 import Whitefoot.QuotientRows
+import Whitefoot.SoloArgumentNames
 import Whitefoot.DescribeProof.Returns.Signature
 import Whitefoot.DescribeProof.InPlaceCalls
 import Whitefoot.DescribeProof.CallEdges
@@ -569,14 +570,15 @@ private theorem transfer_publication {σ : StateSetting} {st t : State σ}
 
 /-- Statement and list edges separate position and phase with a dot.
 This remains true for any caller-supplied tag. -/
+theorem phase_marked (pt : SourcePt) (tag : String) :
+    SoloArgumentNames.Marked s!"{pt.pos}.{pt.phase} {tag}" := by
+  unfold SoloArgumentNames.Marked
+  simp only [String.toList_append, List.mem_append, show ".".toList = ['.'] by decide,
+    List.mem_singleton, or_true, true_or]
+
 theorem phase_name (pt : SourcePt) (tag : String) :
-    s!"{pt.pos}.{pt.phase} {tag}" ≠ "%quotient bound" := by
-  have dot : '.' ∈ (s!"{pt.pos}.{pt.phase} {tag}").toList := by
-    simp only [String.toList_append, List.mem_append, show ".".toList = ['.'] by decide,
-      List.mem_singleton, or_true, true_or]
-  intro eq
-  rw [eq] at dot
-  exact (by decide : '.' ∉ "%quotient bound".toList) dot
+    s!"{pt.pos}.{pt.phase} {tag}" ≠ "%quotient bound" :=
+  (phase_marked pt tag).ne
 
 /-- Argument acts take the ordinary transfer, so the remaining formation
 check is at the site state reached after the entire argument prefix. -/
@@ -602,7 +604,7 @@ private theorem formed_after_arguments {src : Source} (st : SiteState src)
     exact ih _ next (fun b h => args b (List.mem_cons_of_mem _ h)) more
 
 /-- Recover both operand walks and the operation from the source expression.
-The node exclusion is needed at the end of the walks. -/
+Both walks preserve the input exclusion of the quotient binder. -/
 theorem published_infix (prm : RowParams) (src : Source) (pt : SourcePt) (tag : String)
     (rd : ActReads (siteStateSetting src)) (fuel : Nat) (e a op b : Tree) (st : SiteState src)
     (acts : List (Act (siteStateSetting src))) (x : String)
@@ -612,7 +614,7 @@ theorem published_infix (prm : RowParams) (src : Source) (pt : SourcePt) (tag : 
       s!"{pt.pos}.{pt.phase} {tag}" e = some (acts, x))
     (laws : StateLaws (siteStateSetting src)) (wf : st.WellFormed = true)
     (formed : st.actsFormed acts = true)
-    (free : (siteActs st acts.dropLast).has "%quotient bound" = false)
+    (free : st.has "%quotient bound" = false)
     (prior : QuotientProof.Published st.facts) :
     QuotientProof.Published (siteActs st acts).facts := by
   let name := s!"{pt.pos}.{pt.phase} {tag}"
@@ -632,7 +634,12 @@ theorem published_infix (prm : RowParams) (src : Source) (pt : SourcePt) (tag : 
   let here := siteActs st (as ++ bs)
   obtain ⟨well, row⟩ := formed_after_arguments st laws wf (as ++ bs)
     (.row name r [left, right] ty) args formed
-  rw [List.dropLast_concat] at free
+  have marked := phase_marked pt tag
+  have walks := SoloArgumentNames.named_walks rd fuel
+  have names : SoloArgumentNames.Named (as ++ bs) :=
+    SoloArgumentNames.named_append (walks.atom _ (marked.more " lhs") _ _ one)
+      (walks.atom _ (marked.more " rhs") _ _ two)
+  have stillFree := SoloArgumentNames.preserve st free names
   have old : QuotientProof.Published here.facts :=
     transfer_publication (arguments_rows st args) prior
   unfold siteActs
@@ -640,7 +647,7 @@ theorem published_infix (prm : RowParams) (src : Source) (pt : SourcePt) (tag : 
   intro f hit c var q found
   by_cases mem : f ∈ here.facts
   · exact old f mem c var q found
-  exact QuotientProof.published_formed_binary here name r left right ty well free
+  exact QuotientProof.published_formed_binary here name r left right ty well stillFree
     (phase_name pt tag) row spelling hit mem f List.mem_cons_self c var q found
 
 #print axioms published_infix
