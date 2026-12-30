@@ -1467,7 +1467,7 @@ private theorem refs_plain (pt : SourcePt) : ArgsPlain pt.refs := by
 private theorem args_append {as bs : List (String × Held)} (h : ArgsPlain as) (h' : ArgsPlain bs) :
     ArgsPlain (as ++ bs) := fun a ha => (List.mem_append.mp ha).elim (h a) (h' a)
 
-theorem usedRefs_plain {f : SourceFn} (hf : FnNames f) (ps : List SPos) : NamesPlain (usedRefs f ps) := by
+private theorem usedRefs_plain {f : SourceFn} (hf : FnNames f) (ps : List SPos) : NamesPlain (usedRefs f ps) := by
   unfold usedRefs
   split
   · exact fun _ no => nomatch no

@@ -37,12 +37,12 @@ private theorem tokenKey {t : Tok} (shaped : t.shaped = true) (q : SPos) (z : St
     unfold bytesOf
     rw [starts, List.map_append]
     rfl
-  obtain ⟨n, form, length, _⟩ := RenderLex.shaped_head t shaped
-  rw [bytes] at form length
-  change Formed.token .oper 4 = Formed.token t.shape n at form
-  have size : 4 = n := (Formed.token.inj form).2
-  rw [← size] at length
-  simp only [List.length_cons] at length
+  have form := RenderLex.form_before t shaped [] rfl 0
+  rw [List.append_nil, bytes] at form
+  change Formed.token .oper 4 = Formed.token t.shape
+    (37 :: 97 :: 114 :: 103 :: 46 :: rest.map Char.toNat).length at form
+  have size := (Formed.token.inj form).2
+  simp only [List.length_cons] at size
   omega
 
 variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
