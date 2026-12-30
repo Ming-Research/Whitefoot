@@ -147,13 +147,13 @@ theorem created_under_owned (run : RunTo c env ms p) (lt : t < p) {o : ObjId}
     exact begun_prefix above
 
 omit [TypeSys T] [ContractReads K] in
-theorem MemberEndpoint.no_guard (end_ : MemberEndpoint c env J view (ms p))
+theorem MemberRows.no_guard (end_ : MemberRows c env J view (ms p))
     (run : RunTo c env ms p) (L : MemberLaunch c env ms p j st g members cells next y k)
     (jt : j < t) (tp : t ≤ p) (ys : y <+: s) (z : Strand SourcePt) (o h seen next)
     (look : (ms t).strand? s = some z) (mode : z.mode = .atomic o h seen next) : False := by
   obtain ⟨b, occurs, starts, first, _⟩ := L.occurs run L.begins.lt (Nat.le_refl _)
   have path : Reaches c env b.start (ms t) := by rw [first]; exact run.reaches jt tp
-  have kept := LaunchAccesses.keptThrough end_.1 end_.2.2 end_.2.1 occurs starts path
+  have kept := LaunchAccesses.keptThroughRows end_.1 end_.2.2 end_.2.1 occurs starts path
     (run.reaches tp (Nat.le_refl _))
   rcases (kept.records s z look ys).good.mode with running | ⟨_, _, _, joining, _⟩
   · change z.mode = .run at running
@@ -163,11 +163,12 @@ theorem MemberEndpoint.no_guard (end_ : MemberEndpoint c env J view (ms p))
 /-- What remains when the root alone cannot discharge coverage. A
 frozen read needs only the provenance of its object, never an entry
 in the effect row. -/
-theorem MemberEndpoint.classify (end_ : MemberEndpoint c env J view (ms p))
+theorem MemberRows.classify (end_ : MemberRows c env J view (ms p))
     (R : RowPremises prog c r env ms p)
     (L : MemberLaunch c env ms p j st g members cells next y k)
     (jt : j < t) (lt : t < p) (made : MadeAt ms t n s x a) (named : ¬ OwnRelease (ms t) s a)
-    (ys : y <+: s) :
+    (ys : y <+: s)
+    (origin : ∀ o, a.place.root = .word o → a.shared = true → OwnRoot y a.place.root) :
     ListedAt view.views (launchDenotes view) (ms p) (ms j) g y k a ∨
     PassedTo c env r ms p (y, 0) t a.place ∨ CopyRoot a.place.root ∨
     (∃ o, a.place.root = .state o ∧ OpenedUnder c env r ms p (y, 0) t o) ∨
@@ -175,7 +176,7 @@ theorem MemberEndpoint.classify (end_ : MemberEndpoint c env J view (ms p))
   by_cases own : OwnRoot y a.place.root
   · exact .inl (.inl own)
   have above := end_.actor R.run L jt lt ys made
-  rcases end_.external_kind R L lt made named ys above own with
+  rcases external_kind_of_origin R lt made named above own origin with
     ⟨immutable, read⟩ | binding | ⟨o, root⟩
   · suffices (∀ v l, (v, l) ∈ (ms p).members → l.origin = k.origin → l.site = k.site →
         ¬ OwnRoot v a.place.root) ∨
@@ -214,6 +215,18 @@ theorem MemberEndpoint.classify (end_ : MemberEndpoint c env J view (ms p))
       apply own
       rw [root]
       exact List.isPrefixOf_iff_prefix.mpr (created_under_owned R.run lt created)
+
+theorem MemberEndpoint.classify (end_ : MemberEndpoint c env J view (ms p))
+    (R : RowPremises prog c r env ms p)
+    (L : MemberLaunch c env ms p j st g members cells next y k)
+    (jt : j < t) (lt : t < p) (made : MadeAt ms t n s x a) (named : ¬ OwnRelease (ms t) s a)
+    (ys : y <+: s) :
+    ListedAt view.views (launchDenotes view) (ms p) (ms j) g y k a ∨
+    PassedTo c env r ms p (y, 0) t a.place ∨ CopyRoot a.place.root ∨
+    (∃ o, a.place.root = .state o ∧ OpenedUnder c env r ms p (y, 0) t o) ∨
+    ∃ o, a.place.root = .frozen o ∧ a.writes = false ∧ (ms j).obj? o = none :=
+  end_.rows.classify R L jt lt made named ys fun _ root shared =>
+    end_.word_owned R.run L lt made ys root shared
 
 #print axioms created_under_owned
 #print axioms MemberEndpoint.classify

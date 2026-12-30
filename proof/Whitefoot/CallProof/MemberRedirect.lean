@@ -30,6 +30,18 @@ structure RedirectInputs (c : Started SiteCode) (env : Env) (J : Judges Q)
   permitted : PermittedLaunches c env J r.views (Machine.start c)
   cells : CellsAtLaunch c env r
 
+structure RedirectRows (c : Started SiteCode) (env : Env) (J : Judges Q)
+    (r : LaunchReading SourcePt Q T) : Prop where
+  fits : LaunchesFitTheirViews c env J r.views (launchDenotes r)
+  waits : MembersWaitAsTold c env r.views
+  copies : CopiesAreUnnamed c env
+  permitted : PermittedLaunches c env J r.views (Machine.start c)
+  cells : CellsAtLaunch c env r
+
+def RedirectInputs.rows (D : RedirectInputs c env J r) : RedirectRows c env J r :=
+  ⟨D.fits, fun m n src path free step => (D.waits m n src path free step).1,
+    D.copies, D.permitted, D.cells⟩
+
 /-- Both comparisons use the same facts of the right-hand access.
 The left-hand location need not yet have been accessed. -/
 structure WriterFacts (J : Judges Q) (r : LaunchReading SourcePt Q T) (m : Machine SourcePt)
@@ -68,7 +80,7 @@ theorem MemberLaunch.occurs (L : MemberLaunch c env ms p j st g members cells ne
       exact Nat.ne_of_lt was.begins.lt eq
   exact ⟨b, occurs, starts, rfl, rfl, rfl, rfl⟩
 
-theorem RedirectInputs.writer (D : RedirectInputs c env J r) (run : RunTo c env ms p)
+theorem RedirectRows.writer (D : RedirectRows c env J r) (run : RunTo c env ms p)
     (L : MemberLaunch c env ms p j st g members cells next z l)
     {u i : Nat} {e : Event} (earlier : j < u) (lt : u < p) (free : ¬ Race (ms u).trace)
     (event : AtTurn ms u i e) (kind : e.kind = .access d) (below : z <+: e.strand) :
@@ -76,9 +88,9 @@ theorem RedirectInputs.writer (D : RedirectInputs c env J r) (run : RunTo c env 
   obtain ⟨src, step⟩ := run.2 u lt
   have reach := run.started (Nat.le_of_lt lt)
   have path := run.before (show u + 1 ≤ p from lt)
-  have sites : SitesFaithfulIn c J (viewsAt c r.views (ms (u + 1)))
+  have sites : LaunchesFitIn c J (viewsAt c r.views (ms (u + 1)))
       (denotesAt c env (launchDenotes r) (ms (u + 1))) env (ms (u + 1)) :=
-    ⟨D.fits _ _ src reach free step, D.waits _ _ src reach free step⟩
+    D.fits _ _ src reach free step
   have permitted := LaunchViews.permittedChoice_viewsAt D.permitted (reach.tail step)
   have names := D.copies _ _ src reach free step
   have start := L.begins.begins.running.1
@@ -86,7 +98,7 @@ theorem RedirectInputs.writer (D : RedirectInputs c env J r) (run : RunTo c env 
     fun h => free (race_of_prefix h (prefix_of_reaches start (run.reaches (Nat.le_of_lt earlier) (Nat.le_of_lt lt))))
   obtain ⟨b, occurs, starts, _, _, entries, targets⟩ :=
     L.occurs run (n := u + 1) (Nat.lt_succ_of_lt earlier) lt
-  obtain ⟨fits, ok, active, named⟩ := JoinSiblingsApart.siteFacts sites permitted occurs starts
+  obtain ⟨fits, ok, active, named⟩ := JoinSiblingsApart.siteFactsOfFit sites permitted occurs starts
   have atView := launch_view (views := r.views) path L.site L.begins.begins.step (Nat.lt_succ_of_lt earlier)
   rw [L.origin, L.count, atView] at fits ok active named
   rw [entries] at fits
@@ -109,9 +121,17 @@ theorem RedirectInputs.writer (D : RedirectInputs c env J r) (run : RunTo c env 
       (fun _ state => by rw [root] at state; cases state)
     have owner := (StrandTrace.logged (reach.tail step)).homes i e event.seen
       (fun _ h => by rw [kind] at h; cases h)
-    have far := LaunchAccesses.accessFar sites permitted names occurs starts event.seen kind
+    have far := LaunchAccesses.accessFarOfRows (den := denotesAt c env (launchDenotes r) (ms (u + 1)))
+      ⟨sites, D.waits _ _ src reach free step⟩ permitted names occurs starts event.seen kind
       (ov_prefix_trans below owner.under) program
     exact (far.resolve_left own) cl (targets.symm ▸ mem) covered
+
+theorem RedirectInputs.writer (D : RedirectInputs c env J r) (run : RunTo c env ms p)
+    (L : MemberLaunch c env ms p j st g members cells next z l)
+    {u i : Nat} {e : Event} (earlier : j < u) (lt : u < p) (free : ¬ Race (ms u).trace)
+    (event : AtTurn ms u i e) (kind : e.kind = .access d) (below : z <+: e.strand) :
+    WriterFacts J r (ms j) g members.length cells z l d :=
+  D.rows.writer run L earlier lt free event kind below
 
 theorem WriterFacts.ordinary {D : PlaceReading Q} {m : Machine SourcePt} {count : Nat}
     (W : WriterFacts J r m g count cells z l d) (outside : ¬ OwnRoot z d.place.root)
