@@ -99,6 +99,23 @@ theorem taken_after_writes (h : DescribePremises w permits src env start receive
 open StateProof.CallWrites (chosenTargets)
 open StateProof
 
+/-- The residual selection obligation for a host write through a projected
+reference or a range. Direct roots are handled by resolve_whole. -/
+def HostPartsResolved (state : State (R.setting src)) (info : CallInfo (R.setting src))
+    (sig : EntrySig (R.setting src)) (a1 : ArrivalAt (R.setting src)) (out : SValuation → Prop)
+    (params : List (RootEntry (R.setting src).toRelSetting)) : Prop :=
+  ∀ v, out v → CoversUnder (R.setting src) state a1 v →
+      ∀ x ∈ callWrites (R.setting src) info state.canon, x.2 = { path := [] } →
+      ∀ e ∈ params, ∀ region, (e.name, region) ∈ (R.setting src).rowWrites info.callee →
+        info.actualWrite state.canon (e.name, region) = some x →
+        ∀ t ty p actual, (R.setting src).referent e.ty = some ty →
+        chosenTargets state v x = [t] → targetAt (R.setting src) state v a1.store t e.held ty = true →
+        contentIn (evalAll (R.setting src) v state) (state.rangeSource t.root x.1).ref = some e.held →
+        (state.tyOf (state.rangeSource t.root x.1).ref).bind (R.setting src).referent = some ty →
+        captureTyped (R.setting src) ty (sig.ranges.lookup e.name) a1.store p e.held = true →
+        captureContents a1.store e.held = some actual →
+        ¬ DirectRoot state x.1 t e.held → Returns.ResolveParts state v a1.store x t e.held ty actual
+
 /-- Replay before deriving separation, lookup preservation and formal
 observations. The latter use the caller's trace and the same replayed
 writes as the type proof, with no callee frame. -/
@@ -137,17 +154,7 @@ theorem written_kept (h : DescribePremises w permits src env start received)
     (result : RootEntry (R.setting src).toRelSetting) :
     let state := st.applyAll pre
     let a2 := { a1 with store := hostWritten a1.store (writes.zip values), history := R.history src atEnd.trace }
-    (∀ v, out v → CoversUnder (R.setting src) state a1 v →
-      ∀ x ∈ callWrites (R.setting src) info state.canon, x.2 = { path := [] } →
-      ∀ e ∈ params, ∀ region, (e.name, region) ∈ (R.setting src).rowWrites info.callee →
-        info.actualWrite state.canon (e.name, region) = some x →
-        ∀ t ty p actual, (R.setting src).referent e.ty = some ty →
-        chosenTargets state v x = [t] → targetAt (R.setting src) state v a1.store t e.held ty = true →
-        contentIn (evalAll (R.setting src) v state) (state.rangeSource t.root x.1).ref = some e.held →
-        (state.tyOf (state.rangeSource t.root x.1).ref).bind (R.setting src).referent = some ty →
-        captureTyped (R.setting src) ty (sig.ranges.lookup e.name) a1.store p e.held = true →
-        captureContents a1.store e.held = some actual →
-        ¬ DirectRoot state x.1 t e.held → Returns.ResolveParts state v a1.store x t e.held ty actual) →
+    HostPartsResolved (R := R) (src := src) state info sig a1 out params →
     StoreKept R src (m :: prior) s made earlier g store events (.host fn args waits dest writes next)
       state info a1 out a2 params result atEnd := by
   intro state a2 resolve

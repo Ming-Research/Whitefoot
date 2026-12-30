@@ -1,6 +1,7 @@
 import Whitefoot.DescribeProof.HeldStatement
 import Whitefoot.DescribeProof.ArgumentVersions
 import Whitefoot.DescribeProof.HostList
+import Whitefoot.DescribeProof.HostStore
 import Whitefoot.DescribeProof.ReturnFinish
 
 /-! # Delivery of a host result to the caller -/
@@ -433,5 +434,84 @@ theorem host_receives {R : Reader} {src : SourceProgram} {env : Env} {start : En
   exact host_direct (put := put) (rest := rest) (late := late) h covered free so accepted wf.wellFormed
     formed writesBack apart reads ready arrives row at_ given kept post lands.arguments host production replay
     delivery first puts last write writable resumption shape (by rw [whole]; exact each) slots acted.1 named follow
+
+set_option maxHeartbeats 1000000 in
+/-- Use one production for the parameter writes, the postcondition and
+the result write. The replay ends immediately before result delivery. -/
+theorem written_delivery {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
+    {received : start.Formed} {w : Witness R} {permits : HostPermits}
+    (h : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    {m made : Machine SourcePt} {prior earlier : List (Machine SourcePt)}
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    {s : StrandId} {f g : Frame SourcePt} {strand : Strand SourcePt} {store : Store}
+    {events : List RowEvent} {fn : HostFn} {args : List Owned} {waits : Bool}
+    {dest : Place} {writes : List Place} {next : SourcePt}
+    {e : SymEdge (R.setting src)} {c : SymCall (R.setting src)}
+    {st : State (R.setting src)} {inputs out : SValuation → Prop} {a1 : ArrivalAt (R.setting src)}
+    {params : List (RootEntry (R.setting src).toRelSetting)}
+    (known : CodeKnown R src)
+    (accepted : AcceptedCodeFormed)
+    (writesBack : HostCallWritesBack R src env start m prior)
+    (apart : CallWriteApart R src env start m prior) (reads : ReadsThere R src m prior)
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    (row : CallRow R src prior s f.readAct made earlier g strand store events (.host fn args waits dest writes next))
+    (at_ : ArgumentsAt R src made earlier s g e.callPoint e.acts c.info (walkLeaves e c.after).2 st inputs a1 out)
+    (given : ArgumentsGiven R src made s g st e.acts c.info (R.reading src made earlier s g) inputs store events
+      (.host fn args waits dest writes next) a1 out)
+    (dst : e.dst = next)
+    {caller : SourceFn} {t : Tree} (here : Here R src made earlier s g strand caller t st inputs)
+    (landing : CallLanding.Delivered (R.params src) (R.stateParams src) (R.source src) caller g.point t
+      g.act [dest] (.host fn args waits dest writes next) next e c)
+    (live : e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) caller)
+    (source : e.src = g.point) (called : e.call = some c)
+    (closed : (R.symbolic src).opens (PointReading.statement g.point) = [])
+    (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
+    (reachRows : ParametersReachAtRows) (led : EveryDescribed CallLed)
+    (selects : EveryDescribed SelectsReferences)
+    {sig : EntrySig (R.setting src)} {ty : (R.setting src).Ty} {written : List (R.setting src).Ty}
+    {target : CallTarget} {d : DeclaredFn (R.setting src)} {names : List String}
+    (kind : target.kind = .host fn names false)
+    (declared : R.declaration src target.name = some (sig, ty, written))
+    (agree : DeclarationAgrees R src target sig ty written d)
+    (callee : c.info.callee = target.name) (contract : c.info.contract = d.contract)
+    (ctx : c.info.ctx = d.ctx) (type : c.info.resultTy = ty)
+    {targets : List (Place × (R.setting src).Ty)}
+    (passed : HostPassed (R.setting src) sig args writes params targets)
+    (captures : EntryArguments.Captures sig a1.store params)
+    (places : writes = ((R.setting src).rowWrites c.info.callee).flatMap fun p => selectedBy params p.1)
+    (returned : ∀ v, out v → CoversUnder (R.setting src) (st.applyAll e.acts) a1 v →
+      ReturnArgs (R.setting src) (st.applyAll e.acts) c.info v params)
+    (checked : ∀ v, callCompared (R.setting src) (st.applyAll e.acts) c.info v a1.store params = true)
+    (resolve : HostPartsResolved (R := R) (src := src) (st.applyAll e.acts) c.info sig a1 out params) :
+    ∃ a2 result atEnd,
+      StoreKept R src (m :: prior) s made earlier g store events (.host fn args waits dest writes next)
+        (st.applyAll e.acts) c.info a1 out a2 params result atEnd ∧
+      GoesOn R src m prior s f e.callPoint (st.applyAll e.acts) c.info (walkLeaves e c.after).2 a1 out a2 params result := by
+  have callerAt : next.caller = g.point.caller := by
+    rcases landing.2 with ⟨_, _, _, l, _, _, _, resume, _⟩ | ⟨_, _, _, _, _, rfl, _⟩
+    · obtain ⟨q, _, rfl⟩ := Option.map_eq_some_iff.mp resume
+      exact here.caller.symm
+    · rfl
+  obtain ⟨name, ordinary, _⟩ := agree.host fn names false kind
+  rw [← name] at declared
+  obtain ⟨frame, moment, fit, meets, fixed, atEnd, before, after, production, ended,
+      first, puts, _, _, last, delivery, write⟩ :=
+    host_ended h free so.execution ready arrives row callerAt declared passed
+  let result : RootEntry (R.setting src).toRelSetting :=
+    { name := sig.contract.result, root := .binding g.act sig.contract.result,
+      held := env.inputs.hostOutcome g.origin (made.counts g.origin).hostCalls, ty }
+  have five := (host_declaration h row landing here at_).1
+  have kept := written_kept h covered free reachRows led selects so apart ready arrives row at_ five
+    given ended first puts kind agree callee contract ctx passed fit captures places returned checked result resolve
+  have point : e.dst = f.point := dst.trans (congrArg Frame.point frame).symm
+  refine ⟨_, result, atEnd, kept, ?_⟩
+  refine host_goes_on h covered accepted free known parts so reads ready arrives row closed moment
+    here.mem live source point called at_ landing.properties.1 here.follows given kind agree ordinary
+    agree.supplied contract ctx type callee fixed production meets kept ?_
+  intro post
+  exact host_receives h covered free so known accepted writesBack apart reads ready arrives row at_
+    given kept post ⟨sig, ty, written, targets, declared, passed, fit, meets⟩ production rfl delivery
+    first puts last write fixed rfl callerAt dst here landing live source called
 
 end Kernel.DescribeProof.HostCalls
