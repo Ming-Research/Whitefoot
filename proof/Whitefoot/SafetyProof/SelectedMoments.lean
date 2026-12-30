@@ -60,20 +60,13 @@ open PrefixInduction DescribeProof DescribeProof.Others ReadyArrivalsProof
 variable {C P Ty : Type} [Code C P] [PointReading P] [DecidableEq Ty] {R : Realized C P Ty}
   {ms : Nat → Machine P} {ss : Nat → StepSource} {n : Nat} {s : StrandId} {st : Strand P}
 
-/-- Every intervening step uses the same selected relation. In particular
-the source facts for the last step only use turns strictly before n. -/
-theorem InputsOn.runsSince (h : R.InputsOn ms ss n) {x : Machine P} {later : List (Machine P)} {act : ActId}
-    (found0 : x.strand? s = some st) (mode0 : st.mode = .run)
-    {g : Frame P} {callers : List (Frame P)} (frames0 : st.frames = g :: callers) (own : g.act = act) :
-    ∀ (before : List (Machine P)) (y : Machine P), Execution R.code R.env (y :: before) → (y :: before) <:+ ms n :: prior ms n →
-      (x :: later) <:+ (y :: before) → y.ended = none →
-      (∀ n rest, (n :: rest) <:+ before → later.length ≤ rest.length → ∀ h, h.act = act → ¬ Ready n s h) →
-      ∃ st', y.strand? s = some st' ∧ st'.mode = .run ∧ st'.frames = g :: callers ∧
-        (∀ b, RootSince (.binding act b) st.pending st'.pending x.store y.store) ∧
-        ∃ new : List Event, y.trace = x.trace ++ new.toArray ∧ (∀ e ∈ new, Elsewhere act e) ∧
-          ∀ p walk, Pending.release p walk ∈ st.pending → OwedOrMade st'.pending new p walk := by
-  refine runs_since_on (R := R.selected ms ss n) (L := fun u xs => (u :: xs) <:+ ms n :: prior ms n)
-    ?_ found0 mode0 frames0 own
+/-- Recover the actual last step and its strict source at any nonempty cut. -/
+theorem InputsOn.suffixStep (h : R.InputsOn ms ss n) :
+    let Q := R.selected ms ss n
+    ∀ u v xs, Execution Q.code Q.env (v :: u :: xs) → (v :: u :: xs) <:+ ms n :: prior ms n →
+      ∃ src, stepAt Q.code Q.env u src = some v ∧ Q.Goes u src v ∧
+        (u :: xs) <:+ ms n :: prior ms n ∧ Q.Reached u ∧ Q.AgreedRun u ∧ Q.Edge u src v := by
+  dsimp only
   intro u v xs _ sub
   obtain ⟨j, le, eq, tail⟩ := SelectedPrefix.suffix sub
   subst v
@@ -87,6 +80,21 @@ theorem InputsOn.runsSince (h : R.InputsOn ms ss n) {x : Machine P} {later : Lis
       (List.suffix_cons _ _).trans sub, h.reached lt, (h.arrival (Nat.le_of_lt lt)).agreed,
       h.edge lt⟩
 
+/-- Every intervening step uses the same selected relation. In particular
+the source facts for the last step only use turns strictly before n. -/
+theorem InputsOn.runsSince (h : R.InputsOn ms ss n) {x : Machine P} {later : List (Machine P)} {act : ActId}
+    (found0 : x.strand? s = some st) (mode0 : st.mode = .run)
+    {g : Frame P} {callers : List (Frame P)} (frames0 : st.frames = g :: callers) (own : g.act = act) :
+    ∀ (before : List (Machine P)) (y : Machine P), Execution R.code R.env (y :: before) → (y :: before) <:+ ms n :: prior ms n →
+      (x :: later) <:+ (y :: before) → y.ended = none →
+      (∀ n rest, (n :: rest) <:+ before → later.length ≤ rest.length → ∀ h, h.act = act → ¬ Ready n s h) →
+      ∃ st', y.strand? s = some st' ∧ st'.mode = .run ∧ st'.frames = g :: callers ∧
+        (∀ b, RootSince (.binding act b) st.pending st'.pending x.store y.store) ∧
+        ∃ new : List Event, y.trace = x.trace ++ new.toArray ∧ (∀ e ∈ new, Elsewhere act e) ∧
+          ∀ p walk, Pending.release p walk ∈ st.pending → OwedOrMade st'.pending new p walk := by
+  exact runs_since_on (R := R.selected ms ss n) (L := fun u xs => (u :: xs) <:+ ms n :: prior ms n)
+    h.suffixStep found0 mode0 frames0 own
+
 #print axioms InputsOn.runsSince
 #print axioms Kernel.LandsOn.leftOn
 
@@ -95,17 +103,44 @@ end Kernel.Realized
 namespace Kernel.LandsOn
 open PrefixInduction DescribeProof ReadyArrivalsProof
 
-/-- The row, pending releases and frame identifiers all come from this
-prefix. Only the interval spent waiting at a join is supplied separately. -/
+/-- The joining row identifies a join of all children. Through the wait
+use only edges in this history, up to the next arrival of the activation. -/
+theorem joinInterval {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
+    {env : Env} {start : EntryStart} {received : start.Formed}
+    {ms : Nat → Machine SourcePt} {ss : Nat → StepSource} {n : Nat}
+    (h : LandsOn w permits src env start received ms ss n) {s : StrandId} {f : Frame SourcePt}
+    (ready : Ready (ms n) s f) (arrives : Reader.Arrives (ms n :: prior ms n) s f) :
+    JoinInterval R src (ms n) (prior ms n) s f := by
+  intro u xs g st store events next v row sub
+  obtain ⟨i, lt, rfl, rfl, _, step, _, own, after⟩ := h.leftOn ready arrives row
+  have eq : v :: ms i :: prior ms i = ms (i+1) :: ms i :: prior ms i :=
+    (List.suffix_of_suffix_length_le sub after (by simp)).eq_of_length (by simp)
+  obtain rfl := (List.cons.inj eq).1
+  obtain ⟨st1, callers, found, mode, frames, pend, going⟩ :=
+    Arrivals.waits_after row.ready row.running row.row step
+  have all := Arrivals.joinsAll_on (g := g) (h.inputs.reached lt) rfl (fun _ _ _ _ _ => rfl)
+    row.ready row.running row.row
+  have quiet : ∀ y rest, (y :: rest) <:+ prior ms n → (ms i :: prior ms i).length ≤ rest.length →
+      ¬ Ready y s { g with children := [], point := next } := by
+    intro y rest shorter size there
+    exact row.last y rest shorter (by simp only [List.length_cons] at size; omega) _
+      ((h.readsAt (shorter.trans (List.suffix_cons _ _)) there).trans own) there
+  obtain ⟨_, same, trace⟩ :=
+    Arrivals.join_since_on (Q := (w.realized src env start received).selected ms ss n)
+      (L := fun y rest => (y :: rest) <:+ ms n :: prior ms n) rfl h.inputs.suffixStep
+      found going pend mode frames (fun fn j b node point => all fn j b node point)
+      (prior ms n) (ms n) (actual h.inputs.path.run) (List.suffix_refl _) after ready.1 quiet
+  exact ⟨st1, found, same, trace⟩
+
+/-- The row, pending releases, joins and frame identifiers all come from this prefix. -/
 theorem momentBack {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
     {env : Env} {start : EntryStart} {received : start.Formed}
     {ms : Nat → Machine SourcePt} {ss : Nat → StepSource} {n : Nat}
     (h : LandsOn w permits src env start received ms ss n) {s : StrandId} {f : Frame SourcePt}
     (ready : Ready (ms n) s f) (arrives : Reader.Arrives (ms n :: prior ms n) s f)
-    (joined : JoinInterval R src (ms n) (prior ms n) s f)
     {t : MomentView} {ends : List Root} (moment : R.Moment src (ms n) (prior ms n) s f t ends)
     (state : State (R.setting src)) (x : String) : BindingBack (ms n) f t ends state x := by
-  refine moment_back_of_steps (env := env) (received := received) ⟨?_, ?_, ?_, ?_, joined⟩ ready moment state x
+  refine moment_back_of_steps (env := env) (received := received) ⟨?_, ?_, ?_, ?_, h.joinInterval ready arrives⟩ ready moment state x
   · rw [h.readsAt (List.suffix_refl _) ready]
     obtain ⟨live, st, found, _, _, _, _, frames⟩ := ready
     have ids := (h.inputs.frameIds (Nat.le_refl n) live (List.mem_of_find?_eq_some found)).2
@@ -120,6 +155,7 @@ theorem momentBack {R : Reader} {w : Witness R} {permits : HostPermits} {src : S
     exact h.inputs.runsSince found mode frames own (prior ms n) (ms n) (actual h.inputs.path.run)
       (List.suffix_refl _) sub ready.1 none_
 
+#print axioms joinInterval
 #print axioms momentBack
 
 end Kernel.LandsOn
