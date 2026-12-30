@@ -1,5 +1,6 @@
 import Whitefoot.OwnProofs.SuppliedCreation
 import Whitefoot.TypeProof.Storage
+import Whitefoot.OwnProofs.MemberMachines
 import Whitefoot.OwnProofs.MemberFacts
 import Whitefoot.OwnProofs.MemberRelation
 
@@ -192,6 +193,35 @@ private def returnsHandle (c : LinkedCode Nat) (n : M) (st : Strand Pt) (f : Fra
       moved == [o] && moved == ctl.carriedHandles && moved != [(o.1, o.2 + 1)]
   | .stuck _ => false
 
+/-- This trace has no launches or empty member returns. Each step
+therefore has the same number in the projected execution. -/
+private def clock : InOrder.Numbering where
+  number _ i := i
+  recover _ i := i
+  start _ := rfl
+  back _ _ := rfl
+
+private def delivered {C Q : Type} [Code C Q] (code : C) (m : Machine Q)
+    (returning caller : ActId) (o : ObjId) : Bool := Id.run do
+  let dest := Place.binding caller "cell"
+  let some st := m.strand? [] | return false
+  let [f, g] := st.frames | return false
+  if f.act != returning || g.act != caller || f.dests != [dest] then return false
+  if m.store.get? (resultPlace returning) != some (.owned (.handle o)) then return false
+  let some n := stepBy code env m [] | return false
+  let some resumed := n.strand? [] | return false
+  let [top] := resumed.frames | return false
+  return top.act == caller && n.store.get? dest == some (.owned (.handle o)) &&
+    (n.store.get? (resultPlace returning)).isNone && storeHandles n.store == [o]
+
+private def bothDeliver (c : LinkedCode Nat) (n : M) (a : ActId) (o : ObjId) : Bool := Id.run do
+  let some st := n.strand? [] | return false
+  let [_, caller] := st.frames | return false
+  let projected := InOrder.project clock points n
+  let lifted := InOrder.Program.mk c
+  return delivered c n a caller.act o && delivered lifted projected a caller.act o &&
+    !delivered c n a a o && !delivered lifted projected a caller.act (o.1, o.2 + 1)
+
 private def observe (c : LinkedCode Nat) (m : M) (st : Strand Pt) (f : Frame Pt)
     (link : SuppliedCreation.Entry c cells f.point) (mapped : Mapped points f.point)
     (running : RunningFrame c env m [] st f) : Bool :=
@@ -209,7 +239,7 @@ private def observe (c : LinkedCode Nat) (m : M) (st : Strand Pt) (f : Frame Pt)
       let check := fun (origin : StrandId) (count : Nat) => matchesCreation n origin count f.act
       match extend c o 5 ⟨birth.val, birth.property.1, typed.1⟩ with
       | some last =>
-        resumeOK points f.point next &&
+        bothDeliver c n f.act o && resumeOK points f.point next &&
         (InOrder.nodes points).creationResume 0 (.own f.point) (.own next) &&
         (n.strand? []).any (fun st' => st'.frames.head?.any fun top =>
           top.point == next && top.act == f.act && top.dests == f.dests &&
@@ -258,6 +288,7 @@ private def linkedTrial : Bool :=
 
 #print axioms Kernel.SuppliedCreation.Classified.resumeRow
 #print axioms Kernel.SuppliedCreation.consume_result
+#print axioms Kernel.InOrder.takeResult_row
 #print axioms Kernel.InOrder.creation_return
 #print axioms Kernel.SuppliedCreation.Classified.contents
 
