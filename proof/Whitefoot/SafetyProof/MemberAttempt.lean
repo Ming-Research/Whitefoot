@@ -94,7 +94,7 @@ private theorem historyAt (seq : Nat → Machine P) (n : Nat) :
       simp [fromStart, len]
     rw [size]
     rcases Nat.lt_or_eq_of_le le with lt | rfl
-    · rw [if_pos lt]
+    · rw [ite_eq_left lt]
       exact ih k (Nat.le_of_lt_succ lt)
     · simp
 
