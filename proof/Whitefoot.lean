@@ -1166,6 +1166,7 @@ import Whitefoot.CallProof.SavedFailureSource
 import Whitefoot.CallProof.PropagationExecution
 import Whitefoot.CallProof.MemberRecall
 import Whitefoot.CallProof.ReturnBindings
+import Whitefoot.CallProof.ReturnOrigins
 import Whitefoot.CallProof.Walks
 import Whitefoot.CallProof.Removals
 import Whitefoot.CallProof.KeptPaths
