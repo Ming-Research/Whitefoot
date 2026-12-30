@@ -427,3 +427,60 @@ theorem launchedCellHome {code : Started SiteCode} {env : Env} {ms : Nat → Mac
 #print axioms launchedCellHome
 
 end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+
+private theorem expressionCall {c : MemberCtx} {p : SPos} {ck : List Tree} {fuel : Nat} :
+    c.treeAccesses p fuel true (.node "call" ck) ⊆
+      c.treeAccesses p (fuel+1) true (.node "expr" [.node "call" ck]) := by
+  intro a mem
+  rw [MemberCtx.treeAccesses]
+  cases formOf (.node "expr" [.node "call" ck]) <;>
+    simp [isProofNode, isNested, Tree.prod, mem]
+
+private theorem setCall {c : MemberCtx} {p : SPos} {ck rest : List Tree} {s t : Tree}
+    (selected : Tree.node "expr" [.node "call" ck] ∈ rest) :
+    ∃ depth, c.treeAccesses p (depth+1) true (.node "call" ck) ⊆
+      c.plainAccesses p (.node "set_stmt" (s :: t :: rest)) := by
+  let n := Tree.node "set_stmt" (s :: t :: rest)
+  obtain ⟨depth, fuel⟩ : ∃ d, (n.tokens.length + 1) * 128 = d + 3 :=
+    ⟨(n.tokens.length + 1) * 128 - 3, by omega⟩
+  refine ⟨depth, ?_⟩
+  intro a mem
+  change a ∈ c.treeAccesses p ((n.tokens.length + 1) * 128) true (.node "set_stmt" (s :: t :: rest))
+  rw [fuel, MemberCtx.treeAccesses]
+  apply List.mem_append.mpr
+  right
+  refine List.mem_flatMap.mpr ⟨_, selected, ?_⟩
+  exact expressionCall mem
+
+/-- Use the expression found by the assignment reader. Its access list
+uses entry offsets even if the call can change the target's offsets. -/
+theorem assignedCallAccesses {c : MemberCtx} {p : SPos} {n : Tree} {target : SRoot} {ck : List Tree}
+    (set : n.prod = "set_stmt")
+    (rhs : c.assigned? p n = some (target, .node "expr" [.node "call" ck])) :
+    ∃ depth, c.treeAccesses p (depth+1) true (.node "call" ck) ⊆ c.plainAccesses p n := by
+  cases n with
+  | leaf => cases rhs
+  | node prod kids =>
+    change prod = "set_stmt" at set
+    subst prod
+    cases kids with
+    | nil => cases rhs
+    | cons first tail =>
+      cases first with
+      | node => cases rhs
+      | leaf tok =>
+        cases tail with
+        | nil => cases rhs
+        | cons t rest =>
+          rw [MemberCtx.assigned?] at rhs
+          obtain ⟨e, found, place⟩ := Option.bind_eq_some_iff.mp rhs
+          obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.mp place
+          have same := (Prod.mk.inj eq).2
+          subst e
+          exact setCall (List.mem_of_find?_eq_some found)
+
+#print axioms assignedCallAccesses
+
+end Kernel.MemberEntry
