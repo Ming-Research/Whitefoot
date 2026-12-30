@@ -125,6 +125,57 @@ theorem typed_operands {σ : StateSetting} (laws : StateLaws σ) {S : State σ}
       (fun p hp => spare r ver p List.mem_cons_self (by rw [← places]; exact hp))
       (before (cv.2.1.trans places) old _ t ty old type ref known)
 
+/-- Read the sparing events at the final argument placement. The
+inhabited output selects a covered predecessor at each earlier act. -/
+private theorem spared_at_cut {σ : StateSetting} {S : State σ} {acts : List (Act σ)}
+    {a b : ArrivalAt σ} {prior out : SValuation → Prop} {g : Held} {made : List String}
+    (taken : TakenSparing g S acts a b prior out) (ok : ActsKept S made acts)
+    (evals : Formed.ArgumentActs acts) (some_ : ∃ v, out v) :
+    (∃ v, prior v) ∧ b.place = a.place ∧ PassedLive.Spared g b acts := by
+  induction taken generalizing made with
+  | nil => exact ⟨some_, rfl, fun _ _ _ mem => nomatch mem⟩
+  | cons S act acts a c b prior mid out spares first _ ih =>
+    obtain ⟨formed, _, _, rest⟩ := ok
+    obtain ⟨there, places, tail⟩ := ih rest (fun x hx => evals x (List.mem_cons_of_mem _ hx)) some_
+    obtain ⟨v, batch, hv, cv, unused, step⟩ := PassedLive.one_covered first there
+    have same := places.trans (PassedLive.operand_act_place (evals act List.mem_cons_self) formed step cv.2.1)
+    refine ⟨⟨v, hv⟩, same, ?_⟩
+    intro r ver p mem hp
+    rcases List.mem_cons.mp mem with eq | later
+    · subst act
+      obtain ⟨q, _, _, under, _⟩ := step
+      have event : (Act.write r [] .consumed ver : Act σ).ends S v a = some (.consume q) := by
+        rw [← ends_supply (v := v) unused a (.write r [] .consumed ver)]
+        change (placeUnder σ S (v.supply batch) r []).map (WriteKind.consumed.event ·) = _
+        rw [under]
+        rfl
+      obtain ⟨z, at_, eq⟩ := PassedLive.move_ends formed event
+      rw [cv.2.1, ← same, hp] at at_
+      obtain rfl := Option.some.inj at_
+      exact spares v hv cv _ (event.trans (congrArg some eq))
+    · exact tail r ver p later hp
+
+theorem live_argument_source {σ : StateSetting} {S : State σ} {pre : List (Act σ)}
+    {a b : ArrivalAt σ} {prior out : SValuation → Prop} {v : SValuation} {ref : String}
+    {g : Held} {made : List String} (evals : Formed.ArgumentActs pre) (ok : ActsKept S made pre)
+    (live : LiveReference S a prior pre b out v ref) (given : out v)
+    (content : contentIn (evalAll σ v (S.applyAll pre)) ((S.applyAll pre).canon ref) = some g) :
+    ArgumentSource S pre b v ref g := by
+  cases live with
+  | held _ _ _ _ _ valid held => exact .inl ⟨valid, held⟩
+  | made before since act b c a there after out v ref h _ _ gives old new _ value sparing =>
+    have eq : h = g := Option.some.inj (value.symm.trans content)
+    subst h
+    have later : Formed.ArgumentActs since := fun z hz =>
+      evals z (List.mem_append.mpr (.inr (List.mem_cons_of_mem _ hz)))
+    obtain ⟨_, _, _, _, rest⟩ := actsKept_append (xs := before) ok
+    refine .inr (.inr ⟨before, act, since, rfl, gives, old, new, ?_,
+      (spared_at_cut sparing rest later ⟨v, given⟩).2.2⟩)
+    intro z hz
+    rcases PassedLive.argument_act_cases (later z hz) with moved | quiet
+    · exact .inr moved
+    · exact .inl quiet.1
+
 /-- The argument evidence is obtained before the return. In particular
 the live reference need not still have a holder at this cut. -/
 theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
