@@ -258,19 +258,64 @@ def execution (takeSite : Bool) : Option Bool := do
 #guard execution false == some true
 #guard execution true == some true
 
+private def sourceProgram (program : String × List CallForms.Pick) (env : Env) : Option LinkedSites := do
+  let src := readSource (← withCancellation (← FirstCaseCorners.treeOf program.1))
+  let calls ← CallForms.namedCalls src false program.2
+  let apps : List Prelude.Application := program.2.zipIdx.map fun ((name, types, consts), i) =>
+    { id := s!"{name}#{i}", name, types, consts }
+  LinkedSites.ofSource (Inventory.of []) env.inputs (CallForms.params []) src apps calls
+
 /-- Run the same member and ordinary schedules without converting
 points to CallPoint. The append has to reach the caller's wrapped slot. -/
 private def sourceExecution (takeSite : Bool) : Option Bool := do
   let env := { CallForms.answering [(([], 0), Fixture.statusV 0)] with overlap := fun _ _ => takeSite }
-  let src := readSource (← withCancellation (← FirstCaseCorners.treeOf ringProgram.1))
-  let calls ← CallForms.namedCalls src false ringProgram.2
-  let apps : List Prelude.Application := ringProgram.2.zipIdx.map fun ((name, types, consts), i) =>
-    { id := s!"{name}#{i}", name, types, consts }
-  let c ← LinkedSites.ofSource (Inventory.of []) env.inputs (CallForms.params []) src apps calls
+  let c ← sourceProgram ringProgram env
   return observe c env takeSite 200 false false (Machine.start c)
 
 #guard sourceExecution false == some true
 #guard sourceExecution true == some true
+
+/-- Follow the scheduled lifetime step itself. No other strand can
+supply the result, even when the close runs on a child. -/
+private def watchClose (c : LinkedSites) (env : Env) (started : Bool) :
+    Nat → Option Owned → Machine SourcePt → Option Owned
+  | 0, _, _ => none
+  | n + 1, seen, m => do
+    match m.strands.find? (fun st => match st.pending with
+      | .endOfLife _ (some _) :: _ => true
+      | _ => false) with
+    | some st =>
+      guard (seen.isNone && (!st.id.isEmpty) == started)
+      let .endOfLife o (some dest) :: _ := st.pending | none
+      let f ← st.frames.head?
+      guard (suppliedPoint? f.point == some (1, false))
+      let ob ← m.obj? o
+      guard (ob.live && ob.handles == 0 && ob.kind == .shared &&
+        m.strands.all fun y => !y.holding.contains o)
+      let root : Place := ⟨.state o, []⟩
+      let some (.owned v) := m.store.get? root | none
+      let next ← stepAt c env m (.strand st.id)
+      guard ((next.store.get? root).isNone &&
+        next.store.get? dest == some (.owned (.agg false 1 (.full v .nil))))
+      watchClose c env started n (some v) next
+    | none =>
+      match (nextMachines c env m).head? with
+      | some next => watchClose c env started n seen next
+      | none =>
+        let v ← seen
+        guard (m.ended == some [.owned (Fixture.statusV 5)] &&
+          CallForms.hostCalls m.trace.toList == [("std::process::exit_status", [v])])
+        return v
+
+private def closeExecution (started : Bool) : Option Owned := do
+  let env := CallForms.answering [(([], 0), Fixture.statusV 5)]
+  let text := if started then CallForms.startedClose else CallForms.startedClose.replace "spawn " ""
+  let c ← sourceProgram (text, CallForms.closePicks) env
+  watchClose c env started 200 none (Machine.start c)
+
+#guard [false, true].all fun started =>
+  let result := closeExecution started
+  result == some (CallForms.codeV 5) && result != some (CallForms.codeV 6)
 
 /-- Inspect the parent immediately before it launches the append. With no
 offsets or current targets the valuation and header lookup are unused. -/
