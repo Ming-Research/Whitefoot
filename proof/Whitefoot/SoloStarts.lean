@@ -125,4 +125,43 @@ theorem return_without_posts {σ : StateSetting} {st : State σ} {info : CallInf
 
 #print axioms return_without_posts
 
+/-- Keep the order of the comparison, including the entire suffix of
+by-value accesses. No symmetry of compatibility is needed. -/
+theorem separated_retained {small large : List ComparedPart}
+    (keep : small.Sublist large) (values : List ComparedPart)
+    (checked : ComparedPart.separated (large ++ values) = true) :
+    ComparedPart.separated (small ++ values) = true := by
+  induction keep with
+  | slnil => exact checked
+  | cons x _ ih =>
+    rw [List.cons_append, ComparedPart.separated, Bool.and_eq_true] at checked
+    exact ih checked.2
+  | cons₂ x tail ih =>
+    rw [List.cons_append, ComparedPart.separated, Bool.and_eq_true] at checked ⊢
+    exact ⟨List.all_eq_true.mpr fun y mem =>
+      List.all_eq_true.mp checked.1 y ((tail.append_right values).subset mem), ih checked.2⟩
+
+/-- Use the actual argument places in the rewritten state. Only the
+reference observations may shrink when the guarantees are withheld. -/
+theorem compared_without_posts {σ : StateSetting} {st : State σ} {info : CallInfo σ}
+    {v : SValuation} {s : Store} {params : List (RootEntry σ.toRelSetting)}
+    {values : List ComparedPart}
+    (places : (info.valueAccesses.mapM fun e =>
+      (placeUnder σ st v e.root e.path).map fun p =>
+        ({ argument := e.argument, place := p, writes := e.consumes } : ComparedPart)) = some values)
+    (checked : comparedApart σ info.sig s params values = true)
+    (retain : ∀ refs, comparisonParts σ info.sig s params = some refs →
+      ∃ kept, comparisonParts σ info.withoutPosts.sig s params = some kept ∧ kept.Sublist refs) :
+    callCompared σ st info.withoutPosts v s params = true := by
+  unfold comparedApart at checked
+  obtain ⟨refs, found, apart⟩ := (Option.any_eq_true _ _).mp checked
+  obtain ⟨kept, resolved, order⟩ := retain refs found
+  unfold callCompared
+  apply (Option.any_eq_true _ _).mpr
+  refine ⟨values, places, ?_⟩
+  unfold comparedApart
+  exact (Option.any_eq_true _ _).mpr ⟨kept, resolved, separated_retained order values apart⟩
+
+#print axioms compared_without_posts
+
 end Kernel.SiteWithdrawal
