@@ -108,7 +108,6 @@ theorem LayerRecord.numberedWrite {Q T : Type} {view : LaunchReading SourcePt Q 
 #print axioms numberedOrigin
 #print axioms LayerRecord.numberedWrite
 
-
 /-- Physical existence checks the last index and every strict prefix,
 including the base of a descriptor. The leaf itself may be empty. -/
 def CopySelection {T : Type} (tc : TypeCells T) (store : Store) (q : Place)
@@ -128,7 +127,10 @@ theorem copyMissSelection {T : Type} {tc : TypeCells T} {root selected : Option 
     ∃ child, (ms (t+1)).strand? y = some child ∧ child.reached d = st.reached d ∧
       (ms (t+1)).store.get? (child.reached d) = (ms t).store.get? (st.reached d) ∧
       CopySelection tc (ms (t+1)).store (child.reached d) root selected := by
-  have live := (Bool.and_eq_true.mp (Bool.and_eq_true.mp before.1).1).1
+  have live : (ms t).store.rootExists (st.reached d).root = true := by
+    have existsAt := before.1
+    simp only [Store.placeExists, Bool.and_eq_true] at existsAt
+    exact by first | exact existsAt.1 | exact existsAt.1.1
   obtain ⟨child, look, same, get⟩ := copyMiss L d miss live
   have inv := FrameStep.inv_reaches L.begins.begins.running.1 (FrameStep.inv_start c)
   have away (i : Nat) (_ : i < es.length) (name : String) :
@@ -148,5 +150,46 @@ theorem copyMissSelection {T : Type} {tc : TypeCells T} {root selected : Option 
   exact before
 
 #print axioms copyMissSelection
+
+/-- A numbered activation cannot disappear and then be allocated again.
+Keep its declaration even across writes that change every stored part. -/
+theorem MemberLaunch.keepBindingType {T : Type} {i : Nat}
+    {st : Strand SourcePt} {g : Frame SourcePt} {es : Entries} {cs : List Cell}
+    {pc : SourcePt} {y : StrandId} {k : MemberKey} {name : String} {ty : T}
+    {rootTy : Machine SourcePt → Root → Option T}
+    {declared : Machine SourcePt → Root → T → Prop}
+    (L : MemberLaunch c env ms p i st g es cs pc y k)
+    (run : RunTo c env ms p) (live : LiveRootTypes c env rootTy declared)
+    (it : i < t) (tp : t ≤ p) (present : (y,0) ∈ (ms t).store.acts)
+    (born : declared (ms (i+1)) (.binding (y,0) name) ty) :
+    rootTy (ms t) (.binding (y,0) name) = some ty := by
+  have first : (y,0) ∈ (ms (i+1)).store.acts := by
+    rw [L.id]
+    exact (L.installed.entry k.index _ (List.getElem?_eq_getElem L.index)).2.2.1
+  have keep : FrameStep.Allocated (ms t) (y,0) ∧
+      ((y,0) ∈ (ms t).store.acts → declared (ms t) (.binding (y,0) name) ty) := by
+    clear present
+    induction t with
+    | zero => omega
+    | succ j ih =>
+      by_cases prior : i < j
+      · have jp : j < p := tp
+        obtain ⟨alloc, prev⟩ := ih prior (Nat.le_of_lt jp)
+        obtain ⟨src, step⟩ := run.2 j jp
+        have reach := run.started (Nat.le_of_lt jp)
+        have rel := FrameStep.stepAt_rel (FrameStep.inv_reaches reach (FrameStep.inv_start c)) step
+        refine ⟨⟨Nat.lt_of_lt_of_le alloc.1 (rel.grow y).1,
+          FrameStep.reservedGrow alloc.2 (fun o => (rel.grow o).2)⟩, ?_⟩
+        intro now
+        have old := (rel.numbered _ now).resolve_right (fun no => no alloc)
+        exact live.survives _ _ src (reaches_unordered reach)
+          (openOrdersAllowEveryStep _ _ c env _ _ src step) _ old now ty (prev old)
+      · have eq : j = i := by omega
+        subst j
+        exact ⟨(FrameStep.inv_reaches (run.started tp) (FrameStep.inv_start c)).acts _ first,
+          fun _ => born⟩
+  exact (live.reads _ (reaches_unordered (run.started tp)) _ ty present).mpr (keep.2 present)
+
+#print axioms MemberLaunch.keepBindingType
 
 end Kernel.CallProof
