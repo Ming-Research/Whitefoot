@@ -102,7 +102,9 @@ local instance nested : BEq (List Nat) := inferInstanceAs (BEq (List Nat))
 local instance : BEq (List String) := ⟨fun _ _ => true⟩
 abbrev Equality := DecidableEq Alias
 local instance customEq : Equality := fun a b =>
-  if h : b = a then .isTrue h.symm else .isFalse (fun k => h k.symm)
+  match Nat.decEq b a with
+  | .isTrue h => .isTrue h.symm
+  | .isFalse h => .isFalse (fun k => h k.symm)
 local instance het : HAdd Box Nat Box := ⟨fun a _ => a⟩
 instance (priority := high) globalBad : BEq Bool := ⟨fun _ _ => false⟩
 instance (priority := low) alsoBad : BEq Bool := ⟨fun _ _ => false⟩
@@ -113,11 +115,13 @@ cat >> StandardAxioms.lean <<'EOF'
 run_cmd do
   liftTermElabM do
     let chosen ← Lean.Meta.synthInstance (← Lean.Meta.mkAppM ``BEq #[mkConst ``Bool])
+    logInfo m!"restored instance {chosen}"
     unless chosen.isConstOf ``Other.globalBad do throwError "registry not restored"
 EOF
 reject 'Whitefoot Probe.unused' 'Whitefoot Probe.scopedInt' 'Whitefoot Probe.generic' \
     'Fixtures Other.indirect' 'Fixtures Other.Wrapped.op' 'Fixtures Other.projected' \
     'Fixtures Other.nested' 'Fixtures Other.instBEqListString' 'Fixtures Other.customEq' \
     'Fixtures Other.het HAdd on Nat' 'Fixtures Other.globalBad' 'Fixtures Other.alsoBad' || failed=1
+grep -F 'restored instance Other.globalBad' result || failed=1
 if grep -F 'registry not restored' result; then exit 1; fi
 exit "$failed"
