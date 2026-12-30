@@ -907,3 +907,39 @@ theorem functionInputsClean {c : MemberCtx} {i : Nat} {p : SPos} {σ : HeldState
 #print axioms functionInputsClean
 
 end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+
+/-- Use the declared parameter's actual at this call, including the
+entry flag used for its offsets. Preserve the callee and parameter on
+the access that makes the caller's analysis spoil previous values. -/
+theorem passedCellWrite {c : MemberCtx} {i : Nat} {p : SPos}
+    {name : String} {entry : Bool} {g : SourceFn}
+    {ck : List Tree} {n d a : Tree} {e : EffectEntry} {target : ResolvedPlace} {fuel : Nat}
+    (stmt : c.stmt? p = some n)
+    (inside : c.treeAccesses p (fuel + 1) entry (.node "call" ck) ⊆ c.plainAccesses p n)
+    (call : resolveCall c.prm c.src (.node "call" ck) = .function name)
+    (fn : c.src.fn? name = some g) (decl : c.src.fnDecl? name = some d)
+    (effect : e ∈ rowEntries d) (write : e.writes = true) (whole : e.below = false)
+    (arg : (namedArgs g ck).lookup e.param = some a) (passed : c.passes p a = true)
+    (referred : some target ∈ c.referredPlaces p entry a) (cell : c.cellOf target = some i) :
+    { c.access p .write target with use := .callWrite i name e.param } ∈ c.plainAccesses p n ∧
+    c.writesCell i p = true := by
+  let access := { c.access p .write target with use := .callWrite i name e.param }
+  have row : access ∈ c.calleeRow p entry name (namedArgs g ck) := by
+    rw [MemberCtx.calleeRow, decl]
+    refine List.mem_flatMap.mpr ⟨e, effect, ?_⟩
+    refine List.mem_map.mpr ⟨some target, ?_, ?_⟩
+    · simpa [whole, arg] using referred
+    · simp [cell, write, arg, passed, access]
+  have plain : access ∈ c.plainAccesses p n := by
+    apply inside
+    rw [MemberCtx.treeAccesses]
+    simp [isProofNode, call, fn, row]
+  refine ⟨plain, ?_⟩
+  rw [MemberCtx.writesCell, stmt]
+  exact List.any_eq_true.mpr ⟨access, plain, by simp [access, Use.writes, Use.cell?]⟩
+
+#print axioms passedCellWrite
+
+end Kernel.MemberEntry
