@@ -244,6 +244,76 @@ theorem node_of_control_write {c : C} {prog : Prog T K} {r : Realization T P}
     | host => exact False.elim owned
     | _ => cases hd
 
+private theorem call_node_bound {b : BodyView T} {i x : Nat} {site' : CallSite}
+    (node : b.node i = .call site' x) : i < b.nodes.length := by
+  rcases Nat.lt_or_ge i b.nodes.length with lt | ge
+  · exact lt
+  · unfold BodyView.node at node
+    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_none ge] at node
+    have node : NodeView.other = .call site' x := node
+    cases node
+
+/-- Retain the location of a specified written path. A caller that
+already knows its parameter need not recover one from PassedIn. -/
+theorem written_location [PointReading P] {c : C} {env : Env} {prog : Prog T K} {r : Realization T P} {m : Machine P}
+    (paths : writtenPathsResolve prog r.states = true) (targets : CoverTargetsStoredAt c env prog r m) {s : StrandId}
+    {st : Strand P} {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T}
+    (run : RunningFrame c env m s st fr) (site : r.site fr.point = some (fn, i))
+    (hf : prog.fn? fn = some f) (hb : f.body = some b) (bound : i < b.nodes.length)
+    {a : CodePath} {d : Place} (path : a ∈ controlWritten prog b i)
+    (named : d ∈ r.placesAt m fr fn i a) :
+    ∃ l, (r.states fn i).resolve a = some l ∧ (r.states fn i).stepwise a = true ∧
+      l.storageOnly = true ∧ (∀ x, a.root = .state x → x ∈ (r.states fn i).openedNames) ∧
+      l.stored (r.states fn i).tc (r.val m fr) m.store fr.readAct d = true ∧
+      concretizesB (r.states fn i).tc (r.val m fr) m.store fr.readAct l d = true := by
+  unfold Realization.placesAt OverlapAt.places OverlapAt.selected at named
+  cases res : (r.states fn i).resolve a with
+  | none =>
+    rw [res] at named
+    cases named
+  | some l =>
+    rw [res] at named
+    have here : (r.states fn i).writable a = true := by
+      have one := List.all_eq_true.mp paths f (List.mem_of_find?_eq_some hf)
+      rw [hb] at one
+      have one : ((List.range b.nodes.length).all fun i =>
+        (controlWritten prog b i).all (r.states f.name i).writable) = true := one
+      have two := List.all_eq_true.mp (List.all_eq_true.mp one i (List.mem_range.mpr bound)) a path
+      rwa [(ViewsProof.fn_name hf).2] at two
+    unfold OverlapAt.writable at here
+    rw [res] at here
+    obtain ⟨both, only⟩ := Bool.and_eq_true_iff.mp here
+    obtain ⟨steps, opened⟩ := Bool.and_eq_true_iff.mp both
+    obtain ⟨stored, selects⟩ :=
+      written_stored only (targets s st fr fn i f b a l run site hf hb path res only) named
+    refine ⟨l, rfl, steps, only, ?_, stored, selects⟩
+    intro x root
+    rw [root] at opened
+    exact List.contains_iff_mem.mp opened
+
+/-- An own result contribution is a control write even on a host
+call, whose substituted effects follow the own contributions. -/
+theorem result_cuts [PointReading P] {c : C} {env : Env} {prog : Prog T K} {r : Realization T P} {m : Machine P}
+    (accepts : Accepted prog r.states) (nodesReal : CallNodesRealized c prog r)
+    (paths : writtenPathsResolve prog r.states = true) (targets : CoverTargetsStoredAt c env prog r m) {s : StrandId}
+    {st : Strand P} {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T} {store : Store}
+    {evs : List RowEvent} {ctl : Control P} (run : RunningFrame c env m s st fr) (site : r.site fr.point = some (fn, i))
+    (hf : prog.fn? fn = some f) (hb : f.body = some b)
+    (result : execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl) {d : Place}
+    (hd : d ∈ ctl.callWrites) {a : CodePath} (written : a ∈ b.written i)
+    (named : d ∈ r.placesAt m fr fn i a) :
+    ∀ n ≤ (anchorSteps a.steps).length,
+      ∃ q ∈ r.placesAt m fr fn i (a.upTo n), q.covers d = true := by
+  obtain ⟨_, _, _, node, _⟩ := node_of_control_write (fr := fr) accepts nodesReal site hf hb result hd
+  have bound := call_node_bound node
+  have path : a ∈ controlWritten prog b i := by
+    unfold controlWritten
+    rw [node]
+    exact List.mem_append_left _ written
+  obtain ⟨_, res, steps, _, _, stored, selects⟩ :=
+    written_location paths targets run site hf hb bound path named
+  exact written_cuts steps res stored selects
+
 /-- A place a call's control writes after its row, of those the frame's
 activation was passed, lies under each cut of a path that the call's node
 contributes as written, up to an unknown descendant [EFF-2, OP-12, HOST-3]. -/
@@ -264,41 +334,14 @@ theorem written_by_node [PointReading P] {c : C} {env : Env} {prog : Prog T K} {
   have places := dests s st fr fn i f b store evs ctl run site hf hb result
   rw [node] at places
   obtain ⟨y, contributed, write, path, named⟩ := written_named node found kind places hd passed
-  have bound : i < b.nodes.length := by
-    rcases Nat.lt_or_ge i b.nodes.length with lt | ge
-    · exact lt
-    · unfold BodyView.node at node
-      rw [List.getD_eq_getElem?_getD, List.getElem?_eq_none ge] at node
-      have node : NodeView.other = .call site' x := node
-      cases node
-  have full := named
-  unfold Realization.placesAt OverlapAt.places OverlapAt.selected at named
-  cases res : (r.states fn i).resolve y.path with
-  | none =>
-    rw [res] at named
-    cases named
-  | some l =>
-    rw [res] at named
-    have here : (r.states fn i).writable y.path = true := by
-      have one := List.all_eq_true.mp paths f (List.mem_of_find?_eq_some hf)
-      rw [hb] at one
-      have one : ((List.range b.nodes.length).all fun i =>
-        (controlWritten prog b i).all (r.states f.name i).writable) = true := one
-      have two := List.all_eq_true.mp (List.all_eq_true.mp one i (List.mem_range.mpr bound)) y.path path
-      rwa [(ViewsProof.fn_name hf).2] at two
-    unfold OverlapAt.writable at here
-    rw [res] at here
-    obtain ⟨both, only⟩ := Bool.and_eq_true_iff.mp here
-    obtain ⟨steps, opened⟩ := Bool.and_eq_true_iff.mp both
-    obtain ⟨stored, selects⟩ :=
-      written_stored only (targets s st fr fn i f b y.path l run site hf hb path res only) named
-    obtain ⟨lroot, resolved, _⟩ := ViewsProof.stepwise_at steps res
-    have known : l.root = l.known.root := by cases l <;> rfl
-    have yroot : y.path.root = l.known.root := lroot.symm.trans known
-    obtain ⟨z, root⟩ := written_param resolved selects (fun z e => by
-      rw [yroot, e] at opened
-      exact List.contains_iff_mem.mp opened) passed
-    exact ⟨bound, y, contributed, write, ⟨z, yroot.trans root⟩, full, written_cuts steps res stored selects⟩
+  have bound := call_node_bound node
+  obtain ⟨l, res, steps, _, opened, stored, selects⟩ :=
+    written_location paths targets run site hf hb bound path named
+  obtain ⟨lroot, resolved, _⟩ := ViewsProof.stepwise_at steps res
+  have known : l.root = l.known.root := by cases l <;> rfl
+  have yroot : y.path.root = l.known.root := lroot.symm.trans known
+  obtain ⟨z, root⟩ := written_param resolved selects (fun z e => opened z (yroot.trans e)) passed
+  exact ⟨bound, y, contributed, write, ⟨z, yroot.trans root⟩, named, written_cuts steps res stored selects⟩
 
 /-- The places a call's control writes after its row lie under what the
 calling body exhibits [EFF-2, OP-12, HOST-3]. -/
