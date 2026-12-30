@@ -22,6 +22,15 @@ private def firstOfR := Term.index (.deref (.name "r")) (.lit 64 false 0)
 #guard purposes (.entry countOfR) (.measure (.deref (.entry (.name "r"))) "len") ==
   [some ("r", true), none, some ("r", true), none]
 
+private def needsCountOnly (a b : Term) : List Bool :=
+  let s := Stated.rel (.cmp .eq a b)
+  (ExitOccurrence.ofList (owedFrom .postcondition 0 [s])).map fun o =>
+    o.onlyLengths "r" false
+
+#guard needsCountOnly countOfR firstOfR == [true, true, false, false, false]
+#guard needsCountOnly firstOfR countOfR == [false, false, true, true, false]
+#guard needsCountOnly countOfR (.lit 64 false 2) == [true, true, true]
+
 def sourceText := program
   ("fn replace(r: &[u64], v: &Array<u64, 3>) -> made: u64 writes(v) contract {\n" ++
    "  requires r^.len == 2_u64;\n  ensures r^.len == 2_u64;\n} {\n" ++

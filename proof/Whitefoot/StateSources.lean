@@ -992,6 +992,36 @@ def Obligation.readUses : Obligation → List ReadUse
   | .routed _ _ s => s.readUses
   | .entails ps g => ps.flatMap Stated.readUses ++ g.readUses
 
+/-- Restore the enclosing measure only for its own domain check. In a
+scoped check the endpoints are separate reads, even when they mention
+the same parameter at the same version as the checked term. -/
+def ExitOccurrence.readUses (o : ExitOccurrence) : List ReadUse :=
+  let domain := fun (bs : List Binder) (t : Term) =>
+    if o.lengthPrefix.isSome && t.throughParameter? == o.lengthPrefix then
+      (Term.measure t "len").readUses bs
+    else t.readUses bs
+  match o.obligation with
+  | .defined _ _ t => domain [] t
+  | .scopedDefined _ _ bs t => binderUses [] bs ++ domain bs t
+  | other => other.readUses
+
+/-- A common root check may dispense with the target only if *every*
+selection of this root at this version is a direct count. The separate
+domain obligations get their own occurrence lists. -/
+def ExitOccurrence.onlyLengths (o : ExitOccurrence) (x : String) (early : Bool) : Bool :=
+  let uses := o.readUses.filter fun u => u.root == x && u.selection == some early
+  !uses.isEmpty && uses.all fun u => u.term.directLength? == some (x, early) &&
+    u.scope.all (·.var != x)
+
+theorem ExitOccurrence.direct_of_onlyLengths {o : ExitOccurrence} {u : ReadUse}
+    {early : Bool} (mem : u ∈ o.readUses) (sel : u.selection = some early)
+    (onlyCounts : o.onlyLengths u.root early = true) :
+    u.term.directLength? = some (u.root, early) ∧ ∀ b ∈ u.scope, b.var ≠ u.root := by
+  unfold onlyLengths at onlyCounts
+  have h := List.all_eq_true.mp (Bool.and_eq_true.mp onlyCounts).2 u
+    (List.mem_filter.mpr ⟨mem, by simp [sel]⟩)
+  simpa [List.all_eq_true] using h
+
 namespace State
 
 variable {σ : StateSetting}
