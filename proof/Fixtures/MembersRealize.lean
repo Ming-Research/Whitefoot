@@ -527,6 +527,14 @@ example {R : Reader} {i : SafetyAssembly.Input R} {d : SafetyAssembly.Reading R}
     OrderedChecks i.code i.env (ms n) :=
   inputs.checks run limit done
 
+-- Chapter evidence preserves the node map of the supplied witness.
+example {R : Reader} (i : SafetyAssembly.Input R) (w : Witness R)
+    (h : ChapterPremises w i.src i.env i.start i.base.entry.2.formed)
+    {m xs} (ex : Execution i.code i.env (m :: xs)) (limit : NoneTaken m) :
+    OrderedOrigins w i.src i.env i.start i.base.entry.2.formed m :=
+  h.ownership.origins m xs ex limit
+
+#print axioms SafetyAssembly.OrderedLaunchParts.readTapes
 #print axioms orderedOwnership
 #print axioms SafetyAssembly.Input.OrderedInputs.checks
 #print axioms SafetyAssembly.Input.Received.objects
