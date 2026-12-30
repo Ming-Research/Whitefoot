@@ -35,8 +35,11 @@ theorem written_root_declared (laws : StateLaws σ)
     attributed_selection formal cap root type (returned_attribution ret listed)
   have atRoot : y = ⟨z.root, z.path ++ part.path⟩ := (Option.some.inj physical).symm
   rw [atRoot] at above
+  have prefixAtRoot : z.path ++ part.path <+: z.path ++ [] := by
+    rw [List.append_nil]
+    exact (covers_iff.mp above).2
   have empty : part.path = [] :=
-    List.prefix_nil.mp ((List.prefix_append_right_inj z.path).mp (covers_iff.mp above).2)
+    List.prefix_nil.mp ((List.prefix_append_right_inj z.path).mp prefixAtRoot)
   let eval := frozenIndex st a.entry (a.inputs d) d
   have whole : row.reached.region eval = [] :=
     terminal_whole laws (fun x => eval (.name x)) _ [] ty _ part mem terminal empty
@@ -107,7 +110,7 @@ theorem returned_below_root {p : Place} (laws : StateLaws σ) (formed : info.for
     (whole : [] ∈ d.regions σ (frozenIndex st a.entry (a.inputs d) d) false) :
     ReferentThere σ b.store ty (.ref z keys) := by
   have under := returned_under_root ret formal cap root type listed
-  have hit : p.overlaps z = true := Bool.or_eq_true.mpr (.inr under)
+  have hit : p.overlaps z = true := Bool.or_eq_true_iff.mpr (.inr under)
   refine returned_observed_root laws formed cover ret formal cap root type whole
     (returned_edit_occupied ret listed hit ?_)
   intro q mem above
@@ -155,7 +158,7 @@ theorem RowStart.unchanged_unselected {σ : StateSetting} {st : State σ} {a b :
     | range => rfl
     | ref z keys =>
       have returned := returned_of (u := v) rfl rfl rfl ret
-      have apart : ∀ q, WrittenAt st info v a.store q →
+      have apart : ∀ q, StateProof.CallWrites.WrittenAt st info v a.store q →
           ∃ other, other ≠ r ∧ PlaceApart st b other q true := by
         intro q written
         rcases written_split r written with ⟨e, mem, x, path, _⟩ | other

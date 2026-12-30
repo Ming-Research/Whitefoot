@@ -465,21 +465,11 @@ example {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermit
         (∀ rt, RowEdit.addressTy (R.cells src) a.entry rt z = some t →
           FitsBelow (R.cells src) a.entry rt z →
           ∃ b u, RowEdit.addressTy (R.cells src) a.entry rt c = some b ∧ (R.cells src).elem b = some u)) :
-    MeasuresKeptAtReturn body.row (st.applyAll pre) info v a atEnd.store := by
-  obtain ⟨listed, ready, _⟩ := call_transfer h.accepts h.reads into state
-  have full : (SPt.of f.point, some st, pre ++ []) ∈ (R.symbolic src).transfers (R.derives src) := by
-    rw [List.append_nil]
-    exact listed
-  have S := initial.acts h.laws ready (known_along h hg full name).2 taken ⟨v, given⟩
-  refine S.measures_at_call h covered free so row hg name history call ends into formed passed
-    (unplaced_kept taken ⟨v, given⟩).2.1 ?_
-  intro r d z keys formal cap e mem write param measured isolated
-  obtain ⟨c, j, t, word, slot, parameter, fixed, address⟩ :=
-    windows r d z keys formal cap e mem write param measured isolated
-  refine ⟨c, j, t, word, slot, parameter, fixed, address, ?_⟩
-  rw [← word]
-  exact initial.argument_contents h hg name listed taken noWrite given cover formal cap e.path.below
+    MeasuresKeptAtReturn body.row (st.applyAll pre) info v a atEnd.store :=
+  measures_after_arguments h covered free so row hg name history call ends into formed passed
+    state initial taken noWrite given cover windows
 
+#print axioms Kernel.ReferentVersions.measures_after_arguments
 #print axioms Kernel.ReferentVersions.RowStart.measures_at_call
 
 end ReturnedWriteCuts
