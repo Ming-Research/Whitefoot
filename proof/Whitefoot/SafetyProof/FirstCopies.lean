@@ -182,8 +182,9 @@ private theorem arrived (reach : Reaches c env (Machine.start c) m)
       rw [done] at now nowX
       rw [stepStrand_row on current active room empty run] at raw
       have control : applyControl env (m.afterRow x.id store events) (Launch.tick x) f fs ctl
-          (RowEvent.accesses events) (((RowEvent.accesses events).filter Access.shared).map fun _ => Effect.shared) = .next v eff := by
-        simp only [rowStep, frames, Strand.reach] at row raw
+          (RowEvent.accesses events)
+          (((RowEvent.accesses events).filter Access.shared).map fun _ => Effect.shared) = .next v eff := by
+        simp only [rowStep, Launch.tick, frames, Strand.reach] at row raw ⊢
         rw [row] at raw
         exact raw
       have none := waitJoining (m := m.afterRow x.id store events) (n := v) (t := t)
