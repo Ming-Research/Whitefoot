@@ -23,6 +23,50 @@ namespace Kernel.DescribeProof.Returns
 
 open StateProof.CallWrites (chosenTargets)
 
+/-- Resolve every substituted write in the argument store. The empty list
+is a successful resolution too. No returned store or separation is needed. -/
+theorem resolved_writes {R : Reader} {src : SourceProgram}
+    {st : State (R.setting src)} {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    {a a1 : ArrivalAt (R.setting src)} {inputs args : SValuation → Prop} {store : Store}
+    {entry : SourcePt} {passed : List (String × Held)} {sig : EntrySig (R.setting src)}
+    {params : List (RootEntry (R.setting src).toRelSetting)}
+    (laws : StateLaws (R.setting src))
+    (gives : ArgumentsPassed R src st before info a inputs store entry passed a1 args)
+    (well : (st.applyAll before).WellFormed = true) (formed : info.formedIn (st.applyAll before) = true)
+    (signature : R.SignatureOf src entry info.callee sig)
+    (values : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+      ReturnArgs (R.setting src) (st.applyAll before) info v params)
+    (initial : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+      ∀ e ∈ params, ∀ r ty, info.refs.lookup e.name = some r → (R.setting src).referent e.ty = some ty →
+        SelectedSource (R.setting src) (st.applyAll before) v a1.store r e.held ty ∧
+          TargetKept (R.setting src) (st.applyAll before) v r)
+    (resolve : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+      ∀ x ∈ callWrites (R.setting src) info (st.applyAll before).canon,
+        ∀ w ∈ (R.setting src).rowWrites info.callee, info.actualWrite (st.applyAll before).canon w = some x →
+        ∀ e ∈ params, e.name = w.1 → ∀ t ty, (R.setting src).referent e.ty = some ty →
+          chosenTargets (st.applyAll before) v x = [t] →
+          targetAt (R.setting src) (st.applyAll before) v a1.store t e.held ty = true →
+          ∀ sig, R.SignatureOf src entry info.callee sig → ∀ p,
+          captureTyped (R.setting src) ty (sig.ranges.lookup e.name) a1.store p e.held = true →
+          ∀ actual, captureContents a1.store e.held = some actual → captureContents store e.held = some actual →
+          ResolveParts (st.applyAll before) v a1.store x t e.held ty actual) :
+    ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+    ∀ x ∈ callWrites (R.setting src) info (st.applyAll before).canon,
+    ∃ t qs, chosenTargets (st.applyAll before) v x = [t] ∧
+      rowPlaces (R.setting src) (st.applyAll before) v a1.store x.1 t x.2 = some qs := by
+  intro v hv cov x hx
+  obtain ⟨w, hw, act, e, he, name, r, ref, eq, t, ty, refers, tp, held, only, target, content, type⟩ :=
+    write_target well formed (values v hv cov) hx (initial v hv cov)
+  rw [eq] at held tp
+  obtain ⟨_, captured, same⟩ := gives.references v hv cov e.name r e.held e.ty ty ref held tp refers
+  obtain ⟨p, typedCapture⟩ := captured sig signature
+  obtain ⟨typedAt, actual, here, there⟩ := write_capture typedCapture same
+  have parts := resolve v hv cov x hx w hw act e he name t ty refers only target sig signature p typedAt
+    actual here there
+  obtain ⟨qs, resolved⟩ := (parts.written laws content cov target typedAt here).resolve
+    (written_ordinary formed hx only) only content type here
+  exact ⟨t, qs, only, resolved⟩
+
 theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
     {env : Env} {start : EntryStart} {received : start.Formed} {m made : Machine SourcePt}
     {prior earlier : List (Machine SourcePt)} {s : StrandId} {f g k : Frame SourcePt}
