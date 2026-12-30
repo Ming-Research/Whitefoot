@@ -319,6 +319,51 @@ example (m : ReadMap) (x n : String) (saved : m.length x = some n) :
     Term.toValues m [] (.measure (.deref (.name x)) "len") = .name n := by
   simp [Term.toValues, saved]
 
+/-- Inspect the actual written postconditions before consulting oneValue.
+The two calls must share the intermediate window, not merely its length. -/
+private def publishedPair (p : Prog) (pos : SPos) (result : String) :
+    Option (Kernel.State p.setting × BackExit × Int) := do
+  let l ← p.linked
+  let st ← (Kernel.statesOf (p.sym l) p.derives).lookup { fn := "main", pos }
+  let root ← st.names.lookup result
+  let ver ← st.rootVer root
+  let some ⟨_, .ver (.value x), _⟩ := st.node? ver | none
+  let exits := st.facts.filterMap (·.backExit)
+  let [take] := exits.filter fun d => d.result == st.canon x && d.placed.isNone | none
+  let [put] := exits.filter fun d =>
+    d.postVersion == take.target.before && d.exitName == take.entryName && d.placed.isSome | none
+  guard (put.entryName != put.exitName && take.entryName != take.exitName)
+  let src ← st.backSourceAt take.result (.owned u8)
+  guard (put.placed == some src)
+  return (st, take, ← st.litIndex src)
+
+#guard (publishedPair cycle [3] "x").map (·.2.2) == some 7
+#guard (publishedPair cycle [5] "y").map (·.2.2) == some 9
+#guard (publishedPair twoSlots [4] "x").map (·.2.2) == some 9
+#guard (publishedPair byVariable [4] "x").map (·.2.2) == some 7
+
+open ObligationProblem in
+/-- Keep the source definitions in st fixed. Erase only the check on
+the clauses fed to the translator and compare both DER-2 quantities. -/
+private def sameInventory (p : Prog) (pos : SPos) (result : String) : Option Bool := do
+  let (st, take, _) ← publishedPair p pos result
+  let goal := take.lengthClause
+  let inventory (fs : List Fact) : Option (List ObligationProblem.Key × List VerKey ×
+      List (List Der.Lit × Der.Lit) × Nat × Nat × Nat) := do
+    let e := envOf st [] [] fs [] true goal
+    guard e.sound
+    let (g, more) ← (goalTr e true goal).toOption
+    let problem := e.problem fs [] goal g more
+    let completed := Der.elaborate problem .negated
+    return (e.keys, e.vers, problem.facts, problem.vers.length, completed.atomCount, completed.mostInstances)
+  let (ks, vs, fs, n, a, i) ← inventory st.facts
+  let (ks', vs', fs', n', a', i') ← inventory (st.facts.map ordinaryClause)
+  return ks.length == ks'.length && (ks.zip ks').all (fun k => k.1.same k.2) &&
+    vs == vs' && decide (fs = fs') && n == n' && a == a' && i == i'
+
+#guard sameInventory cycle [3] "x" == some true
+#guard sameInventory twoSlots [4] "x" == some true
+
 /-- Compare the actual result with a placement operand, independently of
 the obligations the derivation can prove about their values [STATE-3]. -/
 private def samePlaced (p : Prog) (pos : SPos) (result : String) (z : Int) : Option (Bool × Bool) := do

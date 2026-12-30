@@ -2465,6 +2465,46 @@ def Env.problem (E : Env σ) (facts : List Fact) (held : List Stated) (asked : S
     joins := E.keys.zipIdx.filterMap fun (k, i) => ((joinTr E named fs i k).toOption).join,
     goal := originGoal ds goal, next := localBase + 4096 }
 
+/-- Compare clause translation at fixed window sources. The state in E
+still supplies the same version definitions in both translations. -/
+def ordinaryClause (f : Fact) : Fact :=
+  { f with backExit := none, exitClause := by intro _ h; cases h }
+
+theorem fill_ordinary (E : Env σ) (fs : List Fact) (held : List Stated)
+    (shown : Bool) (goal : Stated) :
+    E.fill (fs.map ordinaryClause) held shown goal = E.fill fs held shown goal := by
+  have facts (e : Env σ) : settleEach factTr (fs.map ordinaryClause) e =
+      settleEach factTr fs e := by
+    unfold settleEach
+    rw [List.foldl_map]
+    rfl
+  have schemas (e : Env σ) : settleEach schemaTr (fs.map ordinaryClause) e =
+      settleEach schemaTr fs e := by
+    unfold settleEach
+    rw [List.foldl_map]
+    rfl
+  unfold Env.fill
+  simp only [facts, schemas]
+
+/-- Equality of the entire problem includes the ordered definitions,
+schemas and bounds used by completion and both size ceilings. -/
+theorem problem_ordinary (E : Env σ) (fs : List Fact) (held : List Stated)
+    (asked : Stated) (goal : Goal) (more : List Lit) :
+    E.problem (fs.map ordinaryClause) held asked goal more =
+      E.problem fs held asked goal more := by
+  have types : E.typeLits (fs.map ordinaryClause) asked more = E.typeLits fs asked more := by
+    unfold Env.typeLits
+    rw [List.flatMap_map, List.map_map]
+    rfl
+  have facts (rs : List (Der.Atom × Int × Int)) :
+      E.facts rs (fs.map ordinaryClause) more = E.facts rs fs more := by
+    unfold Env.facts
+    rw [List.filterMap_map]
+    rfl
+  unfold Env.problem
+  simp only [types, facts, List.filterMap_map, List.flatMap_map]
+  rfl
+
 /-- A clause as a fact with no condition. -/
 def premise (s : Stated) : Fact := { id := "", cond := [], stated := s, source := .call }
 
