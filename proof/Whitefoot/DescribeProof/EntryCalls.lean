@@ -367,14 +367,14 @@ theorem owed_of_written {σ : StateSetting} {prm : RowParams} {sp : SourceStateP
     (named : (∃ n, resolveCall prm src (.node "call" ck) = .function n) ∨
       ∃ n, resolveCall prm src (.node "call" ck) = .external n) :
     ∃ p before info, (p, before, info) ∈ c.owedCalls ∧ p.fn = f.name ∧ p.pos = pos ∧
-      (p.phase = 0 ∨ p.phase = afterPartMove ∨ 20 ≤ p.phase) := by
+      (p.phase = 0 ∨ (p.phase = afterPartMove ∨ p.phase = 16) ∨ 20 ≤ p.phase) := by
   unfold missingCalls at complete
   obtain ⟨n, listed⟩ : ∃ n : String, (match resolveCall prm src (.node "call" ck) with
       | .function g => g
       | .external g => ((instanceAt prm f.name (.node "call" ck)).map (·.name)).getD g
       | _ => "") = n := ⟨_, rfl⟩
   have written := erased_all (fun o : SPt × List (Act σ) × CallInfo σ =>
-      (({ o.1 with phase := if o.1.phase == afterPartMove || 20 ≤ o.1.phase then 0 else o.1.phase } : SPt),
+      (({ o.1 with phase := if o.1.phase == afterPartMove || o.1.phase == 16 || 20 ≤ o.1.phase then 0 else o.1.phase } : SPt),
         o.2.2.callee))
     (fun _ _ => rfl) _ _ complete (({ fn := f.name, pos } : SPt), n) (by
       refine List.mem_flatMap.2 ⟨f, hf, List.mem_flatMap.2 ⟨pos, mem_bodyPositions stands, ?_⟩⟩
@@ -385,11 +385,12 @@ theorem owed_of_written {σ : StateSetting} {prm : RowParams} {sp : SourceStateP
   have eq := (Prod.mk.inj eq).1
   have fnEq : p.fn = f.name := congrArg SPt.fn eq
   have posEq : p.pos = pos := congrArg SPt.pos eq
-  have phaseEq : (if p.phase == afterPartMove || 20 ≤ p.phase then 0 else p.phase) = 0 := congrArg SPt.phase eq
+  have phaseEq : (if p.phase == afterPartMove || p.phase == 16 || 20 ≤ p.phase then 0 else p.phase) = 0 := congrArg SPt.phase eq
   refine ⟨p, before, info, listed, fnEq, posEq, ?_⟩
   split at phaseEq
   · rename_i either
-    exact .inr ((Bool.or_eq_true_iff.1 either).imp eq_of_beq of_decide_eq_true)
+    exact .inr ((Bool.or_eq_true_iff.1 either).imp
+      (fun h => (Bool.or_eq_true_iff.1 h).imp eq_of_beq eq_of_beq) of_decide_eq_true)
   · exact .inl phaseEq
 
 /-! ## The row and its edge -/

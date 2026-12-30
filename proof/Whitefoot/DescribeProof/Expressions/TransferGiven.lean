@@ -177,26 +177,6 @@ theorem transfer_given (H : Known w permits src env start received m prior) (rea
   exact ⟨.inr (.inr ⟨_, _, _, rfl⟩), fun _ =>
     ⟨fun b hb ref => (kinds b hb).symm.trans ref, fun b hb none_ _ => (kinds b hb).symm.trans none_⟩⟩
 
-/-- The symbolic declaration passes exactly the operands of the
-physical row. The name check also rules out truncation in either zip. -/
-theorem declared_tail {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ}
-    {src : Source} {fn : SourceFn} {e : Tree} {dc : DeclaredCall σ}
-    (resolved : declaredTail? prm sp src fn e = some dc) :
-    sp.declared dc.callee = some dc.decl ∧ dc.callee = fn.name ∧
-    dc.args.map (·.1) = fn.modes.map (·.1) ∧
-    tailArgs prm src fn e = some (dc.args.map (·.2)) := by
-  unfold declaredTail? at resolved
-  obtain ⟨as, actual, rest⟩ := Option.bind_eq_some_iff.mp resolved
-  obtain ⟨d, decl, made⟩ := Option.bind_eq_some_iff.mp rest
-  dsimp only at made
-  split at made
-  · rename_i check
-    obtain ⟨order, size⟩ := check
-    obtain rfl := Option.some.inj made
-    exact ⟨decl, rfl, (List.map_fst_zip (Nat.le_of_eq size)).trans order,
-      actual.trans (congrArg some (List.map_snd_zip (Nat.le_of_eq size.symm)).symm)⟩
-  · cases made
-
 /-- The declaration's zipped names leave the written call operands
 in their original order. Retain the call node for the row's typing
 and source-origin proofs. -/

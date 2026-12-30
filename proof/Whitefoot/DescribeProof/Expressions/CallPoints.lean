@@ -30,12 +30,6 @@ variable {σ : StateSetting} {source : Source} {prm : RowParams} {sp : SourceSta
   {bound : List (String × Owned)} {fn : SourceFn} {pt : SourcePt} {s0 s e : Tree} {rd : ActReads σ}
   {written : Tree → Tree}
 
-/-- A join can separate the statement's rewrite from the row that evaluates
-its operands. The rewrite still uses the original part move. -/
-def Rewritten (fn : SourceFn) (pt : SourcePt) (s0 s : Tree) : Prop :=
-  partMove? (scopeAt fn pt.pos) s0.stmt = none ∧ s = s0.stmt ∨
-    ∃ m, partMove? (scopeAt fn pt.pos) s0.stmt = some m ∧ s = m.stmt
-
 private theorem rewritten_of_row (h : Rowed fn pt s0 s) : Rewritten fn pt s0 s :=
   Or.imp And.right And.right h
 
