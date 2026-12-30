@@ -371,14 +371,12 @@ def replay (code : SiteCode) (env : Env) (y : StrandId) :
     let v ← stepBy code env u s
     replay code env y rest v (t.after y u s)
 
-theorem replay_sound {who : StrandId → Prop} {schedule : List StrandId}
+theorem replay_from {who : StrandId → Prop} {schedule : List StrandId}
     {before : Machine SourcePt} {initial : ExecutingStatements}
     (allowed : ∀ s ∈ schedule, who s)
     (ran : replay c.code env y schedule before initial = some (m, tab)) :
-    Reaches c env before m ∧ ExecutingRuns c env y who before initial m tab := by
-  suffices all : ∀ u t, ExecutingRuns c env y who u t before initial →
-      Reaches c env before m ∧ ExecutingRuns c env y who u t m tab from
-    all before initial .refl
+    ∀ u t, ExecutingRuns c env y who u t before initial →
+      Reaches c env before m ∧ ExecutingRuns c env y who u t m tab := by
   induction schedule generalizing before initial with
   | nil =>
     change some (before, initial) = some (m, tab) at ran
@@ -396,6 +394,76 @@ theorem replay_sound {who : StrandId → Prop} {schedule : List StrandId}
       obtain ⟨path, log⟩ := ih (fun x mem => allowed x (List.mem_cons_of_mem _ mem)) tail u t
         (.step s priorPath (allowed s List.mem_cons_self) step)
       exact ⟨.step _ _ _ (.strand s) step path, log⟩
+
+theorem replay_sound {who : StrandId → Prop} {schedule : List StrandId}
+    {before : Machine SourcePt} {initial : ExecutingStatements}
+    (allowed : ∀ s ∈ schedule, who s)
+    (ran : replay c.code env y schedule before initial = some (m, tab)) :
+    Reaches c env before m ∧ ExecutingRuns c env y who before initial m tab := by
+  exact replay_from (c := c) allowed ran before initial .refl
+
+section Child
+
+variable {before birth : Machine SourcePt} {initial : ExecutingStatements}
+  {g : Frame SourcePt} {i : Nat} {schedule : List StrandId}
+
+/-- The ordinary and isolated continuations both inherit the table
+updated by the inner launch. -/
+structure ChildStart (c : Started SiteCode) (env : Env) (before birth : Machine SourcePt)
+    (g : Frame SourcePt) (i : Nat) (y z : StrandId) (k : MemberKey)
+    (initial : ExecutingStatements) : Prop where
+  reach : Reaches c env (Machine.start c) before
+  born : MemberStarts c env before g i z birth
+  outer : (y, k) ∈ birth.members
+  under : y <+: z
+  prefix : ExecutingRuns c env y (fun _ => True) (Machine.start c) (fun _ => none) birth initial
+
+theorem childStart {st : Strand SourcePt} {entries cells next} {child : MemberKey}
+    (reach : Reaches c env (Machine.start c) before)
+    (history : ExecutingRuns c env y (fun _ => True) (Machine.start c) (fun _ => none) before initial)
+    (site : AtSite c before st g entries cells next)
+    (edge : stepAt c env before (.strand st.id) = some birth)
+    (parent : (y, k) ∈ before.members) (origin : g.origin = y)
+    (present : (z, child) ∈ birth.members) (fresh : (z, child) ∉ before.members)
+    (taken : child.taken = true) (index : child.index = i) :
+    ChildStart c env before birth g i y z k (initial.after y before st.id) := by
+  obtain ⟨callers, frames⟩ := site.2.2.2.1
+  have born : MemberStarts c env before g i z birth :=
+    ⟨⟨st, site.1, by rw [frames]; rfl, edge⟩, child, present, fresh, taken, index⟩
+  have id := (CallProof.LocalHistory.birthAtLaunch reach site edge born).2
+  refine ⟨reach, born, members_of_reaches reach (.step before birth birth (.strand st.id) edge (.refl birth)) parent,
+    ?_, .step st.id history trivial edge⟩
+  rw [id, origin]
+  exact ⟨_, rfl⟩
+
+/-- The ordinary continuation may schedule other strands. Only this
+case needs race freedom at the input of the writing step. -/
+theorem ChildStart.ordinary (b : ChildStart c env before birth g i y z k initial)
+    (ran : replay c.code env y schedule birth initial = some (m, tab))
+    (w : ChildWrite c m post y z tab n e a) (free : ¬ Race m.trace)
+    (step : stepBy c env m z = some post) (closed : ClosedBeforePut c env post k) :
+    ¬ StatementsCovered c env (launchDenotes (siteReading c env)) := by
+  obtain ⟨st, _, _, edge⟩ := b.born.launch
+  have reached := b.reach.tail (s := .strand st.id) edge
+  obtain ⟨path, history⟩ := replay_from (c := c) (who := fun _ => True) (fun _ _ => trivial) ran _ _ b.prefix
+  exact w.run history free (members_of_reaches reached path b.outer) step closed
+
+/-- An isolated continuation is checked with the same starting
+table. Its statement reading stays at the ordinary birth endpoint. -/
+theorem ChildStart.isolated (b : ChildStart c env before birth g i y z k initial)
+    (allowed : ∀ s ∈ schedule, s = z)
+    (ran : replay c.code env.solo y schedule birth initial = some (m, tab))
+    (w : ChildWrite c m post y z tab n e a) (free : ¬ Race before.trace)
+    (step : stepBy c env.solo m z = some post) (closed : ClosedBeforePut c env birth k) :
+    ¬ StatementsCovered c env (launchDenotes (siteReading c env)) := by
+  have solo := (replay_sound (c := c) (who := (· = z)) allowed ran).2
+  exact w.alone b.reach free b.born b.outer b.under b.prefix solo step closed
+
+#print axioms childStart
+#print axioms ChildStart.ordinary
+#print axioms ChildStart.isolated
+
+end Child
 
 /-- The control uses the source record and the selected entry of one
 reader. Agreement of permissions is required at every reachable taken
@@ -425,6 +493,30 @@ theorem readerPrefix {R : Reader} {src : SourceProgram} {start : EntryStart}
   rw [← agree f.point]
   exact permittedLaunches_started (R := R) (src := src) (start := start)
     (received := base.entry.2.formed) base.choice u st f members cells next reach site taken
+
+/-- Apply the shared birth construction to the reader's replay from
+the selected entry. Retain permission at all reachable taken sites. -/
+theorem readerChild {R : Reader} {src : SourceProgram} {start : EntryStart}
+    {permits : HostPermits} {file : Modules.FileId} {returns : Bool}
+    (accepted : R.Accepts src) (base : R.TrustedBase permits src env start)
+    (record : (file, RecordKind.source, linesBytes (lines returns)) ∈ src.records)
+    (agree : ∀ pt, (R.views src pt).permits (R.judges src) =
+      ((R.code src).launchView pt).permits (R.code src).judges)
+    {schedule : List StrandId} {birth : Machine SourcePt}
+    (ran : replay (R.code src) env y schedule (R.startOf src start) (fun _ => none) = some (m, tab))
+    {st : Strand SourcePt} {g : Frame SourcePt} {entries cells next} {child : MemberKey}
+    (site : AtSite (R.started src start base.entry.2.formed) m st g entries cells next)
+    (edge : stepAt (R.started src start base.entry.2.formed) env m (.strand st.id) = some birth)
+    (parent : (y, k) ∈ m.members) (origin : g.origin = y)
+    (present : (z, child) ∈ birth.members) (fresh : (z, child) ∉ m.members)
+    (taken : child.taken = true) (index : child.index = 1) :
+    let actual := R.started src start base.entry.2.formed
+    PermittedLaunches actual env actual.code.judges actual.code.launchView (Machine.start actual) ∧
+    ChildStart actual env m birth g 1 y z k (tab.after y m st.id) := by
+  obtain ⟨_, permitted, reach, history⟩ := readerPrefix accepted base record agree ran
+  exact ⟨permitted, childStart reach history site edge parent origin present fresh taken index⟩
+
+#print axioms readerChild
 
 /-- A successful probe supplies an actual finite solo path, including
 the ledger updates from the specified birth. -/
