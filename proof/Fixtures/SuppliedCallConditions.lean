@@ -464,6 +464,21 @@ private def certify (p : Prog) (sig : EntrySig p.setting) (b : Boundary Ty RelCl
 
 private def refArg (x : String) (i : Nat) : CallArg := .ref [⟨.binding (binderName x [i]), []⟩]
 
+/-- Match a call only with its immediate successor. Check the whole
+binding list and the suspended caller even for a first-row return. -/
+private def linkedEntry (l : Linked) (idx : Nat) (before next : Machine SourcePt) :
+    Option (List (String × Held) × StrandId × Frame SourcePt) :=
+  (readyOf before).findSome? fun (s, caller) => do
+    guard (caller.act == frame.act)
+    let some (.ok _ _ (.call (.enter i) args dests resume)) := rowOf l before s caller | none
+    guard (i == idx)
+    let st ← next.strand? s
+    let f :: saved :: _ := st.frames | none
+    guard (f.point == suppliedPt idx && f.act == (caller.origin, (before.counts caller.origin).acts) &&
+      f.origin == caller.origin && f.dests == dests && saved.act == caller.act && saved.point == pointOf resume)
+    guard (DescribeProof.EntryRows.installedArgs next.store f.act == args)
+    return (args, s, f)
+
 /-- Use the store of the very row calling this instance, and the
 bindings installed by it. The fixture valuation and targets are constant,
 so only the store and activation are needed from the caller. -/
@@ -473,15 +488,14 @@ private def linkedComparison (p : Prog) (idx : Nat) (site : CallSite) : Option (
   let sig := d.sig site.callee
   let b := (← p.spec? site.callee).fn.boundary
   let ms := p.run l
-  let (before, args) ← ms.findSome? fun m => (readyOf m).findSome? fun (s, f) =>
-    match rowOf l m s f with
-    | some (.ok _ _ (.call pt args ..)) =>
-      if pointOf pt == suppliedPt idx && f.act == frame.act then some (m.store, args) else none
-    | _ => none
-  let (m, s, f) ← ms.findSome? fun m =>
-    ((readyOf m).find? fun (_, f) => f.point == suppliedPt idx).map fun (s, f) => (m, s, f)
+  let (before, m, args, s, f) ← (ms.zip ms.tail).findSome? fun (prev, next) => do
+    let (args, s, f) ← linkedEntry l idx prev next
+    return (prev.store, next, args, s, f)
   let a := arrivalRead p.setting ValidityDigest.ofTrace referentBinding none s f m
   let roots := (entryFrame p.setting sig a).roots
+  let actual := roots.map fun e => (e.name, e.held)
+  let copies := (roots.filter fun e => e.held.sel?.isSome).map fun e => (entryName e.name, e.held)
+  guard (args == actual ++ copies)
   guard (roots.length == sig.params.length && roots.all fun e =>
     args.contains (e.name, e.held) && (e.held.sel?.isNone ||
       (args.contains (entryName e.name, e.held) && m.store.get? (.binding f.act (entryName e.name)) == some e.held)))
