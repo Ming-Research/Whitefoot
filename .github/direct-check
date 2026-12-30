@@ -39,6 +39,8 @@ RUN_MEMORY = 10
 REACH_MEMORY = 28
 LEAN_MEMORY = 12
 OUTPUT_LIMIT = 8 * 1024**2
+# These two only list every module, so building one builds all of them. Their lists are read instead.
+LISTS = {"Whitefoot", "Fixtures"}
 PINS = ("rust-toolchain.toml", "proof/lean-toolchain")
 REV = r"[0-9a-f]{40}(?:[0-9a-f]{24})?"
 
@@ -439,6 +441,12 @@ def capture(proc, deadline):
     return root
 
 
+def contains(repo, old, new):
+    status = subprocess.run(["git", "--git-dir", repo, "merge-base", "--is-ancestor", old, new],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode
+    return {0: True, 1: False}.get(status)  # None: the repository lacks one of them
+
+
 def build(q, repo, work):
     tree, new = work / "tree", work / "copy"
     (work / "repository").write_text(str(repo))
@@ -446,10 +454,15 @@ def build(q, repo, work):
     with (ROOT / "main.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_SH)
         pins = json.dumps([(MAIN / path).read_text() for path in PINS])
-        stamp = work / "pins"
+        q["seed"] = (MAIN / ".wf-revision").read_text().strip()
+        has_main = contains(repo, q["seed"], q["commit"])
+        q["behind"] = has_main is False
+        stamp, seed = work / "pins", work / "seed"
         if new.exists():
             shutil.rmtree(new)
-        if not tree.exists() or not stamp.exists() or stamp.read_text() != pins:
+        # Once a work has taken in the main built here, that build is nearer to it than its own older one.
+        if (not tree.exists() or not stamp.exists() or stamp.read_text() != pins
+                or has_main and (not seed.exists() or seed.read_text() != q["seed"])):
             if shutil.disk_usage(work).free < 50 * 10**9:
                 raise RuntimeError("builder has less than 50 GB free")
             for old in (tree, work / "git"):
@@ -459,8 +472,11 @@ def build(q, repo, work):
                            timeout=max(.01, q["deadline"] - time.monotonic()))
             (work / "git").mkdir()
             atomic(stamp, pins)
+            atomic(seed, q["seed"])
             new.rename(tree)
-        q["seed"] = (MAIN / ".wf-revision").read_text().strip()
+        # What main changed since the last pass is main's, not this work's.
+        if not contains(repo, q["base"], q["since"]):
+            q.update(since=q["base"], pending=[])
         fd = os.open(MAIN, os.O_DIRECTORY)
         fcntl.flock(fd, fcntl.LOCK_SH)
         args = sandbox(repo, tree, fd, q["reach"], q["whole"])
@@ -562,8 +578,10 @@ def plan(graph, changed, deleted, pending=()):
             users.setdefault(dep, set()).add(name)
             if dep in deleted:
                 errors.append(f"{name} still imports deleted module {dep}")
+            elif dep not in graph and dep.partition(".")[0] in LISTS:
+                errors.append(f"{name} imports {dep}, which has no file")
         root = name.partition(".")[0]
-        if root in ("Whitefoot", "Fixtures") and name != root and name not in graph.get(root, ()):
+        if root in LISTS and name != root and name not in graph.get(root, ()):
             errors.append(f"{name} is not imported by {root}.lean")
     for name in sorted(changed - reachable):
         errors.append(f"no build target imports {name}")
@@ -575,7 +593,7 @@ def plan(graph, changed, deleted, pending=()):
 def axioms(names):
     # As in StandardAxioms.lean, ask Lean for the transitive axioms of
     # declarations, including private declarations. No scan of source text.
-    names = sorted(n for n in names if n.split(".")[0] in ("Whitefoot", "Fixtures"))
+    names = sorted(n for n in names if n.split(".")[0] in LISTS)
     if not names:
         return
     source = "import Lean\n" + "".join(f"import {n}\n" for n in names)
@@ -623,7 +641,9 @@ def proof(q, state):
     changed = {module(p) for p in files.intersection(paths)}
     deleted = {module(p) for p in files.difference(paths) if p.endswith(".lean") and p != "lakefile.lean"}
     graph = imports(paths)
-    remaining = plan(graph, changed, deleted, q["pending"])
+    lists = changed & LISTS
+    changed -= lists
+    remaining = plan(graph, changed, deleted, lists.union(q["pending"]))
     state["pending"] = sorted(set(remaining).union(q["pending"]))
     targets = ["+" + n for n in sorted(changed)]
     if not targets:
@@ -634,6 +654,21 @@ def proof(q, state):
     axioms(changed)
     state["pending"] = remaining
     return output
+
+
+def outdated(q, checks, main=Path("/main")):
+    # A branch from before such a change would compile every proof again, or lacks the script.
+    if not q["behind"]:
+        return None
+    paths = ["proof/lakefile.lean", "proof/lake-manifest.json"] if "proof" in checks else []
+    paths += [".github/direct-static.sh"] if "static" in checks else []
+    own = git("diff", "--no-renames", "--name-only", "-z", q["base"], "HEAD", "--", *paths).split("\0") if paths else []
+    old = [path for path in paths if path not in own and (main / path).exists()
+           and (not Path(path).exists() or path.startswith("proof/")
+                and Path(path).read_bytes() != (main / path).read_bytes())]
+    if old:
+        return ("Nothing was checked: main changed " + ", ".join(old) + " after this branch left it. "
+                "Merge origin/main, commit, and ask again.")
 
 
 def reach_checks(base):
@@ -935,6 +970,9 @@ def inside(q):
     for pin, used in zip(PINS, needed):
         if used and Path(pin).read_bytes() != (Path("/main") / pin).read_bytes():
             finish(f"{pin} differs from the installed toolchain")
+
+    if problem := outdated(q, requested):
+        finish(problem)
 
     def check(name):
         began = time.monotonic()
