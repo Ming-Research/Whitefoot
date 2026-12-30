@@ -1,3 +1,4 @@
+import Fixtures.MemberProbe
 import Fixtures.EntryStartTesting
 import Whitefoot.CallProof.CopyReadings
 
@@ -167,5 +168,30 @@ example : ¬ CopySelection table (atCopy descriptor) (part [0]) (some slotTy) (s
 example : ¬ CopySelection table (atCopy vacant) (part [0,0,0]) (some recordTy) (some slotTy) := by
   intro h
   exact (show (atCopy vacant).placeExists (part [0,0,0]) ≠ true by decide +kernel) h.1
+
+end MemberProbe.CopyDeclarations
+
+namespace MemberProbe.CopyDeclarations
+open Kernel Kernel.CallProof Kernel.MemberEntry
+
+/-- Neither a missing type nor two identical declarations change the next index. -/
+example {T : Type} (read : Root → Option T) (g : Frame SourcePt) (a b : SiteCell)
+    (ty : T) (missing : read (cellHome g a) = none) (known : read (cellHome g b) = some ty) :
+    cellLayout read g [a,b,b] = [none, some ty, some ty] := by
+  simp [cellLayout, missing, known]
+
+example {T : Type} {tc : TypeCells T} {root selected : Option T}
+    {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st : Strand SourcePt} {g : Frame SourcePt} {es : Entries}
+    {cs : List Cell} {pc : SourcePt} {y : StrandId} {k : MemberKey} {d : Place}
+    (L : MemberLaunch c env ms p j st g es cs pc y k)
+    (miss : (newCopies cs (y,0)).find? (fun e => e.1.covers d) = none)
+    (before : CopySelection tc (ms j).store (st.reached d) root selected)
+    (updated : (ms j).store.get? (st.reached d) = some (u64V 3)) :
+    ∃ child, (ms (j+1)).strand? y = some child ∧
+      (ms (j+1)).store.get? (child.reached d) = some (u64V 3) ∧
+      CopySelection tc (ms (j+1)).store (child.reached d) root selected := by
+  obtain ⟨child, look, _, value, after⟩ := copyMissSelection L miss before
+  exact ⟨child, look, value.trans updated, after⟩
 
 end MemberProbe.CopyDeclarations

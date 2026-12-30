@@ -98,7 +98,7 @@ theorem numberedOrigin (run : RunTo c env ms p) (steps : Lineage.Preserves c env
 
 /-- A joining read has no redirect lookup of its own. Only a write can
 use this projection from the layer record. -/
-theorem LayerRecord.numberedWrite {Q T : Type} {view : LaunchReading SourcePt Q T}
+theorem LayerRecord.numberedWrite {Q T : Type} [DecidableEq T] {view : LaunchReading SourcePt Q T}
     {last start : Machine SourcePt} {g : Frame SourcePt} {y s : StrandId}
     {k : MemberKey} {a : Access}
     (record : LayerRecord c env view last start (ms t) g y s k a)
@@ -272,7 +272,8 @@ theorem physicalCopyOrigin {original physical : Place} {allow : Prop}
         have roots := (ov_covers_iff.mp below).1
         cases d
         cases original
-        exact congrArg₂ Place.mk roots paths
+        rw [Place.mk.injEq]
+        exact ⟨roots, paths⟩
       subst d
       exact ⟨i, st, g, es, cs, q, y, k, n, cl, lt, L, atCell, (ov_covers_iff.mp cover).1,
         rfl, hit⟩
