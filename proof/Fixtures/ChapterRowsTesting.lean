@@ -1,3 +1,4 @@
+import Whitefoot.ChapterSettingProof.WindowSelection
 import Whitefoot.ChapterSettingProof.RowWindows
 import Whitefoot.Prelude.Boundary
 import Fixtures.ChapterSetting

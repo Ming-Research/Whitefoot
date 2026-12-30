@@ -2807,6 +2807,7 @@ import Whitefoot.ChapterSettingProof.WindowOverlay
 import Whitefoot.ChapterSettingProof.WindowLayout
 import Whitefoot.ChapterSettingProof.WindowSpare
 import Whitefoot.ChapterSettingProof.WindowOperands
+import Whitefoot.ChapterSettingProof.WindowSelection
 import Whitefoot.ChapterSettingProof.RowWindows
 import Whitefoot.ChapterSettingLaws
 import Whitefoot.WholeCaseSettings
