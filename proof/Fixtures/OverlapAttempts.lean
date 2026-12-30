@@ -303,4 +303,18 @@ theorem changed : ¬ StorePut.Agrees born.store afterWrite.store (v ([0],0) "w")
   | .stop (.stuck why) => why == Targets.why
   | _ => false
 
+-- The sibling's turn creates no new arrival for the reader.
+#guard (stepArrivals (Machine.start program) born).any (·.strand == [1])
+#guard !(stepArrivals born afterWrite).any (·.strand == [1])
+#guard (stepArrivals born afterWrite).any (·.strand == [0])
+
+example {f : Frame Pt} {t : Strand Pt} {out : Store} {es : List RowEvent}
+    (ready : Ready afterWrite [1] f) (found : afterWrite.strand? [1] = some t)
+    (path : RowPrefix t.reach (Code.rowAt program f.point f.act) afterWrite.store
+      (.outside Targets.why) out es) :
+    ∃ i ≤ 2, (∃ a ∈ arrivalsAt (fromStart (history 2 :: PrefixInduction.prior history 2)) i,
+      a.strand = [1] ∧ a.frame = f) ∧ (history i).strand? [1] = some t := by
+  obtain ⟨i, le, arrived, same, _⟩ := MemberEntry.atArrival steps ready found path
+  exact ⟨i, le, arrived, same i (Nat.le_refl _) le⟩
+
 end OverlapAttempts.Interposed
