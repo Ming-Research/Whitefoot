@@ -52,7 +52,7 @@ private theorem accumulated {xs : List (FootAccess SitePlace)} (h : EachAccess (
 private theorem viewNamed (inner : ∀ path ∈ c.within, path.take c.outer.length = c.outer) :
     EachAccess (NamedAccess c) c.view.accesses := by
   have holds : EachAccess.Holds c (NamedAccess c) :=
-    ⟨fun _ _ absent _ eq => by rw [absent] at eq; cases eq,
+    ⟨(fun _ _ absent _ eq => by rw [absent] at eq; cases eq),
      fun p u q _ _ => accessNamed inner p u q,
      fun p u q _ _ _ _ _ => accessNamed inner p u q⟩
   have other (r : String) : NamedAccess c (c.otherRead r) :=

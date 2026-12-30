@@ -10,6 +10,13 @@ import Whitefoot.OwnProofs.RowBoundary
 
 namespace Kernel.LaunchTarget
 
+/-- Both captured indices and saved header endpoints use the inherited
+records. This says nothing about the child's later local arrivals. -/
+theorem inheritedOffsets {L B : Ledger} {parent child : ActId}
+    (refs : B.refs child = L.refs parent) (headers : B.headers child = L.headers parent)
+    (o : SiteOffset) : launchOffset B child o = launchOffset L parent o := by
+  cases o <;> simp only [launchOffset, refs, headers]
+
 /-- Only the suffix is evaluated in the source store. The initial
 numbers belong to the reference through which this row forms the path.
 For a direct formation the initial list is empty, for a copy the suffix

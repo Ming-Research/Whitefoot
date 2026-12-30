@@ -646,7 +646,7 @@ example (values : Nat → Frame SourcePt → Valuation) :
 
 /-- Extend the chosen history by the very transition taking permission.
 Each fresh child receives the launcher's old records, including headers. -/
-example {history : Machine SourcePt → Ledger}
+private theorem childRecords {history : Machine SourcePt → Ledger}
     (path : Ledger.OnPrefix code env ms (fun _ => .strand []) turn history)
     (child : ActId) (fresh : child ∉ (ms turn).store.acts)
     (born : firstAmong ((ms (turn + 1)).members.drop (ms turn).members.length) child = true) :
@@ -664,6 +664,15 @@ example {history : Machine SourcePt → Ledger}
   have saved := receive _ (found _ flow)
   rw [kept turn (Nat.le_refl _)] at saved
   exact ⟨later, ext, kept, saved⟩
+
+example {history : Machine SourcePt → Ledger}
+    (path : Ledger.OnPrefix code env ms (fun _ => .strand []) turn history) :
+    ∃ later, Ledger.OnPrefix code env ms (fun _ => .strand []) (turn + 1) later ∧
+      ∀ o, launchOffset (later (ms (turn + 1))) ([0], 0) o =
+        launchOffset (launchLedger code env (ms turn) launchFrame history) launchFrame.act o := by
+  obtain ⟨later, ext, _, refs, headers⟩ :=
+    childRecords path ([0], 0) (by decide +kernel) (by decide +kernel)
+  exact ⟨later, ext, LaunchTarget.inheritedOffsets refs headers⟩
 
 end AliasRun
 

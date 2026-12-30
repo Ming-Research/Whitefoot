@@ -106,7 +106,7 @@ theorem instanceHolds {fr : RelFrame σ} {f : Fact} {c : RangeClause} {j : Nat}
   have zero : (0 : Int) = lo := Option.some.inj low
   have limit : (2 ^ 64 : Int) = hi := Option.some.inj high
   subst lo hi
-  have instanceAt := body j (Int.ofNat_nonneg _) (by unfold InRange at valid; omega)
+  have instanceAt := body j (Int.natCast_nonneg _) (by unfold InRange at valid; omega)
   rw [holdsFrom] at instanceAt
   let sub := [(x, tK j)]
   change ∀ r ∈ c.concl.map (·.substMany sub), concludes σ fr (c.guards.map (·.substMany sub)) r

@@ -77,7 +77,7 @@ record. In particular, this preserves inherited offsets at all keys. -/
 theorem OnPrefix.handoff (h : OnPrefix c env ms src (n + 1) history)
     (child : ActId) (fresh : child ∉ (ms n).store.acts)
     (born : firstAmong ((ms (n + 1)).members.drop (ms n).members.length) child = true) :
-    ∃ (st : Strand SourcePt) (f : Frame SourcePt) members cells next,
+    ∃ st f members cells next,
       src n = .strand st.id ∧ AtSite c (ms n) st f members cells next ∧
       rowFrame? (ms n) (src n) = some f ∧
       ∀ w, flowOf c.code.base.params c.code.base.source f.point = some w →
