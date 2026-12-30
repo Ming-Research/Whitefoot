@@ -90,31 +90,36 @@ theorem operation_cleanup {env : Env} {start : EntryStart} {received : start.For
     (here : Here R src m prior s f strand fn s0 st inputs) (kept : OthersKeep R src env m prior)
     {store : Store} {events : List RowEvent} {ctl : Control SourcePt}
     (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events ctl)
-    {d : SymEdge (R.setting src)} {first : List (Act (R.setting src))} {roots aside : List String}
+    {d : SymEdge (R.setting src)} {first : List (Act (R.setting src))} {extra roots aside : List String}
     (going : GoingFrom R src m prior s f S args (some a) strand.reach d store events ctl
-      first [] [] roots aside b out)
+      first [] extra roots aside b out)
     (fromRow : ∀ r ∈ (S.applyAll first).roots, referentBinding r.1 = none ∨ ∃ y ∈ st.roots, y.1 = r.1)
     (present : ∀ x ∈ roots, ∃ ver, (x, ver) ∈ (S.applyAll first).roots) :
     let owed := leftOwed strand.reach (S.applyAll d.acts) f.readAct ctl
     OwnPlaces f.readAct (S.applyAll first) b ∧
     Reader.holdsAt (S.applyAll first) (rowStore store owed) b = true ∧
-    ∀ rest, List.Perm rest (roots.map Act.leave) → ∃ last,
+    ∀ rest, List.Perm rest ((extra ++ roots).map Act.leave) → ∃ last,
       LeavesIn f.readAct (rowTrace m s store events owed) (roots.map (Root.binding f.readAct))
         (S.applyAll first) rest b last := by
   have places := end_places here kept fromRow going.places
   have logged := row_logged (h.runsAt free reach) here.ready here.at_ row
   have recording := ExitHistory.recording (h.runsAt free reach).source
   have whole := end_whole here (h.runsAt free reach) kept fromRow going.places row going.left
-  refine ⟨places, end_holds going.left places (fun _ _ mem => by cases mem) ?_, ?_⟩
+  have quiet := owed_unbound strand.reach (S.applyAll d.acts) f.readAct ctl
+  have plain := machine_plain h.static
+    (fun u src before step => h.contexts.places u _ src before (free u before) step) reach
+  have hidden : ∀ {x}, ¬ OpenName x → Unreferred (m.afterRow s store events).trace (.binding f.readAct x) :=
+    fun no => row_unreferred h.static plain row no
+  refine ⟨places, end_holds going.left places
+    (fun x _ mem => end_empty here (h.runsAt free reach) row _ (going.extras x mem)) ?_, ?_⟩
   · intro p held there _ q sel x mem
     have no : ¬ OpenName x := by
-      rcases going.left.apart x mem with ⟨_, absent⟩ | ⟨no, _⟩
-      · cases absent
+      rcases going.left.apart x mem with ⟨only, _⟩ | ⟨no, _⟩
+      · exact only.reserved
       · exact no
-    have hidden : Unreferred (m.afterRow s store events).trace (.binding f.readAct x) :=
-      row_unreferred h.static (machine_plain h.static (fun u src before step => h.contexts.places u _ src before (free u before) step) reach) row no
-    exact away_unreferred logged hidden there q sel
-  · refine going_leaves h.validity recording going rfl ?_ whole logged (fun _ mem => by cases mem)
+    exact away_unreferred logged (hidden no) there q sel
+  · refine going_leaves h.validity recording going rfl ?_ whole logged
+      (fun x mem => owed_unreferred quiet (hidden (going.extras x mem).reserved))
     intro x mem off
     obtain ⟨ver, there⟩ := present x mem
     exact absurd rfl (off (x, ver) there)
@@ -131,9 +136,9 @@ theorem operation_moment {env : Env} {start : EntryStart} {received : start.Form
     {store : Store} {events : List RowEvent} {ctl : Control SourcePt}
     (row : CallRow R src prior s f.readAct made earlier g strand store events ctl)
     {d : SymEdge (R.setting src)} {inputs : SValuation → Prop} {a : ArrivalAt (R.setting src)}
-    {first : List (Act (R.setting src))} {roots aside : List String}
+    {first : List (Act (R.setting src))} {extra roots aside : List String}
     (going : GoingFrom R src made earlier s g S inputs (some a) strand.reach d store events ctl
-      first [] [] roots aside b out)
+      first [] extra roots aside b out)
     (caller : d.dst.caller = g.point.caller)
     {U : State (R.setting src)} (state : R.stateAt src (SPt.of f.point) = some U)
     (fewer : ∀ x ∈ U.roots, ∃ y ∈ (S.applyAll d.acts).roots, y.1 = x.1) :
@@ -164,7 +169,7 @@ theorem operation_moment {env : Env} {start : EntryStart} {received : start.Form
         rw [going.acts] at hy
         refine False.elim ((left_roots hy).2 ?_)
         rw [eq]
-        exact mem)
+        exact List.mem_append_right _ mem)
     refine .inr ⟨_, _, _, _, _, _, _, row, rfl, ?_⟩
     unfold Reader.leftView
     dsimp only [leftOwed, List.nil_append]
@@ -275,19 +280,19 @@ theorem finish_scopes (laws : StateLaws (R.setting src)) (wf : S.WellFormed = tr
 ending here is absent after the remaining leaves, including on a back edge. -/
 theorem finish_walk (laws : StateLaws (R.setting src))
     {e : SymEdge (R.setting src)} {acts first taken late : List (Act (R.setting src))}
-    {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop} {roots : List String}
+    {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop} {extra roots : List String}
     (split : walkLeaves e acts = (late, first ++ taken))
-    (whole : taken ++ late = roots.map Act.leave)
+    (whole : taken ++ late = (extra ++ roots).map Act.leave)
     (walk : ActsTaken (R.setting src) S first a b inputs out) (kept : a.sameBut b)
     (wf : (S.applyAll first).WellFormed = true)
-    (formal : ∀ x ∈ roots, (S.applyAll first).formal? x = none)
+    (formal : ∀ x ∈ extra ++ roots, (S.applyAll first).formal? x = none)
     (follow : ∀ v, out v → CoversUnder (R.setting src) (S.applyAll first) b v →
       versionsFollow (R.setting src) (S.applyAll first) v b = true)
     (moment : R.Moment src m prior s f t (roots.map (Root.binding f.readAct)))
-    (leaves : ∀ rest, List.Perm rest (roots.map Act.leave) → ∃ last,
+    (leaves : ∀ rest, List.Perm rest ((extra ++ roots).map Act.leave) → ∃ last,
       LeavesIn f.readAct t.trace (roots.map (Root.binding f.readAct)) (S.applyAll first) rest b last)
     (holds : Reader.holdsAt (S.applyAll first) t.store b = true)
-    (same : SameOn (ReadUnder ((S.applyAll first).applyAll (roots.map Act.leave)) b) b.store m.store)
+    (same : SameOn (ReadUnder ((S.applyAll first).applyAll ((extra ++ roots).map Act.leave)) b) b.store m.store)
     (slots : SlotsAfterLeaves R src m prior s f (S.applyAll first) taken b out) :
     let T := (S.applyAll (walkLeaves e acts).2).readMeasures
     ∃ last vs view gone, ActsTaken (R.setting src) S (walkLeaves e acts).2 a last inputs vs ∧
@@ -304,7 +309,7 @@ theorem finish_walk (laws : StateLaws (R.setting src))
   have together := scopes_together split (fun act mem => all act (List.mem_append_left _ mem))
   rw [← whole] at leaves same
   obtain ⟨last, vs, more, eq, landed⟩ := finish_scopes (prior := prior) laws wf together leaves holds same
-    (fun v hv cover => by rw [whole]; exact leaves_follow roots formal (follow v hv cover)) slots
+    (fun v hv cover => by rw [whole]; exact leaves_follow (extra ++ roots) formal (follow v hv cover)) slots
   rw [split]
   dsimp only
   rw [State.applyAll_append]
@@ -317,6 +322,7 @@ theorem finish_walk (laws : StateLaws (R.setting src))
   rw [(leaves_same later measures.roots measures.known).1, ← State.applyAll_append, whole,
     ← State.applyAll_append] at mem
   obtain ⟨name, hn, equal⟩ := List.mem_map.mp ended
-  exact absurd ((Root.binding.inj equal).2 ▸ hn) (left_roots mem).2
+  apply (left_roots mem).2
+  exact List.mem_append_right _ ((Root.binding.inj equal).2 ▸ hn)
 
 end Kernel.DescribeProof.InPlaceCalls

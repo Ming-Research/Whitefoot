@@ -343,7 +343,7 @@ theorem receives_assignment {env : Env} {entryStart : EntryStart} {strand : Stra
     rw [← eq]
     exact ⟨rfl, rfl⟩
   rw [held] at going
-  exact operation_walk h free known ex ready arrives row here kept live shape.1 dst
+  exact operation_walk (extra := []) h free known ex ready arrives row here kept live shape.1 dst
     (by rw [dst, shape.2, here.caller]) call at_ split whole (SlotsAfterLeaves.empty empty) going
     (Opening.closed_rootless (Formed.target_rootless writes)) same follows
 

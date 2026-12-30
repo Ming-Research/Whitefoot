@@ -152,7 +152,7 @@ theorem discard_returns {w : Witness R} {permits : HostPermits} {env : Env}
     obtain ⟨⟨⟨pos, ph⟩, passed⟩, _, eq⟩ := List.mem_map.mp madeEdge
     rw [← eq]
     exact ⟨rfl, rfl⟩
-  exact operation_walk h free known so.execution ready arrives row here kept live source.1 dst
+  exact operation_walk (extra := []) h free known so.execution ready arrives row here kept live source.1 dst
     (by rw [dst, source.2, here.caller]) call at_ split whole (SlotsAfterLeaves.empty empty) going
     Opening.closed_nil ⟨rfl, rfl, rfl, fun _ _ _ _ => rfl⟩ follow
 
