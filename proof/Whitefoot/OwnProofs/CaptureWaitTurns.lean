@@ -149,11 +149,12 @@ theorem WaitingOn.resume [PointReading P]
   have after := before.tail step
   rw [turn] at step
   obtain ⟨w, hit, result⟩ := wait.turn look (n := ms (i+1)) step
-  obtain rfl := Option.some.inj (hit.symm.trans found)
+  have equal := Option.some.inj (hit.symm.trans found)
+  subst w
   rcases result with ⟨again, _, _⟩ | ⟨_, f, rest, _, frames, act, _⟩
   · cases again.mode with
     | all _ mode | one _ _ _ _ mode | guard _ mode => rw [run] at mode; contradiction
-  · have top : { f with point := p } ∈ w.frames := by rw [frames]; exact List.mem_cons_self
+  · have top : { f with point := p } ∈ z.frames := by rw [frames]; exact List.mem_cons_self
     exact saved.land (m := ms i) free after hit top act wait.edge wf shape fresh same
 
 end Kernel.CaptureArrival
