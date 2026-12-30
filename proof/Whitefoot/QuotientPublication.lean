@@ -46,7 +46,7 @@ private theorem admissible {t : Term} (arg : Argument t) :
   | binary _ _ left right =>
     exact ⟨⟨⟨left.1, right.1, trivial⟩, left.2, right.2, trivial⟩, left.2, right.2, trivial⟩
 
-private theorem unchanged {t : Term} (arg : Argument t) (z : Int) :
+theorem Argument.unchanged {t : Term} (arg : Argument t) (z : Int) :
     evalVal ρ (fr.bind idx z) t = evalVal ρ fr t := by
   have agree : CertAgree ρ fr [idx] [(idx, z)] [(idx, tK z)] :=
     cert_agree_cons (x := idx) (v := tK z) (z := z) cert_agree_nil (by simp) rfl
@@ -100,13 +100,13 @@ theorem division_holds {x y resultTerm : Term}
       (rLe (.sub x (.mul (tK ((z.toNat : Int) + 1)) y)) (tK (-1))) := by
     change evalRel ρ (fr.bind idx z)
       (.cmp .le (.sub a (.mul (.add (.name idx) (tK 1)) b)) (tK (-1))) = some true at guard
-    rw [evalRel, evalVal, evalVal, next, unchanged ha z, unchanged hb z, va, vb] at guard
+    rw [evalRel, evalVal, evalVal, next, ha.unchanged z, hb.unchanged z, va, vb] at guard
     rw [nat]
     exact guard
   have result : relHolds inv ctx lay env (rLe resultTerm (tK z.toNat)) := table z.toNat premise
   rw [nat] at result
   change evalRel ρ (fr.bind idx z) (.cmp .le q (.name idx)) = some true
-  rw [evalRel, unchanged hq z, vq, value]
+  rw [evalRel, hq.unchanged z, vq, value]
   exact result
 
 variable {occ : Occurrence} {v : String} {c : RangeClause}

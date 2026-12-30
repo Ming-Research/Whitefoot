@@ -1,4 +1,6 @@
 import Whitefoot.QuotientPublication
+import Whitefoot.StateProof.JudgedViews
+import Whitefoot.StateProof.Values
 
 /-! # The actual producers of quotient clauses [OP-17]
 
@@ -349,6 +351,78 @@ theorem published_new_binary {src : Source} (st : SiteState src) (name r a b : S
 
 #print axioms published_new_binary
 
+open StateProof StateProof.Growing StateProof.ValueActs in
+private theorem result_name {σ : StateSetting} (st : State σ)
+    (name r : String) (args : List String) (ty : σ.Ty)
+    (wf : st.WellFormed = true) (free : st.has "%quotient bound" = false)
+    (named : name ≠ "%quotient bound") (fresh : st.fresh name = true) :
+    (st.applyRow name r args ty).canon name ≠ "%quotient bound" := by
+  obtain ⟨new, unaliased, _, _⟩ := fresh_parts fresh
+  obtain ⟨T, eq⟩ : ∃ T, T = st.applyRow name r args ty := ⟨_, rfl⟩
+  rw [← eq]
+  unfold State.applyRow at eq
+  dsimp only at eq
+  split at eq
+  · rename_i m found
+    have mem := List.mem_of_find?_eq_some found
+    rw [eq, alias_canon_self new (fun e => not_named new mem e.symm) (wf_canon wf m mem)]
+    exact not_named free mem
+  · have rels : ∃ l, RelsAdded (st.addValue name (.row r (args.map st.canon)) ty) l .row T := by
+      rw [eq]
+      exact ⟨_, foldl_relsAdded (src := .row) (fun s r i => ⟨_, rfl⟩) _ _⟩
+    obtain ⟨_, added⟩ := rels
+    unfold State.canon
+    rw [added.aliases, addValue_aliases, Option.isNone_iff_eq_none.mp unaliased]
+    exact named
+
+/-- Formation supplies operand nodes, including the targets of aliases.
+The binder must be absent from the input nodes and distinct from the
+written result. These conditions also protect evaluation under binding. -/
+theorem formed_arguments {σ : StateSetting} (st : State σ) (name r a b : String) (ty : σ.Ty)
+    (wf : st.WellFormed = true) (free : st.has "%quotient bound" = false)
+    (named : name ≠ "%quotient bound")
+    (formed : (Act.row name r [a,b] ty).formedIn st = true) :
+    Argument (st.termOf a) ∧ Argument (st.termOf b) ∧
+      (st.perform (.row name r [a,b] ty)).canon name ≠ "%quotient bound" := by
+  have parts : (st.fresh name && [a,b].all st.readsVal &&
+      st.operandTypes r ([a,b].map st.canon)) = true := formed
+  simp only [Bool.and_eq_true, List.all_eq_true] at parts
+  have operand (x : String) (mem : x ∈ [a,b]) : Argument (st.termOf x) := by
+    have read : st.isVal (st.canon x) = true := parts.1.2 x mem
+    obtain ⟨n, node, eq, _⟩ := StateProof.isVal_mem read
+    exact term_argument st x (fun h => StateProof.ValueActs.not_named free node (eq.trans h))
+  exact ⟨operand a List.mem_cons_self, operand b (by simp),
+    result_name st name r [a,b] ty wf free named parts.1.1⟩
+
+theorem published_formed_binary {src : Source} (st : SiteState src) (name r a b : String)
+    (ty : (siteStateSetting src).Ty) (wf : st.WellFormed = true)
+    (free : st.has "%quotient bound" = false) (named : name ≠ "%quotient bound")
+    (formed : (Act.row name r [a,b] ty).formedIn st = true)
+    (key : (rowKeyParts r).1 ∈ ["/", "%", "ishr", "/checked", "%checked"])
+    {f : Fact} (hit : f ∈ (siteAct st (.row name r [a,b] ty)).facts) (newFact : f ∉ st.facts) :
+    Published [f] := by
+  obtain ⟨left, right, result⟩ := formed_arguments st name r a b ty wf free named formed
+  refine published_new_binary st name r a b ty hit newFact ?_
+  intro occ read
+  have spell := (readOccurrence_spec read).1
+  have useOp (o : Op) (h : OpFamily.ofSpelling? (rowKeyParts r).1 = some (.op o)) :
+      occ.op = o := by
+    exact OpFamily.op.inj (Option.some.inj (spell.symm.trans h))
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at key
+  rcases key with k | k | k | k | k
+  · rw [useOp .div (by rw [k]; decide +kernel)]
+    exact .division
+  · rw [useOp .rem (by rw [k]; decide +kernel)]
+    exact .remainder left right
+  · rw [useOp .ishr (by rw [k]; decide +kernel)]
+    exact .shift left right
+  · rw [useOp .divChecked (by rw [k]; decide +kernel)]
+    exact .checkedDivision result
+  · rw [useOp .remChecked (by rw [k]; decide +kernel)]
+    exact .checkedRemainder left right
+
+#print axioms published_formed_binary
+
 /-- At a single binary step the absence of a matching predecessor in
 RowPath.first supplies freshness of the fact. The operand restrictions
 refer to the state at that exact prefix. -/
@@ -359,15 +433,18 @@ theorem published_binary_step {src : Source} (code : SrcCode (siteStateSetting s
     (made : siteTransferRule derive (fun q => (SoloTable.prefixTable code derive pre).lookup q)
       (SymCode.into code point) = some raw)
     (hit : f ∈ raw.facts) (fresh : ¬ EarlierRow code derive pre point f)
-    (positions : ∀ st, (SoloTable.prefixTable code derive pre).lookup d = some st →
-      ∀ occ, readOccurrence (σ := siteStateSetting src) MT.ownedTy? st r [a,b] = some occ →
-        BinaryPositions (st.termOf a) (st.termOf b) ((st.perform (.row name r [a,b] ty)).canon name) occ.op) :
+    (named : name ≠ "%quotient bound")
+    (key : (rowKeyParts r).1 ∈ ["/", "%", "ishr", "/checked", "%checked"])
+    (input : ∀ st, (SoloTable.prefixTable code derive pre).lookup d = some st →
+      st.WellFormed = true ∧ st.has "%quotient bound" = false ∧
+        (Act.row name r [a,b] ty).formedIn st = true) :
     Published [f] := by
   rw [edge] at made
   change ((SoloTable.prefixTable code derive pre).lookup d).map
     (fun st => siteAct st (.row name r [a,b] ty)) = some raw at made
   obtain ⟨st, lookup, rfl⟩ := Option.map_eq_some_iff.mp made
-  refine published_new_binary st name r a b ty hit ?_ (positions st lookup)
+  obtain ⟨wf, free, formed⟩ := input st lookup
+  refine published_formed_binary st name r a b ty wf free named formed key hit ?_
   intro old
   exact fresh ⟨d, by rw [edge]; exact List.mem_cons_self, st, lookup, f, old, [], rfl⟩
 

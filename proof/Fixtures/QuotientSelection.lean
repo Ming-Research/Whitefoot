@@ -290,6 +290,21 @@ example (x : String) :
   · exact fun h => h.2 (show Term.isBoundIn [x] (.name x) from List.mem_cons_self)
   · exact fun h => h.2.1 List.mem_cons_self
 
+/-- Structural admissibility alone would allow the bound name. Formation
+and the node exclusion also give equality of all three evaluations. -/
+example {σ : StateSetting} (st : State σ) (name a b : String) (ty : σ.Ty)
+    (wf : st.WellFormed = true) (free : st.has "%quotient bound" = false)
+    (named : name ≠ "%quotient bound")
+    (formed : (Act.row name "/" [a,b] ty).formedIn st = true)
+    (fr : RelFrame σ.toRelSetting) (z : Int) :
+    let v := (st.perform (.row name "/" [a,b] ty)).canon name
+    let bound := fr.bind "%quotient bound" z
+    evalVal _ bound (st.termOf a) = evalVal _ fr (st.termOf a) ∧
+    evalVal _ bound (st.termOf b) = evalVal _ fr (st.termOf b) ∧
+    evalVal _ bound (.name v) = evalVal _ fr (.name v) := by
+  obtain ⟨left, right, result⟩ := formed_arguments st name "/" a b ty wf free named formed
+  exact ⟨left.unchanged z, right.unchanged z, (Argument.named result).unchanged z⟩
+
 /-- The checked payload may use a previous result's canonical name.
 The client supplies no freshness equations for canonical names. -/
 example {src : Source} (st : SiteState src) (name a b : String) (ty : (siteStateSetting src).Ty)
