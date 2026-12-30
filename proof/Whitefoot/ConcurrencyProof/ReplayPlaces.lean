@@ -332,7 +332,7 @@ theorem outsideWindows_step {z : StrandId} (s : Strand P) (ctl : Control P)
     (parent : ∀ p ps, rest = p :: ps → receiver.origin = p.origin → z <+: p.act.1) :
     (windowStrand s (receiver :: rest) ctl (some b)).windows.filter (outsideWindow z) =
       s.windows.filter (outsideWindow z) := by
-  let pending := if b.operation.isNone then s.windows.filter (·.1 != b.caller) else s.windows
+  let pending := if ctl.returnsWindow then s.windows.filter (·.1 != b.caller) else s.windows
   have keep : pending.filter (outsideWindow z) = s.windows.filter (outsideWindow z) := by
     unfold pending
     split
@@ -361,18 +361,63 @@ private theorem windowReceiver {C : Type} [Code C P] {c : C} {before after : Sto
     f.origin = g.origin ∧ b.caller = g.act := by
   by_cases same : f.origin = g.origin
   · refine ⟨same, ?_⟩
-    cases entry : Code.windowEntry c f.point g.point with
+    cases entry : windowApplication c before s f g with
     | none =>
-      cases ctl <;> simp [windowBoundary, same, guard, entry, Option.bind_eq_some_iff] at recorded
+      cases ctl <;> simp [windowBoundary, Control.returnsWindow, same, guard, entry, Option.bind_eq_some_iff] at recorded
       obtain ⟨_, _, rfl⟩ := recorded
       rfl
     | some desc =>
-      obtain ⟨op, names, direct⟩ := desc
-      cases ctl <;> simp [windowBoundary, same, guard, entry, Option.bind_eq_some_iff] at recorded
-      all_goals
-        obtain ⟨_, _, rfl⟩ := recorded
-        rfl
+      obtain ⟨op, operands, direct⟩ := desc
+      cases ctl <;> simp [windowBoundary, same, guard, entry] at recorded <;> subst b <;> rfl
   · cases ctl <;> simp [windowBoundary, same, guard] at recorded
+
+/-- A return within one origin removes all entries owed to the receiver.
+The only possible insertion is for its own caller. This also covers a
+supplied final row following an earlier operation in the same call. -/
+theorem returnWindowKey {C : Type} [Code C P] (c : C) (before after : Store)
+    (s : Strand P) (f g : Frame P) (gs : List (Frame P)) (results : List Owned)
+    (same : f.origin = g.origin) (x : ActId × List WindowExtent)
+    (mem : x ∈ (windowStrand { s with steps := s.steps + 1 } (g :: gs) (.ret results)
+      (windowBoundary c before after s f (g :: gs) (.ret results))).windows) :
+    (x ∈ s.windows ∧ x.1 ≠ g.act) ∨
+      ∃ p ps, gs = p :: ps ∧ g.origin = p.origin ∧ x.1 = p.act := by
+  cases h : windowBoundary c before after s f (g :: gs) (.ret results) with
+  | none =>
+    rw [h] at mem
+    change x ∈ s.windows at mem
+    have absent : s.windows.lookup g.act = none := by
+      cases app : windowApplication c before s f g with
+      | none =>
+        cases prior : s.windows.lookup g.act with
+        | none => rfl
+        | some old => simp [windowBoundary, same, guard, app, Control.returnsWindow, prior] at h
+      | some desc =>
+        obtain ⟨op, operands, direct⟩ := desc
+        simp [windowBoundary, same, guard, app] at h
+    left
+    refine ⟨mem, fun eq => ?_⟩
+    have off := List.lookup_eq_none_iff.mp absent x mem
+    simp [eq] at off
+  | some b =>
+    rw [h] at mem
+    have caller := (windowReceiver h).2
+    have kept (hx : x ∈ s.windows.filter (·.1 != b.caller)) :
+        x ∈ s.windows ∧ x.1 ≠ g.act := by
+      rw [caller] at hx
+      exact ⟨(List.mem_filter.mp hx).1, bne_iff_ne.mp (List.mem_filter.mp hx).2⟩
+    cases gs with
+    | nil => exact .inl (kept mem)
+    | cons p ps =>
+      by_cases stop : (g.origin != p.origin || b.changes.isEmpty) = true
+      · simp only [windowStrand, ite_eq_left stop] at mem
+        exact .inl (kept mem)
+      · simp only [windowStrand, ite_eq_right stop, List.mem_cons] at mem
+        rcases mem with rfl | old
+        · have eq : g.origin = p.origin := by
+            by_contra diff
+            exact stop (Bool.or_eq_true_iff.mpr (.inl (bne_iff_ne.mpr diff)))
+          exact .inr ⟨p, ps, rfl, eq, rfl⟩
+        · exact .inl (kept (List.mem_filter.mp old).1)
 
 /-- Returning from a member to a sibling or the starter delivers no
 ordinary call boundary, even if the resumed point names a window row. -/

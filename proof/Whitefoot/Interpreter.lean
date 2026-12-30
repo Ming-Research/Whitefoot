@@ -895,25 +895,39 @@ def Store.windowHolders (store : Store) (act : ActId) : List Root :=
 
 /-- Resolve parameters while the supplied activation and the original
 operands still exist. A moved owner has its own binding in that activation. -/
+def windowApplication [Code C P] (c : C) (before : Store) (st : Strand P)
+    (f g : Frame P) : Option (WinOp × List Place × Bool) := do
+  let (op, names, direct) ← Code.windowEntry c f.point g.point
+  let operands ← names.mapM fun x => do
+    let p := st.reached (Place.binding f.act x)
+    if op == .freeEmpty then return p
+    let some (.ref q _) := before.get? p | none
+    return st.reached q
+  return (op, operands, direct)
+
+def Control.returnsWindow : Control P → Bool
+  | .ret _ => true
+  | _ => false
+
+/-- A tail transfer preserves the receiving activation. Even when the
+last row is supplied it must deliver earlier changes owed to that caller.
+Scope exit records the operation while its continuation still runs. -/
 def windowBoundary [Code C P] (c : C) (before after : Store) (st : Strand P)
     (f : Frame P) (callers : List (Frame P)) (ctl : Control P) : Option WindowBoundary :=
   match ctl with
   | .ret .. | .scopeExit .. => do
     let g :: _ := callers | none
-    -- In-order member frames share the strand but have distinct origins.
     guard (f.origin == g.origin)
-    match Code.windowEntry c f.point g.point with
-    | some (op, names, direct) =>
-      let operands ← names.mapM fun x => do
-        let p := st.reached (Place.binding f.act x)
-        if op == .freeEmpty then return p
-        let some (.ref q _) := before.get? p | none
-        return st.reached q
+    let prior := if ctl.returnsWindow then st.windows.lookup g.act else none
+    match windowApplication c before st f g with
+    | some (op, operands, direct) =>
       let changes := operands.filterMap after.windowExtent
-      return ⟨g.act, before.windowHolders g.act, some op, direct, operands, changes⟩
+      let final := match prior with
+        | none => changes
+        | some old => mergeExtents old changes
+      return ⟨g.act, before.windowHolders g.act, some op, direct, operands, final⟩
     | none =>
-      let .ret _ := ctl | none
-      let changes ← st.windows.lookup g.act
+      let changes ← prior
       return ⟨g.act, before.windowHolders g.act, none, false, [], changes⟩
   | _ => none
 
@@ -967,13 +981,13 @@ def rowStamp [Code C P] (c : C) (before after : Store) (st : Strand P)
     (f : Frame P) (fs : List (Frame P)) (ctl : Control P) : WindowStamp :=
   windowStamp before fs (windowBoundary c before after st f fs ctl)
 
-/-- An operation contributes to the next outer return. An ordinary
+/-- An operation contributes to the next outer return. Every
 return discharges its own entry before passing the final extents on. -/
 def windowStrand (st : Strand P) (callers : List (Frame P)) (ctl : Control P)
     (boundary : Option WindowBoundary) : Strand P :=
   { st with windows := match ctl, callers, boundary with
     | .ret _, receiver :: rest, some b | .scopeExit .., receiver :: rest, some b =>
-      let pending := if b.operation.isNone then st.windows.filter (·.1 != b.caller) else st.windows
+      let pending := if ctl.returnsWindow then st.windows.filter (·.1 != b.caller) else st.windows
       match rest with
       | [] => pending
       | parent :: _ =>
