@@ -73,7 +73,7 @@ private theorem pairs {y : StrandId} {hs : List ObjId} {ws : List (Place × Held
     (ok : writePairs m y hs ws = .ok n) (plain : ∀ v, (∃ p, (p, v) ∈ ws) → v.Plain) : n.Plain :=
   quiet h (writePairs_strands ok) (.ofPairs ok) plain (RefsOpen.ofPairs ok plain)
 
-private theorem finish (h : m.Plain) (e : Option Held) : ({ m with ended := e } : Machine P).Plain := keep h rfl rfl
+private theorem finish (h : m.Plain) (e : Option (List Held)) : ({ m with ended := e } : Machine P).Plain := keep h rfl rfl
 
 private theorem still (h : m.Plain) (same : n.strands = m.strands) (q : Still m.store n.store)
     (trace : RefsOpen m n) : n.Plain :=

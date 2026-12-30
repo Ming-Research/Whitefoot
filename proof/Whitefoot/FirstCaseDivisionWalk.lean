@@ -30,7 +30,7 @@ namespace Kernel
 /-- The walk's test where no source has a step: the execution ended with
 status 0. -/
 def endsWithStatusZero (_ : Unit) (m : Machine SourcePt) : Bool :=
-  m.ended == some (.owned (exitStatusValue 0))
+  m.ended == some [(.owned (exitStatusValue 0))]
 
 private def divisionFrontier : List (List Nat) :=
   lit% pathsAt guardedDivisionCode ({} : Env).unordered 18 (Machine.start guardedDivisionCode)

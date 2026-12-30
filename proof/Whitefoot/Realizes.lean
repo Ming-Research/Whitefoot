@@ -4723,15 +4723,6 @@ theorem EntryRealized.empty {C P : Type} [Code C P] {c : C} {tc : TypeCells Ty} 
     · rintro q ⟨x, h, _⟩; rw [none] at h; cases h
     · intro q h; simp [writeEntryPlaces, row] at h
 
-/-- Whether the entry function has at most one result. The machine ends an
-execution with one value (`Machine.ended`), so the statements of this part
-speak of such an entry; an entry with several results [PROG-3] is covered once
-the machine's end carries them. -/
-def entryReturnsOne (prog : OwnProgram Ty) : Bool :=
-  match prog[0]? with
-  | some b => decide (b.results.length ≤ 1)
-  | none => true
-
 /-- Each creation at this machine uses the walk of its declared type. -/
 abbrev CreationsWalkAt {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
     (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty) (m : Machine P) : Prop :=
@@ -5351,7 +5342,7 @@ def RealizesOn {C P : Type} [Code C P] [PointReading P] (on : Machine P → Prop
   rowsCover tc pr prog = true ∧ writesFromRows prog = true ∧ refArgsApart tc pr prog = true ∧
   namesFormed prog = true ∧
   (nodeOf (Code.entry c) = some (0, 0) ∧ ∀ a, PointReading.act (Code.entry (P := P) c) a = a) ∧
-  (EntryRealized c tc prog nodeOf ∧ entryReturnsOne prog = true) ∧
+  EntryRealized c tc prog nodeOf ∧
   (∀ m, on m → RowsRealizeAt c env tc pr prog nodeOf val m) ∧
   ((∀ m, on m → CreationsWalkAt c env tc prog nodeOf m) ∧
     ∀ m, on m → HostValuesFitAt c env tc pr prog nodeOf val m) ∧
@@ -5401,8 +5392,7 @@ left. Calls bind distinct names and source
 names avoid the machine's bindings (`namesFormed`). That the program writes no
 measure is the judgment's [TYPE-2] (`writesMeasure`). Its entry is node 0 of
 the entry function. What its execution starts with is what a caller of that
-function establishes (`EntryRealized`), and the function has at most one
-result (`entryReturnsOne`).
+function establishes (`EntryRealized`).
 
 The execution clauses cover machines with `NoneTaken`, including the machine
 about to launch the first group that takes its permission. At such a machine
