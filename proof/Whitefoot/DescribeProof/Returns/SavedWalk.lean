@@ -49,19 +49,12 @@ theorem saved_walk_of_edits {Z : Root → Prop} {D : Place → Prop}
     (slots : ∀ p el tp tail a b r, WalkStart σ idx ty h path p el tail →
       ownedAt before p = some a → ownedAt after p = some b →
       walkPath σ idx a el tail = some (r, tp) → dest = p.below r → tail ≠ [] → SlotsAbove σ el a b r)
-    (leaf : ∀ p a r, ownedAt before p = some a → dest = p.below r → r ≠ [] →
-      (a.at? r).isSome = true → (ownedAt after dest).isSome = true ∨ ReferencesSelect.room a r = true) :
+    (laws : StateLaws σ) (live : ReferentThere σ before ty h) :
     SavedWalk σ before after idx ty h path dest := by
   intro p el tp tail a r start here walk eq nonempty
   have ne := walk_ne_nil nonempty walk
   obtain ⟨b, there, heads⟩ := saved_ancestors kept root free here eq ne
   refine ⟨b, there, heads, slots p el tp tail a b r start here there walk eq nonempty, ?_⟩
-  intro present
-  rcases leaf p a r here eq ne present with live | room
-  · left
-    rw [eq] at live
-    unfold Place.below at live
-    rwa [ownedAt_suffix, there, Option.bind_some] at live
-  · exact .inr room
+  exact fun _ => .inr (first_walk_room laws live start here walk nonempty)
 
 end Kernel.DescribeProof.Returns
