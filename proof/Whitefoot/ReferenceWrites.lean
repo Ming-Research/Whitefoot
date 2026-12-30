@@ -99,3 +99,105 @@ theorem atoms {ns : List Tree} {cont : List Held → Row SourcePt}
 
 end Keeps
 end Kernel.ReferenceRoots
+
+namespace Kernel.ReferenceRoots
+
+/-- Resolve a direct borrow at its formation point. A single subscript
+changes the path. It cannot change the root. -/
+def directRoot (scope : List (String × String)) (p : Tree) : Option String :=
+  match p.kids with
+  | [.node "pbase" [.leaf x]] => scope.lookup x.text
+  | [.node "pbase" [.leaf x], .node "psuffix" [.leaf _, .node "atom" _, .leaf _]] =>
+    scope.lookup x.text
+  | _ => none
+
+def borrowedRoot (prm : RowParams) (src : Source) (scope : List (String × String))
+    (e : Tree) : Option String :=
+  match e.kids with
+  | [.node "atom" [.node "borrow_expr" [_, p]]] =>
+    if (runBorrow? p).isNone && (measured? prm src p).isNone then directRoot scope p else none
+  | _ => none
+
+namespace Keeps
+
+variable {code : SiteCode} {inside : Option MemberAt} {a : ActId} {r : String}
+  {prm : RowParams} {src : Source} {scope : List (String × String)} {fuel : Nat}
+
+private theorem slot {sub : Subscript} {i : Nat} {k : Place → Row SourcePt}
+    (rest : ∀ path, Keeps code inside a (k ⟨.binding a r, path⟩)) :
+    Keeps code inside a (withSlot sub (.binding a r) i k) := by
+  simp only [withSlot]
+  repeat' first
+    | exact rest _
+    | (apply read; intro)
+    | exact outside _
+    | split
+
+theorem direct {p : Tree} {k : KeyedPlace → Row SourcePt}
+    (resolved : directRoot scope p = some r)
+    (rest : ∀ path, Keeps code inside a (k ⟨⟨.binding a r, path⟩, []⟩)) :
+    Keeps code inside a (withPlace prm src a scope fuel p k) := by
+  cases fuel with
+  | zero => exact outside _
+  | succ fuel =>
+    unfold directRoot at resolved
+    split at resolved
+    · rename_i x shape
+      rw [withPlace, shape]
+      simp only [resolved]
+      cases fuel with
+      | zero => exact outside _
+      | succ => exact rest []
+    · rename_i x l ak u shape
+      rw [withPlace, shape]
+      simp only [resolved]
+      cases fuel with
+      | zero => exact outside _
+      | succ fuel =>
+        rw [withSteps]
+        apply atom
+        intro h
+        split
+        · split
+          · apply slot
+            intro path
+            cases fuel with
+            | zero => exact outside _
+            | succ => exact rest path
+          · exact outside _
+        · exact outside _
+    · cases resolved
+
+theorem borrow {e : Tree} {k : Held → Row SourcePt}
+    (resolved : borrowedRoot prm src scope e = some r)
+    (rest : ∀ path, Keeps code inside a (k (.ref ⟨.binding a r, path⟩))) :
+    Keeps code inside a (withExpr prm src a scope fuel e k) := by
+  unfold borrowedRoot at resolved
+  split at resolved
+  · rename_i op p shape
+    split at resolved
+    · rename_i plain
+      simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at plain
+      cases fuel with
+      | zero => simp only [withExpr, shape, withAtom]; exact outside _
+      | succ fuel =>
+        simp only [withExpr, shape, withAtom, Tree.kids, plain.1, plain.2]
+        apply direct resolved
+        exact rest
+    · cases resolved
+  · cases resolved
+
+theorem bindBorrow {roots : List String} {pt : SourcePt} {e : Tree} {dest : String}
+    {next : Row SourcePt} (homes : Homes roots a pt)
+    (resolved : borrowedRoot prm src scope e = some r) (mem : r ∈ roots)
+    (rest : Keeps code pt.inside a next) :
+    Keeps code pt.inside a (withExpr prm src a scope fuel e fun h =>
+      .write (.binding a dest) h next) :=
+  borrow resolved fun path => write (fun _ => homes.borrow mem path) rest
+
+#print axioms direct
+#print axioms borrow
+#print axioms bindBorrow
+
+end Keeps
+end Kernel.ReferenceRoots

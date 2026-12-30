@@ -4,7 +4,7 @@ import Whitefoot.SiteLaunches
 import Whitefoot.ReferenceListing
 import Whitefoot.ReferenceProgress
 import Whitefoot.ReferenceOrigins
-import Whitefoot.ReferenceHomes
+import Whitefoot.ReferenceWrites
 import Whitefoot.ConcurrencyProof.JoinsOwed
 
 /-! # Accesses through outer references, on the machine
@@ -391,6 +391,21 @@ theorem indexedHomes : ReferenceRoots.sharedNames indexed.code indexedRoots = tr
 #guard !(ReferenceRoots.sharedNames indexed.code [binderName "r" [2]])
 -- The declaration inside the branch is outside the scope of its enclosing launch.
 #guard !(ReferenceRoots.sharedNames indexed.code [binderName "k" [3, 0, 1]])
+
+/-- Resolve the same borrow operands the source rows evaluate. Use the
+member parameters only for the assignments inside the groups. -/
+def borrowAt (code : SiteCode) (pos : SPos) : Option String := do
+  let fn ← code.base.source.fn? "main"
+  let binding ← sourceBindingAt fn pos
+  let e ← binding.value
+  ReferenceRoots.borrowedRoot code.base.params code.base.source (scopeAt fn pos) e
+
+#guard borrowAt (rebound 4).code [2] == some (binderName "x" [0])
+#guard borrowAt (rebound 4).code.marking [5] == some (binderName "y" [1])
+#guard borrowAt (rebound 5).code.marking [5] == some (binderName "y" [1])
+#guard borrowAt indexed.code [2] == some (binderName "a" [0])
+#guard borrowAt indexed.code.marking [3, 0, 0] == some (binderName "a" [0])
+#guard (borrowAt indexed.code.marking [6]).isNone
 
 #print axioms reboundFourHomes
 #print axioms reboundFiveHomes
