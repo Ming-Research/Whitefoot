@@ -1,3 +1,4 @@
+import Fixtures.FrameReads
 import Fixtures.OwnershipStrands
 import Fixtures.OwnershipAtomic
 import Fixtures.OwnershipHostTesting
@@ -62,6 +63,36 @@ private def acquisition : Option Bool := do
     n.store.root? r == waiting.store.root? r
 
 #guard acquisition == some true
+
+/-- The false observation blocks until the other child claims the word.
+The reset, new read and acquisition are three separate turns. -/
+private def guardRetry : Option Bool := do
+  let code := Probe.FrameReads.claimedByAnother
+  let env := Env.unordered {}
+  let entered ← Probe.ConcurrencyLemmas.afterSources code env
+    (Probe.FrameReads.started ++ [.strand [1]])
+  let child ← entered.strand? [1]
+  let .atomic o _ [] dest := child.mode | none
+  let someFrame ← child.frames.head?
+  let observed ← stepAt code env entered (.strand [1])
+  guard (stepAt code env observed (.strand [1])).isNone
+  let changed ← stepAt code env observed (.strand [0])
+  let reset ← stepAt code env changed (.strand [1])
+  let again ← reset.strand? [1]
+  let .atomic other _ [] saved := again.mode | none
+  let waiting ← again.frames.head?
+  let reread ← stepAt code env reset (.strand [1])
+  let ready ← reread.strand? [1]
+  let .atomic _ _ [(_, count)] point := ready.mode | none
+  let acquired ← stepAt code env reread (.strand [1])
+  let done ← acquired.strand? [1]
+  let .run := done.mode | none
+  let last ← done.frames.head?
+  return other == o && saved == dest && point == dest && count == 1 &&
+    waiting.act == someFrame.act && waiting.point == someFrame.point &&
+    last.act == someFrame.act && last.point == dest && done.holding.contains o
+
+#guard guardRetry == some true
 
 private def production (code : Lowered) : Option (Bool × Bool × Bool) := do
   let m ← stepBy code OwnHost.nine (Machine.start code) []
