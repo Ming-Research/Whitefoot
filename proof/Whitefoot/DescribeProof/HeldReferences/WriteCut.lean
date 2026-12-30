@@ -72,6 +72,42 @@ theorem edge_write_cut (covered : StepStaysCovered) (formed : AcceptedCodeFormed
   obtain ⟨alive, was⟩ := here v given cover
   exact ⟨entry, write.1, alive, was trivial⟩
 
+open StateProof in
+/-- The batch supplies the next write. Its fresh names cannot change
+the prefix's references or the valuation of any of its facts. -/
+theorem filled_after_prefix (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
+    (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src)
+    {p : SPt} {pre post : List (Act (R.setting src))}
+    (listed : (p, some S, pre ++ .through ref path what ver :: post) ∈ (R.symbolic src).transfers (R.derives src))
+    (wf : S.WellFormed = true) {b c : ArrivalAt (R.setting src)} {out : SValuation → Prop}
+    (taken : ActsTaken (R.setting src) S pre a b held out)
+    (initial : ∀ u, held u → CoversUnder (R.setting src) S a u → AtPoint True S u a)
+    {batch : List (String × Option Held)} (given : out v)
+    (fresh : ∀ n ∈ (S.applyAll pre).nodes, batch.lookup n.name = none)
+    (cover : CoversUnder (R.setting src) (S.applyAll pre) b (v.supply batch))
+    (write : ActTaken (R.setting src) (S.applyAll pre) (v.supply batch) b c (.through ref path what ver)) :
+    ThroughFilled (S.applyAll pre) (v.supply batch) b ref path what := by
+  have before : CoversUnder (R.setting src) (S.applyAll pre) b v := by
+    have same := evalAll_supply v (S.applyAll pre) batch fresh
+    obtain ⟨ht, hp, hc, hr, hf⟩ := cover
+    refine ⟨ht, hp, hc, ?_, ?_⟩
+    · rw [same] at hr
+      exact hr
+    · intro fact mem active
+      have valid := hf fact mem active
+      rw [same] at valid
+      exact valid
+  have ok := transfers_formed R src accepts know.reads _ _ _ listed
+  rw [FormsProof.actsFormed_append, Bool.and_eq_true] at ok
+  have well := (Identities.acts_ok know.laws pre S wf ok.1).2
+  obtain ⟨_, _, _, here⟩ := prefix_with_names know accepts plain
+    (fun (_ : True) => typed_steps know accepts) (pre := pre) listed wf taken initial
+  obtain ⟨lasts, was⟩ := here v given before
+  obtain ⟨⟨A, al, _⟩, typed⟩ := typed_supply well before lasts (was trivial) fresh
+  obtain ⟨_, kept, _⟩ := transfer_kept know accepts plain listed
+  have next := (actsKept_append (xs := pre) kept).2
+  exact through_filled_at_cut know.laws well next.1 next.2.1 cover al typed.1 write
+
 /-- A surviving binding of the original capture, possibly distinct
 from the parameter that supplied it. -/
 def CaptureHolder {σ : StateSetting} (T : State σ) (u : SValuation) (b : ArrivalAt σ) (d : FormalReads) : Prop :=
