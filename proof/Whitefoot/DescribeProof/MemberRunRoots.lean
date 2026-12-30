@@ -148,7 +148,7 @@ theorem Located.mapsFamily {c : SiteCode} (h : Located c m) {a d base : ActId} {
   intro zs
   induction zs with
   | nil =>
-    intro b old same
+    intro _ b old same
     change Root.binding b name = .binding a n at same
     cases same
     exact old
