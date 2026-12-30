@@ -8,6 +8,22 @@ open WindowRecords WinFacts StateProof.WindowChanges
 
 variable {I : ChapterInput}
 
+/-- Both calls must succeed at the same window type. The second call
+uses the first call's stored window, including its new logical length. -/
+theorem stored_takeBack_after_placeBack {t e : Ty} {before placed after unit result : Owned}
+    {windows : List Owned}
+    (put : I.rowStored WinOp.placeBack.spelling [(.owned t, before), (.owned e, placed)] = some ([after], unit))
+    (take : I.rowStored WinOp.takeBack.spelling [(.owned t, after)] = some (windows, result)) :
+    result = placed := by
+  obtain ⟨_, ts, putOut, types, _, _, write, stored, _⟩ := stored_some (row := winPlaceBack) rfl put
+  obtain ⟨_, us, takeOut, more, _, _, read, _, returned⟩ := stored_some (row := winTakeBack) rfl take
+  have pair : [t, e] = ts := Option.some.inj types
+  have single : [t] = us := Option.some.inj more
+  subst ts
+  subst us
+  exact returned.symm.trans (takeBack_after_placeBack machine_headsFollowShapes machine_readsBack
+    (t := t) (e := e) (before := before) (placed := placed) write stored read)
+
 /-- Fix the operation before reading the record's operands. -/
 private def Leaves (I : ChapterInput) (op : WinOp) : Prop :=
   ∀ (x : String) (os : List (MT × Owned)) (ws : List Owned) (r a b : Owned) (k i : Nat) (ty : MT),

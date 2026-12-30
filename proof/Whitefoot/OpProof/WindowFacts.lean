@@ -901,10 +901,10 @@ theorem takeBack_admits {tys : List Ty} (h : (winTakeBack.admits tys).isSome = t
       next => simp at h
   · exact absurd h (by simp [winTakeBack])
 
-theorem takeBack_eval {lay : Layouts} {t : Ty} {vs : List Owned} {res : WinResult}
+theorem takeBack_result {lay : Layouts} {t : Ty} {vs : List Owned} {res : WinResult}
     (h : winTakeBack.eval lay [t] vs = some res) :
     ∃ w L v x w', vs = [w] ∧ viewOf lay t w = some (L, v) ∧ v.elems.getLast? = some x ∧
-      L.store w { v with elems := v.elems.dropLast } = some w' ∧ res.windows = [w'] := by
+      L.store w { v with elems := v.elems.dropLast } = some w' ∧ res.windows = [w'] ∧ res.result = x := by
   rcases vs with _ | ⟨w, _ | ⟨w2, vs⟩⟩
   all_goals first | (simp [winTakeBack] at h; done) | skip
   simp only [winTakeBack] at h
@@ -916,7 +916,40 @@ theorem takeBack_eval {lay : Layouts} {t : Ty} {vs : List Owned} {res : WinResul
   try simp only [Option.pure_def] at h
   have hres := Option.some.inj h
   subst hres
-  exact ⟨w, L, v, x, w', rfl, hv, hx, hs, rfl⟩
+  exact ⟨w, L, v, x, w', rfl, hv, hx, hs, rfl, rfl⟩
+
+theorem takeBack_eval {lay : Layouts} {t : Ty} {vs : List Owned} {res : WinResult}
+    (h : winTakeBack.eval lay [t] vs = some res) :
+    ∃ w L v x w', vs = [w] ∧ viewOf lay t w = some (L, v) ∧ v.elems.getLast? = some x ∧
+      L.store w { v with elems := v.elems.dropLast } = some w' ∧ res.windows = [w'] := by
+  obtain ⟨w, L, v, x, w', inputs, view, last, store, windows, _⟩ := takeBack_result h
+  exact ⟨w, L, v, x, w', inputs, view, last, store, windows⟩
+
+/-- The next take reads the element at the old logical length. No
+assumption on the earlier elements or on the physical head is needed. -/
+theorem takeBack_after_placeBack {lay : Layouts} (hh : Layouts.HeadsFollowShapes lay)
+    (hrb : Layouts.ReadsBack lay) {t e : Ty} {before placed after : Owned} {put take : WinResult}
+    (write : winPlaceBack.eval lay [t, e] [before, placed] = some put)
+    (window : put.windows = [after])
+    (read : winTakeBack.eval lay [t] [after] = some take) : take.result = placed := by
+  obtain ⟨w, x, L, v, w', args, view, room, store, windows⟩ := placeBack_eval write
+  have equal : placed = x := (List.cons.inj (List.cons.inj args).2).1
+  subst x
+  have same : after = w' := (List.cons.inj (window.symm.trans windows)).1
+  subst after
+  obtain ⟨layout, old⟩ := viewOf_some view
+  obtain ⟨_, cap, _⟩ := view_wf old
+  have lt : v.elems.length < v.cap := room
+  have next : L.view w' = some { v with elems := v.elems ++ [placed] } :=
+    stored_view hh hrb layout old (by show (v.elems ++ [placed]).length ≤ v.cap; simpa using lt)
+      cap (fun h => head_zero hh layout old h) store
+  obtain ⟨_, _, _, _, _, inputs, got, last, _, _, result⟩ := takeBack_result read
+  rw [← (List.cons.inj inputs).1] at got
+  simp only [viewOf, layout, next, Option.map_some, Option.some.injEq, Prod.mk.injEq] at got
+  rw [← got.2] at last
+  change (v.elems ++ [placed]).getLast? = _ at last
+  rw [List.getLast?_concat] at last
+  exact result.trans (Option.some.inj last).symm
 
 theorem insertAt_admits {tys : List Ty} (h : (winInsertAt.admits tys).isSome = true) :
     ∃ t u e s, tys = [t, u, e] ∧ shapeOf t = some s := by
