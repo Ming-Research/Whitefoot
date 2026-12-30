@@ -94,14 +94,10 @@ private theorem places {entry : Store} (old : ∃ t ∈ ms, t.store = entry)
         exact .inr ⟨t, ht, _, at_⟩
   · exact .inl (Option.some.inj at_).symm
 
-theorem selected {R : Reader} {src : SourceProgram} {prior : History} {s : StrandId}
-    {f : Frame SourcePt} {r : Root} (read : R.ReadsRoot src m prior s f r) :
-    (∃ n, r = .binding f.readAct n) ∨ ∃ p, Captured (m :: prior) f.readAct p ∧ p.root = r := by
-  obtain ⟨_, _, x, _, p, at_, rfl⟩ := read
-  suffices p = Place.binding f.readAct x.1 ∨ Captured (m :: prior) f.readAct p by
-    rcases this with rfl | cap
-    · exact .inl ⟨_, rfl⟩
-    · exact .inr ⟨_, cap, rfl⟩
+theorem placeAt {R : Reader} {src : SourceProgram} {prior : History} {s : StrandId}
+    {f : Frame SourcePt} {n : String} {p : Place}
+    (at_ : (R.reading src m prior s f).place n = some p) :
+    p = Place.binding f.readAct n ∨ Captured (m :: prior) f.readAct p := by
   obtain ⟨w, hw⟩ := recordsAt_some (joinOf := (R.symbolic src).joinOf) (preds := (R.symbolic src).preds)
     (opens := (R.symbolic src).opens) prior m
   have hw' : R.recordsOf src (m :: prior) = some w := hw
@@ -116,6 +112,14 @@ theorem selected {R : Reader} {src : SourceProgram} {prior : History} {s : Stran
     simp only [found, Option.map_some, Option.getD_some] at at_
     have old := records prior m (List.Subset.refl _) w hw _ _ _ found
     exact places old.1 old.2 at_
+
+theorem selected {R : Reader} {src : SourceProgram} {prior : History} {s : StrandId}
+    {f : Frame SourcePt} {r : Root} (read : R.ReadsRoot src m prior s f r) :
+    (∃ n, r = .binding f.readAct n) ∨ ∃ p, Captured (m :: prior) f.readAct p ∧ p.root = r := by
+  obtain ⟨_, _, x, _, p, at_, rfl⟩ := read
+  rcases placeAt at_ with rfl | cap
+  · exact .inl ⟨_, rfl⟩
+  · exact .inr ⟨_, cap, rfl⟩
 
 #print axioms selected
 
