@@ -16,6 +16,7 @@ jobs:
           /usr/bin/clang --version
           sed -i '/let directory = .*whitefootc-{}-{build}/a\    let directory = std::env::var_os("FIXED").map(std::path::PathBuf::from).unwrap_or(directory);' compiler/src/bin/whitefootc.rs
           sed -i '/let directory = .*whitefootc-{}-{build}/,/^    result$/s/let _ = std::fs::remove_dir_all(\&directory);/std::fs::rename(\&directory, std::env::var_os("SAVE").unwrap()).unwrap();/' compiler/src/bin/whitefootc.rs
+          sed -i -e 's/\.arg(directory.join(relative_path));/.current_dir(\&directory).arg(relative_path);/' -e 's/\.args(\&objects)/.current_dir(directory).args(objects.iter().map(|p| p.file_name().unwrap()))/' compiler/src/bin/whitefootc.rs
           git diff
           cargo fetch --manifest-path compiler/Cargo.toml --locked
           perl .github/run-check.pl compiler/build cargo build --manifest-path compiler/Cargo.toml --profile gate --bin whitefootc --locked --offline
@@ -28,13 +29,13 @@ jobs:
           for d in a b; do "$WF" --emit-llvm "$PWD/$d/lock_on_use.wf" -o "$d.ll"; done
           diff -u a.ll b.ll | head -c 1200 || true
           for mode in thin plain full cached; do
-            for i in p q x y cache source; do
+            for i in p q source; do
               src=a
               cache=c
               unset FIXED
               case $i in
                 p|q) ;;
-                *) export FIXED="$PWD/fixed";;
+                *) ;;
               esac
               if [[ $i == cache ]]; then cache=d; fi
               if [[ $i == source ]]; then src=b; fi
@@ -46,23 +47,25 @@ jobs:
               esac
               dir=$mode-$i
               mkdir "$dir"
-              SAVE="$PWD/$dir/staged" "$WF" "${args[@]}" "$PWD/$src/lock_on_use.wf" -o "$dir/out"
+              input="$PWD/$src/lock_on_use.wf"
+
+              SAVE="$PWD/$dir/staged" "$WF" "${args[@]}" "$input" -o "$PWD/$dir/out"
               if [[ -d $cache ]]; then mv "$cache" "$dir/cache"; fi
               objcopy -O binary -j .text "$dir/out" "$dir/text"
               (cd "$dir";
               for group in 'unit-*.o' 'fragment-*.ll' 'program-*.o' 'llvmcache-*'; do
                 find . -name "$group" -type f -exec sha256sum {} + | cut -d' ' -f1 | sort > "$group.hash"
               done)
-              ref=$mode-x
+              ref=$mode-p
               if [[ $i == p || $i == q ]]; then ref=$mode-p; fi
               echo "$dir vs $ref"
               for f in out text 'unit-*.o.hash' 'fragment-*.ll.hash' 'program-*.o.hash' 'llvmcache-*.hash'; do
                 if [[ -f "$dir/$f" ]]; then
                   cmp "$ref/$f" "$dir/$f" || true
-                  if [[ $f == *.hash ]]; then wc -l "$dir/$f"; fi
+
                 fi
               done
-              strings "$dir/out" | grep -E 'whitefootc-[0-9]|/fixed/|lock_on_use.wf' | head -4 || true
+              readelf -n "$dir/out" | grep "Build ID" || true
             done
           done
           SH
