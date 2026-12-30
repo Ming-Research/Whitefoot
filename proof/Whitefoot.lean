@@ -739,6 +739,7 @@ import Whitefoot.SoloHeader
 import Whitefoot.SoloAgreement
 import Whitefoot.SiteCallProof
 import Whitefoot.SiteWithdrawal
+import Whitefoot.SoloStarts
 import Whitefoot.SourceSites
 import Whitefoot.OverlapCase
 import Whitefoot.OverlapCaseWalk

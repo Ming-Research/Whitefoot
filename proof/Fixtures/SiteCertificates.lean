@@ -1,6 +1,6 @@
 import Fixtures.DerivedSites
 import Whitefoot.SiteViewsFormed
-import Whitefoot.SiteWithdrawal
+import Whitefoot.SoloStarts
 import Whitefoot.SoloTable
 
 /-! # The certificates of whole programs
