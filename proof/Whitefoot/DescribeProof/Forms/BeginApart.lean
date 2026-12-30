@@ -78,7 +78,7 @@ theorem begin_apart (d : RowDone C P Ty)
   have ready := FirstEvent.access (List.filterMap_eq_nil_iff.mp clean.1 handle inside)
   obtain ⟨q, hq, src⟩ := OffsetReads.source (c := d.context) (a := d.input) (kw := d.widths)
     (s := sa) (p := handle.2) (List.mem_append_left _ res)
-  have judged : Judges d.context d.input d.input [] q := by
+  have judged : EventCut.Judges d.context d.input d.input [] q := by
     rcases List.mem_cons.mp hq with eq | inner
     · subst q
       exact J.bare ready base

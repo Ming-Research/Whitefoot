@@ -103,6 +103,27 @@ private def lengthWidths : Nat × Nat × Nat :=
 
 #eval expectEq "a captured run length supplies no second storage read" lengthWidths (2, 1, 0)
 
+/- The inner map selector reads the key parameter through its holder.
+   Check the walk and effect attribution separately from payload typing. -/
+private def keyWalk (widths : ReadWidths) : List (Option Nat) × Nat × Bool × Bool :=
+  let entry := at_ "table" [.key 0, .payload 1 0]
+  let b : Body T := {
+    params := [("k", "Range<u8>", .ref)]
+    locals := [("table", "Map<u8>", .own), ("a", "Slots<u64>", .own)]
+    syms := [(0, "k")]
+    offsets := #[none, some (entry, .bare)] }
+  let c := ctxAt cells (fun _ _ => false) b 0
+  let st := ({} : AState T).bindRef "k" [.path ⟨.refParam "k", []⟩]
+  let reads := resolveAccesses widths c st (at_ "a" [.index "Slots<u64>" 1])
+  let key := reads.filterMap fun a => match a.subject with
+    | some (.key k) => some k.byte
+    | _ => none
+  (key, reads.length, reads.all (accessUnderRow c []), reads.all (accessUnderRow c [rowReads "k"]))
+
+#eval expectEq "the inner key needs a declared read and expands in byte order"
+  [keyWalk oneRead, keyWalk (keyWidths fun _ => Sparse.index [97, 255])]
+  [([none, some 0], 3, false, true), ([none, some 0, some 1], 4, false, true)]
+
 private def admitted (target : String) : Bool :=
   let src := at_ "s" [.field 0]
   let b : Body T := {

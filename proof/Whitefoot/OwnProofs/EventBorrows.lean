@@ -276,7 +276,7 @@ theorem EventJudged.argument_place (J : EventJudged c a e) (mem : (k, q) ∈ e.a
           | lit v => cases hp
           | use q m => exact hp⟩)
     obtain ⟨l, r, hx⟩ := List.append_of_mem hy
-    obtain ⟨⟨b, U⟩, parts, _⟩ := J.operand (lead := fun _ => []) (rest := fun _ _ => [])
+    obtain ⟨⟨b, U, _⟩, parts, _⟩ := J.operand (lead := fun _ => []) (rest := fun _ _ => [])
       (fun _ _ => by rw [List.nil_append, List.append_nil]; rfl) clean places hx hq oneRead
     exact ⟨places y hy q hq, parts, fun x hx => U.valid x (.inl hx),
       fun x hx => U.operands.restricts.live x (U.ready.2 x hx)⟩

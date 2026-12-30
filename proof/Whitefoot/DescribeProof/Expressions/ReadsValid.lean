@@ -157,7 +157,7 @@ theorem Usable.reads_through (R : ReadsBinding d acc x h) (T : Tries d acc value
   rcases U.reads_named R T mem inside beside inner with none_ | ⟨valid, q, hq, through | sub⟩
   · exact .inl none_
   · exact .inr ⟨q, hq, through⟩
-  · have no : d.b.isRef x = false := by
+  · have no : d.context.body.isRef x = false := by
       rcases List.mem_cons.mp hq with rfl | hq
       · exact owned x sub
       obtain ⟨s, hs, plain, i, hi, y, found⟩ := sub
