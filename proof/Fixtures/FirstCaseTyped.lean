@@ -241,10 +241,10 @@ chapter 9's. -/
 theorem first_typed :
     SourceTyped types code cells firstCaseNoFacts firstCaseBodies firstCaseNodeOf prog real.site where
   sound := sound
-  rows := fun _ act _ _ _ _ _ kw point there => (typed_at act kw point there).1
-  guards := fun _ _ _ _ _ _ kw point there begins => (typed_at ([], 0) kw point there).2 begins
+  rows := fun _ act _ _ _ _ _ point there => (typed_at act sourceWidths point there).1
+  guards := fun _ _ _ _ _ _ point there begins => (typed_at ([], 0) sourceWidths point there).2 begins
   operands := by
-    intro pt fn j c a node kw name i f b t _ _ _ found body _ _ is
+    intro pt fn j c a node name i f b t _ _ _ found body _ _ is
     rw [no_dispatch found body i] at is
     cases is
 
