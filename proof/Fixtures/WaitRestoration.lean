@@ -201,9 +201,12 @@ theorem relay_rows :
           handleArgument args "total" ([], 1)
       | _ => false) = true ∧
       holdsState (machineAfter relayCode 12) ([], 0) 8 7 = true ∧
-      joinsEveryChild relayCode (machineAfter relayCode 12) = true :=
+      (match controlAt relayCode (machineAfter relayCode 12) [] with
+      | some (.goto next) => next.fn == "run" && next.phase == 14
+      | _ => false) = true ∧
+      joinsEveryChild relayCode (machineAfter relayCode 13) = true :=
   ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
-    by decide +kernel, by decide +kernel, by decide +kernel⟩
+    by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
 
 theorem relay_obligations :
     Creation conditions "Watched" cell (.int 8 false 0) [rootDuty] ∧
@@ -486,7 +489,7 @@ private def beginsAt : Mode Probe.Pt → Bool
   | _ => false
 
 private def failsAt (m : Machine Probe.Pt) : Mode Probe.Pt → Bool
-  | .atomic o h [] next => next == (0, 2) && failedEval (evalTest [o] (h.test []) m.store [])
+  | .atomic o h [] next => next == (0, 2) && failedEval (evalTest (h.held o) (h.test []) m.store [])
   | _ => false
 
 /-- The root strand has begun the statement at point `(0, 1)`. -/
@@ -700,13 +703,13 @@ theorem carriedDutyPasses :
   intro a b action edge
   simp only [carriedDuty, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at edge
   rcases edge with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩
-  · refine ⟨by simp [Carries, carriedDuty], ?_⟩
+  · refine ⟨by simp [Kernel.WaitRestoration.Carries, carriedDuty], ?_⟩
     intro n test _ declared
     by_cases h : n = ready
     · subst n
       exact Or.inr (by simp [carriedDuty])
     · simp [carriedDuty, conditions, h] at declared
-  · simp [Action.Passes, Carries, carriedDuty]
+  · simp [Action.Passes, Kernel.WaitRestoration.Carries, carriedDuty]
   · simp [Action.Passes, carriedDuty]
 
 /-- A waiting host call's row that consumes the place of a duty its point
@@ -746,7 +749,7 @@ theorem hostWaitEntryCannotDropDuty (view : Judgment Probe.Pt)
   have next : b = (0, 2) := matched.2.1.1
   have flow : action = .flow := matched.2.2
   subst next flow
-  have carries : Carries (view.stable (0, 1) (0, 2)) (view.owing (0, 1)) (view.owing (0, 2)) :=
+  have carries : Kernel.WaitRestoration.Carries (view.stable (0, 1) (0, 2)) (view.owing (0, 1)) (view.owing (0, 2)) :=
     passes.2 _ _ _ edge
   have member : f' ∈ st'.frames := by
     cases frames : st'.frames with

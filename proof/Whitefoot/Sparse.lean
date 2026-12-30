@@ -30,24 +30,154 @@ theorem index_bytes (i : Nat) : index (bytes i) = i := by
 termination_by i
 decreasing_by omega
 
-theorem pack_unpack (k : Bool) (i : Nat) (w : Option Parts) : pack k i (unpack k i w) = some w := by
-  cases w with
-  | none => cases k <;> simp [unpack, absent, pack]
-  | some ps => cases ps <;> rfl
+/-! ## Defaults -/
 
-theorem unpack_pack {k : Bool} {i : Nat} {w : Option Owned} {u : Option Parts}
+theorem parts_ne_nil (w : EntryFill) : w.parts ≠ .nil := by
+  cases w <;> simp [EntryFill.parts]
+
+theorem parts_handles (w : EntryFill) : w.parts.handles = [] := by
+  cases w <;> simp [EntryFill.parts, Parts.handles, Owned.handles]
+
+theorem parts_allocations (w : EntryFill) : w.parts.allocations = 0 := by
+  cases w <;> simp [EntryFill.parts, Parts.allocations, Owned.allocations]
+
+/-- A filled default's payload tells it from every other. -/
+theorem parts_injective {v w : EntryFill} (h : v.parts = w.parts) : v = w := by
+  cases v <;> cases w <;> simp only [EntryFill.parts, Parts.full.injEq, Owned.int.injEq, Owned.agg.injEq,
+    reduceCtorEq, eq_self, and_true, true_and] at h
+  · rfl
+  · obtain ⟨rfl, rfl, rfl⟩ := h
+    rfl
+  · rename_i a b
+    cases a <;> cases b <;> first | rfl | (exact absurd h (by decide))
+
+/-- An absent entry tells its default from every other. -/
+theorem absent_injective {a b : EntryDefault} {i : Nat} (h : absent a i = absent b i) : a = b := by
+  cases a with
+  | map x =>
+    cases b with
+    | map y => cases x <;> cases y <;> first | rfl | simp [absent] at h
+    | filled w => cases x <;> simp [absent] at h
+  | filled v =>
+    cases b with
+    | map y => cases y <;> simp [absent] at h
+    | filled w =>
+      simp only [absent, Owned.agg.injEq, true_and] at h
+      rw [parts_injective h]
+
+/-- What an entry that stores a payload reads as. -/
+theorem present_cases (k : EntryDefault) (ps : Parts) :
+    present k ps = .agg false 1 ps ∨
+      present k ps = .agg false 0 .nil ∧ ∃ w, k = .filled w ∧ ps = w.parts := by
+  cases k with
+  | map b => exact .inl rfl
+  | filled w =>
+    by_cases eq : ps = w.parts
+    · exact .inr ⟨by simp [present, eq], w, rfl, eq⟩
+    · exact .inl (by simp [present, eq])
+
+theorem present_handles (k : EntryDefault) (ps : Parts) : (present k ps).handles = ps.handles := by
+  rcases present_cases k ps with eq | ⟨eq, w, _, rfl⟩
+  · rw [eq, Owned.handles]
+  · rw [eq, parts_handles, Owned.handles, Parts.handles]
+
+theorem present_allocations (k : EntryDefault) (ps : Parts) :
+    (present k ps).allocations = ps.allocations := by
+  rcases present_cases k ps with eq | ⟨eq, w, _, rfl⟩
+  · rw [eq]
+    simp [Owned.allocations]
+  · rw [eq, parts_allocations]
+    simp [Owned.allocations, Parts.allocations]
+
+/-- An entry that stores a handle reads as `Some`. -/
+theorem present_of_handle {k : EntryDefault} {ps : Parts} {o : ObjId} (h : o ∈ ps.handles) :
+    present k ps = .agg false 1 ps := by
+  rcases present_cases k ps with eq | ⟨_, w, _, rfl⟩
+  · exact eq
+  · rw [parts_handles] at h
+    cases h
+
+theorem unpack_present {k : EntryDefault} {i : Nat} {ps : Parts} (h : ps ≠ .nil) :
+    unpack k i (some ps) = some (present k ps) := by
+  cases ps with
+  | nil => exact absurd rfl h
+  | vacant r => rfl
+  | full v r => rfl
+
+/-- What an entry stores for `Some` with a nonempty payload reads as it. -/
+theorem unpack_stored {k : EntryDefault} {i : Nat} {ps : Parts} (h : ps ≠ .nil) :
+    unpack k i (stored k ps) = some (.agg false 1 ps) := by
+  cases k with
+  | map b => exact unpack_present h
+  | filled w =>
+    by_cases eq : ps = w.parts
+    · simp [stored, eq, unpack, absent]
+    · simp only [stored, eq, ↓reduceIte]
+      rw [unpack_present h]
+      simp [present, eq]
+
+/-- An entry takes `Some` with a nonempty payload. -/
+theorem pack_some {k : EntryDefault} {i : Nat} {ps : Parts} (h : ps ≠ .nil) :
+    pack k i (some (.agg false 1 ps)) = some (stored k ps) := by
+  cases ps with
+  | nil => exact absurd rfl h
+  | vacant r => rfl
+  | full v r => rfl
+
+theorem unpack_other {k : EntryDefault} {i : Nat} {v : Owned} {u : Option Parts}
+    (h : packOther k i v = some u) : unpack k i u = some v := by
+  cases k with
+  | map b =>
+    simp only [packOther] at h
+    split at h
+    · rename_i eq
+      cases h
+      rw [eq]
+      rfl
+    · cases h
+  | filled w =>
+    simp only [packOther] at h
+    split at h
+    · rename_i eq
+      cases h
+      rw [unpack_present (parts_ne_nil w), eq]
+      simp [present]
+    · cases h
+
+theorem pack_unpack (k : EntryDefault) (i : Nat) (w : Option Parts) : pack k i (unpack k i w) = some w := by
+  cases k with
+  | map b =>
+    cases w with
+    | none => cases b <;> simp [unpack, absent, pack, packOther]
+    | some ps => cases ps <;> rfl
+  | filled f =>
+    cases w with
+    | none =>
+      show pack (.filled f) i (some (.agg false 1 f.parts)) = _
+      rw [pack_some (parts_ne_nil f)]
+      simp [stored]
+    | some ps =>
+      by_cases nil : ps = .nil
+      · subst nil
+        rfl
+      rw [unpack_present nil]
+      by_cases eq : ps = f.parts
+      · have blank : present (.filled f) ps = .agg false 0 .nil := by simp [present, eq]
+        rw [blank, eq]
+        show packOther (.filled f) i (.agg false 0 .nil) = _
+        simp [packOther]
+      · have kept : present (.filled f) ps = .agg false 1 ps := by simp [present, eq]
+        rw [kept, pack_some nil]
+        simp [stored, eq]
+
+theorem unpack_pack {k : EntryDefault} {i : Nat} {w : Option Owned} {u : Option Parts}
     (h : pack k i w = some u) : unpack k i u = w := by
   unfold pack at h
   split at h
   · cases h; rfl
-  · cases h; rfl
-  · cases h; rfl
-  · split at h
-    · rename_i default
-      cases h
-      rw [default]
-      rfl
-    · cases h
+  · cases h; exact unpack_stored (by simp)
+  · cases h; exact unpack_stored (by simp)
+  · exact unpack_other h
 
 theorem numbers_skip (n : Nat) (s : Sparse) : (skip n s).numbers = s.numbers := by
   cases s <;> rfl
@@ -148,7 +278,7 @@ theorem get_ext {s t : Sparse} (h : ∀ i, s.get i = t.get i) : s = t := by
     obtain ⟨n, hn⟩ := find_far t
     have e := h (m + n)
     simp only [get, hm _ (Nat.le_add_right m n), hn _ (Nat.le_add_left n m), unpack] at e
-    cases a : s.numbers <;> cases b : t.numbers <;> first | rfl | simp [a, b, absent] at e
+    exact absent_injective (Option.some.inj e)
   refine find_ext s t default fun i => ?_
   have eq := congrArg (pack t.numbers i) (h i)
   simp only [get, default, pack_unpack] at eq
@@ -215,11 +345,15 @@ theorem set_numbers {s : Sparse} {i : Nat} {w : Option Owned} {v : Owned} (h : s
   exact numbers_put s i u
 
 /-- A default holds no handle. -/
-theorem absent_handles (k : Bool) (i : Nat) : (absent k i).handles = [] := by
-  cases k <;> simp [absent, Owned.handles, Parts.handles]
+theorem absent_handles (k : EntryDefault) (i : Nat) : (absent k i).handles = [] := by
+  cases k with
+  | map b => cases b <;> simp [absent, Owned.handles, Parts.handles]
+  | filled w => simp [absent, Owned.handles, parts_handles]
 
-theorem absent_allocations (k : Bool) (i : Nat) : (absent k i).allocations = 0 := by
-  cases k <;> simp [absent, Owned.allocations, Parts.allocations]
+theorem absent_allocations (k : EntryDefault) (i : Nat) : (absent k i).allocations = 0 := by
+  cases k with
+  | map b => cases b <;> simp [absent, Owned.allocations, Parts.allocations]
+  | filled w => simp [absent, Owned.allocations, parts_allocations]
 
 theorem find_mem {o : ObjId} {ps : Parts} : ∀ (s : Sparse) (i : Nat),
     s.find? i = some ps → o ∈ ps.handles → o ∈ s.handles
@@ -244,7 +378,13 @@ theorem get_mem {o : ObjId} {v : Owned} (s : Sparse) (i : Nat)
     cases ho
   | some ps =>
     rw [stored] at h
-    cases ps <;> cases h <;> exact find_mem s i stored ho
+    by_cases nil : ps = .nil
+    · subst nil
+      cases h
+    rw [unpack_present nil] at h
+    obtain rfl := Option.some.inj h
+    rw [present_handles] at ho
+    exact find_mem s i stored ho
 
 /-- A vacant entry and an absent one both hold zero handles. -/
 def count (o : ObjId) (w : Option Parts) : Nat :=
@@ -285,6 +425,9 @@ theorem set_mem {s : Sparse} {i : Nat} {w : Option Owned} {v : Owned} {o : ObjId
   | some ps =>
     cases ps with
     | nil => cases added
-    | full _ _ | vacant _ => exact ⟨_, rfl, List.count_pos_iff.mp added⟩
+    | full _ _ | vacant _ =>
+      refine ⟨_, rfl, ?_⟩
+      rw [present_handles]
+      exact List.count_pos_iff.mp added
 
 end Kernel.Sparse

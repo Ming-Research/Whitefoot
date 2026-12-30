@@ -129,7 +129,7 @@ def body (e : Event) (stands : At) : Lowered :=
       nd [.scopeExit [if e = .move ∧ stands ≠ .inside then [x, y, r, "c", "q"] else [x, y, r, "c"]]] [12],
       nd [retStatus 0] []] }] }
 
-/-- A certificate's steps and the bindings they read by the draft's rules, each
+/-- A certificate's steps and the bindings they read by the specification's rules, each
 with whether it is read through. -/
 structure Steps where
   written : List String

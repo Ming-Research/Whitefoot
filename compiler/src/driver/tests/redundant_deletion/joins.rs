@@ -1,7 +1,6 @@
-//! [OP-5, WAIT-3] whether deleting a decided test moves a started strand's
-//! join, over every small function of a few shapes, against a model of
-//! [WAIT-3] and of the deletion written here from the draft's text and
-//! sharing nothing with the checker's join plan.
+//! [OP-5, WAIT-3] whether deleting a decided test moves a started strand's join, over every small
+//! function of a few shapes, against a model of [WAIT-3] and of the deletion written here from the
+//! specification's text and sharing nothing with the checker's join plan.
 //!
 //! The model runs each function twice, as written and with the test deleted,
 //! for each way its undecided tests and its `match` may go, and records what
@@ -471,7 +470,7 @@ fn agree_undecided(bodies: &[Vec<Stmt>]) {
         let inputs = [SourceInput::new("joins.wf", source.as_bytes())];
         let states = Recording::keeping_all();
         if let Err(failure) = program(&inputs) {
-            panic!("the active checker rejects the source: {failure}");
+            panic!("the checker rejects the source: {failure}");
         }
         let (_, kept) = states.finish();
         let unit = checker_unit(&inputs);

@@ -51,7 +51,7 @@ def loops : SiteCode := ⟨{ source := firstCaseSource, params := prm }, []⟩
 
 /-- The entry of the site's first member, `store(slot: &left, value: 3_u64)`,
 the loop's header, and the return of status 0. -/
-def memberPt : SourcePt := { fn := "main", pos := [2], caller := some ([], 0) }
+def memberPt : SourcePt := { fn := "main", pos := [2], caller := some (.call ([], 0)) }
 def headerPt : SourcePt := { fn := "main", pos := [1], phase := 2 }
 def returnPt : SourcePt := { fn := "main", pos := [5, 0, 0] }
 
@@ -127,6 +127,8 @@ def cells : TypeCells Cell where
     | _, _ => false
   releaseAction _ := false
   word := .word
+  size _ := none
+  noValue _ := false
 
 def rowType : String → List String → List Cell → Option Cell
   | "std::process::exit_status", [], [.byte] => some .status

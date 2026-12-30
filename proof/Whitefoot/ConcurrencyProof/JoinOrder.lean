@@ -25,10 +25,10 @@ variable {C P : Type} [Code C P] {c : C} {env : Env} {T : Place → Owned → Pr
 theorem JoinSegments.snoc {zs : List StrandId} {a q out : Machine P} {z : StrandId}
     (segments : JoinSegments c env T m y st b zs a q)
     (path : StepsAlone c env.solo y (fun x => z <+: x.originOf y) q out)
-    (link : ∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
+    (link : ∀ cl : CellPart, b.Uses c env cl →
       let p := st.reached cl.cell
       cl.family.Leaves (T cl.cell) cl.family.initialCopy (q.store.get? p)
-        (m.store.get? (copyPlace (z, 0) i)) (out.store.get? p)) :
+        (m.store.get? (cl.copy (z, 0))) (out.store.get? p)) :
     JoinSegments c env T m y st b (zs ++ [z]) a out := by
   revert path link
   induction segments with
@@ -69,7 +69,7 @@ theorem memberJoinOrder_of (begun : MemberJoinStart) (paths : MemberJoinPaths)
         ⟨ordinary done z rest q pre child key u position,
           object.1 done z rest q pre child key u position
             (ordinary done z rest q pre child key u position)⟩)
-  refine ⟨u, fun i cl hi => (started.initial i cl hi).1, whole.segments paused.id, counts,
+  refine ⟨u, fun cl hi => (started.initial cl hi).1, whole.segments paused.id, counts,
     s, present, control, ?_⟩
   intro targets p kept outside
   rcases Classical.em (OrdinaryRoot p.root) with ord | ord

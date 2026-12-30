@@ -3,7 +3,7 @@
 use super::{
     CheckedBodyDisposition, CheckedContainerRoot, CheckedElement, CheckedEnumType,
     CheckedExpression, CheckedFunction, CheckedMatchType, CheckedOwnedTakeCleanup,
-    CheckedPlaceStep, CheckedRangeSource, CheckedSetTarget, CheckedStatement, CheckedTargetKind,
+    CheckedPlaceStep, CheckedRangeSource, CheckedSetTarget, CheckedStatement,
     CheckedType, FunctionId,
 };
 use crate::NodePath;
@@ -14,8 +14,6 @@ pub(crate) fn expression_children(expression: &CheckedExpression) -> Vec<&Checke
         CheckedExpression::Constant(_)
         | CheckedExpression::NamedConstant { .. }
         | CheckedExpression::Binding { .. }
-        | CheckedExpression::ArrayMeasure { .. }
-        | CheckedExpression::BufferMeasure { .. }
         | CheckedExpression::DerefAddressed { .. }
         | CheckedExpression::Project { .. } => Vec::new(),
         CheckedExpression::RangeMeasure { root, .. } => {
@@ -207,17 +205,8 @@ impl FunctionMentions {
                     ..
                 } => {
                     self.types.extend(targets.iter().map(|t| t.state));
-                    // A key-set target builds an Entries descriptor when it
-                    // acquires the map, even if only erased proofs name it.
-                    self.types.extend(targets.iter().filter_map(|target| {
-                        matches!(target.kind, CheckedTargetKind::MapSet(_))
-                            .then_some(target.referent)
-                    }));
-                    for key in targets
-                        .iter()
-                        .flat_map(crate::semantic::CheckedTarget::expressions)
-                    {
-                        self.expression(key);
+                    for target in targets {
+                        self.expression(&target.handle);
                     }
                     if let Some(guard) = guard {
                         self.expression(guard);
@@ -236,13 +225,8 @@ impl FunctionMentions {
             CheckedExpression::UserCall {
                 function,
                 call,
-                goal_regions,
                 ..
             } => {
-                debug_assert!(
-                    goal_regions.is_empty(),
-                    "[STOR-8] no call carries a region argument"
-                );
                 self.calls.push(MentionedCall {
                     callee: *function,
                     path: call.clone(),

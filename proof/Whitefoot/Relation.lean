@@ -294,7 +294,7 @@ def Terms.size : Terms → Nat
 end
 
 mutual
--- spec MSR-3 dec83c7aabca3485
+-- spec MSR-3 4453b32a20e27e4c
 /-- The term in the form formation gives it, with the entry former moved to
 the root of each read it encloses: the steps inside the former apply before
 those after it and the whole read is at its entry version, so
@@ -421,6 +421,12 @@ def isRead : Term → Bool
   | .measure t _ => isRead t
   | _ => false
 
+/-- Whether a term is what a call passes for a parameter: a read, or an
+integer literal, which reads nothing. -/
+def isOperand : Term → Bool
+  | .lit .. => true
+  | t => isRead t
+
 /-- Whether a term is an operation table row applied to values. -/
 def isRow : Term → Bool
   | .row .. => true
@@ -495,6 +501,18 @@ def foldConst (σ : RelSetting) : Term → Option Int
     let y ← foldConst σ b
     pure (x * y)
   | _ => none
+
+-- spec REL-2 925ca5c8a9cda859
+/-- Whether a term is a constant expression: an affine expression whose
+values are all integer constants. At a symbolic instance a const generic has
+its integer type and no integer (`RelSetting.constant`), so an expression that
+names one folds to none (`foldConst`) and is a constant expression still. What
+a product by it is, `Term.products` says. -/
+def isConstExpr (σ : RelSetting) : Term → Bool
+  | .lit .. => true
+  | .name x => (σ.constant x).any fun c => σ.isInteger c.1
+  | .add a b | .sub a b | .mul a b => isConstExpr σ a && isConstExpr σ b
+  | _ => false
 
 /-- A term with the value definitions of its block substituted, each later
 definition first. -/

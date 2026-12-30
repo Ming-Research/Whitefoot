@@ -1,0 +1,250 @@
+import Fixtures.MemberProbe
+import Fixtures.SiteViews
+import Fixtures.EntryStartTesting
+import Whitefoot.RowPlaceParts
+
+/-! # Two conditions on a source under which rows name their own places
+
+`RowsStayLocalIn` asks that a row names only places of its own frame, or places
+the references its frame holds lead to. The rows of the construct table keep
+to this where two things hold of the source and its sites, and each program
+here breaks one of them:
+
+- no reference names a reference variable, which [REF-1] refuses. A row that
+  follows such a reference in a callee reads the caller's variable and reaches
+  what it leads to, which no binding of the callee selects;
+- no member of a site binds a reference variable that a later member names. A
+  call launched outside any member reads the variable in the launching
+  activation, and its own frame holds the value from before the launch. The
+  judgment permits no such site, so only one written by hand has it, and
+  `SitesFormed` alone admits it.
+
+Each stands beside a program that differs in the broken part alone. -/
+
+namespace RowPlaces
+
+open Kernel DerivedSites MemberProbe
+
+/-- Whether an execution of a code ends, with no race and in order, and whether
+each row on the way named places of its frame. -/
+def inOrder (c : SiteCode) : Option (Bool × Bool) :=
+  (along c ({} : Env).unordered (fun _ _ => 0) (rowsStayLocalAt c ({} : Env).unordered) ⟨[], []⟩ fuel true []
+    (Machine.start c)).map fun (ok, _, m) => (m.ended.isSome && !racesE m.trace.toList, ok)
+
+/-- `middle` passes `argument` to `inner`, which copies what its parameter
+leads to. -/
+def passing (header argument : String) : SiteCode := siteCodeOf (codeOf (programOf [
+  "alias exit_status = std::process::exit_status;",
+  s!"fn inner(p: {header}) -> result: unit reads(p) \{", "  let v = p^;", "  return unit;", "}",
+  "fn middle(r: &u64) -> result: unit reads(r) {", s!"  inner(p: {argument});", "  return unit;", "}",
+  "fn main() -> status: std::process::ExitStatus pure {", "  let x = 1_u64;", "  middle(r: &x);",
+  "  return exit_status(code: 0_u8);", "}"]))
+
+#guard inOrder (passing "&u64" "r") == some (true, true)
+-- `&r` names the variable `r`, so `p^` is the reference `r` holds.
+#guard inOrder (passing "&u64" "&r") == some (true, false)
+
+/-- A statement, then a call that reads what `r` leads to. -/
+def before (statement : String) : Source :=
+  programOf ["alias exit_status = std::process::exit_status;",
+    "fn take(v: u64) -> result: unit pure {", "  return unit;", "}",
+    "fn main() -> status: std::process::ExitStatus pure {", "  let x = 1_u64;", "  let y = 2_u64;", "  let r = &x;",
+    statement, "  take(v: r^);", "  return exit_status(code: 0_u8);", "}"]
+
+/-- That statement and the call as a run written by hand. -/
+def byHand (statement : String) : SiteCode :=
+  ⟨codeOf (before statement), [{ fn := "main", first := [3], count := 2 }]⟩
+
+#guard Probe.SiteViews.formedB (byHand "  set y = 3_u64;")
+#guard inOrder (byHand "  set y = 3_u64;") == some (true, true)
+#guard Probe.SiteViews.formedB (byHand "  set r = &y;")
+#guard inOrder (byHand "  set r = &y;") == some (true, false)
+-- The judgment permits no site with that assignment, and the derived ones are in order.
+#guard !((byHand "  set r = &y;").sites.all (sitePermitted DerivedSites.params (before "  set r = &y;")))
+#guard inOrder (siteCodeOf (codeOf (before "  set r = &y;"))) == some (true, true)
+
+end RowPlaces
+
+namespace RowPlaces.Frozen
+
+open Kernel OwnFixture OwnFixture.EntryStartTesting
+
+/-! ## The caller keeps the handle [PROG-3, REF-2, SHARE-1]
+
+The same entry reads the same number through its parameter. In one call
+the number belongs to the caller, in the other to a frozen object. The
+caller keeps its only handle, which the entry never reads. -/
+
+def lines := ["fn main(r: &u64) -> status: std::process::ExitStatus reads(r) {",
+  "  let y = r^;", "  return std::process::exit_status(code: 0_u8);", "}"]
+
+def items : List CTree := lit% CTree.ofTreeList (judgedItems (linesBytes lines))
+
+def code : SiteCode :=
+  siteCodeOf (MemberProbe.codeOf (readSource (.node "program" (CTree.toTreeList items))))
+
+def body : Body T :=
+  { params := [("r", "u64", .ref)], locals := [("y", "u64", .own)], row := [rowReads "r"],
+    nodes := [nd [.init "y" (.leaf (bare (via "r")))] [1], nd [retStatus 0] []] }
+
+#guard accepted frozenCells (fun _ _ _ => true) [body]
+
+def ordinary : EntryStart :=
+  { args := EntryArguments.passes "r" (EntryArguments.lent "k"), caller := [("k", u 5)] }
+
+def loan : EntryStart :=
+  { args := EntryArguments.passes "r" frozenValue, caller := [("k", .handle ([], 0))],
+    objects := [⟨.frozen, 1, u 5, releaseWalk frozenCells "u64"⟩] }
+
+theorem ordinary_formed : StartFormed frozenCells (some body) ordinary :=
+  startFormed_of_check (callerTy := fun _ => "u64") (objectTy := fun _ => "u64")
+    (by decide +kernel) (fun _ _ h => by simp [ordinary] at h)
+
+theorem loan_formed : StartFormed frozenCells (some body) loan :=
+  startFormed_of_check (callerTy := fun _ => "Shared") (objectTy := fun _ => "u64")
+    (by decide +kernel) (one_walk rfl)
+
+def run (s : EntryStart) (h : s.Formed) : Option (Bool × Bool) :=
+  let c : Started SiteCode := ⟨code, s, h⟩
+  (MemberProbe.along c {} (fun _ _ => 0) (rowsStayLocalAt c {}) ⟨[], []⟩ MemberProbe.fuel true []
+    (Machine.start c)).map fun (ok, _, m) => (m.ended.isSome && !racesE m.trace.toList, ok)
+
+#guard run ordinary ordinary_formed.formed == some (true, true)
+#guard run loan loan_formed.formed == some (true, false)
+
+def program : Started SiteCode := ⟨code, loan, loan_formed.formed⟩
+def initial : Machine SourcePt := Machine.start program
+def frame : Frame SourcePt := { point := Code.entry program, act := loan.act, origin := [] }
+def strand : Strand SourcePt := { id := [], frames := [frame] }
+def param : Access := { kind := .read, place := Place.binding loan.act "r" }
+def value : Access := { kind := .read, place := frozenValue }
+
+private theorem missing {o : ObjId} (sel : SelectsHandle initial.store strand frame (ReadIn [param]) o) : False := by
+  have no : ∀ p h, ReadIn [param] p → initial.store.get? p = some h → o ∉ h.handleList := by
+    intro p h read get
+    have eq := congrArg Access.place (List.mem_singleton.mp read)
+    change p = param.place at eq
+    subst p
+    have atParam : initial.store.get? param.place = some (.ref frozenValue) := by decide +kernel
+    rw [atParam] at get
+    cases get
+    exact List.not_mem_nil
+  cases sel with
+  | selected read _ get has _ => exact no _ _ read get has
+  | frozen _ read _ get has => exact no _ _ read get has
+
+private def startsWithReads : RowResult SourcePt → Bool
+  | .ok _ es _ => (RowEvent.accesses es).take 2 == [param, value]
+  | .stuck _ => false
+
+/-- The first step already contradicts the handle clause of the proposition
+itself, independently of the executable check. -/
+theorem not_local : ¬ RowsNameTheirPlaces (P := SourcePt) program {} := by
+  intro allRows
+  have enabled : (stepBy program {} initial []).isSome = true := by decide +kernel
+  obtain ⟨next, step⟩ := Option.isSome_iff_exists.mp enabled
+  have free : ¬ Race initial.trace := by unfold Race; decide +kernel
+  have rows := allRows initial next (.strand []) (.refl _) free step
+  have first : startsWithReads (execRow strand.reach (Code.rowAt program frame.point frame.act)
+      initial.store []) = true := by decide +kernel
+  generalize eq : execRow strand.reach (Code.rowAt program frame.point frame.act) initial.store [] = res at first
+  cases res with
+  | stuck => cases first
+  | ok s es ctl =>
+    have taken : StepTaken program {} next initial strand.id := ⟨.refl _, next, step, .refl _⟩
+    have row := rows.1 initial strand frame [] s es ctl taken List.mem_cons_self rfl rfl rfl eq
+    have reads : (RowEvent.accesses es).take 2 = [param, value] := eq_of_beq first
+    have split := List.take_append_drop 2 (RowEvent.accesses es)
+    rw [reads] at split
+    have source := row.2.2.1.1 [param] value ((RowEvent.accesses es).drop 2) split.symm
+    exact missing (o := ([], 0)) (show SelectsHandle initial.store strand frame (ReadIn [param]) ([], 0) ∧
+      initial.liveRoot ([], 0) frozenValue.root = true from source).1
+
+open Kernel.RowPlaces
+
+private def resultWrite : Access :=
+  { kind := .write, place := Place.binding loan.act (binderName "y" [0]) }
+
+private def events (a : Access) : List RowEvent :=
+  [.access param none, .access a none, .access resultWrite none]
+
+/-- Check the entire row, including the write and the transfer. -/
+private def shape (a : Access) : RowResult SourcePt → Bool
+  | .ok _ [.access x none, .access y none, .access z none] (.goto _) =>
+    x == param && y == a && z == resultWrite
+  | _ => false
+
+private theorem complete {a : Access} {r : RowResult SourcePt} (h : shape a r = true) :
+    ∃ store next, r = .ok store (events a) (.goto next) := by
+  unfold shape at h
+  split at h
+  · simp only [Bool.and_eq_true, beq_iff_eq] at h
+    rcases h with ⟨⟨rfl, rfl⟩, rfl⟩
+    exact ⟨_, _, rfl⟩
+  · cases h
+
+private theorem uses {a : Access} {check : List Access → Place → Prop}
+    (first : ∀ prior, check prior param.place) (second : ∀ prior, check prior a.place)
+    (last : ∀ prior, check prior resultWrite.place) :
+    Uses (RowEvent.accesses (events a)) [] check := by
+  refine ⟨?_, by simp⟩
+  intro prior b rest eq
+  have mem : b ∈ [param, a, resultWrite] := by
+    change b ∈ RowEvent.accesses (events a)
+    rw [eq]
+    simp
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
+  rcases mem with rfl | rfl | rfl
+  · exact first prior
+  · exact second prior
+  · exact last prior
+
+private theorem facts {m : Machine SourcePt} {a : Access} (next : SourcePt)
+    (sel : localB [m.store] frame.act strand.reach.redirect a.place = true)
+    (valid : a.claim = false) (alive : ∀ prior, Live m prior a.place)
+    (word : ∀ prior, WordRead m strand frame prior a.place) :
+    RowFacts m strand frame {} (events a) (.goto next) := by
+  refine ⟨rfl, ?_, uses (fun _ => trivial) alive (fun _ => trivial),
+    uses (by intros _ _ h; cases h) word (by intros _ _ h; cases h), trivial, ?_, ?_, ?_⟩
+  · simp [events, RowEvent.validOrigin, param, resultWrite, valid]
+  · intro p hp
+    change p ∈ [param.place, a.place, resultWrite.place] at hp
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
+    rcases hp with rfl | rfl | rfl
+    · exact localTo_of_localB (by rfl)
+    · exact localTo_of_localB sel
+    · exact localTo_of_localB (by rfl)
+  · simp [Control.places]
+  · simp [Control.passes]
+
+private def plain : Started SiteCode := ⟨code, ordinary, ordinary_formed.formed⟩
+private def lentRead : Access := { kind := .read, place := EntryArguments.lent "k" }
+
+theorem ordinary_row :
+    ∃ store es ctl, execRow strand.reach (Code.rowAt plain frame.point frame.act)
+      (Machine.start plain).store [] = .ok store es ctl ∧
+      RowFacts (Machine.start plain) strand frame {} es ctl ∧
+      RowSources {} (Machine.start plain) strand frame es ctl := by
+  have h : shape lentRead (execRow strand.reach (Code.rowAt plain frame.point frame.act)
+      (Machine.start plain).store []) = true := by decide +kernel
+  obtain ⟨store, next, eq⟩ := complete h
+  have ok : RowFacts (Machine.start plain) strand frame {} (events lentRead) (.goto next) :=
+    facts next (by decide +kernel) rfl (fun _ => trivial) (by intros _ _ bad; cases bad)
+  refine ⟨store, events lentRead, .goto next, eq, ok, (row_iff ..).mpr ⟨ok, ?_⟩⟩
+  apply uses <;> intros _ _ bad <;> cases bad
+
+theorem loan_row :
+    initial.liveRoot ([], 0) frozenValue.root = true ∧
+    ∃ store es ctl, execRow strand.reach (Code.rowAt program frame.point frame.act)
+      initial.store [] = .ok store es ctl ∧ RowFacts initial strand frame {} es ctl ∧
+      ¬ Uses (RowEvent.accesses es) ctl.guardWords (FrozenRead initial strand frame) := by
+  have live : initial.liveRoot ([], 0) frozenValue.root = true := by decide +kernel
+  have h : shape value (execRow strand.reach (Code.rowAt program frame.point frame.act)
+      initial.store []) = true := by decide +kernel
+  obtain ⟨store, next, eq⟩ := complete h
+  refine ⟨live, store, events value, .goto next, eq, facts next (by decide +kernel) rfl
+    (fun _ => live) (by intros _ _ bad; cases bad), ?_⟩
+  intro reads
+  exact missing (reads.1 [param] value [resultWrite] rfl ([], 0) rfl)
+
+end RowPlaces.Frozen

@@ -35,7 +35,7 @@ def effectsOf : EvKind → List Effect
   | .start _ => []
   | .join _ => []
   | .atomicBegin _ => []
-  | .atomicEffect _ => [.shared]
+  | .atomicEffect _ point => if point then [.shared] else []
   | .atomicEnd _ => []
   | .close _ => [.shared]
   | .handleEnd o => [.handleEnd o]
@@ -76,20 +76,24 @@ theorem effects_count (e : Event) (own : Effect.inner ∉ effectsOf e.kind) {x :
   | shared =>
     cases k with
     | access a => cases ha : a.shared <;> simp [effectsOf, ordered, Event.shared, ha]
+    | atomicEffect i point => cases point <;> simp [effectsOf, ordered, Event.shared]
     | _ => first | rfl | simp [effectsOf, ordered, Event.shared]
   | host =>
     cases k with
     | access a => cases ha : a.shared <;> simp [effectsOf, ordered, Event.host, ha]
+    | atomicEffect i point => cases point <;> simp [effectsOf, ordered, Event.host]
     | hostTermination v => exact (own (List.mem_cons_self : Effect.inner ∈ [Effect.inner])).elim
     | _ => first | rfl | simp [effectsOf, ordered, Event.host, List.count_cons]
   | handleEnd i =>
     cases k with
     | access a => cases ha : a.shared <;> simp [effectsOf, ordered, ha]
+    | atomicEffect i point => cases point <;> simp [effectsOf, ordered]
     | handleEnd i' => by_cases h : i' = i <;> simp [effectsOf, ordered, h]
     | _ => first | rfl | simp [effectsOf, ordered, List.count_cons]
   | ending =>
     cases k with
     | access a => cases ha : a.shared <;> simp [effectsOf, ordered, ha]
+    | atomicEffect i point => cases point <;> simp [effectsOf, ordered]
     | _ => first | rfl | simp [effectsOf, ordered, List.count_cons]
 
 theorem ordered_effects {e : Event} (own : Effect.inner ∉ effectsOf e.kind) {x : Effect} (hx : x ≠ .inner)
@@ -290,7 +294,7 @@ theorem Tally.setObj (h : Tally y m n es) {o : ObjId} {ob ob' : Obj} (found : n.
 theorem Tally.store (h : Tally y m n es) (t : Store) : Tally y m { n with store := t } es :=
   h.more (.silent rfl rfl rfl rfl rfl rfl)
 
-theorem Tally.ended (h : Tally y m n es) (v : Held) : Tally y m { n with ended := some v } es :=
+theorem Tally.ended (h : Tally y m n es) (v : List Held) : Tally y m { n with ended := some v } es :=
   h.more (.silent rfl rfl rfl rfl rfl rfl)
 
 theorem Tally.drops (h : Tally y m n es) (acts : List ActId) : Tally y m (n.dropActivations acts) es :=
@@ -423,6 +427,10 @@ theorem endMany {is : List ObjId} {ps : List Pending} (hr : n.record = true)
     have t := one.trans (endHandle_strands first) (ih (one.record.trans hr) rest)
     exact t
 
+theorem Tally.begins (h : Tally y m n es) {is : List ObjId} (ok : beginStatements n y is = .ok u) :
+    Tally y m u es :=
+  beginStatements_keeps (R := fun v => Tally y m v es) (fun _ kept one => kept.begin one) h ok
+
 theorem completeTally {is : List ObjId} {ps : List Pending} (hr : n.record = true)
     (ok : completeStatement n y is = .ok (u, ps)) : Tally y n u (is.map Effect.handleEnd) := by
   induction is generalizing n ps with
@@ -507,38 +515,33 @@ theorem writtenPlain {hs : List ObjId} {p : Place} {v : Held} (ok : lifecycleWri
     simp [hw] at adm
   · rfl
 
-theorem plainCopies (acts : List ActId) (i : Nat) :
-    ∀ k ∈ acts.map fun act => EvKind.access { kind := .read, place := copyPlace act i }, Plain k := by
+theorem plainCopies (acts : List ActId) (cl : CellPart) :
+    ∀ k ∈ acts.map fun act => EvKind.access { kind := .read, place := cl.copy act }, Plain k := by
   intro k hk
   obtain ⟨act, _, rfl⟩ := List.mem_map.mp hk
   exact rfl
 
-theorem Tally.reduceOne (h : Tally y m n es) {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
-    (ok : reduceCell n y r acts i cl = .ok u) : Tally y m u es := by
+theorem Tally.reduceOne (h : Tally y m n es) {r : StrandReach} {acts : List ActId} {cl : CellPart}
+    (ok : reduceCell n y r acts cl = .ok u) : Tally y m u es := by
   simp only [reduceCell] at ok
   repeat' split at ok
   all_goals first
     | contradiction
-    | exact Tally.write (h.emit (plainCopies acts i)) ok
+    | exact Tally.write (h.emit (plainCopies acts cl)) ok
     | (refine Tally.write (h.emit ?_) ok
        intro k hk
        rcases List.mem_cons.mp hk with rfl | hk
        · exact writtenPlain ok
-       · exact plainCopies acts i k hk)
-    | (cases ok; exact h.emit (plainCopies acts i))
+       · exact plainCopies acts cl k hk)
+    | (cases ok; exact h.emit (plainCopies acts cl))
 
 theorem Tally.reduceAll {r : StrandReach} {acts : List ActId} {cells : List Cell} {i : Nat}
-    (h : Tally y m n es) (ok : reduceCells n y r acts i cells = .ok u) : Tally y m u es := by
-  induction cells generalizing n i with
-  | nil =>
-    simp only [reduceCells] at ok
-    cases ok
-    exact h
-  | cons cl cs ih =>
-    rw [reduceCells] at ok
-    split at ok <;> try contradiction
-    rename_i first
-    exact ih (h.reduceOne first) ok
+    (h : Tally y m n es) (ok : reduceCells n y r acts i cells = .ok u) : Tally y m u es :=
+  reduceCells_keeps (R := fun u => Tally y m u es) ok
+    (fun ks reads => h.emit fun k hk => by
+      obtain ⟨_, _, _, rfl⟩ := reads k hk
+      exact rfl)
+    (fun _ _ _ _ g first => g.reduceOne first)
 
 theorem Tally.results {r : StrandReach} {ids : List StrandId} (h : Tally y m n es)
     (ok : joinResults n y r ids = .ok u) : Tally y m u es := by
@@ -631,9 +634,9 @@ theorem controls {env : Env} {st : Strand P} {f : Frame P} {callers : List (Fram
     all_goals first
       | (cases ok; done)
       | (cases ok
-         have base := h.ended (.owned (results.head?.getD .unit))
-         have last : Tally st.id ({ m with ended := some (.owned (results.head?.getD .unit)) } : Machine P)
-             (({ m with ended := some (.owned (results.head?.getD .unit)) } : Machine P).emit st.id [.ended])
+         have base := h.ended (results.map Held.owned)
+         have last : Tally st.id ({ m with ended := some (results.map Held.owned) } : Machine P)
+             (({ m with ended := some (results.map Held.owned) } : Machine P).emit st.id [.ended])
              [.host, .ending] := emitTally (by exact hr) _ rfl (by simp) fun _ => rfl
          exact ⟨_, rfl, base.before rfl last⟩)
       | (rename_i hw
@@ -721,7 +724,7 @@ theorem controls {env : Env} {st : Strand P} {f : Frame P} {callers : List (Fram
     · split at ok
       · rename_i hc
         cases ok
-        exact adds_none ((h.begin hc).setStrand _)
+        exact adds_none ((h.begins hc).setStrand _)
       · cases ok
   case atomicEnd =>
     split at ok
@@ -757,7 +760,7 @@ theorem controls {env : Env} {st : Strand P} {f : Frame P} {callers : List (Fram
     split at ok
     · cases ok
     · cases ok
-      have g := h.ended status
+      have g := h.ended [status]
       exact ⟨_, rfl, (g.before rfl (emitTally (es := [.host, .host, .ending]) (by exact hr) _ rfl (by simp)
         fun _ => rfl)).setCounts _ _⟩
 
@@ -854,11 +857,15 @@ theorem atomics (hr : a.record = true) {st : Strand P} {o : ObjId} {header : Ato
         cases ok
         have plain := testShared test (fun _ h => by cases h)
         refine (emitTally (by exact hr) _ ?_ (by simp) fun _ => rfl).setStrand _
-        rw [List.flatMap_cons, none_of]
+        unfold Atomic.effects
+        rw [List.cons_append, List.flatMap_cons, none_of]
         · rfl
         · intro k hk
-          obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hk
-          exact plainAccess (plain x hx)
+          rcases List.mem_append.mp hk with hk | hk
+          · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hk
+            rfl
+          · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hk
+            exact plainAccess (plain x hx)
       · split at ok
         · cases ok
           exact h.setStrand _
@@ -994,7 +1001,7 @@ theorem terminated {env : Env} (hr : a.record = true) (ok : terminateStep env a 
     ∃ status, n.trace.toList = a.trace.toList ++
         [{ strand := [], kind := .hostTermination status, origin := [], byHost := true }] ∧
       n.shared = a.shared ∧ n.hostDone = a.hostDone + 1 ∧ n.ends = a.ends + 1 ∧ n.record = a.record ∧
-      n.objects = a.objects ∧ n.ended = some status := by
+      n.objects = a.objects ∧ n.ended = some [status] := by
   unfold terminateStep at ok
   split at ok <;> try contradiction
   rename_i status _

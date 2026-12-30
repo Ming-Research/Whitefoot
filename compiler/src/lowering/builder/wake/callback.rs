@@ -129,7 +129,6 @@ impl<'program, S: WakeScope<'program> + ?Sized> Audit<'_, 'program, S> {
         };
         if callee.waiting.waits
             || callee.allocates
-            || !callee.held_parameters.is_empty()
             || !callee.declared_state_writes.is_empty()
             || !matches!(callee.body_disposition, CheckedBodyDisposition::Inhabited)
         {

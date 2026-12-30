@@ -302,12 +302,11 @@ the way and are no cause of an order dependence; neither was run:
   and another names no near value, the model leaves the other undecided and
   names the join; the compiler's one choice is decided whole.
 
-The compiler's shortcut (`derive/shortcut.rs`) gives the same sentence of
-DER-1 as its ground: the decision on a part of a problem's literals refutes
-only what it refutes of the whole. Its part holds no join's choice, so
-nearness does not enter it. What it needs is that the decision is monotone
-in the literals, choices and reads it is given, which the walk of "What a
-proof needs" also argues, and which no statement of the model says yet.
+The compiler's shortcut (`derive/shortcut.rs`) keeps no join choice.
+The model's `DerPartRefutes` proves that a refutation of such a part
+remains a refutation of the whole, even when some pairs of reads are open
+only in the part. [The premises of the shortcut](S5-PREMISES/2089.md)
+give the correspondence and a counterexample for parts with join choices.
 
 ## The fixtures and the family
 

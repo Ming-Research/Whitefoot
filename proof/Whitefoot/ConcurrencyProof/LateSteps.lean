@@ -156,9 +156,9 @@ theorem stillKind {k : EvKind} (h : ReplaySides.Still k) : R k :=
 
 include own
 
-theorem reduceAdds {i : Nat} {cl : Cell} (h : reduceCell m s r acts i cl = .ok n) :
+theorem reduceAdds {cl : CellPart} (h : reduceCell m s r acts cl = .ok n) :
     ReplaySides.Adds R m n := by
-  have reads : ∀ k ∈ acts.map (fun a => EvKind.access { kind := .read, place := copyPlace a i }), R k := by
+  have reads : ∀ k ∈ acts.map (fun a => EvKind.access { kind := .read, place := cl.copy a }), R k := by
     intro k hk
     obtain ⟨a, _, rfl⟩ := List.mem_map.mp hk
     exact readKind idle _
@@ -179,18 +179,12 @@ theorem reduceAdds {i : Nat} {cl : Cell} (h : reduceCell m s r acts i cl = .ok n
       exact (ReplaySides.Adds.refl m).emit reads
 
 theorem reducesAdds {i : Nat} {cells : List Cell} (h : reduceCells m s r acts i cells = .ok n) :
-    ReplaySides.Adds R m n := by
-  induction cells generalizing m i with
-  | nil =>
-    rw [reduceCells] at h
-    cases h
-    exact .refl _
-  | cons cl cells ih =>
-    rw [reduceCells] at h
-    split at h
-    · rename_i first
-      exact (reduceAdds idle own first).trans (ih h)
-    · cases h
+    ReplaySides.Adds R m n :=
+  reduceCells_keeps (R := ReplaySides.Adds R m) h
+    (fun ks reads => (ReplaySides.Adds.refl m).emit fun k hk => by
+      obtain ⟨_, _, _, rfl⟩ := reads k hk
+      exact readKind idle _)
+    (fun _ _ _ _ g first => g.trans (reduceAdds idle own first))
 
 theorem resultsAdds {ids : List StrandId} (h : joinResults m s r ids = .ok n) :
     ReplaySides.Adds R m n := by
@@ -366,7 +360,8 @@ theorem rootPlain (all : ChoiceFaithful (P := P) c E J T) (reach : Reaches c E (
     (live : u.ended = none) : ∃ x, u.strand? [] = some x ∧ x.member = false := by
   have span := ((preserves all reach live).interval (.refl _) (Lineage.initial c E u) reach (.refl u)).2
   obtain ⟨x, look, same⟩ := span.strand []
-    { id := [], frames := [{ point := Code.entry c, act := ([], 0), origin := [] }] } rfl
+    { id := [], frames :=
+      [{ point := Code.entry c, act := (Code.entryStart (P := P) c).act, origin := [] }] } rfl
   exact ⟨x, look, same.member⟩
 
 /-- The host produces for no member. -/
@@ -643,7 +638,8 @@ theorem owing (all : ChoiceFaithful (P := P) c E J T) (reach : Reaches c E (Mach
     ?_ ?_ reach
   · intro t y hy _ q hq
     have inside : y ∈ (Machine.start c : Machine P).strands := List.mem_of_find?_eq_some hy
-    have eq : y = { id := [], frames := [{ point := Code.entry c, act := ([], 0), origin := [] }] } :=
+    have eq : y = { id := [], frames :=
+        [{ point := Code.entry c, act := (Code.entryStart (P := P) c).act, origin := [] }] } :=
       List.mem_singleton.mp inside
     subst eq
     cases hq

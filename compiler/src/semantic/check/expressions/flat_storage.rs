@@ -1,6 +1,6 @@
 use crate::semantic::check::CheckContext;
 use crate::semantic::check::FunctionContext;
-use crate::semantic::check::{DeclarationInventory, TypeContext};
+use crate::semantic::check::DeclarationInventory;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -15,7 +15,7 @@ use super::super::super::model::{
     CheckedArrayRoot, CheckedBufferRoot, CheckedConst, CheckedContainerRoot, CheckedExpression,
     CheckedMeasure, CheckedMode, CheckedPlaceStep, CheckedPlaceSubscript, CheckedRangeElementPlace,
     CheckedRangeRoot, CheckedSetTarget, CheckedTargetDomainObligation, CheckedType, IntegerType,
-    MeasureCell, MeasuredKind,
+    MeasureCell,
 };
 use super::super::super::places::{
     CaptureId, CapturedTerm, CapturedValue, PlaceRoot, PlaceSets, PlaceStep, Places, ResolvedPlace,
@@ -164,18 +164,6 @@ impl CheckedIndexedPlace {
         }))
     }
 
-    /// The declaration this place is rooted in, where it has one. A place
-    /// rooted in a named const has none, and no proof-point admission
-    /// restricts a const.
-    pub(in crate::semantic::check) const fn root_declaration(&self) -> Option<DeclarationId> {
-        match self {
-            Self::Array(array) => array.declaration,
-            Self::Buffer(buffer) => Some(buffer.declaration),
-            Self::Range(range) => Some(range.declaration),
-            Self::Container(container) => container.declaration,
-        }
-    }
-
     /// The resolved place of the indexed base, for [SET-1]'s element read-out
     /// matching. A slice indexes storage its own descriptor names and is not
     /// a commit target, so it has none here.
@@ -224,9 +212,7 @@ impl<'unit> Checker<'_, 'unit> {
                 CheckedType::Integer(IntegerType::U64),
             )?;
             return self.types.declarations.issue_node(
-                self.types
-                    .declarations
-                    .cited(SemanticRule::Type5, SemanticRule::Op4),
+                SemanticRule::Op4,
                 node,
                 SemanticIssueKind::type_mismatch(
                     "own u64",
@@ -324,7 +310,7 @@ impl<'unit> Checker<'_, 'unit> {
     /// constant [CONST-2].
     ///
     /// [CONST-1] says a const table is read "via a subscript, a measure
-    /// member [OP-15], a field suffix, or a `&` reference", and [MSR-2] gives
+    /// member [OP-15], a field suffix, or a `&` reference", and [STATE-1] gives
     /// a measure read only the descriptor storage. Immutable static storage
     /// answers no liveness or ownership question, so the read is the `own
     /// u64` value itself and exhibits only what the place's own offsets do.
@@ -405,7 +391,7 @@ impl<'unit> Checker<'_, 'unit> {
 
     /// Form the run element without reading its descriptor. Executed measure
     /// reads attach effects afterwards; erased affine factors retain only
-    /// the place and its ordinary subscript obligations [INV-1, OP-4].
+    /// the place and its ordinary subscript obligations [REL-3, OP-4].
     #[allow(clippy::too_many_arguments)]
     fn form_range_element_place(
         &mut self,
@@ -450,97 +436,6 @@ impl<'unit> Checker<'_, 'unit> {
         ))
     }
 
-    /// Resolve an erased measure factor through the same run-element place
-    /// former as an executed measure read, without adding a descriptor read.
-    #[allow(clippy::too_many_arguments)]
-    pub(in crate::semantic::check) fn check_proof_measure_place(
-        &mut self,
-        context: FunctionContext<'_, '_>,
-        place: NodeId,
-        operand: NodeId,
-        base: &[NodeId],
-        measure: CheckedMeasure,
-        bindings: &HashMap<DeclarationId, LocalBinding>,
-        loop_depth: usize,
-        root_role: LexicalUseRole,
-        required: RequiredReferent,
-    ) -> Result<(CheckedExpression, Option<DeclarationId>), CheckStop> {
-        for (index, suffix) in base.iter().enumerate() {
-            if self
-                .types
-                .declarations
-                .tree
-                .subscript_offset(*suffix)?
-                .is_none()
-            {
-                continue;
-            }
-            if !matches!(
-                self.types.place_prefix_selected_kind(
-                    context.check_context,
-                    place,
-                    &base[..index],
-                    bindings,
-                    root_role,
-                )?,
-                Some(super::super::types::SelectedPlaceType::Range(_))
-            ) {
-                break;
-            }
-            let root = self.check_storage_place_rooted(
-                context,
-                place,
-                bindings,
-                &base[..index],
-                *suffix,
-                loop_depth,
-                root_role,
-                RequiredReferent::IndexableStorage,
-            )?;
-            if let CheckedIndexedPlace::Range(range) = root {
-                let (element, _) = self.form_range_element_place(
-                    context,
-                    &range,
-                    *suffix,
-                    &base[index + 1..],
-                    bindings,
-                    loop_depth,
-                )?;
-                let measured = element
-                    .measured()
-                    .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-                if matches!(measure.cell(measured), MeasureCell::Absent) {
-                    return self.types.declarations.issue_node(
-                        SemanticRule::Type5,
-                        place,
-                        SemanticIssueKind::type_mismatch(
-                            "a measured place whose measure table has this row",
-                            self.types.checked_type_name(element.ty)?,
-                        ),
-                    );
-                }
-                return Ok((
-                    CheckedExpression::RangeElementMeasure {
-                        carrier: self.types.declarations.tree.path(place)?.clone(),
-                        measure,
-                        place: Box::new(element),
-                    },
-                    Some(range.declaration),
-                ));
-            }
-            break;
-        }
-        let root = self.check_storage_place_rooted(
-            context, place, bindings, base, place, loop_depth, root_role, required,
-        )?;
-        let declaration = root.root_declaration();
-        Ok((
-            self.types
-                .measure_of_indexed_place(measure, root, operand)?,
-            declaration,
-        ))
-    }
-
     /// [OP-15, MSR-1] one measure member read over a written place whose path
     /// carries a subscript, such as `rows[0_u64].len`.
     ///
@@ -548,7 +443,7 @@ impl<'unit> Checker<'_, 'unit> {
     /// field selections, so the measure is a term over the element the
     /// subscript selects rather than a field of it. The subscript inside the
     /// place is an ordinary [OP-4] occurrence and is discharged where the
-    /// place is formed [MSR-4]: the container root carries it, and the
+    /// place is formed [DER-1]: the container root carries it, and the
     /// measure expression's judgment submits it.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn check_indexed_measure_use(
@@ -804,7 +699,7 @@ impl<'unit> Checker<'_, 'unit> {
             );
         }
         // [OP-15] the measure's exact type is `own u64` and it reads only the
-        // descriptor storage [MSR-2], so it is neither a copy read of the
+        // descriptor storage [STATE-1], so it is neither a copy read of the
         // measured value nor an affine use of it.
         if options.explicit_move && Checker::judges_class_spelling(check_context) {
             return self.types.declarations.issue_node(
@@ -969,7 +864,7 @@ impl<'unit> Checker<'_, 'unit> {
         let inspected = self.inspects_referent(source_place, options)?;
         if !copy && !read_out && !inspected {
             return self.types.declarations.issue_node(
-                self.types.declarations.cited(SemanticRule::Own1, SemanticRule::Own16),
+                SemanticRule::Own16,
                 node,
                 self.ownership_issue(
                     check_context,
@@ -983,7 +878,7 @@ impl<'unit> Checker<'_, 'unit> {
         }
         if copy && options.explicit_move && Checker::judges_class_spelling(check_context) {
             return self.types.declarations.issue_node(
-                self.types.declarations.cited(SemanticRule::Own1, SemanticRule::Own16),
+                SemanticRule::Own16,
                 node,
                 self.ownership_issue(
                     check_context,
@@ -1179,7 +1074,7 @@ impl<'unit> Checker<'_, 'unit> {
                 );
             }
             return self.types.declarations.issue_node(
-                self.types.declarations.cited(SemanticRule::Own1, SemanticRule::Own16),
+                SemanticRule::Own16,
                 use_node,
                 self.ownership_issue(
                     check_context,
@@ -1196,7 +1091,7 @@ impl<'unit> Checker<'_, 'unit> {
             && Checker::judges_class_spelling(check_context)
         {
             return self.types.declarations.issue_node(
-                self.types.declarations.cited(SemanticRule::Own1, SemanticRule::Own16),
+                SemanticRule::Own16,
                 use_node,
                 self.ownership_issue(
                     check_context,
@@ -1221,7 +1116,7 @@ impl<'unit> Checker<'_, 'unit> {
         self.check_place_offset(offset_node, &offset)?;
         // A subscript is not an [EFF-2] trap source: an accepted subscript
         // is discharged [OP-4] and executes no runtime check. Retain only the
-        // psuffix identity that the [ENT-6] obligation judgment and [OP-4]
+        // psuffix identity that the [DER-1] obligation judgment and [OP-4]
         // rejection cite.
         let obligation = self.types.declarations.tree.path(suffix)?.clone();
         let captured = self
@@ -1457,7 +1352,7 @@ impl<'unit> Checker<'_, 'unit> {
             .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
         let offset = self.check_atom(context, offset_node, bindings, loop_depth)?;
         self.check_place_offset(offset_node, &offset)?;
-        // As in the read path, retain only the psuffix identity for [ENT-6];
+        // As in the read path, retain only the psuffix identity for [DER-1];
         // an accepted target contributes no runtime check or trap carrier.
         let obligation = self.types.declarations.tree.path(suffix)?.clone();
         // [SET-1]/[SET-2] partition the selected element class exactly as
@@ -1501,7 +1396,7 @@ impl<'unit> Checker<'_, 'unit> {
                 return Err(SemanticCompilerFailure::InvalidResolution.into());
             }
         };
-        // [MSR-2, SET-1] a subscript target writes one element of `place`,
+        // [STATE-1, SET-1] a subscript target writes one element of `place`,
         // never the run's own storage, so disjointness and the measure kill
         // both read the element flag rather than the place alone.
         let mut place = place;
@@ -1610,8 +1505,8 @@ impl<'unit> Checker<'_, 'unit> {
     /// `table[i].len` is a term, so a measured place is not a field path.
     /// A subscript inside one is an [OP-4] occurrence like every other: it
     /// selects the base's [WIN-1] element and owes `i < base.len`, which
-    /// is submitted where the place is formed [MSR-4]. An offset that is no
-    /// [ENT-2] term still owes its bound and keeps the value it had here
+    /// is submitted where the place is formed [DER-1]. An offset that is no
+    /// [STATE-1] term still owes its bound and keeps the value it had here
     /// [`Self::captured_of`], and the place it selects is no term.
     pub(in crate::semantic::check) fn resolve_storage_path(
         &mut self,
@@ -1656,7 +1551,6 @@ impl<'unit> Checker<'_, 'unit> {
                         place,
                         bindings,
                         loop_depth,
-                        false,
                         Some(&written[..position]),
                         LexicalUseRole::PlaceBase,
                     )?;
@@ -1844,16 +1738,14 @@ impl<'unit> Checker<'_, 'unit> {
     /// The immutable value one index expression produced at this occurrence
     /// [REF-1, OWN-7].
     ///
-    /// `occurrence` is the source node the offset was evaluated at, which is
-    /// what names the captured value: [REF-1] fixes an index inside a path at
-    /// formation, and two steps carrying one occurrence hold one value
-    /// whatever the program did between the two places' formation. The term
-    /// beside it is how the entailment fragment reads that value, classified
-    /// over the checked operand and never over its spelling: a literal or
-    /// named integer const is its mathematical value, a tracked place uses
-    /// its proof path, and a const generic is fixed at instantiation [FN-2].
-    /// An offset of any other form, such as a measure or an element read, is no
-    /// [ENT-2] term: its value keeps the identity of this occurrence alone.
+    /// `occurrence` is the source node the offset was evaluated at, which is what names the
+    /// captured value: [REF-1] fixes an index inside a path at formation, and two steps carrying
+    /// one occurrence hold one value whatever the program did between the two places' formation.
+    /// The term beside it is how the derivation reads that value, classified over the checked
+    /// operand and never over its spelling: a literal or named integer const is its mathematical
+    /// value, a tracked place uses its proof path, and a const generic is fixed at instantiation
+    /// [FN-2]. An offset of any other form, such as a measure or an element read, is no [STATE-1]
+    /// term: its value keeps the identity of this occurrence alone.
     pub(in crate::semantic::check) fn captured_of(
         &self,
         occurrence: NodeId,
@@ -1923,51 +1815,6 @@ impl<'unit> Checker<'_, 'unit> {
             _ => CapturedTerm::Opaque,
         };
         Ok(CapturedValue::new(capture, term))
-    }
-
-    pub(in crate::semantic::check) fn check_indexed_atom_place(
-        &mut self,
-        context: FunctionContext<'_, '_>,
-        node: NodeId,
-        bindings: &HashMap<DeclarationId, LocalBinding>,
-        loop_depth: usize,
-    ) -> Result<CheckedIndexedPlace, CheckStop> {
-        if self
-            .types
-            .declarations
-            .tree
-            .has_fixed(node, FixedTerminal::Move)?
-        {
-            return self.types.declarations.issue_node(
-                SemanticRule::Type5,
-                node,
-                SemanticIssueKind::type_mismatch(
-                    "a place, which a subscript indexes",
-                    "a written `move`, which consumes rather than indexes",
-                ),
-            );
-        }
-        let place = self
-            .types
-            .declarations
-            .tree
-            .first_child_with(node, Production::Place)?
-            .ok_or_else(|| {
-                self.types.declarations.issue_value(
-                    SemanticRule::Type5,
-                    node,
-                    SemanticIssueKind::type_mismatch(
-                        "a place, which a subscript indexes",
-                        "an atom that is not a place",
-                    ),
-                )
-            })?;
-        let suffixes = self
-            .types
-            .declarations
-            .tree
-            .children_with(place, Production::Psuffix)?;
-        self.check_indexed_place(context, place, bindings, &suffixes, place, loop_depth)
     }
 
     /// One indexable or measured place written through an explicit `^` [TYPE-7].
@@ -2282,7 +2129,6 @@ impl<'unit> Checker<'_, 'unit> {
             node,
             bindings,
             loop_depth,
-            false,
             Some(suffixes),
             root_role,
         )?;
@@ -2373,7 +2219,7 @@ impl<'unit> Checker<'_, 'unit> {
     /// The same walk with the root's lexical role and required storage named.
     ///
     /// An `affine_factor` names its measure place in a proof position, whose
-    /// root carries that position's own use role [INV-1, PRF-1]; every other
+    /// root carries that position's own use role [REL-3, PRF-1]; every other
     /// caller is an ordinary place base [GRAM-5].
     #[allow(clippy::too_many_arguments)]
     pub(in crate::semantic::check) fn check_storage_place_rooted(
@@ -2573,12 +2419,10 @@ impl<'unit> Checker<'_, 'unit> {
                     ),
                 )
             }
-            // [MSR-1] includes measured values with no [OP-4] element
-            // access, notably KeySet and Segments. Resolve their measure
-            // places through the contract path's type-to-row mapping too.
-            // [OP-4] any place of map type reaches its entries, a local
-            // binding's as a referent's; only the draft's rules form a map in
-            // a local binding [TYPE-9].
+            // [MSR-1] includes measured values with no [OP-4] element access, notably KeySet and
+            // Segments. Resolve their measure places through the contract path's type-to-row
+            // mapping too. [OP-4] any place of map type reaches its entries, a local binding's as a
+            // referent's; only the specification's rules form a map in a local binding [TYPE-9].
             _ if self.types.satisfies_referent_requirement(ty, required)?
                 || (required == RequiredReferent::IndexableStorage
                     && self.table_entry_type(ty).is_some()) =>
@@ -2640,76 +2484,7 @@ pub(in crate::semantic::check) const fn measured_kind_of(
     ty.measured()
 }
 
-impl<'unit> TypeContext<'unit> {
-    /// The [MSR-1] measure read over one already-resolved indexed place.
-    ///
-    /// [OP-15] makes a measure a place form and no reader row, so its one
-    /// caller is [INV-1]'s affine measure factor, which reads no storage and
-    /// forms no loan and therefore reaches only this part.
-    pub(in crate::semantic::check) fn measure_of_indexed_place(
-        &self,
-        measure: CheckedMeasure,
-        place: CheckedIndexedPlace,
-        operand: NodeId,
-    ) -> Result<CheckedExpression, CheckStop> {
-        // [MSR-1] every representation, including compact array roots,
-        // admits exactly the measure cells its storage type supplies.
-        let measured = match &place {
-            CheckedIndexedPlace::Array(_) => MeasuredKind::ConstantArray,
-            CheckedIndexedPlace::Buffer(_) => MeasuredKind::RuntimeArray,
-            CheckedIndexedPlace::Range(_) => MeasuredKind::Range,
-            CheckedIndexedPlace::Container(container) => container
-                .root
-                .measured()
-                .ok_or(SemanticCompilerFailure::InvalidResolution)?,
-        };
-        if matches!(measure.cell(measured), MeasureCell::Absent) {
-            let found = match &place {
-                CheckedIndexedPlace::Array(array) => self.checked_type_name(array.array_type)?,
-                CheckedIndexedPlace::Buffer(buffer) => {
-                    self.checked_type_name(CheckedType::Buffer {
-                        element: buffer.root.element,
-                    })?
-                }
-                CheckedIndexedPlace::Range(_) => {
-                    "a range reference, whose one measure is `len` [REF-4]".to_owned()
-                }
-                CheckedIndexedPlace::Container(container) => {
-                    self.checked_type_name(container.root.ty)?
-                }
-            };
-            return self.declarations.issue_node(
-                SemanticRule::Type5,
-                operand,
-                SemanticIssueKind::type_mismatch(
-                    "a measured place whose measure table has this row",
-                    found,
-                ),
-            );
-        }
-        Ok(match place {
-            CheckedIndexedPlace::Array(array) => CheckedExpression::ArrayMeasure {
-                measure,
-                root: array.root,
-                length: array.length,
-            },
-            CheckedIndexedPlace::Buffer(buffer) => CheckedExpression::BufferMeasure {
-                measure,
-                root: buffer.root,
-            },
-            CheckedIndexedPlace::Range(range) => CheckedExpression::RangeMeasure {
-                measure,
-                root: range.root,
-            },
-            CheckedIndexedPlace::Container(container) => CheckedExpression::ContainerMeasure {
-                measure,
-                root: container.root,
-            },
-        })
-    }
-}
-
-/// The binding, typed storage path and [ENT-2] proof base one checked place
+/// The binding, typed storage path and [STATE-1] proof base one checked place
 /// expression selects [`DeclarationInventory::explicit_container_path`].
 pub(in crate::semantic::check) type ExplicitContainerPath = (
     crate::semantic::model::BindingId,
@@ -2721,7 +2496,7 @@ impl<'unit> DeclarationInventory<'unit> {
     /// The binding and typed storage path one checked place expression
     /// selects, for a target or read the lowering addresses directly.
     ///
-    /// The third member is the [ENT-2] proof base the expression's `^`
+    /// The third member is the [STATE-1] proof base the expression's `^`
     /// carries when its holder's description is exact there
     /// [`CheckedContainerRoot::proof_base`].
     pub(in crate::semantic::check) fn explicit_container_path(

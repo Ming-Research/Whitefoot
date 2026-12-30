@@ -23,13 +23,13 @@ open Kernel OwnFixture
 /-- The types these probes add to the fixtures' table. -/
 def extraRows : List TRow := [
   { name := "Chain", variants := [[], ["u64", "Box<Chain>"]] },
-  { name := "Box<Chain>", fields := ["Chain"], releaseAction := true },
+  { name := "Box<Chain>", fields := ["Chain"], cell := true, releaseAction := true },
   { name := "Slots<Slots<u64>>", elem := some "Slots<u64>", window := true, rangeKind := some .contiguous },
   { name := "Node", fields := ["Slots<u64>", "Box<Node>"] },
-  { name := "Box<Node>", fields := ["Node"], releaseAction := true },
+  { name := "Box<Node>", fields := ["Node"], cell := true, releaseAction := true },
   { name := "Pair", fields := ["u64", "Slots<u64>", "Box<Pair>"] },
-  { name := "Box<Pair>", fields := ["Pair"], releaseAction := true },
-  { name := "Box<Paged<u64>>", fields := ["Paged<u64>"], releaseAction := true },
+  { name := "Box<Pair>", fields := ["Pair"], cell := true, releaseAction := true },
+  { name := "Box<Paged<u64>>", fields := ["Paged<u64>"], cell := true, releaseAction := true },
   { name := "Range<Box<Paged<u64>>>", elem := some "Box<Paged<u64>>", rangeKind := some .contiguous },
   { name := "Paged<Paged<u64>>", elem := some "Paged<u64>", window := true, rangeKind := some .run, pageSize := 4 },
   { name := "Range<Paged<u64>>", elem := some "Paged<u64>", rangeKind := some .contiguous },
@@ -57,8 +57,12 @@ def pcells : TypeCells T where
   handle t := (prow t).handle
   primitive t := (prow t).primitive
   scalar := scalarOf
+  cell t := (prow t).cell
   releaseAction t := (prow t).releaseAction
   word := "u64"
+  size t := (prow t).size
+  noValue t := (prow t).run
+  run t := (prow t).run
 
 /-- A rejection, for a failing probe's message. -/
 def showRejection (r : OwnRejection) : String := r.rule ++ " at node " ++ toString r.node ++ ": " ++ r.payload
@@ -119,7 +123,7 @@ def probeDescent : Lowered := { prog := [{
 
 /-! ## End takes [OP-10] -/
 
-/-- `msr3-pos-entry-written-reference-ensures`, accepted under the draft: an
+/-- `msr3-pos-entry-written-reference-ensures`, accepted under the specification: an
 end take through a reference parameter, then the parameter passed on. A
 reference to the window itself names the window and stays valid. -/
 def probePopKeeps : Lowered := { prog := [
@@ -127,7 +131,7 @@ def probePopKeeps : Lowered := { prog := [
     { params := [("window", "Slots<u64>", .ref)], locals := [("last", "u64", .own)],
       nodes := [
         nd [.pop (via "window") "last"] [1],
-        nd [.call 2 [.ref (via "window"), .own (bare (B "last"))] [via "window"] none false] [2],
+        nd [.call 2 [.ref (via "window"), .own (bare (B "last"))] [via "window"] [] false] [2],
         nd [.scopeExit [["last"]]] [3],
         nd [retUnit] []] },
     { params := [("window", "Slots<u64>", .ref), ("value", "u64", .own)],
@@ -166,12 +170,12 @@ def probeRangeRowPop : Lowered := {
         nd [.call 1 [.ref (at_ "outer" [.range "Slots<Slots<u64>>" 0 2]), .own (lit (u 1))]
             [at_ "outer" [.range "Slots<Slots<u64>>" 0 2, .index "Slots<Slots<u64>>" 1, .part "Slots<u64>" .last],
              at_ "outer" [.range "Slots<Slots<u64>>" 0 2, .index "Slots<Slots<u64>>" 1, .measure Layout.len]]
-            (some "got") false] [3],
+            ["got"] false] [3],
         nd [.init "seen" (.leaf (bare (via "observed")))] [4],
         nd [.scopeExit [["outer", "observed", "got", "seen"]]] [5],
         nd [retStatus 0] []] },
     { params := [("part", "Range<Slots<u64>>", .ref), ("i", "u64", .own)],
-      nodes := [nd [.ret (some (.leaf (lit (u 0)))) none] []] }],
+      nodes := [nd [.ret [.leaf (lit (u 0))] none] []] }],
   facts := [(0, .le 0 2), (0, .leLen 2 (B "outer"))] }
 #eval expectVerdict "ref2-neg-element-reference-after-range-row-pop" probeRangeRowPop (some "REF-2")
 
@@ -191,11 +195,11 @@ def probeRowRemoves (atIndex direct proved : Bool) : Lowered := {
         nd [.formRef "observed" (at_ "w" [.index "Slots<u64>" 0])] [2],
         nd [.call 1 [.ref (B "w")]
             [at_ "w" [.part "Slots<u64>" (if atIndex then .filled else .last)], at_ "w" [.measure Layout.len]]
-            (some "got") false] [3],
+            ["got"] false] [3],
         nd [.init "seen" (.leaf (bare (via "observed")))] [4],
         nd [.scopeExit [["w", "observed", "got", "seen"]]] [5],
         nd [retStatus 0] []] },
-    { params := [("window", "Slots<u64>", .ref)], nodes := [nd [.ret (some (.leaf (lit (u 0)))) none] []] }],
+    { params := [("window", "Slots<u64>", .ref)], nodes := [nd [.ret [.leaf (lit (u 0))] none] []] }],
   facts := if proved then [(0, .ltLen 0 (B "w"))] else [] }
 #eval expectVerdict "an end take ends a reference whose bound still holds"
   (probeRowRemoves false true true) (some "REF-2")
@@ -223,7 +227,7 @@ def probeRowCall (t : T) (slot : Owned) (form : Ev T) (heldTy : T) (read : RPlac
       nodes := [
         nd [.init "w" (.leaf (lit (storage 2 3 0 [some slot, some slot, none])))] [1],
         nd [form] [2],
-        nd [.call 1 [.ref (B "w")] [at_ "w" [.part t part], at_ "w" [.measure Layout.len]] none false] [3],
+        nd [.call 1 [.ref (B "w")] [at_ "w" [.part t part], at_ "w" [.measure Layout.len]] [] false] [3],
         nd [.init "seen" (.leaf (bare read))] [4],
         nd [.scopeExit [["w", "held", "seen"]]] [5],
         nd [retStatus 0] []] },
@@ -306,7 +310,7 @@ def probeWindowCall (params : List (String × T × BindMode)) (syms : List (Sym 
         nodes := [
           nd [.formRef "held" (window 1 below)] [1],
           nd [.call 1 [.ref (window 2 [])] [window 2 [.part "Paged<u64>" .last], window 2 [.measure Layout.len]]
-            none false] [2],
+            [] false] [2],
           nd [.init "seen" (.leaf (bare (via "held" read)))] [3],
           nd [.scopeExit [params.map (·.1) ++ ["held", "seen"]]] [4],
           nd [retUnit] []] },
@@ -382,7 +386,7 @@ def probePageTwice (read : String) : List String :=
         nd [.init "w" (.leaf (lit (storage 2 3 0 [some (u 1), some (u 2), none])))] [1],
         nd [.formRef "a" (page 1)] [2],
         nd [.formRef "b" (page 2)] [3],
-        nd [.call 1 [.ref (B "w")] [at_ "w" [.part "Paged<u64>" .last], at_ "w" [.measure Layout.len]] none false] [4],
+        nd [.call 1 [.ref (B "w")] [at_ "w" [.part "Paged<u64>" .last], at_ "w" [.measure Layout.len]] [] false] [4],
         nd [.init "seen" (.leaf (bare (via read [.index "Range<u64>" 4])))] [5],
         nd [.scopeExit [["w", "a", "b", "seen"]]] [6],
         nd [retStatus 0] []] },
@@ -436,7 +440,7 @@ points into, the second on `v` where `apart` and on `w` otherwise. Every bound
 is proved, and only the call at `direct` applies the window row itself. -/
 def probeTwoRowCalls (apart : Bool) (direct : Nat) : Lowered :=
   let row (x : String) : Ev T :=
-    .call 1 [.ref (B x)] [at_ x [.part "Slots<u64>" .filled], at_ x [.measure Layout.len]] none false
+    .call 1 [.ref (B x)] [at_ x [.part "Slots<u64>" .filled], at_ x [.measure Layout.len]] [] false
   let two := lit (storage 2 3 0 [some (u 1), some (u 2), none])
   { prog := [{
       rowCalls := [direct]
@@ -475,7 +479,7 @@ def probeInsert (carried : Bool) : Lowered := {
         nd [.formRef "observed" (at_ "w" [.index "Slots<u64>" 1])] [2],
         nd [.call 1 [.ref (B "w"), .own (lit (u 0)), .own (lit (u 9))]
             [at_ "w" [.part "Slots<u64>" .filled], at_ "w" [.part "Slots<u64>" .next], at_ "w" [.measure Layout.len]]
-            none false] [3],
+            [] false] [3],
         nd [.init "seen" (.leaf (bare (via "observed")))] [4],
         nd [.scopeExit [["w", "observed", "seen"]]] [5],
         nd [retStatus 0] []] },
@@ -495,7 +499,7 @@ def probePlaceKeeps : Lowered := {
         nd [.init "w" (.leaf (lit (storage 2 4 0 [some (u 1), some (u 2), none, none])))] [1],
         nd [.formRef "observed" (at_ "w" [.index "Slots<u64>" 1])] [2],
         nd [.call 1 [.ref (B "w"), .own (lit (u 0)), .own (lit (u 9))]
-            [at_ "w" [.part "Slots<u64>" .next], at_ "w" [.measure Layout.len]] none false] [3],
+            [at_ "w" [.part "Slots<u64>" .next], at_ "w" [.measure Layout.len]] [] false] [3],
         nd [.init "seen" (.leaf (bare (via "observed")))] [4],
         nd [.scopeExit [["w", "observed", "seen"]]] [5],
         nd [retStatus 0] []] },
@@ -515,8 +519,8 @@ def probeCounted (throughAlias : Bool) : Lowered := { prog := [{
       nd [.init "i" (.leaf (lit (u 0)))] [1],
       nd [] [2, 4] none (some "i"),
       nd [.formRef "r" (B "i")] [3],
-      nd (if throughAlias then [.call 1 [.ref (via "r")] [via "r"] none false, .scopeExit [["r"]]]
-          else [.call 1 [.ref (B "i")] [B "i"] none false, .scopeExit [["r"]]]) [] (some 1),
+      nd (if throughAlias then [.call 1 [.ref (via "r")] [via "r"] [] false, .scopeExit [["r"]]]
+          else [.call 1 [.ref (B "i")] [B "i"] [] false, .scopeExit [["r"]]]) [] (some 1),
       nd [.scopeExit [["i"]]] [5],
       nd [retStatus 0] []] },
     bumpFn] }

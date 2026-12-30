@@ -189,7 +189,11 @@ theorem nodeContent_view (st T : State σ) (v : SValuation) (memo : List (String
         (tyOf := tyOf) (tyOf' := tyOf) call k t (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
         (fun t ht => hP t.src.root (List.mem_cons_of_mem _ (List.mem_map.2 ⟨t, ht, rfl⟩)))
         (fun _ _ => rfl) rfl (hP t.src.root List.mem_cons_self)
-      simp only [nodeContent, h]
+      have hl := tableLacks_congr (σ := σ) (v := viewValuation st T v) (v' := v) (memo := memo) (memo' := memo)
+        (tyOf := tyOf) (tyOf' := tyOf) call k t (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
+        (fun t ht => hP t.src.root (List.mem_cons_of_mem _ (List.mem_map.2 ⟨t, ht, rfl⟩)))
+        (fun _ _ => rfl) (fun _ _ => rfl) rfl (hP t.src.root List.mem_cons_self)
+      simp only [nodeContent, h, hl]
     | _ => rfl
 
 theorem evalNode_view (st T : State σ) (v : SValuation) (memo : List (String × Option Held))
@@ -1707,6 +1711,54 @@ theorem view_keepsExit {st V T : State σ} {x W variant : String} {ty : σ.Ty} {
       cases h3
     · exact hn
 
+/-- The view of an exit on a route grows from the exit's state as the exit's view
+does, with every binder of the route bound. -/
+theorem onRoute_view (hl : StateLaws σ) {sig : EntrySig σ} {st V : State σ} {r V0 R0 : String} {ty : σ.Ty}
+    {rt : Route} {site : String} (hw : st.WellFormed = true) (hrv : st.readsVal r = true)
+    (hs : ViewShape st V sig (st.canon r) V0 R0 ty) (hty : st.tyOf (st.canon r) = some ty)
+    (hroute : (rt.binds.map (·.bound)).Nodup ∧ (rt.binds.map (·.field)).Nodup)
+    (hpf : ∀ b ∈ rt.binds, ∃ i t, σ.payloadField ty rt.variant b.field = some (i, t)) (hsite : ExitName site) :
+    ∃ W done N, ViewInv st V (st.canon r) W rt.variant ty True done
+      (V.onRoute r rt.variant rt.binds site) N ∧ ∀ b, b ∈ done ↔ b ∈ rt.binds := by
+  obtain ⟨hnb, hnf⟩ := hroute
+  have hxhas : st.has (st.canon r) = true := has_of_isVal hrv
+  have hcanon : V.canon r = st.canon r := by
+    unfold State.canon
+    rw [hs.aliases]
+  have h1 := (view_inv hl hw hrv hs rt.variant).addCall (V.unused site)
+  cases hb : rt.binds with
+  | nil =>
+    refine ⟨V0, [], [⟨V0, .ver (.value (st.canon r)), ty⟩], ?_, fun b => Iff.rfl⟩
+    have hnil : V.onRoute r rt.variant [] site =
+        V.addFact (V.unused site) [] (.rel (.isV (.name (V.canon r)) false rt.variant)) .call := rfl
+    rw [hnil, hcanon]
+    exact h1
+  | cons b bs =>
+    have htx : (V.addFact (V.unused site) [] (.rel (.isV (.name (V.canon r)) false rt.variant)) .call).tyOf
+        (V.canon r) = some ty := by
+      rw [addFact_tyOf, hcanon]
+      obtain ⟨m, hm, hmn, _⟩ := isVal_mem hrv
+      have h2 := h1.nr
+      rw [addFact_nodes] at h2
+      have h3 : V.tyOf m.name = some m.ty := tyOf_of_mem h2 (by
+        rw [hs.nodes]
+        exact List.mem_cons_of_mem _ hm)
+      have h4 : st.tyOf m.name = some m.ty := tyOf_of_mem (wf_parts hw).1 hm
+      rw [hmn] at h3 h4
+      rw [h3, ← h4]
+      exact hty
+    rw [hb] at hnb hnf hpf
+    rw [onRoute_cons htx, hcanon]
+    obtain ⟨_, hfW, _⟩ := unused_fresh (V.addFact (V.unused site) []
+      (.rel (.isV (.name (st.canon r)) false rt.variant)) .call) s!"{site} whole {st.canon r}" []
+    have hWx : ExitName ((V.addFact (V.unused site) []
+        (.rel (.isV (.name (st.canon r)) false rt.variant)) .call).unused s!"{site} whole {st.canon r}") := by
+      refine exitName_unused _ ?_ []
+      repeat' first | exact hsite | exact exitName_empty hsite | apply exitName_append
+    obtain ⟨done, N, hN, hmem⟩ := ViewInv.fold hsite (b :: bs) [] _ _ (h1.addWhole hxhas hfW hWx) hnb hnf
+      (fun b' _ => ⟨(fun h => by cases h), (fun h => by cases h)⟩) hpf
+    exact ⟨_, done, N, hN, fun b' => (hmem b').trans ⟨fun h => h.elim id (fun h => by cases h), Or.inl⟩⟩
+
 /-- The view of an exit on a route the returned value holds describes the
 frame of the route's fields, under a valuation that keeps the exit's. -/
 theorem onRoute_models (hl : StateLaws σ) {sig : EntrySig σ} {st : State σ} {r : String}
@@ -1731,53 +1783,11 @@ theorem onRoute_models (hl : StateLaws σ) {sig : EntrySig σ} {st : State σ} {
     exact returnFrame_lookup_result σ params result a.entry a.store a.history
   have hee : e = result := Option.some.inj (he.symm.trans hres)
   rw [hee] at hall hfields
-  have hxhas : st.has (st.canon r) = true := has_of_isVal hrv
-  have hcanon : V.canon r = st.canon r := by
-    unfold State.canon
-    rw [hs.aliases]
-  have h1 := (view_inv hl hw hrv hs rt.variant).addCall (V.unused site)
-  have hfin : ∃ W done N, ViewInv st V (st.canon r) W rt.variant result.ty True done
-      (V.onRoute r rt.variant rt.binds site) N ∧ ∀ b, b ∈ done ↔ b ∈ rt.binds := by
-    cases hb : rt.binds with
-    | nil =>
-      refine ⟨V0, [], [⟨V0, .ver (.value (st.canon r)), result.ty⟩], ?_, fun b => Iff.rfl⟩
-      have hnil : V.onRoute r rt.variant [] site =
-          V.addFact (V.unused site) [] (.rel (.isV (.name (V.canon r)) false rt.variant)) .call := rfl
-      rw [hnil, hcanon]
-      exact h1
-    | cons b bs =>
-      obtain ⟨hnb, hnf⟩ := route_distinct hroute
-      have hpf : ∀ b' ∈ rt.binds, ∃ i t, σ.payloadField result.ty rt.variant b'.field = some (i, t) := by
-        intro b' hb'
-        obtain ⟨fe, _, hfe⟩ := hall b' hb'
-        obtain ⟨_, _, c, w, hsp, hcv, _⟩ := hfe
-        obtain ⟨_, i, _, _, _, _, _, _, hp, _⟩ := payload_read hsp hcv
-        exact ⟨i, fe.ty, hp⟩
-      have htx : (V.addFact (V.unused site) [] (.rel (.isV (.name (V.canon r)) false rt.variant)) .call).tyOf
-          (V.canon r) = some result.ty := by
-        rw [addFact_tyOf, hcanon]
-        obtain ⟨m, hm, hmn, _⟩ := isVal_mem hrv
-        have h2 := h1.nr
-        rw [addFact_nodes] at h2
-        have h3 : V.tyOf m.name = some m.ty := tyOf_of_mem h2 (by
-          rw [hs.nodes]
-          exact List.mem_cons_of_mem _ hm)
-        have h4 : st.tyOf m.name = some m.ty := tyOf_of_mem (wf_parts hw).1 hm
-        rw [hmn] at h3 h4
-        rw [h3, ← h4]
-        exact hret.2.2.2.2.2.1
-      rw [hb] at hnb hnf hpf
-      rw [onRoute_cons htx, hcanon]
-      obtain ⟨_, hfW, _⟩ := unused_fresh (V.addFact (V.unused site) []
-        (.rel (.isV (.name (st.canon r)) false rt.variant)) .call) s!"{site} whole {st.canon r}" []
-      have hWx : ExitName ((V.addFact (V.unused site) []
-          (.rel (.isV (.name (st.canon r)) false rt.variant)) .call).unused s!"{site} whole {st.canon r}") := by
-        refine exitName_unused _ ?_ []
-        repeat' first | exact hsite | exact exitName_empty hsite | apply exitName_append
-      obtain ⟨done, N, hN, hmem⟩ := ViewInv.fold hsite (b :: bs) [] _ _ (h1.addWhole hxhas hfW hWx) hnb hnf
-        (fun b' _ => ⟨(fun h => by cases h), (fun h => by cases h)⟩) hpf
-      exact ⟨_, done, N, hN, fun b' => (hmem b').trans ⟨fun h => h.elim id (fun h => by cases h), Or.inl⟩⟩
-  obtain ⟨W, done, N, hN, hdone⟩ := hfin
+  obtain ⟨W, done, N, hN, hdone⟩ := onRoute_view hl hw hrv hs hret.2.2.2.2.2.1 (route_distinct hroute)
+    (fun b hb => by
+      obtain ⟨fe, _, _, _, c, w, hsp, hcv, _⟩ := hall b hb
+      obtain ⟨_, i, _, _, _, _, _, _, hp, _⟩ := payload_read hsp hcv
+      exact ⟨i, fe.ty, hp⟩) hsite
   exact ⟨_, view_keepsExit hw hN v, view_modelsUnder hl hw hrv hcov hkept hret hs hN (fun _ => hisv)
     (fun b hb => hall b ((hdone b).1 hb))
     (fun fe hfe => by

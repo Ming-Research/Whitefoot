@@ -12,7 +12,8 @@ position must be one of the function's (`fnPositions`), which the source of
 each of its edges is (`source_position`).
 
 An expression over held values is there through the tree the source wrote for
-it (`PartMove.written`), which is not proved here (#2153).
+it (`PartMove.written`), which `DescribeProof/RootTypes/Restored.lean` proves to
+be the source's own.
 -/
 
 namespace Kernel.DescribeProof.Listed

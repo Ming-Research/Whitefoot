@@ -162,14 +162,15 @@ def Test.rename (r : Renaming) : Test → Test
 
 def Atomic.rename (r : Renaming) (a : Atomic) : Atomic :=
   { readOnly := a.readOnly, words := a.words.map (Place.rename r),
-    test := fun seen => (a.test (seen.map (Held.rename r.symm))).rename r }
+    test := fun seen => (a.test (seen.map (Held.rename r.symm))).rename r,
+    beside := a.beside.map r.obj }
 
 def Family.rename (r : Renaming) : Family → Family
   | .op identity combine =>
     .op (identity.rename r) fun a b => (combine (a.rename r.symm) (b.rename r.symm)).rename r
   | .mark constant => .mark (constant.rename r)
 
-def Cell.rename (r : Renaming) (c : Cell) : Cell := ⟨c.cell.rename r, c.family.rename r⟩
+def Cell.rename (r : Renaming) (c : Cell) : Cell := { c with cell := c.cell.rename r, family := c.family.rename r }
 
 /-- Arguments bound to parameters, renamed. -/
 def renameArgs (r : Renaming) (args : List (String × Held)) : List (String × Held) :=
@@ -260,14 +261,14 @@ def Event.hostRename (r : Renaming) (e : Event) : Event :=
 /-- Whether an execution with trace `t'` and end `e'` is observed as the one
 with trace `t` and end `e` is, up to one renaming: the same host execution
 events in the same order, each of the renamed strand, and the same end. -/
-def SameObserved (r : Renaming) (t t' : Array Event) (e e' : Option Held) : Prop :=
+def SameObserved (r : Renaming) (t t' : Array Event) (e e' : Option (List Held)) : Prop :=
   (history t').map (Event.hostRename Renaming.refl) = (history t).map (Event.hostRename r) ∧
-    e' = e.map (Held.rename r)
+    e' = e.map (List.map (Held.rename r))
 
-instance (r : Renaming) (t t' : Array Event) (e e' : Option Held) :
+instance (r : Renaming) (t t' : Array Event) (e e' : Option (List Held)) :
     Decidable (SameObserved r t t' e e') :=
   inferInstanceAs (Decidable
     ((history t').map (Event.hostRename Renaming.refl) = (history t).map (Event.hostRename r) ∧
-      e' = e.map (Held.rename r)))
+      e' = e.map (List.map (Held.rename r))))
 
 end Kernel

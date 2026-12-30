@@ -151,34 +151,34 @@ end controls
 
 section running
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop} {L : Nat}
-  {m n n' : Machine P} {os : List (LevelSite P)} {o : LevelSite P} {x y st v : Strand P}
+  {m n n₁ : Machine P} {e : List Effect} {os : List (LevelSite P)} {o : LevelSite P} {x y st v : Strand P}
   {later : List (Strand P)} {k : MemberKey} {f : Frame P} {fs : List (Frame P)}
 
 /-- After a control that goes on, the starter's store is beside the run
 `varied`, whose step made the writes of the row and of the control. -/
 theorem row_beside (h : Runner c env J T L n os o x st k)
     (layer : x.redirect = (((List.range o.site.cells.length).zip o.site.cells).map fun (i, cl) =>
-      (cl.cell, copyPlace (x.id, 0) i)) ++ o.site.starter.reach.redirect)
+      (cl.places, copyPlace (x.id, 0) i)) ++ o.site.starter.reach.redirect)
     (redirect : y.reach.redirect = o.site.starter.reach.redirect) (reach : v.reach = x.reach)
     {alone below : Store} {evs : List RowEvent} {ctl : Control P} (plain : ctl.outsideCopies = true)
     (record : o.varied.record = true)
-    (beside : o.site.Beside x.id m.store (· ∈ x.activations) (RowEvent.accesses evs) (fun _ => False) below alone)
+    (beside : o.site.Beside o.parts x.id m.store (· ∈ x.activations) (RowEvent.accesses evs) (fun _ => False) below alone)
     {mb v₁ m₁ : Machine P} (starts : mb.store = below) {d : Counts}
     (run : Wrote (rowMachine o.varied v.id alone evs) v₁ (writes env v.reached f.origin d ctl))
     (step : Wrote mb m₁ (writes env y.reached f.origin d ctl))
     (sites : ∀ ev ∈ stepEvents o.varied v₁, ∀ a, ev.kind = .access a →
-      ReplayKeep.OnSite o.site x.id a.place) :
+      ReplayKeep.OnSite o.site (· ∈ o.parts) x.id a.place) :
     ∃ log, (∀ a, a ∈ log ↔ ∃ ev ∈ stepEvents o.varied v₁, ev.kind = .access a) ∧
-      o.site.Beside x.id m.store (· ∈ x.activations) log (fun _ => False) m₁.store v₁.store := by
+      o.site.Beside o.parts x.id m.store (· ∈ x.activations) log (fun _ => False) m₁.store v₁.store := by
   have named : ∀ p ∈ ctl.places, p.outsideCopies = true := fun p mem =>
     List.all_eq_true.mp (Bool.and_eq_true_iff.mp plain).1 p (List.mem_append_left _ mem)
   have all := ((logs_row record v.id alone evs).trans run.logs).events
   have on : ∀ a ∈ RowEvent.accesses evs ++ (writes env v.reached f.origin d ctl).map fun x => writeAt x.1,
-      ReplayKeep.OnSite o.site x.id a.place := by
+      ReplayKeep.OnSite o.site (· ∈ o.parts) x.id a.place := by
     intro a ha
     obtain ⟨ev, here, kind⟩ := (all a).mp ha
     exact sites ev here a kind
-  have lands : ∀ w ∈ writes env v.reached f.origin d ctl, SerialBeside.Lands o.site x.id w.1 := by
+  have lands : ∀ w ∈ writes env v.reached f.origin d ctl, SerialBeside.Lands o.site o.parts x.id w.1 := by
     intro w hw
     refine ⟨on (writeAt w.1) (List.mem_append_right _ (List.mem_map.mpr ⟨w, hw, rfl⟩)), fun copy => ?_⟩
     rcases writes_places hw with ⟨p, hp, eq⟩ | ⟨kind, i, eq⟩
@@ -205,13 +205,15 @@ theorem row_beside (h : Runner c env J T L n os o x st k)
 /-- A row of the running member is its starter's below. -/
 theorem member_row (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Running c env T L n os o x later y)
     (frames : x.frames ≠ []) (early : ¬ AfterIncomplete n (n.originOf x.id)) (empty : x.pending = [])
-    (kind : serialKind c n (.strand x.id) = .rows) (step : stepBy c (env.below (L + 1)) n x.id = some n') :
+    (kind : serialKind c n (.strand x.id) = .rows)
+    (step : stepBy c (env.below (L + 1)) n x.id = some (commit n₁ e))
+    (raw : stepStrand c (env.below (L + 1)) n x.id = .next n₁ e) {ps : List Place}
+    (held : ∀ q ∈ os, q.Holds c env ps) (sub : ∀ p ∈ n₁.touches, p ∈ ps) :
     ¬ AfterIncomplete m (m.originOf (StepSource.under L n (.strand x.id)).concerns) ∧
       ∃ m', stepAt c (env.below L) m (StepSource.under L n (.strand x.id)) = some m' ∧
-        LevelRelated c env T L m' n' := by
-  obtain ⟨n₁, e, raw⟩ := stepBy_next step
-  obtain rfl := ReplaySteps.commitOf step raw
-  obtain ⟨m₁, low⟩ := SerialMemberEffect.of_row faithful run empty raw
+        LevelRelatedAt c env T L ps m' (commit n₁ e) := by
+  have listed : o.Holds c env n₁.touches := (held o run.listed).mono sub
+  obtain ⟨m₁, low⟩ := SerialMemberEffect.of_row faithful run empty raw listed
   obtain ⟨st, k, h⟩ := runner faithful run
   have b := running_between faithful run
   obtain ⟨_, _, mf⟩ := SerialMemberStart.facts h
@@ -228,9 +230,9 @@ theorem member_row (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Runni
     rw [row] at kind
     exact kind
   obtain ⟨v, alone, evs', ctl', lookV, emptyV, framesV, reachV, rowV, checked, kind', same, ⟨quiet, stays⟩, _,
-    twins⟩ := row_known h b run.listed run.first layer empty framesX row
+    twins⟩ := row_known h b run.listed run.first layer empty framesX row raw listed
   obtain ⟨v₂, _, below, _, _, ⟨lookV₂, _⟩, rowV₂, _, rowM, _, beside, sites, _⟩ :=
-    row_lowers faithful run empty modeX framesX row
+    row_lowers faithful run empty modeX framesX row raw listed
   obtain rfl : v = v₂ := Option.some.inj (lookV.symm.trans lookV₂)
   rw [rowV] at rowV₂
   injection rowV₂ with eqS eqE eqC
@@ -253,6 +255,7 @@ theorem member_row (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Runni
   -- The step of the two runs alone.
   obtain ⟨store, u₁, w₁, uc, wc, e₁, e₂, stepA, stepV, ctlA, eqU, ctlV, eqW, tw⟩ := twins
   subst eqU eqW
+  have reads := row_touches h framesX up lookA control ctlA quiet stays
   obtain ⟨_, _, _, access, invV, _⟩ := twin_step h run.first stepA
   have solo := ReplaySides.soloFacts mf h.position.birth h.stage.live h.position.alone
   have recordM := (like_running faithful run).recordL
@@ -351,7 +354,7 @@ theorem member_row (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Runni
       frames := { f with point := pt' } ::
         (fs ++ later.flatMap (·.frames) ++ (Strand.goto o.site.starter o.site.next).frames)
       pending := y.pending ++ rel'.map fun q => Pending.release (y.reached q.1) q.2 })
-    faithful run early step raw low (like_shared both _ _ e) both.members (set_look doesN h.look rfl) h.live
+    faithful run early step raw held sub low (like_shared both _ _ e) both.members (set_look doesN h.look rfl) h.live
     (fun v₁ goes => ?_) (fun r freed => ?_) (set_look doesM run.starter idY) ?_ fun s ne => ?_
   · obtain ⟨_, stepV'⟩ := goes.resolve_left fun ⟨⟨w, _, _, look, pend, _⟩, _⟩ => by
       obtain rfl := Option.some.inj (h.look.symm.trans look)
@@ -372,7 +375,7 @@ theorem member_row (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Runni
     unfold stepEvents at here
     rw [tw.trace, h.twin.trace] at here
     obtain ⟨i, le, found⟩ := ReplayKeep.index_of_drop here
-    exact (event_places h stepA access le found kind).1
+    exact held_at h listed (event_places h stepA access le found kind).1 (reads ev here a kind)
   · rw [frees_none n empty] at freed
     exact freed.elim
   · show ({ y with

@@ -28,8 +28,7 @@ theorem solve_none_sub {ch ch' : TheoryChoice} {reads : List Read} {ls ls' : Lis
   cases h' : solve ch' reads ls' with
   | none => rfl
   | some sol' =>
-    have h'' : solve ch' (reads ++ []) ls' = some sol' := by rw [List.append_nil]; exact h'
-    obtain ⟨sol, hs, _⟩ := SolveProof.solve_mono_sub ch ch' reads [] ls ls' hsub sol' h''
+    obtain ⟨sol, hs, _⟩ := SolveProof.solve_mono_sub ch ch' (List.Sublist.refl reads) ls ls' hsub sol' h'
     rw [h] at hs
     cases hs
 
@@ -40,10 +39,19 @@ theorem solve_sub {ch ch' : TheoryChoice} {reads : List Read} {ls ls' : List Lit
     ∃ sol, solve ch reads ls = some sol ∧
       ∀ v, sol'.gives (litAtoms ls' ++ readAtoms reads) v →
         sol.gives (litAtoms ls ++ readAtoms reads) v := by
-  have h'' : solve ch' (reads ++ []) ls' = some sol' := by rw [List.append_nil]; exact h'
-  have hm := SolveProof.solve_mono_sub ch ch' reads [] ls ls' hsub sol' h''
-  simp only [List.append_nil] at hm
-  exact hm
+  exact SolveProof.solve_mono_sub ch ch' (List.Sublist.refl reads) ls ls' hsub sol' h'
+
+/-- Adding reads in their original order also preserves a theory clash. -/
+theorem theory_sublist {ch ch' : TheoryChoice} {reads rs : List Read} {ls ls' : List Lit}
+    (hr : reads.Sublist rs) (hsub : ∀ l ∈ ls, l ∈ ls') (h : theory ch reads ls = true) :
+    theory ch' rs ls' = true := by
+  cases hs' : solve ch' rs ls' with
+  | none => exact theory_none hs'
+  | some sol' =>
+    obtain ⟨sol, hs, R⟩ := SolveProof.solve_mono_sub ch ch' hr ls ls' hsub sol' hs'
+    exact (theory_eq_true derFMDecidesRational hs').mpr
+      (tests_lift R (fun _ hl _ ha => mem_A_of_lit reads hl ha) hsub
+        ((theory_eq_true derFMDecidesRational hs).mp h))
 
 end Kernel.Der.SetwiseProof
 
@@ -56,13 +64,7 @@ makes any list holding its literals, in any order and with repeats,
 contradictory under any other. -/
 theorem derTheorySetMonotone : DerTheorySetMonotone := by
   intro ch ch' reads ls ls' hsub h
-  cases hs' : solve ch' reads ls' with
-  | none => exact theory_none hs'
-  | some sol' =>
-    obtain ⟨sol, hs, R⟩ := solve_sub (ch := ch) hsub hs'
-    exact (theory_eq_true derFMDecidesRational hs').mpr
-      (tests_lift R (fun l hl a ha => mem_A_of_lit reads hl ha) hsub
-        ((theory_eq_true derFMDecidesRational hs).mp h))
+  exact theory_sublist (List.Sublist.refl reads) hsub h
 
 /-- DER-1 step 3's solutions as literals are added: no integer solution stays
 none, and what the solutions fix at zero or at a constant stays fixed. -/

@@ -6,7 +6,7 @@ import Fixtures.DerivedObligations
 `DerivedObligations.lean` takes each form of a fact by itself. Here two or
 more meet in one state: a join and a field, a write under a subscript and a
 range fact, a condition and a range fact. What each obligation should be is
-read from the draft specification alone: DER-1's steps, STATE-3's and
+read from the specification alone: DER-1's steps, STATE-3's and
 STATE-4's versions, and REL-1's and REL-4's meaning of a relation. Beside each
 obligation that DER-1 derives is a near one that is false at some arrival, which
 must not be derived. The source text above a state is a sketch of it.
@@ -128,30 +128,32 @@ end ArmFact
 /-! ## Each arm fills the array it leaves
 
 `let t = if m < 10 { array_filled(2) } else { array_filled(3) };`: whichever
-arm ran, each element is at most 3, and DER-1 does not derive it. Each arm's
-range fact holds under that arm's input, so an instance of it takes part only
-once the literals entail which input was taken, and DER-1 step 4 probes a
-join's choice against the literals alone: it is no item, so no trial assumes
-one of its inputs. The
-join records no bound in its place, since STATE-4 bounds the bindings, the
-measures and the parts of a joined value and an element is none of them. -/
+arm ran, each element is at most 3. Each arm's range fact holds under that
+arm's input, so an instance of it takes part only once the literals entail which
+input was taken. What a case of the join says holds under its input, the
+branch's condition among it, so to try the condition's two cases leaves one
+input each, and the instance of that arm takes part. The bound 2 is refused, for
+the second arm fills with 3, and so is the bound 3 where the first fills with
+4. -/
 
 namespace ArmsFill
 
 def fill (v res site : String) : CallInfo stSetting :=
   { DerivedObligations.Filled.call with values := [("value", v)], result := res, site }
 def entry : St := (stateAtEntry stSetting (sig [("m", u64, false)])).applyAll
-  (small ++ [.lit "two" (u 2) u64, .lit "three" (u 3) u64])
-def st : St := join stSetting "J" entry
-  [(callContinuation stSetting (entry.applyAll [.branch "small" true "then"]) (fill "two" "f1" "call 1")).applyAll
+  (small ++ [.lit "two" (u 2) u64, .lit "three" (u 3) u64, .lit "four" (u 4) u64])
+def filled (first : String) : St := join stSetting "J" entry
+  [(callContinuation stSetting (entry.applyAll [.branch "small" true "then"]) (fill first "f1" "call 1")).applyAll
       [.declare "t" "t" "f1" "t1"],
    (callContinuation stSetting (entry.applyAll [.branch "small" false "else"]) (fill "three" "f2" "call 2")).applyAll
       [.declare "t" "t" "f2" "t2"]]
+def st : St := filled "two"
 def one : Term := .index (n "t") (lit 1)
 
 #guard derived st (.rel (eq (len (n "t")) (lit 4)))
-#guard !derived st (.rel (le one (lit 3)))
+#guard derived st (.rel (le one (lit 3)))
 #guard !derived st (.rel (le one (lit 2)))
+#guard !derived (filled "four") (.rel (le one (lit 3)))
 
 end ArmsFill
 
