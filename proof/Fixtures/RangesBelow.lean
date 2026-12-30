@@ -218,7 +218,7 @@ def afterRemoval (st : Store) (act : ActId) : Option (List Bool) := do
   let a := v ([], 0) "a"
   return [x.places == [slot a 1, slot a 2], y.places.length == 2,
     (stands st act (run "w" (.at 104))).isNone, apart x y, apart x x,
-    empty.places.isEmpty, empty.base? == some a.run, apart empty y, apart empty base,
+    empty.places.isEmpty, empty.base? == some (a.run.advance (values (.at 100))), apart empty y, apart empty base,
     (stands st act bad).isNone, x.holds front.storage, x.holds (slot a 1)]
 
 #eval expectEq "surviving slots, two short ranges, empty base and a standing prefix"

@@ -85,7 +85,7 @@ def xs := Place.binding a "xs"
 def elem (i : Nat) := xs.below [Layout.slots, i]
 def store (lo : Nat) : Store :=
   { roots := [(xs.root, .owned (.fullArray [OwnFixture.u 1, OwnFixture.u 2])),
-      (.binding a "r", .range xs.run [elem lo]), (.binding a "c", .ref (elem 1)),
+      (.binding a "r", .range (xs.run.advance lo) [elem lo]), (.binding a "c", .ref (elem 1)),
       (.binding a "d", .ref (elem 0))] }
 
 def holders : List (Holder String) :=
@@ -116,15 +116,18 @@ def located (lo : Nat) (v : Valuation) :=
 #guard located 0 (values 0) == [true, true, true]
 #guard located 1 (values 0) == [false, true, true]
 
-/-- Empty ranges at distinct offsets have the same held value. -/
+/-- Empty ranges retain their offset even when their lists of slots agree. -/
 def emptyAt (n : Nat) : Valuation := fun _ => n
 
-def emptyStore : Store :=
+def emptyStore (lo : Nat) : Store :=
   { roots := [(xs.root, .owned (.fullArray [OwnFixture.u 1, OwnFixture.u 2])),
-    (.binding a "r", .range xs.run [])] }
+    (.binding a "r", .range (xs.run.advance lo) [])] }
 
-#guard [0, 1, 3].map (fun n => holderSelected OwnFixture.cells (emptyAt n) emptyStore a
+#guard [0, 1, 3].map (fun n => holderSelected OwnFixture.cells (emptyAt n) (emptyStore n) a
   { name := "r", targets := [.path HeaderIdentity.range] }) == [true, true, false]
+
+#guard !holderSelected OwnFixture.cells (emptyAt 1) (emptyStore 0) a
+  { name := "r", targets := [.path HeaderIdentity.range] }
 
 section Controls
 
