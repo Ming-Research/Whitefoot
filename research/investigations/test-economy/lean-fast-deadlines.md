@@ -21,3 +21,130 @@ estimate-based allowance, or loses time for upload and reporting. Prefer
 the smaller sufficient limit. Report additional occupied seconds as a
 bound separately from any observed completions. Do not change the number
 of machines, cache policy or formal checks in that comparison.
+
+## Log replay on 2026-12-30 UTC
+
+[Inspection 52687014375](https://github.com/Ming-Research/Whitefoot/actions/runs/52687014375)
+at `91a204ea81` read the job times and archived logs of 68 runs. The
+temporary workflow in that commit lists the sample. [Inspection
+52688571185](https://github.com/Ming-Research/Whitefoot/actions/runs/52688571185)
+at `be5a094351` checked the command lines and the causes of missing
+estimates. For a join use **the estimate printed by proof-check after
+overlay**, since the first estimate in the log can precede the overlay.
+In 52638764092 the first was 3280.068 s, the final one 151.960 s and the
+command took 114.40 s. In 52518633310 the corresponding figures were
+4293.920, 4267.710 and 4450.12 s.
+
+[Command rows](lean-fast-deadlines.tsv) retain every deadline stop and
+selected controls. Width 1 means no part ran. P is the proof job and a
+number is a part. CPU comes from the engine's timed_steps and machines
+joined to timed by reading, run ID and unit. Cache compares the .lake
+restore key in the job log with the requested key. None means no restore
+observed. Pre and post are seconds from job start to START and from END
+to job end rounded to seconds. They include setup before the first step
+and later checks where run. Old is the START limit. Elapsed and exit are
+the command's END, including shutdown. Every 124 here also printed STOP
+deadline exceeded. Located counts occurrences of Lake errors with a Lean
+file, line and column before STOP in that command. Zero does not rule
+out other errors or an error in another part. Memory flags an explicit
+memory limit report.
+
+| Job | Runs with a stop | Stops | Stops with located errors | Stops with memory reports |
+| --- | ---: | ---: | ---: | ---: |
+| Three parts | 10 | 13 | 6 | 2 |
+| Six parts | 19 | 27 | 1 | 0 |
+| Single | 22 | 22 | 6 | 0 |
+| Join | 1 | 1 | 0 | 0 |
+
+* In 52663658554 parts 0 and 2 on EPYC 7763 restored the selected
+  directory and stopped with no located error. Four other machines
+  finished their parts. The final job reported 90 modules left and
+  2676 finished, failed at Require every part and took 329 s. The
+  engine's reading 45877 gives 3 s queue per part and 4 s for the join.
+  In 52652437987 part 0 reported three located errors and exited 1 in
+  1866.86 s before two stops on other machines. In 52617604203 all
+  three parts reported memory exhaustion. More time cannot cure that.
+  In 52504991832 the interrupted job was static at checkout, distinct
+  from part 0's exit 1. No cancellation is counted as a deadline stop.
+* In 52552119177 the 6975P-C allowance already equals the printed 4415 s
+  limit. Four located errors preceded STOP. A later job deadline alone
+  cannot extend it. In 52543213099 and 52630613105 the estimator reported
+  a cycle after a restore, with 2476 of 3132 and 290 of 2994 modules to
+  rebuild respectively. One hit 1260 s with no located error, the other
+  exited 1 at 22.77 s with five. The cold 2400 s floor applied to neither.
+* In 52518633310 the join missed its key after six passing parts.
+  Overlay left 2069 modules, and classification including importers
+  estimated all 2613. In 52593070916 an empty start left 431, all 3005
+  were in the rebuild estimate and the actual build passed after 1251.44 s.
+  A full estimate is possible even where many products are reusable.
+  These examples predate the cache increase and say nothing about its effect.
+
+## What larger job deadlines buy
+
+Replay the table with the rows of `.github/time-budgets.txt` at
+`5017a74f03`. For an estimate E in milliseconds the allowance in seconds
+is max(1260, ceil(cell × (E + 30000) / 100000) + 300). The cell is 145
+on 9V45, 170 on 9V74 and 6975P-C, 245 on 7763, 8573C and unmapped
+models. The proposal uses 5400 s for an unestimated fast build, cold
+or restored. This rounds up the observed whole estimate 5096.645 s
+plus 300 s to a minute. It is a finite fallback, with no prediction
+that a cold build on a slow machine finishes by then. Keep the budget
+row and reporting independent of that choice.
+
+For each stopped row compare its allowance with the build ceiling less
+preparation, conservatively charging preparation from job start. Sum
+the positive increases from old limit to the smaller of the two for the
+additional command seconds if every stopped command uses all its time.
+
+| Part / proof build ceiling, minutes | Allowances still cut, of 63 | Extra machine seconds up to |
+| --- | ---: | ---: |
+| 90 / 120 | 54 | 149367 |
+| 120 / 180 | 15 | 239595 |
+| 145 / 215 | 0 | 248769 |
+| 150 / 225 | 0 | 248769 |
+
+The largest preparation plus allowance is 8635 s on three machines
+(52535251296 part 1), 6851 s on six (52574827867 part 4), 12709 s
+alone (52519251726 with 886 s before START) and 13082 s in the joined
+controls (52593070916). At 145 / 215 there are only 65 s left on the
+first and the last exceeds its ceiling. Take the first five-minute
+increments leaving at least five minutes on all four maxima, 150 / 225.
+Keep ten more minutes for part shutdown and upload and fifteen for
+proof, including five for later stages. The retained commands have at
+most 32 and 107 s after END respectively. The job clock starts before
+the first workflow step, so these are margins, not guarantees.
+
+The four contributions to the last bound in table order by job type
+are 51398, 76153, 114836 and 6382 s. These are potential machine costs,
+not a forecast of wall time, retry savings or verdicts. For example
+52663658554 gains at most 2040 and 2039 s on parallel commands. In
+52650230804 the single command gains up to 7344 s. In 52543213099 the
+gain in allowance is 4140 s. The short estimated 52671446260 still has
+1260 s and returned after 308.01 s. No successful command needs extra
+time in the replay. A future estimate beyond the envelope is still capped.
+
+## Queue and cache boundaries
+
+Fast jobs can use 10 + 160 + 240 + 5 = 415 minutes serially, with
+cleanup beside results. In the engine's fast job records since 12-29
+11:00 UTC, 52667281313 had 2930 s elapsed from first creation to last
+finish for these jobs, against 30 + 1816 + 165 + 5 s in the jobs on the
+longest path by duration. Allow 20 minutes for such gaps (914 s here)
+and dispatch overhead, for 435 minutes in all. This does not promise a
+wall-clock bound. In wf-agents `4b7dca4e3b` the hosted wait in
+`crates/carry/src/host/github/fast.rs` uses Waiting::tick and ran_for.
+Observed waits with no running job and a queued job can be excluded.
+A creation-time cutoff can therefore omit an active run even if it equals
+the timeout. Count paginated queued and in-progress fast runs regardless
+of creation time. Preserve the capacity and wait checks.
+
+At `5017a74f03` the initial selection in `.github/proof-sources.pl`
+orders up to ten history entries by work left and may supply no main
+entry. A formal key prefix alone does not prove ancestry. The save in
+`.github/workflows/proof.yml` is on the main ref and may be for a
+commit being checked for merge. For a divided fast join missing its
+selected key, use current main history order and the same configuration's
+formal entries. Reclassify against what actually restored before adding
+the parts. A trace in that newer base can postdate division, so its
+timestamp alone cannot show a part built a changed module. The complete
+Lake check and the independent requirement for every part remain necessary.
