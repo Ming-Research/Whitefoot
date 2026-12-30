@@ -1,0 +1,161 @@
+import Fixtures.OverlapStates
+import Fixtures.SecondCase
+import Whitefoot.FirstCaseProof.DivisionClosure
+
+/-! Occurrences are indexed before any two equal machine keys are shared. -/
+namespace StateVisits
+
+open Kernel
+
+abbrev M := Machine SourcePt
+abbrev Key := FactsKey firstCaseStateSetting
+
+def closed (S : List Key) :=
+  closedFacts guardedDivisionFactsSpec ValidityDigest.step guardedDivisionCode ({} : Env).unordered
+    (envFreeNoCopies guardedDivisionCode) guardedDivisionFix Machine.sameKeyB S
+
+example : closed guardedDivisionKeys = true := guardedDivision_factsClosure
+
+theorem missingVisit {S : List Key} {env : Env} {ms : List M}
+    (ex : Execution guardedDivisionCode env.unordered ms) (i : Nat) (m : M)
+    (atTurn : (fromStart ms)[i]? = some m) (live : m.ended = none)
+    (missing : ¬ ∃ e ∈ S, guardedDivisionFix e.m = m.dropTrace ∧
+      (arrivalRecords guardedDivisionFactsSpec.sym.joinOf guardedDivisionFactsSpec.sym.preds
+        guardedDivisionFactsSpec.sym.opens (fromStart ms))[i]? = some e.records ∧
+      e.past = guardedDivisionFactsSpec.hist m.trace) : closed S ≠ true := by
+  intro pass
+  unfold closed at pass
+  exact missing (closedFacts_members pass (fun _ h => (Bool.and_eq_true_iff.mp h).1)
+    ValidityDigest.ofTrace_push (fun _ _ h => fixUp_of_sameKeyB _ _ h) (fixUp_withTrace _ _)
+    guardedDivision_codeFixed ex i m atTurn live)
+
+theorem missingEdge {S : List Key} {e : Key} (kept : e ∈ S) {sx : StrandId × M}
+    (step : sx ∈ strandSteps guardedDivisionCode ({} : Env).unordered (guardedDivisionFix e.m))
+    (lost : FactsKey.memIn Machine.sameKeyB S
+      (edgeKey guardedDivisionFactsSpec ValidityDigest.step e (guardedDivisionFix e.m) sx.2) = false) :
+    closed S ≠ true := by
+  intro pass
+  unfold closed at pass
+  have h := ((keyChecks_parts (keyChecks_of pass kept)).2.2 sx step).2
+  exact Bool.false_ne_true (lost.symm.trans h)
+
+def schedule := beginsAtOneSchedule ++ [[0], [0]]
+def machines := FirstCaseStates.stepsThrough guardedDivisionCode firstCaseEnv.unordered schedule
+  (Machine.start guardedDivisionCode)
+
+theorem scheduled (ss : List StrandId) (m : M) (rest : List M)
+    (ex : Execution guardedDivisionCode firstCaseEnv.unordered (m :: rest)) :
+    Execution guardedDivisionCode firstCaseEnv.unordered
+      ((FirstCaseStates.stepsThrough guardedDivisionCode firstCaseEnv.unordered ss m).reverse ++ rest) := by
+  induction ss generalizing m rest with
+  | nil => simpa [FirstCaseStates.stepsThrough] using ex
+  | cons s ss ih =>
+    cases h : stepBy guardedDivisionCode firstCaseEnv.unordered m s with
+    | none => simpa [FirstCaseStates.stepsThrough, h] using ex
+    | some n =>
+      simpa [FirstCaseStates.stepsThrough, h] using ih n (m :: rest) (Execution.cons_strand h ex)
+
+example : Execution guardedDivisionCode firstCaseEnv.unordered machines.reverse := by
+  simpa [machines] using scheduled schedule (Machine.start guardedDivisionCode) [] rfl
+
+structure Visit where
+  turn : Nat
+  strand : StrandId
+  act : ActId
+  point : SourcePt
+  entered : Bool
+  deriving DecidableEq
+
+def visit (i : Nat) (as : List (StepArrival SourcePt)) (s : StrandId) (f : Frame SourcePt) : Visit :=
+  ⟨i, s, f.act, f.point, as.any fun a => a.strand == s && a.frame.act == f.act && a.frame.point == f.point⟩
+
+def expected (ms : List M) : List Visit :=
+  ms.zipIdx.flatMap fun (m, i) => (readyOf m).map fun (s, f) => visit i (arrivalsAt ms i) s f
+
+-- Require an actual witness, even if a default valuation would pass.
+def evidence {σ : StateSetting} (F : FactsSpec σ) (advance : FactsCarry → M → FactsCarry)
+    (ms : List M) : Option (List Visit) := do
+  let mut previous : Option FactsCarry := none
+  let mut seen := #[]
+  for (m, i) in ms.zipIdx do
+    let as := match previous with
+      | none => startArrivals m
+      | some k => stepArrivals k.prev m
+    let k := match previous with
+      | none => factsStart F m
+      | some k => advance k m
+    guard k.problems.isEmpty
+    for (s, f) in readyOf m do
+      let w ← k.wits.lookup f.act
+      let st ← stateAt F.sym F.derives (SPt.of f.point)
+      let a := arrivalRead σ F.hist F.referent (some k.records) s f m
+      let v := witnessValuation F.src a f.act f.point w
+      let report := checkCovers σ st a v (fun _ => "")
+      guard report.problems.isEmpty
+      if f.point == divisionPoint then guard (report.facts.contains .branch)
+      if f.point == ({ fn := "fill", pos := [0, 0, 1] } : SourcePt) then
+        guard (report.facts.contains .entry && report.facts.contains .header)
+      guard (checkCarried σ st a v).isEmpty
+      seen := seen.push (visit i as s f)
+    previous := some k
+  return seen.toList
+
+def division : Bool := Id.run do
+  unless machines.length == schedule.length + 1 do return false
+  let F := guardedDivisionFactsSpec
+  let some xs := evidence F (factsStep F) machines | return false
+  let wanted := expected machines
+  let [v] := xs.filter (fun x => x.entered && x.point == divisionPoint && x.strand == [0]) | return false
+  let some st := stateAt F.sym F.derives (SPt.of v.point) | return false
+  unless divisorGuarded st (referentName valueBinding) && xs == wanted && xs.erase v != wanted do return false
+  let some before := machines[v.turn - 1]? | return false
+  let some after := machines[v.turn]? | return false
+  let rs := arrivalRecords F.sym.joinOf F.sym.preds F.sym.opens machines
+  let matches := fun (m : M) (i : Nat) (e : Key) =>
+    Machine.sameKeyB (guardedDivisionFix e.m) m.dropTrace && decide (rs[i]? = some e.records) &&
+      decide (e.past = F.hist m.trace)
+  let remaining := guardedDivisionKeys.filter fun e => !(matches after v.turn e)
+  let some e := remaining.find? (matches before (v.turn - 1)) | return false
+  let fixed := guardedDivisionFix e.m
+  let some (_, next) := (strandSteps guardedDivisionCode firstCaseEnv.unordered fixed).find?
+    (fun sx => sx.1 == v.strand && Machine.sameKeyB sx.2.dropTrace after.dropTrace) | return false
+  let target := edgeKey F ValidityDigest.step e fixed next
+  return !(remaining.any (matches after v.turn)) && FactsKey.memIn Machine.sameKeyB guardedDivisionKeys target &&
+    !(FactsKey.memIn Machine.sameKeyB remaining target) &&
+    !(keyChecks F ValidityDigest.step guardedDivisionCode firstCaseEnv.unordered
+      (envFreeNoCopies guardedDivisionCode) guardedDivisionFix Machine.sameKeyB remaining e)
+
+#guard division
+
+def repeated : Bool := Id.run do
+  let ms := SecondCaseRuns.secondMachines
+  let some xs := evidence (SecondCaseWalk.spec secondCaseSym) (SecondCaseWalk.advance secondCaseSym) ms | return false
+  let wanted := expected ms
+  let writes := fun (ys : List Visit) => ys.filter fun v => v.entered &&
+    v.point == ({ fn := "fill", pos := [0, 0, 1] } : SourcePt)
+  let [a, b, c, d] := writes xs | return false
+  for (v, i) in [a, b, c, d].zipIdx do
+    let some m := ms[v.turn]? | return false
+    unless v.strand == a.strand && v.act == a.act &&
+        sameHeld (m.store.get? (.binding v.act SecondCaseBody.iF)) (some (.owned (.int 64 false i))) &&
+        sameHeld (m.store.get? (.binding v.act "count")) (some (.owned (.int 64 false 4))) do return false
+  let altered := xs.map fun v => if v == b then a else v
+  return xs == wanted && a.turn < b.turn && b.turn < c.turn && c.turn < d.turn &&
+    writes altered == [a, a, c, d] && (altered.zip wanted).find? (fun p => p.1 != p.2) == some (a, b)
+
+#guard repeated
+
+open Fixture OverlapStatesProbe in
+#guard Id.run do
+  let some tree := DeclaredPlaces.treeOf callsReading | return false
+  let S := subject tree (some [{ fn := "f", first := [2], count := 2 }])
+  unless S.projectionFailures.isEmpty && (S.run.visits.any (·.launch)) do return false
+  return S.steps.all fun step =>
+    let x := step.here
+    match step.value, S.state (SPt.of x.frame.point) with
+    | some v, some st =>
+      let a := S.read x
+      (checkCovers _ st a v (fun _ => "")).problems.isEmpty && (checkCarried _ st a v).isEmpty
+    | _, _ => false
+
+end StateVisits
