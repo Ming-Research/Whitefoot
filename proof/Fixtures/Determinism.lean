@@ -1052,4 +1052,12 @@ example {P C : Type} [Code C P] {c : C} {env : Env} {m n : Machine P}
       (GuardAllocation.between? (m.counts f.origin) (n.counts f.origin)).isSome = true :=
   (GuardAllocation.call step found empty mode stack row).checked
 
+-- Even if two cuts have equal machine contents, they must agree on
+-- the entire prior history to identify the same installation.
+example {P : Type} {slot : FrameSlot} {m n : Machine P}
+    {before later final : List (Machine P)}
+    (first : slot.InstalledAt m before final) (second : slot.InstalledAt n later final) :
+    m = n ∧ before = later :=
+  List.cons.inj (first.unique second)
+
 end Probe.Determinism
