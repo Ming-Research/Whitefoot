@@ -555,6 +555,32 @@ private def linkedComparison (p : Prog) (idx : Nat) (site : CallSite) : Option (
 #guard linkedComparison (joining "a") 2
   { callee := "append#2", args := [refArg "a" 0, refArg "a" 0] } == some (true, false, true, false)
 
+/-- Two calls to one instance. The empty windows have equal contents,
+so compare addresses and entry copies independently of the results. -/
+private def repeatedAppend : Option Bool := do
+  let p := joining "b"
+  let text := FirstCaseCorners.textOf (mainOf [
+    "  let a = slots_new::<u8, 1>();", "  let b = slots_new::<u8, 1>();",
+    "  join(to: &a, from: &b);", "  append(destination: &b, source: &a);", exits "0_u8"])
+  let l ← CallForms.link text p.picks [] p.env (typed := p.typed)
+  let ms := p.run l
+  let entries := (ms.zip ms.tail).filterMap fun (m, n) => do
+    let (args, _, f) ← linkedEntry l 2 m n
+    return (m, n, args, f)
+  let [(m₁, n₁, xs, f₁), (m₂, n₂, ys, f₂)] := entries | none
+  let [((_, _, r₁), (_, _, vs)), ((_, _, r₂), (_, _, ws))] := definitionRuns l ms 2 | none
+  guard (f₁.point == f₂.point && f₁.act != f₂.act && r₁.act == f₁.act && r₂.act == f₂.act)
+  guard (vs.length == 1 && vs == ws)
+  guard ((linkedEntry l 2 m₁ n₂).isNone && (linkedEntry l 2 m₂ n₁).isNone)
+  let [("destination", a), ("source", b), _, _] := xs | none
+  guard (a.targets == some [Place.binding frame.act (binderName "a" [0])] &&
+    b.targets == some [Place.binding frame.act (binderName "b" [1])])
+  let expected := fun x y => [("destination", x), ("source", y),
+    (entryName "destination", x), (entryName "source", y)]
+  return xs == expected a b && ys == expected b a
+
+#guard repeatedAppend == some true
+
 end LinkedComparisons
 
 /-- Whether each run of a definition does what its table row says
