@@ -437,7 +437,7 @@ private theorem expressionCall {c : MemberCtx} {p : SPos} {ck : List Tree} {fuel
     c.treeAccesses p fuel true (.node "call" ck) ⊆
       c.treeAccesses p (fuel+1) true (.node "expr" [.node "call" ck]) := by
   intro a mem
-  rw [MemberCtx.treeAccesses]
+  rw [MemberCtx.treeAccesses.eq_def]
   cases formOf (.node "expr" [.node "call" ck]) <;>
     simp [isProofNode, isNested, Tree.prod, mem]
 
@@ -451,7 +451,7 @@ private theorem setCall {c : MemberCtx} {p : SPos} {ck rest : List Tree} {s t : 
   refine ⟨depth, ?_⟩
   intro a mem
   change a ∈ c.treeAccesses p ((n.tokens.length + 1) * 128) true (.node "set_stmt" (s :: t :: rest))
-  rw [fuel, MemberCtx.treeAccesses]
+  rw [fuel, MemberCtx.treeAccesses.eq_def]
   apply List.mem_append.mpr
   right
   refine List.mem_flatMap.mpr ⟨_, selected, ?_⟩

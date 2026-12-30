@@ -227,19 +227,18 @@ private theorem editHeader (m : SoloMember)
   cases m with
   | statement first here =>
     refine ⟨h, ?_, rfl, rfl, List.Sublist.refl _⟩
-    unfold SoloMember.code
-    split
-    · exact found
+    by_cases same : first = here
+    · simpa only [SoloMember.code, same, beq_self_eq_true, ite_true] using found
     · let q : SPt := {fn, pos := here}
       have ne : pt ≠ q := by
         intro eq
         have tags := congrArg SPt.tag eq
-        cases tags
+        exact (by decide : ("header" : String) ≠ "") tags
       have edited := lookupEdit (fun t (a : Into (siteStateSetting src) SPt) =>
         if t == q then .step {fn, pos := first} [] else a) found
       have diff : ({fn, pos := p, tag := "header"} : SPt) ≠ q := ne
       rw [beq_eq_false_iff_ne.mpr diff] at edited
-      exact edited
+      simpa only [SoloMember.code, beq_eq_false_iff_ne.mpr same, Bool.false_eq_true, ite_false] using edited
   | iteration path =>
     let q : SPt := {fn, pos := path, tag := "header"}
     let z := if pt == q then {h with writes := [], summaries := [], invariants := []} else h

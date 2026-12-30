@@ -725,7 +725,7 @@ namespace Kernel.MemberEntry
 /-- A scope exit filters by name. Even if the table contains duplicate
 names, filtering cannot uncover a different value of the same name. -/
 private theorem heldFilter (keep : String → Bool) (x : String) (σ : HeldState) :
-    (σ.filter (fun a => keep a.1)).held x = if keep x then σ.held x else .clean := by
+    HeldState.held (σ.filter (fun a => keep a.1)) x = if keep x then σ.held x else .clean := by
   induction σ with
   | nil => simp [HeldState.held]
   | cons a rest ih =>
@@ -735,7 +735,7 @@ private theorem heldFilter (keep : String → Bool) (x : String) (σ : HeldState
       cases test : keep x with
       | false => simpa [test] using ih
       | true => simp [test, HeldState.held, List.lookup]
-    · have skip : ∀ l : HeldState, ((y,v) :: l).held x = l.held x :=
+    · have skip : ∀ l : HeldState, HeldState.held ((y,v) :: l) x = l.held x :=
         fun _ => congrArg (fun o : Option CellValue => o.getD .clean) (RelSubst.lookup_cons_ne same)
       rw [skip rest, List.filter_cons]
       split
@@ -755,7 +755,7 @@ private theorem staleStep {c : MemberCtx} {i : Nat} {states : HeldStates} {x : S
   | true => exact spoiledAtNext checked atP written temp other go arrive
   | false =>
     have unchanged : (c.after i false p σ).held x =
-        (σ.filter fun a => !(declaredBy c.f p).contains a.1).held x := by
+        HeldState.held (σ.filter fun a => !(declaredBy c.f p).contains a.1) x := by
       simp only [MemberCtx.after, Bool.false_eq_true, ↓reduceIte]
       split
       · rename_i y e assigned
@@ -861,8 +861,9 @@ private theorem staleTransfer {c : MemberCtx} {i : Nat} {states : HeldStates}
     | true => simp [MemberCtx.valueAt, clean]
     | false =>
       have value : c.valueAt i σ a.1 e = some (σ.held a.2) := by
-        simp [MemberCtx.valueAt, clean, atom, MemberCtx.atomHolds, Tree.kids, whole,
-          MemberCtx.heldBy, other]
+        rw [MemberCtx.valueAt, if_neg (by simp [clean]), atom]
+        change c.atomHolds i σ a.1 (.node "atom" [.node "place" ks]) = _
+        simp [MemberCtx.atomHolds, Tree.kids, whole, MemberCtx.heldBy, other]
       rw [value]
       exact ⟨old, result⟩
   · simp [eq]
@@ -934,7 +935,7 @@ theorem passedCellWrite {c : MemberCtx} {i : Nat} {p : SPos}
     · simp [cell, write, arg, passed, access]
   have plain : access ∈ c.plainAccesses p n := by
     apply inside
-    rw [MemberCtx.treeAccesses]
+    rw [MemberCtx.treeAccesses.eq_def]
     simp [isProofNode, call, fn, row]
   refine ⟨plain, ?_⟩
   rw [MemberCtx.writesCell, stmt]
