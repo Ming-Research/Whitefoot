@@ -8,8 +8,10 @@ namespace CallEntry.History
 
 open Kernel Kernel.Prelude Kernel.CallProof Kernel.CallProof.Incoming
 open SuppliedCallStates SuppliedCallConditions CallForms
+open Kernel.DescribeProof.EntryCalls
 
 local instance : DecidableEq Ty := Ty.decEq
+local instance : TypeSys Ty := L3.typeSys (Inventory.of []) (fun _ _ _ => [])
 attribute [local instance] PointReading.own
 
 private def a := binderName "a" [0]
@@ -108,13 +110,23 @@ private theorem paths (p : SuppliedCallStates.Prog) (l : Linked) (m n : Machine 
     · exact ⟨[path a], rfl⟩
     · exact ⟨[path b], rfl⟩
 
-
 private def mainFn (actual : Boundary Ty RelClause) : Fn Ty RelClause :=
   { name := "main", body := some caller, boundary :=
     { actual with params := [], row := [], supplied := false, requires := [], ensures := [], results := [] } }
 
+private def formal (actual : Boundary Ty RelClause) : Boundary Ty RelClause :=
+  let len := fun x => Term.measure (.deref (.name x)) "len"
+  let old := fun x => Term.measure (.deref (.entry (.name x))) "len"
+  { actual with
+    params := [⟨"to", .ref, slots2⟩, ⟨"from", .ref, slots1⟩]
+    row := [⟨.writes, "to", [], false⟩, ⟨.writes, "from", [], false⟩]
+    requires := [{ requirement := true, stated := .rel (.cmp .le (len "from")
+      (.sub (.measure (.deref (.name "to")) "cap") (len "to"))) }]
+    ensures := [{ requirement := false, stated := .rel (.cmp .eq (len "to") (.add (old "to") (old "from"))) }] }
+
 private def programOf (actual : Boundary Ty RelClause) : Kernel.Prog Ty RelClause :=
-  [mainFn actual, { name := "append#4", body := none, boundary := actual }]
+  [mainFn actual, { name := "join", body := none, boundary := formal actual },
+    { name := "append#4", body := none, boundary := actual }]
 
 private def target (_ : Incoming.Point) (s : CallSite) : String :=
   if s.callee == "join" then "append#4" else s.callee
@@ -169,10 +181,13 @@ private def certified (p : SuppliedCallStates.Prog) (l : Linked) (actual : Bound
     (t : Trace p l) (n : Machine Incoming.Point) (step : stepBy l.code p.env (t.ms t.i) [] = some n)
     (st : Strand Incoming.Point) (g : Frame Incoming.Point) (id : ActId)
     (selected : CallTarget) (values : List Held) (args : List (String × Held))
+    (token : ∃ k, AtToken l.prm l.src (pointOf g.point) k ["join"] ∧
+      l.prm.target (pointOf g.point).fn k = some selected)
     (named : selected.name = "append#4") (kind : selected.kind = .supplied (suppliedPt 4))
     (ok : selected.bindsValues values args = true) (missing : selected.bindsValues values args.tail = false)
     (begins : BeginsAt l.code p.env (t.ms t.i) [] st g n id) :
     Option (PLift (∃ ms, RunTo l.code p.env ms (t.i+1) ∧
+      Selected l.prm l.src (pointOf g.point) (suppliedPt 4) selected ∧
       BeganWith target (programOf actual) (view p l) l.code p.env ms (t.i+1) id "append#4" ∧
       (view p l).entry "append#4" = some (.enter 4) ∧
       At (programOf actual) (view p l) (.enter 4) "append#4" ∧
@@ -197,7 +212,9 @@ private def certified (p : SuppliedCallStates.Prog) (l : Linked) (actual : Bound
       have node : AtNode (programOf actual) (view p l) g.point "main" 4 (mainFn actual) caller :=
         ⟨hg, rfl, rfl⟩
       have reached : 4 ∈ reachableVertices caller := by decide
-      refine ⟨next.ms, next.run, .call (site := site) before edge node reached rfl (Nat.lt_succ_self _),
+      obtain ⟨k, atToken, found⟩ := token
+      refine ⟨next.ms, next.run, ⟨k, ["join"], atToken, found, kind⟩,
+        .call (site := site) before edge node reached rfl (Nat.lt_succ_self _),
         entry, .supplied (f := { name := "append#4", body := none, boundary := actual }) rfl rfl rfl marked,
         scoped_of p l actual _ selected values args ⟨begins, node, rfl⟩ ?_ missing⟩
       refine ⟨selected, { name := "append#4", body := none, boundary := actual }, rfl, kind, ?_, ?_, ok,
@@ -208,10 +225,37 @@ private def certified (p : SuppliedCallStates.Prog) (l : Linked) (actual : Bound
         rfl⟩
   else none else none else none else none else none else none else none else none else none
 
+/-- Resolve only the token at the running expression statement. -/
+private def lookup (l : Linked) (q : SourcePt) :
+    Option { x : CallTarget // ∃ k, AtToken l.prm l.src q k ["join"] ∧ l.prm.target q.fn k = some x } :=
+  match hf : l.src.fn? q.fn with
+  | none => none
+  | some f =>
+    match hs : stmtAt f.body q.pos with
+    | none => none
+    | some s =>
+      if h : q.phase = 0 ∧ s.stmt.prod = "expr_stmt" then
+        match move : partMove? (scopeAt f q.pos) s.stmt, kids : s.stmt.kids with
+        | none, .node "call" ck :: _rest =>
+          match callee : ck.find? (·.prod == "callee") with
+          | none => none
+          | some c =>
+            match head : c.tokens.head? with
+            | none => none
+            | some tok =>
+              match found : l.prm.target q.fn tok.start with
+              | none => none
+              | some x =>
+                if written : calleePath (c.tokens.length * 4 + 8) c = ["join"] then
+                  some ⟨x, tok.start, ⟨f, s, .node "expr" [.node "call" ck], ck, c, tok, hf, hs,
+                    .inl ⟨s.stmt, .inl ⟨h.1, move, rfl⟩, .alone h.2 kids⟩,
+                    rfl, callee, head, rfl, written⟩, found⟩
+                else none
+        | _, _ => none
+      else none
 
 private def check (p : SuppliedCallStates.Prog) (l : Linked) (actual : Boundary Ty RelClause)
-    (t : Trace p l) (n : Machine Incoming.Point) (step : stepBy l.code p.env (t.ms t.i) [] = some n)
-    (selected : Option CallTarget) : Bool :=
+    (t : Trace p l) (n : Machine Incoming.Point) (step : stepBy l.code p.env (t.ms t.i) [] = some n) : Bool :=
   let m := t.ms t.i
   match ended : m.ended, get : m.strand? [] with
   | none, some st =>
@@ -230,14 +274,14 @@ private def check (p : SuppliedCallStates.Prog) (l : Linked) (actual : Boundary 
             · obtain ⟨_, _, stack⟩ := (push running ran step).2
               exact ⟨_, List.mem_of_find?_eq_some stack, _, .head _, rfl⟩
           let values := [Held.ref (.binding g.act a), Held.ref (.binding g.act b)]
-          match selected with
+          match lookup l (pointOf g.point) with
           | none => false
-          | some x =>
+          | some ⟨x, token⟩ =>
             match kind : x.kind with
             | .supplied pt =>
               if h : x.name = "append#4" ∧ pt = suppliedPt 4 ∧ x.bindsValues values args = true ∧
                   x.bindsValues values args.tail = false then
-                (certified p l actual t n step st g id x values args h.1
+                (certified p l actual t n step st g id x values args token h.1
                   (by rw [kind, h.2.1]) h.2.2.1 h.2.2.2 begins).isSome
               else false
             | _ => false
@@ -247,20 +291,19 @@ private def check (p : SuppliedCallStates.Prog) (l : Linked) (actual : Boundary 
   | _, _ => false
 
 private def walk (p : SuppliedCallStates.Prog) (l : Linked) (actual : Boundary Ty RelClause)
-    (selected : Option CallTarget) : Nat → Trace p l → Bool
+    : Nat → Trace p l → Bool
   | 0, _ => false
   | k+1, t =>
     match step : stepBy l.code p.env (t.ms t.i) [] with
     | none => false
-    | some n => check p l actual t n step selected || walk p l actual selected k (t.add n step)
+    | some n => check p l actual t n step || walk p l actual k (t.add n step)
 
 private def joined : Option Bool := do
   let p := program false false
   let l ← p.linked
-  let main ← l.src.fn? "main"
-  let tok ← (Tree.tokensList main.body).find? (·.text == "join")
   let actual ← p.spec? "append#4"
-  return walk p l actual.fn.boundary (l.prm.target main.name tok.start) 200
+  guard (StateProof.SuppliedComparison.agrees actual.fn.boundary (formal actual.fn.boundary) site.args)
+  return walk p l actual.fn.boundary 200
     ⟨fun _ => Machine.start l.code, 0, rfl, fun i lt => False.elim (Nat.not_lt_zero i lt)⟩
 
 #guard joined == some true
