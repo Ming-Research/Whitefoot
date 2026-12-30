@@ -77,3 +77,55 @@ theorem Application.of_expansion {name : String} {xs : List L3.Argument} {f : Fu
   simp [ofKey, L3.encoding, fs, found, types, consts, count, args, guard]
 
 end Kernel.Prelude
+
+namespace Kernel.Reader
+open Prelude ReadRecords
+
+/-- The ordered list contains the concrete PRE-1 instances only.
+A malformed key fails the link instead of shifting later indices. -/
+def executionOf (R : Reader) (src : SourceProgram) (inv : Inventory)
+    (entry : Modules.Inst) (keys : List Modules.Inst) (inputs : Inputs) : Option LinkedSites := do
+  let apps ← keys.mapM (Application.ofKey inv entry)
+  R.executionCode src inv apps inputs
+
+variable {R : Reader} {src : SourceProgram} {inv : Inventory} {inputs : Inputs}
+  {entry : Modules.Inst} {keys : List Modules.Inst} {c : LinkedSites}
+
+/-- The instance named by the caller must be the one that produced
+the actual entry row. Only the common name is taken from the caller. -/
+theorem execution_selected (prepared : R.executionOf src inv entry keys inputs = some c)
+    {caller : String} {token : Nat} {old t : CallTarget} {pt : SourcePt} {key : Modules.Inst}
+    (resolved : (R.params src).target caller token = some old)
+    (supplied : old.kind = .supplied pt) (named : old.name = unitName entry key)
+    (actual : c.sites.base.params.target caller token = some t) :
+    ∃ i app sel orig, keys[i]? = some key ∧ pt = suppliedPt i ∧
+      Application.ofKey inv entry key = some app ∧
+      specializationOf app.name app.types app.consts inv = some sel ∧
+      supply (executionCells inv inputs) inputs sel.fn app.types sel.consts
+        (suppliedPt i) (resumePt i) = some (orig : Definition SourcePt) ∧
+      t = suppliedTarget (executionCells inv inputs) app i { sel.fn with name := app.id } ∧
+      (c.layout (R.layout src)).entry old.name = some pt ∧
+      (c.layout (R.layout src)).supplied pt = some old.name ∧
+      ∀ a, Code.rowAt c pt a = orig.first a := by
+  unfold executionOf at prepared
+  obtain ⟨apps, read, code⟩ := Option.bind_eq_some_iff.mp prepared
+  obtain ⟨i, app, sel, orig, point, index, id, _, _, chosen, built, target, layout, mark, row⟩ :=
+    execution_entry code resolved supplied actual
+  obtain ⟨other, at_, decoded⟩ := link_mapM_at read i app index
+  have same : key = other :=
+    unitName_injective (named.symm.trans (id.trans (Application.key_origin decoded).1))
+  subst other
+  exact ⟨i, app, sel, orig, at_, point, decoded, chosen, built, target, layout, mark, row⟩
+
+theorem executionOf_projection (R : Reader) (src : SourceProgram) (inv : Inventory)
+    (entry : Modules.Inst) (keys : List Modules.Inst) (left right : Inputs) :
+    let view := fun (c : LinkedSites) =>
+      (c.sites.base.source, c.sites.sites, c.layout (R.layout src))
+    (R.executionOf src inv entry keys left).map view =
+      (R.executionOf src inv entry keys right).map view := by
+  unfold executionOf
+  cases keys.mapM (Application.ofKey inv entry) with
+  | none => rfl
+  | some apps => exact execution_projection R src inv apps left right
+
+end Kernel.Reader
