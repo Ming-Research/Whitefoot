@@ -30,9 +30,11 @@ theorem windows_at_call {R : Reader} {w : Witness R} {permits : HostPermits} {sr
   exact fun fn i f => windows R w permits src env start received h free made earlier past s strand g fn i f
     ⟨newest_reached past.execution, live, row.running, pending, mode, rest, stack⟩
 
-private theorem admitted_word {s : Store} {w : Place} {n : Nat} {i : Int}
-    (word : wordAt s w Layout.len = some n) (inside : 0 ≤ i ∧ i < (n : Int)) :
-    lengthAdmits (ownedAt s (w.below [Layout.len])) i = true := by
+/-- Reading a length as a natural number truncates negative integers
+to zero. Neither representation admits a nonnegative index in that case. -/
+theorem admission_at_length {s : Store} {w : Place} {n : Nat}
+    (word : wordAt s w Layout.len = some n) (i : Int) :
+    lengthAdmits (ownedAt s (w.below [Layout.len])) i = decide (0 ≤ i ∧ i < (n : Int)) := by
   unfold wordAt at word
   unfold ownedAt
   cases h : s.get? (w.below [Layout.len]) with
@@ -42,7 +44,9 @@ private theorem admitted_word {s : Store} {w : Place} {n : Nat} {i : Int}
     cases x with
     | owned a =>
       cases a <;> try cases word
-      simp only [lengthAdmits, decide_eq_true_eq]
+      unfold lengthAdmits
+      apply Bool.eq_iff_iff.mpr
+      simp only [decide_eq_true_eq]
       omega
     | _ => cases word
 
@@ -60,7 +64,8 @@ theorem growth_keeps {T : Type} {step : StepR T} {val : Valuation} {s t : Store}
       lengthAdmits (ownedAt t (w.below [Layout.len])) i := by
   have inside : 0 ≤ i ∧ i < (n : Int) := by
     cases step <;> simp [StepR.beforeGrowth] at bound position <;> omega
-  rw [admitted_word old inside, admitted_word now (by omega : 0 ≤ i ∧ i < (m : Int))]
+  rw [admission_at_length old, admission_at_length now, decide_eq_true inside,
+    decide_eq_true (by omega : 0 ≤ i ∧ i < (m : Int))]
 
 /-- A standing strict descendant on the other path rules out a removal
 even when the rest of that path does not stand. -/
@@ -122,6 +127,38 @@ theorem removal_excludes_index {T K : Type} [DecidableEq T] [TypeSys T] [Contrac
   · intro eq
     have size := congrArg (fun p : Place => p.path.length) eq
     simp [Place.below, path, Layout.slotPath] at size
+
+/-- The two paths are compared in the running frame. The argument
+store need only have the same length there. An unchanged length needs
+neither direction of the window comparison. -/
+theorem index_kept {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
+    {self : Boundary T K} {o : OverlapAt T} {val : Valuation}
+    {s a b : Store} {act : ActId} {v : Bool} {x y : String} {xs ys rest : List (StepR T)}
+    {t baseTy : T} {part : WinPart} {w : Place} {i : Sym} {n m head cap : Nat}
+    (cx : o.CoverAt self v x (xs ++ .index baseTy i :: rest))
+    (cy : o.CoverAt self true y (ys ++ [.part t part]))
+    (ne : x ≠ y)
+    (left : (⟨.refParam x, xs⟩ : RPlace T).Stands o.tc val s act (.one w))
+    (right : (⟨.refParam y, ys⟩ : RPlace T).Stands o.tc val s act (.one w))
+    (plain : PlainSteps xs) (storage : o.tc.segmented baseTy = false)
+    (desc : descriptor s w = some (n, head, cap)) (len : wordAt s w Layout.len = some n)
+    (fit : n ≤ cap) (old : wordAt a w Layout.len = some n) (now : wordAt b w Layout.len = some m)
+    (grow : n < m → RowWindowsApartOn self o val s act ∧ (part = .next ∨ part = .free))
+    (shrink : m < n → CoversApart (fun _ => True) self o val s act ∧ part.holdsLast = true) :
+    lengthAdmits (ownedAt a (w.below [Layout.len])) (val i) =
+      lengthAdmits (ownedAt b (w.below [Layout.len])) (val i) := by
+  rcases Nat.lt_trichotomy n m with up | eq | down
+  · obtain ⟨windows, growth⟩ := grow up
+    have bound := windows v x y xs ys (.index baseTy i) rest t part w n head cap cx cy ne growth left right desc
+    exact growth_keeps (step := .index baseTy i) (val := val) old now up.le bound rfl
+  · rw [admission_at_length old, admission_at_length now, eq]
+  · obtain ⟨apart, last⟩ := shrink down
+    have out := removal_excludes_index (xs := xs) (ys := ys) (rest := rest) (baseTy := baseTy)
+      (i := i) apart cx cy ne trivial trivial last left right plain storage desc len fit
+    rw [admission_at_length old, admission_at_length now]
+    apply Bool.eq_iff_iff.mpr
+    simp only [decide_eq_true_eq]
+    omega
 
 variable {σ : StateSetting} {st : State σ} {a b : ArrivalAt σ} {u : SValuation}
   {ws : List (String × Place)}
