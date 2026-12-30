@@ -1,3 +1,4 @@
+import Whitefoot.OpTable
 import Fixtures.AppendBirth
 import Whitefoot.Walk
 import Whitefoot.OwnProofs.RowPart
@@ -133,8 +134,15 @@ theorem omitted : ¬ RowPrefix {} twice store (.outside why) store [event x] := 
 
 open AttemptReplay
 
-theorem replayTwice : execRow {} twice store [] = .stuck why :=
-  transfer (fun _ _ _ _ _ _ _ _ _ => StorePut.Agrees.refl _ _) repeated
+def other : Store := store.setRoot y.root (some (.owned (u8 99)))
+
+theorem replayTwice : execRow {} twice other [] = .stuck why := by
+  refine transfer ?_ repeated
+  intro a mem
+  change a ∈ [({ kind := .read, place := x } : Access), { kind := .read, place := x }] at mem
+  simp only [List.mem_cons, List.not_mem_nil, or_false, or_self] at mem
+  subst a
+  exact ⟨ReplayEdits.agrees_of_root rfl rfl, rfl⟩
 
 def test : Test := .read x fun _ => .read x fun _ => .outside why
 
@@ -149,6 +157,58 @@ theorem guardMissing : ¬ Guard [] store why test [(x, .owned (u8 7))] := by
   intro path
   cases path with
   | read _ _ _ tail => cases tail
+
+/-- A successful claim changes the subsequent consume, a failed one
+leaves it alone. Both read the preceding write, not the initial 7. -/
+def edited (win : Bool) : Row Pt :=
+  .write x (.owned (u8 8)) <| .read x fun h =>
+    if h == .owned (u8 8) then
+      .claim x (fun _ => if win then some (.owned (u8 9)) else none) fun old =>
+        .consume x fun final =>
+          if old == h && final == .owned (u8 (if win then 9 else 8)) then .outside why
+          else .outside "wrong claim"
+    else .outside "wrong read"
+
+theorem edits (win : Bool) :
+    ∃ out es, RowPrefix {} (edited win) store (.outside why) out es ∧
+      (RowEvent.accesses es).map (·.kind) = [.write, .read, .write, .consume] ∧ out.get? x = none := by
+  have stop : execRow {} (edited win) store [] = .stuck why := by cases win <;> rfl
+  obtain ⟨out, es, path⟩ := rowCut sameFailure.2.2 stop
+  let check : Row Pt → Store → List RowEvent → Bool := fun row t events =>
+    match row with
+    | .outside _ => t.get? x == none && (RowEvent.accesses events).map (·.kind) ==
+        [.write, .read, .write, .consume]
+    | _ => true
+  have all : (edited win).attemptsAll {} check store [] = true := by cases win <;> rfl
+  have atEnd := Row.attempts_here (path.attemptsAll all)
+  change (out.get? x == none && (RowEvent.accesses es).map (·.kind) ==
+    [.write, .read, .write, .consume]) = true at atEnd
+  obtain ⟨empty, kinds⟩ := Bool.and_eq_true_iff.mp atEnd
+  exact ⟨out, es, path, eq_of_beq kinds, eq_of_beq empty⟩
+
+def slice (lo hi : Int) : Row Pt :=
+  withRun none (.range x.run [x]) (.owned (.int 64 false lo)) (.owned (.int 64 false hi))
+    fun _ => .finish (.ret [])
+
+theorem upper : execRow {} (slice 0 2) store [] =
+    .stuck "a run past the elements of the run it is taken of" := rfl
+
+theorem lower : execRow {} (slice 1 0) store [] = .stuck why := rfl
+
+theorem empty : execRow {} (slice 1 1) store [] = .ok store [] (.ret []) := rfl
+
+theorem immediate : RowPrefix {} (slice 1 0) store (.outside why) store [] := .entry
+
+#guard stuckOwner "a run past the elements of the run it is taken of" == some .operations
+#guard stuckOwner "a subscript past the elements of a range reference" == some .operations
+#guard stuckOwner (domainFailureText "/") == some .operations
+
+#guard match tableOperation "/" [] [u8 8, u8 0] with
+  | .error reason => reason == domainFailureText "/"
+  | _ => false
+#guard match tableOperation "/" [] [u8 8, u8 1] with
+  | .ok value => value == u8 8
+  | _ => false
 
 end Targets
 

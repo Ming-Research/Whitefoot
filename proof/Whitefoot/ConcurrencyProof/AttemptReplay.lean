@@ -1,3 +1,5 @@
+import Whitefoot.OwnProofs.RowSteps
+import Whitefoot.ConcurrencyProof.StepReasons
 import Whitefoot.ConcurrencyProof.MemberRowRun
 import Whitefoot.OwnProofs.RowPart
 
@@ -44,15 +46,16 @@ theorem advance (a : RowAdvance r row s x added next t)
       exact ⟨w, .claim ha d g hu put, .put put hp (defined_exists d) (defined_exists hd)⟩
 
 theorem prefixMatch {first : Row P} {acc : List RowEvent}
-    (matchAt : ∀ a b es z more n b', RowPrefix r first s a b es →
-      RowAdvance r a b z more n b' → StorePut.Agrees u s z.place)
+    (matchAt : ∀ a ∈ RowEvent.accesses acc, StorePut.Agrees u s a.place)
     (path : RowPrefix r first s row t acc) :
     ∃ w, RowPrefix r first u row w acc ∧ Edited u s w t := by
   induction path with
   | entry => exact ⟨u, .entry, .refl _ _⟩
   | step prev one ih =>
-    obtain ⟨_, pre, edits⟩ := ih
-    obtain ⟨w, moved, edit⟩ := advance one (edits.entry _ (matchAt _ _ _ _ _ _ _ prev one))
+    rw [RowEvent.accesses_append, one.one_access] at matchAt
+    obtain ⟨_, pre, edits⟩ := ih fun a mem => matchAt a (List.mem_append_left _ mem)
+    have here := matchAt _ (List.mem_append_right _ (List.mem_singleton_self _))
+    obtain ⟨w, moved, edit⟩ := advance one (edits.entry _ here)
     exact ⟨w, .step pre moved, edits.trans edit⟩
 
 theorem atCut {first : Row P} {acc : List RowEvent} (path : RowPrefix r first s row t acc) :
@@ -61,9 +64,71 @@ theorem atCut {first : Row P} {acc : List RowEvent} (path : RowPrefix r first s 
   | entry => rfl
   | step _ one ih => exact ih.trans (one.runs _)
 
+/-- Recover the exact cut even if the first instruction reports the failure.
+An undefined access itself has a different owner. -/
+theorem rowCut {first : Row P} {why : String} (owner : stuckOwner why = some .operations)
+    (stop : execRow r first s [] = .stuck why) :
+    ∃ out events, RowPrefix r first s (.outside why) out events := by
+  suffices walk : ∀ (a : Row P) b es, RowPrefix r first s a b es →
+      execRow r a b es = .stuck why →
+      ∃ out events, RowPrefix r first s (.outside why) out events from
+    walk first s [] .entry stop
+  intro a
+  induction a with
+  | read p k ih =>
+    intro b es path run
+    simp only [execRow] at run
+    split at run
+    · rename_i v hd hg
+      have move : RowAdvance r (.read p k) b _ _ (k v) b := .read rfl hd hg
+      exact ih v _ _ (.step path move) run
+    · cases run
+      exact absurd owner (by decide +kernel)
+  | consume p k mark ih =>
+    intro b es path run
+    simp only [execRow] at run
+    split at run
+    · rename_i v w hd hg hp
+      have move : RowAdvance r (.consume p k mark) b _ _ (k v) w := .consume rfl hd hg hp
+      exact ih v _ _ (.step path move) run
+    · cases run
+      exact absurd owner (by decide +kernel)
+  | write p v n ih =>
+    intro b es path run
+    simp only [execRow] at run
+    split at run
+    · rename_i w hd hp
+      have move : RowAdvance r (.write p v n) b _ _ n w := .write rfl hd hp
+      exact ih _ _ (.step path move) run
+    · cases run
+      exact absurd owner (by decide +kernel)
+  | claim p update k ih =>
+    intro b es path run
+    simp only [execRow] at run
+    split at run
+    · rename_i old hd hg
+      split at run
+      · rename_i hu
+        have move : RowAdvance r (.claim p update k) b _ _ (k old) b := .claim rfl hd hg hu rfl
+        exact ih old _ _ (.step path move) run
+      · rename_i v hu
+        split at run
+        · rename_i w hp
+          have move : RowAdvance r (.claim p update k) b _ _ (k old) w := .claim rfl hd hg hu hp
+          exact ih old _ _ (.step path move) run
+        · cases run
+          exact absurd owner (by decide +kernel)
+    · cases run
+      exact absurd owner (by decide +kernel)
+  | outside w =>
+    intro b es path run
+    simp only [execRow, RowResult.stuck.injEq] at run
+    subst w
+    exact ⟨_, _, path⟩
+  | finish => intro b es _ run; simp [execRow] at run
+
 theorem transfer {first : Row P} {acc : List RowEvent} {why : String}
-    (matchAt : ∀ a b es z more n b', RowPrefix r first s a b es →
-      RowAdvance r a b z more n b' → StorePut.Agrees u s z.place)
+    (matchAt : ∀ a ∈ RowEvent.accesses acc, StorePut.Agrees u s a.place)
     (path : RowPrefix r first s (.outside why) t acc) :
     execRow r first u [] = .stuck why := by
   obtain ⟨_, moved, _⟩ := prefixMatch matchAt path
@@ -96,16 +161,12 @@ theorem guardCut (owner : stuckOwner why = some .operations) :
     simp only [evalTest] at fail
     split at fail
     · cases fail
-      exfalso
-      revert owner
-      decide +kernel
+      exact absurd owner (by decide +kernel)
     · rename_i h valid value plain
       obtain ⟨xs, tail⟩ := ih h _ fail
       exact ⟨_, .read plain valid value tail⟩
     · cases fail
-      exfalso
-      revert owner
-      decide +kernel
+      exact absurd owner (by decide +kernel)
   | result => intro acc fail; simp [evalTest] at fail
   | outside =>
     intro acc fail
@@ -135,6 +196,23 @@ theorem Guard.failure (path : Guard hs s why test reads) :
 
 end
 
+/-- Only the failed strand's actual row or a guard it got to evaluate
+needs a domain argument. No successor of that strand is required. -/
+theorem attempted {C P : Type} [Code C P] {c : C} {env : Env} {m : Machine P}
+    {s : StrandId} {why : String} (stop : stepStrand c env m s = .stop (.stuck why))
+    (owner : stuckOwner why = some .operations) :
+    (∃ f st, Ready m s f ∧ m.strand? s = some st ∧
+      ∃ out es, RowPrefix st.reach (Code.rowAt c f.point f.act) m.store (.outside why) out es) ∨
+    ∃ st o header seen next, m.strand? s = some st ∧ st.completed = false ∧ st.pending = [] ∧
+      st.mode = .atomic o header seen next ∧ header.words[seen.length]? = none ∧
+      (∀ y ∈ m.strands, y.id ≠ s → ∀ i ∈ header.held o, i ∉ y.holding) ∧
+      ∃ xs, Guard (header.held o) m.store why (header.test (seen.map (·.1))) xs := by
+  rcases StepReasons.stop_operations stop owner with
+    ⟨f, st, ready, look, row⟩ | ⟨st, o, hd, seen, next, look, active, idle, mode, done, free, test⟩
+  · exact .inl ⟨f, st, ready, look, rowCut owner row⟩
+  · exact .inr ⟨st, o, hd, seen, next, look, active, idle, mode, done, free, guardCut owner _ _ test⟩
+
+#print axioms attempted
 #print axioms transfer
 #print axioms guardCut
 #print axioms Guard.replay
