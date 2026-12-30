@@ -407,13 +407,23 @@ private def nextAccess (write : Bool) (path : Path) : Option Bool := do
 #guard nextAccess true (Layout.slotPath 2) == some true
 #guard nextAccess true [Layout.len] == some true
 
-private def lookupWord (i : Nat) : ComparedPart :=
-  { argument := "b", place := (pl "w").below [i], writes := false, descriptor := true,
-    declared := some { path := [], selection := .window "next" } }
+-- The final selection is whole. The index itself needs the ring words.
+private def indexedAccess (ring write : Bool) (word : Nat) : Option Bool := do
+  let setting := { windows reads [] with
+    layoutSupport := fun _ _ q => match q with
+      | .slot _ => if ring then [[Layout.head], [Layout.cap], [Layout.bounds]] else []
+      | _ => [] }
+  let original := sig reads []
+  let entry : EntrySig setting := { fn := original.fn, params := original.params,
+    contract := original.contract, ctx := original.ctx }
+  let parts ← comparisonParts setting entry (store filled) (params reads [] 0 1)
+  return parts.any fun p => p.permitsAccess write ((pl "w").below [word])
 
-#guard (lookupWord Layout.head).permitsAccess false ((pl "w").below [Layout.head])
-#guard !(lookupWord Layout.head).permitsAccess true ((pl "w").below [Layout.head])
-#guard !(lookupWord Layout.bounds).permitsAccess false ((pl "w").below [Layout.bounds])
+#guard indexedAccess true false Layout.head == some true
+#guard indexedAccess true false Layout.cap == some true
+#guard indexedAccess true true Layout.head == some false
+#guard indexedAccess true false Layout.bounds == some false
+#guard indexedAccess false false Layout.head == some false
 #guard !({ argument := "b", place := pl "w", writes := false, contractRead := true } :
   ComparedPart).permitsAccess false (pl "w")
 

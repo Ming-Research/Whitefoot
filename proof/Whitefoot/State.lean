@@ -1099,6 +1099,7 @@ structure ObservedPart where
   number : Option Int := none
   support : Bool := false
   descriptor : Bool := false
+  positionWord : Bool := false
   lookup : Option (Int × Bool) := none
   backed : Bool := true
   typed : Bool := true
@@ -1200,6 +1201,22 @@ def intervalOffsets (idx : String → Option Int) (lo hi : String) : Option (Lis
   let h ← idx hi
   if 0 ≤ l ∧ 0 ≤ h then some (List.range' l.toNat (h - l).toNat) else none
 
+/-- The physical words of this step, before descending to its suffix.
+For an index the typed slot support supplies the subscript's read flag.
+A page uses the same subscript, even though its group comparison lists
+additional words. See StepR.positionWords. -/
+def positionDependency (σ : StateSetting) (ty : σ.Ty) (a : Owned) (q : LayoutQuery)
+    (last : Bool) (p : Path) : Bool :=
+  let ring := p == [Layout.head] || p == [Layout.cap]
+  match q with
+  | .slot _ => ring
+  | .rowSlots (.page _) => ring && (σ.layoutSupport ty a (.slot 0)).contains p
+  | .rowSlots (.window _) => ring
+  | .rowSlots .all => p == [Layout.cap]
+  | .segment _ | .rowSlots (.segment _) => p == [Layout.bounds]
+  | .measure m => last && m == "len" && p == [Layout.cap]
+  | _ => false
+
 def observePath (σ : StateSetting) (idx : String → Option Int) :
     ObservationPath → Path → σ.Ty → Option Owned → Bool → List ObservedPart
   | [], path, ty, w, projected =>
@@ -1222,6 +1239,7 @@ def observePath (σ : StateSetting) (idx : String → Option Int) :
         if projected then [] else
           (layoutPaths σ ty a q).map fun p =>
             ({ path := path ++ p, value := listedValue σ ty a q p, support := true, descriptor := true,
+               positionWord := positionDependency σ ty a q rest.isEmpty p,
                lookup := lookupOf σ ty a q p } : ObservedPart)
     let atSlot := fun (slot : Option Nat) (el : σ.Ty) =>
       match slot with

@@ -1394,6 +1394,7 @@ structure ComparedPart where
   writes : Bool
   support : Bool := false
   descriptor : Bool := false
+  positionWord : Bool := false
   contractRead : Bool := false
   declared : Option RowRegion := none
 
@@ -1434,7 +1435,8 @@ def comparisonParts (σ : StateSetting) (sig : EntrySig σ) (store : Store)
       return parts.filterMap fun part =>
         (physicalObservation e.held part).map fun p =>
           ({ argument := d.parameter, place := p, writes := writes && !part.support,
-             support := part.prefixOnly, descriptor := part.descriptor, contractRead := row.isNone,
+             support := part.prefixOnly, descriptor := part.descriptor, positionWord := part.positionWord,
+             contractRead := row.isNone,
              declared := row } : ComparedPart)
     let rows ← d.rows.mapM fun row => locate (row.region eval) (some row) (d.writes.contains row)
     let erased := { d with reads := [], writes := [] }
@@ -1446,17 +1448,9 @@ def comparisonParts (σ : StateSetting) (sig : EntrySig σ) (store : Store)
 def ComparedPart.permitsAccess (p : ComparedPart) (write : Bool) (q : Place) : Bool :=
   match p.declared with
   | none => false
-  | some row =>
+  | some _ =>
     if p.support || p.contractRead then false
-    else if p.descriptor then
-      -- layoutSupport includes comparison dependencies beyond the words
-      -- used by the selection. Only the word itself can be read.
-      !write && p.place == q && q.path.getLast?.any fun w =>
-        match row.selection with
-        | .window _ => w == Layout.head || w == Layout.cap
-        | .segment _ => w == Layout.bounds
-        | .all | .measure "len" => w == Layout.cap
-        | _ => false
+    else if p.descriptor then !write && p.positionWord && p.place == q
     else (!write || p.writes) && p.place.covers q
 
 def ComparedPart.separated : List ComparedPart → Bool
