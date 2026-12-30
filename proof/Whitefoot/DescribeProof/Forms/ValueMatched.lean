@@ -215,9 +215,7 @@ theorem value_dispatched
   have onward : dispatched (R.params src) (R.source src) f.readAct fn ⟨name, pos, phase, caller⟩ pi.stmt taken pi.next
       none (.owned w) = writeAll (armWrites (R.params src) (R.source src) f.readAct pos k (some arm) none w)
         (goOn ⟨name, pos, phase, caller⟩ (testTarget posInfo fn pos phase (established ++ taken) pi.stmt k
-          (testEdge fn.body pos pi.stmt pi.next k))) := by
-    unfold dispatched
-    simp only [sel, atArm, est]
+          (testEdge fn.body pos pi.stmt pi.next k))) := dispatched_arm sel atArm est
   rw [onward] at path ⊢
   by_cases nowhere : testTarget posInfo fn pos phase (established ++ taken) pi.stmt k
       (testEdge fn.body pos pi.stmt pi.next k) = none
