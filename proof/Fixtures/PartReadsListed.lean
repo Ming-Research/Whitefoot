@@ -98,7 +98,21 @@ def overwritten (old : Bool) : Bool :=
   let before := st.applyAll [.read "first" "i" [], .read "other" "k" [], .write "i" [] (.value "other") "next"]
   act.partsListed ObligationProblem.derives before [.read "last" "i" []]
 
+/-- The two diagonal observations do not also name the off-diagonal
+payload. Use the same two captured operands in all three paths. -/
+def diagonal (second : String) : Bool :=
+  let σ := setting false false []
+  let diagonalTag := fun x => Stated.rel (tag (.index (.index ref (n x)) (n x)))
+  let st := stateAtEntry σ {
+    fn := "f", ctx := {}, params := [("r", T.ref (.arr (.arr .insn)), true), ("i", u64, false), ("k", u64, false)]
+    contract := { params := ["r", "i", "k"], result := "result",
+      requires := [diagonalTag "i", diagonalTag "k"], ensures := [] } }
+  let act : Act σ := .form "made" "r^" [.index "first", .index second, payload] (T.ref u64) none
+  act.partsListed ObligationProblem.derives st [.read "first" "i" [], .read "second" "k" []]
+
 def casesOfParts : List (String × Bool) := [
+  ("one complete path", diagonal "first"),
+  ("mixed paths", !diagonal "second"),
   ("two observed alternatives", eitherTag ["i", "k"]),
   ("missing second alternative", !eitherTag ["i"]),
   ("missing first alternative", !eitherTag ["k"]),
