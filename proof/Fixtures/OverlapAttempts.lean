@@ -274,11 +274,18 @@ theorem steps : RunTo program env history 2 := by
   · exact ⟨.strand [], go_ok (c := program) (env := env) (s := []) (m := Machine.start program) (by decide +kernel)⟩
   · exact ⟨.strand [0], go_ok (c := program) (env := env) (s := [0]) (m := born) (by decide +kernel)⟩
 
+def count (m : Machine Pt) (y : StrandId) := (m.strand? y).map (·.steps)
+
+#guard count born [1] == some 0 && count afterWrite [1] == some 0
+#guard count born [0] == some 0 && count afterWrite [0] == some 1
+
 theorem unchanged : afterWrite.strand? [1] = born.strand? [1] := by
-  apply MemberEntry.beforeAttempt steps (i := 1) (y := [1]) (by decide) (by decide +kernel)
-  intro j lo hi
-  obtain rfl : j = 1 := by omega
-  exact ⟨.strand [0], go_ok (c := program) (env := env) (s := [0]) (m := born) (by decide +kernel), by decide⟩
+  have h : ((history 1).strand? [1]).isSome = true := by decide +kernel
+  let child := ((history 1).strand? [1]).get h
+  have found : (history 1).strand? [1] = some child := (Option.some_get h).symm
+  have same := MemberEntry.sameCount steps (i := 1) (by decide) found rfl
+    (show (history 2).ended = none from rfl) (show count afterWrite [1] = some child.steps from rfl)
+  exact same.trans found.symm
 
 theorem preserves : StorePut.Agrees born.store afterWrite.store (v ([1],0) "n") := by
   apply MemberEntry.betweenStores (ms := history) (i := 1) (p := 2) (by decide)
