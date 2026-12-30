@@ -599,7 +599,7 @@ def PureLicenceSound : Prop :=
   ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] [PointReading P]
     (prog : Prog T K) (c c' : C) (r : Realization T P) (env : Env) (fn : String) (i j : Nat)
     (site : CallSite) (d d' : Nat) (f : Fn T K) (b : BodyView T) (callee : Boundary T K)
-    (V : Place → Owned → Prop),
+    (V : CellDomain),
     Accepted prog r.states → RealizesCalls c env prog r → ControlCellsStructural c prog r →
     MembersRealized c prog r → SuppliedCodeConfined c prog r → RowCoverHyp c env prog r → RowsFollowRenaming c →
     SafeRuns c env → CellsAccumulate c V →
