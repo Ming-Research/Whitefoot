@@ -312,16 +312,42 @@ private def callCopies (param : Bool) : Except String Unit := do
   let nodes : NodeMap SourcePt Ty := { node := c.nodeOf r, memberEnd := c.memberEndNode r }
   let ms := schedule c {} (fun _ _ => 0) 80 (Machine.start c)
   let mut failures : List String := []
-  let mut prepared := false
+  let some srcFn := inp.src.fn? site.fn | throw "no source function"
+  let mut prepared : Option (String × Held) := none
+  let mut targets : Option (Place × Place) := none
+  let mut writes : List Place := []
+  let mut returned := 0
   let mut begun := false
   let mut callsSeen := []
-  for m in ms do
+  for (m, successor) in ms.zip (ms.drop 1) do
     if m.ended.isSome then continue
     let some st := m.strand? [] | throw "no strand"
     let f :: rest := st.frames | throw "no frame"
     let pt := f.point
     if pt.callAct?.isSome && pt.phase == 0 then callsSeen := callsSeen ++ [pt.pos]
-    if begun then continue
+    if begun then
+      let some (x, y) := targets | throw "missing declared targets"
+      if !st.pending.isEmpty then continue
+      let .ok _ events ctl := execRow st.reach (Code.rowAt c pt f.act) m.store [] | throw "member row"
+      if let .call entry args _ _ := ctl then
+        if entry.fn == "store" then
+          let expected := if returned == 0 then x else y
+          let other := if returned == 0 then y else x
+          let some child := (successor.strand? []).bind (·.frames.head?) | throw "no store frame"
+          let some (.ref actual _) := args.lookup "slot" | throw "no slot"
+          let some (.ref saved _) := successor.store.root? (.binding child.act "slot") | throw "no saved slot"
+          unless child.point.fn == "store" && actual == expected && saved == actual && actual != other &&
+              actual.root != .binding f.act (binderName "x" [0]) do throw "wrong store target"
+      if pt.fn == "store" then
+        for e in events do
+          if let .access a _ := e then
+            if a.kind == .write && (a.place == x || a.place == y) then writes := writes ++ [a.place]
+        if let .ret _ := ctl then
+          returned := returned + 1
+          unless sameHeld (successor.store.get? x) (some (.owned (.int 64 false 3))) &&
+              sameHeld (successor.store.get? y) (some (.owned (.int 64 false (if returned == 1 then 0 else 5)))) do
+            throw "wrong values on return"
+      continue
     let some (fn, j) := nodes pt | throw "no node"
     let some b := r.prog[fn]? | throw "no body"
     let some nd := b.nodes[j]? | throw "no statement"
@@ -331,7 +357,14 @@ private def callCopies (param : Bool) : Except String Unit := do
     match res with
     | .ok after es (.overlap entries cells next) =>
       let [arg] := pt.refs | throw "expected one outer reference"
-      unless prepared && (b.decl? arg.1).isSome && es.isEmpty && entries.length == 2 &&
+      let some saved := prepared | throw "no pre-read"
+      let some main := st.frames.find? (fun g => g.point.fn == "main") | throw "no main"
+      let x := Place.binding main.act (binderName "x" [0])
+      let y := Place.binding f.act (binderName "y" (if param then [0] else [1]))
+      targets := some (x, y)
+      unless sameHeld (m.store.get? x) (some (.owned (.int 64 false 0))) &&
+          sameHeld (m.store.get? y) (some (.owned (.int 64 false 0))) do throw "initial values"
+      unless saved.1 == arg.1 && saved.2.same arg.2 && (b.decl? arg.1).isSome && es.isEmpty && entries.length == 2 &&
           sameHeld (m.store.root? (.binding f.act arg.1)) (some arg.2) do throw "bad capture"
       for (_, args) in entries do
         unless sameHeld (args.lookup arg.1) (some arg.2) do throw "wrong reference"
@@ -342,7 +375,18 @@ private def callCopies (param : Bool) : Except String Unit := do
       let repeated := entries.map fun (p, args) => (p, args ++ [arg])
       let forged := entries.map fun (p, args) =>
         (p, args.map fun z => if z.1 == arg.1 then (z.1, Held.ref (Place.binding f.act z.1)) else z)
-      if accepted omitted then failures := failures ++ ["accepted missing copies"]
+      -- The generic point has no expected input list. Compare against
+      -- the source positions and the value actually read before launch.
+      let complete := fun (xs : List (SourcePt × List (String × Held))) =>
+        xs.length == site.positions.length && (site.positions.zip xs).all fun (p, point, args) =>
+          match posInfo srcFn p with
+          | none => false
+          | some pi =>
+            let want := memberBindings f.act pi ++ [saved]
+            point.pos == p && args.length == want.length &&
+              (args.zip want).all fun (u, v) => u.1 == v.1 && u.2.same v.2
+      unless complete entries && !complete omitted && !complete repeated && !complete forged do
+        failures := failures ++ ["source copies"]
       if accepted repeated then failures := failures ++ ["accepted duplicate copies"]
       if accepted forged then failures := failures ++ ["accepted holder as target"]
       begun := true
@@ -358,9 +402,13 @@ private def callCopies (param : Bool) : Except String Unit := do
         let walk : Walk Ty Unit := siteWalk inp.src site pt
         unless ok && !control && decide (tape = [some .ref]) && walk.sound tape do
           failures := failures ++ ["preparation"]
-        prepared := true
+        let some held := m.store.get? a.place | throw "no input value"
+        unless usedRefs srcFn site.positions == [arg.1] do throw "wrong source names"
+        prepared := some (arg.1, held)
       else unless ok do throw s!"earlier read {pt.fn} {pt.pos} {pt.phase}"
     | _ => unless ok do throw s!"earlier row {pt.fn} {pt.pos} {pt.phase}"
+  let some (x, y) := targets | throw "no launch"
+  unless writes == [x, y] && returned == 2 do throw "wrong writes or missing return"
   unless begun && callsSeen == site.positions && (ms.getLast?.bind (·.ended)).isSome do throw "unfinished"
   unless failures.isEmpty do throw (String.intercalate ", " failures)
 
