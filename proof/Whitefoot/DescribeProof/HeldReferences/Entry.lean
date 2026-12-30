@@ -196,7 +196,7 @@ private theorem entry_observed {r : String} {d : FormalReads} (hf : sig.formed =
     ∃ x t, (x, t, true) ∈ sig.params ∧ r = referentName x ∧ d = formalReads σ sig x :=
   entry_observed_of_mem hf (Growing.known_of_formal formal)
 
-private theorem entry_kinds {r ver : String} (hf : sig.formed = true) (mem : (r, ver) ∈ (entryRoots σ sig).roots) :
+theorem entry_kinds {r ver : String} (hf : sig.formed = true) (mem : (r, ver) ∈ (entryRoots σ sig).roots) :
     ∃ t, ((entryRoots σ sig).node? ver = some ⟨ver, .ver .base, t⟩ ∧
       ((r, t, false) ∈ sig.params ∨ ((entryRoots σ sig).formal? r).isSome = true) ∨
       (r, t, true) ∈ sig.params ∧

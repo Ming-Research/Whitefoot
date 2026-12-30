@@ -11,7 +11,7 @@ on its starter's side of each context boundary.
 namespace Kernel.Ordinary
 
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q}
-  {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop}
+  {V : Views Q} {den : Denotes Q} {T : CellDomain}
 
 theorem appendPath {u v t : Machine P} (p : Reaches c env u v) (q : Reaches c env v t) :
     Reaches c env u t := by
