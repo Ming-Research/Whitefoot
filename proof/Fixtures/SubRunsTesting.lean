@@ -60,6 +60,19 @@ private def heldSites : List SPt :=
 
 open ObligationProblem
 
+/-- As in derivesStated, translate the current tag test without premises.
+A refusal due to an absent or malformed problem would not test derivation. -/
+private def heldProblem {σ : StateSetting} (view : State σ) (base : Term) :
+    Option (Env σ × Stated × Der.Goal × List Der.Lit) := do
+  let ask := Stated.rel (.isV base false "Held")
+  let us := ask.readUses
+  let (t, m) := view.valuesFor (us.map (·.root)) (entryVersion view) (some us)
+  let some g := Stated.checkedValues σ m ask [] | none
+  let E := envOf t (mappedTyped view t m us) (mappedMade m us) t.facts [] false g
+  let .ok (goal, more) := goalTr E false g | none
+  guard E.sound
+  return (E, g, goal, more)
+
 /-- Make a fresh selection, even when a previously bound reference exists.
 An unreadable prefix is a failure in both positive and negative controls. -/
 private def selectsHeld {σ : StateSetting} (st : State σ) (root : String) (want : Bool) : Bool :=
@@ -69,7 +82,10 @@ private def selectsHeld {σ : StateSetting} (st : State σ) (root : String) (wan
   | some (view, base, _) =>
     view.WellFormed && match judgePayloads derives st [] p with
       | [] => want
-      | [.obligation (.entails [] (.rel (.isV t false "Held")))] => !want && base.beq t
+      | [.obligation (.entails [] (.rel (.isV t false "Held")))] =>
+        !want && base.beq t && (heldProblem view base).any fun (E, g, goal, more) =>
+          let problem := E.problem E.st.facts [] g goal more
+          decide problem.WellFormed && !Der.provedBy problem
       | _ => false
 
 /-- Write Bare to the enum itself. Either order of the two live versions must
@@ -77,14 +93,18 @@ leave Held unproved, even though the unchanged arm proves it. -/
 private def replaced {σ : StateSetting} (st : State σ) (root : String) : Bool := Id.run do
   let some ty := ((st.rootVer root).bind st.tyOf).bind (fun t => pathTy σ t [.field "side"]) | return false
   let bare := st.unused "bare"
-  let changed := st.applyAll [.construct bare 0 [] ty, .write root [.field "side"] (.value bare) (st.unused "replace")]
-  let unknown := st.write root [.field "side"] .effect (st.unused "unknown side")
+  let replaceActs : List (Act σ) := [.construct bare 0 [] ty, .write root [.field "side"] (.value bare) (st.unused "replace")]
+  let unknownActs : List (Act σ) := [.write root [.field "side"] .effect (st.unused "unknown side")]
+  unless st.actsFormed replaceActs && st.actsFormed unknownActs do return false
+  let changed := st.applyAll replaceActs
+  let unknown := st.applyAll unknownActs
   let j := "replacement control"
   return selectsHeld st root true && selectsHeld changed root false &&
     selectsHeld unknown root false &&
     [[st, changed], [changed, st], [st, unknown], [unknown, st]].all fun inputs =>
-      joinFormed j st inputs && (joinRemaining σ inputs).length == 2 &&
-        selectsHeld (join σ j st inputs) root false
+      let merged := Kernel.join σ j st inputs
+      joinFormed j st inputs && inputs.all (·.knownRooted) && inputs.all (·.sameRoots merged) &&
+        (joinRemaining σ inputs).length == 2 && selectsHeld merged root false
 
 /-- Use the locations of the actual conditional write. On the tag path
 the frame must win even over a singleton choice. On the written path
@@ -113,18 +133,14 @@ the origin calculation. Ordinary version definitions do not inspect locs.
 Keep the keys, labels, facts, reads and chosen target names fixed. -/
 private def needsLocations {σ : StateSetting} (st : State σ) (root : String) : Bool := Id.run do
   let some (view, base, _) := st.bindPlace ⟨.root root, [.field "side"]⟩ | return false
-  let ask := Stated.rel (.isV base false "Held")
-  let us := ask.readUses
-  let (t, m) := view.valuesFor (us.map (·.root)) (entryVersion view) (some us)
-  let some g := Stated.checkedValues σ m ask [] | return false
-  let E := envOf t (mappedTyped view t m us) (mappedMade m us) t.facts [] false g
-  let .ok (goal, more) := goalTr E false g | return false
+  let some (E, g, goal, more) := heldProblem view base | return false
+  let t := E.st
   let nodes := t.nodes.map fun n => match n.kind with
     | .ver (.slots old src path wk) => { n with kind := .ver (.slots old { src with locs := [] } path wk) }
     | _ => n
   let cut := { E with st := { t with nodes } }
   let before := cut.problem t.facts [] g goal more
-  return E.sound && proves (E.problem t.facts [] g goal more) &&
+  return proves (E.problem t.facts [] g goal more) &&
     decide before.WellFormed && !Der.provedBy before
 
 /-- Check the header version before the body write. At the second site,
