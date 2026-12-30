@@ -113,6 +113,18 @@ private def forkEvents : Array Event :=
 private def siblingTake := forkEvents.push { take "k" with strand := [1], origin := [1] }
 private def joinedTake := (forkEvents.push ⟨[], .join [0], [], false⟩).push (take "k")
 
+/-- The lookup alone cannot distinguish a covering write from a write
+beside the holder. These are event projections, not execution claims. -/
+private def written (x : String) : Machine Nat :=
+  { pairStart with trace := pairStart.trace.push (replace x) }
+
+theorem restoredTake :
+    pairStart.heldAt zero (.place (callerLink "f").place) = true ∧
+    (written "f").heldAt zero (.place (callerLink "f").place) = true ∧
+    pairStart.takes (written "f") (.strand []) zero (.place (callerLink "f").place) = true ∧
+    pairStart.takes (written "g") (.strand []) zero (.place (callerLink "f").place) = false := by
+  decide +kernel
+
 theorem delayed :
     HappensBefore siblingTake 0 4 ∧ HappensBefore siblingTake 0 5 ∧
     ¬ HappensBefore siblingTake 4 5 ∧ ¬ HappensBefore siblingTake 5 4 ∧
