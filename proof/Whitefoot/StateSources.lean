@@ -1048,7 +1048,7 @@ theorem ExitOccurrence.direct_of_onlyLengths {o : ExitOccurrence} {u : ReadUse}
     (onlyCounts : o.onlyLengths u.root early = true) :
     u.term.directLength? = some (u.root, early) ∧ ∀ b ∈ u.scope, b.var ≠ u.root := by
   unfold onlyLengths at onlyCounts
-  have h := List.all_eq_true.mp (Bool.and_eq_true.mp onlyCounts).2 u
+  have h := List.all_eq_true.mp (Bool.and_eq_true_iff.mp onlyCounts).2 u
     (List.mem_filter.mpr ⟨mem, by simp [sel]⟩)
   simpa [List.all_eq_true] using h
 

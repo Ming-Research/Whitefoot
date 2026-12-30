@@ -1550,7 +1550,7 @@ theorem ReadUse.countAvailable_of_capture {σ : StateSetting} {f : RelFrame σ.t
   | owned | ref => simp [held, captureTyped] at typed
   | range b es ks =>
     have ordinary : σ.entryElement ty = none :=
-      Option.isNone_iff_eq_none.mp (Bool.and_eq_true.mp (Bool.and_eq_true.mp captures).1).2
+      Option.isNone_iff_eq_none.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp captures).1).2
     simp only [held, captureTyped, ordinary, Option.isSome_none, Bool.and_eq_true,
       Option.any_eq_true, beq_iff_eq] at typed
     obtain ⟨⟨_, keyed⟩, el, elem, _⟩ := typed

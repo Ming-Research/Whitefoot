@@ -332,6 +332,40 @@ theorem return_read_named (laws : StateLaws σ)
   rw [named] at path
   exact contract_named path
 
+/-- Agreement on a captured occurrence supplies the range mode needed
+by the entry capture. Looking only at a reference parameter's mode
+would also admit Entries. -/
+theorem return_count_mode (laws : StateLaws σ)
+    (plain : ∀ x ty k, σ.constant x = some (ty, k) → σ.referent ty = none) (shape : ReturnShape info)
+    {T K : Type} [TypeSys T] [ContractReads K] {name : String} {sig : EntrySig σ} {tyOf : T → σ.Ty} {b : Boundary T K}
+    (agree : CallViewsAgree name sig tyOf b) (contract : info.contract = sig.contract) (ctx : info.ctx = sig.ctx)
+    (params : info.sig.params = sig.params)
+    {s : Stated} {tag : Option String} (hs : (s, tag) ∈ info.returnClauses) {u : ReadUse} (hu : u ∈ s.readUses)
+    (count : info.capturedCount u = true) :
+    ∃ p ∈ b.params, p.name = u.root ∧ p.mode = .rangeRef := by
+  obtain ⟨direct, kind⟩ := Bool.and_eq_true_iff.mp count
+  obtain ⟨early, sel, _⟩ := (located_uses (return_rooted laws plain shape hs) u hu).direct direct
+  have captured : sig.captures u.root = true := by
+    unfold EntrySig.captures at kind ⊢
+    rw [params] at kind
+    exact kind
+  obtain ⟨⟨x, ty, ref⟩, mem, yes⟩ := List.any_eq_true.mp captured
+  change ((x == u.root && ref) && (σ.referent ty).any σ.capturesLength) = true at yes
+  obtain ⟨eq, isRef⟩ := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp yes).1
+  have root := beq_iff_eq.mp eq
+  have listed : u.root ∈ b.params.map (·.name) := by
+    rw [← agree.params]
+    exact List.mem_map.mpr ⟨_, mem, root⟩
+  obtain ⟨p, hp, pname⟩ := List.mem_map.mp listed
+  have mode : p.mode ≠ .owned :=
+    bne_iff_ne.mp ((agree.modes _ mem p hp (root.trans pname.symm)).symm.trans isRef)
+  obtain ⟨rd, _, named, classified⟩ :=
+    return_read_named laws plain shape agree contract ctx hs hu (by rw [sel]; rfl) hp mode pname
+  rw [direct, captured] at classified
+  obtain ⟨q, hq, found⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp classified).2
+  obtain ⟨same, cap⟩ := Bool.and_eq_true_iff.mp found
+  exact ⟨q, hq, (beq_iff_eq.mp same).trans named, beq_iff_eq.mp (Bool.and_eq_true_iff.mp cap).1⟩
+
 /-! ## What a call was given -/
 
 /-- Two frames of one return hold one reference at a parameter of a reference
@@ -380,6 +414,55 @@ theorem parameter_held {st st' : State σ} (formed : info.formedIn st = true) {v
         cases eq
       · rw [held] at eq
         cases eq
+
+/-- The retained argument is identified in the actual return frame.
+The capture and the selection are both justified at entry. Neither
+obligation asks for a place in the replacement store. -/
+theorem return_count_source (laws : StateLaws σ)
+    (plain : ∀ x ty k, σ.constant x = some (ty, k) → σ.referent ty = none) (shape : ReturnShape info)
+    {st st' : State σ} (formed : info.formedIn st = true) {v : SValuation}
+    {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting} {before after : Store}
+    {history : σ.History} (args : ReturnArgs σ st' info v params) (named : result.name = info.contract.result)
+    {s : Stated} {tag : Option String} (hs : (s, tag) ∈ info.returnClauses) {u : ReadUse} (hu : u ∈ s.readUses)
+    (count : info.capturedCount u = true)
+    (capture : ∀ e ∈ params, e.name = u.root → ∀ ty, σ.referent e.ty = some ty →
+      σ.capturesLength ty = true →
+      (∃ p mode, captureTyped σ ty (some mode) before p e.held = true) ∧
+      (∀ b es ks, e.held = .range b es ks →
+        inTypeRange σ (.owned (.int 64 false (Int.ofNat es.length))) (σ.int 64 false) = true) ∧
+      ∀ r, info.refs.lookup e.name = some r → st'.readsTarget r = true → CountSelection σ st' v r) :
+    let f := returnFrame σ params result before after history
+    u.ContractSource σ info.contract f (ReturnSelectionSource σ st' info v f u)
+      (∀ r, info.refs.lookup u.root = some r → st'.readsTarget r = true → CountSelection σ st' v r) := by
+  obtain ⟨direct, kind⟩ := Bool.and_eq_true_iff.mp count
+  have loc := located_uses (return_rooted laws plain shape hs) u hu
+  obtain ⟨early, sel, length⟩ := loc.direct direct
+  unfold EntrySig.captures CallInfo.sig at kind
+  obtain ⟨q, mem, yes⟩ := List.any_eq_true.mp kind
+  obtain ⟨⟨x, t⟩, hx, rfl⟩ := List.mem_map.mp mem
+  change ((x == u.root && (σ.referent t).isSome) && (σ.referent t).any σ.capturesLength) = true at yes
+  obtain ⟨atRoot, cap⟩ := Bool.and_eq_true_iff.mp yes
+  have root := beq_iff_eq.mp (Bool.and_eq_true_iff.mp atRoot).1
+  obtain ⟨ty, ref, ordinary⟩ := (Option.any_eq_true _ _).mp cap
+  have param : u.root ∈ info.contract.params := by
+    rw [← (CallReads.formed_of formed).params]
+    exact List.mem_map.mpr ⟨_, hx, root⟩
+  rw [← args.1] at hx
+  obtain ⟨e, he, eq⟩ := List.mem_map.mp hx
+  obtain ⟨name, tp⟩ := Prod.mk.inj eq
+  have same := name.trans root
+  rw [← tp] at ref
+  obtain ⟨⟨p, mode, typed⟩, counted, picked⟩ := capture e he same ty ref ordinary
+  have whole : ((result :: params).map (·.name)).Nodup := by
+    rw [List.map_cons, named]
+    exact args.2.1
+  have found : (returnFrame σ params result before after history).lookup u.root = some e := by
+    rw [← same]
+    exact CallReads.lookup_named whole (List.mem_cons_of_mem _ he)
+  refine Or.inr ⟨param, rfl, loc.2.1,
+    ReadUse.countAvailable_of_capture sel length found ref ordinary typed counted, ?_⟩
+  rw [same] at picked
+  exact picked
 
 /-! ## The reads of a return's clauses -/
 
