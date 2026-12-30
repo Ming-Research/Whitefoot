@@ -1308,6 +1308,7 @@ mod tests {
             ],
         );
         assert_eq!(merged(function.clone()), function);
+        assert!(crate::lowering::tests::redundant_block_parameters(&function).is_empty());
     }
 
     #[test]

@@ -10,12 +10,10 @@ mod overlap_table;
 mod property_layout;
 mod wake;
 
-use crate::lexer::{LexLimits, LexOutcome, lex};
+use crate::lexer::LexLimits;
 use crate::{
-    CallGrain, CanonicalLimits, CanonicalOutcome, FinalizeLimits,
-    FinalizeOutcome, OverlapLowering, ParseLimits, ParseOutcome, RecursionBudget,
-    ResolutionOutcome, SemanticOutcome, SourceBundle, SourceInput, SourceLimits, TerminalLimits,
-    TerminalOutcome, audit_canonical, check_semantics, classify_terminals, finalize, parse, resolve,
+    CallGrain, CanonicalLimits, CompilerLimits, DiagnosticFormat, FinalizeLimits, OverlapLowering,
+    ParseLimits, RecursionBudget, SourceInput, SourceLimits, TerminalLimits,
 };
 
 use super::{
@@ -652,39 +650,32 @@ pub(crate) fn with_checked<ResultValue>(
     run: impl FnOnce(crate::semantic::CheckedProgram) -> ResultValue,
 ) -> ResultValue {
     let inputs = [SourceInput::new("test.wf", source)];
-    let Ok(bundle) = SourceBundle::with_prelude(&inputs, SOURCE_LIMITS) else {
-        panic!("lowering test bundle must be valid");
+    let limits = CompilerLimits {
+        source: SOURCE_LIMITS,
+        lexer: LEX_LIMITS,
+        terminals: TerminalLimits { max_tokens: LEX_LIMITS.max_tokens },
+        parser: PARSE_LIMITS,
+        finalizer: FINALIZE_LIMITS,
+        canonical: CANONICAL_LIMITS,
     };
-    let LexOutcome::Complete(lexed) = lex(&bundle, LEX_LIMITS) else {
-        panic!("lowering test source must lex");
-    };
-    let TerminalOutcome::Complete(classified) = classify_terminals(
-        &lexed,
-        crate::ACTIVE_KERNEL_SPEC_HASH,
-        TerminalLimits {
-            max_tokens: LEX_LIMITS.max_tokens,
-        },
-    ) else {
-        panic!("lowering test source must classify");
-    };
-    let ParseOutcome::Complete(parsed) = parse(classified, PARSE_LIMITS) else {
-        panic!("lowering test source must parse");
-    };
-    let FinalizeOutcome::Complete(finalized) = finalize(parsed, FINALIZE_LIMITS) else {
-        panic!("lowering test derivation must finalize");
-    };
-    let CanonicalOutcome::Complete(canonical) = audit_canonical(*finalized, CANONICAL_LIMITS)
-    else {
-        panic!("lowering test source must be canonical");
-    };
-    let ResolutionOutcome::Complete(resolved) = resolve(canonical) else {
-        panic!("lowering test source must resolve");
-    };
-    let outcome = check_semantics(&resolved, crate::VerdictScope::Bundle);
-    let SemanticOutcome::Complete(checked) = outcome else {
-        panic!("lowering test source must check: {outcome:?}");
-    };
-    run(*checked)
+    crate::driver::with_checked_program(&inputs, None, limits, crate::VerdictScope::Bundle, |checked, _| {
+        Ok(run(checked))
+    })
+    .unwrap_or_else(|failure| panic!("{}", failure.render_diagnostic(DiagnosticFormat::Text)))
+}
+
+#[test]
+#[should_panic(expected = "test.wf:1:9: error[")]
+fn a_malformed_lowering_fixture_reports_the_first_diagnostic_location() {
+    with_checked(b"fn main(]", |_| {});
+}
+
+#[test]
+fn a_host_module_declaration_is_available_to_lowering_fixtures() {
+    with_checked(PLAIN_ENTRY.as_bytes(), |checked| {
+        let lowered = lower_checked(checked, OverlapLowering::Off).expect("lower the host call");
+        assert!(lowered.functions().iter().any(|function| function.name() == "main"));
+    });
 }
 
 fn call_definition(function: &IrFunction, result: IrValueId) -> (u32, &[IrValueId]) {
@@ -1283,23 +1274,41 @@ fn main() -> status: std::process::ExitStatus pure {
 /// one value, written independently of the lowering's merge: either the
 /// arguments are all one value or the parameter itself, or following
 /// parameter-to-parameter forwarding ends in a single non-parameter value.
-fn redundant_block_parameters(function: &IrFunction) -> Vec<IrValueId> {
+pub(super) fn redundant_block_parameters(function: &IrFunction) -> Vec<IrValueId> {
     use std::collections::{HashMap, HashSet};
     let mut incoming: HashMap<IrValueId, Vec<IrValueId>> = HashMap::new();
+    let mut fixed_blocks = HashSet::from([0]);
+    let mut incompatible = HashSet::new();
     for block in function.blocks() {
-        if let IrTerminator::Jump {
-            target, arguments, ..
-        } = block.terminator()
-        {
-            for ((parameter, _), argument) in function.blocks()[target.index()]
-                .parameters()
-                .iter()
-                .zip(arguments)
-            {
-                incoming.entry(*parameter).or_default().push(*argument);
+        match block.terminator() {
+            IrTerminator::Jump { target, arguments, .. } => {
+                for ((parameter, ty), argument) in function.blocks()[target.index()]
+                    .parameters()
+                    .iter()
+                    .zip(arguments)
+                {
+                    if function.values[argument.index()] != *ty {
+                        incompatible.insert(*parameter);
+                    }
+                    incoming.entry(*parameter).or_default().push(*argument);
+                }
             }
+            IrTerminator::Match { targets, .. } => {
+                fixed_blocks.extend(targets.iter().map(|target| target.block().index()));
+            }
+            IrTerminator::IntegerMatch { targets, default, .. } => {
+                fixed_blocks.extend(targets.iter().map(|target| target.block().index()));
+                fixed_blocks.extend(default.iter().map(|block| block.index()));
+            }
+            IrTerminator::Return { .. } | IrTerminator::Unreachable => {}
         }
     }
+    for index in fixed_blocks {
+        for (parameter, _) in function.blocks()[index].parameters() {
+            incompatible.insert(*parameter);
+        }
+    }
+    incoming.retain(|parameter, _| !incompatible.contains(parameter));
     let mut found = Vec::new();
     for (parameter, arguments) in &incoming {
         let others: HashSet<_> = arguments

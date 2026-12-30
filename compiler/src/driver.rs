@@ -3552,7 +3552,7 @@ fn finish_syntax(
 /// Runs the one source front end and hands its checked program, with the
 /// resolved unit it was checked over, to one projection. Both `check` and
 /// `compile` enter here; neither reconstructs a source verdict.
-fn with_checked_program<T, F>(
+pub(crate) fn with_checked_program<T, F>(
     inputs: &[SourceInput<'_>],
     modules: Option<&[crate::ModuleRecord]>,
     limits: CompilerLimits,
