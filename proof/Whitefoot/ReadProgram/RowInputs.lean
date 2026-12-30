@@ -1,7 +1,7 @@
 import Whitefoot.Forward
 import Whitefoot.OpTable
 import Whitefoot.ReadBodies.Types
-import Whitefoot.ReadProgram.Applications
+import Whitefoot.ReadProgram.BoundaryInputs
 
 /-!
 # What the rows ask of a program's types and names (GRAM-13, TYPE-6, OP-4)
@@ -101,6 +101,7 @@ def startOf (n : Tree) : Option Nat := n.tokens.head?.map (·.start)
 
 /-- The steps and the arms of the program, by their offsets. -/
 structure Selected where
+  storage : List (Nat × SelectorCells) := []
   steps : List (Nat × StepRead) := []
   arms : List (Nat × Nat × List String) := []
   unread : List Unread := []
@@ -123,7 +124,18 @@ def selectedOf (b : Built) : Selected :=
   let missing (n : Tree) : List Unread :=
     ((startOf n).bind fun start => (n.tokens.getLast?.bind fun t => b.origin start t.stop)).toList.map fun site =>
       { site, form := .untypedExpression }
-  { steps := found.filterMap fun
+  -- Index a place prefix by its last token, which survives replacement
+  -- of an earlier offset by a held operand.
+  let storage := b.source.fns.flatMap fun f =>
+    (b.types f.name).toList.flatMap fun bt =>
+      (fnPositions f).flatMap fun pos => (stmtAt f.body pos).toList.flatMap fun s =>
+        let places := (ownNodes true ((s.tokens.length + 1) * 128) s).filter (·.prod == "place")
+        places.flatMap fun p => (Modules.indexed p.kids).filterMap fun (n,part) => do
+          let t ← (bt.place pos p n).map Prod.fst
+          let tok ← part.tokens.getLast?
+          return (tok.start, tc.selectorCells t)
+  { storage
+    steps := found.filterMap fun
       | .inl (n, some r) => (startOf n).map (·, r)
       | _ => none
     arms := found.filterMap fun
@@ -169,7 +181,9 @@ def rowInputs (b : Built) (o : Outer) (sel : Selected) : RowParams :=
   let hosts := (b.callables.filter (!·.bodied)).map (·.name)
   let at_ (s : Tree) : Option StepRead := (startOf s).bind (sel.steps.lookup ·)
   Prelude.linkedParams
-    { operation := tableOperation
+    { boundaries := BoundaryGraph.read b o
+      concrete := fun fn => (b.callable? fn).any (fun c => concreteInstance c.inst)
+      operation := tableOperation
       callee := calleeAt hosts
       release := fun _ _ _ => []
       resultRelease := fun _ f => (b.resultTypes f.name).map (resultListWalk tc)
@@ -177,6 +191,7 @@ def rowInputs (b : Built) (o : Outer) (sel : Selected) : RowParams :=
       discarded := fun _ f => (b.resultTypes f.name).map (·.map (releaseWalk tc))
       step := fun _ s => (at_ s).bind (·.step)
       arm := fun _ a => (startOf a).bind (sel.arms.lookup ·)
+      storage := fun _ p => p.tokens.getLast?.bind fun t => sel.storage.lookup t.start
       subscript := fun _ s => (at_ s).bind (·.subscript)
       measure := fun _ s => (at_ s).bind (·.measure)
       outcome := fun _ => forwardOutcome Prelude.okTag Prelude.errTag

@@ -156,6 +156,7 @@ structure ActReads (σ : StateSetting) where
   exprTy : Tree → Option σ.Ty
   measure : Tree → Option (Tree × MeasureRead) := fun _ => none
   key : Tree → Option KeyOffset := fun _ => none
+  storage : Tree → Option SelectorCells := fun _ => none
   fixed : String → Bool := fun _ => false
 
 /-- A place as acts reach it: its root, the path below the root, and the
@@ -280,6 +281,44 @@ def selectingActs {σ : StateSetting} (rd : ActReads σ) (name : String) (m set 
   return as ++ [map] ++ (bs ++ [keys]) ++ [.measureThrough (name ++ " count") (name ++ " set") [] "len",
     .entries name (name ++ " length") (name ++ " map") (name ++ " set") ty (.name (name ++ " count"))]
 
+/-- The entries length takes precedence, as in the machine reader. -/
+def ActReads.descriptorFor {σ : StateSetting} (rd : ActReads σ) (p : Tree) : Option DescriptorBorrow :=
+  match rd.measure p with
+  | some (_, .entries) => none
+  | _ => descriptorBorrow? rd.storage p
+
+/-- The place walk already evaluated the subscript. Take its value name
+from the path, removing the selector from the storage path. -/
+def RunSelector.target (path : SPath) : RunSelector → Option (SPath × String)
+  | .segment => do
+    let .index i ← path.getLast? | none
+    return (path.dropLast, i)
+  | .all => do
+    guard (path.getLast? == some (.field "all"))
+    return (path.dropLast, "")
+  | .page _ => do
+    let .index i ← path.getLast? | none
+    guard (path.dropLast.getLast? == some (.field "pages"))
+    return (path.dropLast.dropLast, i)
+
+/-- A known storage root, including a known part reached through a
+binding. An unresolved wildcard cannot supply a captured offset. -/
+def PlaceAt.storageRoot (q : PlaceAt) : Option (String × SPath) :=
+  match q.root with
+  | some r => some (r, q.path)
+  | none => do
+    let rp ← q.referent
+    guard (!rp.run && !rp.path.contains (.index "*"))
+    return (rp.root, rp.path ++ q.path)
+
+/-- The descriptor supplies a value at formation. The check in
+`rangeAt` equates it with the number of initialized positions selected
+in this store. It is never read again from a later version. -/
+def descriptorActs {σ : StateSetting} (name root : String) (path : SPath) (ty : σ.Ty)
+    (sel : RunSelector) (i : String) : List (Act σ) :=
+  [.own (name ++ " extent") (σ.int 64 false),
+   .formRange name (name ++ " length") root path ty (sel.capture i) (.name (name ++ " extent"))]
+
 mutual
 /-- The acts that put an atom's value in the state, named `name`, with the
 value's name: a literal; a borrow, the formation of a reference to its place,
@@ -313,8 +352,14 @@ def atomActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → Tr
         | none => do
           let (as, q) ← placeActs rd name fuel p
           let ty ← rd.exprTy (.node "expr" [a])
-          let form ← q.forming name ty (rd.measure p)
-          return (as ++ [form], name)
+          match rd.descriptorFor p with
+          | some d =>
+            let (root, path) ← q.storageRoot
+            let (base, i) ← d.selector.target path
+            return (as ++ descriptorActs name root base ty d.selector i, name)
+          | none =>
+            let form ← q.forming name ty (rd.measure p)
+            return (as ++ [form], name)
     | [.node "borrow_expr" _] => none
     | [.leaf _, p] =>
       (placeActs rd name fuel p).bind fun (as, q) =>
@@ -788,6 +833,45 @@ most as many references on the way as statements, then a parameter or an
 atomic binding. -/
 def referentPlaceAt (f : SourceFn) (pos : SPos) (r : String) : Option ReferentPlace :=
   referentWithin f (fnPositions f) ((fnPositions f).length + 1) pos r
+
+/-- Follow copies of a reference back to the selector that formed it.
+A match payload or a further projection takes a different place. -/
+def bindingSelector (storage : Tree → Option SelectorCells) (f : SourceFn) : Nat → String → Option RunSelector
+  | 0, _ => none
+  | n+1, r => do
+    let (pos, p, []) ← referenceSource f (fnPositions f) r | none
+    if let some d := descriptorBorrow? storage p then return d.selector
+    let [.node "pbase" [.leaf y], step] := p.kids | none
+    guard (isReferentStep step)
+    bindingSelector storage f n (← (scopeAt f pos).lookup y.text)
+
+/-- Remove the descriptor suffix from the wildcard path. The reference
+selects elements of this owner, just as a bracketed interval does. -/
+def selectedReferent (storage : Tree → Option SelectorCells) (f : SourceFn) (pos : SPos) (r : String) :
+    Option ReferentPlace :=
+  (referentPlaceAt f pos r).map fun rp =>
+    match bindingSelector storage f (fnPositions f).length r with
+    | none => rp
+    | some sel =>
+      let path := match sel with
+        | .page _ => rp.path.dropLast.dropLast
+        | _ => rp.path.dropLast
+      { rp with path, run := true, elements := true }
+
+theorem selectedReferent_source {storage : Tree → Option SelectorCells} {f : SourceFn} {pos : SPos}
+    {r : String} {rp : ReferentPlace} (h : selectedReferent storage f pos r = some rp) :
+    ∃ old, referentPlaceAt f pos r = some old ∧ old.root = rp.root ∧ rp.path ⊆ old.path := by
+  obtain ⟨old, hit, eq⟩ := Option.map_eq_some_iff.mp h
+  refine ⟨old, hit, ?_⟩
+  split at eq
+  · cases eq; exact ⟨rfl, fun _ mem => mem⟩
+  · rename_i sel _
+    cases eq
+    refine ⟨rfl, ?_⟩
+    cases sel
+    · exact List.dropLast_subset _
+    · exact List.dropLast_subset _
+    · exact List.Subset.trans (List.dropLast_subset _) (List.dropLast_subset _)
 
 /-- The root the reference binding `r` refers to at a position, where it
 refers to the whole of one: a path below the reference is then the same path
