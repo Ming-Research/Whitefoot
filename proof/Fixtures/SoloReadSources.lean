@@ -70,3 +70,26 @@ example {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
   a.extend_pair prior b
 
 end SoloReadSources
+
+namespace SoloReadSources
+open Kernel CallProof MemberEntry
+
+example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
+    {env : Env} {permits : HostPermits} {ms : Nat → Machine SourcePt} {ss : Nat → StepSource}
+    {j : Nat} {f : Frame SourcePt} {p q : SitePlace} {h : Ledger} {k l : Nat}
+    (w : Witness R) (accepted : R.Accepts src) (base : R.TrustedBase permits src env start)
+    (prior : SelectedPrefix (R.started src start received) env ms ss j)
+    (a : SoloOffset.Visit (R.started src start received) env (ms j) f k p h)
+    (b : SoloOffset.Visit (R.started src start received) env (ms j) f l q h) :
+    ∃ path choices, ∃ cut : SelectedPrefix (R.started src start received) env path choices (j+1),
+      (∀ i ≤ j, path i = ms i) ∧ (∀ i < j, choices i = ss i) ∧
+      a.first = path (j+1) ∧ b.first = path (j+1) ∧
+      ∃ st es cs next ka kb,
+        ∃ left : MemberLaunch (R.started src start received) env path (j+1) j st f es cs next a.strand ka,
+        ∃ right : MemberLaunch (R.started src start received) env path (j+1) j st f es cs next b.strand kb,
+        ka.index = k ∧ kb.index = l ∧ Entry a.first a.strand ka ∧ Entry b.first b.strand kb ∧
+        (LaunchInputs w src start received cut.run left → BirthValues w src start received cut.run left) ∧
+        (LaunchInputs w src start received cut.run right → BirthValues w src start received cut.run right) :=
+  a.paired prior b w accepted base
+
+end SoloReadSources
