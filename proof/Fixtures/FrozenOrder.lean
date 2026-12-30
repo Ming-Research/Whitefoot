@@ -2,7 +2,7 @@ import Whitefoot.SafetyPremises.Common
 import Fixtures.FrozenBorrow
 import Fixtures.Examples
 import Whitefoot.Determinism
-import Whitefoot.ConcurrencyProof.BorrowMember
+import Whitefoot.ConcurrencyProof.BorrowBinding
 import Whitefoot.SafetyProof.RowDeliveries
 import Whitefoot.OwnProofs.Overlap
 
@@ -515,3 +515,36 @@ theorem insertedSelector :
     cases bad
 
 end RowPlaces.Frozen.Review
+
+namespace RowPlaces.Frozen
+
+open Kernel Kernel.FrozenBorrow OwnFixture.EntryStartTesting
+
+private def sameBind : Event :=
+  ⟨[], .refBind param.place.root [frozenValue] lent.value.support, [], false⟩
+
+private def besideBind : Event :=
+  ⟨[1], .refBind (.binding ([1], 0) "r") [frozenValue] lent.value.support, [1], false⟩
+
+/-- Inserting another root's binding leaves the earlier ordinal alone
+and moves the later one. Inserting the very same binding at this root
+replaces the earlier ordinal despite identical targets and support. -/
+theorem bindingOrdinals :
+    lastBind (#[sameBind] ++ (#[besideBind] ++ #[event param])) param.place.root =
+      some (0, [frozenValue], lent.value.support) ∧
+    lastBind (#[sameBind] ++ (#[besideBind] ++ #[sameBind])) param.place.root =
+      some (2, [frozenValue], lent.value.support) ∧
+    lastBind (#[sameBind] ++ (#[sameBind] ++ #[event param])) param.place.root =
+      some (1, [frozenValue], lent.value.support) := by
+  have away : ∀ e ∈ #[besideBind].toList, ∀ ts b, e.kind ≠ .refBind param.place.root ts b := by
+    intro e he
+    obtain rfl := List.mem_singleton.mp he
+    intro ts b h
+    cases h
+  refine ⟨?_, ?_, rfl⟩
+  · exact lastInsert (pre := #[sameBind]) (extra := #[besideBind]) (tail := #[event param])
+      (i := 0) (ts := [frozenValue]) (base := lent.value.support) rfl away
+  · exact lastInsert (pre := #[sameBind]) (extra := #[besideBind]) (tail := #[sameBind])
+      (i := 1) (ts := [frozenValue]) (base := lent.value.support) rfl away
+
+end RowPlaces.Frozen
