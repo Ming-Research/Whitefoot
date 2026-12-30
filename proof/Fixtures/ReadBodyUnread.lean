@@ -107,6 +107,41 @@ private def setReads (text : String) (selector : RPlace Ty) (through : Bool) : B
      ⟨.binding (binderName "keys" [0]), []⟩ false]
   [true, true, true]
 
+/-- Compare the accesses of a source borrow, including the suffix after
+an empty key. The two endpoint bindings occur only in the direct case. -/
+private def byteReads (text : String) (saved : Bool) (width : Nat) : Bool := Id.run do
+  let some inp := inputsOf text | return false
+  let .ok bodies := readBodies inp | return false
+  let some (some part) := bodies.parts.lookup "f" | return false
+  let [e] := (part.body.nodes.flatMap (·.evs)).filter (fun
+    | .formRef .. => true
+    | _ => false) | return false
+  let .formRef r p := e | return false
+  let [.deref, .key i] := p.steps | return false
+  let some q := part.body.keyOperand? i | return false
+  let c := ctxAt inp.tc (fun _ _ => false) part.body 0
+  let got := evAccesses ⟨fun _ => width, false⟩ c {} 0 e
+  let read (x : String) : SAccess Ty := ⟨.read, [bindingLoc x], false, none, none⟩
+  let before := if saved then
+      [read "m", { (read "k") with subject := some (.key ⟨"k", i, none⟩) }]
+    else [read "m", read "a", read "lo", read "hi"]
+  let after : SAccess Ty := ⟨.write, [bindingLoc r], false, none, none⟩
+  let bytes := (got.drop before.length).take width
+  let fields := fun a : SAccess Ty => (a.kind, a.locs, a.updateTarget, a.place, a.subject)
+  return decide ((got.take before.length).map fields = before.map fields) &&
+    bytes.length == width && bytes.zipIdx.all (fun (a, n) =>
+      match a.subject with
+      | some (.key k) => k.sym == i && k.byte == some n && a.kind == .read &&
+          a.place.isNone && !a.updateTarget && decide (a.locs = resolve {} q)
+      | _ => false) &&
+    decide ((got.drop (before.length + width)).map fields = [fields after])
+
+#eval expectEq "a direct byte key reads its base and endpoints, a saved key its holder"
+  ([0, 1, 2].map fun n =>
+    (byteReads "fn f(m: &ConcurrentHashMap<u8>, a: &Array<u8, 2>, lo: u64, hi: u64) -> result: unit reads(m), reads(a) { let e = &m^[&a^[lo..hi]]; return unit; }" false n,
+     byteReads "fn f(m: &ConcurrentHashMap<u8>, k: &[u8]) -> result: unit reads(m), reads(k) { let e = &m^[k]; return unit; }" true n))
+  [(true, true), (true, true), (true, true)]
+
 /-! ## Forms the records leave without types
 
 The record holds no atomic statement, so the types of this program are written
