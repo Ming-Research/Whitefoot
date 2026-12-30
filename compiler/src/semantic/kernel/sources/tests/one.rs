@@ -756,9 +756,10 @@ fn join_input_selects_a_second_quotient_bound() {
     let q = quotient_of(&mut state, a, b, ty);
     let k = quotient_of(&mut state, q, two, ty);
     let trigger = state.on_arms(join, vec![0], Fact::Relation(atom(&[(k, 1)], Written::Greater, &[], 1))).unwrap();
-    for count in [253, 254] {
+    let guarded = state.on_arms(join, vec![0], quotient_family(a, b, q)).unwrap();
+    for (count, repeated) in [(253, false), (254, false), (253, true)] {
         let mut former = Former::new(&mut state, super::point(0, 0));
-        for fact in [quotient_family(a, b, q), quotient_family(q, two, k), trigger.clone()] {
+        for fact in [guarded.clone(), quotient_family(q, two, k), trigger.clone()] {
             former.fact(&fact).unwrap();
         }
         let inner = former.lin(AtomKey::Value(q)).unwrap();
@@ -766,12 +767,18 @@ fn join_input_selects_a_second_quotient_bound() {
         let bound = |value: &Lin, j: i128| Literal::at_most(value, &Lin::constant(Num::from(j)));
         // Two additional indices come from the u64 maxima of q and k.
         let mut goal = (10..10 + count).map(|j| bound(&inner, j)).collect::<Vec<_>>();
+        if repeated {
+            // The guard of k <= 1 will select this same index again.
+            goal.push(bound(&inner, 3));
+        }
         goal.push(bound(&inner, 10));
         former.open_with(&[goal]).unwrap();
         let problem = &former.problem;
         let guard = bound(&inner, 3);
         assert!(problem.rules.iter().any(|r| r.conclusions == [bound(&outer, 1)] && r.guards == [guard.clone()]));
-        assert_eq!(problem.rules.iter().filter(|r| r.conclusions == [guard.clone()]).count(), 1);
+        let mut selected = problem.rules.iter().filter(|r| r.conclusions == [guard.clone()]);
+        assert!(selected.next().unwrap().under.is_some());
+        assert!(selected.next().is_none());
         assert!(!problem.given.iter().any(|g| g.literal == guard || g.literal == Literal::below(&Lin::constant(Num::ONE), &outer)));
         assert_eq!(former.over_instances, count == 254);
     }
