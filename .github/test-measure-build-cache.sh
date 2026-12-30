@@ -79,7 +79,8 @@ export -f stand_in_clang rustc
 export MEASURE_CLANG=stand_in_clang
 # The stand-in build: counts itself, and writes the compiler where the real one
 # is, holding the library it was built beside.
-export MEASURE_BUILD_COMMAND="echo built >> '$counter'; mkdir -p compiler/target/gate; cp lib/std/collections/hash_map/map.wf compiler/target/gate/whitefootc; chmod +x compiler/target/gate/whitefootc; (cd compiler && rustc -vV) > compiler/target/gate/rust-version"
+recording_build="set -e; echo built >> '$counter'; mkdir -p compiler/target/gate; cp lib/std/collections/hash_map/map.wf compiler/target/gate/whitefootc; chmod +x compiler/target/gate/whitefootc; (cd compiler && rustc -vV) > compiler/target/gate/rust-version"
+export MEASURE_BUILD_COMMAND="$recording_build"
 
 # shellcheck disable=SC1091
 . "${TEST_HELPER:-$here/measure-build-cache.sh}"
@@ -209,6 +210,7 @@ ok
 # makes a new build even for the same commit and overlay.
 (
     export MEASURE_CACHE_ROOT=$work/cross-toolchain-cache
+    export MEASURE_BUILD_COMMAND="$recording_build"
     before=$(builds)
     from_base=$(cd "$work/base" && measure_tree "$one" "$three" lib/std/collections/hash_map)
     from_candidate=$(cd "$work/candidate" && measure_tree "$one" "$three" lib/std/collections/hash_map)
@@ -289,8 +291,7 @@ MEASUREMENT
         body && /^          / { print substr($0, 11) }
     ' "$here/workflows/measure.yml" > "$workflow/prepare"
     [ -s "$workflow/prepare" ] || die "could not read the workflow prepare step"
-    # The key includes the active Rust toolchain, so compute it where the
-    # workflow runs its first side.
+    # Set up the entry the first side will request.
     entry=$MEASURE_CACHE_ROOT/$(cd "$RUNNER_TEMP/base" && measure_tree_key "$one")
     mkdir -p "$entry/tree"
     printf 'work in progress\n' > "$entry/tree/in-progress"
