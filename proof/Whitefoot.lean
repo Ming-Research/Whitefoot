@@ -1814,6 +1814,7 @@ import Whitefoot.SafetyProof.HostBindings
 import Whitefoot.SafetyProof.HostRelocation
 import Whitefoot.SafetyProof.HostDestinations
 import Whitefoot.SafetyProof.HostInstance
+import Whitefoot.SafetyProof.HostEntry
 import Whitefoot.SafetyProof.FirstReturn
 import Whitefoot.SafetyProof.FirstScope
 import Whitefoot.SafetyProof.FirstShare
