@@ -141,3 +141,23 @@ example (occ : Occurrence) (v : String) (args : List Term) (fs : List ResultFact
   result_bounds occ v args fs hit bound
 
 end QuotientSelection
+
+namespace QuotientSelection
+open Kernel Kernel.QuotientProof
+
+/-- A fresh bound clause in the actual row output must come from the
+selected row. Neither a colliding identifier nor an application equality
+can stand in for the publishing action. -/
+example {src : Source} (st : SiteState src) (name r : String) (args : List String)
+    (ty : (siteStateSetting src).Ty) (occ : Occurrence) (row : ScalarRow) (result : Ty)
+    (read : readOccurrence (σ := siteStateSetting src) MT.ownedTy? st r args = some occ)
+    (selected : occ.op.select? (Inventory.of []) [] occ.targs occ.tys = some (row, result))
+    (f : Fact) (c : RangeClause) (shape : f.stated = .range c) (bound : c.binders ≠ [])
+    (hit : f ∈ (siteAct st (.row name r args ty)).facts)
+    (fresh : f ∉ (st.perform (.row name r args ty)).facts)
+    (absent : f ∉ (st.perform (.own name (.owned result))).facts) :
+    c.binders = [⟨"%quotient bound", tK 0, tK (2^64)⟩] ∧ f.cond = [] ∧ f.source = .row ∧
+    (f.route = none ∨ f.route = some ((st.perform (.row name r args ty)).canon name, "Ok")) :=
+  row_bounds st name r args ty occ row result read selected f c shape bound hit fresh absent
+
+end QuotientSelection
