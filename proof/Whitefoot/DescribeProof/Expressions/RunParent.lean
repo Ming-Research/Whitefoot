@@ -82,6 +82,65 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
   {Q : Type} {E : Prop} {K : Walking (R.setting src) Q f.readAct E} {fn : SourceFn}
   {rd : ActReads (R.setting src)} {q : SPos} {written : Tree → Tree}
 
+/-- The base's own cut and the two blocks of endpoint operands.
+Their identification does not depend on the value of the parent. -/
+theorem RunActsOf.parent_cut (given : OperandPremises env start received m prior s f K fn rd q written)
+    {fuel : Nat} {run : RunBorrow} {e : Tree} {bs ls us form later : List (Act (R.setting src))}
+    {at1 : PlaceAt} {ty : (R.setting src).Ty} {made : RunSource}
+    (parts : RunActsOf rd name fuel run e bs at1 ls lo us hi ty made form)
+    (is : e.prod = "expr") (borrowed : borrowedRun e = some run)
+    (mem : (q, written e) ∈ typedExprs fn) (origin : RowOrigin R src f fn rd q written e)
+    {st : State (R.setting src)} {b c0 : ArrivalAt (R.setting src)} {held out0 : SValuation → Prop}
+    (edge : Kernel.OnEdge R src m prior s f (bs ++ ((ls ++ us) ++ (form ++ later))) st b held)
+    (placed : NamesPlaced rd.names f.readAct st b held)
+    (base : ActsTaken (R.setting src) st bs b c0 held out0)
+    {x : String} (through : at1.through = some x) :
+    MadeCut R src m prior s f fn rd q written run.base at1 x [] ((ls ++ us) ++ (form ++ later))
+      (st.applyAll bs) c0 out0 ∧ EmptiesAll rd.names (ls ++ us) := by
+  obtain ⟨place, walked⟩ := base_walked given is borrowed mem origin
+  have cut : MadeCut R src m prior s f fn rd q written run.base at1 x [] ((ls ++ us) ++ (form ++ later))
+      (st.applyAll bs) c0 out0 :=
+    ⟨place, walked, through, name, fuel, bs, st, b, held, by simpa using parts.base,
+      (place_made parts.base).2 x through, edge, placed, base, rfl⟩
+  have empties : EmptiesAll rd.names (ls ++ us) := by
+    intro act inside
+    rcases List.mem_append.1 inside with left | right
+    · exact (operands_empty rd fuel).atom _ _ _ parts.lower act left
+    · exact (operands_empty rd fuel).atom _ _ _ parts.upper act right
+  exact ⟨cut, empties⟩
+
+/-- A slice without an intervening refPart divides exactly the
+reference produced by the base. No assumption about the parent's
+contents before the endpoints is required. -/
+theorem BoundSlice.of_parts (given : OperandPremises env start received m prior s f K fn rd q written)
+    (targets : RunTargets R src m prior s f fn rd q written)
+    {fuel : Nat} {run : RunBorrow} {e : Tree} {bs ls us form later : List (Act (R.setting src))}
+    {at1 : PlaceAt} {ty : (R.setting src).Ty} {made : RunSource}
+    (parts : RunActsOf rd name fuel run e bs at1 ls lo us hi ty made form)
+    (is : e.prod = "expr") (borrowed : borrowedRun e = some run)
+    (mem : (q, written e) ∈ typedExprs fn) (origin : RowOrigin R src f fn rd q written e)
+    {st : State (R.setting src)} {b c0 c : ArrivalAt (R.setting src)} {held out0 out : SValuation → Prop}
+    (edge : Kernel.OnEdge R src m prior s f (bs ++ ((ls ++ us) ++ (form ++ later))) st b held)
+    (placed : NamesPlaced rd.names f.readAct st b held)
+    (base : ActsTaken (R.setting src) st bs b c0 held out0)
+    (ends : ActsTaken (R.setting src) (st.applyAll bs) (ls ++ us) c0 c out0 out)
+    (parent : made.parent = some ref)
+    (slice : form = [.slice name (name ++ " length") ref made.mode lo hi ty (.sub (.name hi) (.name lo))])
+    (heldRef : ((st.applyAll bs).applyAll (ls ++ us)).holdersOf ref ≠ []) :
+    BoundSlice ((st.applyAll bs).applyAll (ls ++ us)) c out
+      (.slice name (name ++ " length") ref made.mode lo hi ty (.sub (.name hi) (.name lo))) := by
+  have through : at1.through = some ref := by
+    obtain ⟨_, _, _, _, _, _, _, ways⟩ := source_cases parts.source
+    rcases ways with ⟨_, _, _, ⟨x, atX, same⟩, _⟩ | ⟨_, other⟩
+    · exact atX.trans (same.symm.trans parent)
+    rcases other with ⟨_, _, _, none_⟩ | ⟨_, none_, _⟩ | ⟨_, _, _, x, atX, same⟩
+    · cases none_.symm.trans parent
+    · cases none_.symm.trans parent
+    · exact atX.trans (same.symm.trans parent)
+  obtain ⟨cut, empties⟩ := parts.parent_cut given is borrowed mem origin edge placed base through
+  subst form
+  exact BoundSlice.of_made given targets (later := later) cut ends empties heldRef
+
 /-- Recover the same parent, including its base and keys, for every
 covered valuation at the endpoint cut. Only the run-target clause of
 the holder evidence is used at the earlier cut. -/
@@ -113,17 +172,8 @@ theorem parent_at_ends (given : OperandPremises env start received m prior s f K
   obtain ⟨x, _, through, path, _⟩ := (says u hu cu).resolve_right (by
     rintro ⟨kp, bad, _⟩
     cases bad)
-  obtain ⟨place, walked⟩ := base_walked given is borrowed mem origin
-  have cut : MadeCut R src m prior s f fn rd q written run.base at1 x [] ((ls ++ us) ++ (form ++ later))
-      (st.applyAll bs) c0 out0 :=
-    ⟨place, walked, through, name, fuel, bs, st, b, held, by simpa using parts.base,
-      (place_made parts.base).2 x through, edge, placed, base, rfl⟩
+  obtain ⟨cut, empties⟩ := parts.parent_cut given is borrowed mem origin edge placed base through
   have quiet := (Formed.walks_rootless rd fuel).place _ _ _ parts.base
-  have empties : EmptiesAll rd.names (ls ++ us) := by
-    intro act inside
-    rcases List.mem_append.1 inside with left | right
-    · exact (operands_empty rd fuel).atom _ _ _ parts.lower act left
-    · exact (operands_empty rd fuel).atom _ _ _ parts.upper act right
   have atEnd := (placed.after base quiet).after ends (fun act ha => (empties act ha).1)
   let T := (st.applyAll bs).applyAll (ls ++ us)
   have both : ∀ w, out w → CoversUnder (R.setting src) T c w →
@@ -148,12 +198,12 @@ theorem parent_at_ends (given : OperandPremises env start received m prior s f K
         (known_run given cut atRoot before ok cov rb es ks value).1
         (known_run given cut atRoot before ok cov rb es ks value).2).1)
       (fun absent rp h wild => fixed cut absent rp h wild before ok cov value)
-    refine ⟨from_, empty, ?_, ?_⟩
-    · show (T.targetsOf T.nodes.length x).any (·.capture.isRun) = true
-      rw [targets_carried after.carried known has_]
-      exact List.any_eq_true.2 (targets cut before ok cov rb es ks value)
-    · rw [after.carried.names x known, after.carried.content has_]
+    have atEndValue : contentIn (evalAll (R.setting src) w T) (T.canon x) = some (.range rb es ks) := by
+      rw [after.carried.names x known, after.carried.content has_]
       exact value
+    refine ⟨from_, empty, ?_, atEndValue⟩
+    show (T.targetsOf T.nodes.length x).any (·.capture.isRun) = true
+    exact List.any_eq_true.2 (targets.carried cut ok cov after.carried known has_ atEndValue)
   obtain ⟨from_, empty, starts, _⟩ := both v holds cover
   exact ⟨x, through, path, from_, empty, starts, fun w hw cw => (both w hw cw).2.2.2⟩
 

@@ -370,6 +370,60 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
   {written : Tree → Tree} {p : Tree} {at_ : PlaceAt} {ref : String} {after later : List (Act (R.setting src))}
   {st : State (R.setting src)} {c : ArrivalAt (R.setting src)} {out : SValuation → Prop}
 
+/-- The operand may no longer have a live holder. Its canonical node
+and the complete list of alternatives still come from the producing cut. -/
+theorem RunTargets.carried (targets : RunTargets R src m prior s f fn rd q written)
+    (cut : MadeCut R src m prior s f fn rd q written p at_ ref after later st c out)
+    {T : State (R.setting src)} {v w : SValuation} (holds : out v)
+    (covers : CoversUnder (R.setting src) st c v) (kept : Carried st T v w)
+    (known : Known st ref) (has_ : st.has (st.canon ref) = true)
+    {rb : RunBase} {es ks : List Place}
+    (value : contentIn (evalAll (R.setting src) w T) (T.canon ref) = some (.range rb es ks)) :
+    ∃ t ∈ T.targetsOf T.nodes.length ref, t.capture.isRun = true := by
+  rw [kept.names ref known, kept.content has_] at value
+  rw [targets_carried kept known has_]
+  exact targets cut v holds covers rb es ks value
+
+/-- Apply #2161 before the endpoint operands, even when only the
+content at the slice is available. The cut supplies the name's type
+independently of the later valuation. -/
+theorem RunTargets.after_operands (targets : RunTargets R src m prior s f fn rd q written)
+    (given : OperandPremises env start received m prior s f K fn rd q written)
+    (cut : MadeCut R src m prior s f fn rd q written p at_ ref [] (after ++ later) st c out)
+    {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop}
+    (taken : ActsTaken (R.setting src) st after c a out inputs) (empty : EmptiesAll rd.names after) :
+    ∀ v, inputs v → CoversUnder (R.setting src) (st.applyAll after) a v → ∀ rb es ks,
+      contentIn (evalAll (R.setting src) v (st.applyAll after)) ((st.applyAll after).canon ref) =
+        some (.range rb es ks) →
+      ∃ t ∈ (st.applyAll after).targetsOf (st.applyAll after).nodes.length ref, t.capture.isRun = true := by
+  obtain ⟨_, _, prem⟩ := given.premises
+  obtain ⟨name, fuel, done, S, b, held, found, makes, edge, placed, first, rfl⟩ := cut.acts
+  have quiet : Formed.Rootless done := fun x mem =>
+    Formed.place_rootless found x (List.mem_append_left _ mem)
+  obtain ⟨wf, formed⟩ := edge.formed prem.accepts prem.reads prem.laws
+  rw [FormsProof.actsFormed_append, Bool.and_eq_true] at formed
+  obtain ⟨_, typed⟩ := made_typed prem.laws wf formed.1 quiet makes
+  have here : OnEdge R src m prior s f (after ++ later) (S.applyAll done) c out :=
+    onEdge_after edge first
+  have final := (placed.after first quiet).after taken (fun x mem => (empty x mem).1)
+  intro v holds covers rb es ks value
+  obtain ⟨_, _, _, _, _, u, hu, cu, _, kept⟩ := operands_after given here taken empty final holds covers
+  exact targets.carried cut hu cu kept.carried (ActsMake.known prem.laws wf formed.1 makes)
+    (has_of_tyOf typed) value
+
+/-- A held slice of an unprojected parent needs no separate
+classification premise once its place cut is recovered. -/
+theorem BoundSlice.of_made (given : OperandPremises env start received m prior s f K fn rd q written)
+    (targets : RunTargets R src m prior s f fn rd q written)
+    {name len lo hi : String} {mode : RangeMode} {ty : (R.setting src).Ty} {e : Term}
+    (cut : MadeCut R src m prior s f fn rd q written p at_ ref []
+      (after ++ .slice name len ref mode lo hi ty e :: later) st c out)
+    {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop}
+    (taken : ActsTaken (R.setting src) st after c a out inputs) (empty : EmptiesAll rd.names after)
+    (held : (st.applyAll after).holdersOf ref ≠ []) :
+    BoundSlice (st.applyAll after) a inputs (.slice name len ref mode lo hi ty e) :=
+  ⟨name, len, ref, mode, lo, hi, ty, e, rfl, held, targets.after_operands given cut taken empty⟩
+
 /-- The names in scope are placed at each cut of a place's acts. -/
 theorem ThroughCut.placed (cut : ThroughCut R src m prior s f fn rd q written p at_ ref after later st c out) :
     NamesPlaced rd.names f.readAct st c out := by
