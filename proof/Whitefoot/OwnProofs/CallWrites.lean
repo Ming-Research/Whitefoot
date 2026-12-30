@@ -199,8 +199,8 @@ structure Leaves (w : Ongoing R) (m m' : Machine P) (e : Event) : Prop where
     (∃ st f callers store evs ctl ev, R.Calm m ∧ m.strand? w.call.strand = some st ∧ st.pending = [] ∧ st.mode = .run ∧
       st.frames = f :: callers ∧ R.result m st f = .ok store evs ctl ∧ ev ∈ evs ∧ e.kind = ev.toEvKind) ∨
     (∃ st k above g d, m.strand? w.call.strand = some st ∧ st.frames = k :: above ++ g :: w.below ∧ d ∈ k.dests ∧
-      e.kind = .access ⟨.write, d, false, false⟩) ∨
-    ∃ q, w.HostNames m q ∧ e.kind = .access ⟨.write, q, false, false⟩
+      e.kind = .access ⟨.write, d, false, false, []⟩) ∨
+    ∃ q, w.HostNames m q ∧ e.kind = .access ⟨.write, q, false, false, []⟩
   takes : ∀ a, e.kind = .access a → a.kind = .consume → a.updateTarget = true → w.Old a.place.root →
     (∃ X k rest, m'.strand? w.call.strand = some X ∧ X.frames = k :: rest ∧
       w.call.depth + 1 < X.frames.length ∧ a.place ∈ k.dests) ∨

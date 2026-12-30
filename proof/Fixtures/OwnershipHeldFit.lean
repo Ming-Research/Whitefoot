@@ -540,7 +540,7 @@ variables `bound`. -/
 private def formedFound (before : Store) (target : Place) (bound : List String := ["r"])
     (keys : List Place := []) : List Finding :=
   formedPlacesFindings cells formedBody formedAct bound (fun _ => []) "run"
-    [{ before, prior := [], access := ⟨.write, Place.binding formedAct "r", false, false⟩,
+    [{ before, prior := [], access := ⟨.write, Place.binding formedAct "r", false, false, []⟩,
        added := [.refBind (.binding formedAct "r") [target] ⟨none, keys⟩], after := before }]
 
 private def secondSlot : Place := ⟨.binding formedAct "v", [Layout.slots, 1]⟩

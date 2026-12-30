@@ -660,8 +660,8 @@ private theorem Progress.access (here : Progress m m) (later : Progress m n)
   obtain ⟨y, k, origin, byHost⟩ := e
   change k = .access x at kind
   subst k
-  obtain ⟨use, p, claim, update⟩ := x
-  cases byHost <;> cases use <;> cases claim <;> cases update <;>
+  obtain ⟨use, p, claim, update, deferred⟩ := x
+  cases byHost <;> cases use <;> cases claim <;> cases update <;> cases deferred <;>
     simp only [Machine.objectReleaseAt, atIndex, still, before] at ordinary ⊢
   all_goals try rfl
   apply Bool.eq_false_iff.mpr

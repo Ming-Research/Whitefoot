@@ -1830,14 +1830,14 @@ private def wrappedTakeAccesses : Bool :=
     let last := w.below [Layout.slots, 0]
     let first := w.below [Layout.slots, 2]
     decide (RowEvent.accesses events = [
-      ⟨.read, len, false, false⟩,
-      ⟨.read, len, false, false⟩,
-      ⟨.read, w.below [Layout.head], false, false⟩,
-      ⟨.read, w.below [Layout.cap], false, false⟩,
-      ⟨.consume, last, false, false⟩,
-      ⟨.write, len, false, false⟩,
-      ⟨.write, Place.binding f.act "x", false, false⟩,
-      ⟨.read, len, false, false⟩]) &&
+      ⟨.read, len, false, false, []⟩,
+      ⟨.read, len, false, false, []⟩,
+      ⟨.read, w.below [Layout.head], false, false, []⟩,
+      ⟨.read, w.below [Layout.cap], false, false, []⟩,
+      ⟨.consume, last, false, false, []⟩,
+      ⟨.write, len, false, false, []⟩,
+      ⟨.write, Place.binding f.act "x", false, false, []⟩,
+      ⟨.read, len, false, false, []⟩]) &&
       wordAt m.store w Layout.len == some 2 && wordAt after w Layout.len == some 1 &&
       after.holds first && !after.holds last
   | _ => false

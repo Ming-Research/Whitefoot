@@ -705,7 +705,7 @@ private theorem passes_end {e : Event} {roots : List Root} {base : RefSupport} (
 omit [Code C P] [DecidableEq Ty] in
 /-- A write strictly above no place the reference names does not end it. -/
 private theorem passes_write (fixed : Fixed w r₀ v ts) {e : Event} {q : Place}
-    (kind : e.kind = .access ⟨.write, q, false, false⟩) (all : ∀ z, Names v z → Protected q z) :
+    (kind : e.kind = .access ⟨.write, q, false, false, []⟩) (all : ∀ z, Names v z → Protected q z) :
     CallWrites.PreservesRef r₀ ts v.support e where
   binds _ _ _ no := by rw [kind] at no; cases no
   ends _ no := by rw [kind] at no; cases no

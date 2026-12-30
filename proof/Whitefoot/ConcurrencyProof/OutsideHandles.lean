@@ -168,7 +168,7 @@ theorem no_write {e : Event} (he : e ∈ stepEvents u v) {a : Access} (kind : e.
     obtain ⟨_, p, _, t, record', clean, _⟩ := ChildEvents.objectReleaseAt_cases rel
     rw [record] at record'
     cases record'
-    have kind : EvKind.access ⟨.consume, p, false, false⟩ = .access a := kind
+    have kind : EvKind.access ⟨.consume, p, false, false, []⟩ = .access a := kind
     cases kind
     obtain ⟨ob, found, dead, eq⟩ := OwnedCleanup.cleanup_place clean
     have place : p.root = ob.kind.root t := congrArg Place.root eq

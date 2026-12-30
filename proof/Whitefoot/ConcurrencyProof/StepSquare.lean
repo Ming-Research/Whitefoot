@@ -252,8 +252,8 @@ theorem noted (r : Root) (l : List Root) (e : Event) :
       · cases eq
         exact .inr h
   | access a =>
-    obtain ⟨kind, ⟨root, path⟩, claim, target⟩ := a
-    have only : r ∈ Machine.noteBindingEvent l (.access ⟨kind, ⟨root, path⟩, claim, target⟩) ↔
+    obtain ⟨kind, ⟨root, path⟩, claim, target, deferred⟩ := a
+    have only : r ∈ Machine.noteBindingEvent l (.access ⟨kind, ⟨root, path⟩, claim, target, deferred⟩) ↔
         (r ∈ l ∧ ¬ (kind = .write ∧ (⟨root, path⟩ : Place) = ⟨r, []⟩)) := by
       by_cases hk : kind = .write
       · subst hk
@@ -269,7 +269,7 @@ theorem noted (r : Root) (l : List Root) (e : Event) :
         | cons i is =>
           show r ∈ l ↔ _
           exact ⟨fun h => ⟨h, fun e => by cases congrArg Place.path e.2⟩, fun h => h.1⟩
-      · have off : Machine.noteBindingEvent l (.access ⟨kind, ⟨root, path⟩, claim, target⟩) = l := by
+      · have off : Machine.noteBindingEvent l (.access ⟨kind, ⟨root, path⟩, claim, target, deferred⟩) = l := by
           simp [Machine.noteBindingEvent, hk]
         rw [off]
         exact ⟨fun h => ⟨h, fun e => hk e.1⟩, fun h => h.1⟩

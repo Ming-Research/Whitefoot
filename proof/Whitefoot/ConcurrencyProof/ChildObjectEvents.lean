@@ -76,7 +76,7 @@ theorem cleanup_life {m n : Machine P} {p : Place} {o : ObjId} (rel : OtherStep.
 
 theorem objectReleaseAt_of {m : Machine P} {i : Nat} {s : StrandId} {p : Place}
     {origin : StrandId} {o : ObjId}
-    (hev : m.trace[i]? = some ⟨s, EvKind.access ⟨.consume, p, false, false⟩, origin, false⟩)
+    (hev : m.trace[i]? = some ⟨s, EvKind.access ⟨.consume, p, false, false, []⟩, origin, false⟩)
     (hc : m.cleanupObject? p = some o)
     (hf : (m.trace.toList.take i).reverse.find? (fun e => e.strand == s) =
       some ⟨s, EvKind.endOfLife o false, origin, false⟩) :
@@ -87,7 +87,7 @@ theorem objectReleaseAt_of {m : Machine P} {i : Nat} {s : StrandId} {p : Place}
 
 theorem objectReleaseAt_cases {m : Machine P} {i : Nat} (h : m.objectReleaseAt i = true) :
     ∃ s p origin o,
-      m.trace[i]? = some ⟨s, EvKind.access ⟨.consume, p, false, false⟩, origin, false⟩ ∧
+      m.trace[i]? = some ⟨s, EvKind.access ⟨.consume, p, false, false, []⟩, origin, false⟩ ∧
       m.cleanupObject? p = some o ∧
       (m.trace.toList.take i).reverse.find? (fun e => e.strand == s) =
         some ⟨s, EvKind.endOfLife o false, origin, false⟩ := by
@@ -99,10 +99,11 @@ theorem objectReleaseAt_cases {m : Machine P} {i : Nat} (h : m.objectReleaseAt i
     obtain ⟨s, kind, origin, host⟩ := ev
     cases kind <;> try (simp at h; done)
     rename_i a
-    obtain ⟨ak, place, claim, upd⟩ := a
+    obtain ⟨ak, place, claim, upd, deferred⟩ := a
     cases ak <;> try (simp at h; done)
     cases claim <;> try (simp at h; done)
     cases upd <;> try (simp at h; done)
+    cases deferred <;> try (simp at h; done)
     cases host <;> try (simp at h; done)
     try dsimp only at h
     cases hc : m.cleanupObject? place with
@@ -122,7 +123,7 @@ theorem flag_step {env' : Env} {x x' : Machine P} {src : StepSource} {i : Nat}
   have lt : i < x.trace.size := (Array.getElem?_eq_some_iff.mp hev).1
   have le : i ≤ x.trace.toList.length := by simpa using Nat.le_of_lt lt
   have hev' : x'.trace[i]? =
-      some ⟨s', EvKind.access ⟨.consume, p, false, false⟩, origin, false⟩ := by
+      some ⟨s', EvKind.access ⟨.consume, p, false, false, []⟩, origin, false⟩ := by
     rw [← Array.getElem?_toList, ← tr, List.getElem?_append_left (by simpa using lt),
       Array.getElem?_toList]
     exact hev
@@ -189,13 +190,13 @@ theorem stepClass {z : StrandId} {env env' : Env} {x x' : Machine P} (valid : La
     · try dsimp only at tr
       have len : x.trace.toList.length = x.trace.size := by simp
       have seen' : m'.trace[i]? = some e := seen
-      have at_i : (x.trace.toList ++ (⟨t.id, EvKind.access ⟨.consume, q, false, false⟩,
+      have at_i : (x.trace.toList ++ (⟨t.id, EvKind.access ⟨.consume, q, false, false, []⟩,
           x.originOf t.id, false⟩ :: es))[i]? = some e := by
         rw [← tr, Array.getElem?_toList]
         exact seen'
       rcases appended_at len rfl le at_i with ⟨hi, he⟩ | ⟨_, hmem⟩
       · subst he
-        have ha : a = ⟨.consume, q, false, false⟩ := (EvKind.access.inj kind).symm
+        have ha : a = ⟨.consume, q, false, false, []⟩ := (EvKind.access.inj kind).symm
         subst ha
         have hroot' : q.root = Root.frozen o ∨ q.root = Root.word o := hroot
         have hord : ¬ OrdinaryRoot q.root := by

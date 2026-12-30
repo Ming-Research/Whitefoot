@@ -75,10 +75,10 @@ def ExchangeAgreement : Prop :=
     let y := q.redirectBy r.redirect
     s.get? x = some a → s.get? y = some b →
     s.put x (some b) = some mid → mid.put y (some a) = some after →
-    Access.defined ⟨.read, x, false, false⟩ s r.holding = true →
-    Access.defined ⟨.read, y, false, false⟩ s r.holding = true →
-    Access.defined ⟨.write, x, false, false⟩ s r.writeHolding = true →
-    Access.defined ⟨.write, y, false, false⟩ mid r.writeHolding = true →
+    Access.defined ⟨.read, x, false, false, []⟩ s r.holding = true →
+    Access.defined ⟨.read, y, false, false, []⟩ s r.holding = true →
+    Access.defined ⟨.write, x, false, false, []⟩ s r.writeHolding = true →
+    Access.defined ⟨.write, y, false, false, []⟩ mid r.writeHolding = true →
     exchange s x y = some after ∧
       ∃ es, execRow r (.exchange p q next) s acc = execRow r next after es
 

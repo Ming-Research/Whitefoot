@@ -170,7 +170,7 @@ appends no other access. -/
 theorem release_shape {walk : Owned → List ObjId} {m u : Machine P} {s : StrandId} {p : Place}
     {ps : List Pending} (rec : m.record = true) (ok : release walk m s p = .ok (u, ps)) :
     ∃ es : List Event, u.trace.toList = m.trace.toList ++
-      (⟨s, EvKind.access ⟨.consume, p, false, false⟩, m.originOf s, false⟩ :: es) ∧
+      (⟨s, EvKind.access ⟨.consume, p, false, false, []⟩, m.originOf s, false⟩ :: es) ∧
       ∀ e ∈ es, NonAcc e.kind := by
   unfold release at ok
   split at ok <;> try contradiction
@@ -210,7 +210,7 @@ inductive PendingRun (m : Machine P) (t : Strand P) (u : Machine P) : Pending �
   | release (p : Place) (w : Owned → List ObjId) (n : Machine P) (qs : List Pending)
       (es : List Event) (out : u = n.setStrand { t with pending := qs ++ t.pending })
       (trace : n.trace.toList = m.trace.toList ++
-        (⟨t.id, EvKind.access ⟨.consume, p, false, false⟩, m.originOf t.id, false⟩ :: es))
+        (⟨t.id, EvKind.access ⟨.consume, p, false, false, []⟩, m.originOf t.id, false⟩ :: es))
       (still : ∀ e ∈ es, NonAcc e.kind) (ends : ∀ it ∈ qs, ∃ o, it = Pending.endOfLife o none) :
       PendingRun m t u (.release p w)
   /-- An end of life that no close receives makes its object dead, in its own

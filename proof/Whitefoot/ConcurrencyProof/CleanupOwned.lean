@@ -131,7 +131,7 @@ theorem row_root {r : Root} (target : Target o r) (reach : StrandReach) (act : A
           · simp [Access.defined, Access.admitted, ← atRoot, frozen] at ok
           · exact word
         obtain ⟨more, eq⟩ := own_execRow_extends reach (k old) _ _ _ _ _ run
-        have origin := valid (.access ⟨.write, p.redirectBy reach.redirect, true, false⟩ (some new))
+        have origin := valid (.access ⟨.write, p.redirectBy reach.redirect, true, false, []⟩ (some new))
           (by rw [eq]; simp)
         obtain ⟨w, rfl, free⟩ : Plain new := by
           simp only [RowEvent.validOrigin, ← atRoot, word] at origin

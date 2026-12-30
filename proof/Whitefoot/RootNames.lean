@@ -134,7 +134,7 @@ theorem RowEvent.ofWrite_renamed (g : Root → Root) (a : Access) (p : Place) (v
 
 theorem RootMap.admitted (m : RootMap g) (a : Access) (hs : List ObjId) :
     (a.renamed g).admitted hs = a.admitted hs := by
-  obtain ⟨kind, ⟨r, path⟩, claim, mark⟩ := a
+  obtain ⟨kind, ⟨r, path⟩, claim, mark, deferred⟩ := a
   cases r with
   | binding b n =>
     obtain ⟨c, e⟩ := m.binding b n

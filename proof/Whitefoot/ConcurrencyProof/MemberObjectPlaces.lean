@@ -786,7 +786,7 @@ private theorem rowChanges (target : RootTarget o r) (reach : StrandReach)
           · exact (away o state (admittedState (x := o) (atRoot.symm.trans state)
               (Bool.and_eq_true_iff.mp ok).2)).elim
         obtain ⟨more, eq⟩ := own_execRow_extends reach (k old) _ _ _ _ _ run
-        refine ⟨word, ⟨.write, p.redirectBy reach.redirect, true, false⟩, ?_, atRoot.symm, rfl⟩
+        refine ⟨word, ⟨.write, p.redirectBy reach.redirect, true, false, []⟩, ?_, atRoot.symm, rfl⟩
         rw [eq]
         simp [RowEvent.accesses]
       · exact ih _ run (fun eq => diff ((putOther put atRoot).symm.trans eq))
