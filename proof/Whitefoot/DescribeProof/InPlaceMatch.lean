@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Forms.Selection
 import Whitefoot.DescribeProof.InPlaceTest
 
 /-!
@@ -9,49 +10,6 @@ without assuming that evaluation of the scrutinee has no declared call.
 -/
 
 namespace Kernel.FormsProof
-
-/-- What a list's elements all give, with the element each came from. -/
-theorem mapM_zip {α β : Type} {g : α → Option β} : ∀ {l : List α} {bs : List β}, l.mapM g = some bs →
-    ∃ zs : List (α × β), l = zs.map Prod.fst ∧ bs = zs.map Prod.snd ∧ ∀ z ∈ zs, g z.1 = some z.2
-  | [], bs, h => by
-    simp only [List.mapM_nil, Option.pure_def, Option.some.injEq] at h
-    subst h
-    exact ⟨[], rfl, rfl, fun _ mem => nomatch mem⟩
-  | x :: l, bs, h => by
-    rw [List.mapM_cons] at h
-    obtain ⟨y, first, h⟩ := Option.bind_eq_some_iff.1 h
-    obtain ⟨ys, rest, h⟩ := Option.bind_eq_some_iff.1 h
-    simp only [Option.pure_def, Option.some.injEq] at h
-    subst h
-    obtain ⟨zs, rfl, rfl, each⟩ := mapM_zip rest
-    refine ⟨(x, y) :: zs, rfl, rfl, fun z mem => ?_⟩
-    rcases List.mem_cons.1 mem with rfl | mem
-    · exact first
-    · exact each z mem
-
-/-- The pattern of an arm, as the edges of a match read it. -/
-def patternOf (prm : RowParams) (src : Source) (a : Tree) : Option ArmPattern :=
-  match a.kids with
-  | .leaf t :: _ =>
-    if t.shape == .upper then some (ArmPattern.variant t.text)
-    else if t.text == "else" then some ArmPattern.other
-    else if t.shape == .lower then
-      match prm.constant src t.text with
-      | some (.int bits signed z) => some (ArmPattern.literal (.lit bits signed z))
-      | _ => none
-    else
-      match literalValue t with
-      | .ok (.int bits signed z) => some (ArmPattern.literal (.lit bits signed z))
-      | _ => none
-  | _ => none
-
-theorem mapM_at {α β : Type} {g : α → Option β} {l : List α} {bs : List β} (h : l.mapM g = some bs) (k : Nat) :
-    (∀ x, l[k]? = some x → ∃ y, bs[k]? = some y ∧ g x = some y) ∧
-      ∀ y, bs[k]? = some y → ∃ x, l[k]? = some x ∧ g x = some y := by
-  obtain ⟨zs, rfl, rfl, each⟩ := mapM_zip h
-  simp only [List.getElem?_map, Option.map_eq_some_iff]
-  exact ⟨fun x ⟨z, at_, eq⟩ => ⟨z.2, ⟨z, at_, rfl⟩, eq ▸ each z (List.mem_of_getElem? at_)⟩,
-    fun y ⟨z, at_, eq⟩ => ⟨z.1, ⟨z, at_, rfl⟩, eq ▸ each z (List.mem_of_getElem? at_)⟩⟩
 
 variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source}
 
@@ -248,13 +206,15 @@ theorem selected_call_arm (kind : testKind? stmt = some "match_stmt")
     (decl : declaredCall? prm sp src fn.name cond = some dc) (here : dc.endsRow = false)
     (self : stmt.stmt = stmt) (loops : stmt.prod ≠ "for_stmt") (holds : stmt.prod ≠ "atomic_stmt")
     (existsEdge : stmtEdges prm sp src fn ⟨name, pos, 0, caller⟩ stmt rd fuel ≠ [])
-    {k : Nat} {arm : Tree} (selected : (armsOf stmt)[k]? = some arm) :
+    {k : Nat} {w : Owned} (fits : SelectsArm σ prm src (armsOf stmt) dc.decl.resultTy w)
+    (selected : selectArm prm src (armsOf stmt) w = .ok k) :
     let pt : SourcePt := ⟨name, pos, 0, caller⟩
     let established := (boundIn stmt k (pos ++ [k])).map (·.2)
     let target := testTarget posInfo fn pos 0 established stmt k
       (testEdge fn.body pos stmt (followingWith fn.body pos) k)
-    ∃ (acts : List (Act σ)) (info : CallInfo σ) pats steps hold drop zs,
+    ∃ (acts : List (Act σ)) (info : CallInfo σ) pats arm steps hold drop zs,
       info.resultTy = dc.decl.resultTy ∧ (armsOf stmt).mapM (patternOf prm src) = some pats ∧
+      (armsOf stmt)[k]? = some arm ∧
       ArmAdds stmt pos (fun tag => s!"{pos}.{0} {tag}") [] info.result
         (some (.value (binderName "%scrutinee" pos) info.result)) pats arm k hold drop zs (steps, established) ∧
       ∀ e ∈ mkEdge fn pt established k target acts (some { info, after := steps, applies := dc.applies }) [],
@@ -267,15 +227,36 @@ theorem selected_call_arm (kind : testKind? stmt = some "match_stmt")
     exact existsEdge table
   unfold operationArms at nonempty
   obtain ⟨pats, patterns, allArms, details⟩ := armed_at self loops holds nonempty
-  obtain ⟨⟨steps, roots⟩, at_⟩ := allArms k arm selected
+  obtain ⟨arm, _, atArm, _⟩ := selected_says patterns fits selected
+  obtain ⟨⟨steps, roots⟩, at_⟩ := allArms k arm atArm
   obtain ⟨a, hold, drop, zs, found, adds⟩ := details k _ at_
-  have same := Option.some.inj (found.symm.trans selected)
+  have same := Option.some.inj (found.symm.trans atArm)
   subst a
   have eq : roots = established := adds.established
   subst roots
-  refine ⟨acts, info, pats, steps, hold, drop, zs, typed, patterns, adds, ?_⟩
+  refine ⟨acts, info, pats, arm, steps, hold, drop, zs, typed, patterns, atArm, adds, ?_⟩
   intro e mem
   rw [table]
   exact List.mem_flatMap.2 ⟨((steps, established), k), List.mk_mem_zipIdx_iff_getElem?.2 at_, mem⟩
+
+/-- The actual selection supplies the arm fact, including the negative
+facts for the earlier patterns when the default arm is taken. -/
+theorem selected_after_call {R : Reader} {source : SourceProgram} {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt}
+    {st : State (R.setting source)} {a : ArrivalAt (R.setting source)} {inputs : SValuation → Prop}
+    {v site : String} {pats : List ArmPattern} {k : Nat} {w : Owned} {ty : (R.setting source).Ty}
+    (along : AlongFrom R source m prior s f st inputs (some a) [] a inputs)
+    (wf : st.WellFormed = true) (isVal : st.isVal (st.canon v) = true)
+    (typed : st.tyOf (st.canon v) = some ty)
+    (value : ∀ u, inputs u → CoversUnder (R.setting source) st a u →
+      contentIn (evalAll (R.setting source) u st) (st.canon v) = some (.owned w))
+    (patterns : (armsOf stmt).mapM (patternOf (R.params source) (R.source source)) = some pats)
+    (fits : SelectsArm (R.setting source) (R.params source) (R.source source) (armsOf stmt) ty w)
+    (selected : selectArm (R.params source) (R.source source) (armsOf stmt) w = .ok k) :
+    AlongFrom R source m prior s f st inputs (some a) [.arm v pats k site] a
+      (FromAct st (.arm v pats k site) a a inputs) := by
+  obtain ⟨_, _, _, pattern, _, says, before, _⟩ := selected_says patterns fits selected
+  have taken := taken_selected (site := site) wf pattern isVal typed value says before
+  exact along.step taken fun _ => rfl
 
 end Kernel.DescribeProof.InPlaceCalls
