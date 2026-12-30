@@ -1745,6 +1745,7 @@ import Whitefoot.ReferenceLedgerProof
 import Whitefoot.StatementCover
 import Whitefoot.CalleeCover
 import Whitefoot.CalleeSelection
+import Whitefoot.IndependentOperand
 import Whitefoot.CalleeRows
 import Whitefoot.CalleeHistory
 import Whitefoot.CalleeRoles

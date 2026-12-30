@@ -1,0 +1,197 @@
+import Whitefoot.CellStatements
+import Whitefoot.CalleeSelection
+import Whitefoot.ConcurrencyProof.CalleeAccumulates
+
+/-! # Independent operand reads before the program step -/
+
+namespace Kernel.IndependentOperand
+
+variable {c : SiteCode} {q : SourcePt} {act : ActId} {pi : PosInfo}
+  {st : Strand SourcePt} {s out : Store} {events : List RowEvent} {ctl : Control Held}
+
+/-- An operand is evaluated by the physical top frame. Only ordinary
+member rows rename the places of that evaluation. -/
+def home (q : SourcePt) (act : ActId) (p : Place) : Place :=
+  match q.caller with
+  | some (.member w) => w.place act p
+  | _ => p
+
+def readAt (st : Strand SourcePt) (q : SourcePt) (act : ActId) (p : Place) : Access :=
+  { kind := .read, place := st.reached (home q act p) }
+
+private def finish (v : Held) : Row Held := .finish (.goto v)
+
+private theorem last_read {p : Place} {before : List RowEvent}
+    (ran : execRow st.reach (.read p finish) s before = .ok out events ctl) :
+    ∃ v, s.get? (st.reached p) = some v ∧ out = s ∧
+      events = before ++ [.access { kind := .read, place := st.reached p } none] ∧ ctl = .goto v := by
+  rw [execRow] at ran
+  dsimp only at ran
+  split at ran
+  · rename_i valid held
+    rw [finish, execRow] at ran
+    cases ran
+    exact ⟨_, held, rfl, rfl, rfl⟩
+  · cases ran
+
+/-- The literal has no independent access, even inside a wrapper. -/
+theorem literal {t : Tok} {v : Owned} {n : Nat} (fuel : pi.fuel = n + 1)
+    (value : literalValue t = .ok v)
+    (ran : execRow st.reach (c.operandRow q act pi (.node "atom" [.leaf t])) s [] = .ok out events ctl) :
+    out = s ∧ events = [] ∧ ctl = .goto (.owned v) := by
+  have row : c.operandRow q act pi (.node "atom" [.leaf t]) = finish (.owned v) := by
+    unfold SiteCode.operandRow
+    rw [fuel, withAtom]
+    simp only [Tree.kids, value]
+    cases q.caller with
+    | none => rfl
+    | some caller => cases caller <;> rfl
+  rw [row, finish, execRow] at ran
+  cases ran
+  exact ⟨rfl, rfl, rfl⟩
+
+/-- A named value reads the binding after member renaming and redirection. -/
+theorem named {t : Tok} {r : String} {n : Nat} (fuel : pi.fuel = n + 3)
+    (found : pi.scope.lookup t.text = some r)
+    (ran : execRow st.reach (c.operandRow q act pi (Varied.named t)) s [] = .ok out events ctl) :
+    let a := readAt st q act (.binding act r)
+    ∃ v, s.get? a.place = some v ∧ out = s ∧ events = [.access a none] ∧ ctl = .goto v := by
+  have row : c.operandRow q act pi (Varied.named t) = .read (home q act (.binding act r)) finish := by
+    unfold SiteCode.operandRow home
+    rw [fuel, Varied.withAtom_named n found]
+    cases q.caller with
+    | none => rfl
+    | some caller => cases caller <;> rfl
+  rw [row] at ran
+  exact last_read (st := st) (p := home q act (.binding act r)) ran
+
+/-- Reading a whole referent first reads the holder. The second place
+comes from the value actually read, including its saved key dependencies. -/
+theorem through {t star : Tok} {step : Tree} {r : String} {n : Nat}
+    (fuel : pi.fuel = n + 4) (found : pi.scope.lookup t.text = some r)
+    (whole : step.kids = [.leaf star])
+    (ran : execRow st.reach
+      (c.operandRow q act pi (.node "atom" [Varied.referent t step])) s [] = .ok out events ctl) :
+    let a := readAt st q act (.binding act r)
+    ∃ p keys v, s.get? a.place = some (.ref p keys) ∧
+      s.get? (readAt st q act p).place = some v ∧ out = s ∧
+      events = [.access a none, .access (readAt st q act p) none] ∧ ctl = .goto v := by
+  have row : c.operandRow q act pi (.node "atom" [Varied.referent t step]) =
+      .read (home q act (.binding act r)) (Varied.through fun p => .read (home q act p) finish) := by
+    unfold SiteCode.operandRow home
+    rw [fuel, Varied.withAtom_through n found whole]
+    cases q.caller with
+    | none => rfl
+    | some caller =>
+      cases caller with
+      | member w =>
+        rw [MemberAt.operand]
+        apply congrArg (Row.read _)
+        funext h
+        cases h <;> rfl
+      | _ => rfl
+  rw [row, execRow] at ran
+  dsimp only at ran
+  split at ran
+  · rename_i h valid held
+    cases h with
+    | ref p keys =>
+      obtain ⟨v, lookup, same, trace, result⟩ := last_read (st := st) (p := home q act p) ran
+      exact ⟨p, keys, v, held, lookup, same, trace, result⟩
+    | owned v => cases ran
+    | range b es ks => cases ran
+  · cases ran
+
+section Listing
+
+variable {x : MemberCtx} {p : SPos} {t atom : Tree}
+
+/-- Preserve the exact operand and state chosen by the analysis.
+Both orders of the binary operation require independence of the other atom. -/
+theorem independent_of_operand (mem : atom ∈ x.operandsAt p t) :
+    ∃ i σ entry, i < x.cells.length ∧ x.stateAt i p = some σ ∧
+      x.accumulatesCell p t i = some entry ∧ x.independent i σ p atom = true := by
+  obtain ⟨i, bound, found⟩ := List.mem_filterMap.mp mem
+  obtain ⟨entry, how, next⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨σ, state, next⟩ := Option.bind_eq_some_iff.mp next
+  obtain ⟨⟨root, e⟩, _, next⟩ := Option.bind_eq_some_iff.mp next
+  obtain ⟨over, row, rfl⟩ := Option.map_eq_some_iff.mp next
+  refine ⟨i, σ, entry, List.mem_range.mp bound, state, how, ?_⟩
+  unfold MemberCtx.rowOver? at row
+  obtain ⟨⟨op, a, b⟩, _, result⟩ := Option.bind_eq_some_iff.mp row
+  dsimp only at result
+  split at result
+  · split at result
+    · cases result
+    · split at result
+      · rename_i left
+        cases result
+        exact (Bool.and_eq_true_iff.mp left).2
+      · split at result
+        · rename_i right
+          cases result
+          exact (Bool.and_eq_true_iff.mp right).2
+        · cases result
+  · cases result
+
+/-- Retelling leaves a non-cell access completely unchanged, including
+its mode and ownership. This direction starts from the syntax tree. -/
+theorem noncell_kept {u : FootAccess SitePlace} (stmt : x.stmt? p = some t)
+    (listed : u ∈ x.plainAccesses p t) (plain : u.use.cell? = none) :
+    u ∈ x.statementAccesses p := by
+  unfold MemberCtx.statementAccesses
+  rw [stmt]
+  apply List.mem_append_left
+  suffices kept : ∀ (ys : List MemberCtx.Accumulation) (xs : List (FootAccess SitePlace)),
+      u ∈ xs → u ∈ ys.foldl (fun l y => l.map y.tell) xs from
+    kept _ _ listed
+  intro ys
+  induction ys with
+  | nil => exact fun _ h => h
+  | cons y ys ih =>
+    intro xs h
+    apply ih
+    refine List.mem_map.mpr ⟨u, h, ?_⟩
+    rcases y.tell_cases u with same | cell
+    · exact same
+    · rw [plain] at cell
+      contradiction
+
+/-- Check the plain read against the original target. The physical
+access remains the one returned by the operand evaluation. -/
+theorem told_reads {R : PlaceReading SitePlace} {i : Nat} {m : Machine SourcePt}
+    {own : Root → Prop} {accs : List Access} (stmt : x.stmt? p = some t)
+    (reads : ∀ a ∈ accs, a.writes = false)
+    (listed : ∀ a ∈ accs, ¬ own (m.standsFor a.place).root →
+      (m.standsFor a.place).root.immutableB = false →
+      ∃ d, x.access p .read d ∈ x.plainAccesses p t ∧ x.cellOf d = none ∧
+        (x.access p .read d).own = false ∧
+        ∃ z, R i (x.name p d) z ∧ z.covers (m.standsFor a.place) = true) :
+    OperandTold x R i m own p accs := by
+  intro a mem
+  by_cases private_ : own (m.standsFor a.place).root
+  · exact .inl private_
+  right
+  unfold ExternalAccess
+  cases imm : (m.standsFor a.place).root.immutableB with
+  | true => exact reads a mem
+  | false =>
+    obtain ⟨d, tree, clean, external, z, selected, covers⟩ := listed a mem private_ imm
+    have plain : (x.access p .read d).use.cell? = none := by
+      simp [MemberCtx.access, clean, Use.cell?]
+    have loc : (x.access p .read d).place = some (x.name p d) := by
+      simp [MemberCtx.access, clean]
+    have read : (m.asCell a).writes = false := reads a mem
+    exact ⟨_, noncell_kept stmt tree plain, plain, external, by simp [read],
+      .inr (.inl ⟨_, z, loc, selected, covers⟩)⟩
+
+end Listing
+
+#print axioms literal
+#print axioms named
+#print axioms through
+#print axioms independent_of_operand
+#print axioms noncell_kept
+#print axioms told_reads
+
+end Kernel.IndependentOperand
