@@ -941,6 +941,46 @@ theorem sourceResume_returns {inv : Inventory} {inputs : Inputs} {apps : List Ap
   obtain ⟨_, _, _, _, _, built, rfl⟩ := linkDefinitions_at linked at_
   exact supply_after_returns built after ran
 
+/-- The boundary and entry belong to the indexed instance after renaming. -/
+theorem sourceDefinition_boundary {inv : Inventory} {inputs : Inputs} {apps : List Application}
+    {defs : List (Definition SourcePt)} (linked : sourceDefinitions inv inputs apps = some defs)
+    {i : Nat} {d : Definition SourcePt} (found : defs[i]? = some d) :
+    d.entry = suppliedPt i ∧ d.fn.boundary.results.length = 1 := by
+  obtain ⟨_, sel, orig, _, _, built, rfl⟩ := linkDefinitions_at linked found
+  have stays := supply_stays built
+  refine ⟨stays.at_, ?_⟩
+  change orig.fn.boundary.results.length = 1
+  rw [stays.same]
+  exact stays.results
+
+/-- Structural confinement also covers rows ending outside the
+machine and the branches of a read that this store did not take. -/
+theorem sourceRow_confined {inv : Inventory} {inputs : Inputs} {apps : List Application}
+    {defs : List (Definition SourcePt)} (linked : sourceDefinitions inv inputs apps = some defs)
+    {q : SourcePt} {name : String} {row : ActId → Row SourcePt}
+    (found : suppliedRow? defs q = some (name, row)) (a : ActId) :
+    RowEnds (fun ctl =>
+      (ownedByNoKind ctl ∧ ctl.memberEntries = [] ∧
+        ∀ n ∈ ctl.continuations, (suppliedRow? defs n).map Prod.fst = some name) ∨
+      ∃ rs : List Owned, ctl = .ret rs ∧ rs.length = 1)
+      (fun why => ¬ L6Stuck why) (row a) := by
+  obtain ⟨i, app, sel, orig, _, _, built, hd, rfl, _, _, phase⟩ := sourceDefinition_at linked found
+  have ends : Fine (Ends (resumePt i) (orig.after.isSome = true)) (row a) := by
+    rcases phase with ⟨_, rfl⟩ | ⟨_, after⟩
+    · exact (supply_stays built).first a
+    · refine RowEnds.weaken ?_ ((supply_stays built).after row after a)
+      rintro ctl (⟨own, members, edges⟩ | ret)
+      · exact .inl ⟨own, members, fun n hn => ((edges n hn).2).elim⟩
+      · exact .inr ret
+  refine RowEnds.weaken ?_ ends
+  rintro ctl (⟨own, members, edges⟩ | ⟨v, rfl⟩)
+  · refine .inl ⟨own, members, fun n hn => ?_⟩
+    obtain ⟨rfl, more⟩ := edges n hn
+    obtain ⟨after, existsRow⟩ := Option.isSome_iff_exists.mp more
+    rw [suppliedRow?_resume, hd]
+    simp [existsRow]
+  · exact .inr ⟨[v], rfl, rfl⟩
+
 /-- Follow one actual row at a supplied address. Every continuation
 belongs to this instance and has a row. A successful execution there
 returns a single value, even with intervening pending work. -/
