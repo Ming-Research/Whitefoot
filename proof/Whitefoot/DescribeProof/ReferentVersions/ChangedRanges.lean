@@ -1,0 +1,135 @@
+import Whitefoot.DescribeProof.ReferentVersions.ReturnStores
+import Whitefoot.DescribeProof.ReferentVersions.StoredWhole
+
+/-! # A changed projected version has an original written slot (#2263) -/
+
+namespace Kernel.ReferentVersions
+
+open StateProof StateProof.CallWrites StateProof.CallReads StateProof.Growing
+  StateProof.Extend StateProof.Writes DescribeProof
+
+/-- A missing input can erase a version even when no path was selected.
+With an actual capture, a change requires a differing outermost write. -/
+theorem differing_path_of_change {Q : Path → Prop} {input new old : Option Held} {p : Owned}
+    (fold : Became Q Q input new old) (actual : ownedOf input = some p) (changed : new ≠ old) :
+    ∃ w q, old = some (.owned w) ∧ DifferingWrite Q w p q := by
+  rcases fold with ⟨_, same⟩ | ⟨none_, _⟩ | ⟨w, y, m, prev, found, next, mix, due⟩
+  · exact (changed same).elim
+  · cases none_.symm.trans actual
+  obtain rfl := Option.some.inj (found.symm.trans actual)
+  apply Classical.byContradiction
+  intro absent
+  have eq := (mixed_differences mix due).untouched fun q diff => absent ⟨w, q, prev, diff⟩
+  exact changed (by rw [prev, next, eq])
+
+variable {σ : StateSetting} {st : State σ} {a b : ArrivalAt σ} {v : SValuation}
+  {info : CallInfo σ} {r old new : String} {d : FormalReads} {ty : σ.Ty} {h : Held}
+  {α : Type} {body : Body α} {act : ActId} {known : List (String × FormalReads)}
+  {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
+
+/-- Read the change at the valuation supplied by this particular return. -/
+theorem changed_capture_path (laws : StateLaws σ) (wf : st.WellFormed = true)
+    (formed : info.formedIn st = true) (cover : CoversUnder σ st a v)
+    (ret : CallReturned σ st info v a b params result)
+    (formal : st.formal? r = some d) (cap : a.capture d = some h)
+    (root : st.rootVer r = some old) (next : (callWritten σ st info).rootVer r = some new)
+    (changed : contentIn (evalAll σ (v.supply (newInputs st (callWritten σ st info) (rootContent st b)))
+      (callWritten σ st info)) new ≠ contentIn (evalAll σ v st) old)
+    {p : Owned} (present : captureContents b.store h = some p) :
+    ∃ w q, contentIn (evalAll σ v st) old = some (.owned w) ∧
+      DifferingWrite (PathAt st info v a.store r) w p q := by
+  let u := v.supply (newInputs st (callWritten σ st info) (rootContent st b))
+  have inv := callWritten_inv laws (wellFormed_iff.mp wf) (callFormed_of formed)
+  have inputs : CallInputs st info b u := by
+    intro n mem fresh prev start src reg kind
+    exact newInputs_own inv.wf v mem fresh kind
+  have memo : evalAll σ u st = evalAll σ v st := evalAll_supply v st _ newInputs_fresh
+  have keeps : KeepsInputs st v u := fun n _ => by rw [memo]
+  have fold := regions_reached laws wf formed cover ret keeps rfl rfl inputs
+  obtain ⟨o, first, _, writes⟩ := fold.ver r new next
+  have eqOld := Option.some.inj (first.symm.trans root)
+  subst o
+  have carry := Same.of_kept wf inv.wf.wellFormed inv.rooted.adds.nodes u
+  have mem : (r, old) ∈ st.roots := mem_of_lookup _ root
+  rw [carry.content _ (has_of_isVer (wf_rootVer wf _ mem)), memo] at writes
+  obtain ⟨c, captured, picked⟩ := root_capture laws cover (call_rooted formed) ret.1 mem
+  have eq := Option.some.inj ((picked d formal).symm.trans cap)
+  subst c
+  exact differing_path_of_change writes (captured.after.trans present) changed
+
+/-- The original slot index and the declaration are recovered without
+assuming that the holder is live or the returned slots are typed. -/
+theorem RowStart.changed_range {base : RunBase} {es keys : List Place} {alive : String → Prop}
+    (S : RowStart known body act st a) (laws : StateLaws σ)
+    (selected : RowsSelected σ st body.row) (formed : info.formedIn st = true)
+    (cover : CoversUnder σ st a v) (ret : CallReturned σ st info v a b params result)
+    (before : AtFormals st v (ValueAt σ body.row alive a.store))
+    (formal : st.formal? r = some d) (cap : a.capture d = some (.range base es keys))
+    (root : st.rootVer r = some old) (type : st.tyOf old = some ty)
+    (next : (callWritten σ st info).rootVer r = some new)
+    (changed : contentIn (evalAll σ (v.supply (newInputs st (callWritten σ st info) (rootContent st b)))
+      (callWritten σ st info)) new ≠ contentIn (evalAll σ v st) old) :
+    ReferentThere σ a.store ty (.range base es keys) ∧
+    ∃ e ∈ body.row, e.cat = .writes ∧ e.path.param = d.parameter ∧ e.path.steps = [] ∧
+      ∃ i z tail, es[i]? = some z ∧ (r, z.below tail) ∈ callPlaces σ st info v a.store ∧
+        PathAt st info v a.store r ([i] ++ tail) := by
+  obtain ⟨_, q, _, path, _⟩ := changed_capture_path laws S.wf.wellFormed formed cover ret formal cap root next
+    changed (p := projectRange b.store es) rfl
+  obtain ⟨p, listed, _, e, mem, write, param, cut, z, tail, hit, eq, physical⟩ :=
+    S.written_path laws selected formed cover ret formal cap root type path
+  obtain ⟨bare, i, cutEq, slot⟩ := hit
+  subst cut p q
+  refine ⟨?_, e, mem, write, param, bare, i, z, tail, slot, listed, path⟩
+  have member : (r, old) ∈ st.roots := mem_of_lookup _ root
+  obtain ⟨_, _, agree⟩ := cover.2.2.2.1 (r, old) member
+  unfold RootAgreement at agree
+  dsimp only at agree
+  rw [formal] at agree
+  obtain ⟨c, t, F⟩ := Iterations.formalParts_of laws agree
+  have eqCap := Option.some.inj ((formal_frame cover (call_rooted formed) member formal F).1.symm.trans cap)
+  have eqTy := Option.some.inj (F.verTy.symm.trans type)
+  subst c t
+  exact before.stored_whole laws cover formal F.entryTy F.capture ⟨e, mem, write, param, bare⟩
+
+/-- Unselected slots keep their input value. Other roots cannot write
+an original slot of this range. Only intersecting writes through the
+range itself need an independent proof of the returned element type. -/
+theorem RowStart.returned_range {base : RunBase} {es keys : List Place} {alive : String → Prop}
+    (S : RowStart known body act st a) (laws : StateLaws σ)
+    (selected : RowsSelected σ st body.row) (formed : info.formedIn st = true)
+    (cover : CoversUnder σ st a v) (ret : CallReturned σ st info v a b params result)
+    (before : AtFormals st v (ValueAt σ body.row alive a.store))
+    (formal : st.formal? r = some d) (cap : a.capture d = some (.range base es keys))
+    (root : st.rootVer r = some old) (type : st.tyOf old = some ty)
+    (next : (callWritten σ st info).rootVer r = some new)
+    (changed : contentIn (evalAll σ (v.supply (newInputs st (callWritten σ st info) (rootContent st b)))
+      (callWritten σ st info)) new ≠ contentIn (evalAll σ v st) old)
+    (edited : ∀ el, σ.element ty = some el → ∀ z ∈ es, ∀ p,
+      (r, p) ∈ callPlaces σ st info v a.store → p.overlaps z = true →
+      ∃ w, ownedAt b.store z = some w ∧ typedHeld σ (.owned w) el = true) :
+    ReferentThere σ b.store ty (.range base es keys) := by
+  obtain ⟨there, e, mem, _, param, bare, _⟩ :=
+    S.changed_range laws selected formed cover ret before formal cap root type next changed
+  obtain ⟨_, _, nodup, inside, el, elem, slots⟩ := there
+  refine ⟨projectRange b.store es, rfl, nodup, inside, el, elem, ?_⟩
+  intro z hz
+  obtain ⟨i, slot⟩ := List.mem_iff_getElem?.mp hz
+  have cut : CutPath e (.range base es keys) [i] z := ⟨bare, i, rfl, slot⟩
+  by_cases hit : ∃ p, (r, p) ∈ callPlaces σ st info v a.store ∧ p.overlaps z = true
+  · obtain ⟨p, listed, meet⟩ := hit
+    exact edited el elem z hz p listed meet
+  have same : ownedAt b.store z = ownedAt a.store z := by
+    apply (returned_of (u := v) rfl rfl rfl ret).changed.value
+    rintro p ⟨w, listed, t, ps, one, places, member⟩
+    by_cases mine : t.root = r
+    · apply Bool.eq_false_iff.mpr
+      intro meet
+      exact hit ⟨p, mem_callPlaces.mpr ⟨w, listed, t, by rw [one]; exact List.mem_cons_self,
+        mine, by rw [places]; exact member⟩, meet⟩
+    exact other_at_apart laws S.wf.wellFormed formed cover ret before S.separate
+      (fun r d formal => S.saved r d (S.formal formal)) (S.rows laws selected cover (call_rooted formed)).2 S.apart
+      formal cap mem param cut ⟨w, listed, t, ps, one, places, mine, member⟩
+  rw [same]
+  exact slots z hz
+
+end Kernel.ReferentVersions

@@ -2362,6 +2362,7 @@ import Whitefoot.DescribeProof.ReferentVersions.ReturnStores
 import Whitefoot.DescribeProof.ReferentVersions.ReturnedRuns
 import Whitefoot.DescribeProof.ReferentVersions.ReturnedPaths
 import Whitefoot.DescribeProof.ReferentVersions.ChangedPaths
+import Whitefoot.DescribeProof.ReferentVersions.ChangedRanges
 import Whitefoot.DescribeProof.ReferentVersions.ProjectedFields
 import Whitefoot.DescribeProof.ReferentVersions.ProjectedHeader
 import Whitefoot.DescribeProof.ReferentVersions.HeaderStart

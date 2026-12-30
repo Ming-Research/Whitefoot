@@ -4,6 +4,7 @@ import Whitefoot.DescribeProof.ReferentVersions.ReturnStores
 import Whitefoot.DescribeProof.ReferentVersions.ReturnedRuns
 import Whitefoot.DescribeProof.ReferentVersions.ReturnedPaths
 import Whitefoot.DescribeProof.ReferentVersions.ChangedPaths
+import Whitefoot.DescribeProof.ReferentVersions.ChangedRanges
 
 /-! # A call's writes under the caller's typed cuts (#2263) -/
 
@@ -49,6 +50,7 @@ example {Q : Path → Prop} {input new old : Option Held} {p : Owned}
   exact empty q diff.1
 
 #print axioms Kernel.ReferentVersions.RowStart.changed_range
+#print axioms Kernel.ReferentVersions.RowStart.returned_range
 #print axioms Kernel.ReferentVersions.ReturnWrites.of_empty
 #print axioms Kernel.ReferentVersions.MeasuresKeptAtReturn.of_enclosing
 #print axioms Kernel.ReferentVersions.calls_of_stores
