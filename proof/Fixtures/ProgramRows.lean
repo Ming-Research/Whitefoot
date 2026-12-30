@@ -28,7 +28,7 @@ def runs (src : SourceProgram) (outcomes : Nat → Owned := fun _ => .unit) : St
     | none => "no link"
     | some c =>
       match Kernel.run c env 4000 with
-      | .ended (.owned (.int _ _ n)) _ => toString n
+      | .ended [.owned (.int _ _ n)] _ => toString n
       | .ended .. => "ended with no integer"
       | .stopped ss _ => s!"stopped: {reprStr ss}"
       | .outOfFuel _ => "out of fuel"
