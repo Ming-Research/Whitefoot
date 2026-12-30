@@ -1,6 +1,7 @@
 import Whitefoot.DescribeProof.Returns.PairedOperands
 import Whitefoot.DescribeProof.Returns.WindowComparison
 import Whitefoot.DescribeProof.Returns.PartialObservations
+import Whitefoot.DescribeProof.Returns.WindowWrites
 
 /-! # Comparing table calls that may retain different hidden elements -/
 
@@ -37,17 +38,16 @@ theorem partial_agreement (law : WindowComparisonLaw σ related)
     (found : windowRows.find? (·.op.spelling == op) = some row)
     (exactRecord : σ.changesLess info.callee = false)
     (complete : completeWindows σ op a.store params = true)
-    (ordered : OrderedOperands σ st v a.store (tableCall st info op).operands params)
-    (bounds : ∀ k t, (k, t) ∈ (tableCall st info op).windows →
-      t.target.selected v (evalAll σ v st) = true →
-      t.src.within σ (v.place t.src.root) (t.src.projection.bind (contentIn (evalAll σ v st)))
-        (contentIn (evalAll σ v st) t.src.ref) (st.tyOf t.src.ref) (st.tyOf t.before)
-        (contentValue (evalAll σ v st) t.before) = true)
+    (laws : StateLaws σ) (cov : CoversUnder σ st a v)
+    (rooted : st.formalsRooted = true) (rows : WindowParameters info row.op)
+    (well : st.WellFormed = true) (formed : info.formedIn st = true)
+    (args : ReturnArgs σ st info v params)
+    (initial : ∀ e ∈ params, ∀ r ty, info.refs.lookup e.name = some r → σ.referent e.ty = some ty →
+      SelectedSource σ st v a.store r e.held ty ∧ TargetKept σ st v r)
+    (one : ∀ x ∈ callWrites σ info st.canon, ∃ t qs, StateProof.CallWrites.chosenTargets st v x = [t] ∧
+      rowPlaces σ st v a.store x.1 t x.2 = some qs)
     (inputs : ∀ xs ys, PairedOperands σ st v a.store (tableCall st info op).operands params xs ys →
       related row.op xs ys)
-    (roots : ∀ k t, (k, t) ∈ (tableCall st info op).windows → ∀ p q,
-      t.place v (evalAll σ v st) = some (p, q) →
-      WindowRoot st a (callPlaces σ st info v a.store) t.src.root)
     (shapes : ∀ us y, storeGives σ op a.store params = some (us, y) →
       ∀ w ∈ us, w.shape.isSome = true)
     (retained : ∀ k t, (k, t) ∈ (tableCall st info op).windows → ∀ p q,
@@ -62,6 +62,7 @@ theorem partial_agreement (law : WindowComparisonLaw σ related)
     (result : RootEntry σ.toRelSetting)
     (ran : rowExecuted σ info.callee params result a.store a'.store = true) :
     rowAgrees σ st info v a a' params = true := by
+  have ordered := ordered_operands well formed args initial op
   obtain ⟨us, y, store, _, _, delivered⟩ := window_outputs selected complete ran
   simp only [rowAgrees, selected, Option.all_some, Bool.and_eq_true]
   constructor
@@ -72,7 +73,7 @@ theorem partial_agreement (law : WindowComparisonLaw σ related)
     cases chosen : t.target.selected v (evalAll σ v st) with
     | false => rfl
     | true =>
-      rw [ordered.unique, bounds k t mem chosen]
+      rw [ordered.unique, retained_bounds laws rows well formed args initial one mem chosen]
       have full : σ.changesLess (tableCall st info op).callee = false := exactRecord
       rw [full]
       rfl
@@ -90,7 +91,7 @@ theorem partial_agreement (law : WindowComparisonLaw σ related)
   rw [Option.all_eq_true]
   intro out atOutput
   have index := pair.position mem placed
-  have root := roots k t mem p q placed
+  have root := retained_root laws cov rooted rows well formed args one mem placed
   obtain ⟨actual, atActual, held⟩ := delivered k p index
   rw [Bool.and_eq_true, atActual, Option.any_some]
   refine ⟨decide_eq_true index, ?_⟩
