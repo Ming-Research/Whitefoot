@@ -36,7 +36,8 @@ theorem first_target {R : Reader} {src : SourceProgram} {env : Env} {start : Ent
       (takeUpdated (R.params src) (R.source src) f.readAct rd.names fuel p moves enter) acc st b)
     {store : Store} {events : List RowEvent} {ctl : Control SourcePt}
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events ctl) :
-    ∃ (z : KeyedPlace) (c : ArrivalAt (R.setting src)) (out : SValuation → Prop) y t own,
+    ∃ (z : KeyedPlace) (c : ArrivalAt (R.setting src)) (out : SValuation → Prop)
+      (y : Held) (t : Store) (own : List RowEvent),
       ActsTaken (R.setting src) st acts b c held out ∧
       (∀ v, out v → CoversUnder (R.setting src) (st.applyAll acts) c v →
         at_.Reads (st.applyAll acts) c v z ∧ at_.Keys (st.applyAll acts) v z.keys) ∧
@@ -226,10 +227,11 @@ theorem read_operand {σ : StateSetting} {S T : State σ} {a c : ArrivalAt σ}
     (kept : OperandKept (S.perform (.read ref root [])) T w u) :
     contentIn (evalAll σ u T) (T.canon ref) = some h := by
   obtain ⟨_, _, _, _, _, taken, _⟩ := from_one one w hw
-  obtain ⟨rfl, _, _, valid, _⟩ := taken
+  obtain ⟨same, _, _, valid, _⟩ := taken
+  subst c
   obtain ⟨ver, _, version, _⟩ := PassedLive.read_version formed
-  have named := (named_after (a := a) (prior := prior) fun _ _ covers =>
-    whole_named laws wf formed plain version covers placed stored valid).2
+  have named := (named_after (st := S) (act := .read ref root []) (a := a) (prior := prior)
+    fun _ _ covers => whole_named laws wf formed plain version covers placed stored valid).2
   have value := (named w (from_one one w hw)).1
   exact kept.named value
 
@@ -276,9 +278,10 @@ theorem offset_operand {σ : StateSetting} {S T : State σ} {a c : ArrivalAt σ}
   have value : contentIn (evalAll σ u T) (T.canon index) = some (.owned (.int bits signed z)) := by
     rcases source with ⟨ty, rfl, typed⟩ | ⟨r, d, rfl, plain, placed, stored⟩
     · obtain ⟨_, _, _, _, _, took, _⟩ := from_one one w hw
-      obtain ⟨rfl, _⟩ := took
-      have named := (named_after (a := a) (prior := prior) fun v _ _ =>
-        lit_named laws wf formed typed a v).2
+      obtain ⟨same, _⟩ := took
+      subst c
+      have named := (named_after (st := S) (act := .lit index (.int bits signed z) ty)
+        (a := a) (prior := prior) fun v _ _ => lit_named laws wf formed typed a v).2
       exact kept.named (named w (from_one one w hw)).1
     · exact read_operand laws wf formed plain placed stored one hw kept
   unfold contentIndex contentValue

@@ -1,6 +1,6 @@
 import Whitefoot.CallProof.OutsideKept
 import Whitefoot.DescribeProof.ClauseReads.Shape
-import Whitefoot.DescribeProof.Returns.FirstTarget
+import Whitefoot.DescribeProof.Returns.SavedSelection
 import Whitefoot.DescribeProof.SavedPlaces.Paths
 import Whitefoot.DescribeProof.WaysKept.Paths
 
