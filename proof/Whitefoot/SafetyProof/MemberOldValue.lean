@@ -881,3 +881,29 @@ theorem staleTransfers {c : MemberCtx} {i : Nat} {states : HeldStates}
 #print axioms staleTransfers
 
 end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+
+/-- A function call cannot be the binary operation over the old value.
+The evaluated children exclude passed references, which are checked
+separately by the substituted call row. -/
+theorem functionInputsClean {c : MemberCtx} {i : Nat} {p : SPos} {σ : HeldState}
+    {n : Tree} {r : SRoot} {ck : List Tree} {fn x : String} {arg : Tree}
+    (checked : c.misuses p n i = false) (state : c.stateAt i p = some σ)
+    (assign : c.assigned? p n = some (r, .node "expr" [.node "call" ck]))
+    (call : resolveCall c.prm c.src (.node "call" ck) = .function fn)
+    (evaluated : arg ∈ c.evaluatedKids p ck) (named : x ∈ c.namedIn p arg) :
+    σ.held x = .clean := by
+  cases clean : c.independent i σ p (.node "expr" [.node "call" ck]) with
+  | false =>
+    obtain ⟨row, found, _⟩ := oldExpression checked state assign clean
+      (by intro ks; simp [Tree.kids])
+    simp [MemberCtx.rowOver?, binaryRow?, Tree.kids, call] at found
+  | true =>
+    simp only [MemberCtx.independent, call] at clean
+    have names := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp clean arg evaluated)).1
+    exact beq_iff_eq.mp (Bool.and_eq_true_iff.mp (List.all_eq_true.mp names x named)).1
+
+#print axioms functionInputsClean
+
+end Kernel.MemberEntry
