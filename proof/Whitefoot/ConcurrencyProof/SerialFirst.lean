@@ -129,10 +129,10 @@ theorem own (step : stepBy c env u s = some u') (look : u.strand? s = some x) (m
         split at raw
         · cases raw
         · rename_i store evs ctl row
-          obtain ⟨M, accs, eff, hMs, raw⟩ : ∃ (M : Machine P) (accs : List Access)
-              (eff : List Effect), M.strands = u.strands ∧
-              applyControl env M { x with steps := x.steps + 1 } f fs ctl accs eff = .next m₂ e :=
-            ⟨_, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands], raw⟩
+          obtain ⟨M, accs, eff, pendingWindows, hMs, raw⟩ : ∃ (M : Machine P) (accs : List Access)
+              (eff : List Effect) (pendingWindows : List (ActId × List WindowExtent)), M.strands = u.strands ∧
+              applyControl env M { x with steps := x.steps + 1, windows := pendingWindows } f fs ctl accs eff = .next m₂ e :=
+            ⟨_, _, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands], raw⟩
           have here : strandAt M.strands s = some x := by
             rw [hMs]
             exact look
@@ -153,7 +153,7 @@ theorem own (step : stepBy c env u s = some u') (look : u.strand? s = some x) (m
           | call entry args dests resume =>
             exact quiet _ _ (Strands.call_strands raw) here hid (goto { f with point := resume } rfl)
           | ret results =>
-            rcases ReplaySteps.ret_member (st := { x with steps := x.steps + 1 }) member raw with
+            rcases ReplaySteps.ret_member (st := { x with steps := x.steps + 1, windows := pendingWindows }) member raw with
               hs | ⟨_, _, hs⟩ | ⟨g, rest, below, hs⟩
             · exact stay hs
             · rw [sets _ _ hs here hid]

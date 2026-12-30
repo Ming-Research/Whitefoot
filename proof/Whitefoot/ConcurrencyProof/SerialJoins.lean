@@ -229,10 +229,10 @@ theorem own_counted (inv : FrameStep.Inv u) (step : stepBy c env u s = some u') 
         · cases raw
         · rename_i store evs ctl row
           have origin : x.origin = f.origin := by simp only [Strand.origin, frames]
-          obtain ⟨M, accs, eff, hMs, hMc, raw⟩ : ∃ (M : Machine P) (accs : List Access)
-              (eff : List Effect), M.strands = u.strands ∧ (∀ o, M.counts o = u.counts o) ∧
-              applyControl env M { x with steps := x.steps + 1 } f fs ctl accs eff = .next m₂ e :=
-            ⟨_, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands],
+          obtain ⟨M, accs, eff, pendingWindows, hMs, hMc, raw⟩ : ∃ (M : Machine P) (accs : List Access)
+              (eff : List Effect) (pendingWindows : List (ActId × List WindowExtent)), M.strands = u.strands ∧ (∀ o, M.counts o = u.counts o) ∧
+              applyControl env M { x with steps := x.steps + 1, windows := pendingWindows } f fs ctl accs eff = .next m₂ e :=
+            ⟨_, _, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands],
               fun o => by (rw [Strands.noteClaims_counts, StepWalk.counts_emit]) <;> rfl, raw⟩
           have here : strandAt M.strands s = some x := by
             rw [hMs]

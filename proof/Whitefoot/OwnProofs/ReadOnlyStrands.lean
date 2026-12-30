@@ -99,7 +99,8 @@ variable {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
 /-- The control of a row makes no strand read-only and opens no statement. -/
 theorem control_closed (reach : R.Reached m) (old : AllClosed R m) (stack : st.frames = f :: callers)
     (S : Hold.RowStep R m st f callers u ctl M1 fn j b node)
-    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers ctl
+    {pendingWindows : List (ActId × List WindowExtent)}
+    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } f callers ctl
       accs eff = .next m₂ e) : AllClosed R m₂ := by
   have hinv := hold_inv reach
   have own := old st S.hmem
@@ -310,12 +311,12 @@ theorem strand_closed (headers : R.HeadersMatchTheirStatements) (reach : R.Reach
             ⟨⟨reach.2.2.1, reach.2.2.1.busy_row hex, reach.2.2.1.calm hexh⟩, hend, hs, hp, hmode, callers, hfr⟩
           have res : R.result m st f = .ok store evs ctl := hex
           simp only [hfr, hex] at hss
-          obtain ⟨M1, accs, eff, hM1s, hM1c, hM1t, hss⟩ : ∃ (M1 : Machine P) (accs : List Access)
-              (eff : List Effect), M1.strands = m.strands ∧ (∀ o, M1.counts o = m.counts o) ∧
+          obtain ⟨M1, accs, eff, pendingWindows, hM1s, hM1c, hM1t, hss⟩ : ∃ (M1 : Machine P) (accs : List Access)
+              (eff : List Effect) (pendingWindows : List (ActId × List WindowExtent)), M1.strands = m.strands ∧ (∀ o, M1.counts o = m.counts o) ∧
               M1.store = store ∧
-              applyControl R.env M1 { st with frames := f :: callers, steps := st.steps + 1 } f
+              applyControl R.env M1 { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } f
                 callers ctl accs eff = .next m₂ e :=
-            ⟨_, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands],
+            ⟨_, _, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands],
               fun o => by rw [noteClaims_counts, StepWalk.counts_emit] <;> rfl,
               by simp only [Machine.noteClaims_store, Machine.emit_store], hss⟩
           obtain ⟨fn, j, b, node, rf⟩ := row_facts reach running res

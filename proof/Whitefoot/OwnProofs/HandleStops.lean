@@ -157,7 +157,8 @@ theorem delivery_runs (reach : R.Reached m) (count : Count R (fun _ => 0) m) (li
 handles. -/
 theorem control_excluded {env : Env} {accs : List Access} {eff : List Effect}
     (T : CountControls.Taken R m st f callers store evs ctl M1 fn j b node none none m)
-    (step : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers ctl accs eff =
+    {pendingWindows : List (ActId × List WindowExtent)}
+    (step : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } f callers ctl accs eff =
       .stop (.stuck why)) {site : StopSite} (hsite : controlSite ctl = some site) :
     siteGroup site why ≠ .handles := by
   intro group
@@ -187,11 +188,11 @@ theorem control_excluded {env : Env} {accs : List Access} {eff : List Effect}
       rw [T.row.hM1, acts]
       exact T.reach.2.2.1.frameLive T.running.2.2.1 T.top
     obtain ⟨n', pend, ran⟩ := close_runs (m := M1) (x := x) (s := st.id)
-      (hs := ({ st with frames := f :: callers, steps := st.steps + 1 } : Strand P).writes) there
+      (hs := ({ st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } : Strand P).writes) there
       (by rw [T.row.hM1]; exact held) (by simp only [Machine.outstanding, found]; exact pos)
     simp only [applyControl] at step
-    rw [Strand.reached_nil (st := { st with frames := f :: callers, steps := st.steps + 1 }) T.row.hred,
-      Strand.reached_nil (st := { st with frames := f :: callers, steps := st.steps + 1 }) T.row.hred, ran] at step
+    rw [Strand.reached_nil (st := { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows }) T.row.hred,
+      Strand.reached_nil (st := { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows }) T.row.hred, ran] at step
     cases step
   case atomicEnd n =>
     have once : st.holding.Nodup :=

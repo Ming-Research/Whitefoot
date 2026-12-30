@@ -52,11 +52,11 @@ theorem StoreLike.windowHolders (h : StoreLike s t) (act : ActId) :
       ys.Pairwise (fun a b => cmp a b = true) → xs = ys := by
     intro xs
     induction xs with
-    | nil => intro ys perm _ _; exact perm.symm.nil_eq.symm
+    | nil => intro ys perm _ _; cases perm.nil_eq; rfl
     | cons x xs ih =>
       intro ys perm left right
       cases ys with
-      | nil => exact perm.nil_eq
+      | nil => cases perm.symm.nil_eq
       | cons y ys =>
         have xy : x = y := by
           rcases List.mem_cons.mp (perm.subset List.mem_cons_self) with eq | hx

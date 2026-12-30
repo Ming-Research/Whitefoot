@@ -292,7 +292,8 @@ theorem setL_self {xs : List (Strand P)} (nd : (xs.map Strand.id).Nodup) (mem : 
 
 theorem input {dest : Place} {n : P} (T : Taken R m st f callers u evs (.input dest n) M1 fn j b node hist hist' m₂)
     (none_ : (Control.input dest n : Control P).hostHandles R.env f.origin (m.counts f.origin) u = [])
-    (hss : applyControl R.env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
+    {pendingWindows : List (ActId × List WindowExtent)}
+    (hss : applyControl R.env M1 { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } f callers
       (.input dest n) accs eff = .next m₂ e) (back : Whole R st.id m m₂ hist') : Count R (fun _ => 0) m₂ hist' := by
   have strands := ctlInput_strands hss
   rw [T.row.hM1s] at strands
@@ -302,7 +303,7 @@ theorem input {dest : Place} {n : P} (T : Taken R m st f callers u evs (.input d
   split at hss
   · rename_i M2 made
     cases hss
-    rw [Strand.reached_nil (st := { st with frames := f :: callers, steps := st.steps + 1 }) T.row.hred,
+    rw [Strand.reached_nil (st := { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows }) T.row.hred,
       T.row.hM1c] at made
     refine T.onward (((T.moves.trans (write_none (T.moves.unique T.unique) made (T.count.out T.row.hmem T.moves)
       T.writes (fun a x eq => T.act_of root eq) none_ (by
@@ -318,7 +319,8 @@ theorem host {name : String} {args : List Owned} {waits : Bool} {dest : Place} {
     (T : Taken R m st f callers u evs (.host name args waits dest writes n) M1 fn j b node hist hist' m₂)
     (none_ : (Control.host name args waits dest writes n : Control P).hostHandles R.env f.origin
       (m.counts f.origin) u = [])
-    (hss : applyControl R.env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
+    {pendingWindows : List (ActId × List WindowExtent)}
+    (hss : applyControl R.env M1 { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } f callers
       (.host name args waits dest writes n) accs eff = .next m₂ e) (back : Whole R st.id m m₂ hist') :
     Count R (fun _ => 0) m₂ hist' := by
   obtain ⟨given, outcome, written, held⟩ := host_bare none_
@@ -358,15 +360,15 @@ theorem host {name : String} {args : List Owned} {waits : Bool} {dest : Place} {
         split at hss
         · rename_i N' made
           cases hss
-          have red : ({ st with frames := f :: callers, steps := st.steps + 1 } : Strand P).redirect = [] := T.row.hred
+          have red : ({ st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } : Strand P).redirect = [] := T.row.hred
           have before := ((start.trans (.setCounts _ f.origin
             { M1.counts f.origin with hostCalls := (M1.counts f.origin).hostCalls + 1 })).trans
             (.emit _ st.id [.hostNow name args (M1.counts f.origin).hostCalls
               (R.env.inputs.hostOutcome f.origin (M1.counts f.origin).hostCalls)
-              (((writes.map ({ st with frames := f :: callers, steps := st.steps + 1 } : Strand P).reached).zip
+              (((writes.map ({ st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } : Strand P).reached).zip
                 (R.env.inputs.hostWrites f.origin (M1.counts f.origin).hostCalls)).map Prod.snd) accs])).weaken
               (new' := []) (qs := []) (fun _ h => h) (fun _ h => h) (c := fun _ => 0) (d := fun _ => 0) fun _ => rfl
-          have pairs : ∀ w ∈ (writes.map ({ st with frames := f :: callers, steps := st.steps + 1 } : Strand P).reached).zip
+          have pairs : ∀ w ∈ (writes.map ({ st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } : Strand P).reached).zip
               (R.env.inputs.hostWrites f.origin (M1.counts f.origin).hostCalls), w.1 ∈ writes ∧ w.2.handleList = [] := by
             intro w hw
             obtain ⟨left, right⟩ := pair_of red hw
@@ -402,10 +404,10 @@ theorem host {name : String} {args : List Owned} {waits : Bool} {dest : Place} {
       (fun h => .inr (.inr (by rw [h]; exact ⟨rfl, fun _ h => h⟩))) .inl)
   · rw [T.kids_eq]
     simp [kids, none_begun.2]
-  · have here : mark st o = mark { st with frames := { f with point := n } :: callers, steps := st.steps + 1, mode } o := by
+  · have here : mark st o = mark { st with frames := { f with point := n } :: callers, steps := st.steps + 1, windows := pendingWindows, mode } o := by
       have run : (Mode.run : Mode P).begun o = false := rfl
       simp only [mark, T.row.hmode, run, none_begun.1 o]
-    show mark { st with frames := { f with point := n } :: callers, steps := st.steps + 1, mode } o + 0 + 0 =
+    show mark { st with frames := { f with point := n } :: callers, steps := st.steps + 1, windows := pendingWindows, mode } o + 0 + 0 =
       mark st o + 0 + 0
     rw [here]
   · rw [T.row.hfr] at hg
@@ -449,7 +451,8 @@ theorem ended {name : String} {args : List Owned} {status : Held} {dest : Option
     (none_ :
       (Control.endExecution name args status dest : Control P).hostHandles R.env f.origin (m.counts f.origin) u = [])
     (recording : M1.record = true)
-    (hss : applyControl R.env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
+    {pendingWindows : List (ActId × List WindowExtent)}
+    (hss : applyControl R.env M1 { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } f callers
       (.endExecution name args status dest) accs eff = .next m₂ e) (back : Whole R st.id m m₂ hist') :
     m₂.ended.isSome = true ∧ HandlesCountedIn m₂ ∧ EndsByHost m₂.trace := by
   obtain ⟨given, bare⟩ := List.append_eq_nil_iff.mp none_

@@ -458,7 +458,8 @@ theorem row_back (reach : R.Reached m) (inv : BindersTyped R m) {s : StrandId} {
     (res : R.result m st f = .ok u evs ctl) (rf : RowFacts R f u ctl fn j b node)
     (hfr : st.frames = f :: callers) (hM1s : M1.strands = m.strands)
     (hM1c : ∀ o, M1.counts o = m.counts o) (hM1t : M1.store = u) (vals : HostCalls.supplied env M1 f.origin ctl)
-    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers ctl
+    {pendingWindows : List (ActId × List WindowExtent)}
+    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } f callers ctl
       accs eff = .next m₂ e) : Back R m m₂ := by
   have hmem : st ∈ m.strands := List.mem_of_find?_eq_some run.2.2.1
   have hfm : f ∈ st.frames := by rw [hfr]; exact List.mem_cons_self
@@ -737,12 +738,12 @@ theorem step_back (reach : R.Reached m) (inv : BindersTyped R m) {s : StrandId} 
             ⟨⟨reach.2.2.1, reach.2.2.1.busy_row hex, reach.2.2.1.calm hexh⟩, hend, hs, hp, hmode, callers, hfr⟩
           have res : R.result m st f = .ok store evs ctl := hex
           simp only [hfr, hex] at hss
-          obtain ⟨M1, accs, eff, hM1s, hM1c, hM1t, hss⟩ : ∃ (M1 : Machine P) (accs : List Access)
-              (eff : List Effect), M1.strands = m.strands ∧ (∀ o, M1.counts o = m.counts o) ∧
+          obtain ⟨M1, accs, eff, pendingWindows, hM1s, hM1c, hM1t, hss⟩ : ∃ (M1 : Machine P) (accs : List Access)
+              (eff : List Effect) (pendingWindows : List (ActId × List WindowExtent)), M1.strands = m.strands ∧ (∀ o, M1.counts o = m.counts o) ∧
               M1.store = store ∧
-              applyControl R.env M1 { st with frames := f :: callers, steps := st.steps + 1 } f
+              applyControl R.env M1 { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } f
                 callers ctl accs eff = .next u e :=
-            ⟨_, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands],
+            ⟨_, _, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands],
               fun o => by rw [noteClaims_counts, StepWalk.counts_emit] <;> rfl,
               by simp only [Machine.noteClaims_store, Machine.emit_store], hss⟩
           obtain ⟨fn, j, b, node, rf⟩ := row_facts reach hrun res

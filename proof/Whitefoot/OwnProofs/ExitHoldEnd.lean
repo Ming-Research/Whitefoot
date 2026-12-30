@@ -49,7 +49,8 @@ theorem atomicEnd_out {n : P}
 omit [Code C P] [DecidableEq Ty] in
 theorem atomicEnd_inv {n : P} (hinv : HoldInv R m)
     (S : RowStep R m st f callers u (.atomicEnd n) M1 fn j b node)
-    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
+    {pendingWindows : List (ActId × List WindowExtent)}
+    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } f callers
       (.atomicEnd n) accs eff = .next m₂ e) : HoldInv R m₂ := by
   obtain ⟨pend, hpend, h2⟩ := atomicEnd_out hss
   rw [S.hM1s] at h2

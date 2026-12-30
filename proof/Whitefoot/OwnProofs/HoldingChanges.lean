@@ -272,11 +272,11 @@ theorem step_holds {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : SeqRu
           obtain ⟨fn, j, hfn, hrz⟩ := realizes_at hreal hrun
           rw [hex] at hrz
           simp only [hfr, hex] at hss
-          obtain ⟨M1, accs, eff, hM1s, hss⟩ : ∃ (M1 : Machine P) (accs : List Access)
-              (eff : List Effect), M1.strands = m.strands ∧
-              applyControl R.env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
+          obtain ⟨M1, accs, eff, pendingWindows, hM1s, hss⟩ : ∃ (M1 : Machine P) (accs : List Access)
+              (eff : List Effect) (pendingWindows : List (ActId × List WindowExtent)), M1.strands = m.strands ∧
+              applyControl R.env M1 { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } f callers
                 ctl accs eff = .next m₂ e :=
-            ⟨_, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands], hss⟩
+            ⟨_, _, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands], hss⟩
           obtain ⟨cx, st0, node, hat, hacts, hleaves⟩ := stepRealizes_ok hrz
           obtain ⟨b, hb, _, hnd, rfl⟩ := nodeAt?_some hat
           unfold stepActs at hacts
