@@ -348,24 +348,6 @@ theorem more_follow {origin : ArrivalAt (R.setting src)} (laws : StateLaws (R.se
     rw [List.append_assoc] at go
     exact go
 
-theorem more_follow (laws : StateLaws (R.setting src))
-    (writes : ∀ act : Act (R.setting src), act.changesStore = true → FollowsAfter R src m prior s f act)
-    (state : R.stateAt src (SPt.of f.point) = some st0) (wf : st0.WellFormed = true)
-    (formed : ∀ acts, (SPt.of f.point, some st0, acts) ∈ (R.symbolic src).transfers (R.derives src) →
-      st0.actsFormed acts = true)
-    (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs) :
-    ∀ (todo before : List (Act (R.setting src))) {b : ArrivalAt (R.setting src)} {mid : SValuation → Prop},
-      ActsTaken (R.setting src) st0 before (R.reading src m prior s f) b inputs mid →
-      (∀ v, mid v → CoversUnder (R.setting src) (st0.applyAll before) b v →
-        versionsFollow (R.setting src) (st0.applyAll before) v b = true) →
-      ActsTaken (R.setting src) (st0.applyAll before) todo b a mid held → OnEdge R src f st0 (before ++ todo) →
-      (∀ act ∈ todo, DescribeProof.Formed.writesEffect act = false) →
-      (∀ act ∈ todo, DescribeProof.Formed.crosses act = true → ∃ root, act = .leave root) →
-      (∀ pre root post, todo = pre ++ .leave root :: post → (st0.applyAll (before ++ pre)).formal? root = none) →
-      ∀ v, held v → CoversUnder (R.setting src) (st0.applyAll (before ++ todo)) a v →
-        versionsFollow (R.setting src) (st0.applyAll (before ++ todo)) v a = true :=
-  acts_follow laws writes state wf formed stands
-
 /-- After the acts a row has taken of its edge, none of which writes an effect or
 opens an object's state and by which only roots of the function's own leave, the versions follow
 the arrival's store. -/

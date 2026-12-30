@@ -2940,6 +2940,24 @@ import Whitefoot.DescribeProof.ListCallsFill
 import Whitefoot.StateProof.Header.HeadsAbove
 import Whitefoot.DescribeProof.SavedPlaces.Sources
 import Whitefoot.DescribeProof.SavedPlaces.SourceNames
+import Whitefoot.DescribeProof.HostDelivery
+import Whitefoot.DescribeProof.HostInputs
+import Whitefoot.DescribeProof.HostPassed
+import Whitefoot.DescribeProof.HostResult
+import Whitefoot.DescribeProof.InPlaceAssignment
+import Whitefoot.DescribeProof.InPlaceBinding
+import Whitefoot.DescribeProof.InPlaceBranches
+import Whitefoot.DescribeProof.InPlaceDiscard
+import Whitefoot.DescribeProof.InPlaceExit
+import Whitefoot.DescribeProof.InPlaceFollowing
+import Whitefoot.DescribeProof.InPlacePropagation
+import Whitefoot.DescribeProof.InPlaceReturn
+import Whitefoot.DescribeProof.InPlaceScopes
+import Whitefoot.DescribeProof.InPlaceSteps
+import Whitefoot.DescribeProof.InPlaceStore
+import Whitefoot.DescribeProof.InPlaceTest
+import Whitefoot.DescribeProof.InPlaceWay
+import Whitefoot.StateProof.MeasuresBack
 
 /-!
 The model of the specification

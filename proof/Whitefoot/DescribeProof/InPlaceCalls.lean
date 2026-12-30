@@ -270,30 +270,20 @@ theorem row_agrees (formed : info.argumentsFormed st = true) (args : ReturnArgs 
 
 /-! ## The return -/
 
-/-- A call that passes values only leaves its caller the arrival its arguments
-are evaluated at, with any history: it wrote nothing there. -/
-theorem returned_values (laws : StateLaws σ) (hw : st.WellFormed = true) (hc : CoversUnder σ st a v)
-    (folds : StoresFold a) (formed : info.argumentsFormed st = true) (accesses : info.valueAccesses = [])
-    (args : ReturnArgs σ st info v params) (owned : ∀ e ∈ params, ∃ w, e.held = .owned w)
+/-- With no substituted writes, only the history changes. This applies
+also to calls with read-only references, whose comparison and sources
+are established separately. -/
+theorem returned_unchanged (typed : StoreTyped σ st a) (folds : StoresFold a)
+    (writes : callWrites σ info st.canon = [])
+    (compared : callCompared σ st info v a.store params = true)
     {result : RootEntry σ.toRelSetting} {history : σ.History}
     (executed : rowExecuted σ info.callee params result a.store a.store = true)
-    (reads : ∀ s tag, (s, tag) ∈ info.returnClauses → ∀ u ∈ s.readUses,
-      u.available σ (returnFrame σ params result a.store a.store history)) :
+    (agrees : rowAgrees σ st info v a { a with history } params = true)
+    (sources : CallReadSources σ st info v (returnFrame σ params result a.store a.store history)) :
     CallReturned σ st info v a { a with history } params result := by
-  have refs := refs_none formed args owned
-  have rooted : st.formalsRooted = true := by
-    simp only [CallInfo.argumentsFormed, Bool.and_eq_true] at formed
-    exact formed.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1
-  have writes := writes_none (st := st) refs
-  have places := places_none (st := st) refs v a.store
-  have typed := covered_typed laws hw rooted hc
-  have plain : ∀ p ∈ info.ctx.params, σ.referent p.2 = none := by
-    intro p hp
-    rw [← args.1] at hp
-    obtain ⟨e, he, rfl⟩ := List.mem_map.1 hp
-    exact (value_passed formed args owned he).1
-  refine ⟨⟨rfl, rfl, rfl, fun _ _ _ _ => rfl⟩, compared_none accesses plain _, fun _ _ => rfl, ?_, ?_, ?_, ?_, typed,
-    fun x ty k hk => (folds x ty k hk).1, executed, row_agrees formed args owned _ _⟩
+  have places : callPlaces σ st info v a.store = [] := by simp [callPlaces, writes]
+  refine ⟨⟨rfl, rfl, rfl, fun _ _ _ _ => rfl⟩, compared, fun _ _ => rfl, ?_, ?_, ?_, sources, typed,
+    fun x ty k hk => (folds x ty k hk).1, executed, agrees⟩
   · rw [writes]
     exact fun _ h => absurd h List.not_mem_nil
   · rw [places]
@@ -331,6 +321,34 @@ theorem returned_values (laws : StateLaws σ) (hw : st.WellFormed = true) (hc : 
             · split
               · exact beq_self_eq_true _
               · exact decide_eq_true rfl
+
+/-- Both host and operation calls check the formal roots before
+evaluating the declared effects. -/
+theorem arguments_rooted (formed : info.argumentsFormed st = true) : st.formalsRooted = true := by
+  simp only [CallInfo.argumentsFormed, Bool.and_eq_true] at formed
+  exact formed.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1
+
+/-- A call that passes values only leaves its caller the arrival its arguments
+are evaluated at, with any history: it wrote nothing there. -/
+theorem returned_values (laws : StateLaws σ) (hw : st.WellFormed = true) (hc : CoversUnder σ st a v)
+    (folds : StoresFold a) (formed : info.argumentsFormed st = true) (accesses : info.valueAccesses = [])
+    (args : ReturnArgs σ st info v params) (owned : ∀ e ∈ params, ∃ w, e.held = .owned w)
+    {result : RootEntry σ.toRelSetting} {history : σ.History}
+    (executed : rowExecuted σ info.callee params result a.store a.store = true)
+    (reads : ∀ s tag, (s, tag) ∈ info.returnClauses → ∀ u ∈ s.readUses,
+      u.available σ (returnFrame σ params result a.store a.store history)) :
+    CallReturned σ st info v a { a with history } params result := by
+  have refs := refs_none formed args owned
+  have rooted := arguments_rooted formed
+  have writes := writes_none (st := st) refs
+  have typed := covered_typed laws hw rooted hc
+  have plain : ∀ p ∈ info.ctx.params, σ.referent p.2 = none := by
+    intro p hp
+    rw [← args.1] at hp
+    obtain ⟨e, he, rfl⟩ := List.mem_map.1 hp
+    exact (value_passed formed args owned he).1
+  refine returned_unchanged typed folds writes (compared_none accesses plain _) executed
+    (row_agrees formed args owned _ _) ?_
   · intro s tag mem u hu
     refine ⟨reads s tag mem u hu, fun _ _ r passed => ?_⟩
     rw [refs] at passed

@@ -21,6 +21,60 @@ open FormsProof Arrivals CallLanding _root_.Kernel.DescribeProof.Formed
 variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env}
   {start : EntryStart} {received : start.Formed} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
 
+/-- The acts that receive a delivered value depend on the caller's
+continuation, independently of how the call produced the value. -/
+def ReceivesDelivery (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
+    (prior : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt) (e : SymEdge (R.setting src))
+    (c : SymCall (R.setting src)) (st : State (R.setting src)) (a1 : ArrivalAt (R.setting src))
+    (args : SValuation → Prop) (a2 : ArrivalAt (R.setting src))
+    (result : RootEntry (R.setting src).toRelSetting) : Prop :=
+    let S := callContinuation (R.setting src) (st.applyAll e.acts) c.info
+    let vs := FromCall (st.applyAll e.acts) c.info a1 a2 result.held args
+    (∀ v, vs v → CoversUnder (R.setting src) S a2 v → versionsFollow (R.setting src) S v a2 = true) →
+    ∃ b out, ActsTaken (R.setting src) S (walkLeaves e c.after).2 a2 b vs out ∧
+      a2.sameBut b ∧ TakenResult R src m prior s f (S.applyAll (walkLeaves e c.after).2).readMeasures
+        (walkLeaves e c.after).1 b out
+
+/-- Body and host deliveries both resume at the first running machine.
+Carry the caller's versions to the continuation and follow the same live
+edge from there, including any deferred scope ends. -/
+theorem delivered_way (h : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (reads : ReadsThere R src m prior)
+    {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    {made atEnd : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt}
+    {strand : Strand SourcePt} {store : Store} {events : List RowEvent} {ctl : Control SourcePt}
+    (row : CallRow R src prior s f.readAct made earlier g strand store events ctl)
+    (closed : (R.symbolic src).opens (PointReading.statement g.point) = [])
+    (moment : R.Moment src m prior s f m.view [])
+    {fn : SourceFn} (hf : fn ∈ (R.source src).fns) {e : SymEdge (R.setting src)}
+    (live : e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) fn)
+    (source : e.src = g.point) (dst : e.dst = f.point)
+    {c : SymCall (R.setting src)} (called : e.call = some c)
+    {st : State (R.setting src)} {inputs args : SValuation → Prop} {a1 a2 : ArrivalAt (R.setting src)}
+    (at_ : ArgumentsAt R src made earlier s g e.callPoint e.acts c.info (walkLeaves e c.after).2 st inputs a1 args)
+    (acts : ArgumentActs e.acts)
+    (initial : VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of g.point)
+      (R.reading src made earlier s g) inputs)
+    (argued : ArgumentsGiven R src made s g st e.acts c.info (R.reading src made earlier s g) inputs store events ctl a1 args)
+    {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
+    (kept : StoreKept R src (m :: prior) s made earlier g store events ctl (st.applyAll e.acts)
+      c.info a1 args a2 params result atEnd)
+    (post : ResultGiven R src c.info a1 a2 params result)
+    (windows : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll e.acts) a1 v →
+      WindowsHeld (R.setting src) (st.applyAll e.acts) c.info v a1.store)
+    (takes : ReceivesDelivery R src m prior s f e c st a1 args a2 result) :
+    WayOn R src m prior s f e.callPoint (st.applyAll e.acts) c.info (walkLeaves e c.after).2 a1 args a2 result := by
+  have returned := (return_arguments reads row at_ (fun _ => argued) kept post).2.2
+  have follow := ReturnVersions.arguments_follow h covered formed free so row at_ acts initial kept.given
+    windows (params := params) (result := result) (a2 := a2) (fun v hv cov => (returned v hv cov).1)
+  obtain ⟨b, out, taken, same, landing⟩ := takes follow
+  exact call_way h free known parts so.execution ready arrives row closed moment hf live source dst
+    called at_ kept.same taken same landing (fun _ _ _ _ ended => absurd ended List.not_mem_nil)
+
 /-- The local obligation at a body return. The destination is the one
 saved at the call. The acts deferred to the walk are scope ends. -/
 def BodyTakesResult (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
@@ -42,12 +96,7 @@ def BodyTakesResult (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     BodyKept R src (m :: prior) s made earlier g store events (.call entry given dests resume) (st.applyAll e.acts)
       c.info a1 args a2 params result atEnd k rs →
     ResultGiven R src c.info a1 a2 params result →
-    let S := callContinuation (R.setting src) (st.applyAll e.acts) c.info
-    let vs := FromCall (st.applyAll e.acts) c.info a1 a2 result.held args
-    (∀ v, vs v → CoversUnder (R.setting src) S a2 v → versionsFollow (R.setting src) S v a2 = true) →
-    ∃ b out, ActsTaken (R.setting src) S (walkLeaves e c.after).2 a2 b vs out ∧
-      a2.sameBut b ∧ TakenResult R src m prior s f (S.applyAll (walkLeaves e c.after).2).readMeasures
-        (walkLeaves e c.after).1 b out
+    ReceivesDelivery R src m prior s f e c st a1 args a2 result
 
 theorem body_goes_on (h : DescribePremises w permits src env start received)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
@@ -71,10 +120,6 @@ theorem body_goes_on (h : DescribePremises w permits src env start received)
   intro st inputs a1 args at_ initial slots argued a2 params result atEnd k rs kept
   have post := gives s f ready arrives made earlier g strand store events entry given dests resume row
     _ _ _ _ st inputs a1 args at_ argued a2 params result atEnd k rs kept
-  have returned := (return_arguments reads row at_ (fun _ => argued) kept.toStoreKept post).2.2
-  have follow := ReturnVersions.arguments_follow h covered formed free so row at_ landed.properties.1 initial kept.given
-    (windows s f ready arrives made earlier g strand store events entry given dests resume row _ _ _ _ st inputs a1 args at_)
-    (params := params) (result := result) (a2 := a2) (fun v hv cov => (returned v hv cov).1)
   obtain ⟨frame, _, moment, _⟩ := returned_writes h free so.execution ready arrives row kept.ends
   have dst : e.dst = resume := by
     rcases landed.destination here.named here.stands with eq | ⟨_, _, _, init, next, empty, leaves⟩
@@ -90,11 +135,11 @@ theorem body_goes_on (h : DescribePremises w permits src env start received)
   subst state
   have actual : Here R src made earlier s g strand fn t st inputs :=
     { here with admits := ⟨v, holds, cov⟩, traced := at_.traced, follows := initial, slots, started := at_.started }
-  obtain ⟨b, out, taken, same, landing⟩ := takes s f ready arrives made earlier g strand store events
-    entry given dests resume row frame fn t e live source c called landed
-    st inputs a1 args at_ actual argued a2 params result atEnd k rs kept post follow
   have point : e.dst = f.point := dst.trans (congrArg Frame.point frame).symm
-  exact call_way h free known parts so.execution ready arrives row closed moment here.mem live source point
-    called at_ kept.same taken same landing
+  exact delivered_way h covered formed free known parts so reads ready arrives row closed moment here.mem
+    live source point called at_ landed.properties.1 initial argued kept.toStoreKept post
+    (windows s f ready arrives made earlier g strand store events entry given dests resume row _ _ _ _ st inputs a1 args at_)
+    (takes s f ready arrives made earlier g strand store events entry given dests resume row frame fn t e live source c
+      called landed st inputs a1 args at_ actual argued a2 params result atEnd k rs kept post)
 
 end Kernel.DescribeProof
