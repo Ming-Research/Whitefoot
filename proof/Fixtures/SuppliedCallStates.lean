@@ -93,10 +93,11 @@ def Prog.rows (p : Prog) (keep : Cat → Bool) (name : String) : List (String ×
     else [])
 
 def Prog.input (p : Prog) : ChapterInput where
+  symbolicLayout := ChapterSettingCases.input.symbolicLayout
   inv := Inventory.of p.own
   order := {}
   consts _ := none
-  rowPaths f x := (p.rows (fun _ => true) f).filterMap fun (r, w) => if r == x then some w else none
+  rowPaths f x := (p.rows (· == .reads) f).filterMap fun (r, w) => if r == x then some w else none
   rowWrites := p.rows (· == .writes)
   rowOp f := (p.spec? f).bind fun app =>
     if (StateCounter.CallValues.records.lookup app.fn.name).isSome then some app.fn.name else none

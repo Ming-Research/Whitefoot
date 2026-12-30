@@ -153,12 +153,12 @@ def applyRow (st : State σ) (name r : String) (args : List String) (ty : σ.Ty)
 -- spec STATE-2 d7ebf074b0e86428
 /-- A read of a measure of a value, named `name`: what the measure's
 Measures cell states of it in every state. -/
-def measureRead (st : State σ) (name x m : String) : State σ :=
+def measureRead (st : State σ) (name x m : String) (linked := true) : State σ :=
   let x := st.canon x
   match st.tyOf x with
   | some ty =>
     let st := st.addValue name (.measure x m) (σ.int 64 false)
-    (σ.measureFacts ty m (st.termOf x) (.name name)).zipIdx.foldl
+    (σ.readFacts linked ty m (.name x) (.name name)).zipIdx.foldl
       (fun st (f, i) => st.addFact s!"{name}:measure{i}" [] (.rel f) .measure) st
   | none => st
 
@@ -172,7 +172,7 @@ def measureOf (st : State σ) (name x m : String) : State σ :=
   match st.tyOf x with
   | some ty =>
     let st := st.addSame name (.measure x m) (σ.int 64 false)
-    (σ.measureFacts ty m (st.termOf x) (.name (st.canon name))).zipIdx.foldl
+    (σ.fullMeasureFacts ty m (.name x) (.name (st.canon name))).zipIdx.foldl
       (fun st (f, i) => st.addFact s!"{name}:measure{i}" [] (.rel f) .measure) st
   | none => st
 
@@ -1208,10 +1208,10 @@ def atomicInvariant? (σ : StateSetting) (ty : σ.Ty) (value : String)
   guard (carriedFormed σ { consts := s.names } ty c)
   s.checkedValues σ { name := fun y => if y == binder then some value else none }
 
--- spec STATE-2 940ecf60246802cb
+-- spec STATE-2 333a951f2f75fcfe
 -- spec STATE-3 52421a05c886f5e5
-/-- The entry of an atomic statement's block, the statement's object's state
-being the root `root` of type `ty`: at each arrival the state is a root of
+/-- An atomic statement takes hold of its object, before its guard is evaluated,
+the object's state being the root `root` of type `ty`: at each arrival the state is a root of
 its own, `ver`, a version with no cases whose content the valuation gives,
 like a reference parameter's referent at entry, but known along no path: an
 ordinary root, compared whole with the store at each arrival, and no formal
