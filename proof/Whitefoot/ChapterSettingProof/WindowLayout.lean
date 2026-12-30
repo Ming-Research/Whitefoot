@@ -123,6 +123,15 @@ structure Viewed (I : ChapterInput) (t : Ty) (a : Owned) (v : View) : Prop where
   entry : ∀ z k, I.slot (.owned t) a z = some k →
     z.toNat < v.len ∧ a.at? [Layout.slots, k] = v.elems[z.toNat]?
 
+private theorem window_length_cell (cells : WindowCells I t s) :
+    I.measureCell (.owned t) "len" = some .lenExact := by
+  have all := rowOf_all (P := fun r => !L3.rowWindow r ||
+    decide ((r.measures.filter (· != .noMeasure)).find? (·.name == "len") = some .lenExact))
+    (by decide +kernel) I.inv t
+  have win : L3.rowWindow (rowOf I.inv t) = true := cells.window
+  simp only [win, Bool.not_true, Bool.false_or, decide_eq_true_eq] at all
+  exact all
+
 theorem viewed {v : View} (cells : WindowCells I t s)
     (view : (WindowLayout.machine s.isRing).view a = some v)
     (valid : ∀ i ∈ [Layout.cap, Layout.head], (a.wordAt i).isSome = true) :
@@ -131,13 +140,7 @@ theorem viewed {v : View} (cells : WindowCells I t s)
   obtain ⟨hl, hc, _⟩ := machine_view view
   have short : ∀ n, I.measureNat (.owned t) "len" a = some n → n ≤ v.len := by
     intro n hn
-    have cell : I.measureCell (.owned t) "len" = some .lenExact := by
-      have all := rowOf_all (P := fun r => !L3.rowWindow r ||
-        decide ((r.measures.filter (· != .noMeasure)).find? (·.name == "len") = some .lenExact))
-        (by decide +kernel) I.inv t
-      have win : L3.rowWindow (rowOf I.inv t) = true := cells.window
-      simp only [win, Bool.not_true, Bool.false_or, decide_eq_true_eq] at all
-      exact all
+    have cell := window_length_cell cells
     simp only [measureNat, cell] at hn
     have h : (a.numberAt Layout.len).map (fun m =>
       MeasureCell.bounded (measuresOf I.inv t) (constCapacityOf t) m .lenExact) = some n := hn
@@ -329,5 +332,51 @@ theorem typed_window_view (cells : WindowCells I t s) (typed : I.typed a (.owned
   | false =>
     rw [linear (cells.ring.trans ring)]
     rfl
+
+/-- A complete typed window reads the physical length without clamping
+it to a smaller value. The same descriptor witnesses its capacity bound. -/
+theorem window_length_words (cells : WindowCells I t s) (typed : I.typed a (.owned t) = true) :
+    ∃ n c, a.numberAt Layout.len = some n ∧ a.numberAt Layout.cap = some c ∧ n ≤ c ∧
+      I.chapterSetting.measure (.owned t) "len" a = some (n : Int) := by
+  have desc : I.describes t a = true := by
+    obtain ⟨el, he⟩ := Option.isSome_iff_exists.mp cells.layout.element
+    obtain ⟨parts, _, elem, _⟩ := element_spec (I := I) (t := t) he
+    obtain ⟨id, ts, cs, fs, rfl⟩ := cells.named
+    obtain ⟨hp, tag, ps, rfl⟩ := named_aggregate (I := I) typed (parts_no_handle (by rw [parts, Bool.or_true]))
+    have fit := proper_of_typed typed
+    unfold proper at fit
+    simp only [elem] at fit
+    have held := (Bool.and_eq_true_iff.1 fit).2
+    split at held
+    · rw [cells.noKey, Bool.false_and] at held
+      cases held
+    · exact (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 held).1).2
+    · cases held
+  obtain ⟨⟨v, view⟩, _⟩ := typed_window_view cells typed
+  obtain ⟨len, cap, _⟩ := machine_view view
+  change a.numberAt Layout.len = some v.len at len
+  refine ⟨v.len, v.cap, len, cap, (view_wf view).1, ?_⟩
+  have cell := window_length_cell cells
+  have member := List.mem_of_find?_eq_some
+    (show (measuresOf I.inv t).find? (·.name == "len") = some .lenExact from cell)
+  unfold describes at desc
+  simp only [Bool.and_eq_true] at desc
+  have admitted := List.all_eq_true.mp desc.1.2 _ member
+  obtain ⟨k, word⟩ := Option.isSome_iff_exists.mp desc.1.1.1
+  have eq : k = v.len := Option.some.inj ((Owned.wordAt_number word).symm.trans len)
+  subst k
+  change ((a.wordAt Layout.len).any fun n =>
+    MeasureCell.bounded (measuresOf I.inv t) (constCapacityOf t) n .lenExact == n) = true at admitted
+  rw [word] at admitted
+  change (MeasureCell.bounded (measuresOf I.inv t) (constCapacityOf t) v.len .lenExact == v.len) = true at admitted
+  have exactLen : I.measureNat (.owned t) "len" a = some v.len := by
+    simp only [measureNat, cell]
+    change (a.numberAt Layout.len).map (fun n =>
+      MeasureCell.bounded (measuresOf I.inv t) (constCapacityOf t) n .lenExact) = some v.len
+    rw [len]
+    exact congrArg some (eq_of_beq admitted)
+  change (I.measureNat (.owned t) "len" a).map Int.ofNat = _
+  rw [exactLen]
+  rfl
 
 end Kernel.ChapterInput
