@@ -135,9 +135,9 @@ The wf-agents engine can take a single ready work or a larger lot up to the decl
 
 ### decision waiting-works-are-prechecked-by-proof-yml
 [ci.full] precheck runs proof.yml on each waiting work before its turn, at most eight at once (precheck_most); a pass never stands in for the merge check and saves no build or timings.
-- rejected: an agent proposed starting with two prechecks, then eight after three batches; the architect rejected it for the owner, because the budget and the then-current 30 GB cap were confirmed, and eight returns failing works sooner (data: `research/investigations/test-economy/proof-build-cache.md`).
+- rejected: an agent proposed two prechecks, then eight after three batches; the architect rejected it for the owner, because the budget and former 30 GB cap allowed eight to report failures sooner (data: `research/investigations/test-economy/proof-build-cache.md`).
 - rejected: an agent proposed four works checked at once, to fit a 20-job limit; the architect rejected it for the owner, because about 16 jobs at eight works fit the standard-runner cap of 120 (a GitHub support letter, not in the repository), and eight returns failing works sooner.
-- rejected: an agent proposed saving a passed precheck's build and timings; the architect rejected it for the owner, because 815 MB saves would displace builds under the 30 GB cap then in force (data: `research/investigations/test-economy/lean-build-starts.md`; `research/investigations/lean-cache-size/README.md`).
+- rejected: an agent proposed keeping passed precheck builds and timings; the architect rejected it for the owner, because 815 MB saves could evict builds at the old 30 GB cap (data: `research/investigations/test-economy/lean-build-starts.md`; `research/investigations/lean-cache-size/README.md`).
 
 ### decision research-stays-out-of-daily-ci
 The correctness gate and the paired performance checks depend on no research program, script, fixture or dataset; what they need is moved into formal tests, and research runs only when asked.
