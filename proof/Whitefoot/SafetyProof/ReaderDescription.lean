@@ -1,4 +1,5 @@
 import Whitefoot.SafetyProof.ReaderCalls
+import Whitefoot.SafetyProof.SelectedMoments
 import Whitefoot.SafetyProof.ReaderReturns
 import Whitefoot.DescribeProof.StartsPrecede
 
@@ -79,8 +80,7 @@ theorem Transfers.partsAt (t : Transfers R src env start track m xs)
 the incoming history, before any question at its last machine. -/
 structure SelectedEffects (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
     (m : Machine SourcePt) (xs : List (Machine SourcePt)) : Prop where
-  back : ∀ s f, Ready m s f → Reader.Arrives (m :: xs) s f → ∀ t ends, R.Moment src m xs s f t ends →
-    ∀ state : State (R.setting src), ∀ x, BindingBack m f t ends state x
+  joined : ∀ s f, Ready m s f → Reader.Arrives (m :: xs) s f → JoinInterval R src m xs s f
   others : Others.OthersLocal R src m xs
   incoming : ArrivalsReached R src env start m xs
   objects : ∀ u ys, xs = u :: ys → ObjectPrefix.ObjectStep R src env m u ys
@@ -102,7 +102,8 @@ theorem selectedLocal {ms : Nat → Machine SourcePt} {ss : Nat → StepSource} 
   host := parts.host
   entry := parts.entry
   further := parts.further
-  back := effects.back
+  back := fun s f ready arrives _ _ moment =>
+    land.momentBack ready arrives (effects.joined s f ready arrives) moment
   others := effects.others
   incoming := effects.incoming
   prepares := fun s f ready comes => (noLaunchAt land s f ready comes.2).elim

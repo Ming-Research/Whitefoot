@@ -1,4 +1,5 @@
 import Whitefoot.SafetyProof.ReaderFrames
+import Whitefoot.DescribeProof.Moments
 
 /-! # The selected step out of the row preceding an arrival -/
 
@@ -27,7 +28,7 @@ theorem leftOn (h : LandsOn w permits src env start received ms ss n)
     ∃ i < n, made = ms i ∧ earlier = prior ms i ∧ ss i = .strand s ∧
       stepBy (R.started src start received) env made s = some (ms (i + 1)) ∧
       CaptureEdge (w.realized src env start received) made (.strand s) (ms (i + 1)) ∧
-      g.act = f.readAct := by
+      g.act = f.readAct ∧ (ms (i+1) :: made :: earlier) <:+ (ms n :: prior ms n) := by
   have path := h.inputs.path
   have own := (h.readsAt (row.before.trans (List.suffix_cons _ _)) row.ready).symm.trans row.own
   obtain ⟨next, _, sub, _, live, changed⟩ :=
@@ -49,7 +50,7 @@ theorem leftOn (h : LandsOn w permits src env start received ms ss n)
       exact changed (record_kept (h.inputs.reached lt) row.running other away step live)
     have edge := h.inputs.kept i lt
     rw [source] at step edge
-    exact ⟨i, lt, rfl, rfl, source, step, edge, own⟩
+    exact ⟨i, lt, rfl, rfl, source, step, edge, own, sub⟩
 
 end Kernel.LandsOn
 
@@ -90,3 +91,35 @@ theorem InputsOn.runsSince (h : R.InputsOn ms ss n) {x : Machine P} {later : Lis
 #print axioms Kernel.LandsOn.leftOn
 
 end Kernel.Realized
+
+namespace Kernel.LandsOn
+open PrefixInduction DescribeProof ReadyArrivalsProof
+
+/-- The row, pending releases and frame identifiers all come from this
+prefix. Only the interval spent waiting at a join is supplied separately. -/
+theorem momentBack {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
+    {env : Env} {start : EntryStart} {received : start.Formed}
+    {ms : Nat → Machine SourcePt} {ss : Nat → StepSource} {n : Nat}
+    (h : LandsOn w permits src env start received ms ss n) {s : StrandId} {f : Frame SourcePt}
+    (ready : Ready (ms n) s f) (arrives : Reader.Arrives (ms n :: prior ms n) s f)
+    (joined : JoinInterval R src (ms n) (prior ms n) s f)
+    {t : MomentView} {ends : List Root} (moment : R.Moment src (ms n) (prior ms n) s f t ends)
+    (state : State (R.setting src)) (x : String) : BindingBack (ms n) f t ends state x := by
+  refine moment_back_of_steps (env := env) (received := received) ⟨?_, ?_, ?_, ?_, joined⟩ ready moment state x
+  · rw [h.readsAt (List.suffix_refl _) ready]
+    obtain ⟨live, st, found, _, _, _, _, frames⟩ := ready
+    have ids := (h.inputs.frameIds (Nat.le_refl n) live (List.mem_of_find?_eq_some found)).2
+    exact (ids f (by rw [frames]; exact List.mem_cons_self)).trans (ExitOthers.strand_id found)
+  · intro u xs st g sub found mem
+    obtain ⟨i, _, rfl, _, turn⟩ := h.suffix sub
+    exact turn.inputs.free.stack turn.inputs.path.reaches found g mem
+  · intro u xs g st store events c row
+    obtain ⟨i, lt, rfl, rfl, _, step, _, _, sub⟩ := h.leftOn ready arrives row
+    exact ⟨ExitHistory.recording (h.inputs.reached lt), ms (i+1), sub, step⟩
+  · intro u xs st g callers found mode frames own sub none_
+    exact h.inputs.runsSince found mode frames own (prior ms n) (ms n) (actual h.inputs.path.run)
+      (List.suffix_refl _) sub ready.1 none_
+
+#print axioms momentBack
+
+end Kernel.LandsOn
