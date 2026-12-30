@@ -409,7 +409,7 @@ private def clearAtSource : Bool := Id.run do
 
 -- Distinguish the two pending owners and their walks before any
 -- release runs. The array has no unused slot.
-private def clearOwners : Bool := Id.run do
+private def clearOwners (collide : Bool) : Bool := Id.run do
   let ty := shared u8
   let slots := Ty.prelude "Slots" [ty] [.lit 2]
   let app : Prelude.Application := { id := "discard", name := "clear", types := [slots, ty] }
@@ -417,7 +417,7 @@ private def clearOwners : Bool := Id.run do
     { aliases := [], fns := [] } [app] [] | return false
   let a : ActId := ([], 1)
   let caller : ActId := ([], 0)
-  let p := Place.binding caller "w"
+  let p := if collide then Place.binding a "%cleared0" else Place.binding caller "w"
   let w := Owned.fullArray [.handle ([], 3), .handle ([], 7)]
   let st : Store := { roots := [(p.root, .owned w), (.binding a "window", .ref p)], acts := [a, caller] }
   let .ok out _ (.scopeExit ["%cleared0", "%cleared1"] [(x, fx), (y, fy)] next) :=
@@ -425,10 +425,15 @@ private def clearOwners : Bool := Id.run do
   let some (.owned vx) := out.get? x | return false
   let some (.owned vy) := out.get? y | return false
   let .ok _ [] (.ret [.unit]) := execRow {} (Code.rowAt c next a) out [] | return false
-  return x == Place.binding a "%cleared0" && y == Place.binding a "%cleared1" &&
+  let some (.owned final) := out.get? p | return false
+  let preserved := ((WindowLayout.machine false).view final).any (fun v => v.len == 0 && v.cap == 2)
+  return (if collide then final == vx && !preserved else preserved) && x == Place.binding a "%cleared0" && y == Place.binding a "%cleared1" &&
     fx vx == [([], 3)] && fy vy == [([], 7)] && next == resumePt 0
 
-#guard clearOwners
+#guard clearOwners false
+-- A malformed binding aliases the first release destination. The
+-- successful row alone does not imply that the empty window survives.
+#guard clearOwners true
 
 example {tys : List Ty} {vs : List Owned} {out : WinResult}
     (admits : (winClear.admits tys).isSome = true)
@@ -470,7 +475,11 @@ example {c : LinkedSites} {inv : Inventory} {inputs : Inputs} {apps : List Prelu
       ArgumentSteps (executionCells inv inputs) a reach s sel.fn.boundary.params hs es u ∧
       OperandReads reach u hs vs ws reads ∧
       row.eval Layouts.machine (sel.fn.boundary.params.map (·.type)) vs = some out ∧
-      out.windows.length = ws.length ∧ WindowExit (executionCells inv inputs) a
+      out.windows.length = ws.length ∧
+      execRow reach (windowEdits (executionCells inv inputs) row
+        (sel.fn.boundary.params.map (·.type)) a vs ws out (resumePt i)) u (([] ++ es) ++ reads) =
+          .ok t events ctl ∧
+      WindowExit (executionCells inv inputs) a
         (sel.fn.boundary.params.map (·.type)) row out (resumePt i) ctl :=
   (LinkedSites.window_entry linked index chosen lookup kept ran).2
 
