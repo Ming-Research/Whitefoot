@@ -123,6 +123,8 @@ structure Seen where
   /-- The call's resolved writes, the formals whose complete contents
   differ before it, and agreement on the parts seen after it. -/
   returnedWrites : Option (List (String × Path) × List String × Bool) := none
+  /-- The physical path and the corresponding path in the original range. -/
+  projectedWrites : List (String × Path × Option Path) := []
   /-- The holders read by the remaining acts to reach a place through a reference. -/
   through : List String
   /-- At a read of a holder just before forming a reference to a whole
@@ -336,7 +338,8 @@ private def projectedCall := calling bumpDecl "x: &[u64], i: u64"
   let bad := report "nested call beside a write" "f" besideCall fun ss =>
     held ss && (ss.flatMap fun e => e.2.filterMap (·.returnedWrites)) == [([("q^", [0, 1])], ["q^"], true)]
   let projected := report "nested call through a range" "f" projectedCall fun ss =>
-    held ss && (ss.flatMap fun e => e.2.filterMap (·.returnedWrites)) == [([("x^", [Layout.slots, 2])], [], true)]
+    held ss && (ss.flatMap fun e => e.2.filterMap (·.returnedWrites)) == [([("x^", [Layout.slots, 2])], [], true)] &&
+      (ss.flatMap fun e => e.2.flatMap (·.projectedWrites)) == [("x^", [Layout.slots, 2], some [1])]
   unless (bad ++ projected).isEmpty do throw (IO.userError ("nested call:\n" ++ "\n".intercalate (bad ++ projected)))
 
 /-- The referent's part passed to a call, and used after it. -/
