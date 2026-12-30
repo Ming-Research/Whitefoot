@@ -103,6 +103,138 @@ theorem host_bound_readable {R : Reader} {w : Witness R} {permits : HostPermits}
       ⟨old, i, ts, b, bound, BoundStates.uses_iff.mpr ⟨q, List.mem_append.mpr mem, root⟩⟩
   | _ => trivial
 
+/-- A declaration and an update observe the same surviving references
+between production of the answer and delivery to the caller. -/
+theorem result_arrival {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
+    {received : start.Formed} {w : Witness R} {permits : HostPermits}
+    (h : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    {m made atEnd : Machine SourcePt} {prior earlier : List (Machine SourcePt)}
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    {s : StrandId} {f g : Frame SourcePt} {strand : Strand SourcePt} {store : Store}
+    {events : List RowEvent} {fn : HostFn} {args : List Owned} {waits : Bool}
+    {dest : Place} {writes : List Place} {next : SourcePt}
+    {q : SPt} {pre tail : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    {st : State (R.setting src)} {inputs out : SValuation → Prop} {a1 a2 : ArrivalAt (R.setting src)}
+    {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
+    (ready : Ready m s f)
+    (row : CallRow R src prior s f.readAct made earlier g strand store events (.host fn args waits dest writes next))
+    (at_ : ArgumentsAt R src made earlier s g q pre info tail st inputs a1 out)
+    (kept : StoreKept R src (m :: prior) s made earlier g store events (.host fn args waits dest writes next)
+      (st.applyAll pre) info a1 out a2 params result atEnd)
+    (post : ResultGiven R src info a1 a2 params result)
+    (acts : Formed.ArgumentActs pre)
+    (host : HostGives R src made g strand store fn args writes params result.held
+      (env.inputs.hostWrites g.origin (made.counts g.origin).hostCalls))
+    (production : HostWrote (m :: prior) s made earlier g strand store events fn args waits dest writes next
+      result.held (env.inputs.hostWrites g.origin (made.counts g.origin).hostCalls) atEnd)
+    (replay : a2.store = hostWritten a1.store
+      (writes.zip (env.inputs.hostWrites g.origin (made.counts g.origin).hostCalls)))
+    (delivery : Arrivals.JoinWrite (Readable id s strand.holding) atEnd.trace m.trace dest)
+    {before after : Store}
+    (first : SameOn (Readable id s strand.holding) store before)
+    (puts : SerialMemberCalls.Puts before
+      (writes.zip (env.inputs.hostWrites g.origin (made.counts g.origin).hostCalls)) atEnd.store)
+    (last : SameOn (Readable id s strand.holding) atEnd.store after)
+    (put : after.put dest (some result.held) = some m.store)
+    (initially : ArgumentStoresAgree a1.store store events (.host fn args waits dest writes next))
+    (writable : ∀ c, dest.root ≠ .constant c) :
+    ∃ b : ArrivalAt (R.setting src), a2.sameBut b ∧ b.history = R.history src m.trace ∧
+      SameOn (Readable id s strand.holding) b.store m.store ∧
+      a2.store.put dest (some result.held) = some b.store ∧
+      historyAfter (callContinuation (R.setting src) (st.applyAll pre) info) a2 b dest
+      (some result.held) (.write dest) = true := by
+  have refs := host_refs h covered free so row host production at_ acts kept.same.2.1 replay
+  have current := newest_reached so.execution
+  have mine : f.readAct.1 = s := by
+    rw [Others.read_ready (h.runsAt free current).toLandsAt ready]
+    exact ready_own (h.runsAt free current).toLandsAt ready
+  obtain ⟨v, owned, _⟩ := post.typed.2.2
+  have reach := newest_reached (soFar_before so row.before).execution
+  rw [owned] at put
+  obtain ⟨u, saved, same⟩ := delivery_store h free reach row initially first puts last put
+  rw [← replay, ← owned] at saved
+  have constant : dest.root.isConstant = false := by
+    cases root : dest.root with
+    | constant c => exact absurd root (writable c)
+    | _ => rfl
+  let b : ArrivalAt (R.setting src) := { a2 with store := u, history := R.history src m.trace }
+  refine ⟨b, ⟨rfl, rfl, rfl, OwnWriteTaken.kept_constants saved constant⟩, rfl, same, saved, ?_⟩
+  rw [owned]
+  refine delivery.history_at h.validity kept.history rfl refs (fun _ => mine) ?_ v
+  intro r _ held _ last valid q mem
+  obtain ⟨i, bound⟩ := last valid
+  exact host_bound_readable h free so.execution row host production r.1 valid i _ _ bound q
+    (List.mem_append.mp mem)
+
+/-- A binding introduced for the result is fresh even after writing
+through arguments. Each continuation root retains its caller name. -/
+theorem host_bind {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
+    {received : start.Formed} {w : Witness R} {permits : HostPermits}
+    (h : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    {m made atEnd : Machine SourcePt} {prior earlier : List (Machine SourcePt)}
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    {s : StrandId} {f g : Frame SourcePt} {strand : Strand SourcePt} {store : Store}
+    {events : List RowEvent} {fn : HostFn} {args : List Owned} {waits : Bool}
+    {writes : List Place} {next : SourcePt}
+    {q : SPt} {pre rest : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    {st : State (R.setting src)} {inputs out : SValuation → Prop} {a1 a2 : ArrivalAt (R.setting src)}
+    {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
+    {x root ver : String}
+    (wf : (st.applyAll pre).WellFormed = true)
+    (formed : info.formedIn (st.applyAll pre) = true)
+    (ready : Ready m s f)
+    (row : CallRow R src prior s f.readAct made earlier g strand store events (.host fn args waits (.binding f.readAct root) writes next))
+    (at_ : ArgumentsAt R src made earlier s g q pre info (.declare x root info.result ver :: rest) st inputs a1 out)
+    (kept : StoreKept R src (m :: prior) s made earlier g store events (.host fn args waits (.binding f.readAct root) writes next)
+      (st.applyAll pre) info a1 out a2 params result atEnd)
+    (post : ResultGiven R src info a1 a2 params result)
+    (acts : Formed.ArgumentActs pre)
+    (host : HostGives R src made g strand store fn args writes params result.held
+      (env.inputs.hostWrites g.origin (made.counts g.origin).hostCalls))
+    (production : HostWrote (m :: prior) s made earlier g strand store events fn args waits (.binding f.readAct root) writes next
+      result.held (env.inputs.hostWrites g.origin (made.counts g.origin).hostCalls) atEnd)
+    (replay : a2.store = hostWritten a1.store
+      (writes.zip (env.inputs.hostWrites g.origin (made.counts g.origin).hostCalls)))
+    (delivery : Arrivals.JoinWrite (Readable id s strand.holding) atEnd.trace m.trace (.binding f.readAct root))
+    {before after : Store}
+    (first : SameOn (Readable id s strand.holding) store before)
+    (puts : SerialMemberCalls.Puts before
+      (writes.zip (env.inputs.hostWrites g.origin (made.counts g.origin).hostCalls)) atEnd.store)
+    (last : SameOn (Readable id s strand.holding) atEnd.store after)
+    (put : after.put (.binding f.readAct root) (some result.held) = some m.store)
+    (initially : ArgumentStoresAgree a1.store store events
+      (.host fn args waits (.binding f.readAct root) writes next))
+    (own : referentBinding root = none) :
+    let S := callContinuation (R.setting src) (st.applyAll pre) info
+    let d : Act (R.setting src) := .declare x root info.result ver
+    let vs := FromCall (st.applyAll pre) info a1 a2 result.held out
+    d.formedIn S = true → ∃ b : ArrivalAt (R.setting src), a2.sameBut b ∧
+      b.history = R.history src m.trace ∧ SameOn (Readable id s strand.holding) b.store m.store ∧
+      ActsTaken (R.setting src) S [d] a2 b vs (FromAct S d a2 b vs) := by
+  intro S d vs decl
+  obtain ⟨b, same, history, agree, saved, valid⟩ :=
+    result_arrival h covered free so ready row at_ kept post acts host production replay delivery
+      first puts last put initially (fun _ eq => nomatch eq)
+  have place : a2.place root = some (.binding f.readAct root) := by
+    rw [kept.same.2.1, at_.place, ← row.own]
+    exact reading_place own
+  refine ⟨b, same, history, agree,
+    ResultDeclaration.take_result h.laws wf formed decl post.typed place ?_ saved same valid⟩
+  have before := soFar_before so row.before
+  have others := Others.keeps_arrivals (h.lands free before.execution) covered before
+  have new := OwnWriteTaken.declared_new decl
+  intro r mem p loc
+  refine ov_overlaps_of_root fun eq => ?_
+  obtain ⟨old, prev, name⟩ := caller_roots h.laws acts.rootless wf formed r mem
+  rw [kept.same.2.1, at_.place, ← name] at loc
+  have binding := others.placed s g row.ready st at_.state old prev p loc
+    (.inl ⟨root, by rw [row.own]; exact eq⟩)
+  rw [name, row.own] at binding
+  rw [binding] at eq
+  exact new r mem (Root.binding.inj eq).2
+
 /-- Apply the host write-back judgment only at the post-parameter
 arrival. The separation proof uses that same store and result. -/
 theorem host_update {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
@@ -115,7 +247,7 @@ theorem host_update {R : Reader} {src : SourceProgram} {env : Env} {start : Entr
     {events : List RowEvent} {fn : HostFn} {args : List Owned} {waits : Bool}
     {dest : Place} {writes : List Place} {next : SourcePt}
     {q : SPt} {pre rest : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
-    {st : State (R.setting src)} {inputs out : SValuation → Prop} {a1 a2 b : ArrivalAt (R.setting src)}
+    {st : State (R.setting src)} {inputs out : SValuation → Prop} {a1 a2 : ArrivalAt (R.setting src)}
     {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
     {put : Act (R.setting src)} {ver : String}
     (wf : (st.applyAll pre).WellFormed = true)
@@ -138,28 +270,26 @@ theorem host_update {R : Reader} {src : SourceProgram} {env : Env} {start : Entr
     (replay : a2.store = hostWritten a1.store
       (writes.zip (env.inputs.hostWrites g.origin (made.counts g.origin).hostCalls)))
     (delivery : Arrivals.JoinWrite (Readable id s strand.holding) atEnd.trace m.trace dest)
-    (after : b.history = R.history src m.trace)
+    {before after : Store}
+    (first : SameOn (Readable id s strand.holding) store before)
+    (puts : SerialMemberCalls.Puts before
+      (writes.zip (env.inputs.hostWrites g.origin (made.counts g.origin).hostCalls)) atEnd.store)
+    (last : SameOn (Readable id s strand.holding) atEnd.store after)
+    (write : after.put dest (some result.held) = some m.store)
     (shape : (∃ root path, put = .write root path (.value info.result) ver) ∨
       ∃ ref path, put = .through ref path (.value info.result) ver)
-    (wrote : a2.store.put dest (some result.held) = some b.store) (same : a2.sameBut b) :
+    (writable : ∀ c, dest.root ≠ .constant c) :
     let S := callContinuation (R.setting src) (st.applyAll pre) info
     let vs := FromCall (st.applyAll pre) info a1 a2 result.held out
     put.formedIn S = true → FormsProof.FormalsNamed S →
-    ActsTaken (R.setting src) S [put] a2 b vs (FromAct S put a2 b vs) := by
+    ∃ b : ArrivalAt (R.setting src), a2.sameBut b ∧ b.history = R.history src m.trace ∧
+      SameOn (Readable id s strand.holding) b.store m.store ∧
+      ActsTaken (R.setting src) S [put] a2 b vs (FromAct S put a2 b vs) := by
   intro S vs ok named
-  have refs := host_refs h covered free so row host production at_ acts kept.same.2.1 replay
-  have current := newest_reached so.execution
-  have mine : f.readAct.1 = s := by
-    rw [Others.read_ready (h.runsAt free current).toLandsAt ready]
-    exact ready_own (h.runsAt free current).toLandsAt ready
-  have history : historyAfter S a2 b dest (some result.held) (.write dest) = true := by
-    obtain ⟨v, owned, _⟩ := post.typed.2.2
-    rw [owned]
-    refine delivery.history_at h.validity kept.history after refs (fun _ => mine) ?_ v
-    intro r _ held _ last valid q mem
-    obtain ⟨i, bound⟩ := last valid
-    exact host_bound_readable h free so.execution row host production r.1 valid i _ _ bound q
-      (List.mem_append.mp mem)
+  obtain ⟨b, same, after_, agree, wrote, history⟩ :=
+    result_arrival h covered free so ready row at_ kept post acts host production replay delivery
+      first puts last write given.2.2.2.2.1 writable
+  refine ⟨b, same, after_, agree, ?_⟩
   obtain ⟨typed, resolves⟩ := writesBack s f ready arrives made earlier g strand store events
     fn args waits dest writes next row q pre info put rest st inputs a1 out at_ given a2 params result atEnd kept post
   refine update_taken h.laws wf formed shape ok typed named post.typed wrote same history ?_
