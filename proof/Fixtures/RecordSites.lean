@@ -65,6 +65,8 @@ def stmt (x : StmtW) : StmtW :=
       | .ret es => .ret (es.map (expr s))
       | .give e => .give (expr s e)
       | .forLoop l b lo hi inner => .forLoop l b (atom s lo) (atom s hi) inner
+      | .atomicS hs k => .atomicS (hs.map fun h => { h with site := s h.site, source := place s h.source }) k
+      | .guardS e => .guardS (expr s e)
       | .ifS e a b => .ifS (expr s e) a b
       | .matchS e arms => .matchS (expr s e) (arms.map fun a => { a with site := s a.site })
       | k => k }
@@ -117,6 +119,7 @@ def required (r : RecordView) : RecordView :=
                 | .call c => .call { c with calleeSite := none }
                 | e => e)
             | .give (.call c) => .give (.call { c with calleeSite := none })
+            | .guardS (.call c) => .guardS (.call { c with calleeSite := none })
             | .ifS (.call c) a b => .ifS (.call { c with calleeSite := none }) a b
             | .matchS (.call c) arms => .matchS (.call { c with calleeSite := none }) arms
             | k => k } }

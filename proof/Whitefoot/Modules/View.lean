@@ -666,6 +666,14 @@ structure ArmW where
   site : Site
   deriving Repr, BEq, DecidableEq, Inhabited
 
+/-- One handle in written order. Its initializer is outside the scope of
+all the state bindings, including the ones written earlier [SHARE-2]. -/
+structure HandleW where
+  name : String
+  site : Site
+  source : PlaceW
+  deriving Repr, BEq, DecidableEq, Inhabited
+
 /-- A statement [GRAM-4], as chapter 6's rules read it. A statement that opens
 blocks names each by `inner`, so the block's statements are those whose scope
 is the statement's scope followed by `inner`.
@@ -699,6 +707,9 @@ inductive StmtKind where
   | brk (label : Option String)
   | cont (label : Option String)
   | ifS (e : ExprW) (inner other : Nat)
+  | atomicS (handles : List HandleW) (inner : Nat)
+  /-- The optional guard has its own point at the start of the inner scope. -/
+  | guardS (e : ExprW)
   | matchS (e : ExprW) (arms : List ArmW)
   deriving Repr, BEq, DecidableEq, Inhabited
 
@@ -804,6 +815,7 @@ inductive LocalSort where
   | contractDef
   | binding
   | armBinder
+  | atomicBinder
   | loopBinder
   | label
   deriving Repr, BEq, DecidableEq, Inhabited
@@ -906,6 +918,7 @@ def DeclView.localDecls (d : DeclView) : List LocalName :=
     | .letDestr _ _ bs _ _ _ => fields bs .binding 0 s.site
     | .forLoop l x _ _ inner => one x .loopBinder inner :: labelOf l inner
     | .loop l inner => labelOf l inner
+    | .atomicS hs inner => hs.map fun h => { (one h.name .atomicBinder inner) with site := h.site }
     | .matchS _ arms => arms.flatMap fun a =>
       match a.head with
       | .variant _ bs _ => fields bs .armBinder a.inner a.site

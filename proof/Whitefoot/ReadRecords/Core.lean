@@ -21,8 +21,6 @@ open Modules (FileId Site Use Role WTok ArgumentSites)
 /-- A source form the record view does not hold. Each prevents acceptance,
 and `Form.rule?` identifies those that require a rejection. -/
 inductive Form where
-  /-- An `atomic` statement [GRAM-4]. -/
-  | atomicStmt
   /-- An entry former written outside a postcondition [MSR-3]. -/
   | entryPlace
   /-- A record of the bound unit that the input does not give. -/
