@@ -73,6 +73,57 @@ theorem betweenStores {q : Place} (le : i ≤ p)
     exact (ih fun j lo hi => keep j lo (Nat.lt_succ_of_lt hi)).compose
       (keep n lower (Nat.lt_succ_self _))
 
+open PrefixInduction ReadyArrivalsProof
+
+private theorem historyAt (seq : Nat → Machine P) (n : Nat) :
+    ∀ k ≤ n, (fromStart (seq n :: prior seq n))[k]? = some (seq k) := by
+  have len : ∀ t, (prior seq t).length = t := by
+    intro t
+    induction t with
+    | zero => rfl
+    | succ t ih => simp [prior, ih]
+  induction n with
+  | zero =>
+    intro k le
+    obtain rfl : k = 0 := by omega
+    rfl
+  | succ n ih =>
+    intro k le
+    rw [prior, fromStart_cons, snoc_get]
+    have size : (fromStart (seq n :: prior seq n)).length = n + 1 := by
+      simp [fromStart, len]
+    rw [size]
+    rcases Nat.lt_or_eq_of_le le with lt | rfl
+    · rw [if_pos lt]
+      exact ih k (Nat.le_of_lt_succ lt)
+    · simp
+
+/-- Recover a ready row's arrival on the selected execution, including
+a resumed starter. Replaying the cut needs only agreement since that
+arrival, never across the join that delivered the new frame. -/
+theorem atArrival [Code C P] {c : C} {env : Env} {y : StrandId}
+    {f : Frame P} {st : Strand P} {out : Store} {events : List RowEvent} {why : String}
+    (run : RunTo c env ms p) (ready : Ready (ms p) y f) (found : (ms p).strand? y = some st)
+    (path : RowPrefix st.reach (Code.rowAt c f.point f.act) (ms p).store (.outside why) out events) :
+    ∃ j ≤ p, (∃ a ∈ arrivalsAt (fromStart (ms p :: prior ms p)) j, a.strand = y ∧ a.frame = f) ∧
+      (∀ k, j ≤ k → k ≤ p → (ms k).strand? y = some st) ∧
+      ((∀ a ∈ RowEvent.accesses events, ∀ k, j ≤ k → k < p →
+          StorePut.Agrees (ms k).store (ms (k+1)).store a.place) →
+        ∃ u, RowPrefix st.reach (Code.rowAt c f.point f.act) (ms j).store (.outside why) u events) := by
+  obtain ⟨j, le, arrived, same⟩ := ready_since_arrival C P c env _ (actual run)
+    p (ms p) y f (historyAt ms p p (Nat.le_refl _)) ready
+  refine ⟨j, le, arrived, ?_, ?_⟩
+  · intro k lo hi
+    have eq := same k lo hi
+    rw [historyAt ms p k hi, found] at eq
+    exact eq
+  · intro keep
+    obtain ⟨u, moved, _⟩ := AttemptReplay.prefixMatch (u := (ms j).store)
+      (fun a mem => betweenStores (ms := ms) (i := j) (p := p) le (keep a mem)) path
+    exact ⟨u, moved⟩
+
+#print axioms atArrival
+
 end
 
 variable {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
