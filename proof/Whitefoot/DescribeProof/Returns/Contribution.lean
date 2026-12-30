@@ -246,7 +246,8 @@ theorem node_declarations (h : DescribePremises w permits src env start received
   intro e mem
   have steps := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp (Bool.and_eq_true_iff.mp same).1 e mem)).2
   have plain := (h.summaries fn (ViewsProof.fn_name found).1).1 e mem
-  exact declaration_resolves steps plain
+  obtain ⟨ts, res, _⟩ := declaration_resolves (e := e) steps plain
+  exact ⟨ts, res⟩
 
 theorem edge_authority_at (h : DescribePremises w permits src env start received)
     (node : OwnWriteApart.NodeRow R w src m f i j body fn view n o)
