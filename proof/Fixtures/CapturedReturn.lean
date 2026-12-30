@@ -1,0 +1,78 @@
+import Fixtures.BodyReturns
+import Fixtures.SelectedReferences
+
+/-! # A postcondition on the count that a call argument captured [REF-4] -/
+
+namespace CapturedReturn
+
+open Kernel Fixture DeclaredPlaces StatementInstances ArrivalMoments SelectedReferences
+
+def sourceText := program
+  ("fn replace(r: &[u64], v: &Array<u64, 3>) -> made: u64 writes(v) contract {\n" ++
+   "  requires r^.len == 2_u64;\n  ensures r^.len == 2_u64;\n} {\n" ++
+   "  let fresh = array_filled::<u64, 3>(value: 9_u64);\n" ++
+   "  set v^ = fresh;\n  return 4_u64;\n}\n\n")
+  ["  let a = array_filled::<u64, 3>(value: 1_u64);",
+   "  let got = replace(r: &a[0_u64..2_u64], v: &a);", "  let again = got;"]
+
+structure Seen where
+  count : Option Int
+  emptyStore : Option Int
+  missing : Option Int
+  reads : List Bool
+  holds : List Bool
+  deriving Repr
+
+def observe : Except String Seen := do
+  let r ← followRun DeclaredPlaces.params sourceText
+  let σ := tracedOf r.d
+  let code : SourceCode := { source := r.src, params := r.prm }
+  let some decl := r.params.declared "replace" | throw "missing declaration"
+  let some (store, passed, h, rs, last) := r.carries.zipIdx.findSome? fun (k, i) => do
+    let g ← atPoint k.prev
+    let strand ← k.prev.strand? []
+    let .ok store _ (.call entry passed _ resume) :=
+      execRow strand.reach (Code.rowAt code g.point g.act) k.prev.store [] | none
+    guard (entry.fn == "replace")
+    let later := r.carries.drop (i + 1)
+    let (h, rs, last) ← BodyReturns.calleeEnd code g.act later
+    guard (later.any fun n => (atPoint n.prev).any fun f => f.act == g.act && f.point == resume)
+    return (store, passed, h, rs, last)
+    | throw "no completed call of replace"
+  let some (.range base es _) := passed.lookup "r" | throw "missing range"
+  let some (.ref p _) := passed.lookup "v" | throw "missing array"
+  unless base.toPlace == p && es.length == 2 && es.all (fun q =>
+      sameHeld (store.get? q) (some (.owned (.int 64 false 1))) &&
+      sameHeld (last.store.get? q) (some (.owned (.int 64 false 9)))) do
+    throw "wrong selection or replacement"
+  let params ← decl.ctx.params.mapM fun (x, ty) => do
+    let some held := passed.lookup x | throw s!"missing argument {x}"
+    return ({ name := x, root := .binding h.act (entryName x), held, ty } : RootEntry σ.toRelSetting)
+  let c := decl.contract
+  let result : RootEntry σ.toRelSetting :=
+    ⟨c.result, .binding h.act c.result, .owned (packResults rs), decl.resultTy⟩
+  let frame := returnFrame σ params result store last.store last.trace
+  let root := Root.binding h.act (entryName "r")
+  unless (lastBind last.trace root).isSome && !σ.refValid last.trace root do
+    throw "expected a bound range invalidated by replacement"
+  let len := Term.measure (.deref (.name "r")) "len"
+  let owed := owedAtExit c ⟨none⟩ false (fun _ => none)
+  unless owed.any (fun o => match o with
+    | .defined _ _ (.deref (.name "r")) => true
+    | _ => false) do throw "missing standalone prefix"
+  let empty := { last.store with roots := [] }
+  return {
+    count := evalInt σ.toRelSetting frame len
+    emptyStore := evalInt σ.toRelSetting { frame with entry := empty, now := empty } len
+    missing := evalInt σ.toRelSetting { frame with roots := frame.roots.filter (·.name != "r") } len
+    reads := owed.map (exitReads σ c frame)
+    holds := owed.map fun o => match o with
+      | .defined _ _ t => t.definedIn σ.toRelSetting frame
+      | .holds _ _ s _ => decideStated σ.toRelSetting frame s
+      | _ => false }
+
+#eval expectRun "captured count after whole replacement" (fun (s : Seen) =>
+  s.count == some 2 && s.emptyStore == some 2 && s.missing.isNone &&
+  s.reads == [true, true, true] && s.holds == [true, true, true]) observe
+
+end CapturedReturn
