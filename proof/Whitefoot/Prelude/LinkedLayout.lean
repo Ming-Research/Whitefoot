@@ -1,4 +1,4 @@
-import Whitefoot.Prelude.LinkedSites
+import Whitefoot.Prelude.LinkInputs
 import Whitefoot.Safety
 import Whitefoot.SiteStates
 
@@ -60,6 +60,45 @@ theorem same_entries {other : LinkedSites} {right : Inputs}
     (src : PointLayout SourcePt) :
     (c.layout src).entry = (other.layout src).entry := by
   simp only [layout, names leftLink, names rightLink]
+
+/-- Changing the release order can change a row's code. It preserves the
+complete domain of dispatch, including failed lookups and absent resumes. -/
+theorem same_layout {other : LinkedSites} {right : Inputs}
+    (leftLink : sourceDefinitions inv inputs apps = some c.definitions)
+    (rightLink : sourceDefinitions inv right apps = some other.definitions)
+    (base : PointLayout SourcePt) :
+    c.layout base = other.layout base := by
+  have tags := linkDefinitions_phases inv inputs right apps suppliedPt resumePt
+  unfold sourceDefinitions at leftLink rightLink
+  rw [leftLink, rightLink, Option.map_some, Option.map_some] at tags
+  have marked : (c.layout base).supplied = (other.layout base).supplied := by
+    funext q
+    change (suppliedRow? c.definitions q).map Prod.fst =
+      (suppliedRow? other.definitions q).map Prod.fst
+    cases point : suppliedPoint? q with
+    | none => simp [suppliedRow?, point]
+    | some pair =>
+      obtain ⟨i, first⟩ := pair
+      have phases := congrArg (fun xs : List Bool => xs[i]?) (Option.some.inj tags)
+      simp only [List.getElem?_map] at phases
+      cases l : c.definitions[i]? with
+      | none =>
+        have r : other.definitions[i]? = none := by
+          apply List.getElem?_eq_none
+          rw [linkDefinitions_length rightLink, ← linkDefinitions_length leftLink]
+          exact List.getElem?_eq_none_iff.mp l
+        simp [suppliedRow?, point, l, r]
+      | some d =>
+        obtain ⟨e, r, fn, _, _, _⟩ := linkDefinitions_same_instance leftLink rightLink l
+        rw [l, r, Option.map_some, Option.map_some] at phases
+        cases first with
+        | true => simp [suppliedRow?, point, l, r, fn]
+        | false =>
+          cases hd : d.after <;> cases he : e.after <;>
+            simp [hd, he, suppliedRow?, point, l, r, fn] at phases ⊢
+  have ent := same_entries leftLink rightLink base
+  change PointLayout.mk (c.layout base).site (c.layout base).entry (c.layout base).supplied = _
+  rw [ent, marked] <;> rfl
 
 /-- The declaration projected at this index wins the actual lookup,
 even when some other declaration could not be projected. -/
