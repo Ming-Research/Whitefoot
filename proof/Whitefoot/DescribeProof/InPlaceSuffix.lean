@@ -1,3 +1,5 @@
+import Whitefoot.DescribeProof.Forms.SetResult
+import Whitefoot.DescribeProof.Expressions.EdgeTypes
 import Whitefoot.DescribeProof.Forms.RootsApart
 import Whitefoot.DescribeProof.Forms.SpentRows
 import Whitefoot.DescribeProof.Forms.SecondRow
@@ -713,6 +715,90 @@ theorem second_binding_returns {expr : Tree} {x : String} {dest : SPos} {dc : De
   intro edge call called live domain a args at_ current slots
   exact second_binding_receives (ver := ver) op spent read item rowShape rfl h free known so.execution ready arrives
     row current kept writes mem rfl live called at_ slots
+
+open RootTypes in
+/-- A held operand changes the expression read by the row, but the
+assignment still targets the original place. Recover the declaration
+before reading the source type equation, and use roots after the call. -/
+theorem second_assignment_typed {p expr original : Tree} {dc : DeclaredCall (R.setting src)}
+    {q : SPt} {info : CallInfo (R.setting src)} {after tail : List (Act (R.setting src))}
+    {fuel : Nat} {tag resultName site : String} {nm : String → String}
+    (h : DescribePremises w permits src env start received)
+    (here : Here R src made earlier s g strand fn s0 initial inputs)
+    (moved : partMove? (scopeAt fn g.point.pos) s0.stmt = some move)
+    (listed : listStage? (R.params src) (R.source src) fn.name s0.stmt g.point.phase = none)
+    (kids : RowKids original s0.stmt)
+    (kind : move.stmt.prod = "set_stmt")
+    (target : move.stmt.kids.find? (·.prod == "place") = some p)
+    (rhs : move.stmt.kids.find? (·.prod == "expr") = some expr)
+    (decl : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name expr = some dc)
+    (at_ : ArgumentsAt R src made earlier s g q before info (after ++ tail) initial domain a args) :
+    let rd := heldReads move g.point.pos (scopeReads (R.params src) (R.stateParams src) (R.source src) fn g.point.pos)
+    let S := callContinuation (R.setting src) (initial.applyAll before) info
+    callInfoOf rd fuel dc nm resultName site = some (before, info) →
+    targetActs rd fuel tag info.result p = some after →
+    Walked fn g.point.pos move.written p ∧ p.prod = "place" ∧ SlotsApart S ∧
+    ∀ done act, done ++ [act] = after → act.WritesTyped (S.applyAll done) := by
+  intro rd S built writes
+  have oldKind := (Formed.partMove_prod moved).symm.trans kind
+  obtain ⟨p', e', read⟩ := set_second h.reads here.mem here.stands oldKind moved
+  have hp := Option.some.inj (read.target.symm.trans target)
+  have he := Option.some.inj (read.expr.symm.trans rhs)
+  subst p' e'
+  have rows := kids.rows
+  simp only [rowExprs, oldKind, read.expr0, Option.toList_some, List.cons.injEq, and_true] at rows
+  have orig : move.written expr = original := rows
+  subst original
+  have inside := (here.listed h.accepts h.reads).2.2
+  have written := row_written (root_of (stmt_derived h.reads here.mem here.stands))
+    (e := move.written expr) (by rw [kids.rows]; exact List.mem_cons_self)
+  obtain ⟨d, originalDecl, same⟩ := ListCalls.moved_declaration (dc := dc) moved kids written
+    (by simp only [rowExprs, kind, rhs, Option.toList_some, List.headD_cons]; exact decl)
+  have whole := unguarded (grown_at h.reads here.mem here.stands) (.inl (by rw [oldKind]; decide))
+  have live : Listed.erased true s0.stmt.prod = false := by rw [oldKind]; decide
+  have place := found_prod read.target0
+  have there := kid_place inside here.stands whole (List.mem_of_find?_eq_some read.target0) live place
+  have et := kid_typed inside here.stands whole (List.mem_of_find?_eq_some read.expr0) live (found_prod read.expr0)
+  have declared := ListCalls.declared_expr_type h.reads here.mem et (found_prod read.expr0) originalDecl
+  obtain ⟨rootTy, pageTy, map⟩ := map_read h.reads here.mem
+  obtain ⟨wf, typed⟩ := (coded R src h.accepts h.reads h.laws here.mem).rows
+    g.point here.named initial here.state here.caller
+  obtain ⟨_, pre, call⟩ := call_transfer h.accepts h.reads at_.into at_.state
+  have quiet : Formed.Rootless before := info_rootless (fun _ _ ⟨_, _⟩ arg => Formed.atom_rootless arg) built
+  obtain ⟨well, kept⟩ := call_typed h.laws wf typed pre (silent_wanted (rootless_silent quiet)) call
+  refine ⟨read.walked there, place, typed_slots_apart h.reads here.mem well kept, ?_⟩
+  have mem : move ∈ heldMoves (R.params src) (R.source src) fn g.point.pos g.point.phase := by
+    unfold heldMoves
+    rw [here.stands]
+    dsimp only
+    rw [listed]
+    exact Option.mem_toList.2 moved
+  have rooted : Rooted rd (nameTy (R.stateParams src) fn g.point.pos move rootTy) S := by
+    rcases (held_at h.reads here.mem map well kept mem).same with readHeld | gone
+    · exact second_rooted h.reads here.mem map inside well kept mem readHeld
+    refine rooted_by (words h.reads here.mem) inside (roots_typed h.reads here.mem map.toMapGiven well kept)
+      read.atoms (fun _ free => nameTy_scope free) ?_ read.names read.refers
+    intro x atom named ver ty lookup _
+    rw [gone (x, atom) (StateProof.mem_of_lookup _ named)] at lookup
+    cases lookup
+  have fit : Each Fit p := ((typed_fit h.reads here.mem _ there).kid (k := .node "atom" [p])
+    List.mem_cons_self).kid List.mem_cons_self
+  have base := read.place_typed (prm := R.params src) (src := R.source src) fit
+    (written_place h.reads h.laws here.mem map (scope_walks (prm := R.params src) (sp := R.stateParams src)
+      (src := R.source src) (f := fn) (pos := g.point.pos)).types (written_none rfl) rfl place there)
+  intro done act last
+  have formed := after_prefix h.accepts h.reads at_
+  unfold targetActs at writes
+  obtain ⟨⟨as, addr⟩, found, rest⟩ := Option.bind_eq_some_iff.1 writes
+  dsimp only at rest
+  obtain ⟨act', gives, rest⟩ := Option.bind_eq_some_iff.1 rest
+  cases rest
+  obtain ⟨rfl, eq⟩ := List.append_inj' last rfl
+  cases eq
+  refine target_written h.laws found gives well formed rooted base fun ty has => ?_
+  have expected := target_passed inside here.stands h.reads.types here.mem oldKind read.target0 read.expr0 ty has
+  apply (keeps_acts h.laws well (formed_append formed).1).value
+  rw [callContinuation_value h.laws (applyAll_wf h.laws wf pre) call, (info_result built).2, ← same, ← declared, expected]
 
 end SecondArrival
 
