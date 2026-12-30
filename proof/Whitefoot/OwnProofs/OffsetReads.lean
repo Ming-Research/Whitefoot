@@ -24,9 +24,9 @@ theorem dependency_lt {b : Body Ty} {n m : Nat} {p : RPlace Ty} {sp : Spell}
     rw [Body.offset?, Array.getElem?_eq_none h] at slot
     cases slot
   unfold Body.offsetsFormed at formed
-  have ok := List.all_eq_true.mp (Bool.and_eq_true.mp formed).2 n (List.mem_range.mpr lt)
+  have ok := List.all_eq_true.mp (Bool.and_eq_true_iff.mp formed).2 n (List.mem_range.mpr lt)
   rw [slot, Option.all_some] at ok
-  exact of_decide_eq_true (List.all_eq_true.mp (Bool.and_eq_true.mp ok).2 (.at m) child)
+  exact of_decide_eq_true (List.all_eq_true.mp (Bool.and_eq_true_iff.mp ok).2 (.at m) child)
 
 /-- With no composite declarations, resolution is the original walk,
 including simple bindings with sparse occurrence numbers. -/
