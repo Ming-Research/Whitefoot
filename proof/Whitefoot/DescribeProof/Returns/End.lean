@@ -239,7 +239,7 @@ theorem callee_ends (h : DescribePremises w permits src env start received)
     · exact (still.not_ready reach ready back).elim
     refine ⟨n, later, under, k, rest, store', events', rs, rfl, taken, found, frames, ran, lt, ?_⟩
     refine { before := List.suffix_refl _, ready := atRow, last := ?_, running := found, row := ⟨_, _, ran, rfl⟩ }
-    intro y past sub' later' _
+    intro y past sub' later' _ _
     have le := sub'.length_le
     simp only [List.length_cons] at le
     omega

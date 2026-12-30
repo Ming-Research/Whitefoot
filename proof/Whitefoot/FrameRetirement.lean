@@ -44,6 +44,21 @@ theorem pop (step : stepBy c env m s = some n) (found : m.strand? s = some st)
     · rw [ReplaySteps.rowMachine_strands] at changed
       exact ⟨_, put _ changed rfl, rfl⟩
 
+/-- The first cut after the pop interrupts the interval. In particular,
+even an identical ready frame in a later cut is a different invocation. -/
+theorem pop_breaks {before later : List (Machine P)}
+    (step : stepBy c env m s = some n) (found : m.strand? s = some st)
+    (empty : st.pending = []) (mode : st.mode = .run) (stack : st.frames = f :: below)
+    (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok out events (.ret results))
+    (inner : s ≠ [] ∨ below ≠ []) (suffix : (n :: m :: before) <:+ later) :
+    ¬ (FrameSlot.mk s st.frames.tail.length f.act).Through (m :: before) later := by
+  intro same
+  have liveAt := same.present n (m :: before) (List.suffix_cons _ _) suffix
+  obtain ⟨next, look, frames⟩ := pop step found empty mode stack row inner
+  have gone : below.reverse[below.length]? = none := List.getElem?_eq_none (by simp)
+  rw [stack, List.tail_cons] at liveAt
+  simp [live, frame?, look, frames, gone] at liveAt
+
 /-- No extension of this very history can reuse the old installation.
 The row-visible number and the stack depth may both recur. -/
 theorem retired {before later : List (Machine P)} {k : Nat}
@@ -53,10 +68,10 @@ theorem retired {before later : List (Machine P)} {k : Nat}
     (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok out events (.ret results))
     (inner : s ≠ [] ∨ below ≠ []) (suffix : (n :: m :: before) <:+ later) :
     (FrameSlot.mk s below.length f.act).born? later ≠ some k := by
-  obtain ⟨next, look, frames⟩ := pop step found empty mode stack row inner
-  apply interrupted birth (List.suffix_refl _) (List.suffix_cons _ _) suffix
-  have gone : below.reverse[below.length]? = none := List.getElem?_eq_none (by simp)
-  simp [live, frame?, look, frames, gone]
+  intro same
+  have ended := pop_breaks step found empty mode stack row inner suffix
+  rw [stack, List.tail_cons] at ended
+  exact ended ((born_iff birth ((List.suffix_cons _ _).trans suffix)).mp same)
 
 private theorem other_top {g : Frame P} (found : m.strand? s = some st)
     (stack : st.frames = g :: below) (different : g.act ≠ f.act) :
