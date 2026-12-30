@@ -199,8 +199,8 @@ inductive TypeWalkEnd where
   deriving DecidableEq, Repr
 
 /-- A byte subscript in the order its operand finishes. Both offsets count
-source reads, one per key. The inputs start at the root of
-the enclosing place. Replay must reach the subscript through that place
+source reads, one per key. The inputs start at the enclosing
+place or the first preceding operand in its list. Replay must reach the subscript through that place
 before it can evaluate the operand, even for an empty range. -/
 structure KeySite where
   operand : Tree
@@ -462,12 +462,29 @@ def element : Nat → KeyBase → List Tree → Walk T Unit
     | _ => outside "a range reference's referent read by a step other than a subscript"
 end
 
+/-- A later operand runs only if the preceding one returns. Extend just
+the sites of the tail, including those before a stop in that tail. -/
+def afterOperand {α : Type} (start : Nat) (first : ActId → (Held → Row Held) → Row Held)
+    (tail : Walk T α) : Walk T α :=
+  ExceptT.mk fun st =>
+    let out := (ExceptT.run tail).run st
+    let last := out.2
+    let extend := fun (site : KeySite) =>
+      { site with start, evaluate := fun act => first act fun _ => site.evaluate act }
+    (out.1, { last with sites := st.sites ++ (last.sites.drop st.sites.length).map extend })
+
+omit [DecidableEq T] in
+theorem afterOperand_run {α : Type} (start : Nat) (first : ActId → (Held → Row Held) → Row Held)
+    (tail : Walk T α) (tape : Tape T) :
+    Walk.run (afterOperand start first tail) tape = Walk.run tail tape := rfl
+
 /-- The kinds of atoms' values, in order (`withAtoms`). -/
 def atoms (fuel : Nat) : List Tree → Walk T (List (Kind T))
   | [] => pure []
   | a :: as => do
+    let start := (← get).offset
     let κ ← atom x tc prm src scope fuel a
-    let κs ← atoms fuel as
+    let κs ← afterOperand start (fun act => withAtom prm src act scope fuel a) (atoms fuel as)
     pure (κ :: κs)
 
 /-- The reads of an atomic statement's handles, each a value of a handle's
@@ -542,8 +559,9 @@ def expr (fuel : Nat) (e : Tree) : Walk T (Kind T) :=
 def exprs (fuel : Nat) : List Tree → Walk T (List (Kind T))
   | [] => pure []
   | e :: rest => do
+    let start := (← get).offset
     let κ ← expr x tc prm src scope fuel e
-    let κs ← exprs fuel rest
+    let κs ← afterOperand start (fun act => withExpr prm src act scope fuel e) (exprs fuel rest)
     pure (κ :: κs)
 
 /-- The evaluation of named arguments, after which a call's row enters its
