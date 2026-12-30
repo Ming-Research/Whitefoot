@@ -66,4 +66,13 @@ private def released := bound.perform (.leave "alias")
 #guard !(bound.holdersOf "left").isEmpty && !bound.temporaryReference "left"
 #guard (released.holdersOf "left").isEmpty && !released.temporaryReference "left"
 
+-- Probe the direct-name fallback alone, with a supplied memo and placement.
+-- This does not assert coverage or reachability of the resulting arrival.
+private def directSource (target : String) : Bool :=
+  let (_, a, _) := exchanging 0 1
+  let memo := [(released.canon "left", some (Held.ref (pl target)))]
+  validReferenceSource released { a with place := fun _ => some (pl "p") } memo "left" false
+
+#guard directSource "xs" && !directSource "i"
+
 end ExchangeOffsetCases

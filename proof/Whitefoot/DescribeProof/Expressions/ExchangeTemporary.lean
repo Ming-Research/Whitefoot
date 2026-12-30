@@ -57,6 +57,22 @@ theorem exchange_unbound (laws : StateLaws σ) {bs : List (Act σ)}
     exact ih (wellFormed_iff.2 well) formed.2 (fun a ha => args a (List.mem_cons_of_mem _ ha))
       (has_of_sub adds.nodes has_) (temporary_step laws wf formed.1 (args op List.mem_cons_self) has_ temp)
 
+/-- At an unheld operand the direct-name alternative must be checked
+against the operand's placement, even if the canonical node is fresh. -/
+theorem exchange_unheld_source {a : ArrivalAt σ} {v : SValuation} {ref : String} {g : Held}
+    (empty : S.holdersOf ref = []) (valid : referenceValid S a v ref = true)
+    (content : contentIn (evalAll σ v S) (S.canon ref) = some g) :
+    (∃ p, a.place ref = some p ∧ σ.refValid a.history p.root = true ∧ a.store.get? p = some g) ∨
+    (S.temporaryReference (S.canon ref) = true ∧ ((a.place ref).bind a.store.get?).isNone = true) := by
+  rcases Bool.or_eq_true_iff.1 valid with named | temp
+  · left
+    unfold heldReferenceValid validReferenceSource at named
+    simp only [empty, List.isEmpty_nil, ↓reduceIte, Bool.false_and, Bool.false_eq_true] at named
+    obtain ⟨p, loc, checks⟩ := (Option.any_eq_true _ _).1 named
+    rw [Bool.and_eq_true, Bool.and_eq_true] at checks
+    exact ⟨p, loc, checks.1.1, (sameHeld_eq checks.2).trans content⟩
+  · exact .inr (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 temp).1)
+
 private theorem absent_after {s t : Store} (empty : Emptied s t) {p : Place}
     (none_ : (s.get? p).isNone = true) : (t.get? p).isNone = true := by
   rcases empty.roots p.root with same | gone
