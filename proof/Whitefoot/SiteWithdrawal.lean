@@ -363,23 +363,123 @@ private theorem failures (s : HeaderWalkState src) (point : SPt) :
     dsimp only
     split <;> rfl
 
-/-- A round only appends failures, even when a transfer has no state. -/
-private theorem appended (xs : List SPt) (s : HeaderWalkState src) :
-    ∃ extra, (xs.foldl (headerWalker src fn m c) s).2.2 = s.2.2 ++ extra := by
+/-- Count occurrences in the original table. Several entries may have
+the same key, but losing that key removes all of them from the bound. -/
+private def candidates (fn : String) (m : SoloMember) (c : SrcCode (siteStateSetting src)) :=
+  c.table.flatMap fun (p, i) => match i with
+    | .header _ _ h =>
+      if m.holds fn p then h.invariants.zipIdx.map (fun x => (p, x.2)) else []
+    | _ => []
+
+private theorem count_candidates :
+    (candidates fn m c).length = innerInvariants fn m c := by
+  unfold candidates innerInvariants
+  induction c.table with
+  | nil => rfl
+  | cons row rows ih =>
+    obtain ⟨p, i⟩ := row
+    rw [List.flatMap_cons, List.length_append, ih, List.map_cons, List.sum_cons]
+    cases i <;> try rfl
+    cases mine : m.holds fn p <;> simp [mine]
+
+private theorem candidate_mem {p e : SPt} {acts : List (Act (siteStateSetting src))}
+    {h : HeaderInfo} {inv : HeaderInvariant} {k : Nat}
+    (listed : (p, Into.header e acts h) ∈ c.table)
+    (mine : m.holds fn p = true) (item : (inv, k) ∈ h.invariants.zipIdx) :
+    (p, k) ∈ candidates fn m c := by
+  refine List.mem_flatMap.mpr ⟨_, listed, ?_⟩
+  simp only [mine, ↓reduceIte]
+  exact List.mem_map.mpr ⟨(inv, k), item, rfl⟩
+
+private theorem listed_header {p e : SPt} {acts : List (Act (siteStateSetting src))}
+    {h : HeaderInfo} (edge : SymCode.into c p = .header e acts h) :
+    (p, Into.header e acts h) ∈ c.table := by
+  change ((c.table.find? (·.1 == p)).map (·.2)).getD (.step p []) = _ at edge
+  cases found : c.table.find? (·.1 == p) with
+  | none => simp [found] at edge
+  | some pair =>
+    obtain ⟨q, i⟩ := pair
+    have same : (q == p) = true := List.find?_some found
+    have key := eq_of_beq same
+    subst q
+    rw [found] at edge
+    change i = .header e acts h at edge
+    subst i
+    exact List.mem_of_find?_eq_some found
+
+private def Adds (keys old new : List (SPt × Nat)) : Prop :=
+  ∃ extra, new = old ++ extra ∧ ∀ x ∈ extra, x ∈ keys ∧ x ∉ old
+
+private theorem Adds.refl (keys old : List (SPt × Nat)) : Adds keys old old :=
+  ⟨[], (List.append_nil _).symm, by simp⟩
+
+private theorem Adds.trans {keys a b d : List (SPt × Nat)}
+    (first : Adds keys a b) (second : Adds keys b d) : Adds keys a d := by
+  obtain ⟨xs, rfl, left⟩ := first
+  obtain ⟨ys, rfl, right⟩ := second
+  refine ⟨xs ++ ys, List.append_assoc _ _ _, ?_⟩
+  intro x mem
+  rcases List.mem_append.mp mem with hx | hy
+  · exact left x hx
+  · exact ⟨(right x hy).1, fun old => (right x hy).2 (List.mem_append_left _ old)⟩
+
+private theorem base_adds (s : HeaderWalkState src) (p : SPt) :
+    Adds (candidates fn m c) s.2.2 (headerWalker src fn m c s p).2.2 := by
+  rw [failures]
+  cases edge : SymCode.into c p <;> simp only [headerBase] <;> try exact Adds.refl _ _
+  split
+  · exact Adds.refl _ _
+  · rename_i active
+    have mine : m.holds fn p = true := by
+      cases eq : m.holds fn p with
+      | true => rfl
+      | false => simp [eq] at active
+    rw [List.partition_eq_filter_filter]
+    refine ⟨_, rfl, ?_⟩
+    intro x mem
+    obtain ⟨mapped, fresh⟩ := List.mem_filter.mp mem
+    obtain ⟨⟨inv, k⟩, item, rfl⟩ := List.mem_map.mp mapped
+    exact ⟨candidate_mem (listed_header edge) mine (List.mem_filter.mp item).1,
+      by simpa using fresh⟩
+
+private theorem walk_adds (xs : List SPt) (s : HeaderWalkState src) :
+    Adds (candidates fn m c) s.2.2 (xs.foldl (headerWalker src fn m c) s).2.2 := by
   induction xs generalizing s with
-  | nil => exact ⟨[], (List.append_nil _).symm⟩
-  | cons x xs ih =>
-    obtain ⟨tail, eq⟩ := ih (headerWalker src fn m c s x)
-    rw [List.foldl_cons, eq, failures]
-    cases SymCode.into c x <;> simp only [headerBase] <;> try exact ⟨tail, rfl⟩
-    split
-    · exact ⟨tail, rfl⟩
-    · rw [List.partition_eq_filter_filter]
-      exact ⟨_, List.append_assoc _ _ _⟩
+  | nil => exact Adds.refl _ _
+  | cons p xs ih =>
+    exact Adds.trans (base_adds (fn := fn) (m := m) (c := c) s p)
+      (ih (headerWalker src fn m c s p))
+
+private theorem round_adds (dropped : List (SPt × Nat)) :
+    Adds (candidates fn m c) dropped (underived src fn m c dropped) := by
+  have base : Adds (candidates fn m c) dropped (headerWalk src fn m c dropped c.order).2.2 :=
+    walk_adds (fn := fn) (m := m) (c := c) c.order ([], [], dropped)
+  apply Adds.trans base
+  simp only [underived]
+  refine ⟨_, rfl, ?_⟩
+  intro x mem
+  obtain ⟨⟨p, i⟩, listed, lost⟩ := List.mem_flatMap.mp mem
+  cases i <;> simp only at lost <;> try contradiction
+  split at lost
+  · contradiction
+  · rename_i active
+    have mine : m.holds fn p = true := by
+      cases eq : m.holds fn p with
+      | true => rfl
+      | false => simp [eq] at active
+    obtain ⟨⟨inv, k⟩, item, hit⟩ := List.mem_filterMap.mp lost
+    dsimp only at hit
+    split at hit
+    · cases hit
+    · rename_i rejected
+      cases hit
+      refine ⟨candidate_mem listed mine item, ?_⟩
+      intro old
+      exact rejected (Bool.or_eq_true_iff.mpr (.inl (by simpa using old)))
 
 private theorem persist (xs : List SPt) (s : HeaderWalkState src) :
     s.2.2 ⊆ (xs.foldl (headerWalker src fn m c) s).2.2 := by
-  obtain ⟨_, eq⟩ := appended (fn := fn) (m := m) (c := c) xs s
+  obtain ⟨_, eq, _⟩ := walk_adds (fn := fn) (m := m) (c := c) xs s
   rw [eq]
   intro x mem
   exact List.mem_append_left _ mem
@@ -465,14 +565,6 @@ namespace Kernel.SiteWithdrawal
 variable {src : Source} {fn : String} {m : SoloMember} {c : SrcCode (siteStateSetting src)}
   {dropped : List (SPt × Nat)}
 
-private theorem round_append (src : Source) (fn : String) (m : SoloMember)
-    (c : SrcCode (siteStateSetting src)) (dropped : List (SPt × Nat)) :
-    ∃ extra, underived src fn m c dropped = dropped ++ extra := by
-  obtain ⟨lost, eq⟩ := appended (fn := fn) (m := m) (c := c) c.order ([], [], dropped)
-  change (headerWalk src fn m c dropped c.order).2.2 = dropped ++ lost at eq
-  simp only [underived, eq, List.append_assoc]
-  exact ⟨_, rfl⟩
-
 /-- Recover the input of the last executed round. This also holds for
 a truncated walk and makes no assertion of stability at zero fuel. -/
 theorem last_round (src : Source) (fn : String) (m : SoloMember)
@@ -483,7 +575,7 @@ theorem last_round (src : Source) (fn : String) (m : SoloMember)
   | _ fuel ih =>
     rw [undrawn]
     dsimp only
-    obtain ⟨extra, eq⟩ := round_append src fn m c dropped
+    obtain ⟨extra, eq, _⟩ := round_adds (fn := fn) (m := m) (c := c) dropped
     split
     · rename_i same
       rw [eq, List.length_append] at same
@@ -521,5 +613,76 @@ theorem last_batches {before after : List SPt} {p e : SPt} {fuel k : Nat}
     fun _ _ next => next_checked listed mine candidate kept next⟩
 
 #print axioms last_batches
+
+end Kernel.SiteWithdrawal
+
+namespace Kernel.SiteWithdrawal
+
+variable {src : Source} {fn : String} {m : SoloMember} {c : SrcCode (siteStateSetting src)}
+
+private theorem headers_settle (fuel : Nat) (dropped : List (SPt × Nat))
+    (room : left (candidates fn m c) dropped < fuel) :
+    let final := undrawn src fn m c fuel dropped
+    underived src fn m c final = final := by
+  induction fuel generalizing dropped with
+  | zero => omega
+  | succ n ih =>
+    change underived src fn m c (undrawn src fn m c (n + 1) dropped) =
+      undrawn src fn m c (n + 1) dropped
+    rw [undrawn]
+    dsimp only
+    obtain ⟨more, eq, valid⟩ := round_adds (fn := fn) (m := m) (c := c) dropped
+    split
+    · rename_i same
+      rw [eq, List.length_append] at same
+      have empty : more = [] := List.length_eq_zero_iff.mp (by omega)
+      simp [eq, empty]
+    · rename_i progress
+      apply ih
+      have nonempty : more ≠ [] := by
+        intro empty
+        apply progress
+        simp [eq, empty]
+      have less := (decreases _ _ _ valid).2 nonempty
+      rw [eq]
+      omega
+
+/-- The budget used by enterAlone and withheldFrom suffices even with
+prior withdrawals, repeated table keys and repeated back-edge failures. -/
+theorem headers_stable (src : Source) (fn : String) (m : SoloMember)
+    (c : SrcCode (siteStateSetting src)) (dropped : List (SPt × Nat)) :
+    let final := undrawn src fn m c (innerInvariants fn m c + 1) dropped
+    underived src fn m c final = final := by
+  apply headers_settle
+  rw [← count_candidates]
+  exact Nat.lt_succ_of_le (List.length_filter_le _ _)
+
+/-- Recheck each retained index under the final exclusions. A successful
+header lookup supplies the table occurrence for the back-edge checks. -/
+theorem stable_batches {before after : List SPt} {p e : SPt} {k : Nat}
+    {acts : List (Act (siteStateSetting src))} {h : HeaderInfo} {inv : HeaderInvariant}
+    {old : List (SPt × Nat)}
+    (order : c.order = before ++ p :: after)
+    (edge : SymCode.into c p = .header e acts h)
+    (mine : m.holds fn p = true) (candidate : (inv, k) ∈ h.invariants.zipIdx)
+    (kept : (p, k) ∉ undrawn src fn m c (innerInvariants fn m c + 1) old) :
+    let final := undrawn src fn m c (innerInvariants fn m c + 1) old
+    (∃ st, (headerWalk src fn m c final before).1.lookup e = some st ∧
+      ({ h with invariants := [inv] } : HeaderInfo).batch.all
+        (siteDerivationFor src c (baseBatchState (siteActs st acts) h)) = true) ∧
+    ∀ q back, (q, back) ∈ (c.nexts.lookup p).getD [] →
+      ∃ st, (headerWalk src fn m c final c.order).1.lookup q = some st ∧
+        ({ h with invariants := [inv] } : HeaderInfo).batch.all
+          (siteDerivationFor src c (nextBatchState (siteActs st back) h)) = true := by
+  let final := undrawn src fn m c (innerInvariants fn m c + 1) old
+  have checked : (p, k) ∉ underived src fn m c final := by
+    have fixed : underived src fn m c final = final := headers_stable src fn m c old
+    rw [fixed]
+    exact kept
+  exact ⟨base_checked order edge mine candidate checked,
+    fun _ _ next => next_checked (listed_header edge) mine candidate checked next⟩
+
+#print axioms stable_batches
+#print axioms headers_stable
 
 end Kernel.SiteWithdrawal
