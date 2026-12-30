@@ -198,8 +198,32 @@ inductive TypeWalkEnd where
   | stops
   deriving DecidableEq, Repr
 
-/-- A walk over what the reads still to come give. -/
-abbrev Walk (T α : Type) := StateT (Tape T) (Except TypeWalkEnd) α
+/-- A byte subscript in the order its operand finishes. Both offsets count
+source reads, one per key. The operand is evaluated with the very scope,
+parameters and fuel of the source step, including for a direct range. -/
+structure KeySite where
+  operand : Tree
+  start : Nat
+  stop : Nat
+  evaluate : ActId → Row Held
+
+/-- Keep the sites already visited even when a later walk stops. -/
+structure WalkState (T : Type) where
+  rest : Tape T
+  offset : Nat := 0
+  sites : List KeySite := []
+
+abbrev Walk (T α : Type) := ExceptT TypeWalkEnd (StateM (WalkState T)) α
+
+/-- The ordinary typing projection, independent of all runtime widths. -/
+def Walk.run {T α : Type} (w : Walk T α) (tape : Tape T) : Except TypeWalkEnd (α × Tape T) :=
+  let (result, st) := (ExceptT.run w).run { rest := tape }
+  result.map fun a => (a, st.rest)
+
+/-- The same traversal gives the operand evaluations for the ownership
+correspondence. No site is guessed from the machine's flattened reads. -/
+def Walk.sites {T α : Type} (w : Walk T α) (tape : Tape T) : List KeySite :=
+  ((ExceptT.run w).run { rest := tape }).2.sites
 
 namespace Walk
 variable {T : Type} [DecidableEq T]
@@ -213,22 +237,26 @@ def untyped {α : Type} : Walk T α := throw .fault
 
 /-- The kind the next read or consumption gives. -/
 def next : Walk T (Kind T) := do
-  match ← get with
+  let st ← get
+  match st.rest with
   | some .keyByte :: _ => untyped
-  | some κ :: rest => set rest; pure κ
+  | some κ :: rest => set { st with rest, offset := st.offset + 1 }; pure κ
   | _ => untyped
 
 /-- Go past a read whose value the row does not look at. -/
 def skip : Walk T Unit := do
-  match ← get with
+  let st ← get
+  match st.rest with
   | some .keyByte :: _ => untyped
-  | _ :: rest => set rest
+  | _ :: rest => set { st with rest, offset := st.offset + 1 }
   | [] => untyped
 
 /-- Only the subscript that evaluated the range may take its block. -/
-def keyBlock : Walk T Unit := do
-  match ← get with
-  | some .keyByte :: rest => set rest
+def keyBlock (operand : Tree) (start : Nat) (evaluate : ActId → Row Held) : Walk T Unit := do
+  let st ← get
+  match st.rest with
+  | some .keyByte :: rest =>
+    set { rest, offset := st.offset + 1, sites := st.sites ++ [⟨operand, start, st.offset, evaluate⟩] }
   | _ => untyped
 
 /-- The next read gives a word, or the row ends with the text. -/
@@ -381,8 +409,12 @@ def steps : Nat → List Tree → Walk T Unit
             | none => outside "a subscript waits for part L4"
           else outside "a subscript offset that is no u64"
         | some .bytes => do
+          let start := (← get).offset
           match ← atom fuel a with
-          | .run false => do keyBlock; steps fuel rest
+          | .run false =>
+            keyBlock a start fun act =>
+              withAtom prm src act scope fuel a fun h => .finish (.goto h)
+            steps fuel rest
           | _ => untyped
         | some .set => outside "entries selected outside a borrow"
     | _ => outside "a place step of no form"

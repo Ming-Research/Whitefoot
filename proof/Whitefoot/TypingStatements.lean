@@ -39,6 +39,42 @@ structure KeyFormation where
   places : List Place
   selectors : List Place
 
+/-- Replay just the operand, supplying the read answers of the reached
+prefix. Finishing with an extra answer or running out before the end gives
+no range. A write supplies no input. -/
+def KeySite.replay : Row Held → List Held → Option Held
+  | .read _ k, h :: rest | .consume _ k _, h :: rest => replay (k h) rest
+  | .write _ _ row, hs => replay row hs
+  | .finish (.goto h), [] => some h
+  | _, _ => none
+
+/-- Expand a source offset using the widths of earlier formations. Earlier
+sites inside the current operand count towards its end but not its start. -/
+def KeySite.offset (prior : List (Nat × Nat)) (n : Nat) : Nat :=
+  prior.foldl (fun count entry => if entry.1 < n then count - 1 + entry.2 else count) n
+
+/-- The operand's real answers determine the range, including the order of
+places. A partial prefix can stop inside the operand. -/
+def KeySite.formation (site : KeySite) (pt : SourcePt) (act : ActId)
+    (prior : List (Nat × Nat)) (answers : List Held) : Option KeyFormation := do
+  let start := offset prior site.start
+  let stop := offset prior site.stop
+  guard (stop ≤ answers.length)
+  let .range b ps deps ← replay (site.evaluate act) ((answers.take stop).drop start) | none
+  return ⟨pt, prior.length, site.operand, b, ps, deps⟩
+
+/-- Visit sites in evaluation order. The first unformed key ends the
+prefix. Two consecutive empty keys advance the ordinal twice. -/
+def KeySite.formations (pt : SourcePt) (act : ActId) (answers : List Held) :
+    List KeySite → List (Nat × Nat) → List (Nat × KeyFormation)
+  | [], _ => []
+  | site :: rest, prior =>
+    match site.formation pt act prior answers with
+    | none => []
+    | some block =>
+      (offset prior site.stop, block) ::
+        formations pt act answers rest (prior ++ [(site.stop, block.places.length)])
+
 namespace KeyFormation
 
 /-- Observe the result of the atom in the byte branch of `withSteps`.
@@ -278,7 +314,7 @@ def TestAnswers (tc : TypeCells T) (holding : List ObjId) : Test → Tape T → 
 
 /-- A walk over a tape finds no typing fault. -/
 def Walk.sound {α : Type} (w : Walk T α) (tape : Tape T) : Bool :=
-  match StateT.run w tape with
+  match Walk.run w tape with
   | .error .fault => false
   | _ => true
 
@@ -308,7 +344,7 @@ structure SourceTyped {T K : Type} [DecidableEq T] (x : SourceTypes T) (code : S
     nodeOf pt = some (fn, j) → nodeAt? tc bodies pr fn j = some (c, a, node) →
     site pt = some (name, i) → fns.fn? name = some f → f.body = some b → i ≠ b.normalExit → i ≠ b.returnSink →
     operandType (b.node i) = some t →
-    match StateT.run (operandWalk x tc code pt) (nodeTape kw c (x.runs fn) a node) with
+    match Walk.run (operandWalk x tc code pt) (nodeTape kw c (x.runs fn) a node) with
     | .ok (κ, _) => κ = .value t
     | .error e => e = .stops
 
@@ -324,7 +360,7 @@ def TypedRowEnds {T : Type} [DecidableEq T] (x : SourceTypes T) (tc : TypeCells 
     ∀ (o : ObjId) (h : Atomic) (n : SourcePt) (seen : List Held),
       (code.rowAt pt act).MayFinish (.atomicBegin o h n) → TestGoes tc tape (h.test seen)) ∧
   ∀ κ : Kind T,
-    (match StateT.run (operandWalk x tc code pt) tape with
+    (match Walk.run (operandWalk x tc code pt) tape with
       | .ok (κ', _) => κ' = κ
       | .error e => e = .stops) →
     Hands tc (fun a => κ.admits tc a.2) tape (sourceOperand code pt act)

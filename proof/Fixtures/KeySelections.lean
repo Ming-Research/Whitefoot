@@ -264,7 +264,7 @@ private def walksKey (text : String) (input : Tape OwnFixture.T) : Bool := Id.ru
   let x := { types with literal := fun _ => some OwnFixture.cells.word }
   let scope := ["t", "names", "key", "hi"].map fun n => (n, n)
   let suffix : Tape OwnFixture.T := [some (.value "bool")]
-  match StateT.run (Walk.place x OwnFixture.cells prm src scope 60 p) (some .ref :: input ++ suffix) with
+  match Walk.run (Walk.place x OwnFixture.cells prm src scope 60 p) (some .ref :: input ++ suffix) with
   | .ok (_, rest) => decide (rest = suffix)
   | .error _ => false
 
@@ -279,6 +279,29 @@ private def walksKey (text : String) (input : Tape OwnFixture.T) : Bool := Id.ru
    walksKey "t^[&names[0_u64..1_u64]]" (savedKeyTape 1),
    walksKey "t^[&names[0_u64..1_u64]]" [none]]
   [true, true, true, true, false, false, false, false, false]
+
+/-- Use the atom recorded by the real walk. Both the saved range and the
+direct upper endpoint can change width without changing the walk. -/
+private def replayKey (text : String) (input : Tape OwnFixture.T) (answers : List Held) :
+    Option (Nat × Nat × Nat) := do
+  let (src, atom) ← atomOf text
+  let [p] := atom.kids | none
+  let prm := { params with key := fun _ _ => some .bytes }
+  let x := { types with literal := fun _ => some OwnFixture.cells.word }
+  let scope := ["t", "names", "key", "hi"].map fun n => (n, n)
+  let walk := Walk.place x OwnFixture.cells prm src scope 60 p
+  let sites := Walk.sites walk (some .ref :: input)
+  let [(n, block)] := KeySite.formations { fn := "main", pos := [0] } act
+    (.ref (at_ "table") :: answers) sites [] | none
+  return (n, block.ordinal, block.places.length)
+
+#eval OwnFixture.expectEq "source occurrences use the range supplied at this prefix"
+  (let direct := replayKey "t^[&names[0_u64..hi]]" [some (.value OwnFixture.cells.word), some .keyByte]
+   let saved := replayKey "t^[key]" (savedKeyTape 1)
+   [direct [], direct [.owned (.int 64 false 0)], direct [.owned (.int 64 false 2)],
+    saved [], saved [.range (at_ "names").run []], saved [.range (at_ "names").run [at_ "a", at_ "b"]],
+    replayKey "t^[&names[0_u64..0_u64]]" [some .keyByte] []])
+  [none, some (2, 0, 0), some (2, 0, 2), none, some (2, 0, 0), some (2, 0, 2), some (1, 0, 0)]
 
 private def ran (set : Prelude.KeySet) (text : String) : Option (Row Unit × RowResult Unit) := do
   let (src, atom) ← atomOf text
