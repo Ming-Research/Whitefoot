@@ -23,4 +23,12 @@ example {c : MemberCtx} {p : SPos} {entry : Bool} {fn : String} {args : List (St
       (entryAccesses c p entry fn args)).length]? = some { use := .write, place := none } :=
   belowWrite_at decl selected writes below
 
+example {c : MemberCtx} {p : SPos} {entry : Bool} {kids : List Tree}
+    {fn : String} {g : SourceFn} {i fuel : Nat} {a : FootAccess SitePlace}
+    (resolve : resolveCall c.prm c.src (.node "call" kids) = .function fn)
+    (source : c.src.fn? fn = some g)
+    (effect : (c.calleeRow p entry fn (namedArgs g kids))[i]? = some a) :
+    (c.treeAccesses p (fuel+1) entry (.node "call" kids))[(ownCallEntries kids).length + i]? = some a :=
+  callTree_at resolve source effect
+
 end WriteCalls
