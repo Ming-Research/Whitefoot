@@ -773,6 +773,16 @@ example :
       (EntryAnchors.Supports loanBody lentFrozen (StartState.before loanCode)) :=
   Kernel.EntryArguments.external (c := loanCode) loanArguments (kept_of_check (by decide +kernel))
 
+example : EntriesTyped.FrozenBinding frozenCells loanStore loanRT lentFrozen.act "r" "u64" ∧
+    EntriesTyped.FrozenBinding frozenCells loanStore loanRT lentFrozen.act (entryName "r") "u64" := by
+  obtain ⟨formed, kept, typed⟩ := checked_start (tc := frozenCells) (b := loanBody) (s := lentFrozen)
+    (callerTy := fun _ => "Shared") (objectTy := fun _ => "u64") (by decide +kernel) (one_walk rfl)
+  refine HandleOrigin.frozen_bindings formed typed kept
+    (fun _ _ held => Machine.start_root?_of_holds (c := loanCode) held) ?_ loanArguments List.mem_cons_self
+  intro x v mem
+  cases List.mem_singleton.mp mem
+  rfl
+
 private def keptTypes : Root → Option T :=
   stackRootTy readsAfterRelease.prog { startTypes with caller := fun _ => some "Shared" }
     [] (afterHandle keepsFrozen)

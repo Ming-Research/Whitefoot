@@ -313,6 +313,39 @@ theorem frozen_position {b : Body T} {s : Store} {rt : Root → Option T}
   rw [atRoot]
   exact (RowOperands.route_congr unchanged _ _ _ rfl).trans address
 
+/-- The reference parameter and its saved copy start with the same
+physical type path. Only the original parameter supplies the caller
+source, even when another argument has an equal selection. -/
+theorem frozen_bindings {b : Body T} {s : Store} {rt : Root → Option T}
+    {support : String → Held → Prop}
+    (formed : start.Formed) (typed : StartTyped tc (some b) start callerTy objectTy)
+    (kept : FrozenKept b start)
+    (roots : ∀ r h, start.Holds r h → s.root? r = some h)
+    (decl : ∀ x v, (x, v) ∈ start.caller → rt (.binding ([], 0) x) = some (callerTy x))
+    (args : EntryArguments tc s rt b start.act start.args support)
+    {x : String} {t : T} (param : (x, t, BindMode.ref) ∈ b.params) :
+    EntriesTyped.FrozenBinding tc s rt start.act x t ∧
+    EntriesTyped.FrozenBinding tc s rt start.act (entryName x) t := by
+  obtain ⟨h, arg, copy, _⟩ := entry_pair args.names args.copies param
+  obtain ⟨z, sel, _⟩ := args.selections x t param h arg
+  have shape : z.wellFormed = true := by
+    have ref := (args.values.reference x t param h arg).1
+    cases h with
+    | owned => cases sel
+    | ref => cases sel; rfl
+    | range => cases sel; exact ref.1
+  have position : z.inFrozen = true → EntriesTyped.SupportedPosition tc s rt t z := by
+    intro inside
+    change z.storage.root.isFrozen = true at inside
+    obtain ⟨o, root⟩ : ∃ o, z.storage.root = .frozen o := by
+      cases eq : z.storage.root <;> simp [eq, Root.isFrozen] at inside
+      exact ⟨_, rfl⟩
+    obtain ⟨_, _, _, _, head, replay⟩ :=
+      frozen_position formed typed kept roots decl param arg sel root
+    exact replay _ _ .refl head
+  exact ⟨.of_selection (roots _ _ (.arg arg)) sel shape position,
+    .of_selection (roots _ _ (.arg copy)) sel shape position⟩
+
 /-- Check each occurrence, even if another path also names this object. -/
 theorem start_occurrence (formed : start.Formed)
     (types : EntryCreationTypes start nodes objectTy initial) {t : T} {v : Owned}

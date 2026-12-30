@@ -910,18 +910,9 @@ private theorem route_word (law : LawfulCells tc) (fit : FitsIfPresent tc st tc.
     obtain ⟨n, ok⟩ := fit _ get
     cases n <;> simp [fitsF, word] at ok
 
-private def FrozenBinding (tc : TypeCells Ty) (st : Store) (rt : Root → Option Ty)
-    (act : ActId) (x : String) (t : Ty) : Prop :=
-  ∀ h, st.root? (.binding act x) = some h →
-    match h with
-    | .ref q _ => q.root.isFrozen = true → EntriesTyped.SupportedPosition tc st rt t (.one q)
-    | .range base es _ => (base.root.isFrozen = true ∨ ∃ q ∈ es, q.root.isFrozen = true) →
-        EntriesTyped.SupportedPosition tc st rt t (.elems base es)
-    | _ => True
-
 private theorem binding_routes {x : String} (law : LawfulCells tc) (plain : StaticBare st)
     (typed : bindingTyped tc st rt act t x = true ∨ bindingWord tc st rt act t x = true)
-    (external : FrozenBinding tc st rt act x t) : BindingRoutes tc st rt act x t := by
+    (external : EntriesTyped.FrozenBinding tc st rt act x t) : BindingRoutes tc st rt act x t := by
   intro h get sel matchSel fit
   have support := external h get
   cases h with
@@ -966,7 +957,7 @@ private theorem initial_routes {C P : Type} [Code C P] {R : SeqRun C P Ty} {m : 
   have support : ∀ x u,
       ((∃ h ∈ a.holders, h.invalid = none ∧ h.name = x ∧ b.decl? x = some (u, .ref)) ∨
        ∃ y, x = entryName y ∧ (y, u, BindMode.ref) ∈ b.params ∧ b.inRow y = true) →
-      FrozenBinding R.tc m.store (R.rootTy strand.frames m.store) f.act x u := by
+      EntriesTyped.FrozenBinding R.tc m.store (R.rootTy strand.frames m.store) f.act x u := by
     -- Requires typed support at the specific valid holder or saved argument.
     sorry
   unfold refsTyped at refs

@@ -261,6 +261,40 @@ def SupportedPosition (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty)
   | .elems base es => ∃ a e, SupportedRoute tc s rt base a ∧ tc.elem a = some e ∧
       tc.rangeElem? t = some e ∧ ∀ q ∈ es, SupportedRoute tc s rt q e
 
+/-- Both a live holder and a used entry copy need the actual position
+when their referent is in frozen storage. -/
+def FrozenBinding (tc : TypeCells Ty) (st : Store) (rt : Root → Option Ty)
+    (act : ActId) (x : String) (t : Ty) : Prop :=
+  ∀ h, st.root? (.binding act x) = some h →
+    match h with
+    | .ref q _ => q.root.isFrozen = true → SupportedPosition tc st rt t (.one q)
+    | .range base es _ => (base.root.isFrozen = true ∨ ∃ q ∈ es, q.root.isFrozen = true) →
+        SupportedPosition tc st rt t (.elems base es)
+    | _ => True
+
+omit [DecidableEq Ty] in
+theorem FrozenBinding.of_selection {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
+    {act : ActId} {x : String} {t : Ty} {h : Held} {z : Sel}
+    (get : s.root? (.binding act x) = some h) (sel : h.sel? = some z)
+    (shape : z.wellFormed = true)
+    (support : z.inFrozen = true → SupportedPosition tc s rt t z) :
+    FrozenBinding tc s rt act x t := by
+  intro v found
+  have eq := Option.some.inj (found.symm.trans get)
+  subst h
+  cases v with
+  | owned => cases sel
+  | ref => cases sel; exact support
+  | range base es ks =>
+    cases sel
+    intro inside
+    apply support
+    rcases inside with frozen | ⟨q, mem, frozen⟩
+    · exact frozen
+    obtain ⟨_, eq⟩ := (ov_range_ok (r := base.root) (b := base) (es := es) (keys := []) shape).1 q mem
+    rw [eq] at frozen
+    exact frozen
+
 theorem SupportedPosition.of_addresses {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
     {fromStore : Store} {source : Root → Option Ty} {t : Ty} {z : Sel}
     (project : ∀ q : Place, q.root = z.storage.root →
