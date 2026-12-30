@@ -66,10 +66,11 @@ structure Found where
   localWrite : Bool := false
   bothFrames : Bool := false
   otherRead : Bool := false
+  slices : List (SPos × Bool × Bool) := []
 
 instance : Append Found where
   append a b := ⟨a.wrong ++ b.wrong, a.uncovered + b.uncovered, a.outside + b.outside, a.indices ++ b.indices,
-    a.localWrite || b.localWrite, a.bothFrames || b.bothFrames, a.otherRead || b.otherRead⟩
+    a.localWrite || b.localWrite, a.bothFrames || b.bothFrames, a.otherRead || b.otherRead, a.slices ++ b.slices⟩
 
 /-- The machine each member was launched into. -/
 abbrev Launches := List (StrandId × Machine SourcePt)
@@ -115,6 +116,44 @@ def readsOther (c : SiteCode) (m : Machine SourcePt) (y s : StrandId) (f : Frame
     operandToldTest x (b.stands y f.act) m f.act.holds p accs &&
     !operandToldTest x (fun _ => none) m f.act.holds p accs
 
+/-- Compare the literal index in the saved range with the next element.
+Only the single-index case is needed for this comparison. -/
+def atElement (b : Begun) (y : StrandId) (a : ActId) (shift : Nat) (q : SitePlace) : Option Place := do
+  let .refParam r := q.place.root | b.stands y a q
+  let some (.range ..) := b.machine.store.get? (.binding a (entryName r)) | b.stands y a q
+  let [.index _ (.at i)] := q.place.steps | none
+  let .lit n ← q.offsets[i]? | none
+  let .one z ← concretize siteCells (fun _ => n + shift) b.machine.store a q.place | none
+  return z
+
+/-- The actual access must fail the old check and the shifted control.
+For the addition, require the very same read in the independent evaluation. -/
+def sliceChecks (c : SiteCode) (m : Machine SourcePt) (y s : StrandId) (f : Frame SourcePt)
+    (now : Option Begun) (accs : List Access) : List (SPos × Bool × Bool) := Id.run do
+  let some b := now | return []
+  unless b.point.fn == "paint" do return []
+  let some x := c.calleeCtx? b.point.fn | return []
+  let some (.range _ [first, second] _) := b.machine.store.get? (.binding f.act (entryName "r")) | return []
+  let right := atElement b y f.act 0
+  let wrong := atElement b y f.act 1
+  let p := b.point.pos
+  let operand := fun (a : Access) => Id.run do
+    let body := MemberCtx.body c.base.params c.base.source x.f "p"
+    let some t := body.stmt? p | return false
+    let some pi := posInfo x.f p | return false
+    let some st := m.strand? s | return false
+    let h :: _ := st.frames | return false
+    let [atom] := body.operandsAt p t | return false
+    let .ok _ evs _ := execRow st.reach (c.operandRow b.point h.act pi atom) m.store [] | return false
+    let reads := RowEvent.accesses evs
+    let test := fun stands => operandToldTest body stands m f.act.holds p reads
+    return reads.contains a && test right && !test wrong && !test (b.stands y f.act)
+  return (accs.filter (·.place == first)).map fun a =>
+    let told := c.tells x b.point
+    let covers := fun stands => told.any fun u => u.coversTest stands a first
+    (p, a.writes, !races m.trace && first != second && !calleeAccessCovered c m y f now a &&
+      covers right && !covers wrong && (p != [1] || operand a))
+
 def judge (c : SiteCode) (when_ : When) (l : Launches) (t : Table) (m m' : Machine SourcePt) (s : StrandId) : Found :=
   ((called m (when_ == .oldFrames)).filter fun (_, _, strand) => strand == s).foldl (init := {}) fun found (y, f, _) =>
     let now := (t.next y f.act m s).map fun b =>
@@ -156,7 +195,8 @@ def judge (c : SiteCode) (when_ : When) (l : Launches) (t : Table) (m m' : Machi
         accs.any fun a => a.writes && !f.act.holds (m.standsFor a.place).root &&
           calleeAccessCovered c m y f now a &&
           (m.calledFrames y s).any fun h => h.point.fn == "put" && calleeAccessCovered c m y h (t.next y h.act m s) a
-      otherRead := readsOther c m y s f }
+      otherRead := readsOther c m y s f
+      slices := sliceChecks c m y s f now accs }
 
 /-- Member `y` alone from its launch. -/
 def alone (c : SiteCode) (when_ : When) (env : Env) (l : Launches) (y : StrandId) :
@@ -351,12 +391,20 @@ def missed (what : String) (source : Source) (when_ : When) : List String :=
 
 #eval show IO Unit from do
   let found := shown.flatMap (fun (what, source) => problems what source) ++
-    problems "shifted slice" sliced ++
     missed "call members counted as function bodies" nestedCalls .oldFrames ++
     problems "two calls inside a called function" nestedCalls (checkParent := true) ++
     problems "another parameter beside a saved value" externalOperand (checkOperand := true) ++
     problems "a callee whose call changes a subscript" changed true ++
     missed "read at the launch" computed .launch
+  unless found.isEmpty do throw <| IO.userError ("\n".intercalate found)
+
+#eval show IO Unit from do
+  let want := [([0], false, true), ([0], true, true), ([1], false, true)]
+  let found := (run (siteCodeOf (codeOf sliced)) .row).flatMap fun (how, taken, runs) =>
+    checkWrapped how taken runs fun label f =>
+      let expected := if label == how then want ++ want else want
+      if f.slices == expected && f.uncovered == expected.length && f.wrong.length == expected.length / 3 * 4 then []
+      else [s!"{label} slice accesses {reprStr f.slices}, failures {reprStr f.wrong}"]
   unless found.isEmpty do throw <| IO.userError ("\n".intercalate found)
 
 /-- The programs whose members accumulate in a called function. -/
