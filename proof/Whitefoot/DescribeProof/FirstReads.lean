@@ -1,7 +1,7 @@
 import Whitefoot.SourceNames
 import Whitefoot.SourceArguments
 import Whitefoot.SourceStarts
-import Whitefoot.SyntaxProof.Compose
+import Whitefoot.ReadTreesProof
 import Whitefoot.DescribeProof.Others
 
 /-!
@@ -14,7 +14,7 @@ binding in scope is a hidden one, since `#` begins no token [FORM-3]. So such
 a row lists no slot, as a site's own row does (`member_begins`).
 
 - `Tree.Every`, of the names that do not begin with `#`, holds of the
-  declarations a record derives (`reads_unhashed`).
+  declarations of a source read truly (`reads_unhashed`).
 - `Begins` says of a row's first access that its root satisfies a condition,
   which the rows that evaluate operands keep (`begins_call`).
 - The row of a point control comes to from another statement, or of a call
@@ -100,15 +100,12 @@ theorem reads_unhashed {σ : StateSetting} {src : Source} {prm : RowParams} {sp 
     {bound : List (String × Owned)} (reads : StateReading src prm sp bound) {f : SourceFn} (hf : f ∈ src.fns) :
     FnNamesOf Unhashed f := by
   obtain ⟨d, hd, _, rfl⟩ := reads.functions f hf
-  obtain ⟨kind, bs, tree, toks, derived, item, hitem, hmem⟩ := reads.derived d hd
-  have whole : tree.Every Unhashed := by
-    obtain ⟨hall, hflat, hder⟩ := RenderInv.judgeRecord_derived derived
-    obtain ⟨_, htt⟩ := (recognitionExact _ toks).1 (RenderInv.start_isSome kind) tree hder
-    intro x hx
-    refine shaped_unhashed (RenderInv.judged_tokens lexShaped hall x ?_).1
-    rw [hflat, ← htt]
-    exact hx
-  exact SourceNames.readFn_names (SourceNames.kid (SourceNames.kid whole hitem) hmem)
+  refine SourceNames.readFn_names fun x hx => ?_
+  rcases Bool.or_eq_true_iff.1 ((reads.derived d hd).tokens x hx) with h | h
+  · exact shaped_unhashed h
+  · show x.text.toList.head? ≠ some '#'
+    rw [ReadTrees.given_head h]
+    decide
 
 /-! ## The first access of a row -/
 
