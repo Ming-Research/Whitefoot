@@ -1081,3 +1081,15 @@ example (prm : RowParams) (src : Source) (f : SourceFn) (path : List SoloMember)
   SiteWithdrawal.stable_solo prm src f path m
 
 end SiteCertificates
+
+namespace SiteCertificates
+open Kernel
+
+/-- The iteration changes its header and removes its back edges. Even
+with further withdrawals, every transfer still sees earlier inputs. -/
+example (prm : RowParams) (src : Source) (f : SourceFn) (q : SPos) (w : Withheld)
+    (order : SymCode.Ordered (siteSym prm src f)) :
+    SymCode.Ordered (withheldCode prm src f [.iteration q] w) :=
+  SoloTable.ordered_path prm src f [.iteration q] w order (by simp [SoloTable.Entrance])
+
+end SiteCertificates
