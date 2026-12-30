@@ -169,20 +169,42 @@ def Body.keyOperand? (b : Body Ty) (i : Sym) : Option (RPlace Ty) :=
   | some x => some (keyPlace x)
   | none => b.directKeys.lookup i
 
-/-- The judgment of the keys a written place reads: evaluating a map's
-subscript reads the bytes its reference names [OP-4], so a use of that
-reference while it is invalid is [REF-2]'s rejection. A step inside a
-reference variable's own target was judged at its formation. -/
-def keyRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option OwnRejection :=
+/-- Interpret direct operands in capture order. Each definition sees
+the interpretation of the preceding definitions only. The caller
+supplies the leaves and chooses what to compute at each use. -/
+def foldKeyOrigins {α : Type} (make : (Sym → α) → Sym → RPlace Ty → α) :
+    List (Sym × RPlace Ty) → (Sym → α) → Sym → α
+  | [], env => env
+  | (i, p) :: rest, env =>
+    foldKeyOrigins make rest fun j => if j = i then make env i p else env j
+
+/-- Check each immediate operand and the dependencies of that operand.
+Saved references have no written steps below their holder. -/
+def checkKeySteps (c : Ctx Ty) (st : AState Ty) (inner : Sym → Option OwnRejection)
+    (p : RPlace Ty) : Option OwnRejection :=
   (writtenSteps c p).2.findSome? fun
-    | .key i => (c.body.keyOperand? i).bind (placeRejection c st)
+    | .key i => ((c.body.keyOperand? i).bind (placeRejection c st)).or (inner i)
     | _ => none
+
+/-- The judgment of the keys a written place reads. Check the current
+holders and live bindings even for an empty key [OP-4, REF-2]. Only
+definitions reached from this place contribute rejections. -/
+def keyRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option OwnRejection :=
+  checkKeySteps c st (foldKeyOrigins (fun earlier _ q => checkKeySteps c st earlier q)
+    c.body.directKeys (fun _ => none)) p
+
+theorem checkKeySteps_at {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty} {i : Sym}
+    {inner : Sym → Option OwnRejection} (clean : checkKeySteps c st inner p = none)
+    (step : .key i ∈ (writtenSteps c p).2) :
+    (c.body.keyOperand? i).bind (placeRejection c st) = none ∧ inner i = none := by
+  apply Option.or_eq_none_iff.mp
+  exact List.findSome?_eq_none_iff.mp clean (.key i) step
 
 theorem key_operand_valid {c : Ctx Ty} {st : AState Ty} {p q : RPlace Ty} {i : Sym}
     (clean : keyRejection c st p = none) (step : .key i ∈ (writtenSteps c p).2)
     (origin : c.body.keyOperand? i = some q) : placeRejection c st q = none := by
-  have valid : (c.body.keyOperand? i).bind (placeRejection c st) = none :=
-    List.findSome?_eq_none_iff.mp clean (.key i) step
+  unfold keyRejection at clean
+  have valid := (checkKeySteps_at clean step).1
   rw [origin] at valid
   exact valid
 

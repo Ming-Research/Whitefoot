@@ -765,7 +765,7 @@ theorem keys_valid (ok : keyRejection c a p = none) : ∀ x, KeyRef c p x → Fi
   have key : placeRejection c a (keyPlace x) = none :=
     key_operand_valid ok step (by simp [Body.keyOperand?, var])
   have none_ : keyRejection c a (keyPlace x) = none := by
-    unfold keyRejection
+    unfold keyRejection checkKeySteps
     rw [key_below through]
     rfl
   exact (FirstEvent.access (Option.or_eq_none_iff.mpr ⟨key, none_⟩)).1 x through
