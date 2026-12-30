@@ -1213,6 +1213,18 @@ end SiteCertificates
 namespace SiteCertificates
 open Kernel
 
+/-- On the actual rewritten path, only a retained call can use the
+final round to discharge the check at its argument state. -/
+example (prm : RowParams) (src : Source) (f : SourceFn) (path : List SoloMember)
+    (m : SoloMember) (p : SPt) (inside : m.holds f.name p = true) :
+    let w := m.withheld src f.name (soloCode prm src f path)
+    let code := withheldCode prm src f path w
+    ∀ before info st, (p, before, info) ∈ code.owedCalls → p ∉ w.calls →
+      (siteStatesOf code (siteDerivationFor src code)).lookup p = some st →
+      callRejection (siteDerivationFor src code) (some (siteActs st before)) [] info = none := by
+  intro w code before info st owed retained lookup
+  exact SiteWithdrawal.solo_call_checked prm src f path m inside owed retained lookup
+
 /-- Call requirements and carried parameter invariants use ordinary
 row selection even when the site also checks scaled certificates. -/
 example {src : Source} (c : SrcCode (siteStateSetting src)) (st : State (siteStateSetting src))
