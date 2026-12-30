@@ -261,6 +261,28 @@ private def suppliedAddresses : Bool := Id.run do
 
 #guard suppliedAddresses
 
+-- A prior resolution belongs to one caller and token. A new choice
+-- there takes priority, including when its index is missing.
+private def retainedTargets : Bool := Id.run do
+  let inv := Inventory.of []
+  let tc := executionCells inv {}
+  let some host := host? "std::process::exit_status" | return false
+  let app : Prelude.Application :=
+    { id := "filled", name := "array_filled", types := [u8], consts := [.lit 1] }
+  let some [d] := sourceDefinitions inv {} [app] | return false
+  let prior := linkedParams (CallForms.params []) tc [app] [d.fn]
+    [(("main", 1), .host host), (("other", 1), .supplied 0), (("main", 2), .host host)]
+  let linked := linkedParams prior tc [app] [d.fn] [(("main", 2), .supplied 1)]
+  let stale := linkedParams prior tc [] [] []
+  let renamed := linkedParams prior tc [{ app with id := "replacement" }]
+    [{ d.fn with name := "replacement" }] []
+  return (linked.target "main" 1).map (·.name) == some host.name &&
+    (linked.target "other" 1).map (·.name) == some app.id &&
+    (linked.target "main" 2).isNone && (linked.target "other" 2).isNone &&
+    (stale.target "other" 1).isNone && (renamed.target "other" 1).isNone
+
+#guard retainedTargets
+
 /-- The caller's creation walk and the callee's actual control must both
 use the release order of this run, even for the same specialization. -/
 private def mapCreation (order : EntryOrder) (expected : List ObjId) : Bool := Id.run do
