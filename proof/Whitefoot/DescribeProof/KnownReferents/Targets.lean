@@ -488,6 +488,68 @@ theorem stores_formRange (st : State σ) (name length root : String) (path : SPa
     exact (stores_value _ _ _ _ fun u hu => by exact one_target hu ⟨h.1, cap⟩).trans
       ((stores_plainValue _ _ _ _).trans (stores_addFact _ _ _ _ _ _))
 
+/-- Formation checks every input, including alternatives that the current
+valuation does not select. The canonical projection keeps each root in order. -/
+structure KeepsRoots (ts : List RefTarget) (project : RefTarget → Option RefTarget) : Prop where
+  nonempty : ts.filterMap project ≠ []
+  roots : (ts.filterMap project).map (·.root) = ts.map (·.root)
+
+private theorem roots_of_total {ts : List RefTarget} {project : RefTarget → Option RefTarget}
+    (present : (!ts.isEmpty) = true)
+    (total : ∀ t ∈ ts, ∃ u, project t = some u ∧ u.root = t.root) : KeepsRoots ts project := by
+  have roots : (ts.filterMap project).map (·.root) = ts.map (·.root) := by
+    clear present
+    induction ts with
+    | nil => rfl
+    | cons t ts ih =>
+      obtain ⟨u, eq, root⟩ := total t List.mem_cons_self
+      have tail := ih fun x hx => total x (List.mem_cons_of_mem _ hx)
+      simp only [List.filterMap_cons, eq, List.map_cons, root, tail]
+  refine ⟨fun empty => ?_, roots⟩
+  rw [empty] at roots
+  cases ts with
+  | nil => cases present
+  | cons => cases roots
+
+theorem slice_roots {st : State σ} {name len ref lo hi : String} {mode : RangeMode} {ty : σ.Ty} {e : Term}
+    (formed : (Act.slice name len ref mode lo hi ty e).formedIn st = true) :
+    KeepsRoots (st.targetsOf st.nodes.length ref)
+      (st.sliceTarget (st.canon ref) mode (st.canon lo) (st.canon hi)) := by
+  simp only [Act.formedIn, Bool.and_eq_true] at formed
+  refine roots_of_total formed.1.1.2 ?_
+  intro t mem
+  obtain ⟨ver, eq⟩ := Option.isSome_iff_exists.1 (Bool.and_eq_true.mp (List.all_eq_true.1 formed.2 t mem)).2
+  unfold State.sliceTarget
+  rw [eq]
+  exact ⟨_, rfl, rfl⟩
+
+theorem entries_roots {st : State σ} {name len map set : String} {ty : σ.Ty} {e : Term}
+    (formed : (Act.entries name len map set ty e).formedIn st = true) :
+    KeepsRoots (st.targetsOf st.nodes.length map) (st.entriesTarget (st.canon map) (st.canon set)) := by
+  simp only [Act.formedIn, Bool.and_eq_true] at formed
+  refine roots_of_total formed.1.1.1.2 ?_
+  intro t mem
+  have valid := List.all_eq_true.1 formed.2 t mem
+  obtain ⟨ver, eq⟩ := Option.isSome_iff_exists.1 (Bool.and_eq_true.mp valid).2
+  unfold State.entriesTarget
+  rw [eq]
+  exact ⟨_, rfl, rfl⟩
+
+theorem part_roots {st : State σ} {name ref : String} {path : SPath} {ty : σ.Ty}
+    (formed : (Act.refPart name ref path ty).formedIn st = true) :
+    KeepsRoots (st.targetsOf st.nodes.length ref)
+      (st.partTarget (st.canon ref) (path.canonical st.canon)) := by
+  simp only [Act.formedIn, Bool.and_eq_true] at formed
+  refine roots_of_total formed.1.1.2 ?_
+  intro t mem
+  have valid := (Bool.and_eq_true.mp (List.all_eq_true.1 formed.2 t mem)).2
+  unfold State.partTarget at valid ⊢
+  cases eq : st.rootVer t.root with
+  | none => rw [eq] at valid; cases valid
+  | some ver =>
+    refine ⟨_, rfl, ?_⟩
+    cases t.capture <;> rfl
+
 theorem stores_slice {st : State σ} (c : Clear A st) (name length ref : String) (mode : RangeMode) (lo hi : String)
     (ty : σ.Ty) (extent : Term) : Stores A st (st.slice name length ref mode lo hi ty extent) := by
   unfold State.slice
