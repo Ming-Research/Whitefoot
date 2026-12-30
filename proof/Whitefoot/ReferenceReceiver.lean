@@ -180,3 +180,240 @@ theorem Receiver.fits {code : SiteCode} {r : String} {node : FlowNode}
 #print axioms Receiver.fits
 
 end Kernel.ReferenceDelivery
+
+namespace Kernel
+
+/-- A nested group completes within the enclosing statement. In
+particular the leave row, when present, precedes the enclosing return. -/
+def SiteCode.visibleResume (code : SiteCode) : Bool :=
+  code.sites.all fun s => (code.base.source.fn? s.fn).any fun fn =>
+    (s.positions.getLast?.bind fun last =>
+      (followingWith fn.body last).map (stmtContinuation posInfo fn last)).all fun next =>
+        code.sites.all fun outer => outer.fn != s.fn || outer.solo.all fun parent =>
+          parent.region == s.first || !parent.region.isPrefixOf s.first ||
+            parent.region.isPrefixOf next.1.1
+
+namespace ReferenceDelivery
+
+variable {c : Started SiteCode} {env : Env} {m n : Machine SourcePt} {L : Ledger}
+  {t : Strand SourcePt} {f : Frame SourcePt} {fs : List (Frame SourcePt)}
+  {store : Store} {evs : List RowEvent} {s : SourceSite} {fn : SourceFn}
+  {a : ActId} {d : ReferenceDelivery} {q : SourcePt} {src : StepSource}
+  {ctl : Control SourcePt}
+
+/-- A writer keeps the exact source member at the index of its launch
+and the point at which its immediate receiver waits. -/
+def Routed (code : SiteCode) (m : Machine SourcePt) (L : Ledger) (a : ActId) (pt : SourcePt) : Prop :=
+  ∀ d, L.owed a = some d →
+    ∃ v, pt.inside = some v ∧ ∃ s ∈ code.sites, s.fn = v.fn ∧
+      ∃ member, s.solo[d.member.index]? = some member ∧ member.region = v.region ∧
+      ∃ fn, code.base.source.fn? s.fn = some fn ∧
+        d.names = (FnReads.of code.base.params code.base.source fn).outputs member ∧
+        ∃ q, Receiver m a d q ∧ Destination code s fn q
+
+theorem Routed.move {pt : SourcePt} (prior : Routed c.code m L a pt)
+    (old : a ∈ m.store.acts) (same : q.inside = pt.inside)
+    (keep : ∀ d p, Receiver m a d p → Receiver n a d p) :
+    Routed c.code n (L.step c.code m src n) a q := by
+  intro d due
+  obtain ⟨v, inside, site, mem, name, member, index, region, fn, found, outputs, p, wait, dest⟩ :=
+    prior d (Ledger.owedBefore old due)
+  exact ⟨v, same.trans inside, site, mem, name, member, index, region, fn, found, outputs,
+    p, keep d p wait, dest⟩
+
+theorem Routed.own (prior : Routed c.code m L f.act f.point)
+    (past : Followed c env m L) (old : f.act ∈ m.store.acts)
+    (run : Launch.Running c env m t f fs store evs ctl)
+    (step : stepBy c env m t.id = some n) (live : n.ended = none)
+    (goes : Continues ctl) (same : q.inside = f.point.inside) :
+    Routed c.code n (L.step c.code m (.strand t.id) n) f.act q :=
+  prior.move (c := c) old same fun _ _ h => h.own past run step live goes
+
+theorem Routed.entry {es : Launch.Entries SourcePt} {cells : List Cell}
+    (ok : ReferenceRun c.code) (past : Followed c env m L)
+    (run : Launch.Running c env m t f fs store evs (.overlap es cells q))
+    (step : stepBy c env m t.id = some n) (live : n.ended = none)
+    (here : c.code.siteAt f.point = some s) (found : c.code.base.source.fn? s.fn = some fn)
+    (form : s.form = .run) (ready : s.ready fn f.point = true)
+    (made : s.positions.mapM
+      (siteMember c.code.base.params c.code.base.source s fn f.point.inside f.act f.point.refs) = .ok es)
+    (j : Nat) (e : SourcePt × Launch.Args) (entry : es[j]? = some e) :
+    Routed c.code n (L.step c.code m (.strand t.id) n) (f.origin ++ [(m.counts f.origin).started + j], 0)
+      e.1 := by
+  obtain ⟨p, source, created⟩ :=
+    (ReferenceChecks.runEntries (c := c.code) (pt := f.point) form made).2 j e entry
+  obtain ⟨pi, info, ⟨called, _, _⟩ | own⟩ := RowReasons.siteMember_entry created
+  · have all := List.all_eq_true.mp ok.localEntries s (List.mem_of_find?_eq_some here)
+    rw [found, Option.any_some] at all
+    have mem := List.mem_of_getElem? source
+    simp only [SourceSite.solo, form, List.mem_map] at mem
+    obtain ⟨x, pos, eq⟩ := mem
+    have posP : p ∈ s.positions := by cases eq; exact pos
+    have allowed := List.all_eq_true.mp all p posP
+    simp [info, called] at allowed
+  · intro d due
+    have point := (ok.running past run).1
+    have index := ((ok.checks.runOrigin ok.nested past run step live entry here found form source info
+      point).2 d due).1
+    have indexed : s.solo[if s.form == .run then j else 0]? = some (.statement s.first p) := by
+      simpa only [form, beq_self_eq_true, ↓reduceIte] using source
+    obtain ⟨wait, names⟩ := Receiver.birth past run step live entry here found indexed due
+    refine ⟨runMember s.fn fn f.point.inside f.act p pi (f.point.refs.map (·.1)), ?_,
+      s, List.mem_of_find?_eq_some here, rfl, .statement s.first p, by rw [index]; exact source,
+      rfl, fn, found, names, q, wait, destination point run here found form ready⟩
+    rw [own]
+    unfold MemberAt.next
+    split <;> rfl
+
+theorem Routed.site (prior : Routed c.code m L f.act f.point)
+    (ok : ReferenceRun c.code) (past : Followed c env m L) (old : f.act ∈ m.store.acts)
+    (run : Launch.Running c env m t f fs store evs ctl)
+    (step : stepBy c env m t.id = some n) (live : n.ended = none)
+    (here : c.code.siteAt f.point = some s) (form : s.form = .run) :
+    StandingFrames.LeadsAt (Routed c.code n (L.step c.code m (.strand t.id) n)) f
+      (m.counts f.origin) m.store.acts (n.members.drop m.members.length) ctl := by
+  have row := run.row
+  change execRow t.reach (c.code.rowAt f.point f.act) m.store [] = .ok store evs ctl at row
+  cases found : c.code.base.source.fn? s.fn with
+  | none =>
+    simp only [SiteCode.rowAt, here, siteRow, found, execRow] at row
+    cases row
+  | some fn =>
+    cases ready : s.ready fn f.point with
+    | false =>
+      simp only [SiteCode.rowAt, here, siteRow, found, form, ready, Bool.false_eq_true, ↓reduceIte] at row
+      have prep : ∃ refs, ctl = .goto { f.point with caller := some (.launch none refs f.point.inside) } :=
+        own_execRow_finishes (Q := fun k => ∃ refs,
+          k = .goto { f.point with caller := some (.launch none refs f.point.inside) }) t.reach
+          (readRefs_finishes (homeIn f.point.inside f.act)
+            (k := fun refs => .finish (.goto { f.point with caller := some (.launch none refs f.point.inside) }))
+            (fun refs => .finish _ ⟨refs, rfl⟩) (usedRefs fn s.positions) []) row
+      obtain ⟨refs, rfl⟩ := prep
+      exact prior.own past old run step live (.inl ⟨_, rfl⟩) rfl
+    | true =>
+      simp only [SiteCode.rowAt, here, siteRow, found, form, ready, ↓reduceIte] at row
+      split at row
+      · cases row
+      · rename_i members made
+        split at row
+        · cases row
+        · simp only [execRow] at row
+          cases row
+          constructor
+          · apply prior.own past old run step live (.inr (.inl ⟨_, _, _, rfl⟩))
+            cases inside : f.point.inside with
+            | none => rfl
+            | some v =>
+              dsimp only [backTo, MemberAt.next]
+              split <;> rfl
+          · intro j e entry _ _ _
+            exact Routed.entry ok past run step live here found form ready made j e entry
+
+theorem Routed.away (prior : Routed c.code m L f.act f.point)
+    (ok : ReferenceRun c.code) (tested : ReferenceControls.checked c.code = true)
+    (past : Followed c env m L) (old : f.act ∈ m.store.acts)
+    (run : Launch.Running c env m t f fs store evs ctl)
+    (step : stepBy c env m t.id = some n) (live : n.ended = none)
+    (noSite : c.code.siteAt f.point = none) :
+    StandingFrames.LeadsAt (Routed c.code n (L.step c.code m (.strand t.id) n)) f
+      (m.counts f.origin) m.store.acts (n.members.drop m.members.length) ctl := by
+  have actual := ok.running past run
+  rcases actual.2.1 noSite with role | ⟨v, role⟩
+  · have frame : rowFrame? m (.strand t.id) = some f := by
+      simp [rowFrame?, run.lookup, run.empty, run.mode, run.frames]
+    have free : L.owed f.act = none :=
+      RunFrame.free (f := f) actual (by simp [SourcePt.inside, role])
+    have plain : ∀ p, Routed c.code n (L.step c.code m (.strand t.id) n) f.act p := by
+      intro p debt due
+      have previous := Ledger.owedBefore old due
+      rw [free] at previous
+      cases previous
+    have fresh : ∀ p b, b ∉ m.store.acts →
+        Routed c.code n (L.step c.code m (.strand t.id) n) b p := by
+      intro p b new_ debt due
+      have absent : c.code.delivery f (n.members.drop m.members.length) b = none := by
+        cases get : (n.members.drop m.members.length).lookup b.1 <;>
+          simp [SiteCode.delivery, get, noSite]
+      cases flow : flowOf c.code.base.params c.code.base.source f.point <;>
+        simp [Ledger.step, Ledger.stepIn, live, frame, flow, new_, absent] at due
+    apply StandingFrames.leadsAt_of_leadsTo
+    refine own_execRow_finishes t.reach ?_ run.row
+    cases known : c.code.base.source.fn? f.point.fn with
+    | none => exact FollowedRefs.unknown_row (c := c.code) known trivial
+    | some fn =>
+      rw [show Code.rowAt c f.point f.act = c.code.rowAt f.point f.act from rfl]
+      simp only [SiteCode.rowAt, noSite, role]
+      have flows := SiteCode.plainFlows (code := c.code) (pt := f.point)
+        (a := f.act) (prm := c.code.base.params) rfl ok.rows ok.texts known
+      have eq : { f.point with caller := none } = f.point := by rw [← role]
+      rw [eq] at flows
+      exact flows.mono fun _ h => h.mono (fun p _ => plain p)
+        (fun p _ b new_ _ => fresh p b new_) (fun _ h => h.elim)
+  · by_cases last : f.point.phase = memberReturnPhase
+    · have inside : f.point.inside = some v := by simp [SourcePt.inside, role]
+      have member := (actual.1 v inside).1.hasMember ok.rows
+      apply StandingFrames.leadsAt_of_leadsTo
+      refine own_execRow_finishes t.reach ?_ run.row
+      rw [show Code.rowAt c f.point f.act = c.code.rowAt f.point f.act from rfl]
+      simp only [SiteCode.rowAt, noSite, role, member, last, beq_self_eq_true, ↓reduceIte]
+      exact v.handBack_finishes f.act trivial
+    · have same : ∀ p, (v.next p).inside = f.point.inside := by
+        intro p
+        simp only [MemberAt.next, SourcePt.inside, role]
+        split
+        · split <;> rfl
+        · rfl
+      rcases ReferenceControls.transfer ok tested actual
+          (ReferenceControls.reached ok tested past run.live t (List.mem_of_find?_eq_some run.lookup)
+            f (by unfold Strand.facing; rw [run.mode, run.frames]; exact List.mem_cons_self))
+          run noSite role last with ⟨p, rfl, _⟩ | ⟨ends, rel, p, rfl, _⟩
+      · exact prior.own past old run step live (.inl ⟨_, rfl⟩) (same p)
+      · exact prior.own past old run step live (.inr (.inr ⟨_, _, _, rfl⟩)) (same p)
+
+theorem Routed.reached (ok : ReferenceRun c.code) (tested : ReferenceControls.checked c.code = true)
+    (past : Followed c env m L) (live : m.ended = none) :
+    StandingFrames.On (Routed c.code m L) m := by
+  induction past with
+  | start => exact fun _ _ _ _ _ due => by cases due
+  | @step u z R source before step ih =>
+    have active : u.ended = none := by
+      cases ended : u.ended with
+      | none => rfl
+      | some value =>
+        exfalso
+        cases source <;> simp [stepAt, stepBy, stepStrand, Machine.hostMay, ended] at step
+    refine (StandingFrames.stepAtFrame (K' := Routed c.code z (R.step c.code u source z))
+      before.reached step (ih active) ?_ ?_ ?_).resolve_left (fun bad => bad live)
+    · intro empty b p prior
+      have same : R.step c.code u source z = R := by
+        unfold Ledger.step Ledger.stepIn
+        rw [ite_eq_left live, empty]
+      rw [same]
+      intro debt due
+      obtain ⟨v, inside, site, mem, name, member, index, region, fn, found, outputs, pos, wait, dest⟩ :=
+        prior debt due
+      exact ⟨v, inside, site, mem, name, member, index, region, fn, found, outputs, pos,
+        wait.beside before step live (by simp [empty]), dest⟩
+    · intro g frame b p old other prior
+      apply prior.move (c := c) old rfl
+      intro debt pos wait
+      apply wait.beside before step live
+      intro x eq
+      cases Option.some.inj (frame.symm.trans eq)
+      exact other.symm
+    · intro g frame old prior id which st lookup out events control row
+      subst source
+      obtain ⟨key, rest, run⟩ := RefersAsListed.runningRow (c := c) (env := env) (id := id)
+        (n := z) step frame lookup row
+      subst id
+      cases here : c.code.siteAt g.point with
+      | none => exact prior.away ok tested before old run step live here
+      | some s =>
+        have form := eq_of_beq (Bool.and_eq_true_iff.mp
+          (List.all_eq_true.mp ok.rows s (List.mem_of_find?_eq_some here))).1
+        exact prior.site ok before old run step live here form
+
+#print axioms Routed.reached
+
+end ReferenceDelivery
+end Kernel
