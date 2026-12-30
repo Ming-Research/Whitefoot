@@ -21,7 +21,7 @@ private def selectionReport {σ : StateSetting} (st : State σ) (g : Stated) : S
   let uses := (hs ++ [g]).flatMap Stated.readUses
   let (t, raw) := st.valuesFor (uses.map (·.root)) (entryVersion st) (some (uses.flatMap (pathRequests st uses)))
   let m := { raw with requests := some uses }
-  let problem := do
+  let problem : Option (Bool × List (Nat × Nat × List Nat)) := do
     let facts ← hs.mapM (Stated.checkedValues σ m · [])
     let goal ← g.checkedValues σ m []
     let p ← problemOf t (mappedTyped st t m uses) [] false goal facts (mappedMade m uses)
