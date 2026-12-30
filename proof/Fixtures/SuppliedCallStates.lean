@@ -476,7 +476,8 @@ example {σ : StateSetting} {params : List (RootEntry σ.toRelSetting)}
     (held : ownedOf (some result.held) = some out.result)
     (ran : execRow r (windowEdits tc winTakeBack tys a vs [(q, old)] out next) s acc = .ok t events ctl) :
     out.windows.length = 1 ∧ rowExecuted σ callee params result before t = true :=
-  whole_window_executed op gives places target held (by rfl) (by decide) ran
+  whole_window_executed (row := winTakeBack) op gives places target held (by rfl)
+    (by intro impossible; cases impossible) ran
 
 private def freeAtSource : Bool := Id.run do
   let app : Prelude.Application := { id := "dispose", name := "free_empty", types := [slots1] }
