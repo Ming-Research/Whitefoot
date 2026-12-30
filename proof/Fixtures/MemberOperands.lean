@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Expressions.RowReads
 import Whitefoot.SafetyProof.MemberOperands
 import Whitefoot.SafetyProof.MemberSelection
 
@@ -110,6 +111,29 @@ example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : star
   · simp [RowEvent.accesses]
   · intro ts _ left ev right split
     simp at split
+
+/-- A prefix of reads, including reads of other roots, preserves the
+installed holder without any edit or completed-row premise. -/
+example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
+    {env : Env} {ms : Nat → Machine SourcePt} {p j : Nat}
+    {st child : Strand SourcePt} {g f : Frame SourcePt} {es : Entries}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+    {w : Witness R} {run : RunTo (R.started src start received) env ms p}
+    {L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k}
+    (values : BirthValues w src start received run L)
+    (look : (ms (j+1)).strand? y = some child) (top : child.frames.head? = some f)
+    {prior rest : List (String × Held)} {x : String} {v : Held}
+    {c : Ctx R.BodyTy} {a : AState R.BodyTy} {place : RPlace R.BodyTy}
+    (saved : g.point.refs = prior ++ (x,v)::rest) (last : x ∉ rest.map Prod.fst)
+    (use : Uses w src (es[k.index]'L.index).1 c a place x)
+    {row : Row SourcePt} {t : Store} {events : List RowEvent}
+    (path : RowPrefix child.reach (Code.rowAt (R.started src start received) f.point f.act)
+      (ms (j+1)).store row t events)
+    (reads : ∀ ev ∈ events, ev.IsRead) :
+    t.root? (.binding (y,0) x) = some v ∧
+    ∃ ts d, v.targets = some ts ∧ Selected (.binding (y,0) x) ts v.support d
+      ((ms (j+1)).afterRow y t events).trace :=
+  firstReadReference values look top saved last use path reads
 
 end Probe.MemberOperands
 
